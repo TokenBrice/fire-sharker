@@ -118,8 +118,7 @@ export interface PartOpts {
   readonly armorGroup?: number;
   readonly armorBps?: number;
   readonly radiusPx?: number;
-  readonly salvage?: number;
-  readonly fragments?: number;
+  readonly score?: number;
   readonly slidePx?: number;
   readonly slidePeriodTicks?: number;
   readonly activeFromPhase?: number;
@@ -147,8 +146,7 @@ export function part(
     offsetXFx: offsetXPx * PX,
     offsetYFx: offsetYPx * PX,
     contactDamageSub: isCore ? 300 : 200,
-    salvageReward: o.salvage ?? (isCore ? 18 : 2),
-    fragmentProgress: o.fragments ?? (isCore ? 0 : 20),
+    scoreReward: o.score ?? (isCore ? 18 : 2),
     capacitorValue: isCore ? 70_000 : 24_000,
     attacks,
   };
@@ -197,7 +195,7 @@ export interface ClassicBossOpts {
   readonly hoverYPx: number;
   readonly parts: readonly BossPartDef[];
   readonly phases: readonly BossPhaseDef[];
-  readonly salvageReward: number;
+  readonly scoreReward: number;
   readonly hullHalfWPx?: number;
   readonly hullHalfHPx?: number;
 }
@@ -225,13 +223,10 @@ export function classicBoss(o: ClassicBossOpts): BossDef {
     parts: pacedParts,
     phases: o.phases,
     pointBlankHazard: null,
-    salvageReward: o.salvageReward,
-    timeoutSalvageReward: divTrunc(o.salvageReward, 2),
-    firstClearBlueprintId: 'bp_mod_shield_graze_siphon',
-    duplicateBlueprintSalvage: 16,
-    fullDismantleBonusSalvage: 10,
-    fullDismantleFragmentProgress: 60,
-    phaseAddSalvageCap: 4,
+    scoreReward: o.scoreReward,
+    timeoutScoreReward: divTrunc(o.scoreReward, 2),
+    fullDismantleBonusScore: 10,
+    phaseAddScoreCap: 4,
   };
   if (o.hullHalfWPx === undefined || o.hullHalfHPx === undefined) return def;
   return { ...def, hullContactBox: { halfW: o.hullHalfWPx * PX, halfH: o.hullHalfHPx * PX } };

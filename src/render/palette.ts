@@ -253,7 +253,7 @@ export const ENEMY = {
   blimpRedDeep: 0x4e110c,
   blimpRedLight: 0xe05a48,
   blimpRedHi: 0xf3907a,
-  // Armored Retrofit Zeppelin (brass + slate)
+  // Armored Zeppelin (brass + slate)
   brassDeep: 0x4a3814,
   brassDark: 0x6e5520,
   brass: 0xa5843a,
@@ -363,7 +363,7 @@ export const WEAPON = {
   /**
    * Shark Plasma Torch (v0.8 D10): White-hot gold/orange ramp (crimson → orange → yellow → white core,
    * 5-path CVD & High-Contrast audited; `deep` stays `0x520b05` V <= 0.27 under HIGH_CONTRAST_MATRIX).
-   * `cobalt` / `cobaltHi` aliases are retained for `airframes.ts` afterburners (`fx_afterburner_0..2`).
+   * `cobalt` / `cobaltHi` aliases are retained for the `bakery/weaponPlanes.ts` afterburners (`fx_afterburner_0..2`).
    */
   flame: {
     deep: 0x520b05,
@@ -405,7 +405,7 @@ export const WEAPON = {
     hot: 0xf7ffd6,
   },
   /**
-   * 1989 Toaplan Fire Shark Flamer (v0.5, replaces `wpn_rail`): Scarlet-Crimson-Orange-Gold ramp.
+   * 1989 Toaplan Fire Shark Flamer (v0.5, replaces the retired rail cannon): Scarlet-Crimson-Orange-Gold ramp.
    * CRITICAL High-Contrast safety: `crust` MUST stay `0x520b05` (V <= 0.27 < 0.30 under `HIGH_CONTRAST_MATRIX`).
    */
   flamer: {
@@ -531,12 +531,10 @@ export const PICKUP = {
   bombBody: 0x1a1d1f,
   bombHi: 0x7f8a92,
   fuse: 0xff5a1e,
-  salvage: 0x8a96a2,
-  salvageDark: 0x4a535c,
-  salvageHi: 0xdde4ea,
-  blueprint: 0x1f5f9e,
-  blueprintDark: 0x123a66,
-  blueprintLine: 0xcfe8ff,
+  scrapDark: 0x4a535c,
+  schematic: 0x1f5f9e,
+  schematicDark: 0x123a66,
+  schematicLine: 0xcfe8ff,
   fragment: 0x2b8fb0,
   fragmentLight: 0x7fd4ec,
   beaconRing: 0x2fe08a,

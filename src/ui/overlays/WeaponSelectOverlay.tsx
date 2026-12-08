@@ -1,35 +1,42 @@
-// Fire Sharker v0.4 — 5-Weapon Title / Quick-Launch "FLIGHT DECK" (screen === 'title').
+// Fire Sharker v0.7 — the FLIGHT DECK (screen === 'title'). Picking a weapon IS picking the plane.
 //
-//   Top bar    : FIRE SHARKER stencil marquee · [OPTIONS] · [CONTROLS]
-//   Mode row   : [ 1P SOLO | 2P CO-OP ] · [ CAMPAIGN | DROP-IN | BOSS PRACTICE ] + conditional sub-picker
-//   Deck       : 5-column horizontal live Weapon Launch cards (all 5 weapons unlocked from Sortie 1, Lv 1..6)
-//   Hangar bar : compact 44–48 px single-row Hangar strip (SALVAGE · Airframe/2nd · Mirror Ready · [H] HANGAR)
-//   Checkpoint : [RESUME CHECKPOINT] [DISCARD] (when present)
-//   Footer     : modality-aware PromptBar
+//   top      : FIRE SHARKER marquee · 30-badge Threat counter · [notice ✕] [OPTIONS] [CONTROLS]
+//   mode     : [ 1P SOLO | 2P CO-OP ] · [ CAMPAIGN | DROP-IN | BOSS PRACTICE ]
+//   campaign : [ FIRE SHARKER 6 SECTORS | CLASSIC 10-STAGE ]
+//   submode  : [ARCADE PURE] + Threat 0–5 (gated) | Drop-In Acts (clearedBossIds) |
+//              Boss Practice ◂boss▸ ◂phase▸ [MY LAST BUILD] — plus the Doctrine Kit selector (3 per plane)
+//   deck     : 5 aircraft cards (socket-less ShipSchematic + live pattern + hitbox/speed/shield/bombs +
+//              chassis rule + 6 Threat Clear badges)
+//   launch   : [READY] [SWAP P1/P2 INPUTS] (2P) · [LAUNCH] · optional [RESUME] [DISCARD] checkpoint
 //
-// All focus indices derive dynamically from `WEAPON_ORDER.length` (5) with zero duplicates or holes.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { GameActions, HudSnapshot, SortieSelection } from '@app/hudStore';
-import { PAR_BUILD_BY_SECTOR, type BossId, type SortieKind, type WeaponId, type WeaponLevel } from '@content/types';
+// Hybrid 2P navigation: the strip / launch zones run one `useFocusNav` cursor on P1's sources only; the deck
+// runs `useDualCursorNav` with `coopNavBindings`. P1 hands off UP-from-deck → submode and DOWN-from-submode →
+// deck (and DOWN-from-deck → launch, UP-from-launch → deck). P2 lives in the deck. A READY-locked pilot never
+// detaches: hand-offs and strip changes leave its choice and lock untouched. Zero tick-0 modals.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { GameActions, HudSnapshot } from '@app/hudStore';
+import type { BossId, WeaponId } from '@content/types';
 import { STRINGS_EN } from '@content/strings.en';
-import { THREAT_RANKS, type ThreatRank } from '@content/threatRanks';
-import { nextUpgradeGoal } from '../progressModel';
-import { useFocusNav, type ZoneLinks } from '../nav/useFocusNav';
-import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
+import { THREAT_RANKS } from '@content/threatRanks';
+import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
+import { DOCTRINE_KITS, DOCTRINE_KIT_ORDER, type DoctrineKitId } from '@content/doctrineKits';
 import {
-  WEAPON_HUE,
-  WEAPON_ORDER,
-  WEAPON_SHORT,
-  WEAPON_TAGLINE,
-  WEAPON_TRADEOFF_BADGE,
-  formatCount,
-  formatMultiplier,
-} from '../format';
+  DROP_IN_ACTS,
+  getAllThreatClearBadges,
+  getMaxSelectableThreatRank,
+  getPracticeSnapshotForPlane,
+  getUnlockedBossPracticeIds,
+  isDropInActUnlocked,
+} from '@content/profileAccess';
+import { FX_SCALE } from '@sim/constants';
+import { NO_INPUT, useDualCursorNav, useFocusNav, type NavDir, type NavInputSource, type PlayerSlot, type ZoneLinks } from '../nav/useFocusNav';
+import { coopNavBindings } from '../nav/coopNav';
+import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
+import { WEAPON_HUE } from '../format';
+import { practiceBuildLabel } from '../buildModel';
 import { BezelBadges } from '../hud/BezelBadges';
+import { ShipSchematic } from '../viz/ShipSchematic';
 import { ShotPatternPreview } from '../viz/ShotPatternPreview';
-import { StatBar } from '../viz/StatBar';
-import { CurrencyAmount } from '../viz/CostTag';
-import { weaponProfile, type PreviewLevel } from '../viz/patternModel';
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
 import { ControlsOverlay, OptionsOverlay } from './OptionsOverlay';
 
@@ -38,379 +45,506 @@ export interface WeaponSelectOverlayProps {
   readonly actions: GameActions;
 }
 
+/** The six Flight Deck focus zones. */
 export const TITLE_ZONES: ZoneLinks = {
-  top: { up: 'campaign', down: 'mode' },
-  mode: { up: 'top', down: 'campaign', left: 'campaign', right: 'campaign' },
-  campaign: { up: 'mode', down: 'submode', left: 'mode' },
+  top: { down: 'mode' },
+  mode: { up: 'top', down: 'campaign' },
+  campaign: { up: 'mode', down: 'submode' },
   submode: { up: 'campaign', down: 'deck' },
-  deck: { up: 'submode', down: 'hangar' },
-  hangar: { up: 'deck', down: 'checkpoint' },
-  checkpoint: { up: 'hangar', down: 'campaign' },
+  deck: { up: 'submode', down: 'launch' },
+  launch: { up: 'deck' },
 };
 
-const BOSS_ORDER: readonly BossId[] = [
-  'boss_s1_colossus',
-  'boss_s2_dreadnought',
-  'boss_s3_rail_fortress',
-  'boss_s4_twin_leviathan',
-  'boss_s5_cryo_carrier',
-  'boss_s6_otakebi',
-];
+export type FlightDeckKind = 'campaign' | 'drop_in' | 'boss_practice';
 
-const SORTIE_TYPES: readonly { readonly kind: SortieKind; readonly label: string }[] = [
+const SORTIE_KINDS: readonly { readonly kind: FlightDeckKind; readonly label: string }[] = [
   { kind: 'campaign', label: 'CAMPAIGN' },
   { kind: 'drop_in', label: 'DROP-IN' },
   { kind: 'boss_practice', label: 'BOSS PRACTICE' },
 ];
 
-/**
- * Card subtitle under the short name. Defaults to the full weapon name; Shark Plasma Torch and
- * 1989 Fire Shark Flamer carry distinctive cabinet descriptors.
- */
-const WEAPON_SUBTITLE: Partial<Readonly<Record<WeaponId, string>>> = {
-  wpn_flame: 'COBALT PLASMA TORCH',
-  wpn_flamer: '1989 ROTATING INFERNO',
-};
+export const THREAT_BADGE_TOTAL = 30;
+const DECK_COUNT = WEAPON_PLANE_ORDER.length;
+const NO_SOURCES: readonly NavInputSource[] = [NO_INPUT];
 
-export type DeckPreviewMode = 'auto' | 1 | 6;
-
-const PREVIEW_MODES: readonly { readonly mode: DeckPreviewMode; readonly label: string }[] = [
-  { mode: 'auto', label: 'AUTO' },
-  { mode: 1, label: 'LV 1' },
-  { mode: 6, label: 'LV 6 MAX' },
-];
-
-/** Cycle global Flight Deck quick-compare preview mode (`AUTO -> LV 1 -> LV 6 MAX -> AUTO`). */
-export function cycleDeckPreviewMode(current: DeckPreviewMode, step: -1 | 1): DeckPreviewMode {
-  const idx = PREVIEW_MODES.findIndex((m) => m.mode === current);
-  const cur = idx < 0 ? 0 : idx;
-  return PREVIEW_MODES[(cur + step + PREVIEW_MODES.length) % PREVIEW_MODES.length]!.mode;
+/** The 3 Doctrine Kits of a plane, in catalogue order. */
+export function kitsForPlane(weaponId: WeaponId): readonly DoctrineKitId[] {
+  return DOCTRINE_KIT_ORDER.filter((id) => DOCTRINE_KITS[id].weaponId === weaponId);
 }
 
-// Dynamic, zero-duplicate focus index map derived from `WEAPON_ORDER.length` (5):
-//   0..WEAPON_ORDER.length - 1  : weapon cards (zone: 'deck')
-//   IDX_HANGAR                  : bottom Hangar bar CTA (zone: 'hangar')
-//   IDX_MODE                    : 1P/2P toggle (zone: 'mode')
-//   IDX_SORTIE_KIND..+2         : Campaign / Drop-In / Boss Practice pills (zone: 'mode')
-//   IDX_PREVIEW_MODE..+2        : AUTO / LV 1 / LV 6 MAX quick-compare toggle (zone: 'mode')
-//   IDX_OPTIONS                 : Options button (zone: 'top')
-//   IDX_CONTROLS                : Controls button (zone: 'top')
-//   IDX_SUB_PICKER..+subCount-1 : conditional Threat / Drop-In / Boss Practice sub-pills (zone: 'submode')
-//   IDX_CHECKPOINT..+1          : optional Resume / Discard checkpoint controls (zone: 'checkpoint')
-//   IDX_CAMPAIGN..+1            : Campaign switcher pills (zone: 'campaign')
-export const IDX_HANGAR = WEAPON_ORDER.length;
-export const IDX_MODE = IDX_HANGAR + 1;
-export const IDX_SORTIE_KIND = IDX_MODE + 1;
-export const IDX_PREVIEW_MODE = IDX_SORTIE_KIND + SORTIE_TYPES.length;
-export const IDX_OPTIONS = IDX_PREVIEW_MODE + PREVIEW_MODES.length;
-export const IDX_CONTROLS = IDX_OPTIONS + 1;
-export const IDX_SUB_PICKER = IDX_CONTROLS + 1;
-
-const ALL_WEAPON_LEVELS: readonly WeaponLevel[] = [1, 2, 3, 4, 5, 6];
-const PREVIEW_CYCLE: readonly (PreviewLevel | null)[] = [null, 1, 2, 3, 4, 5, 6];
-
-/** Cycle a weapon card's preview level through `AUTO -> 1..6 -> AUTO`. */
-export function cyclePreviewLevel(current: PreviewLevel | null, step: -1 | 1): PreviewLevel | null {
-  const idx = PREVIEW_CYCLE.indexOf(current);
-  const cur = idx < 0 ? 0 : idx;
-  return PREVIEW_CYCLE[(cur + step + PREVIEW_CYCLE.length) % PREVIEW_CYCLE.length] ?? null;
+/** Cycle a plane's kit selection by `step` (wraps). */
+export function cycleKit(weaponId: WeaponId, current: DoctrineKitId | undefined, step: -1 | 1): DoctrineKitId {
+  const kits = kitsForPlane(weaponId);
+  const idx = current !== undefined ? kits.indexOf(current) : -1;
+  const base = idx < 0 ? 0 : idx;
+  return kits[(base + step + kits.length) % kits.length] as DoctrineKitId;
 }
 
-const deckModePinnedLevel = (mode: DeckPreviewMode): PreviewLevel | null => (mode === 'auto' ? null : mode);
-
-/**
- * Update per-card preview overrides, deleting redundant entries equal to the deck's active mode
- * so the `AUTO` / `LV 1` / `LV 6 MAX` pill stays highlighted whenever all 5 cards match it.
- */
-export function applyCardPreviewOverride(
-  prev: Partial<Record<WeaponId, PreviewLevel | null>>,
-  id: WeaponId,
-  next: PreviewLevel | null,
-  mode: DeckPreviewMode,
-): Partial<Record<WeaponId, PreviewLevel | null>> {
-  if (next === deckModePinnedLevel(mode)) {
-    if (!(id in prev)) return prev;
-    const copy = { ...prev };
-    delete copy[id];
-    return copy;
-  }
-  if (prev[id] === next) return prev;
-  return { ...prev, [id]: next };
+/** Plane speed in px/tick with two decimals (`moveSpeedFx` is Q24.8). */
+export function formatPlaneSpeed(moveSpeedFx: number): string {
+  return (moveSpeedFx / FX_SCALE).toFixed(2);
 }
+
+/** Hitbox radius in px with two decimals. */
+export function formatHitbox(hitboxRadiusFx: number): string {
+  return (hitboxRadiusFx / FX_SCALE).toFixed(2);
+}
+
+function bossName(id: BossId): string {
+  return (STRINGS_EN.bosses as Readonly<Record<string, { readonly name: string }>>)[id]?.name ?? id;
+}
+
+function sectorName(id: string): string {
+  return (STRINGS_EN.sectors as Readonly<Record<string, { readonly name: string }>>)[id]?.name ?? id;
+}
+
+const ACT_NUMERAL: Readonly<Record<1 | 2 | 3, string>> = { 1: 'I', 2: 'II', 3: 'III' };
 
 type Sheet = 'options' | 'controls' | null;
+type KitSel = Readonly<Record<PlayerSlot, Partial<Record<WeaponId, DoctrineKitId>>>>;
+
+interface ItemDef {
+  readonly key: string;
+  readonly zone: keyof typeof TITLE_ZONES & string;
+}
 
 export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverlayProps) {
-  const save = s.saveV3;
+  const profile = s.profileV4;
+  const settings = profile.settings;
   const coop = s.mode === 'coop';
   const coopBlocked = isCoopInputBlocked(s.mode, s.coopInputStatus);
-  const hasCheckpoint = s.hasResumableCheckpoint;
-  const puristArmed = save.contracts.armedId === 'contract_purist_run';
-  const campaignMode = s.campaignMode ?? 'core';
+  const checkpoint = s.runCheckpoint;
+  const hasCheckpoint = checkpoint !== null;
+  const campaignMode = s.campaignMode;
+  const arcadePure = profile.arcadePureDefault;
+
   const [sheet, setSheet] = useState<Sheet>(null);
-  const [hover, setHover] = useState<number | null>(null);
-  const [deckPreviewMode, setDeckPreviewMode] = useState<DeckPreviewMode>('auto');
-  const [pinnedLevels, setPinnedLevels] = useState<Partial<Record<WeaponId, PreviewLevel | null>>>({});
-  const [sortieKind, setSortieKind] = useState<SortieKind>('campaign');
-  const [threatRank, setThreatRank] = useState<ThreatRank>(0);
-  const [dropInAct, setDropInAct] = useState<2 | 3>(2);
-  const [practiceBoss, setPracticeBoss] = useState<BossId | null>(null);
+  const [kind, setKind] = useState<FlightDeckKind>(() =>
+    s.sortieSelection.kind === 'drop_in' || s.sortieSelection.kind === 'boss_practice' ? s.sortieSelection.kind : 'campaign',
+  );
+  const maxThreat = getMaxSelectableThreatRank(profile);
+  const [threatPick, setThreatPick] = useState<number>(() => (s.sortieSelection.kind === 'campaign' ? s.sortieSelection.threatRank : 0));
+  const threatRank = Math.min(threatPick, maxThreat);
+  const [dropInAct, setDropInAct] = useState<1 | 2 | 3>(1);
+  const unlockedBosses = getUnlockedBossPracticeIds(profile);
+  const [bossPick, setBossPick] = useState<BossId | null>(null);
+  const practiceBoss: BossId | null =
+    bossPick !== null && unlockedBosses.includes(bossPick) ? bossPick : (unlockedBosses[0] ?? null);
   const [practicePhase, setPracticePhase] = useState<1 | 2 | 3>(1);
-  const [practiceWeaponLv, setPracticeWeaponLv] = useState<WeaponLevel>(2);
+  const [useLastBuild, setUseLastBuild] = useState(false);
+  const [kitSel, setKitSel] = useState<KitSel>({ p1: {}, p2: {} });
+  const [soloPick, setSoloPick] = useState<number>(() => Math.max(0, WEAPON_PLANE_ORDER.indexOf(profile.lastP1Weapon)));
+  const [p1InDeck, setP1InDeck] = useState(() => !hasCheckpoint);
+  const [hover, setHover] = useState<number | null>(null);
   const { containerRef, onConfirm } = useClickOnConfirm();
 
-  const unlockedBosses = BOSS_ORDER.filter((id) => save.unlockedBossPractice.includes(id));
-  const selectedBoss: BossId | null =
-    practiceBoss !== null && unlockedBosses.includes(practiceBoss) ? practiceBoss : (unlockedBosses[0] ?? null);
-  const selectedBossIdx = selectedBoss !== null ? Math.max(0, BOSS_ORDER.indexOf(selectedBoss)) : 0;
-  const parBuild = PAR_BUILD_BY_SECTOR[selectedBossIdx] ?? PAR_BUILD_BY_SECTOR[0];
-  const parWeaponLevel: WeaponLevel = parBuild.parWeaponLevel;
-  const practiceLevels: readonly WeaponLevel[] = ALL_WEAPON_LEVELS.filter((lv) => lv >= parWeaponLevel);
-  const effectiveWeaponLv: WeaponLevel =
-    practiceWeaponLv >= parWeaponLevel ? practiceWeaponLv : parWeaponLevel;
-
-  const dropInAct2Unlocked = save.unlockedActCiphers >= 1;
-  const dropInAct3Unlocked = save.unlockedActCiphers >= 2;
-  const dropInUnlocked = dropInAct2Unlocked;
-  const bossPracticeUnlocked = unlockedBosses.length > 0;
-
-  let sortieLockReason: string | null = null;
-  if (sortieKind === 'drop_in') {
-    if (dropInAct === 2 && !dropInAct2Unlocked) sortieLockReason = 'NEEDS ACT II CIPHER (CLEAR SECTOR 2 BOSS)';
-    else if (dropInAct === 3 && !dropInAct3Unlocked) sortieLockReason = 'NEEDS ACT III CIPHER (CLEAR SECTOR 4 BOSS)';
-  } else if (sortieKind === 'boss_practice') {
-    if (!bossPracticeUnlocked || selectedBoss === null) sortieLockReason = 'REACH ANY BOSS TO UNLOCK BOSS PRACTICE';
-  } else if (threatRank > 0 && !save.threatRankUnlocked) {
-    sortieLockReason = 'CLEAR SECTOR 6 CAMPAIGN TO UNLOCK THREAT RANKS';
+  const kitsRelevant = !arcadePure && kind !== 'campaign';
+  const dropInDef = DROP_IN_ACTS.find((d) => d.act === dropInAct) ?? DROP_IN_ACTS[0]!;
+  const dropInLocked = kind === 'drop_in' && !isDropInActUnlocked(profile, dropInAct);
+  const practiceLocked = kind === 'boss_practice' && practiceBoss === null;
+  let lockReason: string | null = null;
+  if (dropInLocked) {
+    const req = dropInDef.requiresBossId;
+    lockReason = `ACT ${ACT_NUMERAL[dropInAct]} LOCKED · CLEAR ${req !== null ? bossName(req).toUpperCase() : 'THE PREVIOUS ACT'}`;
+  } else if (practiceLocked) {
+    lockReason = 'BOSS PRACTICE LOCKED · REACH ANY BOSS';
   }
-  const launchBlocked = coopBlocked || sortieLockReason !== null;
 
-  const showCampaignSub = sortieKind === 'campaign' && save.threatRankUnlocked;
-  const showDropInSub = sortieKind === 'drop_in';
-  const showPracticeSub = sortieKind === 'boss_practice' && bossPracticeUnlocked;
-  const subItemCount = showCampaignSub
-    ? THREAT_RANKS.length
-    : showDropInSub
-      ? 2
-      : showPracticeSub
-        ? unlockedBosses.length + 3 + practiceLevels.length
-        : 0;
+  /* ---------------------------------------------------------------- */
+  /* Dual-cursor deck (2P)                                              */
+  /* ---------------------------------------------------------------- */
 
-  const idxCheckpoint = IDX_SUB_PICKER + subItemCount;
-  const idxResume = idxCheckpoint;
-  const idxDiscard = idxCheckpoint + 1;
-  const checkpointItemCount = hasCheckpoint ? 2 : 0;
-  const idxCampaign = idxCheckpoint + checkpointItemCount;
-  const idxCampaignCore = idxCampaign;
-  const idxCampaignClassic = idxCampaign + 1;
-  const campaignItemCount = 2;
+  const bindings = useMemo(() => coopNavBindings(s.coopInputStatus), [s.coopInputStatus]);
+  const navEnabled = sheet === null;
+  const p1DeckSources = coop && p1InDeck ? bindings.p1.sources : NO_SOURCES;
+  const p2DeckSources = coop ? bindings.p2.sources : NO_SOURCES;
 
-  const lastWeapon = Math.max(0, WEAPON_ORDER.indexOf(save.p1Loadout.primaryWeaponId));
-  const toggleMode = (): void => {
-    actions.playUiCue('ui_confirm');
-    actions.setCoopMode(!coop);
-  };
-  const openHangar = (): void => {
-    actions.playUiCue('ui_confirm');
-    actions.openHangar();
-  };
+  // Forward-declared bridge so `onEdge` (dual) can drive the single cursor.
+  const focusBridge = useRef<{ toZone(zone: 'submode' | 'launch'): void }>({ toZone: () => undefined });
 
-  const focusedIndexRef = useRef(0);
-  const deckPreviewModeRef = useRef<DeckPreviewMode>(deckPreviewMode);
-  deckPreviewModeRef.current = deckPreviewMode;
-  const applyDeckPreviewMode = (next: DeckPreviewMode): void => {
-    actions.playUiCue('ui_nav');
-    setDeckPreviewMode(next);
-    setPinnedLevels({});
-  };
-  const setWeaponPinned = (id: WeaponId, next: PreviewLevel | null): void => {
-    setPinnedLevels((prev) => applyCardPreviewOverride(prev, id, next, deckPreviewModeRef.current));
-  };
-  const effectivePinnedFor = (
-    prev: Partial<Record<WeaponId, PreviewLevel | null>>,
-    id: WeaponId,
-    mode: DeckPreviewMode,
-  ): PreviewLevel | null => (prev[id] !== undefined ? prev[id]! : deckModePinnedLevel(mode));
-
-  const stepFocusedPreview = (step: -1 | 1): void => {
-    const idx = focusedIndexRef.current;
-    if (idx >= 0 && idx < WEAPON_ORDER.length) {
-      const id = WEAPON_ORDER[idx]!;
-      actions.playUiCue('ui_nav');
-      setPinnedLevels((prev) => {
-        const mode = deckPreviewModeRef.current;
-        const next = cyclePreviewLevel(effectivePinnedFor(prev, id, mode), step);
-        return applyCardPreviewOverride(prev, id, next, mode);
-      });
-      return;
-    }
-    applyDeckPreviewMode(cycleDeckPreviewMode(deckPreviewModeRef.current, step));
-  };
-
-  // [H] keyboard shortcut for Hangar + `[` / `]` / `1`–`6` / `0` preview level controls on focused weapon card.
-  useEffect(() => {
-    if (sheet !== null) return;
-    const onKeyDown = (e: KeyboardEvent): void => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === 'h' || e.key === 'H') {
-        e.preventDefault();
-        actions.playUiCue('ui_confirm');
-        actions.openHangar();
+  const deck = useDualCursorNav({
+    itemCount: DECK_COUNT,
+    enabled: navEnabled && coop,
+    wrap: false,
+    p1Sources: p1DeckSources,
+    p2Sources: p2DeckSources,
+    onCancel: () => actions.playUiCue('ui_cancel'),
+    onEdge: (player: PlayerSlot, dir: NavDir) => {
+      if (player === 'p1' && (dir === 'up' || dir === 'down')) {
+        actions.playUiCue('ui_nav');
+        focusBridge.current.toZone(dir === 'up' ? 'submode' : 'launch');
         return;
       }
-      const idx = focusedIndexRef.current;
-      if (idx < 0 || idx >= WEAPON_ORDER.length) return;
-      const id = WEAPON_ORDER[idx]!;
-      if (e.key === '[') {
-        e.preventDefault();
-        actions.playUiCue('ui_nav');
-        setPinnedLevels((prev) => {
-          const mode = deckPreviewModeRef.current;
-          const next = cyclePreviewLevel(effectivePinnedFor(prev, id, mode), -1);
-          return applyCardPreviewOverride(prev, id, next, mode);
-        });
-      } else if (e.key === ']') {
-        e.preventDefault();
-        actions.playUiCue('ui_nav');
-        setPinnedLevels((prev) => {
-          const mode = deckPreviewModeRef.current;
-          const next = cyclePreviewLevel(effectivePinnedFor(prev, id, mode), 1);
-          return applyCardPreviewOverride(prev, id, next, mode);
-        });
-      } else if (e.key >= '1' && e.key <= '6') {
-        e.preventDefault();
-        const lv = Number(e.key) as PreviewLevel;
-        actions.playUiCue('ui_nav');
-        setPinnedLevels((prev) => {
-          const mode = deckPreviewModeRef.current;
-          const next = effectivePinnedFor(prev, id, mode) === lv ? null : lv;
-          return applyCardPreviewOverride(prev, id, next, mode);
-        });
-      } else if (e.key === '0') {
-        e.preventDefault();
-        actions.playUiCue('ui_nav');
-        setPinnedLevels((prev) => applyCardPreviewOverride(prev, id, null, deckPreviewModeRef.current));
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sheet, actions]);
-
-  const nav = useFocusNav({
-    itemCount: idxCampaign + campaignItemCount,
-    enabled: sheet === null,
-    initialIndex: hasCheckpoint ? idxResume : lastWeapon,
-    zoneLinks: TITLE_ZONES,
-    onConfirm,
-    onTab: stepFocusedPreview,
-    onAlt: openHangar,
-    onAlt2: toggleMode,
-    onBlocked: () => actions.playUiCue('ui_error'),
-    onFocusChange: () => actions.playUiCue('ui_nav'),
-  });
-  focusedIndexRef.current = nav.focusedIndex;
-
-  const { focusedIndex, setFocusedIndex, resetZoneMemory } = nav;
-  const prevHasCheckpoint = useRef(hasCheckpoint);
-  useLayoutEffect(() => {
-    const wasCheckpoint = prevHasCheckpoint.current;
-    prevHasCheckpoint.current = hasCheckpoint;
-    if (wasCheckpoint && !hasCheckpoint) {
-      resetZoneMemory('checkpoint');
-      resetZoneMemory('campaign');
-      if (focusedIndex >= idxCheckpoint && focusedIndex < idxCheckpoint + 2) {
-        setFocusedIndex(launchBlocked ? IDX_HANGAR : lastWeapon);
-      } else if (focusedIndex >= idxCheckpoint + 2) {
-        setFocusedIndex(focusedIndex - 2);
-      }
-    }
-  }, [hasCheckpoint, focusedIndex, idxCheckpoint, launchBlocked, lastWeapon, setFocusedIndex, resetZoneMemory]);
-
-  const prevSortieKind = useRef(sortieKind);
-  useLayoutEffect(() => {
-    if (prevSortieKind.current !== sortieKind) {
-      prevSortieKind.current = sortieKind;
-      resetZoneMemory('submode');
-      resetZoneMemory('checkpoint');
-      resetZoneMemory('campaign');
-    }
-  }, [sortieKind, resetZoneMemory]);
-
-  const buildSortieSelection = (): SortieSelection => {
-    if (sortieKind === 'drop_in') {
-      return { kind: 'drop_in', act: dropInAct };
-    }
-    if (sortieKind === 'boss_practice' && selectedBoss !== null) {
-      return {
-        kind: 'boss_practice',
-        bossId: selectedBoss,
-        phase: practicePhase,
-        weaponLevel: effectiveWeaponLv,
-      };
-    }
-    return { kind: 'campaign', threatRank: save.threatRankUnlocked ? threatRank : 0 };
-  };
-
-  const launch = (weaponId: WeaponId): void => {
-    if (launchBlocked) {
       actions.playUiCue('ui_error');
+    },
+    onTab: (player, step) => {
+      if (!kitsRelevant) return;
+      const idx = deckRef.current.state[player].index;
+      const weaponId = WEAPON_PLANE_ORDER[idx];
+      if (weaponId === undefined) return;
+      actions.playUiCue('ui_nav');
+      setKitSel((prev) => ({ ...prev, [player]: { ...prev[player], [weaponId]: cycleKit(weaponId, prev[player][weaponId], step) } }));
+    },
+  });
+  const deckRef = useRef(deck);
+  deckRef.current = deck;
+
+  // Seed both deck cursors from the profile's last planes once.
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current) return;
+    seeded.current = true;
+    const p1 = Math.max(0, WEAPON_PLANE_ORDER.indexOf(profile.lastP1Weapon));
+    const p2 = Math.max(0, WEAPON_PLANE_ORDER.indexOf(profile.lastP2Weapon ?? profile.lastP1Weapon));
+    deck.dispatch({ type: 'batch', actions: [
+      { type: 'setIndex', player: 'p1', index: p1 },
+      { type: 'setIndex', player: 'p2', index: p2 },
+    ] });
+  }, [deck, profile.lastP1Weapon, profile.lastP2Weapon]);
+
+  const p1Index = coop ? deck.state.p1.index : soloPick;
+  const p2Index = deck.state.p2.index;
+  const p1Weapon = WEAPON_PLANE_ORDER[p1Index] ?? 'wpn_seeker';
+  const p2Weapon = WEAPON_PLANE_ORDER[p2Index] ?? p1Weapon;
+  const p1Ready = deck.state.p1.confirmed;
+  const p2Ready = deck.state.p2.confirmed;
+  const bothReady = p1Ready && p2Ready;
+
+  const kitFor = (player: PlayerSlot, weaponId: WeaponId): DoctrineKitId =>
+    kitSel[player][weaponId] ?? (kitsForPlane(weaponId)[0] as DoctrineKitId);
+
+  /* ---------------------------------------------------------------- */
+  /* Single-cursor item registry                                        */
+  /* ---------------------------------------------------------------- */
+
+  const items: ItemDef[] = [];
+  for (const id of WEAPON_PLANE_ORDER) items.push({ key: `deck:${id}`, zone: 'deck' });
+  if (coop) {
+    items.push({ key: 'launch:ready', zone: 'launch' });
+    items.push({ key: 'launch:swap', zone: 'launch' });
+  }
+  items.push({ key: 'launch:go', zone: 'launch' });
+  if (hasCheckpoint) {
+    items.push({ key: 'launch:resume', zone: 'launch' });
+    items.push({ key: 'launch:discard', zone: 'launch' });
+  }
+  if (s.upgradeNotice !== null) items.push({ key: 'top:notice', zone: 'top' });
+  items.push({ key: 'top:options', zone: 'top' });
+  items.push({ key: 'top:controls', zone: 'top' });
+  items.push({ key: 'mode:toggle', zone: 'mode' });
+  for (const k of SORTIE_KINDS) items.push({ key: `mode:${k.kind}`, zone: 'mode' });
+  items.push({ key: 'campaign:core', zone: 'campaign' });
+  items.push({ key: 'campaign:classic', zone: 'campaign' });
+  items.push({ key: 'sub:arcade', zone: 'submode' });
+  if (kind === 'campaign') {
+    for (const def of THREAT_RANKS) items.push({ key: `sub:threat:${def.rank}`, zone: 'submode' });
+  } else if (kind === 'drop_in') {
+    for (const def of DROP_IN_ACTS) items.push({ key: `sub:act:${def.act}`, zone: 'submode' });
+  } else if (practiceBoss !== null) {
+    items.push({ key: 'sub:boss', zone: 'submode' });
+    items.push({ key: 'sub:phase', zone: 'submode' });
+    if (!arcadePure) items.push({ key: 'sub:lastbuild', zone: 'submode' });
+  }
+  if (kitsRelevant) for (let i = 0; i < 3; i++) items.push({ key: `sub:kit:${i}`, zone: 'submode' });
+
+  const keys = items.map((it) => it.key);
+  const keySig = keys.join('|');
+  const indexOfKey = (key: string): number => keys.indexOf(key);
+  const zoneOfKey = (key: string): string => items.find((it) => it.key === key)?.zone ?? '';
+
+  /* ---------------------------------------------------------------- */
+  /* Actions                                                            */
+  /* ---------------------------------------------------------------- */
+
+  const cue = actions.playUiCue;
+  const launchBlocked = coopBlocked || lockReason !== null || (coop && !bothReady);
+
+  const launch = (soloWeapon?: WeaponId): void => {
+    if (coopBlocked || lockReason !== null || (coop && !bothReady)) {
+      cue('ui_error');
       return;
     }
-    actions.playUiCue('ui_confirm');
-    const selection = buildSortieSelection();
-    if (selection.kind === 'campaign' && selection.threatRank === 0) {
-      actions.startSortie({ mode: s.mode, p1PrimaryWeapon: weaponId });
-    } else {
-      actions.startSortie({ mode: s.mode, p1PrimaryWeapon: weaponId, sortie: selection });
-    }
+    cue('ui_confirm');
+    const w1: WeaponId = coop ? p1Weapon : (soloWeapon ?? p1Weapon);
+    const w2: WeaponId | null = coop ? p2Weapon : null;
+    actions.startSortie({
+      weapons: [w1, w2],
+      mode: s.mode,
+      campaignMode: kind === 'drop_in' ? 'core' : campaignMode,
+      runKind: kind,
+      arcadePure,
+      threatRank: kind === 'campaign' ? threatRank : 0,
+      doctrineKits: kitsRelevant ? [kitFor('p1', w1), w2 !== null ? kitFor('p2', w2) : null] : [null, null],
+      useLastBuild: kind === 'boss_practice' && !arcadePure && useLastBuild,
+      ...(kind === 'boss_practice' && practiceBoss !== null ? { practiceBossId: practiceBoss, practicePhase } : {}),
+      ...(kind === 'drop_in' ? { startSectorId: dropInDef.sectorId } : {}),
+    });
   };
+
+  const toggleMode = (): void => {
+    cue('ui_confirm');
+    actions.setCoopMode(!coop);
+  };
+
+  const cycleBoss = (step: -1 | 1): void => {
+    if (unlockedBosses.length === 0 || practiceBoss === null) return;
+    const i = unlockedBosses.indexOf(practiceBoss);
+    cue('ui_nav');
+    setBossPick(unlockedBosses[(i + step + unlockedBosses.length) % unlockedBosses.length] ?? null);
+  };
+  const cyclePhase = (step: -1 | 1): void => {
+    cue('ui_nav');
+    setPracticePhase((ph) => ((((ph - 1 + step) % 3) + 3) % 3 + 1) as 1 | 2 | 3);
+  };
+  const cycleP1Kit = (step: -1 | 1): void => {
+    if (!kitsRelevant) return;
+    cue('ui_nav');
+    setKitSel((prev) => ({ ...prev, p1: { ...prev.p1, [p1Weapon]: cycleKit(p1Weapon, prev.p1[p1Weapon], step) } }));
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* Single cursor (strip + launch; deck too in solo)                   */
+  /* ---------------------------------------------------------------- */
+
+  const initialKey = hasCheckpoint ? 'launch:resume' : `deck:${profile.lastP1Weapon}`;
+  const focusEnabled = navEnabled && !(coop && p1InDeck);
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
+
+  const nav = useFocusNav({
+    itemCount: keys.length,
+    enabled: focusEnabled,
+    initialIndex: Math.max(0, indexOfKey(initialKey)),
+    zoneLinks: TITLE_ZONES,
+    onConfirm,
+    onTab: (step) => {
+      const key = keysRef.current[navRef.current.focusedIndex] ?? '';
+      if (key === 'sub:boss') cycleBoss(step);
+      else if (key === 'sub:phase') cyclePhase(step);
+      else cycleP1Kit(step);
+    },
+    onAlt2: toggleMode,
+    onAdjust: (index, dir) => {
+      const key = keysRef.current[index] ?? '';
+      if (key === 'sub:boss') {
+        cycleBoss(dir);
+        return true;
+      }
+      if (key === 'sub:phase') {
+        cyclePhase(dir);
+        return true;
+      }
+      return false;
+    },
+    onBlocked: () => cue('ui_error'),
+    onFocusChange: () => cue('ui_nav'),
+  });
+  const navRef = useRef(nav);
+  navRef.current = nav;
+  const { focusedIndex, setFocusedIndex, resetZoneMemory } = nav;
+
+  // Keep the cursor on the same logical item when the item list reshapes (mode / kind / checkpoint changes).
+  const focusMemo = useRef<{ sig: string; key: string }>({ sig: keySig, key: keys[focusedIndex] ?? '' });
+  const lastStripKey = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const memo = focusMemo.current;
+    if (memo.sig !== keySig) {
+      const at = keys.indexOf(memo.key);
+      if (at >= 0 && at !== focusedIndex) {
+        focusMemo.current = { sig: keySig, key: memo.key };
+        setFocusedIndex(at);
+        return;
+      }
+      if (at < 0) {
+        const zone = memo.key.split(':')[0] ?? '';
+        resetZoneMemory(zone === 'sub' ? 'submode' : zone);
+        const fallback = hasCheckpoint ? indexOfKey('launch:resume') : indexOfKey('launch:go');
+        const target = zone === 'sub' ? indexOfKey('sub:arcade') : fallback;
+        focusMemo.current = { sig: keySig, key: keys[target] ?? '' };
+        setFocusedIndex(Math.max(0, target));
+        return;
+      }
+    }
+    const key = keys[focusedIndex] ?? '';
+    focusMemo.current = { sig: keySig, key };
+    if (key.startsWith('sub:')) lastStripKey.current = key;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keySig captures `keys`
+  }, [keySig, focusedIndex, setFocusedIndex, resetZoneMemory, hasCheckpoint]);
+
+  // Solo: the selected plane follows the cursor through the deck.
+  useEffect(() => {
+    if (!coop && focusedIndex < DECK_COUNT) setSoloPick(focusedIndex);
+  }, [coop, focusedIndex]);
+
+  // 2P hand-off: the single cursor entering the deck (DOWN from submode / UP from launch) gives P1 to the
+  // dual cursor. `setIndex` is ignored for a READY-locked pilot, so a lock never detaches.
+  useEffect(() => {
+    if (!coop || p1InDeck || !focusEnabled || focusedIndex >= DECK_COUNT) return;
+    deck.dispatch({ type: 'setIndex', player: 'p1', index: focusedIndex });
+    setP1InDeck(true);
+  }, [coop, p1InDeck, focusEnabled, focusedIndex, deck]);
+
+  // While P1 drives the deck, mirror its card into the single cursor (zone memory / hand-back target).
+  useEffect(() => {
+    if (coop && p1InDeck && deck.state.p1.index !== focusedIndex) setFocusedIndex(deck.state.p1.index);
+  }, [coop, p1InDeck, deck.state.p1.index, focusedIndex, setFocusedIndex]);
+
+  // Leaving 2P: the single cursor owns everything again.
+  useEffect(() => {
+    if (!coop) setP1InDeck(false);
+  }, [coop]);
+
+  focusBridge.current.toZone = useCallback(
+    (zone: 'submode' | 'launch') => {
+      const ks = keysRef.current;
+      let target = -1;
+      if (zone === 'submode') {
+        const last = lastStripKey.current;
+        target = last !== null ? ks.indexOf(last) : -1;
+        if (target < 0) target = ks.indexOf('sub:arcade');
+      } else {
+        target = ks.indexOf(bothReady ? 'launch:go' : 'launch:ready');
+        if (target < 0) target = ks.indexOf('launch:go');
+      }
+      if (target < 0) return;
+      setP1InDeck(false);
+      setFocusedIndex(target);
+    },
+    [setFocusedIndex, bothReady],
+  );
+
+  const itemNav = (key: string, disabled = false) =>
+    nav.getItemProps(Math.max(0, indexOfKey(key)), { zone: zoneOfKey(key), disabled });
+
   const openSheet = (next: Sheet): void => {
-    actions.playUiCue('ui_confirm');
+    cue('ui_confirm');
     setSheet(next);
   };
 
-  const focusInDeck = nav.focusedIndex < WEAPON_ORDER.length;
-  const primaryWeapon = hasCheckpoint ? -1 : focusInDeck ? nav.focusedIndex : lastWeapon;
-  const activeThreatDef = THREAT_RANKS[threatRank];
+  const toggleP1Ready = (): void => {
+    if (deck.state.p1.confirmed) {
+      cue('ui_cancel');
+      deck.dispatch({ type: 'cancel', player: 'p1' });
+    } else {
+      cue('ui_confirm');
+      deck.dispatch({ type: 'confirm', player: 'p1' });
+    }
+  };
 
-  let subCursor = IDX_SUB_PICKER;
+  const onDeckActivate = (i: number): void => {
+    const weaponId = WEAPON_PLANE_ORDER[i] as WeaponId;
+    if (!coop) {
+      setSoloPick(i);
+      launch(weaponId);
+      return;
+    }
+    // Pointer / P1 confirm on a card: move P1 there (unless locked) and toggle READY.
+    if (deck.state.p1.confirmed && deck.state.p1.choice === i) {
+      cue('ui_cancel');
+      deck.dispatch({ type: 'cancel', player: 'p1' });
+      return;
+    }
+    if (!deck.state.p1.confirmed) {
+      cue('ui_confirm');
+      deck.dispatch({ type: 'batch', actions: [{ type: 'setIndex', player: 'p1', index: i }, { type: 'confirm', player: 'p1' }] });
+    } else {
+      cue('ui_error');
+    }
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* Render                                                             */
+  /* ---------------------------------------------------------------- */
+
+  const badges = getAllThreatClearBadges(profile);
+  const activeThreat = THREAT_RANKS[threatRank] ?? THREAT_RANKS[0];
+  const p1Kits = kitsForPlane(p1Weapon);
+  const p1Kit = kitFor('p1', p1Weapon);
+  const p1Snapshot = getPracticeSnapshotForPlane(profile, p1Weapon);
+
+  // Card loadout line: "My Last Build" (Boss Practice, toggle ON, snapshot saved) else the Doctrine Kit.
+  const loadoutLine = (weaponId: WeaponId, kitId: DoctrineKitId): PlaneLoadoutLine => {
+    const snap = kind === 'boss_practice' && useLastBuild ? getPracticeSnapshotForPlane(profile, weaponId) : null;
+    return snap !== null
+      ? { kind: 'last', text: `LAST BUILD · ${practiceBuildLabel(snap)}` }
+      : { kind: 'kit', text: `KIT · ${DOCTRINE_KITS[kitId].name.toUpperCase()}` };
+  };
+
+  const launchLabel = coop
+    ? coopBlocked
+      ? 'NEED 2P INPUT'
+      : !bothReady
+        ? `WAITING · ${p1Ready ? '' : 'P1 '}${p2Ready ? '' : 'P2 '}READY`.replace('  ', ' ')
+        : 'LAUNCH 2P'
+    : lockReason !== null
+      ? 'LOCKED'
+      : `LAUNCH ${WEAPON_PLANES[p1Weapon].callsign.toUpperCase()}`;
 
   return (
     <div
-      className={cx('fs-root fs-screen fs-shell fs-title', coop && 'is-coop')}
+      className={cx('fs-root fs-screen fs-shell fs-title fs-flightdeck', coop && 'is-coop')}
       data-testid="title-screen"
-      data-reduced-flash={save.settings.reducedFlash ? 'on' : 'off'}
-      data-cvd={save.settings.colorBlindMode}
+      data-reduced-flash={settings.reducedFlash ? 'on' : 'off'}
+      data-cvd={settings.colorBlindMode}
+      data-sortie-kind={kind}
+      data-p1-in-deck={coop && p1InDeck ? 'true' : 'false'}
     >
-      <div className="fs-frame fs-title-frame" ref={containerRef}>
+      <div className="fs-frame fs-title-frame fs-fd-frame" ref={containerRef} data-testid="flight-deck">
         <i className="fs-frame-corner is-tl" aria-hidden="true" />
         <i className="fs-frame-corner is-tr" aria-hidden="true" />
         <i className="fs-frame-corner is-bl" aria-hidden="true" />
         <i className="fs-frame-corner is-br" aria-hidden="true" />
 
-        <header className="fs-topbar">
+        {/* ---------------- top ---------------- */}
+        <header className="fs-topbar fs-fd-top">
           <div className="fs-marquee" aria-label="Fire Sharker">
             <h1 className="fs-marquee-title">
               <span>FIRE</span>
               <span>SHARKER</span>
             </h1>
-            <span className="fs-marquee-kicker">TACTICAL AIR SQUADRON · 19X9 · BAY-07 FLIGHT DECK</span>
+            <span className="fs-marquee-kicker">FLIGHT DECK · PICK YOUR WEAPON, FLY ITS PLANE</span>
+          </div>
+          <div className="fs-fd-top-mid">
+            <span className="fs-fd-badgecount" data-testid="threat-badge-total" data-value={badges.totalCleared}>
+              <Icon name="star" size={12} /> THREAT CLEARS {badges.totalCleared}/{THREAT_BADGE_TOTAL}
+            </span>
+            {s.upgradeNotice !== null && (
+              <span className="fs-fd-notice" data-testid="upgrade-notice" role="status">
+                <Icon name="warning" size={12} />
+                <span className="fs-fd-notice-text" title={s.upgradeNotice}>
+                  {s.upgradeNotice}
+                </span>
+                <NavButton
+                  nav={itemNav('top:notice')}
+                  className="fs-btn-ghost fs-fd-notice-close"
+                  testId="dismiss-upgrade-notice"
+                  ariaLabel="Dismiss notice"
+                  onActivate={() => {
+                    cue('ui_cancel');
+                    actions.dismissUpgradeNotice();
+                  }}
+                >
+                  <Icon name="close" size={12} />
+                </NavButton>
+              </span>
+            )}
           </div>
           <div className="fs-topbar-actions">
-            <NavButton nav={nav.getItemProps(IDX_OPTIONS, { zone: 'top' })} className="fs-btn-ghost" testId="open-options" ariaLabel="Options" onActivate={() => openSheet('options')}>
+            <NavButton nav={itemNav('top:options')} className="fs-btn-ghost" testId="open-options" ariaLabel="Options" onActivate={() => openSheet('options')}>
               <Icon name="options" size={14} /> OPTIONS
             </NavButton>
-            <NavButton nav={nav.getItemProps(IDX_CONTROLS, { zone: 'top' })} className="fs-btn-ghost" testId="open-controls" ariaLabel="Controls" onActivate={() => openSheet('controls')}>
+            <NavButton nav={itemNav('top:controls')} className="fs-btn-ghost" testId="open-controls" ariaLabel="Controls" onActivate={() => openSheet('controls')}>
               <Icon name="help" size={14} /> CONTROLS
             </NavButton>
           </div>
         </header>
 
-        <section className="fs-title-mode" aria-label="Sortie mode">
-          <div className="fs-title-mode-row">
+        {/* ---------------- strip: mode · campaign · submode ---------------- */}
+        <section className="fs-title-mode fs-fd-strip" aria-label="Sortie setup">
+          <div className="fs-fd-row">
             <span className="fs-kicker">MODE</span>
             <NavButton
-              nav={nav.getItemProps(IDX_MODE, { zone: 'mode' })}
+              nav={itemNav('mode:toggle')}
               onActivate={toggleMode}
               className="fs-mode-toggle"
               testId="mode-toggle"
@@ -420,324 +554,361 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
               <span className={cx('fs-seg', !coop && 'on')}>1P SOLO</span>
               <span className={cx('fs-seg is-p2', coop && 'on')}>2P CO-OP</span>
             </NavButton>
-
-            <span className="fs-kicker fs-sortie-kicker">SORTIE TYPE</span>
+            <span className="fs-kicker fs-sortie-kicker">SORTIE</span>
             <div className="fs-sortie-seg" role="group" aria-label="Sortie type">
-              {SORTIE_TYPES.map((st, idx) => {
+              {SORTIE_KINDS.map((k) => {
                 const locked =
-                  (st.kind === 'drop_in' && !dropInUnlocked) ||
-                  (st.kind === 'boss_practice' && !bossPracticeUnlocked);
-                const active = sortieKind === st.kind;
+                  (k.kind === 'boss_practice' && unlockedBosses.length === 0);
+                const active = kind === k.kind;
                 return (
                   <NavButton
-                    key={st.kind}
-                    nav={nav.getItemProps(IDX_SORTIE_KIND + idx, { zone: 'mode' })}
+                    key={k.kind}
+                    nav={itemNav(`mode:${k.kind}`)}
                     pressed={active}
                     className={cx('fs-sortie-pill', active && 'is-active', locked && 'is-locked')}
-                    testId={`sortie-type-${st.kind}`}
-                    ariaLabel={
-                      locked
-                        ? `${st.label} (locked: ${st.kind === 'drop_in' ? 'needs Act II Cipher' : 'reach any boss'})`
-                        : st.label
-                    }
+                    testId={`sortie-type-${k.kind}`}
+                    ariaLabel={locked ? `${k.label} (locked: reach any boss)` : k.label}
                     onActivate={() => {
-                      actions.playUiCue(locked ? 'ui_nav' : 'ui_confirm');
-                      setSortieKind(st.kind);
+                      cue(locked ? 'ui_nav' : 'ui_confirm');
+                      setKind(k.kind);
                     }}
                   >
                     {locked && <Icon name="lock" size={11} />}
-                    {st.label}
+                    {k.label}
                   </NavButton>
                 );
               })}
             </div>
-
-            <span className="fs-kicker fs-sortie-kicker">PREVIEW</span>
-            <div className="fs-sortie-seg fs-preview-seg" role="group" aria-label="Weapon preview compare level" data-testid="deck-preview-compare">
-              {PREVIEW_MODES.map((pm, idx) => {
-                const active = deckPreviewMode === pm.mode && Object.keys(pinnedLevels).length === 0;
-                return (
-                  <NavButton
-                    key={String(pm.mode)}
-                    nav={nav.getItemProps(IDX_PREVIEW_MODE + idx, { zone: 'mode' })}
-                    pressed={active}
-                    className={cx('fs-sortie-pill fs-preview-pill', active && 'is-active', pm.mode === 6 && 'is-max')}
-                    testId={`preview-mode-${pm.mode}`}
-                    ariaLabel={`Compare all 5 weapons at ${pm.label}`}
-                    onActivate={() => applyDeckPreviewMode(pm.mode)}
-                  >
-                    {pm.label}
-                  </NavButton>
-                );
-              })}
-            </div>
-
-            {coop ? (
-              <CoopInputWarning status={s.coopInputStatus} />
-            ) : sortieKind === 'campaign' && !save.threatRankUnlocked ? (
-              <span className="fs-dim fs-title-mode-hint">
-                {campaignMode === 'classic'
-                  ? 'ALL 5 WEAPONS UNLOCKED · CLASSIC 10 STAGES · LV 1–6'
-                  : 'ALL 5 WEAPONS UNLOCKED · SECTORS 1–6 · LV 1–6'}
-              </span>
-            ) : null}
-            {coop && !coopBlocked && (
-              <Badge tone="emerald" className="fs-title-mode-ok">
-                2P READY · {s.coopInputStatus.p1Source.toUpperCase()} + {(s.coopInputStatus.p2Source ?? '').toUpperCase()}
+            {coop && (coopBlocked ? <CoopInputWarning status={s.coopInputStatus} /> : (
+              <Badge tone="emerald" className="fs-title-mode-ok" testId="coop-ready-badge">
+                2P · {s.coopInputStatus.p1Source.toUpperCase()} + {(s.coopInputStatus.p2Source ?? '').toUpperCase()}
+                {s.coopInputsSwapped ? ' · SWAPPED' : ''}
               </Badge>
-            )}
-            {puristArmed && (
-              <Badge tone="amber" testId="flight-deck-purist-badge">
-                PURIST RUN · MIRROR OFF · MK-I ENFORCED
-              </Badge>
-            )}
+            ))}
           </div>
 
-          <div className="fs-campaign-strip" data-testid="campaign-strip" role="group" aria-label="Campaign mode">
+          <div className="fs-fd-row fs-campaign-strip" data-testid="campaign-strip" role="group" aria-label="Campaign">
             <span className="fs-kicker">CAMPAIGN</span>
             <div className="fs-sortie-seg">
               <NavButton
-                nav={nav.getItemProps(idxCampaignCore, { zone: 'campaign' })}
+                nav={itemNav('campaign:core')}
                 pressed={campaignMode === 'core'}
                 className={cx('fs-sortie-pill fs-campaign-pill', campaignMode === 'core' && 'is-active')}
                 testId="campaign-mode-core"
                 onActivate={() => {
-                  actions.playUiCue('ui_confirm');
-                  actions.setCampaignMode?.('core');
+                  cue('ui_confirm');
+                  actions.setCampaignMode('core');
                 }}
               >
-                FIRE SHARKER (6 SECTORS)
+                FIRE SHARKER · 6 SECTORS
               </NavButton>
               <NavButton
-                nav={nav.getItemProps(idxCampaignClassic, { zone: 'campaign' })}
+                nav={itemNav('campaign:classic')}
                 pressed={campaignMode === 'classic'}
                 className={cx('fs-sortie-pill fs-campaign-pill is-classic', campaignMode === 'classic' && 'is-active')}
                 testId="campaign-mode-classic"
                 ariaLabel="Classic 10-Stage Campaign"
                 onActivate={() => {
-                  actions.playUiCue('ui_confirm');
-                  actions.setCampaignMode?.('classic');
-                  if (sortieKind !== 'campaign') setSortieKind('campaign');
+                  cue('ui_confirm');
+                  actions.setCampaignMode('classic');
+                  if (kind === 'drop_in') setKind('campaign');
                 }}
               >
-                CLASSIC 10-STAGE
+                CLASSIC · 10 STAGES
               </NavButton>
             </div>
-            {campaignMode === 'classic' && (
-              <span className="fs-campaign-ready" data-testid="classic-campaign-badge">
-                <Icon name="star" size={11} /> 10 STAGES · TOAPLAN ARCADE
-              </span>
-            )}
+            {kind === 'drop_in' && <span className="fs-fd-hint">DROP-IN FLIES THE 6-SECTOR CAMPAIGN</span>}
           </div>
 
-          {showCampaignSub && (
-            <div className="fs-sortie-sub" data-testid="sortie-sub-campaign" role="group" aria-label="Threat rank">
-              <span className="fs-readout-label">THREAT RANK</span>
-              <div className="fs-sortie-sub-pills">
-                {THREAT_RANKS.map((def) => {
-                  const idx = subCursor++;
-                  const selected = threatRank === def.rank;
-                  return (
-                    <NavButton
-                      key={def.rank}
-                      nav={nav.getItemProps(idx, { zone: 'submode' })}
-                      pressed={selected}
-                      className={cx('fs-sub-pill', selected && 'is-active', def.rank >= 2 && 'is-hot')}
-                      testId={`threat-rank-${def.rank}`}
-                      onActivate={() => {
-                        actions.playUiCue('ui_threat_select');
-                        setThreatRank(def.rank);
-                      }}
-                    >
-                      T{def.rank}
-                    </NavButton>
-                  );
-                })}
-              </div>
-              <span className="fs-sortie-sub-info" data-testid="threat-rank-info">
-                <b>{activeThreatDef.label}</b> · {activeThreatDef.subtitle} · {formatMultiplier(activeThreatDef.salvageBps)} SALVAGE · MAX {formatMultiplier(activeThreatDef.sortieMultCapBps)}
-                {activeThreatDef.revengeBullets ? ' · REVENGE BULLETS' : ''}
-              </span>
-            </div>
-          )}
+          <div className="fs-fd-row fs-sortie-sub" data-testid={`sortie-sub-${kind}`} role="group" aria-label="Sortie options">
+            <NavButton
+              nav={itemNav('sub:arcade')}
+              role="switch"
+              pressed={arcadePure}
+              className={cx('fs-sub-pill fs-fd-arcade', arcadePure && 'is-active')}
+              testId="arcade-pure-toggle"
+              title="Arcade Pure: no Refit Bay, P-levels only (boss HP tuned for it)."
+              onActivate={() => {
+                cue('ui_confirm');
+                actions.setArcadePureDefault(!arcadePure);
+              }}
+            >
+              <Icon name={arcadePure ? 'lock' : 'powerUp'} size={11} /> ARCADE PURE {arcadePure ? 'ON' : 'OFF'}
+            </NavButton>
 
-          {showDropInSub && (
-            <div className="fs-sortie-sub" data-testid="sortie-sub-drop_in" role="group" aria-label="Forward Airbase Drop-In Act">
-              <span className="fs-readout-label">FORWARD AIRBASE</span>
-              <div className="fs-sortie-sub-pills">
-                {([2, 3] as const).map((act) => {
-                  const idx = subCursor++;
-                  const unlocked = act === 2 ? dropInAct2Unlocked : dropInAct3Unlocked;
-                  const selected = dropInAct === act;
-                  const actPar = act === 2 ? PAR_BUILD_BY_SECTOR[2].parWeaponLevel : PAR_BUILD_BY_SECTOR[4].parWeaponLevel;
-                  return (
-                    <NavButton
-                      key={act}
-                      nav={nav.getItemProps(idx, { zone: 'submode' })}
-                      pressed={selected}
-                      className={cx('fs-sub-pill', selected && 'is-active', !unlocked && 'is-locked')}
-                      testId={`dropin-act-${act}`}
-                      onActivate={() => {
-                        actions.playUiCue(unlocked ? 'ui_confirm' : 'ui_error');
-                        setDropInAct(act);
-                      }}
-                    >
-                      {!unlocked && <Icon name="lock" size={11} />}
-                      {act === 2 ? `ACT II · S3 · PAR LV ${actPar}` : `ACT III · S5 · PAR LV ${actPar}`}
-                      {!unlocked && (act === 2 ? ' · NEEDS ACT II CIPHER' : ' · NEEDS ACT III CIPHER')}
-                    </NavButton>
-                  );
-                })}
-              </div>
-              <span className="fs-sortie-sub-info" data-testid="dropin-info">
-                {sortieLockReason !== null ? (
-                  <Badge tone="crimson" testId="sortie-lock-reason">
-                    <Icon name="lock" size={11} /> {sortieLockReason}
-                  </Badge>
-                ) : (
-                  'PAR BUILD · FULL LV 6 CAP · 50% SALVAGE'
+            {kind === 'campaign' && (
+              <>
+                <span className="fs-readout-label">THREAT</span>
+                <div className="fs-sortie-sub-pills">
+                  {THREAT_RANKS.map((def) => {
+                    const locked = def.rank > maxThreat;
+                    const selected = threatRank === def.rank;
+                    return (
+                      <NavButton
+                        key={def.rank}
+                        nav={itemNav(`sub:threat:${def.rank}`, locked)}
+                        disabled={locked}
+                        pressed={selected}
+                        className={cx('fs-sub-pill', selected && 'is-active', def.rank >= 2 && 'is-hot', locked && 'is-locked')}
+                        testId={`threat-rank-${def.rank}`}
+                        ariaLabel={locked ? `Threat ${def.rank} (locked: clear Sector 6)` : `Threat ${def.rank}`}
+                        onDisabledActivate={() => cue('ui_error')}
+                        onActivate={() => {
+                          cue('ui_threat_select');
+                          setThreatPick(def.rank);
+                        }}
+                      >
+                        T{def.rank}
+                      </NavButton>
+                    );
+                  })}
+                </div>
+                <span className="fs-sortie-sub-info" data-testid="threat-rank-info">
+                  {maxThreat === 0 ? (
+                    <>
+                      <Icon name="lock" size={11} /> CLEAR SECTOR 6 TO UNLOCK THREAT 1–5
+                    </>
+                  ) : (
+                    <>
+                      <b>{activeThreat.label}</b> · {activeThreat.subtitle}
+                      {activeThreat.revengeBullets ? ' · REVENGE BULLETS' : ''}
+                    </>
+                  )}
+                </span>
+              </>
+            )}
+
+            {kind === 'drop_in' && (
+              <>
+                <span className="fs-readout-label">ACT</span>
+                <div className="fs-sortie-sub-pills">
+                  {DROP_IN_ACTS.map((def) => {
+                    const unlocked = isDropInActUnlocked(profile, def.act);
+                    const selected = dropInAct === def.act;
+                    return (
+                      <NavButton
+                        key={def.act}
+                        nav={itemNav(`sub:act:${def.act}`)}
+                        pressed={selected}
+                        className={cx('fs-sub-pill', selected && 'is-active', !unlocked && 'is-locked')}
+                        testId={`dropin-act-${def.act}`}
+                        ariaLabel={`Act ${def.act}: ${sectorName(def.sectorId)}${unlocked ? '' : ' (locked)'}`}
+                        onActivate={() => {
+                          cue(unlocked ? 'ui_confirm' : 'ui_error');
+                          setDropInAct(def.act);
+                        }}
+                      >
+                        {!unlocked && <Icon name="lock" size={11} />}
+                        ACT {ACT_NUMERAL[def.act]} · S{def.sectorIndex + 1}
+                      </NavButton>
+                    );
+                  })}
+                </div>
+                <span className="fs-sortie-sub-info" data-testid="dropin-info">
+                  {sectorName(dropInDef.sectorId).toUpperCase()} · PAR BUILD
+                </span>
+              </>
+            )}
+
+            {kind === 'boss_practice' && practiceBoss !== null && (
+              <>
+                <NavButton
+                  nav={itemNav('sub:boss')}
+                  className="fs-sub-pill fs-fd-stepper"
+                  testId="practice-boss"
+                  ariaLabel={`Boss: ${bossName(practiceBoss)}. Left or right to change`}
+                  onActivate={() => cycleBoss(1)}
+                >
+                  <Icon name="chevronLeft" size={11} />
+                  <span className="fs-fd-stepper-value" data-boss={practiceBoss}>
+                    {bossName(practiceBoss).toUpperCase()}
+                  </span>
+                  <Icon name="chevronRight" size={11} />
+                </NavButton>
+                <NavButton
+                  nav={itemNav('sub:phase')}
+                  className="fs-sub-pill fs-fd-stepper"
+                  testId="practice-phase"
+                  ariaLabel={`Phase ${practicePhase}. Left or right to change`}
+                  onActivate={() => cyclePhase(1)}
+                >
+                  <Icon name="chevronLeft" size={11} />
+                  <span className="fs-fd-stepper-value">PH {practicePhase}</span>
+                  <Icon name="chevronRight" size={11} />
+                </NavButton>
+                {!arcadePure && (
+                  <NavButton
+                    nav={itemNav('sub:lastbuild')}
+                    role="switch"
+                    pressed={useLastBuild}
+                    className={cx('fs-sub-pill', useLastBuild && 'is-active')}
+                    testId="practice-last-build"
+                    title={p1Snapshot === null ? 'No saved build for this plane yet — the Doctrine Kit is used.' : 'Fly your last practice build for this plane.'}
+                    onActivate={() => {
+                      cue('ui_confirm');
+                      setUseLastBuild((v) => !v);
+                    }}
+                  >
+                    MY LAST BUILD {useLastBuild ? 'ON' : 'OFF'}
+                    {p1Snapshot === null ? (useLastBuild ? ' · NONE' : '') : ` · ${practiceBuildLabel(p1Snapshot)}`}
+                  </NavButton>
                 )}
-              </span>
-            </div>
-          )}
-
-          {sortieKind === 'boss_practice' && !bossPracticeUnlocked && (
-            <div className="fs-sortie-sub" data-testid="sortie-sub-boss_practice">
+              </>
+            )}
+            {lockReason !== null && (
               <Badge tone="crimson" testId="sortie-lock-reason">
-                <Icon name="lock" size={11} /> REACH ANY BOSS TO UNLOCK BOSS PRACTICE
+                <Icon name="lock" size={11} /> {lockReason}
               </Badge>
-            </div>
-          )}
+            )}
 
-          {showPracticeSub && (
-            <div className="fs-sortie-sub" data-testid="sortie-sub-boss_practice" role="group" aria-label="Boss Practice configuration">
-              <span className="fs-readout-label">BOSS</span>
-              <div className="fs-sortie-sub-pills">
-                {unlockedBosses.map((bossId) => {
-                  const idx = subCursor++;
-                  const selected = selectedBoss === bossId;
-                  return (
-                    <NavButton
-                      key={bossId}
-                      nav={nav.getItemProps(idx, { zone: 'submode' })}
-                      pressed={selected}
-                      className={cx('fs-sub-pill', selected && 'is-active')}
-                      testId={`practice-boss-${bossId}`}
-                      onActivate={() => {
-                        actions.playUiCue('ui_confirm');
-                        setPracticeBoss(bossId);
-                      }}
-                    >
-                      {STRINGS_EN.bosses[bossId].name.toUpperCase()}
-                    </NavButton>
-                  );
-                })}
-              </div>
-              <span className="fs-readout-label">PHASE</span>
-              <div className="fs-sortie-sub-pills">
-                {([1, 2, 3] as const).map((ph) => {
-                  const idx = subCursor++;
-                  const selected = practicePhase === ph;
-                  return (
-                    <NavButton
-                      key={ph}
-                      nav={nav.getItemProps(idx, { zone: 'submode' })}
-                      pressed={selected}
-                      className={cx('fs-sub-pill', selected && 'is-active')}
-                      testId={`practice-phase-${ph}`}
-                      ariaLabel={`Phase ${ph}`}
-                      onActivate={() => {
-                        actions.playUiCue('ui_confirm');
-                        setPracticePhase(ph);
-                      }}
-                    >
-                      PH {ph}
-                    </NavButton>
-                  );
-                })}
-              </div>
-              <span className="fs-readout-label">WPN</span>
-              <div className="fs-sortie-sub-pills">
-                {practiceLevels.map((lv) => {
-                  const idx = subCursor++;
-                  const selected = effectiveWeaponLv === lv;
-                  return (
-                    <NavButton
-                      key={lv}
-                      nav={nav.getItemProps(idx, { zone: 'submode' })}
-                      pressed={selected}
-                      className={cx('fs-sub-pill', selected && 'is-active')}
-                      testId={`practice-lv-${lv}`}
-                      ariaLabel={`Weapon Level ${lv}${lv === parWeaponLevel ? ' (Par Level)' : ''}`}
-                      onActivate={() => {
-                        actions.playUiCue('ui_confirm');
-                        setPracticeWeaponLv(lv);
-                      }}
-                    >
-                      LV {lv}
-                    </NavButton>
-                  );
-                })}
-              </div>
-              <Badge tone="amber" testId="practice-par-badge">
-                PAR LV {parWeaponLevel}
-              </Badge>
-              <Badge tone="cyan">ZERO SAVE IMPACT</Badge>
-            </div>
-          )}
+            {kitsRelevant && (
+              <>
+                <span className="fs-readout-label fs-fd-kit-label">{coop ? 'P1 KIT' : 'KIT'}</span>
+                <div className="fs-sortie-sub-pills" data-testid="doctrine-kits" data-weapon={p1Weapon}>
+                  {p1Kits.map((kitId, i) => {
+                    const selected = p1Kit === kitId;
+                    return (
+                      <NavButton
+                        key={kitId}
+                        nav={itemNav(`sub:kit:${i}`)}
+                        pressed={selected}
+                        className={cx('fs-sub-pill fs-fd-kit', selected && 'is-active')}
+                        testId={`doctrine-kit-${i}`}
+                        title={DOCTRINE_KITS[kitId].tagline}
+                        onActivate={() => {
+                          cue('ui_confirm');
+                          setKitSel((prev) => ({ ...prev, p1: { ...prev.p1, [p1Weapon]: kitId } }));
+                        }}
+                      >
+                        {DOCTRINE_KITS[kitId].name.toUpperCase()}
+                      </NavButton>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
         </section>
 
-        <section className="fs-deck" aria-label="Launch deck">
-          {WEAPON_ORDER.map((id, i) => (
-            <WeaponCard
-              key={id}
-              weaponId={id}
-              index={i}
-              focused={nav.focusedIndex === i}
-              active={nav.focusedIndex === i || hover === i}
-              primary={primaryWeapon === i}
-              blocked={launchBlocked}
-              blockLabel={coopBlocked ? 'NEED 2P INPUT' : 'MODE LOCKED'}
-              pinnedLevel={effectivePinnedFor(pinnedLevels, id, deckPreviewMode)}
-              onPinnedLevelChange={(lv) => setWeaponPinned(id, lv)}
-              reducedFlash={save.settings.reducedFlash}
-              nav={nav.getItemProps(i, { zone: 'deck', disabled: launchBlocked })}
-              onHover={(on) => setHover((h) => (on ? i : h === i ? null : h))}
-              onLaunch={() => launch(id)}
-            />
-          ))}
+        {/* ---------------- deck ---------------- */}
+        <section
+          className={cx('fs-deck fs-fd-deck', coop && 'is-dual')}
+          aria-label="Aircraft"
+          {...(coop ? deck.getContainerProps() : {})}
+        >
+          {WEAPON_PLANE_ORDER.map((id, i) => {
+            const p1Here = coop ? deck.state.p1.index === i : soloPick === i;
+            const p2Here = coop && deck.state.p2.index === i;
+            const p1Locked = coop && deck.state.p1.confirmed && deck.state.p1.choice === i;
+            const p2Locked = coop && deck.state.p2.confirmed && deck.state.p2.choice === i;
+            return (
+              <PlaneCard
+                key={id}
+                weaponId={id}
+                index={i}
+                coop={coop}
+                dualProps={coop ? deck.getItemProps(i) : null}
+                nav={itemNav(`deck:${id}`)}
+                focused={!coop && focusedIndex === i}
+                active={(!coop && focusedIndex === i) || hover === i || (coop && (p1Here || p2Here))}
+                p1Here={p1Here}
+                p2Here={p2Here}
+                p1Locked={p1Locked}
+                p2Locked={p2Locked}
+                p1Kit={kitsRelevant && p1Here ? loadoutLine(id, kitFor('p1', id)) : null}
+                p2Kit={kitsRelevant && p2Here ? loadoutLine(id, kitFor('p2', id)) : null}
+                hasSavedBuild={kind === 'boss_practice' && !arcadePure && getPracticeSnapshotForPlane(profile, id) !== null}
+                badges={badges.cleared[id]}
+                blocked={!coop && (coopBlocked || lockReason !== null)}
+                reducedFlash={settings.reducedFlash}
+                onHover={(on) => setHover((h) => (on ? i : h === i ? null : h))}
+                onActivate={() => onDeckActivate(i)}
+              />
+            );
+          })}
         </section>
 
-        <HangarBar snapshot={s} nav={nav.getItemProps(IDX_HANGAR, { zone: 'hangar' })} onOpen={openHangar} />
-
-        {hasCheckpoint && (
-          <section className="fs-checkpoint" aria-label="Checkpoint">
-            <span className="fs-checkpoint-tag">
-              <Icon name="star" size={12} /> CHECKPOINT BANKED
+        {/* ---------------- launch ---------------- */}
+        <section className="fs-fd-launch" aria-label="Launch" data-testid="launch-zone">
+          {coop && (
+            <>
+              <span className="fs-fd-ready" data-testid="coop-ready-state">
+                <span className={cx('fs-fd-ready-pill is-p1', p1Ready && 'is-on')} data-ready={p1Ready}>
+                  P1 {p1Ready ? 'READY' : '—'}
+                </span>
+                <span className={cx('fs-fd-ready-pill is-p2', p2Ready && 'is-on')} data-ready={p2Ready}>
+                  P2 {p2Ready ? 'READY' : '—'}
+                </span>
+              </span>
+              <NavButton nav={itemNav('launch:ready')} className="fs-btn-ghost" testId="p1-ready" pressed={p1Ready} onActivate={toggleP1Ready}>
+                <Icon name="target" size={12} /> {p1Ready ? 'P1 UNREADY' : 'P1 READY'}
+              </NavButton>
+              <NavButton
+                nav={itemNav('launch:swap')}
+                className="fs-btn-ghost"
+                testId="swap-coop-inputs"
+                pressed={s.coopInputsSwapped}
+                ariaLabel="Swap P1 and P2 inputs"
+                onActivate={() => {
+                  cue('ui_confirm');
+                  actions.swapCoopInputSources();
+                }}
+              >
+                <Icon name="swap" size={12} /> SWAP P1/P2 INPUTS
+              </NavButton>
+            </>
+          )}
+          <NavButton
+            nav={itemNav('launch:go', launchBlocked)}
+            disabled={launchBlocked}
+            onDisabledActivate={() => cue('ui_error')}
+            onActivate={() => launch()}
+            className={cx('fs-fd-go', !launchBlocked && 'fs-btn-cta')}
+            testId="launch-sortie"
+          >
+            <Icon name={launchBlocked ? 'warning' : 'play'} size={12} /> {launchLabel}
+          </NavButton>
+          {checkpoint !== null && (
+            <span className="fs-fd-checkpoint" data-testid="checkpoint-row">
+              <span className="fs-checkpoint-tag">
+                <Icon name="star" size={12} /> CHECKPOINT · {checkpoint.sectorName.toUpperCase()}
+              </span>
+              <NavButton
+                nav={itemNav('launch:resume', coopBlocked && checkpoint.mode === 'coop')}
+                disabled={coopBlocked && checkpoint.mode === 'coop'}
+                onDisabledActivate={() => cue('ui_error')}
+                onActivate={() => {
+                  cue('ui_confirm');
+                  actions.resumeCheckpoint();
+                }}
+                className="fs-btn-cta"
+                testId="resume-checkpoint"
+              >
+                <Icon name="play" size={12} /> RESUME
+              </NavButton>
+              <NavButton
+                nav={itemNav('launch:discard')}
+                onActivate={() => {
+                  cue('ui_cancel');
+                  actions.discardCheckpoint();
+                }}
+                className="fs-btn-danger"
+                testId="discard-checkpoint"
+              >
+                <Icon name="close" size={12} /> DISCARD
+              </NavButton>
             </span>
-            <NavButton nav={nav.getItemProps(idxResume, { zone: 'checkpoint' })} onActivate={() => actions.resumeCheckpoint()} className="fs-btn-cta" testId="resume-checkpoint">
-              <Icon name="play" size={12} /> RESUME CHECKPOINT
-              {s.checkpointSectorId !== null && (
-                <small>
-                  {' '}
-                  · {(s.checkpointSectorName ?? STRINGS_EN.sectors[s.checkpointSectorId]?.name ?? s.checkpointSectorId).toUpperCase()}
-                </small>
-              )}
-            </NavButton>
-            <NavButton nav={nav.getItemProps(idxDiscard, { zone: 'checkpoint' })} onActivate={() => actions.discardCheckpoint()} className="fs-btn-danger" testId="discard-checkpoint">
-              <Icon name="close" size={12} /> DISCARD CHECKPOINT
-            </NavButton>
-          </section>
-        )}
+          )}
+        </section>
 
         <div className="fs-statusbar">
           <BezelBadges snapshot={s} actions={actions} className="is-inline" />
           <PromptBar
             actions={[
               { intent: 'move', label: 'SELECT' },
-              { intent: 'tabs', label: focusInDeck ? 'PREVIEW LV' : 'COMPARE LV', keys: ['Q', 'E'] },
-              { intent: 'confirm', label: focusInDeck ? 'LAUNCH' : 'CONFIRM' },
-              { intent: 'alt', label: 'HANGAR', keys: ['H'] },
+              { intent: 'confirm', label: coop ? 'READY' : 'LAUNCH' },
+              { intent: 'cancel', label: 'UNREADY', hidden: !coop },
+              { intent: 'tabs', label: 'KIT', keys: ['Q', 'E'], hidden: !kitsRelevant },
               { intent: 'alt2', label: coop ? '1P SOLO' : '2P CO-OP' },
             ]}
           />
@@ -745,106 +916,172 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
       </div>
 
       {sheet === 'options' && <OptionsOverlay snapshot={s} actions={actions} onClose={() => setSheet(null)} />}
-      {sheet === 'controls' && <ControlsOverlay actions={actions} coop={coop} onClose={() => setSheet(null)} />}
+      {sheet === 'controls' && (
+        <ControlsOverlay actions={actions} coop={coop} swapped={s.coopInputsSwapped} onClose={() => setSheet(null)} />
+      )}
     </div>
   );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Weapon launch card (5-column deck, Lv 1..6)
+// Aircraft card
 // ─────────────────────────────────────────────────────────────────────────────
 
-function WeaponCard(p: {
+/** Per-pilot loadout line under a card: the Doctrine Kit, or the saved Boss Practice "My Last Build". */
+export interface PlaneLoadoutLine {
+  readonly kind: 'kit' | 'last';
+  readonly text: string;
+}
+
+function PlaneCard(p: {
   readonly weaponId: WeaponId;
   readonly index: number;
+  readonly coop: boolean;
+  readonly dualProps: ReturnType<ReturnType<typeof useDualCursorNav>['getItemProps']> | null;
+  readonly nav: ReturnType<ReturnType<typeof useFocusNav>['getItemProps']>;
   readonly focused: boolean;
   readonly active: boolean;
-  readonly primary: boolean;
+  readonly p1Here: boolean;
+  readonly p2Here: boolean;
+  readonly p1Locked: boolean;
+  readonly p2Locked: boolean;
+  readonly p1Kit: PlaneLoadoutLine | null;
+  readonly p2Kit: PlaneLoadoutLine | null;
+  readonly hasSavedBuild: boolean;
+  readonly badges: readonly boolean[];
   readonly blocked: boolean;
-  readonly blockLabel: string;
-  readonly pinnedLevel: PreviewLevel | null;
-  readonly onPinnedLevelChange: (lv: PreviewLevel | null) => void;
   readonly reducedFlash: boolean;
-  readonly nav: ReturnType<ReturnType<typeof useFocusNav>['getItemProps']>;
   readonly onHover: (on: boolean) => void;
-  readonly onLaunch: () => void;
+  readonly onActivate: () => void;
 }) {
   const id = p.weaponId;
-  const [lv, setLv] = useState<PreviewLevel>(1);
-  const cur = weaponProfile(id, lv);
-  const max = weaponProfile(id, 6);
-  const ghost = (v: number, m: number): number | null => (lv < 6 && m > v ? m : null);
-  const name = STRINGS_EN.weapons[id].name;
-  const subtitle = WEAPON_SUBTITLE[id] ?? name.toUpperCase();
-  const tradeoff = WEAPON_TRADEOFF_BADGE[id];
-  const levelCue = p.focused
-    ? p.pinnedLevel === null
-      ? 'Q/E · LB/RB: AUTO'
-      : `Q/E · LB/RB: LV ${p.pinnedLevel}`
-    : null;
+  const plane = WEAPON_PLANES[id];
+  const lit = p.badges.filter(Boolean).length;
+  const noBay = plane.maxBombs === 0;
+  const dual = p.dualProps;
+  const { ref: dualRef, ...dualRest } = dual ?? { ref: undefined };
   return (
     <article
-      className={cx('fs-wcard', `hue-${WEAPON_HUE[id]}`, p.active && 'is-active', p.primary && 'is-primary', p.blocked && 'is-blocked')}
+      ref={dualRef}
+      {...(dual ? dualRest : {})}
+      className={cx(
+        'fs-wcard fs-plane-card',
+        `hue-${WEAPON_HUE[id]}`,
+        p.active && 'is-active',
+        p.p1Here && 'is-primary',
+        p.p1Here && p.coop && 'has-p1',
+        p.p2Here && 'has-p2',
+        p.p1Locked && 'is-p1-locked',
+        p.p2Locked && 'is-p2-locked',
+        p.blocked && 'is-blocked',
+      )}
       data-weapon={id}
-      aria-label={name}
+      data-saved-build={p.hasSavedBuild ? 'true' : undefined}
+      data-testid={`plane-card-${id}`}
+      aria-label={plane.displayName}
       onPointerEnter={() => p.onHover(true)}
       onPointerLeave={() => p.onHover(false)}
     >
       <header className="fs-wcard-head">
         <span className="fs-wcard-idx">{String(p.index + 1).padStart(2, '0')}</span>
         <span className="fs-wcard-titles">
-          <h3 className="fs-wcard-name">{WEAPON_SHORT[id]}</h3>
-          <span className="fs-wcard-full">{subtitle}</span>
+          <h3 className="fs-wcard-name">{plane.callsign.toUpperCase()}</h3>
+          <span className="fs-wcard-full" title={`${plane.code} · ${plane.pillarLabel}`}>
+            <b className="fs-wcard-code">{plane.code}</b>
+            {' · '}
+            {plane.pillarLabel.toUpperCase()}
+          </span>
         </span>
       </header>
-      <ShotPatternPreview
-        weaponId={id}
-        level={1}
-        active={p.active}
-        autoMorph
-        ambientCycle
-        showLevelPills
-        pinnedLevel={p.pinnedLevel}
-        onPinnedLevelChange={p.onPinnedLevelChange}
-        onLevelChange={setLv}
-        reducedFlash={p.reducedFlash}
-        levelCue={levelCue}
-        className="fs-wcard-preview"
-        testId={`preview-${id}`}
-      />
-      {tradeoff !== undefined && (
-        <span
-          className="fs-badge tone-crimson fs-hangar-tradeoff"
-          data-testid={`weapon-tradeoff-${id}`}
-          style={{
-            alignSelf: 'stretch',
-            justifyContent: 'center',
-            whiteSpace: 'normal',
-            textAlign: 'center',
-            lineHeight: 1.2,
-            padding: '2px 5px',
-          }}
-        >
-          <Icon name="warning" size={10} /> {tradeoff}
-        </span>
-      )}
-      <p className="fs-wcard-tagline">{WEAPON_TAGLINE[id]}</p>
-      <div className="fs-wcard-bars">
-        <StatBar label="REACH" value={cur.reachBars} preview={ghost(cur.reachBars, max.reachBars)} tone={WEAPON_HUE[id]} valueText={`${cur.reach.pct}%`} compact />
-        <StatBar label="POWER" value={cur.powerBars} preview={ghost(cur.powerBars, max.powerBars)} tone={WEAPON_HUE[id]} compact />
-        <StatBar label="CTRL" value={cur.controlBars} preview={ghost(cur.controlBars, max.controlBars)} tone={WEAPON_HUE[id]} compact />
+      <div className="fs-plane-visual">
+        {p.coop && (p.p1Here || p.p2Here) && (
+          <span className="fs-plane-cursors" aria-hidden="true">
+            {p.p1Here && <i className={cx('fs-plane-cursor is-p1', p.p1Locked && 'is-locked')}>{p.p1Locked ? 'P1 ✓' : 'P1'}</i>}
+            {p.p2Here && <i className={cx('fs-plane-cursor is-p2', p.p2Locked && 'is-locked')}>{p.p2Locked ? 'P2 ✓' : 'P2'}</i>}
+          </span>
+        )}
+        {p.hasSavedBuild && (
+          <span className="fs-plane-saved" data-testid={`saved-build-${id}`} title="A Boss Practice build is saved for this plane">
+            <Icon name="star" size={11} /> SAVED
+          </span>
+        )}
+        <ShipSchematic weaponId={id} className="fs-plane-schematic" testId={`schematic-${id}`} />
+        <ShotPatternPreview
+          weaponId={id}
+          level={1}
+          active={p.active}
+          ambientCycle
+          autoMorph
+          reducedFlash={p.reducedFlash}
+          scale={1}
+          className="fs-wcard-preview fs-plane-preview"
+          testId={`preview-${id}`}
+        />
       </div>
+      <dl className="fs-plane-stats" data-testid={`plane-stats-${id}`}>
+        <div>
+          <dt>HITBOX</dt>
+          <dd data-testid={`plane-hitbox-${id}`} title={`${formatHitbox(plane.hitboxRadiusFx)} px hitbox radius`}>
+            {formatHitbox(plane.hitboxRadiusFx)}px
+          </dd>
+        </div>
+        <div>
+          <dt>SPEED</dt>
+          <dd>{formatPlaneSpeed(plane.moveSpeedFx)}</dd>
+        </div>
+        <div>
+          <dt>SHIELD</dt>
+          <dd>
+            {plane.startShieldCharges}/{plane.maxShieldCharges}
+          </dd>
+        </div>
+        <div>
+          <dt>BOMBS</dt>
+          <dd className={cx(noBay && 'is-none')}>{noBay ? 'NO BAY' : `${plane.startBombs}/${plane.maxBombs}`}</dd>
+        </div>
+      </dl>
+      <span className="fs-badge tone-amber fs-plane-rule" data-testid={`chassis-rule-${id}`} data-rule={plane.chassisRule} title={plane.ruleSummary}>
+        <Icon name="shield" size={11} /> {plane.ruleTitle.toUpperCase()}
+      </span>
+      <div className="fs-plane-threat" data-testid={`threat-badges-${id}`} data-value={lit}>
+        <span className="fs-plane-threat-label">THREAT</span>
+        <span className="fs-plane-threat-cells" role="img" aria-label={`Threat clears ${lit} of 6`}>
+          {p.badges.map((on, rank) => (
+            <i key={rank} className={cx('fs-plane-threat-cell', on && 'is-lit')} title={`Threat ${rank}${on ? ' cleared' : ''}`} />
+          ))}
+        </span>
+        <b>{lit}/6</b>
+      </div>
+      {(p.p1Kit !== null || p.p2Kit !== null) && (
+        <div className="fs-plane-kits" data-testid={`plane-loadout-${id}`}>
+          {p.p1Kit !== null && (
+            <span className={cx('fs-plane-kit is-p1', p.p1Kit.kind === 'last' && 'is-last')} data-kind={p.p1Kit.kind} title={p.p1Kit.text}>
+              {p.coop ? 'P1 ' : ''}
+              {p.p1Kit.text}
+            </span>
+          )}
+          {p.p2Kit !== null && (
+            <span className={cx('fs-plane-kit is-p2', p.p2Kit.kind === 'last' && 'is-last')} data-kind={p.p2Kit.kind} title={p.p2Kit.text}>
+              P2 {p.p2Kit.text}
+            </span>
+          )}
+        </div>
+      )}
       <NavButton
         nav={p.nav}
         disabled={p.blocked}
-        onActivate={p.onLaunch}
-        className={cx('fs-wcard-launch', p.primary && !p.blocked && 'fs-btn-cta', p.blocked && 'is-disabled')}
+        onActivate={p.onActivate}
+        className={cx('fs-wcard-launch', p.p1Here && !p.blocked && !p.coop && 'fs-btn-cta', p.blocked && 'is-disabled')}
         testId={`weapon-${id}`}
-        ariaLabel={p.blocked ? `${name}: launch blocked, ${p.blockLabel.toLowerCase()}` : `Launch with ${name}`}
+        ariaLabel={p.coop ? `${plane.displayName}: P1 ready` : p.blocked ? `${plane.displayName}: launch blocked` : `Launch ${plane.displayName}`}
       >
-        {p.blocked ? (
+        {p.coop ? (
           <>
-            <Icon name="warning" size={12} /> {p.blockLabel}
+            <Icon name="target" size={12} /> {p.p1Locked ? 'P1 LOCKED' : 'P1 SELECT'}
+          </>
+        ) : p.blocked ? (
+          <>
+            <Icon name="warning" size={12} /> LOCKED
           </>
         ) : (
           <>
@@ -853,57 +1090,5 @@ function WeaponCard(p: {
         )}
       </NavButton>
     </article>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Compact 44–48 px single-row bottom Hangar bar
-// ─────────────────────────────────────────────────────────────────────────────
-
-function HangarBar(p: {
-  readonly snapshot: HudSnapshot;
-  readonly nav: ReturnType<ReturnType<typeof useFocusNav>['getItemProps']>;
-  readonly onOpen: () => void;
-}) {
-  const save = p.snapshot.saveV3;
-  const lo = save.p1Loadout;
-  const mirrorReady = p.snapshot.mirrorNodes.filter((n) => n.canAfford).length;
-  const goal = mirrorReady === 0 ? nextUpgradeGoal(save, p.snapshot.mirrorNodes) : null;
-
-  return (
-    <section
-      className={cx('fs-hangar-bar', mirrorReady > 0 && 'has-ready')}
-      aria-label="Squadron Hangar bar"
-      data-testid="hangar-bar"
-    >
-      <div className="fs-hangar-bar-item">
-        <span className="fs-readout-label">SALVAGE</span>
-        <CurrencyAmount amount={save.salvage} currency="salvage" testId="title-salvage" />
-      </div>
-      <span className="fs-hangar-bar-sep" aria-hidden="true" />
-      <div className="fs-hangar-bar-item" data-testid="title-loadout-summary">
-        <Icon name="airframe" size={13} />
-        <b>{STRINGS_EN.airframes[lo.airframeId].name.toUpperCase()}</b>
-      </div>
-      <span className="fs-hangar-bar-sep" aria-hidden="true" />
-      {mirrorReady > 0 ? (
-        <span className="fs-ready-pill is-ready" data-testid="upgrades-ready" data-count={mirrorReady}>
-          <Icon name="craft" size={12} /> {mirrorReady} MIRROR UPGRADE{mirrorReady === 1 ? '' : 'S'} READY
-        </span>
-      ) : (
-        <span className="fs-ready-pill" data-testid="upgrades-ready" data-count={0}>
-          {goal !== null ? (
-            <>
-              NEXT: {goal.name.toUpperCase()} · NEED {formatCount(goal.missing)}
-            </>
-          ) : (
-            'MIRROR COMPLETE'
-          )}
-        </span>
-      )}
-      <NavButton nav={p.nav} onActivate={p.onOpen} className="fs-hangar-bar-cta" testId="open-hangar">
-        <kbd>H</kbd> <Icon name="hangar" size={13} /> HANGAR
-      </NavButton>
-    </section>
   );
 }

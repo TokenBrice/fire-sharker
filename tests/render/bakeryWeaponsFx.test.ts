@@ -20,12 +20,14 @@
  *    on armored freight train & charred husks.
  *  - Sovereign `L6` bullets: exact 6 IDs, UNLIT (`normalRgba === undefined`, `emissiveRgba === undefined`),
  *    `white >= 16`, `magenta >= 32`, `dark >= 36`, `_hc` dark `> base + 32`.
- *  - `hitbox_p1` & `hitbox_p2`: exact `8×8 = 64` pure-white `#ffffff` center pixels.
+ *  - v0.7: the baked L7 `hitbox_p1` / `hitbox_p2` / `graze_ring` sprites and `pickup_salvage` were deleted in
+ *    Wave 3.3 (L7 is a dynamic `Graphics` pass, see `rendererFoundations.test.ts`).
  */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
+import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { CONTENT_REGISTRY } from '@content/registry';
-import { LOADOUT_FLAG, type EvolutionId, type ResolvedPilotLoadout, type WeaponId } from '@content/types';
+import type { WeaponId } from '@content/types';
+import { OVERHAUL_BITS } from '@render/overhaulVisuals';
 import { WEAPONS } from '@content/weapons';
 import { FX_SCALE } from '@sim/constants';
 import { ANGLE_UP, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
@@ -69,6 +71,8 @@ import {
 
 const weaponSprites = bakeWeaponSprites2x();
 const terrainFxSprites = bakeTerrainAndFxSprites2x();
+/** Sprites deleted in Wave 3.3 (baked L7 `hitbox_p1/p2` / `graze_ring` → dynamic `hitboxGraphics`; `pickup_salvage`). */
+const RETIRED_BAKED_IDS: readonly string[] = ['hitbox_p1', 'hitbox_p2', 'graze_ring', 'pickup_salvage'];
 const allSprites = new Map<string, BakedSprite2x>([...weaponSprites, ...terrainFxSprites]);
 const allList = [...allSprites.values()];
 const bulletSprites = allList.filter((s) => s.layer === 'L6_EnemyBullets');
@@ -132,33 +136,6 @@ function findViolations(
 // Headless 2P Lv 4 Coverage Simulation Harness (mirrors readability.test.ts)
 // ─────────────────────────────────────────────────────────────────────────────
 
-const LOADOUT: ResolvedPilotLoadout = {
-  ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-  airframeId: 'chassis_balanced',
-  primaryWeaponId: 'wpn_flame',
-  primaryEvolutionId: 'evol_flame_backdraft',
-  secondaryWeaponId: null,
-  secondaryEvolutionId: null,
-  shieldCore: null,
-  wingman: null,
-  ordnance: null,
-  avionics: null,
-  weaponMasteryBps: 0,
-  verticalDpsBonusBps: 0,
-  capacitorRateBonusBps: 0,
-  maxShieldCharges: 1,
-  startingBombs: 2,
-  maxBombs: 5,
-  moveSpeedFx: 640,
-  focusSpeedFx: 320,
-  swapRampTicks: 15,
-  avionicsCooldownTicks: 0,
-  bombBossDamageCapSub: 60_000,
-  empBulletCap: 50,
-  shatterLockoutTicks: 180,
-  flags: 0,
-};
-
 interface FireSim {
   readonly world: WorldState;
   readonly vfx: VfxSystem;
@@ -168,17 +145,17 @@ interface FireSim {
 
 function createFireSim(seed: number): FireSim {
   return {
-    world: createWorldState({
-      contentHash: 0,
-      runSeed: seed,
-      mode: 'coop',
-      sectorId: 'sec_1_emerald_foothills',
-      sectorIndex: 0,
-      loadouts: [LOADOUT, LOADOUT],
-      startWeaponLevel: 4,
-      initialAutofire: [true, true],
-      initialRerolls: [0, 0],
-    }),
+    world: createWorldState(
+      createV07WorldInit({
+        contentHash: 0,
+        seed,
+        mode: 'coop',
+        sectorId: 'sec_1_emerald_foothills',
+        weapons: ['wpn_flame', 'wpn_flame'],
+        startWeaponLevel: 4,
+        initialAutofire: [true, true],
+      }),
+    ),
     vfx: new VfxSystem(seed),
     samples: [],
     fired: 0,
@@ -188,7 +165,7 @@ function createFireSim(seed: number): FireSim {
 function fireTick(
   sim: FireSim,
   weaponId: WeaponId,
-  evolutionId: EvolutionId | null,
+  upgradeMask: number,
   level: 1 | 2 | 3 | 4 | 5 | 6,
   cooldown: number[],
   pilots: readonly (0 | 1)[],
@@ -220,7 +197,7 @@ function fireTick(
         s.active = true;
         s.pilot = pilot;
         s.weaponId = weaponId;
-        s.evolutionId = evolutionId;
+        s.upgradeMask = upgradeMask;
         s.weaponLevel = level;
         s.shotClass = em.shotClass ?? 0;
         s.x = originX;
@@ -234,7 +211,7 @@ function fireTick(
         s.rangeFx = em.rangeFx;
         s.hardRangeCapFx = cap;
         s.maxAgeTicks = Math.max(1, Math.trunc(em.rangeFx / em.speedFx));
-        s.ordnanceBreaker = evolutionId === 'evol_flame_backdraft';
+        s.ordnanceBreaker = weaponId === 'wpn_flame' && (upgradeMask & OVERHAUL_BITS.flameBackdraft) !== 0;
         sim.fired++;
       }
     }
@@ -491,7 +468,6 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
       pickup_p_glint: [24, 24],
       pickup_medal: [24, 24],
       pickup_bomb: [24, 24],
-      pickup_salvage: [20, 20],
       pickup_fragment: [24, 24],
       pickup_blueprint: [24, 24],
       rescue_beacon_0: [32, 32],
@@ -529,16 +505,15 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
       bullet_enemy_needle_hc_1: [16, 28],
       bullet_enemy_needle_hc_2: [16, 28],
       bullet_enemy_needle_hc_3: [16, 28],
-      // L7 / L8 Hitboxes & HUD
-      hitbox_p1: [12, 12],
-      hitbox_p2: [12, 12],
-      graze_ring: [68, 68],
+      // L8 HUD (v0.7: L7 hitbox / graze ring are a dynamic Graphics pass, not baked sprites)
       shatter_ring: [148, 148],
       boss_pip_alive: [12, 12],
       boss_pip_dead: [12, 12],
     };
 
-    expect(allSprites.size).toBe(Object.keys(expectedDims).length);
+    for (const id of RETIRED_BAKED_IDS) expect(allSprites.has(id), `${id} deleted`).toBe(false);
+    const auditedIds = [...allSprites.keys()];
+    expect(auditedIds).toHaveLength(Object.keys(expectedDims).length);
 
     for (const [id, [w, h]] of Object.entries(expectedDims)) {
       const s = allSprites.get(id);
@@ -840,7 +815,7 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
       p.y = p.prevY = muzzleY * FX_SCALE;
       const lanes = WEAPONS.wpn_beam.tiers[level - 1]!.emitters.map((em) => 135 + (em.offsetXFx ?? 0) / FX_SCALE);
       for (let t = 0; t < 45; t++) {
-        fireTick(sim, 'wpn_beam', null, level, cooldown, [0]);
+        fireTick(sim, 'wpn_beam', 0, level, cooldown, [0]);
         if (t < 33) continue;
         for (const a of [0, 0.5, 1]) {
           const shots = samplePlayerShots(sim.world.pools.playerShots, a, sim.samples);
@@ -862,13 +837,13 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
   });
 
   it('ALL 3 weapons at 2P Lv 4 stay strictly <= 50% (194,400 render px opaque core)', () => {
-    const worstRenderPx = (weaponId: WeaponId, evolutionId: EvolutionId | null): number => {
+    const worstRenderPx = (weaponId: WeaponId, upgradeMask: number): number => {
       const sim = createFireSim(0x35);
       const cooldown = [0, 0];
       let worst = 0;
       for (let t = 0; t < 180; t++) {
         sweepPilots(sim.world, t);
-        fireTick(sim, weaponId, evolutionId, 4, cooldown, [0, 1]);
+        fireTick(sim, weaponId, upgradeMask, 4, cooldown, [0, 1]);
         for (const a of [0, 0.5, 1]) {
           const cov = measurePlayerVfxCoverage(composedSamples(sim, a), bakedWeaponsAsMap);
           expect(cov.withinBudget, `${weaponId} t=${t} a=${a}`).toBe(true);
@@ -878,10 +853,10 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
       return worst;
     };
 
-    const spreadPx = worstRenderPx('wpn_spread', null);
-    const flamePx = worstRenderPx('wpn_flame', null);
-    const backdraftPx = worstRenderPx('wpn_flame', 'evol_flame_backdraft');
-    const beamPx = worstRenderPx('wpn_beam', null);
+    const spreadPx = worstRenderPx('wpn_spread', 0);
+    const flamePx = worstRenderPx('wpn_flame', 0);
+    const backdraftPx = worstRenderPx('wpn_flame', OVERHAUL_BITS.flameBackdraft);
+    const beamPx = worstRenderPx('wpn_beam', 0);
 
     expect(spreadPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_RENDER_PX);
     expect(flamePx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_RENDER_PX);
@@ -1200,27 +1175,22 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     test2pLv6(flamerSamples, '2P Lv6 Fire Shark Flamer + Crowns + Bulbs');
   });
 
-  it('Astra P0-4: real stepWorld -> samplePlayerShots Lv 1..6 wpn_beam renders every core sprite shot_beam_lv1..6 (and shot_beam_overpierce with Hammer) and static 2P Lv 6 stays <= 35%', () => {
+  it('Astra P0-4: real stepWorld -> samplePlayerShots Lv 1..6 wpn_beam renders every core sprite shot_beam_lv1..5 (and shot_beam_overpierce with Shock-Rail at Lv 6) and static 2P Lv 6 stays <= 35%', () => {
     for (const lvl of [1, 2, 3, 4, 5, 6] as const) {
-      const beamLoadout: ResolvedPilotLoadout = {
-        ...LOADOUT,
-        primaryWeaponId: 'wpn_beam',
-        primaryEvolutionId: null,
-        wingman: lvl === 6 ? { moduleId: 'mod_wing_flank_turrets', tier: 'prototype' } : null,
-        wingmanKind: lvl === 6 ? 'flank_turrets' : 'none',
-        flags: lvl === 6 ? LOADOUT.flags | LOADOUT_FLAG.FLANK_TURRETS : LOADOUT.flags,
-      };
-      const world = createWorldState({
-        contentHash: 0,
-        runSeed: 0x0600 + lvl,
-        mode: 'coop',
-        sectorId: 'sec_1_emerald_foothills',
-        sectorIndex: 0,
-        loadouts: [beamLoadout, beamLoadout],
-        startWeaponLevel: lvl,
-        initialAutofire: [true, true],
-        initialRerolls: [0, 0],
-      });
+      // Lv 6 also carries the Shock-Rail Overhaul (`wu_beam_rail_1`) via a practice snapshot.
+      const lv6Snap = lvl === 6 ? { weaponId: 'wpn_beam' as const, weaponLevel: 6 as const, upgradeMask: OVERHAUL_BITS.beamShockRail, modules: [] } : null;
+      const world = createWorldState(
+        createV07WorldInit({
+          contentHash: 0,
+          seed: 0x0600 + lvl,
+          mode: 'coop',
+          sectorId: 'sec_1_emerald_foothills',
+          weapons: ['wpn_beam', 'wpn_beam'],
+          startWeaponLevel: lvl,
+          initialAutofire: [true, true],
+          practiceSnapshot: [lv6Snap, lv6Snap],
+        }),
+      );
       world.players[0]!.x = world.players[0]!.prevX = 84 * FX_SCALE;
       world.players[0]!.y = world.players[0]!.prevY = 318 * FX_SCALE;
       world.players[1]!.x = world.players[1]!.prevX = 186 * FX_SCALE;
@@ -1233,7 +1203,7 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
       const vfx = new VfxSystem(0x0600 + lvl);
       const samples: PlayerShotRenderSample[] = [];
       let sawCore = false;
-      const expectedCoreId: SpriteId = `shot_beam_lv${lvl}`;
+      const expectedCoreId: SpriteId = lvl === 6 ? 'shot_beam_overpierce' : `shot_beam_lv${lvl}`;
       const steps = lvl === 6 ? 36 : 8;
       for (let t = 0; t < steps; t++) {
         stepWorld(world, INPUT_BIT.FIRE, INPUT_BIT.FIRE, CONTENT_REGISTRY);
@@ -1264,7 +1234,7 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
   });
 });
 
-describe('Wave 2 (WT2B) — Craft Anti-Flatness, Sovereign L6 Bullets & Exact Hitbox Core', () => {
+describe('Wave 2 (WT2B) — Craft Anti-Flatness & Sovereign L6 Bullets', () => {
   it('multi-stage pyro fireballs & pickups achieve rich >= 4-level tonal depth and distinct animation frames', () => {
     for (const id of [
       'fx_explosion_sm_1',
@@ -1379,19 +1349,6 @@ describe('Wave 2 (WT2B) — Craft Anti-Flatness, Sovereign L6 Bullets & Exact Hi
           expect(frames[i]!.equals(frames[j]!), `${shape} frame ${i} vs ${j}`).toBe(false);
         }
       }
-    }
-  });
-
-  it('hitbox_p1 & hitbox_p2 carry an EXACT 8×8 = 64 pure-white #ffffff center core', () => {
-    for (const id of ['hitbox_p1', 'hitbox_p2'] as const) {
-      const s = terrainFxSprites.get(id)!;
-      expect(s.layer).toBe('L7_PlayerHitboxes');
-      expect([s.width, s.height]).toEqual([12, 12]);
-      let white = 0;
-      for (const [r, g, b] of opaquePixels(s)) {
-        if (isWhite(r, g, b)) white++;
-      }
-      expect(white, `${id} pure-white pixels`).toBe(64);
     }
   });
 });

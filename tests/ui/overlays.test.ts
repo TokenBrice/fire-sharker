@@ -1,76 +1,140 @@
 // @vitest-environment jsdom
-// Phase 2 committee regressions for the overlays: held-button edge guard on mount, 2P
-// Retrofit source ownership, DownedBeacon auto-confirm, empty-card guard, blocked 2P
-// launches and the mid-combat 2P disconnect warning on Pause.
-import { createElement } from 'react';
-import { act } from 'react';
+// Fire Sharker v0.7 — overlay regressions: Refit Bay held-button edge guard + 2P source ownership +
+// benched / blocked dispatch, the 2-column Pause command modal, the pure-arcade Debrief "Sortie
+// Report" and the Flight Deck's sortie-kind gates / zone traversal / Boss Practice stepper.
+import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CoopInputBannerState, GameActions, HudSnapshot } from '@app/hudStore';
-import { RETROFITS } from '@content/retrofits';
-import type { RetrofitId } from '@content/types';
+import type { CoopInputBannerState, DebriefSummarySnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
+import type { ProfileSaveV4 } from '@content/saveTypes';
+import type { DraftAction, PilotRefitState, RefitOfferState } from '@content/v07SimTypes';
+import {
+  SYSTEM_MODULE_ORDER,
+  SYSTEM_MODULES,
+  isModuleEligibleForPlane,
+  moduleMaskOf,
+  type SystemModuleId,
+} from '@content/systemModules';
+import { WEAPON_FAMILIES_BY_WEAPON, type WeaponUpgradeId } from '@content/weaponUpgrades';
+import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import type { PilotStatus } from '@sim/state/world';
-import { isPilotBenched, retrofitBenchedLabel, synergyLabel } from '@ui/format';
-import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
-import type { DebriefSummarySnapshot } from '@app/hudStore';
+import { formatMultiplier, isPilotBenched, refitBenchedLabel } from '@ui/format';
 import { KEYBOARD_PRIMARY, KEYBOARD_SECONDARY, gamepadSource, heldGamepadNavButtons } from '@ui/nav/useFocusNav';
+import { coopNavBindings } from '@ui/nav/coopNav';
 import { CoopInputWarning, coopWarningText, isCoopInputBlocked } from '@ui/overlays/CoopInputWarning';
+import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
+import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
 import { PauseOverlay } from '@ui/overlays/PauseOverlay';
-import { RetrofitPickerOverlay, coopNavBindings } from '@ui/overlays/RetrofitPickerOverlay';
-import { WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
-import { makeHudSnapshot } from './hudFixture';
+import { TITLE_ZONES, WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
+import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
+import { createHudFixture } from './hudFixture';
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 
+const noop = (): void => undefined;
+
 function mockActions(): GameActions {
-  const noop = (): void => undefined;
   return {
     startSortie: vi.fn(noop),
+    selectWeapon: vi.fn(noop),
     resumeCheckpoint: vi.fn(noop),
     discardCheckpoint: vi.fn(noop),
-    openHangar: vi.fn(noop),
+    restartSortie: vi.fn(noop),
+    abortToFlightDeck: vi.fn(noop),
     openTitle: vi.fn(noop),
     setPaused: vi.fn(noop),
-    restartSortie: vi.fn(noop),
-    abortToHangar: vi.fn(noop),
-    submitRetrofitAction: vi.fn(noop),
-    submitDraftPick: vi.fn(noop),
-    upgradeMirrorNode: vi.fn(() => false),
-    setLoadout: vi.fn(noop),
-    clearContract: vi.fn(noop),
+    submitDraftCommand: vi.fn(noop),
+    setCoopMode: vi.fn(noop),
+    swapCoopInputSources: vi.fn(noop),
+    setCampaignMode: vi.fn(noop),
+    setArcadePureDefault: vi.fn(noop),
+    dismissUpgradeNotice: vi.fn(noop),
     exportReplayJson: vi.fn(() => null),
     downloadReplay: vi.fn(noop),
     toggleFullscreen: vi.fn(noop),
     unlockAudio: vi.fn(noop),
-    setCoopMode: vi.fn(noop),
-    swapCoopInputSources: vi.fn(noop),
-    updatePilotLoadout: vi.fn(noop),
-    equipModule: vi.fn(noop),
-    craftEvolution: vi.fn(() => false),
-    craftModuleTier: vi.fn(() => false),
-    unlockBlueprintWithFragments: vi.fn(() => false),
-    unlockAirframe: vi.fn(() => false),
-    selectAirframe: vi.fn(noop),
-    unlockMasteryNode: vi.fn(() => false),
-    savePreset: vi.fn(() => false),
-    applyPreset: vi.fn(() => false),
-    purchaseLivery: vi.fn(() => false),
-    equipLivery: vi.fn(noop),
-    armContract: vi.fn(() => false),
     updateSettings: vi.fn(noop),
     playUiCue: vi.fn(noop),
   };
 }
 
-// ── manual rAF + gamepad stubs ───────────────────────────────────────────────
+function debriefFixture(patch: Partial<DebriefSummarySnapshot> = {}): DebriefSummarySnapshot {
+  return {
+    outcome: 'victory',
+    mode: 'solo',
+    campaignMode: 'core',
+    runKind: 'campaign',
+    arcadePure: false,
+    threatRank: 0,
+    sortieSelection: { kind: 'campaign', threatRank: 0 },
+    tick: 3_600,
+    score: 42_000,
+    finalStateHash: 0xdeadbeef,
+    bossDefeated: true,
+    bossTimedOut: false,
+    bossFullDismantled: true,
+    sectorNoHit: true,
+    trueClear: false,
+    hasReplay: true,
+    sectorId: 'sec_1_emerald_foothills',
+    sectorIndex: 0,
+    sectorName: 'Emerald Foothills',
+    kills: 87,
+    grazes: 140,
+    maxMedalChainBps: 12_500,
+    peakWeaponLevel: 6,
+    fullDismantles: 1,
+    bossesCleared: ['boss_s1_colossus'],
+    weapons: ['wpn_spread', null],
+    builds: [
+      {
+        pilot: 0,
+        weaponId: 'wpn_spread',
+        weaponLevel: 4,
+        upgradeMask: 0b001,
+        overhauls: ['wu_spread_flak_1'],
+        modules: ['sys_cap_graze_radar', 'sys_thruster_afterburner'],
+      },
+    ],
+    highScoreRank: 2,
+    highScores: [
+      { score: 50_000, sector: 2, weaponId: 'wpn_beam', atIso: '2026-12-07T00:00:00.000Z' },
+      { score: 42_000, sector: 1, weaponId: 'wpn_spread', atIso: '2026-12-08T00:00:00.000Z' },
+    ],
+    sectorClearTicks: [{ sectorId: 'sec_1_emerald_foothills', ticks: 3_600 }],
+    bestSectorTicks: 3_600,
+    campaignTicks: null,
+    bestCampaignTicks: null,
+    threatBadgesLit: 0,
+    newThreatBadge: false,
+    rewardsBanked: true,
+    ...patch,
+  };
+}
+
+function unlockedProfile(patch: Partial<ProfileSaveV4> = {}): ProfileSaveV4 {
+  return {
+    ...createHudFixture().profileV4,
+    reachedBossIds: ['boss_s1_colossus', 'boss_s4_twin_leviathan', 'boss_s5_cryo_carrier'],
+    clearedBossIds: ['boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s4_twin_leviathan', 'boss_s6_otakebi'],
+    ...patch,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* DOM + rAF + gamepad harness                                         */
+/* ------------------------------------------------------------------ */
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
 let rafQueue: FrameRequestCallback[] = [];
 const pads: (Gamepad | null)[] = [null, null, null, null];
 
 function fakePad(index: number, pressedButtons: readonly number[]): Gamepad {
   const buttons = Array.from({ length: 16 }, (_, b) => ({ pressed: pressedButtons.includes(b), touched: false, value: pressedButtons.includes(b) ? 1 : 0 }));
-  return { index, id: `pad${index}`, connected: true, buttons, axes: [0, 0, 0, 0], mapping: 'standard', timestamp: 0, hapticActuals: [], vibrationActuator: null } as unknown as Gamepad;
+  return { index, id: `pad${index}`, connected: true, buttons, axes: [0, 0, 0, 0], mapping: 'standard', timestamp: 0 } as unknown as Gamepad;
 }
 
 async function frames(n = 1): Promise<void> {
@@ -95,15 +159,11 @@ beforeEach(() => {
   Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
 });
 
-let root: Root | null = null;
-let host: HTMLDivElement | null = null;
-
-function mount(el: ReturnType<typeof createElement>): HTMLDivElement {
+function mount(node: ReturnType<typeof createElement>): HTMLDivElement {
   host = document.createElement('div');
   document.body.appendChild(host);
-  const r = createRoot(host);
-  root = r;
-  act(() => r.render(el));
+  root = createRoot(host);
+  act(() => root!.render(node));
   return host;
 }
 
@@ -114,6 +174,7 @@ afterEach(() => {
   root = null;
   host = null;
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const byId = (c: HTMLElement, id: string): HTMLElement => {
@@ -121,47 +182,91 @@ const byId = (c: HTMLElement, id: string): HTMLElement => {
   if (!el) throw new Error(`missing ${id}`);
   return el;
 };
+const q = (c: HTMLElement, id: string): HTMLElement | null => c.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const click = (c: HTMLElement, id: string): void => act(() => byId(c, id).click());
 
-const RETROFIT_IDS = Object.keys(RETROFITS) as RetrofitId[];
+const key = (type: 'keydown' | 'keyup', k: string): void =>
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true, cancelable: true }));
+  });
+const tap = (k: string): void => {
+  key('keydown', k);
+  key('keyup', k);
+};
+
 const VALID_KB_PAD: CoopInputBannerState = { valid: true, reason: 'ok', p1Source: 'keyboard', p2Source: 'gamepad:0' };
 const MISSING_P2: CoopInputBannerState = { valid: false, reason: 'missing_p2_source', p1Source: 'keyboard', p2Source: null };
 
-function coopRetrofit(opts: {
-  readonly coopInputStatus?: CoopInputBannerState;
-  readonly p1Options?: readonly RetrofitId[];
-  readonly p2Status?: PilotStatus;
-}): HudSnapshot {
-  const base = makeHudSnapshot();
-  return makeHudSnapshot({
-    screen: 'combat',
-    mode: 'coop',
-    phase: 'RetrofitOffer',
-    coopInputStatus: opts.coopInputStatus ?? VALID_KB_PAD,
-    pilots: [{ ...base.pilots[0], status: 'Alive' }, { ...base.pilots[1], status: opts.p2Status ?? 'Alive' }],
-    retrofitOffer: {
-      active: true,
-      pickIndex: 1,
-      pendingDrafts: 0,
-      draftTotal: 1,
-      options: [opts.p1Options ?? RETROFIT_IDS.slice(0, 3), RETROFIT_IDS.slice(3, 6)],
-      confirmed: [false, false],
-      rerollsRemaining: [0, 0],
-      chosen: [null, null],
-    },
-  });
+/* ------------------------------------------------------------------ */
+/* Refit Bay fixtures                                                  */
+/* ------------------------------------------------------------------ */
+
+function rankCards(weaponId: keyof typeof WEAPON_PLANES, rank: 0 | 1 | 2, families: readonly number[] = [0, 1, 2]): WeaponUpgradeId[] {
+  return families.map((f) => WEAPON_FAMILIES_BY_WEAPON[weaponId][f]!.cards[rank]);
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+function eligibleModules(weaponId: keyof typeof WEAPON_PLANES): SystemModuleId[] {
+  return SYSTEM_MODULE_ORDER.filter((m) => isModuleEligibleForPlane(m, weaponId));
+}
 
-describe('held-button edge guard (useFocusNav / useDualCursorNav)', () => {
+function pilotInput(weaponId: keyof typeof WEAPON_PLANES, modules: readonly SystemModuleId[], patch: Partial<RefitPilotInput> = {}): RefitPilotInput {
+  return {
+    weaponId,
+    upgradeMask: 0,
+    modules,
+    moduleMask: moduleMaskOf(modules),
+    moduleRerollsRemaining: 1,
+    status: 'Alive',
+    combatStats: previewPilotStats(weaponId, modules),
+    shieldCharges: 0,
+    bombs: 0,
+    ...patch,
+  };
+}
+
+function refitState(patch: Partial<PilotRefitState> = {}): PilotRefitState {
+  return { slotQueue: ['overhaul', 'module'], slotIndex: 0, overhaulOptions: [], moduleOptions: [], moduleRerollCount: 0, pendingSwapModuleId: null, ...patch };
+}
+
+function offerOf(p1: PilotRefitState, p2: PilotRefitState = refitState({ slotQueue: [], slotIndex: 0 })): RefitOfferState {
+  return { active: true, deferredCrateCount: 0, sectorIndex: 0, pickIndex: 0, pilots: [p1, p2] };
+}
+
+const MODS3: SystemModuleId[] = ['sys_cap_graze_radar', 'sys_thruster_afterburner', 'sys_util_medal_tractor'];
+const SHRIKE_FULL = eligibleModules('wpn_spread').slice(0, 8);
+
+const overhaulStep = (weaponId: keyof typeof WEAPON_PLANES = 'wpn_spread', families: readonly number[] = [0, 1, 2]): PilotRefitState =>
+  refitState({ slotIndex: 0, overhaulOptions: rankCards(weaponId, 0, families) });
+const moduleStep = (opts: readonly SystemModuleId[] = MODS3): PilotRefitState => refitState({ slotIndex: 1, moduleOptions: [...opts] });
+const moduleStepPilot = (weaponId: keyof typeof WEAPON_PLANES, rerolls = 1): RefitPilotInput =>
+  pilotInput(weaponId, [], { moduleRerollsRemaining: rerolls });
+
+function mountBay(
+  offer: RefitOfferState,
+  pilots: readonly [RefitPilotInput, RefitPilotInput | null],
+  coopInputStatus: { p1Source: string; p2Source: string | null } = { p1Source: 'keyboard', p2Source: null },
+) {
+  const onDraftAction = vi.fn<(pilot: 0 | 1, action: DraftAction) => void>();
+  const onBlocked = vi.fn<(pilot: 0 | 1) => void>();
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  act(() => root!.render(createElement(DraftPickerOverlay, { offer, pilots, coopInputStatus, onDraftAction, onBlocked })));
+  return { c: host, onDraftAction, onBlocked };
+}
+
+/* ------------------------------------------------------------------ */
+/* Held-button edge guard                                              */
+/* ------------------------------------------------------------------ */
+
+describe('held-button edge guard (useFocusNav / useDualCursorNav → Refit Bay)', () => {
   it('a pad first seen mid-menu with A already down is a baseline, not a press', async () => {
-    const actions = mockActions();
-    mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({}), actions }));
+    const { c, onDraftAction } = mountBay(offerOf(overhaulStep(), overhaulStep()), [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])], { p1Source: 'keyboard', p2Source: 'gamepad:0' });
     await frames(1);
     pads[0] = fakePad(0, [0]); // (re)connects while held
     await frames(3);
-    expect(actions.submitRetrofitAction).not.toHaveBeenCalled();
+    expect(onDraftAction).not.toHaveBeenCalled();
+    expect(c.textContent).toContain('REFIT');
   });
 
   it('heldGamepadNavButtons reports only nav buttons currently held', () => {
@@ -170,107 +275,150 @@ describe('held-button edge guard (useFocusNav / useDualCursorNav)', () => {
     expect([...heldGamepadNavButtons(0)].sort()).toEqual([0, 5]);
   });
 
-  it('holding A (Fire) when a Retrofit crate opens never auto-picks option 0; release + press does', async () => {
-    pads[0] = fakePad(0, [0]); // P2 is holding Fire through the crate
-    const actions = mockActions();
-    mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({}), actions }));
+  it('holding A (Fire) when the bay opens never auto-picks card 0; release + press does (P2 only)', async () => {
+    pads[0] = fakePad(0, [0]); // P2 is holding Fire through the bay opening
+    const { onDraftAction } = mountBay(offerOf(overhaulStep(), overhaulStep()), [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])], { p1Source: 'keyboard', p2Source: 'gamepad:0' });
     await frames(4);
-    expect(actions.submitRetrofitAction).not.toHaveBeenCalled();
+    expect(onDraftAction).not.toHaveBeenCalled();
 
     pads[0] = fakePad(0, []); // release
     await frames(1);
     pads[0] = fakePad(0, [0]); // fresh press
     await frames(2);
-    expect(actions.submitRetrofitAction).toHaveBeenCalledTimes(1);
-    expect(actions.submitRetrofitAction).toHaveBeenCalledWith(1, 'pick_0');
+    expect(onDraftAction).toHaveBeenCalledTimes(1);
+    expect(onDraftAction).toHaveBeenCalledWith(1, 'pick_0');
   });
 
-  it('solo picker (useFocusNav) also ignores a button held at mount', async () => {
+  it('solo bay (useFocusNav) also ignores a button held at mount', async () => {
     pads[0] = fakePad(0, [0]);
-    const actions = mockActions();
-    const snap = makeHudSnapshot({
-      screen: 'combat',
-      phase: 'RetrofitOffer',
-      retrofitOffer: { active: true, pickIndex: 1, pendingDrafts: 0, draftTotal: 1, options: [RETROFIT_IDS.slice(0, 3), []], confirmed: [false, false], rerollsRemaining: [0, 0], chosen: [null, null] },
-    });
-    mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions }));
+    const { onDraftAction } = mountBay(offerOf(overhaulStep()), [pilotInput('wpn_spread', []), null]);
     await frames(4);
-    expect(actions.submitRetrofitAction).not.toHaveBeenCalled();
+    expect(onDraftAction).not.toHaveBeenCalled();
   });
 });
 
-describe('2P Retrofit source ownership', () => {
-  it('derives each pilot’s nav sources from coopInputStatus (P1 never steals P2’s pad)', () => {
-    const kbPad = coopNavBindings({ p1Source: 'keyboard', p2Source: 'gamepad:0' });
-    expect(kbPad.p1.sources).toEqual([KEYBOARD_PRIMARY]);
-    expect(kbPad.p2.sources).toEqual([gamepadSource(0)]);
-    expect(kbPad.p1.sources).not.toContainEqual(gamepadSource(0));
+/* ------------------------------------------------------------------ */
+/* 2P source ownership                                                 */
+/* ------------------------------------------------------------------ */
 
-    const twoPads = coopNavBindings({ p1Source: 'gamepad:1', p2Source: 'gamepad:0' });
+describe('2P Refit Bay source ownership', () => {
+  it('derives each pilot’s nav sources from coopInputStatus (P1 never steals P2’s pad)', () => {
+    const bindings = coopNavBindingsOf(VALID_KB_PAD);
+    expect(bindings.p1.sources).toEqual([KEYBOARD_PRIMARY]);
+    expect(bindings.p2.sources).toEqual([gamepadSource(0)]);
+    expect(bindings.p1.sources).not.toContainEqual(gamepadSource(0));
+
+    const twoPads = coopNavBindingsOf({ p1Source: 'gamepad:1', p2Source: 'gamepad:0' });
     expect(twoPads.p1.sources).toEqual([gamepadSource(1)]);
     expect(twoPads.p2.sources).toEqual([gamepadSource(0)]);
     expect(twoPads.p1.hint).toContain('PAD 2');
     expect(twoPads.p2.hint).toContain('PAD 1');
 
     // Headless / unassigned P2: secondary keyboard fallback, never a P1-owned device.
-    expect(coopNavBindings({ p1Source: 'keyboard', p2Source: null }).p2.sources).toEqual([KEYBOARD_SECONDARY]);
-    expect(coopNavBindings({ p1Source: 'gamepad:0', p2Source: null }).p2.sources).toEqual([KEYBOARD_PRIMARY]);
+    expect(coopNavBindingsOf({ p1Source: 'keyboard', p2Source: null }).p2.sources).toEqual([KEYBOARD_SECONDARY]);
+    expect(coopNavBindingsOf({ p1Source: 'gamepad:0', p2Source: null }).p2.sources).toEqual([KEYBOARD_PRIMARY]);
   });
 
   it('per-column footer hints follow the live sources', () => {
-    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({}), actions: mockActions() }));
-    expect(byId(c, 'retrofit-hint-p1').textContent).toContain('ARROWS/WASD · Z/ENTER');
-    expect(byId(c, 'retrofit-hint-p1').textContent).not.toContain('PAD');
-    expect(byId(c, 'retrofit-hint-p2').textContent).toContain('PAD 1 · D-PAD · A');
-    expect(byId(c, 'retrofit-hint-p2').textContent).not.toContain('IJKL');
+    const { c } = mountBay(offerOf(overhaulStep(), overhaulStep()), [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])], { p1Source: 'keyboard', p2Source: 'gamepad:0' });
+    const hints = [...c.querySelectorAll('.fs-rb-hint')].map((e) => e.textContent);
+    expect(hints[0]).toContain('P1 · ARROWS/WASD · Z/ENTER');
+    expect(hints[0]).not.toContain('PAD');
+    expect(hints[1]).toContain('P2 · PAD 1 · D-PAD · A');
+    expect(hints[1]).not.toContain('IJKL');
   });
 
   it('P2’s pad (gamepad:0) drives ONLY the P2 cursor', async () => {
     pads[0] = fakePad(0, []); // P2's pad connected, idle
-    const actions = mockActions();
-    mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({}), actions }));
+    const { onDraftAction } = mountBay(offerOf(overhaulStep(), overhaulStep()), [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])], { p1Source: 'keyboard', p2Source: 'gamepad:0' });
     await frames(1);
     pads[0] = fakePad(0, [0]);
     await frames(2);
-    expect(actions.submitRetrofitAction).toHaveBeenCalledTimes(1);
-    expect(actions.submitRetrofitAction).toHaveBeenCalledWith(1, 'pick_0');
+    expect(onDraftAction).toHaveBeenCalledTimes(1);
+    expect(onDraftAction).toHaveBeenCalledWith(1, 'pick_0');
   });
 });
 
-describe('DownedBeacon auto-confirm + empty-card guard', () => {
-  it('format: DownedBeacon / SittingOut / Eliminated are benched with explicit labels', () => {
+function coopNavBindingsOf(status: { p1Source: string; p2Source: string | null }) {
+  // Resolved through the same module the bay and the Flight Deck share.
+  return coopNavBindings(status);
+}
+
+/* ------------------------------------------------------------------ */
+/* Benched / ready / blocked dispatch                                  */
+/* ------------------------------------------------------------------ */
+
+describe('benched pilots, READY — WAITING and blocked dispatch', () => {
+  it('format: DownedBeacon / SittingOut / Eliminated labels', () => {
     expect(isPilotBenched('DownedBeacon')).toBe(true);
     expect(isPilotBenched('SittingOut')).toBe(true);
     expect(isPilotBenched('Eliminated')).toBe(true);
     expect(isPilotBenched('Alive')).toBe(false);
     expect(isPilotBenched('PendingDeathbomb')).toBe(false);
-    expect(retrofitBenchedLabel('DownedBeacon')).toBe('AUTO-CONFIRMED (DOWNED)');
-    expect(retrofitBenchedLabel('SittingOut')).toBe('AUTO-CONFIRMED (SITTING OUT)');
-    expect(retrofitBenchedLabel('Eliminated')).toBe('ELIMINATED');
-    expect(retrofitBenchedLabel('Alive')).toBeNull();
+    expect(refitBenchedLabel('DownedBeacon')).toBe('AUTO-CONFIRMED (DOWNED)');
+    expect(refitBenchedLabel('SittingOut')).toBe('AUTO-CONFIRMED (SITTING OUT)');
+    expect(refitBenchedLabel('Eliminated')).toBe('ELIMINATED');
+    expect(refitBenchedLabel('Alive')).toBeNull();
   });
 
-  it('a downed P2 is auto-confirmed (one pick submitted) and badged AUTO-CONFIRMED (DOWNED)', () => {
-    const actions = mockActions();
-    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({ p2Status: 'DownedBeacon' }), actions }));
-    expect(byId(c, 'retrofit-status-p2').textContent).toContain('AUTO-CONFIRMED (DOWNED)');
-    expect(byId(c, 'retrofit-status-p1').textContent).toContain('CHOOSING');
-    expect(actions.submitRetrofitAction).toHaveBeenCalledTimes(1);
-    expect(actions.submitRetrofitAction).toHaveBeenCalledWith(1, 'pick_0');
+  it.each<PilotStatus>(['SittingOut', 'Eliminated'])('%s P2 renders BENCHED and dispatches nothing', (status) => {
+    const p2 = pilotInput('wpn_flamer', [], { status });
+    const { c, onDraftAction } = mountBay(offerOf(overhaulStep(), refitState({ slotQueue: ['overhaul'], overhaulOptions: rankCards('wpn_flamer', 0) })), [pilotInput('wpn_spread', []), p2]);
+    expect(q(c, 'refit-pane-p2')!.getAttribute('data-pane')).toBe('benched');
+    expect(q(c, 'refit-benched-p2')!.textContent).toContain('BENCHED');
+    expect(q(c, 'refit-benched-p2')!.textContent).toContain(status === 'SittingOut' ? 'SITTING OUT' : 'ELIMINATED');
+    expect(q(c, 'refit-pane-p2')!.querySelectorAll('button')).toHaveLength(0);
+    tap('n');
+    tap('l');
+    expect(onDraftAction).not.toHaveBeenCalled();
   });
 
-  it('activating an empty “— NO OFFER —” slot plays ui_error and never sticks in SENDING…', async () => {
-    const actions = mockActions();
-    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: coopRetrofit({ p1Options: RETROFIT_IDS.slice(0, 2) }), actions }));
-    expect(byId(c, 'retrofit-p1-option-2').textContent).toContain('NO OFFER');
-    click(c, 'retrofit-p1-option-2');
-    await act(async () => Promise.resolve());
-    expect(actions.playUiCue).toHaveBeenCalledWith('ui_error');
-    expect(actions.submitRetrofitAction).not.toHaveBeenCalledWith(0, expect.anything());
-    expect(byId(c, 'retrofit-status-p1').textContent).toContain('CHOOSING');
-    expect(byId(c, 'retrofit-status-p1').textContent).not.toContain('SENDING');
+  it('a pilot with nothing left to pick sits in READY — WAITING while the partner keeps choosing', () => {
+    const p1 = pilotInput('wpn_spread', SHRIKE_FULL);
+    const p2 = pilotInput('wpn_flamer', MODS3);
+    const { c, onDraftAction } = mountBay(offerOf(overhaulStep(), refitState({ slotQueue: [], slotIndex: 0 })), [p1, p2], { p1Source: 'keyboard', p2Source: 'gamepad:0' });
+    expect(q(c, 'refit-ready-p2')!.textContent).toBe('READY — WAITING');
+    expect(q(c, 'refit-bay')!.classList.contains('is-waiting')).toBe(true);
+    pads[0] = fakePad(0, [0]);
+    pads[0] = fakePad(0, []);
+    tap('n');
+    tap('k');
+    expect(onDraftAction).not.toHaveBeenCalled();
+    // P1 still picks normally.
+    tap('Enter');
+    expect(onDraftAction).toHaveBeenCalledWith(0, 'pick_0');
+  });
+
+  it('a 2-card offer renders no dead 3rd slot, and a disabled Reroll (×0) never dispatches', () => {
+    const offer = offerOf(overhaulStep('wpn_spread', [0, 2]), refitState({ slotQueue: [], slotIndex: 0 }));
+    const { c, onDraftAction } = mountBay(offer, [pilotInput('wpn_spread', []), null]);
+    expect(c.querySelectorAll('.fs-rb-card')).toHaveLength(2);
+    expect(q(c, 'refit-card-p1-2')).toBeNull();
+    click(c, 'refit-card-p1-1');
+    expect(onDraftAction).toHaveBeenLastCalledWith(0, 'pick_1');
+
+    const noReroll = offerOf(moduleStep());
+    const bay2 = mountBay(noReroll, [moduleStepPilot('wpn_spread', 0), null]);
+    const reroll = q(bay2.c, 'refit-reroll-p1') as HTMLButtonElement;
+    expect(reroll.disabled).toBe(true);
+    expect(reroll.textContent).toBe('REROLL ×0');
+    click(bay2.c, 'refit-reroll-p1');
+    expect(bay2.onDraftAction).not.toHaveBeenCalled();
+  });
+
+  it('repeated activation of the same card dispatches once per pane identity (no double-submit on repeat confirm)', () => {
+    const { c, onDraftAction } = mountBay(offerOf(overhaulStep()), [pilotInput('wpn_spread', []), null]);
+    click(c, 'refit-card-p1-1');
+    click(c, 'refit-card-p1-1');
+    tap('Enter');
+    expect(onDraftAction).toHaveBeenCalledTimes(1);
+    expect(onDraftAction).toHaveBeenCalledWith(0, 'pick_1');
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* Blocked 2P launches + Pause disconnect warning                      */
+/* ------------------------------------------------------------------ */
 
 describe('blocked 2P launches + Pause disconnect warning', () => {
   it('missing-P2 copy no longer suggests a shared keyboard', () => {
@@ -282,47 +430,49 @@ describe('blocked 2P launches + Pause disconnect warning', () => {
     expect(isCoopInputBlocked('coop', VALID_KB_PAD)).toBe(false);
   });
 
-  it('title: invalid 2P disables all 5 weapon LAUNCH buttons', () => {
+  it('title: invalid 2P blocks LAUNCH with NEED 2P INPUT and shows the warning', () => {
     const actions = mockActions();
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ mode: 'coop', coopInputStatus: MISSING_P2 }), actions }));
-    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']) {
-      const btn = byId(c, `weapon-${id}`);
-      expect(btn.getAttribute('aria-disabled')).toBe('true');
-      expect(btn.textContent).toContain('NEED 2P INPUT');
-      click(c, `weapon-${id}`);
-    }
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ mode: 'coop', coopInputStatus: MISSING_P2 }), actions }));
+    expect(q(c, 'coop-warning')).not.toBeNull();
+    expect(byId(c, 'launch-sortie').getAttribute('aria-disabled')).toBe('true');
+    expect(byId(c, 'launch-sortie').textContent).toContain('NEED 2P INPUT');
+    click(c, 'launch-sortie');
     expect(actions.startSortie).not.toHaveBeenCalled();
-    expect(byId(c, 'coop-warning')).toBeTruthy();
   });
 
-  it('title: valid 2P (keyboard + gamepad) launches normally', () => {
+  it('title: valid 2P (keyboard + gamepad) shows the READY strip and never the warning', () => {
     const actions = mockActions();
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ mode: 'coop', coopInputStatus: VALID_KB_PAD }), actions }));
-    expect(byId(c, 'weapon-wpn_spread').getAttribute('aria-disabled')).toBeNull();
-    click(c, 'weapon-wpn_spread');
-    expect(actions.startSortie).toHaveBeenCalledWith({ mode: 'coop', p1PrimaryWeapon: 'wpn_spread' });
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ mode: 'coop', coopInputStatus: VALID_KB_PAD }), actions }));
+    expect(c.querySelector('[data-testid="coop-warning"]')).toBeNull();
+    expect(q(c, 'p1-ready')).not.toBeNull();
+    expect(q(c, 'swap-coop-inputs')).not.toBeNull();
+    expect(byId(c, 'launch-sortie').textContent).toContain('WAITING');
   });
 
   it('pause: mid-combat 2P disconnect shows the warning and locks RESUME (RESTART / ABORT still work)', () => {
     const actions = mockActions();
-    const snap = makeHudSnapshot({ screen: 'combat', paused: true, mode: 'coop', coopInputStatus: MISSING_P2 });
+    const snap = createHudFixture({ screen: 'combat', paused: true, mode: 'coop', coopInputStatus: MISSING_P2 });
     const c = mount(createElement(PauseOverlay, { snapshot: snap, actions }));
     expect(byId(c, 'pause-overlay').querySelector('[data-testid="coop-warning"]')).not.toBeNull();
     const resume = byId(c, 'pause-resume');
     expect(resume.getAttribute('aria-disabled')).toBe('true');
+    expect(resume.textContent).toContain('NEED 2P INPUT');
     click(c, 'pause-resume');
     expect(actions.setPaused).not.toHaveBeenCalled();
     expect(byId(c, 'pause-restart').getAttribute('aria-disabled')).toBeNull();
     click(c, 'pause-abort');
     click(c, 'pause-confirm-yes');
-    expect(actions.abortToHangar).toHaveBeenCalledTimes(1);
+    expect(actions.abortToFlightDeck).toHaveBeenCalledTimes(1);
   });
 
   it('pause: valid 2P / solo resume normally and show no warning', () => {
     const actions = mockActions();
-    const snap = makeHudSnapshot({ screen: 'combat', paused: true, mode: 'coop', coopInputStatus: VALID_KB_PAD });
+    const snap = createHudFixture({ screen: 'combat', paused: true, mode: 'coop', coopInputStatus: VALID_KB_PAD });
     const c = mount(createElement(PauseOverlay, { snapshot: snap, actions }));
     expect(c.querySelector('[data-testid="coop-warning"]')).toBeNull();
+    expect(q(c, 'pause-swap-inputs')).not.toBeNull();
+    click(c, 'pause-swap-inputs');
+    expect(actions.swapCoopInputSources).toHaveBeenCalledTimes(1);
     click(c, 'pause-resume');
     expect(actions.setPaused).toHaveBeenCalledWith(false);
   });
@@ -333,29 +483,14 @@ describe('blocked 2P launches + Pause disconnect warning', () => {
   });
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// v0.2 FLIGHT DECK screens
-// ─────────────────────────────────────────────────────────────────────────────
-
-const key = (type: 'keydown' | 'keyup', k: string): void =>
-  act(() => {
-    window.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true, cancelable: true }));
-  });
-const tap = (k: string): void => {
-  key('keydown', k);
-  key('keyup', k);
-};
+/* ------------------------------------------------------------------ */
+/* Pause                                                               */
+/* ------------------------------------------------------------------ */
 
 function pausedSnapshot(patch: Partial<HudSnapshot> = {}): HudSnapshot {
-  const base = makeHudSnapshot();
-  const settings = { ...base.saveV3.settings, masterVolume: 0.5, muted: false };
-  return makeHudSnapshot({
-    screen: 'combat',
-    paused: true,
-    save: { ...base.save, settings },
-    saveV3: { ...base.saveV3, settings },
-    ...patch,
-  });
+  const base = createHudFixture();
+  const settings = { ...base.settings, masterVolume: 0.5, muted: false };
+  return createHudFixture({ screen: 'combat', paused: true, profileV4: { ...base.profileV4, settings }, ...patch });
 }
 
 describe('Pause (2-column command modal)', () => {
@@ -398,405 +533,228 @@ describe('Pause (2-column command modal)', () => {
     expect(actions.playUiCue).toHaveBeenCalledWith('ui_error');
   });
 
-  it('shows the live run summary, Hammers & Sponsor Boons list, and audioAlerts toggle next to the menu', () => {
+  it('shows the live run summary (plane · LV, Overhaul pills, System Modules, counts) and the audioAlerts toggle', () => {
     const actions = mockActions();
-    const base = pausedSnapshot({ score: 12_345 });
-    const snap: HudSnapshot = {
-      ...base,
-      pilots: [
-        {
-          ...base.pilots[0],
-          boons: [{ boonId: 'boon_inferno_cinder_shots', rarity: 'rare', rank: 2 }],
-          build: {
-            ...base.pilots[0].build,
-            hammers: [{ weaponId: 'wpn_spread', hammerId: 'ham1_spread_flak' }],
-            sponsorCounts: { inferno: 1 },
-            totalBoons: 1,
-          },
-        },
-        base.pilots[1],
-      ],
+    const base = pausedSnapshot({ score: 12_345, mode: 'coop', coopInputStatus: VALID_KB_PAD });
+    const p1: PilotHudSnapshot = {
+      ...base.pilots[0],
+      weaponId: 'wpn_spread',
+      weaponLevel: 4,
+      upgradeMask: 0b000_001_001, // FLAK I · BUCKSHOT I
+      modules: ['sys_cap_graze_radar', 'sys_thruster_afterburner'],
+      moduleRerollsRemaining: 2,
     };
-    const c = mount(createElement(PauseOverlay, { snapshot: snap, actions }));
-    expect(byId(c, 'pause-summary')).toBeTruthy();
-    expect(byId(c, 'pause-weapons-p1').textContent).toContain('LV 1');
-    expect(byId(c, 'pause-build-p1').textContent).toContain('FLAK');
-    expect(byId(c, 'pause-build-p1').textContent).toContain('CINDER');
-    expect(byId(c, 'abort-note')).toBeTruthy();
+    const p2: PilotHudSnapshot = { ...base.pilots[1], active: true, status: 'Alive', weaponId: 'wpn_flamer', modules: ['sys_util_medal_tractor'] };
+    const c = mount(createElement(PauseOverlay, { snapshot: { ...base, pilots: [p1, p2] }, actions }));
+    expect(q(c, 'pause-summary')).not.toBeNull();
+    expect(byId(c, 'pause-weapons-p1').textContent).toContain('CYAN SHRIKE');
+    expect(byId(c, 'pause-weapons-p1').textContent).toContain('LV 4');
+    expect(byId(c, 'pause-overhauls-p1').textContent).toContain('FLAK I');
+    expect(byId(c, 'pause-overhauls-p1').textContent).toContain('BUCKSHOT I');
+    expect(byId(c, 'pause-overhauls-p1').textContent).toContain('RICOCHET —');
+    expect(byId(c, 'pause-modules-p1').textContent).toContain('MODULES 2/8');
+    expect(byId(c, 'pause-modules-p1').textContent).toContain('GRAZE RADAR');
+    expect(byId(c, 'pause-weapons-p2').textContent).toContain('FIRE SHARK');
+    expect(byId(c, 'pause-overhauls-count').textContent).toBe('2');
+    expect(byId(c, 'pause-modules-count').textContent).toBe('3');
+    expect(byId(c, 'pause-score').textContent).toBe('00012345');
+    expect(q(c, 'abort-note')).not.toBeNull();
+    expect(c.textContent).toContain('ABORT TO FLIGHT DECK');
+    expect(c.textContent).not.toMatch(/HANGAR|SALVAGE/i);
     // Audio Alert Banners toggle works in place (defaults true -> flips false).
     act(() => byId(c, 'pause-audio-alerts').focus());
     tap('ArrowRight');
     expect(actions.updateSettings).toHaveBeenLastCalledWith({ audioAlertBanners: false });
   });
-});
 
-describe('v0.4 Sponsor-Crested Boon / Hammer / Duo Draft Picker', () => {
-  it('solo Boon & Duo draft reads snapshot.draftOffer, renders Sponsor crests + ranks, and dispatches submitDraftPick', () => {
-    const actions = mockActions();
-    const base = makeHudSnapshot({ screen: 'combat', phase: 'RetrofitOffer' });
-    const snap = makeHudSnapshot({
-      screen: 'combat',
-      phase: 'RetrofitOffer',
-      pilots: [
-        {
-          ...base.pilots[0],
-          boons: [{ boonId: 'boon_inferno_cinder_shots', rarity: 'common', rank: 1 }],
-        },
-        base.pilots[1],
-      ],
-      draftOffer: {
-        ...base.draftOffer,
-        active: true,
-        draftKind: 'boon',
-        isBossDraft: true,
-        pickIndex: 1,
-        draftTotal: 2,
-        pendingQueue: ['boon'],
-        sharedRerollsRemaining: 2,
-        options: [
-          [
-            { kind: 'boon', id: 'boon_inferno_cinder_shots', sponsorId: 'inferno', weaponId: null, rarity: 'rare', nextRank: 2 },
-            { kind: 'boon', id: 'boon_volt_static_arc', sponsorId: 'volt', weaponId: null, rarity: 'heroic', nextRank: 1 },
-            { kind: 'boon', id: 'duo_plasma_storm', sponsorId: 'inferno', weaponId: null, rarity: 'duo', nextRank: 1 },
-          ],
-          [],
-        ],
-        confirmed: [false, false],
-        chosen: [null, null],
-      },
-    });
-    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions }));
-    expect(byId(c, 'retrofit-crate').textContent).toContain('SPONSOR BOON DRAFT');
-    expect(byId(c, 'boss-draft-badge').textContent).toContain('BOSS REWARD');
-    expect(byId(c, 'retrofit-draft-progress').textContent).toBe('DRAFT 1/2');
-    expect(byId(c, 'retrofit-option-0').textContent).toContain('INFERNO');
-    expect(byId(c, 'retrofit-option-0').textContent).toContain('RANK 1 → 2');
-    expect(byId(c, 'retrofit-option-1').textContent).toContain('HEROIC');
-    expect(byId(c, 'retrofit-option-2').textContent).toContain('DUO SYNERGY');
-    expect(byId(c, 'retrofit-option-0').querySelector('.is-boss-draft')).not.toBeNull();
-
-    click(c, 'retrofit-option-1');
-    expect(actions.submitDraftPick).toHaveBeenNthCalledWith(1, 0, 'pick_1');
-    click(c, 'retrofit-reroll');
-    expect(actions.submitDraftPick).toHaveBeenNthCalledWith(2, 0, 'reroll');
-    expect(actions.submitRetrofitAction).not.toHaveBeenCalled();
+  it('the multiplier tile is labelled MULT (fits its tile at 1280×720)', () => {
+    const c = mount(createElement(PauseOverlay, { snapshot: pausedSnapshot({ sortieMultiplierBps: 14_500 }), actions: mockActions() }));
+    const labels = [...c.querySelectorAll('.fs-readout-label')].map((e) => e.textContent);
+    expect(labels).toContain('MULT');
+    expect(labels).not.toContain('MULTIPLIER');
+    expect(q(c, 'pause-summary')?.textContent).toContain(formatMultiplier(14_500));
   });
 
-  it('solo Weapon Hammer draft renders Hammer anvil cards and dispatches submitDraftPick', () => {
-    const actions = mockActions();
-    const base = makeHudSnapshot();
-    const snap = makeHudSnapshot({
-      screen: 'combat',
-      phase: 'RetrofitOffer',
-      draftOffer: {
-        ...base.draftOffer,
-        active: true,
-        draftKind: 'hammer_1',
-        isBossDraft: false,
-        pickIndex: 1,
-        draftTotal: 1,
-        pendingQueue: [],
-        sharedRerollsRemaining: 1,
-        options: [
-          [
-            { kind: 'hammer_1', id: 'ham1_spread_flak', sponsorId: null, weaponId: 'wpn_spread', rarity: 'common', nextRank: 1 },
-            { kind: 'hammer_1', id: 'ham1_spread_buckshot', sponsorId: null, weaponId: 'wpn_spread', rarity: 'common', nextRank: 1 },
-            { kind: 'hammer_1', id: 'ham1_spread_ricochet', sponsorId: null, weaponId: 'wpn_spread', rarity: 'common', nextRank: 1 },
-          ],
-          [],
-        ],
-        confirmed: [false, false],
-        chosen: [null, null],
-      },
+  it('reducedFlash / CVD attributes on the cabinet root follow profileV4.settings', () => {
+    const base = createHudFixture({ screen: 'combat' });
+    const snap = createHudFixture({
+      ...base,
+      profileV4: { ...base.profileV4, settings: { ...base.settings, reducedFlash: true, colorBlindMode: 'deuteranopia' } },
     });
-    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions }));
-    expect(byId(c, 'retrofit-crate').textContent).toContain('WEAPON HAMMER #1');
-    expect(byId(c, 'retrofit-option-0').querySelector('[data-draft-kind="hammer_1"]')).not.toBeNull();
-    click(c, 'retrofit-option-2');
-    expect(actions.submitDraftPick).toHaveBeenCalledWith(0, 'pick_2');
-  });
-
-  it('2P dual-pane Boon draft renders a single Shared Reroll in the footer and compact 1-line BuildStrips', () => {
-    const actions = mockActions();
-    const base = makeHudSnapshot();
-    const snap = makeHudSnapshot({
-      screen: 'combat',
-      mode: 'coop',
-      phase: 'RetrofitOffer',
-      coopInputStatus: VALID_KB_PAD,
-      pilots: [{ ...base.pilots[0], status: 'Alive' }, { ...base.pilots[1], status: 'Alive' }],
-      draftOffer: {
-        ...base.draftOffer,
-        active: true,
-        draftKind: 'boon',
-        isBossDraft: false,
-        pickIndex: 1,
-        draftTotal: 1,
-        pendingQueue: [],
-        sharedRerollsRemaining: 2,
-        options: [
-          [
-            { kind: 'boon', id: 'boon_inferno_cinder_shots', sponsorId: 'inferno', weaponId: null, rarity: 'common', nextRank: 1 },
-            { kind: 'boon', id: 'boon_volt_static_arc', sponsorId: 'volt', weaponId: null, rarity: 'rare', nextRank: 1 },
-            { kind: 'boon', id: 'boon_aegis_reinforced_cell', sponsorId: 'aegis', weaponId: null, rarity: 'common', nextRank: 1 },
-          ],
-          [
-            { kind: 'boon', id: 'boon_swarm_flank_turrets', sponsorId: 'swarm', weaponId: null, rarity: 'common', nextRank: 1 },
-            { kind: 'boon', id: 'boon_ballistics_armor_breaker', sponsorId: 'ballistics', weaponId: null, rarity: 'rare', nextRank: 1 },
-            { kind: 'boon', id: 'boon_inferno_napalm_barrage', sponsorId: 'inferno', weaponId: null, rarity: 'common', nextRank: 1 },
-          ],
-        ],
-        confirmed: [false, false],
-        chosen: [null, null],
-      },
-    });
-    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions }));
-    expect(byId(c, 'shared-rerolls').textContent).toContain('SHARED REROLLS: 2');
-    expect(byId(c, 'retrofit-build-p1').classList.contains('is-compact')).toBe(true);
-    expect(byId(c, 'retrofit-build-p2').classList.contains('is-compact')).toBe(true);
-    // Single shared footer reroll bar — zero duplicated reroll rows inside the 2P columns.
-    expect(c.querySelectorAll('.fs-rf-col .fs-rf-reroll')).toHaveLength(0);
-    click(c, 'retrofit-reroll-p1');
-    expect(actions.submitDraftPick).toHaveBeenNthCalledWith(1, 0, 'reroll');
-    click(c, 'retrofit-reroll-p2');
-    expect(actions.submitDraftPick).toHaveBeenNthCalledWith(2, 1, 'reroll');
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: snap, actions: mockActions() }));
+    const rootEl = c.firstElementChild!;
+    expect(rootEl.getAttribute('data-reduced-flash')).toBe('on');
+    expect(rootEl.getAttribute('data-cvd')).toBe('deuteranopia');
   });
 });
 
-describe('Retrofit card draft', () => {
-  it('synergy requirements render as human-readable labels', () => {
-    const withReq = RETROFIT_IDS.filter((id) => RETROFITS[id].requires.length > 0).slice(0, 3);
-    expect(withReq.length).toBeGreaterThan(0);
-    const snap = makeHudSnapshot({
-      screen: 'combat',
-      phase: 'RetrofitOffer',
-      retrofitOffer: { active: true, pickIndex: 0, pendingDrafts: 0, draftTotal: 1, options: [withReq, []], confirmed: [false, false], rerollsRemaining: [0, 0], chosen: [null, null] },
-    });
-    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions: mockActions() }));
-    for (const id of withReq) {
-      const text = byId(c, `synergy-${id}`).textContent ?? '';
-      for (const tag of RETROFITS[id].requires) {
-        expect(text).toContain(synergyLabel(tag));
-        expect(text).not.toContain(tag);
-      }
-    }
-    expect(byId(c, 'retrofit-build-p1')).toBeTruthy();
-  });
-});
+/* ------------------------------------------------------------------ */
+/* Debrief — pure-arcade Sortie Report                                 */
+/* ------------------------------------------------------------------ */
 
-function debriefSnapshot(salvage: number): HudSnapshot {
-  const base = makeHudSnapshot();
-  const debrief: DebriefSummarySnapshot = {
-    outcome: 'victory',
-    mode: 'solo',
-    tick: 3_600,
-    score: 42_000,
-    finalStateHash: 0xdeadbeef,
-    bossDefeated: true,
-    bossTimedOut: false,
-    bossFullDismantled: true,
-    sectorNoHit: true,
-    rewards: {
-      salvage: 180,
-      squadronXp: 420,
-      blueprintFragments: 1,
-      blueprintFragmentProgress: {},
-      newBlueprints: [],
-      clearedBossIds: [],
-      reachedBossIds: [],
-    },
-    contractSalvageBonus: 150,
-    boonsTaken: [{ boonId: 'boon_inferno_cinder_shots', rarity: 'rare', rank: 2 }],
-    hammersTaken: [{ weaponId: 'wpn_spread', hammerId: 'ham1_spread_flak' }],
-    hasReplay: true,
-    kills: 87,
-    grazes: 140,
-    peakWeaponLevel: 6,
-  };
-  return makeHudSnapshot({
-    screen: 'combat',
-    debrief,
-    pilots: [
-      {
-        ...base.pilots[0],
-        boons: [{ boonId: 'boon_inferno_cinder_shots', rarity: 'rare', rank: 2 }],
-        build: {
-          ...base.pilots[0].build,
-          hammers: [{ weaponId: 'wpn_spread', hammerId: 'ham1_spread_flak' }],
-          sponsorCounts: { inferno: 1 },
-          totalBoons: 1,
-        },
-      },
-      base.pilots[1],
-    ],
-    save: { ...base.save, salvage },
-    saveV3: { ...base.saveV3, salvage },
-  });
-}
-
-describe('Debrief Sortie Report (v0.4 Salvage & Mirror)', () => {
-  it('funnels an affordable Mirror upgrade straight into the Tech Tree Hangar deep link', () => {
+describe('Debrief Sortie Report (Score, records, build — zero meta-currency)', () => {
+  it('renders Score / time / boss / no-hit / kills / grazes / chain / peak tiles and the build summary', () => {
     const actions = mockActions();
-    const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(1_000_000), actions }));
-    const craft = byId(c, 'debrief-craft');
-    expect(craft.textContent).toContain('UNLOCK GRAZE SIPHON ARRAY IN HANGAR');
-    click(c, 'debrief-craft');
-    expect(actions.openHangar).toHaveBeenCalledWith({ tab: 'tech_tree', focusId: 'mirror_graze_collector' });
-    // The plain hangar exit keeps its legacy hook.
-    click(c, 'debrief-hangar');
-    expect(actions.openHangar).toHaveBeenLastCalledWith();
-  });
-
-  it('without an affordable upgrade it shows progress toward the next Mirror node', () => {
-    const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(30), actions: mockActions() }));
-    expect(c.querySelector('[data-testid="debrief-craft"]')).toBeNull();
-    expect(byId(c, 'debrief-funnel').textContent).toContain('GRAZE SIPHON ARRAY');
-    expect(byId(c, 'debrief-funnel').textContent).toContain('NEED 120 MORE');
-  });
-
-  it('displays Salvage, Contract Bounty, Hammers & Boons, Mirror Ready count, zero XP/Fragments clutter, and tucks replay + hash in a disclosure', () => {
-    const actions = mockActions();
-    const c = mount(createElement(DebriefOverlay, { snapshot: debriefSnapshot(500), actions }));
+    const c = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ screen: 'combat', debrief: debriefFixture() }), actions }));
     expect(byId(c, 'debrief-outcome').getAttribute('data-outcome')).toBe('victory');
-    for (const id of ['debrief-score', 'debrief-time', 'debrief-boss', 'debrief-nohit', 'debrief-payout', 'debrief-salvage', 'debrief-contract-bonus', 'debrief-mirror-ready', 'debrief-build']) {
-      expect(byId(c, id)).toBeTruthy();
+    expect(byId(c, 'debrief-outcome').textContent).toBe('SECTOR CLEARED!');
+    for (const id of ['debrief-score', 'debrief-time', 'debrief-boss', 'debrief-nohit', 'debrief-kills', 'debrief-grazes', 'debrief-chain', 'debrief-peak-lv', 'debrief-build']) {
+      expect(q(c, id), id).not.toBeNull();
     }
-    expect(c.querySelector('[data-testid="debrief-xp"]')).toBeNull();
-    expect(c.querySelector('[data-testid="debrief-fragments"]')).toBeNull();
+    expect(byId(c, 'debrief-score').textContent).toBe('00042000');
+    expect(byId(c, 'debrief-boss').textContent).toContain('FULL DISMANTLE!');
+    expect(byId(c, 'debrief-nohit').textContent).toContain('SECTOR NO-HIT');
     expect(byId(c, 'debrief-kills').textContent).toBe('87');
+    expect(byId(c, 'debrief-grazes').textContent).toBe('140');
+    expect(byId(c, 'debrief-chain').textContent).toBe('+125%');
     expect(byId(c, 'debrief-peak-lv').textContent).toBe('MAX');
-    expect(byId(c, 'debrief-salvage').textContent).toBe('+180');
-    expect(byId(c, 'debrief-contract-bonus').textContent).toContain('+150');
-    expect(byId(c, 'debrief-build').textContent).toContain('FLAK');
-    expect(byId(c, 'debrief-build').textContent).toContain('CINDER');
+    expect(byId(c, 'debrief-build').textContent).toContain('CYAN SHRIKE');
+    expect(byId(c, 'debrief-build').textContent).toContain('LV 4');
+    expect(byId(c, 'debrief-build').querySelectorAll('[data-testid="debrief-overhaul"]')).toHaveLength(1);
+    expect(byId(c, 'debrief-build').querySelectorAll('[data-testid="debrief-module"]')).toHaveLength(2);
+    expect(byId(c, 'debrief-build').textContent).toContain(SYSTEM_MODULES.sys_cap_graze_radar.name.toUpperCase());
+    expect(byId(c, 'debrief-build').textContent).not.toContain('P-LEVELS ONLY');
+    // Records: rank, top scores, best sector / campaign, bosses, badges.
+    expect(byId(c, 'debrief-high-score-rank').textContent).toContain('#2');
+    expect(byId(c, 'debrief-high-scores').querySelectorAll('li')).toHaveLength(2);
+    expect(byId(c, 'debrief-high-scores').querySelector('.is-current')?.textContent).toContain('00042000');
+    expect(byId(c, 'debrief-best-sector').textContent).toContain('/ BEST');
+    expect(byId(c, 'debrief-best-campaign').textContent).toContain('—');
+    expect(byId(c, 'debrief-bosses-cleared').getAttribute('data-count')).toBe('1');
+    expect(byId(c, 'debrief-threat-badges').getAttribute('data-count')).toBe('0');
+    expect(q(c, 'debrief-practice-notice')).toBeNull();
+    // Zero Salvage / XP / Fragments / Hangar copy anywhere on the report.
+    expect(c.textContent).not.toMatch(/SALVAGE|SQUADRON XP|FRAGMENT|HANGAR|MIRROR|LIVERY|CONTRACT/i);
+    expect(c.querySelector('[data-testid="debrief-hangar"]')).toBeNull();
+    expect(c.querySelector('[data-testid="debrief-craft"]')).toBeNull();
+  });
+
+  it('NEW threat badge, best campaign time and an unranked run render distinctly', () => {
+    const c = mount(
+      createElement(DebriefOverlay, {
+        snapshot: createHudFixture({
+          screen: 'combat',
+          debrief: debriefFixture({
+            trueClear: true,
+            campaignTicks: 70_000,
+            bestCampaignTicks: 70_000,
+            threatBadgesLit: 1,
+            newThreatBadge: true,
+            highScoreRank: null,
+            highScores: [],
+            bossesCleared: ['boss_s1_colossus', 'boss_s6_otakebi'],
+            builds: [{ pilot: 0, weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0, overhauls: [], modules: [] }],
+          }),
+        }),
+        actions: mockActions(),
+      }),
+    );
+    expect(byId(c, 'debrief-outcome').textContent).toBe('CAMPAIGN CLEARED!');
+    expect(c.querySelector('.fs-debrief-sub')?.textContent).toContain('CORE CAMPAIGN CONQUERED · FULL-CLEAR BONUS CREDITED');
+    expect(byId(c, 'debrief-threat-badges').textContent).toContain('1/30');
+    expect(byId(c, 'debrief-threat-badges').textContent).toContain('NEW!');
+    expect(byId(c, 'debrief-best-campaign').textContent).not.toContain('—');
+    expect(byId(c, 'debrief-high-score-rank').textContent).toContain('—');
+    expect(byId(c, 'debrief-high-scores').textContent).toContain('NO SCORES YET');
+    expect(byId(c, 'debrief-build').textContent).toContain('P-LEVELS ONLY · NO OVERHAULS OR MODULES');
+    expect(byId(c, 'debrief-bosses-cleared').getAttribute('data-count')).toBe('2');
+  });
+
+  it('Boss Practice (NOT BANKED), Drop-In, Game Over and Abort banners are mode-aware', () => {
+    const mountWith = (d: DebriefSummarySnapshot): HTMLDivElement => {
+      act(() => root?.unmount());
+      return mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ screen: 'combat', debrief: d }), actions: mockActions() }));
+    };
+    let c = mountWith(
+      debriefFixture({
+        runKind: 'boss_practice',
+        sortieSelection: { kind: 'boss_practice', bossId: 'boss_s4_twin_leviathan', phase: 2, weaponLevel: 5 },
+        rewardsBanked: false,
+        highScoreRank: null,
+        arcadePure: true,
+      }),
+    );
+    expect(byId(c, 'debrief-outcome').textContent).toBe('BOSS PRACTICE COMPLETE');
+    expect(byId(c, 'debrief-practice-notice').textContent).toContain('NOT BANKED');
+    expect(c.querySelector('.fs-debrief-head')?.textContent).toContain('BOSS PRACTICE · PH2 · LV 5 · ARCADE PURE');
+    expect(byId(c, 'debrief-build').textContent).toContain('ARCADE PURE');
+
+    c = mountWith(debriefFixture({ runKind: 'drop_in', sortieSelection: { kind: 'drop_in', act: 2 } }));
+    expect(byId(c, 'debrief-outcome').textContent).toBe('DROP-IN CLEARED!');
+    expect(c.querySelector('.fs-debrief-head')?.textContent).toContain('DROP-IN ACT II');
+
+    c = mountWith(debriefFixture({ outcome: 'game_over', bossDefeated: false, bossFullDismantled: false }));
+    expect(byId(c, 'debrief-outcome').getAttribute('data-outcome')).toBe('game_over');
+    expect(byId(c, 'debrief-outcome').textContent).toBe('SORTIE FAILED');
+
+    c = mountWith(debriefFixture({ outcome: 'abort', bossDefeated: false, bossFullDismantled: false }));
+    expect(byId(c, 'debrief-outcome').textContent).toBe('SORTIE ABORTED');
+
+    c = mountWith(debriefFixture({ trueClear: true, campaignMode: 'classic', campaignTicks: 120_000 }));
+    expect(c.querySelector('.fs-debrief-sub')?.textContent).toContain('CLASSIC CAMPAIGN CONQUERED');
+
+    c = mountWith(debriefFixture({ mode: 'coop', weapons: ['wpn_beam', 'wpn_flame'], builds: [
+      { pilot: 0, weaponId: 'wpn_beam', weaponLevel: 3, upgradeMask: 0, overhauls: [], modules: [] },
+      { pilot: 1, weaponId: 'wpn_flame', weaponLevel: 3, upgradeMask: 0, overhauls: [], modules: [] },
+    ] }));
+    expect(c.querySelector('.fs-debrief-head')?.textContent).toContain('2P CO-OP');
+    expect(c.querySelectorAll('[data-testid="debrief-build-p1"], [data-testid="debrief-build-p2"]')).toHaveLength(2);
+  });
+
+  it('RETURN TO FLIGHT DECK / RETRY route through openTitle / restartSortie; replay + hash tuck into a disclosure', () => {
+    const actions = mockActions();
+    const c = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ screen: 'combat', debrief: debriefFixture() }), actions }));
     const details = byId(c, 'debrief-hash').closest('details');
     expect(details).not.toBeNull();
+    expect(byId(c, 'debrief-hash').textContent).toBe('0xDEADBEEF');
     expect(details?.contains(byId(c, 'debrief-replay'))).toBe(true);
     click(c, 'debrief-replay');
+    expect(actions.downloadReplay).toHaveBeenCalledTimes(1);
+    click(c, 'debrief-again');
+    expect(actions.restartSortie).toHaveBeenCalledTimes(1);
+    expect(actions.startSortie).not.toHaveBeenCalled();
+    click(c, 'debrief-flight-deck');
+    expect(actions.openTitle).toHaveBeenCalledTimes(1);
+    // Without a replay the download button is disabled.
+    act(() => root!.render(createElement(DebriefOverlay, { snapshot: createHudFixture({ screen: 'combat', debrief: debriefFixture({ hasReplay: false }) }), actions })));
+    expect(byId(c, 'debrief-replay').getAttribute('aria-disabled')).toBe('true');
+    act(() => details!.querySelector('summary')!.click());
     expect(actions.downloadReplay).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('Title / Pause micro-polish', () => {
-  it('title: Shark Torch & Flamer cards carry distinctive v0.5 subtitles and unmasked .fs-spp-lv badges', () => {
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot(), actions: mockActions() }));
-    const flameCard = c.querySelector('[data-weapon="wpn_flame"]');
-    expect(flameCard?.querySelector('.fs-wcard-name')?.textContent).toBe('SHARK TORCH');
-    expect(flameCard?.querySelector('.fs-wcard-full')?.textContent).toBe('COBALT PLASMA TORCH');
-    const flamerCard = c.querySelector('[data-weapon="wpn_flamer"]');
-    expect(flamerCard?.querySelector('.fs-wcard-name')?.textContent).toBe('FLAMER');
-    expect(flamerCard?.querySelector('.fs-wcard-full')?.textContent).toBe('1989 ROTATING INFERNO');
-    expect(c.querySelector('[data-weapon="wpn_beam"] .fs-wcard-full')?.textContent).toBe('EMERALD PRISM LASER');
-    // Unmasked .fs-spp-lv badges exist on all 5 Flight Deck weapon cards
-    expect(c.querySelectorAll('.fs-wcard .fs-spp-lv')).toHaveLength(5);
+/* ------------------------------------------------------------------ */
+/* Flight Deck — sortie-kind gates, zone traversal, Boss Practice      */
+/* ------------------------------------------------------------------ */
 
-    // Quick-compare AUTO | LV 1 | LV 6 MAX toggles switch all 5 previews and pressing `0` preserves AUTO pill!
-    expect(byId(c, 'preview-mode-auto').getAttribute('aria-pressed')).toBe('true');
-    click(c, 'preview-mode-6');
-    expect(byId(c, 'preview-mode-6').getAttribute('aria-pressed')).toBe('true');
-    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']) {
-      expect(byId(c, `preview-${id}`).getAttribute('data-pinned')).toBe('6');
-    }
-    click(c, 'preview-mode-1');
-    expect(byId(c, 'preview-mode-1').getAttribute('aria-pressed')).toBe('true');
-    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']) {
-      expect(byId(c, `preview-${id}`).getAttribute('data-pinned')).toBe('1');
-    }
-    click(c, 'preview-mode-auto');
-    expect(byId(c, 'preview-mode-auto').getAttribute('aria-pressed')).toBe('true');
-    // Pin focused card via '6', then press '0' -> card returns to AUTO and AUTO pill stays highlighted!
-    tap('6');
-    expect(byId(c, 'preview-mode-auto').getAttribute('aria-pressed')).toBe('false');
-    tap('0');
-    expect(byId(c, 'preview-mode-auto').getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('pause: the multiplier tile is labelled MULT (fits its tile at 1280×720)', () => {
-    const c = mount(createElement(PauseOverlay, { snapshot: pausedSnapshot(), actions: mockActions() }));
-    const labels = [...c.querySelectorAll('.fs-readout-label')].map((e) => e.textContent);
-    expect(labels).toContain('MULT');
-    expect(labels).not.toContain('MULTIPLIER');
-  });
-});
-
-describe('WT5A + v0.4 5-Weapon Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-aware Debrief', () => {
-  it('Title mounts 5 weapons, compact bottom Hangar bar with [H] shortcut, 3-way SORTIE TYPE, and v0.4 Drop-In/Boss Practice sub-pickers', () => {
+describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
+  it('three-way SORTIE TYPE lives in the mode zone and each kind swaps the submode row', () => {
     const actions = mockActions();
-    const base = makeHudSnapshot();
-    const unlockedSaveV3 = {
-      ...base.saveV3,
-      salvage: 260,
-      threatRankUnlocked: true,
-      unlockedActCiphers: 2,
-      unlockedBossPractice: ['boss_s1_colossus', 'boss_s4_twin_leviathan'] as const,
-    };
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ saveV3: unlockedSaveV3 }), actions }));
-
-    // All 5 weapons unlocked on Flight Deck + compact bottom Hangar bar with Mirror ready count.
-    for (const id of ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']) {
-      expect(byId(c, `weapon-${id}`)).toBeTruthy();
-    }
-    expect(byId(c, 'hangar-bar')).toBeTruthy();
-    expect(byId(c, 'title-salvage').textContent).toBe('260');
-    expect(Number(byId(c, 'upgrades-ready').getAttribute('data-count'))).toBeGreaterThan(0);
-
-    // [H] shortcut opens Hangar.
-    tap('h');
-    expect(actions.openHangar).toHaveBeenCalledTimes(1);
-
-    // 3-way segmented control lives inside fs-title-mode.
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: unlockedProfile() }), actions }));
     const modeBox = c.querySelector('.fs-title-mode')!;
-    expect(modeBox.querySelector('[data-testid="sortie-type-campaign"]')).not.toBeNull();
-    expect(modeBox.querySelector('[data-testid="sortie-type-drop_in"]')).not.toBeNull();
-    expect(modeBox.querySelector('[data-testid="sortie-type-boss_practice"]')).not.toBeNull();
-
-    // Threat Rank sub-picker appears when threatRankUnlocked=true; selecting Threat 3 launches with sortie.
+    for (const kind of ['campaign', 'drop_in', 'boss_practice']) {
+      const pill = modeBox.querySelector(`[data-testid="sortie-type-${kind}"]`)!;
+      expect(pill.getAttribute('data-nav-zone')).toBe('mode');
+      expect(pill.classList.contains('is-locked'), kind).toBe(false);
+    }
     expect(c.querySelector('[data-testid="sortie-sub-campaign"]')).not.toBeNull();
-    click(c, 'threat-rank-3');
-    expect(byId(c, 'threat-rank-info').textContent).toContain('3.90×');
-    click(c, 'weapon-wpn_seeker');
-    expect(actions.startSortie).toHaveBeenCalledWith({
-      mode: 'solo',
-      p1PrimaryWeapon: 'wpn_seeker',
-      sortie: { kind: 'campaign', threatRank: 3 },
-    });
-
-    // Switch to Drop-In -> displays PAR LV 5 / PAR LV 6 -> select Act III -> launch with Flamer.
     click(c, 'sortie-type-drop_in');
     expect(c.querySelector('[data-testid="sortie-sub-drop_in"]')).not.toBeNull();
-    expect(byId(c, 'dropin-act-2').textContent).toContain('PAR LV 5');
-    expect(byId(c, 'dropin-act-3').textContent).toContain('PAR LV 6');
-    click(c, 'dropin-act-3');
-    click(c, 'weapon-wpn_flamer');
-    expect(actions.startSortie).toHaveBeenLastCalledWith({
-      mode: 'solo',
-      p1PrimaryWeapon: 'wpn_flamer',
-      sortie: { kind: 'drop_in', act: 3 },
-    });
-
-    // Switch to Boss Practice -> select S4 Twin Leviathan (PAR LV 5), Phase 3, Weapon Lv 6 -> launch.
+    expect(c.querySelector('[data-testid="sortie-sub-campaign"]')).toBeNull();
+    expect(c.querySelector('[data-testid="campaign-strip"]')?.textContent).toContain('DROP-IN FLIES THE 6-SECTOR CAMPAIGN');
     click(c, 'sortie-type-boss_practice');
     expect(c.querySelector('[data-testid="sortie-sub-boss_practice"]')).not.toBeNull();
-    click(c, 'practice-boss-boss_s4_twin_leviathan');
-    expect(byId(c, 'practice-par-badge').textContent).toContain('PAR LV 5');
-    click(c, 'practice-phase-3');
-    click(c, 'practice-lv-6');
-    click(c, 'weapon-wpn_spread');
-    expect(actions.startSortie).toHaveBeenLastCalledWith({
-      mode: 'solo',
-      p1PrimaryWeapon: 'wpn_spread',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s4_twin_leviathan', phase: 3, weaponLevel: 6 },
-    });
+    click(c, 'sortie-type-campaign');
+    expect(c.querySelector('[data-testid="sortie-sub-campaign"]')).not.toBeNull();
   });
 
-  it('Title blocks launch with explicit reason when Drop-In or Boss Practice is locked', () => {
+  it('Title blocks launch with an explicit reason when Drop-In or Boss Practice is locked', () => {
     const actions = mockActions();
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot(), actions }));
-    // Fresh save: no campaign Threat sub-picker.
-    expect(c.querySelector('[data-testid="sortie-sub-campaign"]')).toBeNull();
-
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     click(c, 'sortie-type-drop_in');
-    expect(byId(c, 'dropin-info').textContent).toContain('ACT II CIPHER');
+    click(c, 'dropin-act-2');
+    expect(byId(c, 'sortie-lock-reason').textContent).toContain('ACT II LOCKED');
+    expect(byId(c, 'dropin-info').textContent).toContain('FOUNDRY RAIL CORRIDOR · PAR BUILD'); // locked act still previews its stage
     click(c, 'weapon-wpn_spread');
     expect(actions.startSortie).not.toHaveBeenCalled();
 
@@ -804,65 +762,84 @@ describe('WT5A + v0.4 5-Weapon Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-a
     expect(byId(c, 'sortie-lock-reason').textContent).toContain('REACH ANY BOSS');
     click(c, 'weapon-wpn_spread');
     expect(actions.startSortie).not.toHaveBeenCalled();
+    click(c, 'launch-sortie');
+    expect(actions.startSortie).not.toHaveBeenCalled();
   });
 
-  it('RetrofitPickerOverlay shows retrofit-draft-progress (DRAFT n/k) alongside CRATE n when draftTotal > 1', () => {
-    const base = makeHudSnapshot({ screen: 'combat', phase: 'RetrofitOffer' });
-    const ids = Object.keys(RETROFITS) as RetrofitId[];
-    const snap = makeHudSnapshot({
-      screen: 'combat',
-      phase: 'RetrofitOffer',
-      retrofitOffer: {
-        ...base.retrofitOffer,
-        active: true,
-        pickIndex: 2,
-        pendingDrafts: 2,
-        draftTotal: 2,
-        options: [ids.slice(0, 3), []],
-      },
-    });
-    const c = mount(createElement(RetrofitPickerOverlay, { snapshot: snap, actions: mockActions() }));
-    expect(byId(c, 'retrofit-crate').textContent).toContain('CRATE 2');
-    expect(byId(c, 'retrofit-draft-progress').textContent).toBe('DRAFT 1/2');
+  it('Drop-In sub-picker: Act I–III pills with PAR stage names, unlock gates and launch sector', () => {
+    const actions = mockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: unlockedProfile() }), actions }));
+    click(c, 'sortie-type-drop_in');
+    expect(byId(c, 'dropin-act-1').textContent).toContain('ACT I · S1');
+    expect(byId(c, 'dropin-act-2').textContent).toContain('ACT II · S3');
+    expect(byId(c, 'dropin-act-3').textContent).toContain('ACT III · S5');
+    expect(byId(c, 'dropin-act-1').classList.contains('is-locked')).toBe(false);
+    expect(byId(c, 'dropin-act-2').classList.contains('is-locked')).toBe(false);
+    expect(byId(c, 'dropin-act-3').classList.contains('is-locked')).toBe(false);
+    click(c, 'dropin-act-3');
+    expect(byId(c, 'dropin-act-3').getAttribute('aria-pressed')).toBe('true');
+    expect(byId(c, 'dropin-info').textContent).toContain('FROSTBOUND PERIMETER · PAR BUILD');
+    click(c, 'weapon-wpn_flamer');
+    expect(actions.startSortie).toHaveBeenLastCalledWith(expect.objectContaining({ runKind: 'drop_in', startSectorId: 'sec_5_frostbound_perimeter', weapons: ['wpn_flamer', null] }));
   });
 
-  it('DebriefOverlay renders Boss Practice ZERO SAVE IMPACT, Campaign Clear, and completed contracts banners', () => {
-    const practiceSnap = debriefSnapshot(0);
-    const withPractice = makeHudSnapshot({
-      ...practiceSnap,
-      debrief: {
-        ...practiceSnap.debrief!,
-        sortieSelection: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 2, weaponLevel: 3 },
-        rewards: {
-          ...practiceSnap.debrief!.rewards,
-          salvage: 0,
-          squadronXp: 0,
-          blueprintFragments: 0,
-          newBlueprints: [],
-        },
-      },
+  it('Boss Practice: zero rank gate — every reached boss, all Phases 1/2/3 immediately, ◂▸ steppers and MY LAST BUILD', () => {
+    const actions = mockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: unlockedProfile() }), actions }));
+    click(c, 'sortie-type-boss_practice');
+    expect(q(c, 'sortie-lock-reason')).toBeNull();
+    const bossOf = (): string => q(c, 'practice-boss')!.querySelector('[data-boss]')?.getAttribute('data-boss') ?? '';
+    // Boss stepper starts on the first reached boss in canonical order and cycles through the roster.
+    expect(bossOf()).toBe('boss_s1_colossus');
+    expect(q(c, 'practice-boss')!.textContent).toContain('S-1 COLOSSUS');
+    expect(q(c, 'practice-boss')!.getAttribute('aria-label')).toContain('Left or right to change');
+    // All phases are immediately available (zero Squadron Rank gate): 1 → 2 → 3 → 1.
+    expect(byId(c, 'practice-phase').textContent).toContain('PH 1');
+    click(c, 'practice-phase');
+    expect(byId(c, 'practice-phase').textContent).toContain('PH 2');
+    click(c, 'practice-phase');
+    expect(byId(c, 'practice-phase').textContent).toContain('PH 3');
+    click(c, 'practice-phase');
+    expect(byId(c, 'practice-phase').textContent).toContain('PH 1');
+    click(c, 'practice-boss');
+    expect(bossOf()).toBe('boss_s4_twin_leviathan');
+    // MY LAST BUILD toggles; with no saved snapshot for the plane it says NONE.
+    expect(byId(c, 'practice-last-build').getAttribute('aria-checked')).toBe('false');
+    click(c, 'practice-last-build');
+    expect(byId(c, 'practice-last-build').getAttribute('aria-checked')).toBe('true');
+    click(c, 'practice-phase'); // PH 2
+    click(c, 'weapon-wpn_beam');
+    expect(actions.startSortie).toHaveBeenLastCalledWith({
+      weapons: ['wpn_beam', null],
+      mode: 'solo',
+      campaignMode: 'core',
+      runKind: 'boss_practice',
+      arcadePure: false,
+      threatRank: 0,
+      doctrineKits: ['kit_beam_rail', null],
+      useLastBuild: true,
+      practiceBossId: 'boss_s4_twin_leviathan',
+      practicePhase: 2,
     });
-    const c1 = mount(createElement(DebriefOverlay, { snapshot: withPractice, actions: mockActions() }));
-    expect(byId(c1, 'debrief-outcome').textContent).toBe('BOSS PRACTICE COMPLETE');
-    expect(byId(c1, 'debrief-practice-notice').textContent).toContain('ZERO SAVE IMPACT');
-
-    const campaignClearSnap = makeHudSnapshot({
-      ...practiceSnap,
-      debrief: {
-        ...practiceSnap.debrief!,
-        trueClear: true,
-        sortieSelection: { kind: 'campaign', threatRank: 2 },
-        completedContracts: ['contract_ghost_flight'],
-      },
-    });
-    act(() => root?.render(createElement(DebriefOverlay, { snapshot: campaignClearSnap, actions: mockActions() })));
-    expect(byId(c1, 'debrief-outcome').textContent).toBe('CAMPAIGN CLEARED!');
-    expect(byId(c1, 'debrief-overlay').textContent).toContain('FULL-CLEAR BONUS CREDITED');
-    expect(byId(c1, 'debrief-overlay').textContent).toContain('THREAT RANKS UNLOCKED');
-    expect(byId(c1, 'debrief-completed-contracts').textContent).toContain('GHOST FLIGHT');
   });
 
-  it('WT5-Rem-UI P0-1: Title TITLE_ZONES traversal (top <-> mode <-> submode <-> deck <-> hangar <-> checkpoint) & discarding checkpoint via Enter never leaves BODY focus or duplicate/hole indices', () => {
+  it('Threat sub-picker only appears for Campaign and launches with the chosen rank', () => {
+    const actions = mockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture({ profileV4: unlockedProfile() }), actions }));
+    expect(c.querySelector('[data-testid="sortie-sub-campaign"]')).not.toBeNull();
+    for (let rank = 0; rank <= 5; rank++) expect(q(c, `threat-rank-${rank}`), `T${rank}`).not.toBeNull();
+    for (let rank = 0; rank <= 5; rank++) expect(byId(c, `threat-rank-${rank}`).getAttribute('aria-disabled'), `T${rank}`).toBeNull();
+    click(c, 'threat-rank-5');
+    expect(byId(c, 'threat-rank-5').getAttribute('aria-pressed')).toBe('true');
+    expect(byId(c, 'threat-rank-info').textContent).toContain('THREAT 5');
+    click(c, 'sortie-type-drop_in');
+    for (let rank = 0; rank <= 5; rank++) expect(q(c, `threat-rank-${rank}`), `T${rank}`).toBeNull();
+    click(c, 'sortie-type-campaign');
+    click(c, 'weapon-wpn_spread');
+    expect(actions.startSortie).toHaveBeenLastCalledWith(expect.objectContaining({ runKind: 'campaign', threatRank: 5 }));
+  });
+
+  it('TITLE_ZONES traversal (checkpoint → launch → deck → submode → campaign → mode → top) keeps BODY out of focus and indices hole-free', () => {
     const rect = (x: number, y: number, w = 100, h = 32) => ({ x, y, w, h });
     const RECTS: Record<string, ReturnType<typeof rect>> = {
       'open-options': rect(900, 20),
@@ -871,165 +848,131 @@ describe('WT5A + v0.4 5-Weapon Title SORTIE TYPE, Retrofit DRAFT n/k, and Mode-a
       'sortie-type-campaign': rect(400, 100),
       'sortie-type-drop_in': rect(520, 100),
       'sortie-type-boss_practice': rect(640, 100),
-      'preview-mode-auto': rect(780, 100),
-      'preview-mode-1': rect(860, 100),
-      'preview-mode-6': rect(940, 100),
-      'threat-rank-0': rect(400, 150),
-      'threat-rank-1': rect(460, 150),
-      'threat-rank-2': rect(520, 150),
-      'threat-rank-3': rect(580, 150),
-      'threat-rank-4': rect(640, 150),
-      'threat-rank-5': rect(700, 150),
-      'weapon-wpn_spread': rect(120, 320),
-      'weapon-wpn_flame': rect(340, 320),
-      'weapon-wpn_beam': rect(560, 320),
-      'weapon-wpn_seeker': rect(780, 320),
-      'weapon-wpn_flamer': rect(1000, 320),
-      'open-hangar': rect(1000, 440),
+      'campaign-mode-core': rect(200, 140),
+      'campaign-mode-classic': rect(380, 140),
+      'arcade-pure-toggle': rect(200, 180, 120),
+      'threat-rank-0': rect(340, 180, 40),
+      'threat-rank-1': rect(390, 180, 40),
+      'threat-rank-2': rect(440, 180, 40),
+      'threat-rank-3': rect(490, 180, 40),
+      'threat-rank-4': rect(540, 180, 40),
+      'threat-rank-5': rect(590, 180, 40),
+      'plane-card-wpn_seeker': rect(120, 320),
+      'plane-card-wpn_beam': rect(340, 320),
+      'plane-card-wpn_spread': rect(560, 320),
+      'plane-card-wpn_flamer': rect(780, 320),
+      'plane-card-wpn_flame': rect(1000, 320),
+      'launch-sortie': rect(640, 440),
       'resume-checkpoint': rect(400, 520),
       'discard-checkpoint': rect(560, 520),
     };
     const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const r = RECTS[this.getAttribute('data-testid') ?? ''] ?? rect(-4000, -4000, 1, 1);
+      const key = this.getAttribute('data-testid') ?? '';
+      const r = RECTS[key] ?? RECTS[this.closest('[data-testid^="plane-card-"]')?.getAttribute('data-testid') ?? ''] ?? rect(-4000, -4000, 1, 1);
       return { x: r.x, y: r.y, left: r.x, top: r.y, width: r.w, height: r.h, right: r.x + r.w, bottom: r.y + r.h, toJSON: () => r } as DOMRect;
     });
-
     try {
-      const base = makeHudSnapshot();
       let hasCheckpoint = true;
-      const unlockedSaveV3 = {
-        ...base.saveV3,
-        threatRankUnlocked: true,
-        p1Loadout: { ...base.saveV3.p1Loadout, primaryWeaponId: 'wpn_flame' as const },
-      };
       const actions = mockActions();
       vi.mocked(actions.discardCheckpoint).mockImplementation(() => {
         hasCheckpoint = false;
       });
-      const makeSnap = () =>
-        makeHudSnapshot({
-          saveV3: unlockedSaveV3,
-          hasResumableCheckpoint: hasCheckpoint,
-          checkpointSectorId: hasCheckpoint ? 'sec_2_azure_armada' : null,
+      const makeSnap = (): HudSnapshot =>
+        createHudFixture({
+          profileV4: unlockedProfile({ lastP1Weapon: 'wpn_beam' }),
+          hasCheckpoint,
+          runCheckpoint: hasCheckpoint
+            ? { runId: 'run_cp', nextSectorId: 'sec_2_azure_armada', sectorName: 'Azure Armada', sectorIndex: 1, campaignMode: 'core', mode: 'solo', weapons: ['wpn_beam', null], threatRank: 0, arcadePure: false, savedAtIso: '2026-12-08T00:00:00.000Z' }
+            : null,
         });
-
       const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeSnap(), actions }));
       const activeId = (): string | null => (document.activeElement as HTMLElement | null)?.getAttribute('data-testid') ?? null;
-
-      // Verify contiguous indices with zero duplicates and zero holes (0..N-1).
-      const navIndices = () =>
+      const zone = (): string | null => document.activeElement?.getAttribute('data-nav-zone') ?? null;
+      const navIndices = (): number[] =>
         [...c.querySelectorAll<HTMLElement>('[data-nav-index]')]
           .map((el) => Number(el.getAttribute('data-nav-index')))
           .sort((a, b) => a - b);
       expect(navIndices()).toEqual(Array.from({ length: navIndices().length }, (_, i) => i));
-      // Hangar bar index follows the 5 weapon cards cleanly (index 5).
-      expect(Number(byId(c, 'open-hangar').getAttribute('data-nav-index'))).toBe(5);
-
-      // Initial focus starts on resume-checkpoint when a checkpoint is banked.
+      // Initial focus starts on RESUME when a checkpoint is banked.
       expect(activeId()).toBe('resume-checkpoint');
+      expect(zone()).toBe('launch');
+      expect(TITLE_ZONES.launch).toEqual({ up: 'deck' });
 
-      // Directional traversal: checkpoint -> hangar -> deck -> submode -> campaign -> mode -> top -> back down to checkpoint.
+      // Directional traversal: launch → deck → submode → campaign → mode → top → back down to launch.
       tap('ArrowUp');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('hangar');
+      expect(zone()).toBe('deck');
       tap('ArrowUp');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('deck');
+      expect(zone()).toBe('submode');
       tap('ArrowUp');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('submode');
+      expect(zone()).toBe('campaign');
       tap('ArrowUp');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('campaign');
+      expect(zone()).toBe('mode');
       tap('ArrowUp');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('mode');
-      tap('ArrowUp');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('top');
+      expect(zone()).toBe('top');
       tap('ArrowDown');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('mode');
+      expect(zone()).toBe('mode');
       tap('ArrowDown');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('campaign');
+      expect(zone()).toBe('campaign');
       tap('ArrowDown');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('submode');
+      expect(zone()).toBe('submode');
       tap('ArrowDown');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('deck');
+      expect(zone()).toBe('deck');
       tap('ArrowDown');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('hangar');
-      tap('ArrowDown');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('checkpoint');
+      expect(zone()).toBe('launch');
 
-      // Move to discard-checkpoint and discard via keyboard Enter.
+      // Move to DISCARD and discard via keyboard Enter.
       tap('ArrowRight');
       expect(activeId()).toBe('discard-checkpoint');
       tap('Enter');
       expect(actions.discardCheckpoint).toHaveBeenCalledTimes(1);
 
-      // Re-render with hasResumableCheckpoint = false.
-      act(() => root?.render(createElement(WeaponSelectOverlay, { snapshot: makeSnap(), actions })));
-
-      // Focus MUST land on a mounted deck weapon card (lastWeapon = wpn_flame), NEVER BODY, and zero index holes!
+      // Re-render with no checkpoint: focus lands back on the launch strip (same zone), never BODY.
+      act(() => root!.render(createElement(WeaponSelectOverlay, { snapshot: makeSnap(), actions })));
       expect(document.activeElement?.tagName).not.toBe('BODY');
-      expect(activeId()).toBe('weapon-wpn_flame');
+      expect(activeId()).toBe('launch-sortie');
       expect(navIndices()).toEqual(Array.from({ length: navIndices().length }, (_, i) => i));
+      expect(q(c, 'resume-checkpoint')).toBeNull();
 
-      // ArrowUp from deck goes cleanly to submode (NEVER teleports to open-controls!).
+      // ArrowUp from the launch strip goes cleanly to the deck (NEVER teleports to open-controls).
       tap('ArrowUp');
-      expect(document.activeElement?.getAttribute('data-nav-zone')).toBe('submode');
+      expect(zone()).toBe('deck');
+      expect(activeId()).toBe('weapon-wpn_beam');
+      tap('ArrowUp');
+      expect(zone()).toBe('submode');
       expect(activeId()).not.toBe('open-controls');
 
-      // Also verify launchBlocked (invalid 2P co-op) falls back to open-hangar when discarding checkpoint.
+      // Classic campaign still resumes with the real stage name.
       hasCheckpoint = true;
-      const blockedActions = mockActions();
-      vi.mocked(blockedActions.discardCheckpoint).mockImplementation(() => {
-        hasCheckpoint = false;
-      });
-      const makeBlockedSnap = () =>
-        makeHudSnapshot({
-          mode: 'coop',
-          coopInputStatus: MISSING_P2,
-          hasResumableCheckpoint: hasCheckpoint,
-          checkpointSectorId: hasCheckpoint ? 'sec_2_azure_armada' : null,
-        });
-      act(() => root?.unmount());
-      const c2 = mount(createElement(WeaponSelectOverlay, { snapshot: makeBlockedSnap(), actions: blockedActions }));
-      expect((document.activeElement as HTMLElement | null)?.getAttribute('data-testid')).toBe('resume-checkpoint');
-      tap('ArrowRight');
-      expect((document.activeElement as HTMLElement | null)?.getAttribute('data-testid')).toBe('discard-checkpoint');
-      tap('Enter');
-      act(() => root?.render(createElement(WeaponSelectOverlay, { snapshot: makeBlockedSnap(), actions: blockedActions })));
-      expect(document.activeElement?.tagName).not.toBe('BODY');
-      expect((document.activeElement as HTMLElement | null)?.getAttribute('data-testid')).toBe('open-hangar');
-      expect(c2.querySelector('[data-testid="discard-checkpoint"]')).toBeNull();
+      act(() =>
+        root!.render(
+          createElement(WeaponSelectOverlay, {
+            snapshot: createHudFixture({
+              campaignMode: 'classic',
+              hasCheckpoint: true,
+              runCheckpoint: { runId: 'run_c5', nextSectorId: 'classic_s3', sectorName: 'AZURE ARCHIPELAGO', sectorIndex: 2, campaignMode: 'classic', mode: 'coop', weapons: ['wpn_beam', 'wpn_flamer'], threatRank: 0, arcadePure: false, savedAtIso: '2026-12-08T00:00:00.000Z' },
+            }),
+            actions,
+          }),
+        ),
+      );
+      expect(byId(c, 'resume-checkpoint').textContent).toContain('RESUME');
+      expect(c.querySelector('[data-testid="checkpoint-row"]')?.textContent).toContain('AZURE ARCHIPELAGO');
+      expect(navIndices()).toEqual(Array.from({ length: navIndices().length }, (_, i) => i));
     } finally {
       rectSpy.mockRestore();
     }
   });
 
-  it('v0.4 Boss Practice: zero Squadron Rank gate — ALL Phases 1/2/3 immediately available and Weapon Level floored at PAR_BUILD_BY_SECTOR..6', () => {
-    const actions = mockActions();
-    const base = makeHudSnapshot();
-    const practiceSaveV3 = {
-      ...base.saveV3,
-      unlockedBossPractice: ['boss_s4_twin_leviathan'] as const,
-    };
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: makeHudSnapshot({ saveV3: practiceSaveV3 }), actions }));
-    click(c, 'sortie-type-boss_practice');
-
-    // All Phases 1, 2, 3 are immediately enabled (zero Squadron Rank gate).
-    for (const ph of [1, 2, 3]) {
-      expect(byId(c, `practice-phase-${ph}`).getAttribute('aria-disabled')).toBeNull();
-    }
-    // S4 Twin Leviathan par level is 5 -> levels 5..6 are offered and enabled, levels 1..4 are omitted.
-    expect(byId(c, 'practice-par-badge').textContent).toContain('PAR LV 5');
-    expect(c.querySelector('[data-testid="practice-lv-1"]')).toBeNull();
-    expect(c.querySelector('[data-testid="practice-lv-4"]')).toBeNull();
-    for (const lv of [5, 6]) {
-      expect(byId(c, `practice-lv-${lv}`).getAttribute('aria-disabled')).toBeNull();
-    }
-
-    click(c, 'practice-phase-3');
-    click(c, 'practice-lv-5');
-    click(c, 'weapon-wpn_seeker');
-    expect(actions.startSortie).toHaveBeenLastCalledWith({
-      mode: 'solo',
-      p1PrimaryWeapon: 'wpn_seeker',
-      sortie: { kind: 'boss_practice', bossId: 'boss_s4_twin_leviathan', phase: 3, weaponLevel: 5 },
-    });
+  it('plane cards carry distinctive v0.7 code · pillar subtitles and the hard-tradeoff badge for the Wasp', () => {
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
+    expect(c.querySelector('[data-weapon="wpn_seeker"] .fs-wcard-name')?.textContent).toBe('VOLT WASP');
+    expect(c.querySelector('[data-weapon="wpn_seeker"] .fs-wcard-full')?.textContent).toBe('VX-5 · GRAZE / DODGER');
+    expect(c.querySelector('[data-weapon="wpn_flame"] .fs-wcard-full')?.textContent).toBe('HG-9 · ARMOR / BRAWLER');
+    expect(c.querySelector('[data-weapon="wpn_beam"] .fs-wcard-full')?.textContent).toBe('PL-7 · CAPACITOR / SNIPER');
+    expect(c.querySelectorAll('.fs-plane-card')).toHaveLength(WEAPON_PLANE_ORDER.length);
+    // Every card shows a live pattern preview + socket-less schematic.
+    expect(c.querySelectorAll('.fs-plane-preview')).toHaveLength(5);
+    expect(c.querySelectorAll('.fs-plane-schematic')).toHaveLength(5);
+    expect(c.querySelector('[data-testid="chassis-rule-wpn_seeker"]')?.textContent).toContain('NO BOMB BAY');
   });
 });

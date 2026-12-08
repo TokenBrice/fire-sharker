@@ -12,7 +12,6 @@
  *  - All 6 sovereign `L6_EnemyBullets` are UNLIT (`normalRgba === undefined`, `emissiveRgba === undefined`)
  *    with razor-sharp pure-white cores (`>= 16` px), blazing `ENEMY_BULLET` magenta bodies (`>= 32` px),
  *    and crisp 2 px (`_hc` 4 px) `#160520` outlines (`_hc` dark px `> base + 32`).
- *  - `hitbox_p1` & `hitbox_p2` (`12×12`) carry an EXACT `8×8 = 64` pure-white `#ffffff` center core.
  */
 import {
   ENEMY,
@@ -22,7 +21,6 @@ import {
   HUD,
   NAPALM_MAX_ALPHA,
   PICKUP,
-  PLAYER,
   POWER,
   RENDER_TILE_SIZE,
   TERRAIN_S1,
@@ -1089,7 +1087,7 @@ function paintBombRing2x(px: Px2x): void {
 }
 
 /**
- * 2× Salvage EMP expanding electromagnetic shockwave ring (`128×128`, `L5_ExplosionsPickups`).
+ * 2× Score EMP expanding electromagnetic shockwave ring (`128×128`, `L5_ExplosionsPickups`).
  * Electric cyan/ice-white ring with crisp radial arc crackles (0 forbidden-band hits raw + 4 CVD/HC).
  */
 function paintEmpRing2x(px: Px2x): void {
@@ -1500,7 +1498,7 @@ function paintPickupMedal2x(px: Px2x): void {
 function paintPickupBomb2x(px: Px2x): void {
   paintOctagonBadge2x(px, [PICKUP.bombBadge, PICKUP.bombBadgeLight], GOLD_RIM_RAMP);
   // Glossy spherical black-steel bomb
-  px.dome(11, 14, 5.8, 5.8, [PICKUP.bombBody, PICKUP.bombBody, PICKUP.salvageDark, PICKUP.bombHi], 0.85, 24);
+  px.dome(11, 14, 5.8, 5.8, [PICKUP.bombBody, PICKUP.bombBody, PICKUP.scrapDark, PICKUP.bombHi], 0.85, 24);
   // Brass fuse collar
   px.bevelPlate(13, 6, 4, 4, GOLD_RIM_RAMP, 1, 0.78, 14);
   // Burning fuse cord & blazing star spark
@@ -1511,29 +1509,8 @@ function paintPickupBomb2x(px: Px2x): void {
   px.outline(PICKUP.outline, 1, false);
 }
 
-function paintPickupSalvage2x(px: Px2x): void {
-  const c = 10;
-  // 6 machined beveled gear teeth
-  for (let k = 0; k < 6; k++) {
-    const a = (k / 6) * Math.PI * 2;
-    const tx = Math.round(c - 2 + Math.cos(a) * 6.8);
-    const ty = Math.round(c - 2 + Math.sin(a) * 6.8);
-    px.bevelPlate(tx, ty, 4, 4, [PICKUP.salvageDark, PICKUP.salvage, PICKUP.salvageHi], 1, 0.72, 14);
-  }
-  // Machined gear hub
-  px.dome(c, c, 6.2, 6.2, [PICKUP.salvageDark, PICKUP.salvage, PICKUP.salvageHi], 0.82, 18);
-  // Dark center bore + gold lock-pin accent
-  for (let y = 7; y <= 13; y++) {
-    for (let x = 7; x <= 13; x++) {
-      if (Math.hypot(x + 0.5 - c, y + 0.5 - c) <= 2.4) px.set(x, y, PICKUP.outline, 255);
-    }
-  }
-  px.rect(6, 6, 2, 2, PICKUP.medalLight, 255);
-  px.outline(PICKUP.outline, 1, false);
-}
-
 function paintPickupFragment2x(px: Px2x): void {
-  // Jagged crystalline blueprint/tech shard
+  // Jagged crystalline tech shard
   px.shadePoly(
     [
       [4, 2],
@@ -1544,7 +1521,7 @@ function paintPickupFragment2x(px: Px2x): void {
       [6, 20.5],
       [1.5, 12],
     ],
-    [PICKUP.blueprintDark, PICKUP.fragment, PICKUP.fragmentLight],
+    [PICKUP.schematicDark, PICKUP.fragment, PICKUP.fragmentLight],
     { baseHeight: 0.78, specPower: 18 },
   );
   // Internal etched glowing schematic grid
@@ -1552,8 +1529,8 @@ function paintPickupFragment2x(px: Px2x): void {
     for (let x = 5; x <= 18; x++) {
       if (px.alphaAt(x, y) === 0) continue;
       if (mod(x, 5) === 0 || mod(y, 5) === 0) {
-        px.set(x, y, PICKUP.blueprintLine, 255);
-        px.setEmissive(x, y, PICKUP.blueprintLine, 180);
+        px.set(x, y, PICKUP.schematicLine, 255);
+        px.setEmissive(x, y, PICKUP.schematicLine, 180);
       }
     }
   }
@@ -1561,16 +1538,16 @@ function paintPickupFragment2x(px: Px2x): void {
 }
 
 function paintPickupBlueprint2x(px: Px2x): void {
-  // Unrolled technical blueprint sheet
-  px.bevelPlate(3, 4, 18, 16, [PICKUP.blueprintDark, PICKUP.blueprint, PICKUP.fragmentLight], 2, 0.72, 12);
+  // Unrolled technical schematic sheet
+  px.bevelPlate(3, 4, 18, 16, [PICKUP.schematicDark, PICKUP.schematic, PICKUP.fragmentLight], 2, 0.72, 12);
   // Technical schematic wireframe grid & aircraft plan lines
-  for (let x = 6; x < 19; x += 4) px.rect(x, 7, 1, 10, PICKUP.blueprintDark, 255);
-  px.rect(6, 9, 12, 2, PICKUP.blueprintLine, 255);
-  px.rect(6, 13, 8, 2, PICKUP.blueprintLine, 255);
-  px.rect(14, 11, 3, 4, PICKUP.blueprintLine, 255);
+  for (let x = 6; x < 19; x += 4) px.rect(x, 7, 1, 10, PICKUP.schematicDark, 255);
+  px.rect(6, 9, 12, 2, PICKUP.schematicLine, 255);
+  px.rect(6, 13, 8, 2, PICKUP.schematicLine, 255);
+  px.rect(14, 11, 3, 4, PICKUP.schematicLine, 255);
   // Shaded cylindrical rolled scroll end-caps
-  px.cylinder(1, 2, 4, 20, 'vertical', [PICKUP.blueprintDark, PICKUP.blueprint, PICKUP.fragmentLight], 0.85, 16);
-  px.cylinder(19, 2, 4, 20, 'vertical', [PICKUP.blueprintDark, PICKUP.blueprint, PICKUP.fragmentLight], 0.85, 16);
+  px.cylinder(1, 2, 4, 20, 'vertical', [PICKUP.schematicDark, PICKUP.schematic, PICKUP.fragmentLight], 0.85, 16);
+  px.cylinder(19, 2, 4, 20, 'vertical', [PICKUP.schematicDark, PICKUP.schematic, PICKUP.fragmentLight], 0.85, 16);
   // Center gold ribbon tie
   px.bevelPlate(10, 2, 4, 20, GOLD_RIM_RAMP, 1, 0.88, 18);
   px.outline(PICKUP.outline, 1, false);
@@ -1667,33 +1644,8 @@ function paintEnemyBullet2x(px: Px2x, shape: BulletShape, outlinePx: 2 | 4, fram
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// L7 / L8 — 2× Hitboxes & In-World HUD
+// L8 — 2× In-World HUD (L7 hitboxes are drawn live by `PixiRenderer.hitboxGraphics`)
 // ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * 12×12 player hitbox marker: EXACT `8×8 = 64` pure-white `#ffffff` center pixels,
- * framed by 1 px pilot-colored rim + 1 px dark contrast outer border!
- */
-function paintHitbox2x(px: Px2x, innerRim: number, outerRim: number): void {
-  // 8×8 pure-white center at x ∈ [2..9], y ∈ [2..9] => EXACTLY 64 pure-white pixels
-  px.rect(2, 2, 8, 8, HUD.hitboxCore, 255);
-  px.outline(innerRim, 1, true);
-  px.outline(outerRim, 1, false);
-}
-
-function paintGrazeRing2x(px: Px2x): void {
-  const c = px.w * 0.5;
-  for (let y = 0; y < px.h; y++) {
-    const dy = y + 0.5 - c;
-    const dy2 = dy * dy;
-    for (let x = 0; x < px.w; x++) {
-      const dx = x + 0.5 - c;
-      const d = Math.sqrt(dx * dx + dy2);
-      if (Math.abs(d - 31.2) > 1.15) continue;
-      px.set(x, y, HUD.graze, bayer4(x, y) < 0.5 ? 215 : 140);
-    }
-  }
-}
 
 function paintShatterRing2x(px: Px2x): void {
   const c = px.w * 0.5;
@@ -1828,7 +1780,6 @@ export function bakeTerrainAndFxSprites2x(globalOpts?: BakeOptions): Map<string,
   bake(out, 'pickup_p_glint', 24, 24, 'L5_ExplosionsPickups', paintPickupPGlint2x, undefined, globalOpts);
   bake(out, 'pickup_medal', 24, 24, 'L5_ExplosionsPickups', paintPickupMedal2x, undefined, globalOpts);
   bake(out, 'pickup_bomb', 24, 24, 'L5_ExplosionsPickups', paintPickupBomb2x, undefined, globalOpts);
-  bake(out, 'pickup_salvage', 20, 20, 'L5_ExplosionsPickups', paintPickupSalvage2x, undefined, globalOpts);
   bake(out, 'pickup_fragment', 24, 24, 'L5_ExplosionsPickups', paintPickupFragment2x, undefined, globalOpts);
   bake(out, 'pickup_blueprint', 24, 24, 'L5_ExplosionsPickups', paintPickupBlueprint2x, undefined, globalOpts);
   bake(out, 'rescue_beacon_0', 32, 32, 'L5_ExplosionsPickups', (px) => paintRescueBeacon2x(px, 0), undefined, globalOpts);
@@ -1851,9 +1802,6 @@ export function bakeTerrainAndFxSprites2x(globalOpts?: BakeOptions): Map<string,
   }
 
   // L7 / L8 — 2× Hitboxes & In-World HUD
-  bake(out, 'hitbox_p1', 12, 12, 'L7_PlayerHitboxes', (px) => paintHitbox2x(px, PLAYER.p1.main, HUD.hitboxP1Rim), unlit, globalOpts);
-  bake(out, 'hitbox_p2', 12, 12, 'L7_PlayerHitboxes', (px) => paintHitbox2x(px, PLAYER.p2.main, HUD.hitboxP2Rim), unlit, globalOpts);
-  bake(out, 'graze_ring', 68, 68, 'L7_PlayerHitboxes', paintGrazeRing2x, unlit, globalOpts);
   bake(out, 'shatter_ring', 148, 148, 'L8_InWorldHUD', paintShatterRing2x, unlit, globalOpts);
   bake(out, 'boss_pip_alive', 12, 12, 'L8_InWorldHUD', (px) => paintBossPip2x(px, true), unlit, globalOpts);
   bake(out, 'boss_pip_dead', 12, 12, 'L8_InWorldHUD', (px) => paintBossPip2x(px, false), unlit, globalOpts);

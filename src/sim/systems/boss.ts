@@ -5,9 +5,7 @@
  * encounter-relative spirals, phase adds, optional point-blank thermal flak) and
  * end-of-fight settlement (kill precedence over timeout, full-dismantle & D1/D4 hooks).
  */
-import { getThreatRankDef } from '@content/threatRanks';
 import type {
-  BlueprintId,
   BossDef,
   BossId,
   BossMotionDef,
@@ -21,10 +19,12 @@ import type {
   SpawnEventDef,
 } from '@content/types';
 import {
+  ARCADE_PURE_BOSS_HP_BPS,
   BOSS_HULL_SOURCE_UID,
   BOSS_RESERVED_SLOTS,
   BPS_ONE,
   COOP_BOSS_HP_SCALE_BPS,
+  DEFAULT_BOSS_HP_MULT_BPS,
   FX_SCALE,
   MAX_WIND_FORCE_FX,
   PLAYFIELD_H_FX,
@@ -60,9 +60,11 @@ import {
   type HazardSlot,
 } from '@sim/state/pools';
 import type { BossRuntimeState, PlayerState, WorldState } from '@sim/state/world';
-import { addFragmentProgress, addSalvage, awardExtend, evaluateArmedContract } from './economy';
+import { addScore, awardExtend } from './economy';
 import { cancelBeamsForSource, computeBeamMaxAgeTicks, populateBeamFields } from './enemies';
+import { grantFullDismantleReroll } from './refitOffer';
 import { initEnemyShutter, initPathVelocity } from './timeline';
+import { threatRankDef } from './threat';
 
 type ExtendedEnemyAttackPattern = EnemyAttackPattern | 'beam' | 'rail_line';
 
@@ -103,18 +105,48 @@ export function isBossCoreUid(boss: BossRuntimeState, uid: number): boolean {
   return uid === boss.coreUid;
 }
 
-function soloCoreMaxHpSubForBoss(world: WorldState, bossDef: BossDef): number {
-  const threatHpBps = getThreatRankDef(world.rules.threatRank).bossHpBps;
+const bossSectorHpMultCache = new WeakMap<ContentRegistry, Map<BossId, number>>();
+
+/**
+ * `SectorDef.bossHpMultBps` of the boss's canonical campaign stage (Core S1–S6 / Classic C2–C10),
+ * so Boss Practice scales against the boss's home stage rather than wherever it is fought.
+ */
+function canonicalBossHpMultBps(registry: ContentRegistry, bossId: BossId): number {
+  let cache = bossSectorHpMultCache.get(registry);
+  if (cache === undefined) {
+    cache = new Map<BossId, number>();
+    for (const id of registry.sectorOrder) {
+      const def = registry.sectors[id];
+      if (def.bossId !== null) cache.set(def.bossId, def.bossHpMultBps ?? DEFAULT_BOSS_HP_MULT_BPS);
+    }
+    if (registry.classicSectors !== undefined && registry.classicSectorOrder !== undefined) {
+      for (const id of registry.classicSectorOrder) {
+        const def = registry.classicSectors[id];
+        if (def !== undefined && def.bossId !== null) cache.set(def.bossId, def.bossHpMultBps ?? DEFAULT_BOSS_HP_MULT_BPS);
+      }
+    }
+    bossSectorHpMultCache.set(registry, cache);
+  }
+  return cache.get(bossId) ?? DEFAULT_BOSS_HP_MULT_BPS;
+}
+
+/** Stage + Arcade-Pure boss HP multiplier (identical composition order in both core HP helpers: Threat → stage → pure). */
+function stageAndPureHpMultBps(world: WorldState, bossDef: BossDef, registry: ContentRegistry): number {
+  const stageBps = canonicalBossHpMultBps(registry, bossDef.id);
+  return world.rules.arcadePure ? scaleBps(stageBps, ARCADE_PURE_BOSS_HP_BPS) : stageBps;
+}
+
+function soloCoreMaxHpSubForBoss(world: WorldState, bossDef: BossDef, registry: ContentRegistry): number {
+  const threatHpBps = threatRankDef(registry, world.rules.threatRank).bossHpBps;
+  const stageAndPureBps = stageAndPureHpMultBps(world, bossDef, registry);
   let total = 0;
   for (const part of bossDef.parts) {
-    if (part.role === 'core') {
-      total += threatHpBps !== BPS_ONE ? scaleBps(part.maxHpSub, threatHpBps) : part.maxHpSub;
-    }
+    if (part.role === 'core') total += scaleBps(scaleBps(part.maxHpSub, threatHpBps), stageAndPureBps);
   }
   return total;
 }
 
-function bossHpScaleBps(world: WorldState, bossDef: BossDef): number {
+function bossHpScaleBps(world: WorldState, bossDef: BossDef, registry: ContentRegistry): number {
   let baseScale: number = world.mode === 'coop' ? bossDef.coopHpScaleBps : BPS_ONE;
   // Once a co-op boss has been rescaled down for a solo survivor, newly unfolding staged parts
   // (e.g. S6 Otakebi Ph2/Ph3) also spawn at 1.0x solo HP rather than 1.8x.
@@ -122,12 +154,12 @@ function bossHpScaleBps(world: WorldState, bossDef: BossDef): number {
     if (world.boss.coopSoloRescaled) {
       baseScale = BPS_ONE;
     } else if (world.boss.coreMaxHpSub > 0) {
-      const soloCoreMax = soloCoreMaxHpSubForBoss(world, bossDef);
+      const soloCoreMax = soloCoreMaxHpSubForBoss(world, bossDef, registry);
       if (world.boss.coreMaxHpSub <= soloCoreMax) baseScale = BPS_ONE;
     }
   }
-  const threatHpBps = getThreatRankDef(world.rules.threatRank).bossHpBps;
-  return threatHpBps !== BPS_ONE ? scaleBps(baseScale, threatHpBps) : baseScale;
+  const threatHpBps = threatRankDef(registry, world.rules.threatRank).bossHpBps;
+  return scaleBps(scaleBps(baseScale, threatHpBps), stageAndPureHpMultBps(world, bossDef, registry));
 }
 
 function hasCoopSoloSurvivor(world: WorldState): boolean {
@@ -159,7 +191,7 @@ export function rescaleCoopBossForSoloSurvivor(world: WorldState, registry: Cont
   }
   const bossDef = registry.bosses[boss.bossId];
   if (bossDef === undefined) return false;
-  const soloCoreMax = soloCoreMaxHpSubForBoss(world, bossDef);
+  const soloCoreMax = soloCoreMaxHpSubForBoss(world, bossDef, registry);
   if (boss.coreMaxHpSub <= soloCoreMax) {
     boss.coopSoloRescaled = true;
     return false;
@@ -174,12 +206,12 @@ export function rescaleCoopBossForSoloSurvivor(world: WorldState, registry: Cont
   }
   boss.coopSoloRescaled = true;
   boss.coreMaxHpSub = maxInt(1, divTrunc(boss.coreMaxHpSub * BPS_ONE, COOP_BOSS_HP_SCALE_BPS));
-  boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, bossHpScaleBps(world, bossDef));
+  boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, bossHpScaleBps(world, bossDef, registry));
   return true;
 }
 
-function bossAttackCooldownTicks(world: WorldState, baseCooldownTicks: number): number {
-  const threatCdBps = getThreatRankDef(world.rules.threatRank).attackCooldownBps;
+function bossAttackCooldownTicks(world: WorldState, registry: ContentRegistry, baseCooldownTicks: number): number {
+  const threatCdBps = threatRankDef(registry, world.rules.threatRank).attackCooldownBps;
   return threatCdBps !== BPS_ONE ? maxInt(1, scaleBps(baseCooldownTicks, threatCdBps)) : baseCooldownTicks;
 }
 
@@ -259,7 +291,7 @@ function spawnBossPart(
   slot.armorBps = part.armorBps;
   slot.radiusFx = part.hitboxRadiusFx;
   slot.contactDamageSub = part.contactDamageSub;
-  slot.salvageValue = part.salvageReward;
+  slot.scoreValue = part.scoreReward;
   slot.capacitorValue = part.capacitorValue;
   slot.explosionSize = 'large';
   slot.path = 'straight';
@@ -324,8 +356,8 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
   const boss = world.boss;
   boss.coopSoloRescaled = false;
   boss.coreMaxHpSub = 0;
-  const hpScaleBps = bossHpScaleBps(world, bossDef);
-  const isPractice = world.rules.kind === 'boss_practice';
+  const hpScaleBps = bossHpScaleBps(world, bossDef, registry);
+  const isPractice = world.rules.runKind === 'boss_practice';
   const initialPhaseIndex =
     isPractice && world.rules.practicePhase > 1 && bossDef.phases.length > 0
       ? clampInt(world.rules.practicePhase - 1, 0, bossDef.phases.length - 1)
@@ -369,9 +401,11 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
   boss.windCycleTick = 0;
   boss.coopSoloRescaled = false;
   boss.summonTimers = [];
-  boss.summonSalvagePaid = 0;
+  boss.summonPayoutCount = 0;
   boss.shutterCycleTick = 0;
   boss.lastBombDamageTick = TICK_NEVER;
+  // Shared Smart Bomb budget: stage + Arcade-Pure scaled only (never Threat / co-op scaled).
+  boss.bombDamageCapSub = scaleBps(bossDef.bombDamageCapSub, stageAndPureHpMultBps(world, bossDef, registry));
 
   let totalCoreMaxHpSub = 0;
   const initialPhaseDef = bossDef.phases[initialPhaseIndex];
@@ -577,7 +611,7 @@ export function stepBossAI(world: WorldState, registry: ContentRegistry): void {
   stepBossShutterCycle(world, bossDef, phase);
   stepBossWind(world, phase);
   stepCoreAttacks(world, registry, bossDef, phase);
-  stepBossTether(world, bossDef, phase);
+  stepBossTether(world, registry, bossDef, phase);
   stepPartAttacks(world, registry, bossDef, phase);
   stepPhaseAdds(world, registry, bossDef, phase);
   stepBossSummons(world, registry, bossDef, phase);
@@ -931,7 +965,7 @@ function applyPhaseTransitionReset(
  */
 function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: BossDef): BossPhaseDef {
   const boss = world.boss;
-  const hpScaleBps = bossHpScaleBps(world, bossDef);
+  const hpScaleBps = bossHpScaleBps(world, bossDef, registry);
   boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, hpScaleBps);
 
   // S4 asymmetric survivor enrage check: if already enraged, stay on that enrage phase.
@@ -1135,7 +1169,7 @@ function stepBossWind(world: WorldState, phase: BossPhaseDef): void {
 }
 
 /** S4 Twin-Hull Leviathan live dual-source Energy Tether between `partAId` and `partBId`. */
-function stepBossTether(world: WorldState, _bossDef: BossDef, phase: BossPhaseDef): void {
+function stepBossTether(world: WorldState, registry: ContentRegistry, _bossDef: BossDef, phase: BossPhaseDef): void {
   const tether = phase.tetherAttack;
   if (tether === undefined) return;
   const boss = world.boss;
@@ -1187,7 +1221,7 @@ function stepBossTether(world: WorldState, _bossDef: BossDef, phase: BossPhaseDe
       emitBossAttackCue(world, slotA.x, slotA.y, 'beam_charge');
     }
   }
-  boss.attackTimers[timerIndex] = bossAttackCooldownTicks(world, tether.cooldownTicks);
+  boss.attackTimers[timerIndex] = bossAttackCooldownTicks(world, registry, tether.cooldownTicks);
 }
 
 function stepCoreAttacks(world: WorldState, registry: ContentRegistry, bossDef: BossDef, phase: BossPhaseDef): void {
@@ -1198,7 +1232,7 @@ function stepCoreAttacks(world: WorldState, registry: ContentRegistry, bossDef: 
     boss.attackTimers[i] = remaining;
     if (remaining <= 0) {
       fireAttack(world, registry, bossDef, boss.x, boss.y, attack, BOSS_HULL_SOURCE_UID);
-      boss.attackTimers[i] = bossAttackCooldownTicks(world, attack.cooldownTicks);
+      boss.attackTimers[i] = bossAttackCooldownTicks(world, registry, attack.cooldownTicks);
     }
   }
 }
@@ -1225,7 +1259,7 @@ function stepPartAttacks(
       if (remaining <= 0) {
         const attack = at(part.attacks, t);
         fireAttack(world, registry, bossDef, slot.x, slot.y, attack, slot.uid);
-        slot.attackTimers[t] = bossAttackCooldownTicks(world, attack.cooldownTicks);
+        slot.attackTimers[t] = bossAttackCooldownTicks(world, registry, attack.cooldownTicks);
       }
     }
   }
@@ -1301,7 +1335,7 @@ function stepBossSummons(
     if (toSpawn <= 0) continue;
 
     const def = registry.enemies[summon.enemyId];
-    const salvageCap = minInt(bossDef.phaseAddSalvageCap, summon.phaseAddSalvageCap);
+    const payoutCap = minInt(bossDef.phaseAddScoreCap, summon.phaseAddScoreCap);
     for (let k = 0; k < toSpawn; k++) {
       const idx = allocEnemy(world);
       if (idx === -1) break;
@@ -1324,10 +1358,10 @@ function stepBossSummons(
       slot.radiusFx = def.hitboxRadiusFx;
       slot.contactDamageSub = def.contactDamageSub;
       slot.coopOnly = false;
-      const unpaid = boss.summonSalvagePaid >= salvageCap;
-      slot.salvageValue = unpaid ? 0 : def.salvageValue;
+      const unpaid = boss.summonPayoutCount >= payoutCap;
+      slot.scoreValue = unpaid ? 0 : def.bonusScore;
       slot.capacitorValue = unpaid ? 0 : def.capacitorValue;
-      if (!unpaid) boss.summonSalvagePaid += 1;
+      if (!unpaid) boss.summonPayoutCount += 1;
       slot.score = def.score;
       slot.explosionSize = def.explosionSize;
       slot.path = summon.path;
@@ -1369,10 +1403,10 @@ function spawnPhaseAdds(
   slot.armorBps = def.armorBps;
   slot.radiusFx = def.hitboxRadiusFx;
   slot.contactDamageSub = def.contactDamageSub;
-  // Co-op flank escorts and adds past the per-phase cap are worth 0 Salvage and 0 Capacitor.
+  // Co-op flank escorts and adds past the per-phase cap are worth 0 Score and 0 Capacitor.
   slot.coopOnly = event.coopOnly === true;
-  const unpaid = slot.coopOnly || boss.spawnCursor >= bossDef.phaseAddSalvageCap;
-  slot.salvageValue = unpaid ? 0 : def.salvageValue;
+  const unpaid = slot.coopOnly || boss.spawnCursor >= bossDef.phaseAddScoreCap;
+  slot.scoreValue = unpaid ? 0 : def.bonusScore;
   slot.capacitorValue = unpaid ? 0 : def.capacitorValue;
   slot.score = def.score;
   slot.explosionSize = def.explosionSize;
@@ -1552,10 +1586,14 @@ function fireAttack(
     case 'aimed': {
       const target = nearestAlivePilot(world, x, y);
       const ordnance = attack.ordnanceKind === undefined ? undefined : registry.ordnance[attack.ordnanceKind];
-      const speedFx =
-        ordnance !== undefined && attack.brakeAfterTicks === undefined && attack.bulletSpeedFx > 0 && ordnance.speedFx > 0
+      const aimedBrake = attack.brakeAfterTicks !== undefined && attack.brakeAfterTicks > 0;
+      const aimedSpeedBps =
+        ordnance === undefined && !aimedBrake ? threatRankDef(registry, world.rules.threatRank).bulletSpeedBps : BPS_ONE;
+      const aimedBaseFx =
+        ordnance !== undefined && !aimedBrake && attack.bulletSpeedFx > 0 && ordnance.speedFx > 0
           ? ordnance.speedFx
           : attack.bulletSpeedFx;
+      const speedFx = aimedSpeedBps === BPS_ONE ? aimedBaseFx : scaleBps(aimedBaseFx, aimedSpeedBps);
       if (attack.bulletCount === 1 && speedFx > 0) {
         // A single aimed shot uses the exact normalized velocity instead of the 10-bit angle table.
         const baseAngle = target !== null ? fxAtan2(target.y - y, target.x - x) : ANGLE_DOWN;
@@ -1644,10 +1682,17 @@ function emitBullet(
   if (index === -1) return;
   const bullet = at(world.pools.enemyBullets, index);
   const ordnance = attack.ordnanceKind === undefined ? undefined : registry.ordnance[attack.ordnanceKind];
-  const speedFx =
-    ordnance !== undefined && attack.brakeAfterTicks === undefined && attack.bulletSpeedFx > 0 && ordnance.speedFx > 0
+  const hasBrake = attack.brakeAfterTicks !== undefined && attack.brakeAfterTicks > 0;
+  const isBeamAttack = attack.pattern === 'beam' || attack.pattern === 'rail_line' || attack.isBeam === true;
+  // Threat bullet speed applies to plain standard bullets only (never ordnance, beams or braking orbs;
+  // thermal-flak orbs come from `fireHazardOrbs` and stay exempt).
+  const threatSpeedBps =
+    ordnance === undefined && !isBeamAttack && !hasBrake ? threatRankDef(registry, world.rules.threatRank).bulletSpeedBps : BPS_ONE;
+  const baseSpeedFx =
+    ordnance !== undefined && !hasBrake && attack.bulletSpeedFx > 0 && ordnance.speedFx > 0
       ? ordnance.speedFx
       : attack.bulletSpeedFx;
+  const speedFx = threatSpeedBps === BPS_ONE ? baseSpeedFx : scaleBps(baseSpeedFx, threatSpeedBps);
   bullet.x = x;
   bullet.y = y;
   bullet.vx = speedFx === 0 ? 0 : velocity === undefined ? fxMul(fxCos(angle), speedFx) : velocity.vx;
@@ -1856,18 +1901,13 @@ function cleanupBossEncounterArena(world: WorldState): void {
 /* Settlement (Step 9 passes 2 & 3)                                    */
 /* ------------------------------------------------------------------ */
 
-export function settleBossOutcome(
-  world: WorldState,
-  registry: ContentRegistry,
-  alreadyUnlockedBlueprints: readonly BlueprintId[],
-  alreadyClearedBossIds: readonly BossId[] = [],
-): void {
+export function settleBossOutcome(world: WorldState, registry: ContentRegistry): void {
   const boss = world.boss;
   if (!boss.active || boss.defeated || boss.timedOut) return;
   const bossId = boss.bossId;
   if (bossId === null) return;
   const bossDef = registry.bosses[bossId];
-  const hpScaleBps = bossHpScaleBps(world, bossDef);
+  const hpScaleBps = bossHpScaleBps(world, bossDef, registry);
 
   let totalCoreDefs = 0;
   let dormantCoreHpSub = 0;
@@ -1916,58 +1956,28 @@ export function settleBossOutcome(
     world.timeline.sectorClearInvuln = true;
     world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
 
+    addScore(world, bossDef.scoreReward, registry);
+
     // Full Dismantle: every spawned non-core hardpoint across all armorGroups destroyed on/before final core death.
     if (boss.totalHardpoints > 0 && remainingHardpoints === 0) {
       boss.fullDismantled = true;
       if (world.rules.rewardsEnabled) {
         world.economy.fullDismantles += 1;
-        addSalvage(world, bossDef.fullDismantleBonusSalvage);
-        addFragmentProgress(world, bossDef.fullDismantleFragmentProgress);
+        addScore(world, bossDef.fullDismantleBonusScore, registry);
       }
+      // Team credit: +1 Module reroll (cap 3) for every eligible pilot; 0 in Arcade Pure.
+      grantFullDismantleReroll(world);
     }
 
-    addSalvage(world, bossDef.salvageReward);
     if (world.rules.rewardsEnabled) {
-      if (world.rules.kind === 'drop_in') {
-        // D4: Drop-In writes reachedBossIds only (never clearedBossIds / newBlueprints)
-        // and always pays duplicateBlueprintSalvage (scaled 50% at banking via rewardRateBps).
-        addSalvage(world, bossDef.duplicateBlueprintSalvage);
-      } else if (world.rules.kind === 'campaign') {
-        const isFirstClear =
-          !alreadyClearedBossIds.includes(bossId) &&
-          !world.economy.bankedRewards.clearedBossIds.includes(bossId);
-        let awardedBlueprint: BlueprintId | null = null;
-        if (isFirstClear) {
-          const pool = bossDef.firstClearBlueprintPool ?? [bossDef.firstClearBlueprintId];
-          for (const bpId of pool) {
-            if (
-              !alreadyUnlockedBlueprints.includes(bpId) &&
-              !world.economy.bankedRewards.newBlueprints.includes(bpId)
-            ) {
-              awardedBlueprint = bpId;
-              break;
-            }
-          }
-        }
-        if (awardedBlueprint !== null) {
-          world.economy.bankedRewards.newBlueprints.push(awardedBlueprint);
-        } else {
-          addSalvage(world, bossDef.duplicateBlueprintSalvage);
-        }
-        if (!world.economy.bankedRewards.clearedBossIds.includes(bossId)) {
-          world.economy.bankedRewards.clearedBossIds.push(bossId);
-        }
-        if (!world.economy.bossesCleared.includes(bossId)) {
-          world.economy.bossesCleared.push(bossId);
-        }
+      // D4: Drop-In records reachedBossIds only (never clearedBossIds); Campaign banks the clear for the profile.
+      if (world.rules.runKind === 'campaign' && !world.economy.bankedRewards.clearedBossIds.includes(bossId)) {
+        world.economy.bankedRewards.clearedBossIds.push(bossId);
       }
     }
 
     // D1: Act-boss Extend funnels through the shared MAX_EXTENDS_PER_SORTIE = 2 gate.
     if (bossDef.extendOnDefeat) awardExtend(world, 0);
-
-    // Evaluate armed Challenge Contract strictly when rewardsEnabled === true.
-    evaluateArmedContract(world, 'boss_defeat', registry);
 
     const bd = pushEvent(world.events, 'boss_defeated', world.tick);
     if (bd !== null) {
@@ -1987,7 +1997,7 @@ export function settleBossOutcome(
       boss.defeated = false;
       boss.active = false;
       cleanupBossEncounterArena(world);
-      addSalvage(world, bossDef.timeoutSalvageReward);
+      addScore(world, bossDef.timeoutScoreReward, registry);
       world.timeline.sectorClearInvuln = true;
       world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
       pushEvent(world.events, 'sector_cleared', world.tick);

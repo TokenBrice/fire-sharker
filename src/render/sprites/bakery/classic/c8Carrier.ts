@@ -467,7 +467,7 @@ function bakeHulkSplit(includeNormals: boolean): BakedSprite2x {
   for (const poly of [half, right]) {
     px.shadePoly(poly, CHAR_RAMP, { baseHeight: 0.62, specPower: 10, camberX: 0.4, camberY: 0.2 });
   }
-  // Scorched maroon deck livery remnants + broken ribs.
+  // Scorched maroon deck paint remnants + broken ribs.
   for (let y = 26; y < 200; y++) {
     for (let x = 0; x < w; x++) {
       const lx = x < w / 2 ? x : w - 1 - x;

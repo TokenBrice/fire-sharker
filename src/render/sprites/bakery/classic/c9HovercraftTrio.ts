@@ -347,7 +347,7 @@ function paintHovercraft(px: Px2x, cx: number, cy: number, hw: number, hh: numbe
   }
 }
 
-/** Charred split hovercraft hulk: two torn halves of the oval with scorched livery remnants. */
+/** Charred split hovercraft hulk: two torn halves of the oval with scorched paint remnants. */
 function bakeOvalSplitHulk(includeNormals: boolean): BakedSprite2x {
   const w = 160;
   const h = 184;

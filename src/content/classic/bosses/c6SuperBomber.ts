@@ -54,7 +54,7 @@ export const BOSS_C6_SUPER_BOMBER: BossDef = classicBoss({
     speedFx: 160,
   },
   hoverYPx: 102,
-  salvageReward: 20,
+  scoreReward: 20,
   hullHalfWPx: 84,
   hullHalfHPx: 34,
   parts: [
@@ -84,11 +84,11 @@ export const BOSS_C6_SUPER_BOMBER: BossDef = classicBoss({
       summons: [
         {
           enemyId: 'enemy_dune_skimmer', count: 2, path: 'sine', hpScaleBps: 10_000,
-          intervalTicks: 360, initialDelayTicks: 150, maxAlive: 2, phaseAddSalvageCap: 4,
+          intervalTicks: 360, initialDelayTicks: 150, maxAlive: 2, phaseAddScoreCap: 4,
         },
         {
           enemyId: 'enemy_mirage_ace', count: 1, path: 'dive', hpScaleBps: 10_000,
-          intervalTicks: 480, initialDelayTicks: 330, maxAlive: 1, phaseAddSalvageCap: 4,
+          intervalTicks: 480, initialDelayTicks: 330, maxAlive: 1, phaseAddScoreCap: 4,
         },
       ],
     },

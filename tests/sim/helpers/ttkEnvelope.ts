@@ -1,0 +1,258 @@
+/**
+ * Fire Sharker v0.7 — Frozen Analytic TTK Envelope Helper (IMPLEMENTATION_PLAN_V0.7.md §2.4).
+ *
+ *   TTK = HP_boss × M_stage × M_pure × T_threat × C_coop / (DPS_emitted(L) × u_w × K_overhaul)
+ *
+ * Test-only oracle (floats allowed here, never in `src/sim`). Phase 0 Seat 0A characterizes the
+ * `v07-base` envelope with it; Phase 4D tightens the suite to the strict `[15, 70] s` gate over
+ * the 640 analytic cells.
+ *
+ * Conventions mirrored from `tests/content/budgets.test.ts`:
+ *   - `DPS_emitted(L)` = Σ(emitter.damageSub × emitter.count) × (60 / cooldownTicks) / 100 (HP/s),
+ *     byte-identical to the frozen `EXPECTED_V06_DPS` table.
+ *   - `u_w` live boss uptime: 0.44 for the 100 %-homing Volt-Seeker, 0.31 for ballistic weapons.
+ *   - `HP_boss` = core + destructible parts in HP (SubHp / 100), i.e. the v0.5 `[6_800..24_800]` Core
+ *     table used by the par-TTK gate.
+ */
+import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
+import type { ClassicBossId } from '@content/classic/classicBosses';
+import { ARCADE_PURE_BOSS_HP_BPS } from '@content/draftSchedule';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { getThreatRankDef } from '@content/threatRanks';
+import {
+  resolveSectorDef,
+  type BossDef,
+  type BossId,
+  type CampaignSectorId,
+  type ClassicSectorId,
+  type ContentRegistry,
+  type SectorId,
+  type WeaponId,
+  type WeaponLevel,
+} from '@content/types';
+import { BPS_ONE, DMG_SCALE, TICK_HZ } from '@sim/constants';
+
+/** `ARCADE_PURE_BOSS_HP_BPS` (§2.4 Council P0-5 fix): Refit-less Arcade Pure boss HP scale (single source: `@content/draftSchedule`). */
+export { ARCADE_PURE_BOSS_HP_BPS };
+
+/* ------------------------------------------------------------------ */
+/* Frozen envelope constants (§2.4 / §5.11)                            */
+/* ------------------------------------------------------------------ */
+
+/** Strict Phase 4 analytic gate: every one of the 640 cells lands inside this band (seconds). */
+export const V07_TTK_BAND_SEC = { min: 15, max: 70 } as const;
+
+/** Live boss uptime per weapon (empirically verified by `campaignClear.test.ts`). */
+export const WEAPON_UPTIME_FACTOR: Readonly<Record<WeaponId, number>> = {
+  wpn_seeker: 0.44,
+  wpn_spread: 0.31,
+  wpn_flame: 0.31,
+  wpn_beam: 0.31,
+  wpn_flamer: 0.31,
+};
+
+/** Net TTK factor from the 1.8× co-op boss HP pool against two shooters. */
+export const COOP_TTK_FACTOR = { solo: 1.0, coop2p: 0.9 } as const;
+export type TtkPilotMode = keyof typeof COOP_TTK_FACTOR;
+
+/** v0.7 safety rail: the summed Overhaul boss-DPS budget is `14_500 bps` total (`1.45×`); Phase 4C replaces the peak with stage-exact 45-card sums. */
+export const OVERHAUL_BOSS_BUDGET_BPS = 14_500;
+export const K_OVERHAUL_MIN = 1.0;
+export const K_OVERHAUL_PEAK = overhaulFactorFromBps(OVERHAUL_BOSS_BUDGET_BPS);
+
+/** Peak floor check: 4 bombs × the 3.5 % `bombDamageCapSub` ceiling strip at most 14 % of boss HP. */
+export const BOSS_BOMB_CAP_BPS = 350;
+export const PEAK_BOMB_COUNT = 4;
+export const PEAK_BOMB_CEILING_FRACTION = (PEAK_BOMB_COUNT * BOSS_BOMB_CAP_BPS) / BPS_ONE;
+
+/** v0.6 Lv 1–6 emitted DPS tables (byte-identical to `budgets.test.ts`). */
+export const EXPECTED_V06_DPS: Readonly<Record<WeaponId, readonly [number, number, number, number, number, number]>> = {
+  wpn_beam: [176, 280, 400, 550, 750, 980],
+  wpn_flame: [200, 320, 456, 636, 876, 1_200],
+  wpn_spread: [200, 322, 492, 670.8, 942.75, 1_236.75],
+  wpn_seeker: [126, 201, 288, 387, 520.5, 687],
+  wpn_flamer: [190, 300, 440, 600, 804, 1_080],
+};
+
+export const ALL_5_WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+export const ALL_6_LEVELS: readonly WeaponLevel[] = [1, 2, 3, 4, 5, 6];
+
+/* ------------------------------------------------------------------ */
+/* Boss catalogue: 6 Core + 9 Classic                                  */
+/* ------------------------------------------------------------------ */
+
+export type CoreBossId = Extract<BossId, `boss_s${number}_${string}`>;
+
+function requireEndBoss(sectorId: string, bossId: BossId | null): BossId {
+  if (bossId === null) throw new Error(`sector ${sectorId} must declare an end boss`);
+  return bossId;
+}
+
+/** Core S1–S6 end bosses in `sectorOrder` (every Core sector owns exactly one boss). */
+export const CORE_SECTOR_IDS: readonly SectorId[] = CONTENT_REGISTRY.sectorOrder;
+export const CORE_BOSS_IDS: readonly CoreBossId[] = CORE_SECTOR_IDS.map((id) => requireEndBoss(id, CONTENT_REGISTRY.sectors[id].bossId) as CoreBossId);
+
+/**
+ * Classic bosses keyed by their stage in `classicSectorOrder`. Stage 1 (`classic_s1`) ships with two
+ * mini-bosses and `bossId: null`; C2–C10 own the 9 unique Classic bosses (`boss_c2_gantry`..`boss_c10_mega_fortress`).
+ */
+export const CLASSIC_BOSS_SECTOR_IDS: readonly ClassicSectorId[] = CLASSIC_SECTOR_ORDER.filter((id) => CLASSIC_SECTORS[id].bossId !== null);
+export const CLASSIC_BOSS_IDS: readonly ClassicBossId[] = CLASSIC_BOSS_SECTOR_IDS.map(
+  (id) => requireEndBoss(id, CLASSIC_SECTORS[id].bossId) as ClassicBossId,
+);
+export const ALL_V07_BOSS_IDS: readonly BossId[] = [...CORE_BOSS_IDS, ...CLASSIC_BOSS_IDS];
+
+/** Every stage (Core + Classic) whose end boss the 640-cell envelope iterates, with its `bossHpMultBps`. */
+export interface SectorBossCell {
+  readonly sectorId: CampaignSectorId;
+  readonly bossId: BossId;
+  /** `SectorDef.bossHpMultBps` (`10_000` = 1.0× when the stage authors none). */
+  readonly bossHpMultBps: number;
+}
+
+/** `SectorDef.bossHpMultBps` of `sectorId` (`10_000` = 1.0× when the stage authors none). */
+export function sectorBossHpMultBps(registry: ContentRegistry, sectorId: CampaignSectorId): number {
+  return resolveSectorDef(registry, sectorId).bossHpMultBps ?? BPS_ONE;
+}
+
+/** The Core + Classic end-boss stages (one per `ALL_V07_BOSS_IDS`) with their authored `bossHpMultBps` — the sector axis of the analytic cells. */
+export const ALL_V07_SECTOR_BOSS_CELLS: readonly SectorBossCell[] = [
+  ...CORE_SECTOR_IDS.map((sectorId) => ({
+    sectorId,
+    bossId: requireEndBoss(sectorId, CONTENT_REGISTRY.sectors[sectorId].bossId),
+    bossHpMultBps: sectorBossHpMultBps(CONTENT_REGISTRY, sectorId),
+  })),
+  ...CLASSIC_BOSS_SECTOR_IDS.map((sectorId) => ({
+    sectorId,
+    bossId: requireEndBoss(sectorId, CLASSIC_SECTORS[sectorId].bossId),
+    bossHpMultBps: sectorBossHpMultBps(CONTENT_REGISTRY, sectorId),
+  })),
+];
+
+/* ------------------------------------------------------------------ */
+/* Emitted DPS                                                         */
+/* ------------------------------------------------------------------ */
+
+/** Analytic emitted DPS (HP/s) of a weapon tier: Σ(damageSub × count) × (60 / cooldownTicks) / 100. */
+export function emittedDpsHpPerSec(weaponId: WeaponId, level: WeaponLevel): number {
+  const tier = CONTENT_REGISTRY.weapons[weaponId].tiers[level - 1]!;
+  let perVolleySub = 0;
+  for (const emitter of tier.emitters) perVolleySub += emitter.damageSub * emitter.count;
+  return (perVolleySub * TICK_HZ) / tier.cooldownTicks / DMG_SCALE;
+}
+
+export function uptimeFactorFor(weaponId: WeaponId): number {
+  return WEAPON_UPTIME_FACTOR[weaponId];
+}
+
+/* ------------------------------------------------------------------ */
+/* Boss effective HP (core armor aware)                                */
+/* ------------------------------------------------------------------ */
+
+export interface BossHpBreakdown {
+  readonly bossId: BossId;
+  /** Σ core `maxHpSub` (SubHp); equals `BossDef.maxHpSub` (the core-only pool) on `v07-base`. */
+  readonly coreHpSub: number;
+  /** Σ non-core (turret / hardpoint) `maxHpSub` (SubHp). */
+  readonly partsHpSub: number;
+  /** core + parts (SubHp): the `budgets.test.ts` par-TTK HP (`6_800..24_800` HP on Core). */
+  readonly totalHpSub: number;
+  /**
+   * `snapshotBossArmorAtTickStart`: a core takes only `coreArmorMultBps` (25 %) damage while any
+   * same-`armorGroup` non-core part stands. `parts_destroyed` bosses (S6 Otakebi) only unfold their
+   * core after every part is gone, so their core is never armored in a legal fight.
+   */
+  readonly coreArmoredWhilePartsLive: boolean;
+}
+
+export type CoreArmorMode = 'unarmored' | 'armored';
+
+export function coreArmoredWhilePartsLive(def: BossDef): boolean {
+  if (def.phaseTrigger === 'parts_destroyed') return false;
+  for (const core of def.parts) {
+    if (core.role !== 'core') continue;
+    const corePhase = core.activeFromPhase ?? 0;
+    for (const part of def.parts) {
+      if (part.role === 'core' || part.armorGroup !== core.armorGroup) continue;
+      if ((part.activeFromPhase ?? 0) > corePhase) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+export function bossHpBreakdown(bossId: BossId): BossHpBreakdown {
+  const def: BossDef = CONTENT_REGISTRY.bosses[bossId];
+  let coreHpSub = 0;
+  let partsHpSub = 0;
+  for (const part of def.parts) {
+    if (part.role === 'core') coreHpSub += part.maxHpSub;
+    else partsHpSub += part.maxHpSub;
+  }
+  return {
+    bossId,
+    coreHpSub,
+    partsHpSub,
+    totalHpSub: coreHpSub + partsHpSub,
+    coreArmoredWhilePartsLive: coreArmoredWhilePartsLive(def),
+  };
+}
+
+/**
+ * Solo effective boss HP in HP (SubHp / 100) before stage / Arcade Pure / Threat scaling.
+ * `'armored'` charges the core at `BPS_ONE / coreArmorMultBps` (×4) while its same-group parts stand.
+ */
+export function bossSoloEffectiveHp(bossId: BossId, coreArmor: CoreArmorMode = 'unarmored'): number {
+  const def: BossDef = CONTENT_REGISTRY.bosses[bossId];
+  const breakdown = bossHpBreakdown(bossId);
+  const armored = coreArmor === 'armored' && breakdown.coreArmoredWhilePartsLive;
+  const coreSub = armored ? (breakdown.coreHpSub * BPS_ONE) / def.coreArmorMultBps : breakdown.coreHpSub;
+  return (breakdown.partsHpSub + coreSub) / DMG_SCALE;
+}
+
+/** Worst-case analytic HP multiplier a `coreArmorMultBps` core imposes while armored (×4 on `v07-base`). */
+export function coreArmorHpMultiplier(def: BossDef): number {
+  return BPS_ONE / def.coreArmorMultBps;
+}
+
+/* ------------------------------------------------------------------ */
+/* Frozen analytic TTK                                                 */
+/* ------------------------------------------------------------------ */
+
+export interface TtkInput {
+  readonly bossId: BossId;
+  readonly weaponId: WeaponId;
+  readonly weaponLevel: WeaponLevel;
+  /** `SectorDef.bossHpMultBps` of the stage (`sectorBossHpMultBps`; `10_000` = 1.0× when unauthored). */
+  readonly stageHpMultBps?: number;
+  /** `ARCADE_PURE_BOSS_HP_BPS` when `rules.arcadePure`. */
+  readonly arcadePure?: boolean;
+  readonly threatRank?: number;
+  readonly pilots?: TtkPilotMode;
+  /** `1 + Σ bossDpsDeltaBps` of the picked Overhauls (`K_OVERHAUL_MIN` = 1.0 = no Overhauls; rail `K_OVERHAUL_PEAK` = 1.45). */
+  readonly overhaulK?: number;
+  readonly coreArmor?: CoreArmorMode;
+}
+
+/** Converts a summed Overhaul boss-DPS budget expressed in total bps (`10_000` = 1.0×, `14_500` = 1.45×) into `K_overhaul`. */
+export function overhaulFactorFromBps(totalBossDpsBps: number): number {
+  return totalBossDpsBps / BPS_ONE;
+}
+
+/** Peak-build floor: bombs remove at most `PEAK_BOMB_CEILING_FRACTION` of the fight's duration. */
+export function ttkWithPeakBombCeiling(ttkSec: number): number {
+  return ttkSec * (1 - PEAK_BOMB_CEILING_FRACTION);
+}
+
+/** TTK in seconds. */
+export function ttkSeconds(input: TtkInput): number {
+  const hp = bossSoloEffectiveHp(input.bossId, input.coreArmor ?? 'unarmored');
+  const mStage = (input.stageHpMultBps ?? BPS_ONE) / BPS_ONE;
+  const mPure = input.arcadePure === true ? ARCADE_PURE_BOSS_HP_BPS / BPS_ONE : 1;
+  const tThreat = getThreatRankDef(input.threatRank ?? 0).bossHpBps / BPS_ONE;
+  const cCoop = COOP_TTK_FACTOR[input.pilots ?? 'solo'];
+  const dps = emittedDpsHpPerSec(input.weaponId, input.weaponLevel);
+  const uW = uptimeFactorFor(input.weaponId);
+  const kOverhaul = input.overhaulK ?? K_OVERHAUL_MIN;
+  return (hp * mStage * mPure * tThreat * cCoop) / (dps * uW * kOverhaul);
+}

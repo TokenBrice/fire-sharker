@@ -17,7 +17,7 @@
 //     `isClassicWaterTile(tile)` (with `col-1..col+1` water for wide `enemy_heavy_cruiser`).
 //   - Every `enemy_heavy_landship` / `enemy_heavy_cruiser` carries its 2 welded `linkedTurrets` (`enemy_heavy_turret`).
 //   - Brisk, arcade-snappy `hpScaleBps` escalation (`13_500 -> 15_000 -> 16_500 -> 18_000 -> 19_500` bps; `10_000`
-//     exemptions on Red Blimps, Retrofit Zeppelins, Fuel/Bomb Depots, and supply convoys) so even a Lv 3–5 Starter
+//     exemptions on Red Blimps, Armored Zeppelins, Fuel/Bomb Depots, and supply convoys) so even a Lv 3–5 Starter
 //     weapon cuts cleanly through late waves with zero bullet-sponge drag.
 //   - Pacing: first solo spawn `<= 48 px`, max inter-spawn gap `<= 120 px`, tail before boss `<= 140 px`;
 //     6–7 tracked air squadrons (`medal_cache`), 1 mid-stage Elite Mini-Boss (~66–70% scroll), 2–3 co-op flanks,
@@ -251,7 +251,7 @@ function buildStage6Events(): ScrollSpawnEventDef[] {
     // Squadron 4: mirror dive hooks through the trench crossfire.
     k.air(2_384, 'enemy_flank_interceptor', 2, 18, 'dive_hook_left', -2_048, { formationId: 4 }),
     k.air(2_384, 'enemy_flank_interceptor', 2, 18, 'dive_hook_right', 2_048, { formationId: 4 }),
-    // Stage 6 Retrofit Zeppelin -> guaranteed `retrofit_crate` (~52.1% scroll).
+    // Stage 6 Armored Zeppelin -> guaranteed `retrofit_crate` (~52.1% scroll).
     k.zeppelin(2_400, 5_000),
     k.ground(R(175), 'enemy_infantry_squad', C(5), { count: 2, spacingTicks: LOOSE }),
     k.air(2_512, 'enemy_scout_fighter', 4, 12, 'sweep_right_wave', -2_560),
@@ -493,7 +493,7 @@ function buildStage8Events(): ScrollSpawnEventDef[] {
     k.sea(R(167), 'enemy_gunboat', C(14)),
     k.air(2_384, 'enemy_scout_fighter', 5, 12, 's_curve_right', -2_048),
     k.sea(R(173), 'enemy_gunboat', C(6), { count: 2, spacingTicks: LOOSE }),
-    // Stage 8 Retrofit Zeppelin -> guaranteed `retrofit_crate` (~52.1% scroll).
+    // Stage 8 Armored Zeppelin -> guaranteed `retrofit_crate` (~52.1% scroll).
     k.zeppelin(2_400, 5_000),
     // Reef Heavy #2: heavy fleet cruiser on open shoal water (r183 c0..19 water, twin welded barbette pods).
     k.cruiser(R(183), C(11)),
@@ -811,12 +811,13 @@ export const CLASSIC_STAGE_6: SectorDef<'classic_s6'> = {
   id: 'classic_s6',
   index: 5,
   actIndex: 2,
-  actSalvageBps: 13_000,
   trackId: 'bgm_classic_s1',
   bossTrackId: 'bgm_classic_s1',
   techTier: 2,
   bossId: 'boss_c6_super_bomber',
-  clearNoHitBonusSalvage: 10,
+  /** v0.7 Phase 4B (post-rebuilt Classic bosses): effective Refit boss HP `10_579.2` (monotonic C2 → C10; 540-cell `(15, 70) s` envelope). */
+  bossHpMultBps: 11_400,
+  clearNoHitBonusScore: 10,
   clearXpReward: 220,
   displayName: 'DUNES & TRENCH MAZE',
   actLabel: 'CLASSIC // STAGE 06',
@@ -828,12 +829,13 @@ export const CLASSIC_STAGE_7: SectorDef<'classic_s7'> = {
   id: 'classic_s7',
   index: 6,
   actIndex: 2,
-  actSalvageBps: 13_000,
   trackId: 'bgm_classic_s2',
   bossTrackId: 'bgm_classic_s2',
   techTier: 2,
   bossId: 'boss_c7_bomber_trio',
-  clearNoHitBonusSalvage: 10,
+  /** v0.7 Phase 4B (post-rebuilt Classic bosses): effective Refit boss HP `11_232` (monotonic C2 → C10; 540-cell `(15, 70) s` envelope). */
+  bossHpMultBps: 11_700,
+  clearNoHitBonusScore: 10,
   clearXpReward: 240,
   displayName: 'METROPOLIS & CANAL',
   actLabel: 'CLASSIC // STAGE 07',
@@ -845,12 +847,13 @@ export const CLASSIC_STAGE_8: SectorDef<'classic_s8'> = {
   id: 'classic_s8',
   index: 7,
   actIndex: 3,
-  actSalvageBps: 16_000,
   trackId: 'bgm_classic_s3',
   bossTrackId: 'bgm_classic_s3',
   techTier: 3,
   bossId: 'boss_c8_carrier',
-  clearNoHitBonusSalvage: 10,
+  /** v0.7 Phase 4B: effective Refit boss HP `11_832` (monotonic C2 → C10; 360-cell `[15, 70] s` envelope). */
+  bossHpMultBps: 14_500,
+  clearNoHitBonusScore: 10,
   clearXpReward: 260,
   displayName: 'REEF ARMADA',
   actLabel: 'CLASSIC // STAGE 08',
@@ -862,12 +865,13 @@ export const CLASSIC_STAGE_9: SectorDef<'classic_s9'> = {
   id: 'classic_s9',
   index: 8,
   actIndex: 3,
-  actSalvageBps: 16_000,
   trackId: 'bgm_classic_s4',
   bossTrackId: 'bgm_classic_s4',
   techTier: 3,
   bossId: 'boss_c9_hovercraft_trio',
-  clearNoHitBonusSalvage: 10,
+  /** v0.7 Phase 4B (post-rebuilt Classic bosses): effective Refit boss HP `12_480` (monotonic C2 → C10; 540-cell `(15, 70) s` envelope). */
+  bossHpMultBps: 7_500,
+  clearNoHitBonusScore: 10,
   clearXpReward: 280,
   displayName: 'GLACIER & PIPELINES',
   actLabel: 'CLASSIC // STAGE 09',
@@ -879,12 +883,13 @@ export const CLASSIC_STAGE_10: SectorDef<'classic_s10'> = {
   id: 'classic_s10',
   index: 9,
   actIndex: 3,
-  actSalvageBps: 16_000,
   trackId: 'bgm_classic_s5',
   bossTrackId: 'bgm_classic_s5',
   techTier: 3,
   bossId: 'boss_c10_mega_fortress',
-  clearNoHitBonusSalvage: 10,
+  /** v0.7 Phase 4B (post-rebuilt Classic bosses): effective Refit boss HP `13_096.8` (monotonic C2 → C10; 540-cell `(15, 70) s` envelope). */
+  bossHpMultBps: 10_700,
+  clearNoHitBonusScore: 10,
   clearXpReward: 320,
   displayName: 'CITADEL STRONGHOLD',
   actLabel: 'CLASSIC // STAGE 10',

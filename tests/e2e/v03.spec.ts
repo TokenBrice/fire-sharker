@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
-import type { AirframeId } from '../../src/content/types';
+import type { WeaponId } from '../../src/content/types';
+import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from '../../src/content/weaponPlanes';
 import type { ColorBlindMode } from '../../src/content/saveTypes';
 import type { RenderDiagnostics } from '../../src/content/display';
 
@@ -7,11 +8,13 @@ const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const LOGICAL_PLAYFIELD_W = 270;
 const LOGICAL_PLAYFIELD_H = 360;
 const FX_SCALE = 256;
-const AIRFRAME_PATCH_SIZE = 56;
-const AIRFRAME_PIN_X_PX = 135;
-const AIRFRAME_PIN_Y_PX = 270;
-const AIRFRAME_PIXEL_L1_THRESHOLD = 30;
-const AIRFRAME_MIN_DIFF_PIXELS = 120;
+// 64x64 crop: the largest airframe (HG-9 Torch Bulwark) is 56x56 at 2x, so 64 leaves a sub-pixel
+// wingtip margin on every side of the pinned ship.
+const AIRFRAME_PATCH_SIZE = 64;
+const PLANE_PIN_X_PX = 135;
+const PLANE_PIN_Y_PX = 270;
+const PLANE_PIXEL_L1_THRESHOLD = 30;
+const PLANE_MIN_DIFF_PIXELS = 120;
 const AIR_SHADOW_OFFSET_X = 22;
 const AIR_SHADOW_OFFSET_Y = 26;
 
@@ -186,7 +189,7 @@ async function captureCanvasPatch(
 function countDistinctPixels(
   a: readonly number[],
   b: readonly number[],
-  l1Threshold = AIRFRAME_PIXEL_L1_THRESHOLD,
+  l1Threshold = PLANE_PIXEL_L1_THRESHOLD,
 ): number {
   const pixelCount = Math.floor(Math.min(a.length, b.length) / 4);
   let distinct = 0;
@@ -203,7 +206,7 @@ function countDistinctPixels(
 }
 
 async function getDiagnostics(page: Page): Promise<RenderDiagnostics> {
-  return page.evaluate(() => window.__fireSharkerDebug!.getRenderDiagnostics());
+  return page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
 }
 
 interface PlayfieldPresentation {
@@ -250,7 +253,7 @@ async function cycleSettingRowTo(page: Page, rowTestId: string, expectedLabel: s
   await expect(valueEl).toHaveText(target, { ignoreCase: true });
 }
 
-test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
+test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates', () => {
   test('v03-G1: Organic Gorge, Shark Fire, HUD Swap Cue & Multi-Resolution Fit (1280x720 & 1920x1080)', async ({
     page,
     browserName,
@@ -260,12 +263,11 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1&graphics=high');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
     await page.evaluate(() => {
-      window.__fireSharkerDebug!.startDirectCombat({
+      window.__FIRE_SHARKER__!.startDirectCombat({
         mode: 'solo',
-        airframeId: 'chassis_balanced',
         weapon: 'wpn_flame',
         startWeaponLevel: 4,
         seed: 0x301,
@@ -276,13 +278,13 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     // Hold primary fire so Lv 4 Shark Fire plumes roar over the organic gorge and drive dynamic lights.
     await page.evaluate(() => {
-      window.__fireSharkerDebug!.dispatchTestKey('KeyZ', true);
+      window.__FIRE_SHARKER__!.dispatchTestKey('KeyZ', true);
     });
 
     await page.waitForFunction(
       () => {
-        const dbg = window.__fireSharkerDebug;
-        const w = dbg?.getWorldState();
+        const dbg = window.__FIRE_SHARKER__;
+        const w = dbg?.getWorld();
         if (!dbg || !w || w.tick < 30) return false;
         const hasFlame = w.pools.playerShots.some((s) => s.active && s.weaponId === 'wpn_flame');
         const diag = dbg.getRenderDiagnostics();
@@ -320,7 +322,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     // Keep P1 invulnerable during the deterministic capture sequence.
     await page.evaluate(() => {
-      const p1 = window.__fireSharkerDebug?.getWorldState()?.players[0];
+      const p1 = window.__FIRE_SHARKER__?.getWorld()?.players[0];
       if (p1) p1.iFrames = 600;
     });
 
@@ -329,7 +331,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await waitForLayoutFrames(page, 4);
     await page.waitForFunction(
       () => {
-        const dbg = window.__fireSharkerDebug;
+        const dbg = window.__FIRE_SHARKER__;
         if (!dbg) return false;
         const diag = dbg.getRenderDiagnostics();
         return diag.presentPassActive && diag.activeLights > 0;
@@ -356,7 +358,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     // Clear iFrames right before capture so P1 renders at crisp 1.0 opacity (no blink frame).
     await page.evaluate(() => {
-      const p1 = window.__fireSharkerDebug?.getWorldState()?.players[0];
+      const p1 = window.__FIRE_SHARKER__?.getWorld()?.players[0];
       if (p1) {
         p1.iFrames = 0;
         p1.shieldCharges = 2;
@@ -367,7 +369,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await page.screenshot({ path: 'test-results/v03-gorge-flame-1920x1080.png' });
 
     await page.evaluate(() => {
-      window.__fireSharkerDebug!.dispatchTestKey('KeyZ', false);
+      window.__FIRE_SHARKER__!.dispatchTestKey('KeyZ', false);
     });
     await waitForLayoutFrames(page, 2);
 
@@ -384,12 +386,11 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1&graphics=high');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
     await page.evaluate(() => {
-      window.__fireSharkerDebug!.startDirectCombat({
+      window.__FIRE_SHARKER__!.startDirectCombat({
         mode: 'solo',
-        airframeId: 'chassis_balanced',
         weapon: 'wpn_beam',
         startWeaponLevel: 4,
         seed: 0x302,
@@ -402,7 +403,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     // Wait for Boss Colossus entry to finish so all 4 turrets & core are live on L2a.
     await page.waitForFunction(
       () => {
-        const w = window.__fireSharkerDebug?.getWorldState();
+        const w = window.__FIRE_SHARKER__?.getWorld();
         return Boolean(w && w.boss.active && w.boss.entryRemainingTicks === 0);
       },
       undefined,
@@ -415,8 +416,8 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     const prepareBossBeamAndLights = async (): Promise<void> => {
       await page.evaluate(
         ({ fxScale }) => {
-          const dbg = window.__fireSharkerDebug!;
-          const w = dbg.getWorldState()!;
+          const dbg = window.__FIRE_SHARKER__!;
+          const w = dbg.getWorld()!;
           const p1 = w.players[0];
           p1.x = p1.prevX = w.boss.x - 22 * fxScale;
           p1.y = p1.prevY = w.boss.y - 36 * fxScale;
@@ -428,8 +429,8 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
       );
       await page.waitForFunction(
         () => {
-          const dbg = window.__fireSharkerDebug;
-          const w = dbg?.getWorldState();
+          const dbg = window.__FIRE_SHARKER__;
+          const w = dbg?.getWorld();
           if (!dbg || !w) return false;
           const hasBeam = w.pools.playerShots.some((s) => s.active && s.weaponId === 'wpn_beam');
           return hasBeam && dbg.getRenderDiagnostics().activeLights > 0;
@@ -445,8 +446,8 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     const pinAndAssertBossDeckShadow = async (label: string): Promise<void> => {
       await page.evaluate(
         ({ fxScale }) => {
-          const dbg = window.__fireSharkerDebug!;
-          const w = dbg.getWorldState()!;
+          const dbg = window.__FIRE_SHARKER__!;
+          const w = dbg.getWorld()!;
           const p1 = w.players[0];
           const boss = w.boss;
           p1.x = p1.prevX = boss.x - 22 * fxScale;
@@ -461,7 +462,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
       const shadowState = await page.evaluate(
         ({ fxScale, offX, offY }) => {
-          const w = window.__fireSharkerDebug!.getWorldState()!;
+          const w = window.__FIRE_SHARKER__!.getWorld()!;
           const p1 = w.players[0];
           const boss = w.boss;
           const p1X = p1.x / fxScale;
@@ -520,9 +521,9 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await waitForLayoutFrames(page, 3);
 
     const dismantleStartTick = await page.evaluate(() => {
-      const dbg = window.__fireSharkerDebug!;
+      const dbg = window.__FIRE_SHARKER__!;
       dbg.dispatchTestKey('KeyZ', false);
-      const w = dbg.getWorldState()!;
+      const w = dbg.getWorld()!;
       const boss = w.boss;
       for (const slot of w.pools.enemies) {
         if (!slot.active || slot.bossPartId === null) continue;
@@ -545,9 +546,9 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     // the glowing molten reactor core while Phase 3 danmaku fires.
     await page.waitForFunction(
       (startTick) => {
-        const dbg = window.__fireSharkerDebug;
-        const w = dbg?.getWorldState();
-        const snap = dbg?.getSnapshot();
+        const dbg = window.__FIRE_SHARKER__;
+        const w = dbg?.getWorld();
+        const snap = dbg?.getHud();
         if (!dbg || !w || !snap) return false;
         return (
           w.boss.active &&
@@ -577,7 +578,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     // Capture on a non-blink tick so P1 renders at full alpha alongside the molten Boss reactor.
     await page.waitForFunction(
       () => {
-        const w = window.__fireSharkerDebug?.getWorldState();
+        const w = window.__FIRE_SHARKER__?.getWorld();
         return Boolean(w && ((w.tick >> 2) & 1) === 0);
       },
       undefined,
@@ -595,62 +596,62 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     errors.assertClean();
   });
 
-  test('v03-G3: All 4 Distinct Hangar Airframes at Fixed Pose (1280x720)', async ({ page, browserName }) => {
+  test('v03-G3: All 5 Distinct Weapon-Bound Planes at Fixed Pose (1280x720)', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'v0.3 visual & shader gates run in Chromium WebGL2');
     const errors = attachErrorCollector(page);
 
-    const airframes: ReadonlyArray<{
-      readonly id: AirframeId;
+    // Picking the weapon IS picking the plane: every plane has its own chassis sprite + callsign.
+    const planes: ReadonlyArray<{
+      readonly id: WeaponId;
       readonly shortName: string;
-      readonly displayName: string;
-    }> = [
-      { id: 'chassis_balanced', shortName: 'balanced', displayName: 'MK-I FIRE SHARK' },
-      { id: 'chassis_interceptor', shortName: 'interceptor', displayName: 'VALKYRIE' },
-      { id: 'chassis_gunship', shortName: 'gunship', displayName: 'IRONCLAD' },
-      { id: 'chassis_phantom', shortName: 'phantom', displayName: 'PHANTOM EXPERIMENTAL' },
-    ];
+      readonly callsign: string;
+    }> = WEAPON_PLANE_ORDER.map((id) => ({
+      id,
+      shortName: WEAPON_PLANES[id].shortKey,
+      callsign: WEAPON_PLANES[id].callsign.toUpperCase(),
+    }));
+    expect(planes).toHaveLength(5);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1&graphics=high');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
     const patches = new Map<string, PatchAudit>();
 
-    for (const af of airframes) {
-      await page.evaluate((airframeId) => {
-        window.__fireSharkerDebug!.startDirectCombat({
+    for (const plane of planes) {
+      await page.evaluate((weapon) => {
+        window.__FIRE_SHARKER__!.startDirectCombat({
           mode: 'solo',
-          airframeId,
-          weapon: 'wpn_spread',
+          weapon,
           startWeaponLevel: 4,
           seed: 0x303,
           graphicsQuality: 'high',
         });
-      }, af.id);
+      }, plane.id);
       await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
 
       // Wait for combat to be active (tick >= 16) before pinning P1 to identical screen coordinates.
       await page.waitForFunction(
-        (expectedAirframe) => {
-          const snap = window.__fireSharkerDebug?.getSnapshot();
-          const w = window.__fireSharkerDebug?.getWorldState();
+        (expectedPlane) => {
+          const snap = window.__FIRE_SHARKER__?.getHud();
+          const w = window.__FIRE_SHARKER__?.getWorld();
           return (
             snap !== undefined &&
             w !== null &&
             w !== undefined &&
             snap.screen === 'combat' &&
-            snap.pilots[0].airframeId === expectedAirframe &&
+            snap.pilots[0].weaponId === expectedPlane &&
             w.tick >= 16
           );
         },
-        af.id,
+        plane.id,
         { timeout: 10_000 },
       );
 
-      // Assert HUD pilot panel renders the exact active airframe callsign.
-      const hudAirframe = page.getByTestId('hud-airframe-p1');
-      await expect(hudAirframe).toBeVisible();
-      await expect(hudAirframe).toHaveText(af.displayName);
+      // Assert HUD pilot panel renders the exact active plane callsign.
+      const hudPlane = page.getByTestId('hud-plane-p1');
+      await expect(hudPlane).toBeVisible();
+      await expect(hudPlane).toHaveText(plane.callsign);
 
       const diag = await getDiagnostics(page);
       expect(diag.effectiveQuality).toBe('high');
@@ -659,10 +660,10 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
       // Pin P1 to the exact same logical coordinates (135, 270) with iFrames = 0 and normalize
       // background scroll + active entities/shots so neither scrolling terrain nor autofire phase
-      // can create false pixel diffs inside the tight 56x56 ship-centered crop.
+      // can create false pixel diffs inside the 64x64 ship-centered crop.
       await page.evaluate(
         ({ pinX, pinY, fxScale }) => {
-          const w = window.__fireSharkerDebug!.getWorldState()!;
+          const w = window.__FIRE_SHARKER__!.getWorld()!;
           const p1 = w.players[0];
           p1.x = p1.prevX = pinX * fxScale;
           p1.y = p1.prevY = pinY * fxScale;
@@ -673,38 +674,38 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
           for (const e of w.pools.enemies) e.active = false;
           for (const b of w.pools.enemyBullets) b.active = false;
         },
-        { pinX: AIRFRAME_PIN_X_PX, pinY: AIRFRAME_PIN_Y_PX, fxScale: FX_SCALE },
+        { pinX: PLANE_PIN_X_PX, pinY: PLANE_PIN_Y_PX, fxScale: FX_SCALE },
       );
       await waitForLayoutFrames(page, 1);
 
       const patch = await captureCanvasPatch(
         page,
-        AIRFRAME_PIN_X_PX / LOGICAL_PLAYFIELD_W,
-        AIRFRAME_PIN_Y_PX / LOGICAL_PLAYFIELD_H,
+        PLANE_PIN_X_PX / LOGICAL_PLAYFIELD_W,
+        PLANE_PIN_Y_PX / LOGICAL_PLAYFIELD_H,
         AIRFRAME_PATCH_SIZE,
       );
-      expect(patch.width, `${af.shortName} patch width`).toBe(AIRFRAME_PATCH_SIZE);
-      expect(patch.height, `${af.shortName} patch height`).toBe(AIRFRAME_PATCH_SIZE);
-      expect(patch.distinctColors, `${af.shortName} patch colors`).toBeGreaterThanOrEqual(6);
-      expect(patch.brightPixels, `${af.shortName} patch bright pixels`).toBeGreaterThan(20);
-      patches.set(af.shortName, patch);
+      expect(patch.width, `${plane.shortName} patch width`).toBe(AIRFRAME_PATCH_SIZE);
+      expect(patch.height, `${plane.shortName} patch height`).toBe(AIRFRAME_PATCH_SIZE);
+      expect(patch.distinctColors, `${plane.shortName} patch colors`).toBeGreaterThanOrEqual(6);
+      expect(patch.brightPixels, `${plane.shortName} patch bright pixels`).toBeGreaterThan(20);
+      patches.set(plane.shortName, patch);
 
-      await page.screenshot({ path: `test-results/v03-airframe-${af.shortName}-1280x720.png` });
+      await page.screenshot({ path: `test-results/v03-plane-${plane.shortName}-1280x720.png` });
     }
 
-    // Confirm ALL 4 airframes produce substantially distinct tight 56x56 ship-centered crops
+    // Confirm ALL 5 planes produce substantially distinct 64x64 ship-centered crops
     // (>= 120 distinct pixels with |ΔR|+|ΔG|+|ΔB| >= 30 for every pair).
-    for (let i = 0; i < airframes.length; i++) {
-      for (let j = i + 1; j < airframes.length; j++) {
-        const a = airframes[i]!;
-        const b = airframes[j]!;
+    for (let i = 0; i < planes.length; i++) {
+      for (let j = i + 1; j < planes.length; j++) {
+        const a = planes[i]!;
+        const b = planes[j]!;
         const patchA = patches.get(a.shortName)!;
         const patchB = patches.get(b.shortName)!;
-        const diffPixels = countDistinctPixels(patchA.bytes, patchB.bytes, AIRFRAME_PIXEL_L1_THRESHOLD);
+        const diffPixels = countDistinctPixels(patchA.bytes, patchB.bytes, PLANE_PIXEL_L1_THRESHOLD);
         expect(
           diffPixels,
-          `pairwise distinct pixels (|ΔR|+|ΔG|+|ΔB| >= ${AIRFRAME_PIXEL_L1_THRESHOLD}) in ${AIRFRAME_PATCH_SIZE}x${AIRFRAME_PATCH_SIZE} crop (${a.shortName} vs ${b.shortName})`,
-        ).toBeGreaterThanOrEqual(AIRFRAME_MIN_DIFF_PIXELS);
+          `pairwise distinct pixels (|ΔR|+|ΔG|+|ΔB| >= ${PLANE_PIXEL_L1_THRESHOLD}) in ${AIRFRAME_PATCH_SIZE}x${AIRFRAME_PATCH_SIZE} crop (${a.shortName} vs ${b.shortName})`,
+        ).toBeGreaterThanOrEqual(PLANE_MIN_DIFF_PIXELS);
       }
     }
 
@@ -725,12 +726,11 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     // 1. Default 'auto' without ?graphics= override: confirm SwiftShader unconditionally caps to 'balanced' (<= 8 lights).
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
     await page.evaluate(() => {
-      window.__fireSharkerDebug!.startDirectCombat({
+      window.__FIRE_SHARKER__!.startDirectCombat({
         mode: 'solo',
-        airframeId: 'chassis_balanced',
         weapon: 'wpn_spread',
         startWeaponLevel: 4,
         seed: 0x304,
@@ -740,7 +740,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
     await page.waitForFunction(
       () => {
-        const w = window.__fireSharkerDebug?.getWorldState();
+        const w = window.__FIRE_SHARKER__?.getWorld();
         return Boolean(w && w.boss.active && w.boss.entryRemainingTicks === 0);
       },
       undefined,
@@ -764,14 +764,14 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await cycleSettingRowTo(page, 'pause-graphics', 'RETRO');
     await cycleSettingRowTo(page, 'pause-scaling', 'INTEGER');
 
-    const preReloadSettings = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.settings);
+    const preReloadSettings = await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().profileV4.settings);
     expect(preReloadSettings.graphicsQuality).toBe('retro');
     expect(preReloadSettings.displayScaleMode).toBe('integer');
 
-    // Flush queued IndexedDB squadron persistence cleanly before reloading.
-    await page.evaluate(() => window.__fireSharkerDebug!.getPersistedSaveForTest());
+    // Flush queued IndexedDB ProfileSaveV4 persistence cleanly before reloading.
+    await page.evaluate(() => window.__FIRE_SHARKER__!.getPersistedProfile());
     await page.reload();
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
     await expect(page.getByTestId('title-screen')).toBeVisible();
 
     // Verify persisted settings in Title Options UI.
@@ -784,9 +784,8 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     // Launch combat without overrides and verify getRenderDiagnostics() reflects persisted RETRO + INTEGER.
     await page.evaluate(() => {
-      window.__fireSharkerDebug!.startDirectCombat({
+      window.__FIRE_SHARKER__!.startDirectCombat({
         mode: 'solo',
-        airframeId: 'chassis_balanced',
         weapon: 'wpn_spread',
         startWeaponLevel: 4,
         seed: 0x304,
@@ -806,14 +805,13 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     // and that changing GRAPHICS via Pause Settings clears the URL override.
     await page.goto('/?debug=1&graphics=high');
     await page.waitForFunction(() => {
-      const dbg = window.__fireSharkerDebug;
-      return Boolean(dbg && dbg.getSnapshot().saveV3.settings.graphicsQuality === 'retro');
+      const dbg = window.__FIRE_SHARKER__;
+      return Boolean(dbg && dbg.getHud().profileV4.settings.graphicsQuality === 'retro');
     });
 
     await page.evaluate(() => {
-      window.__fireSharkerDebug!.startDirectCombat({
+      window.__FIRE_SHARKER__!.startDirectCombat({
         mode: 'solo',
-        airframeId: 'chassis_balanced',
         weapon: 'wpn_spread',
         startWeaponLevel: 4,
         seed: 0x304,
@@ -827,7 +825,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     expect(urlOverrideDiag.effectiveQuality).toBe('high');
     expect(urlOverrideDiag.shaderFallback).toBe(false);
     const savedDuringUrlOverride = await page.evaluate(
-      () => window.__fireSharkerDebug!.getSnapshot().saveV3.settings.graphicsQuality,
+      () => window.__FIRE_SHARKER__!.getHud().profileV4.settings.graphicsQuality,
     );
     expect(savedDuringUrlOverride).toBe('retro');
 
@@ -850,7 +848,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
     await expect(page.getByTestId('pause-overlay')).toBeVisible({ timeout: 5_000 });
     await cycleSettingRowTo(page, 'pause-graphics', 'HIGH');
     await cycleSettingRowTo(page, 'pause-scaling', 'AUTO');
-    const restoredSettings = await page.evaluate(() => window.__fireSharkerDebug!.getSnapshot().saveV3.settings);
+    const restoredSettings = await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().profileV4.settings);
     expect(restoredSettings.graphicsQuality).toBe('high');
     expect(restoredSettings.displayScaleMode).toBe('auto');
     await page.waitForTimeout(250);
@@ -859,12 +857,11 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     // 3. Cycle ALL 4 accessibility modes over live Boss combat (?debug=1&graphics=high).
     await page.goto('/?debug=1&graphics=high');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
 
     await page.evaluate(() => {
-      window.__fireSharkerDebug!.startDirectCombat({
+      window.__FIRE_SHARKER__!.startDirectCombat({
         mode: 'solo',
-        airframeId: 'chassis_balanced',
         weapon: 'wpn_beam',
         startWeaponLevel: 4,
         seed: 0x305,
@@ -876,7 +873,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     await page.waitForFunction(
       () => {
-        const w = window.__fireSharkerDebug?.getWorldState();
+        const w = window.__FIRE_SHARKER__?.getWorld();
         if (!w || !w.boss.active || w.boss.entryRemainingTicks > 0) return false;
         const liveBullets = w.pools.enemyBullets.filter((b) => b.active).length;
         return liveBullets >= 5;
@@ -902,7 +899,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
       await cycleSettingRowTo(page, 'pause-colorblind', entry.label);
 
       const appliedMode = await page.evaluate(
-        () => window.__fireSharkerDebug!.getSnapshot().saveV3.settings.colorBlindMode,
+        () => window.__FIRE_SHARKER__!.getHud().profileV4.settings.colorBlindMode,
       );
       expect(appliedMode).toBe(entry.mode);
 
@@ -911,14 +908,14 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
       // Keep P1 safe & fire Emerald Beam briefly so shaders + lighting + CVD matrices render over live Boss.
       await page.evaluate(() => {
-        const dbg = window.__fireSharkerDebug!;
-        const w = dbg.getWorldState()!;
+        const dbg = window.__FIRE_SHARKER__!;
+        const w = dbg.getWorld()!;
         w.players[0].iFrames = 180;
         dbg.dispatchTestKey('KeyZ', true);
       });
       await page.waitForFunction(
         () => {
-          const w = window.__fireSharkerDebug?.getWorldState();
+          const w = window.__FIRE_SHARKER__?.getWorld();
           return Boolean(w && ((w.tick >> 2) & 1) === 0);
         },
         undefined,
@@ -937,7 +934,7 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
       }
 
       await page.evaluate(() => {
-        window.__fireSharkerDebug!.dispatchTestKey('KeyZ', false);
+        window.__FIRE_SHARKER__!.dispatchTestKey('KeyZ', false);
       });
     }
 
@@ -954,11 +951,10 @@ test.describe('v0.3 Visual, Shader, Airframe, CVD & Persistence Gates', () => {
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto('/?debug=1');
-    await page.waitForFunction(() => Boolean(window.__fireSharkerDebug));
+    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
     await page.evaluate(() => {
-      window.__fireSharkerDebug!.startDirectCombat({
+      window.__FIRE_SHARKER__!.startDirectCombat({
         mode: 'solo',
-        airframeId: 'chassis_balanced',
         weapon: 'wpn_spread',
         startWeaponLevel: 2,
         seed: 0x308,

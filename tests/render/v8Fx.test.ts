@@ -85,8 +85,7 @@ import {
   v8DebrisSpriteId,
   v8WreckFireOffsets,
 } from '@render/vfx';
-import type { ResolvedPilotLoadout } from '@content/types';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
+import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { INPUT_BIT, createWorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import type { PlayerShotSlot } from '@sim/state/pools';
@@ -362,7 +361,7 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     const beforeCount = samples.length;
     appendV8FlamerRibbonStitches(
       flankSlots,
-      [{ active: true, status: 'Alive', x: 135 * 256, y: 295 * 256, prevX: 135 * 256, prevY: 295 * 256, hammers: [], prevInputMask: 0 }],
+      [{ active: true, status: 'Alive', x: 135 * 256, y: 295 * 256, prevX: 135 * 256, prevY: 295 * 256, prevInputMask: 0 }],
       1,
       samples,
     );
@@ -382,8 +381,9 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
         },
         {
           players: [
-            { active: true, status: 'Alive', x: 135 * 256, y: 295 * 256, prevX: 135 * 256, prevY: 295 * 256 } as never,
-            { active: false, status: 'Dead', x: 0, y: 0, prevX: 0, prevY: 0 } as never,
+            // v0.7 players carry their weapon-bound plane (`weaponId`): P1 flies the MK-I Fire Shark (v8 hull).
+            { active: true, status: 'Alive', weaponId: 'wpn_flamer', x: 135 * 256, y: 295 * 256, prevX: 135 * 256, prevY: 295 * 256 } as never,
+            { active: false, status: 'Dead', weaponId: 'wpn_spread', x: 0, y: 0, prevX: 0, prevY: 0 } as never,
           ],
         },
         1,
@@ -475,43 +475,18 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
 
     // Worst-case 2P Lv6 wpn_spread simulation with v8Art = true must stay strictly <= 50% (48,600 logical px)
     const coreWithV8 = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
-    const spreadLoadout: ResolvedPilotLoadout = {
-      ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-      airframeId: 'chassis_balanced',
-      primaryWeaponId: 'wpn_spread',
-      primaryEvolutionId: null,
-      secondaryWeaponId: null,
-      secondaryEvolutionId: null,
-      shieldCore: null,
-      wingman: null,
-      ordnance: null,
-      avionics: null,
-      weaponMasteryBps: 0,
-      verticalDpsBonusBps: 0,
-      capacitorRateBonusBps: 0,
-      maxShieldCharges: 1,
-      startingBombs: 2,
-      maxBombs: 5,
-      moveSpeedFx: 640,
-      focusSpeedFx: 320,
-      swapRampTicks: 15,
-      avionicsCooldownTicks: 0,
-      bombBossDamageCapSub: 60_000,
-      empBulletCap: 50,
-      shatterLockoutTicks: 180,
-      flags: 0,
-    };
-    const world = createWorldState({
-      contentHash: 0,
-      runSeed: 19,
-      mode: 'coop',
-      sectorId: 'classic_s2',
-      sectorIndex: 1,
-      loadouts: [spreadLoadout, spreadLoadout],
-      startWeaponLevel: 6,
-      initialAutofire: [true, true],
-      initialRerolls: [0, 0],
-    });
+    // v0.7 merge: launched through v0.7's `createV07WorldInit` (weapon-bound planes, registry-derived stats).
+    const world = createWorldState(
+      createV07WorldInit({
+        contentHash: 0,
+        seed: 19,
+        mode: 'coop',
+        sectorId: 'classic_s2',
+        weapons: ['wpn_spread', 'wpn_spread'],
+        startWeaponLevel: 6,
+        initialAutofire: [true, true],
+      }),
+    );
     for (const p of world.players) p.iFrames = 9999;
     const vfx = new VfxSystem(19);
     let maxCoveredPx = 0;

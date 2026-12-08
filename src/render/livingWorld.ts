@@ -9,6 +9,7 @@
  * so Wave 1 compiles and runs standalone without referencing Wave 2 `SpriteId`s.
  */
 import { BOSSES } from '@content/bosses';
+import { PLANE_HULLS } from '@content/planeHulls';
 import type { AltitudeLayer, BossDef, BossId, EnemyId, EnemyPathKind } from '@content/types';
 import {
   BOSS_RESERVED_SLOTS,
@@ -23,6 +24,7 @@ import { BIOME_THEMES, biomeForSector } from './biomes';
 import { BOSS_S1_CHAIN_BLAST_POINTS, getBossVisualSpec, type BossVisualSpec } from './bossVisuals';
 import { FX, PLAYFIELD_H, PLAYFIELD_W, V03_LIVING } from './palette';
 import { isV8ArtEnabled } from './v8art';
+import { bankSideScale, type BankIdx } from './sprites/bakery/weaponPlanes';
 import type {
   SurfaceKind,
   TerrainBridgeAnchor,
@@ -609,17 +611,17 @@ export function quantizeBankIndex(
  */
 export function pilotBankIndex(source: Readonly<LivingWorldSystem>, pilot: 0 | 1): PilotBankIndex;
 export function pilotBankIndex(
-  source: Readonly<Pick<PlayerState, 'x' | 'prevX' | 'loadout'>>,
+  source: Readonly<Pick<PlayerState, 'x' | 'prevX' | 'combatStats'>>,
   prevIdx?: PilotBankIndex,
 ): PilotBankIndex;
 export function pilotBankIndex(
-  source: Readonly<LivingWorldSystem> | Readonly<Pick<PlayerState, 'x' | 'prevX' | 'loadout'>>,
+  source: Readonly<LivingWorldSystem> | Readonly<Pick<PlayerState, 'x' | 'prevX' | 'combatStats'>>,
   pilotOrPrevIdx?: 0 | 1 | PilotBankIndex,
 ): PilotBankIndex {
   if ('pilotBankIndex' in source) {
     return source.pilotBankIndex((pilotOrPrevIdx ?? 0) as 0 | 1);
   }
-  const denom = Math.max(256, source.loadout.moveSpeedFx);
+  const denom = Math.max(256, source.combatStats.moveSpeedFx);
   const raw = Math.max(-1, Math.min(1, (source.x - source.prevX) / denom));
   return quantizeBankIndex(raw, (pilotOrPrevIdx ?? 0) as PilotBankIndex);
 }
@@ -1631,7 +1633,7 @@ export class LivingWorldSystem {
         this.bankIdx[i] = 0;
         continue;
       }
-      const denom = Math.max(256, p.loadout.moveSpeedFx);
+      const denom = Math.max(256, p.combatStats.moveSpeedFx);
       const raw = Math.max(-1, Math.min(1, (p.x - p.prevX) / denom));
       if (tickAdvanced) {
         let next = this.bankSmooth[i]! + (raw - this.bankSmooth[i]!) * BANK_SMOOTH_ALPHA;
@@ -1645,11 +1647,13 @@ export class LivingWorldSystem {
         if (hardBank || dashing) {
           const px = p.x / FX_SCALE;
           const py = p.y / FX_SCALE;
-          const halfSpan = 10 - Math.abs(this.bankIdx[i]!) * 1.5;
+          // Per-plane wingtip anchors foreshortened by the current bank (`bankSideScale * halfSpanPx`).
+          const bank = this.bankIdx[i]! as BankIdx;
+          const halfSpanPx = PLANE_HULLS[p.weaponId].halfSpanPx;
           const nodeAlpha = dashing ? 0.52 : 0.36;
           const pair = this.contrails[i as 0 | 1];
-          pushContrailNode(pair[0], px - halfSpan, py + 4, nodeAlpha);
-          pushContrailNode(pair[1], px + halfSpan, py + 4, nodeAlpha);
+          pushContrailNode(pair[0], px - bankSideScale(-1, bank) * halfSpanPx, py + 4, nodeAlpha);
+          pushContrailNode(pair[1], px + bankSideScale(1, bank) * halfSpanPx, py + 4, nodeAlpha);
         }
       }
     }

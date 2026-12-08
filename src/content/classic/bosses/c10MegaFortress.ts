@@ -30,7 +30,7 @@ export const BOSS_C10_MEGA_FORTRESS: BossDef = classicBoss({
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 8_192, periodTicks: 720 },
   hoverYPx: 114,
-  salvageReward: 30,
+  scoreReward: 30,
   hullHalfWPx: 72,
   hullHalfHPx: 84,
   parts: [

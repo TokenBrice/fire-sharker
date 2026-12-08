@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 1 "Emerald Foothills" stage script (Act I, 1.0x Salvage, 1.0x HP).
+// Fire Sharker v0.6 — Sector 1 "Emerald Foothills" stage script (Act I, 1.0x HP).
 //
 // Pacing proof (60 Hz):
 //   - Fixed set pieces: 1_080 + 1_080 + 1_140 + 900 = 4_200t (70.0s).
@@ -6,7 +6,7 @@
 //   - Solo T0 inter-spawn gaps <= 120t, zero empty tails, post-elastic start <= 45t.
 //   - 4 stage P drops (+ 1 Boss Ph2 Recovery Blimp = 5 P total -> Lv 2/3 pre-Boss-1).
 //   - 1 Elite Mini-Boss on seg 4 (Iron Vanguard Gunship, isMiniBoss: true, <= 12s par TTK, atTick 590).
-//   - Fixed set-piece raw salvage >= 260 (budgets.test.ts gate).
+//   - Fixed set-piece raw bonus score >= 260 (budgets.test.ts gate).
 //
 // Wave 3A Toaplan Level Engine overhaul:
 //   - Air fighter / interceptor waves fly built-in piecewise splines (`BUILTIN_FLIGHT_PATHS`) in tight
@@ -23,12 +23,13 @@ export const SECTOR_1: SectorDef = {
   id: 'sec_1_emerald_foothills',
   index: 0,
   actIndex: 1,
-  actSalvageBps: 10_000,
   trackId: 'bgm_sector1',
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 1,
   bossId: 'boss_s1_colossus',
-  clearNoHitBonusSalvage: 10,
+  /** v0.7 §2.4 locked stage boss HP multiplier → 6,800 HP effective Refit boss HP (monotonic S1 → S6). */
+  bossHpMultBps: 10_000,
+  clearNoHitBonusScore: 10,
   clearXpReward: 120,
   segments: [
     /* ---- seg0: Opening Emerald Foothills Outpost (1_080t) ---- */
@@ -213,7 +214,7 @@ export const SECTOR_1: SectorDef = {
           xFracBps: 1_500, xStepBps: 2_500, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 180, enemyId: 'enemy_light_tank', count: 1, spacingTicks: 0,
           xFracBps: 8_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        // Supply Convoy Truck -> Blueprint Fragment + 3 Medals.
+        // Supply Convoy Truck -> Medal Cache + 3 Medals.
         { atTick: 215, enemyId: 'enemy_supply_convoy_truck', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 265, enemyId: 'enemy_shutter_bunker', count: 1, spacingTicks: 0,
@@ -391,7 +392,7 @@ export const SECTOR_1: SectorDef = {
         { atTick: 210, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -1_536 }, { offsetXFx: 0, offsetYFx: 1_280 }] },
-        // Armored Retrofit Zeppelin -> guaranteed Retrofit Crate (exempt from HP scale).
+        // Armored Zeppelin -> guaranteed module crate (exempt from HP scale).
         { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
         // Depot escort: top-entry dive hooks in a 14t train.

@@ -2,8 +2,8 @@ import { Container } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
-import type { ClassicSectorId, ResolvedPilotLoadout, SectorId, SectorTakeoffIntroDef, SectorTilemapDef, SemanticTileKind } from '@content/types';
-import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
+import type { ClassicSectorId, SectorId, SectorTakeoffIntroDef, SectorTilemapDef, SemanticTileKind } from '@content/types';
+import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { biomeForSector, type BiomeSectorId } from '@render/biomes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
@@ -270,7 +270,7 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
       expect(waterAudit.checkedPixels, `L0b_${sectorId} full-width coverage`).toBe(RENDER_W * WATER_BUF_H);
       expect(waterAudit.violations, `L0b_${sectorId} Palette Law`).toEqual([]);
     }
-  });
+  }, 60_000); // 16 biomes × 5 colour paths: ~11 s alone, can exceed the 20 s default under full-suite load
 
   it('sampleSurface() accurately maps all 25 SemanticTileKinds to canonical SurfaceKinds and enforces water non-solid classification', () => {
     const expectedSurface: Readonly<Record<SemanticTileKind, SurfaceKind>> = {
@@ -923,42 +923,17 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
       expect(renderer.getTerrainField()).toBe(initialField);
 
       // Sim tick transitioning into classic_s2 with sectorStartScrollPxFx = 4608 syncs scrollOriginPx === 4608
-      const loadout: ResolvedPilotLoadout = {
-        ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-        airframeId: 'chassis_balanced',
-        primaryWeaponId: 'wpn_spread',
-        primaryEvolutionId: null,
-        secondaryWeaponId: 'wpn_beam',
-        secondaryEvolutionId: null,
-        shieldCore: null,
-        wingman: null,
-        ordnance: null,
-        avionics: null,
-        weaponMasteryBps: 0,
-        verticalDpsBonusBps: 0,
-        capacitorRateBonusBps: 0,
-        maxShieldCharges: 2,
-        startingBombs: 1,
-        maxBombs: 2,
-        moveSpeedFx: 560,
-        focusSpeedFx: 280,
-        swapRampTicks: 24,
-        avionicsCooldownTicks: 600,
-        bombBossDamageCapSub: 60_000,
-        empBulletCap: 50,
-        shatterLockoutTicks: 180,
-        flags: 0,
-      };
       const world = createWorldState({
-        contentHash: 1,
-        runSeed: 1,
-        mode: 'solo',
-        sectorId: 'sec_1_emerald_foothills',
+        ...createV07WorldInit({
+          contentHash: 1,
+          seed: 1,
+          mode: 'solo',
+          sectorId: 'sec_1_emerald_foothills',
+          weapons: ['wpn_spread', null],
+          startWeaponLevel: 1,
+          initialAutofire: [true, true],
+        }),
         sectorIndex: 0,
-        loadouts: [loadout, null],
-        startWeaponLevel: 1,
-        initialAutofire: [true, true],
-        initialRerolls: 1,
       });
       world.timeline.sectorId = 'classic_s2' as SectorId;
       world.timeline.totalScrollPxFx = 4608 * FX_SCALE;
@@ -1040,42 +1015,18 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
       renderer.mountRuntimeResources({ initialSectorId: 'sec_1_emerald_foothills' });
-      const loadout: ResolvedPilotLoadout = {
-        ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
-        airframeId: 'chassis_balanced',
-        primaryWeaponId: 'wpn_spread',
-        primaryEvolutionId: null,
-        secondaryWeaponId: 'wpn_beam',
-        secondaryEvolutionId: null,
-        shieldCore: null,
-        wingman: null,
-        ordnance: null,
-        avionics: null,
-        weaponMasteryBps: 0,
-        verticalDpsBonusBps: 0,
-        capacitorRateBonusBps: 0,
-        maxShieldCharges: 2,
-        startingBombs: 1,
-        maxBombs: 2,
-        moveSpeedFx: 560,
-        focusSpeedFx: 280,
-        swapRampTicks: 24,
-        avionicsCooldownTicks: 600,
-        bombBossDamageCapSub: 60_000,
-        empBulletCap: 50,
-        shatterLockoutTicks: 180,
-        flags: 0,
-      };
       const world = createWorldState({
-        contentHash: 1,
-        runSeed: 1,
-        mode: 'solo',
-        sectorId: 'sec_1_emerald_foothills',
+        ...createV07WorldInit({
+          contentHash: 1,
+          seed: 1,
+          mode: 'solo',
+          sectorId: 'sec_1_emerald_foothills',
+          // Prop-driven MK-I Fire Shark: no jet afterburner sprites precede the hull in `playerPool` (sprites[0] = plane).
+          weapons: ['wpn_flamer', null],
+          startWeaponLevel: 1,
+          initialAutofire: [true, true],
+        }),
         sectorIndex: 0,
-        loadouts: [loadout, null],
-        startWeaponLevel: 1,
-        initialAutofire: [true, true],
-        initialRerolls: 1,
       });
       world.boss.active = true;
       world.boss.bossId = 'boss_s1_colossus';

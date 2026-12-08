@@ -40,7 +40,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s1_colossus_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -6_144, offsetYFx: 3_584, contactDamageSub: 200,
-        salvageReward: 4, fragmentProgress: 25, capacitorValue: 30_000,
+        scoreReward: 4, capacitorValue: 30_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 160, firstShotDelayTicks: 120, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -54,7 +54,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s1_colossus_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 5_888, offsetYFx: 3_584, contactDamageSub: 200,
-        salvageReward: 4, fragmentProgress: 25, capacitorValue: 30_000,
+        scoreReward: 4, capacitorValue: 30_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 165, firstShotDelayTicks: 195, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -68,7 +68,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s1_colossus_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -6_144, offsetYFx: -4_096, contactDamageSub: 200,
-        salvageReward: 4, fragmentProgress: 25, capacitorValue: 30_000,
+        scoreReward: 4, capacitorValue: 30_000,
         attacks: [
           { pattern: 'curtain', cooldownTicks: 225, firstShotDelayTicks: 180, rangeFx: 92_160,
             bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
@@ -80,7 +80,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s1_colossus_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 65_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 5_888, offsetYFx: -4_096, contactDamageSub: 200,
-        salvageReward: 4, fragmentProgress: 25, capacitorValue: 30_000,
+        scoreReward: 4, capacitorValue: 30_000,
         attacks: [
           { pattern: 'curtain', cooldownTicks: 225, firstShotDelayTicks: 300, rangeFx: 92_160,
             bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
@@ -92,7 +92,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s1_colossus_core', role: 'core', armorGroup: 0, maxHpSub: 420_000, armorBps: 0,
         hitboxRadiusFx: 5_120, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
-        salvageReward: 185, fragmentProgress: 0, capacitorValue: 60_000,
+        scoreReward: 185, capacitorValue: 60_000,
         attacks: [],
       },
     ],
@@ -205,13 +205,10 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       cooldownTicks: 120,
       grazeEligible: false,
     },
-    salvageReward: 185,
-    timeoutSalvageReward: 92,
-    firstClearBlueprintId: 'bp_mod_shield_graze_siphon',
-    duplicateBlueprintSalvage: 40,
-    fullDismantleBonusSalvage: 15,
-    fullDismantleFragmentProgress: 100,
-    phaseAddSalvageCap: 6,
+    scoreReward: 185,
+    timeoutScoreReward: 92,
+    fullDismantleBonusScore: 15,
+    phaseAddScoreCap: 6,
   },
 
   /* ------------------------------------------------------------------ */
@@ -235,7 +232,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s2_dreadnought_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 80_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -9_216, offsetYFx: 4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 26_000,
+        scoreReward: 2, capacitorValue: 26_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 155, firstShotDelayTicks: 140, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -245,7 +242,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s2_dreadnought_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 80_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 9_216, offsetYFx: 4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 26_000,
+        scoreReward: 2, capacitorValue: 26_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 165, firstShotDelayTicks: 200, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -255,7 +252,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s2_dreadnought_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 80_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -9_728, offsetYFx: -4_096, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 26_000,
+        scoreReward: 2, capacitorValue: 26_000,
         attacks: [
           { pattern: 'curtain', cooldownTicks: 185, firstShotDelayTicks: 260, rangeFx: 92_160,
             bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
@@ -265,7 +262,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s2_dreadnought_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 80_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 9_728, offsetYFx: -4_096, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 26_000,
+        scoreReward: 2, capacitorValue: 26_000,
         attacks: [
           { pattern: 'curtain', cooldownTicks: 185, firstShotDelayTicks: 320, rangeFx: 92_160,
             bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
@@ -276,7 +273,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s2_dreadnought_aa_l', role: 'hardpoint', armorGroup: 0, maxHpSub: 70_000, armorBps: 0,
         hitboxRadiusFx: 2_304, offsetXFx: -4_608, offsetYFx: -5_632, contactDamageSub: 150,
-        salvageReward: 2, fragmentProgress: 15, capacitorValue: 20_000,
+        scoreReward: 2, capacitorValue: 20_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 140, firstShotDelayTicks: 170, rangeFx: 92_160,
             bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
@@ -286,7 +283,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s2_dreadnought_aa_r', role: 'hardpoint', armorGroup: 0, maxHpSub: 70_000, armorBps: 0,
         hitboxRadiusFx: 2_304, offsetXFx: 4_608, offsetYFx: -5_632, contactDamageSub: 150,
-        salvageReward: 2, fragmentProgress: 15, capacitorValue: 20_000,
+        scoreReward: 2, capacitorValue: 20_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 140, firstShotDelayTicks: 230, rangeFx: 92_160,
             bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
@@ -296,7 +293,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s2_dreadnought_core', role: 'core', armorGroup: 0, maxHpSub: 580_000, armorBps: 0,
         hitboxRadiusFx: 3_584, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
-        salvageReward: 18, fragmentProgress: 0, capacitorValue: 70_000,
+        scoreReward: 18, capacitorValue: 70_000,
         attacks: [],
       },
     ],
@@ -319,12 +316,12 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         summons: [
           {
             enemyId: 'enemy_torpedo_bomber', count: 2, path: 'dive', hpScaleBps: 10_000,
-            intervalTicks: 300, initialDelayTicks: 120, maxAlive: 2, phaseAddSalvageCap: 6,
+            intervalTicks: 300, initialDelayTicks: 120, maxAlive: 2, phaseAddScoreCap: 6,
             requiresPartId: 'boss_s2_dreadnought_aa_l', spawnFromPart: true,
           },
           {
             enemyId: 'enemy_missile_corvette', count: 1, path: 'hover_then_leave', hpScaleBps: 12_000,
-            intervalTicks: 340, initialDelayTicks: 200, maxAlive: 2, phaseAddSalvageCap: 6,
+            intervalTicks: 340, initialDelayTicks: 200, maxAlive: 2, phaseAddScoreCap: 6,
             requiresPartId: 'boss_s2_dreadnought_aa_r', spawnFromPart: true,
           },
         ],
@@ -361,12 +358,12 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         summons: [
           {
             enemyId: 'enemy_torpedo_bomber', count: 2, path: 'dive', hpScaleBps: 11_000,
-            intervalTicks: 280, initialDelayTicks: 90, maxAlive: 2, phaseAddSalvageCap: 6,
+            intervalTicks: 280, initialDelayTicks: 90, maxAlive: 2, phaseAddScoreCap: 6,
             requiresPartId: 'boss_s2_dreadnought_aa_l', spawnFromPart: true,
           },
           {
             enemyId: 'enemy_missile_corvette', count: 1, path: 'hover_then_leave', hpScaleBps: 12_500,
-            intervalTicks: 320, initialDelayTicks: 160, maxAlive: 2, phaseAddSalvageCap: 6,
+            intervalTicks: 320, initialDelayTicks: 160, maxAlive: 2, phaseAddScoreCap: 6,
             requiresPartId: 'boss_s2_dreadnought_aa_r', spawnFromPart: true,
           },
         ],
@@ -406,7 +403,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
         summons: [
           {
             enemyId: 'enemy_carrier_ace', count: 2, path: 'ace_loop', hpScaleBps: 11_000,
-            intervalTicks: 300, initialDelayTicks: 100, maxAlive: 2, phaseAddSalvageCap: 6,
+            intervalTicks: 300, initialDelayTicks: 100, maxAlive: 2, phaseAddScoreCap: 6,
             requiresPartId: 'boss_s2_dreadnought_aa_l', spawnFromPart: true,
           },
         ],
@@ -429,13 +426,10 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       cooldownTicks: 120,
       grazeEligible: false,
     },
-    salvageReward: 18,
-    timeoutSalvageReward: 9,
-    firstClearBlueprintId: 'bp_chassis_interceptor',
-    duplicateBlueprintSalvage: 24,
-    fullDismantleBonusSalvage: 10,
-    fullDismantleFragmentProgress: 100,
-    phaseAddSalvageCap: 6,
+    scoreReward: 18,
+    timeoutScoreReward: 9,
+    fullDismantleBonusScore: 10,
+    phaseAddScoreCap: 6,
   },
 
   /* ------------------------------------------------------------------ */
@@ -465,7 +459,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s3_rail_fortress_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -7_168, offsetYFx: 5_120, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
+        scoreReward: 2, capacitorValue: 32_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 150, firstShotDelayTicks: 135, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -475,7 +469,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s3_rail_fortress_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 7_168, offsetYFx: 5_120, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
+        scoreReward: 2, capacitorValue: 32_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 160, firstShotDelayTicks: 195, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -485,7 +479,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s3_rail_fortress_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: -7_168, offsetYFx: -5_120, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
+        scoreReward: 2, capacitorValue: 32_000,
         attacks: [
           { pattern: 'rail_line', cooldownTicks: 260, firstShotDelayTicks: 180, rangeFx: 92_160,
             bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
@@ -496,7 +490,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s3_rail_fortress_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 3_072, offsetXFx: 7_168, offsetYFx: -5_120, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
+        scoreReward: 2, capacitorValue: 32_000,
         attacks: [
           { pattern: 'rail_line', cooldownTicks: 260, firstShotDelayTicks: 310, rangeFx: 92_160,
             bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
@@ -507,7 +501,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s3_rail_fortress_core', role: 'core', armorGroup: 0, maxHpSub: 840_000, armorBps: 0,
         hitboxRadiusFx: 5_120, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
-        salvageReward: 18, fragmentProgress: 0, capacitorValue: 75_000,
+        scoreReward: 18, capacitorValue: 75_000,
         attacks: [],
       },
     ],
@@ -624,18 +618,10 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       cooldownTicks: 120,
       grazeEligible: false,
     },
-    salvageReward: 18,
-    timeoutSalvageReward: 9,
-    firstClearBlueprintId: 'bp_evol_flame_napalm',
-    firstClearBlueprintPool: [
-      'bp_evol_flame_napalm',
-      'bp_evol_spread_buckshot',
-      'bp_evol_beam_arc',
-    ],
-    duplicateBlueprintSalvage: 24,
-    fullDismantleBonusSalvage: 10,
-    fullDismantleFragmentProgress: 100,
-    phaseAddSalvageCap: 6,
+    scoreReward: 18,
+    timeoutScoreReward: 9,
+    fullDismantleBonusScore: 10,
+    phaseAddScoreCap: 6,
   },
 
   /* ------------------------------------------------------------------ */
@@ -660,7 +646,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s4_twin_leviathan_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -11_776, offsetYFx: 4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
+        scoreReward: 2, capacitorValue: 32_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 155, firstShotDelayTicks: 140, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -670,7 +656,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s4_twin_leviathan_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -11_776, offsetYFx: -4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
+        scoreReward: 2, capacitorValue: 32_000,
         attacks: [
           { pattern: 'curtain', cooldownTicks: 185, firstShotDelayTicks: 230, rangeFx: 92_160,
             bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
@@ -681,7 +667,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s4_twin_leviathan_turret_fr', role: 'turret', armorGroup: 1, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 11_776, offsetYFx: 4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
+        scoreReward: 2, capacitorValue: 32_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 165, firstShotDelayTicks: 195, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -691,7 +677,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s4_twin_leviathan_turret_rr', role: 'turret', armorGroup: 1, maxHpSub: 150_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 11_776, offsetYFx: -4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 25, capacitorValue: 32_000,
+        scoreReward: 2, capacitorValue: 32_000,
         attacks: [
           { pattern: 'curtain', cooldownTicks: 185, firstShotDelayTicks: 290, rangeFx: 92_160,
             bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
@@ -702,7 +688,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s4_twin_leviathan_core_l', role: 'core', armorGroup: 0, maxHpSub: 510_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -8_704, offsetYFx: 0, contactDamageSub: 300,
-        salvageReward: 9, fragmentProgress: 0, capacitorValue: 45_000,
+        scoreReward: 9, capacitorValue: 45_000,
         attacks: [
           { pattern: 'beam', cooldownTicks: 250, firstShotDelayTicks: 150, rangeFx: 92_160,
             bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
@@ -713,7 +699,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s4_twin_leviathan_core_r', role: 'core', armorGroup: 1, maxHpSub: 510_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 8_704, offsetYFx: 0, contactDamageSub: 300,
-        salvageReward: 9, fragmentProgress: 0, capacitorValue: 45_000,
+        scoreReward: 9, capacitorValue: 45_000,
         attacks: [
           { pattern: 'beam', cooldownTicks: 250, firstShotDelayTicks: 275, rangeFx: 92_160,
             bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
@@ -909,13 +895,10 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       cooldownTicks: 120,
       grazeEligible: false,
     },
-    salvageReward: 18,
-    timeoutSalvageReward: 9,
-    firstClearBlueprintId: 'bp_chassis_gunship',
-    duplicateBlueprintSalvage: 26,
-    fullDismantleBonusSalvage: 10,
-    fullDismantleFragmentProgress: 100,
-    phaseAddSalvageCap: 6,
+    scoreReward: 18,
+    timeoutScoreReward: 9,
+    fullDismantleBonusScore: 10,
+    phaseAddScoreCap: 6,
   },
 
   /* ------------------------------------------------------------------ */
@@ -950,7 +933,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s5_cryo_carrier_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 140_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -8_704, offsetYFx: 4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 30_000,
+        scoreReward: 2, capacitorValue: 30_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 155, firstShotDelayTicks: 140, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -960,7 +943,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s5_cryo_carrier_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 140_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 8_704, offsetYFx: 4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 30_000,
+        scoreReward: 2, capacitorValue: 30_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 165, firstShotDelayTicks: 200, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -970,7 +953,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s5_cryo_carrier_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 140_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -8_704, offsetYFx: -4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 30_000,
+        scoreReward: 2, capacitorValue: 30_000,
         attacks: [
           { pattern: 'curtain', cooldownTicks: 185, firstShotDelayTicks: 260, rangeFx: 92_160,
             bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
@@ -980,7 +963,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s5_cryo_carrier_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 140_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 8_704, offsetYFx: -4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 30_000,
+        scoreReward: 2, capacitorValue: 30_000,
         attacks: [
           { pattern: 'curtain', cooldownTicks: 185, firstShotDelayTicks: 320, rangeFx: 92_160,
             bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
@@ -991,7 +974,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s5_cryo_carrier_pylon_l', role: 'hardpoint', armorGroup: 0, maxHpSub: 160_000, armorBps: 0,
         hitboxRadiusFx: 2_304, offsetXFx: -4_608, offsetYFx: -5_632, contactDamageSub: 150,
-        salvageReward: 2, fragmentProgress: 15, capacitorValue: 22_000,
+        scoreReward: 2, capacitorValue: 22_000,
         attacks: [
           { pattern: 'curtain', cooldownTicks: 210, firstShotDelayTicks: 80, rangeFx: 92_160,
             bulletShape: 'orb', bulletDamageSub: 0, bulletSpeedFx: 0,
@@ -1003,7 +986,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s5_cryo_carrier_pylon_r', role: 'hardpoint', armorGroup: 0, maxHpSub: 160_000, armorBps: 0,
         hitboxRadiusFx: 2_304, offsetXFx: 4_608, offsetYFx: -5_632, contactDamageSub: 150,
-        salvageReward: 2, fragmentProgress: 15, capacitorValue: 22_000,
+        scoreReward: 2, capacitorValue: 22_000,
         attacks: [
           { pattern: 'curtain', cooldownTicks: 210, firstShotDelayTicks: 140, rangeFx: 92_160,
             bulletShape: 'orb', bulletDamageSub: 0, bulletSpeedFx: 0,
@@ -1015,7 +998,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s5_cryo_carrier_core', role: 'core', armorGroup: 0, maxHpSub: 1_160_000, armorBps: 0,
         hitboxRadiusFx: 4_096, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
-        salvageReward: 18, fragmentProgress: 0, capacitorValue: 80_000,
+        scoreReward: 18, capacitorValue: 80_000,
         attacks: [],
       },
     ],
@@ -1149,27 +1132,10 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       cooldownTicks: 120,
       grazeEligible: false,
     },
-    salvageReward: 18,
-    timeoutSalvageReward: 9,
-    firstClearBlueprintId: 'bp_proto_shield_reinforced_cell',
-    firstClearBlueprintPool: [
-      'bp_proto_shield_reinforced_cell',
-      'bp_proto_ord_salvage_emp',
-      'bp_proto_ord_napalm_barrage',
-      'bp_proto_wing_micro_missile',
-      'bp_proto_avio_afterburner',
-      'bp_proto_avio_power_retention',
-      'bp_proto_avio_drone_focus',
-      'bp_proto_shield_kill_surge',
-      'bp_proto_wing_flank_turrets',
-      'bp_proto_wing_point_defense',
-      'bp_proto_avio_medal_tractor',
-      'bp_proto_shield_graze_siphon',
-    ],
-    duplicateBlueprintSalvage: 26,
-    fullDismantleBonusSalvage: 10,
-    fullDismantleFragmentProgress: 100,
-    phaseAddSalvageCap: 6,
+    scoreReward: 18,
+    timeoutScoreReward: 9,
+    fullDismantleBonusScore: 10,
+    phaseAddScoreCap: 6,
   },
 
   /* ------------------------------------------------------------------ */
@@ -1195,7 +1161,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s6_otakebi_wing_fl', role: 'turret', armorGroup: 0, activeFromPhase: 0, maxHpSub: 160_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -13_312, offsetYFx: 4_096, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 30_000,
+        scoreReward: 2, capacitorValue: 30_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 150, firstShotDelayTicks: 135, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -1205,7 +1171,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s6_otakebi_wing_fr', role: 'turret', armorGroup: 0, activeFromPhase: 0, maxHpSub: 160_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 13_312, offsetYFx: 4_096, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 30_000,
+        scoreReward: 2, capacitorValue: 30_000,
         attacks: [
           { pattern: 'aimed', cooldownTicks: 160, firstShotDelayTicks: 195, rangeFx: 92_160,
             bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
@@ -1215,7 +1181,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s6_otakebi_wing_rl', role: 'turret', armorGroup: 0, activeFromPhase: 0, maxHpSub: 160_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -12_800, offsetYFx: -4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 30_000,
+        scoreReward: 2, capacitorValue: 30_000,
         attacks: [
           { pattern: 'rail_line', cooldownTicks: 240, firstShotDelayTicks: 150, rangeFx: 92_160,
             bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
@@ -1226,7 +1192,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s6_otakebi_wing_rr', role: 'turret', armorGroup: 0, activeFromPhase: 0, maxHpSub: 160_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 12_800, offsetYFx: -4_608, contactDamageSub: 200,
-        salvageReward: 2, fragmentProgress: 20, capacitorValue: 30_000,
+        scoreReward: 2, capacitorValue: 30_000,
         attacks: [
           { pattern: 'rail_line', cooldownTicks: 240, firstShotDelayTicks: 270, rangeFx: 92_160,
             bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
@@ -1238,7 +1204,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s6_otakebi_pylon_l', role: 'hardpoint', armorGroup: 0, activeFromPhase: 1, maxHpSub: 300_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: -6_656, offsetYFx: 1_536, contactDamageSub: 250,
-        salvageReward: 2, fragmentProgress: 25, capacitorValue: 40_000,
+        scoreReward: 2, capacitorValue: 40_000,
         attacks: [
           { pattern: 'beam', cooldownTicks: 210, firstShotDelayTicks: 90, rangeFx: 92_160,
             bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
@@ -1250,7 +1216,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s6_otakebi_pylon_r', role: 'hardpoint', armorGroup: 0, activeFromPhase: 1, maxHpSub: 300_000, armorBps: 0,
         hitboxRadiusFx: 2_816, offsetXFx: 6_656, offsetYFx: 1_536, contactDamageSub: 250,
-        salvageReward: 2, fragmentProgress: 25, capacitorValue: 40_000,
+        scoreReward: 2, capacitorValue: 40_000,
         attacks: [
           { pattern: 'beam', cooldownTicks: 210, firstShotDelayTicks: 195, rangeFx: 92_160,
             bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
@@ -1263,7 +1229,7 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       {
         id: 'boss_s6_otakebi_core', role: 'core', armorGroup: 0, activeFromPhase: 2, maxHpSub: 1_240_000, armorBps: 0,
         hitboxRadiusFx: 4_096, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
-        salvageReward: 20, fragmentProgress: 0, capacitorValue: 90_000,
+        scoreReward: 20, capacitorValue: 90_000,
         attacks: [],
       },
     ],
@@ -1358,13 +1324,10 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
       },
     ],
     pointBlankHazard: null,
-    salvageReward: 20,
-    timeoutSalvageReward: 10,
-    firstClearBlueprintId: 'bp_chassis_phantom',
-    duplicateBlueprintSalvage: 28,
-    fullDismantleBonusSalvage: 10,
-    fullDismantleFragmentProgress: 100,
-    phaseAddSalvageCap: 6,
+    scoreReward: 20,
+    timeoutScoreReward: 10,
+    fullDismantleBonusScore: 10,
+    phaseAddScoreCap: 6,
   },
 
   ...CLASSIC_BOSSES,

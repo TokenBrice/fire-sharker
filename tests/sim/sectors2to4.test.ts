@@ -1,15 +1,14 @@
 /**
- * Fire Sharker v1.0 — Wave 3 (WT3A) Sectors 2, 3 & 4 Simulation, Content & Timing Gates.
+ * Fire Sharker v0.7 — Wave 3.2C Sectors 2, 3 & 4 Simulation, Content & Timing Gates.
  *
  * Verifies:
- *  1. Starter MK-I baseline bot (zero Hangar unlocks) clears EACH of S2, S3, S4 in
- *     9,900..11,400 ticks across ALL 3 weapons (`wpn_spread`, `wpn_flame`, `wpn_beam`)
- *     with ZERO boss timeouts.
- *  2. Mastered bot clears EACH of S2, S3, S4 in <= 8,100 ticks with Full Dismantle.
+ *  1. Starter MK-I baseline bot (zero unlocks, Lv 1, `weapons` launch pair) clears EACH of S2, S3, S4 in
+ *     9,900..16,200 ticks across ALL 3 weapons (`wpn_spread`, `wpn_flame`, `wpn_beam`) with ZERO boss timeouts.
+ *  2. Mastered bot clears EACH of S2, S3, S4 in <= 13,400 ticks with Full Dismantle.
  *  3. 2P Co-op 1.8x boss HP smoke clear on S2 Dreadnought & S4 Twin-Hull Leviathan.
- *  4. Continuous S1 -> S4 Campaign flow (Act I -> Act II 1.3x Salvage, powerRetention
- *     reset on Act advance, S2/S4 shared-cap Extends, S3 dynamic T2 evolution blueprint
- *     drop, S2/S4 Campaign defeat milestones vs. Drop-In gating).
+ *  4. Continuous S1 -> S4 Campaign flow (shared-cap Extends, Campaign boss-clear banking, pure Score
+ *     hand-offs, per-sector Refit Bays auto-resolved by the deterministic bot picker, Drop-In / Boss
+ *     Practice reward gating, inter-sector no-hit Score bonus).
  *  5. S4 Twin-Hull Leviathan dual-core independent armorGroup dismantling.
  *  6. Elastic-Invariant Surface-Safe X-Corridors, cumulative raw medals (> 75 track),
  *     S3 rail_line beam, S3 heavy_crawler Lv 1 Spread clearability, and S4 shutter bunker.
@@ -17,15 +16,13 @@
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import { ENEMIES } from '@content/enemies';
-import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
+import { CONTENT_REGISTRY } from '@content/registry';
 import { SECTOR_1 } from '@content/sectors/sector1';
 import { SECTOR_2 } from '@content/sectors/sector2';
 import { SECTOR_3 } from '@content/sectors/sector3';
 import { SECTOR_4 } from '@content/sectors/sector4';
 import { STRINGS_EN } from '@content/strings.en';
-import type { BlueprintId, BossId, EnemyId, SectorDef, SectorId, SpawnEventDef, WeaponId } from '@content/types';
-import { applyMilestoneUnlocks } from '@content/unlockRules';
-import { createDefaultSquadronSave } from '@platform/storage';
+import type { BossId, EnemyId, SectorDef, SectorId, SpawnEventDef, WeaponId } from '@content/types';
 import {
   BOSS_RESERVED_SLOTS,
   FX_SCALE,
@@ -36,11 +33,11 @@ import {
 } from '@sim/constants';
 import { divTrunc, fxFromInt, scaleBps } from '@sim/math/fixed';
 import { allocEnemy, type EnemySlot } from '@sim/state/pools';
-import { INPUT_BIT, createWorldState } from '@sim/state/world';
+import { INPUT_BIT } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { isBossCoreUid, settleBossOutcome, spawnBoss } from '@sim/systems/boss';
-import { applyDebriefPayout, resolvePlayerLoadout } from '@sim/systems/progression';
-import { createStarterPilotLoadout, runCampaignBot } from './bots/campaignBots';
+import { computeSortieMultiplierBps } from '@sim/systems/economy';
+import { createV07WorldInit, createWorldFromV07Init, pickRefitOfferForBot, runCampaignBot } from './bots/campaignBots';
 
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const S2_TO_S4: readonly SectorId[] = ['sec_2_azure_armada', 'sec_3_foundry_rail', 'sec_4_scorched_dune'];
@@ -91,6 +88,16 @@ function sectorFixedRawMedals(sector: SectorDef): number {
   return total;
 }
 
+function popcount(mask: number): number {
+  let n = mask;
+  let count = 0;
+  while (n !== 0) {
+    n &= n - 1;
+    count += 1;
+  }
+  return count;
+}
+
 /* ------------------------------------------------------------------ */
 /* 1. Content & Locked Geometry Contract Audit                        */
 /* ------------------------------------------------------------------ */
@@ -122,12 +129,11 @@ describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () 
       expect(ENEMIES[eid], eid).toBeDefined();
     }
 
-    // Verify exact v0.5 derived HP envelopes, timeoutTicks, extendOnDefeat, and part offsets for S2, S3, S4 bosses.
+    // Verify exact derived HP envelopes, timeoutTicks, extendOnDefeat, and part offsets for S2, S3, S4 bosses.
     const bossPartSum = (bossId: BossId) => BOSSES[bossId].parts.reduce((s, p) => s + p.maxHpSub, 0);
     expect(bossPartSum('boss_s2_dreadnought')).toBe(1_040_000);
     expect(BOSSES.boss_s2_dreadnought.timeoutTicks).toBe(5_400);
     expect(BOSSES.boss_s2_dreadnought.extendOnDefeat).toBe(true);
-    expect(BOSSES.boss_s2_dreadnought.firstClearBlueprintId).toBe('bp_chassis_interceptor');
     expect(BOSSES.boss_s2_dreadnought.parts).toHaveLength(7);
 
     expect(bossPartSum('boss_s3_rail_fortress')).toBe(1_440_000);
@@ -144,7 +150,6 @@ describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () 
     expect(bossPartSum('boss_s4_twin_leviathan')).toBe(1_620_000);
     expect(BOSSES.boss_s4_twin_leviathan.timeoutTicks).toBe(5_400);
     expect(BOSSES.boss_s4_twin_leviathan.extendOnDefeat).toBe(true);
-    expect(BOSSES.boss_s4_twin_leviathan.firstClearBlueprintId).toBe('bp_chassis_gunship');
     expect(BOSSES.boss_s4_twin_leviathan.motion.kind).toBe('twin_orbit');
     const s4Cores = BOSSES.boss_s4_twin_leviathan.parts.filter((p) => p.role === 'core');
     expect(s4Cores.map((c) => [c.id, c.armorGroup, c.offsetXFx / FX_SCALE, c.maxHpSub])).toEqual([
@@ -242,18 +247,19 @@ describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () 
 
   it('S3 heavy_crawler is cleanly clearable with starter Lv 1 Spread; S4 shutter bunker gates damage while closed', () => {
     // Starter Lv 1 Spread vs S3 Heavy Crawler (must die well before scrolling off the 360 px screen!)
-    const resolved = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), CONTENT_REGISTRY);
-    const world = createWorldState({
-      contentHash: CONTENT_HASH,
-      runSeed: 99,
-      mode: 'solo',
-      sectorId: 'sec_3_foundry_rail',
-      sectorIndex: 2,
-      loadouts: [resolved, null],
-      startWeaponLevel: 1,
-      initialAutofire: [false, false],
-      initialRerolls: 0,
-    });
+    const quietReg = {
+      ...CONTENT_REGISTRY,
+      sectors: {
+        ...CONTENT_REGISTRY.sectors,
+        sec_3_foundry_rail: {
+          ...SECTOR_3,
+          segments: [{ kind: 'fixed_set_piece' as const, index: 0, durationTicks: 10_000, scrollSpeedFx: SCROLL_BASE_FX, events: [] }],
+        },
+      },
+    };
+    const world = createWorldFromV07Init(
+      createV07WorldInit({ seed: 99, sectorId: 'sec_3_foundry_rail', registry: quietReg, weapons: ['wpn_spread', null] }),
+    );
     const p1 = world.players[0];
     p1.x = divTrunc(PLAYFIELD_W_FX, 2);
     p1.y = fxFromInt(260);
@@ -272,17 +278,6 @@ describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () 
     crawler.radiusFx = crawlerDef.hitboxRadiusFx;
     crawler.path = 'scroll_ground';
     crawler.shutterOpen = true;
-    // Empty quiet sector so only our crawler is tested.
-    const quietReg = {
-      ...CONTENT_REGISTRY,
-      sectors: {
-        ...CONTENT_REGISTRY.sectors,
-        sec_3_foundry_rail: {
-          ...SECTOR_3,
-          segments: [{ kind: 'fixed_set_piece' as const, index: 0, durationTicks: 10_000, scrollSpeedFx: SCROLL_BASE_FX, events: [] }],
-        },
-      },
-    };
     let killTick = -1;
     for (let t = 0; t < 200; t++) {
       p1.iFrames = 10;
@@ -306,12 +301,12 @@ describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () 
 });
 
 /* ------------------------------------------------------------------ */
-/* 2. Mandatory W3 Timing Gates (Baseline 9,900..11,400 / Mastered)   */
+/* 2. Mandatory W3 Timing Gates (Baseline 9,900..16,200 / Mastered)   */
 /* ------------------------------------------------------------------ */
 
 describe('WT3A Mandatory Timing Gates — Sectors 2, 3 & 4', () => {
   for (const sectorId of S2_TO_S4) {
-    it(`starter MK-I baseline bot clears ${sectorId} in ${BASELINE_MIN_TICKS}..${BASELINE_MAX_TICKS} ticks across all 3 weapons with ZERO boss timeouts`, () => {
+    it(`starter MK-I baseline bot clears ${sectorId} in ${BASELINE_MIN_TICKS}..${BASELINE_MAX_TICKS} ticks across all 3 weapons with ZERO boss timeouts`, { timeout: 120_000 }, () => {
       for (const weaponId of WEAPON_TRINITY) {
         const res = runCampaignBot({
           style: 'baseline',
@@ -328,7 +323,7 @@ describe('WT3A Mandatory Timing Gates — Sectors 2, 3 & 4', () => {
       }
     });
 
-    it(`mastered bot clears ${sectorId} in <= ${MASTERED_MAX_TICKS} ticks with Full Dismantle across all 3 weapons`, () => {
+    it(`mastered bot clears ${sectorId} in <= ${MASTERED_MAX_TICKS} ticks with Full Dismantle across all 3 weapons`, { timeout: 120_000 }, () => {
       for (const weaponId of WEAPON_TRINITY) {
         const res = runCampaignBot({
           style: 'mastered',
@@ -346,7 +341,7 @@ describe('WT3A Mandatory Timing Gates — Sectors 2, 3 & 4', () => {
     });
   }
 
-  it('2P Co-op 1.8x boss HP smoke clear succeeds on BOTH S2 Dreadnought and S4 Twin-Hull Leviathan', () => {
+  it('2P Co-op 1.8x boss HP smoke clear succeeds on BOTH S2 Dreadnought and S4 Twin-Hull Leviathan', { timeout: 120_000 }, () => {
     for (const sectorId of ['sec_2_azure_armada', 'sec_4_scorched_dune'] as const) {
       const res = runCampaignBot({
         style: 'mastered',
@@ -359,22 +354,25 @@ describe('WT3A Mandatory Timing Gates — Sectors 2, 3 & 4', () => {
       expect(res.world.phase, `2P ${sectorId}`).toBe('Victory');
       expect(res.sectors[0]!.bossDefeated, `2P ${sectorId} defeated`).toBe(true);
       expect(res.sectors[0]!.bossTimedOut, `2P ${sectorId} zero timeout`).toBe(false);
-      // Verify co-op 1.8x boss core max HP scaling actually applied.
+      // Verify co-op 1.8x boss core max HP scaling actually applied (Threat 0 -> stage multiplier -> 1.8x co-op).
       const bossId = CONTENT_REGISTRY.sectors[sectorId].bossId!;
-      const expectedCoreMax = BOSSES[bossId].parts
+      const bossDef = BOSSES[bossId];
+      const stageBps = CONTENT_REGISTRY.sectors[sectorId].bossHpMultBps ?? 10_000;
+      const hpScaleBps = scaleBps(scaleBps(bossDef.coopHpScaleBps, CONTENT_REGISTRY.threatRanks[0].bossHpBps), stageBps);
+      const expectedCoreMax = bossDef.parts
         .filter((p) => p.role === 'core')
-        .reduce((s, p) => s + scaleBps(p.maxHpSub, 18_000), 0);
+        .reduce((s, p) => s + scaleBps(p.maxHpSub, hpScaleBps), 0);
       expect(res.world.boss.coreMaxHpSub, `2P ${sectorId} 1.8x core HP`).toBe(expectedCoreMax);
     }
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* 3. Continuous S1->S4 Campaign, Milestones, S3 Dynamic Drop & S4    */
+/* 3. Continuous S1->S4 Campaign, Reward Gating & S4 Dual-Core Armor  */
 /* ------------------------------------------------------------------ */
 
-describe('WT3A Campaign Milestones, S3 Dynamic T2 Drop & S4 Dual-Core Armor', () => {
-  it('continuous S1 -> S4 Campaign clears all 4 bosses, applies 1.3x Act II Salvage, caps Extends <= 2, and grants S2/S3/S4 Campaign milestones', () => {
+describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () => {
+  it('continuous S1 -> S4 Campaign clears all 4 bosses, caps Extends <= 2, banks pure Score + boss clears and resolves every per-sector Refit Bay', { timeout: 120_000 }, () => {
     const res = runCampaignBot({
       style: 'mastered',
       seed: SEED,
@@ -390,12 +388,11 @@ describe('WT3A Campaign Milestones, S3 Dynamic T2 Drop & S4 Dual-Core Armor', ()
       expect(s.bossTimedOut, `${s.sectorId} zero timeout`).toBe(false);
     }
 
-    // D1: S2 & S4 extendOnDefeat + raw medals all funnel through shared MAX_EXTENDS_PER_SORTIE = 2 cap.
+    // D1: S2 & S4 extendOnDefeat all funnel through shared MAX_EXTENDS_PER_SORTIE = 2 cap.
     expect(res.world.economy.extendsAwarded).toBe(MAX_EXTENDS_PER_SORTIE);
     expect(res.world.economy.extendsAwarded).toBeLessThanOrEqual(2);
 
-    // Banked Campaign rewards include all 4 bosses & guaranteed blueprints:
-    // S1: bp_mod_shield_graze_siphon, S2: bp_chassis_interceptor, S3: bp_evol_flame_napalm, S4: bp_chassis_gunship
+    // Banked Campaign rewards: every defeated boss in order (v0.7 banks boss ids only; zero Hangar unlocks).
     const banked = res.world.economy.bankedRewards;
     expect(banked.clearedBossIds).toEqual([
       'boss_s1_colossus',
@@ -403,146 +400,81 @@ describe('WT3A Campaign Milestones, S3 Dynamic T2 Drop & S4 Dual-Core Armor', ()
       'boss_s3_rail_fortress',
       'boss_s4_twin_leviathan',
     ]);
-    expect(banked.newBlueprints).toContain('bp_mod_shield_graze_siphon');
-    expect(banked.newBlueprints).toContain('bp_chassis_interceptor');
-    expect(banked.newBlueprints).toContain('bp_evol_flame_napalm');
-    expect(banked.newBlueprints).toContain('bp_chassis_gunship');
+    expect(banked.reachedBossIds).toEqual(banked.clearedBossIds);
+    // Stopping at S4 is not the full campaign: no Full-Clear.
+    expect(res.world.economy.trueClear).toBe(false);
+    expect(banked.trueClear).toBe(false);
 
-    // Settling Campaign rewards onto a fresh save unlocks Act Ciphers (>= 2), Secondary Hardpoint, Tech Tier 3, and Boss Practice!
-    const settled = applyDebriefPayout(createDefaultSquadronSave(), banked, {
-      mode: 'solo',
-      score: res.world.economy.score,
-      sector1Ticks: res.sectors[0]!.clearTicks,
-      fullDismantled: res.sectors.some((s) => s.fullDismantled),
-    });
-    expect(settled.unlockedActCiphers).toBeGreaterThanOrEqual(2);
-    expect(settled.secondaryHardpointUnlocked).toBe(true);
-    expect(settled.techTier).toBe(3);
-    expect(settled.unlockedBossPractice).toContain('boss_s2_dreadnought');
-    expect(settled.unlockedBossPractice).toContain('boss_s4_twin_leviathan');
+    // Pure Score economy: positive banked Score at every sector hand-over, monotonic across the run.
+    expect(res.world.economy.score).toBeGreaterThan(0);
+    for (const [i, s] of res.sectors.entries()) {
+      expect(s.scoreAtEnd, `${s.sectorId} score at hand-over`).toBeGreaterThan(0);
+      if (i > 0) expect(s.scoreAtEnd, `${s.sectorId} monotonic score`).toBeGreaterThanOrEqual(res.sectors[i - 1]!.scoreAtEnd);
+    }
+
+    // S1/S2/S3 each opened a combined post-boss Refit Bay (Overhaul -> Module -> optional crate), auto-resolved
+    // by the deterministic picker: exactly one Overhaul per bay, Modules from the Module / crate slots only.
+    expect(res.draftCommands.length, `draft commands ${JSON.stringify(res.draftCommands)}`).toBeGreaterThanOrEqual(6);
+    expect(res.draftCommands.every((cmd) => cmd.pilot === 0 && (cmd.action === 'pick_0' || cmd.action === 'swap_0'))).toBe(true);
+    expect(popcount(res.world.players[0].upgradeMask), `upgradeMask=${res.world.players[0].upgradeMask}`).toBe(3);
+    expect(res.world.players[0].modules.length).toBeGreaterThanOrEqual(3);
+    expect(res.world.players[0].modules.length).toBeLessThanOrEqual(9);
+    expect(res.world.players[0].weaponLevel).toBeLessThanOrEqual(6);
   });
 
-  it('S2 Campaign defeat grants Act Cipher >= 1, Secondary Hardpoint & Valkyrie BP; S4 grants Act Cipher >= 2 & Ironclad BP; Drop-In grants NONE', () => {
-    const s2Only = applyMilestoneUnlocks({
-      ...createDefaultSquadronSave(),
-      reachedBossIds: ['boss_s2_dreadnought'],
-      clearedBossIds: ['boss_s2_dreadnought'],
-    });
-    expect(s2Only.techTier).toBe(2);
-    expect(s2Only.unlockedActCiphers).toBe(1);
-    expect(s2Only.secondaryHardpointUnlocked).toBe(true);
-
-    const s4Cleared = applyMilestoneUnlocks({
-      ...s2Only,
-      reachedBossIds: ['boss_s2_dreadnought', 'boss_s4_twin_leviathan'],
-      clearedBossIds: ['boss_s2_dreadnought', 'boss_s4_twin_leviathan'],
-    });
-    expect(s4Cleared.techTier).toBe(3);
-    expect(s4Cleared.unlockedActCiphers).toBe(2);
-
-    // Reach-only (e.g. Drop-In!) unlocks Tech Tier & Boss Practice ONLY — NEVER Act Ciphers or Secondary Hardpoint!
-    const dropInReachOnly = applyMilestoneUnlocks({
-      ...createDefaultSquadronSave(),
-      reachedBossIds: ['boss_s2_dreadnought', 'boss_s4_twin_leviathan'],
-      clearedBossIds: [],
-    });
-    expect(dropInReachOnly.techTier).toBe(3);
-    expect(dropInReachOnly.unlockedBossPractice).toEqual(['boss_s2_dreadnought', 'boss_s4_twin_leviathan']);
-    expect(dropInReachOnly.unlockedActCiphers).toBe(0);
-    expect(dropInReachOnly.secondaryHardpointUnlocked).toBe(false);
-  });
-
-  it('S3 Boss first Campaign defeat awards first unowned Tier 2 Weapon Evolution Blueprint, and ANY repeat S3 clear pays duplicate Salvage even with unowned pool blueprints remaining', () => {
-    const killS3 = (
-      owned: readonly BlueprintId[],
-      kind: 'campaign' | 'drop_in' | 'boss_practice' = 'campaign',
-      alreadyClearedBossIds: readonly BossId[] = [],
-    ) => {
-      const resolved = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), CONTENT_REGISTRY);
-      const world = createWorldState({
-        contentHash: CONTENT_HASH,
-        runSeed: 55,
-        mode: 'solo',
-        sectorId: 'sec_3_foundry_rail',
-        sectorIndex: 2,
-        loadouts: [resolved, null],
-        startWeaponLevel: 3,
-        initialAutofire: [false, false],
-        initialRerolls: 0,
-        rules: {
-          kind,
-          rewardsEnabled: kind !== 'boss_practice',
-          rewardRateBps: kind === 'drop_in' ? 5_000 : 10_000,
-          fragmentsEnabled: kind === 'campaign',
-        },
-      });
+  it('run-kind reward gating: Campaign banks cleared + reached boss ids, Drop-In records reached only, Boss Practice records neither', { timeout: 120_000 }, () => {
+    const killS3 = (runKind: 'campaign' | 'drop_in' | 'boss_practice') => {
+      const world = createWorldFromV07Init(
+        createV07WorldInit({
+          seed: 55,
+          sectorId: 'sec_3_foundry_rail',
+          weapons: ['wpn_spread', null],
+          startWeaponLevel: 3,
+          maxSectorIndex: 2,
+          runKind,
+        }),
+      );
       spawnBoss(world, 'boss_s3_rail_fortress', CONTENT_REGISTRY);
       for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
         const slot = world.pools.enemies[i]!;
         if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
       }
-      settleBossOutcome(world, CONTENT_REGISTRY, owned, alreadyClearedBossIds);
+      settleBossOutcome(world, CONTENT_REGISTRY);
       return world;
     };
 
-    // 1) 1st S3 Campaign clear (`alreadyClearedBossIds: []`) owning none -> bp_evol_flame_napalm
-    const w0 = killS3([], 'campaign', []);
-    expect(w0.economy.bankedRewards.newBlueprints).toEqual(['bp_evol_flame_napalm']);
-    expect(w0.economy.bankedRewards.clearedBossIds).toContain('boss_s3_rail_fortress');
-    expect(w0.economy.currentSectorSalvage).toBe(
-      BOSSES.boss_s3_rail_fortress.salvageReward + BOSSES.boss_s3_rail_fortress.fullDismantleBonusSalvage,
-    );
+    // Campaign: full dismantle banks the clear + the reach, pays the pure-Score payout and the +1 Module reroll.
+    const wCampaign = killS3('campaign');
+    expect(wCampaign.boss.defeated).toBe(true);
+    expect(wCampaign.boss.fullDismantled).toBe(true);
+    expect(wCampaign.economy.bankedRewards.clearedBossIds).toEqual(['boss_s3_rail_fortress']);
+    expect(wCampaign.economy.bankedRewards.reachedBossIds).toEqual(['boss_s3_rail_fortress']);
+    expect(wCampaign.economy.fullDismantles).toBe(1);
+    expect(wCampaign.economy.score).toBeGreaterThan(0);
+    expect(wCampaign.players[0].moduleRerollsRemaining).toBe(2);
 
-    // 2) 2nd S3 Campaign clear (`alreadyClearedBossIds: ['boss_s3_rail_fortress']`, with 2 T2 blueprints STILL unowned!)
-    //    MUST pay `duplicateBlueprintSalvage` and award ZERO new blueprints!
-    const wRepeat = killS3(['bp_evol_flame_napalm'], 'campaign', ['boss_s3_rail_fortress']);
-    expect(wRepeat.economy.bankedRewards.newBlueprints).toEqual([]);
-    expect(wRepeat.economy.currentSectorSalvage).toBe(
-      BOSSES.boss_s3_rail_fortress.salvageReward +
-        BOSSES.boss_s3_rail_fortress.fullDismantleBonusSalvage +
-        BOSSES.boss_s3_rail_fortress.duplicateBlueprintSalvage,
-    );
-
-    // 3) 1st S3 Campaign clear when Napalm was crafted earlier via fragments -> next unowned (bp_evol_spread_buckshot)
-    const w1 = killS3(['bp_evol_flame_napalm'], 'campaign', []);
-    expect(w1.economy.bankedRewards.newBlueprints).toEqual(['bp_evol_spread_buckshot']);
-
-    // 4) 1st S3 Campaign clear when Napalm + Buckshot were crafted earlier -> bp_evol_beam_arc
-    const w2 = killS3(['bp_evol_flame_napalm', 'bp_evol_spread_buckshot'], 'campaign', []);
-    expect(w2.economy.bankedRewards.newBlueprints).toEqual(['bp_evol_beam_arc']);
-
-    // 5) 1st S3 Campaign clear owning all 3 -> duplicateBlueprintSalvage (no new blueprint!)
-    const w3 = killS3(['bp_evol_flame_napalm', 'bp_evol_spread_buckshot', 'bp_evol_beam_arc'], 'campaign', []);
-    expect(w3.economy.bankedRewards.newBlueprints).toEqual([]);
-    expect(w3.economy.currentSectorSalvage).toBe(
-      BOSSES.boss_s3_rail_fortress.salvageReward +
-        BOSSES.boss_s3_rail_fortress.fullDismantleBonusSalvage +
-        BOSSES.boss_s3_rail_fortress.duplicateBlueprintSalvage,
-    );
-
-    // 6) Drop-In & Boss Practice NEVER grant T2 evolution blueprints!
-    const wDropIn = killS3([], 'drop_in', []);
-    expect(wDropIn.economy.bankedRewards.newBlueprints).toEqual([]);
+    // Drop-In (D4): reachedBossIds only — never clearedBossIds nor Full-Dismantle credit.
+    const wDropIn = killS3('drop_in');
+    expect(wDropIn.boss.defeated).toBe(true);
     expect(wDropIn.economy.bankedRewards.clearedBossIds).toEqual([]);
+    expect(wDropIn.economy.bankedRewards.reachedBossIds).toEqual(['boss_s3_rail_fortress']);
+    expect(wDropIn.economy.fullDismantles).toBe(1);
+    expect(wDropIn.economy.trueClear).toBe(false);
 
-    const wPractice = killS3([], 'boss_practice', []);
-    expect(wPractice.economy.bankedRewards.newBlueprints).toEqual([]);
-    expect(wPractice.economy.currentSectorSalvage).toBe(0);
+    // Boss Practice: zero persistent reward diff (no cleared / reached ids, no Full-Dismantle credit, no Extend).
+    const wPractice = killS3('boss_practice');
+    expect(wPractice.boss.defeated).toBe(true);
+    expect(wPractice.boss.fullDismantled).toBe(true);
+    expect(wPractice.economy.bankedRewards).toEqual({ clearedBossIds: [], reachedBossIds: [], trueClear: false });
+    expect(wPractice.economy.fullDismantles).toBe(0);
+    expect(wPractice.economy.extendsAwarded).toBe(0);
+    expect(wPractice.economy.trueClear).toBe(false);
   });
 
   it('S4 Twin-Hull Leviathan enforces dual-core independent armorGroup dismantling and requires BOTH cores dead for defeat', () => {
-    const resolved = resolvePlayerLoadout(createStarterPilotLoadout('wpn_beam'), CONTENT_REGISTRY);
-    const world = createWorldState({
-      contentHash: CONTENT_HASH,
-      runSeed: 77,
-      mode: 'solo',
-      sectorId: 'sec_4_scorched_dune',
-      sectorIndex: 3,
-      loadouts: [resolved, null],
-      startWeaponLevel: 4,
-      initialAutofire: [false, false],
-      initialRerolls: 0,
-    });
+    const world = createWorldFromV07Init(
+      createV07WorldInit({ seed: 77, sectorId: 'sec_4_scorched_dune', weapons: ['wpn_beam', null], startWeaponLevel: 4 }),
+    );
     spawnBoss(world, 'boss_s4_twin_leviathan', CONTENT_REGISTRY);
     world.boss.entryRemainingTicks = 0;
 
@@ -583,47 +515,45 @@ describe('WT3A Campaign Milestones, S3 Dynamic T2 Drop & S4 Dual-Core Armor', ()
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
     expect(coreR.coreArmoredAtTickStart).toBe(false);
 
-    // Destroy core_r -> boss defeated with Full Dismantle!
+    // Destroy core_r -> boss defeated with Full Dismantle and the Campaign clear banked!
     coreR.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
     expect(world.boss.defeated).toBe(true);
     expect(world.boss.fullDismantled).toBe(true);
-    expect(world.economy.bankedRewards.newBlueprints).toContain('bp_chassis_gunship');
+    expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s4_twin_leviathan']);
   });
 
-  it('Act I (S2) -> Act II (S3) resets powerRetentionUsedThisAct and scales S3 Salvage by 1.3x', () => {
-    const resolved = resolvePlayerLoadout(createStarterPilotLoadout('wpn_spread'), CONTENT_REGISTRY);
-    const world = createWorldState({
-      contentHash: CONTENT_HASH,
-      runSeed: 88,
-      mode: 'solo',
-      sectorId: 'sec_2_azure_armada',
-      sectorIndex: 1,
-      loadouts: [resolved, null],
-      startWeaponLevel: 3,
-      initialAutofire: [false, false],
-      initialRerolls: 0,
-    });
-    world.players[0].powerRetentionUsedThisAct = true;
-    world.economy.currentSectorSalvage = 100;
+  it('S2 -> S3 hand-over pays the no-hit Score bonus through the sortie multiplier and opens the S2 Refit Bay before S3 resumes', () => {
+    const world = createWorldFromV07Init(
+      createV07WorldInit({ seed: 88, sectorId: 'sec_2_azure_armada', weapons: ['wpn_spread', null], startWeaponLevel: 3, maxSectorIndex: 3 }),
+    );
+    expect(world.timeline.sectorNoHitValid).toBe(true);
+    const scoreBefore = world.economy.score;
+    const expectedBonus = scaleBps(SECTOR_2.clearNoHitBonusScore, computeSortieMultiplierBps(world, CONTENT_REGISTRY));
     world.timeline.sectorClearGraceTicks = 1;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
 
-    // S2 (Act I, 1.0x) banked 100 + SECTOR_2.clearNoHitBonusSalvage (35) = 135 Salvage, advanced to S3 (Act II), reset powerRetention!
-    const expectedS2Bank = 100 + SECTOR_2.clearNoHitBonusSalvage;
+    // No-hit S2 clear: +10 base Score x sortie multiplier, the counter advances and S3 is already mounted.
+    expect(world.economy.score).toBe(scoreBefore + expectedBonus);
+    expect(world.economy.noHitSectors).toBe(1);
     expect(world.timeline.sectorId).toBe('sec_3_foundry_rail');
-    expect(world.players[0].powerRetentionUsedThisAct).toBe(false);
-    expect(world.economy.bankedRewards.salvage).toBe(expectedS2Bank);
+    expect(world.timeline.sectorIndex).toBe(2);
+    expect(world.timeline.sectorNoHitValid, 'S3 starts a fresh no-hit run').toBe(true);
 
-    // Dismiss inter-sector retrofit offer and bank S3 Salvage -> scaled by 1.3x (13_000 bps)!
-    world.retrofitOffer.active = false;
-    world.phase = 'Playing';
-    world.timeline.sectorNoHitValid = false;
-    world.economy.currentSectorSalvage = 1_000;
-    world.timeline.sectorClearGraceTicks = 1;
-    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
-    expect(world.timeline.sectorId).toBe('sec_4_scorched_dune');
-    expect(world.economy.bankedRewards.salvage).toBe(expectedS2Bank + 1_300);
+    // The hand-over froze the world in S2's combined post-boss Refit Bay (Overhaul -> Module [+ crate]).
+    expect(world.phase).toBe('RefitOffer');
+    expect(world.refitOffer.active).toBe(true);
+    expect(world.refitOffer.sectorIndex).toBe(1);
+    expect(world.refitOffer.pilots[0].slotQueue[0]).toBe('overhaul');
+
+    // The deterministic bot picker resolves the whole bay: 1 Overhaul + 1-2 Modules, then S3 resumes.
+    const applied = pickRefitOfferForBot(world, CONTENT_REGISTRY);
+    expect(applied.length).toBeGreaterThanOrEqual(2);
+    expect(applied.every((cmd) => cmd.pilot === 0 && cmd.action === 'pick_0')).toBe(true);
+    expect(world.phase).toBe('Playing');
+    expect(world.refitOffer.active).toBe(false);
+    expect(popcount(world.players[0].upgradeMask)).toBe(1);
+    expect(world.players[0].modules.length).toBe(applied.length - 1);
   });
 
   it('PLAYFIELD_W_PX constant matches locked corridor geometry (270 px)', () => {

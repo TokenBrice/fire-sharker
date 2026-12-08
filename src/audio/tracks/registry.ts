@@ -6,7 +6,7 @@
  * sector themes (`bgm_sector1..4`), the shared Act climax boss theme (`bgm_boss_act`),
  * the Act III pair (`bgm_sector5` / `bgm_sector6`), the final boss concerto
  * (`bgm_boss_otakebi`), the title march (`bgm_title`) and the one-shot stingers
- * (`bgm_victory` / `bgm_gameover`, both chaining into `bgm_hangar`).
+ * (`bgm_victory` / `bgm_gameover`, both chaining into `bgm_debrief`).
  *
  * Pure data module (`AUDIO_WORKLET_PURE` compliant: zero DOM globals).
  */
@@ -21,7 +21,7 @@ import {
   BGM_CLASSIC_S5,
   BGM_CLASSIC_VICTORY,
 } from './classic';
-import { BGM_HANGAR } from './hangar';
+import { BGM_DEBRIEF } from './debrief';
 import { BGM_BOSS1, BGM_SECTOR1 } from './sector1';
 import { BGM_SECTOR2 } from './sector2';
 import { BGM_SECTOR3 } from './sector3';
@@ -33,7 +33,7 @@ import { BGM_GAMEOVER, BGM_TITLE, BGM_VICTORY } from './ui';
 /** Core Fire Sharker 13-track YM2612 FM-rock OST. */
 export const CORE_TRACK_IDS: readonly TrackId[] = [
   'bgm_title',
-  'bgm_hangar',
+  'bgm_debrief',
   'bgm_sector1',
   'bgm_sector2',
   'bgm_sector3',
@@ -80,7 +80,7 @@ const BOSS_TRACK_MAP: Readonly<Record<string, TrackId>> = {
 
 export const TRACK_REGISTRY: Readonly<Record<TrackId, FmTrackDef>> = Object.freeze({
   bgm_title: BGM_TITLE,
-  bgm_hangar: BGM_HANGAR,
+  bgm_debrief: BGM_DEBRIEF,
   bgm_sector1: BGM_SECTOR1,
   bgm_sector2: BGM_SECTOR2,
   bgm_sector3: BGM_SECTOR3,

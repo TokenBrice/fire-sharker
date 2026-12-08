@@ -27,7 +27,7 @@ export const BOSS_C7_BOMBER_TRIO: BossDef = classicBoss({
   // Graceful high-altitude patrol: narrow sway so the 3-plane formation stays inside the playfield.
   motion: { kind: 'patrol_sine', amplitudeFx: 8_192, periodTicks: 720, verticalAmpFx: 3_072 },
   hoverYPx: 100,
-  salvageReward: 20,
+  scoreReward: 20,
   hullHalfWPx: 68,
   hullHalfHPx: 34,
   parts: [

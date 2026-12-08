@@ -276,15 +276,13 @@ async function captureInGame() {
       }
       const assist = () =>
         page.evaluate(() => {
-          const w = window.__fireSharkerDebug.getWorldState();
+          const w = window.__FIRE_SHARKER__.getWorldState();
           if (w) w.players[0].iFrames = 100000;
-          if (document.querySelector('[data-testid="retrofit-picker"]')) {
-            window.__fireSharkerDebug.dispatchTestKey('Enter', true);
-            window.__fireSharkerDebug.dispatchTestKey('Enter', false);
-          }
+          // v0.7 Refit Bay: the `RefitOffer` phase pauses the sim until the pilot picks.
+          if (w && w.phase === 'RefitOffer' && w.refitOffer?.active) window.__FIRE_SHARKER__.dispatchDraftAction(0, 'pick_0');
           return w?.tick ?? 0;
         });
-      const worldTick = () => page.evaluate(() => window.__fireSharkerDebug.getWorldState()?.tick ?? 0);
+      const worldTick = () => page.evaluate(() => window.__FIRE_SHARKER__.getWorldState()?.tick ?? 0);
       async function tickTo(target) {
         for (let g = 0; g < 4000; g++) {
           const left = target - (await assist());
@@ -294,15 +292,14 @@ async function captureInGame() {
         throw new Error(`tick ${target} not reached`);
       }
 
-      await until(() => Boolean(window.__fireSharkerDebug));
+      await until(() => Boolean(window.__FIRE_SHARKER__));
 
       // Helper to launch Stage 2 at a scroll position with Lv4 spread
       async function launchAt(scrollPx, runupTicks) {
         await page.evaluate(() =>
-          window.__fireSharkerDebug.startDirectCombat({
+          window.__FIRE_SHARKER__.startDirectCombat({
             mode: 'solo',
-            airframeId: 'chassis_balanced',
-            weapon: 'wpn_spread',
+            weapon: 'wpn_spread', // v0.7: the plane is the weapon (FS-2 Cyan Shrike); no airframeId
             startWeaponLevel: 4,
             sectorId: 'classic_s2',
             segmentIndex: 0,
@@ -311,13 +308,13 @@ async function captureInGame() {
           }),
         );
         await until(() => {
-          const s = window.__fireSharkerDebug.getSnapshot();
+          const s = window.__FIRE_SHARKER__.getSnapshot();
           return s && s.screen === 'combat' && s.sectorId === 'classic_s2' && s.tick > 5 && Boolean(document.querySelector('[data-testid="playfield-mount"] canvas'));
         });
         if (scrollPx > 0) {
           await tickTo((await worldTick()) + 140);
           await page.evaluate((px) => {
-            const t = window.__fireSharkerDebug.getWorldState().timeline;
+            const t = window.__FIRE_SHARKER__.getWorldState().timeline;
             t.segmentScrollPxFx += px * 256;
             t.totalScrollPxFx += px * 256;
           }, scrollPx);
@@ -330,7 +327,7 @@ async function captureInGame() {
       // Spawn real ground targets in front of the player's spread fire so the REAL sim emits enemy_destroyed
       // (creating authentic opaque craters, burning wrecks, rising pixel smoke, and a heavy kill mid-explosion + shockwave + debris!).
       await page.evaluate(() => {
-        const w = window.__fireSharkerDebug.getWorldState();
+        const w = window.__FIRE_SHARKER__.getWorldState();
         w.players[0].x = 128 * 256;
         w.players[0].y = 292 * 256;
         w.players[0].prevX = 128 * 256;
@@ -373,7 +370,7 @@ async function captureInGame() {
       // Now place ONE heavy tank right in front of the player's nose to trigger a fresh HEAVY KILL mid-explosion
       // (72×72 fireball + 10-tick ground shockwave + 5 tumbling debris shards) + 2 damaged enemies (<50% & <25% HP)!
       await page.evaluate(() => {
-        const w = window.__fireSharkerDebug.getWorldState();
+        const w = window.__FIRE_SHARKER__.getWorldState();
         w.players[0].x = 128 * 256;
         w.players[0].y = 296 * 256;
         w.players[0].prevX = 128 * 256;
@@ -434,7 +431,7 @@ async function captureInGame() {
       // Advance 6 ticks so the spread shot hits and detonates the heavy tank right into peak explosion + shockwave + flying debris!
       await tickTo((await worldTick()) + 6);
       await page.evaluate(() => {
-        const w = window.__fireSharkerDebug.getWorldState();
+        const w = window.__FIRE_SHARKER__.getWorldState();
         w.players[0].iFrames = 0;
       });
       await page.clock.runFor(16);
@@ -444,7 +441,7 @@ async function captureInGame() {
       // ── Scene 2: Stage 2 Sea & Coast Combat (spread shots over sea, water splashes, oil slicks + floating debris) ──
       await launchAt(1460, 120);
       await page.evaluate(() => {
-        const w = window.__fireSharkerDebug.getWorldState();
+        const w = window.__FIRE_SHARKER__.getWorldState();
         w.players[0].x = 122 * 256;
         w.players[0].y = 294 * 256;
         w.players[0].prevX = 122 * 256;
@@ -481,7 +478,7 @@ async function captureInGame() {
       });
       await tickTo((await worldTick()) + 28);
       await page.evaluate(() => {
-        const w = window.__fireSharkerDebug.getWorldState();
+        const w = window.__FIRE_SHARKER__.getWorldState();
         w.players[0].iFrames = 0;
         // Spawn a fresh heavy gunboat right in the spread lane for mid-explosion water geyser + shockwave + splash!
         for (const en of w.pools.enemies) {
@@ -509,7 +506,7 @@ async function captureInGame() {
       });
       await tickTo((await worldTick()) + 6);
       await page.evaluate(() => {
-        const w = window.__fireSharkerDebug.getWorldState();
+        const w = window.__FIRE_SHARKER__.getWorldState();
         w.players[0].iFrames = 0;
       });
       await page.clock.runFor(16);

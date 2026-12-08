@@ -142,7 +142,7 @@ describe('resolveLinearNext / repeat / key map', () => {
 });
 
 describe('DualCursorState reducer', () => {
-  /** Retrofit picker: 3 cards in a row. */
+  /** Refit Bay: 3 cards in a row. */
   const row: NavRect[] = [0, 1, 2].map((i) => ({ x: i * 120, y: 0, w: 100, h: 140 }));
 
   it('starts P1 on the first card and P2 on the last', () => {
@@ -212,7 +212,7 @@ describe('DualCursorState reducer', () => {
     });
     expect(s.p1.choice).toBe(0);
     expect(s.p2.confirmed).toBe(false);
-    // non-exclusive allows both pilots the same retrofit
+    // non-exclusive allows both pilots the same card
     let t = createDualCursorState({ itemCount: 3 });
     t = dualCursorReducer(t, { type: 'setIndex', player: 'p2', index: 0 });
     t = dualCursorReducer(t, { type: 'batch', actions: [{ type: 'confirm', player: 'p1' }, { type: 'confirm', player: 'p2' }] });
