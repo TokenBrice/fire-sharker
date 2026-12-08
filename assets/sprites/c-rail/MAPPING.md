@@ -26,7 +26,7 @@ which overlap by layout (sim data, not fixable in the art).
 | enemy_rail_cannon_car | enemy_rail_cannon_car, enemy_rail_cannon_turret | `v8l_rail_cannon_car`, set `v8l_rail_cannon_mount` ×16, `v8l_rail_cannon_car_wreck` (enemy) | ~35x59 | 40x64 @20,32; 62² @31,31 |
 | (shared rail husk) | husk_rail_car | `v8l_rail_car_husk` | ~29x53 | 34x58 @17,29 |
 | enemy_citadel_rail_drone (air) | enemy_citadel_rail_drone | `v8l_citadel_rail_drone`, rotor loop `v8l_citadel_rail_drone_r0..r2` (rig `pulse`) (L3, no wreck: air enemies leave no husk) | ~31x32 | 32x36 @16,16 |
-| enemy_heavy_crawler | enemy_heavy_crawler, enemy_heavy_crawler_turret, husk_heavy_crawler | set `v8l_heavy_crawler_hull` ×16, set `v8l_heavy_crawler_turret` ×16, `v8l_heavy_crawler_wreck` | ~47x51 | 68² @34,34; 44² @22,22; 50x58 @25,29 |
+| enemy_heavy_crawler | enemy_heavy_crawler, enemy_heavy_crawler_turret, husk_heavy_crawler | set `v8l_heavy_crawler_hull` ×16, set `v8l_heavy_crawler_turret` ×16, `v8l_heavy_crawler_wreck` | ~39x45 | 64² @32,32; 50² @25,25; 50x54 @25,27 |
 | enemy_supply_convoy_truck | enemy_supply_convoy, husk_convoy | set `v8l_supply_truck` ×16, `v8l_supply_truck_wreck` | ~27x47 | 56² @28,28; 30x50 @15,25 |
 
 `husk_heavy_crawler` is also the legacy husk of `enemy_slag_minelayer`; aliasing it keeps today's behaviour.
@@ -44,3 +44,17 @@ which overlap by layout (sim data, not fixable in the art).
 `enemy_classic_heavy_tank` is no longer in this pack: the Stage 1 boss pack `c1-boss` owns it (q1 removed the
 superseded sprites). q1 also re-coloured the crawler's turret dome steel (it vanished into the rust hull) and reworked
 the rail drone light-on-dark (ivory shell, oxide spine, pale ducted rotors) for the dark citadel decks.
+
+## Wave 4 task f2 (independent review `wave3/n1`, verified in game with `?v8art=1`; evidence `agents/graphics-review/wave4/f2/`)
+
+- Heavy crawler redesigned so it no longer clones `s2-ground:heavy_landship`: waisted gunmetal body on four separate
+  corner track pods with red-oxide guards, stepped roof with dark hatches and vents, solid yellow bumper blocks on a
+  dark buffer bar, single long-barrel red-oxide wedge turret. Opaque ~39x45 (was 47x51); frames 64² @32,32 (hull),
+  50² @25,25 (turret), 50x54 @25,27 (wreck, front-right pod thrown). Anchors are still the hull centre / turret pivot;
+  the turret ring (0, −1) and the 16-frame sets are unchanged.
+- Locomotive: one continuous upper-left boiler highlight; the smoke stack has a lit 2 px lip round a small mouth.
+- Flak car: barrels 2 px longer in lit steel with pale flash hiders; the rear end is a low planked deck with two
+  pale steel lockers (tells it from the oxide-hulled cannon car at 1x).
+- Cannon car: the yellow sight block that wandered round the roof corner is now a centred steel hatch; barrel 1 px
+  thicker to the muzzle.
+- Supply truck: dark-brown tie-down rails along the canvas skirts and a roof rack with spare wheel on the cab.

@@ -16,6 +16,8 @@ function magazine(): Mesh {
   // ridge vent and corrugation ribs
   for (let y = -12; y < 10; y += 8) m.push(...lathe([[y, 8.9], [y + 1.2, 8.9]], 12, { ...M('crane_oxide', 1), cx: -4, cz: 0, halfTop: true }));
   m.push(...box(-5.5, -10, -2.5, -6, 8.5, 9.8, M('crane_gunmetal', 1)));
+  // f2: crisp upper-left specular stripe along the roof curve
+  m.push(...box(-9.6, -14.5, -8.4, 10.5, 6.2, 7.05, M('crane_oxide', 2)));
   // gable end wall with a hazard-striped door
   m.push(...box(-12.5, 10.5, 4.5, 12.5, 0, 7.5, { ...CON, bias: 1 }));
   m.push(...hazard(-10, 12.5, 2, 14.5, 0, 7.8, 2));
@@ -63,5 +65,13 @@ export function bombDepotWreck(): { mesh: Mesh; decals: Decal[] } {
   const apron = burnt(box(-19, 12.5, 6, 19, 0, 0.8, M('concrete', -1)), ['concrete'], 1);
   const decals: Decal[] = [scorch([-4, -2, 1], 'dark_metal', 4), fire([-4, -4, 2], true), fire([-7, 6, 2], true), fire([13, 10, 1])];
   const floor = box(-14, -16, 6, 12.5, 0, 0.6, M('dark_metal', 0));
-  return { mesh: [...floor, ...apron, ...walls, ...roof, ...scatter], decals };
+  // f2: charred, buckled roof ribs still standing over the cradle, and rubble chunks on its floor
+  const ribs: Mesh = [];
+  for (const [y, sag] of [[-12, 1], [-4, 0.6], [4, 0.8]] as const) {
+    ribs.push(...lathe([[y, 7.6 * sag + 1], [y + 1.3, 7.6 * sag + 1]], 10, { ...M('dark_metal', 1), cx: -4, cz: 0, halfTop: true }));
+  }
+  for (const [x, y, s] of [[-9, -9, 2.2], [-1, 2, 1.8], [-6, 7, 1.6], [0, -12, 1.4]] as const) {
+    ribs.push(...box(x - s, y - s, x + s, y + s * 0.8, 0.6, 0.6 + s, M('concrete', -1)));
+  }
+  return { mesh: [...floor, ...apron, ...walls, ...roof, ...ribs, ...scatter], decals };
 }

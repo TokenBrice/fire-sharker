@@ -14,7 +14,13 @@ const PLINTH: P2[] = [[-11, -15], [11, -15], [15, -11], [15, 11], [11, 15], [-11
 
 export function gridBase(): Mesh {
   const m: Mesh = [];
+  // f2: dark gunmetal kerb skirt so the pale plinth keeps an edge on snow / pale concrete
+  m.push(...prism(PLINTH.map(([x, y]): P2 => [x * 1.1, y * 1.1]), 0, 1.4, { ...GUN, bias: 0, topScale: 0.95 }));
   m.push(...prism(PLINTH, 0, 5, { ...CON, bias: 1, topScale: [0.88, 0.88] }));
+  // f2: four recessed dark deck panels between the pylons (reads as machinery deck, not a blank pad)
+  for (const [x0, y0, x1, y1] of [[-8, -12.5, 8, -10], [-8, 10, 8, 12.5], [-12.5, -8, -10, 8], [10, -8, 12.5, 8]] as const) {
+    m.push(...box(x0, y0, x1, y1, 4.4, 5.05, M('crane_gunmetal', 0)));
+  }
   m.push(...prism(ngon(0, 0, 9, 9, 12), 5, 5.4, M('dark_metal', -1)));
   // corner pylons: dark blocks with yellow caps
   for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
@@ -30,15 +36,15 @@ export function gridBase(): Mesh {
 
 export function gridGun(): Mesh {
   const m: Mesh = [];
-  m.push(...cylinder(0, 0, 7.5, 5, 6.5, GUN, 16));
-  m.push(...prism(ngon(0, -0.5, 6.5, 6.5, 14), 6.5, 10, { ...OXIDE, bias: 1, topScale: 0.6 }));
-  m.push(...box(-1.5, -4, 1.5, -2, 10, 11, M('dark_metal', 1)));
-  for (const x of [-2.5, 2.5]) {
-    m.push(...lathe([[4, 1.1], [11, 1.1]], 8, { ...M('dark_metal', 1), cx: x, cz: 8 }));
-    m.push(...lathe([[11, 1.4], [12.5, 1.4]], 8, { ...M('steel', 1), cx: x, cz: 8 }));
+  // f2: bigger dome on a gunmetal collar; thick steel twin barrels (lit tops survive every 1x direction)
+  m.push(...cylinder(0, 0, 8.5, 5, 6.5, GUN, 16));
+  m.push(...prism(ngon(0, -0.5, 7.5, 7.5, 16), 6.5, 11, { ...OXIDE, bias: 1, topScale: 0.62 }));
+  for (const x of [-3, 3]) {
+    m.push(...lathe([[6, 1.5], [14.5, 1.5]], 8, { ...M('steel', 0), cx: x, cz: 8.5 }));
   }
   return m;
 }
+
 
 export const GRID_BASE_SPEC: RenderSpec = { w: 42, h: 42, ax: 21, ay: 20, coverage: 7, contrast: 'punchy', maxColours: 16 };
 export const GRID_GUN_SPEC: RenderSpec = { w: 30, h: 30, ax: 15, ay: 15, coverage: 7, contrast: 'punchy', maxColours: 16 };

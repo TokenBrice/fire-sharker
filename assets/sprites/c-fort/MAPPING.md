@@ -24,7 +24,7 @@ and mapping in `units/c/fortRoster.ts`, shared helpers in `units/c/fortParts.ts`
 | enemy_coastal_battery | enemy_coastal_battery, enemy_coastal_battery_gun, husk_coastal_battery | `v8l_coastal_battery_base`, set `v8l_coastal_battery_gun` ×16, `v8l_coastal_battery_wreck` | ~43x45; gun ~19x35 | 46x48 @23,24; 54² @27,27 |
 | enemy_citadel_flak_turret | enemy_citadel_flak_turret, enemy_citadel_flak_turret_gun, husk_citadel_flak | `v8l_citadel_flak_base`, set `v8l_citadel_flak_gun` ×16, `v8l_citadel_flak_wreck` | ~35x36; gun ~19x26 | 40² @20,20; 38² @19,19 |
 | enemy_turret_grid_node | enemy_turret_grid_node, enemy_turret_grid_node_gun, husk_turret_grid | `v8l_grid_node_base`, set `v8l_grid_node_gun` ×16, `v8l_grid_node_wreck` | ~39x35; gun ~15x21 | 42² @21,20; 30² @15,15 |
-| enemy_radar_spire | enemy_radar_spire, husk_radar_spire | `v8l_radar_spire`, sweep loop `v8l_radar_spire_a0..a7` (rig `pulse`), `v8l_radar_spire_wreck` | ~35x50 | 56x64 @27,38 |
+| enemy_radar_spire | enemy_radar_spire, husk_radar_spire | `v8l_radar_spire`, sweep loop `v8l_radar_spire_a0..a7` (rig `pulse`), `v8l_radar_spire_wreck` | ~37x54 | 60x68 @29,42 |
 | enemy_bomb_depot | enemy_bomb_depot, husk_depot (shared) | `v8l_bomb_depot`, `v8l_bomb_depot_wreck` (enemy) | ~41x39 | 46x46 @22,21 |
 | enemy_destructible_bridge | enemy_destructible_bridge, husk_destructible_bridge | `v8l_bridge`, `v8l_bridge_wreck` (broken span) | ~51x65 | 56x70 @27,34 |
 
@@ -42,3 +42,17 @@ Notes:
 
 Contact-shadow offsets: shutter bunker and bomb depot (7, 8); coastal battery (5, 6); flak turret, grid node and
 bridge (4, 5); radar spire (6, 7) plus its antenna `pulse` loop (base `v8l_radar_spire_a`, 8 frames, every 8 ticks).
+
+## Wave 4 task f2 (independent review `wave3/n1`, verified in game with `?v8art=1`; evidence `agents/graphics-review/wave4/f2/`)
+
+- Grid node: gun rebuilt (bigger oxide dome on a gunmetal collar, thick steel twin barrels without cradles or dark
+  muzzle rings): straight, separated barrels in all 16 frames (the d13–d15 L-hooks are gone). Base: dark gunmetal
+  kerb skirt and four recessed gunmetal deck panels.
+- Radar spire: darker recessed pad floor inside a raised gunmetal kerb (plus a dark footing ring and yellow range
+  markers); bedspring reflector ~30 % larger. The frame grew to 60x68 @29,42 (anchor is still the plinth centre) so
+  the bigger antenna is not clipped in any of the 8 sweep poses. Wreck: the fallen reflector is broken into ribs.
+- Shutter bunker: 1 px dark gunmetal footing bezel; open-state barrels lit steel.
+- Coastal battery: darker outer skirt ring below the pale crown; thicker gunmetal barrel and neck.
+- Citadel flak: barrel pairs 1 px further apart; the wreck's oxide collar is breached in three places.
+- Bomb depot: upper-left specular stripe on the roof curve; the wreck keeps charred buckled roof ribs and rubble.
+- Bridge: already rebuilt by q1 (asphalt deck, dashed centre line, plate girders) — no change.

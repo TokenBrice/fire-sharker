@@ -11,10 +11,12 @@ const CON = M('concrete');
 const GUN = M('crane_gunmetal');
 const OXIDE = M('crane_oxide');
 
-export function coastalBase(): Mesh {
+export function coastalBase(skirt = true): Mesh {
   const m: Mesh = [];
   // parapet ring with chamfered crown
   m.push(...ringWall(ngon(0, 1, 21, 20, 16, Math.PI / 16), 6, 0, 6, { ...CON, bias: 1 }));
+  // f2: darker outer skirt one step below the crown (the pale ring bled into snow / concrete)
+  if (skirt) m.push(...ringWall(ngon(0, 1, 22.4, 21.4, 16, Math.PI / 16), 1.8, 0, 3.2, { ...CON, bias: -1 }));
   // well floor and the turntable race
   m.push(...prism(ngon(0, 1, 15.5, 14.5, 16, Math.PI / 16), 0, 0.8, M('dark_metal', -1)));
   m.push(...cylinder(0, 0, 11, 0.8, 2.2, M('crane_gunmetal', -1), 18));
@@ -37,8 +39,9 @@ export function coastalGun(): Mesh {
   m.push(...box(-8.6, -9, 8.6, -7.5, 2, 7.6, { ...OXIDE, bias: 0 }));
   // long barrel with mantlet and muzzle brake
   m.push(...box(-3, 4, 3, 8, 3, 7, { ...GUN, bias: 1, topScale: [0.8, 0.8] }));
-  m.push(...lathe([[7, 1.6], [16, 1.4], [22, 1.3]], 10, { ...M('dark_metal'), cz: 5.5 }));
-  m.push(...lathe([[22, 1.9], [24.5, 1.9]], 10, { ...M('steel'), cz: 5.5 }));
+  // f2: thicker barrel and neck (no 1 px diagonal jaggies before the muzzle brake), lit gunmetal top
+  m.push(...lathe([[7, 2], [16, 1.85], [21.5, 1.8]], 10, { ...M('crane_gunmetal', 1), cz: 5.5 }));
+  m.push(...lathe([[21.5, 2.2], [24.5, 2.2]], 10, { ...M('steel'), cz: 5.5 }));
   return m;
 }
 
@@ -46,7 +49,7 @@ export const COASTAL_BASE_SPEC: RenderSpec = { w: 46, h: 48, ax: 23, ay: 24, cov
 export const COASTAL_GUN_SPEC: RenderSpec = { w: 54, h: 54, ax: 27, ay: 27, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function coastalWreck(): { mesh: Mesh; decals: Decal[] } {
-  const base = burnt(coastalBase(), ['concrete'], 4, (t) => t.p[0][0] > 8 && t.p[0][1] > 4 && t.p[0][2] > 3);
+  const base = burnt(coastalBase(false), ['concrete'], 4, (t) => t.p[0][0] > 8 && t.p[0][1] > 4 && t.p[0][2] > 3);
   // gun house knocked off its race, barrel snapped and lying askew
   const gun = burnt(coastalGun().filter((t) => t.p[0][1] < 14), [], 3).map((t) => ({
     ...t,

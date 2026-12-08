@@ -15,12 +15,14 @@ const PIT = ngon(0, 0, 16, 16, 8, Math.PI / 8);
 export function aaBase(): Mesh {
   const m: Mesh = [];
   // outer concrete wall with a chamfered crown, dark pit floor
+  // f2 (wave 4): dark earth footing round the pit (pale wall on bright desert sand)
+  m.push(...prism(ngon(0, 0, 18.2, 18.2, 8, Math.PI / 8), 0, 0.8, M('teak', -1)));
   m.push(...ringWall(PIT, 4.5, 0, 5, { ...CON, bias: 1 }));
   m.push(...prism(ngon(0, 0, 12.5, 12.5, 8, Math.PI / 8), 0, 0.6, M('concrete', -1)));
   // sandbag crown: lumpy segments on the wall top
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
-    m.push(...cylinder(Math.cos(a) * 14, Math.sin(a) * 14, 2, 5, 6.4, SAND, 8, 1.6));
+    m.push(...cylinder(Math.cos(a) * 14, Math.sin(a) * 14, 2, 5, 6.4, { ...SAND, bias: -1 }, 8, 1.6));
   }
   // ammo lockers inside the pit and a ladder gap at the rear
   m.push(...box(-10, -6, -7, 0, 0.6, 3.2, M('olive')));

@@ -203,7 +203,7 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_gunboat: {
     turret: 'v8_gunboat_turret',
     turretRings: [[0, 9]],
-    wakeY: -22,
+    wakeY: -25, // f2: 3 px aft so the stern wake starts behind the transom (was -22)
     bowWakeY: 21,
     wakeScale: 0.95,
     shadow: SHIP_SHADOW,
@@ -211,7 +211,7 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   },
   enemy_destroyer: {
     turretRings: [[0, 29], [0, -33]],
-    wakeY: -47,
+    wakeY: -50, // f2: 3 px aft so the stern wake starts behind the transom (was -47)
     bowWakeY: 46,
     wakeScale: 1.25,
     shadow: SHIP_SHADOW,

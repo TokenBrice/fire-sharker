@@ -23,6 +23,12 @@ export function supplyTruck(): Mesh {
   m.push(...box(-10.5, -23, 10.5, 4.5, 3, 5, M('crane_gunmetal', 1)));
   m.push(...lathe([[-22.5, 9.6], [3.8, 9.6]], 12, { ...TILT, cz: 5, rz: 0.8, halfTop: true }));
   for (const y of [-17, -10, -3]) m.push(...lathe([[y, 9.9], [y + 1.1, 9.9]], 12, { ...M('crane_gunmetal', 0), cz: 5, rz: 0.8, halfTop: true }));
+  // f2: dark-brown tie-down rails along both canvas skirts (the lit canvas edge merged into sand) and a roof rack
+  // with a spare wheel on the cab (separates it from the Stage 2 convoy truck)
+  for (const s of [-1, 1]) m.push(...box(s * 10.2 - 0.8, -22.5, s * 10.2 + 0.8, 3.8, 4.5, 6.2, M('teak', 0)));
+  m.push(...box(-7.5, 5.8, 7.5, 6.6, 12, 12.6, DARK));
+  m.push(...box(-7.5, 10.4, 7.5, 11.2, 12, 12.6, DARK));
+  m.push(...lathe([[-3, 0.1], [-2, 2.6], [2, 2.6], [3, 0.1]], 12, { ...M('dark_metal', 1), cx: 3.5, cz: 12.6, rz: 0.5 }).map((t) => ({ ...t, p: t.p.map((p) => [p[0], p[1] + 8.5, p[2]]) as typeof t.p })));
   // jerry cans and spare wheel on the cab back
   m.push(...box(3.5, 3.5, 8, 5, 6, 9.5, M('livery_ochre', 1)));
   m.push(...box(-8, 3.5, -3.5, 5, 6, 9.5, DARK));

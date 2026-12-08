@@ -19,6 +19,8 @@ const ROOF: P2[] = [[-12, -14], [12, -14], [15, -11], [15, 2], [-15, 2], [-15, -
 /** `open` 0 = closed, 0.5 = half, 1 = open (guns showing). */
 export function shutterBunker(open: number): Mesh {
   const m: Mesh = [];
+  // f2: 1 px dark gunmetal footing bezel round the casemate, so the pale lit rim keeps an edge on sand / concrete / snow
+  m.push(...prism([[-17, -19.2], [17, -19.2], [21.2, -15], [21.2, 15], [17, 19.2], [-17, 19.2], [-21.2, 15], [-21.2, -15]], 0, 1.6, { ...M('crane_gunmetal', 0), topScale: 0.97 }));
   // sloped concrete walls and a raised roof slab (bright cap, dark creases)
   m.push(...prism(REAR, 0, 7, { ...CON, topScale: [0.92, 0.94], topShift: [0, 0.6] }));
   m.push(...prism(CHEEK_L, 0, 7, { ...CON, topScale: [0.8, 0.94] }));
@@ -37,7 +39,8 @@ export function shutterBunker(open: number): Mesh {
   const guns = open > 0.25 ? [-8, 0, 8] : [];
   for (const x of guns) {
     m.push(...box(x - 2, 5, x + 2, 8, 3, 5.2, M('crane_gunmetal', 0)));
-    if (open > 0.75) m.push(...lathe([[7, 1.1], [17, 1.1], [17, 1.5], [19, 1.5]], 8, { ...DARK, cx: x, cz: 4.5 }));
+    // f2: lit steel barrels (were dark_metal: the open muzzles did not read at 1x)
+    if (open > 0.75) m.push(...lathe([[7, 1.3], [17, 1.3], [17, 1.6], [19, 1.6]], 8, { ...M('steel', 1), cx: x, cz: 4.5 }));
   }
   // red-oxide roller shutter: slats from the slit top down to its cover line
   const bottom = 15 - open * 9;

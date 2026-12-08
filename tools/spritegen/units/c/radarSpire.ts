@@ -18,12 +18,16 @@ export const RADAR_SWEEP_FRAMES = 8;
 function pad(): Mesh {
   const m: Mesh = [];
   const oct = ngon(0, 0, 18, 18, 8, Math.PI / 8);
-  m.push(...prism(oct, 0, 1.6, { ...CON, bias: 2 }));
-  m.push(...ringWall(oct, 1.8, 0, 2.6, M('dark_metal', 0)));
+  // f2 (wave 4): darker recessed floor inside a raised gunmetal kerb, so the pad keeps its edge on pale concrete /
+  // snow / sand instead of washing out (the review's "vast flat pad vanishes on concrete")
+  m.push(...prism(oct, 0, 1.2, { ...M('concrete', -1) }));
+  m.push(...prism(ngon(0, 0, 11, 11, 8, Math.PI / 8), 1.2, 1.5, { ...M('concrete', 0) }));
+  m.push(...ringWall(oct, 2.6, 0, 3, M('crane_gunmetal', 1)));
+  m.push(...ringWall(ngon(0, 0, 18.8, 18.8, 8, Math.PI / 8), 0.9, 0, 1.4, M('dark_metal', 0)));
   // red-oxide range markers on the south kerb
-  for (const x of [-9, 6]) m.push(...box(x, 12.5, x + 3, 14.5, 1.6, 2, M('crane_oxide', 2)));
+  for (const x of [-9, 6]) m.push(...box(x, 13, x + 3, 15, 3, 3.3, M('marking_yellow', 1)));
   // low cable trench to the lower right, where the tower shadow falls
-  m.push(...box(5, 5, 13, 8, 1.6, 2.4, M('dark_metal', 1)));
+  m.push(...box(5, 5, 13, 8, 1.2, 1.9, M('dark_metal', 1)));
   return m;
 }
 
@@ -44,17 +48,20 @@ function mast(): Mesh {
 const rect4 = (r: number): [number, number][] => [[TX - r, TY - r], [TX + r, TY - r], [TX + r, TY + r], [TX - r, TY + r]];
 
 /** Bedspring antenna centred on the mast top, long axis along x before the sweep rotation. */
-function antenna(rad: number): Mesh {
+function antenna(rad: number, broken = false): Mesh {
   const z0 = TOP + 3.5;
   const m: Mesh = [];
   // frame: dark back girder and the bright ivory reflector face tilted toward the sky
-  m.push(...box(-14, -1.4, 14, 2, z0, z0 + 1.6, M('dark_metal', 1)));
-  m.push(...prism([[-15, -4.5], [15, -4.5], [15, 1], [-15, 1]], z0 + 1.6, z0 + 3.6, { ...M('livery_ivory', 1), topScale: [0.96, 0.8] }));
+  // f2: ~30 % larger reflector (was 30 x 5.5 px)
+  m.push(...box(-18, -1.6, 18, 2.4, z0, z0 + 1.6, M('dark_metal', 1)));
+  m.push(...prism([[-19.5, -5.5], [19.5, -5.5], [19.5, 1.6], [-19.5, 1.6]], z0 + 1.6, z0 + 3.6, { ...M('livery_ivory', 1), topScale: [0.96, 0.8] }));
   // dark dipole slots across the face
-  for (let x = -12, i = 0; x <= 12.1; x += 4, i++) m.push(...box(x - 0.6, -3.4, x + 0.6, -0.4, z0 + 3.6, z0 + 3.8, M('dark_metal', 0)));
+  if (!broken) for (let x = -16, i = 0; x <= 16.1; x += 4, i++) m.push(...box(x - 0.6, -4.2, x + 0.6, -0.4, z0 + 3.6, z0 + 3.8, M('dark_metal', 0)));
   // red feed horn
-  m.push(...box(-1.4, 0.6, 1.4, 4, z0 + 0.5, z0 + 2.5, M('crane_oxide', 1)));
-  return translate(rotZ(m, rad), [TX, TY, 0]);
+  m.push(...box(-1.6, 0.8, 1.6, 5, z0 + 0.5, z0 + 2.5, M('crane_oxide', 1)));
+  // f2: the wreck's reflector is shattered into ribs (every other 2 px panel gone, the truss behind shows)
+  const kept = broken ? m.filter((t) => t.mat !== 'livery_ivory' || Math.floor((t.p[0][0] + t.p[1][0] + t.p[2][0]) / 3 / 3 + 10) % 2 === 0) : m;
+  return translate(rotZ(kept, rad), [TX, TY, 0]);
 }
 
 /** Plinth and stepped tower (the antenna is a separate overlay pass, see radarAntenna). */
@@ -67,13 +74,13 @@ export function radarAntenna(frame = 0): Mesh {
   return antenna(Math.PI / 4 + (frame * Math.PI) / RADAR_SWEEP_FRAMES);
 }
 
-export const RADAR_SPEC: RenderSpec = { w: 56, h: 64, ax: 27, ay: 38, coverage: 6, contrast: 'punchy', maxColours: 16, shadowReach: 56, oblique: 0.5 };
+export const RADAR_SPEC: RenderSpec = { w: 60, h: 68, ax: 29, ay: 42, coverage: 6, contrast: 'punchy', maxColours: 16, shadowReach: 56, oblique: 0.5 };
 
 export function radarWreck(): { mesh: Mesh; decals: Decal[] } {
   // stump plus the mast lying across the plinth toward the lower right
   const lift = TOP / 6 + 0.01;
   const stump = mast().filter((t) => Math.max(t.p[0][2], t.p[1][2], t.p[2][2]) <= lift);
-  const fallen = burnt([...mast(), ...antenna(Math.PI / 4)].filter((t) => t.p[0][2] > lift), ['crane_oxide'], 99).map((t) => ({
+  const fallen = burnt([...mast(), ...antenna(Math.PI / 4, true)].filter((t) => t.p[0][2] > lift), ['crane_oxide'], 99).map((t) => ({
     ...t,
     p: t.p.map((p) => {
       const h = p[2];
