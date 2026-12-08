@@ -469,7 +469,7 @@ describe('SfxRouter', () => {
       'bomb_detonate',
       'bomb_launch',
       'bomb_napalm_barrage',
-      'bomb_salvage_emp',
+      'bomb_score_emp',
       'boss_defeat_chain',
       'boss_phase_shift',
       'deathbomb_save',
@@ -1838,7 +1838,7 @@ const AVIONICS_KINDS: ReadonlyArray<readonly [string, SfxId]> = [
   ['drone_focus', 'avio_drone_focus'],
 ];
 const BOMB_KINDS: ReadonlyArray<readonly [string, SfxId]> = [
-  ['salvage_emp', 'bomb_salvage_emp'],
+  ['score_emp', 'bomb_score_emp'],
   ['napalm_barrage', 'bomb_napalm_barrage'],
 ];
 const V10_CUES: readonly SfxId[] = [
@@ -1909,7 +1909,7 @@ describe('SfxRouter v1.0 — Full 22-Cue SFX Bank, Proc Cap & Cooldown Routing',
         ev('boss_phase_shift'),
         ev('boss_attack_cue', { kind: 'shutter_clang' }),
         ev('avionics_activated', { kind: 'afterburner' }),
-        ev('bomb_detonated', { kind: 'salvage_emp', pilot: 0 }),
+        ev('bomb_detonated', { kind: 'score_emp', pilot: 0 }),
       ],
       0,
     );
@@ -1921,7 +1921,7 @@ describe('SfxRouter v1.0 — Full 22-Cue SFX Bank, Proc Cap & Cooldown Routing',
       'boss_phase_shift',
       'boss_shutter_clang',
       'avio_afterburner_dash',
-      'bomb_salvage_emp',
+      'bomb_score_emp',
     ]);
   });
 
@@ -2140,7 +2140,7 @@ describe('SfxRouter v1.0 — Full 22-Cue SFX Bank, Proc Cap & Cooldown Routing',
     expect(rankUp).toEqual([62, 69, 74, 78, 81]);
     expect(SFX_BANK.ui_rank_up.steps.some((st) => st.patch === 'psg_crash')).toBe(true);
     expect(SFX_BANK.weapon_level_max.steps.filter((st) => st.patch === 'sfx_brass_stab').map((st) => st.note).slice(0, 4)).toEqual([86, 90, 93, 98]);
-    expect(SFX_BANK.bomb_salvage_emp.steps.some((st) => st.patch === 'sfx_chime')).toBe(true);
+    expect(SFX_BANK.bomb_score_emp.steps.some((st) => st.patch === 'sfx_chime')).toBe(true);
     expect(SFX_BANK.bomb_napalm_barrage.steps.some((st) => st.patch === 'psg_roar')).toBe(true);
   });
 });

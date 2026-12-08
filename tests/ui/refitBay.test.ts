@@ -11,6 +11,7 @@ import type { DraftAction, PilotRefitState, RefitOfferState, RefitSlotKind } fro
 import { SYSTEM_MODULE_ORDER, isModuleEligibleForPlane, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
 import { WEAPON_FAMILIES_BY_WEAPON, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import type { PilotStatus } from '@sim/state/world';
+import { KEYBOARD_PRIMARY, KEYBOARD_SECONDARY, NO_INPUT, gamepadSource } from '@ui/nav/useFocusNav';
 import {
   SWAP_CANCEL_INDEX,
   SWAP_SKIP_INDEX,
@@ -23,7 +24,6 @@ import {
   paneCancelAction,
   stepPaneCursor,
 } from '@ui/nav/coopNav';
-import { coopNavBindings as legacyCoopNavBindings } from '@ui/overlays/RetrofitPickerOverlay';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
 import {
   REFIT_BUDGET_HARD_PX,
@@ -437,15 +437,22 @@ describe('inline 2×4 SWAP drawer', () => {
 /* ------------------------------------------------------------------ */
 
 describe('asymmetric 2P per-pane navigation', () => {
-  it('coopNavBindings is relocated verbatim (parity with the legacy picker export)', () => {
-    const statuses = [
-      { p1Source: 'keyboard', p2Source: null },
-      { p1Source: 'gamepad:0', p2Source: null },
-      { p1Source: 'gamepad:0', p2Source: 'gamepad:1' },
-      { p1Source: 'keyboard', p2Source: 'gamepad:2' },
-      { p1Source: 'none', p2Source: null },
-    ];
-    for (const s of statuses) expect(coopNavBindings(s)).toEqual(legacyCoopNavBindings(s));
+  it('coopNavBindings resolves each pilot to its own input source (P1 never steals P2’s pad)', () => {
+    expect(coopNavBindings({ p1Source: 'keyboard', p2Source: null })).toEqual({
+      p1: { sources: [KEYBOARD_PRIMARY], hint: 'ARROWS/WASD · Z/ENTER PICK · X BACK' },
+      p2: { sources: [KEYBOARD_SECONDARY], hint: 'IJKL · N PICK · M BACK' },
+    });
+    // Headless P2 on a P1 pad falls back to the primary keyboard, never to P1's device.
+    expect(coopNavBindings({ p1Source: 'gamepad:0', p2Source: null }).p2.sources).toEqual([KEYBOARD_PRIMARY]);
+    const twoPads = coopNavBindings({ p1Source: 'gamepad:0', p2Source: 'gamepad:1' });
+    expect(twoPads.p1.sources).toEqual([gamepadSource(0)]);
+    expect(twoPads.p2.sources).toEqual([gamepadSource(1)]);
+    expect(twoPads.p1.hint).toBe('PAD 1 · D-PAD · A PICK · B BACK');
+    expect(twoPads.p2.hint).toBe('PAD 2 · D-PAD · A PICK · B BACK');
+    const disconnected = coopNavBindings({ p1Source: 'none', p2Source: null });
+    expect(disconnected.p1.sources).toEqual([NO_INPUT]);
+    expect(disconnected.p2.sources).toEqual([NO_INPUT]);
+    expect(disconnected.p1.hint).toBe('INPUT DISCONNECTED · RECONNECT PAD');
   });
 
   it('P1 navigates the SWAP drawer while P2 picks an Overhaul card (independent inputs)', () => {
