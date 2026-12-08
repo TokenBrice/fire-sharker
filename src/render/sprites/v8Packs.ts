@@ -197,7 +197,7 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
     bowWakeY: 21,
     wakeScale: 0.95,
     shadow: SHIP_SHADOW,
-    shadowAlpha: 0.48,
+    shadowAlpha: 0.62, // f1: darker water shadow to the lower-right (was 0.48)
   },
   enemy_destroyer: {
     turretRings: [[0, 29], [0, -33]],
@@ -205,7 +205,7 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
     bowWakeY: 46,
     wakeScale: 1.25,
     shadow: SHIP_SHADOW,
-    shadowAlpha: 0.48,
+    shadowAlpha: 0.62, // f1: darker water shadow to the lower-right (was 0.48)
   },
   enemy_heavy_cruiser: {
     linkedTurret: 'v8_heavy_cruiser_turret',
@@ -214,7 +214,7 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
     bowWakeY: 67,
     wakeScale: 1.55,
     shadow: SHIP_SHADOW,
-    shadowAlpha: 0.48,
+    shadowAlpha: 0.62, // f1: darker water shadow to the lower-right (was 0.48)
   },
   enemy_heavy_landship: { linkedSockets: [[0, 11], [0, -15]], shadow: [5, 6] },
   enemy_fuel_depot: { shadow: STRUCTURE },

@@ -119,7 +119,9 @@ export const V8_C2_BOOM_X = -76;
 export const V8_C2_BOOM_ROOT_Y = -50;
 export const V8_C2_BOOM_TIP_Y = 128;
 /** Ground-shadow offsets per level: tracks, hull deck, boom (height × ~0.8 along the light, plus the oblique lift). */
-export const V8_C2_SHADOW = { track: [5, 6], hull: [16, 20], boom: [30, 44], hook: [14, 20] } as const;
+// f1 (rollout wave): track and hull shadows lengthened (were track [5, 6], hull [16, 20]) so the machine's ground shadow
+// clears its outboard tracks to the lower-right instead of hiding under them.
+export const V8_C2_SHADOW = { track: [8, 10], hull: [20, 26], boom: [30, 44], hook: [14, 20] } as const;
 /** Damage spots [x, y, radius, tier] — identical to `DAMAGE_SPOTS` in tools/spritegen/units/bossC2CraneFx.ts. */
 export const V8_C2_DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
   [-62, 4, 9, 1], [16, -2, 6, 1], [56, -50, 7, 1],

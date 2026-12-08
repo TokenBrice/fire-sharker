@@ -15,8 +15,8 @@ const SPRITES = resolve(ROOT, 'assets/sprites');
 /** Pinned hashes of committed packs (update deliberately when the art changes). */
 const PINNED: Readonly<Record<string, { manifest: string; image: string }>> = {
   'pilot-l': {
-    manifest: '06d76ec22646fd581d584a769f23b88a04a0d08f3d0f6ccd4f78b48ece422df1',
-    image: 'd3a2c6a9fe8d2b7f0e8175ceae377285dbe237f3bf242a803d5caa55561ddf87',
+    manifest: '0d72cbf570bb2596e8f8170e7506e89cc10804215346b29e2a8ac4dc75b5989b',
+    image: '5991157a6fd1168db33316a9bb4462522501cca6192bfe0cf8af6b6eec012f04',
   },
   'pilot-s': {
     manifest: '16b06e7326f622cbe0204a732a27ad9190f48382db9f2937e327c44c60d841d1',
