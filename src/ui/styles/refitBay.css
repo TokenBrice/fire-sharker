@@ -264,6 +264,8 @@
 .fs-rb-stats .fs-statbar { grid-template-columns: 66px minmax(0, 1fr) 44px; gap: 6px; }
 .fs-rb-stats .fs-statbar-label,
 .fs-rb-stats .fs-statbar-value { font-size: 11px; }
+/* One-line labels: `CAP RATE` must not wrap and push the 2P row card past its fixed 96 px height. */
+.fs-rb-stats .fs-statbar-label { white-space: nowrap; letter-spacing: 0.04em; }
 .fs-rb-stats .fs-statbar.tone-emerald { --tone: var(--rb-gain); }
 .fs-rb-stats .fs-statbar.tone-crimson { --tone: var(--rb-loss); }
 .fs-rb-stats .fs-statbar-track i.is-loss { background: var(--rb-loss); opacity: 0.85; }

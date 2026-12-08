@@ -8,11 +8,12 @@ import type { DebriefSummarySnapshot, GameActions, HudSnapshot, PilotBuildSummar
 import { STRINGS_EN } from '@content/strings.en';
 import { SYSTEM_MODULES } from '@content/systemModules';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
-import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
+import { WEAPON_FAMILIES_BY_WEAPON, WEAPON_UPGRADES } from '@content/weaponUpgrades';
+import { MAX_SYSTEM_MODULES } from '@content/systemModules';
 import { MAX_WEAPON_LEVEL } from '@sim/constants';
 import { useFocusNav, useModalFocusTrap, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName, type Tone } from '../kit';
-import { WEAPON_HUE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore } from '../format';
+import { WEAPON_HUE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore, sortieModeTag, stageWord } from '../format';
 
 export interface DebriefOverlayProps {
   readonly snapshot: HudSnapshot;
@@ -38,21 +39,12 @@ function outcomeBanner(d: DebriefSummarySnapshot): { readonly text: string; read
         };
       }
       if (sel.kind === 'drop_in') return { text: 'DROP-IN CLEARED!', sub: 'FORWARD AIRBASE SORTIE COMPLETE', tone: 'emerald' };
-      return { text: 'SECTOR CLEARED!', sub: 'MISSION ACCOMPLISHED · ALL PILOTS RETURN TO BASE', tone: 'emerald' };
+      return { text: `${stageWord(d.campaignMode)} CLEARED!`, sub: 'MISSION ACCOMPLISHED · ALL PILOTS RETURN TO BASE', tone: 'emerald' };
     case 'game_over':
       return { text: 'SORTIE FAILED', sub: 'SQUADRON DOWN · SCORE BANKED', tone: 'crimson' };
     case 'abort':
       return { text: 'SORTIE ABORTED', sub: 'PILOTS RECALLED · SCORE BANKED', tone: 'amber' };
   }
-}
-
-function sortieModeTag(d: DebriefSummarySnapshot): string | null {
-  const sel = d.sortieSelection;
-  const pure = d.arcadePure ? ' · ARCADE PURE' : '';
-  if (sel.kind === 'boss_practice') return `BOSS PRACTICE · PH${sel.phase} · LV ${sel.weaponLevel}${pure}`;
-  if (sel.kind === 'drop_in') return `DROP-IN ACT ${sel.act === 1 ? 'I' : sel.act === 2 ? 'II' : 'III'}${pure}`;
-  const camp = d.campaignMode === 'classic' ? 'CLASSIC' : 'CORE';
-  return `${camp} · THREAT ${sel.threatRank}${pure}`;
 }
 
 const DEBRIEF_ZONES: ZoneLinks = {
@@ -101,25 +93,47 @@ function Tile(p: { readonly icon: IconName; readonly label: string; readonly ton
   );
 }
 
+const RANK_NUMERAL = ['', 'I', 'II', 'III'] as const;
+
 function BuildRow({ build, coop }: { readonly build: PilotBuildSummary; readonly coop: boolean }) {
   const plane = WEAPON_PLANES[build.weaponId];
+  const families = WEAPON_FAMILIES_BY_WEAPON[build.weaponId];
   return (
     <div className={cx('fs-run-pilot', coop && 'is-coop')} data-testid={`debrief-build-p${build.pilot + 1}`}>
       <span className="fs-readout-label">
         {coop && <Badge tone={build.pilot === 0 ? 'p1' : 'p2'}>{`P${build.pilot + 1}`}</Badge>}{' '}
         <span className={`tone-${WEAPON_HUE[build.weaponId]}`}>{plane.displayName.toUpperCase()}</span> ·{' '}
         {build.weaponLevel >= MAX_WEAPON_LEVEL ? 'MAX' : `LV ${build.weaponLevel}`}
+        {(build.overhauls.length > 0 || build.modules.length > 0) && (
+          <span className="fs-dim">
+            {' '}
+            · {build.overhauls.length} OVERHAUL{build.overhauls.length === 1 ? '' : 'S'} · BAYS {build.modules.length}/{MAX_SYSTEM_MODULES}
+          </span>
+        )}
       </span>
       {build.overhauls.length > 0 || build.modules.length > 0 ? (
         <ul className="fs-build-chips">
-          {build.overhauls.map((id) => (
-            <li key={id} className="is-hammer" data-testid="debrief-overhaul">
-              <Icon name="hammer" size={10} /> {WEAPON_UPGRADES[id].title.toUpperCase()}
-            </li>
-          ))}
+          {build.overhauls.map((id) => {
+            const def = WEAPON_UPGRADES[id];
+            const family = families[def.familyIndex]?.name ?? '';
+            return (
+              <li
+                key={id}
+                className={cx('is-overhaul', def.isCapstone && 'is-capstone')}
+                data-testid="debrief-overhaul"
+                data-rank={def.rank}
+                title={`${family} ${RANK_NUMERAL[def.rank]}${def.isCapstone ? ' · CAPSTONE' : ''}`}
+              >
+                <Icon name={def.isCapstone ? 'star' : 'overhaul'} size={11} />
+                <span className="fs-chip-name">{def.title.toUpperCase()}</span>
+                <span className="fs-chip-rk">{RANK_NUMERAL[def.rank]}</span>
+              </li>
+            );
+          })}
           {build.modules.map((id) => (
-            <li key={id} className="is-module" data-testid="debrief-module">
-              <Icon name="bolt" size={10} /> {SYSTEM_MODULES[id].name.toUpperCase()}
+            <li key={id} className="is-module" data-testid="debrief-module" title={SYSTEM_MODULES[id].name}>
+              <Icon name="bolt" size={11} />
+              <span className="fs-chip-name">{SYSTEM_MODULES[id].name.toUpperCase()}</span>
             </li>
           ))}
         </ul>
@@ -157,7 +171,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
   if (d === null) return null;
 
   const banner = outcomeBanner(d);
-  const modeTag = sortieModeTag(d);
+  const modeTag = sortieModeTag(d.sortieSelection, d.campaignMode, d.arcadePure);
   const boss = bossOutcomeLabel(d);
   const coop = d.mode === 'coop';
   const bestClear = d.sectorClearTicks[d.sectorClearTicks.length - 1] ?? null;
@@ -187,7 +201,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
         <div className="fs-debrief-body">
           <section className="fs-debrief-stats" aria-label="Sortie telemetry">
             <div className="fs-tiles">
-              <Tile icon="star" label={STRINGS_EN.debrief.score} tone="amber" testId="debrief-score" wide>
+              <Tile icon="star" label={STRINGS_EN.debrief.score} tone="amber" testId="debrief-score">
                 <span className="fs-pixel">{formatScore(counted(d.score, t))}</span>
               </Tile>
               <Tile icon="clock" label="TIME" tone="cyan" testId="debrief-time">
@@ -210,7 +224,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
                 <b>
                   {d.sectorNoHit ? (
                     <Badge tone="emerald" testId="debrief-nohit">
-                      <Icon name="star" size={10} /> SECTOR NO-HIT
+                      <Icon name="star" size={10} /> {stageWord(d.campaignMode)} NO-HIT
                     </Badge>
                   ) : (
                     <span className="fs-dim">—</span>
@@ -230,16 +244,6 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
                 {d.peakWeaponLevel >= MAX_WEAPON_LEVEL ? 'MAX' : `LV ${d.peakWeaponLevel}`}
               </Tile>
             </div>
-
-            <section className="fs-debrief-build" aria-label="Build summary" data-testid="debrief-build">
-              <div className="fs-debrief-build-head">
-                <span className="fs-readout-label">BUILD SUMMARY · OVERHAULS &amp; SYSTEM MODULES</span>
-                {d.arcadePure && <Badge tone="violet">ARCADE PURE</Badge>}
-              </div>
-              {d.builds.map((b) => (
-                <BuildRow key={b.pilot} build={b} coop={coop} />
-              ))}
-            </section>
           </section>
 
           <aside className="fs-debrief-side">
@@ -270,7 +274,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
               </ol>
               <div className="fs-ledger-row" data-testid="debrief-best-sector">
                 <span>
-                  <Icon name="clock" size={14} /> BEST SECTOR
+                  <Icon name="clock" size={14} /> BEST {stageWord(d.campaignMode)}
                 </span>
                 <b>
                   {bestClear !== null ? formatClock(bestClear.ticks) : '—'}
@@ -303,6 +307,16 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
               </div>
             </section>
           </aside>
+
+          <section className={cx('fs-debrief-build', coop && 'is-coop')} aria-label="Build summary" data-testid="debrief-build">
+            <div className="fs-debrief-build-head">
+              <span className="fs-readout-label">BUILD SUMMARY · OVERHAULS &amp; SYSTEM MODULES</span>
+              {d.arcadePure && <Badge tone="violet">ARCADE PURE</Badge>}
+            </div>
+            {d.builds.map((b) => (
+              <BuildRow key={b.pilot} build={b} coop={coop} />
+            ))}
+          </section>
         </div>
 
         <div className="fs-row fs-debrief-actions">

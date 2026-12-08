@@ -33,6 +33,7 @@ import { NO_INPUT, useDualCursorNav, useFocusNav, type NavDir, type NavInputSour
 import { coopNavBindings } from '../nav/coopNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm } from '../kit';
 import { WEAPON_HUE } from '../format';
+import { practiceBuildLabel } from '../buildModel';
 import { BezelBadges } from '../hud/BezelBadges';
 import { ShipSchematic } from '../viz/ShipSchematic';
 import { ShotPatternPreview } from '../viz/ShotPatternPreview';
@@ -461,6 +462,14 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   const p1Kit = kitFor('p1', p1Weapon);
   const p1Snapshot = getPracticeSnapshotForPlane(profile, p1Weapon);
 
+  // Card loadout line: "My Last Build" (Boss Practice, toggle ON, snapshot saved) else the Doctrine Kit.
+  const loadoutLine = (weaponId: WeaponId, kitId: DoctrineKitId): PlaneLoadoutLine => {
+    const snap = kind === 'boss_practice' && useLastBuild ? getPracticeSnapshotForPlane(profile, weaponId) : null;
+    return snap !== null
+      ? { kind: 'last', text: `LAST BUILD · ${practiceBuildLabel(snap)}` }
+      : { kind: 'kit', text: `KIT · ${DOCTRINE_KITS[kitId].name.toUpperCase()}` };
+  };
+
   const launchLabel = coop
     ? coopBlocked
       ? 'NEED 2P INPUT'
@@ -741,7 +750,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
                     }}
                   >
                     MY LAST BUILD {useLastBuild ? 'ON' : 'OFF'}
-                    {useLastBuild && p1Snapshot === null ? ' · NONE' : ''}
+                    {p1Snapshot === null ? (useLastBuild ? ' · NONE' : '') : ` · ${practiceBuildLabel(p1Snapshot)}`}
                   </NavButton>
                 )}
               </>
@@ -806,8 +815,9 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
                 p2Here={p2Here}
                 p1Locked={p1Locked}
                 p2Locked={p2Locked}
-                p1Kit={kitsRelevant && p1Here ? DOCTRINE_KITS[kitFor('p1', id)].name : null}
-                p2Kit={kitsRelevant && p2Here ? DOCTRINE_KITS[kitFor('p2', id)].name : null}
+                p1Kit={kitsRelevant && p1Here ? loadoutLine(id, kitFor('p1', id)) : null}
+                p2Kit={kitsRelevant && p2Here ? loadoutLine(id, kitFor('p2', id)) : null}
+                hasSavedBuild={kind === 'boss_practice' && !arcadePure && getPracticeSnapshotForPlane(profile, id) !== null}
                 badges={badges.cleared[id]}
                 blocked={!coop && (coopBlocked || lockReason !== null)}
                 reducedFlash={settings.reducedFlash}
@@ -917,6 +927,12 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
 // Aircraft card
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Per-pilot loadout line under a card: the Doctrine Kit, or the saved Boss Practice "My Last Build". */
+export interface PlaneLoadoutLine {
+  readonly kind: 'kit' | 'last';
+  readonly text: string;
+}
+
 function PlaneCard(p: {
   readonly weaponId: WeaponId;
   readonly index: number;
@@ -929,8 +945,9 @@ function PlaneCard(p: {
   readonly p2Here: boolean;
   readonly p1Locked: boolean;
   readonly p2Locked: boolean;
-  readonly p1Kit: string | null;
-  readonly p2Kit: string | null;
+  readonly p1Kit: PlaneLoadoutLine | null;
+  readonly p2Kit: PlaneLoadoutLine | null;
+  readonly hasSavedBuild: boolean;
   readonly badges: readonly boolean[];
   readonly blocked: boolean;
   readonly reducedFlash: boolean;
@@ -959,6 +976,7 @@ function PlaneCard(p: {
         p.blocked && 'is-blocked',
       )}
       data-weapon={id}
+      data-saved-build={p.hasSavedBuild ? 'true' : undefined}
       data-testid={`plane-card-${id}`}
       aria-label={plane.displayName}
       onPointerEnter={() => p.onHover(true)}
@@ -968,18 +986,25 @@ function PlaneCard(p: {
         <span className="fs-wcard-idx">{String(p.index + 1).padStart(2, '0')}</span>
         <span className="fs-wcard-titles">
           <h3 className="fs-wcard-name">{plane.callsign.toUpperCase()}</h3>
-          <span className="fs-wcard-full">
-            {plane.code} · {plane.pillarLabel.toUpperCase()}
+          <span className="fs-wcard-full" title={`${plane.code} · ${plane.pillarLabel}`}>
+            <b className="fs-wcard-code">{plane.code}</b>
+            {' · '}
+            {plane.pillarLabel.toUpperCase()}
           </span>
         </span>
-        {p.coop && (
-          <span className="fs-plane-cursors" aria-hidden="true">
-            {p.p1Here && <i className={cx('fs-plane-cursor is-p1', p.p1Locked && 'is-locked')}>P1</i>}
-            {p.p2Here && <i className={cx('fs-plane-cursor is-p2', p.p2Locked && 'is-locked')}>P2</i>}
-          </span>
-        )}
       </header>
       <div className="fs-plane-visual">
+        {p.coop && (p.p1Here || p.p2Here) && (
+          <span className="fs-plane-cursors" aria-hidden="true">
+            {p.p1Here && <i className={cx('fs-plane-cursor is-p1', p.p1Locked && 'is-locked')}>{p.p1Locked ? 'P1 ✓' : 'P1'}</i>}
+            {p.p2Here && <i className={cx('fs-plane-cursor is-p2', p.p2Locked && 'is-locked')}>{p.p2Locked ? 'P2 ✓' : 'P2'}</i>}
+          </span>
+        )}
+        {p.hasSavedBuild && (
+          <span className="fs-plane-saved" data-testid={`saved-build-${id}`} title="A Boss Practice build is saved for this plane">
+            <Icon name="star" size={11} /> SAVED
+          </span>
+        )}
         <ShipSchematic weaponId={id} className="fs-plane-schematic" testId={`schematic-${id}`} />
         <ShotPatternPreview
           weaponId={id}
@@ -1028,9 +1053,18 @@ function PlaneCard(p: {
         <b>{lit}/6</b>
       </div>
       {(p.p1Kit !== null || p.p2Kit !== null) && (
-        <div className="fs-plane-kits">
-          {p.p1Kit !== null && <span className="fs-plane-kit is-p1">{p.coop ? 'P1 ' : ''}KIT · {p.p1Kit.toUpperCase()}</span>}
-          {p.p2Kit !== null && <span className="fs-plane-kit is-p2">P2 KIT · {p.p2Kit.toUpperCase()}</span>}
+        <div className="fs-plane-kits" data-testid={`plane-loadout-${id}`}>
+          {p.p1Kit !== null && (
+            <span className={cx('fs-plane-kit is-p1', p.p1Kit.kind === 'last' && 'is-last')} data-kind={p.p1Kit.kind} title={p.p1Kit.text}>
+              {p.coop ? 'P1 ' : ''}
+              {p.p1Kit.text}
+            </span>
+          )}
+          {p.p2Kit !== null && (
+            <span className={cx('fs-plane-kit is-p2', p.p2Kit.kind === 'last' && 'is-last')} data-kind={p.p2Kit.kind} title={p.p2Kit.text}>
+              P2 {p.p2Kit.text}
+            </span>
+          )}
         </div>
       )}
       <NavButton

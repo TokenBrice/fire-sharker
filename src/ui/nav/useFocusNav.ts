@@ -2,7 +2,7 @@
  * Gamepad-first spatial focus navigation (keyboard + Standard Gamepad mapping).
  *
  * Two modes:
- *  - `useFocusNav`            — single cursor (Hangar, Pause, Debrief, WeaponSelect). Owns native DOM focus.
+ *  - `useFocusNav`            — single cursor (Flight Deck strip, Pause, Debrief, Options). Owns native DOM focus.
  *  - `useDualCursorNav`       — two LOGICAL cursors (Refit Bay, local 2P). NEVER calls `el.focus()` per
  *                               cursor: `document.activeElement` is singular, so only the container is focused
  *                               (once) and the accessible cursor is exposed through `aria-activedescendant`.
@@ -923,8 +923,8 @@ export interface FocusNavResult {
 export const MENU_GAMEPAD_SLOTS = 4;
 /**
  * Default single-cursor sources: the primary keyboard + EVERY gamepad slot 0..3, so a lone controller
- * that the browser enumerated at slot 1 (slot 0 empty after a reconnect) still drives Title / Pause /
- * Hangar / Settings. `useDualCursorNav` keeps each pilot pinned to their explicit pad source.
+ * that the browser enumerated at slot 1 (slot 0 empty after a reconnect) still drives the Flight Deck / Pause /
+ * Debrief / Options. `useDualCursorNav` keeps each pilot pinned to their explicit pad source.
  */
 export const DEFAULT_SOURCES: readonly NavInputSource[] = [KEYBOARD_PRIMARY, ...Array.from({ length: MENU_GAMEPAD_SLOTS }, (_, i) => gamepadSource(i))];
 

@@ -5,6 +5,7 @@
 import type { WeaponId } from '@content/types';
 import { MAX_SYSTEM_MODULES, SYSTEM_MODULES, type SystemModuleId } from '@content/systemModules';
 import { WEAPON_FAMILIES_BY_WEAPON, familyRank } from '@content/weaponUpgrades';
+import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
 
 export interface OverhaulFamilyPill {
   readonly familyIndex: 0 | 1 | 2;
@@ -43,4 +44,9 @@ export function moduleBayLabel(modules: readonly SystemModuleId[]): string {
 
 export function moduleName(id: SystemModuleId): string {
   return SYSTEM_MODULES[id]?.name ?? id;
+}
+
+/** Boss Practice "My Last Build" one-liner: `LV 6 · 3 OVH · 5 MOD`. */
+export function practiceBuildLabel(snap: PracticeBuildSnapshot): string {
+  return `LV ${snap.weaponLevel} · ${overhaulCount(snap.weaponId, snap.upgradeMask)} OVH · ${snap.modules.length} MOD`;
 }

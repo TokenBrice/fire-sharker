@@ -1,6 +1,6 @@
 // Fire Sharker v0.7 — shared local-2P co-op navigation (IMPLEMENTATION_PLAN_V0.7 §3.3 Refit Bay, Council P1-7).
 //
-// 1. `coopNavBindings` — relocated out of `RetrofitPickerOverlay.tsx` so the v0.7 Flight Deck (3.1C) and the
+// 1. `coopNavBindings` — the shared per-pilot 2P input bindings so the v0.7 Flight Deck (3.1C) and the
 //    combined Refit Bay (1D) share one source→binding resolver with zero circular dependency (this module only
 //    depends on `useFocusNav` + a type-only `hudStore` import).
 // 2. Asymmetric per-pane navigation — each pilot owns an independent pane (`cards`, inline 2×4 `swap` drawer,

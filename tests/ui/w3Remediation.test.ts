@@ -336,7 +336,7 @@ describe('P0-3 + P1-6: Co-op Pause build readouts with distinct OVERHAUL / MODUL
     expect(byId(c, 'pause-overhauls-p1').textContent).toContain('FLAK II');
     expect(byId(c, 'pause-overhauls-p1').textContent).toContain('BUCKSHOT III');
     expect(byId(c, 'pause-overhauls-p1').textContent).toContain('RICOCHET II');
-    expect(byId(c, 'pause-overhauls-p1').querySelector('.is-duo')?.textContent).toBe('BUCKSHOT III');
+    expect(byId(c, 'pause-overhauls-p1').querySelector('.is-capstone')?.textContent).toBe('BUCKSHOT III');
     expect(byId(c, 'pause-modules-p1').querySelectorAll('li')).toHaveLength(3); // bay counter + 2 modules
     expect(byId(c, 'pause-weapons-p2').textContent).toContain('FIRE SHARK');
     expect(byId(c, 'pause-weapons-p2').textContent).toContain('LV 5');

@@ -1,4 +1,4 @@
-// Fire Sharker v0.2 — "FLIGHT DECK" UI primitives shared by HUD, overlays and Hangar.
+// Fire Sharker v0.7 — "FLIGHT DECK" UI primitives shared by the HUD, the Flight Deck and every overlay.
 //
 // Crisp inline SVG icons (never unreliable unicode glyphs like ⛭ / ▸), focus-nav aware buttons,
 // LED readouts and the modality-aware `<PromptBar>` (Xbox / PlayStation / Keyboard / Pointer glyphs).
@@ -78,18 +78,6 @@ const ICONS = {
       <rect x="7.1" y="11.2" width="1.8" height="1.6" fill="#000" />
     </>
   ),
-  hangar: (
-    <>
-      <path d="M1 14.5V6.8L8 2.5L15 6.8V14.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <path d="M4.2 14.5V9.4H11.8V14.5M4.2 11.9H11.8" fill="none" stroke="currentColor" strokeWidth="1.3" />
-    </>
-  ),
-  craft: (
-    <path
-      d="M10.6 1.8a3.6 3.6 0 0 0-3.4 4.8L1.8 12l2.2 2.2 5.4-5.4a3.6 3.6 0 0 0 4.8-3.4l-2.2 2.2-2.2-.4-.4-2.2z"
-      fill="currentColor"
-    />
-  ),
   download: (
     <>
       <path d="M8 1.5V10M4.5 6.5L8 10L11.5 6.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
@@ -97,28 +85,7 @@ const ICONS = {
     </>
   ),
   shield: <path d="M8 1L14 3.4V7.6C14 11 11.4 13.7 8 15C4.6 13.7 2 11 2 7.6V3.4Z" fill="currentColor" />,
-  armorBreak: (
-    <>
-      <path d="M8 1L14 3.4V7.6C14 11 11.4 13.7 8 15C4.6 13.7 2 11 2 7.6V3.4Z" fill="currentColor" />
-      <path d="M8.6 2.4L6.6 6.6L9.4 8.2L7.2 13" fill="none" stroke="#000" strokeWidth="1.4" />
-    </>
-  ),
   bolt: <path d="M9.6 0.8L2.8 9.2H7.2L6.2 15.2L13.2 6.6H8.8Z" fill="currentColor" />,
-  magnet: <path d="M2.5 1.5H6V8a2 2 0 0 0 4 0V1.5h3.5V8a5.5 5.5 0 0 1-11 0ZM2.5 4.2H6M10 4.2h3.5" fill="currentColor" stroke="#000" strokeWidth="0.8" />,
-  radar: (
-    <>
-      <circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <circle cx="8" cy="8" r="3.4" fill="none" stroke="currentColor" strokeWidth="1.3" />
-      <path d="M8 8L13.2 4.2A6.4 6.4 0 0 1 14.4 8Z" fill="currentColor" />
-      <rect x="7" y="7" width="2" height="2" fill="currentColor" />
-    </>
-  ),
-  burst: (
-    <path
-      d="M8 0.8L9.3 5.5L13.6 2.9L11 7.2L15.2 8L11 9.3L13.6 13.6L9.3 11L8 15.2L6.7 11L2.4 13.6L5 9.3L0.8 8L5 7.2L2.4 2.9L6.7 5.5Z"
-      fill="currentColor"
-    />
-  ),
   powerUp: (
     <>
       <path d="M8 1.5L14 7.5H10.5V9H5.5V7.5H2Z" fill="currentColor" />
@@ -126,23 +93,10 @@ const ICONS = {
       <rect x="5.5" y="13.4" width="5" height="1.6" fill="currentColor" />
     </>
   ),
-  shockwave: (
-    <>
-      <circle cx="8" cy="8" r="2.4" fill="currentColor" />
-      <path d="M3.6 3.6a6.2 6.2 0 0 0 0 8.8M12.4 3.6a6.2 6.2 0 0 1 0 8.8" fill="none" stroke="currentColor" strokeWidth="1.6" />
-    </>
-  ),
   swap: (
     <>
       <path d="M1.5 5H12M9 2L12 5L9 8" fill="none" stroke="currentColor" strokeWidth="1.7" />
       <path d="M14.5 11H4M7 8L4 11L7 14" fill="none" stroke="currentColor" strokeWidth="1.7" />
-    </>
-  ),
-  wingman: (
-    <>
-      <path d="M5 1.5L8 7.5H2Z" fill="currentColor" />
-      <path d="M11 8.5L14 14.5H8Z" fill="currentColor" />
-      <path d="M5 9V14.5M11 1.5V7" stroke="currentColor" strokeWidth="1.3" strokeDasharray="1.5 1.5" />
     </>
   ),
   star: <path d="M8 1L9.9 5.9L15 6.2L11 9.4L12.4 14.6L8 11.7L3.6 14.6L5 9.4L1 6.2L6.1 5.9Z" fill="currentColor" />,
@@ -220,7 +174,7 @@ const ICONS = {
   airframe: (
     <path d="M8 0.8L9.4 5.6L15 9.4V11L9.4 9.6L9 12.6L11 14.2V15.2L8 14.4L5 15.2V14.2L7 12.6L6.6 9.6L1 11V9.4L6.6 5.6Z" fill="currentColor" />
   ),
-  hammer: (
+  overhaul: (
     <>
       <path d="M2 3.5H11.5L14 6L11.5 8.5H9.2V14.5H6.2V8.5H2V3.5Z" fill="currentColor" />
     </>
@@ -238,12 +192,6 @@ const ICONS = {
   ),
   flame: (
     <path d="M8.5 1.2C11.5 4.2 13.5 6.8 13.5 10a5.5 5.5 0 0 1-11 0c0-2.2 1.2-4.2 2.8-5.6 0 1.4.8 2.2 1.8 2.2-.3-2 .4-3.8 1.4-5.4Z" fill="currentColor" />
-  ),
-  duo: (
-    <>
-      <polygon points="5.5,2 10,8 5.5,14 1,8" fill="none" stroke="currentColor" strokeWidth="1.6" />
-      <polygon points="10.5,2 15,8 10.5,14 6,8" fill="none" stroke="currentColor" strokeWidth="1.6" />
-    </>
   ),
 } as const;
 
@@ -405,7 +353,7 @@ export function Pips(p: {
   );
 }
 
-/** Label / value readout row used in wings and the Hangar header. */
+/** Label / value readout row used in the combat wings and overlay tiles. */
 export function Readout(p: {
   readonly label: string;
   readonly value: ReactNode;

@@ -7,6 +7,7 @@ import { getWeaponTier, type WeaponId, type WeaponLevel } from '@content/types';
 export type { WeaponLevel } from '@content/types';
 import { WEAPONS } from '@content/weapons';
 import type { PilotStatus } from '@sim/state/world';
+import type { V07CampaignMode } from '@content/v07SimTypes';
 import { BPS_ONE, MAX_WEAPON_LEVEL, TICK_HZ, pIconsRequiredForNextTier } from '@sim/constants';
 export { pIconsRequiredForNextTier };
 
@@ -131,7 +132,7 @@ export function isPilotBenched(status: PilotStatus): boolean {
 }
 
 /** Refit Bay column badge for a benched pilot (`null` when the pilot drafts normally). */
-export function retrofitBenchedLabel(status: PilotStatus): string | null {
+export function refitBenchedLabel(status: PilotStatus): string | null {
   switch (status) {
     case 'DownedBeacon':
       return 'AUTO-CONFIRMED (DOWNED)';
@@ -304,13 +305,14 @@ export const PRECISION_DODGE_LABEL = 'PRECISION DODGE';
 export const PRECISION_DODGE_KEYS = 'SHIFT · LB / LT / RB';
 export const PRECISION_DODGE_DESC = '50% dodge speed + hitbox overlay (zero weapon narrowing).';
 
-/** Canonical v0.6 combat control labels (replaces legacy weapon-narrowing FOCUS label). */
+/** Canonical v0.7 combat control labels (replaces legacy weapon-narrowing FOCUS label). */
 export const COMBAT_CONTROL_LABELS = {
   move: 'MOVE',
   shot: 'SHOT',
   bomb: 'BOMB',
   dodge: PRECISION_DODGE_LABEL,
-  avionics: 'AVIONICS',
+  /** `ACTIVE` input — fires the Afterburner Thrusters dash when that System Module is fitted. */
+  afterburner: 'AFTERBURNER',
   autofire: 'AUTOFIRE',
   pause: 'PAUSE',
 } as const;
@@ -423,4 +425,32 @@ export function nextLevelHint(
   const lv = clampLevel(level);
   if (lv >= maxLevel) return null;
   return `NEXT: ${weaponPatternLabel(id, lv + 1)} · ${pIconsRemaining(lv, pIconsInTier, maxLevel)} P`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Campaign / sortie labels (Core 6 sectors vs Classic 10 stages)      */
+/* ------------------------------------------------------------------ */
+
+/** `STAGE` in the Classic 10-Stage Campaign, `SECTOR` in the Core 6-Sector Campaign. */
+export function stageWord(campaignMode: V07CampaignMode): 'STAGE' | 'SECTOR' {
+  return campaignMode === 'classic' ? 'STAGE' : 'SECTOR';
+}
+
+/** Sortie selection shape shared by the HUD, Pause and Debrief snapshots. */
+export type SortieTagSelection =
+  | { readonly kind: 'campaign'; readonly threatRank: number }
+  | { readonly kind: 'drop_in'; readonly act: 1 | 2 | 3 }
+  | { readonly kind: 'boss_practice'; readonly phase: 1 | 2 | 3; readonly weaponLevel: number };
+
+const ACT_ROMAN: Readonly<Record<1 | 2 | 3, string>> = { 1: 'I', 2: 'II', 3: 'III' };
+
+/**
+ * One-line sortie tag: `CORE · THREAT 2`, `CLASSIC · THREAT 0 · ARCADE PURE`, `DROP-IN ACT II`,
+ * `BOSS PRACTICE · PH2 · LV 6`. Drop-In always flies the Core campaign; Boss Practice names no campaign.
+ */
+export function sortieModeTag(sel: SortieTagSelection, campaignMode: V07CampaignMode, arcadePure: boolean): string {
+  const pure = arcadePure ? ' · ARCADE PURE' : '';
+  if (sel.kind === 'boss_practice') return `BOSS PRACTICE · PH${sel.phase} · LV ${sel.weaponLevel}${pure}`;
+  if (sel.kind === 'drop_in') return `DROP-IN ACT ${ACT_ROMAN[sel.act]}${pure}`;
+  return `${campaignMode === 'classic' ? 'CLASSIC' : 'CORE'} · THREAT ${sel.threatRank}${pure}`;
 }
