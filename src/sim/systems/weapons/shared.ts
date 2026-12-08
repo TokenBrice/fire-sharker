@@ -106,7 +106,7 @@ const PROC_KEYS = 8;
 /* Shot field helpers                                                  */
 /* ------------------------------------------------------------------ */
 
-/** Initializes every v0.7 extension field on a freshly claimed slot (Wave 3.1A folds this into `resetSlot`). */
+/** Stamps the owner mask and spawn tick on a freshly claimed slot (pool defaults already zero every other extension field). */
 export function initV07ShotFields(shot: V07ShotSlotView, tick: number, upgradeMask: number): void {
   shot.upgradeMask = upgradeMask;
   shot.genDepth = 0;

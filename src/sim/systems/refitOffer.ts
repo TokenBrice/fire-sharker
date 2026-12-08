@@ -85,8 +85,9 @@ export interface V07RefitScheduleEntry {
   readonly deferCrateToPostBoss: boolean;
 }
 
-/** Structural subset of `ParBuild` the engine reads. */
+/** Structural subset of `ParBuild` the engine and the tick-0 Doctrine Kit injection read. */
 export interface V07ParBuild {
+  readonly parOverhaulCount: number;
   readonly parModuleCount: number;
 }
 
@@ -465,6 +466,7 @@ function swapIndexOf(action: DraftAction): number {
  * Apply a `DraftCommand` for one pilot. Every rejection returns `false` with ZERO state mutation:
  * out-of-range `pick_0..2` (2-card T5 offer, exhausted-family Overhaul offer), `reroll` on Overhaul steps /
  * without rerolls / inside a SWAP, `swap_*` outside a SWAP, and any command for a benched or finished pilot.
+ * An Overhaul step with no card left (every family at its Capstone) resolves as a skip on `pick_0`.
  * The bay auto-closes once every participating pilot has consumed its `slotQueue`.
  */
 export function applyDraftCommand(world: RefitWorldView, cmd: DraftCommand, threatRank: number, tables: V07RefitTables): boolean {
@@ -524,7 +526,15 @@ export function applyDraftCommand(world: RefitWorldView, cmd: DraftCommand, thre
   /* ---- Overhaul pick: deterministic next rank, 0 RNG ---- */
   if (slot === 'overhaul') {
     const upgradeId = st.overhaulOptions[index];
-    if (upgradeId === undefined) return false;
+    if (upgradeId === undefined) {
+      // Every family already holds its Capstone (only reachable from a snapshot-fed mask): the step is
+      // a clean skip so a bay can never stall on a card nobody can take.
+      if (index === 0 && st.overhaulOptions.length === 0) {
+        advanceSlot(world, pilot, threatRank, tables);
+        return true;
+      }
+      return false;
+    }
     p.upgradeMask |= 1 << tables.weaponUpgrades[upgradeId].bit;
     advanceSlot(world, pilot, threatRank, tables);
     return true;
