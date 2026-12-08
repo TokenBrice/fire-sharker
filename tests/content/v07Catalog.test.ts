@@ -101,7 +101,6 @@ import {
   MAX_CAPACITOR_BONUS_BPS as SIM_MAX_CAPACITOR_BONUS_BPS,
   MIN_CHARGE_RECHARGE_TICKS_V4 as SIM_MIN_CHARGE_RECHARGE_TICKS_V4,
   PLAYER_PICKUP_R_FX,
-  REINFORCED_CELL_LOCKOUT_FLOOR_TICKS,
 } from '@sim/constants';
 import * as SimPilotStats from '@sim/state/pilotStats';
 import {
@@ -670,7 +669,9 @@ describe('v0.7 Catalog — §2.3 System Modules', () => {
     expect(MAX_GRAZE_RADIUS_FX).toBe(6_144);
     expect(MAX_TRACTOR_RADIUS_FX).toBe(16_384);
     expect(MIN_SHATTER_LOCKOUT_TICKS).toBe(120);
-    expect(MIN_SHATTER_LOCKOUT_TICKS).toBe(REINFORCED_CELL_LOCKOUT_FLOOR_TICKS);
+    // The v0.7 sim twin of the retired `REINFORCED_CELL_LOCKOUT_FLOOR_TICKS` lives on `@sim/state/pilotStats`.
+    expect(MIN_SHATTER_LOCKOUT_TICKS).toBe(SimPilotStats.MIN_SHATTER_LOCKOUT_TICKS);
+    expect(MIN_SHATTER_LOCKOUT_TICKS).toBeLessThan(BASE_SHATTER_LOCKOUT_TICKS);
     expect(MIN_CHARGE_RECHARGE_TICKS_V4).toBe(2_400);
     expect(MIN_CHARGE_RECHARGE_TICKS_V4).toBe(SIM_MIN_CHARGE_RECHARGE_TICKS_V4);
     expect(MIN_CHARGE_RECHARGE_FLOOR_V4).toBe(1_920);
