@@ -17,7 +17,7 @@ import {
   type SequencerSink,
 } from '@audio/sequencer';
 import { SFX_BANK } from '@audio/sfx';
-import { BGM_HANGAR } from '@audio/tracks/hangar';
+import { BGM_DEBRIEF } from '@audio/tracks/debrief';
 import {
   BGM_CLASSIC_GAMEOVER,
   BGM_CLASSIC_S1,
@@ -231,7 +231,7 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
 
     // Victory ("In the Blue Sky", t06) vs Game Over / Continue ("Try Again", t07)
     expect(BGM_CLASSIC_VICTORY.loopMode).toBe('once');
-    expect(BGM_CLASSIC_VICTORY.thenTrack).toBe('bgm_hangar');
+    expect(BGM_CLASSIC_VICTORY.thenTrack).toBe('bgm_debrief');
     expect(BGM_CLASSIC_VICTORY.fmNotes.length).toBeGreaterThan(600);
     expect(BGM_CLASSIC_GAMEOVER.loopMode).toBe('loop');
     expect(BGM_CLASSIC_GAMEOVER.loopStartTick).toBeLessThan(BGM_CLASSIC_GAMEOVER.loopEndTick);
@@ -438,7 +438,7 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
     };
     const seq = new Sequencer(sink, () => now, { timers: null });
     seq.register(BGM_CLASSIC_VICTORY);
-    seq.register(BGM_HANGAR);
+    seq.register(BGM_DEBRIEF);
     seq.play('bgm_classic_victory');
 
     // Advance carefully until tick 861 (the final PSG hit att=0 in bgm_classic_victory) has been
@@ -511,7 +511,7 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
       key: 'C major',
       tickRateHz: 60,
       loopMode: 'once',
-      thenTrack: 'bgm_hangar',
+      thenTrack: 'bgm_debrief',
       loopStartTick: 0,
       loopEndTick: 12,
       patchTable: ['classic_fm_21'],
@@ -549,19 +549,19 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
     };
     const seq2 = new Sequencer(sink2, () => t2, { timers: null, onTrackEnd: (id) => ended.push(id) });
     seq2.register(handoffTrack);
-    seq2.register(BGM_HANGAR);
+    seq2.register(BGM_DEBRIEF);
     seq2.play('bgm_classic_victory');
 
-    // Step until handoff to bgm_hangar completes.
+    // Step until handoff to bgm_debrief completes.
     let guard = 0;
-    while (seq2.currentTrack !== 'bgm_hangar' && guard++ < 40) {
+    while (seq2.currentTrack !== 'bgm_debrief' && guard++ < 40) {
       t2 += 0.025;
       seq2.tick();
     }
     expect(ended).toEqual(['bgm_classic_victory']);
-    expect(seq2.currentTrack).toBe('bgm_hangar');
+    expect(seq2.currentTrack).toBe('bgm_debrief');
 
-    // Verify FM channels 0..5 noteOff + PSG att=15 all fired at the exact handoff timestamp BEFORE bgm_hangar starts!
+    // Verify FM channels 0..5 noteOff + PSG att=15 all fired at the exact handoff timestamp BEFORE bgm_debrief starts!
     const handoffOffs = events.filter((e) => e.kind === 'noteOff' && Math.abs(e.time - t2) < 1e-6);
     const releasedChannels = Array.from(new Set(handoffOffs.map((e) => e.channel))).sort(
       (a, b) => (a ?? 0) - (b ?? 0),

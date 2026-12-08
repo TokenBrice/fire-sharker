@@ -64,7 +64,7 @@ import {
   wingmanSfxForKind,
   type SfxIdV2,
 } from '@audio/sfx';
-import { BGM_HANGAR } from '@audio/tracks/hangar';
+import { BGM_DEBRIEF } from '@audio/tracks/debrief';
 import { CLASSIC_FM_PATCHES } from '@audio/tracks/classic';
 import { ALL_TRACK_IDS, CORE_TRACK_IDS, TRACK_REGISTRY, getTrackDef, trackForBoss, trackForSector } from '@audio/tracks/registry';
 import { BGM_BOSS1, BGM_SECTOR1 } from '@audio/tracks/sector1';
@@ -769,8 +769,8 @@ describe('Sequencer — lookahead scheduler', () => {
     let now = 0;
     const { sink, rec } = fakeSink();
     const seq = new Sequencer(sink, () => now, { timers: null });
-    seq.register(BGM_HANGAR);
-    seq.play('bgm_hangar');
+    seq.register(BGM_DEBRIEF);
+    seq.play('bgm_debrief');
     const before = rec.ons.length;
     now += 5; // throttled background timer
     seq.tick();
@@ -784,7 +784,7 @@ describe('Sequencer — lookahead scheduler', () => {
     const { sink, rec } = fakeSink();
     const seq = new Sequencer(sink, () => now, { timers: null });
     seq.register(BGM_SECTOR1);
-    seq.register(BGM_HANGAR);
+    seq.register(BGM_DEBRIEF);
     seq.play('bgm_sector1');
     now += 0.05;
     seq.tick();
@@ -792,15 +792,15 @@ describe('Sequencer — lookahead scheduler', () => {
     expect(rec.cancels).toBe(1);
     expect(seq.state).toBe('stopped');
 
-    seq.setOggOverride('bgm_hangar', '/music/hangar.ogg');
+    seq.setOggOverride('bgm_debrief', '/music/hangar.ogg');
     const ons = rec.ons.length;
-    seq.play('bgm_hangar');
+    seq.play('bgm_debrief');
     seq.tick();
     expect(rec.streams).toEqual(['/music/hangar.ogg']);
     expect(rec.ons.length).toBe(ons);
     expect(seq.isStreaming).toBe(true);
-    seq.setOggOverride('bgm_hangar', null);
-    expect(seq.getOggOverride('bgm_hangar')).toBeNull();
+    seq.setOggOverride('bgm_debrief', null);
+    expect(seq.getOggOverride('bgm_debrief')).toBeNull();
   });
 });
 
@@ -830,7 +830,7 @@ describe('FM-rock tracks', () => {
     // id, track, bpm, key, intro bars, loop bars, allowed pitch classes
     ['bgm_sector1', BGM_SECTOR1, 144, 'D minor', 4, 16, scale('D', 'E', 'F', 'G', 'A', 'Bb', 'C', 'C#')],
     ['bgm_boss1', BGM_BOSS1, 160, 'E Phrygian', 2, 8, scale('E', 'F', 'G', 'A', 'B', 'C', 'D', 'Bb', 'F#')],
-    ['bgm_hangar', BGM_HANGAR, 118, 'A minor', 0, 8, scale('A', 'B', 'C', 'D', 'E', 'F', 'G', 'G#')],
+    ['bgm_debrief', BGM_DEBRIEF, 118, 'A minor', 0, 8, scale('A', 'B', 'C', 'D', 'E', 'F', 'G', 'G#')],
   ];
 
   it.each(cases)('%s compiles with the specified tempo, key, form and in-key notes', (id, track, bpm, key, intro, loop, allowed) => {
@@ -853,7 +853,7 @@ describe('FM-rock tracks', () => {
   });
 
   it('every voice channel is used (bass, lead, brass, chords, kick, snare, PSG)', () => {
-    for (const track of [BGM_SECTOR1, BGM_BOSS1, BGM_HANGAR]) {
+    for (const track of [BGM_SECTOR1, BGM_BOSS1, BGM_DEBRIEF]) {
       const used = new Set(compileTrack(track).byStep.flatMap((s) => s.map((n) => n.channel)));
       expect([...used].sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
     }
@@ -1129,8 +1129,8 @@ describe('Sequencer v2 — loopMode: once, stepsPerBar, channelPatches, tempoSca
     const { sink, rec } = detailedSink();
     const ended: TrackId[] = [];
     const seq = new Sequencer(sink, () => now, { timers: null, onTrackEnd: (id) => ended.push(id) });
-    seq.register(makeOneShot('bgm_hangar'));
-    seq.register(BGM_HANGAR);
+    seq.register(makeOneShot('bgm_debrief'));
+    seq.register(BGM_DEBRIEF);
     seq.play('bgm_victory');
 
     for (let k = 0; k < 120; k++) {
@@ -1138,7 +1138,7 @@ describe('Sequencer v2 — loopMode: once, stepsPerBar, channelPatches, tempoSca
       seq.tick();
     }
     expect(ended).toEqual(['bgm_victory']);
-    expect(seq.currentTrack).toBe('bgm_hangar');
+    expect(seq.currentTrack).toBe('bgm_debrief');
     expect(seq.state).toBe('playing');
     // Hangar notes were scheduled after the 4 stinger notes.
     expect(rec.ons.length).toBeGreaterThan(4);
@@ -1319,9 +1319,9 @@ describe('Track Registry — 13-Track Catalog, Sector & Boss Mapping', () => {
       }
     }
     expect(getTrackDef('bgm_victory').loopMode).toBe('once');
-    expect(getTrackDef('bgm_victory').thenTrack).toBe('bgm_hangar');
+    expect(getTrackDef('bgm_victory').thenTrack).toBe('bgm_debrief');
     expect(getTrackDef('bgm_gameover').loopMode).toBe('once');
-    expect(getTrackDef('bgm_gameover').thenTrack).toBe('bgm_hangar');
+    expect(getTrackDef('bgm_gameover').thenTrack).toBe('bgm_debrief');
   });
 });
 
@@ -1577,10 +1577,10 @@ describe('AudioEngine v1.0 — LRU-2 .ogg Streaming, 20ms Fade, Zero Speculative
       const victorySrc = h.sources[h.sources.length - 1]!;
       expect(victorySrc.loop).toBe(false);
       expect(victorySrc.playbackRate.value).toBe(1.2);
-      // Natural end triggers onended and transitions automatically to bgm_hangar (FM)!
+      // Natural end triggers onended and transitions automatically to bgm_debrief (FM)!
       victorySrc.onended?.();
       expect(onendedFired).toBe(1);
-      expect(engine.sequencer.currentTrack).toBe('bgm_hangar');
+      expect(engine.sequencer.currentTrack).toBe('bgm_debrief');
       expect(engine.sequencer.isStreaming).toBe(false);
 
       await engine.dispose();
@@ -2320,9 +2320,9 @@ describe('WT3C — Act I & Act II YM2612 FM-Rock OST', () => {
     expect(trackSignature(getTrackDef('bgm_sector5'))).not.toBe(trackSignature(BGM_SECTOR1));
     expect(trackSignature(getTrackDef('bgm_sector6'))).not.toBe(trackSignature(BGM_SECTOR1));
     expect(trackSignature(getTrackDef('bgm_boss_otakebi'))).not.toBe(trackSignature(BGM_BOSS1));
-    expect(trackSignature(getTrackDef('bgm_title'))).not.toBe(trackSignature(BGM_HANGAR));
-    expect(getTrackDef('bgm_victory')).toMatchObject({ id: 'bgm_victory', loopMode: 'once', thenTrack: 'bgm_hangar' });
-    expect(getTrackDef('bgm_gameover')).toMatchObject({ id: 'bgm_gameover', loopMode: 'once', thenTrack: 'bgm_hangar' });
+    expect(trackSignature(getTrackDef('bgm_title'))).not.toBe(trackSignature(BGM_DEBRIEF));
+    expect(getTrackDef('bgm_victory')).toMatchObject({ id: 'bgm_victory', loopMode: 'once', thenTrack: 'bgm_debrief' });
+    expect(getTrackDef('bgm_gameover')).toMatchObject({ id: 'bgm_gameover', loopMode: 'once', thenTrack: 'bgm_debrief' });
     expect(getTrackDef('bgm_sector2')).not.toBe(getTrackDef('bgm_sector5'));
     expect(getTrackDef('bgm_boss_act')).not.toBe(getTrackDef('bgm_boss_otakebi'));
   });
@@ -2415,7 +2415,7 @@ describe('WT3C — Act I & Act II YM2612 FM-Rock OST', () => {
     const allUsed = new Set(WT3C_TRACKS.flatMap(([, t]) => compileTrack(t).byStep.flatMap((s) => s.map((n) => n.patch))));
     for (const p of WT3C_PATCHES) expect(allUsed.has(p), `patch ${p} used`).toBe(true);
     // Non-aliased: unique signatures across the 4 new tracks AND the 3 pre-existing compositions.
-    const signatures = [...WT3C_TRACKS.map(([, t]) => trackSignature(t)), trackSignature(BGM_SECTOR1), trackSignature(BGM_BOSS1), trackSignature(BGM_HANGAR)];
+    const signatures = [...WT3C_TRACKS.map(([, t]) => trackSignature(t)), trackSignature(BGM_SECTOR1), trackSignature(BGM_BOSS1), trackSignature(BGM_DEBRIEF)];
     expect(new Set(signatures).size).toBe(signatures.length);
   });
 
@@ -2707,10 +2707,10 @@ describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Sting
   });
 
   it.each(WT4C_STINGERS)(
-    '%s is a one-shot stinger that fires onTrackEnd strictly after the final noteOff and chains into bgm_hangar',
+    '%s is a one-shot stinger that fires onTrackEnd strictly after the final noteOff and chains into bgm_debrief',
     (id, track, minSec, maxSec) => {
       expect(track.loopMode).toBe('once');
-      expect(track.thenTrack).toBe('bgm_hangar');
+      expect(track.thenTrack).toBe('bgm_debrief');
       const c = compileTrack(track);
       const duration = c.totalSteps * c.stepDur;
       expect(duration).toBeGreaterThanOrEqual(minSec);
@@ -2728,7 +2728,7 @@ describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Sting
         },
       });
       seq.register(track);
-      seq.register(BGM_HANGAR);
+      seq.register(BGM_DEBRIEF);
       seq.play(id);
 
       const totalNotes = c.byStep.reduce((a, s) => a + s.length, 0);
@@ -2752,7 +2752,7 @@ describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Sting
       seq.tick();
       expect(ended).toEqual([id]);
       expect(endedAt[0]).toBeGreaterThanOrEqual(lastOff);
-      expect(seq.currentTrack).toBe('bgm_hangar');
+      expect(seq.currentTrack).toBe('bgm_debrief');
       expect(seq.state).toBe('playing');
     },
   );
