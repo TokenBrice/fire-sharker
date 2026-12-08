@@ -15,8 +15,8 @@ legend:
   B = ace_cobalt[2]
   i = ace_cobalt[1]
   Y = marking_yellow[1]
-  S = steel[3]
-  s = steel[2]
+  S = livery_ivory[4]
+  s = livery_ivory[3]
 
 patch: 15, 17
   ..BBBB....

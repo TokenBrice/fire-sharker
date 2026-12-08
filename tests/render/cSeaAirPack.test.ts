@@ -17,8 +17,10 @@ const DIR = resolve(ROOT, 'assets/sprites/c-seaair');
 /** Update deliberately when the art changes (`node tools/spritegen/buildCSeaAir.ts`). */
 const PINNED = {
   // q2: bomber props per heading + banks, bank sign, frigate rework
-  manifest: 'ef133b7a442991eaf966dc8cc013abe7b7218f37635f19f9ab01d516bcec1652',
-  image: '7028a76e04f4b9abb3d148b51b664de9bdef76a74f5c77c066e81884bf2df13b',
+  // f1: review n1 fixes (frigate/corvette turret barrels, corvette widen + spine, minelayer wings, gunship delta,
+  // bomber prop discs + wing shading, convoy container blocks + wreck)
+  manifest: '70606f5fab6b366204ab1deb447813603413fcf1531e9a134e6f786af4010e41',
+  image: 'b974041ed896665f1694ed066dc98fc66522f4d5d8c5c375bc130e1cb4734cff',
 };
 
 interface Entry {
@@ -48,8 +50,8 @@ const RIG_ENEMIES = ['enemy_sea_convoy', 'enemy_missile_corvette', 'enemy_sky_fr
 /** Opaque bbox [w, h] ranges (plan §3.2 and the u3 brief) for the static / south-facing frame of each unit. */
 const SIZE: Readonly<Record<string, [[number, number], [number, number]]>> = {
   v8l_sea_convoy_hull: [[26, 34], [70, 82]],
-  v8l_missile_corvette_hull: [[30, 40], [42, 54]],
-  v8l_slag_minelayer: [[36, 44], [34, 42]],
+  v8l_missile_corvette_hull: [[38, 48], [42, 54]], // f1: widened to the 40-56 medium-air class (review n1)
+  v8l_slag_minelayer: [[44, 54], [34, 42]], // f1: swept stub wings out past the thruster pods
   v8l_sky_frigate_hull: [[70, 84], [96, 112]],
   v8l_glacier_gunship_b0: [[48, 56], [40, 50]],
   v8l_torpedo_bomber_d08: [[36, 44], [28, 40]],

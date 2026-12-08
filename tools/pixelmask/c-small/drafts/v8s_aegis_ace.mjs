@@ -22,6 +22,10 @@ export default {
     // chevron (apex at the nose) and spine
     { poly: [[-9.0, 4.6], [0, -4.6], [9.0, 4.6], [9.0, 6.8], [0, -2.0], [-9.0, 6.8]], mat: R, weight: 1.4 },
     { poly: [[-1.3, -11.0], [1.3, -11.0], [1.6, 6.0], [-1.6, 6.0]], mat: R },
+    // f1 (review n1): twin recessed thruster notches in the flat trailing edge: a slate well with a brass nozzle
+    // lip, so the tail reads aerospace rather than heraldic (no new ramps: the frames sit at 14 colours)
+    { poly: [[-5.6, 5.4], [-2.0, 5.4], [-2.0, 9.4], [-5.6, 9.4]], mat: O, mirror: true, weight: 1.6 },
+    { poly: [[-5.0, 6.2], [-2.6, 6.2], [-2.6, 9.0], [-5.0, 9.0]], mat: R, mirror: true, weight: 1.7 },
     { ellipse: [0, -6.4, 1.15, 2.4], mat: g, weight: 1.5 },
   ],
 };

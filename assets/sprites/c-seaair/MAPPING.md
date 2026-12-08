@@ -12,9 +12,9 @@ orphan pass from `units/c/common.ts`). All sprites `pixelScale: 1`, authored fac
 |---|---|---|---|---|---|---|
 | `enemy_sea_convoy` | `enemy_sea_convoy` | `v8l_sea_convoy_hull` | 34×82 | 17, 42 | L2_GroundUnits | `replaces: enemy_sea_convoy` |
 | `enemy_sea_convoy` (wreck) | *(legacy husk `none`)* | `v8l_sea_convoy_wreck` | 34×82 | 17, 42 | L1_GroundFX | `wreckOf: enemy_sea_convoy` (sinking husk, fades over `V8_SINK_TICKS`) |
-| `enemy_missile_corvette` | `enemy_missile_corvette` | `v8l_missile_corvette_hull` | 40×54 | 20, 27 | L3_AirUnits | `replaces: enemy_missile_corvette` |
-| `enemy_missile_corvette` (turret) | *(new)* | `v8l_missile_corvette_turret_d00..d15` | 22×22 | 11, 11 | L3_AirUnits | dirSet → `v8_missile_corvette_turret`; rig ring `[0, 11]` |
-| `enemy_slag_minelayer` | `enemy_slag_minelayer` | `v8l_slag_minelayer` | 44×42 | 22, 21 | L3_AirUnits | `replaces: enemy_slag_minelayer` |
+| `enemy_missile_corvette` | `enemy_missile_corvette` | `v8l_missile_corvette_hull` | 48×54 | 24, 27 | L3_AirUnits | `replaces: enemy_missile_corvette` |
+| `enemy_missile_corvette` (turret) | *(new)* | `v8l_missile_corvette_turret_d00..d15` | 26×26 | 13, 13 | L3_AirUnits | dirSet → `v8_missile_corvette_turret`; rig ring `[0, 11]` |
+| `enemy_slag_minelayer` | `enemy_slag_minelayer` | `v8l_slag_minelayer` | 54×42 | 27, 21 | L3_AirUnits | `replaces: enemy_slag_minelayer` |
 | `enemy_sky_frigate` | `enemy_sky_frigate` | `v8l_sky_frigate_hull` | 84×112 | 42, 56 | L3_AirUnits | `replaces: enemy_sky_frigate` |
 | `enemy_sky_frigate` (turrets) | *(new)* | `v8l_sky_frigate_turret_d00..d15` | 24×24 | 12, 12 | L3_AirUnits | dirSet → `v8_sky_frigate_turret`; rig rings `[0, 31]`, `[-10, -27]`, `[10, -27]` |
 | `enemy_glacier_gunship` | `enemy_glacier_gunship` | `v8l_glacier_gunship_bm1`, `_b0`, `_bp1` | 56×50 | 28, 25 | L3_AirUnits | `_b0` `replaces: enemy_glacier_gunship`; `bank: -1/0/+1`, q2: swapped in by rig `bank` |
@@ -46,6 +46,27 @@ orphan pass from `units/c/common.ts`). All sprites `pixelScale: 1`, authored fac
   glow, dark navy barbettes and gun houses (were ivory on ivory), two-tone citadel with a glazed bridge. The hull is
   rendered at 11 colours (+ outline) and the rare details (bridge glass, nozzles, red caps, plank seams) are stamped on
   afterwards (`skyFrigateDetail` / `stampOver`) so the 16-colour cap stops dropping them.
+
+## f1 pass (wave 4, review agents/graphics-review/wave3/n1/REVIEW.md; evidence agents/graphics-review/wave4/f1/)
+
+Ids and frame counts unchanged. Canvas changes (anchors stay at the canvas centre; rig rings are anchor-relative, so
+`V8_UNIT_RIGS` is unchanged): corvette hull 40×54 → 48×54, corvette turret 22×22 → 26×26, minelayer 44×42 → 54×42.
+
+- Turret barrels (frigate, corvette): the renderer's jaggy pass deletes any pixel with no 4-neighbour, so a 1.2-px
+  barrel at 45° (a 1-px diagonal) vanished on d02/d06/d10/d14. Barrels are now 1.9-px tubes with a lit steel muzzle;
+  all 16 frames keep them. Frigate turrets also get a dark recessed ring between the barbette and the brass ring.
+- Missile corvette: planform ~20% wider (41 px opaque), dark charcoal dorsal spine and side rails, dark barbette,
+  gun house ~25% larger.
+- Slag minelayer: swept dark stub wings out past the thruster pods, dark rim trim on the deck edge, black mine bays
+  with a raised lip that shadows them. Stays at 16 colours (no new ramp in the frame).
+- Glacier gunship: new planform (cranked delta with orange outer panels, orange canards, single broad fuselage with a
+  big glazed nose, twin canted fins, buried engines) instead of the heavy-gunship straight wing + pods; bank roll
+  17° → 22°, so `bm1`/`bp1` show a lit and a shadowed wing.
+- Torpedo bomber: prop overlay is a two-row pale-steel disc (front/back rows swap brightness per frame, span
+  alternates); wings carry a lit leading-edge strip, a darker trailing third and a dark wing-walk stripe beside each
+  root (chord bands lying on the wing surface).
+- Sea convoy: one bold container block per hold (3 blocks, was 9 narrow boxes); the wreck's bright floating
+  containers are replaced by a dark oil slick and charred plates.
 
 ## Notes
 

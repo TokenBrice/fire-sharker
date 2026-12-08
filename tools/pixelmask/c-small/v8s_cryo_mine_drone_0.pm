@@ -16,6 +16,7 @@ legend:
   c = core_amber[2]
   d = core_amber[3]
   e = core_amber[4]
+  w = glass[3]
 
 patch: 7, 7
   ......
@@ -24,3 +25,10 @@ patch: 7, 7
   .abba.
   ..aa..
   ......
+
+# f1: cyan-white specular crescent on the upper-left of the dark gunmetal sphere
+patch: 6, 5
+  ..w.
+  .w..
+  w...
+  w...

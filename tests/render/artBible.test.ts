@@ -27,10 +27,11 @@ const PINNED: Readonly<Record<string, { manifest: string; image: string }>> = {
     image: '8377a8796263e5a65490fbf54cf9da2b91642e3109ad67e30e420dc90dcf715a',
   },
   // u4: Classic small air pack (Track S); q2: re-pinned (cobalt carrier, slate aegis, frost cryo ramps)
+  // f1: re-pinned (cryo spine/orange roots, gunmetal mine + crescent, carrier pale accents, aegis thrusters, foundry 45° creases)
   'c-small': {
-    manifest: 'c893629da0c0da2805211bffa91df357d20b69748df57acab29179d7c46fd9c6',
-    image: '3986a812040f41e04245f244854de2de38efafcc40f2fcab2448df8ab7552949',
-  },
+    manifest: 'fc32238941b74f7f050545d17b8b8159803af4129bc9c7ba266bda410d23801d',
+    image: 'c78486fd67d4745370d2c4c9789ebdff0047d42bc2b6d567ab150bf620480bba',
+  }, // end f1
 };
 
 interface DirSetEntry { base: string; count: number; replaces: string }

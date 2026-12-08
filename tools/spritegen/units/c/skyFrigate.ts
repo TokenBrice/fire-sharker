@@ -76,11 +76,19 @@ export function skyFrigateHull(): Mesh {
 /** Ivory twin-gun house on a brass ring, facing down. */
 export function skyFrigateTurret(): Mesh {
   const m: Mesh = [];
+  // f1: dark recessed bevel between the navy barbette and the brass ring
+  m.push(...prism(ngon(0, 0, 5.6, 5.6, 16), 9.6, 10.1, M('dark_metal', -1)));
   m.push(...prism(ngon(0, 0, 4.6, 4.6, 14), 10, 10.8, BRASS));
   const house: P2[] = [[-4, -4], [4, -4], [4.4, 1.4], [2.6, 4.2], [-2.6, 4.2], [-4.4, 1.4]];
   // q2: dark navy gun house on the pale deck (was ivory on ivory), lit top bevel, long dark barrels
   m.push(...prism(house, 10.8, 14, { ...KEEL, bias: 1, sideMat: M('navy_hull', -1), topScale: [0.78, 0.76], topShift: [0, -0.3] }));
-  for (const s of [-1, 1]) m.push(...box(s * 1.5 - 0.6, 3.6, s * 1.5 + 0.6, 10.5, 12, 13, DARK));
+  // f1: barrels were 1.2 px: on the 45° frames they rasterised as a 1-px diagonal with no 4-neighbour, which the
+  // renderer's jaggy pass deletes (bare circles on d02/d06/d10/d14). 1.9 px tubes with a lit steel top stay 4-connected
+  // on every heading; the 1.3 px gap keeps the pair readable.
+  for (const s of [-1, 1]) {
+    m.push(...box(s * 1.6 - 0.95, 3.4, s * 1.6 + 0.95, 11, 11.6, 12.8, DARK));
+    m.push(...box(s * 1.6 - 0.95, 9.6, s * 1.6 + 0.95, 11.4, 11.6, 13.2, M('steel', 1)));
+  }
   m.push(...box(-2.8, -3.2, -1, -1.4, 14, 14.6, M('livery_ivory', 1)));
   return m;
 }
