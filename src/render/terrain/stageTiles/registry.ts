@@ -131,6 +131,20 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
       manifest: async () => def(await import('../../../../assets/sprites/pilot-landmarks/manifest.json')),
     },
   },
+  // w6 (append): Classic Stage 6 "Dunes Maze" — no open water, so the sea layer and glints are off
+  {
+    sectorId: 'classic_s6',
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/classic_s6/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/classic_s6.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_',
+      imageUrl: new URL('../../../../assets/sprites/classic_s6-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/classic_s6-landmarks/manifest.json')),
+    },
+    options: { glints: false, animateSea: false },
+  },
 ];
 
 /** A registered kit with its options resolved. */

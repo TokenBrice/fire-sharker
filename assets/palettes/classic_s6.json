@@ -1,6 +1,6 @@
 {
   "stage": "classic_s6",
-  "note": "v0.8 Classic Stage 6 'Dunes Maze' palette (task k6). 3 terrain sub-palettes + structures, shared black; ramps dark to light, hue-shifted (shadows redder/cooler, lights yellower). sand: dune ramp D0-D7 (body D3-D5 at V 0.75-0.89; D6-D7 windward light/crest only) + hard-pan H0-H3. ground: rocky reg R0-R3, dry wadi W0-W3, scrub S0-S1. oasis: grass G0-G4, wet bank M0, pool P0-P3 + pale glint. structures: charcoal C0-C4 (trench/rampart mass), concrete K0-K3 (cap bevels), sandstone T0-T2 (parapet blocks, drifts on stone), iron I0-I1 (gates). castShadow: terrain colour -> the palette colour it becomes under a hard cast shadow (opaque remap, no alpha); used by the cast-shadow strips, wall shadows and parapet shadows on rampart tops.",
+  "note": "v0.8 Classic Stage 6 'Dunes Maze' palette (task k6). 3 terrain sub-palettes + structures, shared black; ramps dark to light, hue-shifted (shadows redder/cooler, lights yellower). sand: dune ramp D0-D7 (body D3-D5 at V 0.75-0.89; D6-D7 windward light/crest only) + hard-pan H0-H3. ground: rocky reg R0-R3, dry wadi W0-W3, scrub S0-S1. oasis: grass G0-G4, wet bank M0, pool P0-P3 + pale glint. structures: charcoal C0-C4 (trench/rampart mass), concrete K0-K3 (cap bevels), sandstone T0-T2 (parapet blocks, drifts on stone), iron I0-I1 (gates). castShadow: terrain colour -> the palette colour it becomes under a hard cast shadow (opaque remap, no alpha); used by the cast-shadow strips, wall shadows and parapet shadows on rampart tops. walls (task w6, v0.8 wave 3): the coded rampart system painted by tools/artgen/stages/classic_s6_walls.mjs: WK crevice, F1-F3 shadow faces (warm dark), J walkway shade, T0-T2 walkway/top, L0 lit glacis, L1 lit bevel, B sandstone base course, iron I0-I1 (gate leaves), oxide paint (supply markings). well: one reserved water code (the tilegen sea roles need one; this stage has no open water, so no tile uses it).",
   "shared": {
     "black": "#0b0d1a"
   },
@@ -108,5 +108,23 @@
     "#d2b07a": "#8c6844",
     "#b08a5a": "#8c6844",
     "#8c6844": "#393f51"
-  }
+  },
+  "walls": [
+    "#24181c",
+    "#3e2a28",
+    "#5a3d33",
+    "#7b5843",
+    "#9f7d5f",
+    "#bfa07c",
+    "#d6c09a",
+    "#ebdcb8",
+    "#fff4d8",
+    "#c48e5a",
+    "#3b3f4f",
+    "#6b7384",
+    "#a04a32"
+  ],
+  "well": [
+    "#08263a"
+  ]
 }

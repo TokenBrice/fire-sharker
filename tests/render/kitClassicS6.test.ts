@@ -15,13 +15,13 @@ const json = <T>(p: string): T => JSON.parse(read(p).toString('utf8')) as T;
 
 /** Update deliberately when the art changes (`node tools/artgen/stages/classic_s6.mjs build`). */
 const PINNED: Record<string, string> = {
-  'assets/palettes/classic_s6.json': 'eac3e524437f40a4920419738747d51c2b388db28d0beadb1e6e121c41d92cd8',
+  'assets/palettes/classic_s6.json': '5c7b4c5121b0dbf6918688bdab8811e924909ceebf0fa5ec675537bd5dbae9bf' /* w6: + walls, well ramps */,
   'assets/tiles/classic_s6/kit.png': '1ea35b50b0e300f1f9dffb28c2bfadd4466ceea0cec59bcf2ffe83b431ba4a0f',
   'assets/tiles/classic_s6/kit.json': 'c67adbeef1ce501a179c7e825acff3ef93127805e867e82345fe30ffbc05e75a',
   'assets/tiles/classic_s6/dunes.png': '88cb27603c7166025890513a00484df63e32fb8649136aa08ba3944edd14da45',
   'assets/tiles/classic_s6/dunes.json': '65e97b2c2c4d4e9c738bc6a23511ededd54f885adf2d3e23d48b4fc130a7d475',
   'assets/sprites/classic_s6-landmarks/landmarks.png': 'f937645b244beacad520c179b84ff5e1f498e25f73e72dac9aed07784115d876',
-  'assets/sprites/classic_s6-landmarks/manifest.json': '5bc766ca265f690cd47742963575b2c10769f86b7f98707b39b70dc9f7389a94',
+  'assets/sprites/classic_s6-landmarks/manifest.json': 'b5f7d2dff53f3176cf8f2e66aae8fe5ed0817bc8f7d3b8f324d8d87883427ea2' /* w6: bunker_ruin retired */,
 };
 
 interface Palette {
@@ -183,10 +183,10 @@ describe('classic_s6 landmark pack', () => {
   const allowed = new Set(terrain);
   for (const v of Object.values(units)) if (Array.isArray(v)) for (const c of v as string[]) allowed.add(c.toLowerCase());
 
-  it('holds the 8 decorative set-pieces under v8p_lm_s6_* ids, on L0 terrain at 1 px scale', () => {
+  it('holds the 7 decorative set-pieces under v8p_lm_s6_* ids, on L0 terrain at 1 px scale', () => {
     expect(pack.version).toBe(1);
     expect(pack.sprites.map((s) => s.id).sort()).toEqual(
-      ['bunker_ruin', 'obelisk', 'radar_bastion', 'supply_dump', 'tents', 'watchtower', 'well', 'wreck'].map((t) => `v8p_lm_s6_${t}`),
+      ['obelisk', 'radar_bastion', 'supply_dump', 'tents', 'watchtower', 'well', 'wreck'].map((t) => `v8p_lm_s6_${t}`),
     );
     for (const s of pack.sprites) {
       expect(s.layer).toBe('L0_Terrain');

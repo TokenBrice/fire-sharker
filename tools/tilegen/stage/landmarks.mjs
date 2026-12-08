@@ -14,8 +14,12 @@ const COL_W = FIELD_W / SEM_COLS;
 export function readGroundSpawns(root, { file, from, to }) {
   const src = readFileSync(join(root, file), 'utf8');
   const s = src.slice(src.indexOf(from), src.indexOf(to));
-  return [...s.matchAll(/ground(?:Column)?\(rowPx\((\d+)\), '([a-z_]+)',(?: \d+, [\d_]+,)? colX\((\d+)\)/g)]
+  const out = [...s.matchAll(/ground(?:Column)?\(rowPx\((\d+)\), '([a-z_]+)',(?: \d+, [\d_]+,)? colX\((\d+)\)/g)]
     .map((m) => ({ id: m[2], x: (Number(m[3]) + 0.5) * COL_W, y: Number(m[1]) * 16 + 8 }));
+  // w6: the Stage 6-10 kit form `k.ground(R(r), 'id', C(c))` / `k.hangar(R(r), C(c))` (stages 1-5 never match it)
+  for (const m of s.matchAll(/\.(?:ground|hold)\(R\((\d+)\), '([a-z_]+)', C\((\d+)\)/g)) out.push({ id: m[2], x: (Number(m[3]) + 0.5) * COL_W, y: Number(m[1]) * 16 + 8 });
+  for (const m of s.matchAll(/\.(hangar|fuelDepot|bombDepot|landship|desertConvoy)\(R\((\d+)\), C\((\d+)\)/g)) out.push({ id: m[1], x: (Number(m[3]) + 0.5) * COL_W, y: Number(m[2]) * 16 + 8 });
+  return out;
 }
 
 /**
