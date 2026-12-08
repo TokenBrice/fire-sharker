@@ -61,9 +61,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['desert', 'rock', 'hardstand'],
     landmarkPack: 'assets/sprites/classic_s1-landmarks',
     hashes: [
-      'd78a983a20333f4fe6f7479a7ec0cfea65e35c18bc21ffef4d6284336c640331',
-      '6dbe86e696169fee90e151cc4f1834df524d89f2068e04b8a0b61930fbcd2b0e',
-      '54f61550f2e11d95c2e2b368ae1ff924a9caabc59ae6b185d068572a3a467f9e',
+      '7bebaaa0592cfe45e8b87a3e792d106f0096b17853590593f0f6a7e6ffa99012',
+      '47a0059537a57c19baae071da05035e4e2aab763039963c370dadcf4a584b1bb',
+      'c9e6f56236f90558ee09eef2de2674e7f9bec5f1fd82c5836725477b4222d43e',
       'bf48ff0c9c7c22ef908c9b96d5c92e343c897f23e93718c81dc98f03b2343faf',
       'd1e088a5e086511437ba8cfa71c1f74a9d5d0d369a869cf70299cea3a576bfff',
     ],

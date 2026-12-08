@@ -55,8 +55,8 @@ const BANDS = [[99, 102], [107, 110], [118, 121]];
  * the field); semantic rows 3..24 and 29..35 are runway, 25..28 the bombed gap. The runway starts under the overpass.
  */
 export const RUNWAY = { i0: 4, i1: 13, j0: -1, j1: 24, k0: 29, k1: 35 };
-/** Aprons either side of the runway (concrete vertices): the control tower stands on the west one. */
-const APRONS = [{ i0: 0, i1: 3, j0: 3, j1: 12 }, { i0: 14, i1: 17, j0: 6, j1: 15 }];
+/** Aprons beside the runway (concrete vertices): the control tower and the helicopter pad stand on the west ones. */
+const APRONS = [{ i0: 0, i1: 3, j0: 3, j1: 12 }, { i0: 14, i1: 17, j0: 6, j1: 15 }, { i0: 0, i1: 3, j0: 30, j1: 35 }];
 const TAKEOFF_J = 37;
 
 export function define({ P }) {
@@ -137,13 +137,13 @@ export function define({ P }) {
         s1_control_tower: { on: [CONCRETE], y: [0, 640] },
         s1_hangar_row: { on: [CONCRETE] },
         s1_aircraft_a: { on: [CONCRETE] },
-        s1_aircraft_b: { on: [CONCRETE], y: [640, 1e9] },
-        s1_bowsers: { on: [CONCRETE, SAND], y: [640, 1e9] },
-        s1_radar: { on: [SAND, CONCRETE, CRACKED], y: [640, 1e9] },
-        s1_water_tower: { on: [SAND, DIRT, CRACKED], y: [640, 1e9] },
-        s1_palms: { on: [SAND, SCRUB, DIRT], y: [420, 1e9] },
-        s1_wreck: { on: [SAND, DIRT, CRACKED, SCRUB], y: [420, 1e9] },
-        s1_gun_pit: { on: [SAND, CRACKED, SCRUB], y: [640, 1e9] },
+        s1_aircraft_b: { on: [CONCRETE], y: [400, 760] },
+        s1_bowsers: { on: [CONCRETE, SAND], y: [760, 1e9] },
+        s1_radar: { on: [SAND, CONCRETE, CRACKED], y: [760, 1e9] },
+        s1_water_tower: { on: [SAND, DIRT, CRACKED], y: [760, 1e9] },
+        s1_palms: { on: [SAND, SCRUB, DIRT], y: [760, 1e9] },
+        s1_wreck: { on: [SAND, DIRT, CRACKED, SCRUB], y: [760, 1e9] },
+        s1_gun_pit: { on: [SAND, CRACKED, SCRUB], y: [760, 1e9] },
       },
       // ground spawns of the stage (worldY = scroll + 360): decorations keep clear of every one of them
       spawns: { file: 'src/content/classic/classicStages1to5.ts', from: 'const S1_EVENTS', to: 'export const CLASSIC_STAGE_1' },
@@ -178,6 +178,9 @@ function runwayMarkings() {
   put(ic - 2, 33, 'tarmac_patch');
   // resumed strip ends in a bar (the runway's far end) before the desert
   for (let i = iw; i <= ie; i++) put(i, 34, 'rwy_bar');
+  // parking stands on the east apron
+  put(15, 8, 'apron_stand');
+  put(15, 12, 'apron_stand');
   return mk;
 }
 
@@ -260,22 +263,54 @@ function planLattice() {
     if (openGround(i, j, 1) && valueNoise(i, j + 70, 5, 104) > 0.6 && hash(i, j, 107) < 0.45) m[at(i, j)] = SCRUB;
   });
 
-  // 5. dirt tracks: straight runs with right-angle jogs, one vertex wide (a 16 px rut), over sand / scrub / clay only
+  // 5. dirt tracks: straight runs with right-angle jogs, one vertex wide (a 16 px rut). A track steers round rock and
+  // paving (jogging to the nearest free column) and clears scrub / clay off its verges; runs shorter than 4 rows are
+  // dropped so no stray ruts are left.
+  const HARD = new Set([ROCK, HIGHROCK, CONCRETE, WALL, TARMAC]);
+  const blocked = (i, j) => {
+    if (i < 1 || i > NI - 2) return true;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) if (HARD.has(get(i + di, j + dj))) return true;
+    return false;
+  };
   for (const [ja, jb, i0, salt] of [[40, 63, 3, 1], [126, 194, 12, 2], [150, 196, 4, 3], [200, 255, 9, 4]]) {
-    let i = i0;
-    let run = 0;
+    let i = i0, run = 0;
+    let seg = [];
+    const flush = () => {
+      if (seg.length >= 4) for (const [ii, jj] of seg) {
+        m[at(ii, jj)] = DIRT;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const v = get(ii + di, jj + dj); if ((v === SCRUB || v === CRACKED) && ok(ii + di, jj + dj)) m[at(ii + di, jj + dj)] = SAND; }
+      }
+      seg = [];
+    };
     for (let j = ja; j <= jb && j <= JMAX; j++) {
-      const paint = (ii) => { const v = get(ii, j); if (ok(ii, j) && (v === SAND || v === SCRUB || v === CRACKED)) m[at(ii, j)] = DIRT; };
-      paint(i);
+      let want = i;
       if (++run >= 5 + Math.floor(hash(j, salt, 111) * 6)) {
         run = 0;
-        const step = (hash(j, salt, 112) < 0.5 ? -1 : 1) * (1 + Math.floor(hash(j, salt, 113) * 2));
-        const ni = Math.max(1, Math.min(NI - 2, i + step));
-        for (let k = Math.min(i, ni); k <= Math.max(i, ni); k++) paint(k);
-        i = ni;
+        want = Math.max(1, Math.min(NI - 2, i + (hash(j, salt, 112) < 0.5 ? -1 : 1) * (1 + Math.floor(hash(j, salt, 113) * 2))));
       }
+      if (blocked(want, j)) {
+        const alt = [1, -1, 2, -2, 3, -3, 4, -4].map((d) => want + d).find((ii) => !blocked(ii, j) && !blocked(ii, j - 1));
+        if (alt === undefined) { flush(); continue; }
+        want = alt;
+      }
+      // the jog runs along the previous row (an L turn), only if that row is free
+      const lo = Math.min(i, want), hi = Math.max(i, want);
+      let jogFree = true;
+      for (let k = lo; k <= hi; k++) if (blocked(k, j - 1)) jogFree = false;
+      if (!jogFree && seg.length) flush();
+      if (jogFree && seg.length) for (let k = lo; k <= hi; k++) seg.push([k, j - 1]);
+      seg.push([want, j]);
+      i = want;
     }
+    flush();
   }
+  // where two runs lie side by side, a sand vertex boxed in by ruts would draw a pinhole: fill it
+  each((i, j) => {
+    if (m[at(i, j)] !== SAND) return;
+    let n = 0;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (get(i + di, j + dj) === DIRT) n++;
+    if (n >= 3) m[at(i, j)] = DIRT;
+  });
 
   // 6. clean-up: organic vertices need two orthogonal neighbours of their own material (no spurs, no lone diamonds)
   const organic = new Set([ROCK, CRACKED]);
