@@ -250,6 +250,8 @@ export class Voice {
   psgRelK = 0;
   psgAmp = 0;
   psgGain = 0;
+  /** True when driven directly by hardware SN76489 attenuation updates (`psgNoise`). */
+  psgDirect = false;
 
   constructor(index: number) {
     this.index = index;
@@ -292,7 +294,7 @@ export class FmSynthCore {
   sfxL: Float32Array;
   sfxR: Float32Array;
 
-  private readonly patches: Readonly<Record<string, SynthPatch>>;
+  private readonly patches: Record<string, SynthPatch>;
   private readonly sfxBank: Readonly<Record<string, SfxDef>>;
   private readonly queue: QueuedEvent[] = [];
   private seq = 0;
@@ -304,7 +306,7 @@ export class FmSynthCore {
 
   constructor(sampleRate: number, options: FmSynthCoreOptions) {
     this.sampleRate = sampleRate;
-    this.patches = options.patches;
+    this.patches = { ...options.patches };
     this.sfxBank = options.sfx;
     const voices: Voice[] = [];
     for (let i = 0; i < VOICE_COUNT; i++) voices.push(new Voice(i));
@@ -315,12 +317,20 @@ export class FmSynthCore {
     this.sfxR = new Float32Array(128);
   }
 
+  /** Register additional FM/PSG patches into the synth core at runtime. */
+  registerPatches(patches: Readonly<Record<string, SynthPatch>>): void {
+    Object.assign(this.patches, patches);
+  }
+
   // ----- Messages --------------------------------------------------------
 
   handleMessage(msg: WorkletInMessage): void {
     switch (msg.type) {
       case 'batch':
         for (const m of msg.messages) this.handleMessage(m);
+        return;
+      case 'registerPatches':
+        this.registerPatches(msg.patches);
         return;
       case 'setMix':
         this.musicGain = clampGain(msg.music);
@@ -331,6 +341,8 @@ export class FmSynthCore {
         return;
       case 'noteOn':
       case 'noteOff':
+      case 'pitch':
+      case 'psgNoise':
       case 'sfxTrigger': {
         const at = Math.round(msg.time * this.sampleRate);
         if (at <= this.frame) this.apply(msg, this.frame);
@@ -388,12 +400,70 @@ export class FmSynthCore {
         if (v && v.active && v.isMusic) this.keyOff(v);
         return;
       }
+      case 'pitch': {
+        const v = this.voices[msg.channel];
+        if (v && v.active && v.isMusic) {
+          v.note = msg.note;
+          this.updatePitch(v);
+        }
+        return;
+      }
+      case 'psgNoise': {
+        this.applyPsgNoise(msg.att, msg.divider ?? 2, msg.periodic ?? false, msg.gain ?? 0.42, msg.pan ?? 0);
+        return;
+      }
       case 'sfxTrigger':
         this.triggerSfxAt(msg.sfx, now, msg.gain, msg.pitch, msg.pan);
         return;
       default:
         return;
     }
+  }
+
+  private applyPsgNoise(att: number, divider: number, periodic: boolean, gain: number, pan: number): void {
+    const v = this.voices[PSG_MUSIC_CHANNEL] as Voice;
+    const clampedAtt = Math.max(0, Math.min(15, Math.round(att)));
+    if (clampedAtt >= 15) {
+      v.psgDirect = false;
+      v.psgAmp = 0;
+      v.psgEnv = 0;
+      v.psgStage = ST_OFF;
+      v.active = false;
+      return;
+    }
+    const panC = Math.max(-1, Math.min(1, pan));
+    const angle = ((panC + 1) * Math.PI) / 4;
+    if (!v.active || v.kind !== 'psg' || !v.psgDirect) {
+      v.active = true;
+      v.released = false;
+      v.kind = 'psg';
+      v.patchName = 'classic_psg_noise';
+      v.sfxId = '';
+      v.priority = 0;
+      v.startOrder = ++this.allocCounter;
+      v.offFrame = -1;
+      v.age = 0;
+      v.ctrl = 0;
+      v.sweepSemis = 0;
+      v.sweepK = 0;
+      v.vibInc = 0;
+      v.vibDepth = 0;
+      v.lfsr = LFSR_SEED;
+      v.noiseAcc = 0;
+      v.noiseLevel = 0;
+      v.psgDirect = true;
+      v.psgStage = ST_SUSTAIN;
+      v.psgRelK = Math.pow(10, (-3 * CONTROL_PERIOD) / (0.005 * this.sampleRate));
+    }
+    v.psgMode = periodic ? 'periodic' : 'white';
+    v.psgFixedRate = psgNoiseRate(divider);
+    v.noiseStep = Math.min(8, v.psgFixedRate / this.sampleRate);
+    v.psgAmp = PSG_VOLUME[clampedAtt] as number;
+    v.psgEnv = v.psgAmp;
+    v.psgGain = 1;
+    const g = Math.max(0, Math.min(1.5, gain)) * Math.SQRT2;
+    v.gainL = g * Math.cos(angle);
+    v.gainR = g * Math.sin(angle);
   }
 
   /** Expand an SFX definition into (possibly delayed) voice steps starting at `frame`. */
@@ -423,6 +493,16 @@ export class FmSynthCore {
 
   noteOff(channel: number): void {
     this.apply({ type: 'noteOff', time: 0, channel }, this.frame);
+  }
+
+  /** Immediate live pitch update on an active music voice (convenience for tests). */
+  setPitch(channel: number, note: number): void {
+    this.apply({ type: 'pitch', time: 0, channel, note }, this.frame);
+  }
+
+  /** Immediate SN76489 PSG3 noise update on music voice 6 (convenience for tests). */
+  psgNoise(att: number, divider = 2): void {
+    this.apply({ type: 'psgNoise', time: 0, att, divider }, this.frame);
   }
 
   private playSfxStep(def: SfxDef, step: SfxStep, gain: number, pitch: number, pan: number, now: number): number {
@@ -541,6 +621,7 @@ export class FmSynthCore {
     v.psgStage = v.psgAtkK >= 1 ? ST_DECAY : ST_ATTACK;
     v.psgAmp = 0;
     v.psgGain = 1;
+    v.psgDirect = false;
     const g = vel * patch.gain * Math.SQRT2;
     v.gainL = g * Math.cos(angle);
     v.gainR = g * Math.sin(angle);
@@ -555,6 +636,7 @@ export class FmSynthCore {
       v.op3.keyOff();
       v.op4.keyOff();
     } else if (v.psgStage !== ST_OFF) {
+      v.psgDirect = false;
       v.psgStage = ST_RELEASE;
     }
   }
@@ -589,6 +671,12 @@ export class FmSynthCore {
         }
       }
       if (!alive) v.active = false;
+      return;
+    }
+
+    // Direct SN76489 hardware attenuation mode (Classic OST PSG3 drums): hold level until next update.
+    if (v.psgDirect) {
+      if (v.psgAmp <= 0) v.active = false;
       return;
     }
 

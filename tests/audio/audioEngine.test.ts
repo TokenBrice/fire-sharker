@@ -20,6 +20,7 @@ import {
   SCHEDULER_INTERVAL_MS,
   SCHEDULER_LOOKAHEAD_S,
   Sequencer,
+  compileStreamTrack,
   compileTrack,
   parseNoteName,
   type SequencerSink,
@@ -64,7 +65,8 @@ import {
   type SfxIdV2,
 } from '@audio/sfx';
 import { BGM_HANGAR } from '@audio/tracks/hangar';
-import { ALL_TRACK_IDS, TRACK_REGISTRY, getTrackDef, trackForBoss, trackForSector } from '@audio/tracks/registry';
+import { CLASSIC_FM_PATCHES } from '@audio/tracks/classic';
+import { ALL_TRACK_IDS, CORE_TRACK_IDS, TRACK_REGISTRY, getTrackDef, trackForBoss, trackForSector } from '@audio/tracks/registry';
 import { BGM_BOSS1, BGM_SECTOR1 } from '@audio/tracks/sector1';
 import { BGM_SECTOR2 } from '@audio/tracks/sector2';
 import { BGM_SECTOR3 } from '@audio/tracks/sector3';
@@ -73,18 +75,20 @@ import { BGM_SECTOR5 } from '@audio/tracks/sector5';
 import { BGM_SECTOR6 } from '@audio/tracks/sector6';
 import { BGM_BOSS_ACT, BGM_BOSS_OTAKEBI } from '@audio/tracks/bosses';
 import { BGM_GAMEOVER, BGM_TITLE, BGM_VICTORY } from '@audio/tracks/ui';
-import type {
-  AudioSimEvent,
-  FmFeedback,
-  FmOperatorSpec,
-  FmPatch,
-  OggTrackOverride,
-  SfxId,
-  SynthPatch,
-  TrackData,
-  TrackId,
-  UiCueType,
-  YmAlgorithm,
+import {
+  isStreamTrack,
+  type AudioSimEvent,
+  type FmFeedback,
+  type FmOperatorSpec,
+  type FmPatch,
+  type FmTrackDef,
+  type OggTrackOverride,
+  type SfxId,
+  type SynthPatch,
+  type TrackData,
+  type TrackId,
+  type UiCueType,
+  type YmAlgorithm,
 } from '@audio/types';
 
 const SR = 48_000;
@@ -1292,16 +1296,25 @@ describe('Track Registry — 13-Track Catalog, Sector & Boss Mapping', () => {
     expect(trackForBoss('unknown_boss')).toBe('bgm_boss1');
   });
 
-  it('provides a valid compilable FmTrackDef for all 13 canonical TrackIds with zero missing patches', () => {
-    expect(ALL_TRACK_IDS).toHaveLength(13);
+  it('provides a valid compilable FmTrackDef for all 20 canonical TrackIds (13 Core + 7 Classic) with zero missing patches', () => {
+    expect(CORE_TRACK_IDS).toHaveLength(13);
+    expect(ALL_TRACK_IDS).toHaveLength(20);
     for (const id of ALL_TRACK_IDS) {
       const def = getTrackDef(id);
       expect(def.id).toBe(id);
-      const compiled = compileTrack(def);
-      expect(compiled.totalSteps).toBeGreaterThan(0);
-      for (const step of compiled.byStep) {
-        for (const n of step) {
-          expect(PATCH_BANK[n.patch], `${id} → ${n.patch}`).toBeDefined();
+      if (isStreamTrack(def)) {
+        const compiled = compileStreamTrack(def);
+        expect(compiled.events.length).toBeGreaterThan(0);
+        for (const p of def.patchTable) {
+          expect(CLASSIC_FM_PATCHES[p], `${id} → ${p}`).toBeDefined();
+        }
+      } else {
+        const compiled = compileTrack(def);
+        expect(compiled.totalSteps).toBeGreaterThan(0);
+        for (const step of compiled.byStep) {
+          for (const n of step) {
+            expect(PATCH_BANK[n.patch], `${id} → ${n.patch}`).toBeDefined();
+          }
         }
       }
     }
@@ -2177,8 +2190,8 @@ interface TrackRender {
 }
 
 /** Drive the real 25 ms lookahead `Sequencer` into `FmSynthCore` and render `seconds` of music. */
-function renderThroughSequencer(track: TrackData, seconds: number, tempoScale = 1): TrackRender {
-  const core = makeCore();
+function renderThroughSequencer(track: FmTrackDef, seconds: number, tempoScale = 1): TrackRender {
+  const core = makeCore(CLASSIC_FM_PATCHES);
   let now = 0;
   let ons = 0;
   const onTimes: number[] = [];
@@ -2192,6 +2205,14 @@ function renderThroughSequencer(track: TrackData, seconds: number, tempoScale = 
     noteOff: (channel, time) => {
       if (channel === 0) offTimes.push(time);
       core.handleMessage({ type: 'noteOff', time, channel });
+    },
+    pitch: (channel, note, time) => {
+      core.handleMessage({ type: 'pitch', time, channel, note });
+    },
+    psgNoise: (att, time, divider) => {
+      core.handleMessage(
+        divider === undefined ? { type: 'psgNoise', time, att } : { type: 'psgNoise', time, att, divider },
+      );
     },
     cancelAll: () => undefined,
   };
@@ -2217,7 +2238,18 @@ function renderThroughSequencer(track: TrackData, seconds: number, tempoScale = 
 }
 
 /** Full structural signature (every note: channel, patch, pitch, length, velocity) ignoring the id. */
-function trackSignature(track: TrackData): string {
+function trackSignature(track: FmTrackDef): string {
+  if (isStreamTrack(track)) {
+    return JSON.stringify([
+      'stream',
+      track.tickRateHz,
+      track.loopStartTick,
+      track.loopEndTick,
+      track.patchTable,
+      track.fmNotes.slice(0, 180),
+      track.psgNoise?.slice(0, 60) ?? [],
+    ]);
+  }
   const c = compileTrack(track);
   return JSON.stringify([
     c.stepsPerBar,
@@ -2524,8 +2556,9 @@ function onceSink(): { sink: SequencerSink; rec: OnceRecorded } {
 }
 
 describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Stingers)', () => {
-  it('registry wires all 13 canonical TrackIds to dedicated, non-aliased compositions with unique signatures', () => {
-    expect(ALL_TRACK_IDS).toHaveLength(13);
+  it('registry wires all 13 Core + 7 Classic TrackIds to dedicated, non-aliased compositions with unique signatures', () => {
+    expect(CORE_TRACK_IDS).toHaveLength(13);
+    expect(ALL_TRACK_IDS).toHaveLength(20);
     for (const id of ALL_TRACK_IDS) {
       expect(getTrackDef(id).id, id).toBe(id);
       expect(TRACK_REGISTRY[id], id).toBe(getTrackDef(id));
@@ -2539,7 +2572,7 @@ describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Sting
     expect(trackForSector('sec_5_frostbound_perimeter')).toBe('bgm_sector5');
     expect(trackForSector('sec_6_sky_citadel')).toBe('bgm_sector6');
     expect(trackForBoss('boss_s6_otakebi')).toBe('bgm_boss_otakebi');
-    // ZERO tracks share an identical pattern/signature hash across ALL 13 TrackIds.
+    // ZERO tracks share an identical pattern/signature hash across ALL 20 TrackIds.
     const signatures = ALL_TRACK_IDS.map((id) => trackSignature(getTrackDef(id)));
     expect(new Set(signatures).size).toBe(ALL_TRACK_IDS.length);
   });
@@ -3207,8 +3240,9 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     }
     expect(core.voices.filter((v) => v.sfxId === 'shield_shatter').map((v) => v.startOrder)).toEqual(protectedOrders);
 
-    // All 13 YM2612 OST tracks still compile and render within strict DSP bounds untouched.
-    expect(ALL_TRACK_IDS).toHaveLength(13);
+    // All 20 YM2612 OST tracks (13 Core + 7 Classic) still compile and render within strict DSP bounds.
+    expect(CORE_TRACK_IDS).toHaveLength(13);
+    expect(ALL_TRACK_IDS).toHaveLength(20);
     for (const id of ALL_TRACK_IDS) {
       const track = getTrackDef(id);
       const r = renderThroughSequencer(track, 3);

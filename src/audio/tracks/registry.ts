@@ -12,6 +12,15 @@
  */
 import type { FmTrackDef, TrackId } from '../types';
 import { BGM_BOSS_ACT, BGM_BOSS_OTAKEBI } from './bosses';
+import {
+  BGM_CLASSIC_GAMEOVER,
+  BGM_CLASSIC_S1,
+  BGM_CLASSIC_S2,
+  BGM_CLASSIC_S3,
+  BGM_CLASSIC_S4,
+  BGM_CLASSIC_S5,
+  BGM_CLASSIC_VICTORY,
+} from './classic';
 import { BGM_HANGAR } from './hangar';
 import { BGM_BOSS1, BGM_SECTOR1 } from './sector1';
 import { BGM_SECTOR2 } from './sector2';
@@ -21,7 +30,8 @@ import { BGM_SECTOR5 } from './sector5';
 import { BGM_SECTOR6 } from './sector6';
 import { BGM_GAMEOVER, BGM_TITLE, BGM_VICTORY } from './ui';
 
-export const ALL_TRACK_IDS: readonly TrackId[] = [
+/** Core Fire Sharker 13-track YM2612 FM-rock OST. */
+export const CORE_TRACK_IDS: readonly TrackId[] = [
   'bgm_title',
   'bgm_hangar',
   'bgm_sector1',
@@ -35,6 +45,10 @@ export const ALL_TRACK_IDS: readonly TrackId[] = [
   'bgm_boss_otakebi',
   'bgm_victory',
   'bgm_gameover',
+];
+
+/** Authentic 1990 Fire Shark (Mega Drive) 7-track YM2612 + SN76489 Classic OST. */
+export const CLASSIC_TRACK_IDS: readonly TrackId[] = [
   'bgm_classic_s1',
   'bgm_classic_s2',
   'bgm_classic_s3',
@@ -43,6 +57,8 @@ export const ALL_TRACK_IDS: readonly TrackId[] = [
   'bgm_classic_victory',
   'bgm_classic_gameover',
 ];
+
+export const ALL_TRACK_IDS: readonly TrackId[] = [...CORE_TRACK_IDS, ...CLASSIC_TRACK_IDS];
 
 const SECTOR_TRACK_MAP: Readonly<Record<string, TrackId>> = {
   sec_1_emerald_foothills: 'bgm_sector1',
@@ -76,14 +92,13 @@ export const TRACK_REGISTRY: Readonly<Record<TrackId, FmTrackDef>> = Object.free
   bgm_boss_otakebi: BGM_BOSS_OTAKEBI,
   bgm_victory: BGM_VICTORY,
   bgm_gameover: BGM_GAMEOVER,
-  // Temporary aliases replaced in full by Wave 1 Seat 0 authentic Fire Shark YM2612 tracks
-  bgm_classic_s1: BGM_SECTOR1,
-  bgm_classic_s2: BGM_SECTOR2,
-  bgm_classic_s3: BGM_SECTOR3,
-  bgm_classic_s4: BGM_SECTOR4,
-  bgm_classic_s5: BGM_SECTOR5,
-  bgm_classic_victory: BGM_VICTORY,
-  bgm_classic_gameover: BGM_GAMEOVER,
+  bgm_classic_s1: BGM_CLASSIC_S1,
+  bgm_classic_s2: BGM_CLASSIC_S2,
+  bgm_classic_s3: BGM_CLASSIC_S3,
+  bgm_classic_s4: BGM_CLASSIC_S4,
+  bgm_classic_s5: BGM_CLASSIC_S5,
+  bgm_classic_victory: BGM_CLASSIC_VICTORY,
+  bgm_classic_gameover: BGM_CLASSIC_GAMEOVER,
 });
 
 /** Resolve the stage `TrackId` for any campaign sector (defaults to `bgm_sector1`). */

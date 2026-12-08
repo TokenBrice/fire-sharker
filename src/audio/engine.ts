@@ -15,6 +15,7 @@
  */
 import { Sequencer, type SequencerOptions, type SequencerSink, type SequencerTimers } from './sequencer';
 import { SfxRouter } from './sfx';
+import { CLASSIC_FM_PATCHES } from './tracks/classic';
 import { ALL_TRACK_IDS, getTrackDef } from './tracks/registry';
 import {
   FM_PROCESSOR_NAME,
@@ -96,6 +97,16 @@ export class AudioEngine {
       },
       noteOff: (channel, time) => {
         this.outbox.push({ type: 'noteOff', time, channel });
+      },
+      pitch: (channel, note, time) => {
+        this.outbox.push({ type: 'pitch', time, channel, note });
+      },
+      psgNoise: (att, time, divider) => {
+        this.outbox.push(
+          divider === undefined
+            ? { type: 'psgNoise', time, att }
+            : { type: 'psgNoise', time, att, divider },
+        );
       },
       cancelAll: () => {
         this.outbox.push({ type: 'allNotesOff', scope: 'music', clearQueue: true });
@@ -197,6 +208,7 @@ export class AudioEngine {
         node.connect(musicBus, 0);
         node.connect(sfxBus, 1);
         this.node = node;
+        node.port.postMessage({ type: 'registerPatches', patches: CLASSIC_FM_PATCHES } satisfies WorkletInMessage);
         node.port.postMessage({ type: 'setMix', music: 1, sfx: 1 } satisfies WorkletInMessage);
         this.refreshUnlocked();
         this.startDesiredMusic();
@@ -406,7 +418,7 @@ export class AudioEngine {
   }
 
   private handleTrackEnded(endedId: TrackId): void {
-    const registered = this.sequencer.getTrack(endedId);
+    const registered = this.sequencer.getTrack(endedId) ?? this.sequencer.getStreamTrack(endedId);
     const nextTrack = registered ? (registered.thenTrack ?? null) : (getTrackDef(endedId).thenTrack ?? null);
     if (this.desiredTrack === endedId) {
       this.desiredTrack = nextTrack;
@@ -475,7 +487,7 @@ export class AudioEngine {
       const buffer = await this.decodeWithFallbacks(ctx, override);
       if (token !== this.streamToken || this.ctx !== ctx) return;
       this.stopStream(false);
-      const trackDef = this.sequencer.getTrack(id);
+      const trackDef = this.sequencer.getTrack(id) ?? this.sequencer.getStreamTrack(id);
       const loop = override.loop ?? (trackDef ? trackDef.loopMode !== 'once' : true);
       const streamGain = ctx.createGain();
       streamGain.gain.value = 1;
