@@ -50,7 +50,8 @@ export type HuskKind =
   | 'husk_citadel_flak'
   | 'husk_heavy_landship'
   | 'husk_destructible_hangar'
-  | 'husk_destructible_bridge';
+  | 'husk_destructible_bridge'
+  | 'enemy_classic_heavy_tank_husk';
 
 export type ActiveHuskKind = Exclude<HuskKind, 'none'>;
 
@@ -494,6 +495,8 @@ export function huskKindForEnemyId(enemyId: EnemyId | (string & {}) | null): Hus
       return 'husk_destructible_hangar';
     case 'enemy_destructible_bridge':
       return 'husk_destructible_bridge';
+    case 'enemy_classic_heavy_tank':
+      return 'enemy_classic_heavy_tank_husk';
     default:
       return 'none';
   }
@@ -1818,9 +1821,13 @@ export class LivingWorldSystem {
           let groupParts = 0;
           let aliveGroupParts = 0;
           let dormantGroupParts = 0;
+          let otherGroupParts = 0;
           for (let p = 0; p < spec.parts.length; p++) {
             const partSpec = spec.parts[p]!;
-            if (partSpec.armorGroup !== coreSpec.armorGroup) continue;
+            if (partSpec.armorGroup !== coreSpec.armorGroup) {
+              otherGroupParts++;
+              continue;
+            }
             const partAlive = this.aliveBossPartUidScratch.has(partSpec.partId);
             if (!partAlive && partActivationPhase(partSpec.partId, partSpec.activeFromPhase) > b.phaseIndex) {
               dormantGroupParts++;
@@ -1832,9 +1839,9 @@ export class LivingWorldSystem {
           const coreBroken =
             dormantGroupParts > 0
               ? false
-              : spec.cores.length === 1
-                ? globalArmorBroken || (b.totalHardpoints === 0 && groupParts > 0 && aliveGroupParts === 0)
-                : globalArmorBroken || (groupParts > 0 && aliveGroupParts === 0);
+              : otherGroupParts > 0 && groupParts > 0
+                ? aliveGroupParts === 0
+                : globalArmorBroken || (b.totalHardpoints === 0 && groupParts > 0 && aliveGroupParts === 0);
 
           const wasBroken = coreState.armorBroken;
           coreState.armorBroken = coreBroken;

@@ -114,9 +114,13 @@ function easeOutCubic(t: number): number {
   return 1 - (1 - c) * (1 - c) * (1 - c);
 }
 
-/** True iff the world is in a genuine boss-defeated victory grace window (never on boss timeout!). */
+/** True iff the world is in a genuine boss-defeated or no-end-boss victory grace window (never on boss timeout!). */
 export function isInBossVictoryGrace(world: Readonly<WorldState>): boolean {
-  return world.timeline.sectorClearInvuln && world.boss.defeated && !world.boss.timedOut;
+  return (
+    world.timeline.sectorClearInvuln &&
+    !world.boss.timedOut &&
+    (world.boss.defeated || world.boss.bossId === null)
+  );
 }
 
 /** Classify the exact choreography phase for integer/fractional `age ∈ [0..179]`. */

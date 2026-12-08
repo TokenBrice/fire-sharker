@@ -1485,7 +1485,7 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
     },
     {
       partId: 'boss_c3_battleship_hatch',
-      armorGroup: 0,
+      armorGroup: 1,
       offsetX: 0,
       offsetY: -24,
       liveSpriteId: 'boss_c3_hatch',
@@ -2044,6 +2044,12 @@ export const BOSS_C8_VISUAL_SPEC: BossVisualSpec = {
     [46, -26],
   ],
   chainBlastPoints: makeChainBlastPoints(72, 46),
+  turretShutterCue: {
+    minPhaseIndex: 0,
+    closedTint: 0x6f757c,
+    ventColor: V03_LIVING.steamMid,
+    steamJetLengthPx: 18,
+  },
 };
 
 // Stage 9 — Crimson & Emerald Ice-Hovercraft Command Trio (`boss_c9_hovercraft_trio`, 128×92 logical / 256×184 2×)
@@ -2216,7 +2222,7 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
   parts: [
     {
       partId: 'boss_c10_mega_fortress_quad',
-      armorGroup: 0,
+      armorGroup: 1,
       offsetX: 0,
       offsetY: -20,
       liveSpriteId: 'boss_c10_quad',
