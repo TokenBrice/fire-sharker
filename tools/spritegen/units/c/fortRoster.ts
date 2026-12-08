@@ -9,7 +9,7 @@ import { SHUTTER_BUNKER_SPEC, shutterBunker, shutterBunkerWreck } from './shutte
 import { COASTAL_BASE_SPEC, COASTAL_GUN_SPEC, coastalBase, coastalGun, coastalWreck } from './coastalBattery.ts';
 import { FLAK_BASE_SPEC, FLAK_GUN_SPEC, flakBase, flakGun, flakWreck } from './citadelFlak.ts';
 import { GRID_BASE_SPEC, GRID_GUN_SPEC, gridBase, gridGun, gridWreck } from './turretGridNode.ts';
-import { RADAR_SPEC, radarSpire, radarWreck } from './radarSpire.ts';
+import { RADAR_SPEC, RADAR_SWEEP_FRAMES, radarAntenna, radarSpire, radarWreck } from './radarSpire.ts';
 import { BOMB_DEPOT_SPEC, bombDepot, bombDepotWreck } from './bombDepot.ts';
 import { BRIDGE_SPEC, bridge, bridgeWreck } from './bridge.ts';
 
@@ -21,7 +21,10 @@ const turned = (f: () => Model) => (rad: number): Model => {
 const plain = (f: () => Mesh) => (): Model => ({ mesh: f() });
 const U = 'L2_GroundUnits' as const, W = 'L1_GroundFX' as const;
 
-export const FORT_ROSTER: readonly RosterItem[] = [
+/** q1: `overlay` is rendered on its own pass with the same spec and pasted over the body (casts no baked shadow). */
+export type FortItem = RosterItem & { readonly overlay?: () => Mesh };
+
+export const FORT_ROSTER: readonly FortItem[] = [
   { id: 'fort_bunker_closed', spec: SHUTTER_BUNKER_SPEC, model: plain(() => shutterBunker(0)), layer: U, tags: ['shutter_bunker', 'closed'], replaces: 'enemy_bunker_closed' },
   { id: 'fort_bunker_half', spec: SHUTTER_BUNKER_SPEC, model: plain(() => shutterBunker(0.5)), layer: U, tags: ['shutter_bunker', 'half'], replaces: 'enemy_bunker_half' },
   { id: 'fort_bunker_open', spec: SHUTTER_BUNKER_SPEC, model: plain(() => shutterBunker(1)), layer: U, tags: ['shutter_bunker', 'open'], replaces: 'enemy_bunker_open' },
@@ -39,7 +42,10 @@ export const FORT_ROSTER: readonly RosterItem[] = [
   { base: 'grid_node_gun', count: 16, spec: GRID_GUN_SPEC, model: turned(plain(gridGun)), tags: ['turret_grid_node', 'turret'], replaces: 'enemy_turret_grid_node_gun' },
   { id: 'grid_node_wreck', spec: GRID_BASE_SPEC, model: gridWreck, layer: W, tags: ['turret_grid_node', 'wreck'], wreckOf: 'husk_turret_grid' },
 
-  { id: 'radar_spire', spec: RADAR_SPEC, model: plain(radarSpire), layer: U, tags: ['radar_spire'], replaces: 'enemy_radar_spire' },
+  { id: 'radar_spire', spec: RADAR_SPEC, model: plain(radarSpire), overlay: () => radarAntenna(0), layer: U, tags: ['radar_spire'], replaces: 'enemy_radar_spire' },
+  // q1: antenna sweep loop, stepped by the V8_UNIT_RIGS `pulse` entry (frame a0 = the static sprite above)
+  ...Array.from({ length: RADAR_SWEEP_FRAMES }, (_, k): FortItem => (
+    { id: `radar_spire_a${k}`, spec: RADAR_SPEC, model: plain(radarSpire), overlay: () => radarAntenna(k), layer: U, tags: ['radar_spire', 'sweep'] })),
   { id: 'radar_spire_wreck', spec: RADAR_SPEC, model: radarWreck, layer: W, tags: ['radar_spire', 'wreck'], wreckOf: 'husk_radar_spire' },
 
   { id: 'bomb_depot', spec: BOMB_DEPOT_SPEC, model: plain(bombDepot), layer: U, tags: ['bomb_depot'], replaces: 'enemy_bomb_depot' },

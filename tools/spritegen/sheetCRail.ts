@@ -11,9 +11,6 @@ import { fileURLToPath } from 'node:url';
 import { readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import { dirRotation } from './units/s2/parts.ts';
 import { PREVIEW, RAIL_SHADOW } from './units/c/roster.ts';
-import { CANNON_FRONT, CANNON_REAR } from './units/c/cannonCar.ts';
-import { FLAK_FRONT, FLAK_REAR } from './units/c/flakCar.ts';
-import { LOCO_REAR } from './units/c/locomotive.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2).filter((a) => a !== '--');
@@ -118,14 +115,14 @@ function board(g: Ground): Img {
   // coupled train on the left track: loco leading (bottom), flak car, cannon car
   const tx = 30;
   railTrack(img, tx, g);
-  const locoY = 300, flakY = locoY + LOCO_REAR - 3 - FLAK_FRONT - 3, cannonY = flakY + FLAK_REAR - 3 - CANNON_FRONT - 3;
+  // q1: cars as the sim spaces them on the `rail` path (45 ticks x 1.1875 px/tick, positions rounded: 53 / 54 px)
+  const locoY = 300, flakY = locoY - 53, cannonY = flakY - 54;
   for (const [n, y, ta] of [['locomotive', locoY, 8], ['flak car', flakY, 10], ['cannon car', cannonY, 7]] as const) unit(img, n, tx, y, 8, ta);
   // second track: wrecks of the train
   railTrack(img, 76, g);
   wreck(img, 'cannon car', 76, 60); wreck(img, 'flak car', 76, 150); wreck(img, 'locomotive', 76, 240);
   blit(img, 'rail_car_husk', 76, 326);
   // vehicles
-  unit(img, 'classic heavy tank', 140, 52); wreck(img, 'classic heavy tank', 210, 52);
   unit(img, 'heavy crawler', 128, 140, 8, 9); unit(img, 'heavy crawler', 186, 140, 6, 3); wreck(img, 'heavy crawler', 242, 140);
   unit(img, 'supply truck', 118, 222, 8); unit(img, 'supply truck', 152, 222, 10); unit(img, 'supply truck', 196, 222, 4); wreck(img, 'supply truck', 242, 222);
   unit(img, 'cannon car', 132, 310, 8, 11); unit(img, 'flak car', 180, 310, 8, 3);

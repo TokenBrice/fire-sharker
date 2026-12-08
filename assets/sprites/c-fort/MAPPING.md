@@ -24,17 +24,21 @@ and mapping in `units/c/fortRoster.ts`, shared helpers in `units/c/fortParts.ts`
 | enemy_coastal_battery | enemy_coastal_battery, enemy_coastal_battery_gun, husk_coastal_battery | `v8l_coastal_battery_base`, set `v8l_coastal_battery_gun` ×16, `v8l_coastal_battery_wreck` | ~43x45; gun ~19x35 | 46x48 @23,24; 54² @27,27 |
 | enemy_citadel_flak_turret | enemy_citadel_flak_turret, enemy_citadel_flak_turret_gun, husk_citadel_flak | `v8l_citadel_flak_base`, set `v8l_citadel_flak_gun` ×16, `v8l_citadel_flak_wreck` | ~35x36; gun ~19x26 | 40² @20,20; 38² @19,19 |
 | enemy_turret_grid_node | enemy_turret_grid_node, enemy_turret_grid_node_gun, husk_turret_grid | `v8l_grid_node_base`, set `v8l_grid_node_gun` ×16, `v8l_grid_node_wreck` | ~39x35; gun ~15x21 | 42² @21,20; 30² @15,15 |
-| enemy_radar_spire | enemy_radar_spire, husk_radar_spire | `v8l_radar_spire`, `v8l_radar_spire_wreck` | ~41x45 | 50x58 @25,35 |
+| enemy_radar_spire | enemy_radar_spire, husk_radar_spire | `v8l_radar_spire`, sweep loop `v8l_radar_spire_a0..a7` (rig `pulse`), `v8l_radar_spire_wreck` | ~35x50 | 56x64 @27,38 |
 | enemy_bomb_depot | enemy_bomb_depot, husk_depot (shared) | `v8l_bomb_depot`, `v8l_bomb_depot_wreck` (enemy) | ~41x39 | 46x46 @22,21 |
-| enemy_destructible_bridge | enemy_destructible_bridge, husk_destructible_bridge | `v8l_bridge`, `v8l_bridge_wreck` (broken span) | ~65x29 | 68x34 @34,16 |
+| enemy_destructible_bridge | enemy_destructible_bridge, husk_destructible_bridge | `v8l_bridge`, `v8l_bridge_wreck` (broken span) | ~51x65 | 56x70 @27,34 |
 
 Notes:
-- The radar spire is the only sprite rendered with an oblique lift (`oblique: 0.45`, as the Stage 2 crane boss) so
-  the banded tower shows its south face; its long cast shadow is baked onto its own concrete pad (`shadowReach`
-  220). The legacy spire does not animate, so the dish is one pose.
-- The bridge is an east-west span like the legacy sprite; the broken state drops the middle 20 px of deck and truss.
+- Wave 3 task q1 (in-game review, `agents/graphics-review/wave3/q1/`): the radar spire is now a stepped octagonal
+  tower (lit tier tops alternate with shaded oxide / ivory faces, so height reads from straight above) on a small
+  dark-kerbed plinth, rendered with an oblique lift (`oblique: 0.5`) and a short baked shadow (`shadowReach` 56). Its
+  wide bedspring antenna is an `overlay` pass (`fortRoster.ts`, pasted over the body by `buildCFort.ts`, no baked
+  shadow onto the tower) and sweeps through 8 poses over 180°: `V8_UNIT_RIGS.enemy_radar_spire.pulse`.
+- The bridge spans NORTH-SOUTH (q1): in Classic Stage 5 the river runs east-west and the road crosses it, so the
+  old east-west span stood its abutments in the water. Asphalt deck, dashed centre line, bright walkways, deep
+  red-oxide plate girders, portal beams at the ends; the broken state drops the middle 20 px of the span.
 
 ## Renderer special cases (`V8_UNIT_RIGS`, block marked `u1`)
 
-Contact-shadow offsets only: shutter bunker and bomb depot (7, 8); coastal battery (5, 6); flak turret, grid node,
-radar spire and bridge (4, 5).
+Contact-shadow offsets: shutter bunker and bomb depot (7, 8); coastal battery (5, 6); flak turret, grid node and
+bridge (4, 5); radar spire (6, 7) plus its antenna `pulse` loop (base `v8l_radar_spire_a`, 8 frames, every 8 ticks).

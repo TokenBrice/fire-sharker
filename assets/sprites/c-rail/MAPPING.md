@@ -11,20 +11,22 @@ Test: `tests/render/cRailPack.test.ts` (rules + hash pins).
 
 Every car stands on the same underframe: 24 px body, bogie frames with wheel bosses 1 px proud of the body, dark
 buffer beams with yellow hazard chevrons, buffers and a centre coupler 3 px past the beam. Armour is red oxide
-(`crane_oxide`), running gear and roofs gunmetal (`crane_gunmetal`, `dark_metal`). Coupled, the coupler tips touch:
-locomotive rear tip y −35, flak car tips ±26, cannon car tips ±29 (from each car's anchor).
+(`crane_oxide`), running gear and roofs gunmetal (`crane_gunmetal`, `dark_metal`). Coupled, the coupler tips touch at
+the spacing the sim actually uses (q1): on the `rail` path cars spawn 45 ticks apart at 1.1875 px/tick, ~53.4 px. The
+locomotive art sits 8 px ahead of its anchor (rear tip y −27, front +43) and the cannon car 2 px behind it (tips −31 /
++27, turret ring (0, −2)); flak car tips ±26. Classic stages spawn cars as `scroll_ground` columns 20–28 px apart,
+which overlap by layout (sim data, not fixable in the art).
 
 ## Mapping
 
 | Enemy id | Legacy sprite id(s) | v8 sprite(s) | Opaque size | Frame / anchor |
 |---|---|---|---|---|
-| enemy_rail_locomotive | enemy_rail_locomotive | `v8l_rail_locomotive`, `v8l_rail_locomotive_wreck` (enemy) | ~29x71 | 36x76 @18,36 |
+| enemy_rail_locomotive | enemy_rail_locomotive | `v8l_rail_locomotive`, `v8l_rail_locomotive_wreck` (enemy) | ~29x71 | 36x76 @18,30 |
 | enemy_rail_flak_car | enemy_rail_flak_car, enemy_rail_flak_turret | `v8l_rail_flak_car`, set `v8l_rail_flak_mount` ×16, `v8l_rail_flak_car_wreck` (enemy) | ~29x53 | 34x58 @17,29; 40² @20,20 |
 | enemy_rail_cannon_car | enemy_rail_cannon_car, enemy_rail_cannon_turret | `v8l_rail_cannon_car`, set `v8l_rail_cannon_mount` ×16, `v8l_rail_cannon_car_wreck` (enemy) | ~35x59 | 40x64 @20,32; 62² @31,31 |
 | (shared rail husk) | husk_rail_car | `v8l_rail_car_husk` | ~29x53 | 34x58 @17,29 |
-| enemy_citadel_rail_drone (air) | enemy_citadel_rail_drone | `v8l_citadel_rail_drone` (L3, no wreck: air enemies leave no husk) | ~29x30 | 32x36 @16,16 |
+| enemy_citadel_rail_drone (air) | enemy_citadel_rail_drone | `v8l_citadel_rail_drone`, rotor loop `v8l_citadel_rail_drone_r0..r2` (rig `pulse`) (L3, no wreck: air enemies leave no husk) | ~31x32 | 32x36 @16,16 |
 | enemy_heavy_crawler | enemy_heavy_crawler, enemy_heavy_crawler_turret, husk_heavy_crawler | set `v8l_heavy_crawler_hull` ×16, set `v8l_heavy_crawler_turret` ×16, `v8l_heavy_crawler_wreck` | ~47x51 | 68² @34,34; 44² @22,22; 50x58 @25,29 |
-| enemy_classic_heavy_tank | enemy_classic_heavy_tank, enemy_classic_heavy_tank_husk | `v8l_classic_heavy_tank` (static, guns baked in), `v8l_classic_heavy_tank_wreck` | ~59x70 | 64x78 @32,37 |
 | enemy_supply_convoy_truck | enemy_supply_convoy, husk_convoy | set `v8l_supply_truck` ×16, `v8l_supply_truck_wreck` | ~27x47 | 56² @28,28; 30x50 @15,25 |
 
 `husk_heavy_crawler` is also the legacy husk of `enemy_slag_minelayer`; aliasing it keeps today's behaviour.
@@ -34,9 +36,11 @@ locomotive rear tip y −35, flak car tips ±26, cannon car tips ±29 (from each
 | Enemy id | Rig |
 |---|---|
 | enemy_rail_locomotive | shadow (4, 5) |
-| enemy_rail_flak_car / enemy_rail_cannon_car | turret ring (0, 0) (legacy split offsets 0 / 0.5), shadow (4, 5) |
+| enemy_rail_flak_car | turret ring (0, 0), shadow (4, 5) |
+| enemy_rail_cannon_car | turret ring (0, −2) (q1: follows the car art), shadow (4, 5) |
 | enemy_heavy_crawler | turret ring (0, −1), shadow (4, 5) |
-| enemy_classic_heavy_tank | shadow (5, 6) |
+| enemy_citadel_rail_drone | `pulse` rotor loop (base `v8l_citadel_rail_drone_r`, 3 frames, every 2 ticks) — q1 |
 
-The classic heavy tank keeps a static sprite (as the legacy one): a rig `turret` key would need its dirSet in every
-pack checked by `s2GroundPack.test.ts`, so its dome turret is baked in facing down.
+`enemy_classic_heavy_tank` is no longer in this pack: the Stage 1 boss pack `c1-boss` owns it (q1 removed the
+superseded sprites). q1 also re-coloured the crawler's turret dome steel (it vanished into the rust hull) and reworked
+the rail drone light-on-dark (ivory shell, oxide spine, pale ducted rotors) for the dark citadel decks.

@@ -1,43 +1,50 @@
-// enemy_destructible_bridge, Track L (c-fort, task u1): east-west through-truss road bridge (~64x28) like the
-// legacy single sprite: bright concrete abutments at both ends, dark asphalt deck with a yellow centre line, and two
-// red-oxide truss chords joined by overhead X bracing that throws hard shadows onto the deck. Broken state (legacy
-// husk_destructible_bridge): the middle span has dropped away between twisted girder ends.
+// enemy_destructible_bridge, Track L (c-fort, task u1; re-oriented in wave 3 task q1). In game (Classic Stage 5) the
+// river runs east-west and the road crosses it north-south, so the bridge spans NORTH-SOUTH: bright concrete
+// abutments on both banks, a light concrete road deck with a dashed yellow centre line, and two red-oxide truss
+// chords (deep plate girders with proud stiffeners, portal beams only at the ends) that throw hard shadows across the deck.
+// Broken state (legacy husk_destructible_bridge): the middle of the span has dropped into the river between
+// drooping, burnt girder ends.
 
-import { box, type Mesh, type P2 } from '../../mesh.ts';
+import { box, type Mesh } from '../../mesh.ts';
 import type { Decal, RenderSpec } from '../../render.ts';
-import { M, bar, burnt, fire, scorch } from '../s2/parts.ts';
+import { M, burnt, fire, scorch } from '../s2/parts.ts';
 
 const CON = M('concrete');
-const OXIDE = M('crane_oxide');
-const SPAN = 24;
+/** Half length of the truss span (y) and half width of the road deck (x). */
+const SPAN = 24, HW = 17;
+/** Truss chord x (west / east) and height. */
+const CHORD = 21, TZ = 8;
 
-function abutment(sx: number): Mesh {
-  const x0 = sx < 0 ? -32 : 24, x1 = sx < 0 ? -24 : 32;
+function abutment(sy: -1 | 1): Mesh {
+  const y0 = sy < 0 ? -32 : 24, y1 = sy < 0 ? -24 : 32;
   return [
-    ...box(x0, -14, x1, 14, 0, 4, { ...CON, bias: 1, topScale: [0.86, 0.94] }),
-    ...box(sx < 0 ? x1 - 2 : x0, -9, sx < 0 ? x1 : x0 + 2, 9, 4, 5, { ...CON, bias: 0 }),
+    ...box(-25, y0, 25, y1, 0, 4, { ...CON, bias: 1, topScale: [0.96, 0.86] }),
+    // kerb lip facing the span
+    ...box(-HW, sy < 0 ? y1 - 2 : y0, HW, sy < 0 ? y1 : y0 + 2, 4, 5, { ...CON, bias: 2 }),
   ];
 }
 
-function deck(x0: number, x1: number): Mesh {
-  const m: Mesh = [...box(x0, -8, x1, 8, 2, 4, M('naval_deck', 0))];
-  for (let x = Math.ceil((x0 + 1) / 6) * 6; x + 3 <= x1; x += 6) m.push(...box(x, -0.6, x + 3, 0.6, 4, 4.2, M('marking_yellow', 1)));
+function deck(y0: number, y1: number): Mesh {
+  const m: Mesh = [...box(-HW, y0, HW, y1, 2, 4, { ...CON, bias: -1 })];
+  // raised kerbed walkways inside each girder
+  for (const s of [-1, 1]) m.push(...box(s < 0 ? -CHORD + 1.6 : HW, y0, s < 0 ? -HW : CHORD - 1.6, y1, 2, 5, { ...CON, bias: 2 }));
+  // pixel-aligned dashed centre line and dark expansion joints (sub-pixel details vanish in the downsample)
+  for (let y = Math.ceil((y0 + 2) / 8) * 8 - 2; y + 4 <= y1 - 1; y += 8) m.push(...box(-1, y, 1, y + 4, 4, 4.4, M('marking_yellow', 1)));
+  for (let y = Math.ceil((y0 + 1) / 12) * 12; y < y1 - 1; y += 12) m.push(...box(-HW + 1, y, HW - 1, y + 1, 4, 4.1, M('dark_metal', 1)));
   return m;
 }
 
-function truss(x0: number, x1: number): Mesh {
+function truss(y0: number, y1: number, portals = true): Mesh {
   const m: Mesh = [];
-  for (const y of [-10, 9]) {
-    m.push(...box(x0, y, x1, y + 1.6, 2, 9, { ...OXIDE, bias: y < 0 ? 1 : 0, topScale: [1, 0.7] }));
+  for (const x of [-CHORD, CHORD]) {
+    // deep plate girder: dark web below, bright red-oxide top flange
+    m.push(...box(x - 1.6, y0, x + 1.6, y1, 2, TZ - 1, { ...M('crane_oxide', 0), topScale: [0.8, 1] }));
+    m.push(...box(x - 1.8, y0, x + 1.8, y1, TZ - 1, TZ, M('crane_oxide', x < 0 ? 2 : 1)));
+    // stiffener posts every 6 px, standing proud of the flange
+    for (let y = y0 + 4; y <= y1 - 3.99; y += 6) m.push(...box(x - 3, y - 1, x + 3, y + 1, 2, TZ + 0.8, M('crane_oxide', 1)));
   }
-  // overhead cross beams every 12 px and a single X brace in the outer bays
-  for (let x = x0; x <= x1 + 0.01; x += 12) m.push(...box(x - 0.8, -9, x + 0.8, 9, 8, 9.2, M('crane_oxide', 1)));
-  for (const xa of [x0, x1 - 12]) {
-    if (x1 - x0 < 12) break;
-    const a: P2 = [xa, -9], b: P2 = [xa + 12, 9], c: P2 = [xa, 9], d: P2 = [xa + 12, -9];
-    m.push(...bar(a, b, 1, 8, 8.8, M('crane_oxide', 1)));
-    m.push(...bar(c, d, 1, 7.6, 8.4, M('crane_oxide', 0)));
-  }
+  // portal beams over the road at both ends only, so the deck stays open and lit
+  if (portals) for (const y of [y0 + 1, y1 - 1]) m.push(...box(-CHORD, y - 1, CHORD, y + 1, TZ + 2, TZ + 3.4, M('crane_oxide', 1)));
   return m;
 }
 
@@ -45,19 +52,19 @@ export function bridge(): Mesh {
   return [...abutment(-1), ...abutment(1), ...deck(-SPAN, SPAN), ...truss(-SPAN, SPAN)];
 }
 
-export const BRIDGE_SPEC: RenderSpec = { w: 68, h: 34, ax: 34, ay: 16, coverage: 7, contrast: 'punchy', maxColours: 16 };
+export const BRIDGE_SPEC: RenderSpec = { w: 56, h: 70, ax: 27, ay: 34, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function bridgeWreck(): { mesh: Mesh; decals: Decal[] } {
   // end spans survive, burnt; the middle 20 px is gone; girder stubs droop toward the gap
-  const left = [...deck(-SPAN, -10), ...truss(-SPAN, -10)];
-  const right = [...deck(10, SPAN), ...truss(10, SPAN)];
+  const north = [...deck(-SPAN, -10), ...truss(-SPAN, -10, false)];
+  const south = [...deck(10, SPAN), ...truss(10, SPAN, false)];
   const droop = (mesh: Mesh, edge: number) => mesh.map((t) => ({
-    ...t, p: t.p.map((p) => [p[0], p[1], p[2] - Math.max(0, 6 - Math.abs(p[0] - edge)) * 0.6]) as typeof t.p,
+    ...t, p: t.p.map((p) => [p[0], p[1], p[2] - Math.max(0, 6 - Math.abs(p[1] - edge)) * 0.6]) as typeof t.p,
   }));
   const m = [
     ...burnt(abutment(-1), ['concrete'], 4), ...burnt(abutment(1), ['concrete'], 4),
-    ...burnt(droop(left, -10), ['crane_oxide'], 5), ...burnt(droop(right, 10), ['crane_oxide'], 5),
+    ...burnt(droop(north, -10), ['crane_oxide', 'concrete'], 5), ...burnt(droop(south, 10), ['crane_oxide', 'concrete'], 5),
   ];
-  const decals: Decal[] = [fire([-11, -3, 3], true), fire([11, 4, 3]), scorch([-17, 2, 4], 'dark_metal', 2)];
+  const decals: Decal[] = [fire([-6, -11, 3], true), fire([8, 11, 3]), fire([15, -12, 5]), scorch([2, -17, 4], 'dark_metal', 2)];
   return { mesh: m, decals };
 }

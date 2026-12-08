@@ -16,8 +16,8 @@ const DIR = resolve(ROOT, 'assets/sprites/c-rail');
 
 /** Update deliberately when the art changes (`node tools/spritegen/buildCRail.ts`). */
 const PINNED = {
-  manifest: '6f76676b6a17ea89eff676cd5f16a05846923e415e6ebe9cdcb1de6def658ecf',
-  image: 'ebac420a327d56b224124c72af92004e3c6d9b34376f5adff8604efe607ae935',
+  manifest: 'e8d8ddbc331ef777727a008dae52955206a558c247c1ad49dcb50d7b8c048df8',
+  image: '1af4031f7e9177fbb5f3a00fa4cd2fbe7ac0b57ee93d7ea3ac2d9795253b5098',
 };
 
 interface Entry {
@@ -41,7 +41,6 @@ const LEGACY_IDS = [
   'enemy_rail_locomotive', 'enemy_rail_flak_car', 'enemy_rail_flak_turret', 'enemy_rail_cannon_car', 'enemy_rail_cannon_turret', 'husk_rail_car',
   'enemy_citadel_rail_drone',
   'enemy_heavy_crawler', 'enemy_heavy_crawler_turret', 'husk_heavy_crawler',
-  'enemy_classic_heavy_tank', 'enemy_classic_heavy_tank_husk',
   'enemy_supply_convoy', 'husk_convoy',
 ];
 const WRECK_ENEMIES = ['enemy_rail_locomotive', 'enemy_rail_flak_car', 'enemy_rail_cannon_car'];
@@ -53,7 +52,6 @@ const SIZE: Readonly<Record<string, [[number, number], [number, number]]>> = {
   v8l_rail_cannon_car: [[26, 38], [50, 62]],
   v8l_citadel_rail_drone: [[22, 32], [24, 34]],
   v8l_heavy_crawler_hull_d08: [[44, 52], [44, 56]],
-  v8l_classic_heavy_tank: [[52, 62], [60, 74]],
   v8l_supply_truck_d08: [[22, 30], [40, 50]],
 };
 
@@ -125,7 +123,7 @@ describe('v0.8 c-rail pack', () => {
     for (const target of [...m.aliases.values(), ...m.wrecks.values()]) expect(byId.has(target), target).toBe(true);
     expect(m.dirSets.size).toBe(manifest.dirSets.length);
     // rig keys that are not legacy ids resolve to sets in this pack
-    for (const id of ['enemy_rail_locomotive', 'enemy_rail_flak_car', 'enemy_rail_cannon_car', 'enemy_heavy_crawler', 'enemy_classic_heavy_tank']) {
+    for (const id of ['enemy_rail_locomotive', 'enemy_rail_flak_car', 'enemy_rail_cannon_car', 'enemy_heavy_crawler']) {
       const rig = V8_UNIT_RIGS[id];
       expect(rig, id).toBeDefined();
       expect(rig?.turret, `${id} needs no rig turret key`).toBeUndefined();
@@ -147,6 +145,34 @@ describe('v0.8 c-rail pack', () => {
     const widths = TRAIN.map((id) => rowWidth(byId.get(id)!));
     expect(new Set(widths).size, widths.join(',')).toBe(1);
     expect(new Set(TRAIN.map((id) => byId.get(id)!.anchorX - (byId.get(id)!.w >> 1))).size).toBe(1);
+  });
+
+  it('q1: rail-path cars spawned 45 ticks apart (~53.4 px) meet coupler to coupler', () => {
+    // opaque extent along the centre column (the couplers), relative to the anchor: [rear tip, front tip]
+    const tips = (id: string): [number, number] => {
+      const e = byId.get(id)!;
+      let y0 = e.h, y1 = -1;
+      for (let y = 0; y < e.h; y++) if (px(e, e.anchorX, y)[3]) { y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      return [e.anchorY - y0, y1 - e.anchorY];
+    };
+    const [, flakFront] = tips('v8l_rail_flak_car'), [flakRear] = tips('v8l_rail_flak_car');
+    const [locoRear] = tips('v8l_rail_locomotive'), [, cannonFront] = tips('v8l_rail_cannon_car');
+    for (const gap of [locoRear + flakFront, flakRear + cannonFront]) {
+      expect(gap, 'coupled length').toBeGreaterThanOrEqual(51);
+      expect(gap, 'coupled length').toBeLessThanOrEqual(54);
+    }
+  });
+
+  it('q1: superseded classic heavy tank left to c1-boss; rail drone spin loop resolves', () => {
+    expect(manifest.sprites.some((e) => e.id.includes('classic_heavy_tank'))).toBe(false);
+    const pulse = V8_UNIT_RIGS.enemy_citadel_rail_drone?.pulse;
+    expect(pulse).toBeDefined();
+    const still = byId.get('v8l_citadel_rail_drone')!;
+    for (let k = 0; k < pulse!.count; k++) {
+      const f = byId.get(`${pulse!.base}${k}`);
+      expect(f, `${pulse!.base}${k}`).toBeDefined();
+      expect(`${f!.w}x${f!.h}:${f!.anchorX},${f!.anchorY}:${f!.layer}`).toBe(`${still.w}x${still.h}:${still.anchorX},${still.anchorY}:${still.layer}`);
+    }
   });
 
   for (const e of manifest.sprites) {

@@ -36,7 +36,8 @@ export function crawlerHull(): Mesh {
 /** Twin heavy mortar turret, facing down: wide cast dome, two stubby barrels, commander hatch. */
 export function crawlerTurret(): Mesh {
   const m: Mesh = [];
-  m.push(...prism(ngon(0, -0.5, 9, 8.2, 14, Math.PI / 14), 12, 17, { ...M('rust', 1), sideMat: RUST, topScale: [0.74, 0.74], topShift: [0, -0.6] }));
+  // q1: steel dome (was rust: in game the turret vanished into the rust hull at 1x)
+  m.push(...prism(ngon(0, -0.5, 9, 8.2, 14, Math.PI / 14), 12, 17, { ...M('steel', 1), sideMat: M('steel', 0), topScale: [0.74, 0.74], topShift: [0, -0.6] }));
   m.push(...box(-6, 5, 6, 9, 12.5, 16, { ...GUNMETAL, bias: 1, topScale: [0.86, 0.7] }));
   for (const x of [-3, 3]) {
     m.push(...lathe([[7, 1.8], [16, 1.8]], 10, { ...M('crane_gunmetal', 1), cx: x, cz: 14.5 }));
