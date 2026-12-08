@@ -1,0 +1,3172 @@
+{
+  "version": 1,
+  "stage": "classic_s2",
+  "generator": "pixellab-v2+clean-v1",
+  "palette": "assets/palettes/classic_s2.json",
+  "image": "classic_s2.png",
+  "tileSize": 16,
+  "pixelScale": 1,
+  "tileCount": 108,
+  "tiles": [
+    {
+      "index": 0,
+      "id": "deep_sea_v0",
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "deep_sea",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "probe_tileset_pro_sea_sand/tile_06.png",
+      "metrics": {
+        "uniqueColors": 3,
+        "orphansBefore": 39,
+        "orphansAfter": 3,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.1665,
+          "verticalDeltaE": 0.1093,
+          "horizontalRatio": 1.69,
+          "verticalRatio": 0.86,
+          "maxRatio": 1.69
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0301,
+          "verticalDeltaE": 0.0393,
+          "horizontalRatio": 0.76,
+          "verticalRatio": 0.64,
+          "maxRatio": 0.76
+        }
+      }
+    },
+    {
+      "index": 1,
+      "id": "deep_sea_v1",
+      "x": 16,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "deep_sea",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "anim_sea_waves_v1/raw_1.png@(16,0)",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 36,
+        "orphansAfter": 5,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.1115,
+          "verticalDeltaE": 0.031,
+          "horizontalRatio": 1.37,
+          "verticalRatio": 0.3,
+          "maxRatio": 1.37
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0166,
+          "verticalDeltaE": 0.0083,
+          "horizontalRatio": 0.34,
+          "verticalRatio": 0.13,
+          "maxRatio": 0.34
+        }
+      }
+    },
+    {
+      "index": 2,
+      "id": "deep_sea_v2",
+      "x": 32,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "deep_sea",
+      "variant": 2,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "anim_sea_waves_v1/raw_2.png@(0,16)",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 39,
+        "orphansAfter": 10,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.1122,
+          "verticalDeltaE": 0.1245,
+          "horizontalRatio": 1.21,
+          "verticalRatio": 1.17,
+          "maxRatio": 1.21
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0479,
+          "verticalDeltaE": 0.0272,
+          "horizontalRatio": 0.96,
+          "verticalRatio": 0.43,
+          "maxRatio": 0.96
+        }
+      }
+    },
+    {
+      "index": 3,
+      "id": "deep_sea_v3",
+      "x": 48,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "deep_sea",
+      "variant": 3,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "anim_sea_waves_v1/raw_3.png@(16,16)",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 26,
+        "orphansAfter": 0,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0355,
+          "verticalDeltaE": 0.1184,
+          "horizontalRatio": 0.41,
+          "verticalRatio": 1.21,
+          "maxRatio": 1.21
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0041,
+          "verticalDeltaE": 0.0083,
+          "horizontalRatio": 0.1,
+          "verticalRatio": 0.15,
+          "maxRatio": 0.15
+        }
+      }
+    },
+    {
+      "index": 4,
+      "id": "deep_sea_anim_f0",
+      "x": 64,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "deep_sea",
+      "variant": 0,
+      "kind": "animation",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "anim_sea_waves_v1/raw_0.png@(0,0)",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 41,
+        "orphansAfter": 6,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.1665,
+          "verticalDeltaE": 0.1093,
+          "horizontalRatio": 1.69,
+          "verticalRatio": 0.86,
+          "maxRatio": 1.69
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0266,
+          "verticalDeltaE": 0.0263,
+          "horizontalRatio": 0.6,
+          "verticalRatio": 0.41,
+          "maxRatio": 0.6
+        }
+      }
+    },
+    {
+      "index": 5,
+      "id": "deep_sea_anim_f1",
+      "x": 80,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "deep_sea",
+      "variant": 1,
+      "kind": "animation",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "anim_sea_waves_v1/raw_1.png@(0,0)",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 25,
+        "orphansAfter": 2,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.123,
+          "verticalDeltaE": 0.0587,
+          "horizontalRatio": 1.55,
+          "verticalRatio": 0.61,
+          "maxRatio": 1.55
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0295,
+          "verticalDeltaE": 0.0124,
+          "horizontalRatio": 0.65,
+          "verticalRatio": 0.22,
+          "maxRatio": 0.65
+        }
+      }
+    },
+    {
+      "index": 6,
+      "id": "deep_sea_anim_f2",
+      "x": 96,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "deep_sea",
+      "variant": 2,
+      "kind": "animation",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "anim_sea_waves_v1/raw_2.png@(0,0)",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 37,
+        "orphansAfter": 2,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.1058,
+          "verticalDeltaE": 0.0482,
+          "horizontalRatio": 1.28,
+          "verticalRatio": 0.49,
+          "maxRatio": 1.28
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0474,
+          "verticalDeltaE": 0.0166,
+          "horizontalRatio": 1.12,
+          "verticalRatio": 0.32,
+          "maxRatio": 1.12
+        }
+      }
+    },
+    {
+      "index": 7,
+      "id": "deep_sea_anim_f3",
+      "x": 112,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "deep_sea",
+      "variant": 3,
+      "kind": "animation",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "anim_sea_waves_v1/raw_3.png@(0,0)",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 36,
+        "orphansAfter": 1,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0655,
+          "verticalDeltaE": 0.0824,
+          "horizontalRatio": 0.85,
+          "verticalRatio": 0.89,
+          "maxRatio": 0.89
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0217,
+          "verticalDeltaE": 0.0083,
+          "horizontalRatio": 0.59,
+          "verticalRatio": 0.15,
+          "maxRatio": 0.59
+        }
+      }
+    },
+    {
+      "index": 8,
+      "id": "shallow_surf_v0",
+      "x": 128,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "shallow_surf",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_shallow_surf_16_v1/raw_9.png",
+      "metrics": {
+        "uniqueColors": 3,
+        "orphansBefore": 12,
+        "orphansAfter": 12,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0953,
+          "verticalDeltaE": 0.0681,
+          "horizontalRatio": 1.5,
+          "verticalRatio": 0.99,
+          "maxRatio": 1.5
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0681,
+          "verticalDeltaE": 0.0409,
+          "horizontalRatio": 1.07,
+          "verticalRatio": 0.58,
+          "maxRatio": 1.07
+        }
+      }
+    },
+    {
+      "index": 9,
+      "id": "shallow_surf_v1",
+      "x": 144,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "shallow_surf",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_shallow_surf_16_v1/raw_15.png",
+      "metrics": {
+        "uniqueColors": 2,
+        "orphansBefore": 18,
+        "orphansAfter": 18,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0545,
+          "verticalDeltaE": 0.0272,
+          "horizontalRatio": 1.07,
+          "verticalRatio": 0.56,
+          "maxRatio": 1.07
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0545,
+          "verticalDeltaE": 0.0272,
+          "horizontalRatio": 1.07,
+          "verticalRatio": 0.56,
+          "maxRatio": 1.07
+        }
+      }
+    },
+    {
+      "index": 10,
+      "id": "sand_beach_v0",
+      "x": 160,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "sand",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "probe_tileset_pro_sea_sand/tile_12.png",
+      "metrics": {
+        "uniqueColors": 6,
+        "orphansBefore": 39,
+        "orphansAfter": 39,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0366,
+          "verticalDeltaE": 0.0666,
+          "horizontalRatio": 0.71,
+          "verticalRatio": 1.06,
+          "maxRatio": 1.06
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0366,
+          "verticalDeltaE": 0.0666,
+          "horizontalRatio": 0.71,
+          "verticalRatio": 1.06,
+          "maxRatio": 1.06
+        }
+      }
+    },
+    {
+      "index": 11,
+      "id": "sand_beach_v1",
+      "x": 176,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "sand",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "tileset_sand_grass_v1/tile_06.png",
+      "metrics": {
+        "uniqueColors": 6,
+        "orphansBefore": 39,
+        "orphansAfter": 39,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0366,
+          "verticalDeltaE": 0.0666,
+          "horizontalRatio": 0.71,
+          "verticalRatio": 1.06,
+          "maxRatio": 1.06
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0366,
+          "verticalDeltaE": 0.0666,
+          "horizontalRatio": 0.71,
+          "verticalRatio": 1.06,
+          "maxRatio": 1.06
+        }
+      }
+    },
+    {
+      "index": 12,
+      "id": "grass_v0",
+      "x": 192,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "grass",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "tileset_grass_forest_v1/tile_06.png",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 35,
+        "orphansAfter": 1,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0175,
+          "verticalDeltaE": 0.0282,
+          "horizontalRatio": 0.43,
+          "verticalRatio": 0.7,
+          "maxRatio": 0.7
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0121,
+          "verticalDeltaE": 0,
+          "horizontalRatio": 0.69,
+          "verticalRatio": 0,
+          "maxRatio": 0.69
+        }
+      }
+    },
+    {
+      "index": 13,
+      "id": "grass_v1",
+      "x": 208,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "grass",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_grass_16_v1/raw_4.png",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 11,
+        "orphansAfter": 11,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0,
+          "verticalDeltaE": 0,
+          "horizontalRatio": 0,
+          "verticalRatio": 0,
+          "maxRatio": 0
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0,
+          "verticalDeltaE": 0,
+          "horizontalRatio": 0,
+          "verticalRatio": 0,
+          "maxRatio": 0
+        }
+      }
+    },
+    {
+      "index": 14,
+      "id": "grass_v2",
+      "x": 224,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "grass",
+      "variant": 2,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_grass_16_v1/raw_45.png",
+      "metrics": {
+        "uniqueColors": 5,
+        "orphansBefore": 7,
+        "orphansAfter": 7,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0,
+          "verticalDeltaE": 0,
+          "horizontalRatio": 0,
+          "verticalRatio": 0,
+          "maxRatio": 0
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0,
+          "verticalDeltaE": 0,
+          "horizontalRatio": 0,
+          "verticalRatio": 0,
+          "maxRatio": 0
+        }
+      }
+    },
+    {
+      "index": 15,
+      "id": "forest_v0",
+      "x": 240,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "forest",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "tileset_grass_forest_v1/tile_12.png",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 88,
+        "orphansAfter": 22,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.089,
+          "verticalDeltaE": 0.1155,
+          "horizontalRatio": 0.78,
+          "verticalRatio": 0.95,
+          "maxRatio": 0.95
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.06,
+          "verticalDeltaE": 0.1434,
+          "horizontalRatio": 0.76,
+          "verticalRatio": 1.71,
+          "maxRatio": 1.71
+        }
+      }
+    },
+    {
+      "index": 16,
+      "id": "forest_v1",
+      "x": 0,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "forest",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "patch_forest_64_v1/raw_3.png@(24,24)",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 39,
+        "orphansAfter": 5,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0918,
+          "verticalDeltaE": 0.1074,
+          "horizontalRatio": 1.09,
+          "verticalRatio": 1.35,
+          "maxRatio": 1.35
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0063,
+          "verticalDeltaE": 0.0284,
+          "horizontalRatio": 0.09,
+          "verticalRatio": 0.44,
+          "maxRatio": 0.44
+        }
+      }
+    },
+    {
+      "index": 17,
+      "id": "forest_v2",
+      "x": 16,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "forest",
+      "variant": 2,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "patch_forest_64_v1/raw_6.png@(24,24)",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 13,
+        "orphansAfter": 0,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.09,
+          "verticalDeltaE": 0.0615,
+          "horizontalRatio": 1.18,
+          "verticalRatio": 0.75,
+          "maxRatio": 1.18
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0649,
+          "verticalDeltaE": 0.0308,
+          "horizontalRatio": 0.94,
+          "verticalRatio": 0.43,
+          "maxRatio": 0.94
+        }
+      }
+    },
+    {
+      "index": 18,
+      "id": "forest_v3",
+      "x": 32,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "forest",
+      "variant": 3,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "patch_forest_64_v1/raw_14.png@(24,24)",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 40,
+        "orphansAfter": 2,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0936,
+          "verticalDeltaE": 0.0904,
+          "horizontalRatio": 1.17,
+          "verticalRatio": 1.02,
+          "maxRatio": 1.17
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.028,
+          "verticalDeltaE": 0.0072,
+          "horizontalRatio": 0.42,
+          "verticalRatio": 0.1,
+          "maxRatio": 0.42
+        }
+      }
+    },
+    {
+      "index": 19,
+      "id": "dirt_v0",
+      "x": 48,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "dirt",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "tileset_grass_dirt_v1/tile_12.png",
+      "metrics": {
+        "uniqueColors": 3,
+        "orphansBefore": 10,
+        "orphansAfter": 10,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0059,
+          "verticalDeltaE": 0.0118,
+          "horizontalRatio": 0.41,
+          "verticalRatio": 0.61,
+          "maxRatio": 0.61
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0059,
+          "verticalDeltaE": 0.0118,
+          "horizontalRatio": 0.41,
+          "verticalRatio": 0.61,
+          "maxRatio": 0.61
+        }
+      }
+    },
+    {
+      "index": 20,
+      "id": "tarmac_solid_v0",
+      "x": 64,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "tarmac",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_tarmac_16_v1/raw_58.png",
+      "metrics": {
+        "uniqueColors": 2,
+        "orphansBefore": 0,
+        "orphansAfter": 0,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0119,
+          "verticalDeltaE": 0.0119,
+          "horizontalRatio": 15,
+          "verticalRatio": 15,
+          "maxRatio": 15
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0119,
+          "verticalDeltaE": 0.0119,
+          "horizontalRatio": 15,
+          "verticalRatio": 15,
+          "maxRatio": 15
+        }
+      }
+    },
+    {
+      "index": 21,
+      "id": "tarmac_centerline_v1",
+      "x": 80,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "tarmac",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_tarmac_16_v1/raw_0.png",
+      "metrics": {
+        "uniqueColors": 3,
+        "orphansBefore": 2,
+        "orphansAfter": 2,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0.0298,
+          "verticalDeltaE": 0.0477,
+          "horizontalRatio": 0.59,
+          "verticalRatio": 1.87,
+          "maxRatio": 1.87
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0.0298,
+          "verticalDeltaE": 0.0477,
+          "horizontalRatio": 0.59,
+          "verticalRatio": 1.87,
+          "maxRatio": 1.87
+        }
+      }
+    },
+    {
+      "index": 22,
+      "id": "tarmac_runway_edge_v2",
+      "x": 96,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "tarmac",
+      "variant": 2,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_tarmac_16_v1/raw_24.png",
+      "metrics": {
+        "uniqueColors": 3,
+        "orphansBefore": 1,
+        "orphansAfter": 1,
+        "forbiddenMagenta": 0,
+        "seamBefore": {
+          "horizontalDeltaE": 0,
+          "verticalDeltaE": 0,
+          "horizontalRatio": 0,
+          "verticalRatio": 0,
+          "maxRatio": 0
+        },
+        "seamAfter": {
+          "horizontalDeltaE": 0,
+          "verticalDeltaE": 0,
+          "horizontalRatio": 0,
+          "verticalRatio": 0,
+          "maxRatio": 0
+        }
+      }
+    },
+    {
+      "index": 23,
+      "id": "tarmac_threshold_v3",
+      "x": 112,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "tarmac",
+      "variant": 3,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_tarmac_16_v1/raw_28.png",
+      "metrics": {
+        "uniqueColors": 3,
+        "orphansBefore": 0,
+        "orphansAfter": 0,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 24,
+      "id": "harbour_concrete_v0",
+      "x": 128,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "harbour_concrete",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_harbour_pier_16_v1/raw_24.png",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 1,
+        "orphansAfter": 1,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 25,
+      "id": "harbour_quay_edge_v1",
+      "x": 144,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "harbour_concrete",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_harbour_pier_16_v1/raw_60.png",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 2,
+        "orphansAfter": 2,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 26,
+      "id": "pier_planks_h_v0",
+      "x": 160,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "pier_planks",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_harbour_pier_16_v1/raw_19.png",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 1,
+        "orphansAfter": 1,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 27,
+      "id": "pier_planks_v_v1",
+      "x": 176,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "pier_planks",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "base_harbour_pier_16_v1/raw_11.png",
+      "metrics": {
+        "uniqueColors": 3,
+        "orphansBefore": 4,
+        "orphansAfter": 4,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 28,
+      "id": "wang_sea_sand_m00",
+      "x": 192,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_06.png",
+      "metrics": {
+        "uniqueColors": 6,
+        "orphansBefore": 67,
+        "orphansAfter": 67,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 29,
+      "id": "wang_sea_sand_m01",
+      "x": 208,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_05.png",
+      "metrics": {
+        "uniqueColors": 12,
+        "orphansBefore": 82,
+        "orphansAfter": 82,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 30,
+      "id": "wang_sea_sand_m02",
+      "x": 224,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_02.png",
+      "metrics": {
+        "uniqueColors": 11,
+        "orphansBefore": 77,
+        "orphansAfter": 77,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 31,
+      "id": "wang_sea_sand_m03",
+      "x": 240,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_03.png",
+      "metrics": {
+        "uniqueColors": 14,
+        "orphansBefore": 72,
+        "orphansAfter": 72,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 32,
+      "id": "wang_sea_sand_m04",
+      "x": 0,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_10.png",
+      "metrics": {
+        "uniqueColors": 12,
+        "orphansBefore": 73,
+        "orphansAfter": 73,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 33,
+      "id": "wang_sea_sand_m05",
+      "x": 16,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_01.png",
+      "metrics": {
+        "uniqueColors": 12,
+        "orphansBefore": 52,
+        "orphansAfter": 52,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 34,
+      "id": "wang_sea_sand_m06",
+      "x": 32,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_04.png",
+      "metrics": {
+        "uniqueColors": 13,
+        "orphansBefore": 58,
+        "orphansAfter": 58,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 35,
+      "id": "wang_sea_sand_m07",
+      "x": 48,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_13.png",
+      "metrics": {
+        "uniqueColors": 14,
+        "orphansBefore": 59,
+        "orphansAfter": 59,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 36,
+      "id": "wang_sea_sand_m08",
+      "x": 64,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_07.png",
+      "metrics": {
+        "uniqueColors": 10,
+        "orphansBefore": 57,
+        "orphansAfter": 57,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 37,
+      "id": "wang_sea_sand_m09",
+      "x": 80,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_14.png",
+      "metrics": {
+        "uniqueColors": 12,
+        "orphansBefore": 55,
+        "orphansAfter": 55,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 38,
+      "id": "wang_sea_sand_m10",
+      "x": 96,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_11.png",
+      "metrics": {
+        "uniqueColors": 11,
+        "orphansBefore": 57,
+        "orphansAfter": 57,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 39,
+      "id": "wang_sea_sand_m11",
+      "x": 112,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_00.png",
+      "metrics": {
+        "uniqueColors": 12,
+        "orphansBefore": 45,
+        "orphansAfter": 45,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 40,
+      "id": "wang_sea_sand_m12",
+      "x": 128,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_09.png",
+      "metrics": {
+        "uniqueColors": 11,
+        "orphansBefore": 52,
+        "orphansAfter": 52,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 41,
+      "id": "wang_sea_sand_m13",
+      "x": 144,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_08.png",
+      "metrics": {
+        "uniqueColors": 10,
+        "orphansBefore": 42,
+        "orphansAfter": 42,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 42,
+      "id": "wang_sea_sand_m14",
+      "x": 160,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_15.png",
+      "metrics": {
+        "uniqueColors": 12,
+        "orphansBefore": 54,
+        "orphansAfter": 54,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 43,
+      "id": "wang_sea_sand_m15",
+      "x": 176,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sea_sand",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "sea_sand",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "probe_tileset_pro_sea_sand/tile_12.png",
+      "metrics": {
+        "uniqueColors": 6,
+        "orphansBefore": 44,
+        "orphansAfter": 44,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 44,
+      "id": "wang_sand_grass_m00",
+      "x": 192,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_06.png",
+      "metrics": {
+        "uniqueColors": 6,
+        "orphansBefore": 44,
+        "orphansAfter": 44,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 45,
+      "id": "wang_sand_grass_m01",
+      "x": 208,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_05.png",
+      "metrics": {
+        "uniqueColors": 10,
+        "orphansBefore": 43,
+        "orphansAfter": 43,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 46,
+      "id": "wang_sand_grass_m02",
+      "x": 224,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_02.png",
+      "metrics": {
+        "uniqueColors": 10,
+        "orphansBefore": 51,
+        "orphansAfter": 51,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 47,
+      "id": "wang_sand_grass_m03",
+      "x": 240,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_03.png",
+      "metrics": {
+        "uniqueColors": 11,
+        "orphansBefore": 56,
+        "orphansAfter": 56,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 48,
+      "id": "wang_sand_grass_m04",
+      "x": 0,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_10.png",
+      "metrics": {
+        "uniqueColors": 10,
+        "orphansBefore": 40,
+        "orphansAfter": 40,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 49,
+      "id": "wang_sand_grass_m05",
+      "x": 16,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_01.png",
+      "metrics": {
+        "uniqueColors": 11,
+        "orphansBefore": 41,
+        "orphansAfter": 41,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 50,
+      "id": "wang_sand_grass_m06",
+      "x": 32,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_04.png",
+      "metrics": {
+        "uniqueColors": 11,
+        "orphansBefore": 62,
+        "orphansAfter": 62,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 51,
+      "id": "wang_sand_grass_m07",
+      "x": 48,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_13.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 40,
+        "orphansAfter": 40,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 52,
+      "id": "wang_sand_grass_m08",
+      "x": 64,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_07.png",
+      "metrics": {
+        "uniqueColors": 10,
+        "orphansBefore": 56,
+        "orphansAfter": 56,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 53,
+      "id": "wang_sand_grass_m09",
+      "x": 80,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_14.png",
+      "metrics": {
+        "uniqueColors": 11,
+        "orphansBefore": 53,
+        "orphansAfter": 53,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 54,
+      "id": "wang_sand_grass_m10",
+      "x": 96,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_11.png",
+      "metrics": {
+        "uniqueColors": 10,
+        "orphansBefore": 69,
+        "orphansAfter": 69,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 55,
+      "id": "wang_sand_grass_m11",
+      "x": 112,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_00.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 57,
+        "orphansAfter": 57,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 56,
+      "id": "wang_sand_grass_m12",
+      "x": 128,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_09.png",
+      "metrics": {
+        "uniqueColors": 10,
+        "orphansBefore": 49,
+        "orphansAfter": 49,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 57,
+      "id": "wang_sand_grass_m13",
+      "x": 144,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_08.png",
+      "metrics": {
+        "uniqueColors": 11,
+        "orphansBefore": 49,
+        "orphansAfter": 49,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 58,
+      "id": "wang_sand_grass_m14",
+      "x": 160,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_15.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 50,
+        "orphansAfter": 50,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 59,
+      "id": "wang_sand_grass_m15",
+      "x": 176,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "sand_grass",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "sand_grass",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_sand_grass_v1/tile_12.png",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 36,
+        "orphansAfter": 36,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 60,
+      "id": "wang_grass_forest_m00",
+      "x": 192,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_06.png",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 36,
+        "orphansAfter": 2,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 61,
+      "id": "wang_grass_forest_m01",
+      "x": 208,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_05.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 66,
+        "orphansAfter": 16,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 62,
+      "id": "wang_grass_forest_m02",
+      "x": 224,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_02.png",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 46,
+        "orphansAfter": 6,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 63,
+      "id": "wang_grass_forest_m03",
+      "x": 240,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_03.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 65,
+        "orphansAfter": 14,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 64,
+      "id": "wang_grass_forest_m04",
+      "x": 0,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_10.png",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 52,
+        "orphansAfter": 15,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 65,
+      "id": "wang_grass_forest_m05",
+      "x": 16,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_01.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 64,
+        "orphansAfter": 15,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 66,
+      "id": "wang_grass_forest_m06",
+      "x": 32,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_04.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 62,
+        "orphansAfter": 13,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 67,
+      "id": "wang_grass_forest_m07",
+      "x": 48,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_13.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 76,
+        "orphansAfter": 11,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 68,
+      "id": "wang_grass_forest_m08",
+      "x": 64,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_07.png",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 61,
+        "orphansAfter": 14,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 69,
+      "id": "wang_grass_forest_m09",
+      "x": 80,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_14.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 67,
+        "orphansAfter": 16,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 70,
+      "id": "wang_grass_forest_m10",
+      "x": 96,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_11.png",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 75,
+        "orphansAfter": 22,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 71,
+      "id": "wang_grass_forest_m11",
+      "x": 112,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_00.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 89,
+        "orphansAfter": 27,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 72,
+      "id": "wang_grass_forest_m12",
+      "x": 128,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_09.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 69,
+        "orphansAfter": 12,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 73,
+      "id": "wang_grass_forest_m13",
+      "x": 144,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_08.png",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 87,
+        "orphansAfter": 30,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 74,
+      "id": "wang_grass_forest_m14",
+      "x": 160,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_15.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 87,
+        "orphansAfter": 19,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 75,
+      "id": "wang_grass_forest_m15",
+      "x": 176,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_forest",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "grass_forest",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_forest_v1/tile_12.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 94,
+        "orphansAfter": 31,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 76,
+      "id": "wang_grass_dirt_m00",
+      "x": 192,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_06.png",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 36,
+        "orphansAfter": 36,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 77,
+      "id": "wang_grass_dirt_m01",
+      "x": 208,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_05.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 44,
+        "orphansAfter": 44,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 78,
+      "id": "wang_grass_dirt_m02",
+      "x": 224,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_02.png",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 31,
+        "orphansAfter": 31,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 79,
+      "id": "wang_grass_dirt_m03",
+      "x": 240,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_03.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 32,
+        "orphansAfter": 32,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 80,
+      "id": "wang_grass_dirt_m04",
+      "x": 0,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_10.png",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 34,
+        "orphansAfter": 34,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 81,
+      "id": "wang_grass_dirt_m05",
+      "x": 16,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_01.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 30,
+        "orphansAfter": 30,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 82,
+      "id": "wang_grass_dirt_m06",
+      "x": 32,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_04.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 25,
+        "orphansAfter": 25,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 83,
+      "id": "wang_grass_dirt_m07",
+      "x": 48,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_13.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 19,
+        "orphansAfter": 19,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 84,
+      "id": "wang_grass_dirt_m08",
+      "x": 64,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_07.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 43,
+        "orphansAfter": 43,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 85,
+      "id": "wang_grass_dirt_m09",
+      "x": 80,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_14.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 45,
+        "orphansAfter": 45,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 86,
+      "id": "wang_grass_dirt_m10",
+      "x": 96,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_11.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 22,
+        "orphansAfter": 22,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 87,
+      "id": "wang_grass_dirt_m11",
+      "x": 112,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_00.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 25,
+        "orphansAfter": 25,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 88,
+      "id": "wang_grass_dirt_m12",
+      "x": 128,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_09.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 23,
+        "orphansAfter": 23,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 89,
+      "id": "wang_grass_dirt_m13",
+      "x": 144,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_08.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 21,
+        "orphansAfter": 21,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 90,
+      "id": "wang_grass_dirt_m14",
+      "x": 160,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_15.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 11,
+        "orphansAfter": 11,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 91,
+      "id": "wang_grass_dirt_m15",
+      "x": 176,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_dirt",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "grass_dirt",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_dirt_v1/tile_12.png",
+      "metrics": {
+        "uniqueColors": 3,
+        "orphansBefore": 10,
+        "orphansAfter": 10,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 92,
+      "id": "wang_grass_tarmac_m00",
+      "x": 192,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_06.png",
+      "metrics": {
+        "uniqueColors": 4,
+        "orphansBefore": 36,
+        "orphansAfter": 36,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 93,
+      "id": "wang_grass_tarmac_m01",
+      "x": 208,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_05.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 34,
+        "orphansAfter": 34,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 94,
+      "id": "wang_grass_tarmac_m02",
+      "x": 224,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_02.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 24,
+        "orphansAfter": 24,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 95,
+      "id": "wang_grass_tarmac_m03",
+      "x": 240,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_03.png",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 22,
+        "orphansAfter": 22,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 96,
+      "id": "wang_grass_tarmac_m04",
+      "x": 0,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_10.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 24,
+        "orphansAfter": 24,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 97,
+      "id": "wang_grass_tarmac_m05",
+      "x": 16,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_01.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 22,
+        "orphansAfter": 22,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 98,
+      "id": "wang_grass_tarmac_m06",
+      "x": 32,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_04.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 13,
+        "orphansAfter": 13,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 99,
+      "id": "wang_grass_tarmac_m07",
+      "x": 48,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_13.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 10,
+        "orphansAfter": 10,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 100,
+      "id": "wang_grass_tarmac_m08",
+      "x": 64,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_07.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 31,
+        "orphansAfter": 31,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 101,
+      "id": "wang_grass_tarmac_m09",
+      "x": 80,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_14.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 29,
+        "orphansAfter": 29,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 102,
+      "id": "wang_grass_tarmac_m10",
+      "x": 96,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_11.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 22,
+        "orphansAfter": 22,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 103,
+      "id": "wang_grass_tarmac_m11",
+      "x": 112,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_00.png",
+      "metrics": {
+        "uniqueColors": 6,
+        "orphansBefore": 11,
+        "orphansAfter": 11,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 104,
+      "id": "wang_grass_tarmac_m12",
+      "x": 128,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_09.png",
+      "metrics": {
+        "uniqueColors": 7,
+        "orphansBefore": 16,
+        "orphansAfter": 16,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 105,
+      "id": "wang_grass_tarmac_m13",
+      "x": 144,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_08.png",
+      "metrics": {
+        "uniqueColors": 9,
+        "orphansBefore": 17,
+        "orphansAfter": 17,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 106,
+      "id": "wang_grass_tarmac_m14",
+      "x": 160,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_15.png",
+      "metrics": {
+        "uniqueColors": 8,
+        "orphansBefore": 6,
+        "orphansAfter": 6,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    },
+    {
+      "index": 107,
+      "id": "wang_grass_tarmac_m15",
+      "x": 176,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_tarmac",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "grass_tarmac",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "tileset_grass_tarmac_v1/tile_12.png",
+      "metrics": {
+        "uniqueColors": 2,
+        "orphansBefore": 0,
+        "orphansAfter": 0,
+        "forbiddenMagenta": 0,
+        "seamBefore": null,
+        "seamAfter": null
+      }
+    }
+  ]
+}
