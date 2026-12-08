@@ -15,7 +15,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_FLIGHT_PATHS, resolveFlightPath, type SplinePathDef } from '@content/flightPaths';
-import { CLASSIC_STAGE_META } from '@content/romImport/classicCampaignBuilder';
+import { CLASSIC_SECTOR_ORDER, CLASSIC_STAGE_META } from '@content/classic';
 import { CONTENT_REGISTRY, computeContentHash } from '@content/registry';
 import type { RetrofitCommand } from '@content/saveTypes';
 import {
@@ -69,6 +69,8 @@ import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from './helpers/testRegistry';
 /* ------------------------------------------------------------------ */
 
 const { contentHash: _prodHash, ...PROD_BASE } = CONTENT_REGISTRY;
+/** Production content minus the built-in Classic overlay, so local registries opt into it explicitly. */
+const { classicSectors: _prodClassicSectors, classicSectorOrder: _prodClassicOrder, ...BASE_WITHOUT_CLASSIC } = PROD_BASE;
 
 const T_SPLINE = 'sec_t_spline' as unknown as SectorId;
 const T_FORMATION = 'sec_t_formation' as unknown as SectorId;
@@ -200,7 +202,7 @@ function buildRegistry(spec: RegistrySpec): ContentRegistry {
   const sectors = { ...PROD_BASE.sectors } as Record<string, SectorDef>;
   for (const def of spec.sectors) sectors[def.id] = def;
   const base: Omit<ContentRegistry, 'contentHash'> = {
-    ...PROD_BASE,
+    ...BASE_WITHOUT_CLASSIC,
     sectors: sectors as unknown as ContentRegistry['sectors'],
     sectorOrder: spec.sectorOrder,
     ...(spec.classic !== undefined ? { classicSectors: spec.classic.sectors, classicSectorOrder: spec.classic.order } : {}),
@@ -1767,9 +1769,13 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(resolveSectorDef(CLASSIC_REGISTRY, 'sec_4_scorched_dune')).toBe(CONTENT_REGISTRY.sectors.sec_4_scorched_dune);
     expect(resolveCampaignOrder(CLASSIC_REGISTRY, 'classic_s1')).toEqual(CLASSIC_ORDER);
     expect(resolveCampaignOrder(CLASSIC_REGISTRY, 'sec_1_emerald_foothills')).toEqual(CONTENT_REGISTRY.sectorOrder);
-    // A registry without the overlay falls back to the core 6-sector campaign for every id.
-    expect(resolveCampaignOrder(CONTENT_REGISTRY, 'classic_s10')).toEqual(CONTENT_REGISTRY.sectorOrder);
-    expect(resolveSectorDef(CONTENT_REGISTRY, 'classic_s10')).toBe(CONTENT_REGISTRY.sectors.sec_1_emerald_foothills);
+    // A registry without the overlay falls back to its own Core campaign for every Classic id.
+    expect(resolveCampaignOrder(SPLINE_REGISTRY, 'classic_s10')).toEqual(SPLINE_REGISTRY.sectorOrder);
+    expect(resolveSectorDef(SPLINE_REGISTRY, 'classic_s10')).toBe(SPLINE_REGISTRY.sectors.sec_1_emerald_foothills);
+    // The production registry carries the built-in 10-stage Classic campaign next to the Core sectors.
+    expect(resolveCampaignOrder(CONTENT_REGISTRY, 'classic_s1')).toEqual(CLASSIC_SECTOR_ORDER);
+    expect(resolveCampaignOrder(CONTENT_REGISTRY, 'sec_1_emerald_foothills')).toEqual(CONTENT_REGISTRY.sectorOrder);
+    expect(resolveSectorDef(CONTENT_REGISTRY, 'classic_s10').bossId).toBe(CLASSIC_STAGE_META[9]!.bossId);
     expect(resolveSectorDef(SPLINE_REGISTRY, T_SPLINE)).toBe(SPLINE_SECTOR);
   });
 
@@ -1950,6 +1956,23 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(stage10.economy.bossesCleared).toEqual(['boss_s6_otakebi']);
     expect([stage10.economy.trueClear, stage10.economy.bankedRewards.trueClear]).toEqual([true, true]);
     expect(stage10.economy.completedContractIds).toEqual(['contract_threat3_conqueror']);
+  });
+
+  it('ships the canonical built-in 10-stage CLASSIC_STAGE_META (boss arc, biome, track) matching the production sector defs', () => {
+    expect(CLASSIC_STAGE_META.map((m) => m.sectorId)).toEqual([...CLASSIC_SECTOR_ORDER]);
+    expect(CONTENT_REGISTRY.classicSectorOrder).toEqual([...CLASSIC_SECTOR_ORDER]);
+    expect(CLASSIC_STAGE_META.map((m) => m.bossId)).toEqual([
+      'boss_s1_colossus', 'boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s3_rail_fortress', 'boss_s2_dreadnought',
+      'boss_s3_rail_fortress', 'boss_s4_twin_leviathan', 'boss_s4_twin_leviathan', 'boss_s5_cryo_carrier', 'boss_s6_otakebi',
+    ]);
+    for (const [index, meta] of CLASSIC_STAGE_META.entries()) {
+      const def = resolveSectorDef(CONTENT_REGISTRY, meta.sectorId);
+      expect([def.id, def.index, def.displayName, def.bossId, def.trackId], meta.sectorId).toEqual([
+        meta.sectorId, index, meta.displayName, meta.bossId, meta.trackId,
+      ]);
+      // Every Classic stage borrows a real Core biome for its terrain theme.
+      expect(CONTENT_REGISTRY.sectors[meta.biomeId]).toBeDefined();
+    }
   });
 });
 

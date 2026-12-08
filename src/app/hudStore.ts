@@ -360,7 +360,7 @@ export interface HudSnapshot {
   readonly mirrorNodes: readonly MirrorHudNode[];
   readonly sortieSelection: SortieSelection;
   readonly hasResumableCheckpoint: boolean;
-  /** True when any non-settled checkpoint exists in storage (even if its Classic ROM is not loaded). */
+  /** Deprecated; removed post-Phase-C merge */
   readonly hasDiscardableCheckpoint?: boolean;
   readonly checkpointSectorId: SectorId | null;
   readonly hasRetiredLegacyCheckpoint?: boolean;
@@ -378,6 +378,7 @@ export interface HudSnapshot {
   readonly p2Budget: PowerBudgetReadout;
   readonly hangarFocusTarget?: HangarDeepLink | null;
   readonly campaignMode?: CampaignMode;
+  // Deprecated; removed post-Phase-C merge
   readonly classicRomReady?: boolean;
   readonly classicRomTitle?: string | null;
   readonly classicRomStageCount?: number;
@@ -430,16 +431,14 @@ export interface GameActions {
   updateSettings(patch: Partial<UserSettingsSave>): void;
   playUiCue(cue: UiCueType): void;
   setCampaignMode?(mode: CampaignMode): void;
+  // Deprecated; removed post-Phase-C merge
   importClassicRom?(bytes: Uint8Array): Promise<boolean>;
+  // Deprecated; removed post-Phase-C merge
   removeClassicRom?(): Promise<void>;
 }
 
-/** Concrete `GameController.actions` contract where Classic ROM actions are always bound. */
-export type ControllerGameActions = GameActions & {
-  setCampaignMode(mode: CampaignMode): void;
-  importClassicRom(bytes: Uint8Array): Promise<boolean>;
-  removeClassicRom(): Promise<void>;
-};
+/** Concrete `GameController.actions` contract where the campaign switch is always bound. */
+export type ControllerGameActions = GameActions & { setCampaignMode(mode: CampaignMode): void; };
 
 export function createEmptyPilotBuildHud(): PilotBuildHudSummary {
   return {
