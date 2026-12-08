@@ -9,7 +9,7 @@
 // Regenerate: `node tools/tilegen/stage/build.mjs classic_s6` (`--check` asserts byte-identical output).
 import { readSemanticGrid, smoothKinds, valueNoise, hash } from '../lattice.mjs';
 import { loadStamps, placeStamps } from '../stamps.mjs';
-import { CODE } from '../sea.mjs';
+import { CODE, distanceField, weaveA } from '../sea.mjs';
 import { ORIGIN_X, ORIGIN_Y, TILE } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { paintWalls } from '../../../artgen/stages/classic_s6_walls.mjs';
 import { dirname, join, resolve } from 'node:path';
@@ -36,7 +36,7 @@ const WADIS = [
   { j0: 236, j1: 266, at: (j) => 14 - (j - 236) * 0.3 + 1.8 * Math.sin(j / 4.5) },
 ];
 /** Oases: grass ring (rx, ry) round a pool (pr). */
-const OASES = [{ i: 13, j: 97, rx: 3.3, ry: 2.7, pr: 1.25 }, { i: 4.5, j: 255, rx: 3, ry: 2.6, pr: 1.15 }];
+const OASES = [{ i: 13, j: 97, rx: 3.9, ry: 3.2, pr: 1.9 }, { i: 4.5, j: 255, rx: 3.6, ry: 3.1, pr: 1.8 }]; // f4: bigger pools (woven water reads)
 
 export function define({ P }) {
   const { K } = P;
@@ -66,6 +66,106 @@ export function define({ P }) {
   // the k6 reg is near-black rubble: lift it one step so it reads as a warm rocky shelf, not a hole
   const REG_LIFT = new Map([[R0, R1], [R1, R2], [R2, R3], [R3, H1]]);
   const liftReg = (t) => t.map((c) => REG_LIFT.get(c) ?? c);
+
+  /**
+   * f4: oasis pools get the pipeline's woven water at small scale and calm (weave A without crest ticks, static, in the
+   * pool ramp: P0 troughs, P1/P2 strands, P3 lit dashes), a 2 px bank shadow on the north-west inner edge, a sunlit
+   * lap line on the south-east inner edge, a dark wet-bank ring outside; the grass ring gets a lit north-west rim and a
+   * short shade on the south-east. All codes stay land (solid): the pool is decorative water on desert cells.
+   */
+  /** Blur the clamped signed distance of mask `m` (box radius R0), re-threshold, flip pixels near the outline. */
+  function smoothMask(r, W, H, m, R0, flipIn, flipOut) {
+    const N = W * H;
+    const dOut = distanceField(m, W, H), dInM = distanceField(m.map((v) => v ^ 1), W, H);
+    const sd = new Float32Array(N);
+    for (let p = 0; p < N; p++) sd[p] = m[p] ? Math.min(dInM[p], 6) : -Math.min(dOut[p], 6);
+    const tmp = new Float32Array(N), bl = new Float32Array(N);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0, n = 0; for (let k = -R0; k <= R0; k++) { const xx = x + k; if (xx >= 0 && xx < W) { a += sd[y * W + xx]; n++; } } tmp[y * W + x] = a / n; }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0, n = 0; for (let k = -R0; k <= R0; k++) { const yy = y + k; if (yy >= 0 && yy < H) { a += tmp[yy * W + x]; n++; } } bl[y * W + x] = a / n; }
+    for (let p = 0; p < N; p++) {
+      if (Math.abs(sd[p]) > 5) continue;
+      const want = bl[p] > 0 ? 1 : 0;
+      if (want === m[p]) continue;
+      const c = want ? flipIn(r[p]) : flipOut(r[p]);
+      if (c < 0) continue;
+      r[p] = c; m[p] = want;
+    }
+  }
+
+  /**
+   * f4: rocky reg shelves read as dark speckle clouds. Close the rubble into one low shelf, round its outline, calm the
+   * texture (no near-black holes), light the north-west lip and shade the south-east lip with a 2 px drop onto the sand.
+   */
+  function regPass(r, W, H) {
+    const N = W * H;
+    const isReg = (c) => c === R1 || c === R2 || c === R3;
+    const m = new Uint8Array(N);
+    for (let p = 0; p < N; p++) m[p] = isReg(r[p]) ? 1 : 0;
+    const grown = distanceField(m, W, H).map((d) => (d <= 2 ? 1 : 0));
+    const back = distanceField(grown.map((v) => v ^ 1), W, H);
+    for (let p = 0; p < N; p++) if (!m[p] && back[p] > 2 && (sandSet.has(r[p]) || r[p] === H1)) { r[p] = R2; m[p] = 1; }
+    smoothMask(r, W, H, m, 3, (c) => (sandSet.has(c) || c === H1 ? R2 : -1), (c) => (isReg(c) ? D4 : -1));
+    const at = (x, R) => (x < 0 || x >= W || R < 0 || R >= H ? 0 : m[R * W + x]);
+    const out = r.slice();
+    let n = 0;
+    for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
+      const p = R * W + x;
+      if (m[p]) {
+        let c = r[p] === R3 || r[p] === H1 ? R3 : R2; // calm body: no near-black rubble holes
+        if (!at(x - 1, R) || !at(x, R + 1)) c = H1; // lit lip
+        else if (!at(x - 1, R + 1) || !at(x - 2, R) || !at(x, R + 2)) c = R3;
+        else if (!at(x + 1, R) || !at(x, R - 1)) c = R0; // shaded lip
+        out[p] = c; n++;
+      } else if (sandSet.has(r[p]) && (at(x - 1, R + 1) || at(x - 2, R + 2) || at(x - 1, R) || at(x, R + 1))) out[p] = sandShade.get(r[p]) ?? r[p];
+    }
+    r.set(out);
+    return n;
+  }
+
+  function oasisPass(r, RW, RH) {
+    const N = RW * RH;
+    const poolSet = new Set([P0, P1, P2, P3, PG, M0]);
+    const grassSet = new Set([G0, G1, G2, G3, G4]);
+    // round the Wang stair-steps out of the oasis (grass + pool) and the pool outlines first
+    const isO = (c) => grassSet.has(c) || poolSet.has(c);
+    const oas = new Uint8Array(N);
+    for (let p = 0; p < N; p++) oas[p] = isO(r[p]) ? 1 : 0;
+    smoothMask(r, RW, RH, oas, 4, (c) => (sandSet.has(c) ? G2 : -1), (c) => (isO(c) ? D4 : -1));
+    const pool = new Uint8Array(N);
+    for (let p = 0; p < N; p++) if (poolSet.has(r[p]) && r[p] !== M0) pool[p] = 1;
+    smoothMask(r, RW, RH, pool, 3, (c) => (grassSet.has(c) || c === M0 ? P1 : -1), (c) => (poolSet.has(c) ? G2 : -1));
+    const dOut = distanceField(pool, RW, RH); // distance from a non-pool pixel to the pool
+    const at = (x, R) => (x < 0 || x >= RW || R < 0 || R >= RH ? 0 : pool[R * RW + x]);
+    const ROLE = { D0: P0, D1: P1, D2: P1, D3: P2, D4: P3, D5: P3 };
+    const out = r.slice();
+    let n = 0;
+    for (let R = 0; R < RH; R++) for (let x = 0; x < RW; x++) {
+      const p = R * RW + x;
+      if (pool[p]) {
+        // weave in top-down coordinates (y down); edge distances: north = R + k, west = x - k
+        let c = ROLE[weaveA(((x % 48) + 48) % 48, ((RH - 1 - R) % 48 + 48) % 48, 0, -1)];
+        const nN = !at(x, R + 1) ? 1 : !at(x, R + 2) ? 2 : 0, nW = !at(x - 1, R) ? 1 : !at(x - 2, R) ? 2 : 0;
+        const nS = !at(x, R - 1), nE = !at(x + 1, R);
+        if (nN || nW) c = P0; // bank shadow
+        else if (nS || nE) c = hash(x >> 1, R >> 1, 611) < 0.7 ? PG : P3; // sunlit lap line
+        else if (!at(x, R - 2) || !at(x + 2, R)) c = c === P0 ? P1 : P3;
+        out[p] = c; n++;
+        continue;
+      }
+      const d = dOut[p];
+      if (d <= 1.5 && (grassSet.has(r[p]) || sandSet.has(r[p]) || r[p] === M0)) { out[p] = M0; continue; } // wet bank
+      if (grassSet.has(r[p])) {
+        const g = (xx, RR) => xx >= 0 && xx < RW && RR >= 0 && RR < RH && (grassSet.has(r[RR * RW + xx]) || poolSet.has(r[RR * RW + xx]));
+        if (!g(x - 1, R) || !g(x, R + 1)) out[p] = G4; // lit rim facing the light
+        else if (!g(x + 1, R) || !g(x, R - 1)) out[p] = G0; // shaded rim
+      } else if (sandSet.has(r[p])) {
+        const g = (xx, RR) => xx >= 0 && xx < RW && RR >= 0 && RR < RH && grassSet.has(r[RR * RW + xx]);
+        if (g(x - 1, R + 1) || g(x - 2, R + 2) || g(x - 1, R) || g(x, R + 1)) out[p] = sandShade.get(r[p]) ?? r[p]; // 2 px shade of the scrub
+      }
+    }
+    r.set(out);
+    return n;
+  }
 
   return {
     water: {
@@ -154,6 +254,8 @@ export function define({ P }) {
         pick: (i, j) => (hash(i, j, 601) < 0.3 ? null : byId[choice[Math.floor(hash(i, j, 602) * choice.length)]]),
         canStamp: (code, x, R) => stampable.has(code) && !near[(RH - 1 - R) * RW + x],
       });
+      const oasis = oasisPass(r, RW, RH);
+      const reg = regPass(r, RW, RH);
       // walls on the top-down canvas
       const c = new Uint8Array(N);
       for (let y = 0; y < RH; y++) c.set(r.subarray((RH - 1 - y) * RW, (RH - y) * RW), y * RW);
@@ -167,7 +269,7 @@ export function define({ P }) {
         wallShade: (v) => wallShade.get(v) ?? v,
       });
       for (let y = 0; y < RH; y++) r.set(c.subarray(y * RW, (y + 1) * RW), (RH - 1 - y) * RW);
-      return { stamps: placed.length, walls: ws };
+      return { stamps: placed.length, oasis, reg, walls: ws };
     },
     landmarks: {
       pack: 'assets/sprites/classic_s6-landmarks',

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/classic_s6.mjs (PixelLab v2 + clean; wreck and radar bastion coded)",
+ "generator": "tools/artgen/stages/classic_s6.mjs (PixelLab v2 + clean; radar bastion coded) + classic_s6_landmarks.mjs (f4: wreck v2, repack)",
  "image": "landmarks.png",
  "note": "Decorative Classic Stage 6 set-pieces (not destructible enemies), top-left anchored, hard cast shadow baked (#0b0d1a, alpha 150, 7 px down-right). Map anchors v8_landmark_s6_<type> resolve to v8p_lm_s6_<type>.",
  "sprites": [
@@ -46,7 +46,7 @@
   },
   {
    "id": "v8p_lm_s6_tents",
-   "x": 130,
+   "x": 86,
    "y": 2,
    "w": 47,
    "h": 47,
@@ -66,7 +66,7 @@
   },
   {
    "id": "v8p_lm_s6_well",
-   "x": 179,
+   "x": 135,
    "y": 2,
    "w": 47,
    "h": 39,
@@ -86,8 +86,8 @@
   },
   {
    "id": "v8p_lm_s6_supply_dump",
-   "x": 2,
-   "y": 51,
+   "x": 184,
+   "y": 2,
    "w": 45,
    "h": 39,
    "anchorX": 0,
@@ -106,10 +106,10 @@
   },
   {
    "id": "v8p_lm_s6_wreck",
-   "x": 49,
+   "x": 2,
    "y": 51,
-   "w": 50,
-   "h": 44,
+   "w": 45,
+   "h": 51,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -121,12 +121,12 @@
     "classic_s6",
     "wreck"
    ],
-   "rawSource": "coded:tools/artgen/stages/classic_s6.mjs",
-   "colors": 11
+   "rawSource": "coded:tools/artgen/stages/classic_s6_landmarks.mjs (f4 half-buried wreck)",
+   "colors": 13
   },
   {
    "id": "v8p_lm_s6_radar_bastion",
-   "x": 101,
+   "x": 49,
    "y": 51,
    "w": 39,
    "h": 37,

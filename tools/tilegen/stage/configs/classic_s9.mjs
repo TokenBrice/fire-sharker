@@ -22,7 +22,7 @@ import { hash, readSemanticGrid, valueNoise } from '../lattice.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
 export const stage = 'classic_s9';
-export const palette = { file: 'assets/palettes/classic_s9.json', order: ['water', 'ice', 'ground', 'pipeline'] };
+export const palette = { file: 'assets/palettes/classic_s9.json', order: ['water', 'ice', 'ground', 'pipeline', 'snowfx'] }; // f4: + snowfx
 
 /** Lattice materials (ids = index). WATER is never used by this stage's grid (no semantic water). */
 export const materials = ['WATER', 'SNOW', 'ICE', 'GORGE', 'ROCK', 'CONC'];
@@ -144,6 +144,8 @@ export function define({ P }) {
   const C = G.slice(5); // concrete C0 .. C4
   const PIPE = PL.slice(0, 6), STEEL = PL.slice(6);
   const EDGE_LIT = Wr[9]; // #f4f8f4 ice-edge line (outside the water codes: they stop at the weave D5)
+  // f4: drift crest, cornice rim and the crevasse void ramp V0 (hard shadow) .. V3
+  const [CREST, RIM, V0, V1, V2, V3] = P.ramps.snowfx;
   const isSnow = (c) => c >= S[0] && c <= S[5];
   const isIce = (c) => c >= B[0] && c <= B[5];
   const isRock = (c) => c >= R[0] && c <= R[4];
@@ -219,11 +221,12 @@ export function define({ P }) {
       if (m === CONC) { const q = hash(i, j, 5); return ids[q < 0.64 ? 0 : q < 0.76 ? 1 : q < 0.9 ? 2 : 3]; }
       return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
     },
-    landPass(r, W, H, { mats }) {
+    landPass(r, W, H, { mats, landmarks }) {
       const stats = {};
       stats.blocks = stampBlocks(r, W, H, mats, KIT);
       stats.gorge = gorgePass(r, W, H, mats, { B, S, K, EDGE_LIT, isIce });
       stats.rock = rockPass(r, W, H, { isSnow, isRock, R, S, K });
+      stats.drifts = driftPass(r, W, H, landmarks); // f4
       stats.pipes = paintPipes(r, W, H, { PIPE, STEEL, K, shadowOf, isIce });
       return stats;
     },
@@ -264,7 +267,7 @@ export function define({ P }) {
       if (!parts.has(t.block.id)) parts.set(t.block.id, { ...t.block, material: t.material, tiles: [] });
       parts.get(t.block.id).tiles.push(t);
     }
-    const snowBlocks = [...parts.values()].filter((b) => b.material === 'snow');
+    const snowBlocks = [...parts.values()].filter((b) => b.material === 'snow' && b.id !== 'sastrugi_a'); // f4: sastrugi_a's S4 wash reads as a grey rectangle on the retoned snow
     const iceBlocks = [...parts.values()].filter((b) => b.material === 'bare_ice');
     const rowsT = H / 16, colsT = W / 16;
     const used = new Uint8Array(rowsT * colsT);
@@ -331,39 +334,58 @@ export function define({ P }) {
     const gorge = new Uint8Array(N), lake = new Uint8Array(N);
     for (let Rr = 0; Rr < H; Rr++) for (let x = 0; x < W; x++) {
       const p = Rr * W + x;
+      // f4: whole gorge tiles count as gorge whatever their colour (crevasse blocks hold snow-tone specks that made
+      // false rims inside the void)
+      if (tileMat(mats, x, Rr) === GORGE) { gorge[p] = 1; continue; }
       if (!isIce(r[p])) continue;
       if (tileHas(mats, x, Rr, GORGE)) gorge[p] = 1; else lake[p] = 1;
     }
     // smooth the Wang stair-steps out of both outlines: blur the clamped signed distance, re-threshold, flip only
     // between snow and ice (new ice takes the ice body, new snow the calm snow body)
     const isSn = (c) => c >= S[2] && c <= S[5];
-    const flips = smoothMask(r, W, H, gorge, 3, (c) => (isSn(c) ? B[4] : -1), (c) => (isIce(c) ? S[5] : -1))
+    const flips = smoothMask(r, W, H, gorge, 5, (c) => (isSn(c) ? B[4] : -1), (c) => (isIce(c) || isSn(c) ? S[5] : -1)) // f4: radius 5 (no scalloped Wang edges)
       + smoothMask(r, W, H, lake, 3, (c) => (isSn(c) ? B[4] : -1), (c) => (isIce(c) ? S[5] : -1));
-    const dIn = distanceField(gorge.map((v) => v ^ 1), W, H); // distance from a gorge pixel to the rim
     const at = (m, x, Rr) => (x < 0 || x >= W || Rr < 0 || Rr >= H ? 0 : m[Rr * W + x]);
     const out = r.slice();
-    const FLOOR = new Map([[B[5], B[2]], [B[4], B[2]], [B[3], B[2]], [B[2], B[1]], [B[1], B[0]], [B[0], B[0]]]); // flat floor, cracks stay
-    const DEEP = new Map([[B[3], B[2]], [B[2], B[1]], [B[1], B[0]], [B[0], B[0]]]);
-    const FACE = 5, SHADOW = 8;
     let face = 0, shadow = 0, lip = 0;
     for (let Rr = 0; Rr < H; Rr++) for (let x = 0; x < W; x++) {
       const p = Rr * W + x;
       if (gorge[p]) {
-        // north wall face: rim directly above within FACE px (screen up = R + k)
-        let up = 0;
-        for (let k = 1; k <= FACE && !up; k++) if (!at(gorge, x, Rr + k)) up = k;
-        if (up) {
-          const streak = hash(x, Math.floor((Rr + 3 * x) / 9), 501) < 0.35;
-          out[p] = up <= 2 ? K : streak ? B[1] : B[0];
+        // f4: crevasse void. North/west: a lit, bevelled ice-cliff face (rim bevel, ice bands, a ledge line, icicles
+        // hanging into the void); the void floor is deep blue-black with darker cracks; south/east: hard shadow and a
+        // crisp dark edge under the far rim.
+        const run = (dx, dR, max) => { for (let k = 1; k <= max; k++) if (!at(gorge, x + dx * k, Rr + dR * k)) return k; return 0; };
+        const up = run(0, 1, 16), left = run(-1, 0, 4), down = run(0, -1, 5), right = run(1, 0, 4);
+        // face height: 8-11 px, varying slowly along the rim; icicles hang 1-4 px below it
+        const fh = 7 + Math.round(2 * valueNoise(x & 63, 0, 9, 515)); // 64 px periodic: rim tiles deduplicate
+        const ice = hash(x & 31, 0, 512) < 0.22 ? 1 + Math.floor(hash(x & 31, 0, 516) * 3) : 0;
+        const ledge = valueNoise(x & 63, 0, 6, 513) > 0.55;
+        const stri = hash(x & 31, 0, 514) < 0.28; // vertical striation in the ice face
+        let c;
+        if (up && up <= fh + ice) {
+          if (up > fh) c = up === fh + ice ? B[3] : B[4]; // icicle (lit against the void)
+          else if (up === 1) c = RIM;
+          else if (up === 2) c = B[5];
+          else if (up <= 4) c = stri ? B[3] : B[4];
+          else if (up === 5 && ledge) c = B[5]; // ledge line
+          else if (up === 6 && ledge) c = B[2]; // its shadow
+          else if (up <= fh - 2) c = stri ? B[2] : B[3];
+          else c = up === fh ? B[1] : B[2];
           face++;
-          continue;
+        } else if (left && left <= 3) {
+          c = left === 1 ? B[4] : left === 2 ? B[3] : B[2]; // bevelled west face
+          face++;
+        } else {
+          const crack = r[p] <= B[1];
+          c = crack ? V0 : V2;
+          // sparse ice debris shelves on the void floor: a short lit sliver with its shadow below
+          const sx = (x >> 3) & 3, sy = (Rr >> 3) & 3, lx = x & 7, ly = Rr & 7; // 32 px periodic slivers
+          if (!crack && hash(sx, sy, 517) < 0.25 && ly === 3 && lx < 5) c = V3;
+          else if (!crack && hash(sx, sy, 517) < 0.25 && ly === 2 && lx > 0 && lx < 6) c = V1;
+          if (up && up <= fh + ice + 3) c = V1; // the face's foot stays in deep shade
+          if ((down && down <= 3) || (right && right <= 2)) { c = V0; shadow++; } // hard shadow under the far rim
+          if (down === 1 || right === 1) c = K;
         }
-        // long hard shadow from the north-west rim
-        let sh = false;
-        for (let k = 1; k <= SHADOW && !sh; k++) sh = !at(gorge, x - k, Rr + k + FACE - 2);
-        let c = FLOOR.get(r[p]) ?? r[p];
-        if (dIn[p] > 12) c = DEEP.get(c) ?? c; // deeper toward the middle: bands that follow the rim
-        if (sh) { c = c <= B[1] ? B[0] : B[0]; shadow++; }
         out[p] = c;
         continue;
       }
@@ -376,14 +398,63 @@ export function define({ P }) {
       }
       // snow: lit lip along the south rim of a gorge (gorge directly above) and the lower-right rim of a lake
       if (r[p] >= S[2] && r[p] <= S[5]) {
-        if (at(gorge, x, Rr + 1) || at(gorge, x - 1, Rr + 1)) { out[p] = EDGE_LIT; lip++; }
-        else if (at(gorge, x, Rr + 2)) out[p] = S[5];
+        if (at(gorge, x, Rr - 1) || at(gorge, x + 1, Rr)) { out[p] = CREST; lip++; } // f4: cornice over the lit N/W cliff
+        else if (at(gorge, x, Rr + 1) || at(gorge, x - 1, Rr)) out[p] = S[3]; // far (S/E) rim: a cool lip
         else if (at(lake, x, Rr + 1) || at(lake, x - 1, Rr)) out[p] = S[5];
       }
     }
     function isSnowAt(x, Rr) { return x >= 0 && x < W && Rr >= 0 && Rr < H && r[Rr * W + x] >= S[0] && r[Rr * W + x] <= S[5]; }
     r.set(out);
     return { flips, face, shadow, lip };
+  }
+
+  /**
+   * f4: wind drifts on the open snow: long low lenses along the wind (WNW -> ESE), a lit crest band on the windward
+   * (north) slope and a cool lee band with a crisp toe on the south side, so the calm snow shows visible drifts. Only
+   * on uninterrupted snow body, clear of pipelines, gorges, rock and landmarks.
+   */
+  function driftPass(r, W, H, landmarks) {
+    const body = (c) => c === S[5] || c === S[4];
+    const boxes = landmarks.map((l) => ({ x0: l.x + 1 - 6, x1: l.x + 1 + l.w + 10, R0: l.y - l.h + 8 - 12, R1: l.y + 8 + 6 }));
+    const CW = 52, CH = 40;
+    let n = 0;
+    for (let gy = 0; gy * CH < H; gy++) for (let gx = 0; gx * CW < W + CW; gx++) {
+      if (hash(gx, gy, 701) < 0.2) continue;
+      const cx = gx * CW + hash(gx, gy, 702) * CW - 10, cR = gy * CH + hash(gx, gy, 703) * CH;
+      const L = 34 + hash(gx, gy, 704) * 44, w = 5.5 + hash(gx, gy, 705) * 3.5;
+      const ang = -0.3 - hash(gx, gy, 706) * 0.25; // long axis tilted down to the east (screen space)
+      const ax = Math.cos(ang), ay = Math.sin(ang); // screen y down
+      const bend = (hash(gx, gy, 707) - 0.5) * 0.5;
+      const px = [];
+      const rx = Math.ceil(L / 2 + w + 2);
+      let ok = true;
+      for (let dy = -rx; dy <= rx && ok; dy++) for (let dx = -rx; dx <= rx && ok; dx++) {
+        const x = Math.round(cx) + dx, Rr = Math.round(cR) - dy; // dy: screen down = R - 1
+        const u = dx * ax + dy * ay, v0 = -dx * ay + dy * ax; // v > 0: screen south of the axis
+        const t = (2 * u) / L;
+        if (Math.abs(t) > 1) continue;
+        const v = v0 - bend * L * 0.5 * (1 - t * t); // bow the drift downwind
+        const hw = w * Math.sqrt(1 - t * t);
+        if (Math.abs(v) > hw + 2) continue;
+        if (x < 0 || x >= W || Rr < 0 || Rr >= H) { ok = false; break; }
+        const c = r[Rr * W + x];
+        if (!body(c) && c !== S[3]) { ok = false; break; }
+        if (boxes.some((b) => x >= b.x0 && x <= b.x1 && Rr >= b.R0 && Rr <= b.R1)) { ok = false; break; }
+        const cr = Math.floor((Rr - 8) / 16), cc = Math.floor((x - 1) / COL_W);
+        if (kindAt(cr, cc) === K_PIPE || kindAt(cr, cc) === K_CHASM) ok = false;
+        if (Math.abs(v) <= hw) px.push([Rr * W + x, v / Math.max(hw, 0.01), hw, v]);
+      }
+      if (!ok || px.length < 40) continue;
+      for (const [p, f, hw, v] of px) {
+        if (hw < 1.2) continue;
+        // windward feather: wind ripple lines (1 px CREST every 3 px) fade the lit slope into the snow body
+        if (f < -0.5) { if (f > -0.92 && Math.round(v + hw) % 3 === 0) r[p] = CREST; continue; }
+        // f in [-1, 1]: -1 = north (windward) edge, +1 = south (lee) toe
+        r[p] = f < 0.08 ? CREST : f < 0.4 ? S[3] : f < 0.78 ? S[4] : S[5]; // lit slope, crisp lee face, fading toe
+      }
+      n++;
+    }
+    return n;
   }
 
   /** Rock outcrops: lit rim (R4) facing the light, dark rim (#0b0d1a) facing away, hard 5 px shadow on the snow. */

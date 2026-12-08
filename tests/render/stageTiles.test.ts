@@ -99,12 +99,12 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s6.json',
     subPalettes: ['sand', 'ground', 'oasis', 'walls', 'well'],
     landmarkPack: 'assets/sprites/classic_s6-landmarks',
-    hashes: [
-      '23dc9d39ac95016cbadad7dab1eb2059384fa1b59a6ff8fe5213a8bd3ba200b1',
-      '247db9438877c3140bcced500e25f5dcdf3dea905c62d3d8aeb3cfe5a8b5c983',
-      'b6a6008b45d28b6c1140f4667dc6e3833154baad0557361dddfcc89b40ca5eb1',
-      'f937645b244beacad520c179b84ff5e1f498e25f73e72dac9aed07784115d876',
-      'b5f7d2dff53f3176cf8f2e66aae8fe5ed0817bc8f7d3b8f324d8d87883427ea2',
+    hashes: [ // f4: re-pinned
+      '79046fa1043fb3296019daf8e2e59d7f7839c715ee92fd04801fdc7353717b41',
+      'a1c13a5e36f59ea71bd5ed70eabff8984b0851d903c9ba7071209004adedee31',
+      '3e6535f943dc2270dc79ef0ae531bd796e34527415a800c4ec99e4718460d07f',
+      'c049d7a8b6f70fd009f1b1da12899ed56d0ae287ed5beca10391a6bd2a945577',
+      '40feb557e95a5c89f4eec53d53f2cd88f9359ef66e6fc29a2c2d2dfc20b8e9b1',
     ],
     landmarks: { min: 11, max: 15, types: 6 },
     blitRow2x: 4300, // crosses the rampart maze (walls, court floor, cast shadows, sand)
@@ -113,14 +113,14 @@ const STAGES: readonly StageExpect[] = [
   {
     sectorId: 'classic_s9',
     palette: 'assets/palettes/classic_s9.json',
-    subPalettes: ['water', 'ice', 'ground', 'pipeline'],
+    subPalettes: ['water', 'ice', 'ground', 'pipeline', 'snowfx'], // f4: + snowfx (drift crest, cornice, crevasse void)
     landmarkPack: 'assets/sprites/classic_s9-landmarks',
-    hashes: [
-      '2fe0337de051bf2c86ab2e5c4ebb353732859f4975cd86ca1a0e5cb17a0a1db0',
-      '4734b51b623b7501e022fb5f5ca43b68f5e4ba043c0f0925dcb1df8e83054bdb',
-      '729cc319013233efa3d263d6b466d176f04b45d58cee39f1136691943732bc18',
-      '2f782bd12032e0f806a4a6cd3fe31685da1573bf1aa0b570880dd40e5323bf51',
-      'a1caef9067aeb91568dd1692d2a830c7265df70c2e40063baf2b33f567f762b8',
+    hashes: [ // f4: re-pinned
+      'e1e15b02d35ede293e1d26633ffb54baecd05ebed0cccaded6d33add99e184d3',
+      '097ffba58a4bc03d09876ffe4451eec64b531aa997768cb50cb51b2753097c8d',
+      '20712ecb50b79286d5e179dffe2e762d566859bee844ef806ee2d529c53d75a5',
+      '5cddf325dd989f39e9c9817b81d20d6a22898b0bf92f392fded409ec90e9b265',
+      '0dcf5a9b4d6836b363e5fe3f30edf7bb8fc7af3af1d827ac8c341a3faac8e0da',
     ],
     landmarks: { min: 10, max: 16, types: 6 },
     blitRow2x: 2400, // a gorge, rock outcrops and a bunker pad on snow
