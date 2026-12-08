@@ -95,6 +95,8 @@ import { loadV8SpritePacks, v8DirIndex, v8Frame, v8PlayerId, V8_PLAYER, V8_UNIT_
 import { isV8ArtEnabled } from './v8art';
 import { StageTileField } from './terrain/stageTiles/stageTileField'; // t0: generic stage tile kits
 import { stageTileKitPending } from './terrain/stageTiles/registry'; // t0
+import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
+import { PilotS2TileField } from './terrain/pilotS2/pilotS2Field';
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
 import {
   computeSourcesVramBytes,
@@ -3543,8 +3545,10 @@ export class PixiRenderer {
     const rig = this.v8Pack ? V8_UNIT_RIGS[enemyIdStr] : undefined;
     const splitTurret = ENEMY_SPLIT_TURRETS[enemyIdStr] ?? (rig?.turret !== undefined ? { id: rig.turret, offsetY: 0 } : undefined);
     const hasSplitTurret = splitTurret !== undefined && atlas.has(splitTurret.id);
-    const baseX = interpEnemyX(en, alpha) + (ground && !hasSplitTurret ? recoil.x : 0);
-    const baseY = interpEnemyY(en, scrollSpeedFx, alpha) + (ground && !hasSplitTurret ? recoil.y : 0);
+    // b1: v0.8 C1 mini-boss (assets/sprites/c1-boss): its gun recoils in the overlay, so the hull itself does not jolt.
+    const v8C1 = this.v8Pack !== null && enemyIdStr === V8_C1_ENEMY_ID && atlas.has('v8b_c1_turret_d08');
+    const baseX = interpEnemyX(en, alpha) + (ground && !hasSplitTurret && !v8C1 ? recoil.x : 0);
+    const baseY = interpEnemyY(en, scrollSpeedFx, alpha) + (ground && !hasSplitTurret && !v8C1 ? recoil.y : 0);
     const rotation =
       enemyIdStr === 'enemy_heavy_turret'
         ? this.nearestPlayer(world, baseX, baseY)
@@ -3607,6 +3611,9 @@ export class PixiRenderer {
         bow.alpha = 0.92;
       }
     }
+    // b1: v0.8 C1 mini-boss render-only overlay (dust under the hull).
+    const c1Overlay = v8C1 ? this.collectV8C1Overlay(world, en, alpha, baseX, baseY) : null;
+    if (c1Overlay) this.drawV8C1Layer(c1Overlay, 'under', pool, flashPool, atlas, baseX, baseY, en.uid);
     const hull = this.placeDir(pool, atlas, id, baseX, baseY, rotation);
     const s = hull.s;
     id = hull.id;
@@ -3620,6 +3627,11 @@ export class PixiRenderer {
       this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, 1);
     }
     this.overlayFlash(flashPool, id, s, en.uid);
+    // b1: v0.8 C1 mini-boss overlay: treads, damage, turret shadow, then gun, turret and FX.
+    if (c1Overlay) {
+      this.drawV8C1Layer(c1Overlay, 'over', pool, flashPool, atlas, baseX, baseY, en.uid);
+      this.drawV8C1Layer(c1Overlay, 'top', pool, flashPool, atlas, baseX, baseY, en.uid);
+    }
 
     // Split rotating gun turret (tanks & AA emplacement): tracks nearest player & takes barrel recoil independently!
     // Under `?v8art=1` a unit rig may move the ring or add rings (one turret per ring).
@@ -3683,6 +3695,41 @@ export class PixiRenderer {
     this.overlayFlash(flashPool, turret.id, turret.s, en.uid);
     return true;
   }
+
+  // ── b1: v0.8 C1 mini-boss (`enemy_classic_heavy_tank`) render-only overlay (src/render/bossVisualsClassic/c1MiniBoss.ts)
+  private readonly v8C1Out: V8C1Sprite[] = [];
+
+  private collectV8C1Overlay(world: Readonly<WorldState>, en: Readonly<EnemySlot>, alpha: number, x: number, y: number): readonly V8C1Sprite[] {
+    const out = this.v8C1Out;
+    out.length = 0;
+    v8C1Overlay(
+      {
+        uid: en.uid,
+        time: world.tick + alpha,
+        hpFrac: en.maxHpSub > 0 ? en.hpSub / en.maxHpSub : 1,
+        attackTimers: en.attackTimers,
+        aimRotation: this.nearestPlayer(world, x, y) ? faceVelocity(this.aimX - x, this.aimY - y) : null,
+        groundY: y - this.scrollPxScratch,
+      },
+      out,
+    );
+    return out;
+  }
+
+  private drawV8C1Layer(
+    list: readonly V8C1Sprite[], layer: BossOverlayLayer, pool: SpritePool, flashPool: SpritePool, atlas: SpriteAtlas, bx: number, by: number, uid: number,
+  ): void {
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i]!;
+      if (o.layer !== layer || !atlas.has(o.id)) continue;
+      const s = this.place(pool, atlas, o.id, bx + o.x, by + o.y);
+      s.alpha = o.alpha;
+      s.tint = o.tint;
+      if (o.additive) s.blendMode = 'add';
+      if (o.flash) this.overlayFlash(flashPool, o.id, s, uid);
+    }
+  }
+  // ── end b1
 
   private readonly bossOverlayOut: BossOverlaySprite[] = [];
   private readonly bossOverlayState: BossOverlayState = {
@@ -5624,6 +5671,7 @@ export class PixiRenderer {
       for (const en of world.pools.enemies) {
         if (!en.active || en.hpSub <= 0) continue;
         if (enemyDamageTier(en.hpSub, en.maxHpSub) < 2) continue;
+        if (en.enemyId === V8_C1_ENEMY_ID && this.v8Pack && atlas.has('v8b_c1_turret_d08')) continue; // b1: burns in its own overlay
         const ex = interpEnemyX(en, alpha);
         const ey = interpEnemyY(en, scrollSpeedFx, alpha);
         if (ex < -24 || ex > PLAYFIELD_W + 24 || ey < -24 || ey > PLAYFIELD_H + 24) continue;
