@@ -1,0 +1,168 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/stages/classic_s6.mjs (PixelLab v2 + clean; wreck and radar bastion coded)",
+ "image": "landmarks.png",
+ "note": "Decorative Classic Stage 6 set-pieces (not destructible enemies), top-left anchored, hard cast shadow baked (#0b0d1a, alpha 150, 7 px down-right). Map anchors v8_landmark_s6_<type> resolve to v8p_lm_s6_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_s6_watchtower",
+   "x": 2,
+   "y": 2,
+   "w": 38,
+   "h": 40,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "watchtower"
+   ],
+   "rawSource": "k6_lm_ruins_v1/raw_0.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s6_obelisk",
+   "x": 42,
+   "y": 2,
+   "w": 42,
+   "h": 39,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "obelisk"
+   ],
+   "rawSource": "k6_lm_ruins_v1/raw_13.png",
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_s6_bunker_ruin",
+   "x": 86,
+   "y": 2,
+   "w": 42,
+   "h": 39,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "bunker_ruin"
+   ],
+   "rawSource": "k6_lm_ruins_v1/raw_18.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s6_tents",
+   "x": 130,
+   "y": 2,
+   "w": 47,
+   "h": 47,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "tents"
+   ],
+   "rawSource": "k6_lm_camp_v1/raw_15.png",
+   "colors": 7
+  },
+  {
+   "id": "v8p_lm_s6_well",
+   "x": 179,
+   "y": 2,
+   "w": 47,
+   "h": 39,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "well"
+   ],
+   "rawSource": "k6_lm_camp_v1/raw_5.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s6_supply_dump",
+   "x": 2,
+   "y": 51,
+   "w": 45,
+   "h": 39,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "supply_dump"
+   ],
+   "rawSource": "k6_lm_camp_v1/raw_6.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s6_wreck",
+   "x": 49,
+   "y": 51,
+   "w": 50,
+   "h": 44,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "wreck"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s6.mjs",
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_s6_radar_bastion",
+   "x": 101,
+   "y": 51,
+   "w": 39,
+   "h": 37,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s6",
+    "radar_bastion"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s6.mjs",
+   "colors": 15
+  }
+ ]
+}

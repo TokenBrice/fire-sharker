@@ -1,0 +1,79 @@
+{
+ "version": 1,
+ "stage": "classic_s6",
+ "generator": "coded:tools/artgen/stages/classic_s6.mjs (crescent dune stamps)",
+ "palette": "assets/palettes/classic_s6.json",
+ "image": "dunes.png",
+ "pixelScale": 1,
+ "note": "Large-form dune stamps for the map generator: RGBA, opaque pixels paint over the dune sand base (sand_v*, mostly D4), transparent pixels keep the ground. Wind and light from the north-west: lit windward face (D5/D6) up-left, 1 px crest (D7), slip face in shade (D1/D2/D3) down-right. Stamp only on sand; keep stamps >= 8 px from walls and other materials.",
+ "wind": [
+  0.8192,
+  0.5735
+ ],
+ "stamps": [
+  {
+   "id": "dune_barchan_s",
+   "kind": "barchan",
+   "x": 2,
+   "y": 2,
+   "w": 60,
+   "h": 64
+  },
+  {
+   "id": "dune_barchan_m",
+   "kind": "barchan",
+   "x": 64,
+   "y": 2,
+   "w": 71,
+   "h": 75
+  },
+  {
+   "id": "dune_barchan_l",
+   "kind": "barchan",
+   "x": 137,
+   "y": 2,
+   "w": 89,
+   "h": 99
+  },
+  {
+   "id": "dune_barchan_xl",
+   "kind": "barchan",
+   "x": 2,
+   "y": 103,
+   "w": 116,
+   "h": 127
+  },
+  {
+   "id": "dune_ridge_l",
+   "kind": "ridge",
+   "x": 120,
+   "y": 103,
+   "w": 95,
+   "h": 121
+  },
+  {
+   "id": "dune_ridge_m",
+   "kind": "ridge",
+   "x": 2,
+   "y": 232,
+   "w": 68,
+   "h": 103
+  },
+  {
+   "id": "dune_ridge_s",
+   "kind": "ridge",
+   "x": 72,
+   "y": 232,
+   "w": 58,
+   "h": 80
+  },
+  {
+   "id": "dune_ridge_flat",
+   "kind": "ridge",
+   "x": 132,
+   "y": 232,
+   "w": 85,
+   "h": 113
+  }
+ ]
+}
