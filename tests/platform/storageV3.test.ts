@@ -48,6 +48,7 @@ const CUSTOM_SETTINGS: UserSettingsSave = {
   alwaysShowHitbox: true,
   screenShake: 'reduced',
   reducedFlash: true,
+  playerFireOpacity: 0.8,
   colorBlindMode: 'deuteranopia',
   audioAlertBanners: false,
   defaultAutofire: false,

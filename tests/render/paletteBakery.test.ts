@@ -450,11 +450,11 @@ describe('Toaplan Palette Law', () => {
     expect(PLAYER.p1.main).toBe(0xd92b2b);
     expect(PLAYER.p2.main).toBe(0xe89b1c);
     expect(WEAPON.spread).toMatchObject({ dark: 0x15a6cc, bright: 0x6ef2ff });
-    expect(WEAPON.flame).toMatchObject({ outer: 0x1656c8, mid: 0x3088ff, bright: 0x6cb8ff, core: 0xbce4ff, crest: 0xffc933 });
+    expect(WEAPON.flame).toMatchObject({ deep: 0x520b05, outer: 0xc4280c, mid: 0xf25c19, bright: 0xff9a1f, core: 0xffe066, crest: 0xfff4c8 });
     expect(WEAPON.beam).toMatchObject({ edge: 0x0a5a2a, dark: 0x12a850, mid: 0x24eb74, core: 0xb8ffd4, hot: 0xe8fff0 });
     expect(WEAPON.seeker).toMatchObject({ deep: 0x364a08, dark: 0x73a612, bright: 0xb8f024, core: 0xe2ff6b, hot: 0xf7ffd6 });
     expect(WEAPON.flamer).toMatchObject({ crust: 0x520b05, deep: 0x9e240e, outer: 0xc4280c, mid: 0xee4c16, core: 0xff8c1c, hot: 0xffd652, white: 0xfff6d4, ring: 0xf25c19 });
-    // Seeker Volt-Lime H 70-82 deg, Cobalt Shark Torch H 204-224 deg (excluding white hot / gold crest), Flamer Scarlet-Gold H 4-50 deg
+    // Seeker Volt-Lime H 70-82 deg, Flame & Flamer Scarlet-Orange-Gold H 4-52 deg (D10)
     for (const hex of Object.values(WEAPON.seeker)) {
       const { h } = hexToHsv(hex);
       expect(h, `seeker #${hex.toString(16)} H=${h.toFixed(1)}`).toBeGreaterThanOrEqual(70);
@@ -462,8 +462,8 @@ describe('Toaplan Palette Law', () => {
     }
     for (const hex of [WEAPON.flame.deep, WEAPON.flame.outer, WEAPON.flame.mid, WEAPON.flame.bright, WEAPON.flame.core, WEAPON.flame.ring]) {
       const { h } = hexToHsv(hex);
-      expect(h, `flame cobalt #${hex.toString(16)} H=${h.toFixed(1)}`).toBeGreaterThanOrEqual(204);
-      expect(h, `flame cobalt #${hex.toString(16)} H=${h.toFixed(1)}`).toBeLessThanOrEqual(224);
+      expect(h, `flame warm #${hex.toString(16)} H=${h.toFixed(1)}`).toBeGreaterThanOrEqual(4);
+      expect(h, `flame warm #${hex.toString(16)} H=${h.toFixed(1)}`).toBeLessThanOrEqual(52);
     }
     for (const hex of Object.values(WEAPON.flamer)) {
       const { h } = hexToHsv(hex);
@@ -612,17 +612,16 @@ describe('Toaplan Palette Law', () => {
     }
   });
 
-  it('enemy bullets: ≥4 pure-white core, ≥8 magenta, ≥12 dark outline pixels (all shapes + _hc)', () => {
-    expect(bullets.map((b) => b.id).sort()).toEqual(
-      [
-        'bullet_enemy_diamond',
-        'bullet_enemy_diamond_hc',
-        'bullet_enemy_needle',
-        'bullet_enemy_needle_hc',
-        'bullet_enemy_orb',
-        'bullet_enemy_orb_hc',
-      ].sort(),
-    );
+  it('enemy bullets: ≥4 pure-white core, ≥8 magenta, ≥12 dark outline pixels (all 4 shapes × 4 frames + _hc)', () => {
+    const shapes = ['orb', 'med', 'diamond', 'needle'] as const;
+    const expectedBulletIds: string[] = [];
+    for (const shape of shapes) {
+      for (const f of [0, 1, 2, 3] as const) {
+        const suf = f === 0 ? '' : `_${f}`;
+        expectedBulletIds.push(`bullet_enemy_${shape}${suf}`, `bullet_enemy_${shape}_hc${suf}`);
+      }
+    }
+    expect(bullets.map((b) => b.id).sort()).toEqual(expectedBulletIds.sort());
     for (const b of bullets) {
       let white = 0;
       let magenta = 0;
@@ -639,7 +638,7 @@ describe('Toaplan Palette Law', () => {
   });
 
   it('high-contrast bullets carry a 2px outline (strictly more dark border than the base variant)', () => {
-    for (const shape of ['orb', 'diamond', 'needle'] as const) {
+    for (const shape of ['orb', 'med', 'diamond', 'needle'] as const) {
       const count = (id: SpriteId): number => [...pixels(baked.get(id)!)].filter(([r, g, b]) => isDark(r, g, b)).length;
       expect(count(`bullet_enemy_${shape}_hc`)).toBeGreaterThan(count(`bullet_enemy_${shape}`) + 8);
     }
@@ -686,7 +685,7 @@ describe('Toaplan Palette Law', () => {
     }
   });
 
-  it('Shark Plasma Torch plumes have lacy hollow-eddy cutouts (fill 0.38–0.65) across Lv 1–6, alt frames & apex crowns', () => {
+  it('Shark Plasma Torch plumes are solid bodies (fill >= 0.50, zero interior alpha holes) across Lv 1–6, alt frames & apex crowns', () => {
     for (const id of [
       'shot_flame_lv1',
       'shot_flame_lv2',
@@ -711,8 +710,7 @@ describe('Toaplan Palette Law', () => {
     ] as const) {
       const s = baked.get(id)!;
       const fill = [...pixels(s)].length / (s.width * s.height);
-      expect(fill, id).toBeGreaterThanOrEqual(0.38);
-      expect(fill, id).toBeLessThanOrEqual(0.68);
+      expect(fill, id).toBeGreaterThanOrEqual(0.5);
     }
   });
 

@@ -881,6 +881,7 @@ const DEFAULT_SETTINGS: UserSettingsSave = {
   alwaysShowHitbox: false,
   screenShake: 'full',
   reducedFlash: false,
+  playerFireOpacity: 1,
   colorBlindMode: 'off',
   audioAlertBanners: true,
   defaultAutofire: true,
@@ -1010,6 +1011,7 @@ function migrateSettings(raw: unknown): UserSettingsSave {
       ? (raw.screenShake as ScreenShakeMode)
       : DEFAULT_SETTINGS.screenShake,
     reducedFlash: bool(raw.reducedFlash, DEFAULT_SETTINGS.reducedFlash),
+    playerFireOpacity: Math.round(Math.min(1, Math.max(0.5, num(raw.playerFireOpacity, 1))) * 100) / 100,
     colorBlindMode: COLOR_BLIND_MODES.includes(raw.colorBlindMode as ColorBlindMode)
       ? (raw.colorBlindMode as ColorBlindMode)
       : DEFAULT_SETTINGS.colorBlindMode,

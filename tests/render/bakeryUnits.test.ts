@@ -39,6 +39,8 @@ import {
   ATLAS_GUTTER_PX,
   ATLAS_PAGE_H,
   ATLAS_PAGE_W,
+  CORE_EMISSIVE_PAGE_H,
+  CORE_EMISSIVE_PAGE_W,
   EMISSIVE_PAGE_H,
   EMISSIVE_PAGE_W,
   LIVERY_CACHE_MAX_ENTRIES,
@@ -854,7 +856,9 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
       [SILHOUETTE_PAGE_W, SILHOUETTE_PAGE_H],
     ]);
     expect(coreSources.filter((s) => s.label.includes('normal'))).toHaveLength(0);
-    expect(coreSources.filter((s) => s.label.includes('emissive'))).toHaveLength(0);
+    expect(coreSources.filter((s) => s.label.includes('emissive')).map((s) => [s.width, s.height])).toEqual([
+      [CORE_EMISSIVE_PAGE_W, CORE_EMISSIVE_PAGE_H],
+    ]);
 
     expect(sectorSources.filter((s) => s.label.includes('albedo')).map((s) => [s.width, s.height])).toEqual([
       [SECTOR_ATLAS_PAGE_W, SECTOR_ATLAS_PAGE_H],
@@ -889,15 +893,19 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     expect(hybrid.silhouette('wing_pod_lv5')).toBeNull();
     expect(hybrid.silhouette('wing_pod_lv6')).toBeNull();
 
-    // Runtime emissive sheet only packs active runtime emissive entries (boss_s1_core_bay / boss_s1_core_exposed)
+    // Runtime emissive sheets pack boss cores + core weapon cores, muzzles, explosion flashes, coronas & afterburners
     expect(hybrid.entry('boss_s1_core_bay').emissiveTexture).not.toBeNull();
     expect(hybrid.entry('boss_s1_core_exposed').emissiveTexture).not.toBeNull();
+    expect(hybrid.entry('shot_flame_lv6').emissiveTexture).not.toBeNull();
+    expect(hybrid.entry('fx_muzzle_flame_t3').emissiveTexture).not.toBeNull();
+    expect(hybrid.entry('fx_explosion_sm_0').emissiveTexture).not.toBeNull();
+    expect(hybrid.entry('fx_afterburner_1').emissiveTexture).not.toBeNull();
     expect(hybrid.entry('airframe_balanced_p1_b0').emissiveTexture).toBeNull();
 
-    // Sprite/Atlas VRAM <= 10 MB (exact 8.25 MB = 8,650,752 bytes)
-    expect(hybrid.coreVramBytes).toBe(5 * 1024 * 1024);
+    // Sprite/Atlas VRAM <= 10 MB (Core 6.0 MB incl. 1.0 MB emissive + Sector 3.25 MB = 9.25 MB = 9,699,328 bytes)
+    expect(hybrid.coreVramBytes).toBe(6 * 1024 * 1024);
     expect(hybrid.sectorVramBytes).toBe(3_407_872); // 2.0 + 1.0 + 0.25 MB
-    expect(hybrid.atlasVramBytes).toBe(8_650_752);
+    expect(hybrid.atlasVramBytes).toBe(9_699_328);
     expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(10 * 1024 * 1024);
 
     // Unmounting Sector Pack destroys ONLY Sector BufferImageSources, leaving Core 100% live
@@ -1103,8 +1111,8 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
         const pack = bakeSectorPack(sectorId, { includeNormals: false });
         hybrid.mountSectorPack(sectorId, pack);
 
-        // Verify Core + mounted sector pack stays within exact page & <= 10 MB Atlas VRAM budget
-        expect(hybrid.coreVramBytes, `${sectorId} Core VRAM`).toBe(5 * 1024 * 1024);
+        // Verify Core (4 MB albedo + 1 MB sil + 1 MB emissive = 6 MB) + mounted sector pack stays within budget
+        expect(hybrid.coreVramBytes, `${sectorId} Core VRAM`).toBe(6 * 1024 * 1024);
         expect(hybrid.atlasVramBytes, `${sectorId} active Atlas VRAM`).toBeLessThanOrEqual(10 * 1024 * 1024);
 
         const available = new Set<string>([...coreBaked.keys(), ...pack.keys()]);
@@ -1407,7 +1415,7 @@ describe('Wave 2 WT2A — Native 2× Airframes, Enemies, Boss S1 & Shelf-Packed 
     const coreBaked = bakeCoreSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
     try {
-      expect(hybrid.coreVramBytes).toBe(5 * 1024 * 1024);
+      expect(hybrid.coreVramBytes).toBe(6 * 1024 * 1024);
       // Shared S2/S4 palm props live in Core Albedo with 0 silhouette & 0 emissive
       for (const id of ['prop_s2_palm_0', 'prop_s2_palm_1', 'prop_s2_palm_char'] as const) {
         expect(hybrid.has(id), id).toBe(true);

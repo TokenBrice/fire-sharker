@@ -19,6 +19,7 @@ export type SettingKey =
   | 'hitbox'
   | 'shake'
   | 'flash'
+  | 'fireOpacity'
   | 'audioAlerts'
   | 'colorblind';
 
@@ -32,6 +33,7 @@ export const SETTING_ROWS: readonly SettingKey[] = [
   'hitbox',
   'shake',
   'flash',
+  'fireOpacity',
   'audioAlerts',
   'colorblind',
 ];
@@ -54,6 +56,7 @@ const ROW_TESTID: Readonly<Record<SettingKey, string>> = {
   hitbox: 'hitbox',
   shake: 'shake',
   flash: 'flash',
+  fireOpacity: 'fire-opacity',
   audioAlerts: 'audio-alerts',
   colorblind: 'colorblind',
 };
@@ -68,6 +71,7 @@ const ROW_LABEL: Readonly<Record<SettingKey, string>> = {
   hitbox: 'ALWAYS SHOW HITBOX',
   shake: 'SCREEN SHAKE',
   flash: 'REDUCED FLASH',
+  fireOpacity: 'PLAYER FIRE OPACITY',
   audioAlerts: 'AUDIO ALERT BANNERS',
   colorblind: 'COLOR-BLIND',
 };
@@ -89,6 +93,9 @@ const stepList = <T,>(list: readonly T[], cur: T, dir: -1 | 1): T => {
 
 export const stepVolume = (v: number, dir: -1 | 1): number => Math.round(Math.min(1, Math.max(0, v + dir * VOLUME_STEP)) * 10) / 10;
 
+export const stepFireOpacity = (v: number, dir: -1 | 1): number =>
+  Math.round(Math.min(1, Math.max(0.5, v + dir * VOLUME_STEP)) * 10) / 10;
+
 /** ←/→ adjustment for one row (pure). `null` = no change (e.g. volume already at a bound). */
 export function adjustSetting(s: UserSettingsSave, key: SettingKey, dir: -1 | 1): Partial<UserSettingsSave> | null {
   const vk = VOLUME_KEY[key];
@@ -107,6 +114,11 @@ export function adjustSetting(s: UserSettingsSave, key: SettingKey, dir: -1 | 1)
       return { alwaysShowHitbox: !s.alwaysShowHitbox };
     case 'flash':
       return { reducedFlash: !s.reducedFlash };
+    case 'fireOpacity': {
+      const cur = s.playerFireOpacity ?? 1;
+      const next = stepFireOpacity(cur, dir);
+      return next === cur ? null : { playerFireOpacity: next };
+    }
     case 'audioAlerts':
       return { audioAlertBanners: !s.audioAlertBanners };
     case 'shake':
@@ -122,6 +134,10 @@ export function adjustSetting(s: UserSettingsSave, key: SettingKey, dir: -1 | 1)
 export function activateSetting(s: UserSettingsSave, key: SettingKey): Partial<UserSettingsSave> | null {
   const vk = VOLUME_KEY[key];
   if (vk !== undefined) return { [vk]: s[vk] >= 1 ? 0 : stepVolume(s[vk], 1) };
+  if (key === 'fireOpacity') {
+    const cur = s.playerFireOpacity ?? 1;
+    return { playerFireOpacity: cur >= 1 ? 0.5 : stepFireOpacity(cur, 1) };
+  }
   return adjustSetting(s, key, 1);
 }
 
@@ -142,6 +158,10 @@ function rowValue(s: UserSettingsSave, key: SettingKey): { readonly text: string
       return { text: s.alwaysShowHitbox ? 'ON' : 'OFF', on: s.alwaysShowHitbox };
     case 'flash':
       return { text: s.reducedFlash ? 'ON' : 'OFF', on: s.reducedFlash };
+    case 'fireOpacity': {
+      const pct = Math.round((s.playerFireOpacity ?? 1) * 100);
+      return { text: `${pct}%`, on: true, pct };
+    }
     case 'audioAlerts':
       return { text: s.audioAlertBanners ? 'ON' : 'OFF', on: s.audioAlertBanners };
     case 'shake':
@@ -182,6 +202,7 @@ export function SettingsPanel(p: SettingsPanelProps) {
         const nav = p.nav(row);
         const v = rowValue(s, key);
         const isVolume = VOLUME_KEY[key] !== undefined;
+        const isSlider = isVolume || key === 'fireOpacity';
         const isToggle = key === 'sound' || key === 'hitbox' || key === 'flash' || key === 'audioAlerts';
         const head = row === 0 ? 'AUDIO' : row === 4 ? 'DISPLAY & ACCESSIBILITY' : null;
         return (
@@ -198,14 +219,14 @@ export function SettingsPanel(p: SettingsPanelProps) {
               data-testid={`${p.idPrefix}-${ROW_TESTID[key]}`}
               data-setting={key}
               className={cx('fs-setting-row', isVolume && 'is-volume', v.on && 'is-on', isVolume && s.muted && 'is-muted')}
-              role={isVolume ? 'slider' : isToggle ? 'switch' : 'button'}
+              role={isSlider ? 'slider' : isToggle ? 'switch' : 'button'}
               aria-label={ROW_LABEL[key]}
               title={ROW_TITLE[key]}
               aria-checked={isToggle ? v.on : undefined}
-              aria-valuemin={isVolume ? 0 : undefined}
-              aria-valuemax={isVolume ? 100 : undefined}
-              aria-valuenow={isVolume ? v.pct : undefined}
-              aria-valuetext={isVolume ? v.text : undefined}
+              aria-valuemin={isSlider ? (key === 'fireOpacity' ? 50 : 0) : undefined}
+              aria-valuemax={isSlider ? 100 : undefined}
+              aria-valuenow={isSlider ? v.pct : undefined}
+              aria-valuetext={isSlider ? v.text : undefined}
               onClick={() => applySetting(p.actions, activateSetting(s, key))}
             >
               <span className="fs-setting-label">

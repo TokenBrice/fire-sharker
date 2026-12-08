@@ -1612,12 +1612,15 @@ function paintRescueBeacon2x(px: Px2x, pulse: 0 | 1): void {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// L6 — Sovereign UNLIT 2× Enemy Bullets (exact 6 IDs, NO normalRgba, NO emissiveRgba)
+// L6 — Sovereign UNLIT 2× Enemy Bullets (4-frame strobe + crisp 1-logical-px dark rim, NO normalRgba, NO emissiveRgba)
 // ─────────────────────────────────────────────────────────────────────────────
 
-type BulletShape = 'orb' | 'diamond' | 'needle';
+type BulletShape = 'orb' | 'med' | 'diamond' | 'needle';
+type BulletAnimFrame = 0 | 1 | 2 | 3;
 
-function paintEnemyBullet2x(px: Px2x, shape: BulletShape, outlinePx: 2 | 4): void {
+const BULLET_CORE_STROBE: readonly [number, number, number, number] = [1.0, 1.14, 1.24, 1.1];
+
+function paintEnemyBullet2x(px: Px2x, shape: BulletShape, outlinePx: 2 | 4, frame: BulletAnimFrame = 0): void {
   const cx = px.w * 0.5;
   const cy = px.h * 0.5;
   const rx = cx - outlinePx;
@@ -1626,13 +1629,15 @@ function paintEnemyBullet2x(px: Px2x, shape: BulletShape, outlinePx: 2 | 4): voi
   const evalDist = (x: number, y: number): number => {
     const dx = Math.abs(x + 0.5 - cx) / rx;
     const dy = Math.abs(y + 0.5 - cy) / ry;
-    if (shape === 'orb') return Math.hypot(dx, dy);
+    if (shape === 'orb' || shape === 'med') return Math.hypot(dx, dy);
     if (shape === 'diamond') return dx + dy;
     return dx + dy * dy; // tapered needle lens
   };
 
-  // Pure-white core threshold tuned so every shape has >= 16 pure-white px and >= 32 magenta px
-  const coreThresh = shape === 'orb' ? 0.44 : shape === 'diamond' ? 0.48 : 0.48;
+  // Pure-white core strobe (frame 0 = balanced reduced-flash static fallback)
+  const baseCore = shape === 'orb' ? 0.44 : shape === 'med' ? 0.42 : 0.48;
+  const coreThresh = baseCore * BULLET_CORE_STROBE[frame];
+  const petalPhase = frame * (Math.PI / 4);
 
   for (let y = 0; y < px.h; y++) {
     for (let x = 0; x < px.w; x++) {
@@ -1640,17 +1645,24 @@ function paintEnemyBullet2x(px: Px2x, shape: BulletShape, outlinePx: 2 | 4): voi
       if (d > 1.02) continue;
       if (d <= coreThresh) {
         px.set(x, y, ENEMY_BULLET.core, 255);
-      } else if (d <= 0.78) {
-        px.set(x, y, ENEMY_BULLET.body, 255);
       } else {
-        px.set(x, y, ENEMY_BULLET.outerGlow, 255);
+        let bodyCutoff: number;
+        if (shape === 'needle') {
+          const wave = Math.sin(((y + 0.5) / px.h) * Math.PI * 2 - frame * (Math.PI / 2));
+          bodyCutoff = 0.74 + wave * 0.14;
+        } else {
+          const ang = Math.atan2(y + 0.5 - cy, x + 0.5 - cx);
+          const petal = Math.cos(ang * 4 - petalPhase);
+          bodyCutoff = (shape === 'med' ? 0.72 : 0.76) + petal * (shape === 'med' ? 0.14 : 0.11);
+        }
+        px.set(x, y, d <= bodyCutoff ? ENEMY_BULLET.body : ENEMY_BULLET.outerGlow, 255);
       }
     }
   }
 
-  // Crisp 2 px (base) or 4 px (_hc) `#160520` sovereign dark outline
+  // Crisp 1-logical-pixel (2 native px, base) or 2-logical-pixel (4 native px, _hc) `#160520` solid dark rim
   for (let pass = 0; pass < outlinePx; pass++) {
-    px.outline(ENEMY_BULLET.outline, 1, pass > 0 || shape === 'orb');
+    px.outline(ENEMY_BULLET.outline, 1, true);
   }
 }
 
@@ -1822,14 +1834,21 @@ export function bakeTerrainAndFxSprites2x(globalOpts?: BakeOptions): Map<string,
   bake(out, 'rescue_beacon_0', 32, 32, 'L5_ExplosionsPickups', (px) => paintRescueBeacon2x(px, 0), undefined, globalOpts);
   bake(out, 'rescue_beacon_1', 32, 32, 'L5_ExplosionsPickups', (px) => paintRescueBeacon2x(px, 1), undefined, globalOpts);
 
-  // L6 — Sovereign UNLIT 2× Enemy Bullets (exact 6 canonical IDs, NO normalRgba / emissiveRgba)
+  // L6 — Sovereign UNLIT 2× Enemy Bullets (4-frame core strobe + rotating rim petals + crisp 1-logical-px dark rim, NO normalRgba / emissiveRgba)
   const unlit = { includeNormals: false } as const;
-  bake(out, 'bullet_enemy_orb', 16, 16, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'orb', 2), unlit, globalOpts);
-  bake(out, 'bullet_enemy_orb_hc', 20, 20, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'orb', 4), unlit, globalOpts);
-  bake(out, 'bullet_enemy_diamond', 20, 20, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'diamond', 2), unlit, globalOpts);
-  bake(out, 'bullet_enemy_diamond_hc', 24, 24, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'diamond', 4), unlit, globalOpts);
-  bake(out, 'bullet_enemy_needle', 12, 24, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'needle', 2), unlit, globalOpts);
-  bake(out, 'bullet_enemy_needle_hc', 16, 28, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, 'needle', 4), unlit, globalOpts);
+  const bulletSpecs: readonly (readonly [BulletShape, number, number, number, number])[] = [
+    ['orb', 16, 16, 20, 20],
+    ['med', 20, 20, 24, 24],
+    ['diamond', 20, 20, 24, 24],
+    ['needle', 12, 24, 16, 28],
+  ];
+  for (const [shape, w, h, hcW, hcH] of bulletSpecs) {
+    for (const f of [0, 1, 2, 3] as const) {
+      const suffix = f === 0 ? '' : `_${f}`;
+      bake(out, `bullet_enemy_${shape}${suffix}`, w, h, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, shape, 2, f), unlit, globalOpts);
+      bake(out, `bullet_enemy_${shape}_hc${suffix}`, hcW, hcH, 'L6_EnemyBullets', (px) => paintEnemyBullet2x(px, shape, 4, f), unlit, globalOpts);
+    }
+  }
 
   // L7 / L8 — 2× Hitboxes & In-World HUD
   bake(out, 'hitbox_p1', 12, 12, 'L7_PlayerHitboxes', (px) => paintHitbox2x(px, PLAYER.p1.main, HUD.hitboxP1Rim), unlit, globalOpts);

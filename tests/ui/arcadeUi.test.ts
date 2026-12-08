@@ -70,7 +70,7 @@ import { WEAPONS } from '@content/weapons';
 import { HangarScreen } from '@ui/hangar/HangarScreen';
 import { statSegments } from '@ui/viz/StatBar';
 import { costShortfall } from '@ui/viz/CostTag';
-import { SETTING_ROWS, activateSetting, adjustSetting, stepVolume } from '@ui/settings/SettingsPanel';
+import { SETTING_ROWS, activateSetting, adjustSetting, stepFireOpacity, stepVolume } from '@ui/settings/SettingsPanel';
 import { promptGlyphs } from '@ui/kit';
 import {
   CombatFrame,
@@ -777,10 +777,16 @@ describe('viz + settings helpers', () => {
     expect(statSegments(9, null, 5)).toEqual(['on', 'on', 'on', 'on', 'on']);
   });
 
-  it('settings: 11 rows with audioAlerts, graphics/scaling cycles, bounded volume adjust, and confirm wrap', () => {
+  it('settings: 12 rows with fireOpacity, audioAlerts, graphics/scaling cycles, bounded volume adjust, and confirm wrap', () => {
     const s = makeHudSnapshot().saveV3.settings;
-    expect(SETTING_ROWS).toHaveLength(11);
-    expect(SETTING_ROWS).toEqual(['sound', 'master', 'music', 'sfx', 'graphics', 'scaling', 'hitbox', 'shake', 'flash', 'audioAlerts', 'colorblind']);
+    expect(SETTING_ROWS).toHaveLength(12);
+    expect(SETTING_ROWS).toEqual(['sound', 'master', 'music', 'sfx', 'graphics', 'scaling', 'hitbox', 'shake', 'flash', 'fireOpacity', 'audioAlerts', 'colorblind']);
+    expect(adjustSetting({ ...s, playerFireOpacity: 1 }, 'fireOpacity', 1)).toBeNull();
+    expect(adjustSetting({ ...s, playerFireOpacity: 0.5 }, 'fireOpacity', -1)).toBeNull();
+    expect(adjustSetting({ ...s, playerFireOpacity: 1 }, 'fireOpacity', -1)).toEqual({ playerFireOpacity: 0.9 });
+    expect(activateSetting({ ...s, playerFireOpacity: 1 }, 'fireOpacity')).toEqual({ playerFireOpacity: 0.5 });
+    expect(stepFireOpacity(0.4, -1)).toBe(0.5);
+    expect(stepFireOpacity(1.1, 1)).toBe(1);
     expect(adjustSetting({ ...s, audioAlertBanners: false }, 'audioAlerts', 1)).toEqual({ audioAlertBanners: true });
     expect(activateSetting({ ...s, audioAlertBanners: true }, 'audioAlerts')).toEqual({ audioAlertBanners: false });
     expect(adjustSetting({ ...s, masterVolume: 1 }, 'master', 1)).toBeNull();

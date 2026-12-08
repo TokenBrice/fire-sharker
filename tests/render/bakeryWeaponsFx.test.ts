@@ -57,7 +57,6 @@ import {
   MAX_ARC_BOLTS_PER_PILOT,
   MUZZLE_NOSE_DY,
   PLAYER_FIRE_MAX_COVERAGE_RENDER_PX,
-  RENDER_AREA_PX,
   VfxSystem,
   appendArcBoltSamples,
   appendMuzzleSamples,
@@ -497,13 +496,39 @@ describe('Wave 2 (WT2B) — Manifest, 2× dimensions & determinism', () => {
       pickup_blueprint: [24, 24],
       rescue_beacon_0: [32, 32],
       rescue_beacon_1: [32, 32],
-      // L6 Sovereign Bullets
+      // L6 Sovereign Bullets (4 shapes × base/_hc × 4 frames)
       bullet_enemy_orb: [16, 16],
+      bullet_enemy_orb_1: [16, 16],
+      bullet_enemy_orb_2: [16, 16],
+      bullet_enemy_orb_3: [16, 16],
       bullet_enemy_orb_hc: [20, 20],
+      bullet_enemy_orb_hc_1: [20, 20],
+      bullet_enemy_orb_hc_2: [20, 20],
+      bullet_enemy_orb_hc_3: [20, 20],
+      bullet_enemy_med: [20, 20],
+      bullet_enemy_med_1: [20, 20],
+      bullet_enemy_med_2: [20, 20],
+      bullet_enemy_med_3: [20, 20],
+      bullet_enemy_med_hc: [24, 24],
+      bullet_enemy_med_hc_1: [24, 24],
+      bullet_enemy_med_hc_2: [24, 24],
+      bullet_enemy_med_hc_3: [24, 24],
       bullet_enemy_diamond: [20, 20],
+      bullet_enemy_diamond_1: [20, 20],
+      bullet_enemy_diamond_2: [20, 20],
+      bullet_enemy_diamond_3: [20, 20],
       bullet_enemy_diamond_hc: [24, 24],
+      bullet_enemy_diamond_hc_1: [24, 24],
+      bullet_enemy_diamond_hc_2: [24, 24],
+      bullet_enemy_diamond_hc_3: [24, 24],
       bullet_enemy_needle: [12, 24],
+      bullet_enemy_needle_1: [12, 24],
+      bullet_enemy_needle_2: [12, 24],
+      bullet_enemy_needle_3: [12, 24],
       bullet_enemy_needle_hc: [16, 28],
+      bullet_enemy_needle_hc_1: [16, 28],
+      bullet_enemy_needle_hc_2: [16, 28],
+      bullet_enemy_needle_hc_3: [16, 28],
       // L7 / L8 Hitboxes & HUD
       hitbox_p1: [12, 12],
       hitbox_p2: [12, 12],
@@ -621,7 +646,7 @@ describe('Wave 2 (WT2B) — Toaplan Palette Law (Raw + All 4 CVD/HC Matrices)', 
 });
 
 describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Coverage Gate', () => {
-  it('Shark Plasma Torch plumes use lacy hollow-eddy cutouts ([0.38, 0.68]) and grow monotonically Lv 1 → 6 inside <= 40×48', () => {
+  it('Shark Plasma Torch plumes are solid (zero interior alpha=0 holes) and grow monotonically Lv 1 → 6 inside <= 40×48', () => {
     const allFlames = [
       'shot_flame_lv1',
       'shot_flame_lv2',
@@ -644,13 +669,47 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
       'shot_flame_tip_hi_0',
       'shot_flame_tip_hi_1',
     ];
+    const hasInteriorHole = (s: BakedSprite2x): boolean => {
+      const { width: w, height: h, rgba } = s;
+      const visited = new Uint8Array(w * h);
+      const q = new Int32Array(w * h);
+      let head = 0;
+      let tail = 0;
+      const push = (idx: number): void => {
+        if (visited[idx] === 0 && (rgba[idx * 4 + 3] ?? 0) === 0) {
+          visited[idx] = 1;
+          q[tail++] = idx;
+        }
+      };
+      for (let x = 0; x < w; x++) {
+        push(x);
+        push((h - 1) * w + x);
+      }
+      for (let y = 1; y < h - 1; y++) {
+        push(y * w);
+        push(y * w + (w - 1));
+      }
+      while (head < tail) {
+        const cur = q[head++]!;
+        const cx = cur % w;
+        const cy = (cur - cx) / w;
+        if (cx > 0) push(cur - 1);
+        if (cx + 1 < w) push(cur + 1);
+        if (cy > 0) push(cur - w);
+        if (cy + 1 < h) push(cur + w);
+      }
+      for (let i = 0; i < w * h; i++) {
+        if ((rgba[i * 4 + 3] ?? 0) === 0 && visited[i] === 0) return true;
+      }
+      return false;
+    };
     for (const id of allFlames) {
       const s = weaponSprites.get(id)!;
       expect(s.width, id).toBeLessThanOrEqual(40);
       expect(s.height, id).toBeLessThanOrEqual(48);
       const fill = opaqueCount(s) / (s.width * s.height);
-      expect(fill, `${id} fill=${fill.toFixed(4)}`).toBeGreaterThanOrEqual(0.38);
-      expect(fill, `${id} fill=${fill.toFixed(4)}`).toBeLessThanOrEqual(0.68);
+      expect(fill, `${id} fill=${fill.toFixed(4)}`).toBeGreaterThanOrEqual(0.5);
+      expect(hasInteriorHole(s), `${id} interior alpha=0 hole`).toBe(false);
     }
 
     // Strict Lv 1 → 6 monotonic opaque pixel growth (normal & backdraft)
@@ -747,12 +806,12 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     }
   });
 
-  it('Emerald Prism Beam hollow-rail super-cannon keeps true alpha=0 channels Lv 3–6, rail period-24 tiling, and >= 90% continuity', () => {
-    // Lv 3..6 hollow-rail beams carry true alpha=0 channels between core spine and outer containment rails
+  it('Emerald Prism Beam super-cannon is solid (zero alpha=0 hollow channels Lv 3–6), keeps rail period-24 tiling, and >= 90% continuity', () => {
+    // Lv 3..6 solid prism beams fill the full containment channel (zero alpha=0 hollow gaps)
     for (const id of ['shot_beam_lv3', 'shot_beam_lv4', 'shot_beam_lv5', 'shot_beam_lv6', 'shot_beam_lv6_alt', 'shot_beam_overpierce'] as const) {
       const s = weaponSprites.get(id)!;
       const transparent = s.width * s.height - opaqueCount(s);
-      expect(transparent, `${id} has true alpha=0 hollow channels`).toBeGreaterThan(40);
+      expect(transparent, `${id} must have 0 hollow channel alpha=0 pixels`).toBe(0);
     }
     // Legacy railbeam retains exact height 92 and period-24 seamless tiling across 72 px pitch
     const rail = weaponSprites.get('shot_beam_rail')!;
@@ -801,7 +860,7 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     }
   });
 
-  it('ALL 3 weapons at 2P Lv 4 stay strictly <= 35% (136,080 render px): Flame < 25% (< 97,200), Beam < 28%', () => {
+  it('ALL 3 weapons at 2P Lv 4 stay strictly <= 50% (194,400 render px opaque core)', () => {
     const worstRenderPx = (weaponId: WeaponId, evolutionId: EvolutionId | null): number => {
       const sim = createFireSim(0x35);
       const cooldown = [0, 0];
@@ -824,11 +883,9 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     const beamPx = worstRenderPx('wpn_beam', null);
 
     expect(spreadPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_RENDER_PX);
-    expect(flamePx).toBeLessThan(97_200);
-    expect(flamePx / RENDER_AREA_PX).toBeLessThan(0.25);
-    expect(backdraftPx).toBeLessThan(97_200);
-    expect(backdraftPx / RENDER_AREA_PX).toBeLessThan(0.25);
-    expect(beamPx / RENDER_AREA_PX).toBeLessThan(0.28);
+    expect(flamePx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_RENDER_PX);
+    expect(backdraftPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_RENDER_PX);
+    expect(beamPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_RENDER_PX);
 
     // Beam Lv 1 → 4 monotonic opaque pixel growth & distinct animation frames
     for (let i = 1; i < 4; i++) {
@@ -858,7 +915,7 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     ).toBe(false);
   });
 
-  it('1× scaled L4 coverage enforces exact native 540×720 budget (136,080 passes, 136,082 fails, 5 native px -> coveredPx === 2)', () => {
+  it('1× scaled L4 coverage enforces exact native 540×720 50% budget (194,400 passes, 194,402 fails, 5 native px -> coveredPx === 2)', () => {
     const make1x = (id: SpriteId, w: number, h: number, litCoords: readonly (readonly [number, number])[]): RawBakedSprite => {
       const rgba = new Uint8ClampedArray(w * h * 4);
       for (const [x, y] of litCoords) {
@@ -891,30 +948,26 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
       maxBottom: null,
     });
 
-    // 1. Exact 136,080 native render px (270×126 = 34,020 logical px × 4) passes with withinBudget: true
+    // 1. Exact 194,400 native render px (270×180 = 48,600 logical px × 4) passes with withinBudget: true
     const passMap = new Map<SpriteId, RawBakedSprite>([
-      ['shot_flame_lv4', make1xRect('shot_flame_lv4', PLAYFIELD_W, 126, 34_020)],
+      ['shot_flame_lv4', make1xRect('shot_flame_lv4', PLAYFIELD_W, 180, 48_600)],
     ]);
     const cPass = measurePlayerVfxCoverage([makeSample('shot_flame_lv4', 0, 0)], passMap);
-    expect(cPass.coveredRenderPx).toBe(136_080);
-    expect(cPass.coveredPx).toBe(34_020);
+    expect(cPass.coveredRenderPx).toBe(194_400);
+    expect(cPass.coveredPx).toBe(48_600);
     expect(cPass.withinBudget).toBe(true);
 
-    // 2. 1× scaled shot reaching 136,082 native render px MUST fail (withinBudget: false)!
-    //    Base: 34,019 logical px = 136,076 native px.
-    //    Scaled 3×1 1× sprite with scaleX = 4/3 (logical w=4, native w=8) and texel (0,0) lit:
-    //    on 270×360 logical mask it hits 1 px (old shortcut: 34,019 + 1 = 34,020 -> FALSE PASS!),
-    //    while on native 540×720 it hits 3×2 = 6 native px (136,076 + 6 = 136,082 -> FAIL!).
+    // 2. 1× scaled shot reaching 194,402 native render px MUST fail (withinBudget: false)!
     const failMap = new Map<SpriteId, RawBakedSprite>([
-      ['shot_flame_lv4', make1xRect('shot_flame_lv4', PLAYFIELD_W, 126, 34_019)],
+      ['shot_flame_lv4', make1xRect('shot_flame_lv4', PLAYFIELD_W, 180, 48_599)],
       ['shot_flame_lv1', make1x('shot_flame_lv1', 3, 1, [[0, 0]])],
     ]);
     const cFail = measurePlayerVfxCoverage(
       [makeSample('shot_flame_lv4', 0, 0), makeSample('shot_flame_lv1', 0, 200, 4 / 3, 1)],
       failMap,
     );
-    expect(cFail.coveredRenderPx).toBe(136_082);
-    expect(cFail.coveredPx).toBe(34_021);
+    expect(cFail.coveredRenderPx).toBe(194_402);
+    expect(cFail.coveredPx).toBe(48_601);
     expect(cFail.withinBudget).toBe(false);
 
     // 3. 5 native render px from a scaled 1× sprite yields coveredPx === Math.ceil(5 / 4) === 2
@@ -937,7 +990,7 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     expect(cFive.withinBudget).toBe(true);
   });
 
-  it('Shark Plasma Torch Lv 4–6 blaze Oxy-Cobalt + solar-gold crest, Backdraft carries blazing gold rim, Flamer blazes scarlet-orange-gold, and Beam Lv 6 keeps 20px hollow-rail core', () => {
+  it('Shark Plasma Torch Lv 4–6 blaze white-hot gold/orange (D10), Backdraft carries gold rim, Flamer blazes scarlet-orange-white, and Beam Lv 6 keeps 20px solid core', () => {
     const FL = WEAPON.flame;
     const BD = WEAPON.backdraft;
     const FM = WEAPON.flamer;
@@ -945,43 +998,46 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     for (const fid of ['shot_flame_lv4', 'shot_flame_lv5', 'shot_flame_lv6'] as const) {
       const flame = weaponSprites.get(fid)!;
       let body = 0;
+      let warm = 0;
+      let whiteHot = 0;
       let cobalt = 0;
-      let goldCrest = 0;
       for (const [r, g, b] of opaquePixels(flame)) {
         const hex = (r << 16) | (g << 8) | b;
-        if (hex === FL.crest || hex === BD.core) goldCrest++;
+        if (hex === FL.cobalt || hex === FL.cobaltHi) cobalt++;
+        if (hex === FL.hot || hex === FL.crest || hex === BD.core) whiteHot++;
         if (hex === FL.deep) continue;
         body++;
-        if (hex === FL.outer || hex === FL.mid || hex === FL.bright || hex === FL.core) cobalt++;
+        if (hex === FL.outer || hex === FL.mid || hex === FL.bright || hex === FL.core || hex === FL.hot) warm++;
       }
-      expect(cobalt / body, `${fid} oxy-cobalt body`).toBeGreaterThanOrEqual(0.55);
-      expect(goldCrest, `${fid} solar-gold leading sear crest`).toBeGreaterThan(0);
+      expect(warm / body, `${fid} warm crimson-gold-white body`).toBeGreaterThanOrEqual(0.8);
+      expect(whiteHot, `${fid} white-hot core/crest`).toBeGreaterThan(20);
+      expect(cobalt, `${fid} zero cold cobalt pixels`).toBe(0);
     }
 
     const backdraft6 = weaponSprites.get('shot_flame_backdraft_lv6')!;
     let bdGoldRim = 0;
-    let bdCobalt = 0;
+    let bdWarm = 0;
     for (const [r, g, b] of opaquePixels(backdraft6)) {
       const hex = (r << 16) | (g << 8) | b;
       if (hex === BD.rim || hex === BD.rimDark || hex === BD.core) bdGoldRim++;
-      if (hex === FL.outer || hex === FL.mid || hex === FL.bright || hex === FL.core) bdCobalt++;
+      if (hex === FL.outer || hex === FL.mid || hex === FL.bright || hex === FL.core || hex === FL.hot) bdWarm++;
     }
     expect(bdGoldRim, 'backdraft6 solar-gold rim').toBeGreaterThan(20);
-    expect(bdCobalt, 'backdraft6 cobalt core').toBeGreaterThan(20);
+    expect(bdWarm, 'backdraft6 warm flame core').toBeGreaterThan(20);
 
-    // 1989 Fire Shark Flamer ribbons blaze scarlet-orange-gold with 0 cobalt pixels
+    // 1989 Fire Shark Flamer ribbons blaze scarlet-orange-gold-white with 0 cobalt pixels
     const flamerMax = weaponSprites.get('shot_flamer_max_0')!;
     let fmWarm = 0;
     let fmCobalt = 0;
     for (const [r, g, b] of opaquePixels(flamerMax)) {
       const hex = (r << 16) | (g << 8) | b;
       if (hex === FM.outer || hex === FM.mid || hex === FM.core || hex === FM.hot) fmWarm++;
-      if (hex === FL.mid || hex === FL.outer) fmCobalt++;
+      if (hex === FL.cobalt || hex === FL.cobaltHi) fmCobalt++;
     }
     expect(fmWarm, 'shot_flamer_max_0 warm scarlet-gold').toBeGreaterThan(100);
     expect(fmCobalt, 'shot_flamer_max_0 zero cobalt').toBe(0);
 
-    // Emerald Prism Beam Lv 6: 20 px logical hollow-rail core (40 native) + 2×5 inner + 2×4 outer = 38 px <= 38 px
+    // Emerald Prism Beam Lv 6: 20 px logical solid core (40 native) + 2×5 inner + 2×4 outer = 38 px <= 38 px
     const beam6 = weaponSprites.get('shot_beam_lv6')!;
     const wingHi = weaponSprites.get('shot_beam_wing_hi')!;
     const wing = weaponSprites.get('shot_beam_wing')!;
@@ -999,7 +1055,7 @@ describe('Wave 2 (WT2B) — Weapon Trinity Geometry, Fill Ratios & 2P Lv 4 Cover
     expect(beam6.width / 2 + 2 * (wingHi.width / 2) + 2 * (wing.width / 2)).toBeLessThanOrEqual(38);
   });
 
-  it('v0.5 worst-case static 2P Lv 6 coverage stays strictly <= 35% (136,080 render px) across ALL 5 weapons (5-lane Hollow Beam, 17-fan Spread, 9-nozzle Cobalt Torch, 16-missile Seeker, 6-stream Flamer + crowns + bulbs)', () => {
+  it('v0.8 worst-case static 2P Lv 6 opaque-core coverage stays strictly <= 50% (194,400 render px) across ALL 5 weapons', () => {
     const test2pLv6 = (samples: PlayerShotRenderSample[], label: string): number => {
       const cov = measurePlayerVfxCoverage(samples, bakedWeaponsAsMap);
       expect(cov.withinBudget, `${label} cov=${(cov.coverageRatio * 100).toFixed(2)}%`).toBe(true);
@@ -1280,15 +1336,16 @@ describe('Wave 2 (WT2B) — Craft Anti-Flatness, Sovereign L6 Bullets & Exact Hi
     }
   });
 
-  it('sovereign L6 bullets: exact 6 IDs, UNLIT, white >= 16, magenta >= 32, dark >= 36, _hc dark > base + 32', () => {
-    expect(bulletSprites.map((b) => b.id).sort()).toEqual([
-      'bullet_enemy_diamond',
-      'bullet_enemy_diamond_hc',
-      'bullet_enemy_needle',
-      'bullet_enemy_needle_hc',
-      'bullet_enemy_orb',
-      'bullet_enemy_orb_hc',
-    ]);
+  it('sovereign L6 bullets: 4 shapes × 4 frames (+ _hc), UNLIT, crisp dark rim, white >= 16, magenta >= 32, dark >= 36, _hc dark > base + 32', () => {
+    const shapes = ['orb', 'med', 'diamond', 'needle'] as const;
+    const expectedIds: string[] = [];
+    for (const shape of shapes) {
+      for (const f of [0, 1, 2, 3] as const) {
+        const suf = f === 0 ? '' : `_${f}`;
+        expectedIds.push(`bullet_enemy_${shape}${suf}`, `bullet_enemy_${shape}_hc${suf}`);
+      }
+    }
+    expect(bulletSprites.map((b) => b.id).sort()).toEqual(expectedIds.sort());
 
     const darkCounts = new Map<string, number>();
     for (const b of bulletSprites) {
@@ -1310,10 +1367,17 @@ describe('Wave 2 (WT2B) — Craft Anti-Flatness, Sovereign L6 Bullets & Exact Hi
       darkCounts.set(b.id, dark);
     }
 
-    for (const shape of ['orb', 'diamond', 'needle'] as const) {
+    for (const shape of shapes) {
       const baseDark = darkCounts.get(`bullet_enemy_${shape}`)!;
       const hcDark = darkCounts.get(`bullet_enemy_${shape}_hc`)!;
       expect(hcDark, `${shape} _hc dark delta`).toBeGreaterThan(baseDark + 32);
+      // All 4 animation frames are pixel-distinct
+      const frames = [0, 1, 2, 3].map((f) => Buffer.from(terrainFxSprites.get(`bullet_enemy_${shape}${f === 0 ? '' : `_${f}`}`)!.rgba));
+      for (let i = 0; i < 4; i++) {
+        for (let j = i + 1; j < 4; j++) {
+          expect(frames[i]!.equals(frames[j]!), `${shape} frame ${i} vs ${j}`).toBe(false);
+        }
+      }
     }
   });
 

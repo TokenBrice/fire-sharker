@@ -41,11 +41,15 @@ export const RENDER_LAYERS = [
 ] as const;
 export type RenderLayerId = (typeof RENDER_LAYERS)[number];
 
-/** Group-composited player-fire alpha (never per-sprite stacking). */
-export const PLAYER_FIRE_GROUP_ALPHA = { solo: 0.7, coop2p: 0.4 } as const;
-/** Max player-VFX playfield coverage: 35% of 270×360 = 34,020 px. */
-export const PLAYER_FIRE_MAX_COVERAGE = 0.35;
+/** Group-composited player-fire alpha (never per-sprite stacking), multiplied by user `playerFireOpacity`. */
+export const PLAYER_FIRE_GROUP_ALPHA = { solo: 1.0, coop2p: 0.85 } as const;
+/** User-configurable player-fire opacity multiplier range (50–100%, default 100%). */
+export const PLAYER_FIRE_OPACITY_RANGE = { min: 0.5, max: 1.0, default: 1.0 } as const;
+/** Max player-VFX playfield coverage: 50% of 270×360 = 48,600 px, measured on opaque core pixels only. */
+export const PLAYER_FIRE_MAX_COVERAGE = 0.5;
 export const PLAYER_FIRE_MAX_COVERAGE_PX = Math.floor(PLAYFIELD_W * PLAYFIELD_H * PLAYER_FIRE_MAX_COVERAGE);
+/** Minimum alpha (0–255) for a pixel to count as part of the opaque weapon core in coverage measurement. */
+export const PLAYER_FIRE_CORE_MIN_ALPHA = 224;
 /** Napalm scorch decals on L1 never exceed 40% alpha. */
 export const NAPALM_MAX_ALPHA = 0.4;
 
@@ -356,31 +360,31 @@ export const WEAPON = {
   /** Cyan Storm Fan; `deep` is the heavy-tier chevron outline. */
   spread: { deep: 0x0b5a73, dark: 0x15a6cc, bright: 0x6ef2ff, core: 0xe4fdff },
   /**
-   * Shark Plasma Torch (v0.5): Oxy-Cobalt Blue-Hot Plasma Torch (H 208°–220°, 5-path CVD-safe)
-   * with `#ffc933` solar-gold sear crest for high-tier leading licks.
+   * Shark Plasma Torch (v0.8 D10): White-hot gold/orange ramp (crimson → orange → yellow → white core,
+   * 5-path CVD & High-Contrast audited; `deep` stays `0x520b05` V <= 0.27 under HIGH_CONTRAST_MATRIX).
    * `cobalt` / `cobaltHi` aliases are retained for `airframes.ts` afterburners (`fx_afterburner_0..2`).
    */
   flame: {
-    deep: 0x0b265c,
-    outer: 0x1656c8,
-    mid: 0x3088ff,
-    bright: 0x6cb8ff,
-    core: 0xbce4ff,
+    deep: 0x520b05,
+    outer: 0xc4280c,
+    mid: 0xf25c19,
+    bright: 0xff9a1f,
+    core: 0xffe066,
     hot: 0xffffff,
-    crest: 0xffc933,
-    ring: 0x4ca2ff,
+    crest: 0xfff4c8,
+    ring: 0xff8c1c,
     cobalt: 0x3088ff,
     cobaltHi: 0x6cb8ff,
   },
   /**
-   * Backdraft Hammer plasma sear: blazing solar-gold rim (`0xffc933`, `0xfff2a6`)
-   * contrasting dramatically against the oxy-cobalt plasma core.
+   * Backdraft Hammer sear: blazing solar-gold rim (`0xffd652`, `0xfff2a6`)
+   * framing the white-hot crimson-orange plasma core.
    */
   backdraft: {
-    rim: 0xffc933,
-    rimDark: 0xc98612,
-    outer: 0x1656c8,
-    mid: 0x3088ff,
+    rim: 0xffd652,
+    rimDark: 0xc96c0e,
+    outer: 0xc4280c,
+    mid: 0xf25c19,
     core: 0xfff2a6,
     white: 0xffffff,
   },

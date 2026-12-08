@@ -33,6 +33,9 @@ export const SILHOUETTE_PAGE_W = 512;
 export const SILHOUETTE_PAGE_H = 512;
 export const EMISSIVE_PAGE_W = 256;
 export const EMISSIVE_PAGE_H = 256;
+/** Dedicated Core runtime emissive sheet (`512×512` = `1.0 MB`) for weapon cores, muzzles, explosion flashes, coronas & afterburners. */
+export const CORE_EMISSIVE_PAGE_W = 512;
+export const CORE_EMISSIVE_PAGE_H = 512;
 
 /** Max cached lazy-baked Squadron Livery strips (`8 × 204×44×4 = 287,232 B = 280.5 KiB < 300 KB`). */
 export const LIVERY_CACHE_MAX_ENTRIES = 8;
@@ -190,9 +193,28 @@ export interface HybridSpriteAtlas extends SpriteAtlas {
   unmountSectorPack(): void;
 }
 
-/** Returns true for sprites whose emissive sheet is sampled at runtime (`boss_*_core_*`). */
+/** Returns true for sprites whose emissive sheet is sampled at runtime (boss cores, weapon cores, muzzles, explosion flash frames, coronas, afterburners). */
 export function isRuntimeEmissiveSpriteId(id: string): boolean {
-  return id.startsWith('boss_') && id.includes('_core_');
+  return (
+    (id.startsWith('boss_') && id.includes('_core_')) ||
+    id.startsWith('shot_') ||
+    id === 'fx_arc_bolt' ||
+    id.startsWith('fx_flamer_bulb_') ||
+    id.startsWith('fx_muzzle_') ||
+    id === 'fx_explosion_sm_0' ||
+    id === 'fx_explosion_sm_1' ||
+    id === 'fx_explosion_sm_2' ||
+    id === 'fx_explosion_lg_0' ||
+    id === 'fx_explosion_lg_1' ||
+    id === 'fx_explosion_lg_2' ||
+    id.startsWith('fx_flamer_burn_') ||
+    id.startsWith('fx_beam_corona_') ||
+    id.startsWith('fx_flame_sear_') ||
+    id.startsWith('fx_spread_hit_') ||
+    id.startsWith('fx_seeker_pop_') ||
+    id.startsWith('fx_beam_splash_') ||
+    id.startsWith('fx_afterburner_')
+  );
 }
 
 /** Returns true for L2/L3 unit sprites that require a white silhouette for hit-flashes or shadows. */
@@ -610,8 +632,8 @@ class PixiSpriteAtlas implements SpriteAtlas {
     const pageH = opts?.pageH ?? ATLAS_PAGE_H;
     const includeNormals = opts?.includeNormals ?? true;
     const emissiveMode = opts?.emissiveMode ?? 'all';
-    const emissivePageW = opts?.emissivePageW ?? (emissiveMode === 'runtime' ? EMISSIVE_PAGE_W : 512);
-    const emissivePageH = opts?.emissivePageH ?? (emissiveMode === 'runtime' ? EMISSIVE_PAGE_H : 512);
+    const emissivePageW = opts?.emissivePageW ?? (emissiveMode === 'runtime' ? CORE_EMISSIVE_PAGE_W : 512);
+    const emissivePageH = opts?.emissivePageH ?? (emissiveMode === 'runtime' ? CORE_EMISSIVE_PAGE_H : 512);
     const prefix = opts?.labelPrefix ?? 'atlas';
 
     const items = [...baked.values()];
@@ -1036,8 +1058,8 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
       pageW: CORE_ATLAS_PAGE_W,
       pageH: CORE_ATLAS_PAGE_H,
       emissiveMode: 'runtime',
-      emissivePageW: EMISSIVE_PAGE_W,
-      emissivePageH: EMISSIVE_PAGE_H,
+      emissivePageW: CORE_EMISSIVE_PAGE_W,
+      emissivePageH: CORE_EMISSIVE_PAGE_H,
       includeNormals: this.includeNormals,
       buildSilhouettes: true,
       silhouettePageW: SILHOUETTE_PAGE_W,

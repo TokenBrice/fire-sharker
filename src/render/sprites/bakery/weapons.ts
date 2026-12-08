@@ -179,14 +179,14 @@ function computeEdgeDepth(mask: Uint8Array, w: number, h: number): Uint8Array {
 // 1. Shark Plasma Torch (Oxy-Cobalt Blue-Hot Plasma, 6 Distinct Tier Ramps, Lacy Cutouts)
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Distinct 6-tier Oxy-Cobalt plasma progression: deep cobalt → bright arc-blue → white-hot core. */
+/** Distinct 6-tier white-hot gold/orange progression (D10): crimson outer → fiery orange → solar yellow → focused white-hot core. */
 const FLAME_RAMPS: Readonly<Record<Tier, MaterialRamp>> = {
   1: [FL.outer, FL.outer, FL.mid, FL.mid, FL.bright, FL.core],
-  2: [FL.outer, FL.mid, FL.mid, FL.bright, FL.core, FL.core],
-  3: [FL.outer, FL.mid, FL.bright, FL.bright, FL.core, FL.hot],
-  4: [FL.outer, FL.mid, FL.bright, FL.core, FL.core, FL.hot],
-  5: [FL.mid, FL.bright, FL.bright, FL.core, FL.hot, FL.hot],
-  6: [FL.mid, FL.bright, FL.core, FL.core, FL.hot, FL.hot],
+  2: [FL.outer, FL.outer, FL.mid, FL.bright, FL.core, FL.core],
+  3: [FL.outer, FL.mid, FL.mid, FL.bright, FL.core, FL.hot],
+  4: [FL.outer, FL.mid, FL.bright, FL.bright, FL.core, FL.hot],
+  5: [FL.outer, FL.mid, FL.bright, FL.core, FL.core, FL.hot],
+  6: [FL.outer, FL.mid, FL.bright, FL.core, FL.core, FL.hot],
 };
 
 /** Backdraft Hammer ramps: vivid cobalt plasma interior framed by blazing solar-gold rim sear. */
@@ -200,12 +200,12 @@ const BACKDRAFT_RAMPS: Readonly<Record<Tier, MaterialRamp>> = {
 };
 
 const FLAME_HEAT_BOOST: Readonly<Record<Tier, number>> = {
-  1: 0.94,
-  2: 1.0,
-  3: 1.06,
-  4: 1.12,
-  5: 1.18,
-  6: 1.24,
+  1: 0.84,
+  2: 0.88,
+  3: 0.92,
+  4: 0.96,
+  5: 1.0,
+  6: 1.04,
 };
 
 function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boolean): void {
@@ -217,20 +217,15 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
   const uField = scratchUField;
   mask.fill(0, 0, total);
 
-  // Calibrated lacy hollow-eddy cutouts: crisp alpha=0 plasma curls targeting fill ~0.42–0.46 on Lv 4–6
-  const lacyThresh =
-    level === 1 ? 0.4 : level === 2 ? 0.35 : level === 3 ? 0.3 : level === 4 ? 0.24 : level === 5 ? 0.2 : 0.16;
+  // Solid organic teardrop flame body (zero interior alpha=0 holes; billowing scalloped edge)
   const head = (0.285 * (h - 5)) / h;
   const invHead = 1 / head;
   const invTail = 1 / (1 - head);
-  const tailPow = level >= 4 ? 1.0 : 0.88;
+  const tailPow = level >= 4 ? 0.96 : 0.86;
   const halfWBase = w * 0.48 - 0.35;
   const halfWCenter = w * 0.5;
   const seed19 = seed * 1.9;
   const seed17 = seed * 1.7;
-  const seed23 = seed * 2.3;
-  const seed09 = seed * 0.9;
-  const seed31 = seed * 3.1;
   const seed14 = seed * 1.4;
   const noiseSeed = seed * 31 + level * 7;
 
@@ -243,30 +238,18 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
     } else {
       env = Math.pow(Math.max(0, (1 - t) * invTail), tailPow);
     }
-    const scallop = 1 + 0.095 * Math.sin(t * 20 + seed19) * Math.sin(t * Math.PI);
+    const scallop = 1 + 0.085 * Math.sin(t * 18 + seed19) * Math.sin(t * Math.PI);
     const hw = halfWBase * env * scallop;
     if (hw < 0.75) continue;
 
     const invHw = 1 / hw;
-    const centerShift = halfWCenter + Math.sin(t * 9.5 + seed17) * 0.065 * t * w;
-    const inLacyBand = t > 0.18 && t < 0.91;
-    const waveAPos = inLacyBand ? Math.sin(t * 21 + 1.35 + seed23) * 0.55 : 0;
-    const waveANeg = inLacyBand ? Math.sin(t * 21 - 1.35 + seed23) * 0.55 : 0;
-    const t95Seed = -t * 9.5 + seed09;
-    const inNotchBand = t > 0.68 && Math.sin(seed31 + t * 13) > -0.45;
-    const notchMaxU = inNotchBand ? 0.44 * ((t - 0.68) / 0.32) : -1;
+    const centerShift = halfWCenter + Math.sin(t * 9.5 + seed17) * 0.055 * t * w;
     const row = y * w;
 
     for (let x = 0; x < w; x++) {
       const dx = x + 0.5 - centerShift;
       const u = Math.abs(dx) * invHw;
       if (u > 1) continue;
-      // Crisper lacy hollow-eddy cutouts: true alpha=0 negative-space plasma curls (fill ~0.42–0.46 on Lv 4–6)
-      if (inLacyBand && u > 0.2 && u < 0.9) {
-        const eddy = (dx >= 0 ? waveAPos : waveANeg) + Math.cos(u * 9.6 + t95Seed) * 0.45;
-        if (eddy > lacyThresh) continue;
-      }
-      if (inNotchBand && u < notchMaxU) continue;
       const i = row + x;
       mask[i] = 1;
       uField[i] = u;
@@ -305,22 +288,22 @@ function paintFlamePlume2x(px: Px2x, level: Tier, seed: number, backdraft: boole
           px.set(x, y, FL.deep, 255);
           continue;
         }
-        if (d === 2 && (t > 0.32 || u > 0.84)) {
-          px.set(x, y, t > 0.64 ? FL.deep : FL.outer, 255);
+        if (d === 2 || u > 0.78) {
+          px.set(x, y, t > 0.68 ? FL.deep : FL.outer, 255);
           continue;
         }
       }
 
       const swirl = Math.sin(tSwirl - u * 5.5) * 0.08;
-      const noise = (hash2d(x, y, noiseSeed) - 0.5) * 0.12;
-      const radial = Math.pow(Math.max(0, 1 - u * 0.86), 1.12);
+      const noise = (hash2d(x, y, noiseSeed) - 0.5) * 0.1;
+      const radial = Math.pow(Math.max(0, 1 - u * 0.92), 1.22);
       const heat = radial * tHeat + swirl + noise;
-      const scaledHeat = heat * boost - 0.05;
-      const c = pickDither(ramp, scaledHeat, x, y, 0.24);
+      const scaledHeat = heat * boost - 0.06;
+      const c = u < 0.22 && t > 0.16 && t < 0.46 ? FL.hot : pickDither(ramp, scaledHeat, x, y, 0.22);
       px.set(x, y, c, 255);
 
-      if (scaledHeat > 0.52) {
-        px.setEmissive(x, y, c, Math.round(clamp((scaledHeat - 0.44) * 280, 80, 245)));
+      if (c === FL.hot || (c === FL.core && u < 0.46)) {
+        px.setEmissive(x, y, c, c === FL.hot ? 245 : 165);
       }
     }
   }
@@ -370,7 +353,6 @@ function paintFlameTip2x(px: Px2x, frame: 0 | 1, highTier: boolean): void {
   mask.fill(0, 0, total);
 
   const cx = w * 0.5;
-  const cy = h * 0.5;
   const wobble = frame === 0 ? 1 : -1;
 
   // Three boiling plasma orbs with distinct clefts so silhouette reads as a roaring crown
@@ -400,10 +382,6 @@ function paintFlameTip2x(px: Px2x, frame: 0 | 1, highTier: boolean): void {
         if (u < minU) minU = u;
       }
       if (minU > 1) continue;
-      // Preserve crisp open clefts at bottom center and subtle lacy eddy pockets
-      const dCenter = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) / (w * 0.5);
-      if (y > h * 0.78 && Math.abs(x + 0.5 - cx) < w * 0.14) continue;
-      if (highTier && minU > 0.72 && dCenter > 0.42 && Math.sin(x * 0.7 + y * 0.6 + frame * 2.4) > 0.84) continue;
       const i = row + x;
       mask[i] = 1;
       uField[i] = minU;
@@ -639,15 +617,20 @@ function paintHollowRailBeam2x(px: Px2x, spec: HollowBeamSpec): void {
         if (c === BM.hot || c === POWER.goldHi) px.setEmissive(x, y, c, 235);
         else if (c === BM.core || c === POWER.gold) px.setEmissive(x, y, c, 175);
       } else if (dEdge < railW + gapW) {
-        // TRUE alpha=0 hollow-rail transparent channel (bridged only by crisp periodic energy lattice struts!)
+        // Solid emerald plasma containment channel bridged by bright scrolling energy chevrons (no alpha=0 holes)
         const gapPos = dEdge - railW;
         const chevBridge = mod(y + phaseY - gapPos * 2, 18);
+        let c: number;
         if (bridgeRow || (overpierce && chevBridge === 7)) {
-          const c = gapPos === 0 || gapPos === gapW - 1 ? BM.mid : overpierce ? POWER.goldHi : BM.core;
-          px.set(x, y, c, 255);
-          px.setEmissive(x, y, c, 200);
+          c = gapPos === 0 || gapPos === gapW - 1 ? BM.mid : overpierce ? POWER.goldHi : BM.core;
+          px.setEmissive(x, y, c, 215);
+        } else if (chevBridge <= 2) {
+          c = BM.mid;
+          px.setEmissive(x, y, BM.mid, 125);
+        } else {
+          c = gapPos === 0 ? BM.dark : BM.mid;
         }
-        // Otherwise stays alpha=0!
+        px.set(x, y, c, 255);
       } else {
         // Central incandescent plasma spine
         const u = distCenter / coreHalf;
@@ -888,10 +871,10 @@ function paintSpreadSpear2x(px: Px2x, level: Tier, overpressure = false): void {
     FX.flashWhite,
   );
 
-  // True alpha=0 aerodynamic wing-slot cutouts on Lv 4..6 & overpressure (leaner L4 coverage + crisp silhouette!)
+  // Solid shaded aerodynamic wing vents on Lv 4..6 & overpressure (no alpha=0 holes)
   if (level >= 4) {
-    const slotW = level >= 6 ? 3 : 2;
-    const slotH = level >= 6 ? 6 : 4;
+    const slotW = level >= 6 ? 2 : 1;
+    const slotH = level >= 6 ? 5 : 3;
     const slotY = Math.round(h * 0.52);
     const slotDx = Math.round(w * 0.24);
     for (let sy = 0; sy < slotH; sy++) {
@@ -899,13 +882,11 @@ function paintSpreadSpear2x(px: Px2x, level: Tier, overpressure = false): void {
         const lx = Math.round(cx - slotDx - sx);
         const rx = Math.round(cx + slotDx + sx - 1);
         const py = slotY + sy;
-        if (lx > 2 && lx < w - 3 && py > 4 && py < h - 4) {
-          const ol = (py * w + lx) * 4;
-          px.rgba[ol + 3] = 0;
+        if (lx > 2 && lx < w - 3 && py > 4 && py < h - 4 && (px.rgba[(py * w + lx) * 4 + 3] ?? 0) > 0) {
+          px.set(lx, py, deepC, 255);
         }
-        if (rx > 2 && rx < w - 3 && py > 4 && py < h - 4) {
-          const or = (py * w + rx) * 4;
-          px.rgba[or + 3] = 0;
+        if (rx > 2 && rx < w - 3 && py > 4 && py < h - 4 && (px.rgba[(py * w + rx) * 4 + 3] ?? 0) > 0) {
+          px.set(rx, py, deepC, 255);
         }
       }
     }
@@ -1308,11 +1289,11 @@ function paintFlamerRibbon2x(px: Px2x, frame: 0 | 1 | 2 | 3, widthClass: 0 | 1 |
           ? Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.9) / 0.1, 2)))
           : 1.0;
 
-    // 3.5 billowing fireball lobes with deeper S-wave true alpha=0 pinched waists (calibrated fill in [0.50, 0.55])
+    // 3.5 full billowing fireball lobes without pinched waists (solid Toaplan flame stream)
     const sWave = Math.abs(Math.sin(t * Math.PI * 3.5 + phase));
-    const billow = 0.2 + 0.8 * Math.pow(sWave, 1.72);
+    const billow = 0.64 + 0.36 * Math.pow(sWave, 1.15);
     // Subtle lateral liquid-fire undulation
-    const sway = Math.sin(t * Math.PI * 2.0 + phase) * (w * 0.085);
+    const sway = Math.sin(t * Math.PI * 2.0 + phase) * (w * 0.08);
     const hw = maxHalfW * capEnv * billow;
     if (hw < 0.75) continue;
 
@@ -1322,8 +1303,6 @@ function paintFlamerRibbon2x(px: Px2x, frame: 0 | 1 | 2 | 3, widthClass: 0 | 1 |
       const dx = x + 0.5 - (cx + sway);
       const u = Math.abs(dx) * invHw;
       if (u > 1) continue;
-      // Carve deeper organic scalloped notch bites at pinched waists for authentic 1989 boiling flame silhouette
-      if (billow < 0.58 && u > 0.72) continue;
       const i = row + x;
       mask[i] = 1;
       uField[i] = u;
@@ -1353,12 +1332,12 @@ function paintFlamerRibbon2x(px: Px2x, frame: 0 | 1 | 2 | 3, widthClass: 0 | 1 |
 
       const swirl = Math.sin(t * 24 + phase - u * 4.2) * 0.07;
       const noise = (hash2d(x, y, seed) - 0.5) * 0.1;
-      const radial = Math.pow(Math.max(0, 1 - u * 0.85), 1.05);
-      const heat = radial * billowHeat * (1.04 + widthClass * 0.04) + swirl + noise;
-      const c = pickDither(FLAMER_RAMP, heat - 0.04, x, y, 0.22);
+      const radial = Math.pow(Math.max(0, 1 - u * 0.88), 1.12);
+      const heat = radial * billowHeat * (0.98 + widthClass * 0.03) + swirl + noise;
+      const c = u < 0.16 && t > 0.08 && t < 0.92 ? FX.flashWhite : pickDither(FLAMER_RAMP, heat - 0.04, x, y, 0.2);
       px.set(x, y, c, 255);
-      if (heat > 0.56) {
-        px.setEmissive(x, y, c, Math.round(clamp((heat - 0.48) * 290, 80, 250)));
+      if (c === FX.flashWhite || c === FM.white || (c === FM.hot && u < 0.42)) {
+        px.setEmissive(x, y, c, c === FX.flashWhite ? 245 : c === FM.white ? 210 : 150);
       }
     }
   }
@@ -2057,150 +2036,108 @@ function paintFlamerBurnCap2x(px: Px2x, frame: 0 | 1 | 2): void {
   }
 }
 
-/** `fx_beam_corona_0..1` (`36×36`, `L5_ExplosionsPickups`): Emerald plasma cut-corona. */
+/** `fx_beam_corona_0..1` (`36×36`, `L5_ExplosionsPickups`): Compact emerald plasma weld spark. */
 function paintBeamCorona2x(px: Px2x, frame: 0 | 1): void {
   const w = px.w;
   const h = px.h;
   const cx = w * 0.5;
   const cy = h * 0.5;
-  const rot = frame === 0 ? 0 : Math.PI / 8;
 
-  // Radiating 8-ray emerald plasma weld flare
-  for (let k = 0; k < 8; k++) {
-    const a = rot + k * (Math.PI / 4);
-    const len = (k & 1) === 0 ? 15.5 : 11.0;
-    const x1 = cx + Math.cos(a) * len;
-    const y1 = cy + Math.sin(a) * len;
-    px.line(cx, cy, x1, y1, BM.dark, 255, (k & 1) === 0 ? 4 : 3);
-  }
-  px.outline(BM.edge, 1, false);
-  for (let k = 0; k < 8; k++) {
-    const a = rot + k * (Math.PI / 4);
-    const len = (k & 1) === 0 ? 14.5 : 9.8;
-    px.line(cx, cy, cx + Math.cos(a) * len, cy + Math.sin(a) * len, BM.mid, 255, 2);
-  }
-  // Horizontal molten cut-seam bar across impact point
-  const barW = frame === 0 ? 24 : 28;
-  px.rect(Math.round(cx - barW * 0.5), Math.round(cy - 2), barW, 4, BM.core);
-  px.rect(Math.round(cx - barW * 0.35), Math.round(cy - 1), Math.round(barW * 0.7), 2, BM.hot);
-  // Incandescent center diamond
-  px.fillPoly(
-    [
-      [cx, cy - 6.5],
-      [cx + 6.5, cy],
-      [cx, cy + 6.5],
-      [cx - 6.5, cy],
-    ],
-    BM.hot,
-  );
-  px.rect(Math.round(cx - 2), Math.round(cy - 2), 4, 4, FX.flashWhite);
+  // Compact horizontal molten cut-seam bar + short 4-ray weld sparks (never bullet-sized asterisk)
+  const barW = frame === 0 ? 16 : 20;
+  px.rect(Math.round(cx - barW * 0.5), Math.round(cy - 2), barW, 4, BM.edge);
+  px.rect(Math.round(cx - barW * 0.5 + 1), Math.round(cy - 1), barW - 2, 2, BM.core);
+  px.rect(Math.round(cx - barW * 0.25), Math.round(cy - 1), Math.round(barW * 0.5), 2, BM.hot);
+
+  const diag = frame === 0 ? 6.5 : 8.5;
+  px.line(cx - diag, cy - diag * 0.6, cx + diag, cy + diag * 0.6, BM.mid, 255, 2);
+  px.line(cx + diag, cy - diag * 0.6, cx - diag, cy + diag * 0.6, BM.mid, 255, 2);
+  px.rect(Math.round(cx - 2), Math.round(cy - 2), 4, 4, frame === 0 ? FX.flashWhite : BM.hot);
 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const o = (y * w + x) * 4;
       if ((px.rgba[o + 3] ?? 0) === 0) continue;
       const hex = (px.rgba[o]! << 16) | (px.rgba[o + 1]! << 8) | px.rgba[o + 2]!;
-      if (hex === FX.flashWhite || hex === BM.hot) px.setEmissive(x, y, hex, 255);
-      else if (hex === BM.core) px.setEmissive(x, y, BM.core, 200);
+      if (hex === FX.flashWhite || hex === BM.hot) px.setEmissive(x, y, hex, 240);
+      else if (hex === BM.core) px.setEmissive(x, y, BM.core, 175);
     }
   }
 }
 
-/** `fx_flame_sear_0..1` (`36×36`, `L5_ExplosionsPickups`): Cobalt-white thermal ring + gold sear sparks. */
+/** `fx_flame_sear_0..1` (`36×36`, `L5_ExplosionsPickups`): Compact gold-orange thermal impact spark. */
 function paintFlameSear2x(px: Px2x, frame: 0 | 1): void {
   const w = px.w;
   const h = px.h;
   const cx = w * 0.5;
   const cy = h * 0.5;
-  const rInner = frame === 0 ? 6.5 : 9.2;
-  const rOuter = frame === 0 ? 14.5 : 16.4;
+  const rInner = frame === 0 ? 4.0 : 6.0;
+  const rOuter = frame === 0 ? 9.5 : 11.2;
 
-  // Cobalt-white thermal shock ring
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const dx = x + 0.5 - cx;
       const dy = y + 0.5 - cy;
       const d = Math.hypot(dx, dy);
       const ang = Math.atan2(dy, dx);
-      const ripple = Math.sin(ang * 6 + frame * 2.0) * 1.1;
+      const ripple = Math.sin(ang * 5 + frame * 2.0) * 0.9;
       const dr = d + ripple;
       if (dr < rInner || dr > rOuter) continue;
       const u = (dr - rInner) / Math.max(1, rOuter - rInner);
       let c: number;
-      if (u > 0.84) c = FL.deep;
-      else if (u > 0.62) c = FL.outer;
-      else if (u > 0.36) c = FL.bright;
-      else if (u > 0.16) c = FL.core;
-      else c = FL.hot;
+      if (u > 0.8) c = FL.deep;
+      else if (u > 0.55) c = FL.outer;
+      else if (u > 0.3) c = FL.bright;
+      else c = FL.core;
       px.set(x, y, c, 255);
-      if (c === FL.hot || c === FL.core) px.setEmissive(x, y, c, 235);
+      if (c === FL.core || c === FL.bright) px.setEmissive(x, y, c, 210);
     }
   }
-  // Frame 0 incandescent cobalt core flash
   if (frame === 0) {
-    px.fillPoly(
-      [
-        [cx, cy - 5.5],
-        [cx + 5.5, cy],
-        [cx, cy + 5.5],
-        [cx - 5.5, cy],
-      ],
-      FL.hot,
-    );
+    px.rect(Math.round(cx - 2), Math.round(cy - 2), 4, 4, FL.core);
   }
-  // Crackling solar-gold sear sparks (`FL.crest` / `BD.core`)
-  for (let k = 0; k < 8; k++) {
-    const a = frame * 0.39 + k * (Math.PI / 4);
-    const r0 = frame === 0 ? 10.5 : 12.2;
-    const r1 = frame === 0 ? 15.8 : 17.2;
-    px.line(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1, FL.crest, 255, 2);
-    const tx = Math.round(cx + Math.cos(a) * r1);
-    const ty = Math.round(cy + Math.sin(a) * r1);
-    if (tx >= 0 && tx < w && ty >= 0 && ty < h) {
-      px.set(tx, ty, BD.core, 255);
-      px.setEmissive(tx, ty, BD.core, 240);
-    }
+  for (let k = 0; k < 4; k++) {
+    const a = frame * 0.5 + k * (Math.PI / 2) + 0.35;
+    const r0 = frame === 0 ? 7.5 : 8.8;
+    const r1 = frame === 0 ? 11.0 : 12.2;
+    px.line(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1, FL.crest, 255, 1);
   }
 }
 
-/** `fx_spread_hit_0..1` (`26×26`, `L5_ExplosionsPickups`): Cyan kinetic cross-burst. */
+/** `fx_spread_hit_0..1` (`26×26`, `L5_ExplosionsPickups`): Compact cyan kinetic micro-spark (never bullet-like asterisk). */
 function paintSpreadHit2x(px: Px2x, frame: 0 | 1): void {
   const w = px.w;
   const h = px.h;
   const cx = w * 0.5;
   const cy = h * 0.5;
-  const len = frame === 0 ? 10.5 : 11.8;
-  const diag = frame === 0 ? 7.0 : 9.4;
+  const len = frame === 0 ? 5.5 : 6.8;
+  const diag = frame === 0 ? 3.5 : 5.0;
 
-  // Cardinal + diagonal kinetic blades
-  px.line(cx - len, cy, cx + len, cy, SP.dark, 255, 4);
-  px.line(cx, cy - len, cx, cy + len, SP.dark, 255, 4);
-  px.line(cx - diag, cy - diag, cx + diag, cy + diag, SP.dark, 255, 3);
-  px.line(cx + diag, cy - diag, cx - diag, cy + diag, SP.dark, 255, 3);
-  px.outline(SP.deep, 1, false);
-
-  px.line(cx - len + 1, cy, cx + len - 1, cy, SP.bright, 255, 2);
-  px.line(cx, cy - len + 1, cx, cy + len - 1, SP.bright, 255, 2);
-  px.line(cx - diag + 1, cy - diag + 1, cx + diag - 1, cy + diag - 1, SP.core, 255, 2);
-  px.line(cx + diag - 1, cy - diag + 1, cx - diag + 1, cy + diag - 1, SP.core, 255, 2);
+  // Tight asymmetric 4-spark kinetic ricochet (compact & thin so it never reads as a bullet or giant asterisk)
+  px.line(cx - len, cy, cx + len, cy, SP.dark, 255, 2);
+  px.line(cx, cy - len, cx, cy + len, SP.dark, 255, 2);
+  px.line(cx - diag, cy - diag, cx + diag, cy + diag, SP.bright, 255, 1);
+  px.line(cx + diag, cy - diag, cx - diag, cy + diag, SP.bright, 255, 1);
 
   if (frame === 0) {
-    px.fillPoly(
-      [
-        [cx, cy - 4.5],
-        [cx + 4.5, cy],
-        [cx, cy + 4.5],
-        [cx - 4.5, cy],
-      ],
-      FX.flashWhite,
-    );
+    px.line(cx - len + 1, cy, cx + len - 1, cy, SP.bright, 255, 1);
+    px.line(cx, cy - len + 1, cx, cy + len - 1, SP.bright, 255, 1);
+    px.rect(Math.round(cx - 1), Math.round(cy - 1), 2, 2, SP.core);
   } else {
-    px.rect(Math.round(cx - 2), Math.round(cy - 2), 4, 4, SP.core);
+    // 4 short outward spark flecks on decay frame
+    for (const [ox, oy] of [
+      [-6, -2],
+      [5, -3],
+      [-5, 4],
+      [6, 3],
+    ] as const) {
+      px.rect(Math.round(cx + ox), Math.round(cy + oy), 2, 1, SP.core);
+    }
   }
   applySpreadEmissive(px);
 }
 
-/** `fx_seeker_pop_0..1` (`28×28`, `L5_ExplosionsPickups`): Volt-lime starburst pop. */
+/** `fx_seeker_pop_0..1` (`28×28`, `L5_ExplosionsPickups`): Compact volt-lime impact spark. */
 function paintSeekerPop2x(px: Px2x, frame: 0 | 1): void {
   const w = px.w;
   const h = px.h;
@@ -2208,47 +2145,18 @@ function paintSeekerPop2x(px: Px2x, frame: 0 | 1): void {
   const cy = h * 0.5;
 
   if (frame === 0) {
-    // Tight punchy 6-point volt-lime detonation starburst
-    for (let k = 0; k < 6; k++) {
-      const a = k * (Math.PI / 3);
-      px.line(cx, cy, cx + Math.cos(a) * 11.5, cy + Math.sin(a) * 11.5, SK.dark, 255, 4);
+    for (let k = 0; k < 4; k++) {
+      const a = k * (Math.PI / 2) + Math.PI / 4;
+      px.line(cx, cy, cx + Math.cos(a) * 7.2, cy + Math.sin(a) * 7.2, SK.dark, 255, 2);
+      px.line(cx, cy, cx + Math.cos(a) * 6.0, cy + Math.sin(a) * 6.0, SK.bright, 255, 1);
     }
-    px.outline(SK.deep, 1, false);
-    for (let k = 0; k < 6; k++) {
-      const a = k * (Math.PI / 3);
-      px.line(cx, cy, cx + Math.cos(a) * 10.5, cy + Math.sin(a) * 10.5, SK.bright, 255, 2);
-    }
-    px.fillPoly(
-      [
-        [cx, cy - 5.2],
-        [cx + 5.2, cy],
-        [cx, cy + 5.2],
-        [cx - 5.2, cy],
-      ],
-      SK.core,
-    );
-    px.rect(Math.round(cx - 2), Math.round(cy - 2), 4, 4, SK.hot);
+    px.rect(Math.round(cx - 2), Math.round(cy - 2), 4, 4, SK.core);
   } else {
-    // Expanding ruptured volt-lime shock ring + scattered micro-sparks
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const dx = x + 0.5 - cx;
-        const dy = y + 0.5 - cy;
-        const d = Math.hypot(dx, dy);
-        if (d < 7.2 || d > 12.2) continue;
-        const ang = Math.atan2(dy, dx);
-        if (Math.abs(Math.sin(ang * 3)) < 0.28) continue;
-        const c = d > 11.0 ? SK.deep : d > 9.4 ? SK.bright : SK.core;
-        px.set(x, y, c, 255);
-      }
-    }
-    for (let k = 0; k < 6; k++) {
-      const a = 0.5 + k * (Math.PI / 3);
-      const sx = Math.round(cx + Math.cos(a) * 11.2);
-      const sy = Math.round(cy + Math.sin(a) * 11.2);
-      if (sx >= 1 && sx < w - 2 && sy >= 1 && sy < h - 2) {
-        px.rect(sx, sy, 2, 2, SK.hot, 255);
-      }
+    for (let k = 0; k < 4; k++) {
+      const a = 0.4 + k * (Math.PI / 2);
+      const sx = Math.round(cx + Math.cos(a) * 7.5);
+      const sy = Math.round(cy + Math.sin(a) * 7.5);
+      px.rect(sx, sy, 2, 2, SK.bright, 255);
     }
   }
   applySeekerEmissive(px);
