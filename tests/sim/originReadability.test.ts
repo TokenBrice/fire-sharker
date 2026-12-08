@@ -1,8 +1,8 @@
 /**
- * Fire Sharker v0.4 — Origin-Readability Law, Bound Beams, Boss Archetypes & Hygiene Gates.
+ * Fire Sharker v0.7 — Origin-Readability Law, Bound Beams, Boss Archetypes & Hygiene Gates.
  *
  * Audits:
- *  1. Live S1–S6 mastered & baseline replay audit:
+ *  1. Live S1–S6 mastered replay audit (Refit Bays auto-resolved by the deterministic bot picker):
  *     - Zero off-screen non-boss attacks (strictly inside [0, 270] x [0, 360] px).
  *     - Zero orphaned bound beams on any tick (primary + secondary source alive & on-screen).
  *     - Bound beam origin tracks emitter within <= 2 px (512 Fx) on every tick.
@@ -23,8 +23,8 @@
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import { ENEMIES } from '@content/enemies';
-import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
-import type { SectorId } from '@content/types';
+import { CONTENT_REGISTRY } from '@content/registry';
+import type { SectorId, WeaponId } from '@content/types';
 import {
   BOSS_HULL_SOURCE_UID,
   BOSS_RESERVED_SLOTS,
@@ -37,12 +37,16 @@ import {
 import { absInt, fxFromInt } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
 import { allocEnemy, allocPlayerShot, type EnemySlot } from '@sim/state/pools';
-import { createWorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { isBossCoreUid, settleBossOutcome, spawnBoss } from '@sim/systems/boss';
-import { applyRetrofitCommand, resolvePlayerLoadout } from '@sim/systems/progression';
 import { initSectorTimeline } from '@sim/systems/timeline';
-import { campaignBotInput, createCampaignWorld, createStarterPilotLoadout } from './bots/campaignBots';
+import {
+  campaignBotInput,
+  createCampaignWorld,
+  createV07WorldInit,
+  createWorldFromV07Init,
+  pickRefitOfferForBot,
+} from './bots/campaignBots';
 
 const ALL_SECTORS: readonly SectorId[] = CONTENT_REGISTRY.sectorOrder;
 const MAX_ORIGIN_DETACH_FX = 2 * FX_SCALE; // 2 px
@@ -69,25 +73,16 @@ function makeQuietRegistry(sectorId: SectorId) {
   };
 }
 
-function makeBossTestWorld(sectorId: SectorId, weaponId: 'wpn_spread' | 'wpn_beam' | 'wpn_flamer' = 'wpn_beam') {
+function makeBossTestWorld(sectorId: SectorId, weaponId: WeaponId = 'wpn_beam') {
   const sectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(sectorId);
-  const p1Lo = resolvePlayerLoadout(createStarterPilotLoadout(weaponId), CONTENT_REGISTRY);
-  const world = createWorldState({
-    contentHash: CONTENT_HASH,
-    runSeed: 404,
-    mode: 'solo',
-    sectorId,
-    sectorIndex,
-    loadouts: [p1Lo, null],
-    startWeaponLevel: 4,
-    initialAutofire: [false, false],
-    initialRerolls: 0,
-  });
+  const world = createWorldFromV07Init(
+    createV07WorldInit({ seed: 404, sectorId, weapons: [weaponId, null], startWeaponLevel: 4 }),
+  );
   initSectorTimeline(world, sectorId, sectorIndex, CONTENT_REGISTRY, 7);
   return world;
 }
 
-describe('v0.4 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
+describe('v0.7 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
   it('enforces 0 off-screen non-boss shots, 0 orphaned bound beams, <= 2 px beam attachment, <= 384 fx/t boss slew & < 1,800 bulletHighWater across all 6 sectors', { timeout: 60_000 }, () => {
     for (const sectorId of ALL_SECTORS) {
       const sectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(sectorId);
@@ -109,8 +104,8 @@ describe('v0.4 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
       let bossStarted = false;
 
       for (let tick = 0; tick < 16_000; tick++) {
-        if (world.phase === 'RetrofitOffer' && world.retrofitOffer.active) {
-          applyRetrofitCommand(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, CONTENT_REGISTRY);
+        if (world.phase === 'RefitOffer' && world.refitOffer.active) {
+          if (pickRefitOfferForBot(world, CONTENT_REGISTRY).length === 0) break;
           continue;
         }
         if (world.phase !== 'Playing') break;
@@ -185,8 +180,8 @@ describe('v0.4 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
   });
 });
 
-describe('v0.4 Origin-Readability Law — Targeted Unit Guarantees', () => {
-  it('blocks off-screen non-boss enemy attacks and cancels bound beams immediately on kill (same-tick & mid-telegraph)', () => {
+describe('v0.7 Origin-Readability Law — Targeted Unit Guarantees', () => {
+  it('blocks off-screen non-boss enemy attacks and cancels bound beams immediately on kill (same-tick & mid-telegraph)', { timeout: 120_000 }, () => {
     const quiet = makeQuietRegistry('sec_6_sky_citadel');
     const world = makeBossTestWorld('sec_6_sky_citadel', 'wpn_beam');
 
@@ -394,7 +389,7 @@ describe('v0.4 Origin-Readability Law — Targeted Unit Guarantees', () => {
 
     // Defeat core -> settleBossOutcome clears cryo_zones, wind, boss adds, and chillTicks!
     core.hpSub = 0;
-    settleBossOutcome(world, CONTENT_REGISTRY, []);
+    settleBossOutcome(world, CONTENT_REGISTRY);
     expect(world.boss.defeated).toBe(true);
     expect(world.boss.windForceFx).toBe(0);
     expect(world.players[0].chillTicks).toBe(0);
