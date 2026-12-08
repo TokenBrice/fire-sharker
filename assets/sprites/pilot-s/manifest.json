@@ -1,0 +1,639 @@
+{
+  "version": 1,
+  "generator": "pixelmask/v1",
+  "image": "sheet.png",
+  "sprites": [
+    {
+      "id": "v8s_gunboat_hull",
+      "x": 1,
+      "y": 1,
+      "w": 22,
+      "h": 44,
+      "anchorX": 11,
+      "anchorY": 22,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "naval",
+        "gunboat",
+        "hull"
+      ]
+    },
+    {
+      "id": "v8s_gunboat_turret_d00",
+      "x": 133,
+      "y": 77,
+      "w": 19,
+      "h": 19,
+      "anchorX": 9,
+      "anchorY": 9,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "naval",
+        "gunboat",
+        "turret",
+        "dir_00"
+      ]
+    },
+    {
+      "id": "v8s_gunboat_turret_d01",
+      "x": 153,
+      "y": 77,
+      "w": 19,
+      "h": 19,
+      "anchorX": 9,
+      "anchorY": 9,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "naval",
+        "gunboat",
+        "turret",
+        "dir_01"
+      ]
+    },
+    {
+      "id": "v8s_gunboat_turret_d02",
+      "x": 173,
+      "y": 77,
+      "w": 19,
+      "h": 19,
+      "anchorX": 9,
+      "anchorY": 9,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "naval",
+        "gunboat",
+        "turret",
+        "dir_02"
+      ]
+    },
+    {
+      "id": "v8s_gunboat_turret_d03",
+      "x": 193,
+      "y": 77,
+      "w": 19,
+      "h": 19,
+      "anchorX": 9,
+      "anchorY": 9,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "naval",
+        "gunboat",
+        "turret",
+        "dir_03"
+      ]
+    },
+    {
+      "id": "v8s_gunboat_turret_d04",
+      "x": 213,
+      "y": 77,
+      "w": 19,
+      "h": 19,
+      "anchorX": 9,
+      "anchorY": 9,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "naval",
+        "gunboat",
+        "turret",
+        "dir_04"
+      ]
+    },
+    {
+      "id": "v8s_gunboat_turret_d05",
+      "x": 233,
+      "y": 77,
+      "w": 19,
+      "h": 19,
+      "anchorX": 9,
+      "anchorY": 9,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "naval",
+        "gunboat",
+        "turret",
+        "dir_05"
+      ]
+    },
+    {
+      "id": "v8s_gunboat_turret_d06",
+      "x": 1,
+      "y": 99,
+      "w": 19,
+      "h": 19,
+      "anchorX": 9,
+      "anchorY": 9,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "naval",
+        "gunboat",
+        "turret",
+        "dir_06"
+      ]
+    },
+    {
+      "id": "v8s_gunboat_turret_d07",
+      "x": 21,
+      "y": 99,
+      "w": 19,
+      "h": 19,
+      "anchorX": 9,
+      "anchorY": 9,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "naval",
+        "gunboat",
+        "turret",
+        "dir_07"
+      ]
+    },
+    {
+      "id": "v8s_gunboat_turret_d08",
+      "x": 41,
+      "y": 99,
+      "w": 19,
+      "h": 19,
+      "anchorX": 9,
+      "anchorY": 9,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "naval",
+        "gunboat",
+        "turret",
+        "dir_08"
+      ]
+    },
+    {
+      "id": "v8s_gunboat_wreck",
+      "x": 24,
+      "y": 1,
+      "w": 22,
+      "h": 44,
+      "anchorX": 11,
+      "anchorY": 22,
+      "layer": "L1_GroundFX",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "enemy",
+        "naval",
+        "gunboat",
+        "wreck"
+      ]
+    },
+    {
+      "id": "v8s_player_b0",
+      "x": 47,
+      "y": 1,
+      "w": 34,
+      "h": 30,
+      "anchorX": 17,
+      "anchorY": 15,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "bank_0"
+      ]
+    },
+    {
+      "id": "v8s_player_bm1",
+      "x": 82,
+      "y": 1,
+      "w": 34,
+      "h": 30,
+      "anchorX": 17,
+      "anchorY": 15,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "bank_m1"
+      ]
+    },
+    {
+      "id": "v8s_player_bm2",
+      "x": 117,
+      "y": 1,
+      "w": 34,
+      "h": 30,
+      "anchorX": 17,
+      "anchorY": 15,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "bank_m2"
+      ]
+    },
+    {
+      "id": "v8s_player_bp1",
+      "x": 152,
+      "y": 1,
+      "w": 34,
+      "h": 30,
+      "anchorX": 17,
+      "anchorY": 15,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "bank_p1"
+      ]
+    },
+    {
+      "id": "v8s_player_bp2",
+      "x": 187,
+      "y": 1,
+      "w": 34,
+      "h": 30,
+      "anchorX": 17,
+      "anchorY": 15,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "bank_p2"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_hull",
+      "x": 222,
+      "y": 1,
+      "w": 26,
+      "h": 30,
+      "anchorX": 13,
+      "anchorY": 15,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "hull"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d00",
+      "x": 28,
+      "y": 46,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_00"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d01",
+      "x": 50,
+      "y": 46,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_01"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d02",
+      "x": 72,
+      "y": 46,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_02"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d03",
+      "x": 94,
+      "y": 46,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_03"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d04",
+      "x": 116,
+      "y": 46,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_04"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d05",
+      "x": 138,
+      "y": 46,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_05"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d06",
+      "x": 160,
+      "y": 46,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_06"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d07",
+      "x": 182,
+      "y": 46,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_07"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d08",
+      "x": 204,
+      "y": 46,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_08"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d09",
+      "x": 226,
+      "y": 46,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_09"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d10",
+      "x": 1,
+      "y": 77,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_10"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d11",
+      "x": 23,
+      "y": 77,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_11"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d12",
+      "x": 45,
+      "y": 77,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_12"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d13",
+      "x": 67,
+      "y": 77,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_13"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d14",
+      "x": 89,
+      "y": 77,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_14"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_turret_d15",
+      "x": 111,
+      "y": 77,
+      "w": 21,
+      "h": 21,
+      "anchorX": 10,
+      "anchorY": 10,
+      "layer": "L2_GroundUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "turret",
+        "dir_15"
+      ]
+    },
+    {
+      "id": "v8s_tank_light_wreck",
+      "x": 1,
+      "y": 46,
+      "w": 26,
+      "h": 30,
+      "anchorX": 13,
+      "anchorY": 15,
+      "layer": "L1_GroundFX",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "enemy",
+        "ground",
+        "tank_light",
+        "wreck"
+      ]
+    }
+  ]
+}
