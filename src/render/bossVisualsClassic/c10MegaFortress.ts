@@ -1,7 +1,8 @@
 import type { BossVisualSpec } from '../bossVisuals';
 import { makeChainBlastPoints } from './shared';
 
-// Stage 10 — Gunmetal & Crimson Citadel Juggernaut Mega-Fortress (`boss_c10_mega_fortress`, 180×116 logical / 360×232 2×)
+// Stage 10 Final Boss — Towering Gothic-Industrial Citadel Mega-Fortress (`boss_c10_mega_fortress`, 162×192 logical / 324×384 2×)
+// Quad-Rotor spins continuously (`spinRadPerTick`) with its plasma halo bound to the live part (extinguishes on kill).
 export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_c10_mega_fortress',
   sectorId: 'classic_s10',
@@ -14,23 +15,24 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
     {
       frames: ['boss_c10_thruster_0', 'boss_c10_thruster_1'],
       offsetX: 0,
-      offsetY: -20,
+      offsetY: 0,
       mirrorX: false,
-      tickShift: 1,
+      tickShift: 2,
       placement: 'over_hull',
+      partId: 'boss_c10_mega_fortress_quad',
     },
   ],
   scarLayers: [
     {
       tierSprites: ['boss_c10_hull_scar_1', 'boss_c10_hull_scar_2', 'boss_c10_hull_scar_3'],
-      offsetX: -27,
-      offsetY: 0,
+      offsetX: -38,
+      offsetY: -4,
       mirrorX: false,
     },
     {
       tierSprites: ['boss_c10_hull_scar_1', 'boss_c10_hull_scar_2', 'boss_c10_hull_scar_3'],
-      offsetX: 27,
-      offsetY: 0,
+      offsetX: 38,
+      offsetY: 10,
       mirrorX: true,
     },
   ],
@@ -39,7 +41,7 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
       corePartId: 'boss_c10_mega_fortress_core',
       armorGroup: 0,
       offsetX: 0,
-      offsetY: 18,
+      offsetY: 36,
       lockedSpriteId: 'boss_c10_core_locked',
       baySpriteId: 'boss_c10_core_bay',
       exposedSpriteId: 'boss_c10_core_exposed',
@@ -51,7 +53,7 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
         retractFactor: 0.78,
       },
       coreLightRgb: [0.36, 0.96, 0.48],
-      coreLightRadius2x: 136,
+      coreLightRadius2x: 160,
       coreLightIntensity: 0.5,
       emitsTelegraph: true,
     },
@@ -61,16 +63,17 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
       partId: 'boss_c10_mega_fortress_quad',
       armorGroup: 1,
       offsetX: 0,
-      offsetY: -20,
+      offsetY: -36,
       liveSpriteId: 'boss_c10_quad',
       wreckedSpriteId: 'boss_c10_turret_wreck',
-      aimsAtPlayer: true,
+      aimsAtPlayer: false,
+      spinRadPerTick: 0.045,
     },
     {
       partId: 'boss_c10_mega_fortress_fl',
       armorGroup: 0,
-      offsetX: -62,
-      offsetY: 28,
+      offsetX: -58,
+      offsetY: 62,
       liveSpriteId: 'boss_c10_bastion_f',
       wreckedSpriteId: 'boss_c10_turret_wreck',
       aimsAtPlayer: true,
@@ -78,8 +81,8 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_c10_mega_fortress_fr',
       armorGroup: 0,
-      offsetX: 62,
-      offsetY: 28,
+      offsetX: 58,
+      offsetY: 62,
       liveSpriteId: 'boss_c10_bastion_f',
       wreckedSpriteId: 'boss_c10_turret_wreck_1',
       aimsAtPlayer: true,
@@ -87,8 +90,8 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_c10_mega_fortress_rl',
       armorGroup: 0,
-      offsetX: -62,
-      offsetY: -26,
+      offsetX: -58,
+      offsetY: -54,
       liveSpriteId: 'boss_c10_bastion_r',
       wreckedSpriteId: 'boss_c10_turret_wreck_1',
       aimsAtPlayer: true,
@@ -96,8 +99,8 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_c10_mega_fortress_rr',
       armorGroup: 0,
-      offsetX: 62,
-      offsetY: -26,
+      offsetX: 58,
+      offsetY: -54,
       liveSpriteId: 'boss_c10_bastion_r',
       wreckedSpriteId: 'boss_c10_turret_wreck',
       aimsAtPlayer: true,
@@ -106,11 +109,12 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
   shadowParts: [{ spriteId: 'boss_c10_hull', offsetX: 0, offsetY: 0, alphaScale: 0.9 }],
   trackRuts: [],
   arcSocketOffsets: [
-    [0, -20],
-    [-62, 28],
-    [62, 28],
-    [-62, -26],
-    [62, -26],
+    [0, -36],
+    [0, 36],
+    [-58, 62],
+    [58, 62],
+    [-58, -54],
+    [58, -54],
   ],
-  chainBlastPoints: makeChainBlastPoints(78, 48),
+  chainBlastPoints: makeChainBlastPoints(74, 88),
 };

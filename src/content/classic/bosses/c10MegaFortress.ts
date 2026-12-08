@@ -4,7 +4,8 @@ import type { BossDef, BossPartDef, BossPartId } from '../../types';
 import { atk, classicBoss, part, powerBlimp } from './shared';
 
 /* ------------------------------------------------------------------ */
-/* Stage 10 — Citadel Juggernaut (`$65` + `$57` quad + `$56` core)     */
+/* Stage 10 Final Boss — Towering Citadel Mega-Fortress               */
+/* (`$65` body + `$57` quad-rotor + `$56` core, `$C170` / `$C250`)     */
 /* ------------------------------------------------------------------ */
 
 const C10_QUAD: BossPartId = 'boss_c10_mega_fortress_quad';
@@ -25,24 +26,25 @@ function c10Bastion(id: BossPartId, x: number, y: number, delay: number): BossPa
 export const BOSS_C10_MEGA_FORTRESS: BossDef = classicBoss({
   id: 'boss_c10_mega_fortress',
   layer: 'ground',
-  maxHpSub: 1_050_000,
+  maxHpSub: 1_150_000,
   extendOnDefeat: false,
   motion: { kind: 'patrol_sine', amplitudeFx: 8_192, periodTicks: 720 },
-  hoverYPx: 98,
+  hoverYPx: 114,
   salvageReward: 30,
   hullHalfWPx: 72,
-  hullHalfHPx: 38,
+  hullHalfHPx: 84,
   parts: [
-    part('boss_c10_mega_fortress_core', 'core', 0, 18, 1_050_000, [], { radiusPx: 17 }),
+    part('boss_c10_mega_fortress_core', 'core', 0, 36, 1_150_000, [], { radiusPx: 17 }),
     // `$C250` quad-rotor turret (its rotating spiral / scissor sweep runs on the per-phase core channel below).
     // It sits behind the reactor core, so it uses its own armorGroup and never keeps the core armoured.
-    part(C10_QUAD, 'turret', 0, -20, 140_000, [
+    part(C10_QUAD, 'turret', 0, -36, 140_000, [
       atk('aimed', { cd: 140, delay: 160, count: 4, spread: 96, speed: ENEMY_BULLET_FAST_FX, shape: 'needle', radius: 384 }),
     ], { radiusPx: 14, armorGroup: 1 }),
-    c10Bastion('boss_c10_mega_fortress_fl', -62, 28, 100),
-    c10Bastion('boss_c10_mega_fortress_fr', 62, 28, 185),
-    c10Bastion('boss_c10_mega_fortress_rl', -62, -26, 270),
-    c10Bastion('boss_c10_mega_fortress_rr', 62, -26, 355),
+    // Lower-corner rotary flak turbine bays (`±58, +62`) and upper-flank crimson bastions (`±58, -54`).
+    c10Bastion('boss_c10_mega_fortress_fl', -58, 62, 100),
+    c10Bastion('boss_c10_mega_fortress_fr', 58, 62, 185),
+    c10Bastion('boss_c10_mega_fortress_rl', -58, -54, 270),
+    c10Bastion('boss_c10_mega_fortress_rr', 58, -54, 355),
   ],
   phases: [
     {
