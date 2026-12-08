@@ -1,0 +1,39 @@
+/* Fire Sharker v0.7 — viz-local styles (ShotPatternPreview Overhaul chips, StatBar clamped delta indicators). */
+
+/* Before/after Overhaul chip stack (under the LV badge; ≥ 11 px font floor). */
+.fs-spp-ovh {
+  position: absolute;
+  left: 4px;
+  top: 24px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: calc(100% - 8px);
+  pointer-events: none;
+}
+.fs-spp-ovh > i {
+  display: block;
+  padding: 1px 5px;
+  font: 700 11px/1.15 var(--font-mono, monospace);
+  font-style: normal;
+  letter-spacing: 0.04em;
+  color: #ffd652;
+  background: rgb(3 6 10 / 0.9);
+  border: 1px solid #ffd652;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fs-spp-ovh > i[data-tag='CAPSTONE'] { color: #1a1000; background: #ffd652; border-color: #000; }
+
+/* StatBar: crisp clamped delta indicators (gain = hatched tone ghost with lit edge, loss = struck crimson). */
+.fs-statbar[data-delta] .fs-statbar-track i.is-gain { box-shadow: inset 0 0 0 1px var(--tone), inset 0 -2px 0 var(--tone); }
+.fs-statbar[data-delta] .fs-statbar-track i.is-loss {
+  opacity: 1;
+  background: repeating-linear-gradient(45deg, var(--crimson, #e03c3c) 0 2px, #2a0d10 2px 4px);
+  box-shadow: inset 0 0 0 1px var(--crimson, #e03c3c);
+}
+.fs-statbar.has-gain .fs-statbar-value { color: var(--tone); }
+.fs-statbar.has-loss .fs-statbar-value { color: var(--crimson, #e03c3c); }
+.fs-statbar.is-clamped .fs-statbar-track i:last-child { outline: 1px solid var(--amber, #ffd652); outline-offset: -1px; }
