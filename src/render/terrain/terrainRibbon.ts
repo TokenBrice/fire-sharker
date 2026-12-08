@@ -28,6 +28,8 @@ import {
   pickRamp5,
   writePx,
 } from './backdropRaster';
+import { PilotS2Overlay } from './pilotS2/pilotS2Overlay';
+import { PilotS2TileField } from './pilotS2/pilotS2Field';
 import {
   BRIDGE_SPAN_H,
   BRIDGE_SPAN_W,
@@ -644,6 +646,9 @@ export class TerrainRibbon {
   private readonly bridgeScratch: TerrainBridgeAnchor[] = [];
   private readonly canopyScratch: TerrainStamp[] = [];
 
+  /** v0.8 pilot (`?v8art=1`, Classic S2): surf/glint/landmark layer above the tile strip. */
+  private pilotOverlay: PilotS2Overlay | null = null;
+
   private destroyed = false;
 
   constructor(
@@ -751,6 +756,16 @@ export class TerrainRibbon {
       this.canopyAndBridgesContainer.addChild(sp);
       this.canopySprites.push(sp);
     }
+    this.syncPilotOverlay();
+  }
+
+  /** Create/drop the v0.8 pilot overlay to match the current field (only `PilotS2TileField` has one). */
+  private syncPilotOverlay(): void {
+    const field = this.field instanceof PilotS2TileField ? this.field : null;
+    if (this.pilotOverlay && this.pilotOverlay.field === field) return;
+    this.pilotOverlay?.destroy();
+    this.pilotOverlay = field ? new PilotS2Overlay(field) : null;
+    if (this.pilotOverlay) this.terraceContainer.addChild(this.pilotOverlay.container);
   }
 
   get currentField(): BiomeTerrainField {
@@ -790,6 +805,7 @@ export class TerrainRibbon {
       this.canopyCharredTex = this.bakeCanopySet(theme, true);
     }
     this.rebuildBridgeTextures(field, theme);
+    this.syncPilotOverlay();
 
     // 4. Force full synchronous L0c repaint at `initialScrollPx`
     this.lastLedgerRevision = -1;
@@ -829,6 +845,7 @@ export class TerrainRibbon {
    * `L0b` S2 software-WebGL glint sprites to `Texture.EMPTY` without destroying external atlas textures.
    */
   detachExternalStampSprites(): void {
+    this.pilotOverlay?.detachAtlasTextures();
     for (let i = 0; i < this.canopySprites.length; i++) {
       const sp = this.canopySprites[i]!;
       sp.texture = Texture.EMPTY;
@@ -858,6 +875,7 @@ export class TerrainRibbon {
   /** Collect every active GPU `BufferImageSource` owned by this ribbon for `texSys.initSource` pre-warm. */
   getGpuSources(): BufferImageSource[] {
     const out: BufferImageSource[] = [this.gorgeSource, this.waterSource, this.terraceSource];
+    if (this.pilotOverlay) out.push(...this.pilotOverlay.getGpuSources());
     if (this.canopyIntactTex) {
       for (const pair of this.canopyIntactTex) {
         out.push(pair[0].source, pair[1].source);
@@ -920,7 +938,8 @@ export class TerrainRibbon {
     const charredCanopyIds = opts.charredCanopyIds ?? EMPTY_ID_SET;
     const destroyedBridgeIds = opts.destroyedBridgeIds ?? EMPTY_ID_SET;
 
-    const scroll2x = Math.round(scrollPx * RENDER_SCALE);
+    // v0.8 pilot tiles move in whole logical px (each art px is a 2x2 block of the strip).
+    const scroll2x = this.pilotOverlay ? Math.round(scrollPx) * RENDER_SCALE : Math.round(scrollPx * RENDER_SCALE);
     const desiredMin = scroll2x - SHAKE_PAD_ROWS_2X;
     const desiredMax = scroll2x + RENDER_H - 1 + SHAKE_PAD_ROWS_2X;
 
@@ -1041,6 +1060,7 @@ export class TerrainRibbon {
     this.terraceSpriteA.position.set(0, -topBufRow);
     const secondY = topBufRow < SHAKE_PAD_ROWS_2X ? -topBufRow - TERRACE_BUF_H : TERRACE_BUF_H - topBufRow;
     this.terraceSpriteB.position.set(0, secondY);
+    this.pilotOverlay?.update(Math.round(scrollPx), opts.animTick ?? 0, opts.atlas ?? null);
 
     // ── 3. L0d_CanopyAndBridges (1.00× pooled sprites) ───────────────────────
     const visMinWorldY = scrollPx - 36;
@@ -1137,6 +1157,8 @@ export class TerrainRibbon {
     this.waterTexture.destroy(true);
     this.terraceTexture.destroy(true);
     this.destroyStampTextures();
+    this.pilotOverlay?.destroy();
+    this.pilotOverlay = null;
 
     if (this.ownsContainers) {
       this.deepGorgeContainer.destroy({ children: true });

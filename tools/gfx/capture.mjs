@@ -5,6 +5,7 @@
 //     [--checkpoints start,mid,late,boss] [--viewport 1920x1080] [--port 4195] [--seed 7]
 //     [--filmstrip N --step TICKS --filmstrip-at mid]   N consecutive frames TICKS sim ticks apart (deterministic clock)
 //     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
+//     [--query v8art=1]  URL query string passed to the page
 // Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
@@ -68,7 +69,7 @@ try {
   await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true }));
   page.on('pageerror', (e) => console.log('pageerror', e.message));
   await page.clock.install({ time: 0 });
-  await page.goto(`http://127.0.0.1:${o.port}/`);
+  await page.goto(`http://127.0.0.1:${o.port}/${o.query ? `?${o.query}` : ''}`);
   await page.clock.pauseAt(1000);
   /** Advance the frozen clock one frame at a time until `pred(arg)` holds in the page. */
   async function until(pred, arg, maxFrames = 3000) {
