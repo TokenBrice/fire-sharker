@@ -72,6 +72,13 @@ export function assembleStage(root, mod, opts = {}) {
           if (!ids) throw new Error(`material ${mod.materials[set[0]]} has no base tiles`);
           id = pickBase(set[0], ids, i, j);
           if (cfg.tileAt) id = cfg.tileAt(i, j, set[0], id, byName);
+        } else if (set.length > 2 && cfg.composeTile) {
+          // w1 (classic_s1): optional config hook for a three-material tile (sand over a tarmac/concrete Wang tile)
+          const codes = cfg.composeTile({ nw, ne, sw, se }, kit);
+          if (!codes) throw new Error(`tile ${i},${j}: materials ${set}`);
+          const key = `compose:${Buffer.from(codes).toString('latin1')}`;
+          if (!named.has(key)) named.set(key, add(`compose_${set.join('_')}_${named.size}`, codes));
+          id = named.get(key);
         } else {
           if (set.length > 2) throw new Error(`tile ${i},${j}: materials ${set}`);
           const pair = cfg.transitions.find((t) => set.includes(t.lo) && set.includes(t.up));

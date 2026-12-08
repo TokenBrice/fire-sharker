@@ -131,6 +131,20 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
       manifest: async () => def(await import('../../../../assets/sprites/pilot-landmarks/manifest.json')),
     },
   },
+  // w1 (append): Classic Stage 1 desert airbase (no water: the sea layer and glints stay off)
+  {
+    sectorId: 'classic_s1',
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/classic_s1/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/classic_s1.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_',
+      imageUrl: new URL('../../../../assets/sprites/classic_s1-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/classic_s1-landmarks/manifest.json')),
+    },
+    options: { animateSea: false, glints: false },
+  },
 ];
 
 /** A registered kit with its options resolved. */

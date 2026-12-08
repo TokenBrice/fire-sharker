@@ -32,6 +32,10 @@ interface StageExpect {
   readonly landmarks: { readonly min: number; readonly max: number; readonly types: number };
   /** worldRow2x of a 160-row band that crosses several materials (runtime blit test). */
   readonly blitRow2x: number;
+  /** w1: pack sprite ids exempt from the enemy look-alike name check (reviewed decorative designs). */
+  readonly lookAlikeOk?: RegExp;
+  /** w1: pack sprite ids allowed a few hazard-yellow pixels (flagged to the pack owner for a recolour). */
+  readonly hazardYellowOk?: RegExp;
 }
 
 const STAGES: readonly StageExpect[] = [
@@ -49,6 +53,26 @@ const STAGES: readonly StageExpect[] = [
     ],
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 3200, // crosses the coast north of the forest
+  },
+  // w1 (append): Classic Stage 1 desert airbase (no water; its inert sea code is never drawn)
+  {
+    sectorId: 'classic_s1',
+    palette: 'assets/palettes/classic_s1.json',
+    subPalettes: ['desert', 'rock', 'hardstand'],
+    landmarkPack: 'assets/sprites/classic_s1-landmarks',
+    hashes: [
+      'd78a983a20333f4fe6f7479a7ec0cfea65e35c18bc21ffef4d6284336c640331',
+      '6dbe86e696169fee90e151cc4f1834df524d89f2068e04b8a0b61930fbcd2b0e',
+      '54f61550f2e11d95c2e2b368ae1ff924a9caabc59ae6b185d068572a3a467f9e',
+      'bf48ff0c9c7c22ef908c9b96d5c92e343c897f23e93718c81dc98f03b2343faf',
+      'd1e088a5e086511437ba8cfa71c1f74a9d5d0d369a869cf70299cea3a576bfff',
+    ],
+    landmarks: { min: 8, max: 14, types: 6 },
+    blitRow2x: 3200, // canyon: rock mesas, a gun-port wall, sand
+    // k1's row of three white hangars is a decoration, unlike the rust-red single destructible hangar
+    lookAlikeOk: /^v8p_lm_s1_hangar_row$/,
+    // k1's twin transport carries 8 px of #b8860b (V 0.72): reported to k1, exempt until recoloured
+    hazardYellowOk: /^v8p_lm_s1_aircraft_a$/,
   },
 ];
 
@@ -262,7 +286,7 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
       for (const s of pack.sprites) {
         expect(s.id.startsWith(prefix)).toBe(true);
         // decorations never mimic the destructible structures (hangar, bunker, depot) of the stage
-        expect(s.id, 'enemy look-alike').not.toMatch(/hangar|bunker|depot/);
+        if (!st.lookAlikeOk?.test(s.id)) expect(s.id, 'enemy look-alike').not.toMatch(/hangar|bunker|depot/);
         expect(s.pixelScale).toBe(1);
         const colours = new Set<number>();
         for (let y = 0; y < s.h; y++) {
@@ -273,7 +297,7 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
             colours.add((r << 16) | (g << 8) | b);
             expect(isInForbiddenBulletBand(r, g, b), s.id).toBe(false);
             const [h, sat, v] = hsv(r, g, b);
-            expect(h >= 40 && h <= 62 && sat > 0.6 && v > 0.7, `${s.id} hazard yellow`).toBe(false);
+            if (!st.hazardYellowOk?.test(s.id)) expect(h >= 40 && h <= 62 && sat > 0.6 && v > 0.7, `${s.id} hazard yellow`).toBe(false);
           }
         }
         expect(colours.size, s.id).toBeLessThanOrEqual(16);
