@@ -27,6 +27,8 @@ export const SECTOR_5: SectorDef = {
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 3,
   bossId: 'boss_s5_cryo_carrier',
+  /** v0.7 §2.4 locked stage boss HP multiplier → 17,952 HP effective Refit boss HP (monotonic S1 → S6). */
+  bossHpMultBps: 8_800,
   clearNoHitBonusScore: 10,
   clearXpReward: 240,
   segments: [

@@ -26,6 +26,8 @@ export const SECTOR_4: SectorDef = {
   bossTrackId: 'bgm_boss_act',
   techTier: 2,
   bossId: 'boss_s4_twin_leviathan',
+  /** v0.7 §2.4 locked stage boss HP multiplier → 14,256 HP effective Refit boss HP (monotonic S1 → S6). */
+  bossHpMultBps: 8_800,
   clearNoHitBonusScore: 10,
   clearXpReward: 200,
   segments: [

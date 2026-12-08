@@ -42,6 +42,8 @@ export const SECTOR_3: SectorDef = {
   bossTrackId: BGM_BOSS_SECTOR,
   techTier: 2,
   bossId: 'boss_s3_rail_fortress',
+  /** v0.7 §2.4 locked stage boss HP multiplier → 13,104 HP effective Refit boss HP (monotonic S1 → S6). */
+  bossHpMultBps: 9_100,
   clearNoHitBonusScore: 10,
   clearXpReward: 180,
   segments: [
