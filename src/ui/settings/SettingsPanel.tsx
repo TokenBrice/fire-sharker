@@ -4,9 +4,11 @@
 // cycled with confirm. Includes `AUDIO ALERT BANNERS` (`audioAlertBanners`) alongside `REDUCED FLASH` and
 // `COLOR-BLIND`.
 import type { GameActions } from '@app/hudStore';
+import { useEffect, useState } from 'react';
+import { CRT_MIN_LOGICAL_SCALE, CRT_MODES, type CrtMode } from '@content/display';
 import type { ColorBlindMode, DisplayScaleMode, GraphicsQuality, ScreenShakeMode, UserSettingsSave } from '@content/saveTypes';
 import type { FocusNavItemProps } from '../nav/useFocusNav';
-import { PRECISION_DODGE_DESC, PRECISION_DODGE_KEYS, PRECISION_DODGE_LABEL } from '../format';
+import { PRECISION_DODGE_DESC, PRECISION_DODGE_KEYS, PRECISION_DODGE_LABEL, fitPlayfieldDisplay } from '../format';
 import { Icon, cx } from '../kit';
 
 export type SettingKey =
@@ -16,6 +18,7 @@ export type SettingKey =
   | 'sfx'
   | 'graphics'
   | 'scaling'
+  | 'crt' // c1
   | 'hitbox'
   | 'shake'
   | 'flash'
@@ -30,6 +33,7 @@ export const SETTING_ROWS: readonly SettingKey[] = [
   'sfx',
   'graphics',
   'scaling',
+  'crt', // c1
   'hitbox',
   'shake',
   'flash',
@@ -53,6 +57,7 @@ const ROW_TESTID: Readonly<Record<SettingKey, string>> = {
   sfx: 'sfx',
   graphics: 'graphics',
   scaling: 'scaling',
+  crt: 'crt', // c1
   hitbox: 'hitbox',
   shake: 'shake',
   flash: 'flash',
@@ -68,6 +73,7 @@ const ROW_LABEL: Readonly<Record<SettingKey, string>> = {
   sfx: 'SFX',
   graphics: 'GRAPHICS',
   scaling: 'SCALING',
+  crt: 'CRT FILTER', // c1
   hitbox: 'ALWAYS SHOW HITBOX',
   shake: 'SCREEN SHAKE',
   flash: 'REDUCED FLASH',
@@ -77,6 +83,7 @@ const ROW_LABEL: Readonly<Record<SettingKey, string>> = {
 };
 
 const ROW_TITLE: Partial<Readonly<Record<SettingKey, string>>> = {
+  crt: `Scanlines or CRT look for the playfield. Needs ${CRT_MIN_LOGICAL_SCALE}× scale or more (1080p and up) and hardware graphics.`, // c1
   hitbox: `Always show ship hitbox (also visible while holding ${PRECISION_DODGE_LABEL}: ${PRECISION_DODGE_DESC})`,
 };
 
@@ -110,6 +117,8 @@ export function adjustSetting(s: UserSettingsSave, key: SettingKey, dir: -1 | 1)
       return { graphicsQuality: stepList(GRAPHICS_CYCLE, s.graphicsQuality, dir) };
     case 'scaling':
       return { displayScaleMode: stepList(SCALING_CYCLE, s.displayScaleMode, dir) };
+    case 'crt': // c1
+      return { crtMode: stepList(CRT_MODES, s.crtMode ?? 'off', dir) };
     case 'hitbox':
       return { alwaysShowHitbox: !s.alwaysShowHitbox };
     case 'flash':
@@ -154,6 +163,8 @@ function rowValue(s: UserSettingsSave, key: SettingKey): { readonly text: string
       return { text: s.graphicsQuality.toUpperCase(), on: s.graphicsQuality !== 'retro' };
     case 'scaling':
       return { text: s.displayScaleMode.replace('_', ' ').toUpperCase(), on: true };
+    case 'crt': // c1
+      return { text: (s.crtMode ?? 'off').toUpperCase(), on: (s.crtMode ?? 'off') !== 'off' };
     case 'hitbox':
       return { text: s.alwaysShowHitbox ? 'ON' : 'OFF', on: s.alwaysShowHitbox };
     case 'flash':
@@ -172,6 +183,45 @@ function rowValue(s: UserSettingsSave, key: SettingKey): { readonly text: string
       return { text: '', on: false };
   }
 }
+
+// c1: CRT row availability ─────────────────────────────────────────────────
+/**
+ * Why a requested CRT mode is not running (`null` = it runs, or nothing is requested). Pure: the panel
+ * feeds it the playfield's screen-px-per-logical-px estimate.
+ */
+export function crtInactiveReason(mode: CrtMode, graphics: GraphicsQuality, deviceLogicalScale: number): string | null {
+  if (mode === 'off') return null;
+  if (graphics === 'retro') return 'OFF IN RETRO GRAPHICS';
+  if (!(deviceLogicalScale >= CRT_MIN_LOGICAL_SCALE - 0.005)) {
+    return `OFF BELOW ${CRT_MIN_LOGICAL_SCALE}× SCALE (NOW ${Math.max(0, Math.floor(deviceLogicalScale * 10) / 10)}×)`;
+  }
+  return null;
+}
+
+/** Screen px per logical px of the live playfield (or of a full-window fit when no playfield is mounted). */
+export function measureDeviceLogicalScale(mode: DisplayScaleMode): number {
+  if (typeof window === 'undefined') return 0;
+  const dpr = window.devicePixelRatio || 1;
+  const mount = typeof document !== 'undefined' ? document.querySelector('[data-testid="playfield-mount"]') : null;
+  if (mount) {
+    const r = mount.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) return Math.min((r.width * dpr) / 270, (r.height * dpr) / 360);
+  }
+  const fit = fitPlayfieldDisplay(window.innerWidth, window.innerHeight, dpr, mode);
+  return Math.min(fit.outDevW / 270, fit.outDevH / 360);
+}
+
+function useDeviceLogicalScale(mode: DisplayScaleMode): number {
+  const [scale, setScale] = useState(() => measureDeviceLogicalScale(mode));
+  useEffect(() => {
+    const update = (): void => setScale(measureDeviceLogicalScale(mode));
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, [mode]);
+  return scale;
+}
+// end c1
 
 export interface SettingsPanelProps {
   readonly settings: UserSettingsSave;
@@ -196,6 +246,7 @@ export function applySetting(actions: SettingsPanelProps['actions'], patch: Part
 
 export function SettingsPanel(p: SettingsPanelProps) {
   const s = p.settings;
+  const crtWhy = crtInactiveReason(s.crtMode ?? 'off', s.graphicsQuality, useDeviceLogicalScale(s.displayScaleMode)); // c1
   return (
     <div className={cx('fs-settings-panel', p.className)} role="group" aria-label="Settings">
       {SETTING_ROWS.map((key, row) => {
@@ -221,7 +272,8 @@ export function SettingsPanel(p: SettingsPanelProps) {
               className={cx('fs-setting-row', isVolume && 'is-volume', v.on && 'is-on', isVolume && s.muted && 'is-muted')}
               role={isSlider ? 'slider' : isToggle ? 'switch' : 'button'}
               aria-label={ROW_LABEL[key]}
-              title={ROW_TITLE[key]}
+              title={key === 'crt' && crtWhy !== null ? `${crtWhy}. ${ROW_TITLE.crt ?? ''}` : ROW_TITLE[key]}
+              data-crt-inactive={key === 'crt' && crtWhy !== null ? 'true' : undefined}
               aria-checked={isToggle ? v.on : undefined}
               aria-valuemin={isSlider ? (key === 'fireOpacity' ? 50 : 0) : undefined}
               aria-valuemax={isSlider ? 100 : undefined}
@@ -232,6 +284,11 @@ export function SettingsPanel(p: SettingsPanelProps) {
               <span className="fs-setting-label">
                 {key === 'sound' && <Icon name={s.muted ? 'muted' : 'sound'} size={14} />}
                 {ROW_LABEL[key]}
+                {key === 'crt' && crtWhy !== null && (
+                  <span className="fs-setting-why" data-testid={`${p.idPrefix}-crt-why`}>
+                    {crtWhy}
+                  </span>
+                )}
               </span>
               <span className="fs-setting-control">
                 <button

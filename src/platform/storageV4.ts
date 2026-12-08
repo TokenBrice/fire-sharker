@@ -22,6 +22,7 @@ import {
 } from '../content/saveTypes';
 import type {
   ColorBlindMode,
+  CrtMode,
   DisplayScaleMode,
   GraphicsQuality,
   HighScoreEntryV4,
@@ -180,6 +181,7 @@ interface LegacySettingsLike {
   readonly graphicsQuality?: unknown;
   readonly displayScaleMode?: unknown;
   readonly displayScaleModeRev?: unknown;
+  readonly crtMode?: unknown; // c1
   readonly keyBindings?: unknown;
 }
 
@@ -349,6 +351,7 @@ const SCREEN_SHAKE_MODES_V4: readonly ScreenShakeMode[] = ['full', 'reduced', 'o
 const COLOR_BLIND_MODES_V4: readonly ColorBlindMode[] = ['off', 'deuteranopia', 'protanopia', 'tritanopia', 'high_contrast'];
 const GRAPHICS_QUALITIES_V4: readonly GraphicsQuality[] = ['auto', 'high', 'balanced', 'retro'];
 const DISPLAY_SCALE_MODES_V4: readonly DisplayScaleMode[] = ['auto', 'sharp_fit', 'integer'];
+const CRT_MODES_V4: readonly CrtMode[] = ['off', 'scanlines', 'crt']; // c1
 /**
  * v0.8 presentation-policy revision (IMPLEMENTATION_PLAN_V0.8 §4). Saves without it persisted the old
  * `'sharp_fit'` default, which is moved to `'auto'` exactly once; afterwards an explicit `'sharp_fit'`
@@ -376,6 +379,7 @@ export function createDefaultSettingsV4(): UserSettingsSave {
     graphicsQuality: 'auto',
     displayScaleMode: 'auto',
     displayScaleModeRev: DISPLAY_SCALE_MODE_REV,
+    crtMode: 'off', // c1
     keyBindings: {},
   };
 }
@@ -447,6 +451,7 @@ function migrateSettingsV4(raw: unknown, issue: (detail: string) => void): UserS
     graphicsQuality: enumOr(s.graphicsQuality, GRAPHICS_QUALITIES_V4, defaults.graphicsQuality, 'graphicsQuality'),
     displayScaleMode: displayScaleModeOr(s, defaults.displayScaleMode, enumOr),
     displayScaleModeRev: DISPLAY_SCALE_MODE_REV,
+    crtMode: enumOr(s.crtMode, CRT_MODES_V4, defaults.crtMode ?? 'off', 'crtMode'), // c1
     keyBindings,
   };
 }

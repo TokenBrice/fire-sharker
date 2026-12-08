@@ -33,7 +33,7 @@ export function buildCustomSettings(): UserSettingsSave {
  * explicit `'integer'` scale choice is kept (only the old `'sharp_fit'` default migrates to `'auto'`).
  */
 export function buildDecodedCustomSettings(): UserSettingsSave {
-  return { ...buildCustomSettings(), playerFireOpacity: 1, displayScaleModeRev: 1 };
+  return { ...buildCustomSettings(), playerFireOpacity: 1, displayScaleModeRev: 1, crtMode: 'off' /* c1 */ };
 }
 
 /** `chassis_balanced` + `wpn_spread` exactly as `resolvePilotLoadout` materializes it for the sim. */

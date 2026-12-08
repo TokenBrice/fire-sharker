@@ -7,7 +7,7 @@
  * - Pure helpers (shake multiplier, bomb flash alpha, HC bullets, terrain dim tint) are side-effect free.
  */
 import { ColorMatrixFilter, type Container, type Filter } from 'pixi.js';
-import type { DisplayScaleMode, GraphicsQuality } from '@content/display';
+import type { CrtMode, DisplayScaleMode, GraphicsQuality } from '@content/display';
 import { COLOR_BLIND_MATRICES, RENDER_LAYERS, type ColorMatrix, type RenderLayerId } from '@render/palette';
 
 export type ColorBlindMode = 'off' | 'deuteranopia' | 'protanopia' | 'tritanopia' | 'high_contrast';
@@ -22,6 +22,8 @@ export interface RenderAccessibilitySettings {
   audioAlertBanners: boolean;
   graphicsQuality?: GraphicsQuality;
   displayScaleMode?: DisplayScaleMode;
+  /** c1: optional CRT / scanline present pass (D12); default `'off'`. */
+  crtMode?: CrtMode;
 }
 
 export const DEFAULT_RENDER_ACCESSIBILITY: Readonly<RenderAccessibilitySettings> = {
@@ -33,6 +35,7 @@ export const DEFAULT_RENDER_ACCESSIBILITY: Readonly<RenderAccessibilitySettings>
   audioAlertBanners: false,
   graphicsQuality: 'auto',
   displayScaleMode: 'auto',
+  crtMode: 'off', // c1
 };
 
 /** Layers that may receive the accessibility colour matrix (bottom → top). */
