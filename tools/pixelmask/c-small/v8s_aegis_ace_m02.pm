@@ -9,7 +9,7 @@ tags: mask
 
 legend:
   . = transparent
-  O = aegis_obsidian[2]
+  O = aegis_slate[2]
   R = brass_bronze[3]
   g = glass[2]
 

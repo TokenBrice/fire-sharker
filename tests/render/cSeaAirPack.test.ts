@@ -16,8 +16,9 @@ const DIR = resolve(ROOT, 'assets/sprites/c-seaair');
 
 /** Update deliberately when the art changes (`node tools/spritegen/buildCSeaAir.ts`). */
 const PINNED = {
-  manifest: '3d2552d8cd0d8d0c43fa631f79a739d56784935586ed48ee01e61ec7c08a5eca',
-  image: '9a09750c0e45c44f7adaaceaa21fe32cd5d574a2e4463ad5eada7a5165be6323',
+  // q2: bomber props per heading + banks, bank sign, frigate rework
+  manifest: 'ef133b7a442991eaf966dc8cc013abe7b7218f37635f19f9ab01d516bcec1652',
+  image: '7028a76e04f4b9abb3d148b51b664de9bdef76a74f5c77c066e81884bf2df13b',
 };
 
 interface Entry {
@@ -157,6 +158,32 @@ describe('v0.8 c-seaair pack (u3)', () => {
       if (e.layer !== 'L1_GroundFX' && !e.tags.includes('prop')) expect(st.lit, `${e.id} lit side`).toBeGreaterThan(0.08);
     });
   }
+
+  // q2: in-game wiring of the bank frames and the bomber's prop overlay (V8_UNIT_RIGS bank / props)
+  it('rig bank frames and prop overlays exist for every frame they apply to', () => {
+    for (const enemy of ['enemy_torpedo_bomber', 'enemy_glacier_gunship']) {
+      const bank = V8_UNIT_RIGS[enemy]?.bank;
+      expect(bank, enemy).toBeDefined();
+      for (const id of [bank!.from, `${bank!.base}bm1`, `${bank!.base}bp1`]) expect(byId.has(id), id).toBe(true);
+      const a = byId.get(bank!.from)!;
+      for (const sfx of ['bm1', 'bp1']) {
+        const b = byId.get(`${bank!.base}${sfx}`)!;
+        expect(`${b.w}x${b.h}:${b.anchorX},${b.anchorY}`, b.id).toBe(`${a.w}x${a.h}:${a.anchorX},${a.anchorY}`);
+      }
+    }
+    const props = V8_UNIT_RIGS.enemy_torpedo_bomber?.props;
+    expect(props).toBeDefined();
+    const hulls = manifest.sprites.filter((e) => e.id.startsWith(props!.base) && !e.id.startsWith(props!.overlay));
+    expect(hulls.length).toBe(18); // 16 directions + 2 banks
+    for (const h of hulls) {
+      for (let n = 0; n < props!.count; n++) {
+        const o = byId.get(`${props!.overlay}${h.id.slice(props!.base.length)}_${n}`);
+        expect(o, `${h.id} prop ${n}`).toBeDefined();
+        expect(o!.tags).toContain('prop');
+        expect(o!.anchorX === h.anchorX && o!.anchorY === h.anchorY, o!.id).toBe(true);
+      }
+    }
+  });
 
   it('asset hashes', () => {
     const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');

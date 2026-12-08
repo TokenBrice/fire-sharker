@@ -3617,6 +3617,16 @@ export class PixiRenderer {
     const hull = this.placeDir(pool, atlas, id, baseX, baseY, rotation);
     const s = hull.s;
     id = hull.id;
+    // q2: v0.8 bank frame from lateral speed (rig.bank), before the shadow and flash take the frame's silhouette.
+    if (rig?.bank && id === rig.bank.from && Math.abs(en.vx) >= rig.bank.minVx) {
+      const bankId = `${rig.bank.base}${en.vx > 0 ? 'bp1' : 'bm1'}`;
+      if (atlas.has(bankId)) {
+        const e = atlas.entry(bankId);
+        s.texture = e.texture;
+        s.anchor.set(e.anchorX, e.anchorY);
+        id = bankId;
+      }
+    }
     const shadowX = rig?.shadow?.[0] ?? CONTACT_SHADOW_OFFSET_X;
     const shadowY = rig?.shadow?.[1] ?? CONTACT_SHADOW_OFFSET_Y;
     const shadowAlpha = rig?.shadowAlpha ?? 0.85;
@@ -3627,6 +3637,12 @@ export class PixiRenderer {
       this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, 1);
     }
     this.overlayFlash(flashPool, id, s, en.uid);
+    // q2: v0.8 spinning prop overlay matched to the drawn frame (`<overlay><frame suffix>_<n>`), staggered per uid.
+    if (rig?.props && id.startsWith(rig.props.base)) {
+      const n = ((world.tick >> rig.props.shift) + en.uid) % rig.props.count;
+      const propId = `${rig.props.overlay}${id.slice(rig.props.base.length)}_${n}`;
+      if (atlas.has(propId)) this.place(pool, atlas, propId, baseX, baseY);
+    }
     // b1: v0.8 C1 mini-boss overlay: treads, damage, turret shadow, then gun, turret and FX.
     if (c1Overlay) {
       this.drawV8C1Layer(c1Overlay, 'over', pool, flashPool, atlas, baseX, baseY, en.uid);

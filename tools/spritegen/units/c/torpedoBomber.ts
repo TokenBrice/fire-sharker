@@ -6,7 +6,7 @@
 // 4-frame spinning prop-disc overlay for the facing-down frames.
 
 import { box, lathe, mirrorStations, prism, rotY, rotZ, wing, type Mesh, type P2, type WingStation } from '../../mesh.ts';
-import type { RenderSpec } from '../../render.ts';
+import { OUTLINE_HEX, RAMPS, type Frame, type RenderSpec } from '../../render.ts';
 import { M } from './common.ts';
 
 const SKIN = M('livery_ivory', 0);
@@ -57,12 +57,21 @@ export const TORPEDO_BOMBER_SPEC: RenderSpec = {
 };
 
 /** Direction frame: turned clockwise by `rad` from facing down. */
+// q2: props are an animated overlay in game (V8_UNIT_RIGS.enemy_torpedo_bomber.props), so the hull frames carry none.
 export function torpedoBomberDir(rad: number): Mesh {
-  return rotZ(torpedoBomberMesh(), rad);
+  return rotZ(torpedoBomberMesh('none'), rad);
 }
 
+/** q2: roll for a bank step; +1 drops the screen-right wing (moving right), as the renderer's rig.bank expects. */
+export const bankRoll = (bank: number): number => (-bank * 20 * Math.PI) / 180; // q2: 20° (was 17°): reads at 1x; 24° turned the right bank dull grey
+
 export function torpedoBomberBank(bank: number): Mesh {
-  return rotY(torpedoBomberMesh('none'), (bank * 17 * Math.PI) / 180, 3);
+  return rotY(torpedoBomberMesh('none'), bankRoll(bank), 3);
+}
+
+/** q2: prop overlay frame `f` for a direction (rad) or a bank step, matching the hull frame it is drawn over. */
+export function torpedoBomberPropsFor(f: number, pose: { rad: number } | { bank: number }): Mesh {
+  return 'rad' in pose ? rotZ(torpedoBomberProps(f), pose.rad) : rotY(torpedoBomberProps(f), bankRoll(pose.bank), 3);
 }
 
 /** 4-frame spinning two-blade prop overlay for both nacelles (anchor matches the bank frames, facing down). */
@@ -81,3 +90,42 @@ export function torpedoBomberProps(frame: number): Mesh {
 }
 
 export const TORPEDO_BOMBER_PROP_SPEC: RenderSpec = { w: 46, h: 46, ax: 23, ay: 23, coverage: 6, castShadow: false, edgeStep: 10 };
+
+/**
+ * q2: hand-placed pixel prop disc overlay (the rendered blades were 1-px dark slivers, invisible in game). Each nacelle
+ * gets a pale blur bar across its nose, perpendicular to the heading, with a #0b0d1a edge on the lower-right side;
+ * frames alternate a full-span and a short bar (and lit tone) so the props flicker as they spin. `pose` matches the
+ * hull frame: a direction (rotZ by rad) or a bank step (roll foreshortens the span).
+ */
+export function torpedoBomberPropFrame(f: number, pose: { rad: number } | { bank: number }): Frame {
+  const { w, h, ax, ay } = TORPEDO_BOMBER_PROP_SPEC;
+  const rgba = new Uint8Array(w * h * 4);
+  const mat = new Int16Array(w * h).fill(-1);
+  const tone = new Int8Array(w * h);
+  const rgb = (hex: string) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
+  const lit = new Set<number>();
+  const rad = 'rad' in pose ? pose.rad : 0;
+  const squash = 'bank' in pose ? Math.cos(bankRoll(pose.bank)) : 1;
+  const c = Math.cos(rad), sn = Math.sin(rad);
+  const TIP = 1.7;
+  TORPEDO_NACELLES.forEach(([nx, ny], i) => {
+    const ph = (f + i) % 4; // the two props run out of phase
+    const half = ph % 2 === 0 ? 4.4 : 2.6;
+    const mx = nx * squash, my = ny + TIP;
+    const cx = mx * c - my * sn, cy = mx * sn + my * c; // rotZ
+    for (let t = -half; t <= half + 1e-6; t += 0.25) {
+      const x = Math.round(ax + cx + c * t - 0.5), y = Math.round(ay + cy + sn * t - 0.5);
+      if (x >= 0 && y >= 0 && x < w && y < h) lit.add(y * w + x);
+    }
+  });
+  const horizontal = Math.abs(c) >= Math.abs(sn);
+  const litHex = RAMPS.steel![f % 2 === 0 ? 4 : 3]!;
+  const put = (i: number, hex: string, m: number, tn: number) => { rgba.set([...rgb(hex), 255], i * 4); mat[i] = m; tone[i] = tn; };
+  for (const i of lit) {
+    const x = i % w, y = (i - x) / w;
+    const o = horizontal ? (y + 1) * w + x : y * w + x + 1;
+    if (!lit.has(o) && (horizontal ? y + 1 < h : x + 1 < w)) put(o, OUTLINE_HEX, 0, 0);
+  }
+  for (const i of lit) put(i, litHex, 1, f % 2 === 0 ? 4 : 3);
+  return { w, h, rgba, mat, tone };
+}

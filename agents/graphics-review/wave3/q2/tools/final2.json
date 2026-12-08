@@ -1,0 +1,22 @@
+[
+ {
+  "name": "film-bomber-s3b",
+  "stage": "classic_s3",
+  "scrollPx": 1552,
+  "enemy": "enemy_torpedo_bomber",
+  "box": 56,
+  "margin": 20,
+  "frames": 40,
+  "step": 3
+ },
+ {
+  "name": "film-gunship-s9",
+  "stage": "classic_s9",
+  "scrollPx": 1232,
+  "enemy": "enemy_glacier_gunship",
+  "box": 72,
+  "margin": 30,
+  "frames": 16,
+  "step": 12
+ }
+]
