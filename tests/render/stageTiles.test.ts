@@ -109,6 +109,22 @@ const STAGES: readonly StageExpect[] = [
     landmarks: { min: 11, max: 15, types: 6 },
     blitRow2x: 4300, // crosses the rampart maze (walls, court floor, cast shadows, sand)
   },
+  // w9: Classic Stage 9 (Glacier Pipe): no semantic water; gorges, rock, lakes and pipelines on snow
+  {
+    sectorId: 'classic_s9',
+    palette: 'assets/palettes/classic_s9.json',
+    subPalettes: ['water', 'ice', 'ground', 'pipeline'],
+    landmarkPack: 'assets/sprites/classic_s9-landmarks',
+    hashes: [
+      '2fe0337de051bf2c86ab2e5c4ebb353732859f4975cd86ca1a0e5cb17a0a1db0',
+      '4734b51b623b7501e022fb5f5ca43b68f5e4ba043c0f0925dcb1df8e83054bdb',
+      '729cc319013233efa3d263d6b466d176f04b45d58cee39f1136691943732bc18',
+      '2f782bd12032e0f806a4a6cd3fe31685da1573bf1aa0b570880dd40e5323bf51',
+      'a1caef9067aeb91568dd1692d2a830c7265df70c2e40063baf2b33f567f762b8',
+    ],
+    landmarks: { min: 10, max: 16, types: 6 },
+    blitRow2x: 2400, // a gorge, rock outcrops and a bunker pad on snow
+  },
 ];
 
 const ROOT = new URL('../../', import.meta.url);
@@ -140,23 +156,24 @@ describe('stage tile kit registry', () => {
   it('loads lazily and keeps only the active stage decoded (two stages never decoded at once)', async () => {
     const s2 = STAGES[0]!.sectorId;
     const src = { tileset: json<StageTilesetJson>(`assets/tiles/${s2}/tileset.json`), map: json<StageMapJson>(`assets/maps/${s2}.json`) };
+    const LAZY = 'test_lazy_stage'; // w9: not a built-in kit (classic_s9 now is)
     let loads = 0;
-    registerStageTileKit({ sectorId: 'classic_s9', load: async () => { loads++; return src; } });
+    registerStageTileKit({ sectorId: LAZY, load: async () => { loads++; return src; } });
     try {
       // flag off: nothing to load, legacy field
-      expect(stageTileKitPending('classic_s9')).toBeNull();
+      expect(stageTileKitPending(LAZY)).toBeNull();
       vi.stubGlobal('location', { search: '?v8art=1' });
-      expect(peekStageTileData('classic_s9')).toBeNull();
-      await stageTileKitPending('classic_s9');
+      expect(peekStageTileData(LAZY)).toBeNull();
+      await stageTileKitPending(LAZY);
       expect(loads).toBe(1);
-      expect(decodedStageTileSector()).toBe('classic_s9');
-      expect(stageTileKitPending('classic_s9')).toBeNull();
+      expect(decodedStageTileSector()).toBe(LAZY);
+      expect(stageTileKitPending(LAZY)).toBeNull();
       await loadStageTiles(s2);
       expect(decodedStageTileSector()).toBe(s2);
-      expect(peekStageTileData('classic_s9')).toBeNull();
+      expect(peekStageTileData(LAZY)).toBeNull();
       expect(loads).toBe(1);
     } finally {
-      unregisterStageTileKit('classic_s9');
+      unregisterStageTileKit(LAZY);
     }
   });
 

@@ -27,6 +27,7 @@ export function loadKit(root, spec, P, remap = (c) => c) {
   };
   const tiles = new Map();
   for (const t of index.tiles) {
+    if (t.kind === 'decal' || t.ground === 'overlay') continue; // w9: alpha decals / overlays (Stage 9 floes, pipe overlays) are not tiles
     if ((t.w ?? 16) !== 16 || (t.h ?? 16) !== 16) throw new Error(`${t.id}: kit tiles must be 16 x 16`);
     const codes = new Uint8Array(256);
     for (let p = 0; p < 256; p++) {
