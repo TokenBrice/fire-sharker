@@ -206,6 +206,8 @@ export interface BossOverlayState {
   partInfo?: ((partId: string) => BossOverlayPartInfo | null) | undefined;
   /** b7: boss lateral velocity in logical px per tick (live pass only). */
   bossVx?: (() => number) | undefined;
+  /** b8: whether a live boss part's sim shutter is open (false when shut or dead). Optional for older callers. */
+  partShutterOpen?: (partId: string) => boolean;
 }
 
 /** b7: live geometry of one boss part handed to `BossOverlayState.partInfo`. */
@@ -261,6 +263,11 @@ export interface BossVisualSpec {
    * split-hulk pass, for wrecks that are not symmetric about the keel (a broken, sinking ship).
    */
   readonly hulkWhole?: boolean | undefined;
+  /**
+   * b8: shut (shuttered) live parts are not drawn by the renderer (no grey tint plate); the spec's `overlay` draws
+   * them instead (the Stage 8 carrier lowers its elevators into the hangar).
+   */
+  readonly overlayDrawsShutteredParts?: boolean | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

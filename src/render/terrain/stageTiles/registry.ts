@@ -171,6 +171,8 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
       spritePrefix: 'v8p_lm_',
       imageUrl: new URL('../../../../assets/sprites/classic_s6-landmarks/landmarks.png', import.meta.url).href,
       manifest: async () => def(await import('../../../../assets/sprites/classic_s6-landmarks/manifest.json')),
+    },
+    options: { glints: false, animateSea: false },
   },
   // w9: Classic Stage 9 (Glacier Pipe): no semantic water, so no sea layer or glints
   {

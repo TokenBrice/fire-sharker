@@ -3708,6 +3708,7 @@ export class PixiRenderer {
     partAlive: (id) => this.bossPartsScratch.has(id),
     partInfo: (id) => this.b7PartInfo(id), // b7
     bossVx: () => (this.b7Boss.live ? this.b7Boss.vx / FX_SCALE : 0), // b7
+    partShutterOpen: (id) => this.bossPartsScratch.get(id)?.shutterOpen ?? false, // b8
   };
   // b7: boss fixed-point position / velocity behind `BossOverlayState.partInfo` and `bossVx` (live overlay call only)
   private readonly b7Boss = { x: 0, y: 0, vx: 0, live: false };
@@ -3914,6 +3915,7 @@ export class PixiRenderer {
                 part.shutterOpen,
               );
               const isShuttered = partVisual.state === 'shuttered' || !part.shutterOpen;
+              if (isShuttered && spec.overlayDrawsShutteredParts) continue; // b8: the overlay draws the lowered lift
               const aims = !isShuttered && !partSpec.spinRadPerTick && partSpec.aimsAtPlayer !== false && hasTarget;
               const placed = this.placeDir(
                 pool,
