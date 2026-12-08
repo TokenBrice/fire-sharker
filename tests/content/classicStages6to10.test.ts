@@ -294,13 +294,25 @@ describe('W2-ClassicStages6to10 — locked 1:1 stage table', () => {
     expect(EXPECTED.map((e) => e.parWeaponLevel)).toEqual([6, 6, 6, 6, 6]);
   });
 
-  it('locks a v0.7 bossHpMultBps per stage (<= 10_000, 10_000 until Phase 4B tunes it) that the live boss spawn applies to every phase-0 part', () => {
-    for (const exp of EXPECTED) {
+  it('locks the Phase 4B bossHpMultBps per stage (C6–C10 13_000 / 13_000 / 14_500 / 13_500 / 11_500 in [11_500, 14_500]) that the live boss spawn applies to every phase-0 part', () => {
+    const expectedMult = [13_000, 13_000, 14_500, 13_500, 11_500];
+    let previousEffectiveHp = 0;
+    for (const [i, exp] of EXPECTED.entries()) {
       const sector = CLASSIC_STAGES_6_TO_10[exp.id];
+      expect(sector.bossId, `${exp.id} owns an end boss`).toBe(exp.bossId);
       const mult = sector.bossHpMultBps ?? DEFAULT_BOSS_HP_MULT_BPS;
       expect(Number.isInteger(mult), `${exp.id} integer multiplier`).toBe(true);
-      expect(mult, `${exp.id} never buffs the authored HP`).toBeLessThanOrEqual(10_000);
       expect(mult, `${exp.id} meaningful multiplier`).toBeGreaterThan(0);
+      expect(mult % 100, `${exp.id} multiple of 100 bps`).toBe(0);
+      expect(mult, `${exp.id} v0.7 Classic band floor`).toBeGreaterThanOrEqual(11_500);
+      expect(mult, `${exp.id} v0.7 Classic band ceiling`).toBeLessThanOrEqual(14_500);
+      expect(mult, `${exp.id} locked multiplier`).toBe(expectedMult[i]);
+      // Effective Refit HP (Σ parts × stage multiplier) climbs strictly C6 → C10 (11_232 → 13_156 HP).
+      let totalSub = 0;
+      for (const part of BOSSES[exp.bossId].parts) totalSub += part.maxHpSub;
+      const effectiveHp = (totalSub * mult) / 10_000 / 100;
+      expect(effectiveHp, `${exp.id} effective HP monotonic`).toBeGreaterThan(previousEffectiveHp);
+      previousEffectiveHp = effectiveHp;
       const world = launchWorld(CONTENT_REGISTRY, 'wpn_spread');
       spawnBoss(world, exp.bossId, CONTENT_REGISTRY);
       const def = BOSSES[exp.bossId];
