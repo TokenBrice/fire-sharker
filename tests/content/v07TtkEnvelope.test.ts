@@ -1,24 +1,36 @@
 /**
- * Fire Sharker v0.7 — Phase 0 Seat 0A TTK Envelope Characterization (IMPLEMENTATION_PLAN_V0.7.md §2.4).
+ * Fire Sharker v0.7 — Phase 4D LOCKED Analytic TTK Gate (IMPLEMENTATION_PLAN_V0.7.md §2.4, §5.11).
  *
- * Exercises the frozen analytic helper across all 6 Core + 9 Classic bosses × 5 weapons on `v07-base`:
- * every cell is finite & positive, the structural identities of the formula hold, and the HEAD baseline
- * envelope is pinned so Phase 4D can upgrade this file to the strict `[15, 70] s` gate deliberately.
- * MUST PASS on `v07-base` (zero `src/` changes).
+ * Upgrades the Phase 0A characterization into the locked balance gate on `v07/p4-balance`:
+ *   - 240 Core Refit cells (S1–S6 × 5 weapons × solo/2P × T0/T5 × min/peak) + 60 Core Arcade Pure T5 cells,
+ *   - 360 Classic Refit cells (C2–C10 × 5 weapons × solo/2P × T0/T5 × min/peak) + 180 Classic Arcade Pure T5 cells,
+ *   every one strictly inside `(15, 70) s` with the frozen §2.4 formula, the authored `bossHpMultBps`, the
+ *   recast Threat Ranks, and stage-exact `K_min` / `K_peak` from the real 45-card `bossDpsDeltaBps` sums.
+ *
+ * Cell definitions (Phase 4A / 4B balance contract):
+ *   - Core Refit min  = par P-level (`PAR_BUILD_BY_SECTOR`) × `K_min` (weakest legal `parOverhaulCount` pick).
+ *   - Core Refit peak = par P-level × `K_peak` (strongest legal `parOverhaulCount` pick).
+ *   - Classic Refit min  = par P-level (`CLASSIC_PAR_BUILD_BY_STAGE`) × `K_min`.
+ *   - Classic Refit peak = Lv 6 × `K_peak`, less the 4 × 3.5 % bomb ceiling (Classic hands out MAX weapons early).
+ *   - Core Arcade Pure T5  = par P-level, 0 Overhauls, `ARCADE_PURE_BOSS_HP_BPS`, solo/2P.
+ *   - Classic Arcade Pure T5 = {par P-level, Lv 6 − bomb ceiling} × 0 Overhauls × `ARCADE_PURE_BOSS_HP_BPS`, solo/2P.
  */
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
-import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
+import { CLASSIC_PAR_BUILD_BY_STAGE, CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
 import { CLASSIC_BOSSES } from '@content/classic/classicBosses';
 import { CONTENT_REGISTRY } from '@content/registry';
-import { getThreatRankDef, MAX_THREAT_RANK } from '@content/threatRanks';
-import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
-import type { BossId, WeaponId } from '@content/types';
+import { getThreatRankDef, MAX_THREAT_RANK, THREAT_RANKS } from '@content/threatRanks';
+import { ARCADE_PURE_BOSS_HP_BPS, PAR_BUILD_BY_SECTOR, type ParBuild } from '@content/draftSchedule';
+import { capstoneCount, declaredBossDpsDeltaBps, nextUpgradeInFamily } from '@content/weaponUpgrades';
+import type { WeaponId, WeaponLevel } from '@content/types';
 import { BPS_ONE, BOSS_CORE_ARMOR_MULT_BPS, DMG_SCALE } from '@sim/constants';
+import { overhaulBossTargetBps } from '@sim/systems/weapons/shared';
 import {
   ALL_5_WEAPON_IDS,
   ALL_6_LEVELS,
   ALL_V07_BOSS_IDS,
+  ALL_V07_SECTOR_BOSS_CELLS,
   CLASSIC_BOSS_IDS,
   CLASSIC_BOSS_SECTOR_IDS,
   CORE_BOSS_IDS,
@@ -35,6 +47,7 @@ import {
   coreArmorHpMultiplier,
   emittedDpsHpPerSec,
   overhaulFactorFromBps,
+  type SectorBossCell,
   ttkSeconds,
   ttkWithPeakBombCeiling,
   type TtkInput,
@@ -42,14 +55,12 @@ import {
 
 /** Canonical 600-tick (10 s @ 60 Hz) DPS measurement window from `budgets.test.ts`. */
 const PAR_TTK_WINDOW_TICKS = 600;
-/** Reference weapon for the pinned baseline tables (ballistic, `u_w = 0.31`). */
-const REFERENCE_WEAPON: WeaponId = 'wpn_spread';
 
 /* ------------------------------------------------------------------ */
 /* Catalogue                                                           */
 /* ------------------------------------------------------------------ */
 
-describe('v0.7 Phase 0A — TTK envelope catalogue (6 Core + 9 Classic bosses)', () => {
+describe('v0.7 Phase 4D — TTK envelope catalogue (6 Core + 9 Classic bosses)', () => {
   it('derives the 6 Core bosses from sectorOrder and the 9 Classic bosses from classicSectorOrder (classic_s1 has bossId null)', () => {
     expect(CORE_SECTOR_IDS).toEqual([
       'sec_1_emerald_foothills',
@@ -113,7 +124,7 @@ describe('v0.7 Phase 0A — TTK envelope catalogue (6 Core + 9 Classic bosses)',
 /* Emitted DPS & boss HP conventions                                   */
 /* ------------------------------------------------------------------ */
 
-describe('v0.7 Phase 0A — emitted DPS and boss effective HP match the budgets.test.ts conventions', () => {
+describe('v0.7 Phase 4D — emitted DPS and boss effective HP match the budgets.test.ts conventions', () => {
   it('analytic emitted DPS equals the frozen EXPECTED_V06_DPS tables byte-for-byte at every Lv 1–6', () => {
     for (const weaponId of ALL_5_WEAPON_IDS) {
       const def = CONTENT_REGISTRY.weapons[weaponId];
@@ -144,7 +155,7 @@ describe('v0.7 Phase 0A — emitted DPS and boss effective HP match the budgets.
     });
   });
 
-  it('Classic solo effective HP is pinned [5760, 6640, 7280, 6880, 8160, 8640, 8160, 9360, 11440] HP (C5 < C4 and C8 < C7 on HEAD; Phase 4B re-tunes)', () => {
+  it('Classic solo effective HP is pinned [5760, 6640, 7280, 6880, 8160, 8640, 8160, 9360, 11440] HP (raw authored pools; Phase 4B bossHpMultBps restores the monotonic ladder)', () => {
     const expected = [5_760, 6_640, 7_280, 6_880, 8_160, 8_640, 8_160, 9_360, 11_440];
     CLASSIC_BOSS_IDS.forEach((bossId, i) => expect(bossSoloEffectiveHp(bossId), bossId).toBe(expected[i]));
   });
@@ -197,9 +208,8 @@ function allCells(): Cell[] {
 }
 
 const CELLS: readonly Cell[] = allCells();
-const inBand = (ttkSec: number): boolean => ttkSec >= V07_TTK_BAND_SEC.min && ttkSec <= V07_TTK_BAND_SEC.max;
 
-describe('v0.7 Phase 0A — frozen analytic TTK matrix on v07-base (characterization; Phase 4D tightens to [15, 70] s)', () => {
+describe('v0.7 Phase 4D — frozen analytic TTK formula over the raw 3_600-cell matrix (structural identities)', () => {
   it('covers 15 bosses × 5 weapons × Lv 1–6 × solo/2P × T0/T5 × K_min/K_peak = 3_600 finite positive cells', () => {
     expect(CELLS).toHaveLength(15 * 5 * 6 * 2 * 2 * 2);
     for (const cell of CELLS) {
@@ -241,64 +251,180 @@ describe('v0.7 Phase 0A — frozen analytic TTK matrix on v07-base (characteriza
       }
     }
   });
+});
 
-  it('documents the HEAD v07-base baseline envelope (solo / T0 / K_min, reference weapon wpn_spread)', () => {
-    // Lv 6 solo T0 K_min TTK (s) per boss with the reference weapon — the pre-balance-lock ladder.
-    const lv6Reference: Readonly<Record<BossId, number>> = {
-      boss_s1_colossus: 17.7,
-      boss_s2_dreadnought: 27.1,
-      boss_s3_rail_fortress: 37.6,
-      boss_s4_twin_leviathan: 42.3,
-      boss_s5_cryo_carrier: 53.2,
-      boss_s6_otakebi: 64.7,
-      boss_c2_gantry: 15.0,
-      boss_c3_battleship: 17.3,
-      boss_c4_rail_dome: 19.0,
-      boss_c5_hover_tank: 17.9,
-      boss_c6_super_bomber: 21.3,
-      boss_c7_bomber_trio: 22.5,
-      boss_c8_carrier: 21.3,
-      boss_c9_hovercraft_trio: 24.4,
-      boss_c10_mega_fortress: 29.8,
-    };
-    for (const bossId of ALL_V07_BOSS_IDS) {
-      expect(ttkSeconds({ bossId, weaponId: REFERENCE_WEAPON, weaponLevel: 6 }), bossId).toBeCloseTo(lv6Reference[bossId], 1);
+/* ------------------------------------------------------------------ */
+/* LOCKED v0.7 balance gate (640 + Arcade Pure cells)                  */
+/* ------------------------------------------------------------------ */
+
+/** Every end mask reachable with `picks` deterministic Refit Overhaul picks (next rank per family, <= 1 Capstone). */
+function reachableMasks(weaponId: WeaponId, picks: number): readonly number[] {
+  const out = new Set<number>();
+  const recurse = (mask: number, left: number): void => {
+    if (left === 0) {
+      out.add(mask);
+      return;
     }
-    // Core par build (`PAR_BUILD_BY_SECTOR.parWeaponLevel`) with the reference weapon: all 6 cells ≤ 70 s on HEAD.
-    const corePar: readonly [number, number][] = [
-      [3, 44.6],
-      [4, 50.0],
-      [5, 49.3],
-      [5, 55.4],
-      [6, 53.2],
-      [6, 64.7],
-    ];
-    CORE_BOSS_IDS.forEach((bossId, i) => {
-      expect(PAR_BUILD_BY_SECTOR[i]!.parWeaponLevel).toBe(corePar[i]![0]);
-      const ttk = ttkSeconds({ bossId, weaponId: REFERENCE_WEAPON, weaponLevel: PAR_BUILD_BY_SECTOR[i]!.parWeaponLevel });
-      expect(ttk, bossId).toBeCloseTo(corePar[i]![1], 1);
-      expect(ttk, bossId).toBeLessThanOrEqual(V07_TTK_BAND_SEC.max);
-    });
+    for (let family = 0; family < 3; family++) {
+      const card = nextUpgradeInFamily(weaponId, family, mask);
+      if (card === null) continue;
+      if (card.isCapstone && capstoneCount(mask) >= 1) continue;
+      recurse(mask | (1 << card.bit), left - 1);
+    }
+  };
+  recurse(0, picks);
+  return [...out];
+}
+
+/** Stage-exact `K_min` / `K_peak` from the declared 45-card `bossDpsDeltaBps` sums of every legal `picks`-card build. */
+function stageK(weaponId: WeaponId, picks: number): { readonly kMin: number; readonly kPeak: number } {
+  const ks = reachableMasks(weaponId, picks).map((mask) => overhaulFactorFromBps(BPS_ONE + declaredBossDpsDeltaBps(weaponId, mask)));
+  return { kMin: Math.min(...ks), kPeak: Math.max(...ks) };
+}
+
+type Campaign = 'core' | 'classic';
+type GateKind = 'refit_min' | 'refit_peak' | 'pure_par' | 'pure_lv6';
+
+interface GateCell {
+  readonly label: string;
+  readonly campaign: Campaign;
+  readonly kind: GateKind;
+  readonly ttkSec: number;
+}
+
+function parBuildFor(stage: SectorBossCell, campaign: Campaign): ParBuild {
+  if (campaign === 'core') return PAR_BUILD_BY_SECTOR[CORE_SECTOR_IDS.indexOf(stage.sectorId as (typeof CORE_SECTOR_IDS)[number])]!;
+  return CLASSIC_PAR_BUILD_BY_STAGE[CLASSIC_SECTOR_ORDER.indexOf(stage.sectorId as (typeof CLASSIC_SECTOR_ORDER)[number])]!;
+}
+
+function gateCells(): GateCell[] {
+  const cells: GateCell[] = [];
+  for (const stage of ALL_V07_SECTOR_BOSS_CELLS) {
+    const campaign: Campaign = stage.sectorId.startsWith('classic_') ? 'classic' : 'core';
+    const par = parBuildFor(stage, campaign);
+    const parLevel = par.parWeaponLevel as WeaponLevel;
+    for (const weaponId of ALL_5_WEAPON_IDS) {
+      const { kMin, kPeak } = stageK(weaponId, par.parOverhaulCount);
+      for (const pilots of ['solo', 'coop2p'] as const) {
+        for (const threatRank of [0, MAX_THREAT_RANK]) {
+          const base = { bossId: stage.bossId, weaponId, pilots, threatRank, stageHpMultBps: stage.bossHpMultBps } as const;
+          const tag = `${stage.sectorId} ${weaponId} ${pilots} T${threatRank}`;
+          cells.push({ label: `${tag} min Lv${parLevel} K${kMin.toFixed(2)}`, campaign, kind: 'refit_min', ttkSec: ttkSeconds({ ...base, weaponLevel: parLevel, overhaulK: kMin }) });
+          const peak =
+            campaign === 'core'
+              ? ttkSeconds({ ...base, weaponLevel: parLevel, overhaulK: kPeak })
+              : ttkWithPeakBombCeiling(ttkSeconds({ ...base, weaponLevel: 6, overhaulK: kPeak }));
+          cells.push({ label: `${tag} peak K${kPeak.toFixed(2)}`, campaign, kind: 'refit_peak', ttkSec: peak });
+        }
+        const pure = { bossId: stage.bossId, weaponId, pilots, threatRank: MAX_THREAT_RANK, stageHpMultBps: stage.bossHpMultBps, arcadePure: true } as const;
+        cells.push({ label: `${stage.sectorId} ${weaponId} ${pilots} T5 Arcade Pure Lv${parLevel}`, campaign, kind: 'pure_par', ttkSec: ttkSeconds({ ...pure, weaponLevel: parLevel }) });
+        if (campaign === 'classic') {
+          cells.push({ label: `${stage.sectorId} ${weaponId} ${pilots} T5 Arcade Pure Lv6 − bombs`, campaign, kind: 'pure_lv6', ttkSec: ttkWithPeakBombCeiling(ttkSeconds({ ...pure, weaponLevel: 6 })) });
+        }
+      }
+    }
+  }
+  return cells;
+}
+
+const GATE: readonly GateCell[] = gateCells();
+const strictlyInBand = (ttkSec: number): boolean => ttkSec > V07_TTK_BAND_SEC.min && ttkSec < V07_TTK_BAND_SEC.max;
+const select = (campaign: Campaign, kinds: readonly GateKind[]): readonly GateCell[] => GATE.filter((c) => c.campaign === campaign && kinds.includes(c.kind));
+const effectiveRefitHp = (stage: SectorBossCell): number => (bossSoloEffectiveHp(stage.bossId) * stage.bossHpMultBps) / BPS_ONE;
+
+describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade Pure 0.85x, Overhaul rail 1.45x)', () => {
+  it('Threat 5 bossHpBps <= 11_500, ARCADE_PURE_BOSS_HP_BPS === 8_500, OVERHAUL_BOSS_BUDGET_BPS === 14_500', () => {
+    expect(getThreatRankDef(MAX_THREAT_RANK).bossHpBps).toBeLessThanOrEqual(11_500);
+    expect(THREAT_RANKS.map((r) => r.bossHpBps)).toEqual([10_000, 10_300, 10_600, 10_900, 11_200, 11_500]);
+    expect(ARCADE_PURE_BOSS_HP_BPS).toBe(8_500);
+    expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(14_500);
   });
 
-  it('pins the HEAD full-matrix extremes and band occupancy (outside-band cells are expected until the Phase 4 balance lock)', () => {
-    const sorted = [...CELLS].sort((a, b) => a.ttkSec - b.ttkSec);
-    const min = sorted[0]!;
-    const max = sorted[sorted.length - 1]!;
-    // 1_974 / 3_600 analytic cells already sit inside [15, 70] s on HEAD; the rest are the Phase 4 balance workload.
-    expect(min.label).toBe('boss_c2_gantry wpn_spread Lv6 coop2p T0 K1.45');
-    expect(min.ttkSec).toBeCloseTo(9.33, 2);
-    expect(max.label).toBe('boss_s6_otakebi wpn_beam Lv1 solo T5 K1');
-    expect(max.ttkSec).toBeCloseTo(659.09, 2);
-    expect(CELLS.filter((c) => inBand(c.ttkSec))).toHaveLength(1_974);
-    const soloT0Kmin = CELLS.filter((c) => c.input.pilots === 'solo' && c.input.threatRank === 0 && c.input.overhaulK === K_OVERHAUL_MIN);
-    expect(soloT0Kmin).toHaveLength(450);
-    expect(soloT0Kmin.filter((c) => inBand(c.ttkSec))).toHaveLength(248);
-    // Band occupancy can only improve with Overhauls / 2P: K_peak cells are never outside when K_min is inside.
-    for (const cell of CELLS) {
-      if (cell.input.overhaulK === K_OVERHAUL_PEAK) {
-        const minK = ttkSeconds({ ...cell.input, overhaulK: K_OVERHAUL_MIN });
-        if (minK <= V07_TTK_BAND_SEC.max) expect(cell.ttkSec).toBeLessThanOrEqual(V07_TTK_BAND_SEC.max);
+  it('every legal 5-pick end build (5 planes × 12) declares K <= 1.45 and the live honest boss multiplier never exceeds it', () => {
+    for (const weaponId of ALL_5_WEAPON_IDS) {
+      const masks = reachableMasks(weaponId, 5);
+      expect(masks, weaponId).toHaveLength(12);
+      for (const mask of masks) {
+        const declared = BPS_ONE + declaredBossDpsDeltaBps(weaponId, mask);
+        expect(declared, `${weaponId} 0b${mask.toString(2)}`).toBeLessThanOrEqual(OVERHAUL_BOSS_BUDGET_BPS);
+        expect(declared, `${weaponId} 0b${mask.toString(2)}`).toBeGreaterThan(BPS_ONE);
+        const live = overhaulBossTargetBps(CONTENT_REGISTRY, weaponId, mask);
+        expect(live, `${weaponId} 0b${mask.toString(2)} live`).toBeLessThanOrEqual(declared);
+        expect(live, `${weaponId} 0b${mask.toString(2)} live`).toBeGreaterThan(BPS_ONE);
+      }
+    }
+  });
+
+  it('Core S1–S6 effective Refit boss HP climbs strictly 6_800 → 9_776 → 13_104 → 14_256 → 17_952 → 21_080', () => {
+    const core = ALL_V07_SECTOR_BOSS_CELLS.slice(0, 6);
+    expect(core.map((s) => s.bossHpMultBps)).toEqual([10_000, 9_400, 9_100, 8_800, 8_800, 8_500]);
+    const ladder = core.map(effectiveRefitHp);
+    const expected = [6_800, 9_776, 13_104, 14_256, 17_952, 21_080];
+    ladder.forEach((hp, i) => expect(hp, core[i]!.sectorId).toBeCloseTo(expected[i]!, 6));
+    for (let i = 1; i < ladder.length; i++) expect(ladder[i]!).toBeGreaterThan(ladder[i - 1]!);
+  });
+
+  it('Classic C2–C10 effective Refit boss HP climbs strictly 7_891.2 → 13_156 (classic_s1 has no end boss)', () => {
+    expect(CLASSIC_SECTORS.classic_s1.bossId).toBeNull();
+    expect(CLASSIC_SECTORS.classic_s1.bossHpMultBps).toBeUndefined();
+    const classic = ALL_V07_SECTOR_BOSS_CELLS.slice(6);
+    expect(classic.map((s) => s.sectorId)).toEqual(CLASSIC_BOSS_SECTOR_IDS);
+    expect(classic.map((s) => s.bossHpMultBps)).toEqual([13_700, 13_000, 12_500, 14_500, 13_000, 13_000, 14_500, 13_500, 11_500]);
+    const ladder = classic.map(effectiveRefitHp);
+    const expected = [7_891.2, 8_632, 9_100, 9_976, 10_608, 11_232, 11_832, 12_636, 13_156];
+    ladder.forEach((hp, i) => expect(hp, classic[i]!.sectorId).toBeCloseTo(expected[i]!, 6));
+    for (let i = 1; i < ladder.length; i++) expect(ladder[i]!).toBeGreaterThan(ladder[i - 1]!);
+  });
+});
+
+describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside (15, 70) s', () => {
+  it('covers 240 Core Refit + 60 Core Arcade Pure T5 + 360 Classic Refit + 180 Classic Arcade Pure T5 = 840 cells', () => {
+    expect(select('core', ['refit_min', 'refit_peak'])).toHaveLength(240);
+    expect(select('core', ['pure_par', 'pure_lv6'])).toHaveLength(60);
+    expect(select('classic', ['refit_min', 'refit_peak'])).toHaveLength(360);
+    expect(select('classic', ['pure_par', 'pure_lv6'])).toHaveLength(180);
+    expect(GATE).toHaveLength(840);
+    // §2.4: 240 Core + 360 Classic = the 600 Refit analytic cells (plus 240 Arcade Pure T5 cells on top).
+    expect(select('core', ['refit_min', 'refit_peak']).length + select('classic', ['refit_min', 'refit_peak']).length).toBe(600);
+  });
+
+  it.each([
+    ['Core Refit (240)', 'core', ['refit_min', 'refit_peak']],
+    ['Core Arcade Pure T5 (60)', 'core', ['pure_par']],
+    ['Classic Refit (360)', 'classic', ['refit_min', 'refit_peak']],
+    ['Classic Arcade Pure T5 (180)', 'classic', ['pure_par', 'pure_lv6']],
+  ] as const)('%s: every cell strictly inside (15, 70) s', (_label, campaign, kinds) => {
+    const cells = select(campaign, kinds);
+    expect(cells.length).toBeGreaterThan(0);
+    for (const cell of cells) {
+      expect(Number.isFinite(cell.ttkSec), cell.label).toBe(true);
+      expect(strictlyInBand(cell.ttkSec), `${cell.label} = ${cell.ttkSec.toFixed(2)} s`).toBe(true);
+    }
+  });
+
+  it('pins the locked envelope extremes (Core 33.18–68.17 s, Classic 15.03–69.70 s)', () => {
+    const extremes = (campaign: Campaign): readonly [GateCell, GateCell] => {
+      const sorted = [...GATE.filter((c) => c.campaign === campaign)].sort((a, b) => a.ttkSec - b.ttkSec);
+      return [sorted[0]!, sorted[sorted.length - 1]!];
+    };
+    const [coreMin, coreMax] = extremes('core');
+    expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(33.18, 2);
+    expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.17, 2);
+    const [classicMin, classicMax] = extremes('classic');
+    expect(classicMin.ttkSec, classicMin.label).toBeCloseTo(15.03, 2);
+    expect(classicMax.ttkSec, classicMax.label).toBeCloseTo(69.7, 2);
+  });
+
+  it('band ordering: K_peak never slower than K_min, 2P never slower than solo, T5 never faster than T0', () => {
+    for (const stage of ALL_V07_SECTOR_BOSS_CELLS) {
+      for (const weaponId of ALL_5_WEAPON_IDS) {
+        const par = parBuildFor(stage, stage.sectorId.startsWith('classic_') ? 'classic' : 'core');
+        const { kMin, kPeak } = stageK(weaponId, par.parOverhaulCount);
+        expect(kPeak, `${stage.sectorId} ${weaponId}`).toBeGreaterThanOrEqual(kMin);
+        if (par.parOverhaulCount === 0) expect(kMin).toBe(1);
+        const base = { bossId: stage.bossId, weaponId, weaponLevel: par.parWeaponLevel as WeaponLevel, stageHpMultBps: stage.bossHpMultBps } as const;
+        expect(ttkSeconds({ ...base, pilots: 'coop2p' })).toBeLessThan(ttkSeconds(base));
+        expect(ttkSeconds({ ...base, threatRank: MAX_THREAT_RANK })).toBeGreaterThan(ttkSeconds(base));
       }
     }
   });
