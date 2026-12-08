@@ -27,4 +27,5 @@ Same!*.md
 # Third-party reference captures are for local comparison only
 agents/graphics-review/ref-original/
 agents/graphics-review/ref-current/
+agents/graphics-review/captures/
 agents/graphics-review/tmp/

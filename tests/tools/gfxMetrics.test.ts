@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import { checkFrame, computeMetrics, frameTag, type RgbaImage } from '../../tools/gfx/metrics.mjs';
+import { decodePng, encodePng, resampleNearest } from '../../tools/gfx/png.mjs';
+
+/** Build a w×h image from a per-pixel colour function. */
+function image(w: number, h: number, px: (x: number, y: number) => readonly [number, number, number]): RgbaImage {
+  const data = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set([...px(x, y), 255], (y * w + x) * 4);
+  return { width: w, height: h, data };
+}
+const BLACK = [0, 0, 0] as const;
+const WHITE = [255, 255, 255] as const;
+
+describe('gfx metrics maths', () => {
+  it('flat mid-grey: no saturation, no spread, one colour', () => {
+    const m = computeMetrics(image(54, 72, () => [128, 128, 128]), { block: 18 });
+    expect(m.meanS).toBe(0);
+    expect(m.p05V).toBeCloseTo(128 / 255, 6);
+    expect(m.p95V).toBeCloseTo(128 / 255, 6);
+    expect(m.fracV60).toBe(0);
+    expect(m.uniqueColors).toBe(1);
+    expect(m.colors95).toBe(1);
+    expect(m.macroV).toBe(0);
+    expect(m.microV).toBe(0);
+  });
+
+  it('18 px black/white blocks are pure macro contrast', () => {
+    const m = computeMetrics(image(54, 72, (x, y) => (((x / 18) | 0) + ((y / 18) | 0)) % 2 === 0 ? BLACK : WHITE), { block: 18 });
+    expect(m.macroV).toBeCloseTo(0.5, 6);
+    expect(m.microV).toBeCloseTo(0, 6);
+    expect(m.ratio).toBeGreaterThan(1e5);
+    expect(m.fracV60).toBeCloseTo(0.5, 6);
+    expect(m.colors95).toBe(2);
+    expect(m.uniqueColors).toBe(2);
+    expect(m.p05V).toBe(0);
+    expect(m.p95V).toBe(1);
+  });
+
+  it('1 px checkerboard is pure micro texture', () => {
+    const m = computeMetrics(image(54, 72, (x, y) => ((x + y) & 1 ? WHITE : BLACK)), { block: 18 });
+    expect(m.macroV).toBeCloseTo(0, 6);
+    expect(m.microV).toBeCloseTo(0.5, 6);
+    expect(m.ratio).toBeLessThan(1e-3);
+  });
+
+  it('saturation and chroma: pure red/blue blocks', () => {
+    const m = computeMetrics(image(36, 36, (x) => (x < 18 ? [255, 0, 0] : [0, 0, 255])), { block: 18 });
+    expect(m.meanS).toBe(1);
+    expect(m.p90S).toBe(1);
+    expect(m.macroV).toBe(0); // same value, different hue
+    expect(m.macroChroma).toBeGreaterThan(0.5);
+  });
+
+  it('3-bit quantisation merges near colours; raw unique count does not', () => {
+    const m = computeMetrics(image(36, 36, (x) => [100 + (x % 4), 100, 100]), { block: 18 });
+    expect(m.uniqueColors).toBe(4);
+    expect(m.colors95).toBe(1);
+  });
+
+  it('colours-for-95% counts the dominant bins only', () => {
+    // 97 px base colour, 3 px of 3 rare colours (3%): 95% is reached by the base colour alone.
+    const m = computeMetrics(image(10, 10, (x, y) => (y === 9 && x < 3 ? [x ? 255 : 0, x === 2 ? 255 : 0, 0] : [10, 10, 10])), { block: 5 });
+    expect(m.colors95).toBe(1);
+    expect(m.uniqueColors).toBe(4);
+  });
+
+  it('sprite-mask hook drops masked pixels from the per-pixel stats', () => {
+    const img = image(36, 36, (x) => (x < 18 ? WHITE : BLACK));
+    const mask = new Uint8Array(36 * 36);
+    for (let y = 0; y < 36; y++) for (let x = 18; x < 36; x++) mask[y * 36 + x] = 1; // hide the black half
+    expect(computeMetrics(img, { block: 18 }).fracV60).toBeCloseTo(0.5, 6);
+    expect(computeMetrics(img, { block: 18, mask }).fracV60).toBe(1);
+  });
+
+  it('nearest resample recovers an integer-upscaled image and PNG round-trips', () => {
+    const small = image(6, 4, (x, y) => [x * 40, y * 60, 7]);
+    const big = resampleNearest(small, 18, 12);
+    expect(Array.from(resampleNearest(big, 6, 4).data)).toEqual(Array.from(small.data));
+    const back = decodePng(encodePng(big));
+    expect(back.width).toBe(18);
+    expect(Array.from(back.data)).toEqual(Array.from(big.data));
+  });
+});
+
+describe('gfx --assert checks (plan §3.3 tests 1-4)', () => {
+  const good = { meanS: 0.6, p90S: 0.9, p05V: 0.05, p95V: 0.85, fracV60: 0.3, colors95: 24, uniqueColors: 300, macroV: 0.22, microV: 0.1, ratio: 2, macroChroma: 0.2 };
+
+  it('tags frames from their file names', () => {
+    expect(frameTag('classic-s6-mid').type).toBe('mixed-land');
+    expect(frameTag('classic-s3-start').type).toBe('open-sea');
+    expect(frameTag('classic-s2-mid').type).toBe('open-sea');
+    expect(frameTag('classic-s2-boss').type).toBe('skip');
+    expect(frameTag('unknown-frame').type).toBe('skip');
+  });
+
+  it('passes a Fire-Shark-like land frame and fails the grey-clamped baseline look', () => {
+    expect(checkFrame(good, { type: 'mixed-land', bright: true })).toEqual([]);
+    const dull = { ...good, meanS: 0.33, p05V: 0.18, p95V: 0.47, fracV60: 0.03, macroV: 0.07, ratio: 0.76, uniqueColors: 10000 };
+    expect(checkFrame(dull, { type: 'mixed-land', bright: true }).map((f) => f.slice(0, 2))).toEqual(['T4', 'T1', 'T1', 'T1', 'T2', 'T3', 'T3']);
+    expect(checkFrame(dull, { type: 'mixed-land', industrial: true }).some((f) => f.startsWith('T2'))).toBe(false);
+  });
+
+  it('open sea is judged on water saturation instead of the land rules', () => {
+    expect(checkFrame({ ...good, meanS: 0.84, p95V: 0.5, macroV: 0.04, ratio: 0.4 }, { type: 'open-sea' })).toEqual([]);
+    expect(checkFrame({ ...good, meanS: 0.39 }, { type: 'open-sea' })).toHaveLength(1);
+  });
+});

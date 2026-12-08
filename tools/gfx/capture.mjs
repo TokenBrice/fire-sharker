@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+// Playwright capture of playfield-canvas and full-page PNGs per stage x checkpoint, via window.__fireSharkerDebug.
+// Prerequisite: `pnpm build` (this script only serves dist/ with its own `vite preview`; it never builds).
+//   pnpm gfx:capture -- [--label baseline] [--out dir] [--stages classic-s2,core-s1|all|classic|core]
+//     [--checkpoints start,mid,late,boss] [--viewport 1920x1080] [--port 4195] [--seed 7]
+//     [--filmstrip N --step TICKS --filmstrip-at mid]   N consecutive frames TICKS sim ticks apart (deterministic clock)
+//     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
+// Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).
+import { chromium } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const CANVAS = '[data-testid="playfield-mount"] canvas';
+const CLASSIC = Array.from({ length: 10 }, (_, i) => `classic-s${i + 1}`);
+const CORE = ['sec_1_emerald_foothills', 'sec_2_azure_armada', 'sec_3_foundry_rail', 'sec_4_scorched_dune', 'sec_5_frostbound_perimeter', 'sec_6_sky_citadel'];
+const CORE_SHORT = CORE.map((_, i) => `core-s${i + 1}`);
+const RUNUP_TICKS = 120; // natural play after a scroll teleport so waves are in flight, not freshly spawned
+
+/** Checkpoint -> launch recipe. Classic stages are one long scroll_map (segment 0, then boss = segment 1); Core stages are 8 segments (boss = 7). */
+function recipe(short, cp) {
+  if (short.startsWith('classic')) {
+    if (cp === 'boss') return short === 'classic-s1' ? null : { seg: 1, scrollPx: 0, wait: 360 };
+    return { seg: 0, scrollPx: { start: 0, mid: 1600, late: 3200 }[cp], wait: cp === 'start' ? 150 : RUNUP_TICKS };
+  }
+  return { seg: { start: 0, mid: 3, late: 5, boss: 7 }[cp], scrollPx: 0, wait: cp === 'boss' ? 360 : cp === 'start' ? 150 : 240 };
+}
+const sectorOf = (short) => (short.startsWith('classic') ? short.replace('-', '_') : CORE[Number(short.slice(6)) - 1]);
+
+function parseArgs(argv) {
+  const o = { label: 'baseline', port: 4195, viewport: '1920x1080', seed: 7, stages: 'all', checkpoints: 'start,mid,late,boss', step: 6, 'filmstrip-at': 'mid' };
+  for (let i = 0; i < argv.length; i++) {
+    if (!argv[i].startsWith('--')) continue;
+    const k = argv[i].slice(2);
+    o[k] = k === 'fast-forward' ? true : argv[++i];
+  }
+  o.port = Number(o.port); o.seed = Number(o.seed); o.step = Number(o.step); o.filmstrip = Number(o.filmstrip ?? 0);
+  if (o.port === 4173) throw new Error('port 4173 is reserved for the dev/test server; pick another (default 4195)');
+  o.out = resolve(ROOT, o.out ?? `agents/graphics-review/captures/${o.label}`);
+  const [vw, vh] = o.viewport.split('x').map(Number);
+  o.vw = vw; o.vh = vh;
+  o.stageList = o.stages === 'all' ? [...CLASSIC, ...CORE_SHORT] : o.stages === 'classic' ? CLASSIC : o.stages === 'core' ? CORE_SHORT : o.stages.split(',');
+  return o;
+}
+
+async function startPreview(port) {
+  if (!existsSync(join(ROOT, 'dist/index.html'))) throw new Error('dist/ missing: run `pnpm build` first');
+  const proc = spawn(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: ROOT, stdio: 'ignore' });
+  for (let i = 0; i < 100; i++) {
+    try { if ((await fetch(`http://127.0.0.1:${port}/`)).ok) return proc; } catch { /* not up yet */ }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  proc.kill();
+  throw new Error(`vite preview did not come up on port ${port} (busy?)`);
+}
+
+const o = parseArgs(process.argv.slice(2).filter((a) => a !== '--'));
+mkdirSync(o.out, { recursive: true });
+const server = await startPreview(o.port);
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
+const manifest = { label: o.label, viewport: o.viewport, seed: o.seed, mode: o['fast-forward'] ? 'fast-forward' : 'teleport', frames: [] };
+try {
+  // The page clock is frozen (Playwright fake timers) and advanced by hand, so every run of a (stage, checkpoint, seed) lands on
+  // the same sim tick and the same frame regardless of machine speed. The loop is driven at 16 ms/frame, ~0.96 sim ticks/frame.
+  const page = await browser.newPage({ viewport: { width: o.vw, height: o.vh } });
+  await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true }));
+  page.on('pageerror', (e) => console.log('pageerror', e.message));
+  await page.clock.install({ time: 0 });
+  await page.goto(`http://127.0.0.1:${o.port}/`);
+  await page.clock.pauseAt(1000);
+  /** Advance the frozen clock one frame at a time until `pred(arg)` holds in the page. */
+  async function until(pred, arg, maxFrames = 3000) {
+    for (let i = 0; i < maxFrames; i++) { if (await page.evaluate(pred, arg)) return; await page.clock.runFor(16); }
+    throw new Error(`frozen clock: condition not met within ${maxFrames} frames`);
+  }
+  /** Keep the pilot alive and confirm any boon/retrofit overlay (it pauses the sim until answered). */
+  const assist = () => page.evaluate(() => {
+    const w = window.__fireSharkerDebug.getWorldState();
+    if (w) w.players[0].iFrames = 100000;
+    if (document.querySelector('[data-testid="retrofit-picker"]')) { window.__fireSharkerDebug.dispatchTestKey('Enter', true); window.__fireSharkerDebug.dispatchTestKey('Enter', false); }
+    return w?.tick ?? 0;
+  });
+  /** Advance to sim tick `target`, in coarse chunks first and single frames at the end. */
+  async function tickTo(target) {
+    for (let guard = 0; guard < 4000; guard++) {
+      const left = target - (await assist());
+      if (left <= 0) return;
+      await page.clock.runFor(left > 40 ? 16 * 30 : 16);
+    }
+    throw new Error(`tick ${target} not reached`);
+  }
+  const worldTick = () => page.evaluate(() => window.__fireSharkerDebug.getWorldState()?.tick ?? 0);
+  await until(() => Boolean(window.__fireSharkerDebug));
+  async function launch(sectorId, segmentIndex) {
+    await page.evaluate((a) => window.__fireSharkerDebug.startDirectCombat({ mode: 'solo', airframeId: 'chassis_balanced', weapon: 'wpn_spread', startWeaponLevel: 4,
+      sectorId: a.sectorId, segmentIndex: a.segmentIndex, maxSectorIndex: a.sectorId.startsWith('classic') ? 9 : 5, seed: a.seed }), { sectorId, segmentIndex, seed: o.seed });
+    await until((id) => { const s = window.__fireSharkerDebug.getSnapshot(); return s && s.screen === 'combat' && s.sectorId === id && s.tick > 5 && Boolean(document.querySelector('[data-testid="playfield-mount"] canvas')); }, sectorId);
+  }
+  /** Move the scroll cursor forward by `px` instead of simulating it: enemy waves keyed to the skipped distance never spawn (no pile-up). */
+  const teleport = (px) => page.evaluate((px) => { const t = window.__fireSharkerDebug.getWorldState().timeline; t.segmentScrollPxFx += px * 256; t.totalScrollPxFx += px * 256; }, px);
+  async function fastForward(px) { // legacy path: 10x scroll speed, every wave spawns at once
+    const t0 = await page.evaluate(() => window.__fireSharkerDebug.getWorldState().timeline.segmentScrollPxFx);
+    await until(({ t0, px }) => { const w = window.__fireSharkerDebug.getWorldState(); if (!w) return true; w.timeline.scrollSpeedFx = 2560;
+      return w.timeline.segmentScrollPxFx - t0 >= px * 256 || w.timeline.isBossSegment; }, { t0, px }, 20000);
+    await page.evaluate(() => { const w = window.__fireSharkerDebug.getWorldState(); if (w) w.timeline.scrollSpeedFx = 256; });
+  }
+  const info = () => page.evaluate(() => { const w = window.__fireSharkerDebug.getWorldState(); return w ? { tick: w.tick, sector: w.timeline.sectorId, seg: w.timeline.segmentIndex, kind: w.timeline.segmentKind, scrollPx: Math.round(w.timeline.segmentScrollPxFx / 256) } : null; });
+  async function shot(name) {
+    await page.locator(CANVAS).screenshot({ path: join(o.out, `${name}-canvas.png`) });
+    await page.screenshot({ path: join(o.out, `${name}-page.png`) });
+    const i = await info();
+    manifest.frames.push({ name, ...i });
+    console.log(name, JSON.stringify(i));
+  }
+
+  for (const short of o.stageList) {
+    for (const cp of o.checkpoints.split(',')) {
+      try {
+        const r = recipe(short, cp);
+        if (!r) continue;
+        await launch(sectorOf(short), r.seg);
+        if (r.scrollPx) {
+          if (o['fast-forward']) await fastForward(r.scrollPx);
+          else { await tickTo((await worldTick()) + 140); await teleport(r.scrollPx - RUNUP_TICKS - 140); } // 140: let the 135-tick sector banner clear first
+        }
+        await tickTo((await worldTick()) + r.wait);
+        await page.clock.runFor(16); // let the last render land
+        const name = `${short}-${cp}`;
+        await shot(name);
+        if (o.filmstrip > 0 && cp === o['filmstrip-at']) {
+          // Frames are `step` sim ticks apart, on the same frozen clock.
+          for (let f = 0; f < o.filmstrip; f++) {
+            await tickTo((await worldTick()) + o.step);
+            await page.locator(CANVAS).screenshot({ path: join(o.out, `${name}-film-${String(f).padStart(2, '0')}-canvas.png`) });
+          }
+          console.log(`${name}: ${o.filmstrip} filmstrip frames, ${o.step} ticks apart`, JSON.stringify(await info()));
+        }
+      } catch (e) { console.log('FAIL', short, cp, String(e.message).split('\n')[0]); }
+    }
+  }
+} finally {
+  writeFileSync(join(o.out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  await browser.close();
+  server.kill();
+}
