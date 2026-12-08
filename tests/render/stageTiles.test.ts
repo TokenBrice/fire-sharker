@@ -1,0 +1,376 @@
+// v0.8 stage tile kits (plan §5.3, G1): for every registered stage, the committed tileset + visual map from
+// tools/tilegen/stage/build.mjs and its decorative landmark pack. Tests never run the generators: they check the
+// committed assets and the runtime blit (`node tools/tilegen/stage/build.mjs <stage> --check` asserts regeneration).
+// Adding a stage: register its kit (src/render/terrain/stageTiles/registry.ts) and add a row to STAGES below.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { RENDER_W } from '@content/display';
+import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
+import { CLASSIC_SECTORS } from '@content/classic/index';
+import type { ClassicSectorId, ScrollSpawnEventDef } from '@content/types';
+import { biomeForSector } from '@render/biomes';
+import { isInForbiddenBulletBand } from '@render/palette';
+import { getTerrainFieldForSector } from '@render/terrain/sectorTerrainField';
+import { AuthoredTileTerrainField } from '@render/terrain/authoredTileField';
+import { MAP_COLS, SEA_FRAMES, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, locatePixel, resolveSea } from '@render/terrain/stageTiles/geometry';
+import {
+  STAGE_TILE_RAM_CAP, decodeStageTiles, decodedStageTileSector, loadStageTiles, peekStageTileData, registerStageTileKit, registeredStageTileKits,
+  stageTileKit, stageTileKitPending, stageTileRamBytes, unregisterStageTileKit, type StageMapJson, type StageTilesetJson,
+} from '@render/terrain/stageTiles/registry';
+import { StageTileField } from '@render/terrain/stageTiles/stageTileField';
+import { landmarkSpriteId } from '@render/terrain/stageTiles/stageTileOverlay';
+import { decodePng } from '../../tools/gfx/png.mjs';
+
+interface StageExpect {
+  readonly sectorId: ClassicSectorId;
+  readonly palette: string;
+  readonly subPalettes: readonly string[];
+  readonly landmarkPack: string;
+  /** sha256 of tileset.png, tileset.json, map json, landmark png, landmark manifest */
+  readonly hashes: readonly [string, string, string, string, string];
+  readonly landmarks: { readonly min: number; readonly max: number; readonly types: number };
+  /** worldRow2x of a 160-row band that crosses several materials (runtime blit test). */
+  readonly blitRow2x: number;
+}
+
+const STAGES: readonly StageExpect[] = [
+  {
+    sectorId: 'classic_s2',
+    palette: 'assets/palettes/classic_s2.json',
+    subPalettes: ['sea', 'vegetation', 'ground'],
+    landmarkPack: 'assets/sprites/pilot-landmarks',
+    hashes: [
+      'cc798ff6aae932e5c376a48894467aeea1d61ea23dcd65771149dd53ddddb8d1',
+      'f4e0f866a2d079651ed5ff5b77c79d465fc02fc33dff2aaa9639b5a75d7fcf34',
+      '8c6a791afa57120e419a9ee2a353f9bdb39b416f2c9d5a92d5c721f2fd73edf8',
+      '1962518029760148faea9f75db9547829942f5871715d2fbdb7fe4ae3c10e2f2',
+      'b960fe7d88bd8f4715dd03a84dc7109aabfabde32bea3d1517089cc509defd1f',
+    ],
+    landmarks: { min: 10, max: 14, types: 6 },
+    blitRow2x: 3200, // crosses the coast north of the forest
+  },
+];
+
+const ROOT = new URL('../../', import.meta.url);
+const read = (p: string): Buffer => readFileSync(new URL(p, ROOT));
+const json = <T>(p: string): T => JSON.parse(read(p).toString('utf8')) as T;
+const sha = (p: string): string => createHash('sha256').update(read(p)).digest('hex');
+const b64 = (s: string): Uint8Array => Uint8Array.from(Buffer.from(s, 'base64'));
+const hexRgb = (h: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
+const hsv = (r: number, g: number, b: number): [number, number, number] => {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  let h = 0;
+  if (d) h = mx === r ? 60 * (((g - b) / d) % 6) : mx === g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+  return [(h + 360) % 360, mx ? d / mx : 0, mx / 255];
+};
+const semIsWater = (k: number): boolean => k === 0 || k === 1;
+const COL_W = 270 / 20;
+
+interface TilesetFile extends StageTilesetJson { readonly sheetCols: number; readonly waterCodes: [number, number]; readonly seaSpecial: [number, number] }
+interface MapFile extends StageMapJson { readonly cols: number }
+interface PackFile { readonly version: number; readonly image: string; readonly sprites: { id: string; x: number; y: number; w: number; h: number; pixelScale: number }[] }
+
+describe('stage tile kit registry', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('every expected stage is registered and every registered stage has expectations', () => {
+    expect([...registeredStageTileKits()].sort()).toEqual(STAGES.map((s) => s.sectorId).sort());
+  });
+
+  it('loads lazily and keeps only the active stage decoded (two stages never decoded at once)', async () => {
+    const s2 = STAGES[0]!.sectorId;
+    const src = { tileset: json<StageTilesetJson>(`assets/tiles/${s2}/tileset.json`), map: json<StageMapJson>(`assets/maps/${s2}.json`) };
+    let loads = 0;
+    registerStageTileKit({ sectorId: 'classic_s9', load: async () => { loads++; return src; } });
+    try {
+      // flag off: nothing to load, legacy field
+      expect(stageTileKitPending('classic_s9')).toBeNull();
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      expect(peekStageTileData('classic_s9')).toBeNull();
+      await stageTileKitPending('classic_s9');
+      expect(loads).toBe(1);
+      expect(decodedStageTileSector()).toBe('classic_s9');
+      expect(stageTileKitPending('classic_s9')).toBeNull();
+      await loadStageTiles(s2);
+      expect(decodedStageTileSector()).toBe(s2);
+      expect(peekStageTileData('classic_s9')).toBeNull();
+      expect(loads).toBe(1);
+    } finally {
+      unregisterStageTileKit('classic_s9');
+    }
+  });
+
+  it('a stage whose kit fails to load falls back to the legacy terrain', async () => {
+    vi.stubGlobal('location', { search: '?v8art=1' });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    registerStageTileKit({ sectorId: 'classic_s6', load: () => Promise.reject(new Error('missing')) });
+    try {
+      expect(await loadStageTiles('classic_s6')).toBeNull();
+      expect(stageTileKitPending('classic_s6')).toBeNull();
+      const field = getTerrainFieldForSector('classic_s6', CLASSIC_TILEMAPS.classic_s6);
+      expect(field).not.toBeInstanceOf(StageTileField);
+    } finally {
+      unregisterStageTileKit('classic_s6');
+      warn.mockRestore();
+    }
+  });
+
+  it('stages without a kit keep the legacy terrain with the flag on', () => {
+    vi.stubGlobal('location', { search: '?v8art=1' });
+    const field = getTerrainFieldForSector('classic_s3', CLASSIC_TILEMAPS.classic_s3);
+    expect(field).toBeInstanceOf(AuthoredTileTerrainField);
+    expect(field).not.toBeInstanceOf(StageTileField);
+  });
+});
+
+describe.each(STAGES)('$sectorId stage tile kit', (st) => {
+  const { sectorId } = st;
+  const SEM = CLASSIC_TILEMAPS[sectorId];
+  const semKind = (r: number, c: number): number => Number(SEM.tiles[r * SEM.cols + c]) & 0x7f;
+  const tileset = json<TilesetFile>(`assets/tiles/${sectorId}/tileset.json`);
+  const visualMap = json<MapFile>(`assets/maps/${sectorId}.json`);
+  const palette = json<Record<string, string[]> & { shared: { black: string } }>(st.palette);
+  const pack = json<PackFile>(`${st.landmarkPack}/manifest.json`);
+  const prefix = stageTileKit(sectorId)?.def.landmarks?.spritePrefix ?? 'v8p_lm_';
+  const tiles = b64(tileset.tiles);
+  const cells = new Uint16Array(b64(visualMap.cells).buffer);
+  const [W0, W1] = tileset.waterCodes;
+  const [X0, X1] = tileset.seaSpecial;
+  const codeAt = (x: number, worldY: number): number => {
+    const { row, col, lx, ly } = locatePixel(x, worldY);
+    return tiles[cells[row * MAP_COLS + col]! * 256 + ly * 16 + lx]!;
+  };
+  const waterAt = (x: number, worldY: number): boolean => {
+    const c = codeAt(x, worldY);
+    return (c >= W0 && c <= W1) || (c >= X0 && c <= X1);
+  };
+
+  describe('tileset asset', () => {
+    it('committed assets match their pinned hashes (regenerate: tools/tilegen/stage/build.mjs, landmark pack tool)', () => {
+      const [png, ts, map, lmPng, lmManifest] = st.hashes;
+      expect(sha(`assets/tiles/${sectorId}/tileset.png`)).toBe(png);
+      expect(sha(`assets/tiles/${sectorId}/tileset.json`)).toBe(ts);
+      expect(sha(`assets/maps/${sectorId}.json`)).toBe(map);
+      expect(sha(`${st.landmarkPack}/${pack.image}`)).toBe(lmPng);
+      expect(sha(`${st.landmarkPack}/manifest.json`)).toBe(lmManifest);
+    });
+
+    it('uses only the stage terrain palette and stays out of the enemy-bullet hue band', () => {
+      const allowed = [palette.shared.black, ...st.subPalettes.flatMap((n) => palette[n]!)].map((c) => c.toLowerCase());
+      expect(tileset.colors).toEqual(allowed);
+      for (const c of allowed) expect(isInForbiddenBulletBand(...hexRgb(c)), c).toBe(false);
+      for (const c of tiles) expect((c >= 1 && c <= allowed.length) || (c >= SPECIAL_BASE && c < SPECIAL_BASE + SPECIAL_COUNT)).toBe(true);
+      expect(W0).toBeGreaterThanOrEqual(2);
+      expect(W1).toBeLessThanOrEqual(allowed.length);
+      expect(tileset.seaSpecial).toEqual([SPECIAL_BASE, SPECIAL_BASE + SPECIAL_COUNT - 1]);
+    });
+
+    it('PNG sheet is the exact render of the JSON tile codes (sea codes at frame 0, sheet position)', () => {
+      const img = decodePng(read(`assets/tiles/${sectorId}/tileset.png`));
+      const kit = stageTileKit(sectorId)!;
+      const sea = decodeStageTiles(kit, { tileset, map: visualMap }).sea;
+      for (let id = 0; id < tileset.tileCount; id++) {
+        for (let q = 0; q < 256; q++) {
+          const x = (id % tileset.sheetCols) * 16 + (q & 15);
+          const y = Math.floor(id / tileset.sheetCols) * 16 + (q >> 4);
+          const o = (y * img.width + x) * 4;
+          const code = tiles[id * 256 + q]!;
+          const pc = code >= SPECIAL_BASE ? resolveSea(sea, code, x, -y, 0) : code;
+          expect([img.data[o], img.data[o + 1], img.data[o + 2], img.data[o + 3]]).toEqual([...hexRgb(tileset.colors[pc - 1]!), 255]);
+        }
+      }
+    });
+
+    it('no tile is more than 10% checkerboard-dithered pixels', () => {
+      let worst = 0;
+      for (let id = 0; id < tileset.tileCount; id++) {
+        const t = (x: number, y: number): number => tiles[id * 256 + y * 16 + x]!;
+        let dithered = 0;
+        for (let y = 1; y < 15; y++) {
+          for (let x = 1; x < 15; x++) {
+            const p = t(x, y), n = t(x - 1, y);
+            if (n === p || t(x + 1, y) !== n || t(x, y - 1) !== n || t(x, y + 1) !== n) continue;
+            if (t(x - 1, y - 1) === p && t(x + 1, y + 1) === p && t(x - 1, y + 1) === p && t(x + 1, y - 1) === p) dithered++;
+          }
+        }
+        worst = Math.max(worst, dithered / 256);
+      }
+      expect(worst).toBeLessThanOrEqual(0.1);
+    });
+
+    it('decoded stage fits the 2 MB RAM budget', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      try {
+        const data = await loadStageTiles(sectorId);
+        expect(data).not.toBeNull();
+        expect(stageTileRamBytes(data!)).toBeLessThanOrEqual(STAGE_TILE_RAM_CAP);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('sea codes resolve to sea palette colours for every frame (patterns and lookup table)', () => {
+      const sea = tileset.sea;
+      const pat = b64(sea.patterns);
+      expect(pat.length).toBe(SEA_ZONES * sea.variants * SEA_FRAMES * sea.size * sea.size);
+      for (const c of pat) expect(c >= W0 && c <= W1).toBe(true);
+      expect(sea.lut.length).toBe(SPECIAL_COUNT * 4);
+      for (const v of sea.lut) expect(v > 0 ? v >= W0 && v <= W1 : -v - 1 < SEA_ZONES).toBe(true);
+      for (const g of sea.glint) expect(g >= W0 && g <= W1).toBe(true);
+    });
+  });
+
+  describe('visual map vs semantic grid', () => {
+    it('every map cell references a tile and the map covers the stage', () => {
+      expect(visualMap.cols).toBe(MAP_COLS);
+      expect(visualMap.rows).toBe(SEM.rows + 1);
+      expect(cells.length).toBe(visualMap.rows * MAP_COLS);
+      for (const c of cells) expect(c).toBeLessThan(tileset.tileCount);
+    });
+
+    it('every semantic cell centre keeps its water/solid class (100%, so every spawn and path cell)', () => {
+      const bad: string[] = [];
+      for (let r = 0; r < SEM.rows; r++) {
+        for (let c = 0; c < SEM.cols; c++) {
+          if (waterAt((c + 0.5) * COL_W, r * 16 + 8) !== semIsWater(semKind(r, c))) bad.push(`${r},${c}`);
+        }
+      }
+      expect(bad).toEqual([]);
+    });
+
+    it('agrees with the semantic water/solid split on >= 90% of the area', () => {
+      let agree = 0;
+      let total = 0;
+      for (let y = 0; y < SEM.rows * 16; y += 2) {
+        for (let x = 0; x < 270; x += 2) {
+          total++;
+          if (waterAt(x, y) === semIsWater(semKind(y >> 4, Math.min(19, Math.floor(x / COL_W))))) agree++;
+        }
+      }
+      expect(agree / total).toBeGreaterThanOrEqual(0.9);
+    });
+  });
+
+  describe('decorative landmarks', () => {
+    const lms = visualMap.landmarks;
+    const sprite = (id: string) => pack.sprites.find((s) => s.id === landmarkSpriteId(id, prefix));
+
+    it('pack follows schema v1, <= 16 colours per sprite, no bullet-band or hazard-yellow pixels', () => {
+      expect(pack.version).toBe(1);
+      const img = decodePng(read(`${st.landmarkPack}/${pack.image}`));
+      for (const s of pack.sprites) {
+        expect(s.id.startsWith(prefix)).toBe(true);
+        // decorations never mimic the destructible structures (hangar, bunker, depot) of the stage
+        expect(s.id, 'enemy look-alike').not.toMatch(/hangar|bunker|depot/);
+        expect(s.pixelScale).toBe(1);
+        const colours = new Set<number>();
+        for (let y = 0; y < s.h; y++) {
+          for (let x = 0; x < s.w; x++) {
+            const o = ((s.y + y) * img.width + s.x + x) * 4;
+            if (img.data[o + 3]! < 255) continue;
+            const [r, g, b] = [img.data[o]!, img.data[o + 1]!, img.data[o + 2]!];
+            colours.add((r << 16) | (g << 8) | b);
+            expect(isInForbiddenBulletBand(r, g, b), s.id).toBe(false);
+            const [h, sat, v] = hsv(r, g, b);
+            expect(h >= 40 && h <= 62 && sat > 0.6 && v > 0.7, `${s.id} hazard yellow`).toBe(false);
+          }
+        }
+        expect(colours.size, s.id).toBeLessThanOrEqual(16);
+      }
+    });
+
+    it('places the expected number and variety of landmarks on whole logical px, every id resolving to a pack sprite', () => {
+      expect(lms.length).toBeGreaterThanOrEqual(st.landmarks.min);
+      expect(lms.length).toBeLessThanOrEqual(st.landmarks.max);
+      expect(new Set(lms.map((l) => l.id)).size).toBeGreaterThanOrEqual(st.landmarks.types);
+      for (const l of lms) {
+        const s = sprite(l.id);
+        expect(s, l.id).toBeDefined();
+        expect([l.w, l.h]).toEqual([s!.w, s!.h]);
+        expect(Number.isInteger(l.x) && Number.isInteger(l.y)).toBe(true);
+        // some part of every set-piece stands on semantic land
+        let land = false;
+        for (let y = l.y - l.h + 1; y <= l.y; y += 2) for (let x = l.x; x < l.x + l.w; x += 2) {
+          if (y >= 0 && y < SEM.rows * 16 && x >= 0 && x < 270) land ||= !semIsWater(semKind(y >> 4, Math.min(19, Math.floor(x / COL_W))));
+        }
+        expect(land, l.id).toBe(true);
+      }
+    });
+
+    it('keeps a set-piece every 1-1.5 screens except over open sea', () => {
+      const ys = lms.map((l) => l.y).sort((a, b) => a - b);
+      expect(ys[0]).toBeLessThanOrEqual(540);
+      for (let n = 1; n < ys.length; n++) {
+        const a = ys[n - 1]!, b = ys[n]!;
+        expect(b - a).toBeGreaterThan(160);
+        if (b - a <= 540) continue;
+        let openSeaRows = 0;
+        for (let r = Math.ceil(a / 16); r < Math.floor((b - 63) / 16); r++) {
+          let land = false;
+          for (let c = 0; c < 20; c++) land ||= !semIsWater(semKind(r, c));
+          if (!land) openSeaRows++;
+        }
+        expect(openSeaRows * 16, `gap ${a}..${b}`).toBeGreaterThanOrEqual(360);
+      }
+    });
+
+    it('stays clear of the ground spawns of destructible structures (fuel depot, shutter bunker, hangar)', () => {
+      const events: readonly ScrollSpawnEventDef[] = CLASSIC_SECTORS[sectorId].segments.flatMap((s) => (s.kind === 'scroll_map' ? s.events : []));
+      const structures = events.filter((e) => /fuel_depot|shutter_bunker|destructible_hangar/.test(e.enemyId));
+      for (const e of structures) {
+        const x = (e.xFracBps * 270) / 10_000;
+        const y = e.atScrollPx + 360;
+        for (const l of lms) {
+          const dx = Math.max(l.x - x, 0, x - (l.x + l.w));
+          const dy = Math.max(l.y - l.h - y, 0, y - l.y);
+          expect(Math.hypot(dx, dy), `${l.id} near ${e.enemyId}`).toBeGreaterThan(20);
+        }
+      }
+    });
+  });
+
+  describe('runtime field', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('is not used when ?v8art=1 is off (even once decoded)', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      await loadStageTiles(sectorId);
+      vi.unstubAllGlobals();
+      expect(stageTileKitPending(sectorId)).toBeNull();
+      const field = getTerrainFieldForSector(sectorId, SEM);
+      expect(field).toBeInstanceOf(AuthoredTileTerrainField);
+      expect(field).not.toBeInstanceOf(StageTileField);
+    });
+
+    it('is used with ?v8art=1 once the kit is decoded, for the built-in semantic grid only', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      await stageTileKitPending(sectorId);
+      expect(getTerrainFieldForSector(sectorId, SEM)).toBeInstanceOf(StageTileField);
+      expect(getTerrainFieldForSector(sectorId, { ...SEM })).not.toBeInstanceOf(StageTileField);
+    });
+
+    it('blits palette colours as 2x2 blocks on whole logical px', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      const data = (await loadStageTiles(sectorId))!;
+      const field = new StageTileField(sectorId, SEM, data);
+      const allowed = new Set(Array.from(data.palette32.slice(1)));
+      const h = 160;
+      const out = new Uint8ClampedArray(RENDER_W * h * 4);
+      field.paintTerraceRows({ out, width: RENDER_W, bufferHeight: h, minWorldRow2x: st.blitRow2x, maxWorldRow2x: st.blitRow2x + h - 1, theme: biomeForSector(sectorId) });
+      const u32 = new Uint32Array(out.buffer);
+      const colours = new Set<number>();
+      for (let y = 0; y < h; y += 2) {
+        for (let x = 0; x < RENDER_W; x += 2) {
+          const c = u32[y * RENDER_W + x]!;
+          expect(allowed.has(c)).toBe(true);
+          expect(u32[y * RENDER_W + x + 1]).toBe(c);
+          expect(u32[(y + 1) * RENDER_W + x]).toBe(c);
+          expect(u32[(y + 1) * RENDER_W + x + 1]).toBe(c);
+          colours.add(c);
+        }
+      }
+      expect(colours.size).toBeGreaterThan(8);
+    });
+  });
+});

@@ -1,0 +1,286 @@
+/**
+ * v0.8 stage tile kits (plan §5.3, `?v8art=1` only): the per-stage registry behind `StageTileField`.
+ *
+ * A Classic stage switches from the legacy `AuthoredTileTerrainField` painter to the committed tile terrain by having
+ * an entry here: its tileset + visual map (made by `tools/tilegen/stage/build.mjs <stage>`), an optional decorative
+ * landmark pack, and render options. Stages without an entry keep the legacy terrain, and so does every stage with
+ * the flag off.
+ *
+ * Loading is lazy and per stage: the JSON (a plain build asset) is fetched the first time the stage is prepared
+ * (`stageTileKitPending`, awaited by `PixiRenderer.prepareSector`), and only the most recently loaded stage stays
+ * decoded (≤ 2 MB decoded per active stage, plan §5.3). A field keeps its own reference, so the outgoing stage's
+ * data lives exactly as long as its field.
+ */
+import type { SectorTilemapDef } from '@content/types';
+import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
+import { isV8ArtEnabled } from '../../v8art';
+import { GLINT_CELL, GLINT_CHANCE, TILE, type SeaFx } from './geometry';
+
+/** Committed `assets/tiles/<stage>/tileset.json` (fields the runtime reads). */
+export interface StageTilesetJson {
+  readonly tileCount: number;
+  readonly colors: readonly string[];
+  /** base64, tileCount × 256 codes */
+  readonly tiles: string;
+  readonly sea: { readonly size: number; readonly variants: number; readonly patterns: string; readonly lut: readonly number[]; readonly glint: readonly number[] };
+}
+
+export interface StageLandmark {
+  /** `v8_landmark_<type>`; the art is the pack sprite `<spritePrefix><type>`. */
+  readonly id: string;
+  /** Logical x of the sprite's left edge. */
+  readonly x: number;
+  /** Stage-local worldY of the sprite's top pixel row. */
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/** Committed `assets/maps/<stage>.json` (fields the runtime reads). */
+export interface StageMapJson {
+  readonly rows: number;
+  /** base64 little-endian Uint16 tile ids, row-major, map row 0 = south */
+  readonly cells: string;
+  readonly landmarks: readonly StageLandmark[];
+}
+
+export interface StageTileSources {
+  readonly tileset: StageTilesetJson;
+  readonly map: StageMapJson;
+}
+
+export interface LandmarkPackManifest {
+  readonly sprites: readonly { readonly id: string; readonly x: number; readonly y: number; readonly w: number; readonly h: number }[];
+}
+
+export interface StageTileKitOptions {
+  /** Sim ticks per sea weave/foam frame (4 frames) and per glint twinkle step. */
+  readonly seaTicksPerFrame: number;
+  readonly glintTicksPerStep: number;
+  /** Sparse sun glints over open water (cell px, chance /256); `glints: false` turns them off. */
+  readonly glints: boolean;
+  readonly glintCell: number;
+  readonly glintChance: number;
+  /** Animated sea layer above the strip (off: the strip's frame-0 sea stays static). */
+  readonly animateSea: boolean;
+  /** Legacy `WaterFilter` shader over the field (the tiles paint opaque authored water: normally off). */
+  readonly legacyWaterFilter: boolean;
+  /** Legacy L0 light filter sun gradient and cloud shadows (the tiles carry their own light: normally off). */
+  readonly legacySunGradient: boolean;
+  readonly legacyCloudShadows: boolean;
+  /** Procedural canopy sprites on top (painted forest is part of the tiles: normally off). */
+  readonly legacyCanopySprites: boolean;
+}
+
+export interface StageTileKitDef {
+  readonly sectorId: string;
+  /** Lazy loader for the committed tileset + map JSON (`stageJsonLoader(new URL(...).href, ...)`: fetched on demand). */
+  readonly load: () => Promise<StageTileSources>;
+  /** Decorative set-pieces: map anchors `v8_landmark_<type>` resolve to sprite `<spritePrefix><type>`. */
+  readonly landmarks?: {
+    readonly spritePrefix: string;
+    /** The pack sheet, used when the sprite is not in the atlas (the v0.8 pack loader normally provides it). */
+    readonly imageUrl: string;
+    readonly manifest: () => Promise<LandmarkPackManifest>;
+  };
+  readonly options?: Partial<StageTileKitOptions>;
+}
+
+export const DEFAULT_STAGE_TILE_OPTIONS: StageTileKitOptions = {
+  seaTicksPerFrame: 10,
+  glintTicksPerStep: 14,
+  glints: true,
+  glintCell: GLINT_CELL,
+  glintChance: GLINT_CHANCE,
+  animateSea: true,
+  legacyWaterFilter: false,
+  legacySunGradient: false,
+  legacyCloudShadows: false,
+  legacyCanopySprites: false,
+};
+
+const def = <T>(m: { default: T }): T => m.default;
+
+/**
+ * Fetch a committed JSON asset by URL (`new URL(<path>, import.meta.url)` makes each stage's JSON its own build asset,
+ * outside every chunk, so a stage is downloaded and parsed only when it is prepared). Node (tests) imports the file.
+ */
+export async function fetchJsonAsset<T>(url: string): Promise<T> {
+  if (url.startsWith('file:')) return def((await import(/* @vite-ignore */ url)) as { default: T });
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+/** Loader for `assets/tiles/<stage>/tileset.json` + `assets/maps/<stage>.json` given their URLs. */
+export const stageJsonLoader = (tilesetUrl: string, mapUrl: string) => async (): Promise<StageTileSources> => {
+  const [tileset, map] = await Promise.all([fetchJsonAsset<StageTilesetJson>(tilesetUrl), fetchJsonAsset<StageMapJson>(mapUrl)]);
+  return { tileset, map };
+};
+
+const BUILTIN_KITS: readonly StageTileKitDef[] = [
+  {
+    sectorId: 'classic_s2',
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/classic_s2/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/classic_s2.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_',
+      imageUrl: new URL('../../../../assets/sprites/pilot-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/pilot-landmarks/manifest.json')),
+    },
+  },
+];
+
+/** A registered kit with its options resolved. */
+export interface StageTileKit {
+  readonly def: StageTileKitDef;
+  readonly options: StageTileKitOptions;
+}
+
+const KITS = new Map<string, StageTileKit>();
+/** The single decoded stage (the active one); loading another stage replaces it. */
+let decoded: StageTileData | null = null;
+const loading = new Map<string, Promise<StageTileData | null>>();
+const failed = new Set<string>();
+
+/** Register (or replace) a stage kit. Built-in kits are registered at module load; tests may add their own. */
+export function registerStageTileKit(kitDef: StageTileKitDef): void {
+  KITS.set(kitDef.sectorId, { def: kitDef, options: { ...DEFAULT_STAGE_TILE_OPTIONS, ...kitDef.options } });
+  if (decoded?.sectorId === kitDef.sectorId) decoded = null;
+  loading.delete(kitDef.sectorId);
+  failed.delete(kitDef.sectorId);
+}
+
+export function unregisterStageTileKit(sectorId: string): void {
+  KITS.delete(sectorId);
+  if (decoded?.sectorId === sectorId) decoded = null;
+  loading.delete(sectorId);
+  failed.delete(sectorId);
+}
+
+for (const k of BUILTIN_KITS) registerStageTileKit(k);
+
+export function stageTileKit(sectorId: string): StageTileKit | null {
+  return KITS.get(sectorId) ?? null;
+}
+
+export function registeredStageTileKits(): readonly string[] {
+  return [...KITS.keys()];
+}
+
+/** Decoded tileset + map of one stage (~0.4 MB for Classic Stage 2). */
+export interface StageTileData {
+  readonly sectorId: string;
+  readonly kit: StageTileKit;
+  readonly tiles: Uint8Array; // tileCount × 256 codes (palette codes, or sea codes >= SPECIAL_BASE)
+  readonly tileCount: number;
+  /** Opaque ABGR (little-endian RGBA) per palette code; code 0 unused. */
+  readonly palette32: Uint32Array;
+  readonly rows: number;
+  /** Tile id per map cell, row-major, map row 0 = south. */
+  readonly cells: Uint16Array;
+  readonly sea: SeaFx;
+  readonly landmarks: readonly StageLandmark[];
+}
+
+function b64(s: string): Uint8Array {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Decode one stage's committed JSON (pure; no caching). */
+export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): StageTileData {
+  const { tileset, map } = src;
+  const colors = tileset.colors;
+  const palette32 = new Uint32Array(colors.length + 1);
+  for (let i = 0; i < colors.length; i++) {
+    const v = parseInt(colors[i]!.slice(1, 7), 16);
+    palette32[i + 1] = (0xff000000 | ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff)) >>> 0;
+  }
+  const sj = tileset.sea;
+  const cs = b64(map.cells);
+  const o = kit.options;
+  return {
+    sectorId: kit.def.sectorId,
+    kit,
+    tiles: b64(tileset.tiles),
+    tileCount: tileset.tileCount,
+    palette32,
+    rows: map.rows,
+    cells: new Uint16Array(cs.buffer, 0, cs.length >> 1),
+    sea: {
+      size: sj.size, variants: sj.variants, patterns: b64(sj.patterns), lut: Int16Array.from(sj.lut), glint: sj.glint,
+      glintCell: o.glintCell, glintChance: o.glintChance,
+    },
+    landmarks: map.landmarks,
+  };
+}
+
+/**
+ * Plan §5.3 RAM budget metric (≤ 2 MB per active stage): the tileset counted as if decoded to RGBA8 (conservative:
+ * it stays 1-byte codes on the CPU) plus the map cells and the sea patterns, which are only ever read as codes.
+ */
+export const STAGE_TILE_RAM_CAP = 2 * 1024 * 1024;
+export function stageTileRamBytes(data: StageTileData): number {
+  return data.tileCount * TILE * TILE * 4 + data.sea.patterns.length + data.cells.byteLength;
+}
+
+
+/** Decoded data of `sectorId` if it is the currently decoded stage. */
+export function peekStageTileData(sectorId: string): StageTileData | null {
+  return decoded?.sectorId === sectorId ? decoded : null;
+}
+
+/** Sector id of the decoded stage, if any (tests / diagnostics). */
+export function decodedStageTileSector(): string | null {
+  return decoded?.sectorId ?? null;
+}
+
+/** Load and decode `sectorId`'s kit (dropping the previously decoded stage). Resolves null without a kit or on error. */
+export function loadStageTiles(sectorId: string): Promise<StageTileData | null> {
+  const hit = peekStageTileData(sectorId);
+  if (hit) return Promise.resolve(hit);
+  const kit = KITS.get(sectorId);
+  if (!kit || failed.has(sectorId)) return Promise.resolve(null);
+  let p = loading.get(sectorId);
+  if (!p) {
+    p = kit.def.load().then(
+      (src) => {
+        loading.delete(sectorId);
+        if (KITS.get(sectorId) !== kit) return null; // re-registered while loading
+        decoded = decodeStageTiles(kit, src);
+        return decoded;
+      },
+      (err: unknown) => {
+        loading.delete(sectorId);
+        failed.add(sectorId);
+        console.warn(`stage tile kit ${sectorId} failed to load; using the legacy terrain`, err);
+        return null;
+      },
+    );
+    loading.set(sectorId, p);
+  }
+  return p;
+}
+
+/** True when `sectorId` draws from its tile kit for this tilemap: flag on, kit registered, built-in semantic grid. */
+export function stageTilesApply(sectorId: string, tilemap: SectorTilemapDef): boolean {
+  return (
+    KITS.has(sectorId) &&
+    (CLASSIC_TILEMAPS as Readonly<Record<string, SectorTilemapDef | undefined>>)[sectorId] === tilemap &&
+    isV8ArtEnabled()
+  );
+}
+
+/**
+ * Promise to await before building `sectorId`'s terrain field, or null when nothing needs loading (flag off, no kit,
+ * already decoded, or a previous load failed).
+ */
+export function stageTileKitPending(sectorId: string): Promise<unknown> | null {
+  if (!KITS.has(sectorId) || !isV8ArtEnabled() || peekStageTileData(sectorId) || failed.has(sectorId)) return null;
+  return loadStageTiles(sectorId);
+}

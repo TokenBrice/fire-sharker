@@ -1,6 +1,6 @@
 /**
- * v0.8 Classic Stage 2 visual map geometry (plan §5.3, `?v8art=1`). Pure and import-free so `tools/tilegen/s2`
- * (plain Node, type stripping), the runtime and the tests share it.
+ * v0.8 stage tile-kit map geometry (plan §5.3, `?v8art=1`), shared by every registered stage (Classic Stage 2 first).
+ * Pure and import-free so `tools/tilegen/stage` (plain Node, type stripping), the runtime and the tests share it.
  *
  * The map is a dual grid of 16 × 16 tiles: a lattice of material samples (vertices) every 16 logical px, and each
  * tile is the Wang corner tile for its 4 corner materials (at most two materials per tile; see the assembler).
@@ -19,17 +19,7 @@ export const ORIGIN_Y = 8;
 /** Tile row j of map row 0. */
 export const FIRST_TILE_ROW = -1;
 
-/** Lattice materials, in no particular order (pairs are listed by the assembler). */
-export const MAT = {
-  DEEP: 0,
-  SAND: 1,
-  GRASS: 2,
-  FOREST: 3,
-  DIRT: 4,
-  TARMAC: 5,
-  CONCRETE: 6,
-} as const;
-export type Material = (typeof MAT)[keyof typeof MAT];
+// Lattice material ids are per stage (`tools/tilegen/stage/configs/<stage>.mjs`); the runtime never reads them.
 
 /** Wang corner bits (a set bit = the corner holds the pair's upper material). */
 export const NW = 1;
@@ -77,6 +67,9 @@ export interface SeaFx {
   readonly lut: Int16Array;
   /** glint ramp: [dim, mid, bright] palette codes */
   readonly glint: readonly number[];
+  /** Glint world cell (px) and per-cell chance out of 256 (stage options; default 40 px, 42 = about 1 in 6). */
+  readonly glintCell?: number;
+  readonly glintChance?: number;
 }
 
 /** Block variant hash (any integers). */
@@ -99,7 +92,8 @@ export function resolveSea(fx: SeaFx, code: number, px: number, wy: number, fram
   return fx.patterns[(((zone * fx.variants + variant) * SEA_FRAMES + frame) * n + (yd - by * n)) * n + (px - bx * n)]!;
 }
 
-const GLINT_CELL = 40;
+export const GLINT_CELL = 40;
+export const GLINT_CHANCE = 42;
 /** Glint shapes per twinkle stage (dx, dy, ramp index); stages 4..7 are dark. */
 const GLINT_SHAPES: readonly (readonly (readonly [number, number, number])[])[] = [
   [[0, 0, 0]],
@@ -109,19 +103,22 @@ const GLINT_SHAPES: readonly (readonly (readonly [number, number, number])[])[] 
 ];
 
 /**
- * Sparse sun glints over open water: at most one per 40 px world cell (about 1 in 6 cells), each on its own slow
- * 8-step twinkle (4 lit stages). Calls `put(px, wy, paletteCode)`; the caller keeps only pixels over open sea zones.
+ * Sparse sun glints over open water: at most one per `glintCell` px world cell (default 40 px, about 1 in 6 cells),
+ * each on its own slow 8-step twinkle (4 lit stages). Calls `put(px, wy, paletteCode)`; the caller keeps only pixels
+ * over open sea zones.
  */
 export function forEachGlint(fx: SeaFx, pxMin: number, pxMax: number, wyMin: number, wyMax: number, step: number,
   put: (px: number, wy: number, code: number) => void): void {
-  for (let cy = Math.floor(wyMin / GLINT_CELL) - 1; cy <= Math.floor(wyMax / GLINT_CELL) + 1; cy++) {
-    for (let cx = Math.floor(pxMin / GLINT_CELL) - 1; cx <= Math.floor(pxMax / GLINT_CELL) + 1; cx++) {
+  const cell = fx.glintCell ?? GLINT_CELL;
+  const chance = fx.glintChance ?? GLINT_CHANCE;
+  for (let cy = Math.floor(wyMin / cell) - 1; cy <= Math.floor(wyMax / cell) + 1; cy++) {
+    for (let cx = Math.floor(pxMin / cell) - 1; cx <= Math.floor(pxMax / cell) + 1; cx++) {
       const h = seaVariant(cx * 7 + 3, cy * 13 + 5);
-      if ((h & 255) > 42) continue;
+      if ((h & 255) > chance) continue;
       const stage = (step + ((h >>> 8) & 7)) & 7;
       if (stage >= 4) continue;
-      const gx = cx * GLINT_CELL + 4 + ((h >>> 11) % (GLINT_CELL - 8));
-      const gy = cy * GLINT_CELL + 4 + ((h >>> 19) % (GLINT_CELL - 8));
+      const gx = cx * cell + 4 + ((h >>> 11) % (cell - 8));
+      const gy = cy * cell + 4 + ((h >>> 19) % (cell - 8));
       for (const [dx, dy, r] of GLINT_SHAPES[stage]!) put(gx + dx, gy - dy, fx.glint[r]!);
     }
   }

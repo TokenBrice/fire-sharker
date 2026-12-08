@@ -1,9 +1,12 @@
-// Coded exact-geometry tiles for the Classic Stage 2 tileset (plan G1: code only where geometry must be exact):
+// Coded exact-geometry tiles (plan G1: code only where geometry must be exact), first made for Classic Stage 2:
 // asphalt runway with kerb + edge line and markings, concrete apron slabs, kerbed concrete-on-grass, and harbour
 // quay walls with a hard cast shadow on the water. 16 x 16 palette-code tiles; corner masks use NW=1 NE=2 SW=4 SE=8.
 // Geometry is the quadrant rule (a pixel takes the material of its nearest corner) with rounded convex/concave
 // corners at the tile centre, so edges meet at tile-edge midpoints and continue across tiles.
-import { G, K } from '../palette.mjs';
+// Every generator takes `c`, the stage's paving codes (palette codes, light from the top-left):
+//   slab, joint (concrete + joint/stain)   asphalt, patch, paint (runway surface, darker patch, white markings)
+//   shoulder (dark asphalt verge)          kerbLit, kerbDark (lit north/west kerb, shaded south/east kerb)
+//   lip, face, wall (quay: lit lip, wall face, black wall foot)
 
 export const T = 16;
 const BIT = [[1, 2], [4, 8]]; // [qy][qx]
@@ -43,46 +46,46 @@ function edgeInfo(mask, x, y, max) {
 
 const tile = () => new Uint8Array(T * T);
 
-/** Pale concrete slab G10; `jw`/`jn` draw a G11 joint on the tile's west/north edge (32 px panels use every other one). */
-export function concreteSlab(variant = 0, jw = false, jn = false) {
-  const t = tile().fill(G[10]);
-  for (let i = 0; i < T; i++) { if (jn) t[i] = G[11]; if (jw) t[i * T] = G[11]; }
+/** Pale concrete slab; `jw`/`jn` draw a joint on the tile's west/north edge (32 px panels use every other one). */
+export function concreteSlab(c, variant = 0, jw = false, jn = false) {
+  const t = tile().fill(c.slab);
+  for (let i = 0; i < T; i++) { if (jn) t[i] = c.joint; if (jw) t[i * T] = c.joint; }
   const stains = [[], [[5, 9], [6, 9], [6, 10], [11, 4]], [[10, 11], [11, 11], [10, 12], [3, 5]]][variant] ?? [];
-  for (const [x, y] of stains) t[y * T + x] = G[11];
+  for (const [x, y] of stains) t[y * T + x] = c.joint;
   return t;
 }
 
-/** Plain asphalt (G7) with a few darker patches; `mark` adds runway markings in G9. */
-export function asphalt(mark = 'none') {
-  const t = tile().fill(G[7]);
-  for (const [x, y] of [[3, 4], [4, 4], [12, 11], [12, 12]]) t[y * T + x] = G[6];
-  if (mark === 'dash') for (let y = 3; y < 13; y++) { t[y * T + 7] = G[9]; t[y * T + 8] = G[9]; }
-  if (mark === 'keys') for (let y = 2; y < 14; y++) for (let x = 1; x < T; x += 4) { t[y * T + x] = G[9]; t[y * T + x + 1] = G[9]; }
+/** Plain asphalt with a few darker patches; `mark` adds runway markings ('dash' centre line, 'keys' threshold). */
+export function asphalt(c, mark = 'none') {
+  const t = tile().fill(c.asphalt);
+  for (const [x, y] of [[3, 4], [4, 4], [12, 11], [12, 12]]) t[y * T + x] = c.patch;
+  if (mark === 'dash') for (let y = 3; y < 13; y++) { t[y * T + 7] = c.paint; t[y * T + 8] = c.paint; }
+  if (mark === 'keys') for (let y = 2; y < 14; y++) for (let x = 1; x < T; x += 4) { t[y * T + x] = c.paint; t[y * T + x + 1] = c.paint; }
   return t;
 }
 
 /** Grass(lower) / asphalt(upper): dark shoulder, asphalt, white edge line 3 px in. */
-export function grassTarmac(mask, grass) {
+export function grassTarmac(c, mask, grass) {
   const t = grass.slice();
-  const flat = asphalt();
+  const flat = asphalt(c);
   for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
     if (!quadUpper(mask, x, y)) continue;
     const { d } = edgeInfo(mask, x, y, 3);
-    t[y * T + x] = d === 1 ? G[6] : d === 3 ? G[9] : flat[y * T + x];
+    t[y * T + x] = d === 1 ? c.shoulder : d === 3 ? c.paint : flat[y * T + x];
   }
   return t;
 }
 
 /** Grass(lower) / paving(upper): raised slab with a lit kerb facing north/west, dark kerb facing south/east, and a
  *  1 px shadow on the grass below-right. `grassShadow` maps a grass code to its shadow code. */
-export function grassConcrete(mask, grass, grassShadow) {
+export function grassConcrete(c, mask, grass, grassShadow) {
   const t = grass.slice();
-  const slab = concreteSlab();
+  const slab = concreteSlab(c);
   for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
     const p = y * T + x;
     if (quadUpper(mask, x, y)) {
       const { d, sx, sy } = edgeInfo(mask, x, y, 1);
-      t[p] = d === 1 ? (sx + sy > 0 ? G[7] : G[9]) : slab[p];
+      t[p] = d === 1 ? (sx + sy > 0 ? c.kerbDark : c.kerbLit) : slab[p];
     } else if (quadUpper(mask, x - 1, y - 1) || quadUpper(mask, x - 2, y - 2)) {
       t[p] = grassShadow(t[p]);
     }
@@ -91,20 +94,20 @@ export function grassConcrete(mask, grass, grassShadow) {
 }
 
 /**
- * Deep water(lower) / quay concrete(upper). Paving edges facing north/west get a lit lip (G9); edges facing
- * south/east show the wall face (G6 then K). Water within 5 px down-right of the quay is in hard shadow (sea code
+ * Deep water(lower) / quay concrete(upper). Paving edges facing north/west get a lit lip; edges facing south/east
+ * show the wall face then the black wall foot. Water within 5 px down-right of the quay is in hard shadow (sea code
  * DEEP_SH); water touching the quay outside the shadow gets the animated lap line (LAP); other water is plain DEEP.
  */
-export function seaQuay(mask, code) {
+export function seaQuay(c, mask, code) {
   const t = tile().fill(code.DEEP);
-  const slab = concreteSlab();
+  const slab = concreteSlab(c);
   for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
     const p = y * T + x;
     if (quadUpper(mask, x, y)) {
       const { d, sx, sy } = edgeInfo(mask, x, y, 2);
-      if (d === 1 && sx + sy > 0) t[p] = K;
-      else if (d === 2 && sx + sy > 0 && (sx === 0 || sy === 0)) t[p] = G[6];
-      else if (d === 1) t[p] = G[9];
+      if (d === 1 && sx + sy > 0) t[p] = c.wall;
+      else if (d === 2 && sx + sy > 0 && (sx === 0 || sy === 0)) t[p] = c.face;
+      else if (d === 1) t[p] = c.lip;
       else t[p] = slab[p];
       continue;
     }
