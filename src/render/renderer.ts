@@ -3845,8 +3845,9 @@ export class PixiRenderer {
               const rightSub = subPair.rightSubTex;
 
               const leftFrame = leftEntry.texture.frame;
-              const leftVisibleW = Math.max(2, Math.round(leftEntry.width * (1 - openT * shutterSpec.retractFactor)));
-              const leftVisibleH = Math.min(leftEntry.height, shutterSpec.maxVisibleH2x);
+              const leftScale = RENDER_SCALE / this.spritePixelScale(shutterSpec.leftSpriteId);
+              const leftVisibleW = Math.max(1, Math.round(leftEntry.width * (1 - openT * shutterSpec.retractFactor)));
+              const leftVisibleH = Math.min(leftEntry.height, Math.round(shutterSpec.maxVisibleH2x / leftScale));
               leftSub.frame.x = leftFrame.x + leftEntry.width - leftVisibleW;
               leftSub.frame.y = leftFrame.y + ((leftEntry.height - leftVisibleH) >> 1);
               leftSub.frame.width = leftVisibleW;
@@ -3855,15 +3856,16 @@ export class PixiRenderer {
               leftSub.emit('update', leftSub);
               const leftDoor = pool.next(leftSub);
               leftDoor.anchor.set(0.5, 0.5);
-              leftDoor.scale.set(1, 1);
+              leftDoor.scale.set(leftScale, leftScale);
               leftDoor.position.set(
-                Math.round((coreX - shutterSpec.pocketHalfWPx + leftVisibleW / 4) * RENDER_SCALE),
+                Math.round((coreX - shutterSpec.pocketHalfWPx) * RENDER_SCALE + (leftVisibleW * leftScale) / 2),
                 Math.round(coreY * RENDER_SCALE),
               );
 
               const rightFrame = rightEntry.texture.frame;
-              const rightVisibleW = Math.max(2, Math.round(rightEntry.width * (1 - openT * shutterSpec.retractFactor)));
-              const rightVisibleH = Math.min(rightEntry.height, shutterSpec.maxVisibleH2x);
+              const rightScale = RENDER_SCALE / this.spritePixelScale(shutterSpec.rightSpriteId);
+              const rightVisibleW = Math.max(1, Math.round(rightEntry.width * (1 - openT * shutterSpec.retractFactor)));
+              const rightVisibleH = Math.min(rightEntry.height, Math.round(shutterSpec.maxVisibleH2x / rightScale));
               rightSub.frame.x = rightFrame.x;
               rightSub.frame.y = rightFrame.y + ((rightEntry.height - rightVisibleH) >> 1);
               rightSub.frame.width = rightVisibleW;
@@ -3872,9 +3874,9 @@ export class PixiRenderer {
               rightSub.emit('update', rightSub);
               const rightDoor = pool.next(rightSub);
               rightDoor.anchor.set(0.5, 0.5);
-              rightDoor.scale.set(1, 1);
+              rightDoor.scale.set(rightScale, rightScale);
               rightDoor.position.set(
-                Math.round((coreX + shutterSpec.pocketHalfWPx - rightVisibleW / 4) * RENDER_SCALE),
+                Math.round((coreX + shutterSpec.pocketHalfWPx) * RENDER_SCALE - (rightVisibleW * rightScale) / 2),
                 Math.round(coreY * RENDER_SCALE),
               );
             }

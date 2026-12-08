@@ -1,4 +1,5 @@
 import type { BossVisualSpec } from '../bossVisuals';
+import { isV8ArtEnabled } from '../v8art';
 import { makeChainBlastPoints } from './shared';
 
 // Stage 2 — Harbor Hollow-Arch Gantry-Crawler Fortress + forward Crimson Missile-Crawler
@@ -117,7 +118,20 @@ export const BOSS_C2_VISUAL_SPEC: BossVisualSpec = {
     },
   ],
   shadowParts: [
-    { spriteId: 'boss_c2_hull', offsetX: 0, offsetY: 0, alphaScale: 0.9 },
+    {
+      spriteId: 'boss_c2_hull',
+      offsetX: 0,
+      offsetY: 0,
+      alphaScale: 0.9,
+      // v0.8 §3.1: tall harbour gantry casts a bold >= 6 px hard ground shadow when v8 art is active;
+      // flag off matches CONTACT_SHADOW_OFFSET_{X,Y} (3, 4) byte-identically.
+      get shadowDx(): number {
+        return isV8ArtEnabled() ? 6 : 3;
+      },
+      get shadowDy(): number {
+        return isV8ArtEnabled() ? 7 : 4;
+      },
+    },
     { spriteId: 'boss_c2_crawler', offsetX: 0, offsetY: 72, alphaScale: 0.85, partId: 'boss_c2_gantry_crawler' },
   ],
   trackRuts: [
