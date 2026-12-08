@@ -1,0 +1,1146 @@
+/**
+ * Fire Sharker v0.7 — Phase 1 Wave 1.2 Seat 1C Refit Bay engine verification (IMPLEMENTATION_PLAN_V0.7 §1.4–1.5, §2.2–2.4, §3.1).
+ *
+ *   - deterministic 0-RNG Overhaul offers + the exact 12 reachable 5-pick end builds per plane (60) through
+ *     `applyDraftCommand`, exhausted-family 2-card offer rejecting `pick_2` without mutation,
+ *   - deterministic per-pilot Module sub-stream (no duplicates, equipped / chassis-ineligible excluded, T5 2 cards),
+ *   - Core 6-sector & Classic 10-stage cadence (deferred crate, Arcade Pure, S6 immediate crate),
+ *   - 8-bay inline SWAP (atomic shield/bomb clamps, cooldowns untouched, cancel / skip),
+ *   - E1 per-pilot reroll isolation + Full Dismantle team credit, co-op `DownedBeacon` / `SittingOut` rules,
+ *   - exhaustive R3 survival sweep over every eligible module subset of ≤ 8 bays for all 5 planes,
+ *   - Doctrine Kit & Boss Practice tick-0 injection, dark-launch + integer purity of the engine module.
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+import {
+  CLASSIC_REFIT_SCHEDULE,
+  CORE_REFIT_SCHEDULE,
+  CRATE_DISABLED_THREAT_RANK,
+  PAR_BUILD_BY_SECTOR,
+  effectiveParModuleCount,
+} from '@content/draftSchedule';
+import { DOCTRINE_KIT_ORDER, DOCTRINE_KITS, resolveKitAtPar, type DoctrineKitId } from '@content/doctrineKits';
+import {
+  MAX_SYSTEM_MODULES,
+  SYSTEM_MODULE_ORDER,
+  SYSTEM_MODULES,
+  isModuleEligibleForPlane,
+  moduleMaskOf,
+  type SystemModuleId,
+} from '@content/systemModules';
+import type { WeaponId } from '@content/types';
+import type { DraftAction, DraftCommand, RefitOfferState, RefitSlotKind } from '@content/v07SimTypes';
+import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from '@content/weaponPlanes';
+import {
+  MAX_CAPSTONES_PER_RUN,
+  MAX_OVERHAUL_PICKS,
+  WEAPON_UPGRADES,
+  WEAPON_UPGRADES_BY_WEAPON,
+  capstoneCount,
+  hasUpgradeBit,
+  isLegalUpgradeMask,
+  nextRankInFamily,
+  upgradeBit,
+  upgradeCount,
+  type WeaponUpgradeId,
+} from '@content/weaponUpgrades';
+import { MAX_CAPACITOR_BONUS_BPS } from '@sim/constants';
+import {
+  MAX_GRAZE_RADIUS_FX,
+  MAX_MOVE_SPEED_FX,
+  MAX_SHIELD_CHARGES_V4,
+  MAX_TRACTOR_RADIUS_FX,
+  MIN_CAPACITOR_BONUS_BPS,
+  MIN_CHARGE_RECHARGE_FLOOR_V4,
+  MIN_SHATTER_LOCKOUT_TICKS,
+  createDefaultPilotStatBlock,
+} from '@sim/state/pilotStats';
+import type { PilotStatus } from '@sim/state/world';
+import { derivePilotStats } from '@sim/systems/pilotStatsMut';
+import {
+  MAX_MODULE_BAYS,
+  MAX_MODULE_REROLLS,
+  MODULE_OFFER_COUNT,
+  MODULE_OFFER_COUNT_THREAT_5,
+  PAR_MODULE_CLAMP_THREAT_RANK,
+  applyDoctrineKitToPilot,
+  applyDraftCommand,
+  applyPracticeSnapshotToPilot,
+  buildModuleOffer,
+  buildOverhaulOffer,
+  createEmptyPilotRefitState,
+  createEmptyRefitOfferState,
+  effectiveParModuleCountForThreat,
+  grantFullDismantleReroll,
+  installPilotModules,
+  isPilotRefitEligible,
+  moduleOfferCountForThreat,
+  openImmediateCrateOffer,
+  openRefitOffer,
+  type RefitPilotView,
+  type V07RefitTables,
+} from '@sim/systems/refitOffer';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+const SYSTEM_MODULE_ORDINALS: Readonly<Record<SystemModuleId, number>> = Object.fromEntries(
+  SYSTEM_MODULE_ORDER.map((id, ordinal) => [id, ordinal]),
+) as Record<SystemModuleId, number>;
+
+/** `buildModuleOffer(0x5eed, 1, 1, 0, 0, <plane>, 0, 3)` — pins the per-pilot sub-stream. */
+const GOLDEN_OFFERS: Readonly<Record<WeaponId, readonly SystemModuleId[]>> = {
+  wpn_seeker: ['sys_aegis_fast_lockout', 'sys_cap_kill_surge', 'sys_thruster_afterburner'],
+  wpn_beam: ['sys_cap_graze_radar', 'sys_util_point_defense', 'sys_cap_graze_siphon'],
+  wpn_spread: ['sys_cap_graze_radar', 'sys_util_point_defense', 'sys_cap_graze_siphon'],
+  wpn_flamer: ['sys_cap_graze_radar', 'sys_util_point_defense', 'sys_cap_graze_siphon'],
+  wpn_flame: ['sys_thruster_stabilizers', 'sys_cap_graze_radar', 'sys_thruster_overdrive'],
+};
+
+/* ------------------------------------------------------------------ */
+/* Registry-shaped tables (type-only content surface for the engine)   */
+/* ------------------------------------------------------------------ */
+
+const TABLES: V07RefitTables = {
+  weaponPlanes: WEAPON_PLANES,
+  weaponUpgrades: WEAPON_UPGRADES,
+  systemModules: SYSTEM_MODULES,
+  draftSchedule: { core: CORE_REFIT_SCHEDULE, classic: CLASSIC_REFIT_SCHEDULE, parBuildBySector: PAR_BUILD_BY_SECTOR },
+  doctrineKits: DOCTRINE_KITS,
+};
+
+/* ------------------------------------------------------------------ */
+/* Test world                                                          */
+/* ------------------------------------------------------------------ */
+
+interface TestPilot extends RefitPilotView {
+  /** Extra cooldown fields: the engine must never touch them during a SWAP. */
+  chargeMintCooldownTicks: number;
+  capacitorLockoutTicks: number;
+}
+
+interface TestWorld {
+  readonly runSeed: number;
+  readonly rules: { readonly arcadePure: boolean };
+  readonly players: [TestPilot, TestPilot];
+  refitOffer: RefitOfferState;
+}
+
+interface PilotInit {
+  readonly active?: boolean;
+  readonly status?: PilotStatus;
+  readonly upgradeMask?: number;
+  readonly modules?: readonly SystemModuleId[];
+  readonly moduleRerollsRemaining?: number;
+}
+
+function makePilot(pilot: 0 | 1, weaponId: WeaponId, init: PilotInit = {}): TestPilot {
+  const plane = WEAPON_PLANES[weaponId];
+  const modules = [...(init.modules ?? [])];
+  const mask = moduleMaskOf(modules);
+  const p: TestPilot = {
+    pilot,
+    active: init.active ?? true,
+    status: init.status ?? 'Alive',
+    weaponId,
+    upgradeMask: init.upgradeMask ?? 0,
+    modules,
+    moduleMask: mask,
+    moduleRerollsRemaining: init.moduleRerollsRemaining ?? 1,
+    shieldCharges: plane.startShieldCharges,
+    bombs: plane.startBombs,
+    combatStats: createDefaultPilotStatBlock(weaponId, TABLES),
+    chargeMintCooldownTicks: 0,
+    capacitorLockoutTicks: 0,
+  };
+  derivePilotStats(p.combatStats, weaponId, mask, TABLES);
+  p.shieldCharges = Math.min(p.shieldCharges, p.combatStats.maxShieldCharges);
+  p.bombs = Math.min(p.bombs, p.combatStats.maxBombs);
+  return p;
+}
+
+function makeWorld(p1: TestPilot, p2: TestPilot | null, init: { runSeed?: number; arcadePure?: boolean } = {}): TestWorld {
+  return {
+    runSeed: init.runSeed ?? 1234,
+    rules: { arcadePure: init.arcadePure ?? false },
+    players: [p1, p2 ?? makePilot(1, 'wpn_beam', { active: false, status: 'SittingOut' })],
+    refitOffer: createEmptyRefitOfferState(),
+  };
+}
+
+function cmd(pilot: 0 | 1, action: DraftAction): DraftCommand {
+  return { atTick: 0, pilot, action };
+}
+
+function pickAction(index: number): DraftAction {
+  return (['pick_0', 'pick_1', 'pick_2'] as const)[index] as DraftAction;
+}
+
+/** Applies `action` expecting rejection and a byte-identical world afterwards. */
+function expectRejected(world: TestWorld, command: DraftCommand, threatRank = 0): void {
+  const before = structuredClone(world);
+  expect(applyDraftCommand(world, command, threatRank, TABLES)).toBe(false);
+  expect(world).toEqual(before);
+}
+
+function eligibleModules(weaponId: WeaponId): SystemModuleId[] {
+  return SYSTEM_MODULE_ORDER.filter((id) => isModuleEligibleForPlane(id, weaponId));
+}
+
+/** Puts `pilot` on a bay whose first slot is `queue[0]`, populated exactly like the engine does on open. */
+function openSyntheticSlot(world: TestWorld, pilot: 0 | 1, queue: readonly RefitSlotKind[]): void {
+  const p = world.players[pilot];
+  const st = world.refitOffer.pilots[pilot];
+  st.slotQueue = [...queue];
+  st.slotIndex = 0;
+  st.overhaulOptions = [];
+  st.moduleOptions = [];
+  st.moduleRerollCount = 0;
+  st.pendingSwapModuleId = null;
+  world.refitOffer.pickIndex += 1;
+  world.refitOffer.active = true;
+  const slot = queue[0];
+  if (slot === 'overhaul') st.overhaulOptions = buildOverhaulOffer(p.weaponId, p.upgradeMask, TABLES);
+  else if (slot !== undefined) st.moduleOptions = buildModuleOffer(world.runSeed, world.refitOffer.pickIndex, 0, pilot, 0, p.weaponId, p.moduleMask, MODULE_OFFER_COUNT, TABLES);
+}
+
+/** First violated survival cap for `pilot`, or null (plain comparisons so the exhaustive sweep stays fast). */
+function capViolation(pilot: TestPilot, weaponId: WeaponId): string | null {
+  const s = pilot.combatStats;
+  const plane = WEAPON_PLANES[weaponId];
+  if (s.hitboxRadiusFx !== plane.hitboxRadiusFx) return 'hitbox';
+  if (s.maxShieldCharges > MAX_SHIELD_CHARGES_V4) return 'maxShieldCharges > 2';
+  if (s.moveSpeedFx > MAX_MOVE_SPEED_FX || (s.moveSpeedFx & 1) !== 0) return 'moveSpeedFx cap / even';
+  if (s.focusSpeedFx !== s.moveSpeedFx >> 1) return 'focus != exact 50%';
+  if (s.grazeRadiusFx > MAX_GRAZE_RADIUS_FX) return 'grazeRadiusFx cap';
+  if (s.shatterLockoutTicks < MIN_SHATTER_LOCKOUT_TICKS) return 'shatterLockout floor';
+  if (s.minRechargeTicks < MIN_CHARGE_RECHARGE_FLOOR_V4) return 'minRecharge floor';
+  if (s.capacitorRateBonusBps < MIN_CAPACITOR_BONUS_BPS || s.capacitorRateBonusBps > MAX_CAPACITOR_BONUS_BPS) return 'capacitor bonus band';
+  if (s.tractorRadiusFx > MAX_TRACTOR_RADIUS_FX) return 'tractor cap';
+  if (plane.maxBombs === 0 && (s.maxBombs !== 0 || pilot.bombs !== 0)) return 'Wasp bomb lock';
+  if (s.maxBombs > (weaponId === 'wpn_flamer' ? 4 : 3)) return 'maxBombs ceiling';
+  if (pilot.bombs > s.maxBombs || pilot.shieldCharges > s.maxShieldCharges) return 'held resources exceed max';
+  if (pilot.moduleMask !== moduleMaskOf(pilot.modules)) return 'moduleMask mismatch';
+  return null;
+}
+
+/** End masks reachable by 5 real `pick_N` Overhaul commands through the engine (single-slot bays). */
+function engineReachableBuilds(weaponId: WeaponId): Set<number> {
+  const builds = new Set<number>();
+  const walk = (mask: number, depth: number): void => {
+    const probe = makeWorld(makePilot(0, weaponId, { upgradeMask: mask }), null, { runSeed: 7 });
+    openSyntheticSlot(probe, 0, ['overhaul']);
+    const options = probe.refitOffer.pilots[0].overhaulOptions;
+    for (let i = 0; i < options.length; i++) {
+      const world = makeWorld(makePilot(0, weaponId, { upgradeMask: mask }), null, { runSeed: 7 });
+      openSyntheticSlot(world, 0, ['overhaul']);
+      expect(applyDraftCommand(world, cmd(0, pickAction(i)), 0, TABLES)).toBe(true);
+      const nextMask = world.players[0].upgradeMask;
+      if (depth + 1 === MAX_OVERHAUL_PICKS) builds.add(nextMask);
+      else walk(nextMask, depth + 1);
+    }
+  };
+  walk(0, 0);
+  return builds;
+}
+
+/** Independent oracle: 5 mask steps through the content `nextRankInFamily` walker. */
+function maskReachableBuilds(weaponId: WeaponId): Set<number> {
+  const builds = new Set<number>();
+  const walk = (mask: number, depth: number): void => {
+    if (depth === MAX_OVERHAUL_PICKS) {
+      builds.add(mask);
+      return;
+    }
+    for (let family = 0; family < 3; family++) {
+      const rank = nextRankInFamily(weaponId, family, mask);
+      if (rank === null) continue;
+      walk(mask | (1 << upgradeBit(family, rank)), depth + 1);
+    }
+  };
+  walk(0, 0);
+  return builds;
+}
+
+function listTsFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...listTsFiles(full));
+    else if (entry.endsWith('.ts') && !entry.endsWith('.d.ts')) out.push(full);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Deterministic Overhaul offers (0 RNG)                               */
+/* ------------------------------------------------------------------ */
+
+describe('Refit Bay — deterministic Overhaul offers (0 RNG)', () => {
+  it.each(WEAPON_PLANE_ORDER)('%s: fresh mask offers rank I of all 3 families in bit order 0, 3, 6', (weaponId) => {
+    const byBit = WEAPON_UPGRADES_BY_WEAPON[weaponId];
+    const offer = buildOverhaulOffer(weaponId, 0, TABLES);
+    expect(offer).toEqual([byBit[0], byBit[3], byBit[6]]);
+    expect(offer.map((id) => WEAPON_UPGRADES[id].rank)).toEqual([1, 1, 1]);
+    expect(offer.map((id) => WEAPON_UPGRADES[id].familyIndex)).toEqual([0, 1, 2]);
+  });
+
+  it('walks ranks I → II → III deterministically, then omits the exhausted family (2-card offer, pick_2 rejected)', () => {
+    const p1 = makePilot(0, 'wpn_beam');
+    const world = makeWorld(p1, null, { runSeed: 99 });
+    const seen: string[] = [];
+    for (let pick = 0; pick < 3; pick++) {
+      openSyntheticSlot(world, 0, ['overhaul']);
+      const st = world.refitOffer.pilots[0];
+      expect(st.overhaulOptions).toHaveLength(3);
+      const chosen = st.overhaulOptions[0] as WeaponUpgradeId;
+      expect(WEAPON_UPGRADES[chosen].familyIndex).toBe(0);
+      expect(WEAPON_UPGRADES[chosen].rank).toBe(pick + 1);
+      seen.push(chosen);
+      expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+      expect(hasUpgradeBit(p1.upgradeMask, WEAPON_UPGRADES[chosen].bit)).toBe(true);
+      expect(upgradeCount(p1.upgradeMask)).toBe(pick + 1);
+      // pick_N sets exactly the bit of overhaulOptions[N] and advances the stepper
+      expect(st.slotIndex).toBe(1);
+      expect(world.refitOffer.active).toBe(false);
+      expectRejected(world, cmd(0, 'pick_0'));
+    }
+    expect(seen).toEqual(['wu_beam_rail_1', 'wu_beam_rail_2', 'wu_beam_rail_3']);
+    expect(p1.upgradeMask).toBe(0b111);
+    openSyntheticSlot(world, 0, ['overhaul']);
+    const st = world.refitOffer.pilots[0];
+    expect(st.overhaulOptions).toEqual(['wu_beam_arc_1', 'wu_beam_refr_1']);
+    expectRejected(world, cmd(0, 'pick_2'));
+    expectRejected(world, cmd(0, 'reroll'));
+    expect(applyDraftCommand(world, cmd(0, 'pick_1'), 0, TABLES)).toBe(true);
+    expect(hasUpgradeBit(p1.upgradeMask, 6)).toBe(true);
+    expect(capstoneCount(p1.upgradeMask)).toBe(1);
+  });
+
+  it('is independent of the run seed and the pick counter (0 RNG) while Module cards are seed-keyed', () => {
+    const a = makeWorld(makePilot(0, 'wpn_flamer'), null, { runSeed: 1 });
+    const b = makeWorld(makePilot(0, 'wpn_flamer'), null, { runSeed: 2 });
+    b.refitOffer.pickIndex = 9;
+    expect(openRefitOffer(a, 2, 'core', 0, false, TABLES)).toBe(true);
+    expect(openRefitOffer(b, 2, 'core', 0, false, TABLES)).toBe(true);
+    expect(a.refitOffer.pilots[0].overhaulOptions).toEqual(b.refitOffer.pilots[0].overhaulOptions);
+    // Advance both pilots to the Module slot: identical Overhaul, seed-keyed Module cards.
+    expect(applyDraftCommand(a, cmd(0, 'pick_1'), 0, TABLES)).toBe(true);
+    expect(applyDraftCommand(b, cmd(0, 'pick_1'), 0, TABLES)).toBe(true);
+    expect(a.players[0].upgradeMask).toBe(b.players[0].upgradeMask);
+    expect(a.refitOffer.pilots[0].moduleOptions).not.toEqual(b.refitOffer.pilots[0].moduleOptions);
+    expect(a.refitOffer.pilots[0].moduleOptions).toEqual(buildModuleOffer(1, 1, 1, 0, 0, 'wpn_flamer', 0, MODULE_OFFER_COUNT, TABLES));
+    expect(b.refitOffer.pilots[0].moduleOptions).toEqual(buildModuleOffer(2, 10, 1, 0, 0, 'wpn_flamer', 0, MODULE_OFFER_COUNT, TABLES));
+  });
+
+  it('reaches exactly 12 distinct legal 5-pick end builds per plane (60 total) through applyDraftCommand', () => {
+    let total = 0;
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const engine = engineReachableBuilds(weaponId);
+      const oracle = maskReachableBuilds(weaponId);
+      expect(engine.size, weaponId).toBe(12);
+      expect([...engine].sort((x, y) => x - y)).toEqual([...oracle].sort((x, y) => x - y));
+      for (const mask of engine) {
+        expect(isLegalUpgradeMask(mask)).toBe(true);
+        expect(upgradeCount(mask)).toBe(5);
+        expect(capstoneCount(mask)).toBeLessThanOrEqual(MAX_CAPSTONES_PER_RUN);
+      }
+      total += engine.size;
+    }
+    expect(total).toBe(60);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Deterministic Module offers                                         */
+/* ------------------------------------------------------------------ */
+
+describe('Refit Bay — deterministic Module offers', () => {
+  it.each(WEAPON_PLANE_ORDER)('%s: excludes equipped + chassis-ineligible modules, zero duplicates, exact count', (weaponId) => {
+    const eligible = eligibleModules(weaponId);
+    for (let runSeed = 1; runSeed <= 40; runSeed++) {
+      for (let slot = 0; slot < 3; slot++) {
+        for (let reroll = 0; reroll < 3; reroll++) {
+          const from = (runSeed + slot) % 5;
+          const equipped = eligible.slice(from, from + 6);
+          const offer = buildModuleOffer(runSeed, runSeed % 7, slot, 0, reroll, weaponId, moduleMaskOf(equipped), MODULE_OFFER_COUNT, TABLES);
+          expect(offer).toHaveLength(3);
+          expect(new Set(offer).size).toBe(3);
+          expect(offer.every((id) => eligible.includes(id))).toBe(true);
+          expect(offer.some((id) => equipped.includes(id))).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('Wasp never offers the 4 sys_ord_* modules; Bulwark never offers sys_aegis_cell', () => {
+    for (let seed = 0; seed < 300; seed++) {
+      const wasp = buildModuleOffer(seed, seed, 1, (seed & 1) as 0 | 1, seed % 3, 'wpn_seeker', 0, MODULE_OFFER_COUNT, TABLES);
+      expect(wasp.some((id) => id.startsWith('sys_ord_'))).toBe(false);
+      const bulwark = buildModuleOffer(seed, seed, 1, (seed & 1) as 0 | 1, seed % 3, 'wpn_flame', 0, MODULE_OFFER_COUNT, TABLES);
+      expect(bulwark.includes('sys_aegis_cell')).toBe(false);
+    }
+    expect(eligibleModules('wpn_seeker').filter((id) => id.startsWith('sys_ord_'))).toEqual([]);
+    expect(eligibleModules('wpn_seeker')).toHaveLength(14);
+    expect(eligibleModules('wpn_flame')).not.toContain('sys_aegis_cell');
+    expect(eligibleModules('wpn_flame')).toHaveLength(17);
+    expect(eligibleModules('wpn_beam')).toHaveLength(18);
+  });
+
+  it('keys an independent sub-stream per (runSeed, pickIndex, slotIndex, pilot, rerollCount)', () => {
+    const base = buildModuleOffer(100, 1, 1, 0, 0, 'wpn_beam', 0, MODULE_OFFER_COUNT, TABLES);
+    expect(buildModuleOffer(100, 1, 1, 0, 0, 'wpn_beam', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(base);
+    const differs = (offers: SystemModuleId[][]): boolean => offers.some((o) => o.join() !== base.join());
+    const seeds: SystemModuleId[][] = [];
+    const picks: SystemModuleId[][] = [];
+    const slots: SystemModuleId[][] = [];
+    const rerolls: SystemModuleId[][] = [];
+    for (let v = 0; v < 10; v++) {
+      seeds.push(buildModuleOffer(101 + v, 1, 1, 0, 0, 'wpn_beam', 0, MODULE_OFFER_COUNT, TABLES));
+      picks.push(buildModuleOffer(100, 2 + v, 1, 0, 0, 'wpn_beam', 0, MODULE_OFFER_COUNT, TABLES));
+      slots.push(buildModuleOffer(100, 1, v === 0 ? 0 : v + 1, 0, 0, 'wpn_beam', 0, MODULE_OFFER_COUNT, TABLES));
+      rerolls.push(buildModuleOffer(100, 1, 1, 0, 1 + v, 'wpn_beam', 0, MODULE_OFFER_COUNT, TABLES));
+    }
+    expect(differs(seeds)).toBe(true);
+    expect(differs(picks)).toBe(true);
+    expect(differs(slots)).toBe(true);
+    expect(differs(rerolls)).toBe(true);
+    expect(differs([buildModuleOffer(100, 1, 1, 1, 0, 'wpn_beam', 0, MODULE_OFFER_COUNT, TABLES)])).toBe(true);
+    // Planes with identical eligible pools share the stream position (a pilot index is unique per run);
+    // Bulwark's smaller pool (no Aegis Cell) yields different cards for the same key.
+    expect(buildModuleOffer(100, 1, 1, 0, 0, 'wpn_flamer', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(base);
+    expect(buildModuleOffer(100, 1, 1, 0, 0, 'wpn_flame', 0, MODULE_OFFER_COUNT, TABLES)).not.toEqual(base);
+  });
+
+  it('caps the offer at the remaining pool size and at offerCount', () => {
+    // Pure function: a mask may name more modules than 8 bays can hold.
+    const beam = eligibleModules('wpn_beam');
+    const lastTwo = beam.slice(16);
+    const fromTwo = buildModuleOffer(5, 1, 1, 0, 0, 'wpn_beam', moduleMaskOf(beam.slice(0, 16)), MODULE_OFFER_COUNT, TABLES);
+    expect(fromTwo).toHaveLength(2);
+    expect([...fromTwo].sort()).toEqual([...lastTwo].sort());
+    expect(buildModuleOffer(5, 1, 1, 0, 0, 'wpn_beam', moduleMaskOf(beam), MODULE_OFFER_COUNT, TABLES)).toEqual([]);
+    expect(buildModuleOffer(5, 1, 1, 0, 0, 'wpn_beam', 0, 0, TABLES)).toEqual([]);
+  });
+
+  it('pins golden offers per plane (sub-stream regression)', () => {
+    expect(buildModuleOffer(0x5eed, 1, 1, 0, 0, 'wpn_seeker', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(GOLDEN_OFFERS.wpn_seeker);
+    expect(buildModuleOffer(0x5eed, 1, 1, 0, 0, 'wpn_beam', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(GOLDEN_OFFERS.wpn_beam);
+    expect(buildModuleOffer(0x5eed, 1, 1, 0, 0, 'wpn_spread', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(GOLDEN_OFFERS.wpn_spread);
+    expect(buildModuleOffer(0x5eed, 1, 1, 0, 0, 'wpn_flamer', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(GOLDEN_OFFERS.wpn_flamer);
+    expect(buildModuleOffer(0x5eed, 1, 1, 0, 0, 'wpn_flame', 0, MODULE_OFFER_COUNT, TABLES)).toEqual(GOLDEN_OFFERS.wpn_flame);
+  });
+
+  it('Threat 5 offers 2 cards inside the bay and rejects pick_2 without mutation', () => {
+    expect(MODULE_OFFER_COUNT).toBe(3);
+    expect(MODULE_OFFER_COUNT_THREAT_5).toBe(2);
+    for (let threat = 0; threat <= 6; threat++) {
+      expect(moduleOfferCountForThreat(threat)).toBe(threat >= 5 ? 2 : 3);
+    }
+    const world = makeWorld(makePilot(0, 'wpn_beam'), null, { runSeed: 21 });
+    expect(openImmediateCrateOffer(world, 5, 5, false, TABLES)).toBe(true);
+    const st = world.refitOffer.pilots[0];
+    expect(st.moduleOptions).toHaveLength(2);
+    expect(st.moduleOptions).toEqual(buildModuleOffer(21, 1, 0, 0, 0, 'wpn_beam', 0, MODULE_OFFER_COUNT_THREAT_5, TABLES));
+    expectRejected(world, cmd(0, 'pick_2'), 5);
+    expect(applyDraftCommand(world, cmd(0, 'reroll'), 5, TABLES)).toBe(true);
+    expect(st.moduleOptions).toHaveLength(2);
+    expect(st.moduleOptions).toEqual(buildModuleOffer(21, 1, 0, 0, 1, 'wpn_beam', 0, MODULE_OFFER_COUNT_THREAT_5, TABLES));
+    const offered = st.moduleOptions[1] as SystemModuleId;
+    expect(applyDraftCommand(world, cmd(0, 'pick_1'), 5, TABLES)).toBe(true);
+    expect(world.players[0].modules).toEqual([offered]);
+    expect(world.players[0].moduleMask).toBe(moduleMaskOf([offered]));
+    expect(world.refitOffer.active).toBe(false);
+    expectRejected(world, cmd(0, 'pick_0'), 5);
+  });
+
+  it('pick_N installs exactly moduleOptions[N], sets its mask bit and re-derives stats', () => {
+    const world = makeWorld(makePilot(0, 'wpn_flamer'), null, { runSeed: 31 });
+    expect(openImmediateCrateOffer(world, 5, 0, false, TABLES)).toBe(true);
+    const st = world.refitOffer.pilots[0];
+    const p1 = world.players[0];
+    for (const index of [2, 0, 1]) {
+      if (!world.refitOffer.active) expect(openImmediateCrateOffer(world, 5, 0, false, TABLES)).toBe(true);
+      const offered = st.moduleOptions[index] as SystemModuleId;
+      expect(offered).toBeDefined();
+      expect(applyDraftCommand(world, cmd(0, pickAction(index)), 0, TABLES)).toBe(true);
+      expect(p1.modules[p1.modules.length - 1]).toBe(offered);
+      expect(p1.moduleMask & (1 << SYSTEM_MODULE_ORDINALS[offered])).not.toBe(0);
+      expect(p1.combatStats).toEqual(derivePilotStats(createDefaultPilotStatBlock('wpn_flamer', TABLES), 'wpn_flamer', p1.moduleMask, TABLES));
+      expect(capViolation(p1, 'wpn_flamer')).toBeNull();
+      expect(world.refitOffer.active).toBe(false);
+    }
+    expect(p1.modules).toHaveLength(3);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Core 6-sector cadence                                               */
+/* ------------------------------------------------------------------ */
+
+describe('Refit Bay — Core 6-sector cadence', () => {
+  it('S1–S5 open [overhaul, module], append crate_module only for a deferred crate, bump pickIndex', () => {
+    expect(CORE_REFIT_SCHEDULE).toHaveLength(6);
+    for (let sector = 0; sector < 5; sector++) {
+      const world = makeWorld(makePilot(0, 'wpn_beam'), null, { runSeed: 5 });
+      world.refitOffer.pickIndex = 3;
+      expect(openRefitOffer(world, sector, 'core', 0, false, TABLES)).toBe(true);
+      const st = world.refitOffer.pilots[0];
+      expect(world.refitOffer.active).toBe(true);
+      expect(world.refitOffer.sectorIndex).toBe(sector);
+      expect(world.refitOffer.pickIndex).toBe(4);
+      expect(st.slotQueue).toEqual(['overhaul', 'module']);
+      expect(st.slotIndex).toBe(0);
+      expect(st.overhaulOptions).toEqual(buildOverhaulOffer('wpn_beam', 0, TABLES));
+      expect(st.moduleOptions).toEqual([]);
+      expect(st.pendingSwapModuleId).toBeNull();
+      expect(world.refitOffer.pilots[1].slotQueue).toEqual([]);
+      // Resolve the open bay before the next one can open.
+      expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+      expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+      expect(world.refitOffer.active).toBe(false);
+      world.refitOffer.deferredCrateCount = 1;
+      expect(openRefitOffer(world, sector, 'core', 0, false, TABLES)).toBe(true);
+      expect(st.slotQueue).toEqual(['overhaul', 'module', 'crate_module']);
+      expect(world.refitOffer.deferredCrateCount).toBe(0);
+      expect(world.refitOffer.pickIndex).toBe(5);
+    }
+  });
+
+  it('S6 opens nothing post-boss; its Zeppelin crate opens immediately on pickup', () => {
+    expect(CORE_REFIT_SCHEDULE[5]?.postBossSlots).toEqual([]);
+    expect(CORE_REFIT_SCHEDULE[5]?.deferCrateToPostBoss).toBe(false);
+    const world = makeWorld(makePilot(0, 'wpn_beam'), makePilot(1, 'wpn_flame'), { runSeed: 9 });
+    expect(openRefitOffer(world, 5, 'core', 0, false, TABLES)).toBe(false);
+    expect(world.refitOffer).toEqual(createEmptyRefitOfferState());
+    expect(openRefitOffer(world, 6, 'core', 0, false, TABLES)).toBe(false);
+    expect(world.refitOffer).toEqual(createEmptyRefitOfferState());
+
+    expect(openImmediateCrateOffer(world, 5, 0, false, TABLES)).toBe(true);
+    expect(world.refitOffer.active).toBe(true);
+    expect(world.refitOffer.sectorIndex).toBe(5);
+    expect(world.refitOffer.pickIndex).toBe(1);
+    expect(world.refitOffer.deferredCrateCount).toBe(0);
+    for (const pilot of [0, 1] as const) {
+      const st = world.refitOffer.pilots[pilot];
+      expect(st.slotQueue).toEqual(['crate_module']);
+      expect(st.overhaulOptions).toEqual([]);
+      expect(st.moduleOptions).toHaveLength(3);
+      // Each pilot draws from its own sub-stream on the same bay.
+      expect(st.moduleOptions).toEqual(buildModuleOffer(9, 1, 0, pilot, 0, world.players[pilot].weaponId, 0, MODULE_OFFER_COUNT, TABLES));
+    }
+    expect(world.refitOffer.pilots[0].moduleOptions).not.toEqual(world.refitOffer.pilots[1].moduleOptions);
+    const p1Offer = world.refitOffer.pilots[0].moduleOptions[0];
+    const p2Offer = world.refitOffer.pilots[1].moduleOptions[2];
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expect(world.players[0].modules).toEqual([p1Offer]);
+    expect(world.refitOffer.active).toBe(true);
+    expect(applyDraftCommand(world, cmd(1, 'pick_2'), 0, TABLES)).toBe(true);
+    expect(world.players[1].modules).toEqual([p2Offer]);
+    expect(world.refitOffer.active).toBe(false);
+    for (const pilot of [0, 1] as const) {
+      expect(world.refitOffer.pilots[pilot].slotIndex).toBe(1);
+      expect(world.refitOffer.pilots[pilot].moduleOptions).toEqual([]);
+    }
+  });
+
+  it('Arcade Pure never opens a bay and mutates nothing (deferred crate preserved)', () => {
+    const world = makeWorld(makePilot(0, 'wpn_beam'), null, { runSeed: 9 });
+    world.refitOffer.deferredCrateCount = 1;
+    const before = structuredClone(world);
+    expect(openRefitOffer(world, 0, 'core', 0, true, TABLES)).toBe(false);
+    expect(openRefitOffer(world, 4, 'classic', 5, true, TABLES)).toBe(false);
+    expect(openImmediateCrateOffer(world, 5, 0, true, TABLES)).toBe(false);
+    expect(world).toEqual(before);
+    expect(world.refitOffer.deferredCrateCount).toBe(1);
+  });
+
+  it('never clobbers a bay that is still resolving (open calls on an active bay are no-ops)', () => {
+    const world = makeWorld(makePilot(0, 'wpn_beam'), null, { runSeed: 9 });
+    expect(openRefitOffer(world, 0, 'core', 0, false, TABLES)).toBe(true);
+    const before = structuredClone(world);
+    expect(openRefitOffer(world, 1, 'core', 0, false, TABLES)).toBe(false);
+    expect(openImmediateCrateOffer(world, 5, 0, false, TABLES)).toBe(false);
+    expect(world).toEqual(before);
+    expect(world.refitOffer.pickIndex).toBe(1);
+  });
+
+  it('walks S1–S5 with crates: 5 Overhauls, 8 bays filled, 9th+ picks enter the inline SWAP', () => {
+    const p1 = makePilot(0, 'wpn_flamer');
+    const world = makeWorld(p1, null, { runSeed: 77 });
+    let swapsSkipped = 0;
+    for (let sector = 0; sector < 5; sector++) {
+      world.refitOffer.deferredCrateCount = 1;
+      expect(openRefitOffer(world, sector, 'core', 0, false, TABLES)).toBe(true);
+      const st = world.refitOffer.pilots[0];
+      expect(st.slotQueue).toEqual(['overhaul', 'module', 'crate_module']);
+      expect(world.refitOffer.deferredCrateCount).toBe(0);
+      const picksBefore = upgradeCount(p1.upgradeMask);
+      expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+      expect(upgradeCount(p1.upgradeMask)).toBe(picksBefore + 1);
+      expect(st.slotIndex).toBe(1);
+      for (let slot = 1; slot < 3; slot++) {
+        const offered = st.moduleOptions[0];
+        const baysFull = p1.modules.length >= MAX_MODULE_BAYS;
+        expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+        if (!baysFull) {
+          expect(p1.modules[p1.modules.length - 1]).toBe(offered);
+          expect(st.slotIndex).toBe(slot + 1);
+          continue;
+        }
+        expect(st.pendingSwapModuleId).toBe(offered);
+        expect(st.slotIndex).toBe(slot);
+        if (sector === 4 && slot === 1) {
+          expect(applyDraftCommand(world, cmd(0, 'swap_3'), 0, TABLES)).toBe(true);
+          expect(p1.modules[3]).toBe(offered);
+        } else {
+          expect(applyDraftCommand(world, cmd(0, 'swap_skip'), 0, TABLES)).toBe(true);
+          swapsSkipped += 1;
+        }
+        expect(st.pendingSwapModuleId).toBeNull();
+        expect(st.slotIndex).toBe(slot + 1);
+      }
+      expect(p1.modules).toHaveLength(Math.min(MAX_MODULE_BAYS, 2 * (sector + 1)));
+      expect(world.refitOffer.active).toBe(false);
+      expect(capViolation(p1, 'wpn_flamer')).toBeNull();
+    }
+    expect(swapsSkipped).toBe(1);
+    expect(upgradeCount(p1.upgradeMask)).toBe(MAX_OVERHAUL_PICKS);
+    expect(capstoneCount(p1.upgradeMask)).toBeLessThanOrEqual(MAX_CAPSTONES_PER_RUN);
+    expect(isLegalUpgradeMask(p1.upgradeMask)).toBe(true);
+    expect(world.refitOffer.pickIndex).toBe(5);
+    expectRejected(world, cmd(0, 'pick_0'));
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Classic 10-stage cadence                                            */
+/* ------------------------------------------------------------------ */
+
+describe('Refit Bay — Classic 10-stage cadence', () => {
+  it('odd stages Overhaul (incl. no-boss C1), even stages Module, crates defer on C1–C9, C10 opens nothing', () => {
+    expect(CLASSIC_REFIT_SCHEDULE).toHaveLength(10);
+    expect(CLASSIC_REFIT_SCHEDULE[0]?.hasEndBoss).toBe(false);
+    expect(CLASSIC_REFIT_SCHEDULE[0]?.refitTrigger).toBe('stage_cleared_cleanly');
+    for (let stage = 0; stage < 10; stage++) {
+      const world = makeWorld(makePilot(0, 'wpn_beam'), null, { runSeed: 4 });
+      world.refitOffer.deferredCrateCount = 1;
+      const before = structuredClone(world.refitOffer);
+      const opened = openRefitOffer(world, stage, 'classic', 0, false, TABLES);
+      if (stage === 9) {
+        // C10 has nothing to open: zero mutation, an (impossible) deferred crate is preserved.
+        expect(opened).toBe(false);
+        expect(world.refitOffer).toEqual(before);
+        continue;
+      }
+      const overhaul = stage % 2 === 0;
+      expect(opened).toBe(true);
+      expect(world.refitOffer.pickIndex).toBe(1);
+      expect(world.refitOffer.deferredCrateCount).toBe(0);
+      const st = world.refitOffer.pilots[0];
+      expect(st.slotQueue).toEqual(overhaul ? ['overhaul', 'crate_module'] : ['module', 'crate_module']);
+      expect(st.overhaulOptions.length > 0).toBe(overhaul);
+      expect(st.moduleOptions.length > 0).toBe(!overhaul);
+      // Resolve the bay: one pick per slot.
+      const expectedModules = overhaul ? 1 : 2;
+      const expectedOverhauls = overhaul ? 1 : 0;
+      while (world.refitOffer.active) {
+        expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+      }
+      expect(upgradeCount(world.players[0].upgradeMask)).toBe(expectedOverhauls);
+      expect(world.players[0].modules).toHaveLength(expectedModules);
+      expect(st.slotIndex).toBe(st.slotQueue.length);
+    }
+    // Without a caught crate only the schedule slot opens.
+    const plain = makeWorld(makePilot(0, 'wpn_beam'), null);
+    expect(openRefitOffer(plain, 1, 'classic', 0, false, TABLES)).toBe(true);
+    expect(plain.refitOffer.pilots[0].slotQueue).toEqual(['module']);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 8-bay inline SWAP                                                   */
+/* ------------------------------------------------------------------ */
+
+describe('Refit Bay — 8-bay inline SWAP', () => {
+  it('a full bay enters SWAP without advancing; pick_* and reroll are rejected without mutation', () => {
+    const full = eligibleModules('wpn_flamer').slice(0, 8);
+    const p1 = makePilot(0, 'wpn_flamer', { modules: full });
+    const world = makeWorld(p1, null, { runSeed: 3 });
+    expect(openImmediateCrateOffer(world, 5, 0, false, TABLES)).toBe(true);
+    const st = world.refitOffer.pilots[0];
+    const offered = st.moduleOptions[1];
+    expect(full).not.toContain(offered);
+    expect(applyDraftCommand(world, cmd(0, 'pick_1'), 0, TABLES)).toBe(true);
+    expect(st.pendingSwapModuleId).toBe(offered);
+    expect(st.slotIndex).toBe(0);
+    expect(p1.modules).toEqual(full);
+    expect(world.refitOffer.active).toBe(true);
+    expectRejected(world, cmd(0, 'pick_0'));
+    expectRejected(world, cmd(0, 'pick_2'));
+    expectRejected(world, cmd(0, 'reroll'));
+    expect(p1.moduleRerollsRemaining).toBe(1);
+    expect(st.pendingSwapModuleId).toBe(offered);
+  });
+
+  it('swap_N atomically clamps held bombs/shields and leaves running cooldowns untouched', () => {
+    // Fire Shark + Ordnance Rack in bay 7 holds 4 bombs; swapping the Rack out drops max to 3.
+    const base = eligibleModules('wpn_flamer').filter((id) => id !== 'sys_ord_bay_expansion').slice(0, 7);
+    const p1 = makePilot(0, 'wpn_flamer', { modules: [...base, 'sys_ord_bay_expansion'] });
+    const world = makeWorld(p1, null, { runSeed: 3 });
+    expect(p1.combatStats.maxBombs).toBe(4);
+    p1.bombs = 4;
+    p1.chargeMintCooldownTicks = 77;
+    p1.capacitorLockoutTicks = 55;
+    expect(openImmediateCrateOffer(world, 5, 0, false, TABLES)).toBe(true);
+    const incoming = world.refitOffer.pilots[0].moduleOptions[0];
+    expect(incoming).not.toBe('sys_ord_bay_expansion');
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expect(applyDraftCommand(world, cmd(0, 'swap_7'), 0, TABLES)).toBe(true);
+    expect(p1.modules).toHaveLength(8);
+    expect(p1.modules[7]).toBe(incoming);
+    expect(p1.modules.slice(0, 7)).toEqual(base);
+    expect(p1.combatStats.maxBombs).toBe(3);
+    expect(p1.bombs).toBe(3);
+    expect(p1.chargeMintCooldownTicks).toBe(77);
+    expect(p1.capacitorLockoutTicks).toBe(55);
+    expect(p1.moduleMask).toBe(moduleMaskOf(p1.modules));
+    expect(world.refitOffer.pilots[0].pendingSwapModuleId).toBeNull();
+    expect(world.refitOffer.pilots[0].slotIndex).toBe(1);
+    expect(world.refitOffer.active).toBe(false);
+    expect(capViolation(p1, 'wpn_flamer')).toBeNull();
+
+    // Prism Lancer + Aegis Cell in bay 0 holding 2 charges; swapping the Cell out clamps to 1.
+    const lancerModules: SystemModuleId[] = ['sys_aegis_cell', ...eligibleModules('wpn_beam').filter((id) => id !== 'sys_aegis_cell').slice(0, 7)];
+    const lancer = makePilot(0, 'wpn_beam', { modules: lancerModules });
+    const w2 = makeWorld(lancer, null, { runSeed: 3 });
+    expect(lancer.combatStats.maxShieldCharges).toBe(2);
+    expect(openImmediateCrateOffer(w2, 5, 0, false, TABLES)).toBe(true);
+    expect(applyDraftCommand(w2, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expect(w2.refitOffer.pilots[0].pendingSwapModuleId).not.toBeNull();
+    lancer.shieldCharges = 2;
+    expect(applyDraftCommand(w2, cmd(0, 'swap_0'), 0, TABLES)).toBe(true);
+    expect(lancer.modules[0]).not.toBe('sys_aegis_cell');
+    expect(lancer.combatStats.maxShieldCharges).toBe(1);
+    expect(lancer.shieldCharges).toBe(1);
+  });
+
+  it('swap_cancel returns to the cards without spending a reroll; swap_skip finishes the step cleanly', () => {
+    const p1 = makePilot(0, 'wpn_spread', { modules: eligibleModules('wpn_spread').slice(0, 8) });
+    const world = makeWorld(p1, null, { runSeed: 11 });
+    world.refitOffer.deferredCrateCount = 1;
+    expect(openRefitOffer(world, 0, 'core', 0, false, TABLES)).toBe(true);
+    const st = world.refitOffer.pilots[0];
+    expect(applyDraftCommand(world, cmd(0, 'pick_2'), 0, TABLES)).toBe(true);
+    expect(st.slotQueue[st.slotIndex]).toBe('module');
+    const cards = [...st.moduleOptions];
+    const rerolls = p1.moduleRerollsRemaining;
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expect(st.pendingSwapModuleId).toBe(cards[0]);
+    expect(applyDraftCommand(world, cmd(0, 'swap_cancel'), 0, TABLES)).toBe(true);
+    expect(st.pendingSwapModuleId).toBeNull();
+    expect(st.moduleOptions).toEqual(cards);
+    expect(st.slotIndex).toBe(1);
+    expect(p1.moduleRerollsRemaining).toBe(rerolls);
+    expect(st.moduleRerollCount).toBe(0);
+    expect(p1.modules).toHaveLength(8);
+    // Re-enter on another card and skip: the step completes, bays unchanged.
+    expect(applyDraftCommand(world, cmd(0, 'pick_1'), 0, TABLES)).toBe(true);
+    expect(st.pendingSwapModuleId).toBe(cards[1]);
+    const maskBefore = p1.moduleMask;
+    expect(applyDraftCommand(world, cmd(0, 'swap_skip'), 0, TABLES)).toBe(true);
+    expect(st.pendingSwapModuleId).toBeNull();
+    expect(st.slotIndex).toBe(2);
+    expect(st.slotQueue[st.slotIndex]).toBe('crate_module');
+    expect(st.moduleOptions.length).toBeGreaterThan(0);
+    expect(p1.moduleMask).toBe(maskBefore);
+    expect(world.refitOffer.active).toBe(true);
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expect(applyDraftCommand(world, cmd(0, 'swap_skip'), 0, TABLES)).toBe(true);
+    expect(world.refitOffer.active).toBe(false);
+    expect(st.slotIndex).toBe(3);
+    expect(st.overhaulOptions).toEqual([]);
+    expect(st.moduleOptions).toEqual([]);
+    expect(p1.moduleMask).toBe(maskBefore);
+  });
+
+  it('rejects swap_* outside a SWAP and unknown / out-of-range actions without mutation', () => {
+    const world = makeWorld(makePilot(0, 'wpn_spread', { modules: eligibleModules('wpn_spread').slice(0, 8) }), null, { runSeed: 11 });
+    expect(openImmediateCrateOffer(world, 5, 0, false, TABLES)).toBe(true);
+    for (const action of ['swap_0', 'swap_7', 'swap_cancel', 'swap_skip'] as const) expectRejected(world, cmd(0, action));
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expectRejected(world, cmd(0, 'swap_8' as DraftAction));
+    expectRejected(world, cmd(0, 'bogus' as DraftAction));
+    expect(world.refitOffer.pilots[0].pendingSwapModuleId).not.toBeNull();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Per-pilot rerolls (E1)                                              */
+/* ------------------------------------------------------------------ */
+
+describe('Refit Bay — per-pilot rerolls (E1)', () => {
+  it("P1 rerolling never changes P2's offer, reroll count or resources", () => {
+    const p1 = makePilot(0, 'wpn_seeker');
+    const p2 = makePilot(1, 'wpn_flame');
+    const world = makeWorld(p1, p2, { runSeed: 42 });
+    expect(openRefitOffer(world, 0, 'core', 0, false, TABLES)).toBe(true);
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expect(applyDraftCommand(world, cmd(1, 'pick_0'), 0, TABLES)).toBe(true);
+    const s1 = world.refitOffer.pilots[0];
+    const s2 = world.refitOffer.pilots[1];
+    expect(s1.slotIndex).toBe(1);
+    expect(s2.slotIndex).toBe(1);
+    const p1First = [...s1.moduleOptions];
+    const p2Options = [...s2.moduleOptions];
+    const p2Before = structuredClone(p2);
+    expect(applyDraftCommand(world, cmd(0, 'reroll'), 0, TABLES)).toBe(true);
+    expect(s1.moduleRerollCount).toBe(1);
+    expect(p1.moduleRerollsRemaining).toBe(0);
+    expect(s1.moduleOptions).not.toEqual(p1First);
+    expect(s1.moduleOptions).toEqual(buildModuleOffer(42, 1, 1, 0, 1, 'wpn_seeker', 0, MODULE_OFFER_COUNT, TABLES));
+    expect(s2.moduleOptions).toEqual(p2Options);
+    expect(s2.moduleRerollCount).toBe(0);
+    expect(p2).toEqual(p2Before);
+    expect(p2.moduleRerollsRemaining).toBe(1);
+    // No rerolls left → rejected without mutation.
+    expectRejected(world, cmd(0, 'reroll'));
+    // P2's own reroll is independent and leaves P1 alone.
+    const p1Before = structuredClone(p1);
+    const s1Options = [...s1.moduleOptions];
+    expect(applyDraftCommand(world, cmd(1, 'reroll'), 0, TABLES)).toBe(true);
+    expect(p2.moduleRerollsRemaining).toBe(0);
+    expect(s2.moduleRerollCount).toBe(1);
+    expect(s2.moduleOptions).toEqual(buildModuleOffer(42, 1, 1, 1, 1, 'wpn_flame', 0, MODULE_OFFER_COUNT, TABLES));
+    expect(s1.moduleRerollCount).toBe(1);
+    expect(s1.moduleOptions).toEqual(s1Options);
+    expect(p1).toEqual(p1Before);
+    // Both install their rerolled card and the bay closes.
+    for (const pilot of [0, 1] as const) {
+      const offered = world.refitOffer.pilots[pilot].moduleOptions[2];
+      expect(applyDraftCommand(world, cmd(pilot, 'pick_2'), 0, TABLES)).toBe(true);
+      expect(world.players[pilot].modules).toContain(offered);
+    }
+    expect(world.refitOffer.active).toBe(false);
+  });
+
+  it('reroll is rejected on Overhaul steps and at 0 remaining, without mutation', () => {
+    const world = makeWorld(makePilot(0, 'wpn_beam'), null, { runSeed: 1 });
+    expect(openRefitOffer(world, 0, 'core', 0, false, TABLES)).toBe(true);
+    expectRejected(world, cmd(0, 'reroll'));
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    world.players[0].moduleRerollsRemaining = 0;
+    expectRejected(world, cmd(0, 'reroll'));
+    world.players[0].moduleRerollsRemaining = 1;
+    expect(applyDraftCommand(world, cmd(0, 'reroll'), 0, TABLES)).toBe(true);
+    const st = world.refitOffer.pilots[0];
+    expect(st.moduleRerollCount).toBe(1);
+    expect(st.moduleOptions).toHaveLength(3);
+    expect(st.moduleOptions).toEqual(buildModuleOffer(1, world.refitOffer.pickIndex, 1, 0, 1, 'wpn_beam', 0, MODULE_OFFER_COUNT, TABLES));
+    // rerollCount resets per slot: the crate slot starts fresh at 0.
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expect(world.refitOffer.active).toBe(false);
+  });
+
+  it('Full Dismantle grants +1 team credit capped at 3; 0 in Arcade Pure or for benched pilots', () => {
+    expect(MAX_MODULE_REROLLS).toBe(3);
+    const p1 = makePilot(0, 'wpn_beam', { moduleRerollsRemaining: 1 });
+    const p2 = makePilot(1, 'wpn_flame', { moduleRerollsRemaining: 0 });
+    const world = makeWorld(p1, p2);
+    grantFullDismantleReroll(world);
+    expect([p1.moduleRerollsRemaining, p2.moduleRerollsRemaining]).toEqual([2, 1]);
+    grantFullDismantleReroll(world);
+    grantFullDismantleReroll(world);
+    expect([p1.moduleRerollsRemaining, p2.moduleRerollsRemaining]).toEqual([3, 3]);
+    grantFullDismantleReroll(world);
+    expect([p1.moduleRerollsRemaining, p2.moduleRerollsRemaining]).toEqual([3, 3]);
+
+    const d1 = makePilot(0, 'wpn_beam', { status: 'DownedBeacon', moduleRerollsRemaining: 0 });
+    const d2 = makePilot(1, 'wpn_flame', { status: 'SittingOut', moduleRerollsRemaining: 0 });
+    const w2 = makeWorld(d1, d2);
+    grantFullDismantleReroll(w2);
+    expect([d1.moduleRerollsRemaining, d2.moduleRerollsRemaining]).toEqual([1, 0]);
+
+    const solo = makeWorld(makePilot(0, 'wpn_beam', { moduleRerollsRemaining: 0 }), null);
+    grantFullDismantleReroll(solo);
+    expect(solo.players[0].moduleRerollsRemaining).toBe(1);
+    expect(solo.players[1].moduleRerollsRemaining).toBe(1);
+
+    const pure = makeWorld(makePilot(0, 'wpn_beam', { moduleRerollsRemaining: 0 }), null, { arcadePure: true });
+    grantFullDismantleReroll(pure);
+    expect(pure.players[0].moduleRerollsRemaining).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Co-op eligibility                                                   */
+/* ------------------------------------------------------------------ */
+
+describe('Refit Bay — co-op eligibility', () => {
+  it.each(['DownedBeacon', 'PendingDeathbomb'] as const)('%s pilots receive the full slotQueue and can pick', (status) => {
+    const p2 = makePilot(1, 'wpn_flame', { status });
+    expect(isPilotRefitEligible(p2)).toBe(true);
+    const world = makeWorld(makePilot(0, 'wpn_beam'), p2, { runSeed: 8 });
+    expect(openRefitOffer(world, 1, 'core', 0, false, TABLES)).toBe(true);
+    expect(world.refitOffer.pilots[1].slotQueue).toEqual(['overhaul', 'module']);
+    expect(world.refitOffer.pilots[1].overhaulOptions.length).toBeGreaterThan(0);
+    expect(applyDraftCommand(world, cmd(1, 'pick_1'), 0, TABLES)).toBe(true);
+    expect(upgradeCount(p2.upgradeMask)).toBe(1);
+    expect(world.refitOffer.pilots[1].slotIndex).toBe(1);
+    expect(world.refitOffer.active).toBe(true);
+  });
+
+  it.each(['SittingOut', 'Eliminated'] as const)('%s pilots auto-confirm with an empty slotQueue and forfeit every command', (status) => {
+    const p2 = makePilot(1, 'wpn_flame', { status });
+    expect(isPilotRefitEligible(p2)).toBe(false);
+    const world = makeWorld(makePilot(0, 'wpn_beam'), p2, { runSeed: 8 });
+    world.refitOffer.deferredCrateCount = 1;
+    expect(openRefitOffer(world, 0, 'core', 0, false, TABLES)).toBe(true);
+    const s2 = world.refitOffer.pilots[1];
+    expect(s2.slotQueue).toEqual([]);
+    expect(s2.slotIndex).toBe(0);
+    expect(s2.overhaulOptions).toEqual([]);
+    expect(s2.moduleOptions).toEqual([]);
+    expect(s2.pendingSwapModuleId).toBeNull();
+    for (const action of ['pick_0', 'pick_1', 'pick_2', 'reroll', 'swap_0', 'swap_cancel', 'swap_skip'] as const) {
+      expectRejected(world, cmd(1, action));
+    }
+    // P1 resolves its three slots alone; the bay closes without any phantom P2 command.
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expect(applyDraftCommand(world, cmd(0, 'pick_0'), 0, TABLES)).toBe(true);
+    expect(world.refitOffer.active).toBe(false);
+    expect(world.players[0].modules).toHaveLength(2);
+    expect(p2.upgradeMask).toBe(0);
+    expect(p2.modules).toEqual([]);
+  });
+
+  it('inactive P2 (solo) auto-confirms; a bay where nobody can participate does not open', () => {
+    const world = makeWorld(makePilot(0, 'wpn_beam'), null);
+    expect(world.players[1].active).toBe(false);
+    expect(isPilotRefitEligible(world.players[1])).toBe(false);
+    expect(openRefitOffer(world, 0, 'core', 0, false, TABLES)).toBe(true);
+    expect(world.refitOffer.pilots[1].slotQueue).toEqual([]);
+    expectRejected(world, cmd(1, 'pick_0'));
+    expectRejected(world, cmd(1, 'reroll'));
+
+    const benched = makeWorld(makePilot(0, 'wpn_beam', { status: 'SittingOut' }), makePilot(1, 'wpn_flame', { status: 'Eliminated' }));
+    benched.refitOffer.deferredCrateCount = 1;
+    expect(openRefitOffer(benched, 0, 'core', 0, false, TABLES)).toBe(false);
+    expect(openImmediateCrateOffer(benched, 5, 0, false, TABLES)).toBe(false);
+    expect(benched.refitOffer.active).toBe(false);
+    expect(benched.refitOffer.pilots[0].slotQueue).toEqual([]);
+    expect(benched.refitOffer.pilots[1].slotQueue).toEqual([]);
+    expect(benched.refitOffer.pickIndex).toBe(2);
+    expect(benched.refitOffer.deferredCrateCount).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* R3 survival sweep                                                   */
+/* ------------------------------------------------------------------ */
+
+describe('Refit Bay — R3 survival sweep (every eligible module subset of ≤ 8 bays)', () => {
+  const EXPECTED_SUBSETS: Readonly<Record<WeaponId, number>> = {
+    wpn_seeker: 12_911,
+    wpn_beam: 106_762,
+    wpn_spread: 106_762,
+    wpn_flamer: 106_762,
+    wpn_flame: 65_536,
+  };
+
+  it.each(WEAPON_PLANE_ORDER)('%s: every eligible subset of ≤ 8 modules respects every survival cap', (weaponId) => {
+    const eligible = eligibleModules(weaponId);
+    const n = eligible.length;
+    const pilot = makePilot(0, weaponId);
+    let subsets = 0;
+    let fullBays = 0;
+    for (let subset = 0; subset < 1 << n; subset++) {
+      let pop = 0;
+      for (let b = 0; b < n; b++) if ((subset & (1 << b)) !== 0) pop++;
+      if (pop > MAX_MODULE_BAYS) continue;
+      const modules: SystemModuleId[] = [];
+      for (let b = 0; b < n; b++) if ((subset & (1 << b)) !== 0) modules.push(eligible[b] as SystemModuleId);
+      pilot.bombs = 5;
+      pilot.shieldCharges = 2;
+      installPilotModules(pilot, modules, TABLES);
+      const violation = capViolation(pilot, weaponId);
+      if (violation !== null) throw new Error(`${weaponId} [${modules.join(', ')}] → ${violation}`);
+      expect(pilot.modules).toEqual(modules);
+      if (pop === MAX_MODULE_BAYS) fullBays++;
+      subsets++;
+    }
+    expect(subsets).toBe(EXPECTED_SUBSETS[weaponId]);
+    expect(fullBays).toBeGreaterThan(0);
+  });
+
+  it('pins §2.3 worked examples through installPilotModules', () => {
+    const vector = makePilot(0, 'wpn_flame', { modules: ['sys_thruster_overdrive'] });
+    expect([vector.combatStats.moveSpeedFx, vector.combatStats.focusSpeedFx]).toEqual([668, 334]);
+    const shrike = makePilot(0, 'wpn_spread', { modules: ['sys_thruster_overdrive', 'sys_thruster_stabilizers'] });
+    expect([shrike.combatStats.moveSpeedFx, shrike.combatStats.focusSpeedFx]).toEqual([846, 423]);
+    const lock = makePilot(0, 'wpn_beam', { modules: ['sys_aegis_fast_lockout', 'sys_aegis_quick_mint'] });
+    expect([lock.combatStats.shatterLockoutTicks, lock.combatStats.minRechargeTicks]).toEqual([135, 1_920]);
+    const cell = makePilot(0, 'wpn_beam', { modules: ['sys_aegis_cell'] });
+    expect([cell.combatStats.maxShieldCharges, cell.shieldCharges, cell.combatStats.capacitorRateBonusBps]).toEqual([2, 1, 1_000]);
+    const radar = makePilot(0, 'wpn_seeker', { modules: ['sys_cap_graze_radar'] });
+    expect(radar.combatStats.grazeRadiusFx).toBe(MAX_GRAZE_RADIUS_FX);
+    const rack = makePilot(0, 'wpn_flamer', { modules: ['sys_ord_bay_expansion'] });
+    expect([rack.combatStats.maxBombs, rack.bombs]).toEqual([4, 2]);
+    const wasp = makePilot(0, 'wpn_seeker');
+    installPilotModules(wasp, SYSTEM_MODULE_ORDER, TABLES);
+    expect([wasp.combatStats.maxBombs, wasp.bombs, wasp.combatStats.maxShieldCharges]).toEqual([0, 0, 2]);
+    expect(wasp.combatStats.bombFragRateBonusBps).toBe(0);
+    expect(wasp.modules).toHaveLength(MAX_MODULE_BAYS);
+    expect(wasp.modules).toEqual(SYSTEM_MODULE_ORDER.slice(0, MAX_MODULE_BAYS));
+  });
+
+  it('installPilotModules dedupes and truncates to 8 bays', () => {
+    const pilot = makePilot(0, 'wpn_beam', { modules: ['sys_util_ace_telemetry'] });
+    installPilotModules(pilot, ['sys_aegis_cell', 'sys_aegis_cell', 'sys_util_ace_telemetry', ...eligibleModules('wpn_beam')], TABLES);
+    expect(pilot.modules).toHaveLength(MAX_MODULE_BAYS);
+    expect(new Set(pilot.modules).size).toBe(MAX_MODULE_BAYS);
+    expect(pilot.moduleMask).toBe(moduleMaskOf(pilot.modules));
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Tick-0 injection (Drop-In Doctrine Kits / Boss Practice snapshot)   */
+/* ------------------------------------------------------------------ */
+
+describe('Refit Bay — tick-0 injection', () => {
+  it('effectiveParModuleCountForThreat mirrors the content helper incl. the Threat 4–5 clamp', () => {
+    expect(PAR_MODULE_CLAMP_THREAT_RANK).toBe(CRATE_DISABLED_THREAT_RANK);
+    expect(MAX_MODULE_BAYS).toBe(MAX_SYSTEM_MODULES);
+    for (let sector = -1; sector <= 7; sector++) {
+      for (let threat = 0; threat <= 6; threat++) {
+        expect(effectiveParModuleCountForThreat(sector, threat, TABLES), `S${sector} T${threat}`).toBe(effectiveParModuleCount(sector, threat));
+      }
+    }
+    expect(PAR_BUILD_BY_SECTOR.map((p) => p.parModuleCount)).toEqual([0, 2, 4, 5, 7, 8]);
+    expect(effectiveParModuleCountForThreat(3, 5, TABLES)).toBe(3);
+    expect(effectiveParModuleCountForThreat(5, 4, TABLES)).toBe(5);
+    expect(effectiveParModuleCountForThreat(5, 3, TABLES)).toBe(8);
+    expect(effectiveParModuleCountForThreat(0, 5, TABLES)).toBe(0);
+  });
+
+  it.each(DOCTRINE_KIT_ORDER)('%s: injects the par build (mask, modules, derived stats) with 0 modals', (kitId) => {
+    const kit = DOCTRINE_KITS[kitId];
+    for (let nOverhauls = 0; nOverhauls <= 5; nOverhauls++) {
+      for (let nModules = 0; nModules <= 8; nModules++) {
+        const pilot = makePilot(0, kit.weaponId, { upgradeMask: 0b111_111_111, modules: ['sys_util_ace_telemetry'] });
+        pilot.bombs = 3;
+        pilot.shieldCharges = 2;
+        const world = makeWorld(pilot, null);
+        expect(applyDoctrineKitToPilot(pilot, kitId, nOverhauls, nModules, TABLES)).toBe(true);
+        const resolved = resolveKitAtPar(kitId, nOverhauls, nModules);
+        expect(pilot.upgradeMask).toBe(resolved.upgradeMask);
+        expect(pilot.modules).toEqual([...resolved.modules]);
+        expect(pilot.moduleMask).toBe(resolved.moduleMask);
+        expect(isLegalUpgradeMask(pilot.upgradeMask)).toBe(true);
+        expect(pilot.modules).toHaveLength(nModules);
+        expect(pilot.combatStats).toEqual(derivePilotStats(createDefaultPilotStatBlock(kit.weaponId, TABLES), kit.weaponId, resolved.moduleMask, TABLES));
+        expect(capViolation(pilot, kit.weaponId)).toBeNull();
+        expect(world.refitOffer).toEqual(createEmptyRefitOfferState());
+      }
+    }
+  });
+
+  it('an unknown kit id is rejected without mutation', () => {
+    const pilot = makePilot(0, 'wpn_beam', { upgradeMask: 1, modules: ['sys_aegis_cell'] });
+    const before = structuredClone(pilot);
+    expect(applyDoctrineKitToPilot(pilot, 'kit_unknown' as DoctrineKitId, 3, 4, TABLES)).toBe(false);
+    expect(pilot).toEqual(before);
+  });
+
+  it('applyPracticeSnapshotToPilot installs the snapshot (≤ 8 bays) and re-derives stats with 0 modals', () => {
+    const modules = eligibleModules('wpn_flamer').slice(0, 9);
+    const pilot = makePilot(0, 'wpn_flamer', { upgradeMask: 1, modules: ['sys_util_ace_telemetry'] });
+    const world = makeWorld(pilot, null);
+    applyPracticeSnapshotToPilot(pilot, { weaponId: 'wpn_flamer', weaponLevel: 4, upgradeMask: 0b011_011, modules }, TABLES);
+    expect(pilot.upgradeMask).toBe(0b011_011);
+    expect(pilot.modules).toEqual(modules.slice(0, MAX_MODULE_BAYS));
+    expect(pilot.moduleMask).toBe(moduleMaskOf(modules.slice(0, MAX_MODULE_BAYS)));
+    expect(pilot.combatStats).toEqual(derivePilotStats(createDefaultPilotStatBlock('wpn_flamer', TABLES), 'wpn_flamer', pilot.moduleMask, TABLES));
+    expect(world.refitOffer).toEqual(createEmptyRefitOfferState());
+    applyPracticeSnapshotToPilot(pilot, { weaponId: 'wpn_flamer', weaponLevel: 2, upgradeMask: 0, modules: [] }, TABLES);
+    expect(pilot.modules).toEqual([]);
+    expect(pilot.moduleMask).toBe(0);
+    expect(pilot.combatStats).toEqual(createDefaultPilotStatBlock('wpn_flamer', TABLES));
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Empty states, dark launch & integer purity                          */
+/* ------------------------------------------------------------------ */
+
+describe('Refit Bay — empty states, dark launch & integer purity', () => {
+  it('empty states match the v07SimTypes contract', () => {
+    expect(createEmptyPilotRefitState()).toEqual({
+      slotQueue: [],
+      slotIndex: 0,
+      overhaulOptions: [],
+      moduleOptions: [],
+      moduleRerollCount: 0,
+      pendingSwapModuleId: null,
+    });
+    const offer = createEmptyRefitOfferState();
+    expect(offer).toEqual({
+      active: false,
+      deferredCrateCount: 0,
+      sectorIndex: 0,
+      pickIndex: 0,
+      pilots: [createEmptyPilotRefitState(), createEmptyPilotRefitState()],
+    });
+    expect(offer.pilots[0]).not.toBe(offer.pilots[1]);
+  });
+
+  it('refitOffer.ts: zero Math.*, zero float literals, zero raw /, every @content import type-only', () => {
+    const rel = 'src/sim/systems/refitOffer.ts';
+    const code = readFileSync(path.join(ROOT, rel), 'utf8');
+    const sf = ts.createSourceFile(rel, code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
+    const violations: string[] = [];
+    const contentImports: string[] = [];
+    const visit = (node: ts.Node): void => {
+      if (ts.isNumericLiteral(node) && (node.text.includes('.') || /[eE]/.test(node.text))) violations.push(`float ${node.text}`);
+      if (
+        ts.isBinaryExpression(node) &&
+        [
+          ts.SyntaxKind.SlashToken,
+          ts.SyntaxKind.SlashEqualsToken,
+          ts.SyntaxKind.AsteriskAsteriskToken,
+          ts.SyntaxKind.AsteriskAsteriskEqualsToken,
+        ].includes(node.operatorToken.kind)
+      ) {
+        violations.push(`division ${node.getText(sf)}`);
+      }
+      if (ts.isIdentifier(node) && node.text === 'Math') violations.push('Math');
+      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text.startsWith('@content/')) {
+        contentImports.push(node.moduleSpecifier.text);
+        const clause = node.importClause;
+        const typeOnly =
+          clause?.isTypeOnly === true ||
+          (clause?.namedBindings !== undefined &&
+            ts.isNamedImports(clause.namedBindings) &&
+            clause.namedBindings.elements.length > 0 &&
+            clause.namedBindings.elements.every((el) => el.isTypeOnly));
+        if (!typeOnly) violations.push(`value import ${node.moduleSpecifier.text}`);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+    expect(violations).toEqual([]);
+    expect(contentImports).toEqual(['@content/doctrineKits', '@content/systemModules', '@content/types', '@content/v07SimTypes', '@content/weaponPlanes', '@content/weaponUpgrades']);
+  });
+
+  it('is dark-launched: nothing in src/ outside the Seat 1C file imports systems/refitOffer', () => {
+    const importers: string[] = [];
+    for (const file of listTsFiles(path.join(ROOT, 'src'))) {
+      if (file === path.join(ROOT, 'src', 'sim', 'systems', 'refitOffer.ts')) continue;
+      if (/from\s+['"][^'"]*\/refitOffer['"]/.test(readFileSync(file, 'utf8'))) importers.push(path.relative(ROOT, file));
+    }
+    expect(importers).toEqual([]);
+  });
+});
