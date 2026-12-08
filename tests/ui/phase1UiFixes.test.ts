@@ -5,7 +5,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { DebriefSummarySnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
+import type { DebriefSummarySnapshot, GameActions, PilotHudSnapshot } from '@app/hudStore';
 import { SYSTEM_MODULE_ORDER, isModuleEligibleForPlane, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
 import { WEAPON_FAMILIES_BY_WEAPON, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import { WEAPON_PLANES } from '@content/weaponPlanes';

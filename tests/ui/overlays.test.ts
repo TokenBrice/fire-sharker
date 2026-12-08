@@ -234,12 +234,10 @@ function offerOf(p1: PilotRefitState, p2: PilotRefitState = refitState({ slotQue
 
 const MODS3: SystemModuleId[] = ['sys_cap_graze_radar', 'sys_thruster_afterburner', 'sys_util_medal_tractor'];
 const SHRIKE_FULL = eligibleModules('wpn_spread').slice(0, 8);
-const FLAK1 = WEAPON_FAMILIES_BY_WEAPON.wpn_spread[0]!.cards[0];
-const BUCK1 = WEAPON_FAMILIES_BY_WEAPON.wpn_spread[1]!.cards[0];
 
 const overhaulStep = (weaponId: keyof typeof WEAPON_PLANES = 'wpn_spread', families: readonly number[] = [0, 1, 2]): PilotRefitState =>
   refitState({ slotIndex: 0, overhaulOptions: rankCards(weaponId, 0, families) });
-const moduleStep = (opts: readonly SystemModuleId[] = MODS3, rerolls = 1): PilotRefitState => refitState({ slotIndex: 1, moduleOptions: [...opts] });
+const moduleStep = (opts: readonly SystemModuleId[] = MODS3): PilotRefitState => refitState({ slotIndex: 1, moduleOptions: [...opts] });
 const moduleStepPilot = (weaponId: keyof typeof WEAPON_PLANES, rerolls = 1): RefitPilotInput =>
   pilotInput(weaponId, [], { moduleRerollsRemaining: rerolls });
 
@@ -399,7 +397,7 @@ describe('benched pilots, READY — WAITING and blocked dispatch', () => {
     click(c, 'refit-card-p1-1');
     expect(onDraftAction).toHaveBeenLastCalledWith(0, 'pick_1');
 
-    const noReroll = offerOf(moduleStep(MODS3, 0));
+    const noReroll = offerOf(moduleStep());
     const bay2 = mountBay(noReroll, [moduleStepPilot('wpn_spread', 0), null]);
     const reroll = q(bay2.c, 'refit-reroll-p1') as HTMLButtonElement;
     expect(reroll.disabled).toBe(true);
@@ -874,7 +872,6 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
       return { x: r.x, y: r.y, left: r.x, top: r.y, width: r.w, height: r.h, right: r.x + r.w, bottom: r.y + r.h, toJSON: () => r } as DOMRect;
     });
     try {
-      const base = createHudFixture();
       let hasCheckpoint = true;
       const actions = mockActions();
       vi.mocked(actions.discardCheckpoint).mockImplementation(() => {

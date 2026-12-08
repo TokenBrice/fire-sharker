@@ -9,7 +9,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { DebriefSummarySnapshot, GameActions, HudSnapshot } from '@app/hudStore';
+import type { DebriefSummarySnapshot, GameActions } from '@app/hudStore';
 import type { ProfileSaveV4 } from '@content/saveTypes';
 import type { BossId } from '@content/types';
 import { DOCTRINE_KITS, DOCTRINE_KIT_ORDER } from '@content/doctrineKits';
@@ -950,7 +950,7 @@ describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
 
   it('zones walk D-pad style: deck ↔ submode ↔ campaign ↔ mode ↔ top, and deck ↓ enters the launch strip', () => {
     const actions = mockActions();
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
+    mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     const rect = (x: number, y: number, w = 100, h = 28) => ({ x, y, w, h });
     const RECTS: Record<string, ReturnType<typeof rect>> = {
       'open-options': rect(900, 20),
@@ -1268,7 +1268,7 @@ describe('Flight Deck — hybrid 2P nav (P1 strip ↔ deck, P2 deck, READY lock,
     stubRafAndPads();
     pads[0] = fakePad(0, []);
     // jsdom has no layout: lay the 5 cards out in one row so the spatial resolver can move P1.
-    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const idx = WEAPON_PLANE_ORDER.findIndex((id) => this.getAttribute('data-testid') === `plane-card-${id}`);
       const r = idx >= 0 ? { x: idx * 220, y: 100, w: 200, h: 300 } : { x: 0, y: 0, w: 0, h: 0 };
       return { x: r.x, y: r.y, left: r.x, top: r.y, width: r.w, height: r.h, right: r.x + r.w, bottom: r.y + r.h, toJSON: () => r } as DOMRect;

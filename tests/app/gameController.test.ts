@@ -12,12 +12,11 @@
  */
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { indexedDB as fakeIndexedDB } from 'fake-indexeddb';
 import { GameController, type GameControllerOptions } from '@app/gameController';
 import type { HostWindowAdapter } from '@platform/hostWindow';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
-import { SYSTEM_MODULE_ORDER, isModuleEligibleForPlane } from '@content/systemModules';
+import { MIN_CHARGE_RECHARGE_TICKS_V4, SYSTEM_MODULE_ORDER, isModuleEligibleForPlane } from '@content/systemModules';
 import { PROFILE_SAVE_SCHEMA_VERSION, RETIRED_LEGACY_CHECKPOINT_NOTICE_V4 } from '@content/saveTypes';
 import type { DraftAction, LaunchRunSpecV4, RunCheckpointV4 } from '@content/v07SimTypes';
 import type { CampaignSectorId, WeaponId } from '@content/types';
@@ -26,10 +25,9 @@ import { decodeReplayJson } from '@sim/replay';
 import { addScore } from '@sim/systems/economy';
 import { openSectorRefitOffer } from '@sim/systems/progression';
 import { initSectorTimeline } from '@sim/systems/timeline';
-import { spawnBoss } from '@sim/systems/boss';
 import { INPUT_BIT, campaignSectorIndexOf, type WorldState } from '@sim/state/world';
 import type { GamepadLike } from '@platform/inputPoller';
-import { IndexedDBStorageV4, MemoryStorageAdapterV4, PROFILE_DB_NAME, type CheckpointCommitRequestV4 } from '@platform/storageV4';
+import { IndexedDBStorageV4, MemoryStorageAdapterV4, PROFILE_DB_NAME, PROFILE_STORE_NAME, RUN_CHECKPOINT_KEY } from '@platform/storageV4';
 import type { AudioEngine } from '@audio/engine';
 import type { PixiRenderer } from '@render/renderer';
 
@@ -45,6 +43,8 @@ interface ControllerInternals {
   readonly loop: { isPaused(): boolean; setPaused(p: boolean): void };
   readonly inputPoller: { update(): void; setDeadzone(v: number): void; setKeyBindings(b: unknown): void };
   renderer: PixiRenderer | null;
+  readonly preparedSectorId: string | null;
+  readonly preparingSector: boolean;
   commitSectorCheckpoint(world: WorldState): void;
   stepWorldOnce(world: WorldState, p1Mask: number, p2Mask: number): void;
   handleSortieEnd(outcome: 'victory' | 'game_over' | 'abort'): Promise<void>;
@@ -84,10 +84,40 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
   async function bootFresh(options?: GameControllerOptions): Promise<GameController> {
     await wipeDb();
+    return bootOverDb(options);
+  }
+
+  /** Boots WITHOUT wiping the database (a caller-owned IndexedDB adapter is already open over it). */
+  async function bootOverDb(options?: GameControllerOptions): Promise<GameController> {
     const c = new GameController(options);
     controllers.push(c);
     await c.init();
     return c;
+  }
+
+  /**
+   * In-memory store WITHOUT the private-browsing durability banner, so `storageWarning` reflects only
+   * flow-specific errors (the fallback banner itself is covered by the storage V4 suite).
+   */
+  class QuietMemoryStorageV4 extends MemoryStorageAdapterV4 {
+    override readonly durabilityWarning: string | null = null;
+  }
+  const memStorage = (): MemoryStorageAdapterV4 => new QuietMemoryStorageV4();
+
+  /** Overwrites `run_checkpoint` straight inside the live IndexedDB (behind the adapter's back). */
+  async function seedRawCheckpoint(raw: unknown): Promise<void> {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(PROFILE_DB_NAME);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(PROFILE_STORE_NAME, 'readwrite');
+      tx.objectStore(PROFILE_STORE_NAME).put(raw, RUN_CHECKPOINT_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
   }
 
   /** Flight Deck launch: awaits the in-flight profile commit a `setCampaignMode` / `selectWeapon` enqueued. */
@@ -102,13 +132,14 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     return world;
   }
 
-  /** Direct combat + a durable V4 sector checkpoint (what a real sector hand-off writes). */
+  /** Direct combat, one recorded tick, then a durable V4 sector checkpoint (what a real sector hand-off writes). */
   async function bootWithBankedCheckpoint(options?: GameControllerOptions & { readonly seed?: number }): Promise<{ c: GameController; internal: ControllerInternals; world: WorldState }> {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4(), ...options });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage(), ...options });
     const internal = internalsOf(c);
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: options?.seed ?? 46 });
     const world = dbg().getWorldState()!;
     addScore(world, 1_000, CONTENT_REGISTRY);
+    internal.stepWorldOnce(world, 0, 0);
     internal.commitSectorCheckpoint(world);
     await internal.storageQueue;
     expect(dbg().getSnapshot().hasCheckpoint).toBe(true);
@@ -121,11 +152,27 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
   it('C2: Victory banks Score ONCE (no 2x double-credit) with the high score, Best Sector ticks, boss clear and dismantle on the profile', async () => {
     const c = await bootFresh({ disableRenderer: true });
+    const internal = internalsOf(c);
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 42 });
     const world = dbg().getWorldState()!;
     addScore(world, 2_500, CONTENT_REGISTRY);
-    await dbg().forceSettleSector1ForTest({ fullDismantle: true });
-    await internalsOf(c).storageQueue;
+    // Jump to the Sector 1 boss segment: the warning fires and Colossus spawns on the very next tick.
+    initSectorTimeline(world, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, 7);
+    internal.stepWorldOnce(world, 0, 0);
+    expect(world.boss.active).toBe(true);
+    expect(world.boss.bossId).toBe('boss_s1_colossus');
+    // Destroy every spawned boss part at once (full dismantle); S1 is the final sector, so the clear settles to Victory.
+    for (const slot of world.pools.enemies) {
+      if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
+    }
+    internal.stepWorldOnce(world, 0, 0);
+    expect(world.boss.defeated).toBe(true);
+    expect(world.boss.fullDismantled).toBe(true);
+    expect(c.hudStore.getSnapshot().banner?.kind).toBe('sector_clear');
+    for (let i = 0; i < 400 && world.phase !== 'Victory'; i++) internal.stepWorldOnce(world, 0, 0);
+    expect(world.phase).toBe('Victory');
+    await internal.settlePromise;
+    await internal.storageQueue;
 
     const snap = dbg().getSnapshot();
     expect(snap.debrief?.outcome).toBe('victory');
@@ -144,8 +191,12 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(p.stats.bestScoreSolo).toBe(snap.debrief!.score);
     expect(p.stats.totalSorties).toBe(1);
     expect(p.stats.totalFullDismantles).toBe(1);
+    // The real `sector_cleared` event is what banks the Sector 1 clear time (HUD, stats and best table agree).
+    expect(snap.debrief?.sectorClearTicks).toHaveLength(1);
+    expect(snap.debrief?.sectorClearTicks[0]).toMatchObject({ sectorId: 'sec_1_emerald_foothills' });
     expect(p.stats.bestSector1Ticks).toBe(snap.debrief!.sectorClearTicks[0]?.ticks);
     expect(p.bestSectorTicks.sec_1_emerald_foothills).toBe(snap.debrief!.sectorClearTicks[0]?.ticks);
+    expect(p.stats.bestSector1Ticks).toBeGreaterThan(0);
     expect(p.clearedBossIds).toEqual(['boss_s1_colossus']);
     expect(p.reachedBossIds).toEqual(['boss_s1_colossus']);
     expect(p.settledRunIds).toHaveLength(1);
@@ -158,13 +209,15 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(dbg().getSnapshot().profileV4).toEqual(p);
     expect(await dbg().getPersistedProfile()).toEqual(p);
     expect(await internalsOf(c).storage!.loadCheckpoint({ simSchemaVersion: SIM_SCHEMA_VERSION, contentHash: CONTENT_HASH })).toBeNull();
-    // Replay of the forced kill is not exportable (the forced kill is not in the input log).
-    expect(snap.debrief?.hasReplay).toBe(false);
-    expect(c.exportReplayJson()).toBeNull();
+    // The recording exports, but the tampered run (segment jump + scripted kill) can never verify.
+    expect(snap.debrief?.hasReplay).toBe(true);
+    const json = c.exportReplayJson();
+    expect(json).not.toBeNull();
+    expect(dbg().runReplayJson(json!)).toMatchObject({ ok: false });
   });
 
   it('C2: Final Death (GameOver) banks the current-sector Score without setting bestSector1Ticks', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_beam', startWeaponLevel: 1, seed: 43 });
     const world = dbg().getWorldState()!;
     addScore(world, 750, CONTENT_REGISTRY);
@@ -187,7 +240,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('C2: Manual Abort banks the Score earned so far, returns to the Flight Deck and leaves bestSector1Ticks untouched', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 44 });
     addScore(dbg().getWorldState()!, 900, CONTENT_REGISTRY);
     c.actions.abortToFlightDeck();
@@ -206,7 +259,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('Boss Practice (rewardsEnabled: false) produces ZERO profile diff and a NOT BANKED debrief', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     await dbg().setProfileV4({ reachedBossIds: ['boss_s1_colossus'] });
     const before = JSON.stringify(dbg().getProfileV4());
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 45, sectorId: 'sec_1_emerald_foothills' });
@@ -222,7 +275,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('Arcade Pure campaign runs still bank Score and never record a My Last Build snapshot (no Overhauls / Modules)', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_flamer', startWeaponLevel: 3, seed: 47, arcadePure: true });
     const world = dbg().getWorldState()!;
     expect(world.rules.arcadePure).toBe(true);
@@ -238,7 +291,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('a real Drop-In run records My Last Build per plane from the live build (overhauls + modules) and banks its Score', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     await dbg().setProfileV4({ clearedBossIds: ['boss_s2_dreadnought'] });
     const world = await launch(c, { mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_3_foundry_rail', weapons: ['wpn_spread', null], doctrineKits: ['kit_spread_flak', null] });
     expect(world.players[0].upgradeMask).not.toBe(0);
@@ -291,11 +344,11 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(stored.contentHash).toBe(CONTENT_HASH);
     expect(stored.ownerRunId).toBe(internal.runId);
     expect(stored.launchSpec).toEqual(internal.activeLaunchSpec);
-    expect(stored.inputLog.length).toBeGreaterThan(0);
+    expect(stored.inputLog).toHaveLength(2); // one recorded tick (P1 + P2 masks)
     expect(stored.draftCommands).toEqual([]);
     expect(stored.reachedBossIds).toEqual([]);
-    expect(stored.maxSectorIndex).toBe(5);
-    expect(stored.worldSnapshot).toHaveProperty('tick', 1);
+    expect(stored.maxSectorIndex).toBe(0); // direct combat from Sector 1 caps the run at S1
+    expect(stored.worldSnapshot).toHaveProperty('tick', 1); // the single recorded tick
     const snap = c.hudStore.getSnapshot();
     expect(snap.hasCheckpoint).toBe(true);
     expect(snap.runCheckpoint).toMatchObject({ runId: internal.runId, nextSectorId: 'sec_1_emerald_foothills', sectorName: 'Emerald Foothills', sectorIndex: 0, campaignMode: 'core', mode: 'solo', weapons: ['wpn_spread', null] });
@@ -326,15 +379,20 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(internal.checkpoint).toBeNull();
   });
 
-  it('discardCheckpoint deletes the durable run_checkpoint record and keeps the profile untouched', async () => {
+  it('discardCheckpoint deletes the durable run_checkpoint record and tombstones only the owner run (profile otherwise untouched)', async () => {
     const { c, internal } = await bootWithBankedCheckpoint({ seed: 50 });
-    const before = JSON.stringify(await internal.storage!.loadProfile());
+    const before = (await internal.storage!.loadProfile())!;
     expect(await internal.storage!.peekCheckpoint()).not.toBeNull();
     c.actions.discardCheckpoint();
     expect(c.hudStore.getSnapshot().hasCheckpoint).toBe(false);
     await internal.storageQueue;
     expect(await internal.storage!.peekCheckpoint()).toBeNull();
-    expect(JSON.stringify(await internal.storage!.loadProfile())).toBe(before);
+    // The discarded run is tombstoned so it can never be paid later; nothing else moves.
+    const after = (await internal.storage!.loadProfile())!;
+    expect(after.settledRunIds).toEqual([internal.runId]);
+    expect({ ...after, settledRunIds: [] }).toEqual({ ...before, settledRunIds: [] });
+    expect(after.highScores).toEqual([]);
+    expect(after.stats.totalSorties).toBe(0);
     expect(c.hudStore.getSnapshot().storageWarning).toBeNull();
   });
 
@@ -371,12 +429,19 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('foreign_checkpoint_owner keeps a foreign checkpoint resumable / discardable across abort, and the conflict surfaces', async () => {
-    const { c, internal, world } = await bootWithBankedCheckpoint({ seed: 54 });
+    // Durable IndexedDB store so the stored record can be swapped for a foreign owner WITHOUT tombstoning the live run.
+    const c = await bootFresh({ disableRenderer: true });
+    const internal = internalsOf(c);
+    dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 54 });
+    const world = dbg().getWorldState()!;
+    addScore(world, 1_000, CONTENT_REGISTRY);
+    internal.stepWorldOnce(world, 0, 0);
+    internal.commitSectorCheckpoint(world);
+    await internal.storageQueue;
     // Replace the stored record with a foreign owner's checkpoint behind the controller's back.
     const mine = (await internal.storage!.peekCheckpoint())!;
-    await internal.storage!.deleteCheckpoint(mine.ownerRunId);
     const foreign: RunCheckpointV4 = { ...mine, ownerRunId: 'run_foreign', runId: 'run_foreign', paidThroughSector: 1, nextSectorId: 'sec_2_azure_armada' };
-    expect((await internal.storage!.commitSectorCheckpoint({ checkpoint: foreign, profile: c.hudStore.getSnapshot().profileV4 })).ok).toBe(true);
+    await seedRawCheckpoint(foreign);
     internal.checkpoint = foreign;
 
     // The live run tries to checkpoint → rejected with the explicit conflict, never overwriting the foreign record.
@@ -385,6 +450,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(await internal.storage!.peekCheckpoint()).toMatchObject({ ownerRunId: 'run_foreign' });
     expect(c.hudStore.getSnapshot().storageWarning).toMatch(/older run checkpoint is still saved/);
     expect(internal.checkpoint?.ownerRunId).toBe('run_foreign');
+    expect((await internal.storage!.loadProfile())!.settledRunIds).not.toContain(internal.runId);
 
     // Aborting the live run pays it but leaves the foreign checkpoint intact and resumable.
     c.actions.abortToFlightDeck();
@@ -404,7 +470,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('resumeCheckpoint restores the world, frozen LaunchRunSpec, sortie selection and run id; the live replay is marked truncated', async () => {
-    const storage = new MemoryStorageAdapterV4();
+    const storage = memStorage();
     const c1 = await bootFresh({ disableRenderer: true, storage });
     await dbg().setProfileV4({ clearedBossIds: ['boss_s2_dreadnought'], lastP1Weapon: 'wpn_flamer' });
     const internal1 = internalsOf(c1);
@@ -422,7 +488,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const internal2 = internalsOf(c2);
     const before = c2.hudStore.getSnapshot();
     expect(before.hasCheckpoint).toBe(true);
-    expect(before.runCheckpoint).toMatchObject({ runId, sectorName: 'Scorched Dune', sectorIndex: 3, campaignMode: 'core', weapons: ['wpn_flamer', null] });
+    expect(before.runCheckpoint).toMatchObject({ runId, sectorName: 'Scorched Dune Bastion', sectorIndex: 3, campaignMode: 'core', weapons: ['wpn_flamer', null] });
     c2.actions.resumeCheckpoint();
     await internal2.storageQueue;
     const world2 = dbg().getWorldState()!;
@@ -484,33 +550,32 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('a legacy (V3) checkpoint on disk is retired on boot with the upgrade notice instead of blocking the next run', async () => {
-    const storage = new MemoryStorageAdapterV4();
-    const c = await bootFresh({ disableRenderer: true, storage });
+    // Durable IndexedDB store: the legacy record is planted straight into the live database.
+    const c = await bootFresh({ disableRenderer: true });
     // Launch once to obtain a genuine record, then rewrite it as a v0.5-shaped checkpoint.
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 56 });
     const internal = internalsOf(c);
     internal.commitSectorCheckpoint(dbg().getWorldState()!);
     await internal.storageQueue;
-    const live = (await storage.peekCheckpoint())!;
-    c.actions.openTitle();
-    await storage.deleteCheckpoint(live.ownerRunId);
+    const live = (await internal.storage!.peekCheckpoint())!;
     const { schemaVersion: _schema, ...rest } = live;
-    const legacy = { ...rest, schemaVersion: 3, retrofitCommands: [], bankedRewards: {} } as unknown as RunCheckpointV4;
-    await storage.commitSectorCheckpoint({ checkpoint: legacy, profile: c.hudStore.getSnapshot().profileV4 });
-    expect(await storage.peekCheckpoint()).toMatchObject({ schemaVersion: 3 });
+    const legacy = { ...rest, schemaVersion: 3, retrofitCommands: [], bankedRewards: {} };
     c.dispose();
     controllers.pop();
+    await seedRawCheckpoint(legacy);
 
-    const c2 = await bootFresh({ disableRenderer: true, storage });
+    const c2 = await bootOverDb({ disableRenderer: true });
+    const storage2 = internalsOf(c2).storage!;
     const snap = c2.hudStore.getSnapshot();
     expect(snap.hasCheckpoint).toBe(false);
     expect(snap.upgradeNotice).toBe(RETIRED_LEGACY_CHECKPOINT_NOTICE_V4);
     expect(snap.runCheckpoint).toBeNull();
-    expect(await storage.peekCheckpoint()).toBeNull();
-    expect((await storage.loadProfile())!.settledRunIds).toContain(live.ownerRunId);
-    // Dismissing the notice clears it from the HUD only.
+    expect(await storage2.peekCheckpoint()).toBeNull();
+    expect((await storage2.loadProfile())!.settledRunIds).toContain(live.ownerRunId);
+    // Dismissing the notice clears it from the HUD only, and the next run launches normally.
     c2.actions.dismissUpgradeNotice();
     expect(c2.hudStore.getSnapshot().upgradeNotice).toBeNull();
+    expect((await launch(c2, { mode: 'solo', weapons: ['wpn_spread', null], seed: 57 })).timeline.sectorId).toBe('sec_1_emerald_foothills');
   });
 
   /* ──────────────────────────────────────────────────────────────────────── */
@@ -518,7 +583,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   /* ──────────────────────────────────────────────────────────────────────── */
 
   it('fresh save: Threat > 0, locked Drop-In Acts and locked Boss Practice are refused with ui_error and never launch', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const playUi = vi.spyOn(internalsOf(c).audio, 'playUi');
     c.actions.startSortie({ mode: 'solo', weapons: ['wpn_spread', null], threatRank: 1 });
     expect(dbg().getWorldState()).toBeNull();
@@ -534,7 +599,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('gates open with boss clears: Threat 3, Drop-In Act III and Boss Practice launch through the public action', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     await dbg().setProfileV4({ clearedBossIds: ['boss_s4_twin_leviathan', 'boss_s6_otakebi'], reachedBossIds: ['boss_s4_twin_leviathan'] });
     const threat = await launch(c, { mode: 'solo', weapons: ['wpn_beam', null], threatRank: 3, seed: 1 });
     expect(threat.rules.threatRank).toBe(3);
@@ -555,7 +620,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('Doctrine Kits inject at tick 0 (0 modals): Drop-In takes the first par bits + par modules, a foreign-plane kit is ignored, Arcade Pure takes none', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     await dbg().setProfileV4({ clearedBossIds: ['boss_s4_twin_leviathan'] });
     const kitRun = await launch(c, { mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_5_frostbound_perimeter', weapons: ['wpn_spread', null], doctrineKits: ['kit_spread_ricochet', null], seed: 4 });
     const kit = DOCTRINE_KITS.kit_spread_ricochet;
@@ -593,7 +658,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('Boss Practice honours MY LAST BUILD per plane (snapshot wins over the kit) and floors the weapon level at the sector par', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     await dbg().setProfileV4({
       reachedBossIds: ['boss_s1_colossus'],
       practiceSnapshots: { wpn_spread: { weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0b001_010, modules: ['sys_cap_graze_radar', 'sys_thruster_afterburner'] } },
@@ -609,11 +674,13 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       useLastBuild: true,
       seed: 7,
     });
-    expect(world.players[0].weaponLevel).toBe(parOf(0).parWeaponLevel); // floored at par (S1 par = 3)
+    expect(internalsOf(c).activeLaunchSpec?.startWeaponLevel).toBe(parOf(0).parWeaponLevel); // the spec floor stays at par (S1 par = 3)
+    expect(world.players[0].weaponLevel).toBe(6); // the snapshot's own level wins over the kit AND the par floor
     expect(world.players[0].upgradeMask).toBe(0b001_010);
     expect(world.players[0].modules).toEqual(['sys_cap_graze_radar', 'sys_thruster_afterburner']);
     expect(world.rules.practicePhase).toBe(2);
-    expect(world.boss.active).toBe(true);
+    internalsOf(c).stepWorldOnce(world, 0, 0);
+    expect(world.boss.active).toBe(true); // the boss spawns on the first tick of the practice segment
     expect(internalsOf(c).activeLaunchSpec?.practiceSnapshot[0]).toEqual({ weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0b001_010, modules: ['sys_cap_graze_radar', 'sys_thruster_afterburner'] });
     // Without MY LAST BUILD the kit is injected at the sector par instead.
     c.actions.openTitle();
@@ -621,6 +688,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const kit = DOCTRINE_KITS.kit_spread_flak;
     let kitMask = 0;
     for (let i = 0; i < parOf(0).parOverhaulCount; i++) kitMask |= 1 << kit.overhaulBitOrder[i]!;
+    expect(kitWorld.players[0].weaponLevel).toBe(parOf(0).parWeaponLevel);
     expect(kitWorld.players[0].upgradeMask).toBe(kitMask);
     expect(kitWorld.players[0].modules).toEqual(kit.moduleOrder.slice(0, parOf(0).parModuleCount));
     // Per-pilot `useLastBuild` tuple: P2 (null plane) is irrelevant in solo.
@@ -630,7 +698,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('selectWeapon / setCampaignMode / setArcadePureDefault / setCoopMode persist onto the profile and the Flight Deck remembers the planes', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     c.actions.selectWeapon(0, 'wpn_flamer');
     c.actions.selectWeapon(1, 'wpn_seeker');
@@ -667,7 +735,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   /* ──────────────────────────────────────────────────────────────────────── */
 
   it('startSortie is blocked in coop mode without a valid 2P pair; the debug hook still launches headless 2P', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     c.actions.setCoopMode(true);
     await internal.storageQueue;
@@ -687,7 +755,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('a pad disconnect mid-combat auto-pauses 2P, refuses unpause, and reconnecting restores control', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     let pads: GamepadLike[] = [makePad(0)];
     Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
@@ -737,7 +805,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     let pads: (Gamepad | null)[] = [pad0];
     Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
     try {
-      const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+      const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
       const internal = internalsOf(c);
       internal.inputPoller.update();
       dbg().startDirectCombat({ mode: 'coop', weapon: 'wpn_spread', p2Weapon: 'wpn_flamer', startWeaponLevel: 1, seed: 52 });
@@ -779,7 +847,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   /* ──────────────────────────────────────────────────────────────────────── */
 
   it('the post-boss Refit Bay routes DraftActions replay-safely: HUD offer mirrors the sim, picks advance steps, invalid picks are rejected, the loop resumes', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 53 });
     const world = dbg().getWorldState()!;
     const internal = internalsOf(c);
@@ -807,14 +875,16 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(world.refitOffer.pilots[0].slotIndex).toBe(1);
     expect(c.hudStore.getSnapshot().refitOffer.pilots[0].slotIndex).toBe(1);
     expect(c.hudStore.getSnapshot().refitOffer.pilots[0].overhaulOptions).toEqual([]);
-    // Module: reroll regenerates the cards (recorded), an out-of-range pick is rejected, then pick_0 installs.
+    // Module (3 cards on Threat 0): reroll regenerates the cards (recorded), an out-of-range pick is rejected, then pick_0 installs.
+    expect(world.refitOffer.pilots[0].moduleOptions).toHaveLength(3);
     c.actions.submitDraftCommand(0, 'reroll');
     expect(world.refitOffer.pilots[0].moduleRerollCount).toBe(1);
-    c.actions.submitDraftCommand(0, 'pick_2' as DraftAction);
+    c.actions.submitDraftCommand(0, 'pick_3' as DraftAction);
     expect(world.players[0].modules).toEqual([]);
     expect(world.refitOffer.pilots[0].slotIndex).toBe(1);
+    const offeredModule = world.refitOffer.pilots[0].moduleOptions[0]!;
     c.actions.submitDraftCommand(0, 'pick_0');
-    expect(world.players[0].modules).toEqual([world.refitOffer.pilots[0].moduleOptions.length > 0 ? expect.any(String) : 'never']);
+    expect(world.players[0].modules).toEqual([offeredModule]);
     expect(world.phase).toBe('Playing');
     expect(world.refitOffer.active).toBe(false);
     expect(internal.loop.isPaused()).toBe(false);
@@ -868,8 +938,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(world.events.count).toBeGreaterThan(before);
   });
 
-  it('a full Module bay opens the inline SWAP drawer: swap_N installs into that bay, swap_cancel / swap_skip are replay-recorded', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+  it('a full Module bay opens the inline SWAP drawer: swap_N installs into that bay, swap_cancel is replay-recorded and drawer-illegal picks are rejected', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 54 });
     const world = dbg().getWorldState()!;
     const internal = internalsOf(c);
@@ -879,22 +949,25 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     c.actions.submitDraftCommand(0, 'pick_0'); // Overhaul
     expect(world.refitOffer.pilots[0].slotIndex).toBe(1);
     c.actions.submitDraftCommand(0, 'pick_0'); // Module with all 8 bays full → SWAP drawer
-    expect(world.refitOffer.pilots[0].pendingSwapModuleId).not.toBeNull();
-    expect(c.hudStore.getSnapshot().refitOffer.pilots[0].pendingSwapModuleId).not.toBeNull();
-    // Only swap_* / swap_cancel / swap_skip are legal inside the drawer.
+    const offered = world.refitOffer.pilots[0].pendingSwapModuleId;
+    expect(offered).not.toBeNull();
+    expect(c.hudStore.getSnapshot().refitOffer.pilots[0].pendingSwapModuleId).toBe(offered);
+    // Only swap_* / swap_cancel / swap_skip are legal inside the drawer: a pick is rejected and NOT recorded.
     c.actions.submitDraftCommand(0, 'pick_1');
-    expect(world.refitOffer.pilots[0].pendingSwapModuleId).not.toBeNull();
+    expect(world.refitOffer.pilots[0].pendingSwapModuleId).toBe(offered);
     c.actions.submitDraftCommand(0, 'swap_cancel');
     expect(world.refitOffer.pilots[0].pendingSwapModuleId).toBeNull();
     expect(world.refitOffer.pilots[0].slotIndex).toBe(1); // still on the Module step
     c.actions.submitDraftCommand(0, 'pick_0');
+    expect(world.refitOffer.pilots[0].pendingSwapModuleId).toBe(offered);
     c.actions.submitDraftCommand(0, 'swap_3');
-    expect(world.players[0].modules[3]).toBe(world.refitOffer.pilots[0].moduleOptions[0]);
+    expect(world.players[0].modules[3]).toBe(offered);
     expect(world.players[0].modules).toHaveLength(8);
+    expect(world.players[0].modules).toEqual([...full.slice(0, 3), offered, ...full.slice(4)]);
     expect(world.phase).toBe('Playing');
     await internal.handleSortieEnd('abort');
     const replay = decodeReplayJson(c.exportReplayJson()!);
-    expect(replay.draftCommands.map((cmd) => cmd.action)).toEqual(['pick_0', 'pick_0', 'pick_1', 'swap_cancel', 'pick_0', 'swap_3']);
+    expect(replay.draftCommands.map((cmd) => cmd.action)).toEqual(['pick_0', 'pick_0', 'swap_cancel', 'pick_0', 'swap_3']);
   });
 
   /* ──────────────────────────────────────────────────────────────────────── */
@@ -902,7 +975,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   /* ──────────────────────────────────────────────────────────────────────── */
 
   it('boss_spawned records reachedBossIds on Campaign & Drop-In and skips on boss_practice (zero rank gate)', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     await dbg().setProfileV4({ reachedBossIds: ['boss_s1_colossus'] });
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 55 });
     const world = dbg().getWorldState()!;
@@ -922,15 +995,16 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
     // Boss Practice: no banked ids on the world, no new reaches on the profile.
     const practice = await launch(c, { mode: 'solo', runKind: 'boss_practice', practiceBossId: 'boss_s1_colossus', weapons: ['wpn_spread', null], seed: 56 });
-    expect(practice.boss.active).toBe(true);
+    expect(practice.boss.active).toBe(false); // the practice boss spawns on the first tick of its segment
     internalsOf(c).stepWorldOnce(practice, 0, 0);
+    expect(practice.boss.active).toBe(true);
     expect(practice.economy.bankedRewards.reachedBossIds).toEqual([]);
     expect(c.hudStore.getSnapshot().banner?.kind).toBe('boss_warning');
     expect(c.hudStore.getSnapshot().banner?.subtitle).not.toContain('ENEMY_');
   });
 
   it('runReplayJson rejects a mismatched simSchemaVersion / contentHash before stepping and flags a rejected draft command', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 57 });
     const world = dbg().getWorldState()!;
     for (let i = 0; i < 30; i++) internalsOf(c).stepWorldOnce(world, 0, 0);
@@ -939,14 +1013,16 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(dbg().runReplayJson(json)).toMatchObject({ ok: true, tick: 30, mismatchTick: -1 });
 
     const parsed = JSON.parse(json) as Record<string, unknown>;
-    expect(dbg().runReplayJson(JSON.stringify({ ...parsed, simSchemaVersion: 99 }))).toMatchObject({ ok: false, mismatchTick: 0 });
-    expect(dbg().runReplayJson(JSON.stringify({ ...parsed, contentHash: 123 }))).toMatchObject({ ok: false, mismatchTick: 0 });
+    // A foreign sim schema is refused by the strict V4 decoder before any stepping ever happens.
+    expect(() => dbg().runReplayJson(JSON.stringify({ ...parsed, simSchemaVersion: 99 }))).toThrow(/not a ReplayFileV4/);
+    expect(dbg().runReplayJson(JSON.stringify({ ...parsed, contentHash: 123 }))).toMatchObject({ ok: false, mismatchTick: 0, reason: 'schema_or_content_mismatch' });
     expect(dbg().runReplayJson(JSON.stringify({ ...parsed, finalStateHash: 7 }))).toMatchObject({ ok: false, mismatchTick: 30, expectedHash: 7 });
     const replay = decodeReplayJson(json);
     expect(replay.launchSpec).toEqual(internalsOf(c).activeLaunchSpec);
     // A recorded but unappliable draft command (no Refit Bay open at tick 5) fails verification with the reason.
     expect(dbg().runReplayJson(JSON.stringify({ ...parsed, draftCommands: [{ atTick: 5, pilot: 0, action: 'pick_0' }] }))).toMatchObject({ ok: false, mismatchTick: 5, reason: expect.stringContaining('rejected draft command') });
-    expect(dbg().runReplayJson(JSON.stringify({ ...parsed, draftCommands: [{ atTick: 5, pilot: 0, action: 'bogus' }] }))).toMatchObject({ ok: false, reason: expect.stringContaining("invalid command action 'bogus'") });
+    // An unknown command action never passes the strict V4 decoder at all.
+    expect(() => dbg().runReplayJson(JSON.stringify({ ...parsed, draftCommands: [{ atTick: 5, pilot: 0, action: 'bogus' }] }))).toThrow(/not a ReplayFileV4/);
   });
 
   /* ──────────────────────────────────────────────────────────────────────── */
@@ -954,14 +1030,14 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   /* ──────────────────────────────────────────────────────────────────────── */
 
   it('Tab B can neither discard nor overwrite Tab A’s live checkpoint; Tab A keeps its lease and settles in full', async () => {
-    const prevIndexedDb = (globalThis as { indexedDB?: IDBFactory }).indexedDB;
-    (globalThis as { indexedDB?: IDBFactory }).indexedDB = fakeIndexedDB;
     const storages: IndexedDBStorageV4[] = [];
     try {
+      // Two durable adapters over the same database (two tabs). `bootOverDb` never wipes it: a
+      // `deleteDatabase` would fire `onversionchange` and close the adapters' connections.
       await wipeDb();
       const storageA = await IndexedDBStorageV4.open({ arbitrationMs: 5 });
       storages.push(storageA);
-      const tabA = await bootFresh({ disableRenderer: true, storage: storageA });
+      const tabA = await bootOverDb({ disableRenderer: true, storage: storageA });
       const internalA = internalsOf(tabA);
       dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 61 });
       const worldA = dbg().getWorldState()!;
@@ -974,7 +1050,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
       const storageB = await IndexedDBStorageV4.open({ arbitrationMs: 5 });
       storages.push(storageB);
-      const tabB = await bootFresh({ disableRenderer: true, storage: storageB });
+      const tabB = await bootOverDb({ disableRenderer: true, storage: storageB });
       const internalB = internalsOf(tabB);
       const snapB0 = tabB.hudStore.getSnapshot();
       expect(snapB0.hasCheckpoint).toBe(true);
@@ -1017,7 +1093,6 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       expect(tabB.hudStore.getSnapshot().hasCheckpoint).toBe(false);
     } finally {
       for (const storage of storages) storage.close();
-      (globalThis as { indexedDB?: IDBFactory }).indexedDB = prevIndexedDb;
     }
   });
 
@@ -1039,7 +1114,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
         return unbindClose;
       }),
     };
-    const c = await bootFresh({ hostWindow, disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ hostWindow, disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     expect(hostWindow.bindCloseFlush).toHaveBeenCalledTimes(1);
     expect(closeHandler).not.toBeNull();
@@ -1097,7 +1172,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
         };
       }),
     };
-    const c = await bootFresh({ hostWindow, disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ hostWindow, disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     const realCommit = internal.storage!.commitProfileMutation.bind(internal.storage!);
     let resolveA!: () => void;
@@ -1134,7 +1209,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('WT3-Rem P1-3: interleaved profile mutation + updateSettings stays monotonic (no toggle flicker) and a failed trailing write rolls back HUD & services', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     const realCommit = internal.storage!.commitProfileMutation.bind(internal.storage!);
     let resolveFirst!: () => void;
@@ -1146,9 +1221,18 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       resolveSecond = r;
     });
     let callIdx = 0;
+    let resolveFirstDone!: () => void;
+    const firstDone = new Promise<void>((r) => {
+      resolveFirstDone = r;
+    });
     const commitSpy = vi.spyOn(internal.storage!, 'commitProfileMutation').mockImplementation(async (fn) => {
       callIdx += 1;
-      if (callIdx === 1) await firstGate;
+      if (callIdx === 1) {
+        await firstGate;
+        const res = await realCommit(fn);
+        resolveFirstDone();
+        return res;
+      }
       if (callIdx === 2) await secondGate;
       return realCommit(fn);
     });
@@ -1164,6 +1248,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
     // The pick write completes FIRST with the stale `reducedFlash: false` from storage: no flicker.
     resolveFirst();
+    await firstDone;
     for (let i = 0; i < 4; i++) await Promise.resolve();
     expect(c.hudStore.getSnapshot().profileV4.lastP1Weapon).toBe('wpn_flamer');
     expect(c.hudStore.getSnapshot().settings.reducedFlash).toBe(true);
@@ -1216,7 +1301,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       return undefined;
     });
     const c = await bootFresh({
-      storage: new MemoryStorageAdapterV4(),
+      storage: memStorage(),
       createRenderer: () =>
         ({
           init: vi.fn(() =>
@@ -1282,7 +1367,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('WT5-Rem P0-4: both inter-sector paths (post-boss Refit Bay & skipped bay) call prepareSector ONCE before onSimTick ever sees the next sector', async () => {
-    const c = await bootFresh({ storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ storage: memStorage() });
     const internal = internalsOf(c);
     let activeSectorId: string | null = null;
     const callLog: string[] = [];
@@ -1339,6 +1424,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(worldA.phase).toBe('Playing');
     expect(internal.loop.isPaused()).toBe(false);
     expect(prepareSector).toHaveBeenCalledTimes(1);
+    // The hand-off checkpoint is durable: the HUD publishes it once the queued write lands.
+    await internal.storageQueue;
     expect(c.hudStore.getSnapshot()).toMatchObject({ hasCheckpoint: true, runCheckpoint: { nextSectorId: 'sec_2_azure_armada' } });
 
     // Path 6: a skipped bay (Arcade Pure) advances S1 → S2 straight to Playing with the same single pre-warm.
@@ -1376,26 +1463,30 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       if (failMode === 'reject') return Promise.reject(new Error('sector texture missing'));
       return undefined;
     });
-    const c = await bootFresh({ storage: new MemoryStorageAdapterV4(), createRenderer: () => ({ init: async () => true, prepareSector, onSimTick, render: vi.fn(), resetVfx: vi.fn(), dispose: vi.fn() }) as unknown as PixiRenderer });
+    const c = await bootFresh({ storage: memStorage(), createRenderer: () => ({ init: async () => true, prepareSector, onSimTick, render: vi.fn(), resetVfx: vi.fn(), setCoverageOverlay: vi.fn(), dispose: vi.fn() }) as unknown as PixiRenderer });
     const internal = internalsOf(c);
     await launch(c, { mode: 'solo', weapons: ['wpn_spread', null] });
     c.mountCanvas(document.createElement('div'));
     await new Promise<void>((res) => setTimeout(res, 0));
     expect(internal.loop.isPaused()).toBe(true);
-    expect(c.hudStore.getSnapshot().banner?.headline).toContain('COULD NOT LOAD');
+    expect(c.hudStore.getSnapshot().alertBanner).toBe('SECTOR LOAD FAILED');
+    expect(internal.preparedSectorId).toBeNull();
+    expect(internal.preparingSector).toBe(true);
     expect(onSimTick).not.toHaveBeenCalled();
     failMode = 'reject';
     c.mountCanvas(null);
     c.mountCanvas(document.createElement('div'));
     await new Promise<void>((res) => setTimeout(res, 0));
     expect(internal.loop.isPaused()).toBe(true);
+    expect(c.hudStore.getSnapshot().alertBanner).toBe('SECTOR LOAD FAILED');
     expect(onSimTick).not.toHaveBeenCalled();
     failMode = 'ok';
     c.mountCanvas(null);
     c.mountCanvas(document.createElement('div'));
     await new Promise<void>((res) => setTimeout(res, 0));
     expect(internal.loop.isPaused()).toBe(false);
-    expect(c.hudStore.getSnapshot().banner).toBeNull();
+    expect(internal.preparedSectorId).toBe('sec_1_emerald_foothills');
+    expect(internal.preparingSector).toBe(false);
   });
 
   /* ──────────────────────────────────────────────────────────────────────── */
@@ -1416,7 +1507,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
         return unbindClose;
       }),
     };
-    const c = await bootFresh({ hostWindow, disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ hostWindow, disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     expect(hostWindow.bindCloseFlush).toHaveBeenCalledTimes(1);
     expect(closeHandler).not.toBeNull();
@@ -1452,7 +1543,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('WT5A (2): OST routing, Victory/GameOver stingers not clobbered by playScreenMusic, boss phase tempo escalation, abort → bgm_debrief', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     const playMusic = vi.spyOn(internal.audio, 'playMusic');
     const setTempo = vi.spyOn(internal.audio, 'setTempoScale');
@@ -1466,9 +1557,9 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(playMusic).toHaveBeenLastCalledWith('bgm_sector1');
     expect(setTempo).toHaveBeenLastCalledWith(1.0);
 
-    // Spawning the S1 boss switches to bgm_boss1 and tracks phase tempo 1.0 → 1.07 → 1.15.
+    // The S1 boss segment opens: the warning fires and the boss spawns, switching to bgm_boss1 with phase tempo 1.0 → 1.07 → 1.15.
     const world = dbg().getWorldState()!;
-    spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
+    initSectorTimeline(world, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, 7);
     internal.stepWorldOnce(world, 0, 0);
     expect(world.boss.active).toBe(true);
     expect(playMusic).toHaveBeenLastCalledWith('bgm_boss1');
@@ -1509,7 +1600,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('WT1-Rem Audio P1: abortToFlightDeck and restartSortie clear pending delayed SFX so sector_clear never leaks into the debrief / title', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     await launch(c, { mode: 'solo', weapons: ['wpn_spread', null] });
     const clearSpy = vi.spyOn(internal.audio, 'clearPendingDelayed');
@@ -1527,7 +1618,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   /* ──────────────────────────────────────────────────────────────────────── */
 
   it('WT3A (5): Arcade Banner HUD lifecycle (sector_start, miniboss_caution, boss_warning, boss_phase, sector_clear) + audioAlertBanners toggle + Boss Practice skip', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     await launch(c, { mode: 'solo', weapons: ['wpn_spread', null] });
     const world = dbg().getWorldState()!;
@@ -1583,7 +1674,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('WT3-Rem P1-2: miniboss_warning maps every sector mini-boss to a human-readable callsign (never raw ENEMY_* ids)', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 1201 });
     const world = dbg().getWorldState()!;
@@ -1611,7 +1702,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   /* ──────────────────────────────────────────────────────────────────────── */
 
   it('WT5-Rem P1-1: abortToFlightDeck / openTitle cancels a pending async restartSortie continuation', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     await launch(c, { mode: 'solo', weapons: ['wpn_spread', null] });
     const realSettle = internal.storage!.commitSortieSettlement.bind(internal.storage!);
@@ -1637,13 +1728,19 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // Same for openTitle while a restart settlement is in flight.
     await launch(c, { mode: 'solo', weapons: ['wpn_spread', null], seed: 66 });
     let releaseSecond!: () => void;
+    let markSecondStarted!: () => void;
+    const secondStarted = new Promise<void>((res) => {
+      markSecondStarted = res;
+    });
     vi.spyOn(internal.storage!, 'commitSortieSettlement').mockImplementationOnce(async (req) => {
+      markSecondStarted();
       await new Promise<void>((res) => {
         releaseSecond = res;
       });
       return realSettle(req);
     });
     c.actions.restartSortie();
+    await secondStarted; // the restart settlement is in flight before the user leaves
     c.actions.openTitle();
     releaseSecond();
     await internal.settlePromise;
@@ -1654,7 +1751,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('WT5-Rem P1-2: startSortie awaits pending profile commits before freezing LaunchRunSpec and respects transitionSeq cancellation', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     await dbg().setProfileV4({ clearedBossIds: ['boss_s4_twin_leviathan'] });
     const realCommit = internal.storage!.commitProfileMutation.bind(internal.storage!);
@@ -1681,7 +1778,12 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     // Cancellation: navigating away while startSortie awaits a commit cancels the launch.
     c.actions.openTitle();
     let releaseSecond!: () => void;
+    let markSecondStarted!: () => void;
+    const secondStarted = new Promise<void>((res) => {
+      markSecondStarted = res;
+    });
     spy.mockImplementationOnce(async (fn) => {
+      markSecondStarted();
       await new Promise<void>((res) => {
         releaseSecond = res;
       });
@@ -1689,6 +1791,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     });
     c.actions.selectWeapon(0, 'wpn_beam');
     c.actions.startSortie({ mode: 'solo', weapons: ['wpn_beam', null] });
+    expect(dbg().getWorldState()).toBeNull();
+    await secondStarted; // the pick commit is in flight, startSortie is parked behind it
     c.actions.openTitle();
     releaseSecond();
     await internal.storageQueue;
@@ -1697,8 +1801,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(dbg().getWorldState()).toBeNull();
   });
 
-  it('Final Council P1-1 & P1-2: PilotHudSnapshot publishes the live weapon-bound plane, Overhaul / Module build and the Boss Practice 32s cooldown', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+  it('Final Council P1-1 & P1-2: PilotHudSnapshot publishes the live weapon-bound plane, Overhaul / Module build and the shield-charge recharge in Boss Practice', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     await dbg().setProfileV4({ reachedBossIds: ['boss_s1_colossus'], practiceSnapshots: { wpn_flamer: { weaponId: 'wpn_flamer', weaponLevel: 6, upgradeMask: 0b011, modules: ['sys_util_medal_tractor'] } } });
     const world = await launch(c, { mode: 'solo', runKind: 'boss_practice', practiceBossId: 'boss_s1_colossus', practicePhase: 1, weapons: ['wpn_flamer', null], useLastBuild: true });
     internalsOf(c).stepWorldOnce(world, 0, 0);
@@ -1708,14 +1812,14 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       pilot: 0,
       active: true,
       weaponId: 'wpn_flamer',
-      weaponLevel: parOf(0).parWeaponLevel,
+      weaponLevel: 6, // MY LAST BUILD level (the par floor only applies to the launch spec)
       maxWeaponLevel: 6,
       upgradeMask: 0b011,
       modules: ['sys_util_medal_tractor'],
       moduleRerollsRemaining: 1,
     });
     expect(snap.pilots[0].combatStats).toEqual(world.players[0].combatStats);
-    expect(snap.pilots[0].minChargeRechargeTicks).toBe(1_920);
+    expect(snap.pilots[0].minChargeRechargeTicks).toBe(MIN_CHARGE_RECHARGE_TICKS_V4); // base 40s recharge (no Mirror in v0.7)
     expect(snap.pilots[0].shieldCharges).toBe(world.players[0].shieldCharges);
     expect(snap.pilots[0].maxShieldCharges).toBe(world.players[0].combatStats.maxShieldCharges);
     expect(snap.pilots[1].active).toBe(false);
@@ -1723,7 +1827,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('v0.5: PilotHudSnapshot.focusHeld tracks live DODGE input and immediately clears to false when paused', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const internal = internalsOf(c);
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_flamer', startWeaponLevel: 4, seed: 505 });
     const w = dbg().getWorldState()!;
@@ -1743,7 +1847,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('WT3A (2): accepts injected StorageV4Service via GameControllerOptions.storage and leaves caller-owned storage open on dispose', async () => {
-    const storage = new MemoryStorageAdapterV4();
+    const storage = memStorage();
     const c = new GameController({ disableRenderer: true, storage });
     controllers.push(c);
     await c.init();
@@ -1757,7 +1861,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('HUD snapshot publishes refitOffer as a deep copy (never aliasing the live sim arrays)', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 70 });
     const world = dbg().getWorldState()!;
     expect(openSectorRefitOffer(world, CONTENT_REGISTRY, 0)).toBe(true);
@@ -1769,7 +1873,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   });
 
   it('the controller owns no retired actions (Hangar / Retrofit / Mirror / Contract / Airframe / Livery)', async () => {
-    const c = await bootFresh({ disableRenderer: true, storage: new MemoryStorageAdapterV4() });
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     const actions = c.actions as unknown as Record<string, unknown>;
     for (const gone of [
       'openHangar',
@@ -1800,7 +1904,3 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     }
   });
 });
-
-// Keep the type-only imports exercised for the checkpoint commit request shape used above.
-const _req: CheckpointCommitRequestV4 | null = null;
-void _req;

@@ -7,7 +7,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
+import type { GameActions, PilotHudSnapshot } from '@app/hudStore';
 import { PLANE_HULLS } from '@content/planeHulls';
 import { SYSTEM_MODULE_ORDER, isModuleEligibleForPlane, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
 import { getWeaponTier } from '@content/types';
