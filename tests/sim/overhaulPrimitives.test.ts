@@ -13,9 +13,8 @@
  *   and rail-bounded single-target boss DPS.
  */
 import { describe, expect, it } from 'vitest';
-import { CORE_REFIT_SCHEDULE } from '@content/draftSchedule';
+import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
-import type { PilotLoadout } from '@content/saveTypes';
 import { SYSTEM_MODULES } from '@content/systemModules';
 import type { WeaponId, WeaponLevel } from '@content/types';
 import {
@@ -41,7 +40,6 @@ import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants
 import { fxAtan2, fxCos, fxMul, fxSin, fxWithinRadius } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, allocBossEnemy, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import { createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
-import { resolvePlayerLoadout } from '@sim/systems/progression';
 import {
   ANCHOR_SCREEN_MARGIN_FX,
   ANCHOR_STATE,
@@ -107,44 +105,30 @@ const TABLES: V07WeaponTables = {
   weaponPlanes: WEAPON_PLANES,
   weaponUpgrades: WEAPON_UPGRADES,
   systemModules: SYSTEM_MODULES,
-  draftSchedule: CORE_REFIT_SCHEDULE,
+  draftSchedule: { parBuildBySector: PAR_BUILD_BY_SECTOR },
 };
 
 const BASE_PARAMS: V07FireParams = { dmgBps: BPS_ONE, extraPierce: 0, ordnanceBreaker: false, hardRangeCapFx: 0 };
 
 type TestPilot = PlayerState & V07PilotWeaponView;
 
-function loadoutFor(weaponId: WeaponId): PilotLoadout {
-  return {
-    airframeId: 'chassis_balanced',
-    primaryWeaponId: weaponId,
-    primaryEvolutionId: null,
-    secondaryWeaponId: null,
-    secondaryEvolutionId: null,
-    modules: { shield_core: null, wingman: null, ordnance: null, avionics: null },
-  };
-}
-
 function makeWorld(weaponId: WeaponId, level: WeaponLevel, mask: number): { world: WorldState; p: TestPilot; ctx: V07ShotEmitterContext } {
-  const resolved = resolvePlayerLoadout(loadoutFor(weaponId), CONTENT_REGISTRY, { masteryBps: 0 });
   const world = createWorldState({
     contentHash: CONTENT_HASH,
     runSeed: 1,
     mode: 'solo',
     sectorId: 'sec_1_emerald_foothills',
     sectorIndex: 0,
-    loadouts: [resolved, null],
+    registry: CONTENT_REGISTRY,
+    weapons: [weaponId, null],
     startWeaponLevel: level,
     initialAutofire: [false, false],
-    initialRerolls: 0,
   });
   const p = world.players[0] as TestPilot;
   p.x = PLAYFIELD_W_FX >> 1;
   p.y = 78_000;
   p.weaponLevel = level;
-  const mutable = p as unknown as { weaponId: WeaponId; upgradeMask: number };
-  mutable.weaponId = weaponId;
-  mutable.upgradeMask = mask;
+  p.upgradeMask = mask;
   p.volleyCounter = 0;
   p.beamResonanceTargetUid = -1;
   p.beamResonanceHits = 0;
