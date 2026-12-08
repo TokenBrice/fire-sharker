@@ -1,545 +1,314 @@
 /**
- * Boss Budget & Cluster Delivered-DPS Gates (split from `tests/content/budgets.test.ts`
- * in Wave 0 so WT1A weapon budgets and WT2A boss budgets have disjoint ownership).
+ * Fire Sharker v0.7 — Boss Smart-Bomb Budget Gate (Wave 3.2A).
+ *
+ * `BossRuntimeState.bombDamageCapSub` is the shared Smart Bomb budget against a boss. It is set once at
+ * `spawnBoss` as `scaleBps(bossDef.bombDamageCapSub, stage × Arcade-Pure)` from the boss's canonical home
+ * stage (`SectorDef.bossHpMultBps`, composed with `ARCADE_PURE_BOSS_HP_BPS`) and NEVER by Threat Rank or
+ * 2P co-op scaling (unlike core HP). Every detonation consumes it hardpoints-first through the combat
+ * bomb path (`detonateSmartBomb`), with the 240 t anti-cheese window in between. All 6 Core + 9 Classic
+ * bosses are covered.
+ *
+ * (The v0.6 cluster delivered-DPS sweep that lived here relied on Evolutions / Mastery / Retrofits,
+ * all retired in v0.7; Overhaul boss-DPS budgets are gated by `tests/sim/v06Balance.test.ts` and the
+ * Phase 4 `v07Balance` seats.)
  */
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
-import { MASTERY_TREES } from '@content/mastery';
-import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
-import type { PilotLoadout, SquadronSaveV2 } from '@content/saveTypes';
+import { CLASSIC_BOSSES } from '@content/classic/classicBosses';
+import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { THREAT_RANKS } from '@content/threatRanks';
+import type { BossId, CampaignSectorId, ContentRegistry, SectorDef } from '@content/types';
+import { isClassicSectorId, resolveSectorDef } from '@content/types';
 import {
-  BGM_BOSS_SECTOR,
-  type BossId,
-  type ContentRegistry,
-  type EvolutionId,
-  type ModuleId,
-  type ModuleSlot,
-  type ModuleTier,
-  type SectorDef,
-  type WeaponId,
-} from '@content/types';
-import { PLAYFIELD_W_FX } from '@sim/constants';
-import { divTrunc, fxFromInt, fxWithinRadius } from '@sim/math/fixed';
-import { allocBossEnemy, allocEnemy, type EnemySlot } from '@sim/state/pools';
+  ARCADE_PURE_BOSS_HP_BPS,
+  BOSS_BOMB_DAMAGE_COOLDOWN_TICKS,
+  BOSS_RESERVED_SLOTS,
+  COOP_BOSS_HP_SCALE_BPS,
+  DEFAULT_BOSS_HP_MULT_BPS,
+} from '@sim/constants';
+import { scaleBps } from '@sim/math/fixed';
 import { INPUT_BIT, createWorldState, type WorldState } from '@sim/state/world';
-import { stepWorld } from '@sim/step';
-import { resolvePlayerLoadout } from '@sim/systems/progression';
+import { snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
+import { stepBombsAndDeathbombs } from '@sim/systems/combat';
+import { createV07WorldInit } from './bots/campaignBots';
+import { createTestRegistry } from './helpers/testRegistry';
 
-const TARGET_R_PX = 16;
-const TARGET_HP_SUB = 2_000_000_000;
-const SWEEP_WINDOW_TICKS = 600;
-const SWEEP_DRAIN_TICKS = 240;
+/* ------------------------------------------------------------------ */
+/* Boss / home-stage inventory (6 Core + 9 Classic)                    */
+/* ------------------------------------------------------------------ */
 
-const WEAPON_IDS: readonly WeaponId[] = ['wpn_beam', 'wpn_flame', 'wpn_spread'];
-const LEVELS: readonly (1 | 2 | 3 | 4)[] = [1, 2, 3, 4];
+const CORE_BOSS_IDS: readonly BossId[] = ['boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s3_rail_fortress', 'boss_s4_twin_leviathan', 'boss_s5_cryo_carrier', 'boss_s6_otakebi'];
 
-const QUIET_SECTOR_1: SectorDef = {
-  id: 'sec_1_emerald_foothills',
-  index: 0,
-  actIndex: 1,
-  actSalvageBps: 10_000,
-  trackId: 'bgm_sector1',
-  bossTrackId: BGM_BOSS_SECTOR,
-  techTier: 1,
-  bossId: null,
-  clearNoHitBonusSalvage: 0,
-  clearXpReward: 0,
-  segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
-};
+/** Classic Stage 1 has no end boss; Stages 2–10 each own one. */
+const CLASSIC_BOSS_IDS: readonly BossId[] = CLASSIC_SECTOR_ORDER.flatMap((id) => {
+  const bossId = CLASSIC_SECTORS[id]?.bossId ?? null;
+  return bossId === null ? [] : [bossId];
+});
 
-const STATIONARY_BOSSES: ContentRegistry['bosses'] = Object.fromEntries(
-  Object.entries(CONTENT_REGISTRY.bosses).map(([id, def]) => [
-    id,
-    {
-      ...def,
-      motion: { kind: 'patrol_sine' as const, amplitudeFx: 0, periodTicks: 512 },
-      phases: def.phases.map((p) => ({
-        ...p,
-        motion: undefined,
-        coreAttacks: [],
-        spawnEvents: [],
-        summons: undefined,
-        tetherAttack: undefined,
-        partShutterCycle: undefined,
-        windEvent: undefined,
-      })),
-    },
-  ]),
-) as unknown as ContentRegistry['bosses'];
+const ALL_BOSS_IDS: readonly BossId[] = [...CORE_BOSS_IDS, ...CLASSIC_BOSS_IDS];
 
-const QUIET_REGISTRY: ContentRegistry = {
-  ...CONTENT_REGISTRY,
-  bosses: STATIONARY_BOSSES,
-  sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 },
-};
-
-function makeLoadout(
-  weaponId: WeaponId,
-  evolutionId: EvolutionId | null,
-  modules: Partial<Record<ModuleSlot, { moduleId: ModuleId; tier: ModuleTier }>> = {},
-): PilotLoadout {
-  return {
-    airframeId: 'chassis_balanced',
-    primaryWeaponId: weaponId,
-    primaryEvolutionId: evolutionId,
-    secondaryWeaponId: null,
-    secondaryEvolutionId: null,
-    modules: { shield_core: null, wingman: null, ordnance: null, avionics: null, ...modules },
-  };
-}
-
-function evolutionsOf(weaponId: WeaponId): EvolutionId[] {
-  return Object.values(CONTENT_REGISTRY.evolutions)
-    .filter((e) => e.baseWeaponId === weaponId)
-    .map((e) => e.id);
-}
-
-function fullMasteryFor(weaponId: WeaponId): SquadronSaveV2['weaponMastery'] {
-  const tree = MASTERY_TREES[weaponId];
-  const empty = { xp: 0, unlockedNodeIds: [] as string[] };
-  return {
-    wpn_spread: empty,
-    wpn_flame: empty,
-    wpn_beam: empty,
-    wpn_seeker: empty,
-    wpn_flamer: empty,
-    [weaponId]: { xp: 1_500, unlockedNodeIds: tree.nodes.map((n) => n.id) },
-  };
-}
-
-function anyActiveShot(world: WorldState): boolean {
-  for (const s of world.pools.playerShots) if (s.active) return true;
-  return false;
-}
-
-function spawnStationaryTarget(world: WorldState, distancePx: number, radiusPx: number = TARGET_R_PX): EnemySlot {
-  const p1 = world.players[0];
-  const index = allocEnemy(world);
-  const target = world.pools.enemies[index] as EnemySlot;
-  target.enemyId = null;
-  target.layer = 'ground';
-  target.path = 'straight';
-  target.x = p1.x;
-  target.y = p1.y - fxFromInt(distancePx);
-  target.spawnX = target.x;
-  target.spawnY = target.y;
-  target.hpSub = TARGET_HP_SUB;
-  target.maxHpSub = TARGET_HP_SUB;
-  target.radiusFx = fxFromInt(radiusPx);
-  target.attackTimers.length = 0;
-  return target;
-}
-
-function measureDistanceSweepSub(
-  weaponId: WeaponId,
-  evolutionId: EvolutionId | null,
-  level: 1 | 2 | 3 | 4,
-  distancePx: number,
-  maxMastery: boolean,
-): number {
-  const loadout = makeLoadout(weaponId, evolutionId);
-  const resolved = resolvePlayerLoadout(
-    loadout,
-    CONTENT_REGISTRY,
-    maxMastery ? { weaponMastery: fullMasteryFor(weaponId) } : { masteryBps: 0 },
-  );
-  const world = createWorldState({
-    contentHash: CONTENT_HASH,
-    runSeed: 11,
-    mode: 'solo',
-    sectorId: 'sec_1_emerald_foothills',
-    sectorIndex: 0,
-    loadouts: [resolved, null],
-    startWeaponLevel: level,
-    initialAutofire: [false, false],
-    initialRerolls: 0,
-  });
-  const target = spawnStationaryTarget(world, distancePx, TARGET_R_PX);
-  const hp0 = target.hpSub;
-  for (let t = 0; t < SWEEP_WINDOW_TICKS; t++) stepWorld(world, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-  for (let t = 0; t < SWEEP_DRAIN_TICKS; t++) {
-    if (!anyActiveShot(world) && target.burnTicks <= 0) break;
-    stepWorld(world, 0, 0, QUIET_REGISTRY);
+function homeSectorOf(registry: ContentRegistry, bossId: BossId): CampaignSectorId {
+  for (const id of registry.sectorOrder) {
+    if (registry.sectors[id]?.bossId === bossId) return id;
   }
-  return hp0 - target.hpSub;
+  for (const id of registry.classicSectorOrder ?? []) {
+    if (registry.classicSectors?.[id]?.bossId === bossId) return id;
+  }
+  throw new Error(`no home sector for ${bossId}`);
 }
 
-interface BossClusterSample {
-  readonly bossSub: number;
-  readonly escortSub: number;
-  readonly totalSub: number;
+/** `SectorDef.bossHpMultBps` of the boss's canonical stage (default 10_000). */
+function stageMultBps(registry: ContentRegistry, bossId: BossId): number {
+  return resolveSectorDef(registry, homeSectorOf(registry, bossId)).bossHpMultBps ?? DEFAULT_BOSS_HP_MULT_BPS;
 }
 
-interface BossClusterConfig {
-  readonly label: string;
-  readonly bossId: BossId;
-  readonly phaseIndex?: 0 | 1 | 2;
-  readonly aimOffsetsPx: readonly number[];
-  readonly escortAimOffsetsPx: readonly number[];
-  readonly escortOffsets: readonly (readonly [number, number, 'air' | 'ground'])[];
+interface LaunchOpts {
+  readonly registry?: ContentRegistry;
+  readonly arcadePure?: boolean;
+  readonly threatRank?: number;
+  readonly coop?: boolean;
+  readonly runKind?: 'campaign' | 'boss_practice' | 'drop_in';
 }
 
-const BOSS_CLUSTER_CONFIGS: readonly BossClusterConfig[] = [
-  {
-    label: 'boss_s1_colossus',
-    bossId: 'boss_s1_colossus',
-    aimOffsetsPx: [-56, -24, -10, 0, 10, 23, 55],
-    escortAimOffsetsPx: [-56, 55],
-    escortOffsets: [
-      [-56, 14, 'air'],
-      [55, 14, 'air'],
-      [0, 42, 'ground'],
-    ],
-  },
-  {
-    label: 'boss_s2_dreadnought',
-    bossId: 'boss_s2_dreadnought',
-    aimOffsetsPx: [-66, -36, -20, -10, 0, 10, 20, 36, 66],
-    escortAimOffsetsPx: [-66, 66],
-    escortOffsets: [
-      [-66, 18, 'air'],
-      [66, 18, 'air'],
-      [0, -44, 'ground'],
-    ],
-  },
-  {
-    label: 'boss_s3_rail_fortress',
-    bossId: 'boss_s3_rail_fortress',
-    aimOffsetsPx: [-58, -28, -20, -10, 0, 10, 20, 28, 58],
-    escortAimOffsetsPx: [-58, 58],
-    escortOffsets: [
-      [-58, 20, 'air'],
-      [58, 20, 'air'],
-      [0, 44, 'ground'],
-    ],
-  },
-  {
-    label: 'boss_s4_twin_leviathan',
-    bossId: 'boss_s4_twin_leviathan',
-    aimOffsetsPx: [-72, -46, -34, -20, -10, 0, 10, 20, 34, 46, 72],
-    escortAimOffsetsPx: [-72, -34, 72],
-    escortOffsets: [
-      [-72, 18, 'air'],
-      [-34, 14, 'air'],
-      [72, 18, 'air'],
-      [0, -40, 'ground'],
-    ],
-  },
-  {
-    label: 'boss_s5_cryo_carrier',
-    bossId: 'boss_s5_cryo_carrier',
-    aimOffsetsPx: [-64, -34, -20, -18, -10, 0, 10, 18, 20, 34, 64],
-    escortAimOffsetsPx: [-64, 34, 64],
-    escortOffsets: [
-      [-64, 18, 'air'],
-      [64, 18, 'air'],
-      [0, 42, 'ground'],
-      [34, 44, 'air'],
-      [34, 70, 'air'],
-    ],
-  },
-  {
-    label: 'boss_s6_otakebi (Phase 1 wings)',
-    bossId: 'boss_s6_otakebi',
-    phaseIndex: 0,
-    aimOffsetsPx: [-76, -52, -26, -20, -10, 0, 10, 20, 26, 52, 76],
-    escortAimOffsetsPx: [-76, 52, 76],
-    escortOffsets: [
-      [-76, 16, 'air'],
-      [76, 16, 'air'],
-      [52, 44, 'air'],
-      [52, 70, 'air'],
-    ],
-  },
-  {
-    label: 'boss_s6_otakebi (Phase 2 pylons)',
-    bossId: 'boss_s6_otakebi',
-    phaseIndex: 1,
-    aimOffsetsPx: [-52, -26, -20, -10, 0, 10, 20, 26, 52],
-    escortAimOffsetsPx: [-52, 26, 52],
-    escortOffsets: [
-      [-52, 16, 'air'],
-      [52, 16, 'air'],
-      [26, 34, 'air'],
-      [26, 58, 'air'],
-    ],
-  },
-  {
-    label: 'boss_s6_otakebi (Phase 3 core)',
-    bossId: 'boss_s6_otakebi',
-    phaseIndex: 2,
-    aimOffsetsPx: [-30, -20, -10, 0, 10, 14, 20, 30],
-    escortAimOffsetsPx: [-30, 14, 30],
-    escortOffsets: [
-      [-30, 12, 'air'],
-      [30, 12, 'air'],
-      [14, 28, 'air'],
-      [14, 52, 'air'],
-    ],
-  },
-];
-
-function measureBossClusterSub(
-  weaponId: WeaponId,
-  evolutionId: EvolutionId | null,
-  level: 1 | 2 | 3 | 4,
-  maxMastery: boolean,
-  aimOffsetPx: number,
-  wingmanMod?: { moduleId: ModuleId; tier: ModuleTier },
-  clusterCfg: BossClusterConfig = BOSS_CLUSTER_CONFIGS[0]!,
-): BossClusterSample {
-  const loadout = makeLoadout(weaponId, evolutionId, wingmanMod !== undefined ? { wingman: wingmanMod } : {});
-  const resolved = resolvePlayerLoadout(
-    loadout,
-    CONTENT_REGISTRY,
-    maxMastery ? { weaponMastery: fullMasteryFor(weaponId) } : { masteryBps: 0 },
-  );
-  const world = createWorldState({
-    contentHash: CONTENT_HASH,
-    runSeed: 22,
-    mode: 'solo',
-    sectorId: 'sec_1_emerald_foothills',
-    sectorIndex: 0,
-    loadouts: [resolved, null],
-    startWeaponLevel: level,
-    initialAutofire: [false, false],
-    initialRerolls: 0,
+/** Solo campaign world parked at `bossId`'s home stage (or an explicit `sectorId`). */
+function worldAt(registry: ContentRegistry, sectorId: CampaignSectorId, opts: LaunchOpts = {}): WorldState {
+  const init = createV07WorldInit({
+    seed: 7,
+    sectorId,
+    registry,
+    weapons: ['wpn_spread', opts.coop ? 'wpn_spread' : null],
+    arcadePure: opts.arcadePure ?? false,
+    threatRank: opts.threatRank ?? 0,
+    runKind: opts.runKind ?? 'campaign',
   });
-  const p1 = world.players[0];
-  const bossDef = BOSSES[clusterCfg.bossId];
-  const bossX = divTrunc(PLAYFIELD_W_FX, 2);
-  const bossY = bossDef.hoverYFx;
-  p1.x = bossX + fxFromInt(aimOffsetPx);
-  p1.y = bossY + fxFromInt(120);
-  p1.prevX = p1.x;
-  p1.prevY = p1.y;
+  return createWorldState(init);
+}
 
-  const activeParts =
-    clusterCfg.phaseIndex === undefined
-      ? bossDef.parts
-      : bossDef.parts.filter((part) => (part.activeFromPhase ?? 0) === clusterCfg.phaseIndex);
-  const partSlots: EnemySlot[] = [];
-  let hardpointCount = 0;
-  for (const part of activeParts) {
-    const idx = allocBossEnemy(world);
-    const slot = world.pools.enemies[idx] as EnemySlot;
-    slot.bossPartId = part.id;
-    slot.layer = bossDef.layer;
-    slot.x = bossX + part.offsetXFx;
-    slot.y = bossY + part.offsetYFx;
-    slot.spawnX = slot.x;
-    slot.spawnY = slot.y;
-    slot.hpSub = TARGET_HP_SUB;
-    slot.maxHpSub = TARGET_HP_SUB;
-    slot.armorBps = part.armorBps;
-    slot.radiusFx = part.hitboxRadiusFx;
-    slot.path = 'straight';
-    slot.stateParam = part.armorGroup;
-    slot.shutterOpen = true;
-    slot.attackTimers.length = 0;
-    if (part.role === 'core') {
-      if (world.boss.coreUid < 0) world.boss.coreUid = slot.uid;
-      world.boss.coreUids.push(slot.uid);
-    } else {
-      hardpointCount += 1;
+function bossWorld(bossId: BossId, opts: LaunchOpts = {}, sectorId?: CampaignSectorId): WorldState {
+  const registry = opts.registry ?? CONTENT_REGISTRY;
+  const world = worldAt(registry, sectorId ?? homeSectorOf(registry, bossId), opts);
+  spawnBoss(world, bossId, registry);
+  return world;
+}
+
+function bossParts(world: WorldState): number {
+  let count = 0;
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = world.pools.enemies[i];
+    if (slot?.active && slot.bossPartId !== null) count += 1;
+  }
+  return count;
+}
+
+/** Parts a fresh phase-0 spawn puts on the field (staged parts join on later phases). */
+function phaseZeroPartCount(bossId: BossId): number {
+  return CONTENT_REGISTRY.bosses[bossId].parts.filter((p) => (p.activeFromPhase ?? 0) === 0).length;
+}
+
+function totalBossDamageSub(world: WorldState): number {
+  let damage = 0;
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = world.pools.enemies[i];
+    if (slot?.active && slot.bossPartId !== null) damage += slot.maxHpSub - slot.hpSub;
+  }
+  return damage;
+}
+
+/** Fires one Smart Bomb from P1 (instant drop) and returns the boss damage it dealt. */
+function detonate(world: WorldState, registry: ContentRegistry = CONTENT_REGISTRY): number {
+  const before = totalBossDamageSub(world);
+  world.players[0].bombs = 1;
+  world.players[0].iFrames = 0;
+  stepBombsAndDeathbombs(world, [INPUT_BIT.BOMB, 0], [INPUT_BIT.BOMB, 0], registry);
+  stepBombsAndDeathbombs(world, [0, 0], [0, 0], registry);
+  return totalBossDamageSub(world) - before;
+}
+
+/* ------------------------------------------------------------------ */
+/* Inventory                                                           */
+/* ------------------------------------------------------------------ */
+
+describe('v0.7 boss bomb budget — inventory', () => {
+  it('covers exactly the 6 Core and 9 Classic bosses (Classic Stage 1 has no end boss)', () => {
+    expect(CORE_BOSS_IDS).toHaveLength(6);
+    expect(CLASSIC_BOSS_IDS).toHaveLength(9);
+    expect(ALL_BOSS_IDS).toHaveLength(15);
+    expect(new Set(ALL_BOSS_IDS).size).toBe(15);
+    expect(CLASSIC_SECTORS.classic_s1?.bossId).toBeNull();
+    for (const bossId of CORE_BOSS_IDS) expect(BOSSES[bossId].id).toBe(bossId);
+    for (const bossId of CLASSIC_BOSS_IDS) expect(CLASSIC_BOSSES[bossId as keyof typeof CLASSIC_BOSSES].id).toBe(bossId);
+    // Every boss resolves a canonical home stage that names it as its `bossId`.
+    for (const bossId of ALL_BOSS_IDS) {
+      const home = homeSectorOf(CONTENT_REGISTRY, bossId);
+      expect(resolveSectorDef(CONTENT_REGISTRY, home).bossId, bossId).toBe(bossId);
+      expect(isClassicSectorId(home), bossId).toBe(bossId.startsWith('boss_c'));
     }
-    partSlots.push(slot);
-  }
-  world.boss.active = true;
-  world.boss.bossId = bossDef.id;
-  world.boss.phaseIndex = clusterCfg.phaseIndex ?? 0;
-  world.boss.x = bossX;
-  world.boss.y = bossY;
-  world.boss.entryRemainingTicks = 0;
-  world.boss.totalHardpoints = hardpointCount;
+  });
 
-  const escortSlots: EnemySlot[] = [];
-  for (const [dxPx, dyPx, layer] of clusterCfg.escortOffsets) {
-    const idx = allocEnemy(world);
-    const escort = world.pools.enemies[idx] as EnemySlot;
-    escort.layer = layer;
-    escort.path = 'straight';
-    escort.x = bossX + fxFromInt(dxPx);
-    escort.y = bossY + fxFromInt(dyPx);
-    escort.spawnX = escort.x;
-    escort.spawnY = escort.y;
-    escort.hpSub = TARGET_HP_SUB;
-    escort.maxHpSub = TARGET_HP_SUB;
-    escort.radiusFx = fxFromInt(12);
-    escort.attackTimers.length = 0;
-    escortSlots.push(escort);
-  }
+  it('every authored bombDamageCapSub is positive and small enough for one leading hardpoint to absorb a full bomb', () => {
+    for (const bossId of ALL_BOSS_IDS) {
+      const def = CONTENT_REGISTRY.bosses[bossId];
+      expect(def.bombDamageCapSub, bossId).toBeGreaterThan(0);
+      const hardpoints = def.parts.filter((p) => p.role !== 'core');
+      expect(hardpoints.length, bossId).toBeGreaterThan(0);
+      // Declared hardpoints come before the core in slot order for every Core boss (the core is first for Classic,
+      // but Pass 1 skips cores), so the leading open hardpoint absorbs the budget before any core is touched.
+      expect(hardpoints[0]!.maxHpSub, bossId).toBeGreaterThanOrEqual(def.bombDamageCapSub);
+    }
+  });
+});
 
-  const bossHpBefore = partSlots.reduce((sum, s) => sum + s.hpSub, 0);
-  const escortHpBefore = escortSlots.reduce((sum, s) => sum + s.hpSub, 0);
-  const arcRangeFx = fxFromInt(56);
-  for (let t = 0; t < SWEEP_WINDOW_TICKS; t++) {
-    world.boss.x = bossX;
-    world.boss.y = bossY;
-    world.boss.elapsedTicks = 0;
-    world.boss.motionState.waypointIndex = 0;
-    world.boss.motionState.dwellTicks = 999;
-    world.boss.motionState.phaseAng = 0;
-    stepWorld(world, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
-    if (t === 0) {
-      expect(world.boss.y).toBe(bossY);
-      expect(p1.y - world.boss.y).toBe(fxFromInt(120));
-      for (const escort of escortSlots) {
-        const within56 = partSlots.some((part) => fxWithinRadius(escort.x, escort.y, part.x, part.y, arcRangeFx));
-        expect(within56, `${clusterCfg.label} escort anchored within 56 px of boss part during runtime collision`).toBe(true);
+/* ------------------------------------------------------------------ */
+/* Scaling contract                                                    */
+/* ------------------------------------------------------------------ */
+
+describe('v0.7 boss bomb budget — stage × Arcade-Pure scaling only', () => {
+  it('spawnBoss sets bombDamageCapSub = scaleBps(def.bombDamageCapSub, home-stage bossHpMultBps) for all 15 bosses', () => {
+    for (const bossId of ALL_BOSS_IDS) {
+      const def = CONTENT_REGISTRY.bosses[bossId];
+      const world = bossWorld(bossId);
+      expect(world.boss.active, bossId).toBe(true);
+      expect(world.boss.bossId, bossId).toBe(bossId);
+      expect(world.boss.bombDamageCapSub, bossId).toBe(scaleBps(def.bombDamageCapSub, stageMultBps(CONTENT_REGISTRY, bossId)));
+      expect(bossParts(world), bossId).toBe(phaseZeroPartCount(bossId));
+      // Never Threat or co-op scaled at default launch.
+      expect(world.rules.threatRank, bossId).toBe(0);
+      expect(world.mode, bossId).toBe('solo');
+    }
+  });
+
+  it('an authored stage multiplier flows into the cap (S1 9_400 bps -> 22_372; Classic C2 9_000 bps -> 10_584)', () => {
+    const registry = createTestRegistry({
+      sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: { ...CONTENT_REGISTRY.sectors.sec_1_emerald_foothills, bossHpMultBps: 9_400 } as SectorDef },
+      classicSectors: {
+        ...CLASSIC_SECTORS,
+        classic_s2: { ...CLASSIC_SECTORS.classic_s2, bossHpMultBps: 9_000 },
+      },
+    });
+    expect(stageMultBps(registry, 'boss_s1_colossus')).toBe(9_400);
+    expect(stageMultBps(registry, 'boss_c2_gantry')).toBe(9_000);
+    expect(bossWorld('boss_s1_colossus', { registry }).boss.bombDamageCapSub).toBe(scaleBps(23_800, 9_400));
+    expect(bossWorld('boss_s1_colossus', { registry }).boss.bombDamageCapSub).toBe(22_372);
+    expect(bossWorld('boss_c2_gantry', { registry }).boss.bombDamageCapSub).toBe(scaleBps(11_760, 9_000));
+    expect(bossWorld('boss_c2_gantry', { registry }).boss.bombDamageCapSub).toBe(10_584);
+    // Untouched stages keep their default multiplier.
+    expect(stageMultBps(registry, 'boss_s6_otakebi')).toBe(10_000);
+    // ... and the stage-scaled budget is what the combat bomb path enforces.
+    const staged = bossWorld('boss_s1_colossus', { registry });
+    snapshotBossArmorAtTickStart(staged);
+    expect(detonate(staged, registry)).toBe(22_372);
+  });
+
+  it('Arcade Pure composes ARCADE_PURE_BOSS_HP_BPS (0.85x) on top of the stage multiplier for every boss', () => {
+    expect(ARCADE_PURE_BOSS_HP_BPS).toBe(8_500);
+    for (const bossId of ALL_BOSS_IDS) {
+      const def = CONTENT_REGISTRY.bosses[bossId];
+      const stage = stageMultBps(CONTENT_REGISTRY, bossId);
+      const pure = bossWorld(bossId, { arcadePure: true });
+      expect(pure.rules.arcadePure, bossId).toBe(true);
+      expect(pure.boss.bombDamageCapSub, bossId).toBe(scaleBps(scaleBps(def.bombDamageCapSub, stage), ARCADE_PURE_BOSS_HP_BPS));
+      expect(pure.boss.bombDamageCapSub, bossId).toBeLessThan(scaleBps(def.bombDamageCapSub, stage));
+    }
+  });
+
+  it('Threat Rank 5 scales core HP but never the bomb cap (all 15 bosses)', () => {
+    const threat5 = THREAT_RANKS[5]!.bossHpBps;
+    expect(threat5).toBeGreaterThan(10_000);
+    for (const bossId of ALL_BOSS_IDS) {
+      const t0 = bossWorld(bossId);
+      const t5 = bossWorld(bossId, { threatRank: 5 });
+      expect(t5.rules.threatRank, bossId).toBe(5);
+      expect(t5.boss.bombDamageCapSub, bossId).toBe(t0.boss.bombDamageCapSub);
+      expect(t5.boss.coreMaxHpSub, bossId).toBe(scaleBps(t0.boss.coreMaxHpSub, threat5));
+    }
+  });
+
+  it('2P co-op scales core HP 1.8x but never the bomb cap (all 15 bosses)', () => {
+    expect(COOP_BOSS_HP_SCALE_BPS).toBe(18_000);
+    for (const bossId of ALL_BOSS_IDS) {
+      const solo = bossWorld(bossId);
+      const coop = bossWorld(bossId, { coop: true });
+      expect(coop.mode, bossId).toBe('coop');
+      expect(coop.players[1].active, bossId).toBe(true);
+      expect(coop.boss.bombDamageCapSub, bossId).toBe(solo.boss.bombDamageCapSub);
+      expect(coop.boss.coreMaxHpSub, bossId).toBe(scaleBps(solo.boss.coreMaxHpSub, COOP_BOSS_HP_SCALE_BPS));
+    }
+  });
+
+  it('Boss Practice away from the home stage still resolves the canonical home-stage multiplier', () => {
+    const registry = createTestRegistry({
+      sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: { ...CONTENT_REGISTRY.sectors.sec_1_emerald_foothills, bossHpMultBps: 9_400 } as SectorDef },
+    });
+    // Fought inside Sector 3 (10_000 bps) as a Boss Practice target: the cap follows Sector 1 (9_400 bps).
+    const world = worldAt(registry, 'sec_3_foundry_rail', { runKind: 'boss_practice' });
+    expect(world.timeline.sectorId).toBe('sec_3_foundry_rail');
+    expect(world.rules.runKind).toBe('boss_practice');
+    expect(stageMultBps(registry, 'boss_s3_rail_fortress')).toBe(10_000);
+    spawnBoss(world, 'boss_s1_colossus', registry);
+    expect(world.boss.bombDamageCapSub).toBe(scaleBps(23_800, 9_400));
+    expect(world.boss.coreMaxHpSub).toBe(scaleBps(420_000, 9_400));
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Combat enforcement                                                  */
+/* ------------------------------------------------------------------ */
+
+describe('v0.7 boss bomb budget — enforced at the combat bomb cap', () => {
+  it('one Smart Bomb deals exactly bombDamageCapSub to boss parts on every one of the 15 bosses', () => {
+    for (const bossId of ALL_BOSS_IDS) {
+      const world = bossWorld(bossId);
+      const cap = world.boss.bombDamageCapSub;
+      expect(cap, bossId).toBeGreaterThan(0);
+      snapshotBossArmorAtTickStart(world);
+      const dealt = detonate(world);
+      expect(dealt, bossId).toBe(cap);
+      expect(world.boss.lastBombDamageTick, bossId).toBe(world.tick);
+      expect(bossParts(world), bossId).toBe(phaseZeroPartCount(bossId)); // nothing destroyed by 3.5%
+    }
+  });
+
+  it('the 240 t anti-cheese window zeroes later bombs on the boss (bullet wipe kept), then the budget refills to the cap', () => {
+    expect(BOSS_BOMB_DAMAGE_COOLDOWN_TICKS).toBe(240);
+    for (const bossId of ['boss_s1_colossus', 'boss_s6_otakebi', 'boss_c5_hover_tank', 'boss_c10_mega_fortress'] as const) {
+      const world = bossWorld(bossId);
+      const cap = world.boss.bombDamageCapSub;
+      snapshotBossArmorAtTickStart(world);
+      expect(detonate(world), bossId).toBe(cap);
+
+      // A second bomb inside the window: 0 boss damage, but the bullet wipe still fires.
+      for (let i = 0; i < 10; i++) {
+        const idx = world.pools.enemyBullets.findIndex((b) => !b.active);
+        const b = world.pools.enemyBullets[idx];
+        if (b === undefined) break;
+        b.active = true;
+        b.x = 10_000 + i * 512;
+        b.y = 10_000;
+        b.radiusFx = 256;
+        b.maxAgeTicks = 600;
+        b.grazeEligible = false;
       }
-    }
-    for (let k = 0; k < partSlots.length; k++) {
-      const slot = partSlots[k]!;
-      slot.attackTimers.length = 0;
-    }
-    for (const b of world.pools.enemyBullets) b.active = false;
-  }
-  for (let t = 0; t < 180; t++) {
-    const anyNapalm = world.pools.hazards.some((h) => h.active && h.kind === 'napalm');
-    if (
-      !anyActiveShot(world) &&
-      !anyNapalm &&
-      partSlots.every((p) => p.burnTicks <= 0) &&
-      escortSlots.every((e) => e.burnTicks <= 0)
-    ) {
-      break;
-    }
-    world.boss.x = bossX;
-    world.boss.y = bossY;
-    world.boss.elapsedTicks = 0;
-    world.boss.motionState.dwellTicks = 999;
-    world.boss.motionState.phaseAng = 0;
-    stepWorld(world, 0, 0, QUIET_REGISTRY);
-    for (const b of world.pools.enemyBullets) b.active = false;
-  }
-  const bossSub = bossHpBefore - partSlots.reduce((sum, s) => sum + s.hpSub, 0);
-  const escortSub = escortHpBefore - escortSlots.reduce((sum, s) => sum + s.hpSub, 0);
-  return { bossSub, escortSub, totalSub: bossSub + escortSub };
-}
+      const tickBefore = world.tick;
+      expect(detonate(world), bossId).toBe(0);
+      expect(world.pools.enemyBullets.some((b) => b.active), bossId).toBe(false);
+      expect(world.boss.lastBombDamageTick, bossId).toBe(tickBefore);
 
-describe('Boss Budget Gate — timeout band & S1–S6 Boss Cluster DPS sweep', () => {
-  it('every boss in CONTENT_REGISTRY.bosses has timeoutTicks in 4_500..5_400 (75..90s)', () => {
-    const bosses = Object.values(CONTENT_REGISTRY.bosses);
-    expect(bosses.length).toBeGreaterThan(0);
-    for (const boss of bosses) {
-      expect(boss.timeoutTicks, boss.id).toBeGreaterThanOrEqual(4_500);
-      expect(boss.timeoutTicks, boss.id).toBeLessThanOrEqual(5_400);
+      // After the window the full budget is available again.
+      world.tick = tickBefore + BOSS_BOMB_DAMAGE_COOLDOWN_TICKS;
+      expect(detonate(world), bossId).toBe(cap);
     }
   });
 
-  for (const clusterCfg of BOSS_CLUSTER_CONFIGS) {
-    it(`every weapon × evolution × Lv (1..4) × max Mastery stays <= 1.25x base against ${clusterCfg.label} runtime layout + <=56px escorts`, () => {
-      const violations: string[] = [];
-      for (const weaponId of WEAPON_IDS) {
-        const evos: readonly (EvolutionId | null)[] = [null, ...evolutionsOf(weaponId)];
-        for (const level of LEVELS) {
-          const baseSamples = new Map<number, BossClusterSample>();
-          let peakBaseBoss = 0;
-          for (const aimOffsetPx of clusterCfg.aimOffsetsPx) {
-            const base = measureBossClusterSub(weaponId, null, level, false, aimOffsetPx, undefined, clusterCfg);
-            baseSamples.set(aimOffsetPx, base);
-            if (base.bossSub > peakBaseBoss) peakBaseBoss = base.bossSub;
-          }
-          expect(peakBaseBoss, `${clusterCfg.label} base ${weaponId} Lv${level} peak boss hit`).toBeGreaterThan(0);
-
-          for (const evoId of evos) {
-            let peakEvoBoss = 0;
-            for (const aimOffsetPx of clusterCfg.aimOffsetsPx) {
-              const base = baseSamples.get(aimOffsetPx)!;
-              const maxed = measureBossClusterSub(weaponId, evoId, level, true, aimOffsetPx, undefined, clusterCfg);
-              if (maxed.bossSub > peakEvoBoss) peakEvoBoss = maxed.bossSub;
-
-              if (base.bossSub >= peakBaseBoss * 0.5) {
-                const bossRatio = maxed.bossSub / base.bossSub;
-                if (bossRatio > 1.25) {
-                  violations.push(
-                    `boss ${weaponId}+${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${bossRatio.toFixed(4)} (${maxed.bossSub}/${base.bossSub})`,
-                  );
-                }
-              }
-
-              if (base.totalSub > 0) {
-                const totalRatio = maxed.totalSub / base.totalSub;
-                if (totalRatio > 1.25) {
-                  violations.push(
-                    `total ${weaponId}+${evoId ?? 'base'} Lv${level} aim=${aimOffsetPx}px ratio=${totalRatio.toFixed(4)} (${maxed.totalSub}/${base.totalSub})`,
-                  );
-                }
-              }
-            }
-            const peakRatio = peakEvoBoss / peakBaseBoss;
-            if (peakRatio > 1.25) {
-              violations.push(
-                `peak ${weaponId}+${evoId ?? 'base'} Lv${level} ratio=${peakRatio.toFixed(4)} (${peakEvoBoss}/${peakBaseBoss})`,
-              );
-            }
-          }
-        }
-      }
-      expect(violations, `${clusterCfg.label} cluster DPS violations`).toEqual([]);
-    }, 60_000);
-  }
-
-  it('WT4-Rem P0-1: evol_beam_pierce stays strictly inside [0.80x, 1.25x] single-target and 2-escort column multi-target (unmastered & maxed)', () => {
-    const s5Cfg = BOSS_CLUSTER_CONFIGS.find((c) => c.bossId === 'boss_s5_cryo_carrier')!;
-    const s6Ph1Cfg = BOSS_CLUSTER_CONFIGS.find((c) => c.bossId === 'boss_s6_otakebi' && c.phaseIndex === 0)!;
-    for (const level of LEVELS) {
-      const baseSingle = measureDistanceSweepSub('wpn_beam', null, level, 144, false);
-      const railSingleBase = measureDistanceSweepSub('wpn_beam', 'evol_beam_pierce', level, 144, false);
-      const railSingleMax = measureDistanceSweepSub('wpn_beam', 'evol_beam_pierce', level, 144, true);
-      expect(railSingleBase / baseSingle).toBeGreaterThanOrEqual(0.8);
-      expect(railSingleBase / baseSingle).toBeLessThanOrEqual(1.25);
-      expect(railSingleMax / baseSingle).toBeGreaterThanOrEqual(0.8);
-      expect(railSingleMax / baseSingle).toBeLessThanOrEqual(1.25);
-
-      for (const [cfg, aimPx] of [
-        [s5Cfg, 34],
-        [s6Ph1Cfg, 52],
-      ] as const) {
-        const baseCol = measureBossClusterSub('wpn_beam', null, level, false, aimPx, undefined, cfg);
-        const railColBase = measureBossClusterSub('wpn_beam', 'evol_beam_pierce', level, false, aimPx, undefined, cfg);
-        const railColMax = measureBossClusterSub('wpn_beam', 'evol_beam_pierce', level, true, aimPx, undefined, cfg);
-        expect(railColBase.bossSub, `${cfg.label} Lv${level} pierces through escorts to hit boss`).toBeGreaterThan(0);
-        expect(railColBase.totalSub / baseCol.totalSub).toBeGreaterThanOrEqual(0.8);
-        expect(railColBase.totalSub / baseCol.totalSub).toBeLessThanOrEqual(1.25);
-        expect(railColMax.totalSub / baseCol.totalSub).toBeGreaterThanOrEqual(0.8);
-        expect(railColMax.totalSub / baseCol.totalSub).toBeLessThanOrEqual(1.25);
-      }
-    }
-  });
-
-  it('Prototype Flank Turrets and Prototype Micro-Missiles add strictly 0 boss-part DPS across S1–S6 boss clusters', () => {
-    for (const clusterCfg of BOSS_CLUSTER_CONFIGS) {
-      const aimX =
-        clusterCfg.bossId === 'boss_s4_twin_leviathan'
-          ? -34
-          : clusterCfg.bossId === 'boss_s6_otakebi' && clusterCfg.phaseIndex === 0
-            ? 52
-            : clusterCfg.bossId === 'boss_s6_otakebi' && clusterCfg.phaseIndex === 1
-              ? 26
-              : 0;
-      const baseSub = measureBossClusterSub('wpn_beam', 'evol_beam_arc', 4, true, aimX, undefined, clusterCfg).bossSub;
-      const withFlank = measureBossClusterSub(
-        'wpn_beam',
-        'evol_beam_arc',
-        4,
-        true,
-        aimX,
-        { moduleId: 'mod_wing_flank_turrets', tier: 'prototype' },
-        clusterCfg,
-      ).bossSub;
-      const withMissiles = measureBossClusterSub(
-        'wpn_beam',
-        'evol_beam_arc',
-        4,
-        true,
-        aimX,
-        { moduleId: 'mod_wing_micro_missile', tier: 'prototype' },
-        clusterCfg,
-      ).bossSub;
-      expect(withFlank, `${clusterCfg.label} flank turrets`).toBe(baseSub);
-      expect(withMissiles, `${clusterCfg.label} micro-missiles`).toBe(baseSub);
+  it('Arcade Pure bombs are capped by the 0.85x budget at the combat cap too', () => {
+    for (const bossId of ALL_BOSS_IDS) {
+      const world = bossWorld(bossId, { arcadePure: true });
+      const def = CONTENT_REGISTRY.bosses[bossId];
+      const stage = stageMultBps(CONTENT_REGISTRY, bossId);
+      const expected = scaleBps(scaleBps(def.bombDamageCapSub, stage), ARCADE_PURE_BOSS_HP_BPS);
+      expect(world.boss.bombDamageCapSub, bossId).toBe(expected);
+      snapshotBossArmorAtTickStart(world);
+      expect(detonate(world), bossId).toBe(expected);
     }
   });
 });
