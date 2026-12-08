@@ -1,0 +1,198 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/stages/classic_s9.mjs (coded height-field painter + PixelLab v2 + clean)",
+ "image": "landmarks.png",
+ "note": "Decorative Classic Stage 9 set-pieces (task k9), top-left anchored, hard cast shadow baked lower-right. shadowTint snow: #0b4378 @ 178, which lands on the stage shadow tone S0 over snow; water: #03101a @ 170. Not destructible; no guns, no hazard markings. Map anchors v8_landmark_s9_<type> resolve to v8p_lm_s9_<type> (runtime wiring is a separate task).",
+ "sprites": [
+  {
+   "id": "v8p_lm_s9_silo_a",
+   "x": 2,
+   "y": 2,
+   "w": 56,
+   "h": 50,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s9",
+    "silo_a"
+   ],
+   "shadowTint": "snow",
+   "rawSource": "coded",
+   "colors": 15
+  },
+  {
+   "id": "v8p_lm_s9_silo_b",
+   "x": 60,
+   "y": 2,
+   "w": 74,
+   "h": 43,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s9",
+    "silo_b"
+   ],
+   "shadowTint": "snow",
+   "rawSource": "coded",
+   "colors": 15
+  },
+  {
+   "id": "v8p_lm_s9_pump_station",
+   "x": 136,
+   "y": 2,
+   "w": 72,
+   "h": 41,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s9",
+    "pump_station"
+   ],
+   "shadowTint": "snow",
+   "rawSource": "coded",
+   "colors": 16
+  },
+  {
+   "id": "v8p_lm_s9_derrick",
+   "x": 2,
+   "y": 54,
+   "w": 64,
+   "h": 64,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s9",
+    "derrick"
+   ],
+   "shadowTint": "snow",
+   "rawSource": "coded",
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_s9_mast",
+   "x": 68,
+   "y": 54,
+   "w": 57,
+   "h": 53,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s9",
+    "mast"
+   ],
+   "shadowTint": "snow",
+   "rawSource": "coded",
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_s9_supply_huts",
+   "x": 127,
+   "y": 54,
+   "w": 54,
+   "h": 38,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s9",
+    "supply_huts"
+   ],
+   "shadowTint": "snow",
+   "rawSource": "coded (PixelLab k9_lm_huts_pixen_* rejected: oblique view, unreadable)",
+   "colors": 15
+  },
+  {
+   "id": "v8p_lm_s9_snowcat_wreck",
+   "x": 183,
+   "y": 54,
+   "w": 39,
+   "h": 35,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s9",
+    "snowcat_wreck"
+   ],
+   "shadowTint": "snow",
+   "rawSource": "coded",
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_s9_icebreaker",
+   "x": 2,
+   "y": 120,
+   "w": 31,
+   "h": 82,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s9",
+    "icebreaker"
+   ],
+   "shadowTint": "water",
+   "rawSource": "k9_lm_icebreaker/raw_2.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s9_nunatak",
+   "x": 35,
+   "y": 120,
+   "w": 69,
+   "h": 60,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s9",
+    "nunatak"
+   ],
+   "shadowTint": "snow",
+   "rawSource": "k9_lm_nunatak/raw_9.png",
+   "colors": 9
+  }
+ ],
+ "imageSha256": "2f782bd12032e0f806a4a6cd3fe31685da1573bf1aa0b570880dd40e5323bf51"
+}
