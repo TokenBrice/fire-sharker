@@ -57,6 +57,11 @@ import {
 } from './livingWorld';
 import { coreSpritePixelScale, coreSpriteSize, type RawBakedSprite, type SpriteId } from './sprites/proceduralBakery';
 import {
+  V8_CRATER_IDS,
+  V8_DEBRIS_CAP_IDS,
+  V8_DEBRIS_GIRDER_IDS,
+  V8_DEBRIS_PLATE_IDS,
+  V8_DEBRIS_SHARD_IDS,
   V8_EXP_LG_IDS,
   V8_EXP_MD_IDS,
   V8_EXP_SM_IDS,
@@ -71,6 +76,17 @@ import {
   V8_FLAMER_MUZZLE_T3_IDS,
   V8_FLAMER_THIN_IDS,
   V8_FLAMER_WIDE_IDS,
+  V8_HIT_FLASH_IDS,
+  V8_SPREAD_CENTER_IDS,
+  V8_SPREAD_CRESCENT_HI_IDS,
+  V8_SPREAD_CRESCENT_LO_IDS,
+  V8_SPREAD_FLAK_IDS,
+  V8_SPREAD_HOT_IDS,
+  V8_SPREAD_MUZZLE_T1_IDS,
+  V8_SPREAD_MUZZLE_T2_IDS,
+  V8_SPREAD_MUZZLE_T3_IDS,
+  V8_SPREAD_SIDE_IDS,
+  V8_WATER_SLICK_IDS,
 } from './sprites/bakery/v8Fx';
 import type { TerrainSurfaceSampler } from './terrain/types';
 import { isV8ArtEnabled } from './v8art';
@@ -465,6 +481,23 @@ export function playerShotSpriteId(
       return BEAM_IDS[tier];
     }
     case 'wpn_spread': {
+      if (v8Art) {
+        const p3 = (shot.uid + (shot.ageTicks >> 1)) % 3;
+        if (shot.isShrapnel) return V8_SPREAD_FLAK_IDS[(shot.uid + (shot.ageTicks >> 1)) & 1]!;
+        if (shot.shotClass === 3) {
+          return tier >= 5 ? V8_SPREAD_CRESCENT_HI_IDS[p3]! : V8_SPREAD_CRESCENT_LO_IDS[p3]!;
+        }
+        if (shot.shotClass === 2) return V8_SPREAD_SIDE_IDS[tier][p3]!;
+        const isOverpressure =
+          (shot.hammerFlags & HAMMER_FLAG.SPREAD_OVERPRESSURE) !== 0 ||
+          pilotHasHammer(pilots, shot.pilot, 'wpn_spread', 'ham2_spread_overpressure');
+        if (shot.shotClass === 1) return isOverpressure ? V8_SPREAD_HOT_IDS[p3]! : V8_SPREAD_CENTER_IDS[tier][p3]!;
+        return shot.vx === 0
+          ? isOverpressure
+            ? V8_SPREAD_HOT_IDS[p3]!
+            : V8_SPREAD_CENTER_IDS[tier][p3]!
+          : V8_SPREAD_SIDE_IDS[tier][p3]!;
+      }
       if (shot.isShrapnel) return 'shot_spread_flak';
       if (shot.shotClass === 3) return tier >= 5 ? 'shot_spread_crescent_hi' : 'shot_spread_crescent_lo';
       if (shot.shotClass === 2) return SPREAD_SIDE_IDS[tier];
@@ -629,8 +662,8 @@ export function samplePlayerShots(
     }
     let sampleX = xFx / FX_SCALE;
     let sampleY = yFx / FX_SCALE;
-    // Under v0.8, freshly emitted angled flank Flamer segments shift slightly forward along their launch vector
-    // so they erupt cleanly from the wingtip ignition bulbs without back-projecting over the aircraft tail!
+    // Under v0.8, freshly emitted angled flank Flamer segments AND freshly spawned Spread bolts shift forward
+    // from the larger 36×32 plane's nose/gun barrels so newly fired bolts never overlap the red wings!
     if (v8Art && !isWingman && !isShrapnel && !s.isSuperCrown && s.weaponId === 'wpn_flamer' && s.vx !== 0 && s.ageTicks <= 2) {
       const spd = Math.hypot(s.vx, s.vy);
       if (spd > 1) {
@@ -638,6 +671,13 @@ export function samplePlayerShots(
         sampleX += (s.vx / spd) * push;
         sampleY += (s.vy / spd) * push;
         scaleY = Math.min(scaleY, 0.72);
+      }
+    } else if (v8Art && !isWingman && !isShrapnel && s.weaponId === 'wpn_spread' && s.ageTicks <= 1) {
+      const spd = Math.hypot(s.vx, s.vy);
+      if (spd > 1) {
+        const push = s.ageTicks === 0 ? 14 : 6;
+        sampleX += (s.vx / spd) * push;
+        sampleY += (s.vy / spd) * push;
       }
     }
     const sample = writeSample(
@@ -946,16 +986,25 @@ export function appendMuzzleSamples(
           : m.weaponLevel >= 3
             ? V8_FLAMER_MUZZLE_T2_IDS[f3]!
             : V8_FLAMER_MUZZLE_T1_IDS[f3]!;
+    } else if (v8Art && m.kind === 'spread') {
+      const f3 = ((vfx.vfxTick ?? m.ticks) >> 1) % 3;
+      muzzleId =
+        m.weaponLevel >= 5
+          ? V8_SPREAD_MUZZLE_T3_IDS[f3]!
+          : m.weaponLevel >= 3
+            ? V8_SPREAD_MUZZLE_T2_IDS[f3]!
+            : V8_SPREAD_MUZZLE_T1_IDS[f3]!;
     } else {
       muzzleId = muzzleSpriteFor(m.kind, m.weaponLevel);
     }
+    const noseDy = v8Art ? 15 : MUZZLE_NOSE_DY;
     writeSample(
       out,
       n,
       muzzleId,
       m.pilot,
       shipX,
-      shipY - MUZZLE_NOSE_DY,
+      shipY - noseDy,
       pipSwell,
       pipSwell,
       -Infinity,
@@ -1408,6 +1457,21 @@ export interface DecalFx {
   scrollAtSpawnPx: number;
   ageTicks: number;
   maxTicks: number;
+  /** Remaining burning-fire duration on fresh v0.8 craters/slicks (`0` = no active fire). */
+  burnTicks: number;
+  /** True for persistent water-kill oil slicks + floating debris (no ground crater fire smoke). */
+  isWater: boolean;
+}
+
+/** 10-tick sprite-based ground/heavy-kill shockwave ring (`v8_fx_shockwave_0..4`, 2 ticks/frame). */
+export interface ShockwaveFx {
+  active: boolean;
+  x: number;
+  y: number;
+  ageTicks: number;
+  maxTicks: number;
+  groundAnchored: boolean;
+  scrollAtSpawnPx: number;
 }
 
 /** L4 `fx_arc_bolt` jagged electric chain (`<= 6` active per pilot, `4t` TTL, drawn inside `playerFireRT`). */
@@ -1484,6 +1548,73 @@ export const LEVEL_FLASH_TICKS = 6;
 export const AOE_PULSE_RING_TICKS = 8;
 /** Hit sparks per weapon tier (Lv 1..6), capped at one burst per enemy per tick. */
 export const HIT_SPARKS_BY_TIER: readonly [number, number, number, number, number, number] = [1, 2, 2, 3, 4, 5];
+/** v0.8 directional streak sparks per hit (3–6 per hit across Lv 1..6). */
+export const V8_HIT_SPARKS_BY_TIER: readonly [number, number, number, number, number, number] = [3, 4, 4, 5, 5, 6];
+/** Duration of v0.8 heavy-kill ground shockwave sprite (5 frames × 2 ticks = 10 ticks). */
+export const V8_SHOCKWAVE_TICKS = 10;
+/** Default v0.8 burning duration (ticks) on fresh ground craters & wrecks (3–4.5 s @ 60 Hz). */
+export const V8_WRECK_BURN_TICKS = 270;
+
+/** Pick one of the 4 opaque v0.8 crater sizes (`12, 20, 28, 40` px) by explosion stage & husk presence. */
+export function resolveV8CraterId(stage: ExplosionStage, hasHusk: boolean, roll = 0.5): SpriteId {
+  if (stage === 'large') return V8_CRATER_IDS[3]; // 40 px
+  if (stage === 'medium') return hasHusk || roll >= 0.45 ? V8_CRATER_IDS[2] : V8_CRATER_IDS[1]; // 28 or 20 px
+  return hasHusk || roll >= 0.5 ? V8_CRATER_IDS[1] : V8_CRATER_IDS[0]; // 20 or 12 px
+}
+
+/** Pick persistent v0.8 water aftermath oil slick + floating debris size by explosion stage. */
+export function resolveV8WaterSlickId(stage: ExplosionStage): SpriteId {
+  if (stage === 'large') return V8_WATER_SLICK_IDS[2]; // 40 px
+  if (stage === 'medium') return V8_WATER_SLICK_IDS[1]; // 28 px
+  return V8_WATER_SLICK_IDS[0]; // 20 px
+}
+
+/**
+ * Pure damage-state classifier from sim HP snapshot:
+ *  - `0`: healthy (`>= 50%` HP or full/dead)
+ *  - `1`: damaged (`< 50%` HP -> smoke trail)
+ *  - `2`: critical (`< 25%` HP -> dense smoke + small flames)
+ */
+export function enemyDamageTier(hpSub: number, maxHpSub: number): 0 | 1 | 2 {
+  if (maxHpSub <= 0 || hpSub <= 0 || hpSub >= maxHpSub) return 0;
+  const ratio = hpSub / maxHpSub;
+  if (ratio < 0.25) return 2;
+  if (ratio < 0.5) return 1;
+  return 0;
+}
+
+/** Resolve one of 4 tumbling frames across the 4 v0.8 debris shard types (`plate`, `girder`, `shard`, `cap`). */
+export function v8DebrisSpriteId(kind: DebrisKind, ageTicks: number, slotSeed = 0): SpriteId {
+  const f = (((ageTicks >> 2) + slotSeed) & 3) as 0 | 1 | 2 | 3;
+  switch (kind) {
+    case 'girder':
+      return V8_DEBRIS_GIRDER_IDS[f];
+    case 'hull_shard':
+      return V8_DEBRIS_SHARD_IDS[f];
+    case 'turret_cap':
+      return V8_DEBRIS_CAP_IDS[f];
+    case 'armor_plate':
+    default:
+      return V8_DEBRIS_PLATE_IDS[f];
+  }
+}
+
+/**
+ * Compute burning-fire anchor offsets inside ANY wreck sprite's logical dimensions
+ * (works automatically for legacy husks AND every unit-pack wreck sprite).
+ */
+export function v8WreckFireOffsets(logicalW: number, logicalH: number): readonly (readonly [number, number])[] {
+  const span = Math.max(logicalW, logicalH);
+  if (span >= 30) {
+    const ox = Math.max(4, Math.round(logicalW * 0.18));
+    const oy = Math.max(2, Math.round(logicalH * 0.14));
+    return [
+      [-ox, -oy],
+      [ox, oy],
+    ];
+  }
+  return [[0, -Math.max(1, Math.round(logicalH * 0.08))]];
+}
 /** Kill burst spark multiplier per weapon tier (Lv 1..6); `reducedFlash` clamps `<= 1.15`. */
 export const KILL_SPARK_SCALE_BY_TIER: readonly [number, number, number, number, number, number] = [
   1.0, 1.1, 1.25, 1.45, 1.65, 1.85,
@@ -1506,6 +1637,7 @@ const MAX_SPARKS = 384;
 const MAX_RINGS = 24;
 const MAX_CALLOUTS = 16;
 const MAX_DECALS = 48;
+const MAX_SHOCKWAVES = 16;
 const MAX_DEBRIS = 64;
 const MAX_SMOKE_PUFFS = 64;
 const MAX_WATER_FX = 32;
@@ -1573,6 +1705,7 @@ export class VfxSystem implements LivingWorldVfxSink {
   readonly rings: RingFx[];
   readonly callouts: CalloutFx[];
   readonly decals: DecalFx[];
+  readonly shockwaves: ShockwaveFx[];
   /** v0.3 semantic living-world pooled VFX. */
   readonly debris: DebrisFx[];
   readonly smokePuffs: SmokePuffFx[];
@@ -1608,6 +1741,8 @@ export class VfxSystem implements LivingWorldVfxSink {
   private readonly flamerBurnLastTick = new Map<number, number>();
   /** Highest weapon tier that landed a hit this tick (kill bursts inherit it). */
   private tickHitTier = 0;
+  /** Last observed terrain scroll (logical px) for offscreen decal pruning. */
+  private lastScrollPx = 0;
   /** Cosmetic tick counter (advances once per `step()`). */
   vfxTick = 0;
   bombFlashAlpha = 0;
@@ -1684,6 +1819,17 @@ export class VfxSystem implements LivingWorldVfxSink {
       scrollAtSpawnPx: 0,
       ageTicks: 0,
       maxTicks: 1,
+      burnTicks: 0,
+      isWater: false,
+    }));
+    this.shockwaves = makePool(MAX_SHOCKWAVES, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      ageTicks: 0,
+      maxTicks: V8_SHOCKWAVE_TICKS,
+      groundAnchored: false,
+      scrollAtSpawnPx: 0,
     }));
     this.debris = makePool(MAX_DEBRIS, () => ({
       active: false,
@@ -1823,6 +1969,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       this.rings,
       this.callouts,
       this.decals,
+      this.shockwaves,
       this.muzzles,
       this.debris,
       this.smokePuffs,
@@ -1844,6 +1991,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.flamerBurnLastTick.clear();
     this.tickHitTier = 0;
     this.vfxTick = 0;
+    this.lastScrollPx = 0;
     this.bombFlashAlpha = 0;
     this.shakeTrauma = 0;
     this.shakeX = 0;
@@ -1862,6 +2010,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     for (const p of [
       this.coronas,
       this.decals,
+      this.shockwaves,
       this.debris,
       this.smokePuffs,
       this.waterFx,
@@ -2270,7 +2419,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     a.maxTicks = Math.max(1, maxTicks);
   }
 
-  spawnEnemyMuzzle(x: number, y: number, dirX: number, dirY: number, maxTicks = ENEMY_MUZZLE_MAX_TICKS): void {
+  spawnEnemyMuzzle(x: number, y: number, dirX: number, dirY: number, maxTicks = ENEMY_MUZZLE_MAX_TICKS, large = false): void {
     const m = claimSlot(this.enemyMuzzles);
     m.active = true;
     m.x = x;
@@ -2279,6 +2428,19 @@ export class VfxSystem implements LivingWorldVfxSink {
     m.dirY = dirY;
     m.ageTicks = 0;
     m.maxTicks = Math.min(4, Math.max(1, maxTicks));
+    m.large = large;
+  }
+
+  /** Spawn a 10-tick v0.8 heavy-kill ground/blast shockwave ring sprite. */
+  spawnShockwave(x: number, y: number, groundScrollPx: number | null = null): void {
+    const sw = claimSlot(this.shockwaves);
+    sw.active = true;
+    sw.x = Math.round(x);
+    sw.y = Math.round(y);
+    sw.ageTicks = 0;
+    sw.maxTicks = V8_SHOCKWAVE_TICKS;
+    sw.groundAnchored = groundScrollPx !== null;
+    sw.scrollAtSpawnPx = groundScrollPx ?? 0;
   }
 
   /** Spawn an L4 `fx_arc_bolt` jagged electric chain (`<= 6` active per pilot, `4t` TTL). */
@@ -2366,6 +2528,7 @@ export class VfxSystem implements LivingWorldVfxSink {
    */
   observeWorld(world: Readonly<WorldState>): void {
     this.checkTickRewind(world);
+    this.lastScrollPx = world.timeline.totalScrollPxFx / FX_SCALE;
     this.living.observeWorld(world);
     this.banners.observeWorld(world);
     this.victoryDance.observeWorld(world);
@@ -2398,6 +2561,57 @@ export class VfxSystem implements LivingWorldVfxSink {
           pose.rightWingtipY,
           0.62,
         );
+      }
+    }
+    if (isV8ArtEnabled()) {
+      const scrollPx = this.lastScrollPx;
+      // 1. Damaged-enemy smoke trail (<50% HP steady smoke, <25% HP denser dark smoke)
+      for (const en of world.pools.enemies) {
+        if (!en.active || en.hpSub <= 0) continue;
+        const dmgTier = enemyDamageTier(en.hpSub, en.maxHpSub);
+        if (dmgTier === 0) continue;
+        const period = dmgTier === 2 ? 5 : 9;
+        if ((this.vfxTick + en.uid * 3) % period !== 0) continue;
+        const ex = en.x / FX_SCALE;
+        const ey = en.y / FX_SCALE;
+        if (ex < -16 || ex > PLAYFIELD_W + 16 || ey < -16 || ey > PLAYFIELD_H + 16) continue;
+        const isGround = en.layer === 'ground';
+        this.spawnSmokePuff(
+          ex + this.srand() * 3,
+          ey + this.srand() * 2,
+          this.srand() * 0.16,
+          isGround ? -0.35 - this.rand() * 0.2 : 0.25 + this.rand() * 0.2,
+          dmgTier === 2 ? 9 : 6,
+          dmgTier === 2 ? 0.62 : 0.48,
+          dmgTier === 2 ? V03_LIVING.smokeDeep : V03_LIVING.smokeMid,
+          dmgTier === 2 ? 26 : 20,
+          isGround ? scrollPx : null,
+        );
+      }
+      // 2. Fresh burning craters emit rising pixel-art smoke puffs for a few seconds
+      for (const d of this.decals) {
+        if (!d.active) continue;
+        const sy = VfxSystem.groundAnchoredY(d.y, d.scrollAtSpawnPx, scrollPx);
+        if (sy > PLAYFIELD_H + 48) {
+          d.active = false;
+          continue;
+        }
+        if (!d.isWater && d.burnTicks > 0 && d.ageTicks < d.burnTicks && sy >= -20) {
+          if ((this.vfxTick + d.x * 3 + d.y) % 16 === 0) {
+            const isLg = d.spriteId === 'v8_crater_40' || d.spriteId === 'v8_crater_28';
+            this.spawnSmokePuff(
+              d.x + this.srand() * (isLg ? 5 : 2),
+              d.y - 2,
+              0.1 + this.srand() * 0.15,
+              -0.32 - this.rand() * 0.2,
+              isLg ? 11 : 7,
+              0.56,
+              this.rand() < 0.5 ? V03_LIVING.smokeDeep : V03_LIVING.smokeMid,
+              28,
+              d.scrollAtSpawnPx,
+            );
+          }
+        }
       }
     }
     for (const s of world.pools.playerShots) {
@@ -2485,7 +2699,15 @@ export class VfxSystem implements LivingWorldVfxSink {
     return tierOf(world?.players[e.pilot]?.weaponLevel ?? 1);
   }
 
-  spawnDecal(spriteId: SpriteId, x: number, y: number, scrollPx: number): void {
+  spawnDecal(
+    spriteId: SpriteId,
+    x: number,
+    y: number,
+    scrollPx: number,
+    burnTicks = 0,
+    isWater = false,
+    maxTicks = 900,
+  ): void {
     const d = claimSlot(this.decals);
     d.active = true;
     d.spriteId = spriteId;
@@ -2493,7 +2715,9 @@ export class VfxSystem implements LivingWorldVfxSink {
     d.y = Math.round(y);
     d.scrollAtSpawnPx = scrollPx;
     d.ageTicks = 0;
-    d.maxTicks = 900;
+    d.maxTicks = maxTicks;
+    d.burnTicks = burnTicks;
+    d.isWater = isWater;
   }
 
   triggerBombFlash(): void {
@@ -2574,7 +2798,14 @@ export class VfxSystem implements LivingWorldVfxSink {
                 : isSpread
                   ? [RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.spark.color]
                   : [-1, -1];
-        this.spawnSparks(x, y, HIT_SPARKS_BY_TIER[tier - 1] ?? 1, 1.0 + 0.16 * tier, 6, false, color, hot);
+        const v8Art = isV8ArtEnabled();
+        const hitSparkCount = v8Art
+          ? (V8_HIT_SPARKS_BY_TIER[tier - 1] ?? 3)
+          : (HIT_SPARKS_BY_TIER[tier - 1] ?? 1);
+        this.spawnSparks(x, y, hitSparkCount, v8Art ? 1.6 + 0.2 * tier : 1.0 + 0.16 * tier, v8Art ? 8 : 6, false, color, hot);
+        if (v8Art && e.kind === 'ground' && this.living.sampleSurface(x, y, scrollPx) === 'water' && (e.tick + Math.round(x)) % 3 === 0) {
+          this.spawnWaterFx('splash_sm', x + this.srand() * 4, y + this.srand() * 3, 6, 8, 12, scrollPx);
+        }
         // Weapon-specific L5 impact/burn corona scaled by tier (zero L4 cost); compact hit-sparks never compete with L6 bullets.
         const tierScale = 0.68 + 0.08 * tier;
         const sparkScale = 0.5 + 0.05 * tier;
@@ -2592,13 +2823,18 @@ export class VfxSystem implements LivingWorldVfxSink {
         } else if (isFlame) {
           this.spawnFrames(FLAME_SEAR_FRAMES, x, y, 1, sparkScale);
         } else if (isSpread) {
-          this.spawnFrames(SPREAD_HIT_FRAMES, x, y, 1, sparkScale);
+          if (v8Art) {
+            this.spawnFrames(V8_HIT_FLASH_IDS, x, y, 2, 1);
+          } else {
+            this.spawnFrames(SPREAD_HIT_FRAMES, x, y, 1, sparkScale);
+          }
         } else if (isSeeker) {
           this.spawnFrames(SEEKER_POP_FRAMES, x, y, 1, sparkScale);
         }
         break;
       }
       case 'enemy_destroyed': {
+        const v8Art = isV8ArtEnabled();
         const stage = sizeToStage(e.size);
         const ground = e.kind === 'ground';
         const killTier = Math.max(e.chain, this.tickHitTier);
@@ -2607,9 +2843,43 @@ export class VfxSystem implements LivingWorldVfxSink {
         this.spawnExplosion(stage, x, y, 0, ground ? scrollPx : null, sparkScale);
         if (ground) {
           const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx);
-          if (res.spawnCrater) this.spawnDecal(stage === 'small' ? 'crater_sm' : 'crater_lg', x, y, scrollPx);
+          if (v8Art) {
+            if (res.spawnCrater) {
+              const craterId = resolveV8CraterId(stage, res.huskKind !== 'none', this.rand());
+              const burn = stage === 'large' ? 240 : stage === 'medium' ? 200 : 140;
+              this.spawnDecal(craterId, x, y, scrollPx, burn, false, 3600);
+            } else if (res.surface === 'water') {
+              const slickId = resolveV8WaterSlickId(stage);
+              this.spawnDecal(slickId, x, y, scrollPx, stage === 'large' ? 120 : 0, true, 3600);
+            }
+          } else if (res.spawnCrater) {
+            this.spawnDecal(stage === 'small' ? 'crater_sm' : 'crater_lg', x, y, scrollPx);
+          }
         } else if (e.kind !== '') {
           this.living.charCanopiesNear(x, y, scrollPx);
+        }
+        if (v8Art && (stage === 'medium' || stage === 'large')) {
+          const shardKinds: readonly DebrisKind[] = ['armor_plate', 'girder', 'hull_shard', 'turret_cap'];
+          const count = stage === 'large' ? 5 : 3;
+          for (let i = 0; i < count; i++) {
+            const ang = (i / count) * Math.PI * 2 + this.srand() * 0.45;
+            const spd = (stage === 'large' ? 1.5 : 1.1) + this.rand() * 1.3;
+            this.spawnDebris(
+              shardKinds[i % shardKinds.length]!,
+              x + this.srand() * 4,
+              y + this.srand() * 4,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd - 0.35,
+              this.srand() * 0.25,
+              26 + Math.round(this.rand() * 14),
+              V03_LIVING.huskRim,
+              ground ? scrollPx : null,
+              1,
+            );
+          }
+          if (stage === 'large') {
+            this.spawnShockwave(x, y, ground ? scrollPx : null);
+          }
         }
         if (e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 10);
         break;
@@ -2617,6 +2887,26 @@ export class VfxSystem implements LivingWorldVfxSink {
       case 'boss_hardpoint_destroyed':
         this.spawnExplosion('large', x, y);
         this.living.charCanopiesNear(x, y, scrollPx);
+        if (isV8ArtEnabled()) {
+          const shardKinds: readonly DebrisKind[] = ['armor_plate', 'girder', 'hull_shard', 'turret_cap'];
+          for (let i = 0; i < 6; i++) {
+            const ang = (i / 6) * Math.PI * 2 + this.srand() * 0.35;
+            const spd = 1.6 + this.rand() * 1.4;
+            this.spawnDebris(
+              shardKinds[i % shardKinds.length]!,
+              x,
+              y,
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd - 0.3,
+              this.srand() * 0.3,
+              32 + Math.round(this.rand() * 14),
+              V03_LIVING.huskRim,
+              null,
+              1,
+            );
+          }
+          this.spawnShockwave(x, y, null);
+        }
         if (e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 14);
         break;
       case 'boss_armor_broken':
@@ -2944,6 +3234,11 @@ export class VfxSystem implements LivingWorldVfxSink {
       d.ageTicks++;
       if (d.ageTicks >= d.maxTicks) d.active = false;
     }
+    for (const sw of this.shockwaves) {
+      if (!sw.active) continue;
+      sw.ageTicks++;
+      if (sw.ageTicks >= sw.maxTicks) sw.active = false;
+    }
     for (const d of this.debris) {
       if (!d.active) continue;
       d.x += d.vx;
@@ -3074,6 +3369,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       this.rings,
       this.callouts,
       this.decals,
+      this.shockwaves,
       this.muzzles,
       this.debris,
       this.smokePuffs,

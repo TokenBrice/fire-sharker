@@ -111,14 +111,29 @@ import {
   type SpriteId,
 } from './sprites/proceduralBakery';
 import {
+  V8_ENEMY_MUZZLE_LG_IDS,
+  V8_ENEMY_MUZZLE_SM_IDS,
+  V8_FIRE_IDS,
+  V8_SHOCKWAVE_IDS,
+  V8_SMOKE_LG_IDS,
+  V8_SMOKE_SM_IDS,
+  V8_WATER_RIPPLE_IDS,
+  V8_WATER_SPLASH_LG_IDS,
+  V8_WATER_SPLASH_SM_IDS,
+} from './sprites/bakery/v8Fx';
+import {
   RUNTIME_COLORS,
+  V8_WRECK_BURN_TICKS,
   VfxSystem,
   appendArcBoltSamples,
   appendMuzzleSamples,
   appendV8FlamerRibbonStitches,
   computePlayerRingGeometry,
+  enemyDamageTier,
   measurePlayerVfxCoverage,
   samplePlayerShots,
+  v8DebrisSpriteId,
+  v8WreckFireOffsets,
   type PlayerShotRenderSample,
   type RingFx,
 } from './vfx';
@@ -1389,6 +1404,7 @@ export class PixiRenderer {
   private readonly groundFxPool: SpritePool;
   private readonly huskPool: SpritePool;
   private readonly smokeGraphics = new Graphics({ label: 'L1c_Smoke' });
+  private readonly groundSmokePool: SpritePool;
   // L2 — Ground Units, Ground Bosses, Air Shadows (over Ground Boss!), Mid-Air Clouds
   private readonly l2GroundAndBoss: Container;
   private readonly l2GroundFlash: Container;
@@ -1575,6 +1591,7 @@ export class PixiRenderer {
     this.contactShadowPool = new SpritePool(l1ContactShadows);
     this.groundFxPool = new SpritePool(l1Craters);
     this.huskPool = new SpritePool(l1Husks);
+    this.groundSmokePool = new SpritePool(l1Smoke);
 
     // L2_GroundUnits: L2a_GroundAndBoss (ground + Boss Colossus), L2a_GroundFlash, L2b_AirShadows, L2c_MidAirClouds
     const l2GroundAndBoss = addSub(layers.L2_GroundUnits, 'L2a_GroundAndBoss');
@@ -2245,6 +2262,7 @@ export class PixiRenderer {
     // Detach TerrainRibbon's external atlas-backed L0d biome prop & S2 glint sprites STRICTLY BEFORE Step (d) unmountSectorPack()!
     this.terrainRibbon?.detachExternalStampSprites();
     this.huskPool.clearTextures();
+    this.groundSmokePool.clearTextures();
     this.trainPool.clearTextures();
     this.groundUnitPool.clearTextures();
     this.bossPool.clearTextures();
@@ -4063,10 +4081,15 @@ export class PixiRenderer {
       }
     }
 
-    // 2. L1b — Dedicated 48-slot 2× baked charred ground husks (anchored to scrollPx)
+    // 2. L1b — Dedicated 48-slot baked charred ground husks (anchored to scrollPx)
+    const v8Art = isV8ArtEnabled();
     const hp = this.huskPool;
+    const gsp = this.groundSmokePool;
     hp.begin();
-    for (const h of this.vfx.living.husks) {
+    gsp.begin();
+    const fireBaseTick = this.vfx.vfxTick >> 2;
+    for (let hi = 0; hi < this.vfx.living.husks.length; hi++) {
+      const h = this.vfx.living.husks[hi]!;
       if (!h.active) continue;
       const sy = VfxSystem.groundAnchoredY(h.y, h.scrollAtSpawnPx, scrollPx);
       if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
@@ -4074,20 +4097,69 @@ export class PixiRenderer {
       if (!atlas.has(huskId)) continue;
       const s = this.place(hp, atlas, huskId, h.x, sy);
       s.alpha = 0.96;
+      // v0.8 burning wreck treatment: works with ANY wreck sprite supplied by unit packs (scales from actual bounds)
+      if (v8Art && h.ageTicks < V8_WRECK_BURN_TICKS && atlas.has(V8_FIRE_IDS[0])) {
+        const entry = atlas.entry(huskId);
+        const ps = this.spritePixelScale(huskId);
+        const offsets = v8WreckFireOffsets(entry.width / ps, entry.height / ps);
+        const fade = h.ageTicks > V8_WRECK_BURN_TICKS - 40 ? (V8_WRECK_BURN_TICKS - h.ageTicks) / 40 : 1;
+        for (let oi = 0; oi < offsets.length; oi++) {
+          const [ox, oy] = offsets[oi]!;
+          const fireId = V8_FIRE_IDS[(fireBaseTick + hi + oi * 2) & 3]!;
+          const f = this.place(gsp, atlas, fireId, h.x + ox, sy + oy);
+          f.alpha = fade;
+        }
+      }
     }
     hp.end();
 
-    // 3. L1c — Rising dark smoke plumes (strictly <= 0.40 alpha)
+    // 3. L1c — Rising dark smoke plumes & v0.8 fresh crater flames
     const sg = this.smokeGraphics;
     sg.clear();
-    for (const sm of this.vfx.smokePuffs) {
-      if (!sm.active) continue;
-      const sy = sm.groundAnchored ? VfxSystem.groundAnchoredY(sm.y, sm.scrollAtSpawnPx, scrollPx) : sm.y;
-      if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
-      const life = 1 - sm.ageTicks / Math.max(1, sm.maxTicks);
-      sg.circle(Math.round(sm.x * RENDER_SCALE), Math.round(sy * RENDER_SCALE), Math.max(2, sm.radius * RENDER_SCALE))
-        .fill({ color: sm.color, alpha: Math.min(0.4, sm.alpha * life) });
+    if (v8Art) {
+      // Fresh burning craters (and large burning oil slicks) dance with 4-frame pixel fire
+      if (atlas.has(V8_FIRE_IDS[0])) {
+        for (let di = 0; di < this.vfx.decals.length; di++) {
+          const d = this.vfx.decals[di]!;
+          if (!d.active || d.burnTicks <= 0 || d.ageTicks >= d.burnTicks) continue;
+          const dy = VfxSystem.groundAnchoredY(d.y, d.scrollAtSpawnPx, scrollPx);
+          if (dy < -32 || dy > PLAYFIELD_H + 32) continue;
+          const fade = d.ageTicks > d.burnTicks - 36 ? (d.burnTicks - d.ageTicks) / 36 : 1;
+          const isLg = d.spriteId === 'v8_crater_40' || d.spriteId === 'v8_water_slick_40';
+          const fireId = V8_FIRE_IDS[(fireBaseTick + di) & 3]!;
+          const f = this.place(gsp, atlas, fireId, d.x + (isLg ? -4 : 0), dy + 2);
+          f.alpha = fade;
+          if (isLg) {
+            const f2 = this.place(gsp, atlas, V8_FIRE_IDS[(fireBaseTick + di + 2) & 3]!, d.x + 5, dy - 2);
+            f2.alpha = fade * 0.92;
+            f2.scale.set(f2.scale.x * 0.85, f2.scale.y * 0.85);
+          }
+        }
+      }
+      // 4-frame pixel-art smoke puffs (2 sizes), replacing Graphics.circle() smoke
+      for (const sm of this.vfx.smokePuffs) {
+        if (!sm.active) continue;
+        const sy = sm.groundAnchored ? VfxSystem.groundAnchoredY(sm.y, sm.scrollAtSpawnPx, scrollPx) : sm.y;
+        if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
+        const t = sm.ageTicks / Math.max(1, sm.maxTicks);
+        const frame = Math.min(3, Math.floor(t * 4)) as 0 | 1 | 2 | 3;
+        const smokeId = sm.maxRadius > 8 ? V8_SMOKE_LG_IDS[frame]! : V8_SMOKE_SM_IDS[frame]!;
+        if (!atlas.has(smokeId)) continue;
+        const p = this.place(gsp, atlas, smokeId, sm.x, sy);
+        const life = 1 - t;
+        p.alpha = Math.min(0.7, sm.alpha * (0.45 + 0.55 * life));
+      }
+    } else {
+      for (const sm of this.vfx.smokePuffs) {
+        if (!sm.active) continue;
+        const sy = sm.groundAnchored ? VfxSystem.groundAnchoredY(sm.y, sm.scrollAtSpawnPx, scrollPx) : sm.y;
+        if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
+        const life = 1 - sm.ageTicks / Math.max(1, sm.maxTicks);
+        sg.circle(Math.round(sm.x * RENDER_SCALE), Math.round(sy * RENDER_SCALE), Math.max(2, sm.radius * RENDER_SCALE))
+          .fill({ color: sm.color, alpha: Math.min(0.4, sm.alpha * life) });
+      }
     }
+    gsp.end();
   }
 
   /** L2a decorative 2× Armored Freight Train rolling through Sector 1 Seg 5–6 rail corridor. */
@@ -4171,8 +4243,9 @@ export class PixiRenderer {
     g.clear();
     pool.begin();
     const scrollPx = this.scrollPxScratch;
+    const v8Art = isV8ArtEnabled();
 
-    // 1. Water geysers (2× 4-frame plumes), concentric ripples & muted amber-copper slag splashes
+    // 1. Water geysers, splashes, concentric ripples & muted amber-copper slag splashes
     for (const wf of this.vfx.waterFx) {
       if (!wf.active) continue;
       const sy = wf.groundAnchored ? VfxSystem.groundAnchoredY(wf.y, wf.scrollAtSpawnPx, scrollPx) : wf.y;
@@ -4180,8 +4253,20 @@ export class PixiRenderer {
       const t = wf.ageTicks / Math.max(1, wf.maxTicks);
       const fade = 1 - t;
       if (wf.kind === 'ripple') {
-        g.circle(Math.round(wf.x * RENDER_SCALE), Math.round(sy * RENDER_SCALE), Math.max(3, wf.radius * RENDER_SCALE))
-          .stroke({ width: 2, color: wf.foamColor, alpha: 0.65 * fade });
+        if (v8Art && atlas.has(V8_WATER_RIPPLE_IDS[0])) {
+          const rFrame = Math.min(3, Math.floor(t * 4)) as 0 | 1 | 2 | 3;
+          const rSp = this.place(pool, atlas, V8_WATER_RIPPLE_IDS[rFrame]!, wf.x, sy);
+          rSp.alpha = 0.88 * Math.min(1, fade * 1.6);
+        } else {
+          g.circle(Math.round(wf.x * RENDER_SCALE), Math.round(sy * RENDER_SCALE), Math.max(3, wf.radius * RENDER_SCALE))
+            .stroke({ width: 2, color: wf.foamColor, alpha: 0.65 * fade });
+        }
+      } else if (wf.kind === 'splash_sm') {
+        if (v8Art && atlas.has(V8_WATER_SPLASH_SM_IDS[0])) {
+          const sFrame = Math.min(3, Math.floor(t * 4)) as 0 | 1 | 2 | 3;
+          const sp = this.place(pool, atlas, V8_WATER_SPLASH_SM_IDS[sFrame]!, wf.x, sy);
+          sp.alpha = 0.95 * Math.min(1, fade * 1.8);
+        }
       } else if (wf.kind === 'slag_splash') {
         const rx = Math.round(wf.x * RENDER_SCALE);
         const ry = Math.round(sy * RENDER_SCALE);
@@ -4195,6 +4280,10 @@ export class PixiRenderer {
         const dropY = ry - Math.round(colH * 0.7) + Math.round(t * t * 14);
         g.circle(rx - spread, dropY, 3).fill({ color: wf.foamColor, alpha: 0.8 * fade });
         g.circle(rx + spread, dropY, 3).fill({ color: wf.color, alpha: 0.8 * fade });
+      } else if (v8Art && atlas.has(V8_WATER_SPLASH_LG_IDS[0])) {
+        const frame = Math.min(5, Math.floor(t * 6)) as 0 | 1 | 2 | 3 | 4 | 5;
+        const s = this.place(pool, atlas, V8_WATER_SPLASH_LG_IDS[frame]!, wf.x, sy);
+        s.alpha = t > 0.75 ? Math.max(0.2, (1 - t) / 0.25) : 1.0;
       } else {
         const frame = Math.min(3, Math.floor(t * 4));
         const geyserId = WATER_GEYSER_FRAMES[frame]!;
@@ -4205,13 +4294,22 @@ export class PixiRenderer {
       }
     }
 
-    // 2. Tumbling 2× steel armor debris plates & rotating bridge girders (low-luminance under L6!)
+    // 2. Tumbling debris shards (v0.8: 4 types × 4 tumbling frames; legacy: 2× armor plates + vector girders)
     for (let i = 0; i < this.vfx.debris.length; i++) {
       const db = this.vfx.debris[i]!;
       if (!db.active) continue;
       const sy = db.groundAnchored ? VfxSystem.groundAnchoredY(db.y, db.scrollAtSpawnPx, scrollPx) : db.y;
       if (sy < -32 || sy > PLAYFIELD_H + 32) continue;
       const fade = Math.min(1, (1 - db.ageTicks / Math.max(1, db.maxTicks)) * 2);
+      if (v8Art) {
+        const shardId = v8DebrisSpriteId(db.kind, db.ageTicks, i);
+        if (atlas.has(shardId)) {
+          const s = this.place(pool, atlas, shardId, db.x, sy);
+          if (db.scale !== 1) s.scale.set(s.scale.x * db.scale, s.scale.y * db.scale);
+          s.alpha = fade;
+          continue;
+        }
+      }
       if (db.kind === 'girder') {
         const rx = Math.round(db.x * RENDER_SCALE);
         const ry = Math.round(sy * RENDER_SCALE);
@@ -4267,14 +4365,21 @@ export class PixiRenderer {
       }
     }
 
-    // 5. Brief <= 4-tick amber barrel muzzle flashes
+    // 5. Brief <= 4-tick enemy muzzle flashes (v0.8: 3-frame oriented sprite in 2 sizes; legacy: circles)
     for (const mf of this.vfx.enemyMuzzles) {
       if (!mf.active) continue;
-      const fade = 1 - mf.ageTicks / Math.max(1, mf.maxTicks);
-      const rx = Math.round(mf.x * RENDER_SCALE);
-      const ry = Math.round(mf.y * RENDER_SCALE);
-      g.circle(rx, ry, 5 * fade + 2).fill({ color: RUNTIME_COLORS.enemyMuzzleFlash.color, alpha: 0.9 * fade });
-      g.circle(rx, ry, 2.5 * fade + 1).fill({ color: RUNTIME_COLORS.enemyMuzzleCore.color, alpha: 0.95 * fade });
+      if (v8Art && atlas.has(V8_ENEMY_MUZZLE_SM_IDS[0])) {
+        const f = Math.min(2, Math.floor((mf.ageTicks / Math.max(1, mf.maxTicks)) * 3)) as 0 | 1 | 2;
+        const mId = mf.large ? V8_ENEMY_MUZZLE_LG_IDS[f]! : V8_ENEMY_MUZZLE_SM_IDS[f]!;
+        const s = this.place(pool, atlas, mId, mf.x, mf.y);
+        s.rotation = Math.atan2(mf.dirY, mf.dirX) + QUARTER_TURN;
+      } else {
+        const fade = 1 - mf.ageTicks / Math.max(1, mf.maxTicks);
+        const rx = Math.round(mf.x * RENDER_SCALE);
+        const ry = Math.round(mf.y * RENDER_SCALE);
+        g.circle(rx, ry, 5 * fade + 2).fill({ color: RUNTIME_COLORS.enemyMuzzleFlash.color, alpha: 0.9 * fade });
+        g.circle(rx, ry, 2.5 * fade + 1).fill({ color: RUNTIME_COLORS.enemyMuzzleCore.color, alpha: 0.95 * fade });
+      }
     }
     pool.end();
   }
@@ -5122,17 +5227,48 @@ export class PixiRenderer {
       sp.tint = st.color;
       sp.alpha = 0.42 * fade * fade;
     }
-    // Enemy Inferno burn embers (`e.burnTicks > 0`), Beam Resonance halos, and Seeker Volley Overclock lock-reticle brackets on L5.
-    this.drawEnemyStatusAndLockFx(world, alpha);
+    // Enemy Inferno burn embers (`e.burnTicks > 0`), v0.8 <25% HP flames, Beam Resonance halos, and Seeker lock brackets on L5.
+    this.drawEnemyStatusAndLockFx(world, alpha, atlas);
+    const v8ArtFx = isV8ArtEnabled();
+    // v0.8 heavy-kill 10-tick sprite shockwave rings (5 frames × 2t)
+    if (v8ArtFx && atlas.has(V8_SHOCKWAVE_IDS[0])) {
+      for (const sw of this.vfx.shockwaves) {
+        if (!sw.active) continue;
+        const sy = sw.groundAnchored ? VfxSystem.groundAnchoredY(sw.y, sw.scrollAtSpawnPx, scrollPx) : sw.y;
+        if (sy < -48 || sy > PLAYFIELD_H + 48) continue;
+        const f = Math.min(4, Math.floor((sw.ageTicks / Math.max(1, sw.maxTicks)) * 5)) as 0 | 1 | 2 | 3 | 4;
+        const swId = V8_SHOCKWAVE_IDS[f]!;
+        const s = this.place(pool, atlas, swId, sw.x, sy);
+        const entry = atlas.entry(swId);
+        if (entry.emissiveTexture) {
+          const glow = emissivePool.next(entry.emissiveTexture);
+          glow.anchor.copyFrom(s.anchor);
+          glow.position.copyFrom(s.position);
+          glow.scale.copyFrom(s.scale);
+          glow.blendMode = 'add';
+          glow.alpha = fxAddAlpha * 0.72;
+        }
+      }
+    }
+    const hasV8Spark = v8ArtFx && atlas.has('v8_fx_spark_sm');
     for (const sp of this.vfx.sparks) {
       if (!sp.active) continue;
-      const s = pool.next(Texture.WHITE);
-      s.anchor.set(0, 0);
-      s.position.set(Math.round(sp.x * RENDER_SCALE), Math.round(sp.y * RENDER_SCALE));
-      s.width = sp.size * RENDER_SCALE;
-      s.height = sp.size * RENDER_SCALE;
-      s.tint = sp.color;
-      s.alpha = Math.min(1, (sp.life / sp.maxLife) * 1.6);
+      if (hasV8Spark) {
+        const sparkId: SpriteId = sp.size >= 2 ? 'v8_fx_spark_lg' : 'v8_fx_spark_sm';
+        const s = this.place(pool, atlas, sparkId, sp.x, sp.y);
+        if (sp.vx !== 0 || sp.vy !== 0) {
+          s.rotation = Math.atan2(sp.vy, sp.vx) + QUARTER_TURN;
+        }
+        s.alpha = Math.min(1, (sp.life / sp.maxLife) * 1.8);
+      } else {
+        const s = pool.next(Texture.WHITE);
+        s.anchor.set(0, 0);
+        s.position.set(Math.round(sp.x * RENDER_SCALE), Math.round(sp.y * RENDER_SCALE));
+        s.width = sp.size * RENDER_SCALE;
+        s.height = sp.size * RENDER_SCALE;
+        s.tint = sp.color;
+        s.alpha = Math.min(1, (sp.life / sp.maxLife) * 1.6);
+      }
     }
 
     for (const pk of world.pools.pickups) {
@@ -5265,12 +5401,37 @@ export class PixiRenderer {
    * L5 per-enemy burn embers (`e.burnTicks > 0`), `ham2_beam_resonance` tightening emerald-gold
    * target halo rings, and `ham2_seeker_focus_overclock` lime-gold lock-reticle brackets.
    */
-  private drawEnemyStatusAndLockFx(world: Readonly<WorldState>, alpha: number): void {
+  private drawEnemyStatusAndLockFx(world: Readonly<WorldState>, alpha: number, atlas?: SpriteAtlas): void {
     const pool = this.fxPool;
     const g = this.fxGraphics;
     const scrollSpeedFx = world.timeline.scrollSpeedFx;
     const reduced = this.settings.reducedFlash;
     const tick = this.vfx.vfxTick;
+
+    // 0. v0.8 damage-state small flames on critically damaged enemies (< 25% HP)
+    if (isV8ArtEnabled() && atlas && atlas.has(V8_FIRE_IDS[0])) {
+      const fireFrameBase = tick >> 2;
+      for (const en of world.pools.enemies) {
+        if (!en.active || en.hpSub <= 0) continue;
+        if (enemyDamageTier(en.hpSub, en.maxHpSub) < 2) continue;
+        const ex = interpEnemyX(en, alpha);
+        const ey = interpEnemyY(en, scrollSpeedFx, alpha);
+        if (ex < -24 || ex > PLAYFIELD_W + 24 || ey < -24 || ey > PLAYFIELD_H + 24) continue;
+        const fireId = V8_FIRE_IDS[(fireFrameBase + en.uid) & 3]!;
+        const f = this.place(pool, atlas, fireId, ex, ey);
+        const sc = fx(en.radiusFx) >= 14 ? 1.0 : 0.8;
+        if (sc !== 1) f.scale.set(f.scale.x * sc, f.scale.y * sc);
+        const entry = atlas.entry(fireId);
+        if (entry.emissiveTexture) {
+          const glow = this.fxEmissivePool.next(entry.emissiveTexture);
+          glow.anchor.copyFrom(f.anchor);
+          glow.position.copyFrom(f.position);
+          glow.scale.copyFrom(f.scale);
+          glow.blendMode = 'add';
+          glow.alpha = reduced ? 0.28 : 0.65;
+        }
+      }
+    }
 
     // 1. Flickering amber-orange burn embers over any active burning enemy (`e.burnTicks > 0`),
     //    batched via `fxPool.next(Texture.WHITE)` BEFORE pickups/callouts (zero style objects, zero circle tessellation).
@@ -5983,6 +6144,7 @@ export class PixiRenderer {
     }
     this.clearSectorSpritePools();
     this.groundFxPool.clearTextures();
+    this.groundSmokePool.clearTextures();
     this.playerPool.clearTextures();
     this.playerShotPool.clearTextures();
     this.playerMuzzlePool.clearTextures();

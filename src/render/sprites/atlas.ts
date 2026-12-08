@@ -66,7 +66,11 @@ export const ATLAS_PAGE_H = CORE_ATLAS_PAGE_H;
 export const ATLAS_GUTTER_PX = 1;
 
 /** Structural input accepted by `createPixiAtlas` (matches both `RawBakedSprite` & `BakedSprite2x`). */
-export type AtlasBakedInput = Omit<RawBakedSprite, 'id'> & { readonly id: string };
+export type AtlasBakedInput = Omit<RawBakedSprite, 'id'> & {
+  readonly id: string;
+  /** Optional manifest override (`false` suppresses shadow/flash silhouette for art with baked cast shadows). */
+  readonly silhouette?: boolean;
+};
 
 export interface AtlasEntry {
   readonly texture: Texture;
@@ -224,8 +228,17 @@ export function isRuntimeEmissiveSpriteId(id: string): boolean {
     id.startsWith('fx_beam_splash_') ||
     id.startsWith('fx_afterburner_') ||
     id.startsWith('v8_shot_flamer_') ||
+    id.startsWith('v8_shot_spread_') ||
     id.startsWith('v8_fx_flamer_') ||
     id.startsWith('v8_fx_muzzle_flamer_') ||
+    id.startsWith('v8_fx_muzzle_spread_') ||
+    id.startsWith('v8_fx_fire_') ||
+    id.startsWith('v8_fx_enemy_muzzle_') ||
+    id.startsWith('v8_fx_hit_flash_') ||
+    id === 'v8_fx_spark_sm' ||
+    id === 'v8_fx_spark_lg' ||
+    id === 'v8_fx_shockwave_0' ||
+    id === 'v8_fx_shockwave_1' ||
     id === 'v8_fx_exp_sm_0' ||
     id === 'v8_fx_exp_sm_1' ||
     id === 'v8_fx_exp_md_0' ||
@@ -239,6 +252,7 @@ export function isRuntimeEmissiveSpriteId(id: string): boolean {
 
 /** Returns true for L2/L3 unit sprites that require a white silhouette for hit-flashes or shadows. */
 export function needsSilhouetteSprite(raw: AtlasBakedInput): boolean {
+  if (raw.silhouette === false) return false;
   if (raw.layer !== 'L2_GroundUnits' && raw.layer !== 'L3_AirUnits') return false;
   const id = raw.id;
   if (
@@ -1439,6 +1453,7 @@ export function sliceManifestSprites(
       anchorX: s.anchorX / s.w,
       anchorY: s.anchorY / s.h,
       layer: s.layer,
+      silhouette: s.silhouette,
       rgba,
     });
   }

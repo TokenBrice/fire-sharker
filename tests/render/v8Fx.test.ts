@@ -7,17 +7,33 @@
  *  - Flag-off invariance (`isV8ArtEnabled() === false` leaves legacy sprites & behaviour untouched)
  */
 import { describe, expect, it } from 'vitest';
+import { CONTENT_REGISTRY } from '@content/registry';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
-import { COLOR_BLIND_MATRICES, applyColorMatrix, isInForbiddenBulletBand } from '@render/palette';
+import {
+  COLOR_BLIND_MATRICES,
+  PLAYER_FIRE_MAX_COVERAGE_PX,
+  applyColorMatrix,
+  isInForbiddenBulletBand,
+  rgbToHsv,
+} from '@render/palette';
 import {
   ATLAS_VRAM_BUDGET_BYTES,
   createHybridSpriteAtlas,
   isRuntimeEmissiveSpriteId,
+  needsSilhouetteSprite,
 } from '@render/sprites/atlas';
 import {
+  V8_CRATER_IDS,
+  V8_DEBRIS_CAP_IDS,
+  V8_DEBRIS_GIRDER_IDS,
+  V8_DEBRIS_PLATE_IDS,
+  V8_DEBRIS_SHARD_IDS,
+  V8_ENEMY_MUZZLE_LG_IDS,
+  V8_ENEMY_MUZZLE_SM_IDS,
   V8_EXP_LG_IDS,
   V8_EXP_MD_IDS,
   V8_EXP_SM_IDS,
+  V8_FIRE_IDS,
   V8_FLAMER_BULB_IDS,
   V8_FLAMER_CROWN_HI_IDS,
   V8_FLAMER_CROWN_LO_IDS,
@@ -30,17 +46,46 @@ import {
   V8_FLAMER_THIN_IDS,
   V8_FLAMER_WIDE_IDS,
   V8_FX_SPRITE_IDS,
+  V8_HIT_FLASH_IDS,
+  V8_SHOCKWAVE_IDS,
+  V8_SMOKE_LG_IDS,
+  V8_SMOKE_SM_IDS,
+  V8_SPARK_IDS,
+  V8_SPREAD_CENTER_IDS,
+  V8_SPREAD_CRESCENT_HI_IDS,
+  V8_SPREAD_CRESCENT_LO_IDS,
+  V8_SPREAD_FLAK_IDS,
+  V8_SPREAD_HOT_IDS,
+  V8_SPREAD_MUZZLE_T1_IDS,
+  V8_SPREAD_MUZZLE_T2_IDS,
+  V8_SPREAD_MUZZLE_T3_IDS,
+  V8_SPREAD_SIDE_IDS,
+  V8_WATER_RIPPLE_IDS,
+  V8_WATER_SLICK_IDS,
+  V8_WATER_SPLASH_LG_IDS,
+  V8_WATER_SPLASH_SM_IDS,
   bakeV8FxSprites1x,
 } from '@render/sprites/bakery/v8Fx';
 import { bakeCoreSprites, coreSpritePixelScale, coreSpriteSize } from '@render/sprites/proceduralBakery';
 import {
+  VfxSystem,
   appendMuzzleSamples,
   appendV8FlamerRibbonStitches,
   computePlayerRingGeometry,
+  enemyDamageTier,
+  measurePlayerVfxCoverage,
   playerShotSpriteId,
   resolveExplosionSpec,
+  resolveV8CraterId,
+  resolveV8WaterSlickId,
   samplePlayerShots,
+  v8DebrisSpriteId,
+  v8WreckFireOffsets,
 } from '@render/vfx';
+import type { ResolvedPilotLoadout } from '@content/types';
+import { DEFAULT_RESOLVED_LOADOUT_EXTRAS } from '../sim/helpers/testRegistry';
+import { INPUT_BIT, createWorldState } from '@sim/state/world';
+import { stepWorld } from '@sim/step';
 import type { PlayerShotSlot } from '@sim/state/pools';
 
 function makeFlamerShot(overrides: Partial<PlayerShotSlot> = {}): PlayerShotSlot {
@@ -120,6 +165,44 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     checkGroup(V8_EXP_SM_IDS, 24, 24, 'L5_ExplosionsPickups');
     checkGroup(V8_EXP_MD_IDS, 44, 44, 'L5_ExplosionsPickups');
     checkGroup(V8_EXP_LG_IDS, 72, 72, 'L5_ExplosionsPickups');
+    checkGroup([V8_CRATER_IDS[0]], 12, 12, 'L1_GroundFX');
+    checkGroup([V8_CRATER_IDS[1]], 20, 20, 'L1_GroundFX');
+    checkGroup([V8_CRATER_IDS[2]], 28, 28, 'L1_GroundFX');
+    checkGroup([V8_CRATER_IDS[3]], 40, 40, 'L1_GroundFX');
+    checkGroup([V8_WATER_SLICK_IDS[0]], 20, 20, 'L1_GroundFX');
+    checkGroup([V8_WATER_SLICK_IDS[1]], 28, 28, 'L1_GroundFX');
+    checkGroup([V8_WATER_SLICK_IDS[2]], 40, 40, 'L1_GroundFX');
+    checkGroup(V8_FIRE_IDS, 12, 14, 'L5_ExplosionsPickups');
+    checkGroup(V8_SMOKE_SM_IDS, 12, 12, 'L1_GroundFX');
+    checkGroup(V8_SMOKE_LG_IDS, 20, 20, 'L1_GroundFX');
+    checkGroup(V8_ENEMY_MUZZLE_SM_IDS, 10, 12, 'L5_ExplosionsPickups');
+    checkGroup(V8_ENEMY_MUZZLE_LG_IDS, 16, 20, 'L5_ExplosionsPickups');
+    checkGroup([V8_SPARK_IDS[0]], 3, 7, 'L5_ExplosionsPickups');
+    checkGroup([V8_SPARK_IDS[1]], 3, 11, 'L5_ExplosionsPickups');
+    checkGroup(V8_HIT_FLASH_IDS, 12, 12, 'L5_ExplosionsPickups');
+    checkGroup(V8_DEBRIS_PLATE_IDS, 10, 10, 'L5_ExplosionsPickups');
+    checkGroup(V8_DEBRIS_GIRDER_IDS, 10, 10, 'L5_ExplosionsPickups');
+    checkGroup(V8_DEBRIS_SHARD_IDS, 10, 10, 'L5_ExplosionsPickups');
+    checkGroup(V8_DEBRIS_CAP_IDS, 10, 10, 'L5_ExplosionsPickups');
+    checkGroup(V8_SHOCKWAVE_IDS, 64, 64, 'L5_ExplosionsPickups');
+    checkGroup(V8_WATER_SPLASH_SM_IDS, 14, 14, 'L5_ExplosionsPickups');
+    checkGroup(V8_WATER_SPLASH_LG_IDS, 28, 36, 'L5_ExplosionsPickups');
+    checkGroup(V8_WATER_RIPPLE_IDS, 32, 32, 'L1_GroundFX');
+    checkGroup(V8_SPREAD_CENTER_IDS[1], 10, 18, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CENTER_IDS[2], 11, 20, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CENTER_IDS[3], 13, 22, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CENTER_IDS[4], 14, 24, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CENTER_IDS[5], 16, 26, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CENTER_IDS[6], 18, 28, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_SIDE_IDS[1], 6, 12, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_SIDE_IDS[6], 11, 20, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CRESCENT_LO_IDS, 12, 9, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_CRESCENT_HI_IDS, 15, 11, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_HOT_IDS, 16, 26, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_FLAK_IDS, 7, 7, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_MUZZLE_T1_IDS, 14, 10, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_MUZZLE_T2_IDS, 20, 14, 'L4_PlayerFire');
+    checkGroup(V8_SPREAD_MUZZLE_T3_IDS, 26, 18, 'L4_PlayerFire');
   });
 
   it('has ZERO internal alpha holes in all flamethrower body frames and boiling crowns', () => {
@@ -131,6 +214,16 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
       ...V8_FLAMER_CROWN_LO_IDS,
       ...V8_FLAMER_CROWN_HI_IDS,
       ...V8_FLAMER_CROWN_SUPER_IDS,
+      ...V8_SPREAD_CENTER_IDS[1],
+      ...V8_SPREAD_CENTER_IDS[2],
+      ...V8_SPREAD_CENTER_IDS[3],
+      ...V8_SPREAD_CENTER_IDS[4],
+      ...V8_SPREAD_CENTER_IDS[5],
+      ...V8_SPREAD_CENTER_IDS[6],
+      ...V8_SPREAD_SIDE_IDS[1],
+      ...V8_SPREAD_SIDE_IDS[6],
+      ...V8_SPREAD_HOT_IDS,
+      ...V8_SPREAD_FLAK_IDS,
     ];
     for (const id of solidIds) {
       const s = v8Sprites.get(id)!;
@@ -213,6 +306,12 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
         'v8_fx_exp_lg_0',
         'v8_fx_exp_lg_1',
         'v8_fx_exp_lg_2',
+        'v8_fx_fire_0',
+        'v8_fx_enemy_muzzle_lg_0',
+        'v8_fx_hit_flash_0',
+        'v8_fx_shockwave_0',
+        'v8_shot_spread_lv4_0',
+        'v8_fx_muzzle_spread_t2_0',
       ] as const) {
         expect(isRuntimeEmissiveSpriteId(id), `${id} runtime emissive`).toBe(true);
         expect(hybrid.entry(id).emissiveTexture, `${id} emissiveTexture`).not.toBeNull();
@@ -328,5 +427,156 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     expect(pilot36.focusHalfW).toBeGreaterThan(18);
     expect(pilot36.focusHalfH).toBeGreaterThan(18);
     expect(pilot36.grazeRingScale).toBeGreaterThan(legacyHull.grazeRingScale);
+  });
+
+  it('paints opaque 4-size ground craters with 2–3 dark colours and >= 0.25 value contrast against Stage 2 ground', () => {
+    // Stage 2 representative ground values (from assets/palettes/classic_s2.json): tarmac 0.39, grass 0.60, sand 0.87
+    const groundValues = [0.39, 0.6, 0.87];
+    for (const id of V8_CRATER_IDS) {
+      const s = v8Sprites.get(id)!;
+      const colours = new Set<number>();
+      let vSum = 0;
+      let count = 0;
+      for (let i = 0; i < s.rgba.length; i += 4) {
+        const a = s.rgba[i + 3]!;
+        if (a === 0) continue;
+        expect(a, `${id} crater pixels must be fully opaque`).toBe(255);
+        const r = s.rgba[i]!;
+        const g = s.rgba[i + 1]!;
+        const b = s.rgba[i + 2]!;
+        colours.add((r << 16) | (g << 8) | b);
+        vSum += rgbToHsv(r, g, b).v;
+        count++;
+      }
+      expect(count, `${id} non-empty`).toBeGreaterThan(30);
+      expect(colours.size, `${id} 2–3 dark colours`).toBeGreaterThanOrEqual(2);
+      expect(colours.size, `${id} <= 3 dark colours`).toBeLessThanOrEqual(3);
+      const meanV = vSum / count;
+      for (const gv of groundValues) {
+        expect(gv - meanV, `${id} deltaV vs ground V=${gv}`).toBeGreaterThanOrEqual(0.25);
+      }
+    }
+  });
+
+  it('routes Stage 2 spread bolts to 3-frame pulsing sprites under flag and passes 2P Lv6 opaque-core coverage <= 50%', () => {
+    const spreadShot = makeFlamerShot({ weaponId: 'wpn_spread', weaponLevel: 4, shotClass: 1, vx: 0, ageTicks: 0 });
+    expect(playerShotSpriteId(spreadShot, undefined, false)).toBe('shot_spread_lv4');
+
+    const frames = new Set<string>();
+    for (const age of [0, 2, 4]) {
+      frames.add(playerShotSpriteId({ ...spreadShot, ageTicks: age }, undefined, true));
+    }
+    expect(frames.size).toBe(3);
+
+    // Worst-case 2P Lv6 wpn_spread simulation with v8Art = true must stay strictly <= 50% (48,600 logical px)
+    const coreWithV8 = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
+    const spreadLoadout: ResolvedPilotLoadout = {
+      ...DEFAULT_RESOLVED_LOADOUT_EXTRAS,
+      airframeId: 'chassis_balanced',
+      primaryWeaponId: 'wpn_spread',
+      primaryEvolutionId: null,
+      secondaryWeaponId: null,
+      secondaryEvolutionId: null,
+      shieldCore: null,
+      wingman: null,
+      ordnance: null,
+      avionics: null,
+      weaponMasteryBps: 0,
+      verticalDpsBonusBps: 0,
+      capacitorRateBonusBps: 0,
+      maxShieldCharges: 1,
+      startingBombs: 2,
+      maxBombs: 5,
+      moveSpeedFx: 640,
+      focusSpeedFx: 320,
+      swapRampTicks: 15,
+      avionicsCooldownTicks: 0,
+      bombBossDamageCapSub: 60_000,
+      empBulletCap: 50,
+      shatterLockoutTicks: 180,
+      flags: 0,
+    };
+    const world = createWorldState({
+      contentHash: 0,
+      runSeed: 19,
+      mode: 'coop',
+      sectorId: 'classic_s2',
+      sectorIndex: 1,
+      loadouts: [spreadLoadout, spreadLoadout],
+      startWeaponLevel: 6,
+      initialAutofire: [true, true],
+      initialRerolls: [0, 0],
+    });
+    for (const p of world.players) p.iFrames = 9999;
+    const vfx = new VfxSystem(19);
+    let maxCoveredPx = 0;
+    for (let t = 0; t < 80; t++) {
+      stepWorld(world, INPUT_BIT.FIRE, INPUT_BIT.FIRE, CONTENT_REGISTRY);
+      vfx.ingestEvents(world.events, world);
+      vfx.step();
+      if (t >= 35) {
+        const samples = samplePlayerShots(world.pools.playerShots, 0.5, [], world.players, true);
+        appendMuzzleSamples(vfx, world, 0.5, samples, true);
+        const cov = measurePlayerVfxCoverage(samples, coreWithV8);
+        if (cov.coveredPx > maxCoveredPx) maxCoveredPx = cov.coveredPx;
+      }
+    }
+    expect(maxCoveredPx).toBeGreaterThan(2_000);
+    expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
+  });
+
+  it('implements pure helpers for craters, water slicks, enemy damage states, tumbling debris, wreck fire anchors, and landmark shadow suppression', () => {
+    expect(resolveV8CraterId('small', false, 0.1)).toBe('v8_crater_12');
+    expect(resolveV8CraterId('small', true, 0.1)).toBe('v8_crater_20');
+    expect(resolveV8CraterId('medium', true, 0.5)).toBe('v8_crater_28');
+    expect(resolveV8CraterId('large', false, 0.1)).toBe('v8_crater_40');
+
+    expect(resolveV8WaterSlickId('small')).toBe('v8_water_slick_20');
+    expect(resolveV8WaterSlickId('medium')).toBe('v8_water_slick_28');
+    expect(resolveV8WaterSlickId('large')).toBe('v8_water_slick_40');
+
+    expect(enemyDamageTier(100, 100)).toBe(0);
+    expect(enemyDamageTier(55, 100)).toBe(0);
+    expect(enemyDamageTier(49, 100)).toBe(1);
+    expect(enemyDamageTier(24, 100)).toBe(2);
+    expect(enemyDamageTier(0, 100)).toBe(0);
+
+    const plateFrames = new Set([0, 4, 8, 12].map((age) => v8DebrisSpriteId('armor_plate', age, 0)));
+    expect(plateFrames.size).toBe(4);
+    expect(v8DebrisSpriteId('girder', 0, 0)).toBe('v8_fx_debris_girder_0');
+    expect(v8DebrisSpriteId('hull_shard', 4, 0)).toBe('v8_fx_debris_shard_1');
+    expect(v8DebrisSpriteId('turret_cap', 8, 0)).toBe('v8_fx_debris_cap_2');
+
+    expect(v8WreckFireOffsets(24, 24)).toHaveLength(1);
+    expect(v8WreckFireOffsets(44, 48)).toHaveLength(2);
+
+    // Manifest sprites declaring silhouette: false (landmarks with baked cast shadows) must NOT generate duplicate shadows
+    const dummyRgba = new Uint8ClampedArray(16 * 16 * 4);
+    expect(
+      needsSilhouetteSprite({
+        id: 'v8p_lm_bunker',
+        width: 16,
+        height: 16,
+        pixelScale: 1,
+        anchorX: 0.5,
+        anchorY: 0.5,
+        layer: 'L2_GroundUnits',
+        silhouette: false,
+        rgba: dummyRgba,
+      }),
+    ).toBe(false);
+    expect(
+      needsSilhouetteSprite({
+        id: 'v8l_player_b0',
+        width: 36,
+        height: 32,
+        pixelScale: 1,
+        anchorX: 0.5,
+        anchorY: 0.5,
+        layer: 'L3_AirUnits',
+        silhouette: true,
+        rgba: dummyRgba,
+      }),
+    ).toBe(true);
   });
 });
