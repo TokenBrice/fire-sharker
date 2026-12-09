@@ -1,0 +1,70 @@
+{
+  "name": "Fire Sharker v0.8 Title Screen Palette (task g9)",
+  "note": "45 colours strictly derived from assets/palettes/units.json and assets/palettes/classic_s2.json. <= 48 colours, zero forbidden magenta (H 280-340, S>0.55, V>0.55).",
+  "maxColors": 48,
+  "groups": {
+    "outline": [
+      "#0b0d1a"
+    ],
+    "sea": [
+      "#010c1f",
+      "#031a35",
+      "#062947",
+      "#09395b",
+      "#0e5072",
+      "#2f7d93",
+      "#7fbccb",
+      "#9fdde0",
+      "#eefafa"
+    ],
+    "livery_red": [
+      "#3a0a12",
+      "#7a1420",
+      "#b8202a",
+      "#e2483a",
+      "#ff8a5a"
+    ],
+    "cream_ivory": [
+      "#827660",
+      "#bfb296",
+      "#f2e8cc",
+      "#fafaf4"
+    ],
+    "glass": [
+      "#0e2a4a",
+      "#1f5a8a",
+      "#58a8d8",
+      "#d8f4ff"
+    ],
+    "steel": [
+      "#1a2030",
+      "#38445a",
+      "#62728a",
+      "#93a4b8",
+      "#d0dce8"
+    ],
+    "flame": [
+      "#73200c",
+      "#b84410",
+      "#cc581a",
+      "#e0821c",
+      "#f89828",
+      "#f2c42c",
+      "#fff0a0",
+      "#fffaf0"
+    ],
+    "coast_smoke": [
+      "#1c171a",
+      "#2e2624",
+      "#4f4038",
+      "#8a3a22",
+      "#1c2412",
+      "#34421e",
+      "#52642c"
+    ],
+    "wingman_amber": [
+      "#7a4a0c",
+      "#bf7a14"
+    ]
+  }
+}
