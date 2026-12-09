@@ -1,16 +1,16 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/core_s6_landmarks.mjs v1 (PixelLab + clean.mjs + landmarkShadow.mjs)",
+ "generator": "tools/artgen/stages/core_s6_landmarks.mjs v2 (wave8 q4 PixelLab + clean.mjs + landmarkShadow.mjs)",
  "image": "landmarks.png",
- "imageSha256": "3c2e69938a38953441f1b9c1d1d7b87ce7c2d6e53c47be94f8d1c4b58f3ba299",
+ "imageSha256": "89d01a95c556b0fc7b74f7a74be36f5a454876b49dff9be39782d2103aca94a4",
  "note": "Decorative Core Sector 6 (Sky Citadel Otakebi) set-pieces, top-left anchored, unified hard shadow (#0b0d1a @ 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs6_<type>.",
  "sprites": [
   {
-   "id": "v8p_lm_cs6_moored_airship_a",
+   "id": "v8p_lm_cs6_moored_barge_a",
    "x": 2,
    "y": 2,
-   "w": 49,
-   "h": 74,
+   "w": 68,
+   "h": 67,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -20,16 +20,16 @@
     "landmark",
     "decorative",
     "core_s6",
-    "moored_airship_a"
+    "moored_barge_a"
    ],
-   "colors": 12
+   "colors": 8
   },
   {
-   "id": "v8p_lm_cs6_moored_airship_b",
-   "x": 53,
+   "id": "v8p_lm_cs6_moored_barge_b",
+   "x": 72,
    "y": 2,
-   "w": 49,
-   "h": 74,
+   "w": 59,
+   "h": 68,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -39,13 +39,32 @@
     "landmark",
     "decorative",
     "core_s6",
-    "moored_airship_b"
+    "moored_barge_b"
    ],
-   "colors": 10
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_cs6_mooring_mast",
+   "x": 133,
+   "y": 2,
+   "w": 49,
+   "h": 49,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s6",
+    "mooring_mast"
+   ],
+   "colors": 9
   },
   {
    "id": "v8p_lm_cs6_floating_ruin",
-   "x": 104,
+   "x": 184,
    "y": 2,
    "w": 59,
    "h": 62,
@@ -63,11 +82,11 @@
    "colors": 12
   },
   {
-   "id": "v8p_lm_cs6_signal_beacon",
-   "x": 165,
+   "id": "v8p_lm_cs6_sky_bridge_house",
+   "x": 245,
    "y": 2,
-   "w": 46,
-   "h": 49,
+   "w": 45,
+   "h": 57,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -77,16 +96,16 @@
     "landmark",
     "decorative",
     "core_s6",
-    "signal_beacon"
+    "sky_bridge_house"
    ],
    "colors": 13
   },
   {
-   "id": "v8p_lm_cs6_wind_turbine",
-   "x": 213,
+   "id": "v8p_lm_cs6_drydock_cradle",
+   "x": 292,
    "y": 2,
-   "w": 50,
-   "h": 50,
+   "w": 48,
+   "h": 61,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -96,13 +115,32 @@
     "landmark",
     "decorative",
     "core_s6",
-    "wind_turbine"
+    "drydock_cradle"
    ],
-   "colors": 9
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_cs6_condenser_vault",
+   "x": 342,
+   "y": 2,
+   "w": 47,
+   "h": 55,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s6",
+    "condenser_vault"
+   ],
+   "colors": 11
   },
   {
    "id": "v8p_lm_cs6_command_spire",
-   "x": 265,
+   "x": 391,
    "y": 2,
    "w": 54,
    "h": 54,
@@ -121,7 +159,7 @@
   },
   {
    "id": "v8p_lm_cs6_citadel_keep",
-   "x": 321,
+   "x": 447,
    "y": 2,
    "w": 54,
    "h": 56,
@@ -140,7 +178,7 @@
   },
   {
    "id": "v8p_lm_cs6_cargo_crane",
-   "x": 377,
+   "x": 503,
    "y": 2,
    "w": 50,
    "h": 54,

@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "generator": "tools/artgen/stages/classic_s10_kit.mjs@1",
-  "source": "PixelLab create-tileset pro (t10_ts_scorched_rubble), cleaned & palette-locked to classic_s10.json",
+  "generator": "tools/artgen/stages/classic_s10_kit.mjs@3",
+  "source": "Wave 8 q4 R2 PixelLab Wang set + tone-matched 48x48 cracked earth & fractured stone slabs locked to classic_s10.json",
   "image": "kit.png",
   "tileSize": 16,
   "tiles": [
@@ -51,8 +51,8 @@
     },
     {
       "id": "wang_scorched_rubble_m03",
-      "x": 0,
-      "y": 16,
+      "x": 64,
+      "y": 0,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -63,8 +63,8 @@
     },
     {
       "id": "wang_scorched_rubble_m04",
-      "x": 16,
-      "y": 16,
+      "x": 80,
+      "y": 0,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -75,8 +75,8 @@
     },
     {
       "id": "wang_scorched_rubble_m05",
-      "x": 32,
-      "y": 16,
+      "x": 96,
+      "y": 0,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -87,8 +87,8 @@
     },
     {
       "id": "wang_scorched_rubble_m06",
-      "x": 48,
-      "y": 16,
+      "x": 112,
+      "y": 0,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -100,7 +100,7 @@
     {
       "id": "wang_scorched_rubble_m07",
       "x": 0,
-      "y": 32,
+      "y": 16,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -112,7 +112,7 @@
     {
       "id": "wang_scorched_rubble_m08",
       "x": 16,
-      "y": 32,
+      "y": 16,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -124,7 +124,7 @@
     {
       "id": "wang_scorched_rubble_m09",
       "x": 32,
-      "y": 32,
+      "y": 16,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -136,7 +136,7 @@
     {
       "id": "wang_scorched_rubble_m10",
       "x": 48,
-      "y": 32,
+      "y": 16,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -147,8 +147,8 @@
     },
     {
       "id": "wang_scorched_rubble_m11",
-      "x": 0,
-      "y": 48,
+      "x": 64,
+      "y": 16,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -159,8 +159,8 @@
     },
     {
       "id": "wang_scorched_rubble_m12",
-      "x": 16,
-      "y": 48,
+      "x": 80,
+      "y": 16,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -171,8 +171,8 @@
     },
     {
       "id": "wang_scorched_rubble_m13",
-      "x": 32,
-      "y": 48,
+      "x": 96,
+      "y": 16,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -183,8 +183,8 @@
     },
     {
       "id": "wang_scorched_rubble_m14",
-      "x": 48,
-      "y": 48,
+      "x": 112,
+      "y": 16,
       "w": 16,
       "h": 16,
       "material": "scorched_rubble",
@@ -192,6 +192,186 @@
       "kind": "transition",
       "transitionPair": "scorched_rubble",
       "maskBits": 14
+    },
+    {
+      "id": "earth_macro_0_0",
+      "x": 0,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "earth_macro",
+      "variant": 0,
+      "kind": "base"
+    },
+    {
+      "id": "earth_macro_1_0",
+      "x": 16,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "earth_macro",
+      "variant": 1,
+      "kind": "base"
+    },
+    {
+      "id": "earth_macro_2_0",
+      "x": 32,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "earth_macro",
+      "variant": 2,
+      "kind": "base"
+    },
+    {
+      "id": "earth_macro_0_1",
+      "x": 48,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "earth_macro",
+      "variant": 3,
+      "kind": "base"
+    },
+    {
+      "id": "earth_macro_1_1",
+      "x": 64,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "earth_macro",
+      "variant": 4,
+      "kind": "base"
+    },
+    {
+      "id": "earth_macro_2_1",
+      "x": 80,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "earth_macro",
+      "variant": 5,
+      "kind": "base"
+    },
+    {
+      "id": "earth_macro_0_2",
+      "x": 96,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "earth_macro",
+      "variant": 6,
+      "kind": "base"
+    },
+    {
+      "id": "earth_macro_1_2",
+      "x": 112,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "earth_macro",
+      "variant": 7,
+      "kind": "base"
+    },
+    {
+      "id": "earth_macro_2_2",
+      "x": 0,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "earth_macro",
+      "variant": 8,
+      "kind": "base"
+    },
+    {
+      "id": "rubble_macro_0_0",
+      "x": 16,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "rubble_macro",
+      "variant": 0,
+      "kind": "base"
+    },
+    {
+      "id": "rubble_macro_1_0",
+      "x": 32,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "rubble_macro",
+      "variant": 1,
+      "kind": "base"
+    },
+    {
+      "id": "rubble_macro_2_0",
+      "x": 48,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "rubble_macro",
+      "variant": 2,
+      "kind": "base"
+    },
+    {
+      "id": "rubble_macro_0_1",
+      "x": 64,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "rubble_macro",
+      "variant": 3,
+      "kind": "base"
+    },
+    {
+      "id": "rubble_macro_1_1",
+      "x": 80,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "rubble_macro",
+      "variant": 4,
+      "kind": "base"
+    },
+    {
+      "id": "rubble_macro_2_1",
+      "x": 96,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "rubble_macro",
+      "variant": 5,
+      "kind": "base"
+    },
+    {
+      "id": "rubble_macro_0_2",
+      "x": 112,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "rubble_macro",
+      "variant": 6,
+      "kind": "base"
+    },
+    {
+      "id": "rubble_macro_1_2",
+      "x": 0,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "rubble_macro",
+      "variant": 7,
+      "kind": "base"
+    },
+    {
+      "id": "rubble_macro_2_2",
+      "x": 16,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "rubble_macro",
+      "variant": 8,
+      "kind": "base"
     }
   ]
 }

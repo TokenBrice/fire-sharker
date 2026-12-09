@@ -1,11 +1,12 @@
-// Core Sector 6 ("Sky Citadel Otakebi", sec_6_sky_citadel) stage tile config (plan §5.3, task g6).
+// Core Sector 6 ("Sky Citadel Otakebi", sec_6_sky_citadel) stage tile config (plan §5.3, task g6 + wave8 q4).
 // Three depth planes drawn into the tile layer:
 //   (1) Deep royal-cerulean-to-indigo void with a faint, low-contrast distant land/sea patchwork seen through cloud gaps.
-//   (2) Two-tier hard-edged 16-bit cumulus cloud deck (PixelLab Wang kit + sculpted non-repeating 1152 px banks):
-//       cool slate-blue lower shelves + big sunlit warm-cream upper banks casting crisp shadows down-right.
-//   (3) Sky Citadel flying fortress architecture (coded exact geometry in tools/artgen/stages/core_s6_deck.mjs):
-//       armoured gunmetal decks, gilded brass gunwales/arches/buttresses, crimson heraldry, twin launch catapults,
-//       recessed fighter hangars, glowing amber engine nacelles, and a 22 px SE cast shadow falling onto the clouds.
+//   (2) Two-tier hard-edged 16-bit cool silver-mist cumulus cloud deck (PixelLab Wang kit + sculpted non-repeating
+//       1152 px banks + E-W towering cumulus ridge + E-W sky-harbour mooring tether line on `cloud_loop`).
+//   (3) Asymmetric Sky Citadel flying fortress architecture (coded exact geometry in tools/artgen/stages/core_s6_deck.mjs):
+//       port flight deck + single catapult, off-centre runway, starboard conduit trench & elevated superstructure island,
+//       monumental E-W transverse bridge decks every 512 px (~1.42 screens), varied non-circular deck modules,
+//       and a deep 26 px SE cast shadow falling onto the clouds below.
 //
 // Build: `node tools/tilegen/stage/build.mjs core_s6 [--preview <dir>] [--check]`.
 import {
@@ -57,31 +58,43 @@ function deckCheckPoints(rows, worldOriginY, minDeckWy, maxDeckWy) {
   return pts;
 }
 
-// Keep deck landmarks off the active hangar/nacelle/cupola bays and central flight runway spine so every
-// landmark sits cleanly on an open armoured deck plaza!
+// Keep deck landmarks cleanly off the E-W Transverse Bridge Deck (y 150..240), the off-centre flight runway /
+// catapult / conduit trench (x 85..165), and each chunk's painted bay modules so every landmark sits cleanly
+// on its own dedicated armoured plaza pad!
+const BRIDGE_AND_SPINE_EXCLUSIONS = [
+  // Central runway, catapult & conduit trench
+  ...[40, 110, 190, 270, 350, 430, 490].flatMap((y) => [
+    { id: 'catapult', x: 96, y },
+    { id: 'runway', x: 125, y },
+    { id: 'conduit', x: 152, y },
+  ]),
+  // Full-width E-W Transverse Bridge Deck (y 150..240)
+  ...[48, 76, 106, 136, 166, 196, 222].flatMap((x) => [
+    { id: 'ew_bridge_s', x, y: 168 },
+    { id: 'ew_bridge_m', x, y: 196 },
+    { id: 'ew_bridge_n', x, y: 224 },
+  ]),
+];
+
 const OUTER_PLAZA_EXCLUSIONS = [
-  // Central spine & catapult corridors
-  ...[40, 120, 200, 280, 350].map((y) => ({ id: 'runway', x: 135, y })),
-  // Active hangar bays: bay 0 (y 22..78) left, bay 1 (y 150..206) right, bay 2 (y 278..334) left
-  { id: 'hangar_0l', x: 62, y: 50 },
-  { id: 'hangar_1r', x: 208, y: 178 },
-  { id: 'hangar_2l', x: 62, y: 306 },
+  ...BRIDGE_AND_SPINE_EXCLUSIONS,
+  { id: 'hangar_0p', x: 61, y: 56 },      // Bay 0 port: recessed fighter hangar
+  { id: 'rad_2s', x: 197, y: 318 },       // Bay 2 stbd: radiator array
+  { id: 'hatch_3p', x: 62, y: 444 },      // Bay 3 port: munitions hatch
 ];
 
 const SUPER_PLAZA_EXCLUSIONS = [
-  ...[40, 120, 200, 280, 350].map((y) => ({ id: 'runway', x: 135, y })),
-  // Active engine nacelles: bay 0 right, bay 1 left, bay 2 right
-  { id: 'nac_0r', x: 206, y: 64 },
-  { id: 'nac_1l', x: 64, y: 192 },
-  { id: 'nac_2r', x: 206, y: 320 },
+  ...BRIDGE_AND_SPINE_EXCLUSIONS,
+  { id: 'boiler_0p', x: 62, y: 60 },      // Bay 0 port: boiler pipe manifold
+  { id: 'nac_2s', x: 199, y: 318 },       // Bay 2 stbd: twin thruster nacelles
+  { id: 'sky_3p', x: 61, y: 446 },        // Bay 3 port: skylight well
 ];
 
 const COMMAND_PLAZA_EXCLUSIONS = [
-  ...[40, 120, 200, 280, 350].map((y) => ({ id: 'runway', x: 135, y })),
-  // Active cupolas: bay 0 left, bay 1 right, bay 2 left
-  { id: 'cup_0l', x: 64, y: 64 },
-  { id: 'cup_1r', x: 206, y: 192 },
-  { id: 'cup_2l', x: 64, y: 320 },
+  ...BRIDGE_AND_SPINE_EXCLUSIONS,
+  { id: 'banner_0p', x: 62, y: 62 },      // Bay 0 port: crimson banner gallery
+  { id: 'atrium_2s', x: 197, y: 320 },    // Bay 2 stbd: vaulted skylight atrium
+  { id: 'hangar_3p', x: 61, y: 438 },     // Bay 3 port: fighter hangar
 ];
 
 // ── Stage definition ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -112,18 +125,20 @@ export function define({ P }) {
     F1: C5,
   };
 
-  // Overlay shadow remap: when deck overlay emits CODE.DEEP_SH over cloud_loop, darken underlying cloud/sky!
+  // Wave 8 q4: Deep, unmistakable altitude shadow remap when deck overlay emits CODE.DEEP_SH over cloud_loop!
+  // Every target code stays strictly inside waterCodes [S0..C5] (100% cloud_abyss agreement) while dropping
+  // sunlit clouds from V=0.88 down to V=0.27..0.39 so the flying fortress's height reads at a glance!
   const overlayShadow = {
     code: CODE.DEEP_SH,
     remap: {
-      [C5]: C1, // sunlit warm-cream cloud -> cool royal-cerulean shadow
-      [C4]: C1, // warm-cream cloud body -> cool royal-cerulean shadow
-      [C3]: C0, // cool mid cloud -> deep cerulean shadow
-      [C2]: C0, // cool slate cloud -> deep cerulean shadow
-      [C1]: S2, // shadowed cloud underside -> royal indigo shadow
-      [C0]: S1, // deep cloud trough -> deep indigo shadow
-      [S4]: S2,
-      [S3]: S1,
+      [C5]: C0, // sunlit silver-mist crown -> deep slate-indigo cast shadow (preserves cloud relief inside shadow!)
+      [C4]: S1, // calm silver-mist cloud body -> deep navy altitude shadow
+      [C3]: S1, // cool mid cloud -> deep navy shadow
+      [C2]: S0, // cool slate cloud -> pitch indigo shadow
+      [C1]: S0,
+      [C0]: S0,
+      [S4]: S1,
+      [S3]: S0,
       [S2]: S0,
       [S1]: S0,
       [S0]: S0,
@@ -231,7 +246,11 @@ export function define({ P }) {
     landPass(r, W, H, ctx) {
       const { chunk } = ctx;
       if (chunk.id === 'cloud_loop' || chunk.id === 'cloud_boss_loop') {
-        return paintSkyAndClouds(r, W, H, { skyRamp: SKY_R, wyOfR: ctx.wyOfR });
+        return paintSkyAndClouds(r, W, H, {
+          skyRamp: SKY_R,
+          wyOfR: ctx.wyOfR,
+          isBossLoop: chunk.id === 'cloud_boss_loop',
+        });
       }
       return paintCitadelDeck(r, W, H, {
         chunk,
@@ -246,28 +265,34 @@ export function define({ P }) {
       spritePrefix: 'v8p_lm_cs6_',
       window: 260,
       start: 36,
-      clear: [14, 16],
+      clear: [12, 14],
       rules: {
-        moored_airship_a: { on: [CLOUD_HI, CLOUD_LO] },
-        moored_airship_b: { on: [CLOUD_HI, CLOUD_LO] },
-        floating_ruin: { on: [CLOUD_HI, CLOUD_LO] },
-        signal_beacon: { on: [DECK] },
-        wind_turbine: { on: [DECK] },
+        moored_barge_a: { on: [SKY, CLOUD_HI, CLOUD_LO] },
+        moored_barge_b: { on: [SKY, CLOUD_HI, CLOUD_LO] },
+        mooring_mast: { on: [SKY, CLOUD_HI, CLOUD_LO] },
+        floating_ruin: { on: [SKY, CLOUD_HI, CLOUD_LO] },
+        sky_bridge_house: { on: [DECK] },
+        drydock_cradle: { on: [DECK] },
+        condenser_vault: { on: [DECK] },
         command_spire: { on: [DECK] },
         citadel_keep: { on: [DECK] },
         cargo_crane: { on: [DECK] },
       },
       xScore: (cx, type, w0) => {
-        if (type === 'moored_airship_a' || type === 'moored_airship_b' || type === 'floating_ruin') {
-          const target = Math.floor(w0 / 260) % 2 ? 205 : 65;
+        if (type === 'mooring_mast') {
+          // Anchor mooring mast right on the E-W tether corridor (wy ~ 864) at x = 135 or x = 44!
+          return -160 + 0.2 * Math.abs(cx - 48);
+        }
+        if (type === 'moored_barge_a' || type === 'moored_barge_b' || type === 'floating_ruin') {
+          const target = Math.floor(w0 / 260) % 2 ? 202 : 68;
           return 0.25 * Math.abs(cx - target);
         }
-        // Center deck landmarks squarely on the 50 px raised flank terraces (x=66 port, x=206 starboard)
-        // and strongly penalise anything crossing into the inner catapult/runway trench (x in [90..180])
-        if (cx > 76 && cx < 194) return 9999;
-        const distPort = Math.abs(cx - 66);
-        const distStbd = Math.abs(cx - 206);
-        return 1.2 * Math.min(distPort, distStbd);
+        // Asymmetric deck plazas: Port apron (cx ~ 61) & Starboard raised citadel island (cx ~ 197)!
+        if (cx > 72 && cx < 184) return 9999;
+        const distPort = Math.abs(cx - 61);
+        const distStbd = Math.abs(cx - 197);
+        const bonus = type === 'drydock_cradle' ? -45 : 0;
+        return bonus + 1.2 * Math.min(distPort, distStbd);
       },
     },
     core: {
@@ -281,13 +306,14 @@ export function define({ P }) {
           smoothR: 0,
           sample: skyOnlySampler,
           landmarks: {
-            window: 280,
-            start: 48,
-            clear: [22, 26],
+            window: 260,
+            start: 40,
+            clear: [18, 22],
             rules: {
-              moored_airship_a: { on: [CLOUD_HI, CLOUD_LO] },
-              moored_airship_b: { on: [CLOUD_HI, CLOUD_LO] },
-              floating_ruin: { on: [CLOUD_HI, CLOUD_LO] },
+              moored_barge_a: { on: [SKY, CLOUD_HI, CLOUD_LO], y: [80, 320] },
+              moored_barge_b: { on: [SKY, CLOUD_HI, CLOUD_LO], y: [320, 620] },
+              floating_ruin: { on: [SKY, CLOUD_HI, CLOUD_LO], y: [560, 810] },
+              mooring_mast: { on: [SKY, CLOUD_HI, CLOUD_LO], y: [850, 916] },
             },
           },
         },
@@ -302,71 +328,73 @@ export function define({ P }) {
         },
         {
           id: 'deck_prow',
-          rows: 10,
+          rows: 11,
           loop: false,
-          worldOriginY: 20,
+          worldOriginY: 12,
           smoothR: 0,
-          sample: deckSpanSampler(40, 180),
-          checkPoints: deckCheckPoints(10, 20, 40, 180),
+          sample: deckSpanSampler(40, 188),
+          checkPoints: deckCheckPoints(11, 12, 40, 188),
           landmarks: null,
         },
         {
           id: 'deck_outer',
-          rows: 24,
+          rows: 32,
           loop: true,
           worldOriginY: 0,
           smoothR: 0,
           sample: deckSpanSampler(-9999, 99999),
-          checkPoints: deckCheckPoints(24, 0, -9999, 99999),
+          checkPoints: deckCheckPoints(32, 0, -9999, 99999),
           landmarks: {
-            window: 120,
-            start: 12,
-            clear: [12, 14],
+            window: 128,
+            start: 6,
+            clear: [10, 12],
             spawns: OUTER_PLAZA_EXCLUSIONS,
             rules: {
-              cargo_crane: { on: [DECK] },
-              signal_beacon: { on: [DECK] },
-              wind_turbine: { on: [DECK] },
+              drydock_cradle: { on: [DECK], y: [20, 124] },
+              condenser_vault: { on: [DECK], y: [256, 380] },
+              sky_bridge_house: { on: [DECK], y: [384, 506] },
             },
           },
         },
         {
           id: 'deck_superstructure',
-          rows: 24,
+          rows: 32,
           loop: true,
           worldOriginY: 0,
           smoothR: 0,
           sample: deckSpanSampler(-9999, 99999),
-          checkPoints: deckCheckPoints(24, 0, -9999, 99999),
+          checkPoints: deckCheckPoints(32, 0, -9999, 99999),
           landmarks: {
-            window: 120,
-            start: 12,
-            clear: [12, 14],
+            window: 128,
+            start: 6,
+            clear: [10, 12],
             spawns: SUPER_PLAZA_EXCLUSIONS,
             rules: {
-              command_spire: { on: [DECK] },
+              command_spire: { on: [DECK], y: [20, 124] },
+              drydock_cradle: { on: [DECK], y: [256, 380] },
+              sky_bridge_house: { on: [DECK], y: [384, 506] },
               cargo_crane: { on: [DECK] },
-              wind_turbine: { on: [DECK] },
             },
           },
         },
         {
           id: 'deck_command',
-          rows: 24,
+          rows: 32,
           loop: true,
           worldOriginY: 0,
           smoothR: 0,
           sample: deckSpanSampler(-9999, 99999),
-          checkPoints: deckCheckPoints(24, 0, -9999, 99999),
+          checkPoints: deckCheckPoints(32, 0, -9999, 99999),
           landmarks: {
-            window: 120,
-            start: 12,
-            clear: [12, 14],
+            window: 128,
+            start: 6,
+            clear: [10, 12],
             spawns: COMMAND_PLAZA_EXCLUSIONS,
             rules: {
-              citadel_keep: { on: [DECK] },
-              command_spire: { on: [DECK] },
-              signal_beacon: { on: [DECK] },
+              citadel_keep: { on: [DECK], y: [20, 124] },
+              condenser_vault: { on: [DECK], y: [256, 380] },
+              command_spire: { on: [DECK], y: [384, 506] },
+              sky_bridge_house: { on: [DECK] },
             },
           },
         },
@@ -397,8 +425,8 @@ export function define({ P }) {
       sources: () => [
         'src/render/terrain/sector6Sky.ts (sec_6_sky_citadel analytic field)',
         'assets/tiles/core_s6/kit.json (PixelLab sky/cloud Wang sets & quilted macro blocks)',
-        'tools/artgen/stages/core_s6_clouds.mjs (3-plane sky & sculpted cumulus banks)',
-        'tools/artgen/stages/core_s6_deck.mjs (coded Sky Citadel flying fortress architecture)',
+        'tools/artgen/stages/core_s6_clouds.mjs (3-plane cool sky, E-W cloud ridge & mooring tether line)',
+        'tools/artgen/stages/core_s6_deck.mjs (asymmetric Sky Citadel deck, E-W bridges & deep altitude shadow)',
       ],
     },
   };

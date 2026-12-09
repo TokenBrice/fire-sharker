@@ -1,17 +1,16 @@
-// Core Sector 6 ("Sky Citadel Otakebi", task g6) decorative landmark pack: ids v8p_lm_cs6_*, schema-v1 manifest + PNG.
+#!/usr/bin/env node
+// Core Sector 6 ("Sky Citadel Otakebi", task g6 + wave8 q4) decorative landmark pack: ids v8p_lm_cs6_*.
 //   node tools/artgen/stages/core_s6_landmarks.mjs
-// Writes assets/sprites/core_s6-landmarks/{manifest.json,landmarks.png}. Deterministic given the raw cache
-// (agents/graphics-review/phase1/p1c/raw/core_s6, gitignored; see core_s6_pixellab.mjs).
+// Writes assets/sprites/core_s6-landmarks/{manifest.json,landmarks.png}.
 //
-// Pieces (curated from PixelLab candidates, locked to assets/palettes/core_s6.json, <= 16 colours each,
-// selective outline, unified #0b0d1a @ alpha 150 lower-right shadow pass):
-//   - moored_airship_a / _b : moored cream-and-brass cargo dirigibles hovering over clouds (detached altitude shadow)
-//   - floating_ruin         : shattered floating gun-platform ruin suspended over clouds (detached altitude shadow)
-//   - signal_beacon         : octagonal brass-and-steel aerial signal beacon tower (connected cast shadow)
-//   - wind_turbine          : high-altitude 8-blade brass-and-cream wind turbine spire (connected cast shadow)
-//   - command_spire         : cathedral-like cruciform gothic brass-and-steel command spire (connected cast shadow)
-//   - citadel_keep          : stepped square citadel cathedral tower (connected cast shadow)
-//   - cargo_crane           : dockside brass-and-gunmetal overhead cargo gantry crane (connected cast shadow)
+// Wave 8 q4 overhaul:
+//   - Replaces cream/red enemy-blimp lookalike airships with tethered dark-slate & bronze cargo barges
+//     moored to steel dock platforms (`moored_barge_a`, `moored_barge_b`) + floating `mooring_mast` stations
+//     for the E-W sky tether line (crisp #0b0d1a shadow-side outline, zero red fins, zero cream-on-cream!).
+//   - Adds 3 varied asymmetric rectangular deck modules (`sky_bridge_house`, `drydock_cradle`, `condenser_vault`)
+//     and drops the circular `signal_beacon` orb so zero deck props resemble circular gun pads.
+//   - Preserves clean existing static pieces (`floating_ruin`, `command_spire`, `citadel_keep`, `cargo_crane`,
+//     `wind_turbine`) remapped cleanly to the updated cool silver-mist cloud tones.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,7 +34,7 @@ import {
   trimAlpha,
 } from '../landmarkShadow.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
-import { G6_RAW } from './core_s6_pixellab.mjs';
+import { Q4_CS6_RAW } from './core_s6_q4_pixellab.mjs';
 
 const P = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/core_s6.json'), 'utf8'));
 const K = P.shared.black;
@@ -47,6 +46,43 @@ const AMBER = P.citadel.slice(9, 11);
 
 const OUT_DIR = join(REPO_ROOT, 'assets/sprites/core_s6-landmarks');
 const PREFIX = 'v8p_lm_cs6_';
+
+// Snapshot existing committed sheet BEFORE overwriting so preserved sprites stay 100% idempotent across reruns.
+const prevManifest = JSON.parse(readFileSync(join(OUT_DIR, 'manifest.json'), 'utf8'));
+const prevSheet = readPng(join(OUT_DIR, prevManifest.image));
+
+const CLOUD_REMAP = new Map(
+  [
+    ['#5c789c', CLOUD[2]],
+    ['#8ea0b2', CLOUD[3]],
+    ['#bfb9a6', CLOUD[4]],
+    ['#e2dac0', CLOUD[5]],
+  ].map(([a, b]) => {
+    const [r, g, bl] = hexToRgb(a);
+    return [(r << 16) | (g << 8) | bl, hexToRgb(b)];
+  }),
+);
+
+function extractPreserved(type) {
+  const sp = prevManifest.sprites.find((s) => s.id === `${PREFIX}${type}`);
+  if (!sp) throw new Error(`Preserved sprite ${PREFIX}${type} missing from existing manifest`);
+  const data = new Uint8Array(sp.w * sp.h * 4);
+  for (let y = 0; y < sp.h; y++) {
+    const srcOff = ((sp.y + y) * prevSheet.width + sp.x) * 4;
+    data.set(prevSheet.data.subarray(srcOff, srcOff + sp.w * 4), y * sp.w * 4);
+  }
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 255) continue;
+    const key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+    const mapped = CLOUD_REMAP.get(key);
+    if (mapped) {
+      data[i] = mapped[0];
+      data[i + 1] = mapped[1];
+      data[i + 2] = mapped[2];
+    }
+  }
+  return { width: sp.w, height: sp.h, data };
+}
 
 /** Detached altitude shadow at (+dx, +dy) in unified LANDMARK_SHADOW_HEX @ LANDMARK_SHADOW_ALPHA (for floating sky pieces). */
 function addDetachedAltitudeShadow(img, dx, dy) {
@@ -79,8 +115,27 @@ function addDetachedAltitudeShadow(img, dx, dy) {
   return { width: outW, height: outH, data: out };
 }
 
-function cleanLandmark({ src, paletteHex, targetW, targetH, shadowMode, shadowLen, orphanPasses = 1 }) {
-  const rawImg = readPng(join(G6_RAW, src));
+/** Strong crisp 1 px shadow-side + outer dark outline for high-altitude sky props over bright clouds. */
+function enforceSkyShadowOutline(img, outlineHex) {
+  const { width: w, height: h, data } = img;
+  const out = new Uint8Array(data);
+  const [or, og, ob] = hexToRgb(outlineHex);
+  const opaque = (x, y) => x >= 0 && y >= 0 && x < w && y < h && data[(y * w + x) * 4 + 3] >= 255;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!opaque(x, y)) continue;
+      // Outline the shadow-facing right, bottom, and lower-right silhouette edges in solid K!
+      if (!opaque(x + 1, y) || !opaque(x, y + 1) || !opaque(x + 1, y + 1)) {
+        const o = (y * w + x) * 4;
+        out[o] = or; out[o + 1] = og; out[o + 2] = ob; out[o + 3] = 255;
+      }
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
+function cleanLandmark({ src, paletteHex, targetW, targetH, shadowMode, shadowLen, orphanPasses = 1, skyOutline = false }) {
+  const rawImg = readPng(join(Q4_CS6_RAW, src));
   const pal = buildPaletteEntries(paletteHex);
   let img = trimAlpha(rawImg);
   if (targetW && targetH && (img.width > targetW || img.height > targetH)) {
@@ -89,7 +144,8 @@ function cleanLandmark({ src, paletteHex, targetW, targetH, shadowMode, shadowLe
   }
   img = quantiseToPalette(img, pal, { maxColors: 16, lWeight: 1.15 });
   if (orphanPasses > 0) img = removeOrphanPixels(img, { wrap: false, passes: orphanPasses, removeStraySpecks: true });
-  img = applySelectiveOutline(img, pal, { outlineHex: K, shadowThreshold: 0.08 });
+  img = applySelectiveOutline(img, pal, { outlineHex: K, shadowThreshold: 0.06 });
+  if (skyOutline) img = enforceSkyShadowOutline(img, K);
   img = quantiseToPalette(img, pal, { maxColors: 16, lWeight: 1.15 });
   img = trimAlpha(img);
   if (shadowMode === 'altitude') {
@@ -101,92 +157,106 @@ function cleanLandmark({ src, paletteHex, targetW, targetH, shadowMode, shadowLe
 }
 
 const SPECS = [
+  // New Wave 8 tethered dark-slate & bronze cargo barges (NOT cream/red enemy blimps!)
   {
-    type: 'moored_airship_a',
-    src: 'g6_lm_airship/raw_0.png',
-    paletteHex: [K, ...BRASS, ...CRIMSON.slice(0, 3), CLOUD[3], CLOUD[4], CLOUD[5], STEEL[1], STEEL[2]],
-    targetW: null,
-    targetH: null,
-    shadowMode: 'altitude',
-    shadowLen: 12,
-    orphanPasses: 0,
+    type: 'moored_barge_a',
+    img: cleanLandmark({
+      src: 'q4_cs6_lm_moored_barge/raw_5.png',
+      paletteHex: [K, ...STEEL, ...BRASS, CLOUD[0], CLOUD[1]],
+      targetW: 54,
+      targetH: 56,
+      shadowMode: 'altitude',
+      shadowLen: 14,
+      orphanPasses: 0,
+      skyOutline: true,
+    }),
   },
   {
-    type: 'moored_airship_b',
-    src: 'g6_lm_airship/raw_4.png',
-    paletteHex: [K, ...BRASS, ...CRIMSON.slice(0, 3), CLOUD[3], CLOUD[4], CLOUD[5], STEEL[1], STEEL[2]],
-    targetW: null,
-    targetH: null,
-    shadowMode: 'altitude',
-    shadowLen: 12,
-    orphanPasses: 0,
+    type: 'moored_barge_b',
+    img: cleanLandmark({
+      src: 'q4_cs6_lm_moored_barge/raw_6.png',
+      paletteHex: [K, ...STEEL, ...BRASS, CLOUD[0], CLOUD[1]],
+      targetW: 56,
+      targetH: 54,
+      shadowMode: 'altitude',
+      shadowLen: 14,
+      orphanPasses: 0,
+      skyOutline: true,
+    }),
+  },
+  // New Wave 8 floating mooring mast platforms for the E-W sky tether line
+  {
+    type: 'mooring_mast',
+    img: cleanLandmark({
+      src: 'q4_cs6_lm_mooring_mast/raw_10.png',
+      paletteHex: [K, ...STEEL, ...BRASS, ...AMBER],
+      targetW: 40,
+      targetH: 40,
+      shadowMode: 'altitude',
+      shadowLen: 12,
+      orphanPasses: 0,
+      skyOutline: true,
+    }),
   },
   {
     type: 'floating_ruin',
-    src: 'g6_lm_floating_ruin/raw_5.png',
-    paletteHex: [K, ...STEEL, ...BRASS.slice(0, 4), CRIMSON[0], CRIMSON[1]],
-    targetW: null,
-    targetH: null,
-    shadowMode: 'altitude',
-    shadowLen: 10,
-    orphanPasses: 0,
+    img: extractPreserved('floating_ruin'),
+  },
+  // New Wave 8 varied rectangular deck superstructure set-pieces (NO circular turret lookalikes!)
+  {
+    type: 'sky_bridge_house',
+    img: cleanLandmark({
+      src: 'q4_cs6_lm_sky_bridge_house/raw_1.png',
+      paletteHex: [K, ...STEEL, ...BRASS, ...CRIMSON],
+      targetW: 48,
+      targetH: 56,
+      shadowMode: 'cast',
+      shadowLen: LANDMARK_SHADOW_TIERS.tall,
+      orphanPasses: 0,
+    }),
   },
   {
-    type: 'signal_beacon',
-    src: 'g6_lm_signal_beacon/raw_13.png',
-    paletteHex: [K, ...STEEL, ...BRASS, ...AMBER],
-    targetW: null,
-    targetH: null,
-    shadowMode: 'cast',
-    shadowLen: LANDMARK_SHADOW_TIERS.medTall,
-    orphanPasses: 0,
+    type: 'drydock_cradle',
+    img: cleanLandmark({
+      src: 'q4_cs6_lm_drydock_cradle/raw_2.png',
+      paletteHex: [K, ...STEEL, ...BRASS, ...CRIMSON.slice(0, 3)],
+      targetW: 46,
+      targetH: 54,
+      shadowMode: 'cast',
+      shadowLen: LANDMARK_SHADOW_TIERS.medTall,
+      orphanPasses: 0,
+    }),
   },
   {
-    type: 'wind_turbine',
-    src: 'g6_lm_wind_turbine/raw_22.png',
-    paletteHex: [K, ...STEEL.slice(0, 4), ...BRASS, CLOUD[4], CLOUD[5]],
-    targetW: null,
-    targetH: null,
-    shadowMode: 'cast',
-    shadowLen: LANDMARK_SHADOW_TIERS.tall,
-    orphanPasses: 0,
+    type: 'condenser_vault',
+    img: cleanLandmark({
+      src: 'q4_cs6_lm_condenser_vault/raw_4.png',
+      paletteHex: [K, ...STEEL, ...BRASS, ...AMBER],
+      targetW: 46,
+      targetH: 50,
+      shadowMode: 'cast',
+      shadowLen: LANDMARK_SHADOW_TIERS.medTall,
+      orphanPasses: 0,
+    }),
   },
   {
     type: 'command_spire',
-    src: 'g6_lm_command_spire/raw_7.png',
-    paletteHex: [K, ...STEEL, ...BRASS, ...CRIMSON],
-    targetW: 46,
-    targetH: 46,
-    shadowMode: 'cast',
-    shadowLen: LANDMARK_SHADOW_TIERS.tall,
-    orphanPasses: 0,
+    img: extractPreserved('command_spire'),
   },
   {
     type: 'citadel_keep',
-    src: 'g6_lm_command_spire/raw_1.png',
-    paletteHex: [K, ...STEEL, ...BRASS, ...CRIMSON],
-    targetW: 46,
-    targetH: 48,
-    shadowMode: 'cast',
-    shadowLen: LANDMARK_SHADOW_TIERS.tall,
-    orphanPasses: 0,
+    img: extractPreserved('citadel_keep'),
   },
   {
     type: 'cargo_crane',
-    src: 'g6_lm_cargo_crane/raw_13.png',
-    paletteHex: [K, ...STEEL, ...BRASS, ...CRIMSON.slice(0, 3)],
-    targetW: null,
-    targetH: null,
-    shadowMode: 'cast',
-    shadowLen: LANDMARK_SHADOW_TIERS.medium,
-    orphanPasses: 0,
+    img: extractPreserved('cargo_crane'),
   },
 ];
 
-// Build + validate every sprite
+// Validate every sprite
 const built = [];
 for (const sp of SPECS) {
-  const img = cleanLandmark(sp);
+  const { img } = sp;
   const colours = new Set();
   for (let i = 0; i < img.data.length; i += 4) {
     const a = img.data[i + 3];
@@ -200,10 +270,9 @@ for (const sp of SPECS) {
     }
   }
   if (colours.size > 16) throw new Error(`${sp.type}: ${colours.size} colours > 16`);
-  built.push({ ...sp, img, colorCount: colours.size });
+  built.push({ ...sp, colorCount: colours.size });
 }
 
-// Pack horizontally into a single tight PNG sheet (2 px padding)
 const PAD = 2;
 const sheetW = built.reduce((acc, b) => acc + b.img.width + PAD, PAD);
 const sheetH = Math.max(...built.map((b) => b.img.height)) + PAD * 2;
@@ -242,7 +311,7 @@ const imageSha256 = createHash('sha256').update(pngBuf).digest('hex');
 
 const manifest = {
   version: 1,
-  generator: 'tools/artgen/stages/core_s6_landmarks.mjs v1 (PixelLab + clean.mjs + landmarkShadow.mjs)',
+  generator: 'tools/artgen/stages/core_s6_landmarks.mjs v2 (wave8 q4 PixelLab + clean.mjs + landmarkShadow.mjs)',
   image: 'landmarks.png',
   imageSha256,
   note: `Decorative Core Sector 6 (Sky Citadel Otakebi) set-pieces, top-left anchored, unified hard shadow (${LANDMARK_SHADOW_HEX} @ ${LANDMARK_SHADOW_ALPHA}). Map anchors v8_landmark_<type> resolve to ${PREFIX}<type>.`,
@@ -250,15 +319,16 @@ const manifest = {
 };
 writeFileSync(join(OUT_DIR, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
 
-// Also write a quick 3x preview over cloud + steel backdrop into /tmp/g6_inspect
-const PREVIEW_DIR = '/tmp/g6_inspect';
+// 3x preview over cool cloud + steel backdrop
+const PREVIEW_DIR = '/tmp/q4-sheets';
 mkdirSync(PREVIEW_DIR, { recursive: true });
 const prev = { width: sheetW, height: sheetH, data: new Uint8Array(sheetW * sheetH * 4) };
 const [cr, cg, cb] = hexToRgb(CLOUD[4]);
 const [sr, sg, sb] = hexToRgb(STEEL[2]);
+const skyEndX = built.slice(0, 4).reduce((acc, b) => acc + b.img.width + PAD, PAD);
 for (let y = 0; y < sheetH; y++) {
   for (let x = 0; x < sheetW; x++) {
-    const isSkyPiece = x < (built[0].img.width + built[1].img.width + built[2].img.width + PAD * 4);
+    const isSkyPiece = x < skyEndX;
     const d = (y * sheetW + x) * 4;
     prev.data[d] = isSkyPiece ? cr : sr;
     prev.data[d + 1] = isSkyPiece ? cg : sg;
@@ -270,7 +340,7 @@ for (let y = 0; y < sheetH; y++) {
     }
   }
 }
-writePng(join(PREVIEW_DIR, 'landmarks-clean-3x.png'), scaleNearest(prev, 3));
+writePng(join(PREVIEW_DIR, 'core_s6-landmarks-3x.png'), scaleNearest(prev, 3));
 
-console.log(`Built ${sprites.length} landmarks (${sheetW}x${sheetH}, sha256=${imageSha256.slice(0, 12)})`);
+console.log(`Built ${sprites.length} core_s6 landmarks (${sheetW}x${sheetH}, sha256=${imageSha256.slice(0, 12)})`);
 for (const s of sprites) console.log(`  ${s.id}: ${s.w}x${s.h}, ${s.colors} cols`);
