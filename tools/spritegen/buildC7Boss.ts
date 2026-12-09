@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { encodePng } from '../gfx/png.mjs';
 import { mapMesh, rotZ, type Mesh } from './mesh.ts';
 import { render, type Frame, type RenderSpec } from './render.ts';
-import { SHIPS, airframeA, airframeB, banked, scaled, shipScale, specOf, type Ship } from './units/bossC7/airframe.ts';
+import { SHIPS, WING_SCALE, airframeA, airframeB, banked, paintSilverPanels, scaled, shipScale, specOf, type Ship } from './units/bossC7/airframe.ts';
 import { cityImage } from './units/bossC7/city.ts';
 import { charWreck, paintShipDamage, type Tier } from './units/bossC7/damage.ts';
 import { fxFrames } from './units/bossC7/fx.ts';
@@ -34,12 +34,14 @@ const writePng = (path: string, img: Img): void => { mkdirSync(dirname(path), { 
 export const BX = 135, BY = 100;
 /** Ship offsets from the boss origin at rest (sim: wingmen at (±76, −22)). */
 export const SHIP_AT: Readonly<Record<Ship, readonly [number, number]>> = { lead: [0, 0], wl: [-76, -22], wr: [76, -22] };
-/** Ground shadow offset of the formation (far below: long, to the lower-right). */
-export const AIR_SHADOW = [26, 32] as const;
+/** Ground shadow offset of the formation (45° lower-right). */
+export const AIR_SHADOW = [24, 26] as const;
 
 function shipFrame(ship: Ship, v: 'A' | 'B', bank: -1 | 0 | 1 = 0): Frame {
   const mesh = v === 'A' ? airframeA(ship) : airframeB(ship);
-  return render(banked(scaled(mesh, shipScale(ship)), ship, bank), specOf(ship));
+  const f = render(banked(scaled(mesh, shipScale(ship)), ship, bank), specOf(ship));
+  if (v === 'A') { paintSilverPanels(f, ship, bank); cleanOrphans(f); }
+  return f;
 }
 
 function studyScene(v: 'A' | 'B', banks: Readonly<Record<Ship, -1 | 0 | 1>> = { lead: 0, wl: 0, wr: 0 }): Img {
@@ -86,11 +88,13 @@ const tailRot = (d: number) => ((d - 2) * Math.PI) / 6;
 export const FALL_ANGLES = 8;
 export const FALL_SCALES = [1, 0.78, 0.56] as const;
 /** Where the falling wrecks break: the left wing outboard of this span (lead units). */
-const BREAK_X = 30;
+const BREAK_X = 24;
 
 export function shipFrameT(ship: Ship, bank: -1 | 0 | 1, tier: Tier): Frame {
   const f = render(banked(scaled(airframeA(ship), shipScale(ship)), ship, bank), specOf(ship));
+  paintSilverPanels(f, ship, bank);
   paintShipDamage(f, ship, bank, tier);
+  cleanOrphans(f);
   return f;
 }
 
@@ -139,7 +143,7 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
     });
     const pieceL = airframeA(ship, { onlyLeftPiece: BREAK_X });
     // centre the piece on its own middle so it tumbles about itself
-    const cx = -46, cy = 24;
+    const cx = -35, cy = 23;
     const piece = mapMesh(pieceL, (p) => [p[0] - cx, p[1] - cy, p[2]], (n) => n);
     const pspec = wreckSpec(spinSize(scaled(piece, k)));
     for (const side of ship === 'lead' ? ['l', 'r'] as const : ['l'] as const) {
@@ -164,11 +168,11 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
   // Render-only gunners: dorsal power turrets (lead / wingman size) and tail guns, traversed by the overlay.
   for (let d = 0; d < 9; d++) {
     push(`v8b_c7_dorsal_d${pad(d)}`, render(dorsalMesh(dirRot(d)), DORSAL_SPEC), DORSAL_SPEC.ax, DORSAL_SPEC.ay, ['gunner', 'direction'], { silhouette: false, extra: { dir: d, dirs: 9 } });
-    push(`v8b_c7_dorsal_s_d${pad(d)}`, render(dorsalMesh(dirRot(d), 0.76), DORSAL_SPEC), DORSAL_SPEC.ax, DORSAL_SPEC.ay, ['gunner', 'direction'], { silhouette: false, extra: { dir: d, dirs: 9 } });
+    push(`v8b_c7_dorsal_s_d${pad(d)}`, render(dorsalMesh(dirRot(d), Math.max(0.62, WING_SCALE)), DORSAL_SPEC), DORSAL_SPEC.ax, DORSAL_SPEC.ay, ['gunner', 'direction'], { silhouette: false, extra: { dir: d, dirs: 9 } });
   }
   for (let d = 0; d < TAIL_DIRS; d++) {
     push(`v8b_c7_tail_d${pad(d)}`, render(tailMesh(tailRot(d)), TAIL_SPEC), TAIL_SPEC.ax, TAIL_SPEC.ay, ['gunner'], { silhouette: false, extra: { dir: d, dirs: TAIL_DIRS } });
-    push(`v8b_c7_tail_s_d${pad(d)}`, render(tailMesh(tailRot(d), 0.76), TAIL_SPEC), TAIL_SPEC.ax, TAIL_SPEC.ay, ['gunner'], { silhouette: false, extra: { dir: d, dirs: TAIL_DIRS } });
+    push(`v8b_c7_tail_s_d${pad(d)}`, render(tailMesh(tailRot(d), Math.max(0.64, WING_SCALE)), TAIL_SPEC), TAIL_SPEC.ax, TAIL_SPEC.ay, ['gunner'], { silhouette: false, extra: { dir: d, dirs: TAIL_DIRS } });
   }
 
   // FX: prop discs (the legacy thruster frames map onto the lead's prop disc), smoke, fire, lamps, shards.

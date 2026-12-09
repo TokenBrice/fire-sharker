@@ -93,8 +93,8 @@ const sid = (id: string): SpriteId => id as SpriteId;
 // v0.8 super-bomber rig (geometry constants mirror tools/spritegen/units/bossC6/*.ts; tests pin them)
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Ground shadow offset while flying (screen px): far to the lower-right, it flies high (`FLY_SHADOW` in fx.ts). */
-export const V8_C6_FLY_SHADOW = [28, 54] as const;
+/** Ground shadow offset while flying (screen px): single 45° lower-right silhouette shadow (`FLY_SHADOW` in fx.ts). */
+export const V8_C6_FLY_SHADOW = [34, 36] as const;
 /** Engine nacelles [x, prop-disc y, exhaust y, fire y]; prop sizes l/m/s from the inside out. */
 export const V8_C6_ENGINES: readonly (readonly [number, number, number, number])[] = [
   [-101, 24, -17, -4], [-66, 36, -24, -2], [-30, 48, -30, 0],
@@ -103,9 +103,9 @@ export const V8_C6_ENGINES: readonly (readonly [number, number, number, number])
 const PROP_KEY = ['s', 'm', 'l', 'l', 'm', 's'] as const;
 /** Damage spots [x, y, radius, tier] — identical to `DAMAGE_SPOTS` in tools/spritegen/units/bossC6/damage.ts. */
 export const V8_C6_DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-114, 4, 5, 1], [40, 6, 5, 1], [-18, -62, 4, 1],
-  [-88, -10, 7, 2], [80, -4, 6, 2], [14, 52, 5, 2], [-40, 18, 6, 2],
-  [116, -4, 7, 3], [-60, -20, 7, 3], [54, 20, 7, 3], [-8, -42, 6, 3],
+  [-114, 4, 6, 1], [40, 6, 6, 1], [-18, -62, 5, 1],
+  [-88, -10, 9, 2], [80, -4, 8, 2], [14, 52, 6, 2], [-40, 18, 8, 2],
+  [116, -4, 9, 3], [-60, -20, 9, 3], [54, 20, 9, 3], [-8, -42, 7, 3],
 ];
 /** Falling sections [piece, centre x, centre y] — identical to `PIECE_CENTRE` in damage.ts. */
 export const V8_C6_PIECES: readonly (readonly ['wingl' | 'wingr' | 'tail', number, number])[] = [['wingl', -92, 2], ['wingr', 92, 2], ['tail', 0, -74]];
@@ -229,12 +229,8 @@ export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const engines = dead ? null : v8C6EngineStates(tier, s.partAlive, ENGINE_SCRATCH);
 
   if (!split) {
+    // Single clean 45° lower-right silhouette shadow (no overlapping nacelle/prop oval shadows)
     emit('v8b_c6_hull', sdx, sdy, 'shadow', 0.95);
-    for (let i = 0; i < 6; i++) {
-      const [x, py] = V8_C6_ENGINES[i]!;
-      if (!engines || engines[i]! >= 2) continue;
-      emit(`v8b_c6_propsh_${PROP_KEY[i]}`, x + sdx, py + sdy, 'shadow', 0.35);
-    }
     // wingtip vapour trails streaming aft
     if (!dead) for (const side of [-1, 1] as const) emit(`v8b_c6_trail_${(tick >> 1) & 3}`, side * WINGTIP_X, -6, 'under', 0.5);
 

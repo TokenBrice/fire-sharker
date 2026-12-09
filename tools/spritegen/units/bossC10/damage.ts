@@ -9,9 +9,9 @@ import { alphaAt, blank, cleanOrphans, collectFeet, hash, isOutline, masonry, ra
 
 /** Damage spots [x, y, radius, tier] (screen px from the origin): shell holes; tier-3 ones burn (the overlay's fires). */
 export const DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-92, -56, 5, 1], [104, 8, 4, 1], [-40, 30, 4, 1], [40, 52, 3, 1],
-  [-112, 0, 6, 2], [86, -76, 5, 2], [-30, 58, 4, 2], [50, 26, 5, 2],
-  [-74, -20, 6, 3], [118, -50, 6, 3], [30, -8, 5, 3], [-14, 52, 5, 3],
+  [-86, -56, 5, 1], [94, 8, 4, 1], [-40, 30, 4, 1], [40, 52, 3, 1],
+  [-96, 0, 6, 2], [82, -74, 5, 2], [-30, 58, 4, 2], [50, 26, 5, 2],
+  [-74, -20, 6, 3], [98, -50, 6, 3], [30, -8, 5, 3], [-14, 52, 5, 3],
 ];
 /** Front-wall breaches [x, half-width, tier]. */
 export const BREACHES: readonly (readonly [number, number, 1 | 2 | 3])[] = [[-20, 5, 1], [24, 4, 1], [-36, 4, 2], [8, 5, 3]];
@@ -102,10 +102,10 @@ export function stageFrame(st: Stage, spec: RenderSpec = HULL_SPEC): Frame {
   if (L >= 4) {
     // the whole shell burnt out: scorch everything a step, glowing pits where the bastions and the keep stood
     for (let i = 0; i < 34; i++) {
-      const x = Math.round((hash(i, 1, 77) - 0.5) * 260), y = Math.round((hash(i, 2, 77) - 0.5) * 210) - 10;
+      const x = Math.round((hash(i, 1, 77) - 0.5) * 224), y = Math.round((hash(i, 2, 77) - 0.5) * 210) - 10;
       scorch(f, x, y, 9 + hash(i, 3, 77) * 10, 1, 200 + i);
     }
-    for (const [x, y, r] of [[-58, 62, 9], [58, 62, 9], [-58, -54, 9], [58, -54, 9], [0, -30, 11], [0, 36, 10], [-110, -40, 7], [112, -20, 7]] as const) {
+    for (const [x, y, r] of [[-58, 62, 9], [58, 62, 9], [-58, -54, 9], [58, -54, 9], [0, -30, 11], [0, 36, 10], [-96, -40, 7], [98, -20, 7]] as const) {
       hole(f, x, y, r, true, 90 + x + y);
     }
     fissure(f, [[-30, -10], [-20, 4], [-26, 20], [-16, 34]], true);

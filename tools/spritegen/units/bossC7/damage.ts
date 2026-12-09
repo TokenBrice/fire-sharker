@@ -1,4 +1,4 @@
-// `boss_c7_bomber_trio` per-ship damage (v0.8 b7): baked into whole bank frames, cumulative by tier.
+// `boss_c7_bomber_trio` per-ship damage (v0.8 b7 / w5-a3): baked into whole bank frames, cumulative by tier.
 //   tier 1: scattered bullet strikes and a scorched panel;
 //   tier 2: one engine burnt out (charred cowl, embers), a hole torn clean through a wing (transparent);
 //   tier 3: a second engine dead, a big ragged hole, the tail shot up.
@@ -11,28 +11,28 @@ import { cleanOrphans, clearPx, hash, rampAt, setHex, setPx } from '../bossC3/li
 export type Tier = 0 | 1 | 2 | 3;
 interface Spot { readonly x: number; readonly y: number; readonly z: number; readonly r: number; readonly tier: 1 | 2 | 3; readonly kind: 'scorch' | 'hole' | 'engine' | 'strikes' }
 
-const eng = (side: -1 | 1, i: 0 | 1): readonly [number, number] => [side * ENGINES[i]![0], ENGINES[i]![1] - 9];
-/** Engines that burn out at tier 2 and tier 3: [x, y] in lead units (the engine body, behind the cowl). */
+const eng = (side: -1 | 1, i: 0 | 1): readonly [number, number] => [side * ENGINES[i]![0], ENGINES[i]![1] - 8];
+/** Engines that burn out at tier 2 and tier 3: [x, y] in lead units (lead has 4 engines; wingmen have 2 at index 0). */
 export const DEAD_ENGINES: Readonly<Record<Ship, readonly [readonly [number, number], readonly [number, number]]>> = {
   lead: [eng(-1, 1), eng(1, 0)],
-  wl: [eng(-1, 0), eng(1, 1)],
-  wr: [eng(1, 1), eng(-1, 0)],
+  wl: [eng(-1, 0), eng(1, 0)],
+  wr: [eng(1, 0), eng(-1, 0)],
 };
 
 function spotsOf(ship: Ship): Spot[] {
   const [e2, e3] = DEAD_ENGINES[ship];
   const s = ship === 'wl' ? -1 : 1; // mirror the wing damage between the wingmen so they differ
   const base: Spot[] = [
-    { x: s * 18, y: 22, z: 6, r: 9, tier: 1, kind: 'strikes' },
-    { x: -s * 44, y: 24, z: 5, r: 8, tier: 1, kind: 'strikes' },
-    { x: -s * 6, y: -14, z: 11, r: 4, tier: 1, kind: 'scorch' },
-    { x: e2[0], y: e2[1], z: 8, r: 5.5, tier: 2, kind: 'engine' },
-    { x: -s * 44, y: 22, z: 5, r: 5.2, tier: 2, kind: 'hole' },
-    { x: s * 8, y: -30, z: 9, r: 4.5, tier: 2, kind: 'scorch' },
-    { x: e3[0], y: e3[1], z: 8, r: 5.5, tier: 3, kind: 'engine' },
-    { x: s * 26, y: 21, z: 5, r: 7.4, tier: 3, kind: 'hole' },
-    { x: -s * 15, y: -44, z: 6, r: 5, tier: 3, kind: 'hole' },
-    { x: s * 2, y: 40, z: 9, r: 5, tier: 3, kind: 'scorch' },
+    { x: s * 16, y: 22, z: 6, r: 7.5, tier: 1, kind: 'strikes' },
+    { x: -s * 34, y: 23, z: 5, r: 6.5, tier: 1, kind: 'strikes' },
+    { x: -s * 5, y: -14, z: 11, r: 4, tier: 1, kind: 'scorch' },
+    { x: e2[0], y: e2[1], z: 8, r: 5.2, tier: 2, kind: 'engine' },
+    { x: -s * 32, y: 22, z: 5, r: 5.0, tier: 2, kind: 'hole' },
+    { x: s * 6, y: -28, z: 9, r: 4.2, tier: 2, kind: 'scorch' },
+    { x: e3[0], y: e3[1], z: 8, r: 5.2, tier: 3, kind: 'engine' },
+    { x: s * 22, y: 22, z: 5, r: 6.4, tier: 3, kind: 'hole' },
+    { x: -s * 12, y: -42, z: 6, r: 4.6, tier: 3, kind: 'hole' },
+    { x: s * 2, y: 38, z: 9, r: 4.6, tier: 3, kind: 'scorch' },
   ];
   return base;
 }
@@ -53,8 +53,9 @@ function char(f: Frame, x: number, y: number, deep: boolean): void {
   if (!src) return;
   const [name, tone] = src;
   if (name === 'glass') setPx(f, x, y, 'dark_metal', deep ? 1 : 2);
-  else if (name === 'c7_maroon' || name === 'crane_gunmetal') setPx(f, x, y, name, Math.max(0, tone - (deep ? 3 : 2)));
-  else setPx(f, x, y, 'dark_metal', deep ? 0 : 1);
+  else if (name === 'ship_upper_pale' || name === 'naval_steel' || name === 'crane_gunmetal' || name === 'livery_red') {
+    setPx(f, x, y, name, Math.max(0, tone - (deep ? 3 : 2)));
+  } else setPx(f, x, y, 'dark_metal', deep ? 0 : 1);
 }
 
 /** Paint cumulative damage up to `tier` onto a rendered bank frame (in place). */
@@ -67,11 +68,9 @@ export function paintShipDamage(f: Frame, ship: Ship, bank: -1 | 0 | 1, tier: Ti
     const R = s.r * k;
     const seed = si * 13 + (ship === 'lead' ? 0 : ship === 'wl' ? 100 : 200);
     if (s.kind === 'strikes') {
-      // a stitch of bullet strikes: dark pits with a lit upper-left burr
       for (let i = 0; i < 6; i++) {
         const px = Math.round(cx + (hash(i, seed, 1) - 0.5) * R * 2), py = Math.round(cy + (hash(i, seed, 2) - 0.5) * R);
         if (!rampAt(f, px, py) || !rampAt(f, px + 1, py) || !rampAt(f, px - 1, py - 1) || !rampAt(f, px + 2, py + 1)) continue;
-        // a 2 px pit with its burr: the pit black, the skin torn up and lit on its upper-left
         setHex(f, px, py, OUTLINE_HEX);
         setHex(f, px + 1, py, OUTLINE_HEX);
         const up = rampAt(f, px - 1, py - 1)!;
@@ -86,21 +85,19 @@ export function paintShipDamage(f: Frame, ship: Ship, bank: -1 | 0 | 1, tier: Ti
       if (s.kind === 'hole') {
         if (d < R * 0.62) clearPx(f, x, y);
         else if (d < R * 0.62 + 1.1) {
-          // torn skin: lit lip on the upper-left of the hole, black on the lower-right
           if (x - cx + (y - cy) > 0) setHex(f, x, y, OUTLINE_HEX);
           else { const src = rampAt(f, x, y)!; setPx(f, x, y, src[0], Math.min(4, src[1] + 2)); }
         } else if (d < R) char(f, x, y, false);
-        else if (y < cy && Math.abs(x - cx) < R * 0.5 && d < R * 2.4 && hash(x, Math.floor(y / 2), seed + 3) < 0.55) char(f, x, y, false); // soot blown aft
+        else if (y < cy && Math.abs(x - cx) < R * 0.5 && d < R * 2.4 && hash(x, Math.floor(y / 2), seed + 3) < 0.55) char(f, x, y, false);
       } else if (s.kind === 'engine') {
         if (d < R) {
           char(f, x, y, d < R * 0.6);
           if (d < R * 0.5 && hash(x, y, seed + 5) < 0.18) setPx(f, x, y, 'core_amber', 3);
-        } else if (y < cy && Math.abs(x - cx) < R * 0.6 && d < R * 2.6 && hash(x, Math.floor(y / 2), seed + 7) < 0.6) char(f, x, y, false); // soot streaks aft
+        } else if (y < cy && Math.abs(x - cx) < R * 0.6 && d < R * 2.6 && hash(x, Math.floor(y / 2), seed + 7) < 0.6) char(f, x, y, false);
       } else if (d < R) char(f, x, y, d < R * 0.5);
       else if (y < cy && Math.abs(x - cx) < R * 0.5 && d < R * 2 && hash(x, Math.floor(y / 2), seed + 9) < 0.5) char(f, x, y, false);
     }
   }
-  // remove stray single pixels the holes leave behind (opaque pixels with no opaque 4-neighbour)
   for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
     if (!f.rgba[(y * f.w + x) * 4 + 3]) continue;
     let n = 0;
@@ -118,11 +115,12 @@ export function charWreck(f: Frame, seed: number): void {
   for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
     const src = rampAt(f, x, y);
     if (!src) continue;
-    // fine burnt patches (2-3 px) over a paint job one step darker; long soot streaks; a few live embers
     const blob = hash(Math.floor(x / 2), Math.floor(y / 2), seed) * 0.7 + hash(Math.floor((x + 1) / 3), Math.floor(y / 3), seed + 1) * 0.3;
     const streak = hash(x, Math.floor(y / 5), seed + 3) < 0.12;
-    if (blob > 0.8 || streak) char(f, x, y, blob > 0.9);
-    else if (src[1] > 0 && (src[0] === 'c7_maroon' || src[0] === 'crane_gunmetal')) setPx(f, x, y, src[0], src[1] - 1);
+    if (blob > 0.76 || streak) char(f, x, y, blob > 0.88);
+    else if (src[1] > 0 && (src[0] === 'ship_upper_pale' || src[0] === 'naval_steel' || src[0] === 'crane_gunmetal' || src[0] === 'livery_red')) {
+      setPx(f, x, y, src[0], src[1] - 1);
+    }
     if (hash(x, y, seed + 2) < 0.012) setPx(f, x, y, 'core_amber', 3);
   }
 }

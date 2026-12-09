@@ -37,8 +37,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c6-boss');
 
 /** Pinned SHA-256 hashes of the committed c6-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '95a60252cee520b19444969269146a77e29e2ee1f340d854ac35330b9b1923f7',
-  image: 'db68a0ddedbd349dcf10a7ae334024c8c3b60808af1e790553e7fda747e299c3',
+  manifest: '0b2521abca2cae116d3d35622195111c9e5c01e026a88aff7079229a9b8d761e',
+  image: '6c4a41ff7d44c93200f42f2e05dddd64425d267f895322c04f4631f2749212d7',
 } as const;
 
 interface Entry {
@@ -330,12 +330,16 @@ describe('boss_c6_super_bomber v0.8 rig (render-only, behind ?v8art=1)', () => {
       }
     }
     for (const fam of [
-      'v8b_c6_hull', 'v8b_c6_propsh_l', 'v8b_c6_prop_l', 'v8b_c6_prop_s', 'v8b_c6_trail', 'v8b_c6_dorsal', 'v8b_c6_bay', 'v8b_c6_smoke', 'v8b_c6_soot',
+      'v8b_c6_hull', 'v8b_c6_prop_l', 'v8b_c6_prop_s', 'v8b_c6_trail', 'v8b_c6_dorsal', 'v8b_c6_bay', 'v8b_c6_smoke', 'v8b_c6_soot',
       'v8b_c6_bigsoot', 'v8b_c6_bigfire', 'v8b_c6_fire', 'v8b_c6_lamp_red_on', 'v8b_c6_lamp_green_on', 'v8b_c6_glow_core', 'v8b_c6_wreck_sh',
       'v8b_c6_piece_wingl', 'v8b_c6_piece_wingr', 'v8b_c6_piece_tail', 'v8b_c6_impact', 'v8b_c6_spark', 'v8b_c6_debris',
     ]) {
       expect(seen.has(fam), fam).toBe(true);
     }
+    // Single 45° lower-right silhouette shadow only: no overlapping nacelle/prop oval shadows
+    expect(seen.has('v8b_c6_propsh_l')).toBe(false);
+    expect(seen.has('v8b_c6_propsh_m')).toBe(false);
+    expect(seen.has('v8b_c6_propsh_s')).toBe(false);
     for (const s of BOSS_C6_VISUAL_SPEC.scarLayers) for (const f of s.tierSprites) expect(byId.has(f), f).toBe(true);
   });
 });

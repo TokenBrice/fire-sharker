@@ -63,10 +63,13 @@ export function renderAirframe(v: Variant = 'A'): Frame {
 /** Rare shading steps folded into a neighbouring tone (same value band): keeps the whole machine within 32 colours. */
 const FOLD: readonly (readonly [string, string])[] = [
   ['#380e08', '#0e1016'], // core_amber 0 -> dark_metal 0
-  ['#3a0a12', '#141c2c'], // livery_red 0 -> navy_hull 0
+  ['#0b090d', '#0e1016'], // foundry_iron 0 -> dark_metal 0
+  ['#3a0a12', '#1c171a'], // livery_red 0 -> foundry_iron 1
   ['#1f5a8a', '#0e2a4a'], // glass 1 -> glass 0
   ['#f0c020', '#fff0a0'], // marking_yellow 1 -> 2
-  ['#687088', '#607a98'], // livery_ivory 1 -> navy_hull 3
+  ['#383e54', '#22262e'], // livery_ivory 0 -> dark_metal 1
+  ['#687088', '#62758e'], // livery_ivory 1 -> naval_steel 2
+  ['#9ca4b8', '#a4b8ce'], // livery_ivory 2 -> naval_steel 3
 ];
 /** Clear isolated opaque pixels (no opaque 8-neighbour): erosion leftovers on torn edges. */
 function dropSpecks(f: Frame): void {
@@ -239,7 +242,6 @@ function sceneOf(state: State, k: number, byId: Map<string, BuildItem>): Img {
   }
   const tier = state === 'full' ? 0 : state === 'mid' ? 2 : 3;
   sh(`${P}_hull`, FLY_SHADOW[0], FLY_SHADOW[1], 0.6);
-  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const [x, y] = propCentre(i); sh(`${P}_propsh_${PROP_KEYS[i]}`, s * x + FLY_SHADOW[0], y + FLY_SHADOW[1], 0.25); }
   for (const s of [-1, 1]) put(`${P}_trail_${k % TRAIL.frames}`, s * 128, -8, 0.55);
   put(`${P}_hull`, 0, 0);
   if (tier) put(`${P}_dmg_${tier}`, 0, 0);

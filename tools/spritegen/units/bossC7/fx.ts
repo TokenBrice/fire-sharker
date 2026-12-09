@@ -38,12 +38,12 @@ function propStopFrame(R: number): Frame {
   return f;
 }
 
-/** Twisted skin shards (maroon / metal) for break-ups, 4 spin frames each. */
+/** Twisted skin shards (silver-steel / crimson / metal) for break-ups, 4 spin frames each. */
 function shardFrame(v: number, k: number): Frame {
   const f = blank(9, 9);
   const L = [4, 3, 3][v]!;
   const a = (k / 4) * Math.PI + v;
-  const mat = v === 1 ? 'crane_gunmetal' : 'c7_maroon';
+  const mat = v === 0 ? 'ship_upper_pale' : v === 1 ? 'crane_gunmetal' : 'livery_red';
   for (let i = -L; i <= L; i++) {
     const x = Math.round(4 + Math.cos(a) * i), y = Math.round(4 + Math.sin(a) * i * 0.8);
     setPx(f, x, y, mat, i < 0 ? 3 : 2);
@@ -56,10 +56,10 @@ function shardFrame(v: number, k: number): Frame {
 /** [id, frame, anchorX, anchorY]. */
 export function fxFrames(): [string, Frame, number, number][] {
   const out: [string, Frame, number, number][] = [];
-  for (let k = 0; k < 4; k++) out.push([`v8b_c7_prop_${k}`, propFrame(k, 7), 7, 2]);
-  for (let k = 0; k < 4; k++) out.push([`v8b_c7_prop_s_${k}`, propFrame(k, 5), 5, 2]);
-  out.push(['v8b_c7_prop_stop', propStopFrame(7), 7, 2]);
-  out.push(['v8b_c7_prop_s_stop', propStopFrame(5), 5, 2]);
+  for (let k = 0; k < 4; k++) out.push([`v8b_c7_prop_${k}`, propFrame(k, 6), 6, 2]);
+  for (let k = 0; k < 4; k++) out.push([`v8b_c7_prop_s_${k}`, propFrame(k, 4), 4, 2]);
+  out.push(['v8b_c7_prop_stop', propStopFrame(6), 6, 2]);
+  out.push(['v8b_c7_prop_s_stop', propStopFrame(4), 4, 2]);
   for (let v = 0; v < 3; v++) for (let k = 0; k < 4; k++) out.push([`v8b_c7_shard_${v}_${k}`, shardFrame(v, k), 4, 4]);
   const keep = /^v8b_c3_(smoke|soot|bigsmoke|bigsoot|fire|bigfire|spark|lamp|glow)_/;
   for (const [id, f, ax, ay] of c3Fx()) if (keep.test(id)) out.push([id.replace('v8b_c3_', 'v8b_c7_'), f, ax, ay]);
