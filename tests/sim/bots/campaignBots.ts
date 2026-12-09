@@ -1198,21 +1198,21 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
 };
 
 /**
- * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock on `v07/p4-balance`: Core/Classic `bossHpMultBps`, recast Threat
- * Ranks, 4C-Sim Overhaul boss-DPS calibration; `SIM_SCHEMA_VERSION = 6`, `ReplayFileV4`), re-pinned once for the
- * v0.8 §8 R1 re-freeze (D5 split shot/body radii, sprite-scaled spawn lead-in & cull margins, socket emitters,
- * per-plane hull bounds; D6 deterministic hit-stop):
+ * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1 and final re-freeze R2 (task s2:
+ * regenerated `ENEMY_ART_GEOMETRY`, remaining large-unit socket emitters + bound-beam emitter tracking, boss-add
+ * spawn lead-in, uncapped early-tick spawns, body-radius spline clearance, final `v7-planes-props` envelopes,
+ * edge pickup clamp, hit-stop tap latch, O1 hull-on-screen fire gate):
  * per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot, `GOLDEN_SECTOR_SEEDS`).
  * Asserted across Node, Chromium, and Firefox so any cross-engine determinism drift fails immediately
  * even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0xdc206f5a,
-  sec_2_azure_armada: 0x785d4c71,
-  sec_3_foundry_rail: 0xba759b36,
-  sec_4_scorched_dune: 0x993cbc6d,
-  sec_5_frostbound_perimeter: 0x3540a91e,
-  sec_6_sky_citadel: 0xe99aac86,
+  sec_1_emerald_foothills: 0xde181e56,
+  sec_2_azure_armada: 0x0f6f1133,
+  sec_3_foundry_rail: 0x6f393535,
+  sec_4_scorched_dune: 0x862dc734,
+  sec_5_frostbound_perimeter: 0x9083facb,
+  sec_6_sky_citadel: 0x2f5a7949,
 };
 
 /** Per-stage golden replay seeds for the built-in Classic 10-Stage campaign. */
@@ -1230,21 +1230,21 @@ export const GOLDEN_CLASSIC_STAGE_SEEDS: Readonly<Record<ClassicSectorId, number
 };
 
 /**
- * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned once for the v0.8 §8 R1 re-freeze (D5/D6): per-stage
- * golden `finalStateHash` values for all 10 Classic stages (1,000 ticks, `mastered` Spread bot,
+ * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1 and final re-freeze R2 (task s2):
+ * per-stage golden `finalStateHash` values for all 10 Classic stages (1,000 ticks, `mastered` Spread bot,
  * `GOLDEN_CLASSIC_STAGE_SEEDS`).
  */
 export const GOLDEN_CLASSIC_STAGE_HASHES: Readonly<Record<ClassicSectorId, number>> = {
-  classic_s1: 0x65daeddd,
-  classic_s2: 0x3b23c1ea,
-  classic_s3: 0xf98eaee1,
-  classic_s4: 0xfc7f3d6d,
-  classic_s5: 0x0395afea,
-  classic_s6: 0x33eb9dc6,
-  classic_s7: 0x58c7d18e,
-  classic_s8: 0x04e1e812,
-  classic_s9: 0x9ef77738,
-  classic_s10: 0xc56fe128,
+  classic_s1: 0xeac8d7f2,
+  classic_s2: 0x9dd46569,
+  classic_s3: 0xf6e5c196,
+  classic_s4: 0xcacd859c,
+  classic_s5: 0x70fa8ec5,
+  classic_s6: 0xcbd7d11b,
+  classic_s7: 0xe63afe3d,
+  classic_s8: 0x3f0b9e9f,
+  classic_s9: 0xe5a4e397,
+  classic_s10: 0x6969ae8f,
 };
 
 /** Golden replay seed for any Core sector or Classic stage. */

@@ -107,14 +107,14 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
+                { atTick: 12, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_right' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 38,
+                { atTick: 18, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 38,
                   xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_left' },
                 { atTick: 30, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 20,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave' },
@@ -128,7 +128,7 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+                { atTick: 88, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_dive_right' },
@@ -137,7 +137,7 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
+                { atTick: 10, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_left_wave' },
               ],
             },
@@ -149,7 +149,7 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
+                { atTick: 27, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'rear_climb_left' },
                 { atTick: 35, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_left_high' },
@@ -158,7 +158,7 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+                { atTick: 88, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 38,
                   xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'rear_climb_right' },
@@ -174,7 +174,7 @@ export const SECTOR_6: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #2 -> guaranteed Power pickup.
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 20, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_left' },
@@ -186,10 +186,10 @@ export const SECTOR_6: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               // Rail drone on a figure-8 patrol (rail beams sweep both lobes).
-              { atTick: 20, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
+              { atTick: 27, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'figure8_patrol_right' },
               { atTick: 35, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 20,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_dive_left' },
@@ -279,14 +279,14 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
+                { atTick: 12, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_left' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
+                { atTick: 27, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'rear_climb_right' },
                 { atTick: 30, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_right_high' },
@@ -300,7 +300,7 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+                { atTick: 88, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave' },
@@ -309,7 +309,7 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 14,
+                { atTick: 10, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_left_wave' },
               ],
             },
@@ -321,7 +321,7 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
+                { atTick: 18, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_right' },
                 { atTick: 35, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_dive_left' },
@@ -330,7 +330,7 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+                { atTick: 88, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 16,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_right' },
@@ -346,7 +346,7 @@ export const SECTOR_6: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #3 -> guaranteed Power pickup.
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 20, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_right' },
@@ -363,7 +363,7 @@ export const SECTOR_6: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 20, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_right' },
@@ -457,14 +457,14 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
+                { atTick: 12, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_left' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
+                { atTick: 27, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'rear_climb_right' },
                 { atTick: 30, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 20,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_left' },
@@ -478,14 +478,14 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
+                { atTick: 10, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
                   xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+                { atTick: 88, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_dive_left' },
@@ -499,7 +499,7 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+                { atTick: 88, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_left' },
@@ -508,7 +508,7 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 14,
+                { atTick: 12, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_right' },
               ],
             },
@@ -522,7 +522,7 @@ export const SECTOR_6: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #4 -> guaranteed Power pickup before Airborne Otakebi.
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 20, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave' },
@@ -537,10 +537,10 @@ export const SECTOR_6: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               // Rail drone on a figure-8 patrol (rail beams sweep both lobes).
-              { atTick: 20, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
+              { atTick: 27, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'figure8_patrol_left' },
               { atTick: 35, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 20,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_left' },
@@ -561,10 +561,11 @@ export const SECTOR_6: SectorDef = {
       scrollSpeedFx: SCROLL_BASE_FX,
       isBreatherTail: true,
       events: [
-        { atTick: 35, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-        { atTick: 110, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 35,
+        // v0.8 R2: rail drones open at tick 40 (<= 45t post-elastic gate), sky frigate follows at 100 (>= 88t lead-in).
+        { atTick: 40, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 35,
           xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_left' },
+        { atTick: 100, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
         // Squadron 1: left-edge sweep flock (Squadron-Wipe -> medal cache).
         { atTick: 210, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave',

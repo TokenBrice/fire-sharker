@@ -311,6 +311,8 @@ function populate(world: WorldState): void {
   bullet.shape = 'needle';
   bullet.grazedMask = 3;
   bullet.maxAgeTicks = 600;
+  bullet.bindOffsetXFx = -3_328;
+  bullet.bindOffsetYFx = 1_280;
 
   // One player shot carrying every flat v0.7 primitive field at a non-default value.
   const shot = world.pools.playerShots[allocPlayerShot(world)]!;
@@ -394,6 +396,7 @@ function populate(world: WorldState): void {
   p0.beamGrazeExpiresTicks[0] = 40;
   p0.beamGrazeBeamIds[15] = 9;
   p0.beamGrazeExpiresTicks[15] = 100;
+  p0.hitStopLatchedInputMask = INPUT_BIT.BOMB;
   p0.beacon.active = true;
   const p1 = world.players[1];
   p1.upgradeMask = 1 << 8;
@@ -510,6 +513,9 @@ describe('WorldState schema', () => {
     expect(restored.players[0].beamGrazeBeamIds[15]).toBe(9);
     expect(restored.players[0].beamGrazeExpiresTicks[0]).toBe(40);
     expect(restored.players[0].beamGrazeBeamIds).toHaveLength(16);
+    expect(restored.players[0].hitStopLatchedInputMask).toBe(INPUT_BIT.BOMB);
+    expect(restored.pools.enemyBullets[0]!.bindOffsetXFx).toBe(-3_328);
+    expect(restored.pools.enemyBullets[0]!.bindOffsetYFx).toBe(1_280);
     expect(restored.boss.bombDamageCapSub).toBe(60_000);
     expect(restored.refitOffer.pilots[1].pendingSwapModuleId).toBe('sys_cap_graze_siphon');
     expect(restored.rules).toEqual(world.rules);
@@ -563,6 +569,7 @@ describe('WorldState schema', () => {
       (w) => void (w.players[0].dashVy += 1),
       (w) => void (w.players[0].activeCooldownTicks += 1),
       (w) => void (w.players[0].droneCooldownTicks += 1),
+      (w) => void (w.players[0].hitStopLatchedInputMask ^= INPUT_BIT.ACTIVE),
       (w) => void (w.boss.hazardTicks += 1),
       (w) => void (w.boss.attackTimers.push(9)),
       (w) => void (w.boss.bombDamageCapSub += 1),
@@ -600,6 +607,8 @@ describe('WorldState schema', () => {
       (w) => void (w.refitOffer.pilots[0].pendingSwapModuleId = 'sys_cap_graze_siphon'),
       (w) => void (w.refitOffer.pilots[1].pendingSwapModuleId = null),
       (w) => void (w.pools.enemyBullets[0]!.grazedMask ^= 2),
+      (w) => void (w.pools.enemyBullets[0]!.bindOffsetXFx += 1),
+      (w) => void (w.pools.enemyBullets[0]!.bindOffsetYFx += 1),
       (w) => void w.pools.playerShots[0]!.hitUids.push(99),
       (w) => void (w.pools.playerShots[0]!.upgradeMask ^= 1),
       (w) => void (w.pools.playerShots[0]!.genDepth = 0),

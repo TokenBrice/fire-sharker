@@ -166,6 +166,8 @@ export interface PlayerState {
   beamGrazeExpiresTicks: number[];
   beacon: RescueBeaconState;
   stats: PlayerStats;
+  /** v0.8 R2: rising-edge input bits latched during `hitStopTicks > 0` and consumed on the first live tick. */
+  hitStopLatchedInputMask: number;
 }
 
 export interface BossMotionState {
@@ -622,6 +624,7 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
     bombsUsed: NUM,
     deathbombs: NUM,
   }),
+  hitStopLatchedInputMask: { k: 'num', d: 0 },
 });
 const BOSS_MOTION_STATE: SchemaNode = schemaObj<BossMotionState>({
   waypointIndex: NUM,
@@ -1090,6 +1093,7 @@ function createPlayer(
       interveningPaidPIcons: 0,
     },
     stats: { grazes: 0, kills: 0, shatters: 0, deaths: 0, bombsUsed: 0, deathbombs: 0 },
+    hitStopLatchedInputMask: 0,
   };
 }
 

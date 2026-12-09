@@ -56,7 +56,7 @@ export const SECTOR_2: SectorDef = {
       events: [
         // Vanguard Flank Run: torpedo bombers climb in from the starboard wave tops in an 18t train
         // (Squadron-Wipe #1).
-        { atTick: 5, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 18,
+        { atTick: 17, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 18,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S2_HP,
           path: 'spline', splineId: 'flank_entry_right', formationId: 1, formationBonusDrop: 'medal_cache' },
         { atTick: 100, enemyId: 'enemy_gunboat', count: 3, spacingTicks: 45,
@@ -116,7 +116,7 @@ export const SECTOR_2: SectorDef = {
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         // Open-channel picket boats lead the island approach (sea strictly in 3_300..6_700).
-        { atTick: 5, enemyId: 'enemy_gunboat', count: 2, spacingTicks: 50,
+        { atTick: 30, enemyId: 'enemy_gunboat', count: 2, spacingTicks: 50,
           xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
         // Island land units strictly atTick 30..230 in left [1_200..2_100] or right [7_900..8_800].
         { atTick: 45, enemyId: 'enemy_coastal_battery', count: 1, spacingTicks: 0,
@@ -181,7 +181,7 @@ export const SECTOR_2: SectorDef = {
               weight: 1,
               events: [
                 // Counter-clockwise ace barrels in a 14t train (Squadron-Wipe #6).
-                { atTick: 0, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
+                { atTick: 13, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP,
                   path: 'spline', splineId: 'ace_loop_ccw', formationId: 6, formationBonusDrop: 'medal_cache' },
               ],
@@ -189,7 +189,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_torpedo_bomber', count: 4, spacingTicks: 18,
+                { atTick: 17, enemyId: 'enemy_torpedo_bomber', count: 4, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'flank_entry_right' },
               ],
             },
@@ -201,7 +201,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
+                { atTick: 36, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S2_HP, path: 'hover_then_leave' },
                 { atTick: 30, enemyId: 'enemy_carrier_ace', count: 3, spacingTicks: 16,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'sweep_right_wave' },
@@ -210,7 +210,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
+                { atTick: 11, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'pincer_dive_left' },
               ],
             },
@@ -222,7 +222,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 18,
+                { atTick: 17, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'pincer_dive_left' },
                 { atTick: 40, enemyId: 'enemy_carrier_ace', count: 2, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'pincer_dive_right' },
@@ -231,7 +231,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
+                { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S2_HP, path: 'hover_then_leave' },
                 { atTick: 30, enemyId: 'enemy_carrier_ace', count: 3, spacingTicks: 16,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'pincer_left_to_right' },
@@ -247,9 +247,9 @@ export const SECTOR_2: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #2 -> guaranteed Power pickup.
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 15, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
+              { atTick: 17, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'flank_entry_left' },
               { atTick: 45, enemyId: 'enemy_carrier_ace', count: 2, spacingTicks: 30,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S2_HP,
@@ -261,11 +261,11 @@ export const SECTOR_2: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 15, enemyId: 'enemy_carrier_ace', count: 2, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'sweep_right_wave' },
-              { atTick: 30, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
+              { atTick: 36, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                 xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S2_HP, path: 'hover_then_leave' },
               { atTick: 50, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 30,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S2_HP,
@@ -284,7 +284,7 @@ export const SECTOR_2: SectorDef = {
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         // Torpedo flankers climb in from the starboard quarter in an 18t train.
-        { atTick: 5, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 18,
+        { atTick: 17, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 18,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'flank_entry_right' },
         // Island land units strictly atTick 30..230 in left [1_200..2_100] or right [7_900..8_800].
         { atTick: 40, enemyId: 'enemy_coastal_battery', count: 1, spacingTicks: 0,
@@ -346,14 +346,14 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
+                { atTick: 10, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'pincer_dive_left' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 30,
+                { atTick: 17, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 30,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'pincer_dive_left' },
                 { atTick: 35, enemyId: 'enemy_carrier_ace', count: 2, spacingTicks: 18,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'flank_entry_left' },
@@ -367,7 +367,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
+                { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S2_HP, path: 'hover_then_leave' },
                 { atTick: 30, enemyId: 'enemy_carrier_ace', count: 3, spacingTicks: 16,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'sweep_right_wave' },
@@ -376,7 +376,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_torpedo_bomber', count: 4, spacingTicks: 18,
+                { atTick: 17, enemyId: 'enemy_torpedo_bomber', count: 4, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'flank_entry_right' },
               ],
             },
@@ -388,7 +388,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 50,
+                { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 50,
                   xFracBps: 2_800, xStepBps: 4_400, entryOffsetFx: 4_096, hpScaleBps: S2_HP, path: 'hover_then_leave' },
                 { atTick: 30, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'pincer_dive_right' },
@@ -397,7 +397,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
+                { atTick: 13, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'ace_loop_ccw' },
               ],
             },
@@ -411,11 +411,11 @@ export const SECTOR_2: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #3 -> guaranteed Power pickup.
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_500, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 10, enemyId: 'enemy_carrier_ace', count: 2, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'sweep_left_wave' },
-              { atTick: 30, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
+              { atTick: 36, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                 xFracBps: 6_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S2_HP, path: 'hover_then_leave' },
               { atTick: 40, enemyId: 'enemy_carrier_ace', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S2_HP,
@@ -428,11 +428,11 @@ export const SECTOR_2: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 6_500, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 10, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
+              { atTick: 17, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'flank_entry_right' },
-              { atTick: 30, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
+              { atTick: 36, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S2_HP, path: 'hover_then_leave' },
               { atTick: 45, enemyId: 'enemy_carrier_ace', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S2_HP,
@@ -455,7 +455,7 @@ export const SECTOR_2: SectorDef = {
       isBreatherTail: true,
       events: [
         // Channel fly-off: torpedo bombers sweep in from the starboard wave tops.
-        { atTick: 5, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 18,
+        { atTick: 20, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 18,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'sweep_left_wave' },
         // Island batteries strictly atTick 30..230 in [1_200..2_100] or [7_900..8_800].
         { atTick: 40, enemyId: 'enemy_coastal_battery', count: 1, spacingTicks: 0,
@@ -518,14 +518,14 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
+                { atTick: 10, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'pincer_dive_right' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_torpedo_bomber', count: 4, spacingTicks: 18,
+                { atTick: 17, enemyId: 'enemy_torpedo_bomber', count: 4, spacingTicks: 18,
                   xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'flank_entry_left' },
               ],
             },
@@ -537,7 +537,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
+                { atTick: 36, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S2_HP, path: 'hover_then_leave' },
                 { atTick: 30, enemyId: 'enemy_carrier_ace', count: 3, spacingTicks: 16,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'sweep_right_wave' },
@@ -546,7 +546,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 14,
+                { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'pincer_dive_right' },
               ],
             },
@@ -558,7 +558,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
+                { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S2_HP, path: 'hover_then_leave' },
                 { atTick: 30, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'pincer_dive_left' },
@@ -567,7 +567,7 @@ export const SECTOR_2: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
+                { atTick: 13, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'ace_loop_cw' },
               ],
             },
@@ -581,11 +581,11 @@ export const SECTOR_2: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #4 -> guaranteed Power pickup before Dreadnought.
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 10, enemyId: 'enemy_carrier_ace', count: 2, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'sweep_left_wave' },
-              { atTick: 30, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
+              { atTick: 36, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                 xFracBps: 6_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S2_HP, path: 'hover_then_leave' },
               { atTick: 45, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S2_HP,
@@ -598,11 +598,11 @@ export const SECTOR_2: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 10, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
+              { atTick: 17, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'flank_entry_right' },
-              { atTick: 30, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
+              { atTick: 36, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S2_HP, path: 'hover_then_leave' },
               { atTick: 45, enemyId: 'enemy_carrier_ace', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S2_HP,

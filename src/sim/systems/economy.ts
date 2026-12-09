@@ -13,6 +13,7 @@ import {
   MEDAL_CHAIN_MAX_BPS,
   MEDAL_CHAIN_STEP_BPS,
   PLAYFIELD_H_FX,
+  PLAYFIELD_W_FX,
   SYS_FLAG,
   SYSTEM_MODULE_PARAMS,
   pIconsRequiredForNextTier,
@@ -34,6 +35,8 @@ import { threatRankDef } from './threat';
 const PICKUP_DRIFT_VY = 160;
 /** Pickups this far below the bottom edge are lost. */
 const PICKUP_OFFSCREEN_MARGIN_FX = 4_096;
+/** v0.8 R2: clamp spawned pickup X into [8 px, 262 px] so edge drops stay reachable under every plane's hull clamp. */
+const PICKUP_SPAWN_EDGE_MARGIN_FX = 2_048;
 /** Default payout when a pickup carries no explicit value. */
 const MEDAL_DEFAULT_SCORE = 200;
 export const POWER_SURPLUS_SCORE = 1_000;
@@ -86,7 +89,7 @@ export function spawnPickup(world: WorldState, kind: PickupKind, x: number, y: n
   const pk = world.pools.pickups[index];
   if (pk === undefined) return;
   pk.kind = kind;
-  pk.x = x;
+  pk.x = clampInt(x, PICKUP_SPAWN_EDGE_MARGIN_FX, PLAYFIELD_W_FX - PICKUP_SPAWN_EDGE_MARGIN_FX);
   pk.y = y;
   pk.vx = 0;
   pk.vy = PICKUP_DRIFT_VY;

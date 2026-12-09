@@ -29,6 +29,7 @@ import {
   FX_SCALE,
   GAUGE_FULL,
   MIN_CHARGE_RECHARGE_TICKS_V4,
+  PLAYFIELD_W_FX,
   RESPAWN_IFRAMES_TICKS,
   SECTOR_CLEAR_GRACE_TICKS,
   SHARK_FIRE_MAX_EDGE_FX,
@@ -63,7 +64,7 @@ import {
   stepGrazeRing,
   stepPlayerDamageAndKills,
 } from '@sim/systems/combat';
-import { computeSortieMultiplierBps } from '@sim/systems/economy';
+import { computeSortieMultiplierBps, spawnPickup } from '@sim/systems/economy';
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { stepInputAndTimers } from '@sim/systems/input';
 import { stepPlayerMovement } from '@sim/systems/movement';
@@ -1388,5 +1389,145 @@ describe('Shark Fire leading-edge cap', () => {
     stepMotionAndEnemyAI(world, REGISTRY, ctx);
     stepPlayerDamageAndKills(world, REGISTRY, ctx);
     expect(target.hpSub).toBe(100_000 - 880);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* v0.8 R2 invariants: pickup clamp, hit-stop latch & boss-add lead-in */
+/* ------------------------------------------------------------------ */
+
+describe('v0.8 R2 sim invariants', () => {
+  it('clamps pickup spawn X to [8, 262] px so edge drops stay reachable under every plane envelope', () => {
+    const world = makeWorld({ weaponId: 'wpn_flame' });
+    spawnPickup(world, 'medal', -5_000, 10_000, 200);
+    spawnPickup(world, 'medal', 0, 10_000, 200);
+    spawnPickup(world, 'medal', PLAYFIELD_W_FX, 10_000, 200);
+    spawnPickup(world, 'medal', PLAYFIELD_W_FX + 5_000, 10_000, 200);
+    spawnPickup(world, 'medal', 30_000, 10_000, 200);
+    const active = world.pools.pickups.filter((pk) => pk.active).map((pk) => pk.x);
+    expect(active).toEqual([2_048, 2_048, PLAYFIELD_W_FX - 2_048, PLAYFIELD_W_FX - 2_048, 30_000]);
+  });
+
+  it('latches tap-and-release inputs inside hit-stop and consumes them on the first live tick without double-firing held buttons', () => {
+    // 1. Tap-and-release BOMB strictly inside a 4-tick freeze fires on the first live tick.
+    const tapWorld = makeWorld({ weaponId: 'wpn_spread' });
+    const tp = p1(tapWorld);
+    tp.bombs = 2;
+    tapWorld.hitStopTicks = 4;
+    stepWorld(tapWorld, 0, 0, REGISTRY); // freeze 3
+    stepWorld(tapWorld, INPUT_BIT.BOMB | INPUT_BIT.AUTOFIRE_TOGGLE, 0, REGISTRY); // freeze 2: pressed
+    stepWorld(tapWorld, 0, 0, REGISTRY); // freeze 1: released inside freeze!
+    stepWorld(tapWorld, 0, 0, REGISTRY); // freeze 0
+    expect(tp.bombs).toBe(2);
+    expect(tp.hitStopLatchedInputMask & INPUT_BIT.BOMB).toBe(INPUT_BIT.BOMB);
+    const autofireBefore = tp.autofireEnabled;
+    // First live tick with input = 0 consumes the latched bomb and autofire toggle.
+    stepWorld(tapWorld, 0, 0, REGISTRY);
+    expect(tp.bombs).toBe(1);
+    expect(tp.stats.bombsUsed).toBe(1);
+    expect(tp.autofireEnabled).toBe(!autofireBefore);
+    expect(tp.hitStopLatchedInputMask).toBe(0);
+
+    // 2. Button already held BEFORE hit-stop stays held across freeze -> NEVER double-fires on resume.
+    const holdWorld = makeWorld({ weaponId: 'wpn_spread' });
+    const hp = p1(holdWorld);
+    hp.bombs = 2;
+    hp.prevInputMask = INPUT_BIT.AUTOFIRE_TOGGLE;
+    const holdAutoBefore = hp.autofireEnabled;
+    holdWorld.hitStopTicks = 3;
+    stepWorld(holdWorld, INPUT_BIT.AUTOFIRE_TOGGLE, 0, REGISTRY);
+    stepWorld(holdWorld, INPUT_BIT.AUTOFIRE_TOGGLE, 0, REGISTRY);
+    stepWorld(holdWorld, INPUT_BIT.AUTOFIRE_TOGGLE, 0, REGISTRY);
+    expect(hp.hitStopLatchedInputMask).toBe(0);
+    stepWorld(holdWorld, INPUT_BIT.AUTOFIRE_TOGGLE, 0, REGISTRY);
+    expect(hp.autofireEnabled).toBe(holdAutoBefore);
+
+    // 3. Afterburner dash tapped and released inside hit-stop fires on the first live tick.
+    const dashWorld = makeWorld({ weaponId: 'wpn_spread', modules: ['sys_thruster_afterburner'] });
+    const dp = p1(dashWorld);
+    dashWorld.hitStopTicks = 2;
+    stepWorld(dashWorld, INPUT_BIT.ACTIVE, 0, REGISTRY);
+    stepWorld(dashWorld, 0, 0, REGISTRY);
+    expect(dp.dashTicksRemaining).toBe(0);
+    stepWorld(dashWorld, 0, 0, REGISTRY);
+    expect(dp.dashTicksRemaining).toBeGreaterThan(0);
+  });
+
+  it('gives boss phase adds and top-edge boss summons a spawn lead-in slide (intangible during slide) while keeping part-launched summons on-part', () => {
+    // 1. S1 Colossus Phase 2 spawns top-edge adds (corvette + recovery red blimp) with leadInTicks > 0, off-screen & intangible.
+    const s1 = makeWorld({ weaponId: 'wpn_spread' });
+    spawnBoss(s1, 'boss_s1_colossus', CONTENT_REGISTRY);
+    s1.boss.entryRemainingTicks = 0;
+    const core = s1.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s1_colossus_core')!;
+    core.hpSub = Math.floor(core.maxHpSub * 0.55);
+    s1.boss.coreHpSub = core.hpSub;
+    stepWorld(s1, 0, 0, CONTENT_REGISTRY);
+    const phaseAdds = s1.pools.enemies.filter((e) => e.active && e.isBossAdd);
+    expect(phaseAdds.length).toBeGreaterThan(0);
+    for (const add of phaseAdds) {
+      const def = CONTENT_REGISTRY.enemies[add.enemyId!]!;
+      expect(add.leadInTicks, `${add.enemyId} starts with lead-in`).toBeGreaterThan(0);
+      expect(add.y + (def.visHalfHFx ?? 0), `${add.enemyId} starts fully off-screen`).toBeLessThan(0);
+      // Intangible during lead-in: a player shot placed directly on top of the sliding add deals 0 damage.
+      const sIdx = allocPlayerShot(s1);
+      const shot = s1.pools.playerShots[sIdx]!;
+      shot.pilot = 0;
+      shot.x = add.x;
+      shot.y = add.y;
+      shot.prevX = add.x;
+      shot.prevY = add.y;
+      shot.radiusFx = 4_096;
+      shot.damageSub = 5_000;
+      shot.maxAgeTicks = 10;
+      const hpBefore = add.hpSub;
+      stepPlayerDamageAndKills(s1, CONTENT_REGISTRY, getLiveOverhaulContext(s1, CONTENT_REGISTRY));
+      expect(add.hpSub, `${add.enemyId} intangible during lead-in`).toBe(hpBefore);
+    }
+
+    // 2. S2 Dreadnought catapult summons have spawnFromPart: true -> spawn directly on the catapult with leadInTicks === 0.
+    const s2 = makeWorld({ weaponId: 'wpn_spread' });
+    spawnBoss(s2, 'boss_s2_dreadnought', CONTENT_REGISTRY);
+    s2.boss.entryRemainingTicks = 0;
+    s2.boss.y = CONTENT_REGISTRY.bosses.boss_s2_dreadnought.hoverYFx;
+    stepWorld(s2, 0, 0, CONTENT_REGISTRY); // initialise phase 0 summonTimers
+    s2.boss.summonTimers = [1, 1];
+    stepWorld(s2, 0, 0, CONTENT_REGISTRY);
+    const partSummons = s2.pools.enemies.filter((e) => e.active && e.isBossAdd);
+    expect(partSummons.length).toBeGreaterThan(0);
+    for (const sum of partSummons) {
+      expect(sum.leadInTicks, `${sum.enemyId} spawnFromPart keeps leadInTicks === 0`).toBe(0);
+      expect(sum.y, `${sum.enemyId} spawns on deck`).toBeGreaterThan(0);
+    }
+
+    // 3. Top-edge boss summons (spawnFromPart: false) get a spawn lead-in slide just like phase adds.
+    const topBossDef = {
+      ...CONTENT_REGISTRY.bosses.boss_s2_dreadnought,
+      phases: CONTENT_REGISTRY.bosses.boss_s2_dreadnought.phases.map((ph, idx) =>
+        idx === 0 && ph.summons !== undefined
+          ? {
+              ...ph,
+              summons: ph.summons.map((sm) => ({ ...sm, spawnFromPart: false })),
+            }
+          : ph,
+      ),
+    };
+    const topReg: ContentRegistry = {
+      ...CONTENT_REGISTRY,
+      bosses: { ...CONTENT_REGISTRY.bosses, boss_s2_dreadnought: topBossDef },
+    };
+    const s2Top = makeWorld({ weaponId: 'wpn_spread' });
+    spawnBoss(s2Top, 'boss_s2_dreadnought', topReg);
+    s2Top.boss.entryRemainingTicks = 0;
+    s2Top.boss.y = topBossDef.hoverYFx;
+    stepWorld(s2Top, 0, 0, topReg);
+    s2Top.boss.summonTimers = [1, 1];
+    stepWorld(s2Top, 0, 0, topReg);
+    const topSummons = s2Top.pools.enemies.filter((e) => e.active && e.isBossAdd);
+    expect(topSummons.length).toBeGreaterThan(0);
+    for (const sum of topSummons) {
+      const def = CONTENT_REGISTRY.enemies[sum.enemyId!]!;
+      expect(sum.leadInTicks, `${sum.enemyId} top-edge summon gets lead-in`).toBeGreaterThan(0);
+      expect(sum.y + (def.visHalfHFx ?? 0), `${sum.enemyId} top-edge summon starts off-screen`).toBeLessThan(0);
+    }
   });
 });

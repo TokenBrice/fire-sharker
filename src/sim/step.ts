@@ -20,7 +20,7 @@ import {
 } from './systems/combat';
 import { addScore, stepPickupsAndEconomy } from './systems/economy';
 import { stepMotionAndEnemyAI } from './systems/enemies';
-import { stepInputAndTimers } from './systems/input';
+import { latchHitStopInputs, stepInputAndTimers } from './systems/input';
 import { stepPlayerMovement, tickDashCounters } from './systems/movement';
 import { deferCrateToRefit, openSectorRefitOffer, resolveCratePickup } from './systems/progression';
 import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
@@ -209,6 +209,7 @@ export function stepWorld(
   if (world.phase !== 'Playing') return;
   if (world.hitStopTicks > 0) {
     world.hitStopTicks -= 1;
+    latchHitStopInputs(world, p1Input, p2Input);
     for (const p of world.players) {
       p.prevX = p.x;
       p.prevY = p.y;

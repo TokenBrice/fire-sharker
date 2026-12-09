@@ -135,13 +135,15 @@ const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     hitboxRadiusFx: 4_608, moveSpeedFx: 192, contactDamageSub: 200, bonusScore: 1,
     capacitorValue: 24_000, score: 1_200, explosionSize: 'large', tags: ['aerial'],
     attacks: [
+      // v0.8 R2: dorsal rotating turret (0, -5) px; rockets alternate underwing pods (±19, 11) px (`V8_UNIT_RIGS`).
       { pattern: 'radial', cooldownTicks: 180, firstShotDelayTicks: 120, rangeFx: 76_800,
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-        bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 512, grazeEligible: true },
+        bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 512, grazeEligible: true,
+        emitters: [{ xFx: 0, yFx: -1_280 }] },
       { pattern: 'aimed', cooldownTicks: 240, firstShotDelayTicks: 240, rangeFx: 92_160,
         bulletShape: 'diamond', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
         bulletCount: 1, spreadAng: 0, bulletRadiusFx: 448, grazeEligible: true,
-        ordnanceKind: 'heavy_rocket' },
+        ordnanceKind: 'heavy_rocket', emitters: [{ xFx: -4_864, yFx: 2_816 }, { xFx: 4_864, yFx: 2_816 }] },
     ],
   },
 
@@ -163,9 +165,11 @@ const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     capacitorValue: 28_000, score: 1_500, explosionSize: 'large', guaranteedDrop: 'retrofit_crate',
     tags: ['aerial', 'supply'],
     attacks: [
+      // v0.8 R2: alternates flanking forward gun gondolas (±20, 32) px (`V8_UNIT_RIGS`).
       { pattern: 'spiral', cooldownTicks: 90, firstShotDelayTicks: 120, rangeFx: 71_680,
         bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-        bulletCount: 3, spreadAng: 341, bulletRadiusFx: 512, grazeEligible: true },
+        bulletCount: 3, spreadAng: 341, bulletRadiusFx: 512, grazeEligible: true,
+        emitters: [{ xFx: -5_120, yFx: 8_192 }, { xFx: 5_120, yFx: 8_192 }] },
     ],
   },
 
@@ -174,9 +178,11 @@ const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     hitboxRadiusFx: 2_048, moveSpeedFx: 448, contactDamageSub: 100, bonusScore: 1,
     capacitorValue: 7_000, score: 300, explosionSize: 'small', tags: ['boss_drone', 'aerial'],
     attacks: [
+      // v0.8 R2: forward amber sensor-eye emitter (0, 3) px (`V8_UNIT_RIGS`).
       { pattern: 'aimed', cooldownTicks: 75, firstShotDelayTicks: 30, rangeFx: 51_200,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
-        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 384, grazeEligible: true },
+        bulletCount: 1, spreadAng: 0, bulletRadiusFx: 384, grazeEligible: true,
+        emitters: [{ xFx: 0, yFx: 768 }] },
     ],
   },
 
@@ -260,9 +266,11 @@ const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     capacitorValue: 22_000, score: 1_000, explosionSize: 'large', medalCount: 2,
     tags: ['armor'],
     attacks: [
+      // v0.8 R2: bow buffer-beam / prow battery (0, 34) px (`V8_UNIT_RIGS`).
       { pattern: 'curtain', cooldownTicks: 160, firstShotDelayTicks: 65, rangeFx: 76_800,
         bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-        bulletCount: 5, spreadAng: 180, bulletRadiusFx: 512, grazeEligible: true },
+        bulletCount: 5, spreadAng: 180, bulletRadiusFx: 512, grazeEligible: true,
+        emitters: [{ xFx: 0, yFx: 8_704 }] },
     ],
   },
 
@@ -420,10 +428,12 @@ const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     hitboxRadiusFx: 4_608, moveSpeedFx: 192, contactDamageSub: 200, bonusScore: 1,
     capacitorValue: 24_000, score: 1_300, explosionSize: 'large', tags: ['aerial'],
     attacks: [
+      // v0.8 R2: alternates twin underwing beam projectors (±13, 5) px (`V8_UNIT_RIGS`).
       { pattern: 'beam', cooldownTicks: 200, firstShotDelayTicks: 80, rangeFx: 92_160,
         bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
         bulletCount: 2, spreadAng: 64, bulletRadiusFx: 1_024, grazeEligible: true,
-        isBeam: true, bindToSource: true, beamLengthFx: 61_440, telegraphTicks: 48, durationTicks: 32 },
+        isBeam: true, bindToSource: true, beamLengthFx: 61_440, telegraphTicks: 48, durationTicks: 32,
+        emitters: [{ xFx: -3_328, yFx: 1_280 }, { xFx: 3_328, yFx: 1_280 }] },
     ],
   },
 
@@ -502,9 +512,11 @@ const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     capacitorValue: 36_000, score: 1_800, explosionSize: 'large', medalCount: 3,
     tags: ['armor'],
     attacks: [
+      // v0.8 R2: alternates flank hull sponson guns (±22, 0) px (`V8_UNIT_RIGS`).
       { pattern: 'aimed', cooldownTicks: 115, firstShotDelayTicks: 50, rangeFx: 81_920,
         bulletShape: 'diamond', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-        bulletCount: 3, spreadAng: 56, bulletRadiusFx: 448, grazeEligible: true },
+        bulletCount: 3, spreadAng: 56, bulletRadiusFx: 448, grazeEligible: true,
+        emitters: [{ xFx: -5_632, yFx: 0 }, { xFx: 5_632, yFx: 0 }] },
     ],
   },
 
@@ -514,9 +526,11 @@ const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     capacitorValue: 40_000, score: 2_000, explosionSize: 'large', medalCount: 3,
     tags: ['armor'],
     attacks: [
+      // v0.8 R2: baked superfiring bow triple turret B (0, 27) px (`V8_UNIT_RIGS`).
       { pattern: 'curtain', cooldownTicks: 145, firstShotDelayTicks: 55, rangeFx: 81_920,
         bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-        bulletCount: 5, spreadAng: 160, bulletRadiusFx: 512, grazeEligible: true },
+        bulletCount: 5, spreadAng: 160, bulletRadiusFx: 512, grazeEligible: true,
+        emitters: [{ xFx: 0, yFx: 6_912 }] },
     ],
   },
 
@@ -526,12 +540,15 @@ const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     capacitorValue: 48_000, score: 2_400, explosionSize: 'large', medalCount: 4,
     tags: ['aerial'],
     attacks: [
+      // v0.8 R2: twin nose chin battery (0, 34) px for forward curtain; dorsal twin turret (0, -1) px for aimed needles (`V8_UNIT_RIGS`).
       { pattern: 'curtain', cooldownTicks: 120, firstShotDelayTicks: 48, rangeFx: 81_920,
         bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-        bulletCount: 5, spreadAng: 170, bulletRadiusFx: 512, grazeEligible: true },
+        bulletCount: 5, spreadAng: 170, bulletRadiusFx: 512, grazeEligible: true,
+        emitters: [{ xFx: 0, yFx: 8_704 }] },
       { pattern: 'aimed', cooldownTicks: 95, firstShotDelayTicks: 32, rangeFx: 81_920,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
-        bulletCount: 2, spreadAng: 28, bulletRadiusFx: 384, grazeEligible: true },
+        bulletCount: 2, spreadAng: 28, bulletRadiusFx: 384, grazeEligible: true,
+        emitters: [{ xFx: 0, yFx: -256 }] },
     ],
   },
 

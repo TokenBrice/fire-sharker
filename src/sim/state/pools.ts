@@ -82,6 +82,9 @@ export interface EnemyBulletSlot {
   brakeAfterTicks: number;
   /** v0.4 Dual-source beam endpoint uid (e.g. S4 twin-core tether; -1 = single-source). */
   secondarySourceEnemyUid: number;
+  /** v0.8 R2: emitter offset from `sourceEnemyUid` preserved by `syncBoundBossBeams` (Q24.8, 0 = hull centre). */
+  bindOffsetXFx: number;
+  bindOffsetYFx: number;
 }
 
 export interface PlayerShotSlot {
@@ -214,9 +217,8 @@ export interface EnemySlot {
   mountOffsetXFx: number;
   mountOffsetYFx: number;
   /**
-   * v0.8 R1 (D5) body-contact radius: rams and pilot push-outs. `radiusFx` is the player-shot hit radius,
-   * sized to the drawn sprite and never below this (spline spawn edge clearance also uses the shot radius
-   * until R2).
+   * v0.8 R1/R2 (D5) body-contact radius: rams, pilot push-outs and spline spawn edge clearance. `radiusFx` is the
+   * player-shot hit radius, sized to the drawn sprite and never below this.
    */
   bodyRadiusFx: number;
   /**
@@ -293,6 +295,8 @@ export const ENEMY_BULLET_DEFAULTS = {
   beamAngVelAng: 0,
   brakeAfterTicks: 0,
   secondarySourceEnemyUid: -1,
+  bindOffsetXFx: 0,
+  bindOffsetYFx: 0,
 } as const satisfies Record<keyof EnemyBulletSlot, unknown>;
 
 export const PLAYER_SHOT_DEFAULTS = {
