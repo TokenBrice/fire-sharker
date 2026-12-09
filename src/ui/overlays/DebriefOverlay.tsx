@@ -217,16 +217,16 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
             <span className="fs-debrief-sub">{banner.sub}</span>
           </div>
           {stamps.length > 0 && (
-            <div className="fs-v8-debrief-stamps" data-testid="debrief-stamps" aria-label="Sortie commendations">
+            <div className="fs-v8-debrief-stamps" role="list" data-testid="debrief-stamps" aria-label="Sortie commendations">
               {stamps.map((st) => (
                 <span
                   key={st.kind}
+                  role="listitem"
                   className={cx('fs-v8-debrief-stamp', `is-${st.kind}`)}
                   data-testid={`debrief-stamp-${st.kind}`}
                   title={st.label}
-                  aria-label={st.label}
                 >
-                  <img src={st.src} alt="" width={36} height={36} decoding="async" />
+                  <img src={st.src} alt={st.label} width={36} height={36} decoding="async" />
                 </span>
               ))}
             </div>

@@ -32,7 +32,7 @@ import {
   type StepperStepView,
   type SwapBayView,
 } from './refitModel';
-import { REFIT_MODULE_ICONS, REFIT_OVERHAUL_ICONS } from './refitIcons';
+import { REFIT_MODULE_ICONS, REFIT_MODULE_MINI_ICONS, REFIT_OVERHAUL_ICONS } from './refitIcons';
 import '../styles/refitBay.css';
 
 export interface DraftPickerOverlayProps {
@@ -319,7 +319,7 @@ function SwapDrawer(p: {
     <div className="fs-rb-swap" data-testid={`refit-swap-${slot}`}>
       <div className="fs-rb-swap-in">
         <span className="fs-v8-rb-swap-icon" aria-hidden="true">
-          <img src={REFIT_MODULE_ICONS[incoming.id]} alt="" width={28} height={28} decoding="async" data-icon-id={incoming.id} />
+          <img src={REFIT_MODULE_MINI_ICONS[incoming.id]} alt="" width={16} height={16} decoding="async" data-icon-id={incoming.id} />
         </span>
         <span className="fs-rb-swap-label">BAYS FULL · INSTALL</span>
         <span className={cx('fs-rb-badge', 'is-category', `cat-${incoming.category}`)}>{incoming.categoryBadge}</span>
@@ -342,10 +342,10 @@ function SwapDrawer(p: {
               {b.moduleId !== null && (
                 <img
                   className="fs-v8-rb-bay-icon"
-                  src={REFIT_MODULE_ICONS[b.moduleId]}
+                  src={REFIT_MODULE_MINI_ICONS[b.moduleId]}
                   alt=""
-                  width={28}
-                  height={28}
+                  width={16}
+                  height={16}
                   decoding="async"
                   data-icon-id={b.moduleId}
                 />

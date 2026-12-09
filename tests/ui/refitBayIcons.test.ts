@@ -17,6 +17,7 @@ import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import {
   DEBRIEF_STAMP_ICONS,
   REFIT_MODULE_ICONS,
+  REFIT_MODULE_MINI_ICONS,
   REFIT_OVERHAUL_ICONS,
   debriefEarnedStamps,
 } from '@ui/overlays/refitIcons';
@@ -212,32 +213,39 @@ describe('Wave B Refit Bay & Debrief NB3 assets', () => {
     }
   });
 
-  it('ships 18 unique 28x28 System Module icons matching manifest SHA-256, binary alpha, and 0 forbidden magenta', () => {
+  it('ships 18 unique 28x28 System Module icons + 18 unique 16x16 SWAP mini icons matching manifest SHA-256, binary alpha, and 0 forbidden magenta', () => {
     const manifest = JSON.parse(readFileSync(resolve(ROOT, 'assets/ui/refit/modules.manifest.json'), 'utf8')) as {
-      modules: Array<{ id: string; output: string; width: number; height: number; outputSha256: string }>;
+      modules: Array<{ id: string; output: string; width: number; height: number; outputSha256: string; miniOutput: string; miniWidth: number; miniHeight: number; miniSha256: string }>;
     };
     expect(manifest.modules.length).toBe(18);
     expect(manifest.modules.map((x) => x.id).sort()).toEqual([...SYSTEM_MODULE_ORDER].sort());
     expect(new Set(manifest.modules.map((x) => x.outputSha256)).size).toBe(18);
+    expect(new Set(manifest.modules.map((x) => x.miniSha256)).size).toBe(18);
     expect(new Set(Object.values(REFIT_MODULE_ICONS)).size).toBe(18);
+    expect(new Set(Object.values(REFIT_MODULE_MINI_ICONS)).size).toBe(18);
 
     for (const id of SYSTEM_MODULE_ORDER) {
       const entry = manifest.modules.find((x) => x.id === id);
       expect(entry, `manifest entry for ${id}`).toBeDefined();
-      const abs = resolve(ROOT, entry!.output);
-      expect(sha256File(abs), `${id} SHA-256`).toBe(entry!.outputSha256);
-      const im = decodePng(abs);
-      expect(im.width).toBe(28);
-      expect(im.height).toBe(28);
-      let semi = 0, mag = 0;
-      for (let i = 0; i < im.width * im.height; i++) {
-        const a = im.data[i * 4 + 3]!;
-        if (a !== 0 && a !== 255) semi++;
-        if (a === 255 && isForbiddenMagenta(im.data[i * 4]!, im.data[i * 4 + 1]!, im.data[i * 4 + 2]!)) mag++;
+      for (const [rel, expectedSha, expectedDim, url, prefix] of [
+        [entry!.output, entry!.outputSha256, 28, REFIT_MODULE_ICONS[id], `mod_${id}.png`],
+        [entry!.miniOutput, entry!.miniSha256, 16, REFIT_MODULE_MINI_ICONS[id], `mod_mini_${id}.png`],
+      ] as const) {
+        const abs = resolve(ROOT, rel);
+        expect(sha256File(abs), `${rel} SHA-256`).toBe(expectedSha);
+        const im = decodePng(abs);
+        expect(im.width).toBe(expectedDim);
+        expect(im.height).toBe(expectedDim);
+        let semi = 0, mag = 0;
+        for (let i = 0; i < im.width * im.height; i++) {
+          const a = im.data[i * 4 + 3]!;
+          if (a !== 0 && a !== 255) semi++;
+          if (a === 255 && isForbiddenMagenta(im.data[i * 4]!, im.data[i * 4 + 1]!, im.data[i * 4 + 2]!)) mag++;
+        }
+        expect(semi, `${rel} semi-alpha`).toBe(0);
+        expect(mag, `${rel} magenta`).toBe(0);
+        expect(url).toContain(prefix);
       }
-      expect(semi, `${id} semi-alpha`).toBe(0);
-      expect(mag, `${id} magenta`).toBe(0);
-      expect(REFIT_MODULE_ICONS[id]).toContain(`mod_${id}.png`);
     }
   });
 
@@ -246,6 +254,7 @@ describe('Wave B Refit Bay & Debrief NB3 assets', () => {
       stamps: Array<{ kind: 'victory' | 'full_dismantle' | 'no_hit' | 'threat'; output: string; width: number; height: number; outputSha256: string }>;
     };
     expect(manifest.stamps.length).toBe(4);
+    expect(new Set(manifest.stamps.map((x) => x.kind)).size).toBe(4);
     expect(new Set(manifest.stamps.map((x) => x.outputSha256)).size).toBe(4);
 
     for (const entry of manifest.stamps) {
@@ -328,13 +337,22 @@ describe('Wave B UI wiring (Refit Bay & Debrief)', () => {
     const sv = mount(createElement(DraftPickerOverlay, { offer: swapOffer, pilots: [fullPilot, null], onDraftAction: vi.fn() }));
     const inImg = sv.querySelector('.fs-v8-rb-swap-icon > img') as HTMLImageElement | null;
     expect(inImg?.getAttribute('data-icon-id')).toBe(incoming);
-    expect(inImg?.getAttribute('src')).toContain(`mod_${incoming}.png`);
+    expect(inImg?.getAttribute('src')).toContain(`mod_mini_${incoming}.png`);
+    expect(inImg?.getAttribute('width')).toBe('16');
+    expect(inImg?.getAttribute('height')).toBe('16');
     const bayImgs = Array.from(sv.querySelectorAll('.fs-v8-rb-bay-icon')) as HTMLImageElement[];
     expect(bayImgs.length).toBe(8);
     expect(bayImgs.map((i) => i.getAttribute('data-icon-id'))).toEqual(fullMods);
+    bayImgs.forEach((img, idx) => expect(img.getAttribute('src')).toContain(`mod_mini_${fullMods[idx]}.png`));
+
+    // Partial SWAP (empty bay renders no icon)
+    const partialMods = fullMods.slice(0, 7);
+    const partialPilot = { ...pilot, modules: partialMods, moduleMask: moduleMaskOf(partialMods), combatStats: previewPilotStats('wpn_beam', partialMods) };
+    const psv = mount(createElement(DraftPickerOverlay, { offer: swapOffer, pilots: [partialPilot, null], onDraftAction: vi.fn() }));
+    expect(psv.querySelectorAll('.fs-v8-rb-bay-icon').length).toBe(7);
   });
 
-  it('renders earned 36x36 commendation stamps in Debrief header and hides stamps when none are earned', () => {
+  it('renders earned 36x36 commendation stamps in Debrief header on victories and hides stamps on defeat/abort', () => {
     const allEarned = makeDebrief({
       outcome: 'victory',
       trueClear: true,
@@ -344,29 +362,60 @@ describe('Wave B UI wiring (Refit Bay & Debrief)', () => {
       threatRank: 3,
       newThreatBadge: true,
     });
-    expect(debriefEarnedStamps(allEarned).map((s) => s.kind)).toEqual(['victory', 'full_dismantle', 'no_hit', 'threat']);
+    expect(debriefEarnedStamps(allEarned).map((s) => [s.kind, s.label])).toEqual([
+      ['victory', 'CAMPAIGN CLEAR'],
+      ['full_dismantle', 'FULL DISMANTLE'],
+      ['no_hit', 'STAGE NO-HIT'],
+      ['threat', 'NEW THREAT BADGE'],
+    ]);
     const el = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ debrief: allEarned }), actions: mockActions() }));
     const stampsBox = el.querySelector('[data-testid="debrief-stamps"]');
-    expect(stampsBox).not.toBeNull();
+    expect(stampsBox?.getAttribute('role')).toBe('list');
     expect(stampsBox?.querySelectorAll('button, a, [tabindex]').length).toBe(0);
     for (const kind of ['victory', 'full_dismantle', 'no_hit', 'threat'] as const) {
       const img = el.querySelector(`[data-testid="debrief-stamp-${kind}"] > img`) as HTMLImageElement | null;
       expect(img?.getAttribute('src')).toContain(`stamp_${kind}.png`);
       expect(img?.getAttribute('width')).toBe('36');
       expect(img?.getAttribute('height')).toBe('36');
+      expect(img?.getAttribute('alt')).toBeTruthy();
     }
+
+    const practiceClear = makeDebrief({
+      outcome: 'victory',
+      campaignMode: 'core',
+      sortieSelection: { kind: 'boss_practice', bossId: 'boss_c2_gantry', phase: 1, weaponLevel: 4 },
+      sectorNoHit: true,
+      threatRank: 0,
+    });
+    expect(debriefEarnedStamps(practiceClear).map((s) => [s.kind, s.label])).toEqual([
+      ['victory', 'PRACTICE CLEAR'],
+      ['no_hit', 'SECTOR NO-HIT'],
+    ]);
+
+    const threatNoBadge = makeDebrief({
+      outcome: 'victory',
+      threatRank: 4,
+      newThreatBadge: false,
+    });
+    expect(debriefEarnedStamps(threatNoBadge).map((s) => [s.kind, s.label])).toEqual([
+      ['victory', 'MISSION CLEAR'],
+      ['threat', 'THREAT 4 CLEAR'],
+    ]);
 
     const lost = makeDebrief({
       outcome: 'game_over',
       bossDefeated: false,
       bossFullDismantled: false,
-      fullDismantles: 0,
-      sectorNoHit: true, // must NOT award NO-HIT stamp on a failed sortie!
+      fullDismantles: 1,
+      sectorNoHit: true,
       threatRank: 2,
-      newThreatBadge: false,
+      newThreatBadge: true,
     });
     expect(debriefEarnedStamps(lost)).toEqual([]);
     const elLost = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ debrief: lost }), actions: mockActions() }));
     expect(elLost.querySelector('[data-testid="debrief-stamps"]')).toBeNull();
+
+    const aborted = makeDebrief({ outcome: 'abort', fullDismantles: 1, sectorNoHit: true });
+    expect(debriefEarnedStamps(aborted)).toEqual([]);
   });
 });

@@ -52,7 +52,17 @@ const CONTACT_SHEET_PATH = join(RAW_DIR, 'contact_4x.png');
 
 export const MODULE_INNER_SIZE = 24;
 export const MODULE_FINAL_SIZE = 28;
+export const MODULE_MINI_SIZE = 16;
 export const STAMP_SIZE = 36;
+
+// 1px crisp category rim colors for 16x16 SWAP drawer mini icons (exact units.json + EXTRA_PALETTE_COLORS hexes)
+const MINI_RIM_COLORS = {
+  aegis: { hi: '#58d8f0', mid: '#22b4e0', lo: '#0e2438' },
+  thrusters: { hi: '#f2c42c', mid: '#f89828', lo: '#57231a' },
+  ordnance: { hi: '#ff8a5a', mid: '#e2483a', lo: '#7a1420' },
+  cap_graze: { hi: '#a8e030', mid: '#7a8c40', lo: '#34421e' },
+  utility: { hi: '#f2e8cc', mid: '#bfb296', lo: '#4f4038' },
+};
 
 // Strict palette lock: assets/palettes/units.json + #120f0d dark well + safe non-magenta weapon/bezel highlights
 export const EXTRA_PALETTE_COLORS = [
@@ -426,6 +436,51 @@ function writeContactSheet(moduleImgs, stampImgs) {
   console.log(`  Wrote 4x QA contact sheet: ${CONTACT_SHEET_PATH} (${totalW}x${totalH})`);
 }
 
+function buildMiniModuleIcon(srcImg, category) {
+  const inner = chromaSalientSnap(srcImg, MODULE_MINI_SIZE - 2, MODULE_MINI_SIZE - 2, SNAP_PALETTE_ENTRIES, {
+    chromaWeight: 2.2,
+  });
+  const rim = MINI_RIM_COLORS[category] ?? MINI_RIM_COLORS.utility;
+  const hi = hexToRgb(rim.hi);
+  const mid = hexToRgb(rim.mid);
+  const lo = hexToRgb(rim.lo);
+  const well = hexToRgb('#120f0d');
+  const outline = hexToRgb('#0b0d1a');
+  const w = MODULE_MINI_SIZE;
+  const h = MODULE_MINI_SIZE;
+  const data = new Uint8Array(w * h * 4);
+  const setPx = (x, y, rgb) => {
+    const o = (y * w + x) * 4;
+    data[o] = rgb[0];
+    data[o + 1] = rgb[1];
+    data[o + 2] = rgb[2];
+    data[o + 3] = 255;
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const onTop = y === 0;
+      const onBot = y === h - 1;
+      const onLeft = x === 0;
+      const onRight = x === w - 1;
+      if ((onTop || onBot) && (onLeft || onRight)) {
+        setPx(x, y, outline);
+      } else if (onTop || onLeft) {
+        setPx(x, y, (x === 1 || y === 1 || x === w - 2 || y === h - 2) ? mid : hi);
+      } else if (onBot || onRight) {
+        setPx(x, y, lo);
+      } else {
+        const si = ((y - 1) * inner.width + (x - 1)) * 4;
+        if (inner.data[si + 3] >= 128) {
+          setPx(x, y, [inner.data[si], inner.data[si + 1], inner.data[si + 2]]);
+        } else {
+          setPx(x, y, well);
+        }
+      }
+    }
+  }
+  return { width: w, height: h, data };
+}
+
 function main() {
   const args = new Set(process.argv.slice(2));
   const checkOnly = args.has('--check');
@@ -457,14 +512,20 @@ function main() {
     const srcImg = readPng(srcPath);
     const srcAudit = verifyStrictAudit(srcRel, srcImg, MODULE_INNER_SIZE, MODULE_INNER_SIZE);
 
-    // Deterministic category-themed 28x28 riveted bezel wrap (rank 1)
+    // Deterministic category-themed 28x28 riveted bezel wrap (rank 1) + 16x16 SWAP mini icon
     const outImg = wrapRivetedBezel(srcImg, { theme: spec.category, rank: 1, bgHex: '#120f0d' });
     const outAudit = verifyStrictAudit(`mod_${spec.id}.png`, outImg, MODULE_FINAL_SIZE, MODULE_FINAL_SIZE);
+    const miniImg = buildMiniModuleIcon(srcImg, spec.category);
+    const miniAudit = verifyStrictAudit(`mod_mini_${spec.id}.png`, miniImg, MODULE_MINI_SIZE, MODULE_MINI_SIZE);
 
     const outRel = `assets/ui/refit/mod_${spec.id}.png`;
     const outPath = join(ROOT, outRel);
     const outBuf = encodePng(outImg);
     const outSha = sha256Buf(outBuf);
+    const miniRel = `assets/ui/refit/mod_mini_${spec.id}.png`;
+    const miniPath = join(ROOT, miniRel);
+    const miniBuf = encodePng(miniImg);
+    const miniSha = sha256Buf(miniBuf);
     const srcSha = sha256Buf(srcBuf);
 
     if (checkOnly) {
@@ -473,15 +534,26 @@ function main() {
       if (diskSha !== outSha) {
         throw new Error(`SHA mismatch for ${outRel}: disk ${diskSha} vs built ${outSha}`);
       }
+      if (!existsSync(miniPath)) throw new Error(`Missing ${miniRel}`);
+      const miniDiskSha = sha256Buf(readFileSync(miniPath));
+      if (miniDiskSha !== miniSha) {
+        throw new Error(`SHA mismatch for ${miniRel}: disk ${miniDiskSha} vs built ${miniSha}`);
+      }
       const mEntry = existingModulesManifest?.modules?.find((m) => m.id === spec.id);
-      if (!mEntry || mEntry.outputSha256 !== outSha || mEntry.sourceSha256 !== srcSha) {
+      if (
+        !mEntry ||
+        mEntry.outputSha256 !== outSha ||
+        mEntry.miniSha256 !== miniSha ||
+        mEntry.sourceSha256 !== srcSha
+      ) {
         throw new Error(`Manifest SHA mismatch for ${spec.id}`);
       }
     } else {
       writePng(outPath, outImg);
+      writePng(miniPath, miniImg);
       console.log(
-        `  ${outRel} ${outAudit.width}x${outAudit.height} ` +
-        `[${spec.category}] (${outAudit.uniqueColors} cols, ${outAudit.orphans} orphans, 0 magenta)`
+        `  ${outRel} ${outAudit.width}x${outAudit.height} + mini ${miniAudit.width}x${miniAudit.height} ` +
+        `[${spec.category}] (${outAudit.uniqueColors} cols, 0 magenta)`
       );
     }
 
@@ -505,6 +577,10 @@ function main() {
       forbiddenMagenta: 0,
       semiAlphaPixels: 0,
       outputSha256: outSha,
+      miniOutput: miniRel,
+      miniWidth: miniAudit.width,
+      miniHeight: miniAudit.height,
+      miniSha256: miniSha,
     });
   }
 
@@ -533,8 +609,16 @@ function main() {
     }
     const outImg = { width: STAMP_SIZE, height: STAMP_SIZE, data: outData };
     const outAudit = verifyStrictAudit(`stamp_${spec.kind}.png`, outImg, STAMP_SIZE, STAMP_SIZE);
-    if (outAudit.opaquePixels >= STAMP_SIZE * STAMP_SIZE) {
-      throw new Error(`stamp_${spec.kind}.png must have transparent background pixels`);
+    const corners = [
+      [0, 0],
+      [STAMP_SIZE - 1, 0],
+      [0, STAMP_SIZE - 1],
+      [STAMP_SIZE - 1, STAMP_SIZE - 1],
+    ];
+    for (const [cx, cy] of corners) {
+      if (outData[(cy * STAMP_SIZE + cx) * 4 + 3] !== 0) {
+        throw new Error(`stamp_${spec.kind}.png corner (${cx},${cy}) must be transparent`);
+      }
     }
 
     const outRel = `assets/ui/debrief/stamp_${spec.kind}.png`;
@@ -588,6 +672,7 @@ function main() {
     dimensions: {
       source: { width: MODULE_INNER_SIZE, height: MODULE_INNER_SIZE },
       output: { width: MODULE_FINAL_SIZE, height: MODULE_FINAL_SIZE },
+      mini: { width: MODULE_MINI_SIZE, height: MODULE_MINI_SIZE },
     },
     modules: moduleEntries,
   };
@@ -612,8 +697,8 @@ function main() {
       throw new Error('assets/ui/debrief/stamps.manifest.json does not match deterministic build');
     }
     console.log(
-      `build_module_icons --check OK (${moduleEntries.length} modules @ ${MODULE_FINAL_SIZE}x${MODULE_FINAL_SIZE}, ` +
-      `${stampEntries.length} stamps @ ${STAMP_SIZE}x${STAMP_SIZE}, 0 magenta, 0 semi-alpha)`
+      `build_module_icons --check OK (${moduleEntries.length} modules @ ${MODULE_FINAL_SIZE}x${MODULE_FINAL_SIZE} + ` +
+      `${MODULE_MINI_SIZE}x${MODULE_MINI_SIZE} mini, ${stampEntries.length} stamps @ ${STAMP_SIZE}x${STAMP_SIZE}, 0 magenta, 0 semi-alpha)`
     );
   } else {
     writeFileSync(MODULES_MANIFEST_PATH, modulesManifestText, 'utf8');
@@ -626,4 +711,6 @@ function main() {
   }
 }
 
-main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

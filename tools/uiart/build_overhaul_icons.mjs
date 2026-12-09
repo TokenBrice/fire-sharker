@@ -27,7 +27,6 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng, readPng, writePng } from '../gfx/png.mjs';
 import {
-  buildPaletteEntries,
   hexToRgb,
   loadPaletteFile,
   rgbToHex,
@@ -39,7 +38,6 @@ import {
   cropRect,
   cropToAlpha,
   decodeImageAny,
-  eliminateAllOrphans,
   floodKeyBackground,
   wrapRivetedBezel,
 } from '../artgen/nb3.mjs';
@@ -743,6 +741,20 @@ function main() {
     if (srcOffPal.length > 0) {
       throw new Error(`${srcRel}: off-palette colors ${srcOffPal.join(', ')}`);
     }
+    if (spec.weaponId === 'wpn_flame') {
+      const profile = WEAPON_PROFILES.wpn_flame;
+      const flameAllowed = new Set(
+        selectPaletteColors(UNITS, {
+          subPalettes: profile.subPalettes,
+          includeShared: true,
+          extraColors: [DARK_WELL, ...profile.extraColors],
+        }).map((e) => e.hex.toLowerCase()),
+      );
+      const badFlame = srcAudit.colors.filter((c) => !flameAllowed.has(c.toLowerCase()));
+      if (badFlame.length > 0) {
+        throw new Error(`${srcRel}: wpn_flame source violates zero-blue flame palette: ${badFlame.join(', ')}`);
+      }
+    }
 
     const srcHash = sha256Buf(srcBuf);
     loadedSources.set(spec.familyId, srcImg);
@@ -852,4 +864,6 @@ function main() {
   }
 }
 
-main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

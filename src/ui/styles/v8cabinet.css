@@ -2602,7 +2602,7 @@ html.fs-v8ui body,
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-v8-rb-icon.is-capstone {
-  filter: drop-shadow(2px 2px 0 var(--v8-outline)) drop-shadow(0 0 2px rgb(242 196 44 / 0.45));
+  filter: drop-shadow(2px 2px 0 var(--v8-outline));
 }
 .fs-v8ui .fs-v8-rb-icon > img {
   display: block;
@@ -2646,31 +2646,31 @@ html.fs-v8ui body,
   flex: 1 1 0;
   justify-content: space-between;
 }
-/* Bespoke 28×28 module icons in SWAP drawer (incoming header & 2×4 bay tiles; preserves 306px drawer contract) */
+/* Bespoke 16×16 mini module icons in SWAP drawer rendered at 32×32 (exact 2× @720p, 3× @1080p, 4× @1440p; preserves 306px drawer contract) */
 .fs-v8ui .fs-v8-rb-swap-icon {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
-  filter: drop-shadow(1px 1px 0 var(--v8-outline));
+  filter: drop-shadow(2px 2px 0 var(--v8-outline));
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-v8-rb-swap-icon > img,
 .fs-v8ui .fs-v8-rb-bay-icon {
   display: block;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   flex: none;
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-rb.is-coop .fs-rb-swap-in {
-  gap: 6px;
+  gap: 5px;
   padding: 0 6px;
 }
 .fs-v8ui .fs-rb-bay {
   gap: 2px;
-  padding: 4px 5px;
+  padding: 4px 4px;
 }
 .fs-v8ui .fs-rb-bay-head {
   display: flex;
@@ -2678,7 +2678,7 @@ html.fs-v8ui body,
   gap: 4px;
   width: 100%;
   min-width: 0;
-  height: 28px;
+  height: 32px;
   flex: none;
 }
 .fs-v8ui .fs-rb-bay-meta {
