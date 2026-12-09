@@ -25,15 +25,14 @@ describe('v0.9 b1 — Core human-bot smoke gate (skilled Fire Shark, 1 seed)', (
 });
 
 /**
- * v0.9 c1 measured `average` 12-seed clears: Fire Shark 10 / Lancer 4 / Shrike 6 / Wasp 10 / Torch 9 (mean 65%, spread
- * 50 pp; 24 seeds: 18 / 10 / 11 / 20 / 18). The c1 Fire Shark boss fix ends the b1 Core S1 collapse, so the Fire Shark
- * floor (was 0), the Shrike floor (was 1, now after the c1 Lv1 fan change) and the spread cap (was 92 pp) are re-tightened
- * to measured −3 seeds / +2 seeds. The spread is now set by Lancer (pending the Lancer owner decision), not Fire Shark.
+ * v0.9 c1 measured `average` 12-seed clears with the corrected human bot (stage targets >= 16 px ahead): Fire Shark 10 /
+ * Lancer 10 / Shrike 7 / Wasp 11 / Torch 9 (mean 78%, spread 33 pp; 48 seeds FS 40 / Lancer 40 / Shrike 39, 24 seeds
+ * Wasp 23 / Torch 20). Floors = measured −3 seeds, mean floor ≈ measured −18 pp, spread cap = measured +2 seeds.
  */
 const CORE_GATES = {
-  averageFloor: { wpn_flamer: 7, wpn_beam: 1, wpn_spread: 3, wpn_seeker: 7, wpn_flame: 6 } as Record<string, number>,
-  averageMeanMin: 0.45,
-  averageSpreadMax: 0.67,
+  averageFloor: { wpn_flamer: 7, wpn_beam: 7, wpn_spread: 4, wpn_seeker: 8, wpn_flame: 6 } as Record<string, number>,
+  averageMeanMin: 0.6,
+  averageSpreadMax: 0.5,
   /** `skilled` 6 seeds per plane, measured 6/6 on every plane (12/12 at 12 seeds). */
   skilledSeeds: 6,
   skilledFloor: 5,
@@ -51,7 +50,7 @@ if (process.env.HUMAN_BALANCE_GATES === '1') {
       return runs;
     };
 
-    it('average per-plane 12-seed clear floors (now including Volt Wasp), 5-plane mean >= 45%, parity spread <= 67 pp', { timeout: 1_800_000 }, () => {
+    it('average per-plane 12-seed clear floors (now including Volt Wasp), 5-plane mean >= 60%, parity spread <= 50 pp', { timeout: 1_800_000 }, () => {
       const rates: number[] = [];
       for (const weaponId of ALL_WEAPONS) {
         const clears = clearCount(averageRuns(weaponId));

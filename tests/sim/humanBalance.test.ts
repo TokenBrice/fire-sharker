@@ -122,23 +122,23 @@ if (process.env.HUMAN_BALANCE_SWEEP === '1') {
 /** Every boss fight keeps >= 40% headroom under its timeout: `fight × 1.4 <= timeoutTicks / 60`. */
 const TIMEOUT_HEADROOM = 1.4;
 /**
- * v0.9 c1 C4–C9 bands for `average` Fire Shark fights (s), measured on the c1 tree over 192 seeds
- * (`agents/graphics-review/v09/c1/REPORT.md`): means 41.3 / 49.6 / 43.5 / 41.0 / 44.9 / 44.8, single fights 28.9–73.7.
- * Single-fight band = measured ± ~2 s; mean band = measured −6 / +6 s.
+ * v0.9 c1 C4–C9 bands for `average` Fire Shark fights (s), measured on the c1 tree with the corrected human bot
+ * (stage targets >= 16 px ahead) over 96 seeds (`agents/graphics-review/v09/c1/REPORT.md` §11): 48-seed means
+ * 40.3 / 50.3 / 43.8 / 40.7 / 44.3 / 44.5, single fights 28.1–61.0. Single band = measured ± ~2 s; mean band = −6 / +6 s.
  */
-const CLASSIC_FS_C4_C9_SINGLE_BAND_SEC = { min: 27, max: 76 } as const;
+const CLASSIC_FS_C4_C9_SINGLE_BAND_SEC = { min: 26, max: 63 } as const;
 const CLASSIC_FS_C4_C9_MEAN_BAND_SEC = { min: 35, max: 56 } as const;
 /**
- * v0.9 c1 (owner call): the 3-phase C10 finale is sized by fight length, target ~65 s for `average` Fire Shark. Measured on
- * 189 fights at `bossHpMultBps` 22_300: mean 65.9 s (48-seed mean 66.1 s), single fights 49.5–79.2 s.
+ * v0.9 c1 (owner call): the 3-phase C10 finale is sized by fight length, target ~65 s for `average` Fire Shark. Measured
+ * (corrected bot, 96 seeds) at `bossHpMultBps` 22_300: mean 65.1 s (48-seed mean 65.3 s), single fights 48.6–76.6 s.
  * Single-fight band = measured ± ~2.5 s; mean band = measured −6 / +6 s.
  */
-const CLASSIC_FS_C10_SINGLE_BAND_SEC = { min: 47, max: 82 } as const;
+const CLASSIC_FS_C10_SINGLE_BAND_SEC = { min: 46, max: 79 } as const;
 const CLASSIC_FS_C10_MEAN_BAND_SEC = { min: 60, max: 72 } as const;
 
 describe('v0.9 b1/c1 — Classic boss fight length gate (average Fire Shark, 2 seeds)', () => {
-  it('seeds 404 / 505 reach C10: every Classic boss dies with >= 40% timeout headroom, C4–C9 sit in [27, 76] s, C10 in [47, 82] s', { timeout: 120_000 }, () => {
-    // Seeds chosen because both runs fight all 9 bosses (c1 measured: C2–C9 35–52 s, C10 72.3 / 72.6 s, 0 timeouts).
+  it('seeds 404 / 505 reach C10: every Classic boss dies with >= 40% timeout headroom, C4–C9 sit in [26, 63] s, C10 in [46, 79] s', { timeout: 120_000 }, () => {
+    // Seeds chosen because both runs fight all 9 bosses (c1 corrected bot: C2–C9 37–52 s, C10 61.3 / 67.6 s, 0 timeouts).
     const runs = runGateCampaign('classic', 'average', 'wpn_flamer', [404, 505]);
     for (const run of runs) {
       expect(run.outcome, `seed ${run.seed}`).toBe('Victory');
@@ -166,19 +166,23 @@ describe('v0.9 b1/c1 — Classic boss fight length gate (average Fire Shark, 2 s
 
 /**
  * Opt-in (`HUMAN_BALANCE_GATES=1`) Classic gates, Threat 0 solo, continuous C1→C10.
- * Re-measured on the c1 tree (12 seeds = `DEFAULT_SEEDS_12` unless noted). Margin rule for per-plane floors: measured
- * minus 3 of 12 seeds (25 pp), because one content change re-rolls the chaotic runs by ±2–3 seeds.
+ * Re-measured on the c1 tree with the corrected human bot (stage targets >= 16 px ahead; 12 seeds = `DEFAULT_SEEDS_12`
+ * unless noted). Margin rule for per-plane floors: measured minus 3 of 12 seeds (25 pp), because one content change
+ * re-rolls the chaotic runs by ±2–3 seeds. Caps: measured + 2 seeds.
  */
 const CLASSIC_GATES = {
-  /** Fire Shark `average` over 48 seeds: c1 measured 47/48 (98%); the 192-seed estimate is 97.9%. */
+  /** Fire Shark `average` over 48 seeds: c1 corrected bot 48/48 (96/96 on 96 seeds). */
   fireShark48Seeds: 48,
-  fireShark48Floor: 42,
-  /** `average` 12-seed clears, c1 measured FS 11 / Lancer 9 / Shrike 9 / Wasp 9 / Torch 12. */
-  averageFloor: { wpn_flamer: 8, wpn_beam: 6, wpn_spread: 6, wpn_seeker: 6, wpn_flame: 9 } as Record<string, number>,
-  /** 5-plane `average` mean, c1 measured 83%. */
-  averageMeanBand: { min: 0.65, max: 0.95 },
-  /** Max − min plane clear rate (`average`, 12 seeds), c1 measured 25 pp (+2 seeds). */
-  averageSpreadMax: 0.42,
+  fireShark48Floor: 45,
+  /** `average` 12-seed clears, c1 corrected bot FS 12 / Lancer 12 / Shrike 11 / Wasp 11 / Torch 11. */
+  averageFloor: { wpn_flamer: 9, wpn_beam: 9, wpn_spread: 8, wpn_seeker: 8, wpn_flame: 8 } as Record<string, number>,
+  /**
+   * 5-plane `average` mean, c1 corrected bot 95% (57/60; 24 seeds: 97%). The upper cap moves 0.95 -> 0.98 (+2 seeds):
+   * with the d1 targeting fix Classic `average` clears almost every run — flagged in the c1 report, not retuned here.
+   */
+  averageMeanBand: { min: 0.75, max: 0.98 },
+  /** Max − min plane clear rate (`average`, 12 seeds), c1 corrected bot 8 pp (+2 seeds). */
+  averageSpreadMax: 0.25,
   /** `skilled` 6 seeds per plane, measured 6/6 on every plane (12/12 at 12 seeds). */
   skilledSeeds: 6,
   skilledFloor: 5,
@@ -197,12 +201,12 @@ if (process.env.HUMAN_BALANCE_GATES === '1') {
       return runs;
     };
 
-    it('average Fire Shark (the Classic plane) clears >= 42 / 48 seeds', { timeout: 1_800_000 }, () => {
+    it('average Fire Shark (the Classic plane) clears >= 45 / 48 seeds', { timeout: 1_800_000 }, () => {
       const runs = averageRuns('wpn_flamer');
       expect(clearCount(runs)).toBeGreaterThanOrEqual(CLASSIC_GATES.fireShark48Floor);
     });
 
-    it('average per-plane 12-seed clear floors, 5-plane mean in [65%, 95%], parity spread <= 42 pp', { timeout: 1_800_000 }, () => {
+    it('average per-plane 12-seed clear floors, 5-plane mean in [75%, 98%], parity spread <= 25 pp', { timeout: 1_800_000 }, () => {
       const rates: number[] = [];
       for (const weaponId of ALL_WEAPONS) {
         const clears = clearCount(averageRuns(weaponId).slice(0, 12));
