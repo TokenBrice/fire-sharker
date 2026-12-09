@@ -346,6 +346,21 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 46, glintChance: 32 },
   },
   // end t7
+  // t10 (append): Classic Stage 10 "Citadel Stronghold" — coded terracotta brick & gunmetal fortress, oily green-black moats
+  {
+    sectorId: 'classic_s10',
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/classic_s10/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/classic_s10.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_s10_',
+      imageUrl: new URL('../../../../assets/sprites/classic_s10-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/classic_s10-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 12, glints: true, glintCell: 56, glintChance: 16 },
+  },
+  // end t10
 ];
 
 /** A registered kit with its options resolved. */

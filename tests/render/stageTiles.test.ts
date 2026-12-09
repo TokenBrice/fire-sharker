@@ -157,6 +157,23 @@ const STAGES: readonly StageExpect[] = [
     blitRow2x: 6880, // crosses the Grand Canal basin, waterfront warehouses, concrete piers and turquoise water
   },
   // end t7
+  // t10 (append): Classic Stage 10 "Citadel Stronghold" — coded fortress ramparts, oily moats, furnace courts & keep forecourt
+  {
+    sectorId: 'classic_s10',
+    palette: 'assets/palettes/classic_s10.json',
+    subPalettes: ['sea', 'masonry', 'iron'],
+    landmarkPack: 'assets/sprites/classic_s10-landmarks',
+    hashes: [
+      '50d57b7d2b7d2d1f7a74848bb996921bd08b785b239f60d483afa863cd9cabec',
+      'f772d9ec4fde169c7b8caebd14917bcfeca64459a01fbe0a256e52c20ffe4e2a',
+      '74cd385d9b3a3c3d565497480339e536298edd56d6af86cc2845dea4b33830e9',
+      'a4ab87b933d9291147b2103cebcbdd6faeb1a241a48567e94c46bb074d3ff6a7',
+      '4efb726dd53261c193ea0de444bb95d14587e4a869dbbf329915837fbc0f1401',
+    ],
+    landmarks: { min: 10, max: 14, types: 6 },
+    blitRow2x: 3800, // crosses canal locks, stepped terracotta curtain walls, furnace trenches and dark inner court
+  },
+  // end t10
 ];
 
 const ROOT = new URL('../../', import.meta.url);

@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "generator": "tools/artgen/stages/classic_s10_landmarks.mjs@2",
+  "image": "landmarks.png",
+  "sprites": [
+    {
+      "id": "v8p_lm_s10_searchlight_tower",
+      "x": 4,
+      "y": 4,
+      "w": 43,
+      "h": 60,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s10"
+      ]
+    },
+    {
+      "id": "v8p_lm_s10_flak_tower",
+      "x": 60,
+      "y": 4,
+      "w": 64,
+      "h": 64,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s10"
+      ]
+    },
+    {
+      "id": "v8p_lm_s10_gatehouse",
+      "x": 128,
+      "y": 4,
+      "w": 71,
+      "h": 54,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s10"
+      ]
+    },
+    {
+      "id": "v8p_lm_s10_smokestack",
+      "x": 203,
+      "y": 4,
+      "w": 55,
+      "h": 58,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s10"
+      ]
+    },
+    {
+      "id": "v8p_lm_s10_train_shed",
+      "x": 4,
+      "y": 72,
+      "w": 52,
+      "h": 69,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s10"
+      ]
+    },
+    {
+      "id": "v8p_lm_s10_banner_masts",
+      "x": 60,
+      "y": 72,
+      "w": 43,
+      "h": 36,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s10"
+      ]
+    },
+    {
+      "id": "v8p_lm_s10_wrecked_siege",
+      "x": 128,
+      "y": 72,
+      "w": 52,
+      "h": 40,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s10"
+      ]
+    },
+    {
+      "id": "v8p_lm_s10_ammo_crane",
+      "x": 203,
+      "y": 72,
+      "w": 48,
+      "h": 32,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s10"
+      ]
+    }
+  ]
+}
