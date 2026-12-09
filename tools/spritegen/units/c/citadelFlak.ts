@@ -35,7 +35,8 @@ export function flakGun(): Mesh {
   m.push(...box(-8.5, -2, -6, 5, 3, 8, { ...M('steel'), bias: 0 }));
   m.push(...box(6, -2, 8.5, 5, 3, 8, { ...M('steel'), bias: -1 }));
   // four barrels in two stacked pairs, flash hiders
-  for (const [x, z] of [[-4.2, 7.2], [-1.6, 7.6], [1.6, 7.6], [4.2, 7.2]] as const) {
+  // f2: pairs pulled 1 px further apart so the dark gap between them survives the diagonal frames
+  for (const [x, z] of [[-5, 7.2], [-2.3, 7.6], [2.3, 7.6], [5, 7.2]] as const) {
     m.push(...lathe([[3, 0.8], [15, 0.8]], 8, { ...M('dark_metal', 1), cx: x, cz: z }));
     m.push(...lathe([[15, 1.15], [16.8, 1.15]], 8, { ...M('steel', 1), cx: x, cz: z }));
   }
@@ -49,7 +50,13 @@ export const FLAK_BASE_SPEC: RenderSpec = { w: 40, h: 40, ax: 20, ay: 20, covera
 export const FLAK_GUN_SPEC: RenderSpec = { w: 38, h: 38, ax: 19, ay: 19, coverage: 7, contrast: 'punchy', maxColours: 16 };
 
 export function flakWreck(): { mesh: Mesh; decals: Decal[] } {
-  const base = burnt(flakBase(), ['crane_oxide'], 3, (t) => t.p[0][0] < -6 && t.p[0][1] > 6 && t.p[0][2] > 2);
+  // f2: three collar segments breached (blown out to the floor), so the wreck no longer reads as an intact ring
+  const breach = (t: Mesh[number]) => {
+    const cx = (t.p[0][0] + t.p[1][0] + t.p[2][0]) / 3, cy = (t.p[0][1] + t.p[1][1] + t.p[2][1]) / 3;
+    const a = Math.atan2(cy, cx);
+    return t.mat === 'crane_oxide' && Math.hypot(cx, cy) > 12 && [0.4, 2.5, -1.9].some((b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 0.36);
+  };
+  const base = burnt(flakBase(), ['crane_oxide'], 3, (t) => (t.p[0][0] < -6 && t.p[0][1] > 6 && t.p[0][2] > 2) || breach(t));
   const gun = burnt(flakGun(), [], 2).map((t) => ({ ...t, p: t.p.map((p) => [p[0] * 0.85 + 2, p[1] * 0.7 - 1, Math.min(p[2], 3)]) as typeof t.p }));
   const decals: Decal[] = [scorch([0, 0, 1], 'dark_metal', 3), fire([2, 2, 3], true), fire([-8, -8, 5])];
   return { mesh: [...base, ...gun], decals };

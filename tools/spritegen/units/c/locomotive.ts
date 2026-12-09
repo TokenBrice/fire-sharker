@@ -20,10 +20,14 @@ export function locomotive(): Mesh {
   m.push(...lathe([[-10, 8.5], [-9, 10.2], [21, 10.2], [23.5, 8.6]], 16, { ...OXIDE, cz: 4, rz: 0.95, halfTop: true }));
   // dark girth bands
   for (const y of [-2, 9]) m.push(...lathe([[y, 10.5], [y + 1.2, 10.5]], 16, { ...M('crane_gunmetal', 0), cz: 4, rz: 0.95, halfTop: true }));
+  // f2: one continuous upper-left highlight strip along the boiler (the lit side was split into blotches)
+  m.push(...box(-6.6, -9, -4.6, 21, 11.6, 13.4, M('crane_oxide', 2)));
   // steam dome (oxide, bright cap) and a big smoke stack up front with a sooty mouth
   m.push(...lathe([[1, 0.1], [2, 3], [5, 3.6], [8, 3], [9, 0.1]], 12, { ...M('crane_oxide', 1), cz: 13, rz: 0.9 }));
   m.push(...cylinder(0, 17, 4.4, 10, 19, { ...GUNMETAL, bias: 1 }, 14));
-  m.push(...prism(ngon(0, 17, 3, 3, 12), 19, 19.2, M('dark_metal', -1)));
+  // f2: smaller sooty mouth inside a 2 px lit lip (the stack read as a flat black hole)
+  m.push(...prism(ngon(0, 17, 4.6, 4.6, 14), 19, 19.6, { ...M('crane_gunmetal', 2), topScale: 0.95 }));
+  m.push(...prism(ngon(0, 17, 2.3, 2.3, 10), 19.6, 19.8, M('dark_metal', -1)));
   m.push(...cylinder(0, -6, 1.4, 12, 15.5, M('brass_bronze', 1), 8));
   // armoured cab: sloped gunmetal box with a red-oxide roof plate and a dark visor slit facing forward
   m.push(...box(-12, -30, 12, -10, 4, 16, { ...GUNMETAL, topScale: [0.86, 0.88], topShift: [0, -0.4] }));

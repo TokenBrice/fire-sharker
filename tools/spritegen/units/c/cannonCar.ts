@@ -37,9 +37,11 @@ export function cannonMount(): Mesh {
   m.push(...prism([[-7, -8], [7, -8], [8, 3], [5, 7], [-5, 7], [-8, 3]], 10, 16, { ...GUNMETAL, bias: 1, topScale: [0.8, 0.82], topShift: [0, -0.4] }));
   m.push(...box(-4, -6, 4, 1, 16, 16.4, M('crane_oxide', 1)));
   m.push(...box(-3, 6, 3, 9, 11, 15, { ...GUNMETAL, topScale: [0.8, 0.7] }));
-  m.push(...lathe([[8, 1.9], [12, 1.9], [12.5, 1.5], [24, 1.5]], 10, { ...M('crane_gunmetal', 1), cz: 13 }));
-  m.push(...lathe([[24, 2.3], [27, 2.3]], 10, { ...DARK, bias: 1, cz: 13 }));
-  m.push(...box(-6, -8.5, -3, -6, 16, 17, M('marking_yellow', 0)));
+  // f2: barrel 1 px thicker to the tip; the yellow sight block (which wandered round the roof corner frame to frame)
+  // is now a centred hatch on the roof plate
+  m.push(...lathe([[8, 2.1], [12, 2.1], [12.5, 1.8], [24, 1.8]], 10, { ...M('crane_gunmetal', 1), cz: 13 }));
+  m.push(...lathe([[24, 2.6], [27, 2.6]], 10, { ...DARK, bias: 1, cz: 13 }));
+  m.push(...box(-1.8, -4.8, 1.8, -1.2, 16.4, 17, M('steel', 1)));
   return m;
 }
 

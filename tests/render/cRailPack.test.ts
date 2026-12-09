@@ -16,8 +16,8 @@ const DIR = resolve(ROOT, 'assets/sprites/c-rail');
 
 /** Update deliberately when the art changes (`node tools/spritegen/buildCRail.ts`). */
 const PINNED = {
-  manifest: 'e8d8ddbc331ef777727a008dae52955206a558c247c1ad49dcb50d7b8c048df8',
-  image: '1af4031f7e9177fbb5f3a00fa4cd2fbe7ac0b57ee93d7ea3ac2d9795253b5098',
+  manifest: '5f9a6526bf4dce578179a21876c43c6663f22a7a25072eb882a1fb3d678f1d29',
+  image: '03e1963593e7b22dc7bcbb0b100d0aaed47e1346f0ed282198d90c709698f379',
 };
 
 interface Entry {
@@ -51,7 +51,7 @@ const SIZE: Readonly<Record<string, [[number, number], [number, number]]>> = {
   v8l_rail_flak_car: [[26, 32], [46, 56]],
   v8l_rail_cannon_car: [[26, 38], [50, 62]],
   v8l_citadel_rail_drone: [[22, 32], [24, 34]],
-  v8l_heavy_crawler_hull_d08: [[44, 52], [44, 56]],
+  v8l_heavy_crawler_hull_d08: [[36, 44], [40, 48]], // f2: downsized and redesigned away from the heavy landship (~39x45)
   v8l_supply_truck_d08: [[22, 30], [40, 50]],
 };
 

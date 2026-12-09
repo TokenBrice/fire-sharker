@@ -47,8 +47,8 @@ Offsets are in logical px, hull facing down, relative to the hull anchor.
 |---|---|
 | enemy_light_tank | turret ring (0, −2) |
 | enemy_heavy_tank | turret ring (0, −3) |
-| enemy_gunboat | `turret: v8_gunboat_turret` (it has no legacy split turret); ring (0, 9); wake y −22; ship shadow (5, 6) |
-| enemy_destroyer | two turrets from one sprite on rings (0, 29) and (0, −33); wake y −46; ship shadow |
+| enemy_gunboat | `turret: v8_gunboat_turret` (it has no legacy split turret); ring (0, 9); wake y −25 (f2; was −22); ship shadow (5, 6) |
+| enemy_destroyer | two turrets from one sprite on rings (0, 29) and (0, −33); wake y −50 (f2; was −47); ship shadow |
 | enemy_heavy_cruiser | linked pods snap to the nearest socket of (0, 41) and (0, −47) and aim with the 16-set; wake y −68; ship shadow |
 | enemy_heavy_landship | linked pods snap to sockets (0, 11) and (0, −15); shadow (4, 5) |
 | fuel depot, shutter bunker, hangar | structure shadow (6, 6) |
@@ -58,3 +58,12 @@ Offsets are in logical px, hull facing down, relative to the hull anchor.
 - Ships killed on water leave a sinking wreck that fades over 240 ticks and has no smoke (`livingWorld.ts`, v8 only).
 - Contact shadows come from the atlas silhouette (L2 sprites have `silhouette: true`). Hit-flash uses the resolved v8
   sprite id.
+
+## Wave 4 task f2 (independent review `wave3/n1`, verified in game with `?v8art=1`; evidence `agents/graphics-review/wave4/f2/`)
+
+- Heavy cruiser turrets: wider gun house, three thick steel barrels 4.5 px apart (no fused "brick" at 45°/90°), on a
+  dark gunmetal turret ring. Hull: live-turret barbettes are dark gunmetal rings; the baked B / X turrets stand on
+  gunmetal barbettes with a darker house (no pale "snowman" stack); staggered plank joins and four deck hatches.
+- Stern wakes: gunboat and destroyer `wakeY` moved 3 px aft so the wake starts behind the transom.
+- Desert shutter bunker, AA pit and rocket battery: dark earth footing under a darker sandbag / berm ring, so they
+  keep their edge on the bright desert sand of Classic Stages 1 and 6 (and on Stage 9 snow).

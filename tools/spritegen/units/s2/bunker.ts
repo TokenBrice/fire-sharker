@@ -16,10 +16,12 @@ const PILLBOX = ngon(0, 0, 15, 14, 10, Math.PI / 10);
  */
 export function bunker(open: number): Mesh {
   const m: Mesh = [];
-  // sandbag skirt
+  // f2 (wave 4): dark earth footing under a darker sandbag skirt, so the bunker keeps its edge on the bright desert
+  // sand of Classic Stages 1 / 6 (the tan skirt melted into the ground)
+  m.push(...prism(ngon(0, 0, 19.6, 18.6, 18, Math.PI / 18), 0, 0.8, M('teak', -1)));
   for (let i = 0; i < 18; i++) {
     const a = (i / 18) * Math.PI * 2;
-    m.push(...cylinder(Math.cos(a) * 16.5, Math.sin(a) * 15.5, 2.4, 0, 2.6, M('desert_tan'), 8, 1.8));
+    m.push(...cylinder(Math.cos(a) * 16.5, Math.sin(a) * 15.5, 2.4, 0, 2.6, M('desert_tan', -1), 8, 1.8));
   }
   // stepped concrete casemate with a rear periscope and vent
   m.push(...prism(PILLBOX, 0, 6, { ...CON, topScale: [0.86, 0.86], topShift: [0, -0.6] }));

@@ -18,17 +18,19 @@ const DECK: P2[] = [
   [-7, 63], [-14.5, 54], [-21, 42], [-25, 28], [-26.5, 12], [-26.5, -12], [-25.5, -34], [-22, -52], [-17, -64],
 ];
 
-/** Main gun house: long angular house with three barrels. Facing down. Shared by the baked and live turrets. */
-export function cruiserTurret(z = 5): Mesh {
+/**
+ * Main gun house: long angular house with three barrels. Facing down. Shared by the baked and live turrets.
+ * f2: wider house and barrels 4 px apart (thick steel tubes) so the triple never fuses into a brick at 1x; a dark
+ * gunmetal turret ring under the house separates it from the pale barbette.
+ */
+export function cruiserTurret(z = 5, houseBias = 1): Mesh {
   const m: Mesh = [];
-  const house: P2[] = [[-6.5, -6], [6.5, -6], [7, 2], [5, 6.5], [-5, 6.5], [-7, 2]];
-  m.push(...prism(house, z, z + 4.5, { ...M('navy_grey', 1), sideMat: M('navy_grey'), topScale: [0.84, 0.82], topShift: [0, -0.4] }));
-  for (const x of [-3, 0, 3]) {
-    m.push(...lathe([[6, 0.9], [17, 0.9]], 8, { ...M('navy_grey'), cx: x, cz: z + 2.6 }));
-    m.push(...lathe([[17, 1.2], [18, 1.2]], 8, { ...DARK, cx: x, cz: z + 2.6 }));
-  }
-  m.push(...box(-5, -5.5, -2, -3, z + 4.5, z + 5.3, M('steel', 1)));
-  m.push(...box(2.5, -5.5, 4.5, -4, z + 4.5, z + 5, DARK));
+  m.push(...cylinder(0, 0, 9, z - 0.6, z + 0.4, M('crane_gunmetal', 0), 18));
+  const house: P2[] = [[-7, -6.5], [7, -6.5], [7.8, 2], [6, 7], [-6, 7], [-7.8, 2]];
+  m.push(...prism(house, z, z + 4.5, { ...M('navy_grey', houseBias), sideMat: M('navy_grey'), topScale: [0.84, 0.82], topShift: [0, -0.4] }));
+  for (const x of [-4.5, 0, 4.5]) m.push(...lathe([[6, 1.1], [18.5, 1.1]], 8, { ...M('steel', 0), cx: x, cz: z + 2.4 }));
+  m.push(...box(-5.5, -6, -2.5, -3.5, z + 4.5, z + 5.3, M('steel', 1)));
+  m.push(...box(2.5, -6, 5, -4.5, z + 4.5, z + 5, DARK));
   return m;
 }
 
@@ -46,16 +48,25 @@ export function cruiserHull(): Mesh {
   const H = 5;
   m.push(...waterline(DECK, 26, 69.5, 2.2));
   m.push(...shipHull(DECK, H, M('teak')));
-  // plank seams on the teak fore and aft
+  // plank seams on the teak fore and aft; f2: staggered butt joins and deck hatches break up the smooth deck
   for (const y of [32, 46, -42, -56]) m.push(...box(-14, y, 14, y + 0.6, H, H + 0.25, M('teak', -1)));
+  for (const [x, y0, y1] of [[-9, 46, 54], [9, 33, 41], [-10, -56, -48], [10, -42, -34], [-15, 24, 32], [15, -30, -22]] as const) {
+    m.push(...box(x, y0, x + 0.6, y1, H, H + 0.25, M('teak', -1)));
+  }
+  for (const [x, y] of [[-12, 36], [12, 48], [-12, -52], [12, -40]] as const) {
+    m.push(...box(x - 2, y - 1.5, x + 2, y + 1.5, H, H + 0.5, M('dark_metal', 1)));
+  }
   // bow gear, live-turret barbettes, baked superfiring turrets B and X on raised barbettes
   m.push(...bar([-8, 54], [8, 54], 1, H, H + 1.8, HULL));
   for (const s of [-1, 1]) m.push(...cylinder(s * 3, 59, 1.3, H, H + 1.3, DARK, 8));
-  for (const [x, y] of CRUISER_SOCKETS) m.push(...cylinder(x, y, 8, H, H + 1, HULL, 16));
-  m.push(...cylinder(0, 27, 8, H, H + 3, HULL, 16));
-  m.push(...translate(cruiserTurret(H + 3), [0, 27, 0]));
-  m.push(...cylinder(0, -33, 8, H, H + 3, HULL, 16));
-  m.push(...translate(rotZ(cruiserTurret(H + 3), Math.PI), [0, -33, 0]));
+  // f2: live-turret barbettes ringed in dark gunmetal (no pale "snowman" stack under the pale gun house)
+  for (const [x, y] of CRUISER_SOCKETS) m.push(...cylinder(x, y, 9.5, H, H + 1, M('crane_gunmetal', 0), 18));
+  m.push(...cylinder(0, 27, 8, H, H + 3, M('crane_gunmetal', 0), 16));
+  // f2: the baked superfiring turrets sit on dark gunmetal barbettes with a darker gun house, so the pale live
+  // turret in front reads as a separate mass (no pale "snowman" stack)
+  m.push(...translate(cruiserTurret(H + 3, 0), [0, 27, 0]));
+  m.push(...cylinder(0, -33, 8, H, H + 3, M('crane_gunmetal', 0), 16));
+  m.push(...translate(rotZ(cruiserTurret(H + 3, 0), Math.PI), [0, -33, 0]));
   // grey superstructure block amidships (the deck only shows teak fore and aft), tower bridge on its front
   m.push(...prism([[-17, -26], [17, -26], [19, -18], [19, 14], [15, 21], [-15, 21], [-19, 14], [-19, -18]], H, H + 3.5, { ...HULL, topScale: [0.96, 0.97] }));
   m.push(...prism([[-11, 5], [11, 5], [12, 13], [8, 19], [-8, 19], [-12, 13]], H + 3.5, H + 8, { ...HULL, bias: 1, topScale: [0.92, 0.9] }));

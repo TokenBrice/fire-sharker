@@ -15,12 +15,14 @@ export function flakCar(): Mesh {
   m.push(...underframe(FLAK_REAR, FLAK_FRONT));
   m.push(...bufferBeam(FLAK_FRONT, 1), ...bufferBeam(FLAK_REAR, -1));
   // ammo lockers at both ends: big oxide boxes with gunmetal lids
-  for (const s of [-1, 1]) {
-    const y0 = s > 0 ? 12 : -22, y1 = s > 0 ? 22 : -12;
-    m.push(...box(-11, y0, 11, y1, DECK_Z, 10, { ...OXIDE, topScale: [0.9, 0.82] }));
-    m.push(...box(-8, y0 + 2.5, -1, y1 - 2.5, 10, 10.6, GUNMETAL));
-    m.push(...box(1, y0 + 2.5, 8, y1 - 2.5, 10, 10.6, GUNMETAL));
-  }
+  // f2: front end keeps the oxide locker; the rear end is a low planked deck with two pale steel ammo lockers, so
+  // the car no longer reads as the oxide-hulled cannon car at 1x
+  m.push(...box(-11, 12, 11, 22, DECK_Z, 10, { ...OXIDE, topScale: [0.9, 0.82] }));
+  m.push(...box(-8, 14.5, -1, 19.5, 10, 10.6, GUNMETAL));
+  m.push(...box(1, 14.5, 8, 19.5, 10, 10.6, GUNMETAL));
+  m.push(...box(-11, -22, 11, -12, DECK_Z, DECK_Z + 1, M('teak', 1)));
+  for (const y of [-19.5, -16.5, -13.5]) m.push(...box(-11, y, 11, y + 0.5, DECK_Z + 1, DECK_Z + 1.15, M('teak', -1)));
+  for (const x of [-9.5, 3.5]) m.push(...box(x, -21, x + 6, -14.5, DECK_Z + 1, DECK_Z + 4.5, { ...M('steel', 1), topScale: [0.86, 0.84] }));
   // blast wall ring around the pit
   m.push(...ringWall(ngon(0, 0, 11.6, 11, 8, Math.PI / 8), 2.6, DECK_Z, 9, { ...GUNMETAL, bias: 1 }));
   m.push(...prism(ngon(0, 0, 9, 8.5, 8, Math.PI / 8), DECK_Z, DECK_Z + 0.4, M('dark_metal', 0)));
@@ -35,8 +37,9 @@ export function flakMount(): Mesh {
   m.push(...box(-6.5, -5.5, 6.5, 3, 10, 14, { ...M('crane_oxide', 1), topScale: [0.82, 0.8] }));
   m.push(...prism([[-6.5, 2.5], [6.5, 2.5], [5.5, 5.5], [-5.5, 5.5]], 9, 14, { ...M('crane_gunmetal', 1), topScale: [0.9, 0.6], topShift: [0, -0.5] }));
   for (const x of [-2.6, 2.6]) {
-    m.push(...lathe([[5, 1.2], [16, 1.2]], 8, { ...DARK, bias: 1, cx: x, cz: 12 }));
-    m.push(...lathe([[16, 1.7], [18, 1.7]], 8, { ...M('crane_gunmetal', 1), cx: x, cz: 12 }));
+    // f2: 2 px longer, lit steel barrels with pale flash hiders (were short and dark)
+    m.push(...lathe([[5, 1.3], [18, 1.3]], 8, { ...M('steel', 1), cx: x, cz: 12 }));
+    m.push(...lathe([[18, 1.8], [20, 1.8]], 8, { ...M('livery_ivory', 2), cx: x, cz: 12 }));
   }
   m.push(...box(-1.5, -7, 1.5, -4, 9, 12, M('marking_yellow', 0)));
   return m;

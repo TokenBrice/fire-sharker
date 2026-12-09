@@ -16,7 +16,9 @@ const REVET: P2[] = [[-17, -13], [-13, -17], [13, -17], [17, -13], [17, 13], [13
 export function rocketBase(): Mesh {
   const m: Mesh = [];
   // earth berm with timber facing, open toward the front (down)
-  m.push(...ringWall(REVET, 5, 0, 4, SAND));
+  // f2 (wave 4): darker berm on a dark earth footing (it melted into the bright desert sand)
+  m.push(...prism(REVET.map(([x, y]): P2 => [x * 1.12, y * 1.12]), 0, 0.8, M('teak', -1)));
+  m.push(...ringWall(REVET, 5, 0, 4, { ...SAND, bias: -1 }));
   for (const [x0, y0, x1, y1] of [[-12.5, -12.5, 12.5, -11.5], [-12.5, -12.5, -11.5, 12.5], [11.5, -12.5, 12.5, 12.5]] as const) {
     m.push(...box(x0, y0, x1, y1, 0, 4.6, TEAK));
   }
