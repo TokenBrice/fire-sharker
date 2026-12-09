@@ -5,7 +5,7 @@
 
 import { ngon, prism, rotZ, translate, type Mesh, type P2 } from '../../mesh.ts';
 import type { RenderSpec } from '../../render.ts';
-import { AM, DK, DK_DK, DK_LT, IV, IV_LT, O, OR, ST, ST_DK, ST_LT, disc, hash, sbox, slab } from './lib.ts';
+import { AM, DK, DK_DK, DK_LT, IV, O, OR, ST, ST_DK, ST_LT, disc, hash, sbox, slab } from './lib.ts';
 
 export type TurretKind = 'f' | 'r';
 
@@ -82,7 +82,7 @@ export const CORE_SPEC: RenderSpec = {
 /** One armour leaf (11 x 20) sliding sideways off the reactor. */
 export function shutterMesh(s: -1 | 1): Mesh {
   const m: Mesh = [];
-  m.push(...sbox(-5.5, -10, 5.5, 10, 0, 2, { ...ST, ts: [0.88, 0.95] }));
+  m.push(...sbox(-5.5, -10, 5.5, 10, 0, 2, ST));
   m.push(...sbox(s < 0 ? 3.5 : -5.5, -10, s < 0 ? 5.5 : -3.5, 10, 2, 2.4, OR));
   return m;
 }

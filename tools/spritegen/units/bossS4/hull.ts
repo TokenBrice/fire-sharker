@@ -17,7 +17,7 @@
 import { recolor, translate, type Mesh, type P2, type V3 } from '../../mesh.ts';
 import { CASTER, type Decal, type RenderSpec } from '../../render.ts';
 import {
-  DK, DK_DK, DK_LT, IV, IV_DK, IV_LT, OR, ST, ST_DK, ST_LT,
+  DK, DK_DK, DK_LT, IV, IV_DK, IV_LT, OR, ST, ST_DK,
   O, at, disc, sbox, side, slab,
 } from './lib.ts';
 
@@ -69,7 +69,7 @@ export function hullMesh(s: Side, v: Variant = 'A', opts: { caster?: Mesh } = {}
   const P = (poly: readonly P2[]) => side(poly, s);
   const Z = DECK_Z;
   // ── A. Lower hull and main deck: deep blue-grey armour box with a bevelled deck edge; dark walls below
-  m.push(...slab(P(hullPlan(v)), 2, Z, ST_DK, { ts: [0.97, 0.985], side: { mat: 'steel', bias: -2 } }));
+  m.push(...slab(P(hullPlan(v)), 2, Z, { mat: 'steel', bias: -2 }, { ts: [0.97, 0.985], side: { mat: 'steel', bias: -3 } }));
   // raised armour rails along both deck edges (lit bevel lines that break up the long deck)
   m.push(...slab(P([[68.5, -56], [71.5, -56], [71.5, 40], [68.5, 42]]), Z - 0.4, Z + 1.6, ST, { side: ST_DK }));
   m.push(...slab(P([[22.5, -54], [25.5, -54], [25.5, 42], [22.5, 40]]), Z - 0.4, Z + 1.6, ST, { side: ST_DK }));
@@ -88,7 +88,7 @@ export function hullMesh(s: Side, v: Variant = 'A', opts: { caster?: Mesh } = {}
   }
 
   // ── B. Citadel: the raised armoured deck that carries both turrets and the reactor cupola (one step up: lit bevel)
-  m.push(...slab(P([[30, -33], [64, -33], [68, -28], [68, 26], [62, 33], [30, 33], [26, 28], [26, -28]]), Z, CITADEL_Z, ST, { ts: [0.95, 0.975], side: ST_DK }));
+  m.push(...slab(P([[30, -33], [64, -33], [68, -28], [68, 26], [62, 33], [30, 33], [26, 28], [26, -28]]), Z, CITADEL_Z, ST_DK, { ts: [0.95, 0.975], side: { mat: 'steel', bias: -2 } }));
   // turret barbettes: bone-white collars round dark wells (the turrets sit in them)
   for (const [x, y] of [[46, 18], [46, -18]] as const) {
     m.push(...disc(s * x, y, 11.5, CITADEL_Z, CITADEL_Z + 1.8, IV_LT, { side: IV_DK, ts: 0.97 }, 24));
@@ -103,6 +103,13 @@ export function hullMesh(s: Side, v: Variant = 'A', opts: { caster?: Mesh } = {}
   m.push(...slab(P([[24, 36], [70, 36], [70, 44], [62, 52], [30, 52], [24, 46]]), 3, Z - 0.2, ST, { ts: [1, 0.55], shift: [0, -3.2], side: ST_DK }));
   m.push(...slab(P([[18, 51], [76, 51], [74, 57], [68, 60], [26, 60], [20, 57]]), 0.5, 8, IV_LT, { ts: [0.985, 0.5], shift: [0, -1.6], side: IV_DK }));
 
+  // armoured fenders over the outer track at the bow and stern (the track runs bare between them)
+  for (const [y0, y1] of [[-61, -45], [41, 57]] as const) {
+    m.push(...slab(P([[70, y0], [93, y0], [94, y0 + 2], [94, y1 - 2], [92, y1], [70, y1]]), TRACK_Z - 1, TRACK_Z + 4, ST, { ts: [0.97, 0.9], side: ST_DK }));
+    m.push(...slab(P([[88, y0 + 2], [91, y0 + 2], [91, y1 - 2], [88, y1 - 2]]), TRACK_Z + 3.6, TRACK_Z + 4.2, y0 > 0 ? OR : ST_DK));
+  }
+  // ventilator block outboard of the reactor cupola (dark grille between the turrets)
+  m.push(...slab(P([[53, -5], [65, -5], [65, 5], [53, 5]]), CITADEL_Z - 0.5, CITADEL_Z + 2.2, DK_LT, { ts: 0.9, side: DK }));
   // fore-deck access hatches and an aft ammunition hoist (few, chunky)
   for (const [u, y] of [[36, 40], [54, 40]] as const) {
     m.push(...slab(P([[u - 4, y - 3], [u + 4, y - 3], [u + 4, y + 3], [u - 4, y + 3]]), Z - 1, Z + 1.2, ST, { ts: 0.8, side: ST_DK }));
@@ -142,6 +149,8 @@ export function hullDecals(s: Side, v: Variant = 'A'): Decal[] {
   }
   // engine-house louvres: dark slots across the roof
   for (let y = -56; y <= -48; y += 2) d.push({ at: at(s * 36, y, ENGINE_Z), on: 'livery_ivory', px: Array.from({ length: 24 }, (_, i) => [s * i, 0, 'dark_metal', 1] as const) });
+  // ventilator grille slots
+  for (let y = -3; y <= 3; y += 2) d.push({ at: at(s * 55, y, CITADEL_Z + 2.2), on: 'dark_metal', px: Array.from({ length: 9 }, (_, i) => [s * i, 0, 'dark_metal', 0] as const) });
   // deck seams (sparse): two transverse seams fore and aft of the citadel
   for (const y of [-36, 34]) d.push({ at: at(s * 26, y, DECK_Z), on: 'steel', px: Array.from({ length: 40 }, (_, i) => [s * i, 0, 'steel', 1] as const) });
   return d;
@@ -207,6 +216,10 @@ export function bridgeSections(): Record<Section, Mesh> {
   C.push(...slab([[cx - 10, cy - 15], [cx + 9, cy - 15], [cx + 11, cy - 12], [cx + 11, cy + 5], [cx - 10, cy + 5]], 35, 41, IV_LT, { ts: [0.95, 0.92], side: IV_DK }));
   C.push(...sbox(cx - 12, cy + 9, cx + 12, cy + 12, 35, 35.3, OR));
   C.push(...sbox(MAST[0] - 1.3, MAST[1] - 1.3, MAST[0] + 1.3, MAST[1] + 1.3, 41, 49, DK_LT));
+  // rooftop rangefinder (a long dark bar with lit end caps) and a hatch break up the bone-white roof
+  C.push(...sbox(cx - 10, cy - 8, cx + 6, cy - 5, 41, 43.2, ST_DK, { ts: [0.95, 0.8] }));
+  for (const x of [cx - 12, cx + 6]) C.push(...sbox(x, cy - 9, x + 3, cy - 4, 40.5, 44, ST, { side: ST_DK }));
+  C.push(...sbox(cx - 6, cy - 1, cx - 1, cy + 3, 41, 41.8, IV, { side: IV_DK }));
   return { L, C, R: Rr };
 }
 
@@ -269,7 +282,7 @@ export { translate };
 /** Hull sprite frames are anchored on the boss origin. */
 export function hullSpec(s: Side): RenderSpec {
   return {
-    w: 84, h: 138, ax: s < 0 ? 80 : 4, ay: 68,
+    w: 100, h: 138, ax: s < 0 ? 96 : 4, ay: 68,
     coverage: 7, edgeStep: 0.8, oblique: O, shadowReach: 220, contrast: 'punchy', maxColours: 24,
     noCrease: ['livery_orange'],
   };

@@ -35,8 +35,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/core-s4-boss');
 
 /** Pinned SHA-256 hashes of the committed core-s4-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'PIN_MANIFEST',
-  image: 'PIN_IMAGE',
+  manifest: '12473e1bc0b5b603e6e5cb46f848ca06d881ff7e7f69eff241d574c163040ce8',
+  image: 'd6749074095a8aaf3d12c024eda32ad54ce02dbe4ffb1b5ab6a87e72191d50ed',
 } as const;
 
 interface Entry {
@@ -412,6 +412,6 @@ describe('boss_s4_twin_leviathan v0.8 rig (render-only, behind ?v8art=1)', () =>
     expect(ids).toContain('v8b_s4_hull_r');
     expect(ids.some((id) => id.startsWith('v8b_s4_track_l'))).toBe(false);
     expect(ids.some((id) => id.startsWith('v8b_s4_track_r'))).toBe(true);
-    expect(out.find((o) => o.id === 'v8b_s4_dead_l')!.y).toBeGreaterThanOrEqual(V8_S4_DRAG);
+    expect(out.find((o) => (o.id as string) === 'v8b_s4_dead_l')!.y).toBeGreaterThanOrEqual(V8_S4_DRAG);
   });
 });

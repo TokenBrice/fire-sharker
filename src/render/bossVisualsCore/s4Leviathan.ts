@@ -277,12 +277,9 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
   // ── Defeat: fires and sparks all over both hulls, debris thrown out
   if (dead) {
-    const spots: readonly (readonly [number, number])[] = [[-46, -10], [40, 20], [-4, -20], [56, -42], [-30, 36], [62, 6], [-62, 20]];
-    for (let i = 0; i < spots.length; i++) {
-      const [x, y] = spots[i]!;
-      fire(x, y, t, 90 + i, i % 2 === 0);
-      if (i % 2 === 0) puffs('v8b_s4_bigsoot', x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9, 0.3, 0.2);
-    }
+    // (both hulls already burn through the dead-hull damage spots above) the fallen bridge burns between them
+    fire(-4, -20, t, 90, true);
+    puffs('v8b_s4_bigsoot', 0, -30, t, 2, 7, 100, 'top', 0.9, 0.3, 0.2);
     const cyc = Math.floor(t / 6);
     if (h01(cyc + 77) < 0.55) emit(`v8b_s4_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 170), Math.round((h01(cyc * 11) - 0.5) * 120), 'top');
     if (h01(cyc + 31) < 0.4) emit(`v8b_s4_debris_${mod(cyc, 4)}`, Math.round((h01(cyc * 3) - 0.5) * 220), Math.round((h01(cyc * 5) - 0.5) * 170), 'under');
