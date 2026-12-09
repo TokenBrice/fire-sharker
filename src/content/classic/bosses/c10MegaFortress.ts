@@ -25,8 +25,11 @@ function c10Bastion(id: BossPartId, x: number, y: number, delay: number): BossPa
 
 export const BOSS_C10_MEGA_FORTRESS: BossDef = classicBoss({
   id: 'boss_c10_mega_fortress',
-  /** v0.9 c1: 10_800 t timeout (>= 40% headroom over the slowest `average` human-bot plane, Prism Lancer mean ~110 s, worst of 24 seeds 162 s). */
-  timeoutTicks: 10_800,
+  /**
+   * v0.9 g1: 7_200 t timeout (was 10_800 in c1, sized for Lancer's ~110 s quad trap). With the quad moved and HP 26_700 the
+   * slowest `average` plane is Cyan Shrike, mean 79.9 s / worst of 24 seeds 89.2 s → 120 s = 1.50× the slowest mean.
+   */
+  timeoutTicks: 7_200,
   layer: 'ground',
   maxHpSub: 1_150_000,
   extendOnDefeat: false,
@@ -38,8 +41,9 @@ export const BOSS_C10_MEGA_FORTRESS: BossDef = classicBoss({
   parts: [
     part('boss_c10_mega_fortress_core', 'core', 0, 36, 1_150_000, [], { radiusPx: 17 }),
     // `$C250` quad-rotor turret (its rotating spiral / scissor sweep runs on the per-phase core channel below).
-    // It sits behind the reactor core, so it uses its own armorGroup and never keeps the core armoured.
-    part(C10_QUAD, 'turret', 0, -36, 140_000, [
+    // It uses its own armorGroup and never keeps the core armoured. v0.9 g1: moved x 0 → +30 px, off the reactor
+    // core's column — at (0, -36) a narrow beam aimed at it stopped on the armoured core at (0, +36) (f1 §8).
+    part(C10_QUAD, 'turret', 30, -36, 140_000, [
       atk('aimed', { cd: 140, delay: 160, count: 4, spread: 96, speed: ENEMY_BULLET_FAST_FX, shape: 'needle', radius: 384 }),
     ], { radiusPx: 14, armorGroup: 1 }),
     // Lower-corner rotary flak turbine bays (`±58, +62`) and upper-flank crimson bastions (`±58, -54`).

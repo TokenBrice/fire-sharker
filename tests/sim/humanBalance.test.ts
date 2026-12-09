@@ -132,6 +132,7 @@ const CLASSIC_FS_C4_C9_MEAN_BAND_SEC = { min: 35, max: 56 } as const;
 /**
  * v0.9 c1 (owner call): the 3-phase C10 finale is sized by fight length, target ~65 s for `average` Fire Shark. Measured
  * (corrected bot, 96 seeds) at `bossHpMultBps` 22_300: mean 65.1 s (48-seed mean 65.3 s), single fights 48.6–76.6 s.
+ * v0.9 g1: quad turret moved off the core's column, HP 26_700: mean 65.1 s (96 seeds), single fights 58.7–74.1 s — the bands hold.
  * Single-fight band = measured ± ~2.5 s; mean band = measured −6 / +6 s.
  */
 const CLASSIC_FS_C10_SINGLE_BAND_SEC = { min: 46, max: 79 } as const;

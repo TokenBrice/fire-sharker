@@ -292,6 +292,8 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
 
   // v0.9 b1/c1: the strict ladder spans the 2-phase bosses C2–C9. The 3-phase C10 finale is sized by fight length instead
   // (owner call, c1: `average` Fire Shark ~66 s at 27_295.2 HP, gated live in humanBalance), so it is exempt from the ladder.
+  // v0.9 g1: quad turret moved off the core's column (x 0 -> +30), C10 re-sized 22_300 -> 26_700 bps = 32_680.8 HP
+  // so `average` Fire Shark stays ~65 s now that the core is no longer shielded by the quad's HP pool.
   it('effective Refit boss HP (Σ parts × bossHpMultBps) climbs strictly monotonically across Classic C2–C9 (7_902.72 → 21_299.2 HP)', () => {
     const effectiveHp = (id: (typeof CLASSIC_SECTOR_ORDER)[number]): number => {
       const sector = CLASSIC_SECTORS[id];
@@ -305,7 +307,7 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
     const ladder = bossStages.map(effectiveHp);
     expect(ladder[0]).toBeCloseTo(7_902.72, 6);
     expect(ladder[ladder.length - 2]).toBeCloseTo(21_299.2, 6);
-    expect(ladder[ladder.length - 1]).toBeCloseTo(27_295.2, 6);
+    expect(ladder[ladder.length - 1]).toBeCloseTo(32_680.8, 6);
     for (let i = 1; i < ladder.length - 1; i++) expect(ladder[i]!, `${bossStages[i]} > ${bossStages[i - 1]}`).toBeGreaterThan(ladder[i - 1]!);
   });
 
