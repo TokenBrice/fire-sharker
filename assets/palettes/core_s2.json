@@ -1,0 +1,49 @@
+{
+  "stage": "core_s2",
+  "note": "v0.8 Core Sector 2 'Azure Armada' palette (task b1). Deep Prussian/cobalt sea (hue 210-228) with crisp sky-blue wave ticks (D4/D5) and white surf (F0/F1) — distinct from Classic 2's harbour navy (teal-navy) and Classic 3's tropical jade-teal. Sunlit golden-coral sand atolls + dark emerald coastal scrub + volcanic basalt rock (atoll, 14 colours). Heavy shadowed battleship-slate/concrete sea forts with cool recessed shadows, sunlit decks, and weathered oxide iron trim (fort, 10 colours). Total 37 colours <= 48; zero bullet-band magenta or hazard yellow.",
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sea": [
+    "#03081c",
+    "#061336",
+    "#092050",
+    "#0f306e",
+    "#174690",
+    "#3d86cc",
+    "#82c2ea",
+    "#134d8e",
+    "#2068ae",
+    "#3a88c8",
+    "#8ecbe6",
+    "#e2f2fa"
+  ],
+  "atoll": [
+    "#5c4228",
+    "#846238",
+    "#aa834c",
+    "#cca466",
+    "#e2c284",
+    "#091e14",
+    "#103420",
+    "#1c542e",
+    "#307a3d",
+    "#56a44b",
+    "#1e202c",
+    "#383a48",
+    "#5a5b68",
+    "#84838d"
+  ],
+  "fort": [
+    "#1d2332",
+    "#364054",
+    "#586478",
+    "#828e9e",
+    "#b4bec9",
+    "#d6dde4",
+    "#3e231e",
+    "#6c3b2c",
+    "#98573c",
+    "#b58c4c"
+  ]
+}

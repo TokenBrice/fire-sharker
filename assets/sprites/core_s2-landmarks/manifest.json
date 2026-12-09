@@ -1,0 +1,123 @@
+{
+ "version": 1,
+ "generator": "tools/spritegen/buildCoreS2Landmarks.ts v1 (Track L)",
+ "image": "landmarks.png",
+ "imageSha256": "d72462ac4668b1eb07583c360506fb6feddb9e9553ca5ac8d8cdcb1e6c8aee2b",
+ "note": "Decorative Core Sector 2 (Azure Armada) Track L set-pieces, top-left anchored, hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs2_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_cs2_beacon_tower",
+   "x": 2,
+   "y": 2,
+   "w": 27,
+   "h": 37,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s2",
+    "beacon_tower"
+   ],
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs2_gantry_crane",
+   "x": 31,
+   "y": 2,
+   "w": 35,
+   "h": 45,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s2",
+    "gantry_crane"
+   ],
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs2_radar_mast",
+   "x": 68,
+   "y": 2,
+   "w": 29,
+   "h": 34,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s2",
+    "radar_mast"
+   ],
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs2_palm_grove",
+   "x": 99,
+   "y": 2,
+   "w": 34,
+   "h": 32,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s2",
+    "palm_grove"
+   ],
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_cs2_supply_barge",
+   "x": 135,
+   "y": 2,
+   "w": 25,
+   "h": 36,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s2",
+    "supply_barge"
+   ],
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs2_sea_stack",
+   "x": 162,
+   "y": 2,
+   "w": 34,
+   "h": 31,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s2",
+    "sea_stack"
+   ],
+   "colors": 12
+  }
+ ]
+}

@@ -10,8 +10,8 @@ import { RENDER_SCALE } from '@content/display';
 import { PLAYFIELD_H } from '../../palette';
 import type { SpriteAtlas } from '../../sprites/atlas';
 import { MAP_COLS, ORIGIN_X, SEA_ZONE, SPECIAL_BASE, TILE, forEachGlint, resolveSea } from './geometry';
-import type { StageTileData, StageTileKit } from './registry';
-import { stageRowAt, type StageTileField } from './stageTileField';
+import type { StageLandmark, StageTileData, StageTileKit } from './registry';
+import type { StageTileTerrain } from './stageTileField'; // b1: accept both Classic StageTileField and CoreStageTileField
 
 const PAD = 8; // logical rows above/below the field (screen shake)
 const BUF_W = MAP_COLS * TILE;
@@ -41,24 +41,26 @@ export function resolveLandmarkTexture(
 
 export class StageTileOverlay {
   readonly container = new Container({ label: 'L0c_StageTileOverlay' });
-  readonly field: StageTileField;
+  readonly field: StageTileTerrain;
   private readonly data: StageTileData;
   private readonly kit: StageTileKit;
   private readonly seaPx = new Uint32Array(BUF_W * BUF_H);
   private readonly seaSource: BufferImageSource;
   private readonly seaSprite: Sprite;
   private readonly landmarkSprites: Sprite[] = [];
+  private readonly landmarkScratch: StageLandmark[] = []; // b1: dynamic visible landmark query
   private packTextures: Map<string, Texture> | null = null;
   private packLoading = false;
   private destroyed = false;
   private paintedTop = Number.NaN;
   private paintedFrame = -1;
   private paintedGlint = -1;
+  private paintedLedgerRev = -1; // b1: refresh sea buffer when Core timeline ledger advances
   /** Glint step of the current paint (read by the glint stamp callback). */
   private glintStep = 0;
   private glintTop = 0;
 
-  constructor(field: StageTileField) {
+  constructor(field: StageTileTerrain) {
     this.field = field;
     const data = (this.data = field.data);
     this.kit = field.kit;
@@ -77,7 +79,8 @@ export class StageTileOverlay {
     this.seaSprite.scale.set(RENDER_SCALE, RENDER_SCALE);
     this.seaSprite.position.set(ORIGIN_X * RENDER_SCALE, -PAD * RENDER_SCALE);
     this.seaSprite.visible = this.kit.options.animateSea;
-    for (let i = 0; i < data.landmarks.length; i++) {
+    const initialPool = Math.max(data.landmarks.length, data.core ? 16 : 0);
+    for (let i = 0; i < initialPool; i++) {
       const sp = new Sprite({ texture: Texture.EMPTY, roundPixels: true });
       sp.anchor.set(0, 0);
       sp.visible = false;
@@ -93,12 +96,10 @@ export class StageTileOverlay {
     const pal = data.palette32;
     for (let y = y0; y < y1; y++) {
       const wy = top + PLAYFIELD_H - 1 - (y - PAD);
-      const { row, ly } = stageRowAt(wy, data.rows);
-      const line = this.field.composedRow(row);
-      const src = ly * BUF_W;
+      const line = this.field.rowCodesAt(wy);
       const dst = y * BUF_W;
       for (let x = 0; x < BUF_W; x++) {
-        const code = line[src + x]!;
+        const code = line[x]!;
         px[dst + x] = code >= SPECIAL_BASE ? pal[resolveSea(data.sea, code, x, wy, frame)]! : 0;
       }
     }
@@ -113,20 +114,20 @@ export class StageTileOverlay {
   private readonly stampGlint = (gx: number, gwy: number, code: number): void => {
     const y = this.glintTop + PLAYFIELD_H - 1 - gwy + PAD;
     if (gx < 0 || gx >= BUF_W || y < 0 || y >= BUF_H) return;
-    const { row, ly } = stageRowAt(gwy, this.data.rows);
-    if (!GLINT_ZONES.has(this.field.composedRow(row)[ly * BUF_W + gx]!)) return;
+    if (!GLINT_ZONES.has(this.field.rowCodesAt(gwy)[gx]!)) return;
     this.seaPx[y * BUF_W + gx] = this.data.palette32[code]!;
   };
 
-  /** Bring the sea buffer to (`top`, `tick`): shift on scroll, repaint fully on a frame or glint step change. */
+  /** Bring the sea buffer to (`top`, `tick`): shift on scroll, repaint fully on a frame, glint, or ledger change. */
   private updateSea(top: number, tick: number): void {
     if (!this.kit.options.animateSea) return;
     const frame = Math.floor(tick / this.kit.options.seaTicksPerFrame) & 3;
     const glint = Math.floor(tick / this.kit.options.glintTicksPerStep);
+    const ledgerRev = this.field.getLedgerRevision();
     this.glintStep = glint;
     const d = top - this.paintedTop;
-    if (frame === this.paintedFrame && glint === this.paintedGlint && d === 0) return;
-    if (frame !== this.paintedFrame || glint !== this.paintedGlint || !(Math.abs(d) < BUF_H)) {
+    if (frame === this.paintedFrame && glint === this.paintedGlint && ledgerRev === this.paintedLedgerRev && d === 0) return;
+    if (frame !== this.paintedFrame || glint !== this.paintedGlint || ledgerRev !== this.paintedLedgerRev || !(Math.abs(d) < BUF_H)) {
       this.paintRows(top, frame, 0, BUF_H);
     } else if (d > 0) {
       // scrolled forward: the world moves down the buffer by d rows
@@ -139,6 +140,7 @@ export class StageTileOverlay {
     this.paintedTop = top;
     this.paintedFrame = frame;
     this.paintedGlint = glint;
+    this.paintedLedgerRev = ledgerRev;
     this.seaSource.update();
   }
 
@@ -167,28 +169,33 @@ export class StageTileOverlay {
 
   /** `scrollPx` must be the same whole-logical-px scroll the strip uses. */
   update(scrollPx: number, tick: number, atlas: SpriteAtlas | null): void {
-    const data = this.data;
     const top = scrollPx - this.field.originLogicalPx; // stage-local worldY at the bottom edge of the screen
     this.updateSea(top, tick);
 
-    for (let i = 0; i < data.landmarks.length; i++) {
-      const l = data.landmarks[i]!;
-      const sp = this.landmarkSprites[i]!;
+    const visibleCount = this.field.queryVisibleLandmarks(top - 8, top + PLAYFIELD_H + 8, this.landmarkScratch);
+    while (this.landmarkSprites.length < visibleCount) {
+      const sp = new Sprite({ texture: Texture.EMPTY, roundPixels: true });
+      sp.anchor.set(0, 0);
+      sp.visible = false;
+      this.landmarkSprites.push(sp);
+      this.container.addChild(sp);
+    }
+    let used = 0;
+    for (let i = 0; i < visibleCount; i++) {
+      const l = this.landmarkScratch[i]!;
       const y = top + PLAYFIELD_H - 1 - l.y;
-      if (y > PLAYFIELD_H + 8 || y + l.h < -8) {
-        sp.visible = false;
-        continue;
-      }
+      if (y > PLAYFIELD_H + 8 || y + l.h < -8) continue;
       const art = resolveLandmarkTexture(l.id, atlas, this.ownPack, this.kit.def.landmarks?.spritePrefix);
-      if (!art) {
-        sp.visible = false;
-        continue;
-      }
+      if (!art) continue;
+      const sp = this.landmarkSprites[used++]!;
       sp.texture = art.texture;
       sp.anchor.set(0, 0);
       sp.scale.set(art.scale, art.scale);
       sp.position.set(l.x * RENDER_SCALE, y * RENDER_SCALE);
       sp.visible = true;
+    }
+    for (let i = used; i < this.landmarkSprites.length; i++) {
+      this.landmarkSprites[i]!.visible = false;
     }
   }
 

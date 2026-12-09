@@ -108,7 +108,7 @@ import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane attach poi
 import { V7_JET_EXHAUST, v7JetExhaustFrame } from './sprites/v7PlanesJets'; // p1 (v7-planes-jets)
 import { v8SeekerTrailSpriteId } from './v8BeamSeeker'; // x1
 import { drawV8FloatBanner } from './v8FloatBanner'; // h1: v0.8 floating stencil banners (end h1)
-import { StageTileField } from './terrain/stageTiles/stageTileField'; // t0: generic stage tile kits
+import { isStageTileTerrain } from './terrain/stageTiles/stageTileField'; // b1: Classic + Core stage tile kits
 import { stageTileKitPending } from './terrain/stageTiles/registry'; // t0
 import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
@@ -2159,7 +2159,7 @@ export class PixiRenderer {
     const seq = ++this.prepareSectorSeq;
     const kitLoad = stageTileKitPending(sectorId);
     const afterKit = (): void => {
-      if (seq !== this.prepareSectorSeq || this.disposed || (this.terrainField instanceof StageTileField && this.activeSectorId === sectorId)) return;
+      if (seq !== this.prepareSectorSeq || this.disposed || (isStageTileTerrain(this.terrainField) && this.activeSectorId === sectorId)) return; // b1
       if (this.runtimeMounted && this.atlas) this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx);
     };
     if (kitLoad && this.runtimeMounted && this.atlas) return kitLoad.then(afterKit);
@@ -3101,8 +3101,8 @@ export class PixiRenderer {
           biome.id === 'emerald_foothills' &&
           world.timeline.segmentIndex >= 7) ||
         s4DryDesert;
-      // v0.8 stage tiles paint opaque authored water: the shader would only smear them, so it is off there (t0: per kit).
-      const pilotTiles = this.terrainField instanceof StageTileField && !this.terrainField.kit.options.legacyWaterFilter;
+      // v0.8 stage tiles paint opaque authored water: the shader would only smear them, so it is off there (t0/b1: per kit).
+      const pilotTiles = isStageTileTerrain(this.terrainField) && !this.terrainField.kit.options.legacyWaterFilter; // b1
       this.waterFilter.enabled = !riverOccluded && !pilotTiles;
       if (!riverOccluded && !pilotTiles) {
         const ws = this.waterUpdateScratch;
@@ -3152,8 +3152,8 @@ export class PixiRenderer {
     ls.shakeYPx = shakeYPx;
 
     if (this.l0LightFilter) {
-      // v0.8 stage tiles carry their own light: no sun gradient or cloud shadows over them (dynamic lights stay; t0: per kit).
-      if (this.terrainField instanceof StageTileField) {
+      // v0.8 stage tiles carry their own light: no sun gradient or cloud shadows over them (dynamic lights stay; t0/b1: per kit).
+      if (isStageTileTerrain(this.terrainField)) { // b1
         if (!this.terrainField.kit.options.legacySunGradient) ls.sunStrength = 0;
         if (!this.terrainField.kit.options.legacyCloudShadows) ls.cloudShadowAlpha = 0;
         this.l0LightFilter.update(ls);
@@ -3161,7 +3161,7 @@ export class PixiRenderer {
         ls.cloudShadowAlpha = this.l0ShaderActive ? biome.cloudShadowAlpha : 0;
       } else {
         this.l0LightFilter.update(ls);
-      }
+      } // end b1
     }
     if (eff === 'high') {
       this.l2aLightFilter?.update(ls);

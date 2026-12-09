@@ -372,9 +372,10 @@ export function paintSea(sea, codes, quay, W, H, opts = {}) {
   // large-scale interest in long open stretches: darker deep patches and lighter reef shoals (60-150 px), as binary
   // masks whose edges are dithered only within ~1.5 px (distance fields), so they read as shapes, not haze
   const darkM = new Uint8Array(N), reefM = new Uint8Array(N);
+  const seamMargin = opts.seamMargin ?? 0; // b1: core chunks suppress open-water blobs across join seams (0 = Classic unchanged)
   for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
     const p = R * W + x, wy = R - 8;
-    if (!water[p] || dLand[p] < 30) continue;
+    if (!water[p] || dLand[p] < 30 || (seamMargin > 0 && (R < seamMargin || R >= H - seamMargin))) continue;
     const fade = Math.min(1, (dLand[p] - 30) / 18);
     const nd = valueNoise(x, wy, 64, 61) * 0.75 + valueNoise(x, wy, 23, 62) * 0.25;
     const nr = valueNoise(x + 500, wy, 80, 63) * 0.8 + valueNoise(x, wy, 21, 64) * 0.2;

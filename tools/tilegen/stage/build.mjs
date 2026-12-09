@@ -7,8 +7,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { assembleStage } from './assemble.mjs';
+import { assembleCoreStage, installTsHooks } from './core.mjs'; // b1: Core analytic-field stage front end
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+installTsHooks(ROOT); // b1: allow Core configs to import src/render/terrain/sector*.ts directly
 const args = process.argv.slice(2);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const stage = args[0];
@@ -19,7 +21,8 @@ if (!stage || stage.startsWith('--') || !existsSync(configPath)) {
 }
 const mod = await import(pathToFileURL(configPath).href);
 const previewDir = flag('--preview') ? resolve(flag('--preview')) : null;
-const { files, stats, previews } = assembleStage(ROOT, mod, {
+const buildFn = mod.mode === 'core' ? assembleCoreStage : assembleStage; // b1
+const { files, stats, previews } = buildFn(ROOT, mod, {
   weave: flag('--weave'),
   preview: previewDir ? { frame: Number(flag('--frame') ?? 0) || 0 } : null,
 });
