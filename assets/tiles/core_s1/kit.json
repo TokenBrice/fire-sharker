@@ -82,7 +82,7 @@
       "material": "rock",
       "variant": 0,
       "kind": "base",
-      "rawSource": "cs1_ts_meadow_rock/tile_12.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/pure_upper"
     },
     {
       "id": "pine_macro_r0c0",
@@ -192,7 +192,7 @@
       "material": "rock",
       "variant": 1,
       "kind": "macro",
-      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r0c0"
+      "rawSource": "q3_cs1_patch_rock_64/raw_0.png quilt48 r0c0"
     },
     {
       "id": "rock_macro_r0c1",
@@ -203,7 +203,7 @@
       "material": "rock",
       "variant": 2,
       "kind": "macro",
-      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r0c1"
+      "rawSource": "q3_cs1_patch_rock_64/raw_0.png quilt48 r0c1"
     },
     {
       "id": "rock_macro_r0c2",
@@ -214,7 +214,7 @@
       "material": "rock",
       "variant": 3,
       "kind": "macro",
-      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r0c2"
+      "rawSource": "q3_cs1_patch_rock_64/raw_0.png quilt48 r0c2"
     },
     {
       "id": "rock_macro_r1c0",
@@ -225,7 +225,7 @@
       "material": "rock",
       "variant": 4,
       "kind": "macro",
-      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r1c0"
+      "rawSource": "q3_cs1_patch_rock_64/raw_0.png quilt48 r1c0"
     },
     {
       "id": "rock_macro_r1c1",
@@ -236,7 +236,7 @@
       "material": "rock",
       "variant": 5,
       "kind": "macro",
-      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r1c1"
+      "rawSource": "q3_cs1_patch_rock_64/raw_0.png quilt48 r1c1"
     },
     {
       "id": "rock_macro_r1c2",
@@ -247,7 +247,7 @@
       "material": "rock",
       "variant": 6,
       "kind": "macro",
-      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r1c2"
+      "rawSource": "q3_cs1_patch_rock_64/raw_0.png quilt48 r1c2"
     },
     {
       "id": "rock_macro_r2c0",
@@ -258,7 +258,7 @@
       "material": "rock",
       "variant": 7,
       "kind": "macro",
-      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r2c0"
+      "rawSource": "q3_cs1_patch_rock_64/raw_0.png quilt48 r2c0"
     },
     {
       "id": "rock_macro_r2c1",
@@ -269,7 +269,7 @@
       "material": "rock",
       "variant": 8,
       "kind": "macro",
-      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r2c1"
+      "rawSource": "q3_cs1_patch_rock_64/raw_0.png quilt48 r2c1"
     },
     {
       "id": "rock_macro_r2c2",
@@ -280,7 +280,7 @@
       "material": "rock",
       "variant": 9,
       "kind": "macro",
-      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r2c2"
+      "rawSource": "q3_cs1_patch_rock_64/raw_0.png quilt48 r2c2"
     },
     {
       "id": "wang_meadow_pine_m00",
@@ -603,7 +603,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_06.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_0"
     },
     {
       "id": "wang_meadow_rock_m01",
@@ -622,7 +622,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_05.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_1"
     },
     {
       "id": "wang_meadow_rock_m02",
@@ -641,7 +641,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_02.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_2"
     },
     {
       "id": "wang_meadow_rock_m03",
@@ -660,7 +660,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_03.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_3"
     },
     {
       "id": "wang_meadow_rock_m04",
@@ -679,7 +679,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_10.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_4"
     },
     {
       "id": "wang_meadow_rock_m05",
@@ -698,7 +698,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_01.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_5"
     },
     {
       "id": "wang_meadow_rock_m06",
@@ -717,7 +717,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_04.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_6"
     },
     {
       "id": "wang_meadow_rock_m07",
@@ -736,7 +736,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_13.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_7"
     },
     {
       "id": "wang_meadow_rock_m08",
@@ -755,7 +755,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_07.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_8"
     },
     {
       "id": "wang_meadow_rock_m09",
@@ -774,7 +774,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_14.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_9"
     },
     {
       "id": "wang_meadow_rock_m10",
@@ -793,7 +793,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_11.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_10"
     },
     {
       "id": "wang_meadow_rock_m11",
@@ -812,7 +812,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_00.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_11"
     },
     {
       "id": "wang_meadow_rock_m12",
@@ -831,7 +831,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_09.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_12"
     },
     {
       "id": "wang_meadow_rock_m13",
@@ -850,7 +850,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_08.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_13"
     },
     {
       "id": "wang_meadow_rock_m14",
@@ -869,7 +869,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_15.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_14"
     },
     {
       "id": "wang_meadow_rock_m15",
@@ -888,7 +888,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "cs1_ts_meadow_rock/tile_12.png"
+      "rawSource": "q3_cs1_ts_meadow_rock/mask_15"
     },
     {
       "id": "wang_bank_meadow_m00",

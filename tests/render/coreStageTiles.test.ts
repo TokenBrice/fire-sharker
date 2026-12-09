@@ -418,13 +418,15 @@ const S1_STAGE = 'core_s1';
 const S1_LM_DIR = 'assets/sprites/core_s1-landmarks';
 const S1_PREFIX = 'v8p_lm_cs1_';
 
+// q3: re-pinned Core S1 hashes after calmer meadow, warm sculpted rocks, E-W cross features & asymmetric boss arena
 const S1_PINNED_HASHES = {
-  tilesetPng: '84c1730154ff39f483409e6aae8018428e6c738f5d1b9a6b4d25f7a77f6594f7',
-  tilesetJson: '33d8d8df1c7cd475f5da618b2b2856d443f66d9f72d6a6b16623e63bfe4e3299',
-  mapJson: '993cfcfe3c1c85eb5a509dbd8207f06a5ed7116ebb289f617624e1791aea8120',
+  tilesetPng: '44961e008c17435b8932e7e2c7a9762481d35741c711ed86eccf77b731c456d5',
+  tilesetJson: 'a395f933d4f1ab1f30f3a93030ddf2adc301f4ee097eff627c936ff9af549882',
+  mapJson: 'b5bfdd97b95a66ac55278f167d8b807e33d159c5e2748c004f6ec924ff28faf5',
   lmPng: '6767028235375637e45b42fcd0cb0f5061d2d051728ee56a9ac7f18f5f6bbe79',
   lmManifest: 'c3dc43e63eaf4ee9eea93288e5cc35c1535d57500c32884e352d5c2163bc5e84',
 };
+// end q3
 
 describe('Core Sector 1 ("Emerald Foothills") stage tile kit (t1)', () => {
   const tileset = json<TilesetFile>(`assets/tiles/${S1_STAGE}/tileset.json`);
@@ -765,13 +767,15 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
   const S3_LM_DIR = 'assets/sprites/core_s3-landmarks';
   const S3_PREFIX = 'v8p_lm_cs3_';
 
+  // q3: re-pinned Core S3 hashes after dark-iron grates, multi-variant PixelLab lava, E-W bridges & asymmetric foundry
   const S3_PINNED_HASHES = {
-    tilesetPng: '9f0af872bd305a5a7417e2a6eaaa7c0bcdc48b273ba1c79bc489300ce25bcddb',
-    tilesetJson: '8f0d135579f399a366500bba1f4ddfe7d7de17d0ce09f77deea84f6fc48ac338',
-    mapJson: '74c3b635a3736c5fb4dddfefd5f10d90f5cb9528f427e9a6fe7361fe705dac83',
+    tilesetPng: '6730d391335d8d0a526cb463ea6266857a3ec2caa209ad97635b01a79f40b8a9',
+    tilesetJson: '09ebf5ecfdab7210d37420bf3abbee6b4082a38d10e085aec4177e47ed8d3ff7',
+    mapJson: '10686fa4b97f97dbeca076693a223bfa6880f355eedce090db3230a98e54e2d8',
     lmPng: 'f3c3b2e883746570e30200646c6981e71b1bea44b255c82b88bcd2a9ff95562a',
     lmManifest: '4bd6b1cfa120b5fa8c672c89a45bcddae66e7943c4dfda4d97bb14efa61b5a73',
   };
+  // end q3
 
   const tileset = json<TilesetFile>(`assets/tiles/${S3_STAGE}/tileset.json`);
   const coreMap = json<CoreStageMapJson>(`assets/maps/${S3_STAGE}.json`);
