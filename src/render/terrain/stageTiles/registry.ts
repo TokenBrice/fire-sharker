@@ -1,5 +1,5 @@
 /**
- * v0.8 stage tile kits (plan §5.3, `?v8art=1` only): the per-stage registry behind `StageTileField`.
+ * v0.8 stage tile kits (plan §5.3): the per-stage registry behind `StageTileField` and `CoreStageTileField`.
  *
  * A Classic stage switches from the legacy `AuthoredTileTerrainField` painter to the committed tile terrain by having
  * an entry here: its tileset + visual map (made by `tools/tilegen/stage/build.mjs <stage>`), an optional decorative
@@ -423,6 +423,8 @@ export interface StageTileKit {
 const KITS = new Map<string, StageTileKit>();
 /** The single decoded stage (the active one); loading another stage replaces it. */
 let decoded: StageTileData | null = null;
+let latestTileRequestSeq = 0;
+const tileLatestReqSeq = new Map<string, number>();
 const loading = new Map<string, Promise<StageTileData | null>>();
 const failed = new Set<string>();
 
@@ -431,6 +433,7 @@ export function registerStageTileKit(kitDef: StageTileKitDef): void {
   KITS.set(kitDef.sectorId, { def: kitDef, options: { ...DEFAULT_STAGE_TILE_OPTIONS, ...kitDef.options } });
   if (decoded?.sectorId === kitDef.sectorId) decoded = null;
   loading.delete(kitDef.sectorId);
+  tileLatestReqSeq.delete(kitDef.sectorId);
   failed.delete(kitDef.sectorId);
 }
 
@@ -438,6 +441,7 @@ export function unregisterStageTileKit(sectorId: string): void {
   KITS.delete(sectorId);
   if (decoded?.sectorId === sectorId) decoded = null;
   loading.delete(sectorId);
+  tileLatestReqSeq.delete(sectorId);
   failed.delete(sectorId);
 }
 
@@ -580,27 +584,35 @@ export function decodedStageTileSector(): string | null {
 
 /** Load and decode `sectorId`'s kit (dropping the previously decoded stage). Resolves null without a kit or on error. */
 export function loadStageTiles(sectorId: string): Promise<StageTileData | null> {
+  const reqSeq = ++latestTileRequestSeq;
+  tileLatestReqSeq.set(sectorId, reqSeq);
   const hit = peekStageTileData(sectorId);
   if (hit) return Promise.resolve(hit);
   const kit = KITS.get(sectorId);
   if (!kit || failed.has(sectorId)) return Promise.resolve(null);
   let p = loading.get(sectorId);
   if (!p) {
-    p = kit.def.load().then(
+    const req = kit.def.load().then(
       (src) => {
-        loading.delete(sectorId);
+        if (loading.get(sectorId) === req) loading.delete(sectorId);
         if (KITS.get(sectorId) !== kit) return null; // re-registered while loading
-        decoded = decodeStageTiles(kit, src);
-        return decoded;
+        const data = decodeStageTiles(kit, src);
+        // Only commit to the module-global decoded slot for the latest requested stage so an older, slower
+        // load finishing last cannot overwrite a newer stage's decoded tile data.
+        if (tileLatestReqSeq.get(sectorId) === latestTileRequestSeq) {
+          decoded = data;
+        }
+        return data;
       },
       (err: unknown) => {
-        loading.delete(sectorId);
+        if (loading.get(sectorId) === req) loading.delete(sectorId);
         failed.add(sectorId);
         console.warn(`stage tile kit ${sectorId} failed to load; using the legacy terrain`, err);
         return null;
       },
     );
-    loading.set(sectorId, p);
+    loading.set(sectorId, req);
+    p = req;
   }
   return p;
 }
@@ -617,7 +629,7 @@ export function stageTilesApply(sectorId: string, tilemap: SectorTilemapDef): bo
  * Promise to await before building `sectorId`'s terrain field, or null when nothing needs loading (no kit,
  * already decoded, or a previous load failed).
  */
-export function stageTileKitPending(sectorId: string): Promise<unknown> | null {
+export function stageTileKitPending(sectorId: string): Promise<StageTileData | null> | null {
   if (!KITS.has(sectorId) || peekStageTileData(sectorId) || failed.has(sectorId)) return null;
   return loadStageTiles(sectorId);
 }

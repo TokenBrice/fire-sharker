@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-// v0.8 sprite packs (IMPLEMENTATION_PLAN_V0.8.md §5.2; Phase 6 default on, opt out via `?v8art=0`).
+// v0.8 sprite packs (IMPLEMENTATION_PLAN_V0.8.md §5.2; Phase 6 single v0.8 art path).
 //
 // Core packs (`corePacks` in `assets/sprites/packs.json`: player planes + pickups/small scouts) load once into the
 // permanent Core atlas; per-stage packs (`stagePacks[sectorId]`: stage enemies, boss, landmarks) load lazily on stage
@@ -166,9 +166,40 @@ let coreBundlePromise: Promise<V8LoadedPackBundle | null> | null = null;
 let decodedCoreBundle: V8LoadedPackBundle | null = null;
 let decodedStageSectorId: string | null = null;
 let decodedStageBundle: V8LoadedPackBundle | null = null;
+let latestStageRequestSeq = 0;
+const stageLatestReqSeq = new Map<string, number>();
+let packCacheEpoch = 0;
 const stageBundleLoading = new Map<string, Promise<V8LoadedPackBundle | null>>();
+let packLoaderOverride: ((dir: string) => Promise<V8LoadedPack | null>) | null = null;
+
+/** Test-only helper to clear module-level pack caches between cases. */
+export function resetV8PackCacheForTest(): void {
+  packCacheEpoch++;
+  sharedPackCache.clear();
+  coreBundlePromise = null;
+  decodedCoreBundle = null;
+  decodedStageSectorId = null;
+  decodedStageBundle = null;
+  latestStageRequestSeq = 0;
+  stageLatestReqSeq.clear();
+  stageBundleLoading.clear();
+}
+
+/** Test-only hook to inject a deterministic pack loader (pass `null` to restore). */
+export function setV8PackLoaderForTest(loader: ((dir: string) => Promise<V8LoadedPack | null>) | null): void {
+  packLoaderOverride = loader;
+  resetV8PackCacheForTest();
+}
 
 async function loadPackRaw(dir: string): Promise<V8LoadedPack | null> {
+  if (packLoaderOverride) {
+    try {
+      return await packLoaderOverride(dir);
+    } catch (err) {
+      console.warn(`v8 sprite pack ${dir} failed to load; skipped`, err);
+      return null;
+    }
+  }
   const key = manifestKey(dir);
   if (!key) return null;
   try {
@@ -185,10 +216,17 @@ async function loadPackRaw(dir: string): Promise<V8LoadedPack | null> {
 
 function loadPack(dir: string): Promise<V8LoadedPack | null> {
   if (SHARED_STAGE_PACK_DIRS.has(dir)) {
+    const epoch = packCacheEpoch;
     let cached = sharedPackCache.get(dir);
     if (!cached) {
-      cached = loadPackRaw(dir);
-      sharedPackCache.set(dir, cached);
+      const req = loadPackRaw(dir).then((pack) => {
+        if (pack === null && epoch === packCacheEpoch && sharedPackCache.get(dir) === req) {
+          sharedPackCache.delete(dir);
+        }
+        return pack;
+      });
+      sharedPackCache.set(dir, req);
+      cached = req;
     }
     return cached;
   }
@@ -215,11 +253,21 @@ export function stagePackDirsForSector(sectorId: string): readonly string[] {
 export async function loadV8CorePacks(): Promise<V8LoadedPackBundle | null> {
   if (decodedCoreBundle) return decodedCoreBundle;
   if (!coreBundlePromise) {
-    coreBundlePromise = Promise.all(CORE_PACK_DIRS.map(loadPackRaw)).then((list) => {
-      const bundle = packBundleFrom(list.filter((p): p is V8LoadedPack => p !== null));
-      decodedCoreBundle = bundle;
+    const epoch = packCacheEpoch;
+    const req = Promise.all(CORE_PACK_DIRS.map(loadPackRaw)).then((list) => {
+      const loaded = list.filter((p): p is V8LoadedPack => p !== null);
+      const bundle = packBundleFrom(loaded);
+      if (epoch === packCacheEpoch) {
+        // Only pin a complete core bundle; transient failures clear the promise so a subsequent call retries.
+        if (bundle !== null && loaded.length === CORE_PACK_DIRS.length) {
+          decodedCoreBundle = bundle;
+        } else if (coreBundlePromise === req) {
+          coreBundlePromise = null;
+        }
+      }
       return bundle;
     });
+    coreBundlePromise = req;
   }
   return coreBundlePromise;
 }
@@ -231,19 +279,35 @@ export function peekV8StagePackBundle(sectorId: string): V8LoadedPackBundle | nu
 
 /** Load `sectorId`'s lazy sprite packs (reusing cached shared enemy packs; dropping the outgoing stage's boss/landmarks). */
 export function loadV8StagePacks(sectorId: string): Promise<V8LoadedPackBundle | null> {
+  const epoch = packCacheEpoch;
+  const reqSeq = ++latestStageRequestSeq;
+  stageLatestReqSeq.set(sectorId, reqSeq);
   const hit = peekV8StagePackBundle(sectorId);
   if (hit) return Promise.resolve(hit);
   let p = stageBundleLoading.get(sectorId);
   if (!p) {
     const dirs = stagePackDirsForSector(sectorId);
-    p = Promise.all(dirs.map(loadPack)).then((list) => {
-      stageBundleLoading.delete(sectorId);
-      const bundle = packBundleFrom(list.filter((x): x is V8LoadedPack => x !== null));
-      decodedStageSectorId = sectorId;
-      decodedStageBundle = bundle;
+    const req = Promise.all(dirs.map(loadPack)).then((list) => {
+      if (epoch === packCacheEpoch && stageBundleLoading.get(sectorId) === req) {
+        stageBundleLoading.delete(sectorId);
+      }
+      const loaded = list.filter((x): x is V8LoadedPack => x !== null);
+      const bundle = packBundleFrom(loaded);
+      // Commit to the shared decoded-stage cache only for complete loads of the latest requested sector so
+      // superseded loads never clobber a newer stage and transient failures are never pinned for the session.
+      if (
+        epoch === packCacheEpoch &&
+        bundle !== null &&
+        loaded.length === dirs.length &&
+        stageLatestReqSeq.get(sectorId) === latestStageRequestSeq
+      ) {
+        decodedStageSectorId = sectorId;
+        decodedStageBundle = bundle;
+      }
       return bundle;
     });
-    stageBundleLoading.set(sectorId, p);
+    stageBundleLoading.set(sectorId, req);
+    p = req;
   }
   return p;
 }
@@ -292,7 +356,7 @@ type Px = readonly [number, number];
 
 /**
  * Unit geometry the manifests cannot express (logical px, hull facing down, relative to the hull anchor). Keyed by
- * enemy id; used only with `?v8art=1`.
+ * enemy id (v0.8 unit rigs).
  * - `turret`: split-turret sprite id or dirSet key for units without one in `ENEMY_SPLIT_TURRETS`.
  * - `turretRings`: where the split turret is drawn; several rings draw several turrets.
  * - `linkedTurret` / `linkedSockets`: sprite id (or dirSet key) and sockets for sim-linked `enemy_heavy_turret`

@@ -1,0 +1,21 @@
+{
+ "active": "sec_5_frostbound_perimeter",
+ "packs": [
+  "s2-small",
+  "v7-planes-jets",
+  "v7-planes-props"
+ ],
+ "atlas": 7340032,
+ "stageTileTerrainActive": true,
+ "legacy": [],
+ "snap": {
+  "tick": 1,
+  "screen": "combat",
+  "err": null
+ }
+}
+delay1000 sheet-JvNrj6aN.png
+delay1000 landmarks-BPqZ3VAr.png
+delay2500 core_s5-DeKrVzNp.json
+pageerror SpriteAtlas: unknown sprite id 'enemy_bunker_closed'
+waitTimeout TimeoutError: page.waitForFunction: Timeout 6000ms exceeded.

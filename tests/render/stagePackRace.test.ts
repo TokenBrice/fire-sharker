@@ -1,0 +1,352 @@
+// @vitest-environment jsdom
+/**
+ * P1-1 regression suite: overlapping per-stage sprite pack and stage tile kit loads.
+ *
+ * Verifies that out-of-order async completion (stage A finishes AFTER stage C) can never
+ * overwrite stage C's mounted sprite packs or stage tile terrain — across overlapping
+ * `prepareSector()` calls, Classic <-> Core campaign switches, pre-mount `prepareSector()`,
+ * and rapid dispose / retry / new-sortie renderer lifecycles.
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PixiRenderer } from '@render/renderer';
+import {
+  loadV8CorePacks,
+  loadV8StagePacks,
+  peekV8StagePackBundle,
+  resetV8PackCacheForTest,
+  setV8PackLoaderForTest,
+  stagePackDirsForSector,
+  type V8LoadedPack,
+} from '@render/sprites/v8Packs';
+import type { AtlasBakedInput, SpriteManifestV1 } from '@render/sprites/atlas';
+import {
+  decodedStageTileSector,
+  loadStageTiles,
+  peekStageTileData,
+  registerStageTileKit,
+  stageTileKit,
+  type CoreStageMapJson,
+  type StageMapJson,
+  type StageTileKitDef,
+  type StageTileSources,
+  type StageTilesetJson,
+} from '@render/terrain/stageTiles/registry';
+import { StageTileField } from '@render/terrain/stageTiles/stageTileField';
+import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  resolve(value: T): void;
+  reject(err: unknown): void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (err: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function readJson<T>(rel: string): T {
+  return JSON.parse(readFileSync(resolve(__dirname, '../..', rel), 'utf8')) as T;
+}
+
+/** Build a tiny valid V8LoadedPack for `dir` with a distinguishable sprite id and optional alias. */
+function makeSyntheticPack(dir: string, replaces?: string): V8LoadedPack {
+  const spriteId = `v8_test_${dir}`;
+  const manifest: SpriteManifestV1 & {
+    sprites: readonly (SpriteManifestV1['sprites'][number] & { replaces?: string })[];
+  } = {
+    version: 1,
+    generator: 'test',
+    image: 'sheet.png',
+    sprites: [
+      {
+        id: spriteId,
+        x: 0,
+        y: 0,
+        w: 4,
+        h: 4,
+        anchorX: 2,
+        anchorY: 2,
+        layer: 'L2_GroundUnits',
+        pixelScale: 1,
+        silhouette: false,
+        tags: [],
+        ...(replaces ? { replaces } : {}),
+      },
+    ],
+  };
+  const input: AtlasBakedInput = {
+    id: spriteId,
+    width: 4,
+    height: 4,
+    pixelScale: 1,
+    anchorX: 0.5,
+    anchorY: 0.5,
+    layer: 'L2_GroundUnits',
+    silhouette: false,
+    rgba: new Uint8ClampedArray(4 * 4 * 4).fill(200),
+  };
+  return { dir, manifest, sprites: new Map([[spriteId, input]]) };
+}
+
+const CLASSIC_S8_SOURCES: StageTileSources = {
+  tileset: readJson<StageTilesetJson>('assets/tiles/classic_s8/tileset.json'),
+  map: readJson<StageMapJson>('assets/maps/classic_s8.json'),
+};
+const CORE_S5_SOURCES: StageTileSources = {
+  tileset: readJson<StageTilesetJson>('assets/tiles/core_s5/tileset.json'),
+  map: readJson<CoreStageMapJson>('assets/maps/core_s5.json'),
+};
+const CORE_S2_SOURCES: StageTileSources = {
+  tileset: readJson<StageTilesetJson>('assets/tiles/core_s2/tileset.json'),
+  map: readJson<CoreStageMapJson>('assets/maps/core_s2.json'),
+};
+
+describe('P1-1: overlapping stage-pack & stage-tile-kit load race', () => {
+  const savedKits = new Map<string, StageTileKitDef>();
+
+  function overrideKit(sectorId: string, load: () => Promise<StageTileSources>): void {
+    const existing = stageTileKit(sectorId);
+    if (existing && !savedKits.has(sectorId)) savedKits.set(sectorId, existing.def);
+    if (!existing) throw new Error(`missing builtin kit for ${sectorId}`);
+    registerStageTileKit({ ...existing.def, load });
+  }
+
+  afterEach(() => {
+    setV8PackLoaderForTest(null);
+    resetV8PackCacheForTest();
+    for (const [, def] of savedKits) registerStageTileKit(def);
+    savedKits.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('v8Packs: out-of-order loadV8StagePacks(A) finishing after loadV8StagePacks(C) does not overwrite C', async () => {
+    const gateA = deferred<void>();
+    setV8PackLoaderForTest(async (dir) => {
+      if (dir === 'c8-boss' || dir === 'classic_s8-landmarks') await gateA.promise;
+      return makeSyntheticPack(dir);
+    });
+
+    const pA = loadV8StagePacks('classic_s8');
+    const pC = loadV8StagePacks('sec_5_frostbound_perimeter');
+
+    const bundleC = await pC;
+    expect(bundleC?.dirs).toEqual(stagePackDirsForSector('sec_5_frostbound_perimeter'));
+    expect(peekV8StagePackBundle('sec_5_frostbound_perimeter')).toBe(bundleC);
+
+    // Older stage A now resolves LAST.
+    gateA.resolve();
+    const bundleA = await pA;
+    expect(bundleA?.dirs).toEqual(stagePackDirsForSector('classic_s8'));
+
+    // The shared decoded-stage slot must still belong to C, never overwritten by stale A.
+    expect(peekV8StagePackBundle('sec_5_frostbound_perimeter')).toBe(bundleC);
+    expect(peekV8StagePackBundle('classic_s8')).toBeNull();
+  });
+
+  it('stageTiles/registry: out-of-order loadStageTiles(A) finishing after loadStageTiles(C) does not overwrite C', async () => {
+    const gateA = deferred<StageTileSources>();
+    const gateC = deferred<StageTileSources>();
+    overrideKit('classic_s8', () => gateA.promise);
+    overrideKit('sec_5_frostbound_perimeter', () => gateC.promise);
+
+    const pA = loadStageTiles('classic_s8');
+    const pC = loadStageTiles('sec_5_frostbound_perimeter');
+
+    gateC.resolve(CORE_S5_SOURCES);
+    const dataC = await pC;
+    expect(dataC?.sectorId).toBe('sec_5_frostbound_perimeter');
+    expect(decodedStageTileSector()).toBe('sec_5_frostbound_perimeter');
+
+    gateA.resolve(CLASSIC_S8_SOURCES);
+    const dataA = await pA;
+    expect(dataA?.sectorId).toBe('classic_s8');
+
+    // Module-global decoded tile slot must remain C.
+    expect(decodedStageTileSector()).toBe('sec_5_frostbound_perimeter');
+    expect(peekStageTileData('sec_5_frostbound_perimeter')).toBe(dataC);
+    expect(peekStageTileData('classic_s8')).toBeNull();
+  });
+
+  it('PixiRenderer.prepareSector: overlapping Classic S8 -> Core S5 with A packs finishing before C tiles still mounts ALL C packs and CoreStageTileField', async () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const gateAPacks = deferred<void>();
+    const gateCTiles = deferred<StageTileSources>();
+
+    setV8PackLoaderForTest(async (dir) => {
+      if (dir === 'c8-boss' || dir === 'classic_s8-landmarks') await gateAPacks.promise;
+      return makeSyntheticPack(dir, dir === 'core-s5-boss' ? 'enemy_cryo_interceptor' : undefined);
+    });
+    overrideKit('classic_s8', async () => CLASSIC_S8_SOURCES);
+    overrideKit('sec_5_frostbound_perimeter', () => gateCTiles.promise);
+
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s10' });
+
+      // Start overlapping prepares: A (classic_s8) then C (sec_5_frostbound_perimeter).
+      const pA = Promise.resolve(renderer.prepareSector('classic_s8', 0));
+      const pC = Promise.resolve(renderer.prepareSector('sec_5_frostbound_perimeter', 0));
+
+      // Let C's packs resolve immediately while C's tile kit is still pending.
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // Now release A's slow packs so A finishes completely while C is still waiting on its tile kit.
+      gateAPacks.resolve();
+      await pA;
+
+      // Finally release C's tile kit so C's executeSectorSwap runs.
+      gateCTiles.resolve(CORE_S5_SOURCES);
+      await pC;
+
+      expect(renderer.currentSectorId).toBe('sec_5_frostbound_perimeter');
+      expect(renderer.getTerrainField()).toBeInstanceOf(CoreStageTileField);
+      const diag = renderer.getRenderDiagnostics();
+      expect(diag.stageTileTerrainActive).toBe(true);
+      expect(diag.v8LoadedPacks).toEqual(stagePackDirsForSector('sec_5_frostbound_perimeter'));
+      const hybrid = renderer.getHybridAtlas()!;
+      expect(hybrid.activeSectorId).toBe('sec_5_frostbound_perimeter');
+      expect(hybrid.has('v8_test_core-s5-boss')).toBe(true);
+      expect(hybrid.has('v8_test_core_s5-landmarks')).toBe(true);
+      expect(hybrid.has('enemy_cryo_interceptor')).toBe(true);
+      expect(hybrid.has('v8_test_c8-boss')).toBe(false);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
+  });
+
+  it('PixiRenderer.prepareSector: reverse tile-kit race (Core S5 -> Classic S8 where S5 tiles land after S8 tiles) mounts Classic StageTileField and S8 packs', async () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const gateATiles = deferred<StageTileSources>();
+    const gateCPacks = deferred<void>();
+
+    setV8PackLoaderForTest(async (dir) => {
+      if (dir === 'c8-boss') await gateCPacks.promise;
+      return makeSyntheticPack(dir);
+    });
+    overrideKit('sec_5_frostbound_perimeter', () => gateATiles.promise);
+    overrideKit('classic_s8', async () => CLASSIC_S8_SOURCES);
+
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'sec_1_emerald_foothills' });
+
+      const pCore = Promise.resolve(renderer.prepareSector('sec_5_frostbound_perimeter', 0));
+      const pClassic = Promise.resolve(renderer.prepareSector('classic_s8', 0));
+
+      // Classic S8 tiles resolve first, then Core S5 tiles resolve while Classic S8 is still awaiting packs.
+      await Promise.resolve();
+      await Promise.resolve();
+      gateATiles.resolve(CORE_S5_SOURCES);
+      await pCore;
+
+      // Now Classic S8 packs resolve and swap runs.
+      gateCPacks.resolve();
+      await pClassic;
+
+      expect(renderer.currentSectorId).toBe('classic_s8');
+      expect(renderer.getTerrainField()).toBeInstanceOf(StageTileField);
+      const diag = renderer.getRenderDiagnostics();
+      expect(diag.stageTileTerrainActive).toBe(true);
+      expect(diag.v8LoadedPacks).toEqual(stagePackDirsForSector('classic_s8'));
+      const hybrid = renderer.getHybridAtlas()!;
+      expect(hybrid.has('v8_test_c8-boss')).toBe(true);
+      expect(hybrid.has('v8_test_classic_s8-landmarks')).toBe(true);
+      expect(hybrid.has('v8_test_core-s5-boss')).toBe(false);
+    } finally {
+      renderer.dispose();
+      getContextSpy.mockRestore();
+    }
+  });
+
+  it('pre-mount prepareSector supersede & rapid dispose + new sortie mount the winning stage cleanly', async () => {
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const gateA = deferred<void>();
+    const gateATiles = deferred<StageTileSources>();
+
+    setV8PackLoaderForTest(async (dir) => {
+      if (dir === 'c8-boss') await gateA.promise;
+      return makeSyntheticPack(dir);
+    });
+    overrideKit('classic_s8', () => gateATiles.promise);
+    overrideKit('sec_5_frostbound_perimeter', async () => CORE_S5_SOURCES);
+    overrideKit('sec_2_azure_armada', async () => CORE_S2_SOURCES);
+
+    // 1. Pre-mount supersede: prepare(A) then prepare(C) before mountRuntimeResources(); C resolves before A.
+    const r1 = new PixiRenderer({ latencyMarker: false });
+    try {
+      const pA = Promise.resolve(r1.prepareSector('classic_s8', 0));
+      const pC = Promise.resolve(r1.prepareSector('sec_5_frostbound_perimeter', 0));
+      await pC;
+      r1.mountRuntimeResources();
+      expect(r1.currentSectorId).toBe('sec_5_frostbound_perimeter');
+      expect(r1.getTerrainField()).toBeInstanceOf(CoreStageTileField);
+      expect(r1.getRenderDiagnostics().v8LoadedPacks).toEqual(stagePackDirsForSector('sec_5_frostbound_perimeter'));
+
+      // Abort / dispose r1 while classic_s8 is still in flight, then launch a fresh renderer for sec_2_azure_armada.
+      r1.dispose();
+
+      const r2 = new PixiRenderer({ latencyMarker: false });
+      try {
+        r2.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+        const pNew = Promise.resolve(r2.prepareSector('sec_2_azure_armada', 0));
+        // Now release old r1's pending classic_s8 loads mid-flight.
+        gateA.resolve();
+        gateATiles.resolve(CLASSIC_S8_SOURCES);
+        await Promise.all([pA, pNew]);
+
+        expect(r2.currentSectorId).toBe('sec_2_azure_armada');
+        expect(r2.getTerrainField()).toBeInstanceOf(CoreStageTileField);
+        expect(r2.getRenderDiagnostics().stageTileTerrainActive).toBe(true);
+        expect(r2.getRenderDiagnostics().v8LoadedPacks).toEqual(stagePackDirsForSector('sec_2_azure_armada'));
+        expect(r2.getHybridAtlas()!.has('v8_test_core-s2-boss')).toBe(true);
+      } finally {
+        r2.dispose();
+      }
+    } finally {
+      r1.dispose();
+      getContextSpy.mockRestore();
+    }
+  });
+
+  it('P2-4: transient failures in sharedPackCache and coreBundlePromise are not memoized and recover on retry', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      let failTransient = true;
+      setV8PackLoaderForTest(async (dir) => {
+        if (failTransient && (dir === 's2-ground' || dir === 'v7-planes-jets' || dir === 'v7-planes-props' || dir === 's2-small')) {
+          return null;
+        }
+        return makeSyntheticPack(dir);
+      });
+
+      // 1. Core bundle fails completely -> returns null and does NOT memoize null.
+      expect(await loadV8CorePacks()).toBeNull();
+
+      // 2. Stage load encounters transient failure in shared pack `s2-ground` -> partial bundle returned, NOT pinned.
+      const partial = await loadV8StagePacks('classic_s2');
+      expect(partial?.dirs).not.toContain('s2-ground');
+      expect(peekV8StagePackBundle('classic_s2')).toBeNull();
+
+      // 3. Transient network error clears -> both core and shared stage packs retry and succeed cleanly.
+      failTransient = false;
+      const coreOk = await loadV8CorePacks();
+      expect(coreOk?.dirs).toEqual(['s2-small', 'v7-planes-jets', 'v7-planes-props']);
+
+      const stageOk = await loadV8StagePacks('classic_s2');
+      expect(stageOk?.dirs).toEqual(stagePackDirsForSector('classic_s2'));
+      expect(peekV8StagePackBundle('classic_s2')).toBe(stageOk);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});

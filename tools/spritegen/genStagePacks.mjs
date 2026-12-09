@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Fire Sharker v0.8 — Generate `corePacks` and `stagePacks` in `assets/sprites/packs.json`
-// from stage definitions, boss definitions, tile-kit landmark registrations, and pack manifests.
+// from stage definitions, boss definitions (including phase spawnEvents and summons),
+// enemy sprite / split-turret / husk / wreckOf mappings, tile-kit landmark registrations,
+// and pack manifests.
 //
 // Usage:
 //   node tools/spritegen/genStagePacks.mjs           # updates assets/sprites/packs.json
@@ -9,18 +11,15 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { installTsHooks } from '../tilegen/stage/core.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-installTsHooks(ROOT);
-
 const PACKS_JSON_PATH = path.join(ROOT, 'assets', 'sprites', 'packs.json');
 
 /** Packs always loaded into the permanent Core atlas (player planes + pickups/small scouts). */
 export const CORE_PACKS = ['v7-planes-jets', 'v7-planes-props', 's2-small'];
 
 /** Boss pack directory for each sector (matching `src/render/bossVisuals*.ts`). */
-const SECTOR_BOSS_PACK = {
+export const SECTOR_BOSS_PACK = {
   classic_s1: 'c1-boss',
   classic_s2: 's2-boss',
   classic_s3: 'c3-boss',
@@ -39,38 +38,193 @@ const SECTOR_BOSS_PACK = {
   sec_6_sky_citadel: 'core-s6-boss',
 };
 
+/** Shutter-bunker poses drawn dynamically in renderer.ts based on shutter cadence. */
+export const SHUTTER_POSE_SPRITES = {
+  enemy_shutter_bunker: ['enemy_bunker_closed', 'enemy_bunker_half', 'enemy_bunker_open'],
+  enemy_desert_shutter_bunker: [
+    'enemy_desert_bunker_closed',
+    'enemy_desert_bunker_half',
+    'enemy_desert_bunker_open',
+  ],
+};
+
+/** Extract a balanced `{ ... }` or `[ ... ]` block starting at `openIdx` (skipping strings and comments). */
+function extractBalancedBlock(src, openIdx, openChar, closeChar) {
+  let depth = 0;
+  let inStr = null;
+  for (let i = openIdx; i < src.length; i++) {
+    const ch = src[i];
+    const next = src[i + 1];
+    if (inStr) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === inStr) inStr = null;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      i = src.indexOf('\n', i + 2);
+      if (i < 0) return src.slice(openIdx);
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      const end = src.indexOf('*/', i + 2);
+      if (end < 0) return src.slice(openIdx);
+      i = end + 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      inStr = ch;
+      continue;
+    }
+    if (ch === openChar) depth++;
+    else if (ch === closeChar) {
+      depth--;
+      if (depth === 0) return src.slice(openIdx, i + 1);
+    }
+  }
+  throw new Error(`Unclosed ${openChar}...${closeChar} block starting at index ${openIdx}`);
+}
+
 /** Parse `ENEMY_SPRITES` (enemyId -> legacy sprite id) from renderer.ts. */
-function readEnemySpriteMap() {
+export function readEnemySpriteMap() {
   const src = readFileSync(path.join(ROOT, 'src/render/renderer.ts'), 'utf8');
-  const start = src.indexOf('export const ENEMY_SPRITES');
-  const end = src.indexOf('};', start);
+  const decl = src.indexOf('export const ENEMY_SPRITES');
+  const open = src.indexOf('{', decl);
+  const block = extractBalancedBlock(src, open, '{', '}');
   const out = {};
-  for (const m of src.slice(start, end).matchAll(/(enemy_[a-z0-9_]+): '([a-z0-9_]+)'/g)) {
+  for (const m of block.matchAll(/(enemy_[a-z0-9_]+)\s*:\s*'([a-z0-9_]+)'/g)) {
     out[m[1]] = m[2];
   }
   return out;
 }
 
-/** Parse landmark pack directory per sector from `src/render/terrain/stageTiles/registry.ts`. */
-function readLandmarkPacksBySector() {
-  const src = readFileSync(path.join(ROOT, 'src/render/terrain/stageTiles/registry.ts'), 'utf8');
+/** Parse `ENEMY_SPLIT_TURRETS` (enemyId -> turret sprite id) from renderer.ts. */
+export function readEnemySplitTurretMap() {
+  const src = readFileSync(path.join(ROOT, 'src/render/renderer.ts'), 'utf8');
+  const decl = src.indexOf('export const ENEMY_SPLIT_TURRETS');
+  const open = src.indexOf('{', decl);
+  const block = extractBalancedBlock(src, open, '{', '}');
   const out = {};
-  const blocks = src.split(/sectorId:\s*'/);
-  for (let i = 1; i < blocks.length; i++) {
-    const b = blocks[i];
-    const idEnd = b.indexOf("'");
-    const sectorId = b.slice(0, idEnd);
-    // Stop before next top-level block
-    const lmMatch = b.match(/assets\/sprites\/([a-z0-9_-]+)\/landmarks\.png/);
-    if (lmMatch && b.indexOf(lmMatch[0]) < 800) {
-      out[sectorId] = lmMatch[1];
+  for (const m of block.matchAll(/(enemy_[a-z0-9_]+)\s*:\s*\{\s*id:\s*'([a-z0-9_]+)'/g)) {
+    out[m[1]] = m[2];
+  }
+  return out;
+}
+
+/** Parse rig turret / linkedTurret / pulse / bank sprite ids per enemy from `V8_UNIT_RIGS` in v8Packs.ts. */
+export function readV8UnitRigSpriteTargets() {
+  const src = readFileSync(path.join(ROOT, 'src/render/sprites/v8Packs.ts'), 'utf8');
+  const decl = src.indexOf('export const V8_UNIT_RIGS');
+  const open = src.indexOf('{', src.indexOf('=', decl));
+  const block = extractBalancedBlock(src, open, '{', '}');
+  const out = {};
+  let i = 1;
+  while (i < block.length - 1) {
+    const m = block.slice(i).match(/\b(enemy_[a-z0-9_]+)\s*:\s*\{/);
+    if (!m || m.index === undefined) break;
+    const eid = m[1];
+    const objStart = i + m.index + m[0].length - 1;
+    const entryBlock = extractBalancedBlock(block, objStart, '{', '}');
+    const targets = [];
+    const turret = entryBlock.match(/\bturret\s*:\s*'([a-z0-9_]+)'/);
+    if (turret) targets.push(turret[1]);
+    const linked = entryBlock.match(/\blinkedTurret\s*:\s*'([a-z0-9_]+)'/);
+    if (linked) targets.push(linked[1]);
+    const pulse = entryBlock.match(/\bpulse\s*:\s*\{[^}]*base\s*:\s*'([a-z0-9_]+)'[^}]*count\s*:\s*(\d+)/);
+    if (pulse) {
+      const count = Number(pulse[2]);
+      for (let k = 0; k < count; k++) targets.push(`${pulse[1]}${k}`);
+    }
+    const bank = entryBlock.match(/\bbank\s*:\s*\{[^}]*from\s*:\s*'([a-z0-9_]+)'[^}]*base\s*:\s*'([a-z0-9_]+)'/);
+    if (bank) {
+      targets.push(bank[1], `${bank[2]}bp1`, `${bank[2]}bm1`);
+    }
+    if (targets.length > 0) out[eid] = targets;
+    i = objStart + entryBlock.length;
+  }
+  return out;
+}
+
+/** Parse `huskKindForEnemyId` (enemyId -> legacy husk sprite id or `'none'`) from livingWorld.ts. */
+export function readEnemyHuskMap() {
+  const src = readFileSync(path.join(ROOT, 'src/render/livingWorld.ts'), 'utf8');
+  const decl = src.indexOf('export function huskKindForEnemyId');
+  const switchIdx = src.indexOf('switch', decl);
+  const open = src.indexOf('{', switchIdx);
+  const body = extractBalancedBlock(src, open, '{', '}');
+  const out = {};
+  let pending = [];
+  for (const line of body.split('\n')) {
+    const caseMatch = line.match(/case\s+'(enemy_[a-z0-9_]+)'\s*:/);
+    if (caseMatch) pending.push(caseMatch[1]);
+    const retMatch = line.match(/return\s+'([a-z0-9_]+)'\s*;/);
+    if (retMatch && pending.length > 0) {
+      for (const eid of pending) out[eid] = retMatch[1];
+      pending = [];
+    }
+  }
+  return out;
+}
+
+/** Parse landmark pack directory per sector from `BUILTIN_KITS` in `src/render/terrain/stageTiles/registry.ts`. */
+export function readLandmarkPacksBySector() {
+  const src = readFileSync(path.join(ROOT, 'src/render/terrain/stageTiles/registry.ts'), 'utf8');
+  const decl = src.indexOf('const BUILTIN_KITS');
+  const arrStart = src.indexOf('[', src.indexOf('=', decl));
+  const arrBody = extractBalancedBlock(src, arrStart, '[', ']');
+  const out = {};
+  let depth = 0;
+  let inStr = null;
+  for (let i = 1; i < arrBody.length - 1; i++) {
+    const ch = arrBody[i];
+    const next = arrBody[i + 1];
+    if (inStr) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === inStr) inStr = null;
+      continue;
+    }
+    if (ch === '/' && next === '/') {
+      i = arrBody.indexOf('\n', i + 2);
+      if (i < 0) break;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      const end = arrBody.indexOf('*/', i + 2);
+      if (end < 0) break;
+      i = end + 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      inStr = ch;
+      continue;
+    }
+    if (ch === '{' && depth === 0) {
+      const kitBlock = extractBalancedBlock(arrBody, i, '{', '}');
+      const secMatch = kitBlock.match(/sectorId\s*:\s*'([a-z0-9_]+)'/);
+      const lmDecl = kitBlock.indexOf('landmarks:');
+      if (secMatch && lmDecl >= 0) {
+        const lmOpen = kitBlock.indexOf('{', lmDecl);
+        const lmBlock = extractBalancedBlock(kitBlock, lmOpen, '{', '}');
+        const lmMatch = lmBlock.match(/assets\/sprites\/([a-z0-9_-]+)\/landmarks\.png/);
+        if (lmMatch) out[secMatch[1]] = lmMatch[1];
+      }
+      i += kitBlock.length - 1;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
     }
   }
   return out;
 }
 
 /** Read all existing pack manifests in `packs.json` order. */
-function loadAllManifests(packList) {
+export function loadAllManifests(packList) {
   const out = [];
   for (const dir of packList) {
     const p = path.join(ROOT, 'assets', 'sprites', dir);
@@ -86,29 +240,77 @@ function loadAllManifests(packList) {
 }
 
 /** Collect every `enemy_*` string referenced recursively inside an object. */
-function collectEnemyIds(obj, out = new Set()) {
+function collectEnemyIdsRecursive(obj, out = new Set()) {
   if (typeof obj === 'string') {
     if (obj.startsWith('enemy_')) out.add(obj);
     return out;
   }
   if (Array.isArray(obj)) {
-    for (const item of obj) collectEnemyIds(item, out);
+    for (const item of obj) collectEnemyIdsRecursive(item, out);
     return out;
   }
   if (obj && typeof obj === 'object') {
-    for (const v of Object.values(obj)) collectEnemyIds(v, out);
+    for (const v of Object.values(obj)) collectEnemyIdsRecursive(v, out);
   }
   return out;
 }
 
-export async function computeStagePackMap() {
+/**
+ * Collect every enemy id that `sectorDef` or its boss can spawn:
+ *  - Timeline wave spawnEvents and variants
+ *  - Boss `phases` and `enragePhases` (`spawnEvents` and `summons` explicitly)
+ *  - Linked turret mounts (`enemy_heavy_turret` welded onto cruisers / landships)
+ */
+export function collectSectorEnemyIds(sectorDef, bosses) {
+  const enemyIds = collectEnemyIdsRecursive(sectorDef);
+  const boss = sectorDef.bossId ? bosses[sectorDef.bossId] : undefined;
+  if (boss) {
+    const allPhases = [...(boss.phases ?? []), ...(boss.enragePhases ?? [])];
+    for (const phase of allPhases) {
+      for (const ev of phase.spawnEvents ?? []) {
+        if (typeof ev.enemyId === 'string') enemyIds.add(ev.enemyId);
+        collectEnemyIdsRecursive(ev, enemyIds);
+      }
+      for (const summon of phase.summons ?? []) {
+        if (typeof summon.enemyId === 'string') enemyIds.add(summon.enemyId);
+      }
+    }
+    collectEnemyIdsRecursive(boss, enemyIds);
+  }
+  if (enemyIds.has('enemy_heavy_cruiser') || enemyIds.has('enemy_heavy_landship')) {
+    enemyIds.add('enemy_heavy_turret');
+  }
+  return enemyIds;
+}
+
+export function formatPacksJson(raw, corePacks, stagePacks) {
+  const next = {
+    note: 'v0.8 sprite packs. Each directory holds a manifest (schema v1) and its PNG. corePacks load once at boot; stagePacks load lazily per stage (generated by tools/spritegen/genStagePacks.mjs).',
+    packs: raw.packs,
+    corePacks,
+    stagePacks,
+  };
+  return `${JSON.stringify(next, null, 2)}\n`;
+}
+
+async function loadContentRegistry() {
+  if (!process.env.VITEST) {
+    const { installTsHooks } = await import('../tilegen/stage/core.mjs');
+    installTsHooks(ROOT);
+  }
+  const contentMod = await import(pathToFileURL(path.join(ROOT, 'src/content/registry.ts')).href);
+  return contentMod.CONTENT_REGISTRY;
+}
+
+export async function computeStagePackMap(registryOverride) {
   const raw = JSON.parse(readFileSync(PACKS_JSON_PATH, 'utf8'));
   const packList = raw.packs;
   const packOrder = new Map(packList.map((p, i) => [p, i]));
   const manifests = loadAllManifests(packList);
 
-  // Build reverse index: legacy sprite id / enemy wreck id -> winning pack (later pack wins)
+  // Build reverse index: legacy sprite id / wreckOf target / raw sprite id -> winning pack (later pack wins)
   const targetToPack = new Map();
+  const wreckToPack = new Map();
   const spriteIdToPack = new Map();
   for (const { dir, manifest } of manifests) {
     for (const d of manifest.dirSets ?? []) {
@@ -117,14 +319,16 @@ export async function computeStagePackMap() {
     for (const s of manifest.sprites ?? []) {
       spriteIdToPack.set(s.id, dir);
       if (typeof s.replaces === 'string') targetToPack.set(s.replaces, dir);
-      if (typeof s.wreckOf === 'string') targetToPack.set(`wreck:${s.wreckOf}`, dir);
+      if (typeof s.wreckOf === 'string') wreckToPack.set(s.wreckOf, dir);
     }
   }
 
   const enemySprites = readEnemySpriteMap();
+  const splitTurrets = readEnemySplitTurretMap();
+  const unitRigs = readV8UnitRigSpriteTargets();
+  const enemyHusks = readEnemyHuskMap();
   const landmarkPacks = readLandmarkPacksBySector();
-  const contentMod = await import(pathToFileURL(path.join(ROOT, 'src/content/registry.ts')).href);
-  const { CONTENT_REGISTRY } = contentMod;
+  const CONTENT_REGISTRY = registryOverride ?? (await loadContentRegistry());
   const { enemies: ENEMIES, bosses: BOSSES } = CONTENT_REGISTRY;
 
   const coreSet = new Set(CORE_PACKS);
@@ -132,6 +336,8 @@ export async function computeStagePackMap() {
     ...Object.entries(CONTENT_REGISTRY.sectors),
     ...Object.entries(CONTENT_REGISTRY.classicSectors ?? {}),
   ];
+
+  const resolvePackForTarget = (id) => targetToPack.get(id) ?? spriteIdToPack.get(id);
 
   const stagePacks = {};
   for (const [sectorId, sectorDef] of allSectors) {
@@ -143,30 +349,50 @@ export async function computeStagePackMap() {
     // 2. Stage landmark pack
     if (landmarkPacks[sectorId]) needed.add(landmarkPacks[sectorId]);
 
-    // 3. Collect all enemy ids spawned in the sector + its boss
-    const enemyIds = collectEnemyIds(sectorDef);
-    if (sectorDef.bossId && BOSSES[sectorDef.bossId]) {
-      collectEnemyIds(BOSSES[sectorDef.bossId], enemyIds);
-    }
-    // Linked turret mounts (cruisers / landships spawn enemy_heavy_turret at runtime)
-    if (enemyIds.has('enemy_heavy_cruiser') || enemyIds.has('enemy_heavy_landship')) {
-      enemyIds.add('enemy_heavy_turret');
-    }
+    // 3. Collect all enemy ids spawned in the sector + its boss (including boss summons & linked turrets)
+    const enemyIds = collectSectorEnemyIds(sectorDef, BOSSES);
 
-    // Resolve each enemy id's sprite + wreck pack
+    // Resolve each enemy id's primary sprite, shutter poses, turrets, rig frames, per-enemy wreck, and legacy husk
     for (const eid of enemyIds) {
       if (!ENEMIES[eid]) continue;
       const spriteId = enemySprites[eid] ?? eid;
-      const p1 = targetToPack.get(spriteId);
-      if (p1) needed.add(p1);
-      const p2 = targetToPack.get(`wreck:${eid}`);
-      if (p2) needed.add(p2);
+      const pPrimary = resolvePackForTarget(spriteId);
+      if (pPrimary) needed.add(pPrimary);
+
+      for (const poseId of SHUTTER_POSE_SPRITES[eid] ?? []) {
+        const pPose = resolvePackForTarget(poseId);
+        if (pPose) needed.add(pPose);
+      }
+
+      const turretId = splitTurrets[eid];
+      if (turretId) {
+        const pTurret = resolvePackForTarget(turretId);
+        if (pTurret) needed.add(pTurret);
+      }
+
+      for (const rigTarget of unitRigs[eid] ?? []) {
+        const pRig = resolvePackForTarget(rigTarget);
+        if (pRig) needed.add(pRig);
+      }
+
+      // Per-enemy wreck (`"wreckOf": "<enemyId>"`)
+      const pEnemyWreck = wreckToPack.get(eid);
+      if (pEnemyWreck) needed.add(pEnemyWreck);
+
+      // Legacy husk (`livingWorld.huskKindForEnemyId(eid)` -> `"wreckOf": "<huskId>"` or `"replaces": "<huskId>"`)
+      const huskKind = enemyHusks[eid];
+      if (huskKind && huskKind !== 'none') {
+        const pHusk = wreckToPack.get(huskKind) ?? resolvePackForTarget(huskKind);
+        if (pHusk) needed.add(pHusk);
+      }
     }
 
     // 4. Sector 1 decorative freight train (`train_loco`, `train_flatcar_*`)
     if (sectorId === 'sec_1_emerald_foothills') {
-      const tp = targetToPack.get('train_loco');
-      if (tp) needed.add(tp);
+      for (const trainId of ['train_loco', 'train_flatcar_0', 'train_flatcar_1']) {
+        const tp = resolvePackForTarget(trainId);
+        if (tp) needed.add(tp);
+      }
     }
 
     // Remove packs already guaranteed by corePacks, and preserve canonical packs.json order
@@ -176,20 +402,15 @@ export async function computeStagePackMap() {
     stagePacks[sectorId] = stageList;
   }
 
-  return { raw, corePacks: [...CORE_PACKS], stagePacks };
+  const corePacks = [...CORE_PACKS];
+  const formatted = formatPacksJson(raw, corePacks, stagePacks);
+  return { raw, corePacks, stagePacks, formatted };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const args = new Set(process.argv.slice(2));
-  const { raw, corePacks, stagePacks } = await computeStagePackMap();
-  const next = {
-    note: 'v0.8 sprite packs. Each directory holds a manifest (schema v1) and its PNG. corePacks load once at boot; stagePacks load lazily per stage (generated by tools/spritegen/genStagePacks.mjs).',
-    packs: raw.packs,
-    corePacks,
-    stagePacks,
-  };
-  const formatted = `${JSON.stringify(next, null, 2)}\n`;
+  const { corePacks, stagePacks, formatted } = await computeStagePackMap();
   if (args.has('--print')) {
     console.log('corePacks:', corePacks);
     for (const [s, ps] of Object.entries(stagePacks)) {

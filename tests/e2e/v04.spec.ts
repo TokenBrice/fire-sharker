@@ -3,9 +3,9 @@ import type { SectorId } from '../../src/content/types';
 import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from '../../src/content/weaponPlanes';
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
-/** v0.8 §4 envelope (`ATLAS_VRAM_BUDGET_BYTES` / `TOTAL_VRAM_BUDGET_BYTES`). Legacy opt-out sentinels live in `v08.spec.ts`. */
-const MAX_ATLAS_VRAM_BYTES = 64 * 1024 * 1024;
-const MAX_TOTAL_VRAM_BYTES = 128 * 1024 * 1024;
+/** Default v0.8 lazy-pack E2E VRAM sentinels (tighter than §4's 64/128 MB hard ceilings to catch regressions). */
+const MAX_ATLAS_VRAM_BYTES = 40 * 1024 * 1024;
+const MAX_TOTAL_VRAM_BYTES = 56 * 1024 * 1024;
 const FX_SCALE = 256;
 
 interface StrictCollectors {
@@ -981,8 +981,8 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
       );
       const diag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
       expect(diag.shaderFallback, `${sectorId} shaderFallback`).toBe(false);
-      expect(diag.atlasVramBytes, `${sectorId} atlas VRAM <= 64 MB`).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
-      expect(diag.totalVramBytes, `${sectorId} total VRAM <= 128 MB`).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
+      expect(diag.atlasVramBytes, `${sectorId} atlas VRAM <= 40 MB`).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
+      expect(diag.totalVramBytes, `${sectorId} total VRAM <= 56 MB`).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
       return diag;
     };
 

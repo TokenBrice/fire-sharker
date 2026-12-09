@@ -1,5 +1,5 @@
 /**
- * v0.8 stage tile kits (`?v8art=1`): layer above the tile strip that animates the sea and holds the decorative
+ * v0.8 stage tile kits: layer above the tile strip that animates the sea and holds the decorative
  * landmark set-pieces of the stage's kit (Classic Stage 2 first). The sea is one logical-resolution RGBA buffer (272 × 376, drawn at 2×) holding only the
  * pixels whose tile code is a sea code: each is resolved for the current weave/foam frame, then sparse sun glints are
  * stamped over open water. The buffer is shifted on scroll (new rows painted) and fully repainted only when the

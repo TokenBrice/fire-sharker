@@ -5,9 +5,27 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isV8ArtEnabled } from '../../src/render/v8art';
-import { resolveV8Mapping, stagePackDirsForSector, v8DirIndex, type V8MappingManifest } from '../../src/render/sprites/v8Packs';
+import {
+  resolveV8Mapping,
+  stagePackDirsForSector,
+  v8DirIndex,
+  V8_UNIT_RIGS,
+  type V8MappingManifest,
+} from '../../src/render/sprites/v8Packs';
 import { createHybridSpriteAtlas, type AtlasBakedInput, type SpriteId } from '../../src/render/sprites/atlas';
+import { ENEMY_SPLIT_TURRETS, ENEMY_SPRITES } from '../../src/render/renderer';
+import { huskKindForEnemyId } from '../../src/render/livingWorld';
 import { CONTENT_REGISTRY } from '@content/registry';
+import {
+  SHUTTER_POSE_SPRITES,
+  collectSectorEnemyIds,
+  computeStagePackMap,
+  loadAllManifests,
+  readEnemyHuskMap,
+  readEnemySplitTurretMap,
+  readEnemySpriteMap,
+  readLandmarkPacksBySector,
+} from '../../tools/spritegen/genStagePacks.mjs';
 
 const ENEMY_IDS = new Set(['enemy_destroyer', 'enemy_rocket_battery']);
 const isEnemyId = (id: string) => ENEMY_IDS.has(id);
@@ -181,5 +199,195 @@ describe('v0.8 flag default & lazy per-stage pack map (Phase 6)', () => {
     } finally {
       hybrid.destroy();
     }
+  });
+});
+
+describe('P1-2: packs.json content sync & per-stage enemy sprite resolution guard', () => {
+  const packsJsonPath = resolve(__dirname, '../../assets/sprites/packs.json');
+
+  it('committed assets/sprites/packs.json matches genStagePacks.mjs --check output exactly', async () => {
+    const committedText = readFileSync(packsJsonPath, 'utf8');
+    const committed = JSON.parse(committedText) as {
+      packs: string[];
+      corePacks: string[];
+      stagePacks: Record<string, string[]>;
+    };
+    const derived = await computeStagePackMap(CONTENT_REGISTRY);
+
+    expect(committed.corePacks).toEqual(derived.corePacks);
+    expect(committed.stagePacks).toEqual(derived.stagePacks);
+    expect(
+      committedText,
+      'assets/sprites/packs.json is out of date; run: node tools/spritegen/genStagePacks.mjs',
+    ).toBe(derived.formatted);
+  });
+
+  it('genStagePacks source parsers agree 100% with runtime ENEMY_SPRITES, ENEMY_SPLIT_TURRETS, huskKindForEnemyId, and landmark kits', () => {
+    expect(readEnemySpriteMap()).toEqual(ENEMY_SPRITES);
+
+    const parsedTurrets = readEnemySplitTurretMap();
+    const expectedTurrets: Record<string, string> = {};
+    for (const [eid, spec] of Object.entries(ENEMY_SPLIT_TURRETS)) {
+      if (spec) expectedTurrets[eid] = spec.id;
+    }
+    expect(parsedTurrets).toEqual(expectedTurrets);
+
+    const parsedHusks = readEnemyHuskMap();
+    for (const eid of Object.keys(CONTENT_REGISTRY.enemies)) {
+      expect(parsedHusks[eid] ?? 'none', `huskKindForEnemyId(${eid})`).toBe(huskKindForEnemyId(eid));
+    }
+
+    const landmarkPacks = readLandmarkPacksBySector();
+    const allSectorIds = [
+      ...Object.keys(CONTENT_REGISTRY.sectors),
+      ...Object.keys(CONTENT_REGISTRY.classicSectors ?? {}),
+    ];
+    for (const sid of allSectorIds) {
+      expect(landmarkPacks[sid], `landmark pack parsed for ${sid}`).toBeTruthy();
+    }
+  });
+
+  it('every stage mounts packs that resolve every sprite id, turret, rig frame, wreckOf, and husk for every enemy the stage or its boss can spawn', () => {
+    const raw = JSON.parse(readFileSync(packsJsonPath, 'utf8')) as {
+      packs: string[];
+      corePacks: string[];
+      stagePacks: Record<string, string[]>;
+    };
+    const allManifests = loadAllManifests(raw.packs);
+    const manifestByDir = new Map(allManifests.map((m) => [m.dir, m.manifest as V8MappingManifest]));
+    const packOrder = new Map(raw.packs.map((d, i) => [d, i]));
+    const isEnemy = (id: string) => Object.hasOwn(CONTENT_REGISTRY.enemies, id);
+    const eagerMapping = resolveV8Mapping(
+      allManifests.map((m) => m.manifest as V8MappingManifest),
+      isEnemy,
+    );
+
+    const allSectors = [
+      ...Object.entries(CONTENT_REGISTRY.sectors),
+      ...Object.entries(CONTENT_REGISTRY.classicSectors ?? {}),
+    ];
+    expect(allSectors).toHaveLength(16);
+
+    const failures: string[] = [];
+    for (const [sectorId, sectorDef] of allSectors) {
+      const mountedDirs = [...new Set([...raw.corePacks, ...(raw.stagePacks[sectorId] ?? [])])].sort(
+        (a, b) => (packOrder.get(a) ?? 0) - (packOrder.get(b) ?? 0),
+      );
+      const mountedManifests = mountedDirs
+        .map((d) => manifestByDir.get(d))
+        .filter((m): m is V8MappingManifest => m !== undefined);
+      const mountedIds = new Set<string>();
+      for (const m of mountedManifests) {
+        for (const s of m.sprites) mountedIds.add(s.id);
+      }
+      const mapping = resolveV8Mapping(mountedManifests, isEnemy);
+      const resolves = (id: string): boolean => {
+        const target = mapping.aliases.get(id) ?? id;
+        return mountedIds.has(target);
+      };
+
+      const enemyIds = collectSectorEnemyIds(sectorDef, CONTENT_REGISTRY.bosses);
+      expect(enemyIds.size, `${sectorId} has spawnable enemies`).toBeGreaterThan(0);
+
+      for (const eid of enemyIds) {
+        if (!isEnemy(eid)) continue;
+        const primary = ENEMY_SPRITES[eid] ?? eid;
+        if (!resolves(primary)) {
+          failures.push(`${sectorId}: ${eid} primary sprite '${primary}' unmounted`);
+        } else if (eagerMapping.aliases.has(primary) && mapping.aliases.get(primary) !== eagerMapping.aliases.get(primary)) {
+          failures.push(
+            `${sectorId}: ${eid} primary '${primary}' resolved to '${mapping.aliases.get(primary)}' instead of eager '${eagerMapping.aliases.get(primary)}'`,
+          );
+        }
+
+        for (const pose of (SHUTTER_POSE_SPRITES as Record<string, readonly string[] | undefined>)[eid] ?? []) {
+          if (!resolves(pose)) failures.push(`${sectorId}: ${eid} shutter pose '${pose}' unmounted`);
+        }
+
+        const splitTurret = ENEMY_SPLIT_TURRETS[eid];
+        if (splitTurret && !resolves(splitTurret.id)) {
+          failures.push(`${sectorId}: ${eid} split turret '${splitTurret.id}' unmounted`);
+        }
+
+        const rig = V8_UNIT_RIGS[eid];
+        if (rig) {
+          if (rig.turret && !resolves(rig.turret)) {
+            failures.push(`${sectorId}: ${eid} rig turret '${rig.turret}' unmounted`);
+          }
+          if (rig.linkedTurret && !resolves(rig.linkedTurret)) {
+            failures.push(`${sectorId}: ${eid} rig linkedTurret '${rig.linkedTurret}' unmounted`);
+          }
+          if (rig.pulse) {
+            for (let k = 0; k < rig.pulse.count; k++) {
+              const fid = `${rig.pulse.base}${k}`;
+              if (!mountedIds.has(fid)) failures.push(`${sectorId}: ${eid} pulse frame '${fid}' unmounted`);
+            }
+          }
+          if (rig.bank) {
+            for (const fid of [rig.bank.from, `${rig.bank.base}bp1`, `${rig.bank.base}bm1`]) {
+              if (!mountedIds.has(fid)) failures.push(`${sectorId}: ${eid} bank frame '${fid}' unmounted`);
+            }
+          }
+          if (rig.props) {
+            for (let k = 0; k < rig.props.count; k++) {
+              const suffix = `_${k}`;
+              const hasAny = [...mountedIds].some((id) => id.startsWith(rig.props!.overlay) && id.endsWith(suffix));
+              if (!hasAny) failures.push(`${sectorId}: ${eid} prop overlay '${rig.props.overlay}*${suffix}' unmounted`);
+            }
+          }
+        }
+
+        // Per-enemy wreck (`wreckOf: <enemyId>`)
+        if (eagerMapping.wrecks.has(eid)) {
+          const w = mapping.wrecks.get(eid);
+          if (!w || !mountedIds.has(w)) {
+            failures.push(`${sectorId}: ${eid} per-enemy wreckOf '${eagerMapping.wrecks.get(eid)}' unmounted`);
+          }
+        }
+
+        // Legacy husk (`huskKindForEnemyId(eid)`)
+        const huskKind = huskKindForEnemyId(eid);
+        if (huskKind !== 'none' && eagerMapping.aliases.has(huskKind)) {
+          if (!resolves(huskKind)) {
+            failures.push(`${sectorId}: ${eid} husk '${huskKind}' (target '${eagerMapping.aliases.get(huskKind)}') unmounted`);
+          }
+        }
+      }
+    }
+
+    expect(failures, failures.join('\n')).toEqual([]);
+  });
+
+  it('computeStagePackMap explicitly pulls packs for boss-summoned units and legacy husks', async () => {
+    const syntheticRegistry = {
+      enemies: CONTENT_REGISTRY.enemies,
+      bosses: {
+        boss_test_summoner: {
+          phases: [
+            {
+              spawnEvents: [],
+              summons: [{ enemyId: 'enemy_boss_drone' }],
+            },
+          ],
+          enragePhases: [
+            {
+              spawnEvents: [{ enemyId: 'enemy_supply_convoy_truck' }],
+              summons: [],
+            },
+          ],
+        },
+      },
+      sectors: {
+        sec_synthetic: {
+          bossId: 'boss_test_summoner',
+          segments: [],
+        },
+      },
+      classicSectors: {},
+    };
+    const { stagePacks } = await computeStagePackMap(syntheticRegistry);
+    // enemy_boss_drone lives in core-a; enemy_supply_convoy_truck + husk_convoy live in c-rail.
+    expect(stagePacks.sec_synthetic).toContain('core-a');
+    expect(stagePacks.sec_synthetic).toContain('c-rail');
   });
 });
