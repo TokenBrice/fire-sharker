@@ -31,6 +31,10 @@ const PLATE = { mat: 'crane_plate' } as const;
 const PLATE_HI = { mat: 'crane_plate', bias: 1 } as const;
 const PLATE_H = 4;
 const CAST = { mat: CASTER } as const;
+// f5: stepped inner bevels of the core well (crane_plate one / two tones down = #677284 / #414a5a) and its depth.
+const PLATE_STEP = { mat: 'crane_plate', bias: -1 } as const;
+const PLATE_FLOOR = { mat: 'crane_plate', bias: -2 } as const;
+const WELL_D = 4;
 
 type Mat = MatOpts;
 interface SlabOpts { readonly ts?: number | P2; readonly shift?: P2; readonly side?: Mat }
@@ -48,6 +52,19 @@ const sbox = (x0: number, y0: number, x1: number, y1: number, z0: number, z1: nu
   slab(rect(x0, y0, x1, y1), z0, z1, m, o);
 const disc = (cx: number, cy: number, r: number, z0: number, z1: number, m: Mat, o: SlabOpts = {}, n = 20): Mesh =>
   slab(ngon(cx, cy, r, r, n, Math.PI / n), z0, z1, m, o);
+
+/** f5: screen-space chamfered rectangle (octagon), clockwise from the north-west chamfer. */
+const oct = (x0: number, y0: number, x1: number, y1: number, c: number): P2[] =>
+  [[x0 + c, y0], [x1 - c, y0], [x1, y0 + c], [x1, y1 - c], [x1 - c, y1], [x0 + c, y1], [x0, y1 - c], [x0, y0 + c]];
+/** f5: a raised frame between two concentric polygons of equal vertex count (one convex quad per edge). */
+function ring(outer: readonly P2[], inner: readonly P2[], z0: number, z1: number, m: Mat, side: Mat): Mesh {
+  const out: Mesh = [];
+  for (let i = 0; i < outer.length; i++) {
+    const j = (i + 1) % outer.length;
+    out.push(...slab([outer[i]!, outer[j]!, inner[j]!, inner[i]!], z0, z1, m, { side }));
+  }
+  return out;
+}
 
 /** Model-space anchor for a screen point at height z. */
 export const at = (sx: number, sy: number, z: number): V3 => [sx, yo(sy, z), z];
@@ -246,12 +263,16 @@ export function hullMesh(): Mesh {
   m.push(...sbox(70, -64, 76, -46, Z, 48, OX, { ts: [0.7, 0.9] })); // radar mast
 
   // ── F. Armoured core housing (the raised bridge, the brightest mass) — the core sprite sits on its roof at (0,-16)
-  const house: P2[] = [[-24, -44], [24, -44], [30, -38], [30, 4], [24, 10], [-24, 10], [-30, 4], [-30, -38]];
-  m.push(...slab(house, Z, HOUSE_Z, PLATE, { ts: [0.9, 0.93], side: GM_DK }));
-  // 2 px near-white bevel along the housing roof's north and west edges
+  // f5: the roof is a recessed well, not a flat slab: a pale outer rim, one darker step down, then a dark floor
+  //     around the iris, so the rim throws a hard shadow into the well and the core reads sunk into its housing.
+  const house = oct(-30, -44, 30, 10, 6);
+  m.push(...slab(house, Z, HOUSE_Z - WELL_D, PLATE_FLOOR, { ts: [0.9, 0.93], side: GM_DK }));
+  m.push(...ring(house, oct(-25, -39, 25, 5, 5), HOUSE_Z - WELL_D, HOUSE_Z, PLATE, GM_DK));
+  m.push(...ring(oct(-25, -39, 25, 5, 5), oct(-21, -35, 21, 1, 4), HOUSE_Z - WELL_D, HOUSE_Z - WELL_D / 2, PLATE_STEP, GM_DK));
+  // 2 px near-white bevel along the rim's north and west edges
   m.push(...sbox(-23, -43, 23, -41, HOUSE_Z, HOUSE_Z + 0.5, PLATE_HI));
   m.push(...sbox(-29, -37, -27, 3, HOUSE_Z, HOUSE_Z + 0.5, PLATE_HI));
-  m.push(...disc(0, -16, 18, HOUSE_Z, HOUSE_Z + 1.2, GM_DK, {}, 16)); // armoured iris collar
+  m.push(...disc(0, -16, 17, HOUSE_Z - WELL_D, HOUSE_Z - WELL_D + 1.2, GM_DK, {}, 16)); // armoured iris collar on the well floor
 
   // ── G. A-frame boom pivot (left) with backreach and counterweight over the left rear
   m.push(...slab([[-98, -60], [-62, -60], [-62, -40], [-98, -40]], Z - 4, 40, OX, { ts: [0.75, 0.6] }));

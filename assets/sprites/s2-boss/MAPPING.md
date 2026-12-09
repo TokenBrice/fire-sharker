@@ -32,3 +32,11 @@ Sim sockets (read-only, `src/content/classic/bosses/c2Gantry.ts`): core (0,-16),
 
 The overlay hook (`BossVisualSpec.overlay`, layers `shadow | under | over | top`) is called by `drawBoss` in
 `src/render/renderer.ts` only when the spec provides it, which this spec does only behind `isV8ArtEnabled()`.
+
+## f5 (wave 4) fixes
+
+- `v8b_c2_hull`: the core housing roof is a recessed well again: pale `crane_plate` rim with its near-white north/west
+  bevel, one step down in `#677284`, a `#414a5a` floor, then the iris collar. The rim casts a hard shadow into the well.
+- `v8b_c2_wreck`: `charWreckCentre` (bossC2CraneFx.ts) burns out the centre slab: a soot field charred to near-black
+  with rust blotches, and a blown crater clear of the fallen boom, with peeled lit lips and embers.
+- Rig: the exposed-core light is 64 / 0.32 (was 150 / 0.6), so it no longer floods the well a flat warm grey.

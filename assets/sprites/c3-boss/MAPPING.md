@@ -63,3 +63,15 @@ These are drawn by `v8C3Overlay` in `src/render/bossVisualsClassic/c3Battleship.
 
   With the flag off the field is `false`, so legacy output is byte-identical.
 - **Hull shadow:** the rig sets `shadowDx/Dy = 10,12` and alpha 0.95. This is the darker water shadow to the lower-right.
+
+## f5 (wave 4) fixes
+
+- Deck: `ship_deck_warm` (mid `#d2a66e`, the f1 warships' ramp) instead of `naval_deck` `#eee6cc`. Plank seams are
+  dashes broken by butt joints, staggered from line to line, every 5 px.
+- `v8b_c3_dmg_1..3`: wide, mottled soot fields dragged aft. Tier-2/3 hits are real breaches: a dark interior lit on its
+  far rim, a broken beam and a bent frame, and thrown splinters. Tier-3 breaches glow from below.
+- Bridge: gunmetal wing platforms (no flat white band), a long port wing, and a starboard rangefinder tower off-centre.
+- Stage 3 sea: `bootStripe` paints a continuous red-oxide boot topping round the hull, and lifts the shadowed flare.
+  The oil slicks are a dark, ragged film (no teal or red outline). The wash fades in during the entry. The core light
+  is 104 / 0.42. The contact-sheet backdrop (`units/bossC3/sea.ts`) is now the real `classic_s3` water.
+- Wreck: the planking chars two steps.

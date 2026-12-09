@@ -13,8 +13,9 @@ export const yo = (sy: number, z: number): number => sy + z * O;
 export const at = (sx: number, sy: number, z: number): V3 => [sx, yo(sy, z), z];
 
 // Materials (ramp names in units.json).
-export const DECK = { mat: 'naval_deck', bias: 1 } as const; // pale holystoned planking
-export const DECK_DK = { mat: 'naval_deck' } as const;
+// f5: warm teak planking (the f1 warships' ship_deck_warm ramp, mid #d2a66e) instead of the blinding pale naval_deck.
+export const DECK = { mat: 'ship_deck_warm' } as const;
+export const DECK_DK = { mat: 'ship_deck_warm', bias: -1 } as const;
 export const GM = { mat: 'crane_gunmetal' } as const; // dark gunmetal superstructure
 export const GM_LT = { mat: 'crane_gunmetal', bias: 1 } as const;
 export const GM_DK = { mat: 'crane_gunmetal', bias: -1 } as const;

@@ -125,8 +125,9 @@ const V8_CORES: readonly BossCoreVisualSpec[] = [
     shutter: { leftSpriteId: 'boss_c3_shutter_left', rightSpriteId: 'boss_c3_shutter_right', pocketHalfWPx: 14, maxVisibleH2x: 48, retractFactor: 0.82 },
     // boiler-fire amber instead of the legacy cyan reactor (cyan would sit inside the pilot's aqua shot colour)
     coreLightRgb: [1.0, 0.62, 0.18],
-    coreLightRadius2x: 150,
-    coreLightIntensity: 0.6,
+    // f5: tighter and softer (was 150 / 0.6): the wide wash bleached the whole core casing near-white at near death
+    coreLightRadius2x: 104,
+    coreLightIntensity: 0.42,
   },
 ];
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [
@@ -204,7 +205,8 @@ export function v8C3Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const entryT = entering ? 1 - s.entryTicksLeft / ENTRY_TICKS : 1;
 
   // ── Water: wash while she steams, oil slicks and debris trailing aft by damage tier, a spreading slick once dead
-  if (!dead) emit(`v8b_c3_wash_${(tick >> 1) % V8_C3_WASH_FRAMES}`, 0, 0, 'under');
+  // f5: the wash builds up as she steams in (at full strength the lead wake lay over the Stage 3 beach before the hull showed)
+  if (!dead) emit(`v8b_c3_wash_${(tick >> 1) % V8_C3_WASH_FRAMES}`, 0, 0, 'under', entering ? 0.2 + 0.8 * entryT * entryT : 1);
   else if (age < 40) emit(`v8b_c3_wash_${(tick >> 2) % V8_C3_WASH_FRAMES}`, 0, 0, 'under', 1 - age / 40);
   if (tier >= 2 || dead) {
     // slicks and flotsam drift aft with the sea (1 px/tick) from the stern and fade out

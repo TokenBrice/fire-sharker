@@ -92,6 +92,7 @@ export function buildItems(): { items: BuildItem[]; dirSets: { base: string; cou
   const wreck = render(wreckMesh(), WRECK_SPEC);
   const burnt = paintDamage(wreck, 3, WRECK_SPEC.ax, WRECK_SPEC.ay);
   for (let i = 0; i < wreck.w * wreck.h; i++) if (burnt.rgba[i * 4 + 3]) wreck.rgba.set(burnt.rgba.subarray(i * 4, i * 4 + 4), i * 4);
+  FX.charWreckCentre(wreck, WRECK_SPEC.ax, WRECK_SPEC.ay); // f5: the centre slab burnt out and cratered
   cleanOrphans(wreck);
   push('v8b_c2_wreck', wreck, WRECK_SPEC.ax, WRECK_SPEC.ay, ['hulk'], { replaces: 'boss_c2_hulk_split' });
 
