@@ -838,7 +838,7 @@ export const BOSS_S4_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] 
   [50, 14],
 ];
 
-export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = {
+const BOSS_S4_LEGACY_VISUAL_SPEC: BossVisualSpec = { // k4: legacy data, wrapped below
   bossId: 'boss_s4_twin_leviathan',
   sectorId: 'sec_4_scorched_dune',
   layer: 'ground',
@@ -985,6 +985,12 @@ export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = {
     auraColor: V04_PRESENTATION.phaseAmber,
   },
 };
+
+// k4 (v0.8 wave 4): Core S4 twin-hull leviathan rig behind `?v8art=1` (src/render/bossVisualsCore/s4Leviathan.ts);
+// with the flag off every field falls through to the legacy data above.
+import { withV8CoreS4 } from './bossVisualsCore/s4Leviathan';
+export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = withV8CoreS4(BOSS_S4_LEGACY_VISUAL_SPEC);
+// end k4
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Sector 5 — Cryo-Carrier Vanguard (`boss_s5_cryo_carrier`, 240×160 2×, ground)
