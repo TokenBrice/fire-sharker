@@ -174,10 +174,10 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['sea', 'masonry', 'iron'],
     landmarkPack: 'assets/sprites/classic_s10-landmarks',
     hashes: [ // q4: re-pinned Classic S10 hashes (fewer bolts, inert corner bastions, chamfered diagonals, Keep Forecourt)
-      '31d4bbdcab8bdd148a4fc2b7e57c2e5e92aa39e0d5093c37d60ad2a6ab63de0e',
-      'c007110cf6858df7487ab6f1b491777595244c22c77337c4bf7b2e8cdc395bbf',
+      'd040052f58af029b479452551cf9da3a900cf7130cdff596c5a1a6fc033a1df7',
+      'aeff20e3a6365cefa2427c7c8ed37e68be52397cf310333d58456aab7fe7ffcd',
       '36f19bc53ebdde8d41f1f84de8f17267aad23d8deac01aef86cfefc42d30ace0',
-      'cf33ffaf090ec8281967edad2462cf73200a242098bff26221f4f2bbf289c787',
+      'c6497bb40c9cce9c079cfd878c4228100a0c6bde6057a625c387eacdd24af692',
       'd8027f144be7aae665a5b91046bbfe2d5acdf33134ee1b7831bbf2569cddb3eb',
     ], // end q4
     landmarks: { min: 10, max: 14, types: 6 },
