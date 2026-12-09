@@ -10,7 +10,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 import { makeChainBlastPoints } from './shared';
 
 // Stage 5 — Faceted Diamond-Prow Stealth Hover-Fortress (`boss_c5_hover_tank`, 122×134 logical / 244×268 2×)
@@ -27,111 +26,6 @@ import { makeChainBlastPoints } from './shared';
 // plus a render-only overlay (detached soft ground shadow with hover bob, dust ring blown out from the skirt, spinning
 // fan blades, secondary mounts, exhaust, lamps, fires by damage tier, a stalled burning fan, the cushion bleeding out
 // at tier 3, and a wreck that drops to the ground and breaks, drawn whole through the hulk pass). Sim offsets unchanged.
-
-const LEGACY_ANIMATED: readonly BossAnimatedLayerSpec[] = [
-  // Cobalt-cyan undercarriage hover-jet plumes beneath the engine bays
-  {
-    frames: ['boss_c5_thruster_0', 'boss_c5_thruster_1'],
-    offsetX: -38,
-    offsetY: 50,
-    mirrorX: false,
-    tickShift: 1,
-    placement: 'under_hull',
-  },
-  {
-    frames: ['boss_c5_thruster_0', 'boss_c5_thruster_1'],
-    offsetX: 38,
-    offsetY: 50,
-    mirrorX: true,
-    tickShift: 1,
-    placement: 'under_hull',
-  },
-  // Spinning twin intake turbines inside the recessed flank engine bays (revealed as the shields slide out)
-  {
-    frames: ['boss_c5_turbine_thruster_0', 'boss_c5_turbine_thruster_1', 'boss_c5_turbine_thruster_2'],
-    offsetX: -38,
-    offsetY: 3,
-    mirrorX: false,
-    tickShift: 1,
-    placement: 'over_hull',
-  },
-  {
-    frames: ['boss_c5_turbine_thruster_0', 'boss_c5_turbine_thruster_1', 'boss_c5_turbine_thruster_2'],
-    offsetX: 38,
-    offsetY: 3,
-    mirrorX: true,
-    tickShift: 1,
-    placement: 'over_hull',
-  },
-];
-
-const LEGACY_SCARS: readonly BossScarLayerSpec[] = [
-  {
-    tierSprites: ['boss_c5_hull_scar_1', 'boss_c5_hull_scar_2', 'boss_c5_hull_scar_3'],
-    offsetX: -22,
-    offsetY: 2,
-    mirrorX: false,
-  },
-  {
-    tierSprites: ['boss_c5_hull_scar_1', 'boss_c5_hull_scar_2', 'boss_c5_hull_scar_3'],
-    offsetX: 22,
-    offsetY: 2,
-    mirrorX: true,
-  },
-];
-
-const LEGACY_CORES: readonly BossCoreVisualSpec[] = [
-  {
-    corePartId: 'boss_c5_hover_tank_core',
-    armorGroup: 0,
-    offsetX: 0,
-    offsetY: 2,
-    lockedSpriteId: 'boss_c5_core_locked',
-    baySpriteId: 'boss_c5_core_bay',
-    exposedSpriteId: 'boss_c5_core_exposed',
-    shutter: {
-      leftSpriteId: 'boss_c5_shutter_left',
-      rightSpriteId: 'boss_c5_shutter_right',
-      pocketHalfWPx: 14,
-      maxVisibleH2x: 52,
-      retractFactor: 0.8,
-    },
-    coreLightRgb: [0.3, 0.74, 1.0],
-    coreLightRadius2x: 124,
-    coreLightIntensity: 0.48,
-    emitsTelegraph: true,
-  },
-];
-
-const LEGACY_PARTS: readonly BossPartVisualSpec[] = [
-  {
-    partId: 'boss_c5_hover_tank_pod_l',
-    armorGroup: 0,
-    offsetX: -34,
-    offsetY: 4,
-    liveSpriteId: 'boss_c5_pod_l',
-    wreckedSpriteId: 'boss_c5_turret_wreck',
-    aimsAtPlayer: false,
-  },
-  {
-    partId: 'boss_c5_hover_tank_pod_r',
-    armorGroup: 0,
-    offsetX: 34,
-    offsetY: 4,
-    liveSpriteId: 'boss_c5_pod_r',
-    wreckedSpriteId: 'boss_c5_turret_wreck_1',
-    aimsAtPlayer: false,
-  },
-];
-
-const LEGACY_SHADOWS: readonly BossShadowPartSpec[] = [
-  { spriteId: 'boss_c5_hull', offsetX: 0, offsetY: 0, alphaScale: 0.88 },
-  // Live part-bound shadows track each wing-shield as it glides and vanish when the pod is destroyed
-  { spriteId: 'boss_c5_pod_l', offsetX: -34, offsetY: 4, alphaScale: 0.8, partId: 'boss_c5_hover_tank_pod_l' },
-  { spriteId: 'boss_c5_pod_r', offsetX: 34, offsetY: 4, alphaScale: 0.8, partId: 'boss_c5_hover_tank_pod_r' },
-];
-
-const LEGACY_BLASTS = makeChainBlastPoints(54, 50);
 
 /** v0.8 pack sprite ids (assets/sprites/c5-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -169,17 +63,43 @@ const V8_SCARS: readonly BossScarLayerSpec[] = [
 ];
 const V8_CORES: readonly BossCoreVisualSpec[] = [
   {
-    ...LEGACY_CORES[0]!,
+    corePartId: 'boss_c5_hover_tank_core',
+    armorGroup: 0,
+    offsetX: 0,
+    offsetY: 2,
+    lockedSpriteId: 'boss_c5_core_locked',
+    baySpriteId: 'boss_c5_core_bay',
+    exposedSpriteId: 'boss_c5_core_exposed',
     shutter: { leftSpriteId: 'boss_c5_shutter_left', rightSpriteId: 'boss_c5_shutter_right', pocketHalfWPx: 10, maxVisibleH2x: 40, retractFactor: 0.9 },
     // reactor amber instead of the legacy cyan (cyan would sit inside the pilot's aqua shot colour)
     coreLightRgb: [1.0, 0.62, 0.18],
     coreLightRadius2x: 84,
     coreLightIntensity: 0.38,
+    emitsTelegraph: true,
   },
 ];
-// The shield pods carry aimed 5-way fan launchers: with the art on they traverse toward the player through their
+// The shield pods carry aimed 5-way fan launchers: they traverse toward the player through their
 // 9-direction frames (the renderer adds the firing recoil). Offsets are the sim's.
-const V8_PARTS: readonly BossPartVisualSpec[] = LEGACY_PARTS.map((p) => ({ ...p, aimsAtPlayer: true }));
+const V8_PARTS: readonly BossPartVisualSpec[] = [
+  {
+    partId: 'boss_c5_hover_tank_pod_l',
+    armorGroup: 0,
+    offsetX: -34,
+    offsetY: 4,
+    liveSpriteId: 'boss_c5_pod_l',
+    wreckedSpriteId: 'boss_c5_turret_wreck',
+    aimsAtPlayer: true,
+  },
+  {
+    partId: 'boss_c5_hover_tank_pod_r',
+    armorGroup: 0,
+    offsetX: 34,
+    offsetY: 4,
+    liveSpriteId: 'boss_c5_pod_r',
+    wreckedSpriteId: 'boss_c5_turret_wreck_1',
+    aimsAtPlayer: true,
+  },
+];
 /** The hover shadow is an overlay (detached, soft, bobbing); no hull-bound shadow pieces. */
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [];
 const V8_BLASTS = makeChainBlastPoints(78, 70);
@@ -385,21 +305,11 @@ export const BOSS_C5_VISUAL_SPEC: BossVisualSpec = {
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_c5_hulk_split',
-  get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-    return isV8ArtEnabled() ? V8_ANIMATED : LEGACY_ANIMATED;
-  },
-  get scarLayers(): readonly BossScarLayerSpec[] {
-    return isV8ArtEnabled() ? V8_SCARS : LEGACY_SCARS;
-  },
-  get cores(): readonly BossCoreVisualSpec[] {
-    return isV8ArtEnabled() ? V8_CORES : LEGACY_CORES;
-  },
-  get parts(): readonly BossPartVisualSpec[] {
-    return isV8ArtEnabled() ? V8_PARTS : LEGACY_PARTS;
-  },
-  get shadowParts(): readonly BossShadowPartSpec[] {
-    return isV8ArtEnabled() ? V8_SHADOWS : LEGACY_SHADOWS;
-  },
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: V8_CORES,
+  parts: V8_PARTS,
+  shadowParts: V8_SHADOWS,
   trackRuts: [],
   arcSocketOffsets: [
     [-34, 4],
@@ -408,13 +318,7 @@ export const BOSS_C5_VISUAL_SPEC: BossVisualSpec = {
     [-38, -18],
     [38, -18],
   ],
-  get chainBlastPoints(): readonly (readonly [number, number])[] {
-    return isV8ArtEnabled() ? V8_BLASTS : LEGACY_BLASTS;
-  },
-  get overlay(): BossVisualSpec['overlay'] {
-    return isV8ArtEnabled() ? v8C5Overlay : undefined;
-  },
-  get hulkWhole(): boolean {
-    return isV8ArtEnabled();
-  },
+  chainBlastPoints: V8_BLASTS,
+  overlay: v8C5Overlay,
+  hulkWhole: true,
 };

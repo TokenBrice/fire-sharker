@@ -11,7 +11,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 import { makeChainBlastPoints } from './shared';
 
 // Stage 9 — Glacier Ice-Hovercraft Squadron (`boss_c9_hovercraft_trio`, `$58` ×3, `boss_s9.png`):
@@ -30,62 +29,6 @@ import { makeChainBlastPoints } from './shared';
 // Sim offsets, hit areas, phases and destruction order are unchanged.
 const ESCORT_L = 'boss_c9_hovercraft_trio_escort_l';
 const ESCORT_R = 'boss_c9_hovercraft_trio_escort_r';
-const WAKE_FRAMES = ['boss_c9_wake_0', 'boss_c9_wake_1'] as const;
-
-const LEGACY_ANIMATED: readonly BossAnimatedLayerSpec[] = [
-  // Command hovercraft snow-spray cushion wake hugging both flanks of the oval skirt
-  { frames: WAKE_FRAMES, offsetX: -39, offsetY: 0, mirrorX: false, tickShift: 2, placement: 'under_hull' },
-  { frames: WAKE_FRAMES, offsetX: 39, offsetY: 0, mirrorX: true, tickShift: 2, placement: 'under_hull' },
-  // Escort hovercraft wakes ride their live gliding part & vanish when that escort is shot down
-  { frames: WAKE_FRAMES, offsetX: -31, offsetY: 0, mirrorX: false, tickShift: 2, placement: 'under_hull', partId: ESCORT_L },
-  { frames: WAKE_FRAMES, offsetX: 31, offsetY: 0, mirrorX: true, tickShift: 2, placement: 'under_hull', partId: ESCORT_L },
-  { frames: WAKE_FRAMES, offsetX: -31, offsetY: 0, mirrorX: false, tickShift: 2, placement: 'under_hull', partId: ESCORT_R },
-  { frames: WAKE_FRAMES, offsetX: 31, offsetY: 0, mirrorX: true, tickShift: 2, placement: 'under_hull', partId: ESCORT_R },
-];
-
-const LEGACY_SCARS: readonly BossScarLayerSpec[] = [
-  {
-    tierSprites: ['boss_c9_hull_scar_1', 'boss_c9_hull_scar_2', 'boss_c9_hull_scar_3'],
-    offsetX: -18,
-    offsetY: 2,
-    mirrorX: false,
-  },
-  {
-    tierSprites: ['boss_c9_hull_scar_1', 'boss_c9_hull_scar_2', 'boss_c9_hull_scar_3'],
-    offsetX: 18,
-    offsetY: 2,
-    mirrorX: true,
-  },
-];
-
-const LEGACY_CORES: readonly BossCoreVisualSpec[] = [
-  {
-    corePartId: 'boss_c9_hovercraft_trio_core',
-    armorGroup: 0,
-    offsetX: 0,
-    offsetY: 6,
-    lockedSpriteId: 'boss_c9_core_locked',
-    baySpriteId: 'boss_c9_core_bay',
-    exposedSpriteId: 'boss_c9_core_exposed',
-    shutter: {
-      leftSpriteId: 'boss_c9_shutter_left',
-      rightSpriteId: 'boss_c9_shutter_right',
-      pocketHalfWPx: 12,
-      maxVisibleH2x: 48,
-      retractFactor: 0.78,
-    },
-    coreLightRgb: [1.0, 0.68, 0.2],
-    coreLightRadius2x: 118,
-    coreLightIntensity: 0.46,
-    emitsTelegraph: true,
-  },
-];
-
-const LEGACY_SHADOWS: readonly BossShadowPartSpec[] = [
-  { spriteId: 'boss_c9_hull', offsetX: 0, offsetY: 0, alphaScale: 0.88 },
-  { spriteId: 'boss_c9_escort_l', offsetX: -72, offsetY: 14, alphaScale: 0.84, partId: ESCORT_L },
-  { spriteId: 'boss_c9_escort_r', offsetX: 72, offsetY: 14, alphaScale: 0.84, partId: ESCORT_R },
-];
 
 /** v0.8 pack sprite ids (assets/sprites/c9-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -149,11 +92,18 @@ const V8_SCARS: readonly BossScarLayerSpec[] = [
 ];
 const V8_CORES: readonly BossCoreVisualSpec[] = [
   {
-    ...LEGACY_CORES[0]!,
+    corePartId: 'boss_c9_hovercraft_trio_core',
+    armorGroup: 0,
+    offsetX: 0,
+    offsetY: 6,
+    lockedSpriteId: 'boss_c9_core_locked',
+    baySpriteId: 'boss_c9_core_bay',
+    exposedSpriteId: 'boss_c9_core_exposed',
     shutter: { leftSpriteId: 'boss_c9_shutter_left', rightSpriteId: 'boss_c9_shutter_right', pocketHalfWPx: 14, maxVisibleH2x: 52, retractFactor: 0.82 },
     coreLightRgb: [1.0, 0.62, 0.18],
     coreLightRadius2x: 130,
     coreLightIntensity: 0.56,
+    emitsTelegraph: true,
   },
 ];
 // Shadows are the overlay's (detached, bobbing, part-tracking); the renderer's silhouette shadows are not used.
@@ -481,15 +431,9 @@ export const BOSS_C9_VISUAL_SPEC: BossVisualSpec = {
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_c9_hulk_split',
-  get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-    return isV8ArtEnabled() ? V8_ANIMATED : LEGACY_ANIMATED;
-  },
-  get scarLayers(): readonly BossScarLayerSpec[] {
-    return isV8ArtEnabled() ? V8_SCARS : LEGACY_SCARS;
-  },
-  get cores(): readonly BossCoreVisualSpec[] {
-    return isV8ArtEnabled() ? V8_CORES : LEGACY_CORES;
-  },
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: V8_CORES,
   parts: [
     {
       partId: ESCORT_L,
@@ -530,9 +474,7 @@ export const BOSS_C9_VISUAL_SPEC: BossVisualSpec = {
       aimsAtPlayer: true,
     },
   ],
-  get shadowParts(): readonly BossShadowPartSpec[] {
-    return isV8ArtEnabled() ? V8_SHADOWS : LEGACY_SHADOWS;
-  },
+  shadowParts: V8_SHADOWS,
   trackRuts: [],
   arcSocketOffsets: [
     [-72, 14],
@@ -541,10 +483,6 @@ export const BOSS_C9_VISUAL_SPEC: BossVisualSpec = {
     [22, -30],
   ],
   chainBlastPoints: makeChainBlastPoints(40, 52),
-  get overlay(): BossVisualSpec['overlay'] {
-    return isV8ArtEnabled() ? v8C9Overlay : undefined;
-  },
-  get hulkWhole(): boolean {
-    return isV8ArtEnabled();
-  },
+  overlay: v8C9Overlay,
+  hulkWhole: true,
 };

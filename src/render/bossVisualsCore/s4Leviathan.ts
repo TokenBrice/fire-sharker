@@ -24,7 +24,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 import { makeChainBlastPoints } from '../bossVisualsClassic/shared';
 
 /** v0.8 pack sprite ids are outside the legacy `SpriteId` union. */
@@ -290,41 +289,19 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 /** Id with no atlas entry: with the art on the overlay draws the hulls, so the renderer's single hull pass is skipped. */
 export const V8_S4_NO_HULL = sid('v8b_s4_hull_none');
 
-/** k4: legacy Core S4 spec with the flag off (every field falls through), the twin-hull leviathan rig with `?v8art=1`. */
-export function withV8CoreS4(legacy: BossVisualSpec): BossVisualSpec {
-  const cores = v8Cores(legacy.cores);
-  const parts = v8Parts(legacy.parts);
+/** v0.8 twin-hull leviathan rig spec builder. */
+export function withV8CoreS4(base: BossVisualSpec): BossVisualSpec {
   return {
-    ...legacy,
-    get hullSpriteId(): SpriteId {
-      return isV8ArtEnabled() ? V8_S4_NO_HULL : legacy.hullSpriteId;
-    },
-    get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-      return isV8ArtEnabled() ? V8_ANIMATED : legacy.animatedLayers;
-    },
-    get scarLayers(): readonly BossScarLayerSpec[] {
-      return isV8ArtEnabled() ? V8_SCARS : legacy.scarLayers;
-    },
-    get cores(): readonly BossCoreVisualSpec[] {
-      return isV8ArtEnabled() ? cores : legacy.cores;
-    },
-    get parts(): readonly BossPartVisualSpec[] {
-      return isV8ArtEnabled() ? parts : legacy.parts;
-    },
-    get shadowParts(): readonly BossShadowPartSpec[] {
-      return isV8ArtEnabled() ? V8_SHADOWS : legacy.shadowParts;
-    },
-    get trackRuts(): readonly BossTrackRutSpec[] {
-      return isV8ArtEnabled() ? V8_RUTS : legacy.trackRuts;
-    },
-    get chainBlastPoints(): readonly (readonly [number, number])[] {
-      return isV8ArtEnabled() ? V8_BLASTS : legacy.chainBlastPoints;
-    },
-    get overlay(): BossVisualSpec['overlay'] {
-      return isV8ArtEnabled() ? v8S4Overlay : legacy.overlay;
-    },
-    get hulkWhole(): boolean | undefined {
-      return isV8ArtEnabled() ? true : legacy.hulkWhole;
-    },
+    ...base,
+    hullSpriteId: V8_S4_NO_HULL,
+    animatedLayers: V8_ANIMATED,
+    scarLayers: V8_SCARS,
+    cores: v8Cores(base.cores),
+    parts: v8Parts(base.parts),
+    shadowParts: V8_SHADOWS,
+    trackRuts: V8_RUTS,
+    chainBlastPoints: V8_BLASTS,
+    overlay: v8S4Overlay,
+    hulkWhole: true,
   };
 }

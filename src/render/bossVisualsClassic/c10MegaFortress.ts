@@ -10,7 +10,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 import { makeChainBlastPoints } from './shared';
 
 // Stage 10 Final Boss — Towering Gothic-Industrial Citadel Mega-Fortress (`boss_c10_mega_fortress`, 162×192 logical / 324×384 2×)
@@ -24,109 +23,6 @@ import { makeChainBlastPoints } from './shared';
 // adds the searchlights (they find the player during the entrance), gallery shutters grinding open, furnace glow,
 // stack smoke, alarm beacons, and falling masonry and fires by damage tier; the wreck is drawn whole. Sim offsets are
 // unchanged.
-
-const LEGACY_ANIMATED: readonly BossAnimatedLayerSpec[] = [
-  {
-    frames: ['boss_c10_thruster_0', 'boss_c10_thruster_1'],
-    offsetX: 0,
-    offsetY: 0,
-    mirrorX: false,
-    tickShift: 2,
-    placement: 'over_hull',
-    partId: 'boss_c10_mega_fortress_quad',
-  },
-];
-
-const LEGACY_SCARS: readonly BossScarLayerSpec[] = [
-  {
-    tierSprites: ['boss_c10_hull_scar_1', 'boss_c10_hull_scar_2', 'boss_c10_hull_scar_3'],
-    offsetX: -38,
-    offsetY: -4,
-    mirrorX: false,
-  },
-  {
-    tierSprites: ['boss_c10_hull_scar_1', 'boss_c10_hull_scar_2', 'boss_c10_hull_scar_3'],
-    offsetX: 38,
-    offsetY: 10,
-    mirrorX: true,
-  },
-];
-
-const LEGACY_CORES: readonly BossCoreVisualSpec[] = [
-  {
-    corePartId: 'boss_c10_mega_fortress_core',
-    armorGroup: 0,
-    offsetX: 0,
-    offsetY: 36,
-    lockedSpriteId: 'boss_c10_core_locked',
-    baySpriteId: 'boss_c10_core_bay',
-    exposedSpriteId: 'boss_c10_core_exposed',
-    shutter: {
-      leftSpriteId: 'boss_c10_shutter_left',
-      rightSpriteId: 'boss_c10_shutter_right',
-      pocketHalfWPx: 13,
-      maxVisibleH2x: 48,
-      retractFactor: 0.78,
-    },
-    coreLightRgb: [0.36, 0.96, 0.48],
-    coreLightRadius2x: 160,
-    coreLightIntensity: 0.5,
-    emitsTelegraph: true,
-  },
-];
-
-const LEGACY_PARTS: readonly BossPartVisualSpec[] = [
-  {
-    partId: 'boss_c10_mega_fortress_quad',
-    armorGroup: 1,
-    offsetX: 0,
-    offsetY: -36,
-    liveSpriteId: 'boss_c10_quad',
-    wreckedSpriteId: 'boss_c10_turret_wreck',
-    aimsAtPlayer: false,
-    spinRadPerTick: 0.045,
-  },
-  {
-    partId: 'boss_c10_mega_fortress_fl',
-    armorGroup: 0,
-    offsetX: -58,
-    offsetY: 62,
-    liveSpriteId: 'boss_c10_bastion_f',
-    wreckedSpriteId: 'boss_c10_turret_wreck',
-    aimsAtPlayer: true,
-  },
-  {
-    partId: 'boss_c10_mega_fortress_fr',
-    armorGroup: 0,
-    offsetX: 58,
-    offsetY: 62,
-    liveSpriteId: 'boss_c10_bastion_f',
-    wreckedSpriteId: 'boss_c10_turret_wreck_1',
-    aimsAtPlayer: true,
-  },
-  {
-    partId: 'boss_c10_mega_fortress_rl',
-    armorGroup: 0,
-    offsetX: -58,
-    offsetY: -54,
-    liveSpriteId: 'boss_c10_bastion_r',
-    wreckedSpriteId: 'boss_c10_turret_wreck_1',
-    aimsAtPlayer: true,
-  },
-  {
-    partId: 'boss_c10_mega_fortress_rr',
-    armorGroup: 0,
-    offsetX: 58,
-    offsetY: -54,
-    liveSpriteId: 'boss_c10_bastion_r',
-    wreckedSpriteId: 'boss_c10_turret_wreck',
-    aimsAtPlayer: true,
-  },
-];
-
-const LEGACY_SHADOWS: readonly BossShadowPartSpec[] = [{ spriteId: 'boss_c10_hull', offsetX: 0, offsetY: 0, alphaScale: 0.9 }];
-
-const LEGACY_BLASTS = makeChainBlastPoints(74, 88);
 
 /** v0.8 pack sprite ids (assets/sprites/c10-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -170,20 +66,69 @@ const V8_SCARS: readonly BossScarLayerSpec[] = [
 ];
 const V8_CORES: readonly BossCoreVisualSpec[] = [
   {
-    ...LEGACY_CORES[0]!,
+    corePartId: 'boss_c10_mega_fortress_core',
+    armorGroup: 0,
+    offsetX: 0,
+    offsetY: 36,
+    lockedSpriteId: 'boss_c10_core_locked',
+    baySpriteId: 'boss_c10_core_bay',
+    exposedSpriteId: 'boss_c10_core_exposed',
     // blast leaves 20 px wide meeting over the 31 px furnace pit; furnace amber light (never green or aqua)
     shutter: { leftSpriteId: 'boss_c10_shutter_left', rightSpriteId: 'boss_c10_shutter_right', pocketHalfWPx: 20, maxVisibleH2x: 72, retractFactor: 0.82 },
     coreLightRgb: [1.0, 0.56, 0.16],
     coreLightRadius2x: 170,
     coreLightIntensity: 0.62,
+    emitsTelegraph: true,
   },
 ];
-const V8_PARTS: readonly BossPartVisualSpec[] = LEGACY_PARTS.map((p) =>
-  p.partId === 'boss_c10_mega_fortress_quad'
-    ? // the colossal siege cannon traverses through its 16 direction frames instead of spinning
-      { partId: p.partId, armorGroup: p.armorGroup, offsetX: p.offsetX, offsetY: p.offsetY, liveSpriteId: p.liveSpriteId, wreckedSpriteId: sid('v8b_c10_main_wreck'), aimsAtPlayer: true }
-    : p,
-);
+const V8_PARTS: readonly BossPartVisualSpec[] = [
+  // the colossal siege cannon traverses through its 16 direction frames instead of spinning
+  {
+    partId: 'boss_c10_mega_fortress_quad',
+    armorGroup: 1,
+    offsetX: 0,
+    offsetY: -36,
+    liveSpriteId: 'boss_c10_quad',
+    wreckedSpriteId: sid('v8b_c10_main_wreck'),
+    aimsAtPlayer: true,
+  },
+  {
+    partId: 'boss_c10_mega_fortress_fl',
+    armorGroup: 0,
+    offsetX: -58,
+    offsetY: 62,
+    liveSpriteId: 'boss_c10_bastion_f',
+    wreckedSpriteId: 'boss_c10_turret_wreck',
+    aimsAtPlayer: true,
+  },
+  {
+    partId: 'boss_c10_mega_fortress_fr',
+    armorGroup: 0,
+    offsetX: 58,
+    offsetY: 62,
+    liveSpriteId: 'boss_c10_bastion_f',
+    wreckedSpriteId: 'boss_c10_turret_wreck_1',
+    aimsAtPlayer: true,
+  },
+  {
+    partId: 'boss_c10_mega_fortress_rl',
+    armorGroup: 0,
+    offsetX: -58,
+    offsetY: -54,
+    liveSpriteId: 'boss_c10_bastion_r',
+    wreckedSpriteId: 'boss_c10_turret_wreck_1',
+    aimsAtPlayer: true,
+  },
+  {
+    partId: 'boss_c10_mega_fortress_rr',
+    armorGroup: 0,
+    offsetX: 58,
+    offsetY: -54,
+    liveSpriteId: 'boss_c10_bastion_r',
+    wreckedSpriteId: 'boss_c10_turret_wreck',
+    aimsAtPlayer: true,
+  },
+];
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [
   { spriteId: 'boss_c10_hull', offsetX: 0, offsetY: 0, alphaScale: 0.95, shadowDx: V8_C10_HULL_SHADOW[0], shadowDy: V8_C10_HULL_SHADOW[1] },
   { spriteId: sid('v8b_c10_shadow_tall'), offsetX: 0, offsetY: 0, alphaScale: 0.7, shadowDx: V8_C10_TALL_SHADOW[0], shadowDy: V8_C10_TALL_SHADOW[1] },
@@ -420,21 +365,11 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_c10_hulk_split',
-  get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-    return isV8ArtEnabled() ? V8_ANIMATED : LEGACY_ANIMATED;
-  },
-  get scarLayers(): readonly BossScarLayerSpec[] {
-    return isV8ArtEnabled() ? V8_SCARS : LEGACY_SCARS;
-  },
-  get cores(): readonly BossCoreVisualSpec[] {
-    return isV8ArtEnabled() ? V8_CORES : LEGACY_CORES;
-  },
-  get parts(): readonly BossPartVisualSpec[] {
-    return isV8ArtEnabled() ? V8_PARTS : LEGACY_PARTS;
-  },
-  get shadowParts(): readonly BossShadowPartSpec[] {
-    return isV8ArtEnabled() ? V8_SHADOWS : LEGACY_SHADOWS;
-  },
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: V8_CORES,
+  parts: V8_PARTS,
+  shadowParts: V8_SHADOWS,
   trackRuts: [],
   arcSocketOffsets: [
     [0, -36],
@@ -444,13 +379,7 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
     [-58, -54],
     [58, -54],
   ],
-  get chainBlastPoints(): readonly (readonly [number, number])[] {
-    return isV8ArtEnabled() ? V8_BLASTS : LEGACY_BLASTS;
-  },
-  get overlay(): BossVisualSpec['overlay'] {
-    return isV8ArtEnabled() ? v8C10Overlay : undefined;
-  },
-  get hulkWhole(): boolean {
-    return isV8ArtEnabled();
-  },
+  chainBlastPoints: V8_BLASTS,
+  overlay: v8C10Overlay,
+  hulkWhole: true,
 };

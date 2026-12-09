@@ -25,7 +25,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 import { makeChainBlastPoints } from '../bossVisualsClassic/shared';
 
 /** v0.8 pack sprite ids (assets/sprites/core-s3-boss) are outside the legacy `SpriteId` union. */
@@ -283,34 +282,21 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
   target = [];
 }
 
-// ── Install: legacy data with the flag off (byte-identical), foundry war-engine data with `?v8art=1` ────────────────
+// ── Install: v0.8 foundry war-engine data ──────────────────────────────────────────────────────────────────────────
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 
-/** Turn `spec`'s art fields into flag-gated getters (idempotent). The legacy values are captured unchanged. */
+/** Install the v0.8 foundry war-engine art fields onto `spec` (idempotent). */
 export function installCoreS3V8Art(spec: BossVisualSpec): void {
   const s = spec as Mutable<BossVisualSpec> & { __k3?: true };
   if (s.__k3) return;
-  const legacy = {
-    animatedLayers: spec.animatedLayers,
-    scarLayers: spec.scarLayers,
-    cores: spec.cores,
-    shadowParts: spec.shadowParts,
-    chainBlastPoints: spec.chainBlastPoints,
-  };
-  const v8 = {
-    animatedLayers: V8_ANIMATED,
-    scarLayers: V8_SCARS,
-    cores: v8Cores(spec.cores),
-    shadowParts: V8_SHADOWS,
-    chainBlastPoints: V8_BLASTS,
-  };
-  for (const key of Object.keys(legacy) as (keyof typeof legacy)[]) {
-    Object.defineProperty(s, key, { enumerable: true, configurable: true, get: () => (isV8ArtEnabled() ? v8[key] : legacy[key]) });
-  }
-  const hidden = (key: string, get: () => unknown) => Object.defineProperty(s, key, { enumerable: false, configurable: true, get });
-  hidden('overlay', () => (isV8ArtEnabled() ? v8CoreS3Overlay : undefined));
-  hidden('hulkWhole', () => (isV8ArtEnabled() ? true : undefined));
-  hidden('overlayDrawsShutteredParts', () => (isV8ArtEnabled() ? true : undefined));
-  hidden('__k3', () => true);
+  s.animatedLayers = V8_ANIMATED;
+  s.scarLayers = V8_SCARS;
+  s.cores = v8Cores(spec.cores);
+  s.shadowParts = V8_SHADOWS;
+  s.chainBlastPoints = V8_BLASTS;
+  s.overlay = v8CoreS3Overlay;
+  s.hulkWhole = true;
+  s.overlayDrawsShutteredParts = true;
+  Object.defineProperty(s, '__k3', { enumerable: false, configurable: true, value: true });
 }

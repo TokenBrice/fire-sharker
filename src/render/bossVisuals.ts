@@ -291,45 +291,15 @@ export interface BossVisualSpec {
 // Sector 1 — Siege-Tank Colossus (`boss_s1_colossus`)
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BOSS_S1_TREAD_FRAMES: readonly SpriteId[] = [
-  'boss_s1_treads_0',
-  'boss_s1_treads_1',
-  'boss_s1_treads_2',
-  'boss_s1_treads_3',
-];
+import { withCoreS1V8 } from './bossVisualsCore/s1Colossus';
+import { withCoreS2V8 } from './bossVisualsCore/coreS2Fortress';
+import { installCoreS3V8Art } from './bossVisualsCore/s3FoundryEngine';
+import { withV8CoreS4 } from './bossVisualsCore/s4Leviathan';
+import { withV8CoreS5 } from './bossVisualsCore/s5CryoCarrier';
+import { k6InstallV8 as k6InstallS6V8 } from './bossVisualsCore/s6Otakebi';
 
-const BOSS_S1_SCAR_TIERS: readonly [SpriteId, SpriteId, SpriteId] = [
-  'boss_s1_hull_scar_1',
-  'boss_s1_hull_scar_2',
-  'boss_s1_hull_scar_3',
-];
-
-export const BOSS_S1_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
-  [-34, -8],
-  [-30, 12],
-  [-24, -16],
-  [-20, 14],
-  [-14, -4],
-  [-10, 16],
-  [-4, -14],
-  [2, 8],
-  [8, -12],
-  [14, 14],
-  [19, -4],
-  [24, 15],
-  [29, -15],
-  [34, 6],
-];
-
-/**
- * Sector 1 Siege-Tank Colossus visual specification.
- *
- * Uses tight-cropped single-side treads (`34×144` 2× → placed at `±49.5, 0` with right mirrored)
- * and tight-cropped half-hull battle scars (`82×136` 2× → placed at `±20.5, +1` with right mirrored)
- * for 100% pixel-identical S1 appearance while fitting Sector 1 Pack cleanly inside `1024×512`.
- */
-// k1: legacy S1 data, wrapped below with the flag-gated v0.8 rig (renamed from BOSS_S1_VISUAL_SPEC)
-const BOSS_S1_LEGACY_VISUAL_SPEC: BossVisualSpec = {
+/** Sector 1 Siege-Tank Colossus visual specification (v0.8 land-battleship rig). */
+export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = withCoreS1V8({
   bossId: 'boss_s1_colossus',
   sectorId: 'sec_1_emerald_foothills',
   layer: 'ground',
@@ -337,38 +307,8 @@ const BOSS_S1_LEGACY_VISUAL_SPEC: BossVisualSpec = {
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_s1_hulk_split',
-  animatedLayers: [
-    {
-      frames: BOSS_S1_TREAD_FRAMES,
-      offsetX: -49.5,
-      offsetY: 0,
-      mirrorX: false,
-      tickShift: 2,
-      placement: 'under_hull',
-    },
-    {
-      frames: BOSS_S1_TREAD_FRAMES,
-      offsetX: 49.5,
-      offsetY: 0,
-      mirrorX: true,
-      tickShift: 2,
-      placement: 'under_hull',
-    },
-  ],
-  scarLayers: [
-    {
-      tierSprites: BOSS_S1_SCAR_TIERS,
-      offsetX: -20.5,
-      offsetY: 1,
-      mirrorX: false,
-    },
-    {
-      tierSprites: BOSS_S1_SCAR_TIERS,
-      offsetX: 20.5,
-      offsetY: 1,
-      mirrorX: true,
-    },
-  ],
+  animatedLayers: [],
+  scarLayers: [],
   cores: [
     {
       corePartId: 'boss_s1_colossus_core',
@@ -429,81 +369,26 @@ const BOSS_S1_LEGACY_VISUAL_SPEC: BossVisualSpec = {
       aimsAtPlayer: true,
     },
   ],
-  shadowParts: [
-    {
-      spriteId: 'boss_s1_hull',
-      offsetX: 0,
-      offsetY: 0,
-      alphaScale: 0.9,
-    },
-  ],
-  trackRuts: [
-    { offsetX: -48, startOffsetY: 24, widthPx: 20, maxLengthPx: 180 },
-    { offsetX: 48, startOffsetY: 24, widthPx: 20, maxLengthPx: 180 },
-  ],
-  arcSocketOffsets: [
-    [-24, 14],
-    [23, 14],
-    [-24, -16],
-    [23, -16],
-  ],
-  chainBlastPoints: BOSS_S1_CHAIN_BLAST_POINTS,
+  shadowParts: [],
+  trackRuts: [],
+  arcSocketOffsets: [],
+  chainBlastPoints: [],
   lungeExhaust: {
     minPhaseIndex: 2,
     warningTicks: 48,
-    nozzleOffsets: [
-      [-26, -34],
-      [26, -34],
-    ],
+    nozzleOffsets: [],
     glowColor: FX.fireOrange,
     coreColor: FX.fireYellow,
   },
-};
+});
 
-// k1 (v0.8 wave 4): Core S1 land battleship rig behind `?v8art=1`; flag off returns the legacy data above unchanged.
-import { withCoreS1V8 } from './bossVisualsCore/s1Colossus';
-export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = withCoreS1V8(BOSS_S1_LEGACY_VISUAL_SPEC);
-// end k1
-
-// k2: v0.8 Core S2 sea-fortress rig (flag-gated getters; src/render/bossVisualsCore/coreS2Fortress.ts)
-import { withCoreS2V8 } from './bossVisualsCore/coreS2Fortress';
-// end k2
+export const BOSS_S1_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = BOSS_S1_VISUAL_SPEC.chainBlastPoints;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Sector 2 — Azure Armada Dreadnought Battleship (`boss_s2_dreadnought`, 260×160 2×)
+// Sector 2 — Azure Armada Dreadnought Battleship (`boss_s2_dreadnought`)
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BOSS_S2_WAKE_FRAMES: readonly SpriteId[] = [
-  'boss_s2_wake_0',
-  'boss_s2_wake_1',
-  'boss_s2_wake_2',
-  'boss_s2_wake_3',
-];
-
-const BOSS_S2_SCAR_TIERS: readonly [SpriteId, SpriteId, SpriteId] = [
-  'boss_s2_hull_scar_1',
-  'boss_s2_hull_scar_2',
-  'boss_s2_hull_scar_3',
-];
-
-export const BOSS_S2_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
-  [-48, -10],
-  [-42, 16],
-  [-36, -18],
-  [-28, 20],
-  [-20, -22],
-  [-12, 12],
-  [-4, -14],
-  [4, 14],
-  [12, -16],
-  [20, -22],
-  [28, 18],
-  [36, -16],
-  [42, 16],
-  [48, -8],
-];
-
-export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({ // k2: legacy data unchanged; v0.8 getters wrap it
+export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({
   bossId: 'boss_s2_dreadnought',
   sectorId: 'sec_2_azure_armada',
   layer: 'ground',
@@ -511,38 +396,8 @@ export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({ // k2: legacy 
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_s2_hulk_split',
-  animatedLayers: [
-    {
-      frames: BOSS_S2_WAKE_FRAMES,
-      offsetX: -54,
-      offsetY: 4,
-      mirrorX: false,
-      tickShift: 2,
-      placement: 'under_hull',
-    },
-    {
-      frames: BOSS_S2_WAKE_FRAMES,
-      offsetX: 54,
-      offsetY: 4,
-      mirrorX: true,
-      tickShift: 2,
-      placement: 'under_hull',
-    },
-  ],
-  scarLayers: [
-    {
-      tierSprites: BOSS_S2_SCAR_TIERS,
-      offsetX: -22,
-      offsetY: 0,
-      mirrorX: false,
-    },
-    {
-      tierSprites: BOSS_S2_SCAR_TIERS,
-      offsetX: 22,
-      offsetY: 0,
-      mirrorX: true,
-    },
-  ],
+  animatedLayers: [],
+  scarLayers: [],
   cores: [
     {
       corePartId: 'boss_s2_dreadnought_core',
@@ -621,14 +476,7 @@ export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({ // k2: legacy 
       aimsAtPlayer: true,
     },
   ],
-  shadowParts: [
-    {
-      spriteId: 'boss_s2_hull',
-      offsetX: 0,
-      offsetY: 0,
-      alphaScale: 0.85,
-    },
-  ],
+  shadowParts: [],
   trackRuts: [],
   arcSocketOffsets: [
     [-36, 18],
@@ -638,42 +486,12 @@ export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({ // k2: legacy 
     [-18, -22],
     [18, -22],
   ],
-  chainBlastPoints: BOSS_S2_CHAIN_BLAST_POINTS,
-}); // end k2
+  chainBlastPoints: [],
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Sector 3 — Armored Rail-Fortress (`boss_s3_rail_fortress`, 240×170 2×)
+// Sector 3 — Armored Rail-Fortress (`boss_s3_rail_fortress`)
 // ─────────────────────────────────────────────────────────────────────────────
-
-const BOSS_S3_BOGIE_FRAMES: readonly SpriteId[] = [
-  'boss_s3_bogie_0',
-  'boss_s3_bogie_1',
-  'boss_s3_bogie_2',
-  'boss_s3_bogie_3',
-];
-
-const BOSS_S3_SCAR_TIERS: readonly [SpriteId, SpriteId, SpriteId] = [
-  'boss_s3_hull_scar_1',
-  'boss_s3_hull_scar_2',
-  'boss_s3_hull_scar_3',
-];
-
-export const BOSS_S3_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
-  [-40, -18],
-  [-34, 18],
-  [-28, -22],
-  [-22, 22],
-  [-16, -6],
-  [-10, 18],
-  [-4, -18],
-  [4, 12],
-  [10, -16],
-  [16, 20],
-  [22, -6],
-  [28, 20],
-  [34, -20],
-  [40, 14],
-];
 
 export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_s3_rail_fortress',
@@ -683,38 +501,8 @@ export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_s3_hulk_split',
-  animatedLayers: [
-    {
-      frames: BOSS_S3_BOGIE_FRAMES,
-      offsetX: -52,
-      offsetY: 0,
-      mirrorX: false,
-      tickShift: 2,
-      placement: 'under_hull',
-    },
-    {
-      frames: BOSS_S3_BOGIE_FRAMES,
-      offsetX: 52,
-      offsetY: 0,
-      mirrorX: true,
-      tickShift: 2,
-      placement: 'under_hull',
-    },
-  ],
-  scarLayers: [
-    {
-      tierSprites: BOSS_S3_SCAR_TIERS,
-      offsetX: -21,
-      offsetY: 0,
-      mirrorX: false,
-    },
-    {
-      tierSprites: BOSS_S3_SCAR_TIERS,
-      offsetX: 21,
-      offsetY: 0,
-      mirrorX: true,
-    },
-  ],
+  animatedLayers: [],
+  scarLayers: [],
   cores: [
     {
       corePartId: 'boss_s3_rail_fortress_core',
@@ -775,14 +563,7 @@ export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
       aimsAtPlayer: true,
     },
   ],
-  shadowParts: [
-    {
-      spriteId: 'boss_s3_hull',
-      offsetX: 0,
-      offsetY: 0,
-      alphaScale: 0.9,
-    },
-  ],
+  shadowParts: [],
   trackRuts: [],
   arcSocketOffsets: [
     [-28, 20],
@@ -790,7 +571,7 @@ export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
     [-28, -20],
     [28, -20],
   ],
-  chainBlastPoints: BOSS_S3_CHAIN_BLAST_POINTS,
+  chainBlastPoints: [],
   turretShutterCue: {
     minPhaseIndex: 1,
     closedTint: 0x6f757c,
@@ -798,47 +579,13 @@ export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
     steamJetLengthPx: 18,
   },
 };
-
-// k3 (v0.8 Core S3 boss): with `?v8art=1` the S3 art fields resolve to the foundry war-engine rig; flag off = legacy.
-import { installCoreS3V8Art } from './bossVisualsCore/s3FoundryEngine';
 installCoreS3V8Art(BOSS_S3_VISUAL_SPEC);
-// end k3
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Sector 4 — Twin-Hull Desert Leviathan (`boss_s4_twin_leviathan`, 260×150 2×)
+// Sector 4 — Twin-Hull Desert Leviathan (`boss_s4_twin_leviathan`)
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BOSS_S4_TREAD_FRAMES: readonly SpriteId[] = [
-  'boss_s4_treads_0',
-  'boss_s4_treads_1',
-  'boss_s4_treads_2',
-  'boss_s4_treads_3',
-];
-
-const BOSS_S4_SCAR_TIERS: readonly [SpriteId, SpriteId, SpriteId] = [
-  'boss_s4_hull_scar_1',
-  'boss_s4_hull_scar_2',
-  'boss_s4_hull_scar_3',
-];
-
-export const BOSS_S4_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
-  [-50, -16],
-  [-46, 18],
-  [-38, -20],
-  [-34, 4],
-  [-26, 18],
-  [-14, -8],
-  [-4, 10],
-  [4, -10],
-  [14, 8],
-  [26, -18],
-  [34, 4],
-  [38, 20],
-  [46, -18],
-  [50, 14],
-];
-
-const BOSS_S4_LEGACY_VISUAL_SPEC: BossVisualSpec = { // k4: legacy data, wrapped below
+export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = withV8CoreS4({
   bossId: 'boss_s4_twin_leviathan',
   sectorId: 'sec_4_scorched_dune',
   layer: 'ground',
@@ -846,38 +593,8 @@ const BOSS_S4_LEGACY_VISUAL_SPEC: BossVisualSpec = { // k4: legacy data, wrapped
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_s4_hulk_split',
-  animatedLayers: [
-    {
-      frames: BOSS_S4_TREAD_FRAMES,
-      offsetX: -55,
-      offsetY: 0,
-      mirrorX: false,
-      tickShift: 2,
-      placement: 'under_hull',
-    },
-    {
-      frames: BOSS_S4_TREAD_FRAMES,
-      offsetX: 55,
-      offsetY: 0,
-      mirrorX: true,
-      tickShift: 2,
-      placement: 'under_hull',
-    },
-  ],
-  scarLayers: [
-    {
-      tierSprites: BOSS_S4_SCAR_TIERS,
-      offsetX: -22,
-      offsetY: 0,
-      mirrorX: false,
-    },
-    {
-      tierSprites: BOSS_S4_SCAR_TIERS,
-      offsetX: 22,
-      offsetY: 0,
-      mirrorX: true,
-    },
-  ],
+  animatedLayers: [],
+  scarLayers: [],
   cores: [
     {
       corePartId: 'boss_s4_twin_leviathan_core_l',
@@ -958,18 +675,8 @@ const BOSS_S4_LEGACY_VISUAL_SPEC: BossVisualSpec = { // k4: legacy data, wrapped
       aimsAtPlayer: true,
     },
   ],
-  shadowParts: [
-    {
-      spriteId: 'boss_s4_hull',
-      offsetX: 0,
-      offsetY: 0,
-      alphaScale: 0.88,
-    },
-  ],
-  trackRuts: [
-    { offsetX: -54, startOffsetY: 22, widthPx: 20, maxLengthPx: 160 },
-    { offsetX: 54, startOffsetY: 22, widthPx: 20, maxLengthPx: 160 },
-  ],
+  shadowParts: [],
+  trackRuts: [],
   arcSocketOffsets: [
     [-46, 18],
     [-46, -18],
@@ -978,58 +685,19 @@ const BOSS_S4_LEGACY_VISUAL_SPEC: BossVisualSpec = { // k4: legacy data, wrapped
     [-34, 0],
     [34, 0],
   ],
-  chainBlastPoints: BOSS_S4_CHAIN_BLAST_POINTS,
+  chainBlastPoints: [],
   enragePalette: {
     leftSurvivorRgb: [1.0, 0.52, 0.16],
     rightSurvivorRgb: [1.0, 0.78, 0.24],
     auraColor: V04_PRESENTATION.phaseAmber,
   },
-};
-
-// k4 (v0.8 wave 4): Core S4 twin-hull leviathan rig behind `?v8art=1` (src/render/bossVisualsCore/s4Leviathan.ts);
-// with the flag off every field falls through to the legacy data above.
-import { withV8CoreS4 } from './bossVisualsCore/s4Leviathan';
-export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = withV8CoreS4(BOSS_S4_LEGACY_VISUAL_SPEC);
-// end k4
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Sector 5 — Cryo-Carrier Vanguard (`boss_s5_cryo_carrier`, 240×160 2×, ground)
+// Sector 5 — Cryo-Carrier Vanguard (`boss_s5_cryo_carrier`, ground)
 // ─────────────────────────────────────────────────────────────────────────────
 
-const BOSS_S5_TREAD_FRAMES: readonly SpriteId[] = [
-  'boss_s5_treads_0',
-  'boss_s5_treads_1',
-  'boss_s5_treads_2',
-  'boss_s5_treads_3',
-];
-
-const BOSS_S5_SCAR_TIERS: readonly [SpriteId, SpriteId, SpriteId] = [
-  'boss_s5_hull_scar_1',
-  'boss_s5_hull_scar_2',
-  'boss_s5_hull_scar_3',
-];
-
-export const BOSS_S5_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
-  [-44, -14],
-  [-36, 18],
-  [-32, -20],
-  [-24, 16],
-  [-18, -22],
-  [-10, 12],
-  [-4, -14],
-  [4, 14],
-  [10, -16],
-  [18, -22],
-  [24, 16],
-  [32, -18],
-  [36, 18],
-  [44, -10],
-];
-
-// k5: v0.8 Core Sector 5 crawler-carrier art behind `?v8art=1` (src/render/bossVisualsCore/s5CryoCarrier.ts); flag off =
-// this legacy data, unchanged.
-import { withV8CoreS5 } from './bossVisualsCore/s5CryoCarrier'; // k5
-export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({ // k5
+export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({
   bossId: 'boss_s5_cryo_carrier',
   sectorId: 'sec_5_frostbound_perimeter',
   layer: 'ground',
@@ -1037,38 +705,8 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({ // k5
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_s5_hulk_split',
-  animatedLayers: [
-    {
-      frames: BOSS_S5_TREAD_FRAMES,
-      offsetX: -48,
-      offsetY: 0,
-      mirrorX: false,
-      tickShift: 2,
-      placement: 'under_hull',
-    },
-    {
-      frames: BOSS_S5_TREAD_FRAMES,
-      offsetX: 48,
-      offsetY: 0,
-      mirrorX: true,
-      tickShift: 2,
-      placement: 'under_hull',
-    },
-  ],
-  scarLayers: [
-    {
-      tierSprites: BOSS_S5_SCAR_TIERS,
-      offsetX: -21,
-      offsetY: 0,
-      mirrorX: false,
-    },
-    {
-      tierSprites: BOSS_S5_SCAR_TIERS,
-      offsetX: 21,
-      offsetY: 0,
-      mirrorX: true,
-    },
-  ],
+  animatedLayers: [],
+  scarLayers: [],
   cores: [
     {
       corePartId: 'boss_s5_cryo_carrier_core',
@@ -1147,18 +785,8 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({ // k5
       aimsAtPlayer: false,
     },
   ],
-  shadowParts: [
-    {
-      spriteId: 'boss_s5_hull',
-      offsetX: 0,
-      offsetY: 0,
-      alphaScale: 0.88,
-    },
-  ],
-  trackRuts: [
-    { offsetX: -48, startOffsetY: 24, widthPx: 18, maxLengthPx: 168 },
-    { offsetX: 48, startOffsetY: 24, widthPx: 18, maxLengthPx: 168 },
-  ],
+  shadowParts: [],
+  trackRuts: [],
   arcSocketOffsets: [
     [-34, 18],
     [34, 18],
@@ -1167,47 +795,17 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({ // k5
     [-18, -22],
     [18, -22],
   ],
-  chainBlastPoints: BOSS_S5_CHAIN_BLAST_POINTS,
+  chainBlastPoints: [],
   cryoAura: {
     emitterPartIds: ['boss_s5_cryo_carrier_pylon_l', 'boss_s5_cryo_carrier_pylon_r'],
     mistColor: V04_PRESENTATION.cryoRing,
     windStreakColor: V04_PRESENTATION.windStreak,
   },
-}); // end k5
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Sector 6 — Otakebi Aerial Command Core (`boss_s6_otakebi`, 280×180 2×, AIRBORNE on L3_AirBoss!)
+// Sector 6 — Otakebi Aerial Command Core (`boss_s6_otakebi`, AIRBORNE on L3_AirBoss!)
 // ─────────────────────────────────────────────────────────────────────────────
-
-const BOSS_S6_THRUSTER_FRAMES: readonly SpriteId[] = [
-  'boss_s6_thruster_0',
-  'boss_s6_thruster_1',
-  'boss_s6_thruster_2',
-  'boss_s6_thruster_3',
-];
-
-const BOSS_S6_SCAR_TIERS: readonly [SpriteId, SpriteId, SpriteId] = [
-  'boss_s6_hull_scar_1',
-  'boss_s6_hull_scar_2',
-  'boss_s6_hull_scar_3',
-];
-
-export const BOSS_S6_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] = [
-  [-56, -14],
-  [-52, 16],
-  [-44, -20],
-  [-34, 14],
-  [-26, 6],
-  [-16, -18],
-  [-6, 12],
-  [6, -12],
-  [16, 18],
-  [26, 6],
-  [34, -16],
-  [44, 18],
-  [52, -18],
-  [56, 14],
-];
 
 export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_s6_otakebi',
@@ -1217,38 +815,8 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_s6_hulk_split',
-  animatedLayers: [
-    {
-      frames: BOSS_S6_THRUSTER_FRAMES,
-      offsetX: -24,
-      offsetY: -54,
-      mirrorX: false,
-      tickShift: 1,
-      placement: 'under_hull',
-    },
-    {
-      frames: BOSS_S6_THRUSTER_FRAMES,
-      offsetX: 24,
-      offsetY: -54,
-      mirrorX: true,
-      tickShift: 1,
-      placement: 'under_hull',
-    },
-  ],
-  scarLayers: [
-    {
-      tierSprites: BOSS_S6_SCAR_TIERS,
-      offsetX: -24,
-      offsetY: 0,
-      mirrorX: false,
-    },
-    {
-      tierSprites: BOSS_S6_SCAR_TIERS,
-      offsetX: 24,
-      offsetY: 0,
-      mirrorX: true,
-    },
-  ],
+  animatedLayers: [],
+  scarLayers: [],
   cores: [
     {
       corePartId: 'boss_s6_otakebi_core',
@@ -1335,14 +903,7 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
       aimsAtPlayer: false,
     },
   ],
-  shadowParts: [
-    {
-      spriteId: 'boss_s6_hull',
-      offsetX: 0,
-      offsetY: 0,
-      alphaScale: 0.85,
-    },
-  ],
+  shadowParts: [],
   trackRuts: [],
   arcSocketOffsets: [
     [-52, 16],
@@ -1352,7 +913,7 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
     [-26, 6],
     [26, 6],
   ],
-  chainBlastPoints: BOSS_S6_CHAIN_BLAST_POINTS,
+  chainBlastPoints: [],
   jetOverdrive: {
     jetPhaseIndex: 1,
     overdrivePhaseIndex: 2,
@@ -1365,11 +926,7 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
     ],
   },
 };
-
-// k6 (v0.8 Core S6 final boss rebuild): swap the sky-dreadnought data in behind `?v8art=1` (flag off: unchanged).
-import { k6InstallV8 as k6InstallS6V8 } from './bossVisualsCore/s6Otakebi';
 k6InstallS6V8(BOSS_S6_VISUAL_SPEC);
-// end k6
 
 
 import { BOSS_C2_VISUAL_SPEC } from './bossVisualsClassic/c2Gantry';

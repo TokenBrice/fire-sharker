@@ -10,7 +10,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 import { makeChainBlastPoints } from './shared';
 
 // Stage 4 — Dual-Track Rail Siege Fortress (`boss_c4_rail_dome`, 100×154 logical / 200×308 2×)
@@ -25,131 +24,6 @@ import { makeChainBlastPoints } from './shared';
 // shuttling on its own spur in an outrigger cradle — plus a render-only overlay (trestles, bogies rolling with the
 // traverse, long hard ground shadow, crown petals, stack smoke and steam, signal lamps, fires by damage tier, and a
 // broken, burning machine drawn whole through the hulk pass). Sim offsets are unchanged.
-
-const LEGACY_ANIMATED: readonly BossAnimatedLayerSpec[] = [
-  // Heavy dark-steel rail bogies peeking out at the fortress waist & shoulders
-  {
-    frames: ['boss_c4_bogie_0', 'boss_c4_bogie_1'],
-    offsetX: -44,
-    offsetY: 4,
-    mirrorX: false,
-    tickShift: 2,
-    placement: 'under_hull',
-  },
-  {
-    frames: ['boss_c4_bogie_0', 'boss_c4_bogie_1'],
-    offsetX: 44,
-    offsetY: 4,
-    mirrorX: true,
-    tickShift: 2,
-    placement: 'under_hull',
-  },
-  // Gun-train wheel trucks ride with the car on the right-hand track (hidden once the car is destroyed)
-  {
-    frames: ['boss_c4_gun_car_bogie_0', 'boss_c4_gun_car_bogie_1'],
-    offsetX: 0,
-    offsetY: 0,
-    mirrorX: false,
-    tickShift: 2,
-    placement: 'under_hull',
-    partId: 'boss_c4_rail_dome_gun_car',
-  },
-];
-
-const LEGACY_SCARS: readonly BossScarLayerSpec[] = [
-  {
-    tierSprites: ['boss_c4_hull_scar_1', 'boss_c4_hull_scar_2', 'boss_c4_hull_scar_3'],
-    offsetX: -19,
-    offsetY: 4,
-    mirrorX: false,
-  },
-  {
-    tierSprites: ['boss_c4_hull_scar_1', 'boss_c4_hull_scar_2', 'boss_c4_hull_scar_3'],
-    offsetX: 19,
-    offsetY: 4,
-    mirrorX: true,
-  },
-];
-
-const LEGACY_CORES: readonly BossCoreVisualSpec[] = [
-  {
-    corePartId: 'boss_c4_rail_dome_core',
-    armorGroup: 0,
-    offsetX: 0,
-    offsetY: -8,
-    lockedSpriteId: 'boss_c4_core_locked',
-    baySpriteId: 'boss_c4_core_bay',
-    exposedSpriteId: 'boss_c4_core_exposed',
-    shutter: {
-      leftSpriteId: 'boss_c4_shutter_left',
-      rightSpriteId: 'boss_c4_shutter_right',
-      pocketHalfWPx: 15,
-      maxVisibleH2x: 60,
-      retractFactor: 0.78,
-    },
-    coreLightRgb: [1.0, 0.54, 0.16],
-    coreLightRadius2x: 128,
-    coreLightIntensity: 0.46,
-    emitsTelegraph: true,
-  },
-];
-
-const LEGACY_PARTS: readonly BossPartVisualSpec[] = [
-  {
-    partId: 'boss_c4_rail_dome_armor_l',
-    armorGroup: 0,
-    offsetX: -36,
-    offsetY: -10,
-    liveSpriteId: 'boss_c4_armor_l',
-    wreckedSpriteId: 'boss_c4_turret_wreck',
-    aimsAtPlayer: false,
-  },
-  {
-    partId: 'boss_c4_rail_dome_armor_r',
-    armorGroup: 0,
-    offsetX: 36,
-    offsetY: -10,
-    liveSpriteId: 'boss_c4_armor_r',
-    wreckedSpriteId: 'boss_c4_turret_wreck_1',
-    aimsAtPlayer: false,
-  },
-  {
-    partId: 'boss_c4_rail_dome_cannon_l',
-    armorGroup: 0,
-    offsetX: -26,
-    offsetY: 44,
-    liveSpriteId: 'boss_c4_cannon_l',
-    wreckedSpriteId: 'boss_c4_turret_wreck_1',
-    aimsAtPlayer: true,
-  },
-  {
-    partId: 'boss_c4_rail_dome_cannon_r',
-    armorGroup: 0,
-    offsetX: 26,
-    offsetY: 44,
-    liveSpriteId: 'boss_c4_cannon_r',
-    wreckedSpriteId: 'boss_c4_turret_wreck',
-    aimsAtPlayer: true,
-  },
-  {
-    // Independent right-track Gun-Train Car: glides up/down its own rail and vanishes cleanly when destroyed.
-    partId: 'boss_c4_rail_dome_gun_car',
-    armorGroup: 1,
-    offsetX: 72,
-    offsetY: 8,
-    liveSpriteId: 'boss_c4_gun_car',
-    wreckedSpriteId: 'boss_c4_turret_wreck',
-    aimsAtPlayer: false,
-    hideWhenWrecked: true,
-  },
-];
-
-const LEGACY_SHADOWS: readonly BossShadowPartSpec[] = [
-  { spriteId: 'boss_c4_hull', offsetX: 0, offsetY: 0, alphaScale: 0.9 },
-  { spriteId: 'boss_c4_gun_car', offsetX: 72, offsetY: 8, alphaScale: 0.85, partId: 'boss_c4_rail_dome_gun_car' },
-];
-
-const LEGACY_BLASTS = makeChainBlastPoints(48, 70);
 
 /** v0.8 pack sprite ids (assets/sprites/c4-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -216,13 +90,55 @@ const V8_CORES: readonly BossCoreVisualSpec[] = [
     emitsTelegraph: true,
   },
 ];
-const V8_PARTS: readonly BossPartVisualSpec[] = LEGACY_PARTS.map((p) => {
-  if (p.partId === 'boss_c4_rail_dome_armor_l') return { ...p, wreckedSpriteId: sid('v8b_c4_bank_wreck_l') };
-  if (p.partId === 'boss_c4_rail_dome_armor_r') return { ...p, wreckedSpriteId: sid('v8b_c4_bank_wreck_r') };
-  // the car stays on screen once destroyed: knocked off its spur, burning in the cradle
-  if (p.partId === GUN_CAR) return { ...p, wreckedSpriteId: sid('v8b_c4_gun_car_wreck'), hideWhenWrecked: false };
-  return p;
-});
+const V8_PARTS: readonly BossPartVisualSpec[] = [
+  {
+    partId: 'boss_c4_rail_dome_armor_l',
+    armorGroup: 0,
+    offsetX: -36,
+    offsetY: -10,
+    liveSpriteId: 'boss_c4_armor_l',
+    wreckedSpriteId: sid('v8b_c4_bank_wreck_l'),
+    aimsAtPlayer: false,
+  },
+  {
+    partId: 'boss_c4_rail_dome_armor_r',
+    armorGroup: 0,
+    offsetX: 36,
+    offsetY: -10,
+    liveSpriteId: 'boss_c4_armor_r',
+    wreckedSpriteId: sid('v8b_c4_bank_wreck_r'),
+    aimsAtPlayer: false,
+  },
+  {
+    partId: 'boss_c4_rail_dome_cannon_l',
+    armorGroup: 0,
+    offsetX: -26,
+    offsetY: 44,
+    liveSpriteId: 'boss_c4_cannon_l',
+    wreckedSpriteId: 'boss_c4_turret_wreck_1',
+    aimsAtPlayer: true,
+  },
+  {
+    partId: 'boss_c4_rail_dome_cannon_r',
+    armorGroup: 0,
+    offsetX: 26,
+    offsetY: 44,
+    liveSpriteId: 'boss_c4_cannon_r',
+    wreckedSpriteId: 'boss_c4_turret_wreck',
+    aimsAtPlayer: true,
+  },
+  {
+    // the car stays on screen once destroyed: knocked off its spur, burning in the cradle
+    partId: GUN_CAR,
+    armorGroup: 1,
+    offsetX: 72,
+    offsetY: 8,
+    liveSpriteId: 'boss_c4_gun_car',
+    wreckedSpriteId: sid('v8b_c4_gun_car_wreck'),
+    aimsAtPlayer: false,
+    hideWhenWrecked: false,
+  },
+];
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [
   // the hull's own shadow is an overlay sprite (it has to fall across the trestles, which are overlay sprites too)
   { spriteId: 'boss_c4_gun_car', offsetX: 72, offsetY: 8, alphaScale: 0.9, partId: GUN_CAR, shadowDx: 5, shadowDy: 7 },
@@ -402,21 +318,11 @@ export const BOSS_C4_VISUAL_SPEC: BossVisualSpec = {
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_c4_hulk_split',
-  get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-    return isV8ArtEnabled() ? V8_ANIMATED : LEGACY_ANIMATED;
-  },
-  get scarLayers(): readonly BossScarLayerSpec[] {
-    return isV8ArtEnabled() ? V8_SCARS : LEGACY_SCARS;
-  },
-  get cores(): readonly BossCoreVisualSpec[] {
-    return isV8ArtEnabled() ? V8_CORES : LEGACY_CORES;
-  },
-  get parts(): readonly BossPartVisualSpec[] {
-    return isV8ArtEnabled() ? V8_PARTS : LEGACY_PARTS;
-  },
-  get shadowParts(): readonly BossShadowPartSpec[] {
-    return isV8ArtEnabled() ? V8_SHADOWS : LEGACY_SHADOWS;
-  },
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: V8_CORES,
+  parts: V8_PARTS,
+  shadowParts: V8_SHADOWS,
   trackRuts: [],
   arcSocketOffsets: [
     [-36, -10],
@@ -424,13 +330,7 @@ export const BOSS_C4_VISUAL_SPEC: BossVisualSpec = {
     [-26, 44],
     [26, 44],
   ],
-  get chainBlastPoints(): readonly (readonly [number, number])[] {
-    return isV8ArtEnabled() ? V8_BLASTS : LEGACY_BLASTS;
-  },
-  get overlay(): BossVisualSpec['overlay'] {
-    return isV8ArtEnabled() ? v8C4Overlay : undefined;
-  },
-  get hulkWhole(): boolean {
-    return isV8ArtEnabled();
-  },
+  chainBlastPoints: V8_BLASTS,
+  overlay: v8C4Overlay,
+  hulkWhole: true,
 };
