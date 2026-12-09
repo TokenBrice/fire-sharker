@@ -267,6 +267,22 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 42, glintChance: 40 },
   },
   // end b1
+  // t3 (append): Core Sector 3 "Foundry Rail Corridor" — coded chunk-map tileset + slow animated molten slag
+  {
+    sectorId: 'sec_3_foundry_rail',
+    core: true,
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/core_s3/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/core_s3.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_cs3_',
+      imageUrl: new URL('../../../../assets/sprites/core_s3-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/core_s3-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 22, glints: true, glintCell: 52, glintChance: 26, glintTicksPerStep: 20 },
+  },
+  // end t3
 ];
 
 /** A registered kit with its options resolved. */

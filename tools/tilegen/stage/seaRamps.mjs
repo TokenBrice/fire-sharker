@@ -17,6 +17,9 @@ export const SEA_RAMPS = {
   tropicalTurquoise: ['#011a20', '#032c36', '#054049', '#08565d', '#0c6d72', '#2f9e9c', '#9be0d4', '#0e8483', '#18a39d', '#35c2b2', '#b6f0e2', '#f2fffb'],
   /** Ice-field stages: cold blue-grey weave, pale slate shelf (still dark: never a flat grey). */
   arcticSlate: ['#050b18', '#0b182c', '#112440', '#183252', '#214266', '#4f7395', '#a8c4da', '#285066', '#36687f', '#4f879c', '#c4dce6', '#f4f9fc'],
+  // t3: Foundry molten slag ramp — dark basalt crust (SH/D0/D1), deep crimson-red molten body (D2/D3/H0), thin blazing orange/amber/gold veins (D4/D5/H1/H2/F0/F1)
+  moltenSlag: ['#120b12', '#1e1116', '#341618', '#5a1914', '#862214', '#b83a14', '#e48a22', '#6e1c14', '#a22c14', '#cf4e18', '#e28624', '#e4c65e'],
+  // end t3
 };
 
 /** Weave panel per ramp: dark patch, deep weave, shelf, foam edge (frame 0), `w` x `h` logical px. */

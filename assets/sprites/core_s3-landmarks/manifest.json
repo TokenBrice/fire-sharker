@@ -1,0 +1,123 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/build_core_s3_assets.mjs v1 (PixelLab v2 cleaned + Track L)",
+ "image": "landmarks.png",
+ "imageSha256": "f3c3b2e883746570e30200646c6981e71b1bea44b255c82b88bcd2a9ff95562a",
+ "note": "Decorative Core Sector 3 (Foundry Rail Corridor) set-pieces: PixelLab v2 cleaned (chimney_stack, smelter_vat, gantry_crane) + Track L (control_cabin, ladle_car, overhead_gantry), top-left anchored, unified hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs3_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_cs3_chimney_stack",
+   "x": 2,
+   "y": 2,
+   "w": 30,
+   "h": 45,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "chimney_stack"
+   ],
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_cs3_smelter_vat",
+   "x": 34,
+   "y": 2,
+   "w": 36,
+   "h": 36,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "smelter_vat"
+   ],
+   "colors": 13
+  },
+  {
+   "id": "v8p_lm_cs3_gantry_crane",
+   "x": 72,
+   "y": 2,
+   "w": 40,
+   "h": 45,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "gantry_crane"
+   ],
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_cs3_control_cabin",
+   "x": 114,
+   "y": 2,
+   "w": 31,
+   "h": 33,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "control_cabin"
+   ],
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs3_ladle_car",
+   "x": 147,
+   "y": 2,
+   "w": 26,
+   "h": 35,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "ladle_car"
+   ],
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs3_overhead_gantry",
+   "x": 175,
+   "y": 2,
+   "w": 41,
+   "h": 31,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s3",
+    "overhead_gantry"
+   ],
+   "colors": 12
+  }
+ ]
+}
