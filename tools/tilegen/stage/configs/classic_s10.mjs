@@ -239,6 +239,13 @@ export function define({ P }) {
         lmBoxes, scorchedTiles, earthPatch48, rubblePatch48,
       });
 
+      // Wave D3: Enrich the late dark courtyard & marshalling grid (rows 200..247, wy 3200..3956, including at3300!)
+      // Strictly preserves water/solid classification (non-sea codes only), stays tile-aligned for < 2 MB RAM,
+      // and avoids all turretPads, landmarks, rails, and existing architecture.
+      paintLateCourtyardRichness(c, RW, RH, { water, bridge, deck, wall, trench }, {
+        K, B, E, G, F, M, R, turretPads, lmBoxes, wyToY,
+      });
+
       for (let y = 0; y < RH; y++) r.set(c.subarray(y * RW, (y + 1) * RW), (RH - 1 - y) * RW);
       return stats;
     },
@@ -246,37 +253,253 @@ export function define({ P }) {
       pack: 'assets/sprites/classic_s10-landmarks',
       spritePrefix: 'v8p_lm_s10_',
       spawns: ALL_SPAWNS,
-      window: 360,
+      window: 310,
       start: 330,
       clear: [24, 28],
       // Keep decorative landmarks off the painted Defensive Moat Chasm (wy 3960..4080) & Barbican Curtain (wy 4104..4188)
-      // so the final 1,000 px Keep Forecourt landmarks frame them cleanly without overlapping!
+      // and off the twin colossal pylons (wy 3870..3930) so Keep Forecourt monuments stay completely unobstructed!
       avoidBands: [
         { y0: 3948, y1: 4200 },
       ],
       xScore(cx, type, w0) {
-        if (type === 'train_shed') return 2.5 * Math.min(Math.abs(cx - 91), Math.abs(cx - 183));
-        if (type === 'barbican_gate') return -120 + 0.6 * Math.abs(cx - 136);
-        if (type === 'colossus_statue') return -120 + 0.6 * Math.abs(cx - 56);
-        if (type === 'keep_pylon') return -100 + 0.6 * Math.abs(cx - 216);
+        if (type === 'train_shed') {
+          const pref = w0 >= 3100 && w0 <= 3450 ? -150 : 0;
+          return pref + 2.5 * Math.min(Math.abs(cx - 91), Math.abs(cx - 183));
+        }
+        if (type === 'barbican_gate') return -160 + 0.6 * Math.abs(cx - 136);
+        if (type === 'colossus_statue') return -160 + 0.6 * Math.abs(cx - 56);
+        if (type === 'keep_pylon') return -160 + 0.6 * Math.abs(cx - 216);
+        // Break up the late dark courtyard (at3300, wy 3300..3660) with weathered marshalling set-pieces!
+        if (w0 >= 3400 && w0 <= 3720) {
+          if (type === 'rubble_ruin') return -140 + 0.4 * Math.abs(cx - 46);
+          if (type === 'ammo_crane') return -130 + 0.4 * Math.abs(cx - 136);
+          if (type === 'wrecked_siege') return -125 + 0.4 * Math.abs(cx - 46);
+          if (type === 'smokestack') return -120 + 0.4 * Math.abs(cx - 46);
+        }
         if (type === 'wrecked_siege' && w0 < 700) return -80 + 0.1 * Math.abs(cx - 135);
         if (type === 'rubble_ruin' && w0 < 1200) return -60 + 0.1 * Math.abs(cx - 135);
         return 0.1 * Math.abs(cx - FIELD_W / 2);
       },
       rules: {
-        wrecked_siege: { on: [FLOOR], y: [380, 1400] },
-        rubble_ruin: { on: [FLOOR], y: [500, 1700] },
-        searchlight_tower: { on: [FLOOR, DECK], y: [520, 3550] },
-        flak_tower: { on: [FLOOR, DECK], y: [700, 3550] },
-        smokestack: { on: [FLOOR, DECK], y: [900, 3550] },
-        train_shed: { on: [FLOOR], y: [2400, 3600] },
-        banner_masts: { on: [FLOOR, DECK], y: [480, 3550] },
-        ammo_crane: { on: [FLOOR, DECK], y: [1100, 3550] },
-        // Final ~1,000 px Keep Forecourt Hero Set-Pieces!
-        barbican_gate: { on: [FLOOR, DECK], y: [3640, 3940] },
-        colossus_statue: { on: [FLOOR, DECK], y: [4210, 4560] },
-        keep_pylon: { on: [FLOOR, DECK], y: [3640, 4560] },
+        wrecked_siege: { on: [FLOOR], y: [380, 3680] },
+        rubble_ruin: { on: [FLOOR], y: [500, 3680] },
+        searchlight_tower: { on: [FLOOR, DECK], y: [520, 3400] },
+        flak_tower: { on: [FLOOR, DECK], y: [700, 3400] },
+        smokestack: { on: [FLOOR, DECK], y: [900, 3680] },
+        train_shed: { on: [FLOOR], y: [3380, 3440] },
+        banner_masts: { on: [FLOOR, DECK], y: [480, 3680] },
+        ammo_crane: { on: [FLOOR, DECK], y: [1100, 3680] },
+        // Final ~1,000 px Keep Forecourt Hero Set-Pieces (barbican stays cleanly south of the wy=3898 pylons!)
+        barbican_gate: { on: [FLOOR, DECK], y: [3750, 3830] },
+        colossus_statue: { on: [FLOOR, DECK], y: [4210, 4390] },
+        keep_pylon: { on: [FLOOR, DECK], y: [4360, 4560] },
       },
     },
   };
+}
+
+/**
+ * Wave D3: Breaks up the repetitive dark paved courtyard grid around `at3300` (rows 200..247, wy 3200..3956)
+ * using strictly 16x16 tile-aligned periodic architectural motifs (keeping total stage RAM well under 2 MB!):
+ *   - 32x32 weathered flagstone patina, hairline cracks, and sunken corner plates on open dark floor
+ *   - Tile-aligned terracotta-and-iron flanking marshalling galleries (cols 1 [x=16..31] & 15 [x=240..255])
+ *     cleanly outside the furnace grates (x=42, 230) with stately 64px-periodic recessed iron drainage bays
+ *   - Central recessed iron cable/drainage spine channel (col 8) with 64px-periodic brass tie-clamps
+ *   - Clean recessed steel ammo-lift deck (resolves orange grate overlap at wy ~3600)
+ *   - Armoured steel-and-brass rail terminus bumper stops at north ends of twin rail tracks (x=88, x=180)
+ * Strictly preserves 100% water/solid semantic agreement (uses only non-sea codes K, F, M, B, E, R, G).
+ */
+function paintLateCourtyardRichness(c, W, H, masks, ctx) {
+  const { water, bridge, deck, wall, trench } = masks;
+  const { K, B, E, G, F, M, R, turretPads, lmBoxes, wyToY } = ctx;
+
+  const isBareFloor = (p) => {
+    if (water[p] || bridge[p] || deck[p] || wall[p] || trench[p]) return false;
+    const v = c[p];
+    return v === F[0] || v === F[1] || v === F[2];
+  };
+  const nearLm = (x0, y0, x1, y1) => lmBoxes.some((b) => x0 < b.x1 && x1 > b.x0 && y0 < b.y1 && y1 > b.y0);
+  const nearTurret = (x, y, rad) => turretPads.some((p) => Math.abs(p.x - x) <= rad && Math.abs(p.y - y) <= rad);
+
+  // Tile-aligned Y bounds: canvas top-down y = H - 9 - wy; tile rows align where (H - 1 - y) % 16 === 0.
+  const snapTileY = (wy) => {
+    const r = Math.round((wy + 8) / 16) * 16;
+    return Math.max(0, Math.min(H - 1, H - 1 - r));
+  };
+  const yardY0 = snapTileY(3680);
+  const yardY1 = snapTileY(3200);
+  const flankY0 = snapTileY(3952);
+
+  // 1. Tile-aligned 32x32 weathered flagstone patina & organic mortar hairline cracks on open dark paving
+  //    (clean dark architectural stone — NO rhythmic brown striped rectangles!).
+  for (let y = flankY0; y < yardY1; y++) {
+    const inFlank = y < yardY0;
+    const my = (H - 1 - y) & 31;
+    for (let x = 16; x < W - 16; x++) {
+      if (inFlank && x >= 92 && x <= 180) continue;
+      if (!inFlank && ((x >= 80 && x < 96) || (x >= 176 && x < 192))) continue;
+      const p = y * W + x;
+      if (!isBareFloor(p)) continue;
+
+      const mx = x & 31;
+      if (c[p] === F[1]) {
+        const crackA = (mx >= 5 && mx <= 11 && my === 7 + ((mx - 5) >> 1)) || (mx === 11 && my >= 10 && my <= 13);
+        const crackB = (mx >= 21 && mx <= 27 && my === 24 - ((mx - 21) >> 1));
+        const bolt = (mx === 14 || mx === 15) && (my === 14 || my === 15);
+        const recessEdge = (mx === 2 && my >= 4 && my <= 12) || (my === 18 && mx >= 18 && mx <= 26);
+        if (crackA || crackB) {
+          c[p] = K;
+        } else if (bolt) {
+          c[p] = (mx === 14 && my === 14) ? M[1] : M[0];
+        } else if (recessEdge) {
+          c[p] = F[0];
+        } else if ((mx === 3 && my >= 4 && my <= 12) || (my === 19 && mx >= 18 && mx <= 26)) {
+          c[p] = F[2];
+        }
+      }
+    }
+  }
+
+  // 2. Tile-aligned Flanking Marshalling Service Galleries (exact tile col 1 [x=16..31] & col 15 [x=240..255]
+  //    in wy 3232..3664): cleanly OUTSIDE the furnace grates (x=42, 230) with stately 64px-periodic grates!
+  const apronY0 = snapTileY(3664);
+  const apronY1 = snapTileY(3232);
+  for (let y = apronY0; y < apronY1; y++) {
+    const gy = (H - 1 - y) & 63;
+    for (const [ax0, ax1] of [[16, 31], [240, 255]]) {
+      for (let x = ax0; x <= ax1; x++) {
+        const p = y * W + x;
+        if (water[p] || bridge[p] || deck[p] || wall[p] || trench[p]) continue;
+        if (c[p] === G[0] || c[p] === G[1] || c[p] === G[2] || c[p] === G[3]) continue;
+        if (c[p] === M[3] || c[p] === M[4] || c[p] === M[2]) continue;
+        if (nearLm(x - 2, y - 2, x + 2, y + 2)) continue;
+        if (nearTurret(x, y, 14)) continue;
+
+        const lx = x - ax0; // 0..15 (1 full tile col!)
+        if (lx === 0) c[p] = M[3];
+        else if (lx === 1) c[p] = M[1];
+        else if (lx === 15) c[p] = K;
+        else if (lx === 14) c[p] = M[0];
+        else if (gy >= 20 && gy <= 35 && lx >= 4 && lx <= 11) {
+          // Recessed dark iron floor drainage bay every 64 px
+          const frame = gy === 20 || gy === 35 || lx === 4 || lx === 11;
+          if (frame) c[p] = (gy === 35 || lx === 4) ? M[2] : K;
+          else if ((lx & 1) === 0) c[p] = M[1];
+          else c[p] = (gy === 27 || gy === 28) ? M[0] : K;
+        } else {
+          // Quiet dark weathered terracotta-brick marshalling gallery
+          const row = (gy >> 3) & 1;
+          const bx = (lx + row * 6) % 12;
+          const by = gy & 7;
+          if (by === 0 || bx === 0) c[p] = B[0];
+          else if (by === 1 && bx < 10) c[p] = B[2];
+          else c[p] = B[1];
+        }
+      }
+    }
+  }
+
+  // 3. Tile-aligned Central Marshalling Spine Channel (exact tile col 8 [x=128..143] in wy 3312..3648):
+  //    Recessed iron cable/drainage trench with 64px-periodic steel & brass clamps!
+  const spineY0 = snapTileY(3648);
+  const spineY1 = snapTileY(3312);
+  for (let y = spineY0; y < spineY1; y++) {
+    const sy = (H - 1 - y) & 63;
+    for (let x = 128; x < 144; x++) {
+      const p = y * W + x;
+      if (!isBareFloor(p)) continue;
+      if (nearLm(x - 2, y - 2, x + 2, y + 2)) continue;
+      if (nearTurret(x, y, 14)) continue;
+      const lx = x - 128;
+      if (lx === 0) c[p] = M[2];
+      else if (lx === 15) c[p] = K;
+      else if (lx === 1 || lx === 14) c[p] = lx === 1 ? F[0] : M[1];
+      else if (sy >= 28 && sy <= 35) {
+        if (sy === 35) c[p] = M[3];
+        else if (sy === 28) c[p] = K;
+        else if (lx <= 3 || lx >= 12) c[p] = R[0];
+        else c[p] = M[1];
+      } else {
+        if ((lx & 3) === 0 || (sy & 7) === 0) c[p] = M[0];
+        else c[p] = K;
+      }
+    }
+  }
+
+  // 4. Clean up the overlapping orange grate on the ammo lift at y ≈ wyToY(3608), x=120..152:
+  const liftCy = Math.ceil((wyToY(3680) + 64) / 32) * 32;
+  if (liftCy >= spineY0 && liftCy <= spineY1 && !nearLm(118, liftCy - 14, 154, liftCy + 14)) {
+    const hw = 15, hh = 11;
+    for (let dy = -hh; dy <= hh + 6; dy++) {
+      for (let dx = -hw; dx <= hw; dx++) {
+        const x = 136 + dx, y = liftCy + dy;
+        if (x < 2 || x >= W - 2 || y < 0 || y >= H) continue;
+        const p = y * W + x;
+        if (water[p] || bridge[p] || deck[p] || wall[p] || trench[p]) continue;
+        if (dy > hh) {
+          if (c[p] === G[0] || c[p] === G[1] || c[p] === G[2] || c[p] === G[3]) c[p] = F[1];
+          continue;
+        }
+        const ax = Math.abs(dx), ay = Math.abs(dy);
+        if (ax === hw || ay === hh) c[p] = (dx === -hw || dy === -hh) ? M[4] : F[0];
+        else if (ax === hw - 1 || ay === hh - 1) c[p] = (dx === -(hw - 1) || dy === -(hh - 1)) ? K : M[3];
+        else if (ax >= hw - 4 && ay >= hh - 3) c[p] = (dx < 0 && dy < 0) ? R[2] : R[1];
+        else if (ax === hw - 2 || ay === hh - 2) c[p] = K;
+        else if (dx === 0) c[p] = F[0];
+        else if (dy % 4 === 0) c[p] = M[1];
+        else c[p] = (dy === -(hh - 3) || dx === -(hw - 3)) ? M[3] : M[2];
+      }
+    }
+  }
+
+  // 5. Armoured Rail Terminus Buffer Stops at north end of both rails (x=88 and x=180, y=wyToY(3664)):
+  const bufY = wyToY(3664);
+  for (const rx of [88, 180]) {
+    if (nearLm(rx - 10, bufY - 6, rx + 10, bufY + 10) || nearTurret(rx, bufY, 16)) continue;
+    for (let dy = 1; dy <= 7; dy++) {
+      for (let dx = -4; dx <= 10; dx++) {
+        const x = rx + dx, y = bufY + dy;
+        if (x < 2 || x >= W - 2 || y < 0 || y >= H) continue;
+        const p = y * W + x;
+        if (!water[p] && !wall[p] && !trench[p] && dy >= 2) c[p] = K;
+      }
+    }
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -7; dx <= 7; dx++) {
+        const x = rx + dx, y = bufY + dy;
+        if (x < 2 || x >= W - 2 || y < 0 || y >= H) continue;
+        const p = y * W + x;
+        if (water[p] || wall[p] || trench[p]) continue;
+        if (dy === -3 || dx === -7) c[p] = M[4];
+        else if (dy === 3 || dx === 7) c[p] = K;
+        else if (dy === 2) c[p] = M[1];
+        else if (Math.abs(dx) >= 4 && Math.abs(dy) <= 1) c[p] = R[1];
+        else if (Math.abs(dx) <= 2) c[p] = B[3];
+        else c[p] = M[2];
+      }
+    }
+  }
+
+  // 6. Quiet Processional Avenue Outer Flank Terracotta Curb Strips (tile cols 1 [x=16..31] & 15 [x=240..255],
+  //    wy 3712..3936, cleanly outside the wy=3898 flanking obelisk pylons at x=60, 212!).
+  for (let y = snapTileY(3936); y < snapTileY(3712); y++) {
+    const sy = (H - 1 - y) & 63;
+    for (const [fx0, fx1] of [[16, 31], [240, 255]]) {
+      for (let x = fx0; x <= fx1; x++) {
+        const p = y * W + x;
+        if (!isBareFloor(p)) continue;
+        if (nearLm(x - 2, y - 2, x + 2, y + 2)) continue;
+        if (nearTurret(x, y, 16)) continue;
+        const lx = x - fx0;
+        if (lx === 0) c[p] = M[2];
+        else if (lx === 15) c[p] = K;
+        else if (sy === 0 || sy === 32) c[p] = F[0];
+        else if (sy >= 12 && sy <= 19 && lx >= 4 && lx <= 11) {
+          c[p] = (lx === 4 || sy === 19) ? M[1] : (lx & 1) === 0 ? M[0] : K;
+        } else {
+          c[p] = (sy & 7) === 0 ? B[0] : B[1];
+        }
+      }
+    }
+  }
 }
