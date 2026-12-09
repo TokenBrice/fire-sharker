@@ -6,8 +6,9 @@
  * in `shaders.test.ts`) and asserts: scanline period keyed to the 360 logical rows at 3×/4×/6×, mean light
  * preserved, `'off'` = identity, the 3× eligibility gate, and the GLSL ES 3.00 contract (no chromaGate).
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { CRT_MIN_LOGICAL_SCALE } from '@content/display';
+import { readCrtModeOverride } from '@render/renderer';
 import { CHROMA_GATE_GLSL } from '@render/shaders/chromaGate';
 import {
   CRT_PRESENT_FRAG,
@@ -146,6 +147,27 @@ describe('c1 — CRT / scanline present pass', () => {
     expect(CRT_PRESENT_FRAG).not.toContain(CHROMA_GATE_GLSL.trim().slice(0, 40));
     expect(CRT_PRESENT_FRAG).not.toMatch(/chromaGate/);
     expect(CRT_PRESENT_FRAG).not.toMatch(/NaN|Infinity/);
+  });
+
+  describe('v8art flag gate (MERGE_REVIEW P1-2)', () => {
+    afterEach(() => {
+      window.history.replaceState(null, '', '/');
+    });
+
+    it('ignores ?crt= override when ?v8art=1 is off and honours it when ?v8art=1 is on', () => {
+      window.history.replaceState(null, '', '/?crt=crt');
+      expect(readCrtModeOverride()).toBeNull();
+      window.history.replaceState(null, '', '/?crt=scanlines');
+      expect(readCrtModeOverride()).toBeNull();
+      window.history.replaceState(null, '', '/?v8art=1&crt=crt');
+      expect(readCrtModeOverride()).toBe('crt');
+      window.history.replaceState(null, '', '/?v8art=1&crt=scanlines');
+      expect(readCrtModeOverride()).toBe('scanlines');
+      window.history.replaceState(null, '', '/?v8art=1&crt=off');
+      expect(readCrtModeOverride()).toBe('off');
+      window.history.replaceState(null, '', '/?v8art=1&crt=bogus');
+      expect(readCrtModeOverride()).toBeNull();
+    });
   });
 });
 

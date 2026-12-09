@@ -8,8 +8,8 @@
 //     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
 //     [--query v8art=1]  URL query string passed to the page
 //     [--hold-fire]      pilot does not shoot (judge unit art without hit-flash and kills)
-//     [--weapon wpn_flamer]  P1 plane (= weapon, v0.7 weapon-bound planes). Default wpn_flamer: the MK-I Fire Shark is the
-//                        plane drawn with the v0.8 player hull under ?v8art=1 (src/render/v8art.ts V8_PLAYER_PLANE).
+//     [--weapon wpn_flamer]  P1 plane (= weapon, v0.7 weapon-bound planes). Default wpn_flamer (MK-I Fire Shark,
+//                        whose v0.8 art loads via `v7-planes-props` pack `replaces` and `src/render/sprites/v8PlaneRigs.ts`).
 //     [--level 4] [--p2-weapon wpn_flame] [--upgrade-mask 0x1c0]  x2: start level, co-op P2 plane, Overhaul bits forced on
 //                        every pilot (debug-bridge world write: `players[i].upgradeMask`; card bits from content/weaponUpgrades).
 // Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).

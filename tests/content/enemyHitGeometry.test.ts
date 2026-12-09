@@ -12,7 +12,14 @@ import { ENEMY_ART_GEOMETRY, SHOT_HIT_FACTOR_BPS } from '@content/enemyHitGeomet
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { EnemyId, LinkedTurretMountDef } from '@content/types';
 import { resolveSectorDef } from '@content/types';
-import { ROOT, SHOT_HIT_FACTOR_BPS as TOOL_FACTOR_BPS, measureEnemyArt } from '../../tools/simsize/enemyHitGeometry.mjs';
+import {
+  R1_PINNED_ART_SNAPSHOTS,
+  ROOT,
+  SHOT_HIT_FACTOR_BPS as TOOL_FACTOR_BPS,
+  TABLE_PATH,
+  checkTableStatus,
+  measureEnemyArt,
+} from '../../tools/simsize/enemyHitGeometry.mjs';
 
 const FX = 256;
 /** Art may move by a pixel (re-export, anchor nudge) before the table must be regenerated. */
@@ -20,25 +27,17 @@ const RADIUS_TOLERANCE_FX = FX;
 const EXTENT_TOLERANCE_FX = 2 * FX;
 
 /**
- * Wave 4 integration pin (i1): regenerating `ENEMY_ART_GEOMETRY` for the Wave 4 pack updates pushed the
- * `tests/sim/determinism.test.ts` lowHold Spread boss clear on seed 777 out of band (3,642t > 3,600t ceiling).
- * Per the Wave 4 integration contract, the R1 table is kept pinned rather than loosening the balance gate,
- * and manifest-match tolerance is relaxed only for the 7 enemies whose Wave 4 pack art drifted past default.
+ * TODO(re-freeze R2, IMPLEMENTATION_PLAN_V0.8.md §8): delete `R1_PINNED_ART_SNAPSHOTS` when regenerating
+ * `ENEMY_ART_GEOMETRY` and re-freezing golden hashes in R2 (see `agents/graphics-review/wave5/v2/SIM_R1_REVIEW.md` P1-1).
+ *
+ * Wave 4 art updates resized 12 enemies after R1 froze `ENEMY_ART_GEOMETRY`. Rather than widening open-ended
+ * tolerances, each of the 12 rows is pinned to BOTH its frozen R1 table entry AND the exact sprite dimensions
+ * measured today by `measureEnemyArt()`, so ANY further art change to those 12 sprites fails immediately while
+ * every other enemy stays at default tolerance.
  */
-interface ManifestDriftException {
-  readonly radiusTolFx?: number;
-  readonly extentTolFx?: number;
-  readonly allowNullRowForSprite?: string;
-}
-const W4_PINNED_EXCEPTIONS: Partial<Record<EnemyId, ManifestDriftException>> = {
-  enemy_boss_drone: { allowNullRowForSprite: 'v8s_boss_drone_0' }, // core-a added 24x24 sprite after R1 freeze
-  enemy_missile_corvette: { radiusTolFx: 3 * FX, extentTolFx: 3 * FX }, // c-seaair 35x50 -> 41x50 (f1)
-  enemy_heavy_crawler: { radiusTolFx: 3 * FX, extentTolFx: 5 * FX }, // c-rail 47x51 -> 39x45 (f2)
-  enemy_slag_minelayer: { extentTolFx: 5 * FX }, // c-seaair 43x36 -> 53x36 (f1)
-  enemy_desert_shutter_bunker: { radiusTolFx: 2 * FX }, // s2-ground 39x35 -> 39x39 (f2)
-  enemy_rocket_battery: { radiusTolFx: 2 * FX }, // s2-ground 35x36 -> 39x39 (f2)
-  enemy_radar_spire: { extentTolFx: 4 * FX }, // c-fort 35x50 -> 37x54 (f2)
-};
+const PINNED_SNAPSHOTS = R1_PINNED_ART_SNAPSHOTS as Partial<
+  Record<EnemyId, (typeof R1_PINNED_ART_SNAPSHOTS)[string]>
+>;
 
 const measured = measureEnemyArt();
 const ids = Object.keys(ENEMIES) as EnemyId[];
@@ -48,27 +47,76 @@ describe('v0.8 R1 enemy hit geometry table', () => {
     expect(Object.keys(ENEMY_ART_GEOMETRY).sort()).toEqual([...ids].sort());
   });
 
-  it('matches the measured pack art within tolerance', () => {
+  it('matches the measured pack art within tolerance (and pins the 12 R1-held rows to exact art snapshots)', () => {
+    expect(Object.keys(PINNED_SNAPSHOTS)).toHaveLength(12);
     const drift: string[] = [];
     for (const id of ids) {
       const row = ENEMY_ART_GEOMETRY[id];
       const art = measured[id] ?? null;
-      const ex = W4_PINNED_EXCEPTIONS[id];
+      const snap = PINNED_SNAPSHOTS[id];
+      if (snap !== undefined) {
+        // Exact match on the frozen R1 table row
+        if (snap.pinned === null) {
+          if (row !== null) drift.push(`${id}: expected pinned null row, got ${row.sprite}`);
+        } else if (
+          row === null ||
+          row.sprite !== snap.pinned.sprite ||
+          row.minDimFx !== snap.pinned.minDimFx ||
+          row.shotHitRadiusFx !== snap.pinned.shotHitRadiusFx ||
+          row.visHalfWFx !== snap.pinned.visHalfWFx ||
+          row.visHalfHFx !== snap.pinned.visHalfHFx
+        ) {
+          drift.push(`${id}: table row changed from pinned R1 snapshot`);
+        }
+        // Exact match on the live measured sprite dimensions (any FURTHER art drift fails)
+        if (
+          art === null ||
+          art.sprite !== snap.art.sprite ||
+          art.opaqueW !== snap.art.opaqueW ||
+          art.opaqueH !== snap.art.opaqueH ||
+          art.minDimPx !== snap.art.minDimPx ||
+          art.shotHitRadiusFx !== snap.art.shotHitRadiusFx ||
+          art.halfWPx !== snap.art.halfWPx ||
+          art.halfHPx !== snap.art.halfHPx
+        ) {
+          drift.push(
+            `${id}: measured art drifted from R1 snapshot (expected ${snap.art.sprite} ${snap.art.opaqueW}x${snap.art.opaqueH} shotR=${snap.art.shotHitRadiusFx} half=${snap.art.halfWPx}x${snap.art.halfHPx}, got ${art === null ? 'null' : `${art.sprite} ${art.opaqueW}x${art.opaqueH} shotR=${art.shotHitRadiusFx} half=${art.halfWPx}x${art.halfHPx}`})`,
+          );
+        }
+        continue;
+      }
       if (row === null || art === null) {
-        if (row === null && art !== null && ex?.allowNullRowForSprite === art.sprite) continue;
         if (row !== art) drift.push(`${id}: table ${row === null ? 'null' : row.sprite} vs art ${art === null ? 'null' : art.sprite}`);
         continue;
       }
-      const radiusTol = ex?.radiusTolFx ?? RADIUS_TOLERANCE_FX;
-      const extentTol = ex?.extentTolFx ?? EXTENT_TOLERANCE_FX;
       if (row.sprite !== art.sprite) drift.push(`${id}: sprite ${row.sprite} vs ${art.sprite}`);
-      if (Math.abs(row.shotHitRadiusFx - art.shotHitRadiusFx) > radiusTol) {
+      if (Math.abs(row.shotHitRadiusFx - art.shotHitRadiusFx) > RADIUS_TOLERANCE_FX) {
         drift.push(`${id}: shotHitRadiusFx ${row.shotHitRadiusFx} vs ${art.shotHitRadiusFx}`);
       }
-      if (Math.abs(row.visHalfWFx - art.halfWPx * FX) > extentTol) drift.push(`${id}: visHalfWFx ${row.visHalfWFx} vs ${art.halfWPx * FX}`);
-      if (Math.abs(row.visHalfHFx - art.halfHPx * FX) > extentTol) drift.push(`${id}: visHalfHFx ${row.visHalfHFx} vs ${art.halfHPx * FX}`);
+      if (Math.abs(row.visHalfWFx - art.halfWPx * FX) > EXTENT_TOLERANCE_FX) drift.push(`${id}: visHalfWFx ${row.visHalfWFx} vs ${art.halfWPx * FX}`);
+      if (Math.abs(row.visHalfHFx - art.halfHPx * FX) > EXTENT_TOLERANCE_FX) drift.push(`${id}: visHalfHFx ${row.visHalfHFx} vs ${art.halfHPx * FX}`);
     }
-    expect(drift, 'run `node tools/simsize/enemyHitGeometry.mjs` after changing enemy art').toEqual([]);
+    expect(drift, 'run `node tools/simsize/enemyHitGeometry.mjs` (or update R2 worklist) after changing enemy art').toEqual([]);
+  });
+
+  it('tool --check recognizes the 12 R1-pinned rows and still fails on any drift outside the snapshot', () => {
+    const current = readFileSync(TABLE_PATH, 'utf8');
+    const status = checkTableStatus(current, measured);
+    expect(status.ok).toBe(true);
+    expect(status.drift).toEqual([]);
+    expect([...status.pinnedRows].sort()).toEqual(Object.keys(R1_PINNED_ART_SNAPSHOTS).sort());
+
+    // Any further drift on a pinned row fails --check.
+    const mutatedPinned = { ...measured, enemy_missile_corvette: { ...measured.enemy_missile_corvette!, opaqueW: 42 } };
+    const failedPinned = checkTableStatus(current, mutatedPinned);
+    expect(failedPinned.ok).toBe(false);
+    expect(failedPinned.drift).toContain('enemy_missile_corvette');
+
+    // Any drift on a non-pinned row fails --check.
+    const mutatedOther = { ...measured, enemy_light_tank: { ...measured.enemy_light_tank!, halfWPx: 99 } };
+    const failedOther = checkTableStatus(current, mutatedOther);
+    expect(failedOther.ok).toBe(false);
+    expect(failedOther.drift).toContain('enemy_light_tank');
   });
 
   it('uses the tool\'s shot-hit factor (D5 band 40-45 %)', () => {

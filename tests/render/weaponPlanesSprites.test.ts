@@ -2,7 +2,7 @@
  * Fire Sharker v0.7 — Phase 1 Seat 1E: Weapon-Bound Aircraft Sprite Bakery verification.
  *
  * Covers `src/render/sprites/bakery/weaponPlanes.ts` (dark-launched; wired in Wave 3.1D):
- *  - 50 `plane_<shortKey>_p{1|2}_<bank>` sprites: `L3_AirUnits`, `≤ PLANE_MAX_SIZE_2X²` (v0.8: 72², v0.7: 56²), binary alpha, exact `b0`
+ *  - 50 `plane_<shortKey>_p{1|2}_<bank>` sprites: `L3_AirUnits`, `≤ PLANE_MAX_SIZE_2X²` (56²), binary alpha, exact `b0`
  *    mirror symmetry, `b0` mask == `rasterizePlaneMask` (`PLANE_HULLS` parity), bank foreshortening.
  *  - Byte-identical P1/P2 alpha masks → exactly 25 deduplicated Core Silhouette shapes.
  *  - Pairwise centre-aligned `b0` IoU `≤ 0.66` (hard gate `< 0.70`).

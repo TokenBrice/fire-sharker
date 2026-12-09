@@ -741,10 +741,12 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       return worst / (PLAYFIELD_W * PLAYFIELD_H);
     };
     expect(PLAYER_FIRE_MAX_COVERAGE_PX).toBe(48_600);
-    expect(worstRatio('wpn_spread', 0)).toBeLessThanOrEqual(0.5);
-    expect(worstRatio('wpn_flame', 0)).toBeLessThanOrEqual(0.5);
-    expect(worstRatio('wpn_flame', OH.flameBackdraft)).toBeLessThanOrEqual(0.5);
-    expect(worstRatio('wpn_beam', 0)).toBeLessThanOrEqual(0.5);
+    // MERGE_REVIEW P2-6 / Lesson L4: keep tight per-weapon caps at measured + 2 pp (flag-off 2P Lv 4
+    // measured: spread 7.79%, flame 14.90%, backdraft 14.81%, beam 16.54%), well below the 50% §4 envelope.
+    expect(worstRatio('wpn_spread', 0)).toBeLessThanOrEqual(0.1);
+    expect(worstRatio('wpn_flame', 0)).toBeLessThanOrEqual(0.17);
+    expect(worstRatio('wpn_flame', OH.flameBackdraft)).toBeLessThanOrEqual(0.17);
+    expect(worstRatio('wpn_beam', 0)).toBeLessThanOrEqual(0.19);
   });
 
   it('beam lanes pick v0.5 class/tier sprites: hollow-rail core, wing_hi inner rails, wing outer rails & v0.7 Overhaul variants', () => {

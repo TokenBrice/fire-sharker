@@ -80,7 +80,9 @@ The e2e coverage and VRAM checks passed at v0.7's tighter 35% and 10 / 22 MB cei
 
 ## 4. v8art player sprite mapping and the v0.7 plane sprite ids
 
-There is one v0.8 player hull: Track S `v8s_player_<bm2|bm1|b0|bp1|bp2>`, a red single-prop fighter. It maps to the closest v0.7 plane, the **MK-I Fire Shark** (`wpn_flamer`, single nose prop, P1 Crimson), and only for **P1** (`V8_PLAYER_PLANE`, `v8PlayerPlaneArt()` in `src/render/v8art.ts`). Every other plane, and all of P2, draws its v0.7 sprite. With the flag off, every plane draws v0.7 art. If the hull is missing, the fallback is `plane_flamer_p1_b0`.
+> **Update (wave 4 p2 / wave 6 h1, MERGE_REVIEW P2-7):** the interim P1-only `V8_PLAYER_PLANE` / `v8PlayerPlaneArt` mapping described below is **retired**. All five planes (P1 and P2) now resolve their v0.8 art through pack `replaces` aliases (`assets/sprites/v7-planes-jets`, `assets/sprites/v7-planes-props`), with prop/socket attach points in `src/render/sprites/v8PlaneRigs.ts`. The 9 orphaned `v8s_player_*` frames in `pilot-s` and 8 orphaned salvage/fragment frames in `s2-small` are deferred to the next generator rebuild of those packs (never hand-edited).
+
+There is one v0.8 player hull (historical wave 3 state): Track S `v8s_player_<bm2|bm1|b0|bp1|bp2>`, a red single-prop fighter. It mapped to the closest v0.7 plane, the **MK-I Fire Shark** (`wpn_flamer`, single nose prop, P1 Crimson), and only for **P1** (`V8_PLAYER_PLANE`, `v8PlayerPlaneArt()` in `src/render/v8art.ts`). Every other plane, and all of P2, drew its v0.7 sprite. With the flag off, every plane draws v0.7 art. If the hull is missing, the fallback is `plane_flamer_p1_b0`.
 
 v0.7 plane sprite ids (`planeSpriteId(weaponId, pilot, bank)`, `PLANE_SPRITE_IDS`; 5 planes × P1/P2 × 5 banks = 50, all `L3_AirUnits`, 2×):
 
@@ -119,4 +121,14 @@ v0.7 plane sprite ids (`planeSpriteId(weaponId, pilot, bank)`, `PLANE_SPRITE_IDS
 - Captures (port 4260, 1280×720, seed 7, `--weapon wpn_flamer`):
   - `capture/classic-s2-mid-{canvas,page}.png` (`?v8art=1`): v0.8 Track S hull on the P1 Fire Shark, v8 units and terrain, zero vertical chrome, no idle boss strip, v0.7 pilot panel.
   - `capture-flagoff/…`: the same tick (267) and scroll (1,607 px) with v0.7 art. Flag-off is intact, and the flag does not touch the sim.
+
+## 8. `git bisect skip` candidates (wave 3 lead merges, MERGE_REVIEW P2-1)
+
+Two later wave 3 lead merges on `v08/graphics` did not compile until subsequent repair commits (`8fb0817` fixed missing `classic_s6` closing lines in `stageTiles/registry.ts`; `9a72aac` fixed a duplicate `const overlay` in `renderer.ts`). When bisecting across wave 3, skip:
+
+```sh
+git bisect skip 36d2a67 d1e5f32 d6978ac 9a71637 2d71524 2df6fb5 1c6ab0c fa6b9cd
+```
+
+Process rule: run `pnpm typecheck` before every lead merge commit.
 

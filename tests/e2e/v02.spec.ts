@@ -1,8 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
-/** v0.8 §4 opaque-core player-fire ceiling (`PLAYER_FIRE_MAX_COVERAGE_PX`, 50%); v0.7 pinned 34,020 px / 35%. */
+/** v0.8 §4 opaque-core player-fire ceiling (`PLAYER_FIRE_MAX_COVERAGE_PX`, 50%); flag-off sentinel <= 36% (MERGE_REVIEW P2-6). */
 const MAX_VFX_COVERAGE_PX = 48_600;
+const FLAG_OFF_MAX_VFX_COVERAGE_RATIO = 0.36;
 
 interface ViewportRect {
   readonly left: number;
@@ -795,6 +796,9 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
       expect(metrics.maxCoveredPx, `${opts.weapon} maxCoveredPx <= budget`).toBeLessThanOrEqual(MAX_VFX_COVERAGE_PX);
       expect(metrics.maxCoverageRatio, `${opts.weapon} maxCoverageRatio > 0`).toBeGreaterThan(0);
       expect(metrics.maxCoverageRatio, `${opts.weapon} maxCoverageRatio <= 50%`).toBeLessThanOrEqual(0.5);
+      expect(metrics.maxCoverageRatio, `${opts.weapon} flag-off coverage sentinel <= 36%`).toBeLessThanOrEqual(
+        FLAG_OFF_MAX_VFX_COVERAGE_RATIO,
+      );
 
       if (opts.screenshotPath) {
         await page.screenshot({ path: opts.screenshotPath });

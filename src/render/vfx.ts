@@ -597,6 +597,9 @@ function writeSample(
   return sample;
 }
 
+/** Predicate matching `PixiRenderer`'s pack-alias check: true only when the v0.8 plane frame actually loaded. */
+export type V8PlaneDrawnCheck = (weaponId: WeaponId, pilot: 0 | 1) => boolean;
+
 /** Fill `out` with render samples for all active player shots + Flamer 3-orb boiling tip crowns (reuses `out`'s objects). */
 export function samplePlayerShots(
   slots: readonly Readonly<PlayerShotSlot>[],
@@ -604,6 +607,7 @@ export function samplePlayerShots(
   out: PlayerShotRenderSample[] = [],
   pilots?: readonly PilotRenderHint[],
   v8Art = isV8ArtEnabled(),
+  v8PlaneDrawn?: V8PlaneDrawnCheck,
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
   flamerTipAge.fill(-1);
@@ -646,13 +650,14 @@ export function samplePlayerShots(
     // they were fired from (symmetric to the Shark Fire `minTop` wall), so the aircraft hull stays crisp.
     // Radial `isShrapnel` shards (Prism Nova) & N1 children are exempt from nose-clip. The clip row is
     // the plane's own muzzle socket (`muzzleNoseDyPx(weaponId)`).
+    const planeV8 = v8Art && (v8PlaneDrawn ? v8PlaneDrawn(s.weaponId, s.pilot) : true);
     const maxBottom =
       !isWingman &&
       !isShrapnel &&
       s.vx === 0 &&
       ((s.weaponId === 'wpn_beam' && s.shotBehavior === SHOT_BEHAVIOR.STANDARD) ||
-        (v8Art && s.weaponId === 'wpn_flamer' && !isSuperCrown))
-        ? Math.floor(s.originY / FX_SCALE) - ((v8Art ? v8PlaneRig(s.weaponId)?.nozzleDy : undefined) ?? muzzleNoseDyPx(s.weaponId)) // p2
+        (planeV8 && s.weaponId === 'wpn_flamer' && !isSuperCrown))
+        ? Math.floor(s.originY / FX_SCALE) - ((planeV8 ? v8PlaneRig(s.weaponId)?.nozzleDy : undefined) ?? muzzleNoseDyPx(s.weaponId)) // p2 / h1
         : null;
     // Rotate angled Spread chevrons/crescents, Jet Lance, angled Beam refraction, Volt-Seekers,
     // Fire Shark Flamer ribbons/sparks, Flame/Beam radial shrapnel, homing wingman missiles, and ricochet rounds along velocity.
@@ -690,10 +695,10 @@ export function samplePlayerShots(
     } // end x2
     let sampleX = xFx / FX_SCALE;
     let sampleY = yFx / FX_SCALE;
-    // Under v0.8, freshly emitted angled flank Flamer segments AND freshly spawned Spread bolts shift forward
-    // from the larger 36×32 plane's nose/gun barrels so newly fired bolts never overlap the red wings! Only a
-    // plane drawn with v0.8 art that has a rig (p2: `v8PlaneRig`) gets the push; v0.7 hulls keep their sockets.
-    const v8Hull = v8Art && v8PlaneRig(s.weaponId) !== undefined; // p2
+    // Under v0.8, freshly emitted angled flank Flamer segments shift forward from the larger 34×32 plane's
+    // nose/gun barrels so newly fired ribbons never overlap the red wings. Only a plane drawn with v0.8 art
+    // that has a rig (p2: `v8PlaneRig`) gets the push; v0.7 hulls and jets keep their sockets.
+    const v8Hull = planeV8 && v8PlaneRig(s.weaponId) !== undefined; // p2 / h1
     if (v8Hull && !isWingman && !isShrapnel && !isSuperCrown && s.weaponId === 'wpn_flamer' && s.vx !== 0 && s.ageTicks <= 2) {
       const spd = Math.hypot(s.vx, s.vy);
       if (spd > 1) {
@@ -701,14 +706,6 @@ export function samplePlayerShots(
         sampleX += (s.vx / spd) * push;
         sampleY += (s.vy / spd) * push;
         scaleY = Math.min(scaleY, 0.72);
-      }
-    } else if (v8Hull && !isWingman && !isShrapnel && s.weaponId === 'wpn_spread' && s.ageTicks <= 1) {
-      const spd = Math.hypot(s.vx, s.vy);
-      if (spd > 1) {
-        const push = s.ageTicks === 0 ? (s.shotClass === 1 ? 15 : 13) : 6;
-        sampleX += (s.vx / spd) * push;
-        sampleY += (s.vy / spd) * push - (s.ageTicks === 0 ? 4 : 0);
-        if (s.ageTicks === 0) scaleY = 0.78;
       }
     }
     const sample = writeSample(
@@ -1034,6 +1031,7 @@ export function appendMuzzleSamples(
   alpha: number,
   out: PlayerShotRenderSample[],
   v8Art = isV8ArtEnabled(),
+  v8PlaneDrawn?: V8PlaneDrawnCheck,
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
   let n = out.length;
@@ -1069,8 +1067,8 @@ export function appendMuzzleSamples(
     if (v8Art) muzzleId = x2V8MuzzleSpriteId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks) ?? muzzleId; // x2: Torch nozzle blast
     // v0.8 muzzle lift on a plane drawn with v0.8 art (p2: its `v8PlaneRig`); every other plane keeps its own
     // v0.7 muzzle socket.
-    const muzzleRig = v8Art ? v8PlaneRig(p.weaponId) : undefined; // p2
-    const noseDy = muzzleRig ? muzzleRig.muzzleDy + (m.kind === 'spread' ? 2 : 0) : muzzleNoseDyPx(p.weaponId);
+    const muzzleRig = v8Art && (v8PlaneDrawn ? v8PlaneDrawn(p.weaponId, m.pilot) : true) ? v8PlaneRig(p.weaponId) : undefined; // p2 / h1
+    const noseDy = muzzleRig ? muzzleRig.muzzleDy : muzzleNoseDyPx(p.weaponId);
     const mScale = v8Art && (m.kind === 'spread' || m.kind === 'flame') ? 1 : pipSwell; // x2: + flame (crisp 1× nozzle blast)
     writeSample(
       out,
@@ -1101,8 +1099,8 @@ export function appendMuzzleSamples(
 }
 
 /**
- * Pure geometry for v0.8 player shield wingtip arcs & focus brackets, sized strictly from the
- * player sprite's actual logical bounds (never hard-coded to a 16 px hull).
+ * Pure geometry for v0.8 player shield wingtip arcs, sized strictly from the player sprite's actual
+ * logical bounds (never hard-coded to a 16 px hull).
  */
 export interface PlayerRingGeometry {
   readonly shieldRadius: number;
@@ -1110,28 +1108,16 @@ export interface PlayerRingGeometry {
   /** Half-angle (radians) of each left/right wingtip shield arc. */
   readonly shieldArcHalfAngle: number;
   readonly shieldOuterArcHalfAngle: number;
-  readonly focusHalfW: number;
-  readonly focusHalfH: number;
-  readonly focusArm: number;
-  /** Target logical scale for `graze_ring` so it clears the hull without crowding the 2 px hitbox dot. */
-  readonly grazeRingScale: number;
 }
 
-export function computePlayerRingGeometry(logicalW: number, logicalH: number): PlayerRingGeometry {
+export function computePlayerRingGeometry(logicalW: number, _logicalH = logicalW): PlayerRingGeometry {
   const halfW = Math.max(8, logicalW * 0.5);
-  const halfH = Math.max(8, logicalH * 0.5);
-  const halfSpan = Math.max(halfW, halfH);
   const shieldRadius = Math.ceil(halfW) + 4;
   return {
     shieldRadius,
     shieldOuterRadius: shieldRadius + 3,
     shieldArcHalfAngle: 0.42,
     shieldOuterArcHalfAngle: 0.28,
-    focusHalfW: Math.ceil(halfW) + 5,
-    focusHalfH: Math.ceil(halfH) + 5,
-    focusArm: Math.max(3, Math.min(6, Math.round(halfSpan * 0.25))),
-    // Legacy graze_ring is 34 logical px wide (r ≈ 16); scale gently if hull exceeds 24 px so ring clears wingtips.
-    grazeRingScale: Math.max(1, (halfSpan + 5) / 16),
   };
 }
 

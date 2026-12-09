@@ -1288,9 +1288,10 @@ function readLatencyMarkerFlag(): boolean {
 }
 
 // c1: `?crt=off|scanlines|crt` capture override for the CRT present pass.
-function readCrtModeOverride(): CrtMode | null {
+// h1: gated on `isV8ArtEnabled()` so flag-off stays unchanged (MERGE_REVIEW P1-2).
+export function readCrtModeOverride(): CrtMode | null {
   try {
-    if (typeof location === 'undefined') return null;
+    if (typeof location === 'undefined' || !isV8ArtEnabled()) return null;
     const raw = new URLSearchParams(location.search).get('crt');
     if (raw === 'off' || raw === 'scanlines' || raw === 'crt') return raw;
     return null;
@@ -1298,6 +1299,7 @@ function readCrtModeOverride(): CrtMode | null {
     return null;
   }
 }
+// end h1
 // end c1
 
 function readGraphicsQualityOverride(): EffectiveGraphicsQuality | null {
@@ -1362,6 +1364,10 @@ export class PixiRenderer {
   private crtActive = false;
   private urlCrtOverride: CrtMode | null = readCrtModeOverride();
   // end c1
+  // h1: bound predicate matching drawPlayers() so VFX rigs only activate when the v0.8 plane pack loaded (MERGE_REVIEW P2-4).
+  private readonly isV8PlaneDrawn = (weaponId: WeaponId, pilot: 0 | 1): boolean =>
+    this.v8Pack?.aliases.has(planeSpriteId(weaponId, pilot, 0)) === true;
+  // end h1
   private rendererBackW: number = RENDER_W;
   private rendererBackH: number = RENDER_H;
   private activeLightsCount = 0;
@@ -2605,6 +2611,9 @@ export class PixiRenderer {
    * fallback) and the playfield is at least 3 screen px per logical px; otherwise `'off'`.
    */
   private resolveCrtPresent(devW: number, devH: number): CrtMode {
+    // h1: CRT present pass is a v0.8 feature behind `isV8ArtEnabled()` (MERGE_REVIEW P1-2).
+    if (!isV8ArtEnabled()) return 'off';
+    // end h1
     const req = this.urlCrtOverride ?? this.settings.crtMode ?? 'off';
     if (req === 'off' || this.crtShaderFailed) return 'off';
     const eff = this.effectiveGraphicsQuality();
@@ -5303,14 +5312,17 @@ export class PixiRenderer {
   private drawPlayerFire(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas, app: Application): void {
     // Hit-stop freezes the sim (no shot motion), so sample at alpha 1: frozen shots never wobble.
     const shotAlpha = world.hitStopTicks > 0 ? 1 : alpha;
-    const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players);
-    if (isV8ArtEnabled()) {
+    // h1: pass pack-alias check so VFX nozzle clip / muzzle lift match drawPlayers() (MERGE_REVIEW P2-4).
+    const v8Art = isV8ArtEnabled();
+    const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players, v8Art, this.isV8PlaneDrawn);
+    if (v8Art) {
       appendV8FlamerRibbonStitches(world.pools.playerShots, world.players, shotAlpha, samples);
     }
     appendArcBoltSamples(this.vfx, samples);
     // Muzzle flares move out of the dimmed L4 RT onto `L4b_PlayerMuzzles` + `L4c_PlayerFireEmissive`.
     this.muzzleSamples.length = 0;
-    appendMuzzleSamples(this.vfx, world, shotAlpha, this.muzzleSamples);
+    appendMuzzleSamples(this.vfx, world, shotAlpha, this.muzzleSamples, v8Art, this.isV8PlaneDrawn);
+    // end h1
     this.coverageDirty = true;
 
     const userOpacity = clampPlayerFireOpacity(this.settings.playerFireOpacity);

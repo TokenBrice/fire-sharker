@@ -22,7 +22,7 @@ export interface V8PlaneRig {
   readonly socketScale: number;
   /** Wingtip-pip spread relative to the v0.7 half span (pips must stay on the wingtips). */
   readonly pipScale: number;
-  /** Muzzle-flash lift above the hitbox (`m.kind === 'spread'` adds 2). */
+  /** Muzzle-flash lift above the hitbox. */
   readonly muzzleDy: number;
   /** Flamer ribbons never draw below this lift (the nozzle mouths), instead of `muzzleNoseDyPx`. */
   readonly nozzleDy: number;

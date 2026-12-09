@@ -10,6 +10,7 @@ import type { ColorBlindMode, DisplayScaleMode, GraphicsQuality, ScreenShakeMode
 import type { FocusNavItemProps } from '../nav/useFocusNav';
 import { PRECISION_DODGE_DESC, PRECISION_DODGE_KEYS, PRECISION_DODGE_LABEL, fitPlayfieldDisplay } from '../format';
 import { Icon, cx } from '../kit';
+import { isV8UiEnabled } from '../v8ui';
 
 export type SettingKey =
   | 'sound'
@@ -26,7 +27,23 @@ export type SettingKey =
   | 'audioAlerts'
   | 'colorblind';
 
+/** Flag-off (v0.7) settings rows (12 rows; `'crt'` is gated behind `?v8art=1`). */
 export const SETTING_ROWS: readonly SettingKey[] = [
+  'sound',
+  'master',
+  'music',
+  'sfx',
+  'graphics',
+  'scaling',
+  'hitbox',
+  'shake',
+  'flash',
+  'fireOpacity',
+  'audioAlerts',
+  'colorblind',
+];
+/** v0.8 (`?v8art=1`) settings rows: inserts `'crt'` right after `'scaling'` (13 rows). */
+export const V8_SETTING_ROWS: readonly SettingKey[] = [
   'sound',
   'master',
   'music',
@@ -42,6 +59,11 @@ export const SETTING_ROWS: readonly SettingKey[] = [
   'colorblind',
 ];
 export const SETTINGS_ROW_COUNT = SETTING_ROWS.length;
+
+/** Active settings rows for the current UI mode (`?v8art=1` reveals the CRT row). */
+export function activeSettingRows(v8Ui: boolean = isV8UiEnabled()): readonly SettingKey[] {
+  return v8Ui ? V8_SETTING_ROWS : SETTING_ROWS;
+}
 
 const GRAPHICS_CYCLE: readonly GraphicsQuality[] = ['auto', 'high', 'balanced', 'retro'];
 const SCALING_CYCLE: readonly DisplayScaleMode[] = ['auto', 'sharp_fit', 'integer'];
@@ -246,10 +268,12 @@ export function applySetting(actions: SettingsPanelProps['actions'], patch: Part
 
 export function SettingsPanel(p: SettingsPanelProps) {
   const s = p.settings;
-  const crtWhy = crtInactiveReason(s.crtMode ?? 'off', s.graphicsQuality, useDeviceLogicalScale(s.displayScaleMode)); // c1
+  const rows = activeSettingRows();
+  const deviceLogicalScale = useDeviceLogicalScale(s.displayScaleMode); // c1
+  const crtWhy = rows.includes('crt') ? crtInactiveReason(s.crtMode ?? 'off', s.graphicsQuality, deviceLogicalScale) : null; // c1 / h1
   return (
     <div className={cx('fs-settings-panel', p.className)} role="group" aria-label="Settings">
-      {SETTING_ROWS.map((key, row) => {
+      {rows.map((key, row) => {
         const nav = p.nav(row);
         const v = rowValue(s, key);
         const isVolume = VOLUME_KEY[key] !== undefined;

@@ -54,13 +54,18 @@ const KIT_BY_WEAPON: Readonly<Record<WeaponId, DoctrineKitId>> = {
 };
 
 /**
- * Live boss-encounter window (`[15, 70] s` at 60 Hz), measured exactly like `campaignClear` / `classicCampaignLive`
+ * Live boss-encounter window (`[15, 70] s` at 60 Hz), measured like `campaignClear` / `classicCampaignLive`
  * telemetry: `SectorRunTelemetry.bossTicks` = boss spawn → sector clear, i.e. the 120 t entry + the engaged fight
  * (`BossRuntimeState.elapsedTicks`) + the 180 t clear grace (−1 t hand-off) + the v0.8 D6 world-frozen
  * hit-stop steps (`SectorRunTelemetry.bossHitStopTicks`) = `fightTicks + hitStopTicks + 299`.
+ *
+ * The v0.7 `[900, 4_200] t` band was authored before D6 hit-stop existed, so it gates live encounter ticks
+ * (`bossTicks - hitStopTicks`, excluding world-frozen hit-stop frames); `LIVE_BOSS_WALL_MAX_TICKS` (`4_320 t` = 72 s)
+ * keeps a separate wall-clock sanity cap on raw `bossTicks`.
  */
 const LIVE_BOSS_MIN_TICKS = 900;
 const LIVE_BOSS_MAX_TICKS = 4_200;
+const LIVE_BOSS_WALL_MAX_TICKS = 4_320;
 const LIVE_SEED = 0x4d_2026;
 /** `BOSS_ENTRY_TICKS` (120) + `SECTOR_CLEAR_GRACE_TICKS` (180) − 1: encounter telemetry minus the engaged fight. */
 const ENCOUNTER_OVERHEAD_TICKS = 299;
@@ -183,12 +188,14 @@ describe('v0.7 Phase 4D — 75-cell Live Solo T0 Bot Gate (5 planes × Core S1�
         for (const weaponId of ALL_5_PLANES) {
           const cell = runLiveBossCell(sectorId, weaponId);
           liveSummary.push(cell);
-          const label = `${sectorId} ${weaponId} boss=${cell.bossTicks}t phase=${cell.phase}`;
+          const liveTicks = cell.bossTicks - cell.hitStopTicks;
+          const label = `${sectorId} ${weaponId} live=${liveTicks}t wall=${cell.bossTicks}t hitStop=${cell.hitStopTicks}t phase=${cell.phase}`;
           expect(cell.timedOut, `${label} zero timeout`).toBe(false);
           expect(cell.defeated, `${label} defeated`).toBe(true);
           expect(cell.phase, label).toBe('Victory');
-          expect(cell.bossTicks, label).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
-          expect(cell.bossTicks, label).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
+          expect(liveTicks, `${label} live encounter`).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
+          expect(liveTicks, `${label} live encounter`).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
+          expect(cell.bossTicks, `${label} wall-clock cap`).toBeLessThanOrEqual(LIVE_BOSS_WALL_MAX_TICKS);
           expect(cell.fightTicks, `${label} engaged fight`).toBeGreaterThan(0);
           // v0.8 D6: the boss-death freeze (8 t) always lands inside the window; part breaks / bombs add more.
           expect(cell.hitStopTicks, `${label} boss-death hit-stop`).toBeGreaterThanOrEqual(BOSS_DEATH_HITSTOP_TICKS);
@@ -198,12 +205,13 @@ describe('v0.7 Phase 4D — 75-cell Live Solo T0 Bot Gate (5 planes × Core S1�
     }
   }
 
-  it('aggregates exactly 75 live cells: 0 timeouts, every boss fight inside [900, 4_200] t', () => {
+  it('aggregates exactly 75 live cells: 0 timeouts, every live boss fight inside [900, 4_200] t (wall <= 4_320 t)', () => {
     expect(liveSummary).toHaveLength(75);
     expect(liveSummary.filter((c) => c.timedOut)).toHaveLength(0);
-    const ticks = liveSummary.map((c) => c.bossTicks);
-    expect(Math.min(...ticks)).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
-    expect(Math.max(...ticks)).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
+    const liveTicks = liveSummary.map((c) => c.bossTicks - c.hitStopTicks);
+    expect(Math.min(...liveTicks)).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
+    expect(Math.max(...liveTicks)).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
+    expect(Math.max(...liveSummary.map((c) => c.bossTicks))).toBeLessThanOrEqual(LIVE_BOSS_WALL_MAX_TICKS);
   });
 });
 
@@ -271,13 +279,15 @@ describe('v0.7 Phase 4D — Boss Practice Gate (canonical bossHpMultBps, Doctrin
       maxTicks: 12_000,
     });
     const s = res.sectors[0]!;
-    const label = `${bossId} practice boss=${s.bossTicks}t`;
+    const liveTicks = s.bossTicks - s.bossHitStopTicks;
+    const label = `${bossId} practice live=${liveTicks}t wall=${s.bossTicks}t hitStop=${s.bossHitStopTicks}t`;
     expect(res.world.boss.bossId, label).toBe(bossId);
     expect(s.bossTimedOut, `${label} zero timeout`).toBe(false);
     expect(s.bossDefeated, `${label} defeated`).toBe(true);
     expect(res.world.phase, label).toBe('Victory');
-    expect(s.bossTicks, label).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
-    expect(s.bossTicks, label).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
+    expect(liveTicks, `${label} live encounter`).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
+    expect(liveTicks, `${label} live encounter`).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
+    expect(s.bossTicks, `${label} wall-clock cap`).toBeLessThanOrEqual(LIVE_BOSS_WALL_MAX_TICKS);
     // Boss Practice never opens a Refit Bay and never banks campaign rewards.
     expect(res.draftCommands, `${label} 0 modals`).toEqual([]);
     expect(res.world.economy.bankedRewards.clearedBossIds, label).toEqual([]);
