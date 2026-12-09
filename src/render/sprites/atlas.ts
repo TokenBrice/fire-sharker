@@ -19,6 +19,7 @@
 
 import { Assets, BufferImageSource, Rectangle, Texture, type Spritesheet, type TextureSource } from 'pixi.js';
 import type { RawBakedSprite, SpriteId } from './proceduralBakery';
+import { isV8BeamSeekerEmissiveId } from './bakery/v8Fx'; // x1
 
 export type { RawBakedSprite, SpriteId } from './proceduralBakery';
 
@@ -173,6 +174,7 @@ export interface HybridSpriteAtlas extends SpriteAtlas {
 export function isRuntimeEmissiveSpriteId(id: string): boolean {
   return (
     (id.startsWith('boss_') && id.includes('_core_')) ||
+    isV8BeamSeekerEmissiveId(id) || // x1
     id.startsWith('shot_') ||
     id === 'fx_arc_bolt' ||
     id.startsWith('fx_flamer_bulb_') ||

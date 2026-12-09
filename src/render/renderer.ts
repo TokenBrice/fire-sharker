@@ -102,6 +102,7 @@ import { loadV8SpritePacks, v8DirIndex, v8Frame, V8_UNIT_RIGS, type V8SpritePack
 import { isV8ArtEnabled } from './v8art';
 import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane attach points (props, sockets)
 import { V7_JET_EXHAUST, v7JetExhaustFrame } from './sprites/v7PlanesJets'; // p1 (v7-planes-jets)
+import { v8SeekerTrailSpriteId } from './v8BeamSeeker'; // x1
 import { StageTileField } from './terrain/stageTiles/stageTileField'; // t0: generic stage tile kits
 import { stageTileKitPending } from './terrain/stageTiles/registry'; // t0
 import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
@@ -5467,8 +5468,25 @@ export class PixiRenderer {
     }
     // Curved Macross vapor contrail pips for Volt-Seeker missiles on L5
     // (zero-GC batched SpritePool BEFORE pickups/callouts so contrails draw cleanly underneath pickups).
+    const v8SeekerTrails = isV8ArtEnabled(); // x1
     for (const st of this.vfx.seekerTrails) {
       if (!st.active) continue;
+      // x1: v0.8 sprite vapor / volt-ion puffs (4 frames) replace the white squares for seeker trails
+      const v8TrailId = v8SeekerTrails ? v8SeekerTrailSpriteId(st.color, st.ageTicks, st.maxTicks) : null;
+      if (v8TrailId !== null && atlas.has(v8TrailId)) {
+        const ts = this.place(pool, atlas, v8TrailId, st.x, st.y);
+        ts.alpha = Math.min(0.9, 1.1 - st.ageTicks / Math.max(1, st.maxTicks));
+        const te = atlas.entry(v8TrailId);
+        if (te.emissiveTexture) {
+          const glow = emissivePool.next(te.emissiveTexture);
+          glow.anchor.copyFrom(ts.anchor);
+          glow.position.copyFrom(ts.position);
+          glow.scale.copyFrom(ts.scale);
+          glow.blendMode = 'add';
+          glow.alpha = fxAddAlpha * 0.6;
+        }
+        continue;
+      } // end x1
       const t = st.ageTicks / Math.max(1, st.maxTicks);
       const fade = 1 - t;
       const sz = Math.max(2, Math.round(st.radius * 2 * (0.75 + 0.55 * t) * RENDER_SCALE));
