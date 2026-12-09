@@ -1026,7 +1026,10 @@ export const BOSS_S5_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] 
   [44, -10],
 ];
 
-export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = {
+// k5: v0.8 Core Sector 5 crawler-carrier art behind `?v8art=1` (src/render/bossVisualsCore/s5CryoCarrier.ts); flag off =
+// this legacy data, unchanged.
+import { withV8CoreS5 } from './bossVisualsCore/s5CryoCarrier'; // k5
+export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({ // k5
   bossId: 'boss_s5_cryo_carrier',
   sectorId: 'sec_5_frostbound_perimeter',
   layer: 'ground',
@@ -1170,7 +1173,7 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = {
     mistColor: V04_PRESENTATION.cryoRing,
     windStreakColor: V04_PRESENTATION.windStreak,
   },
-};
+}); // end k5
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Sector 6 — Otakebi Aerial Command Core (`boss_s6_otakebi`, 280×180 2×, AIRBORNE on L3_AirBoss!)
