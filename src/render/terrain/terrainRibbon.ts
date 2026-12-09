@@ -313,8 +313,6 @@ export interface TerrainRibbonUpdateOptions {
   readonly destroyedBridgeIds?: ReadonlySet<number>;
   /** Non-owning `SpriteAtlas` for stage-tile landmark lookups. */
   readonly atlas?: SpriteAtlas | null;
-  /** Kept for caller compat; stage tiles draw their own animated water. */
-  readonly useWaterFilter?: boolean;
   /** Deterministic animation tick for stage-tile sea weave & sun glints. */
   readonly animTick?: number;
 }

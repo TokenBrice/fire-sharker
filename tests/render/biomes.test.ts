@@ -13,7 +13,6 @@ import {
   type ClassicBiomeId,
 } from '@render/biomes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
-import { WATER_MAX_CAUSTIC_STRENGTH } from '@render/shaders/waterFilter';
 import {
   COLOR_BLIND_MATRICES,
   COLOR_BLIND_MODES,
@@ -137,7 +136,6 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Weapon-bound plane hul
 
     for (const biomeId of ALL_BIOME_IDS) {
       const theme = BIOME_THEMES[biomeId];
-      expect(theme.causticStrength).toBeLessThanOrEqual(WATER_MAX_CAUSTIC_STRENGTH);
       expect(theme.cloudShadowAlpha).toBeLessThanOrEqual(0.18);
       for (const [swatch, hex] of Object.entries(theme.palette)) {
         const [r, g, b] = unpackRgb(hex);

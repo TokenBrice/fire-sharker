@@ -188,9 +188,8 @@ export class CoreStageTileField implements StageTileTerrain {
     return this.inner.queryCanopiesNear(screenX, screenY, scrollPx, radiusPx, out);
   }
 
-  /** Legacy procedural props (e.g. Core S2 baked palms/radar/barge) are suppressed under `?v8art=1` so they do not double up. */
-  queryCanopiesInWorldYRange(minWorldY: number, maxWorldY: number, out: TerrainStamp[]): number {
-    if (this.kit.options.legacyCanopySprites) return this.inner.queryCanopiesInWorldYRange(minWorldY, maxWorldY, out);
+  /** Legacy procedural props are suppressed so they do not double up with the committed stage tiles. */
+  queryCanopiesInWorldYRange(_minWorldY: number, _maxWorldY: number, out: TerrainStamp[]): number {
     out.length = 0;
     return 0;
   }

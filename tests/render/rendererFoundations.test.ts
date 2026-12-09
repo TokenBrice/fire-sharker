@@ -36,7 +36,7 @@ import type { SectorId, WeaponId } from '@content/types';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { DEFAULT_RENDER_ACCESSIBILITY } from '@render/filters';
 import { huskKindForEnemyId, shutterBunkerPose } from '@render/livingWorld';
-import { PLAYFIELD_H, RENDER_LAYERS } from '@render/palette';
+import { RENDER_LAYERS } from '@render/palette';
 import { PixiRenderer, computeCapsuleBeamEndpoints, resolveBossWindDirection } from '@render/renderer';
 import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
 import {
@@ -48,7 +48,6 @@ import {
 import { planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
 import { HITBOX_CALIBRATION_PULSE_TICKS, VfxSystem } from '@render/vfx';
 import { bakeSectorPack, registerSectorPackBaker, unregisterSectorPackBaker } from '@render/sprites/proceduralBakery';
-import { S4_OASIS_TRANSITION_PX } from '@render/terrain/sector4Dune';
 import { isNonSolidSurface, type SurfaceKind } from '@render/terrain/types';
 
 const MB = 1024 * 1024;
@@ -480,8 +479,8 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     }
   });
 
-  it('P0-5: S4 Boss twin_orbit sockets align with rendered catamaran hull & WaterFilter disables on dry S4 segments (0, 6, 7, and 5 past bastion transition)', () => {
-    // 1. S4 Twin-Hull Leviathan uses twin_orbit and its sim part offsets match rendered catamaran hull sockets to the exact pixel
+  it('P0-5: S4 Boss twin_orbit sockets align with rendered catamaran hull', () => {
+    // S4 Twin-Hull Leviathan uses twin_orbit and its sim part offsets match rendered catamaran hull sockets to the exact pixel
     expect(BOSSES.boss_s4_twin_leviathan.motion.kind).toBe('twin_orbit');
     for (const partSpec of BOSS_S4_VISUAL_SPEC.parts) {
       const defPart = BOSSES.boss_s4_twin_leviathan.parts.find((p) => p.id === partSpec.partId);
@@ -494,73 +493,6 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       expect(defCore, coreSpec.corePartId).toBeDefined();
       expect(defCore!.offsetXFx / FX_SCALE, `${coreSpec.corePartId} offsetX`).toBe(coreSpec.offsetX);
       expect(defCore!.offsetYFx / FX_SCALE, `${coreSpec.corePartId} offsetY`).toBe(coreSpec.offsetY);
-    }
-
-    // 2. WaterFilter FBO disable on dry S4 desert segments (0, 6, 7, and 5 once scrollPx >= bastionStartWorldY + transitionPx)
-    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    const renderer = new PixiRenderer({ latencyMarker: false });
-    try {
-      renderer.initLightingFilters();
-      renderer.mountRuntimeResources();
-      renderer.prepareSector('sec_4_scorched_dune', 0);
-
-      const priv = renderer as unknown as {
-        shaderFallback: boolean;
-        waterFilter: { enabled: boolean } | null;
-        terrainField: { observeTimeline(sectorId: string, seg: number, scrollPx: number): void };
-        scrollPxScratch: number;
-        updateShaders(
-          world: {
-            tick: number;
-            timeline: { segmentIndex: number };
-            players: readonly never[];
-            pools: { enemies: readonly never[]; enemyBullets: readonly never[]; playerShots: readonly never[]; hazards: readonly never[] };
-            boss: { active: boolean };
-          },
-          alpha: number,
-          sx: number,
-          sy: number,
-        ): void;
-      };
-      priv.shaderFallback = false;
-      expect(priv.waterFilter).not.toBeNull();
-
-      const stepAndCheck = (seg: number, scrollPx: number): boolean => {
-        priv.terrainField.observeTimeline('sec_4_scorched_dune', seg, scrollPx);
-        priv.scrollPxScratch = scrollPx;
-        priv.updateShaders(
-          {
-            tick: 60,
-            timeline: { segmentIndex: seg },
-            players: [],
-            pools: { enemies: [], enemyBullets: [], playerShots: [], hazards: [] },
-            boss: { active: false },
-          },
-          0,
-          0,
-          0,
-        );
-        return priv.waterFilter!.enabled;
-      };
-
-      // Seg 0 (dry dune approach): disabled
-      expect(stepAndCheck(0, 100)).toBe(false);
-      // Seg 1..4 (oasis river active): enabled
-      expect(stepAndCheck(1, 500)).toBe(true);
-      expect(stepAndCheck(2, 1_000)).toBe(true);
-      expect(stepAndCheck(3, 1_500)).toBe(true);
-      expect(stepAndCheck(4, 2_000)).toBe(true);
-      // Seg 5 entry at scroll=2500 -> bastionStartWorldY = 2500 + 360 = 2860; oasis still visible -> enabled!
-      expect(stepAndCheck(5, 2_500)).toBe(true);
-      expect(stepAndCheck(5, 2_500 + PLAYFIELD_H + S4_OASIS_TRANSITION_PX - 1)).toBe(true);
-      // Once scrollPx >= bastionStartWorldY + S4_OASIS_TRANSITION_PX -> completely dry -> disabled!
-      expect(stepAndCheck(5, 2_500 + PLAYFIELD_H + S4_OASIS_TRANSITION_PX)).toBe(false);
-      // Seg 6 & 7 (dry bastion / boss): disabled
-      expect(stepAndCheck(6, 3_400)).toBe(false);
-      expect(stepAndCheck(7, 3_900)).toBe(false);
-    } finally {
-      renderer.dispose();
-      getContextSpy.mockRestore();
     }
   });
 
@@ -804,7 +736,6 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       // Simulate active fractional present pass (`810×1080` backbuffer)
       const priv = renderer as unknown as {
         presentPassActive: boolean;
-        waterFilter: { resolution: number | 'inherit' } | null;
         l0LightFilter: { resolution: number | 'inherit' } | null;
         l2aLightFilter: { resolution: number | 'inherit' } | null;
         l3LightFilter: { resolution: number | 'inherit' } | null;
@@ -813,7 +744,6 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       priv.presentPassActive = true;
 
       // 1. Every post-chain filter explicitly pins `resolution === 1`!
-      expect(priv.waterFilter?.resolution).toBe(1);
       expect(priv.l0LightFilter?.resolution).toBe(1);
       expect(priv.l2aLightFilter?.resolution).toBe(1);
       expect(priv.l3LightFilter?.resolution).toBe(1);

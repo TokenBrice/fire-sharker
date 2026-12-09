@@ -86,6 +86,7 @@ import {
   ATMOSPHERE_LIGHT_FRAG,
   AtmosphereLightFilter,
   BALANCED_MAX_LIGHTS,
+  DEFAULT_FILTER_VERT,
   MAX_DYNAMIC_LIGHTS,
   SharedLightBuffer,
   packDynamicLights,
@@ -98,10 +99,8 @@ import { SHARP_BILINEAR_FRAG, SHARP_BILINEAR_VERT, SharpBilinearFilter } from '.
 import { CRT_PRESENT_FRAG, CrtPresentFilter, crtLogicalScale, crtPresentParams, crtScaleEligible } from './shaders/crtPresentFilter';
 import type { CrtMode } from '@content/display';
 // end c1
-import { DEFAULT_FILTER_VERT, WATER_FILTER_FRAG, WaterFilter, type WaterFilterUpdate } from './shaders/waterFilter';
-import { S4_OASIS_TRANSITION_PX, Sector4DuneField } from './terrain/sector4Dune';
 import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
-import { RIVER_ENVELOPE_MAX_X_2X, TerrainRibbon } from './terrain/terrainRibbon';
+import { TerrainRibbon } from './terrain/terrainRibbon';
 import {
   loadV8CorePacks,
   peekV8StagePackBundle,
@@ -1252,7 +1251,6 @@ export interface ContainerFilterWiring {
 
 export type FilterWiringTargetId =
   | RenderLayerId
-  | 'L0b_Water'
   | 'L2a_GroundAndBoss'
   | 'L2a_GroundFlash'
   | 'L2b_AirShadows'
@@ -1260,10 +1258,8 @@ export type FilterWiringTargetId =
 
 export type FilterWiringInspection = Readonly<Record<FilterWiringTargetId, ContainerFilterWiring>>;
 
-/** Sub-containers under `L0_Terrain` exposed for `TerrainRibbon` integration (Wave 1 merge). */
+/** Sub-containers under `L0_Terrain` exposed for `TerrainRibbon` integration. */
 export interface TerrainContainers {
-  readonly deepGorge: Container;
-  readonly water: Container;
   readonly terrace: Container;
   readonly canopyAndBridges: Container;
 }
@@ -1347,7 +1343,6 @@ export class PixiRenderer {
 
   // WebGL2 custom shaders & 2-stage sharp-bilinear present pass
   private readonly sharedLights = new SharedLightBuffer();
-  private waterFilter: WaterFilter | null = null;
   private l0LightFilter: AtmosphereLightFilter | null = null;
   private l2aLightFilter: AtmosphereLightFilter | null = null;
   private l3LightFilter: AtmosphereLightFilter | null = null;
@@ -1371,14 +1366,12 @@ export class PixiRenderer {
   private rendererBackH: number = RENDER_H;
   private activeLightsCount = 0;
   private l0ShaderActive = false;
-  private waterFilterAttached = false;
   /** Unique negative virtual-screen UID registering the native `540×720` `sceneRT` size in Pixi's `TexturePool`. */
   private static nextSceneScreenUid = -1000;
   private readonly sceneScreenUid = PixiRenderer.nextSceneScreenUid--;
 
-  // Preallocated shake-compensated filter areas (zero per-frame GC)
+  // Preallocated shake-compensated filter area (zero per-frame GC)
   private readonly fullPlayfieldFilterArea = new Rectangle(0, 0, RENDER_W, RENDER_H);
-  private readonly l0WaterFilterArea = new Rectangle(0, 0, RIVER_ENVELOPE_MAX_X_2X + 8, RENDER_H);
 
   // Preallocated render pass options (zero per-frame GC)
   private readonly sceneRenderOpts: {
@@ -1394,16 +1387,6 @@ export class PixiRenderer {
   };
 
   // Preallocated uniform update scratch objects (zero per-frame GC)
-  private readonly waterUpdateScratch: { -readonly [K in keyof WaterFilterUpdate]: WaterFilterUpdate[K] } = {
-    time: 0,
-    scrollPx: 0,
-    shakeXPx: 0,
-    shakeYPx: 0,
-    causticStrength: 0.055,
-    currentSpeed: 1.4,
-    waterMode: 'river',
-    maxValue: 1.0,
-  };
   private readonly lightUpdateScratch: { -readonly [K in keyof AtmosphereLightUpdate]: AtmosphereLightUpdate[K] } = {
     lightCount: 0,
     sunDirX: -0.64,
@@ -1440,8 +1423,6 @@ export class PixiRenderer {
   private readonly subContainers = new Map<string, Container>();
 
   // L0 — altitude-separated terrain sub-containers
-  private readonly l0DeepGorge: Container;
-  private readonly l0Water: Container;
   private readonly l0Terrace: Container;
   private readonly l0CanopyAndBridges: Container;
   private readonly fallbackTerrainContainer: Container;
@@ -1540,7 +1521,6 @@ export class PixiRenderer {
     charredCanopyIds: ReadonlySet<number>;
     destroyedBridgeIds: ReadonlySet<number>;
     atlas: SpriteAtlas | null;
-    useWaterFilter: boolean;
     animTick: number;
   };
   private prevActualScrollPx = 0;
@@ -1592,7 +1572,6 @@ export class PixiRenderer {
       charredCanopyIds: this.vfx.living.charredCanopyIds,
       destroyedBridgeIds: this.vfx.living.destroyedBridgeIds,
       atlas: null,
-      useWaterFilter: false,
       animTick: 0,
     };
     this.sceneRenderOpts = {
@@ -1623,9 +1602,7 @@ export class PixiRenderer {
       return c;
     };
 
-    // L0_Terrain: L0a_DeepGorge, L0b_Water, L0c_Terrace, L0d_CanopyAndBridges
-    this.l0DeepGorge = addSub(layers.L0_Terrain, 'L0a_DeepGorge');
-    this.l0Water = addSub(layers.L0_Terrain, 'L0b_Water');
+    // L0_Terrain: L0c_Terrace, L0d_CanopyAndBridges
     this.l0Terrace = addSub(layers.L0_Terrain, 'L0c_Terrace');
     this.l0CanopyAndBridges = addSub(layers.L0_Terrain, 'L0d_CanopyAndBridges');
     this.fallbackTerrainContainer = new Container({ label: 'tiles' });
@@ -1755,11 +1732,9 @@ export class PixiRenderer {
     return this.subContainers.get(label) ?? null;
   }
 
-  /** Direct access to the 4 `L0_Terrain` altitude sub-containers for `TerrainRibbon` wiring. */
+  /** Direct access to the `L0_Terrain` altitude sub-containers for `TerrainRibbon` wiring. */
   getTerrainContainers(): TerrainContainers {
     return {
-      deepGorge: this.l0DeepGorge,
-      water: this.l0Water,
       terrace: this.l0Terrace,
       canopyAndBridges: this.l0CanopyAndBridges,
     };
@@ -1831,7 +1806,6 @@ export class PixiRenderer {
     const gl = (app.renderer as unknown as { gl?: WebGLRenderingContext | WebGL2RenderingContext }).gl;
     const shadersOk =
       isWebGL2Context(gl) &&
-      probeGlProgram(gl, DEFAULT_FILTER_VERT, WATER_FILTER_FRAG) &&
       probeGlProgram(gl, DEFAULT_FILTER_VERT, ATMOSPHERE_LIGHT_FRAG) &&
       probeGlProgram(gl, SHARP_BILINEAR_VERT, SHARP_BILINEAR_FRAG);
     this.shaderFallback = !shadersOk;
@@ -1963,7 +1937,6 @@ export class PixiRenderer {
       shakeYPx: 0,
     });
     this.fullPlayfieldFilterArea.set(0, 0, RENDER_W, RENDER_H);
-    this.syncWaterFilterArea(0, 0);
     app.render();
 
     // Cleanly reset all warmup sprites/graphics before revealing the live canvas
@@ -2060,7 +2033,6 @@ export class PixiRenderer {
           scratch.charredCanopyIds = this.vfx.living.charredCanopyIds;
           scratch.destroyedBridgeIds = this.vfx.living.destroyedBridgeIds;
           scratch.atlas = this.atlas;
-          scratch.useWaterFilter = this.waterFilterAttached && this.waterFilter !== null && this.waterFilter.enabled;
           scratch.animTick = world.tick;
           ribbon.update(scratch);
         },
@@ -2081,11 +2053,9 @@ export class PixiRenderer {
       });
       this.ribbonUpdateScratch.scrollPx = initialScroll;
       this.ribbonUpdateScratch.atlas = this.atlas;
-      this.ribbonUpdateScratch.useWaterFilter = this.waterFilterAttached && this.waterFilter !== null && this.waterFilter.enabled;
       this.ribbonUpdateScratch.animTick = 0;
       ribbon.update(this.ribbonUpdateScratch);
     }
-    this.syncWaterFilterArea(0, 0);
   }
 
   /** Pending sector pre-warm queued before `init()` completed, or `null` if none. */
@@ -2132,7 +2102,6 @@ export class PixiRenderer {
       const scrollPx = this.hasScrollSample ? this.currActualScrollPx : this.pendingInitialScrollPx;
       this.terrainRibbon.setFieldAndTheme(this.terrainField, biomeForSector(sectorId), scrollPx);
     }
-    this.syncWaterFilterArea(0, 0);
   }
 
   private resolveTilemapForSector(sectorId: BiomeSectorId | (string & {})): SectorTilemapDef | undefined {
@@ -2149,11 +2118,6 @@ export class PixiRenderer {
   /** Active `HybridSpriteAtlas` (if initialized without custom baked map), for diagnostics & tests. */
   getHybridAtlas(): HybridSpriteAtlas | null {
     return this.hybridAtlas;
-  }
-
-  /** True iff `WaterFilter` is genuinely attached to `L0b_Water`'s `filters` array (false on detached balanced SwiftShader / retro). */
-  get isWaterFilterAttached(): boolean {
-    return this.waterFilterAttached;
   }
 
   /**
@@ -2291,8 +2255,6 @@ export class PixiRenderer {
       this.terrainRibbon.setFieldAndTheme(this.terrainField, biome, initialScrollPx);
     }
 
-    this.syncWaterFilterArea(0, 0);
-
     if (this.runtimeInitSourceHook) {
       if (this.hybridAtlas) {
         for (const src of this.hybridAtlas.getSectorGpuSources()) {
@@ -2351,19 +2313,6 @@ export class PixiRenderer {
       this.baked.set(id, raw);
     }
     this.coverageDirty = true;
-  }
-
-  private syncWaterFilterArea(shakeXPx: number, shakeYPx: number): void {
-    const bounds = this.terrainField.waterCorridorBounds2x();
-    if (bounds !== null) {
-      this.l0WaterFilterArea.x = bounds.minX2x - shakeXPx;
-      this.l0WaterFilterArea.width = Math.max(1, bounds.maxX2x - bounds.minX2x);
-    } else {
-      this.l0WaterFilterArea.x = -shakeXPx;
-      this.l0WaterFilterArea.width = RENDER_W;
-    }
-    this.l0WaterFilterArea.y = -shakeYPx;
-    this.l0WaterFilterArea.height = RENDER_H;
   }
 
   /** Destroy & null all dynamic boss sub-textures (PixiJS v8 teardown step b — NEVER destroys shared atlas sources). */
@@ -2507,12 +2456,10 @@ export class PixiRenderer {
   initLightingFilters(): void {
     if (this.disposed) return;
     TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, RENDER_H, 1);
-    this.waterFilter ??= new WaterFilter();
     this.l0LightFilter ??= new AtmosphereLightFilter(0, this.sharedLights);
     this.l2aLightFilter ??= new AtmosphereLightFilter(1, this.sharedLights);
     this.l3LightFilter ??= new AtmosphereLightFilter(2, this.sharedLights);
     // Pin explicit resolution: 1 so Pixi TexturePool never upscales pixel-art filter FBOs on fractional displays.
-    this.waterFilter.resolution = 1;
     this.l0LightFilter.resolution = 1;
     this.l2aLightFilter.resolution = 1;
     this.l3LightFilter.resolution = 1;
@@ -2541,19 +2488,12 @@ export class PixiRenderer {
       a11yFilter.clipToViewport = false;
     }
 
-    const useWater = shadersAllowed && this.waterFilter !== null && (highTier || !this.isSoftwareWebGL);
     const useL0Light = shadersAllowed && this.l0LightFilter !== null && (highTier || !this.isSoftwareWebGL);
     const useL2aLight = highTier && this.l2aLightFilter !== null;
     const useL3Light = highTier && this.l3LightFilter !== null;
 
     const useShaderClouds = useL0Light && (highTier || !this.isSoftwareWebGL);
     this.l0ShaderActive = useShaderClouds;
-
-    // L0b_Water: WaterFilter only (parent L0_Terrain handles a11y ColorMatrixFilter)
-    const attachWater = useWater && this.waterFilter !== null;
-    this.waterFilterAttached = attachWater;
-    this.l0Water.filters = attachWater ? [this.waterFilter!] : null;
-    setFilterArea(this.l0Water, attachWater ? this.l0WaterFilterArea : null);
 
     // L0_Terrain: strict [lighting, colorMatrix] order
     if (useL0Light && this.l0LightFilter) {
@@ -2625,7 +2565,6 @@ export class PixiRenderer {
     };
     return {
       L0_Terrain: inspect(this.layers.L0_Terrain),
-      L0b_Water: inspect(this.l0Water),
       L1_GroundFX: inspect(this.layers.L1_GroundFX),
       L2_GroundUnits: inspect(this.layers.L2_GroundUnits),
       L2a_GroundAndBoss: inspect(this.l2GroundAndBoss),
@@ -2866,8 +2805,6 @@ export class PixiRenderer {
       l5Filters.length,
     );
     const hasPlayfieldFilter = maxPlayfieldChain > 0;
-    const waterFilterActive =
-      this.waterFilterAttached && this.waterFilter !== null && this.waterFilter.enabled;
 
     // Account honestly for PixiJS v8 `TexturePool.getOptimalSize(...)` backing allocations!
     const playfieldRes = this.l0LightFilter?.resolution === 'inherit'
@@ -2877,25 +2814,13 @@ export class PixiRenderer {
           typeof this.a11y.filter?.resolution === 'number' ? this.a11y.filter.resolution : 1,
         );
     const playfieldBacking = TexturePool.getOptimalSize(RENDER_W, RENDER_H, playfieldRes);
-    const waterW = Math.max(1, Math.round(this.l0WaterFilterArea.width));
-    const waterH = Math.max(1, Math.round(this.l0WaterFilterArea.height));
-    const waterRes = typeof this.waterFilter?.resolution === 'number' ? this.waterFilter.resolution : 1;
-    const waterBacking = TexturePool.getOptimalSize(waterW, waterH, waterRes);
-    const waterSharesPlayfieldBucket =
-      waterBacking.width === playfieldBacking.width && waterBacking.height === playfieldBacking.height;
 
     let filterFboVramBytes = 0;
     if (hasPlayfieldFilter) {
       // PixiJS v8 FilterSystem holds 2 simultaneous textures in the playfield bucket when a layer chains
-      // >= 2 filters (e.g. [AtmosphereLightFilter, ColorMatrixFilter]) OR when nested L0b_Water shares the bucket.
-      const playfieldFboCount =
-        maxPlayfieldChain >= 2 || (waterFilterActive && l0Filters.length > 0 && waterSharesPlayfieldBucket)
-          ? 2
-          : 1;
+      // >= 2 filters (e.g. [AtmosphereLightFilter, ColorMatrixFilter]).
+      const playfieldFboCount = maxPlayfieldChain >= 2 ? 2 : 1;
       filterFboVramBytes += playfieldFboCount * playfieldBacking.width * playfieldBacking.height * 4;
-    }
-    if (waterFilterActive && (!hasPlayfieldFilter || !waterSharesPlayfieldBucket)) {
-      filterFboVramBytes += waterBacking.width * waterBacking.height * 4;
     }
     if (this.presentPassActive) {
       const presentBacking = TexturePool.getOptimalSize(
@@ -3153,51 +3078,8 @@ export class PixiRenderer {
     const highContrast = this.settings.colorBlindMode === 'high_contrast';
     const reducedFlash = this.settings.reducedFlash;
 
-    // Restrict WaterFilter strictly to active water corridor bounds (null = full RENDER_W)
-    this.syncWaterFilterArea(shakeXPx, shakeYPx);
-
     // Deterministic interpolated sim time wrapped modulo 3600s (never performance.now())
     const simTime = (((world.tick + alpha) / 60) % 3600 + 3600) % 3600;
-
-    if (this.waterFilter) {
-      // Skip WaterFilter when water is completely occluded / dry:
-      //  - S1 Boss concrete apron (`segmentIndex >= 7`)
-      //  - S4 dry desert / bastion segments (`0`, `6`, `7`, and `5` once `scrollPx >= bastionStartWorldY + S4_OASIS_TRANSITION_PX`)
-      const isAuthoredTilemap =
-        this.terrainField instanceof AuthoredTileTerrainField ||
-        this.resolveTilemapForSector(this.activeSectorId) !== undefined;
-      const s4DryDesert =
-        !isAuthoredTilemap &&
-        biome.id === 'sun_canyon' &&
-        (world.timeline.segmentIndex === 0 ||
-          world.timeline.segmentIndex >= 6 ||
-          (world.timeline.segmentIndex === 5 &&
-            this.terrainField instanceof Sector4DuneField &&
-            this.terrainField.getBastionStartWorldY() !== null &&
-            this.scrollPxScratch >= this.terrainField.getBastionStartWorldY()! + S4_OASIS_TRANSITION_PX));
-      const riverOccluded =
-        (!isAuthoredTilemap &&
-          biome.waterPlane === 'sunken_gorge' &&
-          biome.id === 'emerald_foothills' &&
-          world.timeline.segmentIndex >= 7) ||
-        s4DryDesert;
-      // v0.8 stage tiles paint opaque authored water: the shader would only smear them, so it is off there (t0/b1: per kit).
-      const pilotTiles = isStageTileTerrain(this.terrainField) && !this.terrainField.kit.options.legacyWaterFilter; // b1
-      this.waterFilter.enabled = !riverOccluded && !pilotTiles;
-      if (!riverOccluded && !pilotTiles) {
-        const ws = this.waterUpdateScratch;
-        ws.time = simTime;
-        ws.scrollPx = (((this.scrollPxScratch * biome.waterParallaxRatio * RENDER_SCALE) % 2048) + 2048) % 2048;
-        ws.shakeXPx = shakeXPx;
-        ws.shakeYPx = shakeYPx;
-        ws.causticStrength = biome.causticStrength * (reducedFlash ? 0.5 : 1.0);
-        ws.currentSpeed = biome.waterCurrentSpeed;
-        ws.waterMode = biome.waterMode;
-        // v0.8 §4: no water value cap; only `high_contrast` keeps 0.85.
-        ws.maxValue = highContrast ? 0.85 : 1.0;
-        this.waterFilter.update(ws);
-      }
-    }
 
     const livingBoss = this.vfx.living.boss;
     const ps = this.packLightsScratch;
@@ -3232,16 +3114,16 @@ export class PixiRenderer {
     ls.shakeYPx = shakeYPx;
 
     if (this.l0LightFilter) {
-      // v0.8 stage tiles carry their own light: no sun gradient or cloud shadows over them (dynamic lights stay; t0/b1: per kit).
-      if (isStageTileTerrain(this.terrainField)) { // b1
-        if (!this.terrainField.kit.options.legacySunGradient) ls.sunStrength = 0;
-        if (!this.terrainField.kit.options.legacyCloudShadows) ls.cloudShadowAlpha = 0;
+      // v0.8 stage tiles carry their own light: no sun gradient or cloud shadows over them (dynamic lights stay).
+      if (isStageTileTerrain(this.terrainField)) {
+        ls.sunStrength = 0;
+        ls.cloudShadowAlpha = 0;
         this.l0LightFilter.update(ls);
         ls.sunStrength = biome.sunStrength;
         ls.cloudShadowAlpha = this.l0ShaderActive ? biome.cloudShadowAlpha : 0;
       } else {
         this.l0LightFilter.update(ls);
-      } // end b1
+      }
     }
     if (eff === 'high') {
       this.l2aLightFilter?.update(ls);
@@ -6666,9 +6548,6 @@ export class PixiRenderer {
       this.layers[id].filters = null;
       setFilterArea(this.layers[id], null);
     }
-    this.l0Water.filters = null;
-    this.waterFilterAttached = false;
-    setFilterArea(this.l0Water, null);
     this.l2GroundAndBoss.filters = null;
     setFilterArea(this.l2GroundAndBoss, null);
     this.l2GroundFlash.filters = null;
@@ -6681,8 +6560,6 @@ export class PixiRenderer {
     this.presentSprite.filters = null;
     this.presentSprite.texture = Texture.EMPTY;
     this.sharpBilinearFilter?.setSourceTexture(null);
-    this.waterFilter?.destroy();
-    this.waterFilter = null;
     this.l0LightFilter?.destroy();
     this.l0LightFilter = null;
     this.l2aLightFilter?.destroy();

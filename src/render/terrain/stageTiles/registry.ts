@@ -118,13 +118,6 @@ export interface StageTileKitOptions {
   readonly glintChance: number;
   /** Animated sea layer above the strip (off: the strip's frame-0 sea stays static). */
   readonly animateSea: boolean;
-  /** Legacy `WaterFilter` shader over the field (the tiles paint opaque authored water: normally off). */
-  readonly legacyWaterFilter: boolean;
-  /** Legacy L0 light filter sun gradient and cloud shadows (the tiles carry their own light: normally off). */
-  readonly legacySunGradient: boolean;
-  readonly legacyCloudShadows: boolean;
-  /** Procedural canopy sprites on top (painted forest is part of the tiles: normally off). */
-  readonly legacyCanopySprites: boolean;
 }
 
 export interface StageTileKitDef {
@@ -150,10 +143,6 @@ export const DEFAULT_STAGE_TILE_OPTIONS: StageTileKitOptions = {
   glintCell: GLINT_CELL,
   glintChance: GLINT_CHANCE,
   animateSea: true,
-  legacyWaterFilter: false,
-  legacySunGradient: false,
-  legacyCloudShadows: false,
-  legacyCanopySprites: false,
 };
 
 const def = <T>(m: { default: T }): T => m.default;
