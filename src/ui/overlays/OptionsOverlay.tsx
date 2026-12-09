@@ -6,7 +6,7 @@ import type { GameActions, HudSnapshot } from '@app/hudStore';
 import { useFocusNav, useModalFocusTrap } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, useClickOnConfirm } from '../kit';
 import { COMBAT_CONTROL_LABELS } from '../format';
-import { SETTINGS_ROW_COUNT, SETTING_ROWS, SettingsPanel, adjustSetting, applySetting } from '../settings/SettingsPanel';
+import { SettingsPanel, activeSettingRows, adjustSetting, applySetting } from '../settings/SettingsPanel';
 
 export interface OptionsOverlayProps {
   readonly snapshot: Pick<HudSnapshot, 'profileV4'>;
@@ -18,19 +18,20 @@ export function OptionsOverlay({ snapshot: s, actions, onClose }: OptionsOverlay
   const settings = s.profileV4.settings;
   const { containerRef, onConfirm } = useClickOnConfirm();
   useModalFocusTrap(containerRef, true);
-  const IDX_CLOSE = SETTINGS_ROW_COUNT;
+  const rows = activeSettingRows();
+  const IDX_CLOSE = rows.length;
   const close = (): void => {
     actions.playUiCue('ui_cancel');
     onClose();
   };
   const nav = useFocusNav({
-    itemCount: SETTINGS_ROW_COUNT + 1,
+    itemCount: rows.length + 1,
     initialIndex: 0,
     wrap: false,
     onConfirm,
     onCancel: close,
     onAdjust: (index, dir) => {
-      const key = SETTING_ROWS[index];
+      const key = rows[index];
       if (key === undefined) return false;
       applySetting(actions, adjustSetting(settings, key, dir));
       return true;

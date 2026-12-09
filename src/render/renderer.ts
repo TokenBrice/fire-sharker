@@ -1288,9 +1288,10 @@ function readLatencyMarkerFlag(): boolean {
 }
 
 // c1: `?crt=off|scanlines|crt` capture override for the CRT present pass.
-function readCrtModeOverride(): CrtMode | null {
+// h1: gated on `isV8ArtEnabled()` so flag-off stays unchanged (MERGE_REVIEW P1-2).
+export function readCrtModeOverride(): CrtMode | null {
   try {
-    if (typeof location === 'undefined') return null;
+    if (typeof location === 'undefined' || !isV8ArtEnabled()) return null;
     const raw = new URLSearchParams(location.search).get('crt');
     if (raw === 'off' || raw === 'scanlines' || raw === 'crt') return raw;
     return null;
@@ -1298,6 +1299,7 @@ function readCrtModeOverride(): CrtMode | null {
     return null;
   }
 }
+// end h1
 // end c1
 
 function readGraphicsQualityOverride(): EffectiveGraphicsQuality | null {
@@ -2605,6 +2607,9 @@ export class PixiRenderer {
    * fallback) and the playfield is at least 3 screen px per logical px; otherwise `'off'`.
    */
   private resolveCrtPresent(devW: number, devH: number): CrtMode {
+    // h1: CRT present pass is a v0.8 feature behind `isV8ArtEnabled()` (MERGE_REVIEW P1-2).
+    if (!isV8ArtEnabled()) return 'off';
+    // end h1
     const req = this.urlCrtOverride ?? this.settings.crtMode ?? 'off';
     if (req === 'off' || this.crtShaderFailed) return 'off';
     const eff = this.effectiveGraphicsQuality();
