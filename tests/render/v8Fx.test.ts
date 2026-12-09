@@ -83,6 +83,8 @@ import {
   appendV8FlamerRibbonStitches,
   computePlayerRingGeometry,
   enemyDamageTier,
+  FLAMER_FLANK_ALPHA,
+  FLAMER_FLANK_WIDTH_SCALE,
   measurePlayerVfxCoverage,
   placeScoreCallout,
   playerShotSpriteId,
@@ -361,13 +363,14 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     }
     expect(seenFrames.size).toBe(8);
 
-    // p1: center streams 11–13 px wide, side streams slim 9 px (half of twin center), alpha 0.70, fading in far third & past ±80 px
+    // p1: center streams 11–13 px wide; v0.9: flanks use the 'med' ribbon drawn at FLAMER_FLANK_WIDTH_SCALE (~7 px)
     for (const lvl of [4, 5, 6] as const) {
       const centerId = playerShotSpriteId(makeFlamerShot({ weaponLevel: lvl, shotClass: 1 }), undefined, true);
       const sideId = playerShotSpriteId(makeFlamerShot({ weaponLevel: lvl, shotClass: 2 }), undefined, true);
       expect(coreSpriteSize(centerId).width, `Lv${lvl} center width`).toBeGreaterThanOrEqual(11);
       expect(coreSpriteSize(centerId).width, `Lv${lvl} center width`).toBeLessThanOrEqual(15);
-      expect(coreSpriteSize(sideId).width, `Lv${lvl} side width`).toBeLessThanOrEqual(10);
+      expect(sideId.startsWith('v8_shot_flamer_med_'), `Lv${lvl} side sprite ${sideId}`).toBe(true);
+      expect(coreSpriteSize(sideId).width * FLAMER_FLANK_WIDTH_SCALE, `Lv${lvl} drawn side width`).toBeLessThanOrEqual(10);
     }
     // end p1
 
@@ -554,7 +557,7 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
   });
 
   // p1: wave 7 polish invariants (Flamer solo peak <= 12%, side/tail/±80 px fade, Spread Lv6 far-field fade)
-  it('p1: keeps solo Lv6 Flamer peak playfield coverage <= 12%, fades side/tail/outer-arc ribbons and Spread Lv6 past 120 px', () => {
+  it('p1: keeps solo Lv6 Flamer peak playfield coverage <= 12%, draws flanks full to their tail fade, fades Spread Lv6 past 120 px', () => {
     const coreWithV8 = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
     const world = createWorldState(
       createV07WorldInit({
@@ -584,14 +587,21 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     }
     expect(peakRatio).toBeLessThanOrEqual(0.12);
 
-    // Side stream: 0.70 alpha inside ±80 px, fading sharply beyond ±80 px and in far third
-    const nearSide = makeFlamerShot({ shotClass: 2, x: (135 + 40) * 256, y: 240 * 256, ageTicks: 8, maxAgeTicks: 40 });
-    const farOuterSide = makeFlamerShot({ shotClass: 2, x: (135 + 115) * 256, y: 120 * 256, ageTicks: 36, maxAgeTicks: 40 });
-    const [sNear] = samplePlayerShots([nearSide], 1, [], [{ x: 135 * 256, prevX: 135 * 256, active: true }], true);
-    const [sFar] = samplePlayerShots([farOuterSide], 1, [], [{ x: 135 * 256, prevX: 135 * 256, active: true }], true);
-    expect(sNear!.alpha).toBeCloseTo(0.7, 2);
-    expect(sFar!.alpha!).toBeLessThan(0.2);
-    expect(sFar!.scaleX).toBeLessThan(sNear!.scaleX);
+    // v0.9 w50s side stream (190 px sim-clamped reach): full flank alpha/width at 40 px AND 95 px to the side (no
+    // lateral fade, drawn = damaged), tail fade only over the last 20% of reach
+    const pilotHint = [{ x: 135 * 256, prevX: 135 * 256, active: true }];
+    const nearSide = makeFlamerShot({ shotClass: 2, x: (135 + 40) * 256, y: 240 * 256, ageTicks: 8, maxAgeTicks: 21, rangeFx: 48_640 });
+    const wideSide = makeFlamerShot({ shotClass: 2, x: (135 + 95) * 256, y: 200 * 256, ageTicks: 10, maxAgeTicks: 21, rangeFx: 48_640 });
+    const tailSide = makeFlamerShot({ shotClass: 2, x: (135 + 105) * 256, y: 150 * 256, ageTicks: 20, maxAgeTicks: 21, rangeFx: 48_640 });
+    const [sNear] = samplePlayerShots([nearSide], 1, [], pilotHint, true);
+    const [sWide] = samplePlayerShots([wideSide], 1, [], pilotHint, true);
+    const [sTail] = samplePlayerShots([tailSide], 1, [], pilotHint, true);
+    expect(sNear!.alpha).toBeCloseTo(FLAMER_FLANK_ALPHA, 5);
+    expect(sNear!.scaleX).toBeCloseTo(FLAMER_FLANK_WIDTH_SCALE, 5);
+    expect(sWide!.alpha).toBeCloseTo(FLAMER_FLANK_ALPHA, 5);
+    expect(sWide!.scaleX).toBeCloseTo(FLAMER_FLANK_WIDTH_SCALE, 5);
+    expect(sTail!.alpha!).toBeLessThan(0.5);
+    expect(sTail!.scaleX).toBeLessThan(sNear!.scaleX);
 
     // Spread Lv6 fades smoothly past 120 px of travel
     const spreadNear = makeFlamerShot({ weaponId: 'wpn_spread', weaponLevel: 6, shotClass: 2, x: 135 * 256, y: 240 * 256, originX: 135 * 256, originY: 300 * 256 });
@@ -672,7 +682,7 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     ).toBe(true);
   });
 
-  it('w11-f2: clears flamer root >= 8 px above nose for both players & rotated flanks, fades outer arcs, and offsets score callouts off pickups/shot columns', () => {
+  it('w11-f2: clears flamer root >= 8 px above nose for both players & rotated flanks, keeps outer flank arcs full, and offsets score callouts off pickups/shot columns', () => {
     // Both P1 (pilot 0) and P2 (pilot 1) flamer shots + rotated side flanks clamp maxBottom <= pilotY - 24 (nose is at -16 px -> >= 8 px clearance)
     const p1Y = 300;
     const p2Y = 290;
@@ -685,8 +695,8 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
       makeFlamerShot({ uid: 2, pilot: 1, shotClass: 2, x: 188 * 256, y: (p2Y - 26) * 256, originX: 180 * 256, originY: p2Y * 256, vx: 900, vy: -1800 }),
       // Shot still overlapping the pilot nose must be suppressed entirely
       makeFlamerShot({ uid: 3, pilot: 0, shotClass: 1, x: 100 * 256, y: (p1Y - 12) * 256, originX: 100 * 256, originY: p1Y * 256, vx: 0, vy: -2048 }),
-      // Far side arc (> 96 px from playerX) fades to near-transparent heat shimmer
-      makeFlamerShot({ uid: 4, pilot: 0, shotClass: 2, x: 205 * 256, y: 160 * 256, originX: 100 * 256, originY: p1Y * 256, vx: 1200, vy: -1500, ageTicks: 10, maxAgeTicks: 40 }),
+      // v0.9: a flank 105 px to the side, inside 80% of its 190 px reach, stays a full flame (no heat shimmer)
+      makeFlamerShot({ uid: 4, pilot: 0, shotClass: 2, x: 205 * 256, y: 200 * 256, originX: 100 * 256, originY: p1Y * 256, vx: 1200, vy: -1500, ageTicks: 10, maxAgeTicks: 21, rangeFx: 48_640 }),
     ];
     const samples = samplePlayerShots(shots, 1, [], players, true);
     const nearNose = samples.find((s) => Math.round(s.y) === p1Y - 12);
@@ -698,7 +708,7 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     const farArc = samples.find((s) => Math.round(s.x) === 205);
     expect(p1Center?.maxBottom).toBeLessThanOrEqual(p1Y - 24);
     expect(p2Flank?.maxBottom).toBeLessThanOrEqual(p2Y - 24);
-    expect(farArc?.alpha).toBeLessThan(0.08);
+    expect(farArc?.alpha).toBeCloseTo(FLAMER_FLANK_ALPHA, 5);
 
     // Score callout near a pickup chain & player shot column shifts cleanly away from both
     const placed = placeScoreCallout(

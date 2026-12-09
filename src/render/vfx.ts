@@ -77,7 +77,6 @@ import {
   V8_FLAMER_MUZZLE_T1_IDS,
   V8_FLAMER_MUZZLE_T2_IDS,
   V8_FLAMER_MUZZLE_T3_IDS,
-  V8_FLAMER_THIN_IDS,
   V8_FLAMER_WIDE_IDS,
   V8_HIT_FLASH_IDS,
   V8_SPREAD_CENTER_IDS,
@@ -405,8 +404,8 @@ export function playerShotSpriteId(
       // Spatially coherent scroll phase along each tendril so overlapping segments merge into ONE unbroken stream!
       const tendrilPhase = shot.tendrilIdx >= 0 ? shot.tendrilIdx * 2 : 0;
       const boil8 = ((shot.ageTicks >> 1) + tendrilPhase) & 7;
-      // Side streams use `thin` (8 px, ~half the 13–15 px center stream); center scales med(11)→wide(13)→max(15).
-      if (!isCore) return V8_FLAMER_THIN_IDS[boil8]!;
+      // v0.9: side streams use the 'med' ribbon (drawn at `FLAMER_FLANK_WIDTH_SCALE`); center scales med→wide→max.
+      if (!isCore) return V8_FLAMER_MED_IDS[boil8]!;
       if (dragonFocus || tier >= 6) return V8_FLAMER_MAX_IDS[boil8]!;
       if (tier >= 3) return V8_FLAMER_WIDE_IDS[boil8]!;
       return V8_FLAMER_MED_IDS[boil8]!;
@@ -547,42 +546,35 @@ export function placeScoreCallout(
   return { x: bestX, y: bestY };
 }
 
-/** p1/w11: Compute render-only Flamer width scale & opacity (side streams 68% alpha, smooth fade to near-transparent heat shimmer beyond ~80 px from player x). */
+/** Fire Shark flank stream (v0.9 `w50s`): opacity and width share of the 'med' ribbon across its sim-clamped reach. */
+export const FLAMER_FLANK_ALPHA = 0.88;
+export const FLAMER_FLANK_WIDTH_SCALE = 0.65;
+
+/**
+ * p1/w11 + v0.9: render-only Flamer width scale & opacity. Core: full width, tail fade over the far third. Flanks
+ * (v0.9 `w50s`): full flame over their sim-clamped 170-190 px reach (no lateral fade: the sim never deals flank
+ * damage past ~100 px to the side), tail fade only over the last 20% of reach.
+ */
 function p1FlamerSegmentStyle(
   slot: Readonly<PlayerShotSlot>,
   sampleX: number,
   sampleY: number,
-  pilotX: number,
   outStyle: { scaleX: number; alpha: number },
 ): void {
   const isSide = slot.shotClass !== 1;
-  let sx = 1;
-  let alpha = isSide ? 0.7 : 1;
+  let sx = isSide ? FLAMER_FLANK_WIDTH_SCALE : 1;
+  let alpha = isSide ? FLAMER_FLANK_ALPHA : 1;
   const ageT = slot.maxAgeTicks > 0 ? slot.ageTicks / slot.maxAgeTicks : 0;
   const distT =
     slot.rangeFx > 0
       ? Math.hypot(sampleX - slot.originX / FX_SCALE, sampleY - slot.originY / FX_SCALE) / (slot.rangeFx / FX_SCALE)
       : 0;
   const progress = Math.min(1, Math.max(ageT, distT));
-  if (progress > 0.66) {
-    const tailT = (progress - 0.66) / 0.34;
+  const tailStart = isSide ? 0.8 : 0.66;
+  if (progress > tailStart) {
+    const tailT = (progress - tailStart) / (1 - tailStart);
     sx *= 1 - 0.56 * tailT;
     alpha *= 1 - 0.66 * tailT;
-  }
-  if (isSide) {
-    const dxPlayer = Math.abs(sampleX - pilotX);
-    if (dxPlayer > 56) {
-      if (dxPlayer <= 80) {
-        const t1 = (dxPlayer - 56) / 24;
-        sx *= 1 - 0.24 * t1;
-        alpha *= 1 - 0.62 * t1; // eases 0.68 -> ~0.26 at dx = 80 px
-      } else {
-        const t2 = Math.min(1, (dxPlayer - 80) / 16);
-        sx *= 0.76 * (1 - 0.24 * t2);
-        // Drops cleanly from ~0.26 at 80 px to near-transparent heat shimmer (~0.035) by 96 px
-        alpha *= 0.38 * (1 - 0.87 * t2);
-      }
-    }
   }
   outStyle.scaleX = Math.max(0.42, sx);
   outStyle.alpha = alpha;
@@ -740,15 +732,10 @@ export function samplePlayerShots(
         scaleY = Math.min(scaleY, 0.64);
       }
     }
-    // render-only per-weapon visual taming (Flamer side/tail/±80 px, Spread LV6 far-field fade, Beam LV6 side rails)
+    // render-only per-weapon visual taming (Flamer side/tail, Spread LV6 far-field fade, Beam LV6 side rails)
     if (!isWingman && !isShrapnel) {
       if (s.weaponId === 'wpn_flamer' && !isSuperCrown) {
-        const ph = pilots?.[s.pilot];
-        const pilotX =
-          ph && ph.active !== false && ph.x !== undefined
-            ? ((ph.prevX !== undefined ? ph.prevX + (ph.x - ph.prevX) * a : ph.x) / FX_SCALE)
-            : s.originX / FX_SCALE;
-        p1FlamerSegmentStyle(s, sampleX, sampleY, pilotX, p1FlamerStyleScratch);
+        p1FlamerSegmentStyle(s, sampleX, sampleY, p1FlamerStyleScratch);
         scaleX *= p1FlamerStyleScratch.scaleX;
         sampleAlpha = p1FlamerStyleScratch.alpha;
       } else if (s.weaponId === 'wpn_spread' && s.weaponLevel >= 5) {
@@ -825,15 +812,11 @@ export function samplePlayerShots(
     const tipY = tipSample.y + dirY * 11;
     const isHi = tipSlot.weaponLevel >= 4 || (tipSlot.weaponLevel === 3 && tipSlot.shotClass === 1);
     const cFrame4 = (tipSlot.uid + (tipSlot.ageTicks >> 1)) & 3;
-    // keep side-stream crowns slim, translucent, and faded past ±80 px
+    // keep side-stream crowns slim and translucent
     const isSide = tipSlot.shotClass !== 1;
     const crownId: SpriteId = !isSide && isHi ? V8_FLAMER_CROWN_HI_IDS[cFrame4]! : V8_FLAMER_CROWN_LO_IDS[cFrame4]!;
     const ph = pilots?.[tipSlot.pilot];
-    const pilotX =
-      ph && ph.active !== false && ph.x !== undefined
-        ? ((ph.prevX !== undefined ? ph.prevX + (ph.x - ph.prevX) * a : ph.x) / FX_SCALE)
-        : tipSlot.originX / FX_SCALE;
-    p1FlamerSegmentStyle(tipSlot, tipX, tipY, pilotX, p1FlamerStyleScratch);
+    p1FlamerSegmentStyle(tipSlot, tipX, tipY, p1FlamerStyleScratch);
     const crownScale = isSide ? Math.min(0.68, p1FlamerStyleScratch.scaleX * 0.78) : Math.max(0.55, p1FlamerStyleScratch.scaleX);
     const crownAlpha = isSide ? Math.min(0.55, p1FlamerStyleScratch.alpha) : Math.max(0.45, p1FlamerStyleScratch.alpha);
     const tipPilotY =
@@ -973,13 +956,13 @@ export function appendV8FlamerRibbonStitches(
       const dx = nx - nozX;
       const dy = ny - nozY;
       const dist = Math.hypot(dx, dy);
-      // p1: only bridge forward of the nose clearance row (`ny < nozY - 4`) and apply side/tail/±80 px style
+      // p1: only bridge forward of the nose clearance row (`ny < nozY - 4`) and apply side/tail style
       if (ny < nozY - 4 && dist > 14 && dist < 64) {
         const rot = Math.atan2(dy, dx) + Math.PI * 0.5;
         const spriteId = playerShotSpriteId(firstSlot, players, true);
         const mx = (nozX + nx) * 0.5;
         const my = (nozY + ny) * 0.5;
-        p1FlamerSegmentStyle(firstSlot, mx, my, shipX, p1FlamerStyleScratch);
+        p1FlamerSegmentStyle(firstSlot, mx, my, p1FlamerStyleScratch);
         writeSample(
           out,
           n,
@@ -1014,10 +997,10 @@ export function appendV8FlamerRibbonStitches(
       const olderSlot = slots[v8StitchSlotIdx[base + j + 1]!]!;
       const rot = Math.atan2(dy, dx) + Math.PI * 0.5;
       const spriteId = playerShotSpriteId(olderSlot, players, true);
-      // p1: match segment width taper & opacity (including side 70%, far-third tail fade, >±80 px fade)
+      // p1: match segment width taper & opacity (flank alpha/width, tail fade)
       const mx = (ax + bx) * 0.5;
       const my = (ay + by) * 0.5;
-      p1FlamerSegmentStyle(olderSlot, mx, my, shipX, p1FlamerStyleScratch);
+      p1FlamerSegmentStyle(olderSlot, mx, my, p1FlamerStyleScratch);
       writeSample(
         out,
         n,

@@ -583,38 +583,40 @@ describe('patternModel (5-weapon, 6-level shot pattern preview)', () => {
     const sim6 = new PatternSim({ weaponId: 'wpn_flamer', level: 6, initialFlamerTick: initTick }).advance(prewarm);
     expect(sim6.flamerTick).toBe(targetTick);
 
-    // Both Lv 5 and Lv 6 share period 150 -> exact same triangle-wave sweep progress at targetTick!
+    // Both Lv 5 and Lv 6 share period 90 -> exact same triangle-wave sweep progress at targetTick!
     const tier5 = WEAPONS.wpn_flamer.tiers[4]!;
     const tier6 = WEAPONS.wpn_flamer.tiers[5]!;
     const sideA5 = tier5.emitters.find((e) => e.sweepSide === 1 && (e.sweepPhaseTicks ?? 0) === 0)!;
     const sideA6 = tier6.emitters.find((e) => e.sweepSide === 1 && (e.sweepPhaseTicks ?? 0) === 0)!;
     const off5 = computeFlamerSweepOffsetAng(tier5, sideA5, sim5.flamerTick);
     const off6 = computeFlamerSweepOffsetAng(tier6, sideA6, sim6.flamerTick);
-    // Same phase fraction (difference is only the +2° Lv 6 ceiling stretch: ±60° -> ±62°, <= 6 angle1024 units)
+    // Same phase fraction and the same 12 -> 100 Ang arc at Lv 5 and Lv 6 (v0.9 w50s), so the offsets match
     expect(Math.abs(off6 - off5)).toBeLessThanOrEqual(6);
   });
 
-  it('Flamer continuous sweep phase is remapped seamlessly across Lv 3 (period=120) → Lv 4 (period=150) at tick 300', () => {
+  it('Flamer continuous sweep phase carries seamlessly across Lv 3 → Lv 4 (v0.9 w50s: both period 90) at the outward peak', () => {
     const prewarm = 72;
-    // Advance Lv 3 sim to exact tick 300 (100 volleys × 3t = 300; 300 % 120 = 60 = 50% outward peak!).
-    const sim3 = new PatternSim({ weaponId: 'wpn_flamer', level: 3 }).advance(300);
-    expect(sim3.flamerTick).toBe(300);
+    // Advance Lv 3 sim to exact tick 315 (105 volleys × 3t; 315 % 90 = 45 = 50% outward peak).
+    const sim3 = new PatternSim({ weaponId: 'wpn_flamer', level: 3 }).advance(315);
+    expect(sim3.flamerTick).toBe(315);
 
     const tier3 = WEAPONS.wpn_flamer.tiers[2]!;
     const tier4 = WEAPONS.wpn_flamer.tiers[3]!;
     const sideA3 = tier3.emitters.find((e) => e.sweepSide === 1 && (e.sweepPhaseTicks ?? 0) === 0)!;
     const sideA4 = tier4.emitters.find((e) => e.sweepSide === 1 && (e.sweepPhaseTicks ?? 0) === 0)!;
-    expect(computeFlamerSweepOffsetAng(tier3, sideA3, sim3.flamerTick)).toBe(137); // Lv 3 peak outward
+    expect(computeFlamerSweepOffsetAng(tier3, sideA3, sim3.flamerTick)).toBe(100); // Lv 3 peak outward (~35°)
 
     const initTick = flamerInitialTickForPrewarm(4, sim3.flamerTick, prewarm, 3);
     const sim4 = new PatternSim({ weaponId: 'wpn_flamer', level: 4, initialFlamerTick: initTick }).advance(prewarm);
-    expect(sim4.flamerTick).toBe(remapFlamerSweepTick(300, 120, 150));
-    expect(sim4.flamerTick).toBe(75); // exact 50% outward peak of Lv 4 period=150 (NOT 0!)
+    // Equal periods: no remap, the Lv 4 sweep resumes on the very tick Lv 3 left off.
+    expect(sim4.flamerTick).toBe(315);
+    // The remap helper still maps phase proportionally when periods differ (e.g. 120 → 150).
+    expect(remapFlamerSweepTick(300, 120, 150)).toBe(75);
 
     const peakOff4 = computeFlamerSweepOffsetAng(tier4, sideA4, sim4.flamerTick);
-    expect(peakOff4).toBe(171); // stays at outward peak (~60°), zero teleport back to 22 Ang (~8°)!
+    expect(peakOff4).toBe(100); // stays at outward peak, zero teleport back to 12 Ang (~4°)
 
-    // Advancing continues smoothly inward from peak (171 -> 165 -> 159).
+    // Advancing continues smoothly inward from peak.
     sim4.advance(3);
     const nextOff4 = computeFlamerSweepOffsetAng(tier4, sideA4, sim4.flamerTick);
     sim4.advance(3);
