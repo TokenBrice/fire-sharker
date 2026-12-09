@@ -36,6 +36,12 @@
     "v7-planes-jets",
     "v7-planes-props",
     "classic_s8-landmarks",
-    "core_s2-landmarks"
+    "core_s2-landmarks",
+    "core_s1-landmarks",
+    "core_s3-landmarks",
+    "core_s4-landmarks",
+    "core_s5-landmarks",
+    "classic_s7-landmarks",
+    "classic_s10-landmarks"
   ]
 }
