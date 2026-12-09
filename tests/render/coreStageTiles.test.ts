@@ -406,11 +406,11 @@ const S1_STAGE = 'core_s1';
 const S1_LM_DIR = 'assets/sprites/core_s1-landmarks';
 const S1_PREFIX = 'v8p_lm_cs1_';
 
-// q3: re-pinned Core S1 hashes after calmer meadow, warm sculpted rocks, E-W cross features & asymmetric boss arena
+// q3 + Wave 12 (2026-12-09): re-pinned Core S1 mapJson after relocating seg0-overlapping valley_loop landmarks
 const S1_PINNED_HASHES = {
   tilesetPng: 'e16f83f43c176d4af3a520dfe6682505b5c6a1fd0162e24c4ae5c822485cd6f1',
   tilesetJson: '7c9fd8410ae13cbe025fa69e70bfea1387972a3dc750700f9c0a2bc85ee34c45',
-  mapJson: '3acb194ae9b7c49e71de57b7cd0cbc4217b53e1145b4545d91de11cda1f577a1',
+  mapJson: '85ce9fcb0c86ebade1c10284ead4c577ff4a894bd20a193649b4099c22a909fd',
   lmPng: '6767028235375637e45b42fcd0cb0f5061d2d051728ee56a9ac7f18f5f6bbe79',
   lmManifest: 'c3dc43e63eaf4ee9eea93288e5cc35c1535d57500c32884e352d5c2163bc5e84',
 };
@@ -531,6 +531,35 @@ describe('Core Sector 1 ("Emerald Foothills") stage tile kit (t1)', () => {
           expect(sp, l.id).toBeDefined();
           expect([l.w, l.h]).toEqual([sp!.w, sp!.h]);
           expect(Number.isInteger(l.x) && Number.isInteger(l.y)).toBe(true);
+        }
+      }
+
+      // Wave 12 (2026-12-09): no decorative landmark art box in valley_loop may overlap any
+      // Sector 1 opening-segment (seg0) ground-unit spawn position or its on-screen horizontal path.
+      const seg0 = CONTENT_REGISTRY.sectors[S1_SECTOR_ID].segments[0]!;
+      expect(seg0.kind).toBe('fixed_set_piece');
+      const valleyH = coreMap.chunks.valley_loop!.rows * 16;
+      if (seg0.kind === 'fixed_set_piece') {
+        const scrollPxPerTick = seg0.scrollSpeedFx / FX_SCALE;
+        for (const ev of seg0.events) {
+          const def = CONTENT_REGISTRY.enemies[ev.enemyId];
+          if (def.layer !== 'ground') continue;
+          const vxPxPerTick = ev.path === 'scroll_ground' ? def.moveSpeedFx / FX_SCALE : 0;
+          for (let i = 0; i < ev.count; i++) {
+            const spawnX = ((ev.xFracBps + i * ev.xStepBps) * PLAYFIELD_W) / 10_000;
+            const pathEndX = Math.min(PLAYFIELD_W, spawnX + vxPxPerTick * (PLAYFIELD_H / scrollPxPerTick));
+            const spawnWy = (PLAYFIELD_H + (ev.atTick + i * ev.spacingTicks) * scrollPxPerTick) % valleyH;
+            for (const l of valleyLms) {
+              const yMin = l.y - l.h;
+              const yMax = l.y;
+              const overlapsSpawn = spawnX >= l.x && spawnX <= l.x + l.w && spawnWy >= yMin && spawnWy <= yMax;
+              const overlapsPath = pathEndX >= l.x && spawnX <= l.x + l.w && spawnWy >= yMin && spawnWy <= yMax;
+              expect(
+                overlapsSpawn || overlapsPath,
+                `seg0 ${ev.enemyId} (atTick=${ev.atTick}#${i} x=${spawnX.toFixed(1)}..${pathEndX.toFixed(1)} wy=${spawnWy.toFixed(1)}) overlaps ${l.id} (x=${l.x}..${l.x + l.w} wy=${yMin}..${yMax})`,
+              ).toBe(false);
+            }
+          }
         }
       }
     });

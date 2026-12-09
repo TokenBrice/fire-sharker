@@ -2449,7 +2449,9 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
         expect(px, `${label} ranks ${ranks.join('/')}`).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
         rowWorst = Math.max(rowWorst, px);
       }
-      expect(rowWorst, `${label} emits a real Lv 6 footprint`).toBeGreaterThan(10_000);
+      // Sanity floor verifying the 2P Lv 6 scenario exercises heavy fire (lowered 10,000 -> 9,000 after
+      // Wave 12 Core S1 seg0 softening on 2026-12-09, where faster kills put Wasp+Wasp worst at 9,467 px).
+      expect(rowWorst, `${label} emits a real Lv 6 footprint`).toBeGreaterThan(9_000);
       expect(rowWorst / (PLAYFIELD_W * PLAYFIELD_H), `${label} <= 50.0%`).toBeLessThanOrEqual(0.5);
     },
     60_000,
