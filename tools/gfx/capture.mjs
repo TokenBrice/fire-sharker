@@ -33,7 +33,13 @@ function recipe(short, cp) {
     if (cp.startsWith('at')) return { seg: 0, scrollPx: Number(cp.slice(2)), wait: RUNUP_TICKS }; // e.g. at1750: custom scroll px
     return { seg: 0, scrollPx: { start: 0, mid: 1600, late: 3200 }[cp], wait: cp === 'start' ? 150 : RUNUP_TICKS };
   }
-  return { seg: { start: 0, mid: 3, late: 5, boss: 7 }[cp], scrollPx: 0, wait: cp === 'boss' ? 360 : cp === 'start' ? 150 : 240 };
+  // Core stages: give mid (seg 3) and late (seg 5) distinct natural world-scroll offsets (1500 px and 3900 px)
+  // before entering the segment so world-anchored looping fillers (e.g. Core 1 valley_loop, Core 2 ocean_loop)
+  // land on different phases AND segment-anchored set-piece overlays (Core 2 seg3_drydock / seg5_fortress) scroll
+  // cleanly into view instead of both checkpoints capturing identical worldY [240..600].
+  if (cp === 'mid') return { seg: 3, scrollPx: 0, corePreScrollPx: 1500, wait: 400 };
+  if (cp === 'late') return { seg: 5, scrollPx: 0, corePreScrollPx: 3900, wait: 400 };
+  return { seg: { start: 0, boss: 7 }[cp], scrollPx: 0, corePreScrollPx: 0, wait: cp === 'boss' ? 360 : 150 };
 }
 const sectorOf = (short) => (short.startsWith('classic') ? short.replace('-', '_') : CORE[Number(short.slice(6)) - 1]);
 
@@ -133,7 +139,23 @@ try {
       try {
         const r = recipe(short, cp);
         if (!r) continue;
-        await launch(sectorOf(short), r.seg);
+        if (r.corePreScrollPx) {
+          // Launch seg 0, advance totalScrollPxFx to the natural arrival distance, step 2 frames so the terrain field
+          // records seg 0 at that worldY, then switch to r.seg so transitionWorldY = corePreScrollPx + 360.
+          await launch(sectorOf(short), 0);
+          await teleport(r.corePreScrollPx);
+          await tickTo((await worldTick()) + 2);
+          await page.evaluate((segIdx) => {
+            const w = window.__FIRE_SHARKER__.getWorldState();
+            if (!w) return;
+            w.timeline.segmentIndex = segIdx;
+            w.timeline.segmentTick = 0;
+            w.timeline.segmentScrollPxFx = 0;
+            w.timeline.scrollSpeedFx = 256;
+          }, r.seg);
+        } else {
+          await launch(sectorOf(short), r.seg);
+        }
         if (r.scrollPx) {
           if (o['fast-forward']) await fastForward(r.scrollPx);
           else { await tickTo((await worldTick()) + 140); await teleport(r.scrollPx - RUNUP_TICKS - 140); } // 140: let the 135-tick sector banner clear first

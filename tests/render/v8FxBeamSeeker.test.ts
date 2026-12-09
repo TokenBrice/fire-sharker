@@ -417,7 +417,7 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
       spread: 0x08e8dc,
     };
     const beamBody = dominantColour(sprites.get(V8_BEAM_CORE_IDS[6][0])!);
-    const seekerBody = 0xb8f024;
+    const seekerBody = WEAPON.seeker.bright;
     const rows: string[] = [];
     for (const [name, body] of [['beam', beamBody], ['seeker', seekerBody]] as const) {
       let min = Infinity;

@@ -158,6 +158,15 @@ export function define({ P }) {
         canStamp: (code) => spireGround.has(code),
       });
 
+      // w11-f2: SDF-smooth toothed comb-like mesa & basalt cliff rims before interior relief and cast shadows
+      const smoothRims = smoothCliffRimsPass(r, W, Hr, {
+        mats, K: P.K,
+        cliffCodes, basaltCodes, rockCodes,
+        groundCodes, sandFill: D[3],
+        R, B: R.slice(10),
+        R0: 16 * (TAKEOFF_J + 1),
+      });
+
       // Break 16 px repeating texture inside deep mesa/basalt interiors (keeping 100% of PixelLab cliff edges!)
       const plateau = plateauTopRelief(r, W, Hr, {
         mats, K: P.K,
@@ -207,7 +216,7 @@ export function define({ P }) {
         R0: 16 * (TAKEOFF_J + 1),
       });
 
-      return { plan: plan.stats, skids, decals, calm, spires: placedSpires.length, plateau, shadows, gullyDepth, walls, pads, talus };
+      return { plan: plan.stats, skids, decals, calm, spires: placedSpires.length, smoothRims, plateau, shadows, gullyDepth, walls, pads, talus };
     },
     landmarks: {
       pack: 'assets/sprites/classic_s1-landmarks',
@@ -504,6 +513,103 @@ function isCliffVertexNear(mats, x, Rv) {
     if (m === ROCK || m === HIGHROCK || m === BASALT) return true;
   }
   return false;
+}
+
+/**
+ * w11-f2: SDF-smooth the toothed comb-like mesa & basalt silhouettes (filling jagged 2-4 px notches and trimming
+ * comb teeth along ROCK/BASALT borders) and dress the smoothed contour with clean directional rim bevels so mesas
+ * read as broad sculpted desert plateaus with smooth cast shadows.
+ */
+function smoothCliffRimsPass(r, W, Hr, { mats, K, cliffCodes, basaltCodes, rockCodes, groundCodes, sandFill, R, B, R0 }) {
+  const N = W * Hr;
+  const mask = new Uint8Array(N);
+  const basaltMask = new Uint8Array(N);
+  for (let Rv = R0; Rv < Hr; Rv++) for (let x = 0; x < W; x++) {
+    const p = Rv * W + x;
+    const c = r[p];
+    if (!cliffCodes.has(c) && c !== K) continue;
+    if (!isCliffVertexNear(mats, x, Rv)) continue;
+    mask[p] = 1;
+    if (basaltCodes.has(c)) basaltMask[p] = 1;
+    else if (c === K) {
+      const m = mats.get(Math.round((x - 1 - ORIGIN_X) / TILE), Math.round((Rv - 8 - ORIGIN_Y) / TILE));
+      if (m === BASALT || m === HIGHROCK) basaltMask[p] = 1;
+    }
+  }
+  const dOut = distanceField(mask, W, Hr);
+  const dIn = distanceField(mask.map((v) => v ^ 1), W, Hr);
+  const sd = new Float32Array(N);
+  for (let p = 0; p < N; p++) sd[p] = mask[p] ? Math.min(dIn[p], 6) : -Math.min(dOut[p], 6);
+  const boxBlur = (src, rad) => {
+    const tmp = new Float32Array(N), dst = new Float32Array(N);
+    for (let y = 0; y < Hr; y++) {
+      let a = 0, n = 0;
+      for (let k = 0; k <= rad && k < W; k++) { a += src[y * W + k]; n++; }
+      for (let x = 0; x < W; x++) {
+        tmp[y * W + x] = a / n;
+        if (x + rad + 1 < W) { a += src[y * W + x + rad + 1]; n++; }
+        if (x - rad >= 0) { a -= src[y * W + x - rad]; n--; }
+      }
+    }
+    for (let x = 0; x < W; x++) {
+      let a = 0, n = 0;
+      for (let k = 0; k <= rad && k < Hr; k++) { a += tmp[k * W + x]; n++; }
+      for (let y = 0; y < Hr; y++) {
+        dst[y * W + x] = a / n;
+        if (y + rad + 1 < Hr) { a += tmp[(y + rad + 1) * W + x]; n++; }
+        if (y - rad >= 0) { a -= tmp[(y - rad) * W + x]; n--; }
+      }
+    }
+    return dst;
+  };
+  const sm = boxBlur(boxBlur(sd, 5), 3);
+  const newMask = mask.slice();
+  let flips = 0;
+  for (let Rv = R0; Rv < Hr; Rv++) for (let x = 0; x < W; x++) {
+    const p = Rv * W + x;
+    if (Math.abs(sd[p]) > 5.5) continue;
+    const cur = r[p];
+    const want = sm[p] > 0 ? 1 : 0;
+    if (want === mask[p]) continue;
+    if (want) {
+      if (!groundCodes.has(cur)) continue;
+      // Inherit basalt vs terracotta from nearest cliff vertex
+      const m = mats.get(Math.round((x - 1 - ORIGIN_X) / TILE), Math.round((Rv - 8 - ORIGIN_Y) / TILE));
+      const isB = m === BASALT || m === HIGHROCK || (x > 0 && basaltMask[p - 1]) || (Rv > 0 && basaltMask[p - W]);
+      r[p] = isB ? B[2] : R[3];
+      if (isB) basaltMask[p] = 1;
+      newMask[p] = 1;
+      flips++;
+    } else {
+      if (!cliffCodes.has(cur) && cur !== K) continue;
+      r[p] = sandFill;
+      basaltMask[p] = 0;
+      newMask[p] = 0;
+      flips++;
+    }
+  }
+  // Dress the smoothed outer 3-px cliff contour cleanly (NW lit lip, SE stratified shaded cliff face, crisp 1-px rim)
+  const atM = (x, Rv) => (x < 0 || x >= W || Rv < 0 || Rv >= Hr ? 0 : newMask[Rv * W + x]);
+  const out = r.slice();
+  for (let Rv = R0; Rv < Hr; Rv++) for (let x = 0; x < W; x++) {
+    const p = Rv * W + x;
+    if (!newMask[p]) continue;
+    const se1 = !atM(x + 1, Rv) || !atM(x, Rv - 1);
+    const se2 = !atM(x + 2, Rv) || !atM(x, Rv - 2) || !atM(x + 1, Rv - 1);
+    const se3 = !atM(x + 3, Rv) || !atM(x, Rv - 3) || !atM(x + 2, Rv - 1) || !atM(x + 1, Rv - 2);
+    const nw1 = !atM(x - 1, Rv) || !atM(x, Rv + 1);
+    const nw2 = !atM(x - 2, Rv) || !atM(x, Rv + 2);
+    if (!se1 && !se2 && !se3 && !nw1 && !nw2) continue;
+    const isB = basaltMask[p] === 1 || basaltCodes.has(r[p]);
+    const ramp = isB ? B : R;
+    if (se1) out[p] = ramp[0];
+    else if (se2) out[p] = ramp[1];
+    else if (se3) out[p] = ramp[2];
+    else if (nw1) out[p] = ramp[4];
+    else if (nw2 && !rockCodes.has(r[p]) && !basaltCodes.has(r[p])) out[p] = ramp[3];
+  }
+  r.set(out);
+  return flips;
 }
 
 /**

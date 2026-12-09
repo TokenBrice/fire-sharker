@@ -3,7 +3,7 @@
 // Reads the REAL `WEAPONS` table (+ the run's Overhaul `upgradeMask`, via `WEAPON_UPGRADES` params) and reuses the sim's integer angle LUTs + `fanOffset`,
 // so the preview geometry matches the shipped v0.6 emitters (authentic full-fan patterns, zero FOCUS narrowing):
 //   - wpn_spread : Flattened full-fan ballistic storm (equal power across every lane; point-blank bosses for full-fan burst)
-//   - wpn_flame  : Cobalt Shark Plasma Torch with per-tier growing hard range wall (170 -> 260 px)
+//   - wpn_flame  : Solar Gold-Orange Shark Torch with per-tier growing hard range wall (170 -> 260 px)
 //   - wpn_beam   : Monumental hollow-rail Emerald Prism Laser (6 -> 20 px core + flanking rails)
 //   - wpn_seeker : Auto-swarm Volt-Seeker barrage (8-tick outward Macross wing-pod launch bloom + Cruise Seekers + curved contrails)
 //   - wpn_flamer : 1989 Fire Shark Flamer (static 0° center core + continuous back-and-forth triangle-wave flanks)

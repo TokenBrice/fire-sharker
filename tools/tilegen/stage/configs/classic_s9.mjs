@@ -366,7 +366,8 @@ export function define({ P }) {
     const N = W * H;
     const dOut = distanceField(m, W, H), dInM = distanceField(m.map((v) => v ^ 1), W, H);
     const sd = new Float32Array(N);
-    for (let p = 0; p < N; p++) sd[p] = m[p] ? Math.min(dInM[p], 6) : -Math.min(dOut[p], 6);
+    const sdCap = Math.max(6, R1 + 2);
+    for (let p = 0; p < N; p++) sd[p] = m[p] ? Math.min(dInM[p], sdCap) : -Math.min(dOut[p], sdCap);
     const boxBlur = (src, rad) => {
       const tmp = new Float32Array(N), dst = new Float32Array(N);
       for (let y = 0; y < H; y++) {
@@ -392,9 +393,10 @@ export function define({ P }) {
     const bl1 = boxBlur(sd, R1);
     const bl = R2 > 0 ? boxBlur(bl1, R2) : bl1;
     let flips = 0;
+    const flipCap = sdCap - 0.5;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const p = y * W + x;
-      if (Math.abs(sd[p]) > 5.5) continue;
+      if (Math.abs(sd[p]) > flipCap) continue;
       const wob = wobbleAmp > 0 ? wobbleAmp * (pNoise64(x, y, 16, salt) - 0.5) * 2 : 0;
       const val = bl[p] + wob;
       bl[p] = val;
@@ -444,14 +446,14 @@ export function define({ P }) {
       for (let p = 0; p < N; p++) if (!m[p] && b[p] > rad) m[p] = 1;
     }
     const isSn = (c) => (c >= S[0] && c <= S[5]) || c === CREST || c === RIM;
-    const gRes = chamferSmoothMask(r, W, H, gorge, 5, 0, 0, 541, (c) => (isSn(c) || isIce(c) ? V2 : -1), (c) => (isChasmCode(c) || c === K || isSn(c) ? S[5] : -1));
-    const lRes = chamferSmoothMask(r, W, H, lake, 5, 0, 0, 547, (c) => (isSn(c) ? B[3] : -1), (c) => (isIce(c) || c === RIM ? S[5] : -1));
-    dropTiny(gorge, W, H, 360, (p) => { r[p] = S[5]; });
-    dropTiny(lake, W, H, 520, (p) => { r[p] = S[5]; });
+    const gRes = chamferSmoothMask(r, W, H, gorge, 7, 4, 0, 541, (c) => (isSn(c) || isIce(c) ? V2 : -1), (c) => (isChasmCode(c) || c === K || isSn(c) ? S[4] : -1));
+    const lRes = chamferSmoothMask(r, W, H, lake, 7, 4, 0, 547, (c) => (isSn(c) ? B[3] : -1), (c) => (isIce(c) || c === RIM ? S[4] : -1));
+    dropTiny(gorge, W, H, 360, (p) => { r[p] = S[4]; });
+    dropTiny(lake, W, H, 520, (p) => { r[p] = S[4]; });
     for (let p = 0; p < N; p++) if (gorge[p]) lake[p] = 0;
-    // Clear any stray ice/chasm or shadow-rim snow pixels left outside cleaned masks (erases ghost puddle rings!)
+    // Clear any stray ice/chasm or shadow-rim snow pixels left outside cleaned masks, retoning base snow to V 0.80 (S4)
     for (let p = 0; p < N; p++) {
-      if (!gorge[p] && !lake[p] && (isChasmCode(r[p]) || r[p] === CREST || r[p] === EDGE_LIT || r[p] === S[0] || r[p] === S[1] || r[p] === S[2] || r[p] === S[3] || r[p] === S[4])) r[p] = S[5];
+      if (!gorge[p] && !lake[p] && (isChasmCode(r[p]) || r[p] === CREST || r[p] === EDGE_LIT || (r[p] >= S[0] && r[p] <= S[5]))) r[p] = S[4];
     }
 
     const dGorgeIn = distanceField(gorge.map((v) => v ^ 1), W, H);
@@ -552,8 +554,9 @@ export function define({ P }) {
   }
 
   /**
-   * p3 R4: Broad calm 64x64 PixelLab wind-carved snowdrifts remapped to silky S5/S4 (Delta-V 0.035 -> zero visible
-   * 16x16 border seams, only 16 pure-snow base tiles!) + sparse sculpted wind snowbanks in clearings.
+   * w11-f2: Retone open snow to calm V ~0.80 (S4) with sweeping 64x64 wind-carved shadowed drifts (S3/S2/S1)
+   * and frequent sculpted snowbanks (S5 lit crest, S2/S1/S0 lee-side shadow) so snow is cooler and deeper in value
+   * while keeping zero 16x16 seam artifacts and tight tile dedupe.
    */
   function driftPass(r, W, H, mats, landmarks) {
     const body = (c) => c === S[5] || c === S[4] || c === S[3] || c === S[2];
@@ -562,28 +565,32 @@ export function define({ P }) {
       if (tileMat(mats, ct * 16, rt * 16) !== SNOW) continue;
       let clean = true;
       for (let ly = 0; ly < 16 && clean; ly++) for (let lx = 0; lx < 16 && clean; lx++) {
-        if (r[(rt * 16 + ly) * W + ct * 16 + lx] !== S[5]) clean = false;
+        const px = r[(rt * 16 + ly) * W + ct * 16 + lx];
+        if (px !== S[4] && px !== S[5]) clean = false;
       }
       if (!clean) continue;
       for (let ly = 0; ly < 16; ly++) for (let lx = 0; lx < 16; lx++) {
         const x = ct * 16 + lx, Rr = rt * 16 + ly;
         const x64 = x & 63, y64 = Rr & 63;
         const dc = DRIFT_TEX[(y64 << 6) | x64];
-        // p3 R6: taper DRIFT_TEX smoothly with a 64 px sine envelope so drifts organically feather to S5 at every
-        // 64 px boundary (zero wrap seam AND zero 16x16 square boundaries on the snow!)
+        // 64 px sine envelope feathers drifts smoothly to S4 at every 64 px boundary (only 16 base tiles, zero seams!)
         const env = Math.sin((x64 / 64) * Math.PI) * Math.sin((y64 / 64) * Math.PI);
-        r[Rr * W + x] = dc <= S[3] && env > 0.22 ? S[4] : S[5];
+        if (dc <= S[1] && env > 0.42) r[Rr * W + x] = S[1];
+        else if (dc <= S[2] && env > 0.28) r[Rr * W + x] = S[2];
+        else if (dc <= S[3] && env > 0.16) r[Rr * W + x] = S[3];
+        else r[Rr * W + x] = S[4];
       }
     }
     const boxes = landmarks.map((l) => ({ x0: l.x + 1 - 6, x1: l.x + 1 + l.w + 10, R0: l.y - l.h + 8 - 12, R1: l.y + 8 + 6 }));
     const CW = 96, CH = 80;
     let n = 0;
     for (let gy = 0; gy * CH < H; gy++) for (let gx = 0; gx * CW < W + CW; gx++) {
-      if (hash(gx, gy, 701) < 0.48) continue;
-      const cx = gx * CW + Math.round(hash(gx, gy, 702) * 3) * 16;
-      const cR = gy * CH + Math.round(hash(gx, gy, 703) * 2) * 16;
-      const L = 44 + (Math.floor(hash(gx, gy, 704) * 2) * 12);
-      const w = 6 + Math.floor(hash(gx, gy, 705) * 3);
+      if (hash(gx, gy, 701) < 0.42) continue;
+      // 32-px-aligned centres & canonical drift dimensions so sculpted snowbanks share tiles tightly (<= 1700)!
+      const cx = (gx * CW + Math.round(hash(gx, gy, 702) * 2) * 32) & ~31;
+      const cR = (gy * CH + Math.round(hash(gx, gy, 703) * 2) * 32) & ~31;
+      const L = 52;
+      const w = 8;
       const ang = -0.34;
       const ax = Math.cos(ang), ay = Math.sin(ang);
       const px = [];
@@ -607,10 +614,12 @@ export function define({ P }) {
       if (!ok || px.length < 55) continue;
       for (const [p, f, hw] of px) {
         if (hw < 1.3) continue;
-        if (f < -0.1) r[p] = S[5];
-        else if (f < 0.05 && hw > 3.6) r[p] = CREST;
-        else if (f < 0.32) r[p] = S[3];
-        else if (f < 0.72) r[p] = S[4];
+        if (f < -0.25) r[p] = S[4];
+        else if (f < -0.04 && hw > 3.2) r[p] = S[5];
+        else if (f < 0.22 && hw > 4.2) r[p] = S[0];
+        else if (f < 0.45) r[p] = S[1];
+        else if (f < 0.72) r[p] = S[2];
+        else r[p] = S[3];
       }
       n++;
     }
@@ -676,8 +685,8 @@ export function define({ P }) {
     const grown = dRock.map((d) => (d <= 3.2 ? 1 : 0));
     const dOut = distanceField(grown.map((v) => v ^ 1), W, H);
     for (let p = 0; p < N; p++) if (!rock[p] && dOut[p] > 3.2 && (isSnow(r[p]) || r[p] === K)) { r[p] = R[2]; rock[p] = 1; }
-    chamferSmoothMask(r, W, H, rock, 5, 0, 0, 563, (c) => (isSnow(c) ? R[2] : -1), (c) => (isRock(c) || c === K ? S[5] : -1));
-    dropTiny(rock, W, H, 280, (p) => { r[p] = S[5]; });
+    chamferSmoothMask(r, W, H, rock, 7, 4, 0, 563, (c) => (isSnow(c) ? R[2] : -1), (c) => (isRock(c) || c === K ? S[4] : -1));
+    dropTiny(rock, W, H, 280, (p) => { r[p] = S[4]; });
     // p3 R5: clear stray rock pixels AND orphan black (K) Wang pixels outside rock (unless adjacent to chasm void) -> kills floating black specks & whiskers!
     const nearVoid = (p) => {
       const x = p % W, Rr = (p / W) | 0;
@@ -687,7 +696,7 @@ export function define({ P }) {
       }
       return false;
     };
-    for (let p = 0; p < N; p++) if (!rock[p] && (isRock(r[p]) || (r[p] === K && !nearVoid(p)))) r[p] = S[5];
+    for (let p = 0; p < N; p++) if (!rock[p] && (isRock(r[p]) || (r[p] === K && !nearVoid(p)))) r[p] = S[4];
 
     const hgt = distanceField(rock.map((v) => v ^ 1), W, H);
     const hAt = (x, Rr) => (x < 0 || x >= W || Rr < 0 || Rr >= H ? 0 : Math.min(10, hgt[Rr * W + x]));

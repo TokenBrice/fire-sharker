@@ -495,11 +495,12 @@ describe('patternModel (5-weapon, 6-level shot pattern preview)', () => {
   it('5-weapon CVD-safe hues: zero forbidden magenta/purple on weapons (v0.5 Cobalt Torch + Scarlet Flamer)', () => {
     expect(WEAPON_IDS).toEqual(['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer']);
     expect(WEAPON_HUE.wpn_spread).toBe('cyan');
-    expect(WEAPON_HUE.wpn_flame).toBe('cobalt');
+    expect(WEAPON_HUE.wpn_flame).toBe('amber');
     expect(WEAPON_HUE.wpn_beam).toBe('emerald');
     expect(WEAPON_HUE.wpn_seeker).toBe('lime');
     expect(WEAPON_HUE.wpn_flamer).toBe('crimson');
     expect(Object.values(WEAPON_HUE)).not.toContain('violet');
+    expect(Object.values(WEAPON_HUE)).not.toContain('cobalt');
     expect(PREVIEW_LEVELS).toEqual([1, 2, 3, 4, 5, 6]);
   });
 

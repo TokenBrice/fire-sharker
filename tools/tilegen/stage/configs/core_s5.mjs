@@ -304,13 +304,11 @@ export function define({ P }) {
       //    with smooth chamfered pack-ice shore rims, dark SH under-lines, and angular drifting floes!
       stats.centralLead = centralSeaLeadPass(r, W, H, sea, worldYOfR, chunk.id);
 
-      // 3. Fortified structures ONLY where Sector5ArcticField actually has structures:
-      //    - Seg 0-2 & 3-4: ONLY bridgehead piers at BRIDGE_SLOTS_Y (no random bunkers!)
+      // 3. Fortified structures ONLY on the fortified sea-base acts (Seg 5-7):
+      //    - Seg 0-4 (`pack_sea_loop`, `gauntlet_loop`): pure Frozen Sea pack-ice floes (no orphan floating bridge slabs!)
       //    - Seg 5-6 (`citadel_loop`): asymmetric armored arctic sea-base piers + E-W steel gantries
       //    - Seg 7 (`boss_arena_loop`): dark weathered steel Cryo-Carrier berth + tread rails + E-W cross beams
-      if (chunk.id === 'pack_sea_loop' || chunk.id === 'gauntlet_loop') {
-        stats.piers = bridgePiersPass(r, W, H, sea, worldYOfR);
-      } else if (chunk.id === 'citadel_loop') {
+      if (chunk.id === 'citadel_loop') {
         stats.citadel = fortifiedIceBasePass(r, W, H, sea, worldYOfR, false);
       } else if (chunk.id === 'boss_arena_loop') {
         stats.arena = fortifiedIceBasePass(r, W, H, sea, worldYOfR, true);
@@ -456,13 +454,13 @@ export function define({ P }) {
         },
       ],
       segments: [
-        { filler: 'pack_sea_loop', fillerMode: 'world' },
-        { filler: 'pack_sea_loop', fillerMode: 'world' },
-        { filler: 'pack_sea_loop', fillerMode: 'world' },
-        { filler: 'gauntlet_loop', fillerMode: 'world' },
-        { filler: 'gauntlet_loop', fillerMode: 'world' },
-        { filler: 'citadel_loop', fillerMode: 'world', body: 'citadel_gate', bodyMode: 'overlay' },
-        { filler: 'citadel_loop', fillerMode: 'world' },
+        { filler: 'pack_sea_loop', fillerMode: 'world', suppressBridges: true },
+        { filler: 'pack_sea_loop', fillerMode: 'world', suppressBridges: true },
+        { filler: 'pack_sea_loop', fillerMode: 'world', suppressBridges: true },
+        { filler: 'gauntlet_loop', fillerMode: 'world', suppressBridges: true },
+        { filler: 'gauntlet_loop', fillerMode: 'world', suppressBridges: true },
+        { filler: 'citadel_loop', fillerMode: 'world', body: 'citadel_gate', bodyMode: 'overlay', suppressBridges: true },
+        { filler: 'citadel_loop', fillerMode: 'world', suppressBridges: true },
         { filler: 'boss_arena_loop', fillerMode: 'world', body: 'arena_gate', bodyMode: 'overlay', suppressBridges: true },
       ],
     },
@@ -649,23 +647,10 @@ export function define({ P }) {
         if (!best) continue;
         const seam = (d2 - d1) * 0.5;
 
-        let bridgePad = false;
-        let nearBridge = false;
-        if (!isCitadel) {
-          const wyLoop = ((worldYOfR(R) % LOOP_H) + LOOP_H) % LOOP_H;
-          const [wLb, wRb] = leadBoundsX(wy);
-          const dLb = lx < wLb ? wLb - lx : lx > wRb ? lx - wRb : 0;
-          for (const by of BRIDGE_SLOTS_Y) {
-            let ady = Math.abs(wyLoop - by);
-            if (ady > LOOP_H * 0.5) ady = LOOP_H - ady;
-            if (ady < 34 && lx > 72 && lx < 198) {
-              nearBridge = true;
-              const u = dLb / 30;
-              const v = ady / 28;
-              if (Math.max(u, v, (u + v) * 0.72) <= 1.0) { bridgePad = true; break; }
-            }
-          }
-        }
+        // Legacy `ice_truss` bridge sprites are suppressed across Core 5's Frozen Sea (gameplay queries stay intact),
+        // so do not force disconnected mini-floe stubs at BRIDGE_SLOTS_Y.
+        const bridgePad = false;
+        const nearBridge = false;
 
         // Taper pack-ice floe gap near the central open-water lead so floe edges chamfer organically (no vertical ruler cut!)
         const [wL, wR] = leadBoundsX(wy);

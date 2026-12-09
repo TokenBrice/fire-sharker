@@ -2,7 +2,7 @@
 //
 // Draws the weapon-bound plane's `PLANE_HULLS` scanline mini-silhouette (true scale), live projectiles from the real 6-tier emitter tables:
 //   - wpn_spread : 3-class cyan ballistic storm (Heavy Spears, rotated Razor Chevrons, Horizon Crescents)
-//   - wpn_flame  : Cobalt Shark Plasma Torch + solar-gold sear crest + growing dashed hard-cap range wall (170 -> 260 px)
+//   - wpn_flame  : Solar Gold-Orange Shark Torch (rolling chevron waves + growing dashed hard-cap range wall 170 -> 260 px)
 //   - wpn_beam   : Monumental emerald hollow-rail super-cannon (6 -> 20 px core + flanking prism rails)
 //   - wpn_seeker : 100% homing volt-lime wing-pod swarm + Twin Heavy Cruise Seekers + curved vapor contrails
 //   - wpn_flamer : 1989 Fire Shark Flamer — billowing scarlet-orange-gold tendrils + wingtip ignition bulbs (Lv 4-6)
@@ -94,10 +94,10 @@ const TIER_FLASH_TICKS = 14;
 const PREWARM_TICKS = 72;
 
 const HUE: Readonly<Record<WeaponId, string>> = {
-  wpn_spread: '#3fd6f0',
-  wpn_flame: '#4294ff',
+  wpn_spread: '#20e6dc',
+  wpn_flame: '#ffa824',
   wpn_beam: '#2ee58d',
-  wpn_seeker: '#b8ef3a',
+  wpn_seeker: '#a8f000',
   wpn_flamer: '#f25c19',
 };
 
@@ -140,9 +140,9 @@ const shows = (feature: number | undefined, st: DrawStyle): boolean =>
 /** Per-weapon accent (fuse children, orbiter cores, fuse-orb nuclei). */
 const ACCENT: Readonly<Record<WeaponId, string>> = {
   wpn_spread: '#e6fbff',
-  wpn_flame: '#bce4ff',
+  wpn_flame: '#fff4c8',
   wpn_beam: '#b8ffd4',
-  wpn_seeker: '#f7ffd6',
+  wpn_seeker: '#eeff96',
   wpn_flamer: '#ffd652',
 };
 
@@ -199,12 +199,12 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, sim: PatternSim): void {
   for (let x = 5; x < PREVIEW_W; x += 10) ctx.fillRect(x, 0, 1, PREVIEW_H);
   for (let y = 0; y < PREVIEW_H; y += 10) ctx.fillRect(0, y, PREVIEW_W, 1);
 
-  // Out-of-reach dead zone (Shark Plasma Torch hard wall & sub-100% reach): crisp hatch above the cap line.
+  // Out-of-reach dead zone (Shark Flame Torch hard wall & sub-100% reach): crisp hatch above the cap line.
   const reachTop = L(PREVIEW_PLAYER_Y - sim.reach.px);
   if (reachTop > 0) {
-    ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(48, 136, 255, 0.08)' : 'rgba(224, 60, 60, 0.06)';
+    ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(255, 168, 36, 0.08)' : 'rgba(224, 60, 60, 0.06)';
     ctx.fillRect(0, 0, PREVIEW_W - 5, reachTop);
-    ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(66, 148, 255, 0.16)' : 'rgba(224, 60, 60, 0.14)';
+    ctx.fillStyle = sim.weaponId === 'wpn_flame' ? 'rgba(255, 196, 64, 0.16)' : 'rgba(224, 60, 60, 0.14)';
     for (let y = 0; y < reachTop; y++) {
       for (let x = (6 - (y % 6)) % 6; x < PREVIEW_W - 5; x += 6) ctx.fillRect(x, y, 1, 1);
     }
@@ -276,44 +276,53 @@ function drawFlamerTendrils(ctx: CanvasRenderingContext2D, sim: PatternSim, st: 
     }
 
     // 1. Continuous chained crimson outer ribbon connecting consecutive segments (zero gaps!).
+    // Side arcs fade smoothly to heat shimmer beyond ~80 logical px from player x (matching live v0.8 render).
     for (let i = 0; i < segs.length; i++) {
       const s = segs[i]!;
       const x = L(s.x);
       const y = L(s.y);
       const next = segs[i + 1];
       const t = s.age / Math.max(1, s.maxAge);
+      const dxLogical = Math.abs(s.x - PREVIEW_PLAYER_X);
+      const sideFade = isCore ? 1 : dxLogical <= 56 ? 0.85 : dxLogical >= 92 ? 0.08 : 0.85 - 0.77 * ((dxLogical - 56) / 36);
       const scallop = (((s.age + tendrilIdx) >> 1) & 1) === 0 ? 1 : 0;
       const baseR = isCore ? (sim.level >= 5 ? 2 : 1) : 1;
       const outerR = baseR + (t > 0.25 ? scallop : 0);
 
-      if (next) {
-        const nx = L(next.x);
-        const ny = L(next.y);
-        const mx = Math.round((x + nx) / 2);
-        const my = Math.round((y + ny) / 2);
-        ctx.fillStyle = '#9e240e';
-        ctx.fillRect(mx - outerR, my - 1, outerR * 2 + 1, 3);
-        ctx.fillStyle = '#ee4c16';
-        ctx.fillRect(mx - Math.max(0, outerR - 1), my - 1, Math.max(1, outerR * 2 - 1), 2);
-      }
+      withAlpha(ctx, sideFade, () => {
+        if (next) {
+          const nx = L(next.x);
+          const ny = L(next.y);
+          const mx = Math.round((x + nx) / 2);
+          const my = Math.round((y + ny) / 2);
+          ctx.fillStyle = '#9e240e';
+          ctx.fillRect(mx - outerR, my - 1, outerR * 2 + 1, 3);
+          ctx.fillStyle = '#ee4c16';
+          ctx.fillRect(mx - Math.max(0, outerR - 1), my - 1, Math.max(1, outerR * 2 - 1), 2);
+        }
 
-      // Outer scarlet-crimson billowing lobe
-      ctx.fillStyle = '#9e240e';
-      ctx.fillRect(x - outerR - 1, y - 1, outerR * 2 + 3, 3);
-      ctx.fillStyle = '#ee4c16';
-      ctx.fillRect(x - outerR, y - 1, outerR * 2 + 1, 3);
-      // Molten orange body
-      ctx.fillStyle = '#ff8c1c';
-      ctx.fillRect(x - Math.max(0, outerR - 1), y - 1, Math.max(1, outerR * 2 - 1), 2);
-      // Bright gold / white-hot inner spine (hottest near nozzle and center core)
-      ctx.fillStyle = isCore && t < 0.7 ? '#fff6d4' : '#ffd652';
-      ctx.fillRect(x, y, 1, isCore ? 2 : 1);
+        // Outer scarlet-crimson billowing lobe
+        ctx.fillStyle = '#9e240e';
+        ctx.fillRect(x - outerR - 1, y - 1, outerR * 2 + 3, 3);
+        ctx.fillStyle = '#ee4c16';
+        ctx.fillRect(x - outerR, y - 1, outerR * 2 + 1, 3);
+        // Molten orange body
+        ctx.fillStyle = '#ff8c1c';
+        ctx.fillRect(x - Math.max(0, outerR - 1), y - 1, Math.max(1, outerR * 2 - 1), 2);
+        // Bright gold / white-hot inner spine (hottest near nozzle and center core)
+        ctx.fillStyle = isCore && t < 0.7 ? '#fff6d4' : '#ffd652';
+        ctx.fillRect(x, y, 1, isCore ? 2 : 1);
+      });
     }
 
     // 2. Boiling 3-sphere fireball crown on the leading tip of every tendril!
     const tip = segs[segs.length - 1];
     if (tip && tip.age >= 4) {
-      drawBoilingCrown(ctx, L(tip.x), L(tip.y), sim.tick, tendrilIdx, isCore && sim.level >= 4);
+      const tipDx = Math.abs(tip.x - PREVIEW_PLAYER_X);
+      const tipAlpha = isCore ? 1 : tipDx <= 64 ? 0.75 : tipDx >= 92 ? 0.08 : 0.75 - 0.67 * ((tipDx - 64) / 28);
+      withAlpha(ctx, tipAlpha, () => {
+        drawBoilingCrown(ctx, L(tip.x), L(tip.y), sim.tick, tendrilIdx, isCore && sim.level >= 4);
+      });
     }
   }
 }
@@ -481,34 +490,33 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle:
         break;
       }
       case 'spread_crescent': {
-        // Horizon Crescent: wider curved cyan-white boomerang arc rotated along velocity
-        drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#15a6cc', SPREAD_CRESCENT_OUTER);
-        drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#6ef2ff', SPREAD_CRESCENT_MID);
+        // Horizon Crescent: wider curved aqua-cyan boomerang arc rotated along velocity
+        drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#0096a8', SPREAD_CRESCENT_OUTER);
+        drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#08e8dc', SPREAD_CRESCENT_MID);
         drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#e4fdff', SPREAD_CRESCENT_CORE);
         break;
       }
       case 'flame': {
-        // Cobalt Shark Plasma Torch: oxy-cobalt blue-hot core + #ffc933 solar-gold sear crest
+        // D10 Gold-Orange Shark Torch: directional rolling chevron flame wave (distinct from Flamer's ribbon)
         const t = s.age / Math.max(1, s.maxAge);
-        const size = Math.max(2, Math.round(L(s.radius) + t * 2.4));
-        const half = size >> 1;
-        // Deep cobalt rim
-        ctx.fillStyle = t < 0.35 ? '#3088ff' : '#1656c8';
-        ctx.fillRect(x - half, y - half, size, size);
-        // Bright cobalt plasma body
-        if (size >= 3) {
-          ctx.fillStyle = t < 0.4 ? '#6cb8ff' : '#3088ff';
-          ctx.fillRect(x - half + 1, y - half + 1, Math.max(1, size - 2), Math.max(1, size - 2));
-        }
-        // White-hot oxy-cobalt nucleus
-        if (t < 0.6) {
-          ctx.fillStyle = t < 0.25 ? '#ffffff' : '#bce4ff';
-          ctx.fillRect(x, y, 1, 1);
-        }
-        // Solar-gold sear crest on the leading edge of maturing plasma licks
-        if (t >= 0.42) {
-          ctx.fillStyle = '#ffc933';
-          ctx.fillRect(x - Math.max(0, half - 1), y - half, Math.max(1, size - 1), 1);
+        const w = Math.max(3, Math.round(L(s.radius) * 1.4 + t * 2.4));
+        const half = w >> 1;
+        // Dark crimson shadow rim & trailing ember tail
+        ctx.fillStyle = '#520b05';
+        ctx.fillRect(x - half, y, w, 2);
+        ctx.fillStyle = '#c4280c';
+        ctx.fillRect(x - half, y - 1, w, 2);
+        ctx.fillRect(x - Math.max(0, half - 1), y + 1, Math.max(1, w - 2), 1);
+        // Vivid gold-orange chevron shoulders
+        ctx.fillStyle = t < 0.55 ? '#ff9a1f' : '#f25c19';
+        ctx.fillRect(x - Math.max(1, half - 1), y - 2, Math.max(2, w - 2), 2);
+        // Leading solar-gold wave crest
+        ctx.fillStyle = '#ffe066';
+        ctx.fillRect(x - Math.max(0, half - 1), y - 2, Math.max(1, w - 2), 1);
+        // White-hot leading core
+        if (t < 0.7) {
+          ctx.fillStyle = t < 0.35 ? '#ffffff' : '#fff4c8';
+          ctx.fillRect(x, y - 2, 1, 1);
         }
         break;
       }
@@ -550,14 +558,18 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle:
           ctx.fillRect(L(pt.x), L(pt.y), isCruise && frac > 0.6 ? 2 : 1, 1);
         }
         if (isCruise) {
-          // Heavy Cruise Seeker warhead rotated along flight vector
-          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#73a612', SEEKER_CRUISE_FINS);
+          // Heavy Cruise Seeker warhead rotated along flight vector (crisp dark rim + saturated volt-lime body)
+          ctx.fillStyle = '#0b0d1a';
+          ctx.fillRect(x - 2, y - 2, 5, 5);
+          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#529206', SEEKER_CRUISE_FINS);
           drawRotatedPixels(ctx, x, y, s.vx, s.vy, hue, SEEKER_CRUISE_BODY);
-          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#f7ffd6', SEEKER_CRUISE_NOSE);
+          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#eeff96', SEEKER_CRUISE_NOSE);
         } else {
-          // Agile Micro-Seeker dart rotated along flight vector
+          // Agile Micro-Seeker dart rotated along flight vector (crisp dark rim + saturated volt-lime body)
+          ctx.fillStyle = '#0b0d1a';
+          ctx.fillRect(x - 1, y - 1, 3, 3);
           drawRotatedPixels(ctx, x, y, s.vx, s.vy, hue, SEEKER_MICRO_BODY);
-          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#f7ffd6', SEEKER_MICRO_NOSE);
+          drawRotatedPixels(ctx, x, y, s.vx, s.vy, '#eeff96', SEEKER_MICRO_NOSE);
         }
         break;
       }
@@ -576,11 +588,11 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle:
       case 'fuse_orb': {
         // N1 fuse orb (Plasma Bolt / Supernova Crown): fat glowing body + blinking fuse pip.
         const big = sim.weaponId === 'wpn_flamer';
-        ctx.fillStyle = big ? '#c4280c' : '#1656c8';
+        ctx.fillStyle = '#c4280c';
         ctx.fillRect(x - 2, y - 2, 5, 5);
-        ctx.fillStyle = big ? '#ff8c1c' : '#6cb8ff';
+        ctx.fillStyle = big ? '#ff8c1c' : '#ffaa24';
         ctx.fillRect(x - 1, y - 1, 3, 3);
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = big ? '#ffffff' : '#fff4c8';
         ctx.fillRect(x, y, 1, 1);
         drawFusePip(ctx, x, y - 3, sim.tick, 0);
         break;
@@ -616,7 +628,7 @@ function drawShots(ctx: CanvasRenderingContext2D, sim: PatternSim, ghostOrStyle:
 
 const ANCHOR_TINT: Readonly<Record<PreviewAnchor['variant'], readonly [string, string, string]>> = {
   // [zone fill, rim / pulse, hot core]
-  slag: ['#1656c8', '#6cb8ff', '#ffc933'],
+  slag: ['#9e240e', '#ff9a1f', '#ffe066'],
   flare: ['#ff8c1c', '#ffd652', '#fff6d4'],
   tesla: ['#0f8c44', '#2ee58d', '#e8fff0'],
   beacon: ['#73a612', '#b8ef3a', '#f7ffd6'],
@@ -708,15 +720,15 @@ function drawSurgeUnderlay(ctx: CanvasRenderingContext2D, sim: PatternSim, st: D
       return;
     }
     withAlpha(ctx, 0.45, () => {
-      ctx.fillStyle = '#1656c8';
+      ctx.fillStyle = '#c4280c';
       ctx.fillRect(x - 2, 0, 5, muzzle);
     });
-    ctx.fillStyle = '#6cb8ff';
+    ctx.fillStyle = '#ff9a1f';
     ctx.fillRect(x - 1, 0, 3, muzzle);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(x, 0, 1, muzzle);
     // Travelling solar-gold sear crests along the lance edges
-    ctx.fillStyle = '#ffc933';
+    ctx.fillStyle = '#ffe066';
     for (let y = muzzle - ((sim.tick >> 1) % 6); y > 0; y -= 6) {
       ctx.fillRect(x - 2, y, 1, 2);
       ctx.fillRect(x + 2, y - 3, 1, 2);
@@ -793,9 +805,9 @@ function drawOrbit(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle
         ctx.fillRect(x, y, 1, 1);
         break;
       case 'aegis':
-        ctx.fillStyle = '#3088ff';
+        ctx.fillStyle = '#ff9a1f';
         ctx.fillRect(x - 1, y - 1, 2, 2);
-        ctx.fillStyle = '#ffc933';
+        ctx.fillStyle = '#fff4c8';
         ctx.fillRect(x, y - 1, 1, 1);
         break;
       case 'escort':
@@ -852,7 +864,7 @@ function drawSparks(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyl
       }
       case 'arc': {
         const x2 = L(sp.x2);
-        ctx.fillStyle = '#b8f6ff';
+        ctx.fillStyle = '#b8ffd4';
         const lo = Math.min(x, x2);
         const hi = Math.max(x, x2);
         for (let px = lo; px <= hi; px++) ctx.fillRect(px, y + ((px & 2) === 0 ? 0 : -1), 1, 1);

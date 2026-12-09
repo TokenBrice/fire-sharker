@@ -1015,25 +1015,84 @@ function paintEastWestStoneViaduct(r, W, H, wyCenter, rCenter, E, F, K, isSeaCod
 }
 
 /**
- * Wave 8 (q3) Rock Outcrop Relief & Hard 5-px SE Cast Shadow Pass:
- * Gives every highland limestone rock outcrop crisp warm-lit NW rims, dark SE cliff bases,
- * and a bold 5-px hard lower-right cast shadow onto grass & dirt so rocks NEVER read as smoke clouds!
+ * Wave 8 (q3) + Wave 11 Faceted Highland Granite Crag & 7-px Hard SE Cast Shadow Pass:
+ * Sculpts every grey rock outcrop into crisp, angular polygonal granite facets with bright
+ * sunlit NW tops, stepped mid-slate flanks, dark SE cliff faces, crisp ridge creases, and a
+ * bold 7-px 45° SE cast shadow onto grass & dirt so rocks NEVER read as smoke blobs!
  */
 function applyRockReliefAndShadows(r, W, H, E, F, K, isGrass) {
   const isRock = (c) => c >= E[6] && c <= E[12];
   const isDirt = (c) => c >= E[2] && c <= E[5];
   const at = (x, R) => (x < 0 || x >= W || R < 0 || R >= H ? 0 : r[R * W + x]);
+  const N = W * H;
+  const rockMask = new Uint8Array(N);
+  const notRock = new Uint8Array(N);
+  for (let p = 0; p < N; p++) {
+    const rk = isRock(r[p]) ? 1 : 0;
+    rockMask[p] = rk;
+    notRock[p] = rk ^ 1;
+  }
+  const dIn = distanceField(notRock, W, H);
   const out = r.slice();
+
   for (let R = 0; R < H; R++) {
     for (let x = 0; x < W; x++) {
       const p = R * W + x;
       const c = r[p];
+      if (rockMask[p]) {
+        const d = dIn[p];
+        const outW = !rockMask[R * W + Math.max(0, x - 1)];
+        const outN = !rockMask[Math.min(H - 1, R + 1) * W + x];
+        const outE = !rockMask[R * W + Math.min(W - 1, x + 1)];
+        const outS = !rockMask[Math.max(0, R - 1) * W + x];
+        const outSE2 = !rockMask[Math.max(0, R - 2) * W + Math.min(W - 1, x + 2)];
+        const outSE3 = !rockMask[Math.max(0, R - 3) * W + Math.min(W - 1, x + 3)];
+        const outSE5 = !rockMask[Math.max(0, R - 5) * W + Math.min(W - 1, x + 5)];
+        const outNW2 = !rockMask[Math.min(H - 1, R + 2) * W + Math.max(0, x - 2)];
+        const outNW4 = !rockMask[Math.min(H - 1, R + 4) * W + Math.max(0, x - 4)];
+
+        // Crisp angular facet planes (piecewise flat planes + sharp ridge creases, zero blurry cloud gradients!)
+        const fA = Math.floor((x * 0.65 + R * 0.35) / 9);
+        const fB = Math.floor((x * 0.30 - R * 0.70) / 10);
+        const facetId = hash(fA, fB, 913);
+        const ridgeMod = ((x * 2 + R) % 13 + 13) % 13;
+        const crackMod = ((x - R * 2) % 17 + 17) % 17;
+
+        if (outS || outE) {
+          // Hard selective dark cliff-foot outline on SE edge
+          out[p] = K;
+        } else if (outSE2 || (d <= 2.4 && (outSE3 || outS || outE))) {
+          // Steep shadowed SE rock cliff face
+          out[p] = E[6];
+        } else if (outSE5 && d <= 5.2) {
+          // Lower shaded granite escarpment with faceted ledge breaks
+          out[p] = facetId < 0.45 ? E[7] : E[8];
+        } else if (outN || outW) {
+          // Crisp sunlit NW rock rim highlight
+          out[p] = E[12];
+        } else if (outNW2 || (outNW4 && d <= 4.5)) {
+          // Sunlit NW bevel table
+          out[p] = facetId > 0.35 ? E[11] : E[10];
+        } else if (d >= 6.0) {
+          // Raised flat-shaded top plateau with crisp sunlit NW lip & angular fracture crease
+          if (ridgeMod === 0) out[p] = E[7];
+          else if (ridgeMod === 1) out[p] = E[12];
+          else if (crackMod === 0 && facetId < 0.55) out[p] = E[7];
+          else out[p] = facetId > 0.45 ? E[11] : E[10];
+        } else {
+          // Mid faceted granite flanks (angular flat planes, bright NW vs cool shaded SE)
+          if (ridgeMod === 0) out[p] = E[7];
+          else if (ridgeMod === 1) out[p] = E[11];
+          else out[p] = facetId > 0.60 ? E[10] : facetId > 0.28 ? E[9] : E[8];
+        }
+        continue;
+      }
       if (isGrass(c) || isDirt(c)) {
-        // Check up-left (x-k, R+k) for rock cliff casting hard 5-px SE shadow!
+        // Bold 7-px 45° SE hard cast shadow onto meadow & dirt!
         let near = false, far = false;
-        for (let k = 1; k <= 5; k++) {
-          if (isRock(at(x - k, R + k)) || (k <= 3 && (isRock(at(x - k, R)) || isRock(at(x, R + k))))) {
-            if (k <= 2) near = true;
+        for (let k = 1; k <= 7; k++) {
+          if (isRock(at(x - k, R + k)) || (k <= 4 && (isRock(at(x - k, R)) || isRock(at(x, R + k))))) {
+            if (k <= 4) near = true;
             else far = true;
             break;
           }

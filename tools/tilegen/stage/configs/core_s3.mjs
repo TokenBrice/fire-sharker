@@ -639,60 +639,142 @@ export function define({ P, root }) {
       };
 
       // Helper: ASYMMETRIC retaining walls & side slag trough lighting!
-      // West wall uses 128-px heavy bastion rhythm + cantilevered service gallery; East wall uses 96-px stepped
-      // furnace buttress rhythm (offset phase!) + deeper east cast shadow onto the east slag trough!
+      // Wave 11: Break left/right lava-trench mirror symmetry across the whole stage while keeping 100% water/solid
+      // agreement (`x <= 34` and `x >= 236` stay sea/slag codes!). On alternating ~260-px windows, ONE side's
+      // trench is heavily crusted & deeply shadowed beneath an overhanging dark smelting-deck hood (`DEEP_SH`/`DARK`
+      // + cantilevered blast apron on the deck shoulder), while the OPPOSITE trench runs wide-open molten lava
+      // with glowing slag pour bays inset into the wall!
       const paintSlagTroughLighting = () => {
+        const cycleH = Math.max(384, chunkH);
         for (let R = 0; R < H; R++) {
           const wy = wyOfR(R);
+          const wyCycle = mod(wy, cycleH);
+          const frac = wyCycle / cycleH;
+          // Anti-phase hood/crust windows: west is crusted/hooded for frac in [0.06..0.44], east for [0.52..0.92]
+          const westHood = frac >= 0.06 && frac <= 0.44;
+          const eastHood = frac >= 0.52 && frac <= 0.92;
+          const westBay = frac >= 0.56 && frac <= 0.84;
+          const eastBay = frac >= 0.12 && frac <= 0.40;
 
-          // West slag trough [0..34]: shadow on far-left edge (0..4), cooled dark bank shelf wobble, hot shelf near wall
-          const westCool = 4 + Math.round(2.5 * Math.sin(wy * 0.025));
-          for (let lx = 0; lx <= westCool; lx++) putSlag(lx, R, lx <= 3 ? CODE.DEEP_SH : CODE.DARK);
-          for (let lx = 30; lx <= 33; lx++) {
-            const cur = getPx(lx, R);
-            if (cur === CODE.DEEP) putSlag(lx, R, CODE.SHELF);
+          // WEST slag trough [0..34] (strictly sea/slag codes!)
+          if (westHood) {
+            // Heavily cooled dark-basalt slag crust + deep overhang shadow across almost the entire west trench!
+            const crustX = 28 + Math.round(3 * Math.sin(wy * 0.032));
+            for (let lx = 0; lx <= 34; lx++) {
+              if (lx <= 12) putSlag(lx, R, CODE.DEEP_SH);
+              else if (lx <= crustX) putSlag(lx, R, ((lx + (wy >> 2)) % 9 === 0) ? CODE.DARK : CODE.DEEP_SH);
+              else putSlag(lx, R, CODE.DARK);
+            }
+          } else {
+            const westCool = 4 + Math.round(2.5 * Math.sin(wy * 0.025));
+            for (let lx = 0; lx <= westCool; lx++) putSlag(lx, R, lx <= 3 ? CODE.DEEP_SH : CODE.DARK);
+            for (let lx = 28; lx <= 33; lx++) {
+              const cur = getPx(lx, R);
+              if (cur === CODE.DEEP) putSlag(lx, R, CODE.SHELF);
+            }
+            putSlag(34, R, CODE.LAP);
           }
-          putSlag(34, R, CODE.LAP);
 
-          // East slag trough [236..270]: dramatic asymmetric 8..11 px hard cast shadow from tall east buttresses
+          // EAST slag trough [236..270] (strictly sea/slag codes!)
           const eastPhase = mod(wy + 37, 96);
           const onEastPier = eastPhase >= 16 && eastPhase <= 38;
-          const eastShW = onEastPier ? 11 : 7;
-          for (let lx = 236; lx <= 235 + eastShW; lx++) putSlag(lx, R, CODE.DEEP_SH);
-          // Occasional cooled basalt crust shelf hugging far-east canyon edge (266..270)
-          const eastCool = 266 + Math.round(2 * Math.cos(wy * 0.019 + 1.1));
-          for (let lx = eastCool; lx <= 270; lx++) putSlag(lx, R, CODE.DARK);
+          if (eastHood) {
+            // Heavily shadowed cooled-slag trough under overhanging east smelting gallery!
+            const crustX = 242 + Math.round(3 * Math.cos(wy * 0.029 + 0.8));
+            for (let lx = 236; lx <= 270; lx++) {
+              if (lx <= crustX + 16) putSlag(lx, R, ((lx - (wy >> 2) + 256) % 11 === 0) ? CODE.DARK : CODE.DEEP_SH);
+              else putSlag(lx, R, CODE.DARK);
+            }
+          } else {
+            const eastShW = onEastPier ? 10 : 6;
+            for (let lx = 236; lx <= 235 + eastShW; lx++) putSlag(lx, R, CODE.DEEP_SH);
+            if (eastBay) {
+              for (let lx = 246; lx <= 254; lx++) {
+                const cur = getPx(lx, R);
+                if (cur === CODE.DEEP) putSlag(lx, R, CODE.SHELF);
+              }
+            }
+            const eastCool = 266 + Math.round(2 * Math.cos(wy * 0.019 + 1.1));
+            for (let lx = eastCool; lx <= 270; lx++) putSlag(lx, R, CODE.DARK);
+          }
 
-          // WEST retaining wall [35..43]: 128-px heavy reinforced bastion piers + clean steel coping
+          // WEST retaining wall [35..49] — asymmetric heavy hooded deck vs open glowing slag pour bay
           const westPhase = mod(wy, 128);
           const onWestPier = westPhase >= 20 && westPhase <= 48;
           const onWestHaz = westPhase >= 72 && westPhase <= 104;
-          putSolid(35, R, onWestPier ? TR[11] : TR[10]);
-          putSolid(36, R, onWestPier ? TR[10] : TR[9]);
-          putSolid(37, R, onWestPier ? M[7] : M[6]);
-          for (let lx = 38; lx <= 41; lx++) {
-            if (onWestPier) putSolid(lx, R, westPhase === 48 ? M[7] : westPhase === 20 ? K : M[5]);
-            else if (onWestHaz) putSolid(lx, R, ((lx + wy) & 7) < 4 ? TR[6] : M[0]);
-            else putSolid(lx, R, lx === 38 ? M[5] : M[3]);
-          }
-          putSolid(42, R, M[1]);
-          putSolid(43, R, M[0]);
-          if (westPhase >= 14 && westPhase <= 44) {
-            for (let lx = 44; lx <= 49; lx++) putSolid(lx, R, lx <= 46 ? K : M[0]);
+          if (westHood) {
+            // Wide cantilevered dark-steel smelting hood & copper conduit deck along west edge [35..49]
+            putSolid(35, R, M[1]);
+            putSolid(36, R, M[2]);
+            putSolid(37, R, M[5]);
+            for (let lx = 38; lx <= 45; lx++) {
+              const rib = (wy % 24) < 3;
+              putSolid(lx, R, rib ? M[6] : lx === 45 ? K : lx >= 43 ? M[2] : M[3]);
+            }
+            for (let lx = 46; lx <= 50; lx++) putSolid(lx, R, lx <= 48 ? K : M[0]);
+          } else if (westBay && (wy % 32) >= 6 && (wy % 32) <= 24) {
+            // Open molten slag pour chute inset into west deck wall [35..44] (non-water ember codes!)
+            putSolid(35, R, TR[12]);
+            putSolid(36, R, TR[11]);
+            putSolid(37, R, TR[10]);
+            putSolid(38, R, TR[9]);
+            putSolid(39, R, TR[8]);
+            putSolid(40, R, K);
+            putSolid(41, R, M[5]);
+            putSolid(42, R, M[3]);
+            putSolid(43, R, M[1]);
+          } else {
+            putSolid(35, R, onWestPier ? TR[11] : TR[10]);
+            putSolid(36, R, onWestPier ? TR[10] : TR[9]);
+            putSolid(37, R, onWestPier ? M[7] : M[6]);
+            for (let lx = 38; lx <= 41; lx++) {
+              if (onWestPier) putSolid(lx, R, westPhase === 48 ? M[7] : westPhase === 20 ? K : M[5]);
+              else if (onWestHaz) putSolid(lx, R, ((lx + wy) & 7) < 4 ? TR[6] : M[0]);
+              else putSolid(lx, R, lx === 38 ? M[5] : M[3]);
+            }
+            putSolid(42, R, M[1]);
+            putSolid(43, R, M[0]);
+            if (westPhase >= 14 && westPhase <= 44) {
+              for (let lx = 44; lx <= 49; lx++) putSolid(lx, R, lx <= 46 ? K : M[0]);
+            }
           }
 
-          // EAST retaining wall [227..235]: 96-px offset stepped furnace piers + dark shadow face
+          // EAST retaining wall [221..235] — anti-phase hooded furnace apron vs open glowing pour bay
           const onEastHaz = eastPhase >= 56 && eastPhase <= 78;
-          putSolid(227, R, onEastPier ? M[7] : M[5]);
-          putSolid(228, R, onEastPier ? M[6] : M[4]);
-          for (let lx = 229; lx <= 232; lx++) {
-            if (onEastPier) putSolid(lx, R, eastPhase === 38 ? M[6] : eastPhase === 16 ? K : M[4]);
-            else if (onEastHaz) putSolid(lx, R, ((lx - wy + 256) & 7) < 4 ? TR[6] : M[0]);
-            else putSolid(lx, R, lx === 229 ? M[4] : M[3]);
+          if (eastHood) {
+            // Wide dark-steel furnace hood & ribbed retaining gallery along east edge [221..235]
+            putSolid(221, R, M[6]);
+            putSolid(222, R, M[5]);
+            for (let lx = 223; lx <= 233; lx++) {
+              const rib = ((wy + 11) % 24) < 3;
+              putSolid(lx, R, rib ? M[5] : lx >= 232 ? K : lx <= 225 ? M[4] : M[2]);
+            }
+            putSolid(234, R, M[1]);
+            putSolid(235, R, K);
+          } else if (eastBay && ((wy + 14) % 32) >= 6 && ((wy + 14) % 32) <= 24) {
+            // Open glowing slag pour chute inset into east deck wall [226..235]
+            putSolid(226, R, M[6]);
+            putSolid(227, R, M[4]);
+            putSolid(228, R, M[2]);
+            putSolid(229, R, K);
+            putSolid(230, R, TR[8]);
+            putSolid(231, R, TR[9]);
+            putSolid(232, R, TR[10]);
+            putSolid(233, R, TR[11]);
+            putSolid(234, R, TR[11]);
+            putSolid(235, R, TR[12]);
+          } else {
+            putSolid(227, R, onEastPier ? M[7] : M[5]);
+            putSolid(228, R, onEastPier ? M[6] : M[4]);
+            for (let lx = 229; lx <= 232; lx++) {
+              if (onEastPier) putSolid(lx, R, eastPhase === 38 ? M[6] : eastPhase === 16 ? K : M[4]);
+              else if (onEastHaz) putSolid(lx, R, ((lx - wy + 256) & 7) < 4 ? TR[6] : M[0]);
+              else putSolid(lx, R, lx === 229 ? M[4] : M[3]);
+            }
+            putSolid(233, R, K);
+            putSolid(234, R, TR[9]);
+            putSolid(235, R, onEastPier ? TR[11] : TR[10]);
           }
-          putSolid(233, R, K);
-          putSolid(234, R, TR[9]);
-          putSolid(235, R, onEastPier ? TR[11] : TR[10]);
         }
       };
 

@@ -29,8 +29,8 @@ export const STRINGS_EN = {
       desc: 'Supersonic 14 px/t hollow-rail laser (1–5 lanes, infinite non-boss core pierce, 0% falloff, 176–980 DPS). Precision Dodge (FOCUS) never narrows the lanes.',
     },
     wpn_flame: {
-      name: 'Shark Plasma Torch',
-      desc: 'Cobalt plasma wall growing 170–260 px (1–9 nozzles, 1–5 pierce, 25% close armor-melt, 200–1,200 close DPS). Precision Dodge (FOCUS) never compresses the cone.',
+      name: 'Shark Flame Torch',
+      desc: 'Gold-orange rolling flame waves growing 170–260 px (1–9 nozzles, 1–5 pierce, 25% close armor-melt, 200–1,200 close DPS). Precision Dodge (FOCUS) never compresses the cone.',
     },
     wpn_spread: {
       name: 'Cyan Storm Fan',

@@ -97,36 +97,36 @@ function loopOasisHalfW(wy, period = 768) {
 }
 
 /**
- * ASYMMETRIC outer canyon walls (NO mirrored halves, NO 384 px twin bumps!):
- *   - West wall: tall, massive stepped red-rock mesa plateau with bold broad headlands (x up to ~48) that cast
- *     dramatic 18-24 px dark shadows across the canyon floor; tapers cleanly to x=28 at chunk joins (`wy=0/period`).
- *   - East wall: completely different profile — lower setback rim (x ~ 244..258) with deep dark side-canyon
- *     recesses cutting back to x=258 and sharp solitary cliff spurs at non-matching Y coordinates!
+ * Wave 11 ANTI-PHASE OPEN-EDGE CANYON WALLS (ZERO twin banded cliff walls framing every screen!):
+ *   - At chunk joins (`w = 0 / period` and `isSeam`), west holds a low cliff lip (`x = 24`) while east opens
+ *     completely off-screen (`x = 278`, wide sunlit sand flat) so chunks stitch seamlessly with zero twin walls.
+ *   - First half of each loop (`w ∈ [0..0.46]`): dramatic terraced west red-rock mesa headland (up to x ~ 46 with
+ *     20-px cast shadows) while EAST opens completely to desert flat (`eEdge >= 274`).
+ *   - Second half of each loop (`w ∈ [0.52..0.90]`): WEST drops completely off-screen (`wEdge <= -6`, open desert
+ *     & basalt wadi mouth reaching x=0) while EAST rises into a steep dark-shadowed red-rock headland (down to x ~ 222)!
  */
 function westMesaEdge(wy, period = 768, isSeam = false) {
-  if (isSeam) return 28;
+  if (isSeam) return 24;
   const w = ((wy % period) + period) % period;
   const th = (w / period) * Math.PI * 2;
-  // Envelope fades smoothly to 0 at chunk joins (w = 0 / period) so seam transitions stitch with zero step!
   const seamEnv = Math.sin(Math.min(1, Math.min(w, period - w) / 48) * Math.PI * 0.5);
-  const broadPlateau = Math.exp(-((w - period * 0.22) ** 2) / (92 * 92)) * 20;
-  const midHeadland = Math.exp(-((w - period * 0.68) ** 2) / (68 * 68)) * 18;
-  const northNotch = -Math.exp(-((w - period * 0.44) ** 2) / (52 * 52)) * 11;
-  const wave = 3.0 * Math.sin(th) + 2.2 * Math.sin(th * 3 + 0.8);
-  return 28 + seamEnv * (broadPlateau + midHeadland + northNotch + wave);
+  // Broad headland on first half of period; drops cleanly off-screen (-10) across w in [0.50..0.88]
+  const headland = Math.exp(-((w - period * 0.24) ** 2) / (115 * 115)) * 24;
+  const openGap = Math.exp(-((w - period * 0.70) ** 2) / (125 * 125)) * 46;
+  const wave = 3.2 * Math.sin(th * 2 + 0.4) + 2.0 * Math.cos(th * 3 + 0.9);
+  return 24 + seamEnv * (headland - openGap + wave);
 }
 
 function eastMesaEdge(wy, period = 768, isSeam = false) {
-  if (isSeam) return 246;
+  if (isSeam) return 278;
   const w = ((wy % period) + period) % period;
   const th = (w / period) * Math.PI * 2;
   const seamEnv = Math.sin(Math.min(1, Math.min(w, period - w) / 48) * Math.PI * 0.5);
-  // Deep side-canyon cove at ~0.28 and ~0.80, solitary rock spur at ~0.52 (completely asymmetric to west!)
-  const sideCoveA = Math.exp(-((w - period * 0.28) ** 2) / (64 * 64)) * 13;
-  const sideCoveB = Math.exp(-((w - period * 0.82) ** 2) / (58 * 58)) * 11;
-  const loneSpur = -Math.exp(-((w - period * 0.53) ** 2) / (46 * 46)) * 19;
-  const wave = -2.8 * Math.cos(th + 1.1) - 1.8 * Math.sin(th * 2 + 0.3);
-  return Math.min(262, 246 + seamEnv * (sideCoveA + sideCoveB + loneSpur + wave));
+  // Open desert off-screen (> 274) across first half & joins; dramatic steep headland on second half (w ~ 0.68)!
+  const headland = Math.exp(-((w - period * 0.68) ** 2) / (110 * 110)) * 54;
+  const minorSpur = Math.exp(-((w - period * 0.46) ** 2) / (36 * 36)) * 22;
+  const wave = -2.6 * Math.cos(th * 2 + 1.1) - 1.8 * Math.sin(th * 3 + 0.3);
+  return 278 - seamEnv * (headland + minorSpur) + seamEnv * wave;
 }
 
 /** Asymmetric canyon floor terracotta rock buttes in Seg 0 (`canyon_dry`), clear of convoy roads & E-W wadis. */

@@ -164,8 +164,8 @@ export function paintStage4Architecture(raster, W, H, ctx) {
     const dOut = distanceField(chasmMask, W, H);
     const dIn = distanceField(chasmMask.map((v) => v ^ 1), W, H);
     const sd = new Float32Array(N);
-    for (let p = 0; p < N; p++) sd[p] = chasmMask[p] ? Math.min(dIn[p], 8) : -Math.min(dOut[p], 8);
-    const sm = boxBlur(boxBlur(sd, W, H, 6), W, H, 4);
+    for (let p = 0; p < N; p++) sd[p] = chasmMask[p] ? Math.min(dIn[p], 14) : -Math.min(dOut[p], 14);
+    const sm = boxBlur(boxBlur(sd, W, H, 10), W, H, 7);
     for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
       const p = R * W + x;
       if (isWaterCode(raster[p]) || bastionMask[p]) continue;
@@ -178,7 +178,7 @@ export function paintStage4Architecture(raster, W, H, ctx) {
         }
         continue;
       }
-      if (Math.abs(sd[p]) > 7.5) continue;
+      if (Math.abs(sd[p]) > 13.5) continue;
       const want = sm[p] > 0.0 ? 1 : 0;
       if (want === chasmMask[p]) continue;
       chasmMask[p] = want;

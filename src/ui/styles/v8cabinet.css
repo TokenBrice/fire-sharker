@@ -62,7 +62,7 @@
   --danger: #e2483a;
   --ok: #50c862;
   --info: #f2d482;
-  --lime: #a8f494;
+  --lime: #a8f000;
   --cobalt: #8cb8d8;
   --frag: #e09048;
   --p1-c: #e2483a;
@@ -142,6 +142,13 @@ html.fs-v8ui body,
   line-height: 1.25;
   text-rendering: geometricPrecision;
 }
+/* Five-weapon identity accents matching live v0.8 L4 shot palettes (distinct from --info cream). */
+.fs-v8ui .hue-cyan { --hue: #20e6dc; }
+.fs-v8ui .tone-cyan { --tone: #20e6dc; color: #20e6dc; }
+.fs-v8ui .hue-emerald { --hue: #2ee58d; }
+.fs-v8ui .hue-lime { --hue: #a8f000; }
+.fs-v8ui .hue-amber { --hue: #ffaa24; }
+.fs-v8ui .hue-crimson { --hue: #f25c19; }
 .fs-v8ui .fs-root img,
 .fs-v8ui .fs-root canvas { image-rendering: pixelated; }
 
