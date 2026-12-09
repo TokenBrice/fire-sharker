@@ -419,7 +419,7 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     expect(lg.ticksPerFrame).toBe(3);
   });
 
-  it('sizes player shield wingtip arcs & focus brackets from actual sprite bounds (never hard-coded to 16 px)', () => {
+  it('sizes player shield wingtip arcs from actual sprite bounds (never hard-coded to 16 px)', () => {
     const legacyHull = computePlayerRingGeometry(20, 22);
     const pilot34 = computePlayerRingGeometry(34, 34);
     const pilot36 = computePlayerRingGeometry(36, 36);
@@ -429,9 +429,6 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     expect(pilot34.shieldRadius).toBeGreaterThan(17);
     expect(pilot36.shieldRadius).toBeGreaterThan(18);
     expect(pilot36.shieldRadius).toBeGreaterThan(legacyHull.shieldRadius);
-    expect(pilot36.focusHalfW).toBeGreaterThan(18);
-    expect(pilot36.focusHalfH).toBeGreaterThan(18);
-    expect(pilot36.grazeRingScale).toBeGreaterThan(legacyHull.grazeRingScale);
   });
 
   it('paints opaque 4-size ground craters with 2–3 dark colours and >= 0.25 value contrast against Stage 2 ground', () => {

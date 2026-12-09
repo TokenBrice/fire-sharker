@@ -1101,8 +1101,8 @@ export function appendMuzzleSamples(
 }
 
 /**
- * Pure geometry for v0.8 player shield wingtip arcs & focus brackets, sized strictly from the
- * player sprite's actual logical bounds (never hard-coded to a 16 px hull).
+ * Pure geometry for v0.8 player shield wingtip arcs, sized strictly from the player sprite's actual
+ * logical bounds (never hard-coded to a 16 px hull).
  */
 export interface PlayerRingGeometry {
   readonly shieldRadius: number;
@@ -1110,28 +1110,16 @@ export interface PlayerRingGeometry {
   /** Half-angle (radians) of each left/right wingtip shield arc. */
   readonly shieldArcHalfAngle: number;
   readonly shieldOuterArcHalfAngle: number;
-  readonly focusHalfW: number;
-  readonly focusHalfH: number;
-  readonly focusArm: number;
-  /** Target logical scale for `graze_ring` so it clears the hull without crowding the 2 px hitbox dot. */
-  readonly grazeRingScale: number;
 }
 
-export function computePlayerRingGeometry(logicalW: number, logicalH: number): PlayerRingGeometry {
+export function computePlayerRingGeometry(logicalW: number, _logicalH = logicalW): PlayerRingGeometry {
   const halfW = Math.max(8, logicalW * 0.5);
-  const halfH = Math.max(8, logicalH * 0.5);
-  const halfSpan = Math.max(halfW, halfH);
   const shieldRadius = Math.ceil(halfW) + 4;
   return {
     shieldRadius,
     shieldOuterRadius: shieldRadius + 3,
     shieldArcHalfAngle: 0.42,
     shieldOuterArcHalfAngle: 0.28,
-    focusHalfW: Math.ceil(halfW) + 5,
-    focusHalfH: Math.ceil(halfH) + 5,
-    focusArm: Math.max(3, Math.min(6, Math.round(halfSpan * 0.25))),
-    // Legacy graze_ring is 34 logical px wide (r ≈ 16); scale gently if hull exceeds 24 px so ring clears wingtips.
-    grazeRingScale: Math.max(1, (halfSpan + 5) / 16),
   };
 }
 
