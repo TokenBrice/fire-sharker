@@ -183,8 +183,6 @@ export const V8_FLAMER_BULB_IDS = [
 const x2f6 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`, `${p}_4`, `${p}_5`] as const;
 const x2f4 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`] as const;
 const x2f3 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`] as const;
-/** Torch gout size classes (canvas px): 0 = 13, 1 = 15, 2 = 18, 3 = 21 (chosen from the shot's hit radius). */
-export const V8_TORCH_GOUT_SIZES = [17, 20, 23, 26] as const;
 /** p1: directional teardrop/crescent Torch gout dimensions `[width, height]` per size class 0..3 (swept crescent wave crest + pointed flame tail). */
 export const V8_TORCH_GOUT_DIMS = [
   [12, 16],

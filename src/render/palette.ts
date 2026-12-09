@@ -266,31 +266,6 @@ export const ENEMY = {
   slateHi: 0x909ca8,
 } as const;
 
-export const BOSS_S1 = {
-  armorDeep: 0x1e2318,
-  armorDark: 0x2f3624,
-  armor: 0x465034,
-  armorLight: 0x5f6b46,
-  armorHi: 0x7c895b,
-  plateSeam: 0x15180f,
-  coreFrame: 0x2b3036,
-  shutter: 0x4a535c,
-  shutterLight: 0x6f7a85,
-  shutterHi: 0x9aa6b1,
-  // exposed orange-gold reactor core
-  coreDeep: 0x7a3206,
-  coreDark: 0xc25e0a,
-  core: 0xff9a1f,
-  coreLight: 0xffc94a,
-  coreHot: 0xfff1b0,
-  coreWhite: 0xffffff,
-  // charred wreck
-  charDeep: 0x121110,
-  char: 0x1f1c19,
-  charLight: 0x34302b,
-  emberDim: 0x5c3a22,
-} as const;
-
 // ─────────────────────────────────────────────────────────────────────────────
 // L5 — Destructible Ordnance (charcoal steel + flashing ice-white/silver warhead)
 // ─────────────────────────────────────────────────────────────────────────────

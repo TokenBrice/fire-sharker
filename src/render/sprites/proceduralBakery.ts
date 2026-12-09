@@ -115,8 +115,6 @@ export type CoreSpriteId = (typeof CORE_SPRITE_IDS)[number];
 /** Every sprite id: code-painted Core/FX ids plus manifest-provided pack sprite ids and alias ids. */
 export type SpriteId = CoreSpriteId | PlaneSpriteId | V8FxSpriteId | (string & {});
 
-export const CORE_SPRITE_ID_SET: ReadonlySet<string> = new Set<string>(CORE_SPRITE_IDS);
-
 export interface RawBakedSprite {
   readonly id: SpriteId;
   readonly width: number;
@@ -262,12 +260,6 @@ export function spriteSize(id: SpriteId): { readonly width: number; readonly hei
 export function spritePixelScale(id: SpriteId): 1 | 2 {
   const entry = V8_FX_SPRITE_ID_SET.has(id) ? cachedV8FxMeta().get(id) : cachedCoreMeta().get(id);
   return entry?.pixelScale ?? 1;
-}
-
-export function spriteLayer(id: SpriteId): RenderLayerId {
-  const entry = V8_FX_SPRITE_ID_SET.has(id) ? cachedV8FxMeta().get(id) : cachedCoreMeta().get(id);
-  if (!entry) throw new Error(`proceduralBakery: '${id}' is not in Core manifest`);
-  return entry.layer;
 }
 
 /** Bake all surviving code-painted Core + v0.8 FX sprites (deterministic). */

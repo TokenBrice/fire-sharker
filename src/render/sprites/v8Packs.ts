@@ -389,18 +389,6 @@ export function resolveMergedV8Mapping(
   );
 }
 
-/** Load every listed pack eagerly, or `null` if nothing loads. */
-export async function loadV8SpritePacks(isEnemyId: (id: string) => boolean): Promise<V8SpritePack | null> {
-  const loaded = (await Promise.all(PACK_LIST.packs.map(loadPackRaw))).filter((p): p is V8LoadedPack => p !== null);
-  const bundle = packBundleFrom(loaded);
-  if (!bundle) return null;
-  const mapping = resolveV8Mapping(
-    bundle.packs.map((p) => p.manifest as unknown as V8MappingManifest),
-    isEnemyId,
-  );
-  return { sprites: bundle.sprites, ...mapping };
-}
-
 // p2: the Track S `v8s_player_*` bank-id helper and `V8_PLAYER` sockets (interim P1 Fire Shark stand-in) are retired;
 // plane attach points live in ./v8PlaneRigs.ts.
 
