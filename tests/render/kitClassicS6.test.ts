@@ -18,10 +18,10 @@ const PINNED: Record<string, string> = {
   'assets/palettes/classic_s6.json': '5c7b4c5121b0dbf6918688bdab8811e924909ceebf0fa5ec675537bd5dbae9bf' /* w6: + walls, well ramps */,
   'assets/tiles/classic_s6/kit.png': '1ea35b50b0e300f1f9dffb28c2bfadd4466ceea0cec59bcf2ffe83b431ba4a0f',
   'assets/tiles/classic_s6/kit.json': 'c67adbeef1ce501a179c7e825acff3ef93127805e867e82345fe30ffbc05e75a',
-  'assets/tiles/classic_s6/dunes.png': '88cb27603c7166025890513a00484df63e32fb8649136aa08ba3944edd14da45',
-  'assets/tiles/classic_s6/dunes.json': '65e97b2c2c4d4e9c738bc6a23511ededd54f885adf2d3e23d48b4fc130a7d475',
-  'assets/sprites/classic_s6-landmarks/landmarks.png': 'f937645b244beacad520c179b84ff5e1f498e25f73e72dac9aed07784115d876',
-  'assets/sprites/classic_s6-landmarks/manifest.json': 'b5f7d2dff53f3176cf8f2e66aae8fe5ed0817bc8f7d3b8f324d8d87883427ea2' /* w6: bunker_ruin retired */,
+  'assets/tiles/classic_s6/dunes.png': '5078273a2654496cf51457e04555418126b941807e4e639313b569e95c81b8a4',
+  'assets/tiles/classic_s6/dunes.json': '97b3880460388bdf4d0e64b9cdf9473ba35279008bb2553ae08900c3fd14c06a',
+  'assets/sprites/classic_s6-landmarks/landmarks.png': 'c049d7a8b6f70fd009f1b1da12899ed56d0ae287ed5beca10391a6bd2a945577',
+  'assets/sprites/classic_s6-landmarks/manifest.json': '40feb557e95a5c89f4eec53d53f2cd88f9359ef66e6fc29a2c2d2dfc20b8e9b1' /* w6: bunker_ruin retired */,
 };
 
 interface Palette {

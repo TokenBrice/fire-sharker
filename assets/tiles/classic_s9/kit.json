@@ -8,7 +8,7 @@
  "pixelScale": 1,
  "tileCount": 245,
  "note": "Classic Stage 9 Glacier Pipe terrain kit (task k9; assets only). kind: base | transition (Wang corner set, maskBits NW=1 NE=2 SW=4 SE=8 set = corner is `upper`) | block (cols x rows tiles placed together, feathered into the plain body) | pattern (48 px periodic fjord weave, 4 frames) | coded (pipelines, walkways, concrete; ground = snow | concrete | overlay with translucent #0b4378@178 shadow) | decal (ice floes, alpha). Water pixels in water_snow tiles use D0-D5 (water[1..6]) and should be re-sampled from the world-space weave at runtime; SH (water[0]) marks the dark under-line under the shelf and stays.",
- "imageSha256": "82ddfeedea57d9870834bdf360776072b58ebce0f28ecb872d38c0de6ded408c",
+ "imageSha256": "7b7b20ab28dff738cba4318c9a4833b099138ed120fcc069535ad4a8dcee5ec0",
  "tiles": [
   {
    "index": 0,

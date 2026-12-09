@@ -12,7 +12,7 @@ const ROOT = new URL('../../', import.meta.url);
 const json = <T>(p: string): T => JSON.parse(readFileSync(new URL(p, ROOT), 'utf8')) as T;
 const tileset = json<{ colors: string[]; tiles: string; waterCodes: [number, number] }>('assets/tiles/classic_s9/tileset.json');
 const map = json<{ cells: string; rows: number }>('assets/maps/classic_s9.json');
-const palette = json<{ water: string[]; ice: string[]; ground: string[]; pipeline: string[] }>('assets/palettes/classic_s9.json');
+const palette = json<{ water: string[]; ice: string[]; ground: string[]; pipeline: string[]; snowfx: string[]; pipecap: string[] }>('assets/palettes/classic_s9.json');
 const tiles = Uint8Array.from(Buffer.from(tileset.tiles, 'base64'));
 const cellsRaw = Uint8Array.from(Buffer.from(map.cells, 'base64'));
 const cells = new Uint16Array(cellsRaw.buffer, 0, cellsRaw.length >> 1);
@@ -28,6 +28,8 @@ const codeAt = (x: number, worldY: number): number => {
 const hexOf = (code: number): string => tileset.colors[code - 1]!;
 // codes follow the config's palette order: water, ice, ground, pipeline
 const pipelineCodes = new Set(palette.pipeline.map((_, i) => 2 + palette.water.length + palette.ice.length + palette.ground.length + i));
+// f4: the capped pipe top tones (palette order ..., pipeline, snowfx, pipecap)
+for (let i = 0; i < palette.pipecap.length; i++) pipelineCodes.add(2 + palette.water.length + palette.ice.length + palette.ground.length + palette.pipeline.length + palette.snowfx.length + i);
 const isPipelineCode = (c: number): boolean => pipelineCodes.has(c) || c === 1; // pipe/steel ramps or the dark outline
 const rgb = (h: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number];
 const value = (h: string): number => Math.max(...rgb(h));
@@ -97,20 +99,24 @@ describe('classic_s9 stage tiles (Glacier Pipe)', () => {
   });
 
   it('reads the big chasm bands as the dark gorges and the ice sheet as a bright calm field', () => {
-    let gorge = 0, gorgeDark = 0, sheet = 0, sheetBright = 0;
+    let gorge = 0, gorgeDark = 0, gorgeDarkOrFace = 0, sheet = 0, sheetBright = 0;
+    const face = new Set([...palette.ice.slice(6), ...palette.snowfx.slice(0, 2)].map((h) => h.toLowerCase()));
     for (let r = 0; r < SEM.rows; r++) for (let c = 0; c < 20; c++) {
       const k = kind(r, c);
       const [x, y] = centre(r, c);
       const v = value(hexOf(codeAt(Math.floor(x), y)));
       // band interiors: chasm cells with chasm on all four sides
-      if (k === CHASM && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dr, dc]) => kind(r + dr!, c + dc!) === CHASM)) { gorge++; if (v < 0.6) gorgeDark++; }
+      if (k === CHASM && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dr, dc]) => kind(r + dr!, c + dc!) === CHASM)) { gorge++; if (v < 0.6) gorgeDark++; if (v < 0.6 || face.has(hexOf(codeAt(Math.floor(x), y)))) gorgeDarkOrFace++; }
       // open ice sheet: sheet cells with sheet all round
       let open = k === SHEET;
       for (let yy = r - 1; yy <= r + 1 && open; yy++) for (let xx = c - 1; xx <= c + 1 && open; xx++) open = kind(yy, xx) === SHEET;
       if (open) { sheet++; if (v > 0.75) sheetBright++; }
     }
     expect(gorge).toBeGreaterThan(200);
-    expect(gorgeDark / gorge).toBeGreaterThanOrEqual(0.9); // small chasm specks read as light bare-ice lakes
+    // f4: the north/west rims are lit, bevelled ice-cliff faces (bare-ice ramp + rim) that cover some centres of the
+    // 3-cell bands; everything else in a band interior is the dark void
+    expect(gorgeDark / gorge).toBeGreaterThanOrEqual(0.85);
+    expect(gorgeDarkOrFace / gorge).toBeGreaterThanOrEqual(0.93);
     expect(sheet).toBeGreaterThan(1000);
     expect(sheetBright / sheet).toBeGreaterThanOrEqual(0.7);
   });

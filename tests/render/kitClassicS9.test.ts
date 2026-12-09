@@ -13,17 +13,17 @@ const sha = (rel: string) => createHash('sha256').update(readFileSync(resolve(RO
 
 /** Update deliberately when the art changes (`node tools/artgen/stages/classic_s9.mjs build`). */
 const PINNED = {
-  palette: '8b8ff04df98d097f742e27d84f6c869c78f7d321aea1a0f92ec4a40e7be7e082', // w9: + `pipeline` tile ramp (pipe + steel)
-  kitImage: '82ddfeedea57d9870834bdf360776072b58ebce0f28ecb872d38c0de6ded408c',
-  kitIndex: 'ab5ef414224487a5e9687ab55649bcc024fffff35e4452fa75c02fe702245877',
-  lmImage: '2f782bd12032e0f806a4a6cd3fe31685da1573bf1aa0b570880dd40e5323bf51',
-  lmManifest: 'a1caef9067aeb91568dd1692d2a830c7265df70c2e40063baf2b33f567f762b8',
+  palette: 'e735943132531cad79fd00d1b419bfa06c874bee5e07b3e19adb211d1de2d45b', // w9: + `pipeline` tile ramp (pipe + steel)
+  kitImage: '7b7b20ab28dff738cba4318c9a4833b099138ed120fcc069535ad4a8dcee5ec0',
+  kitIndex: '0ed6e202012f5a8c31ecc299c3c025a8f0068f8d2212e9f8c3ac2c966b7fbead',
+  lmImage: '5cddf325dd989f39e9c9817b81d20d6a22898b0bf92f392fded409ec90e9b265',
+  lmManifest: '0dcf5a9b4d6836b363e5fe3f30edf7bb8fc7af3af1d827ac8c341a3faac8e0da',
 };
 /** Translucent cast shadow tint baked into overlay pipe tiles and landmarks (lands on snow S0 over the snow body). */
 const SHADOW_SNOW = '#0b4378';
 const SHADOW_WATER = '#03101a';
 
-interface Palette { stage: string; shared: { black: string }; water: string[]; ice: string[]; ground: string[]; structures: Record<string, string[]> }
+interface Palette { stage: string; shared: { black: string }; water: string[]; ice: string[]; ground: string[]; snowfx: string[]; structures: Record<string, string[]> }
 interface Tile {
   index: number; id: string; x: number; y: number; w: number; h: number; material: string; variant: number; kind: string;
   transitionPair: string | null; maskBits: number | null; frame?: number; ground?: string; block?: { id: string; cols: number; rows: number; bx: number; by: number };
@@ -39,7 +39,7 @@ const LM_DIR = 'assets/sprites/classic_s9-landmarks';
 const manifest = JSON.parse(readFileSync(resolve(ROOT, LM_DIR, 'manifest.json'), 'utf8')) as Manifest;
 const lmImg = decodePng(readFileSync(resolve(ROOT, LM_DIR, manifest.image)));
 
-const ALL = new Set<string>([pal.shared.black, ...pal.water, ...pal.ice, ...pal.ground, ...Object.values(pal.structures).flat()].map((c) => c.toLowerCase()));
+const ALL = new Set<string>([pal.shared.black, ...pal.water, ...pal.ice, ...pal.ground, ...pal.snowfx /* f4: drift crest */, ...Object.values(pal.structures).flat()].map((c) => c.toLowerCase()));
 const hex = (r: number, g: number, b: number) => `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 function hsv(h: string): [number, number, number] {
   const r = parseInt(h.slice(1, 3), 16) / 255, g = parseInt(h.slice(3, 5), 16) / 255, b = parseInt(h.slice(5, 7), 16) / 255;
@@ -64,9 +64,12 @@ describe('Classic Stage 9 palette (assets/palettes/classic_s9.json)', () => {
     for (const sub of [pal.water, pal.ice, pal.ground]) expect(sub.length).toBeLessThanOrEqual(15);
     for (const c of ALL) expect(inBulletBand(c), c).toBe(false);
   });
-  it('snow body is a bright calm cool ivory (V 0.80-0.92) and ice shadows stay out of hue 280-340', () => {
+  it('snow body is a calm cool ice-grey-white (V 0.78-0.86, not blinding) and ice shadows stay out of hue 280-340', () => {
     const snow = pal.ice.slice(0, 6), ice = pal.ice.slice(6);
-    for (const c of snow.slice(3)) { const v = hsv(c)[2]; expect(v).toBeGreaterThanOrEqual(0.8); expect(v).toBeLessThanOrEqual(0.92); }
+    // f4 (n1 #3): body S5 about V 0.83 (was #eae9de, V 0.92); the drift crest (snowfx[0]) stays <= V 0.90
+    for (const c of snow.slice(4)) { const v = hsv(c)[2]; expect(v).toBeGreaterThanOrEqual(0.78); expect(v).toBeLessThanOrEqual(0.86); }
+    expect(hsv(pal.snowfx[0]!)[2]).toBeLessThanOrEqual(0.9);
+    for (const c of snow) expect(hsv(c)[1], c).toBeLessThan(0.55); // cool grey, not blue
     for (const c of [...snow.slice(0, 3), ...ice]) { const hu = hsv(c)[0]; expect(hu >= 280 && hu <= 340, c).toBe(false); expect(hu).toBeGreaterThan(185); }
   });
 });
@@ -139,7 +142,7 @@ describe('Classic Stage 9 terrain kit (assets/tiles/classic_s9)', () => {
 });
 
 describe('Classic Stage 9 landmark pack (assets/sprites/classic_s9-landmarks)', () => {
-  const TYPES = ['silo_a', 'silo_b', 'pump_station', 'derrick', 'mast', 'supply_huts', 'snowcat_wreck', 'icebreaker', 'nunatak'];
+  const TYPES = ['silo_a', 'silo_b', 'pump_station', 'derrick', 'mast', 'supply_huts', 'snowcat_wreck', 'nunatak']; // f4: icebreaker dropped (no water)
   it('is listed in packs.json; manifest v1, decorative L0 sprites at pixelScale 1, v8p_lm_s9_ ids', () => {
     const packs = JSON.parse(readFileSync(resolve(ROOT, 'assets/sprites/packs.json'), 'utf8')) as { packs: string[] };
     expect(packs.packs).toContain('classic_s9-landmarks');
@@ -159,7 +162,7 @@ describe('Classic Stage 9 landmark pack (assets/sprites/classic_s9-landmarks)', 
       const px = pixels(lmImg, s.x, s.y, s.w, s.h);
       const opaque = px.filter((p) => p.a === 255);
       const cols = new Set(opaque.map((p) => p.hex));
-      expect(cols.size).toBeLessThanOrEqual(16);
+      expect(cols.size).toBeLessThanOrEqual(15); // f4: <= 16 counting the baked shadow tint
       for (const c of cols) { expect(ALL.has(c), `${s.id} ${c}`).toBe(true); expect(inBulletBand(c)).toBe(false); }
       const shadow = px.filter((p) => p.a > 0 && p.a < 255);
       const tint = s.shadowTint === 'water' ? SHADOW_WATER : SHADOW_SNOW;

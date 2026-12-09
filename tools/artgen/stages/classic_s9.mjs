@@ -28,6 +28,12 @@ export const ICE = PAL.ice.slice(6); // I0 sapphire crevasse .. I5 blue-white
 export const ROCK = PAL.ground.slice(0, 5);
 export const CONC = PAL.ground.slice(5);
 export const { pipe: PIPE, steel: STEEL, hull: HULL } = PAL.structures;
+const PIPE_RAMP = PIPE;
+// f4: drift crest / cornice rim (snowfx[0..1]) and the derrick's capped pipe highlight (V <= 0.90)
+export const CREST = PAL.snowfx[0];
+export const PIPE_CAP = PAL.structures.pipe_cap[0];
+/** f4: the k9 snow ramp before the wave-4 retone (#eae9de body, V 0.92) -> the current ramp, by role. */
+export const SNOW_V1 = ['#4a7396', '#7899b8', '#a6bfd2', '#c9d7de', '#dde2dc', '#eae9de'];
 const uniq = (a) => [...new Set(a)];
 /** Snow ramp as sent to PixelLab (frozen with the cache); the lit crest was later lowered from V 0.95 to 0.92. */
 export const GEN_SNOW = ['#4a7396', '#7899b8', '#a6bfd2', '#c9d7de', '#dde2dc', '#f1efe4'];
@@ -417,7 +423,7 @@ export class Scene {
   get(x, y) { return x < 0 || y < 0 || x >= this.w || y >= this.h ? null : this.col[y * this.w + x]; }
   isObj(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h && this.obj[y * this.w + x] === 1; }
   /** ground: image of the same size (or null). shadowOf(groundHex) -> hex | null; null ground -> translucent shadow. */
-  finish({ ground = null, shadowOf = null, shadowHex = K, shadowAlpha = 170, outline = true } = {}) {
+  finish({ ground = null, shadowOf = null, shadowHex = K, shadowAlpha = 170, outline = true, stepOutline = 0 } = {}) {
     const out = ground ? { ...ground, data: ground.data.slice() } : blank(this.w, this.h);
     const shadow = new Uint8Array(this.w * this.h);
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
@@ -440,6 +446,13 @@ export class Scene {
           const lowerRightOpen = !this.isObj(x + 1, y) || !this.isObj(x, y + 1) || !this.isObj(x + 1, y + 1);
           const upperLeftOpen = !this.isObj(x - 1, y) || !this.isObj(x, y - 1);
           if (lowerRightOpen && !upperLeftOpen) c = K;
+          // f4: a raised part standing on its own pad (no open side) still gets the shadow-side outline where it
+          // drops by >= stepOutline px to its lower-right neighbour
+          else if (stepOutline && !this.thin[i]) {
+            const hi = this.ht[i], drop = (xx, yy) => !this.isObj(xx, yy) || hi - this.ht[yy * this.w + xx] >= stepOutline;
+            const upHi = (xx, yy) => this.isObj(xx, yy) && this.ht[yy * this.w + xx] >= hi - 1;
+            if ((drop(x + 1, y) || drop(x, y + 1) || drop(x + 1, y + 1)) && (upHi(x - 1, y) || upHi(x, y - 1))) c = K;
+          }
         }
         put(out, x, y, c);
       } else if (shadow[i]) {
@@ -653,7 +666,7 @@ function lmSiloB() {
 }
 function lmPump() {
   const sc = new Scene(72, 54);
-  const PP = PP4, SN2 = [SNOW[3], SNOW[4], SNOW[5]];
+  const PP = [PIPE[1], PIPE[2], PIPE[4]], SN2 = [SNOW[4], SNOW[5], CREST]; // f4: 15 opaque colours + shadow tint (was 17 in all)
   pad(sc, 8, 6, 54, 40, 3);
   tube(sc, [[0, 34, 20, 34]], 3.5, PP, 5, { flangeEvery: 8 });
   tube(sc, [[50, 34, 72, 34]], 3.5, PP, 5, { flangeEvery: 8 });
@@ -669,6 +682,7 @@ function lmPump() {
 function lmDerrick() {
   const sc = new Scene(92, 92);
   const c = 27;
+  const PIPE = [...PIPE_RAMP.slice(0, 4), PIPE_CAP, PIPE_CAP]; // f4: highlights capped at V <= 0.90 (was #ffc47a, V 1.00)
   pad(sc, 3, 3, 49, 49, 4);
   box(sc, 38, 40, 12, 7, 3, { roof: STEEL, wallRamp: [STEEL[0], STEEL[1], STEEL[2], STEEL[3]], h: 5 }); // doghouse
   tube(sc, [[6, 44, 30, 44]], 1.8, PIPE, 3);
@@ -720,18 +734,32 @@ function lmMast() {
   sc.set(mx + 7, my - 4, HULL[3], 33); sc.set(mx + 7, my - 2, HULL[3], 33);
   return sc;
 }
+/** f4: a banked snow drift (half-buried mound) on open ground: lit crest top-left, cool lee bottom-right; never paints
+ *  over the object it is banked against. */
+function drift(sc, cx, cy, rx, ry, h = 1) {
+  const inE = (x, y) => ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1;
+  const mine = [];
+  for (let y = Math.floor(cy - ry); y <= cy + ry; y++) for (let x = Math.floor(cx - rx); x <= cx + rx; x++) if (inE(x, y) && !sc.isObj(x, y)) mine.push([x, y]);
+  for (const [x, y] of mine) {
+    const lit = !inE(x - 1, y) || !inE(x, y - 1) || !inE(x - 1, y - 1);
+    const lee = !inE(x + 1, y + 1) || !inE(x, y + 1);
+    sc.set(x, y, lee ? SNOW[3] : lit ? CREST : SNOW[5], h, false);
+  }
+}
 function lmHuts() {
   const sc = new Scene(60, 50);
-  const HR = [HULL[0], HULL[1], HULL[2], HULL[3]], S4 = [SNOW[1], SNOW[3], SNOW[5]];
+  const HR = [HULL[0], HULL[1], HULL[2], HULL[3]], S4 = [SNOW[4], SNOW[5], CREST];
   box(sc, 4, 4, 24, 13, 6, { roof: STEEL, wallRamp: HR, h: 9, snowRoof: S4, salt: 7 });
   box(sc, 30, 18, 18, 11, 5, { roof: STEEL, wallRamp: HR, h: 8, snowRoof: S4, salt: 8 });
   for (let x = 10; x < 14; x++) for (let y = 18; y < 23; y++) sc.set(x, y, x === 10 || y === 18 ? STEEL[2] : K, 9);
   for (let x = 18; x < 23; x++) { sc.set(x, 19, STEEL[4], 9); sc.set(x, 20, STEEL[2], 9); }
   for (let x = 36; x < 40; x++) for (let y = 30; y < 34; y++) sc.set(x, y, x === 36 || y === 30 ? STEEL[2] : K, 8);
-  for (const [x, y] of [[9, 30], [14, 31], [10, 35], [52, 20]]) for (const p of tubeHits(sc.w, sc.h, [[x, y, x, y]], 2.4)) sc.set(p.x, p.y, rampPick(PIPE, lambert(p.nx, p.ny, p.nz)), 4); // fuel drums
-  // snow drifts banked against the walls
-  for (let y = 0; y < 5; y++) for (let x = 0; x < 30 - y * 3; x++) sc.set(26 - y + x * 0 + (x > 4 ? 0 : 0) + x, 23 + y, y === 0 ? SNOW[5] : SNOW[3], 1, false);
-  for (let y = 0; y < 4; y++) for (let x = 0; x < 20 - y * 4; x++) sc.set(30 + x + y, 34 + y, y === 0 ? SNOW[5] : SNOW[3], 1, false);
+  for (const [x, y] of [[9, 30], [14, 31], [10, 35], [52, 20]]) for (const p of tubeHits(sc.w, sc.h, [[x, y, x, y]], 2.4)) sc.set(p.x, p.y, rampPick([PIPE[2], PIPE[3], PIPE[4]], lambert(p.nx, p.ny, p.nz)), 4); // fuel drums (f4: 3 tones)
+  // f4: rounded drifts banked against the walls (was a sliced triangular wedge across the huts)
+  drift(sc, 22, 23, 9, 3.2);
+  drift(sc, 42, 34, 8, 2.6);
+  drift(sc, 29, 27, 2.6, 5);
+  drift(sc, 3, 20, 2.4, 6);
   return sc;
 }
 function lmSnowcat() {
@@ -744,14 +772,23 @@ function lmSnowcat() {
   for (let x = 13; x < 26; x++) { sc.set(x, 16, K, 8); sc.set(x, 15, STEEL[1], 8); } // windscreen band
   for (const [x, y] of [[16, 20], [17, 20], [18, 20], [16, 21], [17, 21], [19, 21], [17, 22], [18, 22], [15, 22], [18, 23]]) sc.set(x, y, K, 6); // burnt-out hatch
   for (const [x, y] of [[15, 20], [19, 20], [19, 22], [16, 23], [14, 21]]) sc.set(x, y, PIPE[0], 6);
-  for (let y = 18; y < 28; y++) for (let x = 22; x < 31; x++) if (x - 22 > (y - 18) * 0.5 + 1) sc.set(x, y, y < 20 || x === 23 ? SNOW[5] : SNOW[4], 7); // drift on the hull
-  for (let y = 0; y < 7; y++) for (let x = 2 + y; x < 34 - y * 3; x++) sc.set(x, 33 + y, y === 0 ? SNOW[5] : SNOW[3], 1, false); // drift against the stern
+  // f4: a rounded snow load on the rear deck and a drift banked against the stern (were sliced triangular wedges)
+  for (let y = 18; y < 28; y++) for (let x = 21; x < 31; x++) {
+    const e = ((x + 0.5 - 26.5) / 4.2) ** 2 + ((y + 0.5 - 23.5) / 3.4) ** 2;
+    if (e > 1) continue;
+    const lit = ((x - 0.5 - 26.5) / 4.2) ** 2 + ((y + 0.5 - 23.5) / 3.4) ** 2 > 1 || ((x + 0.5 - 26.5) / 4.2) ** 2 + ((y - 0.5 - 23.5) / 3.4) ** 2 > 1;
+    const lee = ((x + 1.5 - 26.5) / 4.2) ** 2 + ((y + 1.5 - 23.5) / 3.4) ** 2 > 1;
+    sc.set(x, y, lit ? CREST : lee ? SNOW[3] : SNOW[5], 7, false);
+  }
+  drift(sc, 19, 34, 14, 3.6);
+  drift(sc, 7, 37, 4, 2.2);
   return sc;
 }
-function finishSprite(sc, sh = SH_SNOW) {
-  const im = trimAlpha(sc.finish({ shadowHex: sh.hex, shadowAlpha: sh.alpha }));
+function finishSprite(sc, sh = SH_SNOW, opts = {}) {
+  const im = trimAlpha(sc.finish({ shadowHex: sh.hex, shadowAlpha: sh.alpha, ...opts }));
   const cols = new Set(); for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) if (im.data[(y * im.width + x) * 4 + 3] === 255) cols.add(hexAt(im, x, y));
-  if (cols.size > 16) throw new Error(`landmark over 16 colours (${cols.size}): ${[...cols].sort().join(' ')}`);
+  // f4: <= 16 colours counting the baked shadow tint
+  if (cols.size > 15) throw new Error(`landmark over 15 opaque colours + shadow (${cols.size}): ${[...cols].sort().join(' ')}`);
   return im;
 }
 function trimAlpha(img) {
@@ -910,18 +947,24 @@ function packKit(entries) {
   return { sheet, tiles };
 }
 
-export function collectLandmarks() {
+export function collectLandmarks({ codedOnly = false } = {}) {
   const SNOWLM = [SNOW[1], SNOW[2], SNOW[3], SNOW[4], SNOW[5]];
+  if (codedOnly) return collectCoded(); // f4: no PixelLab cache needed
+  return [
+    ...collectCoded(),
+    { type: 'icebreaker', img: pixellabLandmark('k9_lm_icebreaker/raw_2.png', [K, ...HULL, ...STEEL, SNOW[2], SNOW[3], SNOW[5]], { d: 7, sh: SH_WATER, map: GEN_TO_PAL }), src: 'k9_lm_icebreaker/raw_2.png', shadow: 'water' },
+    { type: 'nunatak', img: pixellabLandmark('k9_lm_nunatak/raw_9.png', [K, ...ROCK, ...SNOWLM], { d: 9, map: GEN_TO_PAL }), src: 'k9_lm_nunatak/raw_9.png' },
+  ];
+}
+function collectCoded() {
   return [
     { type: 'silo_a', img: finishSprite(lmSiloA()), src: 'coded' },
     { type: 'silo_b', img: finishSprite(lmSiloB()), src: 'coded' },
     { type: 'pump_station', img: finishSprite(lmPump()), src: 'coded' },
-    { type: 'derrick', img: finishSprite(lmDerrick()), src: 'coded' },
+    { type: 'derrick', img: finishSprite(lmDerrick(), SH_SNOW, { stepOutline: 4 }), src: 'coded' },
     { type: 'mast', img: finishSprite(lmMast()), src: 'coded' },
     { type: 'supply_huts', img: finishSprite(lmHuts()), src: 'coded (PixelLab k9_lm_huts_pixen_* rejected: oblique view, unreadable)' },
     { type: 'snowcat_wreck', img: finishSprite(lmSnowcat()), src: 'coded' },
-    { type: 'icebreaker', img: pixellabLandmark('k9_lm_icebreaker/raw_2.png', [K, ...HULL, ...STEEL, SNOW[2], SNOW[3], SNOW[5]], { d: 7, sh: SH_WATER, map: GEN_TO_PAL }), src: 'k9_lm_icebreaker/raw_2.png', shadow: 'water' },
-    { type: 'nunatak', img: pixellabLandmark('k9_lm_nunatak/raw_9.png', [K, ...ROCK, ...SNOWLM], { d: 9, map: GEN_TO_PAL }), src: 'k9_lm_nunatak/raw_9.png' },
   ];
 }
 function packLandmarks(list) {
@@ -1188,7 +1231,36 @@ async function evidence(kit, lmList, kitSheet, lmSheet) {
   console.log(`evidence -> ${out}`);
 }
 
+// ── f4 (v0.8 wave 4): deterministic repairs without the PixelLab cache ─────────────────────────────────────────────
+// `retone`: map the committed kit.png from the k9 snow ramp (SNOW_V1) to the current one (idempotent).
+// `landmarks`: rebuild the coded set-pieces (pump <= 16 colours, derrick capped + outlined, huts/snowcat drifts) and keep
+// the PixelLab nunatak from the committed sheet (retoned); the icebreaker is dropped (this stage has no water).
+const RETONE = zip(SNOW_V1, SNOW);
+function retoneKit() {
+  const kitDir = join(REPO_ROOT, 'assets/tiles/classic_s9');
+  const img = mapColours(readPng(join(kitDir, 'kit.png')), RETONE);
+  writePng(join(kitDir, 'kit.png'), img);
+  const idx = readFileSync(join(kitDir, 'kit.json'), 'utf8');
+  const was = JSON.parse(idx).imageSha256;
+  writeFileSync(join(kitDir, 'kit.json'), idx.replace(was, sha(readFileSync(join(kitDir, 'kit.png')))));
+}
+function patchLandmarks() {
+  const lmDir = join(REPO_ROOT, 'assets/sprites/classic_s9-landmarks');
+  const old = JSON.parse(readFileSync(join(lmDir, 'manifest.json'), 'utf8'));
+  const atlas = readPng(join(lmDir, 'landmarks.png'));
+  const keep = (type) => { const s = old.sprites.find((e) => e.id === `v8p_lm_s9_${type}`); return { type, img: mapColours(crop(atlas, s.x, s.y, s.w, s.h), RETONE), src: s.rawSource }; };
+  const list = [...collectLandmarks({ codedOnly: true }), keep('nunatak')];
+  const { sheet, manifest } = packLandmarks(list);
+  manifest.note = manifest.note.replace('; water: #03101a @ 170', '').concat(' f4: icebreaker dropped (no water on this stage); snow retoned to the V 0.83 ramp.');
+  writePng(join(lmDir, 'landmarks.png'), sheet);
+  manifest.imageSha256 = sha(readFileSync(join(lmDir, 'landmarks.png')));
+  writeFileSync(join(lmDir, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);
+  console.log(manifest.sprites.map((s) => `${s.id} ${s.w}x${s.h} ${s.colors}c`).join(', '));
+}
+
 const cmd = process.argv[1] && process.argv[1].endsWith('classic_s9.mjs') ? process.argv[2] : undefined;
 if (cmd === 'gen') await gen(process.argv.slice(3));
 else if (cmd === 'build') await build(process.argv.slice(3));
-else if (cmd !== undefined) { console.error('usage: classic_s9.mjs gen|build'); process.exit(2); }
+else if (cmd === 'retone') retoneKit();
+else if (cmd === 'landmarks') patchLandmarks();
+else if (cmd !== undefined) { console.error('usage: classic_s9.mjs gen|build|retone|landmarks'); process.exit(2); }

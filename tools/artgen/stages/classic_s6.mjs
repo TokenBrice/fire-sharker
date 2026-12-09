@@ -12,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
 import { readPng, writePng } from '../../gfx/png.mjs';
+import { buildDunesV2, dunesFiles } from './classic_s6_dunes.mjs'; // f4
 
 export const PAL = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s6.json'), 'utf8'));
 const K = PAL.shared.black;
@@ -1001,7 +1002,7 @@ export async function kitContext() {
   const wall = {};
   for (const style of ['rampart', 'trench']) for (const e of buildWallKit(style, sand0)) wall[e.id] = e;
   const drift = Object.fromEntries(buildDrifts().map((d) => [d.id, d.img]));
-  const dunes = Object.fromEntries(buildDunes().map((d) => [d.id, d.img]));
+  const dunes = Object.fromEntries(buildDunesV2().map((d) => [d.id, d.img])); // f4
   const lms = await buildLandmarks();
   const landmarks = Object.fromEntries(lms.map((l) => [l.spec.type, l.img]));
   return { org, base, groundTile, wall, drift, dunes, landmarks, lms };
@@ -1189,22 +1190,8 @@ async function runBuild() {
   writePng(join(KIT_DIR, 'kit.png'), sheet);
   writeFileSync(join(KIT_DIR, 'kit.json'), `${JSON.stringify(kit, null, 1)}\n`);
 
-  // dune stamps
-  const dunes = buildDunes();
-  const dp = packRows(dunes.map((d) => ({ img: d.img })), 256);
-  writePng(join(KIT_DIR, 'dunes.png'), dp.sheet);
-  const dj = {
-    version: 1,
-    stage: 'classic_s6',
-    generator: 'coded:tools/artgen/stages/classic_s6.mjs (crescent dune stamps)',
-    palette: 'assets/palettes/classic_s6.json',
-    image: 'dunes.png',
-    pixelScale: 1,
-    note: 'Large-form dune stamps for the map generator: RGBA, opaque pixels paint over the dune sand base (sand_v*, mostly D4), transparent pixels keep the ground. Wind and light from the north-west: lit windward face (D5/D6) up-left, 1 px crest (D7), slip face in shade (D1/D2/D3) down-right. Stamp only on sand; keep stamps >= 8 px from walls and other materials.',
-    wind: [Number(WIND[0].toFixed(4)), Number(WIND[1].toFixed(4))],
-    stamps: dunes.map((d, i) => ({ id: d.id, kind: d.id.includes('barchan') ? 'barchan' : 'ridge', x: dp.at[i].x, y: dp.at[i].y, w: d.img.width, h: d.img.height })),
-  };
-  writeFileSync(join(KIT_DIR, 'dunes.json'), `${JSON.stringify(dj, null, 1)}\n`);
+  // dune stamps (f4: the v2 feathered stamps, tools/artgen/stages/classic_s6_dunes.mjs)
+  for (const [rel, buf] of Object.entries(dunesFiles())) writeFileSync(join(REPO_ROOT, rel), buf);
 
   // landmark pack
   const lp = packRows(k.lms.map((l) => ({ img: l.img })), 256);

@@ -1,11 +1,11 @@
 {
  "version": 1,
  "stage": "classic_s6",
- "generator": "coded:tools/artgen/stages/classic_s6.mjs (crescent dune stamps)",
+ "generator": "coded:tools/artgen/stages/classic_s6_dunes.mjs (crescent dune stamps v2, task f4)",
  "palette": "assets/palettes/classic_s6.json",
  "image": "dunes.png",
  "pixelScale": 1,
- "note": "Large-form dune stamps for the map generator: RGBA, opaque pixels paint over the dune sand base (sand_v*, mostly D4), transparent pixels keep the ground. Wind and light from the north-west: lit windward face (D5/D6) up-left, 1 px crest (D7), slip face in shade (D1/D2/D3) down-right. Stamp only on sand; keep stamps >= 8 px from walls and other materials.",
+ "note": "Large-form dune stamps for the map generator: RGBA, opaque pixels paint over the dune sand base (sand_v*, mostly D4), transparent pixels keep the ground. Wind and light from the north-west: the windward slope is feathered into the base sand (outer third = ripple lines only), lit D5 with D4/D6 ripples, a sunlit D6 band and 1 px D6 crest; slip face crisp D1 under the crest, deep D2, a longer D3 leeward shadow with a broken toe. Stamp only on sand; keep stamps >= 8 px from walls and other materials.",
  "wind": [
   0.8192,
   0.5735
@@ -16,63 +16,63 @@
    "kind": "barchan",
    "x": 2,
    "y": 2,
-   "w": 60,
-   "h": 64
+   "w": 59,
+   "h": 62
   },
   {
    "id": "dune_barchan_m",
    "kind": "barchan",
-   "x": 64,
+   "x": 63,
    "y": 2,
-   "w": 71,
-   "h": 75
+   "w": 69,
+   "h": 74
   },
   {
    "id": "dune_barchan_l",
    "kind": "barchan",
-   "x": 137,
+   "x": 134,
    "y": 2,
-   "w": 89,
-   "h": 99
+   "w": 87,
+   "h": 96
   },
   {
    "id": "dune_barchan_xl",
    "kind": "barchan",
    "x": 2,
-   "y": 103,
-   "w": 116,
-   "h": 127
+   "y": 100,
+   "w": 113,
+   "h": 125
   },
   {
    "id": "dune_ridge_l",
    "kind": "ridge",
-   "x": 120,
-   "y": 103,
-   "w": 95,
-   "h": 121
+   "x": 117,
+   "y": 100,
+   "w": 98,
+   "h": 120
   },
   {
    "id": "dune_ridge_m",
    "kind": "ridge",
    "x": 2,
-   "y": 232,
-   "w": 68,
+   "y": 227,
+   "w": 71,
    "h": 103
   },
   {
    "id": "dune_ridge_s",
    "kind": "ridge",
-   "x": 72,
-   "y": 232,
-   "w": 58,
-   "h": 80
+   "x": 75,
+   "y": 227,
+   "w": 61,
+   "h": 79
   },
   {
    "id": "dune_ridge_flat",
    "kind": "ridge",
-   "x": 132,
-   "y": 232,
-   "w": 85,
+   "x": 138,
+   "y": 227,
+   "w": 86,
    "h": 113
   }
  ]
