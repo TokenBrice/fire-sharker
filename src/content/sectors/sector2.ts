@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 2 "Azure Armada" stage script (Act I, 1.5x HP).
+// Fire Sharker v0.6 — Sector 2 "Azure Armada" stage script (Act I, 0.8x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - Open 'water' everywhere except transitionWorldY-anchored coastal islands on
@@ -12,7 +12,7 @@
 //   - Segments 2, 4, 6 are elastic_transit (3 filler + 1 final, air only, ZERO ground/sea/land).
 //   - Fixed total: 1_260 + 1_260 + 1_320 + 1_200 = 5_040t (84.0s).
 //   - 1 Elite Mini-Boss on seg 3 (Armada Command Destroyer, isMiniBoss: true, <= 12s par TTK).
-//   - 4 stage P drops (+ 1 Boss Ph2 Recovery Blimp = 5 P total).
+//   - 5 stage P drops (+ 1 Boss Ph2 Recovery Blimp = 6 P total -> Lv 5 on arrival at Sector 3).
 //
 // Wave 3A Toaplan Level Engine overhaul:
 //   - Carrier aces fly authentic barrel loops (`ace_loop_cw` / `ace_loop_ccw`), wave sweeps, pincers and
@@ -26,7 +26,7 @@
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import type { SectorDef } from '../types';
 
-const S2_HP = 15_000; // 1.5x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
+const S2_HP = 8_000; // 0.8x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 /** Stern/bow barbette sockets of `enemy_heavy_cruiser` (v0.8 R1: `V8_UNIT_RIGS` linkedSockets (0,-47) / (0,41) px). */
 const CRUISER_TURRETS = [
@@ -306,6 +306,9 @@ export const SECTOR_2: SectorDef = {
           xFracBps: 3_800, xStepBps: 2_400, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
         { atTick: 450, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 18,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'spline', splineId: 'pincer_dive_left' },
+        // Red Blimp (mid-sector) -> guaranteed Power pickup (v0.9 e3: 6th S2 P icon, exempt from HP scale).
+        { atTick: 480, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+          xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
         { atTick: 540, enemyId: 'enemy_gunboat', count: 2, spacingTicks: 45,
           xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
         { atTick: 560, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 14,

@@ -340,14 +340,14 @@ describe('v0.7 Sector 1 timing gate', () => {
         expect(world.players[0].modules, `${weaponId} seed ${seed}`).toEqual([]);
         expectRegularCheckpoints(result);
 
-        // Guaranteed 4 stage Red Blimps (4 P icons) -> Lv 3+1 before Boss Colossus on the [1,2,3,4,5] curve (+1 Boss Ph2 Blimp = Lv 3+2).
+        // Guaranteed 5 stage Red Blimps (5 P icons, v0.9 e3) -> Lv 3+2 before Boss Colossus on the [1,2,3,4,5] curve (+1 Boss Ph2 Blimp = Lv 4).
         const driver = new Sector1BotDriver('mastered', seed, weaponId);
         while (!driver.world.boss.active && (driver.world.phase === 'Playing' || driver.world.phase === 'RefitOffer')) {
           if (!driver.resolveOffer()) driver.step();
         }
         expect(driver.world.boss.active, `${weaponId} seed ${seed}`).toBe(true);
         expect(driver.world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBe(3);
-        expect(driver.world.players[0].pIconsInTier, `${weaponId} seed ${seed}`).toBe(1);
+        expect(driver.world.players[0].pIconsInTier, `${weaponId} seed ${seed}`).toBe(2);
       }
     }
   });

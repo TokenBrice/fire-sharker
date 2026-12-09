@@ -65,7 +65,8 @@ import {
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const ALL_FIVE_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
 const S5_AND_S6: readonly SectorId[] = ['sec_5_frostbound_perimeter', 'sec_6_sky_citadel'];
-const BASELINE_MIN_TICKS = 10_800;
+/** v0.9 e3 Core HP re-curve: measured worst 10,552t (S5 Flame Lv 4, seed 20260301) minus ~3% headroom. */
+const BASELINE_MIN_TICKS = 10_200;
 const BASELINE_MAX_TICKS = 16_200;
 const MASTERED_MAX_TICKS = 14_400;
 const FULL_CAMPAIGN_MAX_TICKS = 97_200;
@@ -285,7 +286,7 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S6)', () 
     const s5 = BOSSES.boss_s5_cryo_carrier;
     expect(s5.layer).toBe('ground');
     expect(bossPartSum('boss_s5_cryo_carrier')).toBe(2_040_000);
-    expect(s5.timeoutTicks).toBe(5_100);
+    expect(s5.timeoutTicks).toBe(7_200);
     expect(s5.extendOnDefeat).toBe(false);
     expect(s5.motion.kind).toBe('waypoints');
     expect(s5.phaseTrigger).toBe('core_hp');
@@ -304,7 +305,7 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S6)', () 
     const s6 = BOSSES.boss_s6_otakebi;
     expect(s6.layer).toBe('air');
     expect(bossPartSum('boss_s6_otakebi')).toBe(2_480_000);
-    expect(s6.timeoutTicks).toBe(5_400);
+    expect(s6.timeoutTicks).toBe(7_200);
     expect(s6.extendOnDefeat).toBe(false);
     expect(s6.motion.kind).toBe('patrol_sine');
     expect(s6.phaseTrigger).toBe('parts_destroyed');

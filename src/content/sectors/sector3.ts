@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 3 "Foundry Rail Corridor" stage script (Act II, 2.2x HP).
+// Fire Sharker v0.6 — Sector 3 "Foundry Rail Corridor" stage script (Act II, 1.1x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - Dual side 'slag' troughs strictly at x in [0, 34] and [236, 270] px.
@@ -26,7 +26,7 @@ import { BGM_BOSS_SECTOR, type SectorDef } from '../types';
 const RAIL_LEFT_BPS = 2_519;   // 68.01 px
 const RAIL_CENTER_BPS = 5_000; // 135.00 px
 const RAIL_RIGHT_BPS = 7_481;  // 201.98 px
-const S3_HP = 22_000;          // 2.2x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
+const S3_HP = 11_000;          // 1.1x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 /** Rear/front barbette sockets of `enemy_heavy_landship` (v0.8 R1: `V8_UNIT_RIGS` linkedSockets (0,-15) / (0,11) px). */
 const LANDSHIP_TURRETS = [
