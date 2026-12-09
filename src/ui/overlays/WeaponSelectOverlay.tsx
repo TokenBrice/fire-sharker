@@ -41,7 +41,14 @@ import { weaponReach } from '../viz/patternModel'; // p6 (#12)
 import { isV8UiEnabled } from '../v8ui';
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
 import { ControlsOverlay, OptionsOverlay } from './OptionsOverlay';
-import { V8PlaneBay, V8PressStartPrompt, V8TitleHeroBackdrop, V8TitleLogo } from './V8TitleStage'; // g9
+import {
+  V8AttractScreen,
+  V8PlaneBay,
+  V8TitleHeroBackdrop,
+  V8TitleLogo,
+  markV8AttractDismissed,
+  shouldStartV8Attract,
+} from './V8TitleStage'; // g9 + q1
 
 export interface WeaponSelectOverlayProps {
   readonly snapshot: HudSnapshot;
@@ -122,6 +129,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   const arcadePure = profile.arcadePureDefault;
 
   const [sheet, setSheet] = useState<Sheet>(null);
+  const [attractOpen, setAttractOpen] = useState<boolean>(() => shouldStartV8Attract()); // q1
   const [kind, setKind] = useState<FlightDeckKind>(() =>
     s.sortieSelection.kind === 'drop_in' || s.sortieSelection.kind === 'boss_practice' ? s.sortieSelection.kind : 'campaign',
   );
@@ -158,7 +166,12 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   /* ---------------------------------------------------------------- */
 
   const bindings = useMemo(() => coopNavBindings(s.coopInputStatus), [s.coopInputStatus]);
-  const navEnabled = sheet === null;
+  const navEnabled = sheet === null && !attractOpen;
+  const dismissAttract = useCallback((): void => {
+    markV8AttractDismissed();
+    actions.playUiCue('ui_confirm');
+    setAttractOpen(false);
+  }, [actions]);
   const p1DeckSources = coop && p1InDeck ? bindings.p1.sources : NO_SOURCES;
   const p2DeckSources = coop ? bindings.p2.sources : NO_SOURCES;
 
@@ -510,7 +523,6 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
               <span>SHARKER</span>
             </h1>
             <span className="fs-marquee-kicker">FLIGHT DECK · PICK YOUR WEAPON, FLY ITS PLANE</span>
-            {v8TitleArt && <V8PressStartPrompt />}
           </div>
           <div className="fs-fd-top-mid">
             <span className="fs-fd-badgecount" data-testid="threat-badge-total" data-value={badges.totalCleared}>
@@ -838,6 +850,20 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
 
         {/* ---------------- launch ---------------- */}
         <section className="fs-fd-launch" aria-label="Launch" data-testid="launch-zone">
+          {v8TitleArt && !coop && !hasCheckpoint && (
+            <span className="fs-v8-launch-brief" data-testid="v8-launch-brief" aria-hidden="true">
+              <b className="fs-v8-launch-plane">
+                {WEAPON_PLANES[p1Weapon].code} · {WEAPON_PLANES[p1Weapon].callsign.toUpperCase()}
+              </b>
+              <span className="fs-v8-launch-sep">·</span>
+              <span>{WEAPON_PLANES[p1Weapon].ruleTitle.toUpperCase()}</span>
+              <span className="fs-v8-launch-sep">·</span>
+              <span>
+                {campaignMode === 'classic' ? 'CLASSIC 10 STAGES' : '6 SECTORS'} ·{' '}
+                {arcadePure ? 'ARCADE PURE' : kind === 'campaign' ? `THREAT T${threatRank}` : kind.replace('_', ' ').toUpperCase()}
+              </span>
+            </span>
+          )}
           {coop && (
             <>
               <span className="fs-fd-ready" data-testid="coop-ready-state">
@@ -927,6 +953,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
       {sheet === 'controls' && (
         <ControlsOverlay actions={actions} coop={coop} swapped={s.coopInputsSwapped} onClose={() => setSheet(null)} />
       )}
+      {v8TitleArt && attractOpen && <V8AttractScreen onDismiss={dismissAttract} />}
     </div>
   );
 }

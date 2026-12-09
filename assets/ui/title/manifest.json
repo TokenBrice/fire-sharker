@@ -1,14 +1,14 @@
 {
-  "version": 1,
-  "task": "g9",
+  "version": 2,
+  "task": "q1",
   "generator": "tools/uiart/build_title_art.mjs",
   "paletteFile": "assets/ui/title/palette.json",
   "paletteLimit": 48,
-  "heroAndLogoUniqueColors": 43,
+  "heroAndLogoUniqueColors": 44,
   "heroAndLogoForbiddenMagenta": 0,
   "heroLogicalSize": {
     "width": 640,
-    "height": 352
+    "height": 400
   },
   "logoLogicalSize": {
     "width": 234,
@@ -24,56 +24,56 @@
       "height": 66,
       "uniqueColors": 19,
       "forbiddenMagenta": 0,
-      "sha256": "e50e6deb8599021b064c71a0c09cf0b9f346b24f8b30d14b38821458a6922597"
+      "sha256": "19149bef2fe4c9aab04616731bf446af6c9c6724d9d7943067046e07283cfec0"
     },
     "hero-sea.png": {
       "width": 640,
-      "height": 352,
-      "uniqueColors": 11,
+      "height": 400,
+      "uniqueColors": 13,
       "forbiddenMagenta": 0,
-      "sha256": "99803692aa804daec946b7515025f1680188c2b5b42d0f01d13949891a85efcf"
+      "sha256": "a1f87450fc314e90b9d4ae9aba5c02ed2da36a77bfc77b24d3dfe93781f6c029"
     },
     "hero-coast.png": {
       "width": 640,
-      "height": 352,
+      "height": 400,
       "uniqueColors": 31,
       "forbiddenMagenta": 0,
-      "sha256": "c985c32642783f0ff684c8e5ecd62ee98d5fbaed6d3544c074fafaefba5bd8bc"
+      "sha256": "2e7df95a0492bce92c14e2dbd8e22fb1fa83ac038da260ea4424e3b089e7627d"
     },
     "hero-smoke.png": {
       "width": 640,
-      "height": 352,
-      "uniqueColors": 12,
+      "height": 400,
+      "uniqueColors": 15,
       "forbiddenMagenta": 0,
-      "sha256": "40a4594d3d97718cf07d6324d68bd8bce13ac884be21b8a96c947e21633ce91d"
+      "sha256": "e1cde5433fc7533c38977b02a7c305c82ec9e56421c682ba24db199cbcb5b087"
     },
     "hero-planes.png": {
       "width": 640,
-      "height": 180,
-      "uniqueColors": 22,
+      "height": 220,
+      "uniqueColors": 23,
       "forbiddenMagenta": 0,
-      "sha256": "ad8bb575621de432842d2190424e5b6c4d0456a5b82a571ff5a33a1cc2b9cdfd"
+      "sha256": "bba4d031cc157d367f59354f97e070a13bbdae650c27cadada9d0d9cb8315827"
     },
     "hero-flame-0.png": {
       "width": 640,
-      "height": 180,
+      "height": 220,
       "uniqueColors": 7,
       "forbiddenMagenta": 0,
-      "sha256": "47b70fe11d5cd88f181fc118925cf433969b00de7c2f7c3e543c525b09c9212a"
+      "sha256": "fb0540ea7ea6aab3e8f00b2ef3816b816317259e778a15ecf4fca74a875bd7e8"
     },
     "hero-flame-1.png": {
       "width": 640,
-      "height": 180,
+      "height": 220,
       "uniqueColors": 7,
       "forbiddenMagenta": 0,
-      "sha256": "f44137ff507cd049a1baacf3524033c96511886d823fc6811a0d7d1203c92076"
+      "sha256": "58d67d4d1ec52368c97e5a85bdb3abb623b7cc84db36fbd12563c9407fac12e3"
     },
     "hero-flame-2.png": {
       "width": 640,
-      "height": 180,
+      "height": 220,
       "uniqueColors": 7,
       "forbiddenMagenta": 0,
-      "sha256": "7241916e41b96aead40bcc930bb7bf82ad1cea113c324bca522b2005f55695d0"
+      "sha256": "00ce9828bcb0ad648135956e631301e97db404d2fbcd1b654e6cbbc6f15439dc"
     },
     "planes/wpn_seeker_p1.png": {
       "width": 46,

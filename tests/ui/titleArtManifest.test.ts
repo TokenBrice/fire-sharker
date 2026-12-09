@@ -11,6 +11,7 @@ import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { PLANE_HULLS } from '@content/planeHulls';
 import type { GameActions } from '@app/hudStore';
 import { WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
+import { resetV8AttractSessionForTest } from '@ui/overlays/V8TitleStage';
 import { createHudFixture } from './hudFixture';
 
 const ROOT = resolve(process.cwd());
@@ -249,32 +250,59 @@ afterEach(() => {
     });
     m.el.remove();
   }
+  resetV8AttractSessionForTest();
   window.history.replaceState({}, '', '/');
 });
 
-describe('v0.8 title screen flag gating (task g9)', () => {
-  it('flag off leaves Flight Deck DOM untouched (no v8 hero, logo, press-start, or sprite bays)', () => {
+describe('v0.8 title screen flag gating & attract flow (tasks g9 + q1)', () => {
+  it('flag off leaves Flight Deck DOM untouched (no v8 attract, hero, logo, launch brief, or sprite bays)', () => {
     window.history.replaceState({}, '', '/');
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
+    expect(c.querySelector('[data-testid="v8-attract-screen"]')).toBeNull();
     expect(c.querySelector('[data-testid="v8-title-hero"]')).toBeNull();
     expect(c.querySelector('[data-testid="v8-title-logo"]')).toBeNull();
-    expect(c.querySelector('[data-testid="v8-press-start"]')).toBeNull();
+    expect(c.querySelector('[data-testid="v8-launch-brief"]')).toBeNull();
     for (const id of WEAPON_PLANE_ORDER) {
       expect(c.querySelector(`[data-testid="plane-sprite-${id}"]`)).toBeNull();
       expect(c.querySelector(`[data-testid="schematic-${id}"]`)?.getAttribute('data-plane')).toBe(PLANE_HULLS[id].shortKey);
     }
   });
 
-  it('flag on (?v8art=1) mounts hero art, logo, press-start, and all 5 plane sprite bays while preserving testids and focus indices', () => {
+  it('flag on (?v8art=1) lands directly on Flight Deck under test harnesses with hero art, logo, launch brief, and all 5 plane sprite bays while preserving testids and focus indices', () => {
     window.history.replaceState({}, '', '/?v8art=1');
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
+    expect(c.querySelector('[data-testid="v8-attract-screen"]')).toBeNull();
     expect(c.querySelector('[data-testid="v8-title-hero"]')).not.toBeNull();
     expect(c.querySelector('[data-testid="v8-title-logo"]')).not.toBeNull();
-    expect(c.querySelector('[data-testid="v8-press-start"]')?.textContent).toBe('PRESS START');
+    expect(c.querySelector('[data-testid="v8-launch-brief"]')?.textContent).toContain('SECTORS');
     for (const id of WEAPON_PLANE_ORDER) {
       expect(c.querySelector(`[data-testid="plane-sprite-${id}"]`)?.getAttribute('data-livery')).toBe('p1');
       expect(c.querySelector(`[data-testid="schematic-${id}"]`)?.getAttribute('data-plane')).toBe(PLANE_HULLS[id].shortKey);
     }
+    const navIndices = [...c.querySelectorAll<HTMLElement>('[data-nav-index]')]
+      .map((n) => Number(n.getAttribute('data-nav-index')))
+      .sort((a, b) => a - b);
+    expect(navIndices).toEqual(Array.from({ length: navIndices.length }, (_, i) => i));
+  });
+
+  it('flag on with attract (?v8art=1&attract=1) renders full-screen attract curtain with PRESS START and dismisses cleanly on confirm input without triggering sortie launch', () => {
+    window.history.replaceState({}, '', '/?v8art=1&attract=1');
+    const actions = mockActions();
+    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
+    expect(c.querySelector('[data-testid="v8-attract-screen"]')).not.toBeNull();
+    expect(c.querySelector('[data-testid="v8-attract-logo"]')).not.toBeNull();
+    expect(c.querySelector('[data-testid="v8-attract-press-start"]')?.textContent).toBe('PRESS START');
+
+    // Confirm keypress dismisses the attract curtain cleanly without leaking into Flight Deck launch
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', bubbles: true, cancelable: true }));
+    });
+    expect(c.querySelector('[data-testid="v8-attract-screen"]')).toBeNull();
+    expect(c.querySelector('[data-testid="flight-deck"]')).not.toBeNull();
+    expect(actions.playUiCue).toHaveBeenCalledWith('ui_confirm');
+    expect(actions.startSortie).not.toHaveBeenCalled();
+
+    // Focus indices remain contiguous once Flight Deck is shown
     const navIndices = [...c.querySelectorAll<HTMLElement>('[data-nav-index]')]
       .map((n) => Number(n.getAttribute('data-nav-index')))
       .sort((a, b) => a - b);

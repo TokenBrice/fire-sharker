@@ -92,7 +92,34 @@ const BATCH1 = [
   },
 ];
 
-async function runJobs(jobs) {
+const BATCH_Q1_SMOKE = [
+  {
+    cacheKey: 'q1_smoke_billow_a',
+    endpoint: '/generate-image-v2',
+    mode: 'async-image',
+    body: {
+      description: '16-bit 1990s Japanese arcade pixel art round billowing explosion smoke cloud plume rising upward and slightly right, puffy rounded cumulus-style cloud puffs stacked into a tall compact column, warm sunlit pale steel-grey and cream highlights along the upper-left rounded tops of each puff, deep charcoal and dark slate shadow undersides, warm fiery orange and gold embers glowing inside the bottom base, completely self-contained floating cloud silhouette with clear margin on all four edges, zero tentacles, zero spindly wisps, bold clean pixel clusters, transparent background',
+      image_size: { width: 128, height: 112 },
+      no_background: true,
+      target_palette: { colors: SMOKE_COLORS, max_colors: 16 },
+      seed: 8101,
+    },
+  },
+  {
+    cacheKey: 'q1_smoke_billow_b',
+    endpoint: '/generate-image-v2',
+    mode: 'async-image',
+    body: {
+      description: '16-bit 1990s arcade shoot-em-up pixel art thick puffy battle smoke cloud drifting upward to the left from a burning ship fire, big rounded cauliflower-like smoke billows with crisp warm sunlit upper-left rims in pale grey and ivory, dark charcoal shaded lower bellies, bright orange-amber fire glow at the lower-right base, self-contained silhouette with transparent margin on all edges, no spiky tendrils, no octopus tentacles, chunky readable pixel clusters, transparent background',
+      image_size: { width: 128, height: 104 },
+      no_background: true,
+      target_palette: { colors: SMOKE_COLORS, max_colors: 16 },
+      seed: 8102,
+    },
+  },
+];
+
+async function runJobs(jobs, rawDir = RAW_DIR) {
   const b0 = await getBalance();
   console.log(`Starting balance: ${b0.subscription.generations.toFixed(1)} gens (USD: $${b0.credits.usd})`);
   if (b0.subscription.generations < 260) {
@@ -106,7 +133,7 @@ async function runJobs(jobs) {
       endpoint: j.endpoint,
       body: j.body,
       mode: j.mode,
-      rawDir: RAW_DIR,
+      rawDir,
     });
     console.log(`  -> ${meta.files.length} file(s), usage:`, JSON.stringify(meta.usage));
   }
@@ -118,6 +145,8 @@ async function runJobs(jobs) {
 const mode = process.argv[2] || 'batch1';
 if (mode === 'batch1' || mode === 'all') {
   await runJobs(BATCH1);
+} else if (mode === 'q1_smoke') {
+  await runJobs(BATCH_Q1_SMOKE, join(DEFAULT_RAW_DIR, 'q1-title'));
 } else {
   console.error(`Unknown batch: ${mode}`);
   process.exit(1);

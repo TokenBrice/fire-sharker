@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Fire Sharker v0.8 (task g9, D12) — Deterministic Title Screen Art Builder.
+// Fire Sharker v0.8 (tasks g9 + q1, D12) — Deterministic Title Screen Art Builder.
 //
 // Outputs under `assets/ui/title/`:
-//   - logo.png                   (234x66 chunky bevelled metal + flame + dorsal shark-fin logotype)
-//   - hero-sea.png               (640x352 coded Stage-2 dark woven sea + dusk twilight horizon sky)
-//   - hero-coast.png             (640x352 cleaned PixelLab burning coastal harbor + burning destroyers)
-//   - hero-smoke.png             (640x352 cleaned PixelLab rising battle smoke plumes + drifting embers)
-//   - hero-planes.png            (640x180 hand-authored pixel-grid hero MK-I Fire Shark + 2 wingmen)
-//   - hero-flame-{0,1,2}.png     (640x180 3-frame animated D10 white-hot gold/orange flamethrower)
+//   - logo.png                   (234x66 chunky bevelled metal + flame + swept dorsal shark-fin logotype)
+//   - hero-sea.png               (640x400 seamless coded Stage-2 dark woven sea + burning dusk horizon sky)
+//   - hero-coast.png             (640x400 cleaned PixelLab burning coastal harbor + 3 burning warships)
+//   - hero-smoke.png             (640x400 cleaned PixelLab round billowing battle smoke plumes + embers)
+//   - hero-planes.png            (640x220 hand-authored 35-deg banking hero MK-I Fire Shark + P2/P1 wingmen)
+//   - hero-flame-{0,1,2}.png     (640x220 3-frame animated D10 white-hot gold/orange flamethrower)
 //   - planes/wpn_*_p{1,2}.png    (46x48 integer-scale extracts from v7-planes-jets & v7-planes-props)
 //   - manifest.json              (dimensions, palette count, forbidden-magenta count, SHA-256 hashes)
 //
@@ -35,7 +35,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT_DIR = join(ROOT, 'assets/ui/title');
 const SRC_DIR = join(OUT_DIR, 'sources');
 const PLANES_DIR = join(OUT_DIR, 'planes');
-const RAW_DIR = join(ROOT, 'agents/graphics-review/phase1/p1c/raw/g9-title');
+const RAW_G9_DIR = join(ROOT, 'agents/graphics-review/phase1/p1c/raw/g9-title');
+const RAW_Q1_DIR = join(ROOT, 'agents/graphics-review/phase1/p1c/raw/q1-title');
 
 const PAL_JSON = JSON.parse(readFileSync(join(ROOT, 'assets/ui/title/palette.json'), 'utf8'));
 const ALL_HEX = [...new Set(Object.values(PAL_JSON.groups).flat())];
@@ -43,12 +44,14 @@ const PAL_ENTRIES = buildPaletteEntries(ALL_HEX);
 
 const SEA_RAMP = PAL_JSON.groups.sea.map(hexToRgb);          // 0..8 (#010c1f .. #eefafa)
 const FLAME_RAMP = PAL_JSON.groups.flame.map(hexToRgb);      // 0..7 (#73200c .. #fffaf0)
-const COAST_RAMP = PAL_JSON.groups.coast_smoke.map(hexToRgb);// 0..6 (#1c171a, #2e2624, #4f4038, #8a3a22, #1c2412, #34421e, #52642c)
 const OUTLINE_RGB = hexToRgb(PAL_JSON.groups.outline[0]);
 
+// 640x400: y=0..360 is exact 16:9 (1280x720 @2x, 1920x1080 @3x, 2560x1440 @4x);
+// y=360..400 extends seamless woven sea to fill 1280x800 @2x with zero letterboxing.
 const HERO_W = 640;
-const HERO_H = 352;
-const FORE_H = 180;
+const HERO_H = 400;
+const FORE_H = 220;
+const HORIZON = 42;
 
 function sha256File(p) {
   return createHash('sha256').update(readFileSync(p)).digest('hex');
@@ -121,37 +124,49 @@ function quantiseAndClean(srcIm, paletteEntries, { orphanPasses = 1, alphaThresh
 function cleanRawSources() {
   mkdirSync(SRC_DIR, { recursive: true });
   const specs = [
-    { raw: 'hero_scene_v1/raw_0.png', out: 'coast_clean.png', orphanPasses: 1 },
-    { raw: 'hero_smoke_v1/raw_0.png', out: 'smoke_a_clean.png', orphanPasses: 1 },
-    { raw: 'hero_smoke_v1/raw_3.png', out: 'smoke_b_clean.png', orphanPasses: 1 },
-    { raw: 'hero_warship_v1/raw_0.png', out: 'warship_a_clean.png', orphanPasses: 1 },
-    { raw: 'hero_warship_v1/raw_2.png', out: 'warship_b_clean.png', orphanPasses: 1 },
+    { dir: RAW_G9_DIR, raw: 'hero_scene_v1/raw_0.png', out: 'coast_clean.png', orphanPasses: 1, optional: true },
+    { dir: RAW_G9_DIR, raw: 'hero_warship_v1/raw_0.png', out: 'warship_a_clean.png', orphanPasses: 1, optional: true },
+    { dir: RAW_G9_DIR, raw: 'hero_warship_v1/raw_2.png', out: 'warship_b_clean.png', orphanPasses: 1, optional: true },
+    { dir: RAW_Q1_DIR, raw: 'q1_smoke_billow_a/raw_0.png', out: 'smoke_billow_a_clean.png', orphanPasses: 1, optional: false },
+    { dir: RAW_Q1_DIR, raw: 'q1_smoke_billow_b/raw_0.png', out: 'smoke_billow_b_clean.png', orphanPasses: 1, optional: false },
   ];
   for (const s of specs) {
-    const rawPath = join(RAW_DIR, s.raw);
-    if (!existsSync(rawPath)) throw new Error(`Missing raw PixelLab asset: ${rawPath}`);
+    const rawPath = join(s.dir, s.raw);
+    const outPath = join(SRC_DIR, s.out);
+    if (!existsSync(rawPath)) {
+      if (s.optional && existsSync(outPath)) continue;
+      throw new Error(`Missing raw PixelLab asset: ${rawPath}`);
+    }
     const cleaned = quantiseAndClean(readPng(rawPath), PAL_ENTRIES, { orphanPasses: s.orphanPasses });
-    writePng(join(SRC_DIR, s.out), cleaned);
+    writePng(outPath, cleaned);
     console.log(`  cleaned ${s.raw} -> sources/${s.out} (${cleaned.width}x${cleaned.height})`);
   }
 }
 
-// ── Layer 0: Coded Stage-2 Dark Woven Sea + Burning Dusk Horizon Sky (640 x 352) ──────────────────────────
+// ── Layer 0: Seamless Coded Stage-2 Dark Woven Sea + Burning Dusk Horizon Sky (640 x 400) ──────────────────
 const mod = (a, n) => ((a % n) + n) % n;
 const hash2 = (x, y, s) => {
   let n = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1442695041)) | 0;
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 };
+const BAYER4 = [
+  0, 8, 2, 10,
+  12, 4, 14, 6,
+  3, 11, 1, 9,
+  15, 7, 13, 5,
+];
+const bayerAt = (x, y) => (BAYER4[((y & 3) << 2) | (x & 3)] + 0.5) / 16;
 
-/** Stage-2 dense diagonal woven sea pattern (adapted from tools/tilegen/stage/sea.mjs weaveA). */
-function wovenSeaRole(x, y, horizonY) {
-  const depth = Math.max(0, y - horizonY);
-  const wy = depth < 38 ? Math.floor(depth * 1.45) : y;
-  const a = x - Math.floor(wy / 2);
+/**
+ * Stage-2 dense diagonal woven sea pattern (adapted from tools/tilegen/stage/sea.mjs weaveA).
+ * Smooth continuous coordinates & organic depth patches — ZERO horizontal tone breaks!
+ */
+function wovenSeaRole(x, y) {
+  const a = x - Math.floor(y / 2);
   const c = Math.floor(a / 6);
   const u = mod(a, 6);
-  const yy = wy + c * 6;
+  const yy = y + c * 6;
   const v = mod(yy, 12);
   const d = Math.floor(yy / 12);
   const cls = mod(c, 4) * 2 + mod(d, 2);
@@ -161,7 +176,7 @@ function wovenSeaRole(x, y, horizonY) {
   let role = 1; // 0=SH, 1=D0, 2=D1, 3=D2, 4=D3, 5=D4 crest
   if (u <= 1) {
     if (v < len) {
-      const tick = hash2(cls, (x >> 4) & 3, 37) < 0.34;
+      const tick = hash2(cls, (x >> 4) & 3, 37) < 0.30;
       if (tick && v === 2) role = 5;
       else role = v < 3 ? 4 : v < len - 1 && u === 0 ? 4 : 3;
     } else {
@@ -177,41 +192,54 @@ function wovenSeaRole(x, y, horizonY) {
     role = v2 < len ? 1 : 2;
   }
 
-  // Calm darkened safe area in the lower menu region (y > 164), keeping dense woven texture crisp!
-  if (y > 164) role = Math.max(0, role - 1);
-  if (y > 240) role = Math.max(0, role - (role >= 3 ? 1 : 0));
+  // Organic large-scale Stage-2 ocean depth patches (curved, never a straight horizontal seam!)
+  const patch =
+    Math.sin(x * 0.011 + y * 0.016) * 0.52 +
+    Math.cos(x * 0.007 - y * 0.012 + 1.4) * 0.48;
+  // Gentle, Bayer-feathered darkening ONLY in the very deep foreground (y=285..385) so PRESS START pops cleanly
+  const fgDark = Math.max(0, Math.min(1, (y - 275) / 110));
+  const darkBias = (patch < -0.22 ? 0.55 : 0) + fgDark * 0.85;
+  if (darkBias > bayerAt(x >> 1, y >> 1)) {
+    role = Math.max(0, role - 1);
+  }
   return Math.min(role, 5);
 }
 
 function buildHeroSea() {
   const im = makeBuf(HERO_W, HERO_H);
-  // Align horizon cleanly with coast_clean.png shifted by oy = -14 (coast water meets distant shore at dy = 31)
-  const HORIZON = 31;
 
   for (let y = 0; y < HERO_H; y++) {
     for (let x = 0; x < HERO_W; x++) {
       if (y < HORIZON) {
-        const hDist = HORIZON - y; // 1..31 above horizon
+        const hDist = HORIZON - y; // 1..42 above horizon
         let col;
-        if (hDist <= 2) col = FLAME_RAMP[5];        // #f2c42c bright sunset rim
-        else if (hDist <= 5) col = FLAME_RAMP[3];   // #e0821c amber dusk
-        else if (hDist <= 10) col = FLAME_RAMP[1];  // #b84410 burnt orange band
-        else if (hDist <= 16) col = FLAME_RAMP[0];  // #73200c deep burning glow
-        else if (hDist <= 22) col = SEA_RAMP[1];    // #031a35 twilight navy
-        else if (hDist <= 27) col = SEA_RAMP[0];    // #010c1f deep twilight
+        if (hDist <= 2) col = FLAME_RAMP[6];        // #fff0a0 blazing sunset seam
+        else if (hDist <= 5) col = FLAME_RAMP[5];   // #f2c42c golden horizon
+        else if (hDist <= 9) col = FLAME_RAMP[3];   // #e0821c amber dusk
+        else if (hDist <= 14) col = FLAME_RAMP[2];  // #cc581a glowing sunset
+        else if (hDist <= 20) col = FLAME_RAMP[1];  // #b84410 burnt orange band
+        else if (hDist <= 26) col = FLAME_RAMP[0];  // #73200c deep burning glow
+        else if (hDist <= 32) col = SEA_RAMP[1];    // #031a35 twilight navy
+        else if (hDist <= 37) col = SEA_RAMP[0];    // #010c1f deep twilight
         else col = OUTLINE_RGB;                     // #0b0d1a night zenith
-        if (hDist >= 9 && hDist <= 19 && ((y % 4 === 0 && (x + y * 7) % 58 < 22) || (y % 5 === 2 && (x + y * 3) % 74 < 18))) {
-          col = hDist < 14 ? FLAME_RAMP[0] : SEA_RAMP[0];
+
+        // Layered dusk cloud streaks across the sky (gives authentic arcade sunset depth)
+        const cloudWave = Math.sin(x * 0.022 + y * 0.35) + 0.5 * Math.cos(x * 0.048 - y * 0.22);
+        if (hDist >= 10 && hDist <= 28 && cloudWave > 0.72) {
+          col = hDist < 18 ? FLAME_RAMP[0] : SEA_RAMP[0];
+        } else if (hDist >= 15 && hDist <= 25 && cloudWave < -0.88) {
+          col = FLAME_RAMP[2];
         }
         setPx(im, x, y, col[0], col[1], col[2], 255);
       } else {
-        const role = wovenSeaRole(x, y, HORIZON);
+        const role = wovenSeaRole(x, y);
         let col = SEA_RAMP[role];
         const dy = y - HORIZON;
-        if (dy < 22 && role >= 4 && x > 280) {
-          const w = Math.sin(x * 0.045 + dy * 0.25) + Math.cos(x * 0.11 - dy * 0.4);
-          if (w > 0.42 + dy * 0.03) {
-            col = dy < 7 ? FLAME_RAMP[5] : dy < 14 ? FLAME_RAMP[3] : FLAME_RAMP[1];
+        // Soft warm sunset sheen shimmering along wave crests near the distant horizon
+        if (dy < 26 && role >= 4 && x > 240) {
+          const shimmer = Math.sin(x * 0.032 + dy * 0.18) + Math.cos(x * 0.075 - dy * 0.28);
+          if (shimmer > 0.55 + dy * 0.035) {
+            col = dy < 6 ? FLAME_RAMP[5] : dy < 14 ? FLAME_RAMP[3] : FLAME_RAMP[1];
           }
         }
         setPx(im, x, y, col[0], col[1], col[2], 255);
@@ -221,26 +249,11 @@ function buildHeroSea() {
   return im;
 }
 
-// ── Layer 1: Burning Coastline + Harbor + Burning Enemy Warships (640 x 352, transparent over sea) ─────────
-function blitTransparent(dst, src, ox, oy, { flipX = false } = {}) {
-  for (let y = 0; y < src.height; y++) {
-    const dy = oy + y;
-    if (dy < 0 || dy >= dst.height) continue;
-    for (let x = 0; x < src.width; x++) {
-      const sx = flipX ? src.width - 1 - x : x;
-      const dx = ox + x;
-      if (dx < 0 || dx >= dst.width) continue;
-      const si = (y * src.width + sx) * 4;
-      if (src.data[si + 3] < 128) continue;
-      setPx(dst, dx, dy, src.data[si], src.data[si + 1], src.data[si + 2], 255);
-    }
-  }
-}
-
+// ── Layer 1: Burning Coastline + Harbor + 3 Burning Enemy Warships (640 x 400, transparent over sea) ──────
 const SEA_BLUE_HEX = new Set(['#010c1f', '#031a35', '#062947', '#09395b', '#0e5072', '#0e2a4a', '#1f5a8a']);
-const SKY_WARM_HEX = new Set(['#0b0d1a', '#010c1f', '#031a35', '#73200c', '#b84410', '#cc581a', '#e0821c', '#f89828', '#f2c42c', '#fff0a0', '#fffaf0']);
+const SKY_WARM_HEX = new Set(['#0b0d1a', '#010c1f', '#031a35', '#73200c', '#b84410', '#cc581a', '#e0821c', '#f89828', '#f2c42c', '#fff0a0', '#fffaf0', '#bf7a14', '#4f4038']);
 
-// Darken overly bright upper-left mountain highlights behind the 'FIRE SHARKER' logo so logo readability is 10/10!
+// Gently subdue overly bright sunlit cliff peaks strictly under the upper-left logo safe area
 const LOGO_SAFE_DARKEN = {
   '#fffaf0': '#8a3a22',
   '#fff0a0': '#8a3a22',
@@ -249,6 +262,7 @@ const LOGO_SAFE_DARKEN = {
   '#e0821c': '#4f4038',
   '#cc581a': '#2e2624',
   '#b84410': '#2e2624',
+  '#bf7a14': '#4f4038',
   '#f2e8cc': '#4f4038',
   '#bfb296': '#2e2624',
   '#827660': '#2e2624',
@@ -261,10 +275,9 @@ function buildHeroCoast() {
   const coastSrc = readPng(join(SRC_DIR, 'coast_clean.png'));
   const shipB = readPng(join(SRC_DIR, 'warship_b_clean.png'));
 
-  // Shift coast_clean up by -14 so the burning harbor, flaming bunkers, burning oil tanks, and
-  // the dramatic coastal battle sit higher in the unobstructed y=0..124 Hero Showcase window!
+  // Align coastSrc's horizon (y=38) cleanly with Layer 0's HORIZON=42!
   const ox = 0;
-  const oy = -14;
+  const oy = 4;
 
   for (let y = 0; y < coastSrc.height; y++) {
     const dy = oy + y;
@@ -276,16 +289,17 @@ function buildHeroCoast() {
       let r = coastSrc.data[si], g = coastSrc.data[si + 1], b = coastSrc.data[si + 2];
       const hx = rgbToHex(r, g, b);
 
-      // 1. Key out coastSrc's open dusk sky & distant sunset water right of the rising smoke column
-      //    so Layer 0's unbroken dusk twilight horizon & dark woven sea shine cleanly from x=230..640!
-      const smokeRightCurve = 236 + Math.round(Math.sin(dy * 0.22) * 5 + (dy / 31) * 8);
-      if (dy < 31 && x > smokeRightCurve) continue;
-      if (dy < 31 && x > 218 && SKY_WARM_HEX.has(hx)) continue;
-      if (dy < 48 && x > 268 && SKY_WARM_HEX.has(hx)) continue;
+      // 1. Key out coastSrc's open dusk sky & distant sunset water right of the coast/smoke
+      //    so Layer 0's unbroken dusk horizon & woven sea extend seamlessly across x=220..640!
+      const smokeRightCurve = 248 + Math.round(Math.sin(dy * 0.18) * 5 + (dy / HORIZON) * 6);
+      if (dy < HORIZON && x > smokeRightCurve) continue;
+      if (dy < HORIZON + 2 && x > 236 && SKY_WARM_HEX.has(hx)) continue;
+      // Distant sunset water block on the upper-right of coast_clean (above the headland & ship wake)
+      if (dy >= HORIZON && dy < 92 && x > 382) continue;
+      if (dy >= HORIZON && dy < 72 && x > 286 && SKY_WARM_HEX.has(hx)) continue;
 
-      // 2. Key out open sea blue outside a crisp 2px silhouette collar so Layer 0's coded Stage-2 woven sea
-      //    owns all open ocean smoothly with ZERO seams!
-      if (dy >= 31 && SEA_BLUE_HEX.has(hx)) {
+      // 2. Key out open sea blue outside a crisp 2px silhouette/foam collar so Layer 0's woven sea owns all water
+      if (dy >= HORIZON && SEA_BLUE_HEX.has(hx)) {
         let nearFeature = false;
         for (let ny = -2; ny <= 2 && !nearFeature; ny++) {
           for (let nx = -2; nx <= 2 && !nearFeature; nx++) {
@@ -300,15 +314,25 @@ function buildHeroCoast() {
         if (!nearFeature) continue;
       }
 
-      // 3. Soft organic taper near coastSrc's right edge on the trailing ship wake only (dy >= 31)
-      if (dy >= 31 && x > 456) {
-        if (x > 468 || ((x * 3 + y * 5) % 4 === 0)) continue;
+      // 3. Organic wake taper near coastSrc's right edge (x=426..479) — ZERO vertical hatched cut!
+      if (dy >= HORIZON && x > 426) {
+        const edgeT = (x - 426) / 50; // 0..1.06
+        const n = hash2(x >> 1, y >> 1, 71);
+        if (edgeT > 0.92 || edgeT + n * 0.42 > 0.98) continue;
       }
 
-      // 4. Upper-left LOGO SAFE ZONE (behind 'FIRE SHARKER', dx < 248, dy < 76):
-      //    Subdue the bright sunlit mountain highlights into brooding dusk-lit cliff tones so the bright
-      //    chrome-and-flame logo pops with maximum arcade contrast!
-      if (dx < 246 && dy < 74) {
+      // 4. Organic wake taper near coastSrc's bottom edge (y=248..269) — ZERO flat horizontal cut!
+      if (y > 248) {
+        const botT = (y - 248) / 21;
+        const n = hash2(x >> 1, y >> 1, 83);
+        if (botT > 0.92 || botT + n * 0.40 > 0.98) continue;
+      }
+
+      // 5. Smoothly feathered upper-left LOGO SAFE ZONE behind 'FIRE SHARKER'
+      const ldx = Math.max(0, dx - 216) / 48;
+      const ldy = Math.max(0, dy - 70) / 34;
+      const logoFade = Math.hypot(ldx, ldy);
+      if (logoFade < 1.0 && (logoFade < 0.55 || hash2(dx >> 1, dy >> 1, 53) > logoFade - 0.15)) {
         const mapped = LOGO_SAFE_DARKEN[hx];
         if (mapped) {
           const [mr, mg, mb] = hexToRgb(mapped);
@@ -316,54 +340,76 @@ function buildHeroCoast() {
         }
       }
 
-      // 5. Lower menu safe-area subtle darkening on bright wake streaks below y=175 so menu cards stay crisp
-      if (dy > 190 && (hx === '#eefafa' || hx === '#9fdde0' || hx === '#fff0a0' || hx === '#f2c42c')) {
-        const [mr, mg, mb] = hx.startsWith('#f') || hx.startsWith('#w') ? FLAME_RAMP[2] : SEA_RAMP[5];
-        r = mr; g = mg; b = mb;
-      }
-
       setPx(im, dx, dy, r, g, b, 255);
     }
   }
 
-  // Place ONE crisp burning enemy cruiser on the open dark woven sea on the right flank (generous breathing room,
-  // zero overlap with coastSrc's two destroyers!)
-  blitTransparent(im, shipB, 468, 132);
+  // Place crisp burning enemy cruiser on the right flank (staggered diagonally with the two harbor destroyers,
+  // and positioned cleanly inside x=442..584 so all 3 warships remain 100% visible even at 1600x900 3x!)
+  const shipOx = 442;
+  const shipOy = 186;
+  for (let y = 0; y < shipB.height; y++) {
+    for (let x = 0; x < shipB.width; x++) {
+      const si = (y * shipB.width + x) * 4;
+      if (shipB.data[si + 3] < 128) continue;
+      if (y < 10 && x > 68 && hash2(x, y, 61) < (10 - y) / 10) continue;
+      setPx(im, shipOx + x, shipOy + y, shipB.data[si], shipB.data[si + 1], shipB.data[si + 2], 255);
+    }
+  }
 
   return im;
 }
 
-// ── Layer 2: Drifting Battle Smoke Plumes & Embers (640 x 352, transparent) ───────────────────────────────
-function buildHeroSmoke() {
-  const im = makeBuf(HERO_W, HERO_H);
-  const smokeB = readPng(join(SRC_DIR, 'smoke_b_clean.png'));
+// ── Layer 2: Round Billowing Battle Smoke Plumes & Embers (640 x 400, transparent) ─────────────────────────
+// Subdue stark daytime-white smoke highlights by one step into dusk-lit steel/cream so billows harmonize
+// with the twilight sunset lighting and never compete with the logo or the white/steel/cyan P2 wingman.
+const DUSK_SMOKE_REMAP = {
+  '#fafaf4': '#d0dce8',
+  '#fffaf0': '#f2e8cc',
+  '#eefafa': '#d0dce8',
+  '#d0dce8': '#93a4b8',
+  '#93a4b8': '#62728a',
+  '#62728a': '#38445a',
+};
 
-  // Organic billowing smoke plume rising from the burning oil tanks across the upper-center battle sky
-  // (smoke_b_clean has completely natural tapered wisps with ZERO flat top/bottom crop edges!)
-  blitTransparent(im, smokeB, 246, 12);
-
-  // Second organic smoke plume rising at exact 1:1 native pixels (zero mixels!) right out of the
-  // burning enemy cruiser's mid-deck fire on the right flank (shipB sits at 468,132, deck fire ~555,158)
-  for (let y = 0; y < smokeB.height; y++) {
-    for (let x = 0; x < smokeB.width; x++) {
-      // Gently trim the bottom base edge so it nests seamlessly inside the cruiser's flame core
-      if (y > smokeB.height - 14 + Math.sin(x * 0.16) * 4) continue;
-      const si = (y * smokeB.width + (smokeB.width - 1 - x)) * 4;
-      if (smokeB.data[si + 3] < 128) continue;
-      const dx = 454 + x;
-      const dy = 56 + y;
-      if (dx >= 0 && dy >= 0 && dx < HERO_W && dy < HERO_H) {
-        setPx(im, dx, dy, smokeB.data[si], smokeB.data[si + 1], smokeB.data[si + 2], 255);
+function blitSmokePlume(dst, src, ox, oy, { trimBottom = 8, seed = 41, skipFireBase = false } = {}) {
+  for (let y = 0; y < src.height; y++) {
+    if (y > src.height - trimBottom && hash2(y, ox, seed) < (y - (src.height - trimBottom)) / trimBottom) continue;
+    for (let x = 0; x < src.width; x++) {
+      if (y > src.height - trimBottom && hash2(x, y, seed) < (y - (src.height - trimBottom)) / trimBottom) continue;
+      const si = (y * src.width + x) * 4;
+      if (src.data[si + 3] < 128) continue;
+      let r = src.data[si], g = src.data[si + 1], b = src.data[si + 2];
+      const hx = rgbToHex(r, g, b);
+      // Optional: let the coast's own blazing oil-tank fire show cleanly at the bottom
+      if (skipFireBase && y > src.height - 26 && (hx === '#fffaf0' || hx === '#fff0a0' || hx === '#f2c42c')) continue;
+      const mapped = DUSK_SMOKE_REMAP[hx];
+      if (mapped) {
+        const [mr, mg, mb] = hexToRgb(mapped);
+        r = mr; g = mg; b = mb;
       }
+      setPx(dst, ox + x, oy + y, r, g, b, 255);
     }
   }
+}
 
-  // Crisp scattered drifting ember sparks across the upper battle sky
-  for (let i = 0; i < 38; i++) {
+function buildHeroSmoke() {
+  const im = makeBuf(HERO_W, HERO_H);
+  const billowA = readPng(join(SRC_DIR, 'smoke_billow_a_clean.png')); // rising up-right (128x112)
+  const billowB = readPng(join(SRC_DIR, 'smoke_billow_b_clean.png')); // rising up-left (128x104)
+
+  // 1. Dusk-lit round cumulus smoke rising from the burning harbor oil tanks (tucked cleanly between
+  //    the logo and the P2 wingman so neither is occluded!)
+  blitSmokePlume(im, billowB, 212, 34, { trimBottom: 10, seed: 41, skipFireBase: true });
+
+  // 2. Dusk-lit round cumulus smoke rising from the right-flank burning cruiser's mid-deck blaze (shipB at 442,186)
+  blitSmokePlume(im, billowA, 480, 98, { trimBottom: 9, seed: 43, skipFireBase: false });
+
+  // Crisp scattered drifting ember sparks across the battle sky & harbor (kept clear of the logo core)
+  for (let i = 0; i < 42; i++) {
     const ex = Math.floor(hash2(i, 3, 91) * (HERO_W - 24)) + 12;
-    const ey = Math.floor(hash2(i, 7, 97) * 145) + 8;
-    // Keep away from the logo text core
-    if (ex < 248 && ey < 78) continue;
+    const ey = Math.floor(hash2(i, 7, 97) * 200) + 12;
+    if (ex < 252 && ey < 86) continue;
     const c = i % 3 === 0 ? FLAME_RAMP[6] : i % 3 === 1 ? FLAME_RAMP[4] : FLAME_RAMP[2];
     setPx(im, ex, ey, c[0], c[1], c[2], 255);
     if (i % 4 === 0) setPx(im, ex + 1, ey, c[0], c[1], c[2], 255);
@@ -371,53 +417,54 @@ function buildHeroSmoke() {
   return im;
 }
 
-// ── Layer 3 & 4: Hand-Authored Hero MK-I Fire Shark + Wingmen + 3-Frame Animated Flamethrower ─────────────
+// ── Layer 3 & 4: Hand-Authored 35-deg Banking Hero MK-I Fire Shark + P2/P1 Wingmen + Flamethrower ─────────
 function buildHeroPlanesAndFlames() {
   const planes = makeBuf(HERO_W, FORE_H);
 
-  // Left wingman (P2 amber Fire Shark livery) banking cleanly between the logo and hero plane!
+  // Left wingman (P2 white/pale-steel + vivid cyan livery) cleanly framed over dark open sea & dusk horizon!
   paintFireSharkAircraft(planes.data, HERO_W, FORE_H, {
-    cx: 334,
-    cy: 22,
-    scale: 0.40,
-    heading: 2.34,
-    pitch: -0.62,
-    bank: -0.40,
+    cx: 356,
+    cy: 48,
+    scale: 0.56,
+    yaw: 0.42,
+    elev: 0.90,
+    bank: 0.46,
     isP2: true,
     propAngle: 1.15,
     drawPropRing: false,
   });
-  // Right wingman (P1 crimson Fire Shark) banking neatly below the top-right OPTIONS/CONTROLS zone!
+
+  // Right wingman (P1 crimson Fire Shark) banking cleanly in rear-right echelon below OPTIONS/CONTROLS!
   paintFireSharkAircraft(planes.data, HERO_W, FORE_H, {
-    cx: 554,
-    cy: 42,
-    scale: 0.36,
-    heading: 2.38,
-    pitch: -0.62,
-    bank: -0.42,
+    cx: 568,
+    cy: 72,
+    scale: 0.48,
+    yaw: 0.44,
+    elev: 0.90,
+    bank: 0.48,
     isP2: false,
     propAngle: 2.30,
     drawPropRing: false,
   });
 
-  // HERO RED MK-I FIRE SHARK banking dramatically toward the viewer!
-  // Framed cleanly inside the unobstructed top Hero Showcase (y = 2..94) so wingtip-to-wingtip,
-  // painted shark-mouth teeth, blue canopy, silver spinner, AND blazing flamethrower are 100% visible!
+  // HERO RED MK-I FIRE SHARK banking ~35 degrees toward the viewer!
+  // Full planform (broad crimson wings, cream stripes, blue canopy, grinning shark teeth, spinner & prop)
+  // sits 100% INSIDE both the full-screen Attract frame AND the Flight Deck >=45% header banner (y=24..148)!
   const anchors = paintFireSharkAircraft(planes.data, HERO_W, FORE_H, {
-    cx: 452,
-    cy: 52,
-    scale: 1.06,
-    heading: 2.18,
-    pitch: -0.58,
-    bank: -0.46,
+    cx: 454,
+    cy: 86,
+    scale: 1.38,
+    yaw: 0.44,
+    elev: 0.90,
+    bank: 0.48,
     isP2: false,
     propAngle: 0.48,
     drawPropRing: true,
   });
 
-  // 3-frame animated D10 white-hot gold/orange flamethrower roaring diagonally down-left into the burning harbor!
-  const flameOrigin = [anchors.chinNozzle[0] - 4, anchors.chinNozzle[1] + 1];
-  const flameTarget = [258, 92];
+  // 3-frame animated D10 white-hot gold/orange flamethrower roaring diagonally down-left into the burning bay!
+  const flameOrigin = [anchors.chinNozzle[0] - 2, anchors.chinNozzle[1] + 2];
+  const flameTarget = [262, 166];
   const flames = [0, 1, 2].map((f) =>
     buildFlameFrame(HERO_W, FORE_H, flameOrigin, flameTarget, f, {
       gunOrigins: [anchors.leftGun, anchors.rightGun],
@@ -605,8 +652,8 @@ for (const [rel, im] of Object.entries(built)) {
 }
 
 const manifest = {
-  version: 1,
-  task: 'g9',
+  version: 2,
+  task: 'q1',
   generator: 'tools/uiart/build_title_art.mjs',
   paletteFile: 'assets/ui/title/palette.json',
   paletteLimit: 48,
