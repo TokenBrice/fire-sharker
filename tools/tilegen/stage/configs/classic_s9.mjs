@@ -22,7 +22,7 @@ import { hash, readSemanticGrid, valueNoise } from '../lattice.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
 export const stage = 'classic_s9';
-export const palette = { file: 'assets/palettes/classic_s9.json', order: ['water', 'ice', 'ground', 'pipeline', 'snowfx'] }; // f4: + snowfx
+export const palette = { file: 'assets/palettes/classic_s9.json', order: ['water', 'ice', 'ground', 'pipeline', 'snowfx', 'pipecap'] }; // f4: + snowfx, pipecap
 
 /** Lattice materials (ids = index). WATER is never used by this stage's grid (no semantic water). */
 export const materials = ['WATER', 'SNOW', 'ICE', 'GORGE', 'ROCK', 'CONC'];
@@ -142,7 +142,7 @@ export function define({ P }) {
   const B = I.slice(6); // bare ice B0 (sapphire crevasse) .. B5 (blue-white)
   const R = G.slice(0, 5); // rock R0 .. R4
   const C = G.slice(5); // concrete C0 .. C4
-  const PIPE = PL.slice(0, 6), STEEL = PL.slice(6);
+  const PIPE = [...PL.slice(0, 4), ...P.ramps.pipecap], STEEL = PL.slice(6); // f4: top tones capped at V <= 0.90
   const EDGE_LIT = Wr[9]; // #f4f8f4 ice-edge line (outside the water codes: they stop at the weave D5)
   // f4: drift crest, cornice rim and the crevasse void ramp V0 (hard shadow) .. V3
   const [CREST, RIM, V0, V1, V2, V3] = P.ramps.snowfx;

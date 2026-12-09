@@ -113,11 +113,11 @@ const STAGES: readonly StageExpect[] = [
   {
     sectorId: 'classic_s9',
     palette: 'assets/palettes/classic_s9.json',
-    subPalettes: ['water', 'ice', 'ground', 'pipeline', 'snowfx'], // f4: + snowfx (drift crest, cornice, crevasse void)
+    subPalettes: ['water', 'ice', 'ground', 'pipeline', 'snowfx', 'pipecap'], // f4: + snowfx (drift crest, cornice, crevasse void), pipecap
     landmarkPack: 'assets/sprites/classic_s9-landmarks',
     hashes: [ // f4: re-pinned
-      'e1e15b02d35ede293e1d26633ffb54baecd05ebed0cccaded6d33add99e184d3',
-      '097ffba58a4bc03d09876ffe4451eec64b531aa997768cb50cb51b2753097c8d',
+      'eed678a8809dcd0f1076168a90b38ee2cfda729ff5e043f7c97acc1ad9fd4db3',
+      '3e0aadd3545bad27476e0e4cce4d0760cacf7b0ca7bd8a9619ba294b2b5956c7',
       '20712ecb50b79286d5e179dffe2e762d566859bee844ef806ee2d529c53d75a5',
       '5cddf325dd989f39e9c9817b81d20d6a22898b0bf92f392fded409ec90e9b265',
       '0dcf5a9b4d6836b363e5fe3f30edf7bb8fc7af3af1d827ac8c341a3faac8e0da',

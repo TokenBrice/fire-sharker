@@ -12,7 +12,7 @@ const ROOT = new URL('../../', import.meta.url);
 const json = <T>(p: string): T => JSON.parse(readFileSync(new URL(p, ROOT), 'utf8')) as T;
 const tileset = json<{ colors: string[]; tiles: string; waterCodes: [number, number] }>('assets/tiles/classic_s9/tileset.json');
 const map = json<{ cells: string; rows: number }>('assets/maps/classic_s9.json');
-const palette = json<{ water: string[]; ice: string[]; ground: string[]; pipeline: string[]; snowfx: string[] }>('assets/palettes/classic_s9.json');
+const palette = json<{ water: string[]; ice: string[]; ground: string[]; pipeline: string[]; snowfx: string[]; pipecap: string[] }>('assets/palettes/classic_s9.json');
 const tiles = Uint8Array.from(Buffer.from(tileset.tiles, 'base64'));
 const cellsRaw = Uint8Array.from(Buffer.from(map.cells, 'base64'));
 const cells = new Uint16Array(cellsRaw.buffer, 0, cellsRaw.length >> 1);
@@ -28,6 +28,8 @@ const codeAt = (x: number, worldY: number): number => {
 const hexOf = (code: number): string => tileset.colors[code - 1]!;
 // codes follow the config's palette order: water, ice, ground, pipeline
 const pipelineCodes = new Set(palette.pipeline.map((_, i) => 2 + palette.water.length + palette.ice.length + palette.ground.length + i));
+// f4: the capped pipe top tones (palette order ..., pipeline, snowfx, pipecap)
+for (let i = 0; i < palette.pipecap.length; i++) pipelineCodes.add(2 + palette.water.length + palette.ice.length + palette.ground.length + palette.pipeline.length + palette.snowfx.length + i);
 const isPipelineCode = (c: number): boolean => pipelineCodes.has(c) || c === 1; // pipe/steel ramps or the dark outline
 const rgb = (h: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number];
 const value = (h: string): number => Math.max(...rgb(h));

@@ -13,7 +13,7 @@ const sha = (rel: string) => createHash('sha256').update(readFileSync(resolve(RO
 
 /** Update deliberately when the art changes (`node tools/artgen/stages/classic_s9.mjs build`). */
 const PINNED = {
-  palette: '4d9a600ab521424aea2009df082f3da66d0a73196f19de14b075a9b698d78089', // w9: + `pipeline` tile ramp (pipe + steel)
+  palette: 'e735943132531cad79fd00d1b419bfa06c874bee5e07b3e19adb211d1de2d45b', // w9: + `pipeline` tile ramp (pipe + steel)
   kitImage: '7b7b20ab28dff738cba4318c9a4833b099138ed120fcc069535ad4a8dcee5ec0',
   kitIndex: '0ed6e202012f5a8c31ecc299c3c025a8f0068f8d2212e9f8c3ac2c966b7fbead',
   lmImage: '5cddf325dd989f39e9c9817b81d20d6a22898b0bf92f392fded409ec90e9b265',
