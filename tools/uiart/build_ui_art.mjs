@@ -1,15 +1,16 @@
-// Fire Sharker v0.8 (task h1) — code-generated arcade-cabinet UI art for `?v8art=1` (assets/ui/*.png).
+// Fire Sharker v0.8 (tasks h1 + a6) — code-generated arcade-cabinet UI art + sprite-pack icon extraction
+// for `?v8art=1` (assets/ui/*.png).
 //
-// Everything is drawn at 1 art px and scaled by CSS with `image-rendering: pixelated`, so the bezel shares the
-// playfield's pixel grid (2 CSS px at 720p, 3 CSS px at 1080p). Colours come from assets/palettes/units.json
-// ramps (crane_gunmetal, brass_bronze, livery_red, livery_ochre, canvas_cream, marking_yellow) + the shared
-// #0b0d1a outline. One key light top-left: lit bevels on top/left edges, dark faces + outline lower-right.
+// Everything is drawn at 1 art px and scaled by CSS with `image-rendering: pixelated`, so every bezel plate,
+// panel rivet, icon, and pixel-font dot shares ONE integer viewport pixel scale (`--px`: 2px @ 720p/800p/900p,
+// 3px @ 1080p, 4px @ 1440p). Colours come from assets/palettes/units.json ramps + #0b0d1a outline, plus direct
+// 1:1 extracts from the committed v0.8 sprite packs (assets/sprites/s2-small/sheet.png).
 //
 //   node tools/uiart/build_ui_art.mjs        (deterministic; rewrites assets/ui/*.png)
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { writePng } from '../gfx/png.mjs';
+import { readPng, writePng } from '../gfx/png.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = join(ROOT, 'assets/ui');
@@ -56,61 +57,90 @@ function rivet(im, cx, cy, ramp) {
 }
 
 /** Bevelled plate rectangle (outer seam + lit TL edge + dark BR edge). */
-function plate(im, x0, y0, w, h, base = GUN[1]) {
+function plate(im, x0, y0, w, h, base = GUN[1], hi = GUN[2], lo = GUN[0]) {
   im.rect(x0, y0, w, h, base);
   im.rect(x0, y0, w, 1, OUTLINE);
   im.rect(x0, y0, 1, h, OUTLINE);
-  im.rect(x0 + 1, y0 + 1, w - 1, 1, GUN[2]);
-  im.rect(x0 + 1, y0 + 1, 1, h - 1, GUN[2]);
-  im.rect(x0 + 1, y0 + h - 1, w - 1, 1, GUN[0]);
-  im.rect(x0 + w - 1, y0 + 1, 1, h - 1, GUN[0]);
+  im.rect(x0 + 1, y0 + 1, w - 1, 1, hi);
+  im.rect(x0 + 1, y0 + 1, 1, h - 1, hi);
+  im.rect(x0 + 1, y0 + h - 1, w - 1, 1, lo);
+  im.rect(x0 + w - 1, y0 + 1, 1, h - 1, lo);
 }
 
-// ── bezel-plate.png: 128x64 tiling gunmetal cabinet panelling (64x32 plates, brick-staggered) ───────────
+// ── bezel-plate.png: 128x128 tiling dark gunmetal cabinet armour panelling (4 staggered rows) ────────────
+// Calm, grounded, non-repetitive surround that eliminates black voids while keeping the playfield focal.
 function bezelPlate() {
-  const W = 128, H = 64;
+  const W = 128, H = 128;
   const im = img(W, H);
-  const plates = [[0, 0], [64, 0], [-32, 32], [32, 32], [96, 32]];
-  for (const [px, py] of plates) {
-    // draw with wrap so the staggered row tiles seamlessly
-    const tmp = img(64, 32);
-    plate(tmp, 0, 0, 64, 32);
-    for (const [rx, ry] of [[4, 4], [59, 4], [4, 27], [59, 27]]) rivet(tmp, rx, ry, GUN);
-    for (let y = 0; y < 32; y++) {
-      for (let x = 0; x < 64; x++) {
-        const s = (y * 64 + x) * 4;
-        im.set(((px + x) % W + W) % W, py + y, Array.from(tmp.data.subarray(s, s + 4)));
+  const darkBase = '#1c222e';
+  const midHi = '#2c3546';
+  const rows = [
+    [[0, 0], [64, 0]],
+    [[-32, 32], [32, 32], [96, 32]],
+    [[0, 64], [64, 64]],
+    [[-32, 96], [32, 96], [96, 96]],
+  ];
+  for (let r = 0; r < rows.length; r++) {
+    for (const [px, py] of rows[r]) {
+      const tmp = img(64, 32);
+      plate(tmp, 0, 0, 64, 32, darkBase, midHi, GUN[0]);
+      // Subtle recessed interior seam for industrial depth
+      tmp.rect(8, 3, 48, 1, '#161b26');
+      tmp.rect(8, 28, 48, 1, '#262f3e');
+      for (const [rx, ry] of [[4, 4], [59, 4], [4, 27], [59, 27]]) {
+        rivet(tmp, rx, ry, [GUN[0], GUN[1], GUN[2], GUN[3], GUN[3]]);
+      }
+      for (let y = 0; y < 32; y++) {
+        for (let x = 0; x < 64; x++) {
+          const s = (y * 64 + x) * 4;
+          im.set(((px + x) % W + W) % W, py + y, Array.from(tmp.data.subarray(s, s + 4)));
+        }
       }
     }
   }
-  // vent slots on the first plate: slit top edge in shadow, lower lip lit.
+  // Louvred cooling vent on plate (0, 0)
   for (let i = 0; i < 3; i++) {
     const y = 11 + i * 4;
-    im.rect(20, y, 24, 1, OUTLINE);
-    im.rect(20, y + 1, 24, 1, GUN[2]);
+    im.rect(18, y, 28, 1, OUTLINE);
+    im.rect(18, y + 1, 28, 1, GUN[2]);
   }
-  // recessed hatch on the right lower plate (reversed bevel).
-  im.rect(108, 40, 14, 16, GUN[1]);
-  im.rect(108, 40, 14, 1, GUN[0]);
-  im.rect(108, 40, 1, 16, GUN[0]);
-  im.rect(108, 55, 14, 1, GUN[3]);
-  im.rect(121, 40, 1, 16, GUN[3]);
-  im.rect(113, 46, 4, 2, OUTLINE);
-  im.rect(113, 48, 4, 1, GUN[3]);
-  // stencilled brass number plate on the top-right plate
-  im.rect(84, 12, 24, 8, BRASS[1]);
-  im.rect(84, 12, 24, 1, BRASS[3]);
-  im.rect(84, 12, 1, 8, BRASS[3]);
-  im.rect(84, 19, 24, 1, OUTLINE);
-  im.rect(107, 12, 1, 8, OUTLINE);
-  for (const x of [88, 94, 100]) { im.rect(x, 14, 3, 4, BRASS[0]); im.set(x + 1, 15, BRASS[2]); }
-  // sparse wear (deterministic), never on seams or rivets
-  for (let i = 0; i < 60; i++) {
+  // Recessed service hatch on row 2 right (106, 40)
+  im.rect(104, 40, 16, 16, GUN[1]);
+  im.rect(104, 40, 16, 1, OUTLINE);
+  im.rect(104, 40, 1, 16, OUTLINE);
+  im.rect(104, 55, 16, 1, GUN[2]);
+  im.rect(119, 40, 1, 16, GUN[2]);
+  im.rect(110, 46, 4, 2, OUTLINE);
+  im.rect(110, 48, 4, 1, GUN[3]);
+  // Restrained stencilled brass serial placard (only ONCE per 128x128 tile so it never reads as wallpaper)
+  im.rect(82, 76, 26, 8, BRASS[0]);
+  im.rect(82, 76, 26, 1, BRASS[2]);
+  im.rect(82, 76, 1, 8, BRASS[2]);
+  im.rect(82, 83, 26, 1, OUTLINE);
+  im.rect(107, 76, 1, 8, OUTLINE);
+  for (const x of [86, 92, 98]) { im.rect(x, 78, 3, 4, OUTLINE); im.set(x + 1, 79, BRASS[2]); }
+  // Twin structural rib plate on row 3 left (18, 72)
+  for (let i = 0; i < 2; i++) {
+    const y = 74 + i * 7;
+    im.rect(16, y, 32, 3, GUN[1]);
+    im.rect(16, y, 32, 1, GUN[2]);
+    im.rect(16, y + 2, 32, 1, OUTLINE);
+  }
+  // Louvred vent on row 4 center (50, 107)
+  for (let i = 0; i < 3; i++) {
+    const y = 107 + i * 4;
+    im.rect(50, y, 28, 1, OUTLINE);
+    im.rect(50, y + 1, 28, 1, GUN[2]);
+  }
+  // Sparse deterministic surface wear (kept subtle on dark steel)
+  const b = hex(darkBase);
+  for (let i = 0; i < 90; i++) {
     const x = Math.floor(rnd() * W), y = Math.floor(rnd() * H);
-    if (y % 32 < 3 || y % 32 > 28) continue;
+    if (y % 32 < 4 || y % 32 > 27) continue;
     const d = im.data.subarray((y * W + x) * 4, (y * W + x) * 4 + 3);
-    const b = hex(GUN[1]);
-    if (d[0] === b[0] && d[1] === b[1] && d[2] === b[2]) im.set(x, y, rnd() < 0.6 ? P.citadel_iron[2] : GUN[0]);
+    if (d[0] === b[0] && d[1] === b[1] && d[2] === b[2]) {
+      im.set(x, y, rnd() < 0.55 ? GUN[1] : GUN[0]);
+    }
   }
   return im;
 }
@@ -132,31 +162,30 @@ function hazard() {
 
 // ── panel-frame.png: 12x12 nine-slice riveted HUD plate (slice 5) with brass trim + dark screen ──────────
 function panelFrame() {
-  const N = 12, S = 5;
+  const N = 12;
   const im = img(N, N);
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
       const dT = y, dL = x, dB = N - 1 - y, dR = N - 1 - x;
       const d = Math.min(dT, dL, dB, dR);
-      const tl = (d === dT || d === dL) && !(d === dB || d === dR) ? true : (d === dB || d === dR) && !(d === dT || d === dL) ? false : x < y ? true : false;
+      const tl = (d === dT || d === dL) && !(d === dB || d === dR) ? true : (d === dB || d === dR) && !(d === dT || d === dL) ? false : x < y;
       let c;
       if (d === 0) c = OUTLINE;
       else if (d === 1) c = tl ? GUN[4] : GUN[0];
       else if (d === 2) c = tl ? GUN[3] : GUN[1];
-      else if (d === 3) c = tl ? BRASS[1] : BRASS[3];
+      else if (d === 3) c = tl ? BRASS[2] : BRASS[3];
       else if (d === 4) c = OUTLINE;
       else c = '#120f0d';
       im.set(x, y, c);
     }
   }
-  // corner rivets sit on the metal band (d1..2), brass dome
+  // Corner rivets on the metal band (d1..2), warm brass dome
   for (const [cx, cy] of [[2, 2], [N - 3, 2], [2, N - 3], [N - 3, N - 3]]) {
     im.set(cx, cy, BRASS[4]);
     im.set(cx + 1, cy, BRASS[2]);
     im.set(cx, cy + 1, BRASS[2]);
     im.set(cx + 1, cy + 1, BRASS[0]);
   }
-  void S;
   return im;
 }
 
@@ -178,7 +207,7 @@ function plateFrame() {
       im.set(x, y, c);
     }
   }
-  for (const [cx, cy] of [[3, 3], [N - 4, 3], [3, N - 4], [N - 4, N - 4]]) rivet(im, cx, cy, [GUN[0], GUN[1], GUN[3], GUN[4], CREAM[3]]);
+  for (const [cx, cy] of [[3, 3], [N - 4, 3], [3, N - 4], [N - 4, N - 4]]) rivet(im, cx, cy, [GUN[0], GUN[1], BRASS[2], BRASS[3], BRASS[4]]);
   return im;
 }
 
@@ -194,7 +223,6 @@ function shadedIcon(rows, ramp, opts = {}) {
       if (ch === null) {
         const nb = at(x - 1, y) || at(x, y - 1) || at(x + 1, y) || at(x, y + 1);
         if (!nb) continue;
-        // outside pixel next to body: shadow side (body up/left of it) -> hard outline; lit side -> darkest ramp
         const shadowSide = at(x - 1, y) || at(x, y - 1);
         im.set(x + 1, y + 1, shadowSide ? OUTLINE : ramp[0]);
         continue;
@@ -203,6 +231,7 @@ function shadedIcon(rows, ramp, opts = {}) {
       if (ch === 'w') c = opts.canopy ?? CREAM[3];
       else if (ch === 'c') c = opts.canopyDark ?? CREAM[1];
       else if (ch === 'b') c = opts.band ?? ramp[1];
+      else if (ch === 'h') c = opts.hi ?? ramp[ramp.length - 1];
       else {
         const litEdge = !at(x, y - 1) || !at(x - 1, y);
         const darkEdge = !at(x, y + 1) || !at(x + 1, y);
@@ -216,36 +245,34 @@ function shadedIcon(rows, ramp, opts = {}) {
 }
 
 const FIGHTER = [
-  '......X......',
-  '.....XXX.....',
+  '......h......',
+  '.....hXh.....',
   '.....XwX.....',
   '.....XcX.....',
-  '.XXXXXXXXXXX.',
-  'XXXXXXXXXXXXX',
+  '.hhhXXXXXhhh.',
+  'hXXXXXXXXXXXh',
   'XXXXXXXXXXXXX',
   '.....XXX.....',
   '.....XXX.....',
-  '...XXXXXXX...',
+  '...hhXXXhh...',
   '...XXXXXXX...',
   '......X......',
 ];
-const BOMB = [
-  '..XXX..',
-  '.XXXXX.',
-  '.bbbbb.',
-  '.XXXXX.',
-  '.XXXXX.',
-  '.XXXXX.',
-  '.XXXXX.',
-  '..XXX..',
-  '..XXX..',
-  '.XXXXX.',
-  'X.XXX.X',
-  'XX...XX',
+const SHIELD = [
+  '...hhhh...',
+  '.hhXXXXhh.',
+  'hXXwwwwXXh',
+  'hXXwXXcXXh',
+  'hXXXXXXXXh',
+  'hXXXXXXXXh',
+  '.XXXXXXXX.',
+  '.XXXXXXXX.',
+  '..XXXXXX..',
+  '...XXXX...',
 ];
 const OFF = [GUN[0], GUN[0], GUN[1], GUN[2]];
 
-/** 4x4 brass rivet head for corner decoration on fixed-geometry plates (Refit Bay, tiles). */
+/** 4x4 brass rivet head for corner decoration on fixed-geometry plates (Refit Bay, Flight Deck). */
 function rivetPng() {
   const im = img(4, 4);
   im.set(1, 0, BRASS[3]); im.set(2, 0, BRASS[2]);
@@ -255,18 +282,117 @@ function rivetPng() {
   return im;
 }
 
+/** Crisp 1-bit pixel UI glyphs (bezel buttons: F11 / Pause / Play) with drop shadow. */
+function uiGlyph(rows, fg = CREAM[3], hi = '#fffaf0') {
+  const h = rows.length, w = rows[0].length;
+  const im = img(w + 1, h + 1);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (rows[y][x] === '#') im.set(x + 1, y + 1, OUTLINE);
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (rows[y][x] === '#') im.set(x, y, y < 2 ? hi : fg);
+    }
+  }
+  return im;
+}
+
+const GLYPH_FULLSCREEN = [
+  '###.###',
+  '#.....#',
+  '#.....#',
+  '.......',
+  '#.....#',
+  '#.....#',
+  '###.###',
+];
+const GLYPH_PAUSE = [
+  '.##.##.',
+  '.##.##.',
+  '.##.##.',
+  '.##.##.',
+  '.##.##.',
+  '.##.##.',
+  '.##.##.',
+];
+const GLYPH_PLAY = [
+  '.#.....',
+  '.###...',
+  '.#####.',
+  '.######',
+  '.#####.',
+  '.###...',
+  '.#.....',
+];
+
+/** Extract a sprite from a committed v0.8 sprite pack (exact 1:1 pixels, tight-cropped to alpha > 0). */
+function extractPackSprite(packName, spriteId, { desaturateOff = false } = {}) {
+  const packDir = join(ROOT, 'assets/sprites', packName);
+  const manifest = JSON.parse(readFileSync(join(packDir, 'manifest.json'), 'utf8'));
+  const entry = manifest.sprites.find((s) => s.id === spriteId);
+  if (!entry) throw new Error(`Missing sprite ${spriteId} in pack ${packName}`);
+  const sheet = readPng(join(packDir, manifest.image));
+  let minX = entry.w, maxX = -1, minY = entry.h, maxY = -1;
+  for (let y = 0; y < entry.h; y++) {
+    for (let x = 0; x < entry.w; x++) {
+      const a = sheet.data[((entry.y + y) * sheet.width + (entry.x + x)) * 4 + 3];
+      if (a > 0) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const tw = maxX - minX + 1;
+  const th = maxY - minY + 1;
+  const out = img(tw, th);
+  const gunDark = [hex(OUTLINE), hex(GUN[0]), hex(GUN[1]), hex(GUN[2])];
+  for (let y = 0; y < th; y++) {
+    for (let x = 0; x < tw; x++) {
+      const si = ((entry.y + minY + y) * sheet.width + (entry.x + minX + x)) * 4;
+      const r = sheet.data[si], g = sheet.data[si + 1], b = sheet.data[si + 2], a = sheet.data[si + 3];
+      if (a === 0) continue;
+      if (desaturateOff) {
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        const c = lum < 30 ? gunDark[0] : lum < 95 ? gunDark[1] : lum < 175 ? gunDark[2] : gunDark[3];
+        out.set(x, y, c);
+      } else {
+        out.set(x, y, [r, g, b, a]);
+      }
+    }
+  }
+  return out;
+}
+
 const files = {
   'bezel-plate.png': bezelPlate(),
   'hazard.png': hazard(),
   'panel-frame.png': panelFrame(),
   'plate-frame.png': plateFrame(),
-  'life-p1.png': shadedIcon(FIGHTER, RED, { canopy: CREAM[3], canopyDark: P.glass?.[1] ?? CREAM[1] }),
-  'life-p2.png': shadedIcon(FIGHTER, OCHRE, { canopy: CREAM[3], canopyDark: P.glass?.[1] ?? CREAM[1] }),
-  'life-off.png': shadedIcon(FIGHTER, OFF, { canopy: GUN[2], canopyDark: GUN[1] }),
+  'life-p1.png': shadedIcon(FIGHTER, [RED[0], RED[1], RED[2], RED[3], '#ffb89c'], { canopy: '#fffaf0', canopyDark: CREAM[2], hi: '#ffd0b8' }),
+  'life-p2.png': shadedIcon(FIGHTER, [OCHRE[0], OCHRE[1], OCHRE[2], OCHRE[3], '#fff0a8'], { canopy: '#fffaf0', canopyDark: CREAM[2], hi: '#fff4c0' }),
+  'life-off.png': shadedIcon(FIGHTER, OFF, { canopy: GUN[2], canopyDark: GUN[1], hi: GUN[2] }),
+  'shield-on.png': shadedIcon(SHIELD, [BRASS[0], BRASS[1], BRASS[3], BRASS[4], '#fff8d4'], { canopy: '#fffaf0', canopyDark: BRASS[2], hi: '#fff4c0' }),
+  'shield-off.png': shadedIcon(SHIELD, OFF, { canopy: GUN[2], canopyDark: GUN[1], hi: GUN[2] }),
   'rivet.png': rivetPng(),
-  'bomb.png': shadedIcon(BOMB, BRASS, { band: RED[2] }),
-  'bomb-off.png': shadedIcon(BOMB, OFF, { band: GUN[1] }),
+  'glyph-fullscreen.png': uiGlyph(GLYPH_FULLSCREEN),
+  'glyph-pause.png': uiGlyph(GLYPH_PAUSE),
+  'glyph-play.png': uiGlyph(GLYPH_PLAY),
+  // Direct 1:1 sprite-pack icons from assets/sprites/s2-small/sheet.png
+  'bomb.png': extractPackSprite('s2-small', 'v8s_pickup_bomb_0'),
+  'bomb-off.png': extractPackSprite('s2-small', 'v8s_pickup_bomb_0', { desaturateOff: true }),
+  'icon-power.png': extractPackSprite('s2-small', 'v8s_pickup_power_0'),
+  'icon-1up.png': extractPackSprite('s2-small', 'v8s_pickup_1up_0'),
+  'icon-1up-off.png': extractPackSprite('s2-small', 'v8s_pickup_1up_0', { desaturateOff: true }),
+  'icon-medal.png': extractPackSprite('s2-small', 'v8s_pickup_medal_0'),
+  'icon-overhaul.png': extractPackSprite('s2-small', 'v8s_pickup_blueprint_0'),
+  'icon-module.png': extractPackSprite('s2-small', 'v8s_pickup_salvage_0'),
+  'icon-fragment.png': extractPackSprite('s2-small', 'v8s_pickup_fragment_0'),
 };
+
 for (const [name, im] of Object.entries(files)) {
   writePng(join(OUT, name), im);
   console.log(`assets/ui/${name} ${im.width}x${im.height}`);

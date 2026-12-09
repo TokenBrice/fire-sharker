@@ -5786,11 +5786,15 @@ export class PixiRenderer {
     }
 
     // Power callouts (POWER +1!, LV n!, MAX POWER!, OVERCHARGE +1000!, POM OVERCHARGE!) live on L5: crisp 2× outline, never above L6 bullets.
+    // a6: keep floating popups clear of the in-playfield boss bar under ?v8art=1
+    const v8BossCalloutMinY = isV8ArtEnabled() && world.boss.active ? 28 : 0;
+    // end a6
     for (const c of this.vfx.callouts) {
       if (!c.active || c.layer !== 'L5_ExplosionsPickups') continue;
       const texScale: 1 | 2 = c.scale >= 2 ? 2 : 1;
       const s = pool.next(this.textTexture(c.text, c.color, texScale));
-      s.position.set(Math.round(c.x * RENDER_SCALE), Math.round(c.y * RENDER_SCALE));
+      const cy = Math.max(v8BossCalloutMinY, c.y); // a6 (end a6)
+      s.position.set(Math.round(c.x * RENDER_SCALE), Math.round(cy * RENDER_SCALE));
       if (texScale === 1 && c.scale !== 1) {
         s.scale.set(c.scale, c.scale);
       }
@@ -6680,6 +6684,9 @@ export class PixiRenderer {
       this.drawArcadeBanner(l8Banner, g, pool);
     }
     const suppressLegacyBanner = l8Banner !== null || this.vfx.banners.isBossWarningActive();
+    // a6: keep floating L8 score/dismantle popups clear of the in-playfield boss bar under ?v8art=1
+    const v8HudCalloutMinY = isV8ArtEnabled() && frame.world.boss.active ? 28 : 0;
+    // end a6
     for (const c of this.vfx.callouts) {
       if (!c.active || c.layer !== 'L8_InWorldHUD') continue;
       if (c.banner && suppressLegacyBanner) continue;
@@ -6687,7 +6694,8 @@ export class PixiRenderer {
       if (c.banner && !this.settings.reducedFlash && ((c.ageTicks >> 3) & 1) === 1) continue;
       const texScale: 1 | 2 = c.scale >= 2 ? 2 : 1;
       const s = pool.next(this.textTexture(c.text, c.color, texScale));
-      s.position.set(Math.round(c.x * RENDER_SCALE), Math.round(c.y * RENDER_SCALE));
+      const cy = c.banner ? c.y : Math.max(v8HudCalloutMinY, c.y); // a6 (end a6)
+      s.position.set(Math.round(c.x * RENDER_SCALE), Math.round(cy * RENDER_SCALE));
       if (texScale === 1 && c.scale !== 1) {
         s.scale.set(c.scale, c.scale);
       }

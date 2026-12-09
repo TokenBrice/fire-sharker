@@ -1,15 +1,19 @@
 /* ==========================================================================
-   Fire Sharker v0.8 (task h1, owner decision D12) — ARCADE CABINET skin
+   Fire Sharker v0.8 (tasks h1 + a6, owner decision D12) — ARCADE CABINET skin
    Active only while <html> carries `fs-v8ui` (set by ../v8ui.ts when `?v8art=1`); flag off
-   leaves every rule below inert. Visual restyle only: no element, testid, focus order or
-   layout-contract height changes (Refit Bay `--rb-*` geometry is untouched).
+   leaves every rule below inert. Visual restyle only: no flow, testid, focus order or
+   Refit Bay `--rb-*` layout-contract changes.
 
-   Look: dark gunmetal cabinet panelling with rivets and hazard tape (code-generated tiles in
-   assets/ui/, tools/uiart/build_ui_art.mjs), warm brass / signal red / cream from
-   assets/palettes/units.json, and the game's own 5×7 pixel font (`Sharker Pixel`, built from
-   src/render/pixelFont.ts by tools/uiart/build_pixel_font.py). Bezel art shares the playfield
-   pixel grid: --bz = 2 CSS px at 720p, 3 at 1080p, 4 at 1440p. HUD art uses --hx = 2 CSS px.
-   Pixel font sizes are multiples of 10 px (1 glyph px = 0.1 em) so every stem lands on whole pixels.
+   UNIFIED PIXEL SCALE:
+   Every bezel plate, rivet, border, gauge divider, icon sprite, and pixel-font dot shares
+   ONE integer pixel unit `--px` per viewport (zero mixed 1x/2x/blurry elements, zero `zoom`):
+     - 1280×720, 1280×800, 1600×900  →  --px: 2px
+     - 1920×1080 (3× playfield)      →  --px: 3px
+     - 2560×1440 (4× playfield)      →  --px: 4px
+
+   PIXEL FONTS (built from src/render/pixelFont.ts by tools/uiart/build_pixel_font.py):
+     - `Sharker Pixel` (5×7, 100 u/px):          font-size = 10 * --px (1×) or 20 * --px (2×)
+     - `Sharker Pixel Compact` (4×5, 125 u/px):  font-size =  8 * --px (1×; 16/24/32px, >= 11px)
    ========================================================================== */
 
 @font-face {
@@ -26,6 +30,13 @@
   font-style: normal;
   font-display: block;
 }
+@font-face {
+  font-family: 'Sharker Pixel Compact';
+  src: url('../../../assets/ui/fonts/SharkerPixel-Compact.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
 
 :root.fs-v8ui {
   /* surfaces: crane_gunmetal ramp */
@@ -38,21 +49,21 @@
   --steel: #414a5a;
   --steel-hi: #677284;
   --well-0: #0f0c0a;
-  /* ink: canvas_cream */
+  /* ink: canvas_cream (boosted legibility for secondary/off states) */
   --ink-0: #f2e8cc;
-  --ink-1: #bfb296;
-  --ink-2: #827660;
+  --ink-1: #d4c8ab;
+  --ink-2: #a89c82;
   /* signals: brass_bronze / pickup_gold / livery_red / pickup_emerald / core_amber */
   --focus: #fff0a0;
   --lock: #f2c42c;
   --cta: #f2c42c;
   --cta-hi: #fff0a0;
-  --cta-ink: #2b2012;
+  --cta-ink: #1a1208;
   --danger: #e2483a;
   --ok: #50c862;
   --info: #f2d482;
   --lime: #a8f494;
-  --cobalt: #9ca4b8;
+  --cobalt: #8cb8d8;
   --frag: #e09048;
   --p1-c: #e2483a;
   --p2-c: #e0821c;
@@ -60,7 +71,7 @@
   --drafting-grid-strong: transparent;
 
   --v8-outline: #0b0d1a;
-  --v8-brass-0: #2b2012;
+  --v8-brass-0: #1e150a;
   --v8-brass-1: #5c431e;
   --v8-brass-2: #946d2e;
   --v8-brass-3: #c99c46;
@@ -77,108 +88,171 @@
   --v8-gun-3: #677284;
   --v8-gun-4: #a2adbb;
   --v8-screen: #120f0d;
-  --font-pixel: 'Sharker Pixel', 'JetBrains Mono', ui-monospace, monospace;
-  --bz: 2px;
-  --hx: 2px;
+  --v8-track: #1e2432;
+
+  /* Unified pixel fonts everywhere — zero fallback to non-pixel Chakra Petch / JetBrains Mono */
+  --font-pixel: 'Sharker Pixel', ui-monospace, monospace;
+  --font-compact: 'Sharker Pixel Compact', 'Sharker Pixel', ui-monospace, monospace;
+  --font-display: var(--font-pixel);
+  --font-mono: var(--font-compact);
+
+  /* Single unified viewport pixel unit */
+  --px: 2px;
+  --bz: var(--px);
+  --hx: var(--px);
+
+  /* Pixel-font sizes snapped strictly to --px */
+  --f-sm: calc(8 * var(--px));
+  --f-md: calc(10 * var(--px));
+  --f-lg: calc(20 * var(--px));
+
   --v8-plate: url('../../../assets/ui/bezel-plate.png');
   --v8-hazard: url('../../../assets/ui/hazard.png');
   --v8-rivet: url('../../../assets/ui/rivet.png');
 }
-@media (min-height: 1000px) {
-  :root.fs-v8ui { --bz: 3px; }
+
+@media (min-height: 1000px) and (min-width: 1680px) {
+  :root.fs-v8ui { --px: 3px; }
 }
-@media (min-height: 1400px) {
-  :root.fs-v8ui { --bz: 4px; }
+@media (min-height: 1360px) and (min-width: 2200px) {
+  :root.fs-v8ui { --px: 4px; }
 }
 
-/* ── Cabinet backdrop: gunmetal panelling, no drafting grid ────────────────── */
+/* ── Cabinet backdrop: single seamless 128×128 gunmetal panelling (no seams, no black voids) ── */
 html.fs-v8ui body,
 .fs-v8ui .fs-cabinet,
 .fs-v8ui .fs-screen {
-  background: var(--v8-plate) 0 0 / calc(128 * var(--bz)) calc(64 * var(--bz)) repeat, #252c39;
+  background: var(--v8-plate) 0 0 / calc(128 * var(--px)) calc(128 * var(--px)) repeat, #1c222e;
   image-rendering: pixelated;
+  -webkit-font-smoothing: none;
+  font-smooth: never;
 }
 .fs-v8ui .fs-root {
   --cursor: var(--lock);
-  --hard: var(--hx) var(--hx) 0 var(--v8-outline);
+  --hard: var(--px) var(--px) 0 var(--v8-outline);
   --off: #414a5a;
+  font-family: var(--font-compact);
+  font-size: var(--f-sm);
+  line-height: 1.25;
+  text-rendering: geometricPrecision;
 }
-.fs-v8ui .fs-root img { image-rendering: pixelated; }
+.fs-v8ui .fs-root img,
+.fs-v8ui .fs-root canvas { image-rendering: pixelated; }
 
-/* Wider wings: the bezel (not black voids) fills whatever the integer-scaled playfield leaves. */
+/* Target-lock focus brackets on the exact --px grid */
+.fs-v8ui .fs-root [data-focused='true'],
+.fs-v8ui .fs-root .fs-btn:focus-visible {
+  outline: var(--px) solid var(--focus);
+  outline-offset: var(--px);
+}
+.fs-v8ui .fs-root [data-focused='true']::after {
+  inset: calc(-3 * var(--px));
+  --lb: var(--px);
+  --ll: calc(5 * var(--px));
+}
+
+/* ── Combat cabinet layout: generous wings + seamless riveted bezel filling the gap ── */
 .fs-v8ui .fs-cabinet {
-  padding: 0 calc(4 * var(--bz));
+  padding: 0 calc(3 * var(--px));
   gap: 0;
-  grid-template-columns: minmax(196px, 300px) minmax(0, 1fr) minmax(196px, 300px);
+  grid-template-columns: minmax(220px, 316px) minmax(0, 1fr) minmax(220px, 316px);
+}
+@media (min-width: 1500px) and (max-height: 999px) {
+  .fs-v8ui .fs-cabinet {
+    grid-template-columns: minmax(240px, 360px) minmax(0, 1fr) minmax(240px, 360px);
+  }
+}
+@media (min-height: 1000px) and (min-width: 1680px) {
+  .fs-v8ui .fs-cabinet {
+    grid-template-columns: minmax(320px, 468px) minmax(0, 1fr) minmax(320px, 468px);
+  }
+}
+@media (min-height: 1360px) and (min-width: 2200px) {
+  .fs-v8ui .fs-cabinet {
+    grid-template-columns: minmax(420px, 624px) minmax(0, 1fr) minmax(420px, 624px);
+  }
 }
 .fs-v8ui .fs-wing {
-  padding: calc(3 * var(--bz)) calc(2 * var(--bz));
-  gap: 8px;
+  padding: calc(2 * var(--px)) calc(2 * var(--px));
+  gap: calc(3 * var(--px));
   scrollbar-color: var(--v8-brass-2) var(--v8-gun-0);
 }
 
-/* ── Stage well = bezel artwork around a lit playfield rim ────────────────── */
+/* ── Stage well: transparent over cabinet plate so rivets/seams never cut off ── */
 .fs-v8ui .fs-well {
   position: relative;
   background:
-    linear-gradient(90deg, rgb(11 13 26 / 0.55), transparent calc(6 * var(--bz)), transparent calc(100% - 6 * var(--bz)), rgb(11 13 26 / 0.55)),
-    var(--v8-plate) 0 0 / calc(128 * var(--bz)) calc(64 * var(--bz)) repeat;
+    linear-gradient(
+      90deg,
+      rgb(11 13 26 / 0.42) 0,
+      transparent calc(6 * var(--px)),
+      transparent calc(100% - 6 * var(--px)),
+      rgb(11 13 26 / 0.42) 100%
+    );
   box-shadow: none;
 }
 .fs-v8ui .fs-playfield-frame { z-index: 0; }
-/* hazard-tape pillars hugging the playfield (outside the rim) */
+/* Hazard-tape pillars with crisp bolted top/bottom endcaps (clean at 1280×800 too) */
 .fs-v8ui .fs-playfield-frame::before,
 .fs-v8ui .fs-playfield-frame::after {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
-  width: calc(8 * var(--bz));
+  top: calc(-5 * var(--px));
+  bottom: calc(-5 * var(--px));
+  width: calc(8 * var(--px));
   pointer-events: none;
-  background: var(--v8-hazard) 0 0 / calc(16 * var(--bz)) calc(16 * var(--bz)) repeat;
+  background: var(--v8-hazard) 0 0 / calc(16 * var(--px)) calc(16 * var(--px)) repeat;
+  border-top: calc(2 * var(--px)) solid var(--v8-brass-3);
+  border-bottom: calc(2 * var(--px)) solid var(--v8-brass-1);
   box-shadow:
-    0 0 0 var(--bz) var(--v8-outline),
-    inset var(--bz) 0 0 rgb(255 255 255 / 0.12),
-    inset calc(-1 * var(--bz)) 0 0 rgb(0 0 0 / 0.35);
+    0 0 0 var(--px) var(--v8-outline),
+    inset var(--px) 0 0 rgb(255 255 255 / 0.14),
+    inset calc(-1 * var(--px)) 0 0 rgb(0 0 0 / 0.35);
   z-index: -1;
 }
-.fs-v8ui .fs-playfield-frame::before { left: calc(-13 * var(--bz)); }
-.fs-v8ui .fs-playfield-frame::after { right: calc(-13 * var(--bz)); }
-/* thin lit inner rim: outline / warm lit brass line / outline / gunmetal frame / outline */
+.fs-v8ui .fs-playfield-frame::before { left: calc(-14 * var(--px)); }
+.fs-v8ui .fs-playfield-frame::after { right: calc(-14 * var(--px)); }
+/* Lit inner brass rim + gunmetal housing, all exact multiples of --px (zero 1px borders!) */
 .fs-v8ui .fs-playfield {
   background: #000;
   box-shadow:
-    0 0 0 1px var(--v8-outline),
-    0 0 0 calc(1px + var(--bz)) var(--v8-brass-4),
-    0 0 0 calc(1px + 2 * var(--bz)) var(--v8-brass-2),
-    0 0 0 calc(1px + 3 * var(--bz)) var(--v8-outline),
-    0 0 0 calc(1px + 4 * var(--bz)) var(--v8-gun-3),
-    0 0 0 calc(1px + 5 * var(--bz)) var(--v8-gun-1),
-    0 0 0 calc(2px + 5 * var(--bz)) var(--v8-outline);
+    0 0 0 var(--px) var(--v8-outline),
+    0 0 0 calc(2 * var(--px)) var(--v8-brass-4),
+    0 0 0 calc(3 * var(--px)) var(--v8-brass-2),
+    0 0 0 calc(4 * var(--px)) var(--v8-outline),
+    0 0 0 calc(5 * var(--px)) var(--v8-gun-3),
+    0 0 0 calc(6 * var(--px)) var(--v8-outline);
 }
 
-/* ── Primitives ───────────────────────────────────────────────────────────── */
+/* ── Primitives (100% --px grid) ──────────────────────────────────────────── */
 .fs-v8ui .fs-panel {
-  border: calc(5 * var(--hx)) solid transparent;
-  border-image: url('../../../assets/ui/panel-frame.png') 5 fill / calc(5 * var(--hx)) stretch;
+  border: calc(5 * var(--px)) solid transparent;
+  border-image: url('../../../assets/ui/panel-frame.png') 5 fill / calc(5 * var(--px)) stretch;
   background: none;
   box-shadow: none;
-  padding: 4px 6px 6px;
+  padding: calc(2 * var(--px)) calc(3 * var(--px)) calc(3 * var(--px));
   image-rendering: pixelated;
 }
-.fs-v8ui .fs-readout-label { color: var(--v8-brass-3); }
-.fs-v8ui .fs-wing .fs-readout-label {
-  font: 400 20px/1 var(--font-pixel);
+.fs-v8ui .fs-readout-label {
+  color: var(--v8-brass-4);
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
   letter-spacing: 0;
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-outline);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-readout-value {
+  font: 400 var(--f-md)/1 var(--font-pixel);
+  letter-spacing: 0;
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-wing .fs-readout-label {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
 }
 .fs-v8ui .fs-wing .fs-readout-value {
-  font: 400 20px/1 var(--font-pixel);
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-outline);
+  font: 400 var(--f-md)/1 var(--font-pixel);
 }
 .fs-v8ui .fs-wing .fs-readout { align-items: center; }
 
-/* Shaded two-tone pixel lettering (cream highlight row → light → brass shade) + dark drop edge. */
+/* Shaded two-tone pixel lettering (sunlit cream → bright gold → warm brass) + dark drop edge. */
 .fs-v8ui .fs-v8-shade,
 .fs-v8ui .fs-marquee-logo,
 .fs-v8ui .fs-readout.is-big .fs-readout-value,
@@ -193,116 +267,198 @@ html.fs-v8ui body,
   color: transparent;
   background-image: linear-gradient(
     180deg,
-    var(--sh-hi) 0 0.2em,
-    var(--sh-mid) 0.2em 0.5em,
-    var(--sh-lo) 0.5em 1em
+    var(--sh-hi) 0 0.25em,
+    var(--sh-mid) 0.25em 0.55em,
+    var(--sh-lo) 0.55em 1em
   );
   background-size: 100% 1em;
   background-repeat: repeat-y;
   -webkit-background-clip: text;
   background-clip: text;
   text-shadow: none;
-  filter: drop-shadow(var(--hx) var(--hx) 0 var(--v8-outline));
+  filter: drop-shadow(var(--px) var(--px) 0 var(--v8-outline));
+}
+/* Fix: inline SVG icons inside clipped-text titles must stay visible in bright brass! */
+.fs-v8ui .fs-icon {
+  width: calc(6 * var(--px));
+  height: calc(6 * var(--px));
+}
+.fs-v8ui .fs-modal-title .fs-icon {
+  color: var(--v8-brass-4);
+  width: calc(10 * var(--px));
+  height: calc(10 * var(--px));
 }
 
 .fs-v8ui .fs-btn {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  min-height: calc(15 * var(--px));
+  padding: calc(2 * var(--px)) calc(5 * var(--px));
+  gap: calc(3 * var(--px));
   color: var(--v8-cream);
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-outline);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
   background: linear-gradient(180deg, var(--v8-gun-2) 0 50%, var(--v8-gun-1) 50% 100%);
-  border: var(--hx) solid var(--v8-outline);
+  border: var(--px) solid var(--v8-outline);
   box-shadow:
-    inset var(--hx) var(--hx) 0 var(--v8-gun-4),
-    inset calc(-1 * var(--hx)) calc(-1 * var(--hx)) 0 var(--v8-gun-0),
-    var(--hx) var(--hx) 0 var(--v8-outline);
+    inset var(--px) var(--px) 0 var(--v8-gun-4),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--v8-gun-0),
+    var(--px) var(--px) 0 var(--v8-outline);
 }
 .fs-v8ui .fs-btn:hover { background: linear-gradient(180deg, var(--v8-gun-3) 0 50%, var(--v8-gun-2) 50% 100%); }
 .fs-v8ui .fs-btn:active {
-  box-shadow: inset var(--hx) var(--hx) 0 var(--v8-gun-0), 1px 1px 0 var(--v8-outline);
+  transform: translate(var(--px), var(--px));
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-gun-0), var(--px) var(--px) 0 var(--v8-outline);
 }
 .fs-v8ui .fs-btn[aria-disabled='true'] {
   color: var(--ink-2);
   background: var(--v8-gun-1);
-  box-shadow: inset var(--hx) var(--hx) 0 var(--v8-gun-2), var(--hx) var(--hx) 0 var(--v8-outline);
+  text-shadow: none;
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-gun-2), var(--px) var(--px) 0 var(--v8-outline);
 }
 .fs-v8ui .fs-btn-danger {
   color: var(--v8-cream-hi);
   background: linear-gradient(180deg, var(--v8-red-2) 0 50%, var(--v8-red-1) 50% 100%);
   box-shadow:
-    inset var(--hx) var(--hx) 0 var(--v8-red-4),
-    inset calc(-1 * var(--hx)) calc(-1 * var(--hx)) 0 #3a0a12,
-    var(--hx) var(--hx) 0 var(--v8-outline);
+    inset var(--px) var(--px) 0 var(--v8-red-4),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #3a0a12,
+    var(--px) var(--px) 0 var(--v8-outline);
 }
 .fs-v8ui .fs-btn-danger:hover { background: linear-gradient(180deg, var(--v8-red-3) 0 50%, var(--v8-red-2) 50% 100%); }
+/* Crisp dark ink on bright gold CTA — NO dark drop-shadow muddying dark ink! */
 .fs-v8ui .fs-root .fs-btn-cta,
 .fs-v8ui.fs-root .fs-btn-cta {
   color: var(--v8-brass-0);
-  text-shadow: 1px 1px 0 var(--v8-brass-4);
+  text-shadow: none;
   background: linear-gradient(180deg, #f2c42c 0 50%, var(--v8-brass-3) 50% 100%);
   box-shadow:
-    inset var(--hx) var(--hx) 0 #fff0a0,
-    inset calc(-1 * var(--hx)) calc(-1 * var(--hx)) 0 var(--v8-brass-1),
-    var(--hx) var(--hx) 0 var(--v8-outline);
+    inset var(--px) var(--px) 0 #fff0a0,
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--v8-brass-1),
+    var(--px) var(--px) 0 var(--v8-outline);
 }
 .fs-v8ui .fs-root .fs-btn-cta:hover { background: linear-gradient(180deg, #fff0a0 0 50%, #f2c42c 50% 100%); }
-.fs-v8ui .fs-btn-ghost { background: transparent; box-shadow: inset 0 0 0 var(--hx) var(--v8-gun-2); }
-.fs-v8ui .fs-bezel-btn { min-height: 30px; padding: 3px 8px; font: 400 20px/1 var(--font-pixel); letter-spacing: 0; }
-.fs-v8ui .fs-root kbd { font-family: var(--font-pixel); font-size: 10px; }
-.fs-v8ui .fs-bezel-btn kbd { font-size: 20px; padding: 0 2px; background: none; border: 0; box-shadow: none; color: inherit; }
+.fs-v8ui .fs-btn-ghost {
+  color: var(--v8-cream);
+  background: var(--v8-gun-1);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--v8-gun-3),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--v8-gun-0),
+    var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-btn-ghost:hover { background: var(--v8-gun-2); }
+
+/* Top-right bezel buttons (F11 / ESC): replace blurry SVGs with crisp 8×8 pixel icons */
+.fs-v8ui .fs-bezel-btn {
+  min-height: calc(14 * var(--px));
+  padding: calc(1 * var(--px)) calc(4 * var(--px));
+  font: 400 var(--f-md)/1 var(--font-pixel);
+  letter-spacing: 0;
+  gap: calc(3 * var(--px));
+}
+.fs-v8ui .fs-bezel-btn .fs-icon { display: none; }
+.fs-v8ui .fs-bezel-btn::before {
+  content: '';
+  display: inline-block;
+  width: calc(8 * var(--px));
+  height: calc(8 * var(--px));
+  flex: none;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+.fs-v8ui [data-testid='btn-fullscreen']::before { background-image: url('../../../assets/ui/glyph-fullscreen.png'); }
+.fs-v8ui [data-testid='btn-pause']::before { background-image: url('../../../assets/ui/glyph-pause.png'); }
+.fs-v8ui [data-testid='btn-pause'][data-paused='true']::before { background-image: url('../../../assets/ui/glyph-play.png'); }
+.fs-v8ui .fs-root kbd {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  padding: var(--px) calc(2 * var(--px));
+  border: var(--px) solid var(--v8-gun-3);
+  border-bottom-width: calc(2 * var(--px));
+}
+.fs-v8ui .fs-bezel-btn kbd { font: 400 var(--f-md)/1 var(--font-pixel); padding: 0; background: none; border: 0; box-shadow: none; color: inherit; }
 
 .fs-v8ui .fs-badge {
-  font-weight: 700;
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  letter-spacing: 0;
+  padding: calc(1 * var(--px)) calc(3 * var(--px));
   color: var(--tone);
-  border: 1px solid var(--v8-outline);
-  background: color-mix(in srgb, var(--tone) 18%, var(--v8-screen));
-  box-shadow: inset 1px 1px 0 color-mix(in srgb, var(--tone) 55%, transparent);
+  border: var(--px) solid var(--v8-outline);
+  background: color-mix(in srgb, var(--tone) 22%, var(--v8-gun-0));
+  box-shadow: inset var(--px) var(--px) 0 color-mix(in srgb, var(--tone) 45%, transparent);
 }
-.fs-v8ui .fs-badge.tone-off { color: var(--ink-2); background: var(--v8-gun-0); box-shadow: inset 1px 1px 0 var(--v8-gun-2); }
-.fs-v8ui .fs-badge.tone-p1 { color: var(--v8-cream-hi); background: var(--v8-red-2); box-shadow: inset 1px 1px 0 var(--v8-red-4); }
-.fs-v8ui .fs-badge.tone-p2 { color: var(--v8-brass-0); background: #e0821c; box-shadow: inset 1px 1px 0 #fff0a8; }
+.fs-v8ui .fs-badge.tone-off {
+  color: var(--v8-cream);
+  background: var(--v8-gun-1);
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-gun-2);
+}
+.fs-v8ui .fs-badge.tone-p1 {
+  color: var(--v8-cream-hi);
+  background: var(--v8-red-2);
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-red-4);
+}
+.fs-v8ui .fs-badge.tone-p2 {
+  color: var(--v8-brass-0);
+  background: #e0821c;
+  box-shadow: inset var(--px) var(--px) 0 #fff0a8;
+}
+.fs-v8ui .fs-badge.tone-amber {
+  color: #fff0a0;
+  background: #3a290c;
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-brass-3);
+}
+.fs-v8ui .fs-badge.tone-emerald {
+  color: #c8ffbe;
+  background: #14321c;
+  box-shadow: inset var(--px) var(--px) 0 #50c862;
+}
+.fs-v8ui .fs-badge.tone-cyan {
+  color: var(--v8-brass-4);
+  background: #2b2416;
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-brass-2);
+}
 
-/* Segmented gauges: bold segments in a recessed metal channel. */
+/* Segmented gauges: clearly visible recessed channel + chunky lit segments (zero 1px hairlines!) */
 .fs-v8ui .fs-gauge {
-  height: 12px;
-  background: var(--v8-screen);
-  border: var(--hx) solid var(--v8-outline);
+  height: calc(6 * var(--px));
+  background: var(--v8-track);
+  border: var(--px) solid var(--v8-outline);
   box-shadow:
-    inset var(--hx) var(--hx) 0 #000,
-    0 0 0 1px var(--v8-gun-3);
+    inset 0 var(--px) 0 #0d1018,
+    0 0 0 var(--px) var(--v8-gun-2);
 }
 .fs-v8ui .fs-gauge-fill {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--tone) 45%, #fff) 0 var(--hx),
-    var(--tone) var(--hx) calc(100% - var(--hx)),
-    color-mix(in srgb, var(--tone) 60%, #000) calc(100% - var(--hx)) 100%
+    color-mix(in srgb, var(--tone) 45%, #fff) 0 var(--px),
+    var(--tone) var(--px) calc(100% - var(--px)),
+    color-mix(in srgb, var(--tone) 55%, #000) calc(100% - var(--px)) 100%
   );
 }
 .fs-v8ui .fs-gauge::after {
   background: repeating-linear-gradient(
     90deg,
-    transparent 0 calc(100% / var(--segments) - var(--hx)),
-    var(--v8-outline) calc(100% / var(--segments) - var(--hx)) calc(100% / var(--segments))
+    transparent 0 calc(100% / var(--segments) - var(--px)),
+    var(--v8-outline) calc(100% / var(--segments) - var(--px)) calc(100% / var(--segments))
   );
 }
-.fs-v8ui .fs-gauge.is-thin { height: 10px; }
-.fs-v8ui .fs-gauge.is-mini { width: 40px; height: 10px; }
+.fs-v8ui .fs-gauge.is-thin { height: calc(5 * var(--px)); }
+.fs-v8ui .fs-gauge.is-mini { width: calc(20 * var(--px)); height: calc(5 * var(--px)); }
 .fs-v8ui .fs-gauge.tone-amber { --tone: #f2c42c; }
 
-/* Pips: chunky sprite-style lives / bombs, bold square LEDs otherwise. */
-.fs-v8ui .fs-pips { gap: 4px; }
+/* Pips: crisp sprite-pack icons (lives, bombs, 1UP extends) locked 1:1 to --px */
+.fs-v8ui .fs-pips { gap: calc(2 * var(--px)); }
 .fs-v8ui .fs-pips i {
-  width: 10px;
-  height: 10px;
-  background: var(--v8-gun-0);
-  box-shadow: 0 0 0 var(--hx) var(--v8-outline), inset 1px 1px 0 var(--v8-gun-2);
+  width: calc(6 * var(--px));
+  height: calc(6 * var(--px));
+  background: var(--v8-track);
+  box-shadow: 0 0 0 var(--px) var(--v8-outline), inset var(--px) var(--px) 0 var(--v8-gun-2);
 }
 .fs-v8ui .fs-pips i.on {
   background: var(--tone);
-  box-shadow: 0 0 0 var(--hx) var(--v8-outline), inset var(--hx) var(--hx) 0 color-mix(in srgb, var(--tone) 40%, #fff);
+  box-shadow: 0 0 0 var(--px) var(--v8-outline), inset var(--px) var(--px) 0 color-mix(in srgb, var(--tone) 45%, #fff);
 }
 .fs-v8ui .fs-pips.shape-ship i {
-  width: calc(15 * var(--hx));
-  height: calc(14 * var(--hx));
+  width: calc(15 * var(--px));
+  height: calc(14 * var(--px));
   clip-path: none;
   box-shadow: none;
   background: url('../../../assets/ui/life-off.png') 0 0 / 100% 100% no-repeat;
@@ -310,37 +466,47 @@ html.fs-v8ui body,
 }
 .fs-v8ui .fs-pips.shape-ship i.on { background-image: url('../../../assets/ui/life-p1.png'); }
 .fs-v8ui .fs-pips.shape-ship.tone-p2 i.on { background-image: url('../../../assets/ui/life-p2.png'); }
+/* Bombs: 15×16 sprite extracted directly from assets/sprites/s2-small/sheet.png */
 .fs-v8ui [data-testid^='hud-bombs-'].fs-pips i {
-  width: calc(9 * var(--hx));
-  height: calc(14 * var(--hx));
+  width: calc(15 * var(--px));
+  height: calc(16 * var(--px));
   box-shadow: none;
   background: url('../../../assets/ui/bomb-off.png') 0 0 / 100% 100% no-repeat;
   image-rendering: pixelated;
 }
 .fs-v8ui [data-testid^='hud-bombs-'].fs-pips i.on { background-image: url('../../../assets/ui/bomb.png'); }
+/* Extends: 16×15 1UP sprite extracted directly from assets/sprites/s2-small/sheet.png */
+.fs-v8ui [data-testid='hud-extends'].fs-pips i {
+  width: calc(16 * var(--px));
+  height: calc(15 * var(--px));
+  box-shadow: none;
+  background: url('../../../assets/ui/icon-1up-off.png') 0 0 / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.fs-v8ui [data-testid='hud-extends'].fs-pips i.on { background-image: url('../../../assets/ui/icon-1up.png'); }
 
-/* ── Combat wings: arcade score panels ────────────────────────────────────── */
+/* ── Combat wings: arcade score & pilot panels ────────────────────────────── */
 .fs-v8ui .fs-wing-cap {
   position: relative;
-  min-height: 44px;
-  padding: 4px 10px calc(4px + 4 * var(--hx));
+  min-height: calc(20 * var(--px));
+  padding: calc(2 * var(--px)) calc(4 * var(--px)) calc(5 * var(--px));
   background: linear-gradient(180deg, var(--v8-gun-2) 0 50%, var(--v8-gun-1) 50% 100%);
-  border: var(--hx) solid var(--v8-outline);
-  box-shadow: inset var(--hx) var(--hx) 0 var(--v8-gun-3), var(--hx) var(--hx) 0 var(--v8-outline);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-gun-3), var(--px) var(--px) 0 var(--v8-outline);
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-marquee-logo {
-  font: 800 20px/1 var(--font-pixel);
+  font: 800 var(--f-md)/1 var(--font-pixel);
   letter-spacing: 0;
   --sh-mid: #f2c42c;
   --sh-lo: #e0821c;
 }
 .fs-v8ui .fs-marquee-logo em {
-  margin-left: 0.3em;
-  --sh-hi: #ffd0b0;
+  margin-left: 0.25em;
+  --sh-hi: #ffd8c0;
   --sh-mid: var(--v8-red-4);
   --sh-lo: var(--v8-red-3);
-  background-image: linear-gradient(180deg, var(--sh-hi) 0 0.2em, var(--sh-mid) 0.2em 0.5em, var(--sh-lo) 0.5em 1em);
+  background-image: linear-gradient(180deg, var(--sh-hi) 0 0.25em, var(--sh-mid) 0.25em 0.55em, var(--sh-lo) 0.55em 1em);
   background-size: 100% 1em;
   -webkit-background-clip: text;
   background-clip: text;
@@ -352,226 +518,422 @@ html.fs-v8ui body,
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(3 * var(--hx));
-  background: var(--v8-hazard) 0 0 / calc(8 * var(--hx)) calc(8 * var(--hx)) repeat-x;
-  box-shadow: 0 calc(-1 * var(--hx)) 0 var(--v8-outline);
+  height: calc(3 * var(--px));
+  background: var(--v8-hazard) 0 0 / calc(8 * var(--px)) calc(8 * var(--px)) repeat-x;
+  box-shadow: 0 calc(-1 * var(--px)) 0 var(--v8-outline);
   image-rendering: pixelated;
   pointer-events: none;
 }
-.fs-v8ui .fs-wing-cap-mode { font: 400 20px/1 var(--font-pixel); letter-spacing: 0; color: var(--v8-brass-3); text-shadow: var(--hx) var(--hx) 0 var(--v8-outline); }
+.fs-v8ui .fs-wing-cap-mode {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--v8-brass-4);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-wing-cap-mode .fs-badge { padding: var(--px) calc(2 * var(--px)); }
 
-.fs-v8ui .fs-score-block { gap: 8px; }
-.fs-v8ui .fs-readout.is-big { gap: 4px; }
-.fs-v8ui .fs-readout.is-big .fs-readout-label { font-size: 20px; color: var(--v8-red-3); }
-.fs-v8ui .fs-readout.is-big { position: relative; isolation: isolate; }
-/* recessed score screen sits behind the value (the value's own background is clipped to its glyphs) */
+.fs-v8ui .fs-score-block { gap: calc(3 * var(--px)); }
+.fs-v8ui .fs-readout.is-big {
+  position: relative;
+  isolation: isolate;
+  gap: calc(2 * var(--px));
+}
+.fs-v8ui .fs-readout.is-big .fs-readout-label {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  color: var(--v8-brass-4);
+  text-align: center;
+}
+/* Recessed CRT score screen behind the big gold numerals */
 .fs-v8ui .fs-readout.is-big::before {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  top: 24px;
+  top: calc(10 * var(--px));
   z-index: -1;
   background: #0a0807;
-  border: var(--hx) solid var(--v8-outline);
-  box-shadow: inset var(--hx) var(--hx) 0 #000, 0 0 0 1px var(--v8-brass-2);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow:
+    inset var(--px) var(--px) 0 #000,
+    0 0 0 var(--px) var(--v8-brass-2);
 }
 .fs-v8ui .fs-readout.is-big .fs-readout-value {
-  padding: 10px 10px 8px;
-  font: 800 30px/1 var(--font-pixel);
+  padding: calc(4 * var(--px)) calc(4 * var(--px)) calc(3 * var(--px));
+  font: 800 var(--f-lg)/1 var(--font-pixel);
   letter-spacing: 0;
   text-align: right;
-  --sh-mid: #f2c42c;
+  --sh-hi: #fffaf0;
+  --sh-mid: #ffd84d;
   --sh-lo: #e0821c;
   background-origin: content-box;
   background-clip: text;
   -webkit-background-clip: text;
 }
-@media (min-width: 1240px) {
-  .fs-v8ui .fs-readout.is-big .fs-readout-value { font-size: 40px; }
+/* Medal chain icon from s2-small */
+.fs-v8ui .fs-score-block .fs-readout:has([data-testid='hud-chain']) .fs-readout-label {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(3 * var(--px));
+}
+.fs-v8ui .fs-score-block .fs-readout:has([data-testid='hud-chain']) .fs-readout-label::before {
+  content: '';
+  display: inline-block;
+  width: calc(15 * var(--px));
+  height: calc(16 * var(--px));
+  flex: none;
+  background: url('../../../assets/ui/icon-medal.png') 0 0 / 100% 100% no-repeat;
+  image-rendering: pixelated;
 }
 .fs-v8ui .fs-sector-name {
-  font: 400 20px/1.1 var(--font-pixel);
+  font: 400 var(--f-md)/1.1 var(--font-pixel);
   letter-spacing: 0;
-  color: var(--v8-cream);
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-outline);
+  color: var(--v8-cream-hi);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
 }
 .fs-v8ui .fs-cabinet .tone-amber { --tone: #f2c42c; }
 .fs-v8ui .fs-cabinet .fs-readout-value.tone-amber { color: #f2c42c; }
 .fs-v8ui .fs-cabinet .fs-readout-value.tone-cyan { color: var(--v8-brass-4); }
 .fs-v8ui .fs-cabinet .fs-readout-value.tone-emerald { color: #a8f494; }
 
-.fs-v8ui .fs-pilot { gap: 8px; border-top-width: calc(5 * var(--hx)); }
+/* Pilot panel */
+.fs-v8ui .fs-pilot {
+  gap: calc(3 * var(--px));
+  border-top-width: calc(5 * var(--px));
+}
 .fs-v8ui .fs-pilot-head {
-  margin: -4px -6px 0;
-  padding: 4px 6px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 35%, var(--v8-gun-1)) 0 50%, color-mix(in srgb, var(--accent) 22%, var(--v8-gun-0)) 50% 100%);
-  box-shadow: inset 0 calc(-1 * var(--hx)) 0 var(--v8-outline);
+  margin: calc(-2 * var(--px)) calc(-3 * var(--px)) 0;
+  padding: calc(2 * var(--px)) calc(3 * var(--px));
+  gap: calc(3 * var(--px));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 38%, var(--v8-gun-1)) 0 50%,
+    color-mix(in srgb, var(--accent) 22%, var(--v8-gun-0)) 50% 100%
+  );
+  box-shadow: inset 0 calc(-1 * var(--px)) 0 var(--v8-outline);
 }
 .fs-v8ui .fs-pilot-tag {
-  font: 800 20px/1 var(--font-pixel);
-  padding: 2px 4px;
+  font: 800 var(--f-md)/1 var(--font-pixel);
+  padding: var(--px) calc(2 * var(--px));
   color: var(--v8-cream-hi);
   background: var(--accent);
-  box-shadow: inset var(--hx) var(--hx) 0 color-mix(in srgb, var(--accent) 50%, #fff), var(--hx) var(--hx) 0 var(--v8-outline);
-  text-shadow: var(--hx) var(--hx) 0 color-mix(in srgb, var(--accent) 40%, #000);
+  box-shadow:
+    inset var(--px) var(--px) 0 color-mix(in srgb, var(--accent) 50%, #fff),
+    var(--px) var(--px) 0 var(--v8-outline);
+  text-shadow: var(--px) var(--px) 0 color-mix(in srgb, var(--accent) 40%, #000);
 }
 .fs-v8ui .fs-pilot.is-p2 .fs-pilot-tag { color: var(--v8-brass-0); text-shadow: none; }
 .fs-v8ui .fs-pilot-airframe {
-  font: 400 20px/1 var(--font-pixel);
+  font: 400 var(--f-md)/1 var(--font-pixel);
   letter-spacing: 0;
-  color: var(--v8-cream);
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-outline);
+  color: var(--v8-cream-hi);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
 }
-.fs-v8ui .fs-pilot-grid { gap: 8px 8px; }
-.fs-v8ui .fs-shield-cells { color: var(--v8-gun-2); font-size: 18px; }
-.fs-v8ui .fs-shield-cells .fs-cell.on { color: var(--v8-brass-4); filter: drop-shadow(1px 1px 0 var(--v8-outline)); }
-.fs-v8ui .fs-shield-cells .fs-icon { width: 18px; height: 18px; }
-.fs-v8ui .fs-frag { color: #f2c42c; font-family: var(--font-pixel); font-size: 20px; }
+.fs-v8ui .fs-pilot-grid { gap: calc(3 * var(--px)) calc(3 * var(--px)); }
+.fs-v8ui .fs-pilot-val { gap: calc(2 * var(--px)); }
+/* Crisp pixel-art Aegis shield cells (replace blurry vector SVG) */
+.fs-v8ui .fs-shield-cells { gap: calc(2 * var(--px)); }
+.fs-v8ui .fs-shield-cells .fs-icon { display: none; }
+.fs-v8ui .fs-shield-cells .fs-cell {
+  width: calc(12 * var(--px));
+  height: calc(12 * var(--px));
+  background: url('../../../assets/ui/shield-off.png') 0 0 / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-shield-cells .fs-cell.on {
+  background-image: url('../../../assets/ui/shield-on.png');
+  filter: none;
+}
+.fs-v8ui .fs-frag {
+  color: #f2c42c;
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  gap: calc(2 * var(--px));
+}
+.fs-v8ui .fs-cap { gap: calc(2 * var(--px)); }
+.fs-v8ui .fs-cap-head { align-items: center; }
 
+/* Weapon & refit block: scannable at a glance with sprite-pack icons (P, blueprint, salvage) */
 .fs-v8ui .fs-weapon {
-  gap: 6px;
-  padding: 6px 8px;
-  background: #0f0c0a;
-  border: var(--hx) solid var(--v8-outline);
-  border-left: calc(3 * var(--hx)) solid var(--hue, var(--v8-brass-3));
-  box-shadow: inset var(--hx) var(--hx) 0 #000, 0 0 0 1px var(--v8-gun-2);
+  gap: calc(3 * var(--px));
+  padding: calc(3 * var(--px)) calc(4 * var(--px));
+  background: #0d0b0a;
+  border: var(--px) solid var(--v8-outline);
+  border-left: calc(3 * var(--px)) solid var(--hue, var(--v8-brass-3));
+  box-shadow:
+    inset var(--px) var(--px) 0 #000,
+    0 0 0 var(--px) var(--v8-gun-2);
+}
+.fs-v8ui .fs-weapon-head {
+  align-items: center;
+  gap: calc(3 * var(--px));
 }
 .fs-v8ui .fs-weapon-name {
-  font: 800 20px/1.1 var(--font-pixel);
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
   letter-spacing: 0;
-  color: var(--hue, var(--v8-cream));
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-outline);
+  color: var(--hue, var(--v8-cream-hi));
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .fs-v8ui .fs-weapon-lv {
-  font: 800 20px/1 var(--font-pixel);
-  color: var(--v8-cream);
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-outline);
+  font: 800 var(--f-sm)/1 var(--font-compact);
+  padding: calc(1 * var(--px)) calc(3 * var(--px));
+  color: var(--v8-brass-0);
+  background: var(--v8-brass-4);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset var(--px) var(--px) 0 #fffaf0;
+  text-shadow: none;
   white-space: nowrap;
+  flex: none;
 }
-.fs-v8ui .fs-weapon-lv.is-max { color: var(--v8-brass-0); text-shadow: none; }
-.fs-v8ui .fs-power-tag { font: 400 20px/1 var(--font-pixel); color: var(--v8-cream); letter-spacing: 0; }
-.fs-v8ui .fs-power-tag.is-max { color: #f2c42c; }
-.fs-v8ui .fs-p-progress { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 100%; }
+.fs-v8ui .fs-weapon-lv.is-max {
+  color: var(--v8-brass-0);
+  background: #f2c42c;
+  text-shadow: none;
+}
 .fs-v8ui .fs-weapon-sub { white-space: normal; }
-/* weapon level P pips as bold brass segments */
-.fs-v8ui .fs-p-bar { height: 16px; }
+/* Power progress with real 16×16 `P` sprite from s2-small beside the bold segmented P-bar */
+.fs-v8ui .fs-p-progress {
+  display: grid;
+  grid-template-columns: calc(16 * var(--px)) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: calc(4 * var(--px));
+  row-gap: calc(2 * var(--px));
+  align-items: center;
+  width: 100%;
+}
+.fs-v8ui .fs-p-progress::before {
+  content: '';
+  grid-row: 1 / 3;
+  grid-column: 1;
+  width: calc(16 * var(--px));
+  height: calc(16 * var(--px));
+  background: url('../../../assets/ui/icon-power.png') 0 0 / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-power-tag {
+  grid-column: 2;
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  color: var(--v8-cream-hi);
+  letter-spacing: 0;
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-power-tag.is-max { color: #f2c42c; }
+.fs-v8ui .fs-p-bar {
+  grid-column: 2;
+  height: calc(7 * var(--px));
+}
 .fs-v8ui .fs-p-bar::after {
   background: repeating-linear-gradient(
     90deg,
-    transparent 0 calc(100% / var(--segments) - 2 * var(--hx)),
-    var(--v8-outline) calc(100% / var(--segments) - 2 * var(--hx)) calc(100% / var(--segments))
+    transparent 0 calc(100% / var(--segments) - 2 * var(--px)),
+    var(--v8-outline) calc(100% / var(--segments) - 2 * var(--px)) calc(100% / var(--segments))
   );
 }
-.fs-v8ui .fs-next-hint { font-family: var(--font-mono); color: var(--v8-brass-4); }
-.fs-v8ui .fs-hud-overhauls,
-.fs-v8ui .fs-hud-modules { gap: 4px; }
-.fs-v8ui .fs-pilot-stats { font-family: var(--font-pixel); font-size: 20px; color: var(--v8-brass-3); }
-.fs-v8ui .fs-dev { font-family: var(--font-mono); }
-.fs-v8ui .fs-beacon { background: #3a0a12; border: var(--hx) solid var(--v8-red-3); font: 400 20px/1 var(--font-pixel); }
-.fs-v8ui .fs-sitout { border-color: var(--v8-gun-3); color: var(--ink-1); }
-.fs-v8ui .fs-weapon.is-focused { box-shadow: inset 0 0 0 var(--hx) var(--v8-brass-4); }
-.fs-v8ui .fs-focus-pill { background: color-mix(in srgb, var(--v8-brass-4) 22%, var(--v8-screen)); box-shadow: none; }
-
-.fs-v8ui .fs-audio-caption { color: var(--v8-brass-0); background: #f2c42c; border: var(--hx) solid var(--v8-outline); }
-.fs-v8ui .fs-alert { color: #f2c42c; }
-
-/* ── In-playfield boss bar: metal frame, segmented armour bar, pixel-font name ── */
-.fs-v8ui .fs-boss-strip:not(.is-banner) {
-  gap: 4px;
-  padding: 5px 8px 7px;
-  background:
-    linear-gradient(180deg, rgb(37 44 57 / 0.94) 0 50%, rgb(24 29 40 / 0.94) 50% 100%);
-  border-bottom: 0;
-  box-shadow:
-    inset 0 var(--hx) 0 var(--v8-gun-3),
-    inset 0 calc(-1 * var(--hx)) 0 var(--v8-brass-2),
-    inset 0 calc(-2 * var(--hx)) 0 var(--v8-outline),
-    0 var(--hx) 0 rgb(11 13 26 / 0.8);
-}
-.fs-v8ui .fs-boss-name {
-  font: 400 20px/1 var(--font-pixel);
+.fs-v8ui .fs-next-hint {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
   letter-spacing: 0;
-  --sh-hi: #ffd0b0;
+  color: var(--v8-brass-4);
+}
+/* Overhauls & Modules rows paired with real sprite-pack icons (blueprint + salvage cog) */
+.fs-v8ui .fs-hud-overhauls,
+.fs-v8ui .fs-hud-modules {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(2 * var(--px));
+}
+.fs-v8ui .fs-hud-overhauls::before {
+  content: '';
+  display: inline-block;
+  width: calc(16 * var(--px));
+  height: calc(16 * var(--px));
+  flex: none;
+  background: url('../../../assets/ui/icon-overhaul.png') 0 0 / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-hud-modules::before {
+  content: '';
+  display: inline-block;
+  width: calc(13 * var(--px));
+  height: calc(13 * var(--px));
+  flex: none;
+  background: url('../../../assets/ui/icon-module.png') 0 0 / 100% 100% no-repeat;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-root .fs-overhaul-pill {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  padding: var(--px) calc(2 * var(--px));
+  letter-spacing: 0;
+}
+.fs-v8ui .fs-root .fs-overhaul-pill.is-capstone {
+  color: var(--v8-brass-0);
+  background: #f2c42c;
+  box-shadow: inset var(--px) var(--px) 0 #fff0a0;
+}
+.fs-v8ui .fs-pilot-stats {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  color: var(--v8-brass-4);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-dev { font: 400 var(--f-sm)/1.25 var(--font-compact); }
+.fs-v8ui .fs-beacon {
+  background: #3a0a12;
+  border: var(--px) solid var(--v8-red-3);
+  font: 400 var(--f-sm)/1 var(--font-compact);
+}
+.fs-v8ui .fs-sitout {
+  border: var(--px) dashed var(--v8-gun-3);
+  color: var(--v8-cream);
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+}
+.fs-v8ui .fs-weapon.is-focused { box-shadow: inset 0 0 0 var(--px) var(--v8-brass-4); }
+.fs-v8ui .fs-focus-pill { background: color-mix(in srgb, var(--v8-brass-4) 24%, var(--v8-screen)); box-shadow: none; }
+.fs-v8ui .fs-levelup {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  padding: var(--px) calc(3 * var(--px));
+  color: var(--v8-brass-0);
+  background: #f2c42c;
+  border: var(--px) solid var(--v8-outline);
+}
+.fs-v8ui .fs-audio-caption {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  padding: var(--px) calc(3 * var(--px));
+  color: var(--v8-brass-0);
+  background: #f2c42c;
+  border: var(--px) solid var(--v8-outline);
+}
+.fs-v8ui .fs-alert { font: 400 var(--f-sm)/1.1 var(--font-compact); color: #f2c42c; }
+.fs-v8ui .fs-mini { font-size: var(--f-sm); }
+
+/* Compact 2P spacing at 720p/800p so both wings always fit inside 720px with zero scroll */
+@media (max-height: 820px) {
+  .fs-v8ui .fs-cabinet.is-coop .fs-wing { gap: calc(2 * var(--px)); padding: calc(1 * var(--px)) calc(2 * var(--px)); }
+  .fs-v8ui .fs-cabinet.is-coop .fs-score-block { gap: calc(2 * var(--px)); }
+  .fs-v8ui .fs-cabinet.is-coop .fs-pilot { gap: calc(2 * var(--px)); }
+  .fs-v8ui .fs-cabinet.is-coop .fs-pilot-grid { gap: calc(2 * var(--px)) calc(3 * var(--px)); }
+  .fs-v8ui .fs-cabinet.is-coop .fs-weapon { gap: calc(2 * var(--px)); padding: calc(2 * var(--px)) calc(3 * var(--px)); }
+  .fs-v8ui .fs-cabinet.is-coop .fs-readout.is-big .fs-readout-value { padding: calc(2 * var(--px)) calc(3 * var(--px)); }
+}
+
+/* ── In-playfield boss bar: slim, transparent scrim, settles low-opacity over large bosses ── */
+.fs-v8ui .fs-boss-strip:not(.is-banner) {
+  gap: calc(2 * var(--px));
+  padding: calc(2 * var(--px)) calc(4 * var(--px)) calc(3 * var(--px));
+  overflow: visible;
+  background: linear-gradient(180deg, rgb(11 13 26 / 0.72) 0%, rgb(11 13 26 / 0.36) 70%, transparent 100%);
+  border-bottom: 0;
+  box-shadow: none;
+  transition: opacity 0.35s linear, background 0.35s linear;
+}
+.fs-v8ui .fs-boss-strip:not(.is-banner).is-settled {
+  background: linear-gradient(180deg, rgb(11 13 26 / 0.36) 0%, rgb(11 13 26 / 0.14) 65%, transparent 100%);
+}
+.fs-v8ui .fs-boss-row { gap: calc(3 * var(--px)); }
+.fs-v8ui .fs-boss-name {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  --sh-hi: #fff0d0;
   --sh-mid: var(--v8-red-4);
   --sh-lo: var(--v8-red-3);
+  filter:
+    drop-shadow(var(--px) 0 0 var(--v8-outline))
+    drop-shadow(calc(-1 * var(--px)) 0 0 var(--v8-outline))
+    drop-shadow(0 var(--px) 0 var(--v8-outline))
+    drop-shadow(0 calc(-1 * var(--px)) 0 var(--v8-outline));
 }
-.fs-v8ui .fs-boss-phase { font: 400 20px/1 var(--font-pixel); color: var(--v8-cream); text-shadow: var(--hx) var(--hx) 0 var(--v8-outline); }
+.fs-v8ui .fs-boss-phase {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  color: var(--v8-cream-hi);
+  text-shadow:
+    var(--px) var(--px) 0 var(--v8-outline),
+    calc(-1 * var(--px)) 0 0 var(--v8-outline),
+    0 calc(-1 * var(--px)) 0 var(--v8-outline);
+}
 .fs-v8ui .fs-boss-hp {
-  height: 16px;
-  background: #0a0807;
-  border: var(--hx) solid var(--v8-outline);
-  box-shadow:
-    0 0 0 1px var(--v8-gun-3),
-    0 0 0 calc(1px + var(--hx)) var(--v8-outline),
-    inset var(--hx) var(--hx) 0 #000;
+  height: calc(5 * var(--px));
+  min-width: calc(36 * var(--px));
+  background: rgb(11 13 26 / 0.85);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: 0 0 0 var(--px) rgb(103 114 132 / 0.65);
 }
 .fs-v8ui .fs-boss-hp.tone-crimson { --tone: var(--v8-red-3); }
 .fs-v8ui .fs-boss-hp.tone-amber { --tone: #f2c42c; }
 .fs-v8ui .fs-boss-hp::after {
   background: repeating-linear-gradient(
     90deg,
-    transparent 0 calc(100% / var(--segments) - var(--hx)),
-    var(--v8-outline) calc(100% / var(--segments) - var(--hx)) calc(100% / var(--segments))
+    transparent 0 calc(100% / var(--segments) - var(--px)),
+    var(--v8-outline) calc(100% / var(--segments) - var(--px)) calc(100% / var(--segments))
   );
 }
 .fs-v8ui .fs-boss-timer {
-  font: 400 20px/1 var(--font-pixel);
+  font: 400 var(--f-sm)/1 var(--font-compact);
   color: #f2c42c;
-  padding: 2px 4px;
-  background: #0a0807;
-  border: var(--hx) solid var(--v8-outline);
-  box-shadow: 0 0 0 1px var(--v8-gun-3);
+  padding: var(--px) calc(2 * var(--px));
+  background: rgb(11 13 26 / 0.82);
+  border: var(--px) solid var(--v8-outline);
 }
 .fs-v8ui .fs-boss-timer.is-urgent { color: var(--v8-red-3); }
-.fs-v8ui .fs-hardpoint { border-width: var(--hx); border-color: var(--v8-outline); }
-.fs-v8ui .fs-hardpoint.is-up { color: var(--v8-brass-0); background: #f2c42c; box-shadow: inset 1px 1px 0 #fff0a0; }
-.fs-v8ui .fs-hardpoint.is-dormant { background: var(--v8-gun-0); color: var(--ink-1); }
-.fs-v8ui .fs-hardpoint.is-down { background: var(--v8-gun-0); text-decoration-color: var(--v8-red-3); }
-.fs-v8ui .fs-hardpoint-ph { color: var(--v8-brass-4); background: rgb(242 212 130 / 0.14); }
-.fs-v8ui .fs-boss-strip .fs-badge { border-width: var(--hx); }
+.fs-v8ui .fs-hardpoints { gap: calc(2 * var(--px)); }
+.fs-v8ui .fs-hardpoint {
+  padding: var(--px) calc(2 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  border: var(--px) solid var(--v8-outline);
+}
+.fs-v8ui .fs-hardpoint.is-up { color: var(--v8-brass-0); background: #f2c42c; box-shadow: inset var(--px) var(--px) 0 #fff0a0; }
+.fs-v8ui .fs-hardpoint.is-dormant { background: rgb(17 21 30 / 0.85); color: var(--v8-cream); }
+.fs-v8ui .fs-hardpoint.is-down { background: rgb(17 21 30 / 0.7); color: var(--ink-2); text-decoration-color: var(--v8-red-3); }
+.fs-v8ui .fs-hardpoint-ph { font: 400 var(--f-sm)/1 var(--font-compact); color: var(--v8-brass-4); background: rgb(242 212 130 / 0.16); }
+.fs-v8ui .fs-boss-strip .fs-badge {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  padding: var(--px) calc(2 * var(--px));
+  border-width: var(--px);
+}
+/* Settled boss bar: name stays crisp, bar softens slightly, row 2 (hardpoints/armor) fades low so boss art shines through */
+.fs-v8ui .fs-boss-strip.is-settled .fs-boss-name { opacity: 0.94; }
+.fs-v8ui .fs-boss-strip.is-settled .fs-boss-hp,
+.fs-v8ui .fs-boss-strip.is-settled .fs-boss-timer,
+.fs-v8ui .fs-boss-strip.is-settled .fs-boss-phase { opacity: 0.78; }
+.fs-v8ui .fs-boss-strip.is-settled .fs-boss-row:nth-of-type(2) { opacity: 0.42; }
 
-/* Boss warning: hazard tape strip behind a stencil plate. */
-.fs-v8ui .fs-boss-warning {
-  background: var(--v8-hazard) 0 0 / calc(16 * var(--hx)) calc(16 * var(--hx)) repeat;
-  image-rendering: pixelated;
-  animation: fs-v8-tape 0.6s steps(8, end) infinite;
-  font: 800 20px/1 var(--font-pixel);
-  letter-spacing: 0.1em;
-}
-@keyframes fs-v8-tape {
-  from { background-position: 0 0; }
-  to { background-position: calc(16 * var(--hx)) 0; }
-}
-.fs-v8ui .fs-boss-warning-text {
-  padding: 4px 10px;
-  color: #fff0c0;
-  background: var(--v8-gun-0);
-  border: 0;
-  box-shadow:
-    inset 0 0 0 var(--hx) var(--v8-outline),
-    inset calc(2 * var(--hx)) calc(2 * var(--hx)) 0 calc(-1 * var(--hx)) var(--v8-gun-3),
-    var(--hx) var(--hx) 0 var(--v8-outline);
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-red-2);
-  animation: none;
-}
-.fs-v8ui .fs-boss-warning-sub { font: 400 10px/1 var(--font-pixel); font-size: 20px; color: #f2c42c; }
-
-/* Stage / caution / clear banners: the playfield canvas draws them as floating stencil text
-   (src/render/v8FloatBanner.ts), so the DOM copy (aria-live + data-testid kept) is visually hidden
-   instead of slicing the field with a second full-width bar. The audio caption chip stays visible. */
+/* Floating canvas banners own ALL playfield banners (stage / caution / warning / phase / clear).
+   Hide duplicate DOM banner chrome visually (sr-only keeps aria-live + data-testid intact) and
+   keep only the compact audio-caption chip cleanly tucked at top-right. */
 .fs-v8ui .fs-boss-strip.is-banner,
 .fs-v8ui .fs-boss-strip.is-banner.kind-miniboss_caution,
 .fs-v8ui .fs-boss-strip.is-banner.kind-sector_clear {
   justify-content: flex-end;
   min-height: 0;
-  padding: calc(3 * var(--bz)) calc(3 * var(--bz)) 0;
+  padding: calc(2 * var(--px)) calc(3 * var(--px)) 0;
   background: none;
   box-shadow: none;
   animation: none;
 }
-.fs-v8ui .fs-hud-banner-body {
+.fs-v8ui .fs-boss-warning,
+.fs-v8ui .fs-boss-phase-banner {
+  position: static;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  animation: none;
+}
+/* While boss bar is mounted, tuck [KLAXON] caption cleanly below the timer so the boss bar never shifts down */
+.fs-v8ui .fs-boss-strip:not(.is-banner) .fs-boss-warning,
+.fs-v8ui .fs-boss-strip:not(.is-banner) .fs-boss-phase-banner {
+  position: absolute;
+  inset: auto calc(4 * var(--px)) auto auto;
+  top: calc(18 * var(--px));
+  z-index: 2;
+}
+.fs-v8ui .fs-hud-banner-body,
+.fs-v8ui .fs-boss-warning-text,
+.fs-v8ui .fs-boss-phase-banner > strong,
+.fs-v8ui .fs-boss-phase-banner > span:not(.fs-audio-caption) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -579,42 +941,28 @@ html.fs-v8ui body,
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* boss phase shift: a slim brass-ruled plate inside the boss bar */
-@keyframes fs-v8-slide-in {
-  0% { transform: translateX(-60%); opacity: 0; }
-  60% { transform: translateX(4%); opacity: 1; }
-  100% { transform: translateX(0); opacity: 1; }
-}
-.fs-v8ui .fs-boss-phase-banner {
-  background: rgb(17 21 30 / 0.94);
-  border-bottom: var(--hx) solid var(--v8-brass-3);
-  font: 800 20px/1 var(--font-pixel);
-  letter-spacing: 0.06em;
-  color: #f2c42c;
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-outline);
-  animation: fs-v8-slide-in 0.32s steps(6, end) both;
-}
-.fs-v8ui .fs-boss-phase-banner span { font: 400 20px/1 var(--font-pixel); color: var(--v8-cream); }
 
-
-/* ── Overlays: riveted metal plates + stencil headings ────────────────────── */
+/* ── Overlays: riveted metal plates + pixel stencil headings (zero 1px borders, zero non-pixel fonts) ── */
 .fs-v8ui .fs-modal {
-  background: repeating-conic-gradient(rgb(11 13 26 / 0.92) 0 25%, rgb(17 21 30 / 0.7) 0 50%) 0 0 / 2px 2px;
+  padding: calc(4 * var(--px));
+  background: repeating-conic-gradient(rgb(11 13 26 / 0.9) 0 25%, rgb(17 21 30 / 0.72) 0 50%) 0 0 / calc(2 * var(--px)) calc(2 * var(--px));
 }
 .fs-v8ui .fs-modal-card {
-  border: calc(7 * var(--hx)) solid transparent;
-  border-image: url('../../../assets/ui/plate-frame.png') 7 fill / calc(7 * var(--hx)) stretch;
+  border: calc(7 * var(--px)) solid transparent;
+  border-image: url('../../../assets/ui/plate-frame.png') 7 fill / calc(7 * var(--px)) stretch;
   background: none;
-  box-shadow: calc(2 * var(--hx)) calc(2 * var(--hx)) 0 rgb(11 13 26 / 0.85);
+  box-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 rgb(11 13 26 / 0.85);
+  padding: calc(4 * var(--px)) calc(6 * var(--px)) calc(6 * var(--px));
+  gap: calc(4 * var(--px));
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-modal-title {
-  font: 800 30px/1 var(--font-pixel);
-  letter-spacing: 0.06em;
+  font: 800 var(--f-lg)/1 var(--font-pixel);
+  letter-spacing: 0.04em;
+  gap: calc(4 * var(--px));
   position: relative;
 }
-/* the hazard underline is a pseudo-element on the head (a title background would be clipped to its glyphs) */
-.fs-v8ui .fs-modal-head { position: relative; padding-bottom: calc(5 * var(--hx)); }
+.fs-v8ui .fs-modal-head { position: relative; gap: calc(2 * var(--px)); padding-bottom: calc(5 * var(--px)); }
 .fs-v8ui .fs-modal-head::after,
 .fs-v8ui .fs-rb-head::after {
   content: '';
@@ -622,158 +970,630 @@ html.fs-v8ui body,
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(4 * var(--hx));
-  background: var(--v8-hazard) 0 0 / calc(8 * var(--hx)) calc(8 * var(--hx)) repeat-x;
-  box-shadow: 0 0 0 1px var(--v8-outline);
+  height: calc(4 * var(--px));
+  background: var(--v8-hazard) 0 0 / calc(8 * var(--px)) calc(8 * var(--px)) repeat-x;
+  box-shadow: 0 0 0 var(--px) var(--v8-outline);
   image-rendering: pixelated;
   pointer-events: none;
 }
-.fs-v8ui .fs-modal-head:has(.fs-modal-title) .fs-modal-title { padding-bottom: 0; }
 .fs-v8ui .fs-kicker {
-  font: 400 20px/1 var(--font-pixel);
+  font: 400 var(--f-sm)/1 var(--font-compact);
   letter-spacing: 0;
-  color: var(--v8-red-3);
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-outline);
+  color: var(--v8-red-4);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
 }
-.fs-v8ui .fs-modal-note { color: var(--ink-1); }
+.fs-v8ui .fs-modal-note,
+.fs-v8ui .fs-abort-note {
+  font: 400 var(--f-sm)/1.3 var(--font-compact);
+  color: var(--v8-cream);
+}
 .fs-v8ui .fs-section-head {
-  font-family: var(--font-pixel);
-  font-size: 20px;
+  font: 400 var(--f-md)/1 var(--font-pixel);
   letter-spacing: 0;
-  color: var(--v8-brass-3);
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-outline);
+  color: var(--v8-brass-4);
+  border-bottom: var(--px) solid var(--v8-gun-2);
+  padding-bottom: calc(2 * var(--px));
+  margin-bottom: calc(3 * var(--px));
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+
+/* Pause / Options / Controls sizing across 720p, 1080p, 1440p */
+.fs-v8ui .fs-pause {
+  width: min(calc(548 * var(--px)), 95vw);
+  max-width: min(calc(548 * var(--px)), 95vw);
+  padding: calc(3 * var(--px)) calc(6 * var(--px)) calc(4 * var(--px));
+  gap: calc(3 * var(--px));
+}
+.fs-v8ui .fs-pause.is-coop {
+  width: min(calc(612 * var(--px)), 96vw);
+  max-width: min(calc(612 * var(--px)), 96vw);
+  padding: calc(2 * var(--px)) calc(5 * var(--px)) calc(3 * var(--px));
+  gap: calc(2 * var(--px));
+}
+.fs-v8ui .fs-pause-cols {
+  grid-template-columns: minmax(calc(180 * var(--px)), 0.84fr) minmax(0, 1.16fr);
+  gap: calc(5 * var(--px));
+}
+.fs-v8ui .fs-pause.is-coop .fs-pause-cols {
+  grid-template-columns: calc(184 * var(--px)) minmax(0, 1fr);
+  gap: calc(5 * var(--px));
+}
+.fs-v8ui .fs-pause-left,
+.fs-v8ui .fs-pause-right { gap: calc(3 * var(--px)); }
+.fs-v8ui .fs-pause.is-coop .fs-pause-left,
+.fs-v8ui .fs-pause.is-coop .fs-pause-right { gap: calc(2 * var(--px)); }
+.fs-v8ui .fs-pause .fs-menu { gap: calc(2 * var(--px)); }
+.fs-v8ui .fs-pause .fs-menu .fs-btn {
+  min-height: calc(12 * var(--px));
+  padding: calc(1 * var(--px)) calc(4 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+}
+.fs-v8ui .fs-pause.is-coop .fs-menu .fs-btn { min-height: calc(10 * var(--px)); }
+.fs-v8ui .fs-pause .fs-modal-head { padding-bottom: calc(4 * var(--px)); }
+.fs-v8ui .fs-pause .fs-modal-title { font-size: var(--f-md); }
+.fs-v8ui .fs-pause.is-coop .fs-setting-row { min-height: calc(9 * var(--px)); padding: 0 calc(2 * var(--px)) 0 calc(3 * var(--px)); }
+.fs-v8ui .fs-pause.is-coop .fs-step { width: calc(8 * var(--px)); height: calc(8 * var(--px)); }
+.fs-v8ui .fs-pause.is-coop .fs-settings-group[data-group-head]:not(:first-child) { margin-top: var(--px); }
+.fs-v8ui .fs-pause.is-coop .fs-controls-note { margin-top: var(--px); line-height: 1.15; }
+.fs-v8ui .fs-run-summary .fs-tiles { grid-template-columns: 0.9fr 1.65fr 1.1fr 1.25fr 1.1fr; gap: calc(2 * var(--px)); }
+.fs-v8ui .fs-run-summary .fs-tile.is-wide { grid-column: auto; }
+.fs-v8ui .fs-pause-controls .fs-controls.is-compact { gap: var(--px) calc(4 * var(--px)); }
+.fs-v8ui .fs-pause-controls .fs-controls.is-compact .fs-controls-row {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: calc(2 * var(--px));
 }
 
 .fs-v8ui .fs-tile {
-  background: #0f0c0a;
-  border: var(--hx) solid var(--v8-outline);
-  box-shadow: inset var(--hx) var(--hx) 0 #000, 0 0 0 1px var(--v8-gun-2);
+  background: #0d0b0a;
+  padding: calc(3 * var(--px)) calc(4 * var(--px));
+  gap: calc(2 * var(--px));
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset var(--px) var(--px) 0 #000, 0 0 0 var(--px) var(--v8-gun-2);
 }
 .fs-v8ui .fs-tile > b {
-  font: 400 20px/1.1 var(--font-pixel);
-  text-shadow: var(--hx) var(--hx) 0 var(--v8-outline);
+  font: 400 var(--f-md)/1.1 var(--font-pixel);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
 }
-.fs-v8ui .fs-tile > b:has(.fs-badge) { font-family: var(--font-mono); font-size: var(--t-label); }
-.fs-v8ui .fs-run-pilot { background: #0f0c0a; box-shadow: inset 0 0 0 1px var(--v8-gun-2); }
-.fs-v8ui .fs-run-weapon { font: 800 20px/1 var(--font-pixel); text-shadow: var(--hx) var(--hx) 0 var(--v8-outline); }
-.fs-v8ui .fs-pause-controls,
-.fs-v8ui .fs-title-mode {
-  background: rgb(15 12 10 / 0.7);
-  box-shadow: inset 0 0 0 var(--hx) var(--v8-gun-2);
+.fs-v8ui .fs-tile > b:has(.fs-badge) { font: 400 var(--f-sm)/1.1 var(--font-compact); }
+.fs-v8ui .fs-tile > small { font: 400 var(--f-sm)/1.15 var(--font-compact); color: var(--ink-1); }
+.fs-v8ui .fs-run-pilot {
+  background: #0d0b0a;
+  padding: calc(3 * var(--px)) calc(4 * var(--px));
+  gap: calc(2 * var(--px));
+  border-left: calc(2 * var(--px)) solid var(--p1-c);
+  box-shadow: inset 0 0 0 var(--px) var(--v8-gun-2);
 }
-.fs-v8ui .fs-setting-row[data-focused='true'] { box-shadow: inset calc(2 * var(--hx)) 0 0 var(--v8-brass-4), inset 0 0 0 1px var(--v8-gun-3); }
-.fs-v8ui .fs-setting-meter i { background: var(--v8-gun-0); }
-.fs-v8ui .fs-setting-meter i.on { background: #f2c42c; box-shadow: inset 1px 1px 0 #fff0a0, inset 0 0 0 1px #000; }
-.fs-v8ui .fs-statbar-track i { background: var(--v8-gun-0); }
-.fs-v8ui .fs-build-chips li.is-overhaul,
-.fs-v8ui .fs-build-chips li.is-module { box-shadow: inset 1px 1px 0 rgb(255 255 255 / 0.08); }
+.fs-v8ui .fs-run-pilot.is-p2 { border-left-color: var(--p2-c); }
+.fs-v8ui .fs-run-weapon {
+  font: 800 var(--f-md)/1 var(--font-pixel);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-build-chips { gap: calc(2 * var(--px)); }
+.fs-v8ui .fs-build-chips li {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  padding: var(--px) calc(2 * var(--px));
+  border: var(--px) solid var(--v8-gun-2);
+  background: var(--v8-gun-0);
+  color: var(--v8-cream);
+}
+.fs-v8ui .fs-build-chips li.is-empty { opacity: 0.72; color: var(--ink-1); }
+.fs-v8ui .fs-build-chips li.is-overhaul {
+  color: var(--v8-brass-4);
+  border-color: var(--v8-brass-2);
+  background: #231a0c;
+}
+.fs-v8ui .fs-build-chips li.is-module {
+  color: #c8ffbe;
+  border-color: var(--v8-gun-3);
+  background: #141c24;
+}
+.fs-v8ui .fs-pause-controls {
+  padding: calc(3 * var(--px)) calc(4 * var(--px));
+  background: #0d0b0a;
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset 0 0 0 var(--px) var(--v8-gun-2);
+}
+.fs-v8ui .fs-controls-row {
+  font: 400 var(--f-sm)/1.2 var(--font-compact);
+  padding: var(--px) 0;
+  border-bottom: var(--px) solid rgb(65 74 90 / 0.55);
+}
+.fs-v8ui .fs-controls-note { font: 400 var(--f-sm)/1.3 var(--font-compact); color: var(--ink-1); }
 
-/* Debrief / game over */
+/* Settings panel: zero truncated labels, legible OFF values, crisp --px controls */
+.fs-v8ui .fs-settings-panel,
+.fs-v8ui .fs-settings-group { gap: var(--px); }
+.fs-v8ui .fs-settings-head {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--v8-brass-4);
+  border-bottom: var(--px) solid var(--v8-gun-2);
+}
+.fs-v8ui .fs-setting-row {
+  min-height: calc(12 * var(--px));
+  padding: var(--px) calc(2 * var(--px)) var(--px) calc(3 * var(--px));
+  gap: calc(3 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  background: var(--v8-gun-0);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset 0 0 0 var(--px) var(--v8-gun-2);
+}
+.fs-v8ui .fs-setting-row:hover { background: var(--v8-gun-1); }
+.fs-v8ui .fs-setting-row[data-focused='true'] {
+  background: var(--v8-gun-1);
+  box-shadow: inset calc(2 * var(--px)) 0 0 var(--v8-brass-4), inset 0 0 0 var(--px) var(--v8-gun-3);
+}
+.fs-v8ui .fs-setting-label { color: var(--v8-cream-hi); gap: calc(2 * var(--px)); }
+.fs-v8ui .fs-setting-control { gap: calc(2 * var(--px)); }
+.fs-v8ui .fs-step {
+  width: calc(9 * var(--px));
+  height: calc(9 * var(--px));
+  border: var(--px) solid var(--v8-gun-2);
+  background: var(--v8-screen);
+  color: var(--v8-cream);
+}
+.fs-v8ui .fs-setting-meter {
+  grid-template-columns: repeat(10, calc(3 * var(--px)));
+  gap: var(--px);
+  height: calc(6 * var(--px));
+}
+.fs-v8ui .fs-setting-meter i { background: var(--v8-track); box-shadow: inset 0 0 0 var(--px) var(--v8-outline); }
+.fs-v8ui .fs-setting-meter i.on { background: #f2c42c; box-shadow: inset var(--px) var(--px) 0 #fff0a0; }
+.fs-v8ui .fs-setting-value {
+  min-width: calc(44 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+}
+.fs-v8ui .fs-setting-value.is-on { color: #a8f494; }
+.fs-v8ui .fs-setting-value.is-off { color: var(--ink-1); }
+.fs-v8ui .fs-setting-num { font: 400 var(--f-sm)/1 var(--font-compact); color: var(--v8-cream); }
+.fs-v8ui .fs-setting-why { font: 400 var(--f-sm)/1 var(--font-compact); color: var(--v8-brass-3); }
+
+/* Prompt bar + keycap glyphs */
+.fs-v8ui .fs-prompt-bar {
+  min-height: calc(12 * var(--px));
+  gap: calc(2 * var(--px)) calc(6 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--ink-1);
+}
+.fs-v8ui .fs-root .fs-glyph {
+  min-width: calc(8 * var(--px));
+  height: calc(9 * var(--px));
+  padding: 0 var(--px);
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  color: var(--v8-cream-hi);
+  background: var(--v8-gun-0);
+  border: var(--px) solid var(--v8-gun-3);
+  border-bottom-width: calc(2 * var(--px));
+}
+.fs-v8ui .fs-pause .fs-controls.is-compact .fs-glyph { height: calc(8 * var(--px)); min-width: calc(8 * var(--px)); }
+
+.fs-v8ui .fs-modal-card.is-wide { width: min(calc(490 * var(--px)), 95vw); }
+.fs-v8ui .fs-modal-card.is-narrow-plus { width: min(calc(290 * var(--px)), 95vw); }
+.fs-v8ui .fs-modal-card.is-narrow { width: min(calc(240 * var(--px)), 95vw); }
+
+/* ── Debrief / Game Over ──────────────────────────────────────────────────── */
+.fs-v8ui .fs-debrief { gap: calc(4 * var(--px)); }
 .fs-v8ui .fs-debrief-head {
   background:
-    var(--v8-hazard) left / calc(8 * var(--hx)) calc(8 * var(--hx)) repeat-y,
+    var(--v8-hazard) left / calc(8 * var(--px)) calc(8 * var(--px)) repeat-y,
     linear-gradient(180deg, var(--v8-gun-2) 0 50%, var(--v8-gun-1) 50% 100%);
-  background-size: calc(8 * var(--hx)) calc(8 * var(--hx)), 100% 100%;
+  background-size: calc(8 * var(--px)) calc(8 * var(--px)), 100% 100%;
   background-repeat: repeat-y, no-repeat;
-  padding-left: calc(8 * var(--hx) + 14px);
-  border: var(--hx) solid var(--v8-outline);
-  box-shadow: inset 0 var(--hx) 0 var(--v8-gun-3), inset calc(-1 * var(--hx)) calc(-1 * var(--hx)) 0 var(--v8-gun-0);
+  padding: calc(4 * var(--px)) calc(6 * var(--px)) calc(4 * var(--px)) calc(12 * var(--px));
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset 0 var(--px) 0 var(--v8-gun-3), inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--v8-gun-0);
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-debrief-banner {
-  font: 800 40px/1 var(--font-pixel);
+  font: 800 var(--f-lg)/1 var(--font-pixel);
   letter-spacing: 0.04em;
 }
-@media (min-height: 1000px) and (min-width: 1500px) {
-  .fs-v8ui .fs-debrief-banner { font-size: 60px; }
-}
-.fs-v8ui .fs-debrief-head.tone-crimson .fs-debrief-banner { --sh-hi: #ffd0b0; --sh-mid: var(--v8-red-4); --sh-lo: var(--v8-red-3); }
-.fs-v8ui .fs-debrief-head.tone-emerald .fs-debrief-banner { --sh-hi: #e8ffd8; --sh-mid: #a8f494; --sh-lo: #50c862; }
-.fs-v8ui .fs-debrief-sub { color: var(--v8-cream); }
+.fs-v8ui .fs-debrief-head.tone-crimson .fs-debrief-banner { --sh-hi: #ffd8c0; --sh-mid: var(--v8-red-4); --sh-lo: var(--v8-red-3); }
+.fs-v8ui .fs-debrief-head.tone-emerald .fs-debrief-banner { --sh-hi: #ecffe0; --sh-mid: #a8f494; --sh-lo: #50c862; }
+.fs-v8ui .fs-debrief-sub { font: 400 var(--f-sm)/1.1 var(--font-compact); letter-spacing: 0; color: var(--v8-cream-hi); }
 .fs-v8ui .fs-debrief-build,
 .fs-v8ui .fs-payout {
-  background: #0f0c0a;
-  border: var(--hx) solid var(--v8-outline);
-  box-shadow: inset 0 0 0 1px var(--v8-gun-2);
+  background: #0d0b0a;
+  padding: calc(4 * var(--px)) calc(5 * var(--px));
+  gap: calc(2 * var(--px));
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset 0 0 0 var(--px) var(--v8-gun-2);
 }
-.fs-v8ui .fs-hash code { color: #a8f494; background: #0a0807; }
+.fs-v8ui .fs-ledger-row { font: 400 var(--f-sm)/1.2 var(--font-compact); }
+.fs-v8ui .fs-ledger-row > span { color: var(--ink-1); }
+.fs-v8ui .fs-ledger-row > b { font: 400 var(--f-md)/1 var(--font-pixel); color: var(--v8-cream-hi); }
+.fs-v8ui .fs-debrief-highscores { font: 400 var(--f-sm)/1.3 var(--font-compact); color: var(--ink-1); }
+.fs-v8ui .fs-debrief-highscores li small { font-size: var(--f-sm); }
+.fs-v8ui .fs-debrief-highscores li em { color: var(--v8-brass-4); }
+.fs-v8ui .fs-debrief-highscores li.is-current { color: var(--v8-brass-0); background: #f2c42c; }
+.fs-v8ui .fs-debrief-highscores li.is-current b,
+.fs-v8ui .fs-debrief-highscores li.is-current em { color: var(--v8-brass-0); }
+.fs-v8ui .fs-disclosure { border-top: var(--px) solid var(--v8-gun-2); }
+.fs-v8ui .fs-disclosure > summary { font: 400 var(--f-sm)/1.2 var(--font-compact); letter-spacing: 0; color: var(--ink-1); }
+.fs-v8ui .fs-hash { font: 400 var(--f-sm)/1.2 var(--font-compact); }
+.fs-v8ui .fs-hash code { color: #a8f494; background: #0a0807; border: var(--px) solid var(--v8-outline); }
 
-/* Refit Bay: re-skin only. Every height/padding/border width of the geometry contract stays as is. */
+/* ── Refit Bay: 100% pixel-font & warm arcade palette; `--rb-*` height contract untouched! ── */
 .fs-v8ui .fs-rb-backdrop {
+  --rb-px: 2px;
   --rb-steel-0: #11151e;
   --rb-steel-1: #181d28;
   --rb-steel-2: #252c39;
-  --rb-steel-3: #414a5a;
+  --rb-steel-3: #364052;
   --rb-rule: #414a5a;
-  --rb-rule-hi: #946d2e;
+  --rb-rule-hi: #c99c46;
   --rb-ink-0: #f2e8cc;
-  --rb-ink-1: #bfb296;
-  --rb-ink-2: #827660;
+  --rb-ink-1: #d4c8ab;
+  --rb-ink-2: #a89c82;
   --rb-lock: #f2c42c;
   --rb-p1: #e2483a;
   --rb-p2: #e0821c;
   --rb-gain: #a8f494;
   --rb-loss: #ff8a5a;
-  background: repeating-conic-gradient(rgb(11 13 26 / 0.92) 0 25%, rgb(17 21 30 / 0.7) 0 50%) 0 0 / 2px 2px;
+  background: repeating-conic-gradient(rgb(11 13 26 / 0.9) 0 25%, rgb(17 21 30 / 0.72) 0 50%) 0 0 / calc(2 * var(--px)) calc(2 * var(--px));
 }
 .fs-v8ui .fs-rb {
+  font-family: var(--font-compact);
   background:
-    var(--v8-rivet) 5px 5px / 8px 8px no-repeat,
-    var(--v8-rivet) calc(100% - 5px) 5px / 8px 8px no-repeat,
-    var(--v8-rivet) 5px calc(100% - 5px) / 8px 8px no-repeat,
-    var(--v8-rivet) calc(100% - 5px) calc(100% - 5px) / 8px 8px no-repeat,
+    var(--v8-rivet) 6px 6px / 8px 8px no-repeat,
+    var(--v8-rivet) calc(100% - 6px) 6px / 8px 8px no-repeat,
+    var(--v8-rivet) 6px calc(100% - 6px) / 8px 8px no-repeat,
+    var(--v8-rivet) calc(100% - 6px) calc(100% - 6px) / 8px 8px no-repeat,
     linear-gradient(180deg, #2b3242, #1b212d);
-  border-color: var(--v8-outline);
+  border: 2px solid var(--v8-outline);
   box-shadow:
     inset 0 0 0 2px var(--v8-gun-3),
-    inset 3px 3px 0 2px var(--v8-gun-4),
+    inset 2px 2px 0 2px var(--v8-gun-4),
     inset 0 0 0 4px var(--v8-outline),
-    0 0 0 1px var(--v8-outline),
     4px 4px 0 rgb(11 13 26 / 0.85);
   image-rendering: pixelated;
 }
+/* Scale fixed-height Refit Bay cleanly onto the exact 1080p (3px) and 1440p (4px) pixel grids */
+@media (min-height: 1000px) and (min-width: 1680px) {
+  .fs-v8ui .fs-rb { transform: scale(1.5); transform-origin: center; }
+}
+@media (min-height: 1360px) and (min-width: 2200px) {
+  .fs-v8ui .fs-rb { transform: scale(2); transform-origin: center; }
+}
 .fs-v8ui .fs-rb-head { position: relative; border-bottom-color: transparent; }
-.fs-v8ui .fs-rb-head::after { height: 6px; bottom: -1px; }
+.fs-v8ui .fs-rb-head::after { height: 6px; bottom: 0; background-size: 16px 16px; box-shadow: 0 0 0 2px var(--v8-outline); }
 .fs-v8ui .fs-rb-title {
   font: 800 20px/1 var(--font-pixel);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
+  filter: drop-shadow(2px 2px 0 var(--v8-outline));
 }
-.fs-v8ui .fs-rb-step-chip { background: var(--v8-gun-0); }
-.fs-v8ui .fs-rb-step.is-active .fs-rb-step-chip { color: var(--v8-brass-0); background: #f2c42c; border-color: var(--v8-outline); box-shadow: inset 1px 1px 0 #fff0a0; }
+.fs-v8ui .fs-rb-step-arrow { font: 400 16px/1 var(--font-compact); color: var(--v8-brass-3); }
+.fs-v8ui .fs-rb-step-chip {
+  font: 400 16px/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--rb-ink-1);
+  background: var(--v8-gun-0);
+  border: 2px solid var(--v8-gun-2);
+}
+.fs-v8ui .fs-rb-step.is-active .fs-rb-step-chip {
+  color: var(--v8-brass-0);
+  background: #f2c42c;
+  border-color: var(--v8-outline);
+  box-shadow: inset 2px 2px 0 #fff0a0;
+}
+.fs-v8ui .fs-rb-step.is-done .fs-rb-step-chip {
+  color: #a8f494;
+  border-color: #50c862;
+}
 .fs-v8ui .fs-rb-pane { background-color: rgb(15 12 10 / 0.55); }
-
-/* ── Flight Deck (title): panels only, hero art untouched ─────────────────── */
-.fs-v8ui .fs-frame {
-  background: linear-gradient(180deg, rgb(37 44 57 / 0.94), rgb(24 29 40 / 0.96));
-  box-shadow:
-    inset 0 0 0 var(--hx) var(--v8-gun-3),
-    inset calc(2 * var(--hx)) calc(2 * var(--hx)) 0 var(--hx) var(--v8-gun-4),
-    inset 0 0 0 calc(3 * var(--hx)) var(--v8-outline),
-    6px 6px 0 rgb(11 13 26 / 0.7);
+.fs-v8ui .fs-rb-pane-head {
+  background: linear-gradient(180deg, var(--v8-gun-2) 0 50%, var(--v8-gun-1) 50% 100%);
+  border-left-width: 4px;
+  box-shadow: inset 0 -2px 0 var(--v8-outline);
 }
-.fs-v8ui .fs-frame-corner {
-  width: calc(4 * var(--hx));
-  height: calc(4 * var(--hx));
-  border: 0;
-  background: var(--v8-rivet) 0 0 / 100% 100% no-repeat;
+.fs-v8ui .fs-rb-tag { font: 400 16px/1 var(--font-compact); }
+.fs-v8ui .fs-rb-plane { font: 400 16px/1 var(--font-compact); color: var(--v8-cream-hi); }
+.fs-v8ui .fs-rb-progress,
+.fs-v8ui .fs-rb-bays { font: 400 16px/1 var(--font-compact); color: var(--v8-brass-4); }
+.fs-v8ui .fs-rb-card {
+  border: 2px solid var(--v8-gun-2);
+  background: #161b26;
+  box-shadow: inset 0 0 0 2px var(--v8-outline), 2px 2px 0 var(--v8-outline);
+}
+.fs-v8ui .fs-rb-card:hover { border-color: var(--v8-brass-3); background: #202736; }
+.fs-v8ui .fs-rb-card.is-capstone {
+  border-color: #f2c42c;
+  box-shadow: inset 0 0 0 2px var(--v8-outline), inset 0 0 0 4px rgb(242 196 44 / 0.35), 2px 2px 0 var(--v8-outline);
+}
+/* Warm arcade category & family badges (zero cold purple/neon cyan!) */
+.fs-v8ui .fs-rb-badge {
+  font: 400 16px/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--v8-brass-0);
+  background: var(--v8-brass-4);
+}
+.fs-v8ui .fs-rb-badge.is-family { background: #e09048; color: var(--v8-brass-0); }
+.fs-v8ui .fs-rb-badge.is-capstone { background: #f2c42c; color: var(--v8-brass-0); }
+.fs-v8ui .fs-rb-badge.cat-aegis { background: #8cb8d8; color: #11151e; }
+.fs-v8ui .fs-rb-badge.cat-thrusters { background: #f2d482; color: #1e150a; }
+.fs-v8ui .fs-rb-badge.cat-ordnance { background: #ff8a5a; color: #1e150a; }
+.fs-v8ui .fs-rb-badge.cat-cap_graze { background: #a8f494; color: #11151e; }
+.fs-v8ui .fs-rb-badge.cat-utility { background: #d4c8ab; color: #11151e; }
+.fs-v8ui .fs-rb-pips i { width: 10px; height: 10px; background: var(--v8-track); box-shadow: inset 0 0 0 2px var(--v8-outline); }
+.fs-v8ui .fs-rb-pips i.is-on { background: #f2c42c; }
+.fs-v8ui .fs-rb-rank { font: 400 16px/1 var(--font-compact); color: var(--rb-ink-1); }
+.fs-v8ui .fs-rb-prim { font: 400 16px/1 var(--font-compact); color: var(--v8-brass-4); }
+.fs-v8ui .fs-rb-card-title { font: 400 16px/16px var(--font-compact); letter-spacing: 0; color: var(--v8-cream-hi); }
+.fs-v8ui .fs-rb-card-sub { font: 400 16px/16px var(--font-compact); color: var(--v8-brass-4); }
+.fs-v8ui .fs-rb-card-sum { font: 400 16px/16px var(--font-compact); color: var(--rb-ink-1); }
+.fs-v8ui .fs-rb-reroll,
+.fs-v8ui .fs-rb-swap-btn {
+  font: 400 16px/1 var(--font-compact);
+  letter-spacing: 0;
+  border: 2px solid var(--v8-outline);
+  background: linear-gradient(180deg, var(--v8-gun-2) 0 50%, var(--v8-gun-1) 50% 100%);
+  box-shadow: inset 2px 2px 0 var(--v8-gun-3), 2px 2px 0 var(--v8-outline);
+}
+.fs-v8ui .fs-rb-banner { font: 800 20px/1 var(--font-pixel); }
+.fs-v8ui .fs-rb-benched-badge,
+.fs-v8ui .fs-rb-benched-why,
+.fs-v8ui .fs-rb-swap-label,
+.fs-v8ui .fs-rb-swap-name,
+.fs-v8ui .fs-rb-swap-hint,
+.fs-v8ui .fs-rb-bay-num,
+.fs-v8ui .fs-rb-bay-name,
+.fs-v8ui .fs-rb-bay-loss,
+.fs-v8ui .fs-rb-swap-warn,
+.fs-v8ui .fs-rb-hint {
+  font-family: var(--font-compact);
+  font-size: 16px;
+  letter-spacing: 0;
+}
+.fs-v8ui .fs-rb-stats .fs-statbar-label,
+.fs-v8ui .fs-rb-stats .fs-statbar-value { font: 400 16px/1 var(--font-compact); }
+.fs-v8ui .fs-statbar-track { height: 8px; }
+.fs-v8ui .fs-statbar-track i { background: var(--v8-track); box-shadow: inset 0 0 0 2px var(--v8-outline); }
+
+/* ── Flight Deck (title / plane select): warm arcade cabinet, 100% pixel font, crisp active pills ── */
+.fs-v8ui .fs-shell { padding: calc(3 * var(--px)) 0; }
+.fs-v8ui .fs-frame,
+.fs-v8ui .fs-frame.fs-fd-frame {
+  width: min(100% - calc(12 * var(--px)), calc(624 * var(--px)));
+  height: min(100svh - calc(6 * var(--px)), calc(366 * var(--px)));
+  gap: calc(4 * var(--px));
+  padding: calc(5 * var(--px)) calc(7 * var(--px)) calc(4 * var(--px));
+  border: calc(7 * var(--px)) solid transparent;
+  border-image: url('../../../assets/ui/plate-frame.png') 7 fill / calc(7 * var(--px)) stretch;
+  background: none;
+  box-shadow: calc(3 * var(--px)) calc(3 * var(--px)) 0 rgb(11 13 26 / 0.85);
   image-rendering: pixelated;
 }
-.fs-v8ui .fs-frame-corner.is-tl { top: 10px; left: 10px; }
-.fs-v8ui .fs-frame-corner.is-tr { top: 10px; right: 10px; }
-.fs-v8ui .fs-frame-corner.is-bl { bottom: 10px; left: 10px; }
-.fs-v8ui .fs-frame-corner.is-br { bottom: 10px; right: 10px; }
+/* plate-frame already draws exact --px corner rivets; hide duplicate corner spans */
+.fs-v8ui .fs-frame-corner { display: none; }
 
-/* Reduced flash: no tape scroll / slide animation. */
+.fs-v8ui .fs-fd-frame .fs-marquee-title {
+  font: 800 var(--f-lg)/1 var(--font-pixel);
+  letter-spacing: 0.04em;
+  gap: 0.25em;
+  filter: drop-shadow(calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline));
+}
+.fs-v8ui .fs-marquee-title span:first-child {
+  color: transparent;
+  background-image: linear-gradient(180deg, #fffaf0 0 0.25em, #ffd84d 0.25em 0.55em, #e0821c 0.55em 1em);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.fs-v8ui .fs-marquee-title span + span {
+  color: transparent;
+  background-image: linear-gradient(180deg, #ffd8c0 0 0.25em, var(--v8-red-4) 0.25em 0.55em, var(--v8-red-3) 0.55em 1em);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.fs-v8ui .fs-marquee-kicker {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--v8-brass-4);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-fd-badgecount {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  padding: calc(2 * var(--px)) calc(4 * var(--px));
+  color: #fff0a0;
+  background: #2b1f0a;
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-brass-3);
+}
+.fs-v8ui .fs-fd-notice {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  border: var(--px) solid var(--v8-brass-3);
+  background: #23190a;
+}
+
+/* Mode / campaign / submode strip */
+.fs-v8ui .fs-title-mode,
+.fs-v8ui .fs-fd-strip,
+.fs-v8ui .fs-fd-launch {
+  padding: calc(2 * var(--px)) calc(4 * var(--px));
+  gap: calc(2 * var(--px));
+  background: #0d0b0a;
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset 0 0 0 var(--px) var(--v8-gun-2);
+}
+.fs-v8ui .fs-fd-row { min-height: calc(12 * var(--px)); gap: calc(2 * var(--px)) calc(4 * var(--px)); }
+.fs-v8ui .fs-campaign-strip,
+.fs-v8ui .fs-sortie-sub { padding-top: calc(2 * var(--px)); border-top: var(--px) solid var(--v8-gun-2); }
+.fs-v8ui .fs-mode-toggle { padding: var(--px); }
+.fs-v8ui .fs-seg {
+  padding: var(--px) calc(4 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  color: var(--ink-1);
+  background: var(--v8-gun-0);
+  border: var(--px) solid var(--v8-outline);
+  text-shadow: none;
+}
+.fs-v8ui .fs-seg.on { color: var(--v8-cream-hi); background: var(--v8-red-2); text-shadow: var(--px) var(--px) 0 var(--v8-outline); }
+.fs-v8ui .fs-seg.is-p2.on { color: var(--v8-brass-0); background: #e0821c; text-shadow: none; }
+
+/* FIX: Active Flight Deck sortie/campaign/threat pills — crisp dark ink on bright gold, ZERO dark shadow smudge! */
+.fs-v8ui .fs-root .fs-sortie-pill,
+.fs-v8ui .fs-root .fs-sub-pill,
+.fs-v8ui .fs-root .fs-campaign-pill {
+  min-height: calc(12 * var(--px));
+  padding: var(--px) calc(4 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--v8-cream);
+  background: var(--v8-gun-1);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-gun-3), var(--px) var(--px) 0 var(--v8-outline);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-root .fs-sortie-pill:hover,
+.fs-v8ui .fs-root .fs-sub-pill:hover { background: var(--v8-gun-2); }
+.fs-v8ui .fs-root .fs-sortie-pill.is-active,
+.fs-v8ui .fs-root .fs-sub-pill.is-active,
+.fs-v8ui .fs-root .fs-campaign-pill.is-classic.is-active {
+  color: var(--v8-brass-0);
+  background: #f2c42c;
+  text-shadow: none;
+  box-shadow:
+    inset var(--px) var(--px) 0 #fff0a0,
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--v8-brass-2),
+    var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-root .fs-sub-pill.is-hot.is-active {
+  color: var(--v8-cream-hi);
+  background: var(--v8-red-2);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-root .fs-fd-arcade.is-active {
+  color: var(--v8-brass-0);
+  background: #e09048;
+  text-shadow: none;
+}
+.fs-v8ui .fs-root .fs-sortie-pill.is-locked,
+.fs-v8ui .fs-root .fs-sub-pill.is-locked {
+  color: var(--ink-2);
+  background: var(--v8-gun-0);
+  text-shadow: none;
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-gun-1);
+}
+.fs-v8ui .fs-sortie-sub-info,
+.fs-v8ui .fs-fd-hint {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--ink-1);
+}
+
+/* Flight Deck plane cards: riveted warm gunmetal + pixel typography */
+.fs-v8ui .fs-fd-deck { gap: calc(3 * var(--px)); }
+.fs-v8ui .fs-wcard,
+.fs-v8ui .fs-plane-card {
+  gap: calc(2 * var(--px));
+  padding: calc(3 * var(--px)) calc(3 * var(--px)) calc(4 * var(--px));
+  background: linear-gradient(180deg, #252c39 0, #161b26 75%);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow:
+    inset 0 0 0 var(--px) var(--v8-gun-2),
+    inset 0 calc(2 * var(--px)) 0 var(--hue, var(--v8-brass-3)),
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-wcard.is-active {
+  box-shadow:
+    inset 0 0 0 var(--px) var(--hue, #f2c42c),
+    inset 0 calc(2 * var(--px)) 0 var(--hue, #f2c42c),
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline);
+  translate: 0 calc(-1 * var(--px));
+}
+.fs-v8ui .fs-plane-card .fs-wcard-idx {
+  min-width: calc(12 * var(--px));
+  height: calc(12 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  border: var(--px) solid var(--v8-gun-2);
+  background: #0d0b0a;
+}
+.fs-v8ui .fs-plane-card .fs-wcard-name {
+  font: 400 var(--f-md)/1 var(--font-pixel);
+  letter-spacing: 0;
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-plane-card .fs-wcard-full {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--ink-1);
+}
+.fs-v8ui .fs-plane-visual { margin-top: calc(4 * var(--px)); }
+.fs-v8ui .fs-plane-schematic,
+.fs-v8ui .fs-plane-preview .fs-spp-view > canvas {
+  background: #0d0b0a;
+  box-shadow: 0 0 0 var(--px) var(--v8-outline), 0 0 0 calc(2 * var(--px)) var(--v8-gun-2);
+}
+.fs-v8ui .fs-spp-reach,
+.fs-v8ui .fs-spp-lv,
+.fs-v8ui .fs-spp-cue {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  padding: var(--px) calc(2 * var(--px));
+  background: rgb(11 13 26 / 0.9);
+  border: var(--px) solid var(--hue, var(--v8-brass-3));
+}
+/* 2×2 stat grid: label + value side-by-side so HITBOX / SPEED / SHIELD / BOMBS never ellipsize */
+.fs-v8ui .fs-plane-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--px);
+}
+.fs-v8ui .fs-plane-stats > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--px);
+  padding: var(--px) calc(2 * var(--px));
+  background: #0d0b0a;
+  border: var(--px) solid var(--v8-gun-2);
+}
+.fs-v8ui .fs-plane-stats dt {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  color: var(--v8-brass-3);
+}
+.fs-v8ui .fs-plane-stats dd {
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  color: var(--v8-cream-hi);
+}
+.fs-v8ui .fs-plane-stats dd.is-none { color: var(--v8-red-4); }
+.fs-v8ui .fs-root .fs-plane-rule { font: 400 var(--f-sm)/1.1 var(--font-compact); }
+.fs-v8ui .fs-plane-threat { font: 400 var(--f-sm)/1 var(--font-compact); color: var(--ink-1); }
+.fs-v8ui .fs-plane-threat-cell {
+  width: calc(5 * var(--px));
+  height: calc(5 * var(--px));
+  background: var(--v8-track);
+  border: var(--px) solid var(--v8-gun-2);
+}
+.fs-v8ui .fs-plane-threat-cell.is-lit { background: #f2c42c; border-color: var(--v8-outline); }
+.fs-v8ui .fs-plane-card .fs-wcard-launch {
+  min-height: calc(13 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+}
+.fs-v8ui .fs-plane-cursor {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  border-width: var(--px);
+}
+.fs-v8ui .fs-fd-ready-pill {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  border-width: var(--px);
+}
+.fs-v8ui .fs-root .fs-fd-go {
+  min-height: calc(14 * var(--px));
+  padding: calc(2 * var(--px)) calc(6 * var(--px));
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+}
+
+/* Reduced flash / reduced motion */
 .fs-v8ui [data-reduced-flash='on'] .fs-boss-warning,
 .fs-v8ui [data-reduced-flash='on'] .fs-boss-phase-banner { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .fs-v8ui .fs-boss-warning,
-  .fs-v8ui .fs-boss-phase-banner { animation: none; }
-}
-
-/* 1440p+ cabinets: HUD wings at 3 CSS px per art px (zoom keeps every pixel-font size an integer multiple). */
-@media (min-height: 1400px) and (min-width: 2200px) {
-  .fs-v8ui .fs-cabinet { grid-template-columns: minmax(196px, 450px) minmax(0, 1fr) minmax(196px, 450px); }
-  .fs-v8ui .fs-wing,
-  .fs-v8ui .fs-boss-strip { zoom: 1.5; }
+  .fs-v8ui .fs-boss-phase-banner,
+  .fs-v8ui .fs-boss-strip { animation: none; transition: none; }
 }

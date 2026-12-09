@@ -46,7 +46,11 @@ export function drawV8FloatBanner(view: ActiveBannerView, g: Graphics, pool: Flo
   const midX = Math.round(PLAYFIELD_W * 0.5 * S);
   const slide = Math.round((view.slideX ?? 0) * S);
   const kSlide = Math.round((view.kickerSlideX ?? 0) * S);
-  const mid = Math.round(((view.yTop + view.yBottom) * 0.5) * S);
+  // a6: keep floating banners safely clear of the top in-playfield boss bar
+  const rawMid = Math.round(((view.yTop + view.yBottom) * 0.5) * S);
+  const minMid = view.kind === 'boss_phase' ? 62 * S : view.kind === 'miniboss' ? 56 * S : 0;
+  const mid = Math.max(rawMid, minMid);
+  // end a6
 
   const head = view.headline && view.blinkVisible ? pool.next(tex(view.headline, view.headlineColor, view.headlineScale)) : null;
   const headH = head ? head.height : 9 * S;
