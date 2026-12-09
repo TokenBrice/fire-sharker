@@ -1384,11 +1384,21 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
           if (world.timeline.segmentIndex === 6 && !checkedSeg6FirstFrame) {
             ribbon.update({ scrollPx });
             const visibleRgba = ribbon.readVisibleTerraceRgba(scrollPx);
-            let nonTransparent = 0;
-            for (let i = 3; i < visibleRgba.length; i += 4) {
-              if (visibleRgba[i]! > 0) nonTransparent++;
+            const expR = (s6Theme.palette.baseMid >>> 16) & 0xff;
+            const expG = (s6Theme.palette.baseMid >>> 8) & 0xff;
+            const expB = s6Theme.palette.baseMid & 0xff;
+            let nonNeutralPx = 0;
+            for (let i = 0; i < visibleRgba.length; i += 4) {
+              if (
+                visibleRgba[i] !== expR ||
+                visibleRgba[i + 1] !== expG ||
+                visibleRgba[i + 2] !== expB ||
+                visibleRgba[i + 3] !== 255
+              ) {
+                nonNeutralPx++;
+              }
             }
-            expect(nonTransparent, `S6 (${run.style}) first Seg 6 frame opaque L0c pixels`).toBe(0);
+            expect(nonNeutralPx, `S6 (${run.style}) first Seg 6 frame non-neutral L0c pixels`).toBe(0);
 
             const stamps: TerrainStamp[] = [];
             field.queryCanopiesInWorldYRange(scrollPx - 36, scrollPx + PLAYFIELD_H + 36, stamps);
