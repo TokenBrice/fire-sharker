@@ -242,7 +242,9 @@ function measure2pLv6Coverage(p1Weapon: WeaponId, p2Weapon: WeaponId, p1Mask = 0
  * Lancer 21,153 / 26,714, Wasp 20,719 / 20,784, Fire Shark 19,928 / 21,207, Bulwark+Fire Shark 23,599 / 24,195).
  * Re-pinned at v0.8 §8 R1 and R2 (spawn lead-in, shifted early-tick spawns and split hit radii change live S1 targets
  * inside the 110-tick window; every build remains >16.5 pp under the 50.0% / 48,600 px ceiling), and at Wave 12
- * (2026-12-09: softened Core S1 seg0 opening HP 0.6x + inward lanes changes enemy survival inside ticks 0..109).
+ * (2026-12-09: softened Core S1 seg0 opening HP 0.6x + inward lanes changes enemy survival inside ticks 0..109), and at
+ * the v0.9 b1 re-freeze (e1 tighter Lv 4–6 Shrike fan: 15,171 / 17,955 -> 13,726 / 16,823; e2 Fire Shark wide flames:
+ * 21,704 / 23,759 -> 19,826 / 23,049 and Bulwark+Fire Shark 18,327 / 19,877 -> 17,313 / 19,610).
  */
 const COVERAGE_ROWS: readonly (readonly [
   label: string,
@@ -251,12 +253,12 @@ const COVERAGE_ROWS: readonly (readonly [
   baseMaxPx: number,
   rowMaxPx: number,
 ])[] = [
-  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 15_171, 17_955],
+  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 16_823],
   ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 15_992],
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_332, 27_239],
   ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 9_467],
-  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 21_704, 23_759],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 18_327, 19_877],
+  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 19_826, 23_049],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 17_313, 19_610],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();

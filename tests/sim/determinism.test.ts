@@ -352,7 +352,7 @@ describe('v0.7 Sector 1 timing gate', () => {
     }
   });
 
-  it('low-hold human parity bot (y >= 280 px) survives and stays within +-30% stage kill-rate & +-35% boss-fight parity across all 3 full-screen ranged weapons (Spread/Beam/Flamer), while wpn_flame enforces its Lv 1 170 px hard range cap', { timeout: 180_000 }, () => {
+  it('low-hold human parity bot (y >= 280 px) survives and stays within +-30% stage kill-rate parity across Spread/Beam/Flamer, Beam stays the fastest low-hold boss killer, while wpn_flame enforces its Lv 1 170 px hard range cap', { timeout: 180_000 }, () => {
     const FULL_SCREEN_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_beam', 'wpn_flamer'];
     for (const seed of TIMING_GATE_SEEDS) {
       const stageKillRates: number[] = [];
@@ -399,21 +399,24 @@ describe('v0.7 Sector 1 timing gate', () => {
         expect(delta, `lowHold stage kill-rate parity ${FULL_SCREEN_TRINITY[i]} seed ${seed}`).toBeLessThanOrEqual(0.30);
       }
       // v0.6 Precision Dodge + Flattened Spread design:
-      //  - Straight-ahead long-range weapons (Beam & Flamer twin static cores) stay within <= 35% boss-fight parity
-      //    at y >= 280 px (v0.7 re-baseline without Hades / Retrofit stacking: worst seed 1 = 31.9%).
       //  - Flattened unfocussed Spread rewards Toaplan point-blanking (tested in `baseline` <= +-20% parity), so bottom-camping
       //    at y >= 280 px still clears Colossus cleanly with 0 timeouts (<= 3_600t / 60s) without out-sniping Emerald Beam!
+      //  - v0.9 b1 re-scope (was: Beam vs Flamer boss parity <= 35%, "twin static cores"). The v0.9 e2 wide-flame Fire
+      //    Shark moves ~45% of its damage into 170–190 px sweeping flanks that cannot reach Colossus from y >= 280 px, so it
+      //    is no longer a straight-ahead long-range weapon (measured Flamer 2_771 / 2_782 / 2_891 t vs Beam 1_936 / 1_427 /
+      //    1_425 t = 35–68% apart). It is now gated like Spread: it still clears inside 3_300 t (55 s) and never
+      //    out-snipes Beam from the bottom line.
       const spreadBoss = bossFightTicks[0]!;
       const beamBoss = bossFightTicks[1]!;
       const flamerBoss = bossFightTicks[2]!;
-      const straightAvg = (beamBoss + flamerBoss) / 2;
       console.log(
         `[determinism] lowHold seed=${seed} stageKillRates=${stageKillRates.map((r) => r.toFixed(4)).join('/')} bossFightTicks spread=${spreadBoss} beam=${beamBoss} flamer=${flamerBoss}`,
       );
+      expect(flamerBoss, `lowHold wide-flame Fire Shark clears Colossus inside 3_300 t seed ${seed}`).toBeLessThanOrEqual(3_300);
       expect(
-        Math.abs(beamBoss - flamerBoss) / straightAvg,
-        `lowHold straight-ahead boss parity Beam (${beamBoss}) vs Flamer (${flamerBoss}) seed ${seed}`,
-      ).toBeLessThanOrEqual(0.35);
+        flamerBoss,
+        `lowHold wide-flame Fire Shark does not out-snipe Beam from y >= 280 px seed ${seed} (${flamerBoss} vs ${beamBoss})`,
+      ).toBeGreaterThanOrEqual(beamBoss);
       expect(
         spreadBoss,
         `lowHold flattened Spread does not out-snipe Beam from y >= 280 px seed ${seed} (${spreadBoss} vs ${beamBoss})`,
