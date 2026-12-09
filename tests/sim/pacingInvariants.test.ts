@@ -288,61 +288,82 @@ describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
 });
 
 describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches (S1–S6)', () => {
-  it('mastered Lv 6 Beam & Spread suffer 0 stretches >= 180t with 0 visible enemies and < 11% pre-boss dead air across S1–S6', { timeout: 60_000 }, () => {
+  // v0.8 R2.1 (SIM_R2_AUDIT P1-1): gate the worst case across 8 fixed seeds per (weapon, sector) cell
+  // so elastic variant rolls cannot hide dead-air regressions behind a single seed. Bounds stay unchanged.
+  const PACING_SEED_OFFSETS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+
+  it('mastered Lv 6 Beam & Spread suffer 0 stretches >= 180t with 0 visible enemies and < 11% pre-boss dead air across S1–S6 (8 seeds/cell)', { timeout: 180_000 }, () => {
     for (const weaponId of ['wpn_beam', 'wpn_spread'] as const) {
       for (const sector of SECTORS) {
-        const world = createCampaignWorld({
-          style: 'mastered',
-          seed: 20260410 + sector.index,
-          startSectorId: sector.id,
-          maxSectorIndex: sector.index,
-          p1WeaponId: weaponId,
-          startWeaponLevel: 6,
-        });
+        let worstStreak = 0;
+        let worstStreakSeed = 0;
+        let worstDeadAir = 0;
+        let worstDeadAirSeed = 0;
 
-        let preBossTicks = 0;
-        let emptyTicks = 0;
-        let currentEmptyStreak = 0;
-        let maxEmptyStreak = 0;
+        for (const offset of PACING_SEED_OFFSETS) {
+          const seed = 20260410 + sector.index + 100 * offset;
+          const world = createCampaignWorld({
+            style: 'mastered',
+            seed,
+            startSectorId: sector.id,
+            maxSectorIndex: sector.index,
+            p1WeaponId: weaponId,
+            startWeaponLevel: 6,
+          });
 
-        for (let t = 0; t < 12_000; t++) {
-          if (world.phase === 'RefitOffer' && world.refitOffer.active) {
-            // S1–S6 single-sector sorties never open a bay before the boss; guard anyway.
-            if (pickRefitOfferForBot(world, CONTENT_REGISTRY).length === 0) break;
-            continue;
-          }
-          if (world.phase !== 'Playing' || world.timeline.isBossSegment || world.boss.active) break;
+          let preBossTicks = 0;
+          let emptyTicks = 0;
+          let currentEmptyStreak = 0;
+          let maxEmptyStreak = 0;
 
-          const mask = campaignBotInput('mastered', world, 0, 0);
-          stepWorld(world, mask, 0, CONTENT_REGISTRY, { maxSectorIndex: sector.index });
+          for (let t = 0; t < 12_000; t++) {
+            if (world.phase === 'RefitOffer' && world.refitOffer.active) {
+              // S1–S6 single-sector sorties never open a bay before the boss; guard anyway.
+              if (pickRefitOfferForBot(world, CONTENT_REGISTRY).length === 0) break;
+              continue;
+            }
+            if (world.phase !== 'Playing' || world.timeline.isBossSegment || world.boss.active) break;
 
-          if (world.timeline.isBossSegment || world.boss.active) break;
-          preBossTicks += 1;
+            const mask = campaignBotInput('mastered', world, 0, 0);
+            stepWorld(world, mask, 0, CONTENT_REGISTRY, { maxSectorIndex: sector.index });
 
-          let anyVisible = false;
-          for (const e of world.pools.enemies) {
-            if (e.active && e.hpSub > 0 && e.x >= -2_048 && e.x <= PLAYFIELD_W_FX + 2_048 && e.y >= -4_096 && e.y <= PLAYFIELD_H_FX) {
-              anyVisible = true;
-              break;
+            if (world.timeline.isBossSegment || world.boss.active) break;
+            preBossTicks += 1;
+
+            let anyVisible = false;
+            for (const e of world.pools.enemies) {
+              if (e.active && e.hpSub > 0 && e.x >= -2_048 && e.x <= PLAYFIELD_W_FX + 2_048 && e.y >= -4_096 && e.y <= PLAYFIELD_H_FX) {
+                anyVisible = true;
+                break;
+              }
+            }
+            if (anyVisible) {
+              currentEmptyStreak = 0;
+            } else {
+              emptyTicks += 1;
+              currentEmptyStreak += 1;
+              if (currentEmptyStreak > maxEmptyStreak) maxEmptyStreak = currentEmptyStreak;
             }
           }
-          if (anyVisible) {
-            currentEmptyStreak = 0;
-          } else {
-            emptyTicks += 1;
-            currentEmptyStreak += 1;
-            if (currentEmptyStreak > maxEmptyStreak) maxEmptyStreak = currentEmptyStreak;
+
+          const deadAirRatio = emptyTicks / Math.max(1, preBossTicks);
+          if (maxEmptyStreak > worstStreak) {
+            worstStreak = maxEmptyStreak;
+            worstStreakSeed = seed;
+          }
+          if (deadAirRatio > worstDeadAir) {
+            worstDeadAir = deadAirRatio;
+            worstDeadAirSeed = seed;
           }
         }
 
-        const deadAirRatio = emptyTicks / Math.max(1, preBossTicks);
         expect(
-          maxEmptyStreak,
-          `${weaponId} ${sector.id} maxEmptyStreak=${maxEmptyStreak}t (deadAir=${(deadAirRatio * 100).toFixed(1)}%)`,
+          worstStreak,
+          `${weaponId} ${sector.id} maxEmptyStreak=${worstStreak}t on seed ${worstStreakSeed} (worst deadAir=${(worstDeadAir * 100).toFixed(1)}%)`,
         ).toBeLessThan(180);
         expect(
-          deadAirRatio,
-          `${weaponId} ${sector.id} pre-boss dead air=${(deadAirRatio * 100).toFixed(1)}% < 11%`,
+          worstDeadAir,
+          `${weaponId} ${sector.id} worst pre-boss dead air=${(worstDeadAir * 100).toFixed(1)}% on seed ${worstDeadAirSeed} < 11%`,
         ).toBeLessThan(0.11);
       }
     }

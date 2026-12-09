@@ -624,13 +624,14 @@ describe('v0.7 Origin-Readability Law — Targeted Unit Guarantees', () => {
     expect(maxBossY).toBeGreaterThan(BOSSES.boss_s1_colossus.hoverYFx + fxFromInt(40));
   });
 
-  it('v0.8 R2 (O1 conservative): blocks top-entering ships with bow muzzles from firing while hull y < 0, and keeps bound emitter beams locked to their wing projector', () => {
+  it('v0.4 hull-centre gate regression & v0.8 R2.1 glacier gunship symmetric V: blocks firing while hull y < 0, and fires twin wing beams symmetrically locked to (±13, +5) px', () => {
     const quiet = makeQuietRegistry('sec_2_azure_armada');
     const world = makeBossTestWorld('sec_2_azure_armada', 'wpn_beam');
     world.players[0].x = fxFromInt(135);
     world.players[0].y = fxFromInt(200);
 
-    // 1. Destroyer at y = -10 px has bow emitter at y + 29 = +19 px (on-screen), yet hull is off-screen -> MUST NOT fire.
+    // 1. Regression for the v0.4 hull-centre `onScreen` gate (R2 O1 recorded moot): destroyer at y = -10 px
+    // has bow emitter at y + 29 = +19 px (on-screen), yet hull is off-screen -> MUST NOT fire.
     const dIdx = allocEnemy(world);
     const destroyer = world.pools.enemies[dIdx] as EnemySlot;
     const dDef = ENEMIES.enemy_destroyer;
@@ -660,7 +661,8 @@ describe('v0.7 Origin-Readability Law — Targeted Unit Guarantees', () => {
     // On firing tick, bullets moved one step from originY = destroyer.y + 29 px.
     expect(absInt(bowShots[0]!.y - (destroyer.y + fxFromInt(29)))).toBeLessThanOrEqual(fxFromInt(4));
 
-    // 2. Glacier gunship bound beam stays locked to its underwing beam projector (-13, +5) px across movement.
+    // 2. Glacier gunship fires a symmetric V on one volley: starboard beam from (+13, +5) px aiming down-right
+    // (`angle < 256`) and port beam from (-13, +5) px aiming down-left (`angle > 256`), both tracking across movement.
     const gIdx = allocEnemy(world);
     const gunship = world.pools.enemies[gIdx] as EnemySlot;
     const gDef = ENEMIES.enemy_glacier_gunship;
@@ -683,16 +685,23 @@ describe('v0.7 Origin-Readability Law — Targeted Unit Guarantees', () => {
     stepWorld(world, 0, 0, quiet, { maxSectorIndex: 1 });
     const beams = world.pools.enemyBullets.filter((b) => b.active && b.isBeam && b.sourceEnemyUid === gunship.uid);
     expect(beams).toHaveLength(2);
-    for (const b of beams) {
-      expect(b.bindOffsetXFx).toBe(fxFromInt(-13));
-      expect(b.bindOffsetYFx).toBe(fxFromInt(5));
-      expect(b.x).toBe(gunship.x + fxFromInt(-13));
-      expect(b.y).toBe(gunship.y + fxFromInt(5));
-    }
+    const [starboard, port] = beams as [typeof beams[number], typeof beams[number]];
+    expect(starboard.bindOffsetXFx).toBe(fxFromInt(13));
+    expect(starboard.bindOffsetYFx).toBe(fxFromInt(5));
+    expect(port.bindOffsetXFx).toBe(fxFromInt(-13));
+    expect(port.bindOffsetYFx).toBe(fxFromInt(5));
+    expect(starboard.x).toBe(gunship.x + fxFromInt(13));
+    expect(starboard.y).toBe(gunship.y + fxFromInt(5));
+    expect(port.x).toBe(gunship.x + fxFromInt(-13));
+    expect(port.y).toBe(gunship.y + fxFromInt(5));
+    // Aimed straight down (player directly below at x=135, y=200 -> baseAng=256): V opens outward without crossing.
+    expect(starboard.angleAng).toBe(256 - 32);
+    expect(port.angleAng).toBe(256 + 32);
+
     stepWorld(world, 0, 0, quiet, { maxSectorIndex: 1 });
-    for (const b of beams) {
-      expect(b.x).toBe(gunship.x + fxFromInt(-13));
-      expect(b.y).toBe(gunship.y + fxFromInt(5));
-    }
+    expect(starboard.x).toBe(gunship.x + fxFromInt(13));
+    expect(starboard.y).toBe(gunship.y + fxFromInt(5));
+    expect(port.x).toBe(gunship.x + fxFromInt(-13));
+    expect(port.y).toBe(gunship.y + fxFromInt(5));
   });
 });

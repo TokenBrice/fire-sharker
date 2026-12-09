@@ -49,6 +49,7 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
+import { hash32 } from '@sim/math/rng';
 import {
   ReplayRecorder,
   encodeReplayJson,
@@ -801,6 +802,28 @@ const BASELINE_BOSS_FIRE_ON_TICKS = 48;
 const BASELINE_WEAVE_AMPLITUDE_FX = 1_536;
 const BASELINE_PICKUP_REACH_FX = 38_000;
 const BASELINE_PICKUP_MIN_Y_FX = 10_000;
+/**
+ * v0.8 R2.1 (SIM_R2_AUDIT P2-6): Classic stages have deterministic scroll timelines with no early RNG,
+ * so a seed-blind bot flies identical trajectories across seeds until the first Refit offer. Varying a
+ * small stage-only aim jitter (`±3 px`, above `AIM_DEADZONE_FX = 640`) and baseline burst/weave phase
+ * deterministically from `world.runSeed` gives distinct multi-seed Classic samples in the test harness
+ * without touching game sim state or boss fights.
+ */
+const BOT_SEED_JITTER_FX = 768;
+
+function seedStageJitterXFx(world: WorldState, pilot: 0 | 1): number {
+  if (!isClassicSectorId(world.timeline.sectorId)) return 0;
+  const h = hash32(world.runSeed >>> 0, pilot, 0x626f_7431);
+  const ang = (world.tick * 12 + (h & 1023)) & 1023;
+  return fxMul(fxSin(ang), BOT_SEED_JITTER_FX);
+}
+
+function baselineStageBurstTick(world: WorldState, pilot: 0 | 1): number {
+  const offset = isClassicSectorId(world.timeline.sectorId)
+    ? hash32(world.runSeed >>> 0, pilot, 0x626f_7432) % BASELINE_STAGE_FIRE_PERIOD_TICKS
+    : 0;
+  return (world.tick + offset) % BASELINE_STAGE_FIRE_PERIOD_TICKS;
+}
 
 function isDropCarrier(e: EnemySlot): boolean {
   return enemyOnField(e) && e.bossPartId === null && e.layer === 'air' && e.guaranteedDrop !== null;
@@ -838,7 +861,7 @@ function selectBossTarget(world: WorldState, p: PlayerState, preferHardpoints: b
   return nearestBossPartByX(world, p, (e) => isBossPart(e) && (isBossCoreUid(world.boss, e.uid) || e.shutterOpen));
 }
 
-function baselineAim(world: WorldState, p: PlayerState, carrier: EnemySlot | null, registry: ContentRegistry): number {
+function baselineAim(world: WorldState, p: PlayerState, pilot: 0 | 1, carrier: EnemySlot | null, registry: ContentRegistry): number {
   const boss = bossActive(world);
   if (!boss && carrier === null) {
     const pk = catchablePickup(world, p);
@@ -849,15 +872,22 @@ function baselineAim(world: WorldState, p: PlayerState, carrier: EnemySlot | nul
   const target = boss
     ? selectBossTarget(world, p, false)
     : carrier ?? nearestEnemy(world, p, enemyOnField);
-  if (target === null) return moveTo(p, divTrunc(PLAYFIELD_W_FX, 2), BASELINE_HOLD_Y_FX);
+  if (target === null) {
+    const holdX = boss ? divTrunc(PLAYFIELD_W_FX, 2) : clampInt(divTrunc(PLAYFIELD_W_FX, 2) + seedStageJitterXFx(world, pilot), PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
+    return moveTo(p, holdX, BASELINE_HOLD_Y_FX);
+  }
 
   const bossLeadTicks = clampInt(divTrunc(maxInt(0, p.y - target.y), maxInt(1, weaponShotSpeedFx(p, registry))), 1, 5);
   let aimX = target.bossPartId !== null ? target.x + world.boss.vx * bossLeadTicks : predictX(p, target, registry);
   if (target.bossPartId !== null && !isBossCoreUid(world.boss, target.uid) && target.y < world.boss.y) {
     aimX += target.x >= world.boss.x ? 1_536 : -1_536;
   }
-  if (carrier === null && world.tick % BASELINE_STAGE_FIRE_PERIOD_TICKS >= BASELINE_STAGE_FIRE_ON_TICKS && !boss) {
-    aimX += fxMul(fxSin((world.tick * 24) & 1023), BASELINE_WEAVE_AMPLITUDE_FX);
+  if (!boss) {
+    aimX += seedStageJitterXFx(world, pilot);
+  }
+  if (carrier === null && baselineStageBurstTick(world, pilot) >= BASELINE_STAGE_FIRE_ON_TICKS && !boss) {
+    const weavePhase = hash32(world.runSeed >>> 0, pilot, 0x626f_7433) & 1023;
+    aimX += fxMul(fxSin((world.tick * 24 + weavePhase) & 1023), BASELINE_WEAVE_AMPLITUDE_FX);
   }
   const flameCapY = p.weaponId === 'wpn_flame' ? target.y + 42_000 : PLAYER_MAX_Y_FX;
   const holdY =
@@ -878,8 +908,8 @@ function baselinePilotInput(world: WorldState, pilot: 0 | 1, registry: ContentRe
   const carrier = boss ? null : dropCarrierOnField(world, p);
   const firing = boss
     ? world.tick % BASELINE_BOSS_FIRE_PERIOD_TICKS < BASELINE_BOSS_FIRE_ON_TICKS
-    : carrier !== null || world.tick % BASELINE_STAGE_FIRE_PERIOD_TICKS < BASELINE_STAGE_FIRE_ON_TICKS;
-  const desired = baselineAim(world, p, carrier, registry);
+    : carrier !== null || baselineStageBurstTick(world, pilot) < BASELINE_STAGE_FIRE_ON_TICKS;
+  const desired = baselineAim(world, p, pilot, carrier, registry);
   const danger = evaluateDanger(world, p, desired, registry);
   if (danger.doomed && canBomb(p)) return INPUT_BIT.BOMB;
   if (danger.needEvade) return (firing && !danger.doomed ? INPUT_BIT.FIRE : 0) | danger.dirMask;
@@ -1020,20 +1050,25 @@ function masteredAim(world: WorldState, p: PlayerState, pilot: 0 | 1, registry: 
     const [tx, ty] = masteredBossStandpoint(world, p, part, registry);
     return moveTo(p, tx, ty, BOSS_AIM_DEADZONE_FX);
   }
+  const jitterX = seedStageJitterXFx(world, pilot);
   const objective = masteredStageObjective(world, p, registry);
   if (objective !== null) {
     if ('powerPickup' in objective) {
       const pk = objective.powerPickup;
       return moveTo(p, pk.x, pk.y > MASTERED_HOLD_Y_FX ? pickupIntercept(pk, MASTERED_PICKUP_MIN_Y_FX) : MASTERED_HOLD_Y_FX);
     }
-    return moveTo(p, predictX(p, objective.enemy, registry), MASTERED_HOLD_Y_FX);
+    return moveTo(p, clampInt(predictX(p, objective.enemy, registry) + jitterX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), MASTERED_HOLD_Y_FX);
   }
-  if (regrouping(world, registry)) return moveTo(p, MASTERED_REGROUP_X_FX, MASTERED_HOLD_Y_FX);
+  if (regrouping(world, registry)) {
+    return moveTo(p, clampInt(MASTERED_REGROUP_X_FX + jitterX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), MASTERED_HOLD_Y_FX);
+  }
   const pk = catchablePickup(world, p);
   if (pk !== null) return moveTo(p, pk.x, pickupIntercept(pk, MASTERED_PICKUP_MIN_Y_FX));
   const ground = nearestEnemy(world, p, enemyOnField);
-  if (ground !== null) return moveTo(p, predictX(p, ground, registry), MASTERED_HOLD_Y_FX);
-  return moveTo(p, MASTERED_REGROUP_X_FX, MASTERED_HOLD_Y_FX);
+  if (ground !== null) {
+    return moveTo(p, clampInt(predictX(p, ground, registry) + jitterX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), MASTERED_HOLD_Y_FX);
+  }
+  return moveTo(p, clampInt(MASTERED_REGROUP_X_FX + jitterX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), MASTERED_HOLD_Y_FX);
 }
 
 function masteredPilotInput(world: WorldState, pilot: 0 | 1, bombsUsedBeforeBoss: number, registry: ContentRegistry): number {
@@ -1198,21 +1233,20 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
 };
 
 /**
- * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1 and final re-freeze R2 (task s2:
- * regenerated `ENEMY_ART_GEOMETRY`, remaining large-unit socket emitters + bound-beam emitter tracking, boss-add
- * spawn lead-in, uncapped early-tick spawns, body-radius spline clearance, final `v7-planes-props` envelopes,
- * edge pickup clamp, hit-stop tap latch, O1 hull-on-screen fire gate):
+ * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1, R2, and final audit follow-up R2.1
+ * (wave 9 task b: earlier elastic-wave small escorts across S1–S6, glacier gunship symmetric paired-emitter V,
+ * redundant O1 check removed, `verifyReplay` content-hash guard, Classic-only bot seed jitter):
  * per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot, `GOLDEN_SECTOR_SEEDS`).
  * Asserted across Node, Chromium, and Firefox so any cross-engine determinism drift fails immediately
  * even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0xde181e56,
-  sec_2_azure_armada: 0x0f6f1133,
-  sec_3_foundry_rail: 0x6f393535,
-  sec_4_scorched_dune: 0x862dc734,
-  sec_5_frostbound_perimeter: 0x9083facb,
-  sec_6_sky_citadel: 0x2f5a7949,
+  sec_1_emerald_foothills: 0x44a30dfe,
+  sec_2_azure_armada: 0x39bb53db,
+  sec_3_foundry_rail: 0x936ef31d,
+  sec_4_scorched_dune: 0x664ee70c,
+  sec_5_frostbound_perimeter: 0xf2d0dc92,
+  sec_6_sky_citadel: 0xd12c9ec1,
 };
 
 /** Per-stage golden replay seeds for the built-in Classic 10-Stage campaign. */
@@ -1230,21 +1264,21 @@ export const GOLDEN_CLASSIC_STAGE_SEEDS: Readonly<Record<ClassicSectorId, number
 };
 
 /**
- * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1 and final re-freeze R2 (task s2):
- * per-stage golden `finalStateHash` values for all 10 Classic stages (1,000 ticks, `mastered` Spread bot,
- * `GOLDEN_CLASSIC_STAGE_SEEDS`).
+ * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1, R2, and final audit follow-up R2.1
+ * (wave 9 task b): per-stage golden `finalStateHash` values for all 10 Classic stages (1,000 ticks,
+ * `mastered` Spread bot with seed-derived Classic stage jitter, `GOLDEN_CLASSIC_STAGE_SEEDS`).
  */
 export const GOLDEN_CLASSIC_STAGE_HASHES: Readonly<Record<ClassicSectorId, number>> = {
-  classic_s1: 0xeac8d7f2,
-  classic_s2: 0x9dd46569,
-  classic_s3: 0xf6e5c196,
-  classic_s4: 0xcacd859c,
-  classic_s5: 0x70fa8ec5,
-  classic_s6: 0xcbd7d11b,
-  classic_s7: 0xe63afe3d,
-  classic_s8: 0x3f0b9e9f,
-  classic_s9: 0xe5a4e397,
-  classic_s10: 0x6969ae8f,
+  classic_s1: 0x014a983d,
+  classic_s2: 0x1f789947,
+  classic_s3: 0x5e44184b,
+  classic_s4: 0xe0011ddc,
+  classic_s5: 0xb11d608a,
+  classic_s6: 0x0f54a628,
+  classic_s7: 0x41c66689,
+  classic_s8: 0x4e72439a,
+  classic_s9: 0x214d2fa5,
+  classic_s10: 0x6fd5a5f8,
 };
 
 /** Golden replay seed for any Core sector or Classic stage. */

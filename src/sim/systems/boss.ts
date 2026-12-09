@@ -1309,6 +1309,12 @@ function stepPhaseAdds(
 /**
  * v0.8 R2: slides an off-screen boss add or top-edge boss summon in from beyond the playfield edge,
  * keeping it intangible (`leadInTicks > 0`) until it reaches its authored entry point `(spawnX, spawnY)`.
+ *
+ * Arrival timing note (SIM_R2_AUDIT P2-3): unlike stage timeline spawns (which dispatch early by `L` ticks
+ * and arrive on their authored tick), boss phase adds and top-edge summons begin their slide-in on the
+ * authored trigger tick and therefore arrive up to 53 ticks later (e.g. `enemy_red_blimp` +53 t,
+ * `enemy_missile_corvette` +36 t). Sliding adds count toward `maxAlive`, skip culling until landing, and
+ * are freed on boss death. Deck catapult summons (`spawnFromPart: true`) bypass this and keep `leadInTicks = 0`.
  */
 function applyBossAddLeadIn(world: WorldState, slot: EnemySlot, def: EnemyDef): void {
   if (def.visHalfWFx === undefined || def.visHalfHFx === undefined) return;

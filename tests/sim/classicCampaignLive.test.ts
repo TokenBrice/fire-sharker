@@ -167,6 +167,7 @@ function verifyClassicReplay(replay: ReplayFileV4) {
     (world, p1, p2) => stepWorld(world, p1, p2, CONTENT_REGISTRY, { maxSectorIndex: replay.launchSpec.maxSectorIndex }),
     (file) => buildWorldFromLaunchSpec(file.launchSpec, CONTENT_REGISTRY, file.contentHash),
     (world, cmd) => applyDraftCommandToWorld(world, cmd, CONTENT_REGISTRY),
+    CONTENT_REGISTRY.contentHash,
   );
 }
 
@@ -894,4 +895,34 @@ describe('Classic 10-Stage Campaign — (c) All-10-Stage Live Tilemap Alignment 
       );
     });
   }
+
+  it('campaign bot harness varies early Classic C1 trajectories deterministically across seeds (SIM_R2_AUDIT P2-6)', () => {
+    const seeds = [20260301, 7, 1] as const;
+    const hashes = new Set<number>();
+    for (const style of ['baseline', 'mastered'] as const) {
+      hashes.clear();
+      for (const seed of seeds) {
+        const spec = launchSpecFromWorldInit(
+          createV07WorldInit({
+            seed,
+            sectorId: 'classic_s1',
+            weapons: ['wpn_seeker', null],
+            startWeaponLevel: 1,
+            maxSectorIndex: 0,
+            rules: { maxWeaponLevel: MAX_WEAPON_LEVEL },
+          }),
+        );
+        const w1 = buildWorldFromLaunchSpec(spec, CONTENT_REGISTRY, CONTENT_HASH);
+        const w2 = buildWorldFromLaunchSpec(spec, CONTENT_REGISTRY, CONTENT_HASH);
+        for (let t = 0; t < 240; t++) {
+          stepWorld(w1, campaignBotInput(style, w1, 0), 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+          stepWorld(w2, campaignBotInput(style, w2, 0), 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+        }
+        const h1 = computeStateHash(w1);
+        expect(h1, `${style} seed=${seed} deterministic repeatability`).toBe(computeStateHash(w2));
+        hashes.add(h1);
+      }
+      expect(hashes.size, `${style} seeds ${seeds.join(',')} produce 3 distinct Classic C1 trajectories`).toBe(seeds.length);
+    }
+  });
 });

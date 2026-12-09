@@ -738,6 +738,7 @@ export function verifyReplay(
   stepFn: ReplayStepFn,
   createWorldFn: ReplayWorldFn,
   applyDraftFn?: ReplayDraftFn,
+  expectedContentHash?: number,
 ): ReplayVerifyResult {
   const fail = (tick: number, expectedHash: number, actualHash: number, reason?: string): ReplayVerifyResult =>
     reason !== undefined
@@ -745,6 +746,14 @@ export function verifyReplay(
       : { ok: false, mismatchTick: tick, expectedHash, actualHash };
   if (replay.simSchemaVersion !== SIM_SCHEMA_VERSION || replay.formatVersion !== REPLAY_FORMAT_VERSION) {
     return fail(0, replay.finalStateHash, 0);
+  }
+  if (expectedContentHash !== undefined && (replay.contentHash >>> 0) !== (expectedContentHash >>> 0)) {
+    return fail(
+      0,
+      replay.finalStateHash,
+      0,
+      `incompatible content hash (replay=${replay.contentHash >>> 0}, expected=${expectedContentHash >>> 0})`,
+    );
   }
   if (!isValidInputStream(replay.inputs)) {
     return fail(0, replay.finalStateHash, 0, 'input stream is not a paired u16 mask sequence');
@@ -778,6 +787,14 @@ export function verifyReplay(
   }
 
   const world = createWorldFn(replay);
+  if ((replay.contentHash >>> 0) !== (world.contentHash >>> 0)) {
+    return fail(
+      0,
+      replay.finalStateHash,
+      0,
+      `incompatible content hash (replay=${replay.contentHash >>> 0}, world=${world.contentHash >>> 0})`,
+    );
+  }
   let nextCommand = 0;
   let nextCheckpoint = 0;
   for (let tick = 0; ; tick++) {
