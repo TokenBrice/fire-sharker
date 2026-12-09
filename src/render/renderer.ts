@@ -121,7 +121,7 @@ import { resolveHitFlashStyle } from './v8HitFlash';
 import { isV8AuditQueryEnabled, type LegacyLookupRecord } from './v8LegacyAudit';
 // end a1
 import { isStageTileTerrain } from './terrain/stageTiles/stageTileField'; // b1: Classic + Core stage tile kits
-import { stageTileKitPending } from './terrain/stageTiles/registry'; // t0
+import { peekStageTileData, stageTileKitPending, type StageTileData } from './terrain/stageTiles/registry'; // t0
 import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
 import {
@@ -1320,7 +1320,11 @@ export class PixiRenderer {
   private v8CoreBundle: V8LoadedPackBundle | null = null;
   private v8StageBundle: V8LoadedPackBundle | null = null;
   private v8StageSectorId: string | null = null;
+  private v8MountedStageSectorId: string | null = null;
   private v8Pack: V8SpritePack | null = null;
+  /** Per-renderer decoded stage tile kit paired with `prepareSector` so stale loads never clobber the active stage. */
+  private stageTileData: StageTileData | null = null;
+  private stageTileSectorId: string | null = null;
   private readonly baked = new Map<SpriteId, RawBakedSprite>();
   private readonly host: HTMLElement | null;
   private settings: RenderAccessibilitySettings;
@@ -1832,16 +1836,32 @@ export class PixiRenderer {
 
     if (!this.runtimeMounted) {
       const initSector = this.pendingSectorId ?? this.activeSectorId;
-      const [coreBundle, stageBundle] = await Promise.all([
+      const initSeq = this.prepareSectorSeq;
+      const existingStageBundle =
+        this.v8StageSectorId === initSector ? this.v8StageBundle : peekV8StagePackBundle(initSector);
+      const existingTileData =
+        this.stageTileSectorId === initSector ? this.stageTileData : peekStageTileData(initSector);
+      const [coreBundle, stageBundle, tileData] = await Promise.all([
         loadV8CorePacks(),
-        v8StagePacksPending(initSector) ?? Promise.resolve(peekV8StagePackBundle(initSector)),
-        stageTileKitPending(initSector),
+        existingStageBundle
+          ? Promise.resolve(existingStageBundle)
+          : (v8StagePacksPending(initSector) ?? Promise.resolve(null)),
+        existingTileData
+          ? Promise.resolve(existingTileData)
+          : (stageTileKitPending(initSector) ?? Promise.resolve(null)),
       ]);
       if (this.disposed) return false;
       this.v8CoreBundle = coreBundle;
-      if (stageBundle) {
-        this.v8StageBundle = stageBundle;
-        this.v8StageSectorId = initSector;
+      // Only commit initSector's bundles if no newer prepareSector() superseded initSector while awaiting.
+      if (this.prepareSectorSeq === initSeq) {
+        if (stageBundle) {
+          this.v8StageBundle = stageBundle;
+          this.v8StageSectorId = initSector;
+        }
+        if (tileData) {
+          this.stageTileData = tileData;
+          this.stageTileSectorId = initSector;
+        }
       }
       const texSys = (app.renderer as unknown as { texture?: { initSource?: (src: unknown) => void } }).texture;
       this.mountRuntimeResources({
@@ -1869,9 +1889,15 @@ export class PixiRenderer {
     if (this.pendingSectorId !== null) {
       const pendingSector = this.pendingSectorId;
       const pendingScroll = this.pendingInitialScrollPx;
+      const pendingOrigin = this.pendingSectorOriginScrollPx;
       this.pendingSectorId = null;
       this.pendingInitialScrollPx = 0;
-      this.executeSectorSwap(pendingSector, pendingScroll, false);
+      this.pendingSectorOriginScrollPx = 0;
+      const stageBundle =
+        this.v8StageSectorId === pendingSector ? this.v8StageBundle : peekV8StagePackBundle(pendingSector);
+      const tileData =
+        this.stageTileSectorId === pendingSector ? this.stageTileData : peekStageTileData(pendingSector);
+      this.executeSectorSwap(pendingSector, pendingScroll, false, pendingOrigin, stageBundle, tileData);
     }
 
     const atlas = this.atlas!;
@@ -2009,7 +2035,10 @@ export class PixiRenderer {
     this.initBossDynamicTextures(this.atlas, getBossVisualSpecForSector(resolveSectorPackId(sectorId)));
 
     if (!this.terrainHook) {
-      this.terrainField = this.buildTerrainField(sectorId);
+      const tileData = this.stageTileSectorId === sectorId ? this.stageTileData : peekStageTileData(sectorId);
+      this.stageTileData = tileData;
+      this.stageTileSectorId = tileData ? sectorId : null;
+      this.terrainField = this.buildTerrainField(sectorId, tileData);
       if (this.terrainField instanceof AuthoredTileTerrainField) {
         this.terrainField.setScrollOriginPx(initialOriginScroll);
       }
@@ -2093,7 +2122,8 @@ export class PixiRenderer {
       this.terrainField instanceof AuthoredTileTerrainField
         ? this.terrainField.getScrollOriginPx()
         : this.pendingSectorOriginScrollPx;
-    this.terrainField = createTerrainFieldForSector(sectorId, this.resolveTilemapForSector(sectorId));
+    const tileData = this.stageTileSectorId === sectorId ? this.stageTileData : peekStageTileData(sectorId);
+    this.terrainField = createTerrainFieldForSector(sectorId, this.resolveTilemapForSector(sectorId), tileData);
     if (this.terrainField instanceof AuthoredTileTerrainField) {
       this.terrainField.setScrollOriginPx(prevOriginPx);
     }
@@ -2111,8 +2141,11 @@ export class PixiRenderer {
     );
   }
 
-  private buildTerrainField(sectorId: BiomeSectorId | (string & {})): BiomeTerrainField {
-    return createTerrainFieldForSector(sectorId, this.resolveTilemapForSector(sectorId));
+  private buildTerrainField(
+    sectorId: BiomeSectorId | (string & {}),
+    tileData?: StageTileData | null,
+  ): BiomeTerrainField {
+    return createTerrainFieldForSector(sectorId, this.resolveTilemapForSector(sectorId), tileData);
   }
 
   /** Active `HybridSpriteAtlas` (if initialized without custom baked map), for diagnostics & tests. */
@@ -2138,21 +2171,52 @@ export class PixiRenderer {
     sectorOriginScrollPx = initialScrollPx,
   ): void | Promise<void> {
     if (this.disposed) return;
-    // t0 + Phase 6: v0.8 stage tile kits and per-stage sprite packs load lazily in parallel; the controller
-    // keeps the sim paused on the returned promise, then the swap runs with both decoded (zero pop-in).
+    // t0 + Phase 6: v0.8 stage tile kits and per-stage sprite packs load lazily in parallel; each call carries
+    // its own awaited results and guards completion with `prepareSectorSeq` so out-of-order loads are ignored.
     const seq = ++this.prepareSectorSeq;
-    const kitLoad = stageTileKitPending(sectorId);
-    const packLoad = this.customBaked ? null : v8StagePacksPending(sectorId);
+    let loadedTileData: StageTileData | null =
+      this.stageTileSectorId === sectorId ? this.stageTileData : peekStageTileData(sectorId);
+    let loadedPackBundle: V8LoadedPackBundle | null = this.customBaked
+      ? null
+      : this.v8StageSectorId === sectorId
+        ? this.v8StageBundle
+        : peekV8StagePackBundle(sectorId);
+    const kitLoad = loadedTileData ? null : stageTileKitPending(sectorId);
+    const packLoad = this.customBaked || loadedPackBundle ? null : v8StagePacksPending(sectorId);
     const pending: Promise<unknown>[] = [];
-    if (kitLoad) pending.push(kitLoad);
-    if (packLoad) pending.push(packLoad);
+    if (kitLoad) {
+      pending.push(
+        kitLoad.then((d) => {
+          loadedTileData = d;
+        }),
+      );
+    }
+    if (packLoad) {
+      pending.push(
+        packLoad.then((b) => {
+          loadedPackBundle = b;
+        }),
+      );
+    }
     const asyncLoad = pending.length > 0 ? Promise.all(pending).then(() => undefined) : null;
     const afterLoad = (): void => {
       if (seq !== this.prepareSectorSeq || this.disposed) return;
-      const tileReady = isStageTileTerrain(this.terrainField);
-      const packsReady = this.customBaked !== null || this.v8StageSectorId === sectorId;
+      if (loadedPackBundle) {
+        this.v8StageBundle = loadedPackBundle;
+        this.v8StageSectorId = sectorId;
+      }
+      if (loadedTileData) {
+        this.stageTileData = loadedTileData;
+        this.stageTileSectorId = sectorId;
+      }
+      if (!this.runtimeMounted || !this.atlas) return;
+      const tileReady = loadedTileData === null || isStageTileTerrain(this.terrainField);
+      const packsReady =
+        this.customBaked !== null ||
+        loadedPackBundle === null ||
+        this.v8MountedStageSectorId === sectorId;
       if (this.activeSectorId === sectorId && tileReady && packsReady) return;
-      if (this.runtimeMounted && this.atlas) this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx);
+      this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx, loadedPackBundle, loadedTileData);
     };
     if (asyncLoad && this.runtimeMounted && this.atlas) return asyncLoad.then(afterLoad);
     if (!this.runtimeMounted || !this.atlas) {
@@ -2160,14 +2224,22 @@ export class PixiRenderer {
       this.pendingInitialScrollPx = initialScrollPx;
       this.pendingSectorOriginScrollPx = sectorOriginScrollPx;
       this.activeSectorId = sectorId;
-      this.terrainField = this.buildTerrainField(sectorId);
+      if (loadedPackBundle) {
+        this.v8StageBundle = loadedPackBundle;
+        this.v8StageSectorId = sectorId;
+      }
+      if (loadedTileData) {
+        this.stageTileData = loadedTileData;
+        this.stageTileSectorId = sectorId;
+      }
+      this.terrainField = this.buildTerrainField(sectorId, loadedTileData);
       if (this.terrainField instanceof AuthoredTileTerrainField) {
         this.terrainField.setScrollOriginPx(sectorOriginScrollPx);
       }
       this.vfx.setTerrainSampler(this.terrainField);
       return asyncLoad ? asyncLoad.then(afterLoad) : undefined;
     }
-    this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx);
+    this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx, loadedPackBundle, loadedTileData);
   }
 
   private mountSectorAtlasWithV8(
@@ -2180,6 +2252,7 @@ export class PixiRenderer {
       ? new Map<string, RawBakedSprite | AtlasBakedInput>([...sectorBaked, ...stageBundle.sprites])
       : sectorBaked;
     hybrid.mountSectorPack(sectorId, mergedSector, stageBundle ? { pageW: 1024, pageH: 1024 } : undefined);
+    this.v8MountedStageSectorId = stageBundle ? sectorId : null;
     if (this.v8CoreBundle || stageBundle) {
       const mapping = resolveMergedV8Mapping(this.v8CoreBundle, stageBundle, (id) => Object.hasOwn(ENEMIES, id));
       const allSprites = new Map<string, AtlasBakedInput>();
@@ -2209,6 +2282,8 @@ export class PixiRenderer {
     initialScrollPx: number,
     doWarmupDraw: boolean,
     sectorOriginScrollPx = initialScrollPx,
+    explicitStageBundle?: V8LoadedPackBundle | null,
+    explicitTileData?: StageTileData | null,
   ): void {
     const atlas = this.atlas;
     if (!atlas) return;
@@ -2227,6 +2302,7 @@ export class PixiRenderer {
     // Step (d): destroy(true) old Sector Pack textures & BufferImageSources
     if (this.hybridAtlas) {
       this.hybridAtlas.unmountSectorPack();
+      this.v8MountedStageSectorId = null;
     }
 
     // Step (e): Mount new Sector Pack, rebuild boss dynamic sub-textures, swap terrain field & ribbon, pre-upload & warm
@@ -2237,7 +2313,12 @@ export class PixiRenderer {
 
     if (this.hybridAtlas) {
       const sectorBaked = bakeSectorPack(packSectorId, { includeNormals: false });
-      const stageBundle = peekV8StagePackBundle(sectorId);
+      const stageBundle =
+        explicitStageBundle !== undefined
+          ? explicitStageBundle
+          : this.v8StageSectorId === sectorId
+            ? this.v8StageBundle
+            : peekV8StagePackBundle(sectorId);
       this.v8StageBundle = stageBundle;
       this.v8StageSectorId = stageBundle ? sectorId : null;
       this.mountSectorAtlasWithV8(this.hybridAtlas, sectorId, sectorBaked, stageBundle);
@@ -2246,7 +2327,15 @@ export class PixiRenderer {
 
     this.initBossDynamicTextures(atlas, bossSpec);
 
-    this.terrainField = this.buildTerrainField(sectorId);
+    const tileData =
+      explicitTileData !== undefined
+        ? explicitTileData
+        : this.stageTileSectorId === sectorId
+          ? this.stageTileData
+          : peekStageTileData(sectorId);
+    this.stageTileData = tileData;
+    this.stageTileSectorId = tileData ? sectorId : null;
+    this.terrainField = this.buildTerrainField(sectorId, tileData);
     if (this.terrainField instanceof AuthoredTileTerrainField) {
       this.terrainField.setScrollOriginPx(sectorOriginScrollPx);
     }
@@ -6540,6 +6629,14 @@ export class PixiRenderer {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.prepareSectorSeq++;
+    this.v8StageBundle = null;
+    this.v8StageSectorId = null;
+    this.v8MountedStageSectorId = null;
+    this.v8CoreBundle = null;
+    this.v8Pack = null;
+    this.stageTileData = null;
+    this.stageTileSectorId = null;
     this.terrainHook?.destroy?.();
     this.terrainHook = null;
     this.resizeObserver?.disconnect();

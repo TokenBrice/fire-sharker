@@ -166,9 +166,40 @@ let coreBundlePromise: Promise<V8LoadedPackBundle | null> | null = null;
 let decodedCoreBundle: V8LoadedPackBundle | null = null;
 let decodedStageSectorId: string | null = null;
 let decodedStageBundle: V8LoadedPackBundle | null = null;
+let latestStageRequestSeq = 0;
+const stageLatestReqSeq = new Map<string, number>();
+let packCacheEpoch = 0;
 const stageBundleLoading = new Map<string, Promise<V8LoadedPackBundle | null>>();
+let packLoaderOverride: ((dir: string) => Promise<V8LoadedPack | null>) | null = null;
+
+/** Test-only helper to clear module-level pack caches between cases. */
+export function resetV8PackCacheForTest(): void {
+  packCacheEpoch++;
+  sharedPackCache.clear();
+  coreBundlePromise = null;
+  decodedCoreBundle = null;
+  decodedStageSectorId = null;
+  decodedStageBundle = null;
+  latestStageRequestSeq = 0;
+  stageLatestReqSeq.clear();
+  stageBundleLoading.clear();
+}
+
+/** Test-only hook to inject a deterministic pack loader (pass `null` to restore). */
+export function setV8PackLoaderForTest(loader: ((dir: string) => Promise<V8LoadedPack | null>) | null): void {
+  packLoaderOverride = loader;
+  resetV8PackCacheForTest();
+}
 
 async function loadPackRaw(dir: string): Promise<V8LoadedPack | null> {
+  if (packLoaderOverride) {
+    try {
+      return await packLoaderOverride(dir);
+    } catch (err) {
+      console.warn(`v8 sprite pack ${dir} failed to load; skipped`, err);
+      return null;
+    }
+  }
   const key = manifestKey(dir);
   if (!key) return null;
   try {
@@ -231,19 +262,33 @@ export function peekV8StagePackBundle(sectorId: string): V8LoadedPackBundle | nu
 
 /** Load `sectorId`'s lazy sprite packs (reusing cached shared enemy packs; dropping the outgoing stage's boss/landmarks). */
 export function loadV8StagePacks(sectorId: string): Promise<V8LoadedPackBundle | null> {
+  const epoch = packCacheEpoch;
+  const reqSeq = ++latestStageRequestSeq;
+  stageLatestReqSeq.set(sectorId, reqSeq);
   const hit = peekV8StagePackBundle(sectorId);
   if (hit) return Promise.resolve(hit);
   let p = stageBundleLoading.get(sectorId);
   if (!p) {
     const dirs = stagePackDirsForSector(sectorId);
-    p = Promise.all(dirs.map(loadPack)).then((list) => {
-      stageBundleLoading.delete(sectorId);
+    const req = Promise.all(dirs.map(loadPack)).then((list) => {
+      if (epoch === packCacheEpoch && stageBundleLoading.get(sectorId) === req) {
+        stageBundleLoading.delete(sectorId);
+      }
       const bundle = packBundleFrom(list.filter((x): x is V8LoadedPack => x !== null));
-      decodedStageSectorId = sectorId;
-      decodedStageBundle = bundle;
+      // Commit to the shared decoded-stage cache only for the latest requested sector so an older, slower
+      // load finishing last can never clobber a newer stage's bundle.
+      if (
+        epoch === packCacheEpoch &&
+        bundle !== null &&
+        stageLatestReqSeq.get(sectorId) === latestStageRequestSeq
+      ) {
+        decodedStageSectorId = sectorId;
+        decodedStageBundle = bundle;
+      }
       return bundle;
     });
-    stageBundleLoading.set(sectorId, p);
+    stageBundleLoading.set(sectorId, req);
+    p = req;
   }
   return p;
 }

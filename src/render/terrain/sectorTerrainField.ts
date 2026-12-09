@@ -50,7 +50,7 @@ export {
 import { AuthoredTileTerrainField } from './authoredTileField';
 import { StageTileField } from './stageTiles/stageTileField';
 import { CoreStageTileField } from './stageTiles/coreStageTileField'; // b1
-import { coreStageTilesApply, peekStageTileData, stageTilesApply } from './stageTiles/registry'; // b1
+import { coreStageTilesApply, peekStageTileData, stageTilesApply, type StageTileData } from './stageTiles/registry'; // b1
 import { Sector2OceanField } from './sector2Ocean';
 import { Sector3FoundryField } from './sector3Foundry';
 import { Sector4DuneField } from './sector4Dune';
@@ -868,18 +868,31 @@ export function unregisterTerrainFieldFactory(sectorId: BiomeSectorId | (string 
 export function getTerrainFieldForSector(
   sectorId: BiomeSectorId | (string & {}),
   tilemap?: SectorTilemapDef,
+  explicitTileData?: StageTileData | null,
 ): BiomeTerrainField {
   if (tilemap !== undefined) {
-    // v0.8 stage tile kits (`?v8art=1` only): a registered stage's own map drawn from its committed tileset, once
-    // its kit is decoded (`stageTileKitPending`, awaited by `prepareSector`); otherwise the legacy painter.
-    const tileData = stageTilesApply(sectorId, tilemap) ? peekStageTileData(sectorId) : null;
+    // v0.8 stage tile kits: a registered stage's own map drawn from its committed tileset, once
+    // its kit is decoded (`stageTileKitPending`, awaited by `prepareSector`).
+    const tileData = stageTilesApply(sectorId, tilemap)
+      ? explicitTileData !== undefined
+        ? explicitTileData?.sectorId === sectorId
+          ? explicitTileData
+          : null
+        : peekStageTileData(sectorId)
+      : null;
     if (tileData) return new StageTileField(sectorId, tilemap, tileData, biomeForSector(sectorId));
     return new AuthoredTileTerrainField(sectorId, tilemap, biomeForSector(sectorId));
   }
   const factory = TERRAIN_FIELD_FACTORIES.get(sectorId);
   const inner = factory ? factory(sectorId) : new Sector1TerrainField(sectorId);
-  // b1: Core stage tile kit (`?v8art=1` only): wrap the analytic field when its Core chunk-map kit is decoded.
-  const coreData = coreStageTilesApply(sectorId) ? peekStageTileData(sectorId) : null;
+  // b1: Core stage tile kit: wrap the analytic field when its Core chunk-map kit is decoded.
+  const coreData = coreStageTilesApply(sectorId)
+    ? explicitTileData !== undefined
+      ? explicitTileData?.sectorId === sectorId
+        ? explicitTileData
+        : null
+      : peekStageTileData(sectorId)
+    : null;
   if (coreData?.core) return new CoreStageTileField(inner, coreData);
   // end b1
   return inner;
@@ -893,6 +906,7 @@ export function getTerrainFieldForSector(
 export function createTerrainFieldForSector(
   sectorId: BiomeSectorId | (string & {}),
   tilemap?: SectorTilemapDef,
+  explicitTileData?: StageTileData | null,
 ): BiomeTerrainField {
-  return getTerrainFieldForSector(sectorId, tilemap);
+  return getTerrainFieldForSector(sectorId, tilemap, explicitTileData);
 }
