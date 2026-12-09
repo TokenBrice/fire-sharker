@@ -30,8 +30,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/s2-boss');
 
 /** Pinned SHA-256 hashes of the committed s2-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'bdac47e93fffd4ede04588863966507bc7d787b0e73ce7d3dee2a76042629a1e',
-  image: 'f176a04f76560f31a169c95c7535ba5e6e571eae63a7c00f2639516dad8f3105',
+  manifest: '515ab66cf273f5864f3b97c1de216cf22ba12e0ccdd2220d1e7b80e0141d8763',
+  image: '10696a05f9de86dbb87078a2e2cdffdcf67204cd259df616190e31d1c6351bbe',
 } as const;
 
 interface Entry {
