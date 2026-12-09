@@ -371,28 +371,8 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
     expect(count).toBe(1);
     expect(buf.posRad[0]).toBe(135 * RENDER_SCALE + 4);
     expect(buf.posRad[1]).toBe(90 * RENDER_SCALE - 2);
-    // Default (v0.8 S1 Colossus rig): coreLightRadius2x = 120; legacy opt-out (?v8art=0): 110.
+    // v0.8 S1 Colossus rig: coreLightRadius2x = 120
     expect(buf.posRad[2]).toBe(120);
-    window.history.replaceState(null, '', '/?v8art=0');
-    try {
-      const legacyBuf = new SharedLightBuffer();
-      const legacyCount = packDynamicLights(legacyBuf, {
-        world,
-        explosions: [],
-        scrollPx: 0,
-        vfxTick: 6,
-        bossShutterOpenT: 1,
-        alpha: 1,
-        shakeXPx: 4,
-        shakeYPx: -2,
-        maxLights: MAX_DYNAMIC_LIGHTS,
-        reducedFlash: false,
-      });
-      expect(legacyCount).toBe(1);
-      expect(legacyBuf.posRad[2]).toBe(110);
-    } finally {
-      window.history.replaceState(null, '', '/');
-    }
     expect(buf.colorInt[0]).toBeCloseTo(1.0, 4);
     expect(buf.colorInt[1]).toBeCloseTo(0.62, 4);
     expect(buf.colorInt[2]).toBeCloseTo(0.14, 4);

@@ -9,7 +9,6 @@
  *  - Boot-to-playable time is recorded and well within the CI bound
  *  - Canvas screenshots of Classic Stage 2 and Core Sector 1 are non-blank and multi-colour
  *  - Zero console / page / network errors (100% local bundled assets, no external fetches)
- *  - Explicit legacy opt-out (`?v8art=0`) still boots, renders, and stays inside legacy 12/24 MB VRAM sentinels
  */
 import { test, expect, type Page } from '@playwright/test';
 import { decodePng } from '../../tools/gfx/png.mjs';
@@ -17,8 +16,6 @@ import { decodePng } from '../../tools/gfx/png.mjs';
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const MAX_ATLAS_VRAM_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_VRAM_BYTES = 128 * 1024 * 1024;
-const LEGACY_MAX_ATLAS_VRAM_BYTES = 12 * 1024 * 1024;
-const LEGACY_MAX_TOTAL_VRAM_BYTES = 24 * 1024 * 1024;
 /** Generous CI bound for cold SwiftShader boot-to-playable (plan §4 target is <= 1.5 s on quiet host). */
 const BOOT_TO_PLAYABLE_CI_BOUND_MS = 15_000;
 
@@ -91,7 +88,7 @@ function assertNonBlankPng(pngBytes: Buffer, label: string): void {
   expect(colours.size, `${label} has multi-colour scene content`).toBeGreaterThan(20);
 }
 
-test.describe('v0.8 Phase 6 — Default Visual Overhaul & Legacy Opt-Out', () => {
+test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
   test('v08-G1: default boot (no query string) runs v0.8 art, stage tile terrain, fs-v8ui, zero legacy lookups, VRAM <= 64/128 MB, non-blank Classic S2 & Core S1', async ({
     page,
   }, testInfo) => {
@@ -247,56 +244,6 @@ test.describe('v0.8 Phase 6 — Default Visual Overhaul & Legacy Opt-Out', () =>
     const coreShot = await page.locator(COMBAT_CANVAS).screenshot({ path: 'test-results/v08-core-s1-canvas.png' });
     assertNonBlankPng(coreShot, 'Core Sector 1 canvas');
 
-    collectors.assertClean();
-  });
-
-  test('v08-G2: legacy opt-out (?v8art=0) still boots, omits fs-v8ui/stage tiles/v8 packs, stays <= 12/24 MB VRAM, and plays cleanly', async ({
-    page,
-  }) => {
-    const collectors = await attachStrictCollectors(page);
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?v8art=0');
-    await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__), undefined, { timeout: 20_000 });
-    await expect(page.getByTestId('flight-deck')).toBeVisible();
-
-    const hasV8RootClass = await page.evaluate(() => document.documentElement.classList.contains('fs-v8ui'));
-    expect(hasV8RootClass, '?v8art=0 omits fs-v8ui root class').toBe(false);
-    await expect(page.getByTestId('v8-title-hero')).toHaveCount(0);
-
-    await page.evaluate(() => {
-      window.__FIRE_SHARKER__!.startDirectCombat({
-        mode: 'solo',
-        weapon: 'wpn_flamer',
-        startWeaponLevel: 4,
-        sectorId: 'sec_1_emerald_foothills',
-        maxSectorIndex: 5,
-        seed: 7,
-      });
-    });
-    await page.waitForFunction(
-      () => {
-        const s = window.__FIRE_SHARKER__?.getSnapshot();
-        return Boolean(
-          s &&
-            s.screen === 'combat' &&
-            s.sectorId === 'sec_1_emerald_foothills' &&
-            s.tick >= 30 &&
-            document.querySelector('[data-testid="playfield-mount"] canvas'),
-        );
-      },
-      undefined,
-      { timeout: 20_000 },
-    );
-
-    const diag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
-    expect(diag.v8ArtEnabled, '?v8art=0 v8ArtEnabled is false').toBe(false);
-    expect(diag.stageTileTerrainActive, '?v8art=0 stageTileTerrainActive is false').toBe(false);
-    expect(diag.v8LoadedPacks ?? [], '?v8art=0 loads zero v8 packs').toEqual([]);
-    expect(diag.atlasVramBytes, '?v8art=0 legacy atlas sentinel <= 12 MB').toBeLessThanOrEqual(LEGACY_MAX_ATLAS_VRAM_BYTES);
-    expect(diag.totalVramBytes, '?v8art=0 legacy total sentinel <= 24 MB').toBeLessThanOrEqual(LEGACY_MAX_TOTAL_VRAM_BYTES);
-
-    const shot = await page.locator(COMBAT_CANVAS).screenshot({ path: 'test-results/v08-legacy-optout-canvas.png' });
-    assertNonBlankPng(shot, 'Legacy opt-out canvas');
     collectors.assertClean();
   });
 });

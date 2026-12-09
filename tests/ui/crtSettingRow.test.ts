@@ -8,7 +8,6 @@ import type { UserSettingsSave } from '@content/saveTypes';
 import {
   SETTING_ROWS,
   SettingsPanel,
-  V8_SETTING_ROWS,
   activateSetting,
   activeSettingRows,
   adjustSetting,
@@ -45,23 +44,11 @@ describe('c1 — CRT FILTER settings row', () => {
     setSearch('');
   });
 
-  it('is hidden under ?v8art=0 opt-out so legacy settings stay at v0.7 parity (12 rows)', () => {
-    setSearch('?v8art=0');
-    expect(SETTING_ROWS).toHaveLength(12);
-    expect(SETTING_ROWS).not.toContain('crt');
-    expect(activeSettingRows()).toEqual(SETTING_ROWS);
-    const s = createHudFixture().settings;
-    const out = html({ ...s, crtMode: 'scanlines' });
-    expect(out).not.toContain('pause-crt');
-    expect(out).not.toContain('CRT FILTER');
-    expect(out).not.toContain('pause-crt-why');
-  });
-
-  it('sits in DISPLAY right after SCALING by default and cycles off → scanlines → crt (←/→ and confirm)', () => {
+  it('sits in DISPLAY right after SCALING and cycles off → scanlines → crt (←/→ and confirm)', () => {
     setSearch('');
-    expect(activeSettingRows()).toEqual(V8_SETTING_ROWS);
-    expect(V8_SETTING_ROWS).toHaveLength(13);
-    expect(V8_SETTING_ROWS.indexOf('crt')).toBe(V8_SETTING_ROWS.indexOf('scaling') + 1);
+    expect(activeSettingRows()).toEqual(SETTING_ROWS);
+    expect(SETTING_ROWS).toHaveLength(13);
+    expect(SETTING_ROWS.indexOf('crt')).toBe(SETTING_ROWS.indexOf('scaling') + 1);
     const s = createHudFixture().settings;
     expect(adjustSetting({ ...s, crtMode: 'off' }, 'crt', 1)).toEqual({ crtMode: 'scanlines' });
     expect(adjustSetting({ ...s, crtMode: 'scanlines' }, 'crt', 1)).toEqual({ crtMode: 'crt' });
@@ -80,7 +67,7 @@ describe('c1 — CRT FILTER settings row', () => {
     expect(off).toContain('CRT FILTER');
     expect(off).toMatch(/fs-setting-value is-off">OFF</);
     expect(off).not.toContain('pause-crt-why');
-    const row = V8_SETTING_ROWS.indexOf('crt');
+    const row = SETTING_ROWS.indexOf('crt');
     expect(off).toContain(`data-nav-index="${row}"`);
   });
 

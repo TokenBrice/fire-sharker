@@ -352,12 +352,8 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     }
   });
 
-  it('routes flamethrower to 8f ribbons (14–20 px wide Lv4–6), 4f crowns, 3f nozzles & tangent stitches under flag', () => {
-    // Flag OFF: legacy 4-frame 2× IDs preserved
-    const lv6Core = makeFlamerShot({ weaponLevel: 6, shotClass: 1, ageTicks: 0 });
-    expect(playerShotSpriteId(lv6Core, undefined, false)).toBe('shot_flamer_max_1');
-
-    // Flag ON: 8 scrolling body frames, widths strictly 14–20 logical px across Lv 4–6
+  it('routes flamethrower to 8f ribbons (14–20 px wide Lv4–6), 4f crowns, 3f nozzles & tangent stitches', () => {
+    // 8 scrolling body frames, widths strictly 14–20 logical px across Lv 4–6
     const seenFrames = new Set<string>();
     for (let t = 0; t < 16; t += 2) {
       seenFrames.add(playerShotSpriteId(makeFlamerShot({ weaponLevel: 6, shotClass: 1, ageTicks: t }), undefined, true));
@@ -459,13 +455,7 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     // end p1
   });
 
-  it('wires native 24/44/72 explosions (scale 1, never 2×-upscaled) under flag while keeping flag-off unchanged', () => {
-    // Flag OFF
-    expect(resolveExplosionSpec('small', false)).toMatchObject({ scale: 1, ticksPerFrame: 3 });
-    expect(resolveExplosionSpec('medium', false)).toMatchObject({ scale: 1, ticksPerFrame: 3 });
-    expect(resolveExplosionSpec('large', false)).toMatchObject({ scale: 2, ticksPerFrame: 4 });
-
-    // Flag ON
+  it('wires native 24/44/72 explosions (scale 1, never 2×-upscaled)', () => {
     const sm = resolveExplosionSpec('small', true);
     const md = resolveExplosionSpec('medium', true);
     const lg = resolveExplosionSpec('large', true);
@@ -522,10 +512,8 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     }
   });
 
-  it('routes Stage 2 spread bolts to 3-frame pulsing sprites under flag and passes 2P Lv6 opaque-core coverage <= 50%', () => {
+  it('routes Stage 2 spread bolts to 3-frame pulsing sprites and passes 2P Lv6 opaque-core coverage <= 50%', () => {
     const spreadShot = makeFlamerShot({ weaponId: 'wpn_spread', weaponLevel: 4, shotClass: 1, vx: 0, ageTicks: 0 });
-    expect(playerShotSpriteId(spreadShot, undefined, false)).toBe('shot_spread_lv4');
-
     const frames = new Set<string>();
     for (const age of [0, 2, 4]) {
       frames.add(playerShotSpriteId({ ...spreadShot, ageTicks: age }, undefined, true));

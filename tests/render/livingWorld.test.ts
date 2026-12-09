@@ -4,11 +4,7 @@
  *
  * Pure headless Vitest (zero PixiJS, zero DOM).
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-
-// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
-beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
-afterAll(() => vi.unstubAllGlobals());
+import { describe, expect, it } from 'vitest';
 import type { EnemyId } from '@content/types';
 import {
   BOSS_RESERVED_SLOTS,
@@ -565,7 +561,9 @@ describe('Exact settled-slot ground husk matching & water routing', () => {
     ev1.size = 'large';
     vfx1.ingestEvents(w1.events, w1);
 
-    expect(vfx1.decals.filter((d) => d.active)).toHaveLength(0);
+    // Over water: 0 land craters, 0 husks, + floating oil/water slick decal + geyser + concentric ripple
+    expect(vfx1.decals.filter((d) => d.active && !d.isWater)).toHaveLength(0);
+    expect(vfx1.decals.filter((d) => d.active && d.isWater)).toHaveLength(1);
     expect(vfx1.living.activeHuskCount()).toBe(0);
     const wfx1 = vfx1.waterFx.filter((w) => w.active);
     expect(wfx1.some((w) => w.kind === 'geyser')).toBe(true);
@@ -585,11 +583,12 @@ describe('Exact settled-slot ground husk matching & water routing', () => {
     ev2.size = 'large';
     vfx2.ingestEvents(w2.events, w2);
 
-    expect(vfx2.decals.filter((d) => d.active)).toHaveLength(0);
+    expect(vfx2.decals.filter((d) => d.active && !d.isWater)).toHaveLength(0);
+    expect(vfx2.decals.filter((d) => d.active && d.isWater)).toHaveLength(1);
     expect(vfx2.living.activeHuskCount()).toBe(0);
     expect(vfx2.waterFx.filter((w) => w.active).some((w) => w.kind === 'geyser')).toBe(true);
 
-    // Sector 3 (`iron_rail`): waterKillGeysers === false -> still no crater/husk, and no water geyser
+    // Sector 3 (`iron_rail`): v0.8 always emits water geyser + ripple + oil slick over water, still 0 craters/husks
     const w3 = makeWorld(15, 'sec_3_foundry_rail');
     const vfx3 = new VfxSystem(w3.runSeed, {}, waterSampler);
     const ev3 = pushEvent(w3.events, 'enemy_destroyed', w3.tick, 0)!;
@@ -599,9 +598,10 @@ describe('Exact settled-slot ground husk matching & water routing', () => {
     ev3.size = 'large';
     vfx3.ingestEvents(w3.events, w3);
 
-    expect(vfx3.decals.filter((d) => d.active)).toHaveLength(0);
+    expect(vfx3.decals.filter((d) => d.active && !d.isWater)).toHaveLength(0);
+    expect(vfx3.decals.filter((d) => d.active && d.isWater)).toHaveLength(1);
     expect(vfx3.living.activeHuskCount()).toBe(0);
-    expect(vfx3.waterFx.filter((w) => w.active)).toHaveLength(0);
+    expect(vfx3.waterFx.filter((w) => w.active).some((w) => w.kind === 'geyser')).toBe(true);
   });
 });
 
@@ -832,9 +832,9 @@ describe('Destructible bridges, charred canopies, off-screen pruning & freight t
     expect(vfx.living.charredCanopyIds.has(201)).toBe(true);
     expect(vfx.living.charredCanopyIds.has(202)).toBe(false);
 
-    // 4 spinning steel girders + twin geysers + twin concentric ripples
+    // 4 spinning steel bridge girders + 1 large-kill debris girder shard + twin geysers + twin concentric ripples
     const girders = vfx.debris.filter((d) => d.active && d.kind === 'girder');
-    expect(girders).toHaveLength(4);
+    expect(girders).toHaveLength(5);
     expect(vfx.waterFx.filter((w) => w.active && w.kind === 'geyser')).toHaveLength(2);
     expect(vfx.waterFx.filter((w) => w.active && w.kind === 'ripple')).toHaveLength(2);
 
@@ -844,7 +844,7 @@ describe('Destructible bridges, charred canopies, off-screen pruning & freight t
     bomb.xFx = 40 * FX_SCALE;
     bomb.yFx = 180 * FX_SCALE;
     vfx.ingestEvents(world.events, world);
-    expect(vfx.debris.filter((d) => d.active && d.kind === 'girder')).toHaveLength(4);
+    expect(vfx.debris.filter((d) => d.active && d.kind === 'girder')).toHaveLength(5);
 
     // Still retained at scrollPx = bridgeWorldY + 119 (not yet < scrollPx - 120)
     world.tick = 2;
@@ -931,10 +931,11 @@ describe('Destructible bridges, charred canopies, off-screen pruning & freight t
     expect(field.sampleSurface(bridge.centerX - bridge.spanW * 0.5 + 2, bridgeScreenY, scrollPx)).toBe('bridge');
 
     const husksBefore = vfx.living.activeHuskCount();
-    const decalsBefore = vfx.decals.filter((d) => d.active).length;
+    const landDecalsBefore = vfx.decals.filter((d) => d.active && !d.isWater).length;
+    const waterDecalsBefore = vfx.decals.filter((d) => d.active && d.isWater).length;
     const geysersBefore = vfx.waterFx.filter((w) => w.active && w.kind === 'geyser').length;
 
-    // Subsequent kill right over the collapsed central channel produces water geyser and ZERO floating crater/husk
+    // Subsequent kill right over the collapsed central channel produces water geyser + slick and ZERO floating land crater/husk
     world.tick = 3;
     clearEvents(world.events);
     const chasmKill = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
@@ -945,7 +946,8 @@ describe('Destructible bridges, charred canopies, off-screen pruning & freight t
     vfx.ingestEvents(world.events, world);
 
     expect(vfx.living.activeHuskCount()).toBe(husksBefore);
-    expect(vfx.decals.filter((d) => d.active)).toHaveLength(decalsBefore);
+    expect(vfx.decals.filter((d) => d.active && !d.isWater)).toHaveLength(landDecalsBefore);
+    expect(vfx.decals.filter((d) => d.active && d.isWater)).toHaveLength(waterDecalsBefore + 1);
     expect(vfx.waterFx.filter((w) => w.active && w.kind === 'geyser').length).toBeGreaterThan(geysersBefore);
   });
 
@@ -1335,7 +1337,7 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     evSea.size = 'large';
     vfxSea.ingestEvents(wSea.events, wSea);
     expect(vfxSea.living.destroyedBridgeIds.has(501)).toBe(true);
-    expect(vfxSea.debris.filter((d) => d.active && d.kind === 'girder')).toHaveLength(4);
+    expect(vfxSea.debris.filter((d) => d.active && d.kind === 'girder')).toHaveLength(5);
     expect(vfxSea.waterFx.filter((w) => w.active && w.kind === 'geyser').length).toBeGreaterThanOrEqual(2);
 
     // 4. Decorative freight train is gated strictly on `field.hasDecorativeTrain` (suppressed on iron_rail & arctic_citadel!)
@@ -1556,7 +1558,8 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
     evCrevasse.kind = 'ground';
     evCrevasse.size = 'medium';
     vfx5.ingestEvents(w5.events, w5);
-    expect(vfx5.decals.filter((d) => d.active)).toHaveLength(0);
+    expect(vfx5.decals.filter((d) => d.active && !d.isWater)).toHaveLength(0);
+    expect(vfx5.decals.filter((d) => d.active && d.isWater)).toHaveLength(1);
     expect(vfx5.living.activeHuskCount()).toBe(0);
     expect(vfx5.waterFx.filter((w) => w.active && w.kind === 'geyser').length).toBeGreaterThanOrEqual(1);
 

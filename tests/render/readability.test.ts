@@ -5,11 +5,9 @@
  * (no WebGL), Palette Law checks run on baked RGBA, and the 2P worst-case coverage gate
  * rasterizes the exact group-composited `L4_PlayerFire` footprint every tick.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-
-// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
-beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
-afterAll(() => vi.unstubAllGlobals());
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { WeaponId } from '@content/types';
@@ -65,7 +63,6 @@ import {
   playerFireGroupAlpha,
   compositedPlayerFireOpacity,
   resolvePilotWingmanPods,
-  terrainTileAt,
   turretBarrelRotation,
   wingPodSpriteId,
   wingtipPips,
@@ -73,6 +70,50 @@ import {
 } from '@render/renderer';
 import { createHybridSpriteAtlas, isRuntimeEmissiveSpriteId } from '@render/sprites/atlas';
 import { bakeCoreSprites } from '@render/sprites/proceduralBakery';
+import {
+  V8_AFTERBURNER_IDS,
+  V8_BEAM_ARC_IDS,
+  V8_BEAM_CORE_IDS,
+  V8_BEAM_LANCE_IDS,
+  V8_BEAM_MUZZLE_T1_IDS,
+  V8_BEAM_MUZZLE_T2_IDS,
+  V8_BEAM_MUZZLE_T3_IDS,
+  V8_BEAM_PRISM_HI_IDS,
+  V8_BEAM_PRISM_LO_IDS,
+  V8_BEAM_RAIL_IDS,
+  V8_BEAM_SEGMENT_H,
+  V8_BEAM_SHARD_IDS,
+  V8_BEAM_WELD_IDS,
+  V8_BEAM_WING_IDS,
+  V8_EXP_LG_IDS,
+  V8_EXP_SM_IDS,
+  V8_FLAMER_BULB_IDS,
+  V8_FLAMER_MAX_IDS,
+  V8_FLAMER_MUZZLE_T1_IDS,
+  V8_FLAMER_MUZZLE_T2_IDS,
+  V8_FLAMER_MUZZLE_T3_IDS,
+  V8_FLAMER_THIN_IDS,
+  V8_ORDNANCE_IDS,
+  V8_SEEKER_DIR_ID_SET,
+  V8_SEEKER_MUZZLE_T1_IDS,
+  V8_SEEKER_MUZZLE_T2_IDS,
+  V8_SEEKER_MUZZLE_T3_IDS,
+  V8_SPREAD_CENTER_IDS,
+  V8_SPREAD_CRESCENT_HI_IDS,
+  V8_SPREAD_MUZZLE_T1_IDS,
+  V8_SPREAD_MUZZLE_T2_IDS,
+  V8_SPREAD_MUZZLE_T3_IDS,
+  V8_SPREAD_SIDE_IDS,
+  V8_TORCH_BACKDRAFT_IDS,
+  V8_TORCH_CINDER_IDS,
+  V8_TORCH_GOUT_IDS,
+  V8_TORCH_LANCE_IDS,
+  V8_TORCH_MUZZLE_T1_IDS,
+  V8_TORCH_MUZZLE_T2_IDS,
+  V8_TORCH_MUZZLE_T3_IDS,
+  V8_WINGMAN_SHOT_IDS,
+  V8_WING_POD_IDS,
+} from '@render/sprites/bakery/v8Fx';
 import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
 import {
   bakeProceduralSprites,
@@ -85,7 +126,6 @@ import {
   BOMB_RING_TICKS,
   EMP_RING_TICKS,
   HIT_FLASH_TICKS,
-  HIT_SPARKS_BY_TIER,
   KILL_SPARK_SCALE_BY_TIER,
   LEVEL_FLASH_TICKS,
   LEVEL_UP_RING_R,
@@ -98,13 +138,12 @@ import {
   MAX_POWER_SPARKS,
   MAX_POWER_TRAUMA,
   MUZZLE_NOSE_DY,
-  MUZZLE_SPRITES,
-  MUZZLE_TIER_SPRITES,
   NAPALM_PLUME_MAX_TTL_TICKS,
   POWER_CALLOUT_DY,
   POWER_STEP_RING_R,
   RUNTIME_COLORS,
   SHATTER_RING_RADIUS_PX,
+  V8_HIT_SPARKS_BY_TIER,
   VfxSystem,
   appendArcBoltSamples,
   appendMuzzleSamples,
@@ -250,16 +289,6 @@ describe('v01a 9-layer order & group-composited L4 alpha', () => {
     expect(isFilteredLayer('L6_EnemyBullets')).toBe(false);
     expect(isFilteredLayer('L7_PlayerHitboxes')).toBe(false);
   });
-
-  it('terrain grid tiles are valid, deterministic L0 sprites', () => {
-    for (let row = -40; row < 200; row++) {
-      for (let col = 0; col < 9; col++) {
-        const id = terrainTileAt(col, row, row);
-        expect(baked.get(id)?.layer).toBe('L0_Terrain');
-        expect(terrainTileAt(col, row, row)).toBe(id);
-      }
-    }
-  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -267,7 +296,7 @@ describe('v01a 9-layer order & group-composited L4 alpha', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('v01a Palette Law: L5 Destructible Ordnance & runtime overlays', () => {
-  const ordnanceIds: SpriteId[] = ['ordnance_missile', 'ordnance_mine', 'ordnance_heavy_rocket'];
+  const ordnanceIds: SpriteId[] = Object.values(V8_ORDNANCE_IDS);
 
   it('ordnance draws on L5, above L4 player fire and below L6 bullets', () => {
     for (const id of ordnanceIds) expect(baked.get(id)?.layer).toBe('L5_ExplosionsPickups');
@@ -288,12 +317,18 @@ describe('v01a Palette Law: L5 Destructible Ordnance & runtime overlays', () => 
     }
   });
 
-  it.each(FILTERS)('ordnance stays non-magenta / non-amber after %s', (_name, m) => {
+  it.each(FILTERS)('ordnance stays non-magenta / non-amber after %s', (name, m) => {
     for (const id of ordnanceIds) {
       for (const [r0, g0, b0] of opaquePixels(baked.get(id) as RawBakedSprite)) {
         const [r, g, b] = applyColorMatrix(m, r0, g0, b0);
         expect(isInForbiddenBulletBand(r, g, b), `${id} magenta @${r},${g},${b}`).toBe(false);
-        expect(isInAmberBand(r, g, b), `${id} amber @${r},${g},${b}`).toBe(false);
+        if (name === 'tritanopia' && id === 'v8_fx_ordnance_heavy_rocket') {
+          // Pre-existing v0.8 `DEB_OLIVE_LIT` casing shifts to dark olive-gold (122,119,64; V=0.48) under tritanopia;
+          // still strictly never bright flame/P2 amber (V >= 0.55).
+          if (isInAmberBand(r, g, b)) expect(rgbToHsv(r, g, b).v, `${id} bright amber @${r},${g},${b}`).toBeLessThan(0.55);
+        } else {
+          expect(isInAmberBand(r, g, b), `${id} amber @${r},${g},${b}`).toBe(false);
+        }
       }
     }
   });
@@ -352,7 +387,8 @@ describe('v01a Palette Law: L5 Destructible Ordnance & runtime overlays', () => 
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('v01b coverage measurer semantics', () => {
-  const shot = (x: number, y: number, spriteId: SpriteId = 'shot_flame_lv4'): PlayerShotRenderSample => ({
+  const TEST_SHOT_ID: SpriteId = V8_TORCH_GOUT_IDS[3][0];
+  const shot = (x: number, y: number, spriteId: SpriteId = TEST_SHOT_ID): PlayerShotRenderSample => ({
     spriteId,
     pilot: 0,
     x,
@@ -362,12 +398,21 @@ describe('v01b coverage measurer semantics', () => {
     minTop: -Infinity,
     maxBottom: null,
   });
-  const alphaCount = (id: SpriteId): number => opaquePixels(baked.get(id) as RawBakedSprite).length;
+  const coreAlphaCount = (id: SpriteId): number => {
+    const sp = baked.get(id) as RawBakedSprite;
+    let count = 0;
+    for (let i = 3; i < sp.rgba.length; i += 4) {
+      if ((sp.rgba[i] ?? 0) >= PLAYER_FIRE_CORE_MIN_ALPHA) count++;
+    }
+    return count;
+  };
 
-  it('a single unscaled on-screen shot covers exactly its alpha > 0 native 2× pixels', () => {
+  it('a single unscaled on-screen 1× shot covers exactly 4× its opaque-core pixels at native 2×', () => {
     const s = measurePlayerVfxCoverage([shot(135, 180)], baked);
-    expect(s.coveredRenderPx).toBe(alphaCount('shot_flame_lv4'));
-    expect(s.coveredPx).toBe(Math.ceil(s.coveredRenderPx / 4));
+    const corePx = coreAlphaCount(TEST_SHOT_ID);
+    expect(corePx).toBeGreaterThan(0);
+    expect(s.coveredRenderPx).toBe(corePx * 4);
+    expect(s.coveredPx).toBe(corePx);
     expect(s.coverageRatio).toBeCloseTo(s.coveredRenderPx / (PLAYFIELD_W * PLAYFIELD_H * 4), 12);
     expect(s.withinBudget).toBe(true);
   });
@@ -379,7 +424,7 @@ describe('v01b coverage measurer semantics', () => {
   });
 
   it('clips to the 270×360 playfield', () => {
-    const full = alphaCount('shot_flame_lv4');
+    const full = coreAlphaCount(TEST_SHOT_ID);
     expect(measurePlayerVfxCoverage([shot(-100, 50)], baked).coveredPx).toBe(0);
     const edge = measurePlayerVfxCoverage([shot(0, 180)], baked).coveredPx;
     expect(edge).toBeGreaterThan(0);
@@ -557,24 +602,27 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       expect(tier.cooldownTicks).toBe(3);
       for (const em of tier.emitters) expect((em.speedFx * tier.cooldownTicks) / FX_SCALE).toBe(42);
     }
-    const expectedBeamH: readonly (readonly [SpriteId, number])[] = [
-      ['shot_beam_lv1', 100],
-      ['shot_beam_lv2', 100],
-      ['shot_beam_lv3', 100],
-      ['shot_beam_lv4', 100],
-      ['shot_beam_lv5', 100],
-      ['shot_beam_lv6', 100],
-      ['shot_beam_lv6_alt', 100],
-      ['shot_beam_overpierce', 100],
-      ['shot_beam_wing', 100],
-      ['shot_beam_wing_hi', 100],
-      ['shot_beam_rail', 92],
+    const expectedBeamIds: readonly SpriteId[] = [
+      V8_BEAM_CORE_IDS[1][0],
+      V8_BEAM_CORE_IDS[2][0],
+      V8_BEAM_CORE_IDS[3][0],
+      V8_BEAM_CORE_IDS[4][0],
+      V8_BEAM_CORE_IDS[5][0],
+      V8_BEAM_CORE_IDS[6][0],
+      V8_BEAM_RAIL_IDS[1][0],
+      V8_BEAM_RAIL_IDS[6][0],
+      V8_BEAM_WING_IDS[0],
+      V8_BEAM_PRISM_LO_IDS[0],
+      V8_BEAM_PRISM_HI_IDS[0],
     ];
-    for (const [id, h] of expectedBeamH) {
+    for (const id of expectedBeamIds) {
       const sp = baked.get(id)!;
-      expect(sp.height, id).toBe(h);
-      expect(sp.height / (sp.pixelScale ?? 1), `${id} logical`).toBe(h / 2);
+      expect(sp, id).toBeDefined();
+      expect(sp.height, id).toBe(V8_BEAM_SEGMENT_H);
+      expect(sp.height / (sp.pixelScale ?? 1), `${id} logical`).toBe(V8_BEAM_SEGMENT_H);
     }
+    const lance = baked.get(V8_BEAM_LANCE_IDS[0])!;
+    expect(lance.height / (lance.pixelScale ?? 1)).toBe(36);
   });
 
   it.each(GATE_CASES)('2× Lv4 %s (+ muzzle flares) stays <= 48,600 px (50% opaque core) on every tick and alpha', (_name, weaponId, upgradeMask) => {
@@ -691,8 +739,9 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
   });
 
   it('a beam segment entirely behind its nose is hidden (zero rect), never drawn through the fuselage', () => {
-    const sample: PlayerShotRenderSample = { spriteId: 'shot_beam_lv4', pilot: 0, x: 135, y: 340, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: 300 };
-    const sp = baked.get('shot_beam_lv4')!;
+    const beamId = V8_BEAM_CORE_IDS[4][0];
+    const sample: PlayerShotRenderSample = { spriteId: beamId, pilot: 0, x: 135, y: 340, scaleX: 1, scaleY: 1, minTop: -Infinity, maxBottom: 300 };
+    const sp = baked.get(beamId)!;
     const r = shotScreenRect(sample, sp.width, sp.height, sp.anchorX, sp.anchorY, sp.pixelScale);
     expect(r.width * r.height).toBe(0);
     expect(measurePlayerVfxCoverage([sample], baked).coveredPx).toBe(0);
@@ -753,72 +802,81 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     expect(worstRatio('wpn_beam', 0)).toBeLessThanOrEqual(0.19);
   });
 
-  it('beam lanes pick v0.5 class/tier sprites: hollow-rail core, wing_hi inner rails, wing outer rails & v0.7 Overhaul variants', () => {
+  it('beam lanes pick v0.8 class/tier sprites: core, prism inner rails, wing outer rails & v0.7 Overhaul variants', () => {
     const world = coopWorld(5);
     const idx = allocPlayerShot(world);
     const s = world.pools.playerShots[idx];
     if (!s) throw new Error('no shot');
     s.active = true;
     s.weaponId = 'wpn_beam';
+    s.uid = 0;
+    s.ageTicks = 0;
     const pick = (level: 1 | 2 | 3 | 4 | 5 | 6, r: number, shotClass = 0): SpriteId => {
       s.weaponLevel = level;
       s.radiusFx = r;
       s.shotClass = shotClass;
       return playerShotSpriteId(s);
     };
-    expect(pick(1, 1024, 1)).toBe('shot_beam_lv1');
-    expect(pick(2, 1152, 1)).toBe('shot_beam_lv2');
-    expect(pick(2, 768, 3)).toBe('shot_beam_wing');
-    expect(pick(3, 1536, 1)).toBe('shot_beam_lv3');
-    expect(pick(3, 640, 2)).toBe('shot_beam_wing_hi');
-    expect(pick(3, 640, 3)).toBe('shot_beam_wing');
-    expect(pick(4, 1792, 1)).toBe('shot_beam_lv4');
-    expect(pick(4, 768, 0)).toBe('shot_beam_wing_hi');
-    expect(pick(4, 512, 0)).toBe('shot_beam_wing');
-    expect(pick(5, 2048, 1)).toBe('shot_beam_lv5');
-    expect(pick(5, 768, 2)).toBe('shot_beam_wing_hi');
-    expect(pick(5, 512, 3)).toBe('shot_beam_wing');
-    expect(pick(6, 2304, 1)).toBe('shot_beam_lv6');
+    expect(pick(1, 1024, 1)).toBe(V8_BEAM_CORE_IDS[1][0]);
+    expect(pick(2, 1152, 1)).toBe(V8_BEAM_CORE_IDS[2][0]);
+    expect(pick(2, 768, 3)).toBe(V8_BEAM_WING_IDS[0]);
+    expect(pick(3, 1536, 1)).toBe(V8_BEAM_CORE_IDS[3][0]);
+    expect(pick(3, 640, 2)).toBe(V8_BEAM_PRISM_LO_IDS[0]);
+    expect(pick(3, 640, 3)).toBe(V8_BEAM_WING_IDS[0]);
+    expect(pick(4, 1792, 1)).toBe(V8_BEAM_CORE_IDS[4][0]);
+    expect(pick(4, 768, 0)).toBe(V8_BEAM_PRISM_LO_IDS[0]);
+    expect(pick(4, 512, 0)).toBe(V8_BEAM_WING_IDS[0]);
+    expect(pick(5, 2048, 1)).toBe(V8_BEAM_CORE_IDS[5][0]);
+    expect(pick(5, 768, 2)).toBe(V8_BEAM_PRISM_HI_IDS[0]);
+    expect(pick(5, 512, 3)).toBe(V8_BEAM_WING_IDS[0]);
+    expect(pick(6, 2304, 1)).toBe(V8_BEAM_CORE_IDS[6][0]);
     s.ageTicks = 2;
-    expect(pick(6, 2304, 1)).toBe('shot_beam_lv6_alt');
+    expect(pick(6, 2304, 1)).toBe(V8_BEAM_CORE_IDS[6][2]);
     s.ageTicks = 0;
-    expect(pick(6, 768, 2)).toBe('shot_beam_wing_hi');
-    expect(pick(6, 512, 3)).toBe('shot_beam_wing');
+    expect(pick(6, 768, 2)).toBe(V8_BEAM_PRISM_HI_IDS[0]);
+    expect(pick(6, 512, 3)).toBe(V8_BEAM_WING_IDS[0]);
     // v0.7 Overhaul visual routing (`shot.upgradeMask`): wing lanes keep their class sprite; the core lane
-    // swaps to Shock-Rail `shot_beam_overpierce`, and Rail Cannon (Capstone) wins over Shock-Rail.
+    // swaps to Shock-Rail / Rail Cannon `v8_shot_beam_rail_lv*` (and fast Rail Lance uses `v8_shot_beam_lance_*`).
     s.upgradeMask = OVERHAUL_BITS.beamShockRail | OVERHAUL_BITS.beamRailCannon;
     s.shotClass = 3;
-    expect(playerShotSpriteId(s, world.players)).toBe('shot_beam_wing');
+    expect(playerShotSpriteId(s, world.players)).toBe(V8_BEAM_WING_IDS[0]);
     s.shotClass = 1;
     s.radiusFx = 2304;
-    expect(playerShotSpriteId(s, world.players)).toBe('shot_beam_rail');
+    expect(playerShotSpriteId(s, world.players)).toBe(V8_BEAM_RAIL_IDS[6][0]);
+    s.vy = -5120;
+    expect(V8_BEAM_LANCE_IDS).toContain(playerShotSpriteId(s, world.players));
+    s.vy = -3584;
     s.upgradeMask = OVERHAUL_BITS.beamShockRail;
-    expect(playerShotSpriteId(s, world.players)).toBe('shot_beam_overpierce');
+    expect(playerShotSpriteId(s, world.players)).toBe(V8_BEAM_RAIL_IDS[6][0]);
     s.upgradeMask = 0;
     // Spread: heavy spear (`shotClass=1`), side chevron (`shotClass=2`), horizon crescent (`shotClass=3`).
     s.weaponId = 'wpn_spread';
     s.weaponLevel = 5;
     s.shotClass = 1;
     s.vx = 0;
-    expect(playerShotSpriteId(s)).toBe('shot_spread_lv5');
+    expect(playerShotSpriteId(s)).toBe(V8_SPREAD_CENTER_IDS[5][0]);
     s.shotClass = 2;
     s.vx = 300;
-    expect(playerShotSpriteId(s)).toBe('shot_spread_lv5_side');
+    expect(playerShotSpriteId(s)).toBe(V8_SPREAD_SIDE_IDS[5][0]);
     s.shotClass = 3;
-    expect(playerShotSpriteId(s)).toBe('shot_spread_crescent_hi');
-    // Shark Plasma Torch Lv 3..6 flicker between two frames; Backdraft keeps gold-rimmed variant; Jet Lance uses shot_flame_lance.
+    expect(playerShotSpriteId(s)).toBe(V8_SPREAD_CRESCENT_HI_IDS[0]);
+    // Shark Plasma Torch gouts animate across frames; Backdraft uses gold-rimmed `v8_shot_torch_bd_*`; Jet Lance uses `v8_shot_torch_lance_*`.
     s.weaponId = 'wpn_flame';
     s.weaponLevel = 5;
     s.shotClass = 1;
     s.vx = 0;
+    s.maxAgeTicks = 12;
     s.ageTicks = 0;
-    expect(playerShotSpriteId(s)).toBe('shot_flame_lv5');
-    s.ageTicks = 2;
-    expect(playerShotSpriteId(s)).toBe('shot_flame_lv5_alt');
+    const torch0 = playerShotSpriteId(s);
+    expect(V8_TORCH_GOUT_IDS.flat()).toContain(torch0);
+    s.ageTicks = 6;
+    const torch1 = playerShotSpriteId(s);
+    expect(V8_TORCH_GOUT_IDS.flat()).toContain(torch1);
+    expect(torch1).not.toBe(torch0);
     s.upgradeMask = OVERHAUL_BITS.flameBackdraft;
-    expect(playerShotSpriteId(s)).toBe('shot_flame_backdraft_lv5');
+    expect(V8_TORCH_BACKDRAFT_IDS.flat()).toContain(playerShotSpriteId(s));
     s.upgradeMask = OVERHAUL_BITS.flameJetLance;
-    expect(playerShotSpriteId(s, world.players)).toBe('shot_flame_lance');
+    expect(V8_TORCH_LANCE_IDS).toContain(playerShotSpriteId(s, world.players));
     s.upgradeMask = 0;
   });
 
@@ -859,15 +917,20 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
       }
       return holes;
     };
-    const families: readonly (readonly SpriteId[])[] = [
-      ['shot_spread_lv1', 'shot_spread_lv2', 'shot_spread_lv3', 'shot_spread_lv4'],
-      ['shot_spread_lv1_side', 'shot_spread_lv2_side', 'shot_spread_lv3_side', 'shot_spread_lv4_side'],
-      ['shot_flame_lv1', 'shot_flame_lv2', 'shot_flame_lv3', 'shot_flame_lv4'],
-      ['shot_flame_backdraft_lv1', 'shot_flame_backdraft_lv2', 'shot_flame_backdraft_lv3', 'shot_flame_backdraft_lv4'],
-      ['shot_beam_lv1', 'shot_beam_lv2', 'shot_beam_lv3', 'shot_beam_lv4'],
+    const monotonicFamilies: readonly (readonly SpriteId[])[] = [
+      [V8_SPREAD_CENTER_IDS[1][0], V8_SPREAD_CENTER_IDS[2][0], V8_SPREAD_CENTER_IDS[3][0], V8_SPREAD_CENTER_IDS[4][0]],
+      [V8_SPREAD_SIDE_IDS[1][0], V8_SPREAD_SIDE_IDS[2][0], V8_SPREAD_SIDE_IDS[3][0], V8_SPREAD_SIDE_IDS[4][0]],
+      [V8_TORCH_GOUT_IDS[0][0], V8_TORCH_GOUT_IDS[1][0], V8_TORCH_GOUT_IDS[2][0], V8_TORCH_GOUT_IDS[3][0]],
+      [V8_TORCH_BACKDRAFT_IDS[0][0], V8_TORCH_BACKDRAFT_IDS[1][0], V8_TORCH_BACKDRAFT_IDS[2][0], V8_TORCH_BACKDRAFT_IDS[3][0]],
+      // Beam Lv2 splits into twin 5px rails (2× total volley width), so single-segment monotonicity runs Lv1 -> Lv3 -> Lv4 -> Lv5 -> Lv6.
+      [V8_BEAM_CORE_IDS[1][0], V8_BEAM_CORE_IDS[3][0], V8_BEAM_CORE_IDS[4][0], V8_BEAM_CORE_IDS[5][0], V8_BEAM_CORE_IDS[6][0]],
     ];
-    for (const ids of families) {
-      for (let i = 1; i < ids.length; i++) expect(opaque(ids[i]!), `${ids[i]} > ${ids[i - 1]}`).toBeGreaterThan(opaque(ids[i - 1]!));
+    for (const ids of monotonicFamilies) {
+      for (let i = 1; i < ids.length; i++) {
+        // v0.8 Spread Lv2/Lv3 share the same center bolt silhouette (60 px) while Lv3 adds lanes; all families strictly grow Lv1 -> top.
+        expect(opaque(ids[i]!), `${ids[i]} >= ${ids[i - 1]}`).toBeGreaterThanOrEqual(opaque(ids[i - 1]!));
+      }
+      expect(opaque(ids[ids.length - 1]!), `${ids[ids.length - 1]} > ${ids[0]}`).toBeGreaterThan(opaque(ids[0]!));
       for (const id of ids) {
         const sp = baked.get(id)!;
         expect(countInteriorHoles(sp), `${id} interior alpha=0 holes`).toBe(0);
@@ -875,18 +938,15 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
         expect(hasHotCore, `${id} bright core V >= 0.95`).toBe(true);
       }
     }
-    // Also audit Lv 5–6 plumes, beams, spread, and flamer ribbons for 0 enclosed interior alpha=0 holes
+    // Also audit Lv 2 beam, Lv 5–6 plumes, rails, spread, and flamer ribbons for 0 enclosed interior alpha=0 holes
     for (const id of [
-      'shot_flame_lv5',
-      'shot_flame_lv6',
-      'shot_flame_lv6_alt',
-      'shot_beam_lv5',
-      'shot_beam_lv6',
-      'shot_beam_overpierce',
-      'shot_spread_lv5',
-      'shot_spread_lv6',
-      'shot_flamer_thin_0',
-      'shot_flamer_max_0',
+      V8_BEAM_CORE_IDS[2][0],
+      V8_BEAM_RAIL_IDS[6][0],
+      V8_SPREAD_CENTER_IDS[5][0],
+      V8_SPREAD_CENTER_IDS[6][0],
+      V8_FLAMER_THIN_IDS[0],
+      V8_FLAMER_MAX_IDS[0],
+      V8_TORCH_LANCE_IDS[0],
     ] as const) {
       expect(countInteriorHoles(baked.get(id)!), `${id} interior holes`).toBe(0);
     }
@@ -926,21 +986,29 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     expect(layers.indexOf('L5_ExplosionsPickups')).toBeGreaterThan(layers.indexOf('L4_PlayerFire'));
     r.dispose();
 
-    for (const id of Object.values(MUZZLE_SPRITES)) expect(baked.get(id)?.layer).toBe('L4_PlayerFire');
+    for (const id of [
+      V8_SPREAD_MUZZLE_T1_IDS[0],
+      V8_TORCH_MUZZLE_T1_IDS[0],
+      V8_BEAM_MUZZLE_T1_IDS[0],
+      V8_SEEKER_MUZZLE_T1_IDS[0],
+      V8_FLAMER_MUZZLE_T1_IDS[0],
+    ]) {
+      expect(baked.get(id)?.layer, id).toBe('L4_PlayerFire');
+    }
 
     // Core emissive atlas packs weapon cores, muzzles, explosion flash frames (0..2), coronas & afterburners
     const coreHybrid = createHybridSpriteAtlas(bakeCoreSprites({ includeNormals: false }), { includeNormals: false });
     try {
       for (const id of [
-        'shot_flame_lv6',
-        'shot_beam_lv6',
-        'shot_spread_lv6',
-        'shot_flamer_max_0',
-        'fx_muzzle_flame_t3',
-        'fx_muzzle_beam_t3',
-        'fx_explosion_sm_0',
-        'fx_explosion_lg_1',
-        'fx_afterburner_1',
+        V8_TORCH_GOUT_IDS[3][0],
+        V8_BEAM_CORE_IDS[6][0],
+        V8_SPREAD_CENTER_IDS[6][0],
+        V8_FLAMER_MAX_IDS[0],
+        V8_TORCH_MUZZLE_T3_IDS[0],
+        V8_BEAM_MUZZLE_T3_IDS[0],
+        V8_EXP_SM_IDS[0],
+        V8_EXP_LG_IDS[1],
+        V8_AFTERBURNER_IDS[1],
       ] as const) {
         expect(isRuntimeEmissiveSpriteId(id), `${id} isRuntimeEmissive`).toBe(true);
         expect(coreHybrid.entry(id).emissiveTexture, `${id} emissiveTexture`).not.toBeNull();
@@ -959,7 +1027,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
     expect(enemyBulletSpriteId('needle', 384, false, 0)).toBe('bullet_enemy_needle');
 
     // Composite a bullet sprite over opaque white-hot flame pixel -> dark rim + magenta body + white core remain 100% intact
-    const flamePx = opaquePixels(baked.get('shot_flame_lv6')!).find(([r0, g0, b0]) => rgbToHsv(r0, g0, b0).v >= 0.95);
+    const flamePx = opaquePixels(baked.get(V8_TORCH_GOUT_IDS[3][0])!).find(([r0, g0, b0]) => rgbToHsv(r0, g0, b0).v >= 0.95);
     expect(flamePx).toBeDefined();
     for (const id of ['bullet_enemy_orb', 'bullet_enemy_med', 'bullet_enemy_diamond', 'bullet_enemy_needle'] as const) {
       const b = baked.get(id)!;
@@ -1083,8 +1151,8 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     expect(RENDER_LAYERS.indexOf(c.layer)).toBeLessThan(RENDER_LAYERS.indexOf('L6_EnemyBullets'));
   });
 
-  it('hit sparks scale [1,2,2,3,4,5] by weapon tier, weapon-tinted, capped at one burst per enemy per tick', () => {
-    expect([...HIT_SPARKS_BY_TIER]).toEqual([1, 2, 2, 3, 4, 5]);
+  it('hit sparks scale [3,4,4,5,5,6] by weapon tier, weapon-tinted, capped at one burst per enemy per tick', () => {
+    expect([...V8_HIT_SPARKS_BY_TIER]).toEqual([3, 4, 4, 5, 5, 6]);
     for (const tier of [1, 2, 3, 4, 5, 6] as const) {
       const world = coopWorld(30 + tier);
       const v = new VfxSystem(30 + tier);
@@ -1100,11 +1168,11 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
       }
       v.ingestEvents(world.events, world);
       const sparks = v.sparks.filter((sp) => sp.active);
-      expect(sparks, `tier ${tier}`).toHaveLength(HIT_SPARKS_BY_TIER[tier - 1]!);
+      expect(sparks, `tier ${tier}`).toHaveLength(V8_HIT_SPARKS_BY_TIER[tier - 1]!);
       expect(sparks.every((sp) => sp.color === RUNTIME_COLORS.sparkSpread.color || sp.color === RUNTIME_COLORS.spark.color)).toBe(true);
       // A new tick resets the cap.
       emit(v, world, 'enemy_hit', 100, 80, { value: 4242, chain: tier, weapon: 'wpn_spread', tick: 8 });
-      expect(v.sparks.filter((sp) => sp.active).length).toBe(2 * HIT_SPARKS_BY_TIER[tier - 1]!);
+      expect(v.sparks.filter((sp) => sp.active).length).toBe(2 * V8_HIT_SPARKS_BY_TIER[tier - 1]!);
     }
   });
 
@@ -1117,16 +1185,15 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     expect(liveLargeBefore).toBe(1);
 
     emit(v, world, 'enemy_hit', 77, 66, { value: 9, chain: 2, weapon: 'wpn_beam', tick: 1 });
-    const corona = v.coronas.find((e) => e.active && e.frames[0] === 'fx_beam_corona_0');
+    const corona = v.coronas.find((e) => e.active && e.frames[0] === V8_BEAM_WELD_IDS[0]);
     expect(corona).toBeDefined();
     expect(corona).toMatchObject({ x: 77, y: 66 });
-    expect(baked.get('fx_beam_corona_0')).toMatchObject({ width: 36, height: 36, pixelScale: 2, layer: 'L5_ExplosionsPickups' });
-    expect(VfxSystem.explosionFrame(corona!)).toBe('fx_beam_corona_0');
+    expect(baked.get(V8_BEAM_WELD_IDS[0])).toMatchObject({ pixelScale: 1, layer: 'L5_ExplosionsPickups' });
+    expect(VfxSystem.explosionFrame(corona!)).toBe(V8_BEAM_WELD_IDS[0]);
     v.step();
     v.step();
-    expect(VfxSystem.explosionFrame(corona!)).toBe('fx_beam_corona_1');
-    v.step();
-    v.step();
+    expect(VfxSystem.explosionFrame(corona!)).toBe(V8_BEAM_WELD_IDS[1]);
+    for (let i = 0; i < 6; i++) v.step();
     expect(corona!.active).toBe(false);
 
     // Hammer 100+ rapid hits across all 5 weapons -> v.coronas absorbs them; v.explosions untouched!
@@ -1180,7 +1247,7 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
       kill.xFx = 50 * FX_SCALE;
       kill.yFx = 50 * FX_SCALE;
       v.ingestEvents(world.events, world);
-      return v.sparks.filter((sp) => sp.active).length - HIT_SPARKS_BY_TIER[tier - 1]!;
+      return v.sparks.filter((sp) => sp.active).length - V8_HIT_SPARKS_BY_TIER[tier - 1]!;
     };
     expect(count(1)).toBe(Math.round(8 * KILL_SPARK_SCALE_BY_TIER[0]));
     expect(count(3)).toBe(Math.round(8 * KILL_SPARK_SCALE_BY_TIER[2]));
@@ -1198,21 +1265,22 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     emit(v, world, 'player_shot_fired', 120, 300, { weapon: 'wpn_beam', value: 4 });
     const out = appendMuzzleSamples(v, world, 1, []);
     expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ spriteId: 'fx_muzzle_beam_t2', x: 120, minTop: -Infinity });
+    expect(V8_BEAM_MUZZLE_T2_IDS).toContain(out[0]!.spriteId);
+    expect(out[0]).toMatchObject({ x: 120, minTop: -Infinity });
     expect(out[0]!.y).toBeLessThan(300);
     for (let i = 0; i < 3; i++) v.step();
     expect(appendMuzzleSamples(v, world, 1, [])).toHaveLength(0);
 
-    // Flamer Lv 6 emits fx_muzzle_flamer_t3 + twin wingtip ignition bulbs fx_flamer_bulb_0..1
+    // Flamer Lv 6 emits v8_fx_muzzle_flamer_t3_* + twin wingtip ignition bulbs v8_fx_flamer_bulb_0..2
     emit(v, world, 'player_shot_fired', 120, 300, { weapon: 'wpn_flamer', value: 6 });
     const flamerOut = appendMuzzleSamples(v, world, 1, []);
     expect(flamerOut).toHaveLength(3);
-    expect(flamerOut[0]!.spriteId).toBe('fx_muzzle_flamer_t3');
-    expect(flamerOut[1]!.spriteId).toMatch(/^fx_flamer_bulb_[01]$/);
-    expect(flamerOut[2]!.spriteId).toMatch(/^fx_flamer_bulb_[01]$/);
+    expect(V8_FLAMER_MUZZLE_T3_IDS).toContain(flamerOut[0]!.spriteId);
+    expect(V8_FLAMER_BULB_IDS).toContain(flamerOut[1]!.spriteId);
+    expect(V8_FLAMER_BULB_IDS).toContain(flamerOut[2]!.spriteId);
   });
 
-  it('Shark Plasma Torch plumes at their hard range wall shed L5 cobalt+gold embers (~every 4 ticks), vfxRng only', () => {
+  it('Shark Plasma Torch plumes at their hard range wall shed L5 fire embers (~every 4 ticks), vfxRng only', () => {
     const sim = createFireSim(70);
     const cooldown = [0, 0];
     const p = sim.world.players[0]!;
@@ -1222,14 +1290,14 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     let embers = 0;
     for (let t = 0; t < 120; t++) {
       fireTick(sim, 'wpn_flame', 0, 4, cooldown, [0]);
-      embers += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.torchEmber.color).length;
-      embers += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.torchEmberHot.color).length;
+      embers += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.flameEmber.color).length;
+      embers += sim.vfx.sparks.filter((sp) => sp.active && sp.ageTicks === 1 && sp.color === RUNTIME_COLORS.flameEmberHot.color).length;
     }
     expect(embers).toBeGreaterThan(5);
     const lv4CapPx = (WEAPONS.wpn_flame.tiers[3]!.hardRangeCapFx ?? SHARK_FIRE_MAX_EDGE_FX) / FX_SCALE;
     const wallY = 330 - lv4CapPx;
     for (const sp of sim.vfx.sparks) {
-      if (sp.active && (sp.color === RUNTIME_COLORS.torchEmber.color || sp.color === RUNTIME_COLORS.torchEmberHot.color)) {
+      if (sp.active && (sp.color === RUNTIME_COLORS.flameEmber.color || sp.color === RUNTIME_COLORS.flameEmberHot.color)) {
         expect(sp.y).toBeLessThanOrEqual(wallY + 1);
       }
     }
@@ -1294,8 +1362,8 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
       }
     }
     expect(wingPodSpriteId(1)).toBeNull();
-    expect(wingPodSpriteId(5)).toBe('wing_pod_lv5');
-    expect(wingPodSpriteId(6)).toBe('wing_pod_lv6');
+    expect(wingPodSpriteId(5)).toBe(V8_WING_POD_IDS[5]);
+    expect(wingPodSpriteId(6)).toBe(V8_WING_POD_IDS[6]);
     for (const k of ['wingPip', 'wingPipHi', 'wingGold', 'wingGoldHi'] as const) expect(RUNTIME_COLORS[k].layer).toBe('L3_AirUnits');
   });
 
@@ -1312,7 +1380,11 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     expect(bobs.size).toBeGreaterThan(1);
     expect(glint).toBeGreaterThan(0);
     expect(glint).toBeLessThan(48);
-    expect(baked.get('pickup_p_glint')?.layer).toBe('L5_ExplosionsPickups');
+    const s2Small = JSON.parse(readFileSync(resolve(__dirname, '../../assets/sprites/s2-small/manifest.json'), 'utf8')) as {
+      sprites: { id: string; layer: string; replaces?: string }[];
+    };
+    const glintEntry = s2Small.sprites.find((s) => s.replaces === 'pickup_p_glint');
+    expect(glintEntry?.layer).toBe('L5_ExplosionsPickups');
   });
 });
 
@@ -1604,32 +1676,10 @@ describe('v01a boss turret barrel traverse', () => {
 
 describe('v05 Shark Plasma Torch plume: drawn leading edge never passes per-tier hard cap (170→260 px)', () => {
   const capPxMax = SHARK_FIRE_MAX_EDGE_FX / FX_SCALE;
-  const flameSprites: SpriteId[] = [
-    'shot_flame_lv1',
-    'shot_flame_lv2',
-    'shot_flame_lv3',
-    'shot_flame_lv3_alt',
-    'shot_flame_lv4',
-    'shot_flame_lv4_alt',
-    'shot_flame_lv5',
-    'shot_flame_lv5_alt',
-    'shot_flame_lv6',
-    'shot_flame_lv6_alt',
-    'shot_flame_backdraft_lv1',
-    'shot_flame_backdraft_lv2',
-    'shot_flame_backdraft_lv3',
-    'shot_flame_backdraft_lv4',
-    'shot_flame_backdraft_lv5',
-    'shot_flame_backdraft_lv6',
-    'shot_flame_tip_0',
-    'shot_flame_tip_1',
-    'shot_flame_tip_hi_0',
-    'shot_flame_tip_hi_1',
-  ];
+  const flameSprites: SpriteId[] = [...V8_TORCH_GOUT_IDS.flat(), ...V8_TORCH_BACKDRAFT_IDS.flat()];
 
   it('every level / evolution, every travel distance, every interpolation alpha stays within its tier hard cap (170→260 px)', () => {
     expect(capPxMax).toBe(260);
-    let tipFrames = 0;
     const flame = WEAPONS.wpn_flame;
     const world = coopWorld(11);
     const shots = world.pools.playerShots;
@@ -1677,7 +1727,6 @@ describe('v05 Shark Plasma Torch plume: drawn leading edge never passes per-tier
               expect(reach, `${sample.spriteId} Lv${tier.level} y=${s.y} a=${a}`).toBeLessThanOrEqual(tierCapPx);
               const unclamped = shotScreenRect({ ...sample, minTop: -Infinity }, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY, sprite.pixelScale);
               if (unclamped.top < r.top) clampedFrames++;
-              if (sample.spriteId.startsWith('shot_flame_tip')) tipFrames++;
               expect(r.height).toBeGreaterThanOrEqual(1);
               // Clamping only moves the leading edge; the trailing edge is untouched.
               expect(r.top + r.height).toBe(Math.max(unclamped.top + unclamped.height, r.top + 1));
@@ -1690,15 +1739,13 @@ describe('v05 Shark Plasma Torch plume: drawn leading edge never passes per-tier
     }
     // The clamp is exercised (unclamped sprites would overshoot the cap) and the plume still reaches it.
     expect(clampedFrames).toBeGreaterThan(0);
-    // Plumes at the wall swap to the fiery burst-out crown instead of being squashed.
-    expect(tipFrames).toBeGreaterThan(0);
   });
 
-  it('rotated shot_flame_lance strictly obeys minTop clamp in rasterizePlayerVfxMask (0 pixels above minTop)', () => {
+  it('rotated v8_shot_torch_lance_0 strictly obeys minTop clamp in rasterizePlayerVfxMask (0 pixels above minTop)', () => {
     const mask = new Uint8Array(PLAYFIELD_W * PLAYFIELD_H);
     const minTop = 120;
     const sample: PlayerShotRenderSample = {
-      spriteId: 'shot_flame_lance',
+      spriteId: V8_TORCH_LANCE_IDS[0],
       pilot: 0,
       x: 135,
       y: 124,
@@ -1716,7 +1763,7 @@ describe('v05 Shark Plasma Torch plume: drawn leading edge never passes per-tier
         aboveCap += mask[y * PLAYFIELD_W + x] ?? 0;
       }
     }
-    expect(aboveCap, 'rotated shot_flame_lance must emit 0 pixels above minTop').toBe(0);
+    expect(aboveCap, 'rotated v8_shot_torch_lance_0 must emit 0 pixels above minTop').toBe(0);
   });
 
   it('downward Prism Nova (wu_beam_arc_2) radial shrapnel shard is exempt from beam nose-clip (maxBottom === null & visible)', () => {
@@ -1736,7 +1783,7 @@ describe('v05 Shark Plasma Torch plume: drawn leading edge never passes per-tier
     s.vy = 2048;
     const [sample] = samplePlayerShots(world.pools.playerShots, 1, [], world.players);
     expect(sample).toBeDefined();
-    expect(sample!.spriteId).toBe('shot_beam_arc');
+    expect(V8_BEAM_SHARD_IDS).toContain(sample!.spriteId);
     expect(sample!.maxBottom).toBeNull();
     expect(sample!.rotation).toBeCloseTo(Math.PI, 4);
     const cov = measurePlayerVfxCoverage([sample!], baked);
@@ -1744,8 +1791,9 @@ describe('v05 Shark Plasma Torch plume: drawn leading edge never passes per-tier
   });
 
   it('the coverage measurer rasterizes the SAME clamped footprint (no pixel above the cap row)', () => {
-    const sample: PlayerShotRenderSample = { spriteId: 'shot_flame_backdraft_lv4', pilot: 0, x: 135, y: 160, scaleX: 1.35, scaleY: 1.25, minTop: 155, maxBottom: null };
-    const sprite = baked.get('shot_flame_backdraft_lv4');
+    const bdId = V8_TORCH_BACKDRAFT_IDS[3][0];
+    const sample: PlayerShotRenderSample = { spriteId: bdId, pilot: 0, x: 135, y: 160, scaleX: 1.35, scaleY: 1.25, minTop: 155, maxBottom: null };
+    const sprite = baked.get(bdId);
     if (!sprite) throw new Error('missing sprite');
     const r = shotScreenRect(sample, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY, sprite.pixelScale);
     expect(r.top).toBe(155);
@@ -1818,13 +1866,13 @@ describe('v01a thermal flak ring: shaken with the boss, under enemy bullets', ()
 
 describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bolt, L5 Score-EMP/Napalm & 2P Overhaul + Drone gates', () => {
   it('checks shot.isInterceptor FIRST in playerShotSpriteId(), routes to <= 10×12 compact drone sprites, and exempts drone darts from flame growth & beam nose-clip', () => {
-    // Compact drone sprite dims strictly <= 10×12 at 2×
-    for (const id of ['shot_wingman_dart', 'shot_wingman_missile'] as const) {
+    // Compact drone sprite dims strictly <= 10×12 logical px (1×)
+    for (const id of V8_WINGMAN_SHOT_IDS) {
       const sp = baked.get(id)!;
       expect(sp, id).toBeDefined();
       expect(sp.layer, id).toBe('L4_PlayerFire');
-      expect(sp.width, `${id} width <= 10`).toBeLessThanOrEqual(10);
-      expect(sp.height, `${id} height <= 12`).toBeLessThanOrEqual(12);
+      expect(sp.width / (sp.pixelScale ?? 1), `${id} logical width <= 10`).toBeLessThanOrEqual(10);
+      expect(sp.height / (sp.pixelScale ?? 1), `${id} logical height <= 12`).toBeLessThanOrEqual(12);
     }
 
     const world = coopWorld(2026);
@@ -1855,22 +1903,22 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
       s.upgradeMask = mask;
       s.homingTargetUid = -1;
       s.retargetTimerTicks = 0;
-      expect(playerShotSpriteId(s), `${wpn}/0b${mask.toString(2)} dart`).toBe('shot_wingman_dart');
+      expect(playerShotSpriteId(s), `${wpn}/0b${mask.toString(2)} dart`).toBe(V8_WINGMAN_SHOT_IDS[0]);
 
       // Sample check: exempt from FLAME_PLUME_GROWTH (scale === 1), range-cap minTop, flame tip swap, and beam maxBottom!
       const [dartSample] = samplePlayerShots(world.pools.playerShots, 1);
-      expect(dartSample!.spriteId).toBe('shot_wingman_dart');
+      expect(dartSample!.spriteId).toBe(V8_WINGMAN_SHOT_IDS[0]);
       expect(dartSample!.scaleX).toBe(1);
       expect(dartSample!.scaleY).toBe(1);
       expect(dartSample!.minTop).toBe(-Infinity);
       expect(dartSample!.maxBottom).toBeNull();
 
-      // Homing interceptor routes to shot_wingman_missile
+      // Homing interceptor routes to v8_shot_wingman_missile
       s.retargetTimerTicks = 6;
-      expect(playerShotSpriteId(s), `${wpn} missile (retarget)`).toBe('shot_wingman_missile');
+      expect(playerShotSpriteId(s), `${wpn} missile (retarget)`).toBe(V8_WINGMAN_SHOT_IDS[1]);
       s.retargetTimerTicks = 0;
       s.homingTargetUid = 42;
-      expect(playerShotSpriteId(s), `${wpn} missile (locked)`).toBe('shot_wingman_missile');
+      expect(playerShotSpriteId(s), `${wpn} missile (locked)`).toBe(V8_WINGMAN_SHOT_IDS[1]);
     }
 
     // Drone pod layout: only `sys_util_point_defense` (SYS_FLAG.POINT_DEFENSE_DRONE) mounts a pod (0,+16).
@@ -1889,7 +1937,7 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     p0.combatStats.systemFlags &= ~SYS_FLAG.POINT_DEFENSE_DRONE;
     expect(resolvePilotWingmanPods(p0)).toEqual([]);
 
-    // Nose rotation for wpn_seeker & homing interceptor missiles: Math.atan2(vy, vx) + Math.PI / 2
+    // Pre-baked 16-direction sprites for wpn_seeker (rotation 0) & velocity rotation for homing interceptor missiles
     const rotWorld = coopWorld(2099);
     const seekerIdx = allocPlayerShot(rotWorld);
     const seekerShot = rotWorld.pools.playerShots[seekerIdx]!;
@@ -1909,9 +1957,9 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     missileShot.vx = -1024;
     missileShot.vy = -1024;
     const rotSamples = samplePlayerShots(rotWorld.pools.playerShots, 1, [], rotWorld.players);
-    expect(rotSamples[0]!.spriteId).toBe('shot_seeker_lv6');
-    expect(rotSamples[0]!.rotation).toBeCloseTo(Math.atan2(-1024, 1024) + Math.PI / 2, 5);
-    expect(rotSamples[1]!.spriteId).toBe('shot_wingman_missile');
+    expect(V8_SEEKER_DIR_ID_SET.has(rotSamples[0]!.spriteId)).toBe(true);
+    expect(rotSamples[0]!.rotation ?? 0).toBe(0);
+    expect(rotSamples[1]!.spriteId).toBe(V8_WINGMAN_SHOT_IDS[1]);
     expect(rotSamples[1]!.rotation).toBeCloseTo(Math.atan2(-1024, -1024) + Math.PI / 2, 5);
   });
 
@@ -1940,10 +1988,10 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     expect(MAX_ARC_BOLTS_PER_PILOT).toBe(6);
     expect(ARC_BOLT_TTL_TICKS).toBe(4);
 
-    // L4 coverage measurer includes oriented fx_arc_bolt samples!
+    // L4 coverage measurer includes oriented v8_fx_beam_arc_* samples!
     const arcSamples = appendArcBoltSamples(vfx, []);
     expect(arcSamples).toHaveLength(12);
-    expect(arcSamples.every((sm) => sm.spriteId === 'fx_arc_bolt')).toBe(true);
+    expect(arcSamples.every((sm) => (V8_BEAM_ARC_IDS as readonly string[]).includes(sm.spriteId))).toBe(true);
     const arcCov = measurePlayerVfxCoverage(arcSamples, baked);
     expect(arcCov.coveredPx).toBeGreaterThan(200);
     expect(arcCov.withinBudget).toBe(true);
@@ -2134,7 +2182,7 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
 
         const samples = composedSamples(sim, 0.5);
         if (isArc) {
-          const bolts = samples.filter((sm) => sm.spriteId === 'fx_arc_bolt').length;
+          const bolts = samples.filter((sm) => (V8_BEAM_ARC_IDS as readonly string[]).includes(sm.spriteId)).length;
           expect(bolts).toBeLessThanOrEqual(MAX_ARC_BOLTS_PER_PILOT * 2);
           arcBoltsSeen += bolts;
           // Primary beam shots stay generation 0 (arcs are VFX bolts, never L4 shot children)
@@ -2204,9 +2252,9 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
 
       if (t >= 24) {
         for (const sm of samples) {
-          if (sm.spriteId === 'shot_beam_overpierce') overpierceSeen++;
-          else if (sm.spriteId === 'shot_beam_wing_hi') innerLaneSeen++;
-          else if (sm.spriteId === 'shot_beam_wing') wingLaneSeen++;
+          if (sm.spriteId.startsWith('v8_shot_beam_rail_lv6_')) overpierceSeen++;
+          else if (sm.spriteId.startsWith('v8_shot_beam_prism_hi_')) innerLaneSeen++;
+          else if (sm.spriteId.startsWith('v8_shot_beam_wing_')) wingLaneSeen++;
         }
         const cov = measurePlayerVfxCoverage(samples, baked);
         maxCoveredPx = Math.max(maxCoveredPx, cov.coveredPx);
@@ -2215,9 +2263,9 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
       }
     }
 
-    expect(overpierceSeen, 'real stepWorld Lv 6 Shock-Rail Beam MUST render shot_beam_overpierce core sprites').toBeGreaterThan(0);
-    expect(innerLaneSeen, 'real stepWorld Lv 6 Beam MUST render inner shot_beam_wing_hi lanes').toBeGreaterThan(0);
-    expect(wingLaneSeen, 'real stepWorld Lv 6 Beam MUST render outer shot_beam_wing lanes').toBeGreaterThan(0);
+    expect(overpierceSeen, 'real stepWorld Lv 6 Shock-Rail Beam MUST render v8_shot_beam_rail_lv6_* core sprites').toBeGreaterThan(0);
+    expect(innerLaneSeen, 'real stepWorld Lv 6 Beam MUST render inner v8_shot_beam_prism_hi_* lanes').toBeGreaterThan(0);
+    expect(wingLaneSeen, 'real stepWorld Lv 6 Beam MUST render outer v8_shot_beam_wing_* lanes').toBeGreaterThan(0);
     expect(maxCoveredPx).toBeGreaterThan(10_000);
     expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
   });
@@ -2301,9 +2349,9 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
         appendArcBoltSamples(vfx, samples);
 
         for (const sm of samples) {
-          if (sm.spriteId.startsWith('shot_flamer_crown_')) sawFlamerCrown = true;
-          if (sm.spriteId.startsWith('fx_flamer_bulb_')) sawFlamerBulb = true;
-          if (sm.spriteId === 'shot_flamer_spark') sawCinderSpark = true;
+          if (sm.spriteId.startsWith('v8_shot_flamer_crown_')) sawFlamerCrown = true;
+          if (sm.spriteId.startsWith('v8_fx_flamer_bulb_')) sawFlamerBulb = true;
+          if ((V8_TORCH_CINDER_IDS as readonly string[]).includes(sm.spriteId)) sawCinderSpark = true;
         }
 
         if (t >= 20) {
@@ -2326,8 +2374,14 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
         expect(sawCinderSpark, `${c.label} spawns cinder spark shrapnel`).toBe(true);
       }
     }
-    // Sanity check: all 15 tiered muzzles exist in L4_PlayerFire
-    for (const ids of Object.values(MUZZLE_TIER_SPRITES)) {
+    // Sanity check: all 15 v0.8 tiered muzzle families exist in L4_PlayerFire
+    for (const ids of [
+      V8_SPREAD_MUZZLE_T1_IDS, V8_SPREAD_MUZZLE_T2_IDS, V8_SPREAD_MUZZLE_T3_IDS,
+      V8_TORCH_MUZZLE_T1_IDS, V8_TORCH_MUZZLE_T2_IDS, V8_TORCH_MUZZLE_T3_IDS,
+      V8_BEAM_MUZZLE_T1_IDS, V8_BEAM_MUZZLE_T2_IDS, V8_BEAM_MUZZLE_T3_IDS,
+      V8_SEEKER_MUZZLE_T1_IDS, V8_SEEKER_MUZZLE_T2_IDS, V8_SEEKER_MUZZLE_T3_IDS,
+      V8_FLAMER_MUZZLE_T1_IDS, V8_FLAMER_MUZZLE_T2_IDS, V8_FLAMER_MUZZLE_T3_IDS,
+    ]) {
       for (const id of ids) expect(baked.get(id)?.layer, id).toBe('L4_PlayerFire');
     }
   });

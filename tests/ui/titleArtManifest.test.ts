@@ -254,20 +254,7 @@ afterEach(() => {
   window.history.replaceState({}, '', '/');
 });
 
-describe('v0.8 title screen flag gating & attract flow (tasks g9 + q1)', () => {
-  it('opt-out (?v8art=0) leaves legacy Flight Deck DOM untouched (no v8 attract, hero, logo, launch brief, or sprite bays)', () => {
-    window.history.replaceState({}, '', '/?v8art=0');
-    const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
-    expect(c.querySelector('[data-testid="v8-attract-screen"]')).toBeNull();
-    expect(c.querySelector('[data-testid="v8-title-hero"]')).toBeNull();
-    expect(c.querySelector('[data-testid="v8-title-logo"]')).toBeNull();
-    expect(c.querySelector('[data-testid="v8-launch-brief"]')).toBeNull();
-    for (const id of WEAPON_PLANE_ORDER) {
-      expect(c.querySelector(`[data-testid="plane-sprite-${id}"]`)).toBeNull();
-      expect(c.querySelector(`[data-testid="schematic-${id}"]`)?.getAttribute('data-plane')).toBe(PLANE_HULLS[id].shortKey);
-    }
-  });
-
+describe('v0.8 title screen & attract flow (tasks g9 + q1)', () => {
   it('default lands directly on Flight Deck under test harnesses with hero art, logo, launch brief, and all 5 plane sprite bays while preserving testids and focus indices', () => {
     window.history.replaceState({}, '', '/');
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));

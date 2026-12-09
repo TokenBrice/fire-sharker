@@ -595,10 +595,14 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
   });
 });
 
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { resolveV8Mapping, type V8MappingManifest } from '@render/sprites/v8Packs';
+
 // ── 2. Renderer Heavy Sprites, Tilemap Wiring & Squadron-Wipe VFX ────────────
 
 describe('Phase C — Renderer Heavy Sprites, Authored Tilemap Wiring & Squadron-Wipe VFX', () => {
-  it('maps all 6 Wave 2 heavy enemies to real 2× baked Core sprites and maps ground husks in livingWorld.ts', () => {
+  it('maps all 6 Wave 2 heavy enemies and ground husks to committed v0.8 pack sprites', () => {
     const expectedEnemySprites = {
       enemy_heavy_landship: 'enemy_heavy_landship',
       enemy_heavy_cruiser: 'enemy_heavy_cruiser',
@@ -616,28 +620,32 @@ describe('Phase C — Renderer Heavy Sprites, Authored Tilemap Wiring & Squadron
     expect(huskKindForEnemyId('enemy_destructible_hangar')).toBe('husk_destructible_hangar');
     expect(huskKindForEnemyId('enemy_destructible_bridge')).toBe('husk_destructible_bridge');
 
-    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    const renderer = new PixiRenderer({ latencyMarker: false });
-    try {
-      renderer.mountRuntimeResources();
-      const hybrid = renderer.getHybridAtlas()!;
-      for (const spriteId of [
-        ...Object.values(expectedEnemySprites),
-        'husk_heavy_landship',
-        'husk_destructible_hangar',
-        'husk_destructible_bridge',
-      ] as const) {
-        expect(hybrid.has(spriteId), `Core atlas contains ${spriteId}`).toBe(true);
-      }
-    } finally {
-      renderer.dispose();
-      getContextSpy.mockRestore();
-      window.history.replaceState(null, '', '/');
+    const root = resolve(__dirname, '../..');
+    const packs = (JSON.parse(readFileSync(resolve(root, 'assets/sprites/packs.json'), 'utf8')) as { packs: string[] }).packs;
+    const manifests: V8MappingManifest[] = [];
+    const spriteIds = new Set<string>();
+    for (const dir of packs) {
+      const f = resolve(root, 'assets/sprites', dir, 'manifest.json');
+      if (!existsSync(f)) continue;
+      const m = JSON.parse(readFileSync(f, 'utf8')) as V8MappingManifest;
+      manifests.push(m);
+      for (const s of m.sprites) spriteIds.add(s.id);
+    }
+    const mapping = resolveV8Mapping(manifests, (id) => Object.hasOwn(CONTENT_REGISTRY.enemies, id));
+    for (const spriteId of Object.values(expectedEnemySprites)) {
+      const target = mapping.aliases.get(spriteId);
+      expect(target, `v0.8 packs map ${spriteId}`).toBeDefined();
+      expect(spriteIds.has(target!), `${spriteId} -> ${target}`).toBe(true);
+    }
+    for (const enemyId of ['enemy_heavy_landship', 'enemy_destructible_hangar', 'enemy_destructible_bridge'] as const) {
+      const husk = huskKindForEnemyId(enemyId);
+      const wreck = mapping.wrecks.get(enemyId) ?? mapping.aliases.get(husk);
+      expect(wreck, `v0.8 packs map wreck for ${enemyId} (${husk})`).toBeDefined();
+      expect(spriteIds.has(wreck!), `${enemyId} -> ${wreck}`).toBe(true);
     }
   });
 
-  it('binds per-sector AuthoredTileTerrainField via setActiveSectorTilemap across classic_s1 -> classic_s2 with ZERO extra VRAM', () => {
-    window.history.replaceState(null, '', '/?v8art=0');
+  it('binds per-sector AuthoredTileTerrainField via setActiveSectorTilemap across classic_s1 -> classic_s2 with ZERO extra VRAM', async () => {
     const s1Tilemap = CONTENT_REGISTRY.classicSectors!.classic_s1.tilemap!;
     const s2Tilemap = CONTENT_REGISTRY.classicSectors!.classic_s2.tilemap!;
     expect(s1Tilemap).not.toBe(s2Tilemap);
@@ -651,36 +659,28 @@ describe('Phase C — Renderer Heavy Sprites, Authored Tilemap Wiring & Squadron
       renderer.setActiveSectorTilemap('classic_s1', s1Tilemap);
       renderer.setActiveSectorTilemap('classic_s2', s2Tilemap);
 
-      renderer.prepareSector('classic_s1', 0);
+      await renderer.prepareSector('classic_s1', 0);
       expect(renderer.currentSectorId).toBe('classic_s1');
       expect(renderer.getTerrainField()).toBeInstanceOf(AuthoredTileTerrainField);
       const s1Vram = renderer.getVramMetrics();
       expect(s1Vram.terrainRibbonVramBytes).toBeLessThanOrEqual(baselineVram.terrainRibbonVramBytes);
-      // v0.8 §4 envelope (64 / 128 MB) + flag-off VRAM sentinels (12 / 24 MB, MERGE_REVIEW P2-6).
-      const FLAG_OFF_ATLAS_SENTINEL_BYTES = 12 * 1024 * 1024;
-      const FLAG_OFF_TOTAL_SENTINEL_BYTES = 24 * 1024 * 1024;
       expect(s1Vram.atlasVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
-      expect(s1Vram.atlasVramBytes).toBeLessThanOrEqual(FLAG_OFF_ATLAS_SENTINEL_BYTES);
       expect(s1Vram.totalVramBytes).toBeLessThanOrEqual(TOTAL_VRAM_BUDGET_BYTES);
-      expect(s1Vram.totalVramBytes).toBeLessThanOrEqual(FLAG_OFF_TOTAL_SENTINEL_BYTES);
 
-      renderer.prepareSector('classic_s2', 0);
+      await renderer.prepareSector('classic_s2', 0);
       expect(renderer.currentSectorId).toBe('classic_s2');
       expect(renderer.getTerrainField()).toBeInstanceOf(AuthoredTileTerrainField);
       const s2Vram = renderer.getVramMetrics();
       expect(s2Vram.terrainRibbonVramBytes).toBeLessThanOrEqual(baselineVram.terrainRibbonVramBytes);
       expect(s2Vram.atlasVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
-      expect(s2Vram.atlasVramBytes).toBeLessThanOrEqual(FLAG_OFF_ATLAS_SENTINEL_BYTES);
       expect(s2Vram.totalVramBytes).toBeLessThanOrEqual(TOTAL_VRAM_BUDGET_BYTES);
-      expect(s2Vram.totalVramBytes).toBeLessThanOrEqual(FLAG_OFF_TOTAL_SENTINEL_BYTES);
 
       // Swapping back to classic_s1 reproduces exact s1Vram (zero leaked VRAM)
-      renderer.prepareSector('classic_s1', 0);
+      await renderer.prepareSector('classic_s1', 0);
       expect(renderer.getVramMetrics().terrainRibbonVramBytes).toBe(s1Vram.terrainRibbonVramBytes);
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
-      window.history.replaceState(null, '', '/');
     }
   });
 

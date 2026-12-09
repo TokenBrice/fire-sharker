@@ -3,11 +3,7 @@
  * Fire Sharker v0.4 — WT1B Arcade Presentation, Banners, 180-Tick Victory Dance,
  * Origin-Readability Beam Telegraphs, Boss Hazards & TerrainRibbon Safe Teardown Tests.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-
-// Legacy procedural render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
-beforeAll(() => window.history.replaceState(null, '', '/?v8art=0'));
-afterAll(() => window.history.replaceState(null, '', '/'));
+import { describe, expect, it, vi } from 'vitest';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import type { SectorId } from '@content/types';
 import { FX_SCALE, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
@@ -24,8 +20,9 @@ import {
 } from '@render/arcadeBanners';
 import { DEFAULT_RENDER_ACCESSIBILITY } from '@render/filters';
 import { PLAYFIELD_H, RENDER_LAYERS, V04_PRESENTATION } from '@render/palette';
-import { measureText, rasterizeText } from '@render/pixelFont';
+import { measureText, rasterizeText, v8ShadeTones } from '@render/pixelFont';
 import { PixiRenderer } from '@render/renderer';
+import { planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
 import {
   SECTOR_FLYIN_START_Y,
   SECTOR_FLYIN_TICKS,
@@ -79,14 +76,14 @@ describe('WT1B — PixelFont Quote Glyph & 2× Headline Scaling', () => {
     expect(quote4x.width).toBe(quote1x.width * 4);
     expect(measureText('SKY CITADEL "OTAKEBI"', 2).width).toBe(measureText('SKY CITADEL "OTAKEBI"', 1).width * 2);
 
-    // Must contain actual fill ink pixels for `"` (not blank!)
-    const fillR = (V04_PRESENTATION.sectorGold >>> 16) & 255;
-    const fillG = (V04_PRESENTATION.sectorGold >>> 8) & 255;
-    const fillB = V04_PRESENTATION.sectorGold & 255;
+    // Must contain actual shaded fill ink pixels for `"` (not blank!)
+    const tones = v8ShadeTones(V04_PRESENTATION.sectorGold);
+    const fillColors = new Set([tones.hi, tones.lo]);
     let fillPx = 0;
     for (let i = 0; i < quote1x.rgba.length; i += 4) {
-      if (quote1x.rgba[i] === fillR && quote1x.rgba[i + 1] === fillG && quote1x.rgba[i + 2] === fillB) {
-        fillPx++;
+      if (quote1x.rgba[i + 3] === 255) {
+        const hex = (quote1x.rgba[i]! << 16) | (quote1x.rgba[i + 1]! << 8) | quote1x.rgba[i + 2]!;
+        if (fillColors.has(hex)) fillPx++;
       }
     }
     expect(fillPx).toBe(4); // 2×2 double-quote strokes
@@ -364,22 +361,22 @@ describe('WT1B — Arcade Banners (L5 vs L8 Layering, Non-Obscuration & reducedF
       const collectChevronXs = (view: NonNullable<typeof v0>): { topXs: number[]; botXs: number[] } => {
         const topXs: number[] = [];
         const botXs: number[] = [];
-        const yBot2x = Math.round(view.yBottom * 2);
         const yTop2x = Math.round(view.yTop * 2);
+        const yBot2x = Math.round(view.yBottom * 2) - 10;
+        let lastRect: { x: number; y: number; w: number; h: number } | null = null;
         const spyGraphics = {
-          rect() {
+          rect(x: number, y: number, w: number, h: number) {
+            lastRect = { x, y, w, h };
             return this;
           },
-          poly(pts: number[]) {
-            if (pts.length >= 2) {
-              const px0 = pts[0]!;
-              const py0 = pts[1]!;
-              if (py0 === yTop2x + 12) topXs.push(px0);
-              else if (py0 === yBot2x) botXs.push(px0);
+          poly() {
+            return this;
+          },
+          fill(opts?: { color?: number }) {
+            if (lastRect && opts?.color === view.chevronPrimaryColor && lastRect.h === 2) {
+              if (lastRect.y === yTop2x) topXs.push(lastRect.x);
+              else if (lastRect.y === yBot2x) botXs.push(lastRect.x);
             }
-            return this;
-          },
-          fill() {
             return this;
           },
         };
@@ -392,13 +389,19 @@ describe('WT1B — Arcade Banners (L5 vs L8 Layering, Non-Obscuration & reducedF
       const p2 = collectChevronXs(v2);
       expect(p0.topXs.length).toBeGreaterThan(4);
       expect(p0.botXs.length).toBeGreaterThan(4);
-      const dTop = p2.topXs[0]! - p0.topXs[0]!;
-      const dBot = p2.botXs[0]! - p0.botXs[0]!;
+      // Compare an interior stripe (avoiding left-clip clamping at x0) to verify counter-scrolling
+      const dTop = p2.topXs[2]! - p0.topXs[2]!;
+      const dBot = p2.botXs[2]! - p0.botXs[2]!;
       expect(dTop).toBeGreaterThan(0); // Top scrolls RIGHT
       expect(dBot).toBeLessThan(0); // Bottom scrolls LEFT
       expect(dBot).toBe(-dTop);
 
       // 3. reducedFlash === true: invulnerable pilot & non-beam telegraphed bullet hold steady opacity across ticks!
+      const stubRgba = new Uint8ClampedArray(4 * 4 * 4).fill(255);
+      (priv.atlas as unknown as { mountSectorPack(id: string, m: Map<string, unknown>): void }).mountSectorPack(
+        'sec_1_emerald_foothills',
+        new Map([[planeSpriteId('wpn_spread', 0, 0), { id: planeSpriteId('wpn_spread', 0, 0), width: 4, height: 4, rgba: stubRgba, anchorX: 0.5, anchorY: 0.5, layer: 'L3_AirUnits' }]]),
+      );
       const world = makeWorld('solo', 'sec_1_emerald_foothills', 0);
       world.players[0]!.iFrames = 60;
       const bi = allocEnemyBullet(world);
