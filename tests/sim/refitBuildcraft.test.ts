@@ -668,9 +668,12 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
     const world = liveWorld({ weapons: [weaponId, null], startWeaponLevel: 6 });
     const p = world.players[0];
     p.upgradeMask = FAMILY0_MASK;
-    const bossPart = bossPartAbove(world, 68_608, 30_000);
-    // A non-boss foe beside the flight path feeds N1 proxy fuses / N3 orbiters without shielding the boss part.
-    nonBoss(world, 63_488, 50_000);
+    // `fireLive` parks the pilot at 268 px, which the playfield clamp holds at 253 px (64_768): the boss part sits
+    // straight ahead of that x and the non-boss foe 20 px beside the flight path, so it feeds N1 proxy fuses /
+    // N3 orbiters without shielding the boss part (the v0.9 Lv 6 Shrike inner fan is tight enough to be stopped
+    // by a foe parked in front of the pilot).
+    const bossPart = bossPartAbove(world, 64_768, 30_000);
+    nonBoss(world, 59_648, 50_000);
     const seen = fireLive(world, 150);
     expect(seen.maxShots, weaponId).toBeGreaterThan(0);
     expect(seen.maxShots).toBeLessThanOrEqual(1_024);

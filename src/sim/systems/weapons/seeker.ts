@@ -19,7 +19,6 @@ import {
   SEEKER_MIN_ACQUIRE_Y_FX,
 } from '@sim/constants';
 import {
-  absInt,
   clampInt,
   divTrunc,
   fanOffset,
@@ -104,12 +103,11 @@ const SEEKER_TERMINAL_SNAP_AGE = 16;
 const SEEKER_TERMINAL_SNAP_TURN_ANG = 12;
 
 /**
- * Speed a homing shot keeps while steering. The bare tier (`mask = 0`) keeps the frozen v0.6 rule
- * (`max(|vx|, |vy|)`, which bleeds speed on diagonal headings and can stall a missile just short of a close
- * target); Overhaul homing shots preserve their true velocity magnitude so they never stall.
+ * Speed a homing shot keeps while steering: its true velocity magnitude at every tier, so a missile never
+ * bleeds speed on a diagonal heading (v0.9 fix of the v0.7 bare-tier `max(|vx|, |vy|)` stall). `mask` is kept
+ * for the call sites' signature.
  */
-export function seekerSteerSpeedFx(mask: number, vx: number, vy: number): number {
-  if (mask === 0) return maxInt(absInt(vx), absInt(vy));
+export function seekerSteerSpeedFx(_mask: number, vx: number, vy: number): number {
   return intSqrt(vx * vx + vy * vy);
 }
 

@@ -657,6 +657,33 @@ describe('v0.7 Volt Wasp — no_bomb_bay: bomb pickups pay Score + Capacitor, on
       expect(s.ageTicks).toBeGreaterThanOrEqual(8);
     }
   });
+
+  it('bare tier (mask 0): a missile steering onto a diagonal bearing keeps its launch speed and lands (v0.9 fix of the max(|vx|, |vy|) stall)', () => {
+    const w = makeWorld({ weaponId: 'wpn_seeker', level: 1 });
+    const p = w.players[0];
+    expect(p.upgradeMask).toBe(0);
+    p.x = fxFromInt(135);
+    p.y = fxFromInt(300);
+    const target = spawnDummy(w, 235, 200, { radiusPx: 4 }); // 45 deg up-right of the pilot
+    stepWorld(w, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    const missiles = w.pools.playerShots.filter((s) => s.active && s.turnRateAng > 0);
+    expect(missiles).toHaveLength(2);
+    const launchSpeed = missiles.map((s) => Math.hypot(s.vx, s.vy));
+    const hp0 = target.hpSub;
+    let minRatio = 1;
+    let diagonalTicks = 0;
+    for (let t = 0; t < 60 && missiles.some((s) => s.active); t++) {
+      stepWorld(w, 0, 0, QUIET_REGISTRY);
+      for (const [i, s] of missiles.entries()) {
+        if (!s.active) continue;
+        if (Math.abs(s.vx) > 0.4 * launchSpeed[i]! && Math.abs(s.vy) > 0.4 * launchSpeed[i]!) diagonalTicks += 1;
+        minRatio = Math.min(minRatio, Math.hypot(s.vx, s.vy) / launchSpeed[i]!);
+      }
+    }
+    expect(diagonalTicks, 'missiles flew diagonal headings').toBeGreaterThan(0);
+    expect(minRatio, 'steering never bleeds speed').toBeGreaterThanOrEqual(0.98);
+    expect(target.hpSub, 'both missiles land').toBe(hp0 - missiles.reduce((a, s) => a + s.damageSub, 0));
+  });
 });
 
 /* ------------------------------------------------------------------ */
