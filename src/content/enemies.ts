@@ -428,12 +428,14 @@ const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     hitboxRadiusFx: 4_608, moveSpeedFx: 192, contactDamageSub: 200, bonusScore: 1,
     capacitorValue: 24_000, score: 1_300, explosionSize: 'large', tags: ['aerial'],
     attacks: [
-      // v0.8 R2: alternates twin underwing beam projectors (±13, 5) px (`V8_UNIT_RIGS`).
+      // v0.8 R2.1: paired underwing beam projectors (±13, 5) px (`V8_UNIT_RIGS`) — bullet 0 (`baseAng - 32`,
+      // starboard/right when aiming down) leaves (+13, 5) and bullet 1 (`baseAng + 32`, port/left) leaves (-13, 5)
+      // so both beams fire on the same volley in a symmetric, non-crossing V.
       { pattern: 'beam', cooldownTicks: 200, firstShotDelayTicks: 80, rangeFx: 92_160,
         bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
         bulletCount: 2, spreadAng: 64, bulletRadiusFx: 1_024, grazeEligible: true,
         isBeam: true, bindToSource: true, beamLengthFx: 61_440, telegraphTicks: 48, durationTicks: 32,
-        emitters: [{ xFx: -3_328, yFx: 1_280 }, { xFx: 3_328, yFx: 1_280 }] },
+        emitters: [{ xFx: 3_328, yFx: 1_280 }, { xFx: -3_328, yFx: 1_280 }] },
     ],
   },
 

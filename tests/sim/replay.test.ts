@@ -131,6 +131,7 @@ function verifyRecorded(replay: ReplayFileV4) {
     (world, p1, p2) => stepWorld(world, p1, p2, CONTENT_REGISTRY, { maxSectorIndex: replay.launchSpec.maxSectorIndex }),
     (file) => buildWorldFromLaunchSpec(file.launchSpec, CONTENT_REGISTRY, file.contentHash),
     (world, cmd) => applyDraftCommandToWorld(world, cmd, CONTENT_REGISTRY),
+    CONTENT_REGISTRY.contentHash,
   );
 }
 
@@ -175,6 +176,32 @@ describe('sim/replay V4 schema verification & codecs', () => {
     staleBin[6] = (SIM_SCHEMA_VERSION - 1) & 0xff;
     staleBin[7] = 0;
     expect(() => decodeReplayBinary(staleBin)).toThrow(/unsupported sim schema/);
+  });
+
+  it('rejects a mismatched contentHash with an explicit incompatible-content reason (SIM_R2_AUDIT P2-7)', () => {
+    const valid = recordShortReplay(8);
+    const staleContent: ReplayFileV4 = { ...valid, contentHash: (valid.contentHash ^ 0x1234_5678) >>> 0 };
+    const createWorldFn = vi.fn(() => {
+      throw new Error('createWorldFn must not be called when expectedContentHash mismatches');
+    });
+    const stepFn = vi.fn();
+    const byExpected = verifyReplay(staleContent, stepFn, createWorldFn, undefined, CONTENT_REGISTRY.contentHash);
+    expect(byExpected.ok).toBe(false);
+    expect(byExpected.mismatchTick).toBe(0);
+    expect(byExpected.reason).toContain('incompatible content hash');
+    expect(createWorldFn).not.toHaveBeenCalled();
+    expect(stepFn).not.toHaveBeenCalled();
+
+    // Even without the 5th argument, comparing against world.contentHash catches stale replays before stepping.
+    const byWorld = verifyReplay(
+      staleContent,
+      stepFn,
+      (file) => buildWorldFromLaunchSpec(file.launchSpec, CONTENT_REGISTRY, CONTENT_REGISTRY.contentHash),
+    );
+    expect(byWorld.ok).toBe(false);
+    expect(byWorld.mismatchTick).toBe(0);
+    expect(byWorld.reason).toContain('incompatible content hash');
+    expect(stepFn).not.toHaveBeenCalled();
   });
 
   it('JSON and FSHK binary codecs round-trip a current-schema replay (header + paired u16 inputs + checkpoints) and verify cleanly', () => {

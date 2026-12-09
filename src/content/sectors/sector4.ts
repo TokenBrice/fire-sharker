@@ -134,7 +134,7 @@ export const SECTOR_4: SectorDef = {
               events: [
                 { atTick: 36, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S4_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_dune_skimmer', count: 3, spacingTicks: 20,
+                { atTick: 12, enemyId: 'enemy_dune_skimmer', count: 3, spacingTicks: 20,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'sweep_right_low' },
               ],
             },
@@ -157,7 +157,7 @@ export const SECTOR_4: SectorDef = {
               events: [
                 { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S4_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_dune_skimmer', count: 3, spacingTicks: 20,
+                { atTick: 9, enemyId: 'enemy_dune_skimmer', count: 3, spacingTicks: 20,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'sweep_right_wave' },
               ],
             },
@@ -174,10 +174,10 @@ export const SECTOR_4: SectorDef = {
               { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               // Squadron 4: dual mirror pincers (one formationId -> medal cache).
-              { atTick: 20, enemyId: 'enemy_dune_skimmer', count: 2, spacingTicks: 18,
+              { atTick: 9, enemyId: 'enemy_dune_skimmer', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'pincer_left_to_right',
                 formationId: 4, formationBonusDrop: 'medal_cache' },
-              { atTick: 20, enemyId: 'enemy_dune_skimmer', count: 2, spacingTicks: 18,
+              { atTick: 9, enemyId: 'enemy_dune_skimmer', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'pincer_right_to_left',
                 formationId: 4, formationBonusDrop: 'medal_cache' },
               { atTick: 50, enemyId: 'enemy_dune_skimmer', count: 2, spacingTicks: 35,
@@ -190,7 +190,7 @@ export const SECTOR_4: SectorDef = {
             events: [
               { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 20, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
+              { atTick: 13, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'ace_loop_cw' },
               { atTick: 35, enemyId: 'enemy_dune_skimmer', count: 3, spacingTicks: 20,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'pincer_dive_right' },
@@ -304,7 +304,7 @@ export const SECTOR_4: SectorDef = {
               events: [
                 { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S4_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_dune_skimmer', count: 3, spacingTicks: 20,
+                { atTick: 8, enemyId: 'enemy_dune_skimmer', count: 3, spacingTicks: 20,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'pincer_dive_left' },
               ],
             },
@@ -326,9 +326,9 @@ export const SECTOR_4: SectorDef = {
                 { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 50,
                   xFracBps: 2_800, xStepBps: 4_400, entryOffsetFx: 4_096, hpScaleBps: S4_HP, path: 'hover_then_leave' },
                 // Mirror flank ambushes climbing in from both lower corners.
-                { atTick: 30, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
+                { atTick: 10, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'flank_entry_left' },
-                { atTick: 30, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
+                { atTick: 10, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'flank_entry_right' },
               ],
             },
@@ -351,7 +351,7 @@ export const SECTOR_4: SectorDef = {
               // Red Blimp #3 -> guaranteed Power pickup.
               { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 20, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
+              { atTick: 13, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'ace_loop_ccw' },
               { atTick: 35, enemyId: 'enemy_dune_skimmer', count: 3, spacingTicks: 20,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 's_curve_left' },
@@ -368,7 +368,7 @@ export const SECTOR_4: SectorDef = {
             events: [
               { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 20, enemyId: 'enemy_dune_skimmer', count: 4, spacingTicks: 18,
+              { atTick: 12, enemyId: 'enemy_dune_skimmer', count: 4, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'sweep_right_low' },
               { atTick: 45, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP,
@@ -484,7 +484,7 @@ export const SECTOR_4: SectorDef = {
               events: [
                 { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 50,
                   xFracBps: 3_000, xStepBps: 4_000, entryOffsetFx: 4_096, hpScaleBps: S4_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_dune_skimmer', count: 3, spacingTicks: 18,
+                { atTick: 9, enemyId: 'enemy_dune_skimmer', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'sweep_left_wave' },
               ],
             },
@@ -499,9 +499,9 @@ export const SECTOR_4: SectorDef = {
                 { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S4_HP, path: 'hover_then_leave' },
                 // Mirror barrel loops: one ace clockwise, one counter-clockwise.
-                { atTick: 30, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
+                { atTick: 13, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'ace_loop_cw' },
-                { atTick: 30, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
+                { atTick: 13, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'ace_loop_ccw' },
               ],
             },
@@ -524,7 +524,7 @@ export const SECTOR_4: SectorDef = {
               // Red Blimp #4 -> guaranteed Power pickup before Twin-Hull Leviathan.
               { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 20, enemyId: 'enemy_dune_skimmer', count: 4, spacingTicks: 18,
+              { atTick: 9, enemyId: 'enemy_dune_skimmer', count: 4, spacingTicks: 18,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'sweep_right_wave' },
               { atTick: 45, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP,
@@ -539,7 +539,7 @@ export const SECTOR_4: SectorDef = {
             events: [
               { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 20, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
+              { atTick: 11, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'dive_hook_left' },
               { atTick: 35, enemyId: 'enemy_dune_skimmer', count: 3, spacingTicks: 20,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'pincer_dive_right' },

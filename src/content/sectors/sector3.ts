@@ -131,7 +131,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_low' },
-                { atTick: 30, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_dive_right' },
               ],
             },
@@ -145,7 +145,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-                { atTick: 25, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 16,
+                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 16,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 's_curve_left' },
               ],
             },
@@ -166,7 +166,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 60,
                   xFracBps: 3_000, xStepBps: 4_000, entryOffsetFx: 4_096, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+                { atTick: 11, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'dive_hook_right' },
               ],
             },
@@ -175,7 +175,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'rear_climb_left' },
               ],
             },
@@ -191,7 +191,7 @@ export const SECTOR_3: SectorDef = {
               // Red Blimp #2 -> guaranteed Power pickup.
               { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 20, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 16,
+              { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 16,
                 xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'flank_entry_left' },
               { atTick: 50, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 35,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S3_HP,
@@ -205,7 +205,7 @@ export const SECTOR_3: SectorDef = {
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-              { atTick: 35, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+              { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_wave' },
               { atTick: 45, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
@@ -303,7 +303,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-                { atTick: 30, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 16,
+                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 16,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_dive_left' },
               ],
             },
@@ -317,7 +317,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                   xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'flank_entry_left' },
               ],
             },
@@ -326,7 +326,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 60,
                   xFracBps: 3_000, xStepBps: 4_000, entryOffsetFx: 4_096, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 16,
+                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 16,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_wave' },
               ],
             },
@@ -349,7 +349,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 40,
+                { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_low' },
               ],
             },
@@ -367,7 +367,7 @@ export const SECTOR_3: SectorDef = {
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-              { atTick: 35, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+              { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 's_curve_left' },
               { atTick: 50, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP,
@@ -382,7 +382,7 @@ export const SECTOR_3: SectorDef = {
             events: [
               { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 20, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
+              { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_wave' },
               { atTick: 45, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
@@ -478,7 +478,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-                { atTick: 30, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_dive_right' },
               ],
             },
@@ -499,7 +499,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 36, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 16,
+                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 16,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 's_curve_left' },
               ],
             },
@@ -513,7 +513,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 55,
                   xFracBps: 3_000, xStepBps: 4_000, entryOffsetFx: 4_096, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+                { atTick: 11, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'dive_hook_left' },
               ],
             },
@@ -522,7 +522,7 @@ export const SECTOR_3: SectorDef = {
               events: [
                 { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 30, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 40,
+                { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_low' },
               ],
             },
@@ -540,7 +540,7 @@ export const SECTOR_3: SectorDef = {
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-              { atTick: 20, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+              { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_wave' },
               { atTick: 45, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
@@ -557,7 +557,7 @@ export const SECTOR_3: SectorDef = {
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-              { atTick: 20, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+              { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'flank_entry_right' },
               { atTick: 70, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 35,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP,

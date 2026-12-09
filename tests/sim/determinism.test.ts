@@ -117,25 +117,25 @@ describe('v0.7 determinism gate', () => {
   it('JSON and FSHK binary codecs round-trip and verify against a fresh re-simulation', () => {
     for (const run of [runBaselineBot, runMasteredBot]) {
       const { replay } = run(SEED);
-      expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn).ok).toBe(true);
+      expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash).ok).toBe(true);
 
       const json = decodeReplayJson(encodeReplayJson(replay));
       expect(json).toEqual(replay);
-      expect(verifyReplay(json, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn)).toMatchObject({ ok: true, mismatchTick: -1 });
+      expect(verifyReplay(json, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash)).toMatchObject({ ok: true, mismatchTick: -1 });
 
       const bytes = encodeReplayBinary(replay);
       expect(Array.from(bytes.subarray(0, 4))).toEqual([0x46, 0x53, 0x48, 0x4b]);
       expect(bytes[4]).toBe(4);
       const binary = decodeReplayBinary(bytes);
       expect(binary).toEqual(replay);
-      expect(verifyReplay(binary, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn).ok).toBe(true);
+      expect(verifyReplay(binary, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash).ok).toBe(true);
 
       // A single flipped checkpoint hash must be caught at exactly that tick.
       const tampered: ReplayFileV4 = {
         ...binary,
         checkpointHashes: binary.checkpointHashes.map((cp, i) => (i === 2 ? { ...cp, hash: (cp.hash ^ 1) >>> 0 } : cp)),
       };
-      const verdict = verifyReplay(tampered, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn);
+      const verdict = verifyReplay(tampered, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash);
       expect(verdict.ok).toBe(false);
       expect(verdict.mismatchTick).toBe(2 * CHECKPOINT_INTERVAL);
       expect(verdict.actualHash).toBe(binary.checkpointHashes[2]!.hash);
@@ -263,9 +263,9 @@ describe('v0.7 determinism gate', () => {
     expect(replay.launchSpec.startSectorId).toBe('sec_1_emerald_foothills');
     expect(replay.launchSpec.weapons).toEqual(['wpn_spread', null]);
     expect(replay.finalSectorIndex).toBe(0);
-    expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn)).toMatchObject({ ok: true, mismatchTick: -1 });
+    expect(verifyReplay(replay, sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash)).toMatchObject({ ok: true, mismatchTick: -1 });
     expect(replay.finalStateHash).toBe(runMasteredBot(GOLDEN_REPLAY_SEED).stateHash);
-    expect(verifyReplay(decodeReplayBinary(encodeReplayBinary(replay)), sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn).ok).toBe(true);
+    expect(verifyReplay(decodeReplayBinary(encodeReplayBinary(replay)), sector1ReplayStepFn, sector1ReplayWorldFn, sector1ReplayDraftFn, CONTENT_REGISTRY.contentHash).ok).toBe(true);
   });
 });
 

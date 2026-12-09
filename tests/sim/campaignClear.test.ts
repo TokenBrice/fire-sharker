@@ -238,6 +238,7 @@ function verifyRecorded(replay: ReplayFileV4) {
     (world, p1, p2) => stepWorld(world, p1, p2, CONTENT_REGISTRY, { maxSectorIndex: replay.launchSpec.maxSectorIndex }),
     (file) => buildWorldFromLaunchSpec(file.launchSpec, CONTENT_REGISTRY, file.contentHash),
     (world, cmd) => applyDraftCommandToWorld(world, cmd, CONTENT_REGISTRY),
+    CONTENT_REGISTRY.contentHash,
   );
 }
 

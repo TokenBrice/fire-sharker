@@ -4,7 +4,7 @@
  * destructible-ordnance flight and hazard countdowns.
  */
 import type { SplineStepDef } from '@content/flightPaths';
-import type { ContentRegistry, EnemyAttackDef, EnemyAttackPattern, EnemyDef, EnemyPathKind } from '@content/types';
+import type { ContentRegistry, EnemyAttackDef, EnemyAttackPattern, EnemyDef, EnemyEmitterDef, EnemyPathKind } from '@content/types';
 import {
   BOSS_HULL_SOURCE_UID,
   BPS_ONE,
@@ -768,30 +768,33 @@ function stepEnemyAttacks(
       }
     }
     e.attackTimers[i] = enemyAttackCooldownTicks(world, registry, e, attack.cooldownTicks, radarBoostActive);
-    // v0.8 R2 (O1 conservative): require the hull centre to be on the playfield before firing, matching v0.7
-    // top-entry pressure even when a bow muzzle offset (`em.yFx > 0`) already projects onto the screen.
-    if (e.x < 0 || e.x > PLAYFIELD_W_FX || e.y < 0 || e.y > PLAYFIELD_H_FX) continue;
-    // v0.8 R1/R2: multi-turret hulls fire each volley from a drawn muzzle (alternating through two), not mid-deck.
-    let originX = e.x;
-    let originY = e.y;
-    let bindOffsetXFx = 0;
-    let bindOffsetYFx = 0;
+    // v0.8 R1/R2/R2.1: multi-turret hulls fire from drawn muzzles, not mid-deck.
+    // When `emitters.length === bulletCount` (> 1), bullet `i` uses `emitters[i]` on the same volley
+    // (symmetric twin-wing beams on `enemy_glacier_gunship`); otherwise volleys alternate through the emitters.
     const emitters = attack.emitters;
-    if (emitters !== undefined && emitters.length > 0) {
-      const bit = 1 << i;
-      const em = emitters[emitters.length > 1 && (e.emitterFlipMask & bit) !== 0 ? 1 : 0]!;
-      if (emitters.length > 1) e.emitterFlipMask ^= bit;
-      const mx = e.x + em.xFx;
-      const my = e.y + em.yFx;
-      // Origin-Readability Law: a muzzle still past the field edge falls back to the (on-screen) hull centre.
-      if (mx >= 0 && mx <= PLAYFIELD_W_FX && my >= 0 && my <= PLAYFIELD_H_FX) {
-        originX = mx;
-        originY = my;
-        bindOffsetXFx = em.xFx;
-        bindOffsetYFx = em.yFx;
+    if (emitters !== undefined && emitters.length > 1 && emitters.length === attack.bulletCount) {
+      spawnEnemyAttack(world, e.uid, e.x, e.y, attack, false, registry, e.isBossAdd, 0, 0, emitters);
+    } else {
+      let originX = e.x;
+      let originY = e.y;
+      let bindOffsetXFx = 0;
+      let bindOffsetYFx = 0;
+      if (emitters !== undefined && emitters.length > 0) {
+        const bit = 1 << i;
+        const em = emitters[emitters.length > 1 && (e.emitterFlipMask & bit) !== 0 ? 1 : 0]!;
+        if (emitters.length > 1) e.emitterFlipMask ^= bit;
+        const mx = e.x + em.xFx;
+        const my = e.y + em.yFx;
+        // Origin-Readability Law: a muzzle still past the field edge falls back to the (on-screen) hull centre.
+        if (mx >= 0 && mx <= PLAYFIELD_W_FX && my >= 0 && my <= PLAYFIELD_H_FX) {
+          originX = mx;
+          originY = my;
+          bindOffsetXFx = em.xFx;
+          bindOffsetYFx = em.yFx;
+        }
       }
+      spawnEnemyAttack(world, e.uid, originX, originY, attack, false, registry, e.isBossAdd, bindOffsetXFx, bindOffsetYFx);
     }
-    spawnEnemyAttack(world, e.uid, originX, originY, attack, false, registry, e.isBossAdd, bindOffsetXFx, bindOffsetYFx);
   }
 }
 
@@ -897,6 +900,7 @@ export function spawnEnemyAttack(
   isBossAdd = false,
   bindOffsetXFx = 0,
   bindOffsetYFx = 0,
+  pairedEmitters?: readonly EnemyEmitterDef[],
 ): void {
   // Defense-in-depth Origin-Readability Law gate: zero off-screen bullet/ordnance/beam spawns.
   if (originX < 0 || originX > PLAYFIELD_W_FX || originY < 0 || originY > PLAYFIELD_H_FX) return;
@@ -936,8 +940,27 @@ export function spawnEnemyAttack(
     if (index === -1) continue;
     const b = world.pools.enemyBullets[index] as EnemyBulletSlot;
     const ang = (baseAng + patternOffset(attack, i)) & ANGLE_MASK;
-    b.x = originX;
-    b.y = originY;
+    let bx = originX;
+    let by = originY;
+    let bBindX = bindOffsetXFx;
+    let bBindY = bindOffsetYFx;
+    if (pairedEmitters !== undefined) {
+      const em = pairedEmitters[i];
+      if (em !== undefined) {
+        const mx = originX + em.xFx;
+        const my = originY + em.yFx;
+        const yMin = !isBoss && isBeam ? BEAM_MIN_Y_FX : 0;
+        const yMax = !isBoss && isBeam ? BEAM_MAX_Y_FX : PLAYFIELD_H_FX;
+        if (mx >= 0 && mx <= PLAYFIELD_W_FX && my >= yMin && my <= yMax) {
+          bx = mx;
+          by = my;
+          bBindX = em.xFx;
+          bBindY = em.yFx;
+        }
+      }
+    }
+    b.x = bx;
+    b.y = by;
     b.vx = speedFx === 0 ? 0 : exact === null ? fxMul(fxCos(ang), speedFx) : exact.vx;
     b.vy = speedFx === 0 ? 0 : exact === null ? fxMul(fxSin(ang), speedFx) : exact.vy;
     b.angleAng = ang;
@@ -948,19 +971,19 @@ export function spawnEnemyAttack(
     b.sourceEnemyUid = sourceUid;
     b.secondarySourceEnemyUid = -1;
     b.isBoss = isBoss;
-    const isBeam = populateBeamFields(b, attack);
-    b.bindToSource = isBeam ? attack.bindToSource !== false : false;
-    b.bindOffsetXFx = b.bindToSource ? bindOffsetXFx : 0;
-    b.bindOffsetYFx = b.bindToSource ? bindOffsetYFx : 0;
+    const isBeamBullet = populateBeamFields(b, attack);
+    b.bindToSource = isBeamBullet ? attack.bindToSource !== false : false;
+    b.bindOffsetXFx = b.bindToSource ? bBindX : 0;
+    b.bindOffsetYFx = b.bindToSource ? bBindY : 0;
     b.beamAngVelAng = attack.beamAngVelAng ?? 0;
     b.brakeAfterTicks = attack.brakeAfterTicks ?? 0;
-    if (isBeam) {
+    if (isBeamBullet) {
       b.vx = 0;
       b.vy = 0;
       spawnedBeam = true;
       if (b.telegraphTicks > 0) spawnedTelegraphBeam = true;
     }
-    b.maxAgeTicks = isBeam ? computeBeamMaxAgeTicks(attack, speedFx, b.lengthFx) : ENEMY_BULLET_MAX_AGE_TICKS;
+    b.maxAgeTicks = isBeamBullet ? computeBeamMaxAgeTicks(attack, speedFx, b.lengthFx) : ENEMY_BULLET_MAX_AGE_TICKS;
     if (attack.ordnanceKind !== undefined && ordnance !== undefined) {
       b.ordnanceKind = attack.ordnanceKind;
       b.hpSub = ordnance.hpSub;
