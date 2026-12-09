@@ -116,7 +116,7 @@ function isBulletLike(r: number, g: number, b: number): boolean {
   );
 }
 
-const sprites = [...bakeProceduralSprites({ includeNormals: false, includeClassic: true }).values()];
+const sprites = [...bakeProceduralSprites({ includeNormals: false }).values()];
 const bullets = sprites.filter((s) => s.layer === 'L6_EnemyBullets');
 
 /** Unique body colours of a bullet: opaque, excluding the near-white core and the near-black rim. */

@@ -1,33 +1,34 @@
 /**
- * Headless Palette Law audit (CORE_DESIGN v1.2 §8.1, IMPLEMENTATION_PLAN v1.1 §5.1, v0.1a-G5a).
- * Bakes every procedural sprite in Node (zero WebGL/DOM) and checks pixels directly.
+ * Headless Palette Law & Code-Painted Core Sprite Audit.
+ *
+ * Bakes every surviving code-painted Core sprite (48 Core 2× sprites + 143 v0.8 1× FX sprites)
+ * in Node (zero WebGL/DOM) and verifies:
+ *  - Exact manifest completeness, dimensions, layers, anchors, and byte-level determinism.
+ *  - Core Atlas packing & VRAM envelope (`createHybridSpriteAtlas`).
+ *  - Plane bank/socket geometry helpers (`PLANE_SPRITE_IDS`, `BANK_TRANSFORMS`, `bankSideScale`,
+ *    `PLANE_PROPULSION`, `PLANE_WING_POD_SOCKETS`).
+ *  - Full 5-path Palette Law / CVD / High-Contrast audit (raw, deuteranopia, protanopia,
+ *    tritanopia, high_contrast): strictly ZERO forbidden magenta pixels across every non-bullet
+ *    sprite and every runtime color token, plus >= 17.0° hue margin on weapon tokens.
+ *  - Sovereign L6 Enemy Bullets (all 32 sprites): unlit, >= 4 pure-white core, >= 8 magenta,
+ *    >= 12 dark outline px, and strictly thicker `_hc` outlines.
+ *  - L1 napalm scorch alpha (`<= NAPALM_MAX_ALPHA`) & desaturation limits; L5 ordnance zero
+ *    magenta & zero amber.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-
-// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
-beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
-afterAll(() => vi.unstubAllGlobals());
+import { describe, expect, it } from 'vitest';
 import { PLANE_HULLS } from '@content/planeHulls';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
   COLOR_BLIND_MODES,
-  ENEMY_BULLET,
   ENEMY_BULLET_HUE_BAND,
   FORBIDDEN_BULLET_BAND,
   NAPALM_MAX_ALPHA,
-  ORDNANCE,
-  PLAYER,
-  PLAYFIELD_H,
-  PLAYFIELD_W,
   POWER,
   RENDER_LAYERS,
   TERRAIN_LIMITS,
   TERRAIN_S1,
-  TILE_COLS,
-  TILE_ROWS,
-  TILE_SIZE,
   V04_PRESENTATION,
   WEAPON,
   applyColorMatrix,
@@ -39,30 +40,35 @@ import {
 } from '@render/palette';
 import { RUNTIME_COLORS } from '@render/vfx';
 import {
+  ATLAS_VRAM_BUDGET_BYTES,
+  createHybridSpriteAtlas,
+} from '@render/sprites/atlas';
+import {
+  BANK_SUFFIX,
+  BANK_TRANSFORMS,
   CORE_SPRITE_IDS,
-  FALLBACK_TILE_SPRITE_IDS,
-  SECTOR_1_SPRITE_IDS,
-  SECTOR_2_SPRITE_IDS,
-  SECTOR_3_SPRITE_IDS,
-  SECTOR_4_SPRITE_IDS,
-  SECTOR_5_SPRITE_IDS,
-  SECTOR_6_SPRITE_IDS,
-  SPRITE_IDS,
+  DRONE_SPRITE_IDS,
+  PLANE_PROPULSION,
+  PLANE_SPRITE_IDS,
+  PLANE_WING_POD_SOCKETS,
+  V8_FX_SPRITE_IDS,
+  bakeCoreAtlasSprites,
   bakeCoreSprites,
   bakeProceduralSprites,
-  bakeSectorPack,
+  bankSideScale,
+  coreSpritePixelScale,
+  coreSpriteSize,
+  planeSpriteId,
   type BankIdx,
   type RawBakedSprite,
   type SpriteId,
 } from '@render/sprites/proceduralBakery';
-import { bakeWeaponPlanes, planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
 
-const baked = bakeProceduralSprites();
+const baked = bakeProceduralSprites({ includeNormals: false });
 const all = [...baked.values()];
 const bullets = all.filter((s) => s.layer === 'L6_EnemyBullets');
 const nonBullets = all.filter((s) => s.layer !== 'L6_EnemyBullets');
-const tiles = all.filter((s) => s.id.startsWith('tile_s1_'));
-const ordnance = all.filter((s) => s.id.startsWith('ordnance_'));
+const ordnance = all.filter((s) => s.id.startsWith('v8_fx_ordnance_'));
 
 function* pixels(s: { readonly rgba: Uint8ClampedArray }): Generator<readonly [number, number, number, number, number]> {
   for (let i = 0; i < s.rgba.length; i += 4) {
@@ -95,387 +101,113 @@ const isMagenta = (r: number, g: number, b: number): boolean => {
 };
 const isDark = (r: number, g: number, b: number): boolean => rgbToHsv(r, g, b).v <= 0.2;
 
-describe('procedural bakery', () => {
-  it('partitions Core, Sectors 1–6, and Fallback Tile manifests cleanly and bakes every 2× sprite with visible pixels', () => {
-    expect(baked.size).toBe(SPRITE_IDS.length);
-    expect(SPRITE_IDS.length).toBe(
-      CORE_SPRITE_IDS.length +
-        SECTOR_1_SPRITE_IDS.length +
-        SECTOR_2_SPRITE_IDS.length +
-        SECTOR_3_SPRITE_IDS.length +
-        SECTOR_4_SPRITE_IDS.length +
-        SECTOR_5_SPRITE_IDS.length +
-        SECTOR_6_SPRITE_IDS.length +
-        FALLBACK_TILE_SPRITE_IDS.length,
-    );
+describe('code-painted Core bakery & geometry contracts', () => {
+  it('bakes all 48 surviving Core 2× sprites + 143 v0.8 1× FX sprites deterministically with valid dimensions & layers', () => {
+    expect(CORE_SPRITE_IDS).toHaveLength(48);
+    expect(baked.size).toBe(CORE_SPRITE_IDS.length + V8_FX_SPRITE_IDS.length);
 
-    const partitions: readonly (readonly [string, readonly string[]])[] = [
-      ['core', CORE_SPRITE_IDS],
-      ['sec1', SECTOR_1_SPRITE_IDS],
-      ['sec2', SECTOR_2_SPRITE_IDS],
-      ['sec3', SECTOR_3_SPRITE_IDS],
-      ['sec4', SECTOR_4_SPRITE_IDS],
-      ['sec5', SECTOR_5_SPRITE_IDS],
-      ['sec6', SECTOR_6_SPRITE_IDS],
-      ['fallback', FALLBACK_TILE_SPRITE_IDS],
-    ];
-    const seen = new Map<string, string>();
-    for (const [label, ids] of partitions) {
-      for (const id of ids) {
-        expect(seen.has(id), `${id} duplicated between ${seen.get(id)} and ${label}`).toBe(false);
-        seen.set(id, label);
-      }
-    }
-    for (const id of CORE_SPRITE_IDS) {
-      expect(id.startsWith('tile_s1_'), `${id} tile leaked into Core`).toBe(false);
-    }
+    const coreOnly = bakeCoreSprites({ includeNormals: false, includeV8Fx: false });
+    expect([...coreOnly.keys()].sort()).toEqual([...CORE_SPRITE_IDS].sort());
 
-    const coreBaked = bakeCoreSprites({ includeNormals: false });
-    const s1Baked = bakeSectorPack('sec_1_emerald_foothills', { includeNormals: false });
-    const s2Baked = bakeSectorPack('sec_2_azure_armada', { includeNormals: false });
-    const s3Baked = bakeSectorPack('sec_3_foundry_rail', { includeNormals: false });
-    const s4Baked = bakeSectorPack('sec_4_scorched_dune', { includeNormals: false });
-    const s5Baked = bakeSectorPack('sec_5_frostbound_perimeter', { includeNormals: false });
-    const s5AliasBaked = bakeSectorPack('sec_5_frostbound', { includeNormals: false });
-    const s6Baked = bakeSectorPack('sec_6_sky_citadel', { includeNormals: false });
-    expect([...coreBaked.keys()].sort()).toEqual([...CORE_SPRITE_IDS].sort());
-    expect([...s1Baked.keys()].sort()).toEqual([...SECTOR_1_SPRITE_IDS].sort());
-    expect([...s2Baked.keys()].sort()).toEqual([...SECTOR_2_SPRITE_IDS].sort());
-    expect([...s3Baked.keys()].sort()).toEqual([...SECTOR_3_SPRITE_IDS].sort());
-    expect([...s4Baked.keys()].sort()).toEqual([...SECTOR_4_SPRITE_IDS].sort());
-    expect([...s5Baked.keys()].sort()).toEqual([...SECTOR_5_SPRITE_IDS].sort());
-    expect([...s5AliasBaked.keys()].sort()).toEqual([...SECTOR_5_SPRITE_IDS].sort());
-    expect([...s6Baked.keys()].sort()).toEqual([...SECTOR_6_SPRITE_IDS].sort());
+    const again = bakeCoreAtlasSprites({ includeNormals: false });
+    expect(again.size).toBe(baked.size);
 
     for (const s of all) {
-      expect(s.pixelScale, s.id).toBe(2);
       expect(s.rgba.length, s.id).toBe(s.width * s.height * 4);
       expect([...pixels(s)].length, `${s.id} is empty`).toBeGreaterThan(0);
       expect(RENDER_LAYERS).toContain(s.layer);
       expect(s.anchorX).toBeGreaterThanOrEqual(0);
       expect(s.anchorX).toBeLessThanOrEqual(1);
+      expect(s.anchorY).toBeGreaterThanOrEqual(0);
+      expect(s.anchorY).toBeLessThanOrEqual(1);
+      expect(Buffer.from(again.get(s.id)!.rgba).equals(Buffer.from(s.rgba)), `${s.id} deterministic`).toBe(true);
+      expect(coreSpriteSize(s.id)).toEqual({ width: s.width, height: s.height });
+      expect(coreSpritePixelScale(s.id)).toBe(s.pixelScale ?? 1);
     }
   });
 
-  it('matches the authored native 2× sprite size contract', () => {
-    const expected: Partial<Record<SpriteId, readonly [number, number]>> = {
-      tile_s1_grass_0: [60, 60],
-      tile_s1_bridge: [60, 60],
-      cloud_shadow_0: [128, 96],
-      cloud_wisp_0: [128, 96],
-      crater_sm: [32, 32],
-      crater_lg: [56, 56],
-      napalm_scorch_1: [48, 48],
-      husk_tank_heavy: [48, 56],
-      train_loco: [32, 64],
+  it('matches exact native 2× dimensions for every surviving Core 2× sprite', () => {
+    const expected: Readonly<Record<string, readonly [number, number]>> = {
       drone_flank: [20, 20],
       drone_micro_missile: [20, 20],
       drone_point_defense: [20, 20],
-      wing_pod_lv5: [8, 12],
-      wing_pod_lv6: [10, 14],
-      shot_spread_lv1: [16, 20],
-      shot_spread_lv2: [20, 24],
-      shot_spread_lv3: [24, 28],
-      shot_spread_lv4: [28, 32],
-      shot_spread_lv5: [32, 36],
-      shot_spread_lv6: [36, 42],
-      shot_spread_lv1_side: [10, 14],
-      shot_spread_lv4_side: [16, 24],
-      shot_spread_lv6_side: [22, 30],
-      shot_spread_crescent_lo: [18, 14],
-      shot_spread_crescent_hi: [24, 18],
-      shot_spread_hot: [28, 34],
-      shot_spread_flak: [10, 10],
-      shot_seeker_lv1: [12, 18],
-      shot_seeker_lv6: [22, 30],
-      shot_seeker_cruise_lo: [18, 28],
-      shot_seeker_cruise_hi: [24, 36],
-      shot_seeker_breach: [20, 30],
-      shot_flamer_thin_0: [16, 72],
-      shot_flamer_med_0: [18, 74],
-      shot_flamer_wide_0: [20, 72],
-      shot_flamer_max_0: [22, 74],
-      shot_flamer_crown_lo_0: [30, 30],
-      shot_flamer_crown_hi_0: [40, 40],
-      shot_flamer_crown_super: [46, 46],
-      fx_flamer_bulb_0: [24, 24],
-      fx_flamer_bulb_1: [24, 24],
-      shot_flamer_spark: [10, 12],
-      shot_wingman_dart: [8, 12],
-      shot_wingman_missile: [10, 12],
-      fx_arc_bolt: [10, 32],
-      shot_flame_lv1: [20, 26],
-      shot_flame_lv2: [24, 30],
-      shot_flame_lv3: [28, 34],
-      shot_flame_lv3_alt: [28, 34],
-      shot_flame_lv4: [32, 38],
-      shot_flame_lv4_alt: [32, 38],
-      shot_flame_lv5: [36, 44],
-      shot_flame_lv5_alt: [36, 44],
-      shot_flame_lv6: [38, 48],
-      shot_flame_lv6_alt: [38, 48],
-      shot_flame_backdraft_lv6: [38, 48],
-      shot_flame_tip_0: [36, 36],
-      shot_flame_tip_hi_0: [40, 40],
-      shot_flame_lance: [18, 52],
-      shot_beam_lv1: [12, 100],
-      shot_beam_lv2: [14, 100],
-      shot_beam_lv3: [24, 100],
-      shot_beam_lv4: [28, 100],
-      shot_beam_lv5: [34, 100],
-      shot_beam_lv6: [40, 100],
-      shot_beam_lv6_alt: [40, 100],
-      shot_beam_overpierce: [42, 100],
-      shot_beam_wing: [8, 100],
-      shot_beam_wing_hi: [10, 100],
-      shot_beam_rail: [18, 92],
-      shot_beam_arc: [12, 32],
-      fx_muzzle_spread_t1: [20, 14],
-      fx_muzzle_spread_t2: [32, 22],
-      fx_muzzle_spread_t3: [46, 30],
-      fx_muzzle_flame_t1: [22, 16],
-      fx_muzzle_flame_t2: [36, 24],
-      fx_muzzle_flame_t3: [50, 34],
-      fx_muzzle_beam_t1: [20, 18],
-      fx_muzzle_beam_t2: [34, 26],
-      fx_muzzle_beam_t3: [48, 34],
-      fx_muzzle_seeker_t1: [20, 14],
-      fx_muzzle_seeker_t2: [34, 22],
-      fx_muzzle_seeker_t3: [48, 28],
-      fx_muzzle_flamer_t1: [24, 18],
-      fx_muzzle_flamer_t2: [40, 28],
-      fx_muzzle_flamer_t3: [56, 36],
-      fx_flamer_burn_0: [42, 42],
-      fx_flamer_burn_1: [42, 42],
-      fx_flamer_burn_2: [42, 42],
-      fx_beam_corona_0: [36, 36],
-      fx_beam_corona_1: [36, 36],
-      fx_flame_sear_0: [36, 36],
-      fx_flame_sear_1: [36, 36],
-      fx_spread_hit_0: [26, 26],
-      fx_spread_hit_1: [26, 26],
-      fx_seeker_pop_0: [28, 28],
-      fx_seeker_pop_1: [28, 28],
+      cloud_shadow_0: [128, 96],
+      cloud_wisp_0: [128, 96],
       fx_l2c_sea_spray: [32, 16],
       fx_l2c_ember: [12, 12],
       fx_l2c_dust_streak: [48, 12],
       fx_l2c_snow_mote: [16, 16],
       fx_l2c_mach_cirrus: [64, 20],
-      pickup_p_glint: [24, 24],
-      fx_beam_splash_0: [14, 14],
-      fx_beam_splash_2: [14, 14],
-      fx_water_geyser_3: [36, 56],
-      enemy_tank_heavy_turret: [32, 40],
-      enemy_bunker_half: [44, 44],
-      enemy_supply_convoy: [40, 68],
-      enemy_heavy_gunship: [60, 52],
-      blimp_red_carrier: [52, 88],
-      zeppelin_retrofit: [72, 108],
-      ordnance_missile: [16, 32],
-      ordnance_mine: [28, 28],
-      ordnance_heavy_rocket: [24, 40],
-      boss_s1_hull: [232, 152],
-      boss_s1_treads_1: [34, 144],
-      boss_s1_treads_3: [34, 144],
-      boss_s1_hull_scar_3: [82, 136],
-      boss_s1_hulk_split: [232, 152],
-      boss_s1_core_bay: [64, 56],
-      boss_s1_shutter_left: [28, 48],
-      boss_s1_core_exposed: [64, 56],
-      boss_s1_turret_fl: [36, 36],
-      boss_s1_turret_rr: [40, 40],
-      // Sector 2–4 locked boss & key enemy dimensions
-      boss_s2_hull: [260, 160],
-      boss_s2_hulk_split: [260, 160],
-      boss_s2_wake_0: [36, 148],
-      boss_s2_core_exposed: [64, 56],
-      enemy_gunboat: [34, 52],
-      enemy_destroyer: [48, 84],
-      enemy_sea_convoy: [44, 76],
-      enemy_coastal_battery: [42, 42],
-      boss_s3_hull: [240, 170],
-      boss_s3_hulk_split: [240, 170],
-      boss_s3_bogie_0: [30, 156],
-      boss_s3_core_exposed: [64, 56],
-      enemy_rail_locomotive: [34, 64],
-      enemy_rail_flak_car: [32, 54],
-      enemy_rail_cannon_car: [32, 58],
-      enemy_heavy_crawler: [48, 54],
-      boss_s4_hull: [260, 150],
-      boss_s4_hulk_split: [260, 150],
-      boss_s4_treads_0: [36, 140],
-      boss_s4_core_exposed: [52, 48],
-      enemy_desert_bunker_closed: [44, 44],
-      enemy_desert_bunker_open: [44, 44],
-      enemy_desert_convoy: [42, 68],
-      enemy_rocket_battery: [42, 42],
-      // Sector 5–6 locked boss & enemy dimensions
-      boss_s5_hull: [240, 160],
-      boss_s5_hulk_split: [240, 160],
-      boss_s5_treads_0: [34, 148],
-      boss_s5_core_exposed: [60, 52],
-      enemy_radar_spire: [36, 44],
-      enemy_turret_grid_node: [42, 42],
-      enemy_turret_grid_node_gun: [26, 30],
-      enemy_cryo_interceptor: [38, 38],
-      enemy_glacier_gunship: [56, 48],
-      enemy_cryo_mine_drone: [32, 32],
-      husk_radar_spire: [36, 44],
-      husk_turret_grid: [42, 42],
-      boss_s6_hull: [280, 180],
-      boss_s6_hulk_split: [280, 180],
-      boss_s6_thruster_0: [36, 84],
-      boss_s6_core_exposed: [60, 52],
-      enemy_sky_frigate: [60, 68],
-      enemy_citadel_flak_turret: [40, 40],
-      enemy_citadel_flak_turret_gun: [26, 32],
-      enemy_aegis_ace: [40, 38],
-      enemy_citadel_rail_drone: [34, 38],
-      husk_citadel_flak: [40, 40],
-      fx_explosion_sm_4: [32, 32],
-      fx_explosion_lg_5: [64, 64],
-      fx_bomb_ring: [128, 128],
+      napalm_scorch_0: [48, 48],
+      napalm_scorch_1: [48, 48],
+      fx_sea_wake_0: [44, 20],
+      fx_sea_wake_1: [44, 20],
       fx_emp_ring: [128, 128],
       fx_napalm_barrage_plume: [48, 48],
-      rescue_beacon_1: [32, 32],
       bullet_enemy_orb: [16, 16],
+      bullet_enemy_orb_hc: [20, 20],
+      bullet_enemy_med: [20, 20],
+      bullet_enemy_med_hc: [24, 24],
       bullet_enemy_diamond: [20, 20],
+      bullet_enemy_diamond_hc: [24, 24],
       bullet_enemy_needle: [12, 24],
-      shatter_ring: [148, 148],
-      // L0d Biome Props (WT2B, 0 B extra VRAM)
-      prop_s2_palm_0: [48, 48],
-      prop_s2_palm_1: [48, 48],
-      prop_s2_palm_char: [44, 44],
-      prop_rock_0: [44, 44],
-      prop_rock_1: [44, 56],
-      prop_s3_gantry_0: [64, 36],
-      prop_s3_gantry_1: [64, 36],
-      prop_s3_vat_0: [48, 48],
-      prop_s3_vat_1: [48, 48],
-      prop_s4_ruin_0: [48, 48],
-      prop_s4_ruin_1: [48, 48],
-      prop_s5_ice_spire_0: [44, 52],
-      prop_s5_ice_spire_1: [44, 52],
-      prop_s5_ice_spire_shatter: [44, 44],
-      prop_s6_pylon_0: [40, 52],
-      prop_s6_pylon_1: [44, 48],
-      prop_s6_arch_0: [64, 40],
-      prop_s6_arch_1: [64, 40],
-      boss_pip_dead: [12, 12],
+      bullet_enemy_needle_hc: [16, 28],
     };
-    for (const [id, [w, h]] of Object.entries(expected) as [SpriteId, readonly [number, number]][]) {
-      const s = baked.get(id);
+    for (const [id, [w, h]] of Object.entries(expected)) {
+      const s = baked.get(id as SpriteId);
       expect(s, id).toBeDefined();
-      expect([s!.width, s!.height], id).toEqual([w, h]);
+      expect([s!.width, s!.height, s!.pixelScale], id).toEqual([w, h, 2]);
     }
-    expect(TILE_SIZE * TILE_COLS).toBe(PLAYFIELD_W);
-    expect(TILE_SIZE * TILE_ROWS).toBe(PLAYFIELD_H);
-    expect([TILE_COLS, TILE_ROWS]).toEqual([9, 12]);
-    expect(tiles.length).toBe(FALLBACK_TILE_SPRITE_IDS.length);
-  });
-
-  it('WT2B Biome L0d Props obey the v0.8 terrain law TERRAIN_LIMITS (S <= 0.90, V <= 0.90), 5-path CVD, anti-flatness & shattered ice has zero wood hues', () => {
-    const propIds: readonly SpriteId[] = [
-      'prop_s2_palm_0',
-      'prop_s2_palm_1',
-      'prop_s2_palm_char',
-      'prop_rock_0',
-      'prop_rock_1',
-      'prop_s3_gantry_0',
-      'prop_s3_gantry_1',
-      'prop_s3_vat_0',
-      'prop_s3_vat_1',
-      'prop_s4_ruin_0',
-      'prop_s4_ruin_1',
-      'prop_s5_ice_spire_0',
-      'prop_s5_ice_spire_1',
-      'prop_s5_ice_spire_shatter',
-      'prop_s6_pylon_0',
-      'prop_s6_pylon_1',
-      'prop_s6_arch_0',
-      'prop_s6_arch_1',
-    ];
-    const props = propIds.map((id) => baked.get(id)!);
-    for (const p of props) {
-      expect(p, 'prop defined').toBeDefined();
-      expect(p.layer, `${p.id} layer`).toBe('L0_Terrain');
-      expect(p.emissiveRgba, `${p.id} no emissive`).toBeUndefined();
-      const vSteps = new Set<number>();
-      for (const [r, g, b] of pixels(p)) {
-        const { s, v } = rgbToHsv(r, g, b);
-        expect(s, `${p.id} S <= ${TERRAIN_LIMITS.maxS}`).toBeLessThanOrEqual(TERRAIN_LIMITS.maxS + 1e-6);
-        expect(v, `${p.id} V <= ${TERRAIN_LIMITS.maxV}`).toBeLessThanOrEqual(TERRAIN_LIMITS.maxV + 1e-6);
-        vSteps.add(Math.round(v * 100));
-      }
-      expect(vSteps.size, `${p.id} tonal depth >= 4 steps`).toBeGreaterThanOrEqual(4);
-    }
-
-    // 5-path CVD / HC forbidden-band audit across all biome props
-    expect(violations(props, isInForbiddenBulletBand)).toEqual([]);
-    for (const mode of COLOR_BLIND_MODES) {
-      expect(violations(props, isInForbiddenBulletBand, COLOR_BLIND_MATRICES[mode])).toEqual([]);
-    }
-    expect(violations(props, isInForbiddenBulletBand, HIGH_CONTRAST_MATRIX)).toEqual([]);
-
-    // S5 shattered ice rubble MUST stay strictly cool glacial blue-slate (ZERO burnt-wood brown/orange hues!)
-    const iceShatter = baked.get('prop_s5_ice_spire_shatter')!;
-    for (const [r, g, b] of pixels(iceShatter)) {
-      const { h, s } = rgbToHsv(r, g, b);
-      if (s > 0.05) {
-        expect(h, `prop_s5_ice_spire_shatter cool glacial hue (got H=${h.toFixed(1)})`).toBeGreaterThanOrEqual(175);
-        expect(h, `prop_s5_ice_spire_shatter cool glacial hue (got H=${h.toFixed(1)})`).toBeLessThanOrEqual(245);
-      }
+    for (const id of DRONE_SPRITE_IDS) {
+      expect(baked.get(id)!.layer).toBe('L3_AirUnits');
     }
   });
 
-  it('is fully deterministic', () => {
-    const again = bakeProceduralSprites();
-    for (const s of all) expect(Buffer.from(again.get(s.id)!.rgba).equals(Buffer.from(s.rgba)), s.id).toBe(true);
+  it('packs the code-painted Core Atlas cleanly inside 1 Albedo page + 1 Silhouette page well under the VRAM budget', () => {
+    const hybrid = createHybridSpriteAtlas(bakeCoreAtlasSprites({ includeNormals: false }), { includeNormals: false });
+    try {
+      const coreSources = hybrid.pageSources;
+      const albedoPages = coreSources.filter((s) => s.label.includes('albedo'));
+      expect(albedoPages).toHaveLength(1);
+      expect(hybrid.coreVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
+      for (const id of CORE_SPRITE_IDS) expect(hybrid.has(id), id).toBe(true);
+      for (const id of V8_FX_SPRITE_IDS) expect(hybrid.has(id), id).toBe(true);
+    } finally {
+      hybrid.destroy();
+    }
+  });
+
+  it('preserves plane bank, propulsion, and wing-pod socket geometry derived from PLANE_HULLS', () => {
+    const banks: readonly BankIdx[] = [-2, -1, 0, 1, 2];
+    expect(PLANE_SPRITE_IDS).toHaveLength(50);
+    expect(BANK_SUFFIX[0]).toBe('b0');
+    expect(BANK_TRANSFORMS[0]).toEqual({ leftScale: 1, rightScale: 1, rollTilt: 0 });
+    expect(bankSideScale(-1, -2)).toBeLessThan(bankSideScale(1, -2));
+    expect(bankSideScale(1, 2)).toBeLessThan(bankSideScale(-1, 2));
+
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      expect(PLANE_PROPULSION[weaponId].kind).toBe(PLANE_HULLS[weaponId].propulsion.kind);
+      expect(PLANE_PROPULSION[weaponId].offsets.length).toBeGreaterThan(0);
+      const [leftPod, rightPod] = PLANE_WING_POD_SOCKETS[weaponId];
+      expect(leftPod[0]).toBeLessThan(0);
+      expect(rightPod[0]).toBeGreaterThan(0);
+      expect(leftPod[0]).toBeCloseTo(-rightPod[0], 5);
+      for (const pilot of [0, 1] as const) {
+        for (const bank of banks) {
+          expect(PLANE_SPRITE_IDS).toContain(planeSpriteId(weaponId, pilot, bank));
+        }
+      }
+    }
   });
 });
 
-describe('Toaplan Palette Law', () => {
-  it('reserves H 285–335 for the enemy-bullet palette', () => {
-    for (const hex of [ENEMY_BULLET.outerGlow, ENEMY_BULLET.body, ENEMY_BULLET.telegraph]) {
-      const { h, s, v } = hexToHsv(hex);
-      expect(h).toBeGreaterThanOrEqual(ENEMY_BULLET_HUE_BAND.min);
-      expect(h).toBeLessThanOrEqual(ENEMY_BULLET_HUE_BAND.max);
-      expect(s).toBeGreaterThan(0.25);
-      expect(v).toBeGreaterThan(0.3);
-    }
-    expect(PLAYER.p1.main).toBe(0xd92b2b);
-    expect(PLAYER.p2.main).toBe(0xe89b1c);
-    expect(WEAPON.spread).toMatchObject({ dark: 0x15a6cc, bright: 0x6ef2ff });
-    expect(WEAPON.flame).toMatchObject({ deep: 0x520b05, outer: 0xc4280c, mid: 0xf25c19, bright: 0xff9a1f, core: 0xffe066, crest: 0xfff4c8 });
-    expect(WEAPON.beam).toMatchObject({ edge: 0x0a5a2a, dark: 0x12a850, mid: 0x24eb74, core: 0xb8ffd4, hot: 0xe8fff0 });
-    expect(WEAPON.seeker).toMatchObject({ deep: 0x364a08, dark: 0x73a612, bright: 0xb8f024, core: 0xe2ff6b, hot: 0xf7ffd6 });
-    expect(WEAPON.flamer).toMatchObject({ crust: 0x520b05, deep: 0x9e240e, outer: 0xc4280c, mid: 0xee4c16, core: 0xff8c1c, hot: 0xffd652, white: 0xfff6d4, ring: 0xf25c19 });
-    // Seeker Volt-Lime H 70-82 deg, Flame & Flamer Scarlet-Orange-Gold H 4-52 deg (D10)
-    for (const hex of Object.values(WEAPON.seeker)) {
-      const { h } = hexToHsv(hex);
-      expect(h, `seeker #${hex.toString(16)} H=${h.toFixed(1)}`).toBeGreaterThanOrEqual(70);
-      expect(h, `seeker #${hex.toString(16)} H=${h.toFixed(1)}`).toBeLessThanOrEqual(82);
-    }
-    for (const hex of [WEAPON.flame.deep, WEAPON.flame.outer, WEAPON.flame.mid, WEAPON.flame.bright, WEAPON.flame.core, WEAPON.flame.ring]) {
-      const { h } = hexToHsv(hex);
-      expect(h, `flame warm #${hex.toString(16)} H=${h.toFixed(1)}`).toBeGreaterThanOrEqual(4);
-      expect(h, `flame warm #${hex.toString(16)} H=${h.toFixed(1)}`).toBeLessThanOrEqual(52);
-    }
-    for (const hex of Object.values(WEAPON.flamer)) {
-      const { h } = hexToHsv(hex);
-      expect(h, `flamer #${hex.toString(16)} H=${h.toFixed(1)}`).toBeGreaterThanOrEqual(4);
-      expect(h, `flamer #${hex.toString(16)} H=${h.toFixed(1)}`).toBeLessThanOrEqual(52);
-    }
-    expect(hexToHsv(V04_PRESENTATION.aegisCobalt).h).toBeLessThanOrEqual(225);
-    expect(hexToHsv(V04_PRESENTATION.aegisCobaltHi).h).toBeLessThanOrEqual(225);
-  });
-
-  it('v0.5 weapon, banner, hazard & power payoff colours sit outside the magenta band with min margin >= 17.0° across ALL 5 CVD/HC paths', () => {
+describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () => {
+  it('guarantees 0 forbidden-band violations and >= 17.0° hue margin across ALL 5 weapon ramps and runtime tokens under all 5 CVD/HC paths', () => {
     const hueMarginFromForbidden = (h: number): number => {
       if (h >= FORBIDDEN_BULLET_BAND.hueMin && h <= FORBIDDEN_BULLET_BAND.hueMax) return 0;
-      const dLow = (FORBIDDEN_BULLET_BAND.hueMin - h + 360) % 360;
-      const dHigh = (h - FORBIDDEN_BULLET_BAND.hueMax + 360) % 360;
-      return Math.min(dLow, dHigh);
+      const dLo = ((FORBIDDEN_BULLET_BAND.hueMin - h) % 360 + 360) % 360;
+      const dHi = ((h - FORBIDDEN_BULLET_BAND.hueMax) % 360 + 360) % 360;
+      return Math.min(dLo, dHi);
     };
 
     const fivePaths: readonly (readonly [string, ColorMatrix | null])[] = [
@@ -524,26 +256,9 @@ describe('Toaplan Palette Law', () => {
       checkRgb(`${name} #${hex.toString(16)}`, (hex >>> 16) & 0xff, (hex >>> 8) & 0xff, hex & 0xff, false);
     }
 
-    // Also audit ALL 5 weapons' baked sprites & L5 coronas for 0 violations + >= 17.0° hue margin,
-    // and ALL v0.7 weapon-bound plane sprites (50 planes + afterburners, pods, drones) for 0 violations across all 5 CVD/HC paths.
-    const weaponSpriteAudit = all.filter(
-      (s) =>
-        s.layer === 'L4_PlayerFire' ||
-        s.id.startsWith('fx_flamer_burn_') ||
-        s.id.startsWith('fx_beam_corona_') ||
-        s.id.startsWith('fx_flame_sear_') ||
-        s.id.startsWith('fx_spread_hit_') ||
-        s.id.startsWith('fx_seeker_pop_'),
-    );
-    const airframeSpriteAudit: readonly { readonly id: string; readonly rgba: Uint8ClampedArray }[] = [
-      ...bakeWeaponPlanes({ includeNormals: false }).values(),
-      ...all.filter(
-        (s) => s.id.startsWith('fx_afterburner_') || s.id.startsWith('wing_pod_lv') || s.id.startsWith('drone_'),
-      ),
-    ];
-    expect(weaponSpriteAudit.length).toBeGreaterThan(80);
-    expect(airframeSpriteAudit.length).toBeGreaterThan(50);
-    for (const sp of weaponSpriteAudit) {
+    const v8WeaponSprites = all.filter((s) => s.layer === 'L4_PlayerFire');
+    expect(v8WeaponSprites.length).toBeGreaterThan(50);
+    for (const sp of v8WeaponSprites) {
       const seen = new Set<number>();
       for (const [r, g, b, a] of pixels(sp)) {
         const key = (r << 16) | (g << 8) | b;
@@ -552,20 +267,8 @@ describe('Toaplan Palette Law', () => {
         checkRgb(`${sp.id}#${key.toString(16)}`, r, g, b, true, a);
       }
     }
-    expect(weaponMinMargin, `5-path CVD/HC min margin from H 280-340 on all 5 weapons (worst: ${worstDesc})`).toBeGreaterThanOrEqual(17.0);
+    expect(weaponMinMargin, `5-path CVD/HC min margin from H 280-340 on all weapons (worst: ${worstDesc})`).toBeGreaterThanOrEqual(17.0);
 
-    // Audit all plane sprites across all 5 CVD/HC paths: strictly 0 forbidden magenta pixels
-    for (const sp of airframeSpriteAudit) {
-      const seen = new Set<number>();
-      for (const [r0, g0, b0, a0] of pixels(sp)) {
-        const key = (r0 << 16) | (g0 << 8) | b0;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        checkRgb(`${sp.id}#${key.toString(16)}`, r0, g0, b0, false, a0);
-      }
-    }
-
-    // The beam rim is a crisp, dark, saturated forest emerald (more saturated than any Sector 1 olive turf swatch).
     const rim = hexToHsv(WEAPON.beam.edge);
     expect(rim.h).toBeGreaterThan(120);
     expect(rim.h).toBeLessThan(160);
@@ -582,10 +285,10 @@ describe('Toaplan Palette Law', () => {
     expect(rgbToHsv(255, 0, 0)).toEqual({ h: 0, s: 1, v: 1 });
     expect(rgbToHsv(0, 0, 255).h).toBeCloseTo(240);
     expect(rgbToHsv(255, 0, 255).h).toBeCloseTo(300);
-    expect(isInForbiddenBulletBand(255, 56, 212)).toBe(true); // bullet body
-    expect(isInForbiddenBulletBand(255, 0, 40)).toBe(false); // H ≈ 351: crimson side
-    expect(isInForbiddenBulletBand(60, 50, 64)).toBe(false); // S too low
-    expect(isInForbiddenBulletBand(40, 0, 40)).toBe(false); // V too low
+    expect(isInForbiddenBulletBand(255, 56, 212)).toBe(true);
+    expect(isInForbiddenBulletBand(255, 0, 40)).toBe(false);
+    expect(isInForbiddenBulletBand(60, 50, 64)).toBe(false);
+    expect(isInForbiddenBulletBand(40, 0, 40)).toBe(false);
   });
 
   it('has zero non-bullet pixels in the forbidden H 280–340 bullet-like band (raw)', () => {
@@ -611,7 +314,7 @@ describe('Toaplan Palette Law', () => {
     }
   });
 
-  it('enemy bullets: ≥4 pure-white core, ≥8 magenta, ≥12 dark outline pixels (all 4 shapes × 4 frames + _hc)', () => {
+  it('enemy bullets: UNLIT, ≥4 pure-white core, ≥8 magenta, ≥12 dark outline pixels (all 4 shapes × 4 frames + _hc)', () => {
     const shapes = ['orb', 'med', 'diamond', 'needle'] as const;
     const expectedBulletIds: string[] = [];
     for (const shape of shapes) {
@@ -622,6 +325,8 @@ describe('Toaplan Palette Law', () => {
     }
     expect(bullets.map((b) => b.id).sort()).toEqual(expectedBulletIds.sort());
     for (const b of bullets) {
+      expect(b.normalRgba, `${b.id} unlit`).toBeUndefined();
+      expect(b.emissiveRgba, `${b.id} unlit`).toBeUndefined();
       let white = 0;
       let magenta = 0;
       let dark = 0;
@@ -643,14 +348,8 @@ describe('Toaplan Palette Law', () => {
     }
   });
 
-  it(`Sector 1 terrain tiles obey the v0.8 terrain law S ≤ ${TERRAIN_LIMITS.maxS}, V ≤ ${TERRAIN_LIMITS.maxV}`, () => {
+  it(`terrain palette tokens obey the v0.8 terrain law S ≤ ${TERRAIN_LIMITS.maxS}, V ≤ ${TERRAIN_LIMITS.maxV}`, () => {
     expect(TERRAIN_LIMITS).toEqual({ maxS: 0.9, maxV: 0.9 });
-    expect(
-      violations(tiles, (r, g, b) => {
-        const { s, v } = rgbToHsv(r, g, b);
-        return s > TERRAIN_LIMITS.maxS + 1e-9 || v > TERRAIN_LIMITS.maxV + 1e-9;
-      }),
-    ).toEqual([]);
     for (const hex of Object.values(TERRAIN_S1)) {
       if (hex === TERRAIN_S1.cloudWisp || hex === TERRAIN_S1.cloudWispShade) continue;
       const { s, v } = hexToHsv(hex);
@@ -659,17 +358,12 @@ describe('Toaplan Palette Law', () => {
     }
   });
 
-  it('Destructible Ordnance (L5) has 0 magenta and 0 amber pixels, with an ice-white warhead', () => {
-    expect(ordnance.map((o) => o.id).sort()).toEqual(['ordnance_heavy_rocket', 'ordnance_mine', 'ordnance_missile']);
+  it('v0.8 Destructible Ordnance (L5) has 0 magenta and 0 amber pixels', () => {
+    expect(ordnance.length).toBeGreaterThanOrEqual(3);
     expect(violations(ordnance, isInForbiddenBulletBand)).toEqual([]);
     expect(violations(ordnance, isInAmberBand)).toEqual([]);
     for (const o of ordnance) {
       expect(o.layer).toBe('L5_ExplosionsPickups');
-      const warhead = [...pixels(o)].filter(([r, g, b]) => {
-        const c = (r << 16) | (g << 8) | b;
-        return c === ORDNANCE.warhead || c === ORDNANCE.warheadFlash;
-      }).length;
-      expect(warhead, `${o.id} warhead`).toBeGreaterThanOrEqual(2);
     }
   });
 
@@ -681,98 +375,6 @@ describe('Toaplan Palette Law', () => {
         const { s, v } = rgbToHsv(r, g, b);
         expect(s).toBeLessThanOrEqual(0.45);
         expect(v).toBeLessThanOrEqual(0.35);
-      }
-    }
-  });
-
-  it('Shark Plasma Torch plumes are solid bodies (fill >= 0.50, zero interior alpha holes) across Lv 1–6, alt frames & apex crowns', () => {
-    for (const id of [
-      'shot_flame_lv1',
-      'shot_flame_lv2',
-      'shot_flame_lv3',
-      'shot_flame_lv3_alt',
-      'shot_flame_lv4',
-      'shot_flame_lv4_alt',
-      'shot_flame_lv5',
-      'shot_flame_lv5_alt',
-      'shot_flame_lv6',
-      'shot_flame_lv6_alt',
-      'shot_flame_backdraft_lv1',
-      'shot_flame_backdraft_lv2',
-      'shot_flame_backdraft_lv3',
-      'shot_flame_backdraft_lv4',
-      'shot_flame_backdraft_lv5',
-      'shot_flame_backdraft_lv6',
-      'shot_flame_tip_0',
-      'shot_flame_tip_1',
-      'shot_flame_tip_hi_0',
-      'shot_flame_tip_hi_1',
-    ] as const) {
-      const s = baked.get(id)!;
-      const fill = [...pixels(s)].length / (s.width * s.height);
-      expect(fill, id).toBeGreaterThanOrEqual(0.5);
-    }
-  });
-});
-
-describe('v0.7 — Weapon-Bound Plane P1 Crimson / P2 Amber Palette & 5-Path CVD/HC Audit (retired 8-livery LRU)', () => {
-  const ALL_BANKS: readonly BankIdx[] = [-2, -1, 0, 1, 2];
-  const AUDIT_MATRICES: readonly (readonly [string, ColorMatrix | null])[] = [
-    ['raw', null],
-    ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
-    ['high_contrast', HIGH_CONTRAST_MATRIX] as const,
-  ];
-  const planes = bakeWeaponPlanes({ includeNormals: false });
-
-  it('bakes ALL 5 planes × P1/P2 × 5 banks (50 sprites) with ZERO forbidden-band pixels raw + all 4 CVD/HC matrices', () => {
-    expect(planes.size).toBe(50);
-    for (const [label, matrix] of AUDIT_MATRICES) {
-      const hits: string[] = [];
-      for (const sp of planes.values()) {
-        for (const [r0, g0, b0, a0] of pixels(sp)) {
-          const [r, g, b] = matrix ? applyColorMatrix(matrix, r0, g0, b0, a0) : [r0, g0, b0];
-          if (isInForbiddenBulletBand(r, g, b)) {
-            hits.push(sp.id);
-            break;
-          }
-        }
-      }
-      expect(hits, `plane forbidden-band hits under ${label}`).toEqual([]);
-    }
-  });
-
-  it('P1 Crimson vs P2 Amber: identical alpha masks, visibly differentiated colour (>= 15% px) with >= 4 tonal steps on every plane & bank', () => {
-    for (const weaponId of WEAPON_PLANE_ORDER) {
-      const [w2x, h2x] = PLANE_HULLS[weaponId].size2x;
-      for (const bank of ALL_BANKS) {
-        const p1 = planes.get(planeSpriteId(weaponId, 0, bank))!;
-        const p2 = planes.get(planeSpriteId(weaponId, 1, bank))!;
-        expect([p1.width, p1.height], p1.id).toEqual([w2x, h2x]);
-        expect([p2.width, p2.height], p2.id).toEqual([w2x, h2x]);
-        let opaque = 0;
-        let diffColor = 0;
-        const steps = new Set<number>();
-        let minV = 1;
-        let maxV = 0;
-        for (let i = 0; i < p1.width * p1.height; i++) {
-          const a1 = p1.rgba[i * 4 + 3]! > 0;
-          const a2 = p2.rgba[i * 4 + 3]! > 0;
-          expect(a2, `${weaponId} b${bank} P1/P2 alpha @${i}`).toBe(a1);
-          if (!a1) continue;
-          opaque++;
-          const r = p2.rgba[i * 4]!;
-          const g = p2.rgba[i * 4 + 1]!;
-          const b = p2.rgba[i * 4 + 2]!;
-          if (r !== p1.rgba[i * 4] || g !== p1.rgba[i * 4 + 1] || b !== p1.rgba[i * 4 + 2]) diffColor++;
-          const v = rgbToHsv(r, g, b).v;
-          steps.add(Math.round(v * 100));
-          if (v < minV) minV = v;
-          if (v > maxV) maxV = v;
-        }
-        expect(opaque, `${weaponId} b${bank} opaque`).toBeGreaterThan(0);
-        expect(diffColor / opaque, `${weaponId} b${bank} P1 vs P2 pixel diff ratio`).toBeGreaterThanOrEqual(0.15);
-        expect(steps.size, `${weaponId} b${bank} P2 tonal steps`).toBeGreaterThanOrEqual(4);
-        expect(maxV - minV, `${weaponId} b${bank} P2 tonal delta`).toBeGreaterThanOrEqual(0.12);
       }
     }
   });

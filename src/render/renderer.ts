@@ -446,8 +446,6 @@ const ANCHOR_COLORS: Readonly<Record<WeaponId, readonly [number, number]>> = {
 /** Dash count of the L7 focus graze ring. */
 const GRAZE_RING_DASHES = 16;
 
-const PROP_BLUR_FRAMES: readonly SpriteId[] = ['fx_prop_blur_0', 'fx_prop_blur_1', 'fx_prop_blur_2'];
-
 export interface SplitTurretSpec {
   readonly id: SpriteId;
   /** Local turret ring offset along hull forward (+Y) in logical px. */
@@ -635,11 +633,8 @@ export function wingtipPips(
 /** Socketed wing weapon pod sprite for weapon levels Lv 2..6 (`null` at Lv 1). */
 export function wingPodSpriteId(weaponLevel: number): SpriteId | null {
   if (weaponLevel < 2) return null;
-  if (weaponLevel >= 6) return 'wing_pod_lv6';
-  if (weaponLevel === 5) return 'wing_pod_lv5';
-  if (weaponLevel === 4) return 'wing_pod_lv4';
-  if (weaponLevel === 3) return 'wing_pod_lv3';
-  return 'wing_pod_lv2';
+  const podLv = Math.max(2, Math.min(6, Math.trunc(weaponLevel))) as 2 | 3 | 4 | 5 | 6;
+  return V8_WING_POD_IDS[podLv];
 }
 
 /** Thermal flak ring radii (logical px). */
@@ -1917,7 +1912,7 @@ export class PixiRenderer {
       }
     }
 
-    const warmTex = atlas.get('plane_flamer_p1_b0');
+    const warmTex = atlas.has('plane_flamer_p1_b0') ? atlas.get('plane_flamer_p1_b0') : atlas.get('drone_flank');
     const warmShotTex = atlas.get('v8_shot_spread_lv1_0');
     this.playerShotPool.begin();
     const warmShot = this.playerShotPool.next(warmShotTex);
@@ -5215,9 +5210,9 @@ export class PixiRenderer {
         }
       }
       // end p1
-      // 5-angle banked 2× weapon-bound plane (Core Atlas, fixed P1/P2 bake; or the v0.8 1× player hull) + Core
-      // Silhouette air shadow
-      const s = this.place(pool, atlas, atlas.has(id) ? id : 'plane_flamer_p1_b0', x, y);
+      // 5-angle banked v0.8 1× player hull + Core Silhouette air shadow
+      const drawId: SpriteId = atlas.has(id) ? id : atlas.has('plane_flamer_p1_b0') ? 'plane_flamer_p1_b0' : 'drone_flank';
+      const s = this.place(pool, atlas, drawId, x, y);
       s.scale.set(s.scale.x * pose.scaleX * unitScale, s.scale.y * unitScale);
       if (unitAlpha < 1) s.alpha = unitAlpha;
       const shTex = this.shadowTexture(id);
@@ -5237,10 +5232,8 @@ export class PixiRenderer {
       }
 
       // Socketed wing weapon pods at Lv 2..6 (foreshortened cleanly with roll angle & takeoff scale)
-      const podIdRaw = wingPodSpriteId(p.weaponLevel);
-      if (podIdRaw !== null) {
-        const podLv = Math.max(2, Math.min(6, Math.trunc(p.weaponLevel))) as 2 | 3 | 4 | 5 | 6;
-        const podId: SpriteId = V8_WING_POD_IDS[podLv];
+      const podId = wingPodSpriteId(p.weaponLevel);
+      if (podId !== null) {
         const sockets = PLANE_WING_POD_SOCKETS[weaponId];
         for (const [ox, oy] of sockets) {
           const sx = ox * socketScale * bankSideScale(ox < 0 ? -1 : 1, bank5) * pose.scaleX * unitScale;
@@ -5250,28 +5243,14 @@ export class PixiRenderer {
         }
       }
 
-      // Propeller blur discs render over the nose / nacelle spinners (foreshortened horizontally on banks)
-      // p2: a v0.8 rig draws its own 4-frame pixel discs at per-bank attach points instead of the legacy blur.
-      const rigPropId = v8Rig ? `${v8Rig.propBase}${(this.vfx.vfxTick >> 1) % v8Rig.propFrames}` : null; // p2
+      // Propeller discs render over the nose / nacelle spinners (foreshortened horizontally on banks)
+      const rigPropId = v8Rig ? `${v8Rig.propBase}${(this.vfx.vfxTick >> 1) % v8Rig.propFrames}` : null;
       if (prop.kind === 'prop' && v8Rig && rigPropId && atlas.has(rigPropId)) {
         const discScaleX = (bankSideScale(-1, bank5) + bankSideScale(1, bank5)) * 0.5;
         for (const [ox, oy] of v8Rig.props[bank5]) {
           const disc = this.place(pool, atlas, rigPropId, x + ox * pose.scaleX * unitScale, y + oy * unitScale);
           disc.scale.set(disc.scale.x * discScaleX * pose.scaleX * unitScale, disc.scale.y * unitScale);
           if (unitAlpha < 1) disc.alpha = unitAlpha;
-        }
-      } else if (prop.kind === 'prop') {
-        // end p2
-        const propId = PROP_BLUR_FRAMES[propFrame]!;
-        for (const [ox, oy] of prop.offsets) {
-          const propScaleX =
-            ox === 0
-              ? (bankSideScale(-1, bank5) + bankSideScale(1, bank5)) * 0.5
-              : bankSideScale(ox < 0 ? -1 : 1, bank5);
-          const sx = ox === 0 ? 0 : ox * propScaleX * pose.scaleX * unitScale;
-          const disc = this.place(pool, atlas, propId, x + sx, y + oy * unitScale);
-          disc.scale.set(disc.scale.x * propScaleX * pose.scaleX * unitScale, disc.scale.y * unitScale);
-          disc.alpha = 0.88 * unitAlpha;
         }
       }
 

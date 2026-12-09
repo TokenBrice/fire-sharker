@@ -17,7 +17,7 @@ import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { SYS_FLAG } from '@sim/constants';
 import { OVERHAUL_BITS, overhaulBit } from '@render/overhaulVisuals';
-import { bakeWeaponPlanes, planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
+import { planeBankMask } from '@render/sprites/bakery/weaponPlanes';
 import { WEAPONS } from '@content/weapons';
 import { FX_SCALE, SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, SHARK_FIRE_MAX_EDGE_FX } from '@sim/constants';
 import { ANGLE_UP, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
@@ -1260,10 +1260,9 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
     expect(wingtipPips(1)).toBe(wingtipPips(1));
     expect(wingtipPips(4, 0, 'wpn_flame')).toBe(wingtipPips(4, 0, 'wpn_flame'));
 
-    // Plane art wing rows: ALL 4 native pixels per logical pip pixel sit on opaque (alpha===255) wing
-    // pixels across ALL 5 v0.7 weapon-bound planes (`plane_<shortKey>_p1_<bank>`) × ALL 5 banks × Lv 2..4.
+    // Plane hull masks: ALL 4 native pixels per logical pip pixel sit on solid hull
+    // pixels across ALL 5 weapon-bound planes × ALL 5 banks × Lv 2..4.
     const banks: readonly BankIdx[] = [-2, -1, 0, 1, 2];
-    const planes = bakeWeaponPlanes({ includeNormals: false });
     for (const weaponId of WEAPON_PLANE_ORDER) {
       // Exact b0 mirror symmetry around the plane's centre column (x = −0.5) for every plane.
       for (const level of [2, 3, 4] as const) {
@@ -1277,20 +1276,18 @@ describe('v02 power escalation & combat punch VFX (vfxRng only)', () => {
         }
       }
       for (const bank of banks) {
-        const spriteId = planeSpriteId(weaponId, 0, bank);
-        const plane = planes.get(spriteId)!;
-        expect(plane, spriteId).toBeDefined();
-        const cx = plane.width >> 1;
-        const cy = plane.height >> 1;
+        const mask = planeBankMask(weaponId, bank);
+        const cx = mask.w >> 1;
+        const cy = mask.h >> 1;
         for (const level of [2, 3, 4] as const) {
           for (const pip of wingtipPips(level, bank, weaponId)) {
             for (let k = 0; k < pip.w; k++) {
               const sx = cx + (pip.dx + k) * 2;
               const sy = cy + pip.dy * 2;
-              expect(plane.rgba[(sy * plane.width + sx) * 4 + 3], `${spriteId} Lv${level} (${sx},${sy})`).toBe(255);
-              expect(plane.rgba[(sy * plane.width + (sx + 1)) * 4 + 3], `${spriteId} Lv${level} (${sx + 1},${sy})`).toBe(255);
-              expect(plane.rgba[((sy + 1) * plane.width + sx) * 4 + 3], `${spriteId} Lv${level} (${sx},${sy + 1})`).toBe(255);
-              expect(plane.rgba[((sy + 1) * plane.width + (sx + 1)) * 4 + 3], `${spriteId} Lv${level} (${sx + 1},${sy + 1})`).toBe(255);
+              expect(mask.data[sy * mask.w + sx], `${weaponId} b${bank} Lv${level} (${sx},${sy})`).toBe(1);
+              expect(mask.data[sy * mask.w + (sx + 1)], `${weaponId} b${bank} Lv${level} (${sx + 1},${sy})`).toBe(1);
+              expect(mask.data[(sy + 1) * mask.w + sx], `${weaponId} b${bank} Lv${level} (${sx},${sy + 1})`).toBe(1);
+              expect(mask.data[(sy + 1) * mask.w + (sx + 1)], `${weaponId} b${bank} Lv${level} (${sx + 1},${sy + 1})`).toBe(1);
             }
           }
         }

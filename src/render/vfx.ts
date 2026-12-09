@@ -575,7 +575,7 @@ export function samplePlayerShots(
     const isAngledSpread = !isWingman && s.weaponId === 'wpn_spread' && (s.vx !== 0 || isShrapnel);
     const isAngledFlamer = !isWingman && s.weaponId === 'wpn_flamer' && (s.vx !== 0 || isShrapnel);
     const isFlameShrapnel = !isWingman && s.weaponId === 'wpn_flame' && isShrapnel;
-    const isAngledJetLance = !isWingman && spriteId === 'shot_flame_lance' && s.vx !== 0;
+    const isAngledJetLance = false;
     const isAngledBeam = !isWingman && s.weaponId === 'wpn_beam' && (s.vx !== 0 || isShrapnel);
     const isRicochet = !isWingman && s.ricochetRemaining > 0 && s.vx !== 0;
     if (orbiter) {
@@ -1016,7 +1016,7 @@ export function appendMuzzleSamples(
     } else if (m.kind === 'beam' || m.kind === 'seeker') {
       muzzleId = v8BeamSeekerMuzzleId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks);
     } else {
-      muzzleId = x2V8MuzzleSpriteId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks) ?? muzzleSpriteFor(m.kind, m.weaponLevel);
+      muzzleId = x2V8MuzzleSpriteId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks)!;
     }
     const muzzleRig = (v8PlaneDrawn ? v8PlaneDrawn(p.weaponId, m.pilot) : true) ? v8PlaneRig(p.weaponId) : undefined;
     const noseDyBase = muzzleRig ? muzzleRig.muzzleDy : muzzleNoseDyPx(p.weaponId);
@@ -2095,7 +2095,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     ];
     this.decals = makePool(MAX_DECALS, () => ({
       active: false,
-      spriteId: 'crater_sm' as SpriteId,
+      spriteId: 'v8_crater_16' as SpriteId,
       x: 0,
       y: 0,
       scrollAtSpawnPx: 0,
