@@ -99,10 +99,19 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
         throw new Error(`${packName}/${id}: silhouette alpha drift (${alphaDiff} mismatched pixels vs Track L sheet)`);
       }
     } else {
-      // Scar overlays sharing hull dimensions must stay strictly inside the pack hull's opaque alpha mask
-      const hullEntry = manifest.sprites.find(
+      // Scar overlays sharing hull dimensions must stay strictly inside their matching hull's opaque alpha mask
+      const hullCandidates = manifest.sprites.filter(
         (s) => s.tags?.includes('hull') && s.w === entry.w && s.h === entry.h,
       );
+      let hullEntry = hullCandidates[0];
+      if (hullCandidates.length > 1) {
+        // Match multi-hull suffixes (e.g. dmg_l_1 -> hull_l, dmg_r_2 -> hull_r, edmg_a_1 -> escort_a, edmg_g_3 -> escort_g)
+        const suffixMatch = /_(?:e?dmg)_([a-z0-9]+)_\d+$/.exec(entry.id);
+        if (suffixMatch) {
+          const suf = `_${suffixMatch[1]}`;
+          hullEntry = hullCandidates.find((s) => s.id.endsWith(suf)) ?? hullEntry;
+        }
+      }
       if (hullEntry) {
         let outside = 0;
         for (let y = 0; y < entry.h; y++) {
