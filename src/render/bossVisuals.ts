@@ -789,6 +789,11 @@ export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
   },
 };
 
+// k3 (v0.8 Core S3 boss): with `?v8art=1` the S3 art fields resolve to the foundry war-engine rig; flag off = legacy.
+import { installCoreS3V8Art } from './bossVisualsCore/s3FoundryEngine';
+installCoreS3V8Art(BOSS_S3_VISUAL_SPEC);
+// end k3
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Sector 4 — Twin-Hull Desert Leviathan (`boss_s4_twin_leviathan`, 260×150 2×)
 // ─────────────────────────────────────────────────────────────────────────────
