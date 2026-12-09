@@ -221,11 +221,17 @@ function buildMotifMasks(W, H) {
   const flameMask = makeMask(W, H);
   const barMask = makeMask(W, H);
 
-  // 1. Sleek swept dorsal shark fin emerging directly out of the wing-bar behind 'FIRE'
-  for (let y = 2; y <= 29; y++) {
-    const t = (y - 2) / 27;
-    const leadX = Math.round(156 - Math.pow(t, 0.62) * 42);
-    const trailX = Math.round(159 - Math.sin(t * Math.PI * 0.92) * 9 + Math.pow(t, 1.5) * 26);
+  // 1. Properly swept, asymmetric dorsal shark fin rising from the wing-bar behind 'FIRE'
+  //    Convex swept-back leading edge curving smoothly up-right to a solid hooked apex at (172, 2),
+  //    paired with a deep concave crescent trailing edge (always >= 3px thick below the tip so zero pinch).
+  for (let y = 2; y <= 28; y++) {
+    const t = (y - 2) / 26; // 0 = sharp hooked tip (y=2), 1 = fin root on wing-bar (y=28)
+    // Convex sweeping leading edge: rises briskly from base x=116 and hooks strongly back toward apex x=172
+    const leadX = Math.round(172 - Math.pow(t, 0.58) * 56);
+    // Concave crescent trailing edge: stays strictly right of leadX, scoops cleanly inward at mid-height (x≈156), flares to x=169 at base
+    const minTrail = leadX + Math.max(2, Math.round(2 + Math.pow(t, 0.55) * 26));
+    const rawTrail = Math.round(174 - Math.sin(Math.pow(t, 0.72) * Math.PI * 0.90) * 18 + Math.pow(t, 2.0) * 14);
+    const trailX = Math.max(minTrail, rawTrail);
     for (let x = leadX; x <= trailX; x++) {
       mSet(finMask, x, y, 1);
     }
@@ -234,35 +240,29 @@ function buildMotifMasks(W, H) {
   // 2. Swept metallic wing-blade bar locking FIRE and SHARKER together (crisp tapered tips left & right)
   for (let y = 27; y <= 32; y++) {
     const x0 = 9 + Math.abs(y - 29) * 3;
-    const x1 = 224 - Math.max(0, y - 27) * 4;
+    const x1 = 226 - Math.max(0, y - 27) * 4;
     for (let x = x0; x <= x1; x++) {
       mSet(barMask, x, y, 1);
     }
   }
 
-  // 3. Solid hot root bed behind the concave fin trailing edge (prevents any pinholes!) + 4 sweeping flame tongues
-  for (let y = 7; y <= 26; y++) {
-    const t = (y - 7) / 19;
-    const x0 = Math.round(148 + t * 8);
-    const x1 = Math.round(170 + Math.sin(t * Math.PI) * 10);
-    for (let x = x0; x <= x1; x++) mSet(flameMask, x, y, 1);
-  }
+  // 3. Sharp streaming flame tongues trailing behind the concave fin cutout (kept clear of the apex & notch
+  //    so the swept dorsal shark-fin silhouette reads unmistakably with a crisp dark outline!)
   const drawFlameLick = (bx, by, len, thick, rise, phase = 0) => {
     for (let i = 0; i < len; i++) {
       const u = i / len;
       const x = Math.round(bx + i);
-      const wave = Math.sin(u * Math.PI * 2.0 + phase) * 1.5 - u * rise;
+      const wave = Math.sin(u * Math.PI * 2.1 + phase) * 1.3 - u * rise;
       const cy = Math.round(by + wave);
-      const r = Math.max(0, Math.round(thick * Math.pow(1 - u, 0.88)));
+      const r = Math.max(0, Math.round(thick * Math.pow(1 - u, 0.90)));
       for (let dy = -r; dy <= r; dy++) {
         mSet(flameMask, x, cy + dy, 1);
       }
     }
   };
-  drawFlameLick(156, 7, 46, 2.2, 3.0, 0.2);
-  drawFlameLick(158, 13, 56, 2.8, 1.8, 1.1);
-  drawFlameLick(160, 19, 62, 3.0, 0.8, 0.5);
-  drawFlameLick(166, 24, 54, 2.2, -0.4, 1.8);
+  drawFlameLick(168, 10, 46, 2.0, 2.0, 0.3);
+  drawFlameLick(163, 16, 60, 2.6, 1.2, 1.2);
+  drawFlameLick(166, 22, 56, 2.2, 0.2, 0.6);
 
   // Fill any isolated 1px pinholes inside flameMask
   const copy = new Uint8Array(flameMask.data);
@@ -354,51 +354,65 @@ export function buildTitleLogo() {
     }
   }
 
-  // ── PASS 2: Multi-band flame tongues streaming from behind the dorsal fin ──
+  // ── PASS 2: Multi-band flame tongues streaming from behind the swept dorsal fin ──
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       if (!mGet(flameMask, x, y)) continue;
       const d1 = mGet(flameMask, x, y - 1) && mGet(flameMask, x, y + 1) && mGet(flameMask, x - 1, y) && mGet(flameMask, x + 1, y);
       const d2 = d1 && mGet(flameMask, x, y - 2) && mGet(flameMask, x, y + 2);
-      const rootHot = Math.max(0, 1 - Math.max(0, x - 156) / 64);
-      if (d2 && rootHot > 0.52) put(x, y, C.flameWhite);
+      const rootHot = Math.max(0, 1 - Math.max(0, x - 158) / 62);
+      if (d2 && rootHot > 0.62) put(x, y, C.flameWhite);
       else if (d1 && rootHot > 0.44) put(x, y, C.flameYel);
-      else if (d1 && rootHot > 0.24) put(x, y, C.flameGold);
+      else if (d1 && rootHot > 0.22) put(x, y, C.flameGold);
       else if (rootHot > 0.34) put(x, y, C.flameOrg);
       else if (rootHot > 0.16) put(x, y, C.flameDeep);
       else put(x, y, C.redMid);
     }
   }
 
-  // ── PASS 3: Crimson Dorsal Shark Fin (painted cleanly OVER the flame root with hot rim lighting!) ──
+  // ── PASS 2.5: Crisp 1px #0b0d1a dark separator around the dorsal fin so its concave trailing edge pops cleanly over flames! ──
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      if (mGet(finMask, x, y)) continue;
+      let adjFin = false;
+      for (let dy = -1; dy <= 1 && !adjFin; dy++) {
+        for (let dx = -1; dx <= 1 && !adjFin; dx++) {
+          if (mGet(finMask, x + dx, y + dy)) adjFin = true;
+        }
+      }
+      if (adjFin) put(x, y, C.outline);
+    }
+  }
+
+  // ── PASS 3: Swept Crimson Dorsal Shark Fin (sharp hooked apex, concave trailing edge, MK-I livery stripes) ──
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       if (!mGet(finMask, x, y)) continue;
       const topEdge = !mGet(finMask, x, y - 1) || !mGet(finMask, x - 1, y);
-      const rightEdge = !mGet(finMask, x + 1, y);
+      const rightEdge = !mGet(finMask, x + 1, y) || !mGet(finMask, x, y + 1);
       const leadBevel = !mGet(finMask, x - 2, y) || !mGet(finMask, x - 1, y - 1);
-      // Twin diagonal MK-I Fire Shark cream stripes on the crimson fin
-      const diag = (x - 132) + (y - 16) * 0.85;
-      const stripe1 = Math.abs(diag - 3.5) < 1.8 && y > 10 && y < 26;
-      const stripe2 = Math.abs(diag - 9.5) < 1.2 && y > 13 && y < 26;
+      // Twin swept diagonal MK-I Fire Shark cream stripes echoing the leading-edge sweep
+      const diag = (x - 144) + (y - 14) * 1.45;
+      const stripe1 = Math.abs(diag - 4.5) < 2.0 && y > 9 && y < 26;
+      const stripe2 = Math.abs(diag - 11.5) < 1.3 && y > 13 && y < 26;
       // Horizontal panel seam near base
-      const panelSeam = y === 24 && x > 122 && x < 168;
+      const panelSeam = y === 24 && x > 120 && x < 162;
       if (topEdge) put(x, y, C.chromeHi);
       else if (leadBevel) put(x, y, C.chrome0);
-      else if (rightEdge) put(x, y, y < 22 ? C.flameGold : C.redDeep);
+      else if (rightEdge) put(x, y, y < 14 ? C.redDeep : C.redDark);
       else if (panelSeam) put(x, y, C.redDeep);
       else if (stripe1) put(x, y, y > 20 ? C.creamLo : C.cream);
       else if (stripe2) put(x, y, C.flameGold);
-      else if (y < 11) put(x, y, C.redHi);
-      else if (y < 19) put(x, y, C.redMid);
-      else if (y < 25) put(x, y, C.redBase);
+      else if (y < 9) put(x, y, C.redHi);
+      else if (y < 17) put(x, y, C.redMid);
+      else if (y < 23) put(x, y, C.redBase);
       else put(x, y, C.redDark);
     }
   }
   // Tiny riveted steel bolts on the dorsal fin root
-  put(128, 25, C.chrome1);
-  put(144, 25, C.chrome1);
-  put(160, 25, C.chrome1);
+  put(126, 25, C.chrome1);
+  put(140, 25, C.chrome1);
+  put(154, 25, C.chrome1);
 
   // Swept metallic/gold wing-blade divider bar
   for (let y = 0; y < H; y++) {
@@ -490,7 +504,7 @@ export function buildTitleLogo() {
     put(cx, cy - 1, C.flameYel);
     put(cx, cy + 1, C.flameYel);
   };
-  spark(156, 3);  // dorsal shark-fin tip
+  spark(174, 3);  // swept dorsal shark-fin tip
   spark(21, 7);   // top-left of 'F'
   spark(14, 33);  // top-left of 'S'
   spark(196, 33); // top-left of final 'R'
