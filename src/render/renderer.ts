@@ -103,6 +103,7 @@ import { isV8ArtEnabled } from './v8art';
 import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane attach points (props, sockets)
 import { V7_JET_EXHAUST, v7JetExhaustFrame } from './sprites/v7PlanesJets'; // p1 (v7-planes-jets)
 import { v8SeekerTrailSpriteId } from './v8BeamSeeker'; // x1
+import { drawV8FloatBanner } from './v8FloatBanner'; // h1: v0.8 floating stencil banners (end h1)
 import { StageTileField } from './terrain/stageTiles/stageTileField'; // t0: generic stage tile kits
 import { stageTileKitPending } from './terrain/stageTiles/registry'; // t0
 import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
@@ -6476,6 +6477,12 @@ export class PixiRenderer {
 
   /** Draw an arcade banner (L5 combat alerts or L8 WARNING!/SECTOR CLEAR) with counter-scrolling chevron tapes & 1×/2× headlines. */
   private drawArcadeBanner(view: ActiveBannerView, g: Graphics, pool: SpritePool): void {
+    // h1: v0.8 floating stencil banners (?v8art=1; the view carries `floating` only under the flag)
+    if (view.floating === true) {
+      drawV8FloatBanner(view, g, pool, (text, color, scale) => this.textTexture(text, color, scale));
+      return;
+    }
+    // end h1
     const a = view.alpha;
     if (a <= 0.01) return;
     const yTop2x = Math.round(view.yTop * RENDER_SCALE);

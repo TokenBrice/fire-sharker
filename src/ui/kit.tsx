@@ -8,6 +8,8 @@ import { useInputModality, type InputModality, type PadFamily } from './nav/inpu
 import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/arcade.css';
+import './styles/v8cabinet.css';
+import './v8ui';
 
 export type Tone = 'neutral' | 'amber' | 'crimson' | 'emerald' | 'cyan' | 'lime' | 'cobalt' | 'violet' | 'p1' | 'p2' | 'off';
 

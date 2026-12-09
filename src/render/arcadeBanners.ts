@@ -20,6 +20,7 @@ import { SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import type { SimEvent } from '@sim/state/events';
 import type { WorldState } from '@sim/state/world';
 import { V04_PRESENTATION, type RenderLayerId } from './palette';
+import { isV8ArtEnabled } from './v8art';
 
 export type ArcadeBannerKind =
   | 'sector_start'
@@ -69,6 +70,45 @@ export interface ActiveBannerView {
   readonly blinkVisible: boolean;
   /** Subtle pulse intensity `[0, 1]` (`0` when `reducedFlash` is enabled). */
   readonly flashPulse: number;
+  /**
+   * v0.8 (task h1, `?v8art=1` only): draw as floating stencil text (no full-width band) via
+   * `drawV8FloatBanner`. `slideX` / `kickerSlideX` are logical-px horizontal offsets of the headline block
+   * and the kicker (they enter from opposite sides and leave the same way). Absent when the flag is off.
+   */
+  readonly floating?: boolean;
+  readonly slideX?: number;
+  readonly kickerSlideX?: number;
+}
+
+/** Ticks a v0.8 floating banner takes to slide in / out. */
+export const V8_BANNER_SLIDE_TICKS = 12;
+
+function slideOffset(age: number, max: number, travel: number): number {
+  const tIn = Math.min(1, age / V8_BANNER_SLIDE_TICKS);
+  const tOut = Math.min(1, Math.max(0, (max - age) / V8_BANNER_SLIDE_TICKS));
+  if (tIn < 1) return -Math.round(travel * (1 - tIn) ** 3);
+  if (tOut < 1) return Math.round(travel * (1 - tOut) ** 3);
+  return 0;
+}
+
+/**
+ * v0.8 floating-stencil variant of a banner view (flag-gated by the caller): warm kicker colour instead of
+ * sector cyan, slide offsets for the combat banners (sector start / caution / phase). Ceremonial banners
+ * (`boss_warning`, `sector_clear`) keep their own fades and stay put.
+ */
+export function v8FloatingBanner(view: ActiveBannerView): ActiveBannerView {
+  const slides = view.kind === 'sector_start' || view.kind === 'miniboss' || view.kind === 'boss_phase';
+  const travel = 280;
+  const slideX = slides ? slideOffset(view.ageTicks, view.maxTicks, travel) : 0;
+  return {
+    ...view,
+    floating: true,
+    kickerColor: view.kickerColor === V04_PRESENTATION.sectorCyan ? V04_PRESENTATION.clearCream : view.kickerColor,
+    chevronPrimaryColor: view.chevronPrimaryColor === V04_PRESENTATION.sectorCyan ? V04_PRESENTATION.sectorGold : view.chevronPrimaryColor,
+    borderColor: view.borderColor === V04_PRESENTATION.sectorCyan ? V04_PRESENTATION.sectorGold : view.borderColor,
+    slideX,
+    kickerSlideX: -slideX,
+  };
 }
 
 interface SectorBannerMeta {
@@ -545,16 +585,15 @@ export class ArcadeBannerSystem {
     const warningDemotedToL5 =
       this.l8Slot.active && this.l8Slot.kind === 'boss_warning' && bulletsPresent;
 
+    let view: ActiveBannerView | null;
     if (layer === 'L8_InWorldHUD') {
-      if (!this.l8Slot.active || warningDemotedToL5) return null;
-      return this.buildView(this.l8Slot, reducedFlash, 'L8_InWorldHUD');
+      view = !this.l8Slot.active || warningDemotedToL5 ? null : this.buildView(this.l8Slot, reducedFlash, 'L8_InWorldHUD');
+    } else if (warningDemotedToL5) {
+      view = this.buildView(this.l8Slot, reducedFlash, 'L5_ExplosionsPickups');
+    } else {
+      view = this.l5Slot.active ? this.buildView(this.l5Slot, reducedFlash, 'L5_ExplosionsPickups') : null;
     }
-
-    if (warningDemotedToL5) {
-      return this.buildView(this.l8Slot, reducedFlash, 'L5_ExplosionsPickups');
-    }
-    if (!this.l5Slot.active) return null;
-    return this.buildView(this.l5Slot, reducedFlash, 'L5_ExplosionsPickups');
+    return view !== null && isV8ArtEnabled() ? v8FloatingBanner(view) : view;
   }
 
   /** Convenience helper returning the highest-priority active banner (L8 takes priority over L5). */
