@@ -459,6 +459,10 @@ export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = {
   },
 };
 
+// k2: v0.8 Core S2 sea-fortress rig (flag-gated getters; src/render/bossVisualsCore/coreS2Fortress.ts)
+import { withCoreS2V8 } from './bossVisualsCore/coreS2Fortress';
+// end k2
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Sector 2 — Azure Armada Dreadnought Battleship (`boss_s2_dreadnought`, 260×160 2×)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -493,7 +497,7 @@ export const BOSS_S2_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] 
   [48, -8],
 ];
 
-export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = {
+export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({ // k2: legacy data unchanged; v0.8 getters wrap it
   bossId: 'boss_s2_dreadnought',
   sectorId: 'sec_2_azure_armada',
   layer: 'ground',
@@ -629,7 +633,7 @@ export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = {
     [18, -22],
   ],
   chainBlastPoints: BOSS_S2_CHAIN_BLAST_POINTS,
-};
+}); // end k2
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Sector 3 — Armored Rail-Fortress (`boss_s3_rail_fortress`, 240×170 2×)
