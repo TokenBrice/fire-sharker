@@ -11,6 +11,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPng, writePng } from '../../gfx/png.mjs';
 import { addHardCastShadow, buildPaletteEntries, cleanImage, hexToRgb } from '../clean.mjs';
+import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS } from '../landmarkShadow.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 import { K3_RAW } from './classic_s3_pixellab.mjs';
 import { hash, valueNoise } from '../../tilegen/stage/lattice.mjs';
@@ -21,7 +22,8 @@ const [S0, S1, S2, S3, , K0, K1, K2, K3, C0, C1, C2, W0, W1, W2] = P.ground;
 const V = P.vegetation;
 const F0 = P.sea[18], F1 = P.sea[19];
 const { red: RED, white: WH, teal: TEAL, thatch: TH } = P.structures;
-const SHADOW_ALPHA = 150;
+const SHADOW_ALPHA = LANDMARK_SHADOW_ALPHA;
+const SHADOW_HEX = LANDMARK_SHADOW_HEX;
 const uniq = (a) => [...new Set(a)];
 
 // ── raster helpers ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -34,7 +36,7 @@ function put(im, x, y, hex, a = 255) {
 }
 const alphaAt = (im, x, y) => (inside(im, x, y) ? im.data[(y * im.width + x) * 4 + 3] : 0);
 /** Shadow under everything drawn so far is not overwritten by later shadow; opaque pixels always win. */
-function shade(im, x, y) { if (inside(im, x, y) && alphaAt(im, x, y) === 0) put(im, x, y, K, SHADOW_ALPHA); }
+function shade(im, x, y) { if (inside(im, x, y) && alphaAt(im, x, y) === 0) put(im, x, y, SHADOW_HEX, SHADOW_ALPHA); }
 const mask = (w, h) => ({ w, h, m: new Uint8Array(w * h) });
 const mget = (M, x, y) => (x >= 0 && y >= 0 && x < M.w && y < M.h ? M.m[y * M.w + x] : 0);
 const mset = (M, x, y, v = 1) => { if (x >= 0 && y >= 0 && x < M.w && y < M.h) M.m[y * M.w + x] = v; };
@@ -312,16 +314,16 @@ function pixellab(type, rawRel, pal, shadow) {
     paletteEntries: buildPaletteEntries(LM_PAL[pal]), maxColors: 16, orphanPasses: 2, removeStraySpecks: true,
     selectiveOutline: true, outlineHex: K, shadowThreshold: 0.1,
   });
-  return { type, img: addHardCastShadow(res.image, { dx: shadow, dy: shadow, shadowHex: K, shadowAlpha: SHADOW_ALPHA }), rawSource: rawRel, report: res.report };
+  return { type, img: addHardCastShadow(res.image, { dx: shadow, dy: shadow, shadowHex: SHADOW_HEX, shadowAlpha: SHADOW_ALPHA }), rawSource: rawRel, report: res.report };
 }
 
 const coded = (type, img) => ({ type, img, rawSource: 'coded:tools/artgen/stages/classic_s3_landmarks.mjs' });
 export const LANDMARKS = [
-  pixellab('stilt_huts', 'k3_lm_huts/raw_2.png', 'huts', 6),
-  pixellab('palms_a', 'k3_lm_palms/raw_0.png', 'palms', 5),
-  pixellab('palms_b', 'k3_lm_palms/raw_9.png', 'palms', 5),
-  pixellab('fishing_boats', 'k3_lm_boats/raw_0.png', 'boats', 3),
-  pixellab('beached_wreck', 'k3_lm_wreck/raw_1.png', 'wreck', 4),
+  pixellab('stilt_huts', 'k3_lm_huts/raw_2.png', 'huts', LANDMARK_SHADOW_TIERS.medium),
+  pixellab('palms_a', 'k3_lm_palms/raw_0.png', 'palms', LANDMARK_SHADOW_TIERS.lowMed),
+  pixellab('palms_b', 'k3_lm_palms/raw_9.png', 'palms', LANDMARK_SHADOW_TIERS.lowMed),
+  pixellab('fishing_boats', 'k3_lm_boats/raw_0.png', 'boats', LANDMARK_SHADOW_TIERS.minimal),
+  pixellab('beached_wreck', 'k3_lm_wreck/raw_1.png', 'wreck', LANDMARK_SHADOW_TIERS.low),
   coded('lighthouse_rock', lighthouse()),
   coded('rock_stacks', rockStacks()),
   coded('sea_fort_ruin', fortRuin()),

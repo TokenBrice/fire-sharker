@@ -8,6 +8,7 @@
 //   shadow faces, crenellated parapets, towers, buttresses, gatehouses, sunken courts, 9-13 px cast shadows, drifts.
 // Regenerate: `node tools/tilegen/stage/build.mjs classic_s6` (`--check` asserts byte-identical output).
 import { readSemanticGrid, smoothKinds, valueNoise, hash } from '../lattice.mjs';
+import { readGroundSpawns } from '../landmarks.mjs';
 import { loadStamps, placeStamps } from '../stamps.mjs';
 import { CODE, distanceField, weaveA } from '../sea.mjs';
 import { ORIGIN_X, ORIGIN_Y, TILE } from '../../../../src/render/terrain/stageTiles/geometry.ts';
@@ -93,8 +94,55 @@ export function define({ P }) {
   }
 
   /**
-   * f4: rocky reg shelves read as dark speckle clouds. Close the rubble into one low shelf, round its outline, calm the
-   * texture (no near-black holes), light the north-west lip and shade the south-east lip with a 2 px drop onto the sand.
+   * a5 (#9): Hardpan alkali flats had a repeating 16 px '+' diamond crosshatch grid.
+   * 64 px periodic Voronoi desiccation plates (zero 16 px repeat, tight tile dedupe),
+   * sunlit NW plate edges, and wind-blown sand wisps on the NW rim.
+   */
+  function hardpanPass(r, W, H) {
+    const N = W * H;
+    const isHp = (c) => c === H0 || c === H1 || c === H2 || c === H3;
+    const m = new Uint8Array(N);
+    for (let p = 0; p < N; p++) m[p] = isHp(r[p]) ? 1 : 0;
+    smoothMask(r, W, H, m, 4, (c) => (sandSet.has(c) ? H2 : -1), (c) => (isHp(c) ? D4 : -1));
+    const at = (x, R) => (x < 0 || x >= W || R < 0 || R >= H ? 0 : m[R * W + x]);
+    const PER = 32, G = 3, CS = PER / G; // Round 3: 32 px period (10.7 px Voronoi plates, zero 16 px repeat, tight tile budget!)
+    const seeds = [];
+    for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
+      seeds.push([
+        (gx + 0.16 + 0.68 * hash(gx, gy, 641)) * CS,
+        (gy + 0.16 + 0.68 * hash(gx, gy, 642)) * CS,
+        hash(gx, gy, 643),
+      ]);
+    }
+    let n = 0;
+    for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
+      const p = R * W + x;
+      if (!m[p]) continue;
+      const px = ((x % PER) + PER) % PER + 0.5, py = ((R % PER) + PER) % PER + 0.5;
+      let d1 = 1e9, d2 = 1e9, v1 = 0, dx1 = 0, dy1 = 0;
+      for (const [sx, sy, sv] of seeds) {
+        let dx = px - sx; if (dx > PER / 2) dx -= PER; else if (dx < -PER / 2) dx += PER;
+        let dy = py - sy; if (dy > PER / 2) dy -= PER; else if (dy < -PER / 2) dy += PER;
+        const d = Math.hypot(dx, dy);
+        if (d < d1) { d2 = d1; d1 = d; v1 = sv; dx1 = dx; dy1 = dy; }
+        else if (d < d2) d2 = d;
+      }
+      const edge = d2 - d1;
+      const borderSE = !at(x + 1, R) || !at(x, R - 1);
+      let c;
+      if (borderSE) c = H0;
+      else if (edge < 0.85) c = H0;
+      else if (edge < 1.7 && dx1 - dy1 < 0 && v1 > 0.35) c = H3;
+      else c = v1 < 0.38 ? H1 : H2;
+      r[p] = c;
+      n++;
+    }
+    return n;
+  }
+
+  /**
+   * f4/a5: rocky reg shelves read as flat brown pillows with '+' dots. Close into a low weathered bedrock shelf
+   * with 64 px periodic strata ridges (tight tile dedupe), lit NW lip, shaded SE lip + 2 px drop.
    */
   function regPass(r, W, H) {
     const N = W * H;
@@ -106,15 +154,31 @@ export function define({ P }) {
     for (let p = 0; p < N; p++) if (!m[p] && back[p] > 2 && (sandSet.has(r[p]) || r[p] === H1)) { r[p] = R2; m[p] = 1; }
     smoothMask(r, W, H, m, 3, (c) => (sandSet.has(c) || c === H1 ? R2 : -1), (c) => (isReg(c) ? D4 : -1));
     const at = (x, R) => (x < 0 || x >= W || R < 0 || R >= H ? 0 : m[R * W + x]);
+    const pNoise = (x, y, cell, salt) => {
+      const xm = ((x % 32) + 32) % 32, ym = ((y % 32) + 32) % 32, g = 32 / cell;
+      const fx = xm / cell, fy = ym / cell, x0 = Math.floor(fx) % g, y0 = Math.floor(fy) % g;
+      const x1 = (x0 + 1) % g, y1 = (y0 + 1) % g, u = fx - Math.floor(fx), v = fy - Math.floor(fy);
+      const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+      return (hash(x0, y0, salt) + (hash(x1, y0, salt) - hash(x0, y0, salt)) * su) * (1 - sv)
+        + (hash(x0, y1, salt) + (hash(x1, y1, salt) - hash(x0, y1, salt)) * su) * sv;
+    };
     const out = r.slice();
     let n = 0;
     for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
       const p = R * W + x;
       if (m[p]) {
-        let c = r[p] === R3 || r[p] === H1 ? R3 : R2; // calm body: no near-black rubble holes
-        if (!at(x - 1, R) || !at(x, R + 1)) c = H1; // lit lip
+        const inner = at(x - 2, R) && at(x + 2, R) && at(x, R - 2) && at(x, R + 2);
+        let c = R2;
+        if (inner) {
+          const n1 = pNoise(x, R, 16, 661);
+          const n2 = pNoise(x + (R >> 1), R - (x >> 2), 8, 662);
+          c = n1 > 0.62 ? R3 : n1 < 0.3 ? R1 : R2;
+          if (Math.abs(n2 - 0.5) < 0.048 && n1 > 0.38) c = R1;
+          else if (n2 > 0.72 && n1 > 0.55) c = H1;
+        }
+        if (!at(x - 1, R) || !at(x, R + 1)) c = H1;
         else if (!at(x - 1, R + 1) || !at(x - 2, R) || !at(x, R + 2)) c = R3;
-        else if (!at(x + 1, R) || !at(x, R - 1)) c = R0; // shaded lip
+        else if (!at(x + 1, R) || !at(x, R - 1)) c = R0;
         out[p] = c; n++;
       } else if (sandSet.has(r[p]) && (at(x - 1, R + 1) || at(x - 2, R + 2) || at(x - 1, R) || at(x, R + 1))) out[p] = sandShade.get(r[p]) ?? r[p];
     }
@@ -255,12 +319,19 @@ export function define({ P }) {
         canStamp: (code, x, R) => stampable.has(code) && !near[(RH - 1 - R) * RW + x],
       });
       const oasis = oasisPass(r, RW, RH);
+      const hardpan = hardpanPass(r, RW, RH);
       const reg = regPass(r, RW, RH);
+      // a5 (#20): find wall-mounted turrets so ramparts form a clean recessed stone emplacement under them
+      const spawns = readGroundSpawns(ROOT, { file: 'src/content/classic/classicStages6to10.ts', from: 'function buildStage6Events', to: 'function buildStage7Events' });
+      const turretPads = spawns
+        .filter((s) => /turret/.test(s.id))
+        .map((s) => ({ x: Math.round(s.x) + 1, y: RH - 1 - (Math.round(s.y) + 8) }))
+        .filter((p) => p.x >= 0 && p.x < RW && p.y >= 0 && p.y < RH && foot[p.y * RW + p.x]);
       // walls on the top-down canvas
       const c = new Uint8Array(N);
       for (let y = 0; y < RH; y++) c.set(r.subarray((RH - 1 - y) * RW, (RH - y) * RW), y * RW);
       const ws = paintWalls(c, RW, RH, foot, {
-        style: WALL_STYLE, K,
+        style: WALL_STYLE, K, turretPads,
         T: { WK, F1, F2, F3, J, T0, T1, T2: L0, L0, L1, B, I0, I1, OX },
         floor: { R0, R1, R2, R3, W0, W1, W2, W3, paint: OX, mark: D6, shade: (v) => floorShade.get(v) ?? v },
         sand: { D3, D4, D5, D6 },
@@ -269,7 +340,7 @@ export function define({ P }) {
         wallShade: (v) => wallShade.get(v) ?? v,
       });
       for (let y = 0; y < RH; y++) r.set(c.subarray(y * RW, (y + 1) * RW), (RH - 1 - y) * RW);
-      return { stamps: placed.length, oasis, reg, walls: ws };
+      return { stamps: placed.length, oasis, hardpan, reg, walls: ws };
     },
     landmarks: {
       pack: 'assets/sprites/classic_s6-landmarks',

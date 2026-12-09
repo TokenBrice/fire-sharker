@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { addHardCastShadow, buildPaletteEntries, cleanImage } from '../clean.mjs';
+import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_K, LANDMARK_SHADOW_TIERS } from '../landmarkShadow.mjs';
 import { DEFAULT_RAW_DIR } from '../pixellab.mjs';
 import { render, type RenderSpec } from '../../spritegen/render.ts';
 import type { Mesh } from '../../spritegen/mesh.ts';
@@ -29,9 +30,9 @@ import { DESERT, ROCK, SHARED_BLACK } from './classic_s1_palette.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const OUT = join(ROOT, 'assets/sprites/classic_s1-landmarks');
 const UNITS = JSON.parse(readFileSync(join(ROOT, 'assets/palettes/units.json'), 'utf8')) as Record<string, string[]>;
-const SHADOW_ALPHA = 175;
-/** Ground shadow offset per unit of height: light (-1, -1, 1.25) -> (+0.8, +0.8) px per px of height. */
-const SHADOW_K = 0.8;
+const SHADOW_ALPHA = LANDMARK_SHADOW_ALPHA;
+/** Ground shadow offset per unit of height: unified 45-degree lower-right convention (+0.8, +0.8 per px height). */
+const SHADOW_K = LANDMARK_SHADOW_K;
 
 interface Img { width: number; height: number; data: Uint8Array }
 
@@ -109,7 +110,7 @@ function pixellab(raw: string, colors: string[], shadow: number): { img: Img; co
     paletteEntries: buildPaletteEntries(colors), maxColors: 16, orphanPasses: 2, removeStraySpecks: true,
     selectiveOutline: true, outlineHex: SHARED_BLACK, shadowThreshold: 0.1,
   });
-  return { img: addHardCastShadow(res.image, { dx: shadow, dy: shadow, shadowHex: SHARED_BLACK, shadowAlpha: SHADOW_ALPHA }) as Img, colors: res.report.uniqueColors };
+  return { img: addHardCastShadow(res.image, { dx: shadow, dy: shadow, shadowHex: LANDMARK_SHADOW_HEX, shadowAlpha: SHADOW_ALPHA }) as Img, colors: res.report.uniqueColors };
 }
 
 interface Built { type: string; img: Img; source: string; track: 'L' | 'pixellab' }
@@ -124,8 +125,8 @@ export function buildLandmarks(): Built[] {
     L('water_tower', waterTower(), 'waterTower.ts'),
     L('aircraft_a', aircraftA(), 'aircraftA.ts'),
     L('aircraft_b', aircraftB(), 'aircraftB.ts'),
-    P('palms', 'k1_lm_palms/raw_13.png', [SHARED_BLACK, ROCK.V0, ROCK.V1, ROCK.V2, ROCK.V3, ROCK.V4, DESERT.D0, DESERT.D1, DESERT.D2], 7),
-    P('wreck', 'k1_lm_wreck/raw_28.png', [SHARED_BLACK, ...UNITS.rust!, ...UNITS.dark_metal!.slice(1), DESERT.S0, DESERT.S1, DESERT.S2, UNITS.desert_tan![3]!, UNITS.desert_tan![4]!], 3),
+    P('palms', 'k1_lm_palms/raw_13.png', [SHARED_BLACK, ROCK.V0, ROCK.V1, ROCK.V2, ROCK.V3, ROCK.V4, DESERT.D0, DESERT.D1, DESERT.D2], LANDMARK_SHADOW_TIERS.medTall),
+    P('wreck', 'k1_lm_wreck/raw_28.png', [SHARED_BLACK, ...UNITS.rust!, ...UNITS.dark_metal!.slice(1), DESERT.S0, DESERT.S1, DESERT.S2, UNITS.desert_tan![3]!, UNITS.desert_tan![4]!], LANDMARK_SHADOW_TIERS.minimal),
     L('crate_berm', crateBerm(), 'crateBerm.ts'), // f3: replaces the PixelLab gun pit (read as a turret pit)
   ];
 }

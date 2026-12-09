@@ -12,6 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
+import { LANDMARK_SHADOW_TIERS, recastSilhouetteShadow } from '../landmarkShadow.mjs';
 import { trackL } from './classic_s1_landmarks.ts';
 import { controlTower } from '../../spritegen/units/s1lm/controlTower.ts';
 import { hangarRow } from '../../spritegen/units/s1lm/hangarRow.ts';
@@ -44,10 +45,10 @@ interface Built { type: string; img: Img; source: string; track: 'L' | 'pixellab
 export function buildLandmarksF3(): Built[] {
   const old = JSON.parse(readFileSync(join(OUT, 'manifest.json'), 'utf8')) as { sprites: Sprite[] };
   const sheet = readPng(join(OUT, 'landmarks.png')) as Img;
-  const keep = (type: string): Built => {
+  const keep = (type: string, shadowLen: number): Built => {
     const s = old.sprites.find((q) => q.id === `v8p_lm_s1_${type}`);
     if (!s) throw new Error(`classic_s1 pack: ${type} missing from the committed sheet`);
-    return { type, img: crop(sheet, s), source: s.rawSource, track: 'pixellab' };
+    return { type, img: recastSilhouetteShadow(crop(sheet, s), shadowLen) as Img, source: s.rawSource, track: 'pixellab' };
   };
   const L = (type: string, mesh: Parameters<typeof trackL>[0], file: string): Built => ({ type, img: trackL(mesh) as Img, source: `tools/spritegen/units/s1lm/${file}`, track: 'L' });
   return [
@@ -58,8 +59,8 @@ export function buildLandmarksF3(): Built[] {
     L('water_tower', waterTower(), 'waterTower.ts'),
     L('aircraft_a', aircraftA(), 'aircraftA.ts'),
     L('aircraft_b', aircraftB(), 'aircraftB.ts'),
-    keep('palms'),
-    keep('wreck'),
+    keep('palms', LANDMARK_SHADOW_TIERS.medTall),
+    keep('wreck', LANDMARK_SHADOW_TIERS.minimal),
     L('crate_berm', crateBerm(), 'crateBerm.ts'),
   ];
 }
@@ -82,9 +83,9 @@ if (isMain) {
   });
   const manifest = {
     version: 1,
-    generator: 'tools/artgen/stages/classic_s1_landmarks_f3.ts (Track L s1lm; palms + wreck kept from k1 PixelLab v2 clean) f3@1',
+    generator: 'tools/artgen/stages/classic_s1_landmarks_f3.ts (Track L s1lm; palms + wreck kept from k1 PixelLab v2 clean; unified #0b0d1a@150 shadows) a5@1',
     image: 'landmarks.png',
-    note: 'Decorative Classic Stage 1 set-pieces (tasks k1, f3), top-left anchored, hard cast shadow to the lower-right baked in (shared black, alpha 175). Not destructible: no enemy look-alikes (no rust-red single hangar, no round bunded tanks, no sandbag ring or gun pit, decorative reds muted to brick). Map anchors v8_landmark_s1_<type> resolve to v8p_lm_s1_<type>.',
+    note: 'Decorative Classic Stage 1 set-pieces (tasks k1, f3, a5), top-left anchored, unified 45-degree lower-right hard cast shadow baked in (#0b0d1a, alpha 150). Not destructible: no enemy look-alikes, decorative reds muted to brick. Map anchors v8_landmark_s1_<type> resolve to v8p_lm_s1_<type>.',
     sprites: built.map((s, k) => ({
       id: `v8p_lm_s1_${s.type}`,
       x: placed[k]!.x, y: placed[k]!.y, w: s.img.width, h: s.img.height,

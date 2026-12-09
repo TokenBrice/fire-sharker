@@ -16,11 +16,12 @@ const PINNED = {
   palette: 'e735943132531cad79fd00d1b419bfa06c874bee5e07b3e19adb211d1de2d45b', // w9: + `pipeline` tile ramp (pipe + steel)
   kitImage: '7b7b20ab28dff738cba4318c9a4833b099138ed120fcc069535ad4a8dcee5ec0',
   kitIndex: '0ed6e202012f5a8c31ecc299c3c025a8f0068f8d2212e9f8c3ac2c966b7fbead',
-  lmImage: '5cddf325dd989f39e9c9817b81d20d6a22898b0bf92f392fded409ec90e9b265',
-  lmManifest: '0dcf5a9b4d6836b363e5fe3f30edf7bb8fc7af3af1d827ac8c341a3faac8e0da',
+  lmImage: 'f7ec0eabfb93a5f8b8dedfd35a7cfbc502cbba70c2dd0cf279c97ec339a5f558',
+  lmManifest: 'c2ce8322a8922d61c65311793e0a7484a75f077110b0de64219b6233417aafd7',
 };
-/** Translucent cast shadow tint baked into overlay pipe tiles and landmarks (lands on snow S0 over the snow body). */
+/** Translucent cast shadow tint baked into overlay pipe tiles; landmarks use unified #0b0d1a @ 150 (a5 #18). */
 const SHADOW_SNOW = '#0b4378';
+const SHADOW_LM = '#0b0d1a';
 const SHADOW_WATER = '#03101a';
 
 interface Palette { stage: string; shared: { black: string }; water: string[]; ice: string[]; ground: string[]; snowfx: string[]; structures: Record<string, string[]> }
@@ -165,8 +166,8 @@ describe('Classic Stage 9 landmark pack (assets/sprites/classic_s9-landmarks)', 
       expect(cols.size).toBeLessThanOrEqual(15); // f4: <= 16 counting the baked shadow tint
       for (const c of cols) { expect(ALL.has(c), `${s.id} ${c}`).toBe(true); expect(inBulletBand(c)).toBe(false); }
       const shadow = px.filter((p) => p.a > 0 && p.a < 255);
-      const tint = s.shadowTint === 'water' ? SHADOW_WATER : SHADOW_SNOW;
-      for (const p of shadow) expect(p.hex).toBe(tint);
+      const tint = s.shadowTint === 'water' ? SHADOW_WATER : SHADOW_LM;
+      for (const p of shadow) { expect(p.hex).toBe(tint); expect(p.a).toBe(150); }
       expect(shadow.length).toBeGreaterThan(opaque.length * 0.05);
       // the shadow sits lower-right of the body: its centroid is right of and below the opaque centroid
       const c = (a: typeof px): [number, number] => [a.reduce((t, p) => t + p.x, 0) / a.length, a.reduce((t, p) => t + p.y, 0) / a.length];

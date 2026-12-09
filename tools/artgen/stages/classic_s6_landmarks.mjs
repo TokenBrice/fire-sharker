@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng, readPng } from '../../gfx/png.mjs';
+import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS, heightShadowLen, recastSilhouetteShadow } from '../landmarkShadow.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PAL = JSON.parse(readFileSync(join(ROOT, 'assets/palettes/classic_s6.json'), 'utf8'));
@@ -21,7 +22,16 @@ const [, D1, D2, D3, D4, D5, D6] = PAL.sand;
 const STEEL = UNITS.navy_grey; // #1c2130 .. #cdd0cc
 const OX = UNITS.crane_oxide;
 const LM_DIR = join(ROOT, 'assets/sprites/classic_s6-landmarks');
-const SHADOW_ALPHA = 150;
+const SHADOW_ALPHA = LANDMARK_SHADOW_ALPHA;
+/** Unified 45-degree lower-right shadow lengths (px) by object height tier. */
+const S6_SHADOW_LEN = {
+  v8p_lm_s6_supply_dump: LANDMARK_SHADOW_TIERS.low,
+  v8p_lm_s6_tents: LANDMARK_SHADOW_TIERS.lowMed,
+  v8p_lm_s6_well: LANDMARK_SHADOW_TIERS.lowMed,
+  v8p_lm_s6_obelisk: LANDMARK_SHADOW_TIERS.medium,
+  v8p_lm_s6_radar_bastion: LANDMARK_SHADOW_TIERS.medTall,
+  v8p_lm_s6_watchtower: LANDMARK_SHADOW_TIERS.tall,
+};
 
 const hash = (a, b, salt = 0) => {
   let h = (a * 374761393 + b * 668265263 + salt * 2147483647) | 0;
@@ -149,16 +159,16 @@ export function codedWreckV2() {
     const drop = isM(x + 1, y + 1) && ht[p] - ht[(y + 1) * W + x + 1] >= 3;
     if ((lr && ul) || drop) outl[p] = 1;
   }
-  // cast shadows from metal (45 degrees, length = height)
+  // cast shadows from metal (45 degrees, length = height * LANDMARK_SHADOW_K)
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const p = y * W + x;
     if (!metal[p]) continue;
-    const h = Math.round(ht[p]);
+    const h = heightShadowLen(ht[p]);
     for (let k = 1; k <= h; k++) {
       const tx = x + k, ty = y + k;
       if (tx >= W || ty >= H) break;
       const q = ty * W + tx;
-      if (metal[q] && ht[q] >= h - k) continue;
+      if (metal[q] && heightShadowLen(ht[q]) >= h - k) continue;
       sh[q] = 1;
     }
   }
@@ -169,7 +179,7 @@ export function codedWreckV2() {
     if (c && metal[p] && outl[p]) c = K;
     if (c && !metal[p] && sh[p]) c = SHADE[c] ?? c;
     if (c) out.data.set([...rgb(c), 255], o);
-    else if (sh[p]) out.data.set([...rgb(K), SHADOW_ALPHA], o);
+    else if (sh[p]) out.data.set([...rgb(LANDMARK_SHADOW_HEX), SHADOW_ALPHA], o);
   }
   return trim(out);
 }
@@ -187,11 +197,27 @@ function crop(img, x0, y0, w, h) {
   return o;
 }
 
+const S6_RETONE = { '#e4bc76': PAL.sand[5], '#f0d18e': PAL.sand[6], '#fae6b2': PAL.sand[7], '#d8c6a0': PAL.sand[10], '#ebdfbf': PAL.sand[11] };
+function remapImg(img) {
+  const out = { width: img.width, height: img.height, data: img.data.slice() };
+  for (let p = 0; p < out.width * out.height; p++) {
+    const o = p * 4;
+    if (out.data[o + 3] !== 255) continue;
+    const to = S6_RETONE[hexOf(out.data, o)];
+    if (to) out.data.set(rgb(to), o);
+  }
+  return out;
+}
 /** Repack: committed sprites (manifest order) with the wreck replaced; returns { png, manifest } buffers. */
 export function landmarkFiles() {
   const man = JSON.parse(readFileSync(join(LM_DIR, 'manifest.json'), 'utf8'));
   const sheet0 = readPng(join(LM_DIR, man.image));
-  const items = man.sprites.map((s) => ({ s, img: s.id === 'v8p_lm_s6_wreck' ? codedWreckV2() : crop(sheet0, s.x, s.y, s.w, s.h) }));
+  const items = man.sprites.map((s) => ({
+    s,
+    img: s.id === 'v8p_lm_s6_wreck'
+      ? codedWreckV2()
+      : recastSilhouetteShadow(remapImg(crop(sheet0, s.x, s.y, s.w, s.h)), S6_SHADOW_LEN[s.id] ?? LANDMARK_SHADOW_TIERS.medium),
+  }));
   const PAD = 2;
   let x = PAD, y = PAD, rowH = 0, Wd = 0;
   const at = items.map((it) => {
@@ -209,7 +235,7 @@ export function landmarkFiles() {
     return { ...it.s, x: at[k].x, y: at[k].y, w: it.img.width, h: it.img.height, ...(wreck ? { rawSource: 'coded:tools/artgen/stages/classic_s6_landmarks.mjs (f4 half-buried wreck)', colors: colors.size } : {}) };
   });
   const png = encodePng(sheet);
-  const manifest = { ...man, generator: 'tools/artgen/stages/classic_s6.mjs (PixelLab v2 + clean; radar bastion coded) + classic_s6_landmarks.mjs (f4: wreck v2, repack)', sprites };
+  const manifest = { ...man, generator: 'tools/artgen/stages/classic_s6.mjs (PixelLab v2 + clean; radar bastion coded) + classic_s6_landmarks.mjs (f4: wreck v2; a5: unified height-tiered #0b0d1a@150 shadows)', sprites };
   return { png, manifest: Buffer.from(`${JSON.stringify(manifest, null, 1)}\n`), sha: createHash('sha256').update(png).digest('hex') };
 }
 

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
 import { readPng, writePng } from '../../gfx/png.mjs';
 import { buildDunesV2, dunesFiles } from './classic_s6_dunes.mjs'; // f4
+import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS } from '../landmarkShadow.mjs';
 
 export const PAL = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s6.json'), 'utf8'));
 const K = PAL.shared.black;
@@ -444,7 +445,17 @@ export function buildDunes() {
 /* Landmarks: 6 PixelLab set-pieces + 2 coded, baked hard shadows     */
 /* ------------------------------------------------------------------ */
 
-const LM_SHADOW_ALPHA = 150;
+const LM_SHADOW_ALPHA = LANDMARK_SHADOW_ALPHA;
+const LM_SHADOW_LEN = {
+  watchtower: LANDMARK_SHADOW_TIERS.tall,
+  obelisk: LANDMARK_SHADOW_TIERS.medium,
+  bunker_ruin: LANDMARK_SHADOW_TIERS.medium,
+  tents: LANDMARK_SHADOW_TIERS.lowMed,
+  well: LANDMARK_SHADOW_TIERS.lowMed,
+  supply_dump: LANDMARK_SHADOW_TIERS.low,
+  wreck: LANDMARK_SHADOW_TIERS.low,
+  radar_bastion: LANDMARK_SHADOW_TIERS.medTall,
+};
 const OLIVE = UNITS.olive, TEAK = UNITS.teak, STEEL = UNITS.navy_grey, OXIDE = UNITS.crane_oxide, DM = UNITS.dark_metal;
 const LM_PAL = {
   ruin: [K, T[0], T[1], T[2], D1, D2, D4, D5, D6, KC[0], KC[1], KC[2], KC[3], C[1], C[2], C[3]],
@@ -579,7 +590,8 @@ async function buildLandmark(spec) {
     // sandstone that matches the sand it stands on steps one tone darker so the set-piece separates from the ground
     if (spec.remap) img = recolour(img, spec.remap);
   }
-  return addHardCastShadow(img, { dx: 7, dy: 7, shadowHex: K, shadowAlpha: LM_SHADOW_ALPHA });
+  const d = LM_SHADOW_LEN[spec.type] ?? LANDMARK_SHADOW_TIERS.medium;
+  return addHardCastShadow(img, { dx: d, dy: d, shadowHex: LANDMARK_SHADOW_HEX, shadowAlpha: LM_SHADOW_ALPHA });
 }
 
 export async function buildLandmarks() {

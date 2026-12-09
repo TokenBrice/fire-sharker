@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPng, writePng } from '../../gfx/png.mjs';
 import { hexToRgb, oklabDistSq, rgbToOklab } from '../clean.mjs';
+import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, normalizeShadowTint } from '../landmarkShadow.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
 
 const PAL_FILE = join(REPO_ROOT, 'assets/palettes/classic_s3.json');
@@ -76,7 +77,7 @@ function radioMast(P, w, h) {
   const inside = (x, y) => x >= 0 && y >= 0 && x < im.width && y < im.height;
   const put = (x, y, hex, a = 255) => { if (inside(x, y)) im.data.set([...hexToRgb(hex), a], (y * im.width + x) * 4); };
   const alphaAt = (x, y) => (inside(x, y) ? im.data[(y * im.width + x) * 4 + 3] : 0);
-  const shade = (x, y) => { if (inside(x, y) && alphaAt(x, y) === 0) put(x, y, K, 150); };
+  const shade = (x, y) => { if (inside(x, y) && alphaAt(x, y) === 0) put(x, y, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_ALPHA); };
   const px0 = 6, py0 = 44, PS = 16;
   const cx = px0 + 8, base = py0 + 7, HT = 40;
   for (let s = 0; s < 30; s++) for (let k = 0; k < 2; k++) shade(cx + 2 + s + k, base + 1 + s - k);
@@ -122,7 +123,7 @@ console.log(`water: ${remap(water, BAR)} px`);
 writePng(WATER_PNG, water);
 
 const manifest = JSON.parse(readFileSync(join(LM_DIR, 'manifest.json'), 'utf8'));
-const sheet = readPng(join(LM_DIR, manifest.image));
+const sheet = normalizeShadowTint(readPng(join(LM_DIR, manifest.image)));
 console.log(`landmarks: ${remap(sheet, map)} px`);
 const mast = manifest.sprites.find((s) => s.id === 'v8p_lm_s3_radio_mast');
 const m = radioMast(P, mast.w, mast.h);

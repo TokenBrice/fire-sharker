@@ -62,13 +62,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s1.json',
     subPalettes: ['desert', 'rock', 'hardstand'],
     landmarkPack: 'assets/sprites/classic_s1-landmarks',
-    hashes: [
-      'b4730c682ebdee86d6f3855f19f368e41c8e53f2ec65d72258f2e271d48e461b',
-      'e9cb4b9f8e98705c6fd243bd37f70b3f687be0fe0ebe8047633bf8822d05520c',
-      '434dbb53baad3094a57c1a58ce438ce0ffbf8ceae50183efb5f1661868060e45',
-      '8c91fd38ff08f65ad53dcc197c989001002493171e225eef8e36d902d90b73bd',
-      '4614c163e4312afbfa428826a86b09bf1983af961b57390229176f6797341824',
-    ],
+    hashes: [ // a5: re-pinned
+      '2876c033c4134bcca2ef92ea3d900b68950a7ea523427a82f424db6f642d4746',
+      'e1cbea83a6fb0d0b17f17805a86d343f74371be1259f83344307908136e48e83',
+      '77057cbec68a471d55b95cbf591a15bebd89245fa62daecd20762915f049b0c4',
+      '1a3f588cfe6013e0177ae6a0817a26f0ee0dd40c4651316b4b6ff129ec0a8811',
+      '0bc57c8c6f40d3bf57d5ea4e4f1a4ffd9118d410ae23c8ffac16443e21bfabd6',
+    ], // end a5
     landmarks: { min: 8, max: 14, types: 6 },
     blitRow2x: 3200, // canyon: rock mesas, a gun-port wall, sand
     // f3: no exemptions any more (hangar row renamed vault_sheds with muted brick bands; the transport's chocks recoloured)
@@ -96,13 +96,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s6.json',
     subPalettes: ['sand', 'ground', 'oasis', 'walls', 'well'],
     landmarkPack: 'assets/sprites/classic_s6-landmarks',
-    hashes: [ // f4: re-pinned
-      '79046fa1043fb3296019daf8e2e59d7f7839c715ee92fd04801fdc7353717b41',
-      'a1c13a5e36f59ea71bd5ed70eabff8984b0851d903c9ba7071209004adedee31',
-      '3e6535f943dc2270dc79ef0ae531bd796e34527415a800c4ec99e4718460d07f',
-      'c049d7a8b6f70fd009f1b1da12899ed56d0ae287ed5beca10391a6bd2a945577',
-      '40feb557e95a5c89f4eec53d53f2cd88f9359ef66e6fc29a2c2d2dfc20b8e9b1',
-    ],
+    hashes: [ // a5: re-pinned
+      '0351a4f848ee196e84079038f97ca33d9b429f880b6df5e0fe018ce16049ae95',
+      'c4cfe7acf0ca5366fba7c1915f8805617135bac44c7ee630f7f2c7df2495ec5c',
+      '394bcb18ff98c78670ee9e4534e7d7b9686cfa4954442ee39e246803198db622',
+      'd11dd1e910974a28cf607faa198cb97903c52856944bbe5ef5cd874921fe62d3',
+      '8679079fe8f7f55a466a5f2dc1e9bb551b9ef688eb31513a9a98c0886935607a',
+    ], // end a5
     landmarks: { min: 11, max: 15, types: 6 },
     blitRow2x: 4300, // crosses the rampart maze (walls, court floor, cast shadows, sand)
   },
@@ -112,13 +112,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s9.json',
     subPalettes: ['water', 'ice', 'ground', 'pipeline', 'snowfx', 'pipecap'], // f4: + snowfx (drift crest, cornice, crevasse void), pipecap
     landmarkPack: 'assets/sprites/classic_s9-landmarks',
-    hashes: [ // f4: re-pinned
-      'eed678a8809dcd0f1076168a90b38ee2cfda729ff5e043f7c97acc1ad9fd4db3',
-      '3e0aadd3545bad27476e0e4cce4d0760cacf7b0ca7bd8a9619ba294b2b5956c7',
-      '20712ecb50b79286d5e179dffe2e762d566859bee844ef806ee2d529c53d75a5',
-      '5cddf325dd989f39e9c9817b81d20d6a22898b0bf92f392fded409ec90e9b265',
-      '0dcf5a9b4d6836b363e5fe3f30edf7bb8fc7af3af1d827ac8c341a3faac8e0da',
-    ],
+    hashes: [ // a5: re-pinned
+      'c447a43f7230d84e100a8acf7e4840ee513964fa7fe60bfba5e528d6a1a43b7d',
+      '054dc3c654624f7c1bc8c234803373230a75ebff18ee634ca80e27c624415aa8',
+      '0d5d3ec7e115de5f0165d6a58c84ed262a8498dba29018f9c36ca1b377a64206',
+      'f7ec0eabfb93a5f8b8dedfd35a7cfbc502cbba70c2dd0cf279c97ec339a5f558',
+      'c2ce8322a8922d61c65311793e0a7484a75f077110b0de64219b6233417aafd7',
+    ], // end a5
     landmarks: { min: 10, max: 16, types: 6 },
     blitRow2x: 2400, // a gorge, rock outcrops and a bunker pad on snow
   },

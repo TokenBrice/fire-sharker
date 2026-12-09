@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
 import { addHardCastShadow, analyzeImage, buildPaletteEntries, cleanImage, hexToRgb, rgbToOklab } from '../clean.mjs';
+import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_K, LANDMARK_SHADOW_TIERS, heightShadowLen, recastSilhouetteShadow } from '../landmarkShadow.mjs';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
 
 export const PAL = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s9.json'), 'utf8'));
@@ -423,18 +424,19 @@ export class Scene {
   get(x, y) { return x < 0 || y < 0 || x >= this.w || y >= this.h ? null : this.col[y * this.w + x]; }
   isObj(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h && this.obj[y * this.w + x] === 1; }
   /** ground: image of the same size (or null). shadowOf(groundHex) -> hex | null; null ground -> translucent shadow. */
-  finish({ ground = null, shadowOf = null, shadowHex = K, shadowAlpha = 170, outline = true, stepOutline = 0 } = {}) {
+  finish({ ground = null, shadowOf = null, shadowHex = K, shadowAlpha = 170, shadowK = 1, shadowMax = 999, outline = true, stepOutline = 0 } = {}) {
     const out = ground ? { ...ground, data: ground.data.slice() } : blank(this.w, this.h);
     const shadow = new Uint8Array(this.w * this.h);
+    const lenOf = (h) => (shadowK === 1 ? Math.round(h) : heightShadowLen(h, shadowMax));
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
       const i = y * this.w + x;
       if (!this.obj[i]) continue;
-      const hgt = Math.round(this.ht[i]);
+      const hgt = lenOf(this.ht[i]);
       for (let t = this.thin[i] ? hgt : 1; t <= hgt; t++) { // thin parts (wires) cast only their projected point
         const tx = x + t, ty = y + t;
         if (tx >= this.w || ty >= this.h) break;
         const j = ty * this.w + tx;
-        if (this.obj[j] && this.ht[j] >= hgt - t) continue;
+        if (this.obj[j] && lenOf(this.ht[j]) >= hgt - t) continue;
         shadow[j] = 1;
       }
     }
@@ -579,7 +581,8 @@ function floeDecal(size, salt) {
 }
 
 // ── Landmarks ───────────────────────────────────────────────────────────────────────────────────────────────────
-const SH_SNOW = { hex: '#0b4378', alpha: 178 }; // over the snow body this lands on S0 (#4a7396), the stage's cast-shadow tone
+const SH_SNOW = { hex: '#0b4378', alpha: 178 }; // kit overlay pipe shadow (pinned by kitClassicS9.test.ts)
+const SH_LM = { hex: LANDMARK_SHADOW_HEX, alpha: LANDMARK_SHADOW_ALPHA }; // a5 (#18): unified cool-neutral landmark shadow
 const SH_WATER = { hex: WATER[0], alpha: 170 };
 const SN3 = [SNOW[2], SNOW[4], SNOW[5]];
 const PP4 = PIPE.slice(1, 5);
@@ -784,8 +787,8 @@ function lmSnowcat() {
   drift(sc, 7, 37, 4, 2.2);
   return sc;
 }
-function finishSprite(sc, sh = SH_SNOW, opts = {}) {
-  const im = trimAlpha(sc.finish({ shadowHex: sh.hex, shadowAlpha: sh.alpha, ...opts }));
+function finishSprite(sc, sh = SH_LM, opts = {}) {
+  const im = trimAlpha(sc.finish({ shadowHex: sh.hex, shadowAlpha: sh.alpha, shadowK: LANDMARK_SHADOW_K, shadowMax: 24, ...opts }));
   const cols = new Set(); for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) if (im.data[(y * im.width + x) * 4 + 3] === 255) cols.add(hexAt(im, x, y));
   // f4: <= 16 colours counting the baked shadow tint
   if (cols.size > 15) throw new Error(`landmark over 15 opaque colours + shadow (${cols.size}): ${[...cols].sort().join(' ')}`);
@@ -800,7 +803,7 @@ function trimAlpha(img) {
   return crop(img, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
 }
 /** PixelLab landmark: trim, clean (palette lock, stray specks, selective outline), bake the hard shadow. */
-function pixellabLandmark(rel, palette, { d = 7, sh = SH_SNOW, opaqueAlpha = 128, map = null } = {}) {
+function pixellabLandmark(rel, palette, { d = LANDMARK_SHADOW_TIERS.tall, sh = SH_LM, opaqueAlpha = 128, map = null } = {}) {
   let raw = RAW(rel);
   for (let i = 0; i < raw.width * raw.height; i++) raw.data[i * 4 + 3] = raw.data[i * 4 + 3] >= opaqueAlpha ? 255 : 0;
   raw = trimAlpha(raw);
@@ -953,7 +956,7 @@ export function collectLandmarks({ codedOnly = false } = {}) {
   return [
     ...collectCoded(),
     { type: 'icebreaker', img: pixellabLandmark('k9_lm_icebreaker/raw_2.png', [K, ...HULL, ...STEEL, SNOW[2], SNOW[3], SNOW[5]], { d: 7, sh: SH_WATER, map: GEN_TO_PAL }), src: 'k9_lm_icebreaker/raw_2.png', shadow: 'water' },
-    { type: 'nunatak', img: pixellabLandmark('k9_lm_nunatak/raw_9.png', [K, ...ROCK, ...SNOWLM], { d: 9, map: GEN_TO_PAL }), src: 'k9_lm_nunatak/raw_9.png' },
+    { type: 'nunatak', img: pixellabLandmark('k9_lm_nunatak/raw_9.png', [K, ...ROCK, ...SNOWLM], { d: LANDMARK_SHADOW_TIERS.tall, map: GEN_TO_PAL }), src: 'k9_lm_nunatak/raw_9.png' },
   ];
 }
 function collectCoded() {
@@ -961,7 +964,7 @@ function collectCoded() {
     { type: 'silo_a', img: finishSprite(lmSiloA()), src: 'coded' },
     { type: 'silo_b', img: finishSprite(lmSiloB()), src: 'coded' },
     { type: 'pump_station', img: finishSprite(lmPump()), src: 'coded' },
-    { type: 'derrick', img: finishSprite(lmDerrick(), SH_SNOW, { stepOutline: 4 }), src: 'coded' },
+    { type: 'derrick', img: finishSprite(lmDerrick(), SH_LM, { stepOutline: 4 }), src: 'coded' },
     { type: 'mast', img: finishSprite(lmMast()), src: 'coded' },
     { type: 'supply_huts', img: finishSprite(lmHuts()), src: 'coded (PixelLab k9_lm_huts_pixen_* rejected: oblique view, unreadable)' },
     { type: 'snowcat_wreck', img: finishSprite(lmSnowcat()), src: 'coded' },
@@ -982,7 +985,7 @@ function packLandmarks(list) {
     version: 1,
     generator: 'tools/artgen/stages/classic_s9.mjs (coded height-field painter + PixelLab v2 + clean)',
     image: 'landmarks.png',
-    note: 'Decorative Classic Stage 9 set-pieces (task k9), top-left anchored, hard cast shadow baked lower-right. shadowTint snow: #0b4378 @ 178, which lands on the stage shadow tone S0 over snow; water: #03101a @ 170. Not destructible; no guns, no hazard markings. Map anchors v8_landmark_s9_<type> resolve to v8p_lm_s9_<type> (runtime wiring is a separate task).',
+    note: 'Decorative Classic Stage 9 set-pieces (tasks k9, f4, a5), top-left anchored, unified 45-degree lower-right hard cast shadow baked (#0b0d1a @ 150, length = 0.8 * height). Not destructible; no guns, no hazard markings. Map anchors v8_landmark_s9_<type> resolve to v8p_lm_s9_<type>.',
     sprites: list.map((s, k) => ({
       id: `v8p_lm_s9_${s.type}`, x: at[k][0], y: at[k][1], w: s.img.width, h: s.img.height, anchorX: 0, anchorY: 0,
       layer: 'L0_Terrain', pixelScale: 1, silhouette: false, tags: ['landmark', 'decorative', 'classic_s9', s.type],
@@ -1248,10 +1251,13 @@ function patchLandmarks() {
   const lmDir = join(REPO_ROOT, 'assets/sprites/classic_s9-landmarks');
   const old = JSON.parse(readFileSync(join(lmDir, 'manifest.json'), 'utf8'));
   const atlas = readPng(join(lmDir, 'landmarks.png'));
-  const keep = (type) => { const s = old.sprites.find((e) => e.id === `v8p_lm_s9_${type}`); return { type, img: mapColours(crop(atlas, s.x, s.y, s.w, s.h), RETONE), src: s.rawSource }; };
-  const list = [...collectLandmarks({ codedOnly: true }), keep('nunatak')];
+  const keep = (type, shadowLen) => {
+    const s = old.sprites.find((e) => e.id === `v8p_lm_s9_${type}`);
+    return { type, img: recastSilhouetteShadow(mapColours(crop(atlas, s.x, s.y, s.w, s.h), RETONE), shadowLen), src: s.rawSource };
+  };
+  const list = [...collectLandmarks({ codedOnly: true }), keep('nunatak', LANDMARK_SHADOW_TIERS.tall)];
   const { sheet, manifest } = packLandmarks(list);
-  manifest.note = manifest.note.replace('; water: #03101a @ 170', '').concat(' f4: icebreaker dropped (no water on this stage); snow retoned to the V 0.83 ramp.');
+  manifest.note = manifest.note.concat(' f4: icebreaker dropped (no water on this stage); snow retoned to V 0.83. a5: unified #0b0d1a @ 150 45-deg cast shadows.');
   writePng(join(lmDir, 'landmarks.png'), sheet);
   manifest.imageSha256 = sha(readFileSync(join(lmDir, 'landmarks.png')));
   writeFileSync(join(lmDir, 'manifest.json'), `${JSON.stringify(manifest, null, 1)}\n`);

@@ -11,8 +11,8 @@ export function aircraftA(): Mesh {
   // main wing (high, straight, slight dihedral) and tailplane
   m.push(...wing(mirrorStations([{ x: 0, le: 1, te: 10, t: 1.2 }, { x: 12, le: 2, te: 9.5, t: 1 }, { x: 30, le: 3.5, te: 8.5, t: 0.6 }]), 6.4, { ...M('livery_ivory', 0), dihedral: 2 }));
   m.push(...wing(mirrorStations([{ x: 0, le: -22, te: -17, t: 0.6 }, { x: 10, le: -21.5, te: -18, t: 0.4 }]), 5.2, M('livery_ivory', 0)));
-  m.push(...box(-0.8, -24, 0.8, -15, 5, 11, M('livery_red', 0))); // fin (seen edge-on from above)
-  m.push(...box(-10.5, -22, 10.5, -20, 5.25, 5.7, M('livery_red', 1)));
+  m.push(...box(-0.8, -24, 0.8, -15, 5, 11, M('citadel_brick', 0))); // fin (a5: muted brick, no bright livery red)
+  m.push(...box(-10.5, -22, 10.5, -20, 5.25, 5.7, M('citadel_brick', 0)));
   // engine nacelles with props (stopped)
   for (const x of [-11, 11]) {
     m.push(...lathe([[-2, 1.6], [6, 2.6], [12, 2.4], [13, 1.4]], 10, { ...M('steel', 0), cx: x, cz: 5.8, rz: 0.9 }));

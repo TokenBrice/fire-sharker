@@ -8,8 +8,8 @@ export const SHARED_BLACK = '#0b0d1a';
 // Sand is the dominant calm mass (V 0.70-0.88). Every material pair that can touch sits >= 0.2 V apart at mid-tone:
 // sand 0.84 | dirt 0.58 | clay 0.61 | rock top 0.64 | scrub 0.41 | concrete 0.64 | tarmac 0.38.
 export const DESERT = {
-  SD2: '#46281f', // deep cast shadow on sand (cliff foot)
-  SD: '#8a5a3e', //  cast shadow on sand
+  SD2: '#22161b', // a5 (#15): deep cast shadow on sand (cliff foot, V 0.133 -> frame V p05 <= 0.16)
+  SD: '#5a3b2c', //  a5 (#15): cast shadow on sand (V 0.353)
   S0: '#bf8e52', //  ripple trough
   S1: '#d6a764', //  sand base (mid-tone)
   S2: '#e8c282', //  ripple crest / lit drift
@@ -21,8 +21,8 @@ export const DESERT = {
   C2: '#b49c7a', //  clay plate lit rim
 };
 export const ROCK = {
-  R0: '#2e1612', // cliff foot / crevice
-  R1: '#6e3626', // cliff face
+  R0: '#1e1216', // a5 (#15): cliff foot / crevice (V 0.118)
+  R1: '#562a20', // a5 (#15): cliff face (V 0.337)
   R2: '#8c4a2e', // rock shade
   R3: '#a3603a', // rock top (mid-tone)
   R4: '#c4804e', // lit bevel

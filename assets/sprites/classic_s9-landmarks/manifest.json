@@ -2,14 +2,14 @@
  "version": 1,
  "generator": "tools/artgen/stages/classic_s9.mjs (coded height-field painter + PixelLab v2 + clean)",
  "image": "landmarks.png",
- "note": "Decorative Classic Stage 9 set-pieces (task k9), top-left anchored, hard cast shadow baked lower-right. shadowTint snow: #0b4378 @ 178, which lands on the stage shadow tone S0 over snow. Not destructible; no guns, no hazard markings. Map anchors v8_landmark_s9_<type> resolve to v8p_lm_s9_<type> (runtime wiring is a separate task). f4: icebreaker dropped (no water on this stage); snow retoned to the V 0.83 ramp.",
+ "note": "Decorative Classic Stage 9 set-pieces (tasks k9, f4, a5), top-left anchored, unified 45-degree lower-right hard cast shadow baked (#0b0d1a @ 150, length = 0.8 * height). Not destructible; no guns, no hazard markings. Map anchors v8_landmark_s9_<type> resolve to v8p_lm_s9_<type>. f4: icebreaker dropped (no water on this stage); snow retoned to V 0.83. a5: unified #0b0d1a @ 150 45-deg cast shadows.",
  "sprites": [
   {
    "id": "v8p_lm_s9_silo_a",
    "x": 2,
    "y": 2,
    "w": 56,
-   "h": 50,
+   "h": 47,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -30,7 +30,7 @@
    "x": 60,
    "y": 2,
    "w": 74,
-   "h": 43,
+   "h": 42,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -70,9 +70,9 @@
   {
    "id": "v8p_lm_s9_derrick",
    "x": 2,
-   "y": 54,
-   "w": 64,
-   "h": 64,
+   "y": 51,
+   "w": 54,
+   "h": 54,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -90,10 +90,10 @@
   },
   {
    "id": "v8p_lm_s9_mast",
-   "x": 68,
-   "y": 54,
-   "w": 57,
-   "h": 53,
+   "x": 58,
+   "y": 51,
+   "w": 48,
+   "h": 51,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -111,10 +111,10 @@
   },
   {
    "id": "v8p_lm_s9_supply_huts",
-   "x": 127,
-   "y": 54,
-   "w": 57,
-   "h": 38,
+   "x": 108,
+   "y": 51,
+   "w": 56,
+   "h": 36,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -132,8 +132,8 @@
   },
   {
    "id": "v8p_lm_s9_snowcat_wreck",
-   "x": 186,
-   "y": 54,
+   "x": 166,
+   "y": 51,
    "w": 38,
    "h": 34,
    "anchorX": 0,
@@ -154,9 +154,9 @@
   {
    "id": "v8p_lm_s9_nunatak",
    "x": 2,
-   "y": 120,
-   "w": 69,
-   "h": 60,
+   "y": 107,
+   "w": 68,
+   "h": 59,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -173,5 +173,5 @@
    "colors": 9
   }
  ],
- "imageSha256": "5cddf325dd989f39e9c9817b81d20d6a22898b0bf92f392fded409ec90e9b265"
+ "imageSha256": "f7ec0eabfb93a5f8b8dedfd35a7cfbc502cbba70c2dd0cf279c97ec339a5f558"
 }

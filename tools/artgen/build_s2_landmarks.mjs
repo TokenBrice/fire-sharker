@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 import { addHardCastShadow, buildPaletteEntries, cleanImage, hexToRgb, rgbToHsv } from './clean.mjs';
+import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS } from './landmarkShadow.mjs';
 import { DEFAULT_RAW_DIR, REPO_ROOT } from './pixellab.mjs';
 import { readFileSync } from 'node:fs';
 
@@ -30,14 +31,14 @@ const PAL = {
 };
 
 const SPECS = [
-  { type: 'radar', raw: 'lm_radar_v1/raw_1.png', pal: 'concrete', paintOut: true },
-  { type: 'pier', raw: 'lm_pier_v1/raw_13.png', pal: 'pier', shadow: 4 },
-  { type: 'tower', raw: 's2a_lm_tower_v1/raw_7.png', pal: 'concrete' },
-  { type: 'crane', raw: 's2a_lm_crane_v1/raw_3.png', pal: 'crane' },
-  { type: 'lighthouse', raw: 's2a_lm_lighthouse_v1/raw_1.png', pal: 'lighthouse' },
-  { type: 'containers', raw: 's2a_lm_containers_v1/raw_15.png', pal: 'cargo' },
-  { type: 'warehouse', raw: 's2a_lm_warehouse_v1/raw_7.png', pal: 'roof' },
-  { type: 'boathouse', raw: 's2a_lm_boathouse_v1/raw_3.png', pal: 'dock', shadow: 4 },
+  { type: 'radar', raw: 'lm_radar_v1/raw_1.png', pal: 'concrete', paintOut: true, shadow: LANDMARK_SHADOW_TIERS.medium },
+  { type: 'pier', raw: 'lm_pier_v1/raw_13.png', pal: 'pier', shadow: LANDMARK_SHADOW_TIERS.low },
+  { type: 'tower', raw: 's2a_lm_tower_v1/raw_7.png', pal: 'concrete', shadow: LANDMARK_SHADOW_TIERS.medium },
+  { type: 'crane', raw: 's2a_lm_crane_v1/raw_3.png', pal: 'crane', shadow: LANDMARK_SHADOW_TIERS.medium },
+  { type: 'lighthouse', raw: 's2a_lm_lighthouse_v1/raw_1.png', pal: 'lighthouse', shadow: LANDMARK_SHADOW_TIERS.medium },
+  { type: 'containers', raw: 's2a_lm_containers_v1/raw_15.png', pal: 'cargo', shadow: LANDMARK_SHADOW_TIERS.medium },
+  { type: 'warehouse', raw: 's2a_lm_warehouse_v1/raw_7.png', pal: 'roof', shadow: LANDMARK_SHADOW_TIERS.medium },
+  { type: 'boathouse', raw: 's2a_lm_boathouse_v1/raw_3.png', pal: 'dock', shadow: LANDMARK_SHADOW_TIERS.low },
 ];
 
 function trimAlpha(img, threshold = 128) {
@@ -87,8 +88,8 @@ for (const spec of SPECS) {
     outlineHex: K,
     shadowThreshold: 0.1,
   });
-  const d = spec.shadow ?? 6;
-  const img = addHardCastShadow(res.image, { dx: d, dy: d, shadowHex: K, shadowAlpha: 150 });
+  const d = spec.shadow ?? LANDMARK_SHADOW_TIERS.medium;
+  const img = addHardCastShadow(res.image, { dx: d, dy: d, shadowHex: LANDMARK_SHADOW_HEX, shadowAlpha: LANDMARK_SHADOW_ALPHA });
   sprites.push({ spec, img, report: res.report });
 }
 

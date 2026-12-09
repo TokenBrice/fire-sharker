@@ -18,7 +18,7 @@ import { LATTICE_COLS } from '../../../../src/render/terrain/stageTiles/geometry
 import { pavedDecals } from '../land.mjs';
 import { reripple } from '../ripples.mjs';
 import { hash, readSemanticGrid, smoothKinds, valueNoise } from '../lattice.mjs';
-import { SEA_ROLES } from '../sea.mjs';
+import { SEA_ROLES, distanceField } from '../sea.mjs';
 
 export const stage = 'classic_s1';
 export const palette = { file: 'assets/palettes/classic_s1.json', order: ['desert', 'rock', 'hardstand'] };
@@ -135,16 +135,21 @@ export function define({ P }) {
       };
       const calm = reripple(r, W, Hr, { isBase: (ti, tj) => baseOf(ti, tj) === SAND, body: D[3], lit: D[4], dark: D[2], codes: SAND_CODES, salt: 151, levels: [0, 1, 2, 3], drift: 0.5 });
       const R = P.ramps.rock;
-      const rockCodes = new Set([R[2], R[3], R[4]]);
-      const mesa = reripple(r, W, Hr, { isBase: (ti, tj) => baseOf(ti, tj) === ROCK || baseOf(ti, tj) === HIGHROCK, body: R[3], lit: R[4], dark: R[2], codes: rockCodes, salt: 171, levels: [1, 1, 2, 2], drift: 0.45, diag: true });
-      const bevel = mesaBevel(r, W, Hr, { top: rockCodes, body: R[3], lit: R[4], strata: R[2], sand: SAND_CODES, rimDark: new Set([D[0], D[1]]), sandBody: D[3] });
-      const cracks = softCracks(r, W, Hr, { crack: D[8], plate: D[9], fringe: D[5] });
-      // f3: grey-tan clay plates on orange sand read as cobble paving: the pans take the warm dried-mud tones of the
-      // dirt ramp (plates D2-dirt light, lit chips sand S0), dark crack cores kept
+      const rockCodes = new Set([R[0], R[1], R[2], R[3], R[4]]);
+      const scrubCodes = new Set([R[5], R[6], R[7], R[8], R[9]]);
+      const dirtCodes = new Set([D[5], D[6], D[7]]);
+      const crackedCodes = new Set([D[8], D[9], D[10]]);
+      const groundCodes = new Set([...SAND_CODES, ...dirtCodes, ...crackedCodes, ...scrubCodes]);
+      // a5 (#15): break repeating 4-col cracked/rubble tiles & gridded scrub rows BEFORE cliff shadows fall over them
+      const rubble = rubbleVarietyPass(r, W, Hr, { isCracked: (c) => crackedCodes.has(c), crack: D[8], plate: D[7], warm: D[6], lit: D[2], dark: D[5], rockMid: R[2], rockLit: R[3], rockDark: R[1] });
+      const scrub = organicScrubPass(r, W, Hr, { K: P.K, scrubCodes, sandBody: D[3], sandCodes: SAND_CODES, V: R.slice(5), shadowDeep: D[0], shadowMid: D[1] });
+      // a5 (#15): give mesas real vertical height, stepped ledges, smooth sculpted outlines, and deep long cliff shadows (V p05 <= 0.16)
+      const mesa = mesaRelief(r, W, Hr, { mats, K: P.K, R, D, rockCodes, sandCodes: SAND_CODES, groundCodes });
+      // f3/a5: remap any stray clay plate codes left at borders to warm dried-mud tones
       for (let p = 0; p < r.length; p++) if (r[p] === D[9]) r[p] = D[7]; else if (r[p] === D[10]) r[p] = D[2];
-      const walls = wallRelief(r, W, Hr, { paved: new Set([H[4], H[5]]), sand: SAND_CODES, lit: H[6], face: H[3], shadow: D[1] });
-      const pads = padRelief(r, W, Hr, { isPadVertex: (x, R) => mats.get(Math.round(x / 16), Math.round((R - 16) / 16)) === CONCRETE, hard: new Set(H), base: H[5], sandBody: D[3], paved: new Set([H[4], H[5]]), ground: new Set([...SAND_CODES, D[5], D[6], D[7]]), lit: H[6], face: H[3], shadow: D[1], R0: 16 * (TAKEOFF_J + 1) });
-      return { plan: plan.stats, skids, calm, mesa, bevel, cracks, walls, pads };
+      const walls = wallRelief(r, W, Hr, { K: P.K, paved: new Set([H[4], H[5]]), tarmac: new Set([H[0], H[1], H[2], H[3]]), hard: new Set(H), sand: groundCodes, lit: H[6], face: H[3], darkFace: H[1], portEdge: H[0], shadowDeep: D[0], shadowMid: D[1] });
+      const pads = padRelief(r, W, Hr, { isPadVertex: (x, Rv) => mats.get(Math.round(x / 16), Math.round((Rv - 16) / 16)) === CONCRETE, hard: new Set(H), base: H[5], sandBody: D[3], paved: new Set([H[4], H[5]]), ground: groundCodes, lit: H[6], face: H[3], shadowDeep: D[0], shadowMid: D[1], R0: 16 * (TAKEOFF_J + 1) });
+      return { plan: plan.stats, skids, calm, rubble, scrub, mesa, walls, pads };
     },
     landmarks: {
       pack: 'assets/sprites/classic_s1-landmarks',
@@ -432,11 +437,10 @@ function runwaySkids(r, W, Hr, { tarmac, rubber }) {
 }
 
 /**
- * Gun-port bands read as raised walls: a straight lit rim on the north edge, a 3 px darker face on the south edge and
- * a 6 px hard cast shadow on the sand below (raster row R = worldY + 8; down the screen = R - 1). The kit kerb's drift
- * bumps along those two edges are squared off so each wall is one clean mass.
+ * Gun-port bands read as raised walls: a straight lit rim on the north edge, a 3 px darker face on the south edge,
+ * recessed dark gun-port frames, and a deep 8 px hard cast shadow (D0 core + D1 outer edge) on the ground below.
  */
-function wallRelief(r, W, Hr, { paved, sand, lit, face, shadow }) {
+function wallRelief(r, W, Hr, { K, paved, tarmac, hard, sand, lit, face, darkFace, portEdge, shadowDeep, shadowMid }) {
   let n = 0;
   const median = (v) => v.sort((p, q) => p - q)[v.length >> 1];
   for (const [a, b] of BANDS) {
@@ -448,12 +452,27 @@ function wallRelief(r, W, Hr, { paved, sand, lit, face, shadow }) {
       if (l >= 0) { lo.push(l); hi.push(h); }
     }
     const Rs = median(lo), Rn = median(hi);
-    const put = (x, R, c) => { r[R * W + x] = c; n++; };
+    const put = (x, R, c) => { if (R >= 0 && R < Hr) { r[R * W + x] = c; n++; } };
     for (let x = 0; x < W; x++) {
       put(x, Rn, lit);
-      if (sand.has(r[(Rn + 1) * W + x])) put(x, Rn + 1, lit);
-      for (let k = 0; k < 3; k++) put(x, Rs + k, face);
-      for (let k = 1; k <= 6; k++) if (sand.has(r[(Rs - k) * W + x]) || r[(Rs - k) * W + x] === shadow) put(x, Rs - k, shadow);
+      if (Rn + 1 < Hr && (sand.has(r[(Rn + 1) * W + x]) || hard.has(r[(Rn + 1) * W + x]))) put(x, Rn + 1, lit);
+      put(x, Rs + 3, face);
+      put(x, Rs + 2, face);
+      put(x, Rs + 1, darkFace);
+      put(x, Rs, K);
+      for (let k = 1; k <= 8; k++) {
+        const R = Rs - k;
+        if (R < 0) break;
+        const cur = r[R * W + x];
+        // Round 3 fix: everything below squared-off wall face Rs is outside the wall -> solid cast shadow (no kerb dots!)
+        if (!tarmac.has(cur)) put(x, R, k <= 5 ? shadowDeep : shadowMid);
+      }
+      // recess gun ports inside the band with a crisp 2 px top/left inner drop shadow
+      for (let R = Rs + 4; R < Rn - 1; R++) {
+        if (!tarmac.has(r[R * W + x])) continue;
+        if (paved.has(r[(R + 1) * W + x]) || (x > 0 && paved.has(r[R * W + x - 1]))) put(x, R, K);
+        else if (paved.has(r[(R + 2) * W + x]) || (x > 1 && paved.has(r[R * W + x - 2]))) put(x, R, portEdge);
+      }
     }
   }
   return n;
@@ -478,52 +497,300 @@ function calmSand(r, W, Hr, { body, ripple, sand }) {
   return n;
 }
 
-// ── f3 surface passes ─────────────────────────────────────────────────────────────────────────────────────────────
+// ── a5 (#15) terrain relief passes ────────────────────────────────────────────────────────────────────────────────
+function smoothBinaryMask(m, W, H, R0) {
+  const N = W * H;
+  const dOut = distanceField(m, W, H);
+  const inv = new Uint8Array(N);
+  for (let p = 0; p < N; p++) inv[p] = m[p] ^ 1;
+  const dIn = distanceField(inv, W, H);
+  const sd = new Float32Array(N);
+  for (let p = 0; p < N; p++) sd[p] = m[p] ? Math.min(dIn[p], 6) : -Math.min(dOut[p], 6);
+  const tmp = new Float32Array(N), bl = new Float32Array(N);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let a = 0, c = 0;
+    for (let k = -R0; k <= R0; k++) { const xx = x + k; if (xx >= 0 && xx < W) { a += sd[y * W + xx]; c++; } }
+    tmp[y * W + x] = a / c;
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let a = 0, c = 0;
+    for (let k = -R0; k <= R0; k++) { const yy = y + k; if (yy >= 0 && yy < H) { a += tmp[yy * W + x]; c++; } }
+    bl[y * W + x] = a / c;
+  }
+  const out = new Uint8Array(N);
+  for (let p = 0; p < N; p++) out[p] = Math.abs(sd[p]) > 5 ? m[p] : (bl[p] > 0 ? 1 : 0);
+  return out;
+}
+
 /**
- * Mesa tops (`top` codes): a 1 px lit bevel where the top meets anything else on its north or west side (light from the
- * top-left), and a broken darker strata contour 5 px inside the south and east rims.
+ * a5 (#15): Replace repeating 16 px cracked/rubble tiles (especially the 4-col bombed runway gap at s1-start)
+ * with a 64 px periodic organic Voronoi mud-crust & desert rubble pattern (zero 16 px repeat, clean tile dedupe).
  */
-function mesaBevel(r, W, Hr, { top, body, lit, strata, sand, rimDark, sandBody }) {
-  const src = r.slice();
-  const isTop = (x, R) => x >= 0 && x < W && R >= 0 && R < Hr && top.has(src[R * W + x]);
+function rubbleVarietyPass(r, W, Hr, { isCracked, crack, plate, warm, lit, dark, rockMid, rockLit, rockDark }) {
+  const N = W * Hr;
+  const mask = new Uint8Array(N);
+  for (let p = 0; p < N; p++) if (isCracked(r[p])) mask[p] = 1;
+  const at = (x, R) => (x < 0 || x >= W || R < 0 || R >= Hr ? 0 : mask[R * W + x]);
+  // 64 px periodic Voronoi grid (5x5 jittered seeds in 64x64 -> 12.8 px avg cell, zero 16 px repetition!)
+  const PER = 64, G = 5, CS = PER / G;
+  const seeds = [];
+  for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
+    seeds.push([
+      (gx + 0.16 + 0.68 * hash(gx, gy, 711)) * CS,
+      (gy + 0.16 + 0.68 * hash(gx, gy, 712)) * CS,
+      hash(gx, gy, 713),
+    ]);
+  }
   let n = 0;
-  for (let R = 2; R < Hr - 2; R++) for (let x = 2; x < W - 2; x++) {
+  for (let R = 0; R < Hr; R++) for (let x = 0; x < W; x++) {
     const p = R * W + x;
-    // dark kit notches on the lit (north / west) rim of a mesa read as an outline on the light side: back to sand
-    if (rimDark.has(src[p]) && (isTop(x, R - 1) || isTop(x + 1, R)) && sand.has(src[p + W])) { r[p] = sandBody; n++; continue; }
-    if (!isTop(x, R)) continue;
-    if (!isTop(x - 1, R) || !isTop(x, R + 1) || !isTop(x, R + 2)) { if (src[p] !== lit) { r[p] = lit; n++; } continue; }
-    // strata: 5 px in from a south (R - 5) or east (x + 5) rim, all-top in between, broken every few px
-    const south = !isTop(x, R - 5) && isTop(x, R - 4) && isTop(x, R - 1);
-    const east = !isTop(x + 5, R) && isTop(x + 4, R) && isTop(x + 1, R);
-    if ((south || east) && src[p] === body && hash(x >> 2, R >> 2, 181) < 0.7) { r[p] = strata; n++; }
+    if (!mask[p]) continue;
+    const px = ((x % PER) + PER) % PER + 0.5, py = ((R % PER) + PER) % PER + 0.5;
+    let d1 = 1e9, d2 = 1e9, v1 = 0, dx1 = 0, dy1 = 0;
+    for (const [sx, sy, sv] of seeds) {
+      let dx = px - sx; if (dx > PER / 2) dx -= PER; else if (dx < -PER / 2) dx += PER;
+      let dy = py - sy; if (dy > PER / 2) dy -= PER; else if (dy < -PER / 2) dy += PER;
+      const d = Math.hypot(dx, dy);
+      if (d < d1) { d2 = d1; d1 = d; v1 = sv; dx1 = dx; dy1 = dy; }
+      else if (d < d2) d2 = d;
+    }
+    const edge = d2 - d1;
+    const border = !at(x - 1, R) || !at(x + 1, R) || !at(x, R - 1) || !at(x, R + 1);
+    let c;
+    if (border && !at(x, R - 1)) c = dark;
+    else if (border && (!at(x, R + 1) || !at(x - 1, R))) c = lit;
+    else if (edge < 0.95) c = crack;
+    else if (edge < 1.8 && dx1 - dy1 < 0) c = lit;
+    else if (v1 < 0.24 && d1 < 3.0) c = dx1 - dy1 < -0.5 ? rockLit : dx1 - dy1 > 1.0 ? rockDark : rockMid;
+    else c = v1 < 0.45 ? warm : plate;
+    r[p] = c;
+    n++;
   }
   return n;
 }
 
-/** Cracked pans: thick (2 px) grout lines keep a 1 px dark core; the second pixel becomes a warm brown fringe. */
-function softCracks(r, W, Hr, { crack, plate, fringe }) {
-  const src = r.slice();
-  let n = 0;
-  for (let R = 1; R < Hr - 1; R++) for (let x = 1; x < W - 1; x++) {
+/**
+ * a5 (#15): Replace gridded 16 px scrub tiles with rounded irregular multi-lobe scrub clusters and soft ground shadows,
+ * clearing all leftover kit `#0b0d1a` specks and using a 64 px periodic bush layout for tight tile dedupe.
+ */
+function organicScrubPass(r, W, Hr, { K, scrubCodes, sandBody, sandCodes, V, shadowDeep, shadowMid }) {
+  const N = W * Hr;
+  const wasScrub = new Uint8Array(N);
+  for (let p = 0; p < N; p++) if (scrubCodes.has(r[p])) wasScrub[p] = 1;
+  // Round 3 fix: radius 3 clear for kit `#0b0d1a` (K) outline specks adjacent to deleted scrub tiles
+  const clearK = new Uint8Array(N);
+  for (let R = 3; R < Hr - 3; R++) for (let x = 3; x < W - 3; x++) {
     const p = R * W + x;
-    if (src[p] !== crack) continue;
-    const pan = [src[p - 1], src[p + 1], src[p - W], src[p + W]].some((c) => c === plate);
-    if (pan && (src[p - 1] === crack || src[p + W] === crack)) { r[p] = fringe; n++; }
+    if (r[p] !== K) continue;
+    for (let dR = -3; dR <= 3; dR++) for (let dx = -3; dx <= 3; dx++) {
+      if (wasScrub[(R + dR) * W + x + dx]) { clearK[p] = 1; break; }
+    }
+  }
+  for (let p = 0; p < N; p++) if (wasScrub[p] || clearK[p]) r[p] = sandBody;
+
+  const canPlace = (x, R) => {
+    if (x < 3 || x >= W - 4 || R < 4 || R >= Hr - 4) return false;
+    const p = R * W + x;
+    return wasScrub[p] === 1 || clearK[p] === 1 || sandCodes.has(r[p]);
+  };
+  // 64 px periodic organic multi-lobe bush template (9 bushes per 64x64 -> irregular, zero 16 px lattice rows!)
+  const PER = 64;
+  const bushes = [];
+  for (let k = 0; k < 11; k++) {
+    const bx = Math.round(5 + hash(k, 1, 741) * (PER - 10));
+    const bR = Math.round(5 + hash(k, 2, 742) * (PER - 10));
+    const rad = 2.5 + hash(k, 3, 744) * 2.6;
+    const ang = hash(k, 4, 746) * 6.28;
+    const lobes = [[bx, bR, rad]];
+    if (hash(k, 5, 745) < 0.65) lobes.push([Math.round(bx + Math.cos(ang) * rad * 0.78), Math.round(bR + Math.sin(ang) * rad * 0.78), rad * 0.72]);
+    if (hash(k, 6, 747) < 0.35) lobes.push([Math.round(bx + Math.cos(ang + 2.2) * rad * 0.7), Math.round(bR + Math.sin(ang + 2.2) * rad * 0.7), rad * 0.6]);
+    bushes.push({ bx, bR, lobes });
+  }
+  let n = 0;
+  for (let by0 = 0; by0 < Hr; by0 += PER) for (let bx0 = 0; bx0 < W; bx0 += PER) {
+    for (const b of bushes) {
+      const cx = bx0 + b.bx, cR = by0 + b.bR;
+      if (cx < 4 || cx >= W - 4 || cR < 4 || cR >= Hr - 4) continue;
+      let near = 0;
+      for (let dR = -5; dR <= 5; dR += 2) for (let dx = -5; dx <= 5; dx += 2) {
+        const xx = cx + dx, RR = cR + dR;
+        if (xx >= 0 && xx < W && RR >= 0 && RR < Hr && wasScrub[RR * W + xx]) near++;
+      }
+      if (near < 3) continue;
+      const placedLobes = b.lobes.map(([lx, lR, lr]) => [bx0 + lx, by0 + lR, lr]);
+      // 2 px lower-right cast shadow
+      for (const [lx, lR, lr] of placedLobes) {
+        for (let dR = -Math.ceil(lr) - 2; dR <= Math.ceil(lr); dR++) for (let dx = -Math.ceil(lr); dx <= Math.ceil(lr) + 2; dx++) {
+          const sx = lx + dx, sR = lR + dR;
+          if (!canPlace(sx, sR)) continue;
+          const dSh = Math.hypot(dx - 1.6, dR + 1.6);
+          if (dSh <= lr * 0.92 && Math.hypot(dx, dR) > lr * 0.8) {
+            r[sR * W + sx] = dSh < lr * 0.68 ? shadowDeep : shadowMid;
+          }
+        }
+      }
+      // organic rounded foliage canopy
+      for (const [lx, lR, lr] of placedLobes) {
+        for (let dR = -Math.ceil(lr); dR <= Math.ceil(lr); dR++) for (let dx = -Math.ceil(lr); dx <= Math.ceil(lr); dx++) {
+          const bx = lx + dx, bR = lR + dR;
+          if (!canPlace(bx, bR)) continue;
+          const d = Math.hypot(dx, dR);
+          if (d > lr) continue;
+          const litScore = (-dx + dR) / Math.max(1, lr);
+          r[bR * W + bx] = litScore > 0.52 ? V[3] : litScore > -0.05 ? V[2] : litScore > -0.62 ? V[1] : V[0];
+          n++;
+        }
+      }
+    }
   }
   return n;
 }
 
 /**
- * f3: concrete pads past the takeoff (bunker plinths, the slivers between mesas) read as flat grey placeholders: each
- * becomes a low raised plinth: 1 px lit rim on its north and west edges, a 2 px darker face on its south edge and a
- * 3 px hard cast shadow on the ground to the south and east (light from the top-left). Gun-port wall bands are skipped
- * (wallRelief draws them).
+ * a5 (#15): Sculpt rock outcrops & high-rock terraces into tall, solid desert mesas with smooth organic corners,
+ * 64 px periodic strata/fissures (for tight tile dedupe), and clean deep cliff shadows (zero stray outline dots).
  */
-function padRelief(r, W, Hr, { isPadVertex, hard, base, sandBody, paved, ground, lit, face, shadow, R0 }) {
+function mesaRelief(r, W, Hr, { mats, K, R, D, rockCodes, sandCodes, groundCodes }) {
+  const N = W * Hr;
+  const rockRaw = new Uint8Array(N), highRaw = new Uint8Array(N);
+  for (let Rv = 0; Rv < Hr; Rv++) for (let x = 0; x < W; x++) {
+    const p = Rv * W + x;
+    if (rockCodes.has(r[p])) {
+      rockRaw[p] = 1;
+      const vi = Math.round(x / 16), vj = Math.round((Rv - 16) / 16);
+      if (mats.get(vi, vj) === HIGHROCK) highRaw[p] = 1;
+    }
+  }
+  // clear old kit cliff-shadow & rim-outline pixels around mesas back to sand so we cast one clean unified shadow
+  for (let Rv = 1; Rv < Hr - 1; Rv++) for (let x = 1; x < W - 1; x++) {
+    const p = Rv * W + x;
+    if (r[p] === D[0] || r[p] === D[1]) { r[p] = D[3]; continue; }
+    if (r[p] === K && (rockRaw[p - 1] || rockRaw[p + 1] || rockRaw[p - W] || rockRaw[p + W])) r[p] = D[3];
+  }
+  const rock = smoothBinaryMask(rockRaw, W, Hr, 3);
+  // Round 2: smooth highrock with radius 4 so upper terrace corners curve organically instead of boxy rectangles
+  const high = smoothBinaryMask(highRaw, W, Hr, 4);
+  const invR = new Uint8Array(N);
+  for (let p = 0; p < N; p++) invR[p] = rock[p] ^ 1;
+  const dEdge = distanceField(invR, W, Hr);
+  for (let p = 0; p < N; p++) if (high[p] && dEdge[p] < 5.0) high[p] = 0;
+
+  const at = (m, x, Rv) => (x < 0 || x >= W || Rv < 0 || Rv >= Hr ? 0 : m[Rv * W + x]);
+  const distDown = (m, x, Rv, max) => { for (let k = 1; k <= max; k++) if (!at(m, x, Rv - k)) return k; return 0; };
+  const distRight = (m, x, Rv, max) => { for (let k = 1; k <= max; k++) if (!at(m, x + k, Rv)) return k; return 0; };
+  const distUp = (m, x, Rv, max) => { for (let k = 1; k <= max; k++) if (!at(m, x, Rv + k)) return k; return 0; };
+  const distLeft = (m, x, Rv, max) => { for (let k = 1; k <= max; k++) if (!at(m, x - k, Rv)) return k; return 0; };
+
+  const out = r.slice();
+  // periodic smooth noise helper (period 64 px so mesa tiles deduplicate cleanly under 2 MB!)
+  const pNoise = (x, y, cell, salt) => {
+    const xm = ((x % 64) + 64) % 64, ym = ((y % 64) + 64) % 64;
+    const g = 64 / cell;
+    const fx = xm / cell, fy = ym / cell;
+    const x0 = Math.floor(fx) % g, y0 = Math.floor(fy) % g;
+    const x1 = (x0 + 1) % g, y1 = (y0 + 1) % g;
+    const u = fx - Math.floor(fx), v = fy - Math.floor(fy);
+    const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+    const a = hash(x0, y0, salt), b = hash(x1, y0, salt), c = hash(x0, y1, salt), d = hash(x1, y1, salt);
+    return (a + (b - a) * su) * (1 - sv) + (c + (d - c) * su) * sv;
+  };
+
+  let sculpted = 0, shadows = 0;
+  for (let Rv = 0; Rv < Hr; Rv++) for (let x = 0; x < W; x++) {
+    const p = Rv * W + x;
+    // Round 3 fix: restore smoothed-off rock teeth to sand WITHOUT skipping the cast-shadow pass!
+    if (rockRaw[p] && !rock[p]) out[p] = D[3];
+    if (!rock[p]) {
+      if (!groundCodes.has(out[p]) && !sandCodes.has(out[p]) && out[p] !== D[0] && out[p] !== D[1] && out[p] !== K) continue;
+      let hit = 0, hitHigh = 0;
+      for (let k = 1; k <= 12; k++) {
+        if (!hit && k <= 9 && (at(rock, x - k, Rv + k) || (k <= 6 && at(rock, x, Rv + k)) || (k <= 5 && at(rock, x - k, Rv)))) hit = k;
+        if (!hitHigh && at(high, x - k, Rv + k)) hitHigh = k;
+      }
+      if (hit || hitHigh) {
+        const d = hit && hitHigh ? Math.min(hit, hitHigh) : (hit || hitHigh);
+        const deepLim = hitHigh ? 9 : 6;
+        out[p] = d <= deepLim ? D[0] : D[1];
+        shadows++;
+      }
+      continue;
+    }
+
+    const ds = distDown(rock, x, Rv, 8);
+    const de = distRight(rock, x, Rv, 5);
+    const dn = distUp(rock, x, Rv, 4);
+    const dw = distLeft(rock, x, Rv, 4);
+    const faceH = 5 + Math.round(2 * pNoise(x, 0, 16, 771)); // 64 px periodic cliff height (5-7 px)
+
+    if (ds && ds <= faceH) {
+      if (ds === 1) out[p] = K;
+      else if (ds === 2) out[p] = R[0];
+      else if (ds === faceH) out[p] = R[2];
+      else {
+        const crack = hash(((x & 63) >> 1) + ds, 0, 772) < 0.2;
+        const strata = ds === Math.floor(faceH * 0.6);
+        out[p] = crack ? R[0] : strata ? R[2] : R[1];
+      }
+      sculpted++;
+      continue;
+    }
+    if (de && de <= 3) {
+      out[p] = de === 1 ? K : de === 2 ? R[0] : R[1];
+      sculpted++;
+      continue;
+    }
+
+    if (high[p]) {
+      const hds = distDown(high, x, Rv, 5);
+      const hde = distRight(high, x, Rv, 3);
+      const hdn = distUp(high, x, Rv, 3);
+      const hdw = distLeft(high, x, Rv, 3);
+      if (hds && hds <= 4) {
+        out[p] = hds === 1 ? R[0] : hds <= 3 ? R[1] : R[2];
+        sculpted++;
+        continue;
+      }
+      if (hde && hde <= 2) {
+        out[p] = hde === 1 ? R[0] : R[1];
+        sculpted++;
+        continue;
+      }
+      if ((hdn && hdn <= 2) || (hdw && hdw <= 2)) {
+        out[p] = R[4];
+        sculpted++;
+        continue;
+      }
+    } else {
+      let hSh = false;
+      for (let k = 1; k <= 3 && !hSh; k++) if (at(high, x - k, Rv + k) || at(high, x, Rv + k)) hSh = true;
+      if (hSh) { out[p] = R[0]; sculpted++; continue; }
+    }
+
+    if ((dn && dn <= 2) || (dw && dw <= 2)) {
+      out[p] = R[4];
+    } else if (ds === faceH + 1 || de === 4) {
+      out[p] = R[2];
+    } else {
+      // Round 3: crisp broken horizontal/diagonal sandstone strata fissures (no wavy arcs), 64 px periodic
+      const xm = x & 63, Rm = Rv & 63;
+      const band = (Rm + Math.round(1.5 * Math.sin((xm / 64) * Math.PI * 2))) & 15;
+      const run = pNoise(xm, Rm, 16, 775);
+      const frac = band === 5 && run > 0.48 && hash(xm >> 2, Rm >> 4, 777) < 0.72;
+      const litLip = band === 6 && run > 0.52 && hash(xm >> 2, Rm >> 4, 777) < 0.65;
+      out[p] = frac ? R[2] : litLip ? R[4] : R[3];
+    }
+    sculpted++;
+  }
+  r.set(out);
+  return { sculpted, shadows };
+}
+
+/**
+ * f3/a5: concrete pads past the takeoff become raised plinths with lit N/W rim, 2 px south face,
+ * and deep 4 px hard cast shadow (D0 core + D1 edge).
+ */
+function padRelief(r, W, Hr, { isPadVertex, hard, base, sandBody, paved, ground, lit, face, shadowDeep, shadowMid, R0 }) {
   const inBand = (R) => BANDS.some(([a, b]) => R >= 16 * a - 8 && R <= 16 * b + 40);
-  // square the pad off first: the kit's sand/concrete Wang edge wanders +-2 px round the tile mid-line with kerb bumps;
-  // a pixel is pad exactly when its nearest lattice vertex is concrete (pads are vertex rectangles)
   for (let R = Math.max(R0, 4); R < Hr - 4; R++) {
     if (inBand(R)) continue;
     for (let x = 1; x < W - 1; x++) {
@@ -538,7 +805,7 @@ function padRelief(r, W, Hr, { isPadVertex, hard, base, sandBody, paved, ground,
   let n = 0;
   for (let R = Math.max(R0, 4); R < Hr - 4; R++) {
     if (inBand(R)) continue;
-    for (let x = 1; x < W - 4; x++) {
+    for (let x = 1; x < W - 5; x++) {
       const p = R * W + x;
       if (isPad(x, R)) {
         if (isGround(x, R + 1) || isGround(x - 1, R)) { r[p] = lit; n++; }
@@ -546,10 +813,9 @@ function padRelief(r, W, Hr, { isPadVertex, hard, base, sandBody, paved, ground,
         continue;
       }
       if (!isGround(x, R)) continue;
-      // cast shadow: a pad pixel within 3 px up-left along the light (north = R + k, west = x - k)
-      let sh = false;
-      for (let k = 1; k <= 3 && !sh; k++) if (isPad(x - k, R + k) || (isPad(x, R + k) && isPad(x - 1, R + k)) || (isPad(x - k, R) && isPad(x - k, R + 1))) sh = true;
-      if (sh) { r[p] = shadow; n++; }
+      let hit = 0;
+      for (let k = 1; k <= 4 && !hit; k++) if (isPad(x - k, R + k) || (isPad(x, R + k) && isPad(x - 1, R + k)) || (isPad(x - k, R) && isPad(x - k, R + 1))) hit = k;
+      if (hit) { r[p] = hit <= 2 ? shadowDeep : shadowMid; n++; }
     }
   }
   return n;
