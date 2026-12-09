@@ -159,7 +159,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
   // Falloff: 100% <= 110 px -> 90% >= 220 px.
   // Flattened fan: min/max emitter damage >= 0.90 at every tier so outer lanes clear flanks
   // while every pellet still lands on a 16 px target at 36 px (Toaplan point-blanking).
-  // Emitted DPS: 200 / 322 / 492 / 670.8 / 942.75 / 1,236.75.
+  // Emitted DPS: 200 / 326 / 492 / 670.8 / 942.75 / 1,236.75.
   wpn_spread: {
     id: 'wpn_spread',
     tiers: [
@@ -175,9 +175,9 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
         level: 2,
         cooldownTicks: 6,
         emitters: [
-          { damageSub: 680, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
+          { damageSub: 700, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 1024, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
           { damageSub: 650, speedFx: 2048, count: 2, spreadAng: 30, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
-          { damageSub: 620, speedFx: 2048, count: 2, spreadAng: 72, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 630, speedFx: 2048, count: 2, spreadAng: 72, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
         ],
       },
       {
