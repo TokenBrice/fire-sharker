@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (core-s3-boss, k3 foundry war-engine)",
  "image": "sheet.png",
- "imageSha256": "d80a20a007901497c9c54c2bbfdbee8f7dab43b3731ea97a1e8f9b2da6c6e6c0",
+ "imageSha256": "9193a937606c3d9beb5a07ddfc22a42e90050cb9e52e275a06df057ff237ffb6",
  "dirSets": [
   {
    "base": "v8b_cs3_cannon",

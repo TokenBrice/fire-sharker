@@ -35,8 +35,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/core-s1-boss');
 
 /** Pinned SHA-256 hashes of the committed core-s1-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '4851497b316067fbd0f445af7394489718f97edde5db3892d1e8ba2cf265354c',
-  image: 'f577cdc626e7df55a7f31aa414fe2fd05fefbaa679967a49f51064a72037fc26',
+  manifest: '7367731b4163b6a2ee0d5a92978220920e1545dfb3d76afec50031699b644e39',
+  image: 'ef4fba27d03f925e383040f12cf3b679d38cbf09a40ffe998b19d975270cdba3',
 } as const;
 
 interface Entry {
