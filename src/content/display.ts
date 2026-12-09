@@ -26,6 +26,18 @@ export type DisplayScaleMode = 'auto' | 'sharp_fit' | 'integer';
 
 export type GraphicsQuality = 'auto' | 'high' | 'balanced' | 'retro';
 
+// c1 (v0.8 D12): optional CRT / scanline presentation, off by default.
+/**
+ * Present-pass presentation filter: `'scanlines'` = horizontal scanlines keyed to the 360 logical rows;
+ * `'crt'` = scanlines + aperture grille + phosphor bloom + gentle vignette. Active only at a playfield
+ * scale of at least `CRT_MIN_LOGICAL_SCALE` screen px per logical px and only when the present pass runs.
+ */
+export type CrtMode = 'off' | 'scanlines' | 'crt';
+export const CRT_MODES: readonly CrtMode[] = ['off', 'scanlines', 'crt'];
+/** Minimum whole screen pixels per logical pixel for the CRT / scanline pass. */
+export const CRT_MIN_LOGICAL_SCALE = 3 as const;
+// end c1
+
 export type EffectiveGraphicsQuality = 'high' | 'balanced' | 'retro';
 
 export interface RenderDiagnostics {

@@ -94,6 +94,10 @@ import {
 } from './shaders/atmosphereLightFilter';
 import { isWebGL2Context, probeGlProgram } from './shaders/glProbe';
 import { SHARP_BILINEAR_FRAG, SHARP_BILINEAR_VERT, SharpBilinearFilter } from './shaders/sharpBilinearFilter';
+// c1: optional CRT / scanline present pass (D12)
+import { CRT_PRESENT_FRAG, CrtPresentFilter, crtLogicalScale, crtPresentParams, crtScaleEligible } from './shaders/crtPresentFilter';
+import type { CrtMode } from '@content/display';
+// end c1
 import { DEFAULT_FILTER_VERT, WATER_FILTER_FRAG, WaterFilter, type WaterFilterUpdate } from './shaders/waterFilter';
 import { S4_OASIS_TRANSITION_PX, Sector4DuneField } from './terrain/sector4Dune';
 import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
@@ -1189,6 +1193,8 @@ export interface RendererVramMetrics {
 }
 
 export interface RendererDiagnostics extends RenderDiagnostics {
+  /** c1: true while the CRT / scanline present filter is bound. */
+  readonly crtActive?: boolean;
   readonly atlasVramBytes: number;
   readonly totalVramBytes: number;
 }
@@ -1277,6 +1283,19 @@ function readLatencyMarkerFlag(): boolean {
   }
 }
 
+// c1: `?crt=off|scanlines|crt` capture override for the CRT present pass.
+function readCrtModeOverride(): CrtMode | null {
+  try {
+    if (typeof location === 'undefined') return null;
+    const raw = new URLSearchParams(location.search).get('crt');
+    if (raw === 'off' || raw === 'scanlines' || raw === 'crt') return raw;
+    return null;
+  } catch {
+    return null;
+  }
+}
+// end c1
+
 function readGraphicsQualityOverride(): EffectiveGraphicsQuality | null {
   try {
     if (typeof location === 'undefined') return null;
@@ -1333,6 +1352,12 @@ export class PixiRenderer {
   private readonly presentSprite = new Sprite(Texture.EMPTY);
   private readonly presentFilterArea = new Rectangle(0, 0, 4, 4);
   private presentPassActive = false;
+  // c1: CRT present pass (created lazily the first time a CRT mode becomes active; null = never used)
+  private crtPresentFilter: CrtPresentFilter | null = null;
+  private crtShaderFailed = false;
+  private crtActive = false;
+  private urlCrtOverride: CrtMode | null = readCrtModeOverride();
+  // end c1
   private rendererBackW: number = RENDER_W;
   private rendererBackH: number = RENDER_H;
   private activeLightsCount = 0;
@@ -2565,6 +2590,45 @@ export class PixiRenderer {
     this.rendererBackH = h;
   }
 
+  // c1: CRT / scanline present pass helpers (D12) ────────────────────────────
+  /**
+   * The CRT mode that will actually run: the requested mode (`?crt=` beats the setting) when the present
+   * pass is available on this tier (hardware WebGL; never software `'balanced'`, `'retro'` or shader
+   * fallback) and the playfield is at least 3 screen px per logical px; otherwise `'off'`.
+   */
+  private resolveCrtPresent(devW: number, devH: number): CrtMode {
+    const req = this.urlCrtOverride ?? this.settings.crtMode ?? 'off';
+    if (req === 'off' || this.crtShaderFailed) return 'off';
+    const eff = this.effectiveGraphicsQuality();
+    const tierOk = eff === 'high' || (eff === 'balanced' && !this.isSoftwareWebGL);
+    if (!tierOk || this.shaderFallback || this.sceneRT === null || this.sharpBilinearFilter === null) return 'off';
+    if (!crtScaleEligible(crtLogicalScale(devW, devH))) return 'off';
+    return req;
+  }
+
+  /** Swap the present sprite between the plain sharp-bilinear filter and the CRT filter (zero cost when off). */
+  private bindPresentFilter(crtMode: CrtMode, outDevW: number, outDevH: number): void {
+    if (crtMode !== 'off' && this.crtPresentFilter === null) {
+      const gl = (this.app?.renderer as unknown as { gl?: WebGLRenderingContext | WebGL2RenderingContext } | undefined)?.gl;
+      if (isWebGL2Context(gl) && probeGlProgram(gl, SHARP_BILINEAR_VERT, CRT_PRESENT_FRAG)) {
+        this.crtPresentFilter = new CrtPresentFilter();
+        this.crtPresentFilter.setSourceTexture(this.sceneRT);
+      } else {
+        this.crtShaderFailed = true;
+      }
+    }
+    const crt = crtMode !== 'off' ? this.crtPresentFilter : null;
+    if (crt) {
+      crt.configure(RENDER_W, RENDER_H, outDevW, outDevH, crtPresentParams(crtMode, outDevH));
+      if (!this.crtActive) this.presentSprite.filters = [crt];
+      this.crtActive = true;
+    } else {
+      if (this.crtActive && this.sharpBilinearFilter) this.presentSprite.filters = [this.sharpBilinearFilter];
+      this.crtActive = false;
+    }
+  }
+  // end c1
+
   /**
    * Unified canvas presentation + 2-stage sharp-bilinear present pass activation:
    * - Exact integer multiple of the `540×720` backbuffer (`540×720`, `1080×1440`), `'integer'` mode, or
@@ -2583,6 +2647,9 @@ export class PixiRenderer {
   private applyCanvasPresentation(canvas: HTMLCanvasElement, devW: number, devH: number, dpr: number): void {
     const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
     const mode = this.settings.displayScaleMode ?? 'auto';
+    // c1: a CRT mode needs the present pass, so it overrides the integer snap paths below.
+    const crtMode = this.resolveCrtPresent(devW, devH);
+    // end c1
     const kw = Math.round(devW / RENDER_W);
     const kh = Math.round(devH / RENDER_H);
     const isExactInteger =
@@ -2609,7 +2676,9 @@ export class PixiRenderer {
       allowPresentForTier && !this.shaderFallback && this.sceneRT !== null && this.sharpBilinearFilter !== null;
 
     const snapK =
-      mode === 'integer' && devW >= RENDER_W && devH >= RENDER_H
+      crtMode !== 'off' // c1
+        ? 0
+        : mode === 'integer' && devW >= RENDER_W && devH >= RENDER_H
         ? Math.max(1, Math.floor(Math.min(devW / RENDER_W, devH / RENDER_H)))
         : isExactInteger
           ? kw
@@ -2648,14 +2717,17 @@ export class PixiRenderer {
 
     const outDevW = Math.max(1, Math.round(devW));
     const outDevH = Math.max(1, Math.round(devH));
-    const wantPresentPass = presentAvailable && mode !== 'integer' && !isExactInteger && outDevW > 0 && outDevH > 0;
+    const wantPresentPass =
+      presentAvailable && (crtMode !== 'off' || (mode !== 'integer' && !isExactInteger)) && outDevW > 0 && outDevH > 0; // c1
 
     if (wantPresentPass) {
       this.presentPassActive = true;
       this.resizeBackbufferIfNeeded(outDevW, outDevH);
       TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, RENDER_H, 1);
       this.sharpBilinearFilter?.setSizes(RENDER_W, RENDER_H, outDevW, outDevH);
+      this.bindPresentFilter(crtMode, outDevW, outDevH); // c1
     } else {
+      this.bindPresentFilter('off', 0, 0); // c1
       this.presentPassActive = false;
       this.resizeBackbufferIfNeeded(RENDER_W, RENDER_H);
       TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, RENDER_H, 1);
@@ -2674,6 +2746,7 @@ export class PixiRenderer {
     if (next.graphicsQuality !== undefined && next.graphicsQuality !== this.settings.graphicsQuality) {
       this.urlGraphicsOverride = null;
     }
+    if (next.crtMode !== undefined && next.crtMode !== this.settings.crtMode) this.urlCrtOverride = null; // c1
     this.settings = { ...next };
     this.vfx.setSettings({ screenShake: next.screenShake, reducedFlash: next.reducedFlash });
     this.applyAccessibility();
@@ -2812,6 +2885,7 @@ export class PixiRenderer {
       shaderFallback: this.shaderFallback,
       activeLights: this.activeLightsCount,
       presentPassActive: this.presentPassActive,
+      crtActive: this.crtActive, // c1
       fps,
       atlasVramBytes: vram.atlasVramBytes,
       totalVramBytes: vram.totalVramBytes,
@@ -6635,6 +6709,12 @@ export class PixiRenderer {
     this.l3LightFilter = null;
     this.sharpBilinearFilter?.destroy();
     this.sharpBilinearFilter = null;
+    // c1
+    this.crtPresentFilter?.setSourceTexture(null);
+    this.crtPresentFilter?.destroy();
+    this.crtPresentFilter = null;
+    this.crtActive = false;
+    // end c1
     this.sceneRT?.destroy(true);
     this.sceneRT = null;
     this.presentStage.destroy({ children: true });

@@ -347,6 +347,7 @@ function toRenderA11y(settings: UserSettingsSave): RenderAccessibilitySettings {
     audioAlertBanners: settings.audioAlertBanners,
     graphicsQuality: settings.graphicsQuality,
     displayScaleMode: settings.displayScaleMode,
+    crtMode: settings.crtMode ?? 'off', // c1
   };
 }
 

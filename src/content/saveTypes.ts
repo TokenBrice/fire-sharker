@@ -10,8 +10,8 @@ import type { PracticeBuildSnapshot, V07CampaignMode } from './v07SimTypes';
 /* Settings                                                            */
 /* ------------------------------------------------------------------ */
 
-import type { DisplayScaleMode, GraphicsQuality } from './display';
-export type { DisplayScaleMode, GraphicsQuality } from './display';
+import type { CrtMode, DisplayScaleMode, GraphicsQuality } from './display';
+export type { CrtMode, DisplayScaleMode, GraphicsQuality } from './display';
 
 export type ScreenShakeMode = 'full' | 'reduced' | 'off';
 
@@ -34,6 +34,8 @@ export interface UserSettingsSave {
   readonly displayScaleMode: DisplayScaleMode;
   /** Presentation-policy revision the scale mode was saved under (absent on pre-v0.8 saves). */
   readonly displayScaleModeRev?: number;
+  /** c1 (v0.8 D12): CRT / scanline presentation; absent on older saves = `'off'`. */
+  readonly crtMode?: CrtMode;
   readonly keyBindings: Readonly<Record<string, readonly string[]>>;
 }
 

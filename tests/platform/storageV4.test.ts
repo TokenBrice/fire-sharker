@@ -109,6 +109,7 @@ const SETTINGS_KEYS = [
   'muted',
   'graphicsQuality',
   'displayScaleMode',
+  'crtMode', // c1
   'keyBindings',
 ] as const satisfies readonly (keyof UserSettingsSave)[];
 
@@ -438,7 +439,7 @@ describe('extractProfileV4FromLegacy — pure V1/V2/V3/V4 → ProfileSaveV4', ()
     expect(p.lastP1Weapon).toBe('wpn_flamer'); // p1Loadout.primaryWeaponId: 'wpn_rail'
     expect(p.lastP2Weapon).toBe('wpn_spread');
     expect(p.settings).toEqual(buildDecodedCustomSettings());
-    expect(Object.keys(p.settings)).toHaveLength(16);
+    expect(Object.keys(p.settings)).toHaveLength(17); // c1: + crtMode
     expect(p.coopModeEnabled).toBe(true);
     expect(p.clearedBossIds).toEqual(['boss_s1_colossus', 'boss_s2_dreadnought']);
     expect(p.reachedBossIds).toEqual(['boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s3_rail_fortress']);
@@ -721,6 +722,24 @@ describe('extractProfileV4FromLegacy — pure V1/V2/V3/V4 → ProfileSaveV4', ()
     expect(decode(custom)).toEqual(custom);
   });
 
+  // c1 (v0.8 D12): CRT / scanline presentation setting.
+  it('v0.8 c1: CRT mode defaults to off, migrates absent/corrupt values to off and round-trips a choice', () => {
+    const at = '2026-12-09T10:00:00.000Z';
+    const decode = (settings: unknown) =>
+      extractProfileV4FromLegacy({ ...createDefaultProfileV4(at), settings }, at).profile.settings;
+    expect(createDefaultSettingsV4().crtMode).toBe('off');
+    expect(decode({}).crtMode).toBe('off'); // absent on every pre-c1 save
+    expect(decode(buildCustomSettings()).crtMode).toBe('off'); // full v0.7 settings record
+    expect(decode({ crtMode: 'scanlines' }).crtMode).toBe('scanlines');
+    expect(decode({ crtMode: 'crt' }).crtMode).toBe('crt');
+    const bad = extractProfileV4FromLegacy({ ...createDefaultProfileV4(at), settings: { crtMode: 'trinitron' } }, at);
+    expect(bad.profile.settings.crtMode).toBe('off');
+    expect(bad.warnings).toContain('field_defaulted: settings.crtMode is not a valid value');
+    const chosen = { ...buildDecodedCustomSettings(), crtMode: 'crt' as const };
+    expect(decode(chosen)).toEqual(chosen);
+  });
+  // end c1
+
   it('JSON export / import round-trips a V4 profile and accepts legacy exports', () => {
     const profile = recordPracticeBuildSnapshot(
       { ...createDefaultProfileV4('2026-06-01T00:00:00.000Z'), lastP1Weapon: 'wpn_seeker' },
@@ -783,7 +802,7 @@ describe('IndexedDBStorageV4 — non-destructive DB v1/v2/v3 → v4 upgrades', (
     expect(profile!.lastP1Weapon).toBe('wpn_flamer');
     expect(profile!.lastP2Weapon).toBe('wpn_spread');
     expect(profile!.settings).toEqual(buildDecodedCustomSettings());
-    expect(Object.keys(profile!.settings)).toHaveLength(16);
+    expect(Object.keys(profile!.settings)).toHaveLength(17); // c1: + crtMode
     expect(profile!.clearedBossIds).toEqual(['boss_s1_colossus', 'boss_s2_dreadnought']);
     expect(profile!.reachedBossIds).toEqual(['boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s3_rail_fortress']);
     expect(profile!.bestSectorTicks).toEqual({ sec_1_emerald_foothills: 9_500 });

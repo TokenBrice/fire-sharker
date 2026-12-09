@@ -304,7 +304,7 @@ describe('v07 legacy fixtures — deterministic, JSON-clean, schema-authentic', 
     const custom = buildCustomSettings();
     const keys = Object.keys(custom).sort();
     // v0.8 merge: the defaults also carry the two v0.8 fields the legacy saves predate.
-    expect(Object.keys(defaults).sort()).toEqual([...SETTINGS_KEYS, 'playerFireOpacity', 'displayScaleModeRev'].sort());
+    expect(Object.keys(defaults).sort()).toEqual([...SETTINGS_KEYS, 'playerFireOpacity', 'displayScaleModeRev', 'crtMode' /* c1 */].sort());
     expect(keys).toEqual([...SETTINGS_KEYS].sort());
     expect(keys).toHaveLength(14);
     for (const key of keys) {
