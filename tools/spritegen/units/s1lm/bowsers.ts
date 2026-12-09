@@ -9,7 +9,7 @@ function bowser(cx: number): Mesh {
   m.push(...box(cx - 4.5, -14, cx + 4.5, 15, 0, 1.6, M('dark_metal', 0))); // chassis + wheels
   m.push(...lathe([[-13, 3.2], [-12, 4], [6, 4], [7, 3.2]], 10, { ...M('steel', 0), cx, cz: 4.6, rz: 0.9 }));
   m.push(...box(cx - 0.8, -11, cx + 0.8, 5, 8.2, 8.8, M('dark_metal', 1))); // walkway
-  m.push(...box(cx - 4.5, 8, cx + 4.5, 15, 1.6, 6.5, { ...M('citadel_brick', 1), topScale: [0.9, 0.84] })); // cab
+  m.push(...box(cx - 4.5, 8, cx + 4.5, 15, 1.6, 6.5, { ...M('citadel_brick', 0), topScale: [0.9, 0.84] })); // cab (a5: muted 1 step)
   m.push(...box(cx - 3.5, 13.2, cx + 3.5, 14.5, 4.2, 6, M('glass', 1)));
   return m;
 }

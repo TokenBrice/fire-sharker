@@ -15,13 +15,13 @@ const json = <T>(p: string): T => JSON.parse(read(p).toString('utf8')) as T;
 
 /** Update deliberately when the art changes (`node tools/artgen/stages/classic_s6.mjs build`). */
 const PINNED: Record<string, string> = {
-  'assets/palettes/classic_s6.json': '5c7b4c5121b0dbf6918688bdab8811e924909ceebf0fa5ec675537bd5dbae9bf' /* w6: + walls, well ramps */,
-  'assets/tiles/classic_s6/kit.png': '1ea35b50b0e300f1f9dffb28c2bfadd4466ceea0cec59bcf2ffe83b431ba4a0f',
+  'assets/palettes/classic_s6.json': 'c2a7f045f22657b3511abdb2d9a67dbc2ed314dbff9a081cbb7730853b295325' /* a5: sand capped <= 0.88, wall L1 <= 0.90 */,
+  'assets/tiles/classic_s6/kit.png': 'afc5f8e3de1551a5ee66a95dffe2c51d6107436b661bd23ec9cb64e7b65ba96b',
   'assets/tiles/classic_s6/kit.json': 'c67adbeef1ce501a179c7e825acff3ef93127805e867e82345fe30ffbc05e75a',
-  'assets/tiles/classic_s6/dunes.png': '5078273a2654496cf51457e04555418126b941807e4e639313b569e95c81b8a4',
-  'assets/tiles/classic_s6/dunes.json': '97b3880460388bdf4d0e64b9cdf9473ba35279008bb2553ae08900c3fd14c06a',
-  'assets/sprites/classic_s6-landmarks/landmarks.png': 'c049d7a8b6f70fd009f1b1da12899ed56d0ae287ed5beca10391a6bd2a945577',
-  'assets/sprites/classic_s6-landmarks/manifest.json': '40feb557e95a5c89f4eec53d53f2cd88f9359ef66e6fc29a2c2d2dfc20b8e9b1' /* w6: bunker_ruin retired */,
+  'assets/tiles/classic_s6/dunes.png': 'ffb4017cb3b39e5b80aeec7093e0e164fdfb2daa8d2373b5481cf2890ecca7b8',
+  'assets/tiles/classic_s6/dunes.json': 'cf6314a4638367c80e74bc8020f0391519e63aed7b88947c196e7171aef03381',
+  'assets/sprites/classic_s6-landmarks/landmarks.png': 'd11dd1e910974a28cf607faa198cb97903c52856944bbe5ef5cd874921fe62d3',
+  'assets/sprites/classic_s6-landmarks/manifest.json': '8679079fe8f7f55a466a5f2dc1e9bb551b9ef688eb31513a9a98c0886935607a',
 };
 
 interface Palette {

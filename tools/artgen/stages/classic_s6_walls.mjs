@@ -99,9 +99,12 @@ export function paintWalls(c, W, H, foot0, o) {
     if (s && e && !F0(x + 1, y + 1)) corners.push([x + PRO - TS + 1, y + PRO - TS + 1]);
   }
   corners.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const turretPads = o.turretPads ?? [];
+  const nearTurretPad = (x, y, r) => turretPads.some((p) => Math.abs(p.x - x) <= r && Math.abs(p.y - y) <= r);
   for (const [x0, y0] of corners) {
     const cx = x0 + TS / 2, cy = y0 + TS / 2;
     if (towers.some((t) => Math.hypot(t.cx - cx, t.cy - cy) < 52)) continue;
+    if (nearTurretPad(cx, cy, 22)) continue; // a5 (#20): keep protruding corner towers clear of wall-mounted turrets
     // a tower needs wall under most of its body (no towers on 1-block nubs of a staircase)
     let under = 0;
     for (let y = y0; y < y0 + TS; y++) for (let x = x0; x < x0 + TS; x++) under += F0(x, y);
@@ -133,7 +136,7 @@ export function paintWalls(c, W, H, foot0, o) {
         if (!F0(ex, ey) || !outside(ex + dx, ey + dy)) ok = false;
         for (let q = 1; q <= BD + 3 && ok; q++) if (F0(ex + dx * q, ey + dy * q)) ok = false;
       }
-      if (!ok || nearTower(x, y, 8)) continue;
+      if (!ok || nearTower(x, y, 8) || nearTurretPad(x + 4, y, 18)) continue;
       // gatehouse: a wider block on long south faces of thick ramparts, roughly every other candidate
       if (dy === 1 && depth[y * W + x] <= 1 && hash(x >> 5, y >> 4, 67) < 0.22 && !gates.some((g) => Math.hypot(g.cx - x, g.cy - y) < 90)) {
         let run = 0;
@@ -284,6 +287,21 @@ export function paintWalls(c, W, H, foot0, o) {
     let sh = false;
     for (let t = 1; t <= 4 && !sh; t++) if (H_(x - t, y - t) === 2) sh = true;
     if (sh || H_(x - 1, y) === 2 || H_(x, y - 1) === 2) out[p] = o.wallShade(out[p]);
+  }
+  // a5 (#20): recessed dark-stone gun-emplacement pads under wall-mounted turrets so corner turrets read cleanly
+  for (const tp of turretPads) {
+    const cx = Math.round(tp.x), cy = Math.round(tp.y), R = 10;
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const x = cx + dx, y = cy + dy;
+      if (!inb(x, y)) continue;
+      if (Math.abs(dx) + Math.abs(dy) > R + 5) continue; // bevelled octagonal bastion plinth
+      const p = y * W + x;
+      const edge = Math.abs(dx) === R || Math.abs(dy) === R || Math.abs(dx) + Math.abs(dy) === R + 5;
+      const inner = Math.abs(dx) <= R - 3 && Math.abs(dy) <= R - 3 && Math.abs(dx) + Math.abs(dy) <= R + 1;
+      if (edge) out[p] = dx + dy < 0 ? T.L1 : o.K;
+      else if (inner) out[p] = dx < -(R - 5) || dy < -(R - 5) ? T.WK : T.F1; // dark recessed barbette pit
+      else out[p] = dx + dy < 0 ? T.L0 : T.F3; // raised parapet collar
+    }
   }
   c.set(out);
   return { towers: towers.length, gates: gates.length, shadowPx, driftPx, courtPx };

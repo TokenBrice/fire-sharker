@@ -15,11 +15,11 @@ const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 /** Update deliberately when the art changes (`node tools/artgen/stages/classic_s1.mjs palette|kit`,
  *  landmarks: `node tools/artgen/stages/classic_s1_landmarks_f3.ts`, f3). */
 const PINNED = {
-  palette: 'db4d3ad9c47d8e6e42949fbd47cf58eb2ce9c7d2bbfa6fcb4f3743cacbe9bb29',
+  palette: '6adb10cb8838424b19ec44b7812f05cb89ae676d8db45a35a54690904bfb0f4e',
   kitJson: 'e7f35bd3cd739af252cb8e2552204fd3af664985d1041c8ddf3292dbd58f5138',
-  kitPng: '93d01b569f1aae2c5748a1c1da1c1a2bdb9ec800ad9ee6c06cb7113a788c6174',
-  lmManifest: '4614c163e4312afbfa428826a86b09bf1983af961b57390229176f6797341824',
-  lmPng: '8c91fd38ff08f65ad53dcc197c989001002493171e225eef8e36d902d90b73bd',
+  kitPng: '89759cb1b9a9cfa159d8e93b2ea79690948e266ad82b075ec0726e87f5ca904e',
+  lmManifest: '0bc57c8c6f40d3bf57d5ea4e4f1a4ffd9118d410ae23c8ffac16443e21bfabd6',
+  lmPng: '1a3f588cfe6013e0177ae6a0817a26f0ee0dd40c4651316b4b6ff129ec0a8811',
 };
 
 interface Palette { stage: string; order: string[]; shared: { black: string }; [k: string]: unknown }
@@ -196,7 +196,7 @@ describe('classic_s1 landmark pack', () => {
         const [r, g, b, al] = [lmImg.data[i]!, lmImg.data[i + 1]!, lmImg.data[i + 2]!, lmImg.data[i + 3]!];
         if (al === 0) continue;
         if (al < 255) {
-          expect(al, s.id).toBe(175);
+          expect(al, s.id).toBe(150); // a5 (#18): unified landmark shadow alpha
           expect(hex(r, g, b)).toBe('#0b0d1a');
           shadow++; sx += x; sy += y;
           continue;
