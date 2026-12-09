@@ -165,14 +165,21 @@ export function paintWalls(c, W, H, foot0, o) {
     if (h[p]) continue;
     if (court[p]) { out[p] = courtFloor(x, y, Fl); courtPx++; }
     // hard cast shadow, 45 degrees to the lower-right: ramparts st.shadow px, towers st.towerShadow px
-    let sh = false;
-    for (let t = 1; t <= st.towerShadow && !sh; t++) {
+    let shDist = 0;
+    for (let t = 1; t <= st.towerShadow && !shDist; t++) {
       const hh = H_(x - t, y - t);
-      if (hh === 2 || (hh === 1 && t <= st.shadow)) sh = true;
+      if (hh === 2 || (hh === 1 && t <= st.shadow)) shDist = t;
     }
     // the straight edge under a south / east face: fill the 1 px notch the diagonal sweep leaves
-    if (!sh && (H_(x - 1, y) || H_(x, y - 1))) sh = true;
-    if (sh && (court[p] || o.isFree(x, y))) { out[p] = court[p] ? Fl.shade(out[p]) : o.shade(out[p]); shadowPx++; continue; }
+    if (!shDist && (H_(x - 1, y) || H_(x, y - 1))) shDist = 1;
+    if (shDist && (court[p] || o.isFree(x, y))) {
+      const deep = shDist <= 5;
+      out[p] = court[p]
+        ? (deep && Fl.deepShade ? Fl.deepShade(out[p]) : Fl.shade(out[p]))
+        : (deep && o.deepShade ? o.deepShade(out[p]) : o.shade(out[p]));
+      shadowPx++;
+      continue;
+    }
     // windward drift: sand piled against a wall foot that lies to the east or south (wind from the north-west)
     if (!court[p] && o.isFree(x, y)) {
       const dS = (() => { for (let k = 1; k <= 6; k++) if (H_(x, y + k)) return k; return 0; })();

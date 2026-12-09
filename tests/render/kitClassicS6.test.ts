@@ -13,14 +13,14 @@ const read = (p: string): Buffer => readFileSync(resolve(ROOT, p));
 const sha = (p: string): string => createHash('sha256').update(read(p)).digest('hex');
 const json = <T>(p: string): T => JSON.parse(read(p).toString('utf8')) as T;
 
-/** Update deliberately when the art changes (`node tools/artgen/stages/classic_s6.mjs build`). */
+/** Update deliberately when the art changes (`node tools/artgen/stages/classic_s6_p2_kit.mjs`, dunes, landmarks). */
 const PINNED: Record<string, string> = {
-  'assets/palettes/classic_s6.json': 'c2a7f045f22657b3511abdb2d9a67dbc2ed314dbff9a081cbb7730853b295325' /* a5: sand capped <= 0.88, wall L1 <= 0.90 */,
-  'assets/tiles/classic_s6/kit.png': 'afc5f8e3de1551a5ee66a95dffe2c51d6107436b661bd23ec9cb64e7b65ba96b',
+  'assets/palettes/classic_s6.json': 'd3a2ddc97413e656f885bd376e149cb5154ea3a25a06b14188b578d293efc798' /* p2: deeper shadows/reg/shale, sand <= 0.88 */,
+  'assets/tiles/classic_s6/kit.png': '6abbb852df990aa97988dd10612de8a0e430239cfff0442aaf93f662f44ebca1',
   'assets/tiles/classic_s6/kit.json': 'c67adbeef1ce501a179c7e825acff3ef93127805e867e82345fe30ffbc05e75a',
-  'assets/tiles/classic_s6/dunes.png': 'ffb4017cb3b39e5b80aeec7093e0e164fdfb2daa8d2373b5481cf2890ecca7b8',
-  'assets/tiles/classic_s6/dunes.json': 'cf6314a4638367c80e74bc8020f0391519e63aed7b88947c196e7171aef03381',
-  'assets/sprites/classic_s6-landmarks/landmarks.png': 'd11dd1e910974a28cf607faa198cb97903c52856944bbe5ef5cd874921fe62d3',
+  'assets/tiles/classic_s6/dunes.png': 'a7884f976f973a2adf8dac9ef244a3fb3c44f1d29b7acc802c84c17183f8a8c6',
+  'assets/tiles/classic_s6/dunes.json': '5cfcbd1662598c28dc509159f766a4abc1a9d9cd5def0fb5fa7894cc80a9c14d',
+  'assets/sprites/classic_s6-landmarks/landmarks.png': 'e84fadbef325572e02d9dc5aea2adbced37ff79374849d08506e5073b815f435',
   'assets/sprites/classic_s6-landmarks/manifest.json': '8679079fe8f7f55a466a5f2dc1e9bb551b9ef688eb31513a9a98c0886935607a',
 };
 

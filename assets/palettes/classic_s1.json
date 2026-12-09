@@ -1,6 +1,6 @@
 {
   "stage": "classic_s1",
-  "note": "v0.8 Classic Stage 1 \"Airbase Assault\" palette (task k1, tools/artgen/stages/classic_s1_palette.mjs). 3 terrain sub-palettes x <=15 colours + shared black, ramps dark to light. desert: sand (SD2,SD cast shadows, S0-S2 ripple ramp), dirt track D0-D2, cracked clay C0-C2. rock: terracotta outcrop/cliff R0-R4, scrub V0-V3, dry straw V4. hardstand: tarmac T0-T3, concrete K0-K2, paint white/yellow/red. Mid-tone V: sand 0.84, dirt 0.58, clay 0.61, rock 0.64, scrub 0.41, concrete 0.64, tarmac 0.38.",
+  "note": "v0.8 Classic Stage 1 \"Airbase Assault\" palette (k1 + p2 overhaul, tools/artgen/stages/classic_s1_palette.mjs). 3 terrain sub-palettes (15+15+14) + shared black = 45 colours (<=48), ramps dark to light. desert: sand (SD2,SD deep cast shadows, S0-S2), dirt D0-D2, rubble/clay C0-C2, dry gully/talus G0-G3. rock: stratified terracotta R0-R4, scrub V0-V4, dark basalt plateaus/spires B0-B4. hardstand: tarmac T0-T3, concrete K0-K2, markings PW/PY/PR, dark bastion/revetment A0-A3.",
   "order": [
     "desert",
     "rock",
@@ -10,40 +10,53 @@
     "black": "#0b0d1a"
   },
   "desert": [
-    "#22161b",
-    "#5a3b2c",
+    "#191016",
+    "#4d3226",
     "#bf8e52",
     "#d6a764",
     "#e8c282",
     "#6e4a2e",
     "#93653c",
     "#ad7e4c",
-    "#4a3428",
-    "#9c8466",
-    "#b49c7a"
+    "#3c2920",
+    "#8c6d50",
+    "#a88764",
+    "#261a19",
+    "#442e24",
+    "#664532",
+    "#7e5a40"
   ],
   "rock": [
-    "#1e1216",
-    "#562a20",
-    "#8c4a2e",
-    "#a3603a",
-    "#c4804e",
+    "#180f14",
+    "#4a241b",
+    "#783c24",
+    "#945432",
+    "#bf7a48",
     "#1c2614",
     "#34461c",
     "#53682a",
     "#7a8c3a",
-    "#b49a4a"
+    "#b49a4a",
+    "#16141e",
+    "#2b2430",
+    "#423640",
+    "#5e4e52",
+    "#806d6a"
   ],
   "hardstand": [
     "#24232a",
     "#45434a",
     "#5a5760",
     "#7d7870",
-    "#847c6e",
-    "#a39a88",
-    "#c4bca6",
+    "#80786a",
+    "#9e9584",
+    "#bfb7a2",
     "#ebe6d6",
     "#e0a82a",
-    "#a83a2a"
+    "#a83a2a",
+    "#1b1b24",
+    "#33323c",
+    "#4f4c52",
+    "#6b655d"
   ]
 }

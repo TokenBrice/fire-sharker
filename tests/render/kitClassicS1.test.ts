@@ -12,12 +12,12 @@ import { decodePng } from '../../tools/gfx/png.mjs';
 const ROOT = resolve(__dirname, '../..');
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
-/** Update deliberately when the art changes (`node tools/artgen/stages/classic_s1.mjs palette|kit`,
- *  landmarks: `node tools/artgen/stages/classic_s1_landmarks_f3.ts`, f3). */
+/** Update deliberately when the art changes (`node tools/artgen/stages/classic_s1_p2_kit.mjs`,
+ *  landmarks: `node tools/artgen/stages/classic_s1_landmarks_f3.ts`, p2). */
 const PINNED = {
-  palette: '6adb10cb8838424b19ec44b7812f05cb89ae676d8db45a35a54690904bfb0f4e',
-  kitJson: 'e7f35bd3cd739af252cb8e2552204fd3af664985d1041c8ddf3292dbd58f5138',
-  kitPng: '89759cb1b9a9cfa159d8e93b2ea79690948e266ad82b075ec0726e87f5ca904e',
+  palette: '4a3cfc980295fbb9c829f6a840c8dd6076e587cc00c7c4d27e26a25a07d882b4',
+  kitJson: 'a4a7bf1f0e393401fe3e7eeda99d47a2d1fbcf5817d62079b3ee5f9678029f58',
+  kitPng: 'b8191bd09bf0bf14ff34d6adeb0a48a96410a372239ce92fe34a40fbed83a1c4',
   lmManifest: '0bc57c8c6f40d3bf57d5ea4e4f1a4ffd9118d410ae23c8ffac16443e21bfabd6',
   lmPng: '1a3f588cfe6013e0177ae6a0817a26f0ee0dd40c4651316b4b6ff129ec0a8811',
 };
@@ -130,7 +130,7 @@ describe('classic_s1 terrain kit', () => {
   });
 
   it('has complete Wang corner sets (masks 0..15, corners matching the bits) for every material pair', () => {
-    const pairs = ['sand_rock', 'rock_highrock', 'sand_cracked_earth', 'sand_scrub', 'sand_dirt', 'sand_tarmac', 'sand_concrete', 'tarmac_concrete'];
+    const pairs = ['sand_rock', 'rock_highrock', 'sand_basalt', 'sand_cracked_earth', 'sand_gully', 'sand_scrub', 'sand_dirt', 'sand_tarmac', 'sand_concrete', 'tarmac_concrete'];
     for (const p of pairs) {
       const set = kit.tiles.filter((t) => t.kind === 'transition' && t.transitionPair === p);
       expect(set.map((t) => t.maskBits).sort((a, b) => a! - b!), p).toEqual([...Array(16).keys()]);
@@ -139,9 +139,9 @@ describe('classic_s1 terrain kit', () => {
         expect(t.corners).toEqual({ NW: m & 1 ? 'upper' : 'lower', NE: m & 2 ? 'upper' : 'lower', SW: m & 4 ? 'upper' : 'lower', SE: m & 8 ? 'upper' : 'lower' });
       }
     }
-    // organic transition sets come from PixelLab create-tileset runs
-    for (const p of ['sand_rock', 'sand_cracked_earth', 'sand_scrub', 'sand_dirt']) {
-      expect(kit.tiles.filter((t) => t.transitionPair === p).every((t) => t.rawSource.startsWith('k1_ts_'))).toBe(true);
+    // organic transition sets come from PixelLab create-tileset runs (k1 or p2)
+    for (const p of ['sand_rock', 'rock_highrock', 'sand_basalt', 'sand_cracked_earth', 'sand_gully', 'sand_scrub', 'sand_dirt']) {
+      expect(kit.tiles.filter((t) => t.transitionPair === p).every((t) => /^(k1_ts_|p2_s1_ts_)/.test(t.rawSource)), p).toBe(true);
     }
   });
 

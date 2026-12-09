@@ -62,13 +62,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s1.json',
     subPalettes: ['desert', 'rock', 'hardstand'],
     landmarkPack: 'assets/sprites/classic_s1-landmarks',
-    hashes: [ // a5: re-pinned
-      '2876c033c4134bcca2ef92ea3d900b68950a7ea523427a82f424db6f642d4746',
-      'e1cbea83a6fb0d0b17f17805a86d343f74371be1259f83344307908136e48e83',
-      '77057cbec68a471d55b95cbf591a15bebd89245fa62daecd20762915f049b0c4',
+    hashes: [ // p2: re-pinned
+      '6250f6cc62bb7421233d9ecbeb258088456bc24d120859b5ec659ddfbb758151',
+      '96290b9ca291287eb632c58a5966601832c3c832c00fd29e143794eff249bfda',
+      '77ccc058bacf97d7baf8bf916c8e9aecd48423ebd6be45877d3397ecf44ed667',
       '1a3f588cfe6013e0177ae6a0817a26f0ee0dd40c4651316b4b6ff129ec0a8811',
       '0bc57c8c6f40d3bf57d5ea4e4f1a4ffd9118d410ae23c8ffac16443e21bfabd6',
-    ], // end a5
+    ], // end p2
     landmarks: { min: 8, max: 14, types: 6 },
     blitRow2x: 3200, // canyon: rock mesas, a gun-port wall, sand
     // f3: no exemptions any more (hangar row renamed vault_sheds with muted brick bands; the transport's chocks recoloured)
@@ -96,13 +96,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s6.json',
     subPalettes: ['sand', 'ground', 'oasis', 'walls', 'well'],
     landmarkPack: 'assets/sprites/classic_s6-landmarks',
-    hashes: [ // a5: re-pinned
-      '0351a4f848ee196e84079038f97ca33d9b429f880b6df5e0fe018ce16049ae95',
-      'c4cfe7acf0ca5366fba7c1915f8805617135bac44c7ee630f7f2c7df2495ec5c',
-      '394bcb18ff98c78670ee9e4534e7d7b9686cfa4954442ee39e246803198db622',
-      'd11dd1e910974a28cf607faa198cb97903c52856944bbe5ef5cd874921fe62d3',
+    hashes: [ // p2: re-pinned
+      'eb556cb5202bdd86acc0ec8adb784a17d0d473721d726548eeb174f67221502e',
+      'b316f1f23cac42684a5de328f6bc0947de238ad3628143ed7a8a553536b5f073',
+      '723559a3c7932b66591f1de016511b1dced8dcb5d65069e0c1ac466239bfb5e6',
+      'e84fadbef325572e02d9dc5aea2adbced37ff79374849d08506e5073b815f435',
       '8679079fe8f7f55a466a5f2dc1e9bb551b9ef688eb31513a9a98c0886935607a',
-    ], // end a5
+    ], // end p2
     landmarks: { min: 11, max: 15, types: 6 },
     blitRow2x: 4300, // crosses the rampart maze (walls, court floor, cast shadows, sand)
   },
