@@ -1,0 +1,149 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/stages/core_s4_landmarks.mjs (PixelLab v2 + clean.mjs + landmarkShadow.mjs)",
+ "image": "landmarks.png",
+ "imageSha256": "636c8a9e3ac174a8be882a259fb7d1a2d38a31d364bdea541319ed5c0706a0b3",
+ "note": "Decorative Core Sector 4 (Scorched Dune Bastion) PixelLab set-pieces, top-left anchored, unified hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs4_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_cs4_ruined_columns",
+   "x": 2,
+   "y": 2,
+   "w": 41,
+   "h": 43,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "ruined_columns"
+   ],
+   "rawSource": "cs4_lm_ruined_columns/raw_7.png",
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_cs4_caravan_camp",
+   "x": 45,
+   "y": 2,
+   "w": 42,
+   "h": 42,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "caravan_camp"
+   ],
+   "rawSource": "cs4_lm_caravan_camp/raw_11.png",
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_cs4_oasis_well",
+   "x": 89,
+   "y": 2,
+   "w": 45,
+   "h": 42,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "oasis_well"
+   ],
+   "rawSource": "cs4_lm_oasis_well/raw_8.png",
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_cs4_watchtower",
+   "x": 136,
+   "y": 2,
+   "w": 41,
+   "h": 47,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "watchtower"
+   ],
+   "rawSource": "cs4_lm_watchtower/raw_21.png",
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_cs4_dune_wreck",
+   "x": 179,
+   "y": 2,
+   "w": 39,
+   "h": 37,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "dune_wreck"
+   ],
+   "rawSource": "cs4_lm_dune_wreck/raw_22.png",
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_cs4_supply_dump",
+   "x": 220,
+   "y": 2,
+   "w": 34,
+   "h": 34,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "supply_dump"
+   ],
+   "rawSource": "cs4_lm_supply_dump/raw_10.png",
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_cs4_oasis_palms",
+   "x": 2,
+   "y": 51,
+   "w": 41,
+   "h": 40,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s4",
+    "oasis_palms"
+   ],
+   "rawSource": "cs4_lm_oasis_palms/raw_1.png",
+   "colors": 8
+  }
+ ]
+}
