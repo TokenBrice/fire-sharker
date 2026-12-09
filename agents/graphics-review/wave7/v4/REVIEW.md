@@ -1,6 +1,14 @@
 # Wave 7 v4: independent review of the nine newest stages and the title (`6fc225f`)
 
-**Method.** Built `6fc225f`; captured on port 4620 with `?v8art=1`, seed 7, 1920×1080 (sets `captures/v4-*`, gitignored): C4, C5, C7, C10 and Core 1, 3, 4, 5, 6 at start/mid/late/boss (canvas + page) with the default Fire Shark; mid and boss with Spread, Beam, Seeker and Flame; Classic `at600/1500/2400/3300`; 20-frame mid filmstrips (step 4); a 24-frame hold-fire Core run from segment 0 (step 40, ~960 px, crossing the segment-0/1 seam); hold-fire mid for all 16 stages (metrics); title/flight deck at 1280×720, 1920×1080 and 2560×1440 (4 attract frames each). I read the builders' 1× strips (g4, g5, t7, t10, t1, t3, t4, t5, g6). Judged against `stage2/final`, Classic 3 and the 1990 frames. Coordinates are logical 270×360. The translucent player is the capture artefact. Same scale as v3 (1–5).
+**Method.** Built `6fc225f`. Captured on port 4620 with `?v8art=1`, seed 7, at 1080p (`captures/v4-*`, gitignored):
+- the nine stages at start/mid/late/boss, with the Fire Shark, plus Spread/Beam/Seeker/Flame at mid and boss;
+- Classic `at600..3300`;
+- 20-frame mid filmstrips;
+- a 24-frame hold-fire Core run across the segment-0/1 seam;
+- hold-fire mid for all 16 stages;
+- the title at 720p, 1080p and 1440p.
+
+I also read the builders' strips. Coordinates are logical 270×360. The scale is v3's (1–5).
 
 Crops: `crop-1-landmarks-vs-enemies.png`, `crop-2-shots-on-materials.png`, `crop-3-geometry-repetition.png`, `crop-4-title-crop.png`.
 
@@ -95,29 +103,20 @@ Regenerate: **moderate**, for cloud-top variety. The clouds are already the best
 
 ## 2. Technical defects
 
-- **Tile seams:** none seen at 1× in any capture.
-- **Core chunk seams:** a 24-frame hold-fire run across the segment-0/1 boundary on Core 1/3/4/5/6 shows no straight cut (scan for ≥70 px horizontal discontinuities: only designed roads and beams). The black bars in the t1/t5 strips are strip separators, not in game. Feature cut-off at those bars (Core 5 strip, y≈2449: ice patches end flat) would show only if two segments abut without a transition. I could not reach the seg-6/7 boss seam with the harness.
-- **Visible repetition:**
-  - C5 runway chevrons and orchards;
+- **Tile seams, shimmer, wrong layer:** none at 1×. In the hold-fire run, no column changed in more than half the aligned frames except under enemy streams.
+- **Core chunk seams:** none in game. A scan for straight cuts of 70 px or more across the seg-0/1 run found only designed roads and beams. The black bars in the t1/t5 strips are strip separators. The harness cannot reach the seg-6/7 boss seam.
+- **Repetition:**
+  - C5 chevrons and orchards;
   - the C7 pier comb;
-  - C10 bolt grid and turret rings;
-  - Core 4 canyon walls;
+  - C10 bolts and turret rings;
+  - Core 4 walls;
   - Core 6 deck modules;
   - Core 1 octagon hatches.
-- **Staircase edges:** C4 canyon, C7 highway, C10 diagonal ramparts, Core 5 ice. Same lesson as v3's S9.
-- **Shimmer:** none in the hold-fire run (no column changed in >50% of aligned frames except under enemy streams). The flamer-on mid filmstrips are dominated by shot change.
-- **Landmarks colliding with or resembling enemies:**
-  - C7 parked jets;
-  - C10 turret rings;
-  - Core 6 blimps and gear discs;
-  - the C4 pump-house face (`crop-1`).
-- **Shadows:**
-  - consistent lower-right on C4, C10, Core 1, Core 4 and C7 blocks;
-  - Core 6 deck: none;
-  - the C4 trench and canyon floor are black voids with no shadow logic.
-- **Rails and roads not followed:** C4 car and ore cart (`at2400`); C7 tanks on roofs; C5/C7 tanks on water (`at3300` `214..240,112..132`). These may be teleport carry-over, but the C4 rail units are not.
-- **Wrong layer:** none found.
-- **Title hero art:** a horizontal tone break in the sea between the coast and sea layers (art y≈230; `crop-4`). It is hidden by the crop today.
+- **Staircases:** C4 canyon, C7 highway, C10 diagonals, Core 5 ice.
+- **Enemy lookalikes:** C7 jets, C10 rings, Core 6 blimps and gear discs, C4 pump house (`crop-1`).
+- **Shadows:** lower-right everywhere except the Core 6 deck, which casts none, and the C4 voids, which follow no light.
+- **Rails and roads:** in C4 `at2400` the car and the ore cart sit off the track. C7 tanks sit on roofs. The C5 and C7 tanks on water (`at3300` `214..240,112..132`) are probably teleport carry-over.
+- **Hero art:** a sea tone break between the layers at art y≈230 (`crop-4`). The crop hides it today.
 
 ## 3. Readability (player shots, bullets, pickups)
 
@@ -135,7 +134,7 @@ Magenta enemy bullets read on all nine stages. The weakest are on C10 brick and 
 | Core 5 | Spread on snow; small grey jets on snow | mid `50..100,80..160` |
 | Core 6 | cream airships on cream clouds | seam run frames 5–6 |
 
-Spread (cyan) is the most robust shot overall. It fails only on Core 4's canal and on snow.
+Spread is the most robust shot. It fails only on Core 4's canal and on snow.
 
 ## 4. Cross-game metrics (`pnpm gfx:metrics`, hold-fire mid, all 16)
 
@@ -178,7 +177,7 @@ Layout is identical at 1280, 1920 and 2560 (integer `--px` 2/3/4). It scales cle
 - **The smoke plumes are black "tentacle" shapes** that read as a creature at 1× and 2× (1080 `750..1000,60..250`). Use rounder billows with lit tops.
 - **Attract:** parallax drift and flame flicker work, but nothing cycles: no demo, no high-score table, no sector preview. It does not yet feel like an arcade front.
 - **Plane cards:** the real sprites are now shown, which is a clear upgrade on the wireframes. The REACH tags overlap the role subtitles at all three resolutions ("DODGER", "SNIPER", "SKIRMISHER"), which goes beyond v3's preview overlap. A ~1,500×45 px empty bar sits above the bottom hints (1080 `70..1560,925..970`).
-- **Verdict:** the parts are finished-game quality; the composition is a settings screen with a banner. At 720p it reads most like a front end; at 1440p the empty bar and the thin banner are most obvious.
+- **Verdict:** finished-game parts in a settings-screen composition. The banner is thinnest and the bar emptiest at 1440p.
 
 ## 6. Ranking (overall = mean of my 6 categories; v3's 5-category mean for the seven I did not re-review)
 
@@ -199,25 +198,25 @@ Layout is identical at 1280, 1920 and 2560 (integer `--px` 2/3/4). It scales cle
 15. **Core 4 Scorched Dune 2.92**
 16. **Core 5 Frostbound 2.75**
 
-## 7. Top 20 (my scope)
+## 7. Top 20 (my scope; details in §1, §5)
 
-1. **Title:** show the full key art: a press-start attract at full height, or a banner ≥ 45% that drifts through the harbour; keep the hero plane in frame.
-2. **Core 5:** new identity (pack-ice floes on the coded dark weave, icebreaker lane). Chamfer the ice, use solid frost rims, and regenerate the ice set.
-3. **Core 4:** delete the salt crackle; asymmetric canyon walls; one dark mass per screen; base sand down a step (%V>0.6 ≤ 50%, V p95 ≤ 0.85).
-4. **Core 3:** dark-iron grates with ember slits (≤ 20% orange), off the player lane.
-5. **Landmark lookalikes:** C7 parked jets → hangars; C10 turret rings → merlons; Core 6 blimps tethered or removed; C4 pump-house face → plain roof.
-6. **C7:** big value masses (pale plaza or rail yard, dark river or park), a set piece every screen, macro/micro ≥ 1.0.
-7. **Staircases:** chamfer the C4 canyon, C7 highway, C10 diagonals and Core 5 ice at 45° and 22°.
-8. **Core 4 canal:** dark green-teal at V ≤ 0.4, or move it off x 118..152.
-9. **Core-family composition:** an E–W cross feature (river, ridge, bridge, viaduct) every ~1.5 screens on Core 1/3/4/5/6, and no mirrored halves.
-10. **C5:** irregular canopies; straw grass so the olive tanks read; break the runway with taxiways, parked aircraft and a hangar row.
-11. **C10:** drop 70% of the bolt grid; a set piece in the last 1,000 px.
-12. **Core 6:** outline the cream airships or cool the cloud tops; deck cast shadow; vary the deck modules.
-13. **C4:** dark mass on mid; trench floor and rims; keep the rail car and ore cart on track.
-14. **Core 1:** grass S −15%; rocks with lit tops and hard shadows so they stop reading as smoke.
-15. **Logo:** swept fin, and a dark scrim behind the letters.
-16. **Hero plane:** a 30–40° bank showing the planform.
-17. **Plane cards:** move the REACH tags off the role subtitles; fill or remove the empty bar.
-18. **C7:** cut the highway hatch 70%; tanks onto streets; vary the pier comb.
-19. **Core 1 boss arena:** asymmetric gantry, scorch, one dark pit.
-20. **Generation pass (PixelLab):** C4/Core 4 cliff Wang sets, C5 canopies, C10 rubble floor, Core 3 lava, Core 5 ice floes, in that order of payoff.
+1. Title: full key art (press-start attract at full height, or a banner ≥ 45% drifting through the harbour); hero plane in frame.
+2. Core 5: its own identity (pack-ice floes on the dark weave); chamfered ice, solid frost rims; regenerate the ice set.
+3. Core 4: delete the salt crackle; asymmetric walls; a dark mass per screen; sand down a step.
+4. Core 3: dark-iron grates with ember slits, off the player lane.
+5. Landmark lookalikes: C7 jets, C10 turret rings, Core 6 blimps, C4 pump-house face.
+6. C7: big value masses and a set piece per screen; macro/micro ≥ 1.0.
+7. Chamfer the staircases: C4 canyon, C7 highway, C10 diagonals, Core 5 ice.
+8. Core 4 canal: dark green-teal (V ≤ 0.4) or off x 118..152.
+9. Core family: an E–W cross feature every ~1.5 screens; no mirrored halves.
+10. C5: irregular canopies, straw grass, a broken-up runway.
+11. C10: 70% fewer bolts; a set piece in the last 1,000 px.
+12. Core 6: outline the airships or cool the cloud tops; deck shadow; varied modules.
+13. C4: mid dark mass, trench floor, rail units on track.
+14. Core 1: grass S −15%; rocks with lit tops and hard shadows.
+15. Logo: swept fin; scrim behind the letters.
+16. Hero plane: a 30–40° bank.
+17. Plane cards: REACH tags off the subtitles; fill or drop the empty bar.
+18. C7: 70% less highway hatch; tanks on streets; varied pier.
+19. Core 1 boss arena: asymmetry and one dark pit.
+20. PixelLab pass: C4/Core 4 cliffs, C5 canopies, C10 rubble, Core 3 lava, Core 5 floes.
