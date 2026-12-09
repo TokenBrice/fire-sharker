@@ -6,6 +6,7 @@
 // `Eliminated` pilots (zero dispatch). Geometry is pinned by `refitModel.REFIT_LAYOUT_PX` (2P ≤ 512 px).
 import { useMemo, useRef, type CSSProperties } from 'react';
 import type { CoopInputBannerState } from '@app/hudStore';
+import { SYSTEM_MODULES } from '@content/systemModules';
 import type { DraftAction, RefitOfferState } from '@content/v07SimTypes';
 import { StatBar } from '../viz/StatBar';
 import { cx } from '../kit';
@@ -31,6 +32,7 @@ import {
   type StepperStepView,
   type SwapBayView,
 } from './refitModel';
+import { REFIT_MODULE_ICONS, REFIT_OVERHAUL_ICONS } from './refitIcons';
 import '../styles/refitBay.css';
 
 export interface DraftPickerOverlayProps {
@@ -48,22 +50,6 @@ export interface DraftPickerOverlayProps {
 const DEFAULT_COOP_STATUS: Pick<CoopInputBannerState, 'p1Source' | 'p2Source'> = { p1Source: 'keyboard', p2Source: null };
 
 const BENCHED_LABEL = { SittingOut: 'SITTING OUT', Eliminated: 'ELIMINATED' } as const;
-
-// p6 (§5.5): static pixel-art icons for Refit Bay overhaul primitives & module categories
-const V8_OVERHAUL_ICON: Readonly<Record<string, string>> = {
-  FUSE: new URL('../../../assets/ui/refit-fuse.png', import.meta.url).href,
-  ANCHOR: new URL('../../../assets/ui/refit-anchor.png', import.meta.url).href,
-  ORBIT: new URL('../../../assets/ui/refit-orbit.png', import.meta.url).href,
-  TUNE: new URL('../../../assets/ui/refit-tune.png', import.meta.url).href,
-  CAPSTONE: new URL('../../../assets/ui/refit-capstone.png', import.meta.url).href,
-};
-const V8_MODULE_ICON: Readonly<Record<ModuleCardView['category'], string>> = {
-  aegis: new URL('../../../assets/ui/refit-cat-aegis.png', import.meta.url).href,
-  thrusters: new URL('../../../assets/ui/refit-cat-thrusters.png', import.meta.url).href,
-  ordnance: new URL('../../../assets/ui/refit-cat-ordnance.png', import.meta.url).href,
-  cap_graze: new URL('../../../assets/ui/refit-cat-cap_graze.png', import.meta.url).href,
-  utility: new URL('../../../assets/ui/refit-cat-utility.png', import.meta.url).href,
-};
 
 function layoutVars(view: RefitBayView): CSSProperties {
   const L = REFIT_LAYOUT_PX;
@@ -231,7 +217,7 @@ function cursorClass(slot: 'p1' | 'p2', cursor: PilotPaneCursor, i: number): str
 }
 
 function OverhaulCard({ card, coop }: { readonly card: OverhaulCardView; readonly coop: boolean }) {
-  const iconSrc = card.isCapstone ? V8_OVERHAUL_ICON.CAPSTONE : V8_OVERHAUL_ICON[card.primitiveLabel] ?? V8_OVERHAUL_ICON.TUNE;
+  const iconSrc = REFIT_OVERHAUL_ICONS[card.id];
   const titleEl = (
     <span className="fs-rb-card-title">
       {card.title}
@@ -254,7 +240,7 @@ function OverhaulCard({ card, coop }: { readonly card: OverhaulCardView; readonl
       {!coop && titleEl}
       <span className="fs-v8-rb-main">
         <span className={cx('fs-v8-rb-icon', card.isCapstone && 'is-capstone')} aria-hidden="true">
-          <img src={iconSrc} alt="" width={16} height={16} decoding="async" />
+          <img src={iconSrc} alt="" width={28} height={28} decoding="async" data-icon-id={card.id} />
         </span>
         <span className="fs-v8-rb-copy">
           {coop && titleEl}
@@ -306,7 +292,7 @@ function ModuleCard({ card, coop }: { readonly card: ModuleCardView; readonly co
       <span className={cx('fs-rb-card-body', coop && 'is-row')}>
         <span className="fs-v8-rb-main">
           <span className={cx('fs-v8-rb-icon', `cat-${card.category}`)} aria-hidden="true">
-            <img src={V8_MODULE_ICON[card.category]} alt="" width={16} height={16} decoding="async" />
+            <img src={REFIT_MODULE_ICONS[card.id]} alt="" width={28} height={28} decoding="async" data-icon-id={card.id} />
           </span>
           <span className="fs-v8-rb-copy">
             {coop && <span className="fs-rb-card-title">{card.title}</span>}
@@ -332,6 +318,9 @@ function SwapDrawer(p: {
   return (
     <div className="fs-rb-swap" data-testid={`refit-swap-${slot}`}>
       <div className="fs-rb-swap-in">
+        <span className="fs-v8-rb-swap-icon" aria-hidden="true">
+          <img src={REFIT_MODULE_ICONS[incoming.id]} alt="" width={28} height={28} decoding="async" data-icon-id={incoming.id} />
+        </span>
         <span className="fs-rb-swap-label">BAYS FULL · INSTALL</span>
         <span className={cx('fs-rb-badge', 'is-category', `cat-${incoming.category}`)}>{incoming.categoryBadge}</span>
         <span className="fs-rb-swap-name">{incoming.title}</span>
@@ -349,8 +338,25 @@ function SwapDrawer(p: {
             data-testid={`refit-bay-${slot}-${b.bay}`}
             onClick={() => cursor.activate(b.bay)}
           >
-            <span className="fs-rb-bay-num">BAY {b.bay + 1}</span>
-            <span className="fs-rb-badge is-category">{b.categoryBadge}</span>
+            <span className="fs-rb-bay-head">
+              {b.moduleId !== null && (
+                <img
+                  className="fs-v8-rb-bay-icon"
+                  src={REFIT_MODULE_ICONS[b.moduleId]}
+                  alt=""
+                  width={28}
+                  height={28}
+                  decoding="async"
+                  data-icon-id={b.moduleId}
+                />
+              )}
+              <span className="fs-rb-bay-meta">
+                <span className="fs-rb-bay-num">BAY {b.bay + 1}</span>
+                <span className={cx('fs-rb-badge', 'is-category', b.moduleId !== null && `cat-${SYSTEM_MODULES[b.moduleId].category}`)}>
+                  {b.categoryBadge}
+                </span>
+              </span>
+            </span>
             <span className="fs-rb-bay-name">{b.title}</span>
             {b.stats[0] !== undefined && (
               <span className={cx('fs-rb-bay-loss', b.stats[0].sign > 0 ? 'is-gain' : 'is-loss')}>

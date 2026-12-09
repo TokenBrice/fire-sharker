@@ -2580,7 +2580,7 @@ html.fs-v8ui body,
   .fs-v8ui .fs-v8-wing-cab.is-right .fs-v8-cab-plate.is-speaker { display: none; }
 }
 
-/* ── §5.5 Refit Bay: 2× pixel-art Overhaul / Module icons + rank delta bar (zero height-contract drift!) ── */
+/* ── §5.5 Refit Bay: 28×28 bespoke pixel-art Overhaul / Module icons (56px = exact 2× @720p, 3× @1080p, 4× @1440p) ── */
 .fs-v8ui .fs-v8-rb-main {
   display: flex;
   align-items: flex-start;
@@ -2591,23 +2591,23 @@ html.fs-v8ui body,
 }
 .fs-v8ui .fs-v8-rb-icon {
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: 56px;
+  height: 56px;
   display: grid;
   place-items: center;
-  background: #0d1018;
-  border: 2px solid var(--v8-gun-2);
-  box-shadow: inset 2px 2px 0 #000, 2px 2px 0 var(--v8-outline);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  filter: drop-shadow(2px 2px 0 var(--v8-outline));
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-v8-rb-icon.is-capstone {
-  border-color: #f2c42c;
-  background: #221808;
+  filter: drop-shadow(2px 2px 0 var(--v8-outline)) drop-shadow(0 0 2px rgb(242 196 44 / 0.45));
 }
 .fs-v8ui .fs-v8-rb-icon > img {
   display: block;
-  width: 32px;
-  height: 32px;
+  width: 56px;
+  height: 56px;
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-v8-rb-copy {
@@ -2632,10 +2632,13 @@ html.fs-v8ui body,
 .fs-v8ui .fs-v8-rb-delta .fs-statbar-value {
   font: 400 16px/1 var(--font-compact);
 }
-/* 2P cards are 96px tall: keep icon compact 36×36 and hide extra rank bar so 2-line summary never clips */
+/* 2P cards are 96px tall: tighten vertical pad 8px->6px so the crisp 56×56 (exact 2×/3×/4×) icon never clips */
+.fs-v8ui .fs-rb.is-coop .fs-rb-card {
+  padding: 6px 10px;
+}
 .fs-v8ui .fs-rb.is-coop .fs-v8-rb-icon {
-  width: 36px;
-  height: 36px;
+  width: 56px;
+  height: 56px;
 }
 .fs-v8ui .fs-rb.is-coop .fs-v8-rb-delta { display: none; }
 .fs-v8ui .fs-rb-card-body.is-row .fs-rb-card-sum { flex: 0 1 auto; }
@@ -2643,8 +2646,101 @@ html.fs-v8ui body,
   flex: 1 1 0;
   justify-content: space-between;
 }
+/* Bespoke 28×28 module icons in SWAP drawer (incoming header & 2×4 bay tiles; preserves 306px drawer contract) */
+.fs-v8ui .fs-v8-rb-swap-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(1px 1px 0 var(--v8-outline));
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-rb-swap-icon > img,
+.fs-v8ui .fs-v8-rb-bay-icon {
+  display: block;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-rb.is-coop .fs-rb-swap-in {
+  gap: 6px;
+  padding: 0 6px;
+}
+.fs-v8ui .fs-rb-bay {
+  gap: 2px;
+  padding: 4px 5px;
+}
+.fs-v8ui .fs-rb-bay-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  flex: none;
+}
+.fs-v8ui .fs-rb-bay-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.fs-v8ui .fs-rb-bay-meta .fs-rb-bay-num {
+  line-height: 11px;
+  white-space: nowrap;
+}
+.fs-v8ui .fs-rb-bay-meta .fs-rb-badge {
+  display: block;
+  height: 14px;
+  line-height: 14px;
+  padding: 0 3px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-/* ── §5.6 Debrief: balanced two-column layout (build summary fills left below stat grid, zero dead void) ── */
+/* ── §5.6 Debrief: balanced two-column layout + right-aligned 36×36 commendation stamps ── */
+.fs-v8ui .fs-debrief-head.has-stamps {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(6 * var(--px));
+}
+.fs-v8ui .fs-debrief-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--px));
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.fs-v8ui .fs-v8-debrief-stamps {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(3 * var(--px));
+}
+.fs-v8ui .fs-v8-debrief-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(36 * var(--px));
+  height: calc(36 * var(--px));
+  flex: none;
+  filter: drop-shadow(var(--px) var(--px) 0 var(--v8-outline));
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-debrief-stamp > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
 .fs-v8ui .fs-debrief-body {
   grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
   grid-template-areas: 'stats side' 'build side';
