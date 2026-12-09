@@ -42,6 +42,9 @@
     "core_s4-landmarks",
     "core_s5-landmarks",
     "classic_s7-landmarks",
-    "classic_s10-landmarks"
+    "classic_s10-landmarks",
+    "classic_s4-landmarks",
+    "classic_s5-landmarks",
+    "core_s6-landmarks"
   ]
 }
