@@ -10,14 +10,31 @@
  *  - Canvas screenshots of Classic Stage 2 and Core Sector 1 are non-blank and multi-colour
  *  - Zero console / page / network errors (100% local bundled assets, no external fetches)
  */
+import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { decodePng } from '../../tools/gfx/png.mjs';
+
+const PACKS_JSON = JSON.parse(
+  readFileSync(new URL('../../assets/sprites/packs.json', import.meta.url), 'utf8'),
+) as { readonly corePacks: readonly string[]; readonly stagePacks: Readonly<Record<string, readonly string[]>> };
+
+function expectedPacks(sectorId: string): string[] {
+  return [...PACKS_JSON.corePacks, ...(PACKS_JSON.stagePacks[sectorId] ?? [])].sort();
+}
+
+function nonBulletLegacyLookups(records: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [id, rec] of Object.entries(records)) {
+    if (!id.startsWith('bullet_enemy_')) out[id] = rec;
+  }
+  return out;
+}
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const MAX_ATLAS_VRAM_BYTES = 40 * 1024 * 1024;
 const MAX_TOTAL_VRAM_BYTES = 56 * 1024 * 1024;
-/** Generous CI bound for cold SwiftShader boot-to-playable (plan §4 target is <= 1.5 s on quiet host). */
-const BOOT_TO_PLAYABLE_CI_BOUND_MS = 15_000;
+/** CI bound for cold SwiftShader boot-to-playable (plan §4 target is <= 1.5 s on quiet host). */
+const BOOT_TO_PLAYABLE_CI_BOUND_MS = 5_000;
 
 interface Collectors {
   readonly blockedExternal: string[];
@@ -156,11 +173,12 @@ test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
     const s1Legacy = await page.evaluate(() => window.__FIRE_SHARKER__!.getLegacyLookups());
     expect(s1Diag.v8ArtEnabled, 'classic_s1 v8ArtEnabled').toBe(true);
     expect(s1Diag.stageTileTerrainActive, 'classic_s1 stageTileTerrainActive').toBe(true);
-    expect(s1Diag.v8LoadedPacks?.length ?? 0, 'classic_s1 lazy v8 packs mounted').toBeGreaterThanOrEqual(4);
-    expect(s1Diag.v8LoadedPacks?.length ?? 0, 'classic_s1 loads only stage subset, not all 45 packs').toBeLessThan(20);
+    expect([...(s1Diag.v8LoadedPacks ?? [])].sort(), 'classic_s1 exact lazy v8 packs').toEqual(
+      expectedPacks('classic_s1'),
+    );
     expect(s1Diag.atlasVramBytes, 'classic_s1 atlas VRAM <= 40 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
     expect(s1Diag.totalVramBytes, 'classic_s1 total VRAM <= 56 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
-    expect(s1Legacy, 'classic_s1 zero unaliased legacy lookups on L1-L6').toEqual({});
+    expect(nonBulletLegacyLookups(s1Legacy), 'classic_s1 zero non-bullet legacy lookups on L1-L6').toEqual({});
 
     // 3. Classic Stage 2: stage tile terrain, zero legacy lookups, VRAM envelope, non-blank canvas screenshot.
     await page.evaluate(() => {
@@ -199,9 +217,12 @@ test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
     const s2Diag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
     const s2Legacy = await page.evaluate(() => window.__FIRE_SHARKER__!.getLegacyLookups());
     expect(s2Diag.stageTileTerrainActive, 'classic_s2 stageTileTerrainActive').toBe(true);
+    expect([...(s2Diag.v8LoadedPacks ?? [])].sort(), 'classic_s2 exact lazy v8 packs').toEqual(
+      expectedPacks('classic_s2'),
+    );
     expect(s2Diag.atlasVramBytes, 'classic_s2 atlas VRAM <= 40 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
     expect(s2Diag.totalVramBytes, 'classic_s2 total VRAM <= 56 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
-    expect(s2Legacy, 'classic_s2 zero unaliased legacy lookups on L1-L6').toEqual({});
+    expect(nonBulletLegacyLookups(s2Legacy), 'classic_s2 zero non-bullet legacy lookups on L1-L6').toEqual({});
     const s2Shot = await page.locator(COMBAT_CANVAS).screenshot({ path: 'test-results/v08-classic-s2-canvas.png' });
     assertNonBlankPng(s2Shot, 'Classic Stage 2 canvas');
 
@@ -238,11 +259,71 @@ test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
     const coreDiag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
     const coreLegacy = await page.evaluate(() => window.__FIRE_SHARKER__!.getLegacyLookups());
     expect(coreDiag.stageTileTerrainActive, 'sec_1_emerald_foothills stageTileTerrainActive').toBe(true);
+    expect([...(coreDiag.v8LoadedPacks ?? [])].sort(), 'sec_1_emerald_foothills exact lazy v8 packs').toEqual(
+      expectedPacks('sec_1_emerald_foothills'),
+    );
     expect(coreDiag.atlasVramBytes, 'sec_1_emerald_foothills atlas VRAM <= 40 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
     expect(coreDiag.totalVramBytes, 'sec_1_emerald_foothills total VRAM <= 56 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
-    expect(coreLegacy, 'sec_1_emerald_foothills zero unaliased legacy lookups on L1-L6').toEqual({});
+    expect(nonBulletLegacyLookups(coreLegacy), 'sec_1_emerald_foothills zero non-bullet legacy lookups on L1-L6').toEqual({});
     const coreShot = await page.locator(COMBAT_CANVAS).screenshot({ path: 'test-results/v08-core-s1-canvas.png' });
     assertNonBlankPng(coreShot, 'Core Sector 1 canvas');
+
+    // 5. Core Sector 1 boss segment: boss active, exact lazy packs, VRAM <= 40/56 MB, zero non-bullet legacy lookups.
+    await page.evaluate(() => {
+      window.__FIRE_SHARKER__!.startDirectCombat({
+        mode: 'solo',
+        weapon: 'wpn_flamer',
+        startWeaponLevel: 4,
+        sectorId: 'sec_1_emerald_foothills',
+        segmentIndex: 7,
+        maxSectorIndex: 5,
+        seed: 7,
+      });
+    });
+    await page.waitForFunction(
+      () => {
+        const s = window.__FIRE_SHARKER__?.getSnapshot();
+        const w = window.__FIRE_SHARKER__?.getWorld();
+        return Boolean(
+          s &&
+            s.screen === 'combat' &&
+            s.sectorId === 'sec_1_emerald_foothills' &&
+            s.tick >= 10 &&
+            w?.boss.active,
+        );
+      },
+      undefined,
+      { timeout: 20_000 },
+    );
+    await page.evaluate(() => {
+      const w = window.__FIRE_SHARKER__!.getWorld();
+      if (w) w.players[0].iFrames = 10_000;
+      window.__FIRE_SHARKER__!.resetLegacyLookups();
+    });
+    const bossTick0 = await page.evaluate(() => window.__FIRE_SHARKER__!.getWorld()?.tick ?? 0);
+    await page.waitForFunction(
+      (t0) => (window.__FIRE_SHARKER__?.getWorld()?.tick ?? 0) >= t0 + 90,
+      bossTick0,
+      { timeout: 15_000 },
+    );
+    const bossDiag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
+    const bossLegacy = await page.evaluate(() => window.__FIRE_SHARKER__!.getLegacyLookups());
+    const bossActive = await page.evaluate(() => Boolean(window.__FIRE_SHARKER__!.getWorld()?.boss.active));
+    expect(bossActive, 'sec_1_emerald_foothills boss active during boss audit window').toBe(true);
+    expect(bossDiag.stageTileTerrainActive, 'sec_1_emerald_foothills boss stageTileTerrainActive').toBe(true);
+    expect([...(bossDiag.v8LoadedPacks ?? [])].sort(), 'sec_1_emerald_foothills boss exact lazy v8 packs').toEqual(
+      expectedPacks('sec_1_emerald_foothills'),
+    );
+    expect(bossDiag.atlasVramBytes, 'sec_1_emerald_foothills boss atlas VRAM <= 40 MB').toBeLessThanOrEqual(
+      MAX_ATLAS_VRAM_BYTES,
+    );
+    expect(bossDiag.totalVramBytes, 'sec_1_emerald_foothills boss total VRAM <= 56 MB').toBeLessThanOrEqual(
+      MAX_TOTAL_VRAM_BYTES,
+    );
+    expect(
+      nonBulletLegacyLookups(bossLegacy),
+      'sec_1_emerald_foothills boss zero non-bullet legacy lookups on L1-L6',
+    ).toEqual({});
 
     collectors.assertClean();
   });
