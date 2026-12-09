@@ -137,20 +137,55 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
     applied.push({ id, uniqueColors: st.uniqueColors, opaquePixels: st.opaquePixels });
   }
 
-  // Verify whole-pack machine colour cap (<= 32 colors across non-fx/hulk sprites)
-  const machineColors = new Set();
-  for (const e of manifest.sprites) {
-    if (e.tags?.some((t) => t === 'fx' || t === 'hulk')) continue;
-    for (let y = 0; y < e.h; y++) {
-      for (let x = 0; x < e.w; x++) {
-        const o = ((e.y + y) * sheet.width + (e.x + x)) * 4;
-        if (nextData[o + 3] < 128) continue;
-        machineColors.add(rgbToHex(nextData[o], nextData[o + 1], nextData[o + 2]));
+  // Verify machine colour cap (<= 32): per-craft on multi-craft trio packs (c7-boss, c9-boss),
+  // matching their ArtBible tests; whole-pack across non-fx/hulk/shadow sprites on all other packs.
+  const collectColors = (sprites) => {
+    const set = new Set();
+    for (const e of sprites) {
+      for (let y = 0; y < e.h; y++) {
+        for (let x = 0; x < e.w; x++) {
+          const o = ((e.y + y) * sheet.width + (e.x + x)) * 4;
+          if (nextData[o + 3] < 128) continue;
+          set.add(rgbToHex(nextData[o], nextData[o + 1], nextData[o + 2]));
+        }
       }
     }
-  }
-  if (machineColors.size > maxMachineColors) {
-    throw new Error(`${packName}: pack machine colour count ${machineColors.size} exceeds cap ${maxMachineColors}`);
+    return set;
+  };
+
+  let reportedMachineColors = 0;
+  if (packName === 'c7-boss') {
+    for (const ship of ['lead', 'wl', 'wr']) {
+      const group = manifest.sprites.filter((e) => e.tags?.includes('ship') && e.tags?.includes(ship));
+      const cols = collectColors(group);
+      if (cols.size > maxMachineColors) {
+        throw new Error(`${packName} (${ship}): craft colour count ${cols.size} exceeds cap ${maxMachineColors}`);
+      }
+      reportedMachineColors = Math.max(reportedMachineColors, cols.size);
+    }
+  } else if (packName === 'c9-boss') {
+    const craftGroups = [
+      ['v8b_c9_hull', 'v8b_c9_dmg'],
+      ['v8b_c9_escort_a', 'v8b_c9_edmg_a'],
+      ['v8b_c9_escort_g', 'v8b_c9_edmg_g'],
+    ];
+    for (const [hullId, dmgPrefix] of craftGroups) {
+      const group = manifest.sprites.filter((e) => e.id === hullId || e.id.startsWith(dmgPrefix));
+      const cols = collectColors(group);
+      if (cols.size > maxMachineColors) {
+        throw new Error(`${packName} (${hullId}): craft colour count ${cols.size} exceeds cap ${maxMachineColors}`);
+      }
+      reportedMachineColors = Math.max(reportedMachineColors, cols.size);
+    }
+  } else {
+    const machineSprites = manifest.sprites.filter(
+      (e) => !e.tags?.some((t) => t === 'fx' || t === 'hulk' || t === 'shadow'),
+    );
+    const machineColors = collectColors(machineSprites);
+    if (machineColors.size > maxMachineColors) {
+      throw new Error(`${packName}: pack machine colour count ${machineColors.size} exceeds cap ${maxMachineColors}`);
+    }
+    reportedMachineColors = machineColors.size;
   }
 
   const nextSheetBuf = encodePng({ width: sheet.width, height: sheet.height, data: nextData });
@@ -168,7 +203,7 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
       packName,
       sha256: nextSha,
       manifestSha256: sha256(Buffer.from(manifestRaw, 'utf8')),
-      machineColors: machineColors.size,
+      machineColors: reportedMachineColors,
       applied,
     };
   }
@@ -182,7 +217,7 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
     packName,
     sha256: nextSha,
     manifestSha256: sha256(Buffer.from(nextManifestText, 'utf8')),
-    machineColors: machineColors.size,
+    machineColors: reportedMachineColors,
     applied,
   };
 }
