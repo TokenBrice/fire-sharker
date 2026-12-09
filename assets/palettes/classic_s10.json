@@ -1,0 +1,69 @@
+{
+  "stage": "classic_s10",
+  "note": "v0.8 Classic Stage 10 'Citadel Stronghold' palette (task t10). 3 terrain sub-palettes + shared black = 43 terrain colours (<= 48), harmonized with the C10 Citadel Keep boss (citadel_brick, citadel_iron, brass_bronze, core_amber). Value structure: near-black oily green-black moats (sea) and charcoal inner courts (iron F0-F4) as the dark mass; riveted gunmetal armour (iron M0-M6) and scorched killing ground (masonry E0-E3) as the mid mass; sunlit terracotta-brick rampart tops & coping bevels (masonry B0-B6) as the bright warm mass; furnace grates (masonry G0-G3) as the glowing orange accent. Every terrain colour clears OKLab dE >= 12 from enemy-bullet magenta across raw, deuteranopia, protanopia, tritanopia and high-contrast.",
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sea": [
+    "#050a0a",
+    "#081312",
+    "#0d1e1b",
+    "#142b25",
+    "#1d3b32",
+    "#2e5949",
+    "#4e7f6b",
+    "#153129",
+    "#20463a",
+    "#2f604e",
+    "#446f5d",
+    "#5e8272"
+  ],
+  "masonry": [
+    "#200e0c",
+    "#3c1b15",
+    "#5c2a1e",
+    "#823e2a",
+    "#9a4c31",
+    "#d49c74",
+    "#e6b88a",
+    "#1f1613",
+    "#33251f",
+    "#4b382f",
+    "#685041",
+    "#4e140c",
+    "#882610",
+    "#b64212",
+    "#f8be56"
+  ],
+  "iron": [
+    "#0e111a",
+    "#161b26",
+    "#1f2634",
+    "#2a3345",
+    "#39445a",
+    "#121621",
+    "#212838",
+    "#364054",
+    "#525f76",
+    "#6f7984",
+    "#c2cbd2",
+    "#d6dee4",
+    "#563b18",
+    "#8c6224",
+    "#d2aa62"
+  ],
+  "structures": {
+    "banner": [
+      "#360b0f",
+      "#6c161b",
+      "#a62624",
+      "#d84c38"
+    ],
+    "smoke": [
+      "#232732",
+      "#404756",
+      "#656f82",
+      "#8f99ac"
+    ]
+  }
+}
