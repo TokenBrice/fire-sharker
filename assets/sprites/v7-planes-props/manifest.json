@@ -1,0 +1,588 @@
+{
+  "version": 1,
+  "generator": "pixelmask/v1",
+  "image": "sheet.png",
+  "sprites": [
+    {
+      "id": "v8s_plane_flame_p1_b0",
+      "x": 1,
+      "y": 1,
+      "w": 42,
+      "h": 38,
+      "anchorX": 21,
+      "anchorY": 19,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "p1",
+        "bank_b0"
+      ],
+      "replaces": "plane_flame_p1_b0"
+    },
+    {
+      "id": "v8s_plane_flame_p1_bm1",
+      "x": 44,
+      "y": 1,
+      "w": 42,
+      "h": 38,
+      "anchorX": 21,
+      "anchorY": 19,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "p1",
+        "bank_bm1"
+      ],
+      "replaces": "plane_flame_p1_bm1"
+    },
+    {
+      "id": "v8s_plane_flame_p1_bm2",
+      "x": 87,
+      "y": 1,
+      "w": 42,
+      "h": 38,
+      "anchorX": 21,
+      "anchorY": 19,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "p1",
+        "bank_bm2"
+      ],
+      "replaces": "plane_flame_p1_bm2"
+    },
+    {
+      "id": "v8s_plane_flame_p1_bp1",
+      "x": 130,
+      "y": 1,
+      "w": 42,
+      "h": 38,
+      "anchorX": 21,
+      "anchorY": 19,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "p1",
+        "bank_bp1"
+      ],
+      "replaces": "plane_flame_p1_bp1"
+    },
+    {
+      "id": "v8s_plane_flame_p1_bp2",
+      "x": 173,
+      "y": 1,
+      "w": 42,
+      "h": 38,
+      "anchorX": 21,
+      "anchorY": 19,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "p1",
+        "bank_bp2"
+      ],
+      "replaces": "plane_flame_p1_bp2"
+    },
+    {
+      "id": "v8s_plane_flame_p2_b0",
+      "x": 1,
+      "y": 40,
+      "w": 42,
+      "h": 38,
+      "anchorX": 21,
+      "anchorY": 19,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "p2",
+        "bank_b0"
+      ],
+      "replaces": "plane_flame_p2_b0"
+    },
+    {
+      "id": "v8s_plane_flame_p2_bm1",
+      "x": 44,
+      "y": 40,
+      "w": 42,
+      "h": 38,
+      "anchorX": 21,
+      "anchorY": 19,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "p2",
+        "bank_bm1"
+      ],
+      "replaces": "plane_flame_p2_bm1"
+    },
+    {
+      "id": "v8s_plane_flame_p2_bm2",
+      "x": 87,
+      "y": 40,
+      "w": 42,
+      "h": 38,
+      "anchorX": 21,
+      "anchorY": 19,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "p2",
+        "bank_bm2"
+      ],
+      "replaces": "plane_flame_p2_bm2"
+    },
+    {
+      "id": "v8s_plane_flame_p2_bp1",
+      "x": 130,
+      "y": 40,
+      "w": 42,
+      "h": 38,
+      "anchorX": 21,
+      "anchorY": 19,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "p2",
+        "bank_bp1"
+      ],
+      "replaces": "plane_flame_p2_bp1"
+    },
+    {
+      "id": "v8s_plane_flame_p2_bp2",
+      "x": 173,
+      "y": 40,
+      "w": 42,
+      "h": 38,
+      "anchorX": 21,
+      "anchorY": 19,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "p2",
+        "bank_bp2"
+      ],
+      "replaces": "plane_flame_p2_bp2"
+    },
+    {
+      "id": "v8s_plane_flame_prop_0",
+      "x": 71,
+      "y": 112,
+      "w": 14,
+      "h": 3,
+      "anchorX": 7,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "prop",
+        "frame_0"
+      ]
+    },
+    {
+      "id": "v8s_plane_flame_prop_1",
+      "x": 86,
+      "y": 112,
+      "w": 14,
+      "h": 3,
+      "anchorX": 7,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "prop",
+        "frame_1"
+      ]
+    },
+    {
+      "id": "v8s_plane_flame_prop_2",
+      "x": 101,
+      "y": 112,
+      "w": 14,
+      "h": 3,
+      "anchorX": 7,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "prop",
+        "frame_2"
+      ]
+    },
+    {
+      "id": "v8s_plane_flame_prop_3",
+      "x": 116,
+      "y": 112,
+      "w": 14,
+      "h": 3,
+      "anchorX": 7,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flame",
+        "prop",
+        "frame_3"
+      ]
+    },
+    {
+      "id": "v8s_plane_flamer_p1_b0",
+      "x": 216,
+      "y": 40,
+      "w": 34,
+      "h": 32,
+      "anchorX": 17,
+      "anchorY": 16,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "p1",
+        "bank_b0"
+      ],
+      "replaces": "plane_flamer_p1_b0"
+    },
+    {
+      "id": "v8s_plane_flamer_p1_bm1",
+      "x": 1,
+      "y": 79,
+      "w": 34,
+      "h": 32,
+      "anchorX": 17,
+      "anchorY": 16,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "p1",
+        "bank_bm1"
+      ],
+      "replaces": "plane_flamer_p1_bm1"
+    },
+    {
+      "id": "v8s_plane_flamer_p1_bm2",
+      "x": 36,
+      "y": 79,
+      "w": 34,
+      "h": 32,
+      "anchorX": 17,
+      "anchorY": 16,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "p1",
+        "bank_bm2"
+      ],
+      "replaces": "plane_flamer_p1_bm2"
+    },
+    {
+      "id": "v8s_plane_flamer_p1_bp1",
+      "x": 71,
+      "y": 79,
+      "w": 34,
+      "h": 32,
+      "anchorX": 17,
+      "anchorY": 16,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "p1",
+        "bank_bp1"
+      ],
+      "replaces": "plane_flamer_p1_bp1"
+    },
+    {
+      "id": "v8s_plane_flamer_p1_bp2",
+      "x": 106,
+      "y": 79,
+      "w": 34,
+      "h": 32,
+      "anchorX": 17,
+      "anchorY": 16,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "p1",
+        "bank_bp2"
+      ],
+      "replaces": "plane_flamer_p1_bp2"
+    },
+    {
+      "id": "v8s_plane_flamer_p2_b0",
+      "x": 141,
+      "y": 79,
+      "w": 34,
+      "h": 32,
+      "anchorX": 17,
+      "anchorY": 16,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "p2",
+        "bank_b0"
+      ],
+      "replaces": "plane_flamer_p2_b0"
+    },
+    {
+      "id": "v8s_plane_flamer_p2_bm1",
+      "x": 176,
+      "y": 79,
+      "w": 34,
+      "h": 32,
+      "anchorX": 17,
+      "anchorY": 16,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "p2",
+        "bank_bm1"
+      ],
+      "replaces": "plane_flamer_p2_bm1"
+    },
+    {
+      "id": "v8s_plane_flamer_p2_bm2",
+      "x": 211,
+      "y": 79,
+      "w": 34,
+      "h": 32,
+      "anchorX": 17,
+      "anchorY": 16,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "p2",
+        "bank_bm2"
+      ],
+      "replaces": "plane_flamer_p2_bm2"
+    },
+    {
+      "id": "v8s_plane_flamer_p2_bp1",
+      "x": 1,
+      "y": 112,
+      "w": 34,
+      "h": 32,
+      "anchorX": 17,
+      "anchorY": 16,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "p2",
+        "bank_bp1"
+      ],
+      "replaces": "plane_flamer_p2_bp1"
+    },
+    {
+      "id": "v8s_plane_flamer_p2_bp2",
+      "x": 36,
+      "y": 112,
+      "w": 34,
+      "h": 32,
+      "anchorX": 17,
+      "anchorY": 16,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": true,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "p2",
+        "bank_bp2"
+      ],
+      "replaces": "plane_flamer_p2_bp2"
+    },
+    {
+      "id": "v8s_plane_flamer_prop_0",
+      "x": 131,
+      "y": 112,
+      "w": 18,
+      "h": 3,
+      "anchorX": 9,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "prop",
+        "frame_0"
+      ]
+    },
+    {
+      "id": "v8s_plane_flamer_prop_1",
+      "x": 150,
+      "y": 112,
+      "w": 18,
+      "h": 3,
+      "anchorX": 9,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "prop",
+        "frame_1"
+      ]
+    },
+    {
+      "id": "v8s_plane_flamer_prop_2",
+      "x": 169,
+      "y": 112,
+      "w": 18,
+      "h": 3,
+      "anchorX": 9,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "prop",
+        "frame_2"
+      ]
+    },
+    {
+      "id": "v8s_plane_flamer_prop_3",
+      "x": 188,
+      "y": 112,
+      "w": 18,
+      "h": 3,
+      "anchorX": 9,
+      "anchorY": 1,
+      "layer": "L3_AirUnits",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "player",
+        "air",
+        "plane",
+        "flamer",
+        "prop",
+        "frame_3"
+      ]
+    }
+  ],
+  "imageSha256": "fb574f7115f40e14ed34ee674e369a418600991cfeb9cae9dde47171343ca245"
+}
