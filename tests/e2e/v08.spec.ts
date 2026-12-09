@@ -5,7 +5,7 @@
  *  - v0.8 UI skin (`fs-v8ui`), hero Flight Deck, CRT settings row, and automated attract-skip are active
  *  - v0.8 lazy sprite packs and stage tile terrain are active on both Classic (`classic_s1`, `classic_s2`)
  *    and Core (`sec_1_emerald_foothills`) with ZERO unaliased legacy sprite lookups on gameplay layers L1–L6
- *  - VRAM stays well inside the plan §4 envelope (`atlas <= 64 MB`, `total <= 128 MB`)
+ *  - VRAM stays inside the default lazy-pack sentinels (`atlas <= 40 MB`, `total <= 56 MB`, plan §4 hard cap 64/128 MB)
  *  - Boot-to-playable time is recorded and well within the CI bound
  *  - Canvas screenshots of Classic Stage 2 and Core Sector 1 are non-blank and multi-colour
  *  - Zero console / page / network errors (100% local bundled assets, no external fetches)
@@ -14,8 +14,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { decodePng } from '../../tools/gfx/png.mjs';
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
-const MAX_ATLAS_VRAM_BYTES = 64 * 1024 * 1024;
-const MAX_TOTAL_VRAM_BYTES = 128 * 1024 * 1024;
+const MAX_ATLAS_VRAM_BYTES = 40 * 1024 * 1024;
+const MAX_TOTAL_VRAM_BYTES = 56 * 1024 * 1024;
 /** Generous CI bound for cold SwiftShader boot-to-playable (plan §4 target is <= 1.5 s on quiet host). */
 const BOOT_TO_PLAYABLE_CI_BOUND_MS = 15_000;
 
@@ -89,7 +89,7 @@ function assertNonBlankPng(pngBytes: Buffer, label: string): void {
 }
 
 test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
-  test('v08-G1: default boot (no query string) runs v0.8 art, stage tile terrain, fs-v8ui, zero legacy lookups, VRAM <= 64/128 MB, non-blank Classic S2 & Core S1', async ({
+  test('v08-G1: default boot (no query string) runs v0.8 art, stage tile terrain, fs-v8ui, zero legacy lookups, VRAM <= 40/56 MB, non-blank Classic S2 & Core S1', async ({
     page,
   }, testInfo) => {
     const collectors = await attachStrictCollectors(page);
@@ -141,7 +141,7 @@ test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
       BOOT_TO_PLAYABLE_CI_BOUND_MS,
     );
 
-    // 2. Classic Stage 1 diagnostics: v8 art, lazy packs, stage tile field, VRAM <= 64/128 MB, zero legacy lookups.
+    // 2. Classic Stage 1 diagnostics: v8 art, lazy packs, stage tile field, VRAM <= 40/56 MB, zero legacy lookups.
     await page.evaluate(() => {
       window.__FIRE_SHARKER__!.setLegacyLookupTracking(true);
       window.__FIRE_SHARKER__!.resetLegacyLookups();
@@ -158,8 +158,8 @@ test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
     expect(s1Diag.stageTileTerrainActive, 'classic_s1 stageTileTerrainActive').toBe(true);
     expect(s1Diag.v8LoadedPacks?.length ?? 0, 'classic_s1 lazy v8 packs mounted').toBeGreaterThanOrEqual(4);
     expect(s1Diag.v8LoadedPacks?.length ?? 0, 'classic_s1 loads only stage subset, not all 45 packs').toBeLessThan(20);
-    expect(s1Diag.atlasVramBytes, 'classic_s1 atlas VRAM <= 64 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
-    expect(s1Diag.totalVramBytes, 'classic_s1 total VRAM <= 128 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
+    expect(s1Diag.atlasVramBytes, 'classic_s1 atlas VRAM <= 40 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
+    expect(s1Diag.totalVramBytes, 'classic_s1 total VRAM <= 56 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
     expect(s1Legacy, 'classic_s1 zero unaliased legacy lookups on L1-L6').toEqual({});
 
     // 3. Classic Stage 2: stage tile terrain, zero legacy lookups, VRAM envelope, non-blank canvas screenshot.
@@ -199,8 +199,8 @@ test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
     const s2Diag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
     const s2Legacy = await page.evaluate(() => window.__FIRE_SHARKER__!.getLegacyLookups());
     expect(s2Diag.stageTileTerrainActive, 'classic_s2 stageTileTerrainActive').toBe(true);
-    expect(s2Diag.atlasVramBytes, 'classic_s2 atlas VRAM <= 64 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
-    expect(s2Diag.totalVramBytes, 'classic_s2 total VRAM <= 128 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
+    expect(s2Diag.atlasVramBytes, 'classic_s2 atlas VRAM <= 40 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
+    expect(s2Diag.totalVramBytes, 'classic_s2 total VRAM <= 56 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
     expect(s2Legacy, 'classic_s2 zero unaliased legacy lookups on L1-L6').toEqual({});
     const s2Shot = await page.locator(COMBAT_CANVAS).screenshot({ path: 'test-results/v08-classic-s2-canvas.png' });
     assertNonBlankPng(s2Shot, 'Classic Stage 2 canvas');
@@ -238,8 +238,8 @@ test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
     const coreDiag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
     const coreLegacy = await page.evaluate(() => window.__FIRE_SHARKER__!.getLegacyLookups());
     expect(coreDiag.stageTileTerrainActive, 'sec_1_emerald_foothills stageTileTerrainActive').toBe(true);
-    expect(coreDiag.atlasVramBytes, 'sec_1_emerald_foothills atlas VRAM <= 64 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
-    expect(coreDiag.totalVramBytes, 'sec_1_emerald_foothills total VRAM <= 128 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
+    expect(coreDiag.atlasVramBytes, 'sec_1_emerald_foothills atlas VRAM <= 40 MB').toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
+    expect(coreDiag.totalVramBytes, 'sec_1_emerald_foothills total VRAM <= 56 MB').toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
     expect(coreLegacy, 'sec_1_emerald_foothills zero unaliased legacy lookups on L1-L6').toEqual({});
     const coreShot = await page.locator(COMBAT_CANVAS).screenshot({ path: 'test-results/v08-core-s1-canvas.png' });
     assertNonBlankPng(coreShot, 'Core Sector 1 canvas');
