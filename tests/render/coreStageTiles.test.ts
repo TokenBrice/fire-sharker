@@ -1038,13 +1038,15 @@ const S4_LM_DIR = 'assets/sprites/core_s4-landmarks';
 const S4_PREFIX = 'v8p_lm_cs4_';
 
 // Pinned Core Sector 4 asset hashes (re-pin after `node tools/tilegen/stage/build.mjs core_s4` or `core_s4_landmarks.mjs`)
+// q2: re-pinned Core S4 hashes (dark green-teal oasis V<=0.40, warm ochre sand <=0.84, basalt/wadi, asymmetric red-rock cliffs)
 const S4_PINNED_HASHES = {
-  tilesetPng: '383b11bb59e80d2336be5da242febb7b046b89f23754e62b02f36d22d53e346a',
-  tilesetJson: '63be685f1db4c3202fbe349e6c8d3cf44c63bd2690edc3c0aaa39637f3d4234f',
-  mapJson: '779e6c5d8b340d1a42c585834888a6e6124531684fa37fbc892fa7b12c0811dd',
-  lmPng: '636c8a9e3ac174a8be882a259fb7d1a2d38a31d364bdea541319ed5c0706a0b3',
-  lmManifest: '5cd5c0c30fb70e9b085e5ab5da1f0a231eb68202f7cb5c58f6cf6df5567c5746',
+  tilesetPng: '9b1dbee937f3d6b14eec32a97008e3a1b9ac27f9b32b3f2c7ab225e412f878db',
+  tilesetJson: '5f3bbb6d16520b1e0541b137459aff13dec23e708b0f8aa11b932748f097d6a0',
+  mapJson: '66b6e3cdf5bf7610e71ab3cc22d7af8e2f6e8b3fe41239bb6b6d632c6ff70edc',
+  lmPng: '7fa431458f35cd2dad680143d3398fda23dbf1f515569e5c363d4cadc1ef0b87',
+  lmManifest: '5d39eeb721fdff9303d548383ab2d404dc02acd019afb878e1b9fda6c13bb114',
 };
+// end q2
 
 describe('Core Sector 4 ("Scorched Dune Bastion") stage tile kit (t4)', () => {
   const tileset = json<TilesetFile>(`assets/tiles/${S4_STAGE}/tileset.json`);
@@ -1397,13 +1399,15 @@ const S5_STAGE = 'core_s5';
 const S5_LM_DIR = 'assets/sprites/core_s5-landmarks';
 const S5_PREFIX = 'v8p_lm_cs5_';
 
+// q2: re-pinned Core S5 hashes (Frozen Sea pack-ice floes, dark arctic weave, colliding pressure ridges, tabular/spire icebergs)
 const S5_PINNED_HASHES = {
-  tilesetPng: '5a354550b90fae16096b1caaba4f48eba59a7455a0e1a8e102b60ca3f4b0f289',
-  tilesetJson: '1efa65da34c30e4b893cdb9b7132c95c49588fc4123f7907c70a540a0386f63a',
-  mapJson: '8c69dee6ebe16d3b7ff38f6f3529c3ea17dda9a879b032237c6a6385d61b23b6',
-  lmPng: 'ab4d541a1e2b57ef6edf413536d7b881b761243c8269467b591c44ed3fccef1d',
-  lmManifest: 'a29d25d02efa919cefc6839cf6b1e0902acbfc147e57b253ae5177cf995b689e',
+  tilesetPng: '0301ec2122b75656190e26d0f20f518f6bd1558dbcd732b424eae9d99317c0aa',
+  tilesetJson: 'd9a69274421458b73b9126d808ff01179d4beef6d8708cf1c0c682770604c22b',
+  mapJson: 'ce7ab39fe616c6d6454c0a7f28e6ff371d38f267debdc90146b95c146da8c23e',
+  lmPng: '029054be8b7e5f72116c679025d8c42a098d108e6b23b1461d4da11bb5e97568',
+  lmManifest: 'c1de7ab812749c4d874645a873266e4553740905bb304b329ebce73d26febc3e',
 };
+// end q2
 
 describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
   const tileset = json<TilesetFile>(`assets/tiles/${S5_STAGE}/tileset.json`);

@@ -1,9 +1,9 @@
 {
  "version": 1,
- "generator": "tools/spritegen/buildCoreS5Landmarks.ts (Track L) + tools/artgen/stages/core_s5.mjs (PixelLab + clean.mjs)",
+ "generator": "tools/artgen/stages/core_s5.mjs (q2 Frozen Sea landmarks + Track L structures)",
  "image": "landmarks.png",
- "imageSha256": "ab4d541a1e2b57ef6edf413536d7b881b761243c8269467b591c44ed3fccef1d",
- "note": "Decorative Core Sector 5 (Frostbound Perimeter) set-pieces: Track L hard-surface structures (beacon_mast, weather_station, radar_hut) + PixelLab cleaned organic set-pieces (buried_ruin, ice_wreck, supply_sledge). Unified hard cast shadow baked (#0b0d1a, alpha 150).",
+ "imageSha256": "029054be8b7e5f72116c679025d8c42a098d108e6b23b1461d4da11bb5e97568",
+ "note": "Core Sector 5 (Frozen Sea) decorative landmarks: tabular & spire icebergs, frozen trawler wreck, ice-base structures (placed strictly on fortified segments). Unified hard cast shadow baked (#0b0d1a, alpha 150).",
  "sprites": [
   {
    "id": "v8p_lm_cs5_beacon_mast",
@@ -118,6 +118,44 @@
     "radar_hut"
    ],
    "colors": 16
+  },
+  {
+   "id": "v8p_lm_cs5_iceberg_tabular",
+   "x": 227,
+   "y": 2,
+   "w": 47,
+   "h": 44,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "iceberg_tabular"
+   ],
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_cs5_iceberg_spire",
+   "x": 2,
+   "y": 52,
+   "w": 30,
+   "h": 32,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "iceberg_spire"
+   ],
+   "colors": 12
   }
  ]
 }
