@@ -282,6 +282,7 @@ describe('boss_s6_otakebi v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: the legacy spec data, no overlay, split hulk', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(BOSS_S6_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_S6_VISUAL_SPEC.hulkWhole).toBeUndefined();
     expect(BOSS_S6_VISUAL_SPEC.animatedLayers.map((a) => [a.offsetX, a.offsetY, a.frames[0]])).toEqual([[-24, -54, 'boss_s6_thruster_0'], [24, -54, 'boss_s6_thruster_0']]);
@@ -298,7 +299,6 @@ describe('boss_s6_otakebi v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: dreadnought data (overlay shadow, wings and flames, one full-size scar layer, whole hulk)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_S6_VISUAL_SPEC.overlay).toBe(v8S6Overlay);
     expect(BOSS_S6_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(BOSS_S6_VISUAL_SPEC.animatedLayers).toEqual([]);
@@ -315,7 +315,7 @@ describe('boss_s6_otakebi v0.8 rig (render-only, behind ?v8art=1)', () => {
   it('sim sockets are untouched: visual parts, cores and the generator sockets sit exactly on the sim part offsets', async () => {
     const def = BOSSES.boss_s6_otakebi;
     const sim = (id: string) => { const q = def.parts.find((p) => p.id === id)!; return [q.offsetXFx / 256, q.offsetYFx / 256]; };
-    for (const flag of ['', '?v8art=1']) {
+    for (const flag of ['?v8art=0', '']) {
       vi.stubGlobal('location', { search: flag });
       for (const p of BOSS_S6_VISUAL_SPEC.parts) expect([p.offsetX, p.offsetY], p.partId).toEqual(sim(p.partId));
       expect([BOSS_S6_VISUAL_SPEC.cores[0]!.offsetX, BOSS_S6_VISUAL_SPEC.cores[0]!.offsetY]).toEqual(sim(`${ID}_core`));
@@ -355,7 +355,6 @@ describe('boss_s6_otakebi v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: every overlay sprite exists in the pack, across entry, both modes, damage tiers and the break-up', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const seen = new Set<string>();
     const run = (phase: number, tier: number, entry: number, wreck: number, alive: readonly string[], t0: number) => {
@@ -395,7 +394,6 @@ describe('boss_s6_otakebi v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('jet mode is a visible transformation: wings sweep through every frame and the thrusters change', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const frame = (phase: number, t: number) => {
       const out: BossOverlaySprite[] = [];
       v8S6Overlay({ time: t, tick: Math.floor(t), phaseIndex: phase, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135, partAlive: () => true }, out);

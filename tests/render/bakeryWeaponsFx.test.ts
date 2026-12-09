@@ -23,7 +23,11 @@
  *  - v0.7: the baked L7 `hitbox_p1` / `hitbox_p2` / `graze_ring` sprites and `pickup_salvage` were deleted in
  *    Wave 3.3 (L7 is a dynamic `Graphics` pass, see `rendererFoundations.test.ts`).
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
+beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
+afterAll(() => vi.unstubAllGlobals());
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { WeaponId } from '@content/types';

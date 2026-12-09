@@ -257,8 +257,8 @@ async function captureInGame() {
   const CANVAS = '[data-testid="playfield-mount"] canvas';
   try {
     for (const variant of [
-      { label: 'before', query: '' },
-      { label: 'after', query: '?v8art=1' },
+      { label: 'before', query: '?v8art=0' },
+      { label: 'after', query: '' },
     ]) {
       const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
       await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true }));

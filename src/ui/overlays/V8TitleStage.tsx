@@ -244,12 +244,12 @@ export function V8PlaneBay({ weaponId, coop, p1Here, p2Here, active }: V8PlaneBa
   const showDual = coop && p1Here && p2Here;
   const showP2Only = coop && p2Here && !p1Here;
   const primarySrc = showP2Only ? sprites.p2 : sprites.p1;
-  const liveryTag = showDual ? 'p1+p2' : showP2Only ? 'p2' : 'p1';
+  const schemeTag = showDual ? 'p1+p2' : showP2Only ? 'p2' : 'p1';
   return (
     <div
       className={cx('fs-v8-plane-bay', active && 'is-active', showDual && 'is-dual', showP2Only && 'is-p2')}
       data-testid={`plane-sprite-${weaponId}`}
-      data-livery={liveryTag}
+      data-pilot-scheme={schemeTag}
       aria-hidden="true"
     >
       {showDual && (

@@ -1,8 +1,13 @@
 // v0.8 data-driven sprite mapping (src/render/sprites/v8Packs.ts): `replaces`, `wreckOf` and `dirSets` resolution on a
 // tiny synthetic manifest, plus the direction-frame conventions. No PNGs, no generators.
 
-import { describe, expect, it } from 'vitest';
-import { resolveV8Mapping, v8DirIndex, type V8MappingManifest } from '../../src/render/sprites/v8Packs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { isV8ArtEnabled } from '../../src/render/v8art';
+import { resolveV8Mapping, stagePackDirsForSector, v8DirIndex, type V8MappingManifest } from '../../src/render/sprites/v8Packs';
+import { createHybridSpriteAtlas, type AtlasBakedInput, type SpriteId } from '../../src/render/sprites/atlas';
+import { CONTENT_REGISTRY } from '@content/registry';
 
 const ENEMY_IDS = new Set(['enemy_destroyer', 'enemy_rocket_battery']);
 const isEnemyId = (id: string) => ENEMY_IDS.has(id);
@@ -100,5 +105,85 @@ describe('v0.8 direction frame conventions', () => {
     expect(v8DirIndex(9, deg(135))).toBe(0);
     expect(v8DirIndex(9, deg(-135))).toBe(8);
     expect(v8DirIndex(9, deg(-270))).toBe(0);
+  });
+});
+
+describe('v0.8 flag default & lazy per-stage pack map (Phase 6)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('isV8ArtEnabled defaults to true and opts out only with ?v8art=0', () => {
+    expect(isV8ArtEnabled()).toBe(true);
+    vi.stubGlobal('location', { search: '' });
+    expect(isV8ArtEnabled()).toBe(true);
+    vi.stubGlobal('location', { search: '?v8art=1' });
+    expect(isV8ArtEnabled()).toBe(true);
+    vi.stubGlobal('location', { search: '?foo=bar' });
+    expect(isV8ArtEnabled()).toBe(true);
+    vi.stubGlobal('location', { search: '?v8art=0' });
+    expect(isV8ArtEnabled()).toBe(false);
+    vi.stubGlobal('location', { search: '?foo=bar&v8art=0' });
+    expect(isV8ArtEnabled()).toBe(false);
+  });
+
+  it('packs.json defines corePacks and stagePacks covering all 16 stages', () => {
+    const raw = JSON.parse(
+      readFileSync(resolve(__dirname, '../../assets/sprites/packs.json'), 'utf8'),
+    ) as { packs: string[]; corePacks: string[]; stagePacks: Record<string, string[]> };
+    const allPacks = new Set(raw.packs);
+    expect(raw.corePacks.length).toBeGreaterThanOrEqual(3);
+    for (const p of raw.corePacks) expect(allPacks.has(p), p).toBe(true);
+    const expectedSectors = [
+      ...Object.keys(CONTENT_REGISTRY.sectors),
+      ...Object.keys(CONTENT_REGISTRY.classicSectors ?? {}),
+    ];
+    expect(expectedSectors).toHaveLength(16);
+    for (const sectorId of expectedSectors) {
+      const dirs = stagePackDirsForSector(sectorId);
+      expect(dirs, sectorId).toEqual(raw.stagePacks[sectorId]);
+      expect(dirs.length, sectorId).toBeGreaterThanOrEqual(4);
+      expect(dirs.length, `${sectorId} stays lazy (not all 45 packs)`).toBeLessThan(15);
+      for (const d of dirs) expect(allPacks.has(d), `${sectorId}:${d}`).toBe(true);
+    }
+  });
+
+  it('HybridSpriteAtlas resolves aliases into both Core and lazy Sector packs and cleans up on unmount', () => {
+    const mk = (id: string, color: number): AtlasBakedInput => ({
+      id,
+      width: 4,
+      height: 4,
+      pixelScale: 1,
+      anchorX: 0.5,
+      anchorY: 0.5,
+      layer: 'L2_GroundUnits',
+      rgba: new Uint8ClampedArray(4 * 4 * 4).fill(color),
+    });
+    const core = new Map<string, AtlasBakedInput>([
+      ['legacy_player', mk('legacy_player', 10)],
+      ['v8_player', mk('v8_player', 20)],
+    ]);
+    const sector = new Map<string, AtlasBakedInput>([
+      ['legacy_boss', mk('legacy_boss', 30)],
+      ['v8_boss', mk('v8_boss', 40)],
+    ]);
+    const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
+    try {
+      hybrid.setAliases(new Map([['legacy_player', 'v8_player'], ['legacy_boss', 'v8_boss']]));
+      // Before mounting sector, only the core alias is active
+      expect(hybrid.has('legacy_player')).toBe(true);
+      expect(hybrid.entry('legacy_player' as SpriteId).texture).toBe(hybrid.entry('v8_player' as SpriteId).texture);
+      expect(hybrid.has('legacy_boss')).toBe(false);
+
+      // After mounting sector, sector alias resolves cleanly
+      hybrid.mountSectorPack('classic_s2', sector);
+      expect(hybrid.has('legacy_boss')).toBe(true);
+      expect(hybrid.entry('legacy_boss' as SpriteId).texture).toBe(hybrid.entry('v8_boss' as SpriteId).texture);
+
+      // Unmounting sector drops stale sector alias while preserving core alias
+      hybrid.unmountSectorPack();
+      expect(hybrid.has('legacy_boss')).toBe(false);
+      expect(hybrid.has('legacy_player')).toBe(true);
+    } finally {
+      hybrid.destroy();
+    }
   });
 });

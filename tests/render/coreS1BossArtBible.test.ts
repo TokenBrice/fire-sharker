@@ -279,6 +279,7 @@ describe('boss_s1_colossus v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: legacy spec data unchanged (split treads and scars, hull shadow, no overlay, split hulk)', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(BOSS_S1_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_S1_VISUAL_SPEC.hulkWhole).toBeUndefined();
     expect(BOSS_S1_VISUAL_SPEC.animatedLayers.map((a) => [a.offsetX, a.offsetY, a.mirrorX, a.tickShift])).toEqual([[-49.5, 0, false, 2], [49.5, 0, true, 2]]);
@@ -298,7 +299,6 @@ describe('boss_s1_colossus v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: battleship data (four rolling track units, one full-size scar layer, overlay shadow, aiming turrets, whole hulk)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_S1_VISUAL_SPEC.overlay).toBe(v8S1Overlay);
     expect(BOSS_S1_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(BOSS_S1_VISUAL_SPEC.animatedLayers.map((a) => [a.offsetX, a.offsetY, a.mirrorX])).toEqual(V8_S1_TRACKS.map(([x, y]) => [x, y, false]));
@@ -318,7 +318,10 @@ describe('boss_s1_colossus v0.8 rig (render-only, behind ?v8art=1)', () => {
   it('sim sockets are untouched: visual parts and the generator sockets sit exactly on the sim part offsets', async () => {
     const def = BOSSES.boss_s1_colossus;
     const unit = 256;
-    const specs = [BOSS_S1_VISUAL_SPEC.parts, (vi.stubGlobal('location', { search: '?v8art=1' }), BOSS_S1_VISUAL_SPEC.parts)];
+    const specs = [
+      (vi.stubGlobal('location', { search: '?v8art=0' }), BOSS_S1_VISUAL_SPEC.parts),
+      (vi.unstubAllGlobals(), BOSS_S1_VISUAL_SPEC.parts),
+    ];
     for (const parts of specs) {
       expect(parts.map((p) => p.partId)).toEqual([...V8_S1_TURRETS]);
       for (const p of parts) {
@@ -346,7 +349,6 @@ describe('boss_s1_colossus v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: every overlay sprite exists in the pack, across entry, damage tiers, armour broken and the defeat sequence', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const all = [...V8_S1_TURRETS];
     const seen = new Set<string>();

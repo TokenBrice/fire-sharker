@@ -170,7 +170,7 @@ export interface HybridSpriteAtlas extends SpriteAtlas {
   readonly sectorSilhouetteUniqueCount: number;
   getCoreGpuSources(): readonly BufferImageSource[];
   getSectorGpuSources(): readonly BufferImageSource[];
-  /** v0.8 (`?v8art=1`): resolve legacy ids to Core sprites (`has`, `entry`, `get`, `silhouette`), ahead of the Sector Pack. */
+  /** v0.8: resolve legacy ids to Core or Sector pack sprites (`has`, `entry`, `get`, `silhouette`). */
   setAliases(aliases: ReadonlyMap<string, string>): void;
   // a1: dev-only legacy sprite lookup audit on layers L1-L6 (zero cost when disabled)
   setV8SpriteIds(ids: ReadonlySet<string>): void;
@@ -178,7 +178,11 @@ export interface HybridSpriteAtlas extends SpriteAtlas {
   getLegacyLookups(): Record<string, LegacyLookupRecord>;
   resetLegacyLookups(): void;
   // end a1
-  mountSectorPack(sectorId: string, sectorBaked: ReadonlyMap<string, AtlasBakedInput>): void;
+  mountSectorPack(
+    sectorId: string,
+    sectorBaked: ReadonlyMap<string, AtlasBakedInput>,
+    opts?: { readonly pageW?: number; readonly pageH?: number },
+  ): void;
   unmountSectorPack(): void;
 }
 
@@ -993,6 +997,7 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
   private _activeSectorId: string | null = null;
   private readonly includeNormals: boolean;
   private destroyed = false;
+  private rawAliases: ReadonlyMap<string, string> = new Map();
   private aliases: ReadonlyMap<string, string> = new Map();
   // a1: dev-only legacy lookup audit state (null when disabled -> zero overhead)
   private v8SpriteIds: ReadonlySet<string> | null = null;
@@ -1083,8 +1088,19 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
     return this.sector ? this.sector.pageSources : [];
   }
 
+  private rebuildActiveAliases(): void {
+    const active = new Map<string, string>();
+    for (const [legacyId, target] of this.rawAliases) {
+      if ((this.sector?.has(target) ?? false) || this.core.has(target)) {
+        active.set(legacyId, target);
+      }
+    }
+    this.aliases = active;
+  }
+
   setAliases(aliases: ReadonlyMap<string, string>): void {
-    this.aliases = new Map([...aliases].filter(([, target]) => this.core.has(target)));
+    this.rawAliases = new Map(aliases);
+    this.rebuildActiveAliases();
   }
 
   // a1: dev-only legacy lookup audit on layers L1-L6 (zero cost when disabled)
@@ -1121,7 +1137,9 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
   entry(id: SpriteId): AtlasEntry {
     if (this.destroyed) throw new Error('HybridSpriteAtlas used after destroy()');
     const alias = this.aliases.get(id);
-    if (alias !== undefined) return this.core.entry(alias as SpriteId);
+    if (alias !== undefined) {
+      return this.sector?.has(alias) ? this.sector.entry(alias as SpriteId) : this.core.entry(alias as SpriteId);
+    }
     const e = this.sector?.has(id) ? this.sector.entry(id) : this.core.entry(id);
     // a1: record unaliased legacy lookups on L1-L6 only when tracking is explicitly enabled
     if (
@@ -1145,7 +1163,10 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
   silhouette(id: SpriteId): Texture | null {
     if (this.destroyed) return null;
     const alias = this.aliases.get(id);
-    if (alias !== undefined) return this.core.silhouette(alias as SpriteId);
+    if (alias !== undefined) {
+      if (this.sector?.has(alias)) return this.sector.silhouette(alias as SpriteId);
+      return this.core.silhouette(alias as SpriteId);
+    }
     if (this.sector) {
       const s = this.sector.silhouette(id);
       if (s) return s;
@@ -1163,18 +1184,24 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
       this.sector = null;
     }
     this._activeSectorId = null;
+    this.rebuildActiveAliases();
   }
 
   /**
-   * Mount a freshly baked Sector Pack (`1024×512` albedo + `512×512` silhouette + `256×256` runtime emissive).
+   * Mount a freshly baked Sector Pack (`1024×512` albedo + `512×512` silhouette + `256×256` runtime emissive;
+   * v0.8 stage packs may supply `pageH: 1024` for large boss wash sprites).
    * Automatically destroys any previously mounted Sector Pack if still active.
    */
-  mountSectorPack(sectorId: string, sectorBaked: ReadonlyMap<string, AtlasBakedInput>): void {
+  mountSectorPack(
+    sectorId: string,
+    sectorBaked: ReadonlyMap<string, AtlasBakedInput>,
+    opts?: { readonly pageW?: number; readonly pageH?: number },
+  ): void {
     if (this.destroyed) throw new Error('HybridSpriteAtlas used after destroy()');
     this.unmountSectorPack();
     this.sector = new PixiSpriteAtlas(sectorBaked, {
-      pageW: SECTOR_ATLAS_PAGE_W,
-      pageH: SECTOR_ATLAS_PAGE_H,
+      pageW: opts?.pageW ?? SECTOR_ATLAS_PAGE_W,
+      pageH: opts?.pageH ?? SECTOR_ATLAS_PAGE_H,
       emissiveMode: 'runtime',
       emissivePageW: EMISSIVE_PAGE_W,
       emissivePageH: EMISSIVE_PAGE_H,
@@ -1185,6 +1212,7 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
       labelPrefix: `sector:${sectorId}`,
     });
     this._activeSectorId = sectorId;
+    this.rebuildActiveAliases();
   }
 
   override(

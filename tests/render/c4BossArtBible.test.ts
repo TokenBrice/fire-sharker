@@ -257,6 +257,7 @@ describe('boss_c4_rail_dome v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: legacy spec data, no overlay, split hulk', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(BOSS_C4_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_C4_VISUAL_SPEC.hulkWhole).toBe(false);
     expect(BOSS_C4_VISUAL_SPEC.animatedLayers.map((a) => [a.offsetX, a.offsetY])).toEqual([[-44, 4], [44, 4], [0, 0]]);
@@ -269,7 +270,6 @@ describe('boss_c4_rail_dome v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: railway-fortress data (overlay, one full-size scar layer, no shutters, the car stays as a wreck, whole hulk)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_C4_VISUAL_SPEC.overlay).toBe(v8C4Overlay);
     expect(BOSS_C4_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(BOSS_C4_VISUAL_SPEC.scarLayers).toEqual([{ tierSprites: ['v8b_c4_dmg_1', 'v8b_c4_dmg_2', 'v8b_c4_dmg_3'], offsetX: 0, offsetY: 0 }]);
@@ -283,7 +283,7 @@ describe('boss_c4_rail_dome v0.8 rig (render-only, behind ?v8art=1)', () => {
   it('sim sockets are untouched: visual parts and the generator sockets sit exactly on the sim part offsets', async () => {
     const def = CLASSIC_BOSSES.boss_c4_rail_dome;
     const unit = def.parts.find((q) => q.id === 'boss_c4_rail_dome_gun_car')!.offsetXFx / 72;
-    for (const flag of ['', '?v8art=1']) {
+    for (const flag of ['?v8art=0', '']) {
       vi.stubGlobal('location', { search: flag });
       for (const p of BOSS_C4_VISUAL_SPEC.parts) {
         const simPart = def.parts.find((q) => q.id === p.partId)!;
@@ -326,7 +326,6 @@ describe('boss_c4_rail_dome v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('bogies roll with the traverse; trestles stay screen-fixed through the entry glide and the traverse', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const frameAt = (x: number) => { const out: BossOverlaySprite[] = []; v8C4Overlay(state({ x }), out); return out; };
     const bog = (x: number) => frameAt(x).find((o) => o.id.startsWith('v8b_c4_bogie_'))!.id;
     expect(bog(94)).not.toBe(bog(94 + V8_C4_BOGIE_PX * 1.01));
@@ -347,7 +346,6 @@ describe('boss_c4_rail_dome v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: every overlay sprite exists in the pack, across entry, damage tiers and the defeat sequence', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const seen = new Set<string>();
     for (const [phase, tier, entry, wreck, alive] of [

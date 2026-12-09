@@ -2,7 +2,11 @@
  * Headless Palette Law audit (CORE_DESIGN v1.2 §8.1, IMPLEMENTATION_PLAN v1.1 §5.1, v0.1a-G5a).
  * Bakes every procedural sprite in Node (zero WebGL/DOM) and checks pixels directly.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
+beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
+afterAll(() => vi.unstubAllGlobals());
 import { PLANE_HULLS } from '@content/planeHulls';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';

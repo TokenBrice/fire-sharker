@@ -277,6 +277,7 @@ describe('boss_s3_rail_fortress v0.8 rig (render-only, behind ?v8art=1)', () => 
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: legacy spec data, no overlay, split hulk, renderer draws shuttered parts', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     const s = BOSS_S3_VISUAL_SPEC;
     expect(s.overlay).toBeUndefined();
     expect(s.hulkWhole).toBeUndefined();
@@ -292,7 +293,6 @@ describe('boss_s3_rail_fortress v0.8 rig (render-only, behind ?v8art=1)', () => 
   });
 
   it('flag on: foundry-engine data (overlay, one full-size scar layer, hatch-leaf shutter, whole hulk)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const s = BOSS_S3_VISUAL_SPEC;
     expect(s.overlay).toBe(v8CoreS3Overlay);
     expect(s.hulkWhole).toBe(true);
@@ -313,7 +313,7 @@ describe('boss_s3_rail_fortress v0.8 rig (render-only, behind ?v8art=1)', () => 
   it('sim sockets are untouched: visual parts, rig and generator sockets sit exactly on the sim part offsets', async () => {
     const def = BOSSES.boss_s3_rail_fortress;
     const sim = (id: string) => { const q = def.parts.find((p) => p.id === id)!; return [q.offsetXFx / 256, q.offsetYFx / 256]; };
-    for (const flag of ['', '?v8art=1']) {
+    for (const flag of ['?v8art=0', '']) {
       vi.stubGlobal('location', { search: flag });
       for (const p of BOSS_S3_VISUAL_SPEC.parts) expect([p.offsetX, p.offsetY], p.partId).toEqual(sim(p.partId));
       expect([BOSS_S3_VISUAL_SPEC.cores[0]!.offsetX, BOSS_S3_VISUAL_SPEC.cores[0]!.offsetY]).toEqual(sim(CORE_PART));
@@ -355,7 +355,6 @@ describe('boss_s3_rail_fortress v0.8 rig (render-only, behind ?v8art=1)', () => 
   });
 
   it('flag on: every overlay sprite exists in the pack, across entry, damage tiers, shutters and the defeat sequence', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const seen = new Set<string>();
     for (const [phase, tier, entry, wreck, alive, moving] of [

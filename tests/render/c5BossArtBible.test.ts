@@ -272,6 +272,7 @@ describe('boss_c5_hover_tank v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: legacy spec data, no overlay, split hulk, static pods', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(BOSS_C5_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_C5_VISUAL_SPEC.hulkWhole).toBe(false);
     expect(BOSS_C5_VISUAL_SPEC.animatedLayers.map((a) => [a.offsetX, a.offsetY])).toEqual([[-38, 50], [38, 50], [-38, 3], [38, 3]]);
@@ -284,7 +285,6 @@ describe('boss_c5_hover_tank v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: hover-fortress data (overlay shadow + dust, one full-size scar layer, aiming pods, whole hulk)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_C5_VISUAL_SPEC.overlay).toBe(v8C5Overlay);
     expect(BOSS_C5_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(BOSS_C5_VISUAL_SPEC.animatedLayers).toEqual([]);
@@ -301,7 +301,10 @@ describe('boss_c5_hover_tank v0.8 rig (render-only, behind ?v8art=1)', () => {
   it('sim sockets are untouched: visual parts and the generator sockets sit exactly on the sim part offsets', async () => {
     const def = CLASSIC_BOSSES.boss_c5_hover_tank;
     const unit = 256;
-    const specs = [BOSS_C5_VISUAL_SPEC.parts, (vi.stubGlobal('location', { search: '?v8art=1' }), BOSS_C5_VISUAL_SPEC.parts)];
+    const specs = [
+      (vi.stubGlobal('location', { search: '?v8art=0' }), BOSS_C5_VISUAL_SPEC.parts),
+      (vi.unstubAllGlobals(), BOSS_C5_VISUAL_SPEC.parts),
+    ];
     for (const parts of specs) {
       for (const p of parts) {
         const simPart = def.parts.find((q) => q.id === p.partId)!;
@@ -332,7 +335,6 @@ describe('boss_c5_hover_tank v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: every overlay sprite exists in the pack, across entry, damage tiers and the defeat sequence', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const parts = ['boss_c5_hover_tank_pod_l', 'boss_c5_hover_tank_pod_r'];
     const seen = new Set<string>();

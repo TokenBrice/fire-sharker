@@ -250,6 +250,7 @@ describe('boss_c6_super_bomber v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: legacy spec data, no overlay, split hulk', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(BOSS_C6_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_C6_VISUAL_SPEC.hulkWhole).toBe(false);
     expect(BOSS_C6_VISUAL_SPEC.animatedLayers.map((a) => [a.offsetX, a.offsetY])).toEqual([[-84, -50], [84, -50]]);
@@ -259,7 +260,6 @@ describe('boss_c6_super_bomber v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: super-bomber data (overlay shadow and trails, one full-size scar layer, whole hulk)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_C6_VISUAL_SPEC.overlay).toBe(v8C6Overlay);
     expect(BOSS_C6_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(BOSS_C6_VISUAL_SPEC.animatedLayers).toEqual([]);
@@ -307,7 +307,6 @@ describe('boss_c6_super_bomber v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: every overlay sprite exists in the pack, across entry, damage tiers, phase 2 and the break-up', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const seen = new Set<string>();
     for (const [phase, tier, entry, wreck, alive] of [

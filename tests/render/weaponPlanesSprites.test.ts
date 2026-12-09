@@ -13,7 +13,11 @@
  *    Wave 3.3 contracted manifests both fit 1 Albedo `1024²` + 1 Silhouette `512²` + v0.8's 1 runtime Emissive
  *    `512²` = exact 6.00 MB (v0.8 §4 envelope; v0.7 pinned 5.00 MB with no emissive page).
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
+beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
+afterAll(() => vi.unstubAllGlobals());
 import type { Rectangle } from 'pixi.js';
 import {
   PLANE_HULLS,
@@ -522,11 +526,11 @@ function simulateCorePack(manifest: ReadonlyMap<string, AtlasBakedInput>): PackR
 }
 
 describe('v07 Wave 3.3 — contracted Core Atlas shelf-pack proof (exact 6.00 MB Core, v0.8 envelope)', () => {
-  const core = bakeCoreSprites({ includeNormals: false });
   const runtimePlanes = bakeWeaponPlanes({ includeNormals: false });
   const runtimeAux = bakePlaneAuxiliaries({ includeNormals: false });
 
   it('contracted Core (−40 airframe_* −6 plane_p* −3 L7 −pickup_salvage, +26 v0.8 strobe frames, +50 planes) fits 1 Albedo 1024² + 1 Silhouette 512² + 1 Emissive 512²', () => {
+    const core = bakeCoreSprites({ includeNormals: false });
     const retired = (id: string): boolean =>
       id.startsWith('airframe_') ||
       /^plane_p[12]_/.test(id) ||

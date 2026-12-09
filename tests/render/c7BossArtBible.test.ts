@@ -316,6 +316,7 @@ describe('boss_c7_bomber_trio v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: legacy spec data, no overlay, split hulk', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(BOSS_C7_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_C7_VISUAL_SPEC.hulkWhole).toBe(false);
     expect(BOSS_C7_VISUAL_SPEC.hullSpriteId).toBe('boss_c7_hull');
@@ -330,7 +331,6 @@ describe('boss_c7_bomber_trio v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: airframes through the overlay, an empty hull slot, a blank whole hulk, part-drawn wingmen', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_C7_VISUAL_SPEC.overlay).toBe(v8C7Overlay);
     expect(BOSS_C7_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(byId.has(BOSS_C7_VISUAL_SPEC.hullSpriteId)).toBe(false);
@@ -347,7 +347,7 @@ describe('boss_c7_bomber_trio v0.8 rig (render-only, behind ?v8art=1)', () => {
   it('sim sockets are untouched: visual parts and the generator sockets sit exactly on the sim part offsets', async () => {
     const def = CLASSIC_BOSSES.boss_c7_bomber_trio;
     const unit = def.parts.find((q) => q.id === TR)!.offsetXFx / 24;
-    for (const flag of ['', '?v8art=1']) {
+    for (const flag of ['?v8art=0', '']) {
       vi.stubGlobal('location', { search: flag });
       for (const p of BOSS_C7_VISUAL_SPEC.parts) {
         const simPart = def.parts.find((q) => q.id === p.partId)!;
@@ -385,7 +385,6 @@ describe('boss_c7_bomber_trio v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: every overlay sprite exists in the pack across the fight, a wingman break-up and the defeat', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const seen = new Set<string>();
     const frames = new Set<string>();

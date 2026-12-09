@@ -632,10 +632,12 @@ describe('Phase C — Renderer Heavy Sprites, Authored Tilemap Wiring & Squadron
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
+      window.history.replaceState(null, '', '/');
     }
   });
 
   it('binds per-sector AuthoredTileTerrainField via setActiveSectorTilemap across classic_s1 -> classic_s2 with ZERO extra VRAM', () => {
+    window.history.replaceState(null, '', '/?v8art=0');
     const s1Tilemap = CONTENT_REGISTRY.classicSectors!.classic_s1.tilemap!;
     const s2Tilemap = CONTENT_REGISTRY.classicSectors!.classic_s2.tilemap!;
     expect(s1Tilemap).not.toBe(s2Tilemap);
@@ -678,6 +680,7 @@ describe('Phase C — Renderer Heavy Sprites, Authored Tilemap Wiring & Squadron
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
+      window.history.replaceState(null, '', '/');
     }
   });
 
@@ -730,6 +733,7 @@ describe('Phase C — Renderer Heavy Sprites, Authored Tilemap Wiring & Squadron
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
+      window.history.replaceState(null, '', '/');
     }
   });
 });

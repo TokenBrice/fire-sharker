@@ -4,7 +4,11 @@
  * PixiJS v8 5-Step Teardown, `prepareSector`, `L3_AirBoss` Ordering & VRAM Budget Tests.
  */
 import { TexturePool, type BufferImageSource, type Graphics, type Sprite } from 'pixi.js';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// Legacy procedural render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
+beforeAll(() => window.history.replaceState(null, '', '/?v8art=0'));
+afterAll(() => window.history.replaceState(null, '', '/'));
 import { BOSSES } from '@content/bosses';
 import { RENDER_H, RENDER_W } from '@content/display';
 import { PLANE_HULLS } from '@content/planeHulls';

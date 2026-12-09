@@ -7,7 +7,11 @@
  *  - `src/render/sprites/bakery/bossS1.ts` (20 Boss S1 Colossus sprites on L2_GroundUnits)
  *  - `src/render/sprites/atlas.ts` (2048×1024 shelf-packer, 1px gutter extrusion, safe single-frame override)
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
+beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
+afterAll(() => vi.unstubAllGlobals());
 import { Assets, BufferImageSource, Rectangle, Texture, type Spritesheet } from 'pixi.js';
 import { PLANE_HULLS, PLANE_MAX_SIZE_2X } from '@content/planeHulls';
 import { CONTENT_REGISTRY } from '@content/registry';

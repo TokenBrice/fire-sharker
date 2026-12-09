@@ -27,7 +27,11 @@
  * `Bulwark+Bulwark`) + `Bulwark+Fire Shark`. The exact per-row pins are re-measured on the v0.8 shot / rim art
  * (v0.7 pinned `<= 35.0%` / `34,020 px` on its own art).
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
+beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
+afterAll(() => vi.unstubAllGlobals());
 import type { Rectangle } from 'pixi.js';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { CONTENT_REGISTRY } from '@content/registry';

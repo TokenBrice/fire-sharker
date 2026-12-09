@@ -253,9 +253,10 @@ describe('stage tile kit registry', () => {
     let loads = 0;
     registerStageTileKit({ sectorId: LAZY, load: async () => { loads++; return src; } });
     try {
-      // flag off: nothing to load, legacy field
+      // opt-out (?v8art=0): nothing to load, legacy field
+      vi.stubGlobal('location', { search: '?v8art=0' });
       expect(stageTileKitPending(LAZY)).toBeNull();
-      vi.stubGlobal('location', { search: '?v8art=1' });
+      vi.unstubAllGlobals(); // default: v8art on
       expect(peekStageTileData(LAZY)).toBeNull();
       await stageTileKitPending(LAZY);
       expect(loads).toBe(1);
@@ -513,25 +514,22 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
   describe('runtime field', () => {
     afterEach(() => vi.unstubAllGlobals());
 
-    it('is not used when ?v8art=1 is off (even once decoded)', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
+    it('is not used under ?v8art=0 opt-out (even once decoded)', async () => {
       await loadStageTiles(sectorId);
-      vi.unstubAllGlobals();
+      vi.stubGlobal('location', { search: '?v8art=0' });
       expect(stageTileKitPending(sectorId)).toBeNull();
       const field = getTerrainFieldForSector(sectorId, SEM);
       expect(field).toBeInstanceOf(AuthoredTileTerrainField);
       expect(field).not.toBeInstanceOf(StageTileField);
     });
 
-    it('is used with ?v8art=1 once the kit is decoded, for the built-in semantic grid only', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
+    it('is used by default once the kit is decoded, for the built-in semantic grid only', async () => {
       await stageTileKitPending(sectorId);
       expect(getTerrainFieldForSector(sectorId, SEM)).toBeInstanceOf(StageTileField);
       expect(getTerrainFieldForSector(sectorId, { ...SEM })).not.toBeInstanceOf(StageTileField);
     });
 
     it('blits palette colours as 2x2 blocks on whole logical px', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(sectorId))!;
       const field = new StageTileField(sectorId, SEM, data);
       const allowed = new Set(Array.from(data.palette32.slice(1)));

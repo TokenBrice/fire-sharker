@@ -253,8 +253,8 @@ describe('v0.8 UI polish assets (task p6)', () => {
 });
 
 describe('v0.8 UI polish flag gating (task p6)', () => {
-  it('flag off leaves CombatFrame, Flight Deck, Refit Bay, and Debrief DOM untouched', () => {
-    window.history.replaceState({}, '', '/');
+  it('opt-out (?v8art=0) leaves legacy CombatFrame, Flight Deck, Refit Bay, and Debrief DOM untouched', () => {
+    window.history.replaceState({}, '', '/?v8art=0');
     const snap = createHudFixture({ screen: 'combat' });
     const frame = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: createRef<HTMLDivElement>() }));
     expect(frame.querySelector('[data-testid="v8-wing-cabinet-left"]')).toBeNull();
@@ -277,8 +277,8 @@ describe('v0.8 UI polish flag gating (task p6)', () => {
     expect(deb.querySelector('.fs-v8-debrief-plane')).toBeNull();
   });
 
-  it('flag on (?v8art=1) mounts wing cabinets, header REACH tags, Refit Bay icons, and Debrief plane sprites with zero focus drift', () => {
-    window.history.replaceState({}, '', '/?v8art=1');
+  it('default mounts wing cabinets, header REACH tags, Refit Bay icons, and Debrief plane sprites with zero focus drift', () => {
+    window.history.replaceState({}, '', '/');
     const snap = createHudFixture({ screen: 'combat' });
     const frame = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: createRef<HTMLDivElement>() }));
     const leftCab = frame.querySelector('[data-testid="v8-wing-cabinet-left"]');

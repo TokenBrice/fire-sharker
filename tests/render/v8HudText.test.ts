@@ -1,5 +1,5 @@
 // v0.8 task h1 (D12): flag-gated shaded pixel lettering, floating banner views and the UI skin switch.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { measureText, rasterizeText, v8ShadeTones, V8_SHADE_SPLIT } from '@render/pixelFont';
 import { ArcadeBannerSystem, V8_BANNER_SLIDE_TICKS, v8FloatingBanner } from '@render/arcadeBanners';
 import { V04_PRESENTATION } from '@render/palette';
@@ -49,11 +49,18 @@ describe('v0.8 shaded pixel font (h1)', () => {
 });
 
 describe('v0.8 floating banners (h1)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('sector start slides in from the left, holds, and leaves; kicker mirrors it; cyan becomes cream', () => {
     const sys = new ArcadeBannerSystem();
     sys.triggerSectorStart('classic_s2');
+    // Default (v8art on): floating banner is active
+    const defView = sys.getLayerBanner('L5_ExplosionsPickups', false, false)!;
+    expect(defView.floating).toBe(true);
+    // Explicit legacy opt-out (?v8art=0): base non-floating banner
+    vi.stubGlobal('location', { search: '?v8art=0' });
     const base = sys.getLayerBanner('L5_ExplosionsPickups', false, false)!;
-    expect(base.floating).toBeUndefined(); // flag off in tests
+    expect(base.floating).toBeUndefined();
     const v0 = v8FloatingBanner(base);
     expect(v0.floating).toBe(true);
     expect(v0.slideX).toBeLessThan(0);
@@ -73,15 +80,20 @@ describe('v0.8 floating banners (h1)', () => {
 });
 
 describe('v0.8 UI skin switch (h1)', () => {
-  it('reads ?v8art=1 only', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('defaults on and opts out only with ?v8art=0', () => {
     expect(isV8UiEnabled('?v8art=1')).toBe(true);
+    expect(isV8UiEnabled('')).toBe(true);
+    expect(isV8UiEnabled(null)).toBe(true);
     expect(isV8UiEnabled('?v8art=0')).toBe(false);
-    expect(isV8UiEnabled('')).toBe(false);
-    expect(isV8UiEnabled(null)).toBe(false);
   });
-  it('toggles the root class', () => {
+  it('toggles the root class (on by default, off under ?v8art=0)', () => {
     const classes = new Set<string>();
     const fake = { classList: { toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) } } as unknown as Element;
+    applyV8UiRootClass(fake);
+    expect(classes.has(V8_UI_ROOT_CLASS)).toBe(true);
+    vi.stubGlobal('location', { search: '?v8art=0' });
     applyV8UiRootClass(fake);
     expect(classes.has(V8_UI_ROOT_CLASS)).toBe(false);
   });

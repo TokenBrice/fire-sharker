@@ -35,7 +35,7 @@ try {
   await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true }));
   page.on('pageerror', (e) => console.log('pageerror', e.message));
   await page.clock.install({ time: 0 });
-  await page.goto(`http://127.0.0.1:${o.port}/?v8art=1`);
+  await page.goto(`http://127.0.0.1:${o.port}/`);
   await page.clock.pauseAt(1000);
   const until = async (pred, arg, max = 3000) => {
     for (let i = 0; i < max; i++) { if (await page.evaluate(pred, arg)) return; await page.clock.runFor(16); }

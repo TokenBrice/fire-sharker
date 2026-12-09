@@ -263,6 +263,7 @@ describe('boss_c10_mega_fortress v0.8 rig (render-only, behind ?v8art=1)', () =>
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: legacy spec data, no overlay, split hulk, spinning quad', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(BOSS_C10_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_C10_VISUAL_SPEC.hulkWhole).toBe(false);
     expect(BOSS_C10_VISUAL_SPEC.animatedLayers.map((a) => [a.frames, a.partId])).toEqual([[['boss_c10_thruster_0', 'boss_c10_thruster_1'], 'boss_c10_mega_fortress_quad']]);
@@ -276,7 +277,6 @@ describe('boss_c10_mega_fortress v0.8 rig (render-only, behind ?v8art=1)', () =>
   });
 
   it('flag on: citadel data (no animated layers, one full-size scar layer, long shadows, aimed main gun, whole hulk)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_C10_VISUAL_SPEC.overlay).toBe(v8C10Overlay);
     expect(BOSS_C10_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(BOSS_C10_VISUAL_SPEC.animatedLayers).toEqual([]);
@@ -298,7 +298,7 @@ describe('boss_c10_mega_fortress v0.8 rig (render-only, behind ?v8art=1)', () =>
     const def = CLASSIC_BOSSES.boss_c10_mega_fortress;
     const unit = def.parts.find((q) => q.id === 'boss_c10_mega_fortress_fr')!.offsetXFx / 58;
     for (const on of [false, true]) {
-      if (on) vi.stubGlobal('location', { search: '?v8art=1' });
+      vi.stubGlobal('location', { search: on ? '' : '?v8art=0' });
       for (const p of BOSS_C10_VISUAL_SPEC.parts) {
         const simPart = def.parts.find((q) => q.id === p.partId)!;
         expect([p.offsetX * unit, p.offsetY * unit], p.partId).toEqual([simPart.offsetXFx, simPart.offsetYFx]);
@@ -339,7 +339,6 @@ describe('boss_c10_mega_fortress v0.8 rig (render-only, behind ?v8art=1)', () =>
   });
 
   it('flag on: every overlay sprite exists in the pack, across entry, damage tiers and the defeat sequence', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const seen = new Set<string>();
     for (const [phase, tier, entry, wreck, alive] of [
@@ -366,7 +365,6 @@ describe('boss_c10_mega_fortress v0.8 rig (render-only, behind ?v8art=1)', () =>
   });
 
   it('entrance: the searchlights converge on the player and lock on; the collapsed towers go dark', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     // overlay sprites are pooled (reused by the next call), so keep only the frame numbers
     const beams = (st: BossOverlayState) => { const out: BossOverlaySprite[] = []; v8C10Overlay(st, out); return out.filter((o) => o.id.startsWith('v8b_c10_beam_')).map((o) => Number(o.id.slice(-2))); };
     // player centred below the citadel: at the end of the entrance the left cone swings east, the right one west

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fire Sharker v0.8 (task h1) — full-page captures of the HUD / frame / overlays for UI look-and-fix rounds.
 // Prerequisite: `pnpm build`. Serves dist/ with its own `vite preview` and drives the v0.7 debug bridge.
-//   node tools/uiart/captureUi.mjs --port 4341 --out <dir> [--query v8art=1] [--viewports 1280x720,1920x1080]
+//   node tools/uiart/captureUi.mjs --port 4341 --out <dir> [--query ...] [--viewports 1280x720,1920x1080]
 //     [--modes solo,coop] [--scenes title,start,warning,boss,pause,refit,victory,gameover]
 // Real-time (not a frozen clock): frames are representative, not byte-identical.
 import { chromium } from '@playwright/test';
@@ -11,7 +11,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const o = { port: 4341, out: 'agents/graphics-review/captures/ui', query: 'v8art=1', viewports: '1920x1080', modes: 'solo', scenes: 'title,start,warning,boss,pause,refit,victory,gameover' };
+const o = { port: 4341, out: 'agents/graphics-review/captures/ui', query: '', viewports: '1920x1080', modes: 'solo', scenes: 'title,start,warning,boss,pause,refit,victory,gameover' };
 const argv = process.argv.slice(2).filter((a) => a !== '--');
 for (let i = 0; i < argv.length; i++) if (argv[i].startsWith('--')) o[argv[i].slice(2)] = argv[++i];
 if (Number(o.port) === 4173) throw new Error('port 4173 is reserved');

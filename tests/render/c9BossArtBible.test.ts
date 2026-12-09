@@ -239,6 +239,7 @@ describe('boss_c9_hovercraft_trio v0.8 rig (render-only, behind ?v8art=1)', () =
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: legacy spec data, no overlay, split hulk', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(BOSS_C9_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_C9_VISUAL_SPEC.hulkWhole).toBe(false);
     expect(BOSS_C9_VISUAL_SPEC.animatedLayers).toHaveLength(6);
@@ -249,7 +250,6 @@ describe('boss_c9_hovercraft_trio v0.8 rig (render-only, behind ?v8art=1)', () =
   });
 
   it('flag on: hovercraft data (shadows, cushions and plume via the overlay, one full-size scar layer, whole hulk)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_C9_VISUAL_SPEC.overlay).toBe(v8C9Overlay);
     expect(BOSS_C9_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(BOSS_C9_VISUAL_SPEC.animatedLayers).toEqual([]);
@@ -286,7 +286,6 @@ describe('boss_c9_hovercraft_trio v0.8 rig (render-only, behind ?v8art=1)', () =
   });
 
   it('flag on: every overlay sprite exists, across entry, per-craft damage, an escort spin-out/crash and the defeat', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const L = 'boss_c9_hovercraft_trio_escort_l', R = 'boss_c9_hovercraft_trio_escort_r';
     const G = ['boss_c9_hovercraft_trio_gun_l', 'boss_c9_hovercraft_trio_gun_r'];

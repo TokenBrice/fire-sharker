@@ -149,7 +149,6 @@ describe('Core Sector 2 ("Azure Armada") stage tile kit (b1)', () => {
       }
       expect(worst).toBeLessThanOrEqual(0.1);
 
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = await loadStageTiles(SECTOR_ID);
       expect(data).not.toBeNull();
       expect(data!.core).toBeDefined();
@@ -204,11 +203,10 @@ describe('Core Sector 2 ("Azure Armada") stage tile kit (b1)', () => {
 
   describe('runtime CoreStageTileField, query parity & legacy prop suppression', () => {
     it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       await stageTileKitPending(SECTOR_ID);
       expect(getTerrainFieldForSector(SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
 
-      vi.unstubAllGlobals();
+      vi.stubGlobal('location', { search: '?v8art=0' });
       expect(stageTileKitPending(SECTOR_ID)).toBeNull();
       const offField = getTerrainFieldForSector(SECTOR_ID);
       expect(offField).toBeInstanceOf(Sector2OceanField);
@@ -216,7 +214,6 @@ describe('Core Sector 2 ("Azure Armada") stage tile kit (b1)', () => {
     });
 
     it('keeps BiomeTerrainField query API 100% identical to analytic Sector2OceanField while suppressing legacy baked props', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(SECTOR_ID))!;
       const raw = new Sector2OceanField(SECTOR_ID);
       const wrapped = new CoreStageTileField(new Sector2OceanField(SECTOR_ID), data);
@@ -257,7 +254,6 @@ describe('Core Sector 2 ("Azure Armada") stage tile kit (b1)', () => {
     });
 
     it('blits 2x2 palette blocks on whole logical px and has zero visible popping across segment seams', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(SECTOR_ID))!;
       const field = new CoreStageTileField(new Sector2OceanField(SECTOR_ID), data);
       const allowed = new Set(Array.from(data.palette32.slice(1)));
@@ -310,7 +306,6 @@ describe('Core Sector 2 ("Azure Armada") stage tile kit (b1)', () => {
 
   describe('100% drawn water/solid agreement with sampleSurface across seeds & segment lengths', () => {
     it('agrees 100% at every live ground/sea enemy spawn & path point across multiple seeds and play styles', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(SECTOR_ID))!;
       const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(SECTOR_ID);
 
@@ -372,7 +367,6 @@ describe('Core Sector 2 ("Azure Armada") stage tile kit (b1)', () => {
     });
 
     it('agrees 100% across synthetic segment-length combinations on shipping lane & island spawn corridors', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(SECTOR_ID))!;
       const profiles: readonly (readonly number[])[] = [
         [0, 520, 1_180, 1_790, 2_510, 3_080, 3_760, 4_420],
@@ -493,7 +487,6 @@ describe('Core Sector 1 ("Emerald Foothills") stage tile kit (t1)', () => {
       }
       expect(worst).toBeLessThanOrEqual(0.1);
 
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = await loadStageTiles(S1_SECTOR_ID);
       expect(data).not.toBeNull();
       expect(data!.core).toBeDefined();
@@ -551,11 +544,10 @@ describe('Core Sector 1 ("Emerald Foothills") stage tile kit (t1)', () => {
 
   describe('runtime CoreStageTileField, query parity & legacy prop suppression', () => {
     it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       await stageTileKitPending(S1_SECTOR_ID);
       expect(getTerrainFieldForSector(S1_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
 
-      vi.unstubAllGlobals();
+      vi.stubGlobal('location', { search: '?v8art=0' });
       expect(stageTileKitPending(S1_SECTOR_ID)).toBeNull();
       const offField = getTerrainFieldForSector(S1_SECTOR_ID);
       expect(offField).toBeInstanceOf(Sector1TerrainField);
@@ -563,7 +555,6 @@ describe('Core Sector 1 ("Emerald Foothills") stage tile kit (t1)', () => {
     });
 
     it('keeps BiomeTerrainField query API 100% identical to analytic Sector1TerrainField while suppressing legacy canopies', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S1_SECTOR_ID))!;
       const raw = new Sector1TerrainField(S1_SECTOR_ID);
       const wrapped = new CoreStageTileField(new Sector1TerrainField(S1_SECTOR_ID), data);
@@ -602,7 +593,6 @@ describe('Core Sector 1 ("Emerald Foothills") stage tile kit (t1)', () => {
     });
 
     it('blits 2x2 palette blocks on whole logical px and has zero visible popping across segment seams', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S1_SECTOR_ID))!;
       const field = new CoreStageTileField(new Sector1TerrainField(S1_SECTOR_ID), data);
       const allowed = new Set(Array.from(data.palette32.slice(1)));
@@ -653,7 +643,6 @@ describe('Core Sector 1 ("Emerald Foothills") stage tile kit (t1)', () => {
 
   describe('100% drawn water/solid agreement with sampleSurface across seeds & segment lengths', () => {
     it('agrees 100% at every live ground enemy spawn & path point across multiple seeds and play styles', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S1_SECTOR_ID))!;
       const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S1_SECTOR_ID);
 
@@ -715,7 +704,6 @@ describe('Core Sector 1 ("Emerald Foothills") stage tile kit (t1)', () => {
     });
 
     it('agrees 100% across synthetic segment-length combinations on river core, valley ground spawns & fortress deck', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S1_SECTOR_ID))!;
       const profiles: readonly (readonly number[])[] = [
         [0, 1_080, 1_540, 2_620, 3_190, 4_330, 4_910, 5_810],
@@ -840,7 +828,6 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
     expect(pat.length).toBe(SEA_ZONES * tileset.sea.variants * SEA_FRAMES * tileset.sea.size * tileset.sea.size);
     for (const c of pat) expect(c >= W0 && c <= W1).toBe(true);
 
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const data = await loadStageTiles(S3_SECTOR_ID);
     expect(data).not.toBeNull();
     expect(data!.core).toBeDefined();
@@ -883,15 +870,13 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
   });
 
   it('honours ?v8art=1 flag, keeps BiomeTerrainField query parity, suppresses legacy props, and has zero seam popping', async () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     await stageTileKitPending(S3_SECTOR_ID);
     expect(getTerrainFieldForSector(S3_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
 
-    vi.unstubAllGlobals();
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(stageTileKitPending(S3_SECTOR_ID)).toBeNull();
     expect(getTerrainFieldForSector(S3_SECTOR_ID)).toBeInstanceOf(Sector3FoundryField);
 
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const data = (await loadStageTiles(S3_SECTOR_ID))!;
     const raw = new Sector3FoundryField(S3_SECTOR_ID);
     const wrapped = new CoreStageTileField(new Sector3FoundryField(S3_SECTOR_ID), data);
@@ -965,7 +950,6 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
   });
 
   it('agrees 100% between drawn slag/solid and sampleSurface across live stepped runs & synthetic segments', async () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const data = (await loadStageTiles(S3_SECTOR_ID))!;
     const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S3_SECTOR_ID);
 
@@ -1117,7 +1101,6 @@ describe('Core Sector 4 ("Scorched Dune Bastion") stage tile kit (t4)', () => {
       }
       expect(worst).toBeLessThanOrEqual(0.1);
 
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = await loadStageTiles(S4_SECTOR_ID);
       expect(data).not.toBeNull();
       expect(data!.core).toBeDefined();
@@ -1171,11 +1154,10 @@ describe('Core Sector 4 ("Scorched Dune Bastion") stage tile kit (t4)', () => {
 
   describe('runtime CoreStageTileField, query parity & seam continuity', () => {
     it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       await stageTileKitPending(S4_SECTOR_ID);
       expect(getTerrainFieldForSector(S4_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
 
-      vi.unstubAllGlobals();
+      vi.stubGlobal('location', { search: '?v8art=0' });
       expect(stageTileKitPending(S4_SECTOR_ID)).toBeNull();
       const offField = getTerrainFieldForSector(S4_SECTOR_ID);
       expect(offField).toBeInstanceOf(Sector4DuneField);
@@ -1183,7 +1165,6 @@ describe('Core Sector 4 ("Scorched Dune Bastion") stage tile kit (t4)', () => {
     });
 
     it('keeps BiomeTerrainField query API 100% identical to analytic Sector4DuneField while suppressing legacy baked props', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S4_SECTOR_ID))!;
       const raw = new Sector4DuneField(S4_SECTOR_ID);
       const wrapped = new CoreStageTileField(new Sector4DuneField(S4_SECTOR_ID), data);
@@ -1222,7 +1203,6 @@ describe('Core Sector 4 ("Scorched Dune Bastion") stage tile kit (t4)', () => {
     });
 
     it('blits 2x2 palette blocks, has zero popping across seams, and keeps filler landmarks out of replace-mode transition spans', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S4_SECTOR_ID))!;
       const field = new CoreStageTileField(new Sector4DuneField(S4_SECTOR_ID), data);
       const allowed = new Set(Array.from(data.palette32.slice(1)));
@@ -1285,7 +1265,6 @@ describe('Core Sector 4 ("Scorched Dune Bastion") stage tile kit (t4)', () => {
 
   describe('100% drawn water/solid agreement with sampleSurface across seeds & segment lengths', () => {
     it('agrees 100% at every live ground enemy spawn & path point across multiple seeds and play styles', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S4_SECTOR_ID))!;
       const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S4_SECTOR_ID);
 
@@ -1347,7 +1326,6 @@ describe('Core Sector 4 ("Scorched Dune Bastion") stage tile kit (t4)', () => {
     });
 
     it('agrees 100% across synthetic segment-length combinations on dry spawn flanks, dry bastion segments, and oasis core', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S4_SECTOR_ID))!;
       const profiles: readonly (readonly number[])[] = [
         [0, 520, 1_180, 1_790, 2_510, 3_080, 3_760, 4_420],
@@ -1478,7 +1456,6 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
       }
       expect(worst).toBeLessThanOrEqual(0.1);
 
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = await loadStageTiles(S5_SECTOR_ID);
       expect(data).not.toBeNull();
       expect(data!.core).toBeDefined();
@@ -1532,11 +1509,10 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
 
   describe('runtime CoreStageTileField, query parity & legacy prop suppression', () => {
     it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       await stageTileKitPending(S5_SECTOR_ID);
       expect(getTerrainFieldForSector(S5_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
 
-      vi.unstubAllGlobals();
+      vi.stubGlobal('location', { search: '?v8art=0' });
       expect(stageTileKitPending(S5_SECTOR_ID)).toBeNull();
       const offField = getTerrainFieldForSector(S5_SECTOR_ID);
       expect(offField).toBeInstanceOf(Sector5ArcticField);
@@ -1544,7 +1520,6 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
     });
 
     it('keeps BiomeTerrainField query API 100% identical to analytic Sector5ArcticField while suppressing legacy baked props', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S5_SECTOR_ID))!;
       const raw = new Sector5ArcticField(S5_SECTOR_ID);
       const wrapped = new CoreStageTileField(new Sector5ArcticField(S5_SECTOR_ID), data);
@@ -1583,7 +1558,6 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
     });
 
     it('blits 2x2 palette blocks on whole logical px and has zero visible popping across segment seams', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S5_SECTOR_ID))!;
       const field = new CoreStageTileField(new Sector5ArcticField(S5_SECTOR_ID), data);
       const allowed = new Set(Array.from(data.palette32.slice(1)));
@@ -1634,7 +1608,6 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
 
   describe('100% drawn water/solid agreement with sampleSurface across seeds, ground spawns & Cryo-Carrier treads', () => {
     it('agrees 100% at every live ground enemy & Cryo-Carrier tread point across multiple seeds and play styles', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S5_SECTOR_ID))!;
       const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S5_SECTOR_ID);
 
@@ -1714,7 +1687,6 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
     });
 
     it('agrees 100% across synthetic segment-length combinations on central sea spine & ground spawn corridors', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S5_SECTOR_ID))!;
       const profiles: readonly (readonly number[])[] = [
         [0, 520, 1_180, 1_790, 2_510, 3_080, 3_760, 4_420],
@@ -1825,7 +1797,6 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
       }
       expect(worst).toBeLessThanOrEqual(0.1);
 
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = await loadStageTiles(S6_SECTOR_ID);
       expect(data).not.toBeNull();
       expect(data!.core).toBeDefined();
@@ -1870,11 +1841,10 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
 
   describe('runtime CoreStageTileField, query parity & elastic seam continuity', () => {
     it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       await stageTileKitPending(S6_SECTOR_ID);
       expect(getTerrainFieldForSector(S6_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
 
-      vi.unstubAllGlobals();
+      vi.stubGlobal('location', { search: '?v8art=0' });
       expect(stageTileKitPending(S6_SECTOR_ID)).toBeNull();
       const offField = getTerrainFieldForSector(S6_SECTOR_ID);
       expect(offField).toBeInstanceOf(Sector6SkyField);
@@ -1882,7 +1852,6 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
     });
 
     it('keeps BiomeTerrainField query API 100% identical to analytic Sector6SkyField while suppressing legacy props', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S6_SECTOR_ID))!;
       const raw = new Sector6SkyField(S6_SECTOR_ID);
       const wrapped = new CoreStageTileField(new Sector6SkyField(S6_SECTOR_ID), data);
@@ -1910,7 +1879,6 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
     });
 
     it('blits 2x2 palette blocks on whole logical px and has zero visible popping across segment seams', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S6_SECTOR_ID))!;
       const field = new CoreStageTileField(new Sector6SkyField(S6_SECTOR_ID), data);
       const allowed = new Set(Array.from(data.palette32.slice(1)));
@@ -1961,7 +1929,6 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
 
   describe('100% drawn deck vs cloud_abyss agreement across seeds & segment lengths', () => {
     it('agrees 100% at every live ground enemy spawn & path point across multiple seeds and play styles', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S6_SECTOR_ID))!;
       const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S6_SECTOR_ID);
 
@@ -2023,7 +1990,6 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
     });
 
     it('agrees 100% across synthetic segment-length combinations on deck & cloud_abyss corridors', async () => {
-      vi.stubGlobal('location', { search: '?v8art=1' });
       const data = (await loadStageTiles(S6_SECTOR_ID))!;
       const profiles: readonly (readonly number[])[] = [
         [0, 520, 1_180, 2_530, 3_180, 4_620, 5_240, 6_500],

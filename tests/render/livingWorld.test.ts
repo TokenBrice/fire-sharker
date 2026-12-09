@@ -4,7 +4,11 @@
  *
  * Pure headless Vitest (zero PixiJS, zero DOM).
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
+beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
+afterAll(() => vi.unstubAllGlobals());
 import type { EnemyId } from '@content/types';
 import {
   BOSS_RESERVED_SLOTS,

@@ -1,9 +1,11 @@
 /// <reference types="vite/client" />
-// v0.8 sprite packs (IMPLEMENTATION_PLAN_V0.8.md §5.2). Only used with `?v8art=1`.
+// v0.8 sprite packs (IMPLEMENTATION_PLAN_V0.8.md §5.2; Phase 6 default on, opt out via `?v8art=0`).
 //
-// Every pack directory listed in `assets/sprites/packs.json` that exists is loaded (PNG + manifest v1; a missing
-// directory is skipped). The manifests drive the mapping onto the legacy procedural sprite ids, so the renderer keeps
-// calling `atlas.get(<legacy id>)`:
+// Core packs (`corePacks` in `assets/sprites/packs.json`: player planes + pickups/small scouts) load once into the
+// permanent Core atlas; per-stage packs (`stagePacks[sectorId]`: stage enemies, boss, landmarks) load lazily on stage
+// entry and mount into the Sector atlas (unmounted on stage swap) to keep boot fast and atlas VRAM well under 64 MB.
+// The manifests drive the mapping onto the legacy procedural sprite ids, so the renderer keeps calling
+// `atlas.get(<legacy id>)`:
 //   - `"replaces": "<legacy id>"` on a sprite: the legacy id resolves to this sprite.
 //   - `"wreckOf": "<legacy husk id>"`: same, for husk/wreck sprites. `"wreckOf": "<enemy id>"` (a key of ENEMIES)
 //     gives that enemy its own wreck, also where the legacy husk is shared or absent (ships).
@@ -44,6 +46,18 @@ export interface V8Mapping {
 
 export interface V8SpritePack extends V8Mapping {
   readonly sprites: ReadonlyMap<string, AtlasBakedInput>;
+}
+
+export interface V8LoadedPack {
+  readonly dir: string;
+  readonly manifest: SpriteManifestV1;
+  readonly sprites: ReadonlyMap<string, AtlasBakedInput>;
+}
+
+export interface V8LoadedPackBundle {
+  readonly packs: readonly V8LoadedPack[];
+  readonly sprites: ReadonlyMap<string, AtlasBakedInput>;
+  readonly dirs: readonly string[];
 }
 
 export const v8Frame = (n: number): string => String(n).padStart(2, '0');
@@ -96,8 +110,20 @@ export function v8DirIndex(count: 9 | 16, rotation: number): number {
   return Math.max(0, Math.min(8, 4 - Math.round(a / DIR16)));
 }
 
+function dataUrlToBlob(url: string): Blob {
+  const comma = url.indexOf(',');
+  const header = comma >= 0 ? url.slice(5, comma) : '';
+  const mime = header.split(';')[0] || 'image/png';
+  const body = comma >= 0 ? url.slice(comma + 1) : '';
+  const bin = atob(body);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
 async function decodePng(url: string): Promise<{ data: Uint8ClampedArray; width: number }> {
-  const blob = await (await fetch(url)).blob();
+  // Decode inlined `data:` URIs locally so Tauri's `connect-src 'self'` CSP never blocks `fetch(data:...)`.
+  const blob = url.startsWith('data:') ? dataUrlToBlob(url) : await (await fetch(url)).blob();
   const bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const canvas =
     typeof OffscreenCanvas !== 'undefined'
@@ -118,7 +144,32 @@ function manifestKey(dir: string): string | undefined {
   return keys.length === 1 ? keys[0] : undefined;
 }
 
-async function loadPack(dir: string): Promise<{ manifest: SpriteManifestV1; sprites: Map<string, AtlasBakedInput> } | null> {
+const PACK_ORDER = new Map<string, number>(PACK_LIST.packs.map((dir, i) => [dir, i]));
+const STAGE_PACKS_MAP: Readonly<Record<string, readonly string[]>> =
+  (PACK_LIST as { readonly stagePacks?: Readonly<Record<string, readonly string[]>> }).stagePacks ?? {};
+const CORE_PACK_DIRS: readonly string[] =
+  (PACK_LIST as { readonly corePacks?: readonly string[] }).corePacks ?? PACK_LIST.packs;
+
+// Packs referenced by >= 2 stages (shared enemy sheets, ~4.5 MB total CPU RAM) are cached across stage swaps;
+// single-stage boss & landmark packs are released when leaving a stage so CPU RAM stays bounded.
+const SHARED_STAGE_PACK_DIRS: ReadonlySet<string> = (() => {
+  const counts = new Map<string, number>();
+  for (const dirs of Object.values(STAGE_PACKS_MAP)) {
+    for (const d of dirs) counts.set(d, (counts.get(d) ?? 0) + 1);
+  }
+  const out = new Set<string>();
+  for (const [d, c] of counts) if (c >= 2) out.add(d);
+  return out;
+})();
+
+const sharedPackCache = new Map<string, Promise<V8LoadedPack | null>>();
+let coreBundlePromise: Promise<V8LoadedPackBundle | null> | null = null;
+let decodedCoreBundle: V8LoadedPackBundle | null = null;
+let decodedStageSectorId: string | null = null;
+let decodedStageBundle: V8LoadedPackBundle | null = null;
+const stageBundleLoading = new Map<string, Promise<V8LoadedPackBundle | null>>();
+
+async function loadPackRaw(dir: string): Promise<V8LoadedPack | null> {
   const key = manifestKey(dir);
   if (!key) return null;
   try {
@@ -126,25 +177,116 @@ async function loadPack(dir: string): Promise<{ manifest: SpriteManifestV1; spri
     const loadUrl = IMAGES[`../../../assets/sprites/${dir}/${manifest.image}`];
     if (manifest.version !== 1 || !loadUrl) return null;
     const png = await decodePng(await loadUrl());
-    return { manifest, sprites: sliceManifestSprites(manifest, png.data, png.width) };
+    return { dir, manifest, sprites: sliceManifestSprites(manifest, png.data, png.width) };
   } catch (err) {
     console.warn(`v8 sprite pack ${dir} failed to load; skipped`, err);
     return null;
   }
 }
 
-/** Load every listed pack, or `null` when the flag is off or nothing loads. */
-export async function loadV8SpritePacks(isEnemyId: (id: string) => boolean): Promise<V8SpritePack | null> {
-  if (!isV8ArtEnabled()) return null;
-  const loaded = (await Promise.all(PACK_LIST.packs.map(loadPack))).filter((p) => p !== null);
+function loadPack(dir: string): Promise<V8LoadedPack | null> {
+  if (SHARED_STAGE_PACK_DIRS.has(dir)) {
+    let cached = sharedPackCache.get(dir);
+    if (!cached) {
+      cached = loadPackRaw(dir);
+      sharedPackCache.set(dir, cached);
+    }
+    return cached;
+  }
+  return loadPackRaw(dir);
+}
+
+function packBundleFrom(loaded: readonly V8LoadedPack[]): V8LoadedPackBundle | null {
   if (!loaded.length) return null;
+  const ordered = [...loaded].sort((a, b) => (PACK_ORDER.get(a.dir) ?? 0) - (PACK_ORDER.get(b.dir) ?? 0));
   const sprites = new Map<string, AtlasBakedInput>();
-  for (const p of loaded) for (const [id, s] of p.sprites) sprites.set(id, s);
-  const mapping = resolveV8Mapping(
-    loaded.map((p) => p.manifest as unknown as V8MappingManifest),
+  for (const p of ordered) for (const [id, s] of p.sprites) sprites.set(id, s);
+  return { packs: ordered, sprites, dirs: ordered.map((p) => p.dir) };
+}
+
+/** Pack directories required for `sectorId` (excluding core packs already resident in the Core atlas). */
+export function stagePackDirsForSector(sectorId: string): readonly string[] {
+  const mapped = STAGE_PACKS_MAP[sectorId];
+  if (mapped) return mapped;
+  const coreSet = new Set(CORE_PACK_DIRS);
+  return PACK_LIST.packs.filter((d) => !coreSet.has(d));
+}
+
+/** Load the session-resident core packs (player planes + pickups/small scouts), cached once per session. */
+export async function loadV8CorePacks(): Promise<V8LoadedPackBundle | null> {
+  if (!isV8ArtEnabled()) return null;
+  if (decodedCoreBundle) return decodedCoreBundle;
+  if (!coreBundlePromise) {
+    coreBundlePromise = Promise.all(CORE_PACK_DIRS.map(loadPackRaw)).then((list) => {
+      const bundle = packBundleFrom(list.filter((p): p is V8LoadedPack => p !== null));
+      decodedCoreBundle = bundle;
+      return bundle;
+    });
+  }
+  return coreBundlePromise;
+}
+
+/** Currently decoded stage pack bundle if it matches `sectorId`, else `null`. */
+export function peekV8StagePackBundle(sectorId: string): V8LoadedPackBundle | null {
+  return decodedStageSectorId === sectorId ? decodedStageBundle : null;
+}
+
+/** Load `sectorId`'s lazy sprite packs (reusing cached shared enemy packs; dropping the outgoing stage's boss/landmarks). */
+export function loadV8StagePacks(sectorId: string): Promise<V8LoadedPackBundle | null> {
+  if (!isV8ArtEnabled()) return Promise.resolve(null);
+  const hit = peekV8StagePackBundle(sectorId);
+  if (hit) return Promise.resolve(hit);
+  let p = stageBundleLoading.get(sectorId);
+  if (!p) {
+    const dirs = stagePackDirsForSector(sectorId);
+    p = Promise.all(dirs.map(loadPack)).then((list) => {
+      stageBundleLoading.delete(sectorId);
+      const bundle = packBundleFrom(list.filter((x): x is V8LoadedPack => x !== null));
+      decodedStageSectorId = sectorId;
+      decodedStageBundle = bundle;
+      return bundle;
+    });
+    stageBundleLoading.set(sectorId, p);
+  }
+  return p;
+}
+
+/**
+ * Promise to await before mounting `sectorId`'s Sector Pack, or `null` when nothing needs loading
+ * (flag off or `sectorId`'s packs are already decoded). Mirrors `stageTileKitPending`.
+ */
+export function v8StagePacksPending(sectorId: string): Promise<V8LoadedPackBundle | null> | null {
+  if (!isV8ArtEnabled() || peekV8StagePackBundle(sectorId) !== null) return null;
+  return loadV8StagePacks(sectorId);
+}
+
+/** Merge core + active stage pack manifests in canonical `packs.json` priority order. */
+export function resolveMergedV8Mapping(
+  coreBundle: V8LoadedPackBundle | null,
+  stageBundle: V8LoadedPackBundle | null,
+  isEnemyId: (id: string) => boolean,
+): V8Mapping {
+  const combined: V8LoadedPack[] = [];
+  if (coreBundle) combined.push(...coreBundle.packs);
+  if (stageBundle) combined.push(...stageBundle.packs);
+  combined.sort((a, b) => (PACK_ORDER.get(a.dir) ?? 0) - (PACK_ORDER.get(b.dir) ?? 0));
+  return resolveV8Mapping(
+    combined.map((p) => p.manifest as unknown as V8MappingManifest),
     isEnemyId,
   );
-  return { sprites, ...mapping };
+}
+
+/** Load every listed pack eagerly, or `null` when the flag is off or nothing loads. */
+export async function loadV8SpritePacks(isEnemyId: (id: string) => boolean): Promise<V8SpritePack | null> {
+  if (!isV8ArtEnabled()) return null;
+  const loaded = (await Promise.all(PACK_LIST.packs.map(loadPackRaw))).filter((p): p is V8LoadedPack => p !== null);
+  const bundle = packBundleFrom(loaded);
+  if (!bundle) return null;
+  const mapping = resolveV8Mapping(
+    bundle.packs.map((p) => p.manifest as unknown as V8MappingManifest),
+    isEnemyId,
+  );
+  return { sprites: bundle.sprites, ...mapping };
 }
 
 // p2: the Track S `v8s_player_*` bank-id helper and `V8_PLAYER` sockets (interim P1 Fire Shark stand-in) are retired;

@@ -5,7 +5,11 @@
  * (no WebGL), Palette Law checks run on baked RGBA, and the 2P worst-case coverage gate
  * rasterizes the exact group-composited `L4_PlayerFire` footprint every tick.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
+beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
+afterAll(() => vi.unstubAllGlobals());
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { WeaponId } from '@content/types';
