@@ -63,18 +63,15 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['desert', 'rock', 'hardstand'],
     landmarkPack: 'assets/sprites/classic_s1-landmarks',
     hashes: [
-      '7bebaaa0592cfe45e8b87a3e792d106f0096b17853590593f0f6a7e6ffa99012',
-      '47a0059537a57c19baae071da05035e4e2aab763039963c370dadcf4a584b1bb',
-      'c9e6f56236f90558ee09eef2de2674e7f9bec5f1fd82c5836725477b4222d43e',
-      'bf48ff0c9c7c22ef908c9b96d5c92e343c897f23e93718c81dc98f03b2343faf',
-      'd1e088a5e086511437ba8cfa71c1f74a9d5d0d369a869cf70299cea3a576bfff',
+      'b4730c682ebdee86d6f3855f19f368e41c8e53f2ec65d72258f2e271d48e461b',
+      'e9cb4b9f8e98705c6fd243bd37f70b3f687be0fe0ebe8047633bf8822d05520c',
+      '434dbb53baad3094a57c1a58ce438ce0ffbf8ceae50183efb5f1661868060e45',
+      '8c91fd38ff08f65ad53dcc197c989001002493171e225eef8e36d902d90b73bd',
+      '4614c163e4312afbfa428826a86b09bf1983af961b57390229176f6797341824',
     ],
     landmarks: { min: 8, max: 14, types: 6 },
     blitRow2x: 3200, // canyon: rock mesas, a gun-port wall, sand
-    // k1's row of three white hangars is a decoration, unlike the rust-red single destructible hangar
-    lookAlikeOk: /^v8p_lm_s1_hangar_row$/,
-    // k1's twin transport carries 8 px of #b8860b (V 0.72): reported to k1, exempt until recoloured
-    hazardYellowOk: /^v8p_lm_s1_aircraft_a$/,
+    // f3: no exemptions any more (hangar row renamed vault_sheds with muted brick bands; the transport's chocks recoloured)
   },
   // w3: Classic Stage 3 (tropical archipelago, tools/tilegen/stage/configs/classic_s3.mjs + seaLagoon.mjs)
   {
@@ -83,11 +80,11 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['sea', 'vegetation', 'ground'],
     landmarkPack: 'assets/sprites/classic_s3-landmarks',
     hashes: [
-      'e5b65b5fbab61e16a9bbd7fc20a23c42900217ce56de47c68441c76c07cdecaf',
-      'f60f5b325baed1cff902aaf50c88187083a41150dbf294814a47d08cf2d86ac3',
-      '4ead750271c127d9f7ebab19b6933bf1f23e15f4602e2c5e6ba267f923411ff9',
-      '1f38574a5219cb40398801f45484a38adb75bab908c25aadfa60a4153c740493',
-      '9842f6b89757cda31da217a0c2c922f0031b56123dd9e873c526c127b4276016',
+      '22202d30e1bdec1059f32852ed8bb12443ca3e838e313187984e07ebef0ac2de',
+      '922982ffbf020ac071d1468e53737f52a81993cde050332be3d76efd4d783538',
+      '444f716bb896f76eba250155c6e38ff1aa1fc6d704f792df07ae4e72eaf3ed4a',
+      '364ad23cb5a7a2b38bcb4e5bc10aeb2b71b631c2d44565112deb71be4d894a82',
+      'c912e18ed67ede6e209a780dfd5172799e46dc72f28f6d1e48011664e81b6b1c',
     ],
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 4060, // crosses the first island's south coast (lagoon, surf, beach, jungle)

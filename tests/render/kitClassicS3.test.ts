@@ -16,13 +16,13 @@ const sha = (p: string) => createHash('sha256').update(readFileSync(resolve(ROOT
 
 /** Update deliberately when the art changes (node tools/artgen/stages/classic_s3_{kit,landmarks}.mjs). */
 const PINNED: Record<string, string> = {
-  'assets/palettes/classic_s3.json': '45ed5766a8f961c8c8b3c8c0304977bde07711542024d6679243031dab4c785d',
-  'assets/tiles/classic_s3/kit.png': '0c6f841170706292b0cf25f718c6839e3518bbc401bd1ae7a6ddf3e5a431b5d9',
+  'assets/palettes/classic_s3.json': '9c8efe43dc3a20c846f9f310b8f2e4c45616675555bb2953e7a0ce1402992301',
+  'assets/tiles/classic_s3/kit.png': '02b8b3698baf5cd77406c96ca9c64165deb5bbe4552a68e09ed3674ae5c11cc3',
   'assets/tiles/classic_s3/kit.json': '06484812b9934de79839a3b22213ada1c89867891699bb8821e9a034500e4461',
-  'assets/tiles/classic_s3/water.png': '03038ada328ad93b5b5baad0485ac2a2707ed5aee396556de479d9b8e1b8b80c',
+  'assets/tiles/classic_s3/water.png': '02dad84d1fab027c9a1d95221b1b335363ad47a694e36d9a187bc8dbfaa80f1a',
   'assets/tiles/classic_s3/water.json': 'd3ab6bc3af80e9702b72a6b26538e93cfc3ba6a7b4a9453b0452b4828643270d',
-  'assets/sprites/classic_s3-landmarks/landmarks.png': '1f38574a5219cb40398801f45484a38adb75bab908c25aadfa60a4153c740493',
-  'assets/sprites/classic_s3-landmarks/manifest.json': '9842f6b89757cda31da217a0c2c922f0031b56123dd9e873c526c127b4276016',
+  'assets/sprites/classic_s3-landmarks/landmarks.png': '364ad23cb5a7a2b38bcb4e5bc10aeb2b71b631c2d44565112deb71be4d894a82',
+  'assets/sprites/classic_s3-landmarks/manifest.json': 'c912e18ed67ede6e209a780dfd5172799e46dc72f28f6d1e48011664e81b6b1c',
 };
 
 interface Pal { shared: { black: string }; sea: string[]; vegetation: string[]; ground: string[]; structures: Record<string, string[]> }

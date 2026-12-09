@@ -1,4 +1,4 @@
-// v8p_lm_s1_hangar_row (task k1), Track L decorative landmark: a row of three ivory barrel-vault hangars with
+// v8p_lm_s1_vault_sheds (task k1; f3: renamed from hangar_row, brick bands muted), Track L decorative landmark: a row of three ivory barrel-vault hangars with
 // red-banded gable ends, open dark bays facing south onto a strip of concrete, a tall workshop block at the east end. Distinct from the destructible
 // enemy hangar (single rust-red shed, yellow apron stripes).
 import { box, lathe, recolor, type Mesh } from '../../mesh.ts';
@@ -19,8 +19,8 @@ export function hangarRow(): Mesh {
       const x = (t.p[0][0] + t.p[1][0] + t.p[2][0]) / 3 - cx;
       return { mat: 'livery_ivory', bias: x < -6 ? 1 : x > 5 ? -1 : 0 };
     }));
-    // red gable band at the north end, roof ribs
-    m.push(...vault(cx, -19, -16, 10.3, 0).map((t) => ({ ...t, mat: 'livery_red' })));
+    // muted brick gable band (f3: was livery red, out-shouted the enemies) at the north end, roof ribs
+    m.push(...vault(cx, -19, -16, 10.3, 0).map((t) => ({ ...t, mat: 'citadel_brick' })));
     for (const y of [-8, 1]) m.push(...vault(cx, y, y + 1, 10.25, -1));
     // open bay: dark interior visible under the south eave, door leaves pushed aside
     m.push(...box(cx - 8, 8, cx + 8, 11, 0, 0.8, M('dark_metal', -1)));

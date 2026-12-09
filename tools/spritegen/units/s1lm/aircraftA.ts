@@ -18,7 +18,7 @@ export function aircraftA(): Mesh {
     m.push(...lathe([[-2, 1.6], [6, 2.6], [12, 2.4], [13, 1.4]], 10, { ...M('steel', 0), cx: x, cz: 5.8, rz: 0.9 }));
     m.push(...box(x - 5, 13, x + 5, 13.8, 6.3, 6.8, M('dark_metal', 1)));
   }
-  // wheel chocks
-  for (const x of [-11, 11]) m.push(...box(x - 1.5, 16, x + 1.5, 17, 0, 1, M('marking_yellow', 0)));
+  // wheel chocks (f3: dark rubber, no hazard yellow)
+  for (const x of [-11, 11]) m.push(...box(x - 1.5, 16, x + 1.5, 17, 0, 1, M('dark_metal', 1)));
   return m;
 }

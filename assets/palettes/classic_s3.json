@@ -1,6 +1,6 @@
 {
   "stage": "classic_s3",
-  "note": "v0.8 Classic Stage 3 (tropical archipelago) palette. Original palette; ramps run dark to light. Sea: shadow SH, deep cobalt-teal weave D0-D3, crest D4, glint D5; lagoon shelf L0-L4 (L0 = drop-off rim); reef under water R0-R3; sandbar under water B0 body, B1 ripple; surf foam F0 edge, F1 core. Vegetation: jungle V0-V6 (V5-V6 lit top-left clusters). Ground: sand S0 wet line, S1 wet sand, S2-S4 cream beach; rock K0-K3 (warm, not grey-on-grey); concrete C0-C2 gun platform; wood W0-W2 pier planks. structures = landmark-only ramps. Bullet-safe: every terrain colour keeps OKLab dE >= 12 from the enemy-bullet magenta in raw, CVD and high-contrast paths, so mid-bright cyans (V 0.6-0.85) are avoided: lagoon is a jade-teal body with pale strands.",
+  "note": "v0.8 Classic Stage 3 (tropical archipelago) palette. Original palette; ramps run dark to light. Sea: shadow SH, deep cobalt-teal weave D0-D3, crest D4, glint D5; lagoon shelf L0-L4 (L0 = drop-off rim); reef under water R0-R3; sandbar under water B0 body, B1 ripple; surf foam F0 edge, F1 core. Vegetation: jungle V0-V6 (V5-V6 lit top-left clusters). Ground: sand S0 wet line, S1 wet sand, S2-S4 cream beach; rock K0-K3 (warm, not grey-on-grey); concrete C0-C2 gun platform; wood W0-W2 pier planks. structures = landmark-only ramps. Bullet-safe: every terrain colour keeps OKLab dE >= 12 from the enemy-bullet magenta in raw, CVD and high-contrast paths, so mid-bright cyans (V 0.6-0.85) are avoided: lagoon is a jade-teal body with pale strands. f3: beach sand S2-S4 darkened ~10% in value (body V 0.88); the landmark-only structures ramps share terrain colours where one is within a small OKLab step, so the stage holds <= 48 unique colours (tools/artgen/stages/classic_s3_f3.mjs).",
   "shared": {
     "black": "#0b0d1a"
   },
@@ -21,8 +21,8 @@
     "#11736b",
     "#3f8c66",
     "#9fd6bf",
-    "#c9dca8",
-    "#b8d8a8",
+    "#93a877",
+    "#a3b585",
     "#cdf6ef",
     "#f6fdf8"
   ],
@@ -38,9 +38,9 @@
   "ground": [
     "#7a5a36",
     "#94744a",
-    "#d6b67e",
-    "#ecd29c",
-    "#f9ebc4",
+    "#c1a471",
+    "#d4bd8c",
+    "#e0d4b0",
     "#2e2626",
     "#544640",
     "#82705e",
@@ -60,20 +60,20 @@
       "#e8774a"
     ],
     "white": [
-      "#6d7a8a",
+      "#6b737e",
       "#a9b6c2",
-      "#dfe6ea"
+      "#cdf6ef"
     ],
     "teal": [
-      "#16424a",
-      "#24686c",
-      "#3f9690"
+      "#0b4a62",
+      "#106a70",
+      "#3f8c66"
     ],
     "thatch": [
-      "#5c4022",
-      "#8c6a38",
-      "#bf9c58",
-      "#e3c986"
+      "#544640",
+      "#94744a",
+      "#c1a471",
+      "#d4bd8c"
     ]
   }
 }

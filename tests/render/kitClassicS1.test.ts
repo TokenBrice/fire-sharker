@@ -13,13 +13,13 @@ const ROOT = resolve(__dirname, '../..');
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 /** Update deliberately when the art changes (`node tools/artgen/stages/classic_s1.mjs palette|kit`,
- *  `node tools/artgen/stages/classic_s1_landmarks.ts`). */
+ *  landmarks: `node tools/artgen/stages/classic_s1_landmarks_f3.ts`, f3). */
 const PINNED = {
   palette: 'db4d3ad9c47d8e6e42949fbd47cf58eb2ce9c7d2bbfa6fcb4f3743cacbe9bb29',
   kitJson: 'e7f35bd3cd739af252cb8e2552204fd3af664985d1041c8ddf3292dbd58f5138',
   kitPng: '93d01b569f1aae2c5748a1c1da1c1a2bdb9ec800ad9ee6c06cb7113a788c6174',
-  lmManifest: 'd1e088a5e086511437ba8cfa71c1f74a9d5d0d369a869cf70299cea3a576bfff',
-  lmPng: 'bf48ff0c9c7c22ef908c9b96d5c92e343c897f23e93718c81dc98f03b2343faf',
+  lmManifest: '4614c163e4312afbfa428826a86b09bf1983af961b57390229176f6797341824',
+  lmPng: '8c91fd38ff08f65ad53dcc197c989001002493171e225eef8e36d902d90b73bd',
 };
 
 interface Palette { stage: string; order: string[]; shared: { black: string }; [k: string]: unknown }
@@ -177,7 +177,7 @@ describe('classic_s1 landmark pack', () => {
   it('is a schema-v1 pack of decorative v8p_lm_s1_* set-pieces on the terrain layer', () => {
     expect(lm.version).toBe(1);
     const types = lm.sprites.map((s) => s.id.replace('v8p_lm_s1_', ''));
-    expect(types).toEqual(['control_tower', 'hangar_row', 'bowsers', 'radar', 'water_tower', 'aircraft_a', 'aircraft_b', 'palms', 'wreck', 'gun_pit']);
+    expect(types).toEqual(['control_tower', 'vault_sheds', 'bowsers', 'radar', 'water_tower', 'aircraft_a', 'aircraft_b', 'palms', 'wreck', 'crate_berm']);
     for (const s of lm.sprites) {
       expect(s).toMatchObject({ layer: 'L0_Terrain', pixelScale: 1, silhouette: false, anchorX: 0, anchorY: 0 });
       expect(s.tags).toContain('decorative');

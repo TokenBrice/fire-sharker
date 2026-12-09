@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/classic_s3_landmarks.mjs (PixelLab v2 + clean, coded)",
+ "generator": "tools/artgen/stages/classic_s3_landmarks.mjs (PixelLab v2 + clean, coded) + tools/artgen/stages/classic_s3_f3.mjs (palette fold, sand, mast wires)",
  "image": "landmarks.png",
  "note": "Decorative Classic Stage 3 set-pieces, top-left anchored, hard cast shadow baked (black, alpha 150) toward the lower-right; sea pieces carry a baked foam ring. Not wired yet: map anchors v8_landmark_s3_<type> are expected to resolve to v8p_lm_s3_<type>.",
  "sprites": [
@@ -22,7 +22,7 @@
     "stilt_huts"
    ],
    "rawSource": "k3_lm_huts/raw_2.png",
-   "colors": 8
+   "colors": 7
   },
   {
    "id": "v8p_lm_s3_palms_a",
@@ -122,7 +122,7 @@
     "lighthouse_rock"
    ],
    "rawSource": "coded:tools/artgen/stages/classic_s3_landmarks.mjs",
-   "colors": 16
+   "colors": 15
   },
   {
    "id": "v8p_lm_s3_rock_stacks",
@@ -182,7 +182,7 @@
     "radio_mast"
    ],
    "rawSource": "coded:tools/artgen/stages/classic_s3_landmarks.mjs",
-   "colors": 11
+   "colors": 10
   },
   {
    "id": "v8p_lm_s3_jetty",

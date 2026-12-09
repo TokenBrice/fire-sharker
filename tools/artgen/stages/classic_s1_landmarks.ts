@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Classic Stage 1 decorative landmark pack (task k1): `node tools/artgen/stages/classic_s1_landmarks.ts [--preview d]`
-// Writes assets/sprites/classic_s1-landmarks/{manifest.json,landmarks.png} (schema v1, ids v8p_lm_s1_*, L0_Terrain,
+// (f3: the committed pack is now written by classic_s1_landmarks_f3.ts, which needs no raw cache; this k1 builder
+// lists the same pieces.) Writes assets/sprites/classic_s1-landmarks/{manifest.json,landmarks.png} (schema v1, ids v8p_lm_s1_*, L0_Terrain,
 // top-left anchored, as assets/sprites/pilot-landmarks). Deterministic given the PixelLab raw cache.
 //  - Hard-surface set-pieces are Track L (tools/spritegen/units/s1lm/*.ts, rendered with `contrast: 'punchy'`); their
 //    ground shadow is every triangle projected along the key light onto z = 0, so tall parts throw long shadows.
@@ -22,6 +23,7 @@ import { radar } from '../../spritegen/units/s1lm/radar.ts';
 import { waterTower } from '../../spritegen/units/s1lm/waterTower.ts';
 import { aircraftA } from '../../spritegen/units/s1lm/aircraftA.ts';
 import { aircraftB } from '../../spritegen/units/s1lm/aircraftB.ts';
+import { crateBerm } from '../../spritegen/units/s1lm/crateBerm.ts';
 import { DESERT, ROCK, SHARED_BLACK } from './classic_s1_palette.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -71,7 +73,7 @@ function groundShadow(mesh: Mesh, spec: RenderSpec): Uint8Array {
   return out;
 }
 
-function trackL(mesh: Mesh, extra: Partial<RenderSpec> = {}): Img {
+export function trackL(mesh: Mesh, extra: Partial<RenderSpec> = {}): Img {
   const b = boundsOf(mesh);
   const ax = Math.ceil(-b.x0) + 2, ay = Math.ceil(-b.y0) + 2;
   const spec: RenderSpec = {
@@ -116,7 +118,7 @@ export function buildLandmarks(): Built[] {
   const P = (type: string, raw: string, colors: string[], shadow: number): Built => ({ type, img: pixellab(raw, colors, shadow).img, source: `pixellab:${raw}`, track: 'pixellab' });
   return [
     L('control_tower', controlTower(), 'controlTower.ts'),
-    L('hangar_row', hangarRow(), 'hangarRow.ts'),
+    L('vault_sheds', hangarRow(), 'hangarRow.ts'), // f3: renamed from hangar_row
     L('bowsers', bowsers(), 'bowsers.ts'),
     L('radar', radar(), 'radar.ts'),
     L('water_tower', waterTower(), 'waterTower.ts'),
@@ -124,7 +126,7 @@ export function buildLandmarks(): Built[] {
     L('aircraft_b', aircraftB(), 'aircraftB.ts'),
     P('palms', 'k1_lm_palms/raw_13.png', [SHARED_BLACK, ROCK.V0, ROCK.V1, ROCK.V2, ROCK.V3, ROCK.V4, DESERT.D0, DESERT.D1, DESERT.D2], 7),
     P('wreck', 'k1_lm_wreck/raw_28.png', [SHARED_BLACK, ...UNITS.rust!, ...UNITS.dark_metal!.slice(1), DESERT.S0, DESERT.S1, DESERT.S2, UNITS.desert_tan![3]!, UNITS.desert_tan![4]!], 3),
-    P('gun_pit', 'k1_lm_gunpit/raw_23.png', [SHARED_BLACK, ...UNITS.canvas_cream!, ...UNITS.desert_tan!.slice(1), ...UNITS.teak!.slice(1, 4), DESERT.S0, DESERT.S1], 3),
+    L('crate_berm', crateBerm(), 'crateBerm.ts'), // f3: replaces the PixelLab gun pit (read as a turret pit)
   ];
 }
 
