@@ -690,9 +690,9 @@ export function samplePlayerShots(
     } // end x2
     let sampleX = xFx / FX_SCALE;
     let sampleY = yFx / FX_SCALE;
-    // Under v0.8, freshly emitted angled flank Flamer segments AND freshly spawned Spread bolts shift forward
-    // from the larger 36×32 plane's nose/gun barrels so newly fired bolts never overlap the red wings! Only a
-    // plane drawn with v0.8 art that has a rig (p2: `v8PlaneRig`) gets the push; v0.7 hulls keep their sockets.
+    // Under v0.8, freshly emitted angled flank Flamer segments shift forward from the larger 34×32 plane's
+    // nose/gun barrels so newly fired ribbons never overlap the red wings. Only a plane drawn with v0.8 art
+    // that has a rig (p2: `v8PlaneRig`) gets the push; v0.7 hulls and jets keep their sockets.
     const v8Hull = v8Art && v8PlaneRig(s.weaponId) !== undefined; // p2
     if (v8Hull && !isWingman && !isShrapnel && !isSuperCrown && s.weaponId === 'wpn_flamer' && s.vx !== 0 && s.ageTicks <= 2) {
       const spd = Math.hypot(s.vx, s.vy);
@@ -701,14 +701,6 @@ export function samplePlayerShots(
         sampleX += (s.vx / spd) * push;
         sampleY += (s.vy / spd) * push;
         scaleY = Math.min(scaleY, 0.72);
-      }
-    } else if (v8Hull && !isWingman && !isShrapnel && s.weaponId === 'wpn_spread' && s.ageTicks <= 1) {
-      const spd = Math.hypot(s.vx, s.vy);
-      if (spd > 1) {
-        const push = s.ageTicks === 0 ? (s.shotClass === 1 ? 15 : 13) : 6;
-        sampleX += (s.vx / spd) * push;
-        sampleY += (s.vy / spd) * push - (s.ageTicks === 0 ? 4 : 0);
-        if (s.ageTicks === 0) scaleY = 0.78;
       }
     }
     const sample = writeSample(
@@ -1070,7 +1062,7 @@ export function appendMuzzleSamples(
     // v0.8 muzzle lift on a plane drawn with v0.8 art (p2: its `v8PlaneRig`); every other plane keeps its own
     // v0.7 muzzle socket.
     const muzzleRig = v8Art ? v8PlaneRig(p.weaponId) : undefined; // p2
-    const noseDy = muzzleRig ? muzzleRig.muzzleDy + (m.kind === 'spread' ? 2 : 0) : muzzleNoseDyPx(p.weaponId);
+    const noseDy = muzzleRig ? muzzleRig.muzzleDy : muzzleNoseDyPx(p.weaponId);
     const mScale = v8Art && (m.kind === 'spread' || m.kind === 'flame') ? 1 : pipSwell; // x2: + flame (crisp 1× nozzle blast)
     writeSample(
       out,
