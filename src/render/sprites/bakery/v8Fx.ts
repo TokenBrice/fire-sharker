@@ -176,6 +176,70 @@ export const V8_FLAMER_BULB_IDS = [
   'v8_fx_flamer_bulb_2',
 ] as const;
 
+// ── x2 BEGIN: HG-9 Torch Bulwark (`wpn_flame`) napalm gouts + v0.7 Overhaul variants for flame/flamer/spread ──
+// (wave4 x2). Rolling fireball gouts (4 size classes x 6 frames, + Backdraft sear rims), jet lance, Plasma Bolt orb,
+// cinder darts, Thermal Aegis cutters, nozzle blasts, opaque range-wall scorch decals, slag / solar anchors,
+// Flamer ember darts / orbit fireballs / nova fragments, Spread fused shells / orbit blades / flak airburst.
+const x2f6 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`, `${p}_4`, `${p}_5`] as const;
+const x2f4 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`] as const;
+const x2f3 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`] as const;
+/** Torch gout size classes (canvas px): 0 = 13, 1 = 15, 2 = 18, 3 = 21 (chosen from the shot's hit radius). */
+export const V8_TORCH_GOUT_SIZES = [13, 15, 18, 21] as const;
+export const V8_TORCH_GOUT_IDS = [
+  x2f6('v8_shot_torch_gout_c0'),
+  x2f6('v8_shot_torch_gout_c1'),
+  x2f6('v8_shot_torch_gout_c2'),
+  x2f6('v8_shot_torch_gout_c3'),
+] as const;
+export const V8_TORCH_BACKDRAFT_IDS = [
+  x2f6('v8_shot_torch_bd_c0'),
+  x2f6('v8_shot_torch_bd_c1'),
+  x2f6('v8_shot_torch_bd_c2'),
+  x2f6('v8_shot_torch_bd_c3'),
+] as const;
+export const V8_TORCH_LANCE_IDS = x2f3('v8_shot_torch_lance');
+export const V8_TORCH_ORB_IDS = x2f4('v8_shot_torch_orb');
+export const V8_TORCH_CINDER_IDS = x2f3('v8_shot_torch_cinder');
+export const V8_TORCH_AEGIS_IDS = x2f4('v8_shot_torch_aegis');
+export const V8_TORCH_MUZZLE_T1_IDS = x2f3('v8_fx_muzzle_torch_t1');
+export const V8_TORCH_MUZZLE_T2_IDS = x2f3('v8_fx_muzzle_torch_t2');
+export const V8_TORCH_MUZZLE_T3_IDS = x2f3('v8_fx_muzzle_torch_t3');
+export const V8_TORCH_SCORCH_IDS = x2f3('v8_fx_torch_scorch');
+export const V8_TORCH_SLAG_IDS = x2f4('v8_fx_torch_slag');
+export const V8_TORCH_SLAG_LG_IDS = x2f4('v8_fx_torch_slag_lg');
+export const V8_FLAMER_SOLAR_IDS = x2f4('v8_fx_flamer_solar');
+export const V8_FLAMER_DART_IDS = x2f3('v8_shot_flamer_dart');
+export const V8_FLAMER_ORBIT_IDS = x2f4('v8_shot_flamer_orbit');
+export const V8_FLAMER_NOVA_FRAG_IDS = x2f4('v8_shot_flamer_novafrag');
+export const V8_SPREAD_FUSE_C_IDS = x2f3('v8_shot_spread_fuse_c');
+export const V8_SPREAD_FUSE_S_IDS = x2f3('v8_shot_spread_fuse_s');
+export const V8_SPREAD_BLADE_IDS = x2f4('v8_shot_spread_blade');
+export const V8_SPREAD_BURST_IDS = x2f4('v8_fx_spread_burst');
+/** Every sprite id baked by the x2 block (appended to `V8_FX_SPRITE_IDS`). */
+export const X2_V8_FX_IDS = [
+  ...V8_TORCH_GOUT_IDS.flat(),
+  ...V8_TORCH_BACKDRAFT_IDS.flat(),
+  ...V8_TORCH_LANCE_IDS,
+  ...V8_TORCH_ORB_IDS,
+  ...V8_TORCH_CINDER_IDS,
+  ...V8_TORCH_AEGIS_IDS,
+  ...V8_TORCH_MUZZLE_T1_IDS,
+  ...V8_TORCH_MUZZLE_T2_IDS,
+  ...V8_TORCH_MUZZLE_T3_IDS,
+  ...V8_TORCH_SCORCH_IDS,
+  ...V8_TORCH_SLAG_IDS,
+  ...V8_TORCH_SLAG_LG_IDS,
+  ...V8_FLAMER_SOLAR_IDS,
+  ...V8_FLAMER_DART_IDS,
+  ...V8_FLAMER_ORBIT_IDS,
+  ...V8_FLAMER_NOVA_FRAG_IDS,
+  ...V8_SPREAD_FUSE_C_IDS,
+  ...V8_SPREAD_FUSE_S_IDS,
+  ...V8_SPREAD_BLADE_IDS,
+  ...V8_SPREAD_BURST_IDS,
+] as const;
+// ── x2 END ──
+
 export const V8_EXP_SM_IDS = [
   'v8_fx_exp_sm_0',
   'v8_fx_exp_sm_1',
@@ -425,6 +489,7 @@ export const V8_FX_SPRITE_IDS = [
   ...V8_FLAMER_MUZZLE_T2_IDS,
   ...V8_FLAMER_MUZZLE_T3_IDS,
   ...V8_FLAMER_BULB_IDS,
+  ...X2_V8_FX_IDS, // x2: torch gouts + overhaul variants
   ...V8_EXP_SM_IDS,
   ...V8_EXP_MD_IDS,
   ...V8_EXP_LG_IDS,
@@ -868,6 +933,425 @@ function paintV8FlamerBulb1x(px: Px2x, frame: number): void {
   applySelectiveRim(px, FLAME_RIM, FLAME_DEEP);
   pruneOrphans(px);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// x2 BEGIN: HG-9 Torch Bulwark (`wpn_flame`) napalm gouts + Overhaul variants (wave4 x2)
+// ─────────────────────────────────────────────────────────────────────────────
+// Torch palette (D10 white-hot gold/orange, golder than the Flamer ribbon): dark crimson edge -> orange body
+// -> gold -> cream -> white-hot core. All tones from the audited `WEAPON.flame` / `WEAPON.backdraft` ramps.
+const TCH_RIM = WEAPON.flame.deep; // 0x520b05 dark crimson shadow-side edge
+const TCH_DEEP = FM.deep; // 0x9e240e dark crimson body shade / lit-side edge
+const TCH_RED = WEAPON.flame.outer; // 0xc4280c
+const TCH_VERM = WEAPON.flame.mid; // 0xf25c19
+const TCH_ORANGE = WEAPON.flame.bright; // 0xff9a1f
+const TCH_GOLD = WEAPON.flame.core; // 0xffe066
+const TCH_CREAM = WEAPON.flame.crest; // 0xfff4c8
+const TCH_WHITE = FX.flashWhite; // 0xffffff
+const TCH_SEAR = WEAPON.backdraft.rim; // 0xffd652 Backdraft gold sear rim
+
+/** True when `(x, y)` and its 4 neighbours are transparent (so a detached ember never touches the mass). */
+function x2IsClear(px: Px2x, x: number, y: number): boolean {
+  if (x < 1 || y < 1 || x >= px.w - 1 || y >= px.h - 1) return false;
+  return px.alphaAt(x, y) === 0 && px.alphaAt(x - 1, y) === 0 && px.alphaAt(x + 1, y) === 0 && px.alphaAt(x, y - 1) === 0 && px.alphaAt(x, y + 1) === 0;
+}
+
+/** 2-px vertical burning ember (hot top, cooler bottom) shed beside a dying gout. */
+function x2Ember(px: Px2x, x: number, y: number, hot: number, cool: number): void {
+  if (!x2IsClear(px, x, y) || !x2IsClear(px, x, y + 1)) return;
+  px.set(x, y, hot, 255);
+  px.setEmissive(x, y, hot, 90);
+  px.set(x, y + 1, cool, 255);
+}
+
+/** Fill any enclosed transparent pixel (unreachable from the border) with `hex`, so spread billows never leave alpha holes. */
+function x2FillHoles(px: Px2x, hex: number): void {
+  const w = px.w;
+  const h = px.h;
+  const seen = new Uint8Array(w * h);
+  const q: number[] = [];
+  const push = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const i = y * w + x;
+    if (seen[i] || px.alphaAt(x, y) > 0) return;
+    seen[i] = 1;
+    q.push(i);
+  };
+  for (let x = 0; x < w; x++) {
+    push(x, 0);
+    push(x, h - 1);
+  }
+  for (let y = 0; y < h; y++) {
+    push(0, y);
+    push(w - 1, y);
+  }
+  for (let k = 0; k < q.length; k++) {
+    const x = q[k]! % w;
+    const y = (q[k]! / w) | 0;
+    push(x - 1, y);
+    push(x + 1, y);
+    push(x, y - 1);
+    push(x, y + 1);
+  }
+  for (let i = 0; i < w * h; i++) if (!seen[i] && px.alphaAt(i % w, (i / w) | 0) === 0) px.set(i % w, (i / w) | 0, hex, 255);
+}
+
+/**
+ * One of 6 rolling napalm-gout frames (`11/13/15/17` square). Frame = travel progress: 0 tight white-hot ignition,
+ * 1–3 billowing roll (lobes churn around the core), 4–5 cooling crimson mass with tattered edge and shed embers.
+ * Hot core sits up-left (key light), dark crimson body shade and `#520b05` rim lower-right. `backdraft` adds two
+ * forward cutter horns and a gold sear rim on the lit side.
+ */
+function paintX2TorchGout1x(px: Px2x, frame: number, cls: number, backdraft = false): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const cy = h * 0.5 - 0.3;
+  const grow = [0.5, 0.68, 0.84, 0.95, 1.0, 1.0][frame]!;
+  const heat = [1.0, 1.0, 0.94, 0.84, 0.7, 0.56][frame]!;
+  const coreK = [0.62, 0.5, 0.42, 0.36, 0.28, 0.2][frame]!;
+  const R = (w * 0.5 - 0.6) * grow;
+  const ph = frame * 0.95 + cls * 0.7;
+  // Rolling billow cluster: a centre mass + 5 churning rim lobes (lower lobes trail further: the gout flies up).
+  const ringN = frame === 0 ? 0 : 5;
+  const spread = (frame >= 5 ? 0.66 : frame >= 4 ? 0.6 : 0.52) - (cls <= 1 ? 0.08 : 0);
+  const lobes: { x: number; y: number; r: number; seed: number }[] = [{ x: cx, y: cy, r: R * (frame === 0 ? 0.86 : (frame >= 4 ? 0.5 : 0.6) + (cls <= 1 ? 0.1 : 0)), seed: ph }];
+  for (let k = 0; k < ringN; k++) {
+    const a = ph + k * ((Math.PI * 2) / ringN) - Math.PI * 0.5;
+    const d = R * spread * (Math.sin(a) > 0 ? 1.08 : 0.94);
+    // Asymmetric billows: up-left lobes swell, lower-right lobes stay tight (no flower symmetry).
+    const lean = -(Math.cos(a) + Math.sin(a)) * 0.05;
+    lobes.push({ x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d, r: R * (0.41 + lean + 0.08 * Math.sin(k * 2.3 + ph * 1.4)), seed: ph + k * 1.3 });
+  }
+  if (backdraft) {
+    fillFlameTongue(px, cx - R * 0.42, cy - R * 0.32, -Math.PI * 0.72, R * 0.66, R * 0.3, TCH_RED);
+    fillFlameTongue(px, cx + R * 0.42, cy - R * 0.32, -Math.PI * 0.28, R * 0.66, R * 0.3, TCH_RED);
+  }
+  // Lower-right lobes first, so every upper-left billow overlaps with its own lit cap (cauliflower roll).
+  lobes.sort((a, b) => b.x + b.y - (a.x + a.y));
+  for (const lb of lobes) {
+    const r = lb.r;
+    fillEllipse(px, lb.x, lb.y, r, r, TCH_RED);
+    fillEllipse(px, lb.x + r * 0.22, lb.y + r * 0.26, r * 0.76, r * 0.72, TCH_DEEP);
+    fillEllipse(px, lb.x - r * 0.14, lb.y - r * 0.16, r * 0.74, r * 0.72, TCH_VERM);
+    fillEllipse(px, lb.x - r * 0.26, lb.y - r * 0.3, r * 0.5 * heat, r * 0.48 * heat, TCH_ORANGE);
+    if (heat > 0.6 && r >= 2.6) fillEllipse(px, lb.x - r * 0.34, lb.y - r * 0.38, r * 0.26 * heat, r * 0.24 * heat, TCH_GOLD, 70);
+  }
+  // White-hot core (additive), pulled toward the top-left key light
+  fillEllipse(px, cx - R * 0.14, cy - R * 0.16, R * (coreK + 0.12) * heat, R * (coreK + 0.1) * heat, TCH_GOLD, 80);
+  fillEllipse(px, cx - R * 0.16, cy - R * 0.2, R * coreK, R * coreK * 0.92, heat > 0.75 ? TCH_CREAM : TCH_GOLD, heat > 0.75 ? 170 : 90);
+  if (heat > 0.75) fillEllipse(px, cx - R * 0.2, cy - R * 0.24, Math.max(0.8, R * coreK * 0.55), Math.max(0.8, R * coreK * 0.5), TCH_WHITE, 240);
+
+  x2FillHoles(px, TCH_DEEP);
+  applySelectiveRim(px, TCH_RIM, backdraft ? TCH_SEAR : TCH_DEEP);
+  pruneOrphans(px);
+
+  // Brief burning embers shed by the cooling gout (2×2 cinders, never touching the mass)
+  if (frame >= 3) {
+    const hot = frame === 5 ? TCH_ORANGE : TCH_GOLD;
+    const cool = frame === 5 ? TCH_DEEP : TCH_RED;
+    const spots: readonly (readonly [number, number])[] =
+      frame === 3 ? [[-0.98, 0.7]] : frame === 4 ? [[-1.02, 0.62], [0.96, 0.9]] : [[-1.05, 0.2], [0.9, 0.96], [0.1, 1.12]];
+    for (const [ex, ey] of spots) x2Ember(px, Math.round(cx + ex * R), Math.round(cy + ey * R), hot, cool);
+  }
+}
+
+/** 3-frame focused Jet Lance gout (`8×18`): needle nose, white-hot spine, scalloped licking tail. */
+function paintX2TorchLance1x(px: Px2x, frame: number): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const ph = frame * 2.1;
+  for (let y = 0; y < h; y++) {
+    const t = (y + 0.5) / h;
+    let env: number;
+    if (t < 0.2) env = Math.sqrt(t / 0.2);
+    else if (t < 0.55) env = 1;
+    else env = Math.max(0.28, 1 - ((t - 0.55) / 0.45) * 0.72 + 0.12 * Math.sin(t * 14 + ph));
+    const hw = Math.max(0.7, (w * 0.5 - 0.3) * Math.min(1, env));
+    const sway = t > 0.5 ? Math.sin(t * 9 + ph) * 0.5 : 0;
+    for (let x = 0; x < w; x++) {
+      const dx = x + 0.5 - cx - sway;
+      if (Math.abs(dx) > hw) continue;
+      const u = Math.abs(dx) / hw + (dx > 0 ? 0.12 : -0.08) + Math.max(0, t - 0.5) * 0.9;
+      const col = u > 0.86 ? TCH_RED : u > 0.66 ? TCH_VERM : u > 0.46 ? TCH_ORANGE : u > 0.26 ? TCH_GOLD : t < 0.62 ? TCH_CREAM : TCH_GOLD;
+      px.set(x, y, col, 255);
+      if (col === TCH_CREAM) px.setEmissive(x, y, TCH_CREAM, 170);
+      else if (col === TCH_GOLD) px.setEmissive(x, y, TCH_GOLD, 70);
+    }
+  }
+  for (let y = 2; y < Math.floor(h * (0.42 + 0.04 * frame)); y++) {
+    const x = Math.floor(cx - 0.5);
+    if (px.alphaAt(x, y) > 0) {
+      px.set(x, y, TCH_WHITE, 255);
+      px.setEmissive(x, y, TCH_WHITE, 235);
+    }
+  }
+  applySelectiveRim(px, TCH_RIM, TCH_DEEP);
+  pruneOrphans(px);
+}
+
+/** 4-frame Plasma Bolt orb (`13×13`): pulsing white-hot sphere in a dark crimson casing with 4 churning flare spikes. */
+function paintX2TorchOrb1x(px: Px2x, frame: number): void {
+  const cx = px.w * 0.5;
+  const cy = px.h * 0.5;
+  const pulse = [1.0, 0.93, 0.86, 0.93][frame]!;
+  const R = 4.3;
+  const rot = frame * (Math.PI / 8);
+  for (let k = 0; k < 4; k++) {
+    const a = rot + k * (Math.PI / 2) + Math.PI / 4;
+    fillFlameTongue(px, cx + Math.cos(a) * R * 0.6, cy + Math.sin(a) * R * 0.6, a, 2.4, 1.3, TCH_RED);
+  }
+  fillEllipse(px, cx, cy, R, R, TCH_RED);
+  fillEllipse(px, cx + 0.6, cy + 0.6, R * 0.86, R * 0.86, TCH_DEEP);
+  fillEllipse(px, cx - 0.4, cy - 0.4, R * 0.8, R * 0.8, TCH_ORANGE);
+  fillEllipse(px, cx - 0.6, cy - 0.6, R * 0.62 * pulse, R * 0.62 * pulse, TCH_GOLD, 90);
+  fillEllipse(px, cx - 0.7, cy - 0.7, R * 0.44 * pulse, R * 0.44 * pulse, TCH_CREAM, 180);
+  fillEllipse(px, cx - 0.9, cy - 0.9, Math.max(0.9, R * 0.24 * pulse), Math.max(0.9, R * 0.24 * pulse), TCH_WHITE, 245);
+  applySelectiveRim(px, TCH_RIM, TCH_DEEP);
+  pruneOrphans(px);
+}
+
+interface X2EmberPalette {
+  readonly rim: number;
+  readonly deep: number;
+  readonly red: number;
+  readonly verm: number;
+  readonly gold: number;
+  readonly white: number;
+}
+const X2_TORCH_EMBER: X2EmberPalette = { rim: TCH_RIM, deep: TCH_DEEP, red: TCH_RED, verm: TCH_VERM, gold: TCH_GOLD, white: TCH_WHITE };
+const X2_FLAMER_EMBER: X2EmberPalette = { rim: FLAME_RIM, deep: FLAME_DEEP, red: FLAME_RED, verm: FLAME_VERMILION, gold: FLAME_YELLOW, white: FLAME_WHITE };
+
+/** 3-frame ember dart (`5×9`, nose up, rotated along velocity): hot head + flickering licking tail. */
+function paintX2EmberDart1x(px: Px2x, frame: number, pal: X2EmberPalette): void {
+  const cx = px.w * 0.5;
+  const tail = [4.2, 5.0, 3.6][frame]!;
+  fillFlameTongue(px, cx, 3.2, Math.PI * 0.5 + (frame - 1) * 0.12, tail, 1.6, pal.red);
+  fillEllipse(px, cx, 2.6, 2.1, 2.3, pal.red);
+  fillFlameTongue(px, cx - 0.2, 3.0, Math.PI * 0.5, tail * 0.6, 1.0, pal.verm);
+  fillEllipse(px, cx - 0.3, 2.4, 1.4, 1.6, pal.gold, 110);
+  px.set(Math.floor(cx - 0.5), 2, pal.white, 255);
+  px.setEmissive(Math.floor(cx - 0.5), 2, pal.white, 240);
+  applySelectiveRim(px, pal.rim, pal.deep);
+  pruneOrphans(px);
+}
+
+/** 3-frame nozzle blast (`t1` 12×8, `t2` 14×9, `t3` 16×10, anchor `[0.5, 1]`): a stubby triple-puff eruption, not a jet. */
+function paintX2TorchMuzzle1x(px: Px2x, frame: number, tier: 1 | 2 | 3): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const baseY = h - 1.6;
+  const k = [0.86, 1.0, 0.8][frame]!;
+  const side = w * (0.26 + 0.03 * tier) * (frame === 2 ? 1.12 : 1);
+  const puffs = [
+    { x: cx, y: baseY - h * 0.34 * k, r: h * 0.42 * k },
+    { x: cx - side, y: baseY - h * 0.2 * k, r: h * 0.3 * k },
+    { x: cx + side, y: baseY - h * 0.22 * k, r: h * 0.3 * k },
+  ];
+  for (const p of puffs) fillPuff(px, p.x, p.y, p.r, TCH_RED, frame + p.x);
+  for (const p of puffs) fillPuff(px, p.x - 0.4, p.y - 0.4, p.r * 0.76, TCH_ORANGE, frame + p.x + 1);
+  for (const p of puffs) fillEllipse(px, p.x - 0.5, p.y - 0.5, p.r * 0.5, p.r * 0.5, TCH_GOLD, 110);
+  fillEllipse(px, cx - 0.3, baseY - h * 0.3 * k, h * 0.24 * k, h * 0.22 * k, TCH_CREAM, 190);
+  fillEllipse(px, cx - 0.3, baseY - h * 0.28 * k, Math.max(0.9, h * 0.13 * k), Math.max(0.8, h * 0.12 * k), TCH_WHITE, 245);
+  applySelectiveRim(px, TCH_RIM, TCH_DEEP);
+  pruneOrphans(px);
+}
+
+/** Opaque range-wall napalm scorch decal (`14×10`, L1): crater-style soot splash, rust lip, charred pit, 2–3 glowing cinders. */
+function paintX2TorchScorch1x(px: Px2x, variant: number): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const seed = 1.3 + variant * 2.17;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (x + 0.5 - cx) / (w * 0.47);
+      const dy = (y + 0.5 - cy) / (h * 0.46);
+      const a = Math.atan2(dy, dx);
+      const jag = 1 + 0.12 * Math.sin(a * 5 + seed) + 0.08 * Math.cos(a * 9 - seed);
+      if (dx * dx + dy * dy <= jag * jag * 0.92) px.set(x, y, CRATER_SOOT, 255);
+    }
+  }
+  fillEllipse(px, cx + 0.6, cy + 0.5, w * 0.3, h * 0.28, CRATER_EMBER);
+  fillEllipse(px, cx - 0.4, cy - 0.3, w * 0.22, h * 0.22, CRATER_PIT);
+  const glints: readonly (readonly [number, number])[] = [
+    [cx + 2.2 + (variant % 2), cy + 1.4],
+    [cx - 3.0, cy + 1.0 - (variant % 2)],
+    [cx + 0.4 - variant, cy - 2.0],
+  ];
+  for (let i = 0; i < 2 + (variant === 1 ? 1 : 0); i++) {
+    const [gx, gy] = glints[i]!;
+    const ix = Math.floor(gx);
+    const iy = Math.floor(gy);
+    if (px.alphaAt(ix, iy) === 0) continue;
+    px.set(ix, iy, i === 0 ? TCH_ORANGE : TCH_RED, 255);
+  }
+}
+
+/**
+ * 4-frame Anchored Slag pool (`40×40` / `48×48`, L5, drawn at <= 40% alpha): a flat, jagged crater-style puddle —
+ * charred soot crust, rust lip, molten lava pools that bubble between frames, and short flames licking straight up
+ * (never radial spikes: it must not read as a mine or an enemy bullet).
+ */
+function paintX2TorchSlag1x(px: Px2x, frame: number): void {
+  const w = px.w;
+  const cx = w * 0.5;
+  const cy = w * 0.52;
+  const R = w * 0.44;
+  const ph = (frame / 4) * Math.PI * 2;
+  for (let y = 0; y < w; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = x + 0.5 - cx;
+      const dy = (y + 0.5 - cy) * 1.12;
+      const a = Math.atan2(dy, dx);
+      const jag = 1 + 0.1 * Math.sin(a * 5 + 0.8) + 0.06 * Math.cos(a * 9 - 1.3);
+      if (dx * dx + dy * dy <= (R * jag) ** 2) px.set(x, y, CRATER_SOOT, 255);
+    }
+  }
+  fillPuff(px, cx + R * 0.06, cy + R * 0.08, R * 0.74, CRATER_EMBER, 1.1);
+  // Molten lava pools (bubbling: each pool breathes on its own phase)
+  const pools: readonly (readonly [number, number, number])[] = [
+    [-0.18, -0.12, 0.42],
+    [0.26, 0.04, 0.32],
+    [-0.04, 0.3, 0.3],
+    [0.12, -0.34, 0.22],
+  ];
+  pools.forEach(([px0, py0, pr], i) => {
+    const b = 1 + 0.1 * Math.sin(ph + i * 1.7);
+    const x0 = cx + px0 * R;
+    const y0 = cy + py0 * R;
+    fillPuff(px, x0, y0, pr * R * b, TCH_DEEP, i + 0.5);
+    fillPuff(px, x0 - 0.5, y0 - 0.5, pr * R * 0.78 * b, TCH_RED, i + 1.2);
+    fillEllipse(px, x0 - 1, y0 - 1, pr * R * 0.5 * b, pr * R * 0.44 * b, TCH_ORANGE, 60);
+    if (i === 0) fillEllipse(px, x0 - 1.5, y0 - 1.5, pr * R * 0.26 * b, pr * R * 0.22 * b, TCH_GOLD, 120);
+  });
+  fillEllipse(px, cx - R * 0.22, cy - R * 0.17, R * 0.07, R * 0.06, TCH_WHITE, 220);
+  // Short flames licking straight up from the lava
+  const flames: readonly (readonly [number, number])[] = [
+    [-0.3, -0.18],
+    [0.22, -0.02],
+    [-0.06, 0.24],
+  ];
+  flames.forEach(([fx0, fy0], i) => {
+    const len = R * (0.26 + 0.1 * Math.sin(ph * 2 + i * 2.1));
+    const sway = 0.18 * Math.sin(ph + i);
+    fillFlameTongue(px, cx + fx0 * R, cy + fy0 * R, -Math.PI * 0.5 + sway, len, R * 0.09, TCH_VERM);
+    fillFlameTongue(px, cx + fx0 * R - 0.3, cy + fy0 * R, -Math.PI * 0.5 + sway, len * 0.6, R * 0.05, TCH_GOLD, 80);
+  });
+  applySelectiveRim(px, TCH_RIM, CRATER_EMBER);
+  pruneOrphans(px);
+}
+
+/** 4-frame Solar Flare anchor (`52×52`, L5, drawn at <= 40% alpha): white-gold sun disc with 8 rotating flare rays. */
+function paintX2FlamerSolar1x(px: Px2x, frame: number): void {
+  const w = px.w;
+  const cx = w * 0.5;
+  const cy = w * 0.5;
+  const rot = frame * (Math.PI / 16);
+  for (let k = 0; k < 8; k++) {
+    const a = rot + k * (Math.PI / 4);
+    const len = w * (k % 2 === 0 ? 0.3 : 0.22);
+    fillFlameTongue(px, cx + Math.cos(a) * 7, cy + Math.sin(a) * 7, a, len, 3.0, FLAME_RED);
+    fillFlameTongue(px, cx + Math.cos(a) * 7, cy + Math.sin(a) * 7, a, len * 0.7, 1.8, FLAME_ORANGE);
+  }
+  fillEllipse(px, cx, cy, 10, 10, FLAME_RED);
+  fillEllipse(px, cx - 0.6, cy - 0.6, 8.4, 8.4, FLAME_ORANGE);
+  fillEllipse(px, cx - 1, cy - 1, 6.4, 6.4, FLAME_YELLOW, 100);
+  fillEllipse(px, cx - 1.2, cy - 1.2, 4.2, 4.2, FLAME_CREAM, 180);
+  fillEllipse(px, cx - 1.4, cy - 1.4, 2.2, 2.2, FLAME_WHITE, 240);
+  applySelectiveRim(px, FLAME_RIM, FLAME_DEEP);
+  pruneOrphans(px);
+}
+
+/** Spread fused shell: the compact aqua bolt with a dark fuse band and a blinking white fuse spark. */
+function paintX2SpreadFuse1x(px: Px2x, frame: number, isSide: boolean): void {
+  paintV8SpreadBolt1x(px, frame, false, isSide);
+  const w = px.w;
+  const y0 = Math.floor(px.h * 0.5);
+  for (let x = 0; x < w; x++) {
+    if (px.alphaAt(x, y0) > 0) {
+      px.set(x, y0, OUTLINE_DARK, 255);
+      px.setEmissive(x, y0, 0, 0);
+    }
+    if (px.alphaAt(x, y0 + 1) > 0) px.set(x, y0 + 1, SPREAD_DEEP, 255);
+  }
+  const sx = Math.floor(w * 0.5 - 0.5);
+  if (px.alphaAt(sx, y0) > 0) {
+    px.set(sx, y0, frame === 2 ? SPREAD_HOT : SPREAD_WHITE, 255);
+    px.setEmissive(sx, y0, SPREAD_WHITE, frame === 2 ? 60 : 200);
+  }
+}
+
+/** 4-frame Blade Escort orbit blade (`9×9`): 3 swept aqua blades around a white-hot hub, stepping 30° per frame. */
+function paintX2SpreadBlade1x(px: Px2x, frame: number): void {
+  const c = px.w * 0.5;
+  for (let k = 0; k < 3; k++) {
+    const a = k * ((Math.PI * 2) / 3) + frame * (Math.PI / 6);
+    fillFlameTongue(px, c, c, a, 4.0, 1.7, SPREAD_MID);
+    fillFlameTongue(px, c - 0.3, c - 0.3, a - 0.18, 3.0, 1.0, SPREAD_BODY, 40);
+  }
+  fillEllipse(px, c, c, 1.6, 1.6, SPREAD_HOT, 70);
+  px.set(Math.floor(c - 0.5), Math.floor(c - 0.5), SPREAD_WHITE, 255);
+  px.setEmissive(Math.floor(c - 0.5), Math.floor(c - 0.5), SPREAD_WHITE, 220);
+  applySelectiveRim(px, SPREAD_RIM, SPREAD_DEEP);
+  pruneOrphans(px);
+}
+
+/** 4-frame Flak / Cluster airburst (`16×16`, L5): aqua starburst that flashes white, spreads 6 shards, then breaks up. */
+function paintX2SpreadBurst1x(px: Px2x, frame: number): void {
+  const c = px.w * 0.5;
+  const reach = [3.2, 5.0, 6.2, 6.8][frame]!;
+  const core = [3.0, 2.4, 1.4, 0][frame]!;
+  for (let k = 0; k < 6; k++) {
+    const a = k * (Math.PI / 3) + 0.26;
+    const r0 = frame >= 2 ? reach * 0.45 : 0.5;
+    fillFlameTongue(px, c + Math.cos(a) * r0, c + Math.sin(a) * r0, a, reach - r0, frame >= 2 ? 1.1 : 1.6, SPREAD_MID);
+    fillFlameTongue(px, c + Math.cos(a) * r0, c + Math.sin(a) * r0, a, (reach - r0) * 0.6, 0.8, SPREAD_BODY, 40);
+  }
+  if (core > 0) {
+    fillEllipse(px, c, c, core + 0.6, core + 0.6, SPREAD_BODY, 60);
+    fillEllipse(px, c - 0.3, c - 0.3, core, core, SPREAD_HOT, 120);
+    fillEllipse(px, c - 0.4, c - 0.4, Math.max(0.8, core * 0.5), Math.max(0.8, core * 0.5), SPREAD_WHITE, 220);
+  }
+  applySelectiveRim(px, SPREAD_RIM, SPREAD_DEEP);
+  pruneOrphans(px);
+}
+
+/** Bake every x2 sprite (called from `bakeV8FxSprites1x`). */
+function bakeX2V8FxSprites1x(out: Map<string, BakedSprite2x>): void {
+  for (let c = 0; c < 4; c++) {
+    const s = V8_TORCH_GOUT_SIZES[c]!;
+    for (let f = 0; f < 6; f++) {
+      bake1x(out, V8_TORCH_GOUT_IDS[c]![f]!, s, s, 'L4_PlayerFire', (px) => paintX2TorchGout1x(px, f, c, false));
+      bake1x(out, V8_TORCH_BACKDRAFT_IDS[c]![f]!, s, s, 'L4_PlayerFire', (px) => paintX2TorchGout1x(px, f, c, true));
+    }
+  }
+  for (let f = 0; f < 3; f++) {
+    bake1x(out, V8_TORCH_LANCE_IDS[f]!, 8, 18, 'L4_PlayerFire', (px) => paintX2TorchLance1x(px, f));
+    bake1x(out, V8_TORCH_CINDER_IDS[f]!, 5, 9, 'L4_PlayerFire', (px) => paintX2EmberDart1x(px, f, X2_TORCH_EMBER));
+    bake1x(out, V8_FLAMER_DART_IDS[f]!, 5, 9, 'L4_PlayerFire', (px) => paintX2EmberDart1x(px, f, X2_FLAMER_EMBER));
+    bake1x(out, V8_TORCH_MUZZLE_T1_IDS[f]!, 12, 8, 'L4_PlayerFire', (px) => paintX2TorchMuzzle1x(px, f, 1), 0.5, 1);
+    bake1x(out, V8_TORCH_MUZZLE_T2_IDS[f]!, 14, 9, 'L4_PlayerFire', (px) => paintX2TorchMuzzle1x(px, f, 2), 0.5, 1);
+    bake1x(out, V8_TORCH_MUZZLE_T3_IDS[f]!, 16, 10, 'L4_PlayerFire', (px) => paintX2TorchMuzzle1x(px, f, 3), 0.5, 1);
+    bake1x(out, V8_TORCH_SCORCH_IDS[f]!, 14, 10, 'L1_GroundFX', (px) => paintX2TorchScorch1x(px, f));
+    bake1x(out, V8_SPREAD_FUSE_C_IDS[f]!, 7, 14, 'L4_PlayerFire', (px) => paintX2SpreadFuse1x(px, f, false));
+    bake1x(out, V8_SPREAD_FUSE_S_IDS[f]!, 5, 10, 'L4_PlayerFire', (px) => paintX2SpreadFuse1x(px, f, true));
+  }
+  for (let f = 0; f < 4; f++) {
+    bake1x(out, V8_TORCH_ORB_IDS[f]!, 13, 13, 'L4_PlayerFire', (px) => paintX2TorchOrb1x(px, f));
+    bake1x(out, V8_TORCH_AEGIS_IDS[f]!, 11, 11, 'L4_PlayerFire', (px) => paintX2TorchGout1x(px, [1, 2, 3, 2][f]!, f, true));
+    bake1x(out, V8_TORCH_SLAG_IDS[f]!, 40, 40, 'L5_ExplosionsPickups', (px) => paintX2TorchSlag1x(px, f));
+    bake1x(out, V8_TORCH_SLAG_LG_IDS[f]!, 48, 48, 'L5_ExplosionsPickups', (px) => paintX2TorchSlag1x(px, f));
+    bake1x(out, V8_FLAMER_SOLAR_IDS[f]!, 52, 52, 'L5_ExplosionsPickups', (px) => paintX2FlamerSolar1x(px, f));
+    bake1x(out, V8_FLAMER_ORBIT_IDS[f]!, 12, 12, 'L4_PlayerFire', (px) => paintV8FlamerCrown1x(px, f, 'hi'));
+    bake1x(out, V8_FLAMER_NOVA_FRAG_IDS[f]!, 10, 10, 'L4_PlayerFire', (px) => paintV8FlamerCrown1x(px, f, 'lo'));
+    bake1x(out, V8_SPREAD_BLADE_IDS[f]!, 9, 9, 'L4_PlayerFire', (px) => paintX2SpreadBlade1x(px, f));
+    bake1x(out, V8_SPREAD_BURST_IDS[f]!, 16, 16, 'L5_ExplosionsPickups', (px) => paintX2SpreadBurst1x(px, f));
+  }
+}
+// ── x2 END ──
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 2. Native-Size Multi-Stage Explosions (24×24 8f, 44×44 10f, 72×72 12f)
@@ -2243,6 +2727,7 @@ export function bakeV8FxSprites1x(): Map<string, BakedSprite2x> {
     bake1x(out, V8_FLAMER_MUZZLE_T3_IDS[f]!, 28, 22, 'L4_PlayerFire', (px) => paintV8FlamerMuzzle1x(px, f, 3), 0.5, 1);
     bake1x(out, V8_FLAMER_BULB_IDS[f]!, 14, 14, 'L4_PlayerFire', (px) => paintV8FlamerBulb1x(px, f));
   }
+  bakeX2V8FxSprites1x(out); // x2: torch gouts + overhaul variants
 
   // 4. Native-size explosions: small 24×24 (8f), medium 44×44 (10f), large 72×72 (12f)
   for (let f = 0; f < 8; f++) {
