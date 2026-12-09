@@ -5100,7 +5100,7 @@ export class PixiRenderer {
         s.position.x,
         s.position.y,
         unitAlpha,
-        pose.scaleX * unitScale * socketScale,
+        pose.scaleX * unitScale * (v8Rig?.pipScale ?? socketScale), // p2
         unitScale,
       );
 

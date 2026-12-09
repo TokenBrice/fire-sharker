@@ -20,6 +20,8 @@ export interface V8PlaneRig {
   readonly props: Readonly<Record<BankIdx, readonly (readonly [number, number])[]>>;
   /** Wing-pod / wingtip-pip spread relative to the v0.7 hull sockets (`PLANE_WING_POD_SOCKETS`). */
   readonly socketScale: number;
+  /** Wingtip-pip spread relative to the v0.7 half span (pips must stay on the wingtips). */
+  readonly pipScale: number;
   /** Muzzle-flash lift above the hitbox (`m.kind === 'spread'` adds 2). */
   readonly muzzleDy: number;
   /** Flamer ribbons never draw below this lift (the nozzle mouths), instead of `muzzleNoseDyPx`. */
@@ -33,6 +35,7 @@ const PROP_PLANE_RIGS: Partial<Record<WeaponId, V8PlaneRig>> = {
     propFrames: 4,
     props: { [-2]: [[-2, -15]], [-1]: [[-1, -15]], [0]: [[0, -15]], [1]: [[1, -15]], [2]: [[2, -15]] },
     socketScale: 1.6,
+    pipScale: 1.6,
     muzzleDy: 13,
     nozzleDy: 12,
   },
@@ -47,6 +50,7 @@ const PROP_PLANE_RIGS: Partial<Record<WeaponId, V8PlaneRig>> = {
       [2]: [[-12, -14], [11, -14]],
     },
     socketScale: 1.8,
+    pipScale: 1.4,
     muzzleDy: 19,
     nozzleDy: 18,
   },

@@ -413,3 +413,99 @@ describe('v0.8 art bible: Classic small air pack (c-small) [u4]', () => {
     expect(sha(png), `${dir}/${manifest.image}`).toBe(pin.image);
   });
 });
+
+// p2 (wave 4): v7-planes-props pack (Track S): MK-I Fire Shark + HG-9 Torch Bulwark, P1 Crimson / P2 Amber.
+describe('v0.8 art bible: prop planes pack (v7-planes-props) [p2]', () => {
+  const dir = 'v7-planes-props';
+  const manifestRaw = readFileSync(resolve(SPRITES, dir, 'manifest.json'));
+  const manifest = JSON.parse(manifestRaw.toString('utf8')) as Manifest;
+  const png = readFileSync(resolve(SPRITES, dir, manifest.image));
+  const img = decodePng(png);
+  const byId = new Map(manifest.sprites.map((e) => [e.id, e]));
+  const sprite = (e: Entry): Sprite => ({
+    id: e.id, w: e.w, h: e.h,
+    px: (x, y) => {
+      if (x < 0 || y < 0 || x >= e.w || y >= e.h) return [0, 0, 0, 0];
+      const i = ((e.y + y) * img.width + e.x + x) * 4;
+      return [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!, img.data[i + 3]!];
+    },
+  });
+  const BANKS = ['bm2', 'bm1', 'b0', 'bp1', 'bp2'];
+  const PLANES: Record<string, [number, number]> = { flamer: [32, 36], flame: [40, 44] };
+
+  it('manifest v1, v8s_plane_ ids, frames in bounds, `replaces` covers exactly the 20 legacy prop-plane ids', () => {
+    expect(manifest.version).toBe(1);
+    const replaced: string[] = [];
+    for (const e of manifest.sprites) {
+      expect(e.id.startsWith('v8s_plane_'), e.id).toBe(true);
+      expect(e.pixelScale).toBe(1);
+      expect(e.layer).toBe('L3_AirUnits');
+      expect(e.x >= 0 && e.y >= 0 && e.x + e.w <= img.width && e.y + e.h <= img.height, e.id).toBe(true);
+      if (e.replaces) replaced.push(e.replaces);
+    }
+    const expected = Object.keys(PLANES).flatMap((k) => ['p1', 'p2'].flatMap((p) => BANKS.map((b) => `plane_${k}_${p}_${b}`)));
+    expect(replaced.sort()).toEqual(expected.sort());
+    for (const k of Object.keys(PLANES)) {
+      const hulls = ['p1', 'p2'].flatMap((p) => BANKS.map((b) => byId.get(`v8s_plane_${k}_${p}_${b}`)!));
+      expect(new Set(hulls.map((e) => `${e.w}x${e.h}:${e.anchorX},${e.anchorY}`)).size, `${k} hull frames`).toBe(1);
+      expect(hulls.every((e) => e.silhouette)).toBe(true);
+      const props = [0, 1, 2, 3].map((n) => byId.get(`v8s_plane_${k}_prop_${n}`));
+      expect(props.every(Boolean), `${k} 4 prop frames`).toBe(true);
+      expect(new Set(props.map((e) => `${e!.w}x${e!.h}:${e!.anchorX},${e!.anchorY}`)).size).toBe(1);
+    }
+  });
+
+  it('hull widths (Fire Shark 32-36, Torch Bulwark 40-44 px at b0), real roll narrows the banked frames', () => {
+    for (const [k, [lo, hi]] of Object.entries(PLANES)) {
+      const w = (b: string) => stats(sprite(byId.get(`v8s_plane_${k}_p1_${b}`)!)).bbox[0];
+      expect(w('b0'), `${k} b0`).toBeGreaterThanOrEqual(lo);
+      expect(w('b0'), `${k} b0`).toBeLessThanOrEqual(hi);
+      expect(w('bm2')).toBeLessThan(w('b0'));
+      expect(w('bp2')).toBeLessThan(w('b0'));
+    }
+  });
+
+  it('P1 and P2 share one alpha mask per frame; P1 is crimson, P2 amber', () => {
+    for (const k of Object.keys(PLANES)) for (const b of BANKS) {
+      const a = sprite(byId.get(`v8s_plane_${k}_p1_${b}`)!), c = sprite(byId.get(`v8s_plane_${k}_p2_${b}`)!);
+      let diff = 0;
+      const hues: [number[], number[]] = [[], []];
+      for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) {
+        const p = a.px(x, y), q = c.px(x, y);
+        if ((p[3] > 0) !== (q[3] > 0)) diff++;
+        for (const [i, px] of [p, q].entries()) {
+          const [h, sat, v] = hsv(px[0], px[1], px[2]);
+          if (px[3] && sat > 0.6 && v > 0.45) hues[i]!.push(h);
+        }
+      }
+      expect(diff, `${k} ${b} mask`).toBe(0);
+      const median = (h: number[]) => h.sort((m, n) => m - n)[h.length >> 1]!;
+      const red = median(hues[0]);
+      expect(red < 12 || red > 348, `${k} ${b} P1 hue ${red}`).toBe(true);
+      expect(median(hues[1]), `${k} ${b} P2 hue`).toBeGreaterThanOrEqual(28);
+      expect(median(hues[1]), `${k} ${b} P2 hue`).toBeLessThanOrEqual(48);
+    }
+  });
+
+  it('every sprite: units.json ramps, <=16 colours, no semi-alpha, no bullet band; hulls lit top-left with a dark shadow edge', () => {
+    for (const e of manifest.sprites) {
+      const st = stats(sprite(e));
+      expect(st.colours.size, `${e.id} colours`).toBeLessThanOrEqual(16);
+      expect([...st.colours].filter((c) => !ALLOWED.has(c)), `${e.id} colours outside units.json ramps`).toEqual([]);
+      expect(st.semi, `${e.id} semi-transparent pixels`).toBe(0);
+      expect(st.forbidden, `${e.id} bullet-band pixels`).toBe(0);
+      if (e.id.includes('_prop_')) continue;
+      expect(st.litMean, `${e.id} lit edge brighter than shadow edge`).toBeGreaterThan(st.shadowMean);
+      expect(st.darkEdgeFrac, `${e.id} dark-edge fraction`).toBeGreaterThanOrEqual(0.3);
+    }
+  });
+
+  it('asset hashes', () => {
+    const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+    expect(sha(png)).toBe(manifest.imageSha256);
+    expect(sha(manifestRaw), `${dir}/manifest.json`).toBe(P2_PINNED.manifest);
+    expect(sha(png), `${dir}/${manifest.image}`).toBe(P2_PINNED.image);
+  });
+});
+const P2_PINNED = { manifest: '1f0ae162a9daff5687f785c0341f17443c2a0aa34313221709dd9e2ae29417c6', image: 'fb574f7115f40e14ed34ee674e369a418600991cfeb9cae9dde47171343ca245' };
+// end p2

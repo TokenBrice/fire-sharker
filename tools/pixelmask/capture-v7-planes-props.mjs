@@ -82,6 +82,8 @@ try {
       } else {
         for (let i = 0; i < 70; i++) { await pin({ pos: shot, hold: shotName === 'calm' }); await page.clock.runFor(16); }
       }
+      // The pinned pilots are invulnerable and blink at 35% alpha on odd 4-tick phases: shoot on a solid phase.
+      for (let i = 0; i < 8 && ((await page.evaluate(() => window.__FIRE_SHARKER__.getWorldState().tick)) >> 2) & 1; i++) await page.clock.runFor(16);
       const canvas = page.locator(CANVAS);
       const file = join(out, `${weapon.replace('wpn_', '')}-${shotName}`);
       await canvas.screenshot({ path: `${file}-full.png` });
