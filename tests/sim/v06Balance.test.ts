@@ -264,7 +264,8 @@ describe('v0.7 Flattened wpn_spread — min/max emitter damage >= 0.90 at every 
       expect(outer).toBeGreaterThan(0);
     }
     // Outer chevron half-angle: `wu_spread_ricochet_2` Wide Sweep darts scale off `outer.spreadAng`.
-    expect(tiers[0]!.emitters[1]!.spreadAng).toBe(44);
+    // v0.9 c1: Lv1 chevrons 44 -> 34 Ang (owner call, e1 `t1`: all 3 pellets land on one target at 120 px).
+    expect(tiers[0]!.emitters[1]!.spreadAng).toBe(34);
   });
 
   it('every pellet of every tier lands on a 16 px target at point-blank 36 px: 200 / 322 / 492 / 670.8 / 942.75 / 1,236.75 HP/s', () => {

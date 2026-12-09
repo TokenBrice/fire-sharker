@@ -154,7 +154,8 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
 
   // Cyan Storm Fan — 3-class ballistic storm (cd 6->6->5->5->4->4, 10->15 Hz).
   // shotClass: 1 = Heavy Spear (9 px/t = 2304), 2 = Mid Razor Chevron (8 px/t = 2048), 3 = Horizon Crescent (7 px/t = 1792).
-  // Counts: 3 -> 5 -> 8 -> 10 -> 13 -> 17 across 15.5 deg -> 57 deg.
+  // Counts: 3 -> 5 -> 8 -> 10 -> 13 -> 17 across 12 deg -> 57 deg.
+  // v0.9 c1 (owner call, e1 variant `t1`): Lv1 chevrons 44 -> 34 Ang so all 3 pellets land on one target at 120 px.
   // Falloff: 100% <= 110 px -> 90% >= 220 px.
   // Flattened fan: min/max emitter damage >= 0.90 at every tier so outer lanes clear flanks
   // while every pellet still lands on a 16 px target at 36 px (Toaplan point-blanking).
@@ -167,7 +168,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDef>> = {
         cooldownTicks: 6,
         emitters: [
           { damageSub: 700, speedFx: 2304, count: 1, spreadAng: 0, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 896, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 1 },
-          { damageSub: 650, speedFx: 2048, count: 2, spreadAng: 44, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
+          { damageSub: 650, speedFx: 2048, count: 2, spreadAng: 34, muzzleOffsetFx: 0, offsetXFx: 0, hitboxRadiusFx: 704, rangeFx: 92_160, pierce: 0, lingerTicks: 0, shotClass: 2 },
         ],
       },
       {

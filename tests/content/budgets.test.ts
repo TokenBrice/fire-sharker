@@ -361,7 +361,8 @@ describe('v0.7 Budget Gate — flattened wpn_spread outer/center >= 0.90', () =>
       expect(outer).toBeGreaterThan(0);
     }
     // Outer chevron half-angle: `wu_spread_ricochet_2` Wide Sweep darts scale off `outer.spreadAng`.
-    expect(tiers[0]!.emitters[1]!.spreadAng).toBe(44);
+    // v0.9 c1: Lv1 chevrons 44 -> 34 Ang (owner call, e1 `t1`: all 3 pellets land on one target at 120 px).
+    expect(tiers[0]!.emitters[1]!.spreadAng).toBe(34);
   });
 });
 
