@@ -48,9 +48,9 @@ export const V8_S6_BEACON = [0, -52] as const;
 export const V8_S6_BOW = [0, 76] as const;
 /** Damage spots [x, y, radius, tier] — identical to `DAMAGE_SPOTS` in tools/spritegen/units/bossS6/damage.ts. */
 export const V8_S6_DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-31, -26, 5, 1], [16, 56, 5, 1], [69, 4, 5, 1],
-  [-18, 42, 6, 2], [33, -30, 6, 2], [-69, -14, 6, 2], [-12, -28, 5, 2],
-  [12, -48, 6, 3], [-32, 28, 6, 3], [22, 30, 6, 3], [-3, 68, 5, 3],
+  [-31, -26, 6, 1], [16, 56, 6, 1], [69, 4, 6, 1],
+  [-18, 42, 8, 2], [33, -30, 8, 2], [-69, -14, 7, 2], [-12, -28, 7, 2],
+  [12, -48, 8, 3], [-32, 28, 9, 3], [22, 30, 8, 3], [-3, 68, 6, 3],
 ];
 /** Falling sections [piece, centre x, centre y] — identical to `PIECE_CENTRE` in damage.ts. */
 export const V8_S6_PIECES: readonly (readonly ['booml' | 'boomr' | 'crown', number, number])[] = [['booml', -92, 4], ['boomr', 92, 4], ['crown', 0, -48]];

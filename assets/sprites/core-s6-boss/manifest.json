@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (core-s6-boss, k6 sky dreadnought)",
  "image": "sheet.png",
- "imageSha256": "4b62d48c670ba7d6847292094ed34625d15c0a3dbc043b2cda7145b938cec826",
+ "imageSha256": "511eb77006435da363ecf8dd1be93c154010aca07e9b4c0bded1cdcd41bbfd98",
  "dirSets": [
   {
    "base": "v8b_s6_gunf",

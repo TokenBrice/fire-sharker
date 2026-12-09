@@ -191,6 +191,9 @@ export function hullComps(v: Variant): Comp[] {
   if (v === 'B') {
     c.push(...both((s) => [ublock(side([[28, 35.2], [46, 33.2], [72, 27.6], [72, 24.4], [46, 30], [28, 32]], s), Z.glove - 2, Z.glove + 0.8, BR_DK, BR, BR_LT, 0.6)]));
     c.push(...both((s) => [ublock(side([[66, 29], [72, 27.8], [72, -30], [66, -32]], s), Z.glove - 2, Z.glove + 0.6, RD_DK, RD, RD_LT, 0.6)]));
+    // two big raised armour plates break the glove into masses: a spar between the batteries, an aft plate
+    c.push(...both((s) => [ublock(side([[30, -4], [64, -6], [64, 2], [30, 3]], s), Z.glove - 1, Z.glove + 1.6, NV_DK, NV_DK, NV_LT, 1.2)]));
+    c.push(...both((s) => [ublock(side([[27, -41], [46, -37], [64, -32], [62, -30], [44, -33], [27, -36]], s), Z.glove - 1, Z.glove + 1.4, NV_DK, NV_DK, NV_LT, 1)]));
   }
   d.extra?.(c);
   // booms: enormous nacelles, faired into the glove by a strut
@@ -234,6 +237,12 @@ export function hullDecals(v: Variant = 'B'): Decal[] {
     d.push({ at: at(mx + cx, my + cy, Z.deck + 5), px: [[0, 0, 'livery_red', 3], [1, 0, 'livery_red', 3], [0, 1, 'livery_red', 2], [1, 1, 'livery_red', 2], [0, 2, 'citadel_iron', 0], [1, 2, 'citadel_iron', 0]] });
   }
   for (const s of [-1, 1]) for (let k = 0; k < 4; k++) d.push(patch(s * 16 - 1, -23 + k, 3, 1, Z.t1 - 6 - k * 1.2, 'livery_red', k === 0 ? 3 : 2));
+  // pylon hatches: two leaves meeting on a brass-lipped seam (the leaves that slide apart when the pylons rise)
+  for (const [px, py] of SOCKETS.pylon) {
+    const seam: [number, number, string, number][] = [];
+    for (let j = -6; j <= 5; j++) seam.push([-1, j, 'brass_bronze', 3], [0, j, 'citadel_iron', 0]);
+    d.push({ at: at(px, py, Z.deck + 1.51), on: 'citadel_iron', px: seam });
+  }
   return d;
 }
 

@@ -54,15 +54,18 @@ export function gunWreckMesh(v: 0 | 1): Mesh {
   const rim: P2[] = [];
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
-    const r = 11.5 - (hash(i, v, 3) < 0.4 ? 3 : 0) + (hash(i, v, 9) < 0.25 ? 2 : 0);
+    // one big torn bite out of an otherwise round barbette (regular notches read as a fan)
+    const bite = v === 0 ? i >= 5 && i <= 8 : i >= 11 && i <= 14;
+    const r = bite ? 7.5 + hash(i, v, 3) * 2 : 11.5 - (hash(i, v, 9) < 0.2 ? 1 : 0);
     rim.push([Math.cos(a) * r, Math.sin(a) * r]);
   }
   m.push(...prism(rim, 0, 2.4, { ...NV_DK, topScale: 0.88 }));
   m.push(...prism(ngon(0, 0, 7.5, 7.5, 14, 0.2), 2.3, 2.5, IR_DK));
   m.push(...prism(ngon(-1, 1, 3.4, 3, 9, 0.3), 2.5, 2.8, AMX));
   m.push(...prism(ngon(-1.6, 1.4, 1.6, 1.4, 7, 0.3), 2.8, 3, { mat: 'core_amber', bias: 3 }));
-  const stubs: [number, number, number][] = v === 0 ? [[-4, 3, 0.6], [3, 4, -0.5]] : [[2, 3, 0.25], [-4, -3, 2.4], [4, 1, -1.1]];
-  for (const [x, y, a] of stubs) m.push(...shift(rotZ(box(-1.2, 0, 1.2, 9, 2.4, 4.4, IR_LT), a, 0, 0), x, y));
+  // a single snapped barrel lying askew across the hole, plus a short stub still in its trunnion
+  const stubs: [number, number, number, number][] = v === 0 ? [[-3, 2, 0.9, 13], [3, 4, -0.4, 4]] : [[2, 2, -0.8, 13], [-3, 4, 0.3, 4]];
+  for (const [x, y, a, len] of stubs) m.push(...shift(rotZ(box(-1.3, 0, 1.3, len, 2.4, 4.6, IR_LT), a, 0, 0), x, y));
   // a scrap of the gilded house still standing, and a peeled deck plate
   m.push(...prism([[-8, -6], [-3, -8], [-2, -4], [-6, -2]], 2.4, 6, { ...BR, sideMat: BR_DK }));
   m.push(...prism([[5, -9], [10, -6], [9, -3], [4, -5]], 2.4, 3.6, NV_LT));

@@ -11,9 +11,9 @@ import { HULL_SPEC, JET_SWEEP, Z, hullDecals, hullMesh, outerMesh } from './ship
 
 /** Damage spots (screen px from the boss origin): [x, y, radius, tier]. Runtime fires and smoke use the same table. */
 export const DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-31, -26, 5, 1], [16, 56, 5, 1], [69, 4, 5, 1],
-  [-18, 42, 6, 2], [33, -30, 6, 2], [-69, -14, 6, 2], [-12, -28, 5, 2],
-  [12, -48, 6, 3], [-32, 28, 6, 3], [22, 30, 6, 3], [-3, 68, 5, 3],
+  [-31, -26, 6, 1], [16, 56, 6, 1], [69, 4, 6, 1],
+  [-18, 42, 8, 2], [33, -30, 8, 2], [-69, -14, 7, 2], [-12, -28, 7, 2],
+  [12, -48, 8, 3], [-32, 28, 9, 3], [22, 30, 8, 3], [-3, 68, 6, 3],
 ];
 /** Tier-3 fissure across the citadel (screen polyline). */
 export const CRACK: readonly (readonly [number, number])[] = [[-5, -68], [-1, -60], [-6, -52], [2, -45], [-2, -37], [5, -30], [2, -24]];
@@ -26,26 +26,36 @@ function holes(src: Frame, work: Frame, spots: readonly (readonly [number, numbe
     if (t > tier) continue;
     const cx = ax + sx, cy = ay + sy;
     const R = r + 2;
+    const holeR = t === 1 ? r * 0.6 : r * 0.85;
     for (let y = Math.floor(cy - R - 12); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
       const c = rampAt(src, x, y);
       if (!c) continue;
       const [name, tone] = c;
-      // plate-shaped tears: a blend of square and round distance, chewed by noise
-      const dx = Math.abs(x - cx), dy = Math.abs(y - cy);
-      const d = Math.max(dx, dy) * 0.6 + Math.hypot(dx, dy) * 0.4 + (hash(x, y, t + 11) - 0.5) * 3;
-      const holeR = t === 1 ? r * 0.5 : r * 0.75;
+      // plate-shaped tears: a blend of square and round distance, chewed by a little noise
+      const ox = x - cx, oy = y - cy;
+      const dx = Math.abs(ox), dy = Math.abs(oy);
+      // torn, not punched: each hole gets its own jagged outline from a few angular sectors pushed in or out
+      const sector = Math.floor(((Math.atan2(oy, ox) + Math.PI) / (Math.PI * 2)) * 7) % 7;
+      const jag = (hash(sector, sx + 40, sy + 40) - 0.5) * holeR * 0.55;
+      const d = Math.max(dx, dy) * 0.6 + Math.hypot(dx, dy) * 0.4 + jag + (hash(x, y, t + 11) - 0.5) * 1.2;
       if (d < holeR) {
-        // torn armour: bright bare-iron lip on the lit (upper-left) rim, ribs inside, internals glowing at high tiers
-        const lip = d > holeR - 1.4;
-        if (lip && x <= cx && y <= cy) setPx(work, x, y, 'citadel_iron', 4);
-        else if (lip) setPx(work, x, y, 'citadel_iron', 1);
-        else if ((glow || t >= 2) && hash(x, y, 5) < (glow ? 0.5 : 0.3)) setPx(work, x, y, 'core_amber', hash(x, y, 6) < 0.5 ? 3 : 2);
-        else setPx(work, x, y, 'citadel_iron', (x + y) % 3 === 0 ? 2 : 0);
+        // torn armour, lit from the upper left: a bright peeled lip on the rim facing the light, the near (upper-left)
+        // inner wall in deep shadow, the far wall lit; from tier 2 a hot amber heart with one or two ribs across it
+        const lip = d > holeR - 1.3;
+        const facing = ox + oy; // < 0: the upper-left side
+        const heat = t >= 2 ? (d < holeR * (glow ? 0.42 : 0.3) ? 4 : d < holeR * (glow ? 0.7 : 0.55) ? 3 : -1) : -1;
+        const rib = Math.round(oy) === -1 || (t >= 3 && Math.round(oy) === 2);
+        if (lip) setPx(work, x, y, 'citadel_iron', facing <= 0 ? 4 : 1);
+        else if (heat >= 0) setPx(work, x, y, rib ? 'citadel_iron' : 'core_amber', rib ? 0 : heat);
+        else if (facing < -holeR * 0.25) setPx(work, x, y, 'citadel_iron', 0);
+        else if (facing > holeR * 0.35) setPx(work, x, y, 'citadel_iron', 2);
+        else setPx(work, x, y, 'citadel_iron', rib ? 2 : 1);
       } else if (d < r) {
         if (skin(name)) setPx(work, x, y, name === 'livery_red' || name === 'brass_bronze' ? name : 'navy_hull', Math.max(0, Math.min(tone, 2) - 1));
-      } else if (y < cy - r * 0.4 && Math.abs(x - cx) < r * 0.55 && hash(x, Math.floor(y / 2), t) < 0.75 && d < R + 12) {
-        // soot streaked aft (up-screen) by the slipstream
-        if (skin(name)) setPx(work, x, y, 'navy_hull', Math.max(0, Math.min(tone, 2) - 1));
+      } else if (y < cy - r * 0.4 && dx < r * 0.55) {
+        // soot streaked aft (up-screen) by the slipstream: whole columns, each its own length
+        const len = r * 0.4 + hash(x, t, 31) * (R + 10 - r * 0.4);
+        if (cy - y < len + r * 0.4 && skin(name)) setPx(work, x, y, 'navy_hull', Math.max(0, Math.min(tone, 2) - 1));
       }
     }
   }
@@ -147,14 +157,15 @@ export const WRECK_SPEC: RenderSpec = { ...HULL_SPEC, w: 150, h: 172, ax: 75, ay
 export const BOOM_PIECE_SPEC: RenderSpec = { ...HULL_SPEC, w: 112, h: 136, ax: 56, ay: 68, shadowReach: 80, maxColours: 24 };
 export const CROWN_PIECE_SPEC: RenderSpec = { ...HULL_SPEC, w: 56, h: 60, ax: 28, ay: 30, shadowReach: 80, maxColours: 24 };
 
-/** Centre section: keel, glove roots, core gate and the citadel base, torn off at both boom breaks, crown gone. */
+/** Centre section: keel, glove roots, core gate and the citadel base, torn off at both boom breaks, crown gone (its
+ *  stump a glowing crater where the keep was wrenched out). */
 export function renderCentre(): Frame {
   const f = render(pieceMesh('centre'), WRECK_SPEC, hullDecals('B'));
   const ax = WRECK_SPEC.ax, ay = WRECK_SPEC.ay;
   burn(f, 31, (x) => {
     const d = BREAK_X - Math.abs(x - ax);
     return d < 0 ? -1 : d;
-  }, [[-30, 20, 7, 3], [24, -14, 8, 3], [0, 36, 6, 3], [-14, -40, 7, 3], [44, 18, 6, 3], [-50, -20, 6, 3], [8, 60, 5, 3]], ax, ay);
+  }, [[0, -53, 19, 3], [-30, 20, 7, 3], [24, -14, 8, 3], [0, 36, 6, 3], [44, 18, 6, 3], [-50, -20, 6, 3], [8, 60, 5, 3]], ax, ay);
   return f;
 }
 

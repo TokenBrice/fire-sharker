@@ -33,15 +33,15 @@ phase-2 pylons (±26,6). The test checks them against both the sim definition an
 | Legacy sprite | Pack sprite | Notes |
 |---|---|---|
 | `boss_s6_hull` | `v8b_s6_hull` | 204×172: keel, glove, booms, citadel. Its silhouette (plus the wing frames) is the shadow on the cloud deck. |
-| `boss_s6_hull_scar_1..3` | `v8b_s6_dmg_1..3` | Full-size overlays holding only changed pixels; cumulative. Torn plates with bright bare-iron lips and soot streaked aft; tier 2+ glowing internals; tier 3 the citadel splits along a white-hot fissure. |
+| `boss_s6_hull_scar_1..3` | `v8b_s6_dmg_1..3` | Full-size overlays holding only changed pixels; cumulative. Jagged torn plates (bright peeled lip on the lit rim, shadowed near wall, lit far wall) with soot streaked aft in columns; from tier 2 a hot amber heart with ribs across it in silhouette; tier 3 the citadel splits along a white-hot fissure. |
 | `boss_s6_thruster_0..3` | `v8b_s6_flame_cruise_0..3` | Blue-white cruise cones. The rig drops the legacy thruster layers; the overlay draws every flame. |
 | `boss_s6_wing_fl`, `boss_s6_wing_fr` | `v8b_s6_gunf_d00..d15` | Front heavy triple cannon: gilded house, crimson band, three thick barrels (`dirSets`, d08 south). |
 | `boss_s6_wing_rl`, `boss_s6_wing_rr` | `v8b_s6_gunr_d00..d15` | Rear rail lance: gilded house, armoured lance with a glowing coil channel (`dirSets`). |
 | `boss_s6_pylon_l`, `_r` | `v8b_s6_pylon_l`, `_r` | Armoured masts with three handed brass vanes and a hot emitter orb. |
-| `boss_s6_turret_wreck`, `_1` | `v8b_s6_gun_wreck_0`, `_1` | Torn barbette, glowing well, bent barrel stubs, a scrap of the gilded house. |
+| `boss_s6_turret_wreck`, `_1` | `v8b_s6_gun_wreck_0`, `_1` | Barbette with one big torn bite, glowing well, a snapped barrel lying askew plus a stub, a scrap of the gilded house. |
 | `boss_s6_core_locked` / `_bay` / `_exposed` | `v8b_s6_core_locked` / `_bay` / `_exposed` | Shut layered shutters on a white-hot seam; the furnace well with the core in brass clamps; the core blazing. |
 | `boss_s6_shutter_left`, `_right` | `v8b_s6_shutter_l`, `_r` | Two-layer navy leaves with crimson edges and brass bolts. |
-| `boss_s6_hulk_split` | `v8b_s6_wreck` | 150×172 burning centre hull (both booms and the citadel crown torn away). Drawn whole (`hulkWhole`); its shadow is the twin `v8b_s6_wreck_sh`. |
+| `boss_s6_hulk_split` | `v8b_s6_wreck` | 150×172 burning centre hull (both booms and the citadel crown torn away; the stump a glowing crater where the keep was wrenched out). Drawn whole (`hulkWhole`); its shadow is the twin `v8b_s6_wreck_sh`. |
 
 ## Overlay-only sprites (`v8S6Overlay` in `src/render/bossVisualsCore/s6Otakebi.ts`)
 
