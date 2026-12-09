@@ -9,7 +9,6 @@ import type { CoopInputBannerState } from '@app/hudStore';
 import type { DraftAction, RefitOfferState } from '@content/v07SimTypes';
 import { StatBar } from '../viz/StatBar';
 import { cx } from '../kit';
-import { isV8UiEnabled } from '../v8ui'; // p6 (§5.5)
 import { useModalFocusTrap, type PlayerSlot } from '../nav/useFocusNav';
 import {
   SOLO_NAV_BINDING,
@@ -232,8 +231,7 @@ function cursorClass(slot: 'p1' | 'p2', cursor: PilotPaneCursor, i: number): str
 }
 
 function OverhaulCard({ card, coop }: { readonly card: OverhaulCardView; readonly coop: boolean }) {
-  const v8 = isV8UiEnabled();
-  const iconSrc = v8 ? (card.isCapstone ? V8_OVERHAUL_ICON.CAPSTONE : V8_OVERHAUL_ICON[card.primitiveLabel] ?? V8_OVERHAUL_ICON.TUNE) : null;
+  const iconSrc = card.isCapstone ? V8_OVERHAUL_ICON.CAPSTONE : V8_OVERHAUL_ICON[card.primitiveLabel] ?? V8_OVERHAUL_ICON.TUNE;
   const titleEl = (
     <span className="fs-rb-card-title">
       {card.title}
@@ -253,36 +251,27 @@ function OverhaulCard({ card, coop }: { readonly card: OverhaulCardView; readonl
         {card.isCapstone && <span className="fs-rb-badge is-capstone">CAPSTONE</span>}
         <span className="fs-rb-prim">{card.primitiveLabel}</span>
       </span>
-      {v8 ? (
-        <>
-          {!coop && titleEl}
-          <span className="fs-v8-rb-main">
-            <span className={cx('fs-v8-rb-icon', card.isCapstone && 'is-capstone')} aria-hidden="true">
-              <img src={iconSrc!} alt="" width={16} height={16} decoding="async" />
-            </span>
-            <span className="fs-v8-rb-copy">
-              {coop && titleEl}
-              <span className="fs-rb-card-sum">{card.summary}</span>
-            </span>
-          </span>
-          <span className="fs-v8-rb-delta" aria-hidden="true">
-            <StatBar
-              compact
-              label="FAMILY"
-              segments={3}
-              value={card.rank - 1}
-              preview={card.rank}
-              valueText={card.isCapstone ? 'MAX' : `+1 RK`}
-              tone="emerald"
-            />
-          </span>
-        </>
-      ) : (
-        <>
-          {titleEl}
+      {!coop && titleEl}
+      <span className="fs-v8-rb-main">
+        <span className={cx('fs-v8-rb-icon', card.isCapstone && 'is-capstone')} aria-hidden="true">
+          <img src={iconSrc} alt="" width={16} height={16} decoding="async" />
+        </span>
+        <span className="fs-v8-rb-copy">
+          {coop && titleEl}
           <span className="fs-rb-card-sum">{card.summary}</span>
-        </>
-      )}
+        </span>
+      </span>
+      <span className="fs-v8-rb-delta" aria-hidden="true">
+        <StatBar
+          compact
+          label="FAMILY"
+          segments={3}
+          value={card.rank - 1}
+          preview={card.rank}
+          valueText={card.isCapstone ? 'MAX' : `+1 RK`}
+          tone="emerald"
+        />
+      </span>
     </>
   );
 }
@@ -308,37 +297,24 @@ function StatRows({ stats }: { readonly stats: readonly StatDeltaView[] }) {
 }
 
 function ModuleCard({ card, coop }: { readonly card: ModuleCardView; readonly coop: boolean }) {
-  const v8 = isV8UiEnabled();
   return (
     <>
       <span className="fs-rb-card-top">
         <span className={cx('fs-rb-badge', 'is-category', `cat-${card.category}`)}>{card.categoryBadge}</span>
       </span>
-      {v8 ? (
-        <>
-          {!coop && <span className="fs-rb-card-title">{card.title}</span>}
-          <span className={cx('fs-rb-card-body', coop && 'is-row')}>
-            <span className="fs-v8-rb-main">
-              <span className={cx('fs-v8-rb-icon', `cat-${card.category}`)} aria-hidden="true">
-                <img src={V8_MODULE_ICON[card.category]} alt="" width={16} height={16} decoding="async" />
-              </span>
-              <span className="fs-v8-rb-copy">
-                {coop && <span className="fs-rb-card-title">{card.title}</span>}
-                <span className="fs-rb-card-sum">{card.summary}</span>
-              </span>
-            </span>
-            <StatRows stats={card.stats} />
+      {!coop && <span className="fs-rb-card-title">{card.title}</span>}
+      <span className={cx('fs-rb-card-body', coop && 'is-row')}>
+        <span className="fs-v8-rb-main">
+          <span className={cx('fs-v8-rb-icon', `cat-${card.category}`)} aria-hidden="true">
+            <img src={V8_MODULE_ICON[card.category]} alt="" width={16} height={16} decoding="async" />
           </span>
-        </>
-      ) : (
-        <>
-          <span className="fs-rb-card-title">{card.title}</span>
-          <span className={cx('fs-rb-card-body', coop && 'is-row')}>
+          <span className="fs-v8-rb-copy">
+            {coop && <span className="fs-rb-card-title">{card.title}</span>}
             <span className="fs-rb-card-sum">{card.summary}</span>
-            <StatRows stats={card.stats} />
           </span>
-        </>
-      )}
+        </span>
+        <StatRows stats={card.stats} />
+      </span>
     </>
   );
 }

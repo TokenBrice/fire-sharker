@@ -14,7 +14,6 @@ import { MAX_WEAPON_LEVEL } from '@sim/constants';
 import { useFocusNav, useModalFocusTrap, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName, type Tone } from '../kit';
 import { WEAPON_HUE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore, sortieModeTag, stageWord } from '../format';
-import { isV8UiEnabled } from '../v8ui'; // p6 (§5.6)
 import { v8PlaneSpriteUrl } from './V8TitleStage'; // p6 (§5.6)
 
 export interface DebriefOverlayProps {
@@ -100,71 +99,63 @@ const RANK_NUMERAL = ['', 'I', 'II', 'III'] as const;
 function BuildRow({ build, coop }: { readonly build: PilotBuildSummary; readonly coop: boolean }) {
   const plane = WEAPON_PLANES[build.weaponId];
   const families = WEAPON_FAMILIES_BY_WEAPON[build.weaponId];
-  const v8 = isV8UiEnabled();
   const livery: 'p1' | 'p2' = build.pilot === 1 ? 'p2' : 'p1';
-  const body = (
-    <>
-      <span className="fs-readout-label">
-        {coop && <Badge tone={build.pilot === 0 ? 'p1' : 'p2'}>{`P${build.pilot + 1}`}</Badge>}{' '}
-        <span className={`tone-${WEAPON_HUE[build.weaponId]}`}>{plane.displayName.toUpperCase()}</span> ·{' '}
-        {build.weaponLevel >= MAX_WEAPON_LEVEL ? 'MAX' : `LV ${build.weaponLevel}`}
-        {(build.overhauls.length > 0 || build.modules.length > 0) && (
-          <span className="fs-dim">
-            {' '}
-            · {build.overhauls.length} OVERHAUL{build.overhauls.length === 1 ? '' : 'S'} · BAYS {build.modules.length}/{MAX_SYSTEM_MODULES}
-          </span>
-        )}
-      </span>
-      {build.overhauls.length > 0 || build.modules.length > 0 ? (
-        <ul className="fs-build-chips">
-          {build.overhauls.map((id) => {
-            const def = WEAPON_UPGRADES[id];
-            const family = families[def.familyIndex]?.name ?? '';
-            return (
-              <li
-                key={id}
-                className={cx('is-overhaul', def.isCapstone && 'is-capstone')}
-                data-testid="debrief-overhaul"
-                data-rank={def.rank}
-                title={`${family} ${RANK_NUMERAL[def.rank]}${def.isCapstone ? ' · CAPSTONE' : ''}`}
-              >
-                <Icon name={def.isCapstone ? 'star' : 'overhaul'} size={11} />
-                <span className="fs-chip-name">{def.title.toUpperCase()}</span>
-                <span className="fs-chip-rk">{RANK_NUMERAL[def.rank]}</span>
-              </li>
-            );
-          })}
-          {build.modules.map((id) => (
-            <li key={id} className="is-module" data-testid="debrief-module" title={SYSTEM_MODULES[id].name}>
-              <Icon name="bolt" size={11} />
-              <span className="fs-chip-name">{SYSTEM_MODULES[id].name.toUpperCase()}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <span className="fs-dim fs-mini">P-LEVELS ONLY · NO OVERHAULS OR MODULES</span>
-      )}
-    </>
-  );
   return (
     <div className={cx('fs-run-pilot', build.pilot === 1 && 'is-p2', coop && 'is-coop')} data-testid={`debrief-build-p${build.pilot + 1}`}>
-      {v8 ? (
-        <div className="fs-v8-debrief-pilot-row">
-          <span className="fs-v8-debrief-plane-box" aria-hidden="true">
-            <img
-              className="fs-v8-debrief-plane"
-              src={v8PlaneSpriteUrl(build.weaponId, livery)}
-              alt=""
-              width={46}
-              height={48}
-              decoding="async"
-            />
+      <div className="fs-v8-debrief-pilot-row">
+        <span className="fs-v8-debrief-plane-box" aria-hidden="true">
+          <img
+            className="fs-v8-debrief-plane"
+            src={v8PlaneSpriteUrl(build.weaponId, livery)}
+            alt=""
+            width={46}
+            height={48}
+            decoding="async"
+          />
+        </span>
+        <div className="fs-v8-debrief-pilot-info">
+          <span className="fs-readout-label">
+            {coop && <Badge tone={build.pilot === 0 ? 'p1' : 'p2'}>{`P${build.pilot + 1}`}</Badge>}{' '}
+            <span className={`tone-${WEAPON_HUE[build.weaponId]}`}>{plane.displayName.toUpperCase()}</span> ·{' '}
+            {build.weaponLevel >= MAX_WEAPON_LEVEL ? 'MAX' : `LV ${build.weaponLevel}`}
+            {(build.overhauls.length > 0 || build.modules.length > 0) && (
+              <span className="fs-dim">
+                {' '}
+                · {build.overhauls.length} OVERHAUL{build.overhauls.length === 1 ? '' : 'S'} · BAYS {build.modules.length}/{MAX_SYSTEM_MODULES}
+              </span>
+            )}
           </span>
-          <div className="fs-v8-debrief-pilot-info">{body}</div>
+          {build.overhauls.length > 0 || build.modules.length > 0 ? (
+            <ul className="fs-build-chips">
+              {build.overhauls.map((id) => {
+                const def = WEAPON_UPGRADES[id];
+                const family = families[def.familyIndex]?.name ?? '';
+                return (
+                  <li
+                    key={id}
+                    className={cx('is-overhaul', def.isCapstone && 'is-capstone')}
+                    data-testid="debrief-overhaul"
+                    data-rank={def.rank}
+                    title={`${family} ${RANK_NUMERAL[def.rank]}${def.isCapstone ? ' · CAPSTONE' : ''}`}
+                  >
+                    <Icon name={def.isCapstone ? 'star' : 'overhaul'} size={11} />
+                    <span className="fs-chip-name">{def.title.toUpperCase()}</span>
+                    <span className="fs-chip-rk">{RANK_NUMERAL[def.rank]}</span>
+                  </li>
+                );
+              })}
+              {build.modules.map((id) => (
+                <li key={id} className="is-module" data-testid="debrief-module" title={SYSTEM_MODULES[id].name}>
+                  <Icon name="bolt" size={11} />
+                  <span className="fs-chip-name">{SYSTEM_MODULES[id].name.toUpperCase()}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <span className="fs-dim fs-mini">P-LEVELS ONLY · NO OVERHAULS OR MODULES</span>
+          )}
         </div>
-      ) : (
-        body
-      )}
+      </div>
     </div>
   );
 }

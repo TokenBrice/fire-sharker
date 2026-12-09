@@ -19,8 +19,8 @@
   --t-h1: 42px;
   --t-hero: clamp(56px, 7.5vw, 112px);
 
-  --font-display: 'Chakra Petch', 'Arial Narrow', 'Liberation Sans Narrow', sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-display: 'Sharker Pixel', ui-monospace, monospace;
+  --font-mono: 'Sharker Pixel Compact', 'Sharker Pixel', ui-monospace, monospace;
 
   /* Surfaces (deep navy steel) */
   --bg-0: #060a0f;
