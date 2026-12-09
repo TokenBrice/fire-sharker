@@ -659,6 +659,9 @@ describe('Phase C — Renderer Heavy Sprites, Authored Tilemap Wiring & Squadron
       renderer.setActiveSectorTilemap('classic_s1', s1Tilemap);
       renderer.setActiveSectorTilemap('classic_s2', s2Tilemap);
 
+      const TIGHT_ATLAS_SENTINEL_BYTES = 40 * 1024 * 1024;
+      const TIGHT_TOTAL_SENTINEL_BYTES = 56 * 1024 * 1024;
+
       await renderer.prepareSector('classic_s1', 0);
       expect(renderer.currentSectorId).toBe('classic_s1');
       expect(renderer.getTerrainField()).toBeInstanceOf(AuthoredTileTerrainField);
@@ -666,6 +669,8 @@ describe('Phase C — Renderer Heavy Sprites, Authored Tilemap Wiring & Squadron
       expect(s1Vram.terrainRibbonVramBytes).toBeLessThanOrEqual(baselineVram.terrainRibbonVramBytes);
       expect(s1Vram.atlasVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
       expect(s1Vram.totalVramBytes).toBeLessThanOrEqual(TOTAL_VRAM_BUDGET_BYTES);
+      expect(s1Vram.atlasVramBytes).toBeLessThanOrEqual(TIGHT_ATLAS_SENTINEL_BYTES);
+      expect(s1Vram.totalVramBytes).toBeLessThanOrEqual(TIGHT_TOTAL_SENTINEL_BYTES);
 
       await renderer.prepareSector('classic_s2', 0);
       expect(renderer.currentSectorId).toBe('classic_s2');
@@ -674,6 +679,8 @@ describe('Phase C — Renderer Heavy Sprites, Authored Tilemap Wiring & Squadron
       expect(s2Vram.terrainRibbonVramBytes).toBeLessThanOrEqual(baselineVram.terrainRibbonVramBytes);
       expect(s2Vram.atlasVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
       expect(s2Vram.totalVramBytes).toBeLessThanOrEqual(TOTAL_VRAM_BUDGET_BYTES);
+      expect(s2Vram.atlasVramBytes).toBeLessThanOrEqual(TIGHT_ATLAS_SENTINEL_BYTES);
+      expect(s2Vram.totalVramBytes).toBeLessThanOrEqual(TIGHT_TOTAL_SENTINEL_BYTES);
 
       // Swapping back to classic_s1 reproduces exact s1Vram (zero leaked VRAM)
       await renderer.prepareSector('classic_s1', 0);

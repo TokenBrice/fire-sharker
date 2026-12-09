@@ -1,7 +1,7 @@
 /**
  * Headless Palette Law & Code-Painted Core Sprite Audit.
  *
- * Bakes every surviving code-painted Core sprite (48 Core 2× sprites + 143 v0.8 1× FX sprites)
+ * Bakes every surviving code-painted Core sprite (49 Core 2× sprites + 667 v0.8 1× FX sprites)
  * in Node (zero WebGL/DOM) and verifies:
  *  - Exact manifest completeness, dimensions, layers, anchors, and byte-level determinism.
  *  - Core Atlas packing & VRAM envelope (`createHybridSpriteAtlas`).
@@ -16,15 +16,18 @@
  *    magenta & zero amber.
  */
 import { describe, expect, it } from 'vitest';
+import type { BufferImageSource } from 'pixi.js';
 import { PLANE_HULLS } from '@content/planeHulls';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
   COLOR_BLIND_MODES,
+  ENEMY_BULLET,
   ENEMY_BULLET_HUE_BAND,
   FORBIDDEN_BULLET_BAND,
   NAPALM_MAX_ALPHA,
+  PLAYER,
   POWER,
   RENDER_LAYERS,
   TERRAIN_LIMITS,
@@ -40,6 +43,7 @@ import {
 } from '@render/palette';
 import { RUNTIME_COLORS } from '@render/vfx';
 import {
+  ATLAS_GUTTER_PX,
   ATLAS_VRAM_BUDGET_BYTES,
   createHybridSpriteAtlas,
 } from '@render/sprites/atlas';
@@ -102,8 +106,8 @@ const isMagenta = (r: number, g: number, b: number): boolean => {
 const isDark = (r: number, g: number, b: number): boolean => rgbToHsv(r, g, b).v <= 0.2;
 
 describe('code-painted Core bakery & geometry contracts', () => {
-  it('bakes all 48 surviving Core 2× sprites + 143 v0.8 1× FX sprites deterministically with valid dimensions & layers', () => {
-    expect(CORE_SPRITE_IDS).toHaveLength(48);
+  it('bakes all 49 surviving Core 2× sprites + 667 v0.8 1× FX sprites deterministically with valid dimensions & layers', () => {
+    expect(CORE_SPRITE_IDS).toHaveLength(49);
     expect(baked.size).toBe(CORE_SPRITE_IDS.length + V8_FX_SPRITE_IDS.length);
 
     const coreOnly = bakeCoreSprites({ includeNormals: false, includeV8Fx: false });
@@ -256,8 +260,10 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
       checkRgb(`${name} #${hex.toString(16)}`, (hex >>> 16) & 0xff, (hex >>> 8) & 0xff, hex & 0xff, false);
     }
 
-    const v8WeaponSprites = all.filter((s) => s.layer === 'L4_PlayerFire');
+    const V8_L5_WEAPON_FX_RE = /^v8_fx_(?:spread|seeker|beam|flamer|torch)_/;
+    const v8WeaponSprites = all.filter((s) => s.layer === 'L4_PlayerFire' || V8_L5_WEAPON_FX_RE.test(s.id));
     expect(v8WeaponSprites.length).toBeGreaterThan(50);
+    expect(v8WeaponSprites.some((s) => s.layer === 'L5_ExplosionsPickups' && V8_L5_WEAPON_FX_RE.test(s.id))).toBe(true);
     for (const sp of v8WeaponSprites) {
       const seen = new Set<number>();
       for (const [r, g, b, a] of pixels(sp)) {
@@ -358,12 +364,18 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
     }
   });
 
-  it('v0.8 Destructible Ordnance (L5) has 0 magenta and 0 amber pixels', () => {
+  it('v0.8 Destructible Ordnance (L5) has 0 magenta, 0 amber, and >= 2 bright cool ice-white warhead px', () => {
     expect(ordnance.length).toBeGreaterThanOrEqual(3);
     expect(violations(ordnance, isInForbiddenBulletBand)).toEqual([]);
     expect(violations(ordnance, isInAmberBand)).toEqual([]);
     for (const o of ordnance) {
       expect(o.layer).toBe('L5_ExplosionsPickups');
+      let warheadPx = 0;
+      for (const [r, g, b] of pixels(o)) {
+        const { h, s, v } = rgbToHsv(r, g, b);
+        if (v >= 0.8 && (s <= 0.15 || (h >= 170 && h <= 230))) warheadPx++;
+      }
+      expect(warheadPx, `${o.id} ice-white warhead px`).toBeGreaterThanOrEqual(2);
     }
   });
 
@@ -376,6 +388,96 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
         expect(s).toBeLessThanOrEqual(0.45);
         expect(v).toBeLessThanOrEqual(0.35);
       }
+    }
+  });
+
+  it('P1-3 restored: Toaplan Palette Law token pins (bullet band, P1/P2, seeker/flame/flamer, Aegis cobalt)', () => {
+    for (const hex of [ENEMY_BULLET.outerGlow, ENEMY_BULLET.body, ENEMY_BULLET.telegraph]) {
+      const { h, s, v } = hexToHsv(hex);
+      expect(h).toBeGreaterThanOrEqual(ENEMY_BULLET_HUE_BAND.min);
+      expect(h).toBeLessThanOrEqual(ENEMY_BULLET_HUE_BAND.max);
+      expect(s).toBeGreaterThan(0.25);
+      expect(v).toBeGreaterThan(0.3);
+    }
+    expect(PLAYER.p1.main).toBe(0xd92b2b);
+    expect(PLAYER.p2.main).toBe(0xe89b1c);
+    for (const hex of Object.values(WEAPON.seeker)) {
+      const { h } = hexToHsv(hex);
+      // Wave 11 F2 tuned seeker ramp (H 69.7°–87.4°) for snow/sand contrast while staying firmly in volt-lime.
+      expect(h).toBeGreaterThanOrEqual(69);
+      expect(h).toBeLessThanOrEqual(88);
+    }
+    for (const hex of [WEAPON.flame.deep, WEAPON.flame.outer, WEAPON.flame.mid, WEAPON.flame.bright, WEAPON.flame.core, WEAPON.flame.ring]) {
+      const { h } = hexToHsv(hex);
+      expect(h).toBeGreaterThanOrEqual(4);
+      expect(h).toBeLessThanOrEqual(52);
+    }
+    for (const hex of Object.values(WEAPON.flamer)) {
+      const { h } = hexToHsv(hex);
+      expect(h).toBeGreaterThanOrEqual(4);
+      expect(h).toBeLessThanOrEqual(52);
+    }
+    expect(hexToHsv(V04_PRESENTATION.aegisCobalt).h).toBeLessThanOrEqual(225);
+    expect(hexToHsv(V04_PRESENTATION.aegisCobaltHi).h).toBeLessThanOrEqual(225);
+  });
+
+  it('P1-3 restored: Core atlas frames are inset by ATLAS_GUTTER_PX, padded boxes never overlap, and gutters extrude edge texels', () => {
+    const hybrid = createHybridSpriteAtlas(bakeCoreAtlasSprites({ includeNormals: false }), { includeNormals: false });
+    try {
+      const ids = [...CORE_SPRITE_IDS, ...V8_FX_SPRITE_IDS] as SpriteId[];
+      const boxes: { id: string; x0: number; y0: number; x1: number; y1: number; src: unknown }[] = [];
+      let checkedEdges = 0;
+      for (const id of ids) {
+        const tex = hybrid.get(id);
+        const f = tex.frame;
+        const src = tex.source as BufferImageSource;
+        expect(f.x, id).toBeGreaterThanOrEqual(ATLAS_GUTTER_PX);
+        expect(f.y, id).toBeGreaterThanOrEqual(ATLAS_GUTTER_PX);
+        expect(f.x + f.width + ATLAS_GUTTER_PX, id).toBeLessThanOrEqual(src.width);
+        expect(f.y + f.height + ATLAS_GUTTER_PX, id).toBeLessThanOrEqual(src.height);
+        boxes.push({
+          id,
+          x0: f.x - ATLAS_GUTTER_PX,
+          y0: f.y - ATLAS_GUTTER_PX,
+          x1: f.x + f.width + ATLAS_GUTTER_PX,
+          y1: f.y + f.height + ATLAS_GUTTER_PX,
+          src,
+        });
+        const buf = src.resource as Uint8ClampedArray;
+        const W = src.width;
+        for (let x = f.x; x < f.x + f.width; x++) {
+          for (const [gy, ey] of [
+            [f.y - 1, f.y],
+            [f.y + f.height, f.y + f.height - 1],
+          ] as const) {
+            const g = (gy * W + x) * 4;
+            const e = (ey * W + x) * 4;
+            expect([...buf.slice(g, g + 4)], `${id} y-gutter x=${x}`).toEqual([...buf.slice(e, e + 4)]);
+          }
+        }
+        for (let y = f.y; y < f.y + f.height; y++) {
+          for (const [gx, ex] of [
+            [f.x - 1, f.x],
+            [f.x + f.width, f.x + f.width - 1],
+          ] as const) {
+            const g = (y * W + gx) * 4;
+            const e = (y * W + ex) * 4;
+            expect([...buf.slice(g, g + 4)], `${id} x-gutter y=${y}`).toEqual([...buf.slice(e, e + 4)]);
+          }
+        }
+        checkedEdges++;
+      }
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i]!;
+          const b = boxes[j]!;
+          if (a.src !== b.src) continue;
+          expect(a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0, `gutter overlap ${a.id} vs ${b.id}`).toBe(false);
+        }
+      }
+      expect(checkedEdges).toBe(ids.length);
+    } finally {
+      hybrid.destroy();
     }
   });
 });

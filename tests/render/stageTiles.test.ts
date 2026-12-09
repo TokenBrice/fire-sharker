@@ -267,14 +267,25 @@ describe('stage tile kit registry', () => {
     }
   });
 
-  it('a stage whose kit fails to load falls back to the legacy terrain', async () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
+  it('a stage whose kit fails to load retries cleanly, does not cache failure, and falls back to neutral-ground terrain', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const builtin = stageTileKit('classic_s6')?.def; // w6: classic_s6 has a built-in kit now; restore it afterwards
-    registerStageTileKit({ sectorId: 'classic_s6', load: () => Promise.reject(new Error('missing')) });
+    let attempts = 0;
+    registerStageTileKit({
+      sectorId: 'classic_s6',
+      load: () => {
+        attempts++;
+        return Promise.reject(new Error('missing'));
+      },
+    });
     try {
       expect(await loadStageTiles('classic_s6')).toBeNull();
-      expect(stageTileKitPending('classic_s6')).toBeNull();
+      expect(attempts).toBe(3);
+      // Failure is never cached: a subsequent pending check re-attempts loading.
+      const retry = stageTileKitPending('classic_s6');
+      expect(retry).not.toBeNull();
+      expect(await retry).toBeNull();
+      expect(attempts).toBe(6);
       const field = getTerrainFieldForSector('classic_s6', CLASSIC_TILEMAPS.classic_s6);
       expect(field).not.toBeInstanceOf(StageTileField);
     } finally {

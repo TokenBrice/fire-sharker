@@ -15,7 +15,7 @@ import { makeChainBlastPoints } from './shared';
 // Ground truth: 1990 Fire Shark `boss_s3.png`. Stern cannon-bridge at the top (-Y), bow cutwater at the bottom (+Y).
 // Part offsets mirror `BOSS_C3_BATTLESHIP` (`src/content/classic/bosses/c3Battleship.ts`) 1:1.
 //
-// v0.8 (`?v8art=1`, assets/sprites/c3-boss, tools/spritegen/buildC3Boss.ts): the same sim parts carry a towering
+// v0.8 (assets/sprites/c3-boss, tools/spritegen/buildC3Boss.ts): the same sim parts carry a towering
 // dreadnought steaming north against the scrolling sea — pale planked decks, dark gunmetal pagoda bridge and funnel,
 // four triple-gun main turrets in sponson bastions (the sim's corner "flak"), a six-tube mortar hatch and an armoured
 // boiler skylight as the core — plus a render-only overlay (bow wave, side wash and stern wake, radar, funnel smoke,
@@ -257,7 +257,7 @@ export function v8C3Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   target = [];
 }
 
-// ── Spec: legacy data with the flag off (byte-identical), dreadnought data with `?v8art=1` ─────────────────────────
+// ── v0.8 dreadnought boss visual spec ─────────────────────────────────────────────────────────────────────────────
 
 export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_c3_battleship',

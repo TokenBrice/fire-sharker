@@ -1,4 +1,4 @@
-// p2 (wave 4): render-only rigs for the v0.8 player plane packs (`?v8art=1`).
+// p2 (wave 4): render-only rigs for the v0.8 player plane packs.
 //
 // The planes themselves need no mapping code: each pack frame carries `"replaces": "plane_<key>_p{1|2}_<bank>"`,
 // so `planeSpriteId()` resolves to the v0.8 art through the atlas aliases (one source of truth; the interim

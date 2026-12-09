@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { measureText, rasterizeText, v8ShadeTones, V8_SHADE_SPLIT } from '@render/pixelFont';
 import { ArcadeBannerSystem, V8_BANNER_SLIDE_TICKS, v8FloatingBanner } from '@render/arcadeBanners';
 import { V04_PRESENTATION } from '@render/palette';
-import { isV8UiEnabled, applyV8UiRootClass, V8_UI_ROOT_CLASS } from '../../src/ui/v8ui';
+import { applyV8UiRootClass, V8_UI_ROOT_CLASS } from '../../src/ui/v8ui';
 
 const px = (r: { width: number; rgba: Uint8ClampedArray }, x: number, y: number): number => {
   const i = (y * r.width + x) * 4;
@@ -65,14 +65,6 @@ describe('v0.8 floating banners (h1)', () => {
 });
 
 describe('v0.8 UI skin (h1)', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('is unconditionally enabled (legacy ?v8art=0 opt-out removed)', () => {
-    expect(isV8UiEnabled('?v8art=1')).toBe(true);
-    expect(isV8UiEnabled('')).toBe(true);
-    expect(isV8UiEnabled(null)).toBe(true);
-    expect(isV8UiEnabled('?v8art=0')).toBe(true);
-  });
   it('applies the root class unconditionally', () => {
     const classes = new Set<string>();
     const fake = { classList: { add: (c: string) => classes.add(c), toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) } } as unknown as Element;

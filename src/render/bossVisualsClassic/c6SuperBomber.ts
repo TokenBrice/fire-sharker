@@ -15,7 +15,7 @@ import type { SpriteId } from '../sprites/proceduralBakery';
 // tailplane -Y), playfield-wide camo wings with 4 armoured engine nacelles and 4 rotary wing cannons.
 // Every part offset & armorGroup mirrors `BOSS_C6_SUPER_BOMBER` 1:1.
 //
-// v0.8 (`?v8art=1`, assets/sprites/c6-boss, tools/spritegen/buildC6Boss.ts, task b6): the same sim parts carry a gigantic
+// v0.8 (assets/sprites/c6-boss, tools/spritegen/buildC6Boss.ts, task b6): the same sim parts carry a gigantic
 // dark-navy six-engine super bomber flying high over the dunes — white/red identification bands, polished leading
 // edges, pale gun turrets as the weak points — plus a render-only overlay: its long ground shadow far to the lower-right
 // (gently breathing with altitude), spinning prop discs and their faint shadows, wingtip vapour trails, dorsal turrets
@@ -295,7 +295,7 @@ export function v8C6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   target = [];
 }
 
-// ── Spec: legacy data with the flag off (byte-identical), super-bomber data with `?v8art=1` ───────────────────────────
+// ── v0.8 super-bomber boss visual spec ────────────────────────────────────────────────────────────────────────────
 
 export const BOSS_C6_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_c6_super_bomber',

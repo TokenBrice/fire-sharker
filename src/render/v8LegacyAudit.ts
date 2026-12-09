@@ -1,7 +1,7 @@
 // Fire Sharker v0.8 (task a1) — dev-only legacy sprite lookup audit helper.
 //
 // Counts atlas lookups on gameplay layers L1–L6 that resolve to unaliased procedural legacy sprite
-// IDs while `?v8art=1` is enabled. Tracking is disabled by default (`null` map in `HybridPixiSpriteAtlas`),
+// IDs on the v0.8 art path. Tracking is disabled by default (`null` map in `HybridPixiSpriteAtlas`),
 // imposing zero allocation and a single null-check when off.
 
 export interface LegacyLookupRecord {

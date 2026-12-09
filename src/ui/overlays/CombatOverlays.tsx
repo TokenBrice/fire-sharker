@@ -9,6 +9,7 @@ import { activeOverlay } from './visibility';
 import { DebriefOverlay } from './DebriefOverlay';
 import { DraftPickerOverlay } from './DraftPickerOverlay';
 import { PauseOverlay } from './PauseOverlay';
+import { SectorLoadErrorOverlay } from './SectorLoadErrorOverlay';
 import type { RefitPilotInput } from './refitModel';
 
 function refitPilotInput(p: PilotHudSnapshot): RefitPilotInput {
@@ -48,6 +49,8 @@ export function CombatOverlays({ snapshot, actions }: { readonly snapshot: HudSn
   switch (activeOverlay(snapshot)) {
     case 'debrief':
       return <DebriefOverlay snapshot={snapshot} actions={actions} />;
+    case 'sectorLoadError':
+      return <SectorLoadErrorOverlay snapshot={snapshot} actions={actions} />;
     case 'refit':
       // Keyed per bay (not per pick) so a co-op partner's pick never resets the other pilot's cursor.
       return <RefitBay key={`refit-${snapshot.refitOffer.sectorIndex}`} snapshot={snapshot} actions={actions} />;

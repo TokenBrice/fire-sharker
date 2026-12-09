@@ -65,10 +65,10 @@ import { stepWorld } from '@sim/step';
 import { FX_SCALE } from '@sim/constants';
 import { PLANE_SPRITE_IDS } from '@render/sprites/bakery/weaponPlanes';
 
-// Full runtime code-painted Core sprite set (48 Core 2× + 667 v8Fx 1× = 715 sprites)
+// Full runtime code-painted Core sprite set (49 Core 2× + 667 v8Fx 1× = 716 sprites)
 const baked = bakeProceduralSprites();
 
-const CORE_SPRITE_COUNT_V08 = 715;
+const CORE_SPRITE_COUNT_V08 = 716;
 /** Sprites retired from the procedural Core bakery — none may survive in any Core manifest. */
 const RETIRED_CORE_SPRITE = (id: string): boolean =>
   id.startsWith('airframe_') ||
@@ -85,7 +85,7 @@ function shelfCursorY(frames: Iterable<Rectangle>): number {
 }
 
 describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy enemies/planes/2× shots)', () => {
-  it('packs all 715 runtime code-painted Core sprites into <= 8.00 MB (1 Albedo + 1 Silhouette + 2 Emissive, 0 Normals)', () => {
+  it('packs all 716 runtime code-painted Core sprites into <= 8.00 MB (1 Albedo + 1 Silhouette + 2 Emissive, 0 Normals)', () => {
     const core = bakeCoreAtlasSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
     try {
@@ -134,7 +134,7 @@ describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy 
 
     const core = bakeCoreSprites({ includeNormals: false });
     expect(core.size).toBe(CORE_SPRITE_COUNT_V08);
-    expect(CORE_SPRITE_IDS).toHaveLength(48);
+    expect(CORE_SPRITE_IDS).toHaveLength(49);
     expect(CORE_SPRITE_IDS.filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
     expect([...bakeCoreAtlasSprites({ includeNormals: false }).keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
     expect([...baked.keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);

@@ -17,7 +17,7 @@ import { makeChainBlastPoints } from './shared';
 // Ground truth: `boss_s4.png` (1990 *Fire Shark*, `$61` body + `$46` armour + `$45` core, `$BD54`).
 // Part offsets mirror `BOSS_C4_RAIL_DOME` (`src/content/classic/bosses/c4RailDome.ts`) 1:1.
 //
-// v0.8 (`?v8art=1`, assets/sprites/c4-boss, tools/spritegen/buildC4Boss.ts, task b4): the same sim parts carry an
+// v0.8 (assets/sprites/c4-boss, tools/spritegen/buildC4Boss.ts, task b4): the same sim parts carry an
 // armoured railway fortress traversing the chasm on two east-west trestles — a great segmented dome (the core: its
 // crown petals open as the fortress loses parts and enters phase 2), louvred radiator banks on its shoulders, twin
 // rail cannons on the gun deck (9 direction frames), an engine house with a tall stack, and the gun-train car
@@ -308,7 +308,7 @@ export function v8C4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   target = [];
 }
 
-// ── Spec: legacy data with the flag off (byte-identical), railway-fortress data with `?v8art=1` ──────────────────────
+// ── v0.8 railway-fortress boss visual spec ────────────────────────────────────────────────────────────────────────
 
 export const BOSS_C4_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_c4_rail_dome',

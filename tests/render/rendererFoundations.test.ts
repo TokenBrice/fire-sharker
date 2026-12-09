@@ -43,20 +43,95 @@ import {
   TOTAL_VRAM_BUDGET_BYTES,
   createHybridSpriteAtlas,
   needsSilhouetteSprite,
+  type AtlasBakedInput,
+  type SpriteManifestV1,
 } from '@render/sprites/atlas';
+import {
+  loadV8StagePacks,
+  resetV8PackCacheForTest,
+  setV8PackLoaderForTest,
+  setV8PackRetryDelayMsForTest,
+  type V8LoadedPack,
+} from '@render/sprites/v8Packs';
 import { planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
 import { HITBOX_CALIBRATION_PULSE_TICKS, VfxSystem } from '@render/vfx';
-import {
-  bakeCoreSprites,
-  registerSectorPackBaker,
-  unregisterSectorPackBaker,
-  type RawBakedSprite,
-} from '@render/sprites/proceduralBakery';
+import { bakeCoreSprites, type RawBakedSprite } from '@render/sprites/proceduralBakery';
 import { isNonSolidSurface, type SurfaceKind } from '@render/terrain/types';
 
 const MB = 1024 * 1024;
 const SPRITE_ATLAS_VRAM_BUDGET_BYTES = ATLAS_VRAM_BUDGET_BYTES; // v0.8 §4: 64 MB
 const TOTAL_RENDERER_VRAM_BUDGET_BYTES = TOTAL_VRAM_BUDGET_BYTES; // v0.8 §4: 128 MB
+
+const BOSS_PACK_DIR_BY_SECTOR: Readonly<Record<string, string>> = {
+  sec_1_emerald_foothills: 'core-s1-boss',
+  sec_2_azure_armada: 'core-s2-boss',
+  sec_3_foundry_rail: 'core-s3-boss',
+  sec_4_scorched_dune: 'core-s4-boss',
+  sec_5_frostbound_perimeter: 'core-s5-boss',
+  sec_6_sky_citadel: 'core-s6-boss',
+};
+
+/**
+ * Install a headless v0.8 stage-pack loader returning real `V8LoadedPack` bundles built from
+ * `bakeStubBossPack(spec)` so `PixiRenderer` exercises the live v0.8 stage-pack mount/unmount
+ * and 5-step teardown path without test-only procedural sector baker plumbing.
+ */
+function installStubV8BossPacks(entries: readonly (readonly [string, BossVisualSpec])[]): () => void {
+  const byDir = new Map<string, Map<string, RawBakedSprite>>();
+  for (const [sectorId, spec] of entries) {
+    const dir = BOSS_PACK_DIR_BY_SECTOR[sectorId];
+    if (dir) byDir.set(dir, bakeStubBossPack(spec));
+  }
+  const toLoadedPack = (dir: string, sprites: Map<string, RawBakedSprite>): V8LoadedPack => ({
+    dir,
+    manifest: {
+      version: 1,
+      generator: 'test',
+      image: 'sheet.png',
+      sprites: [...sprites.values()].map((s) => ({
+        id: s.id,
+        x: 0,
+        y: 0,
+        w: s.width,
+        h: s.height,
+        anchorX: Math.round(s.width * s.anchorX),
+        anchorY: Math.round(s.height * s.anchorY),
+        layer: s.layer,
+        pixelScale: 1 as const,
+        silhouette: true,
+        tags: [],
+      })),
+    },
+    sprites,
+  });
+  setV8PackRetryDelayMsForTest(0);
+  setV8PackLoaderForTest(async (dir) => {
+    const custom = byDir.get(dir);
+    if (custom) return toLoadedPack(dir, custom);
+    const stubId = `v8_stub_${dir}`;
+    const stub = new Map<string, RawBakedSprite>([
+      [
+        stubId,
+        {
+          id: stubId,
+          width: 4,
+          height: 4,
+          rgba: new Uint8ClampedArray(4 * 4 * 4).fill(255),
+          anchorX: 0.5,
+          anchorY: 0.5,
+          layer: 'L2_GroundUnits',
+          pixelScale: 1,
+        },
+      ],
+    ]);
+    return toLoadedPack(dir, stub);
+  });
+  return () => {
+    setV8PackLoaderForTest(null);
+    setV8PackRetryDelayMsForTest(null);
+    resetV8PackCacheForTest();
+  };
+}
 
 /** Build minimal opaque stub sprites for a BossVisualSpec so headless Node tests still exercise full drawBoss / split-hulk / silhouette / emissive wiring. */
 function bakeStubBossPack(spec: BossVisualSpec): Map<string, RawBakedSprite> {
@@ -209,11 +284,14 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       layer: 'air',
     };
     registerBossVisualSpec(customS2Spec);
-    registerSectorPackBaker('sec_1_emerald_foothills', () => bakeStubBossPack(BOSS_S1_VISUAL_SPEC));
-    registerSectorPackBaker('sec_2_azure_armada', () => bakeStubBossPack(customS2Spec));
+    const restorePacks = installStubV8BossPacks([
+      ['sec_1_emerald_foothills', BOSS_S1_VISUAL_SPEC],
+      ['sec_2_azure_armada', customS2Spec],
+    ]);
 
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
+      await loadV8StagePacks('sec_1_emerald_foothills');
       renderer.initLightingFilters();
       renderer.mountRuntimeResources({
         initSource: (src) => {
@@ -296,8 +374,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       renderer.dispose();
       getContextSpy.mockRestore();
       unregisterBossVisualSpec(customS2BossId);
-      unregisterSectorPackBaker('sec_1_emerald_foothills');
-      unregisterSectorPackBaker('sec_2_azure_armada');
+      restorePacks();
     }
   });
 
@@ -525,9 +602,10 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       ['sec_3_foundry_rail', BOSS_S3_VISUAL_SPEC],
       ['sec_4_scorched_dune', BOSS_S4_VISUAL_SPEC],
     ];
-    for (const [sec, spec] of sectorSpecs) registerSectorPackBaker(sec, () => bakeStubBossPack(spec));
+    const restorePacks = installStubV8BossPacks(sectorSpecs);
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
+      await loadV8StagePacks('sec_1_emerald_foothills');
       renderer.initLightingFilters();
       renderer.mountRuntimeResources();
       const hybrid = renderer.getHybridAtlas()!;
@@ -565,7 +643,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
-      for (const [sec] of sectorSpecs) unregisterSectorPackBaker(sec);
+      restorePacks();
     }
   });
 
@@ -596,7 +674,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     expect(getBossVisualSpecForSector('sec_6_sky_citadel')).toBe(BOSS_S6_VISUAL_SPEC);
 
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    registerSectorPackBaker('sec_6_sky_citadel', () => bakeStubBossPack(BOSS_S6_VISUAL_SPEC));
+    const restorePacks = installStubV8BossPacks([['sec_6_sky_citadel', BOSS_S6_VISUAL_SPEC]]);
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
       renderer.initLightingFilters();
@@ -748,7 +826,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
-      unregisterSectorPackBaker('sec_6_sky_citadel');
+      restorePacks();
     }
   });
 
@@ -762,9 +840,10 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       ['sec_5_frostbound_perimeter', BOSS_S5_VISUAL_SPEC],
       ['sec_6_sky_citadel', BOSS_S6_VISUAL_SPEC],
     ];
-    for (const [sec, spec] of allSpecs) registerSectorPackBaker(sec, () => bakeStubBossPack(spec));
+    const restorePacks = installStubV8BossPacks(allSpecs);
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
+      await loadV8StagePacks('sec_1_emerald_foothills');
       renderer.initLightingFilters();
       renderer.mountRuntimeResources();
       const hybrid = renderer.getHybridAtlas()!;
@@ -808,7 +887,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
-      for (const [sec] of allSpecs) unregisterSectorPackBaker(sec);
+      restorePacks();
     }
   });
 
@@ -882,7 +961,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       ['sec_5_frostbound_perimeter', BOSS_S5_VISUAL_SPEC],
       ['sec_6_sky_citadel', BOSS_S6_VISUAL_SPEC],
     ];
-    for (const [sec, spec] of remSpecs) registerSectorPackBaker(sec, () => bakeStubBossPack(spec));
+    const restorePacks = installStubV8BossPacks(remSpecs);
     const renderer = new PixiRenderer({ latencyMarker: false });
     const makeWorld = (sectorId: SectorId): WorldState =>
       createWorldState({
@@ -899,6 +978,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       });
 
     try {
+      await loadV8StagePacks('sec_3_foundry_rail');
       renderer.initLightingFilters();
       renderer.mountRuntimeResources({ initialSectorId: 'sec_3_foundry_rail' });
       const priv = renderer as unknown as {
@@ -1226,7 +1306,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
-      for (const [sec] of remSpecs) unregisterSectorPackBaker(sec);
+      restorePacks();
     }
   });
 });
@@ -1484,6 +1564,122 @@ describe('v0.7 — Dynamic L7 hitboxGraphics (true-scale core, calibration pulse
       expect(drawL7(renderer, world).circles).toEqual([]);
     } finally {
       renderer.dispose();
+    }
+  });
+});
+
+describe('P1-3 restored: drawEnemies pass ordering on the v0.8 path', () => {
+  it('draws a linked turret (parentEnemyUid >= 0) AFTER its parent hull even from a lower pool index', async () => {
+    const mkEntry = (id: string, w: number, h: number): AtlasBakedInput => ({
+      id,
+      width: w,
+      height: h,
+      rgba: new Uint8ClampedArray(w * h * 4).fill(255),
+      anchorX: 0.5,
+      anchorY: 0.5,
+      layer: 'L2_GroundUnits',
+      pixelScale: 1,
+    });
+    const mkPack = (dir: string, ids: readonly (readonly [string, number, number])[]): V8LoadedPack => {
+      const manifest: SpriteManifestV1 = {
+        version: 1,
+        generator: 'test',
+        image: 'sheet.png',
+        sprites: ids.map(([id, w, h]) => ({
+          id,
+          x: 0,
+          y: 0,
+          w,
+          h,
+          anchorX: w / 2,
+          anchorY: h / 2,
+          layer: 'L2_GroundUnits',
+          pixelScale: 1,
+          silhouette: false,
+          tags: [],
+        })),
+      };
+      return {
+        dir,
+        manifest,
+        sprites: new Map(ids.map(([id, w, h]) => [id, mkEntry(id, w, h)])),
+      };
+    };
+    setV8PackRetryDelayMsForTest(0);
+    setV8PackLoaderForTest(async (dir) =>
+      dir === 's2-ground'
+        ? mkPack(dir, [
+            ['enemy_heavy_landship', 48, 64],
+            ['enemy_heavy_turret', 16, 16],
+          ])
+        : mkPack(dir, [[`v8_stub_${dir}`, 4, 4]]),
+    );
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+      await renderer.prepareSector('classic_s1', 0);
+      const world = createWorldState({
+        ...createV07WorldInit({
+          contentHash: 1,
+          seed: 1,
+          mode: 'solo',
+          sectorId: 'sec_1_emerald_foothills',
+          weapons: ['wpn_spread', null],
+          startWeaponLevel: 1,
+          initialAutofire: [true, true],
+        }),
+        sectorIndex: 0,
+      });
+      const turret = world.pools.enemies[0]!;
+      const parent = world.pools.enemies[1]!;
+      Object.assign(parent, {
+        active: true,
+        uid: 42,
+        enemyId: 'enemy_heavy_landship',
+        layer: 'ground',
+        bossPartId: null,
+        parentEnemyUid: -1,
+        x: 135 * FX_SCALE,
+        y: 140 * FX_SCALE,
+        hpSub: 5000,
+        maxHpSub: 5000,
+      });
+      Object.assign(turret, {
+        active: true,
+        uid: 43,
+        enemyId: 'enemy_heavy_turret',
+        layer: 'ground',
+        bossPartId: null,
+        parentEnemyUid: 42,
+        x: 135 * FX_SCALE,
+        y: 130 * FX_SCALE,
+        hpSub: 1200,
+        maxHpSub: 1200,
+      });
+      const priv = renderer as unknown as {
+        atlas: ReturnType<PixiRenderer['getHybridAtlas']>;
+        contactShadowPool: { begin(): void; end(): void };
+        groundFlashPool: { begin(): void; end(): void };
+        airShadowPool: { begin(): void; end(): void };
+        groundUnitPool: { used: number; sprites: Sprite[] };
+        drawEnemies(w: typeof world, alpha: number, atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>): void;
+      };
+      const atlas = priv.atlas!;
+      priv.contactShadowPool.begin();
+      priv.groundFlashPool.begin();
+      priv.airShadowPool.begin();
+      priv.drawEnemies(world, 1, atlas);
+      priv.contactShadowPool.end();
+      priv.groundFlashPool.end();
+      priv.airShadowPool.end();
+      expect(priv.groundUnitPool.used).toBe(2);
+      expect(priv.groundUnitPool.sprites[0]!.texture).toBe(atlas.get('enemy_heavy_landship' as never));
+      expect(priv.groundUnitPool.sprites[1]!.texture).toBe(atlas.get('enemy_heavy_turret' as never));
+    } finally {
+      renderer.dispose();
+      setV8PackLoaderForTest(null);
+      setV8PackRetryDelayMsForTest(null);
+      resetV8PackCacheForTest();
     }
   });
 });

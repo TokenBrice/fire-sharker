@@ -14,7 +14,7 @@ import { makeChainBlastPoints } from './shared';
 // weaving in V-formation at (±76, −22). Wingmen carry part-bound airplane shadows & prop discs and are
 // hidden cleanly when shot down (zero floating mid-air craters).
 //
-// v0.8 b7 (`?v8art=1`, assets/sprites/c7-boss, tools/spritegen/buildC7Boss.ts): three maroon four-engine heavy
+// v0.8 b7 (assets/sprites/c7-boss, tools/spritegen/buildC7Boss.ts): three maroon four-engine heavy
 // bombers in one family, told apart by their identification colour (lead white, port wingman orange, starboard
 // wingman yellow) on the tailplane, cowl rings, nose band and wing tips. Sim parts are unchanged: the lead carries the
 // dorsal bomb-bay core and the two wing-root glove ball-turrets; each wingman is one sim part. The render-only

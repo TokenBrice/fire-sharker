@@ -15,7 +15,7 @@ import { makeChainBlastPoints } from './shared';
 // Stage 10 Final Boss — Towering Gothic-Industrial Citadel Mega-Fortress (`boss_c10_mega_fortress`, 162×192 logical / 324×384 2×)
 // Quad-Rotor spins continuously (`spinRadPerTick`) with its plasma halo bound to the live part (extinguishes on kill).
 //
-// v0.8 b10 (`?v8art=1`, assets/sprites/c10-boss, tools/spritegen/buildC10Boss.ts): the same sim parts carry a citadel
+// v0.8 b10 (assets/sprites/c10-boss, tools/spritegen/buildC10Boss.ts): the same sim parts carry a citadel
 // that fills the top of the screen edge to edge — terracotta brick ramparts and near-black riveted gunmetal, a keep
 // stepping up in tiers to a colossal siege cannon on its crown (the sim quad, now aimed through 16 direction frames),
 // four drum bastions with triple-barrel casemate guns, star-point outworks with gun galleries and searchlight towers,
@@ -355,7 +355,7 @@ export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySpri
   target = [];
 }
 
-// ── Spec: legacy data with the flag off (byte-identical), citadel data with `?v8art=1` ─────────────────────────────
+// ── v0.8 citadel boss visual spec ───────────────────────────────────────────────────────────────────────────────
 
 export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_c10_mega_fortress',

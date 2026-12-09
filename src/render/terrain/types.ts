@@ -201,8 +201,8 @@ export interface BiomeTerrainField extends TerrainSurfaceSampler {
   readonly supportedBridgeKinds?: readonly BridgeKind[];
   /** Active L0a/L0b water corridor horizontal bounds in 2× pixels, or `null` for full width. */
   waterCorridorBounds2x(): WaterCorridorBounds2x;
-  /** Paint L0c terrace rows into `params.out`. */
-  paintTerraceRows(params: PaintTerraceRowsParams): void;
+  /** Paint L0c terrace rows into `params.out` (omitted by non-tile-kit fields, which get neutral mid-tone ground). */
+  paintTerraceRows?(params: PaintTerraceRowsParams): void;
   /** Monotonic counter bumped whenever the transition ledger changes or resets. */
   getLedgerRevision(): number;
   /** Monotonic counter bumped on every `reset()`. */

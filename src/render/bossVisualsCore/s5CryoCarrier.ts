@@ -13,7 +13,7 @@ import type { SpriteId } from '../sprites/proceduralBakery';
 
 // Core Sector 5 — Cryo-Carrier Vanguard (`boss_s5_cryo_carrier`), v0.8 wave 4 task k5.
 //
-// With `?v8art=1` (assets/sprites/core-s5-boss, tools/spritegen/buildCoreS5Boss.ts) the same sim parts carry a colossal
+// On v0.8 (assets/sprites/core-s5-boss, tools/spritegen/buildCoreS5Boss.ts) the same sim parts carry a colossal
 // arctic crawler-carrier in deep cobalt-navy armour, black iron and signal orange: two wide snow tracks straddling the
 // stage's central crevasse, a signal-orange ice plough across the bow, a flat launch deck with two catapult lanes and
 // bay hatches over the bow corners (where the interceptors enter), the cryo-reactor (the one cold cyan-white thing on
@@ -253,7 +253,7 @@ export function v8S5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   target = [];
 }
 
-// ── Flag-gated spec wrapper: legacy data with the flag off (byte-identical), crawler-carrier data with `?v8art=1` ─────
+// ── v0.8 crawler-carrier boss visual spec ─────────────────────────────────────────────────────────────────────────────
 
 const V8_ANIMATED: readonly BossAnimatedLayerSpec[] = [];
 const V8_SCARS: readonly BossScarLayerSpec[] = [

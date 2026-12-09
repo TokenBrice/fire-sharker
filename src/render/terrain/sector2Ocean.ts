@@ -32,7 +32,6 @@ import {
   vnoise,
   type BiomeTerrainField,
   type BridgeKind,
-  type PaintTerraceRowsParams,
   type SurfaceKind,
   type TerrainBridgeAnchor,
   type TerrainStamp,
@@ -437,7 +436,6 @@ export class Sector2OceanField implements BiomeTerrainField {
     return out.length;
   }
 
-  paintTerraceRows(_params: PaintTerraceRowsParams): void {}
   private recordTransition(segmentIndex: number, transitionWorldY: number, isJump: boolean): void {
     this.transitions.push({ segmentIndex, transitionWorldY });
     if (S2_ISLAND_SEGMENTS.has(segmentIndex)) {
