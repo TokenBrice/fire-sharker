@@ -22,9 +22,9 @@
     "logo.png": {
       "width": 234,
       "height": 66,
-      "uniqueColors": 19,
+      "uniqueColors": 21,
       "forbiddenMagenta": 0,
-      "sha256": "19149bef2fe4c9aab04616731bf446af6c9c6724d9d7943067046e07283cfec0"
+      "sha256": "8c1d58609879f928d10603e8bf87538c49fcd741179f639e87c004a4b6be3dd6"
     },
     "hero-sea.png": {
       "width": 640,
