@@ -63,6 +63,10 @@ export interface CoreSegmentStitchDef {
   readonly bodyMode?: 'replace' | 'overlay';
   readonly seam?: string;
   readonly suppressBridges?: boolean;
+  // g6: optional non-looping overlay lead-in chunk + looping overlay body for flying-deck segments over continuous world sky
+  readonly overlaySeam?: string;
+  readonly overlayLoop?: boolean;
+  // end g6
 }
 
 export interface CoreStageMapJson {
@@ -72,6 +76,9 @@ export interface CoreStageMapJson {
   readonly cols: number;
   readonly chunks: Readonly<Record<string, CoreChunkJson>>;
   readonly segments: readonly CoreSegmentStitchDef[];
+  // g6: optional palette-code shadow remap when an overlay chunk casts shadow onto underlying world-anchored sky/cloud
+  readonly overlayShadow?: { readonly code: number; readonly remap: Readonly<Record<string, number>> };
+  // end g6
 }
 
 export interface DecodedCoreChunk {
@@ -87,6 +94,9 @@ export interface CoreStageMapData {
   readonly chunks: ReadonlyMap<string, DecodedCoreChunk>;
   readonly segments: readonly CoreSegmentStitchDef[];
   readonly waterCodes: readonly [number, number];
+  // g6
+  readonly overlayShadow?: { readonly code: number; readonly remap: Uint8Array };
+  // end g6
 }
 // end b1
 
@@ -267,6 +277,22 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 42, glintChance: 40 },
   },
   // end b1
+  // g6 (append): Core Sector 6 "Sky Citadel Otakebi" — 3-plane sky/cloud/flying-fortress chunk-map tileset
+  {
+    sectorId: 'sec_6_sky_citadel',
+    core: true,
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/core_s6/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/core_s6.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_cs6_',
+      imageUrl: new URL('../../../../assets/sprites/core_s6-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/core_s6-landmarks/manifest.json')),
+    },
+    options: { animateSea: false, glints: false },
+  },
+  // end g6
 ];
 
 /** A registered kit with its options resolved. */
@@ -370,6 +396,14 @@ export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): Stag
         landmarks: ch.landmarks,
       });
     }
+    // g6: decode optional overlayShadow remap into a 256-entry LUT
+    let overlayShadow: CoreStageMapData['overlayShadow'];
+    if (map.overlayShadow) {
+      const remap = new Uint8Array(256);
+      for (const [k, v] of Object.entries(map.overlayShadow.remap)) remap[Number(k) & 255] = v & 255;
+      overlayShadow = { code: map.overlayShadow.code, remap };
+    }
+    // end g6
     return {
       sectorId: kit.def.sectorId,
       kit,
@@ -384,6 +418,7 @@ export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): Stag
         chunks,
         segments: map.segments,
         waterCodes: tileset.waterCodes ?? [2, 13],
+        ...(overlayShadow ? { overlayShadow } : {}), // g6
       },
     };
   }
