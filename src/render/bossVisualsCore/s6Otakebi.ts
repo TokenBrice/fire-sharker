@@ -1,0 +1,469 @@
+import type {
+  BossAnimatedLayerSpec,
+  BossCoreVisualSpec,
+  BossJetOverdriveSpec,
+  BossOverlayLayer,
+  BossOverlaySprite,
+  BossOverlayState,
+  BossPartVisualSpec,
+  BossScarLayerSpec,
+  BossShadowPartSpec,
+  BossVisualSpec,
+} from '../bossVisuals';
+import type { SpriteId } from '../sprites/proceduralBakery';
+import { isV8ArtEnabled } from '../v8art';
+
+// v0.8 k6 — Core Stage 6 final boss `boss_s6_otakebi` ("Otakebi", Sky Citadel), behind `?v8art=1`.
+// Pack assets/sprites/core-s6-boss, generator tools/spritegen/buildCoreS6Boss.ts (+ tools/spritegen/units/bossS6/*).
+//
+// A colossal sky dreadnought: a long armoured keel with a ram bow, an armoured glove carrying the four gilded wing
+// batteries, twin enormous engine booms and a towering stepped citadel, all regal navy-black with brass and crimson.
+// Render-only overlay: its crisp shadow on the cloud deck far below (sweeping in from far away as it descends through
+// a cloud bank on entry), the outer wings that sweep back for the Wing-Break jet mode (wingtip boosters ignite, the
+// boom thrusters switch from blue cruise cones to long afterburners), engines failing one by one (smoking,
+// sputtering, flaming out and burning) as batteries, pylons and core damage tiers fall, contrails, lamps, the pylon
+// deck hatches opening, and the break-up: both booms and the citadel crown tear away and fall through the clouds.
+// Every sim part offset is unchanged; `k6InstallV8` swaps the spec's data behind the flag (flag off: the legacy data).
+
+/** v0.8 pack sprite ids are outside the legacy `SpriteId` union. */
+const sid = (id: string): SpriteId => id as SpriteId;
+
+// ── Rig constants (mirror tools/spritegen/units/bossS6/*.ts; tests pin them) ──────────────────────────────────────
+
+/** Cloud-deck shadow offset while flying (screen px): far to the lower-right, it flies high (`FLY_SHADOW` in fx.ts). */
+export const V8_S6_FLY_SHADOW = [26, 58] as const;
+/** Boom thruster nozzles (flames start here and trail aft, up-screen) — `MACHINE.booms` in ship.ts. */
+export const V8_S6_BOOMS: readonly (readonly [number, number])[] = [[-84, -39], [84, -39]];
+/** Where a failing boom smokes and burns (on top of the nacelle, behind its crimson band). */
+const BOOM_FIRE_Y = -12;
+/** Outer wing pivots (wing frames are anchored on them) — `PIVOT` in ship.ts, mirrored. */
+export const V8_S6_PIVOT = [96, 20] as const;
+export const V8_S6_SWEEP_FRAMES = 4;
+/** Right booster-pod centre per sweep frame (mirrored for the left one) — `podAt('B', 1, sweepOf(k))` in ship.ts. */
+export const V8_S6_PODS: readonly (readonly [number, number])[] = [[122, 2], [118, -6], [113, -13], [107, -20]];
+/** Booster pod nose / tail offsets from its centre (`POD.fore`, `POD.aft` in ship.ts). */
+export const V8_S6_POD_FORE = 12;
+export const V8_S6_POD_AFT = -11;
+export const V8_S6_BEACON = [0, -52] as const;
+export const V8_S6_BOW = [0, 76] as const;
+/** Damage spots [x, y, radius, tier] — identical to `DAMAGE_SPOTS` in tools/spritegen/units/bossS6/damage.ts. */
+export const V8_S6_DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
+  [-31, -26, 6, 1], [16, 56, 6, 1], [69, 4, 6, 1],
+  [-18, 42, 8, 2], [33, -30, 8, 2], [-69, -14, 7, 2], [-12, -28, 7, 2],
+  [12, -48, 8, 3], [-32, 28, 9, 3], [22, 30, 8, 3], [-3, 68, 6, 3],
+];
+/** Falling sections [piece, centre x, centre y] — identical to `PIECE_CENTRE` in damage.ts. */
+export const V8_S6_PIECES: readonly (readonly ['booml' | 'boomr' | 'crown', number, number])[] = [['booml', -92, 4], ['boomr', 92, 4], ['crown', 0, -48]];
+const PYLON_SOCKETS: readonly (readonly [number, number])[] = [[-26, 6], [26, 6]];
+
+const ID = 'boss_s6_otakebi';
+const FRONT = [`${ID}_wing_fl`, `${ID}_wing_fr`] as const;
+const REAR = [`${ID}_wing_rl`, `${ID}_wing_rr`] as const;
+const PYLONS = [`${ID}_pylon_l`, `${ID}_pylon_r`] as const;
+const BATTERIES: readonly (readonly [string, number, number])[] = [
+  [FRONT[0], -52, 16], [FRONT[1], 52, 16], [REAR[0], -50, -18], [REAR[1], 50, -18],
+];
+
+/** Entry glide length in sim ticks (`BOSS_ENTRY_TICKS`, src/sim/systems/boss.ts). */
+const ENTRY_TICKS = 120;
+/** Jet-mode transformation: the wings sweep through their frames over this many ticks after phase 2 begins. */
+const SWEEP_TICKS = 30;
+/** The pylon deck hatches slide open over this many ticks. */
+const HATCH_TICKS = 20;
+/** Whole-hulk pass window (renderer `computeSplitHulkAlpha`: visible from 82, fading 125 → 155). */
+const HULK_AGE = 82;
+
+// ── v8 spec data ────────────────────────────────────────────────────────────────────────────────────────────────
+
+const V8_ANIMATED: readonly BossAnimatedLayerSpec[] = [];
+const V8_SCARS: readonly BossScarLayerSpec[] = [
+  { tierSprites: [sid('v8b_s6_dmg_1'), sid('v8b_s6_dmg_2'), sid('v8b_s6_dmg_3')], offsetX: 0, offsetY: 0 },
+];
+/** The ground shadow is drawn by the overlay (it sweeps in on entry and closes in as the wreck falls). */
+const V8_SHADOWS: readonly BossShadowPartSpec[] = [];
+/** Chain blasts ripple out along both booms, across the glove and up the keel into the citadel. */
+const V8_CHAIN_BLASTS: readonly (readonly [number, number])[] = [
+  [-84, 40], [84, 44], [-60, 24], [60, -24], [-84, -10], [84, -14], [-40, -30], [36, 28],
+  [-18, 52], [14, 64], [0, 20], [-16, -36], [18, -44], [0, -58], [-108, -4], [108, 0],
+];
+
+function v8Cores(legacy: readonly BossCoreVisualSpec[]): readonly BossCoreVisualSpec[] {
+  return legacy.map((c): BossCoreVisualSpec => ({
+    ...c,
+    ...(c.shutter ? { shutter: { ...c.shutter, pocketHalfWPx: 15, maxVisibleH2x: 56, retractFactor: 0.8 } } : {}),
+    coreLightRgb: [1.0, 0.7, 0.34],
+    coreLightRadius2x: 156,
+    coreLightIntensity: 0.56,
+  }));
+}
+/** Same sockets; dead pylons leave their own snapped-mast wrecks. */
+function v8Parts(legacy: readonly BossPartVisualSpec[]): readonly BossPartVisualSpec[] {
+  return legacy.map((p) =>
+    p.partId === PYLONS[0] ? { ...p, wreckedSpriteId: sid('v8b_s6_pylon_wreck_l') }
+      : p.partId === PYLONS[1] ? { ...p, wreckedSpriteId: sid('v8b_s6_pylon_wreck_r') }
+        : p,
+  );
+}
+function v8Jet(legacy: BossJetOverdriveSpec | undefined): BossJetOverdriveSpec | undefined {
+  if (!legacy) return legacy;
+  return {
+    ...legacy,
+    overdriveLightRgb: [1.0, 0.6, 0.26],
+    overdriveLightIntensity: 0.62,
+    afterburnerOffsets: V8_S6_BOOMS.map(([x, y]) => [x, y - 4] as const),
+  };
+}
+
+// ── Overlay (render-only; a function of the frame's boss state plus the remembered phase-change time) ────────────
+
+const POOL: BossOverlaySprite[] = [];
+let used = 0;
+let target: BossOverlaySprite[] = [];
+function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
+  const existing = POOL[used];
+  const o: BossOverlaySprite = existing ?? { id: sid(id), x, y, layer, alpha, additive, tint };
+  if (existing) {
+    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint;
+  } else {
+    POOL.push(o);
+  }
+  used++;
+  target.push(o);
+}
+
+/** Small deterministic integer hash in [0, 1). */
+function h01(n: number): number {
+  let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
+  v ^= v >>> 15;
+  v = Math.imul(v, 0x165667b1);
+  return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
+}
+const mod = (a: number, n: number): number => ((a % n) + n) % n;
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+const a01 = (v: number): number => Math.round(clamp01(v) * 1000) / 1000;
+
+/** Smoke trail: `n` puffs streaming aft (up-screen) on the slipstream from (x, y), growing through `frames` frames. */
+function trail(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, alpha: number, speed: number, layer: BossOverlayLayer = 'over'): void {
+  const life = frames * ticksPer;
+  for (let i = 0; i < n; i++) {
+    const age = mod(time + (i * life) / n + seed * 7, life);
+    const k = Math.min(frames - 1, Math.floor(age / ticksPer));
+    const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
+    emit(`${prefix}_${k}`, Math.round(x + (j - 0.5) * 3 + age * 0.05), Math.round(y - age * speed), layer, a01(alpha * (k >= frames - 2 ? 0.7 : 1)));
+  }
+}
+
+function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
+  const k = (Math.floor(time / 3) + seed) & 3;
+  emit('v8b_s6_glow_amber', x, y - 6, 'top', a01(((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha), true);
+  emit(`v8b_s6_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, a01(alpha));
+}
+
+function lamp(id: 'red' | 'white' | 'green', x: number, y: number, on: boolean, glow = 1, alpha = 1): void {
+  if (!on) {
+    emit('v8b_s6_lamp_off', x, y, 'top', alpha);
+    return;
+  }
+  emit(`v8b_s6_lamp_${id}_on`, x, y, 'top', alpha);
+  emit(id === 'red' ? 'v8b_s6_glow_red' : id === 'green' ? 'v8b_s6_glow_green' : 'v8b_s6_glow_lamp', x, y, 'top', a01(0.45 * glow * alpha), true);
+}
+
+/**
+ * Engine states [boom L, boom R, pod L, pod R]. Booms: 0 running, 1 smoking, 2 sputtering, 3 flamed out and burning.
+ * Pods (wingtip boosters, jet mode only): 0 running, 1 sputtering, 2 dead. A dead battery holes the boom on its side,
+ * a dead pylon chokes the boom and pod on its side, and the core damage tiers finish them one by one.
+ */
+export function v8S6EngineStates(phase: number, tier: number, alive: (id: string) => boolean, out: number[] = []): number[] {
+  out.length = 4;
+  out.fill(0);
+  const up = (i: number, s: number) => { if (out[i]! < s) out[i] = s; };
+  if (!alive(FRONT[0]) || !alive(REAR[0])) up(0, 1);
+  if (!alive(FRONT[1]) || !alive(REAR[1])) up(1, 1);
+  if (phase >= 1 && !alive(PYLONS[0])) { up(0, 2); up(2, 1); }
+  if (phase >= 1 && !alive(PYLONS[1])) { up(1, 2); up(3, 1); }
+  if (tier >= 1) up(1, 2);
+  if (tier >= 2) up(0, 3);
+  if (tier >= 3) { up(1, 3); up(2, 2); }
+  return out;
+}
+const ENGINE_SCRATCH: number[] = [];
+
+// Remembered phase-change time (render memory only: the jet-mode sweep and the hatch slide are animations, not state).
+let seenPhase = -1;
+let phaseStart = -1e9;
+let lastTime = -1e9;
+
+/** Wing sweep frame and progress for the live ship. */
+function sweepFrame(dead: boolean, phase: number, since: number): number {
+  if (dead) return V8_S6_SWEEP_FRAMES - 1;
+  if (phase < 1) return 0;
+  return Math.min(V8_S6_SWEEP_FRAMES - 1, Math.floor((since / SWEEP_TICKS) * V8_S6_SWEEP_FRAMES));
+}
+
+export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
+  used = 0;
+  target = out;
+  const t = s.time;
+  const tick = s.tick;
+  const dead = s.wreckAge >= 0;
+  const age = dead ? s.wreckAge : 0;
+  const tier = dead ? 3 : s.scarTier;
+  const entering = !dead && s.entryTicksLeft > 0;
+  const split = dead && age >= HULK_AGE;
+
+  if (t < lastTime - 1 || (!dead && s.phaseIndex < seenPhase)) { seenPhase = -1; phaseStart = -1e9; }
+  lastTime = t;
+  if (!dead && s.phaseIndex !== seenPhase) { seenPhase = s.phaseIndex; phaseStart = t; }
+  const since = dead ? 1e9 : t - phaseStart;
+  const jet = dead || s.phaseIndex >= 1;
+  const sweep = sweepFrame(dead, s.phaseIndex, since);
+  const [podX, podY] = V8_S6_PODS[sweep]!;
+  const wreckTint = dead ? (age >= 68 && age < HULK_AGE ? 0xfff0cc : 0xb8b2a8) : 0xffffff;
+
+  // ── Altitude: on entry the shadow sweeps in from far away across the cloud deck while the ship descends; it
+  //    breathes gently in flight and closes in as the burning wreck loses height.
+  const e = entering ? clamp01(s.entryTicksLeft / ENTRY_TICKS) : 0;
+  const far = 1 + 3.4 * e ** 1.3;
+  const descend = dead ? clamp01(age / HULK_AGE) * 0.3 : 0;
+  const bobX = dead ? 0 : Math.round(1.2 * Math.sin(t / 90));
+  const bobY = dead ? 0 : Math.round(1.8 * Math.sin(t / 64 + 1));
+  const sdx = Math.round(V8_S6_FLY_SHADOW[0] * far * (1 - descend)) + bobX;
+  const sdy = Math.round(V8_S6_FLY_SHADOW[1] * far * (1 - descend)) + bobY;
+  const engines = v8S6EngineStates(dead ? 2 : s.phaseIndex, tier, dead ? () => false : s.partAlive, ENGINE_SCRATCH);
+
+  if (!split) {
+    emit('v8b_s6_hull', sdx, sdy, 'shadow', 0.95);
+    for (const side of [-1, 1] as const) {
+      emit(`v8b_s6_wing_${side < 0 ? 'l' : 'r'}_${sweep}`, side * V8_S6_PIVOT[0] + sdx, V8_S6_PIVOT[1] + sdy, 'shadow', 0.95);
+    }
+
+    // ── Under the hull: contrails off the wingtip pods, booster flames, the outer wings, the boom thrusters
+    for (const side of [-1, 1] as const) {
+      const px = side * podX, py = podY;
+      const pod = engines[side < 0 ? 2 : 3]!;
+      if (!dead) emit(`v8b_s6_trail_${(tick >> 1) & 3}`, px, py + V8_S6_POD_AFT - 1, 'under', entering ? 0.7 : 0.45);
+      if (jet && sweep === V8_S6_SWEEP_FRAMES - 1 && !dead && pod < 2) {
+        const cough = pod === 1 && h01(Math.floor(t / 4) * 3 + side) < 0.45;
+        if (!cough) emit(`v8b_s6_flame_${pod ? 'sick' : 'pod'}_${(tick + (side > 0 ? 2 : 0)) & 3}`, px, py + V8_S6_POD_AFT, 'under', 0.95);
+      }
+      emit(`v8b_s6_wing_${side < 0 ? 'l' : 'r'}_${sweep}`, side * V8_S6_PIVOT[0], V8_S6_PIVOT[1], 'under', 1, false, wreckTint);
+    }
+    for (let i = 0; i < 2; i++) {
+      const [x, y] = V8_S6_BOOMS[i]!;
+      const st = engines[i]!;
+      const flick = 0.85 + 0.15 * h01(tick * 3 + i);
+      if (dead) {
+        // dying engines cough a few last tongues of flame before they die
+        if (age < 40 && h01(Math.floor(t / 3) * 5 + i) < 0.5 - age / 100) emit(`v8b_s6_flame_sick_${(tick + i) & 3}`, x, y, 'under', 0.9);
+        continue;
+      }
+      if (st >= 3) {
+        if (h01(Math.floor(t / 5) * 7 + i) < 0.18) emit(`v8b_s6_flame_sick_${(tick + i) & 3}`, x, y, 'under', 0.7);
+        continue;
+      }
+      if (st === 2 && h01(Math.floor(t / 3) * 11 + i) < 0.4) {
+        emit(`v8b_s6_flame_sick_${(tick + i) & 3}`, x, y, 'under', 0.9);
+        continue;
+      }
+      if (jet) {
+        // jet mode: long afterburners; a flare as they light during the transformation
+        const flare = since < SWEEP_TICKS + 12 ? 1 - since / (SWEEP_TICKS + 12) : 0;
+        emit(`v8b_s6_flame_jet_${(tick + i * 2) & 3}`, x, y, 'under', 0.97);
+        emit('v8b_s6_glow_amber', x, y - 6, 'under', a01((0.42 + 0.5 * flare) * flick), true);
+      } else {
+        emit(`v8b_s6_flame_cruise_${(tick + i * 2) & 3}`, x, y, 'under', 0.95);
+        emit('v8b_s6_glow_blue', x, y - 4, 'under', a01(0.38 * flick), true);
+      }
+    }
+
+    // ── Pylon deck hatches slide open as the pylons unfold for phase 2
+    if (!dead && s.phaseIndex >= 1 && since < HATCH_TICKS) {
+      const open = Math.round((since / HATCH_TICKS) * 11);
+      const a = since > HATCH_TICKS - 6 ? (HATCH_TICKS - since) / 6 : 1;
+      for (const [px, py] of PYLON_SOCKETS) {
+        emit('v8b_s6_hatch_l', px - open, py, 'top', a01(a));
+        emit('v8b_s6_hatch_r', px + open, py, 'top', a01(a));
+      }
+    }
+
+    // ── Engines failing: smoke, soot, flame-outs and fires streaming aft on the slipstream
+    for (let i = 0; i < 2; i++) {
+      const [x] = V8_S6_BOOMS[i]!;
+      const st = dead ? 3 : engines[i]!;
+      if (st === 0) continue;
+      if (st === 3) {
+        fire(x + (i ? 2 : -2), BOOM_FIRE_Y + 4, t, i, true, 'over', 1);
+        trail('v8b_s6_bigsoot', 6, x, BOOM_FIRE_Y - 6, t, 6, 5, 10 + i, 0.9, 1.4);
+      } else if (st === 2) {
+        trail('v8b_s6_soot', 6, x + (i ? 3 : -3), BOOM_FIRE_Y, t, 5, 5, 20 + i, 0.85, 1.3);
+      } else {
+        trail('v8b_s6_smoke', 6, x + (i ? 4 : -4), BOOM_FIRE_Y, t, 4, 5, 30 + i, 0.6, 1.3);
+      }
+    }
+    for (let i = 0; i < 2; i++) {
+      const side = i ? 1 : -1;
+      if (!jet || engines[2 + i]! < 2 || dead) continue;
+      trail('v8b_s6_smoke', 6, side * podX, podY + V8_S6_POD_AFT, t, 3, 6, 40 + i, 0.6, 1.2, 'under');
+    }
+    // destroyed batteries smoulder in their torn barbettes
+    if (!dead) {
+      for (let i = 0; i < BATTERIES.length; i++) {
+        const [id, x, y] = BATTERIES[i]!;
+        if (s.partAlive(id)) continue;
+        trail('v8b_s6_soot', 6, x + 1, y - 6, t, 2, 7, 70 + i, 0.8, 1.2);
+        if (i < 2) fire(x - 2, y + 1, t, 80 + i, false);
+      }
+      for (let i = 0; i < 2; i++) {
+        if (s.phaseIndex < 1 || s.partAlive(PYLONS[i]!)) continue;
+        const [x, y] = PYLON_SOCKETS[i]!;
+        trail('v8b_s6_soot', 6, x, y - 6, t, 2, 7, 90 + i, 0.8, 1.2);
+      }
+    }
+    // torn armour: tier-2 tears stream smoke, two tier-3 tears burn and the citadel fissure smokes
+    for (let i = 0; i < V8_S6_DAMAGE_SPOTS.length; i++) {
+      const [x, y, , k] = V8_S6_DAMAGE_SPOTS[i]!;
+      if (k > tier || k < 2) continue;
+      if (k === 3 && (i === 7 || i === 9)) fire(x, y + 2, t, 40 + i, i === 7);
+      trail(k === 3 ? 'v8b_s6_soot' : 'v8b_s6_smoke', 6, x, y - 3, t, 1, 8, 50 + i, 0.7, 1.1);
+    }
+
+    // ── The core: hot light leaking through the shut shutters; blazing and pulsing fast in the overdrive
+    if (!dead) {
+      if (s.phaseIndex >= 2) emit('v8b_s6_glow_core', 0, 0, 'top', a01(0.3 + 0.22 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 9))), true);
+      else emit('v8b_s6_glow_amber', 0, 0, 'top', a01(0.16 + 0.1 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 24))), true);
+      // the pylon emitters charge
+      if (s.phaseIndex >= 1) {
+        for (let i = 0; i < 2; i++) {
+          if (!s.partAlive(PYLONS[i]!)) continue;
+          const [x, y] = PYLON_SOCKETS[i]!;
+          emit('v8b_s6_glow_amber', x, y - 6, 'top', a01(0.3 + 0.2 * (0.5 + 0.5 * Math.sin(t / 5 + i * 2))), true);
+        }
+      }
+    }
+
+    // ── Lamps: red port / green starboard on the pod noses, the citadel beacon and the bow light; frantic on entry
+    if (!dead) {
+      const fast = (t % 10) < 5;
+      lamp('red', -podX, podY + V8_S6_POD_FORE - 1, entering ? fast : true, entering ? 1.5 : 0.8);
+      lamp('green', podX, podY + V8_S6_POD_FORE - 1, entering ? !fast : true, entering ? 1.5 : 0.8);
+      lamp('red', V8_S6_BEACON[0], V8_S6_BEACON[1], entering ? fast : (t % 48) < 10, 1.3);
+      lamp('white', V8_S6_BOW[0], V8_S6_BOW[1], (t + 15) % 70 < 35, 0.7);
+    }
+
+    // ── Entrance: it breaks down through a cloud bank, the puffs tearing apart and thinning as it emerges
+    if (entering && e > 0.35) {
+      const a = clamp01((e - 0.35) / 0.35);
+      for (let i = 0; i < 9; i++) {
+        const ang = (i / 9) * Math.PI * 2 + 0.4;
+        const spread = 1 + (1 - e) * 1.6;
+        const x = Math.round(Math.cos(ang) * (34 + (i % 3) * 22) * spread);
+        const y = Math.round(Math.sin(ang) * (26 + (i % 2) * 18) * spread + 10);
+        emit(`v8b_s6_cloud_${3 - (i % 3)}`, x, y, 'top', a01(a * (0.75 + 0.25 * h01(i))));
+      }
+    }
+
+    // ── Death throes: sparks and flame bursts where the booms are tearing loose, the citadel splitting, debris
+    if (dead) {
+      const cyc = Math.floor(t / 4);
+      if (age > 24) for (const side of [-1, 1] as const) {
+        if (h01(cyc * 3 + side) < 0.7) emit(`v8b_s6_spark_${mod(cyc + side, 3)}`, side * 70 + Math.round((h01(cyc * 5 + side) - 0.5) * 6), Math.round((h01(cyc * 7 + side) - 0.5) * 60), 'top');
+        if (age > 56) fire(side * 70, 10 - (side > 0 ? 10 : 0), t, 90 + side, true, 'top');
+      }
+      if (age > 40) fire(4, -40, t, 95, true, 'top');
+      for (let i = 0; i < 3; i++) {
+        const u = mod(t * 2 + i * 23, 70);
+        emit(`v8b_s6_debris_${(i + cyc) & 3}`, Math.round((h01(i * 17 + Math.floor((t * 2 + i * 23) / 70)) - 0.5) * 220), Math.round(-u), 'top');
+      }
+    }
+  } else {
+    // ── Break-up (whole-hulk pass): the centre hull drops away burning while both booms and the citadel crown tear
+    //    loose and tumble; every falling section's shadow closes in until it sinks into the cloud deck, which
+    //    swallows it in a burst of cream cloud. The hulk itself sinks into the clouds as it fades.
+    const u = age - HULK_AGE;
+    const fall = clamp01(u / 60);
+    const hulkA = age <= 125 ? 1 : age >= 155 ? 0 : (155 - age) / 30;
+    emit('v8b_s6_wreck_sh', Math.round(sdx * (1 - fall) + 6 * fall), Math.round(sdy * (1 - fall) + 10 * fall), 'shadow', a01(0.95 * hulkA));
+    for (let p = 0; p < V8_S6_PIECES.length; p++) {
+      const [name, cx, cy] = V8_S6_PIECES[p]!;
+      const side = name === 'booml' ? -1 : name === 'boomr' ? 1 : 0;
+      // crippled sections lose airspeed and fall behind the hulk (down-screen, clear of the stage-clear banner),
+      // tumbling outward; the crown topples off to starboard
+      const sink = side ? 48 : 56;
+      const v = Math.min(u, sink);
+      const px = Math.round(cx + side * v * 0.8 + (side ? 0 : v * 0.45));
+      const py = Math.round(cy + v * (side ? 1.9 : 1.3) + (side ? 0 : v * v * 0.004));
+      if (u < sink) {
+        const g = 1 - u / sink;
+        const k = Math.min(3, Math.floor(u / 9));
+        emit(`v8b_s6_piece_${name}_${k}`, px + Math.round(sdx * g), py + Math.round(sdy * g), 'shadow', 0.95);
+        emit(`v8b_s6_piece_${name}_${k}`, px, py, 'under');
+        fire(px - side * 12, py + 6, t, 100 + p, true, 'under');
+        trail('v8b_s6_bigsoot', 6, px - side * 10, py - 8, t, 3, 6, 110 + p, 0.9, 1.0, 'under');
+      }
+      // the cloud deck swallows it
+      if (u > sink - 14 && u < sink + 34) {
+        const w = clamp01((u - (sink - 14)) / 12) * clamp01((sink + 34 - u) / 18);
+        for (let c = 0; c < 3; c++) {
+          emit(`v8b_s6_cloud_${c === 0 ? 3 : 2 - (c & 1)}`, px + (c - 1) * 14 + Math.round(h01(p * 9 + c) * 6), py + 4 + (c === 1 ? -8 : 2), 'top', a01(w));
+        }
+      }
+    }
+    // the centre section keeps burning while it falls
+    const spots: readonly (readonly [number, number])[] = [[-30, 20], [24, -14], [0, 36], [-14, -40], [44, 18], [-50, -20]];
+    for (let i = 0; i < spots.length; i++) {
+      const [x, y] = spots[i]!;
+      fire(x, y, t, 120 + i, i % 2 === 0, 'top', hulkA);
+      if (i % 2 === 0) trail('v8b_s6_bigsoot', 6, x + 2, y - 8, t, 2, 7, 130 + i, 0.9 * hulkA, 1.0, 'top');
+    }
+    // ...and sinks into the cloud deck as it fades
+    if (age > 108) {
+      const w = clamp01((age - 108) / 22) * clamp01((172 - age) / 16);
+      for (let c = 0; c < 7; c++) {
+        const x = Math.round((c - 3) * 22 + (h01(c * 13) - 0.5) * 10);
+        const y = Math.round(30 + Math.abs(c - 3) * -6 + (h01(c * 7) - 0.5) * 12);
+        emit(`v8b_s6_cloud_${c % 2 ? 3 : 2}`, x, y, 'top', a01(w));
+      }
+    }
+    const cyc = Math.floor(t / 5);
+    if (h01(cyc + 77) < 0.5 * hulkA) emit(`v8b_s6_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 100), Math.round((h01(cyc * 11) - 0.5) * 120), 'top', a01(hulkA));
+  }
+  target = [];
+}
+
+// ── Install: legacy data with the flag off (byte-identical), sky-dreadnought data with `?v8art=1` ───────────────
+
+/**
+ * Swap the v8 data into the (mutable) Core S6 spec object behind `isV8ArtEnabled()` with enumerable getters that
+ * return the captured legacy values when the flag is off. Called once from src/render/bossVisuals.ts (k6 block).
+ */
+export function k6InstallV8(spec: BossVisualSpec): void {
+  const legacy = {
+    animatedLayers: spec.animatedLayers,
+    scarLayers: spec.scarLayers,
+    cores: spec.cores,
+    parts: spec.parts,
+    shadowParts: spec.shadowParts,
+    chainBlastPoints: spec.chainBlastPoints,
+    jetOverdrive: spec.jetOverdrive,
+    overlay: spec.overlay,
+    hulkWhole: spec.hulkWhole,
+  };
+  const v8 = {
+    animatedLayers: V8_ANIMATED,
+    scarLayers: V8_SCARS,
+    cores: v8Cores(legacy.cores),
+    parts: v8Parts(legacy.parts),
+    shadowParts: V8_SHADOWS,
+    chainBlastPoints: V8_CHAIN_BLASTS,
+    jetOverdrive: v8Jet(legacy.jetOverdrive),
+    overlay: v8S6Overlay,
+    hulkWhole: true,
+  };
+  for (const key of Object.keys(legacy) as (keyof typeof legacy)[]) {
+    Object.defineProperty(spec, key, {
+      get: () => (isV8ArtEnabled() ? v8[key] : legacy[key]),
+      enumerable: true,
+      configurable: true,
+    });
+  }
+}

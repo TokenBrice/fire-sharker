@@ -1366,6 +1366,11 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
   },
 };
 
+// k6 (v0.8 Core S6 final boss rebuild): swap the sky-dreadnought data in behind `?v8art=1` (flag off: unchanged).
+import { k6InstallV8 as k6InstallS6V8 } from './bossVisualsCore/s6Otakebi';
+k6InstallS6V8(BOSS_S6_VISUAL_SPEC);
+// end k6
+
 
 import { BOSS_C2_VISUAL_SPEC } from './bossVisualsClassic/c2Gantry';
 import { BOSS_C3_VISUAL_SPEC } from './bossVisualsClassic/c3Battleship';
