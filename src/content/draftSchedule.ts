@@ -5,6 +5,11 @@
 // S6 boss goes straight to Victory) → 6 total modals (5 on Threat 4–5, where Zeppelin crates are disabled).
 // Classic 10-Stage cadence: post-stage Refit after C1–C9 (odd stages Overhaul, even stages Module; C1 has no
 // end boss and opens on `stageClearedCleanly`) → 9 short pauses.
+// v0.9 g1 — exactly 8 Module acquisitions per full run on Threat 0–3 (= `MAX_MODULE_BAYS`, so no pick ever
+// lands in a full build): Core = 5 post-boss Modules (S1–S5) + Zeppelin crate Modules in S2 / S4 / S6;
+// Classic = 4 post-stage Modules (C2 / C4 / C6 / C8) + crate Modules in C1 / C5 / C6 / C8. Every other
+// Armored Zeppelin (Core S1 / S3 / S5, Classic C2) still flies and drops a `medal_cache` instead of a crate.
+// Threat 4–5 (crates disabled) keeps post-boss / post-stage Modules only (Core 5, Classic 4).
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
 import type { CampaignSectorId, ClassicSectorId, SectorId, WeaponLevel } from './types';
 import type { RefitSlotKind } from './v07SimTypes';
@@ -23,8 +28,13 @@ export interface RefitScheduleEntry<Id extends CampaignSectorId = CampaignSector
   readonly refitTrigger: RefitTrigger;
   /** Stage has an end boss (Classic C1 does not). */
   readonly hasEndBoss: boolean;
-  /** Stage authors an Armored Zeppelin (missable Module crate). */
+  /** Stage authors an Armored Zeppelin. */
   readonly zeppelinAuthored: boolean;
+  /**
+   * v0.9 g1: the stage's Zeppelin drops a (missable) Module crate. `false` on a Zeppelin stage = the spawn
+   * authors `guaranteedDrop: 'medal_cache'` instead (pinned by the stage content tests).
+   */
+  readonly zeppelinCrateModule: boolean;
 }
 
 export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
@@ -36,6 +46,7 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
     refitTrigger: 'boss_defeat',
     hasEndBoss: true,
     zeppelinAuthored: true,
+    zeppelinCrateModule: false,
   },
   {
     sectorId: 'sec_2_azure_armada',
@@ -45,6 +56,7 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
     refitTrigger: 'boss_defeat',
     hasEndBoss: true,
     zeppelinAuthored: true,
+    zeppelinCrateModule: true,
   },
   {
     sectorId: 'sec_3_foundry_rail',
@@ -54,6 +66,7 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
     refitTrigger: 'boss_defeat',
     hasEndBoss: true,
     zeppelinAuthored: true,
+    zeppelinCrateModule: false,
   },
   {
     sectorId: 'sec_4_scorched_dune',
@@ -63,6 +76,7 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
     refitTrigger: 'boss_defeat',
     hasEndBoss: true,
     zeppelinAuthored: true,
+    zeppelinCrateModule: true,
   },
   {
     sectorId: 'sec_5_frostbound_perimeter',
@@ -72,6 +86,7 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
     refitTrigger: 'boss_defeat',
     hasEndBoss: true,
     zeppelinAuthored: true,
+    zeppelinCrateModule: false,
   },
   {
     sectorId: 'sec_6_sky_citadel',
@@ -81,6 +96,7 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
     refitTrigger: 'none',
     hasEndBoss: true,
     zeppelinAuthored: true,
+    zeppelinCrateModule: true,
   },
 ];
 
@@ -99,6 +115,12 @@ const CLASSIC_IDS: readonly ClassicSectorId[] = [
 
 /** Classic stages that author an Armored Zeppelin (C1, C2, C5, C6, C8). */
 const CLASSIC_ZEPPELIN_STAGES: readonly ClassicSectorId[] = ['classic_s1', 'classic_s2', 'classic_s5', 'classic_s6', 'classic_s8'];
+/**
+ * v0.9 g1: Classic Zeppelins that still drop a Module crate (C1, C5, C6, C8). C2's Zeppelin drops a
+ * `medal_cache` instead — the 9th Module offer removed with the smallest, most even change
+ * (Modules land after C1 · C2 · C4 · C5 · C6 ×2 · C8 ×2).
+ */
+const CLASSIC_CRATE_MODULE_STAGES: readonly ClassicSectorId[] = ['classic_s1', 'classic_s5', 'classic_s6', 'classic_s8'];
 
 function classicEntry(index: number): RefitScheduleEntry<ClassicSectorId> {
   const sectorId = CLASSIC_IDS[index] as ClassicSectorId;
@@ -112,6 +134,7 @@ function classicEntry(index: number): RefitScheduleEntry<ClassicSectorId> {
     refitTrigger: isFinal ? 'none' : index === 0 ? 'stage_cleared_cleanly' : 'boss_defeat',
     hasEndBoss: index !== 0,
     zeppelinAuthored: CLASSIC_ZEPPELIN_STAGES.includes(sectorId),
+    zeppelinCrateModule: CLASSIC_CRATE_MODULE_STAGES.includes(sectorId),
   };
 }
 
@@ -149,14 +172,18 @@ export interface ParBuild {
   readonly parModuleCount: number;
 }
 
-/** Core S1–S6 par builds entering each sector (index = sectorIndex). */
+/**
+ * Core S1–S6 par builds entering each sector (index = sectorIndex). v0.9 g1: `parModuleCount` is exactly
+ * the Modules banked on arrival under the 8-Module cadence (S1–S5 post-boss + S2 / S4 crates):
+ * `0, 1, 3, 4, 6, 7` (was `0, 2, 4, 5, 7, 8`); the S6 crate (opened mid-stage) is the 8th.
+ */
 export const PAR_BUILD_BY_SECTOR: readonly ParBuild[] = [
   { parWeaponLevel: 3, parOverhaulCount: 0, parModuleCount: 0 },
-  { parWeaponLevel: 4, parOverhaulCount: 1, parModuleCount: 2 },
-  { parWeaponLevel: 5, parOverhaulCount: 2, parModuleCount: 4 },
-  { parWeaponLevel: 5, parOverhaulCount: 3, parModuleCount: 5 },
-  { parWeaponLevel: 6, parOverhaulCount: 4, parModuleCount: 7 },
-  { parWeaponLevel: 6, parOverhaulCount: 5, parModuleCount: 8 },
+  { parWeaponLevel: 4, parOverhaulCount: 1, parModuleCount: 1 },
+  { parWeaponLevel: 5, parOverhaulCount: 2, parModuleCount: 3 },
+  { parWeaponLevel: 5, parOverhaulCount: 3, parModuleCount: 4 },
+  { parWeaponLevel: 6, parOverhaulCount: 4, parModuleCount: 6 },
+  { parWeaponLevel: 6, parOverhaulCount: 5, parModuleCount: 7 },
 ];
 
 /** Threat rank at which Zeppelin crates stop dropping (T4–T5). */

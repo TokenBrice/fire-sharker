@@ -370,8 +370,9 @@ const S2_EVENTS: readonly ScrollSpawnEventDef[] = [
   flock(1_920, 'enemy_flank_interceptor', 'pincer_dive_left', 2, 16, X_STEP_LEFT, H_S2),
   groundColumn(rowPx(145), 'enemy_gunboat', 2, 24, colX(14), -1_000, H_S2),
   ground(rowPx(151), 'enemy_destroyer', colX(5), H_S2),
-  // Mid-stage Armored Zeppelin (~52% scroll) crossing the harbor sea wall.
-  hover(2_128, 'enemy_retrofit_zeppelin', colX(10), H_ECONOMY, ENTRY_ZEPPELIN_FX, { guaranteedDrop: 'retrofit_crate' }),
+  // Mid-stage Armored Zeppelin (~52% scroll) crossing the harbor sea wall. v0.9 g1: drops a medal cache, not a
+  // Module crate (Classic crate Modules: C1 / C5 / C6 / C8 → 8 Modules per run).
+  hover(2_128, 'enemy_retrofit_zeppelin', colX(10), H_ECONOMY, ENTRY_ZEPPELIN_FX, { guaranteedDrop: 'medal_cache' }),
   groundColumn(rowPx(156), 'enemy_gunboat', 2, 24, colX(12), -1_000, H_S2),
   flock(2_240, 'enemy_scout_fighter', 'rear_climb_right', 2, 20, 0, H_S2, { coopOnly: true }),
   flock(2_256, 'enemy_dune_skimmer', 's_curve_left', 2, 18, X_STEP_RIGHT, H_S2),

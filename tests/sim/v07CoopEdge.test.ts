@@ -350,7 +350,7 @@ describe('v0.7 co-op edge — atomic 8-bay inline SWAP', () => {
     expect(p.combatStats.maxShieldCharges).toBe(2); // Shrike 1 + Aegis Cell
     expect(p.combatStats.maxBombs).toBe(3); // Shrike 2 + Ordnance Rack
     expect(p.combatStats.capacitorRateBonusBps).toBe(-1_500);
-    expect(p.combatStats.bombFragRateBonusBps).toBe(1_500);
+    expect(p.combatStats.bombFragRateBonusBps).toBe(3_000); // v0.9 g1: was 1_500
     p.shieldCharges = 2;
     p.bombs = 3;
     p.capacitorGauge = 123_456;
@@ -700,16 +700,16 @@ describe('v0.7 co-op edge — Cyan Shrike close air support', () => {
     expect(WEAPON_PLANES.wpn_spread.chassisRule).toBe('close_air_support');
     expect(SHRIKE_CLOSE_AIR_RADIUS_FX).toBe(16_384); // 64 px
     expect(divTrunc(SHRIKE_CLOSE_AIR_RADIUS_FX, 256)).toBe(64);
-    // Shrike with Kill Surge (+25% on kills): the close-air 2x applies to the RAW value at the generic rate.
+    // Shrike with Kill Surge (+40% on kills since v0.9 g1): the close-air 2x applies to the RAW value at the generic rate.
     const world = makeWorld({ p1Modules: ['sys_cap_kill_surge'] });
     const a = p1(world);
     expect(hasSystemFlag(a, SYS_FLAG.KILL_CHAIN_GRACE)).toBe(true);
-    expect(a.combatStats.killCapBonusBps).toBe(2_500);
+    expect(a.combatStats.killCapBonusBps).toBe(4_000); // v0.9 g1: was 2_500
     expect(KILL_CAP).toBe(3_500);
 
     const closeAir = spawnAirPrey(world, 0, -20 * 256);
-    expect(settleShotKill(world, closeAir, 0)[0]).toBe(KILL_CAP * 2); // 7_000 raw: no +25% Kill Surge on the close_kill source
-    expect(settleShotKill(world, spawnAirPrey(world, 0, -90 * 256), 0)[0]).toBe(scaleBps(KILL_CAP, BPS_ONE + 2_500)); // plain kill: +25% applies
+    expect(settleShotKill(world, closeAir, 0)[0]).toBe(KILL_CAP * 2); // 7_000 raw: no +40% Kill Surge on the close_kill source
+    expect(settleShotKill(world, spawnAirPrey(world, 0, -90 * 256), 0)[0]).toBe(scaleBps(KILL_CAP, BPS_ONE + 4_000)); // plain kill: +40% applies
     expect(a.killChainGraceUntilTick).toBe(world.tick + SYSTEM_MODULE_PARAMS.killChainGraceTicks);
     expect(MAX_CAPACITOR_BONUS_BPS).toBe(5_000);
   });
@@ -790,15 +790,15 @@ describe('v0.7 co-op edge — Point-Defense Drone interceptor purity', () => {
     world.tick += 1;
   }
 
-  it('live: darts intercept a missile and a mine within 80 px across the 36 t cooldown; standard bullets, enemies and the pilot stay untouched', () => {
+  it('live: darts intercept a missile and a mine within 96 px across the 24 t cooldown; standard bullets, enemies and the pilot stay untouched', () => {
     const world = makeWorld({ p1Modules: ['sys_util_point_defense'] });
     const p = p1(world);
     expect(hasSystemFlag(p, SYS_FLAG.POINT_DEFENSE_DRONE)).toBe(true);
-    expect(SYSTEM_MODULE_PARAMS.pointDefenseCooldownTicks).toBe(36);
-    expect(SYSTEM_MODULE_PARAMS.pointDefenseRangeFx).toBe(20_480);
+    expect(SYSTEM_MODULE_PARAMS.pointDefenseCooldownTicks).toBe(24); // v0.9 g1: was 36
+    expect(SYSTEM_MODULE_PARAMS.pointDefenseRangeFx).toBe(24_576); // v0.9 g1: was 20_480 (80 px)
     const missile = spawnOrdnance(world, 'missile', 0, -16 * 256);
     const mine = spawnOrdnance(world, 'mine', 12 * 256, -12 * 256);
-    // Standard bullets: beside the dart's flight path, right on top of the ordnance, and one beyond the 80 px range.
+    // Standard bullets: beside the dart's flight path, right on top of the ordnance, and one farther out (70 px).
     const bystanders = [
       spawnStationaryBullet(world, 20 * 256, 0),
       spawnStationaryBullet(world, 256, -16 * 256),
@@ -817,7 +817,7 @@ describe('v0.7 co-op edge — Point-Defense Drone interceptor purity', () => {
     }
     expect(missile.active).toBe(false);
     expect(mine.active).toBe(false);
-    expect(ticks).toBeGreaterThanOrEqual(SYSTEM_MODULE_PARAMS.pointDefenseCooldownTicks); // one dart per 36 t: two rounds need the cooldown
+    expect(ticks).toBeGreaterThanOrEqual(SYSTEM_MODULE_PARAMS.pointDefenseCooldownTicks); // one dart per 24 t: two rounds need the cooldown
     expect(tickEvents(world).filter((e) => e.type === 'wingman_fired' && e.kind === 'point_defense')).toHaveLength(2);
     expect(tickEvents(world).filter((e) => e.type === 'enemy_destroyed')).toHaveLength(2);
     for (const b of bystanders) expect(b.active).toBe(true);

@@ -766,12 +766,12 @@ describe('WT4A D3 Forward Airbase Drop-In Clearability Gates (S3–S6)', () => {
       expect(res.world.economy.bankedRewards.clearedBossIds, `${label} D4`).toEqual([]);
       expect(res.world.economy.trueClear, `${label} no Full-Clear`).toBe(false);
       expect(res.world.players[0].upgradeMask, `${label} kit overhauls kept`).toBe(tick0.players[0].upgradeMask);
-      if (par.parModuleCount >= 8) {
-        // S6 injects all 8 kit Modules, so the Zeppelin crate forces the inline SWAP: the bays stay full and
-        // exactly one kit Module is traded for the crate Module through a recorded `swap_0`.
-        expect(res.world.players[0].modules, `${label} bays stay full`).toHaveLength(8);
-        expect(res.world.players[0].modules.filter((m) => tick0.players[0].modules.includes(m)), `${label} one kit Module swapped out`).toHaveLength(7);
-        expect(res.draftCommands.some((cmd) => cmd.action === 'swap_0'), `${label} inline swap recorded`).toBe(true);
+      if (sectorId === 'sec_6_sky_citadel') {
+        // v0.9 g1: S6 injects 7 kit Modules and its mid-stage Zeppelin crate fills the 8th bay — no inline SWAP.
+        expect(par.parModuleCount).toBe(7);
+        expect(res.world.players[0].modules, `${label} crate fills bay 8`).toHaveLength(8);
+        expect(res.world.players[0].modules.slice(0, 7), `${label} kit modules kept`).toEqual(tick0.players[0].modules);
+        expect(res.draftCommands.some((cmd) => cmd.action.startsWith('swap_')), `${label} no inline swap`).toBe(false);
       } else {
         expect(res.world.players[0].modules, `${label} kit modules kept`).toEqual(tick0.players[0].modules);
       }

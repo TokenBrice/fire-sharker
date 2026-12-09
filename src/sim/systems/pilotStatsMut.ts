@@ -57,7 +57,7 @@ function modulesByOrdinal(systemModules: V07PilotStatTables['systemModules']): r
  * Caps: hitbox immutable; `moveSpeedFx ≤ 864` then even-quantized (`& ~1`) so `focusSpeedFx = move >> 1`
  * is an exact 50% Precision Dodge; graze `≤ 6_144 Fx`; shields `≤ 2`; bombs: Wasp locked `0`, others
  * `≤ chassis max + 1` and `≤ 4`; Capacitor bonus `∈ [-1_500, +5_000]`; shatter lockout `≥ 120t`;
- * recharge floor `≥ 1_920t`; tractor `≤ 16_384 Fx`.
+ * recharge floor `≥ 1_680t`; tractor `≤ 16_384 Fx`.
  */
 export function derivePilotStats(
   out: PilotStatBlock,

@@ -58,6 +58,8 @@ export const CLASSIC_STAGE_META: readonly ClassicStageMeta[] = [
  * - `parOverhaulCount` = Overhauls banked before the boss (odd-stage Refits after C1/C3/C5/C7/C9): `0, 1, 1, 2, 2, 3, 3, 4, 4, 5`.
  * - `parModuleCount` = guaranteed Modules banked before the boss (even-stage Refits after C2/C4/C6/C8; optional
  *   Zeppelin crate Modules excluded): `0, 0, 1, 1, 2, 2, 3, 3, 4, 4`.
+ *   v0.9 g1: unchanged — the 8-Module cadence keeps these 4 post-stage Modules; the other 4 are the C1 / C5 / C6 / C8
+ *   crates (C2's Zeppelin now drops a medal cache), still excluded here as optional.
  */
 export const CLASSIC_PAR_BUILD_BY_STAGE: readonly ParBuild[] = [
   { parWeaponLevel: 2, parOverhaulCount: 0, parModuleCount: 0 },

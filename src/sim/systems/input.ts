@@ -82,7 +82,7 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
       if (p.chillTicks === 0) p.chillCdAccumBps = 0;
     }
 
-    // Shield mint: a non-max mint re-arms the recharge floor (`2_400` base / `1_920` with Cryo-Cooled Cells).
+    // Shield mint: a non-max mint re-arms the recharge floor (`2_400` base / `1_680` with Cryo-Cooled Cells).
     const minRechargeTicks = effectiveMinRechargeTicks(p);
     const shieldRoom = p.status === 'Alive' && p.shieldCharges < effectiveMaxShieldCharges(p);
     const capacitorOpen = p.iFrames === 0 && p.capacitorLockoutTicks === 0 && world.timeline.sectorClearGraceTicks === 0;
@@ -98,7 +98,7 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
       }
     }
 
-    // Afterburner Thrusters: ACTIVE dashes for 10t at 2.6x speed with a 180t cooldown and 0 i-frames.
+    // Afterburner Thrusters: ACTIVE dashes for 12t at 2.6x speed with a 120t cooldown and 0 i-frames.
     if (
       !inBossVictoryGrace &&
       p.status === 'Alive' &&

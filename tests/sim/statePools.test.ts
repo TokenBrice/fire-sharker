@@ -923,15 +923,15 @@ describe('replay codec (V4)', () => {
     expect([practice.phase, practice.refitOffer.active, practice.refitOffer.pickIndex]).toEqual(['Playing', false, 0]);
     expect([practice.players[0].upgradeMask, practice.players[0].modules]).toEqual([snapshot.upgradeMask, snapshot.modules]);
     expect(practice.players[0].weaponLevel).toBe(3);
-    // Stats are re-derived from the snapshot's modules (Ace Telemetry: +4 px pickup radius).
-    expect(practice.players[0].combatStats.pickupCollectRadiusFx).toBe(PLAYER_PICKUP_R_FX + 1_024);
+    // Stats are re-derived from the snapshot's modules (Ace Telemetry: +8 px pickup radius since v0.9 g1).
+    expect(practice.players[0].combatStats.pickupCollectRadiusFx).toBe(PLAYER_PICKUP_R_FX + 2_048);
     expect(practice.players[0].combatStats.hitboxRadiusFx).toBe(CONTENT_REGISTRY.weaponPlanes.wpn_beam.hitboxRadiusFx);
     expect(practice.players[0].moduleRerollsRemaining).toBe(1);
     expect(practice.players[1].active).toBe(false);
     expect([practice.rules.runKind, practice.rules.rewardsEnabled, practice.rules.threatRank, practice.rules.practicePhase]).toEqual(['boss_practice', false, 5, 3]);
     expect([practice.timeline.segmentIndex, practice.mode, practice.contentHash]).toEqual([7, 'solo', CONTENT_HASH]);
 
-    // A kit-only Drop-In into S4 injects the par build (3 Overhauls of the kit's bit order + 5 modules);
+    // A kit-only Drop-In into S4 injects the par build (3 Overhauls of the kit's bit order + 4 modules since v0.9 g1);
     // Threat 4–5 clamps the injected Module count to the sector index (3), never minting disabled crate modules.
     const kit = DOCTRINE_KITS.kit_beam_arc;
     const kitSpec = (threatRank: number): LaunchRunSpecV4 => ({
@@ -949,7 +949,7 @@ describe('replay codec (V4)', () => {
     const expectedMask = (1 << kit.overhaulBitOrder[0]) | (1 << kit.overhaulBitOrder[1]) | (1 << kit.overhaulBitOrder[2]);
     const t0 = kitWorld(0);
     expect([t0.phase, t0.refitOffer.active, t0.players[0].upgradeMask]).toEqual(['Playing', false, expectedMask]);
-    expect(t0.players[0].modules).toEqual(kit.moduleOrder.slice(0, 5));
+    expect(t0.players[0].modules).toEqual(kit.moduleOrder.slice(0, 4));
     expect(t0.players[0].moduleRerollsRemaining).toBe(1);
     for (const threatRank of [4, 5]) {
       const clamped = kitWorld(threatRank);
@@ -1125,14 +1125,14 @@ describe('replay codec (V4)', () => {
     };
     const recorder = new ReplayRecorder({ ...HEADER, launchSpec: kitSpec });
     const world = createWorldFromReplay(recorder.finalize(0));
-    expect(world.players[0].modules).toHaveLength(5);
+    expect(world.players[0].modules).toHaveLength(4); // v0.9 g1: S4 par Modules 5 → 4
     for (const [p1, p2] of INPUTS) {
       recorder.recordTick(p1, p2);
       stepWithKitBonus(world, p1, p2);
       if (world.tick === 3) recorder.recordCheckpoint(3, computeStateHash(world));
     }
     const replay = recorder.finalize(computeStateHash(world));
-    expect(world.economy.score).toBe(500);
+    expect(world.economy.score).toBe(400); // v0.9 g1: S4 par 4 Modules (was 5)
 
     for (const decoded of [decodeReplayJson(encodeReplayJson(replay)), decodeReplayBinary(encodeReplayBinary(replay))]) {
       expect(decoded).toEqual(replay);

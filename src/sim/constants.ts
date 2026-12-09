@@ -149,35 +149,35 @@ export const SYS_FLAG = {
 
 /** Flag-driven behavior tuning (twin of `@content/systemModules.SYSTEM_MODULE_PARAMS`). */
 export const SYSTEM_MODULE_PARAMS = {
-  /** `SHIELDED_RAM_BOOST`: shielded ram damage + push against light air (`<= 12_000` SubHp). */
-  shieldRamDamageSub: 9_000,
-  shieldRamPushFx: 10_240,
+  /** `SHIELDED_RAM_BOOST`: shielded ram damage + push against light air (`<= 12_000` SubHp). v0.9 g1: 9_000 -> 12_000 (one-hit kill), 40 -> 48 px. */
+  shieldRamDamageSub: 12_000,
+  shieldRamPushFx: 12_288,
   shieldRamLightAirMaxHpSub: 12_000,
-  /** `AFTERBURNER_DASH` on `INPUT_BIT.ACTIVE`: 10t dash at 2.6x speed, 180t cooldown, 0 i-frames. */
-  afterburnerDashTicks: 10,
+  /** `AFTERBURNER_DASH` on `INPUT_BIT.ACTIVE`: 12t dash at 2.6x speed, 120t cooldown, 0 i-frames (v0.9 g1: was 10t / 180t). */
+  afterburnerDashTicks: 12,
   afterburnerDashSpeedBps: 26_000,
-  afterburnerCooldownTicks: 180,
-  /** `CRYO_RESIST`: chill 90 -> 45 ticks and S5 wind force halved. */
-  cryoChillScaleBps: 5_000,
-  cryoWindScaleBps: 5_000,
-  /** `BOMB_NAPALM_BARRAGE`: 4 ground pools, 24 px, 4_000 SubHp/s, 180 ticks, 0 boss-part damage. */
+  afterburnerCooldownTicks: 120,
+  /** `CRYO_RESIST`: chill 90 -> 31 ticks and S5 wind force x0.35 (v0.9 g1: was x0.5 / x0.5). */
+  cryoChillScaleBps: 3_500,
+  cryoWindScaleBps: 3_500,
+  /** `BOMB_NAPALM_BARRAGE`: 4 ground pools, 24 px, 6_000 SubHp/s, 240 ticks, 0 boss-part damage (v0.9 g1: was 4_000 / 180). */
   napalmPoolCount: 4,
   napalmPoolRadiusFx: 6_144,
-  napalmPoolDpsSub: 4_000,
-  napalmPoolTicks: 180,
-  /** `BOMB_SHRAPNEL`: 12 radial non-boss shards at 25% bomb damage, 0 boss-part damage. */
-  shrapnelShardCount: 12,
-  shrapnelDamageBps: 2_500,
-  /** `BOMB_SCORE_EMP`: +150 Score per erased bullet/ordnance (cap 50), 0 Capacitor during bomb i-frames. */
-  scoreEmpPerBullet: 150,
+  napalmPoolDpsSub: 6_000,
+  napalmPoolTicks: 240,
+  /** `BOMB_SHRAPNEL`: 16 radial non-boss shards at 40% bomb damage, 0 boss-part damage (v0.9 g1: was 12 x 25%). */
+  shrapnelShardCount: 16,
+  shrapnelDamageBps: 4_000,
+  /** `BOMB_SCORE_EMP`: +250 Score per erased bullet/ordnance (cap 50), 0 Capacitor during bomb i-frames (v0.9 g1: was +150). */
+  scoreEmpPerBullet: 250,
   scoreEmpMaxBullets: 50,
-  /** `KILL_CHAIN_GRACE`: medal-miss grace window. */
-  killChainGraceTicks: 180,
-  /** `POINT_DEFENSE_DRONE`: ordnance-only interceptor dart (`isInterceptor: true`). */
-  pointDefenseCooldownTicks: 36,
-  pointDefenseRangeFx: 20_480,
-  /** `DISMANTLE_SCORE_BONUS`: +50% hardpoint Score. */
-  dismantleScoreBonusBps: 5_000,
+  /** `KILL_CHAIN_GRACE`: medal-miss grace window (v0.9 g1: 180 -> 240 ticks). */
+  killChainGraceTicks: 240,
+  /** `POINT_DEFENSE_DRONE`: ordnance-only interceptor dart (`isInterceptor: true`). v0.9 g1: 36 -> 24 t, 80 -> 96 px. */
+  pointDefenseCooldownTicks: 24,
+  pointDefenseRangeFx: 24_576,
+  /** `DISMANTLE_SCORE_BONUS`: +75% hardpoint Score (v0.9 g1: was +50%). */
+  dismantleScoreBonusBps: 7_500,
 } as const;
 
 /** Arcade Pure boss HP multiplier (0 Overhauls, P-levels only; twin of `@content/draftSchedule.ARCADE_PURE_BOSS_HP_BPS`). */

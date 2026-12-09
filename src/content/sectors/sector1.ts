@@ -397,9 +397,10 @@ export const SECTOR_1: SectorDef = {
         { atTick: 210, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
-        // Armored Zeppelin -> guaranteed module crate (exempt from HP scale).
+        // Armored Zeppelin -> medal cache (v0.9 g1: Module crates fly in S2 / S4 / S6 only; exempt from HP scale).
         { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
+          guaranteedDrop: 'medal_cache' },
         // Depot escort: top-entry dive hooks in a 14t train.
         { atTick: 275, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'dive_hook_left' },

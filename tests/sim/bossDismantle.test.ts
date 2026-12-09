@@ -521,21 +521,21 @@ describe('full dismantle', () => {
     expect(world.economy.score).toBe(10_216);
   });
 
-  it('Ace Telemetry adds +50% hardpoint Score (and nothing else: 0 combat damage, 0 DPS)', () => {
+  it('Ace Telemetry adds +75% hardpoint Score (and nothing else: 0 combat damage, 0 DPS)', () => {
     expect(SYSTEM_MODULES.sys_util_ace_telemetry.weaponDamageBps).toBe(0);
-    expect(SYSTEM_MODULE_PARAMS.dismantleScoreBonusBps).toBe(5_000);
+    expect(SYSTEM_MODULE_PARAMS.dismantleScoreBonusBps).toBe(7_500); // v0.9 g1: was 5_000
     const plain = fullDismantle({});
     const telemetry = fullDismantle({ modules: ['sys_util_ace_telemetry'] });
     expect(hasSystemFlag(p1(telemetry), SYS_FLAG.DISMANTLE_SCORE_BONUS)).toBe(true);
-    const perHardpoint = scaleBps(BOSS_HARDPOINT_SCORE_BASE + 4, 15_000);
-    expect(perHardpoint).toBe(3_756);
+    const perHardpoint = scaleBps(BOSS_HARDPOINT_SCORE_BASE + 4, 17_500);
+    expect(perHardpoint).toBe(4_382); // v0.9 g1: was 3_756 (×1.5)
     expect(telemetry.economy.score - plain.economy.score).toBe(4 * (perHardpoint - COLOSSUS_TURRET_SCORE));
     expect(telemetry.economy.score).toBe(4 * perHardpoint + COLOSSUS_CORE_SCORE + COLOSSUS_DISMANTLE_BONUS);
-    expect(telemetry.economy.score).toBe(15_224);
+    expect(telemetry.economy.score).toBe(17_728); // v0.9 g1: was 15_224
     // Team credit: P2's telemetry also lifts P1's hardpoint Score.
     const team = fullDismantle({ mode: 'coop', p2Modules: ['sys_util_ace_telemetry'] });
     expect(hasSystemFlag(p1(team), SYS_FLAG.DISMANTLE_SCORE_BONUS)).toBe(false);
-    expect(team.economy.score).toBe(15_224);
+    expect(team.economy.score).toBe(17_728);
   });
 
   it('a partial dismantle (one turret left standing) pays no bonus, no reroll and flags no full dismantle', () => {
