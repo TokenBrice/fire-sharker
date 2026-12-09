@@ -38,10 +38,12 @@ const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
  * and the v0.9 balance pass single re-freeze (`111_645_795`: e1 Wasp/Shrike, e2 Fire Shark wide flames, e3 Core HP
  * re-curve + S1/S2 P blimps + Core boss timeouts, b1 Classic C4–C9 boss HP + Classic boss timeouts), re-pinned by
  * v0.9 c1 (`3_844_398_744`: Fire Shark flamer tiers re-cut for boss reach + Classic C3–C10 boss HP + C5/C10 timeouts +
- * Shrike Lv1 chevrons 44 -> 34 Ang; the goldens move only through the Shrike Lv1 change).
- * Prior pins: v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
+ * Shrike Lv1 chevrons 44 -> 34 Ang; the goldens move only through the Shrike Lv1 change), re-pinned by v0.9 f1
+ * (`1_206_417_745`: Hydra Sweep period 100 -> 60 t + card text, Shrike Lv2 centre 680 -> 700 / outer pair 620 -> 630,
+ * Classic boss HP comments only; the goldens move only through the Shrike Lv2 change).
+ * Prior pins: v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 3_844_398_744;
+const CONTENT_HASH_V07_REFREEZE_2 = 1_206_417_745;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */
