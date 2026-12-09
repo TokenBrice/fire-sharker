@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-// v0.8 sprite packs (IMPLEMENTATION_PLAN_V0.8.md §5.2; Phase 6 default on, opt out via `?v8art=0`).
+// v0.8 sprite packs (IMPLEMENTATION_PLAN_V0.8.md §5.2; Phase 6 single v0.8 art path).
 //
 // Core packs (`corePacks` in `assets/sprites/packs.json`: player planes + pickups/small scouts) load once into the
 // permanent Core atlas; per-stage packs (`stagePacks[sectorId]`: stage enemies, boss, landmarks) load lazily on stage
@@ -356,7 +356,7 @@ type Px = readonly [number, number];
 
 /**
  * Unit geometry the manifests cannot express (logical px, hull facing down, relative to the hull anchor). Keyed by
- * enemy id; used only with `?v8art=1`.
+ * enemy id (v0.8 unit rigs).
  * - `turret`: split-turret sprite id or dirSet key for units without one in `ENEMY_SPLIT_TURRETS`.
  * - `turretRings`: where the split turret is drawn; several rings draw several turrets.
  * - `linkedTurret` / `linkedSockets`: sprite id (or dirSet key) and sockets for sim-linked `enemy_heavy_turret`

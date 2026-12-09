@@ -116,7 +116,7 @@ import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane attach poi
 import { V7_JET_EXHAUST, v7JetExhaustFrame } from './sprites/v7PlanesJets'; // p1 (v7-planes-jets)
 import { v8SeekerTrailSpriteId } from './v8BeamSeeker'; // x1
 import { drawV8FloatBanner } from './v8FloatBanner'; // h1: v0.8 floating stencil banners (end h1)
-// a1: warm-ivory hit-flash under ?v8art=1 & dev-only legacy sprite lookup audit
+// a1: v0.8 warm-ivory hit-flash & dev-only legacy sprite lookup audit
 import { resolveHitFlashStyle } from './v8HitFlash';
 import { isV8AuditQueryEnabled, type LegacyLookupRecord } from './v8LegacyAudit';
 // end a1
@@ -644,7 +644,7 @@ export const LATENCY_MARKER_SIZE = 16;
 /** Tight ground-unit / Boss Colossus contact shadow offset (logical px). */
 export const CONTACT_SHADOW_OFFSET_X = 3;
 export const CONTACT_SHADOW_OFFSET_Y = 4;
-/** v0.8 (`?v8art=1`): ticks for a ship wreck to fade out as it sinks. */
+/** v0.8: ticks for a ship wreck to fade out as it sinks. */
 const V8_SINK_TICKS = 240;
 /** Airborne enemy & player cast shadow offset onto L2b_AirShadows (logical px). */
 export const AIR_SHADOW_OFFSET_X = 22;
@@ -1191,7 +1191,7 @@ export interface RendererVramMetrics {
 export interface RendererDiagnostics extends RenderDiagnostics {
   /** c1: true while the CRT / scanline present filter is bound. */
   readonly crtActive?: boolean;
-  /** Phase 6: true when v0.8 art is active (default; false under `?v8art=0`). */
+  /** Phase 6: unconditionally true (v0.8 art is the sole rendering path). */
   readonly v8ArtEnabled?: boolean;
   /** Phase 6: true when the active terrain field is a v0.8 stage tile kit (`StageTileField` / `CoreStageTileField`). */
   readonly stageTileTerrainActive?: boolean;
@@ -3226,7 +3226,7 @@ export class PixiRenderer {
   }
 
   /**
-   * v0.8 (`?v8art=1`) ring geometry for the hull actually drawn for this pilot at bank 0: the pilot's plane id,
+   * v0.8 ring geometry for the hull actually drawn for this pilot at bank 0: the pilot's plane id,
    * which resolves to a v0.8 pack frame when one `replaces` it (p2: the interim `v8s_player_*` stand-in is retired).
    */
   private v8PlayerRingGeometry(p: Readonly<PlayerState>, atlas: SpriteAtlas | undefined): PlayerRingGeometry | null {
@@ -3238,7 +3238,7 @@ export class PixiRenderer {
   }
 
   /**
-   * `place()` for a sprite authored facing down and turned by `rotation`. Under `?v8art=1` a manifest direction set
+   * `place()` for a sprite authored facing down and turned by `rotation`. A manifest direction set
    * for `id` picks the pre-lit frame instead of rotating pixels; 9-frame sets are relative to `hullRotation` and
    * follow the hull. Returns the sprite and the id actually drawn (for shadows and hit-flash).
    */
@@ -3638,7 +3638,7 @@ export class PixiRenderer {
         : ROTATING_ENEMIES.has(enemyIdStr) && (en.vx !== 0 || en.vy !== 0)
           ? quantize16(faceVelocity(en.vx, en.vy))
           : 0;
-    // a1: wire v8s_infantry_squad_0/1 (22x18 composite squad in s2-small) under ?v8art=1
+    // a1: wire v8s_infantry_squad_0/1 (22x18 composite squad in s2-small)
     if (this.v8Pack !== null && enemyId === 'enemy_infantry_squad' && atlas.has('v8s_infantry_squad_0')) {
       const squadId = ((((world.tick >> 3) + en.uid) & 1) === 0 ? 'v8s_infantry_squad_0' : 'v8s_infantry_squad_1') as SpriteId;
       const s = this.place(pool, atlas, squadId, baseX, baseY);
@@ -3740,7 +3740,7 @@ export class PixiRenderer {
     }
 
     // Split rotating gun turret (tanks & AA emplacement): tracks nearest player & takes barrel recoil independently!
-    // Under `?v8art=1` a unit rig may move the ring or add rings (one turret per ring).
+    // A v0.8 unit rig may move the ring or add rings (one turret per ring).
     if (hasSplitTurret && splitTurret) {
       const cosR = Math.cos(rotation);
       const sinR = Math.sin(rotation);
@@ -3761,7 +3761,7 @@ export class PixiRenderer {
   }
 
   /**
-   * v0.8 (`?v8art=1`): a sim-linked turret pod (`enemy_heavy_turret` welded onto a landship or cruiser) drawn on the
+   * v0.8: a sim-linked turret pod (`enemy_heavy_turret` welded onto a landship or cruiser) drawn on the
    * enlarged hull's socket nearest its mount, from the rig's turret art. False when the parent has no rig sockets.
    */
   private drawV8LinkedTurret(
@@ -5077,7 +5077,7 @@ export class PixiRenderer {
       const bank5: BankIdx = pose.overrideActive ? pose.bankIdx : this.vfx.living.pilotBankIndex(p.pilot);
       const weaponId = p.weaponId;
       // v0.7 weapon-bound plane (`plane_<shortKey>_p{1|2}_<bank>`, fixed P1 Crimson / P2 Amber). p2: under
-      // `?v8art=1` a pack frame that `replaces` it is drawn through the atlas aliases (one source of truth), and
+      // A pack frame that `replaces` it is drawn through the atlas aliases (one source of truth), and
       // the plane's v0.8 rig (src/render/sprites/v8PlaneRigs.ts) moves the props and sockets onto that art.
       const id: SpriteId = planeSpriteId(weaponId, p.pilot, bank5);
       const v8Rig = this.v8Pack?.aliases.has(id) ? v8PlaneRig(weaponId) : undefined; // p2
@@ -5166,7 +5166,7 @@ export class PixiRenderer {
         }
       }
 
-      // p1 (v7-planes-jets): under `?v8art=1` the jets' 1× hulls (pack `replaces`) get their own afterburner flicker
+      // p1 (v7-planes-jets): the jets' 1× hulls (pack `replaces`) get their own afterburner flicker
       // at the nozzles of the bank frame drawn; drawn before the hull so the plume starts under the nozzle. The v0.7
       // plume above sits inside the larger hull and stays hidden.
       const v7Jet = this.v8Pack ? V7_JET_EXHAUST[weaponId] : undefined;
@@ -6482,7 +6482,7 @@ export class PixiRenderer {
       if (p.shieldCharges > 0) {
         const ring1 = v8Rings ? Math.max(v8Rings.shieldRadius, hull.halfSpanPx + 3) : Math.max(13, hull.halfSpanPx + 3);
         const ring2 = ring1 + (v8Rings ? v8Rings.shieldOuterRadius - v8Rings.shieldRadius : 2);
-        // p6: match P2's cool white/steel + cyan livery under ?v8art=1 (flag off unchanged)
+        // p6: match P2's cool white/steel + cyan livery
         const shieldCol = v8Rings && p.pilot === 1 ? 0x3ad4f5 : RUNTIME_COLORS.shieldHalo.color;
         // end p6
         if (v8Rings) {
@@ -6535,7 +6535,7 @@ export class PixiRenderer {
         const br = Math.round((r + 4) * RENDER_SCALE);
         const arm = 2 * RENDER_SCALE;
         const bAlpha = reduced ? 0.72 : 0.86;
-        // p6: match P2's cool cyan identity on focus brackets under ?v8art=1 (flag off unchanged)
+        // p6: match P2's cool cyan identity on focus brackets
         const bCol = v8Rings && p.pilot === 1 ? 0x58e4ff : RUNTIME_COLORS.focusBracket.color;
         // end p6
         g.moveTo(rx - br, ry - br + arm).lineTo(rx - br, ry - br).lineTo(rx - br + arm, ry - br)
@@ -6562,7 +6562,7 @@ export class PixiRenderer {
       }
 
       if (focus || pulse > 0 || this.settings.alwaysShowHitbox) {
-        // p6: cool deep teal hitbox rim for P2 under ?v8art=1 (flag off unchanged)
+        // p6: cool deep teal hitbox rim for P2
         const rim = p.pilot === 0 ? HUD.hitboxP1Rim : v8Rings ? 0x0c4a62 : HUD.hitboxP2Rim;
         // end p6
         g.circle(rx, ry, rPx + RENDER_SCALE * 0.5).stroke({ width: RENDER_SCALE, color: rim, alpha: 1 });

@@ -1,5 +1,5 @@
 /**
- * v0.8 stage tile kits (plan §5.3, `?v8art=1` only): the per-stage registry behind `StageTileField`.
+ * v0.8 stage tile kits (plan §5.3): the per-stage registry behind `StageTileField` and `CoreStageTileField`.
  *
  * A Classic stage switches from the legacy `AuthoredTileTerrainField` painter to the committed tile terrain by having
  * an entry here: its tileset + visual map (made by `tools/tilegen/stage/build.mjs <stage>`), an optional decorative
