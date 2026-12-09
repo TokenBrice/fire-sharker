@@ -258,6 +258,13 @@ export interface RunCheckpointHud {
   readonly savedAtIso: string;
 }
 
+export interface SectorLoadErrorHud {
+  readonly sectorId: CampaignSectorId;
+  readonly message: string;
+  readonly failedPacks: readonly string[];
+  readonly tileKitFailed: boolean;
+}
+
 export interface HudSnapshot {
   readonly screen: AppScreen;
   readonly phase: RunPhase;
@@ -306,6 +313,8 @@ export interface HudSnapshot {
   readonly fps: number;
   readonly latency: LatencyProbeSnapshot;
   readonly alertBanner: string | null;
+  /** Non-null when a stage sprite pack or tile kit failed to load after retries, blocking stage entry until resolved. */
+  readonly sectorLoadError: SectorLoadErrorHud | null;
 }
 
 /** Complete v0.7 `GameActions` contract (Flight Deck, combat overlays, Refit Bay). */
@@ -316,6 +325,10 @@ export interface GameActions {
   resumeCheckpoint(): void;
   discardCheckpoint(): void;
   restartSortie(): void;
+  /** Re-attempt loading the current stage's sprite packs & tile kit after a load failure. */
+  retrySectorLoad(): void;
+  /** Dismiss a stage asset load-failure overlay and play with fallback placeholders / neutral ground. */
+  continueWithDegradedAssets(): void;
   /** Abort the run (settled as `abort`) and return to the Flight Deck. */
   abortToFlightDeck(): void;
   /** Return to the Flight Deck (post-Debrief). */
