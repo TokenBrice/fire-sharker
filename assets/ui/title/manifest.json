@@ -43,37 +43,37 @@
     "hero-smoke.png": {
       "width": 640,
       "height": 400,
-      "uniqueColors": 18,
+      "uniqueColors": 17,
       "forbiddenMagenta": 0,
-      "sha256": "80aa6157eaf038ef0b4b515698ce498c882bce6e134ce5e84a0f585a578ddcca"
+      "sha256": "67e9eaf10dda4ac42fff70719a84b6b45f111479a1c02b8e42792c590ab4605a"
     },
     "hero-planes.png": {
       "width": 640,
       "height": 220,
       "uniqueColors": 30,
       "forbiddenMagenta": 0,
-      "sha256": "ae5e1806e9d5421a468b4ea969a8fde8007ccaaa5c073bb7562fcef8accd76f9"
+      "sha256": "3f3927aac1bb9bdac43bffc5f6babc350e04172b4e079caedb8ba89b888f0a9b"
     },
     "hero-flame-0.png": {
       "width": 640,
       "height": 220,
       "uniqueColors": 11,
       "forbiddenMagenta": 0,
-      "sha256": "7598a62ca19b061d5a27cf170abc87973b4f9c80bb363c1a7f5c479d5a4f206a"
+      "sha256": "f8261266f3b1684d4a9dfc4f2596a398d5d4dd55a3125953b4875d3196f4f33a"
     },
     "hero-flame-1.png": {
       "width": 640,
       "height": 220,
       "uniqueColors": 11,
       "forbiddenMagenta": 0,
-      "sha256": "8cae0ad8f981837363b883c896c8d77dc1897c3ccfad8455f78a6f543dcd93c2"
+      "sha256": "aeb17a2818be9a9a7bf2f8fb1fc9d73fed4a80ef1c5d67ebbfe816bee87241ed"
     },
     "hero-flame-2.png": {
       "width": 640,
       "height": 220,
       "uniqueColors": 12,
       "forbiddenMagenta": 0,
-      "sha256": "ac1a31310a9af8efc390057f8f73c1c532efb739d3af4eae50c4fcc83c91e438"
+      "sha256": "dd597af6d5a6d2058ab5e387f71fdb79c0eb5b89d528550ea45a112d439c104a"
     },
     "planes/wpn_seeker_p1.png": {
       "width": 46,

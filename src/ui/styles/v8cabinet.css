@@ -2373,35 +2373,42 @@ html.fs-v8ui body,
   image-rendering: pixelated;
   box-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 rgb(11 13 26 / 0.72);
 }
-/* Bespoke per-aircraft 144×56 Squadron Plaque bay + live telemetry micro-LEDs */
+/* Bespoke per-aircraft 144×56 Squadron Plaque bay + live telemetry micro-LEDs seated inside empty recessed socket (x=108..128, y=27..32) */
 .fs-v8ui .fs-v8-plaque-wrap {
   position: relative;
   width: calc(144 * var(--px));
   max-width: 100%;
-  height: calc(56 * var(--px));
+  aspect-ratio: 144 / 56;
+  height: auto;
   flex: none;
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-v8-plaque-wrap > .fs-v8-cab-plate.is-plaque {
   width: 100%;
-  height: 100%;
+  height: auto;
 }
 .fs-v8ui .fs-v8-plaque-leds {
   position: absolute;
-  top: calc(27 * var(--px));
-  right: calc(12 * var(--px));
+  top: calc(28 * var(--px));
+  left: calc(110 * var(--px));
   display: flex;
   align-items: center;
-  gap: calc(2 * var(--px));
-  padding: var(--px);
-  background: var(--v8-outline);
-  box-shadow: 0 0 0 var(--px) rgb(56 68 90 / 0.65);
+  gap: calc(3 * var(--px));
+  padding: 0;
+  background: transparent;
 }
 .fs-v8ui .fs-v8-plaque-led {
   display: block;
   width: calc(3 * var(--px));
-  height: calc(2 * var(--px));
+  height: calc(3 * var(--px));
   background: #252c39;
+}
+.fs-v8ui .fs-v8-plaque-led.is-cap.is-charging {
+  background: #414a5a;
+  box-shadow: inset 0 0 0 var(--px) rgb(80 200 98 / 0.55);
+}
+.fs-v8ui .fs-v8-plaque-led.is-cap.is-locked {
+  background: var(--v8-red-2);
 }
 .fs-v8ui .fs-v8-plaque-led.is-cap.is-on {
   background: #58d8f0;

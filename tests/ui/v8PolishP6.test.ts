@@ -355,7 +355,7 @@ describe('v0.8 UI polish (task p6)', () => {
     const chargedBossSnap = createHudFixture({
       screen: 'combat',
       pilots: [
-        createPilotHudFixture(0, { weaponId: 'wpn_beam', capacitorPercent: 85, shieldCharges: 1 }),
+        createPilotHudFixture(0, { weaponId: 'wpn_beam', capacitorPercent: 100, shieldCharges: 1 }),
         createPilotHudFixture(1),
       ],
       boss: {
@@ -372,5 +372,18 @@ describe('v0.8 UI polish (task p6)', () => {
     expect(hotPlaque?.querySelector('.fs-v8-plaque-led.is-cap.is-on')).not.toBeNull();
     expect(hotPlaque?.querySelector('.fs-v8-plaque-led.is-shield.is-on')).not.toBeNull();
     expect(hotPlaque?.querySelector('.fs-v8-plaque-led.is-boss-led.is-alert')).not.toBeNull();
+
+    // Capacitor lockout suppresses cap-ready even when capacitorPercent === 100
+    const lockoutSnap = createHudFixture({
+      screen: 'combat',
+      pilots: [
+        createPilotHudFixture(0, { weaponId: 'wpn_beam', capacitorPercent: 100, capacitorLockoutTicks: 90, shieldCharges: 0 }),
+        createPilotHudFixture(1),
+      ],
+    });
+    const lockoutFrame = mount(createElement(CombatFrame, { snapshot: lockoutSnap, actions: mockActions(), canvasMountRef: createRef<HTMLDivElement>() }));
+    const lockoutPlaque = lockoutFrame.querySelector('[data-testid="v8-wing-plaque"]');
+    expect(lockoutPlaque?.getAttribute('data-cap-ready')).toBe('false');
+    expect(lockoutPlaque?.querySelector('.fs-v8-plaque-led.is-cap.is-locked')).not.toBeNull();
   });
 });

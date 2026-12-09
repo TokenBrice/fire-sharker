@@ -73,12 +73,26 @@ describe('tools/artgen/nb3.mjs deterministic pixel-art bridge', () => {
     expect(st.semiAlphaPixels).toBe(0);
   });
 
-  it('eliminateAllOrphans removes 100% of isolated single-pixel specks', () => {
-    const im = makeImg(12, 12, '#62728a');
-    fillRect(im, 5, 5, 1, 1, '#f89828');
-    fillRect(im, 9, 2, 1, 1, '#b8202a');
+  it('eliminateAllOrphans removes 100% of 4-connected orphans including 1px diagonal lines', () => {
+    const im = makeImg(16, 16, '#62728a');
+    // 1px diagonal line has 0 orthogonal (4-connected) same-colour neighbours
+    for (let i = 2; i < 14; i++) fillRect(im, i, i, 1, 1, '#f89828');
+    fillRect(im, 12, 3, 1, 1, '#b8202a');
     const clean = eliminateAllOrphans(im);
     expect(auditAsset(clean).orphans).toBe(0);
+  });
+
+  it('fuseTrackLBossHull falls back to Track L pixels on NB3 coverage gaps (never leaks bg/black)', () => {
+    const trackL = makeImg(24, 24, null);
+    fillRect(trackL, 4, 4, 16, 16, '#62728a');
+    // NB3 covers only a smaller interior box over bright green background (#2a8a3a)
+    const nb3 = makeImg(48, 48, '#2a8a3a');
+    fillRect(nb3, 16, 16, 16, 16, '#93a4b8');
+    const res = fuseTrackLBossHull(trackL, nb3, PAL, { bgTol: 36, maxColors: 16 });
+    expect(res.orphans).toBe(0);
+    // Corner inside Track L but outside NB3 box (6,6) must remain Track L #62728a (not bg or black)
+    const o = (6 * 24 + 6) * 4;
+    expect([res.img.data[o], res.img.data[o + 1], res.img.data[o + 2]]).toEqual(hexToRgb('#62728a'));
   });
 
   it('wrapRivetedBezel produces exact +4px binary-alpha cabinet icons across ranks 1..3', () => {

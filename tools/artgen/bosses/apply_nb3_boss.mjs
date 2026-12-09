@@ -3,11 +3,13 @@
 //
 // Reads a committed boss pack (`assets/sprites/<pack>/sheet.png` + `manifest.json`) and
 // cleaned 1x NB3 overlays under `assets/sprites/<pack>/nb3_sources/`:
-//   - `<hullSpriteId>.png` (exact w x h, strict units.json palette, 0 orphans, 0 magenta)
-//   - `<scarSpriteId>.png` (optional dmg_1/2/3 transparent scar overlays, exact w x h)
-// Blits them deterministically into the exact manifest rectangles of `sheet.png` (leaving every
-// turret, track, wake, wreck, and coordinate untouched), updates `manifest.json` `imageSha256`,
-// and verifies strict art-bible invariants.
+//   - `<hullSpriteId>.png` (exact w x h, exact Track L silhouette alpha lock, strict units.json palette,
+//     <= 24 colors, 0 orphans, 0 magenta)
+//   - `<scarSpriteId>.png` (optional dmg_1/2/3 transparent scar overlays, exact w x h, strictly inside
+//     hull bounds, units.json palette, 0 semi-alpha, 0 magenta)
+// Enforces whole-pack machine colour cap (<= 32 colors across non-fx/hulk sprites), blits
+// deterministically into the exact manifest rectangles of `sheet.png`, updates `imageSha256`,
+// and supports `--check` verification.
 //
 // Usage:
 //   node tools/artgen/bosses/apply_nb3_boss.mjs <packName> [--check]
@@ -16,7 +18,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { decodePng, encodePng, readPng } from '../../gfx/png.mjs';
+import { rgbToHex } from '../clean.mjs';
 import { auditAsset, REPO_ROOT } from '../nb3.mjs';
 
 const UNITS = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/units.json'), 'utf8'));
@@ -29,7 +33,7 @@ function sha256(buf) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-export function applyNb3BossPack(packName, { checkOnly = false } = {}) {
+export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 24, maxMachineColors = 32 } = {}) {
   const packDir = resolve(REPO_ROOT, 'assets/sprites', packName);
   const srcDir = join(packDir, 'nb3_sources');
   const manifestPath = join(packDir, 'manifest.json');
@@ -75,8 +79,25 @@ export function applyNb3BossPack(packName, { checkOnly = false } = {}) {
       throw new Error(`${packName}/${id}: colours outside units.json: ${strays.join(', ')}`);
     }
     const isScar = entry.tags?.includes('scar');
-    if (!isScar && st.orphans > 0) {
-      throw new Error(`${packName}/${id}: ${st.orphans} orphan pixels (must be 0 on structure sprites)`);
+    if (!isScar) {
+      if (st.orphans > 0) {
+        throw new Error(`${packName}/${id}: ${st.orphans} 4-connected orphan pixels (must be 0 on structure sprites)`);
+      }
+      if (st.uniqueColors > maxHullColors) {
+        throw new Error(`${packName}/${id}: ${st.uniqueColors} colours exceeds structure cap ${maxHullColors}`);
+      }
+      // Enforce exact binary alpha-mask lock against existing Track L silhouette rectangle!
+      let alphaDiff = 0;
+      for (let y = 0; y < entry.h; y++) {
+        for (let x = 0; x < entry.w; x++) {
+          const sA = sheet.data[((entry.y + y) * sheet.width + (entry.x + x)) * 4 + 3] >= 128;
+          const oA = overlay.data[(y * entry.w + x) * 4 + 3] >= 128;
+          if (sA !== oA) alphaDiff++;
+        }
+      }
+      if (alphaDiff > 0) {
+        throw new Error(`${packName}/${id}: silhouette alpha drift (${alphaDiff} mismatched pixels vs Track L sheet)`);
+      }
     }
 
     // Blit exact rectangle into sheet
@@ -86,6 +107,22 @@ export function applyNb3BossPack(packName, { checkOnly = false } = {}) {
       nextData.set(overlay.data.subarray(sOff, sOff + entry.w * 4), dOff);
     }
     applied.push({ id, uniqueColors: st.uniqueColors, opaquePixels: st.opaquePixels });
+  }
+
+  // Verify whole-pack machine colour cap (<= 32 colors across non-fx/hulk sprites)
+  const machineColors = new Set();
+  for (const e of manifest.sprites) {
+    if (e.tags?.some((t) => t === 'fx' || t === 'hulk')) continue;
+    for (let y = 0; y < e.h; y++) {
+      for (let x = 0; x < e.w; x++) {
+        const o = ((e.y + y) * sheet.width + (e.x + x)) * 4;
+        if (nextData[o + 3] < 128) continue;
+        machineColors.add(rgbToHex(nextData[o], nextData[o + 1], nextData[o + 2]));
+      }
+    }
+  }
+  if (machineColors.size > maxMachineColors) {
+    throw new Error(`${packName}: pack machine colour count ${machineColors.size} exceeds cap ${maxMachineColors}`);
   }
 
   const nextSheetBuf = encodePng({ width: sheet.width, height: sheet.height, data: nextData });
@@ -99,12 +136,17 @@ export function applyNb3BossPack(packName, { checkOnly = false } = {}) {
     if (manifest.imageSha256 !== nextSha) {
       throw new Error(`${packName}: manifest.json imageSha256 mismatch (${manifest.imageSha256} vs ${nextSha})`);
     }
-    return { packName, sha256: nextSha, manifestSha256: sha256(Buffer.from(manifestRaw, 'utf8')), applied };
+    return {
+      packName,
+      sha256: nextSha,
+      manifestSha256: sha256(Buffer.from(manifestRaw, 'utf8')),
+      machineColors: machineColors.size,
+      applied,
+    };
   }
 
   writeFileSync(sheetPath, nextSheetBuf);
   manifest.imageSha256 = nextSha;
-  // Preserve 1-space JSON indent used by Fire Sharker boss manifests
   const indent = manifestRaw.match(/\n( +)"version"/)?.[1]?.length ?? 1;
   const nextManifestText = `${JSON.stringify(manifest, null, indent)}\n`;
   writeFileSync(manifestPath, nextManifestText, 'utf8');
@@ -112,11 +154,12 @@ export function applyNb3BossPack(packName, { checkOnly = false } = {}) {
     packName,
     sha256: nextSha,
     manifestSha256: sha256(Buffer.from(nextManifestText, 'utf8')),
+    machineColors: machineColors.size,
     applied,
   };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.url).pathname)) {
+if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
   const args = process.argv.slice(2);
   const checkOnly = args.includes('--check');
   const all = args.includes('--all');
@@ -126,14 +169,18 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(new URL(import.meta.
         .sort()
     : args.filter((a) => !a.startsWith('--'));
 
-  if (packs.length === 0) {
+  if (!all && packs.length === 0) {
     console.error('Usage: node tools/artgen/bosses/apply_nb3_boss.mjs <packName|--all> [--check]');
     process.exit(1);
+  }
+  if (all && packs.length === 0) {
+    console.log('[OK] No boss packs contain nb3_sources yet.');
+    process.exit(0);
   }
   for (const p of packs) {
     const res = applyNb3BossPack(p, { checkOnly });
     console.log(
-      `${checkOnly ? '[OK]' : '[APPLIED]'} ${res.packName}: ${res.applied.length} overlay(s) | image=${res.sha256} | manifest=${res.manifestSha256}`,
+      `${checkOnly ? '[OK]' : '[APPLIED]'} ${res.packName}: ${res.applied.length} overlay(s) | machineCols=${res.machineColors} | image=${res.sha256} | manifest=${res.manifestSha256}`,
     );
   }
 }

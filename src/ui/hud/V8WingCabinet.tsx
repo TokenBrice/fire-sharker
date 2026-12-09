@@ -1,8 +1,8 @@
-// Fire Sharker v0.8 (task p6, review #18) — Arcade Cabinet Wing Filler Modules.
+// Fire Sharker v0.8 (task p6, Wave A3) — Arcade Cabinet Wing Filler Modules.
 // Arcade-cabinet side wing bay panels (unconditionally mounted on the v0.8 UI path).
-// Pure decorative presentation (`aria-hidden="true"`, zero focusable elements, zero testid/flow impact)
-// that fills the vertical cabinet voids beneath the last telemetry panel in each HUD wing at 720p/1080p/1440p
-// on the exact unified `--px` pixel grid. Radar sweep freezes static under reduced-motion / reduced-flash.
+// Pure decorative presentation (`aria-hidden="true"`, zero focusable elements) filling vertical cabinet
+// bays beneath the last telemetry panel on the exact unified `--px` pixel grid. Radar & LED animations
+// freeze static under reduced-motion / reduced-flash.
 import type { WeaponId } from '@content/types';
 import { cx } from '../kit';
 
@@ -23,6 +23,7 @@ export interface V8WingCabinetProps {
   readonly bossActive: boolean;
   readonly weaponId?: WeaponId;
   readonly capacitorPct?: number;
+  readonly capacitorLockout?: boolean;
   readonly shieldCharges?: number;
 }
 
@@ -33,10 +34,12 @@ export function V8WingCabinet({
   bossActive,
   weaponId = 'wpn_flamer',
   capacitorPct = 0,
+  capacitorLockout = false,
   shieldCharges = 0,
 }: V8WingCabinetProps) {
   if (side === 'left') {
-    const capReady = capacitorPct >= 80;
+    const capReady = !capacitorLockout && capacitorPct >= 100;
+    const capCharging = !capacitorLockout && !capReady && capacitorPct >= 50;
     const shieldLit = shieldCharges > 0;
     return (
       <div
@@ -91,7 +94,7 @@ export function V8WingCabinet({
                 decoding="async"
               />
               <span className="fs-v8-plaque-leds">
-                <span className={cx('fs-v8-plaque-led is-cap', capReady && 'is-on')} />
+                <span className={cx('fs-v8-plaque-led is-cap', capReady && 'is-on', capCharging && 'is-charging', capacitorLockout && 'is-locked')} />
                 <span className={cx('fs-v8-plaque-led is-shield', shieldLit && 'is-on')} />
                 <span className={cx('fs-v8-plaque-led is-boss-led', bossActive && 'is-alert')} />
               </span>

@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readPng, writePng } from '../gfx/png.mjs';
+import { encodePng, readPng, writePng } from '../gfx/png.mjs';
 import {
   buildPaletteEntries,
   hexToRgb,
@@ -603,27 +603,18 @@ function buildHeroSmoke() {
 
   // 3. Secondary billowing smoke anchored cleanly on the burning harbor destroyer's mid-deck blaze (179, 284)
   blitSmokePlume(im, smokeLeft, 129, 203, { scale: 0.76 });
-
-  // Crisp drifting glowing ember sparks across the battle sky & smoke (strictly clear of the logo core)
-  for (let i = 0; i < 46; i++) {
-    const ex = Math.floor(hash2(i, 3, 91) * (HERO_W - 24)) + 12;
-    const ey = Math.floor(hash2(i, 7, 97) * 235) + 12;
-    if (ex < 258 && ey < 86) continue;
-    const c = i % 3 === 0 ? FLAME_RAMP[6] : i % 3 === 1 ? FLAME_RAMP[4] : FLAME_RAMP[2];
-    setPx(im, ex, ey, c[0], c[1], c[2], 255);
-    if (i % 4 === 0) setPx(im, ex + 1, ey, c[0], c[1], c[2], 255);
-  }
   return im;
 }
 
 // ── Layer 3 & 4: NB3 35-deg Banking Hero MK-I Fire Shark + P2/P1 Wingmen + 3-Frame D10 Flamethrower ────────
-// Hero Fire Shark placement inside 640x220 (fully visible with generous margin in Attract & Flight Deck banner)
+// Hero Fire Shark placement inside 640x220 — lifted high enough so the full aircraft, starboard wing,
+// and roaring flamethrower stay cleanly framed inside BOTH Solo and Co-op Flight Deck banners at 720p/1080p!
 const HERO_PLANE_OX = 376;
-const HERO_PLANE_OY = 38;
+const HERO_PLANE_OY = 12;
 const WING_P2_OX = 286;
-const WING_P2_OY = 14;
+const WING_P2_OY = 4;
 const WING_P1_OX = 542;
-const WING_P1_OY = 44;
+const WING_P1_OY = 18;
 
 /** Paint a crisp pixel-art wing-cannon muzzle flare at `(mx, my)` shooting diagonally down-left. */
 function paintWingMuzzleFlash(im, mx, my, frameIdx) {
@@ -873,15 +864,12 @@ if (checkMode) {
   const existing = JSON.parse(readFileSync(manifestPath, 'utf8'));
   let mismatches = 0;
   for (const [rel, im] of Object.entries(built)) {
-    const tmp = join(OUT_DIR, `.check_${rel.replace(/\//g, '_')}`);
-    writePng(tmp, im);
-    const got = sha256File(tmp);
+    const got = createHash('sha256').update(encodePng(im)).digest('hex');
     const expected = existing.assets[rel]?.sha256;
     if (got !== expected) {
       console.error(`MISMATCH ${rel}: got ${got}, expected ${expected}`);
       mismatches++;
     }
-    unlinkSync(tmp);
   }
   if (mismatches > 0) process.exit(1);
   console.log(`Title art --check passed (${Object.keys(built).length} assets, ${heroColors.size} hero+logo colours <= 48, 0 magenta).`);

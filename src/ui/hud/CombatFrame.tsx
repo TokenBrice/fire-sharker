@@ -796,6 +796,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
             bossActive={s.boss.active}
             weaponId={p1.weaponId}
             capacitorPct={p1.capacitorPercent}
+            capacitorLockout={p1.capacitorLockoutTicks > 0}
             shieldCharges={p1.shieldCharges}
           />
         )}
@@ -867,9 +868,6 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
           side="right"
           coop={coop}
           bossActive={s.boss.active}
-          weaponId={coop ? p2.weaponId : p1.weaponId}
-          capacitorPct={coop ? p2.capacitorPercent : p1.capacitorPercent}
-          shieldCharges={coop ? p2.shieldCharges : p1.shieldCharges}
         />
       </aside>
 

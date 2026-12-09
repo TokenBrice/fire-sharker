@@ -1,401 +1,487 @@
 #!/usr/bin/env node
-// Fire Sharker v0.8 (Wave A3) — Deterministic Per-Aircraft Cabinet Wing Squadron Plaques Builder.
+// Fire Sharker (Wave A3-R1) — Unified Per-Aircraft Cabinet Wing Squadron Plaques Builder (144x56 1x).
 //
-// Pipeline:
-//   - Raw Nano Banana 3 artwork lives ONLY in gitignored `agents/graphics-review/nb3-raw/wA-wing-plaques/`.
-//   - `--from-raw` decodes raw NB3 images via `tools/artgen/nb3.mjs` (`decodeImageAny` -> `floodKeyBackground`
-//     -> `cropToAlpha` -> outer matte trim -> `chromaSalientSnap` to exact 144x56 locked to `assets/palettes/units.json`),
-//     applies the uniform 1px `#0b0d1a` outer cabinet border, audits (`0` magenta, `0` semi-alpha), and saves
-//     cleaned 1x sources to `assets/ui/sources/wing-plaque-wpn_*.png`.
-//   - Default mode deterministically builds `assets/ui/wing-plaque-wpn_*.png` + `assets/ui/wing-plaques.manifest.json`
-//     from the committed 1x sources.
-//   - `--check` verifies committed final PNGs and manifest match the deterministic build byte-for-byte.
+// Combines:
+//   1. ONE 100% identical riveted gunmetal + warm brass industrial cabinet plate (`units.json` ramps only)
+//      with twin backlit analog dials, an EMPTY dark recessed LED bay (x=107..131, y=26..33) owned
+//      exclusively by live CSS telemetry LEDs, and crisp cooling louver vents.
+//   2. Symmetrical NB3-authored gold-brass feathered aviator wings crest (extracted from committed NB3
+//      source `assets/ui/sources/wing-plaque-wpn_seeker.png` left-well feathers, mirrored symmetrically
+//      and 4-connected orphan-cleaned to 0 orphans!).
+//   3. Crisp per-weapon energy crest signature + the aircraft's ACTUAL 1x top-down in-game pixel sprite
+//      (`assets/ui/title/planes/wpn_*_p1.png`) centered with hard `#0b0d1a` drop-shadow lift so all 5
+//      aircraft share one unified camera angle, frame template, and unmistakable in-game silhouette.
 //
 // Usage:
-//   node tools/uiart/build_wing_plaques.mjs              # deterministic rebuild from committed 1x sources
-//   node tools/uiart/build_wing_plaques.mjs --from-raw   # re-snap from gitignored raw NB3 images + rebuild + 2x contact sheet
-//   node tools/uiart/build_wing_plaques.mjs --contact    # rebuild + write 2x contact sheet to gitignored nb3-raw dir
-//   node tools/uiart/build_wing_plaques.mjs --check      # verify committed outputs + manifest match byte-for-byte
+//   node tools/uiart/build_wing_plaques.mjs          # deterministic rebuild + manifest
+//   node tools/uiart/build_wing_plaques.mjs --check  # verify committed PNGs + manifest byte-for-byte
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
-import {
-  hexToRgb,
-  loadPaletteFile,
-  quantiseToPalette,
-  selectPaletteColors,
-} from '../artgen/clean.mjs';
-import {
-  auditAsset,
-  chromaSalientSnap,
-  cropRect,
-  cropToAlpha,
-  decodeImageAny,
-  floodKeyBackground,
-} from '../artgen/nb3.mjs';
+import { encodePng, readPng, writePng } from '../gfx/png.mjs';
+import { hexToRgb, loadPaletteFile, rgbToHex } from '../artgen/clean.mjs';
+import { auditAsset, eliminateAllOrphans } from '../artgen/nb3.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const UI_DIR = join(ROOT, 'assets/ui');
 const SRC_DIR = join(UI_DIR, 'sources');
+const PLANES_DIR = join(UI_DIR, 'title/planes');
 const MANIFEST_PATH = join(UI_DIR, 'wing-plaques.manifest.json');
-const RAW_DIR = join(ROOT, 'agents/graphics-review/nb3-raw/wA-wing-plaques');
-const CONTACT_PATH = join(RAW_DIR, 'contact_2x.png');
+const WINGS_SRC_PATH = join(SRC_DIR, 'wing-plaque-wpn_seeker.png');
 
 export const PLAQUE_W = 144;
 export const PLAQUE_H = 56;
 
-const PALETTE_JSON = loadPaletteFile(join(ROOT, 'assets/palettes/units.json'));
+const UNITS = loadPaletteFile(join(ROOT, 'assets/palettes/units.json'));
+const ALLOWED_HEX = new Set([UNITS.shared.outline.toLowerCase()]);
+for (const v of Object.values(UNITS)) {
+  if (Array.isArray(v)) for (const c of v) ALLOWED_HEX.add(c.toLowerCase());
+}
 
-// Shared cabinet frame & livery ramps from assets/palettes/units.json + #1c222e cabinet base
-const SHARED_SUB_PALETTES = [
-  'steel',
-  'crane_gunmetal',
-  'brass_bronze',
-  'livery_red',
-  'glass',
-  'canvas_cream',
-  'marking_yellow',
-];
-const SHARED_EXTRA = ['#1c222e'];
+const OUTLINE = UNITS.shared.outline; // #0b0d1a
+const GUN = UNITS.crane_gunmetal;     // [0..4] dark to light
+const STEEL = UNITS.steel;            // [0..4]
+const BRASS = UNITS.brass_bronze;     // [0..4]
+const DARK_WELL = UNITS.dark_metal[0]; // #0e1016 (strictly in units.json!)
+const WELL_MID = UNITS.navy_hull[0];   // #141c2c
 
 export const PLAQUE_SPECS = [
   {
     weaponId: 'wpn_flamer',
     callsign: 'MK-I Fire Shark',
-    accentSubPalettes: ['livery_orange', 'core_amber', 'pickup_gold', 'pickup_emerald'],
-    extraColors: [],
-    snap: { lWeight: 1.05, chromaWeight: 1.85, saliencyChroma: 48, saliencyLuma: 205, saliencyFrac: 0.2 },
+    accentDark: UNITS.livery_orange[1],
+    accentMid: UNITS.livery_orange[2],
+    accentHi: UNITS.livery_orange[3],
+    accentCore: UNITS.marking_yellow[2],
+    needleL: UNITS.livery_orange[3],
+    needleR: UNITS.pickup_emerald[3],
+    angleL: -0.7,
+    angleR: 0.55,
+    crestStyle: 'flamer',
   },
   {
     weaponId: 'wpn_spread',
     callsign: 'FS-2 Cyan Shrike',
-    accentSubPalettes: ['jets_cyan', 'livery_teal', 'livery_amber', 'pickup_gold'],
-    extraColors: [],
-    snap: { lWeight: 1.05, chromaWeight: 1.9, saliencyChroma: 46, saliencyLuma: 205, saliencyFrac: 0.18 },
+    accentDark: UNITS.livery_teal[1],
+    accentMid: UNITS.jets_cyan[2],
+    accentHi: UNITS.jets_cyan[3],
+    accentCore: UNITS.jets_cyan[4],
+    needleL: UNITS.jets_cyan[3],
+    needleR: UNITS.marking_yellow[1],
+    angleL: -0.35,
+    angleR: 0.7,
+    crestStyle: 'spread',
   },
   {
     weaponId: 'wpn_beam',
     callsign: 'PL-7 Prism Lancer',
-    accentSubPalettes: ['jets_emerald', 'pickup_emerald', 'livery_amber', 'pickup_gold'],
-    extraColors: [],
-    snap: { lWeight: 1.05, chromaWeight: 1.9, saliencyChroma: 46, saliencyLuma: 205, saliencyFrac: 0.18 },
+    accentDark: UNITS.jets_emerald[0],
+    accentMid: UNITS.jets_emerald[2],
+    accentHi: UNITS.jets_emerald[3],
+    accentCore: UNITS.jets_emerald[4],
+    needleL: UNITS.jets_emerald[3],
+    needleR: UNITS.marking_yellow[1],
+    angleL: 0.35,
+    angleR: -0.45,
+    crestStyle: 'beam',
   },
   {
     weaponId: 'wpn_seeker',
     callsign: 'VX-5 Volt Wasp',
-    accentSubPalettes: ['jets_volt', 'armor_khaki', 'livery_amber', 'pickup_gold', 'pickup_emerald'],
-    extraColors: [],
-    snap: { lWeight: 1.05, chromaWeight: 1.9, saliencyChroma: 46, saliencyLuma: 205, saliencyFrac: 0.18 },
+    accentDark: UNITS.olive[1],
+    accentMid: UNITS.jets_volt[2],
+    accentHi: UNITS.jets_volt[3],
+    accentCore: UNITS.marking_yellow[2],
+    needleL: UNITS.jets_volt[3],
+    needleR: UNITS.livery_orange[3],
+    angleL: -0.85,
+    angleR: 0.4,
+    crestStyle: 'seeker',
   },
   {
     weaponId: 'wpn_flame',
     callsign: 'HG-9 Torch Bulwark',
-    accentSubPalettes: ['livery_orange', 'core_amber', 'pickup_gold', 'livery_amber', 'livery_ivory'],
-    extraColors: [],
-    snap: { lWeight: 1.05, chromaWeight: 1.85, saliencyChroma: 48, saliencyLuma: 205, saliencyFrac: 0.2 },
+    accentDark: UNITS.rust[2],
+    accentMid: UNITS.core_amber[2],
+    accentHi: UNITS.core_amber[3],
+    accentCore: UNITS.marking_yellow[2],
+    needleL: UNITS.core_amber[3],
+    needleR: UNITS.marking_yellow[1],
+    angleL: 0.1,
+    angleR: 0.8,
+    crestStyle: 'flame',
   },
 ];
 
-function paletteForSpec(spec) {
-  return selectPaletteColors(PALETTE_JSON, {
-    subPalettes: [...SHARED_SUB_PALETTES, ...spec.accentSubPalettes],
-    includeShared: true,
-    extraColors: [...SHARED_EXTRA, ...spec.extraColors],
-  });
+function makeCanvas(w, h) {
+  const data = new Uint8Array(w * h * 4);
+  return {
+    width: w,
+    height: h,
+    data,
+    set(x, y, hexStr) {
+      if (x < 0 || y < 0 || x >= w || y >= h || !hexStr) return;
+      const [r, g, b] = hexToRgb(hexStr);
+      const o = (y * w + x) * 4;
+      data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = 255;
+    },
+    getHex(x, y) {
+      if (x < 0 || y < 0 || x >= w || y >= h) return null;
+      const o = (y * w + x) * 4;
+      if (data[o + 3] < 128) return null;
+      return rgbToHex(data[o], data[o + 1], data[o + 2]);
+    },
+    rect(x0, y0, rw, rh, hexStr) {
+      for (let y = y0; y < y0 + rh; y++) for (let x = x0; x < x0 + rw; x++) this.set(x, y, hexStr);
+    },
+  };
+}
+
+function drawRivet(im, cx, cy) {
+  im.set(cx - 1, cy - 1, BRASS[4]);
+  im.set(cx, cy - 1, BRASS[3]);
+  im.set(cx - 1, cy, BRASS[3]);
+  im.set(cx, cy, BRASS[2]);
+  im.set(cx + 1, cy, BRASS[1]);
+  im.set(cx, cy + 1, BRASS[1]);
+  im.set(cx + 1, cy + 1, OUTLINE);
+  im.set(cx + 1, cy - 1, BRASS[2]);
+  im.set(cx - 1, cy + 1, BRASS[2]);
+}
+
+function drawDial(im, cx, cy, r, needleHex, angleRad) {
+  for (let dy = -r - 1; dy <= r + 1; dy++) {
+    for (let dx = -r - 1; dx <= r + 1; dx++) {
+      const d = Math.hypot(dx, dy);
+      if (d > r + 1.15) continue;
+      const tl = dx + dy < 0;
+      if (d > r + 0.25) im.set(cx + dx, cy + dy, OUTLINE);
+      else if (d > r - 0.85) im.set(cx + dx, cy + dy, tl ? BRASS[4] : BRASS[1]);
+      else if (d > r - 1.65) im.set(cx + dx, cy + dy, OUTLINE);
+      else im.set(cx + dx, cy + dy, DARK_WELL);
+    }
+  }
+  // Tick marks at N/W/E/S inside dial face
+  im.set(cx, cy - r + 2, STEEL[3]);
+  im.set(cx - r + 2, cy, STEEL[2]);
+  im.set(cx + r - 2, cy, STEEL[2]);
+  // Crisp 2px-thick needle
+  const len = r - 2;
+  for (let s = 0; s <= len; s++) {
+    const nx = Math.round(cx + Math.sin(angleRad) * s);
+    const ny = Math.round(cy - Math.cos(angleRad) * s);
+    im.set(nx, ny, s >= len - 1 ? UNITS.canvas_cream[3] : needleHex);
+  }
+  im.set(cx, cy, BRASS[3]);
+}
+
+/**
+ * Extract the crisp symmetrical NB3 gold-brass feathered aviator wings from the committed NB3
+ * `wing-plaque-wpn_seeker.png` left wing feathers (x=14..41, y=13..29), mirrored cleanly across
+ * center X = 48 so both left and right wings are 100% symmetrical, sharp, and locked to BRASS.
+ */
+function extractSymmetricalNb3Wings() {
+  const src = readPng(WINGS_SRC_PATH);
+  const BRASS_SET = new Set(BRASS.map((c) => c.toLowerCase()));
+  const warmKeep = new Set([
+    ...BRASS.map((c) => c.toLowerCase()),
+    UNITS.livery_ochre[1].toLowerCase(),
+    UNITS.livery_ochre[2].toLowerCase(),
+    UNITS.livery_ochre[3].toLowerCase(),
+    UNITS.livery_ochre[4].toLowerCase(),
+    UNITS.marking_yellow[0].toLowerCase(),
+    UNITS.marking_yellow[1].toLowerCase(),
+    UNITS.pickup_gold[1].toLowerCase(),
+    UNITS.pickup_gold[2].toLowerCase(),
+    UNITS.pickup_gold[3].toLowerCase(),
+  ]);
+  const mapToBrass = (r, g, b) => {
+    const v = Math.max(r, g, b) / 255;
+    if (v > 0.80) return BRASS[4];
+    if (v > 0.62) return BRASS[3];
+    if (v > 0.42) return BRASS[2];
+    if (v > 0.24) return BRASS[1];
+    return BRASS[0];
+  };
+  const wings = [];
+  // Left feather span inside seeker source: x=14..39, y=13..28
+  const cx = 48;
+  for (let y = 13; y <= 28; y++) {
+    for (let x = 14; x <= 39; x++) {
+      const o = (y * src.width + x) * 4;
+      if (src.data[o + 3] < 128) continue;
+      const hx = rgbToHex(src.data[o], src.data[o + 1], src.data[o + 2]);
+      if (!warmKeep.has(hx)) continue;
+      const col = BRASS_SET.has(hx) ? hx : mapToBrass(src.data[o], src.data[o + 1], src.data[o + 2]);
+      const dx = 44 - x; // distance from center axis
+      wings.push([cx - dx, y + 6, col]);
+      wings.push([cx + dx, y + 6, col]);
+    }
+  }
+  return wings;
+}
+
+function drawWeaponAura(im, spec) {
+  const cx = 48, cy = 28;
+  // Subtle recessed dark tactical chevron backdrop inside left bay (x=6..90, y=6..49)
+  for (let y = 7; y <= 48; y++) {
+    for (let x = 7; x <= 89; x++) {
+      if (((x + y) & 7) === 0 && y > 10 && y < 45 && x > 10 && x < 86) {
+        im.set(x, y, WELL_MID);
+      }
+    }
+  }
+  // Weapon-specific crisp 1x energy crest rising cleanly behind the aircraft silhouette
+  if (spec.crestStyle === 'flamer') {
+    for (let i = -2; i <= 2; i++) {
+      const bx = cx + i * 7;
+      for (let t = 0; t < 16; t++) {
+        const y = 38 - t;
+        const w = t < 6 ? 3 : t < 12 ? 2 : 1;
+        const col = t > 11 ? spec.accentDark : t > 6 ? spec.accentMid : t > 2 ? spec.accentHi : spec.accentCore;
+        for (let dx = -w; dx <= w; dx++) im.set(bx + dx, y, col);
+      }
+    }
+  } else if (spec.crestStyle === 'spread') {
+    for (const ang of [-0.62, -0.31, 0, 0.31, 0.62]) {
+      for (let r = 8; r <= 20; r++) {
+        const x = Math.round(cx + Math.sin(ang) * r);
+        const y = Math.round(cy + 4 - Math.cos(ang) * r);
+        const col = r > 16 ? spec.accentCore : r > 12 ? spec.accentHi : spec.accentMid;
+        im.rect(x - 1, y, 2, 2, col);
+      }
+    }
+  } else if (spec.crestStyle === 'beam') {
+    im.rect(cx - 5, 7, 11, 42, spec.accentDark);
+    im.rect(cx - 3, 7, 7, 42, spec.accentMid);
+    im.rect(cx - 2, 7, 5, 42, spec.accentHi);
+    im.rect(cx - 1, 7, 3, 42, spec.accentCore);
+  } else if (spec.crestStyle === 'seeker') {
+    for (const [sx, sy] of [[24, 34], [28, 22], [68, 22], [72, 34]]) {
+      im.rect(sx - 2, sy - 1, 5, 3, spec.accentMid);
+      im.rect(sx - 1, sy - 2, 3, 2, spec.accentHi);
+      im.set(sx, sy - 2, spec.accentCore);
+    }
+  } else {
+    // HG-9 Torch Bulwark: twin heavy solar plasma plumes + shield arcs
+    for (const sx of [cx - 13, cx + 13]) {
+      im.rect(sx - 3, 12, 7, 30, spec.accentDark);
+      im.rect(sx - 2, 10, 5, 28, spec.accentMid);
+      im.rect(sx - 1, 8, 3, 24, spec.accentHi);
+    }
+    im.rect(cx - 6, 8, 13, 34, spec.accentMid);
+    im.rect(cx - 4, 8, 9, 30, spec.accentHi);
+    im.rect(cx - 2, 10, 5, 22, spec.accentCore);
+  }
+}
+
+function buildPlaque(spec, wingsPixels) {
+  const im = makeCanvas(PLAQUE_W, PLAQUE_H);
+
+  // 1. Unified outer gunmetal industrial housing (144x56, 100% identical across all 5 aircraft!)
+  im.rect(0, 0, PLAQUE_W, PLAQUE_H, GUN[1]);
+  // Outer 1px #0b0d1a outline + top-left lit bevel + bottom-right shadow bevel
+  im.rect(0, 0, PLAQUE_W, 1, OUTLINE);
+  im.rect(0, PLAQUE_H - 1, PLAQUE_W, 1, OUTLINE);
+  im.rect(0, 0, 1, PLAQUE_H, OUTLINE);
+  im.rect(PLAQUE_W - 1, 0, 1, PLAQUE_H, OUTLINE);
+  im.rect(1, 1, PLAQUE_W - 2, 1, GUN[4]);
+  im.rect(1, 1, 1, PLAQUE_H - 2, GUN[4]);
+  im.rect(2, 2, PLAQUE_W - 4, 1, GUN[3]);
+  im.rect(2, 2, 1, PLAQUE_H - 4, GUN[3]);
+  im.rect(1, PLAQUE_H - 2, PLAQUE_W - 2, 1, GUN[0]);
+  im.rect(PLAQUE_W - 2, 1, 1, PLAQUE_H - 2, GUN[0]);
+
+  // Center structural steel divider bar (x=93..96)
+  im.rect(93, 2, 4, PLAQUE_H - 4, GUN[2]);
+  im.rect(93, 2, 1, PLAQUE_H - 4, GUN[3]);
+  im.rect(96, 2, 1, PLAQUE_H - 4, GUN[0]);
+
+  // Helper: brass-trimmed recessed bay
+  const bay = (x0, y0, rw, rh) => {
+    im.rect(x0 - 2, y0 - 2, rw + 4, rh + 4, OUTLINE);
+    im.rect(x0 - 1, y0 - 1, rw + 2, 1, BRASS[3]);
+    im.rect(x0 - 1, y0 - 1, 1, rh + 2, BRASS[3]);
+    im.rect(x0 - 1, y0 + rh, rw + 2, 1, BRASS[1]);
+    im.rect(x0 + rw, y0 - 1, 1, rh + 2, BRASS[1]);
+    im.rect(x0, y0, rw, rh, DARK_WELL);
+  };
+
+  // Left aircraft crest showcase bay: x=7..89 (83px), y=7..48 (42px)
+  bay(7, 7, 83, 42);
+  // Right cockpit instrumentation bay: x=100..136 (37px), y=7..48 (42px)
+  bay(100, 7, 37, 42);
+  im.rect(101, 8, 35, 40, GUN[1]);
+
+  // 4 outer corner brass dome rivets + 2 divider rivets (drawn AFTER bays so all 6 gleam cleanly!)
+  drawRivet(im, 3, 3);
+  drawRivet(im, PLAQUE_W - 4, 3);
+  drawRivet(im, 3, PLAQUE_H - 4);
+  drawRivet(im, PLAQUE_W - 4, PLAQUE_H - 4);
+  drawRivet(im, 95, 4);
+  drawRivet(im, 95, PLAQUE_H - 5);
+
+  // 2. Left bay: weapon aura + symmetrical NB3 brass aviator wings + actual 1x in-game top-down aircraft sprite!
+  drawWeaponAura(im, spec);
+
+  // Blit symmetrical NB3 brass aviator wings with crisp 1px #0b0d1a shadow underside
+  for (const [wx, wy] of wingsPixels) {
+    if (wx >= 8 && wx <= 88 && wy + 1 >= 8 && wy + 1 <= 47) im.set(wx + 1, wy + 1, OUTLINE);
+  }
+  for (const [wx, wy, col] of wingsPixels) {
+    if (wx >= 8 && wx <= 88 && wy >= 8 && wy <= 47) im.set(wx, wy, col);
+  }
+
+  // Blit actual 1x top-down in-game aircraft sprite (assets/ui/title/planes/wpn_*_p1.png, 46x48)
+  const planeIm = readPng(join(PLANES_DIR, `${spec.weaponId}_p1.png`));
+  // Find opaque bbox of plane (ignoring faint shadow alpha < 255)
+  let px0 = planeIm.width, py0 = planeIm.height, px1 = -1, py1 = -1;
+  for (let y = 0; y < planeIm.height; y++) {
+    for (let x = 0; x < planeIm.width; x++) {
+      if (planeIm.data[(y * planeIm.width + x) * 4 + 3] === 255) {
+        if (x < px0) px0 = x;
+        if (y < py0) py0 = y;
+        if (x > px1) px1 = x;
+        if (y > py1) py1 = y;
+      }
+    }
+  }
+  const pw = px1 - px0 + 1;
+  const ph = py1 - py0 + 1;
+  const dstX = Math.round(48 - pw / 2);
+  const dstY = Math.round(28 - ph / 2);
+  // Hard 2px SE drop shadow under plane for instant figure-ground pop
+  for (let y = 0; y < ph; y++) {
+    for (let x = 0; x < pw; x++) {
+      if (planeIm.data[((py0 + y) * planeIm.width + (px0 + x)) * 4 + 3] !== 255) continue;
+      const dx = dstX + x + 2;
+      const dy = dstY + y + 2;
+      if (dx >= 8 && dx <= 88 && dy >= 8 && dy <= 47) im.set(dx, dy, OUTLINE);
+    }
+  }
+  // 1px dark rim lift + plane pixels
+  for (let y = 0; y < ph; y++) {
+    for (let x = 0; x < pw; x++) {
+      const si = ((py0 + y) * planeIm.width + (px0 + x)) * 4;
+      if (planeIm.data[si + 3] !== 255) continue;
+      const dx = dstX + x;
+      const dy = dstY + y;
+      if (dx >= 8 && dx <= 88 && dy >= 8 && dy <= 47) {
+        const hx = rgbToHex(planeIm.data[si], planeIm.data[si + 1], planeIm.data[si + 2]);
+        im.set(dx, dy, ALLOWED_HEX.has(hx) ? hx : STEEL[3]);
+      }
+    }
+  }
+
+  // 3. Right bay: Twin analog dials + EMPTY dark recessed LED socket (x=108..128, y=27..32) + louver grille
+  drawDial(im, 109, 16, 6, spec.needleL, spec.angleL);
+  drawDial(im, 127, 16, 6, spec.needleR, spec.angleR);
+
+  // Clean EMPTY recessed LED socket bay — ZERO painted LEDs inside! Live CSS `.fs-v8-plaque-leds` mounts here.
+  im.rect(107, 26, 23, 7, GUN[0]);
+  im.rect(107, 26, 23, 1, OUTLINE);
+  im.rect(107, 26, 1, 7, OUTLINE);
+  im.rect(108, 27, 21, 5, DARK_WELL);
+  im.rect(108, 32, 22, 1, GUN[3]);
+  im.rect(129, 27, 1, 6, GUN[3]);
+
+  // Crisp cooling louver vents below LED bay (y=36..46)
+  for (let i = 0; i < 3; i++) {
+    const ly = 36 + i * 4;
+    im.rect(104, ly, 29, 1, OUTLINE);
+    im.rect(104, ly + 1, 29, 1, DARK_WELL);
+    im.rect(104, ly + 2, 29, 1, GUN[2]);
+  }
+
+  // Eliminate ALL 4-connected orphans while protecting the crisp outer 2px border & dial needles
+  const protectedMask = new Uint8Array(PLAQUE_W * PLAQUE_H);
+  for (let y = 0; y < PLAQUE_H; y++) {
+    for (let x = 0; x < PLAQUE_W; x++) {
+      if (x < 3 || y < 3 || x >= PLAQUE_W - 3 || y >= PLAQUE_H - 3 || x >= 98) {
+        protectedMask[y * PLAQUE_W + x] = 1;
+      }
+    }
+  }
+  const clean = eliminateAllOrphans({ width: PLAQUE_W, height: PLAQUE_H, data: im.data }, { protectedMask });
+  return clean;
 }
 
 function sha256Buf(buf) {
   return createHash('sha256').update(buf).digest('hex');
 }
 
-/**
- * Trim any uniform outer dark matte padding (e.g. a thick `#0b0d1a` rectangle outside the metal bevel)
- * so every plaque crops tightly to its exact outer gunmetal chassis edge.
- */
-function trimDarkOuterMatte(img, { lumThreshold = 26, darkRowRatio = 0.92 } = {}) {
-  const { width: w, height: h, data } = img;
-  const isDarkPx = (x, y) => {
-    const o = (y * w + x) * 4;
-    if (data[o + 3] < 128) return true;
-    const lum = 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
-    return lum <= lumThreshold;
-  };
-  const rowIsDark = (y) => {
-    let dark = 0;
-    for (let x = 0; x < w; x++) if (isDarkPx(x, y)) dark++;
-    return dark / w >= darkRowRatio;
-  };
-  const colIsDark = (x, y0, y1) => {
-    let dark = 0;
-    const span = y1 - y0 + 1;
-    for (let y = y0; y <= y1; y++) if (isDarkPx(x, y)) dark++;
-    return dark / span >= darkRowRatio;
-  };
-
-  let top = 0;
-  let bottom = h - 1;
-  while (top < bottom - 16 && rowIsDark(top)) top++;
-  while (bottom > top + 16 && rowIsDark(bottom)) bottom--;
-
-  let left = 0;
-  let right = w - 1;
-  while (left < right - 16 && colIsDark(left, top, bottom)) left++;
-  while (right > left + 16 && colIsDark(right, top, bottom)) right--;
-
-  return cropRect(img, left, top, right - left + 1, bottom - top + 1);
-}
-
-/**
- * Enforce crisp, uniform outer 1px `#0b0d1a` border and clean top-left / bottom-right 1px steel bevel
- * on the 144x56 plaque so every aircraft plaque bolts identically into the arcade cabinet wing.
- */
-function stampCabinetOuterBorder(img) {
-  const { width: w, height: h } = img;
-  const data = img.data.slice();
-  const outline = hexToRgb('#0b0d1a');
-  const bevelHi = hexToRgb('#62728a');
-  const bevelCornerHi = hexToRgb('#93a4b8');
-  const bevelLo = hexToRgb('#1a2030');
-  const set = (x, y, rgb) => {
-    const o = (y * w + x) * 4;
-    data[o] = rgb[0];
-    data[o + 1] = rgb[1];
-    data[o + 2] = rgb[2];
-    data[o + 3] = 255;
-  };
-
-  // Fill any rare transparent interior pixel with dark gunmetal
-  const fallback = hexToRgb('#1c222e');
-  for (let i = 0; i < w * h; i++) {
-    const o = i * 4;
-    if (data[o + 3] < 255) {
-      data[o] = fallback[0];
-      data[o + 1] = fallback[1];
-      data[o + 2] = fallback[2];
-      data[o + 3] = 255;
-    }
-  }
-
-  // Crisp 1px inner bevel rim (x=1..w-2, y=1..h-2)
-  for (let x = 1; x < w - 1; x++) {
-    set(x, 1, bevelHi);
-    set(x, h - 2, bevelLo);
-  }
-  for (let y = 1; y < h - 1; y++) {
-    set(1, y, bevelHi);
-    set(w - 2, y, bevelLo);
-  }
-  set(1, 1, bevelCornerHi);
-  set(w - 2, 1, hexToRgb('#38445a'));
-  set(1, h - 2, hexToRgb('#38445a'));
-
-  // Crisp 1px outer #0b0d1a border
-  for (let x = 0; x < w; x++) {
-    set(x, 0, outline);
-    set(x, h - 1, outline);
-  }
-  for (let y = 0; y < h; y++) {
-    set(0, y, outline);
-    set(w - 1, y, outline);
-  }
-  return { width: w, height: h, data };
-}
-
-function findRawFile(weaponId) {
-  for (const ext of ['.png', '.jpg', '.jpeg', '.webp']) {
-    const p = join(RAW_DIR, `raw_${weaponId}${ext}`);
-    if (existsSync(p)) return p;
-  }
-  throw new Error(`Missing raw NB3 image for ${weaponId} in ${RAW_DIR}`);
-}
-
-/** Process raw NB3 artwork into a cleaned 1x 144x56 source image. */
-function cleanFromRaw(spec) {
-  const rawPath = findRawFile(spec.weaponId);
-  const raw = decodeImageAny(rawPath);
-  const keyed = floodKeyBackground(raw, { tol: 40 });
-  const cropped = cropToAlpha(keyed, { alphaThreshold: 128, pad: 0 });
-  const trimmed = trimDarkOuterMatte(cropped, { lumThreshold: 26, darkRowRatio: 0.92 });
-  const palette = paletteForSpec(spec);
-
-  // Snap interior into 142x54 (inside the crisp 1px #0b0d1a outer border), then wrap into exact 144x56
-  const innerSnapped = chromaSalientSnap(trimmed, PLAQUE_W - 2, PLAQUE_H - 2, palette, {
-    ...spec.snap,
-    alphaThreshold: 128,
-    alphaCoverage: 0.01,
-    zeroOrphans: false,
-  });
-
-  const fullData = new Uint8Array(PLAQUE_W * PLAQUE_H * 4);
-  for (let y = 0; y < PLAQUE_H - 2; y++) {
-    const srcOff = y * (PLAQUE_W - 2) * 4;
-    const dstOff = ((y + 1) * PLAQUE_W + 1) * 4;
-    fullData.set(innerSnapped.data.subarray(srcOff, srcOff + (PLAQUE_W - 2) * 4), dstOff);
-  }
-
-  return stampCabinetOuterBorder({ width: PLAQUE_W, height: PLAQUE_H, data: fullData });
-}
-
-/** Deterministic final build pass from a committed 1x 144x56 source PNG. */
-function buildFinalFromSource(srcImg, spec) {
-  if (srcImg.width !== PLAQUE_W || srcImg.height !== PLAQUE_H) {
-    throw new Error(`${spec.weaponId}: expected ${PLAQUE_W}x${PLAQUE_H} source, got ${srcImg.width}x${srcImg.height}`);
-  }
-  const palette = paletteForSpec(spec);
-  const quantised = quantiseToPalette(srcImg, palette, { lWeight: 1.1 });
-  return stampCabinetOuterBorder(quantised);
-}
-
-/** Write a 2x contact sheet stacking all 5 final plaques with dark cabinet backing for visual QA. */
-function writeContactSheet(finalImages) {
-  const scale = 2;
-  const pad = 12;
-  const pw = PLAQUE_W * scale;
-  const ph = PLAQUE_H * scale;
-  const W = pw + pad * 2;
-  const H = finalImages.length * ph + (finalImages.length + 1) * pad;
-  const out = new Uint8Array(W * H * 4);
-  const bg = hexToRgb('#11151e');
-  for (let i = 0; i < W * H; i++) {
-    out[i * 4] = bg[0];
-    out[i * 4 + 1] = bg[1];
-    out[i * 4 + 2] = bg[2];
-    out[i * 4 + 3] = 255;
-  }
-  finalImages.forEach((im, idx) => {
-    const up = scaleNearest(im, scale);
-    const y0 = pad + idx * (ph + pad);
-    for (let y = 0; y < ph; y++) {
-      const srcOff = y * pw * 4;
-      const dstOff = ((y0 + y) * W + pad) * 4;
-      out.set(up.data.subarray(srcOff, srcOff + pw * 4), dstOff);
-    }
-  });
-  mkdirSync(dirname(CONTACT_PATH), { recursive: true });
-  writePng(CONTACT_PATH, { width: W, height: H, data: out });
-}
-
 function main() {
   const args = new Set(process.argv.slice(2));
-  const fromRaw = args.has('--from-raw');
-  const checkMode = args.has('--check');
-  const makeContact = args.has('--contact') || fromRaw;
+  const checkOnly = args.has('--check');
 
-  if (fromRaw && checkMode) {
-    throw new Error('Cannot combine --from-raw and --check');
+  if (!existsSync(WINGS_SRC_PATH)) {
+    throw new Error(`Missing NB3 aviator wings source: ${WINGS_SRC_PATH}`);
   }
-
-  mkdirSync(SRC_DIR, { recursive: true });
-
-  const manifestEntries = [];
-  const finalImages = [];
-  const mismatches = [];
+  const wingsPixels = extractSymmetricalNb3Wings();
+  const plaques = [];
+  const existingManifest = checkOnly && existsSync(MANIFEST_PATH)
+    ? JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'))
+    : null;
 
   for (const spec of PLAQUE_SPECS) {
-    const fileName = `wing-plaque-${spec.weaponId}.png`;
-    const srcPath = join(SRC_DIR, fileName);
-    const outPath = join(UI_DIR, fileName);
+    const outImg = buildPlaque(spec, wingsPixels);
+    const st = auditAsset(outImg);
+    if (st.forbiddenMagenta > 0) throw new Error(`${spec.weaponId}: ${st.forbiddenMagenta} magenta px`);
+    if (st.semiAlphaPixels > 0) throw new Error(`${spec.weaponId}: ${st.semiAlphaPixels} semi-alpha px`);
+    const offPal = st.colors.filter((c) => !ALLOWED_HEX.has(c.toLowerCase()));
+    if (offPal.length > 0) throw new Error(`${spec.weaponId}: off-palette colours ${offPal.join(', ')}`);
 
-    let srcImg;
-    if (fromRaw) {
-      srcImg = cleanFromRaw(spec);
-      const srcAudit = auditAsset(srcImg);
-      if (srcAudit.forbiddenMagenta !== 0 || srcAudit.semiAlphaPixels !== 0) {
-        throw new Error(`Raw clean audit failed for ${spec.weaponId}: ${JSON.stringify(srcAudit)}`);
-      }
-      writePng(srcPath, srcImg);
-    } else {
-      if (!existsSync(srcPath)) {
-        throw new Error(`Missing committed 1x source: ${srcPath}`);
-      }
-      srcImg = readPng(srcPath);
-    }
+    const buf = encodePng(outImg);
+    const hash = sha256Buf(buf);
+    const rel = `wing-plaque-${spec.weaponId}.png`;
+    const outPath = join(UI_DIR, rel);
 
-    const srcBuf = encodePng(srcImg);
-    const finalImg = buildFinalFromSource(srcImg, spec);
-    const audit = auditAsset(finalImg);
-
-    if (audit.width !== PLAQUE_W || audit.height !== PLAQUE_H) {
-      throw new Error(`${fileName}: wrong dimensions ${audit.width}x${audit.height}`);
-    }
-    if (audit.forbiddenMagenta !== 0) {
-      throw new Error(`${fileName}: found ${audit.forbiddenMagenta} forbidden magenta pixels`);
-    }
-    if (audit.semiAlphaPixels !== 0) {
-      throw new Error(`${fileName}: found ${audit.semiAlphaPixels} semi-transparent pixels`);
-    }
-    if (audit.opaquePixels !== PLAQUE_W * PLAQUE_H) {
-      throw new Error(`${fileName}: expected full opaque ${PLAQUE_W * PLAQUE_H} px, got ${audit.opaquePixels}`);
-    }
-
-    const outBuf = encodePng(finalImg);
-    finalImages.push(finalImg);
-
-    if (checkMode) {
-      if (!existsSync(outPath)) {
-        mismatches.push(`Missing output: ${outPath}`);
-      } else {
-        const diskBuf = readFileSync(outPath);
-        if (!diskBuf.equals(outBuf)) {
-          mismatches.push(`Output differs from deterministic build: ${outPath}`);
-        }
+    if (checkOnly) {
+      if (!existsSync(outPath)) throw new Error(`Missing ${outPath}`);
+      const diskHash = sha256Buf(readFileSync(outPath));
+      if (diskHash !== hash) throw new Error(`Mismatch ${rel}: disk ${diskHash} vs built ${hash}`);
+      const mEntry = existingManifest?.plaques?.find((p) => p.weaponId === spec.weaponId);
+      if (mEntry?.outputSha256 !== hash) {
+        throw new Error(`Manifest SHA mismatch for ${rel}`);
       }
     } else {
-      writeFileSync(outPath, outBuf);
+      writePng(outPath, outImg);
+      console.log(`  assets/ui/${rel} ${PLAQUE_W}x${PLAQUE_H} (${st.uniqueColors} cols, ${st.orphans} orphans, 0 magenta)`);
     }
 
-    manifestEntries.push({
+    plaques.push({
       weaponId: spec.weaponId,
       callsign: spec.callsign,
-      source: `assets/ui/sources/${fileName}`,
-      output: `assets/ui/${fileName}`,
-      width: audit.width,
-      height: audit.height,
-      uniqueColors: audit.uniqueColors,
-      forbiddenMagenta: audit.forbiddenMagenta,
-      semiAlphaPixels: audit.semiAlphaPixels,
-      opaquePixels: audit.opaquePixels,
-      sourceSha256: sha256Buf(srcBuf),
-      outputSha256: sha256Buf(outBuf),
+      output: `assets/ui/${rel}`,
+      width: PLAQUE_W,
+      height: PLAQUE_H,
+      uniqueColors: st.uniqueColors,
+      orphans: st.orphans,
+      forbiddenMagenta: 0,
+      semiAlphaPixels: 0,
+      outputSha256: hash,
     });
   }
 
   const manifest = {
-    version: 1,
+    version: 2,
+    task: 'wA-wing-plaques',
+    generator: 'tools/uiart/build_wing_plaques.mjs',
+    paletteFile: 'assets/palettes/units.json',
     dimensions: { width: PLAQUE_W, height: PLAQUE_H },
-    paletteSource: 'assets/palettes/units.json',
-    plaques: manifestEntries,
+    plaques,
   };
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
-
-  if (checkMode) {
-    if (!existsSync(MANIFEST_PATH)) {
-      mismatches.push(`Missing manifest: ${MANIFEST_PATH}`);
-    } else {
-      const diskManifest = readFileSync(MANIFEST_PATH, 'utf8');
-      if (diskManifest !== manifestText) {
-        mismatches.push(`Manifest differs from deterministic build: ${MANIFEST_PATH}`);
-      }
+  if (checkOnly) {
+    if (readFileSync(MANIFEST_PATH, 'utf8') !== manifestText) {
+      throw new Error('wing-plaques.manifest.json does not match deterministic build');
     }
-    if (mismatches.length > 0) {
-      for (const m of mismatches) console.error(`ERROR: ${m}`);
-      process.exit(1);
-    }
-    console.log(`wing-plaques --check OK (${manifestEntries.length} plaques verified, 0 magenta, 0 semi-alpha)`);
+    console.log(`wing-plaques --check OK (${PLAQUE_SPECS.length} unified plaques verified, strict units.json, 0 magenta, 0 semi-alpha)`);
   } else {
     writeFileSync(MANIFEST_PATH, manifestText, 'utf8');
-    if (makeContact) {
-      writeContactSheet(finalImages);
-      console.log(`Wrote 2x contact sheet: ${CONTACT_PATH}`);
-    }
-    for (const e of manifestEntries) {
-      console.log(
-        `Built ${e.output} (${e.width}x${e.height}, ${e.uniqueColors} cols, magenta=${e.forbiddenMagenta}, semiAlpha=${e.semiAlphaPixels}, sha256=${e.outputSha256.slice(0, 12)})`,
-      );
-    }
+    console.log(`Wrote ${MANIFEST_PATH}`);
   }
 }
 

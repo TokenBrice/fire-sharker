@@ -199,11 +199,11 @@ function nearestPaletteIndex(r, g, b, paletteEntries, lWeight, chromaWeight) {
 }
 
 /**
- * Eliminate ALL single-pixel orphans (8-connected pixels with 0 same-colour neighbours)
- * by reassigning each orphan to the most frequent neighbouring opaque colour.
+ * Eliminate ALL single-pixel orphans using 4-connected (orthogonal N/S/E/W) neighbourhood check
+ * (matching `clean.mjs:countOrphanPixels` AND automatically satisfying 8-connected art-bible checks).
  * Runs iteratively until 0 orphans remain (bounded by `maxPasses`).
  */
-export function eliminateAllOrphans(img, { maxPasses = 8 } = {}) {
+export function eliminateAllOrphans(img, { maxPasses = 12, protectedMask = null } = {}) {
   const { width: w, height: h } = img;
   const data = img.data.slice();
   const keyAt = (buf, x, y) => {
@@ -211,27 +211,26 @@ export function eliminateAllOrphans(img, { maxPasses = 8 } = {}) {
     if (buf[o + 3] < 128) return -1;
     return (buf[o] << 16) | (buf[o + 1] << 8) | buf[o + 2];
   };
+  const ORTHO = [[-1, 0], [1, 0], [0, -1], [0, 1]];
   for (let pass = 0; pass < maxPasses; pass++) {
     const snap = data.slice();
     let changed = 0;
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        if (protectedMask && protectedMask[idx]) continue;
         const c = keyAt(snap, x, y);
         if (c < 0) continue;
         let same = 0;
         const counts = new Map();
-        for (let dy = -1; dy <= 1; dy++) {
+        for (const [dx, dy] of ORTHO) {
+          const nx = x + dx;
           const ny = y + dy;
-          if (ny < 0 || ny >= h) continue;
-          for (let dx = -1; dx <= 1; dx++) {
-            if (dx === 0 && dy === 0) continue;
-            const nx = x + dx;
-            if (nx < 0 || nx >= w) continue;
-            const nc = keyAt(snap, nx, ny);
-            if (nc < 0) continue;
-            if (nc === c) same++;
-            counts.set(nc, (counts.get(nc) || 0) + 1);
-          }
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const nc = keyAt(snap, nx, ny);
+          if (nc < 0) continue;
+          if (nc === c) same++;
+          counts.set(nc, (counts.get(nc) || 0) + 1);
         }
         if (same === 0 && counts.size > 0) {
           let bestCol = c;
@@ -242,7 +241,7 @@ export function eliminateAllOrphans(img, { maxPasses = 8 } = {}) {
               bestCol = k;
             }
           }
-          const o = (y * w + x) * 4;
+          const o = idx * 4;
           data[o] = (bestCol >> 16) & 255;
           data[o + 1] = (bestCol >> 8) & 255;
           data[o + 2] = bestCol & 255;
@@ -502,7 +501,6 @@ export function fuseTrackLBossHull(
     maxColors = 24,
     lWeight = 1.12,
     chromaWeight = 1.4,
-    keepHoles = true,
   } = {},
 ) {
   const { width: w, height: h, data: tdata } = trackLHull;
@@ -525,7 +523,7 @@ export function fuseTrackLBossHull(
   }
   const rawIoU = union ? inter / union : 0;
 
-  // Precompute distance from transparent pixels on Track L (for boundary preservation)
+  // Precompute outer boundary strip on Track L (for crisp outline & top-left sunlit rim preservation)
   const isTrackBoundary = new Uint8Array(w * h);
   if (preserveBoundaryPx > 0) {
     for (let y = 0; y < h; y++) {
@@ -547,49 +545,54 @@ export function fuseTrackLBossHull(
     }
   }
 
-  // Also snap an un-keyed version so Track L interior pixels near edges never turn empty if keying bit slightly
-  const snappedFull = chromaSalientSnap(nb3Painted, w, h, paletteEntries, {
-    lWeight,
-    chromaWeight,
-    alphaCoverage: 0.01,
-    zeroOrphans: false,
-  });
-
+  // Always lock strictly to Track L silhouette alpha; whenever NB3 is transparent/keyed-out inside
+  // the silhouette (gap), fall back cleanly to Track L's pixel (never painting background or #000000!).
   const fused = new Uint8Array(w * h * 4);
   for (let i = 0; i < w * h; i++) {
     const o = i * 4;
-    if (tdata[o + 3] < 128) {
-      if (keepHoles) continue;
-      continue;
-    }
-    if (isTrackBoundary[i]) {
-      // Preserve Track L's exact outer selective outline & sunlit top-left rim
+    if (tdata[o + 3] < 128) continue;
+    if (isTrackBoundary[i] || snapped.data[o + 3] < 128) {
       fused[o] = tdata[o];
       fused[o + 1] = tdata[o + 1];
       fused[o + 2] = tdata[o + 2];
       fused[o + 3] = 255;
-    } else if (snapped.data[o + 3] >= 128) {
+    } else {
       fused[o] = snapped.data[o];
       fused[o + 1] = snapped.data[o + 1];
       fused[o + 2] = snapped.data[o + 2];
       fused[o + 3] = 255;
-    } else {
-      // Fallback to Track L pixel if NB3 bg key slightly eroded inside Track L silhouette
-      const [fr, fg, fb] = [snappedFull.data[o], snappedFull.data[o + 1], snappedFull.data[o + 2]];
-      const bgCheck = bgSeedRgb
-        ? Math.max(Math.abs(fr - bgSeedRgb[0]), Math.abs(fg - bgSeedRgb[1]), Math.abs(fb - bgSeedRgb[2])) <= bgTol
-        : false;
-      if (bgCheck) {
-        fused[o] = tdata[o]; fused[o + 1] = tdata[o + 1]; fused[o + 2] = tdata[o + 2]; fused[o + 3] = 255;
-      } else {
-        fused[o] = fr; fused[o + 1] = fg; fused[o + 2] = fb; fused[o + 3] = 255;
-      }
     }
   }
 
   let img = { width: w, height: h, data: fused };
+  // Protect preserved Track L boundary pixels while reducing colors & eliminating interior orphans;
+  // then run a final full pass only if any stray orphan remains so countOrphanPixels === 0 is guaranteed.
   img = reduceToMaxColors(img, paletteEntries, maxColors);
-  img = eliminateAllOrphans(img);
+  if (preserveBoundaryPx > 0) {
+    // Re-assert Track L boundary colours that belong to the reduced palette, then eliminate orphans
+    const keptSet = new Set();
+    for (let i = 0; i < w * h; i++) {
+      const o = i * 4;
+      if (img.data[o + 3] >= 128) keptSet.add(rgbToHex(img.data[o], img.data[o + 1], img.data[o + 2]));
+    }
+    for (let i = 0; i < w * h; i++) {
+      if (!isTrackBoundary[i]) continue;
+      const o = i * 4;
+      const hx = rgbToHex(tdata[o], tdata[o + 1], tdata[o + 2]);
+      if (keptSet.has(hx)) {
+        img.data[o] = tdata[o];
+        img.data[o + 1] = tdata[o + 1];
+        img.data[o + 2] = tdata[o + 2];
+        img.data[o + 3] = 255;
+      }
+    }
+    img = eliminateAllOrphans(img, { protectedMask: isTrackBoundary });
+    if (countOrphanPixels(img) > 0) {
+      img = eliminateAllOrphans(img);
+    }
+  } else {
+    img = eliminateAllOrphans(img);
+  }
 
   const audit = auditAsset(img);
   return { img, rawIoU: Number(rawIoU.toFixed(4)), ...audit };
@@ -598,8 +601,6 @@ export function fuseTrackLBossHull(
 /**
  * Extract a clean transparent battle-damage scar overlay (`dmg_1/2/3`) by diffing a surgical NB3
  * damaged hull edit against the clean hull inside Track L's opaque alpha mask.
- * Keeps only pixels whose RGB change exceeds `diffThreshold` AND have enough changed neighbours
- * (suppresses subtle re-compression jitter on intact panels while preserving craters, scorch & embers).
  */
 export function extractDiffScarOverlay(
   cleanHull,
@@ -610,12 +611,17 @@ export function extractDiffScarOverlay(
     diffThreshold = 42,
     minClusterNeighbors = 2,
     maxColors = 18,
-    lWeight = 1.1,
-    chromaWeight = 1.5,
+    lWeight = 1.12,
+    chromaWeight = 1.4,
     zeroOrphans = true,
   } = {},
 ) {
   const { width: w, height: h } = cleanHull;
+  if (trackLMask.width !== w || trackLMask.height !== h) {
+    throw new Error(
+      `extractDiffScarOverlay: cleanHull (${w}x${h}) and trackLMask (${trackLMask.width}x${trackLMask.height}) size mismatch`,
+    );
+  }
   const dmgSnapped = chromaSalientSnap(damagedNb3, w, h, paletteEntries, {
     lWeight,
     chromaWeight,
@@ -807,7 +813,7 @@ function loadGeminiApiKey() {
   const envPath = resolve(REPO_ROOT, '.env.local');
   if (!existsSync(envPath)) return null;
   for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^\s*GEMINI_API_KEY\s*[:=]\s*["'`]?([^"'`\s]+)["'`]?/);
+    const m = line.match(/^\s*(?:export\s+)?GEMINI_API_KEY\s*[:=]\s*["'`]?([^"'`\s]+)["'`]?/);
     if (m) return m[1];
   }
   return null;
@@ -825,6 +831,7 @@ export async function callNanoBanana3Api({
   imageSize = '1K',
   referenceImages = [],
   includeVisualMaps = [],
+  timeoutMs = 60000,
 } = {}) {
   const apiKey = loadGeminiApiKey();
   if (!apiKey) {
@@ -832,10 +839,14 @@ export async function callNanoBanana3Api({
   }
   const parts = [];
   for (const ref of referenceImages) {
-    const buf = typeof ref === 'string' ? readFileSync(ref) : ref.buffer;
-    const mimeType = typeof ref === 'string'
-      ? (ref.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg')
-      : (ref.mimeType || 'image/png');
+    const buf = typeof ref === 'string' ? readFileSync(ref) : Buffer.from(ref.buffer);
+    let mimeType = 'image/png';
+    if (typeof ref === 'string') {
+      const low = ref.toLowerCase();
+      mimeType = low.endsWith('.png') ? 'image/png' : low.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+    } else if (ref.mimeType) {
+      mimeType = ref.mimeType;
+    }
     parts.push({ inline_data: { mime_type: mimeType, data: buf.toString('base64') } });
   }
   parts.push({ text: prompt });
@@ -852,6 +863,7 @@ export async function callNanoBanana3Api({
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const res = await fetch(endpoint, {
     method: 'POST',
+    signal: AbortSignal.timeout(timeoutMs),
     headers: {
       'Content-Type': 'application/json',
       'x-goog-api-key': apiKey,
