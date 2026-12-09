@@ -401,18 +401,23 @@ describe('v0.7 Sector 1 timing gate', () => {
       // v0.6 Precision Dodge + Flattened Spread design:
       //  - Flattened unfocussed Spread rewards Toaplan point-blanking (tested in `baseline` <= +-20% parity), so bottom-camping
       //    at y >= 280 px still clears Colossus cleanly with 0 timeouts (<= 3_600t / 60s) without out-sniping Emerald Beam!
-      //  - v0.9 b1 re-scope (was: Beam vs Flamer boss parity <= 35%, "twin static cores"). The v0.9 e2 wide-flame Fire
-      //    Shark moves ~45% of its damage into 170–190 px sweeping flanks that cannot reach Colossus from y >= 280 px, so it
-      //    is no longer a straight-ahead long-range weapon (measured Flamer 2_771 / 2_782 / 2_891 t vs Beam 1_936 / 1_427 /
-      //    1_425 t = 35–68% apart). It is now gated like Spread: it still clears inside 3_300 t (55 s) and never
-      //    out-snipes Beam from the bottom line.
+      //  - v0.9 b1 re-scope (was: Beam vs Flamer boss parity <= 35%, "twin static cores"): the e2 wide-flame Fire Shark
+      //    (170–190 px flanks) fell to 2_771–2_891 t vs Beam 1_425–1_936 t. v0.9 c1 fix (flank reach 210–230 px, Lv 3–6
+      //    +10% budget): Flamer 2_298 / 2_327 / 2_293 t vs Beam 1_936 / 1_427 / 1_425 t = 17 / 48 / 47% apart. The <= 35%
+      //    form cannot return: v0.9 e3 sped Beam up in S1 (1_936 -> 1_425 t), and even the pre-v0.9 Flamer (~2_047 t)
+      //    would sit ~36% from it. Tightest form that holds: parity <= 50%, Flamer clears inside 2_600 t (was 3_300 t)
+      //    and never out-snipes Beam from the bottom line.
       const spreadBoss = bossFightTicks[0]!;
       const beamBoss = bossFightTicks[1]!;
       const flamerBoss = bossFightTicks[2]!;
       console.log(
         `[determinism] lowHold seed=${seed} stageKillRates=${stageKillRates.map((r) => r.toFixed(4)).join('/')} bossFightTicks spread=${spreadBoss} beam=${beamBoss} flamer=${flamerBoss}`,
       );
-      expect(flamerBoss, `lowHold wide-flame Fire Shark clears Colossus inside 3_300 t seed ${seed}`).toBeLessThanOrEqual(3_300);
+      expect(flamerBoss, `lowHold wide-flame Fire Shark clears Colossus inside 2_600 t seed ${seed}`).toBeLessThanOrEqual(2_600);
+      expect(
+        Math.abs(beamBoss - flamerBoss) / ((beamBoss + flamerBoss) / 2),
+        `lowHold straight-ahead boss parity Beam (${beamBoss}) vs Flamer (${flamerBoss}) seed ${seed}`,
+      ).toBeLessThanOrEqual(0.5);
       expect(
         flamerBoss,
         `lowHold wide-flame Fire Shark does not out-snipe Beam from y >= 280 px seed ${seed} (${flamerBoss} vs ${beamBoss})`,
