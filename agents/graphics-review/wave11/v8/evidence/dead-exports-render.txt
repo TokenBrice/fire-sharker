@@ -1,0 +1,541 @@
+src-dead  src/render/arcadeBanners.ts:33 SECTOR_START_TICKS (used internally) [1 test/tool refs]
+src-dead  src/render/arcadeBanners.ts:34 MINIBOSS_BANNER_TICKS (used internally) [1 test/tool refs]
+src-dead  src/render/arcadeBanners.ts:35 BOSS_WARNING_TICKS (used internally) [1 test/tool refs]
+src-dead  src/render/arcadeBanners.ts:36 BOSS_PHASE_TICKS (used internally) [1 test/tool refs]
+src-dead  src/render/arcadeBanners.ts:83 V8_BANNER_SLIDE_TICKS (used internally) [1 test/tool refs]
+src-dead  src/render/arcadeBanners.ts:98 v8FloatingBanner (used internally) [2 test/tool refs]
+FULLY-DEAD src/render/arcadeBanners.ts:225 SECTOR_MINI_BOSS_BANNER_SUBTITLE (used internally)
+FULLY-DEAD src/render/arcadeBanners.ts:234 MINI_BOSS_BANNER_SUBTITLE (used internally)
+src-dead  src/render/biomes.ts:959 BIOME_IDS (used internally) [1 test/tool refs]
+src-dead  src/render/biomes.ts:968 CLASSIC_BIOME_IDS (used internally) [1 test/tool refs]
+src-dead  src/render/biomes.ts:981 ALL_BIOME_IDS [2 test/tool refs]
+src-dead  src/render/bossVisuals.ts:302 BOSS_S1_VISUAL_SPEC (used internally) [5 test/tool refs]
+src-dead  src/render/bossVisuals.ts:391 BOSS_S2_VISUAL_SPEC (used internally) [3 test/tool refs]
+src-dead  src/render/bossVisuals.ts:496 BOSS_S3_VISUAL_SPEC (used internally) [4 test/tool refs]
+src-dead  src/render/bossVisuals.ts:588 BOSS_S4_VISUAL_SPEC (used internally) [4 test/tool refs]
+src-dead  src/render/bossVisuals.ts:700 BOSS_S5_VISUAL_SPEC (used internally) [4 test/tool refs]
+src-dead  src/render/bossVisuals.ts:810 BOSS_S6_VISUAL_SPEC (used internally) [4 test/tool refs]
+src-dead  src/render/bossVisuals.ts:979 registerBossVisualSpec [3 test/tool refs]
+src-dead  src/render/bossVisuals.ts:984 unregisterBossVisualSpec [3 test/tool refs]
+src-dead  src/render/bossVisuals.ts:1012 getRegisteredBossVisualIds [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:35 V8_C10_HULL_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:36 V8_C10_TALL_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:38 V8_C10_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:44 V8_C10_BREACHES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:46 V8_C10_LAMPS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:47 V8_C10_STACKS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:48 V8_C10_BATTERY (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:49 V8_C10_GALLERIES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:50 V8_C10_GRATES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:51 V8_C10_ALARMS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:53 V8_C10_FISSURE (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:55 V8_C10_BEAM (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c10MegaFortress.ts:214 v8C10Overlay (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c1MiniBoss.ts:20 V8_C1_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c1MiniBoss.ts:26 V8_C1_HULL_SHADOW [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c1MiniBoss.ts:117 v8C1Tier (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c1MiniBoss.ts:122 v8C1Reset [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsClassic/c2Gantry.ts:33 V8_C2_TRACK_X (used internally)
+FULLY-DEAD src/render/bossVisualsClassic/c2Gantry.ts:35 V8_C2_BOOM_X (used internally)
+FULLY-DEAD src/render/bossVisualsClassic/c2Gantry.ts:36 V8_C2_BOOM_ROOT_Y (used internally)
+FULLY-DEAD src/render/bossVisualsClassic/c2Gantry.ts:37 V8_C2_BOOM_TIP_Y (used internally)
+FULLY-DEAD src/render/bossVisualsClassic/c2Gantry.ts:41 V8_C2_SHADOW (used internally)
+src-dead  src/render/bossVisualsClassic/c2Gantry.ts:43 V8_C2_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsClassic/c2Gantry.ts:118 v8C2TrolleyY (used internally)
+src-dead  src/render/bossVisualsClassic/c2Gantry.ts:155 v8C2Overlay (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c3Battleship.ts:33 V8_C3_HULL_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c3Battleship.ts:35 V8_C3_WASH_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c3Battleship.ts:37 V8_C3_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsClassic/c3Battleship.ts:43 V8_C3_RADAR (used internally)
+FULLY-DEAD src/render/bossVisualsClassic/c3Battleship.ts:44 V8_C3_FUNNEL (used internally)
+FULLY-DEAD src/render/bossVisualsClassic/c3Battleship.ts:47 V8_C3_SECONDARIES (used internally)
+src-dead  src/render/bossVisualsClassic/c3Battleship.ts:140 v8C3Overlay (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c4RailDome.ts:36 V8_C4_HULL_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c4RailDome.ts:38 V8_C4_TRESTLE_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c4RailDome.ts:40 V8_C4_TRESTLE_YS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c4RailDome.ts:42 V8_C4_BOGIES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c4RailDome.ts:43 V8_C4_BOGIE_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c4RailDome.ts:44 V8_C4_BOGIE_PX (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c4RailDome.ts:46 V8_C4_CROWN_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c4RailDome.ts:48 V8_C4_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsClassic/c4RailDome.ts:54 V8_C4_STACK (used internally)
+src-dead  src/render/bossVisualsClassic/c4RailDome.ts:201 v8C4CrownFrame (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c4RailDome.ts:209 v8C4Overlay (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c5HoverTank.ts:38 V8_C5_HOVER_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c5HoverTank.ts:43 V8_C5_DUST_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c5HoverTank.ts:44 V8_C5_FAN_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c5HoverTank.ts:46 V8_C5_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c5HoverTank.ts:52 V8_C5_FANS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c5HoverTank.ts:53 V8_C5_SECONDARIES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c5HoverTank.ts:54 V8_C5_NOZZLES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c5HoverTank.ts:166 v8C5Overlay (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c6SuperBomber.ts:34 V8_C6_FLY_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c6SuperBomber.ts:36 V8_C6_ENGINES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c6SuperBomber.ts:42 V8_C6_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c6SuperBomber.ts:48 V8_C6_PIECES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c6SuperBomber.ts:49 V8_C6_DORSAL (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c6SuperBomber.ts:50 V8_C6_BAY (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c6SuperBomber.ts:138 v8C6EngineStates (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c6SuperBomber.ts:157 v8C6Overlay (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:40 V8_C7_WING_SCALE (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:42 V8_C7_AIR_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:44 V8_C7_BANK_ROLL_DEG (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:45 V8_C7_ROLL_Z (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:47 V8_C7_ENGINES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:49 V8_C7_DEAD_ENGINES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:55 V8_C7_DORSAL (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:56 V8_C7_TAIL (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:58 V8_C7_TIP (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:60 V8_C7_FALL_ANGLES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:61 V8_C7_FALL_SCALES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:62 V8_C7_TAIL_DIRS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsClassic/c7BomberTrio.ts:64 V8_C7_FALL_TICKS (used internally)
+src-dead  src/render/bossVisualsClassic/c7BomberTrio.ts:291 v8C7Overlay (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c8Carrier.ts:29 V8_C8_HULL_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c8Carrier.ts:31 V8_C8_WASH_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c8Carrier.ts:33 V8_C8_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c8Carrier.ts:39 V8_C8_PIT_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c8Carrier.ts:42 V8_C8_RADAR (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c8Carrier.ts:43 V8_C8_FUNNEL (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c8Carrier.ts:46 V8_C8_LIFTS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c8Carrier.ts:134 v8C8LiftDepth (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c8Carrier.ts:156 v8C8Overlay (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsClassic/c9HovercraftTrio.ts:41 V8_C9_CMD_SHADOW (used internally)
+FULLY-DEAD src/render/bossVisualsClassic/c9HovercraftTrio.ts:42 V8_C9_ESC_SHADOW (used internally)
+src-dead  src/render/bossVisualsClassic/c9HovercraftTrio.ts:44 V8_C9_CMD_FANS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c9HovercraftTrio.ts:45 V8_C9_ESC_FANS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c9HovercraftTrio.ts:46 V8_C9_ESC_TURRET (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c9HovercraftTrio.ts:48 V8_C9_CMD_DAMAGE (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c9HovercraftTrio.ts:53 V8_C9_ESC_DAMAGE (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c9HovercraftTrio.ts:59 V8_C9_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c9HovercraftTrio.ts:61 V8_C9_SPIN_TICKS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsClassic/c9HovercraftTrio.ts:62 V8_C9_WRECK_SLEW (used internally)
+src-dead  src/render/bossVisualsClassic/c9HovercraftTrio.ts:84 v8C9EscortTier (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c9HovercraftTrio.ts:205 resetV8C9OverlayMemo [1 test/tool refs]
+src-dead  src/render/bossVisualsClassic/c9HovercraftTrio.ts:249 v8C9Overlay (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/coreS2Fortress.ts:31 V8_CS2_HULL_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/coreS2Fortress.ts:33 V8_CS2_WASH_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/coreS2Fortress.ts:35 V8_CS2_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/coreS2Fortress.ts:41 V8_CS2_RADAR (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/coreS2Fortress.ts:42 V8_CS2_STACKS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/coreS2Fortress.ts:43 V8_CS2_SECONDARIES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/coreS2Fortress.ts:51 V8_CS2_BATTERIES (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsCore/coreS2Fortress.ts:55 V8_CS2_DOOR_CYCLE (used internally)
+src-dead  src/render/bossVisualsCore/coreS2Fortress.ts:144 v8Cs2DoorState (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/coreS2Fortress.ts:151 v8CoreS2Overlay (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s1Colossus.ts:39 V8_S1_TRACKS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s1Colossus.ts:40 V8_S1_TRACK_L (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s1Colossus.ts:42 V8_S1_GROUND_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s1Colossus.ts:44 V8_S1_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s1Colossus.ts:50 V8_S1_MACHINE (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s1Colossus.ts:58 V8_S1_TURRETS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsCore/s1Colossus.ts:65 V8_S1_TREAD_SHIFT (used internally)
+src-dead  src/render/bossVisualsCore/s1Colossus.ts:153 v8S1Overlay (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsCore/s3FoundryEngine.ts:36 V8_CS3_BOSS_ID
+src-dead  src/render/bossVisualsCore/s3FoundryEngine.ts:38 V8_CS3_HULL_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s3FoundryEngine.ts:40 V8_CS3_TALL_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s3FoundryEngine.ts:42 V8_CS3_WHEEL_X (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s3FoundryEngine.ts:43 V8_CS3_DRIVE_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s3FoundryEngine.ts:44 V8_CS3_TICKS_PER_DRIVE_FRAME (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s3FoundryEngine.ts:46 V8_CS3_TURRETS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s3FoundryEngine.ts:53 V8_CS3_STACKS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s3FoundryEngine.ts:54 V8_CS3_CRUCIBLES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s3FoundryEngine.ts:55 V8_CS3_CHUTES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s3FoundryEngine.ts:60 V8_CS3_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s3FoundryEngine.ts:148 v8CoreS3Overlay (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsCore/s4Leviathan.ts:36 V8_S4_HULLS (used internally)
+src-dead  src/render/bossVisualsCore/s4Leviathan.ts:41 V8_S4_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s4Leviathan.ts:46 V8_S4_DRAG (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s4Leviathan.ts:47 V8_S4_TRACK_X (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s4Leviathan.ts:48 V8_S4_TRACK_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s4Leviathan.ts:49 V8_S4_PLUME_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s4Leviathan.ts:52 V8_S4_STACKS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s4Leviathan.ts:148 v8S4Overlay (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsCore/s4Leviathan.ts:290 V8_S4_NO_HULL (used internally)
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:31 V8_S5_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:32 V8_S5_TRACK_X (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:33 V8_S5_TRACK_Y1 (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:34 V8_S5_BAYS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:35 V8_S5_LANE_ENDS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:36 V8_S5_TANK_X (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:37 V8_S5_TANK_R (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:38 V8_S5_FUNNEL (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:39 V8_S5_STACKS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:40 V8_S5_MAST (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:42 V8_S5_DAMAGE (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:48 V8_S5_TANK_RUPTURES (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/bossVisualsCore/s5CryoCarrier.ts:50 V8_S5_SHADOW (used internally)
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:116 v8S5BayFrame (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s5CryoCarrier.ts:124 v8S5Overlay (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:33 V8_S6_FLY_SHADOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:35 V8_S6_BOOMS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:39 V8_S6_PIVOT (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:40 V8_S6_SWEEP_FRAMES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:42 V8_S6_PODS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:44 V8_S6_POD_FORE (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:45 V8_S6_POD_AFT (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:46 V8_S6_BEACON (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:47 V8_S6_BOW (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:49 V8_S6_DAMAGE_SPOTS (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:55 V8_S6_PIECES (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:175 v8S6EngineStates (used internally) [1 test/tool refs]
+src-dead  src/render/bossVisualsCore/s6Otakebi.ts:202 v8S6Overlay (used internally) [1 test/tool refs]
+src-dead  src/render/filters.ts:53 UNFILTERED_LAYERS [1 test/tool refs]
+src-dead  src/render/filters.ts:57 isFilteredLayer [1 test/tool refs]
+FULLY-DEAD src/render/filters.ts:72 getColorMatrixForMode (used internally)
+src-dead  src/render/livingWorld.ts:386 MAX_HUSKS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/livingWorld.ts:387 HUSK_MAX_TICKS (used internally)
+src-dead  src/render/livingWorld.ts:389 RECOIL_MAX_PX (used internally) [1 test/tool refs]
+src-dead  src/render/livingWorld.ts:390 RECOIL_DURATION_TICKS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/livingWorld.ts:392 BRIDGE_COLLAPSE_PAD_PX (used internally)
+FULLY-DEAD src/render/livingWorld.ts:393 CANOPY_CHAR_RADIUS_PX (used internally)
+FULLY-DEAD src/render/livingWorld.ts:394 OFFSCREEN_PRUNE_MARGIN_PX (used internally)
+src-dead  src/render/livingWorld.ts:395 CONTRAIL_NODES (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/livingWorld.ts:396 BANK_HYSTERESIS (used internally)
+FULLY-DEAD src/render/livingWorld.ts:397 BANK_SMOOTH_ALPHA (used internally)
+src-dead  src/render/livingWorld.ts:398 BOSS_SHUTTER_ANIM_TICKS (used internally) [2 test/tool refs]
+src-dead  src/render/livingWorld.ts:399 BOSS_LUNGE_WARNING_TICKS (used internally) [1 test/tool refs]
+src-dead  src/render/livingWorld.ts:400 BOSS_IMPLOSION_FLASH_CAP (used internally) [1 test/tool refs]
+src-dead  src/render/livingWorld.ts:401 BOSS_IMPLOSION_RING_INNER_R (used internally) [1 test/tool refs]
+src-dead  src/render/livingWorld.ts:402 BOSS_IMPLOSION_RING_OUTER_R (used internally) [1 test/tool refs]
+src-dead  src/render/livingWorld.ts:403 SPLIT_HULK_FADE_START_AGE (used internally) [1 test/tool refs]
+src-dead  src/render/livingWorld.ts:404 SPLIT_HULK_FADE_END_AGE (used internally) [1 test/tool refs]
+src-dead  src/render/livingWorld.ts:405 TRAIN_TRACK_X (used internally) [1 test/tool refs]
+src-dead  src/render/livingWorld.ts:406 TRAIN_CARS (used internally) [1 test/tool refs]
+src-dead  src/render/livingWorld.ts:426 BOSS_CHAIN_BLAST_POINTS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/livingWorld.ts:433 DEFAULT_TERRAIN_SAMPLER (used internally)
+src-dead  src/render/livingWorld.ts:452 huskKindForEnemyId (used internally) [6 test/tool refs]
+src-dead  src/render/livingWorld.ts:515 huskKindForFallbackSize (used internally) [1 test/tool refs]
+src-dead  src/render/livingWorld.ts:545 computeBossScarTier (used internally) [1 test/tool refs]
+src-dead  src/render/livingWorld.ts:575 quantizeBankIndex (used internally) [1 test/tool refs]
+src-dead  src/render/overhaulVisuals.ts:13 overhaulBit (used internally) [2 test/tool refs]
+FULLY-DEAD src/render/overhaulVisuals.ts:18 hasOverhaul
+FULLY-DEAD src/render/palette.ts:28 TILE_COLS
+FULLY-DEAD src/render/palette.ts:29 TILE_ROWS
+src-dead  src/render/palette.ts:62 ENEMY_BULLET_HUE_BAND [7 test/tool refs]
+FULLY-DEAD src/render/palette.ts:66 AMBER_BAND (used internally)
+src-dead  src/render/palette.ts:68 TERRAIN_LIMITS (used internally) [3 test/tool refs]
+src-dead  src/render/palette.ts:84 rgbToHsv (used internally) [24 test/tool refs]
+src-dead  src/render/palette.ts:101 hexToRgb (used internally) [34 test/tool refs]
+src-dead  src/render/palette.ts:105 hexToHsv [1 test/tool refs]
+src-dead  src/render/palette.ts:111 isInForbiddenBulletBand [28 test/tool refs]
+src-dead  src/render/palette.ts:122 isInAmberBand [2 test/tool refs]
+FULLY-DEAD src/render/palette.ts:128 isTerrainSafe
+FULLY-DEAD src/render/palette.ts:269 BOSS_S1
+src-dead  src/render/palette.ts:636 CVD_SIMULATION (used internally) [5 test/tool refs]
+src-dead  src/render/palette.ts:687 COLOR_BLIND_MODES [27 test/tool refs]
+src-dead  src/render/palette.ts:690 applyColorMatrix [28 test/tool refs]
+FULLY-DEAD src/render/pixelFont.ts:7 GLYPH_W (used internally)
+FULLY-DEAD src/render/pixelFont.ts:8 GLYPH_H (used internally)
+src-dead  src/render/pixelFont.ts:75 hasGlyph [1 test/tool refs]
+src-dead  src/render/pixelFont.ts:91 V8_SHADE_SPLIT (used internally) [1 test/tool refs]
+src-dead  src/render/pixelFont.ts:103 v8ShadeTones (used internally) [2 test/tool refs]
+src-dead  src/render/pixelFont.ts:107 measureText (used internally) [2 test/tool refs]
+FULLY-DEAD src/render/renderer.ts:186 TERRAIN_GRID_COLS (used internally)
+FULLY-DEAD src/render/renderer.ts:187 TERRAIN_GRID_ROWS (used internally)
+src-dead  src/render/renderer.ts:190 clampPlayerFireOpacity (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:201 playerFireGroupAlpha (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:215 compositedPlayerFireOpacity [1 test/tool refs]
+FULLY-DEAD src/render/renderer.ts:224 ENEMY_BULLET_ANIM_TICKS_PER_FRAME (used internally)
+FULLY-DEAD src/render/renderer.ts:225 MEDIUM_ORB_RADIUS_FX (used internally)
+src-dead  src/render/renderer.ts:227 enemyBulletAnimFrame (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:233 enemyBulletSpriteId (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/renderer.ts:255 terrainTileAt (used internally)
+src-dead  src/render/renderer.ts:269 ENEMY_SPRITES (used internally) [6 test/tool refs]
+src-dead  src/render/renderer.ts:332 resolveSectorPackId (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/renderer.ts:341 resolveAvailableEnemySprite (used internally)
+src-dead  src/render/renderer.ts:390 SEA_WAKE_ENEMIES (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:621 wingtipPips (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:633 wingPodSpriteId (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/renderer.ts:640 FLAK_WARNING_RING_R (used internally)
+FULLY-DEAD src/render/renderer.ts:641 FLAK_BURN_RING_R (used internally)
+FULLY-DEAD src/render/renderer.ts:642 LATENCY_MARKER_SIZE (used internally)
+FULLY-DEAD src/render/renderer.ts:645 CONTACT_SHADOW_OFFSET_X (used internally)
+FULLY-DEAD src/render/renderer.ts:646 CONTACT_SHADOW_OFFSET_Y (used internally)
+src-dead  src/render/renderer.ts:650 AIR_SHADOW_OFFSET_X (used internally) [3 test/tool refs]
+src-dead  src/render/renderer.ts:651 AIR_SHADOW_OFFSET_Y (used internally) [2 test/tool refs]
+src-dead  src/render/renderer.ts:653 TAKEOFF_OVERPASS_X (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:654 TAKEOFF_OVERPASS_Y (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/renderer.ts:655 TAKEOFF_OVERPASS_W (used internally)
+src-dead  src/render/renderer.ts:656 TAKEOFF_OVERPASS_H (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:657 TAKEOFF_OVERPASS_MAX_SCROLL_PX (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:659 TAKEOFF_TARMAC_SCALE (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:660 TAKEOFF_TARMAC_SHADOW_OFFSET_X (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:661 TAKEOFF_TARMAC_SHADOW_OFFSET_Y (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:680 computeTakeoffVisualState (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/renderer.ts:744 CLOUD_SHADOW_MAX_ALPHA (used internally)
+src-dead  src/render/renderer.ts:746 TELEGRAPH_WINDOW_TICKS (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:770 wrapAngle (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:784 turretBarrelRotation (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:798 interpScrollPx (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:807 interpEnemyX (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:811 interpEnemyY (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:817 interpBossCoord (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:826 bossSplitHalfPositions (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:846 computeCapsuleBeamEndpoints (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:907 resolvePilotWingmanPods (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:921 canPlaceNonOverlappingNapalmDecal (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/renderer.ts:1006 resolvePilotActiveWeaponId (used internally)
+FULLY-DEAD src/render/renderer.ts:1017 FLAMER_DRAGON_CORE_RANGE_FX (used internally)
+FULLY-DEAD src/render/renderer.ts:1027 isFlamerDragonCoreShot (used internally)
+FULLY-DEAD src/render/renderer.ts:1058 resolveSeekerFocusLockTarget (used internally)
+src-dead  src/render/renderer.ts:1111 resolveBossWindDirection (used internally) [1 test/tool refs]
+src-dead  src/render/renderer.ts:1286 readCrtModeOverride (used internally) [1 test/tool refs]
+src-dead  src/render/shaders/atmosphereLightFilter.ts:52 fastCos (used internally) [1 test/tool refs]
+src-dead  src/render/shaders/atmosphereLightFilter.ts:523 evalCloudShadowMask (used internally) [1 test/tool refs]
+src-dead  src/render/shaders/atmosphereLightFilter.ts:560 evalL0TerrainRgb [1 test/tool refs]
+src-dead  src/render/shaders/chromaGate.ts:21 CHROMA_GATE_HUE_MIN (used internally) [1 test/tool refs]
+src-dead  src/render/shaders/chromaGate.ts:22 CHROMA_GATE_HUE_MAX (used internally) [1 test/tool refs]
+src-dead  src/render/shaders/chromaGate.ts:23 CHROMA_GATE_MIN_S (used internally) [1 test/tool refs]
+src-dead  src/render/shaders/chromaGate.ts:24 CHROMA_GATE_MIN_V (used internally) [1 test/tool refs]
+src-dead  src/render/shaders/chromaGate.ts:25 CHROMA_GATE_MAX_S (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/shaders/crtPresentFilter.ts:26 CRT_SCANLINE_DIM (used internally)
+FULLY-DEAD src/render/shaders/crtPresentFilter.ts:27 CRT_CRT_DIM (used internally)
+FULLY-DEAD src/render/shaders/crtPresentFilter.ts:29 CRT_MASK_LEVEL (used internally)
+FULLY-DEAD src/render/shaders/crtPresentFilter.ts:31 CRT_BLOOM_THRESHOLD (used internally)
+FULLY-DEAD src/render/shaders/crtPresentFilter.ts:32 CRT_BLOOM_WEIGHT (used internally)
+FULLY-DEAD src/render/shaders/crtPresentFilter.ts:34 CRT_VIGNETTE (used internally)
+src-dead  src/render/shaders/crtPresentFilter.ts:152 evalCrtPixel (used internally) [1 test/tool refs]
+src-dead  src/render/shaders/glProbe.ts:60 prepareGlsl300 (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/sprites/atlas.ts:30 CORE_ATLAS_PAGE_W (used internally)
+FULLY-DEAD src/render/sprites/atlas.ts:31 CORE_ATLAS_PAGE_H (used internally)
+FULLY-DEAD src/render/sprites/atlas.ts:32 SECTOR_ATLAS_PAGE_W (used internally)
+FULLY-DEAD src/render/sprites/atlas.ts:33 SECTOR_ATLAS_PAGE_H (used internally)
+src-dead  src/render/sprites/atlas.ts:34 SILHOUETTE_PAGE_W (used internally) [1 test/tool refs]
+src-dead  src/render/sprites/atlas.ts:35 SILHOUETTE_PAGE_H (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/sprites/atlas.ts:36 EMISSIVE_PAGE_W (used internally)
+FULLY-DEAD src/render/sprites/atlas.ts:37 EMISSIVE_PAGE_H (used internally)
+src-dead  src/render/sprites/atlas.ts:39 CORE_EMISSIVE_PAGE_W (used internally) [1 test/tool refs]
+src-dead  src/render/sprites/atlas.ts:40 CORE_EMISSIVE_PAGE_H (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/sprites/atlas.ts:46 ATLAS_MAX_PAGE_DIM
+src-dead  src/render/sprites/atlas.ts:47 ATLAS_VRAM_BUDGET_BYTES [8 test/tool refs]
+src-dead  src/render/sprites/atlas.ts:48 SECTOR_ATLAS_VRAM_BUDGET_BYTES [1 test/tool refs]
+src-dead  src/render/sprites/atlas.ts:49 TOTAL_VRAM_BUDGET_BYTES [5 test/tool refs]
+FULLY-DEAD src/render/sprites/atlas.ts:52 ATLAS_PAGE_W (used internally)
+FULLY-DEAD src/render/sprites/atlas.ts:53 ATLAS_PAGE_H (used internally)
+src-dead  src/render/sprites/atlas.ts:54 ATLAS_GUTTER_PX (used internally) [1 test/tool refs]
+src-dead  src/render/sprites/atlas.ts:190 isRuntimeEmissiveSpriteId (used internally) [4 test/tool refs]
+src-dead  src/render/sprites/atlas.ts:237 needsSilhouetteSprite (used internally) [2 test/tool refs]
+FULLY-DEAD src/render/sprites/atlas.ts:286 createTextureFromBaked
+FULLY-DEAD src/render/sprites/atlas.ts:488 createSilhouetteAtlas (used internally)
+FULLY-DEAD src/render/sprites/atlas.ts:1279 loadAsepriteSheet
+FULLY-DEAD src/render/sprites/bakery/px2x.ts:39 shouldBakeNormals
+FULLY-DEAD src/render/sprites/bakery/px2x.ts:96 shadeNormal
+FULLY-DEAD src/render/sprites/bakery/px2x.ts:113 pickRampHex (used internally)
+FULLY-DEAD src/render/sprites/bakery/v8Fx.ts:187 V8_TORCH_GOUT_SIZES
+src-dead  src/render/sprites/bakery/v8Fx.ts:189 V8_TORCH_GOUT_DIMS (used internally) [1 test/tool refs]
+src-dead  src/render/sprites/bakery/v8Fx.ts:226 X2_V8_FX_IDS (used internally) [1 test/tool refs]
+src-dead  src/render/sprites/bakery/v8Fx.ts:338 V8_SPARK_IDS (used internally) [2 test/tool refs]
+FULLY-DEAD src/render/sprites/bakery/v8Fx.ts:414 V8_PICKUP_BACK_ID (used internally)
+FULLY-DEAD src/render/sprites/bakery/v8Fx.ts:415 V8_PICKUP_RING_IDS (used internally)
+src-dead  src/render/sprites/bakery/v8Fx.ts:532 V8_SEEKER_KINDS (used internally) [1 test/tool refs]
+src-dead  src/render/sprites/bakery/v8Fx.ts:558 V8_BEAM_SEEKER_SPRITE_IDS (used internally) [1 test/tool refs]
+src-dead  src/render/sprites/bakery/v8Fx.ts:607 P1_V8_FX_IDS (used internally) [1 test/tool refs]
+src-dead  src/render/sprites/bakery/v8Fx.ts:3353 V8_BEAM_SEGMENT_H (used internally) [2 test/tool refs]
+src-dead  src/render/sprites/bakery/v8Fx.ts:3355 V8_BEAM_PATTERN_PERIOD (used internally) [1 test/tool refs]
+src-dead  src/render/sprites/bakery/v8Fx.ts:3356 V8_BEAM_PATTERN_STEP (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/sprites/bakery/v8Fx.ts:3358 V8_BEAM_CORE_WIDTHS (used internally)
+FULLY-DEAD src/render/sprites/bakery/v8Fx.ts:3627 v8SeekerCanvasSize (used internally)
+FULLY-DEAD src/render/sprites/bakery/v8Fx.ts:3897 bakeV8BeamSeekerSprites1x (used internally)
+src-dead  src/render/sprites/proceduralBakery.ts:58 CORE_SPRITE_IDS (used internally) [2 test/tool refs]
+FULLY-DEAD src/render/sprites/proceduralBakery.ts:117 CORE_SPRITE_ID_SET
+src-dead  src/render/sprites/proceduralBakery.ts:139 bakeCoreSprites (used internally) [10 test/tool refs]
+src-dead  src/render/sprites/proceduralBakery.ts:180 registerSectorPackBaker [1 test/tool refs]
+src-dead  src/render/sprites/proceduralBakery.ts:188 unregisterSectorPackBaker [1 test/tool refs]
+src-dead  src/render/sprites/proceduralBakery.ts:287 spriteSize [1 test/tool refs]
+FULLY-DEAD src/render/sprites/proceduralBakery.ts:296 spriteLayer
+src-dead  src/render/sprites/proceduralBakery.ts:303 bakeProceduralSprites [4 test/tool refs]
+src-dead  src/render/sprites/v8Packs.ts:68 resolveV8Mapping (used internally) [25 test/tool refs]
+src-dead  src/render/sprites/v8Packs.ts:207 stagePackDirsForSector (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/sprites/v8Packs.ts:233 loadV8StagePacks (used internally)
+FULLY-DEAD src/render/sprites/v8Packs.ts:277 loadV8SpritePacks
+src-dead  src/render/terrain/authoredTileField.ts:28 TILEMAP_COLS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/terrain/authoredTileField.ts:30 TILE_W_2X
+src-dead  src/render/terrain/authoredTileField.ts:31 TILE_W_LOGICAL (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/terrain/authoredTileField.ts:32 DEFAULT_TILE_ROW_HEIGHT_PX (used internally)
+src-dead  src/render/terrain/authoredTileField.ts:34 TILE_FLIP_H_BIT (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/terrain/authoredTileField.ts:35 TILE_KIND_MASK (used internally)
+FULLY-DEAD src/render/terrain/authoredTileField.ts:36 MAX_SEMANTIC_TILE_KIND (used internally)
+FULLY-DEAD src/render/terrain/authoredTileField.ts:38 SEMANTIC_TILE_KIND
+src-dead  src/render/terrain/authoredTileField.ts:71 decodeTileKind (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/authoredTileField.ts:78 semanticTileToSurface (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector2Ocean.ts:48 S2_ISLAND_SEGMENTS (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/sector2Ocean.ts:49 S2_LEFT_ISLAND_MIN_X (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector2Ocean.ts:50 S2_LEFT_ISLAND_MAX_X (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector2Ocean.ts:51 S2_RIGHT_ISLAND_MIN_X (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector2Ocean.ts:52 S2_RIGHT_ISLAND_MAX_X (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector2Ocean.ts:53 S2_ISLAND_OFFSET_START_Y (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector2Ocean.ts:54 S2_ISLAND_OFFSET_END_Y (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector2Ocean.ts:101 collectNavalLandmarksAtWorldY (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/sector2Ocean.ts:140 sampleNavalLandmarkAtWorld (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector3Foundry.ts:48 S3_SLAG_LEFT_MAX_X (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector3Foundry.ts:49 S3_SLAG_RIGHT_MIN_X (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector3Foundry.ts:51 S3_RAIL_TRACK_CENTERS (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector3Foundry.ts:52 S3_RAIL_HALF_WIDTH (used internally) [2 test/tool refs]
+FULLY-DEAD src/render/terrain/sector3Foundry.ts:54 S3_ACT2_START_SEG (used internally)
+FULLY-DEAD src/render/terrain/sector3Foundry.ts:55 S3_ACT3_START_SEG (used internally)
+src-dead  src/render/terrain/sector4Dune.ts:45 S4_OASIS_MIN_X (used internally) [3 test/tool refs]
+src-dead  src/render/terrain/sector4Dune.ts:46 S4_OASIS_MAX_X (used internally) [3 test/tool refs]
+FULLY-DEAD src/render/terrain/sector4Dune.ts:47 S4_OASIS_START_SEG (used internally)
+FULLY-DEAD src/render/terrain/sector4Dune.ts:48 S4_OASIS_END_SEG (used internally)
+FULLY-DEAD src/render/terrain/sector4Dune.ts:49 S4_BASTION_START_SEG (used internally)
+src-dead  src/render/terrain/sector4Dune.ts:50 S4_OASIS_TRANSITION_PX (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/sector4Dune.ts:53 S4_CONVOY_ROAD_CENTERS (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector4Dune.ts:54 S4_CONVOY_ROAD_HALF_W (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/sector4Dune.ts:64 oasisCenterX (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/terrain/sector4Dune.ts:69 oasisHalfWidth (used internally)
+src-dead  src/render/terrain/sector5Arctic.ts:45 S5_CREVASSE_MIN_X (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector5Arctic.ts:46 S5_CREVASSE_MAX_X (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sector5Arctic.ts:47 S5_LEFT_SHELF_MIN_X [1 test/tool refs]
+src-dead  src/render/terrain/sector5Arctic.ts:48 S5_LEFT_SHELF_MAX_X [1 test/tool refs]
+src-dead  src/render/terrain/sector5Arctic.ts:49 S5_RIGHT_SHELF_MIN_X [1 test/tool refs]
+src-dead  src/render/terrain/sector5Arctic.ts:50 S5_RIGHT_SHELF_MAX_X [1 test/tool refs]
+FULLY-DEAD src/render/terrain/sector5Arctic.ts:51 S5_CITADEL_START_SEG (used internally)
+FULLY-DEAD src/render/terrain/sector5Arctic.ts:52 S5_CITADEL_TRANSITION_PX (used internally)
+src-dead  src/render/terrain/sector5Arctic.ts:62 crevasseCenterX (used internally) [2 test/tool refs]
+FULLY-DEAD src/render/terrain/sector5Arctic.ts:67 crevasseHalfWidth (used internally)
+src-dead  src/render/terrain/sector6Sky.ts:42 S6_DECK_START_SEG (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/sector6Sky.ts:44 S6_DECK_END_SEG (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/sector6Sky.ts:45 S6_DECK_MIN_X (used internally) [3 test/tool refs]
+src-dead  src/render/terrain/sector6Sky.ts:46 S6_DECK_MAX_X (used internally) [3 test/tool refs]
+src-dead  src/render/terrain/sector6Sky.ts:47 S6_DECK_START_OFFSET_Y (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/sector6Sky.ts:49 S6_DECK_END_OFFSET_Y (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/sectorTerrainField.ts:67 APRON_TRANSITION_PX (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/terrain/sectorTerrainField.ts:70 RAIL_TRANSITION_PX (used internally)
+src-dead  src/render/terrain/sectorTerrainField.ts:73 ROAD_HALF_WIDTH (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sectorTerrainField.ts:75 ROAD_SHOULDER_HALF_WIDTH (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/sectorTerrainField.ts:78 RAIL_LEFT_X (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sectorTerrainField.ts:79 RAIL_RIGHT_X (used internally) [2 test/tool refs]
+FULLY-DEAD src/render/terrain/sectorTerrainField.ts:80 RAIL_CENTER_X
+src-dead  src/render/terrain/sectorTerrainField.ts:81 RAIL_TRACK_1_X [2 test/tool refs]
+src-dead  src/render/terrain/sectorTerrainField.ts:82 RAIL_TRACK_2_X [1 test/tool refs]
+FULLY-DEAD src/render/terrain/sectorTerrainField.ts:85 RIVER_CLIFF_PAD (used internally)
+FULLY-DEAD src/render/terrain/sectorTerrainField.ts:91 MAX_CANOPY_RADIUS (used internally)
+FULLY-DEAD src/render/terrain/sectorTerrainField.ts:94 SEG_INDEX_RAIL_START (used internally)
+FULLY-DEAD src/render/terrain/sectorTerrainField.ts:95 SEG_INDEX_APRON_START (used internally)
+FULLY-DEAD src/render/terrain/sectorTerrainField.ts:96 SEG_INDEX_RAIL_BRIDGE_START (used internally)
+FULLY-DEAD src/render/terrain/sectorTerrainField.ts:126 riverCenterX (used internally)
+FULLY-DEAD src/render/terrain/sectorTerrainField.ts:131 riverHalfWidth (used internally)
+src-dead  src/render/terrain/sectorTerrainField.ts:136 roadCenterX (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/sectorTerrainField.ts:155 riverEnvelope (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sectorTerrainField.ts:181 apronBlend (used internally) [2 test/tool refs]
+src-dead  src/render/terrain/sectorTerrainField.ts:850 registerTerrainFieldFactory [1 test/tool refs]
+src-dead  src/render/terrain/sectorTerrainField.ts:858 unregisterTerrainFieldFactory [1 test/tool refs]
+src-dead  src/render/terrain/sectorTerrainField.ts:868 getTerrainFieldForSector (used internally) [3 test/tool refs]
+src-dead  src/render/terrain/stageTiles/geometry.ts:16 LATTICE_COLS [4 test/tool refs]
+src-dead  src/render/terrain/stageTiles/geometry.ts:26 NE [34 test/tool refs]
+src-dead  src/render/terrain/stageTiles/geometry.ts:27 SW [33 test/tool refs]
+src-dead  src/render/terrain/stageTiles/geometry.ts:31 locatePixel [8 test/tool refs]
+FULLY-DEAD src/render/terrain/stageTiles/geometry.ts:40 rowSouthWorldY
+src-dead  src/render/terrain/stageTiles/geometry.ts:52 SEA_ZONES [5 test/tool refs]
+src-dead  src/render/terrain/stageTiles/geometry.ts:59 SEA_FRAMES (used internally) [10 test/tool refs]
+FULLY-DEAD src/render/terrain/stageTiles/geometry.ts:76 seaVariant (used internally)
+src-dead  src/render/terrain/stageTiles/registry.ts:139 DEFAULT_STAGE_TILE_OPTIONS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/terrain/stageTiles/registry.ts:154 fetchJsonAsset (used internally)
+FULLY-DEAD src/render/terrain/stageTiles/registry.ts:169 stageJsonLoader (used internally)
+src-dead  src/render/terrain/stageTiles/registry.ts:430 registerStageTileKit (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/stageTiles/registry.ts:437 unregisterStageTileKit [1 test/tool refs]
+src-dead  src/render/terrain/stageTiles/registry.ts:446 stageTileKit [3 test/tool refs]
+src-dead  src/render/terrain/stageTiles/registry.ts:450 registeredStageTileKits (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/stageTiles/registry.ts:455 registeredCoreStageTileKits [1 test/tool refs]
+src-dead  src/render/terrain/stageTiles/registry.ts:563 STAGE_TILE_RAM_CAP [3 test/tool refs]
+src-dead  src/render/terrain/stageTiles/registry.ts:564 stageTileRamBytes [3 test/tool refs]
+src-dead  src/render/terrain/stageTiles/registry.ts:577 decodedStageTileSector [1 test/tool refs]
+src-dead  src/render/terrain/stageTiles/registry.ts:582 loadStageTiles (used internally) [2 test/tool refs]
+FULLY-DEAD src/render/terrain/stageTiles/stageTileField.ts:40 stageWorldY (used internally)
+FULLY-DEAD src/render/terrain/stageTiles/stageTileField.ts:45 stageCode
+FULLY-DEAD src/render/terrain/stageTiles/stageTileField.ts:50 stageRowAt (used internally)
+FULLY-DEAD src/render/terrain/stageTiles/stageTileField.ts:57 composeStageRow (used internally)
+src-dead  src/render/terrain/stageTiles/stageTileOverlay.ts:22 landmarkSpriteId (used internally) [2 test/tool refs]
+FULLY-DEAD src/render/terrain/stageTiles/stageTileOverlay.ts:30 resolveLandmarkTexture (used internally)
+src-dead  src/render/terrain/terrainRibbon.ts:38 BRIDGE_TEX_W (used internally) [1 test/tool refs]
+src-dead  src/render/terrain/terrainRibbon.ts:39 BRIDGE_TEX_H (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/terrain/terrainRibbon.ts:58 paintTerraceStripRgba
+src-dead  src/render/terrain/terrainRibbon.ts:76 bakeBridgeStampRgba (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/v8BeamSeeker.ts:99 v8Dir16FromRotation (used internally)
+src-dead  src/render/v8BeamSeeker.ts:105 v8Dir16FromVelocity (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/v8BeamSeeker.ts:111 v8SeekerKind (used internally)
+src-dead  src/render/v8HitFlash.ts:9 V8_HIT_FLASH_TINT (used internally) [1 test/tool refs]
+src-dead  src/render/v8HitFlash.ts:12 V8_HIT_FLASH_PEAK_ALPHA (used internally) [1 test/tool refs]
+src-dead  src/render/v8HitFlash.ts:13 V8_HIT_FLASH_REDUCED_PEAK_ALPHA (used internally) [1 test/tool refs]
+src-dead  src/render/v8OverhaulFx.ts:66 torchGoutClass (used internally) [1 test/tool refs]
+src-dead  src/render/v8OverhaulFx.ts:79 torchGoutFrame (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:329 FLAME_PLUME_GROWTH_X
+FULLY-DEAD src/render/vfx.ts:330 FLAME_PLUME_GROWTH_Y
+src-dead  src/render/vfx.ts:344 HITBOX_CALIBRATION_PULSE_TICKS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:348 BEAM_WING_MAX_RADIUS_FX_LV4
+src-dead  src/render/vfx.ts:371 playerShotSpriteId (used internally) [4 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:425 isFlameTipFrame
+FULLY-DEAD src/render/vfx.ts:441 V8_FLAMER_NOSE_CLEAR_EXTRA_PX (used internally)
+FULLY-DEAD src/render/vfx.ts:918 MUZZLE_TICKS (used internally)
+src-dead  src/render/vfx.ts:923 MUZZLE_NOSE_DY [1 test/tool refs]
+src-dead  src/render/vfx.ts:932 dashTrailNozzles (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1094 shotScreenRectInto (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1134 shotScreenRect (used internally) [2 test/tool refs]
+src-dead  src/render/vfx.ts:1151 shotRenderRect [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1176 PLAYFIELD_AREA_PX
+src-dead  src/render/vfx.ts:1177 RENDER_AREA_PX (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1178 PLAYER_FIRE_MAX_COVERAGE_RENDER_PX [1 test/tool refs]
+src-dead  src/render/vfx.ts:1195 rasterizePlayerVfxMask (used internally) [3 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1304 rasterizePlayerVfxMaskNative (used internally)
+src-dead  src/render/vfx.ts:1709 resolveV8KillProfile (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1776 ARC_BOLT_TTL_TICKS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1777 EMP_RING_RADIUS_PX (used internally)
+src-dead  src/render/vfx.ts:1778 EMP_RING_TICKS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1779 NAPALM_PLUME_TTL_TICKS (used internally)
+src-dead  src/render/vfx.ts:1780 NAPALM_PLUME_MAX_TTL_TICKS (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1782 HIT_FLASH_TICKS (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1783 SHATTER_RING_RADIUS_PX (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1784 SHATTER_RING_TICKS (used internally)
+FULLY-DEAD src/render/vfx.ts:1785 BOMB_RING_RADIUS_PX (used internally)
+src-dead  src/render/vfx.ts:1786 BOMB_RING_TICKS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1787 BOMB_FLASH_TICKS (used internally)
+FULLY-DEAD src/render/vfx.ts:1788 MAX_SHAKE_PX (used internally)
+FULLY-DEAD src/render/vfx.ts:1789 SHAKE_DECAY_PER_TICK (used internally)
+FULLY-DEAD src/render/vfx.ts:1790 CALLOUT_TICKS (used internally)
+FULLY-DEAD src/render/vfx.ts:1791 BANNER_TICKS (used internally)
+src-dead  src/render/vfx.ts:1795 POWER_CALLOUT_DY (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1796 POWER_STEP_RING_R (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1797 POWER_STEP_RING_TICKS (used internally)
+FULLY-DEAD src/render/vfx.ts:1798 POWER_STEP_CALLOUT_TICKS (used internally)
+FULLY-DEAD src/render/vfx.ts:1799 POWER_STEP_SPARKS (used internally)
+FULLY-DEAD src/render/vfx.ts:1800 POWER_SURPLUS_SPARKS (used internally)
+FULLY-DEAD src/render/vfx.ts:1801 LEVEL_UP_RING_START_R (used internally)
+src-dead  src/render/vfx.ts:1802 LEVEL_UP_RING_R (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1803 LEVEL_UP_RING_STEP_R (used internally)
+FULLY-DEAD src/render/vfx.ts:1804 LEVEL_UP_RING_TICKS (used internally)
+src-dead  src/render/vfx.ts:1805 LEVEL_UP_SPARKS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1806 LEVEL_UP_CALLOUT_TICKS (used internally)
+src-dead  src/render/vfx.ts:1807 LEVEL_UP_TRAUMA (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1808 MAX_POWER_RING_R (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1809 MAX_POWER_RING_TICKS (used internally)
+src-dead  src/render/vfx.ts:1810 MAX_POWER_SPARKS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1811 MAX_POWER_CALLOUT_TICKS (used internally)
+src-dead  src/render/vfx.ts:1812 MAX_POWER_TRAUMA (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1814 MAX_AURA_RING_R (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1815 MAX_AURA_TICKS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1816 LEVEL_DOWN_CALLOUT_TICKS (used internally)
+FULLY-DEAD src/render/vfx.ts:1817 LEVEL_DOWN_SPARKS (used internally)
+src-dead  src/render/vfx.ts:1819 LEVEL_FLASH_TICKS (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1821 AOE_PULSE_RING_TICKS (used internally)
+FULLY-DEAD src/render/vfx.ts:1823 HIT_SPARKS_BY_TIER (used internally)
+src-dead  src/render/vfx.ts:1825 V8_HIT_SPARKS_BY_TIER (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1827 V8_SHOCKWAVE_TICKS (used internally)
+src-dead  src/render/vfx.ts:1832 resolveV8CraterId (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1839 resolveV8WaterSlickId (used internally) [1 test/tool refs]
+src-dead  src/render/vfx.ts:1892 KILL_SPARK_SCALE_BY_TIER (used internally) [1 test/tool refs]
+FULLY-DEAD src/render/vfx.ts:1896 LV4_KILL_SPARK_SCALE
+FULLY-DEAD src/render/vfx.ts:1898 FLAME_EMBER_PERIOD (used internally)
+FULLY-DEAD src/render/vfx.ts:1900 FLAMER_BURN_CORONA_THROTTLE_TICKS (used internally)
+src-dead  src/render/vfx.ts:1923 resolveExplosionSpec (used internally) [1 test/tool refs]
+src-dead  src/render/victoryDance.ts:37 VICTORY_1P_X (used internally) [1 test/tool refs]
+src-dead  src/render/victoryDance.ts:38 VICTORY_2P_LEFT_X (used internally) [1 test/tool refs]
+src-dead  src/render/victoryDance.ts:39 VICTORY_2P_RIGHT_X (used internally) [1 test/tool refs]
+src-dead  src/render/victoryDance.ts:40 VICTORY_FORMATION_Y (used internally) [1 test/tool refs]
+src-dead  src/render/victoryDance.ts:41 VICTORY_SQUAT_Y (used internally) [1 test/tool refs]
+src-dead  src/render/victoryDance.ts:42 VICTORY_EXIT_Y (used internally) [1 test/tool refs]
+src-dead  src/render/victoryDance.ts:43 SECTOR_FLYIN_TICKS (used internally) [1 test/tool refs]
+src-dead  src/render/victoryDance.ts:44 SECTOR_FLYIN_START_Y (used internally) [1 test/tool refs]
+src-dead  src/render/victoryDance.ts:119 isInBossVictoryGrace (used internally) [2 test/tool refs]
+src-dead  src/render/victoryDance.ts:128 victoryPhaseForAge (used internally) [1 test/tool refs]
+total 540, fully dead 156
