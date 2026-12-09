@@ -1,0 +1,5 @@
+core seeker 7 death sector=sec_6_sky_citadel seg=6 boss=false tick=63354 p=(16,102) near=[sky_frigate] segTick=402 bulletsNear=[]
+core seeker 1 death sector=sec_6_sky_citadel seg=6 boss=false tick=65537 p=(164,168) near=[aegis_ace,sky_frigate] segTick=1074 bulletsNear=[]
+classic seeker 20260301 death sector=classic_s1 seg=0 boss=false tick=3989 p=(206,319) near=[aa_turret,heavy_tank] segTick=3989 bulletsNear=[heavy_tank]
+classic seeker 7 death sector=classic_s1 seg=0 boss=false tick=3989 p=(206,319) near=[aa_turret,heavy_tank] segTick=3989 bulletsNear=[heavy_tank]
+classic seeker 1 death sector=classic_s1 seg=0 boss=false tick=3989 p=(206,319) near=[aa_turret,heavy_tank] segTick=3989 bulletsNear=[heavy_tank]

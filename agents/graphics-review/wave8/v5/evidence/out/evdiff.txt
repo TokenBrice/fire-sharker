@@ -1,0 +1,228 @@
+changed events 194 {'sec_1_emerald_foothills': 31, 'sec_2_azure_armada': 36, 'sec_3_foundry_rail': 37, 'sec_4_scorched_dune': 25, 'sec_5_frostbound_perimeter': 29, 'sec_6_sky_citadel': 28, 'classic_s2': 2, 'classic_s3': 2, 'classic_s5': 1, 'classic_s6': 1, 'classic_s8': 1, 'classic_s9': 1}
+shift min/max/mean 2 88 27.143617021276597 negative 0
+id swaps 6
+   ('sec_6_sky_citadel#6', 'enemy_sky_frigate', 35, 'enemy_citadel_rail_drone', 40)
+   ('sec_6_sky_citadel#6', 'enemy_citadel_rail_drone', 110, 'enemy_sky_frigate', 100)
+   ('classic_s2#0', 'enemy_light_tank', 16, 'enemy_scout_fighter', 24)
+   ('classic_s2#0', 'enemy_scout_fighter', 24, 'enemy_light_tank', 32)
+   ('classic_s3#0', 'enemy_gunboat', 16, 'enemy_scout_fighter', 24)
+   ('classic_s3#0', 'enemy_scout_fighter', 24, 'enemy_gunboat', 48)
+reordered groups 71
+   sec_1_emerald_foothills#1/w2v1
+     before [('missile_corvette', 0), ('scout_fighter', 25)]
+     after  [('scout_fighter', 25), ('missile_corvette', 36)]
+   sec_1_emerald_foothills#1/w3v0
+     before [('red_blimp', 0), ('flank_interceptor', 10), ('missile_corvette', 60), ('flank_interceptor', 65)]
+     after  [('flank_interceptor', 12), ('red_blimp', 53), ('missile_corvette', 60), ('flank_interceptor', 65)]
+   sec_1_emerald_foothills#1/w3v1
+     before [('red_blimp', 0), ('missile_corvette', 15), ('flank_interceptor', 35), ('flank_interceptor', 75)]
+     after  [('flank_interceptor', 35), ('missile_corvette', 36), ('red_blimp', 53), ('flank_interceptor', 75)]
+   sec_1_emerald_foothills#3/w3v0
+     before [('red_blimp', 0), ('flank_interceptor', 15), ('heavy_gunship', 60), ('flank_interceptor', 75)]
+     after  [('flank_interceptor', 15), ('red_blimp', 53), ('heavy_gunship', 60), ('flank_interceptor', 75)]
+   sec_1_emerald_foothills#3/w3v1
+     before [('red_blimp', 0), ('flank_interceptor', 20), ('missile_corvette', 55), ('flank_interceptor', 85)]
+     after  [('flank_interceptor', 20), ('red_blimp', 53), ('missile_corvette', 55), ('flank_interceptor', 85)]
+   sec_1_emerald_foothills#5/w2v0
+     before [('missile_corvette', 0), ('scout_fighter', 20), ('missile_corvette', 60)]
+     after  [('scout_fighter', 20), ('missile_corvette', 36), ('missile_corvette', 60)]
+   sec_1_emerald_foothills#5/w3v0
+     before [('red_blimp', 0), ('flank_interceptor', 10), ('missile_corvette', 60), ('flank_interceptor', 65)]
+     after  [('flank_interceptor', 12), ('red_blimp', 53), ('missile_corvette', 60), ('flank_interceptor', 65)]
+   sec_1_emerald_foothills#5/w3v1
+     before [('red_blimp', 0), ('flank_interceptor', 15), ('missile_corvette', 55), ('flank_interceptor', 85)]
+     after  [('flank_interceptor', 15), ('red_blimp', 53), ('missile_corvette', 55), ('flank_interceptor', 85)]
+   sec_2_azure_armada#2/w1v0
+     before [('missile_corvette', 0), ('carrier_ace', 30)]
+     after  [('carrier_ace', 30), ('missile_corvette', 36)]
+   sec_2_azure_armada#2/w2v1
+     before [('heavy_gunship', 0), ('carrier_ace', 30)]
+     after  [('carrier_ace', 30), ('heavy_gunship', 35)]
+   sec_2_azure_armada#2/w3v0
+     before [('red_blimp', 0), ('torpedo_bomber', 15), ('carrier_ace', 45), ('missile_corvette', 60)]
+     after  [('torpedo_bomber', 17), ('carrier_ace', 45), ('red_blimp', 53), ('missile_corvette', 60)]
+   sec_2_azure_armada#2/w3v1
+     before [('red_blimp', 0), ('carrier_ace', 15), ('missile_corvette', 30), ('torpedo_bomber', 50)]
+     after  [('carrier_ace', 15), ('missile_corvette', 36), ('torpedo_bomber', 50), ('red_blimp', 53)]
+   sec_2_azure_armada#4/w1v0
+     before [('heavy_gunship', 0), ('carrier_ace', 30)]
+     after  [('carrier_ace', 30), ('heavy_gunship', 35)]
+   sec_2_azure_armada#4/w2v0
+     before [('missile_corvette', 0), ('torpedo_bomber', 30)]
+     after  [('torpedo_bomber', 30), ('missile_corvette', 36)]
+   sec_2_azure_armada#4/w3v0
+     before [('red_blimp', 0), ('carrier_ace', 10), ('missile_corvette', 30), ('carrier_ace', 40), ('flank_interceptor', 60)]
+     after  [('carrier_ace', 10), ('missile_corvette', 36), ('carrier_ace', 40), ('red_blimp', 53), ('flank_interceptor', 60)]
+   sec_2_azure_armada#4/w3v1
+     before [('red_blimp', 0), ('torpedo_bomber', 10), ('missile_corvette', 30), ('carrier_ace', 45), ('flank_interceptor', 70)]
+     after  [('torpedo_bomber', 17), ('missile_corvette', 36), ('carrier_ace', 45), ('red_blimp', 53), ('flank_interceptor', 70)]
+   sec_2_azure_armada#6/w1v0
+     before [('missile_corvette', 0), ('carrier_ace', 30)]
+     after  [('carrier_ace', 30), ('missile_corvette', 36)]
+   sec_2_azure_armada#6/w2v0
+     before [('heavy_gunship', 0), ('torpedo_bomber', 30)]
+     after  [('torpedo_bomber', 30), ('heavy_gunship', 35)]
+   sec_2_azure_armada#6/w3v0
+     before [('red_blimp', 0), ('carrier_ace', 10), ('missile_corvette', 30), ('torpedo_bomber', 45), ('carrier_ace', 65)]
+     after  [('carrier_ace', 10), ('missile_corvette', 36), ('torpedo_bomber', 45), ('red_blimp', 53), ('carrier_ace', 65)]
+   sec_2_azure_armada#6/w3v1
+     before [('red_blimp', 0), ('torpedo_bomber', 10), ('missile_corvette', 30), ('carrier_ace', 45), ('carrier_ace', 70)]
+     after  [('torpedo_bomber', 17), ('missile_corvette', 36), ('carrier_ace', 45), ('red_blimp', 53), ('carrier_ace', 70)]
+   sec_3_foundry_rail#1/w2v0
+     before [('missile_corvette', 0), ('foundry_interceptor', 30)]
+     after  [('foundry_interceptor', 30), ('missile_corvette', 36)]
+   sec_3_foundry_rail#1/w2v1
+     before [('heavy_gunship', 0), ('foundry_interceptor', 30)]
+     after  [('foundry_interceptor', 30), ('heavy_gunship', 35)]
+   sec_3_foundry_rail#1/w3v0
+     before [('red_blimp', 0), ('foundry_interceptor', 20), ('foundry_interceptor', 50)]
+     after  [('foundry_interceptor', 20), ('foundry_interceptor', 50), ('red_blimp', 53)]
+   sec_3_foundry_rail#1/w3v1
+     before [('red_blimp', 0), ('slag_minelayer', 20), ('foundry_interceptor', 35), ('slag_minelayer', 45), ('foundry_interceptor', 65)]
+     after  [('slag_minelayer', 24), ('foundry_interceptor', 35), ('slag_minelayer', 45), ('red_blimp', 53), ('foundry_interceptor', 65)]
+   sec_3_foundry_rail#3/w1v0
+     before [('heavy_gunship', 0), ('foundry_interceptor', 30)]
+     after  [('foundry_interceptor', 30), ('heavy_gunship', 35)]
+   sec_3_foundry_rail#3/w1v1
+     before [('missile_corvette', 0), ('foundry_interceptor', 30)]
+     after  [('foundry_interceptor', 30), ('missile_corvette', 36)]
+   sec_3_foundry_rail#3/w2v1
+     before [('heavy_gunship', 0), ('slag_minelayer', 30)]
+     after  [('slag_minelayer', 30), ('heavy_gunship', 35)]
+   sec_3_foundry_rail#3/w3v0
+     before [('red_blimp', 0), ('slag_minelayer', 20), ('foundry_interceptor', 35), ('foundry_interceptor', 50), ('foundry_interceptor', 65)]
+     after  [('slag_minelayer', 24), ('foundry_interceptor', 35), ('foundry_interceptor', 50), ('red_blimp', 53), ('foundry_interceptor', 65)]
+   sec_3_foundry_rail#3/w3v1
+     before [('red_blimp', 0), ('foundry_interceptor', 20), ('slag_minelayer', 45), ('foundry_interceptor', 70)]
+     after  [('foundry_interceptor', 20), ('slag_minelayer', 45), ('red_blimp', 53), ('foundry_interceptor', 70)]
+   sec_3_foundry_rail#5/w1v1
+     before [('missile_corvette', 0), ('foundry_interceptor', 30)]
+     after  [('foundry_interceptor', 30), ('missile_corvette', 36)]
+   sec_3_foundry_rail#5/w2v0
+     before [('missile_corvette', 0), ('foundry_interceptor', 30)]
+     after  [('foundry_interceptor', 30), ('missile_corvette', 36)]
+   sec_3_foundry_rail#5/w2v1
+     before [('heavy_gunship', 0), ('slag_minelayer', 30)]
+     after  [('slag_minelayer', 30), ('heavy_gunship', 35)]
+   sec_3_foundry_rail#5/w3v0
+     before [('red_blimp', 0), ('slag_minelayer', 20), ('foundry_interceptor', 20), ('slag_minelayer', 45), ('foundry_interceptor', 65)]
+     after  [('foundry_interceptor', 20), ('slag_minelayer', 24), ('slag_minelayer', 45), ('red_blimp', 53), ('foundry_interceptor', 65)]
+   sec_3_foundry_rail#5/w3v1
+     before [('red_blimp', 0), ('slag_minelayer', 20), ('foundry_interceptor', 20), ('foundry_interceptor', 70)]
+     after  [('foundry_interceptor', 20), ('slag_minelayer', 24), ('red_blimp', 53), ('foundry_interceptor', 70)]
+   sec_4_scorched_dune#1/w1v1
+     before [('missile_corvette', 0), ('dune_skimmer', 30)]
+     after  [('dune_skimmer', 30), ('missile_corvette', 36)]
+   sec_4_scorched_dune#1/w2v1
+     before [('heavy_gunship', 0), ('dune_skimmer', 30)]
+     after  [('dune_skimmer', 30), ('heavy_gunship', 35)]
+   sec_4_scorched_dune#1/w3v0
+     before [('red_blimp', 0), ('dune_skimmer', 20), ('dune_skimmer', 20), ('dune_skimmer', 50)]
+     after  [('dune_skimmer', 20), ('dune_skimmer', 20), ('dune_skimmer', 50), ('red_blimp', 53)]
+   sec_4_scorched_dune#1/w3v1
+     before [('red_blimp', 0), ('mirage_ace', 20), ('dune_skimmer', 35), ('dune_skimmer', 65)]
+     after  [('mirage_ace', 20), ('dune_skimmer', 35), ('red_blimp', 53), ('dune_skimmer', 65)]
+   sec_4_scorched_dune#3/w1v0
+     before [('heavy_gunship', 0), ('dune_skimmer', 30)]
+     after  [('dune_skimmer', 30), ('heavy_gunship', 35)]
+   sec_4_scorched_dune#3/w2v0
+     before [('missile_corvette', 0), ('mirage_ace', 30), ('mirage_ace', 30)]
+     after  [('mirage_ace', 30), ('mirage_ace', 30), ('missile_corvette', 36)]
+   sec_4_scorched_dune#3/w3v0
+     before [('red_blimp', 0), ('mirage_ace', 20), ('dune_skimmer', 35), ('mirage_ace', 50), ('dune_skimmer', 65)]
+     after  [('mirage_ace', 20), ('dune_skimmer', 35), ('mirage_ace', 50), ('red_blimp', 53), ('dune_skimmer', 65)]
+   sec_4_scorched_dune#3/w3v1
+     before [('red_blimp', 0), ('dune_skimmer', 20), ('mirage_ace', 45), ('dune_skimmer', 70)]
+     after  [('dune_skimmer', 20), ('mirage_ace', 45), ('red_blimp', 53), ('dune_skimmer', 70)]
+   sec_4_scorched_dune#5/w1v1
+     before [('missile_corvette', 0), ('dune_skimmer', 30)]
+     after  [('dune_skimmer', 30), ('missile_corvette', 36)]
+   sec_4_scorched_dune#5/w2v0
+     before [('heavy_gunship', 0), ('mirage_ace', 30), ('mirage_ace', 30)]
+     after  [('mirage_ace', 30), ('mirage_ace', 30), ('heavy_gunship', 35)]
+   sec_4_scorched_dune#5/w3v0
+     before [('red_blimp', 0), ('dune_skimmer', 20), ('mirage_ace', 45), ('dune_skimmer', 65)]
+     after  [('dune_skimmer', 20), ('mirage_ace', 45), ('red_blimp', 53), ('dune_skimmer', 65)]
+   sec_4_scorched_dune#5/w3v1
+     before [('red_blimp', 0), ('mirage_ace', 20), ('dune_skimmer', 35), ('dune_skimmer', 70)]
+     after  [('mirage_ace', 20), ('dune_skimmer', 35), ('red_blimp', 53), ('dune_skimmer', 70)]
+   sec_5_frostbound_perimeter#1/w1v0
+     before [('glacier_gunship', 0), ('cryo_interceptor', 30)]
+     after  [('cryo_interceptor', 30), ('glacier_gunship', 59)]
+   sec_5_frostbound_perimeter#1/w2v1
+     before [('glacier_gunship', 0), ('cryo_mine_drone', 30)]
+     after  [('cryo_mine_drone', 30), ('glacier_gunship', 59)]
+   sec_5_frostbound_perimeter#1/w3v0
+     before [('red_blimp', 0), ('cryo_interceptor', 20), ('cryo_interceptor', 20), ('cryo_interceptor', 50)]
+     after  [('cryo_interceptor', 20), ('cryo_interceptor', 20), ('cryo_interceptor', 50), ('red_blimp', 53)]
+   sec_5_frostbound_perimeter#1/w3v1
+     before [('red_blimp', 0), ('cryo_mine_drone', 20), ('cryo_interceptor', 35), ('cryo_interceptor', 65)]
+     after  [('cryo_mine_drone', 20), ('cryo_interceptor', 35), ('red_blimp', 53), ('cryo_interceptor', 65)]
+   sec_5_frostbound_perimeter#3/w1v0
+     before [('glacier_gunship', 0), ('cryo_interceptor', 30)]
+     after  [('cryo_interceptor', 30), ('glacier_gunship', 59)]
+   sec_5_frostbound_perimeter#3/w2v1
+     before [('glacier_gunship', 0), ('cryo_interceptor', 30)]
+     after  [('cryo_interceptor', 30), ('glacier_gunship', 59)]
+   sec_5_frostbound_perimeter#3/w3v0
+     before [('red_blimp', 0), ('cryo_mine_drone', 20), ('cryo_interceptor', 35), ('cryo_interceptor', 50), ('cryo_interceptor', 65)]
+     after  [('cryo_mine_drone', 20), ('cryo_interceptor', 35), ('cryo_interceptor', 50), ('red_blimp', 53), ('cryo_interceptor', 65)]
+   sec_5_frostbound_perimeter#3/w3v1
+     before [('red_blimp', 0), ('cryo_interceptor', 20), ('cryo_mine_drone', 45), ('cryo_interceptor', 70)]
+     after  [('cryo_interceptor', 20), ('cryo_mine_drone', 45), ('red_blimp', 53), ('cryo_interceptor', 70)]
+   sec_5_frostbound_perimeter#5/w1v1
+     before [('glacier_gunship', 0), ('cryo_interceptor', 30)]
+     after  [('cryo_interceptor', 30), ('glacier_gunship', 59)]
+   sec_5_frostbound_perimeter#5/w2v0
+     before [('glacier_gunship', 0), ('cryo_mine_drone', 30)]
+     after  [('cryo_mine_drone', 30), ('glacier_gunship', 59)]
+   sec_5_frostbound_perimeter#5/w3v0
+     before [('red_blimp', 0), ('cryo_interceptor', 20), ('cryo_mine_drone', 45), ('cryo_interceptor', 65)]
+     after  [('cryo_interceptor', 20), ('cryo_mine_drone', 45), ('red_blimp', 53), ('cryo_interceptor', 65)]
+   sec_5_frostbound_perimeter#5/w3v1
+     before [('red_blimp', 0), ('cryo_mine_drone', 20), ('cryo_interceptor', 35), ('cryo_interceptor', 70)]
+     after  [('cryo_mine_drone', 20), ('cryo_interceptor', 35), ('red_blimp', 53), ('cryo_interceptor', 70)]
+   sec_6_sky_citadel#1/w1v0
+     before [('sky_frigate', 0), ('aegis_ace', 30)]
+     after  [('aegis_ace', 30), ('sky_frigate', 88)]
+   sec_6_sky_citadel#1/w2v1
+     before [('sky_frigate', 0), ('citadel_rail_drone', 30)]
+     after  [('citadel_rail_drone', 30), ('sky_frigate', 88)]
+   sec_6_sky_citadel#1/w3v0
+     before [('red_blimp', 0), ('aegis_ace', 20), ('aegis_ace', 50)]
+     after  [('aegis_ace', 20), ('aegis_ace', 50), ('red_blimp', 53)]
+   sec_6_sky_citadel#1/w3v1
+     before [('red_blimp', 0), ('citadel_rail_drone', 20), ('aegis_ace', 35), ('aegis_ace', 65)]
+     after  [('citadel_rail_drone', 27), ('aegis_ace', 35), ('red_blimp', 53), ('aegis_ace', 65)]
+   sec_6_sky_citadel#3/w1v0
+     before [('sky_frigate', 0), ('aegis_ace', 30)]
+     after  [('aegis_ace', 30), ('sky_frigate', 88)]
+   sec_6_sky_citadel#3/w2v1
+     before [('sky_frigate', 0), ('aegis_ace', 30)]
+     after  [('aegis_ace', 30), ('sky_frigate', 88)]
+   sec_6_sky_citadel#3/w3v0
+     before [('red_blimp', 0), ('citadel_rail_drone', 20), ('aegis_ace', 35), ('aegis_ace', 50), ('aegis_ace', 65)]
+     after  [('citadel_rail_drone', 20), ('aegis_ace', 35), ('aegis_ace', 50), ('red_blimp', 53), ('aegis_ace', 65)]
+   sec_6_sky_citadel#3/w3v1
+     before [('red_blimp', 0), ('aegis_ace', 20), ('citadel_rail_drone', 45), ('aegis_ace', 70)]
+     after  [('aegis_ace', 20), ('citadel_rail_drone', 45), ('red_blimp', 53), ('aegis_ace', 70)]
+   sec_6_sky_citadel#5/w1v1
+     before [('sky_frigate', 0), ('aegis_ace', 30)]
+     after  [('aegis_ace', 30), ('sky_frigate', 88)]
+   sec_6_sky_citadel#5/w2v0
+     before [('sky_frigate', 0), ('citadel_rail_drone', 30)]
+     after  [('citadel_rail_drone', 30), ('sky_frigate', 88)]
+   sec_6_sky_citadel#5/w3v0
+     before [('red_blimp', 0), ('aegis_ace', 20), ('citadel_rail_drone', 45), ('aegis_ace', 65)]
+     after  [('aegis_ace', 20), ('citadel_rail_drone', 45), ('red_blimp', 53), ('aegis_ace', 65)]
+   sec_6_sky_citadel#5/w3v1
+     before [('red_blimp', 0), ('citadel_rail_drone', 20), ('aegis_ace', 35), ('aegis_ace', 70)]
+     after  [('citadel_rail_drone', 27), ('aegis_ace', 35), ('red_blimp', 53), ('aegis_ace', 70)]
+   sec_6_sky_citadel#6
+     before [('sky_frigate', 35), ('citadel_rail_drone', 110), ('aegis_ace', 210), ('super_bomber', 260), ('sky_frigate', 320), ('aegis_ace', 370), ('aegis_ace', 420), ('aegis_ace', 420), ('citadel_rail_drone', 530), ('sky_frigate', 640), ('aegis_ace', 740), ('aegis_ace', 740), ('citadel_rail_drone', 850), ('aegis_ace', 905), ('sky_frigate', 960), ('aegis_ace', 1060), ('citadel_rail_drone', 1150)]
+     after  [('citadel_rail_drone', 40), ('sky_frigate', 100), ('aegis_ace', 210), ('super_bomber', 260), ('sky_frigate', 320), ('aegis_ace', 370), ('aegis_ace', 420), ('aegis_ace', 420), ('citadel_rail_drone', 530), ('sky_frigate', 640), ('aegis_ace', 740), ('aegis_ace', 740), ('citadel_rail_drone', 850), ('aegis_ace', 905), ('sky_frigate', 960), ('aegis_ace', 1060), ('citadel_rail_drone', 1150)]
+formation relative-offset changes 2
+   ('classic_s2#0', 0, [], [32])
+   ('classic_s3#0', 0, [], [48])
+fixed-segment overruns (last member at >= duration) 0
+capped member0 (L>at, non-scroll, non-coop) 0
