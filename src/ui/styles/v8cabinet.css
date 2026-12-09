@@ -1257,6 +1257,7 @@ html.fs-v8ui body,
   background: repeating-conic-gradient(rgb(11 13 26 / 0.9) 0 25%, rgb(17 21 30 / 0.72) 0 50%) 0 0 / calc(2 * var(--px)) calc(2 * var(--px));
 }
 .fs-v8ui .fs-rb {
+  padding: calc(var(--rb-modal-pad) - 2px) 16px;
   font-family: var(--font-compact);
   background:
     var(--v8-rivet) 6px 6px / 8px 8px no-repeat,
@@ -2664,13 +2665,25 @@ html.fs-v8ui body,
   flex: none;
   image-rendering: pixelated;
 }
+.fs-v8ui .fs-rb.is-solo .fs-rb-cards {
+  gap: 4px;
+}
+.fs-v8ui .fs-rb-swap-in {
+  padding: 0 9px;
+}
+.fs-v8ui .fs-rb.is-solo .fs-rb-swap-grid {
+  column-gap: 8px;
+}
 .fs-v8ui .fs-rb.is-coop .fs-rb-swap-in {
   gap: 5px;
-  padding: 0 6px;
+  padding: 0 5px;
+}
+.fs-v8ui .fs-rb.is-coop .fs-rb-swap-grid {
+  column-gap: 4px;
 }
 .fs-v8ui .fs-rb-bay {
   gap: 2px;
-  padding: 4px 4px;
+  padding: 3px 5px;
 }
 .fs-v8ui .fs-rb-bay-head {
   display: flex;
