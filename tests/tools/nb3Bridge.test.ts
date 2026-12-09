@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import { buildPaletteEntries, hexToRgb } from '../../tools/artgen/clean.mjs';
+import {
+  auditAsset,
+  castDepthFieldShadow,
+  chromaSalientSnap,
+  eliminateAllOrphans,
+  extractDiffScarOverlay,
+  floodKeyBackground,
+  fuseTrackLBossHull,
+  wrapRivetedBezel,
+  type RgbaImg,
+} from '../../tools/artgen/nb3.mjs';
+
+function makeImg(w: number, h: number, fillHex: string | null = null): RgbaImg {
+  const data = new Uint8Array(w * h * 4);
+  if (fillHex) {
+    const [r, g, b] = hexToRgb(fillHex);
+    for (let i = 0; i < w * h; i++) {
+      data[i * 4] = r;
+      data[i * 4 + 1] = g;
+      data[i * 4 + 2] = b;
+      data[i * 4 + 3] = 255;
+    }
+  }
+  return { width: w, height: h, data };
+}
+
+function fillRect(img: RgbaImg, x0: number, y0: number, rw: number, rh: number, hexStr: string): void {
+  const [r, g, b] = hexToRgb(hexStr);
+  for (let y = y0; y < y0 + rh; y++) {
+    for (let x = x0; x < x0 + rw; x++) {
+      if (x < 0 || y < 0 || x >= img.width || y >= img.height) continue;
+      const o = (y * img.width + x) * 4;
+      img.data[o] = r;
+      img.data[o + 1] = g;
+      img.data[o + 2] = b;
+      img.data[o + 3] = 255;
+    }
+  }
+}
+
+describe('tools/artgen/nb3.mjs deterministic pixel-art bridge', () => {
+  const PAL = buildPaletteEntries([
+    '#0b0d1a',
+    '#120f0d',
+    '#38445a',
+    '#62728a',
+    '#93a4b8',
+    '#d0dce8',
+    '#08e8dc',
+    '#f89828',
+    '#ffd652',
+    '#b8202a',
+  ]);
+
+  it('floodKeyBackground strips border background while preserving identical dark pixels sealed inside', () => {
+    const im = makeImg(16, 16, '#0b0d1a');
+    fillRect(im, 3, 3, 10, 10, '#93a4b8');
+    fillRect(im, 6, 6, 4, 4, '#0b0d1a');
+    const keyed = floodKeyBackground(im, { tol: 12 });
+    expect(keyed.data[3]).toBe(0);
+    expect(keyed.data[(7 * 16 + 7) * 4 + 3]).toBe(255);
+  });
+
+  it('chromaSalientSnap preserves thin glowing cyan lines instead of averaging them into grey', () => {
+    const hi = makeImg(48, 48, '#120f0d');
+    fillRect(hi, 23, 8, 2, 32, '#08e8dc');
+    const snapped = chromaSalientSnap(hi, 12, 12, PAL, { chromaWeight: 2.2, zeroOrphans: false });
+    const st = auditAsset(snapped);
+    expect(st.colors).toContain('#08e8dc');
+    expect(st.forbiddenMagenta).toBe(0);
+    expect(st.semiAlphaPixels).toBe(0);
+  });
+
+  it('eliminateAllOrphans removes 100% of isolated single-pixel specks', () => {
+    const im = makeImg(12, 12, '#62728a');
+    fillRect(im, 5, 5, 1, 1, '#f89828');
+    fillRect(im, 9, 2, 1, 1, '#b8202a');
+    const clean = eliminateAllOrphans(im);
+    expect(auditAsset(clean).orphans).toBe(0);
+  });
+
+  it('wrapRivetedBezel produces exact +4px binary-alpha cabinet icons across ranks 1..3', () => {
+    const inner = makeImg(24, 24, '#38445a');
+    fillRect(inner, 6, 6, 12, 12, '#f89828');
+    for (const rank of [1, 2, 3] as const) {
+      const framed = wrapRivetedBezel(inner, { theme: 'steel', rank });
+      const st = auditAsset(framed);
+      expect(framed.width).toBe(28);
+      expect(framed.height).toBe(28);
+      expect(st.semiAlphaPixels).toBe(0);
+      expect(st.forbiddenMagenta).toBe(0);
+    }
+  });
+
+  it('fuseTrackLBossHull locks Track L silhouette, preserves outer boundary, hits 0 orphans, and reports IoU', () => {
+    const trackL = makeImg(32, 32, null);
+    fillRect(trackL, 4, 4, 24, 24, '#62728a');
+    fillRect(trackL, 4, 4, 24, 1, '#d0dce8');
+    fillRect(trackL, 4, 27, 24, 1, '#0b0d1a');
+
+    const nb3 = makeImg(64, 64, '#0b0d1a');
+    fillRect(nb3, 8, 8, 48, 48, '#93a4b8');
+    fillRect(nb3, 18, 18, 28, 28, '#38445a');
+
+    const res = fuseTrackLBossHull(trackL, nb3, PAL, { bgSeedRgb: [11, 13, 26], maxColors: 16 });
+    expect(res.rawIoU).toBeGreaterThanOrEqual(0.95);
+    expect(res.orphans).toBe(0);
+    expect(res.semiAlphaPixels).toBe(0);
+    expect(res.forbiddenMagenta).toBe(0);
+    expect(res.img.data[3]).toBe(0);
+    const o = (4 * 32 + 4) * 4;
+    expect([res.img.data[o], res.img.data[o + 1], res.img.data[o + 2]]).toEqual(hexToRgb('#d0dce8'));
+  });
+
+  it('extractDiffScarOverlay isolates surgical battle-damage craters and suppresses undamaged zones', () => {
+    const mask = makeImg(32, 32, null);
+    fillRect(mask, 4, 4, 24, 24, '#62728a');
+    const clean = makeImg(32, 32, null);
+    fillRect(clean, 4, 4, 24, 24, '#62728a');
+
+    const dmg = makeImg(64, 64, '#0b0d1a');
+    fillRect(dmg, 8, 8, 48, 48, '#62728a');
+    fillRect(dmg, 24, 24, 16, 16, '#0b0d1a');
+    fillRect(dmg, 28, 28, 8, 8, '#f89828');
+
+    const scar = extractDiffScarOverlay(clean, dmg, mask, PAL);
+    expect(scar.opaquePixels).toBeGreaterThan(20);
+    expect(scar.opaquePixels).toBeLessThan(120);
+    expect(scar.semiAlphaPixels).toBe(0);
+    expect(scar.forbiddenMagenta).toBe(0);
+    expect(scar.img.data[(6 * 32 + 6) * 4 + 3]).toBe(0);
+  });
+
+  it('castDepthFieldShadow casts longer 45-deg SE shadows from tall depth peaks than low ledges', () => {
+    // Tall tower at (2..7, 2..7), low shed at (2..7, 12..17) — after trim (x0=2,y0=2):
+    // tower occupies (0..5, 0..5), shed occupies (0..5, 10..15).
+    const body = makeImg(20, 20, null);
+    fillRect(body, 2, 2, 6, 6, '#93a4b8');
+    fillRect(body, 2, 12, 6, 6, '#62728a');
+    const depth = makeImg(20, 20, '#000000');
+    fillRect(depth, 2, 2, 6, 6, '#ffffff');
+    fillRect(depth, 2, 12, 6, 6, '#202020');
+
+    const shadowed = castDepthFieldShadow(body, depth, { maxShadowLen: 8, minShadowLen: 2 });
+    // Tower corner (5,5) casts 8px SE to (13,13), so (11,11) has shadow alpha 150
+    const tallShadowAlpha = shadowed.data[(11 * shadowed.width + 11) * 4 + 3];
+    // Low shed corner (5,15) only casts 2px SE to (7,17), so (11,17) has no shadow (alpha 0)
+    const lowFarShadowAlpha = shadowed.data[(17 * shadowed.width + 11) * 4 + 3];
+    expect(tallShadowAlpha).toBe(150);
+    expect(lowFarShadowAlpha).toBe(0);
+  });
+});
