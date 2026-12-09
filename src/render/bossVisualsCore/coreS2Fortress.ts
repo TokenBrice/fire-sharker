@@ -28,22 +28,22 @@ const P = 'v8b_cs2_';
 
 // ── Geometry (mirrors tools/spritegen/units/bossS2/*.ts; tests/render/coreS2BossArtBible.test.ts pins it) ─────────
 
-/** Hull water shadow offset (screen px), long to the lower-right (same as `HULL_SHADOW` in the wash generator). */
-export const V8_CS2_HULL_SHADOW = [9, 11] as const;
+/** Hull water shadow offset (screen px), darker and bolder to the lower-right (same as `HULL_SHADOW`). */
+export const V8_CS2_HULL_SHADOW = [13, 14] as const;
 /** Wash frames (bow wave, side wash, wakes): 2 px of travel per frame, 2 ticks per frame = the sea's scroll. */
 export const V8_CS2_WASH_FRAMES = 8;
 /** Damage spots [x, y, radius, tier] — identical to `DAMAGE_SPOTS` in tools/spritegen/units/bossS2/damage.ts. */
 export const V8_CS2_DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-52, -30, 6, 1], [48, 36, 6, 1], [10, -44, 5, 1], [-88, 6, 4, 1],
-  [-56, 30, 8, 2], [54, -36, 7, 2], [-8, 38, 6, 2], [90, -30, 4, 2],
-  [24, -40, 8, 3], [-24, 44, 7, 3], [58, 6, 8, 3], [-46, -44, 6, 3],
+  [-50, -30, 6, 1], [44, 36, 6, 1], [10, -44, 5, 1], [-76, 6, 4, 1],
+  [-52, 30, 8, 2], [48, -36, 7, 2], [-8, 38, 6, 2], [76, -28, 4, 2],
+  [24, -40, 8, 3], [-24, 44, 7, 3], [52, 6, 8, 3], [-44, -42, 6, 3],
 ];
 /** Render-only machinery (screen px): mast radar, exhaust uptakes, secondary mounts [x, y, side], pontoon bows. */
 export const V8_CS2_RADAR = [0, 27] as const;
 export const V8_CS2_STACKS: readonly (readonly [number, number])[] = [[-23, 40], [23, 40]];
-export const V8_CS2_SECONDARIES: readonly (readonly [number, number, -1 | 1])[] = [[-70, 4, -1], [70, 4, 1], [-92, -16, -1], [92, -16, 1]];
-const PONTOON_BOW_Y = -40;
-const PONTOON_X = 92;
+export const V8_CS2_SECONDARIES: readonly (readonly [number, number, -1 | 1])[] = [[-63, 4, -1], [63, 4, 1], [-77, -16, -1], [77, -16, 1]];
+const PONTOON_BOW_Y = -42;
+const PONTOON_X = 77;
 const STERN_Y = 50;
 const TURRETS: readonly (readonly [string, number, number])[] = [
   ['boss_s2_dreadnought_turret_fl', -36, 18], ['boss_s2_dreadnought_turret_fr', 36, 18],
@@ -62,7 +62,7 @@ const V8_SCARS: readonly BossScarLayerSpec[] = [
   { tierSprites: [sid(`${P}dmg_1`), sid(`${P}dmg_2`), sid(`${P}dmg_3`)], offsetX: 0, offsetY: 0 },
 ];
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [
-  { spriteId: 'boss_s2_hull', offsetX: 0, offsetY: 0, alphaScale: 0.95, shadowDx: V8_CS2_HULL_SHADOW[0], shadowDy: V8_CS2_HULL_SHADOW[1] },
+  { spriteId: 'boss_s2_hull', offsetX: 0, offsetY: 0, alphaScale: 1.45, shadowDx: V8_CS2_HULL_SHADOW[0], shadowDy: V8_CS2_HULL_SHADOW[1] },
 ];
 const V8_BLASTS = makeChainBlastPoints(90, 100);
 

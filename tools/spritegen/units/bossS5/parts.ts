@@ -17,7 +17,7 @@ export function gunMesh(rot: number): Mesh {
   m.push(...prism(ngon(0, 0, 10.5, 10.5, 18, Math.PI / 18), 0, 1.6, { ...IRON })); // turntable ring
   const house: P2[] = [[-8, -9], [8, -9], [10.5, -4], [10.5, 3], [7, 8.5], [-7, 8.5], [-10.5, 3], [-10.5, -4]];
   m.push(...prism(house, 1.6, 7, { ...HULL, topScale: [0.82, 0.78], topShift: [0, -1.2], sideMat: HULL_DK }));
-  m.push(...box(-7, -8.5, 7, -5.5, 7, 7.6, { ...FROST, topScale: [0.95, 0.7] })); // rimed rear roof edge
+  m.push(...box(-6.8, -8.2, 6.8, -1.5, 7, 7.8, { ...FROST, topScale: [0.92, 0.85] })); // ice-white armoured turret crown
   m.push(...box(-10, -2, -7.6, 3, 5.6, 6.6, ORG_LT)); // signal cheek flashes
   m.push(...box(7.6, -2, 10, 3, 5.6, 6.6, ORG_LT));
   for (const bx of [-3, 3]) {
@@ -25,7 +25,7 @@ export function gunMesh(rot: number): Mesh {
     m.push(...box(bx - 1, 9, bx + 1, 22, 3.4, 5, IRON_LT));
     m.push(...box(bx - 1.4, 20, bx + 1.4, 23, 3.2, 5.3, IRON)); // muzzle brake
   }
-  m.push(...box(-3, -6, 3, -1.5, 7, 8.4, HULL_LT)); // commander's hood
+  m.push(...box(-3, -6, 3, -1.5, 7.8, 8.8, HULL_DK)); // dark commander's cupola on pale roof
   return rotZ(m, rot);
 }
 export const GUN_SPEC: RenderSpec = { w: 52, h: 52, ax: 26, ay: 26, coverage: 6, edgeStep: 0.7, oblique: O, contrast: 'punchy', shadowReach: 40, maxColours: 16, noCrease: ['cryo_frost'] };
@@ -103,7 +103,7 @@ function leaf(side: -1 | 1, m: Mesh, ox = 0): void {
   const outer = side < 0 ? x0 + 1 : x1 - 3.4;
   for (const y of [-13, -5, 3, 11]) m.push(...box(outer, y - 1.2, outer + 2.4, y + 1.2, 6, 6.4, ORG_LT)); // hazard ticks
   const rib = side < 0 ? x0 + 6 : x1 - 9;
-  m.push(...box(rib, -13, rib + 3, 13, 6, 7.2, { ...HULL_LT, topScale: [0.7, 0.96] }));
+  m.push(...box(rib, -13, rib + 3, 13, 6, 7.2, { ...FROST, topScale: [0.75, 0.96] }));
 }
 
 export function coreMesh(state: 'locked' | 'bay' | 'exposed'): Mesh {

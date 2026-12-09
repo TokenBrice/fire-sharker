@@ -37,9 +37,9 @@ export function bayFrame(k: number, n: number): Frame {
     const L = 7 - open; // leaf width from the outer frame
     const leftLeaf = x <= L, rightLeaf = x >= W - 1 - L;
     if (L > 0 && (leftLeaf || rightLeaf)) {
-      // leaf: navy plate with a lit top lip and an orange stripe on its leading edge
+      // leaf: gunmetal plate with a lit top lip and an orange stripe on its leading edge
       const lead = x === L || x === W - 1 - L;
-      setPx(out, x, y, lead ? 'livery_orange' : 'ace_navy', lead ? 3 : y === 1 ? 2 : 1);
+      setPx(out, x, y, lead ? 'livery_orange' : 'crane_gunmetal', lead ? 3 : y === 1 ? 2 : 1);
     } else {
       // lift well: dark with amber deck lamps and the lift deck rising (a lit band)
       const lamp = (y === 2 || y === H - 3) && (x % 4 === 1);

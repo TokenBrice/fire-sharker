@@ -27,8 +27,8 @@ export const SOCKETS = {
 
 /** Wing levels (model px): underside, root thickness. */
 export const WING_Z = 8;
-/** Engine nacelle centre-lines (screen x, one side; mirrored). */
-export const NACELLE_X = [30, 66, 101] as const;
+/** Engine nacelle centre-lines (screen x, one side; mirrored) — clear all 4 gun barbettes while staying on-screen at sway extremes. */
+export const NACELLE_X = [29, 66, 102] as const;
 /** Fuselage roof height (model px) and the render-only dorsal turret rings / bomb bay (screen px). */
 export const FUSE_TOP = 25;
 export const DORSAL = [[0, 38], [0, -58]] as const;
@@ -38,16 +38,16 @@ interface Planform { readonly span: number; readonly le: readonly P2[]; readonly
 
 const PLANFORM: Record<Variant, Planform> = {
   A: {
-    span: 131,
-    le: [[0, 40], [20, 37], [60, 25], [100, 12], [122, 5], [128, 2], [131, -3]],
-    te: [[0, -36], [20, -35], [60, -29], [100, -21], [122, -16], [128, -13], [131, -8]],
-    t: [[0, 7.5], [60, 5.5], [110, 3.2], [131, 1.6]],
+    span: 117,
+    le: [[0, 40], [20, 37], [60, 25], [96, 13], [110, 7], [115, 4], [117, -1]],
+    te: [[0, -36], [20, -35], [60, -29], [96, -21], [110, -16], [115, -13], [117, -8]],
+    t: [[0, 7.5], [60, 5.5], [100, 3.2], [117, 1.6]],
   },
   B: {
-    span: 131,
-    le: [[0, 58], [20, 47], [60, 26], [100, 6], [126, -8], [131, -12]],
-    te: [[0, -44], [20, -34], [44, -30], [70, -34], [100, -30], [126, -22], [131, -17]],
-    t: [[0, 11], [40, 8], [100, 4], [131, 1.8]],
+    span: 117,
+    le: [[0, 58], [20, 47], [60, 26], [95, 8], [112, -5], [117, -9]],
+    te: [[0, -44], [20, -34], [44, -30], [70, -34], [95, -29], [112, -20], [117, -15]],
+    t: [[0, 11], [40, 8], [95, 4], [117, 1.8]],
   },
 };
 
@@ -79,7 +79,7 @@ export function wingMesh(v: Variant, x0: number, x1: number, paint: WingPaint, m
   const xs: number[] = [];
   const marks = new Set<number>([x0, x1]);
   for (const p of [...pf.le, ...pf.te, ...pf.t]) if (p[0] > x0 && p[0] < x1) marks.add(p[0]);
-  for (const b of [22, 36, 46, 54, 72, 86, 100, 111, 119, 123]) if (b > x0 && b < x1) marks.add(b);
+  for (const b of [22, 36, 46, 54, 70, 84, 96, 108, 111, 115]) if (b > x0 && b < x1) marks.add(b);
   const sorted = [...marks].sort((a, b) => a - b);
   for (let i = 0; i + 1 < sorted.length; i++) {
     const a = sorted[i]!, b = sorted[i + 1]!;
@@ -124,10 +124,10 @@ const OL_DK2 = { mat: 'gantry_olive', bias: -2 } as const;
 const FI_W = { mat: 'foundry_iron', bias: 0 } as const;
 export const paintA: WingPaint = (x, u) => {
   const ax = Math.abs(x);
-  if (ax > 123) return RD;
-  if (ax > 111 && ax < 119) return IV;
-  if (u < 0.07) return ST;
-  if (u > 0.77 && ax > 36 && ax < 111) return OL_DK2;
+  if (ax > 111) return RD;
+  if (ax > 108 && ax <= 111) return IV;
+  if (u < 0.08) return ST;
+  if (u > 0.77 && ax > 36 && ax < 108) return OL_DK2;
   // Bold asymmetric diagonal dune-raider splinter camo (dark olive-drab + warm dark umber-iron polygons)
   const diag = x + u * 64;
   const splinter =
@@ -153,14 +153,21 @@ const FUSE_RZ = 0.8;
 
 function nacelle(v: Variant, x: number, top: number): Mesh {
   const m: Mesh = [];
+  const ax = Math.abs(x);
   const le = leAt(v, x), te = teAt(v, x);
-  const r = x < 40 ? 7 : x < 80 ? 6.6 : 5.8;
+  const r = ax < 40 ? 6.4 : ax < 80 ? 5.8 : 4.6;
   const cz = top - r * 0.86;
-  const nose = le + (x < 40 ? 11 : x < 80 ? 10 : 9);
+  const nose = le + (ax < 40 ? 11 : ax < 80 ? 10 : 9);
   const tail = te + 4;
   if (v === 'A') {
-    // Armored dark-gunmetal nacelles with steel collector ring & crimson cowl: pop cleanly off BOTH olive and umber camo!
+    // Armored dark-gunmetal nacelles with stepped supercharger intake hood, steel collector ring & crimson cowl
     m.push(...lathe([[tail, 1.5], [tail + 6, r * 0.75], [te + 16, r * 0.95], [le, r], [nose - 7, r]], 16, { ...DK_LT, cx: x, cz, rz: 0.86 }));
+    // Compact armored forward supercharger scoop so cooling louvers stay crisp along the aft nacelle
+    const sw = r * 0.42;
+    m.push(...prism(
+      [[x - sw, nose - 21], [x + sw, nose - 21], [x + sw * 1.05, nose - 9], [x - sw * 1.05, nose - 9]],
+      top - 0.8, top + 1.5, { ...DK_LT, sideMat: FI_DK, topScale: [0.76, 0.9] },
+    ));
     m.push(...lathe([[nose - 7.2, r + 0.2], [nose - 4.8, r + 0.3]], 16, { ...ST_MD, cx: x, cz, rz: 0.86 })); // steel exhaust collector ring
     m.push(...lathe([[nose - 5, r + 0.45], [nose - 1, r + 0.3], [nose, r - 0.6]], 16, { ...RD, cx: x, cz, rz: 0.86 })); // crimson cowl ring
     m.push(...lathe([[nose - 0.5, r - 1.4], [nose + 1.5, r - 2.4], [nose + 3.2, 2.4], [nose + 4.6, 0.6]], 12, { ...ST, cx: x, cz, rz: 0.86 })); // steel spinner
@@ -281,11 +288,11 @@ export function airframeDecals(v: Variant = 'A'): Decal[] {
 /** Panel-break bevels painted after the render: [x0, y0, x1, y1] screen lines (one side; mirrored). */
 const BREAKS: readonly (readonly [number, number, number, number])[] = [
   // main wing spar & flap/aileron hinge line
-  [18, 8, 122, -4],
-  [36, -21, 122, -10],
+  [18, 8, 107, -3],
+  [36, -21, 107, -10],
   // chordwise panel breaks outboard of each nacelle
   [44, 26, 44, -26],
-  [86, 22, 88, -20],
+  [82, 21, 84, -19],
 ];
 
 /** Groove + lit lip on camo wing plates (cleanly skipping engine nacelles and gun barbettes). */
@@ -315,7 +322,7 @@ export function paintBevels(f: Frame, ax: number, ay: number, v: Variant = 'A'):
   // polished steel leading edge gets a 1 px bright glint line along its very front
   for (let x = -ax; x < f.w - ax; x++) {
     const ac = Math.abs(x);
-    if (ac < 18 || ac > 122) continue;
+    if (ac < 18 || ac > 107) continue;
     for (let y = f.h - 1; y >= 0; y--) {
       const c = rampAt(f, ax + x, y);
       if (c && c[0] === 'naval_steel') {

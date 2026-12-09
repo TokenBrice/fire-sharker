@@ -37,8 +37,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c6-boss');
 
 /** Pinned SHA-256 hashes of the committed c6-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '0b2521abca2cae116d3d35622195111c9e5c01e026a88aff7079229a9b8d761e',
-  image: '6c4a41ff7d44c93200f42f2e05dddd64425d267f895322c04f4631f2749212d7',
+  manifest: 'df5c570b8cc0d358628d8194cc1542bcbd6f184a13cc775c231f3561a1d8972b',
+  image: '732390fb8c08c925bd3e11f6cbfdbbda3d967db7d298e80555727f9345f2a2f2',
 } as const;
 
 interface Entry {
@@ -172,10 +172,10 @@ describe('v0.8 art bible: Stage 6 boss pack (assets/sprites/c6-boss)', () => {
     }
   });
 
-  it('fills the screen width: wingspan >= 250 px of the 270 px field, >= 170 px nose to tail', () => {
+  it('stays within 250 px span so sway extremes do not slice wing turrets or engines (<= 250 px wide, >= 170 px nose to tail)', () => {
     const hull = inspect(byId.get('v8b_c6_hull')!);
-    expect(hull.bbox[0]).toBeGreaterThanOrEqual(250);
-    expect(hull.bbox[0]).toBeLessThanOrEqual(270);
+    expect(hull.bbox[0]).toBeGreaterThanOrEqual(232);
+    expect(hull.bbox[0]).toBeLessThanOrEqual(250);
     expect(hull.bbox[1]).toBeGreaterThanOrEqual(170);
   });
 

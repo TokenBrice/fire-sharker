@@ -33,14 +33,14 @@ const sid = (id: string): SpriteId => id as SpriteId;
 // ── Geometry (mirrors tools/spritegen/units/bossS5/{hull,damage}.ts and the build's FRAMES; tests pin it) ───────────
 export const V8_S5_FRAMES = { track: 4, bay: 4, spray: 6, vapour: 6, jet: 4, fire: 4, smoke: 6, burst: 6, spark: 3, crack: 4, sink: 4 } as const;
 export const V8_S5_TRACK_X = 87;
-export const V8_S5_TRACK_Y1 = 84;
+export const V8_S5_TRACK_Y1 = 78;
 export const V8_S5_BAYS: readonly (readonly [number, number])[] = [[-34, -45], [34, -45]];
 export const V8_S5_LANE_ENDS: readonly (readonly [number, number])[] = [[-58, -58], [58, -58]];
 export const V8_S5_TANK_X = 58;
 export const V8_S5_TANK_R = 7;
-export const V8_S5_FUNNEL = [56, 50] as const;
-export const V8_S5_STACKS: readonly (readonly [number, number])[] = [[-30, 60], [-46, 60]];
-export const V8_S5_MAST = [50, 26] as const;
+export const V8_S5_FUNNEL = [56, 48] as const;
+export const V8_S5_STACKS: readonly (readonly [number, number])[] = [[-30, 58], [-46, 58]];
+export const V8_S5_MAST = [48, 24] as const;
 /** Damage spots [x, y, radius, tier] — identical to `DAMAGE` in tools/spritegen/units/bossS5/damage.ts. */
 export const V8_S5_DAMAGE: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
   [-46, -48, 5, 1], [54, 62, 5, 1], [-24, 30, 4, 1],
@@ -50,7 +50,7 @@ export const V8_S5_DAMAGE: readonly (readonly [number, number, number, 1 | 2 | 3
 /** Ruptured coolant tanks [side, y, tier] — identical to `TANK_RUPTURES` in the generator. */
 export const V8_S5_TANK_RUPTURES: readonly (readonly [-1 | 1, number, 2 | 3])[] = [[-1, 4, 2], [1, -4, 3]];
 /** Ground shadow offset (lower-right, a tall machine on the ground). */
-export const V8_S5_SHADOW = [6, 7] as const;
+export const V8_S5_SHADOW = [7, 8] as const;
 /** Defeat-sequence age at which the hulk replaces the hull (the renderer's split-hulk pass). */
 const HULK_AGE = 82;
 
@@ -137,7 +137,7 @@ export function v8S5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const hulkFade = hulk ? clamp01(1 - (age - 125) / 30) : 1;
 
   // ── Ground shadow (hard, lower-right); gone once the hull has broken through the ice
-  if (!hulk) emit('v8b_s5_shadow', V8_S5_SHADOW[0], V8_S5_SHADOW[1], 'shadow', 0.55);
+  if (!hulk) emit('v8b_s5_shadow', V8_S5_SHADOW[0], V8_S5_SHADOW[1], 'shadow', 0.62);
 
   // ── Ice under the dying carrier: cracks spread from the first blasts, then the hole of open water under the hulk
   if (dead) {

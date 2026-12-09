@@ -14,7 +14,7 @@
 import { lathe, ngon, type Mesh, type P2 } from '../../mesh.ts';
 import type { Decal, RenderSpec } from '../../render.ts';
 import {
-  AM, AM_DK, AM_HOT, AM_LT, BR, BR_DK, IR, IR_DK, IR_LT, O, RU, RU_DK, RU_LT, ST,
+  AM, AM_DK, AM_HOT, AM_LT, BONE, BONE_DK, BONE_LT, BR, BR_DK, IR, IR_DK, IR_LT, O, RU, RU_DK, RU_LT, ST,
   at, disc, line, oval, sbox, slab,
 } from './lib.ts';
 
@@ -69,65 +69,79 @@ export function hullMesh(v: Variant = 'A'): Mesh {
   m.push(...slab([[-50, -72], [50, -72], [54, -64], [54, 64], [-54, 64], [-54, -64]], 4, 12, IR_DK, { ts: 0.99 }));
   for (const s of [-1, 1] as const) {
     m.push(...sbox(s < 0 ? -54 : 44, -40, s < 0 ? -44 : 54, 40, 8, 13, IR, { ts: [0.86, 0.98], side: IR_DK }));
-    // steam cylinders at the front corners: big rust drums with brass end covers, valve chest on top
+    m.push(...sbox(s < 0 ? -51 : 45, -36, s < 0 ? -45 : 51, 36, 13, 14.2, BONE_DK, { ts: [0.88, 0.97] })); // pale walkway lip
+    // steam cylinders at the front corners: big rust drums with brass end covers, pale-topped valve chest on top
     const [cx, cy] = CYLINDERS[s < 0 ? 0 : 1]!;
     m.push(...lathe([[cy - 8 + 18 * O, 0], [cy - 8 + 18 * O, 7.5], [cy + 10 + 18 * O, 7.5], [cy + 10 + 18 * O, 0]], 14, { ...RU, cx, cz: 11 }));
     m.push(...lathe([[cy + 10 + 18 * O, 6.5], [cy + 12 + 18 * O, 5.8], [cy + 12.6 + 18 * O, 0]], 12, { ...BR, cx, cz: 11 }));
-    m.push(...sbox(cx - 4, cy - 10, cx + 4, cy + 6, 14, 21, IR, { ts: [0.84, 0.9] }));
+    m.push(...sbox(cx - 4.2, cy - 10, cx + 4.2, cy + 6, 14, 20.5, IR, { ts: [0.86, 0.9] }));
+    m.push(...sbox(cx - 3.4, cy - 8.5, cx + 3.4, cy + 4.5, 20.5, 21.8, BONE, { ts: [0.88, 0.9] }));
     m.push(...sbox(s < 0 ? cx + 4 : 42, cy - 8, s < 0 ? -42 : cx - 4, cy + 4, 10, 16, IR_DK));
   }
 
-  // ── B. Main deck: near-black armour body, waisted at the furnace; bold bevelled flank plates
+  // ── B. Main deck: dark foundry-iron chassis with pale bone-cream armoured upper flank decks & forward shoulder cowls
   m.push(...slab(bodyOutline(), 10, Z, IR_DK, { ts: 0.975, side: IR_DK }));
   for (const s of [-1, 1] as const) {
-    m.push(...slab(s < 0 ? [[-38, -34], [-18, -34], [-16, 44], [-38, 44]] : [[18, -34], [38, -34], [38, 44], [16, 44]], Z, Z + 2, IR, { ts: [0.84, 0.96] }));
+    m.push(...slab(s < 0 ? [[-38, -34], [-18, -34], [-16, 44], [-38, 44]] : [[18, -34], [38, -34], [38, 44], [16, 44]], Z, Z + 2.4, BONE, { ts: [0.86, 0.96], side: IR_DK }));
+    // stepped forward armoured shoulder glacis flanking the boiler with crisp dark radiator louvers
+    const cowl: P2[] = s < 0
+      ? [[-44, 38], [-17, 38], [-17, 60], [-36, 60], [-44, 54]]
+      : [[17, 38], [44, 38], [44, 54], [36, 60], [17, 60]];
+    m.push(...slab(cowl, Z, Z + 4.2, BONE, { ts: [0.88, 0.9], side: IR_DK }));
+    for (const ly of [44, 48, 52]) m.push(...sbox(s < 0 ? -37 : 22, ly, s < 0 ? -22 : 37, ly + 1.8, Z + 4.2, Z + 5.0, IR_DK));
   }
 
-  // ── C. The nose (south): boiler barrel banded in rust, an armoured ram plough with a glowing firebox grille and
-  //       furnace-eye lamps
-  const bz = 22, br = 13;
-  m.push(...lathe([[26 + (bz + br) * O, 0], [26 + (bz + br) * O, br], [62 + (bz + br) * O, br], [64 + (bz + br) * O, br - 1.5], [64.5 + (bz + br) * O, 0]], 22, { ...IR, cz: bz }));
-  for (const y of [34, 46, 58]) m.push(...lathe([[y + (bz + br) * O, 0], [y + (bz + br) * O, br + 0.9], [y + 2.2 + (bz + br) * O, br + 0.9], [y + 2.2 + (bz + br) * O, 0]], 22, { ...RU, cz: bz }));
+  // ── C. The nose (south): pale bone-cream armoured boiler jacket banded in dark iron & rust, ram plough with pale brow
+  //       glacis, glowing firebox grille and furnace-eye lamps
+  const bz = 22, br = 13.5;
+  m.push(...lathe([[26 + (bz + br) * O, 0], [26 + (bz + br) * O, br], [62 + (bz + br) * O, br], [64 + (bz + br) * O, br - 1.5], [64.5 + (bz + br) * O, 0]], 22, { ...BONE, cz: bz }));
+  for (const y of [33, 45, 57]) m.push(...lathe([[y + (bz + br) * O, 0], [y + (bz + br) * O, br + 0.9], [y + 2.6 + (bz + br) * O, br + 0.9], [y + 2.6 + (bz + br) * O, 0]], 22, { ...IR_DK, cz: bz }));
   m.push(...slab([[-48, 62], [48, 62], [42, 80], [14, 94], [-14, 94], [-42, 80]], 0, 14, IR, { ts: [0.84, 0.72], shift: [0, -2], side: IR_DK }));
-  m.push(...slab([[-36, 66], [36, 66], [30, 78], [9, 87], [-9, 87], [-30, 78]], 14, 17, IR, { ts: [0.9, 0.8] }));
-  m.push(...slab([[-36, 66], [36, 66], [35, 68], [-35, 68]], 17, 17.6, RU, {}));
-  m.push(...sbox(-15, 70, 15, 80, 16.4, 17.3, AM_LT));
-  for (const x of [-12, -7, -2, 3, 8, 13]) m.push(...sbox(x - 0.9, 69.5, x + 0.9, 80.5, 17.3, 18.4, IR_DK));
+  m.push(...slab([[-44, 63], [44, 63], [38, 79], [12, 91], [-12, 91], [-38, 79]], 14, 15.6, BONE_DK, { ts: [0.94, 0.9], side: IR_DK })); // pale lower plough bevel rim
+  m.push(...slab([[-37, 65], [37, 65], [31, 78], [10, 88], [-10, 88], [-31, 78]], 15.6, 17.8, BONE, { ts: [0.9, 0.82], side: IR_DK }));
+  m.push(...slab([[-36, 65], [36, 65], [35, 67.6], [-35, 67.6]], 17.8, 18.4, RU, {}));
+  m.push(...sbox(-15, 70, 15, 80, 17.2, 18.2, AM_LT));
+  for (const x of [-12, -7, -2, 3, 8, 13]) m.push(...sbox(x - 0.9, 69.5, x + 0.9, 80.5, 18.2, 19.2, IR_DK));
   for (const [lx, ly] of LAMPS) {
-    m.push(...disc(lx, ly - 2, 4.4, 14, 19, IR_DK, { ts: 0.86 }, 12));
-    m.push(...disc(lx, ly - 2, 2.6, 19, 19.4, AM_LT, {}, 10));
+    m.push(...disc(lx, ly - 2, 4.4, 14, 19.6, IR_DK, { ts: 0.86 }, 12));
+    m.push(...disc(lx, ly - 2, 2.6, 19.6, 20.0, AM_LT, {}, 10));
   }
 
-  // ── D. Turret barbettes (overhanging the waist) and the furnace hearth (the core sprite sits in its mouth)
+  // ── D. Turret barbettes (overhanging the waist) and the pale armoured furnace dome collar (core sits in its mouth)
   for (const id of TURRET_IDS) {
     const [sx, sy] = SOCKETS.turrets[id];
     m.push(...disc(sx, sy, 14, 12, BARBETTE_Z, IR, { ts: 0.95, side: IR_DK }, 24));
-    m.push(...disc(sx, sy, 14.2, BARBETTE_Z - 1.6, BARBETTE_Z - 0.4, RU, { ts: 1 }, 24));
+    m.push(...disc(sx, sy, 14.2, BARBETTE_Z - 1.6, BARBETTE_Z - 0.2, BONE_DK, { ts: 1 }, 24));
     m.push(...disc(sx, sy, 11.5, BARBETTE_Z, BARBETTE_Z + 0.4, IR_DK, {}, 20));
   }
-  m.push(...slab(ngon(0, 0, 25, 24, 16, Math.PI / 16), Z, FURNACE_Z, IR_LT, { ts: [0.92, 0.92], side: IR_DK }));
-  m.push(...slab(ngon(0, 0, 25.4, 24.4, 16, Math.PI / 16), FURNACE_Z - 3.4, FURNACE_Z - 2, RU, { ts: 1 }));
-  m.push(...slab(ngon(0, 0, 21, 20, 20, Math.PI / 20), FURNACE_Z - 0.4, FURNACE_Z + 0.1, AM, { ts: 1 }));
-  m.push(...slab(ngon(0, 0, 19, 18, 20, Math.PI / 20), FURNACE_Z - 4, FURNACE_Z + 0.2, IR_DK, { ts: 1 }));
-  for (const [vx, vy] of VENTS) m.push(...sbox(vx - 1.6, vy - 4, vx + 1.6, vy + 4, FURNACE_Z - 0.2, FURNACE_Z + 0.4, AM_LT));
+  m.push(...slab(ngon(0, 0, 26, 25, 16, Math.PI / 16), Z, FURNACE_Z - 2, IR_DK, { ts: [0.94, 0.94], side: IR_DK }));
+  m.push(...slab(ngon(0, 0, 25, 24, 16, Math.PI / 16), FURNACE_Z - 2, FURNACE_Z, BONE, { ts: [0.93, 0.93], side: BONE_DK }));
+  m.push(...slab(ngon(0, 0, 21, 20, 20, Math.PI / 20), FURNACE_Z - 0.4, FURNACE_Z + 0.2, AM, { ts: 1 }));
+  m.push(...slab(ngon(0, 0, 19, 18, 20, Math.PI / 20), FURNACE_Z - 4, FURNACE_Z + 0.3, IR_DK, { ts: 1 }));
+  for (const [vx, vy] of VENTS) m.push(...sbox(vx - 1.6, vy - 4, vx + 1.6, vy + 4, FURNACE_Z - 0.2, FURNACE_Z + 0.5, AM_LT));
 
-  // ── E. The smelter (north): a broad raised block carrying two open crucibles and the two stacks
-  m.push(...slab(smelterOutline(), Z, Z + 10, IR, { ts: [0.97, 0.95], side: IR_DK }));
-  m.push(...sbox(-30, -72, -18, -38, Z + 10, Z + 11.4, IR_LT, { ts: [0.94, 0.8] })); // lit roof plate
+  // ── E. The smelter (north): dark iron lower block topped by a bold pale bone-cream armoured deckhouse roof
+  m.push(...slab(smelterOutline(), Z, Z + 9, IR, { ts: [0.97, 0.95], side: IR_DK }));
+  const smelterRoof: P2[] = [[-51, -72], [32, -72], [50, -64], [53, -43], [46, -36], [-48, -36], [-55, -42], [-55, -64]];
+  m.push(...slab(smelterRoof, Z + 9, Z + 12.2, BONE, { ts: [0.95, 0.94], side: BONE_DK }));
+  m.push(...sbox(-28, -68, -17, -40, Z + 12.2, Z + 14.2, BONE_LT, { ts: [0.92, 0.85], side: BONE_DK })); // raised pale port cupola
+  m.push(...sbox(-14, -44, 15, -39, Z + 12.2, Z + 13.4, IR_DK)); // dark roof vent channel between stacks and core
+  m.push(...sbox(18, -56, 30, -40, Z + 12.2, Z + 15.2, IR, { ts: [0.9, 0.9], side: IR_DK })); // asymmetric starboard vent hood
+  m.push(...sbox(20, -54, 28, -42, Z + 15.2, Z + 16.0, BONE_LT, { ts: [0.9, 0.9] }));
   for (let x = -52; x <= 50; x += 8) if (Math.abs(x + 2) > 12) m.push(...sbox(x, -35.2, x + 4.4, -34, Z + 2, Z + 8.5, AM_LT)); // glowing louvres
   for (const [cx, cy, r] of CRUCIBLES) {
-    m.push(...disc(cx, cy + 2, r + 3, Z + 10, Z + 12, RU_DK, {}, 20));
-    m.push(...disc(cx, cy, r + 1.5, Z + 12, Z + 24, IR, { ts: 0.94 }, 22));
-    m.push(...disc(cx, cy, r - 0.5, Z + 23.8, Z + 24.2, AM, {}, 20));
-    m.push(...disc(cx - 1.2, cy - 1.2, r * 0.55, Z + 24.2, Z + 24.5, AM_HOT, {}, 14));
-    m.push(...disc(cx, cy, r + 1.8, Z + 21, Z + 22.4, RU, {}, 22)); // rust band round the pot
+    m.push(...disc(cx, cy + 2, r + 3.2, Z + 12, Z + 14, IR_DK, {}, 20));
+    m.push(...disc(cx, cy, r + 2, Z + 14, Z + 24, IR, { ts: 0.94, side: IR_DK }, 22));
+    m.push(...disc(cx, cy, r + 2.2, Z + 21.5, Z + 23.6, BONE, {}, 22)); // pale rim collar around the molten crucible
+    m.push(...disc(cx, cy, r - 0.5, Z + 23.8, Z + 24.3, AM, {}, 20));
+    m.push(...disc(cx - 1.2, cy - 1.2, r * 0.55, Z + 24.3, Z + 24.6, AM_HOT, {}, 14));
   }
   for (const [sx, sy, r] of STACKS) {
     const top = r > 7 ? 58 : 50;
-    m.push(...oval(sx, sy + (top - 32) * O, r + 3, r + 3, Z + 10, 34, IR_DK, { ts: 0.92 }, 18));
+    m.push(...oval(sx, sy + (top - 32) * O, r + 3, r + 3, Z + 12, 34, IR_DK, { ts: 0.92 }, 18));
     m.push(...oval(sx, sy, r, r, 32, top, IR, { ts: 0.98 }, 18));
     for (const zb of [top - 18, top - 9]) m.push(...oval(sx, sy + (top - zb) * O, r + 0.8, r + 0.8, zb - 2, zb, RU, {}, 18));
-    m.push(...oval(sx, sy, r + 2, r + 2, top - 3, top, IR_LT, { ts: 0.9 }, 18));
+    m.push(...oval(sx, sy, r + 2, r + 2, top - 3, top, BONE, { ts: 0.9 }, 18)); // pale steel/bone stack crown lip
     m.push(...oval(sx, sy, r - 1.6, r - 1.6, top, top + 0.3, IR_DK, {}, 14));
   }
 

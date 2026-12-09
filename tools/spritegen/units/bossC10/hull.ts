@@ -29,25 +29,25 @@ export const Z = {
 
 /** Render-only machinery positions (screen px from the origin); the overlay and the tests use the same numbers. */
 export const MACHINE = {
-  /** searchlight lenses on the outwork towers (pulled inward so they stay on-screen through sway) */
-  lamps: [[-98, -86], [98, -86]],
+  /** searchlight lenses on the outwork towers (tucked inside ±84 so Phase 1/2 sway never slices them) */
+  lamps: [[-80, -90], [80, -90]],
   /** smoke-stack mouths */
   stacks: [[-34, -88], [34, -88]],
   /** spiral battery (built into the keep's front wall just south of the origin, where core attacks leave) */
   battery: [0, 4],
-  /** gun-gallery furnace slots on the outworks: [x, y] centres */
-  galleries: [[-107, -8], [-99, -8], [-91, -8], [91, -8], [99, -8], [107, -8]],
+  /** gun-gallery furnace slots on the outworks: [x, y] centres (all inside ±87 px) */
+  galleries: [[-85, 2], [-78, 2], [-71, 2], [71, 2], [78, 2], [85, 2]],
   /** furnace grates in the front wall and the slag trench */
   grates: [[-26, 76], [0, 76], [26, 76]],
   /** alarm beacons on the front corner turrets and the crown */
-  alarms: [[-102, 16], [102, 16], [0, -58]],
+  alarms: [[-85, 21], [85, 21], [0, -58]],
 } as const;
 
 export type Stage = 0 | 1 | 2 | 3 | 'wreck';
 const lvl = (st: Stage): number => (st === 'wreck' ? 4 : st);
 
 export const HULL_SPEC: RenderSpec = {
-  w: 244, h: 252, ax: 122, ay: 132, castShadow: true, oblique: O, coverage: 7, edgeStep: 1.4,
+  w: 212, h: 252, ax: 106, ay: 132, castShadow: true, oblique: O, coverage: 7, edgeStep: 1.4,
   contrast: 'punchy', shadowReach: 220, maxColours: 30, noCrease: ['core_amber'],
 };
 
@@ -91,27 +91,33 @@ export function hullMesh(st: Stage = 0): Mesh {
   const L = lvl(st);
   const m: Mesh = [];
 
-  // 1. Star-point outworks (trimmed cleanly to ±117 px → ~236-240 px hull width, <= 242 px):
-  //    massive angled brick-and-iron bastions with gun galleries, searchlight towers and front alarm turrets.
+  // 1. Star-point outworks (trimmed to ±101 px → ~203 px hull width: zero Phase 1 clipping at ±32 px sway,
+  //    continuous sloped brick/iron retaining wall flanks at ±92..101 so Phase 2/3 sway never slices a turret):
   m.push(...both((s) => {
     const w: Mesh = [];
-    w.push(...block(side([[62, -98], [100, -108], [117, -94], [111, -62], [117, -26], [113, 14], [98, 30], [84, 35], [68, 20]], s), 0, Z.wing, BRICK, PAVE_DK, IRON, 4));
-    // gun gallery: compact armored casemate on the outwork, its south face a row of 3 furnace-lit gun slots
+    w.push(...block(side([[60, -98], [86, -104], [100, -92], [101, -56], [101, -18], [100, 22], [90, 36], [78, 36], [64, 22]], s), 0, Z.wing, BRICK, PAVE_DK, IRON, 4));
+    // Continuous crenellated fortress retaining-wall flank (brick buttress wall + armored merlons so Phase 2/3 sway frames cleanly)
     const down = s > 0 ? L >= 2 : L >= 3;
-    if (!down) {
-      w.push(...block(side([[83, -40], [113, -43], [114, -14], [85, -12]], s), Z.wing, Z.gallery, IRON, IRON_DK, IRON, 3));
-      // asymmetric roof details on the two galleries (left: recessed vent deck; right: brass ammo cupola)
-      if (s < 0) w.push(...block([[-107, -34], [-91, -34], [-91, -24], [-107, -24]], Z.gallery, Z.gallery + 2.5, IRON, IRON_DK, IRON_LT, 1.0));
-      else w.push(...block(ring(100, -28, 6, 12), Z.gallery, Z.gallery + 3.5, BRASS, IRON_DK, BRASS_LT, 1.2));
-    } else w.push(...block(side([[83, -40], [113, -43], [114, -14], [85, -12]], s), Z.wing, Z.wing + 4, IRON, IRON_DK, IRON, 1.5), ...rubble(s * 98, -26, 14, 10, Z.wing, 7, 40 + s));
-    // searchlight tower (rear point, pulled inward to ±98) and front corner alarm turret (±102)
-    if (!down) {
-      w.push(...drum(s * 98, -81, 12, Z.tower, BRICK));
-      w.push(...block(ring(s * 98, -86, 5.5, 12), Z.tower, Z.tower + 5, BRASS, IRON_DK, BRASS_LT, 1.5));
-    } else {
-      w.push(...block(ring(s * 98, -81, 15, 20), 0, 12, BRICK, BRICK_DK, BRICK, 2), ...rubble(s * 98, -79, 13, 10, 12, 9, 50 + s));
+    w.push(...block(side([[91, -84], [101, -82], [101, 14], [91, 16]], s), Z.wing, Z.wing + 4.5, BRICK, BRICK_DK, IRON, 2.0));
+    for (const my of [-74, -48, -22, 2]) {
+      if (down && (my === -48 || my === -22)) continue; // breach mid-flank battlements when gallery collapses
+      w.push(...block(side([[92, my], [100.5, my], [100.5, my + 12], [92, my + 12]], s), Z.wing + 4.5, Z.wing + 8.5, IRON, IRON_DK, IRON_LT, 1.4));
     }
-    w.push(...drum(s * 102, 20, 8, Z.wing + 9, IRON, 14));
+    // gun gallery: compact armored casemate tucked cleanly inside ±90 px between front and rear bastions
+    if (!down) {
+      w.push(...block(side([[66, -28], [90, -28], [90, -2], [66, -2]], s), Z.wing, Z.gallery, IRON, IRON_DK, IRON, 3));
+      // asymmetric roof details on the two galleries (left: recessed vent deck; right: brass ammo cupola)
+      if (s < 0) w.push(...block([[-86, -22], [-70, -22], [-70, -12], [-86, -12]], Z.gallery, Z.gallery + 2.5, IRON, IRON_DK, IRON_LT, 1.0));
+      else w.push(...block(ring(78, -16, 5.5, 12), Z.gallery, Z.gallery + 3.5, BRASS, IRON_DK, BRASS_LT, 1.2));
+    } else w.push(...block(side([[66, -28], [90, -28], [90, -2], [66, -2]], s), Z.wing, Z.wing + 4, IRON, IRON_DK, IRON, 1.5), ...rubble(s * 78, -15, 12, 9, Z.wing, 7, 40 + s));
+    // searchlight tower (rear point, tucked inside ±80) and front corner alarm turret (±85)
+    if (!down) {
+      w.push(...drum(s * 80, -86, 10, Z.tower, BRICK));
+      w.push(...block(ring(s * 80, -90, 4.8, 12), Z.tower, Z.tower + 5, BRASS, IRON_DK, BRASS_LT, 1.5));
+    } else {
+      w.push(...block(ring(s * 80, -86, 12, 20), 0, 12, BRICK, BRICK_DK, BRICK, 2), ...rubble(s * 80, -84, 11, 9, 12, 9, 50 + s));
+    }
+    w.push(...drum(s * 85, 24, 7, Z.wing + 9, IRON, 14));
     return w;
   }));
 
@@ -200,7 +206,7 @@ export function hullDecals(st: Stage = 0): Decal[] {
   if (L < 4) for (const x of [-7, -3, 1, 5]) d.push(patch(x, 2, 2, 4, Z.t2 + 3, 'core_amber', 3));
   // FR radiator grille slots + left gallery roof vent louvers (asymmetric detailing)
   for (let y = 55; y <= 69; y += 3) d.push(patch(77, y, 5, 1, Z.bastF - 4, 'citadel_iron', 0));
-  if (L < 3) for (let y = -32; y <= -26; y += 3) d.push(patch(-104, y, 10, 1, Z.gallery + 2.5, 'citadel_iron', 0));
+  if (L < 3) for (let y = -20; y <= -14; y += 3) d.push(patch(-83, y, 10, 1, Z.gallery + 2.5, 'citadel_iron', 0));
   return d;
 }
 
@@ -208,7 +214,7 @@ export function hullDecals(st: Stage = 0): Decal[] {
 export function tallMesh(): Mesh {
   return [
     ...drum(-58, 62, 21, Z.bastF), ...drum(58, 62, 21, Z.bastF),
-    ...drum(-102, 20, 8, Z.wing + 9, IRON, 14), ...drum(102, 20, 8, Z.wing + 9, IRON, 14),
+    ...drum(-85, 24, 7, Z.wing + 9, IRON, 14), ...drum(85, 24, 7, Z.wing + 9, IRON, 14),
   ];
 }
 /** Ground shadow offsets (screen px): the whole hull, and the tall front works (longer). */

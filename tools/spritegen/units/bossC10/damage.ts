@@ -9,9 +9,9 @@ import { alphaAt, blank, cleanOrphans, collectFeet, hash, isOutline, masonry, ra
 
 /** Damage spots [x, y, radius, tier] (screen px from the origin): shell holes; tier-3 ones burn (the overlay's fires). */
 export const DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-86, -56, 5, 1], [94, 8, 4, 1], [-40, 30, 4, 1], [40, 52, 3, 1],
-  [-96, 0, 6, 2], [82, -74, 5, 2], [-30, 58, 4, 2], [50, 26, 5, 2],
-  [-74, -20, 6, 3], [98, -50, 6, 3], [30, -8, 5, 3], [-14, 52, 5, 3],
+  [-80, -56, 5, 1], [82, 8, 4, 1], [-40, 30, 4, 1], [40, 52, 3, 1],
+  [-80, 4, 6, 2], [78, -74, 5, 2], [-30, 58, 4, 2], [50, 26, 5, 2],
+  [-74, -20, 6, 3], [82, -40, 6, 3], [30, -8, 5, 3], [-14, 52, 5, 3],
 ];
 /** Front-wall breaches [x, half-width, tier]. */
 export const BREACHES: readonly (readonly [number, number, 1 | 2 | 3])[] = [[-20, 5, 1], [24, 4, 1], [-36, 4, 2], [8, 5, 3]];
@@ -92,20 +92,20 @@ export function stageFrame(st: Stage, spec: RenderSpec = HULL_SPEC): Frame {
   }
   if (L >= 2) {
     // soot streaks downwind of the collapsed works
-    for (const [x, y, r] of [[96, -30, 14], [-34, -76, 10], [-58, 4, 9]] as const) scorch(f, x, y, r, 1, 50 + x);
+    for (const [x, y, r] of [[78, -16, 13], [-34, -76, 10], [-58, 4, 9]] as const) scorch(f, x, y, r, 1, 50 + x);
   }
   if (L >= 3) {
     fissure(f, FISSURE, true);
     fissure(f, [[-1, 54], [-6, 60], [-2, 66]], true);
-    for (const [x, y, r] of [[34, -66, 10], [-90, -84, 12], [0, 8, 8]] as const) scorch(f, x, y, r, 1, 60 + x);
+    for (const [x, y, r] of [[34, -66, 10], [-78, -82, 11], [0, 8, 8]] as const) scorch(f, x, y, r, 1, 60 + x);
   }
   if (L >= 4) {
     // the whole shell burnt out: scorch everything a step, glowing pits where the bastions and the keep stood
     for (let i = 0; i < 34; i++) {
-      const x = Math.round((hash(i, 1, 77) - 0.5) * 224), y = Math.round((hash(i, 2, 77) - 0.5) * 210) - 10;
+      const x = Math.round((hash(i, 1, 77) - 0.5) * 194), y = Math.round((hash(i, 2, 77) - 0.5) * 210) - 10;
       scorch(f, x, y, 9 + hash(i, 3, 77) * 10, 1, 200 + i);
     }
-    for (const [x, y, r] of [[-58, 62, 9], [58, 62, 9], [-58, -54, 9], [58, -54, 9], [0, -30, 11], [0, 36, 10], [-96, -40, 7], [98, -20, 7]] as const) {
+    for (const [x, y, r] of [[-58, 62, 9], [58, 62, 9], [-58, -54, 9], [58, -54, 9], [0, -30, 11], [0, 36, 10], [-78, -20, 7], [80, -18, 7]] as const) {
       hole(f, x, y, r, true, 90 + x + y);
     }
     fissure(f, [[-30, -10], [-20, 4], [-26, 20], [-16, 34]], true);

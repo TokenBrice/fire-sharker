@@ -7,10 +7,10 @@ import type { Frame } from '../../render.ts';
 import { fxFrames as c4Fx } from '../bossC4/fx.ts';
 import { blank, hash, setPx } from './lib.ts';
 
-/** Hull ground shadow offset (screen px): long and hard to the lower-right. The rig draws it with this offset. */
-export const HULL_SHADOW = [12, 16] as const;
-/** The tall works (stacks, crucibles, smelter roof) throw a longer shadow. */
-export const TALL_SHADOW = [26, 32] as const;
+/** Hull ground shadow offset (screen px): crisp 45° lower-right cast shadow. The rig draws it with this offset. */
+export const HULL_SHADOW = [15, 15] as const;
+/** The tall works (stacks, crucibles, smelter roof) throw a longer 45° shadow. */
+export const TALL_SHADOW = [26, 26] as const;
 
 const KEEP = /^v8b_c4_(smoke|soot|bigsmoke|bigsoot|fire|bigfire|spark|lamp|glow|steam)/;
 

@@ -9,13 +9,13 @@ import { alphaAt, blank, clearPx, hash, rampAt, setPx } from './lib.ts';
 
 /** Damage spots (screen px from the boss origin): [x, y, radius, tier]. Runtime fires and smoke use the same table. */
 export const DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-114, 4, 6, 1], [40, 6, 6, 1], [-18, -62, 5, 1],
-  [-88, -10, 9, 2], [80, -4, 8, 2], [14, 52, 6, 2], [-40, 18, 8, 2],
-  [116, -4, 9, 3], [-60, -20, 9, 3], [54, 20, 9, 3], [-8, -42, 7, 3],
+  [-76, 4, 6, 1], [40, 6, 6, 1], [-18, -62, 5, 1],
+  [-86, -10, 9, 2], [78, -4, 8, 2], [14, 52, 6, 2], [-40, 18, 8, 2],
+  [76, -8, 8, 3], [-60, -20, 9, 3], [54, 20, 9, 3], [-8, -42, 7, 3],
 ];
 /** Torn control surfaces: [x0, x1] spans of the trailing edge chewed deep into the wing, by tier. */
 export const TORN: readonly (readonly [number, number, 2 | 3])[] = [
-  [-114, -92, 2], [90, 114, 3], [-82, -68, 3], [46, 62, 2],
+  [-106, -86, 2], [86, 106, 3], [-80, -66, 3], [46, 62, 2],
 ];
 
 const hullMat = (n: string) => n === 'gantry_olive' || n === 'foundry_iron' || n === 'naval_steel' || n === 'livery_ivory' || n === 'livery_red';

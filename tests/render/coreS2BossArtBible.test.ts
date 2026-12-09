@@ -38,8 +38,8 @@ const P = 'v8b_cs2_';
 
 /** Pinned SHA-256 hashes of the committed core-s2-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'c635203423eab111a09114e21563d6123c75a81647ff5c658c33a5c664f04b4c',
-  image: 'd3138bb59269ca0bf46db5a12a3d739087395085f6d9861b797e12745ddc094b',
+  manifest: 'a59b8360b213d2d8adfd4e3c0ad7833e224f2e3fc7ab9051856b1435817c6ffa',
+  image: 'c2d0d632c31caae36df4aa3b66fd7c501bb33c57fbcc4865256c896dd8fc16f3',
 } as const;
 
 interface Entry {
@@ -179,10 +179,11 @@ describe('v0.8 art bible: Core Sector 2 boss pack (assets/sprites/core-s2-boss)'
     expect(byId.has(`${P}wash_${V8_CS2_WASH_FRAMES}`)).toBe(false);
   });
 
-  it('Core boss scale: a wide, low fortress (>= 200 px wide, wider than long), wake trailing >= 150 px past the stern', () => {
+  it('Core boss scale: pointed-bow sea fortress (165..250 px wide, wider than long, no Phase 1 sway clipping), wake trailing >= 150 px past the stern', () => {
     const hull = inspect(byId.get(`${P}hull`)!);
-    expect(hull.bbox[0]).toBeGreaterThanOrEqual(200);
-    expect(hull.bbox[0]).toBeGreaterThan(hull.bbox[1] * 1.5);
+    expect(hull.bbox[0]).toBeGreaterThanOrEqual(165);
+    expect(hull.bbox[0]).toBeLessThanOrEqual(250);
+    expect(hull.bbox[0]).toBeGreaterThan(hull.bbox[1] * 1.25);
     const wash = byId.get(`${P}wash_0`)!;
     const hullE = byId.get(`${P}hull`)!;
     expect(wash.h - wash.anchorY - (hullE.h - hullE.anchorY)).toBeGreaterThanOrEqual(150);
