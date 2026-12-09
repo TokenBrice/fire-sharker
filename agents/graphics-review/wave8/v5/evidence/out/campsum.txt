@@ -1,0 +1,36 @@
+## core baseline
+  v07    n=15 live=   58830 ( +0.0%) boss=  13054 ( +0.0%) stage=  45776 ( +0.0%) hs=   12 deaths=1 bombs=11 notVictory=0 timeouts=0
+  before n=15 live=   58586 ( -0.4%) boss=  12833 ( -1.7%) stage=  45754 ( -0.0%) hs=  634 deaths=1 bombs=6 notVictory=0 timeouts=0
+  head   n=15 live=   58957 ( +0.2%) boss=  12905 ( -1.1%) stage=  46052 ( +0.6%) hs=  635 deaths=2 bombs=13 notVictory=0 timeouts=0
+     wpn_spread  live v07=56139 R1=55982 R2=56121 (R2 vs v07 -0.0%) deaths [0, 0, 0]
+     wpn_flame   live v07=54981 R1=54658 R2=55361 (R2 vs v07 +0.7%) deaths [0, 0, 0]
+     wpn_beam    live v07=58390 R1=58030 R2=59020 (R2 vs v07 +1.1%) deaths [0, 0, 0]
+     wpn_seeker  live v07=67624 R1=67796 R2=67976 (R2 vs v07 +0.5%) deaths [1, 1, 2]
+     wpn_flamer  live v07=57015 R1=56466 R2=56308 (R2 vs v07 -1.2%) deaths [0, 0, 0]
+## core mastered
+  v07    n=15 live=   53818 ( +0.0%) boss=  10550 ( +0.0%) stage=  43268 ( +0.0%) hs=   12 deaths=0 bombs=77 notVictory=0 timeouts=0
+  before n=15 live=   53896 ( +0.1%) boss=  10604 ( +0.5%) stage=  43292 ( +0.1%) hs=  626 deaths=5 bombs=77 notVictory=0 timeouts=0
+  head   n=15 live=   54146 ( +0.6%) boss=  10546 ( -0.0%) stage=  43599 ( +0.8%) hs=  627 deaths=0 bombs=78 notVictory=0 timeouts=0
+     wpn_spread  live v07=50849 R1=50781 R2=51113 (R2 vs v07 +0.5%) deaths [0, 0, 0]
+     wpn_flame   live v07=50166 R1=50251 R2=50787 (R2 vs v07 +1.2%) deaths [0, 0, 0]
+     wpn_beam    live v07=53169 R1=53792 R2=53832 (R2 vs v07 +1.2%) deaths [0, 0, 0]
+     wpn_seeker  live v07=62743 R1=62495 R2=62564 (R2 vs v07 -0.3%) deaths [0, 5, 0]
+     wpn_flamer  live v07=52161 R1=52161 R2=52432 (R2 vs v07 +0.5%) deaths [0, 0, 0]
+## classic baseline
+  v07    n=15 live=   59408 ( +0.0%) boss=  14453 ( +0.0%) stage=  44955 ( +0.0%) hs=   12 deaths=0 bombs=1 notVictory=0 timeouts=0
+  before n=15 live=   59806 ( +0.7%) boss=  14844 ( +2.7%) stage=  44962 ( +0.0%) hs=  802 deaths=0 bombs=0 notVictory=0 timeouts=0
+  head   n=15 live=   59650 ( +0.4%) boss=  14688 ( +1.6%) stage=  44962 ( +0.0%) hs=  797 deaths=3 bombs=1 notVictory=0 timeouts=0
+     wpn_spread  live v07=58124 R1=58216 R2=57869 (R2 vs v07 -0.4%) deaths [0, 0, 0]
+     wpn_flame   live v07=56953 R1=56813 R2=56562 (R2 vs v07 -0.7%) deaths [0, 0, 0]
+     wpn_beam    live v07=59412 R1=59149 R2=59550 (R2 vs v07 +0.2%) deaths [0, 0, 0]
+     wpn_seeker  live v07=63250 R1=65433 R2=65015 (R2 vs v07 +2.8%) deaths [0, 0, 3]
+     wpn_flamer  live v07=59300 R1=59421 R2=59254 (R2 vs v07 -0.1%) deaths [0, 0, 0]
+## classic mastered
+  v07    n=15 live=   54929 ( +0.0%) boss=   9974 ( +0.0%) stage=  44955 ( +0.0%) hs=   12 deaths=0 bombs=106 notVictory=0 timeouts=0
+  before n=15 live=   54854 ( -0.1%) boss=   9922 ( -0.5%) stage=  44932 ( -0.1%) hs=  824 deaths=0 bombs=105 notVictory=0 timeouts=0
+  head   n=15 live=   54963 ( +0.1%) boss=  10031 ( +0.6%) stage=  44932 ( -0.1%) hs=  823 deaths=0 bombs=105 notVictory=0 timeouts=0
+     wpn_spread  live v07=52780 R1=52719 R2=52882 (R2 vs v07 +0.2%) deaths [0, 0, 0]
+     wpn_flame   live v07=52374 R1=52371 R2=52380 (R2 vs v07 +0.0%) deaths [0, 0, 0]
+     wpn_beam    live v07=53785 R1=53804 R2=53823 (R2 vs v07 +0.1%) deaths [0, 0, 0]
+     wpn_seeker  live v07=62057 R1=61737 R2=62137 (R2 vs v07 +0.1%) deaths [0, 0, 0]
+     wpn_flamer  live v07=53648 R1=53640 R2=53593 (R2 vs v07 -0.1%) deaths [0, 0, 0]

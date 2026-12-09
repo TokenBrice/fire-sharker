@@ -1,0 +1,1 @@
+core seeker 7 death sector=sec_4_scorched_dune seg=7 boss=true tick=42495 p=(105,146) near=[]
