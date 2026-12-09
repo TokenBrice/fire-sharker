@@ -614,8 +614,17 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
   const fallbackAlive = boss.hardpointsAlive ?? pipStates(boss.aliveHardpoints, total);
   const remaining = Math.max(0, boss.timeoutTicks - boss.elapsedTicks);
   const urgent = remaining <= 15 * 60;
+  // a6: settle the in-playfield boss bar after entrance so it never hides large boss art (flag-gated in CSS)
+  const settled = boss.elapsedTicks >= 150 && !urgent && !isBossWarning && banner === null;
+  // end a6
   return (
-    <div className="fs-boss-strip" role="region" aria-label="Boss telemetry" data-testid="boss-bar">
+    <div
+      className={cx('fs-boss-strip', settled && 'is-settled')}
+      role="region"
+      aria-label="Boss telemetry"
+      data-testid="boss-bar"
+      data-boss-settled={settled ? 'true' : 'false'}
+    >
       {isBossWarning && (
         <div className="fs-boss-warning fs-banner-chevrons" role="alert" data-testid="hud-banner" data-banner-kind="boss_warning">
           <span className="fs-boss-warning-text">
@@ -829,6 +838,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
             aria-hidden={modalOpen ? true : undefined}
             onClick={() => actions.setPaused(!s.paused)}
             data-testid="btn-pause"
+            data-paused={s.paused ? 'true' : 'false'}
             aria-label={s.paused ? 'Resume (Esc)' : 'Pause (Esc)'}
           >
             <Icon name={s.paused ? 'play' : 'pause'} size={12} /> <kbd>ESC</kbd>
