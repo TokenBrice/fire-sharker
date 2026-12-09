@@ -513,9 +513,9 @@ function placeSpawnedEnemy(
   let y = 0 - ev.entryOffsetFx;
   // `xFracBps < 0` hands the spawn point to the path's authored start (e.g. ROM splines); `xStepBps` then staggers
   // the flock in Fx around it. Either axis may be authored alone. An authored start beyond a playfield edge is pushed
-  // out until the whole hitbox clears that edge by 1 Fx (zero pop-in: the 12-16 px library margins are narrower than
+  // out until the whole shot radius clears that edge by 1 Fx (zero pop-in: the 12-16 px library margins are narrower than
   // some hulls — torpedo bomber 13 px, slag minelayer 14 px, super bomber 24 px). On-screen starts are untouched.
-  // v0.8 R1: "hitbox" is the sprite-sized shot radius; the spawn lead-in then clears the whole drawn box.
+  // v0.8 R1: edge clearance uses the sprite-sized shot radius (`e.radiusFx`); the spawn lead-in then clears the whole drawn box.
   if (spline !== undefined && ev.xFracBps < 0) {
     if (spline.startXFx !== undefined) x = clearPlayfieldEdgeFx(spline.startXFx + spawnIndex * ev.xStepBps, e.radiusFx, PLAYFIELD_W_FX);
     if (spline.startYFx !== undefined) y = clearPlayfieldEdgeFx(spline.startYFx, e.radiusFx, PLAYFIELD_H_FX);

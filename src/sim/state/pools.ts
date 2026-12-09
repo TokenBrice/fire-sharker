@@ -214,8 +214,9 @@ export interface EnemySlot {
   mountOffsetXFx: number;
   mountOffsetYFx: number;
   /**
-   * v0.8 R1 (D5) body-contact radius: rams, pilot push-outs and spawn edge clearance. `radiusFx` is the
-   * player-shot hit radius, sized to the drawn sprite and never below this.
+   * v0.8 R1 (D5) body-contact radius: rams and pilot push-outs. `radiusFx` is the player-shot hit radius,
+   * sized to the drawn sprite and never below this (spline spawn edge clearance also uses the shot radius
+   * until R2).
    */
   bodyRadiusFx: number;
   /**
