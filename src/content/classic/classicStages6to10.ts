@@ -48,15 +48,15 @@ const R = classicRowToScrollPx;
 /** Exact horizontal center (bps) of tilemap column `col`. */
 const C = classicColCenterBps;
 
-/** Socket-exact barbette mounts welded onto `enemy_heavy_landship`. */
+/** Barbette mounts welded onto `enemy_heavy_landship` (v0.8 R1: rig sockets (0,-15) / (0,11) px). */
 const LANDSHIP_MOUNTS: readonly LinkedTurretMountDef[] = [
-  { offsetXFx: 0, offsetYFx: -1_536 },
-  { offsetXFx: 0, offsetYFx: 1_280 },
-];
-/** Socket-exact barbette mounts welded onto `enemy_heavy_cruiser`. */
-const CRUISER_MOUNTS: readonly LinkedTurretMountDef[] = [
-  { offsetXFx: 0, offsetYFx: -3_712 },
+  { offsetXFx: 0, offsetYFx: -3_840 },
   { offsetXFx: 0, offsetYFx: 2_816 },
+];
+/** Barbette mounts welded onto `enemy_heavy_cruiser` (v0.8 R1: rig sockets (0,-47) / (0,41) px). */
+const CRUISER_MOUNTS: readonly LinkedTurretMountDef[] = [
+  { offsetXFx: 0, offsetYFx: -12_032 },
+  { offsetXFx: 0, offsetYFx: 10_496 },
 ];
 
 /** Supply / reward carriers and depots never scale with stage HP. */

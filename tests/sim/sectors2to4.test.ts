@@ -480,6 +480,10 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
 
     const findPart = (id: string) =>
       world.pools.enemies.find((s) => s.active && s.bossPartId === id)!;
+    // v0.8 D6: each hardpoint / core break freezes the world (hit-stop); run it out before the next live step.
+    const drainHitStop = (): void => {
+      while (world.hitStopTicks > 0) stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
+    };
 
     const coreL = findPart('boss_s4_twin_leviathan_core_l');
     const coreR = findPart('boss_s4_twin_leviathan_core_r');
@@ -501,6 +505,7 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
     expect(coreL.coreArmoredAtTickStart).toBe(false);
     expect(coreR.coreArmoredAtTickStart).toBe(true);
+    drainHitStop();
 
     // Destroy core_l while core_r still lives: boss MUST NOT be defeated yet!
     coreL.hpSub = 0;
@@ -508,12 +513,14 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
     expect(world.boss.defeated).toBe(false);
     expect(world.boss.active).toBe(true);
     expect(coreR.coreArmoredAtTickStart).toBe(true);
+    drainHitStop();
 
     // Destroy right hull turrets (armorGroup 1) -> core_r opens!
     turretFR.hpSub = 0;
     turretRR.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
     expect(coreR.coreArmoredAtTickStart).toBe(false);
+    drainHitStop();
 
     // Destroy core_r -> boss defeated with Full Dismantle and the Campaign clear banked!
     coreR.hpSub = 0;

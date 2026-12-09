@@ -111,7 +111,7 @@ function igniteNonBossInRadius(
   ticks: number,
 ): void {
   for (const e of ctx.world.pools.enemies) {
-    if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0) continue;
+    if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0 || e.leadInTicks > 0) continue;
     const dx = e.x - xFx;
     const dy = e.y - yFx;
     const r = radiusFx + e.radiusFx;

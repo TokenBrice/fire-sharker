@@ -38,8 +38,9 @@ import {
 } from '@sim/math/fixed';
 import { hash32 } from '@sim/math/rng';
 import { pushEvent } from '../state/events';
-import { allocEnemy, freeSlot, type EnemySlot } from '../state/pools';
+import { ENEMY_DEFAULTS, allocEnemy, freeSlot, type EnemySlot } from '../state/pools';
 import type { FormationSlot, TimelineState, WorldState } from '../state/world';
+import { ENTRY_STEP, pathEntryStep, spawnLeadInTicks } from './spawnLeadIn';
 
 /** Filler sub-waves give up waiting for stragglers this long after their last spawn. */
 const ELASTIC_FILLER_TIMEOUT_TICKS = 240;
@@ -363,7 +364,9 @@ function initEnemyStats(e: EnemySlot, def: EnemyDef, hpScaleBps: number): void {
   e.hpSub = hpSub;
   e.maxHpSub = hpSub;
   e.armorBps = def.armorBps;
-  e.radiusFx = def.hitboxRadiusFx;
+  // v0.8 D5: player shots hit the drawn sprite; rams keep the pre-v0.8 body radius.
+  e.radiusFx = def.shotHitRadiusFx ?? def.hitboxRadiusFx;
+  e.bodyRadiusFx = def.hitboxRadiusFx;
   e.contactDamageSub = def.contactDamageSub;
   e.scoreValue = def.bonusScore;
   e.capacitorValue = def.capacitorValue;
@@ -443,8 +446,8 @@ export function spawnEnemyFromEvent(
   spawnIndex: number,
   registry: ContentRegistry,
   totalExpected = ev.count,
+  leadInTicks = 0,
 ): void {
-  const def = registry.enemies[ev.enemyId];
   const index = allocEnemy(world);
   if (index === -1) {
     // Pool exhausted: the squadron loses this member so its tracker can still resolve (never as a full wipe).
@@ -452,11 +455,54 @@ export function spawnEnemyFromEvent(
     return;
   }
   const e = world.pools.enemies[index] as EnemySlot;
+  placeSpawnedEnemy(world, e, ev, spawnIndex, registry);
+  const x = e.x;
+  const y = e.y;
+  if (leadInTicks > 0) {
+    // v0.8 R1 lead-in: start `leadInTicks` first steps back, fully off-screen (see `spawnLeadIn.ts`).
+    pathEntryStep(e, world.timeline.scrollSpeedFx);
+    e.leadInTicks = leadInTicks;
+    e.leadInDxFx = ENTRY_STEP.dxFx;
+    e.leadInDyFx = ENTRY_STEP.dyFx;
+    e.x = x - leadInTicks * ENTRY_STEP.dxFx;
+    e.y = y - leadInTicks * ENTRY_STEP.dyFx;
+  }
+  if (ev.formationId !== undefined && ev.formationId > 0) {
+    e.formationId = registerFormationMember(world.timeline, ev.formationId, totalExpected, spawnIndex) ? ev.formationId : 0;
+    e.formationDrop = ev.formationBonusDrop ?? null;
+  }
+  if (ev.linkedTurrets !== undefined && ev.linkedTurrets.length > 0) {
+    spawnLinkedTurrets(world, registry, e, ev.hpScaleBps, ev.linkedTurrets);
+  }
+  if (ev.isMiniBoss === true) {
+    const warn = pushEvent(world.events, 'miniboss_warning', world.tick);
+    if (warn !== null) {
+      warn.xFx = x;
+      warn.yFx = y;
+      warn.kind = ev.enemyId;
+    }
+  }
+}
+
+/**
+ * Initialises `e` as member `spawnIndex` of `ev` at its authored spawn point with its first-step velocity
+ * (stats, position, path). Touches nothing but `e`, so the lead-in planner can run it on a scratch slot.
+ */
+function placeSpawnedEnemy(
+  world: WorldState,
+  e: EnemySlot,
+  ev: AnySpawnEventDef,
+  spawnIndex: number,
+  registry: ContentRegistry,
+): void {
+  const def = registry.enemies[ev.enemyId];
   const spline = ev.path === 'spline' ? resolveSplinePath(registry, world.timeline.sectorId, ev.splineId ?? '') : undefined;
   e.enemyId = ev.enemyId;
   initEnemyStats(e, def, ev.hpScaleBps);
   if (ev.isMiniBoss === true) {
-    e.radiusFx = scaleBps(def.hitboxRadiusFx, 12_500);
+    // Elite 1.25x body; the shot radius keeps that floor but otherwise follows the (unscaled) sprite (v0.8 D5).
+    e.bodyRadiusFx = scaleBps(def.hitboxRadiusFx, 12_500);
+    e.radiusFx = maxInt(e.radiusFx, e.bodyRadiusFx);
     e.explosionSize = 'large';
   }
   let x = scaleBps(
@@ -469,6 +515,7 @@ export function spawnEnemyFromEvent(
   // the flock in Fx around it. Either axis may be authored alone. An authored start beyond a playfield edge is pushed
   // out until the whole hitbox clears that edge by 1 Fx (zero pop-in: the 12-16 px library margins are narrower than
   // some hulls — torpedo bomber 13 px, slag minelayer 14 px, super bomber 24 px). On-screen starts are untouched.
+  // v0.8 R1: "hitbox" is the sprite-sized shot radius; the spawn lead-in then clears the whole drawn box.
   if (spline !== undefined && ev.xFracBps < 0) {
     if (spline.startXFx !== undefined) x = clearPlayfieldEdgeFx(spline.startXFx + spawnIndex * ev.xStepBps, e.radiusFx, PLAYFIELD_W_FX);
     if (spline.startYFx !== undefined) y = clearPlayfieldEdgeFx(spline.startYFx, e.radiusFx, PLAYFIELD_H_FX);
@@ -492,21 +539,47 @@ export function spawnEnemyFromEvent(
   } else {
     initPathVelocity(e, def, ev.path);
   }
-  if (ev.formationId !== undefined && ev.formationId > 0) {
-    e.formationId = registerFormationMember(world.timeline, ev.formationId, totalExpected, spawnIndex) ? ev.formationId : 0;
-    e.formationDrop = ev.formationBonusDrop ?? null;
-  }
-  if (ev.linkedTurrets !== undefined && ev.linkedTurrets.length > 0) {
-    spawnLinkedTurrets(world, registry, e, ev.hpScaleBps, ev.linkedTurrets);
-  }
-  if (ev.isMiniBoss === true) {
-    const warn = pushEvent(world.events, 'miniboss_warning', world.tick);
-    if (warn !== null) {
-      warn.xFx = x;
-      warn.yFx = y;
-      warn.kind = ev.enemyId;
+}
+
+/** Scratch slot for the lead-in planner (never part of world state). */
+const LEAD_IN_SCRATCH: EnemySlot = { ...ENEMY_DEFAULTS, attackTimers: [] };
+
+interface LeadInPlan {
+  readonly registry: ContentRegistry;
+  readonly sectorId: CampaignSectorId;
+  readonly scrollSpeedFx: number;
+  readonly ticks: readonly number[];
+}
+
+/** Lead-in plans per spawn event: pure functions of content (event, registry, sector splines, segment scroll). */
+const LEAD_IN_PLANS = new WeakMap<AnySpawnEventDef, LeadInPlan>();
+
+/**
+ * v0.8 R1: lead-in ticks for member `spawnIndex` of `ev` (0 when it needs none or its enemy has no v0.8 art
+ * extents). Only depends on content and the segment's constant scroll speed, so it is cached per event.
+ * Exported read-only for harnesses that jump `segmentTick` straight to an authored spawn (the dispatch tick is
+ * `atTick − min(spawnLeadIn, atTick)`).
+ */
+export function spawnLeadIn(world: WorldState, ev: AnySpawnEventDef, spawnIndex: number, registry: ContentRegistry): number {
+  const t = world.timeline;
+  let plan = LEAD_IN_PLANS.get(ev);
+  if (plan === undefined || plan.registry !== registry || plan.sectorId !== t.sectorId || plan.scrollSpeedFx !== t.scrollSpeedFx) {
+    const def = registry.enemies[ev.enemyId];
+    const ticks: number[] = [];
+    for (let i = 0; i < ev.count; i++) {
+      if (def.visHalfWFx === undefined || def.visHalfHFx === undefined) {
+        ticks.push(0);
+        continue;
+      }
+      const e = LEAD_IN_SCRATCH;
+      placeSpawnedEnemy(world, e, ev, i, registry);
+      pathEntryStep(e, t.scrollSpeedFx);
+      ticks.push(spawnLeadInTicks(e.x, e.y, ENTRY_STEP.dxFx, ENTRY_STEP.dyFx, def.visHalfWFx, def.visHalfHFx));
     }
+    plan = { registry, sectorId: t.sectorId, scrollSpeedFx: t.scrollSpeedFx, ticks };
+    LEAD_IN_PLANS.set(ev, plan);
   }
+  return plan.ticks[spawnIndex] ?? 0;
 }
 
 /** Welds one destructible `enemy_heavy_turret` pod per mount onto `parent`; each tracks the hull until it dies. */
@@ -541,6 +614,8 @@ function spawnLinkedTurrets(
     turret.spawnY = turret.y;
     turret.vx = parent.vx;
     turret.vy = parent.vy;
+    // Welded through the hull's lead-in: the pod waits (no age, no fire) until the hull reaches its spawn point.
+    turret.leadInTicks = parent.leadInTicks;
   }
 }
 
@@ -559,7 +634,10 @@ function dispatchSpawnEvents(world: WorldState, events: readonly SpawnEventDef[]
     if (!eventActiveInWorld(ev, coop, threatRank)) continue;
     const totalExpected = formationSegmentTotal(events, ev, coop, threatRank);
     for (let i = 0; i < ev.count; i++) {
-      if (tick === ev.atTick + i * ev.spacingTicks) spawnEnemyFromEvent(world, ev, i, registry, totalExpected);
+      // v0.8 R1: a member with a lead-in is dispatched that many ticks early (never before the segment starts).
+      const at = ev.atTick + i * ev.spacingTicks;
+      const leadIn = at < 0 ? 0 : minInt(spawnLeadIn(world, ev, i, registry), at);
+      if (tick === at - leadIn) spawnEnemyFromEvent(world, ev, i, registry, totalExpected, leadIn);
     }
   }
 }
@@ -644,9 +722,12 @@ function stepScrollMap(
     const totalExpected = formationSegmentTotal(seg.events, ev, coop, threatRank);
     for (let i = 0; i < ev.count; i++) {
       // Members of one wave trail each other by `spacingTicks` worth of scroll behind the anchor.
-      const atScrollFx = ev.atScrollPx * FX_SCALE + i * ev.spacingTicks * seg.scrollSpeedFx;
+      const authoredScrollFx = ev.atScrollPx * FX_SCALE + i * ev.spacingTicks * seg.scrollSpeedFx;
+      // v0.8 R1: a lead-in moves the trigger back by that many ticks of scroll (never before the map starts).
+      const leadIn = authoredScrollFx < 0 ? 0 : minInt(spawnLeadIn(world, ev, i, registry), divTrunc(authoredScrollFx, seg.scrollSpeedFx));
+      const atScrollFx = authoredScrollFx - leadIn * seg.scrollSpeedFx;
       if (!(prevScrollFx <= atScrollFx && atScrollFx < nextScrollFx)) continue;
-      spawnEnemyFromEvent(world, ev, i, registry, totalExpected);
+      spawnEnemyFromEvent(world, ev, i, registry, totalExpected, leadIn);
       t.scrollSpawnCursor += 1;
     }
   }

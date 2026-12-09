@@ -236,7 +236,7 @@ export const SECTOR_6: SectorDef = {
         // Citadel Deck heavy landship (twin linked turrets on the painted sockets, port armor band).
         { atTick: 540, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground',
-          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -1_536 }, { offsetXFx: 0, offsetYFx: 1_280 }] },
+          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
         { atTick: 560, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 25,
           xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP,
           path: 'spline', splineId: 'rear_climb_right', minThreatRank: 1 },
@@ -410,7 +410,7 @@ export const SECTOR_6: SectorDef = {
         // Citadel Deck heavy landship (twin linked turrets on the painted sockets, port armor band).
         { atTick: 590, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground',
-          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -1_536 }, { offsetXFx: 0, offsetYFx: 1_280 }] },
+          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
         // S6 Elite Mini-Boss: Otakebi Dread-Frigate (2,380 HP, <= 12s par TTK).
         { atTick: 700, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 85_000,

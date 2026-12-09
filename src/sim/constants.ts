@@ -86,6 +86,14 @@ export const RESCUE_BEACON_FULL_TICKS = 240;
 export const RESCUE_BEACON_FAST_TICKS = 60;
 export const SECTOR1_BOSS_TIMEOUT_TICKS = 5_400;
 export const SECTOR_CLEAR_GRACE_TICKS = 180;
+/**
+ * v0.8 D6 hit-stop: whole-world freeze ticks (the level-up `world.hitStopTicks` hook; overlapping stops take the
+ * longest, never the sum). Sim state only: settings never change it; the renderer softens it for reduced motion.
+ */
+export const HEAVY_KILL_HITSTOP_TICKS = 2;
+export const BOSS_PART_BREAK_HITSTOP_TICKS = 4;
+export const BOMB_HITSTOP_TICKS = 4;
+export const BOSS_DEATH_HITSTOP_TICKS = 8;
 export const VICTORY_AUTOPILOT_LOCK_TICKS = 112;
 
 // Limits

@@ -70,6 +70,8 @@ import {
   type WorldState,
 } from '@sim/state/world';
 import { stepWorld, type StepOptions } from '@sim/step';
+import { PLAYER_BOUNDS, resolvePlayerBounds } from '@sim/systems/movement';
+import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { isBossCoreUid } from '@sim/systems/boss';
 import { applyDraftCommandToWorld } from '@sim/systems/progression';
 import { initSectorTimeline } from '@sim/systems/timeline';
@@ -88,6 +90,11 @@ export interface SectorRunTelemetry {
   readonly clearTicks: number;
   readonly stageTicks: number;
   readonly bossTicks: number;
+  /**
+   * v0.8 D6: world-frozen hit-stop steps inside `bossTicks` (boss part breaks, heavy add kills, bombs and the
+   * boss-death freeze) — `world.tick` advances but `BossRuntimeState.elapsedTicks` does not.
+   */
+  readonly bossHitStopTicks: number;
   readonly bossDefeated: boolean;
   readonly bossTimedOut: boolean;
   readonly fullDismantled: boolean;
@@ -423,6 +430,12 @@ function evaluateDanger(
 ): Danger {
   // Per-pilot resolved chassis hitbox (`combatStats.hitboxRadiusFx`): every obstacle radius below is centred on it.
   const hitboxRFx = pilotHitboxRadiusFx(p);
+  // v0.8 R1: the pilot's own screen clamp (sized to its drawn hull), exactly as the sim applies it.
+  resolvePlayerBounds(WEAPON_PLANES[p.weaponId]);
+  const boundMinX = PLAYER_BOUNDS.minXFx;
+  const boundMaxX = PLAYER_BOUNDS.maxXFx;
+  const boundMinY = maxInt(minYFx, PLAYER_BOUNDS.minYFx);
+  const boundMaxY = PLAYER_BOUNDS.maxYFx;
   // Flat point-obstacle rows: x, y, vx, vy, combined hit radius.
   const obs: number[] = [];
   const beams: BeamObstacle[] = [];
@@ -451,7 +464,7 @@ function evaluateDanger(
   for (const e of world.pools.enemies) {
     if (!e.active || e.hpSub <= 0 || e.layer !== 'air') continue;
     if (absInt(e.x - p.x) > EVADE_SCAN_RANGE_FX || absInt(e.y - p.y) > EVADE_SCAN_RANGE_FX) continue;
-    obs.push(e.x, e.y, e.vx, e.vy, hitboxRFx + e.radiusFx);
+    obs.push(e.x, e.y, e.vx, e.vy, hitboxRFx + e.bodyRadiusFx);
   }
   for (const h of world.pools.hazards) {
     if (!h.active) continue;
@@ -515,8 +528,8 @@ function evaluateDanger(
     let softSq = Number.MAX_SAFE_INTEGER;
 
     for (let t = 1; t <= EVADE_HORIZON_TICKS; t++) {
-      const px = clampInt(p.x + vx * t, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
-      const py = clampInt(p.y + vy * t, minYFx, PLAYER_MAX_Y_FX);
+      const px = clampInt(p.x + vx * t, boundMinX, boundMaxX);
+      const py = clampInt(p.y + vy * t, boundMinY, boundMaxY);
 
       for (let i = 0; i < obs.length; i += 5) {
         const r = at(obs, i + 4);
@@ -608,8 +621,8 @@ function evaluateDanger(
     // For beams or lethal hazards still telegraphing beyond the 14t horizon, evaluate clearance at t = EVADE_HORIZON_TICKS
     // so a pilot inside the telegraph zone walks cleanly out well before ignition / detonation.
     if (beams.length > 0 || hazards.length > 0) {
-      const endX = clampInt(p.x + vx * EVADE_HORIZON_TICKS, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
-      const endY = clampInt(p.y + vy * EVADE_HORIZON_TICKS, minYFx, PLAYER_MAX_Y_FX);
+      const endX = clampInt(p.x + vx * EVADE_HORIZON_TICKS, boundMinX, boundMaxX);
+      const endY = clampInt(p.y + vy * EVADE_HORIZON_TICKS, boundMinY, boundMaxY);
       for (const bm of beams) {
         if (bm.telegraphTicks < EVADE_HORIZON_TICKS) continue;
         const x0 = bm.x0 + bm.vx * EVADE_HORIZON_TICKS;
@@ -1076,6 +1089,7 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
   let lastFullDismantled = false;
   let lastDestroyedHardpoints = 0;
   let lastTotalHardpoints = 0;
+  let bossHitStopTicks = 0;
 
   while (world.tick < maxTicks) {
     // Auto-resolve any open Refit Bay (both P1 and P2 in co-op: Overhaul → Module → SWAP, pick 0).
@@ -1090,7 +1104,9 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
     const p1Mask = campaignBotInput(opts.style, world, 0, bombsUsedBeforeBoss[0], registry);
     const p2Mask = world.mode === 'coop' ? campaignBotInput(opts.style, world, 1, bombsUsedBeforeBoss[1], registry) : 0;
     const prevSectorIndex = world.timeline.sectorIndex;
+    const frozenStep = world.hitStopTicks > 0;
     stepWorld(world, p1Mask, p2Mask, registry, stepOpts);
+    if (frozenStep && currentBossSpawnTick >= 0) bossHitStopTicks += 1;
     // Banked Score once `advanceSector` (inside the step) paid the clear bonuses for the sector being left.
     const scoreAtHandoff = world.economy.score;
 
@@ -1117,6 +1133,7 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
         clearTicks,
         stageTicks,
         bossTicks: clearTicks - stageTicks,
+        bossHitStopTicks,
         bossDefeated: lastBossDefeated,
         bossTimedOut: lastBossTimedOut,
         fullDismantled: lastFullDismantled,
@@ -1128,6 +1145,7 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
       currentSectorIndex = world.timeline.sectorIndex;
       currentSectorStartTick = world.tick;
       currentBossSpawnTick = -1;
+      bossHitStopTicks = 0;
       lastBossDefeated = false;
       lastBossTimedOut = false;
       lastFullDismantled = false;
@@ -1148,6 +1166,7 @@ export function runCampaignBot(opts: CampaignRunOptions): CampaignRunResult {
     clearTicks: finalClearTicks,
     stageTicks: finalStageTicks,
     bossTicks: finalClearTicks - finalStageTicks,
+    bossHitStopTicks,
     bossDefeated: lastBossDefeated || world.boss.defeated,
     bossTimedOut: lastBossTimedOut || world.boss.timedOut,
     fullDismantled: lastFullDismantled || world.boss.fullDismantled,
@@ -1180,18 +1199,20 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
 
 /**
  * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock on `v07/p4-balance`: Core/Classic `bossHpMultBps`, recast Threat
- * Ranks, 4C-Sim Overhaul boss-DPS calibration; `SIM_SCHEMA_VERSION = 6`, `ReplayFileV4`):
+ * Ranks, 4C-Sim Overhaul boss-DPS calibration; `SIM_SCHEMA_VERSION = 6`, `ReplayFileV4`), re-pinned once for the
+ * v0.8 §8 R1 re-freeze (D5 split shot/body radii, sprite-scaled spawn lead-in & cull margins, socket emitters,
+ * per-plane hull bounds; D6 deterministic hit-stop):
  * per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot, `GOLDEN_SECTOR_SEEDS`).
  * Asserted across Node, Chromium, and Firefox so any cross-engine determinism drift fails immediately
  * even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0x0c198e2f,
-  sec_2_azure_armada: 0x5367650a,
-  sec_3_foundry_rail: 0x9c851409,
-  sec_4_scorched_dune: 0x31ddd679,
-  sec_5_frostbound_perimeter: 0x46e83666,
-  sec_6_sky_citadel: 0x492c1e13,
+  sec_1_emerald_foothills: 0xdc206f5a,
+  sec_2_azure_armada: 0x785d4c71,
+  sec_3_foundry_rail: 0xba759b36,
+  sec_4_scorched_dune: 0x993cbc6d,
+  sec_5_frostbound_perimeter: 0x3540a91e,
+  sec_6_sky_citadel: 0xe99aac86,
 };
 
 /** Per-stage golden replay seeds for the built-in Classic 10-Stage campaign. */
@@ -1209,20 +1230,21 @@ export const GOLDEN_CLASSIC_STAGE_SEEDS: Readonly<Record<ClassicSectorId, number
 };
 
 /**
- * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock): per-stage golden `finalStateHash` values for all 10 Classic stages
- * (1,000 ticks, `mastered` Spread bot, `GOLDEN_CLASSIC_STAGE_SEEDS`).
+ * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned once for the v0.8 §8 R1 re-freeze (D5/D6): per-stage
+ * golden `finalStateHash` values for all 10 Classic stages (1,000 ticks, `mastered` Spread bot,
+ * `GOLDEN_CLASSIC_STAGE_SEEDS`).
  */
 export const GOLDEN_CLASSIC_STAGE_HASHES: Readonly<Record<ClassicSectorId, number>> = {
-  classic_s1: 0xa4b92ca2,
-  classic_s2: 0x25589f0b,
-  classic_s3: 0x717da9a5,
-  classic_s4: 0x5824c09f,
-  classic_s5: 0x1f8911d5,
-  classic_s6: 0x0ecac601,
-  classic_s7: 0xc8422eda,
-  classic_s8: 0x201f0005,
-  classic_s9: 0x156be4f1,
-  classic_s10: 0x6517a48b,
+  classic_s1: 0x65daeddd,
+  classic_s2: 0x3b23c1ea,
+  classic_s3: 0xf98eaee1,
+  classic_s4: 0xfc7f3d6d,
+  classic_s5: 0x0395afea,
+  classic_s6: 0x33eb9dc6,
+  classic_s7: 0x58c7d18e,
+  classic_s8: 0x04e1e812,
+  classic_s9: 0x9ef77738,
+  classic_s10: 0xc56fe128,
 };
 
 /** Golden replay seed for any Core sector or Classic stage. */

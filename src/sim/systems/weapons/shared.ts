@@ -498,8 +498,9 @@ interface StandaloneContext extends V07ShotEmitterContext {
   readonly procCount: [number[], number[]];
 }
 
+/** v0.8 R1: a unit still sliding in on its spawn lead-in is intangible until its authored spawn tick. */
 function isNonBossTarget(e: EnemySlot): boolean {
-  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen;
+  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0;
 }
 
 function createStandaloneContext(world: WorldState, tables: V07WeaponTables): StandaloneContext {
@@ -555,7 +556,7 @@ function createStandaloneContext(world: WorldState, tables: V07WeaponTables): St
       return hits;
     },
     applyBurn(e, pilot, dpsSub, durationTicks) {
-      if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0) return;
+      if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0 || e.leadInTicks > 0) return;
       const wasBurning = e.burnTicks > 0;
       e.burnTicks = maxInt(e.burnTicks, durationTicks);
       if (!wasBurning || dpsSub >= e.burnDpsSub) {
@@ -626,7 +627,7 @@ function createStandaloneContext(world: WorldState, tables: V07WeaponTables): St
         let best: EnemySlot | null = null;
         let bestDistSq = 0;
         for (const e of world.pools.enemies) {
-          if (!e.active || e.hpSub <= 0 || arcSeenHas(e.uid) || excludeUids.includes(e.uid)) continue;
+          if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || arcSeenHas(e.uid) || excludeUids.includes(e.uid)) continue;
           if (e.bossPartId !== null ? bossHops >= bossHopsMax : !e.shutterOpen) continue;
           if (!fxWithinRadius(fromX, fromY, e.x, e.y, rangeFx)) continue;
           const distSq = fxDistSq(e.x - fromX, e.y - fromY);

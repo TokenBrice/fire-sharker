@@ -53,6 +53,7 @@ import {
   RESCUE_BEACON_FAST_TICKS,
   RESCUE_BEACON_FULL_TICKS,
   SECTOR_CLEAR_GRACE_TICKS,
+  BOSS_DEATH_HITSTOP_TICKS,
   pIconsRequiredForNextTier,
 } from '@sim/constants';
 import { ANGLE_DOWN, divTrunc, fxWithinRadius, scaleBps } from '@sim/math/fixed';
@@ -1305,7 +1306,8 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     for (const s of activeBossSlots(world)) s.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
     expect([world.boss.defeated, world.boss.fullDismantled]).toEqual([true, true]);
-    for (let t = 0; t < SECTOR_CLEAR_GRACE_TICKS; t++) {
+    // v0.8 D6: the boss-death hit-stop freezes the world before the clear grace runs down.
+    for (let t = 0; t < BOSS_DEATH_HITSTOP_TICKS + SECTOR_CLEAR_GRACE_TICKS; t++) {
       stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
     }
     expect(world.phase).toBe('Victory');

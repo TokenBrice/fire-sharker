@@ -221,7 +221,7 @@ export function stepWorld(
   // 1. Input edges & pilot timers (takeoff masking lives in `stepInputAndTimers` so `prevInputMask` tracks held buttons).
   const { pressed, held } = stepInputAndTimers(world, p1Input, p2Input);
   // 2. Player movement.
-  stepPlayerMovement(world, held);
+  stepPlayerMovement(world, held, registry.weaponPlanes);
   // 3. Timeline & spawns (boss trickle credit applies from the spawn tick on).
   const timelineRes: TimelineStepResult = stepTimeline(world, registry);
   if (timelineRes.shouldSpawnBoss !== null) spawnBoss(world, timelineRes.shouldSpawnBoss, registry);

@@ -7,9 +7,11 @@ import {
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../sim/constants';
+import { ENEMY_ART_GEOMETRY } from './enemyHitGeometry';
 import type { DestructibleOrdnanceDef, EnemyDef, EnemyId, OrdnanceKind } from './types';
 
-export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
+/** Pre-v0.8 authored stats; `hitboxRadiusFx` is the body-contact radius (v0.8 D5). See `ENEMIES` below. */
+const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
   /* ----------------------------- Ground ----------------------------- */
 
   enemy_infantry_squad: {
@@ -120,10 +122,11 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     hitboxRadiusFx: 3_584, moveSpeedFx: 256, contactDamageSub: 150, bonusScore: 1,
     capacitorValue: 14_000, score: 600, explosionSize: 'large', tags: ['aerial'],
     attacks: [
+      // v0.8 R1: the missile leaves the bow launcher (`V8_UNIT_RIGS` turret ring (0, 11) px).
       { pattern: 'aimed', cooldownTicks: 180, firstShotDelayTicks: 90, rangeFx: 92_160,
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
         bulletCount: 1, spreadAng: 0, bulletRadiusFx: 512, grazeEligible: true,
-        ordnanceKind: 'missile' },
+        ordnanceKind: 'missile', emitters: [{ xFx: 0, yFx: 2_816 }] },
     ],
   },
 
@@ -195,12 +198,15 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     hitboxRadiusFx: 4_608, moveSpeedFx: 32, contactDamageSub: 200, bonusScore: 1,
     capacitorValue: 20_000, score: 950, explosionSize: 'large', tags: ['armor'],
     attacks: [
+      // v0.8 R1: bow gun / stern gun (`V8_UNIT_RIGS` turret rings (0, 29) / (0, -33) px).
       { pattern: 'aimed', cooldownTicks: 145, firstShotDelayTicks: 60, rangeFx: 76_800,
         bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-        bulletCount: 2, spreadAng: 36, bulletRadiusFx: 448, grazeEligible: true },
+        bulletCount: 2, spreadAng: 36, bulletRadiusFx: 448, grazeEligible: true,
+        emitters: [{ xFx: 0, yFx: 7_424 }] },
       { pattern: 'aimed', cooldownTicks: 170, firstShotDelayTicks: 120, rangeFx: 76_800,
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-        bulletCount: 3, spreadAng: 64, bulletRadiusFx: 512, grazeEligible: true },
+        bulletCount: 3, spreadAng: 64, bulletRadiusFx: 512, grazeEligible: true,
+        emitters: [{ xFx: 0, yFx: -8_448 }] },
     ],
   },
 
@@ -441,13 +447,16 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     capacitorValue: 26_000, score: 1_400, explosionSize: 'large', medalCount: 3,
     tags: ['aerial', 'armor'],
     attacks: [
+      // v0.8 R1: ring from the bow turret, rockets alternate the stern pair
+      // (`V8_UNIT_RIGS` turret rings (0, 31) and (±10, -27) px).
       { pattern: 'radial', cooldownTicks: 175, firstShotDelayTicks: 80, rangeFx: 76_800,
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-        bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 512, grazeEligible: true },
+        bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 512, grazeEligible: true,
+        emitters: [{ xFx: 0, yFx: 7_936 }] },
       { pattern: 'aimed', cooldownTicks: 220, firstShotDelayTicks: 150, rangeFx: 92_160,
         bulletShape: 'diamond', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
         bulletCount: 1, spreadAng: 0, bulletRadiusFx: 448, grazeEligible: true,
-        ordnanceKind: 'heavy_rocket' },
+        ordnanceKind: 'heavy_rocket', emitters: [{ xFx: -2_560, yFx: -6_912 }, { xFx: 2_560, yFx: -6_912 }] },
     ],
   },
 
@@ -575,6 +584,26 @@ export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     ],
   },
 };
+
+/**
+ * v0.8 R1 (D5): every enemy with v0.8 art gains its sprite-sized shot-hit radius and visible half-extents from the
+ * generated `ENEMY_ART_GEOMETRY` table (`tools/simsize/enemyHitGeometry.mjs`); `hitboxRadiusFx` keeps the
+ * pre-v0.8 body-contact radius. Units without art keep the old single radius and 40 px margins.
+ */
+function withEnemyArtGeometry(base: Readonly<Record<EnemyId, EnemyDef>>): Readonly<Record<EnemyId, EnemyDef>> {
+  const out = {} as Record<EnemyId, EnemyDef>;
+  for (const id of Object.keys(base) as EnemyId[]) {
+    const def = base[id];
+    const art = ENEMY_ART_GEOMETRY[id];
+    out[id] =
+      art === null
+        ? def
+        : { ...def, shotHitRadiusFx: art.shotHitRadiusFx, visHalfWFx: art.visHalfWFx, visHalfHFx: art.visHalfHFx };
+  }
+  return out;
+}
+
+export const ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = withEnemyArtGeometry(BASE_ENEMIES);
 
 /* ------------------------------------------------------------------ */
 /* Destructible ordnance (shootable enemy projectiles)                 */

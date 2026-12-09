@@ -278,7 +278,9 @@ describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
       spawnEnemyFromEvent(world, mb, 0, CONTENT_REGISTRY);
       const spawned = world.pools.enemies.find((e) => e.active && e.enemyId === mb.enemyId);
       expect(spawned).toBeDefined();
-      expect(spawned!.radiusFx).toBe(scaleBps(def.hitboxRadiusFx, 12_500));
+      // v0.8 D5: 1.25x body-contact radius; the shot radius never drops below it and otherwise follows the sprite.
+      expect(spawned!.bodyRadiusFx).toBe(scaleBps(def.hitboxRadiusFx, 12_500));
+      expect(spawned!.radiusFx).toBe(Math.max(def.shotHitRadiusFx ?? def.hitboxRadiusFx, scaleBps(def.hitboxRadiusFx, 12_500)));
       expect(spawned!.explosionSize).toBe('large');
       expect(getEvents(world.events).some((ev) => ev.type === 'miniboss_warning' && ev.kind === mb.enemyId)).toBe(true);
     }

@@ -193,13 +193,14 @@ const EXPECTED: readonly StageExpectation[] = [
   },
 ];
 
+// v0.8 R1: pods sit on the v0.8 hull rig sockets (`V8_UNIT_RIGS` linkedSockets).
 const LANDSHIP_MOUNTS = [
-  { offsetXFx: 0, offsetYFx: -1_536 },
-  { offsetXFx: 0, offsetYFx: 1_280 },
+  { offsetXFx: 0, offsetYFx: -3_840 },
+  { offsetXFx: 0, offsetYFx: 2_816 },
 ] as const;
 const CRUISER_MOUNTS = [
-  { offsetXFx: 0, offsetYFx: -3_712 },
-  { offsetXFx: 0, offsetYFx: 2_816 },
+  { offsetXFx: 0, offsetYFx: -12_032 },
+  { offsetXFx: 0, offsetYFx: 10_496 },
 ] as const;
 
 const HEAVY_TURRETED_HULL_IDS: ReadonlySet<EnemyId> = new Set<EnemyId>(['enemy_heavy_landship', 'enemy_heavy_cruiser']);

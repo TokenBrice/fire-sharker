@@ -158,8 +158,10 @@ const WIDE_LAND_HULL_IDS: ReadonlySet<string> = new Set([
 ]);
 const WIDE_SEA_HULL_IDS: ReadonlySet<string> = new Set(['enemy_heavy_cruiser']);
 const WIDE_BRIDGE_HULL_IDS: ReadonlySet<string> = new Set(['enemy_destructible_bridge']);
-const LANDSHIP_MOUNTS = [{ offsetXFx: 0, offsetYFx: -1_536 }, { offsetXFx: 0, offsetYFx: 1_280 }];
-const CRUISER_MOUNTS = [{ offsetXFx: 0, offsetYFx: -3_712 }, { offsetXFx: 0, offsetYFx: 2_816 }];
+// v0.8 R1: pods sit on the v0.8 hull rig sockets (`V8_UNIT_RIGS` linkedSockets; landship (0,-15)/(0,11) px,
+// cruiser (0,-47)/(0,41) px).
+const LANDSHIP_MOUNTS = [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }];
+const CRUISER_MOUNTS = [{ offsetXFx: 0, offsetYFx: -12_032 }, { offsetXFx: 0, offsetYFx: 10_496 }];
 const BRIDGE_TILE = 7;
 const HANGAR_PAD_TILES: ReadonlySet<number> = new Set([9, 14, 16]); // TARMAC / STEEL_DECK / FORTRESS_WALL
 const SPAWN_X_FRAC_MIN_BPS = 500;

@@ -33,6 +33,7 @@ import {
   RESCUE_BEACON_TOUCH_R_FX,
   RESPAWN_IFRAMES_TICKS,
   SECTOR_CLEAR_GRACE_TICKS,
+  BOSS_DEATH_HITSTOP_TICKS,
 } from '@sim/constants';
 import { divTrunc, fxFromInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
@@ -591,7 +592,8 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(p2.moduleRerollsRemaining).toBe(1);
     expectPureScoreWorld(world);
 
-    stepProtected(world, TEST_CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0]);
+    // v0.8 D6: the boss-death hit-stop freezes the world before the clear grace runs down.
+    stepProtected(world, TEST_CONTENT_REGISTRY, BOSS_DEATH_HITSTOP_TICKS + SECTOR_CLEAR_GRACE_TICKS, [0]);
     expect(world.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
     expect(world.timeline.sectorIndex).toBe(1);
     expect(world.boss.active).toBe(false);
@@ -1406,8 +1408,8 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     for (const p of coop.players) expect(p.moduleRerollsRemaining).toBe(2);
 
     // At the sector hand-off both runs open the identical combined Refit Bay (pure Score carries as-is).
-    stepProtected(solo, TEST_CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0]);
-    stepProtected(coop, TEST_CONTENT_REGISTRY, SECTOR_CLEAR_GRACE_TICKS, [0, 1]);
+    stepProtected(solo, TEST_CONTENT_REGISTRY, BOSS_DEATH_HITSTOP_TICKS + SECTOR_CLEAR_GRACE_TICKS, [0]);
+    stepProtected(coop, TEST_CONTENT_REGISTRY, BOSS_DEATH_HITSTOP_TICKS + SECTOR_CLEAR_GRACE_TICKS, [0, 1]);
     expect(solo.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
     expect(coop.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);
     expect(coop.economy.score).toBe(solo.economy.score);
