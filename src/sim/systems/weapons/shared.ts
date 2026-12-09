@@ -224,6 +224,12 @@ export const OVERHAUL_BOSS_DPS_CEILING_BPS = 13_150;
  * off the sustained rate. Capping `T` at 1.275× keeps every short window inside the 1.35× envelope.
  */
 export const SEEKER_BOSS_DPS_CEILING_BPS = 12_750;
+/**
+ * v0.9 Volt Wasp boss-part damage multiplier (×1.35, every tier, bare and Overhaul). Prices the homing tax on bosses:
+ * the v0.7 envelope charges the Seeker a 64-70% emitted budget for its wave uptime, but every plane is on
+ * target against a boss. Boss parts only (waves keep the v0.7 budget); applied after the boss budget rail.
+ */
+export const SEEKER_BOSS_PART_DAMAGE_BPS = 13_500;
 /** Nominal Angle1024 LUT direction length (`FX_ONE`). */
 const BOSS_GEO_DIR_LEN = 256;
 /** Per-hit calibration never exceeds `4 × T` (guards analytic near-misses against wildly concentrated geometry). */
