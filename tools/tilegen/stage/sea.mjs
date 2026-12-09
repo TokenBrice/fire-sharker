@@ -193,7 +193,67 @@ function weaveC(x, y, f, variant) {
   return base;
 }
 
-export const CANDIDATES = { A: { deep: weaveA, shelf: shelfA }, B: { deep: weaveB, shelf: shelfOf(weaveB) }, C: { deep: weaveC, shelf: shelfOf(weaveC) } };
+// t3: Option-gated viscous molten slag flow ('molten' candidate): thick dark basalt crust islands drifting on a deep
+// crimson-red molten body with thin pulsing orange/amber/gold fissure veins. Strictly 48-periodic (integer harmonics
+// only) with strong interior-only per-variant crust diversity so consecutive 48 px blocks vary organically with zero seams.
+function weaveMolten(x, y, f, variant) {
+  const TAU = Math.PI * 2;
+  const ax = (x / PAT) * TAU;
+  const ay = (y / PAT) * TAU;
+  const phi = (f / 4) * TAU;
+  // Interior envelope: 0 along 48 px block borders (guarantees 100% seamless block stitching), 1 inside
+  const bx = Math.sin((x / PAT) * Math.PI);
+  const by = Math.sin((y / PAT) * Math.PI);
+  const inner = bx * by;
+  const vShift = variant * 1.5707963;
+  // Exact 48-periodic domain warp (integer harmonics only!)
+  const wx = ax + 0.56 * Math.sin(ay + 0.35) + 0.26 * Math.cos(2 * ay - ax);
+  const wy = ay + 0.44 * Math.sin(ax - 0.65) + 0.20 * Math.sin(2 * ax + ay);
+  // Base crust plates + strong interior-only variant modulation so vertical slag rivers never look stamped
+  const vMod =
+    0.46 * inner * Math.sin(ax + ay + vShift * 1.3) +
+    0.30 * inner * Math.cos(2 * ax - ay - vShift * 0.9) +
+    0.18 * inner * Math.sin(2 * ay + vShift * 2.1);
+  const crust =
+    0.36 * Math.sin(wx + wy) +
+    0.28 * Math.cos(2 * wx - wy + 0.85) +
+    0.18 * Math.sin(wx + 2 * wy - 0.55) +
+    0.14 * Math.cos(wx - 2 * wy + 1.4) +
+    vMod;
+  // Thin branching incandescent magma fissures cutting between cooled basalt crust islands
+  const ridge = Math.abs(
+    Math.sin(wx - wy + 0.45 * Math.cos(ay) + 0.65 * inner * Math.sin(vShift)) +
+    0.34 * Math.cos(2 * ay + wx),
+  );
+  // Slow cyclic thermal pulse across the 4 frames (crust plates stay steady; hot veins breathe & creep slowly)
+  const pulse = 0.08 * Math.sin(phi + wy - wx) + 0.06 * inner * Math.cos(phi - ax + vShift);
+  const heat = crust + pulse;
+  if (heat < -0.20) return 'D0';
+  if (heat < 0.04) return 'D1';
+  if (heat > 0.48 && ridge < 0.28 + 0.05 * Math.sin(phi + ax)) return 'D5';
+  if (heat > 0.30 && ridge < 0.50) return 'D4';
+  if (heat > 0.64) return 'D4';
+  if (heat > 0.18) return 'D3';
+  return 'D2';
+}
+function shelfMolten(x, y, f, variant) {
+  const c = weaveMolten(x, y, f, variant);
+  if (c === 'D5') return 'H2';
+  if (c === 'D4') return 'H2';
+  if (c === 'D3') return 'H1';
+  if (c === 'D2') return 'H0';
+  return c === 'D1' ? 'D2' : 'D1';
+}
+// end t3
+
+export const CANDIDATES = {
+  A: { deep: weaveA, shelf: shelfA },
+  B: { deep: weaveB, shelf: shelfOf(weaveB) },
+  C: { deep: weaveC, shelf: shelfOf(weaveC) },
+  // t3: option-gated molten slag flow candidate
+  molten: { deep: weaveMolten, shelf: shelfMolten },
+  // end t3
+};
 
 /**
  * zone × variant × frame × PAT × PAT palette codes (`roles`: sea role -> palette code). `zones` (optional, a stage's

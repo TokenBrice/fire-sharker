@@ -1,0 +1,53 @@
+{
+  "stage": "core_s3",
+  "note": "v0.8 Core Sector 3 'Foundry Rail Corridor' palette (task t3). Three distinct value masses: near-black basalt & deep shadow (#0b0d1a, #120b12..#242938), cool riveted gunmetal slate decks & rail trestles with crisp lit top-left bevels (#4a556a..#c8d6e4) separating cleanly from the dark-iron/warm-bronze Core S3 boss and rust rail enemies, and molten slag troughs (dark cooled basalt crust + deep crimson-red molten body + thin blazing orange/amber/gold veins, tuned so the orange flamethrower and gold medals read clearly over slag). Copper pipe runs with flanges, weathered hazard ochre, industrial coolant patina, and baked 1-2 px warm slag-glow deck rims live in non-water sub-palettes so 100% water/solid agreement holds everywhere. Total 41 colours <= 48; all S <= 0.90, V <= 0.90; zero bullet-band magenta.",
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sea": [
+    "#120b12",
+    "#1e1116",
+    "#341618",
+    "#5a1914",
+    "#862214",
+    "#b83a14",
+    "#e48a22",
+    "#6e1c14",
+    "#a22c14",
+    "#cf4e18",
+    "#e28624",
+    "#e4c65e"
+  ],
+  "metal": [
+    "#131622",
+    "#202636",
+    "#323b4e",
+    "#49566c",
+    "#64748e",
+    "#8698b2",
+    "#aebed4",
+    "#d0dce8",
+    "#242228",
+    "#38343a",
+    "#504a4e",
+    "#6c6668",
+    "#1a3c4a",
+    "#326a7c"
+  ],
+  "trim": [
+    "#3d1e14",
+    "#6e3620",
+    "#a2542e",
+    "#ce7a44",
+    "#e4a86a",
+    "#6b4c14",
+    "#b6841c",
+    "#dcad34",
+    "#4a1c18",
+    "#7c2a18",
+    "#b24018",
+    "#d8641e",
+    "#e4942e",
+    "#3b2c24"
+  ]
+}
