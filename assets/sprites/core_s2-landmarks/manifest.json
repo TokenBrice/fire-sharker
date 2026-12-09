@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "generator": "tools/artgen/stages/core_s2_landmarks.mjs (p4 PixelLab)",
+  "generator": "tools/artgen/stages/wave_d1_core_landmarks.mjs (Wave D1: NW selective outlines)",
   "image": "landmarks.png",
-  "imageSha256": "50f2d94dfd21abaa64f6bd44d951c456396724bca3c68a877552dd8d5d49bf50",
+  "imageSha256": "fbe5eb538a328049da3b3a173a7a0f83aea080afb0a497a709c6f0fb7d53c3ce",
   "note": "Decorative Core Sector 2 (Azure Armada) PixelLab open-ocean naval set-pieces: sunlit golden sand lighthouse atolls, armored sea-fort moles & bastions, sunken naval cruiser, floating drydocks, channel buoy lines, and palm-wharf sand atolls. Top-left anchored, hard cast shadow #0b0d1a @ 150.",
   "sprites": [
     {

@@ -1257,6 +1257,7 @@ html.fs-v8ui body,
   background: repeating-conic-gradient(rgb(11 13 26 / 0.9) 0 25%, rgb(17 21 30 / 0.72) 0 50%) 0 0 / calc(2 * var(--px)) calc(2 * var(--px));
 }
 .fs-v8ui .fs-rb {
+  padding: calc(var(--rb-modal-pad) - 2px) 16px;
   font-family: var(--font-compact);
   background:
     var(--v8-rivet) 6px 6px / 8px 8px no-repeat,
@@ -1721,6 +1722,12 @@ html.fs-v8ui body,
   width: calc(640 * var(--art-px));
   height: calc(220 * var(--art-px));
   animation: fs-v8-bob-planes 6s ease-in-out infinite alternate;
+}
+/* Co-op Flight Deck adds the 2P input strip, shortening the hero banner; nudge the planes+flame layer
+   on exact integer --art-px steps so the starboard wing clears THREAT CLEARS and the flame stays framed. */
+.fs-v8ui .fs-flightdeck.is-coop .fs-v8-layer-planes {
+  top: calc(-18 * var(--art-px));
+  left: calc(-28 * var(--art-px));
 }
 .fs-v8ui .fs-v8-planes-img,
 .fs-v8ui .fs-v8-flame {
@@ -2373,6 +2380,70 @@ html.fs-v8ui body,
   image-rendering: pixelated;
   box-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 rgb(11 13 26 / 0.72);
 }
+/* Bespoke per-aircraft 144×56 Squadron Plaque bay + live telemetry micro-LEDs seated inside empty recessed socket (x=108..128, y=27..32) */
+.fs-v8ui .fs-v8-plaque-wrap {
+  position: relative;
+  width: calc(144 * var(--px));
+  max-width: 100%;
+  aspect-ratio: 144 / 56;
+  height: auto;
+  flex: none;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-plaque-wrap > .fs-v8-cab-plate.is-plaque {
+  width: 100%;
+  height: auto;
+}
+.fs-v8ui .fs-v8-plaque-leds {
+  position: absolute;
+  top: calc(28 * var(--px));
+  left: calc(110 * var(--px));
+  display: flex;
+  align-items: center;
+  gap: calc(3 * var(--px));
+  padding: 0;
+  background: transparent;
+}
+.fs-v8ui .fs-v8-plaque-led {
+  display: block;
+  width: calc(3 * var(--px));
+  height: calc(3 * var(--px));
+  background: #252c39;
+}
+.fs-v8ui .fs-v8-plaque-led.is-cap.is-charging {
+  background: #414a5a;
+  box-shadow: inset 0 0 0 var(--px) rgb(80 200 98 / 0.55);
+}
+.fs-v8ui .fs-v8-plaque-led.is-cap.is-locked {
+  background: var(--v8-red-2);
+}
+.fs-v8ui .fs-v8-plaque-led.is-cap.is-on {
+  background: #58d8f0;
+  box-shadow: inset 0 0 0 var(--px) rgb(255 255 255 / 0.35);
+  animation: fs-v8-plaque-cap-pulse 1.2s steps(2, end) infinite;
+}
+.fs-v8ui .fs-v8-plaque-wrap.is-wpn_flamer .fs-v8-plaque-led.is-cap.is-on { background: #f2c42c; }
+.fs-v8ui .fs-v8-plaque-wrap.is-wpn_spread .fs-v8-plaque-led.is-cap.is-on { background: #58d8f0; }
+.fs-v8ui .fs-v8-plaque-wrap.is-wpn_beam .fs-v8-plaque-led.is-cap.is-on { background: #50c862; }
+.fs-v8ui .fs-v8-plaque-wrap.is-wpn_seeker .fs-v8-plaque-led.is-cap.is-on { background: #a8f000; }
+.fs-v8ui .fs-v8-plaque-wrap.is-wpn_flame .fs-v8-plaque-led.is-cap.is-on { background: #ffaa24; }
+.fs-v8ui .fs-v8-plaque-led.is-shield.is-on {
+  background: #50c862;
+  box-shadow: inset 0 0 0 var(--px) rgb(168 244 148 / 0.45);
+}
+.fs-v8ui .fs-v8-plaque-led.is-boss-led.is-alert {
+  background: var(--v8-red-4);
+  box-shadow: 0 0 0 var(--px) var(--v8-red-2);
+  animation: fs-v8-plaque-boss-blink 0.7s steps(2, end) infinite;
+}
+@keyframes fs-v8-plaque-cap-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.48; }
+}
+@keyframes fs-v8-plaque-boss-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
 /* Tactical Radar Scope module (left wing solo) */
 .fs-v8ui .fs-v8-radar-panel {
   width: calc(144 * var(--px));
@@ -2496,8 +2567,10 @@ html.fs-v8ui body,
   to { transform: rotate(360deg); }
 }
 .fs-v8ui [data-reduced-flash='on'] .fs-v8-radar-sweep { animation: none !important; transform: rotate(32deg); }
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-plaque-led { animation: none !important; opacity: 1 !important; }
 @media (prefers-reduced-motion: reduce) {
   .fs-v8ui .fs-v8-radar-sweep { animation: none !important; transform: rotate(32deg); }
+  .fs-v8ui .fs-v8-plaque-led { animation: none !important; opacity: 1 !important; }
 }
 /* Compact 720p/800p/900p: keep 2P co-op wings 100% scroll-free, and trim lower speaker on solo if tight */
 @media (max-height: 920px) {
@@ -2508,7 +2581,7 @@ html.fs-v8ui body,
   .fs-v8ui .fs-v8-wing-cab.is-right .fs-v8-cab-plate.is-speaker { display: none; }
 }
 
-/* ── §5.5 Refit Bay: 2× pixel-art Overhaul / Module icons + rank delta bar (zero height-contract drift!) ── */
+/* ── §5.5 Refit Bay: 28×28 bespoke pixel-art Overhaul / Module icons (56px = exact 2× @720p, 3× @1080p, 4× @1440p) ── */
 .fs-v8ui .fs-v8-rb-main {
   display: flex;
   align-items: flex-start;
@@ -2519,23 +2592,23 @@ html.fs-v8ui body,
 }
 .fs-v8ui .fs-v8-rb-icon {
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: 56px;
+  height: 56px;
   display: grid;
   place-items: center;
-  background: #0d1018;
-  border: 2px solid var(--v8-gun-2);
-  box-shadow: inset 2px 2px 0 #000, 2px 2px 0 var(--v8-outline);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  filter: drop-shadow(2px 2px 0 var(--v8-outline));
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-v8-rb-icon.is-capstone {
-  border-color: #f2c42c;
-  background: #221808;
+  filter: drop-shadow(2px 2px 0 var(--v8-outline));
 }
 .fs-v8ui .fs-v8-rb-icon > img {
   display: block;
-  width: 32px;
-  height: 32px;
+  width: 56px;
+  height: 56px;
   image-rendering: pixelated;
 }
 .fs-v8ui .fs-v8-rb-copy {
@@ -2560,10 +2633,13 @@ html.fs-v8ui body,
 .fs-v8ui .fs-v8-rb-delta .fs-statbar-value {
   font: 400 16px/1 var(--font-compact);
 }
-/* 2P cards are 96px tall: keep icon compact 36×36 and hide extra rank bar so 2-line summary never clips */
+/* 2P cards are 96px tall: tighten vertical pad 8px->6px so the crisp 56×56 (exact 2×/3×/4×) icon never clips */
+.fs-v8ui .fs-rb.is-coop .fs-rb-card {
+  padding: 6px 10px;
+}
 .fs-v8ui .fs-rb.is-coop .fs-v8-rb-icon {
-  width: 36px;
-  height: 36px;
+  width: 56px;
+  height: 56px;
 }
 .fs-v8ui .fs-rb.is-coop .fs-v8-rb-delta { display: none; }
 .fs-v8ui .fs-rb-card-body.is-row .fs-rb-card-sum { flex: 0 1 auto; }
@@ -2571,8 +2647,115 @@ html.fs-v8ui body,
   flex: 1 1 0;
   justify-content: space-between;
 }
+/* Bespoke 16×16 mini module icons in SWAP drawer rendered at 32×32 (exact 2× @720p, 3× @1080p, 4× @1440p; preserves 306px drawer contract) */
+.fs-v8ui .fs-v8-rb-swap-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(2px 2px 0 var(--v8-outline));
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-rb-swap-icon > img,
+.fs-v8ui .fs-v8-rb-bay-icon {
+  display: block;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-rb.is-solo .fs-rb-cards {
+  gap: 4px;
+}
+.fs-v8ui .fs-rb-swap-in {
+  padding: 0 9px;
+}
+.fs-v8ui .fs-rb.is-solo .fs-rb-swap-grid {
+  column-gap: 8px;
+}
+.fs-v8ui .fs-rb.is-coop .fs-rb-swap-in {
+  gap: 5px;
+  padding: 0 5px;
+}
+.fs-v8ui .fs-rb.is-coop .fs-rb-swap-grid {
+  column-gap: 4px;
+}
+.fs-v8ui .fs-rb-bay {
+  gap: 2px;
+  padding: 3px 5px;
+}
+.fs-v8ui .fs-rb-bay-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  flex: none;
+}
+.fs-v8ui .fs-rb-bay-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.fs-v8ui .fs-rb-bay-meta .fs-rb-bay-num {
+  line-height: 11px;
+  white-space: nowrap;
+}
+.fs-v8ui .fs-rb-bay-meta .fs-rb-badge {
+  display: block;
+  height: 14px;
+  line-height: 14px;
+  padding: 0 3px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
-/* ── §5.6 Debrief: balanced two-column layout (build summary fills left below stat grid, zero dead void) ── */
+/* ── §5.6 Debrief: balanced two-column layout + right-aligned 36×36 commendation stamps ── */
+.fs-v8ui .fs-debrief-head.has-stamps {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(6 * var(--px));
+  padding-top: calc(2 * var(--px));
+  padding-bottom: calc(2 * var(--px));
+}
+.fs-v8ui .fs-debrief-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--px));
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.fs-v8ui .fs-v8-debrief-stamps {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: calc(3 * var(--px));
+}
+.fs-v8ui .fs-v8-debrief-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(36 * var(--px));
+  height: calc(36 * var(--px));
+  flex: none;
+  filter: drop-shadow(var(--px) var(--px) 0 var(--v8-outline));
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-debrief-stamp > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
 .fs-v8ui .fs-debrief-body {
   grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
   grid-template-areas: 'stats side' 'build side';
@@ -2594,6 +2777,16 @@ html.fs-v8ui body,
   grid-column: span 2;
 }
 @media (max-height: 760px) {
+  .fs-v8ui .fs-debrief {
+    gap: calc(3 * var(--px));
+  }
+  .fs-v8ui .fs-debrief-body {
+    gap: calc(2 * var(--px)) calc(5 * var(--px));
+  }
+  .fs-v8ui .fs-debrief-build,
+  .fs-v8ui .fs-payout {
+    padding: calc(3 * var(--px)) calc(5 * var(--px));
+  }
   .fs-v8ui .fs-debrief-stats .fs-tiles {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

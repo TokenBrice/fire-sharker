@@ -789,7 +789,17 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
           <ScoreBlock s={s} part="all" />
         )}
         {s.showF3Overlay && <DevReadout s={s} />}
-        {!s.showF3Overlay && <V8WingCabinet side="left" coop={coop} bossActive={s.boss.active} />}
+        {!s.showF3Overlay && (
+          <V8WingCabinet
+            side="left"
+            coop={coop}
+            bossActive={s.boss.active}
+            weaponId={p1.weaponId}
+            capacitorPct={p1.capacitorPercent}
+            capacitorLockout={p1.capacitorLockoutTicks > 0}
+            shieldCharges={p1.shieldCharges}
+          />
+        )}
         <div className="fs-wing-foot">
           {wingCaption !== null ? (
             <div className="fs-audio-caption" role="status" aria-live="polite" data-testid="hud-audio-caption">
@@ -854,7 +864,11 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
         ) : (
           <PilotPanel p={p1} s={s} />
         )}
-        <V8WingCabinet side="right" coop={coop} bossActive={s.boss.active} />
+        <V8WingCabinet
+          side="right"
+          coop={coop}
+          bossActive={s.boss.active}
+        />
       </aside>
 
       <div className="fs-overlay-slot">{children}</div>

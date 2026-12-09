@@ -1,0 +1,72 @@
+{
+  "version": 2,
+  "task": "wA-wing-plaques",
+  "generator": "tools/uiart/build_wing_plaques.mjs",
+  "paletteFile": "assets/palettes/units.json",
+  "dimensions": {
+    "width": 144,
+    "height": 56
+  },
+  "plaques": [
+    {
+      "weaponId": "wpn_flamer",
+      "callsign": "MK-I Fire Shark",
+      "output": "assets/ui/wing-plaque-wpn_flamer.png",
+      "width": 144,
+      "height": 56,
+      "uniqueColors": 29,
+      "orphans": 43,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "outputSha256": "12977c1d97752ba654a201fbb6c4f98a3bb5cafb7f5ca9debf235a59d86bde59"
+    },
+    {
+      "weaponId": "wpn_spread",
+      "callsign": "FS-2 Cyan Shrike",
+      "output": "assets/ui/wing-plaque-wpn_spread.png",
+      "width": 144,
+      "height": 56,
+      "uniqueColors": 26,
+      "orphans": 44,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "outputSha256": "640fe294fbe0bdce9d869e9f1d33497de2c2cdb0a029a46011765c911d60b31f"
+    },
+    {
+      "weaponId": "wpn_beam",
+      "callsign": "PL-7 Prism Lancer",
+      "output": "assets/ui/wing-plaque-wpn_beam.png",
+      "width": 144,
+      "height": 56,
+      "uniqueColors": 28,
+      "orphans": 48,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "outputSha256": "76a0869b50c910d5cdd5ef9d2db3f1f213fba08f0bcd0b08a1eab3bab370061a"
+    },
+    {
+      "weaponId": "wpn_seeker",
+      "callsign": "VX-5 Volt Wasp",
+      "output": "assets/ui/wing-plaque-wpn_seeker.png",
+      "width": 144,
+      "height": 56,
+      "uniqueColors": 28,
+      "orphans": 48,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "outputSha256": "2a8a6d7aa416544a5cdedc2db813cd97af87938e0b7296add597e29b88753df3"
+    },
+    {
+      "weaponId": "wpn_flame",
+      "callsign": "HG-9 Torch Bulwark",
+      "output": "assets/ui/wing-plaque-wpn_flame.png",
+      "width": 144,
+      "height": 56,
+      "uniqueColors": 30,
+      "orphans": 42,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "outputSha256": "d9ea0edf867d7bb368a608f188fdda564d0b1702213902d3c277bbf906aa43e2"
+    }
+  ]
+}

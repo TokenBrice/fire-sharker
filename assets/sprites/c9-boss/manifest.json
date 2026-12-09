@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (c9-boss, b9 hovercraft trio)",
  "image": "sheet.png",
- "imageSha256": "1b1fc4b67c8a18e2c4b6ed96c8fb69f762838513916f003bee2f5dcfde86103b",
+ "imageSha256": "cb04f655f2c74ef72b2ca0abbcf2abb0c68c98a453581ed1165a7fa3339088c9",
  "dirSets": [
   {
    "base": "v8b_c9_gun",

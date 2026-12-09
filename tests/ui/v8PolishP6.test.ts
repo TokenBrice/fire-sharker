@@ -17,7 +17,7 @@ import { WeaponSelectOverlay } from '@ui/overlays/WeaponSelectOverlay';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
 import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import { previewPilotStats } from '@ui/overlays/refitModel';
-import { createHudFixture } from './hudFixture';
+import { createHudFixture, createPilotHudFixture } from './hudFixture';
 
 const ROOT = resolve(process.cwd());
 const UI_ASSETS = resolve(ROOT, 'assets/ui');
@@ -214,6 +214,11 @@ describe('v0.8 UI polish assets (task p6)', () => {
     ['wing-emblem.png', 144, 56],
     ['wing-speaker.png', 144, 52],
     ['wing-avionics.png', 144, 58],
+    ['wing-plaque-wpn_flamer.png', 144, 56],
+    ['wing-plaque-wpn_spread.png', 144, 56],
+    ['wing-plaque-wpn_beam.png', 144, 56],
+    ['wing-plaque-wpn_seeker.png', 144, 56],
+    ['wing-plaque-wpn_flame.png', 144, 56],
     ['refit-fuse.png', 16, 16],
     ['refit-anchor.png', 16, 16],
     ['refit-orbit.png', 16, 16],
@@ -252,6 +257,47 @@ describe('v0.8 UI polish assets (task p6)', () => {
     }
     expect(maxSat).toBeLessThan(0.55);
   });
+
+  it('ships 5 bespoke 144x56 aircraft squadron plaques with binary alpha, #0b0d1a border, and valid manifest', () => {
+    const manifest = JSON.parse(readFileSync(resolve(UI_ASSETS, 'wing-plaques.manifest.json'), 'utf8')) as {
+      dimensions: { width: number; height: number };
+      plaques: Array<{
+        weaponId: string;
+        output: string;
+        width: number;
+        height: number;
+        forbiddenMagenta: number;
+        semiAlphaPixels: number;
+        outputSha256: string;
+      }>;
+    };
+    expect(manifest.dimensions).toEqual({ width: 144, height: 56 });
+    expect(manifest.plaques.map((p) => p.weaponId).sort()).toEqual([...WEAPON_PLANE_ORDER].sort());
+    expect(new Set(manifest.plaques.map((p) => p.outputSha256)).size).toBe(5);
+
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const entry = manifest.plaques.find((p) => p.weaponId === weaponId);
+      expect(entry?.forbiddenMagenta, `${weaponId} manifest magenta`).toBe(0);
+      expect(entry?.semiAlphaPixels, `${weaponId} manifest semiAlpha`).toBe(0);
+      const im = decodePng(resolve(UI_ASSETS, `wing-plaque-${weaponId}.png`));
+      expect(im.width).toBe(144);
+      expect(im.height).toBe(56);
+      let semi = 0;
+      for (let i = 0; i < im.width * im.height; i++) {
+        const a = im.data[i * 4 + 3]!;
+        if (a !== 255) semi++;
+      }
+      expect(semi, `${weaponId} full opaque binary alpha`).toBe(0);
+      // Verify crisp 1px #0b0d1a outer cabinet border on all 4 edges
+      const borderSamples: readonly (readonly [number, number])[] = [
+        [0, 0], [143, 0], [0, 55], [143, 55], [72, 0], [72, 55], [0, 28], [143, 28],
+      ];
+      for (const [x, y] of borderSamples) {
+        const o = (y * im.width + x) * 4;
+        expect([im.data[o], im.data[o + 1], im.data[o + 2]], `${weaponId} border (${x},${y})`).toEqual([0x0b, 0x0d, 0x1a]);
+      }
+    }
+  });
 });
 
 describe('v0.8 UI polish (task p6)', () => {
@@ -282,5 +328,62 @@ describe('v0.8 UI polish (task p6)', () => {
 
     const deb = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ mode: 'coop', debrief: makeDebrief(true) }), actions: mockActions() }));
     expect(deb.querySelectorAll('.fs-v8-debrief-plane').length).toBe(2);
+  });
+
+  it('mounts the active aircraft bespoke Squadron Plaque and reacts live LEDs to capacitor & boss state', () => {
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const snap = createHudFixture({
+        screen: 'combat',
+        pilots: [
+          createPilotHudFixture(0, { weaponId, capacitorPercent: 40, shieldCharges: 1 }),
+          createPilotHudFixture(1),
+        ],
+      });
+      const frame = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: createRef<HTMLDivElement>() }));
+      const leftCab = frame.querySelector('[data-testid="v8-wing-cabinet-left"]');
+      const plaque = leftCab?.querySelector('[data-testid="v8-wing-plaque"]');
+      const img = plaque?.querySelector('img.is-plaque') as HTMLImageElement | null;
+      expect(plaque?.getAttribute('data-weapon')).toBe(weaponId);
+      expect(plaque?.getAttribute('data-cap-ready')).toBe('false');
+      expect(plaque?.getAttribute('data-boss-alert')).toBe('false');
+      expect(img?.getAttribute('src')).toContain(`wing-plaque-${weaponId}.png`);
+      expect(img?.getAttribute('width')).toBe('144');
+      expect(img?.getAttribute('height')).toBe('56');
+      expect(leftCab?.querySelectorAll('button, a, [tabindex]').length).toBe(0);
+    }
+
+    const chargedBossSnap = createHudFixture({
+      screen: 'combat',
+      pilots: [
+        createPilotHudFixture(0, { weaponId: 'wpn_beam', capacitorPercent: 100, shieldCharges: 1 }),
+        createPilotHudFixture(1),
+      ],
+      boss: {
+        ...createHudFixture().boss,
+        active: true,
+        bossId: 'boss_c2_gantry',
+      },
+    });
+    const hotFrame = mount(createElement(CombatFrame, { snapshot: chargedBossSnap, actions: mockActions(), canvasMountRef: createRef<HTMLDivElement>() }));
+    const hotPlaque = hotFrame.querySelector('[data-testid="v8-wing-plaque"]');
+    expect(hotPlaque?.getAttribute('data-weapon')).toBe('wpn_beam');
+    expect(hotPlaque?.getAttribute('data-cap-ready')).toBe('true');
+    expect(hotPlaque?.getAttribute('data-boss-alert')).toBe('true');
+    expect(hotPlaque?.querySelector('.fs-v8-plaque-led.is-cap.is-on')).not.toBeNull();
+    expect(hotPlaque?.querySelector('.fs-v8-plaque-led.is-shield.is-on')).not.toBeNull();
+    expect(hotPlaque?.querySelector('.fs-v8-plaque-led.is-boss-led.is-alert')).not.toBeNull();
+
+    // Capacitor lockout suppresses cap-ready even when capacitorPercent === 100
+    const lockoutSnap = createHudFixture({
+      screen: 'combat',
+      pilots: [
+        createPilotHudFixture(0, { weaponId: 'wpn_beam', capacitorPercent: 100, capacitorLockoutTicks: 90, shieldCharges: 0 }),
+        createPilotHudFixture(1),
+      ],
+    });
+    const lockoutFrame = mount(createElement(CombatFrame, { snapshot: lockoutSnap, actions: mockActions(), canvasMountRef: createRef<HTMLDivElement>() }));
+    const lockoutPlaque = lockoutFrame.querySelector('[data-testid="v8-wing-plaque"]');
+    expect(lockoutPlaque?.getAttribute('data-cap-ready')).toBe('false');
+    expect(lockoutPlaque?.querySelector('.fs-v8-plaque-led.is-cap.is-locked')).not.toBeNull();
   });
 });

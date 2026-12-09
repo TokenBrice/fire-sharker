@@ -15,6 +15,7 @@ import { useFocusNav, useModalFocusTrap, type ZoneLinks } from '../nav/useFocusN
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName, type Tone } from '../kit';
 import { WEAPON_HUE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore, sortieModeTag, stageWord } from '../format';
 import { v8PlaneSpriteUrl } from './V8TitleStage'; // p6 (§5.6)
+import { debriefEarnedStamps } from './refitIcons';
 
 export interface DebriefOverlayProps {
   readonly snapshot: HudSnapshot;
@@ -187,6 +188,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
   if (d === null) return null;
 
   const banner = outcomeBanner(d);
+  const stamps = debriefEarnedStamps(d);
   const modeTag = sortieModeTag(d.sortieSelection, d.campaignMode, d.arcadePure);
   const boss = bossOutcomeLabel(d);
   const coop = d.mode === 'coop';
@@ -203,15 +205,32 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
       onPointerDown={() => setSkip(true)}
     >
       <div className="fs-modal-card fs-deck-card is-wide fs-debrief">
-        <header className={cx('fs-debrief-head', `tone-${banner.tone}`)}>
-          <span className="fs-kicker">
-            {STRINGS_EN.debrief.title} · SORTIE REPORT · {coop ? '2P CO-OP' : 'SOLO'}
-            {modeTag !== null && ` · ${modeTag}`}
-          </span>
-          <h2 id="debrief-title" className="fs-debrief-banner" data-testid="debrief-outcome" data-outcome={d.outcome}>
-            {banner.text}
-          </h2>
-          <span className="fs-debrief-sub">{banner.sub}</span>
+        <header className={cx('fs-debrief-head', `tone-${banner.tone}`, stamps.length > 0 && 'has-stamps')}>
+          <div className="fs-debrief-head-copy">
+            <span className="fs-kicker">
+              {STRINGS_EN.debrief.title} · SORTIE REPORT · {coop ? '2P CO-OP' : 'SOLO'}
+              {modeTag !== null && ` · ${modeTag}`}
+            </span>
+            <h2 id="debrief-title" className="fs-debrief-banner" data-testid="debrief-outcome" data-outcome={d.outcome}>
+              {banner.text}
+            </h2>
+            <span className="fs-debrief-sub">{banner.sub}</span>
+          </div>
+          {stamps.length > 0 && (
+            <div className="fs-v8-debrief-stamps" role="list" data-testid="debrief-stamps" aria-label="Sortie commendations">
+              {stamps.map((st) => (
+                <span
+                  key={st.kind}
+                  role="listitem"
+                  className={cx('fs-v8-debrief-stamp', `is-${st.kind}`)}
+                  data-testid={`debrief-stamp-${st.kind}`}
+                  title={st.label}
+                >
+                  <img src={st.src} alt={st.label} width={36} height={36} decoding="async" />
+                </span>
+              ))}
+            </div>
+          )}
         </header>
 
         <div className="fs-debrief-body">

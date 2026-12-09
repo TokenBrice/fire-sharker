@@ -79,8 +79,8 @@ const PINNED_HASHES = {
   tilesetPng: '53233395475d5adec4545dd40c31a8450d610d585ed1131d668ba310290e2066',
   tilesetJson: '2ade4682f67dfe25465d0f2dc13eb9a1496cc1c994d6ecf17ca953f1e8d606af',
   mapJson: '39ff8e637805c711d32b950b132554f46c79f39def1c058365f0bd1b7887fd1f',
-  lmPng: '50f2d94dfd21abaa64f6bd44d951c456396724bca3c68a877552dd8d5d49bf50',
-  lmManifest: 'ea73c19077d151e36457046abc34938feaeba1ae25493e76ba7c0914dd967896',
+  lmPng: 'fbe5eb538a328049da3b3a173a7a0f83aea080afb0a497a709c6f0fb7d53c3ce',
+  lmManifest: 'ee71d284f3db6a4307f99c11c5d14fbdfc936413a1eeb37402a9b646c3b525a9',
 };
 // end p4
 
@@ -408,11 +408,11 @@ const S1_PREFIX = 'v8p_lm_cs1_';
 
 // q3 + Wave 12 (2026-12-09): re-pinned Core S1 mapJson after relocating seg0-overlapping valley_loop landmarks
 const S1_PINNED_HASHES = {
-  tilesetPng: 'e16f83f43c176d4af3a520dfe6682505b5c6a1fd0162e24c4ae5c822485cd6f1',
-  tilesetJson: '7c9fd8410ae13cbe025fa69e70bfea1387972a3dc750700f9c0a2bc85ee34c45',
-  mapJson: '85ce9fcb0c86ebade1c10284ead4c577ff4a894bd20a193649b4099c22a909fd',
-  lmPng: '6767028235375637e45b42fcd0cb0f5061d2d051728ee56a9ac7f18f5f6bbe79',
-  lmManifest: 'c3dc43e63eaf4ee9eea93288e5cc35c1535d57500c32884e352d5c2163bc5e84',
+  tilesetPng: '4a897483624a82eb38b901d655b6e6aa9aa5b6df0f8d6e74a6d1e2ec952765fe',
+  tilesetJson: '2d9b3e75befe1ae7636a10aa16e2d29ed12eeee15c2892fa42551c453a9e39c5',
+  mapJson: '519df008e976bed5bce82cef7d259047936d3e0a61ead7faf3759a7d85f2b5d9',
+  lmPng: '0743e226f18d96af53b90f6cba44d666f9afc20b048ffd4130a7b28b4cf39d4d',
+  lmManifest: '85b84b80382fa71443350160b5e74656c4e572300d1e8414fbc64f8443fa69f7',
 };
 // end q3
 
@@ -777,8 +777,8 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
     tilesetPng: '6c65243355dcede00e47406e3208b262ee4fdebbd0c3bd32d6f74cc31f5501bc',
     tilesetJson: 'ae1e43e05bcbb005281b8fcc920543fd1da72b321fc15801deae1d62dd07c4dc',
     mapJson: 'b282515413719cc8444c5139380c9714fe38f6a1a1859c8ecf733e757315c4f0',
-    lmPng: 'f3c3b2e883746570e30200646c6981e71b1bea44b255c82b88bcd2a9ff95562a',
-    lmManifest: '4bd6b1cfa120b5fa8c672c89a45bcddae66e7943c4dfda4d97bb14efa61b5a73',
+    lmPng: 'a9c5dcd348b3f6157957993ef70d29e6a7b49a25a55fe902a9354e3cefe6cdbd',
+    lmManifest: '3625d05516e7d3bdbe3cf22537db6add40a7869c6be9ef6443f893bef253498e',
   };
   // end q3
 
@@ -1044,8 +1044,8 @@ const S4_PINNED_HASHES = {
   tilesetPng: '01cac6d707f75dbaa64ca3325554061be38485646dd71a9ea7e0bd15e070b1ac',
   tilesetJson: '0bb2eb36355ccef7d7b66dba07de501d43e26d0b6d9796cac42345d34960132c',
   mapJson: 'c8d352338a9feb486567db1c04b3466a80dc36ed5e4e45af8fd0ddcd9941aaa3',
-  lmPng: '7fa431458f35cd2dad680143d3398fda23dbf1f515569e5c363d4cadc1ef0b87',
-  lmManifest: '5d39eeb721fdff9303d548383ab2d404dc02acd019afb878e1b9fda6c13bb114',
+  lmPng: 'ccadd4c1247b414b586a69ed42719b9c7b3d35a3e031873b6396f9102c9e74fb',
+  lmManifest: '231ae2881485f56f92b67c1ccccff52b8a638c652d0ec541c51fd6ab0f88f252',
 };
 // end q2
 
@@ -1393,8 +1393,8 @@ const S5_PINNED_HASHES = {
   tilesetPng: '4724c6d3b10072b3dd3b142bf6572cf21ac63869b6a05979135e1ddf361e3708',
   tilesetJson: '6bb035004db0084fdc47482e43de07a9b577477763c977c4c4d723ac76e1cbc3',
   mapJson: '23aea4f88c27b0bbc15061c42d97b151dabeabff246312a9ff9c1768efb47d14',
-  lmPng: '029054be8b7e5f72116c679025d8c42a098d108e6b23b1461d4da11bb5e97568',
-  lmManifest: 'c1de7ab812749c4d874645a873266e4553740905bb304b329ebce73d26febc3e',
+  lmPng: 'b9a31a1fb19a91549f500caeaa909ccd036f703d30fe7e61ef13466dcbb57e31',
+  lmManifest: '98490ad2348117c498bd61b153c6727f082bd7d8f75e09cba42030f703902a13',
 };
 // end q2
 

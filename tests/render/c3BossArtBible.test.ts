@@ -32,8 +32,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c3-boss');
 
 /** Pinned SHA-256 hashes of the committed c3-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '85f73b001d7340de16ae14a4a1038c9138b673b396873b45f30c3cca1331ce1d',
-  image: '795f274f54004fa89c2e7a2e50c670cfe39521bc7968bba9ff92cf1e3d850e08',
+  manifest: 'f34824530f10c23ffcd1b791f59ce99a24fb12686709be74b08402e32fa1c93d',
+  image: '93f9c4c9b3b0f29f3fee9e7af69fd47c2a85bf36108c7bc889fc2be3bd246d4e',
 } as const;
 
 interface Entry {

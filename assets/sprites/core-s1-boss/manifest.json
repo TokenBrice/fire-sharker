@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (core-s1-boss, k1 land battleship)",
  "image": "sheet.png",
- "imageSha256": "f577cdc626e7df55a7f31aa414fe2fd05fefbaa679967a49f51064a72037fc26",
+ "imageSha256": "ef4fba27d03f925e383040f12cf3b679d38cbf09a40ffe998b19d975270cdba3",
  "dirSets": [
   {
    "base": "v8b_s1_tfl",

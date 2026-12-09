@@ -1138,12 +1138,17 @@ function applyRockReliefAndShadows(r, W, H, E, F, K, isGrass) {
 }
 
 /**
- * Wave 8 (q3) ASYMMETRIC Armoured Fortress & Boss Arena Deck (`fortress_approach` & `boss_deck`):
- *   - ZERO mirror symmetry! ZERO repeating octagon hatch wallpaper!
+ * Wave 8 (q3) + Wave D1 ASYMMETRIC Armoured Fortress & Boss Arena Deck (`fortress_approach` & `boss_deck`):
+ *   - ZERO mirror symmetry! ZERO repeating octagon hatch wallpaper! ZERO uniform stamped concrete!
+ *   - Running-bond staggered concrete slab courses with weathered slab variation and hairline joint cracks.
  *   - ONE large recessed dark blast-bay / subterranean turbine pit offset asymmetrically to the west-center
- *     (`x 42..126`), giving the boss arena a bold dark anchor (`V <= 0.10`) with reversed concavity bevels.
- *   - Broad weathered warm-concrete staging apron on the east-center (`x 134..226`) with organic blast scorch
- *     stains and ONE asymmetric recessed armored rail/supply track on the east (`x 198..218`).
+ *     (`x 46..128, by 112..272`), giving the boss arena a bold dark anchor (`V <= 0.10`) with reversed concavity bevels.
+ *   - Realistic asymmetric artillery impact crater with recessed concave rim, radial concrete fractures &
+ *     kicked-up highland rubble apron (`(165, 174)`), plus a dark power conduit linking pit to east rail.
+ *   - Northern recessed industrial drainage grate & sump channel (`x 148..190, by 338..366`) draining east,
+ *     paired with a breached west-north highland earthworks / turf encroachment berm (`x 36..84, by 294..360`).
+ *   - Southern riveted armor maintenance hatch (`x 62..106, by 68..98`), weathered tread scuff tracks, and
+ *     an asymmetric east-south gravel earthwork verge (`x 221..238, by 72..126`).
  *   - ONE asymmetric E-W heavy steel service gantry bridge with crane cab & 8-px hard SE cast shadow!
  *   - Engineered so the gunmetal & red-oxide S-1 Iron Colossus pops with maximum figure-ground separation!
  */
@@ -1229,40 +1234,160 @@ function paintArmouredDeckBody(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, F
         continue;
       }
 
-      // 4. Broad weathered warm-concrete staging deck (32x32 calm architectural slabs + organic blast scorch marks!)
-      const pX = mod(lx - 31, 32);
-      const pY = mod(by, 32);
-      const cX = Math.floor((lx - 31) / 32);
+      // 4. Broad weathered warm-concrete staging deck (running-bond architectural slabs + asymmetric handcrafted details!)
       const cY = Math.floor(by / 32);
+      const bondOff = (cY & 1) ? 16 : 0; // Tile-aligned 16-px staggered running bond breaks vertical grid repetition!
+      const pX = mod(lx - 31 + bondOff, 32);
+      const pY = mod(by, 32);
+      const cX = Math.floor((lx - 31 + bondOff) / 32);
       const isSeam = pX === 0 || pY === 0;
       const isBevelNW = pX === 1 || pY === 31;
       const isBevelSE = pX === 31 || pY === 1;
+
+      // 4a. Recessed dark power conduit linking the west blast pit east to the supply rail
+      if (lx >= 129 && lx <= 197 && by >= 126 && by <= 136) {
+        if (by === 136) r[R * W + px] = E[6];
+        else if (by === 126) r[R * W + px] = E[12];
+        else if (by >= 133) r[R * W + px] = K;
+        else r[R * W + px] = ((lx % 8) < 2) ? E[6] : E[7];
+        continue;
+      }
+
+      // 4b. Northern ASYMMETRIC recessed industrial drainage grate & sump channel (`lx 148..190, by 338..366`, clear of approach radio_hut!)
+      if (lx >= 148 && lx <= 190 && by >= 338 && by <= 366) {
+        const dW = lx - 148, dE = 190 - lx, dS = by - 338, dN = 366 - by;
+        if (dW <= 3 || dE <= 3 || dS <= 3 || dN <= 3) {
+          // Sloped concrete drainage apron collar around the grate
+          if (dN === 0 || dW === 0) r[R * W + px] = E[8];
+          else if (dS === 0 || dE === 0) r[R * W + px] = E[12];
+          else if (dN <= 2 || dW <= 2) r[R * W + px] = E[9];
+          else r[R * W + px] = E[10];
+        } else if (dN === 4 || dW === 4) {
+          r[R * W + px] = E[6]; // reversed concavity NW shadow rim
+        } else if (dS === 4 || dE === 4) {
+          r[R * W + px] = E[12]; // sunlit SE inner lip
+        } else if (dN <= 7 || dW <= 7) {
+          r[R * W + px] = K; // deep cast shadow inside sump pit
+        } else {
+          // Heavy parallel cast-iron drainage bars with central cross-rib
+          const isBar = (mod(lx - 152, 6) < 2) || (Math.abs(by - 352) <= 1);
+          if (isBar) r[R * W + px] = (mod(lx - 152, 6) === 0 || by === 353) ? E[9] : E[7];
+          else r[R * W + px] = K;
+        }
+        continue;
+      }
+      // Narrow recessed drainage culvert linking sump grate eastward into the supply rail (`lx 191..197, by 348..356`)
+      if (lx >= 191 && lx <= 197 && by >= 348 && by <= 356) {
+        if (by === 356) r[R * W + px] = E[6];
+        else if (by === 348) r[R * W + px] = E[12];
+        else if (by >= 353) r[R * W + px] = K;
+        else r[R * W + px] = ((lx % 4) < 2) ? E[7] : E[6];
+        continue;
+      }
+
+      // 4c. Southern ASYMMETRIC riveted armor maintenance hatch (`lx 62..106, by 68..98`)
+      if (lx >= 62 && lx <= 106 && by >= 68 && by <= 98) {
+        const dW = lx - 62, dE = 106 - lx, dS = by - 68, dN = 98 - by;
+        const isLug = (dW >= 4 && dW <= 7 || dE >= 4 && dE <= 7) && (dS >= 4 && dS <= 7 || dN >= 4 && dN <= 7);
+        if (dS === 0 || dE === 0) r[R * W + px] = K;
+        else if (dS === 1 || dE === 1) r[R * W + px] = E[6];
+        else if (dN === 0 || dW === 0) r[R * W + px] = E[12];
+        else if (dN === 1 || dW === 1) r[R * W + px] = E[11];
+        else if (Math.abs(lx - 84) <= 1) r[R * W + px] = lx === 84 ? K : E[7]; // double-door center seam
+        else if (isLug) r[R * W + px] = (dN >= 4 && dN <= 5 || dW >= 4 && dW <= 5) ? E[14] : E[13]; // rusted iron corner lugs
+        else if (dN <= 4 || dW <= 4) r[R * W + px] = E[9];
+        else r[R * W + px] = (mod(by, 10) === 0) ? E[7] : E[8];
+        continue;
+      }
+
+      // 4d. Breached west-north highland earthworks & broken-slab turf encroachment (`lx 36..84, by 294..360`)
+      if (lx >= 36 && lx <= 84 && by >= 294 && by <= 360) {
+        const nx = (lx - 40) / 38;
+        const ny = (by - 328) / 30;
+        const wob = (valueNoise(lx, by, 14, 179) - 0.5) * 0.42;
+        const ed = nx * nx + ny * ny + wob;
+        if (ed < 0.88) {
+          if (ed < 0.34 && lx <= 56) {
+            // Hardy alpine turf & dark moss creeping over broken concrete edge
+            r[R * W + px] = valueNoise(lx, by, 10, 181) > 0.52 ? F[7] : F[6];
+          } else if (ed < 0.62) {
+            // Packed highland earth & gravel berm
+            const n = valueNoise(lx, by, 12, 187);
+            r[R * W + px] = n > 0.64 ? E[3] : n > 0.30 ? E[2] : E[1];
+          } else {
+            // Cracked dusty gravel verge blending onto concrete slabs
+            r[R * W + px] = valueNoise(lx, by, 10, 191) > 0.48 ? E[2] : E[8];
+          }
+          continue;
+        }
+      }
+
+      // 4e. Small asymmetric east-south gravel/earthwork drift tucked against east drainage wall (`lx 221..238, by 72..126`)
+      if (lx >= 221 && lx <= 238 && by >= 72 && by <= 126) {
+        const nx = (238 - lx) / 16;
+        const ny = (by - 98) / 25;
+        const wob = (valueNoise(lx, by, 12, 193) - 0.5) * 0.38;
+        const ed = nx * nx + ny * ny + wob;
+        if (ed < 0.84) {
+          if (ed < 0.30 && lx >= 232) r[R * W + px] = F[6];
+          else if (ed < 0.58) r[R * W + px] = valueNoise(lx, by, 10, 197) > 0.55 ? E[2] : E[1];
+          else r[R * W + px] = E[8];
+          continue;
+        }
+      }
+
+      // 4f. Realistic asymmetric artillery impact crater & weathered rubble apron (`(165, 174)`)
+      const cdx = lx - 165;
+      const cdy = by - 174;
+      const crNoise = (valueNoise(lx, by, 12, 157) - 0.5) * 0.32 + (valueNoise(lx, by, 24, 163) - 0.5) * 0.22;
+      const crDist = Math.hypot(cdx / 16.5, cdy / 14.5) + crNoise;
+      if (crDist < 0.96) {
+        if (crDist < 0.56) {
+          // Recessed crater bowl with reversed concavity (dark shadowed NW wall, sunlit SE inner lip!)
+          const lit = (cdx * 0.65 - cdy * 0.75) / 14;
+          if (crDist < 0.26) r[R * W + px] = K;
+          else if (lit < -0.22) r[R * W + px] = K;
+          else if (lit < 0.08) r[R * W + px] = E[6];
+          else if (lit < 0.32) r[R * W + px] = E[7];
+          else r[R * W + px] = E[9];
+        } else if (crDist < 0.76) {
+          // Craggy shattered concrete lip + kicked-up highland earth
+          const lit = (cdx * 0.65 - cdy * 0.75) / 16;
+          if (lit > 0.28) r[R * W + px] = E[11];
+          else if (crNoise > 0.06) r[R * W + px] = E[1];
+          else r[R * W + px] = E[7];
+        } else {
+          // Asymmetric scorch & gravel rubble apron spilling slightly SE
+          r[R * W + px] = (crNoise > 0.08 && cdx > -4) ? E[2] : E[8];
+        }
+        continue;
+      }
+
+      // Base staggered concrete slab with subtle slab weathering, drainage run-off & armored tread scuffs
       if (isSeam) r[R * W + px] = E[8];
       else if (isBevelNW) r[R * W + px] = E[12];
       else if (isBevelSE) r[R * W + px] = E[9];
       else {
-        const brightSlab = hash(cX, cY & 3, 103) > 0.56;
-        // Organic charred blast scorch bloom on the open east staging apron (shared 1:1 with boss_deck!)
-        const a1 = Math.atan2(by - 168, lx - 166);
-        const ray1 = 0.24 * Math.sin(a1 * 5 + 0.7) + 0.16 * Math.cos(a1 * 9 - 0.4);
-        const sc = Math.hypot((lx - 166) / 22, (by - 168) / 24) + ray1 + (valueNoise(lx, by, 10, 157) - 0.5) * 0.30;
-        // Recessed dark power conduit linking the dark pit east to the supply rail (visible right below boss!)
-        if (lx >= 129 && lx <= 197 && by >= 126 && by <= 136) {
-          if (by === 136) r[R * W + px] = E[6];
-          else if (by === 126) r[R * W + px] = E[12];
-          else if (by >= 133) r[R * W + px] = K;
-          else r[R * W + px] = ((lx % 8) < 2) ? E[6] : E[7];
-        } else if (sc < 0.28) {
-          r[R * W + px] = E[6];
-        } else if (sc < 0.56) {
-          r[R * W + px] = E[7];
-        } else if (sc < 0.84) {
-          r[R * W + px] = E[8];
-        } else if (sc < 1.02) {
-          r[R * W + px] = E[9];
-        } else {
-          r[R * W + px] = brightSlab ? E[11] : E[10];
+        const slabRoll = hash(cX, cY & 7, 103);
+        let c = slabRoll > 0.62 ? E[11] : slabRoll < 0.16 ? E[9] : E[10];
+        // Subtle weathered drainage runoff streak flowing south-west from the northern drainage grate
+        if (lx >= 156 && lx <= 184 && by >= 312 && by < 338) {
+          const streakW = 3 + ((338 - by) * 0.12);
+          const streakCx = 172 - (338 - by) * 0.25 + 2.5 * Math.sin(by * 0.22);
+          if (Math.abs(lx - streakCx) <= streakW && valueNoise(lx, by, 10, 211) > 0.36) c = E[9];
         }
+        // Subtle twin armored tread scuff lanes leading north from service gantry toward staging apron
+        if (by >= 60 && by <= 122 && (Math.abs(lx - 138) <= 2 || Math.abs(lx - 152) <= 2)) {
+          if (mod(by, 6) < 4) c = E[9];
+        }
+        // Crisp diagonal hairline fracture cracks radiating directly out from the crater rim across neighboring slabs
+        if (lx >= 136 && lx <= 194 && by >= 148 && by <= 204) {
+          const crack1 = Math.abs((by - 174) - (lx - 165) * 0.65 - Math.round(1.5 * Math.sin(lx * 0.20))) <= 0.75 && lx >= 174 && lx <= 193;
+          const crack2 = Math.abs((by - 174) + (lx - 165) * 0.48 - Math.round(1.5 * Math.cos(lx * 0.18))) <= 0.75 && lx <= 156 && lx >= 138;
+          const crack3 = Math.abs((by - 174) + (lx - 165) * 0.85) <= 0.75 && lx >= 170 && lx <= 184 && by < 166;
+          if (crack1 || crack2 || crack3) c = E[7];
+        }
+        r[R * W + px] = c;
       }
     }
   }

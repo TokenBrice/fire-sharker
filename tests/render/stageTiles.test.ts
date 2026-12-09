@@ -102,10 +102,10 @@ const STAGES: readonly StageExpect[] = [
       'eb556cb5202bdd86acc0ec8adb784a17d0d473721d726548eeb174f67221502e',
       'b316f1f23cac42684a5de328f6bc0947de238ad3628143ed7a8a553536b5f073',
       '723559a3c7932b66591f1de016511b1dced8dcb5d65069e0c1ac466239bfb5e6',
-      // q6: re-pinned classic_s6-landmarks (desert wind-catcher replaces turret-ring radar_bastion)
-      'a82b4586f42c8b4bd0afcc57ace1a00c39f4bab19f8affd1ebd61119725025f2',
-      '8679079fe8f7f55a466a5f2dc1e9bb551b9ef688eb31513a9a98c0886935607a',
-      // end q6
+      // wave-d3: re-pinned classic_s6-landmarks (v8p_lm_s6_wreck 45° SE shadow + selective outline)
+      '59b1970d5c55afc4eeca5515a2af4d557e2da5610a80be12eafd5a301441cc73',
+      '9d7d36bb75fcf83b2dfc110640f71e7c34f589a34792f1eb2765b151253618ed',
+      // end wave-d3
     ], // end p2
     landmarks: { min: 11, max: 15, types: 6 },
     blitRow2x: 4300, // crosses the rampart maze (walls, court floor, cast shadows, sand)
@@ -120,10 +120,10 @@ const STAGES: readonly StageExpect[] = [
       'c781d32c79121852b17e9e595346f4239bd1bc09f5fa531117886b3715745adc',
       'cf55d9910000cb964f021e448036cd7cdae04bb1a392074917c570cacb737eaf',
       '7f3d77a261002c8474f65612873a0fab412db4ab8828110ab11a5873b3a01500',
-      // q6: re-pinned classic_s9-landmarks (broken snow-buried slate snowcat_wreck)
-      'a505dc08c84c093bfa808bd03b5d9241f0271c798994ef9f96abb53390931fdc',
-      '408346e6419c97fee8a9d2fb2c4861a4cbf1ef7e18b079e089d2ffd4c16754af',
-      // end q6
+      // wave-d3: re-pinned classic_s9-landmarks (v8p_lm_s9_mast true 45° SE height-projected shadow)
+      'd308ad3f55449c8a0d37516b59247199624956a1cef93a5d7dd12c281037b411',
+      'e580dd82dbfeff635ae00dee9d32b426c26a1752374fa2d29137fed50d8a59f1',
+      // end wave-d3
     ], // end w11-f2
     landmarks: { min: 10, max: 16, types: 6 },
     blitRow2x: 2400, // a gorge, rock outcrops and a bunker pad on snow
@@ -139,10 +139,10 @@ const STAGES: readonly StageExpect[] = [
       'ac4074f4b8845f3f58f2493bd44f445930bc5ea6d9513c972456d729d089e713',
       '2455230b91a41852830096c0685e06bca0456caf3774bc2bfb8b4953cd269baa',
       'f97db3f7e3462cc50734a07f284a146d6cb15dbe6ab94488a85f5140841e06ec',
-      // q6: re-pinned classic_s8-landmarks (wooden channel marker raft replaces red-ring buoy_beacon)
-      '70c410d79a5f1aa7ef1dc301ea25003ba1c25b6fa3f7388dfbe1de99df9367c6',
-      '8a273509aa3b4967376dbdaa28849ce94ad92feb7bc871e6d2f4f9c31aa19257',
-      // end q6
+      // wave-d3: re-pinned classic_s8-landmarks (NW selective outline lift on sea_fort_crane/oct, net_pens, fishing_nets)
+      '7c9ec29d6515521bf27e67897b1717e6c8c568a9ab0b53c6f9523171039fb46f',
+      'dfe584f55809083197dca4b8c9bdc3cb6519dbd437602060872876dfcabdab82',
+      // end wave-d3
     ],
     landmarks: { min: 10, max: 14, types: 8 },
     blitRow2x: 4920, // crosses the mid-sea gun platforms, coral barrier reef, kelp beds and basalt sea-rocks
@@ -173,13 +173,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s10.json',
     subPalettes: ['sea', 'masonry', 'iron'],
     landmarkPack: 'assets/sprites/classic_s10-landmarks',
-    hashes: [ // q4: re-pinned Classic S10 hashes (fewer bolts, inert corner bastions, chamfered diagonals, Keep Forecourt)
-      'd040052f58af029b479452551cf9da3a900cf7130cdff596c5a1a6fc033a1df7',
-      'aeff20e3a6365cefa2427c7c8ed37e68be52397cf310333d58456aab7fe7ffcd',
-      '36f19bc53ebdde8d41f1f84de8f17267aad23d8deac01aef86cfefc42d30ace0',
+    hashes: [ // wave-d3: re-pinned Classic S10 hashes (late dark courtyard at3300 marshalling richness + landmarks)
+      '11988f52637b8eb756412f180d90f2a8d65743488194d767474bd1130c4f4121',
+      '60642cccb8b5274de3b89f74a428402aa9b53d93763382c6a2a309e210acb273',
+      '9f105ef556203c7bfea348c81bdc2a41115d6f8800b9ebb43edaf161f4c49a3e',
       'c6497bb40c9cce9c079cfd878c4228100a0c6bde6057a625c387eacdd24af692',
       'd8027f144be7aae665a5b91046bbfe2d5acdf33134ee1b7831bbf2569cddb3eb',
-    ], // end q4
+    ], // end wave-d3
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 3800, // crosses canal locks, stepped terracotta curtain walls, furnace trenches and dark inner court
   },

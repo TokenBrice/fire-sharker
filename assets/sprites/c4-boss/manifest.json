@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (c4-boss, b4 railway fortress)",
  "image": "sheet.png",
- "imageSha256": "469aeb3b03f887fd0ace9f7544ef9b079e580c8992cc75610aa7cdf89c4248f0",
+ "imageSha256": "3cea475918996290a37210229b010b01cd3a2ed7b7f6e93277b6dc07defae19f",
  "dirSets": [
   {
    "base": "v8b_c4_cannon",
