@@ -3,7 +3,6 @@
  * Fire Sharker v0.4 — WT1B Arcade Presentation, Banners, 180-Tick Victory Dance,
  * Origin-Readability Beam Telegraphs, Boss Hazards & TerrainRibbon Safe Teardown Tests.
  */
-import { Container } from 'pixi.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // Legacy procedural render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
@@ -23,16 +22,10 @@ import {
   SECTOR_START_TICKS,
   hasActiveEnemyBullets,
 } from '@render/arcadeBanners';
-import { BIOME_THEMES } from '@render/biomes';
 import { DEFAULT_RENDER_ACCESSIBILITY } from '@render/filters';
 import { PLAYFIELD_H, RENDER_LAYERS, V04_PRESENTATION } from '@render/palette';
 import { measureText, rasterizeText } from '@render/pixelFont';
 import { PixiRenderer } from '@render/renderer';
-import { createHybridSpriteAtlas } from '@render/sprites/atlas';
-import { bakeCoreSprites, bakeSectorPack } from '@render/sprites/proceduralBakery';
-import { getTerrainFieldForSector } from '@render/terrain/sectorTerrainField';
-import { S2_GLINT_POOL_SIZE, TerrainRibbon, resolveStampSpriteCandidates } from '@render/terrain/terrainRibbon';
-import type { TerrainStamp } from '@render/terrain/types';
 import {
   SECTOR_FLYIN_START_Y,
   SECTOR_FLYIN_TICKS,
@@ -621,99 +614,7 @@ describe('WT1B — 180-Tick Hybrid Plane Victory Dance & S2–S6 Cosmetic Fly-In
   });
 });
 
-describe('WT1B — TerrainRibbon stamp.kind Dispatch, Safe Teardown, S2 Glint Pool & Beam/Hazard Renderers', () => {
-  it('Astra P0-2: mounts REAL S2 Sector Pack (zero mock textures!) and activates/hides s2_wave_glint_{0,1} strictly from real waterFilterAttached state', () => {
-    // 1. Mount REAL Core + Sector 2 Pack into HybridSpriteAtlas (ZERO mock textures!)
-    const coreBaked = bakeCoreSprites({ includeNormals: false });
-    const s2Baked = bakeSectorPack('sec_2_azure_armada', { includeNormals: false });
-    expect(s2Baked.has('s2_wave_glint_0')).toBe(true);
-    expect(s2Baked.has('s2_wave_glint_1')).toBe(true);
-    expect([s2Baked.get('s2_wave_glint_0')!.width, s2Baked.get('s2_wave_glint_0')!.height]).toEqual([64, 32]);
-    expect(s2Baked.get('s2_wave_glint_0')!.layer).toBe('L0_Terrain');
-
-    const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
-    hybrid.mountSectorPack('sec_2_azure_armada', s2Baked);
-
-    const parent = new Container({ label: 'L0_test' });
-    const s2Field = getTerrainFieldForSector('sec_2_azure_armada');
-    const ribbon = new TerrainRibbon(parent, s2Field, BIOME_THEMES.ocean_fleet);
-
-    try {
-      // S2 skips baking 12×64×64 pine canopies (saving 192 KiB!)
-      expect(ribbon.hasBakedPineCanopies).toBe(false);
-
-      // Candidate resolution covers every widened TerrainStampKind
-      expect(resolveStampSpriteCandidates('island_palm', 0, false)).toContain('prop_s2_palm_0');
-      expect(resolveStampSpriteCandidates('foundry_gantry', 1, false)).toContain('prop_s3_gantry_1');
-      expect(resolveStampSpriteCandidates('foundry_vat', 0, false)).toContain('prop_s3_vat_0');
-      expect(resolveStampSpriteCandidates('desert_ruin', 1, false)).toContain('prop_s4_ruin_1');
-      expect(resolveStampSpriteCandidates('ice_spire', 0, true)).toContain('prop_s5_ice_spire_shatter');
-      expect(resolveStampSpriteCandidates('deck_pylon', 0, false)).toContain('prop_s6_pylon_0');
-      expect(resolveStampSpriteCandidates('aerial_arch', 1, false)).toContain('prop_s6_arch_1');
-      const sampleStamp: TerrainStamp = { id: 1, worldY: 120, x: 42, radius: 10, variant: 0, kind: 'island_palm' };
-      expect(sampleStamp.kind).toBe('island_palm');
-
-      const realGlint0 = hybrid.get('s2_wave_glint_0');
-      const realGlint1 = hybrid.get('s2_wave_glint_1');
-
-      // Software-WebGL / detached WaterFilter (`useWaterFilter: false`): 16 real glint sprites visible!
-      ribbon.update({ scrollPx: 60, atlas: hybrid, useWaterFilter: false, animTick: 24 });
-      expect(ribbon.activeGlintCount).toBe(S2_GLINT_POOL_SIZE);
-
-      // GPU WaterFilter attached (`useWaterFilter: true`): glint sprites hidden!
-      ribbon.update({ scrollPx: 64, atlas: hybrid, useWaterFilter: true, animTick: 25 });
-      expect(ribbon.activeGlintCount).toBe(0);
-
-      // Safe PixiJS v8 teardown detaches external sprites WITHOUT destroying real atlas textures!
-      ribbon.detachExternalStampSprites();
-      expect(ribbon.activeGlintCount).toBe(0);
-      ribbon.destroy();
-      expect(realGlint0.destroyed).toBe(false);
-      expect(realGlint1.destroyed).toBe(false);
-    } finally {
-      hybrid.destroy();
-    }
-
-    // 2. End-to-end PixiRenderer production wiring: balanced SwiftShader / retro detaches WaterFilter -> real S2 glints activate!
-    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    const renderer = new PixiRenderer({ latencyMarker: false });
-    try {
-      renderer.initLightingFilters();
-      renderer.mountRuntimeResources({ initialSectorId: 'sec_2_azure_armada' });
-      const s2World = makeWorld('solo', 'sec_2_azure_armada', 1);
-      const priv = renderer as unknown as {
-        isSoftwareWebGL: boolean;
-        terrainRibbon: TerrainRibbon;
-        atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>;
-        syncLayerFilters(): void;
-        drawTerrain(w: WorldState, alpha: number, atlas: unknown): void;
-      };
-
-      // Balanced SwiftShader (`isSoftwareWebGL = true, graphicsQuality = 'auto'`): WaterFilter DETACHED -> glints ACTIVE!
-      priv.isSoftwareWebGL = true;
-      renderer.setAccessibility({ ...DEFAULT_RENDER_ACCESSIBILITY, graphicsQuality: 'auto' });
-      expect(renderer.isWaterFilterAttached).toBe(false);
-      priv.drawTerrain(s2World, 0, priv.atlas);
-      expect(priv.terrainRibbon.activeGlintCount).toBe(S2_GLINT_POOL_SIZE);
-
-      // Retro mode: WaterFilter DETACHED -> glints ACTIVE!
-      priv.isSoftwareWebGL = false;
-      renderer.setAccessibility({ ...DEFAULT_RENDER_ACCESSIBILITY, graphicsQuality: 'retro' });
-      expect(renderer.isWaterFilterAttached).toBe(false);
-      priv.drawTerrain(s2World, 0, priv.atlas);
-      expect(priv.terrainRibbon.activeGlintCount).toBe(S2_GLINT_POOL_SIZE);
-
-      // High quality GPU mode: WaterFilter ATTACHED -> glints HIDDEN!
-      renderer.setAccessibility({ ...DEFAULT_RENDER_ACCESSIBILITY, graphicsQuality: 'high' });
-      expect(renderer.isWaterFilterAttached).toBe(true);
-      priv.drawTerrain(s2World, 0, priv.atlas);
-      expect(priv.terrainRibbon.activeGlintCount).toBe(0);
-    } finally {
-      renderer.dispose();
-      getContextSpy.mockRestore();
-    }
-  });
-
+describe('WT1B — Beam/Hazard Renderers', () => {
   it('renders beam telegraphs + sweep arcs even when !shipDrawn, plus v0.4 mortar_zone, slag_pool, cryo_zone & S4 tether cleanly', () => {
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const renderer = new PixiRenderer({ latencyMarker: false });

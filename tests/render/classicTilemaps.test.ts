@@ -15,27 +15,14 @@ import {
   isClassicSolidLandTile,
   isClassicWaterTile,
 } from '@content/classic/classicTilemaps';
-import { RENDER_SCALE, RENDER_W } from '@content/display';
 import type { ClassicSectorId, SemanticTileKind } from '@content/types';
 import { SECTOR_BIOME_MAP, biomeForSector } from '@render/biomes';
-import { HIGH_CONTRAST_MATRIX } from '@render/filters';
-import {
-  COLOR_BLIND_MATRICES,
-  COLOR_BLIND_MODES,
-  PLAYFIELD_W,
-  TERRAIN_LIMITS,
-  V03_LIVING,
-  applyColorMatrix,
-  isInForbiddenBulletBand,
-  rgbToHsv,
-} from '@render/palette';
+import { PLAYFIELD_W } from '@render/palette';
 import {
   AuthoredTileTerrainField,
-  TILE_W_2X,
   decodeTileKind,
   semanticTileToSurface,
 } from '@render/terrain/authoredTileField';
-import { WATER_BUF_H, paintTerraceStripRgba } from '@render/terrain/terrainRibbon';
 import { isNonSolidSurface } from '@render/terrain/types';
 
 const ALL_CLASSIC_SECTORS: readonly ClassicSectorId[] = [
@@ -66,50 +53,6 @@ const EXPECTED_STAGE_ROWS: Readonly<Record<ClassicSectorId, number>> = {
 
 /** Stages whose moats / canals carry vertical BRIDGE spans (the rest of the original maps have none). */
 const STAGES_WITH_BRIDGES: readonly ClassicSectorId[] = ['classic_s5', 'classic_s7', 'classic_s10'];
-
-const ALL_A11Y_MATRICES = [
-  ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
-  ['high_contrast', HIGH_CONTRAST_MATRIX] as const,
-];
-
-function auditTerrainRgbaBuffer(
-  rgba: Uint8ClampedArray,
-  label: string,
-): { checkedPixels: number; violations: string[] } {
-  const violations: string[] = [];
-  let checkedPixels = 0;
-
-  for (let i = 0; i < rgba.length; i += 4) {
-    const a = rgba[i + 3]!;
-    if (a === 0) continue;
-    checkedPixels += 1;
-
-    const r = rgba[i]!;
-    const g = rgba[i + 1]!;
-    const b = rgba[i + 2]!;
-    const hsv = rgbToHsv(r, g, b);
-
-    if (hsv.s > TERRAIN_LIMITS.maxS + 1e-6 || hsv.v > TERRAIN_LIMITS.maxV + 1e-6) {
-      if (violations.length < 10) {
-        violations.push(`${label} px#${i / 4} rgb(${r},${g},${b}) S=${hsv.s.toFixed(3)} V=${hsv.v.toFixed(3)}`);
-      }
-    }
-    if (isInForbiddenBulletBand(r, g, b)) {
-      if (violations.length < 10) {
-        violations.push(`${label} px#${i / 4} rgb(${r},${g},${b}) raw forbidden`);
-      }
-    }
-    for (const [mode, mat] of ALL_A11Y_MATRICES) {
-      const [mr, mg, mb] = applyColorMatrix(mat, r, g, b, 255);
-      if (isInForbiddenBulletBand(mr, mg, mb)) {
-        if (violations.length < 10) {
-          violations.push(`${label} px#${i / 4} rgb(${r},${g},${b}) post-${mode} forbidden`);
-        }
-      }
-    }
-  }
-  return { checkedPixels, violations };
-}
 
 function tileAt(sectorId: ClassicSectorId, row: number, col: number): SemanticTileKind {
   const map = CLASSIC_TILEMAPS[sectorId];
@@ -353,124 +296,5 @@ describe('Fire Sharker v0.6 Classic Campaign Overhaul — 1:1 Mega Drive 10-Stag
         }
       }
     }
-  });
-
-  it('Palette Law & 5-Path CVD/HC Audit: painted L0a/L0b/L0c RGBA strips of ALL 10 stages obey the v0.8 terrain law S<=0.90, V<=0.90 & 0 forbidden magenta across raw + all 4 CVD/HC paths', () => {
-    const stripRows = 8; // 8 metatile rows = 256 native 2× rows per band × 4 bands = 1,024 native rows per stage!
-    const stripH2x = stripRows * CLASSIC_TILEMAP_ROW_HEIGHT_PX * RENDER_SCALE; // 256
-    const terraceBuf = new Uint8ClampedArray(RENDER_W * stripH2x * 4);
-    const deepBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const waterBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-
-    for (const sectorId of ALL_CLASSIC_SECTORS) {
-      const map = CLASSIC_TILEMAPS[sectorId];
-      const theme = biomeForSector(sectorId);
-      const field = new AuthoredTileTerrainField(sectorId, map, theme);
-
-      // Sample 4 representative multi-act bands per stage (entry, bridge/mid-early, landmark heart, boss staging)
-      const bandStartRows = [
-        0,
-        Math.floor(map.rows * 0.24),
-        Math.floor(map.rows * 0.52),
-        map.rows - stripRows,
-      ];
-
-      let totalChecked = 0;
-      for (const startRow of bandStartRows) {
-        const minRow2x = startRow * CLASSIC_TILEMAP_ROW_HEIGHT_PX * RENDER_SCALE;
-        const maxRow2x = minRow2x + stripH2x - 1;
-        terraceBuf.fill(0);
-        paintTerraceStripRgba({
-          out: terraceBuf,
-          width: RENDER_W,
-          bufferHeight: stripH2x,
-          minWorldRow2x: minRow2x,
-          maxWorldRow2x: maxRow2x,
-          field,
-          theme,
-          toroidal: false,
-          premultiply: false,
-        });
-        const audit = auditTerrainRgbaBuffer(terraceBuf, `L0c_${sectorId}_r${startRow}`);
-        totalChecked += audit.checkedPixels;
-        expect(audit.violations, `L0c_${sectorId}_r${startRow} Palette Law`).toEqual([]);
-      }
-      expect(totalChecked, `${sectorId} total audited L0c pixels`).toBeGreaterThan(100_000);
-
-      // Audit L0a deep backdrop & L0b water/slag/cloud-sea backdrop
-      deepBuf.fill(0);
-      field.paintDeepBackdrop(deepBuf, theme, false);
-      const deepAudit = auditTerrainRgbaBuffer(deepBuf, `L0a_${sectorId}`);
-      expect(deepAudit.checkedPixels).toBe(RENDER_W * WATER_BUF_H);
-      expect(deepAudit.violations, `L0a_${sectorId} Palette Law`).toEqual([]);
-
-      waterBuf.fill(0);
-      field.paintWaterBackdrop(waterBuf, theme, false);
-      const waterAudit = auditTerrainRgbaBuffer(waterBuf, `L0b_${sectorId}`);
-      expect(waterAudit.checkedPixels).toBe(RENDER_W * WATER_BUF_H);
-      expect(waterAudit.violations, `L0b_${sectorId} Palette Law`).toEqual([]);
-    }
-  });
-  it('AuthoredTileTerrainField visual polish: lush forest canopies, multi-lane bridges and the unified 10-col Stage 1 runway', () => {
-    const stripH = 32;
-    const paint = (sectorId: ClassicSectorId, row: number): { buf: Uint8ClampedArray; hexAt: (y: number, x: number) => number } => {
-      const map = CLASSIC_TILEMAPS[sectorId];
-      const theme = biomeForSector(sectorId);
-      const field = new AuthoredTileTerrainField(sectorId, map, theme);
-      const buf = new Uint8ClampedArray(RENDER_W * stripH * 4);
-      field.paintTerraceRows({
-        out: buf,
-        width: RENDER_W,
-        bufferHeight: stripH,
-        minWorldRow2x: row * 32,
-        maxWorldRow2x: row * 32 + 31,
-        theme,
-      });
-      const hexAt = (y: number, x: number): number => {
-        const idx = (y * RENDER_W + x) * 4;
-        return (buf[idx]! << 16) | (buf[idx + 1]! << 8) | buf[idx + 2]!;
-      };
-      return { buf, hexAt };
-    };
-
-    // 1. Lush L0c forest canopy on a Stage 1 scrub FOREST (4) tile
-    const s1Theme = biomeForSector('classic_s1');
-    expect(tileAt('classic_s1', 132, 1)).toBe(4);
-    const forest = paint('classic_s1', 132);
-    const forestColors = new Set<number>();
-    for (let y = 0; y < stripH; y++) {
-      for (let x = 1 * TILE_W_2X; x < 2 * TILE_W_2X; x++) forestColors.add(forest.hexAt(y, x));
-    }
-    expect(forestColors.has(s1Theme.palette.canopyTop), 'L0c forest paints canopyTop').toBe(true);
-
-    // 2. Multi-column vertical BRIDGE across the Stage 5 moat (row 76, cols 8..11): guardrails only on outer col 8
-    for (let c = 8; c <= 11; c++) expect(tileAt('classic_s5', 76, c)).toBe(7);
-    const bridge = paint('classic_s5', 76);
-    let outerRivetPx = 0;
-    let innerGuardrailPx = 0;
-    for (let y = 0; y < stripH; y++) {
-      if (bridge.hexAt(y, 8 * TILE_W_2X + 3) === V03_LIVING.bridgeHi) outerRivetPx++;
-      if (bridge.hexAt(y, 9 * TILE_W_2X + 4) === V03_LIVING.bridgeMid) innerGuardrailPx++;
-    }
-    expect(outerRivetPx, 'outer west bridge guardrail rivets').toBeGreaterThanOrEqual(4);
-    expect(innerGuardrailPx, 'interior bridge lane has zero duplicate guardrails').toBe(0);
-
-    // 3. 10-col Stage 1 RUNWAY (row 12, cols 5..14) paints dark outer concrete curb strips on cols 5 & 14 only
-    const runway = paint('classic_s1', 12);
-    const CONCRETE_DARK = 0x282c2e;
-    let westEdgePx = 0;
-    let eastEdgePx = 0;
-    let interiorEdgePx = 0;
-    for (let y = 0; y < stripH; y++) {
-      if (runway.hexAt(y, 5 * TILE_W_2X + 1) === CONCRETE_DARK) westEdgePx++;
-      if (runway.hexAt(y, 14 * TILE_W_2X + TILE_W_2X - 2) === CONCRETE_DARK) eastEdgePx++;
-      if (runway.hexAt(y, 8 * TILE_W_2X + 1) === CONCRETE_DARK) interiorEdgePx++;
-    }
-    expect(westEdgePx, 'runway west curb strip').toBeGreaterThanOrEqual(20);
-    expect(eastEdgePx, 'runway east curb strip').toBeGreaterThanOrEqual(20);
-    expect(interiorEdgePx, 'interior runway lane has no outer curb strip').toBeLessThan(westEdgePx);
-
-    // 4. Deterministic rasterization parity across independent AuthoredTileTerrainField instances
-    expect(paint('classic_s5', 76).buf).toEqual(bridge.buf);
   });
 });

@@ -13,7 +13,7 @@
  *    tiles and Track L landmarks while keeping `queryCanopiesNear` charring queries intact.
  */
 import { RENDER_W } from '@content/display';
-import type { BiomeSectorId, BiomeThemeDef } from '../../biomes';
+import type { BiomeSectorId } from '../../biomes';
 import type {
   BiomeTerrainField,
   BridgeKind,
@@ -119,14 +119,6 @@ export class CoreStageTileField implements StageTileTerrain {
 
   waterCorridorBounds2x(): WaterCorridorBounds2x {
     return this.inner.waterCorridorBounds2x();
-  }
-
-  paintDeepBackdrop(out: Uint8ClampedArray, theme: BiomeThemeDef, premultiply = false): void {
-    this.inner.paintDeepBackdrop(out, theme, premultiply);
-  }
-
-  paintWaterBackdrop(out: Uint8ClampedArray, theme: BiomeThemeDef, premultiply = false): void {
-    this.inner.paintWaterBackdrop(out, theme, premultiply);
   }
 
   getLedgerRevision(): number {
@@ -513,10 +505,7 @@ export class CoreStageTileField implements StageTileTerrain {
   /** Blit stitched chunk rows as crisp 2×2 blocks on whole logical px (same path as `StageTileField`). */
   paintTerraceRows(params: PaintTerraceRowsParams): void {
     const { out, width, bufferHeight, minWorldRow2x, maxWorldRow2x, toroidal = false } = params;
-    if (width !== RENDER_W) {
-      this.inner.paintTerraceRows(params);
-      return;
-    }
+    if (width !== RENDER_W) return;
     if (!this.u32Out || this.u32Out.buffer !== out.buffer || this.u32Out.byteOffset !== out.byteOffset) {
       this.u32Out = new Uint32Array(out.buffer, out.byteOffset, out.length >> 2);
     }
