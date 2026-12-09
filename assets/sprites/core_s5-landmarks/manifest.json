@@ -1,8 +1,8 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/core_s5.mjs (q2 Frozen Sea landmarks + Track L structures)",
+ "generator": "tools/artgen/stages/core_s5.mjs + wave_d2_core_landmarks.mjs (Wave D2 polar civilian rebuild & 45° SE depth shadows)",
  "image": "landmarks.png",
- "imageSha256": "029054be8b7e5f72116c679025d8c42a098d108e6b23b1461d4da11bb5e97568",
+ "imageSha256": "b9a31a1fb19a91549f500caeaa909ccd036f703d30fe7e61ef13466dcbb57e31",
  "note": "Core Sector 5 (Frozen Sea) decorative landmarks: tabular & spire icebergs, frozen trawler wreck, ice-base structures (placed strictly on fortified segments). Unified hard cast shadow baked (#0b0d1a, alpha 150).",
  "sprites": [
   {
@@ -22,7 +22,7 @@
     "core_s5",
     "beacon_mast"
    ],
-   "colors": 16
+   "colors": 13
   },
   {
    "id": "v8p_lm_cs5_weather_station",
@@ -41,7 +41,7 @@
     "core_s5",
     "weather_station"
    ],
-   "colors": 16
+   "colors": 14
   },
   {
    "id": "v8p_lm_cs5_buried_ruin",
