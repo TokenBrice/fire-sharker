@@ -546,14 +546,15 @@ export function placeScoreCallout(
   return { x: bestX, y: bestY };
 }
 
-/** Fire Shark flank stream (v0.9 `w50s`): opacity and width share of the 'med' ribbon across its sim-clamped reach. */
+/** Fire Shark flank stream (v0.9 `w50s` / c1): opacity and width share of the 'med' ribbon across its sim reach. */
 export const FLAMER_FLANK_ALPHA = 0.88;
 export const FLAMER_FLANK_WIDTH_SCALE = 0.65;
 
 /**
  * p1/w11 + v0.9: render-only Flamer width scale & opacity. Core: full width, tail fade over the far third. Flanks
- * (v0.9 `w50s`): full flame over their sim-clamped 170-190 px reach (no lateral fade: the sim never deals flank
- * damage past ~100 px to the side), tail fade only over the last 20% of reach.
+ * (v0.9 `w50s`, c1 reach): full flame over their whole sim reach (210 / 220 / 230 px at Lv 1-2 / 3-4 / 5-6, read
+ * per shot from `rangeFx`), so the drawn flame is exactly where flank damage lands; no lateral fade; tail fade only
+ * over the last 20% of reach.
  */
 function p1FlamerSegmentStyle(
   slot: Readonly<PlayerShotSlot>,

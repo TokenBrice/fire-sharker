@@ -262,7 +262,9 @@ const EXPECTED_V06_DPS: Readonly<Record<WeaponId, readonly [number, number, numb
   wpn_flame: [200, 320, 456, 636, 876, 1_200],
   wpn_spread: [200, 322, 492, 670.8, 942.75, 1_236.75],
   wpn_seeker: [126, 201, 288, 387, 520.5, 687],
-  wpn_flamer: [190, 300, 440, 600, 804, 1_080],
+  // v0.9 c1: Fire Shark Lv 3–6 +10% (440 / 600 / 804 / 1_080 -> 484 / 660 / 884 / 1_188) pays for the centre the
+  // wide flames took (agents/graphics-review/v09/c1/REPORT.md); Lv 1–2 and the other four planes are unchanged.
+  wpn_flamer: [190, 300, 484, 660, 884, 1_188],
 };
 
 describe('v0.7 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps & Byte-Identical Emitted DPS', () => {
