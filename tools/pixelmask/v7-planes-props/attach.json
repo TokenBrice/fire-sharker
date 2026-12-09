@@ -1,0 +1,15 @@
+{
+  "note": "p2: propeller-disc centres per bank, logical px from the hull anchor (= hitbox), measured on the spinner pixels of each frame. Mirrored in src/render/sprites/v8PlaneRigs.ts.",
+  "flamer": {
+    "props": { "bm2": [[-2, -15]], "bm1": [[-1, -15]], "b0": [[0, -15]], "bp1": [[1, -15]], "bp2": [[2, -15]] }
+  },
+  "flame": {
+    "props": {
+      "bm2": [[-12, -14], [12, -14]],
+      "bm1": [[-12, -14], [13, -14]],
+      "b0": [[-13, -14], [13, -14]],
+      "bp1": [[-13, -14], [12, -14]],
+      "bp2": [[-12, -14], [11, -14]]
+    }
+  }
+}

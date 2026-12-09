@@ -98,8 +98,9 @@ import { DEFAULT_FILTER_VERT, WATER_FILTER_FRAG, WaterFilter, type WaterFilterUp
 import { S4_OASIS_TRANSITION_PX, Sector4DuneField } from './terrain/sector4Dune';
 import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
 import { RIVER_ENVELOPE_MAX_X_2X, TerrainRibbon } from './terrain/terrainRibbon';
-import { loadV8SpritePacks, v8DirIndex, v8Frame, v8PlayerId, V8_PLAYER, V8_UNIT_RIGS, type V8SpritePack } from './sprites/v8Packs';
-import { isV8ArtEnabled, v8PlayerPlaneArt } from './v8art';
+import { loadV8SpritePacks, v8DirIndex, v8Frame, V8_UNIT_RIGS, type V8SpritePack } from './sprites/v8Packs';
+import { isV8ArtEnabled } from './v8art';
+import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane attach points (props, sockets)
 import { StageTileField } from './terrain/stageTiles/stageTileField'; // t0: generic stage tile kits
 import { stageTileKitPending } from './terrain/stageTiles/registry'; // t0
 import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
@@ -3095,18 +3096,12 @@ export class PixiRenderer {
     return entry?.pixelScale ?? this.baked.get(id)?.pixelScale ?? 1;
   }
 
-  /** v0.8 sprite id when a loaded pack provides it. */
-  private v8Id(id: string): SpriteId | null {
-    return this.v8Pack && this.atlas?.has(id) ? id : null;
-  }
-
   /**
-   * v0.8 (`?v8art=1`) ring geometry for the hull actually drawn for this pilot: the v0.8 player hull when it
-   * stands in for the pilot's plane (`v8PlayerPlaneArt`), else the pilot's own v0.7 plane at bank 0.
+   * v0.8 (`?v8art=1`) ring geometry for the hull actually drawn for this pilot at bank 0: the pilot's plane id,
+   * which resolves to a v0.8 pack frame when one `replaces` it (p2: the interim `v8s_player_*` stand-in is retired).
    */
   private v8PlayerRingGeometry(p: Readonly<PlayerState>, atlas: SpriteAtlas): PlayerRingGeometry | null {
-    const v8Hull = v8PlayerPlaneArt(p.weaponId, p.pilot) ? this.v8Id(v8PlayerId(0)) : null;
-    const shipId: SpriteId = v8Hull ?? planeSpriteId(p.weaponId, p.pilot, 0);
+    const shipId: SpriteId = planeSpriteId(p.weaponId, p.pilot, 0);
     if (!atlas.has(shipId)) return null;
     const e = atlas.entry(shipId);
     const ps = this.spritePixelScale(shipId);
@@ -4949,12 +4944,12 @@ export class PixiRenderer {
       this.shipDrawn[p.pilot] = true;
       const bank5: BankIdx = pose.overrideActive ? pose.bankIdx : this.vfx.living.pilotBankIndex(p.pilot);
       const weaponId = p.weaponId;
-      // v0.7 weapon-bound plane (`plane_<shortKey>_p{1|2}_<bank>`, fixed P1 Crimson / P2 Amber bake). Under
-      // `?v8art=1` the v0.8 Track S player hull stands in for the closest plane (`v8PlayerPlaneArt`, the MK-I
-      // Fire Shark) when its pack loaded; the other planes keep their v0.7 sprites.
-      const v8PlayerSprite = v8PlayerPlaneArt(weaponId, p.pilot) ? this.v8Id(v8PlayerId(bank5)) : null;
-      const id: SpriteId = v8PlayerSprite ?? planeSpriteId(weaponId, p.pilot, bank5);
-      const socketScale = v8PlayerSprite ? V8_PLAYER.socketScale : 1;
+      // v0.7 weapon-bound plane (`plane_<shortKey>_p{1|2}_<bank>`, fixed P1 Crimson / P2 Amber). p2: under
+      // `?v8art=1` a pack frame that `replaces` it is drawn through the atlas aliases (one source of truth), and
+      // the plane's v0.8 rig (src/render/sprites/v8PlaneRigs.ts) moves the props and sockets onto that art.
+      const id: SpriteId = planeSpriteId(weaponId, p.pilot, bank5);
+      const v8Rig = this.v8Pack?.aliases.has(id) ? v8PlaneRig(weaponId) : undefined; // p2
+      const socketScale = v8Rig?.socketScale ?? 1; // p2
       const inTakeoff = !pose.overrideActive && takeoff.inTakeoff;
       const unitScale = inTakeoff ? takeoff.playerScale : 1;
       const isInvuln = !pose.overrideActive && !inTakeoff && p.iFrames > 0;
@@ -5073,9 +5068,19 @@ export class PixiRenderer {
       }
 
       // Propeller blur discs render over the nose / nacelle spinners (foreshortened horizontally on banks)
-      if (prop.kind === 'prop') {
+      // p2: a v0.8 rig draws its own 4-frame pixel discs at per-bank attach points instead of the legacy blur.
+      const rigPropId = v8Rig ? `${v8Rig.propBase}${(this.vfx.vfxTick >> 1) % v8Rig.propFrames}` : null; // p2
+      if (prop.kind === 'prop' && v8Rig && rigPropId && atlas.has(rigPropId)) {
+        const discScaleX = (bankSideScale(-1, bank5) + bankSideScale(1, bank5)) * 0.5;
+        for (const [ox, oy] of v8Rig.props[bank5]) {
+          const disc = this.place(pool, atlas, rigPropId, x + ox * pose.scaleX * unitScale, y + oy * unitScale);
+          disc.scale.set(disc.scale.x * discScaleX * pose.scaleX * unitScale, disc.scale.y * unitScale);
+          if (unitAlpha < 1) disc.alpha = unitAlpha;
+        }
+      } else if (prop.kind === 'prop') {
+        // end p2
         const propId = PROP_BLUR_FRAMES[propFrame]!;
-        for (const [ox, oy] of v8PlayerSprite ? [[0, V8_PLAYER.propY] as const] : prop.offsets) {
+        for (const [ox, oy] of prop.offsets) {
           const propScaleX =
             ox === 0
               ? (bankSideScale(-1, bank5) + bankSideScale(1, bank5)) * 0.5

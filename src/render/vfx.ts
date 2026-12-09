@@ -92,7 +92,8 @@ import {
   V8_WATER_SLICK_IDS,
 } from './sprites/bakery/v8Fx';
 import type { TerrainSurfaceSampler } from './terrain/types';
-import { isV8ArtEnabled, v8PlayerPlaneArt } from './v8art';
+import { isV8ArtEnabled } from './v8art';
+import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane muzzle / nozzle lifts
 
 export type {
   CasingFx,
@@ -629,7 +630,7 @@ export function samplePlayerShots(
       s.vx === 0 &&
       ((s.weaponId === 'wpn_beam' && s.shotBehavior === SHOT_BEHAVIOR.STANDARD) ||
         (v8Art && s.weaponId === 'wpn_flamer' && !isSuperCrown))
-        ? Math.floor(s.originY / FX_SCALE) - muzzleNoseDyPx(s.weaponId)
+        ? Math.floor(s.originY / FX_SCALE) - ((v8Art ? v8PlaneRig(s.weaponId)?.nozzleDy : undefined) ?? muzzleNoseDyPx(s.weaponId)) // p2
         : null;
     // Rotate angled Spread chevrons/crescents, Jet Lance, angled Beam refraction, Volt-Seekers,
     // Fire Shark Flamer ribbons/sparks, Flame/Beam radial shrapnel, homing wingman missiles, and ricochet rounds along velocity.
@@ -662,9 +663,9 @@ export function samplePlayerShots(
     let sampleX = xFx / FX_SCALE;
     let sampleY = yFx / FX_SCALE;
     // Under v0.8, freshly emitted angled flank Flamer segments AND freshly spawned Spread bolts shift forward
-    // from the larger 36×32 plane's nose/gun barrels so newly fired bolts never overlap the red wings! Only the
-    // plane actually drawn with the v0.8 hull (`v8PlayerPlaneArt`) gets the push; v0.7 hulls keep their sockets.
-    const v8Hull = v8Art && v8PlayerPlaneArt(s.weaponId, s.pilot);
+    // from the larger 36×32 plane's nose/gun barrels so newly fired bolts never overlap the red wings! Only a
+    // plane drawn with v0.8 art that has a rig (p2: `v8PlaneRig`) gets the push; v0.7 hulls keep their sockets.
+    const v8Hull = v8Art && v8PlaneRig(s.weaponId) !== undefined; // p2
     if (v8Hull && !isWingman && !isShrapnel && !isSuperCrown && s.weaponId === 'wpn_flamer' && s.vx !== 0 && s.ageTicks <= 2) {
       const spd = Math.hypot(s.vx, s.vy);
       if (spd > 1) {
@@ -1034,9 +1035,10 @@ export function appendMuzzleSamples(
     } else {
       muzzleId = muzzleSpriteFor(m.kind, m.weaponLevel);
     }
-    // v0.8 muzzle lift on the v8 player hull (only the plane drawn with it, see `v8PlayerPlaneArt`); every
-    // other plane keeps its own v0.7 muzzle socket.
-    const noseDy = v8Art && v8PlayerPlaneArt(p.weaponId, m.pilot) ? (m.kind === 'spread' ? 17 : 15) : muzzleNoseDyPx(p.weaponId);
+    // v0.8 muzzle lift on a plane drawn with v0.8 art (p2: its `v8PlaneRig`); every other plane keeps its own
+    // v0.7 muzzle socket.
+    const muzzleRig = v8Art ? v8PlaneRig(p.weaponId) : undefined; // p2
+    const noseDy = muzzleRig ? muzzleRig.muzzleDy + (m.kind === 'spread' ? 2 : 0) : muzzleNoseDyPx(p.weaponId);
     const mScale = v8Art && m.kind === 'spread' ? 1 : pipSwell;
     writeSample(
       out,
