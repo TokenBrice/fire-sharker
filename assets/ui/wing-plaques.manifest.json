@@ -42,7 +42,7 @@
       "orphans": 48,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "768c2849d5280237adf045a4c5678da9dc0a79b2d53f6bef1766da85c84e80d6"
+      "outputSha256": "76a0869b50c910d5cdd5ef9d2db3f1f213fba08f0bcd0b08a1eab3bab370061a"
     },
     {
       "weaponId": "wpn_seeker",
@@ -66,7 +66,7 @@
       "orphans": 42,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "35ae34fe1f8750b99d352b669772f89b74c4596e9ea0b3ed3707c22e7c42939b"
+      "outputSha256": "d9ea0edf867d7bb368a608f188fdda564d0b1702213902d3c277bbf906aa43e2"
     }
   ]
 }

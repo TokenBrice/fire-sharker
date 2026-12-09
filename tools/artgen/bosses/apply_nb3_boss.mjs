@@ -98,6 +98,25 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
       if (alphaDiff > 0) {
         throw new Error(`${packName}/${id}: silhouette alpha drift (${alphaDiff} mismatched pixels vs Track L sheet)`);
       }
+    } else {
+      // Scar overlays sharing hull dimensions must stay strictly inside the pack hull's opaque alpha mask
+      const hullEntry = manifest.sprites.find(
+        (s) => s.tags?.includes('hull') && s.w === entry.w && s.h === entry.h,
+      );
+      if (hullEntry) {
+        let outside = 0;
+        for (let y = 0; y < entry.h; y++) {
+          for (let x = 0; x < entry.w; x++) {
+            const sOn = overlay.data[(y * entry.w + x) * 4 + 3] >= 128;
+            if (!sOn) continue;
+            const hOn = sheet.data[((hullEntry.y + y) * sheet.width + (hullEntry.x + x)) * 4 + 3] >= 128;
+            if (!hOn) outside++;
+          }
+        }
+        if (outside > 0) {
+          throw new Error(`${packName}/${id}: scar has ${outside} opaque pixel(s) outside hull silhouette`);
+        }
+      }
     }
 
     // Blit exact rectangle into sheet

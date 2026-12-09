@@ -352,23 +352,23 @@ function buildPlaque(spec, wingsPixels) {
   const ph = py1 - py0 + 1;
   const dstX = Math.round(48 - pw / 2);
   const dstY = Math.round(28 - ph / 2);
-  // Hard 2px SE drop shadow under plane for instant figure-ground pop
+  // Hard 2px SE drop shadow under plane for instant figure-ground pop (strictly inside 7..48 bay)
   for (let y = 0; y < ph; y++) {
     for (let x = 0; x < pw; x++) {
       if (planeIm.data[((py0 + y) * planeIm.width + (px0 + x)) * 4 + 3] !== 255) continue;
       const dx = dstX + x + 2;
       const dy = dstY + y + 2;
-      if (dx >= 8 && dx <= 88 && dy >= 8 && dy <= 47) im.set(dx, dy, OUTLINE);
+      if (dx >= 7 && dx <= 89 && dy >= 7 && dy <= 48) im.set(dx, dy, OUTLINE);
     }
   }
-  // 1px dark rim lift + plane pixels
+  // Plane pixels (allow full 42px bay height y=7..48 so tall needle-nose jets like PL-7 never clip!)
   for (let y = 0; y < ph; y++) {
     for (let x = 0; x < pw; x++) {
       const si = ((py0 + y) * planeIm.width + (px0 + x)) * 4;
       if (planeIm.data[si + 3] !== 255) continue;
       const dx = dstX + x;
       const dy = dstY + y;
-      if (dx >= 8 && dx <= 88 && dy >= 8 && dy <= 47) {
+      if (dx >= 7 && dx <= 89 && dy >= 7 && dy <= 48) {
         const hx = rgbToHex(planeIm.data[si], planeIm.data[si + 1], planeIm.data[si + 2]);
         im.set(dx, dy, ALLOWED_HEX.has(hx) ? hx : STEEL[3]);
       }

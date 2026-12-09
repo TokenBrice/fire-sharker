@@ -1722,6 +1722,12 @@ html.fs-v8ui body,
   height: calc(220 * var(--art-px));
   animation: fs-v8-bob-planes 6s ease-in-out infinite alternate;
 }
+/* Co-op Flight Deck adds the 2P input strip, shortening the hero banner; nudge the planes+flame layer
+   on exact integer --art-px steps so the starboard wing clears THREAT CLEARS and the flame stays framed. */
+.fs-v8ui .fs-flightdeck.is-coop .fs-v8-layer-planes {
+  top: calc(-18 * var(--art-px));
+  left: calc(-28 * var(--art-px));
+}
 .fs-v8ui .fs-v8-planes-img,
 .fs-v8ui .fs-v8-flame {
   width: calc(640 * var(--art-px));
