@@ -26,6 +26,7 @@ import { S4_OASIS_MAX_X, S4_OASIS_MIN_X, Sector4DuneField } from '@render/terrai
 // t5 (append)
 import { Sector5ArcticField } from '@render/terrain/sector5Arctic';
 // end t5
+import { Sector6SkyField } from '@render/terrain/sector6Sky'; // g6
 import { isNonSolidSurface, screenYToWorldY, type TerrainBridgeAnchor, type TerrainStamp } from '@render/terrain/types';
 import { SEA_FRAMES, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, resolveSea } from '@render/terrain/stageTiles/geometry';
 import {
@@ -1736,3 +1737,307 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
   });
 });
 // end t5
+// g6 (append): Core Sector 6 ("Sky Citadel Otakebi") stage tile kit tests
+const S6_SECTOR_ID = 'sec_6_sky_citadel' as const;
+const S6_STAGE = 'core_s6';
+const S6_LM_DIR = 'assets/sprites/core_s6-landmarks';
+const S6_PREFIX = 'v8p_lm_cs6_';
+
+const S6_PINNED_HASHES = {
+  tilesetPng: '939dd45920f903d548b14e01d2eee8fdefc92b1f5b393c0b2053cb4b1f8c8e79',
+  tilesetJson: 'd39d46c5aa020f9295845a1d1b436f07cc1a5d10f5e60978458f5a273c3059e7',
+  mapJson: 'c67147eade11aef14c912967cff5753359149df3db82442bf158b8b8d9a4a253',
+  lmPng: '3c2e69938a38953441f1b9c1d1d7b87ce7c2d6e53c47be94f8d1c4b58f3ba299',
+  lmManifest: 'f987e3bfc53d7084a71659d41b9a5977bb54520eb06015f824ec27dd5a87beb6',
+};
+
+describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
+  const tileset = json<TilesetFile>(`assets/tiles/${S6_STAGE}/tileset.json`);
+  const coreMap = json<CoreStageMapJson>(`assets/maps/${S6_STAGE}.json`);
+  const palette = json<{ shared: { black: string }; sky: string[]; steel: string[]; citadel: string[] }>(`assets/palettes/${S6_STAGE}.json`);
+  const pack = json<PackFile>(`${S6_LM_DIR}/manifest.json`);
+  const tiles = b64(tileset.tiles);
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('registers sec_6_sky_citadel as a Core stage tile kit', () => {
+    expect(registeredCoreStageTileKits()).toContain(S6_SECTOR_ID);
+    const kit = stageTileKit(S6_SECTOR_ID);
+    expect(kit?.def.core).toBe(true);
+    expect(kit?.def.landmarks?.spritePrefix).toBe(S6_PREFIX);
+  });
+
+  describe('committed assets & palette law', () => {
+    it('committed assets match pinned sha256 hashes', () => {
+      expect(sha(`assets/tiles/${S6_STAGE}/tileset.png`)).toBe(S6_PINNED_HASHES.tilesetPng);
+      expect(sha(`assets/tiles/${S6_STAGE}/tileset.json`)).toBe(S6_PINNED_HASHES.tilesetJson);
+      expect(sha(`assets/maps/${S6_STAGE}.json`)).toBe(S6_PINNED_HASHES.mapJson);
+      expect(sha(`${S6_LM_DIR}/${pack.image}`)).toBe(S6_PINNED_HASHES.lmPng);
+      expect(sha(`${S6_LM_DIR}/manifest.json`)).toBe(S6_PINNED_HASHES.lmManifest);
+    });
+
+    it('uses <= 48 authored stage colours, stays out of enemy-bullet band, and matches PNG sheet byte-for-byte', () => {
+      const allowed = [palette.shared.black, ...palette.sky, ...palette.steel, ...palette.citadel].map((c) => c.toLowerCase());
+      expect(allowed.length).toBeLessThanOrEqual(48);
+      expect(tileset.colors).toEqual(allowed);
+      for (const c of allowed) expect(isInForbiddenBulletBand(...hexRgb(c)), c).toBe(false);
+      for (const c of tiles) expect((c >= 1 && c <= allowed.length) || (c >= SPECIAL_BASE && c < SPECIAL_BASE + SPECIAL_COUNT)).toBe(true);
+
+      const img = decodePng(read(`assets/tiles/${S6_STAGE}/tileset.png`));
+      const kit = stageTileKit(S6_SECTOR_ID)!;
+      const sea = decodeStageTiles(kit, { tileset, map: coreMap }).sea;
+      for (let id = 0; id < tileset.tileCount; id++) {
+        for (let q = 0; q < 256; q++) {
+          const x = (id % tileset.sheetCols) * 16 + (q & 15);
+          const y = Math.floor(id / tileset.sheetCols) * 16 + (q >> 4);
+          const o = (y * img.width + x) * 4;
+          const code = tiles[id * 256 + q]!;
+          const pc = code >= SPECIAL_BASE ? resolveSea(sea, code, x, -y, 0) : code;
+          expect([img.data[o], img.data[o + 1], img.data[o + 2], img.data[o + 3]]).toEqual([...hexRgb(tileset.colors[pc - 1]!), 255]);
+        }
+      }
+    });
+
+    it('no tile exceeds 10% checkerboard dither and decoded stage fits 2 MB RAM cap', async () => {
+      let worst = 0;
+      for (let id = 0; id < tileset.tileCount; id++) {
+        const t = (x: number, y: number): number => tiles[id * 256 + y * 16 + x]!;
+        let dithered = 0;
+        for (let y = 1; y < 15; y++) {
+          for (let x = 1; x < 15; x++) {
+            const p = t(x, y), n = t(x - 1, y);
+            if (n === p || t(x + 1, y) !== n || t(x, y - 1) !== n || t(x, y + 1) !== n) continue;
+            if (t(x - 1, y - 1) === p && t(x + 1, y + 1) === p && t(x - 1, y + 1) === p && t(x + 1, y - 1) === p) dithered++;
+          }
+        }
+        worst = Math.max(worst, dithered / 256);
+      }
+      expect(worst).toBeLessThanOrEqual(0.1);
+
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      const data = await loadStageTiles(S6_SECTOR_ID);
+      expect(data).not.toBeNull();
+      expect(data!.core).toBeDefined();
+      expect(stageTileRamBytes(data!)).toBeLessThanOrEqual(STAGE_TILE_RAM_CAP);
+    });
+
+    it('landmark pack is listed in packs.json, follows schema v1, <= 16 colours, no bullet-band or hazard yellow', () => {
+      const packs = json<{ packs: string[] }>('assets/sprites/packs.json');
+      expect(packs.packs).toContain('core_s6-landmarks');
+      expect(pack.version).toBe(1);
+      expect(pack.sprites.length).toBeGreaterThanOrEqual(6);
+      const img = decodePng(read(`${S6_LM_DIR}/${pack.image}`));
+      for (const s of pack.sprites) {
+        expect(s.id.startsWith(S6_PREFIX)).toBe(true);
+        expect(s.id).not.toMatch(/hangar|bunker|depot|battery/);
+        expect(s.pixelScale).toBe(1);
+        expect(s.silhouette).toBe(false);
+        const colours = new Set<number>();
+        for (let y = 0; y < s.h; y++) {
+          for (let x = 0; x < s.w; x++) {
+            const o = ((s.y + y) * img.width + s.x + x) * 4;
+            if (img.data[o + 3]! < 255) continue;
+            const [r, g, b] = [img.data[o]!, img.data[o + 1]!, img.data[o + 2]!];
+            colours.add((r << 16) | (g << 8) | b);
+            expect(isInForbiddenBulletBand(r, g, b), s.id).toBe(false);
+            const [h, sat, v] = hsv(r, g, b);
+            expect(h >= 40 && h <= 62 && sat > 0.6 && v > 0.7, `${s.id} hazard yellow`).toBe(false);
+          }
+        }
+        expect(colours.size, s.id).toBeLessThanOrEqual(16);
+      }
+      for (const ch of Object.values(coreMap.chunks)) {
+        for (const l of ch.landmarks) {
+          const sp = pack.sprites.find((s) => s.id === landmarkSpriteId(l.id, S6_PREFIX));
+          expect(sp, l.id).toBeDefined();
+          expect([l.w, l.h]).toEqual([sp!.w, sp!.h]);
+          expect(Number.isInteger(l.x) && Number.isInteger(l.y)).toBe(true);
+        }
+      }
+    });
+  });
+
+  describe('runtime CoreStageTileField, query parity & elastic seam continuity', () => {
+    it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      await stageTileKitPending(S6_SECTOR_ID);
+      expect(getTerrainFieldForSector(S6_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
+
+      vi.unstubAllGlobals();
+      expect(stageTileKitPending(S6_SECTOR_ID)).toBeNull();
+      const offField = getTerrainFieldForSector(S6_SECTOR_ID);
+      expect(offField).toBeInstanceOf(Sector6SkyField);
+      expect(offField).not.toBeInstanceOf(CoreStageTileField);
+    });
+
+    it('keeps BiomeTerrainField query API 100% identical to analytic Sector6SkyField while suppressing legacy props', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      const data = (await loadStageTiles(S6_SECTOR_ID))!;
+      const raw = new Sector6SkyField(S6_SECTOR_ID);
+      const wrapped = new CoreStageTileField(new Sector6SkyField(S6_SECTOR_ID), data);
+
+      const timeline: readonly (readonly [number, number])[] = [
+        [0, 0], [1, 610], [2, 1260], [3, 1845.5], [4, 2410], [5, 3120.25], [6, 3790], [7, 4520],
+      ];
+      for (const [seg, scrollPx] of timeline) {
+        raw.observeTimeline(S6_SECTOR_ID, seg, scrollPx);
+        wrapped.observeTimeline(S6_SECTOR_ID, seg, scrollPx);
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 24) {
+          for (let sx = 10; sx < PLAYFIELD_W; sx += 25) {
+            expect(wrapped.sampleSurface(sx, sy, scrollPx)).toBe(raw.sampleSurface(sx, sy, scrollPx));
+            expect(wrapped.findBridgeNear(sx, sy, scrollPx, 4)).toEqual(raw.findBridgeNear());
+            const a: TerrainStamp[] = [];
+            const b: TerrainStamp[] = [];
+            expect(wrapped.queryCanopiesNear(sx, sy, scrollPx, 24, a)).toBe(raw.queryCanopiesNear(sx, sy, scrollPx, 24, b));
+            expect(a).toEqual(b);
+          }
+        }
+        const legacyDrawProps: TerrainStamp[] = [];
+        expect(wrapped.queryCanopiesInWorldYRange(scrollPx - 36, scrollPx + PLAYFIELD_H + 36, legacyDrawProps)).toBe(0);
+        expect(legacyDrawProps).toEqual([]);
+      }
+    });
+
+    it('blits 2x2 palette blocks on whole logical px and has zero visible popping across segment seams', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      const data = (await loadStageTiles(S6_SECTOR_ID))!;
+      const field = new CoreStageTileField(new Sector6SkyField(S6_SECTOR_ID), data);
+      const allowed = new Set(Array.from(data.palette32.slice(1)));
+      const theme = biomeForSector(S6_SECTOR_ID);
+
+      const profiles: readonly (readonly number[])[] = [
+        [0, 520, 1_180, 1_790, 2_510, 3_080, 3_760, 4_420],
+        [0, 845.5, 1_912.25, 2_605, 3_880.75, 4_620, 5_490.5, 6_210],
+        [0, 390, 910, 1_440, 2_120, 2_890, 3_600, 4_250],
+      ];
+      for (const scrolls of profiles) {
+        field.reset(S6_SECTOR_ID);
+        field.observeTimeline(S6_SECTOR_ID, 0, scrolls[0]!);
+        for (let seg = 1; seg <= 7; seg++) {
+          const scrollPx = scrolls[seg]!;
+          const minWy = Math.floor(scrollPx);
+          const maxWy = minWy + PLAYFIELD_H - 1;
+          const before: Uint8Array[] = [];
+          for (let wy = minWy; wy <= maxWy; wy++) before.push(field.rowCodesAt(wy).slice());
+
+          field.observeTimeline(S6_SECTOR_ID, seg, scrollPx);
+          for (let wy = minWy; wy <= maxWy; wy++) {
+            expect(field.rowCodesAt(wy), `visible row wy=${wy} popped on seg ${seg} seam`).toEqual(before[wy - minWy]);
+          }
+        }
+      }
+
+      field.reset(S6_SECTOR_ID);
+      field.observeTimeline(S6_SECTOR_ID, 3, 0);
+      const h = 160;
+      const out = new Uint8ClampedArray(RENDER_W * h * 4);
+      field.paintTerraceRows({ out, width: RENDER_W, bufferHeight: h, minWorldRow2x: 80, maxWorldRow2x: 80 + h - 1, theme });
+      const u32 = new Uint32Array(out.buffer);
+      const colours = new Set<number>();
+      for (let y = 0; y < h; y += 2) {
+        for (let x = 0; x < RENDER_W; x += 2) {
+          const c = u32[y * RENDER_W + x]!;
+          expect(allowed.has(c)).toBe(true);
+          expect(u32[y * RENDER_W + x + 1]).toBe(c);
+          expect(u32[(y + 1) * RENDER_W + x]).toBe(c);
+          expect(u32[(y + 1) * RENDER_W + x + 1]).toBe(c);
+          colours.add(c);
+        }
+      }
+      expect(colours.size).toBeGreaterThan(8);
+    });
+  });
+
+  describe('100% drawn deck vs cloud_abyss agreement across seeds & segment lengths', () => {
+    it('agrees 100% at every live ground enemy spawn & path point across multiple seeds and play styles', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      const data = (await loadStageTiles(S6_SECTOR_ID))!;
+      const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S6_SECTOR_ID);
+
+      const runs: readonly { readonly seed: number; readonly style: 'baseline' | 'mastered' }[] = [
+        { seed: 7, style: 'baseline' },
+        { seed: 20260301, style: 'baseline' },
+        { seed: 9091, style: 'mastered' },
+        { seed: 4242, style: 'mastered' },
+      ];
+
+      let totalChecked = 0;
+      for (const run of runs) {
+        const world = createCampaignWorld({
+          style: run.style,
+          seed: run.seed,
+          startSectorId: S6_SECTOR_ID,
+          maxSectorIndex: startSectorIndex,
+          p1WeaponId: 'wpn_spread',
+        });
+        const field = new CoreStageTileField(new Sector6SkyField(S6_SECTOR_ID), data);
+        const mismatches: string[] = [];
+
+        while ((world.phase === 'Playing' || world.phase === 'RefitOffer') && world.tick < 20_000) {
+          if (world.phase === 'RefitOffer') {
+            if (pickRefitOfferForBot(world).length === 0) throw new Error(`Refit Bay stuck at tick ${world.tick}`);
+            continue;
+          }
+          const p1Input = campaignBotInput(run.style, world, 0);
+          stepWorld(world, p1Input, 0, CONTENT_REGISTRY, { maxSectorIndex: startSectorIndex });
+
+          const scrollPx = world.timeline.totalScrollPxFx / FX_SCALE;
+          field.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, scrollPx);
+
+          for (let i = 0; i < world.pools.enemies.length; i++) {
+            const e = world.pools.enemies[i]!;
+            if (!e.active || e.bossPartId !== null || e.enemyId === null) continue;
+            const def = CONTENT_REGISTRY.enemies[e.enemyId];
+            if (def.layer !== 'ground') continue;
+            const sx = e.x / FX_SCALE;
+            const sy = e.y / FX_SCALE;
+            if (sy < 0 || sy > PLAYFIELD_H) continue;
+
+            totalChecked++;
+            const surf = field.sampleSurface(sx, sy, scrollPx);
+            const analyticSky = isNonSolidSurface(surf);
+            const drawnSky = field.isDrawnWaterAt(sx, screenYToWorldY(sy, scrollPx));
+            if (drawnSky !== analyticSky && mismatches.length < 10) {
+              mismatches.push(
+                `seed=${run.seed} style=${run.style} tick=${world.tick} seg=${world.timeline.segmentIndex} ` +
+                  `${e.enemyId} (${sx.toFixed(1)},${sy.toFixed(1)}) scroll=${scrollPx.toFixed(1)} ` +
+                  `analytic=${surf} drawnSky=${drawnSky}`,
+              );
+            }
+          }
+        }
+        expect(mismatches, `seed=${run.seed} style=${run.style}`).toEqual([]);
+      }
+      expect(totalChecked).toBeGreaterThan(2_000);
+    });
+
+    it('agrees 100% across synthetic segment-length combinations on deck & cloud_abyss corridors', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      const data = (await loadStageTiles(S6_SECTOR_ID))!;
+      const profiles: readonly (readonly number[])[] = [
+        [0, 520, 1_180, 2_530, 3_180, 4_620, 5_240, 6_500],
+        [0, 845, 1_912, 3_262, 4_120, 5_560, 6_310, 7_570],
+        [0, 390, 910, 2_260, 2_900, 4_340, 4_960, 6_220],
+        [0, 1_260, 2_520, 3_870, 4_790, 6_230, 7_110, 8_370],
+      ];
+      for (const scrolls of profiles) {
+        const field = new CoreStageTileField(new Sector6SkyField(S6_SECTOR_ID), data);
+        field.observeTimeline(S6_SECTOR_ID, 0, scrolls[0]!);
+        for (let seg = 1; seg <= 7; seg++) {
+          const scrollPx = scrolls[seg]!;
+          field.observeTimeline(S6_SECTOR_ID, seg, scrollPx);
+          const transitionWy = scrollPx + PLAYFIELD_H;
+
+          for (let wyOff = 0; wyOff <= 320; wyOff += 16) {
+            const wy = transitionWy + wyOff;
+            for (const x of [6, 18, 26, 30, 48, 80, 135, 190, 222, 240, 244, 256, 264]) {
+              const surf = field.sampleSurface(x, PLAYFIELD_H - (wy - scrollPx), scrollPx);
+              expect(field.isDrawnWaterAt(x, wy), `seg=${seg} x=${x} wy=${wy} surf=${surf}`).toBe(isNonSolidSurface(surf));
+            }
+          }
+        }
+      }
+    });
+  });
+});
+// end g6

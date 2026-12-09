@@ -1,0 +1,44 @@
+{
+  "stage": "core_s6",
+  "note": "v0.8 Core Sector 6 'Sky Citadel Otakebi' palette (task g6). Three depth planes in 32 colours (<= 48), zero forbidden bullet-band magenta, zero hazard yellow, S<=0.90, V<=0.90. sky (14 colours, all inside waterCodes = cloud_abyss): S0-S4 deep royal-cerulean-to-indigo void, S5-S7 faint dark distant land/sea patchwork seen through cloud gaps, C0-C5 lavender-free cumulus banks (deep shadow-blue underside to calm cool-slate body to warm-cream sunlit crown, capped at V=0.89 so aqua spread shots & white cores read cleanly). steel (6 colours): bevelled gunmetal armoured flight decks. citadel (11 colours): B0-B4 sunlit brass/bronze trim, R0-R3 regal crimson heraldry/striping, A0-A1 warm amber thruster nacelles & runway guide lights.",
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sky": [
+    "#08122b",
+    "#0d1d46",
+    "#142d68",
+    "#1c408c",
+    "#2452a6",
+    "#0f2438",
+    "#173446",
+    "#1f4452",
+    "#1d3564",
+    "#345484",
+    "#5c789c",
+    "#8ea0b2",
+    "#bfb9a6",
+    "#e2dac0"
+  ],
+  "steel": [
+    "#181e2c",
+    "#2b3446",
+    "#445064",
+    "#667488",
+    "#94a0b0",
+    "#c8d0d6"
+  ],
+  "citadel": [
+    "#382312",
+    "#64401c",
+    "#966428",
+    "#c48c3c",
+    "#dfb464",
+    "#3d1016",
+    "#741c24",
+    "#a82c30",
+    "#d25244",
+    "#b8581a",
+    "#dc8c36"
+  ]
+}

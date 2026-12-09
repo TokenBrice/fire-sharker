@@ -1,0 +1,161 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/stages/core_s6_landmarks.mjs v1 (PixelLab + clean.mjs + landmarkShadow.mjs)",
+ "image": "landmarks.png",
+ "imageSha256": "3c2e69938a38953441f1b9c1d1d7b87ce7c2d6e53c47be94f8d1c4b58f3ba299",
+ "note": "Decorative Core Sector 6 (Sky Citadel Otakebi) set-pieces, top-left anchored, unified hard shadow (#0b0d1a @ 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs6_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_cs6_moored_airship_a",
+   "x": 2,
+   "y": 2,
+   "w": 49,
+   "h": 74,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s6",
+    "moored_airship_a"
+   ],
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_cs6_moored_airship_b",
+   "x": 53,
+   "y": 2,
+   "w": 49,
+   "h": 74,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s6",
+    "moored_airship_b"
+   ],
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_cs6_floating_ruin",
+   "x": 104,
+   "y": 2,
+   "w": 59,
+   "h": 62,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s6",
+    "floating_ruin"
+   ],
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_cs6_signal_beacon",
+   "x": 165,
+   "y": 2,
+   "w": 46,
+   "h": 49,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s6",
+    "signal_beacon"
+   ],
+   "colors": 13
+  },
+  {
+   "id": "v8p_lm_cs6_wind_turbine",
+   "x": 213,
+   "y": 2,
+   "w": 50,
+   "h": 50,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s6",
+    "wind_turbine"
+   ],
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_cs6_command_spire",
+   "x": 265,
+   "y": 2,
+   "w": 54,
+   "h": 54,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s6",
+    "command_spire"
+   ],
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_cs6_citadel_keep",
+   "x": 321,
+   "y": 2,
+   "w": 54,
+   "h": 56,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s6",
+    "citadel_keep"
+   ],
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_cs6_cargo_crane",
+   "x": 377,
+   "y": 2,
+   "w": 50,
+   "h": 54,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s6",
+    "cargo_crane"
+   ],
+   "colors": 11
+  }
+ ]
+}

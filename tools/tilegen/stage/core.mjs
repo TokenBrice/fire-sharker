@@ -164,7 +164,7 @@ function rasteriseChunkKinds(chunk, semantic, pad) {
 }
 
 /** Derive visual materials on the padded chunk lattice and repair disallowed adjacent pairs (never crossing water/land). */
-function deriveChunkMaterials(kinds, chunk, { waterMaterial, material, repair, allowed, materialCount }) {
+function deriveChunkMaterials(kinds, chunk, { waterMaterial, waterMaterialFn, material, repair, allowed, materialCount }) { // g6
   const { rows, pad, loop, jMin, jMax, span } = kinds;
   const isWater = chunk.isWaterKind ?? semIsWater;
   const m = new Uint8Array(LATTICE_COLS * span);
@@ -187,8 +187,9 @@ function deriveChunkMaterials(kinds, chunk, { waterMaterial, material, repair, a
       const x = TILE * i + ORIGIN_X;
       const wy = TILE * j;
       const mat = isWater(k)
-        ? waterMaterial
+        ? (waterMaterialFn ? waterMaterialFn({ i, j, k, wd: wdist(i, j), chunk, x, wy, worldY: (chunk.worldOriginY ?? 0) + wy }) : waterMaterial) // g6
         : material({ i, j, k, wd: wdist(i, j), chunk, x, wy, worldY: (chunk.worldOriginY ?? 0) + wy });
+      // end g6
       if (loop) {
         for (let jj = jMin; jj <= jMax; jj++) if (mod(jj, rows) === j) m[atV(i, jj)] = mat;
       } else {
@@ -271,9 +272,11 @@ export function assembleCoreStage(root, modObj, opts = {}) {
   const isWaterCode = sea.isSeaCode;
   const weave = opts.weave ?? W8.weave ?? 'A';
   const [wlo, whi] = sea.waterCodes;
+  const kitRemap = cfg.kit?.keepWaterCodes ? (c) => c : (c) => (c >= wlo && c <= whi ? CODE.DEEP : c); // g6
   const kit = cfg.kit === null
     ? null
-    : loadKit(root, cfg.kit ?? { index: `assets/tiles/${stage}/kit.json` }, P, (c) => (c >= wlo && c <= whi ? CODE.DEEP : c));
+    : loadKit(root, cfg.kit ?? { index: `assets/tiles/${stage}/kit.json` }, P, kitRemap);
+  // end g6
   const matCount = modObj.materials.length;
 
   // ── 1. Tile library (identical to Classic assemble.mjs) ──────────────────────────────────────────────────────────
@@ -297,7 +300,7 @@ export function assembleCoreStage(root, modObj, opts = {}) {
   const allowed = allowedPairs(matCount, cfg.transitions);
   const pickBase = cfg.pickBase ?? ((m, ids, i, j) => ids[Math.floor(hash(i, j, 40 + m) * ids.length)]);
   const waterKind = cfg.semantic.waterKind ?? 0;
-  const deriveOpts = { waterMaterial: W8.material, material: cfg.material, repair: cfg.repair, allowed, materialCount: matCount };
+  const deriveOpts = { waterMaterial: W8.material, waterMaterialFn: cfg.waterMaterial ?? null, material: cfg.material, repair: cfg.repair, allowed, materialCount: matCount }; // g6
 
   const patchedIds = new Map();
   function patchTile(id, list) {
@@ -636,6 +639,7 @@ export function assembleCoreStage(root, modObj, opts = {}) {
     originX: ORIGIN_X,
     chunks: outChunks,
     segments: cfg.core.segments,
+    ...(cfg.core.overlayShadow ? { overlayShadow: cfg.core.overlayShadow } : {}), // g6
     agreement,
   };
   const files = {

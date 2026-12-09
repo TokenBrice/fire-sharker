@@ -248,20 +248,44 @@ export class CoreStageTileField implements StageTileTerrain {
           worldAnchored: true,
           suppressBridges,
         });
-        if (segDef.body) {
-          const body = this.core.chunks.get(segDef.body);
-          if (!body) throw new Error(`Core stage ${this.data.sectorId}: missing body chunk "${segDef.body}"`);
-          const bodyStart = anchorWy + body.worldOriginY;
-          const bodyEnd = bodyStart + body.rows * TILE;
-          if (segDef.bodyMode === 'overlay') {
+        // g6: optional non-looping overlay lead-in (e.g. prow) + looping overlay body over continuous world filler
+        let ovCursor = anchorWy;
+        let hasOvSeam = false;
+        if (segDef.overlaySeam && segDef.bodyMode === 'overlay') {
+          const seam = this.core.chunks.get(segDef.overlaySeam);
+          if (!seam) throw new Error(`Core stage ${this.data.sectorId}: missing overlaySeam chunk "${segDef.overlaySeam}"`);
+          const seamStart = anchorWy + seam.worldOriginY;
+          const seamEnd = Math.min(seamStart + seam.rows * TILE, nextAnchorWy);
+          if (seamEnd > seamStart) {
             this.overlaySpans.push({
-              chunk: body,
-              startWy: bodyStart,
-              endWy: bodyEnd,
-              anchorWy: bodyStart,
+              chunk: seam,
+              startWy: seamStart,
+              endWy: seamEnd,
+              anchorWy: seamStart,
               worldAnchored: false,
               suppressBridges,
             });
+          }
+          ovCursor = seamEnd;
+          hasOvSeam = true;
+        }
+        // end g6
+        if (segDef.body) {
+          const body = this.core.chunks.get(segDef.body);
+          if (!body) throw new Error(`Core stage ${this.data.sectorId}: missing body chunk "${segDef.body}"`);
+          const bodyStart = hasOvSeam ? ovCursor : anchorWy + body.worldOriginY; // g6
+          const bodyEnd = segDef.overlayLoop ? nextAnchorWy : bodyStart + body.rows * TILE; // g6
+          if (segDef.bodyMode === 'overlay') {
+            if (bodyEnd > bodyStart) {
+              this.overlaySpans.push({
+                chunk: body,
+                startWy: bodyStart,
+                endWy: bodyEnd,
+                anchorWy: bodyStart,
+                worldAnchored: false,
+                suppressBridges,
+              });
+            }
           } else {
             this.baseSpans.push({
               chunk: body,
@@ -354,9 +378,17 @@ export class CoreStageTileField implements StageTileTerrain {
       if (wyi < ov.startWy || wyi >= ov.endWy) continue;
       this.fillChunkRow(ov.chunk, wyi - ov.anchorWy, this.overlayScratch);
       const ovRow = this.overlayScratch;
+      const ovSh = this.core.overlayShadow; // g6
       for (let x = 0; x < ROW_W; x++) {
         const o = ovRow[x]!;
         const b = out[x]!;
+        // g6: cast overlay shadow onto underlying cloud/sky pixel
+        if (ovSh && o === ovSh.code) {
+          const mapped = ovSh.remap[b]!;
+          if (mapped) out[x] = mapped;
+          continue;
+        }
+        // end g6
         const oSea = this.isSeaCode(o);
         if (!oSea) {
           out[x] = o;
@@ -386,11 +418,30 @@ export class CoreStageTileField implements StageTileTerrain {
     this.syncStitchPlan();
     out.length = 0;
 
-    // 1. Overlay chunk landmarks (e.g. Core S2 island landmarks)
+    // 1. Overlay chunk landmarks (e.g. Core S2 island landmarks, Core S6 looping deck landmarks)
     for (let i = 0; i < this.overlaySpans.length; i++) {
       const ov = this.overlaySpans[i]!;
       if (ov.endWy < minWy || ov.startWy > maxWy) continue;
       const lms = ov.chunk.landmarks;
+      // g6: support looping overlay chunk landmarks clipped to the overlay span
+      if (ov.chunk.loop) {
+        const chH = ov.chunk.rows * TILE;
+        const firstK = Math.floor((Math.max(minWy, ov.startWy) - ov.anchorWy) / chH) - 1;
+        const lastK = Math.floor((Math.min(maxWy, ov.endWy) - ov.anchorWy) / chH) + 1;
+        for (let k = firstK; k <= lastK; k++) {
+          const baseY = ov.anchorWy + k * chH;
+          for (let j = 0; j < lms.length; j++) {
+            const l = lms[j]!;
+            const wyTop = baseY + l.y;
+            const wyBot = wyTop - l.h;
+            if (wyTop < minWy || wyBot > maxWy) continue;
+            if (wyBot < ov.startWy + 4 || wyTop > ov.endWy - 4) continue;
+            out.push({ id: l.id, x: l.x, y: wyTop, w: l.w, h: l.h });
+          }
+        }
+        continue;
+      }
+      // end g6
       for (let j = 0; j < lms.length; j++) {
         const l = lms[j]!;
         const wyTop = ov.anchorWy + l.y;
