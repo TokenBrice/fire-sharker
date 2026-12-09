@@ -1,0 +1,135 @@
+{
+ "version": 1,
+ "generator": "tools/spritegen core-a v1 (Track L) + tools/pixelmask core-a (Track S)",
+ "image": "sheet.png",
+ "imageSha256": "2c6612c1a923b98762c0846a325e80a3a47515185415e69f92c1815e1603aae3",
+ "sprites": [
+  {
+   "id": "v8l_freight_loco",
+   "x": 0,
+   "y": 0,
+   "w": 26,
+   "h": 38,
+   "anchorX": 13,
+   "anchorY": 19,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "prop",
+    "freight_train",
+    "locomotive"
+   ],
+   "replaces": "train_loco"
+  },
+  {
+   "id": "v8l_freight_tarp_car",
+   "x": 27,
+   "y": 0,
+   "w": 26,
+   "h": 34,
+   "anchorX": 13,
+   "anchorY": 17,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "prop",
+    "freight_train",
+    "car"
+   ],
+   "replaces": "train_flatcar_0"
+  },
+  {
+   "id": "v8l_freight_tank_car",
+   "x": 54,
+   "y": 0,
+   "w": 26,
+   "h": 34,
+   "anchorX": 13,
+   "anchorY": 17,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "prop",
+    "freight_train",
+    "car"
+   ],
+   "replaces": "train_flatcar_1"
+  },
+  {
+   "id": "v8s_boss_drone_0",
+   "x": 81,
+   "y": 0,
+   "w": 24,
+   "h": 24,
+   "anchorX": 12,
+   "anchorY": 12,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "air",
+    "boss_drone",
+    "pulse_0"
+   ],
+   "replaces": "enemy_boss_drone"
+  },
+  {
+   "id": "v8s_boss_drone_1",
+   "x": 0,
+   "y": 39,
+   "w": 24,
+   "h": 24,
+   "anchorX": 12,
+   "anchorY": 12,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "air",
+    "boss_drone",
+    "pulse_1"
+   ]
+  },
+  {
+   "id": "v8s_boss_drone_2",
+   "x": 25,
+   "y": 39,
+   "w": 24,
+   "h": 24,
+   "anchorX": 12,
+   "anchorY": 12,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "air",
+    "boss_drone",
+    "pulse_2"
+   ]
+  },
+  {
+   "id": "v8s_boss_drone_3",
+   "x": 50,
+   "y": 39,
+   "w": 24,
+   "h": 24,
+   "anchorX": 12,
+   "anchorY": 12,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "air",
+    "boss_drone",
+    "pulse_3"
+   ]
+  }
+ ]
+}

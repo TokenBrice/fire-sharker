@@ -264,6 +264,10 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_cryo_mine_drone: { pulse: { base: 'v8s_cryo_mine_drone_', count: 4, shift: 3 } },
   // b1: Classic Stage 1 mini-boss (assets/sprites/c1-boss): long hard hull shadow (deck ~14 px up).
   enemy_classic_heavy_tank: { shadow: [7, 9], shadowAlpha: 0.9 },
+  // r1 (core-a, assets/sprites/core-a/MAPPING.md): S-1 Colossus boss drone, 4-frame rotor loop (2 ticks per frame)
+  enemy_boss_drone: {
+    pulse: { base: 'v8s_boss_drone_', count: 4, shift: 1 },
+  }, // end r1
 };
 
 /** Player propeller spinner (nose up) and wing-socket spread for the Track S hull versus today's 20 px hull. */
