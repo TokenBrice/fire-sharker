@@ -20,10 +20,10 @@ const PINNED: Record<string, string> = {
   'assets/tiles/classic_s6/kit.json': 'c67adbeef1ce501a179c7e825acff3ef93127805e867e82345fe30ffbc05e75a',
   'assets/tiles/classic_s6/dunes.png': 'a7884f976f973a2adf8dac9ef244a3fb3c44f1d29b7acc802c84c17183f8a8c6',
   'assets/tiles/classic_s6/dunes.json': '5cfcbd1662598c28dc509159f766a4abc1a9d9cd5def0fb5fa7894cc80a9c14d',
-  // q6: re-pinned classic_s6-landmarks
-  'assets/sprites/classic_s6-landmarks/landmarks.png': 'a82b4586f42c8b4bd0afcc57ace1a00c39f4bab19f8affd1ebd61119725025f2',
-  'assets/sprites/classic_s6-landmarks/manifest.json': '8679079fe8f7f55a466a5f2dc1e9bb551b9ef688eb31513a9a98c0886935607a',
-  // end q6
+  // wave-d3: re-pinned classic_s6-landmarks (v8p_lm_s6_wreck 45° SE shadow + selective outline)
+  'assets/sprites/classic_s6-landmarks/landmarks.png': '59b1970d5c55afc4eeca5515a2af4d557e2da5610a80be12eafd5a301441cc73',
+  'assets/sprites/classic_s6-landmarks/manifest.json': '9d7d36bb75fcf83b2dfc110640f71e7c34f589a34792f1eb2765b151253618ed',
+  // end wave-d3
 };
 
 interface Palette {
