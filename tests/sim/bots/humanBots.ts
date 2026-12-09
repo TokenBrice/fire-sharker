@@ -425,6 +425,12 @@ const EVADE_CANDIDATES: readonly (readonly [number, number])[] = [
 const BEAM_TELEGRAPH_DODGE_TICKS = 16;
 const BEAM_EXTRA_CLEARANCE_FX = 1_024;
 const PICKUP_FALL_FX = 160;
+/**
+ * v0.9 c1 (d1 bot-artefact fix): a non-boss stage target must sit at least 16 px above the ship. A human does not
+ * steer to hover over a ground unit that has slid level with or behind the ship (no forward weapon reaches it, and it
+ * fires point-blank); the old picker scored `|dy|` and kept such locks until 40 px from the bottom edge.
+ */
+export const STAGE_TARGET_MIN_AHEAD_FX = 16 * 256;
 
 function directionBits(dirX: number, dirY: number): number {
   return (
@@ -622,6 +628,7 @@ export class HumanBotController {
     let bestScore = Number.MAX_SAFE_INTEGER;
     for (const e of world.pools.enemies) {
       if (!this.enemyPerceivable(e) || e.bossPartId !== null) continue;
+      if (e.y > p.y - STAGE_TARGET_MIN_AHEAD_FX) continue; // never chase what a forward gun cannot reach
       const dx = absInt(e.x - p.x);
       const dy = absInt(p.y - e.y);
       // Lower score = higher attention priority.
@@ -1034,6 +1041,8 @@ export class HumanBotController {
       hasActiveTarget = true;
     } else {
       let target = this.findEnemyByUid(world, this.lockedTargetUid);
+      // Drop a non-boss lock once it slides level with or behind the ship (STAGE_TARGET_MIN_AHEAD_FX).
+      if (target !== null && target.bossPartId === null && target.y > p.y - STAGE_TARGET_MIN_AHEAD_FX) target = null;
       if (target === null) {
         if (this.lockedTargetUid >= 0) {
           // Just lost target -> enter human retarget reaction delay
