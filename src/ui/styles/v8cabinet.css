@@ -2724,6 +2724,8 @@ html.fs-v8ui body,
   align-items: center;
   justify-content: space-between;
   gap: calc(6 * var(--px));
+  padding-top: calc(2 * var(--px));
+  padding-bottom: calc(2 * var(--px));
 }
 .fs-v8ui .fs-debrief-head-copy {
   display: flex;
@@ -2775,6 +2777,16 @@ html.fs-v8ui body,
   grid-column: span 2;
 }
 @media (max-height: 760px) {
+  .fs-v8ui .fs-debrief {
+    gap: calc(3 * var(--px));
+  }
+  .fs-v8ui .fs-debrief-body {
+    gap: calc(2 * var(--px)) calc(5 * var(--px));
+  }
+  .fs-v8ui .fs-debrief-build,
+  .fs-v8ui .fs-payout {
+    padding: calc(3 * var(--px)) calc(5 * var(--px));
+  }
   .fs-v8ui .fs-debrief-stats .fs-tiles {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
