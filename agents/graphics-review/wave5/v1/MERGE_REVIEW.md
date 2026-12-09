@@ -2,7 +2,7 @@
 
 Review only. No source was changed. Base: `HEAD` = 7c17ffa.
 
-**Method.** For every merge in `9dc6360^..HEAD`, `git show --remerge-diff` listed the conflicted files, and I read each conflict next to both parents. A script then took every line each parent added since the merge base (more than 12 characters) and looked for it in the merge result. For 9dc6360 I ran it on both sides and on the 14 `src/` files both sides had edited. For all later conflicted merges I ran it on both parents, and once more from 0dc4339 and 5f37e53 up to `HEAD`. Every line that went missing is explained below. I also read the full `9dc6360..HEAD` diffs of `renderer.ts`, `vfx.ts`, `arcadeBanners.ts`, `pixelFont.ts`, `SettingsPanel.tsx`, `kit.tsx`, `storageV4.ts` and `tests/**`, looking for changes that apply when the flag is off.
+**Method.** Every conflict in `9dc6360^..HEAD` (`git show --remerge-diff`) was read next to both parents. A script checked that every line either parent added since the merge base is in the result: both sides of 9dc6360, both parents of each later conflicted merge, and 0dc4339 / 5f37e53 up to `HEAD`. Every missing line is explained below. I also read the full `9dc6360..HEAD` diffs of the shared render, UI, storage and test files for flag-off changes.
 
 ## 1. Findings
 
@@ -49,12 +49,7 @@ Review only. No source was changed. Base: `HEAD` = 7c17ffa.
 
 ### P2: cleanup and weakened guarantees
 
-1. **Two lead merges were committed in a state that does not compile.**
-   - 36d2a67 (wire-s9) dropped the closing `},` and `options` of the `classic_s6` kit in `stageTiles/registry.ts`, which is a syntax error.
-   - 8fb0817 (boss-c8) repaired it silently. The resulting `options` match the w6 tip, `{ glints: false, animateSea: false }`.
-   - fa6b9cd (boss-c9) declared `const overlay` twice in `renderer.ts`. 9a72aac fixed it.
-   - `HEAD` is correct. But 36d2a67, d1e5f32, d6978ac, 9a71637, 2d71524, 2df6fb5, 1c6ab0c and fa6b9cd do not build, which is a bisect hazard.
-   - Fix: add that list to the integration notes as `git bisect skip` candidates, and run `pnpm typecheck` before every lead merge commit.
+1. **Two lead merges were committed in a state that does not compile.** 36d2a67 (wire-s9) dropped the `classic_s6` kit's closing `},` and `options` in `stageTiles/registry.ts` (syntax error); 8fb0817 repaired it silently, matching the w6 tip. fa6b9cd declared `const overlay` twice in `renderer.ts`; 9a72aac fixed it. `HEAD` is correct, but 36d2a67, d1e5f32, d6978ac, 9a71637, 2d71524, 2df6fb5, 1c6ab0c and fa6b9cd do not build (bisect hazard). Fix: list them as `git bisect skip` candidates in the notes; run `pnpm typecheck` before every lead merge commit.
 2. **Dead v0.8 player-ring geometry.** In `src/render/vfx.ts:1113-1117`, `focusHalfW`, `focusHalfH`, `focusArm` and `grazeRingScale` have been unused since 9dc6360. That merge rightly kept v0.7's focus brackets and dashed graze ring, and v0.7 deleted the `graze_ring` sprite. But `tests/render/v8Fx.test.ts:432-434` still pins these fields, which suggests a feature that no longer exists. Fix: delete the fields and those assertions.
 3. **Unreachable Spread branches.**
    - `vfx.ts:705`: `v8Hull && wpn_spread` can never be true, because `v8PlaneRig` only defines `wpn_flamer` and `wpn_flame` (`v8PlaneRigs.ts:33,42`), and the Cyan Shrike is a p1 jet.
@@ -66,13 +61,8 @@ Review only. No source was changed. Base: `HEAD` = 7c17ffa.
    - e2e coverage moved from 35% to 50% (`v01b`, `v02.spec.ts:5`), and VRAM from 10/22 MB to 64/128 MB (`v04:7`, `v06:17`, `v10:8`, `heavySprites`, `classicRomController`).
    - All of these e2e runs are flag-off. The measured flag-off values are 33.4% and a 9.25 MB atlas, so a roughly 5× flag-off VRAM regression would now pass.
    - In `readability.test.ts:744-747`, v0.7's per-weapon caps (Beam < 28%, Flame < 25%) collapsed to ≤ 50%. That is v0.8's own choice, but it runs against lesson L4 (player fire stays compact).
-   - These moves follow plan §4 / Phase 0.2, so they are not wrong. Fix: add flag-off sentinels at measured value plus margin (atlas ≤ 12 MB, total ≤ 24 MB, coverage ≤ 0.36), and restore per-weapon caps at measured plus 2 pp.
-7. **Stale documentation and orphaned art.**
-   - `tools/gfx/capture.mjs:12` still names `V8_PLAYER_PLANE` as the reason `--weapon` defaults to `wpn_flamer`.
-   - §4 of `wave3/m0/MERGE_NOTES.md` describes the retired mapping.
-   - The 9 `v8s_player_*` frames in `pilot-s` and the 8 salvage/fragment frames in `s2-small` are orphaned but still loaded, because all packs are globbed. The `.pm` sources remain too.
-   - Fix: reword the comments and add a note to MERGE_NOTES. Drop the frames at the next rebuild of those packs, through the generator and manifest, never by hand.
-8. **Minor, flag-on only.** `renderer.ts:5649`: `medal_cache` borrows the medal frames but gets the plate and ring rather than the medal's plain drop shadow. That is probably fine for a single drop. Worth a deliberate decision.
+   - These follow plan §4, so they are not wrong. Fix: add flag-off sentinels at measured value plus margin (atlas ≤ 12 MB, total ≤ 24 MB, coverage ≤ 0.36), and restore per-weapon caps at measured plus 2 pp.
+7. **Stale docs and orphaned art.** `tools/gfx/capture.mjs:12` still gives `V8_PLAYER_PLANE` as the reason `--weapon` defaults to `wpn_flamer`, and `wave3/m0/MERGE_NOTES.md` §4 describes the retired mapping. The 9 `v8s_player_*` frames (`pilot-s`) and 8 salvage/fragment frames (`s2-small`) are orphaned but still loaded (all packs are globbed). Fix: reword the comments and annotate MERGE_NOTES; drop the frames at the next generator rebuild of those packs, never by hand.
 
 ## 2. Every changed test expectation (9dc6360 and 8bc4c70)
 
@@ -93,18 +83,8 @@ Review only. No source was changed. Base: `HEAD` = 7c17ffa.
 
 ## 3. What I checked and found correct
 
-- **Storage v4:**
-  - `playerFireOpacity` is clamped to 0.5–1 and rounded to 0.01. A non-number logs an issue.
-  - `displayScaleMode` `'sharp_fit'` → `'auto'` migrates exactly once and is keyed on `displayScaleModeRev`. An explicit `'integer'` is kept.
-  - The value flows `gameController.ts:345` → `filters.ts` → `renderer.ts:5282,5483`.
-  - SettingsPanel has `SCALING_CYCLE ['auto', 'sharp_fit', 'integer']` and the fire-opacity row.
-  - `crtMode` was added safely.
-- **v0.8 Phase 0 survived** in both 9dc6360 and `HEAD`:
-  - The `auto` fit lives in `format.ts`.
-  - Zero vertical chrome, the in-field `.fs-boss-strip` (absolute, top 0) and the idle strip returning `null`.
-  - `FORBIDDEN_BULLET_BAND` 280–340 °. `chromaGate.ts` is unchanged since 0dc4339.
-  - The bullet strobe/HC frames are in the Core manifest.
-  - The pickup plate, group alpha, the additive emissive pass and `PLAYER_FIRE_CORE_MIN_ALPHA`.
+- **Storage v4:** `playerFireOpacity` is clamped (0.5–1, 0.01 steps; a non-number logs an issue) and flows `gameController.ts:345` → `renderer.ts:5282,5483`. `'sharp_fit'` → `'auto'` migrates once, keyed on `displayScaleModeRev`; an explicit `'integer'` is kept. SettingsPanel cycles `auto/sharp_fit/integer` and has the fire-opacity row.
+- **v0.8 Phase 0 survived** in 9dc6360 and `HEAD`: the `auto` fit (`format.ts`), zero vertical chrome, the in-field boss strip and the idle strip returning `null`, `FORBIDDEN_BULLET_BAND` 280–340° (`chromaGate.ts` unchanged since 0dc4339), the strobe/HC frames, the pickup plate, group alpha, the emissive pass and `PLAYER_FIRE_CORE_MIN_ALPHA`.
 - **v0.7 survived:** I found no line that v0.7 added to render, UI, app, platform or audio missing at `HEAD`, apart from the 8 renderer and 6 VFX lines above, each of which was deliberately merged with a flag gate. In particular:
   - Flag-off `drawHitboxes` (rings at `max(13, halfSpan+3)`, pips, dashed graze ring, brackets at r+4).
   - The `PROP_TAIL_JET_OFFSETS` per-plane offsets.
@@ -122,7 +102,7 @@ Review only. No source was changed. Base: `HEAD` = 7c17ffa.
 - **`units.json`:** 13 keys added, none removed or changed. The jets ramps were only reformatted.
 - **Boss overlay state:**
   - `BossOverlayState` carries the b7 fields (`partInfo`, `bossVx`), b8 (`partShutterOpen`), b9 (`y`, `partPose`) and b10 (`targetDx`, `targetDy`).
-  - Each has a consumer: b7 c7/s4, b7 c7/s3, b8 c8/s3, b9 c9, b10 c10.
+  - Each has a consumer: `partInfo` c7/s4, `bossVx` c7/s3, `partShutterOpen` c8/s3, `partPose`/`y` c9, `targetDx/Dy` c10.
   - The `bossOverlayState` object in `renderer.ts:3779-3795` is complete.
   - The call sequence at `renderer.ts:3893-3902` is right: target, then `b7Boss.live = true`, then the b9 origin, then a single `collectBossOverlay(…, bx, by)`, then `live = false`.
   - The wreck calls pass `wy`.
@@ -138,9 +118,6 @@ Review only. No source was changed. Base: `HEAD` = 7c17ffa.
 
 - **No in-game capture.** The flag-off checks were done by reading code, not by comparing pixels in the browser.
 - **The full vitest and Playwright suites were not re-run.** I relied on the i1 figures.
-- **Not checked line by line:**
-  - Auto-merged hunks in the 15 clean wave 4 merges, beyond the lost-line check and the shared-file reads above.
-  - The bodies of the boss overlay modules.
-  - Generated pack and tileset hashes.
+- **Not read line by line:** the 15 clean wave 4 merges (covered only by the lost-line check and the shared-file reads), the boss overlay module bodies, and pack/tileset hashes.
 - **Whether `enemy_boss_drone` alone causes the seed-777 slowdown** is a hypothesis, not tested.
 - **A pre-existing issue, not caused by any merge:** `bossPartsScratch` is only refilled while the boss is live. During the wreck pass, `partAlive` and `partPose` read the last live frame's parts.
