@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "task": "wB-module-debrief-icons",
+  "generator": "tools/uiart/build_module_icons.mjs",
+  "paletteFile": "assets/palettes/units.json",
+  "extraPaletteColors": [
+    "#120f0d",
+    "#08e8dc",
+    "#58d8f0",
+    "#22b4e0",
+    "#d8f4ff",
+    "#009e4a",
+    "#28f078",
+    "#d8fff0",
+    "#a8e030",
+    "#fffaf0"
+  ],
+  "dimensions": {
+    "width": 36,
+    "height": 36
+  },
+  "stamps": [
+    {
+      "kind": "full_dismantle",
+      "label": "Full Dismantle",
+      "source": "assets/ui/debrief/sources/stamp_full_dismantle.png",
+      "sourceSha256": "3fef4b2d6108ccd573709dc9163de9902a0d2a719cd1583fcdb715081bb4136a",
+      "output": "assets/ui/debrief/stamp_full_dismantle.png",
+      "width": 36,
+      "height": 36,
+      "opaquePixels": 537,
+      "uniqueColors": 33,
+      "orphans": 143,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "outputSha256": "3fef4b2d6108ccd573709dc9163de9902a0d2a719cd1583fcdb715081bb4136a"
+    },
+    {
+      "kind": "no_hit",
+      "label": "Stage No-Hit",
+      "source": "assets/ui/debrief/sources/stamp_no_hit.png",
+      "sourceSha256": "b287ed8764f6d280111464fc14045184e5e2da3635f90ecd83e074d6663dc1c1",
+      "output": "assets/ui/debrief/stamp_no_hit.png",
+      "width": 36,
+      "height": 36,
+      "opaquePixels": 533,
+      "uniqueColors": 21,
+      "orphans": 152,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "outputSha256": "b287ed8764f6d280111464fc14045184e5e2da3635f90ecd83e074d6663dc1c1"
+    },
+    {
+      "kind": "victory",
+      "label": "Campaign Clear",
+      "source": "assets/ui/debrief/sources/stamp_victory.png",
+      "sourceSha256": "83a5abdb89e62b68e74d283bcca464e326618bf834b4b1740a2a80a7b0f57d91",
+      "output": "assets/ui/debrief/stamp_victory.png",
+      "width": 36,
+      "height": 36,
+      "opaquePixels": 522,
+      "uniqueColors": 24,
+      "orphans": 167,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "outputSha256": "83a5abdb89e62b68e74d283bcca464e326618bf834b4b1740a2a80a7b0f57d91"
+    },
+    {
+      "kind": "threat",
+      "label": "Threat Rank",
+      "source": "assets/ui/debrief/sources/stamp_threat.png",
+      "sourceSha256": "5c5e8b4e0e291612225331f4f4f30ab6dc66e0cb7e900aa62b928a9f8e3ddd38",
+      "output": "assets/ui/debrief/stamp_threat.png",
+      "width": 36,
+      "height": 36,
+      "opaquePixels": 733,
+      "uniqueColors": 34,
+      "orphans": 166,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "outputSha256": "5c5e8b4e0e291612225331f4f4f30ab6dc66e0cb7e900aa62b928a9f8e3ddd38"
+    }
+  ]
+}
