@@ -1,24 +1,21 @@
-// Classic Stage 4 (CHASM & RAIL YARDS, task g4): layered rust-red & ochre sandstone canyon plateau dropping into
-// a deep blue-black abyssal gorge, bridged by shadowed steel rail trusses, riveted railway bastions with arched
-// tunnel mouths, overhead signal gantries, and twin rail marshalling yards.
-//
-// Semantic kinds in classic_s4:
-//   1  ('b') WATER_SHALLOW — 26 cells at north canyon canal (rows 266..271); woven dark indigo gorge river.
-//   3  ('d') GRASS         — dry canyon scrub & rocky slopes.
-//   12 ('m') DESERT_SAND   — raised sunlit ochre sandstone mesa flats.
-//   16 ('q') FORTRESS_WALL — riveted steel-and-stone railway bastions & retaining decks (painted in landPass).
-//   20 ('u') CHASM         — deep blue-black abyssal gorge (solid land in semantic truth, painted in chasm ramp).
-//   21 ('v') RAIL_TRACK    — railway corridors & chasm rim crossings (coded tracks & truss bridges in landPass).
-//   22 ('w') DIRT          — sunlit rust-red & ochre canyon plateau broken by scree shelves and dry scrub.
-//
+// Classic Stage 4 (CHASM & RAIL YARDS, task g4 + q5 overhaul):
+//   - Regenerated PixelLab v2 Pro stratified canyon cliffs, dark shadowed volcanic rock outcrops, natural desert
+//     sagebrush scrub, and recessed rail-trench ballast/sleeper/drainage floor (kit.png + q5_materials.png).
+//   - Warped lattice smoothing + two-pass SDF chamfered canyon rims with 2 px lit NW ochre lips, rich stratified
+//     cliff faces, and directional SE cast shadows (zero 8 px staircases).
+//   - Mid-stage dark masses: shadowed side-canyon arms & dark rock-outcrop ridges keeping mid %V>0.6 <= 50%.
+//   - J-slot & narrow rail cuttings floored with recessed ballast, sleepers, and iron drainage channel (V 0.12-0.22).
+//   - Full E-W steel rail transfer spurs overlaid along 100% of every enemy_rail_* unit's scroll_ground travel path,
+//     plus broken rail spur under wrecked_wagon landmarks.
 // Build: `node tools/tilegen/stage/build.mjs classic_s4 [--preview <dir>] [--check]`.
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readPng } from '../../../gfx/png.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { hash, readSemanticGrid, valueNoise } from '../lattice.mjs';
 import { reripple } from '../ripples.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
-import { S4_TRACKS, paintStage4Architecture } from '../../../artgen/stages/classic_s4_rails.mjs';
+import { S4_EW_SPURS, S4_TRACKS, paintStage4Architecture } from '../../../artgen/stages/classic_s4_rails.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const COL_W = 270 / 20;
@@ -49,21 +46,56 @@ const SEMANTIC = {
   },
   defaultClass: K_DIRT,
   waterKind: K_WATER,
+  // q5: disc smoothing + domain warp melts 90-degree canyon rim staircases into organic diagonal canyon walls
+  smoothRadius: 15,
+  warp: { amp: 9, cell: 52, salt: 419 },
+  noWarpKind: K_BASTION,
 };
 
 const SPAWNS_REF = { file: 'src/content/classic/classicStages1to5.ts', from: 'const S4_EVENTS', to: 'export const CLASSIC_STAGE_4' };
 
-/** Build landmark obstacle list: all real ground spawns + rail track corridors + bastion footprints so no landmark sits on tracks or walls. */
+// Shadowed mid-stage organic curving side-canyon arms (away from spawns, bastions, water, and tracks -> bold dark mass!)
+const inSideCanyon = (i, j) => {
+  // Mid-west curving canyon arm (j=98..113, jutting organically to i=4 at center, tapering diagonally at ends!)
+  if (j >= 98 && j <= 113) {
+    const t = 1 - Math.abs(j - 105.5) / 8.0;
+    const reach = Math.round(1.5 + 3.0 * t + 0.8 * Math.sin(j * 0.7));
+    if (i <= reach) return true;
+  }
+  // Upper-mid east curving canyon alcove (j=149..159)
+  if (j >= 149 && j <= 159) {
+    const t = 1 - Math.abs(j - 154) / 5.5;
+    if (i >= 17 - Math.round(1.2 + 1.8 * t)) return true;
+  }
+  // Late-mid west canyon cut (j=180..193, clear of west_viaduct at i=1)
+  if (j >= 180 && j <= 193) {
+    const t = 1 - Math.abs(j - 186.5) / 7.0;
+    const w = Math.round(1.5 + 2.2 * t);
+    if (i >= 2 && i <= 2 + w) return true;
+  }
+  // North-east canyon alcove (j=226..235)
+  if (j >= 226 && j <= 235) {
+    const t = 1 - Math.abs(j - 230.5) / 5.0;
+    if (i >= 17 - Math.round(1.0 + 1.6 * t)) return true;
+  }
+  return false;
+};
+
+/** Build landmark obstacle list: all real ground spawns + N-S and E-W rail tracks + bastion footprints. */
 function buildLandmarkObstacles(sem) {
   const obs = readGroundSpawns(ROOT, SPAWNS_REF).map((s) => ({ ...s }));
-  // Keep landmarks clear of every authored N-S rail track (samples every 28 px along each track)
   for (const tr of S4_TRACKS) {
     const x = tr.rx - 1;
     for (let y = tr.r0 * 16; y <= (tr.r1 + 1) * 16; y += 28) {
       obs.push({ id: `track_${tr.id}`, x, y });
     }
   }
-  // Keep landmarks clear of bastion (`q`) walls so set-pieces sit on canyon earth/scree, not clipping wall edges
+  for (const sp of S4_EW_SPURS) {
+    const y = sp.r * 16 + 8;
+    for (let x = sp.x0; x <= sp.x1; x += 24) {
+      obs.push({ id: `spur_${sp.r}`, x: x - 1, y });
+    }
+  }
   for (let r = 0; r < sem.length; r += 2) {
     for (let c = 0; c < 20; c += 2) {
       if (sem[r][c] === K_BASTION) obs.push({ id: 'bastion', x: (c + 0.5) * COL_W, y: r * 16 + 8 });
@@ -85,16 +117,39 @@ export function define({ P }) {
   const G = ST.slice(4, 10); // G0..G5
   const M = ST.slice(10, 13); // M0..M2
 
+  // Load committed q5 PixelLab 192x64 organic material sheet (cliff strata | dark rock outcrop | recessed trench floor)
+  const hexToCode = new Map();
+  for (let i = 1; i < P.hex.length; i++) hexToCode.set(P.hex[i].toLowerCase(), i);
+  const matPng = readPng(join(ROOT, 'assets/tiles/classic_s4/q5_materials.png'));
+  const readMat64 = (ox, fallback) => {
+    const out = new Uint8Array(64 * 64);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const o = (y * matPng.width + ox + x) * 4;
+      const hx = `#${((1 << 24) | (matPng.data[o] << 16) | (matPng.data[o + 1] << 8) | matPng.data[o + 2]).toString(16).slice(1)}`;
+      out[y * 64 + x] = hexToCode.get(hx) ?? fallback;
+    }
+    return out;
+  };
+  const CLIFF_TEX = readMat64(0, PL[1]);
+  const ROCK_TEX = readMat64(64, Rc[1]);
+  const TRENCH_TEX = readMat64(128, B[1]);
+
   const sem = readSemanticGrid(join(ROOT, 'src/content/classic/classicTilemaps.ts'), stage);
   const obstacles = buildLandmarkObstacles(sem);
+  const rawSpawns = readGroundSpawns(ROOT, SPAWNS_REF);
 
-  // Check if a lattice vertex (i, j) is near a rail track corridor (keeps rail beds on clean plateau/scree)
   const nearTrack = (i, j) => {
-    const px = i * 16; // raster x approx
-    return S4_TRACKS.some((tr) => j >= tr.r0 - 1 && j <= tr.r1 + 1 && Math.abs(px - tr.rx) <= 18);
+    const px = i * 16;
+    if (S4_TRACKS.some((tr) => j >= tr.r0 - 1 && j <= tr.r1 + 1 && Math.abs(px - tr.rx) <= 18)) return true;
+    if (S4_EW_SPURS.some((sp) => Math.abs(j - sp.r) <= 1 && px >= sp.x0 - 10 && px <= sp.x1 + 10)) return true;
+    return false;
   };
-  // Filter semantic bastion cells: drop tiny isolated 1-2 cell `q` markers AND close tiny 1-2 cell interior
-  // cutouts inside solid bastion decks (e.g. r=209..213) so decks read as clean cohesive steel architecture.
+  const nearSpawn = (i, j) => {
+    const px = i * 16, py = j * 16 + 8;
+    return rawSpawns.some((s) => Math.abs(px - s.x) <= 22 && Math.abs(py - s.y) <= 22);
+  };
+
+  // Filter semantic bastion cells (keep clean cohesive steel decks)
   const bastionSem = new Uint8Array(sem.length * 20);
   for (let r = 0; r < sem.length; r++) for (let c = 0; c < 20; c++) {
     if (sem[r][c] !== K_BASTION) continue;
@@ -106,7 +161,6 @@ export function define({ P }) {
     }
     if (nbrs >= 2) bastionSem[r * 20 + c] = 1;
   }
-  // Close 1-2 cell interior pockets completely surrounded horizontally/vertically by bastion cells
   for (let pass = 0; pass < 2; pass++) {
     const snap = bastionSem.slice();
     for (let r = 1; r < sem.length - 1; r++) for (let c = 1; c < 19; c++) {
@@ -115,7 +169,8 @@ export function define({ P }) {
       if (card >= 3) bastionSem[r * 20 + c] = 1;
     }
   }
-  // Filter tiny isolated 1-2 cell chasm potholes (keep real gorge canyons & side cuts >= 3 cells)
+
+  // Filter tiny isolated chasm potholes (keep real gorges >= 5 cells)
   const chasmComp = new Int16Array(sem.length * 20).fill(-1);
   const chasmKeep = new Uint8Array(sem.length * 20);
   for (let r = 0; r < sem.length; r++) for (let c = 0; c < 20; c++) {
@@ -132,7 +187,7 @@ export function define({ P }) {
         if (sem[nr][nc] === K_CHASM && chasmComp[ni] === -1) { chasmComp[ni] = 1; q.push([nr, nc]); }
       }
     }
-    if (q.length >= 6) for (const [rr, cc] of q) chasmKeep[rr * 20 + cc] = 1;
+    if (q.length >= 5) for (const [rr, cc] of q) chasmKeep[rr * 20 + cc] = 1;
   }
   const hasRealChasmNear = (i, j) => {
     const c = Math.max(0, Math.min(19, Math.floor((i * 16 - 1) / COL_W)));
@@ -173,42 +228,40 @@ export function define({ P }) {
     semantic: SEMANTIC,
     material(ctx) {
       const { i, j, k, wd } = ctx;
-      // Water rim always resolves to solid canyon plateau bank
       if (wd === 1) return PLATEAU;
-      // Semantic chasm (`u`) stays deep abyssal chasm (tiny isolated 1-2 cell pits become rocky scree)!
       if (k === K_CHASM) return hasRealChasmNear(i, j) ? CHASM : SCREE;
-      // Fortress bastions (`q`) and their immediate rim sit on clean plateau (no bushes half-clipped by walls!)
       if (k === K_BASTION || nearBastion(i, j)) return PLATEAU;
-      // Keep track corridors clean plateau so tracks read crisply
       if (k === K_RAIL || nearTrack(i, j)) return PLATEAU;
-      // Opening sandstone mesas (`m`) get bright raised mesa terraces framed by plateau
+      // Mid-stage shadowed side-canyon arms (away from spawns/tracks -> strong dark anchor per screen!)
+      if (!nearSpawn(i, j) && inSideCanyon(i, j) && valueNoise(i, j, 3, 49) > 0.25) return CHASM;
+      // Opening sandstone mesas (`m`)
       if (k === K_MESA) {
         if (j <= 14 && (i <= 4 || i >= 13) && valueNoise(i, j, 3, 41) > 0.36) return MESA;
-        return valueNoise(i, j, 4, 42) > 0.68 ? SCREE : PLATEAU;
+        return valueNoise(i, j, 4, 42) > 0.62 ? SCREE : PLATEAU;
       }
-      // Semantic dry scrub (`d`): chunky dark olive-sage brush clusters & weathered scree ledges
+      // Semantic dry scrub (`d`): natural sparse olive sagebrush & dark rock outcrops
       if (k === K_SCRUB) {
         const n = valueNoise(i, j, 3, 43);
-        if (n > 0.44) return SCRUB;
-        if (n < 0.24) return SCREE;
+        if (n > 0.48) return SCRUB;
+        if (n < 0.32) return SCREE;
         return PLATEAU;
       }
-      // Open canyon plateau (`w`): broad calm sunlit ochre flats punctuated by scree beds, mesas & dry scrub
-      const n1 = valueNoise(i, j, 4, 45);
-      const n2 = valueNoise(i, j, 3, 46);
-      if (n1 > 0.72) return SCREE;
+      // Open canyon plateau (`w`): bold dark volcanic rock outcrop ridges (SCREE) breaking the bright orange sheet
+      // so every mid & late screen holds a real dark mass (%V>0.6 <= 50%)!
+      const n1 = valueNoise(i * 0.9 + j * 0.25, j * 0.85 - i * 0.2, 4.5, 45);
+      const n2 = valueNoise(i, j, 3.5, 46);
+      const midBoost = j >= 72 && j <= 262 ? 0.14 : 0;
+      if (!nearSpawn(i, j) && n1 > 0.66 - midBoost) return SCREE;
       if (n1 < 0.24 && n2 > 0.56) return SCRUB;
-      if (n2 > 0.76 && j > 60 && j < 200) return MESA;
+      if (n2 > 0.78 && j > 60 && j < 200) return MESA;
       return PLATEAU;
     },
     repair(a, b) {
-      // PLATEAU separates every non-plateau material (WATER, CHASM, SCREE, SCRUB, MESA never share a tile directly)
       if (a === WATER || a === PLATEAU) return undefined;
       return PLATEAU;
     },
     bases: (kit) => ({
       [WATER]: [['sea', new Uint8Array(256).fill(CODE.DEEP)]],
-      // Quilted 48x48 organic PixelLab chasm abyss macro block (3x3 tiles in row-major order)
       [CHASM]: [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`chasm_macro_r${r}c${c}`, kit.tile(`chasm_macro_r${r}c${c}`)])),
       [PLATEAU]: ['plateau_v0', 'plateau_v1', 'plateau_v2', 'plateau_v3'].map((id) => [id, kit.tile(id)]),
       [SCREE]: ['scree_v0', 'scree_v1', 'scree_v2'].map((id) => [id, kit.tile(id)]),
@@ -228,42 +281,50 @@ export function define({ P }) {
         return ids[mod(-j, 3) * 3 + mod(i, 3)];
       }
       if (m === PLATEAU) {
-        // Keep ~68% calm flat plateau_v0 with subtle strata/crack variants so macro contrast stays high
         const h = hash(i, j, 441);
         return ids[h < 0.68 ? 0 : 1 + Math.floor(hash(i, j, 442) * (ids.length - 1))];
       }
       return ids[Math.floor(hash(i, j, 450 + m) * ids.length)];
     },
-    landPass(r, W, H, { mats, sea }) {
+    landPass(r, W, H, { mats, sea, landmarks }) {
       const N = W * H;
       const chasmVoidCodes = new Set([V[0], V[1], V[2], V[3], V[4], V[5]]);
+      const screeCodes = new Set([Rc[0], Rc[1], Rc[2], V[6], V[7]]);
       const chasmMask = new Uint8Array(N);
+      const rockMask = new Uint8Array(N);
       const bastionMask = new Uint8Array(N);
 
-      // Build chasmMask from actual chasm-void pixels (preserves PixelLab Wang cliff rims!)
-      // and bastionMask from semantic `q` cells (snapped cleanly to 16 px rows, never touching water)
+      const tileHasMat = (x, R, target) => {
+        const ti = Math.floor(x / 16), tj = Math.floor(R / 16) - 1;
+        return mats.get(ti, tj) === target || mats.get(ti + 1, tj) === target || mats.get(ti, tj + 1) === target || mats.get(ti + 1, tj + 1) === target;
+      };
+
       for (let R = 0; R < H; R++) {
         for (let x = 0; x < W; x++) {
           const p = R * W + x;
           if (sea.isSeaCode(r[p])) continue;
           const c = r[p];
-          if (chasmVoidCodes.has(c) || (c === K && mats.get(Math.round(x / 16), Math.round((R - 16) / 16)) === CHASM)) {
+          const hasChasm = tileHasMat(x, R, CHASM);
+          const hasScree = tileHasMat(x, R, SCREE);
+          if (chasmVoidCodes.has(c) || (c === K && hasChasm)) {
             chasmMask[p] = 1;
+          } else if (hasScree && !hasChasm && (screeCodes.has(c) || c === K)) {
+            // ONLY mark true SCREE rock-outcrop tiles (never scrub pebbles or cliff shadows!)
+            rockMask[p] = 1;
           }
           if (semBastionAt(x, R)) bastionMask[p] = 1;
         }
       }
 
-      // Close 1-2 px gaps in bastionMask horizontally so bastions form solid architectural slabs
+      // Close 1-2 px gaps in bastionMask horizontally
       const bTmp = bastionMask.slice();
       for (let R = 0; R < H; R++) for (let x = 2; x < W - 2; x++) {
         const p = R * W + x;
         if (!bTmp[p] && !sea.isSeaCode(r[p]) && bTmp[p - 2] && bTmp[p + 2]) bastionMask[p] = 1;
       }
-      // Bastions override chasmMask on their own footprint
-      for (let p = 0; p < N; p++) if (bastionMask[p]) chasmMask[p] = 0;
+      for (let p = 0; p < N; p++) if (bastionMask[p]) { chasmMask[p] = 0; rockMask[p] = 0; }
 
-      // Subtle wind-scoured canyon floor sandstone strata on plain plateau base tiles (calm, low micro-contrast)
+      // Calm sandstone plateau strata
       const isPlainPlateau = (ti, tj) => [mats.get(ti, tj - 1), mats.get(ti + 1, tj - 1), mats.get(ti, tj), mats.get(ti + 1, tj)].every((m) => m === PLATEAU);
       const strata = reripple(r, W, H, { isBase: isPlainPlateau, body: PL[4], lit: PL[4], dark: PL[3], codes: new Set([PL[3], PL[4], PL[5]]), salt: 471, levels: [0, 0, 1, 1], drift: 0.4 });
 
@@ -272,8 +333,11 @@ export function define({ P }) {
         sem,
         isWaterCode: sea.isSeaCode,
         chasmMask,
+        rockMask,
         bastionMask,
         mats,
+        landmarks,
+        textures: { CLIFF_TEX, ROCK_TEX, TRENCH_TEX },
       });
       return { strata, ...arch };
     },
@@ -290,10 +354,10 @@ export function define({ P }) {
         engine_shed: { on: [PLATEAU, SCREE], y: [1050, 4200] },
         ore_hoppers: { on: [PLATEAU, SCREE], y: [900, 4200] },
         miners_huts: { on: [PLATEAU, SCREE, SCRUB, MESA], y: [400, 4200] },
-        wrecked_wagon: { on: [PLATEAU, SCREE, SCRUB], y: [360, 4200] },
+        // Keep wrecked_wagon off green scrub (sits on rocky earth with a broken rail spur underneath!)
+        wrecked_wagon: { on: [PLATEAU, SCREE], y: [360, 4200] },
         rope_bridge_ruin: { on: [PLATEAU, SCREE, MESA, SCRUB], y: [460, 2400] },
       },
-      // Alternate landmarks left and right of the central rail corridor so compositions stay balanced!
       xScore: (cx, _type, w0) => 0.22 * Math.abs(cx - (Math.floor(w0 / 340) % 2 ? 222 : 46)),
       spawns: obstacles,
     },

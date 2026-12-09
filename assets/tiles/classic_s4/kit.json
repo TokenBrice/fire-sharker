@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generator": "tools/artgen/stages/classic_s4_kit.mjs (PixelLab v2 Pro + clean.mjs)",
+  "generator": "tools/artgen/stages/classic_s4_kit.mjs (PixelLab v2 Pro + clean.mjs) q5@1",
   "stage": "classic_s4",
   "image": "kit.png",
   "palette": "assets/palettes/classic_s4.json",
@@ -104,7 +104,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g4_ts_canyon_scree/tile_12.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_12.png"
     },
     {
       "id": "scree_v1",
@@ -118,7 +118,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g4_patch_scree_64/raw_2.png@(16,16)"
+      "rawSource": "q5_s4_patch_rock_outcrop/raw_10.png@(16,16)"
     },
     {
       "id": "scree_v2",
@@ -132,7 +132,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g4_patch_scree_64/raw_5.png@(24,24)"
+      "rawSource": "q5_s4_patch_rock_outcrop/raw_10.png@(32,32)"
     },
     {
       "id": "scrub_v0",
@@ -146,7 +146,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_12.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_12.png"
     },
     {
       "id": "chasm_macro_r0c0",
@@ -609,7 +609,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_06.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_00.png"
     },
     {
       "id": "wang_chasm_canyon_m01",
@@ -628,7 +628,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_05.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_13.png"
     },
     {
       "id": "wang_chasm_canyon_m02",
@@ -647,7 +647,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_02.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_17.png"
     },
     {
       "id": "wang_chasm_canyon_m03",
@@ -666,7 +666,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_03.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_12.png"
     },
     {
       "id": "wang_chasm_canyon_m04",
@@ -685,7 +685,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_10.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_03.png"
     },
     {
       "id": "wang_chasm_canyon_m05",
@@ -704,7 +704,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_01.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_07.png"
     },
     {
       "id": "wang_chasm_canyon_m06",
@@ -723,7 +723,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_04.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_14.png"
     },
     {
       "id": "wang_chasm_canyon_m07",
@@ -742,7 +742,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_13.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_11.png"
     },
     {
       "id": "wang_chasm_canyon_m08",
@@ -761,7 +761,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_07.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_01.png"
     },
     {
       "id": "wang_chasm_canyon_m09",
@@ -780,7 +780,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_14.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_19.png"
     },
     {
       "id": "wang_chasm_canyon_m10",
@@ -799,7 +799,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_11.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_04.png"
     },
     {
       "id": "wang_chasm_canyon_m11",
@@ -818,7 +818,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_00.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_18.png"
     },
     {
       "id": "wang_chasm_canyon_m12",
@@ -837,7 +837,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_09.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_02.png"
     },
     {
       "id": "wang_chasm_canyon_m13",
@@ -856,7 +856,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_08.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_09.png"
     },
     {
       "id": "wang_chasm_canyon_m14",
@@ -875,7 +875,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_15.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_10.png"
     },
     {
       "id": "wang_chasm_canyon_m15",
@@ -894,7 +894,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_chasm_canyon/tile_12.png"
+      "rawSource": "q5_s4_ts_chasm_cliff/tile_06.png"
     },
     {
       "id": "wang_canyon_scree_m00",
@@ -913,7 +913,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_06.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_06.png"
     },
     {
       "id": "wang_canyon_scree_m01",
@@ -932,7 +932,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_05.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_05.png"
     },
     {
       "id": "wang_canyon_scree_m02",
@@ -951,7 +951,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_02.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_02.png"
     },
     {
       "id": "wang_canyon_scree_m03",
@@ -970,7 +970,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_03.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_03.png"
     },
     {
       "id": "wang_canyon_scree_m04",
@@ -989,7 +989,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_10.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_10.png"
     },
     {
       "id": "wang_canyon_scree_m05",
@@ -1008,7 +1008,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_01.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_01.png"
     },
     {
       "id": "wang_canyon_scree_m06",
@@ -1027,7 +1027,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_04.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_04.png"
     },
     {
       "id": "wang_canyon_scree_m07",
@@ -1046,7 +1046,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_13.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_13.png"
     },
     {
       "id": "wang_canyon_scree_m08",
@@ -1065,7 +1065,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_07.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_07.png"
     },
     {
       "id": "wang_canyon_scree_m09",
@@ -1084,7 +1084,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_14.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_14.png"
     },
     {
       "id": "wang_canyon_scree_m10",
@@ -1103,7 +1103,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_11.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_11.png"
     },
     {
       "id": "wang_canyon_scree_m11",
@@ -1122,7 +1122,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_00.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_00.png"
     },
     {
       "id": "wang_canyon_scree_m12",
@@ -1141,7 +1141,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_09.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_09.png"
     },
     {
       "id": "wang_canyon_scree_m13",
@@ -1160,7 +1160,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_08.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_08.png"
     },
     {
       "id": "wang_canyon_scree_m14",
@@ -1179,7 +1179,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_15.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_15.png"
     },
     {
       "id": "wang_canyon_scree_m15",
@@ -1198,7 +1198,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scree/tile_12.png"
+      "rawSource": "q5_s4_ts_canyon_rock/tile_12.png"
     },
     {
       "id": "wang_canyon_scrub_m00",
@@ -1217,7 +1217,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_06.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_06.png"
     },
     {
       "id": "wang_canyon_scrub_m01",
@@ -1236,7 +1236,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_05.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_05.png"
     },
     {
       "id": "wang_canyon_scrub_m02",
@@ -1255,7 +1255,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_02.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_02.png"
     },
     {
       "id": "wang_canyon_scrub_m03",
@@ -1274,7 +1274,7 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_03.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_03.png"
     },
     {
       "id": "wang_canyon_scrub_m04",
@@ -1293,7 +1293,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_10.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_10.png"
     },
     {
       "id": "wang_canyon_scrub_m05",
@@ -1312,7 +1312,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_01.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_01.png"
     },
     {
       "id": "wang_canyon_scrub_m06",
@@ -1331,7 +1331,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_04.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_04.png"
     },
     {
       "id": "wang_canyon_scrub_m07",
@@ -1350,7 +1350,7 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_13.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_13.png"
     },
     {
       "id": "wang_canyon_scrub_m08",
@@ -1369,7 +1369,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_07.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_07.png"
     },
     {
       "id": "wang_canyon_scrub_m09",
@@ -1388,7 +1388,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_14.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_14.png"
     },
     {
       "id": "wang_canyon_scrub_m10",
@@ -1407,7 +1407,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_11.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_11.png"
     },
     {
       "id": "wang_canyon_scrub_m11",
@@ -1426,7 +1426,7 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_00.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_00.png"
     },
     {
       "id": "wang_canyon_scrub_m12",
@@ -1445,7 +1445,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_09.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_09.png"
     },
     {
       "id": "wang_canyon_scrub_m13",
@@ -1464,7 +1464,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_08.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_08.png"
     },
     {
       "id": "wang_canyon_scrub_m14",
@@ -1483,7 +1483,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_15.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_15.png"
     },
     {
       "id": "wang_canyon_scrub_m15",
@@ -1502,7 +1502,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g4_ts_canyon_scrub_v2/tile_12.png"
+      "rawSource": "q5_s4_ts_canyon_scrub/tile_12.png"
     },
     {
       "id": "wang_canyon_mesa_m00",

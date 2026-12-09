@@ -17,14 +17,14 @@ import { DEFAULT_RAW_DIR } from '../pixellab.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PAL = JSON.parse(readFileSync(join(ROOT, 'assets/palettes/classic_s7.json'), 'utf8'));
-const RAW = join(DEFAULT_RAW_DIR, 't7_ts_park_trees');
+const RAW = join(DEFAULT_RAW_DIR, 'q5/q5_s7_ts_park_canopy');
 const OUT = join(ROOT, 'assets/tiles/classic_s7');
 
 // Park turf + tree-canopy ramp from classic_s7.json (strictly on-palette!)
 const GR = PAL.accents.slice(0, 5); // GR0..GR4
 const K = PAL.shared.black;
-// Calm lawn uses GR1..GR4 (no black specks on grass); tree canopies use K + GR0..GR4
-const GRASS_PAL = buildPaletteEntries([GR[1], GR[2], GR[3], GR[4]]);
+// Deep lush park lawn uses GR0..GR3 (dark mass!); tree canopies use K + GR0..GR4
+const GRASS_PAL = buildPaletteEntries([GR[0], GR[1], GR[2], GR[3]]);
 const CANOPY_PAL = buildPaletteEntries([K, ...GR]);
 
 const meta = JSON.parse(readFileSync(join(RAW, 'meta.json'), 'utf8'));

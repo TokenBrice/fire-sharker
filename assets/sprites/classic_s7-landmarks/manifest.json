@@ -1,8 +1,8 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/classic_s7_landmarks.mjs (PixelLab v2 Pro + clean.mjs + landmarkShadow.mjs) t7@2",
+ "generator": "tools/artgen/stages/classic_s7_landmarks.mjs (PixelLab v2 Pro + clean.mjs + landmarkShadow.mjs) q5@1",
  "image": "landmarks.png",
- "note": "Decorative Classic Stage 7 (Metropolis & Canal) hero-building landmarks, PixelLab v2 Pro cleaned & palette-locked to classic_s7.json, selective NW-lit outline, unified hard cast shadow (#0b0d1a, alpha 150) at 45 degrees lower-right. Map anchors v8_landmark_<type> resolve to v8p_lm_s7_<type>.",
+ "note": "Decorative Classic Stage 7 (Metropolis & Canal) hero-building and civilian canal landmarks, PixelLab v2 Pro cleaned & palette-locked to classic_s7.json, selective NW-lit outline, unified hard cast shadow (#0b0d1a, alpha 150) at 45 degrees lower-right. Map anchors v8_landmark_<type> resolve to v8p_lm_s7_<type>.",
  "sprites": [
   {
    "id": "v8p_lm_s7_domed_hall",
@@ -105,28 +105,8 @@
    "colors": 11
   },
   {
-   "id": "v8p_lm_s7_cathedral_spire",
-   "x": 67,
-   "y": 64,
-   "w": 60,
-   "h": 66,
-   "anchorX": 0,
-   "anchorY": 0,
-   "layer": "L0_Terrain",
-   "pixelScale": 1,
-   "silhouette": false,
-   "tags": [
-    "landmark",
-    "decorative",
-    "classic_s7",
-    "cathedral_spire"
-   ],
-   "rawSource": "pixellab:t7_lm_cathedral_spire/raw_5.png",
-   "colors": 9
-  },
-  {
    "id": "v8p_lm_s7_harbour_crane",
-   "x": 129,
+   "x": 67,
    "y": 64,
    "w": 70,
    "h": 45,
@@ -143,6 +123,106 @@
    ],
    "rawSource": "pixellab:t7_lm_harbour_crane/raw_9.png",
    "colors": 8
+  },
+  {
+   "id": "v8p_lm_s7_civic_library",
+   "x": 139,
+   "y": 64,
+   "w": 60,
+   "h": 55,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "civic_library"
+   ],
+   "rawSource": "pixellab:q5/q5_s7_lm_civic_library/raw_1.png",
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_s7_art_deco_tower",
+   "x": 201,
+   "y": 64,
+   "w": 71,
+   "h": 69,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "art_deco_tower"
+   ],
+   "rawSource": "pixellab:q5/q5_s7_lm_art_deco_tower/raw_10.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s7_waterfront_shed",
+   "x": 2,
+   "y": 135,
+   "w": 55,
+   "h": 55,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "waterfront_shed"
+   ],
+   "rawSource": "pixellab:q5/q5_s7_lm_waterfront_shed/raw_9.png",
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_s7_cargo_barge",
+   "x": 59,
+   "y": 135,
+   "w": 29,
+   "h": 68,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "cargo_barge"
+   ],
+   "rawSource": "pixellab:q5/q5_s7_lm_cargo_barge/raw_0.png",
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_s7_cargo_barge_timber",
+   "x": 90,
+   "y": 135,
+   "w": 33,
+   "h": 68,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "cargo_barge_timber"
+   ],
+   "rawSource": "pixellab:q5/q5_s7_lm_cargo_barge/raw_3.png",
+   "colors": 10
   }
  ]
 }
