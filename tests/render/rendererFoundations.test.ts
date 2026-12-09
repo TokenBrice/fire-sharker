@@ -43,7 +43,15 @@ import {
   TOTAL_VRAM_BUDGET_BYTES,
   createHybridSpriteAtlas,
   needsSilhouetteSprite,
+  type AtlasBakedInput,
+  type SpriteManifestV1,
 } from '@render/sprites/atlas';
+import {
+  resetV8PackCacheForTest,
+  setV8PackLoaderForTest,
+  setV8PackRetryDelayMsForTest,
+  type V8LoadedPack,
+} from '@render/sprites/v8Packs';
 import { planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
 import { HITBOX_CALIBRATION_PULSE_TICKS, VfxSystem } from '@render/vfx';
 import {
@@ -1484,6 +1492,122 @@ describe('v0.7 — Dynamic L7 hitboxGraphics (true-scale core, calibration pulse
       expect(drawL7(renderer, world).circles).toEqual([]);
     } finally {
       renderer.dispose();
+    }
+  });
+});
+
+describe('P1-3 restored: drawEnemies pass ordering on the v0.8 path', () => {
+  it('draws a linked turret (parentEnemyUid >= 0) AFTER its parent hull even from a lower pool index', async () => {
+    const mkEntry = (id: string, w: number, h: number): AtlasBakedInput => ({
+      id,
+      width: w,
+      height: h,
+      rgba: new Uint8ClampedArray(w * h * 4).fill(255),
+      anchorX: 0.5,
+      anchorY: 0.5,
+      layer: 'L2_GroundUnits',
+      pixelScale: 1,
+    });
+    const mkPack = (dir: string, ids: readonly (readonly [string, number, number])[]): V8LoadedPack => {
+      const manifest: SpriteManifestV1 = {
+        version: 1,
+        generator: 'test',
+        image: 'sheet.png',
+        sprites: ids.map(([id, w, h]) => ({
+          id,
+          x: 0,
+          y: 0,
+          w,
+          h,
+          anchorX: w / 2,
+          anchorY: h / 2,
+          layer: 'L2_GroundUnits',
+          pixelScale: 1,
+          silhouette: false,
+          tags: [],
+        })),
+      };
+      return {
+        dir,
+        manifest,
+        sprites: new Map(ids.map(([id, w, h]) => [id, mkEntry(id, w, h)])),
+      };
+    };
+    setV8PackRetryDelayMsForTest(0);
+    setV8PackLoaderForTest(async (dir) =>
+      dir === 's2-ground'
+        ? mkPack(dir, [
+            ['enemy_heavy_landship', 48, 64],
+            ['enemy_heavy_turret', 16, 16],
+          ])
+        : mkPack(dir, [[`v8_stub_${dir}`, 4, 4]]),
+    );
+    const renderer = new PixiRenderer({ latencyMarker: false });
+    try {
+      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
+      await renderer.prepareSector('classic_s1', 0);
+      const world = createWorldState({
+        ...createV07WorldInit({
+          contentHash: 1,
+          seed: 1,
+          mode: 'solo',
+          sectorId: 'sec_1_emerald_foothills',
+          weapons: ['wpn_spread', null],
+          startWeaponLevel: 1,
+          initialAutofire: [true, true],
+        }),
+        sectorIndex: 0,
+      });
+      const turret = world.pools.enemies[0]!;
+      const parent = world.pools.enemies[1]!;
+      Object.assign(parent, {
+        active: true,
+        uid: 42,
+        enemyId: 'enemy_heavy_landship',
+        layer: 'ground',
+        bossPartId: null,
+        parentEnemyUid: -1,
+        x: 135 * FX_SCALE,
+        y: 140 * FX_SCALE,
+        hpSub: 5000,
+        maxHpSub: 5000,
+      });
+      Object.assign(turret, {
+        active: true,
+        uid: 43,
+        enemyId: 'enemy_heavy_turret',
+        layer: 'ground',
+        bossPartId: null,
+        parentEnemyUid: 42,
+        x: 135 * FX_SCALE,
+        y: 130 * FX_SCALE,
+        hpSub: 1200,
+        maxHpSub: 1200,
+      });
+      const priv = renderer as unknown as {
+        atlas: ReturnType<PixiRenderer['getHybridAtlas']>;
+        contactShadowPool: { begin(): void; end(): void };
+        groundFlashPool: { begin(): void; end(): void };
+        airShadowPool: { begin(): void; end(): void };
+        groundUnitPool: { used: number; sprites: Sprite[] };
+        drawEnemies(w: typeof world, alpha: number, atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>): void;
+      };
+      const atlas = priv.atlas!;
+      priv.contactShadowPool.begin();
+      priv.groundFlashPool.begin();
+      priv.airShadowPool.begin();
+      priv.drawEnemies(world, 1, atlas);
+      priv.contactShadowPool.end();
+      priv.groundFlashPool.end();
+      priv.airShadowPool.end();
+      expect(priv.groundUnitPool.used).toBe(2);
+      expect(priv.groundUnitPool.sprites[0]!.texture).toBe(atlas.get('enemy_heavy_landship' as never));
+      expect(priv.groundUnitPool.sprites[1]!.texture).toBe(atlas.get('enemy_heavy_turret' as never));
+    } finally {
+      renderer.dispose();
+      setV8PackLoaderForTest(null);
+      setV8PackRetryDelayMsForTest(null);
+      resetV8PackCacheForTest();
     }
   });
 });

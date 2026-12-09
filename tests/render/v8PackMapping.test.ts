@@ -270,7 +270,7 @@ describe('P1-2: packs.json content sync & per-stage enemy sprite resolution guar
 
     const failures: string[] = [];
     for (const [sectorId, sectorDef] of allSectors) {
-      const mountedDirs = [...new Set([...raw.corePacks, ...(raw.stagePacks[sectorId] ?? [])])].sort(
+      const mountedDirs = [...new Set([...raw.corePacks, ...stagePackDirsForSector(sectorId)])].sort(
         (a, b) => (packOrder.get(a) ?? 0) - (packOrder.get(b) ?? 0),
       );
       const mountedManifests = mountedDirs
@@ -286,13 +286,29 @@ describe('P1-2: packs.json content sync & per-stage enemy sprite resolution guar
         return mountedIds.has(target);
       };
 
-      const enemyIds = collectSectorEnemyIds(sectorDef, CONTENT_REGISTRY.bosses);
+      // Union of genStagePacks collector and recursive `enemy_*` walk over sector + boss defs so no spawn path escapes.
+      const enemyIds = new Set<string>(collectSectorEnemyIds(sectorDef, CONTENT_REGISTRY.bosses));
+      const collectEnemyStrings = (o: unknown): void => {
+        if (typeof o === 'string') {
+          if (o.startsWith('enemy_') && isEnemy(o)) enemyIds.add(o);
+        } else if (Array.isArray(o)) {
+          for (const x of o) collectEnemyStrings(x);
+        } else if (o && typeof o === 'object') {
+          for (const v of Object.values(o)) collectEnemyStrings(v);
+        }
+      };
+      collectEnemyStrings(sectorDef);
+      const bossId = (sectorDef as { bossId?: string | null }).bossId;
+      if (bossId && Object.hasOwn(CONTENT_REGISTRY.bosses, bossId)) {
+        collectEnemyStrings(CONTENT_REGISTRY.bosses[bossId as keyof typeof CONTENT_REGISTRY.bosses]);
+      }
       expect(enemyIds.size, `${sectorId} has spawnable enemies`).toBeGreaterThan(0);
 
       for (const eid of enemyIds) {
         if (!isEnemy(eid)) continue;
         const primary = ENEMY_SPRITES[eid] ?? eid;
-        if (!resolves(primary)) {
+        const primaryTarget = mapping.aliases.get(primary) ?? (mapping.dirSets.has(primary) ? primary : undefined);
+        if (!primaryTarget || (!mountedIds.has(primaryTarget) && !mapping.dirSets.has(primary))) {
           failures.push(`${sectorId}: ${eid} primary sprite '${primary}' unmounted`);
         } else if (eagerMapping.aliases.has(primary) && mapping.aliases.get(primary) !== eagerMapping.aliases.get(primary)) {
           failures.push(
@@ -337,6 +353,15 @@ describe('P1-2: packs.json content sync & per-stage enemy sprite resolution guar
           }
         }
 
+        // Ground enemy wreck: every ground enemy with a non-'none' husk MUST unconditionally resolve to a mounted wreck.
+        const enemyDef = CONTENT_REGISTRY.enemies[eid as keyof typeof CONTENT_REGISTRY.enemies] as { layer: string };
+        const huskKind = huskKindForEnemyId(eid);
+        if (enemyDef.layer === 'ground' && huskKind !== 'none') {
+          const wreck = mapping.wrecks.get(eid) ?? mapping.aliases.get(huskKind);
+          if (!wreck || !mountedIds.has(wreck)) {
+            failures.push(`${sectorId}: ${eid} ground wreck (${huskKind}) unmounted`);
+          }
+        }
         // Per-enemy wreck (`wreckOf: <enemyId>`)
         if (eagerMapping.wrecks.has(eid)) {
           const w = mapping.wrecks.get(eid);
@@ -346,7 +371,6 @@ describe('P1-2: packs.json content sync & per-stage enemy sprite resolution guar
         }
 
         // Legacy husk (`huskKindForEnemyId(eid)`)
-        const huskKind = huskKindForEnemyId(eid);
         if (huskKind !== 'none' && eagerMapping.aliases.has(huskKind)) {
           if (!resolves(huskKind)) {
             failures.push(`${sectorId}: ${eid} husk '${huskKind}' (target '${eagerMapping.aliases.get(huskKind)}') unmounted`);

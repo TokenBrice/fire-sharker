@@ -16,15 +16,18 @@
  *    magenta & zero amber.
  */
 import { describe, expect, it } from 'vitest';
+import type { BufferImageSource } from 'pixi.js';
 import { PLANE_HULLS } from '@content/planeHulls';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
   COLOR_BLIND_MODES,
+  ENEMY_BULLET,
   ENEMY_BULLET_HUE_BAND,
   FORBIDDEN_BULLET_BAND,
   NAPALM_MAX_ALPHA,
+  PLAYER,
   POWER,
   RENDER_LAYERS,
   TERRAIN_LIMITS,
@@ -40,6 +43,7 @@ import {
 } from '@render/palette';
 import { RUNTIME_COLORS } from '@render/vfx';
 import {
+  ATLAS_GUTTER_PX,
   ATLAS_VRAM_BUDGET_BYTES,
   createHybridSpriteAtlas,
 } from '@render/sprites/atlas';
@@ -376,6 +380,96 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
         expect(s).toBeLessThanOrEqual(0.45);
         expect(v).toBeLessThanOrEqual(0.35);
       }
+    }
+  });
+
+  it('P1-3 restored: Toaplan Palette Law token pins (bullet band, P1/P2, seeker/flame/flamer, Aegis cobalt)', () => {
+    for (const hex of [ENEMY_BULLET.outerGlow, ENEMY_BULLET.body, ENEMY_BULLET.telegraph]) {
+      const { h, s, v } = hexToHsv(hex);
+      expect(h).toBeGreaterThanOrEqual(ENEMY_BULLET_HUE_BAND.min);
+      expect(h).toBeLessThanOrEqual(ENEMY_BULLET_HUE_BAND.max);
+      expect(s).toBeGreaterThan(0.25);
+      expect(v).toBeGreaterThan(0.3);
+    }
+    expect(PLAYER.p1.main).toBe(0xd92b2b);
+    expect(PLAYER.p2.main).toBe(0xe89b1c);
+    for (const hex of Object.values(WEAPON.seeker)) {
+      const { h } = hexToHsv(hex);
+      // Wave 11 F2 tuned seeker ramp (H 69.7°–87.4°) for snow/sand contrast while staying firmly in volt-lime.
+      expect(h).toBeGreaterThanOrEqual(69);
+      expect(h).toBeLessThanOrEqual(88);
+    }
+    for (const hex of [WEAPON.flame.deep, WEAPON.flame.outer, WEAPON.flame.mid, WEAPON.flame.bright, WEAPON.flame.core, WEAPON.flame.ring]) {
+      const { h } = hexToHsv(hex);
+      expect(h).toBeGreaterThanOrEqual(4);
+      expect(h).toBeLessThanOrEqual(52);
+    }
+    for (const hex of Object.values(WEAPON.flamer)) {
+      const { h } = hexToHsv(hex);
+      expect(h).toBeGreaterThanOrEqual(4);
+      expect(h).toBeLessThanOrEqual(52);
+    }
+    expect(hexToHsv(V04_PRESENTATION.aegisCobalt).h).toBeLessThanOrEqual(225);
+    expect(hexToHsv(V04_PRESENTATION.aegisCobaltHi).h).toBeLessThanOrEqual(225);
+  });
+
+  it('P1-3 restored: Core atlas frames are inset by ATLAS_GUTTER_PX, padded boxes never overlap, and gutters extrude edge texels', () => {
+    const hybrid = createHybridSpriteAtlas(bakeCoreAtlasSprites({ includeNormals: false }), { includeNormals: false });
+    try {
+      const ids = [...CORE_SPRITE_IDS, ...V8_FX_SPRITE_IDS] as SpriteId[];
+      const boxes: { id: string; x0: number; y0: number; x1: number; y1: number; src: unknown }[] = [];
+      let checkedEdges = 0;
+      for (const id of ids) {
+        const tex = hybrid.get(id);
+        const f = tex.frame;
+        const src = tex.source as BufferImageSource;
+        expect(f.x, id).toBeGreaterThanOrEqual(ATLAS_GUTTER_PX);
+        expect(f.y, id).toBeGreaterThanOrEqual(ATLAS_GUTTER_PX);
+        expect(f.x + f.width + ATLAS_GUTTER_PX, id).toBeLessThanOrEqual(src.width);
+        expect(f.y + f.height + ATLAS_GUTTER_PX, id).toBeLessThanOrEqual(src.height);
+        boxes.push({
+          id,
+          x0: f.x - ATLAS_GUTTER_PX,
+          y0: f.y - ATLAS_GUTTER_PX,
+          x1: f.x + f.width + ATLAS_GUTTER_PX,
+          y1: f.y + f.height + ATLAS_GUTTER_PX,
+          src,
+        });
+        const buf = src.resource as Uint8ClampedArray;
+        const W = src.width;
+        for (let x = f.x; x < f.x + f.width; x++) {
+          for (const [gy, ey] of [
+            [f.y - 1, f.y],
+            [f.y + f.height, f.y + f.height - 1],
+          ] as const) {
+            const g = (gy * W + x) * 4;
+            const e = (ey * W + x) * 4;
+            expect([...buf.slice(g, g + 4)], `${id} y-gutter x=${x}`).toEqual([...buf.slice(e, e + 4)]);
+          }
+        }
+        for (let y = f.y; y < f.y + f.height; y++) {
+          for (const [gx, ex] of [
+            [f.x - 1, f.x],
+            [f.x + f.width, f.x + f.width - 1],
+          ] as const) {
+            const g = (y * W + gx) * 4;
+            const e = (y * W + ex) * 4;
+            expect([...buf.slice(g, g + 4)], `${id} x-gutter y=${y}`).toEqual([...buf.slice(e, e + 4)]);
+          }
+        }
+        checkedEdges++;
+      }
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i]!;
+          const b = boxes[j]!;
+          if (a.src !== b.src) continue;
+          expect(a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0, `gutter overlap ${a.id} vs ${b.id}`).toBe(false);
+        }
+      }
+      expect(checkedEdges).toBe(ids.length);
+    } finally {
+      hybrid.destroy();
     }
   });
 });
