@@ -1,0 +1,51 @@
+{
+  "stage": "core_s1",
+  "note": "v0.8 Core Sector 1 'Emerald Foothills' palette (task t1). Sunlit emerald-meadow highlands (foliage[6..10], warm yellow-green), shadowed blue-green alpine pine clusters (foliage[0..5], cool spruce-pine H 147-175), jewel-teal valley river with flowing weave, bank shallows and pier/rock foam (sea[0..11], H 172-200), golden dirt roads and gravel banks (earth[0..5]), highland foothill rock, stone viaducts and sunlit valley-embedded fortress deck (earth[6..12]), plus weathered iron/rail sleeper accents (earth[13..14]). Total 39 colours <= 48; zero bullet-band magenta or hazard yellow.",
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sea": [
+    "#041822",
+    "#072a36",
+    "#0a3c4c",
+    "#0f5262",
+    "#166b78",
+    "#2e929c",
+    "#78cdd0",
+    "#15747c",
+    "#269696",
+    "#4eb8ae",
+    "#a6e4dc",
+    "#def2ec"
+  ],
+  "foliage": [
+    "#061c1a",
+    "#0b302a",
+    "#11463a",
+    "#1b5f4a",
+    "#2b7c5a",
+    "#469c6c",
+    "#265c2e",
+    "#3c7a38",
+    "#589a42",
+    "#7eb84c",
+    "#a8cf5c"
+  ],
+  "earth": [
+    "#4a321e",
+    "#704c2c",
+    "#966c3c",
+    "#be904e",
+    "#d9b26a",
+    "#e6cc8a",
+    "#1c222e",
+    "#313946",
+    "#4b5462",
+    "#6a737f",
+    "#8e969e",
+    "#b2b8bc",
+    "#d2d6d4",
+    "#683828",
+    "#a46238"
+  ]
+}

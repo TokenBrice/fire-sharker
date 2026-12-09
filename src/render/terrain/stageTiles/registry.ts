@@ -267,6 +267,22 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 42, glintChance: 40 },
   },
   // end b1
+  // t1 (append): Core Sector 1 "Emerald Foothills" — chunk-map tileset rasterised from Sector1TerrainField
+  {
+    sectorId: 'sec_1_emerald_foothills',
+    core: true,
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/core_s1/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/core_s1.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_cs1_',
+      imageUrl: new URL('../../../../assets/sprites/core_s1-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/core_s1-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 8, glints: true, glintCell: 28, glintChance: 30 },
+  },
+  // end t1
 ];
 
 /** A registered kit with its options resolved. */
