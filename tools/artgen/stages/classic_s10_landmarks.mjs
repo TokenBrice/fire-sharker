@@ -39,6 +39,7 @@ const BRICK_REMAP = new Map(
     ['#823e2a', B3],
     ['#9a4c31', B4],
     ['#d49c74', B5],
+    ['#bf8c6a', B5],
     ['#e6b88a', B6],
   ].map(([a, b]) => {
     const [r, g, bl] = hexToRgb(a);

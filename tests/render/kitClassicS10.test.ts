@@ -24,14 +24,14 @@ const sha = (p: string) => createHash('sha256').update(readFileSync(resolve(ROOT
 
 /** Update deliberately when classic_s10 art changes (classic_s10_landmarks.mjs + build.mjs classic_s10). */
 const PINNED: Record<string, string> = {
-  'assets/palettes/classic_s10.json': 'f023ee424a4b9e493c2848a03af8338e78e9c27dc5077e12d599ea6537106684',
-  'assets/tiles/classic_s10/kit.png': '5134e871501745a055901344227a43840dd8c5ab314a2a1c5c05c03743d91978',
-  'assets/tiles/classic_s10/kit.json': '23457efb14587a1cf40fedaf34827ffdcd792deada0fea004c8786f710379509',
-  'assets/tiles/classic_s10/tileset.png': '50d57b7d2b7d2d1f7a74848bb996921bd08b785b239f60d483afa863cd9cabec',
-  'assets/tiles/classic_s10/tileset.json': 'f772d9ec4fde169c7b8caebd14917bcfeca64459a01fbe0a256e52c20ffe4e2a',
-  'assets/maps/classic_s10.json': '74cd385d9b3a3c3d565497480339e536298edd56d6af86cc2845dea4b33830e9',
-  'assets/sprites/classic_s10-landmarks/landmarks.png': 'a4ab87b933d9291147b2103cebcbdd6faeb1a241a48567e94c46bb074d3ff6a7',
-  'assets/sprites/classic_s10-landmarks/manifest.json': '4efb726dd53261c193ea0de444bb95d14587e4a869dbbf329915837fbc0f1401',
+  'assets/palettes/classic_s10.json': 'c3a699d216e2d305cc530ccd3a9c03526606e2b66efeca5015d8467b5c60ef6d',
+  'assets/tiles/classic_s10/kit.png': '388cc6b43fe9c5d454bd59f0297fc0418bd393a6623cdc466f69006c77fdda66',
+  'assets/tiles/classic_s10/kit.json': '174300096304a20eceb03e03e3f83b133c245108f4fb61a2bad121aa23d22a03',
+  'assets/tiles/classic_s10/tileset.png': 'd040052f58af029b479452551cf9da3a900cf7130cdff596c5a1a6fc033a1df7',
+  'assets/tiles/classic_s10/tileset.json': 'aeff20e3a6365cefa2427c7c8ed37e68be52397cf310333d58456aab7fe7ffcd',
+  'assets/maps/classic_s10.json': '36f19bc53ebdde8d41f1f84de8f17267aad23d8deac01aef86cfefc42d30ace0',
+  'assets/sprites/classic_s10-landmarks/landmarks.png': 'c6497bb40c9cce9c079cfd878c4228100a0c6bde6057a625c387eacdd24af692',
+  'assets/sprites/classic_s10-landmarks/manifest.json': 'd8027f144be7aae665a5b91046bbfe2d5acdf33134ee1b7831bbf2569cddb3eb',
 };
 
 interface Pal {
