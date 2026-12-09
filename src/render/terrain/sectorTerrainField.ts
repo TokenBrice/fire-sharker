@@ -29,7 +29,6 @@ import {
   worldYToScreenY,
   type BiomeTerrainField,
   type BridgeKind,
-  type PaintTerraceRowsParams,
   type SectorTilemapDef,
   type SurfaceKind,
   type TerrainBridgeAnchor,
@@ -293,8 +292,6 @@ export class Sector1TerrainField implements BiomeTerrainField {
       maxX2x: Math.min(RENDER_W, RIVER_ENVELOPE_MAX_X_2X + 12),
     };
   }
-
-  paintTerraceRows(_params: PaintTerraceRowsParams): void {}
 
   /** Monotonically incremented whenever the transition ledger changes or resets. */
   getLedgerRevision(): number {

@@ -18,7 +18,6 @@ import {
   screenYToWorldY,
   type BiomeTerrainField,
   type BridgeKind,
-  type PaintTerraceRowsParams,
   type SurfaceKind,
   type TerrainBridgeAnchor,
   type TerrainStamp,
@@ -379,9 +378,6 @@ export class AuthoredTileTerrainField implements BiomeTerrainField {
     }
     return out.length;
   }
-
-  /** Overridden by `StageTileField` to blit committed stage tilesets. */
-  paintTerraceRows(_params: PaintTerraceRowsParams): void {}
 
   private getForestCanopyRow(tileRow: number): readonly TerrainStamp[] {
     const slotIdx = ((tileRow % FOREST_CANOPY_CACHE_SIZE) + FOREST_CANOPY_CACHE_SIZE) % FOREST_CANOPY_CACHE_SIZE;

@@ -119,7 +119,7 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
     return 0;
   }
 
-  override paintTerraceRows(params: PaintTerraceRowsParams): void {
+  paintTerraceRows(params: PaintTerraceRowsParams): void {
     const { out, width, bufferHeight, minWorldRow2x, maxWorldRow2x, toroidal = false } = params;
     if (width !== RENDER_W) return;
     if (!this.u32Out || this.u32Out.buffer !== out.buffer || this.u32Out.byteOffset !== out.byteOffset) {

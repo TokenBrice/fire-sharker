@@ -30,7 +30,6 @@ import {
   smoothstep,
   type BiomeTerrainField,
   type BridgeKind,
-  type PaintTerraceRowsParams,
   type SurfaceKind,
   type TerrainBridgeAnchor,
   type TerrainStamp,
@@ -348,7 +347,6 @@ export class Sector4DuneField implements BiomeTerrainField {
     return out.length;
   }
 
-  paintTerraceRows(_params: PaintTerraceRowsParams): void {}
   private recordTransition(segmentIndex: number, transitionWorldY: number, isJump: boolean): void {
     this.transitions.push({ segmentIndex, transitionWorldY });
     if (segmentIndex >= S4_OASIS_START_SEG && this.oasisStartWorldY === null) {

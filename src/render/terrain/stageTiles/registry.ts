@@ -426,7 +426,21 @@ let decoded: StageTileData | null = null;
 let latestTileRequestSeq = 0;
 const tileLatestReqSeq = new Map<string, number>();
 const loading = new Map<string, Promise<StageTileData | null>>();
-const failed = new Set<string>();
+
+/** Bounded retry attempts for transient tile-kit load failures (total attempts = 1 + STAGE_TILE_MAX_RETRIES). */
+export const STAGE_TILE_MAX_RETRIES = 2;
+const DEFAULT_STAGE_TILE_RETRY_BASE_MS = 100;
+let tileRetryBaseDelayMs = DEFAULT_STAGE_TILE_RETRY_BASE_MS;
+
+/** Test-only helper to override tile-kit retry backoff delay in ms (pass `null` to restore). */
+export function setStageTileRetryDelayMsForTest(delayMs: number | null): void {
+  tileRetryBaseDelayMs = delayMs ?? DEFAULT_STAGE_TILE_RETRY_BASE_MS;
+}
+
+async function tileDelayMs(ms: number): Promise<void> {
+  if (ms <= 0) return;
+  await new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
 
 /** Register (or replace) a stage kit. Built-in kits are registered at module load; tests may add their own. */
 export function registerStageTileKit(kitDef: StageTileKitDef): void {
@@ -434,7 +448,6 @@ export function registerStageTileKit(kitDef: StageTileKitDef): void {
   if (decoded?.sectorId === kitDef.sectorId) decoded = null;
   loading.delete(kitDef.sectorId);
   tileLatestReqSeq.delete(kitDef.sectorId);
-  failed.delete(kitDef.sectorId);
 }
 
 export function unregisterStageTileKit(sectorId: string): void {
@@ -442,7 +455,6 @@ export function unregisterStageTileKit(sectorId: string): void {
   if (decoded?.sectorId === sectorId) decoded = null;
   loading.delete(sectorId);
   tileLatestReqSeq.delete(sectorId);
-  failed.delete(sectorId);
 }
 
 for (const k of BUILTIN_KITS) registerStageTileKit(k);
@@ -582,35 +594,47 @@ export function decodedStageTileSector(): string | null {
   return decoded?.sectorId ?? null;
 }
 
-/** Load and decode `sectorId`'s kit (dropping the previously decoded stage). Resolves null without a kit or on error. */
+/** Load and decode `sectorId`'s kit (dropping the previously decoded stage). Retries transient errors; never caches failure. */
 export function loadStageTiles(sectorId: string): Promise<StageTileData | null> {
   const reqSeq = ++latestTileRequestSeq;
   tileLatestReqSeq.set(sectorId, reqSeq);
   const hit = peekStageTileData(sectorId);
   if (hit) return Promise.resolve(hit);
   const kit = KITS.get(sectorId);
-  if (!kit || failed.has(sectorId)) return Promise.resolve(null);
+  if (!kit) return Promise.resolve(null);
   let p = loading.get(sectorId);
   if (!p) {
-    const req = kit.def.load().then(
-      (src) => {
-        if (loading.get(sectorId) === req) loading.delete(sectorId);
+    const req = (async (): Promise<StageTileData | null> => {
+      let lastErr: unknown;
+      const maxAttempts = STAGE_TILE_MAX_RETRIES + 1;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
         if (KITS.get(sectorId) !== kit) return null; // re-registered while loading
-        const data = decodeStageTiles(kit, src);
-        // Only commit to the module-global decoded slot for the latest requested stage so an older, slower
-        // load finishing last cannot overwrite a newer stage's decoded tile data.
-        if (tileLatestReqSeq.get(sectorId) === latestTileRequestSeq) {
-          decoded = data;
+        if (attempt > 0) {
+          await tileDelayMs(tileRetryBaseDelayMs * (1 << (attempt - 1)));
+          if (KITS.get(sectorId) !== kit) return null;
         }
-        return data;
-      },
-      (err: unknown) => {
-        if (loading.get(sectorId) === req) loading.delete(sectorId);
-        failed.add(sectorId);
-        console.warn(`stage tile kit ${sectorId} failed to load; using the legacy terrain`, err);
-        return null;
-      },
-    );
+        try {
+          const src = await kit.def.load();
+          if (KITS.get(sectorId) !== kit) return null;
+          const data = decodeStageTiles(kit, src);
+          // Only commit to the module-global decoded slot for the latest requested stage so an older, slower
+          // load finishing last cannot overwrite a newer stage's decoded tile data.
+          if (tileLatestReqSeq.get(sectorId) === latestTileRequestSeq) {
+            decoded = data;
+          }
+          return data;
+        } catch (err: unknown) {
+          lastErr = err;
+        }
+      }
+      console.warn(
+        `stage tile kit ${sectorId} failed to load after ${maxAttempts} attempts; using neutral ground fallback`,
+        lastErr,
+      );
+      return null;
+    })().finally(() => {
+      if (loading.get(sectorId) === req) loading.delete(sectorId);
+    });
     loading.set(sectorId, req);
     p = req;
   }
@@ -626,10 +650,10 @@ export function stageTilesApply(sectorId: string, tilemap: SectorTilemapDef): bo
 }
 
 /**
- * Promise to await before building `sectorId`'s terrain field, or null when nothing needs loading (no kit,
- * already decoded, or a previous load failed).
+ * Promise to await before building `sectorId`'s terrain field, or null when nothing needs loading (no kit
+ * or already decoded). Failed loads are never cached, so a subsequent retry or re-entry attempts again.
  */
 export function stageTileKitPending(sectorId: string): Promise<StageTileData | null> | null {
-  if (!KITS.has(sectorId) || peekStageTileData(sectorId) || failed.has(sectorId)) return null;
+  if (!KITS.has(sectorId) || peekStageTileData(sectorId)) return null;
   return loadStageTiles(sectorId);
 }

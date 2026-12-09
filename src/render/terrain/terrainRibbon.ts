@@ -42,30 +42,26 @@ const BRIDGE_POOL_SIZE = 8;
 const DEFAULT_BRIDGE_KINDS: readonly BridgeKind[] = ['road', 'rail'];
 const EMPTY_BRIDGE_KINDS: readonly BridgeKind[] = [];
 
-export interface PaintTerraceStripParams {
-  readonly out: Uint8ClampedArray;
-  readonly width: number;
-  readonly bufferHeight: number;
-  readonly minWorldRow2x: number;
-  readonly maxWorldRow2x: number;
-  readonly field: BiomeTerrainField;
-  readonly theme: BiomeThemeDef;
-  readonly toroidal?: boolean;
-  readonly premultiply?: boolean;
-}
-
-/** Pure headless `L0c_Terrace` rasterizer delegating to `params.field.paintTerraceRows(...)`. */
-export function paintTerraceStripRgba(params: PaintTerraceStripParams): void {
-  params.field.paintTerraceRows({
-    out: params.out,
-    width: params.width,
-    bufferHeight: params.bufferHeight,
-    minWorldRow2x: params.minWorldRow2x,
-    maxWorldRow2x: params.maxWorldRow2x,
-    theme: params.theme,
-    toroidal: params.toroidal ?? false,
-    premultiply: params.premultiply ?? false,
-  });
+/**
+ * Neutral mid-tone ground fill used when a stage tile kit cannot load so the playfield never
+ * renders pure black and remains readable if the player continues.
+ */
+export function paintNeutralGroundRows(params: PaintTerraceRowsParams): void {
+  const { out, width, bufferHeight, minWorldRow2x, maxWorldRow2x, theme, toroidal = false } = params;
+  const hex = theme.palette.baseMid;
+  const r = (hex >>> 16) & 0xff;
+  const g = (hex >>> 8) & 0xff;
+  const b = hex & 0xff;
+  const abgr = (0xff000000 | (b << 16) | (g << 8) | r) >>> 0;
+  const u32 = new Uint32Array(out.buffer, out.byteOffset, out.length >> 2);
+  for (let worldRow2x = minWorldRow2x; worldRow2x <= maxWorldRow2x; worldRow2x++) {
+    const bufRow = toroidal
+      ? (((-worldRow2x) % bufferHeight) + bufferHeight) % bufferHeight
+      : maxWorldRow2x - worldRow2x;
+    if (bufRow < 0 || bufRow >= bufferHeight) continue;
+    const start = bufRow * width;
+    u32.fill(abgr, start, start + width);
+  }
 }
 
 /**
@@ -543,7 +539,11 @@ export class TerrainRibbon {
       const paintTo = desiredMax + TERRACE_LOOKAHEAD_ROWS_2X;
       this.terracePaintScratch.minWorldRow2x = fromRow;
       this.terracePaintScratch.maxWorldRow2x = paintTo;
-      this.field.paintTerraceRows(this.terracePaintScratch as PaintTerraceRowsParams);
+      if (this.field.paintTerraceRows) {
+        this.field.paintTerraceRows(this.terracePaintScratch as PaintTerraceRowsParams);
+      } else {
+        paintNeutralGroundRows(this.terracePaintScratch as PaintTerraceRowsParams);
+      }
       this.paintedMaxRow2x = paintTo;
       this.paintedMinRow2x = Math.max(this.paintedMinRow2x, paintTo - TERRACE_BUF_H + 1);
       dirtyFromRow = fromRow;
@@ -552,7 +552,11 @@ export class TerrainRibbon {
       const paintTo = desiredMax + TERRACE_LOOKAHEAD_ROWS_2X;
       this.terracePaintScratch.minWorldRow2x = desiredMin;
       this.terracePaintScratch.maxWorldRow2x = paintTo;
-      this.field.paintTerraceRows(this.terracePaintScratch as PaintTerraceRowsParams);
+      if (this.field.paintTerraceRows) {
+        this.field.paintTerraceRows(this.terracePaintScratch as PaintTerraceRowsParams);
+      } else {
+        paintNeutralGroundRows(this.terracePaintScratch as PaintTerraceRowsParams);
+      }
       this.paintedMinRow2x = desiredMin;
       this.paintedMaxRow2x = paintTo;
       dirtyFull = true;
