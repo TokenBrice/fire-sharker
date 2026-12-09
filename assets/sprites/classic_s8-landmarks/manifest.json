@@ -2,7 +2,7 @@
   "version": 1,
   "generator": "tools/artgen/stages/classic_s8_landmarks.mjs (p4 PixelLab)",
   "image": "landmarks.png",
-  "imageSha256": "b1a9a206800c10446b8c9fae847db9120e81bba1021ad6a178e3c147663172e1",
+  "imageSha256": "7c9ec29d6515521bf27e67897b1717e6c8c568a9ab0b53c6f9523171039fb46f",
   "note": "Decorative Classic Stage 8 (Reef Armada) PixelLab maritime set-pieces: half-submerged shipwrecks, fishing-net buoy fields, floating pontoon docks, crane sea-forts, reef channel beacons. Top-left anchored, hard cast shadow #0b0d1a @ 150.",
   "sprites": [
     {

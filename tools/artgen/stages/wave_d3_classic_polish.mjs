@@ -78,7 +78,7 @@ export function measureLandmark(img) {
           edge++;
           const { v } = rgbToHsv(r, g, b);
           if (v <= 0.22) dark22++;
-          if (v < 0.3) dark30++;
+          if (v <= 0.3) dark30++;
         }
       } else {
         if (a !== LANDMARK_SHADOW_ALPHA || r !== K_RGB[0] || g !== K_RGB[1] || b !== K_RGB[2]) {
@@ -340,7 +340,7 @@ const S8_OUTLINE_TARGETS = {
   v8p_lm_s8_sea_fort_crane: { fallbackHex: '#727a82', allowThinDiag: false },
   v8p_lm_s8_sea_fort_oct: { fallbackHex: '#727a82', allowThinDiag: false },
   v8p_lm_s8_net_pens: { fallbackHex: '#874832', allowThinDiag: true, normalThresh: -0.15 },
-  v8p_lm_s8_fishing_nets: { fallbackHex: '#874832', allowThinDiag: true, normalThresh: -0.15 },
+  v8p_lm_s8_fishing_nets: { fallbackHex: '#874832', allowThinDiag: false },
 };
 
 /**
@@ -664,6 +664,7 @@ function assertGate(id, m, { maxColors = 16, requireDe = true, requireSeShadow =
     }
   }
   if (requireDe) {
+    if (m.de22 < 0.45 || m.de22 > 0.75) errs.push(`de22=${m.de22} outside [0.45, 0.75]`);
     if (m.de30 < 0.45 || m.de30 > 0.75) errs.push(`de30=${m.de30} outside [0.45, 0.75]`);
   }
   if (errs.length) {

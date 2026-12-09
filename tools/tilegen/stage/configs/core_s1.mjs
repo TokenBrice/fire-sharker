@@ -1145,8 +1145,8 @@ function applyRockReliefAndShadows(r, W, H, E, F, K, isGrass) {
  *     (`x 46..128, by 112..272`), giving the boss arena a bold dark anchor (`V <= 0.10`) with reversed concavity bevels.
  *   - Realistic asymmetric artillery impact crater with recessed concave rim, radial concrete fractures &
  *     kicked-up highland rubble apron (`(165, 174)`), plus a dark power conduit linking pit to east rail.
- *   - Northern recessed industrial drainage grate & sump channel (`x 118..182, by 312..344`) draining east,
- *     paired with a breached west-north highland earthworks / turf encroachment berm (`x 36..80, by 294..358`).
+ *   - Northern recessed industrial drainage grate & sump channel (`x 148..190, by 338..366`) draining east,
+ *     paired with a breached west-north highland earthworks / turf encroachment berm (`x 36..84, by 294..360`).
  *   - Southern riveted armor maintenance hatch (`x 62..106, by 68..98`), weathered tread scuff tracks, and
  *     an asymmetric east-south gravel earthwork verge (`x 221..238, by 72..126`).
  *   - ONE asymmetric E-W heavy steel service gantry bridge with crane cab & 8-px hard SE cast shadow!
