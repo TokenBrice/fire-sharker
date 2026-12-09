@@ -404,8 +404,9 @@ export function playerShotSpriteId(
       // Spatially coherent scroll phase along each tendril so overlapping segments merge into ONE unbroken stream!
       const tendrilPhase = shot.tendrilIdx >= 0 ? shot.tendrilIdx * 2 : 0;
       const boil8 = ((shot.ageTicks >> 1) + tendrilPhase) & 7;
-      // v0.9: side streams use the 'med' ribbon (drawn at `FLAMER_FLANK_WIDTH_SCALE`); center scales med→wide→max.
-      if (!isCore) return V8_FLAMER_MED_IDS[boil8]!;
+      // v0.9 f1: side streams use the 'max' ribbon scaled to their own hit diameter (`flamerFlankWidthScale`);
+      // center scales med→wide→max.
+      if (!isCore) return V8_FLAMER_MAX_IDS[boil8]!;
       if (dragonFocus || tier >= 6) return V8_FLAMER_MAX_IDS[boil8]!;
       if (tier >= 3) return V8_FLAMER_WIDE_IDS[boil8]!;
       return V8_FLAMER_MED_IDS[boil8]!;
@@ -546,15 +547,24 @@ export function placeScoreCallout(
   return { x: bestX, y: bestY };
 }
 
-/** Fire Shark flank stream (v0.9 `w50s` / c1): opacity and width share of the 'med' ribbon across its sim reach. */
+/** Fire Shark flank stream (v0.9 `w50s` / c1): opacity across its sim reach. */
 export const FLAMER_FLANK_ALPHA = 0.88;
-export const FLAMER_FLANK_WIDTH_SCALE = 0.65;
+/** Baked width (px) of the 'max' flamer ribbon that flank streams draw (`V8_FLAMER_MAX_IDS`). */
+export const FLAMER_FLANK_SPRITE_WIDTH_PX = 13;
+
+/**
+ * v0.9 f1: horizontal scale that draws a flank ribbon exactly as wide as it hits: the shot's own hit diameter
+ * (`2 × radiusFx`, 16 px at Lv 1-3, 18 px at Lv 4-6) over the 13 px 'max' ribbon. Read per shot, like `rangeFx`.
+ */
+export function flamerFlankWidthScale(radiusFx: number): number {
+  return (2 * radiusFx) / FX_SCALE / FLAMER_FLANK_SPRITE_WIDTH_PX;
+}
 
 /**
  * p1/w11 + v0.9: render-only Flamer width scale & opacity. Core: full width, tail fade over the far third. Flanks
  * (v0.9 `w50s`, c1 reach): full flame over their whole sim reach (210 / 220 / 230 px at Lv 1-2 / 3-4 / 5-6, read
- * per shot from `rangeFx`), so the drawn flame is exactly where flank damage lands; no lateral fade; tail fade only
- * over the last 20% of reach.
+ * per shot from `rangeFx`) and at their hit diameter (f1, read per shot from `radiusFx`), so the drawn flame is
+ * exactly where flank damage lands; no lateral fade; tail fade only over the last 20% of reach.
  */
 function p1FlamerSegmentStyle(
   slot: Readonly<PlayerShotSlot>,
@@ -563,7 +573,7 @@ function p1FlamerSegmentStyle(
   outStyle: { scaleX: number; alpha: number },
 ): void {
   const isSide = slot.shotClass !== 1;
-  let sx = isSide ? FLAMER_FLANK_WIDTH_SCALE : 1;
+  let sx = isSide ? flamerFlankWidthScale(slot.radiusFx) : 1;
   let alpha = isSide ? FLAMER_FLANK_ALPHA : 1;
   const ageT = slot.maxAgeTicks > 0 ? slot.ageTicks / slot.maxAgeTicks : 0;
   const distT =
