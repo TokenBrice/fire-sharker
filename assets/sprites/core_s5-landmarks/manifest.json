@@ -1,0 +1,123 @@
+{
+ "version": 1,
+ "generator": "tools/spritegen/buildCoreS5Landmarks.ts (Track L) + tools/artgen/stages/core_s5.mjs (PixelLab + clean.mjs)",
+ "image": "landmarks.png",
+ "imageSha256": "ab4d541a1e2b57ef6edf413536d7b881b761243c8269467b591c44ed3fccef1d",
+ "note": "Decorative Core Sector 5 (Frostbound Perimeter) set-pieces: Track L hard-surface structures (beacon_mast, weather_station, radar_hut) + PixelLab cleaned organic set-pieces (buried_ruin, ice_wreck, supply_sledge). Unified hard cast shadow baked (#0b0d1a, alpha 150).",
+ "sprites": [
+  {
+   "id": "v8p_lm_cs5_beacon_mast",
+   "x": 2,
+   "y": 2,
+   "w": 30,
+   "h": 35,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "beacon_mast"
+   ],
+   "colors": 16
+  },
+  {
+   "id": "v8p_lm_cs5_weather_station",
+   "x": 34,
+   "y": 2,
+   "w": 35,
+   "h": 33,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "weather_station"
+   ],
+   "colors": 16
+  },
+  {
+   "id": "v8p_lm_cs5_buried_ruin",
+   "x": 71,
+   "y": 2,
+   "w": 39,
+   "h": 39,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "buried_ruin"
+   ],
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_cs5_ice_wreck",
+   "x": 112,
+   "y": 2,
+   "w": 37,
+   "h": 48,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "ice_wreck"
+   ],
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_cs5_supply_sledge",
+   "x": 151,
+   "y": 2,
+   "w": 39,
+   "h": 36,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "supply_sledge"
+   ],
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_cs5_radar_hut",
+   "x": 192,
+   "y": 2,
+   "w": 33,
+   "h": 30,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s5",
+    "radar_hut"
+   ],
+   "colors": 16
+  }
+ ]
+}

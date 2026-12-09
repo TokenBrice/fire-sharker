@@ -1,0 +1,54 @@
+{
+  "stage": "core_s5",
+  "note": "v0.8 Core Sector 5 'Frostbound Perimeter' palette (task t5). 3 terrain sub-palettes x <= 15 colours + shared black (42 total <= 48). Colder, bluer frozen-sea and arctic-fortress palette distinct from Classic 9's warm-rock/orange-pipe shelf: sea = deep arctic-slate woven sea (SH, D0-D3 weave, D4 crest, D5 glint, H0-H2 cold shelf, F0-F1 brash-ice/rim); ice = cool-ivory snow SN0-SN6 (calm body V 0.82-0.85, cobalt lee shadows, V 0.89 cornice rim) + wind-scoured glacier-blue ice & sapphire crevasses BI0-BI6 (H 207-225, strictly cooler than aqua spread H 177-185); fort = dark arctic slate rock RK0-RK4 + armored bunker concrete BN0-BN4 + warm amber beacon/heat-vent accents AM0-AM4. Zero bullet-band magenta or hazard yellow.",
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sea": [
+    "#030816",
+    "#071328",
+    "#0c1e3e",
+    "#122d56",
+    "#1a3f72",
+    "#4474a8",
+    "#94bee0",
+    "#183f62",
+    "#265a80",
+    "#447fa6",
+    "#a4cce2",
+    "#d2e4f0"
+  ],
+  "ice": [
+    "#2a4a7e",
+    "#4a6ea0",
+    "#7494bc",
+    "#9ab0c8",
+    "#b4c2d2",
+    "#c0ccd8",
+    "#d0dae4",
+    "#07112e",
+    "#0f2459",
+    "#1a3e82",
+    "#2a5ea4",
+    "#4480c2",
+    "#6ea4d8",
+    "#9ac2e4"
+  ],
+  "fort": [
+    "#101522",
+    "#1f283a",
+    "#344056",
+    "#526078",
+    "#788aa2",
+    "#171e2b",
+    "#2a3446",
+    "#465368",
+    "#6d7c92",
+    "#9aa8ba",
+    "#4a1c0a",
+    "#8a3a14",
+    "#c8681c",
+    "#e08826",
+    "#e6b25e"
+  ]
+}
