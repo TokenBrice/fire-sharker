@@ -29,7 +29,7 @@ import {
   writePx,
 } from './backdropRaster';
 import { StageTileOverlay } from './stageTiles/stageTileOverlay'; // t0: generic stage tile kits
-import { StageTileField } from './stageTiles/stageTileField';
+import { isStageTileTerrain } from './stageTiles/stageTileField'; // b1: Classic + Core stage tile terrain
 import {
   BRIDGE_SPAN_H,
   BRIDGE_SPAN_W,
@@ -759,14 +759,14 @@ export class TerrainRibbon {
     this.syncPilotOverlay();
   }
 
-  /** Create/drop the v0.8 stage tile overlay to match the current field (only `StageTileField` has one). */
+  /** Create/drop the v0.8 stage tile overlay to match the current field (Classic `StageTileField` or Core `CoreStageTileField`). */
   private syncPilotOverlay(): void {
-    const field = this.field instanceof StageTileField ? this.field : null;
+    const field = isStageTileTerrain(this.field) ? this.field : null; // b1
     if (this.pilotOverlay && this.pilotOverlay.field === field) return;
     this.pilotOverlay?.destroy();
     this.pilotOverlay = field ? new StageTileOverlay(field) : null;
     if (this.pilotOverlay) this.terraceContainer.addChild(this.pilotOverlay.container);
-  }
+  } // end b1
 
   get currentField(): BiomeTerrainField {
     return this.field;
@@ -978,6 +978,7 @@ export class TerrainRibbon {
     // ── 1b. Zero-VRAM S2 software-WebGL ocean shimmer glint pool (hidden when WaterFilter is active!) ──
     const atlas = opts.atlas ?? null;
     const showS2Glints =
+      !this.pilotOverlay && // b1: stage-tile sea overlay draws its own 1x glints
       this.theme.waterMode === 'ocean' &&
       !opts.useWaterFilter &&
       atlas !== null &&

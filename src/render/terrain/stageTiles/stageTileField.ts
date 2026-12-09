@@ -13,9 +13,25 @@ import { RENDER_W } from '@content/display';
 import type { SectorTilemapDef } from '@content/types';
 import type { BiomeSectorId, BiomeThemeDef } from '../../biomes';
 import { AuthoredTileTerrainField } from '../authoredTileField';
-import type { PaintTerraceRowsParams, TerrainStamp } from '../types';
+import type { BiomeTerrainField, PaintTerraceRowsParams, TerrainStamp } from '../types';
 import { FIRST_TILE_ROW, MAP_COLS, ORIGIN_Y, SPECIAL_BASE, TILE, resolveSea } from './geometry';
-import type { StageTileData, StageTileKit } from './registry';
+import type { StageLandmark, StageTileData, StageTileKit } from './registry';
+
+/** Shared runtime interface for Classic (`StageTileField`) and Core (`CoreStageTileField`) tile-blitted terrain (b1). */
+export interface StageTileTerrain extends BiomeTerrainField {
+  readonly isStageTileTerrain: true;
+  readonly data: StageTileData;
+  readonly kit: StageTileKit;
+  readonly originLogicalPx: number;
+  /** Composed 272-byte logical row of palette/sea codes at stage-local worldY `wy`. */
+  rowCodesAt(wy: number): Uint8Array;
+  /** Visible decorative landmarks in stage-local world coordinates overlapping `[minWy, maxWy]`. */
+  queryVisibleLandmarks(minWy: number, maxWy: number, out: StageLandmark[]): number;
+}
+
+export function isStageTileTerrain(field: BiomeTerrainField | null | undefined): field is StageTileTerrain {
+  return Boolean(field && (field as Partial<StageTileTerrain>).isStageTileTerrain === true);
+}
 
 const ROW_W = MAP_COLS * TILE; // 272 composed px per row (1 px cropped each side)
 const ROW_CACHE = 8;
@@ -47,7 +63,8 @@ export function composeStageRow(data: StageTileData, row: number, out: Uint8Arra
   }
 }
 
-export class StageTileField extends AuthoredTileTerrainField {
+export class StageTileField extends AuthoredTileTerrainField implements StageTileTerrain {
+  readonly isStageTileTerrain = true as const;
   readonly data: StageTileData;
   readonly kit: StageTileKit;
   private readonly rowKeys = new Int32Array(ROW_CACHE).fill(-1);
@@ -75,6 +92,25 @@ export class StageTileField extends AuthoredTileTerrainField {
       this.rowKeys[slot] = row;
     }
     return buf;
+  }
+
+  /** Composed 272-byte row slice at stage-local worldY `wy` (view into the row cache). */
+  rowCodesAt(wy: number): Uint8Array {
+    const { row, ly } = stageRowAt(wy, this.data.rows);
+    const buf = this.composedRow(row);
+    return buf.subarray(ly * ROW_W, (ly + 1) * ROW_W);
+  }
+
+  /** Visible decorative landmarks overlapping `[minWy, maxWy]`. */
+  queryVisibleLandmarks(minWy: number, maxWy: number, out: StageLandmark[]): number {
+    out.length = 0;
+    const lms = this.data.landmarks;
+    for (let i = 0; i < lms.length; i++) {
+      const l = lms[i]!;
+      if (l.y < minWy || l.y - l.h > maxWy) continue;
+      out.push(l);
+    }
+    return out.length;
   }
 
   /** Painted forest is part of the tiles: no procedural canopy sprites on top (charring queries still work). */

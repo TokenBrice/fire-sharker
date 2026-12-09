@@ -60,7 +60,8 @@ export {
 };
 import { AuthoredTileTerrainField } from './authoredTileField';
 import { StageTileField } from './stageTiles/stageTileField';
-import { peekStageTileData, stageTilesApply } from './stageTiles/registry';
+import { CoreStageTileField } from './stageTiles/coreStageTileField'; // b1
+import { coreStageTilesApply, peekStageTileData, stageTilesApply } from './stageTiles/registry'; // b1
 import { Sector2OceanField } from './sector2Ocean';
 import { Sector3FoundryField } from './sector3Foundry';
 import { Sector4DuneField } from './sector4Dune';
@@ -1260,8 +1261,12 @@ export function getTerrainFieldForSector(
     return new AuthoredTileTerrainField(sectorId, tilemap, biomeForSector(sectorId));
   }
   const factory = TERRAIN_FIELD_FACTORIES.get(sectorId);
-  if (factory) return factory(sectorId);
-  return new Sector1TerrainField(sectorId);
+  const inner = factory ? factory(sectorId) : new Sector1TerrainField(sectorId);
+  // b1: Core stage tile kit (`?v8art=1` only): wrap the analytic field when its Core chunk-map kit is decoded.
+  const coreData = coreStageTilesApply(sectorId) ? peekStageTileData(sectorId) : null;
+  if (coreData?.core) return new CoreStageTileField(inner, coreData);
+  // end b1
+  return inner;
 }
 
 /**

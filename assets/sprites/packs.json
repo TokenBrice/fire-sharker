@@ -35,6 +35,7 @@
     "core-s6-boss",
     "v7-planes-jets",
     "v7-planes-props",
-    "classic_s8-landmarks"
+    "classic_s8-landmarks",
+    "core_s2-landmarks"
   ]
 }

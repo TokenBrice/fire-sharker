@@ -22,6 +22,7 @@ export interface StageTilesetJson {
   readonly colors: readonly string[];
   /** base64, tileCount × 256 codes */
   readonly tiles: string;
+  readonly waterCodes?: readonly [number, number]; // b1: Core water/solid classification
   readonly sea: { readonly size: number; readonly variants: number; readonly patterns: string; readonly lut: readonly number[]; readonly glint: readonly number[] };
 }
 
@@ -38,15 +39,60 @@ export interface StageLandmark {
 
 /** Committed `assets/maps/<stage>.json` (fields the runtime reads). */
 export interface StageMapJson {
+  readonly mode?: 'classic'; // b1: discriminates Classic vs CoreStageMapJson
   readonly rows: number;
   /** base64 little-endian Uint16 tile ids, row-major, map row 0 = south */
   readonly cells: string;
   readonly landmarks: readonly StageLandmark[];
 }
 
+// b1: Core sector chunk-map schema (version 4, mode: 'core')
+export interface CoreChunkJson {
+  readonly rows: number;
+  readonly loop?: boolean;
+  readonly worldOriginY?: number;
+  /** base64 little-endian Uint16 tile ids, row-major, chunk row 0 = south */
+  readonly cells: string;
+  readonly landmarks: readonly StageLandmark[];
+}
+
+export interface CoreSegmentStitchDef {
+  readonly filler: string;
+  readonly fillerMode?: 'world' | 'segment';
+  readonly body?: string;
+  readonly bodyMode?: 'replace' | 'overlay';
+  readonly seam?: string;
+  readonly suppressBridges?: boolean;
+}
+
+export interface CoreStageMapJson {
+  readonly version: 4;
+  readonly mode: 'core';
+  readonly sectorId: string;
+  readonly cols: number;
+  readonly chunks: Readonly<Record<string, CoreChunkJson>>;
+  readonly segments: readonly CoreSegmentStitchDef[];
+}
+
+export interface DecodedCoreChunk {
+  readonly id: string;
+  readonly rows: number;
+  readonly loop: boolean;
+  readonly worldOriginY: number;
+  readonly cells: Uint16Array;
+  readonly landmarks: readonly StageLandmark[];
+}
+
+export interface CoreStageMapData {
+  readonly chunks: ReadonlyMap<string, DecodedCoreChunk>;
+  readonly segments: readonly CoreSegmentStitchDef[];
+  readonly waterCodes: readonly [number, number];
+}
+// end b1
+
 export interface StageTileSources {
   readonly tileset: StageTilesetJson;
-  readonly map: StageMapJson;
+  readonly map: StageMapJson | CoreStageMapJson; // b1
 }
 
 export interface LandmarkPackManifest {
@@ -74,6 +120,8 @@ export interface StageTileKitOptions {
 
 export interface StageTileKitDef {
   readonly sectorId: string;
+  /** b1: true for Core analytic-field chunk-map kits (registered separately from Classic `registeredStageTileKits`). */
+  readonly core?: boolean;
   /** Lazy loader for the committed tileset + map JSON (`stageJsonLoader(new URL(...).href, ...)`: fetched on demand). */
   readonly load: () => Promise<StageTileSources>;
   /** Decorative set-pieces: map anchors `v8_landmark_<type>` resolve to sprite `<spritePrefix><type>`. */
@@ -203,6 +251,22 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 44, glintChance: 34 },
   },
   // end a2
+  // b1 (append): Core Sector 2 "Azure Armada" — chunk-map tileset rasterised from Sector2OceanField
+  {
+    sectorId: 'sec_2_azure_armada',
+    core: true,
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/core_s2/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/core_s2.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_cs2_',
+      imageUrl: new URL('../../../../assets/sprites/core_s2-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/core_s2-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 42, glintChance: 40 },
+  },
+  // end b1
 ];
 
 /** A registered kit with its options resolved. */
@@ -239,8 +303,19 @@ export function stageTileKit(sectorId: string): StageTileKit | null {
 }
 
 export function registeredStageTileKits(): readonly string[] {
-  return [...KITS.keys()];
+  return [...KITS.values()].filter((k) => !k.def.core).map((k) => k.def.sectorId); // b1: keep Classic list unchanged
 }
+
+// b1: Core stage tile kit registry helpers
+export function registeredCoreStageTileKits(): readonly string[] {
+  return [...KITS.values()].filter((k) => Boolean(k.def.core)).map((k) => k.def.sectorId);
+}
+
+/** True when a Core sector draws from its chunk-map tile kit: flag on and Core kit registered. */
+export function coreStageTilesApply(sectorId: string): boolean {
+  return Boolean(KITS.get(sectorId)?.def.core) && isV8ArtEnabled();
+}
+// end b1
 
 /** Decoded tileset + map of one stage (~0.4 MB for Classic Stage 2). */
 export interface StageTileData {
@@ -255,6 +330,8 @@ export interface StageTileData {
   readonly cells: Uint16Array;
   readonly sea: SeaFx;
   readonly landmarks: readonly StageLandmark[];
+  /** b1: decoded Core chunk-map payload (undefined for Classic fixed-length stages). */
+  readonly core?: CoreStageMapData;
 }
 
 function b64(s: string): Uint8Array {
@@ -274,8 +351,44 @@ export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): Stag
     palette32[i + 1] = (0xff000000 | ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff)) >>> 0;
   }
   const sj = tileset.sea;
-  const cs = b64(map.cells);
   const o = kit.options;
+  const sea: SeaFx = {
+    size: sj.size, variants: sj.variants, patterns: b64(sj.patterns), lut: Int16Array.from(sj.lut), glint: sj.glint,
+    glintCell: o.glintCell, glintChance: o.glintChance,
+  };
+  // b1: decode Core v4 chunk-map payload when present
+  if ('mode' in map && map.mode === 'core') {
+    const chunks = new Map<string, DecodedCoreChunk>();
+    for (const [id, ch] of Object.entries(map.chunks)) {
+      const cs = b64(ch.cells);
+      chunks.set(id, {
+        id,
+        rows: ch.rows,
+        loop: Boolean(ch.loop),
+        worldOriginY: ch.worldOriginY ?? 0,
+        cells: new Uint16Array(cs.buffer, 0, cs.length >> 1),
+        landmarks: ch.landmarks,
+      });
+    }
+    return {
+      sectorId: kit.def.sectorId,
+      kit,
+      tiles: b64(tileset.tiles),
+      tileCount: tileset.tileCount,
+      palette32,
+      rows: 0,
+      cells: new Uint16Array(0),
+      sea,
+      landmarks: [],
+      core: {
+        chunks,
+        segments: map.segments,
+        waterCodes: tileset.waterCodes ?? [2, 13],
+      },
+    };
+  }
+  // end b1
+  const cs = b64(map.cells);
   return {
     sectorId: kit.def.sectorId,
     kit,
@@ -284,10 +397,7 @@ export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): Stag
     palette32,
     rows: map.rows,
     cells: new Uint16Array(cs.buffer, 0, cs.length >> 1),
-    sea: {
-      size: sj.size, variants: sj.variants, patterns: b64(sj.patterns), lut: Int16Array.from(sj.lut), glint: sj.glint,
-      glintCell: o.glintCell, glintChance: o.glintChance,
-    },
+    sea,
     landmarks: map.landmarks,
   };
 }
@@ -298,7 +408,9 @@ export function decodeStageTiles(kit: StageTileKit, src: StageTileSources): Stag
  */
 export const STAGE_TILE_RAM_CAP = 2 * 1024 * 1024;
 export function stageTileRamBytes(data: StageTileData): number {
-  return data.tileCount * TILE * TILE * 4 + data.sea.patterns.length + data.cells.byteLength;
+  let chunkBytes = 0; // b1: include decoded Core chunk cell buffers in the 2 MB active-stage cap
+  if (data.core) for (const ch of data.core.chunks.values()) chunkBytes += ch.cells.byteLength;
+  return data.tileCount * TILE * TILE * 4 + data.sea.patterns.length + data.cells.byteLength + chunkBytes;
 }
 
 
