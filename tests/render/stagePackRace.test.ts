@@ -12,6 +12,7 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PixiRenderer } from '@render/renderer';
 import {
+  loadV8CorePacks,
   loadV8StagePacks,
   peekV8StagePackBundle,
   resetV8PackCacheForTest,
@@ -314,6 +315,38 @@ describe('P1-1: overlapping stage-pack & stage-tile-kit load race', () => {
     } finally {
       r1.dispose();
       getContextSpy.mockRestore();
+    }
+  });
+
+  it('P2-4: transient failures in sharedPackCache and coreBundlePromise are not memoized and recover on retry', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      let failTransient = true;
+      setV8PackLoaderForTest(async (dir) => {
+        if (failTransient && (dir === 's2-ground' || dir === 'v7-planes-jets' || dir === 'v7-planes-props' || dir === 's2-small')) {
+          return null;
+        }
+        return makeSyntheticPack(dir);
+      });
+
+      // 1. Core bundle fails completely -> returns null and does NOT memoize null.
+      expect(await loadV8CorePacks()).toBeNull();
+
+      // 2. Stage load encounters transient failure in shared pack `s2-ground` -> partial bundle returned, NOT pinned.
+      const partial = await loadV8StagePacks('classic_s2');
+      expect(partial?.dirs).not.toContain('s2-ground');
+      expect(peekV8StagePackBundle('classic_s2')).toBeNull();
+
+      // 3. Transient network error clears -> both core and shared stage packs retry and succeed cleanly.
+      failTransient = false;
+      const coreOk = await loadV8CorePacks();
+      expect(coreOk?.dirs).toEqual(['s2-small', 'v7-planes-jets', 'v7-planes-props']);
+
+      const stageOk = await loadV8StagePacks('classic_s2');
+      expect(stageOk?.dirs).toEqual(stagePackDirsForSector('classic_s2'));
+      expect(peekV8StagePackBundle('classic_s2')).toBe(stageOk);
+    } finally {
+      warn.mockRestore();
     }
   });
 });
