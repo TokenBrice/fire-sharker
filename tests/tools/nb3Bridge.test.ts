@@ -1,4 +1,7 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { applyNb3BossPack } from '../../tools/artgen/bosses/apply_nb3_boss.mjs';
 import { buildPaletteEntries, hexToRgb } from '../../tools/artgen/clean.mjs';
 import {
   auditAsset,
@@ -164,5 +167,18 @@ describe('tools/artgen/nb3.mjs deterministic pixel-art bridge', () => {
     const lowFarShadowAlpha = shadowed.data[(17 * shadowed.width + 11) * 4 + 3];
     expect(tallShadowAlpha).toBe(150);
     expect(lowFarShadowAlpha).toBe(0);
+  });
+
+  it('all 16 NB3 boss packs pass deterministic apply_nb3_boss --check byte-for-byte', () => {
+    const spritesDir = resolve(__dirname, '../../assets/sprites');
+    const nb3Packs = readdirSync(spritesDir)
+      .filter((d) => existsSync(resolve(spritesDir, d, 'nb3_sources')))
+      .sort();
+    expect(nb3Packs.length).toBe(16);
+    for (const pack of nb3Packs) {
+      const res = applyNb3BossPack(pack, { checkOnly: true });
+      expect(res.applied.length, `${pack} overlays`).toBeGreaterThanOrEqual(4);
+      expect(res.machineColors, `${pack} machine colors`).toBeLessThanOrEqual(32);
+    }
   });
 });

@@ -33,8 +33,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c1-boss');
 
 /** Pinned SHA-256 hashes of the committed c1-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '40b930f04654ddda8b1f04ac6e72a7a38c1b90f686af7e5b6526c3a29b900efe',
-  image: 'ac0207c1c9e0ac80cff00f0c5046d2790221e916094fbfa75895cc5dd5403c33',
+  manifest: '1932f60f05985664f9d1e08a7e7d6dadf90b0c531ace77212a504c5ceb2bf68e',
+  image: '43c1e5aaf0466cf55e174b50e8aa6fef6f3f5130275f7e9e2444c2ebe7009787',
 } as const;
 
 interface Entry {

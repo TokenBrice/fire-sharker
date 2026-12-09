@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (c1-boss, b1 desert siege tank)",
  "image": "sheet.png",
- "imageSha256": "ac0207c1c9e0ac80cff00f0c5046d2790221e916094fbfa75895cc5dd5403c33",
+ "imageSha256": "43c1e5aaf0466cf55e174b50e8aa6fef6f3f5130275f7e9e2444c2ebe7009787",
  "dirSets": [
   {
    "base": "v8b_c1_turret",

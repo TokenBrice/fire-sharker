@@ -103,16 +103,24 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
       const hullCandidates = manifest.sprites.filter(
         (s) => s.tags?.includes('hull') && s.w === entry.w && s.h === entry.h,
       );
+      if (hullCandidates.length === 0) {
+        throw new Error(`${packName}/${id}: no matching hull sprite with dimensions ${entry.w}x${entry.h}`);
+      }
       let hullEntry = hullCandidates[0];
       if (hullCandidates.length > 1) {
         // Match multi-hull suffixes (e.g. dmg_l_1 -> hull_l, dmg_r_2 -> hull_r, edmg_a_1 -> escort_a, edmg_g_3 -> escort_g)
         const suffixMatch = /_(?:e?dmg)_([a-z0-9]+)_\d+$/.exec(entry.id);
-        if (suffixMatch) {
-          const suf = `_${suffixMatch[1]}`;
-          hullEntry = hullCandidates.find((s) => s.id.endsWith(suf)) ?? hullEntry;
+        if (!suffixMatch) {
+          throw new Error(`${packName}/${id}: ambiguous parent hull among [${hullCandidates.map((h) => h.id).join(', ')}]`);
         }
+        const suf = `_${suffixMatch[1]}`;
+        const matched = hullCandidates.filter((s) => s.id.endsWith(suf));
+        if (matched.length !== 1) {
+          throw new Error(`${packName}/${id}: suffix '${suf}' matched ${matched.length} hull(s)`);
+        }
+        hullEntry = matched[0];
       }
-      if (hullEntry) {
+      {
         let outside = 0;
         for (let y = 0; y < entry.h; y++) {
           for (let x = 0; x < entry.w; x++) {
