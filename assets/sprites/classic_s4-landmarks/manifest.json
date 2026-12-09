@@ -1,0 +1,168 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/stages/classic_s4_landmarks.mjs (PixelLab v2 Pro + clean.mjs + unified landmarkShadow.mjs)",
+ "image": "landmarks.png",
+ "note": "Decorative Classic Stage 4 set-pieces (task g4), top-left anchored, unified 45-degree lower-right hard cast shadow (#0b0d1a @ 150). Map anchors v8_landmark_<type> resolve to v8p_lm_s4_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_s4_signal_box",
+   "x": 2,
+   "y": 2,
+   "w": 41,
+   "h": 46,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s4",
+    "signal_box"
+   ],
+   "rawSource": "g4_lm_signal_box/raw_3.png",
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_s4_water_tower",
+   "x": 45,
+   "y": 2,
+   "w": 47,
+   "h": 40,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s4",
+    "water_tower"
+   ],
+   "rawSource": "g4_lm_water_tower/raw_14.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s4_mine_headframe",
+   "x": 94,
+   "y": 2,
+   "w": 57,
+   "h": 53,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s4",
+    "mine_headframe"
+   ],
+   "rawSource": "g4_lm_mine_headframe/raw_13.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s4_engine_shed",
+   "x": 153,
+   "y": 2,
+   "w": 60,
+   "h": 54,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s4",
+    "engine_shed"
+   ],
+   "rawSource": "g4_lm_engine_shed/raw_13.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s4_ore_hoppers",
+   "x": 2,
+   "y": 58,
+   "w": 52,
+   "h": 37,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s4",
+    "ore_hoppers"
+   ],
+   "rawSource": "g4_lm_ore_hoppers/raw_8.png",
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_s4_miners_huts",
+   "x": 56,
+   "y": 58,
+   "w": 58,
+   "h": 50,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s4",
+    "miners_huts"
+   ],
+   "rawSource": "g4_lm_miners_huts/raw_11.png",
+   "colors": 8
+  },
+  {
+   "id": "v8p_lm_s4_wrecked_wagon",
+   "x": 116,
+   "y": 58,
+   "w": 44,
+   "h": 37,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s4",
+    "wrecked_wagon"
+   ],
+   "rawSource": "g4_lm_wrecked_wagon/raw_20.png",
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_s4_rope_bridge_ruin",
+   "x": 162,
+   "y": 58,
+   "w": 49,
+   "h": 40,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s4",
+    "rope_bridge_ruin"
+   ],
+   "rawSource": "g4_lm_rope_bridge_ruin/raw_14.png",
+   "colors": 10
+  }
+ ]
+}

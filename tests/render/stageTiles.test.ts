@@ -140,6 +140,23 @@ const STAGES: readonly StageExpect[] = [
     seaLandmarks: ['sea_fort', 'oil_platform', 'lighthouse_stack', 'sea_stacks', 'shipwreck', 'buoy_cluster', 'beacon_tower', 'caisson_wreck'],
   },
   // end a2
+  // g4 (append): Classic Stage 4 "Chasm & Rail Yards" (abyssal gorge, steel rail trusses, riveted bastions)
+  {
+    sectorId: 'classic_s4',
+    palette: 'assets/palettes/classic_s4.json',
+    subPalettes: ['sea', 'chasm', 'canyon', 'steel'],
+    landmarkPack: 'assets/sprites/classic_s4-landmarks',
+    hashes: [
+      '6d286dae6af29912e5dcebec984073bb0959960c6a63bccda7c7cbbc2d4c2620',
+      'dbf0fe2a38cc8405b8d0e54019881cdc821d4c3821e6e0c96b6758c269a8b531',
+      '10cfd227eefad310e8f7ad6d81ab70ac5f0744390df9776f823f94d174a16268',
+      '909173f5c4bda494e5ab6a0252833adfa19568a33d7f67f0a76bb7f9812d2d53',
+      '1efbe392d2fc5afa4e17c1d6dfe8fb6181c0d0574120454e0d7bfc48a12a3665',
+    ],
+    landmarks: { min: 10, max: 14, types: 8 },
+    blitRow2x: 4200, // crosses the dual-chasm viaducts, bastions, steel trusses, and canyon plateau
+  },
+  // end g4
 ];
 
 const ROOT = new URL('../../', import.meta.url);

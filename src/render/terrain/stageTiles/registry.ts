@@ -267,6 +267,21 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 42, glintChance: 40 },
   },
   // end b1
+  // g4 (append): Classic Stage 4 "Chasm & Rail Yards" — rust-ochre canyon plateau, blue-black chasm, steel rail trusses
+  {
+    sectorId: 'classic_s4',
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/classic_s4/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/classic_s4.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_s4_',
+      imageUrl: new URL('../../../../assets/sprites/classic_s4-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/classic_s4-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 12, glints: false },
+  },
+  // end g4
 ];
 
 /** A registered kit with its options resolved. */
