@@ -328,7 +328,8 @@ export const BOSS_S1_CHAIN_BLAST_POINTS: readonly (readonly [number, number])[] 
  * and tight-cropped half-hull battle scars (`82×136` 2× → placed at `±20.5, +1` with right mirrored)
  * for 100% pixel-identical S1 appearance while fitting Sector 1 Pack cleanly inside `1024×512`.
  */
-export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = {
+// k1: legacy S1 data, wrapped below with the flag-gated v0.8 rig (renamed from BOSS_S1_VISUAL_SPEC)
+const BOSS_S1_LEGACY_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_s1_colossus',
   sectorId: 'sec_1_emerald_foothills',
   layer: 'ground',
@@ -458,6 +459,11 @@ export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = {
     coreColor: FX.fireYellow,
   },
 };
+
+// k1 (v0.8 wave 4): Core S1 land battleship rig behind `?v8art=1`; flag off returns the legacy data above unchanged.
+import { withCoreS1V8 } from './bossVisualsCore/s1Colossus';
+export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = withCoreS1V8(BOSS_S1_LEGACY_VISUAL_SPEC);
+// end k1
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Sector 2 — Azure Armada Dreadnought Battleship (`boss_s2_dreadnought`, 260×160 2×)
