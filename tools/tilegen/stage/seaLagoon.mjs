@@ -32,7 +32,8 @@ export const LAGOON_DEFAULTS = {
   ripple: { cells: 4, line: 0.9, keep: 0.75, warp: 1.6, wobble: [[0, 0], [1, 0], [1, 1], [0, 1]], dashCell: 12, dashRow: 6, dashRate: 0.42 },
   reef: { cell: 8, rMin: 1.6, rMax: 4.4, lobeRate: 0.65 },
   bar: { step: 7, sway: 1.5, waveLen: 24, rimLit: 'L3' }, // f3: rimLit = role of a sandbar's lit (up-left) rim
-  coast: { shelfMin: 18, shelfSpan: 14, shelfAreaRef: 700, foamR: 3.4, anchorCell: 9, wetNear: 1.5, wetBand: 3.5, dropShadow: 3, reefInShelf: 0.6, barInShelf: 0.69, shallowWarp: 9, poolMax: 1600 },
+  coast: { shelfMin: 18, shelfSpan: 14, shelfAreaRef: 700, foamR: 3.4, anchorCell: 9, wetNear: 1.5, wetBand: 3.5, dropShadow: 3, reefInShelf: 0.6, barInShelf: 0.69, shallowWarp: 9, poolMax: 1600,
+    edgePoolMax: 0 }, // f3: water pockets touching the field edge with fewer px than this are tide pools too (not surf)
   open: {
     fadeFrom: 26, fadeSpan: 18, darkT: 0.64, darkMin: 2400, darkClear: 22, reefT: 0.47, barT: 0.66,
     // authored shoals: one under each sea set-piece (radius = landmarkR x its half-diagonal), then free shoals in any
@@ -285,7 +286,7 @@ export function paintLagoonSea(sea, codes, quay, W, H, opts = {}) {
         for (const n of [q - W, q + W, x > 0 ? q - 1 : -1, x < W - 1 ? q + 1 : -1]) if (n >= 0 && n < N && water[n] && !seen[n]) { seen[n] = 1; stack.push(n); }
       }
       if (stack.length) { while (stack.length) { const q = stack.pop(); const x = q % W; for (const n of [q - W, q + W, x > 0 ? q - 1 : -1, x < W - 1 ? q + 1 : -1]) if (n >= 0 && n < N && water[n] && !seen[n]) { seen[n] = 1; stack.push(n); } } continue; }
-      if (!edge) for (const q of comp) pool[q] = 1;
+      if (!edge || comp.length < C.edgePoolMax) for (const q of comp) pool[q] = 1; // f3: edgePoolMax
     }
   }
   const dBeach = distanceField(beach, W, H);

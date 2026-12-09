@@ -143,7 +143,8 @@ export function define({ P }) {
       // dirt ramp (plates D2-dirt light, lit chips sand S0), dark crack cores kept
       for (let p = 0; p < r.length; p++) if (r[p] === D[9]) r[p] = D[7]; else if (r[p] === D[10]) r[p] = D[2];
       const walls = wallRelief(r, W, Hr, { paved: new Set([H[4], H[5]]), sand: SAND_CODES, lit: H[6], face: H[3], shadow: D[1] });
-      return { plan: plan.stats, skids, calm, mesa, bevel, cracks, walls };
+      const pads = padRelief(r, W, Hr, { isPadVertex: (x, R) => mats.get(Math.round(x / 16), Math.round((R - 16) / 16)) === CONCRETE, hard: new Set(H), base: H[5], sandBody: D[3], paved: new Set([H[4], H[5]]), ground: new Set([...SAND_CODES, D[5], D[6], D[7]]), lit: H[6], face: H[3], shadow: D[1], R0: 16 * (TAKEOFF_J + 1) });
+      return { plan: plan.stats, skids, calm, mesa, bevel, cracks, walls, pads };
     },
     landmarks: {
       pack: 'assets/sprites/classic_s1-landmarks',
@@ -509,6 +510,47 @@ function softCracks(r, W, Hr, { crack, plate, fringe }) {
     if (src[p] !== crack) continue;
     const pan = [src[p - 1], src[p + 1], src[p - W], src[p + W]].some((c) => c === plate);
     if (pan && (src[p - 1] === crack || src[p + W] === crack)) { r[p] = fringe; n++; }
+  }
+  return n;
+}
+
+/**
+ * f3: concrete pads past the takeoff (bunker plinths, the slivers between mesas) read as flat grey placeholders: each
+ * becomes a low raised plinth: 1 px lit rim on its north and west edges, a 2 px darker face on its south edge and a
+ * 3 px hard cast shadow on the ground to the south and east (light from the top-left). Gun-port wall bands are skipped
+ * (wallRelief draws them).
+ */
+function padRelief(r, W, Hr, { isPadVertex, hard, base, sandBody, paved, ground, lit, face, shadow, R0 }) {
+  const inBand = (R) => BANDS.some(([a, b]) => R >= 16 * a - 8 && R <= 16 * b + 40);
+  // square the pad off first: the kit's sand/concrete Wang edge wanders +-2 px round the tile mid-line with kerb bumps;
+  // a pixel is pad exactly when its nearest lattice vertex is concrete (pads are vertex rectangles)
+  for (let R = Math.max(R0, 4); R < Hr - 4; R++) {
+    if (inBand(R)) continue;
+    for (let x = 1; x < W - 1; x++) {
+      const p = R * W + x;
+      if (isPadVertex(x, R)) { if (!paved.has(r[p])) r[p] = base; }
+      else if (hard.has(r[p])) r[p] = sandBody;
+    }
+  }
+  const src = r.slice();
+  const isPad = (x, R) => x >= 0 && x < W && R >= 0 && R < Hr && paved.has(src[R * W + x]);
+  const isGround = (x, R) => x >= 0 && x < W && R >= 0 && R < Hr && ground.has(src[R * W + x]);
+  let n = 0;
+  for (let R = Math.max(R0, 4); R < Hr - 4; R++) {
+    if (inBand(R)) continue;
+    for (let x = 1; x < W - 4; x++) {
+      const p = R * W + x;
+      if (isPad(x, R)) {
+        if (isGround(x, R + 1) || isGround(x - 1, R)) { r[p] = lit; n++; }
+        else if (isGround(x, R - 1) || isGround(x, R - 2)) { r[p] = face; n++; }
+        continue;
+      }
+      if (!isGround(x, R)) continue;
+      // cast shadow: a pad pixel within 3 px up-left along the light (north = R + k, west = x - k)
+      let sh = false;
+      for (let k = 1; k <= 3 && !sh; k++) if (isPad(x - k, R + k) || (isPad(x, R + k) && isPad(x - 1, R + k)) || (isPad(x - k, R) && isPad(x - k, R + 1))) sh = true;
+      if (sh) { r[p] = shadow; n++; }
+    }
   }
   return n;
 }

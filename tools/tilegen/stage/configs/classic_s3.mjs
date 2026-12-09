@@ -47,8 +47,9 @@ export function define({ P }) {
       roles: lagoonRolesFromRamp(S), // SH, D0-D5 cobalt-teal weave, L0-L4 lagoon, R0-R3 reef, B0-B1 sandbar, F0-F1 foam
       weave: 'A',
       // f3: open-sea shoals get a soft jade lip instead of the island shelves' pale strand rim; sandbars (now a
-      // submerged jade-sand, palette) get their own lighter tone as a rim, so neither reads as an islet
-      layers: lagoonLayers({ open: { lipLit: 'R2', lipFar: 44 }, bar: { rimLit: 'B1' } }),
+      // submerged jade-sand, palette) get their own lighter tone as a rim, so neither reads as an islet; small water
+      // pockets cut by the field edge are tide pools (they were drawn as pure-white surf blobs)
+      layers: lagoonLayers({ open: { lipLit: 'R2', lipFar: 44 }, bar: { rimLit: 'B1' }, coast: { edgePoolMax: 1200 } }),
       beach: { isSand, fill: G[3], wet: [G[0], G[1]] },
       glint: ['D4', 'D5', 'F1'],
     },
@@ -103,7 +104,7 @@ export function define({ P }) {
      */
     landPass(r, W, Hr, { mats }) {
       const sandTile = (ti, tj) => [mats.get(ti, tj - 1), mats.get(ti + 1, tj - 1), mats.get(ti, tj), mats.get(ti + 1, tj)].every((m) => m === SAND);
-      const ripples = reripple(r, W, Hr, { isBase: sandTile, body: G[4], lit: G[4], dark: G[3], codes: new Set([G[2], G[3], G[4]]), salt: 191, levels: [0, 0, 1, 2], drift: 0.5 });
+      const ripples = reripple(r, W, Hr, { isBase: sandTile, body: G[4], lit: G[4], dark: G[3], codes: new Set([G[2], G[3], G[4]]), salt: 191, levels: [0, 1, 1, 2], drift: 0.5 });
       return { ripples };
     },
     landmarks: {
