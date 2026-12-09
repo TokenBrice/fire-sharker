@@ -259,4 +259,7 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_boss_drone: {
     pulse: { base: 'v8s_boss_drone_', count: 4, shift: 1 },
   }, // end r1
+  // a1: align c-rail supply convoy truck contact shadow with sibling Track L ground vehicles
+  enemy_supply_convoy_truck: { shadow: [4, 5] },
+  // end a1
 };

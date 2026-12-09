@@ -61,11 +61,12 @@ export function drawV8FloatBanner(view: ActiveBannerView, g: Graphics, pool: Flo
     head.alpha = a;
   }
 
-  // brass rule under the headline (lit top row, dark lower edge, outline below)
+  // brass rule under the headline (lit top row, dark lower edge, outline below); skipped when caution tape replaces it
   const ruleW = Math.max(headW, 40 * S);
   const ruleX = Math.round(midX + slide - ruleW / 2);
   const ruleY = Math.round(headY + headH / 2 + 1 * S);
-  if (view.kind !== 'boss_warning') {
+  const isCautionTape = view.hasChevrons && view.kind !== 'boss_warning';
+  if (view.kind !== 'boss_warning' && !isCautionTape) {
     g.rect(ruleX, ruleY, ruleW, S).fill({ color: BRASS_HI, alpha: a });
     g.rect(ruleX, ruleY + S, ruleW, S).fill({ color: BRASS, alpha: a });
     g.rect(ruleX + S, ruleY + 2 * S, ruleW, S).fill({ color: BRASS_LO, alpha: a });
@@ -81,7 +82,8 @@ export function drawV8FloatBanner(view: ActiveBannerView, g: Graphics, pool: Flo
   if (view.subtitle) {
     const sub = pool.next(tex(view.subtitle, view.subtitleColor, 1));
     sub.anchor.set(0.5, 0.5);
-    sub.position.set(midX + slide, Math.round(ruleY + 10 * S));
+    // Keep clean breathing room below the caution chevron tape so the subtitle never overlaps it.
+    sub.position.set(midX + slide, Math.round(ruleY + (isCautionTape ? 12 : 10) * S));
     sub.alpha = a;
   }
 
@@ -91,10 +93,10 @@ export function drawV8FloatBanner(view: ActiveBannerView, g: Graphics, pool: Flo
     const off = Math.round(view.chevronOffsetPx * S);
     tape(g, x0, x0 + w, Math.round(view.yTop * S), 5 * S, view.chevronPrimaryColor, view.chevronSecondaryColor, off, a);
     tape(g, x0, x0 + w, Math.round(view.yBottom * S - 5 * S), 5 * S, view.chevronPrimaryColor, view.chevronSecondaryColor, -off, a);
-  } else if (view.hasChevrons) {
-    // caution: short tape under the headline instead of the brass rule colours
+  } else if (isCautionTape) {
+    // caution: short tape directly under the headline (replaces the brass rule, above the subtitle)
     const w = Math.max(headW, 80 * S);
     const x0 = Math.round(midX + slide - w / 2);
-    tape(g, x0, x0 + w, ruleY + 5 * S, 3 * S, view.chevronPrimaryColor, view.chevronSecondaryColor, Math.round(view.chevronOffsetPx * S), a);
+    tape(g, x0, x0 + w, ruleY + 1 * S, 3 * S, view.chevronPrimaryColor, view.chevronSecondaryColor, Math.round(view.chevronOffsetPx * S), a);
   }
 }

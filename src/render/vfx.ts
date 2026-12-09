@@ -3351,7 +3351,10 @@ export class VfxSystem implements LivingWorldVfxSink {
               if (this.flamerBurnLastTick.size >= 64) this.flamerBurnLastTick.clear();
               this.flamerBurnLastTick.set(uid, e.tick);
             }
-            this.spawnFrames(FLAMER_BURN_FRAMES, x, y, 2, tierScale);
+            // a1: use v0.8 1x boiling flame cap instead of legacy 2x fx_flamer_burn_0..2 under ?v8art=1
+            if (v8Art) this.spawnFrames(V8_FLAMER_CROWN_LO_IDS, x, y, 2, Math.min(1, tierScale));
+            else this.spawnFrames(FLAMER_BURN_FRAMES, x, y, 2, tierScale);
+            // end a1
           }
         } else if (isBeam) {
           if (v8Art) this.spawnFrames(V8_BEAM_HIT_FRAMES, x, y, 2, 1); // x1: 4-frame molten contact weld

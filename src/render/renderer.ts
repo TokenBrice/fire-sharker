@@ -108,6 +108,10 @@ import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane attach poi
 import { V7_JET_EXHAUST, v7JetExhaustFrame } from './sprites/v7PlanesJets'; // p1 (v7-planes-jets)
 import { v8SeekerTrailSpriteId } from './v8BeamSeeker'; // x1
 import { drawV8FloatBanner } from './v8FloatBanner'; // h1: v0.8 floating stencil banners (end h1)
+// a1: warm-ivory hit-flash under ?v8art=1 & dev-only legacy sprite lookup audit
+import { resolveHitFlashStyle } from './v8HitFlash';
+import { isV8AuditQueryEnabled, type LegacyLookupRecord } from './v8LegacyAudit';
+// end a1
 import { StageTileField } from './terrain/stageTiles/stageTileField'; // t0: generic stage tile kits
 import { stageTileKitPending } from './terrain/stageTiles/registry'; // t0
 import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
@@ -2005,6 +2009,10 @@ export class PixiRenderer {
       const coreBaked = this.v8Pack ? new Map<string, RawBakedSprite | AtlasBakedInput>([...this.bakedCore, ...this.v8Pack.sprites]) : this.bakedCore;
       const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
       if (this.v8Pack) hybrid.setAliases(this.v8Pack.aliases);
+      // a1: register v8 pack sprite ids for optional legacy-lookup audit (off by default; zero cost)
+      if (this.v8Pack) hybrid.setV8SpriteIds(new Set(this.v8Pack.sprites.keys()));
+      if (isV8ArtEnabled() && isV8AuditQueryEnabled()) hybrid.setLegacyLookupTracking(true);
+      // end a1
       const packSectorId = resolveSectorPackId(sectorId);
       const sectorBaked = bakeSectorPack(packSectorId, { includeNormals: false });
       hybrid.mountSectorPack(sectorId, sectorBaked);
@@ -2892,6 +2900,20 @@ export class PixiRenderer {
     };
   }
 
+  // a1: dev-only legacy sprite lookup audit helpers exposed via the debug bridge (zero cost when off)
+  setLegacyLookupTracking(enabled: boolean): void {
+    this.hybridAtlas?.setLegacyLookupTracking(enabled);
+  }
+
+  getLegacyLookups(): Record<string, LegacyLookupRecord> {
+    return this.hybridAtlas?.getLegacyLookups() ?? {};
+  }
+
+  resetLegacyLookups(): void {
+    this.hybridAtlas?.resetLegacyLookups();
+  }
+  // end a1
+
   // ───────────────────────────── sim hooks ─────────────────────────────
 
   /** Call once after every sim tick: consumes the tick's events and advances VFX by one tick. */
@@ -3243,8 +3265,11 @@ export class PixiRenderer {
     s.position.copyFrom(base.position);
     s.rotation = base.rotation;
     s.scale.copyFrom(base.scale);
-    s.tint = 0xffffff;
-    s.alpha = a;
+    // a1: under ?v8art=1 use a ~55% warm-ivory hit-flash tint (reducedFlash aware) to preserve large-sprite shading
+    const style = resolveHitFlashStyle(a, isV8ArtEnabled(), this.settings.reducedFlash);
+    s.tint = style.tint;
+    s.alpha = style.alpha;
+    // end a1
   }
 
   /**
@@ -3585,6 +3610,15 @@ export class PixiRenderer {
         : ROTATING_ENEMIES.has(enemyIdStr) && (en.vx !== 0 || en.vy !== 0)
           ? quantize16(faceVelocity(en.vx, en.vy))
           : 0;
+    // a1: wire v8s_infantry_squad_0/1 (22x18 composite squad in s2-small) under ?v8art=1
+    if (this.v8Pack !== null && enemyId === 'enemy_infantry_squad' && atlas.has('v8s_infantry_squad_0')) {
+      const squadId = ((((world.tick >> 3) + en.uid) & 1) === 0 ? 'v8s_infantry_squad_0' : 'v8s_infantry_squad_1') as SpriteId;
+      const s = this.place(pool, atlas, squadId, baseX, baseY);
+      if (ground) this.placeShadow(this.contactShadowPool, squadId, s, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.85);
+      this.overlayFlash(flashPool, squadId, s, en.uid);
+      return;
+    }
+    // end a1
     if (enemyId === 'enemy_infantry_squad' && atlas.has('enemy_infantry')) {
       for (let idx = 0; idx < INFANTRY_OFFSETS.length; idx++) {
         const [ox, oy] = INFANTRY_OFFSETS[idx]!;

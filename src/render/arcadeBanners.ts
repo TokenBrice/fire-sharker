@@ -223,6 +223,59 @@ export const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
   boss_c10_mega_fortress: 'CITADEL MEGA FORTRESS',
 };
 
+export const SECTOR_MINI_BOSS_BANNER_SUBTITLE: Readonly<Partial<Record<SectorId, string>>> = {
+  sec_1_emerald_foothills: 'IRON VANGUARD GUNSHIP',
+  sec_2_azure_armada: 'ARMADA COMMAND DESTROYER',
+  sec_3_foundry_rail: 'ARMORED SIEGE LOCOMOTIVE',
+  sec_4_scorched_dune: 'DUNE FORTRESS GUNSHIP',
+  sec_5_frostbound_perimeter: 'PERMAFROST INTERCEPTOR',
+  sec_6_sky_citadel: 'CITADEL ESCORT FRIGATE',
+};
+
+export const MINI_BOSS_BANNER_SUBTITLE: Readonly<Record<string, string>> = {
+  enemy_heavy_gunship: 'IRON VANGUARD GUNSHIP',
+  enemy_destroyer: 'ARMADA COMMAND DESTROYER',
+  enemy_rail_locomotive: 'ARMORED SIEGE LOCOMOTIVE',
+  enemy_rocket_battery: 'DUNE ROCKET COMMAND',
+  enemy_glacier_gunship: 'PERMAFROST INTERCEPTOR',
+  enemy_sky_frigate: 'CITADEL ESCORT FRIGATE',
+  enemy_classic_heavy_tank: 'HEAVY SUPER-TANK',
+  enemy_heavy_cruiser: 'ARMADA HEAVY CRUISER',
+  enemy_heavy_landship: 'SIEGE LANDSHIP',
+  enemy_heavy_crawler: 'ARMORED HEAVY CRAWLER',
+  enemy_super_bomber: 'STRATEGIC SUPER-BOMBER',
+  enemy_torpedo_bomber: 'TORPEDO COMMAND BOMBER',
+  enemy_foundry_gunship: 'FOUNDRY ASSAULT GUNSHIP',
+  enemy_aegis_ace: 'AEGIS COMMAND ACE',
+};
+
+/**
+ * Map a raw elite / mini-boss enemy id (e.g. `enemy_classic_heavy_tank`) to a proper arcade
+ * callsign so banners never display raw code identifiers like `ENEMY CLASSIC HEAVY TANK`.
+ */
+export function miniBossBannerSubtitle(kind: string, sectorId?: SectorId | string): string {
+  const trimmed = kind.trim();
+  const sectorKey = sectorId as SectorId | undefined;
+  if (sectorKey !== undefined && trimmed === 'enemy_heavy_gunship') {
+    const bySector = SECTOR_MINI_BOSS_BANNER_SUBTITLE[sectorKey];
+    if (bySector !== undefined) return bySector;
+  }
+  if (trimmed.length === 0) {
+    if (sectorKey !== undefined && SECTOR_MINI_BOSS_BANNER_SUBTITLE[sectorKey] !== undefined) {
+      return SECTOR_MINI_BOSS_BANNER_SUBTITLE[sectorKey]!;
+    }
+    return 'ARMORED COMMANDER';
+  }
+  const mapped = MINI_BOSS_BANNER_SUBTITLE[trimmed];
+  if (mapped !== undefined) return mapped;
+  // Already a human callsign (not an `enemy_*` id): preserve uppercase.
+  if (!trimmed.startsWith('enemy_')) {
+    return trimmed.toUpperCase();
+  }
+  const humanized = trimmed.replace(/^enemy_/, '').replace(/_/g, ' ').toUpperCase();
+  return humanized.length > 0 ? humanized : 'ARMORED COMMANDER';
+}
+
 function sectorMeta(sectorId: SectorId | string): SectorBannerMeta {
   return (
     SECTOR_BANNER_META[sectorId] ?? {
@@ -347,8 +400,11 @@ export class ArcadeBannerSystem {
     s.sectorId = sectorId;
   }
 
-  triggerMiniBoss(subtitle = 'ARMORED COMMANDER'): void {
+  triggerMiniBoss(subtitle = 'ARMORED COMMANDER', sectorId?: SectorId | string): void {
+    const resolvedSubtitle = miniBossBannerSubtitle(subtitle, sectorId);
     const s = this.l5Slot;
+    // Deduplicate back-to-back triggers for the same active elite banner (no reset/double fire).
+    if (s.active && s.kind === 'miniboss' && s.subtitle === resolvedSubtitle) return;
     s.active = true;
     s.kind = 'miniboss';
     s.layer = 'L5_ExplosionsPickups';
@@ -356,7 +412,7 @@ export class ArcadeBannerSystem {
     s.maxTicks = MINIBOSS_BANNER_TICKS;
     s.kicker = 'ALERT';
     s.headline = 'CAUTION // ELITE UNIT';
-    s.subtitle = subtitle;
+    s.subtitle = resolvedSubtitle;
   }
 
   triggerBossWarning(bossId: BossId | null, durationTicks = BOSS_WARNING_TICKS): void {
@@ -432,7 +488,7 @@ export class ArcadeBannerSystem {
   ingestEvent(e: Readonly<SimEvent>, world?: Readonly<WorldState>): void {
     switch (e.type) {
       case 'miniboss_warning':
-        this.triggerMiniBoss(e.kind ? e.kind.toUpperCase() : 'ARMORED COMMANDER');
+        this.triggerMiniBoss(e.kind, world?.timeline.sectorId);
         break;
       case 'boss_warning': {
         const bossId = world?.boss.bossId ?? null;
@@ -647,8 +703,8 @@ export class ArcadeBannerSystem {
         return {
           kind: 'miniboss',
           layer: 'L5_ExplosionsPickups',
-          yTop: 38,
-          yBottom: 66,
+          yTop: 34,
+          yBottom: 74,
           ageTicks: age,
           maxTicks: max,
           alpha: baseAlpha,
