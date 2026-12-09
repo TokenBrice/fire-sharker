@@ -239,9 +239,10 @@ test.describe('v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Ove
     expect(result.p1Lv).toBe(6);
     expect(result.p2Lv).toBe(6);
     expect(result.coveredPx).toBeGreaterThan(0);
-    // v0.8 §4 opaque-core ceiling (v0.7: 34,020 px / 35%).
+    // v0.8 §4 opaque-core ceiling (48,600 px / 50%) + flag-off sentinel (<= 36%, MERGE_REVIEW P2-6).
     expect(result.coveredPx).toBeLessThanOrEqual(48_600);
     expect(result.coverageRatio).toBeLessThanOrEqual(0.5);
+    expect(result.coverageRatio).toBeLessThanOrEqual(0.36);
 
     await page.screenshot({ path: 'test-results/v01b-2p-peak-boss.png' });
   });

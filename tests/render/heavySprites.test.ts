@@ -61,9 +61,12 @@ import {
 } from '@render/sprites/proceduralBakery';
 
 const MB = 1024 * 1024;
-// v0.8 merge: v0.7's 10 / 22 MB pins rewritten to the v0.8 §4 envelope (64 MB atlas / 128 MB total).
+// v0.8 merge: v0.7's 10 / 22 MB pins rewritten to the v0.8 §4 envelope (64 MB atlas / 128 MB total),
+// paired with tight flag-off sentinels (12 / 24 MB, MERGE_REVIEW P2-6) so flag-off VRAM regressions still fail.
 const SPRITE_ATLAS_VRAM_BUDGET_BYTES = ATLAS_VRAM_BUDGET_BYTES;
 const TOTAL_RENDERER_VRAM_BUDGET_BYTES = TOTAL_VRAM_BUDGET_BYTES;
+const FLAG_OFF_ATLAS_VRAM_SENTINEL_BYTES = 12 * MB;
+const FLAG_OFF_TOTAL_VRAM_SENTINEL_BYTES = 24 * MB;
 
 const EXPECTED: Readonly<Record<(typeof HEAVY_SPRITE_IDS)[number], readonly [number, number, string]>> = {
   enemy_heavy_landship: [64, 80, 'L2_GroundUnits'],
@@ -237,7 +240,9 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
         hybrid.mountSectorPack(sectorId, bakeSectorPack(sectorId, { includeNormals: false }));
         expect(hybrid.sectorVramBytes, `${sectorId} sector VRAM`).toBe(3_407_872);
         expect(hybrid.atlasVramBytes, `${sectorId} atlas VRAM`).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
+        expect(hybrid.atlasVramBytes, `${sectorId} flag-off atlas sentinel <= 12 MB`).toBeLessThanOrEqual(FLAG_OFF_ATLAS_VRAM_SENTINEL_BYTES);
         expect(hybrid.vramBytes + twoRtBytes, `${sectorId} total VRAM`).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
+        expect(hybrid.vramBytes + twoRtBytes, `${sectorId} flag-off total sentinel <= 24 MB`).toBeLessThanOrEqual(FLAG_OFF_TOTAL_VRAM_SENTINEL_BYTES);
         for (const id of HEAVY_SPRITE_IDS) expect(hybrid.has(id), `${id} resolves in ${sectorId}`).toBe(true);
         hybrid.unmountSectorPack();
       }
@@ -302,7 +307,9 @@ describe('v0.6 Wave 2B — Heavy Set-Piece & Destructible Landmark Sprites', () 
         hybrid.mountSectorPack(stageId, bakeSectorPack(packId, { includeNormals: false }));
         expect(hybrid.sectorVramBytes, `${stageId} sector VRAM <= 3.25 MB`).toBeLessThanOrEqual(3_407_872);
         expect(hybrid.atlasVramBytes, `${stageId} atlas VRAM <= 64 MB`).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
+        expect(hybrid.atlasVramBytes, `${stageId} flag-off atlas sentinel <= 12 MB`).toBeLessThanOrEqual(FLAG_OFF_ATLAS_VRAM_SENTINEL_BYTES);
         expect(hybrid.vramBytes + twoRtBytes, `${stageId} total VRAM <= 128 MB`).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
+        expect(hybrid.vramBytes + twoRtBytes, `${stageId} flag-off total sentinel <= 24 MB`).toBeLessThanOrEqual(FLAG_OFF_TOTAL_VRAM_SENTINEL_BYTES);
 
         if (stageId === 'classic_s1') {
           // Authentic 1990 Fire Shark Stage 1 has 2 Heavy Olive Super-Tank mini-bosses & NO end-stage boss.

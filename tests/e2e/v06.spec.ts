@@ -16,6 +16,8 @@ import { WEAPON_PLANES } from '../../src/content/weaponPlanes';
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const MAX_ATLAS_VRAM_BYTES = 64 * 1024 * 1024; // v0.8 §4 (`ATLAS_VRAM_BUDGET_BYTES`)
 const MAX_TOTAL_VRAM_BYTES = 128 * 1024 * 1024; // v0.8 §4 (`TOTAL_VRAM_BUDGET_BYTES`)
+const FLAG_OFF_MAX_ATLAS_VRAM_BYTES = 12 * 1024 * 1024; // MERGE_REVIEW P2-6 flag-off sentinel
+const FLAG_OFF_MAX_TOTAL_VRAM_BYTES = 24 * 1024 * 1024; // MERGE_REVIEW P2-6 flag-off sentinel
 const CORE_S1_NAME = 'EMERALD FOOTHILLS';
 const CLASSIC_S1_NAME = 'AIRBASE ASSAULT';
 const CLASSIC_S5_NAME = 'OLIVE MILITARY COMPLEX';
@@ -317,7 +319,9 @@ async function assertLiveClassicStageClean(page: Page, sectorId: string, minFram
   const diag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
   expect(diag.activeSectorId, `${sectorId} active sector`).toBe(sectorId);
   expect(diag.atlasVramBytes, `${sectorId} atlas VRAM <= 64 MB`).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
+  expect(diag.atlasVramBytes, `${sectorId} flag-off atlas sentinel <= 12 MB`).toBeLessThanOrEqual(FLAG_OFF_MAX_ATLAS_VRAM_BYTES);
   expect(diag.totalVramBytes, `${sectorId} total VRAM <= 128 MB`).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
+  expect(diag.totalVramBytes, `${sectorId} flag-off total sentinel <= 24 MB`).toBeLessThanOrEqual(FLAG_OFF_MAX_TOTAL_VRAM_BYTES);
 }
 
 interface LiveCombatSnapshot {

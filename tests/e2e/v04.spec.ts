@@ -3,9 +3,11 @@ import type { SectorId } from '../../src/content/types';
 import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from '../../src/content/weaponPlanes';
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
-/** v0.8 §4 envelope (`ATLAS_VRAM_BUDGET_BYTES` / `TOTAL_VRAM_BUDGET_BYTES`); v0.7 pinned 10 / 22 MB. */
+/** v0.8 §4 envelope (`ATLAS_VRAM_BUDGET_BYTES` / `TOTAL_VRAM_BUDGET_BYTES`); flag-off sentinels 12 / 24 MB (MERGE_REVIEW P2-6). */
 const MAX_ATLAS_VRAM_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_VRAM_BYTES = 128 * 1024 * 1024;
+const FLAG_OFF_MAX_ATLAS_VRAM_BYTES = 12 * 1024 * 1024;
+const FLAG_OFF_MAX_TOTAL_VRAM_BYTES = 24 * 1024 * 1024;
 const FX_SCALE = 256;
 
 interface StrictCollectors {
@@ -982,7 +984,9 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
       const diag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
       expect(diag.shaderFallback, `${sectorId} shaderFallback`).toBe(false);
       expect(diag.atlasVramBytes, `${sectorId} atlas VRAM <= 64 MB`).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
+      expect(diag.atlasVramBytes, `${sectorId} flag-off atlas sentinel <= 12 MB`).toBeLessThanOrEqual(FLAG_OFF_MAX_ATLAS_VRAM_BYTES);
       expect(diag.totalVramBytes, `${sectorId} total VRAM <= 128 MB`).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
+      expect(diag.totalVramBytes, `${sectorId} flag-off total sentinel <= 24 MB`).toBeLessThanOrEqual(FLAG_OFF_MAX_TOTAL_VRAM_BYTES);
       return diag;
     };
 
@@ -1070,7 +1074,9 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
     const s6Diag = await page.evaluate(() => window.__FIRE_SHARKER__!.getRenderDiagnostics());
     expect(s6Diag.airBossVisibleSprites, 'S6 Airborne Otakebi visible on L3_AirBoss').toBeGreaterThan(0);
     expect(s6Diag.atlasVramBytes).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
+    expect(s6Diag.atlasVramBytes).toBeLessThanOrEqual(FLAG_OFF_MAX_ATLAS_VRAM_BYTES);
     expect(s6Diag.totalVramBytes).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
+    expect(s6Diag.totalVramBytes).toBeLessThanOrEqual(FLAG_OFF_MAX_TOTAL_VRAM_BYTES);
 
     // 4. Defeat Otakebi across Phases 1 -> 2 -> 3 to trigger the real 180-tick Plane Victory Dance!
     await page.evaluate(() => {
