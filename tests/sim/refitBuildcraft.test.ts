@@ -277,15 +277,15 @@ describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld 
     ]);
     // Only S1 (non-final) opens a bay; S2 is the final stage of this run → Victory with no modal.
     expect([world.phase, world.refitOffer.pickIndex, world.refitOffer.active]).toEqual(['Victory', 1, false]);
-    // v0.9 e3 (S1 0.6x HP): the bot now also downs the S1 Zeppelin, so the bay resolves its crate Module slot too.
+    // v0.9 g1 (8-Module cadence): the S1 Zeppelin drops a medal cache, not a crate, so the S1 bay is [Overhaul, Module].
+    expect(CORE_REFIT_SCHEDULE[0]!.zeppelinCrateModule).toBe(false);
     expect(result.draftCommands).toEqual([
-      { atTick: expect.any(Number), pilot: 0, action: 'pick_0' },
       { atTick: expect.any(Number), pilot: 0, action: 'pick_0' },
       { atTick: expect.any(Number), pilot: 0, action: 'pick_0' },
     ]);
     const p = world.players[0];
     expect(p.upgradeMask).toBe(1);
-    expect(p.modules).toHaveLength(2);
+    expect(p.modules).toHaveLength(1);
     // 2 Full Dismantles → the launch reroll (1) grew by +1 each, capped at 3.
     expect([world.economy.fullDismantles, p.moduleRerollsRemaining]).toEqual([2, MAX_MODULE_REROLLS]);
   });
@@ -504,9 +504,9 @@ describe('Tick-0 Doctrine Kits & Boss Practice "My Last Build"', () => {
       const kitId = KIT_FOR[weaponId];
       const kit = DOCTRINE_KITS[kitId];
       expect(kit.weaponId).toBe(weaponId);
-      const sectorIndex = 3; // S4: par 5 / 3 / 5
+      const sectorIndex = 3; // S4: par 5 / 3 / 4 (v0.9 g1: Modules 5 → 4)
       const par = PAR_BUILD_BY_SECTOR[sectorIndex]!;
-      expect(par).toEqual({ parWeaponLevel: 5, parOverhaulCount: 3, parModuleCount: 5 });
+      expect(par).toEqual({ parWeaponLevel: 5, parOverhaulCount: 3, parModuleCount: 4 });
       const world = liveWorld({
         sectorId: 'sec_4_scorched_dune',
         weapons: [weaponId, null],
@@ -561,7 +561,7 @@ describe('Tick-0 Doctrine Kits & Boss Practice "My Last Build"', () => {
     expect([p1.upgradeMask, p1.modules, p1.weaponLevel]).toEqual([0b111, snapshot.modules, 3]);
     expect([p2.upgradeMask, p2.modules, p2.weaponLevel]).toEqual([0b111, ['sys_cap_graze_radar'], 3]);
     expect(p1.combatStats.maxBombs).toBe(WEAPON_PLANES.wpn_flamer.maxBombs + 1); // Ordnance Rack re-derives the stats
-    expect(p2.combatStats.grazeRadiusFx).toBe(WEAPON_PLANES.wpn_beam.grazeRadiusFx + 1_024); // Graze Radar
+    expect(p2.combatStats.grazeRadiusFx).toBe(WEAPON_PLANES.wpn_beam.grazeRadiusFx + 1_536); // Graze Radar (+6 px since v0.9 g1)
     // A snapshot for another plane is skipped (the pilot keeps the kit instead).
     const mixed = liveWorld({
       weapons: ['wpn_beam', null],
@@ -726,19 +726,19 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
     expect(c.hitboxRadiusFx).toBe(plane.hitboxRadiusFx);
     expect(c.moveSpeedFx).toBe(plane.moveSpeedFx); // none of these 8 modules moves the chassis
     expect(c.focusSpeedFx).toBe(c.moveSpeedFx >> 1);
-    expect(c.grazeRadiusFx).toBe(plane.grazeRadiusFx + 1_024); // Graze Radar
+    expect(c.grazeRadiusFx).toBe(plane.grazeRadiusFx + 1_536); // Graze Radar (v0.9 g1: +6 px)
     expect(c.maxShieldCharges).toBe(plane.maxShieldCharges + 1); // Aegis Cell
     expect(c.capacitorRateBonusBps).toBe(plane.capacitorRateBonusBps - 1_500);
     expect(c.maxBombs).toBe(plane.maxBombs + 1); // Ordnance Rack (held bombs are untouched by a plain install beyond the clamp)
-    expect(c.shatterLockoutTicks).toBe(135); // Fast Lockout: 180 - 45
-    expect(c.minRechargeTicks).toBe(1_920); // Quick Mint: 2,400 - 480
-    expect(c.tractorRadiusFx).toBe(12_288); // Medal Tractor
+    expect(c.shatterLockoutTicks).toBe(120); // Fast Lockout: 180 - 60 (v0.9 g1)
+    expect(c.minRechargeTicks).toBe(1_680); // Quick Mint: 2,400 - 720 (v0.9 g1)
+    expect(c.tractorRadiusFx).toBe(16_384); // Medal Tractor (v0.9 g1: 64 px)
     // Fast Lockout also carries SHATTER_CLEARS_ORDNANCE.
     expect(c.systemFlags).toBe(SYS_FLAG.SHATTER_CLEARS_ORDNANCE | SYS_FLAG.AFTERBURNER_DASH | SYS_FLAG.POINT_DEFENSE_DRONE);
     const installedFlags: readonly SystemModuleId[] = ['sys_thruster_afterburner', 'sys_util_point_defense', 'sys_util_medal_tractor', 'sys_cap_graze_radar', 'sys_aegis_cell', 'sys_ord_bay_expansion', 'sys_aegis_fast_lockout', 'sys_aegis_quick_mint'];
     expect(p.moduleMask).toBe(installedFlags.reduce((m, id) => m | (1 << REG.systemModules[id].ordinal), 0));
 
-    // Afterburner: a fresh ACTIVE press starts a 10t dash at 2.6x speed with 0 i-frames and a 180t cooldown.
+    // Afterburner: a fresh ACTIVE press starts a 12t dash at 2.6x speed with 0 i-frames and a 120t cooldown.
     p.iFrames = 0;
     const x0 = p.x;
     stepWorld(world, INPUT_BIT.RIGHT | INPUT_BIT.ACTIVE, 0, REG);
@@ -759,7 +759,7 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
     stepWorld(world, INPUT_BIT.LEFT | INPUT_BIT.ACTIVE, 0, REG);
     expect([p.dashTicksRemaining, p.x - x2]).toEqual([0, -c.moveSpeedFx]); // ordinary left input, no dash inside the cooldown
 
-    // Point-Defense Drone: an ordnance round within 80 px is intercepted by an `isInterceptor` dart.
+    // Point-Defense Drone: an ordnance round within 96 px is intercepted by an `isInterceptor` dart.
     p.droneCooldownTicks = 0;
     p.x = 68_608;
     p.y = 60_000;
@@ -858,7 +858,7 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
     installPilotModules(p, eight, REG);
     expect(p.modules).toHaveLength(MAX_MODULE_BAYS);
     const plane = WEAPON_PLANES.wpn_beam;
-    expect([p.combatStats.maxShieldCharges, p.combatStats.maxBombs, p.combatStats.moveSpeedFx]).toEqual([plane.maxShieldCharges + 1, plane.maxBombs + 1, (plane.moveSpeedFx * 11_500) / 10_000 & ~1]);
+    expect([p.combatStats.maxShieldCharges, p.combatStats.maxBombs, p.combatStats.moveSpeedFx]).toEqual([plane.maxShieldCharges + 1, plane.maxBombs + 1, (plane.moveSpeedFx * 12_300) / 10_000 & ~1]); // Vector + Stabilizers +23% (v0.9 g1)
     p.shieldCharges = 2; // held at the Aegis Cell ceiling
     p.bombs = plane.maxBombs + 1; // held at the Ordnance Rack ceiling
     expect(openCrateBay(world, 0, 0, false)).toBe(true);
@@ -973,9 +973,9 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
       expect(c.grazeRadiusFx, weaponId).toBeGreaterThanOrEqual(WEAPON_PLANES[weaponId].grazeRadiusFx);
       expect(c.hitboxRadiusFx, weaponId).toBe(WEAPON_PLANES[weaponId].hitboxRadiusFx); // modules never move the hitbox
       expect(c.shatterLockoutTicks, weaponId).toBeGreaterThanOrEqual(120);
-      expect(c.minRechargeTicks, weaponId).toBeGreaterThanOrEqual(1_920);
+      expect(c.minRechargeTicks, weaponId).toBeGreaterThanOrEqual(1_680);
       expect(c.tractorRadiusFx, weaponId).toBeLessThanOrEqual(16_384);
-      expect(c.pickupCollectRadiusFx, weaponId).toBe(PLAYER_PICKUP_R_FX + (eligible.includes('sys_util_ace_telemetry') ? 1_024 : 0));
+      expect(c.pickupCollectRadiusFx, weaponId).toBe(PLAYER_PICKUP_R_FX + (eligible.includes('sys_util_ace_telemetry') ? 2_048 : 0));
       expect(p.shieldCharges, weaponId).toBeLessThanOrEqual(c.maxShieldCharges);
       expect(p.bombs, weaponId).toBeLessThanOrEqual(c.maxBombs);
       expect(BPS_ONE).toBe(10_000);

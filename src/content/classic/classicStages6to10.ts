@@ -887,8 +887,12 @@ export const CLASSIC_STAGE_10: SectorDef<'classic_s10'> = {
   bossTrackId: 'bgm_classic_s5',
   techTier: 3,
   bossId: 'boss_c10_mega_fortress',
-  /** v0.9 c1 (was 10_700 on main): effective Refit boss HP `27_295.2`, sized by fight length (owner call): `average` human-bot Fire Shark fights ~66 s (3-phase finale; exempt from the C2–C9 HP ladder and the 70 s analytic band). */
-  bossHpMultBps: 22_300,
+  /**
+   * v0.9 g1 (was 22_300 in c1, 10_700 on main): effective Refit boss HP `32_680.8`, sized by fight length (owner call):
+   * with the quad turret off the core's column, `average` human-bot Fire Shark fights 65.1 s (96 seeds; 54.3 s at 22_300).
+   * 3-phase finale; exempt from the C2–C9 HP ladder and the 70 s analytic band.
+   */
+  bossHpMultBps: 26_700,
   clearNoHitBonusScore: 10,
   clearXpReward: 320,
   displayName: 'CITADEL STRONGHOLD',

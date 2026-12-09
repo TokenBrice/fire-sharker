@@ -527,7 +527,7 @@ function emitArmoredClink(world: WorldState, pilot: 0 | 1, x: number, y: number,
   return true;
 }
 
-/** `BOMB_SHRAPNEL`: 12 radial non-boss shards at 25% bomb damage (never boss parts). */
+/** `BOMB_SHRAPNEL`: 16 radial non-boss shards at 40% bomb damage (never boss parts). */
 function spawnBombShrapnel(world: WorldState, p: PlayerState, blastY: number): void {
   const count = SYSTEM_MODULE_PARAMS.shrapnelShardCount;
   const step = divTrunc(FULL_TURN_ANG, count);
@@ -626,7 +626,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
         cancelEv.value = b.uid;
       }
     } else if (scoreEmp && empScored < empCap) {
-      // EMP Harvester: +150 Score per erased bullet or ordnance round (cap 50); 0 Capacitor.
+      // EMP Harvester: +250 Score per erased bullet or ordnance round (cap 50); 0 Capacitor.
       empScored += 1;
     }
     b.active = false;
@@ -871,14 +871,14 @@ function absorbShatter(world: WorldState, p: PlayerState, registry: ContentRegis
   p.stats.shatters += 1;
   p.chillTicks = 0;
   p.chillCdAccumBps = 0;
-  // From-max shatters arm the recharge floor (`2_400` base / `1_920` with Cryo-Cooled Cells).
+  // From-max shatters arm the recharge floor (`2_400` base / `1_680` with Cryo-Cooled Cells).
   const minRechargeTicks = effectiveMinRechargeTicks(p);
   if (wasMax && p.chargeMintCooldownTicks === 0) p.chargeMintCooldownTicks = minRechargeTicks;
   p.iFrames =
     world.tick - p.lastShatterTick < SHATTER_CHAIN_WINDOW_TICKS ? SHATTER_IFRAMES_CHAIN_TICKS : SHATTER_IFRAMES_BASE_TICKS;
   p.shatterWindowTicks = [p.shatterWindowTicks[1], world.tick];
   p.lastShatterTick = world.tick;
-  // Shatter Capacitor lockout (`180` base / `135` with Reinforced Capacitor, floor `120`).
+  // Shatter Capacitor lockout (`180` base / `120` with Reinforced Capacitor, floor `120`).
   p.capacitorLockoutTicks = effectiveShatterLockoutTicks(p);
 
   // Immediate zero-credit shatter pulse, before graze or any later pass this tick.
@@ -1387,7 +1387,7 @@ function pushPilotOutOfAirBoss(
 }
 
 /**
- * Shielded airborne ram: pushes light airborne craft away and deals 2,500 SubHp (9,000 and a 40 px shove with the
+ * Shielded airborne ram: pushes light airborne craft away and deals 2,500 SubHp (12,000 and a 48 px shove with the
  * Aegis Ramming Prow module) with `lastHitSource = 'ram'` (0 Capacitor on ram kills).
  */
 function applyShieldedAirborneRam(world: WorldState, p: PlayerState, e: EnemySlot): void {

@@ -101,7 +101,7 @@ function findInterceptTarget(world: WorldState, p: PlayerState, rangeFx: number)
   return best;
 }
 
-/** `POINT_DEFENSE_DRONE`: every 36t, fires an ordnance-only interceptor dart at the nearest destructible round within 80 px. */
+/** `POINT_DEFENSE_DRONE`: every 24t, fires an ordnance-only interceptor dart at the nearest destructible round within 96 px. */
 function stepPointDefenseDrone(world: WorldState, p: PlayerState): void {
   if (p.droneCooldownTicks !== 0) return;
   const target = findInterceptTarget(world, p, SYSTEM_MODULE_PARAMS.pointDefenseRangeFx);

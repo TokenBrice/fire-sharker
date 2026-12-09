@@ -405,9 +405,10 @@ export const SECTOR_5: SectorDef = {
         { atTick: 150, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
           path: 'scroll_ground', guaranteedDrop: 'medal_cache' },
-        // Armored Zeppelin -> guaranteed module crate (exempt).
+        // Armored Zeppelin -> medal cache (v0.9 g1: Module crates fly in S2 / S4 / S6 only; exempt from HP scale).
         { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
+          guaranteedDrop: 'medal_cache' },
         { atTick: 290, enemyId: 'enemy_cryo_interceptor', count: 7, spacingTicks: 10,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'sweep_right_low' },
         { atTick: 340, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,

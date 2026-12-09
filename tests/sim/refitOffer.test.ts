@@ -969,11 +969,11 @@ describe('Refit Bay — R3 survival sweep (every eligible module subset of ≤ 8
 
   it('pins §2.3 worked examples through installPilotModules', () => {
     const vector = makePilot(0, 'wpn_flame', { modules: ['sys_thruster_overdrive'] });
-    expect([vector.combatStats.moveSpeedFx, vector.combatStats.focusSpeedFx]).toEqual([668, 334]);
+    expect([vector.combatStats.moveSpeedFx, vector.combatStats.focusSpeedFx]).toEqual([698, 349]); // v0.9 g1: was 668 / 334
     const shrike = makePilot(0, 'wpn_spread', { modules: ['sys_thruster_overdrive', 'sys_thruster_stabilizers'] });
-    expect([shrike.combatStats.moveSpeedFx, shrike.combatStats.focusSpeedFx]).toEqual([846, 423]);
+    expect([shrike.combatStats.moveSpeedFx, shrike.combatStats.focusSpeedFx]).toEqual([864, 432]); // v0.9 g1: +23% hits the 864 cap (was 846 / 423)
     const lock = makePilot(0, 'wpn_beam', { modules: ['sys_aegis_fast_lockout', 'sys_aegis_quick_mint'] });
-    expect([lock.combatStats.shatterLockoutTicks, lock.combatStats.minRechargeTicks]).toEqual([135, 1_920]);
+    expect([lock.combatStats.shatterLockoutTicks, lock.combatStats.minRechargeTicks]).toEqual([120, 1_680]); // v0.9 g1: was 135 / 1_920
     const cell = makePilot(0, 'wpn_beam', { modules: ['sys_aegis_cell'] });
     expect([cell.combatStats.maxShieldCharges, cell.shieldCharges, cell.combatStats.capacitorRateBonusBps]).toEqual([2, 1, 1_000]);
     const radar = makePilot(0, 'wpn_seeker', { modules: ['sys_cap_graze_radar'] });
@@ -1010,10 +1010,10 @@ describe('Refit Bay — tick-0 injection', () => {
         expect(effectiveParModuleCountForThreat(sector, threat, TABLES), `S${sector} T${threat}`).toBe(effectiveParModuleCount(sector, threat));
       }
     }
-    expect(PAR_BUILD_BY_SECTOR.map((p) => p.parModuleCount)).toEqual([0, 2, 4, 5, 7, 8]);
+    expect(PAR_BUILD_BY_SECTOR.map((p) => p.parModuleCount)).toEqual([0, 1, 3, 4, 6, 7]); // v0.9 g1: was 0, 2, 4, 5, 7, 8
     expect(effectiveParModuleCountForThreat(3, 5, TABLES)).toBe(3);
     expect(effectiveParModuleCountForThreat(5, 4, TABLES)).toBe(5);
-    expect(effectiveParModuleCountForThreat(5, 3, TABLES)).toBe(8);
+    expect(effectiveParModuleCountForThreat(5, 3, TABLES)).toBe(7);
     expect(effectiveParModuleCountForThreat(0, 5, TABLES)).toBe(0);
   });
 

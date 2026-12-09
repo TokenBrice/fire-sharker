@@ -413,9 +413,10 @@ export const SECTOR_3: SectorDef = {
         // Forge shed: destructible hangar on the dry east bank (hull centre x = 202.5 px).
         { atTick: 240, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground' },
-        // Armored Zeppelin -> guaranteed module crate (exempt).
+        // Armored Zeppelin -> medal cache (v0.9 g1: Module crates fly in S2 / S4 / S6 only; exempt from HP scale).
         { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
+          guaranteedDrop: 'medal_cache' },
         // Forge Raiders: starboard-entry curling dive in a 12t train (Squadron-Wipe #5).
         { atTick: 285, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,

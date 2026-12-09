@@ -67,10 +67,10 @@ const LIVE_BOSS_MIN_TICKS = 900;
 const LIVE_BOSS_MAX_TICKS = 4_200;
 const LIVE_BOSS_WALL_MAX_TICKS = 4_320;
 /**
- * v0.9 c1: the 3-phase C10 Mega Fortress finale is sized by fight length (owner call: effective HP 27_295.2, `average`
+ * v0.9 c1/g1: the 3-phase C10 Mega Fortress finale is sized by fight length (owner call: effective HP 32_680.8 since g1, `average`
  * human-bot Fire Shark ~66 s). The point-blank par bot needs up to 5_056 t there (Torch; Lancer 5_053 t, and the cell is
  * chaotic in boss HP: 5_675 t for Lancer at a lower 17_600 bps probe), so C10 gets its own `6_600 t` (110 s) live ceiling
- * (wall `6_720 t`), inside its 10_800 t timeout; every other cell keeps the v0.7 `[900, 4_200] t`.
+ * (wall `6_720 t`), inside its 7_200 t timeout (v0.9 g1, was 10_800 t); every other cell keeps the v0.7 `[900, 4_200] t`.
  */
 const C10_FINALE_LIVE_MAX_TICKS = 6_600;
 const C10_FINALE_WALL_MAX_TICKS = 6_720;

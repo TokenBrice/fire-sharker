@@ -18,7 +18,8 @@ import {
 /** Sim sockets (screen px). Tests pin these against the sim definition. */
 export const SOCKETS = {
   core: [0, 36],
-  quad: [0, -36],
+  // v0.9 g1: the sim quad moved to x +30; the keep crown barbette below is still drawn at (0, -36).
+  quad: [30, -36],
   bastions: [[-58, 62], [58, 62], [-58, -54], [58, -54]],
 } as const;
 

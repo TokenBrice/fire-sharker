@@ -31,7 +31,7 @@ export const MAX_MOVE_SPEED_FX = 864;
 export const MAX_GRAZE_RADIUS_FX = 6_144;
 export const MAX_TRACTOR_RADIUS_FX = 16_384;
 export const MIN_SHATTER_LOCKOUT_TICKS = 120;
-export const MIN_CHARGE_RECHARGE_FLOOR_V4 = 1_920;
+export const MIN_CHARGE_RECHARGE_FLOOR_V4 = 1_680;
 export const MAX_SHIELD_CHARGES_V4 = 2;
 export const MAX_BOMBS_V4 = 4;
 

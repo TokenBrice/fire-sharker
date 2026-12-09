@@ -271,10 +271,10 @@ describe('v0.7 Wave 3.2A — five aircraft, five immutable hitboxes', () => {
       const p = world.players[0];
       expect(p.modules).toHaveLength(8);
       expect(pilotHitboxRadiusFx(p), PLANE_LABEL[weaponId]).toBe(PLANES[weaponId].hitboxFx);
-      // Graze Radar widens only the graze ring (+4 px, capped at 24 px), never the hitbox.
+      // Graze Radar widens only the graze ring (+6 px since v0.9 g1, capped at 24 px), never the hitbox.
       const radar = quietWorld(weaponId, ['sys_cap_graze_radar']).players[0];
       expect(pilotHitboxRadiusFx(radar)).toBe(PLANES[weaponId].hitboxFx);
-      expect(radar.combatStats.grazeRadiusFx).toBe(QUIET_REGISTRY.weaponPlanes[weaponId].grazeRadiusFx + 1_024);
+      expect(radar.combatStats.grazeRadiusFx).toBe(Math.min(QUIET_REGISTRY.weaponPlanes[weaponId].grazeRadiusFx + 1_536, 6_144));
     }
   });
 });

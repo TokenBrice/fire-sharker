@@ -176,7 +176,7 @@ function stateHashIgnoringDodgeHold(world: WorldState): number {
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Precision Dodge — INPUT_BIT.FOCUS halves speed with ZERO weapon effect', () => {
-  it('holding FOCUS moves at exactly focusSpeedFx (50% of moveSpeedFx) on every weapon-bound plane (+15% thruster modules stay exact) and fires 0 shots', () => {
+  it('holding FOCUS moves at exactly focusSpeedFx (50% of moveSpeedFx) on every weapon-bound plane (+23% thruster modules stay exact) and fires 0 shots', () => {
     for (const weaponId of ALL_5_WEAPONS) {
       const plane = WEAPON_PLANES[weaponId];
       expect(plane.focusSpeedFx, `${weaponId} focusSpeedFx`).toBe(plane.moveSpeedFx >> 1);
@@ -193,16 +193,16 @@ describe('v0.7 Precision Dodge — INPUT_BIT.FOCUS halves speed with ZERO weapon
       // FOCUS alone never fires: 0 DPS without FIRE.
       expect(w.pools.playerShots.some((s) => s.active), `${weaponId} focus-only shots`).toBe(false);
     }
-    // Vector Thrusters + All-Weather Stabilizers (+15%): even-quantized speed so Focus stays an exact 50%.
+    // Vector Thrusters + All-Weather Stabilizers (+23% since v0.9 g1, capped at 864 Fx): even-quantized speed so Focus stays an exact 50%.
     const wm = makeWorld({ weaponId: 'wpn_spread', modules: ['sys_thruster_overdrive', 'sys_thruster_stabilizers'] });
     const mp = wm.players[0];
-    expect([mp.combatStats.moveSpeedFx, mp.combatStats.focusSpeedFx]).toEqual([846, 423]);
+    expect([mp.combatStats.moveSpeedFx, mp.combatStats.focusSpeedFx]).toEqual([864, 432]);
     const mx0 = mp.x;
     stepWorld(wm, INPUT_BIT.RIGHT, 0, QUIET_REGISTRY);
-    expect(mp.x - mx0, 'boosted normal speed').toBe(846);
+    expect(mp.x - mx0, 'boosted normal speed').toBe(864);
     const mx1 = mp.x;
     stepWorld(wm, INPUT_BIT.RIGHT | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
-    expect(mp.x - mx1, 'boosted Precision Dodge speed').toBe(423);
+    expect(mp.x - mx1, 'boosted Precision Dodge speed').toBe(432);
   });
 
   it('produces bit-identical projectile geometry, damage, cooldowns and targeting across ALL 5 weapons (Lv 1/3/6)', () => {

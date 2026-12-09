@@ -40,10 +40,14 @@ const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
  * v0.9 c1 (`3_844_398_744`: Fire Shark flamer tiers re-cut for boss reach + Classic C3–C10 boss HP + C5/C10 timeouts +
  * Shrike Lv1 chevrons 44 -> 34 Ang; the goldens move only through the Shrike Lv1 change), re-pinned by v0.9 f1
  * (`1_206_417_745`: Hydra Sweep period 100 -> 60 t + card text, Shrike Lv2 centre 680 -> 700 / outer pair 620 -> 630,
- * Classic boss HP comments only; the goldens move only through the Shrike Lv2 change).
- * Prior pins: v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
+ * Classic boss HP comments only; the goldens move only through the Shrike Lv2 change), re-pinned by v0.9 g1
+ * (`4_176_859_040`: 8 System Modules per run — S1/S3/S5 and C2 Zeppelins drop a medal cache instead of a Module crate,
+ * par builds 0/1/3/4/6/7 Modules, all 18 Module values buffed, recharge floor 1_920 -> 1_680 — plus the C10 quad
+ * turret moved to x = +30 with C10 HP 22_300 -> 26_700 bps and timeout 10_800 -> 7_200 t; every golden window is
+ * byte-identical in gameplay state, so the goldens move only through `world.contentHash`).
+ * Prior pins: v0.9 f1 `1_206_417_745`, v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 1_206_417_745;
+const CONTENT_HASH_V07_REFREEZE_2 = 4_176_859_040;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */

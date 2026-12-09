@@ -16,8 +16,9 @@
  *       + 2× Heavy Olive Super-Tank mini-bosses (`enemy_classic_heavy_tank` @ 55–62% & 85–88%).
  *     - Socket-exact welded `enemy_heavy_turret` mounts on every `enemy_heavy_landship` / `enemy_heavy_cruiser`.
  *     - Stage 5 destructible bridges strictly on tile 7, moat naval units strictly on water.
- *     - Zeppelins exactly on the `CLASSIC_REFIT_SCHEDULE.zeppelinAuthored` stages (C1, C2, C5), each deferring
- *       its crate into the post-stage Refit Bay; locked `bossHpMultBps` resolves through the live boss spawn.
+ *     - Zeppelins exactly on the `CLASSIC_REFIT_SCHEDULE.zeppelinAuthored` stages (C1, C2, C5); C1 / C5 defer
+ *       their crate into the post-stage Refit Bay, C2's drops a `medal_cache` (v0.9 g1 8-Module cadence);
+ *       locked `bossHpMultBps` resolves through the live boss spawn.
  *     - Zero on-screen spline pop-in & strictly sorted scroll events.
  *  4. Live baseline playtest (`campaignBotInput('baseline', ...)`, Lv 1 `wpn_spread` = FS-2 Cyan Shrike, stock lives,
  *    deterministic Refit Bay auto-picks):
@@ -291,6 +292,8 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
 
   // v0.9 b1/c1: the strict ladder spans the 2-phase bosses C2–C9. The 3-phase C10 finale is sized by fight length instead
   // (owner call, c1: `average` Fire Shark ~66 s at 27_295.2 HP, gated live in humanBalance), so it is exempt from the ladder.
+  // v0.9 g1: quad turret moved off the core's column (x 0 -> +30), C10 re-sized 22_300 -> 26_700 bps = 32_680.8 HP
+  // so `average` Fire Shark stays ~65 s now that the core is no longer shielded by the quad's HP pool.
   it('effective Refit boss HP (Σ parts × bossHpMultBps) climbs strictly monotonically across Classic C2–C9 (7_902.72 → 21_299.2 HP)', () => {
     const effectiveHp = (id: (typeof CLASSIC_SECTOR_ORDER)[number]): number => {
       const sector = CLASSIC_SECTORS[id];
@@ -304,7 +307,7 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
     const ladder = bossStages.map(effectiveHp);
     expect(ladder[0]).toBeCloseTo(7_902.72, 6);
     expect(ladder[ladder.length - 2]).toBeCloseTo(21_299.2, 6);
-    expect(ladder[ladder.length - 1]).toBeCloseTo(27_295.2, 6);
+    expect(ladder[ladder.length - 1]).toBeCloseTo(32_680.8, 6);
     for (let i = 1; i < ladder.length - 1; i++) expect(ladder[i]!, `${bossStages[i]} > ${bossStages[i - 1]}`).toBeGreaterThan(ladder[i - 1]!);
   });
 
@@ -322,15 +325,17 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
     }
   });
 
-  it('authors Retrofit Zeppelins exactly on the CLASSIC_REFIT_SCHEDULE stages (C1, C2, C5), each dropping a crate that defers into the post-stage Refit Bay', () => {
+  it('authors Retrofit Zeppelins exactly on the CLASSIC_REFIT_SCHEDULE stages (C1, C2, C5); crate stages (C1, C5) defer into the post-stage Refit Bay, C2 drops a medal cache', () => {
     const authored = STAGE_ORDER.filter((id) => CLASSIC_REFIT_SCHEDULE.find((e) => e.sectorId === id)!.zeppelinAuthored);
     expect(authored).toEqual(['classic_s1', 'classic_s2', 'classic_s5']);
+    // v0.9 g1: 8 Modules per run — C2's Zeppelin no longer carries a Module crate.
+    expect(STAGE_ORDER.filter((id) => CLASSIC_REFIT_SCHEDULE.find((e) => e.sectorId === id)!.zeppelinCrateModule)).toEqual(['classic_s1', 'classic_s5']);
     for (const row of STAGE_TABLE) {
       const entry = CLASSIC_REFIT_SCHEDULE.find((e) => e.sectorId === row.id)!;
       const zeppelins = scrollMapOf(row.id).events.filter((ev) => ev.enemyId === 'enemy_retrofit_zeppelin');
       expect(zeppelins.length, `${row.id} zeppelins`).toBe(entry.zeppelinAuthored ? 1 : 0);
       for (const z of zeppelins) {
-        expect(z.guaranteedDrop, `${row.id} zeppelin crate`).toBe('retrofit_crate');
+        expect(z.guaranteedDrop, `${row.id} zeppelin drop`).toBe(entry.zeppelinCrateModule ? 'retrofit_crate' : 'medal_cache');
         expect(z.hpScaleBps, `${row.id} zeppelin HP`).toBe(10_000);
       }
       expect(entry.deferCrateToPostBoss, `${row.id} crate deferral`).toBe(true);
@@ -439,11 +444,12 @@ describe('Classic Stages 1–5 — authentic set pieces, pacing & zero pop-in', 
   });
 
   it('Stages 2–5 field authentic terrain/naval/bridge/rail set pieces, welded turrets, mini-bosses & economy carriers', () => {
-    // Stage 2: swamp + ocean naval + harbor land, 1 mini-boss, 1 retrofit_crate
+    // Stage 2: swamp + ocean naval + harbor land, 1 mini-boss, 0 retrofit_crate (v0.9 g1: its Zeppelin drops a medal cache)
     const s2 = scrollMapOf('classic_s2').events;
     expect(s2.filter((ev) => ENEMIES[ev.enemyId].surface === 'sea').length).toBeGreaterThanOrEqual(6);
     expect(s2.filter((ev) => ev.isMiniBoss === true)).toHaveLength(1);
-    expect(s2.filter((ev) => (ev.guaranteedDrop ?? ENEMIES[ev.enemyId].guaranteedDrop) === 'retrofit_crate')).toHaveLength(1);
+    expect(s2.filter((ev) => (ev.guaranteedDrop ?? ENEMIES[ev.enemyId].guaranteedDrop) === 'retrofit_crate')).toHaveLength(0);
+    expect(s2.filter((ev) => ev.enemyId === 'enemy_retrofit_zeppelin' && ev.guaranteedDrop === 'medal_cache')).toHaveLength(1);
 
     // Stage 3: naval armada + island batteries + 2 cruisers + bomb depot on solid land
     const s3 = scrollMapOf('classic_s3').events;

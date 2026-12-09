@@ -624,24 +624,24 @@ describe('v0.7 Catalog — §2.3 System Modules', () => {
   it('matches the §2.3 exact integer effects', () => {
     const m = SYSTEM_MODULES;
     expect([m.sys_aegis_cell.maxShieldChargesDelta, m.sys_aegis_cell.capacitorRateBonusBps]).toEqual([1, -1_500]);
-    expect(m.sys_aegis_fast_lockout.shatterLockoutDeltaTicks).toBe(-45);
+    expect(m.sys_aegis_fast_lockout.shatterLockoutDeltaTicks).toBe(-60); // v0.9 g1: was -45
     expect(m.sys_aegis_fast_lockout.flags).toBe(SYS_FLAG.SHATTER_CLEARS_ORDNANCE);
     expect(m.sys_aegis_shield_ram.flags).toBe(SYS_FLAG.SHIELDED_RAM_BOOST);
-    expect(m.sys_aegis_quick_mint.minRechargeTicksDelta).toBe(-480);
+    expect(m.sys_aegis_quick_mint.minRechargeTicksDelta).toBe(-720); // v0.9 g1: was -480
     expect(m.sys_thruster_afterburner.flags).toBe(SYS_FLAG.AFTERBURNER_DASH);
-    expect(m.sys_thruster_overdrive.moveSpeedBonusBps).toBe(1_000);
-    expect([m.sys_thruster_stabilizers.moveSpeedBonusBps, m.sys_thruster_stabilizers.flags]).toEqual([500, SYS_FLAG.CRYO_RESIST]);
-    expect([m.sys_ord_bay_expansion.maxBombsDelta, m.sys_ord_bay_expansion.bombFragRateBonusBps]).toEqual([1, 1_500]);
+    expect(m.sys_thruster_overdrive.moveSpeedBonusBps).toBe(1_500); // v0.9 g1: was 1_000
+    expect([m.sys_thruster_stabilizers.moveSpeedBonusBps, m.sys_thruster_stabilizers.flags]).toEqual([800, SYS_FLAG.CRYO_RESIST]); // v0.9 g1: was 500
+    expect([m.sys_ord_bay_expansion.maxBombsDelta, m.sys_ord_bay_expansion.bombFragRateBonusBps]).toEqual([1, 3_000]); // v0.9 g1: was 1_500
     expect(m.sys_ord_napalm_barrage.flags).toBe(SYS_FLAG.BOMB_NAPALM_BARRAGE);
     expect(m.sys_ord_shrapnel_burst.flags).toBe(SYS_FLAG.BOMB_SHRAPNEL);
     expect(m.sys_ord_score_emp.flags).toBe(SYS_FLAG.BOMB_SCORE_EMP);
-    expect(m.sys_cap_graze_radar.grazeRadiusBonusFx).toBe(1_024);
-    expect(m.sys_cap_graze_siphon.grazeCapBonusBps).toBe(3_000);
-    expect([m.sys_cap_kill_surge.killCapBonusBps, m.sys_cap_kill_surge.flags]).toEqual([2_500, SYS_FLAG.KILL_CHAIN_GRACE]);
-    expect([m.sys_cap_emergency_bulwark.emergencyCapBonusBps, m.sys_cap_emergency_bulwark.flags]).toEqual([3_500, SYS_FLAG.EMERGENCY_BULWARK]);
-    expect(m.sys_util_medal_tractor.tractorRadiusFx).toBe(12_288);
+    expect(m.sys_cap_graze_radar.grazeRadiusBonusFx).toBe(1_536); // v0.9 g1: was 1_024
+    expect(m.sys_cap_graze_siphon.grazeCapBonusBps).toBe(4_500); // v0.9 g1: was 3_000
+    expect([m.sys_cap_kill_surge.killCapBonusBps, m.sys_cap_kill_surge.flags]).toEqual([4_000, SYS_FLAG.KILL_CHAIN_GRACE]); // v0.9 g1: was 2_500
+    expect([m.sys_cap_emergency_bulwark.emergencyCapBonusBps, m.sys_cap_emergency_bulwark.flags]).toEqual([5_000, SYS_FLAG.EMERGENCY_BULWARK]); // v0.9 g1: was 3_500
+    expect(m.sys_util_medal_tractor.tractorRadiusFx).toBe(16_384); // v0.9 g1: was 12_288 (= MAX_TRACTOR_RADIUS_FX)
     expect(m.sys_util_point_defense.flags).toBe(SYS_FLAG.POINT_DEFENSE_DRONE);
-    expect([m.sys_util_ace_telemetry.pickupCollectBonusFx, m.sys_util_ace_telemetry.flags]).toEqual([1_024, SYS_FLAG.DISMANTLE_SCORE_BONUS]);
+    expect([m.sys_util_ace_telemetry.pickupCollectBonusFx, m.sys_util_ace_telemetry.flags]).toEqual([2_048, SYS_FLAG.DISMANTLE_SCORE_BONUS]); // v0.9 g1: was 1_024
   });
 
   it('SYS_FLAG holds 11 distinct single bits, each owned by exactly one module', () => {
@@ -676,7 +676,7 @@ describe('v0.7 Catalog — §2.3 System Modules', () => {
     expect(MIN_SHATTER_LOCKOUT_TICKS).toBeLessThan(BASE_SHATTER_LOCKOUT_TICKS);
     expect(MIN_CHARGE_RECHARGE_TICKS_V4).toBe(2_400);
     expect(MIN_CHARGE_RECHARGE_TICKS_V4).toBe(SIM_MIN_CHARGE_RECHARGE_TICKS_V4);
-    expect(MIN_CHARGE_RECHARGE_FLOOR_V4).toBe(1_920);
+    expect(MIN_CHARGE_RECHARGE_FLOOR_V4).toBe(1_680); // v0.9 g1: was 1_920 (moves with Cryo-Cooled Cells 32 s → 28 s)
     expect(BASE_SHATTER_LOCKOUT_TICKS).toBe(CAPACITOR_LOCKOUT_TICKS);
     expect(BASE_PICKUP_COLLECT_RADIUS_FX).toBe(PLAYER_PICKUP_R_FX);
     expect(MAX_SHIELD_CHARGES_V4).toBe(2);
@@ -750,12 +750,12 @@ describe('v0.7 Catalog — §2.4 Refit schedules & par builds', () => {
   it('PAR_BUILD_BY_SECTOR, Threat 4–5 module clamp and Arcade Pure multiplier', () => {
     expect(PAR_BUILD_BY_SECTOR.map((p) => [p.parWeaponLevel, p.parOverhaulCount, p.parModuleCount])).toEqual([
       [3, 0, 0],
-      [4, 1, 2],
-      [5, 2, 4],
-      [5, 3, 5],
-      [6, 4, 7],
-      [6, 5, 8],
-    ]);
+      [4, 1, 1],
+      [5, 2, 3],
+      [5, 3, 4],
+      [6, 4, 6],
+      [6, 5, 7],
+    ]); // v0.9 g1: modules were 0, 2, 4, 5, 7, 8 (8-Module cadence: S1–S5 post-boss + S2 / S4 crates on arrival)
     for (let s = 0; s < 6; s++) {
       for (const t of [0, 1, 2, 3]) expect(effectiveParModuleCount(s, t)).toBe(PAR_BUILD_BY_SECTOR[s]?.parModuleCount);
       for (const t of [4, 5]) expect(effectiveParModuleCount(s, t)).toBe(Math.min(PAR_BUILD_BY_SECTOR[s]?.parModuleCount ?? 0, s));
@@ -900,17 +900,17 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
     }
   });
 
-  it('pins §2.3 worked examples (Bulwark + Vector = 668/334, Wasp bomb lock, Bulwark dual shield, cap ceilings)', () => {
+  it('pins §2.3 worked examples (Bulwark + Vector = 698/349, Wasp bomb lock, Bulwark dual shield, cap ceilings)', () => {
     const b = (m: readonly SystemModuleId[]): number => moduleMaskOf(m);
     const out = freshBlock();
 
     derive(out, 'wpn_flame', b(['sys_thruster_overdrive']));
-    expect([out.moveSpeedFx, out.focusSpeedFx]).toEqual([668, 334]);
+    expect([out.moveSpeedFx, out.focusSpeedFx]).toEqual([698, 349]); // v0.9 g1 (+15%): was 668 / 334
     expect(out.maxShieldCharges).toBe(2);
     expect(out.capacitorRateBonusBps).toBe(-1_500);
 
     derive(out, 'wpn_spread', b(['sys_thruster_overdrive', 'sys_thruster_stabilizers']));
-    expect([out.moveSpeedFx, out.focusSpeedFx]).toEqual([846, 423]);
+    expect([out.moveSpeedFx, out.focusSpeedFx]).toEqual([864, 432]); // v0.9 g1 (+23% → 864 cap): was 846 / 423
     expect(hasSystemFlag({ combatStats: out, moduleMask: 0 }, SYS_FLAG.CRYO_RESIST)).toBe(true);
 
     derive(out, 'wpn_seeker', b(['sys_ord_bay_expansion', 'sys_ord_napalm_barrage', 'sys_cap_graze_radar']));
@@ -930,7 +930,7 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
 
     derive(out, 'wpn_beam', b(['sys_aegis_fast_lockout', 'sys_aegis_quick_mint', 'sys_util_medal_tractor', 'sys_util_ace_telemetry']));
     expect([out.shatterLockoutTicks, out.minRechargeTicks, out.tractorRadiusFx, out.pickupCollectRadiusFx]).toEqual([
-      135, 1_920, 12_288, 4_096,
+      120, 1_680, 16_384, 5_120, // v0.9 g1: was 135, 1_920, 12_288, 4_096
     ]);
 
     derive(out, 'wpn_beam', b(['sys_cap_graze_siphon', 'sys_cap_kill_surge', 'sys_cap_emergency_bulwark']));
@@ -938,7 +938,7 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
     expect(effectiveCapacitorRateBps(view)).toBe(12_500);
     expect(effectiveGrazeCapacitorRateBps(view)).toBe(15_000);
     expect(effectiveKillCapacitorRateBps(view)).toBe(15_000);
-    expect(emergencyCapacitorBonusBps(view, 1)).toBe(3_500);
+    expect(emergencyCapacitorBonusBps(view, 1)).toBe(5_000); // v0.9 g1: was 3_500
     expect(emergencyCapacitorBonusBps(view, 2)).toBe(0);
     expect(hasSystemModule(view, 'sys_cap_kill_surge', TABLES)).toBe(true);
     expect(hasSystemModule(view, 'sys_aegis_cell', TABLES)).toBe(false);

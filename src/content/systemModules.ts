@@ -60,7 +60,8 @@ export const MAX_GRAZE_RADIUS_FX = 6_144;
 export const MAX_TRACTOR_RADIUS_FX = 16_384;
 export const MIN_SHATTER_LOCKOUT_TICKS = 120;
 export const MIN_CHARGE_RECHARGE_TICKS_V4 = 2_400;
-export const MIN_CHARGE_RECHARGE_FLOOR_V4 = 1_920;
+/** v0.9 g1: 1_920 → 1_680 (the floor only ever bounds Cryo-Cooled Cells, which moved 32 s → 28 s). */
+export const MIN_CHARGE_RECHARGE_FLOOR_V4 = 1_680;
 /** Hard ceiling on held shield charges (Bulwark native / Aegis Cell). */
 export const MAX_SHIELD_CHARGES_V4 = 2;
 /** Hard ceiling on held bombs (Fire Shark + Ordnance Rack). */
@@ -75,35 +76,35 @@ export const BASE_PICKUP_COLLECT_RADIUS_FX = 3_072;
 /* ------------------------------------------------------------------ */
 
 export const SYSTEM_MODULE_PARAMS = {
-  /** `SHIELDED_RAM_BOOST`: shielded ram damage + push against light air (`≤ 12_000` SubHp). */
-  shieldRamDamageSub: 9_000,
-  shieldRamPushFx: 10_240,
+  /** `SHIELDED_RAM_BOOST`: shielded ram damage + push against light air (`≤ 12_000` SubHp). v0.9 g1: 9_000 → 12_000 (one-hit kill), 40 → 48 px. */
+  shieldRamDamageSub: 12_000,
+  shieldRamPushFx: 12_288,
   shieldRamLightAirMaxHpSub: 12_000,
-  /** `AFTERBURNER_DASH` on `INPUT_BIT.ACTIVE`: 10t dash at 2.6× speed, 180t cooldown, 0 i-frames. */
-  afterburnerDashTicks: 10,
+  /** `AFTERBURNER_DASH` on `INPUT_BIT.ACTIVE`: 12t dash at 2.6× speed, 120t cooldown, 0 i-frames (v0.9 g1: was 10t / 180t). */
+  afterburnerDashTicks: 12,
   afterburnerDashSpeedBps: 26_000,
-  afterburnerCooldownTicks: 180,
-  /** `CRYO_RESIST`: chill 90 → 45 ticks and S5 wind force halved. */
-  cryoChillScaleBps: 5_000,
-  cryoWindScaleBps: 5_000,
-  /** `BOMB_NAPALM_BARRAGE`: 4 ground pools, 24 px, 4_000 SubHp/s, 180 ticks, 0 boss-part damage. */
+  afterburnerCooldownTicks: 120,
+  /** `CRYO_RESIST`: chill 90 → 31 ticks and S5 wind force ×0.35 (v0.9 g1: was ×0.5 / ×0.5). */
+  cryoChillScaleBps: 3_500,
+  cryoWindScaleBps: 3_500,
+  /** `BOMB_NAPALM_BARRAGE`: 4 ground pools, 24 px, 6_000 SubHp/s, 240 ticks, 0 boss-part damage (v0.9 g1: was 4_000 / 180). */
   napalmPoolCount: 4,
   napalmPoolRadiusFx: 6_144,
-  napalmPoolDpsSub: 4_000,
-  napalmPoolTicks: 180,
-  /** `BOMB_SHRAPNEL`: 12 radial non-boss shards at 25% bomb damage, 0 boss-part damage. */
-  shrapnelShardCount: 12,
-  shrapnelDamageBps: 2_500,
-  /** `BOMB_SCORE_EMP`: +150 Score per erased bullet/ordnance (cap 50), 0 Capacitor during bomb i-frames. */
-  scoreEmpPerBullet: 150,
+  napalmPoolDpsSub: 6_000,
+  napalmPoolTicks: 240,
+  /** `BOMB_SHRAPNEL`: 16 radial non-boss shards at 40% bomb damage, 0 boss-part damage (v0.9 g1: was 12 × 25%). */
+  shrapnelShardCount: 16,
+  shrapnelDamageBps: 4_000,
+  /** `BOMB_SCORE_EMP`: +250 Score per erased bullet/ordnance (cap 50), 0 Capacitor during bomb i-frames (v0.9 g1: was +150). */
+  scoreEmpPerBullet: 250,
   scoreEmpMaxBullets: 50,
-  /** `KILL_CHAIN_GRACE`: medal-miss grace window. */
-  killChainGraceTicks: 180,
-  /** `POINT_DEFENSE_DRONE`: ordnance-only interceptor dart (`isInterceptor: true`). */
-  pointDefenseCooldownTicks: 36,
-  pointDefenseRangeFx: 20_480,
-  /** `DISMANTLE_SCORE_BONUS`: +50% hardpoint Score. */
-  dismantleScoreBonusBps: 5_000,
+  /** `KILL_CHAIN_GRACE`: medal-miss grace window (v0.9 g1: 180 → 240 ticks). */
+  killChainGraceTicks: 240,
+  /** `POINT_DEFENSE_DRONE`: ordnance-only interceptor dart (`isInterceptor: true`). v0.9 g1: 36 → 24 t, 80 → 96 px. */
+  pointDefenseCooldownTicks: 24,
+  pointDefenseRangeFx: 24_576,
+  /** `DISMANTLE_SCORE_BONUS`: +75% hardpoint Score (v0.9 g1: was +50%). */
+  dismantleScoreBonusBps: 7_500,
 } as const;
 
 /* ------------------------------------------------------------------ */
@@ -215,17 +216,17 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     ordinal: 1,
     category: 'aegis',
     name: 'Reinforced Capacitor',
-    summary: 'Shatter lockout 180 → 135 ticks; shatters also clear enemy ordnance.',
+    summary: 'Shatter lockout 180 → 120 ticks; shatters also clear enemy ordnance.',
     eligibility: 'any',
     flags: SYS_FLAG.SHATTER_CLEARS_ORDNANCE,
-    shatterLockoutDeltaTicks: -45,
+    shatterLockoutDeltaTicks: -60,
   }),
   sys_aegis_shield_ram: mod({
     id: 'sys_aegis_shield_ram',
     ordinal: 2,
     category: 'aegis',
     name: 'Aegis Ramming Prow',
-    summary: 'While shielded, ramming light air deals 90 damage and shoves 40 px (0 Capacitor on ram kills).',
+    summary: 'While shielded, ramming light air (≤ 120 HP) deals 120 damage — a one-hit kill — and shoves 48 px (0 Capacitor on ram kills).',
     eligibility: 'any',
     flags: SYS_FLAG.SHIELDED_RAM_BOOST,
   }),
@@ -234,16 +235,16 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     ordinal: 3,
     category: 'aegis',
     name: 'Cryo-Cooled Cells',
-    summary: 'Shield recharge floor 40 s → 32 s.',
+    summary: 'Shield recharge floor 40 s → 28 s.',
     eligibility: 'any',
-    minRechargeTicksDelta: -480,
+    minRechargeTicksDelta: -720,
   }),
   sys_thruster_afterburner: mod({
     id: 'sys_thruster_afterburner',
     ordinal: 4,
     category: 'thrusters',
     name: 'Afterburner Thrusters',
-    summary: 'ACTIVE: 10-tick afterburner dash (3 s cooldown, no i-frames).',
+    summary: 'ACTIVE: 12-tick afterburner dash (2 s cooldown, no i-frames).',
     eligibility: 'any',
     flags: SYS_FLAG.AFTERBURNER_DASH,
   }),
@@ -252,36 +253,36 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     ordinal: 5,
     category: 'thrusters',
     name: 'Vector Thrusters',
-    summary: '+10% move speed (Focus stays exactly 50%).',
+    summary: '+15% move speed (Focus stays exactly 50%).',
     eligibility: 'any',
-    moveSpeedBonusBps: 1_000,
+    moveSpeedBonusBps: 1_500,
   }),
   sys_thruster_stabilizers: mod({
     id: 'sys_thruster_stabilizers',
     ordinal: 6,
     category: 'thrusters',
     name: 'All-Weather Stabilizers',
-    summary: '+5% move speed; halves Cryo chill and wind drift.',
+    summary: '+8% move speed; cuts Cryo chill and wind drift by 65%.',
     eligibility: 'any',
     flags: SYS_FLAG.CRYO_RESIST,
-    moveSpeedBonusBps: 500,
+    moveSpeedBonusBps: 800,
   }),
   sys_ord_bay_expansion: mod({
     id: 'sys_ord_bay_expansion',
     ordinal: 7,
     category: 'ordnance',
     name: 'Ordnance Rack',
-    summary: '+1 max bomb (installs empty); +15% bomb-fragment gain.',
+    summary: '+1 max bomb (installs empty); +30% bomb-fragment gain.',
     eligibility: 'requires_bomb_bay',
     maxBombsDelta: 1,
-    bombFragRateBonusBps: 1_500,
+    bombFragRateBonusBps: 3_000,
   }),
   sys_ord_napalm_barrage: mod({
     id: 'sys_ord_napalm_barrage',
     ordinal: 8,
     category: 'ordnance',
     name: 'Napalm Barrage',
-    summary: 'Bombs leave 4 napalm pools that burn ground targets (0 boss damage).',
+    summary: 'Bombs leave 4 napalm pools that burn ground targets for 60 damage/s over 4 s (0 boss damage).',
     eligibility: 'requires_bomb_bay',
     flags: SYS_FLAG.BOMB_NAPALM_BARRAGE,
   }),
@@ -290,7 +291,7 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     ordinal: 9,
     category: 'ordnance',
     name: 'Bomb Shrapnel',
-    summary: 'Bombs burst into 12 radial shards vs non-boss foes (0 boss damage).',
+    summary: 'Bombs burst into 16 radial shards at 40% bomb damage each vs non-boss foes (0 boss damage).',
     eligibility: 'requires_bomb_bay',
     flags: SYS_FLAG.BOMB_SHRAPNEL,
   }),
@@ -299,7 +300,7 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     ordinal: 10,
     category: 'ordnance',
     name: 'EMP Harvester',
-    summary: 'Bombs pay +150 Score per erased bullet (max 50).',
+    summary: 'Bombs pay +250 Score per erased bullet (max 50).',
     eligibility: 'requires_bomb_bay',
     flags: SYS_FLAG.BOMB_SCORE_EMP,
   }),
@@ -308,54 +309,54 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     ordinal: 11,
     category: 'cap_graze',
     name: 'Graze Radar',
-    summary: '+4 px graze radius (hitbox unchanged).',
+    summary: '+6 px graze radius (graze ring capped at 24 px; hitbox unchanged).',
     eligibility: 'any',
-    grazeRadiusBonusFx: 1_024,
+    grazeRadiusBonusFx: 1_536,
   }),
   sys_cap_graze_siphon: mod({
     id: 'sys_cap_graze_siphon',
     ordinal: 12,
     category: 'cap_graze',
     name: 'Graze Siphon',
-    summary: '+30% Capacitor from grazes.',
+    summary: '+45% Capacitor from grazes (total gain bonus capped at +50%).',
     eligibility: 'any',
-    grazeCapBonusBps: 3_000,
+    grazeCapBonusBps: 4_500,
   }),
   sys_cap_kill_surge: mod({
     id: 'sys_cap_kill_surge',
     ordinal: 13,
     category: 'cap_graze',
     name: 'Kill Surge',
-    summary: '+25% Capacitor from kills; 3 s medal-chain grace.',
+    summary: '+40% Capacitor from kills (total gain bonus capped at +50%); 4 s medal-chain grace.',
     eligibility: 'any',
     flags: SYS_FLAG.KILL_CHAIN_GRACE,
-    killCapBonusBps: 2_500,
+    killCapBonusBps: 4_000,
   }),
   sys_cap_emergency_bulwark: mod({
     id: 'sys_cap_emergency_bulwark',
     ordinal: 14,
     category: 'cap_graze',
     name: 'Emergency Bulwark',
-    summary: '+35% Capacitor gain while on your last life.',
+    summary: '+50% Capacitor gain while on your last life (total gain bonus capped at +50%).',
     eligibility: 'any',
     flags: SYS_FLAG.EMERGENCY_BULWARK,
-    emergencyCapBonusBps: 3_500,
+    emergencyCapBonusBps: 5_000,
   }),
   sys_util_medal_tractor: mod({
     id: 'sys_util_medal_tractor',
     ordinal: 15,
     category: 'utility',
     name: 'Tractor Array',
-    summary: '48 px magnet pulls medals, P icons and bombs.',
+    summary: '64 px magnet pulls medals, P icons and bombs.',
     eligibility: 'any',
-    tractorRadiusFx: 12_288,
+    tractorRadiusFx: 16_384,
   }),
   sys_util_point_defense: mod({
     id: 'sys_util_point_defense',
     ordinal: 16,
     category: 'utility',
     name: 'Point-Defense Drone',
-    summary: 'Drone darts intercept enemy ordnance within 80 px (ordnance only).',
+    summary: 'Drone darts intercept enemy ordnance within 96 px, one every 0.4 s (ordnance only).',
     eligibility: 'any',
     flags: SYS_FLAG.POINT_DEFENSE_DRONE,
   }),
@@ -364,10 +365,10 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     ordinal: 17,
     category: 'utility',
     name: 'Ace Telemetry',
-    summary: '+4 px pickup reach; +50% hardpoint dismantle Score.',
+    summary: '+8 px pickup reach; +75% hardpoint dismantle Score.',
     eligibility: 'any',
     flags: SYS_FLAG.DISMANTLE_SCORE_BONUS,
-    pickupCollectBonusFx: 1_024,
+    pickupCollectBonusFx: 2_048,
   }),
 };
 

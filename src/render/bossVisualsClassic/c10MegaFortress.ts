@@ -22,7 +22,8 @@ import { makeChainBlastPoints } from './shared';
 // tall smoke stacks, a slag trench, and a furnace core behind an armoured iris and blast leaves. A render-only overlay
 // adds the searchlights (they find the player during the entrance), gallery shutters grinding open, furnace glow,
 // stack smoke, alarm beacons, and falling masonry and fires by damage tier; the wreck is drawn whole. Sim offsets are
-// unchanged.
+// unchanged, except v0.9 g1: the quad (siege cannon) moved (0, -36) → (+30, -36) off the core's column; the baked hull
+// still paints its empty crown barbette at (0, -36) (art not regenerated).
 
 /** v0.8 pack sprite ids (assets/sprites/c10-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -86,7 +87,7 @@ const V8_PARTS: readonly BossPartVisualSpec[] = [
   {
     partId: 'boss_c10_mega_fortress_quad',
     armorGroup: 1,
-    offsetX: 0,
+    offsetX: 30,
     offsetY: -36,
     liveSpriteId: 'boss_c10_quad',
     wreckedSpriteId: sid('v8b_c10_main_wreck'),
@@ -331,7 +332,7 @@ export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySpri
       fire(x - 1, y + 1, t, 60 + i, false, 'top');
       puffs('v8b_c10_bigsoot', 6, x + 3, y - 6, t, 3, 7, 70 + i, 'top', 0.9, 0.3, 0.16);
     }
-    if (!s.partAlive('boss_c10_mega_fortress_quad')) fire(0, -34, t, 80, true, 'top');
+    if (!s.partAlive('boss_c10_mega_fortress_quad')) fire(30, -34, t, 80, true, 'top');
   }
 
   // ── Defeat: fires all over the burning shell, black columns, sparks and falling masonry; once the hulk shows
@@ -372,7 +373,7 @@ export const BOSS_C10_VISUAL_SPEC: BossVisualSpec = {
   shadowParts: V8_SHADOWS,
   trackRuts: [],
   arcSocketOffsets: [
-    [0, -36],
+    [30, -36],
     [0, 36],
     [-58, 62],
     [58, 62],

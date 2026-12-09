@@ -273,9 +273,9 @@ describe('v0.7 Co-op Gate — weapon-bound launch, per-pilot combatStats, pure S
     expect(p1.moduleMask).toBe(0);
     expect(p1.moduleRerollsRemaining).toBe(1);
     expect(p2.moduleRerollsRemaining).toBe(1);
-    // Installing a module on P1 (Graze Radar +4 px) re-derives only P1's stats.
+    // Installing a module on P1 (Graze Radar +6 px, v0.9 g1) re-derives only P1's stats.
     installPilotModules(p1, ['sys_cap_graze_radar'], TEST_CONTENT_REGISTRY);
-    expect(p1.combatStats.grazeRadiusFx).toBe(WEAPON_PLANES.wpn_spread.grazeRadiusFx + 1_024);
+    expect(p1.combatStats.grazeRadiusFx).toBe(WEAPON_PLANES.wpn_spread.grazeRadiusFx + 1_536);
     expect(p2.combatStats.grazeRadiusFx).toBe(WEAPON_PLANES.wpn_flame.grazeRadiusFx);
     expect(p1.moduleMask).toBe(1 << SYSTEM_MODULES.sys_cap_graze_radar.ordinal);
     expectPureScoreWorld(world);
@@ -889,10 +889,10 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     expect(credit(p1) - before[0]).toBe(0);
   });
 
-  it('Graze Siphon (+30%) rides the chassis Capacitor rate under the +50% ceiling: worked examples per aircraft', () => {
+  it('Graze Siphon (+45%) rides the chassis Capacitor rate under the +50% ceiling: worked examples per aircraft', () => {
     expect(CAPACITOR_GRAZE_BASE).toBe(3_000);
     expect(MAX_CAPACITOR_BONUS_BPS).toBe(5_000);
-    expect(SYSTEM_MODULES.sys_cap_graze_siphon.grazeCapBonusBps).toBe(3_000);
+    expect(SYSTEM_MODULES.sys_cap_graze_siphon.grazeCapBonusBps).toBe(4_500); // v0.9 g1: was 3_000
     expect(BOMB_OVERFLOW_RATE_BPS).toBe(2_500);
     const TRICKLE = 20;
     const BOMB_FRAGS = 1_500;
@@ -922,27 +922,27 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
       return [credit(p1) - before[0] - trickle - BOMB_FRAGS, trickle];
     };
 
-    // Cyan Shrike (0 bps) + Graze Siphon (+3_000 bps): 3_000 x 1.30 = 3_900, of which 25% (975) overflows a full shield.
+    // Cyan Shrike (0 bps) + Graze Siphon (+4_500 bps): 3_000 x 1.45 = 4_350, of which 25% (1_087) overflows a full shield.
     let [units, other] = grazeCredit('wpn_spread', ['sys_cap_graze_siphon']);
-    expect(units).toBe(scaleBps(3_900, BOMB_OVERFLOW_RATE_BPS));
-    expect(units).toBe(975);
+    expect(units).toBe(scaleBps(4_350, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(1_087);
     expect(other).toBe(0); // P2 never grazed and holds a full shield: trickle never credits
-    // Out of shields the graze itself doubles (6_000) and the siphon applies once: 7_800 (1:1 into the gauge).
+    // Out of shields the graze itself doubles (6_000) and the siphon applies once: 8_700 (1:1 into the gauge).
     [units, other] = grazeCredit('wpn_spread', ['sys_cap_graze_siphon'], true);
-    expect(units).toBe(7_800);
+    expect(units).toBe(8_700);
     expect(other).toBe(TRICKLE);
-    // Prism Lancer (+2_500 bps) + Siphon (+3_000 bps) clamps at the +50% ceiling: 4_500 -> 25% = 1_125 (shieldsEmpty: 9_000).
+    // Prism Lancer (+2_500 bps) + Siphon (+4_500 bps) clamps at the +50% ceiling: 4_500 -> 25% = 1_125 (shieldsEmpty: 9_000).
     [units] = grazeCredit('wpn_beam', ['sys_cap_graze_siphon']);
     expect(units).toBe(scaleBps(4_500, BOMB_OVERFLOW_RATE_BPS));
     expect(units).toBe(1_125);
     [units] = grazeCredit('wpn_beam', ['sys_cap_graze_siphon'], true);
     expect(units).toBe(9_000);
-    // Torch Bulwark (-1_500 bps) + Siphon (+3_000 bps) nets +1_500 bps: 3_450 -> 25% = 862 (shieldsEmpty: 6_900).
+    // Torch Bulwark (-1_500 bps) + Siphon (+4_500 bps) nets +3_000 bps: 3_900 -> 25% = 975 (shieldsEmpty: 7_800).
     [units] = grazeCredit('wpn_flame', ['sys_cap_graze_siphon']);
-    expect(units).toBe(scaleBps(3_450, BOMB_OVERFLOW_RATE_BPS));
-    expect(units).toBe(862);
+    expect(units).toBe(scaleBps(3_900, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(975);
     [units] = grazeCredit('wpn_flame', ['sys_cap_graze_siphon'], true);
-    expect(units).toBe(6_900);
+    expect(units).toBe(7_800);
     // Prism Lancer (+2_500 bps) + Aegis Cell (-1_500 bps, installs a 2nd empty charge): nets +1_000 bps -> 3_300 -> 25% = 825.
     [units] = grazeCredit('wpn_beam', ['sys_aegis_cell']);
     expect(units).toBe(scaleBps(3_300, BOMB_OVERFLOW_RATE_BPS));

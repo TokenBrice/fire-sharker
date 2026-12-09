@@ -3,7 +3,7 @@
  *
  * Zero-credit capacitor during every invulnerability window, the boss-stall trickle gate, the
  * PendingDeathbomb window, the 2-Shatter Breaker, the zero-credit ShatterPulse, the unified 40 s
- * charge-mint floor (`MIN_CHARGE_RECHARGE_TICKS_V4 = 2_400`, `1_920` with Cryo-Cooled Cells), the
+ * charge-mint floor (`MIN_CHARGE_RECHARGE_TICKS_V4 = 2_400`, `1_680` with Cryo-Cooled Cells since v0.9 g1), the
  * `>= 120 t` shatter-lockout floor, death refills with zero hit/death power loss, the exact 50 %
  * Precision Dodge on all five aircraft, the swept Afterburner dash, the EMP Harvester / smart-bomb
  * boss budget, the shared 30 t beam graze cap and the Torch Bulwark leading-edge cap.
@@ -649,7 +649,7 @@ describe('ShatterPulse', () => {
     expect(computeSortieMultiplierBps(floor, REGISTRY)).toBe(10_000);
   });
 
-  it('the shatter lockout zeroes every capacitor source: 180 t base, 135 t with Reinforced Capacitor, floor >= 120 t', () => {
+  it('the shatter lockout zeroes every capacitor source: 180 t base, 120 t with Reinforced Capacitor, floor >= 120 t', () => {
     expect(CAPACITOR_LOCKOUT_TICKS).toBe(180);
     expect(MIN_SHATTER_LOCKOUT_TICKS).toBe(120);
     const world = makeWorld();
@@ -665,10 +665,10 @@ describe('ShatterPulse', () => {
 
     const fast = makeWorld({ modules: ['sys_aegis_fast_lockout'] });
     const q = p1(fast);
-    expect(SYSTEM_MODULES.sys_aegis_fast_lockout.shatterLockoutDeltaTicks).toBe(-45);
-    expect(effectiveShatterLockoutTicks(q)).toBe(135);
+    expect(SYSTEM_MODULES.sys_aegis_fast_lockout.shatterLockoutDeltaTicks).toBe(-60); // v0.9 g1: was -45 (135 t)
+    expect(effectiveShatterLockoutTicks(q)).toBe(120);
     shatterHit(fast);
-    expect(q.capacitorLockoutTicks).toBe(135);
+    expect(q.capacitorLockoutTicks).toBe(120);
 
     // Floor proof: a hypothetical -999 t module still clamps at the 120 t floor.
     const block = createDefaultPilotStatBlock('wpn_spread', REGISTRY);
@@ -709,18 +709,18 @@ describe('charge mint floor', () => {
     }
   }
 
-  it('pins the unified floor: 2_400 t base (40 s), 1_920 t with Cryo-Cooled Cells (32 s), never below 1_920 t', () => {
+  it('pins the unified floor: 2_400 t base (40 s), 1_680 t with Cryo-Cooled Cells (28 s), never below 1_680 t', () => {
     expect(MIN_CHARGE_RECHARGE_TICKS_V4).toBe(2_400);
-    expect(MIN_CHARGE_RECHARGE_FLOOR_V4).toBe(1_920);
+    expect(MIN_CHARGE_RECHARGE_FLOOR_V4).toBe(1_680); // v0.9 g1: was 1_920 (32 s)
     expect(divTrunc(MIN_CHARGE_RECHARGE_TICKS_V4, 60)).toBe(40);
-    expect(divTrunc(MIN_CHARGE_RECHARGE_FLOOR_V4, 60)).toBe(32);
+    expect(divTrunc(MIN_CHARGE_RECHARGE_FLOOR_V4, 60)).toBe(28);
     const base = makeWorld({ weaponId: 'wpn_flame' });
     expect(effectiveMinRechargeTicks(p1(base))).toBe(2_400);
     const quick = makeWorld({ weaponId: 'wpn_flame', modules: ['sys_aegis_quick_mint'] });
-    expect(SYSTEM_MODULES.sys_aegis_quick_mint.minRechargeTicksDelta).toBe(-480);
-    expect(effectiveMinRechargeTicks(p1(quick))).toBe(1_920);
+    expect(SYSTEM_MODULES.sys_aegis_quick_mint.minRechargeTicksDelta).toBe(-720); // v0.9 g1: was -480
+    expect(effectiveMinRechargeTicks(p1(quick))).toBe(1_680);
 
-    // Floor proof: a hypothetical -99_999 t module still clamps at 1_920 t.
+    // Floor proof: a hypothetical -99_999 t module still clamps at 1_680 t.
     const block = createDefaultPilotStatBlock('wpn_spread', REGISTRY);
     derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES.sys_aegis_quick_mint.ordinal, {
       ...REGISTRY,
@@ -729,12 +729,12 @@ describe('charge mint floor', () => {
         sys_aegis_quick_mint: { ...SYSTEM_MODULES.sys_aegis_quick_mint, minRechargeTicksDelta: -99_999 },
       },
     });
-    expect(block.minRechargeTicks).toBe(1_920);
+    expect(block.minRechargeTicks).toBe(1_680);
   });
 
   for (const [label, modules, floorTicks] of [
     ['base 2_400 t', [], 2_400],
-    ['Cryo-Cooled Cells 1_920 t', ['sys_aegis_quick_mint'], 1_920],
+    ['Cryo-Cooled Cells 1_680 t', ['sys_aegis_quick_mint'], 1_680],
   ] as const) {
     it(`a full gauge never mints before ${label} un-gated ticks after a from-max shatter and never stockpiles over 100%`, () => {
       const world = makeWorld({ weaponId: 'wpn_flame', modules: [...modules] });
@@ -756,10 +756,10 @@ describe('charge mint floor', () => {
     });
   }
 
-  it('a non-max mint re-arms the same floor: the next charge waits 2_400 t (1_920 t with Cryo-Cooled Cells)', () => {
+  it('a non-max mint re-arms the same floor: the next charge waits 2_400 t (1_680 t with Cryo-Cooled Cells)', () => {
     for (const [label, modules, floorTicks] of [
       ['base', [], 2_400],
-      ['quick mint', ['sys_aegis_quick_mint'], 1_920],
+      ['quick mint', ['sys_aegis_quick_mint'], 1_680],
     ] as const) {
       const world = makeWorld({ weaponId: 'wpn_flame', modules: [...modules] });
       const p = p1(world);
@@ -940,7 +940,7 @@ describe('Precision Dodge', () => {
     }
   });
 
-  it('speed modules keep Focus at exactly 50% (+10% Vector Thrusters, +5% Stabilizers, both; cap 864 Fx)', () => {
+  it('speed modules keep Focus at exactly 50% (+15% Vector Thrusters, +8% Stabilizers, both; cap 864 Fx)', () => {
     expect(MAX_MOVE_SPEED_FX).toBe(864);
     const cases: readonly (readonly [string, readonly SystemModuleId[]])[] = [
       ['overdrive', ['sys_thruster_overdrive']],
@@ -955,13 +955,13 @@ describe('Precision Dodge', () => {
         expect(p.combatStats.moveSpeedFx, `${weaponId} ${label}`).toBeLessThanOrEqual(MAX_MOVE_SPEED_FX);
       }
     }
-    // Worked example: Shrike 736 + 10% = 809 -> even 808 / 404; + 15% = 846 / 423.
+    // Worked example (v0.9 g1): Shrike 736 + 15% = 846 / 423; + 23% = 905 -> capped 864 / 432 (was +10% 808 / 404, +15% 846 / 423).
     const shrikeOver = p1(makeWorld({ weaponId: 'wpn_spread', modules: ['sys_thruster_overdrive'] }));
-    expect(shrikeOver.combatStats.moveSpeedFx).toBe(808);
-    expect(shrikeOver.combatStats.focusSpeedFx).toBe(404);
+    expect(shrikeOver.combatStats.moveSpeedFx).toBe(846);
+    expect(shrikeOver.combatStats.focusSpeedFx).toBe(423);
     const shrikeBoth = p1(makeWorld({ weaponId: 'wpn_spread', modules: ['sys_thruster_overdrive', 'sys_thruster_stabilizers'] }));
-    expect(shrikeBoth.combatStats.moveSpeedFx).toBe(846);
-    expect(shrikeBoth.combatStats.focusSpeedFx).toBe(423);
+    expect(shrikeBoth.combatStats.moveSpeedFx).toBe(864);
+    expect(shrikeBoth.combatStats.focusSpeedFx).toBe(432);
     // Cap proof: a hypothetical +9_000 bps module clamps at 864 Fx / 432 Fx.
     const block = createDefaultPilotStatBlock('wpn_spread', REGISTRY);
     derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES.sys_thruster_overdrive.ordinal, {
@@ -1000,10 +1000,10 @@ describe('afterburner dash sweep', () => {
   const DASH_SPEED_FX = scaleBps(WEAPON_PLANES.wpn_spread.moveSpeedFx, SYSTEM_MODULE_PARAMS.afterburnerDashSpeedBps);
   const DASH_VY = fxMul(DIR8_Y[DIR_UP] ?? 0, DASH_SPEED_FX);
 
-  it('dash grants 10 ticks at 2.6x chassis speed with zero i-frames and a 180 t cooldown', () => {
-    expect(SYSTEM_MODULE_PARAMS.afterburnerDashTicks).toBe(10);
+  it('dash grants 12 ticks at 2.6x chassis speed with zero i-frames and a 120 t cooldown', () => {
+    expect(SYSTEM_MODULE_PARAMS.afterburnerDashTicks).toBe(12); // v0.9 g1: was 10
     expect(SYSTEM_MODULE_PARAMS.afterburnerDashSpeedBps).toBe(26_000);
-    expect(SYSTEM_MODULE_PARAMS.afterburnerCooldownTicks).toBe(180);
+    expect(SYSTEM_MODULE_PARAMS.afterburnerCooldownTicks).toBe(120); // v0.9 g1: was 180
     expect(DASH_SPEED_FX).toBe(1_913);
     expect(DASH_VY).toBe(-1_913);
     const world = makeWorld({ modules: ['sys_thruster_afterburner'] });
@@ -1011,7 +1011,7 @@ describe('afterburner dash sweep', () => {
     p.activeCooldownTicks = 0;
     p.iFrames = 0;
     stepInputAndTimers(world, INPUT_BIT.ACTIVE | INPUT_BIT.UP, 0);
-    expect(p.dashTicksRemaining).toBe(10);
+    expect(p.dashTicksRemaining).toBe(12);
     expect(p.dashVx).toBe(0);
     expect(p.dashVy).toBe(DASH_VY);
     expect(p.iFrames).toBe(0);
@@ -1060,10 +1060,10 @@ describe('afterburner dash sweep', () => {
     expect(q.stats.shatters).toBe(0);
   });
 
-  it('every one of the 10 dash ticks is swept through stepWorld, including the final one', () => {
+  it('every one of the 12 dash ticks is swept through stepWorld, including the final one', () => {
     const world = makeWorld({ modules: ['sys_thruster_afterburner'] });
     const p = p1(world);
-    for (let tick = 1; tick <= 10; tick++) {
+    for (let tick = 1; tick <= 12; tick++) {
       // Keep every hit an ordinary shield absorb so the breaker never escalates.
       p.iFrames = 0;
       p.shieldCharges = 1;
@@ -1076,7 +1076,7 @@ describe('afterburner dash sweep', () => {
       expect(p.y, `dash tick ${tick}`).toBe(fromY + DASH_VY);
       expect(bullet.active, `dash tick ${tick}`).toBe(false);
       expect(p.stats.shatters, `dash tick ${tick}`).toBe(tick);
-      expect(p.dashTicksRemaining, `dash tick ${tick}`).toBe(10 - tick);
+      expect(p.dashTicksRemaining, `dash tick ${tick}`).toBe(12 - tick);
     }
     expect(p.dashTicksRemaining).toBe(0);
 
@@ -1088,7 +1088,7 @@ describe('afterburner dash sweep', () => {
     const missed = spawnBullet(world, p.x, p.y - 1_048);
     stepWorld(world, 0, 0, REGISTRY);
     expect(missed.active).toBe(true);
-    expect(p.stats.shatters).toBe(10);
+    expect(p.stats.shatters).toBe(12);
   });
 });
 
@@ -1097,7 +1097,7 @@ describe('afterburner dash sweep', () => {
 /* ------------------------------------------------------------------ */
 
 describe('EMP Harvester and smart-bomb boss budget', () => {
-  it('EMP Harvester pays +150 Score per erased bullet (cap 50 of 80), erases every bullet and credits 0 Capacitor', () => {
+  it('EMP Harvester pays +250 Score per erased bullet (cap 50 of 80), erases every bullet and credits 0 Capacitor', () => {
     const world = makeWorld({ weaponId: 'wpn_flamer', modules: ['sys_ord_score_emp'] });
     const p = p1(world);
     expect(hasSystemFlag(p, SYS_FLAG.BOMB_SCORE_EMP)).toBe(true);
@@ -1110,7 +1110,7 @@ describe('EMP Harvester and smart-bomb boss budget', () => {
     stepBombsAndDeathbombs(world, [0, 0], [0, 0], REGISTRY);
     expect(BOMB_EMP_MAX_BULLETS).toBe(50);
     expect(world.economy.score).toBe(50 * SYSTEM_MODULE_PARAMS.scoreEmpPerBullet);
-    expect(world.economy.score).toBe(7_500);
+    expect(world.economy.score).toBe(12_500); // v0.9 g1: was 7_500 (+150 / bullet)
     expect(activeBullets(world)).toBe(0);
     expect(p.bombs).toBe(0);
     expect(p.iFrames).toBe(BOMB_POST_BLAST_IFRAMES_TICKS);
