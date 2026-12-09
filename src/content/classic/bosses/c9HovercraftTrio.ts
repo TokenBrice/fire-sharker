@@ -15,6 +15,8 @@ const C9_GUNS: readonly BossPartId[] = ['boss_c9_hovercraft_trio_gun_l', 'boss_c
 
 export const BOSS_C9_HOVERCRAFT_TRIO: BossDef = classicBoss({
   id: 'boss_c9_hovercraft_trio',
+  /** v0.9 b1: 6_000 t timeout (>= 40% headroom over the slowest `average` human-bot plane). */
+  timeoutTicks: 6_000,
   layer: 'ground',
   maxHpSub: 1_560_000,
   extendOnDefeat: false,

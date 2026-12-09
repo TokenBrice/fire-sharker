@@ -39,6 +39,8 @@ function innerBreathingPair(): readonly EnemyAttackDef[] {
 
 export const BOSS_C6_SUPER_BOMBER: BossDef = classicBoss({
   id: 'boss_c6_super_bomber',
+  /** v0.9 b1: 6_000 t timeout (>= 40% headroom over the slowest `average` human-bot plane). */
+  timeoutTicks: 6_000,
   layer: 'air',
   maxHpSub: 800_000,
   extendOnDefeat: true,

@@ -29,6 +29,8 @@ function c8Hatch(id: BossPartId, x: number, y: number, delay: number): BossPartD
 
 export const BOSS_C8_CARRIER: BossDef = classicBoss({
   id: 'boss_c8_carrier',
+  /** v0.9 b1: 6_000 t timeout (>= 40% headroom over the slowest `average` human-bot plane). */
+  timeoutTicks: 6_000,
   layer: 'ground',
   maxHpSub: 820_000,
   extendOnDefeat: false,

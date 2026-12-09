@@ -364,16 +364,17 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
     for (let i = 1; i < ladder.length; i++) expect(ladder[i]!).toBeGreaterThan(ladder[i - 1]!);
   });
 
-  it('Classic C2–C10 effective Refit boss HP climbs strictly 7_902.72 → 13_096.8 (classic_s1 has no end boss)', () => {
+  it('Classic C2–C9 effective Refit boss HP climbs strictly 7_902.72 → 20_633.6; C10 finale stays 13_096.8 (v0.9 b1; classic_s1 has no end boss)', () => {
     expect(CLASSIC_SECTORS.classic_s1.bossId).toBeNull();
     expect(CLASSIC_SECTORS.classic_s1.bossHpMultBps).toBeUndefined();
     const classic = ALL_V07_SECTOR_BOSS_CELLS.slice(6);
     expect(classic.map((s) => s.sectorId)).toEqual(CLASSIC_BOSS_SECTOR_IDS);
-    expect(classic.map((s) => s.bossHpMultBps)).toEqual([7_840, 14_500, 6_800, 14_200, 11_400, 11_700, 14_500, 7_500, 10_700]);
+    expect(classic.map((s) => s.bossHpMultBps)).toEqual([7_840, 14_500, 8_000, 15_500, 19_400, 20_500, 24_200, 12_400, 10_700]);
     const ladder = classic.map(effectiveRefitHp);
-    const expected = [7_902.72, 8_212.8, 9_139.2, 9_996.8, 10_579.2, 11_232, 11_832, 12_480, 13_096.8];
+    const expected = [7_902.72, 8_212.8, 10_752, 10_912, 18_003.2, 19_680, 19_747.2, 20_633.6, 13_096.8];
     ladder.forEach((hp, i) => expect(hp, classic[i]!.sectorId).toBeCloseTo(expected[i]!, 6));
-    for (let i = 1; i < ladder.length; i++) expect(ladder[i]!).toBeGreaterThan(ladder[i - 1]!);
+    // Strict ladder over the 2-phase bosses C2–C9; the 3-phase C10 finale is gated by live fight length instead.
+    for (let i = 1; i < ladder.length - 1; i++) expect(ladder[i]!).toBeGreaterThan(ladder[i - 1]!);
   });
 });
 

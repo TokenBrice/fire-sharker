@@ -295,8 +295,8 @@ describe('W2-ClassicStages6to10 — locked 1:1 stage table', () => {
     expect(EXPECTED.map((e) => e.parWeaponLevel)).toEqual([6, 6, 6, 6, 6]);
   });
 
-  it('locks the Phase 4B bossHpMultBps per stage (C6–C10 11_400 / 11_700 / 14_500 / 7_500 / 10_700 in [7_500, 14_500]) that the live boss spawn applies to every phase-0 part', () => {
-    const expectedMult = [11_400, 11_700, 14_500, 7_500, 10_700];
+  it('locks the v0.9 b1 bossHpMultBps per stage (C6–C10 19_400 / 20_500 / 24_200 / 12_400 / 10_700 in [10_700, 24_200]) that the live boss spawn applies to every phase-0 part', () => {
+    const expectedMult = [19_400, 20_500, 24_200, 12_400, 10_700];
     let previousEffectiveHp = 0;
     for (const [i, exp] of EXPECTED.entries()) {
       const sector = CLASSIC_STAGES_6_TO_10[exp.id];
@@ -305,14 +305,15 @@ describe('W2-ClassicStages6to10 — locked 1:1 stage table', () => {
       expect(Number.isInteger(mult), `${exp.id} integer multiplier`).toBe(true);
       expect(mult, `${exp.id} meaningful multiplier`).toBeGreaterThan(0);
       expect(mult % 100, `${exp.id} multiple of 100 bps`).toBe(0);
-      expect(mult, `${exp.id} v0.7 Classic band floor`).toBeGreaterThanOrEqual(7_500);
-      expect(mult, `${exp.id} v0.7 Classic band ceiling`).toBeLessThanOrEqual(14_500);
+      expect(mult, `${exp.id} v0.7 Classic band floor`).toBeGreaterThanOrEqual(10_700);
+      expect(mult, `${exp.id} v0.9 Classic band ceiling`).toBeLessThanOrEqual(24_200);
       expect(mult, `${exp.id} locked multiplier`).toBe(expectedMult[i]);
-      // Effective Refit HP (Σ parts × stage multiplier) climbs strictly C6 → C10 (10_579.2 → 13_096.8 HP).
+      // Effective Refit HP (Σ parts × stage multiplier) climbs strictly C6 → C9 (18_003.2 → 20_633.6 HP); v0.9 b1 leaves
+      // the 3-phase C10 finale at 13_096.8 HP (already the longest live Classic fight), so it is exempt from the ladder.
       let totalSub = 0;
       for (const part of BOSSES[exp.bossId].parts) totalSub += part.maxHpSub;
       const effectiveHp = (totalSub * mult) / 10_000 / 100;
-      expect(effectiveHp, `${exp.id} effective HP monotonic`).toBeGreaterThan(previousEffectiveHp);
+      if (exp.id !== 'classic_s10') expect(effectiveHp, `${exp.id} effective HP monotonic`).toBeGreaterThan(previousEffectiveHp);
       previousEffectiveHp = effectiveHp;
       const world = launchWorld(CONTENT_REGISTRY, 'wpn_spread');
       spawnBoss(world, exp.bossId, CONTENT_REGISTRY);
