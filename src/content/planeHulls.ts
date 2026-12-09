@@ -19,12 +19,12 @@ export const SCHEMATIC_UNITS_PER_2X_PX = 2;
 /** 4 schematic units per logical pixel. */
 export const SCHEMATIC_UNITS_PER_LOGICAL_PX = 4;
 /**
- * Native atlas ceiling for every plane sprite (2× px). v0.8 envelope (IMPLEMENTATION_PLAN_V0.8.md §4): the planes
- * are redrawn at 32–36 logical px, so the ceiling is 36 × 2 = 72 (v0.7 capped at 56). Render-only, never hashed.
+ * Native 2× atlas ceiling for procedural `PLANE_HULLS` sprites (v0.7 §2.1: largest hull is 56×52).
+ * v0.8 1× plane art comes from sprite packs (`replaces`), not `PLANE_HULLS`. Render-only, never hashed.
  */
-export const PLANE_MAX_SIZE_2X = 72;
-/** Half wingspan ceiling (logical px): v0.8 envelope 36 / 2 = 18 (v0.7 capped at 14). */
-export const PLANE_MAX_HALF_SPAN_PX = 18;
+export const PLANE_MAX_SIZE_2X = 56;
+/** Half wingspan ceiling for `PLANE_HULLS` (logical px; largest hull is 14 px). */
+export const PLANE_MAX_HALF_SPAN_PX = 14;
 
 export type PlanePropulsionKind = 'jet' | 'prop';
 

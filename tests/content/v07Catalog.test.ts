@@ -323,8 +323,8 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
     expect(Object.keys(PLANE_HULLS).sort()).toEqual([...ALL_WEAPONS].sort());
   });
 
-  // v0.8 envelope: ceilings relaxed to 72 2× px / 18 px half span for the 32–36 px redraw (v0.7: 56 / 14).
-  it.each(ALL_WEAPONS)('%s: size2x ≤ [72, 72], halfSpanPx ≤ 18, parity with weaponPlanes', (id) => {
+  // v0.7 §2.1 procedural hull caps (56 2× px / 14 px half span); v0.8 plane art ships via pack `replaces`.
+  it.each(ALL_WEAPONS)('%s: size2x ≤ [56, 56], halfSpanPx ≤ 14, parity with weaponPlanes', (id) => {
     const hull = PLANE_HULLS[id];
     const plane = WEAPON_PLANES[id];
     expect(hull.weaponId).toBe(id);
@@ -334,7 +334,7 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
     expect(hull.size2x[1]).toBeLessThanOrEqual(PLANE_MAX_SIZE_2X);
     expect(hull.halfSpanPx).toBe(plane.halfSpanPx);
     expect(hull.halfSpanPx).toBeLessThanOrEqual(PLANE_MAX_HALF_SPAN_PX);
-    expect([PLANE_MAX_SIZE_2X, PLANE_MAX_HALF_SPAN_PX]).toEqual([72, 18]);
+    expect([PLANE_MAX_SIZE_2X, PLANE_MAX_HALF_SPAN_PX]).toEqual([56, 14]);
   });
 
   it.each(ALL_WEAPONS)('%s: integer right-half parts fit the sprite box and the span reaches halfSpanPx exactly', (id) => {
