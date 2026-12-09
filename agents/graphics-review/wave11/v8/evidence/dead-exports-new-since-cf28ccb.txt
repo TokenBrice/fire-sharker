@@ -1,0 +1,9 @@
+bakeCoreSprites
+BOSS_S1
+BOSS_S1_VISUAL_SPEC
+fastCos
+needsSilhouetteSprite
+pickRampHex
+S4_OASIS_TRANSITION_PX
+shadeNormal
+TERRAIN_LIMITS

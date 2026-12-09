@@ -1,0 +1,46 @@
+[
+ {
+  "tag": "base",
+  "short": "classic-s3",
+  "block": false,
+  "aborted": 0,
+  "stageTiles": true,
+  "logs": [],
+  "file": "/var/tmp/ahirice-dev/claude-1000/-home-ahirice--local-share-hobotnica-worktrees-child-afb93fe0a4df1fe0/f5f956ea-0adb-4712-871c-0c4aecccd761/scratchpad/tilefail/base-classic-s3-ok.png"
+ },
+ {
+  "tag": "base",
+  "short": "classic-s3",
+  "block": true,
+  "aborted": 2,
+  "stageTiles": false,
+  "logs": [
+   "Failed to load resource: net::ERR_FAILED",
+   "stage tile kit classic_s3 failed to load; using the legacy terrain TypeError: Failed to fetch\n    at dy (http://127.0.0.1:5011/assets/index-",
+   "Failed to load resource: net::ERR_FAILED"
+  ],
+  "file": "/var/tmp/ahirice-dev/claude-1000/-home-ahirice--local-share-hobotnica-worktrees-child-afb93fe0a4df1fe0/f5f956ea-0adb-4712-871c-0c4aecccd761/scratchpad/tilefail/base-classic-s3-tilefail.png"
+ },
+ {
+  "tag": "base",
+  "short": "core-s2",
+  "block": false,
+  "aborted": 0,
+  "stageTiles": true,
+  "logs": [],
+  "file": "/var/tmp/ahirice-dev/claude-1000/-home-ahirice--local-share-hobotnica-worktrees-child-afb93fe0a4df1fe0/f5f956ea-0adb-4712-871c-0c4aecccd761/scratchpad/tilefail/base-core-s2-ok.png"
+ },
+ {
+  "tag": "base",
+  "short": "core-s2",
+  "block": true,
+  "aborted": 2,
+  "stageTiles": false,
+  "logs": [
+   "Failed to load resource: net::ERR_FAILED",
+   "stage tile kit sec_2_azure_armada failed to load; using the legacy terrain TypeError: Failed to fetch\n    at dy (http://127.0.0.1:5011/asset",
+   "Failed to load resource: net::ERR_FAILED"
+  ],
+  "file": "/var/tmp/ahirice-dev/claude-1000/-home-ahirice--local-share-hobotnica-worktrees-child-afb93fe0a4df1fe0/f5f956ea-0adb-4712-871c-0c4aecccd761/scratchpad/tilefail/base-core-s2-tilefail.png"
+ }
+]
