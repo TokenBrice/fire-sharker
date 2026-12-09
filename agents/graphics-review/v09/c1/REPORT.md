@@ -322,3 +322,127 @@ The chromium failure is the known flake: `v01a.spec.ts:107`, latency p95 > 2 fra
     is the C10 sizing run.
   - `boss_*`, `bench/`, `waves_*`, `pulse.jsonl`, `shrike_*`, `liveProbe*`, `golden_*`.
   - `suite_final.txt`, `e2e_chromium.txt`.
+
+## 11. Corrected bot (pass 2)
+
+### 11.1 The fix (bdc69c2, test-side only)
+
+The d1 Lancer diagnosis (`v09/d1o-lancer-diagnosis`, d1 REPORT §1, §4) found a bot artefact. `selectStageTarget`
+scored `|dy|` and favoured units low on screen. A lock was kept until its target sat 40 px from the bottom edge. The
+bot therefore hovered over ground units that had slid level with or behind the ship, and took point-blank hits no
+human would.
+
+Changes in `tests/sim/bots/humanBots.ts`:
+- A non-boss stage target must now sit ≥ 16 px above the ship (`STAGE_TARGET_MIN_AHEAD_FX`).
+- An existing non-boss lock is dropped once its target crosses that line, followed by the normal retarget delay.
+- Boss targeting and every preset parameter are unchanged.
+
+New unit test `tests/sim/humanBotTargeting.test.ts` (3 tests) checks two things:
+- a target level with or behind the ship is never selected;
+- a target that slides inside the line is released and never re-acquired.
+
+**Content did not change in pass 2, so there is no re-freeze.** The goldens and every non-human test use the
+`mastered` campaign bot, so CONTENT_HASH stays 3,844,398,744.
+
+**Two harnesses do not use `HumanBotController`, so the bot fix cannot move them:**
+- The waves harness's `human` bot is the `mastered` policy behind a reaction delay. Criterion 5 stays ×1.043.
+- The boss proxy measures bosses only, and boss targeting is untouched. Its geo-mean stays ×0.94 (worst ×1.05).
+
+### 11.2 Bot fix before → after on the final tree (`average`)
+
+| | Fire Shark | Prism Lancer | Cyan Shrike | Volt Wasp | Torch Bulwark |
+|---|---|---|---|---|---|
+| Classic clear, shipped → corrected | 189/192 (98%) → 96/96 (100%) | 20/24 → 23/24 (96%) | 20/24 → 23/24 | 20/24 → 23/24 | 24/24 → 23/24 |
+| Core clear, shipped → corrected | 33/48 (69%) → **40/48 (83%)** | 10/24 (42%) → **40/48 (83%)** | 11/24 (46%) → **39/48 (81%)** | 20/24 → 23/24 (96%) | 18/24 → 20/24 (83%) |
+| Classic 12-seed 5-plane mean | 83% → **95%** (24 seeds: 97%) | | | | |
+| Core 12-seed 5-plane mean | 65% → **78%** (24–48 seeds: ~84%) | | | | |
+
+Shipped Lancer Classic is shown with the final 10,800 t C10 cap, where seed 2121 clears.
+
+- **Flag: Classic `average` is now at the ~95% threshold.** The 5-plane mean is 95% on 12 seeds and 97% on 24 seeds.
+  Fire Shark clears 100% on 96 seeds. Classic `average` runs may be too easy for this bot. Enemy HP is not retuned,
+  per the brief.
+- **Core `average` stays under the 90% flag.**
+
+### 11.3 Criteria 2–5 on the corrected bot
+
+| # | result (corrected bot) | status |
+|---|---|---|
+| 2 | Classic, b1 HP, 96 seeds: c1 ×pre09 = 1.06 / 0.66 / 0.97 / 0.97 / 1.07 / 1.05 / 1.06 / 1.03 / 0.69 (C2…C10) | pass |
+| 2 | Core, 48 seeds: 1.06 / 0.98 / 0.97 / 1.02 / 1.04 / 1.01 (S1…S6); Core S1 Colossus 62.4 vs 59.1 s | pass |
+| 2 | Fire Shark slowest plane on any boss? | never |
+| 3 | Core `average` Fire Shark: 40/48 (83%); pre09 is 39/48 (81%) | pass |
+| 4 | Classic `average` Fire Shark at b1 HP: 95/96 (99%); pre09 is 94/96 (98%) | pass |
+| 5 | waves ×1.043 (harness independent of the bot fix) | pass |
+
+On criterion 2's slowest-plane check, the slowest is Shrike on most bosses, Lancer on C3/C10 and Torch on Core S5.
+
+The ranking cannot plausibly change. The fix helps every plane in the stages (fewer lives lost before the boss) and
+does not touch boss-fight targeting. Boss seconds moved by < 1 s on Classic and ≤ 2.3 s on Core.
+
+### 11.4 Classic boss sizing re-check, corrected bot
+
+Fire Shark `average` over 96 seeds:
+- C2–C9 means 39.9 / 39.1 / 40.2 / 49.5 / 43.7 / 40.8 / 44.4 / 44.6 s, C10 65.1 s.
+- Single fights: C4–C9 28.1–61.0 s, C10 48.6–76.6 s. 0 timeouts.
+
+The slowest plane's mean × 1.4 stays under every timeout:
+- C5: Shrike 66.4 s → 93 s, against a 100 s cap.
+- C10: Lancer 109.2 s → 153 s, against a 180 s cap (Lancer max 148 s).
+
+**No HP or timeout change was needed.**
+
+### 11.5 Final 12-seed table, corrected bot (seeds 101…1212, Threat 0, solo)
+
+Each cell: clear count / 12, then mean boss seconds (C2…C10 for Classic, S1…S6 for Core).
+
+| Classic | `average` clear | `average` mean boss s | `skilled` clear | `skilled` mean boss s |
+|---|---|---|---|---|
+| Fire Shark | 12/12 | 41.3 41.1 40.8 49.3 43.8 39.8 45.6 45.2 64.8 | 12/12 | 24.5 23.3 20.9 27.5 29.2 28.5 29.2 30.0 43.8 |
+| Prism Lancer | 12/12 | 29.1 57.5 33.9 43.7 39.6 38.4 40.8 44.7 106.8 | 12/12 | 20.1 40.2 22.6 24.2 28.6 26.8 32.7 33.7 98.9 |
+| Cyan Shrike | 11/12 | 48.9 41.9 49.9 66.0 61.7 55.0 63.0 60.9 70.6 | 12/12 | 32.3 22.9 27.5 38.4 40.6 36.0 40.6 39.7 46.8 |
+| Volt Wasp | 11/12 | 19.2 18.5 20.1 20.0 28.9 27.6 26.5 29.1 37.1 | 12/12 | 15.1 15.0 14.6 14.8 22.2 21.3 20.6 22.3 28.3 |
+| Torch Bulwark | 11/12 | 36.1 53.5 43.0 51.4 48.7 45.1 50.9 54.7 83.2 | 12/12 | 23.9 41.0 27.0 32.4 32.6 31.4 32.2 37.2 77.5 |
+| **5-plane** | **57/60 (95%)**, spread 8 pp | | **60/60** | |
+
+| Core | `average` clear | `average` mean boss s | `skilled` clear | `skilled` mean boss s |
+|---|---|---|---|---|
+| Fire Shark | 10/12 | 63.2 53.5 45.0 49.2 61.9 62.7 | 12/12 | 40.6 35.8 28.9 33.4 43.5 37.0 |
+| Prism Lancer | 10/12 | 47.5 39.0 40.2 46.2 66.3 48.1 | 12/12 | 27.7 25.7 23.6 37.5 52.4 29.6 |
+| Cyan Shrike | 7/12 | 69.2 72.6 55.4 62.4 77.0 86.0 | 12/12 | 47.1 42.6 40.1 43.0 53.6 53.6 |
+| Volt Wasp | 11/12 | 36.2 32.5 24.8 26.6 33.7 27.5 | 12/12 | 27.8 22.8 17.4 21.1 26.2 20.8 |
+| Torch Bulwark | 9/12 | 57.2 58.7 48.6 60.8 82.0 65.0 | 12/12 | 35.0 39.6 31.7 39.9 52.7 38.5 |
+| **5-plane** | **47/60 (78%)**, spread 33 pp | | **60/60** | |
+
+Data: `data/camp_bf_*.jsonl`. 0 boss timeouts in every cell.
+
+### 11.6 Gates moved in pass 2 (pass-1 value → corrected-bot value)
+
+| gate | pass 1 | pass 2 | measured (corrected bot) |
+|---|---|---|---|
+| Classic FS 2-seed: C4–C9 single fights | [27, 76] s | [26, 63] s | 28.1–61.0 |
+| Classic FS 2-seed: C10 single fights | [47, 82] s | [46, 79] s | 48.6–76.6 |
+| Classic FS C4–C9 / C10 mean bands (opt-in) | [35, 56] / [60, 72] s | unchanged | 40.3–50.3 / 65.3 |
+| Classic FS 48-seed floor | 42 | **45** | 48/48 |
+| Classic per-plane floors FS / Lancer / Shrike / Wasp / Torch | 8 / 6 / 6 / 6 / 9 | **9 / 9 / 8 / 8 / 8** | 12 / 12 / 11 / 11 / 11, minus 3 |
+| **Classic 5-plane mean band** | [65%, 95%] | **[75%, 98%]** | 95% (57/60); upper cap moved, see flag |
+| Classic spread | ≤ 42 pp | **≤ 25 pp** | 8 pp |
+| Core floors FS / Lancer / Shrike / Wasp / Torch | 7 / 1 / 3 / 7 / 6 | **7 / 7 / 4 / 8 / 6** | 10 / 10 / 7 / 11 / 9, minus 3 |
+| Core mean floor | ≥ 45% | **≥ 60%** | 78% |
+| Core spread | ≤ 67 pp | **≤ 50 pp** | 33 pp |
+| skilled floors (both) | ≥ 5/6 | unchanged | 12/12 everywhere |
+
+- **Content, boss HP, timeouts, CONTENT_HASH, goldens and render pins:** unchanged in pass 2.
+- **Shrike (owner change):** with the corrected bot, Core `average` Shrike clears 39/48 (81%). Its Lv1 fan change is
+  not re-isolated on this bot.
+
+### 11.7 Checks (corrected bot, final tree)
+
+| check | result | log |
+|---|---|---|
+| `pnpm check:boundaries && pnpm typecheck && pnpm exec vitest run --maxWorkers=6` | 124 files, **2,982 / 2,982 passed** | `data/suite_bf.txt` |
+| `pnpm build` | pass | `data/build_bf.txt` |
+| opt-in gates (`HUMAN_BALANCE_GATES=1`) | **12 / 12 passed** | `data/optin_gates_bf.txt` |
+
+Playwright was not re-run in pass 2. Pass 2 changed only test-side bot code and gate thresholds, and e2e does not
+use the human bot.

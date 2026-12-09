@@ -1,0 +1,114 @@
+
+> fire-sharker@0.1.0 build /home/ahirice/.local/share/hobotnica/worktrees/child-6011f86eb8d8ea3f
+> pnpm check:boundaries && pnpm typecheck && vite build && node scripts/check-web-bundle.mjs
+
+
+> fire-sharker@0.1.0 check:boundaries /home/ahirice/.local/share/hobotnica/worktrees/child-6011f86eb8d8ea3f
+> tsc -p tsconfig.sim.json --noEmit && node scripts/check-boundaries.mjs
+
+Boundary & determinism AST check passed (0 violations).
+
+> fire-sharker@0.1.0 typecheck /home/ahirice/.local/share/hobotnica/worktrees/child-6011f86eb8d8ea3f
+> tsc --noEmit
+
+vite v8.4.1 building client environment for production...
+transforming...
+✓ 1040 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                               1.20 kB │ gzip:   0.44 kB
+dist/assets/landmarks-jXwt5DCL.png            4.29 kB
+dist/assets/hero-planes-DAKxbGCX.png          4.52 kB
+dist/assets/landmarks-CnhL7aIW.png            4.74 kB
+dist/assets/landmarks-DXT9vyDm.png            4.88 kB
+dist/assets/hero-smoke-BdQeUch7.png           4.92 kB
+dist/assets/landmarks-MB9PJy-H.png            5.43 kB
+dist/assets/sheet-DeZoCJM3.png                5.73 kB
+dist/assets/sheet-CklC6-lu.png                6.88 kB
+dist/assets/landmarks-C_k7Oxw_.png            7.91 kB
+dist/assets/landmarks-BPqZ3VAr.png            7.98 kB
+dist/assets/landmarks-BciKdCLN.png            8.43 kB
+dist/assets/sheet-D5-oNFWu.png                9.34 kB
+dist/assets/landmarks-ksrEHXoy.png            9.64 kB
+dist/assets/landmarks-rno7qqRn.png           10.06 kB
+dist/assets/core_s2-CCplIuJf.json            10.20 kB │ gzip:   3.24 kB
+dist/assets/landmarks-DbJQNLAY.png           10.39 kB
+dist/assets/core_s4-CHE9Ea6v.json            10.91 kB │ gzip:   5.04 kB
+dist/assets/core_s3-s5cDgJRM.json            11.26 kB │ gzip:   5.01 kB
+dist/assets/core_s5-BM8-86EA.json            12.20 kB │ gzip:   6.44 kB
+dist/assets/landmarks-CXby3B3U.png           12.29 kB
+dist/assets/hero-sea-Cq5TslDK.png            13.49 kB
+dist/assets/core_s6-CrwdTYxg.json            14.02 kB │ gzip:   4.84 kB
+dist/assets/core_s1-BHDTm9pq.json            15.83 kB │ gzip:   5.83 kB
+dist/assets/sheet-Cqzj416j.png               16.41 kB
+dist/assets/sheet-D0RW1Rri.png               16.58 kB
+dist/assets/classic_s2-ACNFiluV.json         18.72 kB │ gzip:   6.54 kB
+dist/assets/classic_s1-Budp3LyC.json         18.83 kB │ gzip:   7.32 kB
+dist/assets/classic_s3-DekbGPY0.json         19.88 kB │ gzip:   5.14 kB
+dist/assets/classic_s5-DP-XZ_qz.json         19.99 kB │ gzip:   7.52 kB
+dist/assets/classic_s4-CmXJAcFD.json         20.01 kB │ gzip:   8.22 kB
+dist/assets/sheet-Buz21JSm.png               20.04 kB
+dist/assets/classic_s6-BVqhCQOX.json         21.18 kB │ gzip:   7.05 kB
+dist/assets/classic_s8-PXsd3TTm.json         21.20 kB │ gzip:   4.48 kB
+dist/assets/classic_s7-DpZX19ty.json         21.29 kB │ gzip:   7.95 kB
+dist/assets/classic_s10-QOCnoed2.json        21.97 kB │ gzip:   6.43 kB
+dist/assets/classic_s9-rEZcz90A.json         21.98 kB │ gzip:   7.50 kB
+dist/assets/sheet-DutdfQrw.png               22.85 kB
+dist/assets/sheet-71ZLJaXr.png               26.39 kB
+dist/assets/sheet-BuOffvog.png               30.22 kB
+dist/assets/sheet-UHmaUx5K.png               32.74 kB
+dist/assets/hero-coast-B1ONUkm3.png          33.76 kB
+dist/assets/sheet-d4znAg7_.png               35.94 kB
+dist/assets/sheet-D-usSUKm.png               41.62 kB
+dist/assets/fmWorklet-8B9Wirbj.js            42.68 kB
+dist/assets/sheet-DaXaLocf.png               42.93 kB
+dist/assets/sheet-C22uCr_4.png               45.51 kB
+dist/assets/sheet-BhfItXdn.png               49.30 kB
+dist/assets/sheet-BQ0ihE1S.png               51.67 kB
+dist/assets/sheet-ivr65B4o.png               55.39 kB
+dist/assets/sheet-DR3y5HLI.png               60.40 kB
+dist/assets/sheet-il-JB3_E.png               61.69 kB
+dist/assets/sheet-DsYVlCeK.png               66.27 kB
+dist/assets/sheet-s82ud3xT.png               75.67 kB
+dist/assets/sheet-JvNrj6aN.png               76.35 kB
+dist/assets/sheet-lBICdPav.png               80.34 kB
+dist/assets/sheet-C1mQyo12.png               89.75 kB
+dist/assets/sheet-DuU_o4Px.png              125.04 kB
+dist/assets/tileset-Bonnl1St.json           736.83 kB │ gzip:  41.91 kB
+dist/assets/tileset-DC6LQ4c1.json           816.02 kB │ gzip:  49.13 kB
+dist/assets/tileset-CaN4P_wg.json           825.55 kB │ gzip:  65.52 kB
+dist/assets/tileset-BAJ-oyec.json           887.20 kB │ gzip:  72.57 kB
+dist/assets/tileset-DXLyvogP.json           895.53 kB │ gzip:  86.29 kB
+dist/assets/tileset-CMnwtP83.json           928.41 kB │ gzip:  53.07 kB
+dist/assets/tileset-C0PpkRDe.json           935.82 kB │ gzip:  88.96 kB
+dist/assets/tileset-Bnjs-15y.json           946.46 kB │ gzip: 104.06 kB
+dist/assets/tileset-ByUvg8Rl.json           951.57 kB │ gzip:  68.54 kB
+dist/assets/tileset-vvoxrNC0.json           952.56 kB │ gzip:  85.99 kB
+dist/assets/tileset-Dr_IkRTw.json           953.40 kB │ gzip:  79.95 kB
+dist/assets/tileset-CVeeJ6FW.json           980.75 kB │ gzip:  82.48 kB
+dist/assets/tileset-QA39o9Ua.json           994.52 kB │ gzip: 101.56 kB
+dist/assets/tileset-OmHMvyIT.json           994.74 kB │ gzip:  96.74 kB
+dist/assets/tileset-CFXdmI_D.json         1,015.69 kB │ gzip:  76.16 kB
+dist/assets/tileset-B10MKh8F.json         1,021.82 kB │ gzip:  90.12 kB
+dist/assets/index-4FeecQyy.css                1.10 kB │ gzip:   0.62 kB
+dist/assets/ui-CRW5KJ3U.css                 151.61 kB │ gzip:  36.66 kB
+dist/assets/fmWorklet-aZ3XKgpA.js             0.12 kB │ gzip:   0.13 kB │ map:     0.10 kB
+dist/assets/rolldown-runtime-BLXQ4ufn.js      0.77 kB │ gzip:   0.44 kB
+dist/assets/render-bakery-B4dPyrIx.js       124.97 kB │ gzip:  40.56 kB │ map:   550.11 kB
+dist/assets/content-sectors-DZ_WCW7p.js     139.83 kB │ gzip:   8.92 kB │ map:   381.25 kB
+dist/assets/audio-tracks-DjuKyMVl.js        181.51 kB │ gzip:  43.71 kB │ map:   595.55 kB
+dist/assets/react-B4G23hPV.js               218.27 kB │ gzip:  68.18 kB │ map: 1,054.87 kB
+dist/assets/ui-Djf-IKJ_.js                  219.25 kB │ gzip:  78.81 kB │ map:   738.80 kB
+dist/assets/sim-content-DyxF7Og5.js         439.92 kB │ gzip: 102.67 kB │ map: 1,722.48 kB
+dist/assets/art-assets-Dunv8Gju.js          538.07 kB │ gzip:  65.40 kB │ map:    39.27 kB
+dist/assets/pixi-Bgb_z4-B.js                595.53 kB │ gzip: 172.97 kB │ map: 2,680.71 kB
+dist/assets/index-CmAXUAdE.js               647.75 kB │ gzip: 196.64 kB │ map: 2,524.22 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 600 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 407ms
+Web bundle check passed: 58 dist/ text files (28188 KiB), 0 Tauri SDK references.
+EXIT 0
