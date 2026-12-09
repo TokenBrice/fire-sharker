@@ -187,25 +187,25 @@ const TURRET_L = 'boss_c7_bomber_trio_turret_l';
 const TURRET_R = 'boss_c7_bomber_trio_turret_r';
 
 /** Wingmen are this fraction of the lead (`WING_SCALE`). */
-export const V8_C7_WING_SCALE = 0.76;
-/** Ground shadow of the formation, far below: long, to the lower-right (`AIR_SHADOW`). */
-export const V8_C7_AIR_SHADOW = [26, 32] as const;
+export const V8_C7_WING_SCALE = 0.54;
+/** Ground shadow of the formation, 45° lower-right (`AIR_SHADOW`). */
+export const V8_C7_AIR_SHADOW = [24, 26] as const;
 /** Bank roll per ship (deg) and the roll axis height (`BANK_ROLL`, `ROLL_Z`). */
 export const V8_C7_BANK_ROLL_DEG: Readonly<Record<Ship, number>> = { lead: 12, wl: 16, wr: 16 };
 export const V8_C7_ROLL_Z = 11;
-/** Engines (right side, lead units): [x, cowl front y] (`ENGINES`). */
-export const V8_C7_ENGINES: readonly (readonly [number, number])[] = [[36, 46], [51, 41]];
+/** Engines (right side, lead units): [x, cowl front y] (`ENGINES`). Lead carries 4; wingmen carry index 0 (twin). */
+export const V8_C7_ENGINES: readonly (readonly [number, number])[] = [[32, 37], [41.5, 31.5]];
 /** Engines that burn out at tier 2 and tier 3 per ship, lead units (`DEAD_ENGINES`). */
 export const V8_C7_DEAD_ENGINES: Readonly<Record<Ship, readonly [readonly [number, number], readonly [number, number]]>> = {
-  lead: [[-51, 32], [36, 37]],
-  wl: [[-36, 37], [51, 32]],
-  wr: [[51, 32], [-36, 37]],
+  lead: [[-41.5, 23.5], [32, 29]],
+  wl: [[-32, 29], [32, 29]],
+  wr: [[32, 29], [-32, 29]],
 };
 /** Render-only gunners (lead units): dorsal turret per ship and the tail gun (`DORSAL_TURRET`, `TAIL_TURRET`). */
-export const V8_C7_DORSAL: Readonly<Record<Ship, readonly [number, number]>> = { lead: [0, -22], wl: [0, 0], wr: [0, 0] };
-export const V8_C7_TAIL = [0, -53] as const;
+export const V8_C7_DORSAL: Readonly<Record<Ship, readonly [number, number]>> = { lead: [0, -22], wl: [0, -2], wr: [0, -2] };
+export const V8_C7_TAIL = [0, -49] as const;
 /** Right wing-tip lamp (lead units, `TIP`). */
-export const V8_C7_TIP = [60, 20] as const;
+export const V8_C7_TIP = [45.5, 20] as const;
 /** Break-up frames (`FALL_ANGLES`, `FALL_SCALES`). */
 export const V8_C7_FALL_ANGLES = 8;
 export const V8_C7_FALL_SCALES = 3;
@@ -336,13 +336,14 @@ function shipLife(s: Ship, ox: number, oy: number, bank: -1 | 0 | 1, tier: numbe
   const small = s !== 'lead';
   const [e2, e3] = V8_C7_DEAD_ENGINES[s];
   const dead2 = tier >= 2, dead3 = tier >= 3;
-  // props: a disc spinning on every running engine, a feathered prop on the dead ones
+  // props: a disc spinning on every running engine, a feathered prop on the dead ones (lead 4, wingmen twin)
+  const engCount = small ? 1 : V8_C7_ENGINES.length;
   for (const side of [-1, 1] as const) {
-    for (let i = 0; i < V8_C7_ENGINES.length; i++) {
+    for (let i = 0; i < engCount; i++) {
       const [ex, ey] = V8_C7_ENGINES[i]!;
       const x = side * ex;
       const stopped = (dead2 && e2[0] === x) || (dead3 && e3[0] === x);
-      const [px, py] = proj(s, bank, x, ey + 2.5, 4.4);
+      const [px, py] = proj(s, bank, x, ey + 2.2, 4.2);
       const id = stopped ? (small ? 'v8b_c7_prop_s_stop' : 'v8b_c7_prop_stop') : `v8b_c7_prop${small ? '_s' : ''}_${(tick + i * 2 + (side > 0 ? 1 : 0) + seed) & 3}`;
       emit(id, ox + px, oy + py, layer, stopped ? 1 : 0.85);
     }
@@ -352,19 +353,18 @@ function shipLife(s: Ship, ox: number, oy: number, bank: -1 | 0 | 1, tier: numbe
   const [gx, gy] = proj(s, bank, dx, dy, 12.6);
   const dDir = s === 'lead' ? sweep9(t, 260, seed, 1, 7) : sweep9(t, 150, seed);
   emit(`v8b_c7_dorsal${small ? '_s' : ''}_d0${dDir}`, ox + gx, oy + gy, layer);
-  const [tx, ty] = proj(s, bank, V8_C7_TAIL[0], V8_C7_TAIL[1], 3.4);
+  const tailY = small ? -43 : V8_C7_TAIL[1];
+  const [tx, ty] = proj(s, bank, V8_C7_TAIL[0], tailY, 3.4);
   emit(`v8b_c7_tail${small ? '_s' : ''}_d0${sweep9(t, 210, seed + 1.3, 0, V8_C7_TAIL_DIRS - 1)}`, ox + tx, oy + ty, layer);
-  // navigation lamps: red on the port tip (screen right: the ship faces the player), green starboard, white tail
+  // navigation lamps: red port / green starboard tips; lead gets a crisp red dorsal beacon (no blurry white tail blob)
   const [rx, ry] = proj(s, bank, V8_C7_TIP[0], V8_C7_TIP[1], 4);
   const [lx, ly] = proj(s, bank, -V8_C7_TIP[0], V8_C7_TIP[1], 4);
   const blink = entering ? (t % 10) < 5 : (t + seed * 11) % 64 < 40;
-  lamp('red', ox + rx, oy + ry, blink, layer, entering ? 1.6 : 1);
-  lamp('green', ox + lx, oy + ly, entering ? !blink : blink, layer, entering ? 1.6 : 0.8);
-  const [wx, wy] = proj(s, bank, 0, -56, 3);
-  lamp('white', ox + wx, oy + wy, (t + 20 + seed * 7) % 90 < 50, layer, 0.7);
+  lamp('red', ox + rx, oy + ry, blink, layer, entering ? 1.1 : 0.45);
+  lamp('green', ox + lx, oy + ly, entering ? !blink : blink, layer, entering ? 1.1 : 0.4);
   if (s === 'lead') {
-    const [bx2, by2] = proj(s, bank, 0, -33, 12);
-    lamp('red', ox + bx2, oy + by2, (t % 48) < 8, layer, 1.2);
+    const [bx2, by2] = proj(s, bank, 0, -34, 12);
+    lamp('red', ox + bx2, oy + by2, (t % 48) < 8, layer, 0.75);
   }
   // damage: tier 1 wisps from the engine that is failing, tier 2 it burns and trails soot, tier 3 a second one too
   if (tier >= 1) {
@@ -500,7 +500,7 @@ export function v8C7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const id = frameId('lead', 3, 0);
       emit(id, V8_C7_AIR_SHADOW[0], V8_C7_AIR_SHADOW[1], 'shadow', 0.9);
       emit(id, 0, 0, 'over');
-      const spots: readonly (readonly [number, number])[] = [[-51, 32], [36, 37], [-36, 37], [51, 32], [0, -10], [-20, 20]];
+      const spots: readonly (readonly [number, number])[] = [[-42, 23], [33, 29], [-33, 29], [42, 23], [0, -10], [-18, 20]];
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
         fire(x, y, t, 90 + i, i < 4, 'top');

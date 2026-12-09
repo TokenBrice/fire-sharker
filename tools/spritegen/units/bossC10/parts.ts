@@ -106,10 +106,14 @@ export function coreMesh(state: 'locked' | 'bay' | 'exposed'): Mesh {
     }
     m.push(...block(ring(0, 0, 3.2, 8), -1, 1.8, BRASS, BRASS, BRASS_LT, 1));
   } else {
-    // the furnace heart: a white-hot crucible stepped up out of the glowing floor, clamped by four iron lugs
-    m.push(...disc(0, 0, 11, -9.6, -5.5, FURN_LT, { ts: 0.86 }, 18));
-    m.push(...disc(0, 0, 6, -5.5, -3, FURN_LT, { ts: 0.7 }, 12));
-    for (const a of [0.785, 2.356, 3.927, 5.498]) m.push(...rotZ(sbox(12, -2, 18, 2, -4, 0.5, IRON, { ts: 0.85 }), a));
+    // the furnace heart: recessed dark iron containment ring + 6 radial heat-sink jaws gripping a layered crucible
+    m.push(...annulus(11.2, 15.6, -5.5, -1.5, IRON_DK, 20));
+    m.push(...disc(0, 0, 10.5, -9.2, -5.0, FURN_LT, { ts: 0.84 }, 18));
+    m.push(...disc(0, 0, 5.6, -5.0, -2.4, FURN_LT, { ts: 0.68 }, 12));
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.25;
+      m.push(...rotZ(sbox(9.2, -1.8, 17.6, 1.8, -4.2, 0.8, k % 2 ? BRASS_DK : IRON, { ts: 0.86 }), a));
+    }
   }
   return m;
 }

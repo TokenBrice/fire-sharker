@@ -43,8 +43,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c7-boss');
 
 /** Pinned SHA-256 hashes of the committed c7-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'c05415ddae69c3f14b93cb32e8888de9cb3fad0f543150c509039f34c92e7253',
-  image: '6b5b7ef0ac21a11ddc3f6d6d7c9292f26dfd87a3e0e44e2424b0b5dd460728d9',
+  manifest: 'b0f15165bf6022e80b02629b1a450454af8241e64c57b19b26a2e4811888d299',
+  image: '319f86d47047c550058223d870b16d2120de7f9e0addf3cda245ebec9e3cce50',
 } as const;
 
 interface Entry {
@@ -211,14 +211,16 @@ describe('v0.8 art bible: Stage 7 boss pack (assets/sprites/c7-boss)', () => {
     for (let a = 0; a < V8_C7_FALL_ANGLES; a++) expect(byId.has(`v8b_c7_lead_piece_r_a${a}`)).toBe(true);
   });
 
-  it('scale: the lead spans >= 118 px and >= 100 px nose to tail; wingmen are ~0.76 of it; banking narrows the span', () => {
+  it('scale: the lead spans >= 92 px and >= 100 px nose to tail; wingmen are ~0.54 of it and clear the 76 px sim spacing; banking narrows the span', () => {
     const lead = inspect(byId.get('v8b_c7_lead_t0_b0')!);
-    expect(lead.bbox[0]).toBeGreaterThanOrEqual(118);
+    expect(lead.bbox[0]).toBeGreaterThanOrEqual(92);
     expect(lead.bbox[1]).toBeGreaterThanOrEqual(100);
     for (const s of ['wl', 'wr'] as const) {
       const w = inspect(byId.get(`v8b_c7_${s}_t0_b0`)!);
-      expect(w.bbox[0] / lead.bbox[0]).toBeGreaterThan(0.72);
-      expect(w.bbox[0] / lead.bbox[0]).toBeLessThan(0.8);
+      expect(w.bbox[0] / lead.bbox[0]).toBeGreaterThan(0.5);
+      expect(w.bbox[0] / lead.bbox[0]).toBeLessThan(0.6);
+      // Zero wing-on-wing overlap at the sim's minimum 76 px center-to-center spacing
+      expect((lead.bbox[0] + w.bbox[0]) / 2, `${s} clears lead wing`).toBeLessThanOrEqual(76);
       expect(inspect(byId.get(`v8b_c7_${s}_t0_bp1`)!).bbox[0]).toBeLessThan(w.bbox[0]);
     }
   });

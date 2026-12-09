@@ -7,8 +7,8 @@ import { blank, hash, setPx } from './lib.ts';
 
 const n = (name: string) => RAMPS[name]!.length;
 
-/** Hull ground-shadow offset while flying (screen px, long to the lower-right: it flies high). */
-export const FLY_SHADOW = [28, 54] as const;
+/** Hull ground-shadow offset while flying (screen px, true 45° lower-right). */
+export const FLY_SHADOW = [34, 36] as const;
 /** Vapour trail frames (scrolling up-screen 3 px per frame). */
 export const TRAIL = { w: 5, h: 64, frames: 4, step: 3 } as const;
 
@@ -117,10 +117,10 @@ function impactFrame(k: number): Frame {
 function debrisFrame(v: number): Frame {
   const f = blank(9, 9);
   const P: Record<number, [number, number, string, number][]> = {
-    0: [[1, 4, 'naval_steel', 4], [2, 4, 'naval_steel', 3], [3, 3, 'navy_hull', 2], [4, 3, 'navy_hull', 2], [5, 3, 'navy_hull', 1], [4, 4, 'dark_metal', 0]],
-    1: [[3, 3, 'navy_hull', 3], [4, 3, 'navy_hull', 2], [3, 4, 'navy_hull', 2], [4, 4, 'navy_hull', 1], [5, 4, 'dark_metal', 0], [5, 5, 'dark_metal', 0]],
+    0: [[1, 4, 'naval_steel', 4], [2, 4, 'naval_steel', 3], [3, 3, 'gantry_olive', 2], [4, 3, 'gantry_olive', 2], [5, 3, 'gantry_olive', 1], [4, 4, 'dark_metal', 0]],
+    1: [[3, 3, 'gantry_olive', 3], [4, 3, 'gantry_olive', 2], [3, 4, 'gantry_olive', 2], [4, 4, 'gantry_olive', 1], [5, 4, 'dark_metal', 0], [5, 5, 'dark_metal', 0]],
     2: [[2, 2, 'livery_ivory', 4], [3, 3, 'livery_ivory', 3], [4, 4, 'livery_red', 2], [5, 5, 'dark_metal', 0]],
-    3: [[3, 2, 'naval_steel', 4], [4, 2, 'naval_steel', 3], [3, 3, 'naval_steel', 2], [4, 3, 'navy_hull', 1], [5, 3, 'dark_metal', 0]],
+    3: [[3, 2, 'naval_steel', 4], [4, 2, 'naval_steel', 3], [3, 3, 'naval_steel', 2], [4, 3, 'foundry_iron', 1], [5, 3, 'dark_metal', 0]],
   };
   for (const [x, y, r, t] of P[v]!) setPx(f, x, y, r, t);
   return f;

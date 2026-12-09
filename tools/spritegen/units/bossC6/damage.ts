@@ -1,7 +1,6 @@
-// `boss_c6_super_bomber` damage (v0.8 b6): cumulative overlays (holed wing panels with torn bare-metal lips and soot
-// streaked aft by the airflow, torn control surfaces, tier-3 holes glowing from fires inside the wing) and the break-up:
-// the centre section (fuselage and wing roots) plus three falling sections (both outer wings snapped at the inner gun
-// stations, and the tail) in progressive tumble frames.
+// `boss_c6_super_bomber` damage (v0.8 b6 / w5-a3): bold cumulative torn-wing overlays (ripped plating exposing internal
+// bare-metal spars and ribs, deep chewed-out trailing-edge flaps, heavy aft soot plumes, glowing tier-3 wing fires)
+// and the break-up: centre section plus three falling sections in progressive tumble frames.
 
 import { rotY, rotZ, translate, type Mesh } from '../../mesh.ts';
 import { render, type Frame, type RenderSpec } from '../../render.ts';
@@ -10,39 +9,43 @@ import { alphaAt, blank, clearPx, hash, rampAt, setPx } from './lib.ts';
 
 /** Damage spots (screen px from the boss origin): [x, y, radius, tier]. Runtime fires and smoke use the same table. */
 export const DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-114, 4, 5, 1], [40, 6, 5, 1], [-18, -62, 4, 1],
-  [-88, -10, 7, 2], [80, -4, 6, 2], [14, 52, 5, 2], [-40, 18, 6, 2],
-  [116, -4, 7, 3], [-60, -20, 7, 3], [54, 20, 7, 3], [-8, -42, 6, 3],
+  [-114, 4, 6, 1], [40, 6, 6, 1], [-18, -62, 5, 1],
+  [-88, -10, 9, 2], [80, -4, 8, 2], [14, 52, 6, 2], [-40, 18, 8, 2],
+  [116, -4, 9, 3], [-60, -20, 9, 3], [54, 20, 9, 3], [-8, -42, 7, 3],
 ];
-/** Torn control surfaces: [x0, x1] spans of the trailing edge chewed away, by tier. */
-export const TORN: readonly (readonly [number, number, 2 | 3])[] = [[-112, -96, 2], [92, 110, 3], [-80, -70, 3]];
+/** Torn control surfaces: [x0, x1] spans of the trailing edge chewed deep into the wing, by tier. */
+export const TORN: readonly (readonly [number, number, 2 | 3])[] = [
+  [-114, -92, 2], [90, 114, 3], [-82, -68, 3], [46, 62, 2],
+];
 
-const navyish = (n: string) => n === 'navy_hull' || n === 'naval_steel' || n === 'livery_ivory' || n === 'livery_red';
+const hullMat = (n: string) => n === 'gantry_olive' || n === 'foundry_iron' || n === 'naval_steel' || n === 'livery_ivory' || n === 'livery_red';
 
-/** Paint holes / scorch / soot into `work` (a copy of `src`) for every spot up to `tier`. */
+/** Paint torn-skin holes, exposed wing ribs, scorch & aft soot into `work` for every spot up to `tier`. */
 function holes(src: Frame, work: Frame, spots: readonly (readonly [number, number, number, number])[], tier: number, ax: number, ay: number, glow: boolean): void {
   for (const [sx, sy, r, t] of spots) {
     if (t > tier) continue;
     const cx = ax + sx, cy = ay + sy;
-    const R = r + 2;
-    for (let y = Math.floor(cy - R - 10); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
+    const R = r + 3;
+    for (let y = Math.floor(cy - R - 14); y <= cy + R; y++) for (let x = Math.floor(cx - R); x <= cx + R; x++) {
       const c = rampAt(src, x, y);
       if (!c) continue;
       const [name, tone] = c;
-      const d = Math.hypot(x - cx, y - cy) + (hash(x, y, t + 11) - 0.5) * 3;
-      const holeR = t === 1 ? r * 0.45 : r * 0.7;
+      const d = Math.hypot(x - cx, y - cy) + (hash(x, y, t + 11) - 0.5) * 3.4;
+      const holeR = t === 1 ? r * 0.5 : r * 0.76;
       if (d < holeR) {
-        // torn skin: bare-metal lip on the lit (upper-left) rim, dark ribs inside, fire below at tier 3
-        const lip = d > holeR - 1.4;
+        // torn wing plating: gleaming curled metal lip on upper-left, internal steel wing ribs & dark interior, fire at t3
+        const lip = d > holeR - 1.6;
+        const rib = ((x - ax) % 4 === 0) || ((y - ay) % 5 === 0);
         if (lip && x <= cx && y <= cy) setPx(work, x, y, 'naval_steel', 4);
         else if (lip) setPx(work, x, y, 'naval_steel', 1);
-        else if (glow && hash(x, y, 5) < 0.4) setPx(work, x, y, 'core_amber', hash(x, y, 6) < 0.5 ? 2 : 3);
-        else setPx(work, x, y, 'dark_metal', (x + y) % 3 === 0 ? 2 : 0);
-      } else if (d < r) {
-        setPx(work, x, y, navyish(name) ? 'navy_hull' : name, Math.max(0, (navyish(name) ? Math.min(tone, 2) : tone) - 1));
-      } else if (y < cy - r * 0.4 && Math.abs(x - cx) < r * 0.55 && hash(x, Math.floor(y / 2), t) < 0.75 && d < R + 10) {
-        // soot streaked aft (up-screen) by the airflow
-        if (navyish(name)) setPx(work, x, y, 'navy_hull', Math.max(0, Math.min(tone, 2) - 1));
+        else if (glow && d < holeR * 0.55 && hash(x, y, 5) < 0.45) setPx(work, x, y, 'core_amber', hash(x, y, 6) < 0.5 ? 2 : 3);
+        else if (rib && t >= 2) setPx(work, x, y, 'naval_steel', 2);
+        else setPx(work, x, y, 'dark_metal', (x + y) % 3 === 0 ? 1 : 0);
+      } else if (d < r + 1.2) {
+        const dst = name === 'foundry_iron' || name === 'gantry_olive' ? name : 'foundry_iron';
+        setPx(work, x, y, dst, Math.max(0, Math.min(tone, 2) - 1));
+      } else if (y < cy - r * 0.35 && Math.abs(x - cx) < r * 0.65 && hash(x, Math.floor(y / 2), t) < 0.78 && d < R + 14) {
+        if (hullMat(name)) setPx(work, x, y, 'foundry_iron', Math.max(0, Math.min(tone, 2) - 1));
       }
     }
   }
@@ -52,19 +55,21 @@ function holes(src: Frame, work: Frame, spots: readonly (readonly [number, numbe
 export function paintDamage(hull: Frame, tier: 1 | 2 | 3, ax: number, ay: number): Frame {
   const work: Frame = { ...hull, rgba: Uint8Array.from(hull.rgba) };
   holes(hull, work, DAMAGE_SPOTS, tier, ax, ay, tier >= 3);
-  // torn ailerons / flaps: the trailing 4-6 px chewed into a dark ragged gap with bare ribs and a bent lit flap edge
+  // torn ailerons / flaps: trailing edge chewed 6-11 px deep into a dark jagged notch with exposed bare steel ribs
   for (const [x0, x1, t] of TORN) {
     if (t > tier) continue;
     for (let sx = x0; sx <= x1; sx++) {
       const te = teAt('A', sx), le = leAt('A', sx);
-      const depth = 3 + Math.round(3 * Math.sin(((sx - x0) / (x1 - x0)) * Math.PI)) + (hash(sx, 1, t) < 0.4 ? 1 : 0);
+      const depth = 5 + Math.round(5 * Math.sin(((sx - x0) / (x1 - x0)) * Math.PI)) + (hash(sx, 1, t) < 0.45 ? 2 : 0);
       const x = ax + sx;
       for (let k = 0; k <= depth; k++) {
         const y = Math.round(ay + te + 1 + k);
         const c = rampAt(hull, x, y);
-        if (!c || y > ay + le - 6) continue;
-        if (k === depth) setPx(work, x, y, 'naval_steel', 3);
-        else setPx(work, x, y, 'dark_metal', (sx & 1) && k > 0 ? 2 : 0);
+        if (!c || y > ay + le - 8) continue;
+        if (k === depth) setPx(work, x, y, 'naval_steel', 4);
+        else if (k === depth - 1) setPx(work, x, y, 'naval_steel', 2);
+        else if (sx % 3 === 0 && k > 1) setPx(work, x, y, 'naval_steel', 1);
+        else setPx(work, x, y, 'dark_metal', 0);
       }
     }
   }
@@ -79,17 +84,14 @@ export function paintDamage(hull: Frame, tier: 1 | 2 | 3, ax: number, ay: number
 
 // ── Break-up ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** The wings snap just outboard of the inner gun stations; the tail breaks off at the rear dorsal ring. */
 export const BREAK_X = 54;
 export const BREAK_Y = -54;
 export type Piece = 'centre' | 'wingL' | 'wingR' | 'tail';
-/** Screen centre of each falling section (the overlay draws them relative to the boss origin). */
 export const PIECE_CENTRE: Readonly<Record<Exclude<Piece, 'centre'>, readonly [number, number]>> = {
   wingL: [-92, 2],
   wingR: [92, 2],
   tail: [0, -74],
 };
-/** Tumble frames per falling section (frame 0 = exactly as it broke off). */
 export const PIECE_FRAMES = 4;
 
 function inPiece(p: Piece, x: number, y: number): boolean {
@@ -107,10 +109,8 @@ function pieceMesh(p: Piece): Mesh {
   });
 }
 
-/** Burn a broken section: scorch the whole skin one step, holes everywhere, a ragged torn edge with embers. */
 function burn(f: Frame, seed: number, ragged: (x: number, y: number) => number, frameSpots: readonly (readonly [number, number, number, number])[], ax: number, ay: number): void {
   const src: Frame = { ...f, rgba: Uint8Array.from(f.rgba) };
-  // ragged break: erode pixels near the cut, then a bare-metal / ember lip on what is left
   for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
     if (!alphaAt(src, x, y)) continue;
     const d = ragged(x, y);
@@ -131,32 +131,29 @@ function burn(f: Frame, seed: number, ragged: (x: number, y: number) => number, 
   const work: Frame = { ...f, rgba: Uint8Array.from(f.rgba) };
   holes(f, work, frameSpots, 3, ax, ay, true);
   f.rgba.set(work.rgba);
-  // scorch: every navy / white / red skin pixel one step darker in broad blotches (the paint is burning off)
   for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
     const c = rampAt(f, x, y);
-    if (!c || !navyish(c[0])) continue;
+    if (!c || !hullMat(c[0])) continue;
     const blot = Math.sin(x * 0.21 + seed) + Math.sin(y * 0.17 - seed * 0.7) > 0.4;
-    if (blot) setPx(f, x, y, c[0] === 'livery_ivory' || c[0] === 'naval_steel' ? c[0] : 'navy_hull', Math.max(0, c[1] - (c[0] === 'livery_ivory' ? 2 : 1)));
+    if (blot) setPx(f, x, y, c[0] === 'livery_ivory' || c[0] === 'naval_steel' ? c[0] : 'foundry_iron', Math.max(0, c[1] - (c[0] === 'livery_ivory' ? 2 : 1)));
   }
 }
 
 export const WRECK_SPEC: RenderSpec = { ...AIRFRAME_SPEC, w: 132, h: 160, ax: 66, ay: 92, maxColours: 30 };
 export const PIECE_SPEC: RenderSpec = { ...AIRFRAME_SPEC, w: 112, h: 112, ax: 56, ay: 56, shadowReach: 60, maxColours: 24 };
 
-/** Centre section: fuselage, cockpit, wing roots and the two inner nacelles, torn off at both wing breaks and the tail. */
 export function renderCentre(): Frame {
   const f = render(pieceMesh('centre'), WRECK_SPEC);
   const ax = WRECK_SPEC.ax, ay = WRECK_SPEC.ay;
   burn(f, 31, (x, y) => {
     const sx = x - ax, sy = y - ay;
     const dx = BREAK_X - Math.abs(sx), dy = sy - BREAK_Y;
-    const d = Math.min(dx, dy + (Math.abs(sx) > 18 ? 0 : 0));
+    const d = Math.min(dx, dy);
     return d < 0 ? -1 : d;
   }, [[-30, 14, 7, 3], [24, -14, 8, 3], [0, 30, 6, 3], [-12, -34, 6, 3], [40, 22, 5, 3]], ax, ay);
   return f;
 }
 
-/** One falling section at tumble frame `k` (rotated about its own centre). */
 export function renderPiece(p: Exclude<Piece, 'centre'>, k: number): Frame {
   const [cx, cy] = PIECE_CENTRE[p];
   const side = p === 'wingL' ? -1 : p === 'wingR' ? 1 : 0;
@@ -167,7 +164,6 @@ export function renderPiece(p: Exclude<Piece, 'centre'>, k: number): Frame {
   if (spin) m = rotZ(m, spin, 0, 0);
   const f = render(m, PIECE_SPEC);
   const ax = PIECE_SPEC.ax, ay = PIECE_SPEC.ay;
-  // ragged edge where the piece broke off (measured in piece-local, unrotated coordinates)
   const cs = Math.cos(-spin), sn = Math.sin(-spin);
   burn(f, 40 + (side + 1) * 7 + k, (x, y) => {
     const lx = (x - ax) * cs - (y - ay) * sn + cx, ly = (x - ax) * sn + (y - ay) * cs + cy;

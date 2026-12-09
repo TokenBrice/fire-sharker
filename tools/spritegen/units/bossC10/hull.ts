@@ -1,19 +1,17 @@
-// Classic Stage 10 final boss `boss_c10_mega_fortress`, v0.8 b10 rebuild: a towering citadel seen from above that fills
-// the top of the screen edge to edge. Track L geometry with oblique lift `O`: every roof is placed by its SCREEN position,
-// so the sim sockets land exactly where the sim puts them; walls hang south of their roofs and show as faces.
+// Classic Stage 10 final boss `boss_c10_mega_fortress`, v0.8 b10 / w5-a3 rebuild: a towering citadel seen from above,
+// trimmed to ~238 px wide (<= 242 px on the 270 px field) so its outworks, galleries, searchlight towers and bastions
+// stay readable across its patrol sway instead of being sliced off by the screen edges, while remaining the most
+// massive boss in the game.
 //
 // Sim sockets (screen px from the boss origin; READ-ONLY sim data in src/content/classic/bosses/c10MegaFortress.ts):
 //   core (0,36) r17 · quad main gun (0,-36) r14 · bastions (±58,62) and (±58,-54) r12. Core attacks leave the origin.
-// Chosen design (study A, with study C's angular outworks): a keep stepping up in four tiers toward the rear (enceinte
-// deck 18 · iron tier 34 · brick tier 48 · crown 62 with the main gun), four drum bastions, star-point outworks with
-// gun galleries and searchlight towers out to the screen edges, two tall rear smoke stacks, a slag trench in front.
-// Damage stages (cumulative, see damage.ts): 1 walls breached · 2 stacks and towers down · 3 brick tier collapsed and
-// the keep cracked open · wreck: a burnt-out shell with the keep fallen in.
+// Asymmetric corner bastion details break 4-way mirror symmetry: FL carries a heavy flank blast-shield parapet & ammo
+// chute, RR carries a brass rangefinder/comms antenna tower, FR carries a radiator grille, RL carries a deck hoist.
 
 import { lathe, rotZ, translate, type Mesh, type P2 } from '../../mesh.ts';
 import type { Decal, RenderSpec } from '../../render.ts';
 import {
-  BRASS, BRASS_LT, BRICK, BRICK_DK, FURN, IRON, IRON_DK, O, PAVE, PAVE_DK, PAVE_LT,
+  BRASS, BRASS_LT, BRICK, BRICK_DK, FURN, IRON, IRON_DK, IRON_LT, O, PAVE, PAVE_DK, PAVE_LT,
   block, disc, flipX, hash, line, octo, patch, ring, sbox, slab,
 } from './lib.ts';
 
@@ -31,25 +29,25 @@ export const Z = {
 
 /** Render-only machinery positions (screen px from the origin); the overlay and the tests use the same numbers. */
 export const MACHINE = {
-  /** searchlight lenses on the outwork towers */
-  lamps: [[-114, -88], [114, -88]],
+  /** searchlight lenses on the outwork towers (pulled inward so they stay on-screen through sway) */
+  lamps: [[-98, -86], [98, -86]],
   /** smoke-stack mouths */
   stacks: [[-34, -88], [34, -88]],
   /** spiral battery (built into the keep's front wall just south of the origin, where core attacks leave) */
   battery: [0, 4],
   /** gun-gallery furnace slots on the outworks: [x, y] centres */
-  galleries: [[-121, -8], [-111, -8], [-101, -8], [101, -8], [111, -8], [121, -8]],
+  galleries: [[-107, -8], [-99, -8], [-91, -8], [91, -8], [99, -8], [107, -8]],
   /** furnace grates in the front wall and the slag trench */
   grates: [[-26, 76], [0, 76], [26, 76]],
   /** alarm beacons on the front corner turrets and the crown */
-  alarms: [[-120, 18], [120, 18], [0, -58]],
+  alarms: [[-102, 16], [102, 16], [0, -58]],
 } as const;
 
 export type Stage = 0 | 1 | 2 | 3 | 'wreck';
 const lvl = (st: Stage): number => (st === 'wreck' ? 4 : st);
 
 export const HULL_SPEC: RenderSpec = {
-  w: 280, h: 252, ax: 140, ay: 132, castShadow: true, oblique: O, coverage: 7, edgeStep: 1.4,
+  w: 244, h: 252, ax: 122, ay: 132, castShadow: true, oblique: O, coverage: 7, edgeStep: 1.4,
   contrast: 'punchy', shadowReach: 220, maxColours: 30, noCrease: ['core_amber'],
 };
 
@@ -67,10 +65,7 @@ export function drum(cx: number, cy: number, r: number, z: number, body: typeof 
   ];
 }
 
-/**
- * Rubble mound: chunks of brick and iron piled in an elliptical heap (screen centre, radii, peak height above `z0`).
- * Deterministic (integer hash `seed`).
- */
+/** Rubble mound: chunks of brick and iron piled in an elliptical heap. Deterministic (integer hash `seed`). */
 export function rubble(cx: number, cy: number, rx: number, ry: number, z0: number, h: number, seed: number, n = 26): Mesh {
   const m: Mesh = [];
   for (let i = 0; i < n; i++) {
@@ -96,34 +91,54 @@ export function hullMesh(st: Stage = 0): Mesh {
   const L = lvl(st);
   const m: Mesh = [];
 
-  // 1. Star-point outworks (bat wings): from the rear bastions out to the screen edges, tapering to the front.
+  // 1. Star-point outworks (trimmed cleanly to ±117 px → ~236-240 px hull width, <= 242 px):
+  //    massive angled brick-and-iron bastions with gun galleries, searchlight towers and front alarm turrets.
   m.push(...both((s) => {
     const w: Mesh = [];
-    w.push(...block(side([[62, -100], [118, -112], [140, -100], [132, -66], [140, -28], [134, 16], [118, 32], [94, 38], [70, 22]], s), 0, Z.wing, BRICK, PAVE_DK, IRON, 4));
-    // gun gallery: a long iron casemate on the outwork, its south face a row of furnace-lit gun slots
+    w.push(...block(side([[62, -98], [100, -108], [117, -94], [111, -62], [117, -26], [113, 14], [98, 30], [84, 35], [68, 20]], s), 0, Z.wing, BRICK, PAVE_DK, IRON, 4));
+    // gun gallery: compact armored casemate on the outwork, its south face a row of 3 furnace-lit gun slots
     const down = s > 0 ? L >= 2 : L >= 3;
-    if (!down) w.push(...block(side([[90, -40], [132, -44], [134, -14], [92, -12]], s), Z.wing, Z.gallery, IRON, IRON_DK, IRON, 3));
-    else w.push(...block(side([[90, -40], [132, -44], [134, -14], [92, -12]], s), Z.wing, Z.wing + 4, IRON, IRON_DK, IRON, 1.5), ...rubble(s * 112, -26, 18, 10, Z.wing, 7, 40 + s));
-    // searchlight tower (rear point) and a small corner turret (front point)
     if (!down) {
-      w.push(...drum(s * 114, -82, 14, Z.tower, BRICK));
-      w.push(...block(ring(s * 114, -88, 6, 12), Z.tower, Z.tower + 5, BRASS, IRON_DK, BRASS_LT, 1.5));
+      w.push(...block(side([[83, -40], [113, -43], [114, -14], [85, -12]], s), Z.wing, Z.gallery, IRON, IRON_DK, IRON, 3));
+      // asymmetric roof details on the two galleries (left: recessed vent deck; right: brass ammo cupola)
+      if (s < 0) w.push(...block([[-107, -34], [-91, -34], [-91, -24], [-107, -24]], Z.gallery, Z.gallery + 2.5, IRON, IRON_DK, IRON_LT, 1.0));
+      else w.push(...block(ring(100, -28, 6, 12), Z.gallery, Z.gallery + 3.5, BRASS, IRON_DK, BRASS_LT, 1.2));
+    } else w.push(...block(side([[83, -40], [113, -43], [114, -14], [85, -12]], s), Z.wing, Z.wing + 4, IRON, IRON_DK, IRON, 1.5), ...rubble(s * 98, -26, 14, 10, Z.wing, 7, 40 + s));
+    // searchlight tower (rear point, pulled inward to ±98) and front corner alarm turret (±102)
+    if (!down) {
+      w.push(...drum(s * 98, -81, 12, Z.tower, BRICK));
+      w.push(...block(ring(s * 98, -86, 5.5, 12), Z.tower, Z.tower + 5, BRASS, IRON_DK, BRASS_LT, 1.5));
     } else {
-      w.push(...block(ring(s * 114, -82, 18, 20), 0, 12, BRICK, BRICK_DK, BRICK, 2), ...rubble(s * 114, -80, 16, 12, 12, 9, 50 + s));
+      w.push(...block(ring(s * 98, -81, 15, 20), 0, 12, BRICK, BRICK_DK, BRICK, 2), ...rubble(s * 98, -79, 13, 10, 12, 9, 50 + s));
     }
-    w.push(...drum(s * 120, 22, 9, Z.wing + 9, IRON, 14));
+    w.push(...drum(s * 102, 20, 8, Z.wing + 9, IRON, 14));
     return w;
   }));
 
-  // 2. Enceinte (tier 1): brick walls linking the bastions, a dark iron deck; a raised rear block carries the stacks.
+  // 2. Enceinte (tier 1): brick walls linking the bastions, a paved deck; a raised rear block carries the stacks.
   m.push(...block(octo(-62, -76, 62, 68, 6), 0, Z.t1, BRICK, PAVE, IRON, 4));
   m.push(...block(octo(-50, -100, 50, -66, 6), 0, Z.rear, BRICK, PAVE, IRON, 4));
   // slag trench at the foot of the front wall (furnace grates glow in it), iron kerbs either side
   m.push(...sbox(-40, 77, 40, 86, -1.2, 0.2, FURN));
   m.push(...sbox(-42, 86, 42, 89, 0, 2, IRON, { ts: [0.99, 0.6] }));
 
-  // 3. Bastions (sim hardpoints): big drum towers, the rear pair taller.
+  // 3. Bastions (sim hardpoints): big drum towers, the rear pair taller — plus ASYMMETRIC per-bastion fortifications!
   for (const [x, y] of SOCKETS.bastions) m.push(...drum(x, y, 21, y < 0 ? Z.bastR : Z.bastF));
+  // FL (-58, +62): heavy curved armored flank blast-shield parapet wrapping the SW drum rim + beveled ammo locker
+  m.push(...block([[-81, 52], [-75, 48], [-74, 66], [-64, 77], [-71, 82], [-81, 70]], Z.t1, Z.bastF + 6, IRON, IRON_LT, BRASS, 2));
+  m.push(...block([[-74, 34], [-62, 34], [-62, 48], [-74, 48]], Z.t1, Z.t1 + 6, IRON, IRON_DK, IRON_LT, 1.5));
+  m.push(...sbox(-71, 38, -65, 44, Z.t1 + 6, Z.t1 + 7.5, BRASS));
+  // RR (+58, -54): asymmetric brass rangefinder / comms antenna mast on the visible SE bastion shoulder
+  if (L < 3) {
+    m.push(...block(ring(79, -49, 6.5, 12), Z.wing, Z.bastR + 8, IRON, IRON_DK, BRASS, 1.5));
+    m.push(...block(ring(79, -49, 2.8, 10), Z.bastR + 8, Z.bastR + 24, BRASS, BRASS_LT, BRASS_LT, 0.8));
+    m.push(...sbox(71, -50.4, 87, -47.6, Z.bastR + 20, Z.bastR + 23, BRASS_LT));
+  }
+  // FR (+58, +62): recessed dark exhaust radiator box on its outer-east shoulder (distinct from FL blast-shield)
+  m.push(...block([[76, 52], [84, 54], [83, 72], [75, 70]], Z.t1, Z.bastF - 4, IRON_DK, IRON, IRON_LT, 1.2));
+  // RL (-58, -54): heavy armored ammo hoist / deck stanchion tucked on its west flank (distinct from RR antenna mast)
+  m.push(...block([[-82, -62], [-74, -62], [-74, -46], [-82, -46]], Z.wing, Z.bastR - 6, IRON, IRON_DK, IRON_LT, 1.5));
+  m.push(...sbox(-80, -56, -72, -52, Z.bastR - 6, Z.bastR + 1, BRASS));
 
   // 4. Keep: a stepped pyramid facing the player: dark iron tier walls, lit paved terraces; each tier throws a long
   //    hard shadow onto the terrace below. The crown is the main gun's barbette (quad socket).
@@ -131,7 +146,6 @@ export function hullMesh(st: Stage = 0): Mesh {
   if (L < 3) {
     m.push(...block(octo(-31, -63, 31, -6, 8), Z.t2, Z.t3, IRON, PAVE_LT, IRON, 4));
   } else {
-    // the upper tier's shoulders have collapsed onto the terrace below; a jagged core still carries the crown
     m.push(...block(octo(-22, -60, 22, -10, 5), Z.t2, L < 4 ? Z.t3 : Z.t2 + 6, IRON, PAVE, IRON, 2));
     m.push(...rubble(-26, -18, 12, 16, Z.t2, 9, 61), ...rubble(27, -22, 12, 14, Z.t2, 8, 62));
   }
@@ -140,13 +154,10 @@ export function hullMesh(st: Stage = 0): Mesh {
     m.push(...slab(octo(-20, -55, 20, -21, 6), Z.crown - 7, Z.crown - 5, BRASS));
     m.push(...disc(0, -36, 14, Z.crown, Z.crown + 0.3, IRON_DK, {}, 20));
   } else {
-    // the crown has fallen in: a burning mound of brick and iron on the shattered iron tier
     m.push(...rubble(0, -30, 26, 24, Z.t2 + 4, 16, 70, 46));
   }
 
   // 5. Spiral battery at the origin (core attacks leave here).
-  //    It is a furnace grate built into the foot of the upper tier's front wall, a few px south of the origin: a brass
-  //    frame round a dark iron grille whose slots glow (the overlay's vent flicker sits on it).
   if (L < 4) {
     m.push(...block([[-11, 0], [11, 0], [11, 8], [-11, 8]], Z.t2, Z.t2 + 3, BRASS, IRON_DK, BRASS_LT, 1.2));
   }
@@ -183,12 +194,13 @@ export function hullDecals(st: Stage = 0): Decal[] {
   for (const [x] of MACHINE.grates) d.push(patch(x - 4, 70, 9, 5, 0, 'citadel_iron', 0), patch(x - 3, 71, 7, 3, 0, 'core_amber', 2), patch(x - 3, 71, 7, 1, 0, 'core_amber', 4));
   // slag trench: bright molten seams
   d.push(line(-38, 80, 38, 80, 0, 'core_amber', 4), line(-38, 83, 38, 83, 0, 'core_amber', 3));
-  // rivet rows on the iron tier's front edge and the enceinte deck
-  
+  // rivet rows on the enceinte deck
   for (let x = -54; x <= 54; x += 9) if (Math.abs(x) > 26) d.push({ at: [x, 63 + Z.t1 * O, Z.t1 + 0.02], on: 'citadel_iron', px: [[0, 0, 'citadel_iron', 3]] });
   // spiral battery furnace vent
   if (L < 4) for (const x of [-7, -3, 1, 5]) d.push(patch(x, 2, 2, 4, Z.t2 + 3, 'core_amber', 3));
-  // hazard chevrons on the front corner turrets
+  // FR radiator grille slots + left gallery roof vent louvers (asymmetric detailing)
+  for (let y = 55; y <= 69; y += 3) d.push(patch(77, y, 5, 1, Z.bastF - 4, 'citadel_iron', 0));
+  if (L < 3) for (let y = -32; y <= -26; y += 3) d.push(patch(-104, y, 10, 1, Z.gallery + 2.5, 'citadel_iron', 0));
   return d;
 }
 
@@ -196,7 +208,7 @@ export function hullDecals(st: Stage = 0): Decal[] {
 export function tallMesh(): Mesh {
   return [
     ...drum(-58, 62, 21, Z.bastF), ...drum(58, 62, 21, Z.bastF),
-    ...drum(-120, 22, 9, Z.wing + 9, IRON, 14), ...drum(120, 22, 9, Z.wing + 9, IRON, 14),
+    ...drum(-102, 20, 8, Z.wing + 9, IRON, 14), ...drum(102, 20, 8, Z.wing + 9, IRON, 14),
   ];
 }
 /** Ground shadow offsets (screen px): the whole hull, and the tall front works (longer). */

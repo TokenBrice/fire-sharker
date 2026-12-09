@@ -42,8 +42,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c10-boss');
 
 /** Pinned SHA-256 hashes of the committed c10-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'cdad9e4db06ca2be80986e7002e1a5d66795b1da517f1fd2d6a9e5031a721b27',
-  image: '40c51855b1d7985f5aa4ba57e484bb9b59b61dc8a62b928f9b1f4e300e8075cd',
+  manifest: 'efce089bd261b63f70ed8d4e192864e9207d54c63f7336604195c7813aa63144',
+  image: 'f7419beedd5779f28cee3fa8db3a8e81b1e5d56c673b2de74766fadec681800a',
 } as const;
 
 interface Entry {
@@ -186,10 +186,11 @@ describe('v0.8 art bible: Stage 10 boss pack (assets/sprites/c10-boss)', () => {
     expect(byId.has(`v8b_c10_beam_${V8_C10_BEAM.frames}`)).toBe(false);
   });
 
-  it('fills the upper screen edge to edge: hull >= 270 px wide and >= 200 px tall, damage overlays share its frame', () => {
+  it('fills the upper screen without edge clipping: hull 230..242 px wide and >= 200 px tall, damage overlays share its frame', () => {
     const hullE = byId.get('v8b_c10_hull')!;
     const hull = inspect(hullE);
-    expect(hull.bbox[0]).toBeGreaterThanOrEqual(270);
+    expect(hull.bbox[0]).toBeGreaterThanOrEqual(230);
+    expect(hull.bbox[0]).toBeLessThanOrEqual(242);
     expect(hull.bbox[1]).toBeGreaterThanOrEqual(200);
     for (const id of ['v8b_c10_dmg_1', 'v8b_c10_dmg_2', 'v8b_c10_dmg_3', 'v8b_c10_wreck', 'v8b_c10_shadow_tall']) {
       const e = byId.get(id)!;
