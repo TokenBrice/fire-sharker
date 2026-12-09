@@ -21,6 +21,8 @@ const WEAVE_HALF_PERIOD_TICKS = 120;
 
 export const BOSS_C7_BOMBER_TRIO: BossDef = classicBoss({
   id: 'boss_c7_bomber_trio',
+  /** v0.9 b1: 6_000 t timeout (>= 40% headroom over the slowest `average` human-bot plane). */
+  timeoutTicks: 6_000,
   layer: 'air',
   maxHpSub: 840_000,
   extendOnDefeat: false,

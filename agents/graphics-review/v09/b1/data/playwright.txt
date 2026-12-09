@@ -1,0 +1,70 @@
+
+Running 44 tests using 5 workers
+
+  ✓   5 [chromium] › tests/e2e/v01a.spec.ts:34:3 › v0.1a Cross-Engine Determinism, Latency & Combat Gates › v0.1a-G1: browser replay matches Node golden finalStateHash bit-identically (2.0s)
+  ✓   2 [chromium] › tests/e2e/v04.spec.ts:134:3 › v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium & Firefox) › v04-P1: 5-Plane Flight Deck (1280x720 zero-scroll, weapon-bound plane cards, chassis rules, keyboard deck nav, zero Hangar & reducedFlash) (3.6s)
+  ✓   1 [chromium] › tests/e2e/v01b.spec.ts:33:3 › v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Overhaul & 2P Readability Gates › v0.1b-G1: fresh Sector 1 clear -> reload -> IndexedDB ProfileSaveV4 restore -> Flight Deck plane pick -> Backdraft Overhaul shreds ordnance (6.4s)
+  ✓   7 [chromium] › tests/e2e/v04.spec.ts:223:3 › v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium & Firefox) › v06-Flamer-Dodge: Launching sortie with wpn_flamer renders live combat (0 errors) & holding Shift activates HUD DODGE pill (4.5s)
+  ✓   9 [chromium] › tests/e2e/v04.spec.ts:258:3 › v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium & Firefox) › v04-P2: Flight Deck ProfileSaveV4 persistence (plane pick, 2P mode, Classic campaign, Arcade Pure) across reload & zero Hangar meta (3.9s)
+  ✓  10 [chromium] › tests/e2e/v04.spec.ts:331:3 › v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium & Firefox) › v04-P3: Clean Settings-Preserving V2->V4 IndexedDB Upgrade (legacy squadron_save archived verbatim, legacy checkpoint retired, settings verbatim) (2.2s)
+  ✘   6 [chromium] › tests/e2e/v01a.spec.ts:53:3 › v0.1a Cross-Engine Determinism, Latency & Combat Gates › v0.1a-G3 & G5: live combat smoke, latency probe <= 2 frames p95, and peak-boss capture (10.3s)
+  ✓   4 [chromium] › tests/e2e/v03.spec.ts:257:3 › v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates › v03-G1: Organic Gorge, Shark Fire, HUD Swap Cue & Multi-Resolution Fit (1280x720 & 1920x1080) (15.5s)
+  ✓   8 [chromium] › tests/e2e/v01b.spec.ts:163:3 › v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Overhaul & 2P Readability Gates › v0.1b-G2: 2P input guard blocks launch + 2P peak-boss Lv 6 Shark Fire coverage > 0 and <= 50% (v0.8 §4) in live Chromium (10.4s)
+  ✓  11 [chromium] › tests/e2e/v04.spec.ts:537:3 › v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium & Firefox) › v04-P4: In-Run Buildcraft (1 P -> Lv 2, P-tier progress, Zero Hit/Death Power & Build Loss, 2P Dual-Pane Refit Bay <= 572px, per-pilot reroll) (4.7s)
+  ✓  14 [chromium] › tests/e2e/v07.spec.ts:326:5 › v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & sortie kinds (Chromium & Firefox) › v07-E1-V1: non-destructive V1 -> V4 IndexedDB upgrade (profile_v4 written, squadron_save archived, legacy checkpoint retired with notice, settings & bosses kept) (2.8s)
+  ✓  12 [chromium] › tests/e2e/v06.spec.ts:411:3 › v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Built-In Classic 10-Stage Campaign (Chromium & Firefox) › v06-P1: Flight Deck zero-overflow @1280x800 & 820x640 · Volt Wasp NO BAY chassis · live combat 0/0 NO BAY · Shift DODGE · Pause PRECISION DODGE (6.2s)
+  ✓  16 [chromium] › tests/e2e/v07.spec.ts:326:5 › v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & sortie kinds (Chromium & Firefox) › v07-E1-V2: non-destructive V2 -> V4 IndexedDB upgrade (profile_v4 written, squadron_save archived, legacy checkpoint retired with notice, settings & bosses kept) (2.2s)
+  ✓  18 [chromium] › tests/e2e/v07.spec.ts:326:5 › v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & sortie kinds (Chromium & Firefox) › v07-E1-V3: non-destructive V3 -> V4 IndexedDB upgrade (profile_v4 written, squadron_save archived, legacy checkpoint retired with notice, settings & bosses kept) (1.9s)
+  ✓  15 [chromium] › tests/e2e/v04.spec.ts:800:3 › v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium & Firefox) › v04-P5: Drop-In (Act III par build) & Boss Practice Immediate Phases 1..3 + Zero Profile/Checkpoint Impact on Abort (7.5s)
+  ✓  17 [chromium] › tests/e2e/v06.spec.ts:495:3 › v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Built-In Classic 10-Stage Campaign (Chromium & Firefox) › v06-P2: Flight Deck boots with Classic 10-Stage immediately UNLOCKED (zero ROM controls) · Enter on either campaign pill switches campaignMode without a sortie · active pill, zero overflow & >= 11px typography @1280x720 / 1920x1080 / 820x640 (5.3s)
+  ✓  19 [chromium] › tests/e2e/v07.spec.ts:498:3 › v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & sortie kinds (Chromium & Firefox) › v07-E2: 1P & 2P Flight Deck at 1280x720 (frame <= 696 px, zero scroll, 6 TITLE_ZONES, SWAP P1/P2 INPUTS, zero retired text) (3.8s)
+  ✓  21 [chromium] › tests/e2e/v06.spec.ts:556:3 › v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Built-In Classic 10-Stage Campaign (Chromium & Firefox) › v06-P3: Classic Stage 1 (COASTAL AIRFIELD) live combat — >= 20 NaN-free frames, Sprite Atlas <= 40 MB & total <= 56 MB VRAM, HUD & PauseOverlay stage name, zero errors -> Pause -> Abort to Flight Deck -> back to Core (7.9s)
+  ✓  20 [chromium] › tests/e2e/v04.spec.ts:933:3 › v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium & Firefox) › v04-P6: S2-S6 Overhaul, S5 Cryo Chill, S6 Otakebi, WARNING! Banner (+ audioAlertBanners & reducedFlash) & 180t Victory Dance (10.9s)
+  ✓  22 [chromium] › tests/e2e/v07.spec.ts:595:3 › v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & sortie kinds (Chromium & Firefox) › v07-E3: 5 weapon-bound aircraft — distinct hitbox (1.50..2.25 px) + chassis rule on the deck, and each launches live combat cleanly (14.9s)
+  ✓  13 [chromium] › tests/e2e/v03.spec.ts:379:3 › v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates › v03-G2: Boss Colossus, Emerald Beam, Air Shadow Over Deck & ARMOR BROKEN! Molten Reactor (1280x720 & 1920x1080) (27.5s)
+  ✓  23 [chromium] › tests/e2e/v06.spec.ts:627:3 › v0.6 Wave 3C — Precision Dodge, Flight Deck Enter Safety & Built-In Classic 10-Stage Campaign (Chromium & Firefox) › v06-P4: Campaign snapshot reads only { screen, campaignMode } · Classic Stage 1 survives Reload & Sortie-Again · mid (classic_s5) & late (classic_s10 boss) Classic stages stay NaN-free in VRAM budget via the debug bridge (10.9s)
+  ✓  24 [chromium] › tests/e2e/v08.spec.ts:109:3 › v0.8 Phase 6 — Default Visual Overhaul › v08-G1: default boot (no query string) runs v0.8 art, stage tile terrain, fs-v8ui, zero legacy lookups, VRAM <= 40/56 MB, non-blank Classic S2 & Core S1 (12.8s)
+  ✓  27 [chromium] › tests/e2e/v08AssetLoadFailure.spec.ts:51:3 › v0.8 P1-A/B — Sprite pack & tile-kit load failure recovery › aborted pack and tileset requests surface error overlay with zero pageerrors and Retry recovers into playable stage (4.7s)
+  ✓  25 [chromium] › tests/e2e/v07.spec.ts:651:3 › v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & sortie kinds (Chromium & Firefox) › v07-E4: 2P Combined Refit Bay (Overhaul -> Module -> Crate) <= 572 px, Overhaul hides Reroll, per-pilot Module reroll, 8-bay inline 2x4 SWAP <= 572 px (11.0s)
+  ✓   3 [chromium] › tests/e2e/v02.spec.ts:179:3 › v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gates › v0.2-UI1: FLIGHT DECK Title & Options at 1920x1080 and 1280x720 (100% offline bundled fonts) (54.3s)
+  ✓  29 [chromium] › tests/e2e/v08AssetLoadFailure.spec.ts:129:3 › v0.8 P1-A/B — Sprite pack & tile-kit load failure recovery › continuing with fallback after aborted pack and tileset requests renders neutral mid-tone ground (mean V > 0.05) with zero pageerrors (4.6s)
+  ✓  28 [chromium] › tests/e2e/v08StagePackRace.spec.ts:46:3 › v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression › overlapping Classic S8 -> Core S5 load with late S8 PNGs still mounts every Core S5 pack, tile kit, and 0 errors (5.3s)
+  ✓  32 [chromium] › tests/e2e/v10.spec.ts:231:3 › v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss Practice E2E Suite › v10-G1: Cross-engine 6-sector bit-identical determinism (Node vs Chromium & Firefox) (5.7s)
+  ✓  33 [chromium] › tests/e2e/v08StagePackRace.spec.ts:172:3 › v0.8 P1-1 — Stage-pack & tile-kit out-of-order race regression › abort-to-title -> new sortie and Core <-> Classic switch while outgoing loads complete late (5.4s)
+  ✓  30 [chromium] › tests/e2e/v07.spec.ts:837:3 › v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & sortie kinds (Chromium & Firefox) › v07-E5: Drop-In Doctrine Kit & Boss Practice "My Last Build" inject at tick 0 with 0 tick-0 modals (8.8s)
+  ✓  34 [chromium] › tests/e2e/v10.spec.ts:262:3 › v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss Practice E2E Suite › v10-G1-Frozen: All 6 sectors match the frozen GOLDEN_SECTOR_HASHES in Node, Chromium & Firefox (5.4s)
+  ✓  35 [chromium] › tests/e2e/v07.spec.ts:957:3 › v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & sortie kinds (Chromium & Firefox) › v07-E6: Arcade Pure toggle hides Kits / My Last Build and suppresses every Refit (crate + post-boss bay) (8.6s)
+  ✓  26 [chromium] › tests/e2e/v03.spec.ts:599:3 › v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates › v03-G3: All 5 Distinct Weapon-Bound Planes at Fixed Pose (1280x720) (29.3s)
+  ✓  36 [chromium] › tests/e2e/v10.spec.ts:285:3 › v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss Practice E2E Suite › v10-G3: Flight Deck SORTIE TYPE, Threat 3 launch, Abort to Flight Deck & six-zone keyboard navigation (9.6s)
+  ✓  37 [chromium] › tests/e2e/v07.spec.ts:1046:3 › v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & sortie kinds (Chromium & Firefox) › v07-E7: Classic 10-Stage campaign (9 Refit pauses) boots into Stage 1 AIRBASE ASSAULT takeoff cleanly (5.7s)
+  ✓  31 [chromium] › tests/e2e/v02.spec.ts:289:3 › v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gates › v0.2-UI2: Flight Deck zone layout fit at 1920x1080 and 1280x720 after a banked Sector 1 clear (Solo + 2P warning) (22.7s)
+  ✓  39 [chromium] › tests/e2e/v10.spec.ts:405:3 › v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss Practice E2E Suite › v10-G4: Drop-In Act III par build (Doctrine Kit at tick 0, zero modals, Sector 5, maxWeaponLevel=6) (3.4s)
+  ✓  40 [chromium] › tests/e2e/v02.spec.ts:391:3 › v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gates › v0.2-UI3: Redesigned Pause, Refit Bay Module Card Draft & Pure-Arcade Score Debrief (+ Flight Deck return) at 1280x720 (9.6s)
+  ✓  41 [chromium] › tests/e2e/v10.spec.ts:485:3 › v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss Practice E2E Suite › v10-G5: Boss Practice Phase 2 zero-profile-diff & banked Campaign checkpoint preservation (8.8s)
+  ✓  43 [chromium] › tests/e2e/v10.spec.ts:628:3 › v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss Practice E2E Suite › v10-G2: All 6 biomes live WebGL2 smoke, VRAM <= 40/56 MB (v0.8 sentinel), S4 Dual-Core Boss & S6 Airborne Otakebi (18.7s)
+  ✓  38 [chromium] › tests/e2e/v03.spec.ts:715:3 › v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates › v03-G4: Default Auto->Balanced SwiftShader Cap, Graphics/Scaling Persistence & URL Precedence, and All 4 CVD/HC Modes Over Live Boss (1280x720) (43.0s)
+  ✓  44 [chromium] › tests/e2e/v03.spec.ts:944:3 › v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates › v08-P0.5: presentation policy table at every listed viewport on software WebGL (default auto -> balanced) (3.0s)
+  ✓  42 [chromium] › tests/e2e/v02.spec.ts:571:3 › v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gates › v0.2-COMBAT: live feel — P-icon Lv 1->2 + 2P Lv 6 ALL 5 planes sustained peak-boss coverage <= 50% (v0.8 §4) (41.8s)
+
+
+  1) [chromium] › tests/e2e/v01a.spec.ts:53:3 › v0.1a Cross-Engine Determinism, Latency & Combat Gates › v0.1a-G3 & G5: live combat smoke, latency probe <= 2 frames p95, and peak-boss capture 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 2
+    Received:    2.8499999999999996
+
+      105 |     expect(stats.latency.enabled).toBe(true);
+      106 |     expect(stats.latency.sampleCount).toBeGreaterThanOrEqual(30);
+    > 107 |     expect(stats.latency.p95Frames).toBeLessThanOrEqual(2.0);
+          |                                     ^
+      108 |
+      109 |     // Capture a live Sector 1 combat screenshot. `data-scale` is screen px per LOGICAL 270×360 px:
+      110 |     // the default 'auto' policy gives an 800 px-tall window exactly 2× (540×720, 80 px spare).
+        at /home/ahirice/.local/share/hobotnica/worktrees/child-0e86e741b3fca2cb/tests/e2e/v01a.spec.ts:107:37
+
+    Error Context: test-results/v01a-v0-1a-Cross-Engine-De-87a00-s-p95-and-peak-boss-capture-chromium/error-context.md
+
+  1 failed
+    [chromium] › tests/e2e/v01a.spec.ts:53:3 › v0.1a Cross-Engine Determinism, Latency & Combat Gates › v0.1a-G3 & G5: live combat smoke, latency probe <= 2 frames p95, and peak-boss capture 
+  43 passed (2.2m)

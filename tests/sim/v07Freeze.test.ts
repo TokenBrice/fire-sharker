@@ -33,11 +33,13 @@ const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
 
 /**
  * Golden Re-Freeze #2 (v0.7 Phase 4D), re-pinned for v0.8 §8 R1 (`65_240_384`), R2 (`375_220_176`),
- * R2.1 (`530_493_003`, wave 9 task b), and Wave 12 Core S1 opening softening (`533_349_437`, 2026-12-09:
- * `SECTOR_1` `seg0` combat events at 0.6x HP + inward ground lanes `[2_500, 7_500]`; S2–S6 & C1–C10 byte-identical).
- * Prior pins: R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
+ * R2.1 (`530_493_003`, wave 9 task b), Wave 12 Core S1 opening softening (`533_349_437`, 2026-12-09:
+ * `SECTOR_1` `seg0` combat events at 0.6x HP + inward ground lanes `[2_500, 7_500]`; S2–S6 & C1–C10 byte-identical),
+ * and the v0.9 balance pass single re-freeze (`111_645_795`: e1 Wasp/Shrike, e2 Fire Shark wide flames, e3 Core HP
+ * re-curve + S1/S2 P blimps + Core boss timeouts, b1 Classic C4–C9 boss HP + Classic boss timeouts).
+ * Prior pins: Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 533_349_437;
+const CONTENT_HASH_V07_REFREEZE_2 = 111_645_795;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */

@@ -25,6 +25,8 @@ function c10Bastion(id: BossPartId, x: number, y: number, delay: number): BossPa
 
 export const BOSS_C10_MEGA_FORTRESS: BossDef = classicBoss({
   id: 'boss_c10_mega_fortress',
+  /** v0.9 b1: 7_200 t timeout (>= 40% headroom over the slowest `average` human-bot plane). */
+  timeoutTicks: 7_200,
   layer: 'ground',
   maxHpSub: 1_150_000,
   extendOnDefeat: false,

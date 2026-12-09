@@ -43,7 +43,10 @@ export type ClassicBossId =
   | 'boss_c9_hovercraft_trio'
   | 'boss_c10_mega_fortress';
 
-/** Canonical 90 s Classic boss timeout (inside `bossBudgets` 4_500..5_400 band, with 35–60 s safety margin). */
+/**
+ * Canonical 90 s Classic boss timeout. v0.9 b1: bosses whose `average` human-bot fights run long override it via
+ * `ClassicBossOpts.timeoutTicks` (C3 8_100, C6–C9 6_000, C10 7_200) for >= 40% headroom over the slowest plane.
+ */
 export const CLASSIC_BOSS_TIMEOUT_TICKS = 5_400;
 /** Classic boss HP pacing scale (80% of raw table so every boss clears briskly in 25–52 s with zero timeouts). */
 const CLASSIC_BOSS_HP_PACING_NUM = 8;
@@ -198,6 +201,8 @@ export interface ClassicBossOpts {
   readonly scoreReward: number;
   readonly hullHalfWPx?: number;
   readonly hullHalfHPx?: number;
+  /** Per-boss timeout override (default `CLASSIC_BOSS_TIMEOUT_TICKS`). */
+  readonly timeoutTicks?: number;
 }
 
 export function classicBoss(o: ClassicBossOpts): BossDef {
@@ -212,7 +217,7 @@ export function classicBoss(o: ClassicBossOpts): BossDef {
     maxHpSub: pacedMaxHp,
     coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
     coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
-    timeoutTicks: CLASSIC_BOSS_TIMEOUT_TICKS,
+    timeoutTicks: o.timeoutTicks ?? CLASSIC_BOSS_TIMEOUT_TICKS,
     bombDamageCapSub: divTrunc(pacedMaxHp * 35, 1_000),
     extendOnDefeat: o.extendOnDefeat,
     motion: o.motion,
