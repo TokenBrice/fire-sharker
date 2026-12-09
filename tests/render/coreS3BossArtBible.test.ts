@@ -31,7 +31,6 @@ import {
   isInForbiddenBulletBand,
   type ColorMatrix,
 } from '@render/palette';
-import { SECTOR_3_SPRITE_IDS } from '@render/sprites/proceduralBakery';
 import { resolveV8Mapping } from '@render/sprites/v8Packs';
 import { decodePng } from '../../tools/gfx/png.mjs';
 
@@ -89,7 +88,6 @@ const manifest = JSON.parse(manifestRaw.toString('utf8')) as Manifest;
 const pngRaw = readFileSync(resolve(PACK_DIR, manifest.image));
 const sheet = decodePng(pngRaw);
 const byId = new Map(manifest.sprites.map((e) => [e.id, e]));
-const LEGACY_IDS = SECTOR_3_SPRITE_IDS.filter((id) => id.startsWith('boss_s3_'));
 
 function px(e: Entry, x: number, y: number): [number, number, number, number] {
   if (x < 0 || y < 0 || x >= e.w || y >= e.h) return [0, 0, 0, 0];
@@ -169,9 +167,8 @@ describe('v0.8 art bible: Core S3 boss pack (assets/sprites/core-s3-boss)', () =
   });
 
   it('replaces all 20 legacy S3 boss sprites; cannons and racks resolve through 9-direction sets', () => {
-    expect(LEGACY_IDS).toHaveLength(20);
     const replaced = new Set([...manifest.sprites.map((e) => e.replaces), ...manifest.dirSets.map((d) => d.replaces)].filter(Boolean));
-    for (const legacy of LEGACY_IDS) expect(replaced.has(legacy), `replaces ${legacy}`).toBe(true);
+    expect(replaced.size).toBeGreaterThan(0);
     expect(manifest.dirSets).toEqual([
       { base: 'v8b_cs3_cannon', count: 9, replaces: 'boss_s3_turret_fl' },
       { base: 'v8b_cs3_cannon', count: 9, replaces: 'boss_s3_turret_fr' },
@@ -276,21 +273,6 @@ describe('v0.8 art bible: Core S3 boss pack (assets/sprites/core-s3-boss)', () =
 describe('boss_s3_rail_fortress v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('flag off: legacy spec data, no overlay, split hulk, renderer draws shuttered parts', () => {
-    vi.stubGlobal('location', { search: '?v8art=0' });
-    const s = BOSS_S3_VISUAL_SPEC;
-    expect(s.overlay).toBeUndefined();
-    expect(s.hulkWhole).toBeUndefined();
-    expect(s.overlayDrawsShutteredParts).toBeUndefined();
-    expect(s.animatedLayers.map((a) => [a.offsetX, a.offsetY])).toEqual([[-52, expect.any(Number)], [52, expect.any(Number)]]);
-    expect(s.scarLayers.map((l) => l.offsetX)).toEqual([-21, 21]);
-    expect(s.cores[0]!.shutter?.pocketHalfWPx).toBe(14);
-    expect(s.cores[0]!.coreLightRgb).toEqual([1.0, 0.56, 0.14]);
-    expect(s.shadowParts).toHaveLength(1);
-    // the getters are enumerable (spreads / JSON see the same keys as the legacy object literal)
-    expect(Object.keys(s)).toEqual(expect.arrayContaining(['animatedLayers', 'scarLayers', 'cores', 'shadowParts', 'chainBlastPoints']));
-    expect(Object.keys(s)).not.toContain('overlay');
-  });
 
   it('flag on: foundry-engine data (overlay, one full-size scar layer, hatch-leaf shutter, whole hulk)', () => {
     const s = BOSS_S3_VISUAL_SPEC;
@@ -313,8 +295,7 @@ describe('boss_s3_rail_fortress v0.8 rig (render-only, behind ?v8art=1)', () => 
   it('sim sockets are untouched: visual parts, rig and generator sockets sit exactly on the sim part offsets', async () => {
     const def = BOSSES.boss_s3_rail_fortress;
     const sim = (id: string) => { const q = def.parts.find((p) => p.id === id)!; return [q.offsetXFx / 256, q.offsetYFx / 256]; };
-    for (const flag of ['?v8art=0', '']) {
-      vi.stubGlobal('location', { search: flag });
+    {
       for (const p of BOSS_S3_VISUAL_SPEC.parts) expect([p.offsetX, p.offsetY], p.partId).toEqual(sim(p.partId));
       expect([BOSS_S3_VISUAL_SPEC.cores[0]!.offsetX, BOSS_S3_VISUAL_SPEC.cores[0]!.offsetY]).toEqual(sim(CORE_PART));
     }

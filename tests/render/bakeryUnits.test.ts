@@ -32,7 +32,6 @@ import {
   type ColorMatrix,
 } from '@render/palette';
 import {
-  BOSS_S1_VISUAL_SPEC,
   BOSS_S2_VISUAL_SPEC,
   BOSS_S3_VISUAL_SPEC,
   BOSS_S4_VISUAL_SPEC,
@@ -78,21 +77,13 @@ import {
   planeSpriteId,
   type BankIdx,
 } from '@render/sprites/bakery/weaponPlanes';
-import {
-  BOSS_S1_CORE_CENTER_2X,
-  BOSS_S1_SCAR_SIZE_2X,
-  BOSS_S1_TREAD_SIZE_2X,
-  BOSS_S1_TURRET_SOCKETS_2X,
-  bakeBossS1Sprites2x,
-} from '@render/sprites/bakery/bossS1';
 import { bakeEnemySprites2x } from '@render/sprites/bakery/enemies';
 import type { BakedSprite2x } from '@render/sprites/bakery/px2x';
 
 const planeMap = bakeWeaponPlaneSprites2x();
 const enemyMap = bakeEnemySprites2x();
-const bossMap = bakeBossS1Sprites2x();
 
-const allUnitsMap = new Map<string, BakedSprite2x>([...planeMap, ...enemyMap, ...bossMap]);
+const allUnitsMap = new Map<string, BakedSprite2x>([...planeMap, ...enemyMap]);
 const allUnits = [...allUnitsMap.values()];
 
 const AUDIT_MATRICES: readonly (readonly [string, ColorMatrix | null])[] = [
@@ -254,50 +245,10 @@ describe('Wave 2 WT2A — Native 2× Weapon-Bound Planes, Enemies, Boss S1 & She
       expect([sp!.width, sp!.height, sp!.pixelScale, sp!.layer], id).toEqual([w, h, 2, layer]);
     }
 
-    // 3. Boss S1 Colossus: 20 sprites, ALL on L2_GroundUnits
-    expect(bossMap.size).toBe(20);
-    expect(BOSS_S1_CORE_CENTER_2X).toEqual([116, 76]);
-    expect(BOSS_S1_TURRET_SOCKETS_2X).toEqual({
-      fl: [68, 104],
-      fr: [162, 104],
-      rl: [68, 44],
-      rr: [162, 44],
-    });
-    const expectedBoss: Readonly<Record<string, readonly [number, number]>> = {
-      boss_s1_hull: [232, 152],
-      boss_s1_treads_0: BOSS_S1_TREAD_SIZE_2X,
-      boss_s1_treads_1: BOSS_S1_TREAD_SIZE_2X,
-      boss_s1_treads_2: BOSS_S1_TREAD_SIZE_2X,
-      boss_s1_treads_3: BOSS_S1_TREAD_SIZE_2X,
-      boss_s1_hull_scar_1: BOSS_S1_SCAR_SIZE_2X,
-      boss_s1_hull_scar_2: BOSS_S1_SCAR_SIZE_2X,
-      boss_s1_hull_scar_3: BOSS_S1_SCAR_SIZE_2X,
-      boss_s1_hulk_split: [232, 152],
-      boss_s1_turret_fl: [36, 36],
-      boss_s1_turret_fr: [36, 36],
-      boss_s1_turret_rl: [40, 40],
-      boss_s1_turret_rr: [40, 40],
-      boss_s1_turret_wreck: [36, 36],
-      boss_s1_turret_wreck_1: [36, 36],
-      boss_s1_core_bay: [64, 56],
-      boss_s1_shutter_left: [28, 48],
-      boss_s1_shutter_right: [28, 48],
-      boss_s1_core_locked: [64, 56],
-      boss_s1_core_exposed: [64, 56],
-    };
-    expect(BOSS_S1_TREAD_SIZE_2X).toEqual([34, 144]);
-    expect(BOSS_S1_SCAR_SIZE_2X).toEqual([82, 136]);
-    for (const [id, [w, h]] of Object.entries(expectedBoss)) {
-      const sp = bossMap.get(id);
-      expect(sp, id).toBeDefined();
-      expect([sp!.width, sp!.height, sp!.pixelScale, sp!.layer], id).toEqual([w, h, 2, 'L2_GroundUnits']);
-    }
-
-    // Determinism & buffer integrity across all 106 sprites
+    // Determinism & buffer integrity
     const again = new Map<string, BakedSprite2x>([
       ...bakeWeaponPlaneSprites2x(),
       ...bakeEnemySprites2x(),
-      ...bakeBossS1Sprites2x(),
     ]);
     for (const s of allUnits) {
       const expectedBytes = s.width * s.height * 4;
@@ -369,8 +320,6 @@ describe('Wave 2 WT2A — Native 2× Weapon-Bound Planes, Enemies, Boss S1 & She
       ...[...planeMap.values()].filter((s) => s.id.startsWith('plane_') || s.id.startsWith('drone_')),
       // All 24 enemies & ordnance
       ...enemyMap.values(),
-      // Boss hull, treads, wreck, turrets, core bay, shutters, compat cores
-      ...[...bossMap.values()].filter((s) => !s.id.startsWith('boss_s1_hull_scar_')),
     ];
 
     for (const s of craftSprites) {
@@ -763,46 +712,6 @@ describe('Wave 2 WT2A — Native 2× Weapon-Bound Planes, Enemies, Boss S1 & She
     const halfPropW = prop.width * 0.5;
     expect(leftCenter2x + halfPropW).toBeLessThan(rightCenter2x - halfPropW); // clean gap, zero overlap!
     expect(rightCenter2x + halfPropW - (leftCenter2x - halfPropW)).toBeLessThanOrEqual(PLANE_HULLS.wpn_flame.size2x[0]);
-
-    // 5. Boss Colossus hull leaves outer track cutouts (x = 0..31 and x = 200..231) 100% transparent,
-    //    while tight-cropped 34×144 treads sit cleanly underneath at BOSS_S1_VISUAL_SPEC offsets (±49.5, 0) mirrored.
-    const bossHull = bossMap.get('boss_s1_hull')!;
-    let cutoutOpaque = 0;
-    for (let y = 0; y < bossHull.height; y++) {
-      for (let x = 0; x < bossHull.width; x++) {
-        if (x <= 31 || x >= 200) {
-          if (bossHull.rgba[(y * bossHull.width + x) * 4 + 3]! > 0) cutoutOpaque++;
-        }
-      }
-    }
-    expect(cutoutOpaque).toBe(0);
-
-    const treads0 = bossMap.get('boss_s1_treads_0')!;
-    expect([treads0.width, treads0.height]).toEqual([34, 144]);
-    let treadMinX = treads0.width;
-    let treadMaxX = -1;
-    for (let y = 0; y < treads0.height; y++) {
-      for (let x = 0; x < treads0.width; x++) {
-        if (treads0.rgba[(y * treads0.width + x) * 4 + 3]! === 0) continue;
-        if (x < treadMinX) treadMinX = x;
-        if (x > treadMaxX) treadMaxX = x;
-      }
-    }
-    expect(treadMinX).toBe(0);
-    expect(treadMaxX).toBe(33); // full 34px tight strip
-
-    // Verify BOSS_S1_VISUAL_SPEC animatedLayers map the left & mirrored right strips to exact x = 0..33 & 198..231
-    expect(BOSS_S1_VISUAL_SPEC.animatedLayers).toHaveLength(2);
-    const [leftTreadSpec, rightTreadSpec] = BOSS_S1_VISUAL_SPEC.animatedLayers;
-    const hullCenterX2x = bossHull.width * bossHull.anchorX; // 116
-    const leftTreadCenter2x = hullCenterX2x + leftTreadSpec!.offsetX * 2; // 17
-    const rightTreadCenter2x = hullCenterX2x + rightTreadSpec!.offsetX * 2; // 215
-    expect(leftTreadCenter2x - treads0.width / 2).toBe(0);
-    expect(leftTreadCenter2x + treads0.width / 2 - 1).toBe(33);
-    expect(rightTreadCenter2x - treads0.width / 2).toBe(198);
-    expect(rightTreadCenter2x + treads0.width / 2 - 1).toBe(231);
-    expect(leftTreadSpec!.mirrorX).toBeFalsy();
-    expect(rightTreadSpec!.mirrorX).toBe(true);
   });
 
   it('WT1B Hybrid Core + Sector Atlas: omits normals/fallback tiles at runtime, dedupes P1/P2 silhouettes, fits <= 64 MB VRAM & guards cold vs warm bakeCoreSprites CPU time', () => {

@@ -1,41 +1,31 @@
 /**
- * Fire Sharker v0.6 — Wave 1 Seat 2 (`W1-Visuals-ClassicBossSprites`) Comprehensive Audit.
+ * Fire Sharker — Classic 10-Stage Boss Visual Spec & Runtime Contract Audit.
  *
  * Verifies:
- *  1. All 10 lazy Classic Sector Packs (`classic_s1`..`classic_s10`) bake cleanly, contain their
- *     expected unique Classic boss / Stage 1 Super-Tank mini-boss sprites, and shelf-pack into a
- *     single `1024×512` Albedo page, single `512×512` Silhouette page, and `<= 3,407,872 B` Sector
- *     VRAM with ZERO overflow (`createHybridSpriteAtlas`).
- *  2. All 9 Classic `BossVisualSpec` entries (`boss_c2_gantry`..`boss_c10_mega_fortress`) are
+ *  1. All 9 Classic `BossVisualSpec` entries (`boss_c2_gantry`..`boss_c10_mega_fortress`) are
  *     registered in `getBossVisualSpec` & `getBossVisualSpecForSector`, have 100% distinct
  *     `hullSpriteId`s (ZERO reuse of Core `boss_s1..boss_s6` hulls), match the exact canonical
- *     part ID + logical `(offsetX, offsetY)` contract, and align with `CLASSIC_BOSSES[id]`.
- *  3. Stage 1 Heavy Olive Super-Tank mini-boss (`enemy_classic_heavy_tank` 112×128 + `_husk`)
- *     and all 9 Classic boss hulls match their locked native 2× dimensions, pass anti-flatness
- *     (`>= 4` brightness steps & `>= 0.12` value delta), are deterministic, and work through
- *     `bakeProceduralSprites({ includeClassic: true })`, `spriteSize()`, `spritePixelScale()`, and
- *     `spriteLayer()`.
- *  4. Full 5-path Palette Law / CVD / High-Contrast audit (raw, deuteranopia, protanopia,
- *     tritanopia, high_contrast): strictly ZERO forbidden magenta pixels (`H 280°–340°, S > 0.55,
- *     V > 0.55`) across EVERY baked Classic boss & mini-boss sprite!
+ *     part ID + logical `(offsetX, offsetY)` + `armorGroup` contract, and align with `CLASSIC_BOSSES[id]`.
+ *  2. `pixelFont` defines `&` and EVERY non-space character in `CLASSIC_STAGE_META`,
+ *     `SECTOR_BANNER_META`, and `BOSS_BANNER_SUBTITLES` (zero blank holes).
+ *  3. `armorGroup` parity & single-core shutter opening on C3 Battleship and C10 Mega-Fortress
+ *     while `armorGroup: 1` parts remain alive.
+ *  4. Live boss-relative tracking for C5 sliding pod telegraphs and C9 orbiting core dynamic light.
+ *  5. `enemy_classic_heavy_tank_husk` living-world husk wiring, Stage 1 no-end-boss Victory Dance
+ *     fly-off & `AREA SECURED` clear banner, and C8 carrier deck hatch shutter cue & steam vents.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-
-// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
-beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
-afterAll(() => vi.unstubAllGlobals());
+import { describe, expect, it, vi } from 'vitest';
 import { CLASSIC_STAGE_META } from '@content/classic';
 import { CLASSIC_BOSSES, type ClassicBossId } from '@content/classic/classicBosses';
-import { RENDER_SCALE, RENDER_W } from '@content/display';
+import { RENDER_SCALE } from '@content/display';
 import { CONTENT_REGISTRY } from '@content/registry';
-import type { AltitudeLayer, BossPartId, ClassicSectorId, EnemyId } from '@content/types';
+import type { AltitudeLayer, BossPartId, ClassicSectorId } from '@content/types';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { FX_SCALE, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import { pushEvent } from '@sim/state/events';
 import { allocBossEnemy, allocEnemy, freeSlot } from '@sim/state/pools';
 import { createWorldState } from '@sim/state/world';
 import { ArcadeBannerSystem, BOSS_BANNER_SUBTITLES, SECTOR_BANNER_META } from '@render/arcadeBanners';
-import { biomeForSector } from '@render/biomes';
 import {
   BOSS_C3_VISUAL_SPEC,
   BOSS_C8_VISUAL_SPEC,
@@ -51,62 +41,13 @@ import {
   getBossVisualSpecForSector,
   resolveBossPartVisualState,
 } from '@render/bossVisuals';
-import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import { BOSS_SHUTTER_ANIM_TICKS, huskKindForEnemyId } from '@render/livingWorld';
-import {
-  COLOR_BLIND_MATRICES,
-  COLOR_BLIND_MODES,
-  applyColorMatrix,
-  isInForbiddenBulletBand,
-  rgbToHsv,
-  type ColorMatrix,
-} from '@render/palette';
 import { hasGlyph, rasterizeText } from '@render/pixelFont';
-import { ENEMY_SPLIT_TURRETS, ENEMY_SPRITES, PixiRenderer, resolveAvailableEnemySprite } from '@render/renderer';
+import { PixiRenderer } from '@render/renderer';
 import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
-import {
-  EMISSIVE_PAGE_H,
-  EMISSIVE_PAGE_W,
-  SECTOR_ATLAS_PAGE_H,
-  SECTOR_ATLAS_PAGE_W,
-  SILHOUETTE_PAGE_H,
-  SILHOUETTE_PAGE_W,
-  ATLAS_VRAM_BUDGET_BYTES,
-  SECTOR_ATLAS_VRAM_BUDGET_BYTES,
-  createHybridSpriteAtlas,
-} from '@render/sprites/atlas';
-import {
-  CLASSIC_BOSS_SPRITE_IDS,
-  CLASSIC_C2_BOSS_SPRITE_IDS,
-  CLASSIC_C3_BOSS_SPRITE_IDS,
-  CLASSIC_C4_BOSS_SPRITE_IDS,
-  CLASSIC_C5_BOSS_SPRITE_IDS,
-  CLASSIC_C6_BOSS_SPRITE_IDS,
-  CLASSIC_C7_BOSS_SPRITE_IDS,
-  CLASSIC_C8_BOSS_SPRITE_IDS,
-  CLASSIC_C9_BOSS_SPRITE_IDS,
-  CLASSIC_C10_BOSS_SPRITE_IDS,
-  CLASSIC_S1_MINIBOSS_SPRITE_IDS,
-  bakeAllClassicBossSprites2x,
-  bakeCoreSprites,
-  bakeProceduralSprites,
-  bakeSectorPack,
-  spriteLayer,
-  spritePixelScale,
-  spriteSize,
-  type RawBakedSprite,
-  type SpriteId,
-} from '@render/sprites/proceduralBakery';
-import {
-  AuthoredTileTerrainField,
-  TILEMAP_COLS,
-  TILE_FLIP_H_BIT,
-  TILE_W_2X,
-} from '@render/terrain/authoredTileField';
+import type { SpriteId } from '@render/sprites/proceduralBakery';
 import { VfxSystem } from '@render/vfx';
 import { VictoryDanceController, isInBossVictoryGrace } from '@render/victoryDance';
-
-const SECTOR_VRAM_CAP_BYTES = SECTOR_ATLAS_VRAM_BUDGET_BYTES; // v0.8 §4: <= 24 MB per sector pack
 
 const CLASSIC_STAGE_IDS: readonly ClassicSectorId[] = [
   'classic_s1',
@@ -120,19 +61,6 @@ const CLASSIC_STAGE_IDS: readonly ClassicSectorId[] = [
   'classic_s9',
   'classic_s10',
 ];
-
-const EXPECTED_STAGE_SPRITE_GROUPS: Readonly<Record<ClassicSectorId, readonly SpriteId[]>> = {
-  classic_s1: CLASSIC_S1_MINIBOSS_SPRITE_IDS,
-  classic_s2: CLASSIC_C2_BOSS_SPRITE_IDS,
-  classic_s3: CLASSIC_C3_BOSS_SPRITE_IDS,
-  classic_s4: CLASSIC_C4_BOSS_SPRITE_IDS,
-  classic_s5: CLASSIC_C5_BOSS_SPRITE_IDS,
-  classic_s6: CLASSIC_C6_BOSS_SPRITE_IDS,
-  classic_s7: CLASSIC_C7_BOSS_SPRITE_IDS,
-  classic_s8: CLASSIC_C8_BOSS_SPRITE_IDS,
-  classic_s9: CLASSIC_C9_BOSS_SPRITE_IDS,
-  classic_s10: CLASSIC_C10_BOSS_SPRITE_IDS,
-};
 
 interface CanonicalClassicBossContract {
   readonly bossId: ClassicBossId;
@@ -152,111 +80,22 @@ const CANONICAL_CLASSIC_BOSSES: readonly CanonicalClassicBossContract[] = [
   { bossId: 'boss_c10_mega_fortress', sectorId: 'classic_s10', layer: 'ground' },
 ];
 
-const AUDIT_PATHS: readonly (readonly [string, ColorMatrix | null])[] = [
-  ['raw', null],
-  ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
-  ['high_contrast', HIGH_CONTRAST_MATRIX],
-];
-
-function tonalDepth(s: { readonly rgba: Uint8ClampedArray }): { readonly opaque: number; readonly steps: number; readonly delta: number } {
-  const steps = new Set<number>();
-  let opaque = 0;
-  let minV = 1;
-  let maxV = 0;
-  for (let i = 0; i < s.rgba.length; i += 4) {
-    if (s.rgba[i + 3]! === 0) continue;
-    opaque++;
-    const v = rgbToHsv(s.rgba[i]!, s.rgba[i + 1]!, s.rgba[i + 2]!).v;
-    steps.add(Math.round(v * 100));
-    if (v < minV) minV = v;
-    if (v > maxV) maxV = v;
-  }
-  return { opaque, steps: steps.size, delta: maxV - minV };
+function makeTestWorld(sectorId: ClassicSectorId = 'classic_s1') {
+  return createWorldState({
+    ...createV07WorldInit({
+      contentHash: 1,
+      seed: 9001,
+      mode: 'solo',
+      sectorId,
+      weapons: ['wpn_spread', null],
+      startWeaponLevel: 2,
+      initialAutofire: [false, false],
+    }),
+    sectorIndex: CLASSIC_STAGE_IDS.indexOf(sectorId),
+  });
 }
 
-describe('Classic Fire Shark 10-Stage Boss & Mini-Boss 2× Visuals', () => {
-  it('bakes all 10 lazy classic_s1..classic_s10 Sector Packs and packs EVERY pack cleanly inside 1024×512 Albedo + 512×512 Silhouette (<= 3,407,872 B, ZERO overflow)', () => {
-    const core = bakeCoreSprites({ includeNormals: false });
-    const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
-    try {
-      for (const stageId of CLASSIC_STAGE_IDS) {
-        const pack = bakeSectorPack(stageId, { includeNormals: false });
-        expect(pack.size, `${stageId} non-empty pack`).toBeGreaterThan(0);
-
-        for (const expectedId of EXPECTED_STAGE_SPRITE_GROUPS[stageId]) {
-          expect(pack.has(expectedId), `${stageId} pack contains ${expectedId}`).toBe(true);
-        }
-
-        hybrid.mountSectorPack(stageId, pack);
-        const sectorSources = hybrid.getSectorGpuSources();
-
-        const albedoPages = sectorSources.filter((s) => s.label.includes('albedo'));
-        expect(albedoPages, `${stageId} fits in exactly 1 albedo page`).toHaveLength(1);
-        expect([albedoPages[0]!.width, albedoPages[0]!.height], `${stageId} 1024×512 albedo page`).toEqual([
-          SECTOR_ATLAS_PAGE_W,
-          SECTOR_ATLAS_PAGE_H,
-        ]);
-
-        const silhouettePages = sectorSources.filter((s) => s.label.includes('silhouette'));
-        expect(silhouettePages, `${stageId} fits in exactly 1 silhouette page`).toHaveLength(1);
-        expect([silhouettePages[0]!.width, silhouettePages[0]!.height], `${stageId} 512×512 silhouette page`).toEqual([
-          SILHOUETTE_PAGE_W,
-          SILHOUETTE_PAGE_H,
-        ]);
-
-        const emissivePages = sectorSources.filter((s) => s.label.includes('emissive'));
-        if (stageId === 'classic_s1') {
-          expect(emissivePages.length, 'classic_s1 has <= 1 emissive page').toBeLessThanOrEqual(1);
-        } else {
-          expect(emissivePages, `${stageId} fits in exactly 1 emissive page`).toHaveLength(1);
-          expect([emissivePages[0]!.width, emissivePages[0]!.height], `${stageId} 256×256 emissive page`).toEqual([
-            EMISSIVE_PAGE_W,
-            EMISSIVE_PAGE_H,
-          ]);
-        }
-
-        expect(hybrid.sectorVramBytes, `${stageId} sector VRAM <= 24 MB`).toBeLessThanOrEqual(SECTOR_VRAM_CAP_BYTES);
-
-        // Every BossVisualSpec sprite for classic_s2..classic_s10 resolves cleanly in the mounted atlas
-        const spec = getBossVisualSpecForSector(stageId);
-        if (stageId === 'classic_s1') {
-          expect(spec).toBeNull();
-          expect(hybrid.has('enemy_classic_heavy_tank')).toBe(true);
-          expect(hybrid.has('enemy_classic_heavy_tank_husk')).toBe(true);
-          expect(hybrid.silhouette('enemy_classic_heavy_tank')).not.toBeNull();
-          expect(hybrid.silhouette('enemy_classic_heavy_tank_husk')).toBeNull();
-        } else {
-          expect(spec, `${stageId} visual spec`).not.toBeNull();
-          expect(hybrid.has(spec!.hullSpriteId), `${stageId} hull`).toBe(true);
-          expect(hybrid.has(spec!.splitHulkSpriteId), `${stageId} split hulk`).toBe(true);
-          for (const anim of spec!.animatedLayers) {
-            for (const f of anim.frames) expect(hybrid.has(f), `${stageId} anim ${f}`).toBe(true);
-          }
-          for (const scar of spec!.scarLayers) {
-            for (const t of scar.tierSprites) expect(hybrid.has(t), `${stageId} scar ${t}`).toBe(true);
-          }
-          for (const part of spec!.parts) {
-            expect(hybrid.has(part.liveSpriteId), `${stageId} part live ${part.liveSpriteId}`).toBe(true);
-            expect(hybrid.has(part.wreckedSpriteId), `${stageId} part wrecked ${part.wreckedSpriteId}`).toBe(true);
-          }
-          for (const c of spec!.cores) {
-            expect(hybrid.has(c.lockedSpriteId), `${stageId} core locked`).toBe(true);
-            expect(hybrid.has(c.baySpriteId), `${stageId} core bay`).toBe(true);
-            expect(hybrid.has(c.exposedSpriteId), `${stageId} core exposed`).toBe(true);
-            if (c.shutter) {
-              expect(hybrid.has(c.shutter.leftSpriteId), `${stageId} shutter L`).toBe(true);
-              expect(hybrid.has(c.shutter.rightSpriteId), `${stageId} shutter R`).toBe(true);
-            }
-          }
-        }
-
-        hybrid.unmountSectorPack();
-      }
-    } finally {
-      hybrid.destroy();
-    }
-  });
-
+describe('Classic Fire Shark 10-Stage Boss Visual Specs & Runtime Contracts', () => {
   it('registers all 9 unique Classic BossVisualSpecs with distinct hulls (zero reuse of Core S1–S6) and exact canonical part IDs, offsets & CLASSIC_BOSSES parity', () => {
     const coreHulls = new Set<SpriteId>([
       BOSS_S1_VISUAL_SPEC.hullSpriteId,
@@ -267,6 +106,8 @@ describe('Classic Fire Shark 10-Stage Boss & Mini-Boss 2× Visuals', () => {
       BOSS_S6_VISUAL_SPEC.hullSpriteId,
     ]);
     const classicHulls = new Set<SpriteId>();
+
+    expect(getBossVisualSpecForSector('classic_s1')).toBeNull();
 
     for (const contract of CANONICAL_CLASSIC_BOSSES) {
       const spec = getBossVisualSpec(contract.bossId);
@@ -279,15 +120,6 @@ describe('Classic Fire Shark 10-Stage Boss & Mini-Boss 2× Visuals', () => {
       expect(coreHulls.has(spec!.hullSpriteId), `${contract.bossId} must not reuse Core hull`).toBe(false);
       expect(classicHulls.has(spec!.hullSpriteId), `${contract.bossId} unique Classic hull`).toBe(false);
       classicHulls.add(spec!.hullSpriteId);
-
-      // Hull native 2× dimensions are substantial bespoke 2× HD art fitting inside the 512×512 silhouette page
-      const hSize = spriteSize(spec!.hullSpriteId);
-      expect(hSize.width, `${contract.bossId} hull 2× width`).toBeGreaterThanOrEqual(120);
-      expect(hSize.height, `${contract.bossId} hull 2× height`).toBeGreaterThanOrEqual(140);
-      expect(hSize.width, `${contract.bossId} hull 2× fits 512 silhouette`).toBeLessThanOrEqual(508);
-      expect(hSize.height, `${contract.bossId} hull 2× fits 512 silhouette`).toBeLessThanOrEqual(508);
-      expect(spritePixelScale(spec!.hullSpriteId)).toBe(2);
-      expect(spriteLayer(spec!.hullSpriteId)).toBe(contract.layer === 'air' ? 'L3_AirUnits' : 'L2_GroundUnits');
 
       // Core + Parts exact bidirectional 1:1 parity against `CLASSIC_BOSSES[id]`
       expect(spec!.cores).toHaveLength(1);
@@ -317,192 +149,12 @@ describe('Classic Fire Shark 10-Stage Boss & Mini-Boss 2× Visuals', () => {
     expect(classicHulls.size).toBe(9);
   });
 
-  it('bakes Stage 1 Heavy Olive Super-Tank (112×128 + husk) and every Classic boss sprite deterministically with normals, emissives & tonal depth', () => {
-    const allClassic = bakeAllClassicBossSprites2x({ includeNormals: true });
-    expect(allClassic.size).toBe(CLASSIC_BOSS_SPRITE_IDS.length);
-
-    // Stage 1 Heavy Olive Super-Tank exact locked dimensions & layers
-    const tank = allClassic.get('enemy_classic_heavy_tank')!;
-    const tankHusk = allClassic.get('enemy_classic_heavy_tank_husk')!;
-    expect([tank.width, tank.height, tank.layer, tank.pixelScale]).toEqual([112, 128, 'L2_GroundUnits', 2]);
-    expect([tankHusk.width, tankHusk.height, tankHusk.layer, tankHusk.pixelScale]).toEqual([112, 128, 'L1_GroundFX', 2]);
-    expect(tank.emissiveRgba).toBeDefined();
-    expect(tankHusk.emissiveRgba).toBeDefined();
-
-    // Extended `bakeProceduralSprites({ includeClassic: true })` & metadata helpers work for every Classic SpriteId
-    const extended = bakeProceduralSprites({ includeNormals: false, includeClassic: true });
-    const again = bakeAllClassicBossSprites2x({ includeNormals: true });
-    for (const id of CLASSIC_BOSS_SPRITE_IDS) {
-      const s = allClassic.get(id)!;
-      expect(s, id).toBeDefined();
-      expect(extended.has(id), `${id} in extended bakeProceduralSprites`).toBe(true);
-      expect(spriteSize(id), `${id} spriteSize`).toEqual({ width: s.width, height: s.height });
-      expect(spritePixelScale(id), `${id} spritePixelScale`).toBe(2);
-      expect(spriteLayer(id), `${id} spriteLayer`).toBe(s.layer);
-      expect(s.normalRgba, `${id} normalRgba`).toBeDefined();
-      expect(Buffer.from(again.get(id)!.rgba).equals(Buffer.from(s.rgba)), `${id} deterministic`).toBe(true);
-
-      const { opaque, steps, delta } = tonalDepth(s);
-      expect(opaque, `${id} non-empty`).toBeGreaterThan(20);
-      if (!id.includes('_wake_') && !id.includes('_thruster_')) {
-        expect(steps, `${id} >= 4 brightness steps`).toBeGreaterThanOrEqual(4);
-        expect(delta, `${id} >= 0.12 value delta`).toBeGreaterThanOrEqual(0.12);
-      }
-      if (id.includes('_core_bay') || id.includes('_core_exposed')) {
-        expect(s.emissiveRgba, `${id} reactor emissive mask`).toBeDefined();
-      }
-    }
-  });
-
-  it('passes full 5-path Palette Law / CVD / High-Contrast audit with ZERO forbidden magenta pixels across EVERY Classic boss & mini-boss sprite', () => {
-    const allClassic = [...bakeAllClassicBossSprites2x({ includeNormals: false }).values()] as unknown as RawBakedSprite[];
-    expect(allClassic).toHaveLength(CLASSIC_BOSS_SPRITE_IDS.length);
-
-    for (const [pathName, mat] of AUDIT_PATHS) {
-      const bad: string[] = [];
-      for (const s of allClassic) {
-        let count = 0;
-        let sample = '';
-        for (let i = 0; i < s.rgba.length; i += 4) {
-          const a = s.rgba[i + 3]!;
-          if (a === 0) continue;
-          const r0 = s.rgba[i]!;
-          const g0 = s.rgba[i + 1]!;
-          const b0 = s.rgba[i + 2]!;
-          const [r, g, b] = mat ? applyColorMatrix(mat, r0, g0, b0, a) : [r0, g0, b0];
-          if (isInForbiddenBulletBand(r, g, b)) {
-            count++;
-            if (!sample) {
-              const pxIdx = i >> 2;
-              const { h, s: sat, v } = rgbToHsv(r, g, b);
-              sample = ` (${pxIdx % s.width},${Math.floor(pxIdx / s.width)}) raw=(${r0},${g0},${b0}) out=(${r},${g},${b}) H=${h.toFixed(1)} S=${sat.toFixed(2)} V=${v.toFixed(2)}`;
-            }
-          }
-        }
-        if (count > 0) bad.push(`${s.id}[${pathName}]: ${count}px${sample}`);
-      }
-      expect(bad, `forbidden magenta leaks under ${pathName}`).toEqual([]);
-    }
-  });
-});
-
-function makeTestWorld(sectorId: ClassicSectorId = 'classic_s1') {
-  return createWorldState({
-    ...createV07WorldInit({
-      contentHash: 1,
-      seed: 9001,
-      mode: 'solo',
-      sectorId,
-      weapons: ['wpn_spread', null],
-      startWeaponLevel: 2,
-      initialAutofire: [false, false],
-    }),
-    sectorIndex: CLASSIC_STAGE_IDS.indexOf(sectorId),
-  });
-}
-
-describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorGroup, Tracking, Husks & Polish', () => {
-  it('P1-1: EVERY enemy spawned across ALL 10 Classic stages resolves with ZERO fallbacks, ZERO missing split-turrets, ZERO missing husks, and <= 24 MB sector VRAM', () => {
-    const core = bakeCoreSprites({ includeNormals: false });
-    const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
-    try {
-      for (const stageId of CLASSIC_STAGE_IDS) {
-        const classicSectors = CONTENT_REGISTRY.classicSectors;
-        expect(classicSectors, 'CONTENT_REGISTRY.classicSectors').toBeDefined();
-        const sector = classicSectors![stageId];
-        expect(sector, `${stageId} sector def`).toBeDefined();
-
-        const pack = bakeSectorPack(stageId, { includeNormals: false });
-        hybrid.mountSectorPack(stageId, pack);
-        expect(hybrid.sectorVramBytes, `${stageId} sector VRAM <= 24 MB`).toBeLessThanOrEqual(
-          SECTOR_VRAM_CAP_BYTES,
-        );
-        expect(hybrid.coreVramBytes + hybrid.sectorVramBytes, `${stageId} total atlas VRAM <= 64 MB`).toBeLessThanOrEqual(
-          ATLAS_VRAM_BUDGET_BYTES,
-        );
-
-        // Gather every EnemyId emitted by stage segments AND boss summons/spawnEvents
-        const spawnedIds = new Set<EnemyId>();
-        for (const seg of sector.segments) {
-          if (seg.kind === 'scroll_map' || seg.kind === 'fixed_set_piece') {
-            for (const ev of seg.events) {
-              spawnedIds.add(ev.enemyId);
-              if ('linkedTurrets' in ev && ev.linkedTurrets && ev.linkedTurrets.length > 0) {
-                spawnedIds.add('enemy_heavy_turret');
-              }
-            }
-          } else if (seg.kind === 'elastic_transit') {
-            for (const sw of [...seg.fillerSubWaves, seg.finalSubWave]) {
-              for (const variant of sw.variants) {
-                for (const ev of variant.events) spawnedIds.add(ev.enemyId);
-              }
-            }
-          }
-        }
-        if (sector.bossId !== null) {
-          const bossDef = CONTENT_REGISTRY.bosses[sector.bossId];
-          expect(bossDef, `${stageId} bossDef ${sector.bossId}`).toBeDefined();
-          for (const ph of bossDef.phases) {
-            for (const ev of ph.spawnEvents) spawnedIds.add(ev.enemyId);
-            for (const sum of ph.summons ?? []) spawnedIds.add(sum.enemyId);
-          }
-        }
-        expect(spawnedIds.size, `${stageId} has spawned enemies`).toBeGreaterThan(0);
-
-        for (const enemyId of spawnedIds) {
-          const enemyDef = CONTENT_REGISTRY.enemies[enemyId];
-          expect(enemyDef, `${stageId}: enemy def ${enemyId}`).toBeDefined();
-          const ground = enemyDef.layer === 'ground';
-          const primarySprite = ENEMY_SPRITES[enemyId];
-          expect(primarySprite, `${stageId}: ENEMY_SPRITES[${enemyId}]`).toBeDefined();
-
-          // ZERO fallback allowed!
-          expect(hybrid.has(primarySprite!), `${stageId}: atlas has ${primarySprite} for ${enemyId}`).toBe(true);
-          expect(
-            resolveAvailableEnemySprite(hybrid, primarySprite!, enemyId, ground),
-            `${stageId}: zero fallback for ${enemyId}`,
-          ).toBe(primarySprite);
-
-          // Multi-frame / multi-pose enemies must have ALL animation/pose frames present
-          if (enemyId === 'enemy_infantry_squad') {
-            expect(hybrid.has('enemy_infantry'), `${stageId}: enemy_infantry`).toBe(true);
-            expect(hybrid.has('enemy_infantry_1'), `${stageId}: enemy_infantry_1`).toBe(true);
-          } else if (enemyId === 'enemy_desert_shutter_bunker') {
-            for (const pose of ['enemy_desert_bunker_closed', 'enemy_desert_bunker_half', 'enemy_desert_bunker_open'] as const) {
-              expect(hybrid.has(pose), `${stageId}: ${pose}`).toBe(true);
-            }
-          } else if (enemyId === 'enemy_shutter_bunker') {
-            for (const pose of ['enemy_bunker_closed', 'enemy_bunker_half', 'enemy_bunker_open'] as const) {
-              expect(hybrid.has(pose), `${stageId}: ${pose}`).toBe(true);
-            }
-          }
-
-          // Split turret sprite must be present whenever ENEMY_SPLIT_TURRETS declares one
-          const splitTurret = ENEMY_SPLIT_TURRETS[enemyId];
-          if (splitTurret) {
-            expect(hybrid.has(splitTurret.id), `${stageId}: split turret ${splitTurret.id} for ${enemyId}`).toBe(true);
-          }
-
-          // Ground husk sprite must be present whenever huskKindForEnemyId returns an active husk
-          const husk = huskKindForEnemyId(enemyId);
-          if (husk !== 'none') {
-            expect(hybrid.has(husk), `${stageId}: ground husk ${husk} for ${enemyId}`).toBe(true);
-          }
-        }
-
-        hybrid.unmountSectorPack();
-      }
-    } finally {
-      hybrid.destroy();
-    }
-  });
-
   it('P1-3: pixelFont defines "&" and EVERY non-space character in CLASSIC_STAGE_META, arcadeBanners titles/kickers, and BOSS_BANNER_SUBTITLES (zero blank holes)', () => {
     expect(hasGlyph('&')).toBe(true);
     const ampRaster = rasterizeText('&', 0xffffff, 0x000000, 1);
     let ampInkPx = 0;
     for (let i = 0; i < ampRaster.rgba.length; i += 4) {
-      if (ampRaster.rgba[i] === 255 && ampRaster.rgba[i + 1] === 255 && ampRaster.rgba[i + 2] === 255) ampInkPx++;
+      if (ampRaster.rgba[i + 3] === 255 && (ampRaster.rgba[i]! > 0 || ampRaster.rgba[i + 1]! > 0 || ampRaster.rgba[i + 2]! > 0)) ampInkPx++;
     }
     expect(ampInkPx).toBeGreaterThanOrEqual(12);
 
@@ -541,7 +193,7 @@ describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorG
         const r = rasterizeText(ch, 0xffffff, 0x000000, 1);
         let ink = 0;
         for (let i = 0; i < r.rgba.length; i += 4) {
-          if (r.rgba[i] === 255 && r.rgba[i + 1] === 255 && r.rgba[i + 2] === 255) ink++;
+          if (r.rgba[i + 3] === 255 && (r.rgba[i]! > 0 || r.rgba[i + 1]! > 0 || r.rgba[i + 2]! > 0)) ink++;
         }
         if (ink === 0) missing.push(`${label}: blank glyph '${ch}' in "${text}"`);
       }
@@ -625,7 +277,7 @@ describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorG
     }
   });
 
-  it('P1-5 & P1-2 (render): tracks live boss-relative coordinates for sliding pod telegraphs, orbiting core sprite & core dynamic light', () => {
+  it('P1-5 & P1-2 (render): tracks live boss-relative coordinates for sliding pod telegraphs & orbiting core dynamic light', () => {
     // 1. Stage 5 sliding pod telegraph MUST track live ±54 px pod position, not static ±28 px!
     const r5 = new PixiRenderer({ latencyMarker: false });
     try {
@@ -680,131 +332,95 @@ describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorG
       r5.dispose();
     }
 
-    // 2. Stage 9 orbiting core sprite (`drawBoss`) AND core dynamic light (`packDynamicLights`) track live core slot!
-    const r9 = new PixiRenderer({ latencyMarker: false });
-    try {
-      r9.mountRuntimeResources({ initialSectorId: 'classic_s9' });
-      const priv9 = r9 as unknown as {
-        atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>;
-        bossPool: { readonly used: number; readonly sprites: readonly { position: { x: number; y: number } }[] };
-        contactShadowPool: { begin(): void; end(): void };
-        drawBoss(w: ReturnType<typeof makeTestWorld>, alpha: number, atlas: unknown): void;
-      };
+    // 2. Stage 9 orbiting core dynamic light (`packDynamicLights`) tracks live core slot!
+    const w9 = makeTestWorld('classic_s9');
+    w9.tick = 150;
+    w9.boss.active = true;
+    w9.boss.bossId = 'boss_c9_hovercraft_trio';
+    w9.boss.x = 135 * FX_SCALE;
+    w9.boss.y = 92 * FX_SCALE;
+    w9.boss.totalHardpoints = 4;
+    w9.boss.destroyedHardpoints = 4;
+    w9.boss.coreHpSub = 500_000;
+    w9.boss.coreMaxHpSub = 500_000;
 
-      const w9 = makeTestWorld('classic_s9');
-      w9.tick = 150;
-      w9.boss.active = true;
-      w9.boss.bossId = 'boss_c9_hovercraft_trio';
-      w9.boss.x = 135 * FX_SCALE;
-      w9.boss.y = 92 * FX_SCALE;
-      w9.boss.totalHardpoints = 4;
-      w9.boss.destroyedHardpoints = 4;
-      w9.boss.coreHpSub = 500_000;
-      w9.boss.coreMaxHpSub = 500_000;
+    const coreIdx = allocBossEnemy(w9);
+    const coreSlot = w9.pools.enemies[coreIdx]!;
+    coreSlot.bossPartId = 'boss_c9_hovercraft_trio_core';
+    coreSlot.layer = 'ground';
+    coreSlot.x = (135 + 18) * FX_SCALE; // orbited +18 px X, -7 px Y from boss center
+    coreSlot.y = (92 - 7) * FX_SCALE;
+    coreSlot.hpSub = 500_000;
+    coreSlot.maxHpSub = 500_000;
+    w9.boss.coreUid = coreSlot.uid;
 
-      const coreIdx = allocBossEnemy(w9);
-      const coreSlot = w9.pools.enemies[coreIdx]!;
-      coreSlot.bossPartId = 'boss_c9_hovercraft_trio_core';
-      coreSlot.layer = 'ground';
-      coreSlot.x = (135 + 18) * FX_SCALE; // orbited +18 px X, -7 px Y from boss center
-      coreSlot.y = (92 - 7) * FX_SCALE;
-      coreSlot.hpSub = 500_000;
-      coreSlot.maxHpSub = 500_000;
-      w9.boss.coreUid = coreSlot.uid;
+    const lightBuf = new SharedLightBuffer();
+    const lightCount = packDynamicLights(lightBuf, {
+      world: w9,
+      explosions: [],
+      scrollPx: 0,
+      vfxTick: 6,
+      bossShutterOpenT: 1,
+      alpha: 1,
+      shakeXPx: 0,
+      shakeYPx: 0,
+      maxLights: MAX_DYNAMIC_LIGHTS,
+      reducedFlash: false,
+    });
+    expect(lightCount).toBe(1);
+    expect(lightBuf.posRad[0]).toBe((135 + 18) * RENDER_SCALE);
+    expect(lightBuf.posRad[1]).toBe((92 - 7) * RENDER_SCALE);
 
-      const lightBuf = new SharedLightBuffer();
-      const lightCount = packDynamicLights(lightBuf, {
-        world: w9,
-        explosions: [],
-        scrollPx: 0,
-        vfxTick: 6,
-        bossShutterOpenT: 1,
-        alpha: 1,
-        shakeXPx: 0,
-        shakeYPx: 0,
-        maxLights: MAX_DYNAMIC_LIGHTS,
-        reducedFlash: false,
-      });
-      expect(lightCount).toBe(1);
-      expect(lightBuf.posRad[0]).toBe((135 + 18) * RENDER_SCALE);
-      expect(lightBuf.posRad[1]).toBe((92 - 7) * RENDER_SCALE);
-
-      // Verify drawBoss renders the core sprite at the live orbited coordinates
-      r9.vfx.observeWorld(w9);
-      priv9.contactShadowPool.begin();
-      priv9.drawBoss(w9, 1, priv9.atlas);
-      priv9.contactShadowPool.end();
-      const coreDrawn = priv9.bossPool.sprites
-        .slice(0, priv9.bossPool.used)
-        .some((s) => s.position.x === (135 + 18) * RENDER_SCALE && s.position.y === (92 - 7) * RENDER_SCALE);
-      expect(coreDrawn).toBe(true);
-
-      // When core slot is dead/absent, packDynamicLights falls back cleanly to static coreSpec offset
-      freeSlot(w9.pools.enemies, coreIdx);
-      const fallbackCount = packDynamicLights(lightBuf, {
-        world: w9,
-        explosions: [],
-        scrollPx: 0,
-        vfxTick: 6,
-        bossShutterOpenT: 1,
-        alpha: 1,
-        shakeXPx: 0,
-        shakeYPx: 0,
-        maxLights: MAX_DYNAMIC_LIGHTS,
-        reducedFlash: false,
-      });
-      expect(fallbackCount).toBe(1);
-      expect(lightBuf.posRad[0]).toBe((135 + BOSS_C9_VISUAL_SPEC.cores[0]!.offsetX) * RENDER_SCALE);
-      expect(lightBuf.posRad[1]).toBe((92 + BOSS_C9_VISUAL_SPEC.cores[0]!.offsetY) * RENDER_SCALE);
-    } finally {
-      r9.dispose();
-    }
+    // When core slot is dead/absent, packDynamicLights falls back cleanly to static coreSpec offset
+    freeSlot(w9.pools.enemies, coreIdx);
+    const fallbackCount = packDynamicLights(lightBuf, {
+      world: w9,
+      explosions: [],
+      scrollPx: 0,
+      vfxTick: 6,
+      bossShutterOpenT: 1,
+      alpha: 1,
+      shakeXPx: 0,
+      shakeYPx: 0,
+      maxLights: MAX_DYNAMIC_LIGHTS,
+      reducedFlash: false,
+    });
+    expect(fallbackCount).toBe(1);
+    expect(lightBuf.posRad[0]).toBe((135 + BOSS_C9_VISUAL_SPEC.cores[0]!.offsetX) * RENDER_SCALE);
+    expect(lightBuf.posRad[1]).toBe((92 + BOSS_C9_VISUAL_SPEC.cores[0]!.offsetY) * RENDER_SCALE);
   });
 
-  it('P1-6: wires enemy_classic_heavy_tank_husk into livingWorld.ts and renders it in drawLivingGroundAftermath', () => {
+  it('P1-6: wires enemy_classic_heavy_tank_husk into livingWorld.ts on destruction', () => {
     expect(huskKindForEnemyId('enemy_classic_heavy_tank')).toBe('enemy_classic_heavy_tank_husk');
 
-    const renderer = new PixiRenderer({ latencyMarker: false });
-    try {
-      renderer.mountRuntimeResources({ initialSectorId: 'classic_s1' });
-      const world = makeTestWorld('classic_s1');
-      world.tick = 10;
+    const world = makeTestWorld('classic_s1');
+    world.tick = 10;
+    const vfx = new VfxSystem(world.runSeed);
 
-      const idx = allocEnemy(world);
-      const slot = world.pools.enemies[idx]!;
-      slot.enemyId = 'enemy_classic_heavy_tank';
-      slot.layer = 'ground';
-      slot.path = 'rail';
-      slot.x = 140 * FX_SCALE;
-      slot.y = 120 * FX_SCALE;
-      slot.vx = 0;
-      slot.vy = 0;
-      slot.hpSub = 100_000;
-      slot.maxHpSub = 100_000;
-      renderer.vfx.observeWorld(world);
+    const idx = allocEnemy(world);
+    const slot = world.pools.enemies[idx]!;
+    slot.enemyId = 'enemy_classic_heavy_tank';
+    slot.layer = 'ground';
+    slot.path = 'rail';
+    slot.x = 140 * FX_SCALE;
+    slot.y = 120 * FX_SCALE;
+    slot.vx = 0;
+    slot.vy = 0;
+    slot.hpSub = 100_000;
+    slot.maxHpSub = 100_000;
+    vfx.observeWorld(world);
 
-      freeSlot(world.pools.enemies, idx);
-      world.tick = 11;
-      const ev = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
-      ev.xFx = 140 * FX_SCALE;
-      ev.yFx = 120 * FX_SCALE;
-      ev.kind = 'ground';
-      ev.size = 'large';
-      renderer.vfx.ingestEvents(world.events, world);
+    freeSlot(world.pools.enemies, idx);
+    world.tick = 11;
+    const ev = pushEvent(world.events, 'enemy_destroyed', world.tick, 0)!;
+    ev.xFx = 140 * FX_SCALE;
+    ev.yFx = 120 * FX_SCALE;
+    ev.kind = 'ground';
+    ev.size = 'large';
+    vfx.ingestEvents(world.events, world);
 
-      const tankHusk = renderer.vfx.living.husks.find((h) => h.active && h.kind === 'enemy_classic_heavy_tank_husk');
-      expect(tankHusk).toBeDefined();
-
-      const priv = renderer as unknown as {
-        atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>;
-        huskPool: { readonly used: number };
-        drawLivingGroundAftermath(w: ReturnType<typeof makeTestWorld>, alpha: number, atlas: unknown): void;
-      };
-      priv.drawLivingGroundAftermath(world, 1, priv.atlas);
-      expect(priv.huskPool.used).toBe(1);
-    } finally {
-      renderer.dispose();
-    }
+    const tankHusk = vfx.living.husks.find((h) => h.active && h.kind === 'enemy_classic_heavy_tank_husk');
+    expect(tankHusk).toBeDefined();
   });
 
   it('P1-7 & Seat 1 P1-2: activates Stage 1 no-end-boss Victory Dance fly-off and displays AREA SECURED clear banner', () => {
@@ -848,8 +464,7 @@ describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorG
     expect(p0Exit.visible).toBe(false);
   });
 
-  it('P2-1, P2-4, P2-5: C8 carrier deck hatch shutter cue, C5 sliding pod zero-gap rail strut, and seamless H-flipped desert dunes', () => {
-    // P2-1: BOSS_C8_VISUAL_SPEC turretShutterCue reports 'shuttered' & emits steam vents on Phase 1 hatch toggle
+  it('P2-1: C8 carrier deck hatch shutter cue reports shuttered & emits steam vents on Phase 1 hatch toggle', () => {
     expect(BOSS_C8_VISUAL_SPEC.turretShutterCue).toBeDefined();
     expect(resolveBossPartVisualState(BOSS_C8_VISUAL_SPEC, 'boss_c8_carrier_hatch_fl', 0, true, false)).toEqual({
       state: 'shuttered',
@@ -877,80 +492,5 @@ describe('Council Remediation Seat 0 — Classic Pack Completeness, Font, ArmorG
     vfx8.observeWorld(w8);
     expect(vfx8.living.boss.shutteredPartIds.has('boss_c8_carrier_hatch_fl')).toBe(true);
     expect(vfx8.steamArcs.some((a) => a.active && a.kind === 'steam_jet')).toBe(true);
-
-    // P2-4: boss_c5_pod_l & boss_c5_pod_r inboard rail struts overlap hull crossbeam at peak lateral extension!
-    const allClassic = bakeAllClassicBossSprites2x({ includeNormals: false });
-    const c5Def = CLASSIC_BOSSES.boss_c5_hover_tank;
-    const c5PodLDef = c5Def.parts.find((p) => p.id === 'boss_c5_hover_tank_pod_l')!;
-    const c5PodRDef = c5Def.parts.find((p) => p.id === 'boss_c5_hover_tank_pod_r')!;
-    const c5Hull = allClassic.get('boss_c5_hull')!;
-    const podL = allClassic.get('boss_c5_pod_l')!;
-    const podR = allClassic.get('boss_c5_pod_r')!;
-    const hullCenterX = c5Hull.width * c5Hull.anchorX;
-    const hullCenterY = c5Hull.height * c5Hull.anchorY;
-    const podCenterYOnHull = Math.round(hullCenterY + (c5PodLDef.offsetYFx / FX_SCALE) * RENDER_SCALE);
-    const bandHalf = Math.max(8, Math.floor(podL.height * 0.35));
-    let hullMinX = c5Hull.width;
-    let hullMaxX = -1;
-    for (let y = Math.max(0, podCenterYOnHull - bandHalf); y < Math.min(c5Hull.height, podCenterYOnHull + bandHalf); y++) {
-      for (let x = 0; x < c5Hull.width; x++) {
-        if (c5Hull.rgba[(y * c5Hull.width + x) * 4 + 3]! > 0) {
-          if (x < hullMinX) hullMinX = x;
-          if (x > hullMaxX) hullMaxX = x;
-        }
-      }
-    }
-    let podLMaxX = -1;
-    for (let y = Math.floor(podL.height * 0.15); y < Math.ceil(podL.height * 0.85); y++) {
-      for (let x = 0; x < podL.width; x++) {
-        if (podL.rgba[(y * podL.width + x) * 4 + 3]! > 0 && x > podLMaxX) podLMaxX = x;
-      }
-    }
-    let podRMinX = podR.width;
-    for (let y = Math.floor(podR.height * 0.15); y < Math.ceil(podR.height * 0.85); y++) {
-      for (let x = 0; x < podR.width; x++) {
-        if (podR.rgba[(y * podR.width + x) * 4 + 3]! > 0 && x < podRMinX) podRMinX = x;
-      }
-    }
-    const peakOffsetL2x = ((c5PodLDef.offsetXFx + (c5PodLDef.slideOffsetXFx ?? 0)) / FX_SCALE) * RENDER_SCALE;
-    const peakOffsetR2x = ((c5PodRDef.offsetXFx + (c5PodRDef.slideOffsetXFx ?? 0)) / FX_SCALE) * RENDER_SCALE;
-    const podLInboardEdgeRel = peakOffsetL2x + (podLMaxX - podL.width * podL.anchorX);
-    const podRInboardEdgeRel = peakOffsetR2x + (podRMinX - podR.width * podR.anchorX);
-    expect(podLInboardEdgeRel).toBeGreaterThanOrEqual(hullMinX - hullCenterX);
-    expect(podRInboardEdgeRel).toBeLessThanOrEqual(hullMaxX - hullCenterX);
-
-    // P2-5: Adjacent normal (12) + H-flipped (12 | 0x80) desert_sand tiles have continuous diagonal dune phase (zero harsh vertical seam!)
-    const tilesNormal = new Uint8Array(TILEMAP_COLS * 4).fill(12);
-    const tilesMixed = new Uint8Array(TILEMAP_COLS * 4).fill(12);
-    for (let r = 0; r < 4; r++) tilesMixed[r * TILEMAP_COLS + 5] = 12 | TILE_FLIP_H_BIT;
-    const theme = biomeForSector('classic_s6');
-    const fNorm = new AuthoredTileTerrainField(
-      'classic_s6',
-      { cols: TILEMAP_COLS, rows: 4, tiles: tilesNormal, rowHeightPx: 16, biomeId: 'classic_s6' },
-      theme,
-    );
-    const fMixed = new AuthoredTileTerrainField(
-      'classic_s6',
-      { cols: TILEMAP_COLS, rows: 4, tiles: tilesMixed, rowHeightPx: 16, biomeId: 'classic_s6' },
-      theme,
-    );
-    const stripH = 32;
-    const bufNorm = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    const bufMixed = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    fNorm.paintTerraceRows({ out: bufNorm, width: RENDER_W, bufferHeight: stripH, minWorldRow2x: 32, maxWorldRow2x: 63, theme });
-    fMixed.paintTerraceRows({ out: bufMixed, width: RENDER_W, bufferHeight: stripH, minWorldRow2x: 32, maxWorldRow2x: 63, theme });
-
-    // Compare average brightness jump across the col 4 | col 5 boundary (x = 5 * TILE_W_2X)
-    const seamX = 5 * TILE_W_2X;
-    let normBoundaryDelta = 0;
-    let mixedBoundaryDelta = 0;
-    for (let y = 0; y < stripH; y++) {
-      const iL = (y * RENDER_W + seamX - 1) * 4;
-      const iR = (y * RENDER_W + seamX) * 4;
-      normBoundaryDelta += Math.abs(bufNorm[iR]! - bufNorm[iL]!);
-      mixedBoundaryDelta += Math.abs(bufMixed[iR]! - bufMixed[iL]!);
-    }
-    // With continuous unflipped `lx`, the seam across normal|flipped stays just as smooth as normal|normal!
-    expect(mixedBoundaryDelta / stripH).toBeLessThanOrEqual(normBoundaryDelta / stripH + 6);
   });
 });

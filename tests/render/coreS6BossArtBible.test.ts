@@ -281,22 +281,6 @@ describe('v0.8 art bible: Core Stage 6 final boss pack (assets/sprites/core-s6-b
 describe('boss_s6_otakebi v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('flag off: the legacy spec data, no overlay, split hulk', () => {
-    vi.stubGlobal('location', { search: '?v8art=0' });
-    expect(BOSS_S6_VISUAL_SPEC.overlay).toBeUndefined();
-    expect(BOSS_S6_VISUAL_SPEC.hulkWhole).toBeUndefined();
-    expect(BOSS_S6_VISUAL_SPEC.animatedLayers.map((a) => [a.offsetX, a.offsetY, a.frames[0]])).toEqual([[-24, -54, 'boss_s6_thruster_0'], [24, -54, 'boss_s6_thruster_0']]);
-    expect(BOSS_S6_VISUAL_SPEC.scarLayers.map((s) => [s.offsetX, s.mirrorX])).toEqual([[-24, false], [24, true]]);
-    expect(BOSS_S6_VISUAL_SPEC.shadowParts).toEqual([{ spriteId: 'boss_s6_hull', offsetX: 0, offsetY: 0, alphaScale: 0.85 }]);
-    expect(BOSS_S6_VISUAL_SPEC.cores[0]!.shutter!.pocketHalfWPx).toBe(13);
-    expect(BOSS_S6_VISUAL_SPEC.cores[0]!.coreLightRgb).toEqual([0.68, 0.96, 1.0]);
-    expect(BOSS_S6_VISUAL_SPEC.jetOverdrive!.afterburnerOffsets).toEqual([[-24, -56], [24, -56]]);
-    expect(BOSS_S6_VISUAL_SPEC.jetOverdrive!.overdriveLightRgb).toEqual([0.46, 0.94, 1.0]);
-    expect(BOSS_S6_VISUAL_SPEC.parts.map((p) => p.wreckedSpriteId)).toEqual([
-      'boss_s6_turret_wreck', 'boss_s6_turret_wreck_1', 'boss_s6_turret_wreck_1', 'boss_s6_turret_wreck', 'boss_s6_turret_wreck', 'boss_s6_turret_wreck_1',
-    ]);
-    expect(BOSS_S6_VISUAL_SPEC.chainBlastPoints.length).toBe(14);
-  });
 
   it('flag on: dreadnought data (overlay shadow, wings and flames, one full-size scar layer, whole hulk)', () => {
     expect(BOSS_S6_VISUAL_SPEC.overlay).toBe(v8S6Overlay);
@@ -315,8 +299,7 @@ describe('boss_s6_otakebi v0.8 rig (render-only, behind ?v8art=1)', () => {
   it('sim sockets are untouched: visual parts, cores and the generator sockets sit exactly on the sim part offsets', async () => {
     const def = BOSSES.boss_s6_otakebi;
     const sim = (id: string) => { const q = def.parts.find((p) => p.id === id)!; return [q.offsetXFx / 256, q.offsetYFx / 256]; };
-    for (const flag of ['?v8art=0', '']) {
-      vi.stubGlobal('location', { search: flag });
+    {
       for (const p of BOSS_S6_VISUAL_SPEC.parts) expect([p.offsetX, p.offsetY], p.partId).toEqual(sim(p.partId));
       expect([BOSS_S6_VISUAL_SPEC.cores[0]!.offsetX, BOSS_S6_VISUAL_SPEC.cores[0]!.offsetY]).toEqual(sim(`${ID}_core`));
     }
