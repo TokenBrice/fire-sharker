@@ -41,7 +41,8 @@ import { createV07WorldInit, createWorldFromV07Init, pickRefitOfferForBot, runCa
 
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const S2_TO_S4: readonly SectorId[] = ['sec_2_azure_armada', 'sec_3_foundry_rail', 'sec_4_scorched_dune'];
-const BASELINE_MIN_TICKS = 9_900;
+/** v0.9 e3 Core HP re-curve: measured worst 9,677t (S2 Beam, seed 20260301) minus ~3% headroom. */
+const BASELINE_MIN_TICKS = 9_400;
 const BASELINE_MAX_TICKS = 16_200;
 const MASTERED_MAX_TICKS = 13_400;
 const SEED = 20260301;
@@ -132,12 +133,12 @@ describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () 
     // Verify exact derived HP envelopes, timeoutTicks, extendOnDefeat, and part offsets for S2, S3, S4 bosses.
     const bossPartSum = (bossId: BossId) => BOSSES[bossId].parts.reduce((s, p) => s + p.maxHpSub, 0);
     expect(bossPartSum('boss_s2_dreadnought')).toBe(1_040_000);
-    expect(BOSSES.boss_s2_dreadnought.timeoutTicks).toBe(5_400);
+    expect(BOSSES.boss_s2_dreadnought.timeoutTicks).toBe(7_200);
     expect(BOSSES.boss_s2_dreadnought.extendOnDefeat).toBe(true);
     expect(BOSSES.boss_s2_dreadnought.parts).toHaveLength(7);
 
     expect(bossPartSum('boss_s3_rail_fortress')).toBe(1_440_000);
-    expect(BOSSES.boss_s3_rail_fortress.timeoutTicks).toBe(5_100);
+    expect(BOSSES.boss_s3_rail_fortress.timeoutTicks).toBe(7_200);
     expect(BOSSES.boss_s3_rail_fortress.extendOnDefeat).toBe(false);
     expect(BOSSES.boss_s3_rail_fortress.motion.kind).toBe('rail_traverse');
     if (BOSSES.boss_s3_rail_fortress.motion.kind === 'rail_traverse') {
@@ -148,7 +149,7 @@ describe('WT3A Content & Locked Cross-Worktree Geometry Contract (S2–S4)', () 
     expect(BOSSES.boss_s3_rail_fortress.parts).toHaveLength(5);
 
     expect(bossPartSum('boss_s4_twin_leviathan')).toBe(1_620_000);
-    expect(BOSSES.boss_s4_twin_leviathan.timeoutTicks).toBe(5_400);
+    expect(BOSSES.boss_s4_twin_leviathan.timeoutTicks).toBe(7_200);
     expect(BOSSES.boss_s4_twin_leviathan.extendOnDefeat).toBe(true);
     expect(BOSSES.boss_s4_twin_leviathan.motion.kind).toBe('twin_orbit');
     const s4Cores = BOSSES.boss_s4_twin_leviathan.parts.filter((p) => p.role === 'core');

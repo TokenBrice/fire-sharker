@@ -1,0 +1,2 @@
+average {'red_blimp@s0': '42/48', 'red_blimp@s1': '48/48', 'red_blimp@s2': '48/48', 'red_blimp@s3': '48/48', 'red_blimp@s5': '48/48', 'red_blimp@s7': '41/48'} spawnedP 275 collected 232 endLv>=4 1 victory 47
+skilled {'red_blimp@s0': '48/48', 'red_blimp@s1': '48/48', 'red_blimp@s2': '48/48', 'red_blimp@s3': '48/48', 'red_blimp@s5': '48/48', 'red_blimp@s7': '38/48'} spawnedP 278 collected 259 endLv>=4 19 victory 48

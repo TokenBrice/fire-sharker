@@ -84,7 +84,7 @@ export const BEAM_GRAZE_COOLDOWN_TICKS = 30;
 export const BEAM_GRAZE_RING_SLOTS = 16;
 export const RESCUE_BEACON_FULL_TICKS = 240;
 export const RESCUE_BEACON_FAST_TICKS = 60;
-export const SECTOR1_BOSS_TIMEOUT_TICKS = 5_400;
+export const SECTOR1_BOSS_TIMEOUT_TICKS = 7_200;
 export const SECTOR_CLEAR_GRACE_TICKS = 180;
 /**
  * v0.8 D6 hit-stop: whole-world freeze ticks (the level-up `world.hitStopTicks` hook; overlapping stops take the

@@ -277,13 +277,15 @@ describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld 
     ]);
     // Only S1 (non-final) opens a bay; S2 is the final stage of this run → Victory with no modal.
     expect([world.phase, world.refitOffer.pickIndex, world.refitOffer.active]).toEqual(['Victory', 1, false]);
+    // v0.9 e3 (S1 0.6x HP): the bot now also downs the S1 Zeppelin, so the bay resolves its crate Module slot too.
     expect(result.draftCommands).toEqual([
+      { atTick: expect.any(Number), pilot: 0, action: 'pick_0' },
       { atTick: expect.any(Number), pilot: 0, action: 'pick_0' },
       { atTick: expect.any(Number), pilot: 0, action: 'pick_0' },
     ]);
     const p = world.players[0];
     expect(p.upgradeMask).toBe(1);
-    expect(p.modules).toHaveLength(1);
+    expect(p.modules).toHaveLength(2);
     // 2 Full Dismantles → the launch reroll (1) grew by +1 each, capped at 3.
     expect([world.economy.fullDismantles, p.moduleRerollsRemaining]).toEqual([2, MAX_MODULE_REROLLS]);
   });

@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 4 "Scorched Dune Bastion" stage script (Act II, 2.9x HP).
+// Fire Sharker v0.6 — Sector 4 "Scorched Dune Bastion" stage script (Act II, 1.4x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - Central 'water' oasis corridor (segments 1..4 only) strictly in x in [114, 156] px.
@@ -16,7 +16,7 @@
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import type { SectorDef } from '../types';
 
-const S4_HP = 29_000; // 2.9x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
+const S4_HP = 14_000; // 1.4x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 export const SECTOR_4: SectorDef = {
   id: 'sec_4_scorched_dune',

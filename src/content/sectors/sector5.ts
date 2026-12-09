@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 5 "Frostbound Perimeter" stage script (Act III, 3.5x HP).
+// Fire Sharker v0.6 — Sector 5 "Frostbound Perimeter" stage script (Act III, 1.7x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - Central dark-cobalt glacial crevasse corridor ('water') strictly in x in [112, 158] px.
@@ -17,7 +17,7 @@
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import { BGM_BOSS_SECTOR, type SectorDef } from '../types';
 
-const S5_HP = 35_000; // 3.5x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
+const S5_HP = 17_000; // 1.7x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 export const SECTOR_5: SectorDef = {
   id: 'sec_5_frostbound_perimeter',

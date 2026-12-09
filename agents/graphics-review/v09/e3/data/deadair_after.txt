@@ -1,0 +1,12 @@
+wpn_beam sec_1_emerald_foothills full=8.43% seg0only=11.59% none=12.66% streak=82
+wpn_beam sec_2_azure_armada full=14.54% seg0only=14.54% none=14.54% streak=71
+wpn_beam sec_3_foundry_rail full=17.84% seg0only=17.84% none=17.84% streak=95
+wpn_beam sec_4_scorched_dune full=10.11% seg0only=10.11% none=10.11% streak=96
+wpn_beam sec_5_frostbound_perimeter full=5.72% seg0only=5.72% none=5.72% streak=59
+wpn_beam sec_6_sky_citadel full=6.37% seg0only=6.37% none=6.37% streak=105
+wpn_spread sec_1_emerald_foothills full=14.67% seg0only=17.02% none=20.55% streak=91
+wpn_spread sec_2_azure_armada full=12.45% seg0only=12.45% none=12.45% streak=66
+wpn_spread sec_3_foundry_rail full=12.25% seg0only=12.25% none=12.25% streak=94
+wpn_spread sec_4_scorched_dune full=7.54% seg0only=7.54% none=7.54% streak=70
+wpn_spread sec_5_frostbound_perimeter full=5.29% seg0only=5.29% none=5.29% streak=58
+wpn_spread sec_6_sky_citadel full=6.38% seg0only=6.38% none=6.38% streak=88
