@@ -13,11 +13,11 @@ const sha = (rel: string) => createHash('sha256').update(readFileSync(resolve(RO
 
 /** Update deliberately when the art changes (`node tools/artgen/stages/classic_s9.mjs build`). */
 const PINNED = {
-  palette: 'e735943132531cad79fd00d1b419bfa06c874bee5e07b3e19adb211d1de2d45b', // w9: + `pipeline` tile ramp (pipe + steel)
-  kitImage: '7b7b20ab28dff738cba4318c9a4833b099138ed120fcc069535ad4a8dcee5ec0',
-  kitIndex: '0ed6e202012f5a8c31ecc299c3c025a8f0068f8d2212e9f8c3ac2c966b7fbead',
-  lmImage: 'f7ec0eabfb93a5f8b8dedfd35a7cfbc502cbba70c2dd0cf279c97ec339a5f558',
-  lmManifest: 'c2ce8322a8922d61c65311793e0a7484a75f077110b0de64219b6233417aafd7',
+  palette: '2e1c2ef4b8c3d2f02259df0e588e6fd431edbc792989231d4f6a6a5332e751d1', // p3: dark blue-black basalt rock ramp
+  kitImage: '249264b1be67eb953714a3211db85bc44a524137b9bba1e20a9b9ac0316cfbf6',
+  kitIndex: 'cb20fc40d0b2769f584dd4a00e32dfe3ea230ac37d30df42cbcf2695397f6834',
+  lmImage: '843f857f92aad7593bc5c1bf4f74a2dd9a4228edf46d410eb3d94c244afe1b74',
+  lmManifest: 'c51b47ff90792b9f00b4eab179129e7440600b58ea28e4c19eb1665504d4a870',
 };
 /** Translucent cast shadow tint baked into overlay pipe tiles; landmarks use unified #0b0d1a @ 150 (a5 #18). */
 const SHADOW_SNOW = '#0b4378';

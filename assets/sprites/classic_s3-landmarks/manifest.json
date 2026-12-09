@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/classic_s3_landmarks.mjs (PixelLab v2 + clean, coded) + tools/artgen/stages/classic_s3_f3.mjs (palette fold, sand, mast wires)",
+ "generator": "tools/artgen/stages/classic_s3_landmarks.mjs + classic_s3_f3.mjs + classic_s3_p3.mjs (varied sea islets + fort rubble)",
  "image": "landmarks.png",
  "note": "Decorative Classic Stage 3 set-pieces, top-left anchored, hard cast shadow baked (black, alpha 150) toward the lower-right; sea pieces carry a baked foam ring. Not wired yet: map anchors v8_landmark_s3_<type> are expected to resolve to v8p_lm_s3_<type>.",
  "sprites": [
@@ -86,8 +86,8 @@
   },
   {
    "id": "v8p_lm_s3_beached_wreck",
-   "x": 2,
-   "y": 56,
+   "x": 203,
+   "y": 2,
    "w": 54,
    "h": 61,
    "anchorX": 0,
@@ -106,8 +106,8 @@
   },
   {
    "id": "v8p_lm_s3_lighthouse_rock",
-   "x": 58,
-   "y": 56,
+   "x": 259,
+   "y": 2,
    "w": 44,
    "h": 60,
    "anchorX": 0,
@@ -126,8 +126,8 @@
   },
   {
    "id": "v8p_lm_s3_rock_stacks",
-   "x": 104,
-   "y": 56,
+   "x": 2,
+   "y": 65,
    "w": 49,
    "h": 50,
    "anchorX": 0,
@@ -145,29 +145,9 @@
    "colors": 7
   },
   {
-   "id": "v8p_lm_s3_sea_fort_ruin",
-   "x": 155,
-   "y": 56,
-   "w": 65,
-   "h": 68,
-   "anchorX": 0,
-   "anchorY": 0,
-   "layer": "L0_Terrain",
-   "pixelScale": 1,
-   "silhouette": false,
-   "tags": [
-    "landmark",
-    "decorative",
-    "classic_s3",
-    "sea_fort_ruin"
-   ],
-   "rawSource": "coded:tools/artgen/stages/classic_s3_landmarks.mjs",
-   "colors": 11
-  },
-  {
    "id": "v8p_lm_s3_radio_mast",
-   "x": 222,
-   "y": 56,
+   "x": 53,
+   "y": 65,
    "w": 29,
    "h": 54,
    "anchorX": 0,
@@ -186,8 +166,8 @@
   },
   {
    "id": "v8p_lm_s3_jetty",
-   "x": 2,
-   "y": 126,
+   "x": 84,
+   "y": 65,
    "w": 33,
    "h": 86,
    "anchorX": 0,
@@ -203,6 +183,86 @@
    ],
    "rawSource": "coded:tools/artgen/stages/classic_s3_landmarks.mjs",
    "colors": 8
+  },
+  {
+   "id": "v8p_lm_s3_sea_fort_ruin",
+   "x": 119,
+   "y": 65,
+   "w": 64,
+   "h": 68,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "sea_fort_ruin"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s3_p3.mjs",
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_s3_atoll_palms",
+   "x": 185,
+   "y": 65,
+   "w": 58,
+   "h": 44,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "atoll_palms"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s3_p3.mjs",
+   "colors": 15
+  },
+  {
+   "id": "v8p_lm_s3_watchtower_cay",
+   "x": 245,
+   "y": 65,
+   "w": 50,
+   "h": 58,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "watchtower_cay"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s3_p3.mjs",
+   "colors": 13
+  },
+  {
+   "id": "v8p_lm_s3_coral_arch_islet",
+   "x": 2,
+   "y": 153,
+   "w": 61,
+   "h": 41,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s3",
+    "coral_arch_islet"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s3_p3.mjs",
+   "colors": 14
   }
  ]
 }

@@ -42,6 +42,15 @@ export function placeLandmarks(root, cfg, mats, stageH, waterMaterial) {
   function fits(s, x0, yTop) {
     const rule = RULES[s.type];
     if (rule.y && (yTop < rule.y[0] || yTop > rule.y[1])) return false; // w1: optional worldY band of the sprite top
+    // p3: optional boss-corridor / keep-clear bands (unused by existing stages)
+    if (cfg.avoidBands) {
+      const yBot = yTop - s.h;
+      for (const b of cfg.avoidBands) {
+        const bx0 = b.x0 ?? 0, bx1 = b.x1 ?? FIELD_W;
+        if (x0 < bx1 && x0 + s.w > bx0 && yTop > b.y0 && yBot < b.y1) return false;
+      }
+    }
+    // end p3
     let body = 0, land = 0, water = 0;
     for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) {
       if (packImg.data[((s.y + y) * packImg.width + s.x + x) * 4 + 3] < 255) continue;

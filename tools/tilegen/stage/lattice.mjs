@@ -76,17 +76,34 @@ export class KindLattice {
 export function smoothKinds(sem, semantic, R = 12) {
   const waterKind = semantic.waterKind ?? 0;
   const bonus = semantic.waterBonus ?? 1.12;
+  // p3: opt-in per-stage smoothing radius and domain warp (defaults keep all existing stages byte-identical)
+  const rad = semantic.smoothRadius ?? R;
+  const warp = semantic.warp ?? null;
+  const noWarpKind = semantic.noWarpKind ?? -1;
+  // end p3
   const lat = new KindLattice(sem.length);
   const samples = [];
-  for (let dy = -R; dy <= R; dy += 2) for (let dx = -R; dx <= R; dx += 2) {
+  for (let dy = -rad; dy <= rad; dy += 2) for (let dx = -rad; dx <= rad; dx += 2) {
     const d = Math.hypot(dx, dy);
-    if (d <= R) samples.push([dx, dy, 1 - (0.5 * d) / R]);
+    if (d <= rad) samples.push([dx, dy, 1 - (0.5 * d) / rad]);
   }
   for (let j = -1; j < lat.rows - 1; j++) for (let i = 0; i < LATTICE_COLS; i++) {
     const x = TILE * i + ORIGIN_X, y = TILE * j + ORIGIN_Y;
+    // p3: optional smooth domain warp on non-pinned semantic kinds to break 90-degree cell staircases
+    let wx = 0, wy = 0;
+    if (warp) {
+      const baseK = semAt(sem, Math.max(0, Math.min(FIELD_W - 1, x)), y);
+      if (baseK !== noWarpKind) {
+        wx = (valueNoise(x, y, warp.cell, warp.salt) - 0.5) * 2 * warp.amp;
+        wy = (valueNoise(x, y, warp.cell, warp.salt + 17) - 0.5) * 2 * warp.amp;
+      }
+    }
+    // end p3
     const w = new Map();
     for (const [dx, dy, s] of samples) {
-      const k = semAt(sem, Math.max(0, Math.min(FIELD_W - 1, x + dx)), y + dy);
+      const sx = Math.max(0, Math.min(FIELD_W - 1, x + dx + wx));
+      const sy = y + dy + wy;
+      const k = semAt(sem, sx, sy);
       const key = semIsWater(k) ? waterKind : semantic.classOf(k);
       w.set(key, (w.get(key) ?? 0) + s * (key === waterKind ? bonus : 1));
     }

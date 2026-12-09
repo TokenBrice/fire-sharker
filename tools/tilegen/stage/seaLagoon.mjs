@@ -44,6 +44,10 @@ export const LAGOON_DEFAULTS = {
     // submerged shoal's rim does not read as a surf line round an island (default: the island shelves' L3)
     lipLit: 'L3', lipFar: 1e9,
     extraShoals: null, // a2: optional authored [{ x, R, r, salt }] reef shoals (grow organic satellite lobes too)
+    // p3: optional boss-corridor clear bands & seeded varied shoal silhouettes (defaults off -> Stage 2/8 identical)
+    clearBands: null,
+    variedShapes: false,
+    // end p3
   },
 };
 
@@ -220,6 +224,17 @@ function boxSum(m, W, H, B) {
  * open-water gap longer than `every` px (alternating sides). Raster rows R (south first). Returns [{ x, R, r, salt }].
  */
 export function planShoals(water, dLand, W, H, landmarks, O) {
+  // p3: helper for optional clearBands (wy = R - 8)
+  const inClear = (x, R, pad = 0) => {
+    if (!O.clearBands) return false;
+    const wy = R - 8;
+    for (const b of O.clearBands) {
+      const bx0 = (b.x0 ?? 0) - pad, bx1 = (b.x1 ?? W) + pad;
+      if (x >= bx0 && x <= bx1 && wy >= b.y0 - pad && wy <= b.y1 + pad) return true;
+    }
+    return false;
+  };
+  // end p3
   const shoals = [];
   for (const l of landmarks) {
     const x = l.x + 1 + Math.floor(l.w / 2), R = l.y + 8 - Math.floor(l.h / 2);
@@ -238,6 +253,7 @@ export function planShoals(water, dLand, W, H, landmarks, O) {
     const cx = Math.round(W * O.sides[side & 1] + (hash(R, 5, 991) - 0.5) * 40);
     const cR = R + Math.round(O.every * 0.3);
     if (cR >= H || dLand[cR * W + cx] < O.landClear) continue;
+    if (inClear(cx, cR, r * 0.5)) continue; // p3: skip free shoals inside boss corridor clearBands
     shoals.push({ x: cx, R: cR, r, salt: 100 + shoals.length });
     side++;
   }
@@ -249,6 +265,7 @@ export function planShoals(water, dLand, W, H, landmarks, O) {
       const ang = (hash(s.salt, 8 + k, 993) + k * 0.5) * Math.PI * 2;
       const x = Math.round(s.x + Math.cos(ang) * s.r * O.lobeDist), R = Math.round(s.R + Math.sin(ang) * s.r * O.lobeDist);
       if (x < 0 || x >= W || R < 0 || R >= H || dLand[R * W + x] < O.landClear * 0.6) continue;
+      if (inClear(x, R, s.r * 0.35)) continue; // p3: keep satellite lobes out of clearBands
       shoals.push({ x, R, r: s.r * (0.45 + 0.2 * hash(s.salt, 9 + k, 993)), salt: 300 + shoals.length });
     }
   }
@@ -327,16 +344,39 @@ export function paintLagoonSea(sea, codes, quay, W, H, opts = {}) {
     }
     for (const s of shoals) {
       const dx = x - s.x, dR = R - s.R;
-      if (Math.abs(dx) > s.r * 1.6 || Math.abs(dR) > s.r * 1.6) continue;
+      if (Math.abs(dx) > s.r * 1.8 || Math.abs(dR) > s.r * 1.8) continue;
       // warped, lobed blob: radius modulated by angle-free noise so the outline wanders
       const wx = dx + 16 * (valueNoise(x, wy, 26, 73 + s.salt) - 0.5), wR = dR + 16 * (valueNoise(x, wy, 26, 74 + s.salt) - 0.5);
       const ang = hash(s.salt, 1, 77) * Math.PI;
       const u = wx * Math.cos(ang) + wR * Math.sin(ang), v = -wx * Math.sin(ang) + wR * Math.cos(ang);
-      const d = Math.hypot(u / 1.25, v / 0.85);
-      const rr = s.r * (0.72 + 0.5 * valueNoise(x, wy, 19, 75 + s.salt));
-      if (d < rr) { shoal[p] = 1; break; }
+      if (O.variedShapes) {
+        // p3: seeded multi-archetype shoal silhouette (crescent atoll, hooked spit, twin-lobed shelf, diagonal bank)
+        const arch = Math.floor(hash(s.salt, 2, 79) * 4);
+        const ax = arch === 1 ? 1.55 : arch === 2 ? 1.35 : arch === 0 ? 1.2 : 1.4;
+        const ay = arch === 1 ? 0.65 : arch === 2 ? 0.95 : arch === 0 ? 1.05 : 0.78;
+        const bend = arch === 0 ? 0.26 * (u * u) / Math.max(12, s.r) : arch === 1 ? 0.16 * (u * u) / Math.max(12, s.r) : 0;
+        const d = Math.hypot(u / ax, (v - bend) / ay);
+        const rr = s.r * (0.68 + 0.52 * valueNoise(x, wy, 19, 75 + s.salt));
+        const cove = arch === 0 && !s.landmark && Math.hypot(u / 0.75, (v - s.r * 0.48) / 0.55) < s.r * 0.45;
+        if (d < rr && !cove) { shoal[p] = 1; break; }
+        // end p3
+      } else {
+        const d = Math.hypot(u / 1.25, v / 0.85);
+        const rr = s.r * (0.72 + 0.5 * valueNoise(x, wy, 19, 75 + s.salt));
+        if (d < rr) { shoal[p] = 1; break; }
+      }
     }
-    if (shoal[p]) continue;
+    if (shoal[p]) {
+      // p3: clip any shoal overhang out of boss-corridor clearBands (soft curved boundary via low-freq noise)
+      if (O.clearBands) {
+        for (const b of O.clearBands) {
+          const bx0 = b.x0 ?? 0, bx1 = b.x1 ?? W;
+          const jitter = 6 * (valueNoise(x, wy, 20, 88) - 0.5);
+          if (x >= bx0 + jitter && x <= bx1 - jitter && wy >= b.y0 + jitter && wy <= b.y1 - jitter) { shoal[p] = 0; break; }
+        }
+      }
+      if (shoal[p]) continue;
+    }
     const fade = Math.min(1, Math.max(0, (dLand[p] - O.fadeFrom) / O.fadeSpan));
     if (fade <= 0) continue;
     const nd = valueNoise(x, wy, 64, 61) * 0.75 + valueNoise(x, wy, 23, 62) * 0.25;

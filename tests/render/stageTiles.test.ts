@@ -79,16 +79,16 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s3.json',
     subPalettes: ['sea', 'vegetation', 'ground'],
     landmarkPack: 'assets/sprites/classic_s3-landmarks',
-    hashes: [
-      '22202d30e1bdec1059f32852ed8bb12443ca3e838e313187984e07ebef0ac2de',
-      '922982ffbf020ac071d1468e53737f52a81993cde050332be3d76efd4d783538',
-      '444f716bb896f76eba250155c6e38ff1aa1fc6d704f792df07ae4e72eaf3ed4a',
-      '364ad23cb5a7a2b38bcb4e5bc10aeb2b71b631c2d44565112deb71be4d894a82',
-      'c912e18ed67ede6e209a780dfd5172799e46dc72f28f6d1e48011664e81b6b1c',
+    hashes: [ // p3: re-pinned
+      '2e9114a128b65d34064a29257bc9c2da96a629638891d4112b361697110795c2',
+      'f2a5fa3f674bd7270db0f429a132edef69e646930ea9bfb24e44e89d2438e4e3',
+      '1dd963ad8dbe3275c54fea4cf2aef184d4b809168c051d72e43ae584c87f3506',
+      'e93e07273bfc4d6941a1cb63a58e3ebb17fbcdcf63ce0c940e6a2d563068aa07',
+      '3bf495fc84ec242d0464c51b7b11298a1523709013f5252deff3c4482b26bfbd',
     ],
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 4060, // crosses the first island's south coast (lagoon, surf, beach, jungle)
-    seaLandmarks: ['rock_stacks', 'lighthouse_rock', 'sea_fort_ruin', 'beached_wreck'],
+    seaLandmarks: ['rock_stacks', 'lighthouse_rock', 'sea_fort_ruin', 'beached_wreck', 'atoll_palms', 'watchtower_cay', 'coral_arch_islet'], // end p3
   },
   // w6 (append): Classic Stage 6 "Dunes Maze" (no water; rampart maze painted by the config's landPass)
   {
@@ -112,13 +112,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s9.json',
     subPalettes: ['water', 'ice', 'ground', 'pipeline', 'snowfx', 'pipecap'], // f4: + snowfx (drift crest, cornice, crevasse void), pipecap
     landmarkPack: 'assets/sprites/classic_s9-landmarks',
-    hashes: [ // a5: re-pinned
-      'c447a43f7230d84e100a8acf7e4840ee513964fa7fe60bfba5e528d6a1a43b7d',
-      '054dc3c654624f7c1bc8c234803373230a75ebff18ee634ca80e27c624415aa8',
-      '0d5d3ec7e115de5f0165d6a58c84ed262a8498dba29018f9c36ca1b377a64206',
-      'f7ec0eabfb93a5f8b8dedfd35a7cfbc502cbba70c2dd0cf279c97ec339a5f558',
-      'c2ce8322a8922d61c65311793e0a7484a75f077110b0de64219b6233417aafd7',
-    ], // end a5
+    hashes: [ // p3: re-pinned
+      'c7b059377c1493713cbeb72bfa5a2f75af375c610727970593b4d033af7d5a44',
+      'e2e998d20b3f2f5296608a7b8c6c534a83a6ef9a7934d2b7b3639384a309bf82',
+      'bcf325d632abefd9fa7def7dd6360cac2ece3f6f70704b440e3abd4cf30499ff',
+      '843f857f92aad7593bc5c1bf4f74a2dd9a4228edf46d410eb3d94c244afe1b74',
+      'c51b47ff90792b9f00b4eab179129e7440600b58ea28e4c19eb1665504d4a870',
+    ], // end p3
     landmarks: { min: 10, max: 16, types: 6 },
     blitRow2x: 2400, // a gorge, rock outcrops and a bunker pad on snow
   },

@@ -46,10 +46,22 @@ export function define({ P }) {
       material: SEA,
       roles: lagoonRolesFromRamp(S), // SH, D0-D5 cobalt-teal weave, L0-L4 lagoon, R0-R3 reef, B0-B1 sandbar, F0-F1 foam
       weave: 'A',
-      // f3: open-sea shoals get a soft jade lip instead of the island shelves' pale strand rim; sandbars (now a
-      // submerged jade-sand, palette) get their own lighter tone as a rim, so neither reads as an islet; small water
-      // pockets cut by the field edge are tide pools (they were drawn as pure-white surf blobs)
-      layers: lagoonLayers({ open: { lipLit: 'R2', lipFar: 44 }, bar: { rimLit: 'B1' }, coast: { edgePoolMax: 1200 } }),
+      // f3 + p3 (#19): open-sea shoals use soft jade lip; varied seeded silhouettes; boss arena corridors (both the
+      // final 360 px arena wy 3960..4352 and direct boss-start wy 410..770) are cleared of protruding shoals/islands
+      // across the Dreadnought hull sweep (semantic rows 22..48 & 247..271 are 100% water).
+      layers: lagoonLayers({
+        open: {
+          lipLit: 'R2',
+          lipFar: 44,
+          variedShapes: true,
+          clearBands: [
+            { y0: 410, y1: 740, x0: 36, x1: 248 },
+            { y0: 3960, y1: 4360, x0: 34, x1: 238 },
+          ],
+        },
+        bar: { rimLit: 'B1' },
+        coast: { edgePoolMax: 1200 },
+      }),
       beach: { isSand, fill: G[3], wet: [G[0], G[1]] },
       glint: ['D4', 'D5', 'F1'],
     },
@@ -105,6 +117,12 @@ export function define({ P }) {
     landPass(r, W, Hr, { mats }) {
       const sandTile = (ti, tj) => [mats.get(ti, tj - 1), mats.get(ti + 1, tj - 1), mats.get(ti, tj), mats.get(ti + 1, tj)].every((m) => m === SAND);
       const ripples = reripple(r, W, Hr, { isBase: sandTile, body: G[4], lit: G[4], dark: G[3], codes: new Set([G[2], G[3], G[4]]), salt: 191, levels: [0, 1, 1, 2], drift: 0.5 });
+      // p3: soften the lone 1-cell start sandbar (row 10 col 10, wy 160..175) to a low wet sandbar spit instead of a bright fried egg
+      for (let Rr = 154; Rr <= 192 && Rr < Hr; Rr++) for (let x = 122; x <= 162 && x < W; x++) {
+        const p = Rr * W + x;
+        if (r[p] === G[4]) r[p] = G[2];
+        else if (r[p] === G[3]) r[p] = G[1];
+      }
       return { ripples };
     },
     landmarks: {
@@ -112,13 +130,21 @@ export function define({ P }) {
       spritePrefix: 'v8p_lm_s3_',
       window: 400,
       start: 60,
+      // p3 (#19): keep the Dreadnought boss corridors clear of above-water landmarks (direct-boss wy 390..745 & final 360 px wy 3940..4360)
+      avoidBands: [
+        { y0: 390, y1: 745 },
+        { y0: 3940, y1: 4360 },
+      ],
       /** Per type: materials the opaque body may stand on; sea pieces sit wholly on open water (a shoal is laid under them). */
       rules: {
-        rock_stacks: { on: [SEA], sea: true, seaClear: 18 },
-        lighthouse_rock: { on: [SEA], sea: true, seaClear: 18 },
-        sea_fort_ruin: { on: [SEA], sea: true, seaClear: 22 },
-        beached_wreck: { on: [SEA], sea: true, seaClear: 18 },
-        jetty: { on: [SEA, SAND], landRows: 'bottom' },
+        lighthouse_rock: { on: [SEA], sea: true, seaClear: 18, y: [0, 500] }, // p3 R2: iconic start lighthouse appears ONCE (never repeats)
+        coral_arch_islet: { on: [SEA], sea: true, seaClear: 18, y: [740, 1200] },
+        watchtower_cay: { on: [SEA], sea: true, seaClear: 18, y: [900, 1400] },
+        atoll_palms: { on: [SEA], sea: true, seaClear: 18, y: [1250, 1750] },
+        beached_wreck: { on: [SEA], sea: true, seaClear: 18, y: [1650, 2100] }, // p3 R2: replaces repeated mid lighthouse
+        sea_fort_ruin: { on: [SEA], sea: true, seaClear: 22, y: [3300, 3650] }, // p3 R2: upgraded rubble + 3 px shadow visible at late
+        rock_stacks: { on: [SEA], sea: true, seaClear: 18, y: [3680, 3960] },
+        jetty: { on: [SEA, SAND], landRows: 'bottom', y: [2860, 3160] },
         stilt_huts: { on: [SEA, SAND], landRows: 'centre' },
         fishing_boats: { on: [SEA, SAND], landRows: 'centre' },
         palms_a: { on: [SAND, JUNGLE] },
