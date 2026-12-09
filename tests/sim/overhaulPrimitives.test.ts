@@ -1062,7 +1062,7 @@ describe('1B Lv 1–2 fallback activation (no Cruise / no sweep tier yet)', () =
     }
   });
 
-  it('wu_flamer_hydra_1/2: adds the sweeping pair at Lv 1–2; accelerates the sweep (+10°) at Lv 3+', () => {
+  it('wu_flamer_hydra_1/2: v0.9 w50s tiers sweep from Lv 1, so Hydra accelerates the sweep (+10°) at every level (no fallback pair)', () => {
     const hydra1 = 1 << upgradeBit(0, 1);
     const hydra2 = 1 << upgradeBit(0, 2);
     for (const mask of [hydra1, hydra2]) {
@@ -1076,7 +1076,8 @@ describe('1B Lv 1–2 fallback activation (no Cruise / no sweep tier yet)', () =
       expect(pair1.map((s) => s.tendrilIdx).sort()).toEqual([2, 3]);
       expect(pair1[0]!.angleAng).not.toBe(pair1[1]!.angleAng);
       expect(pair1[0]!.isShrapnel).toBe(false);
-      expect(volley1.sweepPeriodTicks).toBe(0);
+      // The pair is the tier's own flanks (v0.9 w50s), so Hydra's accelerated sweep applies already at Lv 1.
+      expect(volley1.sweepPeriodTicks).toBe(100);
 
       const lv2 = makeWorld('wpn_flamer', 2, mask);
       fire(lv2.ctx, lv2.p);
@@ -1089,7 +1090,7 @@ describe('1B Lv 1–2 fallback activation (no Cruise / no sweep tier yet)', () =
       // No fallback pair once the tier sweeps on its own: exactly the tier's own 2 flanks on a non-dart volley.
       expect(liveShots(lv3.world).filter((s) => s.shotClass === 2)).toHaveLength(2);
       expect(liveShots(lv3.world).filter((s) => s.genDepth === 1)).toHaveLength(0);
-      // The accelerated sweep reaches +10° further than the base tier ceiling (137 → 165 Ang from vertical).
+      // The accelerated sweep reaches +10° further than the base tier ceiling (100 → 128 Ang from vertical).
       let maxOffset = 0;
       for (let v = 0; v < 100; v++) {
         fire(lv3.ctx, lv3.p);
@@ -1100,8 +1101,8 @@ describe('1B Lv 1–2 fallback activation (no Cruise / no sweep tier yet)', () =
           s.active = false;
         }
       }
-      expect(maxOffset).toBeGreaterThanOrEqual(165);
-      expect(maxOffset).toBeLessThanOrEqual(165);
+      expect(maxOffset).toBeGreaterThanOrEqual(128);
+      expect(maxOffset).toBeLessThanOrEqual(128);
     }
   });
 
