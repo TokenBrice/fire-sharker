@@ -1,0 +1,1502 @@
+{
+  "version": 1,
+  "stage": "core_s1",
+  "palette": "assets/palettes/core_s1.json",
+  "image": "kit.png",
+  "tileWidth": 16,
+  "tileHeight": 16,
+  "tileCount": 89,
+  "tiles": [
+    {
+      "id": "meadow_v0",
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "meadow",
+      "variant": 0,
+      "kind": "base",
+      "rawSource": "cs1_ts_meadow_pine/tile_06.png"
+    },
+    {
+      "id": "meadow_v1",
+      "x": 16,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "meadow",
+      "variant": 1,
+      "kind": "base",
+      "rawSource": "cs1_ts_meadow_rock/tile_06.png"
+    },
+    {
+      "id": "meadow_v2",
+      "x": 32,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "meadow",
+      "variant": 2,
+      "kind": "base",
+      "rawSource": "cs1_ts_meadow_dirt/tile_06.png"
+    },
+    {
+      "id": "bank_v0",
+      "x": 48,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "bank",
+      "variant": 0,
+      "kind": "base",
+      "rawSource": "cs1_ts_bank_meadow/tile_06.png"
+    },
+    {
+      "id": "dirt_v0",
+      "x": 64,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "dirt",
+      "variant": 0,
+      "kind": "base",
+      "rawSource": "cs1_ts_meadow_dirt/tile_12.png"
+    },
+    {
+      "id": "pine_v0",
+      "x": 80,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "pine",
+      "variant": 0,
+      "kind": "base",
+      "rawSource": "cs1_ts_meadow_pine/tile_12.png"
+    },
+    {
+      "id": "rock_v0",
+      "x": 96,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "rock",
+      "variant": 0,
+      "kind": "base",
+      "rawSource": "cs1_ts_meadow_rock/tile_12.png"
+    },
+    {
+      "id": "pine_macro_r0c0",
+      "x": 112,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "pine",
+      "variant": 1,
+      "kind": "macro",
+      "rawSource": "cs1_patch_pine_64/raw_11.png quilt48 r0c0"
+    },
+    {
+      "id": "pine_macro_r0c1",
+      "x": 128,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "pine",
+      "variant": 2,
+      "kind": "macro",
+      "rawSource": "cs1_patch_pine_64/raw_11.png quilt48 r0c1"
+    },
+    {
+      "id": "pine_macro_r0c2",
+      "x": 144,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "pine",
+      "variant": 3,
+      "kind": "macro",
+      "rawSource": "cs1_patch_pine_64/raw_11.png quilt48 r0c2"
+    },
+    {
+      "id": "pine_macro_r1c0",
+      "x": 160,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "pine",
+      "variant": 4,
+      "kind": "macro",
+      "rawSource": "cs1_patch_pine_64/raw_11.png quilt48 r1c0"
+    },
+    {
+      "id": "pine_macro_r1c1",
+      "x": 176,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "pine",
+      "variant": 5,
+      "kind": "macro",
+      "rawSource": "cs1_patch_pine_64/raw_11.png quilt48 r1c1"
+    },
+    {
+      "id": "pine_macro_r1c2",
+      "x": 192,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "pine",
+      "variant": 6,
+      "kind": "macro",
+      "rawSource": "cs1_patch_pine_64/raw_11.png quilt48 r1c2"
+    },
+    {
+      "id": "pine_macro_r2c0",
+      "x": 208,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "pine",
+      "variant": 7,
+      "kind": "macro",
+      "rawSource": "cs1_patch_pine_64/raw_11.png quilt48 r2c0"
+    },
+    {
+      "id": "pine_macro_r2c1",
+      "x": 224,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "pine",
+      "variant": 8,
+      "kind": "macro",
+      "rawSource": "cs1_patch_pine_64/raw_11.png quilt48 r2c1"
+    },
+    {
+      "id": "pine_macro_r2c2",
+      "x": 240,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "pine",
+      "variant": 9,
+      "kind": "macro",
+      "rawSource": "cs1_patch_pine_64/raw_11.png quilt48 r2c2"
+    },
+    {
+      "id": "rock_macro_r0c0",
+      "x": 0,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "rock",
+      "variant": 1,
+      "kind": "macro",
+      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r0c0"
+    },
+    {
+      "id": "rock_macro_r0c1",
+      "x": 16,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "rock",
+      "variant": 2,
+      "kind": "macro",
+      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r0c1"
+    },
+    {
+      "id": "rock_macro_r0c2",
+      "x": 32,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "rock",
+      "variant": 3,
+      "kind": "macro",
+      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r0c2"
+    },
+    {
+      "id": "rock_macro_r1c0",
+      "x": 48,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "rock",
+      "variant": 4,
+      "kind": "macro",
+      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r1c0"
+    },
+    {
+      "id": "rock_macro_r1c1",
+      "x": 64,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "rock",
+      "variant": 5,
+      "kind": "macro",
+      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r1c1"
+    },
+    {
+      "id": "rock_macro_r1c2",
+      "x": 80,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "rock",
+      "variant": 6,
+      "kind": "macro",
+      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r1c2"
+    },
+    {
+      "id": "rock_macro_r2c0",
+      "x": 96,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "rock",
+      "variant": 7,
+      "kind": "macro",
+      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r2c0"
+    },
+    {
+      "id": "rock_macro_r2c1",
+      "x": 112,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "rock",
+      "variant": 8,
+      "kind": "macro",
+      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r2c1"
+    },
+    {
+      "id": "rock_macro_r2c2",
+      "x": 128,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "rock",
+      "variant": 9,
+      "kind": "macro",
+      "rawSource": "cs1_patch_rock_64/raw_5.png quilt48 r2c2"
+    },
+    {
+      "id": "wang_meadow_pine_m00",
+      "x": 144,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_06.png"
+    },
+    {
+      "id": "wang_meadow_pine_m01",
+      "x": 160,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_05.png"
+    },
+    {
+      "id": "wang_meadow_pine_m02",
+      "x": 176,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_02.png"
+    },
+    {
+      "id": "wang_meadow_pine_m03",
+      "x": 192,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_03.png"
+    },
+    {
+      "id": "wang_meadow_pine_m04",
+      "x": 208,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_10.png"
+    },
+    {
+      "id": "wang_meadow_pine_m05",
+      "x": 224,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_01.png"
+    },
+    {
+      "id": "wang_meadow_pine_m06",
+      "x": 240,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_04.png"
+    },
+    {
+      "id": "wang_meadow_pine_m07",
+      "x": 0,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_13.png"
+    },
+    {
+      "id": "wang_meadow_pine_m08",
+      "x": 16,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_07.png"
+    },
+    {
+      "id": "wang_meadow_pine_m09",
+      "x": 32,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_14.png"
+    },
+    {
+      "id": "wang_meadow_pine_m10",
+      "x": 48,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_11.png"
+    },
+    {
+      "id": "wang_meadow_pine_m11",
+      "x": 64,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_00.png"
+    },
+    {
+      "id": "wang_meadow_pine_m12",
+      "x": 80,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_09.png"
+    },
+    {
+      "id": "wang_meadow_pine_m13",
+      "x": 96,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_08.png"
+    },
+    {
+      "id": "wang_meadow_pine_m14",
+      "x": 112,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_15.png"
+    },
+    {
+      "id": "wang_meadow_pine_m15",
+      "x": 128,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_pine",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "meadow_pine",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_pine/tile_12.png"
+    },
+    {
+      "id": "wang_meadow_rock_m00",
+      "x": 144,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_06.png"
+    },
+    {
+      "id": "wang_meadow_rock_m01",
+      "x": 160,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_05.png"
+    },
+    {
+      "id": "wang_meadow_rock_m02",
+      "x": 176,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_02.png"
+    },
+    {
+      "id": "wang_meadow_rock_m03",
+      "x": 192,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_03.png"
+    },
+    {
+      "id": "wang_meadow_rock_m04",
+      "x": 208,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_10.png"
+    },
+    {
+      "id": "wang_meadow_rock_m05",
+      "x": 224,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_01.png"
+    },
+    {
+      "id": "wang_meadow_rock_m06",
+      "x": 240,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_04.png"
+    },
+    {
+      "id": "wang_meadow_rock_m07",
+      "x": 0,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_13.png"
+    },
+    {
+      "id": "wang_meadow_rock_m08",
+      "x": 16,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_07.png"
+    },
+    {
+      "id": "wang_meadow_rock_m09",
+      "x": 32,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_14.png"
+    },
+    {
+      "id": "wang_meadow_rock_m10",
+      "x": 48,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_11.png"
+    },
+    {
+      "id": "wang_meadow_rock_m11",
+      "x": 64,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_00.png"
+    },
+    {
+      "id": "wang_meadow_rock_m12",
+      "x": 80,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_09.png"
+    },
+    {
+      "id": "wang_meadow_rock_m13",
+      "x": 96,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_08.png"
+    },
+    {
+      "id": "wang_meadow_rock_m14",
+      "x": 112,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_15.png"
+    },
+    {
+      "id": "wang_meadow_rock_m15",
+      "x": 128,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_rock",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "meadow_rock",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_rock/tile_12.png"
+    },
+    {
+      "id": "wang_bank_meadow_m00",
+      "x": 144,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_06.png"
+    },
+    {
+      "id": "wang_bank_meadow_m01",
+      "x": 160,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_05.png"
+    },
+    {
+      "id": "wang_bank_meadow_m02",
+      "x": 176,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_02.png"
+    },
+    {
+      "id": "wang_bank_meadow_m03",
+      "x": 192,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_03.png"
+    },
+    {
+      "id": "wang_bank_meadow_m04",
+      "x": 208,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_10.png"
+    },
+    {
+      "id": "wang_bank_meadow_m05",
+      "x": 224,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_01.png"
+    },
+    {
+      "id": "wang_bank_meadow_m06",
+      "x": 240,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_04.png"
+    },
+    {
+      "id": "wang_bank_meadow_m07",
+      "x": 0,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_13.png"
+    },
+    {
+      "id": "wang_bank_meadow_m08",
+      "x": 16,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_07.png"
+    },
+    {
+      "id": "wang_bank_meadow_m09",
+      "x": 32,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_14.png"
+    },
+    {
+      "id": "wang_bank_meadow_m10",
+      "x": 48,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_11.png"
+    },
+    {
+      "id": "wang_bank_meadow_m11",
+      "x": 64,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_00.png"
+    },
+    {
+      "id": "wang_bank_meadow_m12",
+      "x": 80,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_09.png"
+    },
+    {
+      "id": "wang_bank_meadow_m13",
+      "x": 96,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_08.png"
+    },
+    {
+      "id": "wang_bank_meadow_m14",
+      "x": 112,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_15.png"
+    },
+    {
+      "id": "wang_bank_meadow_m15",
+      "x": 128,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "bank_meadow",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "bank_meadow",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_bank_meadow/tile_12.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m00",
+      "x": 144,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_06.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m01",
+      "x": 160,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_05.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m02",
+      "x": 176,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_02.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m03",
+      "x": 192,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_03.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m04",
+      "x": 208,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_10.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m05",
+      "x": 224,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_01.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m06",
+      "x": 240,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_04.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m07",
+      "x": 0,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_13.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m08",
+      "x": 16,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_07.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m09",
+      "x": 32,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_14.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m10",
+      "x": 48,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_11.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m11",
+      "x": 64,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_00.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m12",
+      "x": 80,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_09.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m13",
+      "x": 96,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_08.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m14",
+      "x": 112,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_15.png"
+    },
+    {
+      "id": "wang_meadow_dirt_m15",
+      "x": 128,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "meadow_dirt",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "meadow_dirt",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "cs1_ts_meadow_dirt/tile_12.png"
+    }
+  ]
+}

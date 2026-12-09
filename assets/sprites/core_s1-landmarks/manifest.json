@@ -1,0 +1,161 @@
+{
+ "version": 1,
+ "generator": "tools/spritegen/buildCoreS1Landmarks.ts v1 (Track L)",
+ "image": "landmarks.png",
+ "imageSha256": "6767028235375637e45b42fcd0cb0f5061d2d051728ee56a9ac7f18f5f6bbe79",
+ "note": "Decorative Core Sector 1 (Emerald Foothills) Track L set-pieces, top-left anchored, hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs1_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_cs1_farmhouse",
+   "x": 2,
+   "y": 2,
+   "w": 31,
+   "h": 33,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s1",
+    "farmhouse"
+   ],
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs1_stone_barn",
+   "x": 35,
+   "y": 2,
+   "w": 33,
+   "h": 29,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s1",
+    "stone_barn"
+   ],
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs1_watermill",
+   "x": 70,
+   "y": 2,
+   "w": 34,
+   "h": 33,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s1",
+    "watermill"
+   ],
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs1_stone_wall",
+   "x": 106,
+   "y": 2,
+   "w": 33,
+   "h": 29,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s1",
+    "stone_wall"
+   ],
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_cs1_haystacks",
+   "x": 141,
+   "y": 2,
+   "w": 29,
+   "h": 28,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s1",
+    "haystacks"
+   ],
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_cs1_ruined_tower",
+   "x": 172,
+   "y": 2,
+   "w": 32,
+   "h": 35,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s1",
+    "ruined_tower"
+   ],
+   "colors": 13
+  },
+  {
+   "id": "v8p_lm_cs1_radio_hut",
+   "x": 206,
+   "y": 2,
+   "w": 31,
+   "h": 36,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s1",
+    "radio_hut"
+   ],
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs1_parked_trucks",
+   "x": 239,
+   "y": 2,
+   "w": 30,
+   "h": 28,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s1",
+    "parked_trucks"
+   ],
+   "colors": 14
+  }
+ ]
+}
