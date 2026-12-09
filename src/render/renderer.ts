@@ -4846,7 +4846,73 @@ export class PixiRenderer {
           });
         }
       } else if (h.kind === 'cryo_zone') {
-        if (h.telegraphTicks > 0) {
+        // p5: v0.8 cryo_zone draws a unified 1 px frost perimeter (no inner ring, no crossing arcs over the player)
+        if (isV8ArtEnabled()) {
+          const steps = 48;
+          const stepAng = TWO_PI / steps;
+          const hazards = world.pools.hazards;
+          const hIdx = hazards.indexOf(h);
+          if (h.telegraphTicks > 0) {
+            const teleAlpha = 0.42 + 0.14 * pulse;
+            for (let i = 0; i < steps; i += 2) {
+              const a0 = i * stepAng;
+              const a1 = (i + 1) * stepAng;
+              const am = a0 + stepAng * 0.5;
+              const mx = hx + Math.cos(am) * rPx;
+              const my = hy + Math.sin(am) * rPx;
+              let covered = false;
+              for (let j = 0; j < hazards.length; j++) {
+                const o = hazards[j]!;
+                if (!o.active || o.kind !== 'cryo_zone' || o === h) continue;
+                if (o.telegraphTicks > 0 && j > hIdx) continue;
+                const ox = Math.round(fx(o.x) * RENDER_SCALE);
+                const oy = Math.round(fx(o.y) * RENDER_SCALE);
+                const or = Math.max(8, fx(o.radiusFx)) * RENDER_SCALE - 0.5;
+                const dx = mx - ox;
+                const dy = my - oy;
+                if (dx * dx + dy * dy < or * or) {
+                  covered = true;
+                  break;
+                }
+              }
+              if (covered) continue;
+              g.moveTo(hx + Math.cos(a0) * rPx, hy + Math.sin(a0) * rPx)
+                .lineTo(hx + Math.cos(a1) * rPx, hy + Math.sin(a1) * rPx);
+            }
+            g.stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.cryoRing.color, alpha: teleAlpha });
+          } else {
+            const fade = Math.min(1, h.remainingTicks / Math.max(1, Math.min(24, h.maxTicks)));
+            g.circle(hx, hy, rPx).fill({ color: RUNTIME_COLORS.cryoFill.color, alpha: 0.08 * fade });
+            for (let i = 0; i < steps; i++) {
+              const a0 = i * stepAng;
+              const a1 = (i + 1) * stepAng;
+              const am = a0 + stepAng * 0.5;
+              const mx = hx + Math.cos(am) * rPx;
+              const my = hy + Math.sin(am) * rPx;
+              let covered = false;
+              for (let j = 0; j < hazards.length; j++) {
+                const o = hazards[j]!;
+                if (!o.active || o.kind !== 'cryo_zone' || o.telegraphTicks > 0 || o === h) continue;
+                const ox = Math.round(fx(o.x) * RENDER_SCALE);
+                const oy = Math.round(fx(o.y) * RENDER_SCALE);
+                const or = Math.max(8, fx(o.radiusFx)) * RENDER_SCALE;
+                const dx = mx - ox;
+                const dy = my - oy;
+                const d2 = dx * dx + dy * dy;
+                const rLim = or - (j < hIdx ? -0.5 : 0.5);
+                if (d2 < rLim * rLim) {
+                  covered = true;
+                  break;
+                }
+              }
+              if (covered) continue;
+              g.moveTo(hx + Math.cos(a0) * rPx, hy + Math.sin(a0) * rPx)
+                .lineTo(hx + Math.cos(a1) * rPx, hy + Math.sin(a1) * rPx);
+            }
+            g.stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.cryoRing.color, alpha: 0.62 * fade });
+          }
+        } else if (h.telegraphTicks > 0) {
+          // end p5
           const teleFrac = Math.max(0.15, Math.min(1, h.telegraphTicks / 48));
           g.circle(hx, hy, rPx).stroke({
             width: 1.5 * RENDER_SCALE,

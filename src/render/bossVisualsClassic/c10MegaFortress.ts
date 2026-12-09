@@ -140,19 +140,19 @@ export const V8_C10_HULL_SHADOW = [8, 10] as const;
 export const V8_C10_TALL_SHADOW = [15, 18] as const;
 /** Damage spots [x, y, radius, tier] — identical to `DAMAGE_SPOTS` in tools/spritegen/units/bossC10/damage.ts. */
 export const V8_C10_DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-86, -56, 5, 1], [94, 8, 4, 1], [-40, 30, 4, 1], [40, 52, 3, 1],
-  [-96, 0, 6, 2], [82, -74, 5, 2], [-30, 58, 4, 2], [50, 26, 5, 2],
-  [-74, -20, 6, 3], [98, -50, 6, 3], [30, -8, 5, 3], [-14, 52, 5, 3],
+  [-80, -56, 5, 1], [82, 8, 4, 1], [-40, 30, 4, 1], [40, 52, 3, 1],
+  [-80, 4, 6, 2], [78, -74, 5, 2], [-30, 58, 4, 2], [50, 26, 5, 2],
+  [-74, -20, 6, 3], [82, -40, 6, 3], [30, -8, 5, 3], [-14, 52, 5, 3],
 ];
 /** Front-wall breaches [x, half-width, tier] — identical to `BREACHES` in damage.ts (masonry falls from them). */
 export const V8_C10_BREACHES: readonly (readonly [number, number, 1 | 2 | 3])[] = [[-20, 5, 1], [24, 4, 1], [-36, 4, 2], [8, 5, 3]];
 /** Render-only machinery (screen px from the origin) — identical to `MACHINE` in tools/spritegen/units/bossC10/hull.ts. */
-export const V8_C10_LAMPS: readonly (readonly [number, number])[] = [[-98, -86], [98, -86]];
+export const V8_C10_LAMPS: readonly (readonly [number, number])[] = [[-80, -90], [80, -90]];
 export const V8_C10_STACKS: readonly (readonly [number, number])[] = [[-34, -88], [34, -88]];
 export const V8_C10_BATTERY = [0, 4] as const;
-export const V8_C10_GALLERIES: readonly (readonly [number, number])[] = [[-107, -8], [-99, -8], [-91, -8], [91, -8], [99, -8], [107, -8]];
+export const V8_C10_GALLERIES: readonly (readonly [number, number])[] = [[-85, 2], [-78, 2], [-71, 2], [71, 2], [78, 2], [85, 2]];
 export const V8_C10_GRATES: readonly (readonly [number, number])[] = [[-26, 76], [0, 76], [26, 76]];
-export const V8_C10_ALARMS: readonly (readonly [number, number])[] = [[-102, 16], [102, 16], [0, -58]];
+export const V8_C10_ALARMS: readonly (readonly [number, number])[] = [[-85, 21], [85, 21], [0, -58]];
 /** The keep fissure (tier 3) — identical to `FISSURE` in damage.ts. */
 export const V8_C10_FISSURE: readonly (readonly [number, number])[] = [[6, -14], [-2, -6], [5, 2], [-3, 9], [4, 16], [-1, 21]];
 /** Searchlight cone set: `frames` cones from -maxDeg to +maxDeg (0 = straight down, + toward screen east). */
@@ -372,9 +372,9 @@ export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySpri
         const [x, , k] = V8_C10_BREACHES[i]!;
         if (k <= tier) masonry(x, 64, 12, t, 30 + i, 64 - tier * 8, 'over');
       }
-      if (tier >= 2) masonry(98, -36, 10, t, 40, 52, 'over');
+      if (tier >= 2) masonry(78, -18, 10, t, 40, 52, 'over');
       if (tier >= 3) {
-        masonry(-98, -36, 10, t, 41, 46, 'over');
+        masonry(-78, -18, 10, t, 41, 46, 'over');
         masonry(-24, -6, 9, t, 42, 40, 'over');
         masonry(26, -8, 9, t, 43, 44, 'over');
       }
@@ -395,8 +395,8 @@ export function v8C10Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySpri
     const fade = age < 82 ? 1 : Math.max(0, 1 - (age - 82) / 70);
     if (fade > 0) {
       const spots: readonly (readonly [number, number])[] = age < 82
-        ? [[-60, 60], [58, -52], [0, -30], [-88, -24], [92, 4], [-20, 40], [34, 56], [-50, -60]]
-        : [[-6, -30], [12, -24], [-58, 60], [60, -52], [-90, -20], [0, 34]];
+        ? [[-60, 60], [58, -52], [0, -30], [-78, -16], [78, 4], [-20, 40], [34, 56], [-50, -60]]
+        : [[-6, -30], [12, -24], [-58, 60], [60, -52], [-78, -14], [0, 34]];
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
         fire(x, y, t, 90 + i, i % 2 === 0, 'top');

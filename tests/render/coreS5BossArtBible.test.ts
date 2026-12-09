@@ -43,8 +43,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/core-s5-boss');
 
 /** Pinned SHA-256 hashes of the committed core-s5-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '4c97448f9f40b32e34801caa309371df7c3a42f7570f4d1766efc00ae56377a0',
-  image: '90f816469280122eb470c1425a40c4e547a1b3945cf94b8a3d3151867774a8fe',
+  manifest: '248dae94feb2c8e026063997429da41e422af522b2b23e29b31c22047bd5eb15',
+  image: '5b0dfea2361afa9be7f245a925adfd2cc9ec01e8aa7ff449f73a6d82d54ab0d5',
 } as const;
 
 interface Entry {
@@ -166,14 +166,15 @@ describe('v0.8 art bible: Core Sector 5 boss pack (assets/sprites/core-s5-boss)'
     }
   });
 
-  it('boss scale and look: 180-250 px wide, dark saturated cobalt-navy armour with signal orange, cold cyan only in the reactor', () => {
+  it('boss scale and look: 180-250 px wide, shared gunmetal armour with ice-white plates and signal orange, cold cyan only in the reactor', () => {
     const hull = inspect(byId.get('v8b_s5_hull')!);
     expect(hull.bbox[0]).toBeGreaterThanOrEqual(180);
     expect(hull.bbox[0]).toBeLessThanOrEqual(250);
     expect(hull.bbox[1]).toBeGreaterThanOrEqual(140);
-    // dark against bright ivory snow: mean luminance stays low
-    expect(hull.meanLum).toBeLessThan(0.3);
-    expect(rampHas(hull, 'ace_navy') && rampHas(hull, 'livery_orange') && rampHas(hull, 'citadel_iron')).toBe(true);
+    // dark gunmetal base with crisp ice-white plates against bright arctic snow
+    expect(hull.meanLum).toBeLessThan(0.36);
+    expect(rampHas(hull, 'crane_gunmetal') && rampHas(hull, 'cryo_frost') && rampHas(hull, 'livery_orange') && rampHas(hull, 'citadel_iron')).toBe(true);
+    expect(rampHas(hull, 'ace_navy')).toBe(false);
     // the cold cyan-white reactor ramp (`glass`) appears on the reactor sprites, and on the hull only as bridge glazing
     for (const id of ['v8b_s5_core_bay', 'v8b_s5_core_exposed', 'v8b_s5_core_locked']) expect(rampHas(inspect(byId.get(id)!), 'glass'), id).toBe(true);
     for (const e of manifest.sprites) {

@@ -97,21 +97,21 @@ const sid = (id: string): SpriteId => id as SpriteId;
 export const V8_C6_FLY_SHADOW = [34, 36] as const;
 /** Engine nacelles [x, prop-disc y, exhaust y, fire y]; prop sizes l/m/s from the inside out. */
 export const V8_C6_ENGINES: readonly (readonly [number, number, number, number])[] = [
-  [-101, 24, -17, -4], [-66, 36, -24, -2], [-30, 48, -30, 0],
-  [30, 48, -30, 0], [66, 36, -24, -2], [101, 24, -17, -4],
+  [-102, 22, -15, -4], [-66, 36, -24, -2], [-29, 48, -30, 0],
+  [29, 48, -30, 0], [66, 36, -24, -2], [102, 22, -15, -4],
 ];
 const PROP_KEY = ['s', 'm', 'l', 'l', 'm', 's'] as const;
 /** Damage spots [x, y, radius, tier] — identical to `DAMAGE_SPOTS` in tools/spritegen/units/bossC6/damage.ts. */
 export const V8_C6_DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-114, 4, 6, 1], [40, 6, 6, 1], [-18, -62, 5, 1],
-  [-88, -10, 9, 2], [80, -4, 8, 2], [14, 52, 6, 2], [-40, 18, 8, 2],
-  [116, -4, 9, 3], [-60, -20, 9, 3], [54, 20, 9, 3], [-8, -42, 7, 3],
+  [-76, 4, 6, 1], [40, 6, 6, 1], [-18, -62, 5, 1],
+  [-86, -10, 9, 2], [78, -4, 8, 2], [14, 52, 6, 2], [-40, 18, 8, 2],
+  [76, -8, 8, 3], [-60, -20, 9, 3], [54, 20, 9, 3], [-8, -42, 7, 3],
 ];
 /** Falling sections [piece, centre x, centre y] — identical to `PIECE_CENTRE` in damage.ts. */
 export const V8_C6_PIECES: readonly (readonly ['wingl' | 'wingr' | 'tail', number, number])[] = [['wingl', -92, 2], ['wingr', 92, 2], ['tail', 0, -74]];
 export const V8_C6_DORSAL: readonly (readonly [number, number])[] = [[0, 38], [0, -58]];
 export const V8_C6_BAY = [0, -31] as const;
-const WINGTIP_X = 128;
+const WINGTIP_X = 114;
 const OUTER = ['boss_c6_super_bomber_wing_fl', 'boss_c6_super_bomber_wing_fr'] as const;
 const INNER = ['boss_c6_super_bomber_wing_rl', 'boss_c6_super_bomber_wing_rr'] as const;
 /** Whole-hulk pass window (renderer `computeSplitHulkAlpha`: visible from 82, fading 125 → 155). */

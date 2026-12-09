@@ -11,9 +11,9 @@ import { turretWreckMesh } from './parts.ts';
 
 /** Damage spots (screen px from the boss origin): [x, y, radius, tier]. Runtime fires and smoke use the same table. */
 export const DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
-  [-52, -30, 6, 1], [48, 36, 6, 1], [10, -44, 5, 1], [-88, 6, 4, 1],
-  [-56, 30, 8, 2], [54, -36, 7, 2], [-8, 38, 6, 2], [90, -30, 4, 2],
-  [24, -40, 8, 3], [-24, 44, 7, 3], [58, 6, 8, 3], [-46, -44, 6, 3],
+  [-50, -30, 6, 1], [44, 36, 6, 1], [10, -44, 5, 1], [-76, 6, 4, 1],
+  [-52, 30, 8, 2], [48, -36, 7, 2], [-8, 38, 6, 2], [76, -28, 4, 2],
+  [24, -40, 8, 3], [-24, 44, 7, 3], [52, 6, 8, 3], [-44, -42, 6, 3],
 ];
 
 /** Overlay holding only the pixels that tier `tier` damage changes on `hull` (cumulative over lower tiers). */
@@ -78,7 +78,7 @@ function flood(hull: Frame, work: Frame, ax: number, ay: number): void {
     if (!wet) continue;
     // shallow water over plating: dark steel-blue with short horizontal ripple dashes and a foam line at the edge
     const ripple = ((x + (y % 2) * 3 + Math.floor(hash(y, 0, 23) * 7)) % 7) < 3 && (y % 2 === 0);
-    setPx(work, x, y, edge ? 'ship_foam' : ripple ? 'ship_foam' : 'navy_hull', edge ? 3 : ripple ? 1 : 1);
+    setPx(work, x, y, edge ? 'ship_upper_pale' : ripple ? 'ship_foam' : 'navy_hull', edge ? 4 : ripple ? 1 : 1);
   }
 }
 
@@ -108,7 +108,7 @@ export function wreckMesh(): Mesh {
   const cut = (x: number) => BREAK_Y + Math.sin(x * 0.27) * 3 + x * 0.12;
   const bow: Mesh = [], stern: Mesh = [], port: Mesh = [];
   for (const t of all) {
-    if (cx(t) < -78) port.push(t);
+    if (cx(t) < -65) port.push(t);
     else (screenY(t) < cut(cx(t)) ? bow : stern).push(t);
   }
   const scorch = (t: Mesh[number]): Mesh[number] => {
@@ -132,13 +132,13 @@ export function wreckMesh(): Mesh {
   const sternS = sinkSection(stern, (x, sy) => 5 + Math.max(0, sy - BREAK_Y) * 0.1 + Math.max(0, -x) * 0.02);
   m.push(...rotZ(sternS, 0.14, 0, BREAK_Y).map((t) => ({ ...t, p: t.p.map(([x, y, z]) => [x + 7, y + 16, z]) as [V3, V3, V3] })));
   // port pontoon torn off its arms, drifting away and capsizing (mostly under)
-  const portS = sinkSection(port, (x) => 3 + Math.max(0, -x - 90) * 0.6);
+  const portS = sinkSection(port, (x) => 3 + Math.max(0, -x - 75) * 0.6);
   m.push(...rotZ(portS, 0.22, -PONTOON.x, 0).map((t) => ({ ...t, p: t.p.map(([x, y, z]) => [x - 8, y + 6, z]) as [V3, V3, V3] })));
   return m;
 }
 /** Centred on the boss origin (the hulk is drawn whole, see `hulkWhole` in the visual spec). */
 export const WRECK_SPEC: RenderSpec = {
-  w: 236, h: 160, ax: 118, ay: 76, coverage: 7, edgeStep: 0.8, oblique: O, shadowReach: 140, contrast: 'punchy', maxColours: 32,
+  w: 224, h: 176, ax: 112, ay: 90, coverage: 7, edgeStep: 0.8, oblique: O, shadowReach: 140, contrast: 'punchy', maxColours: 32,
   noCrease: ['core_amber', 'ace_navy'],
 };
 

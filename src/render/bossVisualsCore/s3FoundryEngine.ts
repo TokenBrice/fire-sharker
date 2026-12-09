@@ -35,10 +35,10 @@ const P = 'v8b_cs3_';
 // ── Rig geometry (mirrors tools/spritegen/units/bossS3/*.ts; the art-bible test pins them) ─────────────────────────
 
 export const V8_CS3_BOSS_ID = 'boss_s3_rail_fortress';
-/** Hull ground shadow offset (screen px): long and hard to the lower-right (`HULL_SHADOW`). */
-export const V8_CS3_HULL_SHADOW = [12, 16] as const;
-/** The tall works (stacks, crucibles, smelter) throw a longer shadow (`TALL_SHADOW`). */
-export const V8_CS3_TALL_SHADOW = [26, 32] as const;
+/** Hull ground shadow offset (screen px): crisp 45° lower-right cast shadow (`HULL_SHADOW`). */
+export const V8_CS3_HULL_SHADOW = [15, 15] as const;
+/** The tall works (stacks, crucibles, smelter) throw a longer 45° shadow (`TALL_SHADOW`). */
+export const V8_CS3_TALL_SHADOW = [26, 26] as const;
 /** Outboard drive-wheel plane x (`WHEEL_X`), frames per revolution and ticks per frame at the 1 px/tick ground speed. */
 export const V8_CS3_WHEEL_X = 64;
 export const V8_CS3_DRIVE_FRAMES = 8;

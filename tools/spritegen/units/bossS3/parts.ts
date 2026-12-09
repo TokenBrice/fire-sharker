@@ -8,7 +8,7 @@ import { box, ngon, prism, quad, rotZ, type Mesh, type P2, type V3 } from '../..
 import type { RenderSpec } from '../../render.ts';
 import { CYLINDERS, DRIVERS_Y, FURNACE_Z, WHEEL_R, WHEEL_X } from './hull.ts';
 import {
-  AM, AM_DK, AM_HOT, AM_LT, BR, BR_DK, IR, IR_DK, IR_LT, O, RU, RU_DK, RU_LT, ST, ST_LT,
+  AM, AM_DK, AM_HOT, AM_LT, BONE, BONE_DK, BONE_LT, BR, BR_DK, IR, IR_DK, IR_LT, O, RU, RU_DK, RU_LT, ST, ST_LT,
 } from './lib.ts';
 
 const COMMON = { coverage: 6, edgeStep: 0.8, oblique: O, contrast: 'punchy' } as const;
@@ -18,45 +18,45 @@ const COMMON = { coverage: 6, edgeStep: 0.8, oblique: O, contrast: 'punchy' } as
 export function cannonMesh(rot: number): Mesh {
   const m: Mesh = [];
   const house: P2[] = [[-9, -11], [9, -11], [12, -6], [12.5, 5], [8, 11], [-8, 11], [-12.5, 5], [-12, -6]];
-  m.push(...prism(house, 0, 8, { ...IR, topScale: [0.8, 0.82], topShift: [0, -1.2], sideMat: IR_DK }));
-  m.push(...box(-7.5, -9, 7.5, -3, 8, 9.4, { ...RU, topScale: [0.9, 0.7] })); // lit rear roof plate
-  m.push(...prism([[-9, 3], [9, 3], [7, 10], [-7, 10]], 3, 8.6, { ...RU_LT, topScale: [0.86, 0.7], topShift: [0, -1.4], sideMat: RU })); // glacis
-  // one heavy howitzer barrel (lit top strip on a dark tube), a brass recoil collar, a slotted rust muzzle brake
+  m.push(...prism(house, 0, 7.6, { ...IR, topScale: [0.84, 0.84], topShift: [0, -1.2], sideMat: IR_DK }));
+  // pale bone-cream armoured turret roof & front glacis (high contrast against dark iron chassis)
+  m.push(...box(-8, -9.2, 8, 2.5, 7.6, 9.4, { ...BONE, topScale: [0.9, 0.84] }));
+  m.push(...prism([[-9, 2.5], [9, 2.5], [7, 10], [-7, 10]], 3.2, 8.8, { ...BONE_LT, topScale: [0.86, 0.72], topShift: [0, -1.2], sideMat: BONE_DK }));
+  // one heavy howitzer barrel (lit pale steel top strip on a dark tube), a brass recoil collar, a slotted rust muzzle brake
   m.push(...box(-3.4, 8, 3.4, 27, 3.2, 8, { ...IR, topScale: [0.7, 1] }));
-  m.push(...box(-1.2, 9, 1.2, 26, 8, 8.3, { ...IR_LT }));
+  m.push(...box(-1.3, 9, 1.3, 26, 8, 8.4, { ...ST }));
   m.push(...box(-4.2, 9.5, 4.2, 13, 3, 8.6, { ...BR }));
   m.push(...box(-4.8, 25, 4.8, 31, 2.8, 8.6, { ...RU_LT, topScale: [0.9, 0.9] }));
   for (const sy of [26.6, 28.8]) m.push(...box(-4.9, sy, 4.9, sy + 0.8, 8.6, 8.8, { ...IR_DK }));
   // glowing breech vent on the rear roof (the shells are cast hot)
-  m.push(...box(-4, -8, 4, -6.6, 9.4, 9.7, { ...AM }));
+  m.push(...box(-4, -8, 4, -6.4, 9.4, 9.8, { ...AM }));
   // commander's cupola, offset left (asymmetry)
-  m.push(...prism(ngon(-4.5, -5, 3, 3, 10, 0.3), 8, 11, { ...IR, topScale: 0.8 }));
+  m.push(...prism(ngon(-4.5, -4, 3, 3, 10, 0.3), 9.4, 11.4, { ...IR, topScale: 0.8 }));
   return rotZ(m, rot);
 }
 
-// ── Aft turrets (rl / rr): a squat domed rocket rack — four launch tubes in a rust cradle (aims; 9 directions) ───────
+// ── Aft turrets (rl / rr): a squat domed rocket rack — four launch tubes in a pale-armoured cradle (aims; 9 directions)
 
 export function rackMesh(rot: number): Mesh {
   const m: Mesh = [];
   m.push(...prism(ngon(0, -2, 11.5, 10.5, 14, Math.PI / 14), 0, 5, { ...IR, topScale: 0.8, sideMat: IR_DK }));
-  // a rocket pod on a trunnion: rust box tilted up toward the target, a 2 x 3 grid of tube mouths glowing in its roof,
-  // a heavy blast lip at the front
-  m.push(...prism([[-9, -8], [9, -8], [9.5, 12], [-9.5, 12]], 4, 12, { ...RU, topScale: [0.9, 0.92], topShift: [0, 1], sideMat: RU_DK }));
+  // rocket pod on a trunnion: pale bone-cream armoured shroud, 2 x 3 grid of glowing furnace-orange tubes, dark blast lip
+  m.push(...prism([[-9.2, -8], [9.2, -8], [9.8, 12], [-9.8, 12]], 4, 12, { ...BONE, topScale: [0.9, 0.92], topShift: [0, 1], sideMat: BONE_DK }));
   for (const tx of [-4.6, 0, 4.6]) for (const ty of [-3, 4]) {
     m.push(...box(tx - 1.9, ty - 2.2, tx + 1.9, ty + 2.2, 12, 12.3, { ...IR_DK }));
     m.push(...box(tx - 1, ty - 1.2, tx + 1, ty + 1.2, 12.3, 12.6, { ...AM }));
   }
-  m.push(...box(-10, 11, 10, 15, 3, 10, { ...IR_LT, topScale: [0.94, 0.7] }));
+  m.push(...box(-10, 11, 10, 15, 3, 10, { ...RU, topScale: [0.94, 0.7] }));
   return rotZ(m, rot);
 }
 export const TURRET_SPEC: RenderSpec = { ...COMMON, w: 64, h: 64, ax: 32, ay: 32, edgeStep: 0.9, shadowReach: 60, maxColours: 16, noCrease: ['core_amber'] };
 
-/** Blast hood closed over a barbette while its turret's shutter is shut: a low riveted clamshell. */
+/** Blast hood closed over a barbette while its turret's shutter is shut: a low riveted pale-armoured clamshell. */
 export function hoodMesh(): Mesh {
   const m: Mesh = [];
   m.push(...prism(ngon(0, 0, 12.5, 12, 18, Math.PI / 18), 0, 5, { ...IR, topScale: 0.84, sideMat: IR_DK }));
-  for (const s of [-1, 1]) m.push(...prism([[s * 0.8, -9.5], [s * 9.5, -6], [s * 10, 6], [s * 0.8, 9.5]].map(([x, y]) => [x, y] as P2), 5, 6.6, { ...RU, topScale: 0.9 }));
-  m.push(...box(-0.7, -10, 0.7, 10, 5, 6.2, { ...IR_DK }));
+  for (const s of [-1, 1]) m.push(...prism([[s * 0.8, -9.5], [s * 9.5, -6], [s * 10, 6], [s * 0.8, 9.5]].map(([x, y]) => [x, y] as P2), 5, 6.8, { ...BONE, topScale: 0.9, sideMat: BONE_DK }));
+  m.push(...box(-0.7, -10, 0.7, 10, 5, 6.4, { ...IR_DK }));
   return m;
 }
 export const HOOD_SPEC: RenderSpec = { ...COMMON, w: 32, h: 32, ax: 16, ay: 16, shadowReach: 40, maxColours: 12 };
@@ -103,7 +103,7 @@ export function coreMesh(state: 'locked' | 'bay' | 'exposed'): Mesh {
     m.push(...prism(n(19, 22, 18), Zc - 1, Zc + 0.8, { ...AM_LT }));
     for (const s of [-1, 1] as const) {
       m.push(...prism(lift(leaf(s, HATCH_R).map(([x, y]) => [x + s * 0.8, y] as P2), Zc + 4), Zc, Zc + 4, { ...IR, topScale: 0.92, sideMat: IR_DK }));
-      m.push(...prism(lift(leaf(s, HATCH_R - 5).map(([x, y]) => [x + s * 2.6, y] as P2), Zc + 5), Zc + 4, Zc + 5, { ...RU, topScale: 0.9 }));
+      m.push(...prism(lift(leaf(s, HATCH_R - 4.5).map(([x, y]) => [x + s * 2.4, y] as P2), Zc + 5.2), Zc + 4, Zc + 5.2, { ...BONE, topScale: 0.9, sideMat: BONE_DK }));
     }
     m.push(...box(-0.8, -16 + Zc * O, 0.8, 16 + Zc * O, Zc, Zc + 1.6, { ...AM_HOT }));
   } else {
@@ -133,7 +133,7 @@ export const CORE_SPEC: RenderSpec = { ...COMMON, w: 46, h: 46, ax: 23, ay: 23, 
 export function doorMesh(side: -1 | 1): Mesh {
   const m: Mesh = [];
   m.push(...prism(leaf(side, HATCH_R).map(([x, y]) => [x + side * 0.8, y + 4 * O] as P2), 0, 4, { ...IR, topScale: 0.92, sideMat: IR_DK }));
-  m.push(...prism(leaf(side, HATCH_R - 5).map(([x, y]) => [x + side * 2.6, y + 5 * O] as P2), 4, 5, { ...RU, topScale: 0.9 }));
+  m.push(...prism(leaf(side, HATCH_R - 4.5).map(([x, y]) => [x + side * 2.4, y + 5.2 * O] as P2), 4, 5.2, { ...BONE, topScale: 0.9, sideMat: BONE_DK }));
   return m;
 }
 export const DOOR_SPEC_L: RenderSpec = { ...COMMON, w: DOOR.halfW + 1, h: DOOR.h + 2, ax: DOOR.halfW + 1, ay: (DOOR.h + 2) >> 1, castShadow: false, maxColours: 10 };

@@ -13,11 +13,11 @@ export {
 export { lift, ring, se, seR, strip } from '../bossC9/lib.ts';
 
 // ── Materials (ramp names in assets/palettes/units.json; no new ramps) ─────────────────────────────────────────────
-// Few big masses: deep cobalt-navy armour, black iron running gear, signal orange; frost (ice-white) only on lit edges and
-// icicles; cold cyan-white (`glass`) only in the cryo-reactor.
-export const HULL = { mat: 'ace_navy', bias: -1 } as const; // deep saturated cobalt-navy armour (the big mass)
-export const HULL_LT = { mat: 'ace_navy' } as const;
-export const HULL_DK = { mat: 'ace_navy', bias: -2 } as const;
+// Few big masses: shared gunmetal armour (`crane_gunmetal`), black iron running gear (`citadel_iron`), crisp ice-white
+// armoured top plates (`cryo_frost`), restrained signal orange accents, and cold cyan-white (`glass`) only in the cryo-reactor.
+export const HULL = { mat: 'crane_gunmetal', bias: -1 } as const; // deep gunmetal armour (dark mass on snow)
+export const HULL_LT = { mat: 'crane_gunmetal' } as const;
+export const HULL_DK = { mat: 'crane_gunmetal', bias: -2 } as const;
 export const IRON = { mat: 'citadel_iron' } as const; // black iron: tracks, recesses, stacks
 export const IRON_LT = { mat: 'citadel_iron', bias: 1 } as const;
 export const IRON_DK = { mat: 'citadel_iron', bias: -1 } as const;
@@ -26,7 +26,8 @@ export const RUB_LT = { mat: 'dark_metal', bias: 1 } as const;
 export const ORG = { mat: 'livery_orange' } as const; // signal orange
 export const ORG_LT = { mat: 'livery_orange', bias: 1 } as const;
 export const RED = { mat: 'livery_red' } as const;
-export const FROST = { mat: 'cryo_frost', bias: 1 } as const; // frost and rime on lit edges
+export const FROST = { mat: 'cryo_frost', bias: 1 } as const; // ice-white plates and lit rime edges
+export const FROST_DK = { mat: 'cryo_frost' } as const; // shaded ice-white plate bevels
 export const FROST_HI = { mat: 'cryo_frost', bias: 2 } as const;
 export const YEL = { mat: 'marking_yellow' } as const;
 export const GL = { mat: 'glass', bias: 1 } as const; // the cryo-reactor (cold cyan-white) and bridge glazing

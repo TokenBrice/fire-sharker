@@ -8,9 +8,9 @@ import { fxFrames as c3FxFrames } from '../bossC3/fx.ts';
 import type { Frame } from '../../render.ts';
 import { PFX, alphaAt, blank, hash, setPx } from './lib.ts';
 
-export const WASH = { w: 250, h: 330, ax: 125, ay: 76, frames: 8, shiftPx: 2, period: 16 } as const;
-/** Hull water shadow offset (screen px); the wash is one step darker inside it. Same as the runtime shadow part. */
-export const HULL_SHADOW = [9, 11] as const;
+export const WASH = { w: 224, h: 336, ax: 112, ay: 86, frames: 8, shiftPx: 2, period: 16 } as const;
+/** Hull water shadow offset (screen px); bold darker lower-right shadow. Same as the runtime shadow part. */
+export const HULL_SHADOW = [13, 14] as const;
 
 /** Foam steps: 0 faint .. 4 white crest (ship_foam: blue-white, reads on the saturated and the dark woven sea). */
 const FOAM: readonly (readonly [string, number])[] = [
@@ -26,7 +26,7 @@ function dash(X: number, Y: number, k: number, len: number, seed: number, colW =
 
 /** Screw wakes [x, start y, half-width at the screws, spread per px, length]: twin screws and the two pontoons. */
 const WAKES: readonly (readonly [number, number, number, number, number])[] = [
-  [-16, 48, 6, 0.1, 160], [16, 48, 6, 0.1, 160], [-92, 33, 2.5, 0.05, 70], [92, 33, 2.5, 0.05, 70],
+  [-16, 50, 6, 0.1, 160], [16, 50, 6, 0.1, 160], [-77, 31, 2.5, 0.05, 70], [77, 31, 2.5, 0.05, 70],
 ];
 
 /**
@@ -73,8 +73,8 @@ export function washFrames(hull: Frame, hax: number, hay: number): Frame[] {
       if (d < rim) lv = d < 1.2 ? (dash(X, Y, k, bowK > 0.2 ? 12 : 8, 1, 1) ? (bowK > 0.2 ? 4 : 3) : 2) : dash(X, Y, k, 9, 2) ? 3 : 1;
       else if (bowK > 0.15 && d < rim + 3) { if (dash(X, Y, k, 4 + Math.round(bowK * 8), 4)) lv = bowK > 0.4 ? 3 : 2; }
       else if (bowK <= 0.15 && d < 3.5 && dash(X, Y, k, 3, 4)) lv = 1;
-      // 2. bow-wave arms peeling off the bow shoulders and the pontoon bows, running aft and outward
-      for (const [bx, by, slope, len] of [[40, -54, 0.62, 64], [92, -48, 0.5, 70]] as const) {
+      // 2. bow-wave arms peeling off the pointed bow and the pontoon bows, running aft and outward
+      for (const [bx, by, slope, len] of [[12, -62, 0.56, 66], [77, -48, 0.45, 64]] as const) {
         const ax2 = bx + (Y - by) * slope;
         const ad = Math.abs(Math.abs(X) - ax2);
         if (Y > by + 3 && Y < by + len && ad < 2.2 && d > 2) {

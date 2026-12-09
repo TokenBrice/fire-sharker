@@ -45,11 +45,11 @@ export const V8_S4_DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 |
 ];
 /** Dead-hull drag (px south), track centres per side ([outer, inner] |x|), tread frames, plume frames. */
 export const V8_S4_DRAG = 2;
-export const V8_S4_TRACK_X = [82, 17] as const;
+export const V8_S4_TRACK_X = [84, 18] as const;
 export const V8_S4_TRACK_FRAMES = 4;
 export const V8_S4_PLUME_FRAMES = 6;
 /** South end of the track runs (plumes leave from here), exhaust stacks (|x|, y), bridge joints (|x|), castle mast. */
-const TRACK_END_Y = 58;
+const TRACK_END_Y = 48;
 export const V8_S4_STACKS: readonly (readonly [number, number])[] = [[40, -51], [54, -51]];
 const JOINT_X = 18;
 const MAST = [3, -45] as const;
@@ -63,8 +63,8 @@ const V8_ANIMATED: readonly BossAnimatedLayerSpec[] = [];
 const V8_SCARS: readonly BossScarLayerSpec[] = [];
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [];
 const V8_RUTS: readonly BossTrackRutSpec[] = [
-  { offsetX: -V8_S4_TRACK_X[0], startOffsetY: TRACK_END_Y, widthPx: 20, maxLengthPx: 160 },
-  { offsetX: V8_S4_TRACK_X[0], startOffsetY: TRACK_END_Y, widthPx: 20, maxLengthPx: 160 },
+  { offsetX: -V8_S4_TRACK_X[0], startOffsetY: TRACK_END_Y, widthPx: 14, maxLengthPx: 160 },
+  { offsetX: V8_S4_TRACK_X[0], startOffsetY: TRACK_END_Y, widthPx: 14, maxLengthPx: 160 },
 ];
 const V8_BLASTS = makeChainBlastPoints(92, 120);
 

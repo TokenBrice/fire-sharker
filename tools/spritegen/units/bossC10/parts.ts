@@ -91,20 +91,35 @@ function annulus(r0: number, r1: number, z0: number, z1: number, m: typeof IRON 
 
 export function coreMesh(state: 'locked' | 'bay' | 'exposed'): Mesh {
   const m: Mesh = [];
-  // brass collar (an open ring), the dark pit and the furnace floor deep inside it
-  m.push(...annulus(15.5, 21, -3, 0, BRASS));
-  m.push(...disc(0, 0, 16, -11, -10, IRON_DK, {}, 20));
-  m.push(...disc(0, 0, 15, -10, -9.6, FURN, {}, 20));
+  // Raised riveted brass armored collar + chamfered bronze inner lip + recessed iron well casting deep shadow into the pit
+  m.push(...annulus(16.0, 21.0, -4, 3.0, BRASS));
+  m.push(...annulus(14.6, 16.2, -4, 2.1, BRASS_DK, 24));
+  m.push(...annulus(13.6, 14.8, -9.5, 1.0, IRON_DK, 24));
+  // Six heavy brass locking lugs bolted onto the collar rim (give the vault ring 3D relief & cast shadow inward)
+  const lugMat = state === 'locked' ? BRASS_LT : BRASS;
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2 + Math.PI / 6;
+    m.push(...rotZ(sbox(15.6, -2.0, 20.6, 2.0, 2.6, 4.4, lugMat, { ts: 0.78 }), a));
+  }
+  m.push(...disc(0, 0, 15.2, -11, -10, IRON_DK, {}, 20));
+  m.push(...disc(0, 0, 14.4, -10, -9.4, FURN, {}, 20));
   if (state === 'locked') {
-    // a camera iris: six overlapping blades swirling in to a small hub, each a step higher than the last, so the
-    //    seams spiral (never spokes); furnace light leaks round the hub
+    // Deep recessed heavy armored iris: 6 stepped overlapping curved shutter blades set down inside the collar,
+    // alternating dark-iron / mid-iron facets with a thin lit leading ridge and deliberate spiral gaps leaking furnace amber
     const P = (ang: number, r: number): P2 => [Math.cos(ang) * r, Math.sin(ang) * r];
     for (let k = 0; k < 6; k++) {
       const a = (k / 6) * Math.PI * 2;
-      const blade: P2[] = [P(a + 1.75, 4.2), P(a + 0.9, 7.5), P(a, 16.6), P(a + 0.6, 16.8), P(a + 1.15, 16.6), P(a + 2.3, 7.2)];
-      m.push(...block(blade, -7, -1.6 + k * 0.45, IRON, IRON, IRON_LT, 1.1));
+      const topZ = -4.2 + k * 0.72;
+      const blade: P2[] = [
+        P(a + 1.68, 4.6), P(a + 0.88, 7.6), P(a + 0.08, 14.4),
+        P(a + 0.56, 14.6), P(a + 0.96, 14.4), P(a + 2.15, 7.2),
+      ];
+      const bodyMat = k % 2 === 0 ? IRON_DK : IRON;
+      m.push(...block(blade, -8.5, topZ, bodyMat, bodyMat, IRON_LT, 1.3));
     }
-    m.push(...block(ring(0, 0, 3.2, 8), -1, 1.8, BRASS, BRASS, BRASS_LT, 1));
+    // Stepped armored locking hub: wide dark-iron drum + raised brass center cap
+    m.push(...block(ring(0, 0, 5.2, 12), -3.5, 0.8, IRON_DK, IRON, IRON_LT, 1.2));
+    m.push(...block(ring(0, 0, 3.0, 10), 0.8, 3.2, BRASS, BRASS_LT, BRASS_LT, 0.9));
   } else {
     // the furnace heart: recessed dark iron containment ring + 6 radial heat-sink jaws gripping a layered crucible
     m.push(...annulus(11.2, 15.6, -5.5, -1.5, IRON_DK, 20));
@@ -118,7 +133,19 @@ export function coreMesh(state: 'locked' | 'bay' | 'exposed'): Mesh {
   return m;
 }
 export function coreDecals(state: 'locked' | 'bay' | 'exposed'): Decal[] {
-  if (state === 'locked') return [];
+  if (state === 'locked') {
+    // Glowing furnace core lock vent on the hub + subtle recessed ember seepage inside the spiral iris seams
+    const seamPx: [number, number, string, number][] = [];
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.08;
+      const x0 = Math.round(Math.cos(a) * 8), y0 = Math.round(Math.sin(a) * 8);
+      seamPx.push([x0, y0, 'core_amber', 2], [x0 + (x0 >= 0 ? 1 : -1), y0, 'core_amber', 2]);
+    }
+    return [
+      { at: at(0, 0, -2.2), px: seamPx },
+      { at: at(0, 0, 3.2), px: [[0, 0, 'core_amber', 4], [-1, 0, 'core_amber', 2], [1, 0, 'core_amber', 2], [0, 1, 'core_amber', 2]] },
+    ];
+  }
   const px: [number, number, string, number][] = [];
   const r = state === 'exposed' ? 2.6 : 1.6;
   for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (Math.hypot(dx + 0.5, dy + 0.5) <= r) px.push([dx, dy, 'core_amber', 4]);

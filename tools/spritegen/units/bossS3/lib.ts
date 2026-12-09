@@ -24,4 +24,7 @@ export const BR = { mat: 'brass_bronze' } as const;
 export const BR_DK = { mat: 'brass_bronze', bias: -1 } as const;
 export const ST = { mat: 'crane_plate' } as const; // bright steel: tyres, rods, crossheads
 export const ST_LT = { mat: 'crane_plate', bias: 1 } as const;
+export const BONE = { mat: 'canvas_cream' } as const; // pale bone-cream armoured top mass (separates from dark foundry)
+export const BONE_LT = { mat: 'canvas_cream', bias: 1 } as const;
+export const BONE_DK = { mat: 'canvas_cream', bias: -1 } as const;
 export const DK = { mat: 'dark_metal' } as const;

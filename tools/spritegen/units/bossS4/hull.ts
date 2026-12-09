@@ -37,18 +37,18 @@ export type Side = -1 | 1;
 export type Variant = 'A' | 'B';
 export type TrackKind = 'o' | 'i';
 
-/** Track bands in outboard coordinates u = s * x, and their screen y extent. */
-export const TRACKS: Record<TrackKind, readonly [number, number]> = { o: [72, 92], i: [12, 22] };
-export const TRACK_Y: readonly [number, number] = [-60, 57];
+/** Track bands in outboard coordinates u = s * x, and their screen y extent (30%+ narrower treads). */
+export const TRACKS: Record<TrackKind, readonly [number, number]> = { o: [77, 91], i: [15, 21] };
+export const TRACK_Y: readonly [number, number] = [-54, 46];
 /** Track centres (screen x) per side, used by the runtime rig to place the animated track frames. */
 export const trackX = (s: Side, k: TrackKind): number => (s * (TRACKS[k][0] + TRACKS[k][1])) / 2;
 /** Track tread plate pitch (px) = animation frames per cycle. */
 export const TRACK_FRAMES = 4;
 
-/** Hull planform in outboard coordinates (u, y): long armoured crawler body, bow chisel at the south end. */
+/** Hull planform in outboard coordinates (u, y): sculpted cruiser-crawler hull with an angular chisel prow (south) and tapered stern. */
 export function hullPlan(v: Variant = 'A'): P2[] {
-  if (v === 'B') return [[22, -64], [72, -64], [72, 42], [62, 54], [30, 54], [22, 44]];
-  return [[24, -63], [68, -63], [72, -58], [72, 42], [64, 52], [30, 52], [22, 44], [22, -58]];
+  if (v === 'B') return [[22, -60], [72, -60], [72, 42], [62, 54], [30, 54], [22, 44]];
+  return [[22, -52], [32, -63], [64, -63], [75, -52], [77, -36], [77, 28], [70, 46], [55, 62], [39, 62], [25, 48], [22, 30]];
 }
 
 /** Stern exhaust stacks per side (screen), the radar mast (starboard hull) and the port AA mount. */
@@ -68,13 +68,15 @@ export function hullMesh(s: Side, v: Variant = 'A', opts: { caster?: Mesh } = {}
   const m: Mesh = [];
   const P = (poly: readonly P2[]) => side(poly, s);
   const Z = DECK_Z;
-  // ── A. Lower hull and main deck: deep blue-grey armour box with a bevelled deck edge; dark walls below
-  m.push(...slab(P(hullPlan(v)), 2, Z, { mat: 'steel', bias: -2 }, { ts: [0.97, 0.985], side: { mat: 'steel', bias: -3 } }));
-  // raised armour rails along both deck edges (lit bevel lines that break up the long deck)
-  m.push(...slab(P([[68.5, -56], [71.5, -56], [71.5, 40], [68.5, 42]]), Z - 0.4, Z + 1.6, ST, { side: ST_DK }));
-  m.push(...slab(P([[22.5, -54], [25.5, -54], [25.5, 42], [22.5, 40]]), Z - 0.4, Z + 1.6, ST, { side: ST_DK }));
-  // signal-orange stripe along the outboard deck edge (the hull's identity line)
-  m.push(...slab(P([[65, -40], [68, -40], [68, 30], [65, 30]]), Z - 0.4, Z + 0.25, OR));
+  // ── A. Lower hull and main deck: asymmetric deck heights! Starboard siege hull rides 3 px higher than port crane hull
+  const deckZ = s > 0 ? Z + 2.5 : Z;
+  const citZ = s > 0 ? CITADEL_Z + 2.5 : CITADEL_Z;
+  m.push(...slab(P(hullPlan(v)), 2, deckZ, { mat: 'steel', bias: -2 }, { ts: [0.97, 0.985], side: { mat: 'steel', bias: -3 } }));
+  // raised armour rails along deck edges (lit bevel lines)
+  m.push(...slab(P([[73, -48], [76.5, -48], [76.5, 26], [73, 28]]), deckZ - 0.4, deckZ + 1.8, ST, { side: ST_DK }));
+  m.push(...slab(P([[22.5, -48], [25.5, -48], [25.5, 28], [22.5, 26]]), deckZ - 0.4, deckZ + 1.6, ST, { side: ST_DK }));
+  // signal-orange identity stripe along outboard edge
+  m.push(...slab(P([[69.5, -34], [72.5, -34], [72.5, 22], [69.5, 22]]), deckZ - 0.4, deckZ + 0.3, OR));
 
   if (v === 'B') {
     m.push(...slab(P([[28, -32], [66, -32], [66, 30], [28, 30]]), Z, CITADEL_Z, ST, { ts: 0.96, side: ST_DK }));
@@ -87,51 +89,80 @@ export function hullMesh(s: Side, v: Variant = 'A', opts: { caster?: Mesh } = {}
     return m;
   }
 
-  // ── B. Citadel: the raised armoured deck that carries both turrets and the reactor cupola (one step up: lit bevel)
-  m.push(...slab(P([[30, -33], [64, -33], [68, -28], [68, 26], [62, 33], [30, 33], [26, 28], [26, -28]]), Z, CITADEL_Z, ST_DK, { ts: [0.95, 0.975], side: { mat: 'steel', bias: -2 } }));
-  // turret barbettes: bone-white collars round dark wells (the turrets sit in them)
+  // ── B. Citadel: raised armoured deck carrying both turrets and the reactor cupola (stepped higher on starboard hull)
+  m.push(...slab(P([[30, -33], [64, -33], [69, -28], [69, 26], [62, 33], [30, 33], [26, 28], [26, -28]]), deckZ, citZ, ST_DK, { ts: [0.95, 0.975], side: { mat: 'steel', bias: -2 } }));
+  // turret barbettes: bone-white collars round dark wells
   for (const [x, y] of [[46, 18], [46, -18]] as const) {
-    m.push(...disc(s * x, y, 11.5, CITADEL_Z, CITADEL_Z + 1.8, IV_LT, { side: IV_DK, ts: 0.97 }, 24));
-    m.push(...disc(s * x, y, 9.2, CITADEL_Z + 1.8, CITADEL_Z + 2, DK, {}, 20));
+    m.push(...disc(s * x, y, 11.5, citZ, citZ + 1.8, IV_LT, { side: IV_DK, ts: 0.97 }, 24));
+    m.push(...disc(s * x, y, 9.2, citZ + 1.8, citZ + 2, DK, {}, 20));
   }
-  // reactor cupola collar: heavier bone-white ring with a signal-orange danger band (the core sprite sits inside)
-  m.push(...disc(s * 34, 0, 13, CITADEL_Z, CITADEL_Z + 3, IV_LT, { side: IV_DK, ts: 0.97 }, 26));
-  m.push(...disc(s * 34, 0, 11.6, CITADEL_Z + 3, CITADEL_Z + 3.3, OR, {}, 24));
-  m.push(...disc(s * 34, 0, 10, CITADEL_Z + 3.3, CITADEL_Z + 3.5, DK_DK, {}, 22));
+  // reactor cupola collar: heavier bone-white ring with a signal-orange danger band
+  m.push(...disc(s * 34, 0, 13, citZ, citZ + 3, IV_LT, { side: IV_DK, ts: 0.97 }, 26));
+  m.push(...disc(s * 34, 0, 11.6, citZ + 3, citZ + 3.3, OR, {}, 24));
+  m.push(...disc(s * 34, 0, 10, citZ + 3.3, citZ + 3.5, DK_DK, {}, 22));
 
-  // ── C. Bow: sloped glacis down to a bone-white ram plough with signal-orange chevrons (decals)
-  m.push(...slab(P([[24, 36], [70, 36], [70, 44], [62, 52], [30, 52], [24, 46]]), 3, Z - 0.2, ST, { ts: [1, 0.55], shift: [0, -3.2], side: ST_DK }));
-  m.push(...slab(P([[18, 51], [76, 51], [74, 57], [68, 60], [26, 60], [20, 57]]), 0.5, 8, IV_LT, { ts: [0.985, 0.5], shift: [0, -1.6], side: IV_DK }));
-
-  // armoured fenders over the outer track at the bow and stern (the track runs bare between them)
-  for (const [y0, y1] of [[-61, -45], [41, 57]] as const) {
-    m.push(...slab(P([[70, y0], [93, y0], [94, y0 + 2], [94, y1 - 2], [92, y1], [70, y1]]), TRACK_Z - 1, TRACK_Z + 4, ST, { ts: [0.97, 0.9], side: ST_DK }));
-    m.push(...slab(P([[88, y0 + 2], [91, y0 + 2], [91, y1 - 2], [88, y1 - 2]]), TRACK_Z + 3.6, TRACK_Z + 4.2, y0 > 0 ? OR : ST_DK));
-  }
-  // ventilator block outboard of the reactor cupola (dark grille between the turrets)
-  m.push(...slab(P([[53, -5], [65, -5], [65, 5], [53, 5]]), CITADEL_Z - 0.5, CITADEL_Z + 2.2, DK_LT, { ts: 0.9, side: DK }));
-  // fore-deck access hatches and an aft ammunition hoist (few, chunky)
-  for (const [u, y] of [[36, 40], [54, 40]] as const) {
-    m.push(...slab(P([[u - 4, y - 3], [u + 4, y - 3], [u + 4, y + 3], [u - 4, y + 3]]), Z - 1, Z + 1.2, ST, { ts: 0.8, side: ST_DK }));
-  }
-  m.push(...slab(P([[40, -37], [52, -37], [52, -34], [40, -34]]), Z - 1, Z + 1.4, DK_LT));
-  // ── D. Stern engine house (the tallest hull mass, a long shadow), grille, orange roof band, twin exhaust stacks
-  m.push(...slab(P([[30, -62], [66, -62], [66, -42], [60, -38], [36, -38], [30, -42]]), Z, ENGINE_Z, IV_LT, { ts: [0.95, 0.93], side: IV_DK }));
-  m.push(...slab(P([[34, -60], [62, -60], [62, -58], [34, -58]]), ENGINE_Z - 0.6, ENGINE_Z + 0.3, OR));
-  m.push(...slab(P([[35, -46], [61, -46], [61, -42], [35, -42]]), ENGINE_Z - 0.6, ENGINE_Z + 0.2, DK));
-  for (const [x, y] of STACKS(s)) {
-    m.push(...disc(x, y, 4.6, ENGINE_Z, STACK_Z, DK_LT, { side: DK }, 14));
-    m.push(...disc(x, y, 2.8, STACK_Z, STACK_Z + 0.2, DK_DK, {}, 10));
+  // ── C. Shaped prow / chisel bow: sloped steel fore-glacis stepping down to a prominent pointed bone-white wedge prow beak
+  m.push(...slab(P([[25, 32], [72, 32], [68, 46], [56, 56], [38, 56], [28, 46]]), 4, deckZ + 0.4, ST, { ts: [0.94, 0.78], shift: [0, -2.0], side: ST_DK }));
+  // prominent bone-white pointed prow armour cap & ram nose extending cleanly forward to y = 66
+  m.push(...slab(P([[31, 46], [63, 46], [56, 65], [38, 65]]), 3, deckZ + 1.4, IV_LT, { ts: [0.9, 0.76], shift: [0, -1.0], side: IV_DK }));
+  m.push(...slab(P([[44.5, 45], [49.5, 45], [49, 66], [45, 66]]), deckZ + 1.4, deckZ + 2.6, ST_DK, { side: DK })); // central prow cutter keel
+  // heavy angled armoured track hoods shrouding bow and stern of the slimmed outer tracks
+  for (const [y0, y1] of [[-55, -35], [27, 47]] as const) {
+    m.push(...slab(P([[75, y0], [92, y0 + 2], [93, y0 + 5], [93, y1 - 4], [91, y1], [75, y1]]), TRACK_Z - 1, TRACK_Z + 4.8, ST, { ts: [0.94, 0.88], side: ST_DK }));
+    m.push(...slab(P([[78, y0 + 4], [89, y0 + 4], [89, y1 - 4], [78, y1 - 4]]), TRACK_Z + 4.8, TRACK_Z + 5.6, y0 > 0 ? IV : ST_DK, { side: IV_DK }));
+    if (y0 > 0) m.push(...slab(P([[87, y0 + 3], [90, y0 + 3], [90, y1 - 3], [87, y1 - 3]]), TRACK_Z + 5.6, TRACK_Z + 6.0, OR));
   }
 
-  // ── E. Asymmetry: a radar mast with a bone-white dish on the starboard hull, a twin AA mount on the port glacis
-  if (s > 0) {
-    m.push(...disc(RADAR[0], RADAR[1] + 4, 3.5, CITADEL_Z, CITADEL_Z + 2, ST_DK, {}, 10));
-    m.push(...sbox(RADAR[0] - 1.2, RADAR[1] + 2, RADAR[0] + 1.2, RADAR[1] + 5, CITADEL_Z + 2, 27, DK_LT));
-    m.push(...slab([[RADAR[0] - 7, RADAR[1] - 3], [RADAR[0] + 7, RADAR[1] - 3], [RADAR[0] + 6, RADAR[1] + 1], [RADAR[0] - 6, RADAR[1] + 1]], 27, 29, IV_LT, { side: IV_DK }));
+  // ── D & E. Bold Asymmetric Decks & Stepped Superstructures (Port = Gantry Crane Hull; Starboard = Siege-Gun Bastion Hull)
+  if (s < 0) {
+    // PORT HULL (s = -1): Heavy Recovery & Gantry Crane Cruiser
+    // Stepped stern crane house (offset outboard) with twin exhaust stacks
+    m.push(...slab(P([[32, -61], [68, -61], [72, -52], [72, -35], [32, -35]]), deckZ, ENGINE_Z, ST, { ts: [0.95, 0.94], side: ST_DK }));
+    m.push(...slab(P([[46, -59], [70, -59], [70, -39], [46, -39]]), ENGINE_Z, ENGINE_Z + 5, IV_LT, { ts: [0.92, 0.92], side: IV_DK })); // crane cab base
+    m.push(...slab(P([[48, -57], [68, -57], [68, -54], [48, -54]]), ENGINE_Z + 5, ENGINE_Z + 5.6, OR));
+    for (const [x, y] of STACKS(s)) {
+      m.push(...disc(x, y, 4.4, ENGINE_Z, STACK_Z, DK_LT, { side: DK }, 14));
+      m.push(...disc(x, y, 2.6, STACK_Z, STACK_Z + 0.2, DK_DK, {}, 10));
+    }
+    // Cantilevered industrial gantry crane boom projecting forward along the outboard port flank (casts a bold shadow!)
+    m.push(...sbox(-75, -46, -63, 28, 25, 29.2, ST_DK, { ts: [0.96, 0.98], side: DK })); // steel structural rail base
+    m.push(...sbox(-73.5, -45, -64.5, 27, 29.2, 30.6, OR, { ts: [0.94, 0.98] })); // orange gantry girder
+    // dark open lattice bays & mid-boom winch trolley
+    for (let cy = -40; cy <= 20; cy += 10) m.push(...sbox(-72, cy, -66, cy + 5, 30.6, 31.2, DK));
+    m.push(...sbox(-75.5, -16, -62.5, -6, 29, 33, ST, { ts: [0.92, 0.9], side: ST_DK })); // crane winch trolley
+    // crane pulley head & hoist block at the forward tip (y = 24..34)
+    m.push(...sbox(-75.5, 24, -62.5, 34, 24, 32.5, IV_LT, { ts: [0.9, 0.9], side: IV_DK }));
+    m.push(...sbox(-72, 26, -66, 32, 32.5, 33.8, DK_LT));
+    // port fore-deck twin AA turret on the prow glacis (clear of the crane head shadow)
+    m.push(...disc(-56, 39, 5, deckZ - 0.5, deckZ + 3.4, IV_LT, { side: IV_DK }, 14));
+    for (const dx of [-2, 2]) m.push(...sbox(-56 + dx - 0.7, 39, -56 + dx + 0.7, 48, deckZ + 1.8, deckZ + 3.0, DK_LT));
   } else {
-    m.push(...disc(AA_MOUNT[0], AA_MOUNT[1], 5, Z - 1, Z + 2.5, IV, { side: IV_DK }, 14));
-    for (const dx of [-2, 2]) m.push(...sbox(AA_MOUNT[0] + dx - 0.7, AA_MOUNT[1], AA_MOUNT[0] + dx + 0.7, AA_MOUNT[1] + 9, Z + 1.5, Z + 2.6, DK_LT));
+    // STARBOARD HULL (s = +1): Elevated Siege-Gun & Fire-Control Bastion Hull
+    // Taller stepped stern fire-control citadel + bone-white radar bridge
+    m.push(...slab(P([[30, -61], [66, -61], [70, -52], [70, -34], [30, -34]]), deckZ, ENGINE_Z + 4, IV_LT, { ts: [0.94, 0.93], side: IV_DK }));
+    m.push(...slab(P([[34, -58], [62, -58], [62, -55], [34, -55]]), ENGINE_Z + 4, ENGINE_Z + 4.6, OR));
+    m.push(...slab(P([[36, -50], [60, -50], [60, -37], [36, -37]]), ENGINE_Z + 4, ENGINE_Z + 9, ST, { ts: [0.92, 0.9], side: ST_DK })); // stepped command penthouse
+    for (const [x, y] of STACKS(s)) {
+      m.push(...disc(x, y, 4.4, ENGINE_Z + 4, STACK_Z + 3, DK_LT, { side: DK }, 14));
+      m.push(...disc(x, y, 2.6, STACK_Z + 3, STACK_Z + 3.2, DK_DK, {}, 10));
+    }
+    // Wide elevated radar mast & bone-white scanner bar on the starboard penthouse
+    m.push(...disc(RADAR[0], RADAR[1] + 2, 3.8, citZ, citZ + 2.5, ST_DK, {}, 10));
+    m.push(...sbox(RADAR[0] - 1.4, RADAR[1], RADAR[0] + 1.4, RADAR[1] + 3.5, citZ + 2.5, 31, DK_LT));
+    m.push(...slab([[RADAR[0] - 9, RADAR[1] - 3], [RADAR[0] + 9, RADAR[1] - 3], [RADAR[0] + 7, RADAR[1] + 1.5], [RADAR[0] - 7, RADAR[1] + 1.5]], 31, 33.5, IV_LT, { side: IV_DK }));
+    // Elevated outboard armoured SIEGE-GUN CASEMATE (distinctly asymmetric against port's crane!)
+    m.push(...slab(P([[58, -14], [76, -10], [76, 24], [58, 28]]), citZ, citZ + 6.5, ST, { ts: [0.92, 0.94], side: ST_DK }));
+    m.push(...slab(P([[60, -10], [74, -8], [74, 21], [60, 24]]), citZ + 6.5, citZ + 8.5, IV_LT, { ts: [0.9, 0.92], side: IV_DK })); // pale casemate roof
+    m.push(...sbox(61, -6, 73, -3, citZ + 8.5, citZ + 9.0, OR)); // artillery hazard band
+    // Dark armoured breech hatch & sighting cupola breaking up the casemate roof
+    m.push(...sbox(62.5, 0, 71.5, 11, citZ + 8.5, citZ + 9.8, ST_DK, { ts: [0.9, 0.9], side: DK }));
+    m.push(...sbox(64, 2, 70, 9, citZ + 9.8, citZ + 10.4, DK_LT));
+    m.push(...disc(67, 16, 3.2, citZ + 8.5, citZ + 10.5, ST, { side: ST_DK }, 10));
+    // Twin fixed heavy siege-gun barrels projecting forward from the casemate over the starboard prow!
+    for (const bx of [63.5, 70.5]) {
+      m.push(...sbox(bx - 1.6, 22, bx + 1.6, 48, citZ + 2, citZ + 5.4, DK_LT, { ts: [0.75, 1] }));
+      m.push(...sbox(bx - 2.2, 44, bx + 2.2, 49, citZ + 1.6, citZ + 5.8, ST, { side: ST_DK }));
+    }
   }
   if (opts.caster) m.push(...opts.caster);
   return m;
@@ -141,18 +172,15 @@ export function hullMesh(s: Side, v: Variant = 'A', opts: { caster?: Mesh } = {}
 export function hullDecals(s: Side, v: Variant = 'A'): Decal[] {
   const d: Decal[] = [];
   if (v !== 'A') return d;
-  // plough chevrons: diagonal signal-orange bands across the bone-white blade
-  for (let u = 20; u <= 74; u++) {
-    for (let y = 52; y <= 59; y++) {
-      if (((u + (s > 0 ? y : -y) + 400) % 9) < 4) d.push({ at: at(s * u, y, 8), on: 'livery_ivory', px: [[0, 0, 'livery_orange', 2]] });
+  const deckZ = s > 0 ? DECK_Z + 2.5 : DECK_Z;
+  // plough chevrons: diagonal signal-orange bands across the pointed bone-white prow beak
+  for (let u = 33; u <= 61; u++) {
+    for (let y = 47; y <= 64; y++) {
+      if (((u + (s > 0 ? y : -y) + 400) % 9) < 4) d.push({ at: at(s * u, y, deckZ + 1.4), on: 'livery_ivory', px: [[0, 0, 'livery_orange', 2]] });
     }
   }
-  // engine-house louvres: dark slots across the roof
-  for (let y = -56; y <= -48; y += 2) d.push({ at: at(s * 36, y, ENGINE_Z), on: 'livery_ivory', px: Array.from({ length: 24 }, (_, i) => [s * i, 0, 'dark_metal', 1] as const) });
-  // ventilator grille slots
-  for (let y = -3; y <= 3; y += 2) d.push({ at: at(s * 55, y, CITADEL_Z + 2.2), on: 'dark_metal', px: Array.from({ length: 9 }, (_, i) => [s * i, 0, 'dark_metal', 0] as const) });
-  // deck seams (sparse): two transverse seams fore and aft of the citadel
-  for (const y of [-36, 34]) d.push({ at: at(s * 26, y, DECK_Z), on: 'steel', px: Array.from({ length: 40 }, (_, i) => [s * i, 0, 'steel', 1] as const) });
+  // deck seams (sparse): transverse seams fore and aft of the citadel
+  for (const y of [-34, 34]) d.push({ at: at(s * 26, y, deckZ), on: 'steel', px: Array.from({ length: 40 }, (_, i) => [s * i, 0, 'steel', 1] as const) });
   return d;
 }
 
@@ -210,16 +238,17 @@ export function bridgeSections(): Record<Section, Mesh> {
   }
   // signal-orange joint bands at both breaking points (where the bridge fails)
   for (const x of [-J, J]) for (const [g0, g1] of GIRDERS) C.push(...sbox(x + (x < 0 ? 0 : -2.5), g0, x + (x < 0 ? 2.5 : 0), g1, 28, 28.3, OR));
-  // command castle, off-centre to port: steel tier, bone-white bridge tier with a dark visor, mast
+  // stepped multi-tier command castle, asymmetric off-centre to port: steel lower deck, dark mid bunker, bone-white bridge crown, mast
   const [cx, cy] = CASTLE;
-  C.push(...slab([[cx - 13, cy - 19], [cx + 11, cy - 19], [cx + 14, cy - 15], [cx + 14, cy + 17], [cx - 13, cy + 17], [cx - 16, cy + 13], [cx - 16, cy - 15]], 24, 35, ST_DK, { ts: [0.94, 0.95], side: { mat: 'steel', bias: -2 } }));
-  C.push(...slab([[cx - 10, cy - 15], [cx + 9, cy - 15], [cx + 11, cy - 12], [cx + 11, cy + 5], [cx - 10, cy + 5]], 35, 41, IV_LT, { ts: [0.95, 0.92], side: IV_DK }));
-  C.push(...sbox(cx - 12, cy + 9, cx + 12, cy + 12, 35, 35.3, OR));
-  C.push(...sbox(MAST[0] - 1.3, MAST[1] - 1.3, MAST[0] + 1.3, MAST[1] + 1.3, 41, 49, DK_LT));
+  C.push(...slab([[cx - 14, cy - 20], [cx + 12, cy - 20], [cx + 15, cy - 15], [cx + 15, cy + 17], [cx - 14, cy + 17], [cx - 17, cy + 12], [cx - 17, cy - 15]], 24, 34, ST_DK, { ts: [0.94, 0.95], side: { mat: 'steel', bias: -2 } }));
+  C.push(...slab([[cx - 12, cy - 17], [cx + 10, cy - 17], [cx + 12, cy - 13], [cx + 12, cy + 11], [cx - 12, cy + 11]], 34, 39, ST, { ts: [0.95, 0.93], side: ST_DK })); // intermediate stepped armour tier
+  C.push(...slab([[cx - 10, cy - 15], [cx + 8, cy - 15], [cx + 10, cy - 12], [cx + 10, cy + 4], [cx - 10, cy + 4]], 39, 45, IV_LT, { ts: [0.95, 0.92], side: IV_DK })); // high bone-white bridge crown
+  C.push(...sbox(cx - 12, cy + 11, cx + 12, cy + 14, 34, 34.4, OR));
+  C.push(...sbox(MAST[0] - 1.3, MAST[1] - 1.3, MAST[0] + 1.3, MAST[1] + 1.3, 45, 53, DK_LT));
   // rooftop rangefinder (a long dark bar with lit end caps) and a hatch break up the bone-white roof
-  C.push(...sbox(cx - 10, cy - 8, cx + 6, cy - 5, 41, 43.2, ST_DK, { ts: [0.95, 0.8] }));
-  for (const x of [cx - 12, cx + 6]) C.push(...sbox(x, cy - 9, x + 3, cy - 4, 40.5, 44, ST, { side: ST_DK }));
-  C.push(...sbox(cx - 6, cy - 1, cx - 1, cy + 3, 41, 41.8, IV, { side: IV_DK }));
+  C.push(...sbox(cx - 10, cy - 8, cx + 6, cy - 5, 45, 47.2, ST_DK, { ts: [0.95, 0.8] }));
+  for (const x of [cx - 12, cx + 6]) C.push(...sbox(x, cy - 9, x + 3, cy - 4, 44.5, 48, ST, { side: ST_DK }));
+  C.push(...sbox(cx - 6, cy - 1, cx - 1, cy + 3, 45, 45.8, IV, { side: IV_DK }));
   return { L, C, R: Rr };
 }
 
@@ -282,7 +311,7 @@ export { translate };
 /** Hull sprite frames are anchored on the boss origin. */
 export function hullSpec(s: Side): RenderSpec {
   return {
-    w: 100, h: 138, ax: s < 0 ? 96 : 4, ay: 68,
+    w: 100, h: 146, ax: s < 0 ? 96 : 4, ay: 70,
     coverage: 7, edgeStep: 0.8, oblique: O, shadowReach: 220, contrast: 'punchy', maxColours: 24,
     noCrease: ['livery_orange'],
   };
