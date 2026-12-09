@@ -164,13 +164,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s10.json',
     subPalettes: ['sea', 'masonry', 'iron'],
     landmarkPack: 'assets/sprites/classic_s10-landmarks',
-    hashes: [
-      '50d57b7d2b7d2d1f7a74848bb996921bd08b785b239f60d483afa863cd9cabec',
-      'f772d9ec4fde169c7b8caebd14917bcfeca64459a01fbe0a256e52c20ffe4e2a',
-      '74cd385d9b3a3c3d565497480339e536298edd56d6af86cc2845dea4b33830e9',
-      'a4ab87b933d9291147b2103cebcbdd6faeb1a241a48567e94c46bb074d3ff6a7',
-      '4efb726dd53261c193ea0de444bb95d14587e4a869dbbf329915837fbc0f1401',
-    ],
+    hashes: [ // q4: re-pinned Classic S10 hashes (fewer bolts, inert corner bastions, chamfered diagonals, Keep Forecourt)
+      '31d4bbdcab8bdd148a4fc2b7e57c2e5e92aa39e0d5093c37d60ad2a6ab63de0e',
+      'c007110cf6858df7487ab6f1b491777595244c22c77337c4bf7b2e8cdc395bbf',
+      '36f19bc53ebdde8d41f1f84de8f17267aad23d8deac01aef86cfefc42d30ace0',
+      'cf33ffaf090ec8281967edad2462cf73200a242098bff26221f4f2bbf289c787',
+      'd8027f144be7aae665a5b91046bbfe2d5acdf33134ee1b7831bbf2569cddb3eb',
+    ], // end q4
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 3800, // crosses canal locks, stepped terracotta curtain walls, furnace trenches and dark inner court
   },

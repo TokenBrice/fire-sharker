@@ -1744,13 +1744,15 @@ const S6_STAGE = 'core_s6';
 const S6_LM_DIR = 'assets/sprites/core_s6-landmarks';
 const S6_PREFIX = 'v8p_lm_cs6_';
 
+// q4: re-pinned Core S6 hashes (cool clouds, tethered barges, asymmetric deck, E-W bridges, deep deck shadow)
 const S6_PINNED_HASHES = {
-  tilesetPng: '939dd45920f903d548b14e01d2eee8fdefc92b1f5b393c0b2053cb4b1f8c8e79',
-  tilesetJson: 'd39d46c5aa020f9295845a1d1b436f07cc1a5d10f5e60978458f5a273c3059e7',
-  mapJson: 'c67147eade11aef14c912967cff5753359149df3db82442bf158b8b8d9a4a253',
-  lmPng: '3c2e69938a38953441f1b9c1d1d7b87ce7c2d6e53c47be94f8d1c4b58f3ba299',
-  lmManifest: 'f987e3bfc53d7084a71659d41b9a5977bb54520eb06015f824ec27dd5a87beb6',
+  tilesetPng: '712ac356b76dc9a10cb6c6d31ca2250bc83ace8e0d0f52fb838048a65d1ec105',
+  tilesetJson: 'd8d20a278ea74574ef22ec09b6c3ed313cea30d7d52ffdd05fe392507ebf0c1a',
+  mapJson: '1c6475adead900f139b5d1e73c25251ff751edd69aa737e83ea81be6090b4709',
+  lmPng: '89d01a95c556b0fc7b74f7a74be36f5a454876b49dff9be39782d2103aca94a4',
+  lmManifest: 'aebb29d6ed42caf199ac7ef8907b63b91817ae25fd3f22fefd0ad87b1f33dc0b',
 };
+// end q4
 
 describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
   const tileset = json<TilesetFile>(`assets/tiles/${S6_STAGE}/tileset.json`);

@@ -1,15 +1,4 @@
-// Classic Stage 10 ("CITADEL STRONGHOLD", v0.8 wave 6 task t10): final Classic stage.
-// Hard-surface fortress: 100% coded terrain & landmarks (no PixelLab organic tiles needed).
-// Art direction (report D): "terracotta brick and riveted gunmetal ramparts lit by furnace grates and searchlights".
-// Concentric defensive rings mapped faithfully from the semantic grid (src/content/classic/classicTilemaps.ts):
-//   - Outer moat & canal locks (a, kind 0): woven water in a dark oily green-black ramp with faint oil-sheen
-//   - Fortified moat bridge (h, kind 7): riveted gunmetal & terracotta-parapet causeway casting hard shadow on moat
-//   - Outer killing ground (p, rows 20-107): scorched dark earth, dragon's-teeth tank traps, blast craters, track ruts
-//   - Stepped curtain walls (q, kind 16): terracotta brickwork + gunmetal plinths, buttresses, gun galleries, bastion towers
-//   - Elevated citadel terraces (o, kind 14): stepped terracotta ashlar decks framed in gunmetal (rows 285-299 = dark Boss Forecourt)
-//   - Recessed trenches (u, kind 20): deep shadowed ditches with sunken glowing furnace grates
-//   - Inner foundry courts & Great Furnace Hall (p, rows 108-285): near-black large slabs, twin rail tracks, ammo lifts,
-//     glowing orange furnace grates with baked warm slab rims, and transverse girder ribs.
+// Classic Stage 10 ("CITADEL STRONGHOLD", v0.8 wave 6 task t10 + wave 8 task q4): final Classic stage.
 // Regenerate: `node tools/tilegen/stage/build.mjs classic_s10 [--preview <dir>] [--check]`.
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -25,11 +14,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 export const stage = 'classic_s10';
 export const palette = { file: 'assets/palettes/classic_s10.json', order: ['sea', 'masonry', 'iron'] };
 
-/** Lattice materials (ids = index). Land/water boundary is sharp coded geometry; landPass paints exact citadel architecture. */
 export const materials = ['WATER', 'FLOOR', 'DECK', 'WALL', 'BRIDGE'];
 const [WATER, FLOOR, DECK, WALL, BRIDGE] = materials.map((_, i) => i);
 
-// Semantic kinds actually present in classic_s10: 0 water, 7 bridge, 14 steel deck, 15 foundry floor, 16 wall, 20 trench.
 const K_BRIDGE = 7;
 const K_DECK = 14;
 const K_FLOOR = 15;
@@ -38,7 +25,7 @@ const K_TRENCH = 20;
 
 const SEMANTIC = {
   waterKind: 0,
-  waterBonus: 1.28, // preserves the 1-column west moat canal (col 3, rows 108-135) cleanly
+  waterBonus: 1.28,
   defaultClass: K_FLOOR,
   classOf(k) {
     if (k === K_BRIDGE) return K_BRIDGE;
@@ -54,7 +41,6 @@ const SPAWNS_SPEC = {
   to: '/* Sector definitions',
 };
 
-/** Read ALL classic_s10 ground & sea spawns (including truckConvoy and raw scrollPx turrets) so landmarks stay clear. */
 function readAllStage10Spawns() {
   const COL_W = FIELD_W / 20;
   const out = [...readGroundSpawns(ROOT, SPAWNS_SPEC)];
@@ -74,7 +60,6 @@ function readAllStage10Spawns() {
 }
 const ALL_SPAWNS = readAllStage10Spawns();
 
-/** Crisp hard-edged water/land Wang tile (radius 1 px: square masonry/quay/bridge corners, zero beach blobs). */
 function waterToLandTile(mask, landCode) {
   const t = new Uint8Array(256).fill(CODE.DEEP);
   for (let y = 0; y < 16; y++) {
@@ -83,6 +68,19 @@ function waterToLandTile(mask, landCode) {
     }
   }
   return t;
+}
+
+function stitchMacro48(kit, prefix) {
+  const patch = new Uint8Array(48 * 48);
+  for (let ty = 0; ty < 3; ty++) {
+    for (let tx = 0; tx < 3; tx++) {
+      const tile = kit.tile(`${prefix}_${tx}_${ty}`);
+      for (let y = 0; y < 16; y++) {
+        patch.set(tile.subarray(y * 16, y * 16 + 16), (ty * 16 + y) * 48 + tx * 16);
+      }
+    }
+  }
+  return patch;
 }
 
 export function define({ P }) {
@@ -95,14 +93,15 @@ export function define({ P }) {
   const E = Ms.slice(7, 11);  // E0..E3 scorched killing ground
   const G = Ms.slice(11, 15); // G0..G3 furnace glow
   const F = Ir.slice(0, 5);   // F0..F4 dark inner court slabs
-  const M = Ir.slice(5, 12);  // M0..M6 riveted gunmetal
+  const M = Ir.slice(5, 12);  // M0..M6 gunmetal plates
   const R = Ir.slice(12, 15); // R0..R2 brass trim
 
   const sem = readSemanticGrid(join(ROOT, 'src/content/classic/classicTilemaps.ts'), stage);
   const solidFill = (code) => new Uint8Array(256).fill(code);
   let scorchedTiles = null;
+  let earthPatch48 = null;
+  let rubblePatch48 = null;
 
-  // Placeholder tile codes per material (immediately replaced by pixel-exact citadel pass in landPass)
   const matCode = {
     [WATER]: CODE.DEEP,
     [FLOOR]: F[1],
@@ -115,9 +114,9 @@ export function define({ P }) {
     meta: {
       generator: 'tools/tilegen/stage@1',
       sources: (weave) => [
-        'assets/tiles/classic_s10/kit.json (PixelLab organic scorched-earth/rubble, cleaned)',
-        'tools/artgen/stages/classic_s10_citadel.mjs (coded citadel architecture)',
-        'tools/artgen/stages/classic_s10_landmarks.mjs (PixelLab + coded landmark pack)',
+        'assets/tiles/classic_s10/kit.json (Wave 8 q4 PixelLab organic scorched-earth & quilted 48x48 rubble)',
+        'tools/artgen/stages/classic_s10_citadel.mjs (chamfered citadel walls & monumental Keep Forecourt sequence)',
+        'tools/artgen/stages/classic_s10_landmarks.mjs (Wave 8 q4 PixelLab colossal statues, barbican gate & pylons)',
         `tools/tilegen/stage/sea.mjs (oily moat weave ${weave}, hard-edge quay pass)`,
       ],
     },
@@ -126,7 +125,6 @@ export function define({ P }) {
       material: WATER,
       roles: rolesFromRamp(S),
       weave: 'A',
-      // All land is hard-edged fortress masonry/steel (no sand beach shelf or white surf foam!)
       hardEdgeTiles: /.*/,
       beach: { isSand: () => false, fill: F[1], wet: [F[0], F[1]] },
       coast: { shelfMin: 0, shelfSpan: 0, foamR: 0, darkT: 0.62, reefT: 0.99 },
@@ -143,15 +141,15 @@ export function define({ P }) {
       return FLOOR;
     },
     repair() {
-      // Every pair has a transition and composeTile handles 3+ materials, so no material repair is needed
       return undefined;
     },
     bases: (kit) => {
-      // Cache the 16 cleaned organic scorched-earth/rubble Wang tiles for use in landPass (Outer Killing Ground)
       scorchedTiles = new Array(16);
       scorchedTiles[0] = kit.tile('scorched_v0');
       scorchedTiles[15] = kit.tile('rubble_v0');
       for (let m = 1; m < 15; m++) scorchedTiles[m] = kit.wang('scorched_rubble', m);
+      earthPatch48 = stitchMacro48(kit, 'earth_macro');
+      rubblePatch48 = stitchMacro48(kit, 'rubble_macro');
       return {
         [WATER]: [['water', solidFill(CODE.DEEP)]],
         [FLOOR]: [['floor', solidFill(F[1])]],
@@ -181,11 +179,9 @@ export function define({ P }) {
     },
     landPass(r, RW, RH, { landmarks, sea }) {
       const N = RW * RH;
-      // Top-down canvas (y = RH - 1 - R; y=0 is north/top of stage, y=RH-1 is south/start)
       const c = new Uint8Array(N);
       for (let y = 0; y < RH; y++) c.set(r.subarray((RH - 1 - y) * RW, (RH - y) * RW), y * RW);
 
-      // Build exact pixel masks: `water` strictly from the raster so 100% water/solid agreement is locked!
       const water = new Uint8Array(N);
       const bridge = new Uint8Array(N);
       const deck = new Uint8Array(N);
@@ -196,7 +192,6 @@ export function define({ P }) {
         const lx = Math.max(0, Math.min(FIELD_W - 1, x - 1));
         const k = semAt(sem, lx, wy);
         if (k !== 0) return k;
-        // Edge land pixel inside a water-border tile: inherit nearest non-water semantic kind
         for (const [dx, dy] of [[-4, 0], [4, 0], [0, -4], [0, 4], [-8, 0], [8, 0], [0, -8], [0, 8]]) {
           const nk = semAt(sem, Math.max(0, Math.min(FIELD_W - 1, lx + dx)), wy + dy);
           if (nk !== 0) return nk;
@@ -221,13 +216,11 @@ export function define({ P }) {
         }
       }
 
-      // Turret pads for ground/wall turrets so they sit on recessed brass-and-iron barbettes
       const turretPads = ALL_SPAWNS
         .filter((s) => /turret/.test(s.id))
         .map((s) => ({ x: Math.round(s.x) + 1, y: RH - 1 - (Math.round(s.y) + 8) }))
         .filter((p) => p.x >= 0 && p.x < RW && p.y >= 0 && p.y < RH && !water[p.y * RW + p.x]);
 
-      // Landmark bounding boxes in top-down canvas coordinates (keep floor set-pieces & towers clear of them)
       const lmBoxes = landmarks.map((l) => ({
         x0: l.x + 1 - 4,
         x1: l.x + 1 + l.w + 4,
@@ -235,15 +228,15 @@ export function define({ P }) {
         y1: RH - 1 - (l.y - l.h + 8) + 4,
       }));
 
-      // Key architectural zone boundaries in top-down canvas y (wy = RH - 1 - y - 8 -> y = RH - 9 - wy)
       const wyToY = (wy) => RH - 9 - wy;
-      const bossRowY = wyToY(285 * 16);   // rows 285..299: Boss Keep Forecourt (dark, clean, majestic)
-      const killEndY = wyToY(108 * 16);   // rows 20..107: Outer Killing Ground
-      const plazaStartY = wyToY(211 * 16); // rows 180..211: Citadel Bastion Plaza & Gatehouse Chokepoint
+      const bossRowY = wyToY(285 * 16);
+      const killEndY = wyToY(108 * 16);
+      const plazaStartY = wyToY(211 * 16);
       const plazaEndY = wyToY(180 * 16);
 
       const stats = paintCitadel(c, RW, RH, { water, bridge, deck, wall, trench }, {
-        K, B, E, G, F, M, R, CODE, turretPads, bossRowY, killEndY, plazaStartY, plazaEndY, lmBoxes, scorchedTiles,
+        K, B, E, G, F, M, R, CODE, turretPads, bossRowY, killEndY, plazaStartY, plazaEndY,
+        lmBoxes, scorchedTiles, earthPatch48, rubblePatch48,
       });
 
       for (let y = 0; y < RH; y++) r.set(c.subarray(y * RW, (y + 1) * RW), (RH - 1 - y) * RW);
@@ -254,24 +247,35 @@ export function define({ P }) {
       spritePrefix: 'v8p_lm_s10_',
       spawns: ALL_SPAWNS,
       window: 360,
-      start: 330, // first landmark lands cleanly around y ~ 490..520 (<= 540) right past the outer moat bridge
+      start: 330,
       clear: [24, 28],
+      // Keep decorative landmarks off the painted Defensive Moat Chasm (wy 3960..4080) & Barbican Curtain (wy 4104..4188)
+      // so the final 1,000 px Keep Forecourt landmarks frame them cleanly without overlapping!
+      avoidBands: [
+        { y0: 3948, y1: 4200 },
+      ],
       xScore(cx, type, w0) {
-        // train_shed is 52 px wide (rail portal at x0 + 23 -> cx = x0 + 26 -> aim cx = 183 to align 1:1 with x = 180 rail!)
         if (type === 'train_shed') return 2.5 * Math.min(Math.abs(cx - 91), Math.abs(cx - 183));
+        if (type === 'barbican_gate') return -120 + 0.6 * Math.abs(cx - 136);
+        if (type === 'colossus_statue') return -120 + 0.6 * Math.abs(cx - 56);
+        if (type === 'keep_pylon') return -100 + 0.6 * Math.abs(cx - 216);
         if (type === 'wrecked_siege' && w0 < 700) return -80 + 0.1 * Math.abs(cx - 135);
+        if (type === 'rubble_ruin' && w0 < 1200) return -60 + 0.1 * Math.abs(cx - 135);
         return 0.1 * Math.abs(cx - FIELD_W / 2);
       },
       rules: {
-        // Every landmark stays well clear of the top boss arena (y <= 4500) and outer moat (y >= 360)
-        wrecked_siege: { on: [FLOOR], y: [380, 1700] },
-        searchlight_tower: { on: [FLOOR, DECK], y: [420, 4480] },
-        flak_tower: { on: [FLOOR, DECK], y: [460, 4480] },
-        gatehouse: { on: [FLOOR, DECK], y: [500, 4460] },
-        smokestack: { on: [FLOOR, DECK], y: [600, 4480] },
-        train_shed: { on: [FLOOR], y: [2400, 4420] },
-        banner_masts: { on: [FLOOR, DECK], y: [420, 4480] },
-        ammo_crane: { on: [FLOOR, DECK], y: [1200, 4460] },
+        wrecked_siege: { on: [FLOOR], y: [380, 1400] },
+        rubble_ruin: { on: [FLOOR], y: [500, 1700] },
+        searchlight_tower: { on: [FLOOR, DECK], y: [520, 3550] },
+        flak_tower: { on: [FLOOR, DECK], y: [700, 3550] },
+        smokestack: { on: [FLOOR, DECK], y: [900, 3550] },
+        train_shed: { on: [FLOOR], y: [2400, 3600] },
+        banner_masts: { on: [FLOOR, DECK], y: [480, 3550] },
+        ammo_crane: { on: [FLOOR, DECK], y: [1100, 3550] },
+        // Final ~1,000 px Keep Forecourt Hero Set-Pieces!
+        barbican_gate: { on: [FLOOR, DECK], y: [3640, 3940] },
+        colossus_statue: { on: [FLOOR, DECK], y: [4210, 4560] },
+        keep_pylon: { on: [FLOOR, DECK], y: [3640, 4560] },
       },
     },
   };

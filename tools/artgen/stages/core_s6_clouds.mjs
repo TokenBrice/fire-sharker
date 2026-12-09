@@ -1,14 +1,17 @@
-// Core Sector 6 ("Sky Citadel Otakebi", task g6) three-plane sky & cumulus cloud painter (Round 2).
-//   Plane 1: Rich royal-cerulean-to-indigo sky void with an authentic, very dark, very calm fractured
-//            high-altitude coastal patchwork of distant sea & land seen through cloud gaps (never oval blobs!).
+// Core Sector 6 ("Sky Citadel Otakebi", task g6 + wave8 q4) three-plane sky & cumulus cloud painter.
+//   Plane 1: Rich royal-cerulean-to-indigo sky void with a very dark, calm fractured high-altitude
+//            coastal patchwork of distant sea & land seen through cloud gaps.
 //   Plane 2a: Connected lower cool blue-grey cloud shelves tucked beneath & trailing the upper banks.
-//   Plane 2b: Monumental, organic, non-repetitive sunlit warm-cream cumulus continents with varied
-//             cauliflower billows, crisp top-left warm-cream sunlit rims (C5), calm cream-stone body (C4)
-//             for aqua spread & white-hot weapon clarity, cool blue-grey flanks (C3/C2), shadowed
-//             undersides (C1), and hard cloud-on-cloud shadows (C0/C1) cast 8-10 px to the lower-right.
+//   Plane 2b: Monumental, organic, non-repetitive cool silver-mist cumulus continents with varied
+//             cauliflower billows, crisp top-left pearlescent sunlit rims (C5), calm cool silver-mist
+//             body (C4, so moored dark-steel barges, aqua spread & white-hot cores read cleanly),
+//             cool blue-grey flanks (C3/C2), shadowed undersides (C1), and hard shadows (C0/S0).
+//   Wave 8 q4 E-W Cross Features (~1.5 screens apart across CLOUD_H = 1152 px):
+//     - E-W Towering Cumulus Anvil Ridge crossing full width around wy ~ 310..440
+//     - E-W Sky-Harbour Mooring Tether Line (spanning cables + ballast buoys + cast cloud shadow)
+//       around wy ~ 856..872 on `cloud_loop` (kept clear on `cloud_boss_loop` for Otakebi!)
 //
-// Strictly periodic over CLOUD_H = 72 * 16 = 1152 px (zero loop seam), zero value noise, zero soft
-// gradients, zero lavender, 100% locked to P.ramps.sky (waterCodes = cloud_abyss).
+// Strictly periodic over CLOUD_H = 72 * 16 = 1152 px (zero loop seam), 100% locked to P.ramps.sky (waterCodes).
 // Coordinate note: R increases NORTH (up-screen), px increases EAST (right).
 // Key light is TOP-LEFT (-x, +R); shadows fall LOWER-RIGHT (+x, -R).
 import { ORIGIN_X } from '../../../src/render/terrain/stageTiles/geometry.ts';
@@ -20,22 +23,17 @@ export const CLOUD_H = CLOUD_ROWS * 16; // 1152 px = 3.2 full playfield screens
 const mod = (a, n) => ((a % n) + n) % n;
 
 // ── Plane 1: Fractured high-altitude distant archipelago / coastal patchwork (period 1152 px) ─────────────
-// Multi-harmonic periodic tectonic field (strictly periodic in Y over CLOUD_H) so distant landmasses have
-// realistic capes, fjords, straits and faint atmospheric land-sea geometry — never smooth oval ponds!
 function distantEarthField(x, wy) {
   const ty = (mod(wy, CLOUD_H) / CLOUD_H) * Math.PI * 2;
   const tx = (x / 270) * Math.PI * 2;
-  // Large continental basins (harmonics 1..3 in Y, 1..2 in X)
   let f =
     0.42 * Math.sin(tx * 1.0 + ty * 2.0 + 0.6) +
     0.34 * Math.cos(tx * 1.5 - ty * 3.0 + 1.4) +
     0.26 * Math.sin(tx * 2.2 + ty * 5.0 - 0.9);
-  // Medium peninsulas & bays (harmonics 5..9)
   f +=
     0.18 * Math.cos(tx * 3.4 + ty * 7.0 + 2.1) +
     0.14 * Math.sin(tx * 4.8 - ty * 9.0 + 0.3) +
     0.10 * Math.cos(tx * 6.5 + ty * 13.0 - 1.7);
-  // Crisp small coastal headlands & coves (high-frequency blocky tectonic breakup, zero speckled noise)
   const qx = Math.floor(x / 4) * 4;
   const qy = Math.floor(mod(wy, CLOUD_H) / 4) * 4;
   const qtx = (qx / 270) * Math.PI * 2;
@@ -44,49 +42,46 @@ function distantEarthField(x, wy) {
   return f;
 }
 
-// ── Plane 2: Monumental connected cumulus cloud continents (period 1152 px) ───────────────────────────────
-// Designed for ~52-58% cloud coverage + ~42-48% rich royal-cerulean sky chasms so:
-//   - No screen is a uniform sheet (bold diagonal cloud massifs & dramatic sky rivers)
-//   - Boss arena (Seg 7) places a lush sunlit cumulus deck right under Otakebi's flight zone so its
-//     dark navy-black hull AND its (+26, +58) silhouette shadow both read unmistakably!
+// ── Plane 2: Monumental connected cumulus cloud continents + E-W cross ridges (period 1152 px) ────────────
 const UPPER_CLUSTERS = [
-  // Bank 1 (y ~ 50..295): sweeping west-to-centre cumulus continent (boss & start hero bank!)
-  [44, 118, 48, 38, 10, 28, 101],
-  [124, 168, 46, 36, 9, 27, 102],
-  [18, 222, 40, 32, 7, 25, 103],
-  [192, 110, 36, 26, 6, 22, 104],
-  [84, 248, 34, 24, 5, 21, 105],
+  // Bank 1 (y ~ 50..235): asymmetric western anvil continent + small eastern spire puff
+  [44, 118, 48, 36, 10, 27, 101],
+  [118, 152, 42, 32, 8, 25, 102],
+  [18, 204, 38, 28, 7, 24, 103],
+  [216, 108, 34, 24, 6, 21, 104],
 
-  // Bank 2 (y ~ 310..555): grand eastern-to-central cumulus ridge (boss shadow catcher!)
-  [230, 362, 50, 40, 10, 29, 201],
-  [148, 412, 46, 36, 9, 27, 202],
-  [254, 468, 40, 30, 7, 24, 203],
-  [78, 458, 34, 26, 6, 22, 204],
-  [184, 512, 34, 24, 5, 21, 205],
+  // E-W Cross Feature #1 (y ~ 315..435): continuous East-West towering cumulus barrier ridge!
+  // Spans full width west-to-east across the sky chasm (and catches Otakebi's cast shadow on boss arena!)
+  [24, 368, 42, 30, 8, 27, 211],
+  [84, 386, 44, 30, 8, 28, 212],
+  [146, 372, 46, 32, 9, 28, 213],
+  [208, 392, 44, 30, 8, 27, 214],
+  [258, 366, 38, 28, 7, 25, 215],
+  [114, 434, 34, 22, 6, 22, 216],
 
-  // Bank 3 (y ~ 580..825): massive central-west anvil massif + dramatic eastern promontory
-  [60, 636, 52, 40, 10, 29, 301],
-  [146, 688, 44, 34, 8, 26, 302],
-  [16, 738, 38, 28, 7, 24, 303],
-  [242, 654, 38, 28, 6, 23, 304],
-  [104, 772, 32, 24, 5, 20, 305],
+  // Bank 3 (y ~ 560..765): dramatic eastern promontory + central-west island mass (open dark sky chasm at y ~ 460..560!)
+  [214, 624, 50, 38, 10, 28, 301],
+  [136, 672, 42, 32, 8, 25, 302],
+  [250, 706, 36, 26, 6, 22, 303],
+  [42, 648, 36, 26, 6, 23, 304],
+  [84, 738, 32, 24, 5, 20, 305],
 
-  // Bank 4 (y ~ 840..1120): sweeping diagonal cloud plateau wrapping seamlessly to Bank 1
-  [216, 888, 50, 40, 10, 29, 401],
-  [130, 946, 48, 36, 9, 27, 402],
-  [44, 1004, 46, 34, 8, 26, 403],
-  [248, 1008, 36, 28, 6, 23, 404],
-  [182, 1094, 40, 28, 7, 24, 501],
-  [106, 1138, 34, 24, 6, 21, 502],
+  // E-W Cross Feature #2 apron (y ~ 905..1075): sweeping E-W cumulus shelf north of the wy ~ 864 tether corridor!
+  [36, 956, 44, 32, 8, 27, 401],
+  [104, 982, 46, 32, 9, 27, 402],
+  [176, 958, 46, 32, 9, 27, 403],
+  [242, 984, 40, 28, 7, 25, 404],
+  [154, 1072, 38, 26, 7, 23, 501],
+  [78, 1126, 34, 24, 6, 21, 502],
 ];
 
-// Secondary lower cool blue-grey cloud aprons bridging between upper ridges (connected, never isolated grey balls!)
+// Secondary lower cool blue-grey cloud aprons bridging between upper ridges (including mooring cushions under wy=864!)
 const LOWER_BRIDGES = [
-  [196, 236, 38, 28, 6, 24, 601],
-  [36, 362, 38, 28, 6, 23, 602],
-  [218, 558, 36, 26, 6, 22, 603],
-  [44, 856, 38, 28, 6, 23, 604],
-  [172, 796, 34, 24, 5, 21, 605],
+  [192, 228, 36, 26, 6, 23, 601],
+  [46, 512, 36, 24, 6, 22, 602],
+  [198, 534, 34, 24, 5, 21, 603],
+  [46, 868, 36, 30, 7, 25, 604],   // port tether-station cloud bank under E-W mooring cable (hosts mooring_mast!)
+  [224, 868, 36, 30, 7, 25, 605],  // stbd tether-station cloud bank under E-W mooring cable
 ];
 
 function buildPuffs(clusters) {
@@ -97,8 +92,8 @@ function buildPuffs(clusters) {
       y: mod(cy, CLOUD_H),
       rx: baseR * (1.1 + hash(seed, 0, 21) * 0.2),
       ry: baseR * (0.95 + hash(seed, 0, 23) * 0.2),
-      lobesA: 3 + Math.floor(hash(seed, 0, 29) * 3), // 3..5 varied lobes (never identical flowers!)
-      lobesB: 6 + Math.floor(hash(seed, 0, 31) * 3), // 6..8
+      lobesA: 3 + Math.floor(hash(seed, 0, 29) * 3),
+      lobesB: 6 + Math.floor(hash(seed, 0, 31) * 3),
       phase: hash(seed, 0, 17) * 6.28,
     });
     for (let i = 1; i < count; i++) {
@@ -125,7 +120,6 @@ function buildPuffs(clusters) {
 const UPPER_PUFFS = buildPuffs(UPPER_CLUSTERS);
 const LOWER_PUFFS = [
   ...buildPuffs(LOWER_BRIDGES),
-  // Broad SE lower-tier cloud under-skirts cradling every upper sunlit bank
   ...UPPER_PUFFS.map((p, idx) => ({
     x: p.x + 13,
     y: mod(p.y - 13, CLOUD_H),
@@ -186,10 +180,11 @@ export function cloudTierAt(x, wy) {
 }
 
 /**
- * Paint Plane 1 (royal-cerulean sky + faint fractured distant patchwork) and Plane 2 (two-tier cumulus deck)
- * strictly using P.ramps.sky codes (100% waterCodes = cloud_abyss).
+ * Paint Plane 1 (royal-cerulean sky + faint fractured distant patchwork), Plane 2 (two-tier cool silver-mist
+ * cumulus deck with E-W ridge crossing), and (on `cloud_loop`) an E-W sky-harbour mooring tether line spanning
+ * across the open sky chasm around wy ~ 864. Strictly uses P.ramps.sky codes (100% waterCodes = cloud_abyss).
  */
-export function paintSkyAndClouds(r, W, H, { skyRamp, wyOfR }) {
+export function paintSkyAndClouds(r, W, H, { skyRamp, wyOfR, isBossLoop = false }) {
   const [S0, S1, S2, S3, S4, S5, S6, S7, C0, C1, C2, C3, C4, C5] = skyRamp;
   const N = W * H;
   const upperMask = new Uint8Array(N);
@@ -206,12 +201,11 @@ export function paintSkyAndClouds(r, W, H, { skyRamp, wyOfR }) {
       const up = evalPuffs(UPPER_PUFFS, lx, wy);
       if (up.h > 0.02) {
         upperMask[p] = 1;
-        // Gentle crease (-0.08) so overlapping sunlit domes fuse into monumental billowing cloud continents!
         const lit = up.lit - (up.crease ? 0.08 : 0);
         let c;
         if (up.h < 0.20 && lit < 0.08) c = C1;
-        else if (lit >= 0.76) c = C5;      // crisp warm-cream sunlit crown rim
-        else if (lit >= 0.30) c = C4;      // calm warm-cream main body
+        else if (lit >= 0.78) c = C5;      // crisp cool pearlescent sunlit crown rim
+        else if (lit >= 0.30) c = C4;      // calm cool silver-mist cloud body
         else if (lit >= -0.02) c = C3;     // cool blue-grey stepped mid-tone
         else if (lit >= -0.30) c = C2;     // cool slate-blue shadowed body
         else c = C1;                       // deep blue-slate underside
@@ -262,7 +256,7 @@ export function paintSkyAndClouds(r, W, H, { skyRamp, wyOfR }) {
         if (hasMaskAt(upperMask, px - 4, rowR + 4) || hasMaskAt(upperMask, px - 2, rowR + 2)) {
           inUpperSh = true;
           deepSh = true;
-        } else if (hasMaskAt(upperMask, px - 9, rowR + 9) || hasMaskAt(upperMask, px - 6, rowR + 6)) {
+        } else if (hasMaskAt(upperMask, px - 10, rowR + 10) || hasMaskAt(upperMask, px - 7, rowR + 7)) {
           inUpperSh = true;
         }
         if (inUpperSh) {
@@ -275,9 +269,8 @@ export function paintSkyAndClouds(r, W, H, { skyRamp, wyOfR }) {
         continue;
       }
 
-      // Plane 1: Rich royal-cerulean-to-indigo void + faint dark fractured distant land/sea patchwork far below!
-      const inNearVoidSh = hasMaskAt(lowerMask, px - 6, rowR + 6) || hasMaskAt(upperMask, px - 8, rowR + 8);
-      const inFarVoidSh = hasMaskAt(lowerMask, px - 12, rowR + 12) || hasMaskAt(upperMask, px - 15, rowR + 15);
+      const inNearVoidSh = hasMaskAt(lowerMask, px - 6, rowR + 6) || hasMaskAt(upperMask, px - 9, rowR + 9);
+      const inFarVoidSh = hasMaskAt(lowerMask, px - 13, rowR + 13) || hasMaskAt(upperMask, px - 16, rowR + 16);
       const ef = distantEarthField(lx, wy);
       let c;
       if (inNearVoidSh) {
@@ -287,24 +280,63 @@ export function paintSkyAndClouds(r, W, H, { skyRamp, wyOfR }) {
         c = ef > 0.25 ? S0 : S1;
         shadowCount++;
       } else if (ef > 0.42) {
-        // Very calm, low-contrast distant landmass shelf seen through royal-blue atmosphere
-        // Keep a subtle dark shoreline step (S5) and quiet interior (S6), never bright!
         c = ef > 0.68 ? S6 : S5;
       } else if (ef > 0.22) {
-        // Faint atmospheric coastal shallows merging into deep royal indigo sea
         c = S1;
       } else if (ef > -0.22) {
-        // Rich royal-cerulean deep sky/sea void
         c = S2;
       } else if (ef > -0.68) {
-        // Sunlit royal-cerulean atmospheric depth band in wide open sky chasms
         c = S3;
       } else {
-        // Bright royal-cerulean atmospheric horizon glow in the deepest open sky windows
         c = S4;
       }
       r[p] = c;
       skyCount++;
+    }
+  }
+
+  // Wave 8 q4: East-West Sky-Harbour Mooring Tether Line spanning across the open sky chasm (wy ~ 864)
+  // Painted strictly in `sky` ramp codes (100% waterCodes = cloud_abyss) so 100% water/solid agreement holds!
+  if (!isBossLoop) {
+    const TETHER_Y = 864;
+    for (let rowR = 0; rowR < H; rowR++) {
+      const wy = mod(wyOfR(rowR), CLOUD_H);
+      const dy = wy - TETHER_Y;
+      if (dy < -24 || dy > 16) continue;
+      for (let px = 0; px < W; px++) {
+        const lx = px + ORIGIN_X;
+        const p = rowR * W + px;
+        // Gentle catenary sag between 3 mooring stations at x = 44, 135, 226
+        const span = Math.min(Math.abs(lx - 44), Math.abs(lx - 135), Math.abs(lx - 226));
+        const sag = -Math.round((span * span) / 420); // sags south (-wy) up to 4 px mid-span
+        const cyNorth = TETHER_Y + 4 + sag;
+        const cySouth = TETHER_Y - 4 + sag;
+
+        // Cast shadow of the twin tether cables onto clouds/sky 10 px SE
+        const shSpan = Math.min(Math.abs(lx - 10 - 44), Math.abs(lx - 10 - 135), Math.abs(lx - 10 - 226));
+        const shSag = -Math.round((shSpan * shSpan) / 420);
+        const shNorth = TETHER_Y + 4 + shSag - 10;
+        const shSouth = TETHER_Y - 4 + shSag - 10;
+        if (Math.abs(wy - shNorth) <= 1 || Math.abs(wy - shSouth) <= 1) {
+          r[p] = upperMask[p] ? C1 : S0;
+        }
+
+        // Cross-strut spreader bars every 24 px connecting the twin sky-harbour cables
+        const strut = mod(lx - 44, 24) <= 1 && wy >= cySouth && wy <= cyNorth;
+        // Small moored tension buoys at mid-spans (x = 90, 180)
+        const dBuoy = Math.min(Math.hypot(lx - 90, wy - (TETHER_Y + sag)), Math.hypot(lx - 180, wy - (TETHER_Y + sag)));
+        if (dBuoy <= 5.2) {
+          if (dBuoy > 4.0) r[p] = lx < 90 || (lx > 135 && lx < 180) ? C4 : S0;
+          else if (dBuoy < 2.2) r[p] = C5;
+          else r[p] = wy > TETHER_Y + sag ? C3 : C1;
+        } else if (wy === cyNorth || wy === cySouth) {
+          r[p] = C4; // sunlit top highlight of aerial mooring cable
+        } else if (wy === cyNorth - 1 || wy === cySouth - 1) {
+          r[p] = S0; // crisp dark underside shadow of cable (100% readable against both sky & cloud!)
+        } else if (strut) {
+          r[p] = mod(lx - 44, 24) === 0 ? C3 : C0;
+        }
+      }
     }
   }
 
