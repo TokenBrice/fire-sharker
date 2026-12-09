@@ -5,7 +5,7 @@
 
 import { box, ngon, prism, rotZ, type Mesh, type P2 } from '../../mesh.ts';
 import type { RenderSpec } from '../../render.ts';
-import { AM, BN, BN_DK, BN_LT, O, OR, OR_LT, RB, RB_DK, RB_LT, ST, ST_DK, ST_LT, disc, sbox, slab } from './lib.ts';
+import { AM, BN_DK, O, OR, OR_LT, RB, RB_DK, RB_LT, ST, ST_DK, ST_LT, disc, sbox, slab } from './lib.ts';
 
 /** Turret house roof height; the hatch (weak point) sits on the roof centred on the sprite anchor. */
 export const CORE_ROOF_Z = 8;
@@ -14,23 +14,26 @@ export const CORE_ROOF_Z = 8;
 export function coreMesh(state: 'locked' | 'bay' | 'exposed'): Mesh {
   const m: Mesh = [];
   const Z = CORE_ROOF_Z;
-  // turret house: a broad faceted dome-turret, flat front face over the guns, overhanging rear
+  // turret house: broad faceted dome-turret in stepped gunmetal + warm tan so near-death core glow never washes it flat white
   const house: P2[] = [[-12, -19], [12, -19], [19, -12], [20, 2], [15, 12], [-15, 12], [-20, 2], [-19, -12]];
-  m.push(...slab(house, 0, Z - 2.4, BN, { side: ST_DK }));
-  m.push(...slab(house.map(([x, y]) => [x * 0.9, y * 0.9 - 0.4] as P2), Z - 2.4, Z, BN_LT, { side: BN_DK }));
-  // signal-orange recognition band across the rear of the roof
+  m.push(...slab(house, 0, Z - 2.4, ST, { side: ST_DK }));
+  m.push(...slab(house.map(([x, y]) => [x * 0.9, y * 0.9 - 0.4] as P2), Z - 2.4, Z, BN_DK, { side: ST_DK }));
+  // signal-orange recognition band across the rear of the roof + asymmetric optic sight on the port cheek
   m.push(...sbox(-12, -15.5, 12, -13, Z, Z + 0.4, OR));
-  // gun mantlet and the twin long guns (the sim's twin needle streams), muzzle brakes
-  m.push(...sbox(-11, 9, 11, 16, 1.5, 6.4, ST, { ts: [0.94, 0.8] }));
+  m.push(...sbox(-16, -7, -12, -1, Z, Z + 2.0, ST, { side: ST_DK }));
+  // gun mantlet with armoured recoil ribs and the twin long guns (the sim's twin needle streams), muzzle brakes
+  m.push(...sbox(-11, 9, 11, 16, 1.5, 6.4, ST, { ts: [0.94, 0.8], side: ST_DK }));
+  m.push(...sbox(-1.5, 9.5, 1.5, 15.5, 6.4, 7.2, ST_DK));
   for (const bx of [-5, 5]) {
     m.push(...sbox(bx - 1.6, 15, bx + 1.6, 44, 3.2, 5.2, ST_LT, { ts: [0.8, 1] }));
     m.push(...sbox(bx - 2.4, 39, bx + 2.4, 45, 2.8, 5.6, RB_LT));
   }
   // vision blocks and an aerial base at the rear corners
   for (const s of [-1, 1]) m.push(...sbox(s * 15 - 2, -10, s * 15 + 2, -5, Z - 2, Z + 1.6, ST_LT));
-  // roof hatch (weak point): sealed iris with amber slits / opening pit / white-hot reactor
-  m.push(...disc(0, 0, 12.5, Z, Z + 0.3, OR, {}, 22)); // signal-orange danger ring round the hatch
-  m.push(...disc(0, 0, 10.5, Z + 0.3, Z + 0.5, RB_DK, {}, 20));
+  // roof hatch (weak point): dark gunmetal bezel framing the signal-orange danger ring & amber core
+  m.push(...disc(0, 0, 14.0, Z, Z + 0.25, ST_DK, {}, 24));
+  m.push(...disc(0, 0, 12.2, Z + 0.25, Z + 0.45, OR, {}, 22)); // signal-orange danger ring round the hatch
+  m.push(...disc(0, 0, 10.4, Z + 0.45, Z + 0.6, RB_DK, {}, 20));
   if (state === 'locked') {
     m.push(...sbox(-9.5, -8.5, -0.8, 8.5, Z + 0.5, Z + 1.8, ST_DK, { ts: [0.9, 0.94] }));
     m.push(...sbox(0.8, -8.5, 9.5, 8.5, Z + 0.5, Z + 1.8, ST_DK, { ts: [0.9, 0.94] }));
@@ -66,13 +69,14 @@ export function podMesh(side: -1 | 1, rot: number, recoil = 0): Mesh {
   // sled shoes in the channel rails (dark, below the shell)
   m.push(...sbox(-12, -12, 12, -8, -2, 1, RB_LT));
   m.push(...sbox(-12, 9, 12, 13, -2, 1, RB_LT));
-  // armour shell: a long oval, thicker outboard (the curved wing-shield), orange outboard stripe
+  // armour shell: stepped warm-tan shield (1 step darker than bright cream) + dark recessed launcher apron
   const shell = ngon(0, 0, 14, 17.5, 20, Math.PI / 20).map(([x, y]) => [x + (x * s > 0 ? 1.5 * s : 0), y] as P2);
-  m.push(...slab(shell, 0, 6.5, BN, { ts: [0.9, 0.93], side: ST_DK }));
+  m.push(...slab(shell, 0, 6.5, BN_DK, { ts: [0.9, 0.93], side: ST_DK }));
   const stripe: P2[] = [[s * 9, -13], [s * 13.5, -6], [s * 14, 6], [s * 9, 13], [s * 10.5, 6], [s * 10.5, -6]];
   m.push(...slab(s > 0 ? stripe : [...stripe].reverse(), 6.5, 6.9, OR));
-  // launcher ring well, then the rotating launcher
-  m.push(...disc(0, 0, 8, 6.5, 6.8, RB, {}, 16));
+  // dark recessed barbette collar + launcher ring well, then the rotating launcher
+  m.push(...disc(0, 0, 9.6, 6.5, 7.0, ST_DK, {}, 18));
+  m.push(...disc(0, 0, 8.2, 7.0, 7.2, RB_DK, {}, 16));
   const L: Mesh = [];
   const r = Math.max(0, recoil);
   L.push(...prism([[-6.5, -6], [6.5, -6], [7.5, -1], [6, 5], [-6, 5], [-7.5, -1]], 6.8, 10.4, { ...ST_DK, topScale: [0.86, 0.8], sideMat: RB_LT }));

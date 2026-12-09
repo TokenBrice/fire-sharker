@@ -17,7 +17,7 @@ import { cleanOrphans } from './units/bossC3/lib.ts';
 import { seaImage } from './units/bossC8/sea.ts';
 import { WRECK_SPEC, finishWreck, paintDamage, wreckMesh } from './units/bossC8/damage.ts';
 import { HULL_SHADOW, WASH, fxFrames, washFrames } from './units/bossC8/fx.ts';
-import { HULL_SPEC, SOCKETS, hullDecals, hullMesh, type Variant } from './units/bossC8/hull.ts';
+import { HULL_SPEC, SOCKETS, finishCarrierDeck, hullDecals, hullMesh, type Variant } from './units/bossC8/hull.ts';
 import {
   CORE_SPEC, LIFT_SPEC, LIFT_WRECK_SPEC, PIT_DEPTHS, PIT_SPEC, RADAR_SPEC, SHUTTER_SPEC,
   coreDecals, coreMesh, liftDecals, liftMesh, liftPitMesh, liftRing, liftWreckMesh, radarMesh, shutterDecals, shutterMesh,
@@ -45,9 +45,11 @@ const L2 = 'L2_GroundUnits';
 const dirRot = (d: number) => -((d - 4) * Math.PI) / 8;
 
 export function renderHull(v: Variant = 'A'): Frame {
-  return render(hullMesh(v, { casters: true }), HULL_SPEC, hullDecals(v));
+  const f = render(hullMesh(v, { casters: true }), HULL_SPEC, hullDecals(v));
+  finishCarrierDeck(f, HULL_SPEC.ax, HULL_SPEC.ay, v);
+  return f;
 }
-const renderLift = (rot: number): Frame => render(liftMesh(rot), LIFT_SPEC, [liftRing(), ...liftDecals()]);
+const renderLift = (rot: number): Frame => render(liftMesh(rot), LIFT_SPEC, liftDecals());
 
 export function buildItems(): { items: BuildItem[]; dirSets: { base: string; count: 9; replaces: string }[] } {
   const items: BuildItem[] = [];

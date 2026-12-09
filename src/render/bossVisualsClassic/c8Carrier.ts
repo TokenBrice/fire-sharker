@@ -103,8 +103,8 @@ const V8_CORES: readonly BossCoreVisualSpec[] = [
     ...LEGACY_CORES[0]!,
     shutter: { leftSpriteId: 'boss_c8_shutter_left', rightSpriteId: 'boss_c8_shutter_right', pocketHalfWPx: 15, maxVisibleH2x: 56, retractFactor: 0.82 },
     coreLightRgb: [1.0, 0.6, 0.18],
-    coreLightRadius2x: 150,
-    coreLightIntensity: 0.6,
+    coreLightRadius2x: 116,
+    coreLightIntensity: 0.45,
   },
 ];
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [

@@ -158,7 +158,7 @@ export const V8_C5_DAMAGE_SPOTS: readonly (readonly [number, number, number, 1 |
 export const V8_C5_FANS: readonly (readonly [number, number])[] = [[-50, -38], [50, -38]];
 export const V8_C5_SECONDARIES: readonly (readonly [number, number, -1 | 1])[] = [[-50, 40, -1], [50, 40, 1]];
 export const V8_C5_NOZZLES: readonly (readonly [number, number])[] = [[-27, -66], [27, -66]];
-const MAST_LAMP = [0, -57] as const;
+const MAST_LAMP = [-12, -55] as const;
 const PODS = ['boss_c5_hover_tank_pod_l', 'boss_c5_hover_tank_pod_r'] as const;
 /** Defeat-sequence age at which the hulk replaces the hull (the cushion has died and the hull has dropped). */
 const HULK_AGE = 82;
@@ -173,8 +173,8 @@ const V8_CORES: readonly BossCoreVisualSpec[] = [
     shutter: { leftSpriteId: 'boss_c5_shutter_left', rightSpriteId: 'boss_c5_shutter_right', pocketHalfWPx: 10, maxVisibleH2x: 40, retractFactor: 0.9 },
     // reactor amber instead of the legacy cyan (cyan would sit inside the pilot's aqua shot colour)
     coreLightRgb: [1.0, 0.62, 0.18],
-    coreLightRadius2x: 120,
-    coreLightIntensity: 0.55,
+    coreLightRadius2x: 84,
+    coreLightIntensity: 0.38,
   },
 ];
 // The shield pods carry aimed 5-way fan launchers: with the art on they traverse toward the player through their

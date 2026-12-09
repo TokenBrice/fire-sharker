@@ -42,12 +42,13 @@ export function paintDamage(hull: Frame, tier: 1 | 2 | 3, ax: number, ay: number
         else if (tier >= 3 && hash(x, y, 9) < 0.34) setPx(work, x, y, 'core_amber', hash(x, y, 4) < 0.5 ? 2 : 3);
         else setPx(work, x, y, 'dark_metal', 0);
       } else if (d < r) {
-        // scorched: deck planking burnt dark brown, steel blackened
-        if (name === 'carrier_deck' || name === 'livery_ivory' || name === 'marking_yellow') setPx(work, x, y, 'carrier_deck', Math.max(0, Math.min(tone, 4) - 3));
+        // scorched: deck plating burnt dark, steel blackened
+        if (name === 'carrier_deck' || name === 'navy_grey' || name === 'livery_ivory' || name === 'marking_yellow') setPx(work, x, y, 'carrier_deck', Math.max(0, Math.min(tone, 4) - 3));
         else setPx(work, x, y, name, Math.max(0, tone - 2));
       } else if (d < R && hash(x, y, 7) < 0.5 && (x - cx) + (y - cy) > 0) {
         // soot streaks blown to the lower-right
         if (name === 'livery_ivory' || name === 'marking_yellow') setPx(work, x, y, 'carrier_deck', 2);
+        else if (name === 'navy_grey') setPx(work, x, y, 'carrier_deck', 1);
         else setPx(work, x, y, name, Math.max(0, tone - (name === 'carrier_deck' ? 2 : 1)));
       }
     }
@@ -64,7 +65,7 @@ export function paintDamage(hull: Frame, tier: 1 | 2 | 3, ax: number, ay: number
         if (!src) continue;
         const d = Math.hypot(x - cx, y - cy);
         if (src[0] === 'navy_hull' && d < 11) setPx(work, x, y, 'dark_metal', src[1] >= 3 ? 2 : src[1] >= 2 ? 1 : 0);
-        else if (src[0] === 'carrier_deck' && d < 9 + (x - cx + y - cy) * 0.3 && hash(x, y, 77) < 0.6) setPx(work, x, y, 'carrier_deck', Math.max(0, src[1] - 2));
+        else if ((src[0] === 'carrier_deck' || src[0] === 'navy_grey') && d < 9 + (x - cx + y - cy) * 0.3 && hash(x, y, 77) < 0.6) setPx(work, x, y, 'carrier_deck', Math.max(0, src[1] - 2));
       }
     }
   }
@@ -82,7 +83,7 @@ export function paintDamage(hull: Frame, tier: 1 | 2 | 3, ax: number, ay: number
         const x = edge - i;
         if (!alphaAt(hull, x, y)) continue;
         const src = rampAt(hull, x, y);
-        if (!src || (src[0] !== 'carrier_deck' && src[0] !== 'livery_ivory')) continue;
+        if (!src || (src[0] !== 'carrier_deck' && src[0] !== 'navy_grey' && src[0] !== 'livery_ivory')) continue;
         const foam = i === depth - 1 && hash(x, Math.floor(y / 3), 21) < 0.7;
         setPx(work, x, y, foam ? 'livery_ivory' : 'livery_teal', foam ? 4 : 1);
       }
@@ -196,6 +197,15 @@ export function finishWreck(f: Frame, ax: number, ay: number): void {
       // the drowned plating is one flat dark teal under the surface, broken only by sparse woven ripple dashes
       else setPx(f, x, y, 'livery_teal', ((Math.floor((x - Math.floor(y / 2)) / 6) * 7 + y) % 12 < 3 && hash(Math.floor(x / 6), Math.floor(y / 12), 33) < 0.5) ? 2 : 1);
       continue;
+    }
+  }
+  // subtle deck plate seams across the broken flight deck so the wreck matches the live plated carrier
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const c = rampAt({ ...f, rgba: src }, x, y);
+    if (!c || c[0] !== 'carrier_deck' || c[1] < 2) continue;
+    const sy = y - ay, sx = x - ax;
+    if (((sy + 144) % 24 + 24) % 24 === 0 || (((sx + 72 + ((Math.floor((sy + 144) / 24) & 1) * 14)) % 28 + 28) % 28 === 0 && c[1] >= 3)) {
+      setPx(f, x, y, 'carrier_deck', Math.max(1, c[1] - 1));
     }
   }
   // char on the flight deck: scorched blotches and blackened craters (bomb hits), soot blown to the lower-right
