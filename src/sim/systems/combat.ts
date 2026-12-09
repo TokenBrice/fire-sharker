@@ -100,7 +100,6 @@ import { pilotChillMaxTicks } from './movement';
 import { recordFormationKill } from './timeline';
 import { threatRankDef } from './threat';
 import {
-  SEEKER_BOSS_PART_DAMAGE_BPS,
   WEAPON_BEHAVIORS,
   applyOverhaulBossBudget,
   bossBudgetSubPerWindow,
@@ -1834,7 +1833,6 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         // Overhaul boss calibration: the volley realizes exactly T(mask) × the bare tier on this part (mask 0 = ×1).
         if (shot.upgradeMask !== 0) dmg = scaleBps(dmg, overhaulBossHitScaleBps(registry, handler, shooter, shot, e));
         dmg = applyBossBudget(world, registry, shooter, dmg);
-        if (shot.weaponId === 'wpn_seeker') dmg = scaleBps(dmg, SEEKER_BOSS_PART_DAMAGE_BPS);
         if (dmg <= 0) {
           // Rail exhausted: the impact lands as a 0-damage clink without consuming the target for later ticks.
           const clink = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
