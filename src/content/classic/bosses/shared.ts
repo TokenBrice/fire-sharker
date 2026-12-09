@@ -45,7 +45,7 @@ export type ClassicBossId =
 
 /**
  * Canonical 90 s Classic boss timeout. v0.9 b1: bosses whose `average` human-bot fights run long override it via
- * `ClassicBossOpts.timeoutTicks` (C3 8_100, C6–C9 6_000, C10 7_200) for >= 40% headroom over the slowest plane.
+ * `ClassicBossOpts.timeoutTicks` (v0.9 b1/c1: C3 8_100, C5–C9 6_000, C10 10_800) for >= 40% headroom over the slowest plane.
  */
 export const CLASSIC_BOSS_TIMEOUT_TICKS = 5_400;
 /** Classic boss HP pacing scale (80% of raw table so every boss clears briskly in 25–52 s with zero timeouts). */

@@ -815,8 +815,8 @@ export const CLASSIC_STAGE_6: SectorDef<'classic_s6'> = {
   bossTrackId: 'bgm_classic_s1',
   techTier: 2,
   bossId: 'boss_c6_super_bomber',
-  /** v0.9 b1 (was 11_400): effective Refit boss HP `18_003.2`, monotonic C2 → C9; sized so `average` human-bot Fire Shark fights land in 35–55 s. */
-  bossHpMultBps: 19_400,
+  /** v0.9 c1 (was 19_400): effective Refit boss HP `20_972.8`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~44 s. */
+  bossHpMultBps: 22_600,
   clearNoHitBonusScore: 10,
   clearXpReward: 220,
   displayName: 'DUNES & TRENCH MAZE',
@@ -833,8 +833,8 @@ export const CLASSIC_STAGE_7: SectorDef<'classic_s7'> = {
   bossTrackId: 'bgm_classic_s2',
   techTier: 2,
   bossId: 'boss_c7_bomber_trio',
-  /** v0.9 b1 (was 11_700): effective Refit boss HP `19_680`, monotonic C2 → C9; sized so `average` human-bot Fire Shark fights land in 35–55 s. */
-  bossHpMultBps: 20_500,
+  /** v0.9 c1 (was 20_500): effective Refit boss HP `21_120`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~40 s. */
+  bossHpMultBps: 22_000,
   clearNoHitBonusScore: 10,
   clearXpReward: 240,
   displayName: 'METROPOLIS & CANAL',
@@ -851,8 +851,8 @@ export const CLASSIC_STAGE_8: SectorDef<'classic_s8'> = {
   bossTrackId: 'bgm_classic_s3',
   techTier: 3,
   bossId: 'boss_c8_carrier',
-  /** v0.9 b1 (was 14_500): effective Refit boss HP `19_747.2`, monotonic C2 → C9; sized so `average` human-bot Fire Shark fights land in 35–55 s. */
-  bossHpMultBps: 24_200,
+  /** v0.9 c1 (was 24_200): effective Refit boss HP `21_216`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~46 s. */
+  bossHpMultBps: 26_000,
   clearNoHitBonusScore: 10,
   clearXpReward: 260,
   displayName: 'REEF ARMADA',
@@ -869,8 +869,8 @@ export const CLASSIC_STAGE_9: SectorDef<'classic_s9'> = {
   bossTrackId: 'bgm_classic_s4',
   techTier: 3,
   bossId: 'boss_c9_hovercraft_trio',
-  /** v0.9 b1 (was 7_500): effective Refit boss HP `20_633.6`, monotonic C2 → C9; sized so `average` human-bot Fire Shark fights land in 35–55 s. */
-  bossHpMultBps: 12_400,
+  /** v0.9 c1 (was 12_400): effective Refit boss HP `21_299.2`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~45 s. */
+  bossHpMultBps: 12_800,
   clearNoHitBonusScore: 10,
   clearXpReward: 280,
   displayName: 'GLACIER & PIPELINES',
@@ -887,8 +887,8 @@ export const CLASSIC_STAGE_10: SectorDef<'classic_s10'> = {
   bossTrackId: 'bgm_classic_s5',
   techTier: 3,
   bossId: 'boss_c10_mega_fortress',
-  /** v0.7 Phase 4B (post-rebuilt Classic bosses): effective Refit boss HP `13_096.8` (monotonic C2 → C10; 540-cell `(15, 70) s` envelope). */
-  bossHpMultBps: 10_700,
+  /** v0.9 c1 (was 10_700): effective Refit boss HP `27_295.2`, sized by fight length (owner call): `average` human-bot Fire Shark fights ~66 s (3-phase finale; exempt from the C2–C9 HP ladder and the 70 s analytic band). */
+  bossHpMultBps: 22_300,
   clearNoHitBonusScore: 10,
   clearXpReward: 320,
   displayName: 'CITADEL STRONGHOLD',

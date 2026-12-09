@@ -295,8 +295,8 @@ describe('W2-ClassicStages6to10 — locked 1:1 stage table', () => {
     expect(EXPECTED.map((e) => e.parWeaponLevel)).toEqual([6, 6, 6, 6, 6]);
   });
 
-  it('locks the v0.9 b1 bossHpMultBps per stage (C6–C10 19_400 / 20_500 / 24_200 / 12_400 / 10_700 in [10_700, 24_200]) that the live boss spawn applies to every phase-0 part', () => {
-    const expectedMult = [19_400, 20_500, 24_200, 12_400, 10_700];
+  it('locks the v0.9 c1 bossHpMultBps per stage (C6–C10 22_600 / 22_000 / 26_000 / 12_800 / 22_300 in [12_800, 26_000]) that the live boss spawn applies to every phase-0 part', () => {
+    const expectedMult = [22_600, 22_000, 26_000, 12_800, 22_300];
     let previousEffectiveHp = 0;
     for (const [i, exp] of EXPECTED.entries()) {
       const sector = CLASSIC_STAGES_6_TO_10[exp.id];
@@ -305,11 +305,11 @@ describe('W2-ClassicStages6to10 — locked 1:1 stage table', () => {
       expect(Number.isInteger(mult), `${exp.id} integer multiplier`).toBe(true);
       expect(mult, `${exp.id} meaningful multiplier`).toBeGreaterThan(0);
       expect(mult % 100, `${exp.id} multiple of 100 bps`).toBe(0);
-      expect(mult, `${exp.id} v0.7 Classic band floor`).toBeGreaterThanOrEqual(10_700);
-      expect(mult, `${exp.id} v0.9 Classic band ceiling`).toBeLessThanOrEqual(24_200);
+      expect(mult, `${exp.id} v0.9 Classic band floor`).toBeGreaterThanOrEqual(12_800);
+      expect(mult, `${exp.id} v0.9 Classic band ceiling`).toBeLessThanOrEqual(26_000);
       expect(mult, `${exp.id} locked multiplier`).toBe(expectedMult[i]);
-      // Effective Refit HP (Σ parts × stage multiplier) climbs strictly C6 → C9 (18_003.2 → 20_633.6 HP); v0.9 b1 leaves
-      // the 3-phase C10 finale at 13_096.8 HP (already the longest live Classic fight), so it is exempt from the ladder.
+      // Effective Refit HP (Σ parts × stage multiplier) climbs strictly C6 → C9 (20_972.8 → 21_299.2 HP); the 3-phase C10
+      // finale (27_295.2 HP in v0.9 c1) is sized by fight length (owner call), so it stays exempt from the ladder as in b1.
       let totalSub = 0;
       for (const part of BOSSES[exp.bossId].parts) totalSub += part.maxHpSub;
       const effectiveHp = (totalSub * mult) / 10_000 / 100;

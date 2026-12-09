@@ -37,6 +37,8 @@ const C5_POD_FAN = atk('aimed', {
 
 export const BOSS_C5_HOVER_TANK: BossDef = classicBoss({
   id: 'boss_c5_hover_tank',
+  /** v0.9 c1: 6_000 t timeout (>= 40% headroom over the slowest `average` human-bot plane). */
+  timeoutTicks: 6_000,
   layer: 'ground',
   maxHpSub: 640_000,
   extendOnDefeat: false,

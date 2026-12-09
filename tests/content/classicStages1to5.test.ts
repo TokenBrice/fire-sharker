@@ -257,8 +257,8 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
     }
   });
 
-  it('locks the v0.9 b1 bossHpMultBps per boss stage (C2–C5 7_840 / 14_500 / 8_000 / 15_500 in [7_840, 15_500]) that the live boss spawn applies to every phase-0 part', () => {
-    const expectedMult: Readonly<Record<string, number>> = { classic_s2: 7_840, classic_s3: 14_500, classic_s4: 8_000, classic_s5: 15_500 };
+  it('locks the v0.9 c1 bossHpMultBps per boss stage (C2–C5 7_840 / 15_700 / 10_300 / 20_000 in [7_840, 20_000]) that the live boss spawn applies to every phase-0 part', () => {
+    const expectedMult: Readonly<Record<string, number>> = { classic_s2: 7_840, classic_s3: 15_700, classic_s4: 10_300, classic_s5: 20_000 };
     for (const row of STAGE_TABLE) {
       const sector = CLASSIC_STAGES_1_TO_5[row.id];
       if (row.bossId === null) {
@@ -272,7 +272,7 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
       expect(mult, `${row.id} meaningful multiplier`).toBeGreaterThan(0);
       expect(mult % 20, `${row.id} multiple of 20 bps (exact Threat × stage composition)`).toBe(0);
       expect(mult, `${row.id} v0.7 Classic band floor`).toBeGreaterThanOrEqual(7_840);
-      expect(mult, `${row.id} v0.9 Classic band ceiling`).toBeLessThanOrEqual(15_500);
+      expect(mult, `${row.id} v0.9 Classic band ceiling`).toBeLessThanOrEqual(20_000);
       expect(mult, `${row.id} locked multiplier`).toBe(expectedMult[row.id]);
       const world = launchClassicRun(CLASSIC_REGISTRY, 'wpn_spread', row.index, 1);
       spawnBoss(world, row.bossId, CLASSIC_REGISTRY);
@@ -289,9 +289,9 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
     }
   });
 
-  // v0.9 b1: the strict ladder now spans the 2-phase bosses C2–C9 (was C2–C10). The 3-phase C10 finale keeps 13_096.8 HP:
-  // its time-gated phases already make it the longest Classic fight (`average` Fire Shark ~81 s), gated live in humanBalance.
-  it('effective Refit boss HP (Σ parts × bossHpMultBps) climbs strictly monotonically across Classic C2–C9 (7_902.72 → 20_633.6 HP)', () => {
+  // v0.9 b1/c1: the strict ladder spans the 2-phase bosses C2–C9. The 3-phase C10 finale is sized by fight length instead
+  // (owner call, c1: `average` Fire Shark ~66 s at 27_295.2 HP, gated live in humanBalance), so it is exempt from the ladder.
+  it('effective Refit boss HP (Σ parts × bossHpMultBps) climbs strictly monotonically across Classic C2–C9 (7_902.72 → 21_299.2 HP)', () => {
     const effectiveHp = (id: (typeof CLASSIC_SECTOR_ORDER)[number]): number => {
       const sector = CLASSIC_SECTORS[id];
       const def = BOSSES[sector.bossId!];
@@ -303,8 +303,8 @@ describe('Classic Stages 1–5 — exact 1:1 stage table', () => {
     expect(bossStages).toHaveLength(9);
     const ladder = bossStages.map(effectiveHp);
     expect(ladder[0]).toBeCloseTo(7_902.72, 6);
-    expect(ladder[ladder.length - 2]).toBeCloseTo(20_633.6, 6);
-    expect(ladder[ladder.length - 1]).toBeCloseTo(13_096.8, 6);
+    expect(ladder[ladder.length - 2]).toBeCloseTo(21_299.2, 6);
+    expect(ladder[ladder.length - 1]).toBeCloseTo(27_295.2, 6);
     for (let i = 1; i < ladder.length - 1; i++) expect(ladder[i]!, `${bossStages[i]} > ${bossStages[i - 1]}`).toBeGreaterThan(ladder[i - 1]!);
   });
 

@@ -4,7 +4,8 @@
  * Upgrades the Phase 0A characterization into the locked balance gate on `v07/p4-balance`:
  *   - 240 Core Refit cells (S1–S6 × 5 weapons × solo/2P × T0/T5 × min/peak) + 60 Core Arcade Pure T5 cells,
  *   - 360 Classic Refit cells (C2–C10 × 5 weapons × solo/2P × T0/T5 × min/peak) + 180 Classic Arcade Pure T5 cells,
- *   every one strictly inside `(15, 70) s` with the frozen §2.4 formula, the authored `bossHpMultBps`, the
+ *   every one strictly inside `(15, 70) s` (v0.9 c1: the 60 Classic C10 finale cells inside `(15, 90) s`, owner call)
+ *   with the frozen §2.4 formula, the authored `bossHpMultBps`, the
  *   recast Threat Ranks, and stage-exact `K_min` / `K_peak` from the real 45-card `bossDpsDeltaBps` sums.
  *
  * Cell definitions (Phase 4A / 4B balance contract):
@@ -329,6 +330,15 @@ function gateCells(): GateCell[] {
 
 const GATE: readonly GateCell[] = gateCells();
 const strictlyInBand = (ttkSec: number): boolean => ttkSec > V07_TTK_BAND_SEC.min && ttkSec < V07_TTK_BAND_SEC.max;
+/**
+ * v0.9 c1 (owner call): the 3-phase Classic C10 Mega Fortress finale is sized by live fight length (`average` human-bot
+ * Fire Shark ~66 s at `bossHpMultBps` 22_300), not by the analytic band, so its 60 cells get their own ceiling: strictly
+ * inside (15, 90) s (measured max 88.27 s, classic_s10 Wasp solo T5 Arcade Pure). Every other cell keeps the (15, 70) s band.
+ */
+const C10_FINALE_ANALYTIC_MAX_SEC = 90;
+const isC10Finale = (cell: GateCell): boolean => cell.label.startsWith('classic_s10 ');
+const cellInBand = (cell: GateCell): boolean =>
+  isC10Finale(cell) ? cell.ttkSec > V07_TTK_BAND_SEC.min && cell.ttkSec < C10_FINALE_ANALYTIC_MAX_SEC : strictlyInBand(cell.ttkSec);
 const select = (campaign: Campaign, kinds: readonly GateKind[]): readonly GateCell[] => GATE.filter((c) => c.campaign === campaign && kinds.includes(c.kind));
 const effectiveRefitHp = (stage: SectorBossCell): number => (bossSoloEffectiveHp(stage.bossId) * stage.bossHpMultBps) / BPS_ONE;
 
@@ -364,21 +374,21 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
     for (let i = 1; i < ladder.length; i++) expect(ladder[i]!).toBeGreaterThan(ladder[i - 1]!);
   });
 
-  it('Classic C2–C9 effective Refit boss HP climbs strictly 7_902.72 → 20_633.6; C10 finale stays 13_096.8 (v0.9 b1; classic_s1 has no end boss)', () => {
+  it('Classic C2–C9 effective Refit boss HP climbs strictly 7_902.72 → 21_299.2; C10 finale sized by fight length at 27_295.2 (v0.9 c1; classic_s1 has no end boss)', () => {
     expect(CLASSIC_SECTORS.classic_s1.bossId).toBeNull();
     expect(CLASSIC_SECTORS.classic_s1.bossHpMultBps).toBeUndefined();
     const classic = ALL_V07_SECTOR_BOSS_CELLS.slice(6);
     expect(classic.map((s) => s.sectorId)).toEqual(CLASSIC_BOSS_SECTOR_IDS);
-    expect(classic.map((s) => s.bossHpMultBps)).toEqual([7_840, 14_500, 8_000, 15_500, 19_400, 20_500, 24_200, 12_400, 10_700]);
+    expect(classic.map((s) => s.bossHpMultBps)).toEqual([7_840, 15_700, 10_300, 20_000, 22_600, 22_000, 26_000, 12_800, 22_300]);
     const ladder = classic.map(effectiveRefitHp);
-    const expected = [7_902.72, 8_212.8, 10_752, 10_912, 18_003.2, 19_680, 19_747.2, 20_633.6, 13_096.8];
+    const expected = [7_902.72, 8_892.48, 13_843.2, 14_080, 20_972.8, 21_120, 21_216, 21_299.2, 27_295.2];
     ladder.forEach((hp, i) => expect(hp, classic[i]!.sectorId).toBeCloseTo(expected[i]!, 6));
-    // Strict ladder over the 2-phase bosses C2–C9; the 3-phase C10 finale is gated by live fight length instead.
+    // Strict ladder over the 2-phase bosses C2–C9; the 3-phase C10 finale is sized by live fight length instead (owner call).
     for (let i = 1; i < ladder.length - 1; i++) expect(ladder[i]!).toBeGreaterThan(ladder[i - 1]!);
   });
 });
 
-describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside (15, 70) s', () => {
+describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside (15, 70) s (Classic C10 finale: (15, 90) s, v0.9 c1)', () => {
   it('covers 240 Core Refit + 60 Core Arcade Pure T5 + 360 Classic Refit + 180 Classic Arcade Pure T5 = 840 cells', () => {
     expect(select('core', ['refit_min', 'refit_peak'])).toHaveLength(240);
     expect(select('core', ['pure_par', 'pure_lv6'])).toHaveLength(60);
@@ -394,18 +404,18 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     ['Core Arcade Pure T5 (60)', 'core', ['pure_par']],
     ['Classic Refit (360)', 'classic', ['refit_min', 'refit_peak']],
     ['Classic Arcade Pure T5 (180)', 'classic', ['pure_par', 'pure_lv6']],
-  ] as const)('%s: every cell strictly inside (15, 70) s', (_label, campaign, kinds) => {
+  ] as const)('%s: every cell strictly inside (15, 70) s (C10 finale (15, 90) s)', (_label, campaign, kinds) => {
     const cells = select(campaign, kinds);
     expect(cells.length).toBeGreaterThan(0);
     for (const cell of cells) {
       expect(Number.isFinite(cell.ttkSec), cell.label).toBe(true);
-      expect(strictlyInBand(cell.ttkSec), `${cell.label} = ${cell.ttkSec.toFixed(2)} s`).toBe(true);
+      expect(cellInBand(cell), `${cell.label} = ${cell.ttkSec.toFixed(2)} s`).toBe(true);
     }
   });
 
-  it('pins the locked envelope extremes (Core 33.18–68.17 s, Classic 15.05–69.80 s)', () => {
-    const extremes = (campaign: Campaign): readonly [GateCell, GateCell] => {
-      const sorted = [...GATE.filter((c) => c.campaign === campaign)].sort((a, b) => a.ttkSec - b.ttkSec);
+  it('pins the locked envelope extremes (Core 33.18–68.17 s, Classic C2–C9 15.05–69.87 s, C10 finale max 88.27 s)', () => {
+    const extremes = (campaign: Campaign, cells: readonly GateCell[] = GATE.filter((c) => !isC10Finale(c))): readonly [GateCell, GateCell] => {
+      const sorted = [...cells.filter((c) => c.campaign === campaign)].sort((a, b) => a.ttkSec - b.ttkSec);
       return [sorted[0]!, sorted[sorted.length - 1]!];
     };
     const [coreMin, coreMax] = extremes('core');
@@ -413,7 +423,11 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.17, 2);
     const [classicMin, classicMax] = extremes('classic');
     expect(classicMin.ttkSec, classicMin.label).toBeCloseTo(15.05, 2);
-    expect(classicMax.ttkSec, classicMax.label).toBeCloseTo(69.8, 2);
+    expect(classicMax.ttkSec, classicMax.label).toBeCloseTo(69.87, 2);
+    const finale = GATE.filter(isC10Finale);
+    expect(finale).toHaveLength(60);
+    const [, finaleMax] = extremes('classic', finale);
+    expect(finaleMax.ttkSec, finaleMax.label).toBeCloseTo(88.27, 2);
   });
 
   it('band ordering: K_peak never slower than K_min, 2P never slower than solo, T5 never faster than T0', () => {

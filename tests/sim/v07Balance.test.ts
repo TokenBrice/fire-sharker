@@ -66,6 +66,16 @@ const KIT_BY_WEAPON: Readonly<Record<WeaponId, DoctrineKitId>> = {
 const LIVE_BOSS_MIN_TICKS = 900;
 const LIVE_BOSS_MAX_TICKS = 4_200;
 const LIVE_BOSS_WALL_MAX_TICKS = 4_320;
+/**
+ * v0.9 c1: the 3-phase C10 Mega Fortress finale is sized by fight length (owner call: effective HP 27_295.2, `average`
+ * human-bot Fire Shark ~66 s). The point-blank par bot needs up to 5_056 t there (Torch; Lancer 5_053 t, and the cell is
+ * chaotic in boss HP: 5_675 t for Lancer at a lower 17_600 bps probe), so C10 gets its own `6_600 t` (110 s) live ceiling
+ * (wall `6_720 t`), inside its 10_800 t timeout; every other cell keeps the v0.7 `[900, 4_200] t`.
+ */
+const C10_FINALE_LIVE_MAX_TICKS = 6_600;
+const C10_FINALE_WALL_MAX_TICKS = 6_720;
+const liveMaxFor = (sectorId: CampaignSectorId): number => (sectorId === 'classic_s10' ? C10_FINALE_LIVE_MAX_TICKS : LIVE_BOSS_MAX_TICKS);
+const wallMaxFor = (sectorId: CampaignSectorId): number => (sectorId === 'classic_s10' ? C10_FINALE_WALL_MAX_TICKS : LIVE_BOSS_WALL_MAX_TICKS);
 const LIVE_SEED = 0x4d_2026;
 /** `BOSS_ENTRY_TICKS` (120) + `SECTOR_CLEAR_GRACE_TICKS` (180) − 1: encounter telemetry minus the engaged fight. */
 const ENCOUNTER_OVERHEAD_TICKS = 299;
@@ -184,7 +194,7 @@ describe('v0.7 Phase 4D — 75-cell Live Solo T0 Bot Gate (5 planes × Core S1�
     ['Classic', CLASSIC_BOSS_STAGES],
   ] as const) {
     for (const sectorId of stages) {
-      it(`${campaign} ${sectorId}: all 5 planes clear the boss at par in [${LIVE_BOSS_MIN_TICKS}, ${LIVE_BOSS_MAX_TICKS}] t with 0 timeouts`, { timeout: 120_000 }, () => {
+      it(`${campaign} ${sectorId}: all 5 planes clear the boss at par in [${LIVE_BOSS_MIN_TICKS}, ${liveMaxFor(sectorId)}] t with 0 timeouts`, { timeout: 120_000 }, () => {
         for (const weaponId of ALL_5_PLANES) {
           const cell = runLiveBossCell(sectorId, weaponId);
           liveSummary.push(cell);
@@ -194,8 +204,8 @@ describe('v0.7 Phase 4D — 75-cell Live Solo T0 Bot Gate (5 planes × Core S1�
           expect(cell.defeated, `${label} defeated`).toBe(true);
           expect(cell.phase, label).toBe('Victory');
           expect(liveTicks, `${label} live encounter`).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
-          expect(liveTicks, `${label} live encounter`).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
-          expect(cell.bossTicks, `${label} wall-clock cap`).toBeLessThanOrEqual(LIVE_BOSS_WALL_MAX_TICKS);
+          expect(liveTicks, `${label} live encounter`).toBeLessThanOrEqual(liveMaxFor(sectorId));
+          expect(cell.bossTicks, `${label} wall-clock cap`).toBeLessThanOrEqual(wallMaxFor(sectorId));
           expect(cell.fightTicks, `${label} engaged fight`).toBeGreaterThan(0);
           // v0.8 D6: the boss-death freeze (8 t) always lands inside the window; part breaks / bombs add more.
           expect(cell.hitStopTicks, `${label} boss-death hit-stop`).toBeGreaterThanOrEqual(BOSS_DEATH_HITSTOP_TICKS);
@@ -205,13 +215,17 @@ describe('v0.7 Phase 4D — 75-cell Live Solo T0 Bot Gate (5 planes × Core S1�
     }
   }
 
-  it('aggregates exactly 75 live cells: 0 timeouts, every live boss fight inside [900, 4_200] t (wall <= 4_320 t)', () => {
+  it('aggregates exactly 75 live cells: 0 timeouts, every live boss fight inside [900, 4_200] t (wall <= 4_320 t; C10 finale <= 6_600 t)', () => {
     expect(liveSummary).toHaveLength(75);
     expect(liveSummary.filter((c) => c.timedOut)).toHaveLength(0);
     const liveTicks = liveSummary.map((c) => c.bossTicks - c.hitStopTicks);
     expect(Math.min(...liveTicks)).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
-    expect(Math.max(...liveTicks)).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
-    expect(Math.max(...liveSummary.map((c) => c.bossTicks))).toBeLessThanOrEqual(LIVE_BOSS_WALL_MAX_TICKS);
+    const nonFinale = liveSummary.filter((c) => c.sectorId !== 'classic_s10');
+    expect(nonFinale).toHaveLength(70);
+    expect(Math.max(...nonFinale.map((c) => c.bossTicks - c.hitStopTicks))).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
+    expect(Math.max(...nonFinale.map((c) => c.bossTicks))).toBeLessThanOrEqual(LIVE_BOSS_WALL_MAX_TICKS);
+    expect(Math.max(...liveTicks)).toBeLessThanOrEqual(C10_FINALE_LIVE_MAX_TICKS);
+    expect(Math.max(...liveSummary.map((c) => c.bossTicks))).toBeLessThanOrEqual(C10_FINALE_WALL_MAX_TICKS);
   });
 });
 
