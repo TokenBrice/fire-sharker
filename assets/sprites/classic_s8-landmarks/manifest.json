@@ -1,0 +1,168 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/stages/classic_s8_landmarks.mjs (coded exact-geometry + basalt stacks) a2@1",
+ "image": "landmarks.png",
+ "note": "Decorative Classic Stage 8 (Reef Armada) sea set-pieces, top-left anchored, hard cast shadow baked (#0b0d1a, alpha 150) toward the lower-right; sea pieces carry a baked foam ring. Map anchors v8_landmark_<type> resolve to v8p_lm_s8_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_s8_sea_fort",
+   "x": 2,
+   "y": 2,
+   "w": 63,
+   "h": 51,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s8",
+    "sea_fort"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s8_landmarks.mjs",
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_s8_oil_platform",
+   "x": 67,
+   "y": 2,
+   "w": 59,
+   "h": 66,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s8",
+    "oil_platform"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s8_landmarks.mjs",
+   "colors": 15
+  },
+  {
+   "id": "v8p_lm_s8_lighthouse_stack",
+   "x": 128,
+   "y": 2,
+   "w": 49,
+   "h": 61,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s8",
+    "lighthouse_stack"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s8_landmarks.mjs",
+   "colors": 15
+  },
+  {
+   "id": "v8p_lm_s8_sea_stacks",
+   "x": 179,
+   "y": 2,
+   "w": 52,
+   "h": 56,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s8",
+    "sea_stacks"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s8_landmarks.mjs",
+   "colors": 7
+  },
+  {
+   "id": "v8p_lm_s8_shipwreck",
+   "x": 2,
+   "y": 70,
+   "w": 46,
+   "h": 41,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s8",
+    "shipwreck"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s8_landmarks.mjs",
+   "colors": 13
+  },
+  {
+   "id": "v8p_lm_s8_buoy_cluster",
+   "x": 50,
+   "y": 70,
+   "w": 38,
+   "h": 35,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s8",
+    "buoy_cluster"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s8_landmarks.mjs",
+   "colors": 12
+  },
+  {
+   "id": "v8p_lm_s8_beacon_tower",
+   "x": 90,
+   "y": 70,
+   "w": 43,
+   "h": 49,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s8",
+    "beacon_tower"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s8_landmarks.mjs",
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_s8_caisson_wreck",
+   "x": 135,
+   "y": 70,
+   "w": 48,
+   "h": 35,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s8",
+    "caisson_wreck"
+   ],
+   "rawSource": "coded:tools/artgen/stages/classic_s8_landmarks.mjs",
+   "colors": 11
+  }
+ ]
+}

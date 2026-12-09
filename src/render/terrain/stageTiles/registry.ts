@@ -188,6 +188,21 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     },
     options: { glints: false, animateSea: false },
   },
+  // a2 (append): Classic Stage 8 (Reef Armada): midnight-cobalt weave + turquoise coral shallows + sea-fort gun platforms
+  {
+    sectorId: 'classic_s8',
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/classic_s8/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/classic_s8.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_s8_',
+      imageUrl: new URL('../../../../assets/sprites/classic_s8-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/classic_s8-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 44, glintChance: 34 },
+  },
+  // end a2
 ];
 
 /** A registered kit with its options resolved. */

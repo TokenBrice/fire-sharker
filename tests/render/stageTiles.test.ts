@@ -122,6 +122,24 @@ const STAGES: readonly StageExpect[] = [
     landmarks: { min: 10, max: 16, types: 6 },
     blitRow2x: 2400, // a gorge, rock outcrops and a bunker pad on snow
   },
+  // a2 (append): Classic Stage 8 (Reef Armada): midnight-cobalt weave, turquoise coral reefs, coded sea-fort gun platforms
+  {
+    sectorId: 'classic_s8',
+    palette: 'assets/palettes/classic_s8.json',
+    subPalettes: ['sea', 'ground'],
+    landmarkPack: 'assets/sprites/classic_s8-landmarks',
+    hashes: [
+      'd56d35b783550bde2ed1e1a65c00dcbd71146078be5780efaabf42768b56cfe6',
+      'b97de06a8879a7498a370e66f0cb057927c146545386dcdba9e500fe2c53d1eb',
+      '78e918dbd8baa727142025d9e67547b71de2f9c78d645cdab3443665dadaa42d',
+      'c730a35e7c4ec2e9d220026b2c5dc4e21d5d6d8390baad36bd22971c9f9b48ea',
+      '97cfcaa2efdc2e7a99f3172862eb41191565c9681520579f009191d0faf8063d',
+    ],
+    landmarks: { min: 10, max: 14, types: 6 },
+    blitRow2x: 4920, // crosses the mid-sea gun platforms, reef drop-off, coral heads and basalt sea-rocks
+    seaLandmarks: ['sea_fort', 'oil_platform', 'lighthouse_stack', 'sea_stacks', 'shipwreck', 'buoy_cluster', 'beacon_tower', 'caisson_wreck'],
+  },
+  // end a2
 ];
 
 const ROOT = new URL('../../', import.meta.url);
