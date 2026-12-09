@@ -16,7 +16,6 @@ import { encodePng, readPng, writePng } from '../../gfx/png.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PAL = JSON.parse(readFileSync(join(ROOT, 'assets/palettes/classic_s6.json'), 'utf8'));
 const [D0, D1, D2, D3, D4, D5, D6] = PAL.sand;
-void D0;
 export const WIND = (() => { const l = Math.hypot(1, 0.7); return [1 / l, 0.7 / l]; })();
 const BASE_ANG = Math.atan2(WIND[1], WIND[0]);
 
@@ -122,11 +121,11 @@ function rasterDune(size, classify, seed, angDeg = 0) {
       const q = vOf[p] + 1.2 * Math.sin(uOf[p] / 6 + seed * 1.9);
       const streak = hash(Math.floor(uOf[p] / 4), Math.floor(q), seed + 19);
       let c = null;
-      // soft lee shading: only steep central crest cores get a 1 px D1 shadow crease; mostly D2 -> D3 -> broken feather
-      if (d < 1.35 && s > 0.62) c = D1;
-      else if (d < 3.6 && frac < 0.52 && s > 0.25) c = D2;
-      else if (frac < 0.72) c = d < 2.2 && s > 0.4 ? D2 : D3;
-      else if (frac < 0.9 && streak < (1 - frac) * 3.0) c = D3; // feathered lee toe dissolves into base sand
+      // p2: deeper sculpted leeward slip-face shadow (D0 deep core under steep crest -> D1 -> D2 -> feathered D3 toe)
+      if (d < 2.2 && s > 0.50) c = D0;
+      else if (d < 5.0 && frac < 0.52 && s > 0.24) c = D1;
+      else if (frac < 0.74) c = d < 3.4 && s > 0.35 ? D1 : D2;
+      else if (frac < 0.92 && streak < (1 - frac) * 3.4) c = D3; // feathered lee toe dissolves into base sand
       if (c) put(img, x, y, c);
     }
   }
@@ -194,16 +193,16 @@ function ridge(length, seed, { angDeg = 0, bow = 0.06, litW = 22, slipW = 8, wav
 }
 
 export function buildDunesV2() {
-  // Varied sizes (68-136 px), morphologies (swells + sinuous ridges), and wind-sector angles (-14..+13 deg)
+  // Varied sizes (72-136 px), morphologies (swells + sinuous ridges), bolder deep slip faces (10-14 px), wind -14..+13 deg
   const specs = [
-    ['barchan_s', () => swell(72, 11, { angDeg: -12, bow: 0.11, asym: 0.25, litW: 19, slipW: 8, wave: 3 })],
-    ['barchan_m', () => swell(92, 12, { angDeg: 8, bow: 0.09, asym: -0.22, litW: 23, slipW: 9, wave: 4 })],
-    ['barchan_l', () => swell(114, 13, { angDeg: -6, bow: 0.10, asym: 0.18, litW: 26, slipW: 10, wave: 5 })],
-    ['barchan_xl', () => swell(132, 14, { angDeg: 11, bow: 0.07, asym: -0.15, litW: 28, slipW: 11, wave: 6 })],
-    ['ridge_l', () => ridge(136, 15, { angDeg: -14, bow: 0.04, litW: 24, slipW: 9, wave: 6 })],
-    ['ridge_m', () => ridge(110, 16, { angDeg: 13, bow: 0.06, litW: 21, slipW: 8, wave: 5 })],
-    ['ridge_s', () => ridge(84, 17, { angDeg: -8, bow: 0.08, litW: 18, slipW: 7, wave: 3.5 })],
-    ['ridge_flat', () => ridge(128, 18, { angDeg: 4, bow: 0.02, litW: 22, slipW: 8, wave: 7 })],
+    ['barchan_s', () => swell(74, 11, { angDeg: -12, bow: 0.11, asym: 0.25, litW: 20, slipW: 11, wave: 3 })],
+    ['barchan_m', () => swell(94, 12, { angDeg: 8, bow: 0.09, asym: -0.22, litW: 24, slipW: 12, wave: 4 })],
+    ['barchan_l', () => swell(116, 13, { angDeg: -6, bow: 0.10, asym: 0.18, litW: 27, slipW: 14, wave: 5 })],
+    ['barchan_xl', () => swell(134, 14, { angDeg: 11, bow: 0.07, asym: -0.15, litW: 29, slipW: 15, wave: 6 })],
+    ['ridge_l', () => ridge(136, 15, { angDeg: -14, bow: 0.04, litW: 25, slipW: 12, wave: 6 })],
+    ['ridge_m', () => ridge(112, 16, { angDeg: 13, bow: 0.06, litW: 22, slipW: 11, wave: 5 })],
+    ['ridge_s', () => ridge(86, 17, { angDeg: -8, bow: 0.08, litW: 19, slipW: 10, wave: 3.5 })],
+    ['ridge_flat', () => ridge(128, 18, { angDeg: 4, bow: 0.02, litW: 23, slipW: 11, wave: 7 })],
   ];
   return specs.map(([id, f]) => ({ id: `dune_${id}`, img: f() }));
 }

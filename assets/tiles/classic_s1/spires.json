@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "stage": "classic_s1",
+  "generator": "tools/artgen/stages/classic_s1_p2_kit.mjs@1",
+  "palette": "assets/palettes/classic_s1.json",
+  "image": "spires.png",
+  "pixelScale": 1,
+  "stamps": [
+    {
+      "id": "spire_basalt_peak",
+      "kind": "spire",
+      "x": 2,
+      "y": 2,
+      "w": 43,
+      "h": 47
+    },
+    {
+      "id": "spire_mesa_butte",
+      "kind": "spire",
+      "x": 47,
+      "y": 2,
+      "w": 47,
+      "h": 46
+    },
+    {
+      "id": "spire_stepped_crag",
+      "kind": "spire",
+      "x": 96,
+      "y": 2,
+      "w": 48,
+      "h": 47
+    },
+    {
+      "id": "spire_twin_monolith",
+      "kind": "spire",
+      "x": 146,
+      "y": 2,
+      "w": 47,
+      "h": 50
+    },
+    {
+      "id": "spire_boulder_cairn",
+      "kind": "spire",
+      "x": 195,
+      "y": 2,
+      "w": 45,
+      "h": 45
+    }
+  ]
+}

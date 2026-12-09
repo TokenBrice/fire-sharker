@@ -16,63 +16,63 @@
    "kind": "barchan",
    "x": 2,
    "y": 2,
-   "w": 41,
-   "h": 66
+   "w": 45,
+   "h": 68
   },
   {
    "id": "dune_barchan_m",
    "kind": "barchan",
-   "x": 45,
+   "x": 49,
    "y": 2,
-   "w": 67,
-   "h": 75
+   "w": 72,
+   "h": 78
   },
   {
    "id": "dune_barchan_l",
    "kind": "barchan",
-   "x": 114,
+   "x": 123,
    "y": 2,
-   "w": 60,
-   "h": 105
+   "w": 63,
+   "h": 107
   },
   {
    "id": "dune_barchan_xl",
    "kind": "barchan",
    "x": 2,
-   "y": 109,
-   "w": 99,
-   "h": 102
+   "y": 111,
+   "w": 101,
+   "h": 106
   },
   {
    "id": "dune_ridge_l",
    "kind": "ridge",
-   "x": 103,
-   "y": 109,
-   "w": 60,
+   "x": 105,
+   "y": 111,
+   "w": 61,
    "h": 124
   },
   {
    "id": "dune_ridge_m",
    "kind": "ridge",
-   "x": 165,
-   "y": 109,
-   "w": 89,
-   "h": 72
+   "x": 2,
+   "y": 237,
+   "w": 91,
+   "h": 73
   },
   {
    "id": "dune_ridge_s",
    "kind": "ridge",
-   "x": 2,
-   "y": 235,
-   "w": 53,
-   "h": 74
+   "x": 95,
+   "y": 237,
+   "w": 54,
+   "h": 75
   },
   {
    "id": "dune_ridge_flat",
    "kind": "ridge",
-   "x": 57,
-   "y": 235,
-   "w": 78,
+   "x": 151,
+   "y": 237,
+   "w": 79,
    "h": 105
   }
  ]

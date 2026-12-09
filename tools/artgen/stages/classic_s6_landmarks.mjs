@@ -197,7 +197,13 @@ function crop(img, x0, y0, w, h) {
   return o;
 }
 
-const S6_RETONE = { '#e4bc76': PAL.sand[5], '#f0d18e': PAL.sand[6], '#fae6b2': PAL.sand[7], '#d8c6a0': PAL.sand[10], '#ebdfbf': PAL.sand[11] };
+const S6_RETONE = {
+  '#6e3f26': PAL.sand[0], '#8c5232': PAL.sand[1], '#b67b48': PAL.sand[2], '#c99459': PAL.sand[3],
+  '#d8a866': PAL.sand[4], '#dbb26c': PAL.sand[5], '#e4bc76': PAL.sand[5], '#f0d18e': PAL.sand[6], '#fae6b2': PAL.sand[7],
+  '#9e8466': PAL.sand[8], '#c2aa86': PAL.sand[9], '#d2be9a': PAL.sand[10], '#d8c6a0': PAL.sand[10], '#d9cbb0': PAL.sand[11], '#ebdfbf': PAL.sand[11],
+  '#3d2b25': PAL.ground[0], '#5d4334': PAL.ground[1], '#82634a': PAL.ground[2], '#a6825c': PAL.ground[3],
+  '#5a3822': PAL.ground[4], '#7b5233': PAL.ground[5], '#9b6c42': PAL.ground[6], '#b98b57': PAL.ground[7],
+};
 function remapImg(img) {
   const out = { width: img.width, height: img.height, data: img.data.slice() };
   for (let p = 0; p < out.width * out.height; p++) {

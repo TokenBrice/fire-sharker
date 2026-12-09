@@ -1,11 +1,11 @@
-// Classic Stage 6 (DUNES & TRENCH MAZE, v0.8 wave 3 task w6). The semantic grid has two land kinds only: desert
+// Classic Stage 6 (DUNES & TRENCH MAZE, wave 7 p2 polish). The semantic grid has two land kinds only: desert
 // ('m', kind 12) and fortress wall ('q', kind 16), and no water. Everything else is derived here:
-// - desert: kit sand bases with hard-pan flats, rocky reg shelves, two dry wadi channels and two rare oases (grass
-//   ring + pool) from the k6 PixelLab Wang sets; big crescent dune stamps (assets/tiles/classic_s6/dunes.*, wind from
-//   the north-west) placed by the stamp layer (../stamps.mjs) on open sand;
+// - desert: calm warm sand (<= V 0.88) anchored on every screen by bold dark basalt/ironstone reg rock fields
+//   (PixelLab p2_s6_ts_sand_darkreg), sunken dark ironstone shale basins (PixelLab p2_s6_ts_sand_shale — pale salt
+//   patches deleted!), incised dry wadis, two organic oases, and wind-feathered dunes with deep slip-face shadows;
 // - walls: WALL vertices are a sand placeholder in the tile pass; `landPass` paints the coded rampart system
-//   (tools/artgen/stages/classic_s6_walls.mjs) over their footprint on the whole-stage raster: lit glacis, deep
-//   shadow faces, crenellated parapets, towers, buttresses, gatehouses, sunken courts, 9-13 px cast shadows, drifts.
+//   (tools/artgen/stages/classic_s6_walls.mjs) with 2-tier deep/mid cast shadows, towers, buttresses, gatehouses,
+//   and deep shadowed sunken courts.
 // Regenerate: `node tools/tilegen/stage/build.mjs classic_s6` (`--check` asserts byte-identical output).
 import { readSemanticGrid, smoothKinds, valueNoise, hash } from '../lattice.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
@@ -28,16 +28,50 @@ const [WELL, SAND, NEAR, HARDPAN, REG, WADI, GRASS, POOL, WALL] = materials.map(
 const K_DESERT = 12;
 const K_WALL = 16;
 const SEMANTIC = { classOf: (k) => (k === K_WALL ? K_WALL : K_DESERT), defaultClass: K_DESERT };
-/** Wall style candidate (w6 review): A battered glacis, B elevated 3/4 south face. */
 const WALL_STYLE = process.env.S6_WALL_STYLE ?? 'B';
 
-// Vertex-space features (i: 0..17 columns, j: stage rows). Wadis: sinuous dry channels across the open dunes.
+// Vertex-space features (i: 0..17 columns, j: stage rows). Wadis: sinuous dark dry channels across open desert.
 const WADIS = [
-  { j0: 42, j1: 80, at: (j) => 3 + (j - 42) * 0.26 + 2.2 * Math.sin(j / 5.5) },
-  { j0: 236, j1: 266, at: (j) => 14 - (j - 236) * 0.3 + 1.8 * Math.sin(j / 4.5) },
+  { j0: 38, j1: 84, at: (j) => 3.5 + (j - 38) * 0.24 + 2.1 * Math.sin(j / 5.5) },
+  { j0: 228, j1: 270, at: (j) => 13.5 - (j - 228) * 0.28 + 1.8 * Math.sin(j / 4.5) },
 ];
-/** Oases: grass ring (rx, ry) round a pool (pr). */
-const OASES = [{ i: 13, j: 97, rx: 3.9, ry: 3.2, pr: 1.9 }, { i: 4.5, j: 255, rx: 3.6, ry: 3.1, pr: 1.8 }]; // f4: bigger pools (woven water reads)
+/** Oases: organic angled elliptical grass ring round a deep woven pool. */
+const OASES = [
+  { i: 13.2, j: 97, rx: 4.3, ry: 3.0, pr: 2.0 },
+  { i: 4.5, j: 255, rx: 4.0, ry: 2.9, pr: 1.9 },
+];
+
+/**
+ * Authored dark rocky masses (dark basalt/ironstone REG outcrops & sunken dark shale HARDPAN basins) guaranteeing
+ * every open-desert screen (Screens 0..12, especially start, mid j=100..123, and boss approach) carries at least
+ * one large dark anchor mass while keeping calm golden sand corridors and landmarks clear!
+ */
+const DARK_FIELDS = [
+  // Screen 0-1 (start): dark basalt rock outcrop on west open sand (clear of watchtower at x=72,y=241)
+  { i: 1.5, j: 8, rx: 3.1, ry: 4.8, mat: REG, seed: 611 },
+  { i: 2.4, j: 33, rx: 3.5, ry: 4.8, mat: REG, seed: 612 },
+  // Screen 2 (j 45..67): large dark basalt rock massif on east opposite wadi
+  { i: 14.8, j: 58, rx: 4.0, ry: 6.4, mat: REG, seed: 613 },
+  // Screen 3 (j 68..90): bold dark basalt field & sunken shale hollow replacing old pale salt flat
+  { i: 3.2, j: 76, rx: 4.4, ry: 6.0, mat: REG, seed: 614 },
+  { i: 13.8, j: 74, rx: 3.3, ry: 4.4, mat: HARDPAN, seed: 615 },
+  // Screen 4 (MID capture = j 100..123): balanced dark basalt reg fields + sunken shale leaving central dune corridor!
+  // (replaces the old pale cobblestone salt hexagon at i=13..16, j=102..107!)
+  { i: 14.4, j: 105, rx: 3.4, ry: 4.6, mat: REG, seed: 616 },
+  { i: 1.9, j: 112, rx: 3.2, ry: 4.2, mat: REG, seed: 617 },
+  { i: 14.6, j: 115, rx: 3.0, ry: 3.6, mat: HARDPAN, seed: 618 },
+  // Screen 7-8 (j 158..202): dark basalt outcrops & sunken shale on open flanks
+  { i: 3.4, j: 171, rx: 4.2, ry: 4.4, mat: REG, seed: 619 },
+  { i: 14.8, j: 186, rx: 3.8, ry: 5.4, mat: REG, seed: 620 },
+  { i: 2.6, j: 190, rx: 3.4, ry: 4.8, mat: HARDPAN, seed: 621 },
+  // Screen 10 (j 225..247): bold dark basalt field west + dark shale hollow east
+  { i: 3.2, j: 238, rx: 4.0, ry: 5.6, mat: REG, seed: 622 },
+  { i: 14.6, j: 230, rx: 3.4, ry: 4.4, mat: HARDPAN, seed: 623 },
+  // Screen 11-12 (j 248..288): dark basalt outcrops flanking wadi & boss approach
+  { i: 15.0, j: 258, rx: 3.8, ry: 5.8, mat: REG, seed: 624 },
+  { i: 14.6, j: 277, rx: 3.8, ry: 5.2, mat: REG, seed: 625 },
+  { i: 2.4, j: 282, rx: 3.2, ry: 4.2, mat: HARDPAN, seed: 626 },
+];
 
 export function define({ P }) {
   const { K } = P;
@@ -48,7 +82,6 @@ export function define({ P }) {
   const [WK, F1, F2, F3, J, T0, T1, L0, L1, B, I0, I1, OX] = Wc;
   const WELLC = P.ramps.well[0];
 
-  // kind lattice (same smoothing the assembler uses) -> Chebyshev vertex distance to the nearest wall vertex
   const sem = readSemanticGrid(join(ROOT, 'src/content/classic/classicTilemaps.ts'), stage);
   const kinds = smoothKinds(sem, SEMANTIC);
   const wallDist = (i, j) => {
@@ -57,32 +90,27 @@ export function define({ P }) {
     return best;
   };
 
+  // Two-tier hard wall shadows on sand & court floors: inner 5 px deep core (D0 / R0), outer band D1 / W0!
+  const sandShadeDeep = new Map([[D7, D0], [D6, D0], [D5, D0], [D4, D0], [D3, D0], [D2, D0], [D1, D0], [D0, D0],
+    [H3, H0], [H2, H0], [H1, R0], [H0, R0], [R3, R0], [R2, R0], [R1, R0], [R0, R0], [W3, W0], [W2, W0], [W1, R0], [W0, R0],
+    [S1, R0], [S0, R0], [G4, G0], [G3, G0], [G2, G0], [G1, G0], [G0, G0], [M0, R0], [P3, P0], [P2, P0], [P1, P0], [P0, P0], [PG, P0]]);
   const sandShade = new Map([[D7, D1], [D6, D1], [D5, D1], [D4, D1], [D3, D1], [D2, D0], [D1, D0], [D0, D0],
-    [H3, H0], [H2, H0], [H1, H0], [H0, R1], [R3, R1], [R2, R0], [R1, R0], [R0, R0], [W3, W0], [W2, W0], [W1, W0], [W0, W0],
+    [H3, H1], [H2, H0], [H1, H0], [H0, R0], [R3, R1], [R2, R0], [R1, R0], [R0, R0], [W3, W0], [W2, W0], [W1, W0], [W0, W0],
     [S1, S0], [S0, R0], [G4, G1], [G3, G0], [G2, G0], [G1, G0], [G0, G0], [M0, M0], [P3, P0], [P2, P0], [P1, P0], [P0, P0], [PG, P1]]);
-  const floorShade = new Map([[W1, W0], [W2, W0], [R2, R1], [R1, R0], [R0, R0], [OX, W0], [D6, W2]]);
+  const floorShadeDeep = new Map([[W2, R0], [W1, R0], [W0, R0], [R3, R0], [R2, R0], [R1, R0], [R0, R0], [OX, R0], [D6, W0]]);
+  const floorShade = new Map([[W1, W0], [W2, W0], [R2, R1], [R1, R0], [R0, R0], [OX, W0], [D6, W1]]);
   const wallShade = new Map([[L1, T1], [L0, T0], [T1, J], [T0, J], [J, F3], [B, F3], [F3, F2]]);
   const sandSet = new Set([D0, D1, D2, D3, D4, D5, D6, D7]);
   const stampable = new Set([D3, D4, D5]);
-  // the k6 reg is near-black rubble: lift it one step so it reads as a warm rocky shelf, not a hole
-  const REG_LIFT = new Map([[R0, R1], [R1, R2], [R2, R3], [R3, H1]]);
-  const liftReg = (t) => t.map((c) => REG_LIFT.get(c) ?? c);
 
-  /**
-   * f4: oasis pools get the pipeline's woven water at small scale and calm (weave A without crest ticks, static, in the
-   * pool ramp: P0 troughs, P1/P2 strands, P3 lit dashes), a 2 px bank shadow on the north-west inner edge, a sunlit
-   * lap line on the south-east inner edge, a dark wet-bank ring outside; the grass ring gets a lit north-west rim and a
-   * short shade on the south-east. All codes stay land (solid): the pool is decorative water on desert cells.
-   */
-  /** Blur the clamped signed distance of mask `m` (box radius R0), re-threshold, flip pixels near the outline. */
-  function smoothMask(r, W, H, m, R0, flipIn, flipOut) {
+  function smoothMask(r, W, H, m, R0r, flipIn, flipOut) {
     const N = W * H;
     const dOut = distanceField(m, W, H), dInM = distanceField(m.map((v) => v ^ 1), W, H);
     const sd = new Float32Array(N);
     for (let p = 0; p < N; p++) sd[p] = m[p] ? Math.min(dInM[p], 6) : -Math.min(dOut[p], 6);
     const tmp = new Float32Array(N), bl = new Float32Array(N);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0, n = 0; for (let k = -R0; k <= R0; k++) { const xx = x + k; if (xx >= 0 && xx < W) { a += sd[y * W + xx]; n++; } } tmp[y * W + x] = a / n; }
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0, n = 0; for (let k = -R0; k <= R0; k++) { const yy = y + k; if (yy >= 0 && yy < H) { a += tmp[yy * W + x]; n++; } } bl[y * W + x] = a / n; }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0, n = 0; for (let k = -R0r; k <= R0r; k++) { const xx = x + k; if (xx >= 0 && xx < W) { a += sd[y * W + xx]; n++; } } tmp[y * W + x] = a / n; }
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0, n = 0; for (let k = -R0r; k <= R0r; k++) { const yy = y + k; if (yy >= 0 && yy < H) { a += tmp[yy * W + x]; n++; } } bl[y * W + x] = a / n; }
     for (let p = 0; p < N; p++) {
       if (Math.abs(sd[p]) > 5) continue;
       const want = bl[p] > 0 ? 1 : 0;
@@ -94,93 +122,96 @@ export function define({ P }) {
   }
 
   /**
-   * a5 (#9): Hardpan alkali flats had a repeating 16 px '+' diamond crosshatch grid.
-   * 64 px periodic Voronoi desiccation plates (zero 16 px repeat, tight tile dedupe),
-   * sunlit NW plate edges, and wind-blown sand wisps on the NW rim.
+   * p2: Preserve PixelLab's craggy dark basalt/ironstone reg & sunken dark shale edges while calming deep
+   * interiors (>= 4.2 px in) with 32 px periodic weathered rock strata, plus casting deep 5 px lower-right
+   * shadows (D0 core + D1 edge) from dark reg rock shelves and crisp sunken NW undercuts on shale basins.
    */
-  function hardpanPass(r, W, H) {
+  function darkFieldRelief(r, W, H, mats) {
     const N = W * H;
-    const isHp = (c) => c === H0 || c === H1 || c === H2 || c === H3;
-    const m = new Uint8Array(N);
-    for (let p = 0; p < N; p++) m[p] = isHp(r[p]) ? 1 : 0;
-    smoothMask(r, W, H, m, 4, (c) => (sandSet.has(c) ? H2 : -1), (c) => (isHp(c) ? D4 : -1));
-    const at = (x, R) => (x < 0 || x >= W || R < 0 || R >= H ? 0 : m[R * W + x]);
-    const PER = 32, G = 3, CS = PER / G; // Round 3: 32 px period (10.7 px Voronoi plates, zero 16 px repeat, tight tile budget!)
-    const seeds = [];
-    for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
-      seeds.push([
-        (gx + 0.16 + 0.68 * hash(gx, gy, 641)) * CS,
-        (gy + 0.16 + 0.68 * hash(gx, gy, 642)) * CS,
-        hash(gx, gy, 643),
-      ]);
-    }
-    let n = 0;
-    for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
-      const p = R * W + x;
-      if (!m[p]) continue;
-      const px = ((x % PER) + PER) % PER + 0.5, py = ((R % PER) + PER) % PER + 0.5;
-      let d1 = 1e9, d2 = 1e9, v1 = 0, dx1 = 0, dy1 = 0;
-      for (const [sx, sy, sv] of seeds) {
-        let dx = px - sx; if (dx > PER / 2) dx -= PER; else if (dx < -PER / 2) dx += PER;
-        let dy = py - sy; if (dy > PER / 2) dy -= PER; else if (dy < -PER / 2) dy += PER;
-        const d = Math.hypot(dx, dy);
-        if (d < d1) { d2 = d1; d1 = d; v1 = sv; dx1 = dx; dy1 = dy; }
-        else if (d < d2) d2 = d;
-      }
-      const edge = d2 - d1;
-      const borderSE = !at(x + 1, R) || !at(x, R - 1);
-      let c;
-      if (borderSE) c = H0;
-      else if (edge < 0.85) c = H0;
-      else if (edge < 1.7 && dx1 - dy1 < 0 && v1 > 0.35) c = H3;
-      else c = v1 < 0.38 ? H1 : H2;
-      r[p] = c;
-      n++;
-    }
-    return n;
-  }
+    const regCodes = new Set([R0, R1, R2, R3]);
+    const shaleCodes = new Set([H0, H1, H2, H3]);
+    const isRegMat = (x, Rv) => {
+      const ti = Math.floor(x / TILE), tj = Math.floor(Rv / TILE);
+      return mats.get(ti, tj - 1) === REG || mats.get(ti + 1, tj - 1) === REG || mats.get(ti, tj) === REG || mats.get(ti + 1, tj) === REG;
+    };
+    const isShaleMat = (x, Rv) => {
+      const ti = Math.floor(x / TILE), tj = Math.floor(Rv / TILE);
+      return mats.get(ti, tj - 1) === HARDPAN || mats.get(ti + 1, tj - 1) === HARDPAN || mats.get(ti, tj) === HARDPAN || mats.get(ti + 1, tj) === HARDPAN;
+    };
 
-  /**
-   * f4/a5: rocky reg shelves read as flat brown pillows with '+' dots. Close into a low weathered bedrock shelf
-   * with 64 px periodic strata ridges (tight tile dedupe), lit NW lip, shaded SE lip + 2 px drop.
-   */
-  function regPass(r, W, H) {
-    const N = W * H;
-    const isReg = (c) => c === R1 || c === R2 || c === R3;
-    const m = new Uint8Array(N);
-    for (let p = 0; p < N; p++) m[p] = isReg(r[p]) ? 1 : 0;
-    const grown = distanceField(m, W, H).map((d) => (d <= 2 ? 1 : 0));
-    const back = distanceField(grown.map((v) => v ^ 1), W, H);
-    for (let p = 0; p < N; p++) if (!m[p] && back[p] > 2 && (sandSet.has(r[p]) || r[p] === H1)) { r[p] = R2; m[p] = 1; }
-    smoothMask(r, W, H, m, 3, (c) => (sandSet.has(c) || c === H1 ? R2 : -1), (c) => (isReg(c) ? D4 : -1));
-    const at = (x, R) => (x < 0 || x >= W || R < 0 || R >= H ? 0 : m[R * W + x]);
-    const pNoise = (x, y, cell, salt) => {
-      const xm = ((x % 32) + 32) % 32, ym = ((y % 32) + 32) % 32, g = 32 / cell;
+    const invReg = new Uint8Array(N).fill(1);
+    const invShale = new Uint8Array(N).fill(1);
+    const regMask = new Uint8Array(N);
+    const shaleMask = new Uint8Array(N);
+    for (let Rv = 0; Rv < H; Rv++) {
+      const tj = Math.floor(Rv / TILE);
+      for (let x = 0; x < W; x++) {
+        const ti = Math.floor(x / TILE);
+        const p = Rv * W + x;
+        const m00 = mats.get(ti, tj - 1), m10 = mats.get(ti + 1, tj - 1), m01 = mats.get(ti, tj), m11 = mats.get(ti + 1, tj);
+        if (m00 === REG && m10 === REG && m01 === REG && m11 === REG) { invReg[p] = 0; regMask[p] = 1; continue; }
+        if (m00 === HARDPAN && m10 === HARDPAN && m01 === HARDPAN && m11 === HARDPAN) { invShale[p] = 0; shaleMask[p] = 1; continue; }
+        const c = r[p];
+        if ((regCodes.has(c) || c === K) && isRegMat(x, Rv)) { invReg[p] = 0; regMask[p] = 1; }
+        else if ((shaleCodes.has(c) || regCodes.has(c) || c === K) && isShaleMat(x, Rv)) { invShale[p] = 0; shaleMask[p] = 1; }
+      }
+    }
+    const dReg = distanceField(invReg, W, H);
+    const dShale = distanceField(invShale, W, H);
+    const atR = (x, Rv) => (x < 0 || x >= W || Rv < 0 || Rv >= H ? 0 : regMask[Rv * W + x]);
+    const atS = (x, Rv) => (x < 0 || x >= W || Rv < 0 || Rv >= H ? 0 : shaleMask[Rv * W + x]);
+
+    const pNoise32 = (x, y, cell, salt) => {
+      const xm = x & 31, ym = y & 31, g = 32 / cell;
       const fx = xm / cell, fy = ym / cell, x0 = Math.floor(fx) % g, y0 = Math.floor(fy) % g;
       const x1 = (x0 + 1) % g, y1 = (y0 + 1) % g, u = fx - Math.floor(fx), v = fy - Math.floor(fy);
       const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
       return (hash(x0, y0, salt) + (hash(x1, y0, salt) - hash(x0, y0, salt)) * su) * (1 - sv)
         + (hash(x0, y1, salt) + (hash(x1, y1, salt) - hash(x0, y1, salt)) * su) * sv;
     };
+
+    const wadiCodes = new Set([W0, W1, W2, W3]);
+    const wadiMask = new Uint8Array(N);
+    for (let p = 0; p < N; p++) if (wadiCodes.has(r[p])) wadiMask[p] = 1;
+    const atW = (x, Rv) => (x < 0 || x >= W || Rv < 0 || Rv >= H ? 0 : wadiMask[Rv * W + x]);
+
     const out = r.slice();
     let n = 0;
-    for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
-      const p = R * W + x;
-      if (m[p]) {
-        const inner = at(x - 2, R) && at(x + 2, R) && at(x, R - 2) && at(x, R + 2);
-        let c = R2;
-        if (inner) {
-          const n1 = pNoise(x, R, 16, 661);
-          const n2 = pNoise(x + (R >> 1), R - (x >> 2), 8, 662);
-          c = n1 > 0.62 ? R3 : n1 < 0.3 ? R1 : R2;
-          if (Math.abs(n2 - 0.5) < 0.048 && n1 > 0.38) c = R1;
-          else if (n2 > 0.72 && n1 > 0.55) c = H1;
-        }
-        if (!at(x - 1, R) || !at(x, R + 1)) c = H1;
-        else if (!at(x - 1, R + 1) || !at(x - 2, R) || !at(x, R + 2)) c = R3;
-        else if (!at(x + 1, R) || !at(x, R - 1)) c = R0;
+    for (let Rv = 0; Rv < H; Rv++) for (let x = 0; x < W; x++) {
+      const p = Rv * W + x;
+      if (dReg[p] >= 4.0) {
+        // Calm dark volcanic/ironstone reg plateau slabs (32 px periodic fractured strata, tight tile budget!)
+        const xm = x & 31, Rm = Rv & 31;
+        const nBig = pNoise32(xm, Rm, 16, 661) * 0.6 + pNoise32((xm + (Rm >> 1)) & 31, Rm, 8, 662) * 0.4;
+        const band = (Rm + Math.round(1.5 * Math.sin((xm / 32) * Math.PI * 2))) & 15;
+        let c = nBig > 0.62 ? R2 : R1;
+        if (band === 5 && nBig > 0.36 && hash(xm >> 3, Rm >> 4, 663) < 0.72) c = R0;
+        else if (band === 6 && nBig > 0.56 && hash(xm >> 3, Rm >> 4, 663) < 0.50) c = R3;
         out[p] = c; n++;
-      } else if (sandSet.has(r[p]) && (at(x - 1, R + 1) || at(x - 2, R + 2) || at(x - 1, R) || at(x, R + 1))) out[p] = sandShade.get(r[p]) ?? r[p];
+      } else if (dShale[p] >= 4.0) {
+        // Calm dark sunken ironstone shale basin (32 px periodic, deep H0/H1 slabs — ZERO pale salt!)
+        const xm = x & 31, Rm = Rv & 31;
+        const nBig = pNoise32(xm, Rm, 16, 671) * 0.65 + pNoise32(xm, Rm, 8, 672) * 0.35;
+        const band = (Rm + Math.round(1.5 * Math.sin((xm / 32) * Math.PI * 2))) & 15;
+        let c = nBig > 0.60 ? H2 : H1;
+        if (band === 6 && nBig > 0.38 && hash(xm >> 3, Rm >> 4, 673) < 0.66) c = H0;
+        else if (band === 7 && nBig > 0.58 && hash(xm >> 3, Rm >> 4, 673) < 0.45) c = H3;
+        out[p] = c; n++;
+      } else if (shaleMask[p]) {
+        if (!atS(x - 1, Rv) || !atS(x, Rv + 1) || !atS(x - 2, Rv) || !atS(x, Rv + 2)) { out[p] = H0; n++; }
+      } else if (wadiMask[p]) {
+        // Crisp 2 px NW shadowed undercut bank on incised wadis
+        if (!atW(x - 1, Rv) || !atW(x, Rv + 1) || !atW(x - 2, Rv) || !atW(x, Rv + 2)) { out[p] = W0; n++; }
+      } else if (sandSet.has(r[p])) {
+        // Deep 6 px lower-right cast shadow from raised dark reg rock shelves onto sand
+        let hit = 0;
+        for (let k = 1; k <= 6; k++) {
+          if (atR(x - k, Rv + k) || (k <= 4 && atR(x, Rv + k)) || (k <= 3 && atR(x - k, Rv))) { hit = k; break; }
+        }
+        if (hit) { out[p] = hit <= 3 ? D0 : D1; n++; }
+        else if ((atS(x - 1, Rv) || atS(x, Rv + 1)) && !atS(x + 1, Rv) && !atS(x, Rv - 1)) { out[p] = D6; n++; }
+        else if ((atW(x - 1, Rv) || atW(x, Rv + 1)) && !atW(x + 1, Rv) && !atW(x, Rv - 1)) { out[p] = D6; n++; }
+      }
     }
     r.set(out);
     return n;
@@ -190,41 +221,40 @@ export function define({ P }) {
     const N = RW * RH;
     const poolSet = new Set([P0, P1, P2, P3, PG, M0]);
     const grassSet = new Set([G0, G1, G2, G3, G4]);
-    // round the Wang stair-steps out of the oasis (grass + pool) and the pool outlines first
     const isO = (c) => grassSet.has(c) || poolSet.has(c);
     const oas = new Uint8Array(N);
     for (let p = 0; p < N; p++) oas[p] = isO(r[p]) ? 1 : 0;
-    smoothMask(r, RW, RH, oas, 4, (c) => (sandSet.has(c) ? G2 : -1), (c) => (isO(c) ? D4 : -1));
+    smoothMask(r, RW, RH, oas, 5, (c) => (sandSet.has(c) ? G2 : -1), (c) => (isO(c) ? D4 : -1));
     const pool = new Uint8Array(N);
     for (let p = 0; p < N; p++) if (poolSet.has(r[p]) && r[p] !== M0) pool[p] = 1;
-    smoothMask(r, RW, RH, pool, 3, (c) => (grassSet.has(c) || c === M0 ? P1 : -1), (c) => (poolSet.has(c) ? G2 : -1));
-    const dOut = distanceField(pool, RW, RH); // distance from a non-pool pixel to the pool
+    smoothMask(r, RW, RH, pool, 4, (c) => (grassSet.has(c) || c === M0 ? P1 : -1), (c) => (poolSet.has(c) ? G2 : -1));
+    const dOut = distanceField(pool, RW, RH);
     const at = (x, R) => (x < 0 || x >= RW || R < 0 || R >= RH ? 0 : pool[R * RW + x]);
-    const ROLE = { D0: P0, D1: P1, D2: P1, D3: P2, D4: P3, D5: P3 };
+    const ROLE = { D0: P0, D1: P0, D2: P1, D3: P2, D4: P3, D5: P3 };
     const out = r.slice();
     let n = 0;
     for (let R = 0; R < RH; R++) for (let x = 0; x < RW; x++) {
       const p = R * RW + x;
       if (pool[p]) {
-        // weave in top-down coordinates (y down); edge distances: north = R + k, west = x - k
         let c = ROLE[weaveA(((x % 48) + 48) % 48, ((RH - 1 - R) % 48 + 48) % 48, 0, -1)];
-        const nN = !at(x, R + 1) ? 1 : !at(x, R + 2) ? 2 : 0, nW = !at(x - 1, R) ? 1 : !at(x - 2, R) ? 2 : 0;
+        const nN = !at(x, R + 1) ? 1 : !at(x, R + 2) ? 2 : !at(x, R + 3) ? 3 : 0;
+        const nW = !at(x - 1, R) ? 1 : !at(x - 2, R) ? 2 : !at(x - 3, R) ? 3 : 0;
         const nS = !at(x, R - 1), nE = !at(x + 1, R);
-        if (nN || nW) c = P0; // bank shadow
-        else if (nS || nE) c = hash(x >> 1, R >> 1, 611) < 0.7 ? PG : P3; // sunlit lap line
+        if (nN || nW) c = P0; // deeper 3 px bank shadow
+        else if (nS || nE) c = hash(x >> 1, R >> 1, 611) < 0.7 ? PG : P3;
         else if (!at(x, R - 2) || !at(x + 2, R)) c = c === P0 ? P1 : P3;
         out[p] = c; n++;
         continue;
       }
       const d = dOut[p];
-      if (d <= 1.5 && (grassSet.has(r[p]) || sandSet.has(r[p]) || r[p] === M0)) { out[p] = M0; continue; } // wet bank
+      if (d <= 1.8 && (grassSet.has(r[p]) || sandSet.has(r[p]) || r[p] === M0)) { out[p] = M0; continue; }
       if (grassSet.has(r[p])) {
         const g = (xx, RR) => xx >= 0 && xx < RW && RR >= 0 && RR < RH && (grassSet.has(r[RR * RW + xx]) || poolSet.has(r[RR * RW + xx]));
-        if (!g(x - 1, R) || !g(x, R + 1)) out[p] = G4; // lit rim facing the light
-        else if (!g(x + 1, R) || !g(x, R - 1)) out[p] = G0; // shaded rim
+        if (!g(x - 1, R) || !g(x, R + 1)) out[p] = G4;
+        else if (!g(x + 1, R) || !g(x, R - 1)) out[p] = G0;
       } else if (sandSet.has(r[p])) {
         const g = (xx, RR) => xx >= 0 && xx < RW && RR >= 0 && RR < RH && grassSet.has(r[RR * RW + xx]);
-        if (g(x - 1, R + 1) || g(x - 2, R + 2) || g(x - 1, R) || g(x, R + 1)) out[p] = sandShade.get(r[p]) ?? r[p]; // 2 px shade of the scrub
+        if (g(x - 1, R + 1) || g(x - 2, R + 2) || g(x - 3, R + 3) || g(x - 1, R) || g(x, R + 1)) out[p] = sandShade.get(r[p]) ?? r[p];
       }
     }
     r.set(out);
@@ -234,7 +264,6 @@ export function define({ P }) {
   return {
     water: {
       material: WELL,
-      // no open water on this stage: every sea role is the reserved well code, which no land tile uses
       roles: Object.fromEntries(['SH', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'H0', 'H1', 'H2', 'F0', 'F1'].map((r) => [r, WELLC])),
       weave: 'A',
       beach: { isSand: (c) => sandSet.has(c), fill: D4, wet: [D2, D3] },
@@ -247,13 +276,22 @@ export function define({ P }) {
       const wd = wallDist(i, j);
       if (wd === 1) return NEAR;
       for (const o of OASES) {
-        const e = ((i - o.i) / o.rx) ** 2 + ((j - o.j) / o.ry) ** 2 + 0.12 * Math.sin(i * 1.7 + j * 1.3);
-        if (Math.hypot((i - o.i) / o.pr, (j - o.j) / (o.pr * 0.85)) <= 1) return POOL;
+        const dx = i - o.i, dy = j - o.j;
+        // Slight 25-deg diagonal rotation so the oasis grass ring is organic, never a lattice '+'
+        const u = dx * 0.9 + dy * 0.42, v = -dx * 0.42 + dy * 0.9;
+        const e = (u / o.rx) ** 2 + (v / o.ry) ** 2 + 0.16 * (valueNoise(i, j, 3, 609) - 0.5);
+        if (Math.hypot(u / o.pr, v / (o.pr * 0.85)) <= 1) return POOL;
         if (e <= 1) return GRASS;
       }
-      if (wd >= 2 && WADIS.some((w) => j >= w.j0 && j <= w.j1 && Math.abs(i - w.at(j)) < 1.05)) return WADI;
-      if (wd >= 3 && valueNoise(i, j, 7, 21) < 0.16) return HARDPAN;
-      if (wd >= 2 && valueNoise(i + 40, j, 5, 22) > 0.84) return REG;
+      if (wd >= 2 && WADIS.some((w) => j >= w.j0 && j <= w.j1 && Math.abs(i - w.at(j)) < 1.15)) return WADI;
+      if (wd >= 2) {
+        for (const f of DARK_FIELDS) {
+          const dx = (i - f.i) / f.rx, dy = (j - f.j) / f.ry;
+          const warp = (valueNoise(i, j, 3, f.seed) - 0.5) * 0.42;
+          if (Math.hypot(dx, dy) + warp <= 0.96) return f.mat;
+        }
+      }
+      if (wd >= 2 && valueNoise(i + 40, j, 5, 22) > 0.90) return REG;
       return SAND;
     },
     repair(a, b) {
@@ -271,7 +309,7 @@ export function define({ P }) {
         [NEAR]: sand,
         [WALL]: [sand[0]],
         [HARDPAN]: ids('hardpan'),
-        [REG]: ids('reg').map(([n, t]) => [n, liftReg(t)]),
+        [REG]: ids('reg'),
         [WADI]: ids('wadi'),
         [GRASS]: ids('grass'),
         [POOL]: ids('pool').map(([n, t]) => [n, t.map((c) => (c === PG ? P3 : c))]),
@@ -282,7 +320,7 @@ export function define({ P }) {
       { lo: NEAR, up: WALL, name: 'near_wall', make: (m, kit) => kit.tile('sand_v0') },
       { lo: SAND, up: WALL, name: 'sand_wall', make: (m, kit) => kit.tile('sand_v0') },
       { lo: SAND, up: HARDPAN, name: 'sand_hardpan', make: (m, kit) => kit.wang('sand_hardpan', m) },
-      { lo: SAND, up: REG, name: 'sand_reg', make: (m, kit) => liftReg(kit.wang('sand_reg', m)) },
+      { lo: SAND, up: REG, name: 'sand_reg', make: (m, kit) => kit.wang('sand_reg', m) },
       { lo: WADI, up: SAND, name: 'wadi_sand', make: (m, kit) => kit.wang('wadi_sand', m) },
       { lo: SAND, up: GRASS, name: 'sand_grass', make: (m, kit) => kit.wang('sand_grass', m) },
       { lo: POOL, up: GRASS, name: 'pool_grass', make: (m, kit) => kit.wang('pool_grass', m).map((c) => (c === PG ? P3 : c)) },
@@ -292,7 +330,6 @@ export function define({ P }) {
       return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
     },
     landPass(r, RW, RH, { landmarks, mats }) {
-      // top-down canvas (y = RH - 1 - R); raster px x is logical x + 1
       const N = RW * RH;
       const foot = new Uint8Array(N);
       for (let y = 0; y < RH; y++) {
@@ -300,7 +337,6 @@ export function define({ P }) {
         const j = Math.round((wy - ORIGIN_Y) / TILE);
         for (let x = 0; x < RW; x++) if (mats.get(Math.round((x - 1 - ORIGIN_X) / TILE), j) === WALL) foot[y * RW + x] = 1;
       }
-      // keep-out for stamps: wall footprint grown by 18 px (towers, shadows, drifts), landmarks + their shadows
       const near = new Uint8Array(N);
       {
         const d = new Uint16Array(N).fill(999);
@@ -314,33 +350,35 @@ export function define({ P }) {
       const byId = Object.fromEntries(stamps.map((s) => [s.id, s]));
       const choice = ['dune_barchan_m', 'dune_ridge_l', 'dune_barchan_s', 'dune_ridge_m', 'dune_barchan_l', 'dune_ridge_s', 'dune_ridge_flat', 'dune_barchan_xl'];
       const placed = placeStamps(r, RW, RH, {
-        cell: [90, 96], jitter: 34, tries: 8, margin: 4, salt: 600, avoid: lmBoxes,
-        pick: (i, j) => (hash(i, j, 601) < 0.3 ? null : byId[choice[Math.floor(hash(i, j, 602) * choice.length)]]),
+        cell: [88, 94], jitter: 34, tries: 12, margin: 4, salt: 604, avoid: lmBoxes,
+        pick: (i, j) => (hash(i, j, 601) < 0.24 ? null : byId[choice[Math.floor(hash(i, j, 602) * choice.length)]]),
         canStamp: (code, x, R) => stampable.has(code) && !near[(RH - 1 - R) * RW + x],
       });
       const oasis = oasisPass(r, RW, RH);
-      const hardpan = hardpanPass(r, RW, RH);
-      const reg = regPass(r, RW, RH);
-      // a5 (#20): find wall-mounted turrets so ramparts form a clean recessed stone emplacement under them
+      const darkFields = darkFieldRelief(r, RW, RH, mats);
       const spawns = readGroundSpawns(ROOT, { file: 'src/content/classic/classicStages6to10.ts', from: 'function buildStage6Events', to: 'function buildStage7Events' });
       const turretPads = spawns
         .filter((s) => /turret/.test(s.id))
         .map((s) => ({ x: Math.round(s.x) + 1, y: RH - 1 - (Math.round(s.y) + 8) }))
         .filter((p) => p.x >= 0 && p.x < RW && p.y >= 0 && p.y < RH && foot[p.y * RW + p.x]);
-      // walls on the top-down canvas
       const c = new Uint8Array(N);
       for (let y = 0; y < RH; y++) c.set(r.subarray((RH - 1 - y) * RW, (RH - y) * RW), y * RW);
       const ws = paintWalls(c, RW, RH, foot, {
         style: WALL_STYLE, K, turretPads,
         T: { WK, F1, F2, F3, J, T0, T1, T2: L0, L0, L1, B, I0, I1, OX },
-        floor: { R0, R1, R2, R3, W0, W1, W2, W3, paint: OX, mark: D6, shade: (v) => floorShade.get(v) ?? v },
+        floor: {
+          R0, R1, R2, R3, W0, W1, W2, W3, paint: OX, mark: D6,
+          shade: (v) => floorShade.get(v) ?? v,
+          deepShade: (v) => floorShadeDeep.get(v) ?? floorShade.get(v) ?? v,
+        },
         sand: { D3, D4, D5, D6 },
         isFree: (x, y) => { const v = c[y * RW + x]; return sandSet.has(v) || (v >= H0 && v <= H3) || (v >= R0 && v <= S1); },
         shade: (v) => sandShade.get(v) ?? v,
+        deepShade: (v) => sandShadeDeep.get(v) ?? sandShade.get(v) ?? v,
         wallShade: (v) => wallShade.get(v) ?? v,
       });
       for (let y = 0; y < RH; y++) r.set(c.subarray(y * RW, (y + 1) * RW), (RH - 1 - y) * RW);
-      return { stamps: placed.length, oasis, hardpan, reg, walls: ws };
+      return { stamps: placed.length, oasis, darkFields, walls: ws };
     },
     landmarks: {
       pack: 'assets/sprites/classic_s6-landmarks',
