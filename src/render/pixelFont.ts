@@ -4,8 +4,6 @@
  * PixiJS / DOM), so callout pixels can be audited headlessly against the Palette Law.
  */
 
-import { isV8ArtEnabled } from './v8art';
-
 export const GLYPH_W = 5;
 export const GLYPH_H = 7;
 /** 1 px letter spacing + 1 px outline on every side. */
@@ -106,21 +104,20 @@ export function v8ShadeTones(fill: number): { readonly hi: number; readonly lo: 
   return { hi: mixRgb(fill, 0xfffaf0, 0.38), lo: mixRgb(fill, 0x2a1408, 0.22) };
 }
 
-export function measureText(text: string, scale = 1, shaded = isV8ArtEnabled()): { readonly width: number; readonly height: number } {
+export function measureText(text: string, scale = 1, _shaded = true): { readonly width: number; readonly height: number } {
   const s = Math.max(1, Math.floor(scale));
   const n = Math.max(1, text.length);
-  const drop = shaded ? V8_DROP : 0;
-  return { width: (n * ADVANCE - 1 + PAD * 2 + drop) * s, height: (GLYPH_H + PAD * 2 + drop) * s };
+  return { width: (n * ADVANCE - 1 + PAD * 2 + V8_DROP) * s, height: (GLYPH_H + PAD * 2 + V8_DROP) * s };
 }
 
 /**
- * Rasterize `text` with a solid fill and a 1 px (in base glyph space) 8-neighbour dark outline
- * (always crisp, no AA). Pass `scale = RENDER_SCALE` (2) for native 540×720 callouts.
+ * Rasterize `text` with shaded two-tone lettering, a 1 px (in base glyph space) 8-neighbour dark outline,
+ * and a 1 px lower-right drop edge (always crisp, no AA). Pass `scale = RENDER_SCALE` (2) for native 540×720 callouts.
  */
-export function rasterizeText(text: string, fill: number, outline: number, scale = 1, shaded = isV8ArtEnabled()): RasterText {
+export function rasterizeText(text: string, fill: number, outline: number, scale = 1, _shaded = true): RasterText {
   const s = Math.max(1, Math.floor(scale));
-  const base = measureText(text, 1, shaded);
-  const tones = shaded ? v8ShadeTones(fill) : null;
+  const base = measureText(text, 1);
+  const tones = v8ShadeTones(fill);
   const bw = base.width;
   const bh = base.height;
   const width = bw * s;
@@ -159,7 +156,7 @@ export function rasterizeText(text: string, fill: number, outline: number, scale
     for (let x = 0; x < bw; x++) {
       const i = y * bw + x;
       if (ink[i] === 1) {
-        putBlock(x, y, tones === null ? fill : y - PAD < V8_SHADE_SPLIT ? tones.hi : tones.lo);
+        putBlock(x, y, y - PAD < V8_SHADE_SPLIT ? tones.hi : tones.lo);
         continue;
       }
       let near = false;
@@ -178,7 +175,7 @@ export function rasterizeText(text: string, fill: number, outline: number, scale
         continue;
       }
       // v0.8 drop edge: empty pixel whose upper-left neighbour is outline/ink (offset copy of the silhouette).
-      if (tones !== null && x >= V8_DROP && y >= V8_DROP) {
+      if (x >= V8_DROP && y >= V8_DROP) {
         const ux = x - V8_DROP;
         const uy = y - V8_DROP;
         let shadowed = false;

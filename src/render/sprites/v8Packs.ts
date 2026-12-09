@@ -16,7 +16,6 @@
 // Unknown fields and entries are ignored.
 
 import { sliceManifestSprites, type AtlasBakedInput, type SpriteManifestV1 } from './atlas';
-import { isV8ArtEnabled } from '../v8art';
 import PACK_LIST from '../../../assets/sprites/packs.json';
 
 // Lazy globs: nothing is fetched or bundled into the main chunk unless the flag is on.
@@ -214,7 +213,6 @@ export function stagePackDirsForSector(sectorId: string): readonly string[] {
 
 /** Load the session-resident core packs (player planes + pickups/small scouts), cached once per session. */
 export async function loadV8CorePacks(): Promise<V8LoadedPackBundle | null> {
-  if (!isV8ArtEnabled()) return null;
   if (decodedCoreBundle) return decodedCoreBundle;
   if (!coreBundlePromise) {
     coreBundlePromise = Promise.all(CORE_PACK_DIRS.map(loadPackRaw)).then((list) => {
@@ -233,7 +231,6 @@ export function peekV8StagePackBundle(sectorId: string): V8LoadedPackBundle | nu
 
 /** Load `sectorId`'s lazy sprite packs (reusing cached shared enemy packs; dropping the outgoing stage's boss/landmarks). */
 export function loadV8StagePacks(sectorId: string): Promise<V8LoadedPackBundle | null> {
-  if (!isV8ArtEnabled()) return Promise.resolve(null);
   const hit = peekV8StagePackBundle(sectorId);
   if (hit) return Promise.resolve(hit);
   let p = stageBundleLoading.get(sectorId);
@@ -256,7 +253,7 @@ export function loadV8StagePacks(sectorId: string): Promise<V8LoadedPackBundle |
  * (flag off or `sectorId`'s packs are already decoded). Mirrors `stageTileKitPending`.
  */
 export function v8StagePacksPending(sectorId: string): Promise<V8LoadedPackBundle | null> | null {
-  if (!isV8ArtEnabled() || peekV8StagePackBundle(sectorId) !== null) return null;
+  if (peekV8StagePackBundle(sectorId) !== null) return null;
   return loadV8StagePacks(sectorId);
 }
 
@@ -276,9 +273,8 @@ export function resolveMergedV8Mapping(
   );
 }
 
-/** Load every listed pack eagerly, or `null` when the flag is off or nothing loads. */
+/** Load every listed pack eagerly, or `null` if nothing loads. */
 export async function loadV8SpritePacks(isEnemyId: (id: string) => boolean): Promise<V8SpritePack | null> {
-  if (!isV8ArtEnabled()) return null;
   const loaded = (await Promise.all(PACK_LIST.packs.map(loadPackRaw))).filter((p): p is V8LoadedPack => p !== null);
   const bundle = packBundleFrom(loaded);
   if (!bundle) return null;

@@ -113,7 +113,6 @@ import {
   type V8LoadedPackBundle,
   type V8SpritePack,
 } from './sprites/v8Packs';
-import { isV8ArtEnabled } from './v8art';
 import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane attach points (props, sockets)
 import { V7_JET_EXHAUST, v7JetExhaustFrame } from './sprites/v7PlanesJets'; // p1 (v7-planes-jets)
 import { v8SeekerTrailSpriteId } from './v8BeamSeeker'; // x1
@@ -403,12 +402,6 @@ const PICKUP_SPRITES: Readonly<Record<PickupKind, SpriteId>> = {
   medal_cache: 'pickup_medal',
 };
 
-const ORDNANCE_SPRITES = {
-  missile: 'ordnance_missile',
-  mine: 'ordnance_mine',
-  heavy_rocket: 'ordnance_heavy_rocket',
-} as const satisfies Record<Exclude<EnemyBulletSlot['ordnanceKind'], 'none'>, SpriteId>;
-
 type BulletVisualKey = EnemyBulletSlot['shape'] | 'med';
 type BulletFrameTuple = readonly [SpriteId, SpriteId, SpriteId, SpriteId];
 
@@ -454,15 +447,6 @@ const ANCHOR_COLORS: Readonly<Record<WeaponId, readonly [number, number]>> = {
 const GRAZE_RING_DASHES = 16;
 
 const PROP_BLUR_FRAMES: readonly SpriteId[] = ['fx_prop_blur_0', 'fx_prop_blur_1', 'fx_prop_blur_2'];
-const AFTERBURNER_FRAMES: readonly SpriteId[] = ['fx_afterburner_0', 'fx_afterburner_1', 'fx_afterburner_2'];
-const WATER_GEYSER_FRAMES: readonly SpriteId[] = [
-  'fx_water_geyser_0',
-  'fx_water_geyser_1',
-  'fx_water_geyser_2',
-  'fx_water_geyser_3',
-];
-const DEBRIS_PLATE_SPRITES: readonly SpriteId[] = ['fx_debris_plate_0', 'fx_debris_plate_1', 'fx_debris_plate_2'];
-const STEAM_JET_SPRITES: readonly SpriteId[] = ['fx_steam_jet_0', 'fx_steam_jet_1', 'fx_steam_jet_2'];
 
 export interface SplitTurretSpec {
   readonly id: SpriteId;
@@ -1308,10 +1292,9 @@ function readLatencyMarkerFlag(): boolean {
 }
 
 // c1: `?crt=off|scanlines|crt` capture override for the CRT present pass.
-// h1: gated on `isV8ArtEnabled()` so flag-off stays unchanged (MERGE_REVIEW P1-2).
 export function readCrtModeOverride(): CrtMode | null {
   try {
-    if (typeof location === 'undefined' || !isV8ArtEnabled()) return null;
+    if (typeof location === 'undefined') return null;
     const raw = new URLSearchParams(location.search).get('crt');
     if (raw === 'off' || raw === 'scanlines' || raw === 'crt') return raw;
     return null;
@@ -1319,8 +1302,6 @@ export function readCrtModeOverride(): CrtMode | null {
     return null;
   }
 }
-// end h1
-// end c1
 
 function readGraphicsQualityOverride(): EffectiveGraphicsQuality | null {
   try {
@@ -1881,19 +1862,17 @@ export class PixiRenderer {
     }
 
     if (!this.runtimeMounted) {
-      if (isV8ArtEnabled()) {
-        const initSector = this.pendingSectorId ?? this.activeSectorId;
-        const [coreBundle, stageBundle] = await Promise.all([
-          loadV8CorePacks(),
-          v8StagePacksPending(initSector) ?? Promise.resolve(peekV8StagePackBundle(initSector)),
-          stageTileKitPending(initSector),
-        ]);
-        if (this.disposed) return false;
-        this.v8CoreBundle = coreBundle;
-        if (stageBundle) {
-          this.v8StageBundle = stageBundle;
-          this.v8StageSectorId = initSector;
-        }
+      const initSector = this.pendingSectorId ?? this.activeSectorId;
+      const [coreBundle, stageBundle] = await Promise.all([
+        loadV8CorePacks(),
+        v8StagePacksPending(initSector) ?? Promise.resolve(peekV8StagePackBundle(initSector)),
+        stageTileKitPending(initSector),
+      ]);
+      if (this.disposed) return false;
+      this.v8CoreBundle = coreBundle;
+      if (stageBundle) {
+        this.v8StageBundle = stageBundle;
+        this.v8StageSectorId = initSector;
       }
       const texSys = (app.renderer as unknown as { texture?: { initSource?: (src: unknown) => void } }).texture;
       this.mountRuntimeResources({
@@ -1939,7 +1918,7 @@ export class PixiRenderer {
     }
 
     const warmTex = atlas.get('plane_flamer_p1_b0');
-    const warmShotTex = atlas.get('shot_spread_lv1');
+    const warmShotTex = atlas.get('v8_shot_spread_lv1_0');
     this.playerShotPool.begin();
     const warmShot = this.playerShotPool.next(warmShotTex);
     warmShot.position.set(16, 16);
@@ -2049,13 +2028,11 @@ export class PixiRenderer {
       const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
       const packSectorId = resolveSectorPackId(sectorId);
       const sectorBaked = bakeSectorPack(packSectorId, { includeNormals: false });
-      const stageBundle = isV8ArtEnabled()
-        ? (this.v8StageSectorId === sectorId ? this.v8StageBundle : peekV8StagePackBundle(sectorId))
-        : null;
+      const stageBundle = this.v8StageSectorId === sectorId ? this.v8StageBundle : peekV8StagePackBundle(sectorId);
       this.v8StageBundle = stageBundle;
       this.v8StageSectorId = stageBundle ? sectorId : null;
       this.mountSectorAtlasWithV8(hybrid, sectorId, sectorBaked, stageBundle);
-      if (isV8ArtEnabled() && isV8AuditQueryEnabled()) hybrid.setLegacyLookupTracking(true);
+      if (isV8AuditQueryEnabled()) hybrid.setLegacyLookupTracking(true);
       this.syncMergedBakedView(sectorBaked);
       this.hybridAtlas = hybrid;
       this.atlas = hybrid;
@@ -2213,8 +2190,8 @@ export class PixiRenderer {
     const asyncLoad = pending.length > 0 ? Promise.all(pending).then(() => undefined) : null;
     const afterLoad = (): void => {
       if (seq !== this.prepareSectorSeq || this.disposed) return;
-      const tileReady = !isV8ArtEnabled() || isStageTileTerrain(this.terrainField);
-      const packsReady = !isV8ArtEnabled() || this.customBaked !== null || this.v8StageSectorId === sectorId;
+      const tileReady = isStageTileTerrain(this.terrainField);
+      const packsReady = this.customBaked !== null || this.v8StageSectorId === sectorId;
       if (this.activeSectorId === sectorId && tileReady && packsReady) return;
       if (this.runtimeMounted && this.atlas) this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx);
     };
@@ -2301,7 +2278,7 @@ export class PixiRenderer {
 
     if (this.hybridAtlas) {
       const sectorBaked = bakeSectorPack(packSectorId, { includeNormals: false });
-      const stageBundle = isV8ArtEnabled() ? peekV8StagePackBundle(sectorId) : null;
+      const stageBundle = peekV8StagePackBundle(sectorId);
       this.v8StageBundle = stageBundle;
       this.v8StageSectorId = stageBundle ? sectorId : null;
       this.mountSectorAtlasWithV8(this.hybridAtlas, sectorId, sectorBaked, stageBundle);
@@ -2685,9 +2662,6 @@ export class PixiRenderer {
    * fallback) and the playfield is at least 3 screen px per logical px; otherwise `'off'`.
    */
   private resolveCrtPresent(devW: number, devH: number): CrtMode {
-    // h1: CRT present pass is a v0.8 feature behind `isV8ArtEnabled()` (MERGE_REVIEW P1-2).
-    if (!isV8ArtEnabled()) return 'off';
-    // end h1
     const req = this.urlCrtOverride ?? this.settings.crtMode ?? 'off';
     if (req === 'off' || this.crtShaderFailed) return 'off';
     const eff = this.effectiveGraphicsQuality();
@@ -2977,7 +2951,7 @@ export class PixiRenderer {
       activeLights: this.activeLightsCount,
       presentPassActive: this.presentPassActive,
       crtActive: this.crtActive, // c1
-      v8ArtEnabled: isV8ArtEnabled(),
+      v8ArtEnabled: true,
       stageTileTerrainActive: isStageTileTerrain(this.terrainField),
       v8LoadedPacks: [
         ...(this.v8CoreBundle?.dirs ?? []),
@@ -3354,8 +3328,7 @@ export class PixiRenderer {
     s.position.copyFrom(base.position);
     s.rotation = base.rotation;
     s.scale.copyFrom(base.scale);
-    // a1: under ?v8art=1 use a ~55% warm-ivory hit-flash tint (reducedFlash aware) to preserve large-sprite shading
-    const style = resolveHitFlashStyle(a, isV8ArtEnabled(), this.settings.reducedFlash);
+    const style = resolveHitFlashStyle(a, true, this.settings.reducedFlash);
     s.tint = style.tint;
     s.alpha = style.alpha;
     // end a1
@@ -3622,8 +3595,8 @@ export class PixiRenderer {
       const ground = en.layer === 'ground';
       this.drawEnemy(world, en, alpha, scrollSpeedFx, atlas, ground, ground ? gp : ap, ground ? gf : af);
     }
-    // Pass 3 (v0.8): 1–2 tick incandescent white death-silhouette flash for dying medium/large enemies before explosion
-    if (isV8ArtEnabled()) {
+    // Pass 3: 1–2 tick incandescent white death-silhouette flash for dying medium/large enemies before explosion
+    {
       const scrollPx = this.scrollPxScratch;
       const peak = this.settings.reducedFlash ? 0.5 : 1.0;
       for (const df of this.vfx.deathFlashes) {
@@ -3727,7 +3700,7 @@ export class PixiRenderer {
     if (this.v8Pack && en.parentEnemyUid >= 0 && this.drawV8LinkedTurret(world, en, alpha, scrollSpeedFx, id, atlas, pool, flashPool)) return;
     if ((ground && SEA_WAKE_ENEMIES.has(enemyIdStr)) || rig?.wakeY !== undefined) {
       const wakeFrame = (world.tick >> 3) & 1;
-      const v8Wake = isV8ArtEnabled() && atlas.has(V8_STERN_WAKE_IDS[0]);
+      const v8Wake = atlas.has(V8_STERN_WAKE_IDS[0]);
       const wakeId: SpriteId = v8Wake
         ? V8_STERN_WAKE_IDS[wakeFrame]!
         : wakeFrame === 0
@@ -4518,7 +4491,6 @@ export class PixiRenderer {
     }
 
     // 2. L1b — Dedicated 48-slot baked charred ground husks (anchored to scrollPx)
-    const v8Art = isV8ArtEnabled();
     const hp = this.huskPool;
     const gsp = this.groundSmokePool;
     hp.begin();
@@ -4533,8 +4505,8 @@ export class PixiRenderer {
       if (!atlas.has(huskId)) continue;
       const s = this.place(hp, atlas, huskId, h.x, sy);
       s.alpha = h.sinking ? 0.96 * Math.max(0, 1 - h.ageTicks / V8_SINK_TICKS) : 0.96;
-      // v0.8 burning wreck treatment: works with ANY wreck sprite supplied by unit packs (scales from actual bounds)
-      if (v8Art && !h.sinking && h.ageTicks < V8_WRECK_BURN_TICKS && atlas.has(V8_FIRE_IDS[0])) {
+      // Burning wreck treatment: works with ANY wreck sprite supplied by unit packs (scales from actual bounds)
+      if (!h.sinking && h.ageTicks < V8_WRECK_BURN_TICKS && atlas.has(V8_FIRE_IDS[0])) {
         const entry = atlas.entry(huskId);
         const ps = this.spritePixelScale(huskId);
         const offsets = v8WreckFireOffsets(entry.width / ps, entry.height / ps);
@@ -4549,51 +4521,40 @@ export class PixiRenderer {
     }
     hp.end();
 
-    // 3. L1c — Rising dark smoke plumes & v0.8 fresh crater flames
+    // 3. L1c — Rising dark smoke plumes & fresh crater flames
     const sg = this.smokeGraphics;
     sg.clear();
-    if (v8Art) {
-      // Fresh burning craters (and large burning oil slicks) dance with 4-frame pixel fire
-      if (atlas.has(V8_FIRE_IDS[0])) {
-        for (let di = 0; di < this.vfx.decals.length; di++) {
-          const d = this.vfx.decals[di]!;
-          if (!d.active || d.burnTicks <= 0 || d.ageTicks >= d.burnTicks) continue;
-          const dy = VfxSystem.groundAnchoredY(d.y, d.scrollAtSpawnPx, scrollPx);
-          if (dy < -32 || dy > PLAYFIELD_H + 32) continue;
-          const fade = d.ageTicks > d.burnTicks - 36 ? (d.burnTicks - d.ageTicks) / 36 : 1;
-          const isLg = d.spriteId === 'v8_crater_40' || d.spriteId === 'v8_water_slick_40';
-          const fireId = V8_FIRE_IDS[(fireBaseTick + di) & 3]!;
-          const f = this.place(gsp, atlas, fireId, d.x + (isLg ? -4 : 0), dy + 2);
-          f.alpha = fade;
-          if (isLg) {
-            const f2 = this.place(gsp, atlas, V8_FIRE_IDS[(fireBaseTick + di + 2) & 3]!, d.x + 5, dy - 2);
-            f2.alpha = fade * 0.92;
-            f2.scale.set(f2.scale.x * 0.85, f2.scale.y * 0.85);
-          }
+    // Fresh burning craters (and large burning oil slicks) dance with 4-frame pixel fire
+    if (atlas.has(V8_FIRE_IDS[0])) {
+      for (let di = 0; di < this.vfx.decals.length; di++) {
+        const d = this.vfx.decals[di]!;
+        if (!d.active || d.burnTicks <= 0 || d.ageTicks >= d.burnTicks) continue;
+        const dy = VfxSystem.groundAnchoredY(d.y, d.scrollAtSpawnPx, scrollPx);
+        if (dy < -32 || dy > PLAYFIELD_H + 32) continue;
+        const fade = d.ageTicks > d.burnTicks - 36 ? (d.burnTicks - d.ageTicks) / 36 : 1;
+        const isLg = d.spriteId === 'v8_crater_40' || d.spriteId === 'v8_water_slick_40';
+        const fireId = V8_FIRE_IDS[(fireBaseTick + di) & 3]!;
+        const f = this.place(gsp, atlas, fireId, d.x + (isLg ? -4 : 0), dy + 2);
+        f.alpha = fade;
+        if (isLg) {
+          const f2 = this.place(gsp, atlas, V8_FIRE_IDS[(fireBaseTick + di + 2) & 3]!, d.x + 5, dy - 2);
+          f2.alpha = fade * 0.92;
+          f2.scale.set(f2.scale.x * 0.85, f2.scale.y * 0.85);
         }
       }
-      // 4-frame pixel-art smoke puffs (2 sizes), replacing Graphics.circle() smoke
-      for (const sm of this.vfx.smokePuffs) {
-        if (!sm.active) continue;
-        const sy = sm.groundAnchored ? VfxSystem.groundAnchoredY(sm.y, sm.scrollAtSpawnPx, scrollPx) : sm.y;
-        if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
-        const t = sm.ageTicks / Math.max(1, sm.maxTicks);
-        const frame = Math.min(3, Math.floor(t * 4)) as 0 | 1 | 2 | 3;
-        const smokeId = sm.maxRadius > 8 ? V8_SMOKE_LG_IDS[frame]! : V8_SMOKE_SM_IDS[frame]!;
-        if (!atlas.has(smokeId)) continue;
-        const p = this.place(gsp, atlas, smokeId, sm.x, sy);
-        const life = 1 - t;
-        p.alpha = Math.min(0.7, sm.alpha * (0.45 + 0.55 * life));
-      }
-    } else {
-      for (const sm of this.vfx.smokePuffs) {
-        if (!sm.active) continue;
-        const sy = sm.groundAnchored ? VfxSystem.groundAnchoredY(sm.y, sm.scrollAtSpawnPx, scrollPx) : sm.y;
-        if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
-        const life = 1 - sm.ageTicks / Math.max(1, sm.maxTicks);
-        sg.circle(Math.round(sm.x * RENDER_SCALE), Math.round(sy * RENDER_SCALE), Math.max(2, sm.radius * RENDER_SCALE))
-          .fill({ color: sm.color, alpha: Math.min(0.4, sm.alpha * life) });
-      }
+    }
+    // 4-frame pixel-art smoke puffs (2 sizes)
+    for (const sm of this.vfx.smokePuffs) {
+      if (!sm.active) continue;
+      const sy = sm.groundAnchored ? VfxSystem.groundAnchoredY(sm.y, sm.scrollAtSpawnPx, scrollPx) : sm.y;
+      if (sy < -40 || sy > PLAYFIELD_H + 40) continue;
+      const t = sm.ageTicks / Math.max(1, sm.maxTicks);
+      const frame = Math.min(3, Math.floor(t * 4)) as 0 | 1 | 2 | 3;
+      const smokeId = sm.maxRadius > 8 ? V8_SMOKE_LG_IDS[frame]! : V8_SMOKE_SM_IDS[frame]!;
+      if (!atlas.has(smokeId)) continue;
+      const p = this.place(gsp, atlas, smokeId, sm.x, sy);
+      const life = 1 - t;
+      p.alpha = Math.min(0.7, sm.alpha * (0.45 + 0.55 * life));
     }
     gsp.end();
   }
@@ -4679,7 +4640,6 @@ export class PixiRenderer {
     g.clear();
     pool.begin();
     const scrollPx = this.scrollPxScratch;
-    const v8Art = isV8ArtEnabled();
 
     // 1. Water geysers, splashes, concentric ripples & muted amber-copper slag splashes
     for (const wf of this.vfx.waterFx) {
@@ -4689,16 +4649,13 @@ export class PixiRenderer {
       const t = wf.ageTicks / Math.max(1, wf.maxTicks);
       const fade = 1 - t;
       if (wf.kind === 'ripple') {
-        if (v8Art && atlas.has(V8_WATER_RIPPLE_IDS[0])) {
+        if (atlas.has(V8_WATER_RIPPLE_IDS[0])) {
           const rFrame = Math.min(3, Math.floor(t * 4)) as 0 | 1 | 2 | 3;
           const rSp = this.place(pool, atlas, V8_WATER_RIPPLE_IDS[rFrame]!, wf.x, sy);
           rSp.alpha = 0.88 * Math.min(1, fade * 1.6);
-        } else {
-          g.circle(Math.round(wf.x * RENDER_SCALE), Math.round(sy * RENDER_SCALE), Math.max(3, wf.radius * RENDER_SCALE))
-            .stroke({ width: 2, color: wf.foamColor, alpha: 0.65 * fade });
         }
       } else if (wf.kind === 'splash_sm') {
-        if (v8Art && atlas.has(V8_WATER_SPLASH_SM_IDS[0])) {
+        if (atlas.has(V8_WATER_SPLASH_SM_IDS[0])) {
           const sFrame = Math.min(3, Math.floor(t * 4)) as 0 | 1 | 2 | 3;
           const sp = this.place(pool, atlas, V8_WATER_SPLASH_SM_IDS[sFrame]!, wf.x, sy);
           sp.alpha = 0.95 * Math.min(1, fade * 1.8);
@@ -4716,51 +4673,25 @@ export class PixiRenderer {
         const dropY = ry - Math.round(colH * 0.7) + Math.round(t * t * 14);
         g.circle(rx - spread, dropY, 3).fill({ color: wf.foamColor, alpha: 0.8 * fade });
         g.circle(rx + spread, dropY, 3).fill({ color: wf.color, alpha: 0.8 * fade });
-      } else if (v8Art && atlas.has(V8_WATER_SPLASH_LG_IDS[0])) {
+      } else if (atlas.has(V8_WATER_SPLASH_LG_IDS[0])) {
         const frame = Math.min(5, Math.floor(t * 6)) as 0 | 1 | 2 | 3 | 4 | 5;
         const s = this.place(pool, atlas, V8_WATER_SPLASH_LG_IDS[frame]!, wf.x, sy);
         s.alpha = t > 0.75 ? Math.max(0.2, (1 - t) / 0.25) : 1.0;
-      } else {
-        const frame = Math.min(3, Math.floor(t * 4));
-        const geyserId = WATER_GEYSER_FRAMES[frame]!;
-        const sc = Math.max(0.55, Math.min(1.15, wf.maxHeight / 22));
-        const s = this.place(pool, atlas, geyserId, wf.x, sy - 10 * sc);
-        s.scale.set(s.scale.x * sc, s.scale.y * sc);
-        s.alpha = t > 0.7 ? Math.max(0.15, (1 - t) / 0.3) * 0.92 : 0.92;
       }
     }
 
-    // 2. Tumbling debris shards (v0.8: 4 types × 4 tumbling frames; legacy: 2× armor plates + vector girders)
+    // 2. Tumbling debris shards (4 types × 4 tumbling frames)
     for (let i = 0; i < this.vfx.debris.length; i++) {
       const db = this.vfx.debris[i]!;
       if (!db.active) continue;
       const sy = db.groundAnchored ? VfxSystem.groundAnchoredY(db.y, db.scrollAtSpawnPx, scrollPx) : db.y;
       if (sy < -32 || sy > PLAYFIELD_H + 32) continue;
       const fade = Math.min(1, (1 - db.ageTicks / Math.max(1, db.maxTicks)) * 2);
-      if (v8Art) {
-        const shardId = v8DebrisSpriteId(db.kind, db.ageTicks, i);
-        if (atlas.has(shardId)) {
-          const s = this.place(pool, atlas, shardId, db.x, sy);
-          if (db.scale !== 1) s.scale.set(s.scale.x * db.scale, s.scale.y * db.scale);
-          s.alpha = fade;
-          continue;
-        }
-      }
-      if (db.kind === 'girder') {
-        const rx = Math.round(db.x * RENDER_SCALE);
-        const ry = Math.round(sy * RENDER_SCALE);
-        const len = 14 * db.scale;
-        const c = Math.cos(db.rotation);
-        const s = Math.sin(db.rotation);
-        g.moveTo(rx - c * len * 0.5, ry - s * len * 0.5)
-          .lineTo(rx + c * len * 0.5, ry + s * len * 0.5)
-          .stroke({ width: 4 * db.scale, color: db.color, alpha: 0.9 * fade });
-      } else {
-        const plateId = DEBRIS_PLATE_SPRITES[i % 3]!;
-        const s = this.place(pool, atlas, plateId, db.x, sy);
-        s.rotation = db.rotation;
-        s.scale.set(s.scale.x * db.scale, s.scale.y * db.scale);
-        s.alpha = 0.92 * fade;
+      const shardId = v8DebrisSpriteId(db.kind, db.ageTicks, i);
+      if (atlas.has(shardId)) {
+        const s = this.place(pool, atlas, shardId, db.x, sy);
+        if (db.scale !== 1) s.scale.set(s.scale.x * db.scale, s.scale.y * db.scale);
+        s.alpha = fade;
       }
     }
 
@@ -4772,7 +4703,7 @@ export class PixiRenderer {
         .fill({ color: cs.color, alpha: 0.9 * fade });
     }
 
-    // 4. Pressurized 2× steam jets & blue electrical arcs
+    // 4. Pressurized 1× steam jets & blue electrical arcs
     for (const sa of this.vfx.steamArcs) {
       if (!sa.active) continue;
       const t = sa.ageTicks / Math.max(1, sa.maxTicks);
@@ -4792,11 +4723,9 @@ export class PixiRenderer {
         g.moveTo(rx, ry).lineTo(mx, my).lineTo(ex, ey)
           .stroke({ width: isWildfire ? 2 : 1.5, color: sa.coreColor, alpha: 0.95 * fade });
       } else {
-        // p1: use v0.8 1× pressurized steam jet sprites under `?v8art=1`
         const steamIdx = Math.min(2, Math.floor(t * 3));
-        const steamId: SpriteId =
-          v8Art && atlas.has(V8_STEAM_JET_IDS[steamIdx]!) ? V8_STEAM_JET_IDS[steamIdx]! : STEAM_JET_SPRITES[steamIdx]!;
-        // end p1
+        const steamId: SpriteId = V8_STEAM_JET_IDS[steamIdx]!;
+        if (!atlas.has(steamId)) continue;
         const s = this.place(pool, atlas, steamId, sa.x, sa.y);
         if (sa.vx !== 0 || sa.vy !== 0) s.rotation = Math.atan2(sa.vy, sa.vx);
         const sc = 0.7 + 0.55 * t;
@@ -4805,20 +4734,14 @@ export class PixiRenderer {
       }
     }
 
-    // 5. Brief <= 4-tick enemy muzzle flashes (v0.8: 3-frame oriented sprite in 2 sizes; legacy: circles)
+    // 5. Brief <= 4-tick enemy muzzle flashes (3-frame oriented sprite in 2 sizes)
     for (const mf of this.vfx.enemyMuzzles) {
       if (!mf.active) continue;
-      if (v8Art && atlas.has(V8_ENEMY_MUZZLE_SM_IDS[0])) {
+      if (atlas.has(V8_ENEMY_MUZZLE_SM_IDS[0])) {
         const f = Math.min(2, Math.floor((mf.ageTicks / Math.max(1, mf.maxTicks)) * 3)) as 0 | 1 | 2;
         const mId = mf.large ? V8_ENEMY_MUZZLE_LG_IDS[f]! : V8_ENEMY_MUZZLE_SM_IDS[f]!;
         const s = this.place(pool, atlas, mId, mf.x, mf.y);
         s.rotation = Math.atan2(mf.dirY, mf.dirX) + QUARTER_TURN;
-      } else {
-        const fade = 1 - mf.ageTicks / Math.max(1, mf.maxTicks);
-        const rx = Math.round(mf.x * RENDER_SCALE);
-        const ry = Math.round(mf.y * RENDER_SCALE);
-        g.circle(rx, ry, 5 * fade + 2).fill({ color: RUNTIME_COLORS.enemyMuzzleFlash.color, alpha: 0.9 * fade });
-        g.circle(rx, ry, 2.5 * fade + 1).fill({ color: RUNTIME_COLORS.enemyMuzzleCore.color, alpha: 0.95 * fade });
       }
     }
     pool.end();
@@ -4930,97 +4853,69 @@ export class PixiRenderer {
           });
         }
       } else if (h.kind === 'cryo_zone') {
-        // p5: v0.8 cryo_zone draws a unified 1 px frost perimeter (no inner ring, no crossing arcs over the player)
-        if (isV8ArtEnabled()) {
-          const steps = 48;
-          const stepAng = TWO_PI / steps;
-          const hazards = world.pools.hazards;
-          const hIdx = hazards.indexOf(h);
-          if (h.telegraphTicks > 0) {
-            const teleAlpha = 0.42 + 0.14 * pulse;
-            for (let i = 0; i < steps; i += 2) {
-              const a0 = i * stepAng;
-              const a1 = (i + 1) * stepAng;
-              const am = a0 + stepAng * 0.5;
-              const mx = hx + Math.cos(am) * rPx;
-              const my = hy + Math.sin(am) * rPx;
-              let covered = false;
-              for (let j = 0; j < hazards.length; j++) {
-                const o = hazards[j]!;
-                if (!o.active || o.kind !== 'cryo_zone' || o === h) continue;
-                if (o.telegraphTicks > 0 && j > hIdx) continue;
-                const ox = Math.round(fx(o.x) * RENDER_SCALE);
-                const oy = Math.round(fx(o.y) * RENDER_SCALE);
-                const or = Math.max(8, fx(o.radiusFx)) * RENDER_SCALE - 0.5;
-                const dx = mx - ox;
-                const dy = my - oy;
-                if (dx * dx + dy * dy < or * or) {
-                  covered = true;
-                  break;
-                }
+        // Unified 1 px frost perimeter (no inner ring, no crossing arcs over the player)
+        const steps = 48;
+        const stepAng = TWO_PI / steps;
+        const hazards = world.pools.hazards;
+        const hIdx = hazards.indexOf(h);
+        if (h.telegraphTicks > 0) {
+          const teleAlpha = 0.42 + 0.14 * pulse;
+          for (let i = 0; i < steps; i += 2) {
+            const a0 = i * stepAng;
+            const a1 = (i + 1) * stepAng;
+            const am = a0 + stepAng * 0.5;
+            const mx = hx + Math.cos(am) * rPx;
+            const my = hy + Math.sin(am) * rPx;
+            let covered = false;
+            for (let j = 0; j < hazards.length; j++) {
+              const o = hazards[j]!;
+              if (!o.active || o.kind !== 'cryo_zone' || o === h) continue;
+              if (o.telegraphTicks > 0 && j > hIdx) continue;
+              const ox = Math.round(fx(o.x) * RENDER_SCALE);
+              const oy = Math.round(fx(o.y) * RENDER_SCALE);
+              const or = Math.max(8, fx(o.radiusFx)) * RENDER_SCALE - 0.5;
+              const dx = mx - ox;
+              const dy = my - oy;
+              if (dx * dx + dy * dy < or * or) {
+                covered = true;
+                break;
               }
-              if (covered) continue;
-              g.moveTo(hx + Math.cos(a0) * rPx, hy + Math.sin(a0) * rPx)
-                .lineTo(hx + Math.cos(a1) * rPx, hy + Math.sin(a1) * rPx);
             }
-            g.stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.cryoRing.color, alpha: teleAlpha });
-          } else {
-            const fade = Math.min(1, h.remainingTicks / Math.max(1, Math.min(24, h.maxTicks)));
-            g.circle(hx, hy, rPx).fill({ color: RUNTIME_COLORS.cryoFill.color, alpha: 0.08 * fade });
-            for (let i = 0; i < steps; i++) {
-              const a0 = i * stepAng;
-              const a1 = (i + 1) * stepAng;
-              const am = a0 + stepAng * 0.5;
-              const mx = hx + Math.cos(am) * rPx;
-              const my = hy + Math.sin(am) * rPx;
-              let covered = false;
-              for (let j = 0; j < hazards.length; j++) {
-                const o = hazards[j]!;
-                if (!o.active || o.kind !== 'cryo_zone' || o.telegraphTicks > 0 || o === h) continue;
-                const ox = Math.round(fx(o.x) * RENDER_SCALE);
-                const oy = Math.round(fx(o.y) * RENDER_SCALE);
-                const or = Math.max(8, fx(o.radiusFx)) * RENDER_SCALE;
-                const dx = mx - ox;
-                const dy = my - oy;
-                const d2 = dx * dx + dy * dy;
-                const rLim = or - (j < hIdx ? -0.5 : 0.5);
-                if (d2 < rLim * rLim) {
-                  covered = true;
-                  break;
-                }
-              }
-              if (covered) continue;
-              g.moveTo(hx + Math.cos(a0) * rPx, hy + Math.sin(a0) * rPx)
-                .lineTo(hx + Math.cos(a1) * rPx, hy + Math.sin(a1) * rPx);
-            }
-            g.stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.cryoRing.color, alpha: 0.62 * fade });
+            if (covered) continue;
+            g.moveTo(hx + Math.cos(a0) * rPx, hy + Math.sin(a0) * rPx)
+              .lineTo(hx + Math.cos(a1) * rPx, hy + Math.sin(a1) * rPx);
           }
-        } else if (h.telegraphTicks > 0) {
-          // end p5
-          const teleFrac = Math.max(0.15, Math.min(1, h.telegraphTicks / 48));
-          g.circle(hx, hy, rPx).stroke({
-            width: 1.5 * RENDER_SCALE,
-            color: RUNTIME_COLORS.cryoRing.color,
-            alpha: 0.65 + 0.25 * pulse,
-          });
-          g.circle(hx, hy, Math.max(3, rPx * teleFrac)).stroke({
-            width: RENDER_SCALE,
-            color: RUNTIME_COLORS.cryoFrost.color,
-            alpha: 0.75,
-          });
+          g.stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.cryoRing.color, alpha: teleAlpha });
         } else {
           const fade = Math.min(1, h.remainingTicks / Math.max(1, Math.min(24, h.maxTicks)));
-          g.circle(hx, hy, rPx).fill({ color: RUNTIME_COLORS.cryoFill.color, alpha: 0.18 * fade });
-          g.circle(hx, hy, rPx).stroke({
-            width: 2 * RENDER_SCALE,
-            color: RUNTIME_COLORS.cryoRing.color,
-            alpha: 0.82 * fade,
-          });
-          g.circle(hx, hy, rPx * 0.72).stroke({
-            width: RENDER_SCALE,
-            color: RUNTIME_COLORS.cryoFrost.color,
-            alpha: (0.4 + 0.3 * pulse) * fade,
-          });
+          g.circle(hx, hy, rPx).fill({ color: RUNTIME_COLORS.cryoFill.color, alpha: 0.08 * fade });
+          for (let i = 0; i < steps; i++) {
+            const a0 = i * stepAng;
+            const a1 = (i + 1) * stepAng;
+            const am = a0 + stepAng * 0.5;
+            const mx = hx + Math.cos(am) * rPx;
+            const my = hy + Math.sin(am) * rPx;
+            let covered = false;
+            for (let j = 0; j < hazards.length; j++) {
+              const o = hazards[j]!;
+              if (!o.active || o.kind !== 'cryo_zone' || o.telegraphTicks > 0 || o === h) continue;
+              const ox = Math.round(fx(o.x) * RENDER_SCALE);
+              const oy = Math.round(fx(o.y) * RENDER_SCALE);
+              const or = Math.max(8, fx(o.radiusFx)) * RENDER_SCALE;
+              const dx = mx - ox;
+              const dy = my - oy;
+              const d2 = dx * dx + dy * dy;
+              const rLim = or - (j < hIdx ? -0.5 : 0.5);
+              if (d2 < rLim * rLim) {
+                covered = true;
+                break;
+              }
+            }
+            if (covered) continue;
+            g.moveTo(hx + Math.cos(a0) * rPx, hy + Math.sin(a0) * rPx)
+              .lineTo(hx + Math.cos(a1) * rPx, hy + Math.sin(a1) * rPx);
+          }
+          g.stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.cryoRing.color, alpha: 0.62 * fade });
         }
       }
     }
@@ -5278,10 +5173,7 @@ export class PixiRenderer {
       // Afterburner dash (`sys_thruster_afterburner`): every nozzle flares hot for the dash window
       const abScale = !pose.overrideActive && p.dashTicksRemaining > 0 ? Math.max(1.6, pose.afterburnerScale) : pose.afterburnerScale;
       if ((prop.kind === 'jet' || abScale > 1.2) && !(this.v8Pack && V7_JET_EXHAUST[weaponId])) { // p1: v8 jets draw their own plume below
-        // p1: use v0.8 1× afterburner sprites under `?v8art=1` (zero legacy `fx_afterburner_*` lookups)
-        const v8AbId = V8_AFTERBURNER_IDS[propFrame]!;
-        const jetId: SpriteId = isV8ArtEnabled() && atlas.has(v8AbId) ? v8AbId : AFTERBURNER_FRAMES[propFrame]!;
-        // end p1
+        const jetId: SpriteId = V8_AFTERBURNER_IDS[propFrame]!;
         const jetEntry = atlas.entry(jetId);
         const offsets = prop.kind === 'jet' ? prop.offsets : PROP_TAIL_JET_OFFSETS[weaponId];
         const jetTakeoffScaleX = inTakeoff ? 0.65 + 0.35 * takeoff.climbT : 1;
@@ -5347,11 +5239,8 @@ export class PixiRenderer {
       // Socketed wing weapon pods at Lv 2..6 (foreshortened cleanly with roll angle & takeoff scale)
       const podIdRaw = wingPodSpriteId(p.weaponLevel);
       if (podIdRaw !== null) {
-        // p1: use v0.8 1× armored wing pods under `?v8art=1` (zero legacy `wing_pod_lv*` lookups)
         const podLv = Math.max(2, Math.min(6, Math.trunc(p.weaponLevel))) as 2 | 3 | 4 | 5 | 6;
-        const v8PodId = V8_WING_POD_IDS[podLv];
-        const podId: SpriteId = isV8ArtEnabled() && atlas.has(v8PodId) ? v8PodId : podIdRaw;
-        // end p1
+        const podId: SpriteId = V8_WING_POD_IDS[podLv];
         const sockets = PLANE_WING_POD_SOCKETS[weaponId];
         for (const [ox, oy] of sockets) {
           const sx = ox * socketScale * bankSideScale(ox < 0 ? -1 : 1, bank5) * pose.scaleX * unitScale;
@@ -5470,17 +5359,12 @@ export class PixiRenderer {
   private drawPlayerFire(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas, app: Application): void {
     // Hit-stop freezes the sim (no shot motion), so sample at alpha 1: frozen shots never wobble.
     const shotAlpha = world.hitStopTicks > 0 ? 1 : alpha;
-    // h1: pass pack-alias check so VFX nozzle clip / muzzle lift match drawPlayers() (MERGE_REVIEW P2-4).
-    const v8Art = isV8ArtEnabled();
-    const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players, v8Art, this.isV8PlaneDrawn);
-    if (v8Art) {
-      appendV8FlamerRibbonStitches(world.pools.playerShots, world.players, shotAlpha, samples);
-    }
+    const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players, true, this.isV8PlaneDrawn);
+    appendV8FlamerRibbonStitches(world.pools.playerShots, world.players, shotAlpha, samples);
     appendArcBoltSamples(this.vfx, samples);
     // Muzzle flares move out of the dimmed L4 RT onto `L4b_PlayerMuzzles` + `L4c_PlayerFireEmissive`.
     this.muzzleSamples.length = 0;
-    appendMuzzleSamples(this.vfx, world, shotAlpha, this.muzzleSamples, v8Art, this.isV8PlaneDrawn);
-    // end h1
+    appendMuzzleSamples(this.vfx, world, shotAlpha, this.muzzleSamples, true, this.isV8PlaneDrawn);
     this.coverageDirty = true;
 
     const userOpacity = clampPlayerFireOpacity(this.settings.playerFireOpacity);
@@ -5753,36 +5637,20 @@ export class PixiRenderer {
     }
     // Curved Macross vapor contrail pips for Volt-Seeker missiles on L5
     // (zero-GC batched SpritePool BEFORE pickups/callouts so contrails draw cleanly underneath pickups).
-    const v8SeekerTrails = isV8ArtEnabled(); // x1
     for (const st of this.vfx.seekerTrails) {
       if (!st.active) continue;
-      // x1: v0.8 sprite vapor / volt-ion puffs (4 frames) replace the white squares for seeker trails
-      const v8TrailId = v8SeekerTrails ? v8SeekerTrailSpriteId(st.color, st.ageTicks, st.maxTicks) : null;
+      const v8TrailId = v8SeekerTrailSpriteId(st.color, st.ageTicks, st.maxTicks);
       if (v8TrailId !== null && atlas.has(v8TrailId)) {
         const ts = this.place(pool, atlas, v8TrailId, st.x, st.y);
-        // p1: lighter, cleaner seeker trail wisps (no faint additive fog smudge over snow/sand)
         ts.alpha = Math.min(0.56, 0.72 * (1 - st.ageTicks / Math.max(1, st.maxTicks)));
-        // end p1
-        continue;
-      } // end x1
-      const t = st.ageTicks / Math.max(1, st.maxTicks);
-      const fade = 1 - t;
-      const sz = Math.max(2, Math.round(st.radius * 2 * (0.75 + 0.55 * t) * RENDER_SCALE));
-      const sp = pool.next(Texture.WHITE);
-      sp.anchor.set(0.5, 0.5);
-      sp.position.set(Math.round(st.x * RENDER_SCALE), Math.round(st.y * RENDER_SCALE));
-      sp.width = sz;
-      sp.height = sz;
-      sp.tint = st.color;
-      sp.alpha = 0.42 * fade * fade;
+      }
     }
-    // Enemy Inferno burn embers (`e.burnTicks > 0`), v0.8 <25% HP flames, Beam Resonance halos, and Seeker lock brackets on L5.
+    // Enemy Inferno burn embers (`e.burnTicks > 0`), <25% HP flames, Beam Resonance halos, and Seeker lock brackets on L5.
     this.drawEnemyStatusAndLockFx(world, alpha, atlas);
-    this.x2DrawV8Anchors(world, atlas); // x2: v0.8 slag / solar anchor sprites (<= 40% alpha)
+    this.x2DrawV8Anchors(world, atlas);
     this.drawOverhaulPrimitives(world, alpha);
-    const v8ArtFx = isV8ArtEnabled();
-    // v0.8 heavy-kill 10-tick sprite shockwave rings (5 frames × 2t)
-    if (v8ArtFx && atlas.has(V8_SHOCKWAVE_IDS[0])) {
+    // Heavy-kill 10-tick sprite shockwave rings (5 frames × 2t)
+    if (atlas.has(V8_SHOCKWAVE_IDS[0])) {
       for (const sw of this.vfx.shockwaves) {
         if (!sw.active) continue;
         const sy = sw.groundAnchored ? VfxSystem.groundAnchoredY(sw.y, sw.scrollAtSpawnPx, scrollPx) : sw.y;
@@ -5801,24 +5669,15 @@ export class PixiRenderer {
         }
       }
     }
-    const hasV8Spark = v8ArtFx && atlas.has('v8_fx_spark_sm');
-    for (const sp of this.vfx.sparks) {
-      if (!sp.active) continue;
-      if (hasV8Spark) {
+    if (atlas.has('v8_fx_spark_sm')) {
+      for (const sp of this.vfx.sparks) {
+        if (!sp.active) continue;
         const sparkId: SpriteId = sp.size >= 2 ? 'v8_fx_spark_lg' : 'v8_fx_spark_sm';
         const s = this.place(pool, atlas, sparkId, sp.x, sp.y);
         if (sp.vx !== 0 || sp.vy !== 0) {
           s.rotation = Math.atan2(sp.vy, sp.vx) + QUARTER_TURN;
         }
         s.alpha = Math.min(1, (sp.life / sp.maxLife) * 1.8);
-      } else {
-        const s = pool.next(Texture.WHITE);
-        s.anchor.set(0, 0);
-        s.position.set(Math.round(sp.x * RENDER_SCALE), Math.round(sp.y * RENDER_SCALE));
-        s.width = sp.size * RENDER_SCALE;
-        s.height = sp.size * RENDER_SCALE;
-        s.tint = sp.color;
-        s.alpha = Math.min(1, (sp.life / sp.maxLife) * 1.6);
       }
     }
 
@@ -5826,68 +5685,52 @@ export class PixiRenderer {
       if (!pk.active) continue;
       const px = fx(pk.x - pk.vx * (1 - alpha));
       const py = fx(pk.y - pk.vy * (1 - alpha));
-      if (v8ArtFx) {
-        const bob = this.vfx.powerPickupBob(pk.uid);
-        let pid: SpriteId = PICKUP_SPRITES[pk.kind];
-        if (pk.kind === 'medal' || pk.kind === 'medal_cache') {
-          // v0.7 `medal_cache` (T4+ / Arcade Pure Zeppelin drop) shares the medal art, like the flag-off path.
-          const mf = ((this.vfx.vfxTick >> 2) + pk.uid) % 6;
-          const cand = `v8s_pickup_medal_${mf}` as SpriteId;
-          if (atlas.has(cand)) pid = cand;
-        } else if (pk.kind === 'power') {
-          const pf = ((this.vfx.vfxTick >> 2) + pk.uid) & 3;
-          const cand = `v8s_pickup_power_${pf}` as SpriteId;
-          pid = atlas.has(cand) ? cand : this.vfx.powerPickupGlint(pk.uid) ? 'pickup_p_glint' : 'pickup_p';
-        } else if (pk.kind === 'bomb' || pk.kind === 'retrofit_crate') {
-          // v0.7 retired the salvage and blueprint-fragment pickups (their v8s frames stay in the s2-small pack, unused).
-          const base = pk.kind === 'bomb' ? 'v8s_pickup_bomb' : 'v8s_pickup_blueprint';
-          const f4 = ((this.vfx.vfxTick >> 3) + pk.uid) & 3;
-          const cand = `${base}_${f4}` as SpriteId;
-          if (atlas.has(cand)) pid = cand;
-        }
-        // Visibility plate: a dark backing disc separates the pickup from bright terrain and a pulsing bright
-        // ring separates it from dark terrain (sea, forest), so every pickup kind reads on every ground.
-        // p1: when ANY pickup (including medals!) overlaps bright active player fire, draw a sleek dark halo
-        // under-plate and subtle pulse so medals drifting inside a flamer/spread/beam column stay instantly readable.
-        let overlapsFire = false;
-        for (let si = 0; si < this.shotSamples.length; si++) {
-          const sm = this.shotSamples[si]!;
-          if ((sm.alpha ?? 1) < 0.45) continue;
-          if (Math.abs(px - sm.x) <= 13 && Math.abs(py + bob - sm.y) <= 18) {
-            overlapsFire = true;
-            break;
-          }
-        }
-        if (pk.kind === 'medal') {
-          if (overlapsFire && atlas.has('v8_fx_pickup_back')) {
-            const bk = this.place(pool, atlas, 'v8_fx_pickup_back', px, py + bob);
-            bk.scale.set(bk.scale.x * 0.56, bk.scale.y * 0.56);
-            bk.alpha = 0.68;
-            const rf = ((this.vfx.vfxTick >> 2) + pk.uid) & 3;
-            const rg = this.place(pool, atlas, `v8_fx_pickup_ring_${rf}` as SpriteId, px, py + bob);
-            rg.scale.set(rg.scale.x * 0.56, rg.scale.y * 0.56);
-            rg.alpha = 0.48 + 0.24 * ((this.vfx.vfxTick >> 2) & 1);
-          } else {
-            const sh = this.place(pool, atlas, pid, px + 2, py + bob + 2);
-            sh.tint = 0x000000;
-            sh.alpha = 0.44;
-          }
-        } else if (atlas.has('v8_fx_pickup_back')) {
-          this.place(pool, atlas, 'v8_fx_pickup_back', px, py + bob).alpha = overlapsFire ? 0.78 : 0.55;
-          const rf = ((this.vfx.vfxTick >> 3) + pk.uid) & 3;
-          this.place(pool, atlas, `v8_fx_pickup_ring_${rf}` as SpriteId, px, py + bob);
-        }
-        // end p1
-        this.place(pool, atlas, pid, px, py + bob);
-        continue;
+      const bob = this.vfx.powerPickupBob(pk.uid);
+      let pid: SpriteId = PICKUP_SPRITES[pk.kind];
+      if (pk.kind === 'medal' || pk.kind === 'medal_cache') {
+        const mf = ((this.vfx.vfxTick >> 2) + pk.uid) % 6;
+        const cand = `v8s_pickup_medal_${mf}` as SpriteId;
+        if (atlas.has(cand)) pid = cand;
+      } else if (pk.kind === 'power') {
+        const pf = ((this.vfx.vfxTick >> 2) + pk.uid) & 3;
+        const cand = `v8s_pickup_power_${pf}` as SpriteId;
+        pid = atlas.has(cand) ? cand : this.vfx.powerPickupGlint(pk.uid) ? 'pickup_p_glint' : 'pickup_p';
+      } else if (pk.kind === 'bomb' || pk.kind === 'retrofit_crate') {
+        const base = pk.kind === 'bomb' ? 'v8s_pickup_bomb' : 'v8s_pickup_blueprint';
+        const f4 = ((this.vfx.vfxTick >> 3) + pk.uid) & 3;
+        const cand = `${base}_${f4}` as SpriteId;
+        if (atlas.has(cand)) pid = cand;
       }
-      if (pk.kind === 'power') {
-        // Subtle ±1 px bob + 2-frame gold glint so the `P` calls out to the player.
-        const id: SpriteId = this.vfx.powerPickupGlint(pk.uid) ? 'pickup_p_glint' : 'pickup_p';
-        this.place(pool, atlas, id, px, py + this.vfx.powerPickupBob(pk.uid));
-        continue;
+      // Visibility plate: dark backing disc on bright terrain + pulsing ring on dark terrain or over player fire.
+      let overlapsFire = false;
+      for (let si = 0; si < this.shotSamples.length; si++) {
+        const sm = this.shotSamples[si]!;
+        if ((sm.alpha ?? 1) < 0.45) continue;
+        if (Math.abs(px - sm.x) <= 13 && Math.abs(py + bob - sm.y) <= 18) {
+          overlapsFire = true;
+          break;
+        }
       }
-      this.place(pool, atlas, PICKUP_SPRITES[pk.kind], px, py);
+      if (pk.kind === 'medal') {
+        if (overlapsFire && atlas.has('v8_fx_pickup_back')) {
+          const bk = this.place(pool, atlas, 'v8_fx_pickup_back', px, py + bob);
+          bk.scale.set(bk.scale.x * 0.56, bk.scale.y * 0.56);
+          bk.alpha = 0.68;
+          const rf = ((this.vfx.vfxTick >> 2) + pk.uid) & 3;
+          const rg = this.place(pool, atlas, `v8_fx_pickup_ring_${rf}` as SpriteId, px, py + bob);
+          rg.scale.set(rg.scale.x * 0.56, rg.scale.y * 0.56);
+          rg.alpha = 0.48 + 0.24 * ((this.vfx.vfxTick >> 2) & 1);
+        } else {
+          const sh = this.place(pool, atlas, pid, px + 2, py + bob + 2);
+          sh.tint = 0x000000;
+          sh.alpha = 0.44;
+        }
+      } else if (atlas.has('v8_fx_pickup_back')) {
+        this.place(pool, atlas, 'v8_fx_pickup_back', px, py + bob).alpha = overlapsFire ? 0.78 : 0.55;
+        const rf = ((this.vfx.vfxTick >> 3) + pk.uid) & 3;
+        this.place(pool, atlas, `v8_fx_pickup_ring_${rf}` as SpriteId, px, py + bob);
+      }
+      this.place(pool, atlas, pid, px, py + bob);
     }
 
     // Rescue Beacons: pulsing aura + countdown ring.
@@ -5919,10 +5762,7 @@ export class PixiRenderer {
     // Destructible Ordnance (above player fire, ice-white warhead, never magenta/amber).
     for (const b of world.pools.enemyBullets) {
       if (!b.active || b.ordnanceKind === 'none') continue;
-      // p1: use v0.8 1× destructible ordnance sprites under `?v8art=1` (zero legacy `ordnance_*` lookups)
-      const v8OrdId = V8_ORDNANCE_IDS[b.ordnanceKind];
-      const id: SpriteId = v8ArtFx && atlas.has(v8OrdId) ? v8OrdId : ORDNANCE_SPRITES[b.ordnanceKind];
-      // end p1
+      const id: SpriteId = V8_ORDNANCE_IDS[b.ordnanceKind];
       const x = fx(b.x - b.vx * (1 - alpha));
       const y = fx(b.y - b.vy * (1 - alpha));
       const s = this.place(pool, atlas, id, x, y);
@@ -5978,9 +5818,7 @@ export class PixiRenderer {
     }
 
     // Power callouts (POWER +1!, LV n!, MAX POWER!, OVERCHARGE +1000!, POM OVERCHARGE!) live on L5: crisp 2× outline, never above L6 bullets.
-    // a6: keep floating popups clear of the in-playfield boss bar under ?v8art=1
-    const v8BossCalloutMinY = isV8ArtEnabled() && world.boss.active ? 28 : 0;
-    // end a6
+    const v8BossCalloutMinY = world.boss.active ? 28 : 0;
     for (const c of this.vfx.callouts) {
       if (!c.active || c.layer !== 'L5_ExplosionsPickups') continue;
       const texScale: 1 | 2 = c.scale >= 2 ? 2 : 1;
@@ -6127,7 +5965,7 @@ export class PixiRenderer {
   // x2 BEGIN: v0.8 N2 anchor sprites (Napalm Slag pool / Solar Flare) on L5, faded like the vector pass (<= 40% alpha).
   private x2AnchorSprites = false;
   private x2DrawV8Anchors(world: Readonly<WorldState>, atlas: SpriteAtlas): void {
-    this.x2AnchorSprites = isV8ArtEnabled() && atlas.has('v8_fx_torch_slag_0') && atlas.has('v8_fx_flamer_solar_0');
+    this.x2AnchorSprites = atlas.has('v8_fx_torch_slag_0') && atlas.has('v8_fx_flamer_solar_0');
     if (!this.x2AnchorSprites) return;
     const tick = this.settings.reducedFlash ? 0 : this.vfx.vfxTick;
     for (const s of world.pools.playerShots) {
@@ -6186,7 +6024,7 @@ export class PixiRenderer {
     const tick = this.vfx.vfxTick;
 
     // 0. v0.8 damage-state small flames on critically damaged enemies (< 25% HP)
-    if (isV8ArtEnabled() && atlas && atlas.has(V8_FIRE_IDS[0])) {
+    if (atlas && atlas.has(V8_FIRE_IDS[0])) {
       const fireFrameBase = tick >> 2;
       for (const en of world.pools.enemies) {
         if (!en.active || en.hpSub <= 0) continue;
@@ -6686,9 +6524,7 @@ export class PixiRenderer {
       const ry = Math.round(ly * RENDER_SCALE);
       const focus = (p.prevInputMask & INPUT_BIT.FOCUS) !== 0;
       const hull = PLANE_HULLS[p.weaponId];
-      // v0.8 (`?v8art=1`): shield rings sized to the hull actually drawn (the v0.8 player hull is larger than
-      // its v0.7 plane) and drawn as side arcs open at nose and tail, never smaller than v0.7's rings.
-      const v8Rings = isV8ArtEnabled() ? this.v8PlayerRingGeometry(p, atlas) : null;
+      const v8Rings = this.v8PlayerRingGeometry(p, atlas);
 
       // Shield rings sized to the plane's wingspan (2-shield Bulwark / `sys_aegis_cell` adds ring 2 at +2 px).
       // 1 vs 2 charges must read at a glance: ring 2 is near-full strength and a crisp charge-pip row sits on
@@ -6785,80 +6621,9 @@ export class PixiRenderer {
     }
   }
 
-  /** Draw an arcade banner (L5 combat alerts or L8 WARNING!/SECTOR CLEAR) with counter-scrolling chevron tapes & 1×/2× headlines. */
+  /** Draw a floating stencil arcade banner (L5 combat alerts or L8 WARNING!/SECTOR CLEAR). */
   private drawArcadeBanner(view: ActiveBannerView, g: Graphics, pool: SpritePool): void {
-    // h1: v0.8 floating stencil banners (?v8art=1; the view carries `floating` only under the flag)
-    if (view.floating === true) {
-      drawV8FloatBanner(view, g, pool, (text, color, scale) => this.textTexture(text, color, scale));
-      return;
-    }
-    // end h1
-    const a = view.alpha;
-    if (a <= 0.01) return;
-    const yTop2x = Math.round(view.yTop * RENDER_SCALE);
-    const yBot2x = Math.round(view.yBottom * RENDER_SCALE);
-    const bandH2x = Math.max(8, yBot2x - yTop2x);
-    const midX2x = Math.round((PLAYFIELD_W * 0.5) * RENDER_SCALE);
-
-    // Semi-opaque dark arcade backdrop band + crisp horizontal borders
-    g.rect(0, yTop2x, RENDER_W, bandH2x).fill({ color: view.bgColor, alpha: 0.84 * a });
-    g.rect(0, yTop2x, RENDER_W, RENDER_SCALE).fill({ color: view.borderColor, alpha: 0.92 * a });
-    g.rect(0, yBot2x - RENDER_SCALE, RENDER_W, RENDER_SCALE).fill({ color: view.borderColor, alpha: 0.92 * a });
-
-    // Counter-scrolling vermilion+amber (or caution amber+dark) diagonal hazard chevron tapes
-    if (view.hasChevrons) {
-      const tapeH = 6 * RENDER_SCALE;
-      const stripeW = 8 * RENDER_SCALE;
-      const period = stripeW * 2;
-      const offTop = Math.round(view.chevronOffsetPx * RENDER_SCALE);
-      // Top tape scrolls right (+offTop); bottom tape scrolls left (-offTop) — true counter-scrolling!
-      g.rect(0, yTop2x, RENDER_W, tapeH).fill({ color: view.chevronSecondaryColor, alpha: 0.92 * a });
-      g.rect(0, yBot2x - tapeH, RENDER_W, tapeH).fill({ color: view.chevronSecondaryColor, alpha: 0.92 * a });
-      for (let x = -period; x < RENDER_W + period * 2; x += period) {
-        const tx = x + offTop;
-        g.poly([tx, yTop2x + tapeH, tx + stripeW, yTop2x + tapeH, tx + stripeW + tapeH, yTop2x, tx + tapeH, yTop2x]).fill({
-          color: view.chevronPrimaryColor,
-          alpha: 0.95 * a,
-        });
-        const bx = x - offTop;
-        g.poly([bx, yBot2x, bx + stripeW, yBot2x, bx + stripeW - tapeH, yBot2x - tapeH, bx - tapeH, yBot2x - tapeH]).fill({
-          color: view.chevronPrimaryColor,
-          alpha: 0.95 * a,
-        });
-      }
-    }
-
-    const innerTop = view.yTop + (view.hasChevrons ? 9 : 4);
-    const innerBot = view.yBottom - (view.hasChevrons ? 9 : 4);
-    const innerMid = (innerTop + innerBot) * 0.5;
-
-    if (view.kicker) {
-      const ks = pool.next(this.textTexture(view.kicker, view.kickerColor, 1));
-      ks.anchor.set(0.5, 0.5);
-      ks.position.set(midX2x, Math.round((innerTop + 6) * RENDER_SCALE));
-      ks.alpha = a;
-    }
-
-    if (view.headline && view.blinkVisible) {
-      const hs = pool.next(this.textTexture(view.headline, view.headlineColor, view.headlineScale));
-      hs.anchor.set(0.5, 0.5);
-      const hy = view.kicker && view.subtitle
-        ? innerMid
-        : view.kicker
-          ? innerMid + 5
-          : view.subtitle
-            ? innerMid - 5
-            : innerMid;
-      hs.position.set(midX2x, Math.round(hy * RENDER_SCALE));
-      hs.alpha = a;
-    }
-
-    if (view.subtitle) {
-      const ss = pool.next(this.textTexture(view.subtitle, view.subtitleColor, 1));
-      ss.anchor.set(0.5, 0.5);
-      ss.position.set(midX2x, Math.round((innerBot - 6) * RENDER_SCALE));
-      ss.alpha = a;
-    }
+    drawV8FloatBanner(view, g, pool, (text, color, scale) => this.textTexture(text, color, scale));
   }
 
   // L8 (UNFILTERED, UNSHAKEN) ────────────────────────────────────────
@@ -6882,9 +6647,7 @@ export class PixiRenderer {
       this.drawArcadeBanner(l8Banner, g, pool);
     }
     const suppressLegacyBanner = l8Banner !== null || this.vfx.banners.isBossWarningActive();
-    // a6: keep floating L8 score/dismantle popups clear of the in-playfield boss bar under ?v8art=1
-    const v8HudCalloutMinY = isV8ArtEnabled() && frame.world.boss.active ? 28 : 0;
-    // end a6
+    const v8HudCalloutMinY = frame.world.boss.active ? 28 : 0;
     for (const c of this.vfx.callouts) {
       if (!c.active || c.layer !== 'L8_InWorldHUD') continue;
       if (c.banner && suppressLegacyBanner) continue;

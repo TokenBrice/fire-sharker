@@ -13,7 +13,6 @@
  */
 import type { SectorTilemapDef } from '@content/types';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
-import { isV8ArtEnabled } from '../../v8art';
 import { GLINT_CELL, GLINT_CHANCE, TILE, type SeaFx } from './geometry';
 
 /** Committed `assets/tiles/<stage>/tileset.json` (fields the runtime reads). */
@@ -468,9 +467,9 @@ export function registeredCoreStageTileKits(): readonly string[] {
   return [...KITS.values()].filter((k) => Boolean(k.def.core)).map((k) => k.def.sectorId);
 }
 
-/** True when a Core sector draws from its chunk-map tile kit: flag on and Core kit registered. */
+/** True when a Core sector draws from its chunk-map tile kit: Core kit registered. */
 export function coreStageTilesApply(sectorId: string): boolean {
-  return Boolean(KITS.get(sectorId)?.def.core) && isV8ArtEnabled();
+  return Boolean(KITS.get(sectorId)?.def.core);
 }
 // end b1
 
@@ -617,20 +616,19 @@ export function loadStageTiles(sectorId: string): Promise<StageTileData | null> 
   return p;
 }
 
-/** True when `sectorId` draws from its tile kit for this tilemap: flag on, kit registered, built-in semantic grid. */
+/** True when `sectorId` draws from its tile kit for this tilemap: kit registered and built-in semantic grid. */
 export function stageTilesApply(sectorId: string, tilemap: SectorTilemapDef): boolean {
   return (
     KITS.has(sectorId) &&
-    (CLASSIC_TILEMAPS as Readonly<Record<string, SectorTilemapDef | undefined>>)[sectorId] === tilemap &&
-    isV8ArtEnabled()
+    (CLASSIC_TILEMAPS as Readonly<Record<string, SectorTilemapDef | undefined>>)[sectorId] === tilemap
   );
 }
 
 /**
- * Promise to await before building `sectorId`'s terrain field, or null when nothing needs loading (flag off, no kit,
+ * Promise to await before building `sectorId`'s terrain field, or null when nothing needs loading (no kit,
  * already decoded, or a previous load failed).
  */
 export function stageTileKitPending(sectorId: string): Promise<unknown> | null {
-  if (!KITS.has(sectorId) || !isV8ArtEnabled() || peekStageTileData(sectorId) || failed.has(sectorId)) return null;
+  if (!KITS.has(sectorId) || peekStageTileData(sectorId) || failed.has(sectorId)) return null;
   return loadStageTiles(sectorId);
 }

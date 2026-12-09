@@ -23,14 +23,13 @@ export interface HitFlashStyle {
 
 /**
  * Map a raw hit-flash alpha from `VfxSystem.hitFlashAlpha` to `(tint, alpha)`.
- * Flag off returns `{ tint: 0xffffff, alpha: rawAlpha }` unchanged.
  */
 export function resolveHitFlashStyle(
   rawAlpha: number,
-  v8Art: boolean,
-  reducedFlash: boolean,
+  _v8Art = true,
+  reducedFlash = false,
 ): HitFlashStyle {
-  if (!v8Art || rawAlpha <= 0) {
+  if (rawAlpha <= 0) {
     return { tint: 0xffffff, alpha: rawAlpha };
   }
   const scale = reducedFlash

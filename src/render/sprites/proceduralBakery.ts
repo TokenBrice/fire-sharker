@@ -125,7 +125,6 @@ import {
   type PlanePropulsionSocketSpec,
   type PlaneSpriteId,
 } from './bakery/weaponPlanes';
-import { isV8ArtEnabled } from '../v8art';
 
 export { V8_FX_SPRITE_IDS, V8_FX_SPRITE_ID_SET, bakeV8FxSprites1x, type V8FxSpriteId };
 
@@ -940,7 +939,7 @@ export function bakeCoreSprites(opts?: {
   readonly includeV8Fx?: boolean;
 }): Map<SpriteId, RawBakedSprite> {
   const includeNormals = opts?.includeNormals ?? false;
-  const includeV8Fx = opts?.includeV8Fx ?? isV8ArtEnabled();
+  const includeV8Fx = opts?.includeV8Fx ?? true;
   const merged = new Map<string, BakedSprite2x>();
   const sources = [
     bakePlaneAuxiliaries({ includeNormals }),

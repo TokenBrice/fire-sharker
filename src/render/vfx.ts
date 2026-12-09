@@ -95,7 +95,6 @@ import {
 } from './sprites/bakery/v8Fx';
 import type { TerrainSurfaceSampler } from './terrain/types';
 import { isNonSolidSurface } from './terrain/types'; // x2
-import { isV8ArtEnabled } from './v8art';
 import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane muzzle / nozzle lifts
 // x1: v0.8 PL-7 beam / VX-5 seeker routing
 import {
@@ -341,85 +340,6 @@ function tierOf(level: number): Tier {
   return 1;
 }
 
-const SPREAD_CENTER_IDS: Readonly<Record<Tier, SpriteId>> = {
-  1: 'shot_spread_lv1',
-  2: 'shot_spread_lv2',
-  3: 'shot_spread_lv3',
-  4: 'shot_spread_lv4',
-  5: 'shot_spread_lv5',
-  6: 'shot_spread_lv6',
-};
-const SPREAD_SIDE_IDS: Readonly<Record<Tier, SpriteId>> = {
-  1: 'shot_spread_lv1_side',
-  2: 'shot_spread_lv2_side',
-  3: 'shot_spread_lv3_side',
-  4: 'shot_spread_lv4_side',
-  5: 'shot_spread_lv5_side',
-  6: 'shot_spread_lv6_side',
-};
-const FLAME_IDS: Readonly<Record<Tier, SpriteId>> = {
-  1: 'shot_flame_lv1',
-  2: 'shot_flame_lv2',
-  3: 'shot_flame_lv3',
-  4: 'shot_flame_lv4',
-  5: 'shot_flame_lv5',
-  6: 'shot_flame_lv6',
-};
-const FLAME_ALT_IDS: Readonly<Record<3 | 4 | 5 | 6, SpriteId>> = {
-  3: 'shot_flame_lv3_alt',
-  4: 'shot_flame_lv4_alt',
-  5: 'shot_flame_lv5_alt',
-  6: 'shot_flame_lv6_alt',
-};
-const BACKDRAFT_IDS: Readonly<Record<Tier, SpriteId>> = {
-  1: 'shot_flame_backdraft_lv1',
-  2: 'shot_flame_backdraft_lv2',
-  3: 'shot_flame_backdraft_lv3',
-  4: 'shot_flame_backdraft_lv4',
-  5: 'shot_flame_backdraft_lv5',
-  6: 'shot_flame_backdraft_lv6',
-};
-const BEAM_IDS: Readonly<Record<Tier, SpriteId>> = {
-  1: 'shot_beam_lv1',
-  2: 'shot_beam_lv2',
-  3: 'shot_beam_lv3',
-  4: 'shot_beam_lv4',
-  5: 'shot_beam_lv5',
-  6: 'shot_beam_lv6',
-};
-const SEEKER_IDS: Readonly<Record<Tier, SpriteId>> = {
-  1: 'shot_seeker_lv1',
-  2: 'shot_seeker_lv2',
-  3: 'shot_seeker_lv3',
-  4: 'shot_seeker_lv4',
-  5: 'shot_seeker_lv5',
-  6: 'shot_seeker_lv6',
-};
-const FLAMER_THIN_IDS: readonly [SpriteId, SpriteId, SpriteId, SpriteId] = [
-  'shot_flamer_thin_0',
-  'shot_flamer_thin_1',
-  'shot_flamer_thin_2',
-  'shot_flamer_thin_3',
-];
-const FLAMER_MED_IDS: readonly [SpriteId, SpriteId, SpriteId, SpriteId] = [
-  'shot_flamer_med_0',
-  'shot_flamer_med_1',
-  'shot_flamer_med_2',
-  'shot_flamer_med_3',
-];
-const FLAMER_WIDE_IDS: readonly [SpriteId, SpriteId, SpriteId, SpriteId] = [
-  'shot_flamer_wide_0',
-  'shot_flamer_wide_1',
-  'shot_flamer_wide_2',
-  'shot_flamer_wide_3',
-];
-const FLAMER_MAX_IDS: readonly [SpriteId, SpriteId, SpriteId, SpriteId] = [
-  'shot_flamer_max_0',
-  'shot_flamer_max_1',
-  'shot_flamer_max_2',
-  'shot_flamer_max_3',
-];
-
 /** Duration of the L7 hitbox calibration pulse (ticks). */
 export const HITBOX_CALIBRATION_PULSE_TICKS = 45;
 
@@ -451,124 +371,53 @@ function pilotFocusHeld(pilots: readonly PilotRenderHint[] | undefined, pilot: 0
 export function playerShotSpriteId(
   shot: Readonly<PlayerShotSlot>,
   pilots?: readonly PilotRenderHint[],
-  v8Art = isV8ArtEnabled(),
+  _v8Art = true,
 ): SpriteId {
   if (isCompactDroneShot(shot)) {
-    // p1: v0.8 1× wingman escort shots under `?v8art=1` (zero legacy fallback)
-    if (v8Art) return shot.homingTargetUid >= 0 || shot.retargetTimerTicks > 0 ? V8_WINGMAN_SHOT_IDS[1] : V8_WINGMAN_SHOT_IDS[0];
-    // end p1
-    return shot.homingTargetUid >= 0 || shot.retargetTimerTicks > 0 ? 'shot_wingman_missile' : 'shot_wingman_dart';
+    return shot.homingTargetUid >= 0 || shot.retargetTimerTicks > 0 ? V8_WINGMAN_SHOT_IDS[1] : V8_WINGMAN_SHOT_IDS[0];
   }
   const tier = tierOf(shot.weaponLevel);
-  if (v8Art && isOrbiter(shot) && shot.weaponId === 'wpn_seeker') return v8SeekerWaspSpriteId(shot); // x1
-  // p1: v0.8 beam orbiter fallback (zero legacy lookup if a beam orbiter ever spawns)
-  if (v8Art && isOrbiter(shot) && shot.weaponId === 'wpn_beam') return V8_BEAM_SHARD_IDS[(shot.uid + (shot.ageTicks >> 1)) & 1]!;
-  // end p1
-  // x2: v0.8 Torch gouts + flame/flamer/spread Overhaul variants (FUSE shells, ORBIT satellites, shrapnel children)
-  if (v8Art) {
-    const x2Id = x2V8ShotSpriteId(shot);
-    if (x2Id !== null) return x2Id;
-  } // end x2
-  if (isOrbiter(shot)) return orbiterSpriteId(shot, tier);
+  if (isOrbiter(shot) && shot.weaponId === 'wpn_seeker') return v8SeekerWaspSpriteId(shot);
+  if (isOrbiter(shot) && shot.weaponId === 'wpn_beam') return V8_BEAM_SHARD_IDS[(shot.uid + (shot.ageTicks >> 1)) & 1]!;
+  const x2Id = x2V8ShotSpriteId(shot);
+  if (x2Id !== null) return x2Id;
   const mask = shot.upgradeMask;
   switch (shot.weaponId) {
-    case 'wpn_flame': {
-      if (shot.isShrapnel) return 'shot_flamer_spark';
-      if ((mask & OVERHAUL_BITS.flameJetLance) !== 0 && shot.genDepth === 0) return 'shot_flame_lance';
-      if ((mask & OVERHAUL_BITS.flameBackdraft) !== 0) return BACKDRAFT_IDS[tier];
-      // All high tiers Lv 3..6 animate 2-frame lacy cobalt plasma flicker.
-      if (tier >= 3) {
-        return ((shot.ageTicks >> 1) & 1) === 0 ? FLAME_IDS[tier] : FLAME_ALT_IDS[tier as 3 | 4 | 5 | 6];
-      }
-      return FLAME_IDS[tier];
-    }
-    case 'wpn_beam': {
-      if (v8Art) return v8BeamShotSpriteId(shot); // x1
-      if (shot.isShrapnel || shot.genDepth > 0) return 'shot_beam_arc';
-      if (shot.shotClass === 3) return 'shot_beam_wing';
-      if (shot.shotClass === 2) return 'shot_beam_wing_hi';
-      if (shot.shotClass !== 1) {
-        // Legacy fallback when synthetic shots omit `shotClass`: infer wing vs core from radiusFx.
-        const wingMaxRadius = tier >= 4 ? BEAM_WING_MAX_RADIUS_FX_LV4 : BEAM_WING_MAX_RADIUS_FX;
-        if (shot.radiusFx > 0 && shot.radiusFx <= wingMaxRadius) return 'shot_beam_wing';
-        if (tier >= 3 && shot.radiusFx > 0 && shot.radiusFx < BEAM_LV4_CORE_MIN_RADIUS_FX) return 'shot_beam_wing_hi';
-      }
-      if ((mask & OVERHAUL_BITS.beamRailCannon) !== 0) return 'shot_beam_rail';
-      if ((mask & OVERHAUL_BITS.beamShockRail) !== 0) return 'shot_beam_overpierce';
-      if (tier === 6) return ((shot.ageTicks >> 1) & 1) === 0 ? 'shot_beam_lv6' : 'shot_beam_lv6_alt';
-      return BEAM_IDS[tier];
-    }
+    case 'wpn_flame':
+      // All `wpn_flame` shots are routed by `x2V8ShotSpriteId` above; fallback to gout 0.
+      return V8_FLAMER_CROWN_LO_IDS[0]!;
+    case 'wpn_beam':
+      return v8BeamShotSpriteId(shot);
     case 'wpn_spread': {
-      if (v8Art) {
-        const p3 = (shot.uid + (shot.ageTicks >> 1)) % 3;
-        if (shot.isShrapnel) return V8_SPREAD_FLAK_IDS[(shot.uid + (shot.ageTicks >> 1)) & 1]!;
-        if (shot.shotClass === 3) {
-          return tier >= 5 ? V8_SPREAD_CRESCENT_HI_IDS[p3]! : V8_SPREAD_CRESCENT_LO_IDS[p3]!;
-        }
-        if (shot.shotClass === 2) return V8_SPREAD_SIDE_IDS[tier][p3]!;
-        const isOverpressure = (mask & OVERHAUL_BITS.spreadOverpressure) !== 0;
-        if (shot.shotClass === 1) return isOverpressure ? V8_SPREAD_HOT_IDS[p3]! : V8_SPREAD_CENTER_IDS[tier][p3]!;
-        return shot.vx === 0
-          ? isOverpressure
-            ? V8_SPREAD_HOT_IDS[p3]!
-            : V8_SPREAD_CENTER_IDS[tier][p3]!
-          : V8_SPREAD_SIDE_IDS[tier][p3]!;
+      const p3 = (shot.uid + (shot.ageTicks >> 1)) % 3;
+      if (shot.isShrapnel) return V8_SPREAD_FLAK_IDS[(shot.uid + (shot.ageTicks >> 1)) & 1]!;
+      if (shot.shotClass === 3) {
+        return tier >= 5 ? V8_SPREAD_CRESCENT_HI_IDS[p3]! : V8_SPREAD_CRESCENT_LO_IDS[p3]!;
       }
-      if (shot.isShrapnel) return 'shot_spread_flak';
-      if (shot.shotClass === 3) return tier >= 5 ? 'shot_spread_crescent_hi' : 'shot_spread_crescent_lo';
-      if (shot.shotClass === 2) return SPREAD_SIDE_IDS[tier];
+      if (shot.shotClass === 2) return V8_SPREAD_SIDE_IDS[tier][p3]!;
       const isOverpressure = (mask & OVERHAUL_BITS.spreadOverpressure) !== 0;
-      if (shot.shotClass === 1) return isOverpressure ? 'shot_spread_hot' : SPREAD_CENTER_IDS[tier];
-      // Fallback when `shotClass === 0`: route center vs angled by `vx`.
-      return shot.vx === 0 ? (isOverpressure ? 'shot_spread_hot' : SPREAD_CENTER_IDS[tier]) : SPREAD_SIDE_IDS[tier];
+      if (shot.shotClass === 1) return isOverpressure ? V8_SPREAD_HOT_IDS[p3]! : V8_SPREAD_CENTER_IDS[tier][p3]!;
+      return shot.vx === 0
+        ? isOverpressure
+          ? V8_SPREAD_HOT_IDS[p3]!
+          : V8_SPREAD_CENTER_IDS[tier][p3]!
+        : V8_SPREAD_SIDE_IDS[tier][p3]!;
     }
-    case 'wpn_seeker': {
-      if (v8Art) return v8SeekerShotSpriteId(shot); // x1
-      if (shot.shotClass === 3) return tier >= 5 ? 'shot_seeker_cruise_hi' : 'shot_seeker_cruise_lo';
-      if ((mask & OVERHAUL_BITS.seekerBreach) !== 0 && shot.armorPenBps > 0) return 'shot_seeker_breach';
-      return SEEKER_IDS[tier];
-    }
+    case 'wpn_seeker':
+      return v8SeekerShotSpriteId(shot);
     case 'wpn_flamer': {
-      if (shot.isShrapnel) return 'shot_flamer_spark';
       const isCore = shot.shotClass === 1;
       const dragonFocus = isCore && (mask & OVERHAUL_BITS.flamerDragonCore) !== 0 && pilotFocusHeld(pilots, shot.pilot);
-      if (v8Art) {
-        if (isSupernovaCrownShot(shot)) return V8_FLAMER_CROWN_SUPER_IDS[(shot.uid + (shot.ageTicks >> 1)) & 3]!;
-        // Spatially coherent scroll phase along each tendril so overlapping segments merge into ONE unbroken stream!
-        const tendrilPhase = shot.tendrilIdx >= 0 ? shot.tendrilIdx * 2 : 0;
-        const boil8 = ((shot.ageTicks >> 1) + tendrilPhase) & 7;
-        // p1: side streams use `thin` (8 px, ~half the 13–15 px center stream); center scales med(11)→wide(13)→max(15).
-        if (!isCore) return V8_FLAMER_THIN_IDS[boil8]!;
-        if (dragonFocus || tier >= 6) return V8_FLAMER_MAX_IDS[boil8]!;
-        if (tier >= 3) return V8_FLAMER_WIDE_IDS[boil8]!;
-        return V8_FLAMER_MED_IDS[boil8]!;
-        // end p1
-      }
-      if (isSupernovaCrownShot(shot)) return 'shot_flamer_crown_super';
-      const boil = (shot.uid + (shot.ageTicks >> 2)) & 3;
-      if (dragonFocus || (isCore && tier >= 6)) return FLAMER_MAX_IDS[boil]!;
-      if ((isCore && tier === 5) || (!isCore && tier >= 6)) return FLAMER_WIDE_IDS[boil]!;
-      if ((isCore && tier >= 3) || (!isCore && tier === 5)) return FLAMER_MED_IDS[boil]!;
-      return FLAMER_THIN_IDS[boil]!;
+      if (isSupernovaCrownShot(shot)) return V8_FLAMER_CROWN_SUPER_IDS[(shot.uid + (shot.ageTicks >> 1)) & 3]!;
+      // Spatially coherent scroll phase along each tendril so overlapping segments merge into ONE unbroken stream!
+      const tendrilPhase = shot.tendrilIdx >= 0 ? shot.tendrilIdx * 2 : 0;
+      const boil8 = ((shot.ageTicks >> 1) + tendrilPhase) & 7;
+      // Side streams use `thin` (8 px, ~half the 13–15 px center stream); center scales med(11)→wide(13)→max(15).
+      if (!isCore) return V8_FLAMER_THIN_IDS[boil8]!;
+      if (dragonFocus || tier >= 6) return V8_FLAMER_MAX_IDS[boil8]!;
+      if (tier >= 3) return V8_FLAMER_WIDE_IDS[boil8]!;
+      return V8_FLAMER_MED_IDS[boil8]!;
     }
-  }
-}
-
-/** N3 `ORBIT` satellite sprites: Blade Escort, Thermal Aegis Ring, Wasp Escort drones, Fire-Ring Whirls, Beam/other fallback. */
-function orbiterSpriteId(shot: Readonly<PlayerShotSlot>, tier: Tier): SpriteId {
-  switch (shot.weaponId) {
-    case 'wpn_spread':
-      return 'shot_spread_flak';
-    case 'wpn_flame':
-      return ((shot.uid + (shot.ageTicks >> 1)) & 1) === 0 ? 'shot_flamer_spark' : FLAME_IDS[1];
-    case 'wpn_seeker':
-      return 'shot_wingman_dart';
-    case 'wpn_flamer': {
-      const cFrame = (shot.uid + (shot.ageTicks >> 1)) & 1;
-      return cFrame === 0 ? 'shot_flamer_crown_lo_0' : 'shot_flamer_crown_lo_1';
-    }
-    case 'wpn_beam':
-      return tier >= 4 ? 'shot_beam_wing_hi' : 'shot_beam_arc';
   }
 }
 
@@ -669,7 +518,7 @@ export function samplePlayerShots(
   alpha: number,
   out: PlayerShotRenderSample[] = [],
   pilots?: readonly PilotRenderHint[],
-  v8Art = isV8ArtEnabled(),
+  _v8Art = true,
   v8PlaneDrawn?: V8PlaneDrawnCheck,
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
@@ -695,27 +544,15 @@ export function samplePlayerShots(
     const isWingman = isCompactDroneShot(s) || orbiter;
     const isShrapnel = s.isShrapnel || s.genDepth > 0;
     const isSuperCrown = isSupernovaCrownShot(s);
-    const spriteId = playerShotSpriteId(s, pilots, v8Art);
+    const spriteId = playerShotSpriteId(s, pilots);
     // Leading-edge wall: the sim pins `y - radius` at `originY - hardRangeCapFx`, so the
     // drawn plume may never reach above that row either (ceil = stay on the muzzle side).
     const minTop = !isWingman && !isShrapnel && s.hardRangeCapFx > 0 ? Math.ceil((s.originY - s.hardRangeCapFx) / FX_SCALE) : -Infinity;
-    // x2: `!v8Art` — v0.8 Torch gouts grow frame by frame, never by runtime scale.
-    if (!v8Art && !isWingman && !isShrapnel && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance') {
-      const range = s.hardRangeCapFx > 0 ? s.hardRangeCapFx : s.rangeFx;
-      const t = range > 0 ? Math.min(1, Math.hypot(xFx - s.originX, yFx - s.originY) / range) : 0;
-      scaleX = 1 + FLAME_PLUME_GROWTH_X * t;
-      scaleY = 1 + FLAME_PLUME_GROWTH_Y * t;
-    } else if (!v8Art && !isWingman && s.weaponId === 'wpn_flamer' && !isShrapnel && !isSuperCrown) {
-      const ageFrac = s.maxAgeTicks > 0 ? Math.min(1, s.ageTicks / s.maxAgeTicks) : 0;
-      const taper = 0.86 + 0.18 * ageFrac;
-      scaleX = taper;
-      scaleY = taper;
-    }
-    // Nose anchor: vertical Emerald Beam (and v0.8 Fire Shark Flamer) segments never draw below the muzzle nose
+    // Nose anchor: vertical Emerald Beam (and Fire Shark Flamer) segments never draw below the muzzle nose
     // they were fired from (symmetric to the Shark Fire `minTop` wall), so the aircraft hull stays crisp.
     // Radial `isShrapnel` shards (Prism Nova) & N1 children are exempt from nose-clip. The clip row is
     // the plane's own muzzle socket (`muzzleNoseDyPx(weaponId)`).
-    const planeV8 = v8Art && (v8PlaneDrawn ? v8PlaneDrawn(s.weaponId, s.pilot) : true);
+    const planeV8 = v8PlaneDrawn ? v8PlaneDrawn(s.weaponId, s.pilot) : true;
     // p1: start v0.8 Fire Shark flamer streams ~8 px above the nose (`nozzleDy + 11` = 23 px from hull center)
     const flamerNoseLift =
       planeV8 && s.weaponId === 'wpn_flamer'
@@ -758,12 +595,12 @@ export function samplePlayerShots(
       const r = Math.atan2(s.vy, s.vx) + Math.PI / 2;
       rotation = Math.abs(r) < 1e-4 ? 0 : r;
     }
-    if (v8Art && isV8DirectionalSprite(spriteId)) rotation = 0; // x1: heading is baked into the sprite (16 directions)
-    // x2: v0.8 Jet Lance gouts (and p1: directional Torch teardrop gouts) fly nose-first on angled lanes.
-    if (v8Art && rotation === 0 && (s.vx !== 0 || s.vy !== 0) && x2V8RotatesAlongVelocity(spriteId)) {
+    if (isV8DirectionalSprite(spriteId)) rotation = 0; // heading is baked into the sprite (16 directions)
+    // Jet Lance gouts and directional Torch teardrop gouts fly nose-first on angled lanes.
+    if (rotation === 0 && (s.vx !== 0 || s.vy !== 0) && x2V8RotatesAlongVelocity(spriteId)) {
       const r = Math.atan2(s.vy, s.vx) + Math.PI / 2;
       rotation = Math.abs(r) < 1e-4 ? 0 : r;
-    } // end x2
+    }
     let sampleX = xFx / FX_SCALE;
     let sampleY = yFx / FX_SCALE;
     // Under v0.8, freshly emitted angled flank Flamer segments shift forward from the larger 34×32 plane's
@@ -780,8 +617,8 @@ export function samplePlayerShots(
         scaleY = Math.min(scaleY, 0.64);
       }
     }
-    // p1: render-only per-weapon visual taming (Flamer side/tail/±80 px, Spread LV6 far-field fade, Beam LV6 side rails)
-    if (v8Art && !isWingman && !isShrapnel) {
+    // render-only per-weapon visual taming (Flamer side/tail/±80 px, Spread LV6 far-field fade, Beam LV6 side rails)
+    if (!isWingman && !isShrapnel) {
       if (s.weaponId === 'wpn_flamer' && !isSuperCrown) {
         const ph = pilots?.[s.pilot];
         const pilotX =
@@ -807,7 +644,7 @@ export function samplePlayerShots(
       }
     }
     // end p1
-    const sample = writeSample(
+    writeSample(
       out,
       n,
       spriteId,
@@ -821,21 +658,7 @@ export function samplePlayerShots(
       rotation,
       sampleAlpha,
     );
-    if (i < p1SlotToSample.length) p1SlotToSample[i] = n; // p1
-    // Range-cap burst-out: a Shark Torch plume whose leading edge reaches the cap swaps to the
-    // 2-frame apex crown (`shot_flame_tip_0..1` Lv 1–4, `shot_flame_tip_hi_0..1` Lv 5–6).
-    // x2: `!v8Art` — v0.8 Torch gouts cool through their own 6 frames at the range wall (no legacy tip swap).
-    if (!v8Art && !isWingman && !isShrapnel && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance' && isFlameTipFrame(sample)) {
-      const tipFrame = (s.uid + s.ageTicks) & 1;
-      sample.spriteId =
-        s.weaponLevel >= 5
-          ? tipFrame === 0
-            ? 'shot_flame_tip_hi_0'
-            : 'shot_flame_tip_hi_1'
-          : tipFrame === 0
-            ? 'shot_flame_tip_0'
-            : 'shot_flame_tip_1';
-    }
+    if (i < p1SlotToSample.length) p1SlotToSample[i] = n;
     // Track oldest active Flamer ribbon segment (`ageTicks >= 4`) per `(pilot * 6 + tendrilIdx)` for 3-orb boiling crowns.
     if (!isWingman && s.weaponId === 'wpn_flamer' && !s.isShrapnel && s.tendrilIdx >= 0 && s.tendrilIdx < 6 && s.ageTicks >= 4) {
       const k = s.pilot * 6 + s.tendrilIdx;
@@ -847,8 +670,8 @@ export function samplePlayerShots(
     }
     n++;
   }
-  // p1: Coalesce tightly clustered `wpn_seeker` swarm samples into fewer, larger, bold outlined missiles
-  if (v8Art && n > 1) {
+  // Coalesce tightly clustered `wpn_seeker` swarm samples into fewer, larger, bold outlined missiles
+  if (n > 1) {
     const newN = coalesceV8SeekerSamples(slots, out as MutableSample[], n, p1SeekerRemap);
     if (newN !== n) {
       for (let i = 0; i < slots.length && i < p1SlotToSample.length; i++) {
@@ -862,13 +685,12 @@ export function samplePlayerShots(
       n = newN;
     }
   }
-  // end p1
   // Emit 3-sphere boiling fireball tip crowns on each active Fire Shark Flamer tendril.
   for (let k = 0; k < 12; k++) {
     const slotIdx = flamerTipSlotIdx[k]!;
     if (slotIdx < 0) continue;
     const tipSlot = slots[slotIdx]!;
-    // Supernova Crown already renders `shot_flamer_crown_super` directly as its shot sprite.
+    // Supernova Crown already renders `v8_shot_flamer_crown_super_*` directly as its shot sprite.
     if (isSupernovaCrownShot(tipSlot)) continue;
     const tipSampleIdx = flamerTipSampleIdx[k]!;
     if (tipSampleIdx < 0) continue;
@@ -876,36 +698,21 @@ export function samplePlayerShots(
     const speed = Math.hypot(tipSlot.vx, tipSlot.vy);
     const dirX = speed > 1 ? tipSlot.vx / speed : 0;
     const dirY = speed > 1 ? tipSlot.vy / speed : -1;
-    const tipX = tipSample.x + dirX * (v8Art ? 11 : 10);
-    const tipY = tipSample.y + dirY * (v8Art ? 11 : 10);
+    const tipX = tipSample.x + dirX * 11;
+    const tipY = tipSample.y + dirY * 11;
     const isHi = tipSlot.weaponLevel >= 4 || (tipSlot.weaponLevel === 3 && tipSlot.shotClass === 1);
-    let crownId: SpriteId;
-    let crownScale = 1;
-    let crownAlpha = 1;
-    if (v8Art) {
-      const cFrame4 = (tipSlot.uid + (tipSlot.ageTicks >> 1)) & 3;
-      // p1: keep side-stream crowns slim, translucent, and faded past ±80 px
-      const isSide = tipSlot.shotClass !== 1;
-      crownId = !isSide && isHi ? V8_FLAMER_CROWN_HI_IDS[cFrame4]! : V8_FLAMER_CROWN_LO_IDS[cFrame4]!;
-      const ph = pilots?.[tipSlot.pilot];
-      const pilotX =
-        ph && ph.active !== false && ph.x !== undefined
-          ? ((ph.prevX !== undefined ? ph.prevX + (ph.x - ph.prevX) * a : ph.x) / FX_SCALE)
-          : tipSlot.originX / FX_SCALE;
-      p1FlamerSegmentStyle(tipSlot, tipX, tipY, pilotX, p1FlamerStyleScratch);
-      crownScale = isSide ? Math.min(0.68, p1FlamerStyleScratch.scaleX * 0.78) : Math.max(0.55, p1FlamerStyleScratch.scaleX);
-      crownAlpha = isSide ? Math.min(0.55, p1FlamerStyleScratch.alpha) : Math.max(0.45, p1FlamerStyleScratch.alpha);
-      // end p1
-    } else {
-      const cFrame = (tipSlot.uid + (tipSlot.ageTicks >> 1)) & 1;
-      crownId = isHi
-        ? cFrame === 0
-          ? 'shot_flamer_crown_hi_0'
-          : 'shot_flamer_crown_hi_1'
-        : cFrame === 0
-          ? 'shot_flamer_crown_lo_0'
-          : 'shot_flamer_crown_lo_1';
-    }
+    const cFrame4 = (tipSlot.uid + (tipSlot.ageTicks >> 1)) & 3;
+    // keep side-stream crowns slim, translucent, and faded past ±80 px
+    const isSide = tipSlot.shotClass !== 1;
+    const crownId: SpriteId = !isSide && isHi ? V8_FLAMER_CROWN_HI_IDS[cFrame4]! : V8_FLAMER_CROWN_LO_IDS[cFrame4]!;
+    const ph = pilots?.[tipSlot.pilot];
+    const pilotX =
+      ph && ph.active !== false && ph.x !== undefined
+        ? ((ph.prevX !== undefined ? ph.prevX + (ph.x - ph.prevX) * a : ph.x) / FX_SCALE)
+        : tipSlot.originX / FX_SCALE;
+    p1FlamerSegmentStyle(tipSlot, tipX, tipY, pilotX, p1FlamerStyleScratch);
+    const crownScale = isSide ? Math.min(0.68, p1FlamerStyleScratch.scaleX * 0.78) : Math.max(0.55, p1FlamerStyleScratch.scaleX);
+    const crownAlpha = isSide ? Math.min(0.55, p1FlamerStyleScratch.alpha) : Math.max(0.45, p1FlamerStyleScratch.alpha);
     writeSample(out, n, crownId, tipSlot.pilot, tipX, tipY, crownScale, crownScale, -Infinity, null, tipSample.rotation ?? 0, crownAlpha);
     n++;
   }
@@ -1177,7 +984,7 @@ export function appendMuzzleSamples(
   world: Readonly<Pick<WorldState, 'players'>>,
   alpha: number,
   out: PlayerShotRenderSample[],
-  v8Art = isV8ArtEnabled(),
+  _v8Art = true,
   v8PlaneDrawn?: V8PlaneDrawnCheck,
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
@@ -1190,7 +997,7 @@ export function appendMuzzleSamples(
     const shipY = Math.round((p.prevY + (p.y - p.prevY) * a) / FX_SCALE);
     const pipSwell = 1 + 0.06 * Math.max(0, Math.min(4, m.pProgress));
     let muzzleId: SpriteId;
-    if (v8Art && m.kind === 'flamer') {
+    if (m.kind === 'flamer') {
       const f3 = ((vfx.vfxTick ?? m.ticks) >> 1) % 3;
       muzzleId =
         m.weaponLevel >= 5
@@ -1198,7 +1005,7 @@ export function appendMuzzleSamples(
           : m.weaponLevel >= 3
             ? V8_FLAMER_MUZZLE_T2_IDS[f3]!
             : V8_FLAMER_MUZZLE_T1_IDS[f3]!;
-    } else if (v8Art && m.kind === 'spread') {
+    } else if (m.kind === 'spread') {
       const f3 = ((vfx.vfxTick ?? m.ticks) >> 1) % 3;
       muzzleId =
         m.weaponLevel >= 5
@@ -1206,16 +1013,12 @@ export function appendMuzzleSamples(
           : m.weaponLevel >= 3
             ? V8_SPREAD_MUZZLE_T2_IDS[f3]!
             : V8_SPREAD_MUZZLE_T1_IDS[f3]!;
-    } else if (v8Art && (m.kind === 'beam' || m.kind === 'seeker')) {
-      muzzleId = v8BeamSeekerMuzzleId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks); // x1
+    } else if (m.kind === 'beam' || m.kind === 'seeker') {
+      muzzleId = v8BeamSeekerMuzzleId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks);
     } else {
-      muzzleId = muzzleSpriteFor(m.kind, m.weaponLevel);
+      muzzleId = x2V8MuzzleSpriteId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks) ?? muzzleSpriteFor(m.kind, m.weaponLevel);
     }
-    if (v8Art) muzzleId = x2V8MuzzleSpriteId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks) ?? muzzleId; // x2: Torch nozzle blast
-    // v0.8 muzzle lift on a plane drawn with v0.8 art (p2: its `v8PlaneRig`); every other plane keeps its own
-    // v0.7 muzzle socket.
-    const muzzleRig = v8Art && (v8PlaneDrawn ? v8PlaneDrawn(p.weaponId, m.pilot) : true) ? v8PlaneRig(p.weaponId) : undefined; // p2 / h1
-    // p1: push v0.8 Flamer & Torch compact (<= 6 px) nozzle flares clear of the nose tip so the plane is never buried
+    const muzzleRig = (v8PlaneDrawn ? v8PlaneDrawn(p.weaponId, m.pilot) : true) ? v8PlaneRig(p.weaponId) : undefined;
     const noseDyBase = muzzleRig ? muzzleRig.muzzleDy : muzzleNoseDyPx(p.weaponId);
     const noseDy =
       muzzleRig && m.kind === 'flamer'
@@ -1223,8 +1026,7 @@ export function appendMuzzleSamples(
         : muzzleRig && m.kind === 'flame'
           ? noseDyBase + 2
           : noseDyBase;
-    const mScale = v8Art && (m.kind === 'spread' || m.kind === 'flame' || m.kind === 'flamer') ? 1 : pipSwell;
-    // end p1
+    const mScale = m.kind === 'spread' || m.kind === 'flame' || m.kind === 'flamer' ? 1 : pipSwell;
     writeSample(
       out,
       n,
@@ -1238,20 +1040,13 @@ export function appendMuzzleSamples(
     );
     n++;
     if (m.kind === 'flamer' && m.weaponLevel >= 4) {
-      const bulbId: SpriteId = v8Art
-        ? V8_FLAMER_BULB_IDS[((vfx.vfxTick ?? m.ticks) >> 1) % 3]!
-        : (((vfx.vfxTick ?? m.ticks) >> 1) & 1) === 0
-          ? 'fx_flamer_bulb_0'
-          : 'fx_flamer_bulb_1';
-      // p1: place compact 6×6 wingtip ignition sparks at the side-stream root (`shipX ± 12, shipY - 20`, alpha 0.68)
+      const bulbId: SpriteId = V8_FLAMER_BULB_IDS[((vfx.vfxTick ?? m.ticks) >> 1) % 3]!;
       const bxOff = muzzleRig ? 12 : 9;
       const byOff = muzzleRig ? 20 : 4;
-      const bAlpha = v8Art ? 0.68 : 1;
-      writeSample(out, n, bulbId, m.pilot, shipX - bxOff, shipY - byOff, 1, 1, -Infinity, null, 0, bAlpha);
+      writeSample(out, n, bulbId, m.pilot, shipX - bxOff, shipY - byOff, 1, 1, -Infinity, null, 0, 0.68);
       n++;
-      writeSample(out, n, bulbId, m.pilot, shipX + bxOff, shipY - byOff, 1, 1, -Infinity, null, 0, bAlpha);
+      writeSample(out, n, bulbId, m.pilot, shipX + bxOff, shipY - byOff, 1, 1, -Infinity, null, 0, 0.68);
       n++;
-      // end p1
     }
   }
   out.length = n;
@@ -1288,10 +1083,10 @@ export function computePlayerRingGeometry(logicalW: number, _logicalH = logicalW
 export function appendArcBoltSamples(
   vfx: Readonly<Pick<VfxSystem, 'arcBolts'>>,
   out: PlayerShotRenderSample[],
-  v8Art = isV8ArtEnabled(), // x1
+  _v8Art = true,
 ): PlayerShotRenderSample[] {
   let n = out.length;
-  const arcRefId: SpriteId = v8Art ? v8BeamArcId(0, false) : 'fx_arc_bolt'; // x1
+  const arcRefId: SpriteId = v8BeamArcId(0, false);
   const logicalH = coreSpriteSize(arcRefId).height / coreSpritePixelScale(arcRefId);
   for (const b of vfx.arcBolts) {
     if (!b.active) continue;
@@ -1302,7 +1097,7 @@ export function appendArcBoltSamples(
     const my = (b.fromY + b.toY) * 0.5;
     const rot = Math.atan2(dy, dx) - Math.PI / 2;
     const scaleY = len / Math.max(1, logicalH);
-    writeSample(out, n, v8Art ? v8BeamArcId(b.ageTicks, b.flip) : 'fx_arc_bolt', b.pilot, mx, my, 1, scaleY, -Infinity, null, rot); // x1
+    writeSample(out, n, v8BeamArcId(b.ageTicks, b.flip), b.pilot, mx, my, 1, scaleY, -Infinity, null, rot);
     n++;
   }
   out.length = n;
@@ -2125,11 +1920,6 @@ export const LV4_KILL_SPARK_SCALE = KILL_SPARK_SCALE_BY_TIER[3];
 export const FLAME_EMBER_PERIOD = 4;
 /** Throttle interval (ticks) per enemy uid for boiling Fire Shark Flamer boss-hull burn caps. */
 export const FLAMER_BURN_CORONA_THROTTLE_TICKS = 4;
-const FLAMER_BURN_FRAMES: readonly SpriteId[] = ['fx_flamer_burn_0', 'fx_flamer_burn_1', 'fx_flamer_burn_2'];
-const BEAM_CORONA_FRAMES: readonly SpriteId[] = ['fx_beam_corona_0', 'fx_beam_corona_1'];
-const FLAME_SEAR_FRAMES: readonly SpriteId[] = ['fx_flame_sear_0', 'fx_flame_sear_1'];
-const SPREAD_HIT_FRAMES: readonly SpriteId[] = ['fx_spread_hit_0', 'fx_spread_hit_1'];
-const SEEKER_POP_FRAMES: readonly SpriteId[] = ['fx_seeker_pop_0', 'fx_seeker_pop_1'];
 
 const MAX_EXPLOSIONS = 96;
 const MAX_CORONAS = 64;
@@ -2151,31 +1941,14 @@ const MAX_ENEMY_MUZZLES = 32;
 const MAX_NAPALM_PLUMES = 24;
 const MAX_SEEKER_TRAILS = 256;
 
-const SM_FRAMES: readonly SpriteId[] = ['fx_explosion_sm_0', 'fx_explosion_sm_1', 'fx_explosion_sm_2', 'fx_explosion_sm_3', 'fx_explosion_sm_4'];
-const LG_FRAMES: readonly SpriteId[] = [
-  'fx_explosion_lg_0',
-  'fx_explosion_lg_1',
-  'fx_explosion_lg_2',
-  'fx_explosion_lg_3',
-  'fx_explosion_lg_4',
-  'fx_explosion_lg_5',
-];
-
-/** Resolve explosion frame sheet, scale, and cadence for legacy 2× vs v0.8 native 1× sheets (`24/44/72`, never 2×-upscaled). */
+/** Resolve explosion frame sheet, scale, and cadence for v0.8 native 1× sheets (`24/44/72`, never 2×-upscaled). */
 export function resolveExplosionSpec(
   stage: ExplosionStage,
-  v8Art = isV8ArtEnabled(),
+  _v8Art = true,
 ): { readonly frames: readonly SpriteId[]; readonly scale: number; readonly ticksPerFrame: number } {
-  if (v8Art) {
-    if (stage === 'small') return { frames: V8_EXP_SM_IDS, scale: 1, ticksPerFrame: 2 };
-    if (stage === 'medium') return { frames: V8_EXP_MD_IDS, scale: 1, ticksPerFrame: 2.4 };
-    return { frames: V8_EXP_LG_IDS, scale: 1, ticksPerFrame: 3 };
-  }
-  return {
-    frames: stage === 'small' ? SM_FRAMES : LG_FRAMES,
-    scale: stage === 'large' ? 2 : 1,
-    ticksPerFrame: stage === 'large' ? 4 : 3,
-  };
+  if (stage === 'small') return { frames: V8_EXP_SM_IDS, scale: 1, ticksPerFrame: 2 };
+  if (stage === 'medium') return { frames: V8_EXP_MD_IDS, scale: 1, ticksPerFrame: 2.4 };
+  return { frames: V8_EXP_LG_IDS, scale: 1, ticksPerFrame: 3 };
 }
 
 const SHAKE_TRAUMA: Readonly<Record<ExplosionStage, number>> = { small: 0.06, medium: 0.16, large: 0.38 };
@@ -2273,7 +2046,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       delayTicks: 0,
       ageTicks: 0,
       ticksPerFrame: 3,
-      frames: SM_FRAMES,
+      frames: V8_EXP_SM_IDS,
       groundAnchored: false,
       scrollAtSpawnPx: 0,
     }));
@@ -2286,7 +2059,7 @@ export class VfxSystem implements LivingWorldVfxSink {
       delayTicks: 0,
       ageTicks: 0,
       ticksPerFrame: 2,
-      frames: BEAM_CORONA_FRAMES,
+      frames: V8_BEAM_HIT_FRAMES,
       groundAnchored: false,
       scrollAtSpawnPx: 0,
     }));
@@ -2656,8 +2429,7 @@ export class VfxSystem implements LivingWorldVfxSink {
    * with the terrain, exactly like its crater decal); `null` for air / screen-space blasts.
    */
   spawnExplosion(stage: ExplosionStage, x: number, y: number, delayTicks = 0, groundScrollPx: number | null = null, sparkScale = 1): void {
-    const v8Art = isV8ArtEnabled();
-    const spec = resolveExplosionSpec(stage, v8Art);
+    const spec = resolveExplosionSpec(stage);
     const groundAnchored = groundScrollPx !== null;
     const scrollAtSpawnPx = groundScrollPx ?? 0;
     const e = claimSlot(this.explosions);
@@ -2674,9 +2446,9 @@ export class VfxSystem implements LivingWorldVfxSink {
     e.scrollAtSpawnPx = scrollAtSpawnPx;
     this.spawnSparks(x, y, Math.round(SPARK_COUNT[stage] * sparkScale), stage === 'large' ? 2.6 : 1.8, stage === 'large' ? 26 : 18, false);
     if (stage === 'large') {
-      const satSpec = resolveExplosionSpec('small', v8Art);
-      const spreadX = v8Art ? 20 : 16;
-      const spreadY = v8Art ? 16 : 12;
+      const satSpec = resolveExplosionSpec('small');
+      const spreadX = 20;
+      const spreadY = 16;
       for (let i = 0; i < 3; i++) {
         const sat = claimSlot(this.explosions);
         sat.active = true;
@@ -3104,13 +2876,13 @@ export class VfxSystem implements LivingWorldVfxSink {
   private spawnOverhaulProc(e: Readonly<SimEvent>, x: number, y: number): void {
     const weapon = OVERHAUL_PROC_WEAPON[e.kind] ?? e.weapon;
     const [hue, hot] = weaponAccentColors(weapon);
-    // x2: v0.8 fireball pop for the Plasma Bolt ring burst and the Supernova split.
-    if (isV8ArtEnabled() && (e.kind === 'plasma_burst' || e.kind === 'supernova_split')) this.spawnFrames(V8_EXP_SM_IDS, x, y, 1, 1); // end x2
-    // x2: v0.8 slag / solar anchors are drawn as sprites; a (re)plant only spits 2 sparks instead of a ring.
-    if (isV8ArtEnabled() && (e.kind === 'slag_anchor' || e.kind === 'solar_flare')) {
+    // v0.8 fireball pop for the Plasma Bolt ring burst and the Supernova split.
+    if (e.kind === 'plasma_burst' || e.kind === 'supernova_split') this.spawnFrames(V8_EXP_SM_IDS, x, y, 1, 1);
+    // v0.8 slag / solar anchors are drawn as sprites; a (re)plant only spits 2 sparks instead of a ring.
+    if (e.kind === 'slag_anchor' || e.kind === 'solar_flare') {
       this.spawnSparks(x, y, 2, 1.4, 10, false, hue, hot);
       return;
-    } // end x2
+    }
     switch (e.kind) {
       // N1 FUSE detonations (cluster / MIRV / splitting orbs / plasma plumes / kill shard rings)
       case 'mirv_split':
@@ -3189,7 +2961,7 @@ export class VfxSystem implements LivingWorldVfxSink {
         );
       }
     }
-    if (isV8ArtEnabled()) {
+    {
       const scrollPx = this.lastScrollPx;
       // 1. Damaged-enemy smoke trail (<50% HP steady smoke, <25% HP denser dark smoke)
       for (const en of world.pools.enemies) {
@@ -3246,16 +3018,14 @@ export class VfxSystem implements LivingWorldVfxSink {
         const reachFx = s.originY - s.y + s.radiusFx;
         const speedFx = Math.abs(s.vy) + Math.abs(s.vx);
         if (reachFx >= s.hardRangeCapFx - speedFx * 2 && (this.vfxTick + s.uid) % FLAME_EMBER_PERIOD === 0) {
-          this.spawnEmber(s.x / FX_SCALE, (s.originY - s.hardRangeCapFx) / FX_SCALE, !isV8ArtEnabled()); // x2: warm embers under v8
-          if (isV8ArtEnabled()) this.x2TorchWallScorch(s); // x2
+          this.spawnEmber(s.x / FX_SCALE, (s.originY - s.hardRangeCapFx) / FX_SCALE, false);
+          this.x2TorchWallScorch(s);
         }
       } else if (s.weaponId === 'wpn_seeker') {
         // Curved Macross vapor contrail pips on L5 (strictly pooled / zero GC).
         const isCruise = s.shotClass === 3;
-        // p1: cut v0.8 seeker trail smoke by ~70% (sparser period, half emitters on Lv4+ swarms, ~55% shorter TTL)
-        const v8Smoke = isV8ArtEnabled();
-        if (v8Smoke && !isCruise && s.weaponLevel >= 4 && (s.uid & 1) === 1) continue;
-        const period = v8Smoke ? (isCruise ? 6 : s.weaponLevel >= 4 ? 10 : 7) : isCruise ? 2 : 3;
+        if (!isCruise && s.weaponLevel >= 4 && (s.uid & 1) === 1) continue;
+        const period = isCruise ? 6 : s.weaponLevel >= 4 ? 10 : 7;
         if ((this.vfxTick + s.uid) % period !== 0) continue;
         const speed = Math.hypot(s.vx, s.vy);
         const dirX = speed > 1 ? s.vx / speed : 0;
@@ -3269,11 +3039,10 @@ export class VfxSystem implements LivingWorldVfxSink {
           sy,
           -dirX * 0.14,
           -dirY * 0.14 + 0.1,
-          v8Smoke ? (isCruise ? 1.5 : 1.0) : isCruise ? 2.2 : 1.5,
+          isCruise ? 1.5 : 1.0,
           lime ? RUNTIME_COLORS.seekerVaporLime.color : RUNTIME_COLORS.seekerVapor.color,
-          v8Smoke ? (isCruise ? 5 : 4) : isCruise ? 10 : 9,
+          isCruise ? 5 : 4,
         );
-        // end p1
       }
     }
   }
@@ -3487,17 +3256,13 @@ export class VfxSystem implements LivingWorldVfxSink {
                 : isSpread
                   ? [RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.spark.color]
                   : [-1, -1];
-        const v8Art = isV8ArtEnabled();
-        const hitSparkCount = v8Art
-          ? (V8_HIT_SPARKS_BY_TIER[tier - 1] ?? 3)
-          : (HIT_SPARKS_BY_TIER[tier - 1] ?? 1);
-        this.spawnSparks(x, y, hitSparkCount, v8Art ? 1.6 + 0.2 * tier : 1.0 + 0.16 * tier, v8Art ? 8 : 6, false, color, hot);
-        if (v8Art && e.kind === 'ground' && this.living.sampleSurface(x, y, scrollPx) === 'water' && (e.tick + Math.round(x)) % 3 === 0) {
+        const hitSparkCount = V8_HIT_SPARKS_BY_TIER[tier - 1] ?? 3;
+        this.spawnSparks(x, y, hitSparkCount, 1.6 + 0.2 * tier, 8, false, color, hot);
+        if (e.kind === 'ground' && this.living.sampleSurface(x, y, scrollPx) === 'water' && (e.tick + Math.round(x)) % 3 === 0) {
           this.spawnWaterFx('splash_sm', x + this.srand() * 4, y + this.srand() * 3, 6, 8, 12, scrollPx);
         }
         // Weapon-specific L5 impact/burn corona scaled by tier (zero L4 cost); compact hit-sparks never compete with L6 bullets.
         const tierScale = 0.68 + 0.08 * tier;
-        const sparkScale = 0.5 + 0.05 * tier;
         if (isFlamer) {
           const lastTick = uid > 0 ? this.flamerBurnLastTick.get(uid) : undefined;
           if (lastTick === undefined || e.tick - lastTick >= FLAMER_BURN_CORONA_THROTTLE_TICKS) {
@@ -3505,158 +3270,134 @@ export class VfxSystem implements LivingWorldVfxSink {
               if (this.flamerBurnLastTick.size >= 64) this.flamerBurnLastTick.clear();
               this.flamerBurnLastTick.set(uid, e.tick);
             }
-            // a1: use v0.8 1x boiling flame cap instead of legacy 2x fx_flamer_burn_0..2 under ?v8art=1
-            if (v8Art) this.spawnFrames(V8_FLAMER_CROWN_LO_IDS, x, y, 2, Math.min(1, tierScale));
-            else this.spawnFrames(FLAMER_BURN_FRAMES, x, y, 2, tierScale);
-            // end a1
+            this.spawnFrames(V8_FLAMER_CROWN_LO_IDS, x, y, 2, Math.min(1, tierScale));
           }
         } else if (isBeam) {
-          if (v8Art) this.spawnFrames(V8_BEAM_HIT_FRAMES, x, y, 2, 1); // x1: 4-frame molten contact weld
-          else this.spawnFrames(BEAM_CORONA_FRAMES, x, y, 2, sparkScale);
+          this.spawnFrames(V8_BEAM_HIT_FRAMES, x, y, 2, 1);
         } else if (isFlame) {
-          if (v8Art) this.spawnFrames(V8_HIT_FLASH_IDS, x, y, 2, 1); // x2: warm v0.8 hit flash for the Torch
-          else this.spawnFrames(FLAME_SEAR_FRAMES, x, y, 1, sparkScale);
+          this.spawnFrames(V8_HIT_FLASH_IDS, x, y, 2, 1);
         } else if (isSpread) {
-          if (v8Art) {
-            this.spawnFrames(V8_HIT_FLASH_IDS, x, y, 2, 1);
-          } else {
-            this.spawnFrames(SPREAD_HIT_FRAMES, x, y, 1, sparkScale);
-          }
+          this.spawnFrames(V8_HIT_FLASH_IDS, x, y, 2, 1);
         } else if (isSeeker) {
-          if (v8Art) this.spawnFrames(V8_SEEKER_HIT_FRAMES, x, y, 2, 1); // x1: compact lock/impact burst
-          else this.spawnFrames(SEEKER_POP_FRAMES, x, y, 1, sparkScale);
+          this.spawnFrames(V8_SEEKER_HIT_FRAMES, x, y, 2, 1);
         }
         break;
       }
       case 'enemy_destroyed': {
-        const v8Art = isV8ArtEnabled();
         const fallbackStage = sizeToStage(e.size);
         const ground = e.kind === 'ground';
         const killTier = Math.max(e.chain, this.tickHitTier);
         const rawScale = killTier >= 1 ? (KILL_SPARK_SCALE_BY_TIER[tierOf(killTier) - 1] ?? 1) : 1;
         const sparkScale = this.settings.reducedFlash ? Math.min(1.15, rawScale) : rawScale;
         const groundScroll = ground ? scrollPx : null;
-        if (v8Art) {
-          const dead = this.findDeadEnemySlot(e, world);
-          const profile = resolveV8KillProfile(dead?.enemyId, fallbackStage);
-          const stage = profile.mainStage;
-          const blastDelay = profile.deathFlashTicks;
-          if (blastDelay > 0 && dead) {
-            const rot = dead.vx !== 0 || dead.vy !== 0 ? Math.atan2(dead.vy, dead.vx) - Math.PI * 0.5 : 0;
-            this.spawnDeathFlash(dead.enemyId, x, y, rot, groundScroll, blastDelay);
+        const dead = this.findDeadEnemySlot(e, world);
+        const profile = resolveV8KillProfile(dead?.enemyId, fallbackStage);
+        const stage = profile.mainStage;
+        const blastDelay = profile.deathFlashTicks;
+        if (blastDelay > 0 && dead) {
+          const rot = dead.vx !== 0 || dead.vy !== 0 ? Math.atan2(dead.vy, dead.vx) - Math.PI * 0.5 : 0;
+          this.spawnDeathFlash(dead.enemyId, x, y, rot, groundScroll, blastDelay);
+        }
+        // Primary bounds-matched explosion (starts right after the 1–2 tick death silhouette flash)
+        this.spawnExplosion(stage, x, y, blastDelay, groundScroll, sparkScale);
+        // Staggered chain blasts across medium/large/huge unit bounds & destructible structures
+        for (const cb of profile.chainBlasts) {
+          const cSpec = resolveExplosionSpec(cb.stage);
+          const ce = claimSlot(this.explosions);
+          ce.active = true;
+          ce.x = x + cb.dx + Math.round(this.srand() * 3);
+          ce.y = y + cb.dy + Math.round(this.srand() * 3);
+          ce.stage = cb.stage;
+          ce.delayTicks = blastDelay + cb.delay;
+          ce.ageTicks = 0;
+          ce.frames = cSpec.frames;
+          ce.scale = cSpec.scale;
+          ce.ticksPerFrame = cSpec.ticksPerFrame;
+          ce.groundAnchored = ground;
+          ce.scrollAtSpawnPx = scrollPx;
+        }
+        if (profile.extraTrauma > 0) {
+          this.addShake(profile.extraTrauma);
+        }
+        if (ground) {
+          const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx);
+          if (res.spawnCrater) {
+            const craterId = resolveV8CraterId(stage, res.huskKind !== 'none', this.rand());
+            const burn = profile.structureEruption ? 300 : stage === 'large' ? 240 : stage === 'medium' ? 200 : 140;
+            this.spawnDecal(craterId, x, y, scrollPx, burn, false, 3600);
+          } else if (res.surface === 'water') {
+            const slickId = resolveV8WaterSlickId(stage);
+            this.spawnDecal(slickId, x, y, scrollPx, stage === 'large' ? 120 : 0, true, 3600);
           }
-          // Primary bounds-matched explosion (starts right after the 1–2 tick death silhouette flash)
-          this.spawnExplosion(stage, x, y, blastDelay, groundScroll, sparkScale);
-          // Staggered chain blasts across medium/large/huge unit bounds & destructible structures
-          for (const cb of profile.chainBlasts) {
-            const cSpec = resolveExplosionSpec(cb.stage, true);
-            const ce = claimSlot(this.explosions);
-            ce.active = true;
-            ce.x = x + cb.dx + Math.round(this.srand() * 3);
-            ce.y = y + cb.dy + Math.round(this.srand() * 3);
-            ce.stage = cb.stage;
-            ce.delayTicks = blastDelay + cb.delay;
-            ce.ageTicks = 0;
-            ce.frames = cSpec.frames;
-            ce.scale = cSpec.scale;
-            ce.ticksPerFrame = cSpec.ticksPerFrame;
-            ce.groundAnchored = ground;
-            ce.scrollAtSpawnPx = scrollPx;
+        } else if (e.kind !== '') {
+          this.living.charCanopiesNear(x, y, scrollPx);
+        }
+        if (profile.debrisCount > 0) {
+          const shardKinds: readonly DebrisKind[] = ['armor_plate', 'girder', 'hull_shard', 'turret_cap'];
+          for (let i = 0; i < profile.debrisCount; i++) {
+            const ang = (i / profile.debrisCount) * Math.PI * 2 + this.srand() * 0.45;
+            const spd = (stage === 'large' ? 1.65 : 1.15) + this.rand() * 1.4;
+            this.spawnDebris(
+              shardKinds[i % shardKinds.length]!,
+              x + this.srand() * (profile.structureEruption ? 8 : 4),
+              y + this.srand() * (profile.structureEruption ? 8 : 4),
+              Math.cos(ang) * spd,
+              Math.sin(ang) * spd - (profile.structureEruption ? 0.55 : 0.35),
+              this.srand() * 0.25,
+              28 + Math.round(this.rand() * 16),
+              V03_LIVING.huskRim,
+              groundScroll,
+              1,
+            );
           }
-          if (profile.extraTrauma > 0) {
-            this.addShake(profile.extraTrauma);
-          }
-          if (ground) {
-            const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx);
-            if (res.spawnCrater) {
-              const craterId = resolveV8CraterId(stage, res.huskKind !== 'none', this.rand());
-              const burn = profile.structureEruption ? 300 : stage === 'large' ? 240 : stage === 'medium' ? 200 : 140;
-              this.spawnDecal(craterId, x, y, scrollPx, burn, false, 3600);
-            } else if (res.surface === 'water') {
-              const slickId = resolveV8WaterSlickId(stage);
-              this.spawnDecal(slickId, x, y, scrollPx, stage === 'large' ? 120 : 0, true, 3600);
-            }
-          } else if (e.kind !== '') {
-            this.living.charCanopiesNear(x, y, scrollPx);
-          }
-          if (profile.debrisCount > 0) {
-            const shardKinds: readonly DebrisKind[] = ['armor_plate', 'girder', 'hull_shard', 'turret_cap'];
-            for (let i = 0; i < profile.debrisCount; i++) {
-              const ang = (i / profile.debrisCount) * Math.PI * 2 + this.srand() * 0.45;
-              const spd = (stage === 'large' ? 1.65 : 1.15) + this.rand() * 1.4;
-              this.spawnDebris(
-                shardKinds[i % shardKinds.length]!,
-                x + this.srand() * (profile.structureEruption ? 8 : 4),
-                y + this.srand() * (profile.structureEruption ? 8 : 4),
-                Math.cos(ang) * spd,
-                Math.sin(ang) * spd - (profile.structureEruption ? 0.55 : 0.35),
-                this.srand() * 0.25,
-                28 + Math.round(this.rand() * 16),
-                V03_LIVING.huskRim,
-                groundScroll,
-                1,
-              );
-            }
-          }
-          if (profile.shockwave) {
-            this.spawnShockwave(x, y, groundScroll);
-          }
-          if (profile.structureEruption) {
-            // Extra fiery plume smoke & hot embers erupting from destroyed fuel depots, bunkers, and hangars
-            this.spawnSparks(x, y, Math.round(14 * sparkScale), 2.8, 28, false);
-            for (let si = 0; si < 3; si++) {
-              this.spawnSmokePuff(
-                x + this.srand() * 10,
-                y + this.srand() * 8,
-                this.srand() * 0.22,
-                -0.45 - this.rand() * 0.25,
-                12,
-                0.65,
-                si === 0 ? V03_LIVING.smokeDeep : V03_LIVING.smokeMid,
-                34,
-                scrollPx,
-              );
-            }
-          }
-        } else {
-          this.spawnExplosion(fallbackStage, x, y, 0, groundScroll, sparkScale);
-          if (ground) {
-            const res = this.living.handleGroundDestroyed(e, world, x, y, scrollPx);
-            if (res.spawnCrater) {
-              this.spawnDecal(fallbackStage === 'small' ? 'crater_sm' : 'crater_lg', x, y, scrollPx);
-            }
-          } else if (e.kind !== '') {
-            this.living.charCanopiesNear(x, y, scrollPx);
+        }
+        if (profile.shockwave) {
+          this.spawnShockwave(x, y, groundScroll);
+        }
+        if (profile.structureEruption) {
+          // Extra fiery plume smoke & hot embers erupting from destroyed fuel depots, bunkers, and hangars
+          this.spawnSparks(x, y, Math.round(14 * sparkScale), 2.8, 28, false);
+          for (let si = 0; si < 3; si++) {
+            this.spawnSmokePuff(
+              x + this.srand() * 10,
+              y + this.srand() * 8,
+              this.srand() * 0.22,
+              -0.45 - this.rand() * 0.25,
+              12,
+              0.65,
+              si === 0 ? V03_LIVING.smokeDeep : V03_LIVING.smokeMid,
+              34,
+              scrollPx,
+            );
           }
         }
         if (e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 10);
         break;
       }
-      case 'boss_hardpoint_destroyed':
+      case 'boss_hardpoint_destroyed': {
         this.spawnExplosion('large', x, y);
         this.living.charCanopiesNear(x, y, scrollPx);
-        if (isV8ArtEnabled()) {
-          const shardKinds: readonly DebrisKind[] = ['armor_plate', 'girder', 'hull_shard', 'turret_cap'];
-          for (let i = 0; i < 6; i++) {
-            const ang = (i / 6) * Math.PI * 2 + this.srand() * 0.35;
-            const spd = 1.6 + this.rand() * 1.4;
-            this.spawnDebris(
-              shardKinds[i % shardKinds.length]!,
-              x,
-              y,
-              Math.cos(ang) * spd,
-              Math.sin(ang) * spd - 0.3,
-              this.srand() * 0.3,
-              32 + Math.round(this.rand() * 14),
-              V03_LIVING.huskRim,
-              null,
-              1,
-            );
-          }
-          this.spawnShockwave(x, y, null);
+        const shardKinds: readonly DebrisKind[] = ['armor_plate', 'girder', 'hull_shard', 'turret_cap'];
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2 + this.srand() * 0.35;
+          const spd = 1.6 + this.rand() * 1.4;
+          this.spawnDebris(
+            shardKinds[i % shardKinds.length]!,
+            x,
+            y,
+            Math.cos(ang) * spd,
+            Math.sin(ang) * spd - 0.3,
+            this.srand() * 0.3,
+            32 + Math.round(this.rand() * 14),
+            V03_LIVING.huskRim,
+            null,
+            1,
+          );
         }
+        this.spawnShockwave(x, y, null);
         if (e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 14);
         break;
+      }
       case 'boss_armor_broken':
         this.spawnExplosion('medium', x, y);
         this.addShake(0.3);
@@ -3743,9 +3484,8 @@ export class VfxSystem implements LivingWorldVfxSink {
           this.spawnNapalmPlume(x, y, scrollPx, 0.9, NAPALM_PLUME_TTL_TICKS);
           this.spawnSparks(x, y, 4, 1.5, 12, false, RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.flameEmberHot.color);
         } else if (e.kind === 'flak_burst') {
-          if (isV8ArtEnabled()) this.spawnFrames(X2_V8_SPREAD_BURST_FRAMES, x, y, 2, 1); // x2: v0.8 aqua airburst replaces the ring
-          else this.spawnAoePulseRing(x, y, 12, RUNTIME_COLORS.sparkSpread.color);
-          this.spawnSparks(x, y, isV8ArtEnabled() ? 2 : 6, 2.0, 10, false, RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.sparkHot.color); // x2: 2 under v8 (the aqua airburst reads)
+          this.spawnFrames(X2_V8_SPREAD_BURST_FRAMES, x, y, 2, 1);
+          this.spawnSparks(x, y, 2, 2.0, 10, false, RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.sparkHot.color);
         } else if (e.kind === 'backdraft') {
           this.spawnSparks(x, y, 8, 2.2, 12, false, RUNTIME_COLORS.sparkTorch.color, RUNTIME_COLORS.sparkTorchCrest.color);
           this.spawnPowerRing('power_step', x, y, 16, 10, RUNTIME_COLORS.torchRing.color);
