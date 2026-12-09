@@ -19,14 +19,6 @@ export const CONVOY_DECK: P2[] = [
   [-4.4, 31.5], [-8, 26.5], [-10.4, 20], [-11.2, 12], [-11.2, -18], [-10.6, -29],
 ];
 
-const CONTAINER_MATS = ['livery_orange', 'livery_teal', 'marking_yellow', 'livery_teal', 'livery_orange', 'marking_yellow'] as const;
-
-function container(x: number, y: number, mat: string, z: number, len = 6.6): Mesh {
-  return [
-    ...box(x - 2.1, y - len / 2, x + 2.1, y + len / 2, z, z + 2.4, { mat, bias: mat === 'livery_orange' ? 1 : 0, topScale: [0.86, 0.94] }),
-  ];
-}
-
 export function seaConvoyHull(withFoam = true): Mesh {
   const m: Mesh = [];
   if (withFoam) {
@@ -44,12 +36,13 @@ export function seaConvoyHull(withFoam = true): Mesh {
   m.push(...cylinder(2.6, 26.5, 1.2, H + 2, H + 3.2, DARK, 8));
   // three cargo holds, two tiers of containers on each, king posts with derrick booms between
   const holds = [13, 2, -9];
+  // f1: one bold container block per hold (was 3 narrow boxes each: 9 busy stripes), single colour with a dark seam
+  const BLOCK_MATS = ['livery_orange', 'livery_teal', 'marking_yellow'] as const;
   holds.forEach((cy, hi) => {
     m.push(...box(-8.8, cy - 4.4, 8.8, cy + 4.4, H, H + 0.7, M('naval_deck', -1)));
-    for (const [k, cx] of [-4.6, 0, 4.6].entries()) {
-      const mat = CONTAINER_MATS[(hi * 2 + k) % CONTAINER_MATS.length]!;
-      m.push(...container(cx, cy, mat, H + 0.7, 8.2));
-    }
+    const mat = BLOCK_MATS[hi]!;
+    m.push(...box(-7.4, cy - 4.0, 7.4, cy + 4.0, H + 0.7, H + 3.1, { mat, bias: mat === 'livery_orange' ? 1 : 0, topScale: [0.92, 0.9] }));
+    m.push(...box(-0.5, cy - 3.6, 0.5, cy + 3.6, H + 3.1, H + 3.15, { mat, bias: -2 }));
   });
   for (const ky of [18.6, 7.5, -3.6, -14.8]) {
     m.push(...cylinder(0, ky, 1.0, H, H + 10, DARK, 8));
@@ -79,11 +72,13 @@ export function seaConvoyWreck(): { mesh: Mesh; decals: Decal[] } {
     return [x, p[1], z];
   }).filter((t) => t.p.some((p) => p[2] > 0.2));
   const m: Mesh = [...sunk];
-  // churned water where the stern went under + spilled containers
+  // churned water where the stern went under
   m.push(...foam([[-10, -18], [9, -20], [11, -30], [4, -35], [-6, -34], [-12, -27]], 0));
-  m.push(...translate(rotZ(container(0, 0, 'livery_orange', 0, 6), 0.5), [-12.5, 6, 0]));
-  m.push(...translate(rotZ(container(0, 0, 'livery_teal', 0, 6), -0.9), [12, -4, 0]));
-  m.push(...translate(rotZ(container(0, 0, 'marking_yellow', 0, 5), 1.3), [-11, -12, 0]));
+  // f1: dark oil slick and charred breached hull plates instead of bright floating containers (read as pickups)
+  m.push(...prism([[-13, 2], [-9, -6], [-12, -16], [-15.5, -10], [-15.5, 0]], 0, 0.2, M('dark_metal', -1)));
+  m.push(...prism([[11, 8], [15.5, 4], [15.5, -8], [12, -12], [10.4, -2]], 0, 0.2, M('dark_metal', -1)));
+  m.push(...translate(rotZ(box(-1.6, -3, 1.6, 3, 0, 0.9, M('dark_metal', 1)), 0.5), [-12.5, -4, 0]));
+  m.push(...translate(rotZ(box(-1.4, -2.4, 1.4, 2.4, 0, 0.8, M('livery_ivory', -2)), -0.9), [13, -1, 0]));
   const decals: Decal[] = [scorch([0, 2, 5], 'dark_metal', 2), fire([0, -22, 8], true), fire([2, 10, 6]), fire([-3, -6, 5])];
   return { mesh: m, decals };
 }

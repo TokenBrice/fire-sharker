@@ -5,7 +5,7 @@
 // engines, pale/navy two-tone. Frames: 16 directions (it turns to its velocity), 3 bank frames facing down, and a
 // 4-frame spinning prop-disc overlay for the facing-down frames.
 
-import { box, lathe, mirrorStations, prism, rotY, rotZ, wing, type Mesh, type P2, type WingStation } from '../../mesh.ts';
+import { box, lathe, mirrorStations, prism, quad, rotY, rotZ, wing, type MatOpts, type Mesh, type P2, type V3, type WingStation } from '../../mesh.ts';
 import { OUTLINE_HEX, RAMPS, type Frame, type RenderSpec } from '../../render.ts';
 import { M } from './common.ts';
 
@@ -23,10 +23,38 @@ const WING: WingStation[] = [
   { x: 20, le: 3, te: -1.6, t: 0.6 },
 ];
 
+/**
+ * f1: a chordwise band lying on the wing() surface (same ridge, dihedral and thickness), raised a hair so it wins the
+ * depth test. f0..f1 are chord fractions from the leading edge (0) to the trailing edge (1).
+ */
+function wingBand(stations: readonly WingStation[], z: number, f0: number, f1: number, m: MatOpts, ridge: number, dihedral: number): Mesh {
+  const dh = Math.tan((dihedral * Math.PI) / 180);
+  const at = (s: WingStation, f: number): V3 => {
+    const h = f <= ridge ? s.t * (f / ridge) : s.t * ((1 - f) / (1 - ridge));
+    return [s.x, s.le + (s.te - s.le) * f, z + Math.abs(s.x) * dh + h + 0.04];
+  };
+  const fs = [f0, ...(ridge > f0 && ridge < f1 ? [ridge] : []), f1];
+  const out: Mesh = [];
+  for (let i = 0; i + 1 < stations.length; i++) {
+    const a = stations[i]!, b = stations[i + 1]!;
+    for (let k = 0; k + 1 < fs.length; k++) out.push(...quad(at(a, fs[k]!), at(b, fs[k]!), at(b, fs[k + 1]!), at(a, fs[k + 1]!), m));
+  }
+  return out;
+}
+
 export function torpedoBomberMesh(props: 'disc' | 'none' = 'disc'): Mesh {
   const m: Mesh = [];
   const inner = WING.filter((s) => s.x <= 16), tip = WING.filter((s) => s.x >= 16);
   m.push(...wing(mirrorStations(inner), 2.0, { ...SKIN, ridge: 0.3, dihedral: 4 }));
+  // f1: wing shading (review n1 #6): a lit 2-px leading-edge strip, a darker trailing third, and a dark wing-walk
+  // stripe beside each wing root so the pale wing keeps its form on snow and does not read as one flat ivory plank.
+  const mi = mirrorStations(inner);
+  m.push(...wingBand(mi, 2.0, 0, 0.24, { ...SKIN, bias: 2 }, 0.3, 4));
+  m.push(...wingBand(mi, 2.0, 0.62, 1, { ...SKIN, bias: -2 }, 0.3, 4));
+  for (const s of [-1, 1]) {
+    const walk: WingStation[] = [{ ...WING[0]!, x: s * 3.0 }, { ...WING[0]!, x: s * 4.6 }];
+    m.push(...wingBand(s > 0 ? walk : [...walk].reverse(), 2.0, 0.08, 0.92, M('navy_hull', -1), 0.3, 4));
+  }
   for (const s of [-1, 1]) {
     const st = tip.map((w) => ({ ...w, x: s * w.x }));
     m.push(...wing(s > 0 ? st : [...st].reverse(), 2.0, { ...YEL, bias: 0, ridge: 0.3, dihedral: 4 }));
@@ -98,34 +126,42 @@ export const TORPEDO_BOMBER_PROP_SPEC: RenderSpec = { w: 46, h: 46, ax: 23, ay: 
  * hull frame: a direction (rotZ by rad) or a bank step (roll foreshortens the span).
  */
 export function torpedoBomberPropFrame(f: number, pose: { rad: number } | { bank: number }): Frame {
+  // f1: two-row pale-steel blur disc (was a 1-px bar, still faint on the dark sea): a bright front row and a softer
+  // back row across each nacelle nose, #0b0d1a on the lower-right edge. Frames alternate span and which row is the
+  // bright one, so the disc shimmers as it spins; the two props run out of phase.
   const { w, h, ax, ay } = TORPEDO_BOMBER_PROP_SPEC;
   const rgba = new Uint8Array(w * h * 4);
   const mat = new Int16Array(w * h).fill(-1);
   const tone = new Int8Array(w * h);
   const rgb = (hex: string) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
-  const lit = new Set<number>();
+  const rows: [Set<number>, Set<number>] = [new Set(), new Set()];
   const rad = 'rad' in pose ? pose.rad : 0;
   const squash = 'bank' in pose ? Math.cos(bankRoll(pose.bank)) : 1;
   const c = Math.cos(rad), sn = Math.sin(rad);
-  const TIP = 1.7;
+  const TIP = 1.4;
   TORPEDO_NACELLES.forEach(([nx, ny], i) => {
-    const ph = (f + i) % 4; // the two props run out of phase
-    const half = ph % 2 === 0 ? 4.4 : 2.6;
-    const mx = nx * squash, my = ny + TIP;
-    const cx = mx * c - my * sn, cy = mx * sn + my * c; // rotZ
-    for (let t = -half; t <= half + 1e-6; t += 0.25) {
-      const x = Math.round(ax + cx + c * t - 0.5), y = Math.round(ay + cy + sn * t - 0.5);
-      if (x >= 0 && y >= 0 && x < w && y < h) lit.add(y * w + x);
+    const ph = (f + i) % 4;
+    const half = ph % 2 === 0 ? 5.2 : 4.0;
+    for (const r of [0, 1] as const) {
+      const mx = nx * squash, my = ny + TIP + r * 1.0;
+      const cx = mx * c - my * sn, cy = mx * sn + my * c; // rotZ
+      const hr = r === 0 ? half - 0.6 : half;
+      for (let t = -hr; t <= hr + 1e-6; t += 0.25) {
+        const x = Math.round(ax + cx + c * t - 0.5), y = Math.round(ay + cy + sn * t - 0.5);
+        if (x >= 0 && y >= 0 && x < w && y < h) rows[r].add(y * w + x);
+      }
     }
   });
-  const horizontal = Math.abs(c) >= Math.abs(sn);
-  const litHex = RAMPS.steel![f % 2 === 0 ? 4 : 3]!;
+  for (const i of rows[0]) rows[1].delete(i);
+  const all = new Set([...rows[0], ...rows[1]]);
   const put = (i: number, hex: string, m: number, tn: number) => { rgba.set([...rgb(hex), 255], i * 4); mat[i] = m; tone[i] = tn; };
-  for (const i of lit) {
+  const horizontal = Math.abs(c) >= Math.abs(sn);
+  for (const i of all) {
     const x = i % w, y = (i - x) / w;
     const o = horizontal ? (y + 1) * w + x : y * w + x + 1;
-    if (!lit.has(o) && (horizontal ? y + 1 < h : x + 1 < w)) put(o, OUTLINE_HEX, 0, 0);
+    if (!all.has(o) && x + 1 < w && y + 1 < h && mat[o]! < 0) put(o, OUTLINE_HEX, 0, 0);
   }
-  for (const i of lit) put(i, litHex, 1, f % 2 === 0 ? 4 : 3);
+  const bright = f % 2;
+  for (const r of [0, 1] as const) for (const i of rows[r]) put(i, RAMPS.steel![r === bright ? 4 : 3]!, 1, r === bright ? 4 : 3);
   return { w, h, rgba, mat, tone };
 }

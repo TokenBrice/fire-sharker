@@ -65,6 +65,19 @@ Judged in game with `?v8art=1` and against the new-style terrain palettes. Three
   on the Stage 9 snow and ice; the mid-value body now reads on snow, ice and the dark fjord water. The mine drone keeps
   `cryo_ice` (its dark spikes and amber lamp carry it on snow).
 
+## f1 pass (wave 4, review agents/graphics-review/wave3/n1/REVIEW.md; evidence agents/graphics-review/wave4/f1/)
+
+Ids, canvases, anchors and frame counts unchanged. No new ramps.
+- Cryo interceptor: dark dorsal spine (dark_metal) from canopy to tail and arctic-orange wing roots (`livery_orange`)
+  added to the draft (`drafts/v8s_cryo_interceptor.mjs`, masks redrafted); chunkier tailplane tips. Reads on Stage 9 snow.
+- Cryo mine drone: body recoloured to dark `crane_gunmetal` with steel spikes and frost tips; a cyan-white
+  (`glass[3]`) specular crescent patch on every pulse frame. Was a frost-white sphere that vanished on snow.
+- Carrier ace: pale accents for the dark sea: a `livery_ivory` canopy frame and wing roundels; the spinner and rear
+  frame moved from steel to ivory to stay within 16 colours (the body lift itself was q2's `ace_cobalt`).
+- Aegis ace: twin thruster notches (slate well + brass lip) in the trailing edge.
+- Foundry interceptor: 1-px `#0b0d1a` crease where each forward cowl meets the wing on the 45° frames
+  (post-relight patches in `_d02/_d06/_d10/_d14`).
+
 ## Rebuild
 
 ```sh
