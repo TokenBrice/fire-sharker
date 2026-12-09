@@ -413,6 +413,124 @@ export const V8_SPREAD_MUZZLE_T3_IDS = [
   'v8_fx_muzzle_spread_t3_2',
 ] as const;
 
+// ═════════════════════════════════════════════════════════════════════════════
+// x1 BEGIN — PL-7 Prism Lancer (`wpn_beam`) + VX-5 Volt Wasp (`wpn_seeker`) sprite ids (wave 4, task x1)
+// ═════════════════════════════════════════════════════════════════════════════
+
+const x1Frames2 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`] as const;
+const x1Frames3 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`] as const;
+const x1Frames4 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`] as const;
+
+/** Beam core column per level (4-frame scrolling energy, 52 px tall; widths 7/5+5/9/13/15/19). */
+export const V8_BEAM_CORE_IDS = {
+  1: x1Frames4('v8_shot_beam_lv1'),
+  2: x1Frames4('v8_shot_beam_lv2'),
+  3: x1Frames4('v8_shot_beam_lv3'),
+  4: x1Frames4('v8_shot_beam_lv4'),
+  5: x1Frames4('v8_shot_beam_lv5'),
+  6: x1Frames4('v8_shot_beam_lv6'),
+} as const;
+/** RAILBEAM family core (Shock-Rail / Harmonic Lock / Rail Cannon): +2 px, twin hot rail lines inside the rim. */
+export const V8_BEAM_RAIL_IDS = {
+  1: x1Frames4('v8_shot_beam_rail_lv1'),
+  2: x1Frames4('v8_shot_beam_rail_lv2'),
+  3: x1Frames4('v8_shot_beam_rail_lv3'),
+  4: x1Frames4('v8_shot_beam_rail_lv4'),
+  5: x1Frames4('v8_shot_beam_rail_lv5'),
+  6: x1Frames4('v8_shot_beam_rail_lv6'),
+} as const;
+/** Inner prism rails (`shotClass 2`): 4 px Lv 3–4, 5 px Lv 5–6. */
+export const V8_BEAM_PRISM_LO_IDS = x1Frames4('v8_shot_beam_prism_lo');
+export const V8_BEAM_PRISM_HI_IDS = x1Frames4('v8_shot_beam_prism_hi');
+/** Outer harmonic wings (`shotClass 3`) and REFRACTION flank beams: 3 px. */
+export const V8_BEAM_WING_IDS = x1Frames4('v8_shot_beam_wing');
+/** Rail Cannon lance slug (28 px/t). */
+export const V8_BEAM_LANCE_IDS = x1Frames2('v8_shot_beam_lance');
+/** Prism shards: Prism Split rays, Prism Nova kill sparks, Harmonic wave-pulse rays. */
+export const V8_BEAM_SHARD_IDS = x1Frames2('v8_shot_beam_shard');
+/** ARC family chain lightning (`fx_arc_bolt` replacement, stretched along the hop). */
+export const V8_BEAM_ARC_IDS = x1Frames2('v8_fx_beam_arc');
+/** 3-frame nose emitter flare per tier. */
+export const V8_BEAM_MUZZLE_T1_IDS = x1Frames3('v8_fx_muzzle_beam_t1');
+export const V8_BEAM_MUZZLE_T2_IDS = x1Frames3('v8_fx_muzzle_beam_t2');
+export const V8_BEAM_MUZZLE_T3_IDS = x1Frames3('v8_fx_muzzle_beam_t3');
+/** 4-frame molten contact weld where the column hits (L5). */
+export const V8_BEAM_WELD_IDS = x1Frames4('v8_fx_beam_weld');
+
+/** Seeker missile families, each baked in 16 headings × 2 thruster frames (never runtime-rotated). */
+export const V8_SEEKER_KINDS = ['micro_s', 'micro_m', 'micro_l', 'cruise_lo', 'cruise_hi', 'breach', 'wasp'] as const;
+export type V8SeekerKind = (typeof V8_SEEKER_KINDS)[number];
+type X1Dir16 = '00' | '01' | '02' | '03' | '04' | '05' | '06' | '07' | '08' | '09' | '10' | '11' | '12' | '13' | '14' | '15';
+export type V8SeekerDirSpriteId = `v8_shot_seeker_${V8SeekerKind}_d${X1Dir16}_${0 | 1}`;
+/** `V8_SEEKER_DIR_IDS[kind][dir][thrusterFrame]`, dir 0 = nose up, clockwise in 22.5° steps. */
+export const V8_SEEKER_DIR_IDS: Readonly<Record<V8SeekerKind, readonly (readonly [V8SeekerDirSpriteId, V8SeekerDirSpriteId])[]>> =
+  Object.fromEntries(
+    V8_SEEKER_KINDS.map((k) => [
+      k,
+      Array.from({ length: 16 }, (_, d) => {
+        const dd = String(d).padStart(2, '0');
+        return [`v8_shot_seeker_${k}_d${dd}_0`, `v8_shot_seeker_${k}_d${dd}_1`] as unknown as readonly [V8SeekerDirSpriteId, V8SeekerDirSpriteId];
+      }),
+    ]),
+  ) as unknown as Readonly<Record<V8SeekerKind, readonly (readonly [V8SeekerDirSpriteId, V8SeekerDirSpriteId])[]>>;
+const X1_SEEKER_DIR_ID_LIST: readonly V8SeekerDirSpriteId[] = V8_SEEKER_KINDS.flatMap((k) => V8_SEEKER_DIR_IDS[k].flat());
+export const V8_SEEKER_DIR_ID_SET: ReadonlySet<string> = new Set<string>(X1_SEEKER_DIR_ID_LIST);
+/** Seeker trail: 4-frame vapor puff (micro) and 4-frame volt ion puff (cruise / every 4th micro pip). */
+export const V8_SEEKER_PUFF_IDS = x1Frames4('v8_fx_seeker_puff');
+export const V8_SEEKER_ION_IDS = x1Frames4('v8_fx_seeker_ion');
+/** Compact 4-frame lock/impact burst (L5). */
+export const V8_SEEKER_BURST_IDS = x1Frames4('v8_fx_seeker_burst');
+export const V8_SEEKER_MUZZLE_T1_IDS = x1Frames3('v8_fx_muzzle_seeker_t1');
+export const V8_SEEKER_MUZZLE_T2_IDS = x1Frames3('v8_fx_muzzle_seeker_t2');
+export const V8_SEEKER_MUZZLE_T3_IDS = x1Frames3('v8_fx_muzzle_seeker_t3');
+
+export const V8_BEAM_SEEKER_SPRITE_IDS = [
+  ...V8_BEAM_CORE_IDS[1],
+  ...V8_BEAM_CORE_IDS[2],
+  ...V8_BEAM_CORE_IDS[3],
+  ...V8_BEAM_CORE_IDS[4],
+  ...V8_BEAM_CORE_IDS[5],
+  ...V8_BEAM_CORE_IDS[6],
+  ...V8_BEAM_RAIL_IDS[1],
+  ...V8_BEAM_RAIL_IDS[2],
+  ...V8_BEAM_RAIL_IDS[3],
+  ...V8_BEAM_RAIL_IDS[4],
+  ...V8_BEAM_RAIL_IDS[5],
+  ...V8_BEAM_RAIL_IDS[6],
+  ...V8_BEAM_PRISM_LO_IDS,
+  ...V8_BEAM_PRISM_HI_IDS,
+  ...V8_BEAM_WING_IDS,
+  ...V8_BEAM_LANCE_IDS,
+  ...V8_BEAM_SHARD_IDS,
+  ...V8_BEAM_ARC_IDS,
+  ...V8_BEAM_MUZZLE_T1_IDS,
+  ...V8_BEAM_MUZZLE_T2_IDS,
+  ...V8_BEAM_MUZZLE_T3_IDS,
+  ...V8_BEAM_WELD_IDS,
+  ...X1_SEEKER_DIR_ID_LIST,
+  ...V8_SEEKER_PUFF_IDS,
+  ...V8_SEEKER_ION_IDS,
+  ...V8_SEEKER_BURST_IDS,
+  ...V8_SEEKER_MUZZLE_T1_IDS,
+  ...V8_SEEKER_MUZZLE_T2_IDS,
+  ...V8_SEEKER_MUZZLE_T3_IDS,
+] as const;
+
+/** Runtime additive-emissive sheet for every x1 shot, muzzle, weld and burst (trail puffs stay matte). */
+export function isV8BeamSeekerEmissiveId(id: string): boolean {
+  return (
+    id.startsWith('v8_shot_beam_') ||
+    id.startsWith('v8_shot_seeker_') ||
+    id.startsWith('v8_fx_muzzle_beam_') ||
+    id.startsWith('v8_fx_muzzle_seeker_') ||
+    id.startsWith('v8_fx_beam_') ||
+    id === 'v8_fx_seeker_burst_0' ||
+    id === 'v8_fx_seeker_burst_1' ||
+    id.startsWith('v8_fx_seeker_ion_')
+  );
+}
+// x1 END (sprite ids)
+
 export const V8_FX_SPRITE_IDS = [
   ...V8_FLAMER_THIN_IDS,
   ...V8_FLAMER_MED_IDS,
@@ -468,6 +586,7 @@ export const V8_FX_SPRITE_IDS = [
   ...V8_SPREAD_MUZZLE_T1_IDS,
   ...V8_SPREAD_MUZZLE_T2_IDS,
   ...V8_SPREAD_MUZZLE_T3_IDS,
+  ...V8_BEAM_SEEKER_SPRITE_IDS, // x1
 ] as const;
 
 export type V8FxSpriteId = (typeof V8_FX_SPRITE_IDS)[number];
@@ -2349,5 +2468,599 @@ export function bakeV8FxSprites1x(): Map<string, BakedSprite2x> {
     bake1x(out, V8_SPREAD_FLAK_IDS[f]!, 5, 5, 'L4_PlayerFire', (px) => paintV8SpreadFlak1x(px, f));
   }
 
+  bakeV8BeamSeekerSprites1x(out); // x1
+
   return out;
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+// x1 BEGIN — PL-7 Prism Lancer (`wpn_beam`) + VX-5 Volt Wasp (`wpn_seeker`) painters & baker (wave 4, task x1)
+//
+// BEAM: solid plasma column (no hollow rails), white-hot core, emerald→jade body, selective dark rim
+//   (#0b0d1a on the shadow/right side, deep emerald on the lit/left side). 52 px segments on a 42 px sim pitch.
+//   The energy pulse pattern has period 24 px and steps 6 px per frame with `frame = ageTicks & 3`: adjacent
+//   segments (3 ticks apart, 42 px apart) are then exactly in phase (42 + 6 ≡ 0 mod 24), so the column reads as one
+//   unbroken stream whose chevrons climb ~8 px/tick on screen.
+// SEEKER: missiles rasterised per heading (16 × 22.5°) so the key light stays top-left and the dark outline stays
+//   on the lower-right whatever the heading; 2 thruster frames; sprite trail puffs; compact lock/impact burst.
+// ═════════════════════════════════════════════════════════════════════════════
+
+const X1_BM_RIM = OUTLINE_DARK; // #0b0d1a shadow-side rim
+const X1_BM_EDGE = WEAPON.beam.edge; // #0a5a2a lit-side rim
+const X1_BM_DEEP = WEAPON.beam.dark; // #12a850
+const X1_BM_BODY = 0x3cf59a; // jade body (ΔE00 ≥ 18 vs every terrain / weapon reference, see agents/graphics-review/wave4/x1)
+const X1_BM_HOT = WEAPON.beam.core; // #b8ffd4
+const X1_BM_PULSE = WEAPON.beam.hot; // #e8fff0
+const X1_BM_WHITE = 0xffffff;
+
+/** Logical height of every beam lane segment (sim pitch is 42 px: 10 px overlap). */
+export const V8_BEAM_SEGMENT_H = 52;
+/** Energy-pulse period (px) and per-frame step (px): `(42 + STEP) % PERIOD === 0` keeps segments in phase. */
+export const V8_BEAM_PATTERN_PERIOD = 24;
+export const V8_BEAM_PATTERN_STEP = 6;
+/** Core column width per level (logical px, odd so the white spine is one centred px). Lv 2 fires twin 5 px cores 10 px apart. */
+export const V8_BEAM_CORE_WIDTHS: Readonly<Record<1 | 2 | 3 | 4 | 5 | 6, number>> = { 1: 7, 2: 5, 3: 9, 4: 13, 5: 15, 6: 19 };
+
+function x1BeamPulse(y: number, d: number, frame: number): number {
+  const raw = (y - d * 0.9 - frame * V8_BEAM_PATTERN_STEP) % V8_BEAM_PATTERN_PERIOD;
+  const p = (raw + V8_BEAM_PATTERN_PERIOD) % V8_BEAM_PATTERN_PERIOD / V8_BEAM_PATTERN_PERIOD;
+  if (p < 0.34) return 1 - p / 0.34; // sharp leading edge on top, fading tail below: chevron climbs
+  if (p > 0.55 && p < 0.8) return -0.6; // thinner trough between pulses
+  return 0;
+}
+
+function x1SetBeam(px: Px2x, x: number, y: number, col: number): void {
+  px.set(x, y, col, 255);
+  // Round 3: the additive pass washed the jade body to mint at Lv6 — keep the glow on the spine, barely on the hot band.
+  if (col === X1_BM_WHITE) px.setEmissive(x, y, X1_BM_WHITE, 190);
+  else if (col === X1_BM_PULSE) px.setEmissive(x, y, X1_BM_HOT, 70);
+  else if (col === X1_BM_HOT) px.setEmissive(x, y, X1_BM_HOT, 40);
+}
+
+/**
+ * Beam lane column (`w × 52`). `variant`: 'core' (white-hot spine), 'rail' (RAILBEAM: + twin hot rail lines just
+ * inside the rim), 'soft' (outer harmonic wings: hot spine instead of white). Taper rows at both ends are coloured
+ * with the full-width band function so overlapping segment ends never show a seam.
+ */
+function x1PaintBeamColumn(px: Px2x, frame: number, variant: 'core' | 'rail' | 'soft'): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const H = w * 0.5;
+  const round = w <= 5 ? 2 : 3;
+  for (let y = 0; y < h; y++) {
+    const endDist = Math.min(y, h - 1 - y);
+    const taper = endDist < round ? (round - endDist) * (w <= 5 ? 0.5 : 0.85) : 0;
+    for (let x = 0; x < w; x++) {
+      const dx = x + 0.5 - cx;
+      const d = Math.abs(dx);
+      if (d > H - taper) continue;
+      const pulse = x1BeamPulse(y, d, frame);
+      const outer = d > H - 1;
+      let col: number;
+      if (w <= 5) {
+        // Thin lanes: jade bar, 1 px spine, deep-emerald shadow edge (no black rim: thin lanes side by side must not
+        // read as railroad tracks).
+        // Round 3: white only on the climbing pulse so thin outer lanes stop reading as white hairlines.
+        const spine = variant === 'soft' ? (pulse > 0.3 ? X1_BM_PULSE : X1_BM_HOT) : pulse > 0.3 ? X1_BM_WHITE : w >= 5 ? X1_BM_PULSE : X1_BM_HOT;
+        if (d < 0.6) col = spine;
+        else if (outer && dx > 0) col = taper === 0 ? X1_BM_EDGE : X1_BM_DEEP;
+        else if (outer && w >= 5) col = pulse > 0.3 ? X1_BM_BODY : X1_BM_DEEP;
+        else col = pulse > 0.6 ? X1_BM_HOT : X1_BM_BODY;
+      } else if (outer && taper === 0) {
+        col = dx > 0 ? X1_BM_RIM : X1_BM_EDGE;
+      } else if (outer) {
+        col = X1_BM_DEEP;
+      } else if (variant === 'rail' && d > H - 2) {
+        col = pulse > 0.3 ? X1_BM_WHITE : X1_BM_HOT;
+      } else {
+        // Saturated jade mass with a narrow white-hot spine: white ≈ 15%, hot ≈ 10%, jade body ≈ 50% of the width.
+        const whiteR = Math.max(0.6, H * (0.14 + 0.1 * pulse));
+        // Round 4: on narrow cores (Lv1/Lv2) the hot band only flanks the spine on the pulse, else glow ate the jade.
+        const hotR = H < 4 && pulse <= 0.3 ? whiteR : Math.max(whiteR + 0.8, H * (0.28 + 0.12 * pulse));
+        const bodyR = Math.max(hotR + 0.9, H * (0.8 + 0.04 * pulse));
+        if (d < whiteR) col = variant === 'soft' ? X1_BM_PULSE : X1_BM_WHITE;
+        else if (d < hotR) col = pulse > 0.3 ? X1_BM_PULSE : X1_BM_HOT;
+        else if (d < bodyR) col = pulse > 0.75 ? X1_BM_HOT : X1_BM_BODY;
+        else col = X1_BM_DEEP;
+      }
+      x1SetBeam(px, x, y, col);
+    }
+  }
+}
+
+/** Rail Cannon lance slug (`9×36`): pointed white-hot spear in a jade jacket with a short tapered tail. */
+function x1PaintBeamLance(px: Px2x, frame: number): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const H = w * 0.5;
+  for (let y = 0; y < h; y++) {
+    const yc = y + 0.5;
+    let hw = H;
+    if (yc < 9) hw = H * Math.sqrt(yc / 9);
+    else if (yc > h - 12) hw = H * (0.35 + 0.65 * ((h - yc) / 12));
+    for (let x = 0; x < w; x++) {
+      const dx = x + 0.5 - cx;
+      const d = Math.abs(dx);
+      if (d > hw + 0.15) continue;
+      let col: number;
+      if (yc < 2.5 || d < Math.max(0.6, hw * (frame === 1 ? 0.45 : 0.36))) col = X1_BM_WHITE;
+      else if (d < hw * 0.66) col = X1_BM_HOT;
+      else if (d < hw - 0.9) col = X1_BM_BODY;
+      else col = dx > 0 ? X1_BM_RIM : X1_BM_EDGE;
+      x1SetBeam(px, x, y, col);
+    }
+  }
+}
+
+/** Prism shard (`5×11`): compact tapered dart for split rays, Nova sparks and Harmonic wave pulses. */
+function x1PaintBeamShard(px: Px2x, frame: number): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  for (let y = 0; y < h; y++) {
+    const yc = y + 0.5;
+    const hw = 2.5 * Math.min(1, yc / 3.2, (h - yc) / 5);
+    for (let x = 0; x < w; x++) {
+      const dx = x + 0.5 - cx;
+      const d = Math.abs(dx);
+      if (d > hw + 0.1) continue;
+      let col: number;
+      if (d < 0.6) col = frame === 1 && y > 6 ? X1_BM_HOT : X1_BM_WHITE;
+      else if (d < 1.6) col = dx < 0 ? X1_BM_HOT : X1_BM_BODY;
+      else col = dx > 0 ? X1_BM_RIM : X1_BM_EDGE;
+      x1SetBeam(px, x, y, col);
+    }
+  }
+}
+
+/** ARC chain lightning (`5×24`): 1 px white zig-zag with hot shoulders and deep-emerald tips (stretched per hop). */
+function x1PaintBeamArc(px: Px2x, frame: number): void {
+  const pts: readonly (readonly [number, number])[] =
+    frame === 0
+      ? [[2.5, 0], [1.0, 5], [3.9, 10], [1.2, 14], [3.6, 19], [2.5, 24]]
+      : [[2.5, 0], [3.9, 4], [1.1, 9], [3.8, 14], [1.0, 19], [2.5, 24]];
+  for (let y = 0; y < px.h; y++) {
+    const yc = y + 0.5;
+    let k = 0;
+    while (k < pts.length - 2 && pts[k + 1]![1] < yc) k++;
+    const [x0, y0] = pts[k]!;
+    const [x1, y1] = pts[k + 1]!;
+    const t = (yc - y0) / Math.max(0.001, y1 - y0);
+    const xc = Math.max(0, Math.min(px.w - 1, Math.floor(x0 + (x1 - x0) * t)));
+    x1SetBeam(px, xc, y, y < 2 || y > px.h - 3 ? X1_BM_HOT : X1_BM_WHITE);
+    if (xc > 0) x1SetBeam(px, xc - 1, y, X1_BM_HOT);
+    if (xc + 1 < px.w) x1SetBeam(px, xc + 1, y, y % 6 < 3 ? X1_BM_BODY : X1_BM_DEEP);
+  }
+}
+
+/** Nose emitter flare (`12×8` / `16×10` / `22×12`, anchor bottom-centre): white emitter bead, jade glow, lens spikes. */
+function x1PaintBeamMuzzle(px: Px2x, frame: number, tier: 1 | 2 | 3): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const base = h - 0.5;
+  const pulse = frame === 0 ? 1 : frame === 1 ? 0.84 : 1.1;
+  const rx = w * 0.27 * pulse;
+  const ry = h * 0.5 * pulse;
+  fillEllipse(px, cx, base - ry * 0.55, rx, ry, X1_BM_BODY);
+  fillEllipse(px, cx, base - ry * 0.5, rx * 0.68, ry * 0.7, X1_BM_HOT, 140);
+  fillEllipse(px, cx, base - ry * 0.45, Math.max(0.8, rx * 0.4), Math.max(0.8, ry * 0.42), X1_BM_WHITE, 230);
+  // Horizontal lens spike across the emitter (deep-emerald tips for definition on snow / sand)
+  const spikeY = Math.floor(base - ry * 0.5);
+  const reach = Math.floor(w * 0.48 * (frame === 2 ? 1 : 0.86));
+  for (let x = Math.ceil(cx - reach); x < Math.floor(cx + reach); x++) {
+    const d = Math.abs(x + 0.5 - cx);
+    x1SetBeam(px, x, spikeY, d < rx * 0.6 ? X1_BM_WHITE : d > reach - 1.5 ? X1_BM_DEEP : X1_BM_HOT);
+  }
+  // Vertical spike up into the column
+  const spineW = tier === 3 ? 2 : 1;
+  const sx0 = Math.floor(cx - spineW * 0.5);
+  const top = frame === 1 ? Math.floor(h * 0.25) : 0;
+  for (let y = top; y < spikeY; y++) {
+    for (let k = 0; k < spineW; k++) x1SetBeam(px, sx0 + k, y, y < top + 2 ? X1_BM_HOT : X1_BM_WHITE);
+  }
+  pruneOrphans(px);
+}
+
+/** Molten contact weld (`20×20`, L5, 4 frames): white flash → jade splash with droplets → cooling deep-emerald embers. */
+function x1PaintBeamWeld(px: Px2x, frame: number): void {
+  const c = px.w * 0.5;
+  const outlineLowerRight = (): void => {
+    const w = px.w;
+    const snap = new Uint8Array(w * px.h);
+    for (let i = 0; i < w * px.h; i++) snap[i] = px.rgba[i * 4 + 3]! > 0 ? 1 : 0;
+    for (let y = 0; y < px.h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (snap[y * w + x]) continue;
+        if ((x > 0 && snap[y * w + x - 1]) || (y > 0 && snap[(y - 1) * w + x])) px.set(x, y, X1_BM_RIM, 255);
+      }
+    }
+  };
+  if (frame === 0) {
+    fillEllipse(px, c, c, 5.4, 5.0, X1_BM_BODY);
+    outlineLowerRight();
+    fillEllipse(px, c - 0.3, c - 0.3, 4.2, 3.9, X1_BM_HOT, 150);
+    fillEllipse(px, c - 0.4, c - 0.4, 2.8, 2.6, X1_BM_WHITE, 240);
+    for (let k = -8; k <= 8; k++) {
+      if (Math.abs(k) < 3) continue;
+      const col = Math.abs(k) > 6 ? X1_BM_HOT : X1_BM_WHITE;
+      x1SetBeam(px, Math.floor(c + k - 0.5), Math.floor(c - 0.5), col);
+      x1SetBeam(px, Math.floor(c - 0.5), Math.floor(c + k - 0.5), col);
+    }
+  } else if (frame === 1) {
+    fillPuff(px, c, c, 5.2, X1_BM_BODY, 0.7);
+    outlineLowerRight();
+    fillEllipse(px, c - 0.4, c - 0.4, 3.6, 3.3, X1_BM_HOT, 130);
+    fillEllipse(px, c - 0.5, c - 0.5, 2.0, 1.9, X1_BM_WHITE, 220);
+    for (let k = 0; k < 6; k++) {
+      const a = k * (Math.PI / 3) + 0.35;
+      const dx = Math.cos(a) * 7.6;
+      const dy = Math.sin(a) * 7.0 + 0.6;
+      fillEllipse(px, c + dx, c + dy, 1.2, 1.2, X1_BM_HOT, 90);
+      px.set(Math.floor(c + dx * 1.18), Math.floor(c + dy * 1.18), X1_BM_DEEP, 255);
+    }
+  } else if (frame === 2) {
+    fillPuff(px, c, c + 0.4, 3.6, X1_BM_DEEP, 2.1);
+    fillEllipse(px, c - 0.4, c, 2.4, 2.2, X1_BM_BODY);
+    fillEllipse(px, c - 0.5, c - 0.3, 1.2, 1.1, X1_BM_HOT, 90);
+    for (let k = 0; k < 6; k++) {
+      const a = k * (Math.PI / 3) + 0.6;
+      const xx = Math.floor(c + Math.cos(a) * 8.4);
+      const yy = Math.floor(c + Math.sin(a) * 8.0 + 1.2);
+      px.set(xx, yy, X1_BM_BODY, 255);
+      px.set(xx, yy + 1, X1_BM_DEEP, 255);
+    }
+  } else {
+    fillEllipse(px, c, c + 0.6, 2.2, 1.8, X1_BM_EDGE);
+    fillEllipse(px, c - 0.3, c + 0.3, 1.1, 1.0, X1_BM_DEEP);
+    for (let k = 0; k < 4; k++) {
+      const a = k * (Math.PI / 2) + 0.8;
+      const xx = Math.floor(c + Math.cos(a) * 7.4);
+      const yy = Math.floor(c + Math.sin(a) * 7.0 + 2);
+      px.set(xx, yy, X1_BM_DEEP, 255);
+      px.set(xx + 1, yy, X1_BM_EDGE, 255);
+    }
+  }
+}
+
+// ── Seeker ───────────────────────────────────────────────────────────────────
+
+const X1_SK_RIM = OUTLINE_DARK; // #0b0d1a shadow-side outline
+const X1_SK_FIN = WEAPON.seeker.deep; // #364a08
+const X1_SK_SHADOW = WEAPON.seeker.dark; // #73a612
+const X1_SK_BODY = WEAPON.seeker.bright; // #b8f024 volt lime (ΔE00 ≥ 18 vs terrain, ≥ 92 vs magenta bullets)
+const X1_SK_LIT = WEAPON.seeker.core; // #e2ff6b
+const X1_SK_NOSE = WEAPON.seeker.hot; // #f7ffd6
+const X1_SK_WHITE = 0xffffff;
+const X1_SK_STEEL_DK = 0x5f7488; // breach penetrator cone (shadow)
+const X1_SK_STEEL = 0x8ea3b4;
+const X1_SK_STEEL_HI = 0xc3d1d8;
+const X1_VAPOR_LIT = 0xeef2f4;
+const X1_VAPOR_MID = 0xc2ccd4;
+const X1_VAPOR_SHADOW = 0x8995a0;
+
+interface X1SeekerSpec {
+  readonly len: number;
+  readonly bodyHW: number;
+  readonly noseLen: number;
+  readonly tipLen: number;
+  readonly finLen: number;
+  readonly finHW: number;
+  readonly flame: readonly [number, number];
+  readonly flameHW: number;
+  /** Dark band centres along the axis (`a`, from the body centre toward the nose). */
+  readonly bands: readonly number[];
+  readonly steelNose?: boolean;
+  readonly delta?: boolean;
+}
+
+const X1_SEEKER_SPECS: Readonly<Record<V8SeekerKind, X1SeekerSpec>> = {
+  micro_s: { len: 8, bodyHW: 1.0, noseLen: 2.6, tipLen: 1.2, finLen: 2.4, finHW: 2.1, flame: [3, 2], flameHW: 1.0, bands: [] },
+  micro_m: { len: 9, bodyHW: 1.0, noseLen: 2.8, tipLen: 1.2, finLen: 2.6, finHW: 2.2, flame: [3, 2], flameHW: 1.0, bands: [0.9] },
+  micro_l: { len: 9, bodyHW: 1.0, noseLen: 2.8, tipLen: 1.3, finLen: 2.6, finHW: 2.4, flame: [3, 2], flameHW: 1.1, bands: [1.2] },
+  cruise_lo: { len: 12, bodyHW: 1.6, noseLen: 3.6, tipLen: 1.5, finLen: 3.4, finHW: 3.2, flame: [4, 3], flameHW: 1.3, bands: [1.6, -1.6] },
+  cruise_hi: { len: 14, bodyHW: 1.6, noseLen: 4.0, tipLen: 1.6, finLen: 3.8, finHW: 3.6, flame: [5, 3], flameHW: 1.4, bands: [2.2, -1.8] },
+  breach: { len: 13, bodyHW: 1.6, noseLen: 4.2, tipLen: 1.0, finLen: 3.4, finHW: 3.4, flame: [4, 3], flameHW: 1.3, bands: [1.8], steelNose: true },
+  wasp: { len: 9, bodyHW: 0.8, noseLen: 2.0, tipLen: 1.0, finLen: 0, finHW: 4.2, flame: [2, 1], flameHW: 0.9, bands: [], delta: true },
+};
+
+/** Square canvas side (odd, so the body axis sits on a pixel centre) for one seeker kind. */
+export function v8SeekerCanvasSize(kind: V8SeekerKind): number {
+  const s = X1_SEEKER_SPECS[kind];
+  return 2 * Math.ceil(s.len * 0.5 + s.flame[0] + 1.5) + 1;
+}
+
+const X1_M_EMPTY = 0;
+const X1_M_FIN = 1;
+const X1_M_BODY = 2;
+const X1_M_NOSE = 3;
+const X1_M_TIP = 4;
+const X1_M_BAND = 5;
+const X1_M_FLAME = 6;
+const X1_M_FLAME_CORE = 7;
+
+/** One seeker missile/drone sprite at heading `dir × 22.5°` (clockwise from nose-up), thruster `frame` 0 long / 1 short. */
+function x1PaintSeeker(px: Px2x, kind: V8SeekerKind, dir: number, frame: number): void {
+  const s = X1_SEEKER_SPECS[kind];
+  const w = px.w;
+  const h = px.h;
+  const C = w * 0.5;
+  const th = (dir * Math.PI) / 8;
+  const fx = Math.sin(th);
+  const fy = -Math.cos(th);
+  const rx = Math.cos(th);
+  const ry = Math.sin(th);
+  const half = s.len * 0.5;
+  const flame = s.flame[frame === 0 ? 0 : 1];
+  const mat = new Uint8Array(w * h);
+  const side = new Float32Array(w * h); // signed cross-axis offset (for lit / shadow sides)
+  const eps = 1e-6;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const sx = x + 0.5 - C;
+      const sy = y + 0.5 - C;
+      const a = sx * fx + sy * fy;
+      const c = sx * rx + sy * ry;
+      const ac = Math.abs(c);
+      const idx = y * w + x;
+      side[idx] = c;
+      let m = X1_M_EMPTY;
+      if (a <= half + eps && a >= -half - eps) {
+        const tn = half - a;
+        if (s.delta) {
+          const span = Math.max(0.6, s.finHW * (tn / s.len));
+          if (ac <= s.bodyHW + eps && tn < s.len) m = tn < s.tipLen ? X1_M_TIP : X1_M_BODY;
+          else if (ac <= span + eps && tn > 1.2) m = X1_M_FIN;
+        } else {
+          let hw = s.bodyHW;
+          if (tn < s.noseLen) hw = s.steelNose ? s.bodyHW * (0.45 + 0.55 * (tn / s.noseLen)) : s.bodyHW * Math.sqrt(Math.max(0, tn / s.noseLen));
+          if (ac <= Math.max(0.45, hw) + eps) {
+            if (tn < s.tipLen) m = X1_M_TIP;
+            else if (s.steelNose ? tn < s.noseLen : tn < s.tipLen + 0.9 && s.len >= 12) m = X1_M_NOSE;
+            else if (s.bands.some((b) => Math.abs(a - b) < 0.55)) m = X1_M_BAND;
+            else m = X1_M_BODY;
+          }
+          const tt = a + half;
+          if (m === X1_M_EMPTY && tt < s.finLen && ac <= s.finHW * (1 - 0.4 * (tt / s.finLen)) + eps) m = X1_M_FIN;
+        }
+      } else if (a < -half && a >= -half - flame - eps) {
+        const ft = (-half - a) / Math.max(1, flame);
+        const fw = s.flameHW * (1 - ft * 0.6);
+        if (ac <= fw + eps) m = ft < 0.5 && ac < fw * 0.6 + 0.2 ? X1_M_FLAME_CORE : X1_M_FLAME;
+      }
+      mat[idx] = m;
+    }
+  }
+  // Screen-space key light from the top-left: a side whose outward normal faces (-1,-1) is lit.
+  const litSign = -(rx + ry); // > 0: the +c side faces the light
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      const m = mat[idx]!;
+      if (m === X1_M_EMPTY) continue;
+      const c = side[idx]!;
+      const facing = Math.abs(c) < 0.45 ? 0 : Math.sign(c) * litSign;
+      let col: number;
+      let em = 0;
+      let emCol = 0;
+      switch (m) {
+        case X1_M_FIN:
+          col = facing > 0.3 ? X1_SK_SHADOW : X1_SK_FIN;
+          break;
+        case X1_M_BODY:
+          col = facing > 0.3 ? X1_SK_LIT : facing < -0.3 ? X1_SK_SHADOW : X1_SK_BODY;
+          break;
+        case X1_M_NOSE:
+          if (s.steelNose) col = facing > 0.3 ? X1_SK_STEEL_HI : facing < -0.3 ? X1_SK_STEEL_DK : X1_SK_STEEL;
+          else col = facing < -0.3 ? X1_SK_LIT : X1_SK_NOSE;
+          break;
+        case X1_M_TIP:
+          col = s.steelNose ? X1_SK_STEEL_HI : s.delta && frame === 1 ? X1_SK_LIT : X1_SK_WHITE;
+          if (!s.steelNose) {
+            em = 160;
+            emCol = X1_SK_WHITE;
+          }
+          break;
+        case X1_M_BAND:
+          col = X1_SK_RIM;
+          break;
+        case X1_M_FLAME_CORE:
+          col = X1_SK_WHITE;
+          em = 230;
+          emCol = X1_SK_WHITE;
+          break;
+        default:
+          col = X1_SK_LIT;
+          em = 130;
+          emCol = X1_SK_LIT;
+          break;
+      }
+      px.set(x, y, col, 255);
+      if (em > 0) px.setEmissive(x, y, emCol, em);
+    }
+  }
+  // Selective dark outline on the shadow (lower-right) side of the hull, never around the thruster.
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      if (mat[idx] !== X1_M_EMPTY) continue;
+      const hullL = x > 0 && mat[idx - 1]! >= X1_M_FIN && mat[idx - 1]! <= X1_M_BAND;
+      const hullU = y > 0 && mat[idx - w]! >= X1_M_FIN && mat[idx - w]! <= X1_M_BAND;
+      if (hullL || hullU) px.set(x, y, X1_SK_RIM, 255);
+    }
+  }
+  pruneOrphans(px);
+}
+
+/** Vapor trail puff (`7×7`, L5): dense lit puff → expanding → breaking up. */
+function x1PaintSeekerPuff(px: Px2x, frame: number): void {
+  const c = 3.5;
+  if (frame === 0) {
+    fillEllipse(px, c, c, 1.7, 1.7, X1_VAPOR_MID);
+    px.set(3, 2, X1_VAPOR_LIT, 255);
+    px.set(2, 3, X1_VAPOR_LIT, 255);
+  } else if (frame === 1) {
+    fillEllipse(px, c + 0.3, c + 0.3, 2.3, 2.2, X1_VAPOR_SHADOW);
+    fillEllipse(px, c - 0.2, c - 0.2, 2.0, 1.9, X1_VAPOR_MID);
+    fillEllipse(px, c - 0.8, c - 0.8, 1.0, 1.0, X1_VAPOR_LIT);
+  } else if (frame === 2) {
+    fillEllipse(px, c + 0.6, c + 0.5, 2.6, 2.4, X1_VAPOR_SHADOW);
+    fillEllipse(px, c - 0.4, c - 0.3, 2.1, 1.9, X1_VAPOR_MID);
+    fillEllipse(px, c - 1.2, c - 1.0, 0.9, 0.9, X1_VAPOR_LIT);
+  } else {
+    fillEllipse(px, c - 1.4, c - 1.0, 1.1, 1.0, X1_VAPOR_MID);
+    fillEllipse(px, c + 1.5, c + 0.2, 1.1, 1.0, X1_VAPOR_SHADOW);
+    fillEllipse(px, c - 0.1, c + 1.6, 1.0, 0.9, X1_VAPOR_SHADOW);
+  }
+}
+
+/** Volt ion puff (`5×5`, L5): white spark → lime diamond → fading lime pip. */
+function x1PaintSeekerIon(px: Px2x, frame: number): void {
+  if (frame === 0) {
+    for (const [x, y] of [[2, 1], [1, 2], [3, 2], [2, 3]] as const) {
+      px.set(x, y, X1_SK_LIT, 255);
+      px.setEmissive(x, y, X1_SK_LIT, 140);
+    }
+    px.set(2, 2, X1_SK_WHITE, 255);
+    px.setEmissive(2, 2, X1_SK_WHITE, 220);
+  } else if (frame === 1) {
+    for (const [x, y] of [[2, 0], [1, 1], [2, 1], [3, 1], [0, 2], [1, 2], [3, 2], [4, 2], [1, 3], [2, 3], [3, 3], [2, 4]] as const) px.set(x, y, X1_SK_BODY, 255);
+    px.set(2, 2, X1_SK_LIT, 255);
+    px.setEmissive(2, 2, X1_SK_LIT, 120);
+  } else if (frame === 2) {
+    for (const [x, y] of [[2, 1], [1, 2], [2, 2], [3, 2], [2, 3]] as const) px.set(x, y, X1_SK_SHADOW, 255);
+    px.set(2, 2, X1_SK_BODY, 255);
+  } else {
+    px.set(2, 2, X1_SK_SHADOW, 255);
+    px.set(3, 2, X1_SK_FIN, 255);
+    px.set(2, 3, X1_SK_FIN, 255);
+  }
+}
+
+/** Compact lock/impact burst (`14×14`, L5): white pop + lime ring + four lock-bracket ticks, then scatter. */
+function x1PaintSeekerBurst(px: Px2x, frame: number): void {
+  const c = 7;
+  const ring = (r0: number, r1: number, col: number, em: number, gapEvery = 0): void => {
+    for (let y = 0; y < px.h; y++) {
+      for (let x = 0; x < px.w; x++) {
+        const dx = x + 0.5 - c;
+        const dy = y + 0.5 - c;
+        const d = Math.hypot(dx, dy);
+        if (d < r0 || d > r1) continue;
+        if (gapEvery > 0) {
+          const ang = (Math.atan2(dy, dx) + Math.PI) / (Math.PI * 2);
+          if (Math.floor(ang * gapEvery * 2) % 2 === 1) continue;
+        }
+        px.set(x, y, col, 255);
+        if (em > 0) px.setEmissive(x, y, col, em);
+      }
+    }
+  };
+  const ticks = (r: number, col: number, diagonal: boolean): void => {
+    for (let k = 0; k < 4; k++) {
+      const a = k * (Math.PI / 2) + (diagonal ? Math.PI / 4 : 0);
+      for (let t = 0; t < 2; t++) {
+        const xx = Math.floor(c + Math.cos(a) * (r + t));
+        const yy = Math.floor(c + Math.sin(a) * (r + t));
+        px.set(xx, yy, col, 255);
+      }
+    }
+  };
+  if (frame === 0) {
+    ring(3.2, 4.3, X1_SK_BODY, 0);
+    fillEllipse(px, c, c, 3.0, 3.0, X1_SK_LIT, 150);
+    fillEllipse(px, c - 0.3, c - 0.3, 1.9, 1.9, X1_SK_WHITE, 230);
+    ticks(5.0, X1_SK_WHITE, true);
+  } else if (frame === 1) {
+    ring(4.4, 5.4, X1_SK_LIT, 120);
+    ring(5.4, 6.0, X1_SK_SHADOW, 0);
+    fillEllipse(px, c, c, 1.6, 1.6, X1_SK_BODY);
+    px.set(6, 6, X1_SK_WHITE, 255);
+    ticks(6.0, X1_SK_LIT, false);
+  } else if (frame === 2) {
+    ring(5.4, 6.3, X1_SK_BODY, 0, 4);
+    px.set(7, 7, X1_SK_SHADOW, 255);
+    px.set(6, 7, X1_SK_SHADOW, 255);
+  } else {
+    ring(6.0, 6.8, X1_SK_SHADOW, 0, 4);
+  }
+}
+
+/** Missile launch flash (`6×5` / `8×6` / `10×7`, anchor bottom-centre). */
+function x1PaintSeekerMuzzle(px: Px2x, frame: number, tier: 1 | 2 | 3): void {
+  const w = px.w;
+  const h = px.h;
+  const cx = w * 0.5;
+  const base = h - 0.5;
+  const pulse = frame === 0 ? 1 : frame === 1 ? 0.82 : 1.08;
+  if (tier >= 2) {
+    fillEllipse(px, cx - w * 0.3, base - 1.2, 1.4 * pulse, 1.2 * pulse, X1_VAPOR_MID);
+    fillEllipse(px, cx + w * 0.3, base - 1.2, 1.4 * pulse, 1.2 * pulse, X1_VAPOR_SHADOW);
+  }
+  fillEllipse(px, cx, base - h * 0.45, w * 0.26 * pulse, h * 0.48 * pulse, X1_SK_BODY);
+  fillEllipse(px, cx, base - h * 0.45, Math.max(0.8, w * 0.17 * pulse), Math.max(0.8, h * 0.32 * pulse), X1_SK_LIT, 140);
+  fillEllipse(px, cx - 0.3, base - h * 0.5, 0.75, Math.max(0.8, h * 0.2), X1_SK_WHITE, 230);
+  pruneOrphans(px);
+}
+
+function x1Bake(
+  out: Map<string, BakedSprite2x>,
+  id: V8FxSpriteId,
+  w: number,
+  h: number,
+  layer: RenderLayerId,
+  paint: (px: Px2x) => void,
+  anchorX = 0.5,
+  anchorY = 0.5,
+): void {
+  const px = new Px2x(w, h, false);
+  paint(px);
+  out.set(id, px.finalize(id, layer, anchorX, anchorY, 1, false));
+}
+
+/** Bake every x1 beam + seeker sprite into `out` (called from `bakeV8FxSprites1x`). */
+export function bakeV8BeamSeekerSprites1x(out: Map<string, BakedSprite2x>): void {
+  const H = V8_BEAM_SEGMENT_H;
+  for (const lv of [1, 2, 3, 4, 5, 6] as const) {
+    const w = V8_BEAM_CORE_WIDTHS[lv];
+    for (let f = 0; f < 4; f++) {
+      x1Bake(out, V8_BEAM_CORE_IDS[lv][f]!, w, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'core'));
+      x1Bake(out, V8_BEAM_RAIL_IDS[lv][f]!, w + 2, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'rail'));
+    }
+  }
+  for (let f = 0; f < 4; f++) {
+    x1Bake(out, V8_BEAM_PRISM_LO_IDS[f]!, 3, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'core'));
+    x1Bake(out, V8_BEAM_PRISM_HI_IDS[f]!, 5, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'core'));
+    x1Bake(out, V8_BEAM_WING_IDS[f]!, 3, H, 'L4_PlayerFire', (px) => x1PaintBeamColumn(px, f, 'soft'));
+    x1Bake(out, V8_BEAM_WELD_IDS[f]!, 20, 20, 'L5_ExplosionsPickups', (px) => x1PaintBeamWeld(px, f));
+  }
+  for (let f = 0; f < 2; f++) {
+    x1Bake(out, V8_BEAM_LANCE_IDS[f]!, 9, 36, 'L4_PlayerFire', (px) => x1PaintBeamLance(px, f));
+    x1Bake(out, V8_BEAM_SHARD_IDS[f]!, 5, 11, 'L4_PlayerFire', (px) => x1PaintBeamShard(px, f));
+    x1Bake(out, V8_BEAM_ARC_IDS[f]!, 5, 24, 'L4_PlayerFire', (px) => x1PaintBeamArc(px, f));
+  }
+  for (let f = 0; f < 3; f++) {
+    x1Bake(out, V8_BEAM_MUZZLE_T1_IDS[f]!, 12, 8, 'L4_PlayerFire', (px) => x1PaintBeamMuzzle(px, f, 1), 0.5, 1);
+    x1Bake(out, V8_BEAM_MUZZLE_T2_IDS[f]!, 16, 10, 'L4_PlayerFire', (px) => x1PaintBeamMuzzle(px, f, 2), 0.5, 1);
+    x1Bake(out, V8_BEAM_MUZZLE_T3_IDS[f]!, 22, 12, 'L4_PlayerFire', (px) => x1PaintBeamMuzzle(px, f, 3), 0.5, 1);
+    x1Bake(out, V8_SEEKER_MUZZLE_T1_IDS[f]!, 6, 5, 'L4_PlayerFire', (px) => x1PaintSeekerMuzzle(px, f, 1), 0.5, 1);
+    x1Bake(out, V8_SEEKER_MUZZLE_T2_IDS[f]!, 8, 6, 'L4_PlayerFire', (px) => x1PaintSeekerMuzzle(px, f, 2), 0.5, 1);
+    x1Bake(out, V8_SEEKER_MUZZLE_T3_IDS[f]!, 10, 7, 'L4_PlayerFire', (px) => x1PaintSeekerMuzzle(px, f, 3), 0.5, 1);
+  }
+  for (const kind of V8_SEEKER_KINDS) {
+    const size = v8SeekerCanvasSize(kind);
+    for (let d = 0; d < 16; d++) {
+      for (let f = 0; f < 2; f++) {
+        x1Bake(out, V8_SEEKER_DIR_IDS[kind][d]![f]!, size, size, 'L4_PlayerFire', (px) => x1PaintSeeker(px, kind, d, f));
+      }
+    }
+  }
+  for (let f = 0; f < 4; f++) {
+    x1Bake(out, V8_SEEKER_PUFF_IDS[f]!, 7, 7, 'L5_ExplosionsPickups', (px) => x1PaintSeekerPuff(px, f));
+    x1Bake(out, V8_SEEKER_ION_IDS[f]!, 5, 5, 'L5_ExplosionsPickups', (px) => x1PaintSeekerIon(px, f));
+    x1Bake(out, V8_SEEKER_BURST_IDS[f]!, 14, 14, 'L5_ExplosionsPickups', (px) => x1PaintSeekerBurst(px, f));
+  }
+}
+// x1 END (painters & baker)

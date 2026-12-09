@@ -93,6 +93,17 @@ import {
 } from './sprites/bakery/v8Fx';
 import type { TerrainSurfaceSampler } from './terrain/types';
 import { isV8ArtEnabled, v8PlayerPlaneArt } from './v8art';
+// x1: v0.8 PL-7 beam / VX-5 seeker routing
+import {
+  V8_BEAM_HIT_FRAMES,
+  V8_SEEKER_HIT_FRAMES,
+  isV8DirectionalSprite,
+  v8BeamArcId,
+  v8BeamSeekerMuzzleId,
+  v8BeamShotSpriteId,
+  v8SeekerShotSpriteId,
+  v8SeekerWaspSpriteId,
+} from './v8BeamSeeker'; // end x1
 
 export type {
   CasingFx,
@@ -432,6 +443,7 @@ export function playerShotSpriteId(
     return shot.homingTargetUid >= 0 || shot.retargetTimerTicks > 0 ? 'shot_wingman_missile' : 'shot_wingman_dart';
   }
   const tier = tierOf(shot.weaponLevel);
+  if (v8Art && isOrbiter(shot) && shot.weaponId === 'wpn_seeker') return v8SeekerWaspSpriteId(shot); // x1
   if (isOrbiter(shot)) return orbiterSpriteId(shot, tier);
   const mask = shot.upgradeMask;
   switch (shot.weaponId) {
@@ -446,6 +458,7 @@ export function playerShotSpriteId(
       return FLAME_IDS[tier];
     }
     case 'wpn_beam': {
+      if (v8Art) return v8BeamShotSpriteId(shot); // x1
       if (shot.isShrapnel || shot.genDepth > 0) return 'shot_beam_arc';
       if (shot.shotClass === 3) return 'shot_beam_wing';
       if (shot.shotClass === 2) return 'shot_beam_wing_hi';
@@ -485,6 +498,7 @@ export function playerShotSpriteId(
       return shot.vx === 0 ? (isOverpressure ? 'shot_spread_hot' : SPREAD_CENTER_IDS[tier]) : SPREAD_SIDE_IDS[tier];
     }
     case 'wpn_seeker': {
+      if (v8Art) return v8SeekerShotSpriteId(shot); // x1
       if (shot.shotClass === 3) return tier >= 5 ? 'shot_seeker_cruise_hi' : 'shot_seeker_cruise_lo';
       if ((mask & OVERHAUL_BITS.seekerBreach) !== 0 && shot.armorPenBps > 0) return 'shot_seeker_breach';
       return SEEKER_IDS[tier];
@@ -659,6 +673,7 @@ export function samplePlayerShots(
       const r = Math.atan2(s.vy, s.vx) + Math.PI / 2;
       rotation = Math.abs(r) < 1e-4 ? 0 : r;
     }
+    if (v8Art && isV8DirectionalSprite(spriteId)) rotation = 0; // x1: heading is baked into the sprite (16 directions)
     let sampleX = xFx / FX_SCALE;
     let sampleY = yFx / FX_SCALE;
     // Under v0.8, freshly emitted angled flank Flamer segments AND freshly spawned Spread bolts shift forward
@@ -1031,6 +1046,8 @@ export function appendMuzzleSamples(
           : m.weaponLevel >= 3
             ? V8_SPREAD_MUZZLE_T2_IDS[f3]!
             : V8_SPREAD_MUZZLE_T1_IDS[f3]!;
+    } else if (v8Art && (m.kind === 'beam' || m.kind === 'seeker')) {
+      muzzleId = v8BeamSeekerMuzzleId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks); // x1
     } else {
       muzzleId = muzzleSpriteFor(m.kind, m.weaponLevel);
     }
@@ -1108,9 +1125,11 @@ export function computePlayerRingGeometry(logicalW: number, logicalH: number): P
 export function appendArcBoltSamples(
   vfx: Readonly<Pick<VfxSystem, 'arcBolts'>>,
   out: PlayerShotRenderSample[],
+  v8Art = isV8ArtEnabled(), // x1
 ): PlayerShotRenderSample[] {
   let n = out.length;
-  const logicalH = coreSpriteSize('fx_arc_bolt').height / coreSpritePixelScale('fx_arc_bolt');
+  const arcRefId: SpriteId = v8Art ? v8BeamArcId(0, false) : 'fx_arc_bolt'; // x1
+  const logicalH = coreSpriteSize(arcRefId).height / coreSpritePixelScale(arcRefId);
   for (const b of vfx.arcBolts) {
     if (!b.active) continue;
     const dx = b.toX - b.fromX;
@@ -1120,7 +1139,7 @@ export function appendArcBoltSamples(
     const my = (b.fromY + b.toY) * 0.5;
     const rot = Math.atan2(dy, dx) - Math.PI / 2;
     const scaleY = len / Math.max(1, logicalH);
-    writeSample(out, n, 'fx_arc_bolt', b.pilot, mx, my, 1, scaleY, -Infinity, null, rot);
+    writeSample(out, n, v8Art ? v8BeamArcId(b.ageTicks, b.flip) : 'fx_arc_bolt', b.pilot, mx, my, 1, scaleY, -Infinity, null, rot); // x1
     n++;
   }
   out.length = n;
@@ -3293,7 +3312,8 @@ export class VfxSystem implements LivingWorldVfxSink {
             this.spawnFrames(FLAMER_BURN_FRAMES, x, y, 2, tierScale);
           }
         } else if (isBeam) {
-          this.spawnFrames(BEAM_CORONA_FRAMES, x, y, 2, sparkScale);
+          if (v8Art) this.spawnFrames(V8_BEAM_HIT_FRAMES, x, y, 2, 1); // x1: 4-frame molten contact weld
+          else this.spawnFrames(BEAM_CORONA_FRAMES, x, y, 2, sparkScale);
         } else if (isFlame) {
           this.spawnFrames(FLAME_SEAR_FRAMES, x, y, 1, sparkScale);
         } else if (isSpread) {
@@ -3303,7 +3323,8 @@ export class VfxSystem implements LivingWorldVfxSink {
             this.spawnFrames(SPREAD_HIT_FRAMES, x, y, 1, sparkScale);
           }
         } else if (isSeeker) {
-          this.spawnFrames(SEEKER_POP_FRAMES, x, y, 1, sparkScale);
+          if (v8Art) this.spawnFrames(V8_SEEKER_HIT_FRAMES, x, y, 2, 1); // x1: compact lock/impact burst
+          else this.spawnFrames(SEEKER_POP_FRAMES, x, y, 1, sparkScale);
         }
         break;
       }
