@@ -10,6 +10,8 @@
 //     [--hold-fire]      pilot does not shoot (judge unit art without hit-flash and kills)
 //     [--weapon wpn_flamer]  P1 plane (= weapon, v0.7 weapon-bound planes). Default wpn_flamer: the MK-I Fire Shark is the
 //                        plane drawn with the v0.8 player hull under ?v8art=1 (src/render/v8art.ts V8_PLAYER_PLANE).
+//     [--level 4] [--p2-weapon wpn_flame] [--upgrade-mask 0x1c0]  x2: start level, co-op P2 plane, Overhaul bits forced on
+//                        every pilot (debug-bridge world write: `players[i].upgradeMask`; card bits from content/weaponUpgrades).
 // Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
@@ -83,14 +85,16 @@ try {
     throw new Error(`frozen clock: condition not met within ${maxFrames} frames`);
   }
   /** Keep the pilot alive and answer any Refit Bay draft (the `RefitOffer` phase pauses the sim until every pilot picks). */
-  const assist = () => page.evaluate((holdFire) => {
+  const assist = () => page.evaluate((a) => { const holdFire = a.holdFire; // x2: arg object
     const dbg = window.__FIRE_SHARKER__;
     const w = dbg.getWorldState();
     if (w) w.players[0].iFrames = 100000;
+    if (w && a.p2 && w.players[1]) { w.players[1].iFrames = 100000; w.players[1].autofireEnabled = !a.holdFire; } // x2
+    if (w && a.mask) for (const p of w.players) if (p) p.upgradeMask = a.mask; // x2: --upgrade-mask
     if (w && holdFire) w.players[0].autofireEnabled = false;
     if (w && w.phase === 'RefitOffer' && w.refitOffer?.active) dbg.dispatchDraftAction(0, 'pick_0');
     return w?.tick ?? 0;
-  }, Boolean(o['hold-fire']));
+  }, { holdFire: Boolean(o['hold-fire']), p2: Boolean(o['p2-weapon']), mask: Number(o['upgrade-mask'] ?? 0) }); // x2: arg object
   /** Advance to sim tick `target`, in coarse chunks first and single frames at the end. */
   async function tickTo(target) {
     for (let guard = 0; guard < 4000; guard++) {
@@ -103,8 +107,8 @@ try {
   const worldTick = () => page.evaluate(() => window.__FIRE_SHARKER__.getWorldState()?.tick ?? 0);
   await until(() => Boolean(window.__FIRE_SHARKER__));
   async function launch(sectorId, segmentIndex) {
-    await page.evaluate((a) => window.__FIRE_SHARKER__.startDirectCombat({ mode: 'solo', weapon: a.weapon, startWeaponLevel: 4,
-      sectorId: a.sectorId, segmentIndex: a.segmentIndex, maxSectorIndex: a.sectorId.startsWith('classic') ? 9 : 5, seed: a.seed }), { sectorId, segmentIndex, seed: o.seed, weapon: o.weapon });
+    await page.evaluate((a) => window.__FIRE_SHARKER__.startDirectCombat({ mode: a.p2 ? 'coop' : 'solo', weapon: a.weapon, p2Weapon: a.p2 ?? null, startWeaponLevel: a.level, // x2: --level / --p2-weapon
+      sectorId: a.sectorId, segmentIndex: a.segmentIndex, maxSectorIndex: a.sectorId.startsWith('classic') ? 9 : 5, seed: a.seed }), { sectorId, segmentIndex, seed: o.seed, weapon: o.weapon, level: Number(o.level ?? 4), p2: o['p2-weapon'] });
     await until((id) => { const s = window.__FIRE_SHARKER__.getSnapshot(); return s && s.screen === 'combat' && s.sectorId === id && s.tick > 5 && Boolean(document.querySelector('[data-testid="playfield-mount"] canvas')); }, sectorId);
   }
   /** Move the scroll cursor forward by `px` instead of simulating it: enemy waves keyed to the skipped distance never spawn (no pile-up). */

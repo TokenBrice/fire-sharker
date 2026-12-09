@@ -92,6 +92,7 @@ import {
   V8_WATER_SLICK_IDS,
 } from './sprites/bakery/v8Fx';
 import type { TerrainSurfaceSampler } from './terrain/types';
+import { isNonSolidSurface } from './terrain/types'; // x2
 import { isV8ArtEnabled } from './v8art';
 import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane muzzle / nozzle lifts
 // x1: v0.8 PL-7 beam / VX-5 seeker routing
@@ -105,6 +106,7 @@ import {
   v8SeekerShotSpriteId,
   v8SeekerWaspSpriteId,
 } from './v8BeamSeeker'; // end x1
+import { X2_V8_SPREAD_BURST_FRAMES, x2V8MuzzleSpriteId, x2V8RotatesAlongVelocity, x2V8ShotSpriteId, x2V8TorchScorchId } from './v8OverhaulFx'; // x2
 
 export type {
   CasingFx,
@@ -445,6 +447,11 @@ export function playerShotSpriteId(
   }
   const tier = tierOf(shot.weaponLevel);
   if (v8Art && isOrbiter(shot) && shot.weaponId === 'wpn_seeker') return v8SeekerWaspSpriteId(shot); // x1
+  // x2: v0.8 Torch gouts + flame/flamer/spread Overhaul variants (FUSE shells, ORBIT satellites, shrapnel children)
+  if (v8Art) {
+    const x2Id = x2V8ShotSpriteId(shot);
+    if (x2Id !== null) return x2Id;
+  } // end x2
   if (isOrbiter(shot)) return orbiterSpriteId(shot, tier);
   const mask = shot.upgradeMask;
   switch (shot.weaponId) {
@@ -623,7 +630,8 @@ export function samplePlayerShots(
     // Leading-edge wall: the sim pins `y - radius` at `originY - hardRangeCapFx`, so the
     // drawn plume may never reach above that row either (ceil = stay on the muzzle side).
     const minTop = !isWingman && !isShrapnel && s.hardRangeCapFx > 0 ? Math.ceil((s.originY - s.hardRangeCapFx) / FX_SCALE) : -Infinity;
-    if (!isWingman && !isShrapnel && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance') {
+    // x2: `!v8Art` — v0.8 Torch gouts grow frame by frame, never by runtime scale.
+    if (!v8Art && !isWingman && !isShrapnel && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance') {
       const range = s.hardRangeCapFx > 0 ? s.hardRangeCapFx : s.rangeFx;
       const t = range > 0 ? Math.min(1, Math.hypot(xFx - s.originX, yFx - s.originY) / range) : 0;
       scaleX = 1 + FLAME_PLUME_GROWTH_X * t;
@@ -675,6 +683,11 @@ export function samplePlayerShots(
       rotation = Math.abs(r) < 1e-4 ? 0 : r;
     }
     if (v8Art && isV8DirectionalSprite(spriteId)) rotation = 0; // x1: heading is baked into the sprite (16 directions)
+    // x2: v0.8 Jet Lance gouts fly nose-first on angled lanes.
+    if (v8Art && rotation === 0 && (s.vx !== 0 || s.vy !== 0) && x2V8RotatesAlongVelocity(spriteId)) {
+      const r = Math.atan2(s.vy, s.vx) + Math.PI / 2;
+      rotation = Math.abs(r) < 1e-4 ? 0 : r;
+    } // end x2
     let sampleX = xFx / FX_SCALE;
     let sampleY = yFx / FX_SCALE;
     // Under v0.8, freshly emitted angled flank Flamer segments AND freshly spawned Spread bolts shift forward
@@ -713,7 +726,8 @@ export function samplePlayerShots(
     );
     // Range-cap burst-out: a Shark Torch plume whose leading edge reaches the cap swaps to the
     // 2-frame apex crown (`shot_flame_tip_0..1` Lv 1–4, `shot_flame_tip_hi_0..1` Lv 5–6).
-    if (!isWingman && !isShrapnel && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance' && isFlameTipFrame(sample)) {
+    // x2: `!v8Art` — v0.8 Torch gouts cool through their own 6 frames at the range wall (no legacy tip swap).
+    if (!v8Art && !isWingman && !isShrapnel && s.weaponId === 'wpn_flame' && spriteId !== 'shot_flame_lance' && isFlameTipFrame(sample)) {
       const tipFrame = (s.uid + s.ageTicks) & 1;
       sample.spriteId =
         s.weaponLevel >= 5
@@ -1052,11 +1066,12 @@ export function appendMuzzleSamples(
     } else {
       muzzleId = muzzleSpriteFor(m.kind, m.weaponLevel);
     }
+    if (v8Art) muzzleId = x2V8MuzzleSpriteId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks) ?? muzzleId; // x2: Torch nozzle blast
     // v0.8 muzzle lift on a plane drawn with v0.8 art (p2: its `v8PlaneRig`); every other plane keeps its own
     // v0.7 muzzle socket.
     const muzzleRig = v8Art ? v8PlaneRig(p.weaponId) : undefined; // p2
     const noseDy = muzzleRig ? muzzleRig.muzzleDy + (m.kind === 'spread' ? 2 : 0) : muzzleNoseDyPx(p.weaponId);
-    const mScale = v8Art && m.kind === 'spread' ? 1 : pipSwell;
+    const mScale = v8Art && (m.kind === 'spread' || m.kind === 'flame') ? 1 : pipSwell; // x2: + flame (crisp 1× nozzle blast)
     writeSample(
       out,
       n,
@@ -1972,6 +1987,9 @@ const MAX_SPARKS = 384;
 const MAX_RINGS = 24;
 const MAX_CALLOUTS = 16;
 const MAX_DECALS = 48;
+/** x2: one Torch range-wall scorch per pilot every 30 ticks, each lasting 240 ticks (<= 8 of the 48 decal slots per pilot). */
+const X2_TORCH_SCORCH_PERIOD_TICKS = 30;
+const X2_TORCH_SCORCH_TICKS = 240; // end x2
 const MAX_SHOCKWAVES = 16;
 const MAX_DEATH_FLASHES = 16;
 const MAX_DEBRIS = 64;
@@ -2936,6 +2954,13 @@ export class VfxSystem implements LivingWorldVfxSink {
   private spawnOverhaulProc(e: Readonly<SimEvent>, x: number, y: number): void {
     const weapon = OVERHAUL_PROC_WEAPON[e.kind] ?? e.weapon;
     const [hue, hot] = weaponAccentColors(weapon);
+    // x2: v0.8 fireball pop for the Plasma Bolt ring burst and the Supernova split.
+    if (isV8ArtEnabled() && (e.kind === 'plasma_burst' || e.kind === 'supernova_split')) this.spawnFrames(V8_EXP_SM_IDS, x, y, 1, 1); // end x2
+    // x2: v0.8 slag / solar anchors are drawn as sprites; a (re)plant only spits 2 sparks instead of a ring.
+    if (isV8ArtEnabled() && (e.kind === 'slag_anchor' || e.kind === 'solar_flare')) {
+      this.spawnSparks(x, y, 2, 1.4, 10, false, hue, hot);
+      return;
+    } // end x2
     switch (e.kind) {
       // N1 FUSE detonations (cluster / MIRV / splitting orbs / plasma plumes / kill shard rings)
       case 'mirv_split':
@@ -3071,7 +3096,8 @@ export class VfxSystem implements LivingWorldVfxSink {
         const reachFx = s.originY - s.y + s.radiusFx;
         const speedFx = Math.abs(s.vy) + Math.abs(s.vx);
         if (reachFx >= s.hardRangeCapFx - speedFx * 2 && (this.vfxTick + s.uid) % FLAME_EMBER_PERIOD === 0) {
-          this.spawnEmber(s.x / FX_SCALE, (s.originY - s.hardRangeCapFx) / FX_SCALE, true);
+          this.spawnEmber(s.x / FX_SCALE, (s.originY - s.hardRangeCapFx) / FX_SCALE, !isV8ArtEnabled()); // x2: warm embers under v8
+          if (isV8ArtEnabled()) this.x2TorchWallScorch(s); // x2
         }
       } else if (s.weaponId === 'wpn_seeker') {
         // Curved Macross vapor contrail pips on L5 (~3–4 compact puffs per missile, strictly pooled / zero GC).
@@ -3193,6 +3219,20 @@ export class VfxSystem implements LivingWorldVfxSink {
     }
     return best;
   }
+
+  // x2 BEGIN: opaque napalm scorch where a v0.8 Torch gout bursts at its range wall over solid ground
+  private readonly x2ScorchTick: [number, number] = [-9999, -9999];
+  private x2TorchWallScorch(s: Readonly<PlayerShotSlot>): void {
+    const k = s.pilot === 1 ? 1 : 0;
+    if (this.vfxTick - this.x2ScorchTick[k]! < X2_TORCH_SCORCH_PERIOD_TICKS) return;
+    const x = s.x / FX_SCALE;
+    const y = (s.originY - s.hardRangeCapFx) / FX_SCALE + 4;
+    if (x < 4 || x > PLAYFIELD_W - 4 || y < 4) return;
+    if (isNonSolidSurface(this.living.sampleSurface(x, y, this.lastScrollPx))) return;
+    this.x2ScorchTick[k] = this.vfxTick;
+    this.spawnDecal(x2V8TorchScorchId(s.uid), x, y, this.lastScrollPx, 0, false, X2_TORCH_SCORCH_TICKS);
+  }
+  // x2 END
 
   spawnDecal(
     spriteId: SpriteId,
@@ -3317,7 +3357,8 @@ export class VfxSystem implements LivingWorldVfxSink {
           if (v8Art) this.spawnFrames(V8_BEAM_HIT_FRAMES, x, y, 2, 1); // x1: 4-frame molten contact weld
           else this.spawnFrames(BEAM_CORONA_FRAMES, x, y, 2, sparkScale);
         } else if (isFlame) {
-          this.spawnFrames(FLAME_SEAR_FRAMES, x, y, 1, sparkScale);
+          if (v8Art) this.spawnFrames(V8_HIT_FLASH_IDS, x, y, 2, 1); // x2: warm v0.8 hit flash for the Torch
+          else this.spawnFrames(FLAME_SEAR_FRAMES, x, y, 1, sparkScale);
         } else if (isSpread) {
           if (v8Art) {
             this.spawnFrames(V8_HIT_FLASH_IDS, x, y, 2, 1);
@@ -3545,8 +3586,9 @@ export class VfxSystem implements LivingWorldVfxSink {
           this.spawnNapalmPlume(x, y, scrollPx, 0.9, NAPALM_PLUME_TTL_TICKS);
           this.spawnSparks(x, y, 4, 1.5, 12, false, RUNTIME_COLORS.sparkFlame.color, RUNTIME_COLORS.flameEmberHot.color);
         } else if (e.kind === 'flak_burst') {
-          this.spawnAoePulseRing(x, y, 12, RUNTIME_COLORS.sparkSpread.color);
-          this.spawnSparks(x, y, 6, 2.0, 10, false, RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.sparkHot.color);
+          if (isV8ArtEnabled()) this.spawnFrames(X2_V8_SPREAD_BURST_FRAMES, x, y, 2, 1); // x2: v0.8 aqua airburst replaces the ring
+          else this.spawnAoePulseRing(x, y, 12, RUNTIME_COLORS.sparkSpread.color);
+          this.spawnSparks(x, y, isV8ArtEnabled() ? 2 : 6, 2.0, 10, false, RUNTIME_COLORS.sparkSpread.color, RUNTIME_COLORS.sparkHot.color); // x2: 2 under v8 (the aqua airburst reads)
         } else if (e.kind === 'backdraft') {
           this.spawnSparks(x, y, 8, 2.2, 12, false, RUNTIME_COLORS.sparkTorch.color, RUNTIME_COLORS.sparkTorchCrest.color);
           this.spawnPowerRing('power_step', x, y, 16, 10, RUNTIME_COLORS.torchRing.color);

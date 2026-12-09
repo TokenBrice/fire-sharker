@@ -125,6 +125,7 @@ import {
   type BankIdx,
 } from './sprites/bakery/weaponPlanes';
 import { OVERHAUL_BITS, isLiveFuse, isOrbiter, isPlantedAnchor } from './overhaulVisuals';
+import { x2V8AnchorSpriteId } from './v8OverhaulFx'; // x2
 import {
   V8_BOW_WAKE_IDS,
   V8_ENEMY_MUZZLE_LG_IDS,
@@ -5500,6 +5501,7 @@ export class PixiRenderer {
     }
     // Enemy Inferno burn embers (`e.burnTicks > 0`), v0.8 <25% HP flames, Beam Resonance halos, and Seeker lock brackets on L5.
     this.drawEnemyStatusAndLockFx(world, alpha, atlas);
+    this.x2DrawV8Anchors(world, atlas); // x2: v0.8 slag / solar anchor sprites (<= 40% alpha)
     this.drawOverhaulPrimitives(world, alpha);
     const v8ArtFx = isV8ArtEnabled();
     // v0.8 heavy-kill 10-tick sprite shockwave rings (5 frames × 2t)
@@ -5730,12 +5732,14 @@ export class PixiRenderer {
         g.circle(ax, ay, ringR).stroke({ width: RENDER_SCALE, color: hot, alpha: ANCHOR_MAX_ALPHA * (reduced ? 0.6 : 1 - 0.6 * t) * fade });
         switch (s.weaponId) {
           case 'wpn_flame': {
+            if (this.x2AnchorSprites) break; // x2: drawn as a v0.8 sprite
             // Napalm Slag pool: molten disc + bubbling crust ring
             g.circle(ax, ay, r).fill({ color: base, alpha: 0.22 * fade });
             g.circle(ax, ay, r * 0.55).fill({ color: hot, alpha: 0.16 * fade });
             break;
           }
           case 'wpn_flamer': {
+            if (this.x2AnchorSprites) break; // x2: drawn as a v0.8 sprite
             // Solar Flare anchor: corona disc + 4 slowly rotating flare rays
             g.circle(ax, ay, r * 0.7).fill({ color: base, alpha: 0.2 * fade });
             const rot = reduced ? 0 : tick * 0.05;
@@ -5814,6 +5818,23 @@ export class PixiRenderer {
     }
     this.drawOrbitTracks(world, alpha);
   }
+
+  // x2 BEGIN: v0.8 N2 anchor sprites (Napalm Slag pool / Solar Flare) on L5, faded like the vector pass (<= 40% alpha).
+  private x2AnchorSprites = false;
+  private x2DrawV8Anchors(world: Readonly<WorldState>, atlas: SpriteAtlas): void {
+    this.x2AnchorSprites = isV8ArtEnabled() && atlas.has('v8_fx_torch_slag_0') && atlas.has('v8_fx_flamer_solar_0');
+    if (!this.x2AnchorSprites) return;
+    const tick = this.settings.reducedFlash ? 0 : this.vfx.vfxTick;
+    for (const s of world.pools.playerShots) {
+      if (!s.active || !isPlantedAnchor(s)) continue;
+      const id = x2V8AnchorSpriteId(s.weaponId, s.anchorRadiusFx, tick, s.uid);
+      if (id === null) continue;
+      const life = s.maxAgeTicks > 0 ? Math.min(1, s.anchorTicksRemaining / Math.min(30, s.maxAgeTicks)) : 1;
+      const sp = this.place(this.fxPool, atlas, id, Math.round(fx(s.x)), Math.round(fx(s.y)));
+      sp.alpha = ANCHOR_MAX_ALPHA * Math.max(0.25, life);
+    }
+  }
+  // x2 END
 
   /** Widest live N3 orbit radius per pilot this frame (`0` = none) + its weapon tint. */
   private readonly orbitTrackFx: [number, number] = [0, 0];
