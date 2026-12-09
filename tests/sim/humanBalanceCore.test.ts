@@ -3,8 +3,8 @@
  *
  *  - Default run: one fast `skilled` Fire Shark Core clear (~10 s) with 0 boss timeouts and >= 25% timeout headroom.
  *  - Opt-in (`HUMAN_BALANCE_GATES=1`, ~10 min serial): `average` per-plane clear floors, 5-plane mean, parity spread,
- *    boss timeout headroom, and `skilled` floors. Thresholds: measured on the v0.9 b1 tree
- *    (`agents/graphics-review/v09/b1/REPORT.md`) minus 3 of 12 seeds (25 pp), clipped at 0.
+ *    boss timeout headroom, and `skilled` floors. Thresholds: re-measured on the v0.9 c1 tree
+ *    (`agents/graphics-review/v09/c1/REPORT.md`) minus 3 of 12 seeds (25 pp), clipped at 0.
  */
 import { describe, expect, it } from 'vitest';
 import { ALL_WEAPONS } from './bots/balanceHarness';
@@ -25,14 +25,15 @@ describe('v0.9 b1 — Core human-bot smoke gate (skilled Fire Shark, 1 seed)', (
 });
 
 /**
- * Measured `average` 12-seed clears: Fire Shark 1 / Lancer 4 / Shrike 4 / Wasp 10 / Torch 9 (mean 47%, spread 75 pp).
- * The Fire Shark floor is 0 and the spread cap is loose on purpose: the e2 wide-flame Fire Shark collapses at the Core
- * S1 boss (REPORT.md §4). Tighten both once that is fixed.
+ * v0.9 c1 measured `average` 12-seed clears: Fire Shark 10 / Lancer 4 / Shrike 6 / Wasp 10 / Torch 9 (mean 65%, spread
+ * 50 pp; 24 seeds: 18 / 10 / 11 / 20 / 18). The c1 Fire Shark boss fix ends the b1 Core S1 collapse, so the Fire Shark
+ * floor (was 0), the Shrike floor (was 1, now after the c1 Lv1 fan change) and the spread cap (was 92 pp) are re-tightened
+ * to measured −3 seeds / +2 seeds. The spread is now set by Lancer (pending the Lancer owner decision), not Fire Shark.
  */
 const CORE_GATES = {
-  averageFloor: { wpn_flamer: 0, wpn_beam: 1, wpn_spread: 1, wpn_seeker: 7, wpn_flame: 6 } as Record<string, number>,
-  averageMeanMin: 0.3,
-  averageSpreadMax: 0.92,
+  averageFloor: { wpn_flamer: 7, wpn_beam: 1, wpn_spread: 3, wpn_seeker: 7, wpn_flame: 6 } as Record<string, number>,
+  averageMeanMin: 0.45,
+  averageSpreadMax: 0.67,
   /** `skilled` 6 seeds per plane, measured 6/6 on every plane (12/12 at 12 seeds). */
   skilledSeeds: 6,
   skilledFloor: 5,
@@ -50,7 +51,7 @@ if (process.env.HUMAN_BALANCE_GATES === '1') {
       return runs;
     };
 
-    it('average per-plane 12-seed clear floors (now including Volt Wasp), 5-plane mean >= 30%, parity spread <= 92 pp', { timeout: 1_800_000 }, () => {
+    it('average per-plane 12-seed clear floors (now including Volt Wasp), 5-plane mean >= 45%, parity spread <= 67 pp', { timeout: 1_800_000 }, () => {
       const rates: number[] = [];
       for (const weaponId of ALL_WEAPONS) {
         const clears = clearCount(averageRuns(weaponId));
