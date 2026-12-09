@@ -1,0 +1,148 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/stages/classic_s7_landmarks.mjs (PixelLab v2 Pro + clean.mjs + landmarkShadow.mjs) t7@2",
+ "image": "landmarks.png",
+ "note": "Decorative Classic Stage 7 (Metropolis & Canal) hero-building landmarks, PixelLab v2 Pro cleaned & palette-locked to classic_s7.json, selective NW-lit outline, unified hard cast shadow (#0b0d1a, alpha 150) at 45 degrees lower-right. Map anchors v8_landmark_<type> resolve to v8p_lm_s7_<type>.",
+ "sprites": [
+  {
+   "id": "v8p_lm_s7_domed_hall",
+   "x": 2,
+   "y": 2,
+   "w": 56,
+   "h": 54,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "domed_hall"
+   ],
+   "rawSource": "pixellab:t7_lm_domed_hall/raw_5.png",
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_s7_stadium",
+   "x": 60,
+   "y": 2,
+   "w": 67,
+   "h": 60,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "stadium"
+   ],
+   "rawSource": "pixellab:t7_lm_stadium/raw_6.png",
+   "colors": 10
+  },
+  {
+   "id": "v8p_lm_s7_clock_tower",
+   "x": 129,
+   "y": 2,
+   "w": 57,
+   "h": 51,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "clock_tower"
+   ],
+   "rawSource": "pixellab:t7_lm_clock_tower/raw_24.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s7_rail_terminus",
+   "x": 188,
+   "y": 2,
+   "w": 66,
+   "h": 57,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "rail_terminus"
+   ],
+   "rawSource": "pixellab:t7_lm_rail_terminus/raw_6.png",
+   "colors": 13
+  },
+  {
+   "id": "v8p_lm_s7_power_station",
+   "x": 2,
+   "y": 64,
+   "w": 63,
+   "h": 59,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "power_station"
+   ],
+   "rawSource": "pixellab:t7_lm_power_station/raw_4.png",
+   "colors": 11
+  },
+  {
+   "id": "v8p_lm_s7_cathedral_spire",
+   "x": 67,
+   "y": 64,
+   "w": 60,
+   "h": 66,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "cathedral_spire"
+   ],
+   "rawSource": "pixellab:t7_lm_cathedral_spire/raw_5.png",
+   "colors": 9
+  },
+  {
+   "id": "v8p_lm_s7_harbour_crane",
+   "x": 129,
+   "y": 64,
+   "w": 70,
+   "h": 45,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "classic_s7",
+    "harbour_crane"
+   ],
+   "rawSource": "pixellab:t7_lm_harbour_crane/raw_9.png",
+   "colors": 8
+  }
+ ]
+}

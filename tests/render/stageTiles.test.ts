@@ -140,6 +140,23 @@ const STAGES: readonly StageExpect[] = [
     seaLandmarks: ['sea_fort', 'oil_platform', 'lighthouse_stack', 'sea_stacks', 'shipwreck', 'buoy_cluster', 'beacon_tower', 'caisson_wreck'],
   },
   // end a2
+  // t7 (append): Classic Stage 7 (Metropolis & Canal): steel-blue terraced blocks, turquoise canals, urban landmarks
+  {
+    sectorId: 'classic_s7',
+    palette: 'assets/palettes/classic_s7.json',
+    subPalettes: ['sea', 'city', 'accents'],
+    landmarkPack: 'assets/sprites/classic_s7-landmarks',
+    hashes: [
+      'e60a877c9c4be7a8284863c9ca671754fe6f28d5f6d4e8520ca74aed8984e4e0',
+      'b548206a458e9c53ef49fd0c181a89087c64ade4967546372d0e8a81f381837b',
+      '13e9dbc156cdfc174d5b2184312e0e35896e8438d4657c2a34f6a9137c41bf6f',
+      'e962289f28e16c47d62e2dc7502fcefbde015544d1862edf51164c115c50835e',
+      'e54ffddbde5b186b3b07ec60f62bbe3758ca6c791c2e4d53fed184b281dd23f1',
+    ],
+    landmarks: { min: 10, max: 14, types: 6 },
+    blitRow2x: 6880, // crosses the Grand Canal basin, waterfront warehouses, concrete piers and turquoise water
+  },
+  // end t7
 ];
 
 const ROOT = new URL('../../', import.meta.url);
@@ -211,10 +228,17 @@ describe('stage tile kit registry', () => {
 
   it('stages without a kit keep the legacy terrain with the flag on', () => {
     vi.stubGlobal('location', { search: '?v8art=1' });
-    // w3: classic_s3 has a kit now; classic_s7 has none in this wave
-    const field = getTerrainFieldForSector('classic_s7', CLASSIC_TILEMAPS.classic_s7);
-    expect(field).toBeInstanceOf(AuthoredTileTerrainField);
-    expect(field).not.toBeInstanceOf(StageTileField);
+    // t7: classic_s7 has a built-in kit now; temporarily unregister it to test the no-kit legacy fallback
+    const builtin = stageTileKit('classic_s7')?.def;
+    if (builtin) unregisterStageTileKit('classic_s7');
+    try {
+      const field = getTerrainFieldForSector('classic_s7', CLASSIC_TILEMAPS.classic_s7);
+      expect(field).toBeInstanceOf(AuthoredTileTerrainField);
+      expect(field).not.toBeInstanceOf(StageTileField);
+    } finally {
+      if (builtin) registerStageTileKit(builtin);
+    }
+    // end t7
   });
 });
 
