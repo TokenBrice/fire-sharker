@@ -102,9 +102,13 @@ import type { CrtMode } from '@content/display';
 import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
 import { TerrainRibbon } from './terrain/terrainRibbon';
 import {
+  corePackDirs,
+  hasV8PackLoaderAvailable,
   loadV8CorePacks,
+  missingPackDirs,
   peekV8StagePackBundle,
   resolveMergedV8Mapping,
+  stagePackDirsForSector,
   v8DirIndex,
   v8Frame,
   v8StagePacksPending,
@@ -121,7 +125,7 @@ import { resolveHitFlashStyle } from './v8HitFlash';
 import { isV8AuditQueryEnabled, type LegacyLookupRecord } from './v8LegacyAudit';
 // end a1
 import { isStageTileTerrain } from './terrain/stageTiles/stageTileField'; // b1: Classic + Core stage tile kits
-import { peekStageTileData, stageTileKitPending, type StageTileData } from './terrain/stageTiles/registry'; // t0
+import { peekStageTileData, stageTileKit, stageTileKitPending, type StageTileData } from './terrain/stageTiles/registry'; // t0
 import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
 import {
@@ -334,37 +338,27 @@ export function resolveSectorPackId(sectorId: BiomeSectorId | (string & {})): Bi
   return sectorId;
 }
 
+/** Always-present code-painted Core sprite drawn as a hazard-striped box when any sprite id cannot resolve. */
+export const MISSING_SPRITE_PLACEHOLDER_ID: SpriteId = 'sprite_missing_placeholder';
+
+/** Structured failure detail captured by `PixiRenderer` when stage sprite packs or tile kits fail after retries. */
+export interface SectorLoadError {
+  readonly sectorId: string;
+  readonly failedPacks: readonly string[];
+  readonly tileKitFailed: boolean;
+  readonly message: string;
+}
+
 /**
- * Fallback to a guaranteed-present, same-size-class Core sprite when a cross-sector stage spawns
- * an enemy whose dedicated sprite lives in another Sector Pack. NEVER falls back a regular unit
- * to a giant heavy set-piece (`enemy_heavy_landship`, `enemy_heavy_cruiser`, `enemy_destructible_hangar`).
+ * Total enemy sprite resolver: returns `primary` if present in `atlas`, otherwise falls back to
+ * the always-present code-painted hazard-striped placeholder (`MISSING_SPRITE_PLACEHOLDER_ID`).
+ * Dead legacy procedural id fallbacks were removed in Phase 6.
  */
 export function resolveAvailableEnemySprite(
   atlas: Pick<SpriteAtlas, 'has'>,
   primary: SpriteId,
-  enemyId: string,
-  ground: boolean,
 ): SpriteId {
-  const primaryId: string = primary;
-  if (atlas.has(primary)) return primary;
-  if (ground) {
-    if (enemyId === 'enemy_destroyer' || enemyId === 'enemy_gunboat' || enemyId === 'enemy_sea_convoy') {
-      return 'enemy_gunboat';
-    }
-    if (enemyId === 'enemy_aa_turret' || enemyId === 'enemy_turret_grid_node' || enemyId === 'enemy_citadel_flak_turret') {
-      return 'enemy_aa_turret';
-    }
-    if (enemyId.includes('bunker') || enemyId.includes('battery') || enemyId.includes('spire')) {
-      if (primaryId.endsWith('_open')) return 'enemy_bunker_open';
-      if (primaryId.endsWith('_half')) return 'enemy_bunker_half';
-      return 'enemy_bunker_closed';
-    }
-    return 'enemy_tank_light';
-  }
-  if (enemyId.includes('ace') || enemyId.includes('interceptor')) return 'enemy_flank_interceptor';
-  if (enemyId.includes('bomber') || enemyId.includes('gunship') || enemyId.includes('frigate')) return 'enemy_heavy_gunship';
-  if (enemyId.includes('minelayer') || enemyId.includes('corvette')) return 'enemy_missile_corvette';
-  return 'enemy_fighter_scout';
+  return atlas.has(primary) ? primary : MISSING_SPRITE_PLACEHOLDER_ID;
 }
 
 /** Enemies whose sprite turns to face its velocity (quantized to 16 directions). */
@@ -1367,6 +1361,9 @@ export class PixiRenderer {
   private readonly isV8PlaneDrawn = (weaponId: WeaponId, pilot: 0 | 1): boolean =>
     this.v8Pack?.aliases.has(planeSpriteId(weaponId, pilot, 0)) === true;
   // end h1
+  private readonly loggedMissingSpriteIds = new Set<string>();
+  private lastSectorLoadError: SectorLoadError | null = null;
+  private v8CoreLoadAttempted = false;
   private rendererBackW: number = RENDER_W;
   private rendererBackH: number = RENDER_H;
   private activeLightsCount = 0;
@@ -1842,6 +1839,7 @@ export class PixiRenderer {
         this.v8StageSectorId === initSector ? this.v8StageBundle : peekV8StagePackBundle(initSector);
       const existingTileData =
         this.stageTileSectorId === initSector ? this.stageTileData : peekStageTileData(initSector);
+      this.v8CoreLoadAttempted = true;
       const [coreBundle, stageBundle, tileData] = await Promise.all([
         loadV8CorePacks(),
         existingStageBundle
@@ -1863,6 +1861,7 @@ export class PixiRenderer {
           this.stageTileData = tileData;
           this.stageTileSectorId = initSector;
         }
+        this.recordSectorLoadStatus(initSector, stageBundle, tileData);
       }
       const texSys = (app.renderer as unknown as { texture?: { initSource?: (src: unknown) => void } }).texture;
       this.mountRuntimeResources({
@@ -2149,6 +2148,43 @@ export class PixiRenderer {
     return createTerrainFieldForSector(sectorId, this.resolveTilemapForSector(sectorId), tileData);
   }
 
+  /** Structured failure detail from the most recent stage preparation, or `null` if all assets loaded. */
+  getLastSectorLoadError(): SectorLoadError | null {
+    return this.lastSectorLoadError;
+  }
+
+  private recordSectorLoadStatus(
+    sectorId: string,
+    stageBundle: V8LoadedPackBundle | null,
+    tileData: StageTileData | null,
+  ): void {
+    const failedPacks: string[] = [];
+    if (!this.customBaked && hasV8PackLoaderAvailable()) {
+      if (this.v8CoreLoadAttempted || this.v8CoreBundle !== null) {
+        for (const dir of missingPackDirs(corePackDirs(), this.v8CoreBundle)) failedPacks.push(dir);
+      }
+      for (const dir of missingPackDirs(stagePackDirsForSector(sectorId), stageBundle)) failedPacks.push(dir);
+    }
+    const tileKitFailed = stageTileKit(sectorId) !== null && tileData === null;
+    if (failedPacks.length === 0 && !tileKitFailed) {
+      this.lastSectorLoadError = null;
+      return;
+    }
+    const parts: string[] = [];
+    if (failedPacks.length > 0) {
+      parts.push(`sprite ${failedPacks.length === 1 ? 'pack' : 'packs'} (${failedPacks.join(', ')})`);
+    }
+    if (tileKitFailed) {
+      parts.push('stage terrain tile kit');
+    }
+    this.lastSectorLoadError = {
+      sectorId,
+      failedPacks,
+      tileKitFailed,
+      message: `Failed to load ${parts.join(' and ')} after retrying.`,
+    };
+  }
+
   /** Active `HybridSpriteAtlas` (if initialized without custom baked map), for diagnostics & tests. */
   getHybridAtlas(): HybridSpriteAtlas | null {
     return this.hybridAtlas;
@@ -2182,9 +2218,31 @@ export class PixiRenderer {
       : this.v8StageSectorId === sectorId
         ? this.v8StageBundle
         : peekV8StagePackBundle(sectorId);
+    const coreMissingBefore =
+      !this.customBaked &&
+      hasV8PackLoaderAvailable() &&
+      (this.v8CoreLoadAttempted || this.v8CoreBundle !== null) &&
+      missingPackDirs(corePackDirs(), this.v8CoreBundle).length > 0;
+    let loadedCoreBundle: V8LoadedPackBundle | null = this.v8CoreBundle;
+    let coreUpdated = false;
     const kitLoad = loadedTileData ? null : stageTileKitPending(sectorId);
-    const packLoad = this.customBaked || loadedPackBundle ? null : v8StagePacksPending(sectorId);
+    const packLoad =
+      this.customBaked ||
+      (loadedPackBundle !== null && missingPackDirs(stagePackDirsForSector(sectorId), loadedPackBundle).length === 0)
+        ? null
+        : v8StagePacksPending(sectorId);
+    const coreLoad = coreMissingBefore ? loadV8CorePacks() : null;
     const pending: Promise<unknown>[] = [];
+    if (coreLoad) {
+      pending.push(
+        coreLoad.then((b) => {
+          if (b && (!loadedCoreBundle || b.dirs.length > loadedCoreBundle.dirs.length)) {
+            loadedCoreBundle = b;
+            coreUpdated = true;
+          }
+        }),
+      );
+    }
     if (kitLoad) {
       pending.push(
         kitLoad.then((d) => {
@@ -2202,6 +2260,9 @@ export class PixiRenderer {
     const asyncLoad = pending.length > 0 ? Promise.all(pending).then(() => undefined) : null;
     const afterLoad = (): void => {
       if (seq !== this.prepareSectorSeq || this.disposed) return;
+      if (coreUpdated && loadedCoreBundle) {
+        this.v8CoreBundle = loadedCoreBundle;
+      }
       if (loadedPackBundle) {
         this.v8StageBundle = loadedPackBundle;
         this.v8StageSectorId = sectorId;
@@ -2210,14 +2271,23 @@ export class PixiRenderer {
         this.stageTileData = loadedTileData;
         this.stageTileSectorId = sectorId;
       }
+      this.recordSectorLoadStatus(sectorId, loadedPackBundle, loadedTileData);
       if (!this.runtimeMounted || !this.atlas) return;
       const tileReady = loadedTileData === null || isStageTileTerrain(this.terrainField);
       const packsReady =
         this.customBaked !== null ||
         loadedPackBundle === null ||
         this.v8MountedStageSectorId === sectorId;
-      if (this.activeSectorId === sectorId && tileReady && packsReady) return;
-      this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx, loadedPackBundle, loadedTileData);
+      if (!coreUpdated && this.activeSectorId === sectorId && tileReady && packsReady) return;
+      this.executeSectorSwap(
+        sectorId,
+        initialScrollPx,
+        true,
+        sectorOriginScrollPx,
+        loadedPackBundle,
+        loadedTileData,
+        coreUpdated,
+      );
     };
     if (asyncLoad && this.runtimeMounted && this.atlas) return asyncLoad.then(afterLoad);
     if (!this.runtimeMounted || !this.atlas) {
@@ -2238,9 +2308,19 @@ export class PixiRenderer {
         this.terrainField.setScrollOriginPx(sectorOriginScrollPx);
       }
       this.vfx.setTerrainSampler(this.terrainField);
+      if (!asyncLoad) this.recordSectorLoadStatus(sectorId, loadedPackBundle, loadedTileData);
       return asyncLoad ? asyncLoad.then(afterLoad) : undefined;
     }
-    this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx, loadedPackBundle, loadedTileData);
+    this.recordSectorLoadStatus(sectorId, loadedPackBundle, loadedTileData);
+    this.executeSectorSwap(
+      sectorId,
+      initialScrollPx,
+      true,
+      sectorOriginScrollPx,
+      loadedPackBundle,
+      loadedTileData,
+      coreUpdated,
+    );
   }
 
   private mountSectorAtlasWithV8(
@@ -2285,12 +2365,23 @@ export class PixiRenderer {
     sectorOriginScrollPx = initialScrollPx,
     explicitStageBundle?: V8LoadedPackBundle | null,
     explicitTileData?: StageTileData | null,
+    rebuildCoreAtlas = false,
   ): void {
-    const atlas = this.atlas;
+    let atlas = this.atlas;
     if (!atlas) return;
 
     // Step (a): Detach every affected SpritePool to Texture.EMPTY (cancels dynamic:true listeners)
     this.clearSectorSpritePools();
+    if (rebuildCoreAtlas && this.hybridAtlas) {
+      this.terrainPool.clearTextures();
+      this.cloudPool.clearTextures();
+      this.playerPool.clearTextures();
+      this.playerShotPool.clearTextures();
+      this.playerMuzzlePool.clearTextures();
+      this.playerFireEmissivePool.clearTextures();
+      this.bulletPool.clearTextures();
+      this.hudPool.clearTextures();
+    }
 
     // Step (b): destroy(false) & null dynamic split-hulk and sliding-shutter sub-textures
     this.destroyBossDynamicTextures();
@@ -2300,8 +2391,19 @@ export class PixiRenderer {
     this.napalmHazardScroll.clear();
     this.takeoffOverpassGraphics.visible = false;
 
-    // Step (d): destroy(true) old Sector Pack textures & BufferImageSources
-    if (this.hybridAtlas) {
+    // Step (d): destroy(true) old Sector Pack textures & BufferImageSources (or rebuild Core atlas on recovery)
+    if (rebuildCoreAtlas && this.hybridAtlas && !this.customBaked) {
+      this.hybridAtlas.destroy();
+      const coreBaked = this.v8CoreBundle
+        ? new Map<string, RawBakedSprite | AtlasBakedInput>([...this.bakedCore, ...this.v8CoreBundle.sprites])
+        : this.bakedCore;
+      const rebuilt = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
+      if (isV8AuditQueryEnabled()) rebuilt.setLegacyLookupTracking(true);
+      this.hybridAtlas = rebuilt;
+      this.atlas = rebuilt;
+      atlas = rebuilt;
+      this.v8MountedStageSectorId = null;
+    } else if (this.hybridAtlas) {
       this.hybridAtlas.unmountSectorPack();
       this.v8MountedStageSectorId = null;
     }
@@ -2347,6 +2449,11 @@ export class PixiRenderer {
 
     if (this.runtimeInitSourceHook) {
       if (this.hybridAtlas) {
+        if (rebuildCoreAtlas) {
+          for (const src of this.hybridAtlas.getCoreGpuSources()) {
+            this.runtimeInitSourceHook(src);
+          }
+        }
         for (const src of this.hybridAtlas.getSectorGpuSources()) {
           this.runtimeInitSourceHook(src);
         }
@@ -3264,10 +3371,37 @@ export class PixiRenderer {
     return { s, id };
   }
 
+  private warnMissingSpriteOnce(id: string): void {
+    if (this.loggedMissingSpriteIds.has(id)) return;
+    this.loggedMissingSpriteIds.add(id);
+    console.warn(`PixiRenderer: missing sprite '${id}'; drawing hazard placeholder`);
+  }
+
+  private safeAtlasEntry(atlas: SpriteAtlas, id: SpriteId): ReturnType<SpriteAtlas['entry']> | null {
+    if (atlas.has(id)) return atlas.entry(id);
+    this.warnMissingSpriteOnce(id);
+    return atlas.has(MISSING_SPRITE_PLACEHOLDER_ID) ? atlas.entry(MISSING_SPRITE_PLACEHOLDER_ID) : null;
+  }
+
   private place(pool: SpritePool, atlas: SpriteAtlas, id: SpriteId, x: number, y: number): Sprite {
-    const e = atlas.entry(id);
+    let resolvedId: SpriteId = id;
+    if (!atlas.has(id)) {
+      this.warnMissingSpriteOnce(id);
+      if (atlas.has(MISSING_SPRITE_PLACEHOLDER_ID)) {
+        resolvedId = MISSING_SPRITE_PLACEHOLDER_ID;
+      } else {
+        const s = pool.next(Texture.WHITE);
+        s.anchor.set(0.5, 0.5);
+        s.width = 16 * RENDER_SCALE;
+        s.height = 16 * RENDER_SCALE;
+        s.tint = 0xd8a020;
+        s.position.set(Math.round(x * RENDER_SCALE), Math.round(y * RENDER_SCALE));
+        return s;
+      }
+    }
+    const e = atlas.entry(resolvedId);
     const s = pool.next(e.texture);
-    const sc = RENDER_SCALE / this.spritePixelScale(id);
+    const sc = RENDER_SCALE / this.spritePixelScale(resolvedId);
     s.anchor.set(e.anchorX, e.anchorY);
     s.scale.set(sc, sc);
     s.position.set(Math.round(x * RENDER_SCALE), Math.round(y * RENDER_SCALE));
@@ -3352,9 +3486,10 @@ export class PixiRenderer {
         const yRenderPx = (j - 1) * RENDER_TILE_SIZE + offsetRenderPx;
         for (let col = 0; col < TERRAIN_GRID_COLS; col++) {
           const id = terrainTileAt(col, worldRow, world.tick);
-          const e = atlas.entry(id);
+          const e = this.safeAtlasEntry(atlas, id);
+          if (!e) continue;
           const s = pool.next(e.texture);
-          const sc = RENDER_SCALE / this.spritePixelScale(id);
+          const sc = RENDER_SCALE / this.spritePixelScale(atlas.has(id) ? id : MISSING_SPRITE_PLACEHOLDER_ID);
           s.anchor.set(e.anchorX, e.anchorY);
           s.scale.set(sc, sc);
           s.position.set(col * RENDER_TILE_SIZE, yRenderPx);
@@ -3569,14 +3704,20 @@ export class PixiRenderer {
         const dy = df.groundAnchored ? VfxSystem.groundAnchoredY(df.y, df.scrollAtSpawnPx, scrollPx) : df.y;
         if (dy < -80 || dy > PLAYFIELD_H + 80) continue;
         const rawId: SpriteId = ENEMY_SPRITES[df.enemyId] ?? 'enemy_tank_light';
-        const availId = resolveAvailableEnemySprite(atlas, rawId, df.enemyId, df.groundAnchored);
+        const availId = resolveAvailableEnemySprite(atlas, rawId);
+        if (availId === MISSING_SPRITE_PLACEHOLDER_ID && rawId !== MISSING_SPRITE_PLACEHOLDER_ID) {
+          this.warnMissingSpriteOnce(rawId);
+          continue;
+        }
         const dirSet = this.v8Pack?.dirSets.get(availId);
         const targetId: SpriteId =
           dirSet !== undefined ? (`${dirSet.base}_d${v8Frame(v8DirIndex(dirSet.count, df.rotation))}` as SpriteId) : availId;
-        const tex = this.flashTexture(targetId) ?? this.flashTexture(availId);
+        const resolvedFlashId: SpriteId = atlas.has(targetId) ? targetId : availId;
+        if (!atlas.has(resolvedFlashId)) continue;
+        const tex = this.flashTexture(resolvedFlashId) ?? this.flashTexture(availId);
         if (!tex) continue;
-        const entry = atlas.entry(atlas.has(targetId) ? targetId : availId);
-        const sc = RENDER_SCALE / this.spritePixelScale(atlas.has(targetId) ? targetId : availId);
+        const entry = atlas.entry(resolvedFlashId);
+        const sc = RENDER_SCALE / this.spritePixelScale(resolvedFlashId);
         const fPool = df.groundAnchored ? gf : af;
         const sp = fPool.next(tex);
         sp.anchor.set(entry.anchorX, entry.anchorY);
@@ -3656,7 +3797,24 @@ export class PixiRenderer {
       }
       return;
     }
-    id = resolveAvailableEnemySprite(atlas, id, enemyIdStr, ground);
+    const requestedId: SpriteId = id;
+    id = resolveAvailableEnemySprite(atlas, requestedId);
+    if (id === MISSING_SPRITE_PLACEHOLDER_ID && requestedId !== MISSING_SPRITE_PLACEHOLDER_ID) {
+      this.warnMissingSpriteOnce(requestedId);
+      const enemyDef = (ENEMIES as Readonly<Record<string, { readonly hitboxRadiusFx?: number } | undefined>>)[enemyIdStr];
+      const radiusPx = Math.max(8, Math.round(fx(en.radiusFx > 0 ? en.radiusFx : (enemyDef?.hitboxRadiusFx ?? 2_048))));
+      const boxPx = radiusPx * 2;
+      const s = this.place(pool, atlas, MISSING_SPRITE_PLACEHOLDER_ID, baseX, baseY);
+      s.width = Math.round(boxPx * RENDER_SCALE);
+      s.height = Math.round(boxPx * RENDER_SCALE);
+      if (ground) {
+        this.placeShadow(this.contactShadowPool, MISSING_SPRITE_PLACEHOLDER_ID, s, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.85);
+      } else {
+        this.placeShadow(this.airShadowPool, MISSING_SPRITE_PLACEHOLDER_ID, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, 1);
+      }
+      this.overlayFlash(flashPool, MISSING_SPRITE_PLACEHOLDER_ID, s, en.uid);
+      return;
+    }
     // u4: v0.8 looping frame set (rig.pulse), e.g. the c-small mine drone's lamp pulse.
     if (rig?.pulse) {
       const frame = `${rig.pulse.base}${((world.tick >> rig.pulse.shift) + en.uid) % rig.pulse.count}` as SpriteId;
@@ -5139,7 +5297,8 @@ export class PixiRenderer {
       const abScale = !pose.overrideActive && p.dashTicksRemaining > 0 ? Math.max(1.6, pose.afterburnerScale) : pose.afterburnerScale;
       if ((prop.kind === 'jet' || abScale > 1.2) && !(this.v8Pack && V7_JET_EXHAUST[weaponId])) { // p1: v8 jets draw their own plume below
         const jetId: SpriteId = V8_AFTERBURNER_IDS[propFrame]!;
-        const jetEntry = atlas.entry(jetId);
+        const jetEntry = this.safeAtlasEntry(atlas, jetId);
+        if (!jetEntry) continue;
         const offsets = prop.kind === 'jet' ? prop.offsets : PROP_TAIL_JET_OFFSETS[weaponId];
         const jetTakeoffScaleX = inTakeoff ? 0.65 + 0.35 * takeoff.climbT : 1;
         const jetTakeoffScaleY = inTakeoff ? takeoff.afterburnerScale : 1;
@@ -5334,8 +5493,9 @@ export class PixiRenderer {
     let maxX = 0;
     let maxY = 0;
     for (const sample of samples) {
-      const e = atlas.entry(sample.spriteId);
-      const ps = this.spritePixelScale(sample.spriteId);
+      const e = this.safeAtlasEntry(atlas, sample.spriteId);
+      if (!e) continue;
+      const ps = this.spritePixelScale(atlas.has(sample.spriteId) ? sample.spriteId : MISSING_SPRITE_PLACEHOLDER_ID);
       const logicalW = e.width / ps;
       const logicalH = e.height / ps;
       const width = Math.max(1, Math.round(logicalW * sample.scaleX));
@@ -5438,8 +5598,9 @@ export class PixiRenderer {
 
     // Muzzle flares render ABOVE the player-fire RT at full opacity (scaled by user opacity) + additive emissive core!
     for (const ms of this.muzzleSamples) {
-      const e = atlas.entry(ms.spriteId);
-      const ps = this.spritePixelScale(ms.spriteId);
+      const e = this.safeAtlasEntry(atlas, ms.spriteId);
+      if (!e) continue;
+      const ps = this.spritePixelScale(atlas.has(ms.spriteId) ? ms.spriteId : MISSING_SPRITE_PLACEHOLDER_ID);
       const width = Math.max(1, Math.round((e.width / ps) * ms.scaleX));
       const height = Math.max(1, Math.round((e.height / ps) * ms.scaleY));
       const rx = Math.round((ms.x - e.anchorX * width) * RENDER_SCALE);
@@ -5558,8 +5719,8 @@ export class PixiRenderer {
       const ey = VfxSystem.explosionScreenY(e, scrollPx);
       const s = this.place(pool, atlas, frame, e.x, ey);
       s.scale.set(s.scale.x * e.scale, s.scale.y * e.scale);
-      const entry = atlas.entry(frame);
-      if (entry.emissiveTexture) {
+      const entry = this.safeAtlasEntry(atlas, frame);
+      if (entry?.emissiveTexture) {
         const glow = emissivePool.next(entry.emissiveTexture);
         glow.anchor.copyFrom(s.anchor);
         glow.position.copyFrom(s.position);
@@ -5575,8 +5736,8 @@ export class PixiRenderer {
       const cy = VfxSystem.explosionScreenY(c, scrollPx);
       const s = this.place(pool, atlas, frame, c.x, cy);
       s.scale.set(s.scale.x * c.scale, s.scale.y * c.scale);
-      const entry = atlas.entry(frame);
-      if (entry.emissiveTexture) {
+      const entry = this.safeAtlasEntry(atlas, frame);
+      if (entry?.emissiveTexture) {
         const glow = emissivePool.next(entry.emissiveTexture);
         glow.anchor.copyFrom(s.anchor);
         glow.position.copyFrom(s.position);
@@ -5620,8 +5781,8 @@ export class PixiRenderer {
         const f = Math.min(4, Math.floor((sw.ageTicks / Math.max(1, sw.maxTicks)) * 5)) as 0 | 1 | 2 | 3 | 4;
         const swId = V8_SHOCKWAVE_IDS[f]!;
         const s = this.place(pool, atlas, swId, sw.x, sy);
-        const entry = atlas.entry(swId);
-        if (entry.emissiveTexture) {
+        const entry = this.safeAtlasEntry(atlas, swId);
+        if (entry?.emissiveTexture) {
           const glow = emissivePool.next(entry.emissiveTexture);
           glow.anchor.copyFrom(s.anchor);
           glow.position.copyFrom(s.position);
@@ -5731,8 +5892,8 @@ export class PixiRenderer {
       const moving = b.vx !== 0 || b.vy !== 0;
       if (b.ordnanceKind !== 'mine' && moving) s.rotation = quantize16(faceVelocity(b.vx, b.vy));
       // Pulsing warhead highlight at the nose (forward = sprite +y rotated); normalize height by pixelScale.
-      const e = atlas.entry(id);
-      const logicalH = e.height / this.spritePixelScale(id);
+      const e = this.safeAtlasEntry(atlas, id);
+      const logicalH = e ? e.height / this.spritePixelScale(atlas.has(id) ? id : MISSING_SPRITE_PLACEHOLDER_ID) : 16;
       const nose = b.ordnanceKind === 'mine' ? 0 : logicalH / 2 - 3;
       const fwd = s.rotation + QUARTER_TURN;
       const pulse = this.vfx.warheadPulse(b.uid);
@@ -5999,8 +6160,8 @@ export class PixiRenderer {
         const f = this.place(pool, atlas, fireId, ex, ey);
         const sc = fx(en.radiusFx) >= 14 ? 1.0 : 0.8;
         if (sc !== 1) f.scale.set(f.scale.x * sc, f.scale.y * sc);
-        const entry = atlas.entry(fireId);
-        if (entry.emissiveTexture) {
+        const entry = this.safeAtlasEntry(atlas, fireId);
+        if (entry?.emissiveTexture) {
           const glow = this.fxEmissivePool.next(entry.emissiveTexture);
           glow.anchor.copyFrom(f.anchor);
           glow.position.copyFrom(f.position);

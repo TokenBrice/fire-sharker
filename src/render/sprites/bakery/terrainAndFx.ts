@@ -7,6 +7,7 @@
  *  - L0 Atmosphere & Clouds (7): `cloud_shadow_0`, `cloud_wisp_0`, `fx_l2c_sea_spray`,
  *    `fx_l2c_ember`, `fx_l2c_dust_streak`, `fx_l2c_snow_mote`, `fx_l2c_mach_cirrus`
  *  - L1 Ground/Sea FX (4): `napalm_scorch_{0,1}`, `fx_sea_wake_{0,1}`
+ *  - L2 Fallback (1): `sprite_missing_placeholder` (code-painted hazard-striped box for unresolved sprite ids)
  *  - L5 Special FX (2): `fx_emp_ring`, `fx_napalm_barrage_plume`
  *  - L6 Sovereign Enemy Bullets (32): `bullet_enemy_{orb,med,diamond,needle}{,_1,_2,_3,_hc,_hc_1,_hc_2,_hc_3}`
  *    (code-painted by design per IMPLEMENTATION_PLAN_V0.8.md §5.2; UNLIT, pure-white strobing core + `#160520` rim).
@@ -523,6 +524,25 @@ function paintEnemyBullet2x(px: Px2x, shape: BulletShape, outlinePx: 2 | 4, fram
   }
 }
 
+const HAZARD_BORDER = 0x141820;
+const HAZARD_DARK = 0x202632;
+const HAZARD_STRIPE = 0xd8a020;
+
+/** Code-painted 16×16 logical (32×32 @ 2×) hazard-striped fallback box for unresolved sprite ids. */
+function paintMissingSpritePlaceholder2x(px: Px2x): void {
+  for (let y = 0; y < px.h; y++) {
+    for (let x = 0; x < px.w; x++) {
+      const border = x < 2 || x >= px.w - 2 || y < 2 || y >= px.h - 2;
+      if (border) {
+        px.set(x, y, HAZARD_BORDER, 255);
+      } else {
+        const stripe = (((x + y) >> 2) & 1) === 0;
+        px.set(x, y, stripe ? HAZARD_STRIPE : HAZARD_DARK, 255);
+      }
+    }
+  }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Entrypoint
 // ─────────────────────────────────────────────────────────────────────────────
@@ -565,6 +585,9 @@ export function bakeTerrainAndFxSprites2x(globalOpts?: BakeOptions): Map<string,
   bake(out, 'napalm_scorch_1', 48, 48, 'L1_GroundFX', (px) => paintNapalmScorch2x(px, 22), unlit, globalOpts);
   bake(out, 'fx_sea_wake_0', 44, 20, 'L1_GroundFX', (px) => paintSeaWake2x(px, 0), { anchorX: 0.5, anchorY: 0.85 }, globalOpts);
   bake(out, 'fx_sea_wake_1', 44, 20, 'L1_GroundFX', (px) => paintSeaWake2x(px, 1), { anchorX: 0.5, anchorY: 0.85 }, globalOpts);
+
+  // L2 — Missing-sprite hazard-striped fallback placeholder (16×16 logical @ 2×)
+  bake(out, 'sprite_missing_placeholder', 32, 32, 'L2_GroundUnits', paintMissingSpritePlaceholder2x, unlit, globalOpts);
 
   // L5 — Special FX
   bake(out, 'fx_emp_ring', 128, 128, 'L5_ExplosionsPickups', paintEmpRing2x, undefined, globalOpts);

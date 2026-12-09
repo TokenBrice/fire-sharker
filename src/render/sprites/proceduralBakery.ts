@@ -54,10 +54,12 @@ export {
   type PlaneSpriteId,
 };
 
-/** Code-painted 2× Core Atlas sprites still drawn at runtime (48 sprites). */
+/** Code-painted 2× Core Atlas sprites still drawn at runtime (49 sprites). */
 export const CORE_SPRITE_IDS = [
   // L3 — Wingman Drones (3)
   ...DRONE_SPRITE_IDS,
+  // L2 — Always-present hazard-striped placeholder for unresolved sprite ids (1)
+  'sprite_missing_placeholder',
   // L0 — Clouds & Biome L2c Ambient Particles (7)
   'cloud_shadow_0',
   'cloud_wisp_0',
