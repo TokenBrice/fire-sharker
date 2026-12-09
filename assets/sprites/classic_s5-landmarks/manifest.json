@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generator": "tools/artgen/stages/classic_s5_landmarks.mjs (PixelLab v2 Pro, cleaned, unified #0b0d1a@150 shadows) g5@1",
+  "generator": "tools/artgen/stages/classic_s5_landmarks.mjs (PixelLab v2 Pro, cleaned, unified #0b0d1a@150 shadows) q6@2",
   "image": "landmarks.png",
   "note": "Decorative Classic Stage 5 set-pieces (task g5), top-left anchored, unified 45-degree lower-right hard cast shadow baked in (#0b0d1a, alpha 150). Decorative Mediterranean base/hill-country landmarks clearly distinct from destructible enemy structures. Map anchors v8_landmark_<type> resolve to v8p_lm_s5_<type>.",
   "sprites": [
@@ -29,8 +29,8 @@
       "id": "v8p_lm_s5_water_tank",
       "x": 68,
       "y": 2,
-      "w": 54,
-      "h": 54,
+      "w": 58,
+      "h": 58,
       "anchorX": 0,
       "anchorY": 0,
       "layer": "L0_Terrain",
@@ -43,12 +43,12 @@
         "water_tank",
         "pixellab"
       ],
-      "rawSource": "pixellab:g5_lm_water_tank/raw_6.png",
-      "colors": 7
+      "rawSource": "pixellab:q6_lm_water_tank/raw_10.png",
+      "colors": 12
     },
     {
       "id": "v8p_lm_s5_camo_dump",
-      "x": 124,
+      "x": 128,
       "y": 2,
       "w": 60,
       "h": 51,
@@ -69,10 +69,10 @@
     },
     {
       "id": "v8p_lm_s5_motor_pool",
-      "x": 186,
-      "y": 2,
+      "x": 2,
+      "y": 66,
       "w": 66,
-      "h": 41,
+      "h": 56,
       "anchorX": 0,
       "anchorY": 0,
       "layer": "L0_Terrain",
@@ -85,12 +85,12 @@
         "motor_pool",
         "pixellab"
       ],
-      "rawSource": "pixellab:g5_lm_motor_pool/raw_0.png",
-      "colors": 8
+      "rawSource": "pixellab:q6_lm_motor_pool/raw_2.png",
+      "colors": 13
     },
     {
       "id": "v8p_lm_s5_farmhouse",
-      "x": 2,
+      "x": 70,
       "y": 66,
       "w": 62,
       "h": 58,
@@ -111,7 +111,7 @@
     },
     {
       "id": "v8p_lm_s5_obs_tower",
-      "x": 66,
+      "x": 134,
       "y": 66,
       "w": 52,
       "h": 53,
@@ -132,7 +132,7 @@
     },
     {
       "id": "v8p_lm_s5_hospital_tents",
-      "x": 120,
+      "x": 188,
       "y": 66,
       "w": 57,
       "h": 57,
@@ -153,8 +153,8 @@
     },
     {
       "id": "v8p_lm_s5_helipad",
-      "x": 179,
-      "y": 66,
+      "x": 2,
+      "y": 126,
       "w": 55,
       "h": 55,
       "anchorX": 0,

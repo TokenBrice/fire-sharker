@@ -214,7 +214,56 @@ function remapImg(img) {
   }
   return out;
 }
-/** Repack: committed sprites (manifest order) with the wreck replaced; returns { png, manifest } buffers. */
+// q6: Replace turret-ring lookalike `v8p_lm_s6_radar_bastion` (39x37 exact bounds) with a warm desert sandstone wind-catcher tower.
+export function codedDesertWindTower() {
+  const BW = 32, BH = 30;
+  const img = newImg(BW, BH);
+  const put = (x, y, hex) => {
+    if (x < 0 || y < 0 || x >= BW || y >= BH) return;
+    img.data.set([...rgb(hex), 255], (y * BW + x) * 4);
+  };
+  const rect = (x0, y0, w, h, hex) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) put(x, y, hex); };
+  const [T0, T1, T2] = PAL.structures.sandstone;
+  const [W0, W1, W2, W3] = PAL.ground.slice(4, 8);
+  const [D0, , , D3, D4, D5, D6] = PAL.sand;
+
+  // Lower stepped mud-brick / sandstone terrace base (32x30 -> +7 SE shadow = 39x37 exact!)
+  rect(0, 0, BW, BH, T1);
+  rect(0, 0, BW, 2, D6);           // sunlit NW terrace parapet
+  rect(0, 0, 2, BH, D6);
+  rect(0, BH - 2, BW, 2, W1);      // shaded south masonry wall
+  rect(BW - 2, 0, 2, BH, W1);      // shaded east masonry wall
+  rect(0, BH - 1, BW, 1, K);       // crisp selective SE outline
+  rect(BW - 1, 0, 1, BH, K);
+  // Weathered sandstone slab seams + drifting sand corner on NW
+  for (let x = 3; x < BW - 3; x += 6) for (let y = 3; y < BH - 3; y++) put(x, y, T0);
+  rect(2, 2, 10, 6, D5); rect(2, 2, 7, 3, D6);
+
+  // Upper rectangular wind-catcher (badgir) tower offset NW — flat tiled roof with slatted timber vents (NO circular ring!)
+  rect(6, 5, 19, 17, T2);
+  rect(6, 5, 19, 2, D6);
+  rect(6, 5, 2, 17, D6);
+  rect(6, 21, 19, 1, K);
+  rect(24, 5, 1, 17, K);
+  // Cast shadow of upper tower onto lower sandstone terrace (3 px SE)
+  for (let y = 8; y < 25; y++) for (let x = 25; x < 28; x++) put(x, y, W1);
+  for (let x = 9; x < 28; x++) for (let y = 22; y < 25; y++) put(x, y, W1);
+  // Slatted rectangular ventilation shafts & wooden roof rafters (distinctly architectural desert tower)
+  rect(9, 8, 13, 10, W2);
+  for (let y = 9; y <= 16; y += 2) {
+    rect(10, y, 11, 1, D0); // cool recessed wind louver slats
+    rect(10, y + 1, 11, 1, W3);
+  }
+  // Exposed timber beams along the parapet
+  for (let x = 8; x <= 22; x += 4) { put(x, 6, W0); put(x, 20, W0); }
+  // Small stacked supply sacks on SE terrace corner
+  rect(20, 23, 6, 4, D4); rect(20, 23, 6, 1, D6); rect(20, 26, 6, 1, W0);
+
+  return recastSilhouetteShadow(img, LANDMARK_SHADOW_TIERS.medTall);
+}
+// end q6
+
+/** Repack: committed sprites (manifest order) with the wreck and wind-tower replaced; returns { png, manifest } buffers. */
 export function landmarkFiles() {
   const man = JSON.parse(readFileSync(join(LM_DIR, 'manifest.json'), 'utf8'));
   const sheet0 = readPng(join(LM_DIR, man.image));
@@ -222,7 +271,9 @@ export function landmarkFiles() {
     s,
     img: s.id === 'v8p_lm_s6_wreck'
       ? codedWreckV2()
-      : recastSilhouetteShadow(remapImg(crop(sheet0, s.x, s.y, s.w, s.h)), S6_SHADOW_LEN[s.id] ?? LANDMARK_SHADOW_TIERS.medium),
+      : s.id === 'v8p_lm_s6_radar_bastion'
+        ? codedDesertWindTower() // q6: non-lookalike desert wind-catcher tower
+        : recastSilhouetteShadow(remapImg(crop(sheet0, s.x, s.y, s.w, s.h)), S6_SHADOW_LEN[s.id] ?? LANDMARK_SHADOW_TIERS.medium),
   }));
   const PAD = 2;
   let x = PAD, y = PAD, rowH = 0, Wd = 0;

@@ -5,7 +5,7 @@
   "image": "kit.png",
   "tileSize": 16,
   "pixelScale": 1,
-  "tileCount": 104,
+  "tileCount": 122,
   "tiles": [
     {
       "index": 0,
@@ -20,7 +20,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_drygrass_v2_64/raw_4.png@(20,20)"
+      "rawSource": "q6_patch_straw_64/raw_10.png@(24,24)"
     },
     {
       "index": 1,
@@ -35,7 +35,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_drygrass_v2_64/raw_1.png@(16,16)"
+      "rawSource": "q6_patch_straw_64/raw_5.png@(16,16)"
     },
     {
       "index": 2,
@@ -50,7 +50,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_drygrass_v2_64/raw_6.png@(24,24)"
+      "rawSource": "q6_patch_straw_64/raw_13.png@(16,16)"
     },
     {
       "index": 3,
@@ -65,7 +65,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_drygrass_v2_64/raw_12.png@(12,12)"
+      "rawSource": "q6_patch_straw_64/raw_12.png@(20,20)"
     },
     {
       "index": 4,
@@ -80,7 +80,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_olivegrove_64/raw_0.png snap48 r0c0",
+      "rawSource": "q6_patch_olive_irreg_64/raw_5.png snap48 r0c0",
       "macro": {
         "block": "olive_orchard",
         "size": 3,
@@ -101,7 +101,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_olivegrove_64/raw_0.png snap48 r0c1",
+      "rawSource": "q6_patch_olive_irreg_64/raw_5.png snap48 r0c1",
       "macro": {
         "block": "olive_orchard",
         "size": 3,
@@ -122,7 +122,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_olivegrove_64/raw_0.png snap48 r0c2",
+      "rawSource": "q6_patch_olive_irreg_64/raw_5.png snap48 r0c2",
       "macro": {
         "block": "olive_orchard",
         "size": 3,
@@ -143,7 +143,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_olivegrove_64/raw_0.png snap48 r1c0",
+      "rawSource": "q6_patch_olive_irreg_64/raw_5.png snap48 r1c0",
       "macro": {
         "block": "olive_orchard",
         "size": 3,
@@ -164,7 +164,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_olivegrove_64/raw_0.png snap48 r1c1",
+      "rawSource": "q6_patch_olive_irreg_64/raw_5.png snap48 r1c1",
       "macro": {
         "block": "olive_orchard",
         "size": 3,
@@ -185,7 +185,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_olivegrove_64/raw_0.png snap48 r1c2",
+      "rawSource": "q6_patch_olive_irreg_64/raw_5.png snap48 r1c2",
       "macro": {
         "block": "olive_orchard",
         "size": 3,
@@ -206,7 +206,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_olivegrove_64/raw_0.png snap48 r2c0",
+      "rawSource": "q6_patch_olive_irreg_64/raw_5.png snap48 r2c0",
       "macro": {
         "block": "olive_orchard",
         "size": 3,
@@ -227,7 +227,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_olivegrove_64/raw_0.png snap48 r2c1",
+      "rawSource": "q6_patch_olive_irreg_64/raw_5.png snap48 r2c1",
       "macro": {
         "block": "olive_orchard",
         "size": 3,
@@ -248,7 +248,7 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_patch_olivegrove_64/raw_0.png snap48 r2c2",
+      "rawSource": "q6_patch_olive_irreg_64/raw_5.png snap48 r2c2",
       "macro": {
         "block": "olive_orchard",
         "size": 3,
@@ -258,9 +258,387 @@
     },
     {
       "index": 13,
-      "id": "olive_v0",
+      "id": "olive_gap_r0c0",
       "x": 208,
       "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 10,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_0.png snap48 r0c0",
+      "macro": {
+        "block": "olive_gap",
+        "size": 3,
+        "row": 0,
+        "col": 0
+      }
+    },
+    {
+      "index": 14,
+      "id": "olive_gap_r0c1",
+      "x": 224,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 11,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_0.png snap48 r0c1",
+      "macro": {
+        "block": "olive_gap",
+        "size": 3,
+        "row": 0,
+        "col": 1
+      }
+    },
+    {
+      "index": 15,
+      "id": "olive_gap_r0c2",
+      "x": 240,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 12,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_0.png snap48 r0c2",
+      "macro": {
+        "block": "olive_gap",
+        "size": 3,
+        "row": 0,
+        "col": 2
+      }
+    },
+    {
+      "index": 16,
+      "id": "olive_gap_r1c0",
+      "x": 0,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 13,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_0.png snap48 r1c0",
+      "macro": {
+        "block": "olive_gap",
+        "size": 3,
+        "row": 1,
+        "col": 0
+      }
+    },
+    {
+      "index": 17,
+      "id": "olive_gap_r1c1",
+      "x": 16,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 14,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_0.png snap48 r1c1",
+      "macro": {
+        "block": "olive_gap",
+        "size": 3,
+        "row": 1,
+        "col": 1
+      }
+    },
+    {
+      "index": 18,
+      "id": "olive_gap_r1c2",
+      "x": 32,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 15,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_0.png snap48 r1c2",
+      "macro": {
+        "block": "olive_gap",
+        "size": 3,
+        "row": 1,
+        "col": 2
+      }
+    },
+    {
+      "index": 19,
+      "id": "olive_gap_r2c0",
+      "x": 48,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 16,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_0.png snap48 r2c0",
+      "macro": {
+        "block": "olive_gap",
+        "size": 3,
+        "row": 2,
+        "col": 0
+      }
+    },
+    {
+      "index": 20,
+      "id": "olive_gap_r2c1",
+      "x": 64,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 17,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_0.png snap48 r2c1",
+      "macro": {
+        "block": "olive_gap",
+        "size": 3,
+        "row": 2,
+        "col": 1
+      }
+    },
+    {
+      "index": 21,
+      "id": "olive_gap_r2c2",
+      "x": 80,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 18,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_0.png snap48 r2c2",
+      "macro": {
+        "block": "olive_gap",
+        "size": 3,
+        "row": 2,
+        "col": 2
+      }
+    },
+    {
+      "index": 22,
+      "id": "olive_earth_r0c0",
+      "x": 96,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 20,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_6.png snap48 r0c0",
+      "macro": {
+        "block": "olive_earth",
+        "size": 3,
+        "row": 0,
+        "col": 0
+      }
+    },
+    {
+      "index": 23,
+      "id": "olive_earth_r0c1",
+      "x": 112,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 21,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_6.png snap48 r0c1",
+      "macro": {
+        "block": "olive_earth",
+        "size": 3,
+        "row": 0,
+        "col": 1
+      }
+    },
+    {
+      "index": 24,
+      "id": "olive_earth_r0c2",
+      "x": 128,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 22,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_6.png snap48 r0c2",
+      "macro": {
+        "block": "olive_earth",
+        "size": 3,
+        "row": 0,
+        "col": 2
+      }
+    },
+    {
+      "index": 25,
+      "id": "olive_earth_r1c0",
+      "x": 144,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 23,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_6.png snap48 r1c0",
+      "macro": {
+        "block": "olive_earth",
+        "size": 3,
+        "row": 1,
+        "col": 0
+      }
+    },
+    {
+      "index": 26,
+      "id": "olive_earth_r1c1",
+      "x": 160,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 24,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_6.png snap48 r1c1",
+      "macro": {
+        "block": "olive_earth",
+        "size": 3,
+        "row": 1,
+        "col": 1
+      }
+    },
+    {
+      "index": 27,
+      "id": "olive_earth_r1c2",
+      "x": 176,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 25,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_6.png snap48 r1c2",
+      "macro": {
+        "block": "olive_earth",
+        "size": 3,
+        "row": 1,
+        "col": 2
+      }
+    },
+    {
+      "index": 28,
+      "id": "olive_earth_r2c0",
+      "x": 192,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 26,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_6.png snap48 r2c0",
+      "macro": {
+        "block": "olive_earth",
+        "size": 3,
+        "row": 2,
+        "col": 0
+      }
+    },
+    {
+      "index": 29,
+      "id": "olive_earth_r2c1",
+      "x": 208,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 27,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_6.png snap48 r2c1",
+      "macro": {
+        "block": "olive_earth",
+        "size": 3,
+        "row": 2,
+        "col": 1
+      }
+    },
+    {
+      "index": 30,
+      "id": "olive_earth_r2c2",
+      "x": 224,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "olive",
+      "variant": 28,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_olive_irreg_64/raw_6.png snap48 r2c2",
+      "macro": {
+        "block": "olive_earth",
+        "size": 3,
+        "row": 2,
+        "col": 2
+      }
+    },
+    {
+      "index": 31,
+      "id": "olive_v0",
+      "x": 240,
+      "y": 16,
       "w": 16,
       "h": 16,
       "material": "olive",
@@ -269,463 +647,463 @@
       "transitionPair": null,
       "maskBits": null,
       "corners": null,
-      "rawSource": "g5_ts_grass_olive/tile_12.png"
-    },
-    {
-      "index": 14,
-      "id": "limestone_v0",
-      "x": 224,
-      "y": 0,
-      "w": 16,
-      "h": 16,
-      "material": "limestone",
-      "variant": 0,
-      "kind": "base",
-      "transitionPair": null,
-      "maskBits": null,
-      "corners": null,
-      "rawSource": "g5_patch_limestone_64/raw_3.png@(20,20)"
-    },
-    {
-      "index": 15,
-      "id": "limestone_v1",
-      "x": 240,
-      "y": 0,
-      "w": 16,
-      "h": 16,
-      "material": "limestone",
-      "variant": 1,
-      "kind": "base",
-      "transitionPair": null,
-      "maskBits": null,
-      "corners": null,
-      "rawSource": "g5_patch_limestone_64/raw_10.png@(20,20)"
-    },
-    {
-      "index": 16,
-      "id": "limestone_v2",
-      "x": 0,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "limestone",
-      "variant": 2,
-      "kind": "base",
-      "transitionPair": null,
-      "maskBits": null,
-      "corners": null,
-      "rawSource": "g5_patch_limestone_64/raw_3.png@(8,24)"
-    },
-    {
-      "index": 17,
-      "id": "limestone_v3",
-      "x": 16,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "limestone",
-      "variant": 3,
-      "kind": "base",
-      "transitionPair": null,
-      "maskBits": null,
-      "corners": null,
-      "rawSource": "g5_patch_limestone_64/raw_10.png@(28,28)"
-    },
-    {
-      "index": 18,
-      "id": "redearth_v0",
-      "x": 32,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "redearth",
-      "variant": 0,
-      "kind": "base",
-      "transitionPair": null,
-      "maskBits": null,
-      "corners": null,
-      "rawSource": "g5_patch_redearth_64/raw_5.png@(24,24)"
-    },
-    {
-      "index": 19,
-      "id": "redearth_v1",
-      "x": 48,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "redearth",
-      "variant": 1,
-      "kind": "base",
-      "transitionPair": null,
-      "maskBits": null,
-      "corners": null,
-      "rawSource": "g5_patch_redearth_64/raw_6.png@(16,16)"
-    },
-    {
-      "index": 20,
-      "id": "redearth_v2",
-      "x": 64,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "redearth",
-      "variant": 2,
-      "kind": "base",
-      "transitionPair": null,
-      "maskBits": null,
-      "corners": null,
-      "rawSource": "g5_patch_redearth_64/raw_1.png@(24,20)"
-    },
-    {
-      "index": 21,
-      "id": "scrub_v0",
-      "x": 80,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "scrub",
-      "variant": 0,
-      "kind": "base",
-      "transitionPair": null,
-      "maskBits": null,
-      "corners": null,
-      "rawSource": "g5_patch_scrub_64/raw_13.png@(24,24)"
-    },
-    {
-      "index": 22,
-      "id": "scrub_v1",
-      "x": 96,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "scrub",
-      "variant": 1,
-      "kind": "base",
-      "transitionPair": null,
-      "maskBits": null,
-      "corners": null,
-      "rawSource": "g5_patch_scrub_64/raw_13.png@(4,4)"
-    },
-    {
-      "index": 23,
-      "id": "scrub_v2",
-      "x": 112,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "scrub",
-      "variant": 2,
-      "kind": "base",
-      "transitionPair": null,
-      "maskBits": null,
-      "corners": null,
-      "rawSource": "g5_ts_grass_scrub/tile_12.png"
-    },
-    {
-      "index": 24,
-      "id": "wang_grass_olive_m00",
-      "x": 128,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "grass_olive",
-      "variant": 0,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 0,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_06.png"
-    },
-    {
-      "index": 25,
-      "id": "wang_grass_olive_m01",
-      "x": 144,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "grass_olive",
-      "variant": 1,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 1,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_05.png"
-    },
-    {
-      "index": 26,
-      "id": "wang_grass_olive_m02",
-      "x": 160,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "grass_olive",
-      "variant": 2,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 2,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_02.png"
-    },
-    {
-      "index": 27,
-      "id": "wang_grass_olive_m03",
-      "x": 176,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "grass_olive",
-      "variant": 3,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 3,
-      "corners": {
-        "NW": "upper",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_03.png"
-    },
-    {
-      "index": 28,
-      "id": "wang_grass_olive_m04",
-      "x": 192,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "grass_olive",
-      "variant": 4,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 4,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_10.png"
-    },
-    {
-      "index": 29,
-      "id": "wang_grass_olive_m05",
-      "x": 208,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "grass_olive",
-      "variant": 5,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 5,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_01.png"
-    },
-    {
-      "index": 30,
-      "id": "wang_grass_olive_m06",
-      "x": 224,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "grass_olive",
-      "variant": 6,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 6,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_04.png"
-    },
-    {
-      "index": 31,
-      "id": "wang_grass_olive_m07",
-      "x": 240,
-      "y": 16,
-      "w": 16,
-      "h": 16,
-      "material": "grass_olive",
-      "variant": 7,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 7,
-      "corners": {
-        "NW": "upper",
-        "NE": "upper",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_13.png"
+      "rawSource": "q6_ts_grass_olive_v2/tile_12.png"
     },
     {
       "index": 32,
-      "id": "wang_grass_olive_m08",
+      "id": "limestone_v0",
       "x": 0,
       "y": 32,
       "w": 16,
       "h": 16,
-      "material": "grass_olive",
-      "variant": 8,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 8,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_07.png"
+      "material": "limestone",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "committed:limestone_v0"
     },
     {
       "index": 33,
-      "id": "wang_grass_olive_m09",
+      "id": "limestone_v1",
       "x": 16,
       "y": 32,
       "w": 16,
       "h": 16,
-      "material": "grass_olive",
-      "variant": 9,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 9,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_14.png"
+      "material": "limestone",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "committed:limestone_v1"
     },
     {
       "index": 34,
-      "id": "wang_grass_olive_m10",
+      "id": "limestone_v2",
       "x": 32,
       "y": 32,
       "w": 16,
       "h": 16,
-      "material": "grass_olive",
-      "variant": 10,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 10,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_11.png"
+      "material": "limestone",
+      "variant": 2,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "committed:limestone_v2"
     },
     {
       "index": 35,
-      "id": "wang_grass_olive_m11",
+      "id": "limestone_v3",
       "x": 48,
       "y": 32,
       "w": 16,
       "h": 16,
-      "material": "grass_olive",
-      "variant": 11,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 11,
-      "corners": {
-        "NW": "upper",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_00.png"
+      "material": "limestone",
+      "variant": 3,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "committed:limestone_v3"
     },
     {
       "index": 36,
-      "id": "wang_grass_olive_m12",
+      "id": "redearth_v0",
       "x": 64,
       "y": 32,
       "w": 16,
       "h": 16,
-      "material": "grass_olive",
-      "variant": 12,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 12,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_09.png"
+      "material": "redearth",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_redearth_64/raw_11.png@(4,24)"
     },
     {
       "index": 37,
-      "id": "wang_grass_olive_m13",
+      "id": "redearth_v1",
       "x": 80,
       "y": 32,
       "w": 16,
       "h": 16,
-      "material": "grass_olive",
-      "variant": 13,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 13,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_08.png"
+      "material": "redearth",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_redearth_64/raw_14.png@(24,24)"
     },
     {
       "index": 38,
-      "id": "wang_grass_olive_m14",
+      "id": "redearth_v2",
       "x": 96,
       "y": 32,
       "w": 16,
       "h": 16,
-      "material": "grass_olive",
-      "variant": 14,
-      "kind": "transition",
-      "transitionPair": "grass_olive",
-      "maskBits": 14,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "upper",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_olive/tile_15.png"
+      "material": "redearth",
+      "variant": 2,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_patch_redearth_64/raw_15.png@(16,16)"
     },
     {
       "index": 39,
-      "id": "wang_grass_olive_m15",
+      "id": "scrub_v0",
       "x": 112,
       "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "scrub",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_ts_grass_scrub/tile_12.png"
+    },
+    {
+      "index": 40,
+      "id": "scrub_v1",
+      "x": 128,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "scrub",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_ts_grass_scrub/tile_15.png"
+    },
+    {
+      "index": 41,
+      "id": "scrub_v2",
+      "x": 144,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "scrub",
+      "variant": 2,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "q6_ts_grass_scrub/tile_00.png"
+    },
+    {
+      "index": 42,
+      "id": "wang_grass_olive_m00",
+      "x": 160,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_06.png"
+    },
+    {
+      "index": 43,
+      "id": "wang_grass_olive_m01",
+      "x": 176,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_05.png"
+    },
+    {
+      "index": 44,
+      "id": "wang_grass_olive_m02",
+      "x": 192,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_02.png"
+    },
+    {
+      "index": 45,
+      "id": "wang_grass_olive_m03",
+      "x": 208,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_03.png"
+    },
+    {
+      "index": 46,
+      "id": "wang_grass_olive_m04",
+      "x": 224,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_10.png"
+    },
+    {
+      "index": 47,
+      "id": "wang_grass_olive_m05",
+      "x": 240,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_01.png"
+    },
+    {
+      "index": 48,
+      "id": "wang_grass_olive_m06",
+      "x": 0,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_04.png"
+    },
+    {
+      "index": 49,
+      "id": "wang_grass_olive_m07",
+      "x": 16,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_13.png"
+    },
+    {
+      "index": 50,
+      "id": "wang_grass_olive_m08",
+      "x": 32,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_07.png"
+    },
+    {
+      "index": 51,
+      "id": "wang_grass_olive_m09",
+      "x": 48,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_14.png"
+    },
+    {
+      "index": 52,
+      "id": "wang_grass_olive_m10",
+      "x": 64,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_11.png"
+    },
+    {
+      "index": 53,
+      "id": "wang_grass_olive_m11",
+      "x": 80,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_00.png"
+    },
+    {
+      "index": 54,
+      "id": "wang_grass_olive_m12",
+      "x": 96,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_09.png"
+    },
+    {
+      "index": 55,
+      "id": "wang_grass_olive_m13",
+      "x": 112,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_08.png"
+    },
+    {
+      "index": 56,
+      "id": "wang_grass_olive_m14",
+      "x": 128,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "grass_olive",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "grass_olive",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_olive_v2/tile_15.png"
+    },
+    {
+      "index": 57,
+      "id": "wang_grass_olive_m15",
+      "x": 144,
+      "y": 48,
       "w": 16,
       "h": 16,
       "material": "grass_olive",
@@ -739,633 +1117,633 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_grass_olive/tile_12.png"
-    },
-    {
-      "index": 40,
-      "id": "wang_grass_limestone_m00",
-      "x": 128,
-      "y": 32,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 0,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 0,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_06.png"
-    },
-    {
-      "index": 41,
-      "id": "wang_grass_limestone_m01",
-      "x": 144,
-      "y": 32,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 1,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 1,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_05.png"
-    },
-    {
-      "index": 42,
-      "id": "wang_grass_limestone_m02",
-      "x": 160,
-      "y": 32,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 2,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 2,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_02.png"
-    },
-    {
-      "index": 43,
-      "id": "wang_grass_limestone_m03",
-      "x": 176,
-      "y": 32,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 3,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 3,
-      "corners": {
-        "NW": "upper",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_03.png"
-    },
-    {
-      "index": 44,
-      "id": "wang_grass_limestone_m04",
-      "x": 192,
-      "y": 32,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 4,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 4,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_10.png"
-    },
-    {
-      "index": 45,
-      "id": "wang_grass_limestone_m05",
-      "x": 208,
-      "y": 32,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 5,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 5,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_01.png"
-    },
-    {
-      "index": 46,
-      "id": "wang_grass_limestone_m06",
-      "x": 224,
-      "y": 32,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 6,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 6,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_04.png"
-    },
-    {
-      "index": 47,
-      "id": "wang_grass_limestone_m07",
-      "x": 240,
-      "y": 32,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 7,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 7,
-      "corners": {
-        "NW": "upper",
-        "NE": "upper",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_13.png"
-    },
-    {
-      "index": 48,
-      "id": "wang_grass_limestone_m08",
-      "x": 0,
-      "y": 48,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 8,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 8,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_07.png"
-    },
-    {
-      "index": 49,
-      "id": "wang_grass_limestone_m09",
-      "x": 16,
-      "y": 48,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 9,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 9,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_14.png"
-    },
-    {
-      "index": 50,
-      "id": "wang_grass_limestone_m10",
-      "x": 32,
-      "y": 48,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 10,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 10,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_11.png"
-    },
-    {
-      "index": 51,
-      "id": "wang_grass_limestone_m11",
-      "x": 48,
-      "y": 48,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 11,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 11,
-      "corners": {
-        "NW": "upper",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_00.png"
-    },
-    {
-      "index": 52,
-      "id": "wang_grass_limestone_m12",
-      "x": 64,
-      "y": 48,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 12,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 12,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_09.png"
-    },
-    {
-      "index": 53,
-      "id": "wang_grass_limestone_m13",
-      "x": 80,
-      "y": 48,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 13,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 13,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_08.png"
-    },
-    {
-      "index": 54,
-      "id": "wang_grass_limestone_m14",
-      "x": 96,
-      "y": 48,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 14,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 14,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "upper",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_15.png"
-    },
-    {
-      "index": 55,
-      "id": "wang_grass_limestone_m15",
-      "x": 112,
-      "y": 48,
-      "w": 16,
-      "h": 16,
-      "material": "grass_limestone",
-      "variant": 15,
-      "kind": "transition",
-      "transitionPair": "grass_limestone",
-      "maskBits": 15,
-      "corners": {
-        "NW": "upper",
-        "NE": "upper",
-        "SW": "upper",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_limestone/tile_12.png"
-    },
-    {
-      "index": 56,
-      "id": "wang_grass_redearth_m00",
-      "x": 128,
-      "y": 48,
-      "w": 16,
-      "h": 16,
-      "material": "grass_redearth",
-      "variant": 0,
-      "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 0,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_redearth/tile_06.png"
-    },
-    {
-      "index": 57,
-      "id": "wang_grass_redearth_m01",
-      "x": 144,
-      "y": 48,
-      "w": 16,
-      "h": 16,
-      "material": "grass_redearth",
-      "variant": 1,
-      "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 1,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_redearth/tile_05.png"
+      "rawSource": "q6_ts_grass_olive_v2/tile_12.png"
     },
     {
       "index": 58,
-      "id": "wang_grass_redearth_m02",
+      "id": "wang_grass_limestone_m00",
       "x": 160,
       "y": 48,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 2,
+      "material": "grass_limestone",
+      "variant": 0,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 2,
+      "transitionPair": "grass_limestone",
+      "maskBits": 0,
       "corners": {
         "NW": "lower",
-        "NE": "upper",
+        "NE": "lower",
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_02.png"
+      "rawSource": "q6_ts_grass_limestone/tile_06.png"
     },
     {
       "index": 59,
-      "id": "wang_grass_redearth_m03",
+      "id": "wang_grass_limestone_m01",
       "x": 176,
       "y": 48,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 3,
+      "material": "grass_limestone",
+      "variant": 1,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 3,
+      "transitionPair": "grass_limestone",
+      "maskBits": 1,
       "corners": {
         "NW": "upper",
-        "NE": "upper",
+        "NE": "lower",
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_03.png"
+      "rawSource": "q6_ts_grass_limestone/tile_05.png"
     },
     {
       "index": 60,
-      "id": "wang_grass_redearth_m04",
+      "id": "wang_grass_limestone_m02",
       "x": 192,
       "y": 48,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 4,
+      "material": "grass_limestone",
+      "variant": 2,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 4,
+      "transitionPair": "grass_limestone",
+      "maskBits": 2,
       "corners": {
         "NW": "lower",
-        "NE": "lower",
-        "SW": "upper",
+        "NE": "upper",
+        "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_10.png"
+      "rawSource": "q6_ts_grass_limestone/tile_02.png"
     },
     {
       "index": 61,
-      "id": "wang_grass_redearth_m05",
+      "id": "wang_grass_limestone_m03",
       "x": 208,
       "y": 48,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 5,
+      "material": "grass_limestone",
+      "variant": 3,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 5,
+      "transitionPair": "grass_limestone",
+      "maskBits": 3,
       "corners": {
         "NW": "upper",
-        "NE": "lower",
-        "SW": "upper",
+        "NE": "upper",
+        "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_01.png"
+      "rawSource": "q6_ts_grass_limestone/tile_03.png"
     },
     {
       "index": 62,
-      "id": "wang_grass_redearth_m06",
+      "id": "wang_grass_limestone_m04",
       "x": 224,
       "y": 48,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 6,
+      "material": "grass_limestone",
+      "variant": 4,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 6,
+      "transitionPair": "grass_limestone",
+      "maskBits": 4,
       "corners": {
         "NW": "lower",
-        "NE": "upper",
+        "NE": "lower",
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_04.png"
+      "rawSource": "q6_ts_grass_limestone/tile_10.png"
     },
     {
       "index": 63,
-      "id": "wang_grass_redearth_m07",
+      "id": "wang_grass_limestone_m05",
       "x": 240,
       "y": 48,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 7,
+      "material": "grass_limestone",
+      "variant": 5,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 7,
+      "transitionPair": "grass_limestone",
+      "maskBits": 5,
       "corners": {
         "NW": "upper",
-        "NE": "upper",
+        "NE": "lower",
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_13.png"
+      "rawSource": "q6_ts_grass_limestone/tile_01.png"
     },
     {
       "index": 64,
-      "id": "wang_grass_redearth_m08",
+      "id": "wang_grass_limestone_m06",
       "x": 0,
       "y": 64,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 8,
+      "material": "grass_limestone",
+      "variant": 6,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 8,
+      "transitionPair": "grass_limestone",
+      "maskBits": 6,
       "corners": {
         "NW": "lower",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "upper"
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_07.png"
+      "rawSource": "q6_ts_grass_limestone/tile_04.png"
     },
     {
       "index": 65,
-      "id": "wang_grass_redearth_m09",
+      "id": "wang_grass_limestone_m07",
       "x": 16,
       "y": 64,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 9,
+      "material": "grass_limestone",
+      "variant": 7,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 9,
+      "transitionPair": "grass_limestone",
+      "maskBits": 7,
       "corners": {
         "NW": "upper",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "upper"
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_14.png"
+      "rawSource": "q6_ts_grass_limestone/tile_13.png"
     },
     {
       "index": 66,
-      "id": "wang_grass_redearth_m10",
+      "id": "wang_grass_limestone_m08",
       "x": 32,
       "y": 64,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 10,
+      "material": "grass_limestone",
+      "variant": 8,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 10,
+      "transitionPair": "grass_limestone",
+      "maskBits": 8,
       "corners": {
         "NW": "lower",
-        "NE": "upper",
+        "NE": "lower",
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_11.png"
+      "rawSource": "q6_ts_grass_limestone/tile_07.png"
     },
     {
       "index": 67,
-      "id": "wang_grass_redearth_m11",
+      "id": "wang_grass_limestone_m09",
       "x": 48,
       "y": 64,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 11,
+      "material": "grass_limestone",
+      "variant": 9,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 11,
+      "transitionPair": "grass_limestone",
+      "maskBits": 9,
       "corners": {
         "NW": "upper",
-        "NE": "upper",
+        "NE": "lower",
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_00.png"
+      "rawSource": "q6_ts_grass_limestone/tile_14.png"
     },
     {
       "index": 68,
-      "id": "wang_grass_redearth_m12",
+      "id": "wang_grass_limestone_m10",
       "x": 64,
       "y": 64,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 12,
+      "material": "grass_limestone",
+      "variant": 10,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 12,
+      "transitionPair": "grass_limestone",
+      "maskBits": 10,
       "corners": {
         "NW": "lower",
-        "NE": "lower",
-        "SW": "upper",
+        "NE": "upper",
+        "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_09.png"
+      "rawSource": "q6_ts_grass_limestone/tile_11.png"
     },
     {
       "index": 69,
-      "id": "wang_grass_redearth_m13",
+      "id": "wang_grass_limestone_m11",
       "x": 80,
       "y": 64,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 13,
+      "material": "grass_limestone",
+      "variant": 11,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 13,
+      "transitionPair": "grass_limestone",
+      "maskBits": 11,
       "corners": {
         "NW": "upper",
-        "NE": "lower",
-        "SW": "upper",
+        "NE": "upper",
+        "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_08.png"
+      "rawSource": "q6_ts_grass_limestone/tile_00.png"
     },
     {
       "index": 70,
-      "id": "wang_grass_redearth_m14",
+      "id": "wang_grass_limestone_m12",
       "x": 96,
       "y": 64,
       "w": 16,
       "h": 16,
-      "material": "grass_redearth",
-      "variant": 14,
+      "material": "grass_limestone",
+      "variant": 12,
       "kind": "transition",
-      "transitionPair": "grass_redearth",
-      "maskBits": 14,
+      "transitionPair": "grass_limestone",
+      "maskBits": 12,
       "corners": {
         "NW": "lower",
-        "NE": "upper",
+        "NE": "lower",
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_15.png"
+      "rawSource": "q6_ts_grass_limestone/tile_09.png"
     },
     {
       "index": 71,
-      "id": "wang_grass_redearth_m15",
+      "id": "wang_grass_limestone_m13",
       "x": 112,
       "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_limestone",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "grass_limestone",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_limestone/tile_08.png"
+    },
+    {
+      "index": 72,
+      "id": "wang_grass_limestone_m14",
+      "x": 128,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_limestone",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "grass_limestone",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_limestone/tile_15.png"
+    },
+    {
+      "index": 73,
+      "id": "wang_grass_limestone_m15",
+      "x": 144,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_limestone",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "grass_limestone",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_limestone/tile_12.png"
+    },
+    {
+      "index": 74,
+      "id": "wang_grass_redearth_m00",
+      "x": 160,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_06.png"
+    },
+    {
+      "index": 75,
+      "id": "wang_grass_redearth_m01",
+      "x": 176,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_05.png"
+    },
+    {
+      "index": 76,
+      "id": "wang_grass_redearth_m02",
+      "x": 192,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_02.png"
+    },
+    {
+      "index": 77,
+      "id": "wang_grass_redearth_m03",
+      "x": 208,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_03.png"
+    },
+    {
+      "index": 78,
+      "id": "wang_grass_redearth_m04",
+      "x": 224,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_10.png"
+    },
+    {
+      "index": 79,
+      "id": "wang_grass_redearth_m05",
+      "x": 240,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_01.png"
+    },
+    {
+      "index": 80,
+      "id": "wang_grass_redearth_m06",
+      "x": 0,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_04.png"
+    },
+    {
+      "index": 81,
+      "id": "wang_grass_redearth_m07",
+      "x": 16,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_13.png"
+    },
+    {
+      "index": 82,
+      "id": "wang_grass_redearth_m08",
+      "x": 32,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_07.png"
+    },
+    {
+      "index": 83,
+      "id": "wang_grass_redearth_m09",
+      "x": 48,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_14.png"
+    },
+    {
+      "index": 84,
+      "id": "wang_grass_redearth_m10",
+      "x": 64,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_11.png"
+    },
+    {
+      "index": 85,
+      "id": "wang_grass_redearth_m11",
+      "x": 80,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_00.png"
+    },
+    {
+      "index": 86,
+      "id": "wang_grass_redearth_m12",
+      "x": 96,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_09.png"
+    },
+    {
+      "index": 87,
+      "id": "wang_grass_redearth_m13",
+      "x": 112,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_08.png"
+    },
+    {
+      "index": 88,
+      "id": "wang_grass_redearth_m14",
+      "x": 128,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_redearth",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "grass_redearth",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_redearth/tile_15.png"
+    },
+    {
+      "index": 89,
+      "id": "wang_grass_redearth_m15",
+      "x": 144,
+      "y": 80,
       "w": 16,
       "h": 16,
       "material": "grass_redearth",
@@ -1379,373 +1757,373 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_grass_redearth/tile_12.png"
-    },
-    {
-      "index": 72,
-      "id": "wang_grass_scrub_m00",
-      "x": 128,
-      "y": 64,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 0,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 0,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_06.png"
-    },
-    {
-      "index": 73,
-      "id": "wang_grass_scrub_m01",
-      "x": 144,
-      "y": 64,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 1,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 1,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_05.png"
-    },
-    {
-      "index": 74,
-      "id": "wang_grass_scrub_m02",
-      "x": 160,
-      "y": 64,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 2,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 2,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_02.png"
-    },
-    {
-      "index": 75,
-      "id": "wang_grass_scrub_m03",
-      "x": 176,
-      "y": 64,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 3,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 3,
-      "corners": {
-        "NW": "upper",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_03.png"
-    },
-    {
-      "index": 76,
-      "id": "wang_grass_scrub_m04",
-      "x": 192,
-      "y": 64,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 4,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 4,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_10.png"
-    },
-    {
-      "index": 77,
-      "id": "wang_grass_scrub_m05",
-      "x": 208,
-      "y": 64,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 5,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 5,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_01.png"
-    },
-    {
-      "index": 78,
-      "id": "wang_grass_scrub_m06",
-      "x": 224,
-      "y": 64,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 6,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 6,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_04.png"
-    },
-    {
-      "index": 79,
-      "id": "wang_grass_scrub_m07",
-      "x": 240,
-      "y": 64,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 7,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 7,
-      "corners": {
-        "NW": "upper",
-        "NE": "upper",
-        "SW": "upper",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_13.png"
-    },
-    {
-      "index": 80,
-      "id": "wang_grass_scrub_m08",
-      "x": 0,
-      "y": 80,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 8,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 8,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_07.png"
-    },
-    {
-      "index": 81,
-      "id": "wang_grass_scrub_m09",
-      "x": 16,
-      "y": 80,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 9,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 9,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_14.png"
-    },
-    {
-      "index": 82,
-      "id": "wang_grass_scrub_m10",
-      "x": 32,
-      "y": 80,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 10,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 10,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_11.png"
-    },
-    {
-      "index": 83,
-      "id": "wang_grass_scrub_m11",
-      "x": 48,
-      "y": 80,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 11,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 11,
-      "corners": {
-        "NW": "upper",
-        "NE": "upper",
-        "SW": "lower",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_00.png"
-    },
-    {
-      "index": 84,
-      "id": "wang_grass_scrub_m12",
-      "x": 64,
-      "y": 80,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 12,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 12,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_09.png"
-    },
-    {
-      "index": 85,
-      "id": "wang_grass_scrub_m13",
-      "x": 80,
-      "y": 80,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 13,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 13,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "upper",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_08.png"
-    },
-    {
-      "index": 86,
-      "id": "wang_grass_scrub_m14",
-      "x": 96,
-      "y": 80,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 14,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 14,
-      "corners": {
-        "NW": "lower",
-        "NE": "upper",
-        "SW": "upper",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_15.png"
-    },
-    {
-      "index": 87,
-      "id": "wang_grass_scrub_m15",
-      "x": 112,
-      "y": 80,
-      "w": 16,
-      "h": 16,
-      "material": "grass_scrub",
-      "variant": 15,
-      "kind": "transition",
-      "transitionPair": "grass_scrub",
-      "maskBits": 15,
-      "corners": {
-        "NW": "upper",
-        "NE": "upper",
-        "SW": "upper",
-        "SE": "upper"
-      },
-      "rawSource": "g5_ts_grass_scrub/tile_12.png"
-    },
-    {
-      "index": 88,
-      "id": "wang_sea_limestone_m00",
-      "x": 128,
-      "y": 80,
-      "w": 16,
-      "h": 16,
-      "material": "sea_limestone",
-      "variant": 0,
-      "kind": "transition",
-      "transitionPair": "sea_limestone",
-      "maskBits": 0,
-      "corners": {
-        "NW": "lower",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_sea_limestone/tile_06.png"
-    },
-    {
-      "index": 89,
-      "id": "wang_sea_limestone_m01",
-      "x": 144,
-      "y": 80,
-      "w": 16,
-      "h": 16,
-      "material": "sea_limestone",
-      "variant": 1,
-      "kind": "transition",
-      "transitionPair": "sea_limestone",
-      "maskBits": 1,
-      "corners": {
-        "NW": "upper",
-        "NE": "lower",
-        "SW": "lower",
-        "SE": "lower"
-      },
-      "rawSource": "g5_ts_sea_limestone/tile_05.png"
+      "rawSource": "q6_ts_grass_redearth/tile_12.png"
     },
     {
       "index": 90,
-      "id": "wang_sea_limestone_m02",
+      "id": "wang_grass_scrub_m00",
       "x": 160,
       "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_06.png"
+    },
+    {
+      "index": 91,
+      "id": "wang_grass_scrub_m01",
+      "x": 176,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_05.png"
+    },
+    {
+      "index": 92,
+      "id": "wang_grass_scrub_m02",
+      "x": 192,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_02.png"
+    },
+    {
+      "index": 93,
+      "id": "wang_grass_scrub_m03",
+      "x": 208,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_03.png"
+    },
+    {
+      "index": 94,
+      "id": "wang_grass_scrub_m04",
+      "x": 224,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_10.png"
+    },
+    {
+      "index": 95,
+      "id": "wang_grass_scrub_m05",
+      "x": 240,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_01.png"
+    },
+    {
+      "index": 96,
+      "id": "wang_grass_scrub_m06",
+      "x": 0,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_04.png"
+    },
+    {
+      "index": 97,
+      "id": "wang_grass_scrub_m07",
+      "x": 16,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_13.png"
+    },
+    {
+      "index": 98,
+      "id": "wang_grass_scrub_m08",
+      "x": 32,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_07.png"
+    },
+    {
+      "index": 99,
+      "id": "wang_grass_scrub_m09",
+      "x": 48,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_14.png"
+    },
+    {
+      "index": 100,
+      "id": "wang_grass_scrub_m10",
+      "x": 64,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_11.png"
+    },
+    {
+      "index": 101,
+      "id": "wang_grass_scrub_m11",
+      "x": 80,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_00.png"
+    },
+    {
+      "index": 102,
+      "id": "wang_grass_scrub_m12",
+      "x": 96,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_09.png"
+    },
+    {
+      "index": 103,
+      "id": "wang_grass_scrub_m13",
+      "x": 112,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_08.png"
+    },
+    {
+      "index": 104,
+      "id": "wang_grass_scrub_m14",
+      "x": 128,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_15.png"
+    },
+    {
+      "index": 105,
+      "id": "wang_grass_scrub_m15",
+      "x": 144,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "grass_scrub",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "grass_scrub",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "q6_ts_grass_scrub/tile_12.png"
+    },
+    {
+      "index": 106,
+      "id": "wang_sea_limestone_m00",
+      "x": 160,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "sea_limestone",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "sea_limestone",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "committed:wang_sea_limestone_m00"
+    },
+    {
+      "index": 107,
+      "id": "wang_sea_limestone_m01",
+      "x": 176,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "sea_limestone",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "sea_limestone",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "committed:wang_sea_limestone_m01"
+    },
+    {
+      "index": 108,
+      "id": "wang_sea_limestone_m02",
+      "x": 192,
+      "y": 96,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1759,13 +2137,13 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_02.png"
+      "rawSource": "committed:wang_sea_limestone_m02"
     },
     {
-      "index": 91,
+      "index": 109,
       "id": "wang_sea_limestone_m03",
-      "x": 176,
-      "y": 80,
+      "x": 208,
+      "y": 96,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1779,13 +2157,13 @@
         "SW": "lower",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_03.png"
+      "rawSource": "committed:wang_sea_limestone_m03"
     },
     {
-      "index": 92,
+      "index": 110,
       "id": "wang_sea_limestone_m04",
-      "x": 192,
-      "y": 80,
+      "x": 224,
+      "y": 96,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1799,13 +2177,13 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_10.png"
+      "rawSource": "committed:wang_sea_limestone_m04"
     },
     {
-      "index": 93,
+      "index": 111,
       "id": "wang_sea_limestone_m05",
-      "x": 208,
-      "y": 80,
+      "x": 240,
+      "y": 96,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1819,13 +2197,13 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_01.png"
+      "rawSource": "committed:wang_sea_limestone_m05"
     },
     {
-      "index": 94,
+      "index": 112,
       "id": "wang_sea_limestone_m06",
-      "x": 224,
-      "y": 80,
+      "x": 0,
+      "y": 112,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1839,13 +2217,13 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_04.png"
+      "rawSource": "committed:wang_sea_limestone_m06"
     },
     {
-      "index": 95,
+      "index": 113,
       "id": "wang_sea_limestone_m07",
-      "x": 240,
-      "y": 80,
+      "x": 16,
+      "y": 112,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1859,13 +2237,13 @@
         "SW": "upper",
         "SE": "lower"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_13.png"
+      "rawSource": "committed:wang_sea_limestone_m07"
     },
     {
-      "index": 96,
+      "index": 114,
       "id": "wang_sea_limestone_m08",
-      "x": 0,
-      "y": 96,
+      "x": 32,
+      "y": 112,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1879,13 +2257,13 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_07.png"
+      "rawSource": "committed:wang_sea_limestone_m08"
     },
     {
-      "index": 97,
+      "index": 115,
       "id": "wang_sea_limestone_m09",
-      "x": 16,
-      "y": 96,
+      "x": 48,
+      "y": 112,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1899,13 +2277,13 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_14.png"
+      "rawSource": "committed:wang_sea_limestone_m09"
     },
     {
-      "index": 98,
+      "index": 116,
       "id": "wang_sea_limestone_m10",
-      "x": 32,
-      "y": 96,
+      "x": 64,
+      "y": 112,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1919,13 +2297,13 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_11.png"
+      "rawSource": "committed:wang_sea_limestone_m10"
     },
     {
-      "index": 99,
+      "index": 117,
       "id": "wang_sea_limestone_m11",
-      "x": 48,
-      "y": 96,
+      "x": 80,
+      "y": 112,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1939,13 +2317,13 @@
         "SW": "lower",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_00.png"
+      "rawSource": "committed:wang_sea_limestone_m11"
     },
     {
-      "index": 100,
+      "index": 118,
       "id": "wang_sea_limestone_m12",
-      "x": 64,
-      "y": 96,
+      "x": 96,
+      "y": 112,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1959,13 +2337,13 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_09.png"
+      "rawSource": "committed:wang_sea_limestone_m12"
     },
     {
-      "index": 101,
+      "index": 119,
       "id": "wang_sea_limestone_m13",
-      "x": 80,
-      "y": 96,
+      "x": 112,
+      "y": 112,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1979,13 +2357,13 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_08.png"
+      "rawSource": "committed:wang_sea_limestone_m13"
     },
     {
-      "index": 102,
+      "index": 120,
       "id": "wang_sea_limestone_m14",
-      "x": 96,
-      "y": 96,
+      "x": 128,
+      "y": 112,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -1999,13 +2377,13 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_15.png"
+      "rawSource": "committed:wang_sea_limestone_m14"
     },
     {
-      "index": 103,
+      "index": 121,
       "id": "wang_sea_limestone_m15",
-      "x": 112,
-      "y": 96,
+      "x": 144,
+      "y": 112,
       "w": 16,
       "h": 16,
       "material": "sea_limestone",
@@ -2019,7 +2397,7 @@
         "SW": "upper",
         "SE": "upper"
       },
-      "rawSource": "g5_ts_sea_limestone/tile_12.png"
+      "rawSource": "committed:wang_sea_limestone_m15"
     }
   ]
 }

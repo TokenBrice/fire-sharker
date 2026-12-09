@@ -50,8 +50,10 @@ const STAGES: readonly StageExpect[] = [
       'cc798ff6aae932e5c376a48894467aeea1d61ea23dcd65771149dd53ddddb8d1',
       'f4e0f866a2d079651ed5ff5b77c79d465fc02fc33dff2aaa9639b5a75d7fcf34',
       '8c6a791afa57120e419a9ee2a353f9bdb39b416f2c9d5a92d5c721f2fd73edf8',
-      '1962518029760148faea9f75db9547829942f5871715d2fbdb7fe4ae3c10e2f2',
-      'b960fe7d88bd8f4715dd03a84dc7109aabfabde32bea3d1517089cc509defd1f',
+      // q6: re-pinned pilot-landmarks (non-lookalike harbour gantry crane + selective outlines)
+      '9a8d85bbf969f5b50b6cb92a094ee0b56fa9532bf9486152a3cf83a8b9385f45',
+      '670013eaf8978526a10ca614eacee4fc095881e42802052d5aac58c0b6ef21dd',
+      // end q6
     ],
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 3200, // crosses the coast north of the forest
@@ -100,8 +102,10 @@ const STAGES: readonly StageExpect[] = [
       'eb556cb5202bdd86acc0ec8adb784a17d0d473721d726548eeb174f67221502e',
       'b316f1f23cac42684a5de328f6bc0947de238ad3628143ed7a8a553536b5f073',
       '723559a3c7932b66591f1de016511b1dced8dcb5d65069e0c1ac466239bfb5e6',
-      'e84fadbef325572e02d9dc5aea2adbced37ff79374849d08506e5073b815f435',
+      // q6: re-pinned classic_s6-landmarks (desert wind-catcher replaces turret-ring radar_bastion)
+      'a82b4586f42c8b4bd0afcc57ace1a00c39f4bab19f8affd1ebd61119725025f2',
       '8679079fe8f7f55a466a5f2dc1e9bb551b9ef688eb31513a9a98c0886935607a',
+      // end q6
     ], // end p2
     landmarks: { min: 11, max: 15, types: 6 },
     blitRow2x: 4300, // crosses the rampart maze (walls, court floor, cast shadows, sand)
@@ -116,8 +120,10 @@ const STAGES: readonly StageExpect[] = [
       'c7b059377c1493713cbeb72bfa5a2f75af375c610727970593b4d033af7d5a44',
       'e2e998d20b3f2f5296608a7b8c6c534a83a6ef9a7934d2b7b3639384a309bf82',
       'bcf325d632abefd9fa7def7dd6360cac2ece3f6f70704b440e3abd4cf30499ff',
-      '843f857f92aad7593bc5c1bf4f74a2dd9a4228edf46d410eb3d94c244afe1b74',
-      'c51b47ff90792b9f00b4eab179129e7440600b58ea28e4c19eb1665504d4a870',
+      // q6: re-pinned classic_s9-landmarks (broken snow-buried slate snowcat_wreck)
+      'a505dc08c84c093bfa808bd03b5d9241f0271c798994ef9f96abb53390931fdc',
+      '408346e6419c97fee8a9d2fb2c4861a4cbf1ef7e18b079e089d2ffd4c16754af',
+      // end q6
     ], // end p3
     landmarks: { min: 10, max: 16, types: 6 },
     blitRow2x: 2400, // a gorge, rock outcrops and a bunker pad on snow
@@ -133,8 +139,10 @@ const STAGES: readonly StageExpect[] = [
       'ac4074f4b8845f3f58f2493bd44f445930bc5ea6d9513c972456d729d089e713',
       '2455230b91a41852830096c0685e06bca0456caf3774bc2bfb8b4953cd269baa',
       'f97db3f7e3462cc50734a07f284a146d6cb15dbe6ab94488a85f5140841e06ec',
-      '05b9c03bec00688bd8db9406af42364706e3dc1c02cf959dccbfc60e47283b09',
-      '780af80ea1d1cce539f902516147f6770fcbf8b5919e21cb063faf1896e232a3',
+      // q6: re-pinned classic_s8-landmarks (wooden channel marker raft replaces red-ring buoy_beacon)
+      '70c410d79a5f1aa7ef1dc301ea25003ba1c25b6fa3f7388dfbe1de99df9367c6',
+      '8a273509aa3b4967376dbdaa28849ce94ad92feb7bc871e6d2f4f9c31aa19257',
+      // end q6
     ],
     landmarks: { min: 10, max: 14, types: 8 },
     blitRow2x: 4920, // crosses the mid-sea gun platforms, coral barrier reef, kelp beds and basalt sea-rocks
@@ -199,13 +207,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s5.json',
     subPalettes: ['sea', 'olive', 'earth', 'base'],
     landmarkPack: 'assets/sprites/classic_s5-landmarks',
-    hashes: [
-      '89bc9ac9a0a28726c1384952e6bd9d3cabc7be3f4dedb48ffe970d327f77f708',
-      '38be9435e97e9c63278f4bbbaf6a2517fc09a320ebcd60f365873ad0f5e04d89',
-      'fdef03545c801ec1a8782f5924c5ebbf959b3a395972bf1b20bffc73493eedff',
-      '3feb43afe69a8bbbeb4aee21460c61295f2f13d8f45ae38403df19595191f7d0',
-      '110e23165942e96fc4c5aeef0c711b2204d8e16a5bc3ea408c3a66612d6be1fe',
-    ],
+    hashes: [ // q6: re-pinned classic_s5 tileset, map & landmarks
+      '25a3bce51d9a59b32d4b6885c2e952e1dfdf464bb811f5c723394d24a47240dd',
+      '1acb43a772bbe26e13cff0dd0036614910b949362c986a002675ef3e42c3b845',
+      'a81890a70492dc950902f0b8b4c7fdb420bc7447fe0915f3685e76974d731ff7',
+      'c9ff9d876f65f741bde76a66297d4bd6f29565e09a570216b8c240cf42aefc38',
+      '6c3318cc0592290654d63dd3e671d5075d82a33dd8860bf25cf8558d68ddaab0',
+    ], // end q6
     landmarks: { min: 10, max: 14, types: 6 },
     blitRow2x: 2400, // crosses Moat Crossing #1, bridge, concrete quays, olive groves and dry grass
   },

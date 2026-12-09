@@ -6,11 +6,11 @@
 // applies unified 45-deg lower-right hard cast shadows (#0b0d1a @ alpha 150 via landmarkShadow.mjs),
 // and writes committed assets/sprites/classic_s8-landmarks/{landmarks.png,manifest.json}.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng, readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
-import { buildPaletteEntries, cleanImage, isForbiddenMagenta } from '../clean.mjs';
+import { buildPaletteEntries, cleanImage, hexToRgb, isForbiddenMagenta } from '../clean.mjs';
 import { LANDMARK_SHADOW_ALPHA, LANDMARK_SHADOW_HEX, LANDMARK_SHADOW_TIERS, recastSilhouetteShadow, trimAlpha } from '../landmarkShadow.mjs';
 import { P4_RAW } from './classic_s8_pixellab.mjs';
 
@@ -107,20 +107,104 @@ const SPECS = [
   },
 ];
 
+// q6: coded non-lookalike timber & painted-white reef channel marker raft (exact 51x53 with 4 px shadow; no red target ring/mine!)
+function codedChannelMarker() {
+  const BW = 47, BH = 49;
+  const img = { width: BW, height: BH, data: new Uint8Array(BW * BH * 4) };
+  const put = (x, y, hex) => {
+    if (x < 0 || y < 0 || x >= BW || y >= BH) return;
+    const [r, g, b] = hexToRgb(hex);
+    img.data.set([r, g, b, 255], (y * BW + x) * 4);
+  };
+  const rect = (x0, y0, w, h, hex) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) put(x, y, hex); };
+  const [W0, W1, W2] = WOOD;
+  const [S0, S1, S2, S3, S4, S5] = STEEL;
+  const [F0, F1] = FOAM;
+  const SAND = ATOLL[2], SAND_HI = ATOLL[3];
+
+  // 1. Subtle crescent foam wake on the NW wave-facing side of the timber float (natural maritime read)
+  for (let y = 16; y <= 38; y++) for (let x = 10; x <= 38; x++) {
+    const dx = (x - 24) / 14, dy = (y - 27) / 12;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= 0.72 && d2 <= 1.0 && (x < 28 || y < 28) && !(x <= 16 && y <= 16)) {
+      if ((x + y * 2) % 3 !== 0) put(x, y, d2 > 0.88 ? F0 : F1);
+    }
+  }
+  // 2. Asymmetric weathered timber floating pontoon raft (no radial mine arms, no bright red target ring!)
+  rect(13, 16, 22, 21, W1);
+  rect(13, 16, 22, 2, W2);
+  rect(13, 16, 2, 21, W2);
+  rect(13, 36, 22, 1, K);
+  rect(34, 16, 1, 21, K);
+  // Horizontal timber planks + weathered iron corner cleats
+  for (let y = 19; y < 36; y += 3) rect(14, y, 20, 1, W0);
+  rect(14, 17, 3, 3, S3); rect(31, 17, 3, 3, S1);
+  rect(14, 33, 3, 3, S1); rect(31, 33, 3, 3, S0);
+  // 3. White-and-slate slatted navigation daymark tower offset on the deck (square wooden pylon, pale cream lantern)
+  rect(18, 19, 12, 12, S4);
+  rect(18, 19, 12, 2, S5);
+  rect(18, 19, 2, 12, S5);
+  rect(18, 30, 12, 1, K);
+  rect(29, 19, 1, 12, K);
+  // Calm maritime slate-teal band (no enemy red!) + white lantern top
+  rect(20, 22, 8, 6, TEAL[2]);
+  rect(21, 23, 6, 4, SAND_HI);
+  rect(22, 24, 3, 2, F1);
+  // Wooden mooring lines & corner timber floats matching original 47x49 footprint (top y=0, right x=46 y=3..7, left x=0 y=34..38, bottom y=48 x=31..37)
+  for (let t = 0; t <= 16; t++) { put(22, 16 - t, W2); put(23, 16 - t, W0); }
+  rect(19, 0, 8, 5, W1); rect(19, 0, 8, 1, W2); rect(19, 4, 8, 1, K); rect(26, 0, 1, 5, K);
+  // NE white/timber channel marker float (anchors x=46, y=3..7)
+  for (let t = 0; t <= 14; t++) { put(34 + Math.round(t * 0.8), 18 - Math.round(t * 0.9), W2); put(34 + Math.round(t * 0.8), 19 - Math.round(t * 0.9), W0); }
+  rect(40, 2, 7, 6, S4); rect(40, 2, 7, 1, F1); rect(40, 7, 7, 1, K); rect(46, 2, 1, 6, K);
+  rect(42, 4, 3, 2, TEAL[2]);
+  // SW timber fender float (anchors x=0, y=34..39)
+  for (let t = 0; t <= 12; t++) { put(13 - t, 31 + Math.round(t * 0.5), W2); put(13 - t, 32 + Math.round(t * 0.5), W0); }
+  rect(0, 34, 8, 5, W1); rect(0, 34, 8, 1, SAND); rect(0, 38, 8, 1, K); rect(7, 34, 1, 5, K);
+  // SE small mooring float (anchors y=48, x=31..37) + east timber log float (anchors x=40..46, y=34..39)
+  for (let t = 0; t <= 10; t++) { put(29 + Math.round(t * 0.5), 35 + t, W2); put(30 + Math.round(t * 0.5), 35 + t, W0); }
+  rect(31, 44, 7, 5, S4); rect(31, 44, 7, 1, F1); rect(31, 48, 7, 1, K); rect(37, 44, 1, 5, K);
+  for (let t = 0; t <= 9; t++) put(35 + t, 31 + Math.round(t * 0.5), W0);
+  rect(40, 34, 7, 5, W1); rect(40, 34, 7, 1, W2); rect(40, 38, 7, 1, K); rect(46, 34, 1, 5, K);
+
+  return recastSilhouetteShadow(img, LANDMARK_SHADOW_TIERS.low);
+}
+
+const hasRaw = SPECS.every((s) => existsSync(join(P4_RAW, s.src)));
+const committedMan = !hasRaw && existsSync(join(OUT, 'manifest.json'))
+  ? JSON.parse(readFileSync(join(OUT, 'manifest.json'), 'utf8'))
+  : null;
+const committedSheet = committedMan ? readPng(join(OUT, committedMan.image)) : null;
+
+function cropSub(img, x0, y0, w, h) {
+  const data = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) data.set(img.data.subarray(((y0 + y) * img.width + x0) * 4, ((y0 + y) * img.width + x0 + w) * 4), y * w * 4);
+  return { width: w, height: h, data };
+}
+
 function cleanLandmark(spec) {
-  const rawImg = readPng(join(P4_RAW, spec.src));
-  const trimmed = trimAlpha(rawImg);
-  const palEntries = buildPaletteEntries(spec.palette);
-  const res = cleanImage(trimmed, {
-    targetW: trimmed.width,
-    targetH: trimmed.height,
-    paletteEntries: palEntries,
-    seamless: false,
-    seamBlendPx: 0,
-    orphanPasses: spec.orphans,
-    selectiveOutline: false,
-  });
-  const shadowed = recastSilhouetteShadow(res.image, spec.shadow);
+  let shadowed;
+  if (spec.type === 'buoy_beacon') {
+    shadowed = codedChannelMarker();
+  } else if (hasRaw) {
+    const rawImg = readPng(join(P4_RAW, spec.src));
+    const trimmed = trimAlpha(rawImg);
+    const palEntries = buildPaletteEntries(spec.palette);
+    const res = cleanImage(trimmed, {
+      targetW: trimmed.width,
+      targetH: trimmed.height,
+      paletteEntries: palEntries,
+      seamless: false,
+      seamBlendPx: 0,
+      orphanPasses: spec.orphans,
+      selectiveOutline: false,
+    });
+    shadowed = recastSilhouetteShadow(res.image, spec.shadow);
+  } else {
+    const old = committedMan.sprites.find((s) => s.id === `v8p_lm_s8_${spec.type}`);
+    if (!old) throw new Error(`Missing committed sprite v8p_lm_s8_${spec.type}`);
+    shadowed = cropSub(committedSheet, old.x, old.y, old.w, old.h);
+  }
+// end q6
 
   // Strict art-bible validation: <= 16 opaque colours, all on LANDMARK_OK, zero forbidden magenta,
   // shadow pixels strictly #0b0d1a @ alpha 150.

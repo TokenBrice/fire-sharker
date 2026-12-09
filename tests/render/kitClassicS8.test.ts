@@ -26,8 +26,10 @@ const PINNED: Record<string, string> = {
   'assets/tiles/classic_s8/tileset.png': 'ac4074f4b8845f3f58f2493bd44f445930bc5ea6d9513c972456d729d089e713',
   'assets/tiles/classic_s8/tileset.json': '2455230b91a41852830096c0685e06bca0456caf3774bc2bfb8b4953cd269baa',
   'assets/maps/classic_s8.json': 'f97db3f7e3462cc50734a07f284a146d6cb15dbe6ab94488a85f5140841e06ec',
-  'assets/sprites/classic_s8-landmarks/landmarks.png': '05b9c03bec00688bd8db9406af42364706e3dc1c02cf959dccbfc60e47283b09',
-  'assets/sprites/classic_s8-landmarks/manifest.json': '780af80ea1d1cce539f902516147f6770fcbf8b5919e21cb063faf1896e232a3',
+  // q6: re-pinned classic_s8-landmarks
+  'assets/sprites/classic_s8-landmarks/landmarks.png': '70c410d79a5f1aa7ef1dc301ea25003ba1c25b6fa3f7388dfbe1de99df9367c6',
+  'assets/sprites/classic_s8-landmarks/manifest.json': '8a273509aa3b4967376dbdaa28849ce94ad92feb7bc871e6d2f4f9c31aa19257',
+  // end q6
 };
 
 interface Pal { shared: { black: string }; sea: string[]; ground: string[]; structures: Record<string, string[]> }
