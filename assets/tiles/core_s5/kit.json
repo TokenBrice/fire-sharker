@@ -1,0 +1,1978 @@
+{
+  "version": 1,
+  "generator": "tools/artgen/stages/core_s5.mjs (PixelLab pro + clean.mjs)",
+  "stage": "core_s5",
+  "image": "kit.png",
+  "palette": "assets/palettes/core_s5.json",
+  "tileSize": 16,
+  "sheetCols": 16,
+  "tileCount": 147,
+  "tiles": [
+    {
+      "id": "snow_v0",
+      "material": "snow",
+      "kind": "base",
+      "variant": 0,
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "snow_v1",
+      "material": "snow",
+      "kind": "base",
+      "variant": 1,
+      "x": 16,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "snow_v2",
+      "material": "snow",
+      "kind": "base",
+      "variant": 2,
+      "x": 32,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "snow_v3",
+      "material": "snow",
+      "kind": "base",
+      "variant": 3,
+      "x": 48,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "snow_v4",
+      "material": "snow",
+      "kind": "base",
+      "variant": 4,
+      "x": 64,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "snow_v5",
+      "material": "snow",
+      "kind": "base",
+      "variant": 5,
+      "x": 80,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "bare_ice_v0",
+      "material": "bare_ice",
+      "kind": "base",
+      "variant": 0,
+      "x": 96,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "bare_ice_v1",
+      "material": "bare_ice",
+      "kind": "base",
+      "variant": 1,
+      "x": 112,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "bare_ice_v2",
+      "material": "bare_ice",
+      "kind": "base",
+      "variant": 2,
+      "x": 128,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "rock_v0",
+      "material": "rock",
+      "kind": "base",
+      "variant": 0,
+      "x": 144,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "bunker_v0",
+      "material": "bunker",
+      "kind": "base",
+      "variant": 0,
+      "x": 160,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m00",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 0,
+      "x": 176,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m01",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 1,
+      "x": 192,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m02",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 2,
+      "x": 208,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m03",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 3,
+      "x": 224,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m04",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 4,
+      "x": 240,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m05",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 5,
+      "x": 0,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m06",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 6,
+      "x": 16,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m07",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 7,
+      "x": 32,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m08",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 8,
+      "x": 48,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m09",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 9,
+      "x": 64,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m10",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 10,
+      "x": 80,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m11",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 11,
+      "x": 96,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m12",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 12,
+      "x": 112,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m13",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 13,
+      "x": 128,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m14",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 14,
+      "x": 144,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_ice_snow_m15",
+      "material": "bare_ice_snow",
+      "kind": "transition",
+      "transitionPair": "ice_snow",
+      "maskBits": 15,
+      "x": 160,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m00",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 0,
+      "x": 176,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m01",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 1,
+      "x": 192,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m02",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 2,
+      "x": 208,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m03",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 3,
+      "x": 224,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m04",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 4,
+      "x": 240,
+      "y": 16,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m05",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 5,
+      "x": 0,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m06",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 6,
+      "x": 16,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m07",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 7,
+      "x": 32,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m08",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 8,
+      "x": 48,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m09",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 9,
+      "x": 64,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m10",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 10,
+      "x": 80,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m11",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 11,
+      "x": 96,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m12",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 12,
+      "x": 112,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m13",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 13,
+      "x": 128,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m14",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 14,
+      "x": 144,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_snow_rock_m15",
+      "material": "snow_rock",
+      "kind": "transition",
+      "transitionPair": "snow_rock",
+      "maskBits": 15,
+      "x": 160,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m00",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 0,
+      "x": 176,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m01",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 1,
+      "x": 192,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m02",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 2,
+      "x": 208,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m03",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 3,
+      "x": 224,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m04",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 4,
+      "x": 240,
+      "y": 32,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m05",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 5,
+      "x": 0,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m06",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 6,
+      "x": 16,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m07",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 7,
+      "x": 32,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m08",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 8,
+      "x": 48,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m09",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 9,
+      "x": 64,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m10",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 10,
+      "x": 80,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m11",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 11,
+      "x": 96,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m12",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 12,
+      "x": 112,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m13",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 13,
+      "x": 128,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m14",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 14,
+      "x": 144,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_sea_snow_m15",
+      "material": "arctic_sea_snow",
+      "kind": "transition",
+      "transitionPair": "sea_snow",
+      "maskBits": 15,
+      "x": 160,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m00",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 0,
+      "x": 176,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m01",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 1,
+      "x": 192,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m02",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 2,
+      "x": 208,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m03",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 3,
+      "x": 224,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m04",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 4,
+      "x": 240,
+      "y": 48,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m05",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 5,
+      "x": 0,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m06",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 6,
+      "x": 16,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m07",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 7,
+      "x": 32,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m08",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 8,
+      "x": 48,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m09",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 9,
+      "x": 64,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m10",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 10,
+      "x": 80,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m11",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 11,
+      "x": 96,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m12",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 12,
+      "x": 112,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m13",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 13,
+      "x": 128,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m14",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 14,
+      "x": 144,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "wang_bunker_snow_m15",
+      "material": "bunker_snow",
+      "kind": "transition",
+      "transitionPair": "bunker_snow",
+      "maskBits": 15,
+      "x": 160,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_a_0_0",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_a",
+        "bx": 0,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 176,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_a_1_0",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_a",
+        "bx": 1,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 192,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_a_2_0",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_a",
+        "bx": 2,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 208,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_a_0_1",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_a",
+        "bx": 0,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 224,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_a_1_1",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_a",
+        "bx": 1,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 240,
+      "y": 64,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_a_2_1",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_a",
+        "bx": 2,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 0,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_a_0_2",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_a",
+        "bx": 0,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 16,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_a_1_2",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_a",
+        "bx": 1,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 32,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_a_2_2",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_a",
+        "bx": 2,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 48,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_c_0_0",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_c",
+        "bx": 0,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 64,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_c_1_0",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_c",
+        "bx": 1,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 80,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_c_2_0",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_c",
+        "bx": 2,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 96,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_c_0_1",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_c",
+        "bx": 0,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 112,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_c_1_1",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_c",
+        "bx": 1,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 128,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_c_2_1",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_c",
+        "bx": 2,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 144,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_c_0_2",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_c",
+        "bx": 0,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 160,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_c_1_2",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_c",
+        "bx": 1,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 176,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_dune_c_2_2",
+      "material": "snow_dune",
+      "kind": "block",
+      "block": {
+        "id": "dune_c",
+        "bx": 2,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 192,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_diag_0_0",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_diag",
+        "bx": 0,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 208,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_diag_1_0",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_diag",
+        "bx": 1,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 224,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_diag_2_0",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_diag",
+        "bx": 2,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 240,
+      "y": 80,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_diag_0_1",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_diag",
+        "bx": 0,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 0,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_diag_1_1",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_diag",
+        "bx": 1,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 16,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_diag_2_1",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_diag",
+        "bx": 2,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 32,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_diag_0_2",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_diag",
+        "bx": 0,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 48,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_diag_1_2",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_diag",
+        "bx": 1,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 64,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_diag_2_2",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_diag",
+        "bx": 2,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 80,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_crest_0_0",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_crest",
+        "bx": 0,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 96,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_crest_1_0",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_crest",
+        "bx": 1,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 112,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_crest_2_0",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_crest",
+        "bx": 2,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 128,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_crest_0_1",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_crest",
+        "bx": 0,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 144,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_crest_1_1",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_crest",
+        "bx": 1,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 160,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_crest_2_1",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_crest",
+        "bx": 2,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 176,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_crest_0_2",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_crest",
+        "bx": 0,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 192,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_crest_1_2",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_crest",
+        "bx": 1,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 208,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_pressure_crest_2_2",
+      "material": "pressure_ridge",
+      "kind": "block",
+      "block": {
+        "id": "pressure_crest",
+        "bx": 2,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 224,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_slash_a_0_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_slash_a",
+        "bx": 0,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 240,
+      "y": 96,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_slash_a_1_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_slash_a",
+        "bx": 1,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 0,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_slash_a_2_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_slash_a",
+        "bx": 2,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 16,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_slash_a_0_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_slash_a",
+        "bx": 0,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 32,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_slash_a_1_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_slash_a",
+        "bx": 1,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 48,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_slash_a_2_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_slash_a",
+        "bx": 2,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 64,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_slash_a_0_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_slash_a",
+        "bx": 0,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 80,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_slash_a_1_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_slash_a",
+        "bx": 1,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 96,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_slash_a_2_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_slash_a",
+        "bx": 2,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 112,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_icicle_0_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_icicle",
+        "bx": 0,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 128,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_icicle_1_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_icicle",
+        "bx": 1,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 144,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_icicle_2_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_icicle",
+        "bx": 2,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 160,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_icicle_0_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_icicle",
+        "bx": 0,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 176,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_icicle_1_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_icicle",
+        "bx": 1,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 192,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_icicle_2_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_icicle",
+        "bx": 2,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 208,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_icicle_0_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_icicle",
+        "bx": 0,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 224,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_icicle_1_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_icicle",
+        "bx": 1,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 240,
+      "y": 112,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_icicle_2_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_icicle",
+        "bx": 2,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 0,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_twin_0_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_twin",
+        "bx": 0,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 16,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_twin_1_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_twin",
+        "bx": 1,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 32,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_twin_2_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_twin",
+        "bx": 2,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 48,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_twin_0_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_twin",
+        "bx": 0,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 64,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_twin_1_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_twin",
+        "bx": 1,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 80,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_twin_2_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_twin",
+        "bx": 2,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 96,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_twin_0_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_twin",
+        "bx": 0,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 112,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_twin_1_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_twin",
+        "bx": 1,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 128,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_twin_2_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_twin",
+        "bx": 2,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 144,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_fork_0_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_fork",
+        "bx": 0,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 160,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_fork_1_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_fork",
+        "bx": 1,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 176,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_fork_2_0",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_fork",
+        "bx": 2,
+        "by": 0,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 192,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_fork_0_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_fork",
+        "bx": 0,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 208,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_fork_1_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_fork",
+        "bx": 1,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 224,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_fork_2_1",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_fork",
+        "bx": 2,
+        "by": 1,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 240,
+      "y": 128,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_fork_0_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_fork",
+        "bx": 0,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 0,
+      "y": 144,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_fork_1_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_fork",
+        "bx": 1,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 16,
+      "y": 144,
+      "w": 16,
+      "h": 16
+    },
+    {
+      "id": "blk_crev_fork_2_2",
+      "material": "bare_ice",
+      "kind": "block",
+      "block": {
+        "id": "crev_fork",
+        "bx": 2,
+        "by": 2,
+        "cols": 3,
+        "rows": 3
+      },
+      "x": 32,
+      "y": 144,
+      "w": 16,
+      "h": 16
+    }
+  ]
+}

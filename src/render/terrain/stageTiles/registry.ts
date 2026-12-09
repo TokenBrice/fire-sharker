@@ -267,6 +267,22 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 42, glintChance: 40 },
   },
   // end b1
+  // t5 (append): Core Sector 5 "Frostbound Perimeter" — frozen arctic sea & fortress chunk-map tileset
+  {
+    sectorId: 'sec_5_frostbound_perimeter',
+    core: true,
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/core_s5/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/core_s5.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_cs5_',
+      imageUrl: new URL('../../../../assets/sprites/core_s5-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/core_s5-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 12, glints: true, glintCell: 48, glintChance: 28 },
+  },
+  // end t5
 ];
 
 /** A registered kit with its options resolved. */

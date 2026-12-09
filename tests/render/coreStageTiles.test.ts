@@ -14,6 +14,9 @@ import { biomeForSector } from '@render/biomes';
 import { PLAYFIELD_H, PLAYFIELD_W, isInForbiddenBulletBand } from '@render/palette';
 import { getTerrainFieldForSector } from '@render/terrain/sectorTerrainField';
 import { Sector2OceanField } from '@render/terrain/sector2Ocean';
+// t5 (append)
+import { Sector5ArcticField } from '@render/terrain/sector5Arctic';
+// end t5
 import { isNonSolidSurface, screenYToWorldY, type TerrainBridgeAnchor, type TerrainStamp } from '@render/terrain/types';
 import { SEA_FRAMES, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, resolveSea } from '@render/terrain/stageTiles/geometry';
 import {
@@ -397,3 +400,351 @@ describe('Core Sector 2 ("Azure Armada") stage tile kit (b1)', () => {
     });
   });
 });
+
+// t5 (append): Core Sector 5 ("Frostbound Perimeter") stage tile kit tests
+const S5_SECTOR_ID = 'sec_5_frostbound_perimeter' as const;
+const S5_STAGE = 'core_s5';
+const S5_LM_DIR = 'assets/sprites/core_s5-landmarks';
+const S5_PREFIX = 'v8p_lm_cs5_';
+
+const S5_PINNED_HASHES = {
+  tilesetPng: '5a354550b90fae16096b1caaba4f48eba59a7455a0e1a8e102b60ca3f4b0f289',
+  tilesetJson: '1efa65da34c30e4b893cdb9b7132c95c49588fc4123f7907c70a540a0386f63a',
+  mapJson: '8c69dee6ebe16d3b7ff38f6f3529c3ea17dda9a879b032237c6a6385d61b23b6',
+  lmPng: 'ab4d541a1e2b57ef6edf413536d7b881b761243c8269467b591c44ed3fccef1d',
+  lmManifest: 'a29d25d02efa919cefc6839cf6b1e0902acbfc147e57b253ae5177cf995b689e',
+};
+
+describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
+  const tileset = json<TilesetFile>(`assets/tiles/${S5_STAGE}/tileset.json`);
+  const coreMap = json<CoreStageMapJson>(`assets/maps/${S5_STAGE}.json`);
+  const palette = json<{ shared: { black: string }; sea: string[]; ice: string[]; fort: string[] }>(`assets/palettes/${S5_STAGE}.json`);
+  const pack = json<PackFile>(`${S5_LM_DIR}/manifest.json`);
+  const tiles = b64(tileset.tiles);
+  const [W0, W1] = tileset.waterCodes;
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('registers sec_5_frostbound_perimeter as a Core stage tile kit', () => {
+    expect(registeredCoreStageTileKits()).toContain(S5_SECTOR_ID);
+    const kit = stageTileKit(S5_SECTOR_ID);
+    expect(kit?.def.core).toBe(true);
+    expect(kit?.def.landmarks?.spritePrefix).toBe(S5_PREFIX);
+  });
+
+  describe('committed assets & palette law', () => {
+    it('committed assets match pinned sha256 hashes', () => {
+      expect(sha(`assets/tiles/${S5_STAGE}/tileset.png`)).toBe(S5_PINNED_HASHES.tilesetPng);
+      expect(sha(`assets/tiles/${S5_STAGE}/tileset.json`)).toBe(S5_PINNED_HASHES.tilesetJson);
+      expect(sha(`assets/maps/${S5_STAGE}.json`)).toBe(S5_PINNED_HASHES.mapJson);
+      expect(sha(`${S5_LM_DIR}/${pack.image}`)).toBe(S5_PINNED_HASHES.lmPng);
+      expect(sha(`${S5_LM_DIR}/manifest.json`)).toBe(S5_PINNED_HASHES.lmManifest);
+    });
+
+    it('uses <= 48 authored stage colours, stays out of enemy-bullet band, and matches PNG sheet byte-for-byte', () => {
+      const allowed = [palette.shared.black, ...palette.sea, ...palette.ice, ...palette.fort].map((c) => c.toLowerCase());
+      expect(allowed.length).toBeLessThanOrEqual(48);
+      expect(tileset.colors).toEqual(allowed);
+      for (const c of allowed) expect(isInForbiddenBulletBand(...hexRgb(c)), c).toBe(false);
+      for (const c of tiles) expect((c >= 1 && c <= allowed.length) || (c >= SPECIAL_BASE && c < SPECIAL_BASE + SPECIAL_COUNT)).toBe(true);
+      expect(tileset.seaSpecial).toEqual([SPECIAL_BASE, SPECIAL_BASE + SPECIAL_COUNT - 1]);
+
+      const img = decodePng(read(`assets/tiles/${S5_STAGE}/tileset.png`));
+      const kit = stageTileKit(S5_SECTOR_ID)!;
+      const sea = decodeStageTiles(kit, { tileset, map: coreMap }).sea;
+      for (let id = 0; id < tileset.tileCount; id++) {
+        for (let q = 0; q < 256; q++) {
+          const x = (id % tileset.sheetCols) * 16 + (q & 15);
+          const y = Math.floor(id / tileset.sheetCols) * 16 + (q >> 4);
+          const o = (y * img.width + x) * 4;
+          const code = tiles[id * 256 + q]!;
+          const pc = code >= SPECIAL_BASE ? resolveSea(sea, code, x, -y, 0) : code;
+          expect([img.data[o], img.data[o + 1], img.data[o + 2], img.data[o + 3]]).toEqual([...hexRgb(tileset.colors[pc - 1]!), 255]);
+        }
+      }
+    });
+
+    it('no tile exceeds 10% checkerboard dither and decoded stage fits 2 MB RAM cap', async () => {
+      let worst = 0;
+      for (let id = 0; id < tileset.tileCount; id++) {
+        const t = (x: number, y: number): number => tiles[id * 256 + y * 16 + x]!;
+        let dithered = 0;
+        for (let y = 1; y < 15; y++) {
+          for (let x = 1; x < 15; x++) {
+            const p = t(x, y), n = t(x - 1, y);
+            if (n === p || t(x + 1, y) !== n || t(x, y - 1) !== n || t(x, y + 1) !== n) continue;
+            if (t(x - 1, y - 1) === p && t(x + 1, y + 1) === p && t(x - 1, y + 1) === p && t(x + 1, y - 1) === p) dithered++;
+          }
+        }
+        worst = Math.max(worst, dithered / 256);
+      }
+      expect(worst).toBeLessThanOrEqual(0.1);
+
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      const data = await loadStageTiles(S5_SECTOR_ID);
+      expect(data).not.toBeNull();
+      expect(data!.core).toBeDefined();
+      expect(stageTileRamBytes(data!)).toBeLessThanOrEqual(STAGE_TILE_RAM_CAP);
+    });
+
+    it('sea codes resolve to sea palette colours across all 4 frames', () => {
+      const sea = tileset.sea;
+      const pat = b64(sea.patterns);
+      expect(pat.length).toBe(SEA_ZONES * sea.variants * SEA_FRAMES * sea.size * sea.size);
+      for (const c of pat) expect(c >= W0 && c <= W1).toBe(true);
+      expect(sea.lut.length).toBe(SPECIAL_COUNT * 4);
+      for (const v of sea.lut) expect(v > 0 ? v >= W0 && v <= W1 : -v - 1 < SEA_ZONES).toBe(true);
+    });
+
+    it('landmark pack is listed in packs.json, follows schema v1, <= 16 colours, no bullet-band or hazard yellow', () => {
+      const packs = json<{ packs: string[] }>('assets/sprites/packs.json');
+      expect(packs.packs).toContain('core_s5-landmarks');
+      expect(pack.version).toBe(1);
+      expect(pack.sprites.length).toBeGreaterThanOrEqual(6);
+      const img = decodePng(read(`${S5_LM_DIR}/${pack.image}`));
+      for (const s of pack.sprites) {
+        expect(s.id.startsWith(S5_PREFIX)).toBe(true);
+        expect(s.id).not.toMatch(/hangar|bunker|depot|battery/);
+        expect(s.pixelScale).toBe(1);
+        expect(s.silhouette).toBe(false);
+        const colours = new Set<number>();
+        for (let y = 0; y < s.h; y++) {
+          for (let x = 0; x < s.w; x++) {
+            const o = ((s.y + y) * img.width + s.x + x) * 4;
+            if (img.data[o + 3]! < 255) continue;
+            const [r, g, b] = [img.data[o]!, img.data[o + 1]!, img.data[o + 2]!];
+            colours.add((r << 16) | (g << 8) | b);
+            expect(isInForbiddenBulletBand(r, g, b), s.id).toBe(false);
+            const [h, sat, v] = hsv(r, g, b);
+            expect(h >= 40 && h <= 62 && sat > 0.6 && v > 0.7, `${s.id} hazard yellow`).toBe(false);
+          }
+        }
+        expect(colours.size, s.id).toBeLessThanOrEqual(16);
+      }
+      for (const ch of Object.values(coreMap.chunks)) {
+        for (const l of ch.landmarks) {
+          const sp = pack.sprites.find((s) => s.id === landmarkSpriteId(l.id, S5_PREFIX));
+          expect(sp, l.id).toBeDefined();
+          expect([l.w, l.h]).toEqual([sp!.w, sp!.h]);
+          expect(Number.isInteger(l.x) && Number.isInteger(l.y)).toBe(true);
+        }
+      }
+    });
+  });
+
+  describe('runtime CoreStageTileField, query parity & legacy prop suppression', () => {
+    it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      await stageTileKitPending(S5_SECTOR_ID);
+      expect(getTerrainFieldForSector(S5_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
+
+      vi.unstubAllGlobals();
+      expect(stageTileKitPending(S5_SECTOR_ID)).toBeNull();
+      const offField = getTerrainFieldForSector(S5_SECTOR_ID);
+      expect(offField).toBeInstanceOf(Sector5ArcticField);
+      expect(offField).not.toBeInstanceOf(CoreStageTileField);
+    });
+
+    it('keeps BiomeTerrainField query API 100% identical to analytic Sector5ArcticField while suppressing legacy baked props', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      const data = (await loadStageTiles(S5_SECTOR_ID))!;
+      const raw = new Sector5ArcticField(S5_SECTOR_ID);
+      const wrapped = new CoreStageTileField(new Sector5ArcticField(S5_SECTOR_ID), data);
+
+      const timeline: readonly (readonly [number, number])[] = [
+        [0, 0], [1, 610], [2, 1260], [3, 1845.5], [4, 2410], [5, 3120.25], [6, 3790], [7, 4520],
+      ];
+      for (const [seg, scrollPx] of timeline) {
+        raw.observeTimeline(S5_SECTOR_ID, seg, scrollPx);
+        wrapped.observeTimeline(S5_SECTOR_ID, seg, scrollPx);
+        for (let sy = 0; sy <= PLAYFIELD_H; sy += 24) {
+          for (let sx = 10; sx < PLAYFIELD_W; sx += 25) {
+            expect(wrapped.sampleSurface(sx, sy, scrollPx)).toBe(raw.sampleSurface(sx, sy, scrollPx));
+            expect(wrapped.findBridgeNear(sx, sy, scrollPx, 4)).toEqual(raw.findBridgeNear(sx, sy, scrollPx, 4));
+            const a: TerrainStamp[] = [];
+            const b: TerrainStamp[] = [];
+            expect(wrapped.queryCanopiesNear(sx, sy, scrollPx, 24, a)).toBe(raw.queryCanopiesNear(sx, sy, scrollPx, 24, b));
+            expect(a).toEqual(b);
+          }
+        }
+        const ba: TerrainBridgeAnchor[] = [];
+        const bb: TerrainBridgeAnchor[] = [];
+        if (seg < 7) {
+          expect(wrapped.queryBridgesInWorldYRange(scrollPx, scrollPx + PLAYFIELD_H, ba)).toBe(
+            raw.queryBridgesInWorldYRange(scrollPx, scrollPx + PLAYFIELD_H, bb),
+          );
+          expect(ba).toEqual(bb);
+        } else {
+          expect(wrapped.queryBridgesInWorldYRange(scrollPx + PLAYFIELD_H, scrollPx + PLAYFIELD_H * 2, ba)).toBe(0);
+        }
+
+        const legacyDrawProps: TerrainStamp[] = [];
+        expect(wrapped.queryCanopiesInWorldYRange(scrollPx - 36, scrollPx + PLAYFIELD_H + 36, legacyDrawProps)).toBe(0);
+        expect(legacyDrawProps).toEqual([]);
+      }
+    });
+
+    it('blits 2x2 palette blocks on whole logical px and has zero visible popping across segment seams', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      const data = (await loadStageTiles(S5_SECTOR_ID))!;
+      const field = new CoreStageTileField(new Sector5ArcticField(S5_SECTOR_ID), data);
+      const allowed = new Set(Array.from(data.palette32.slice(1)));
+      const theme = biomeForSector(S5_SECTOR_ID);
+
+      const profiles: readonly (readonly number[])[] = [
+        [0, 520, 1_180, 1_790, 2_510, 3_080, 3_760, 4_420],
+        [0, 845.5, 1_912.25, 2_605, 3_880.75, 4_620, 5_490.5, 6_210],
+        [0, 390, 910, 1_440, 2_120, 2_890, 3_600, 4_250],
+      ];
+      for (const scrolls of profiles) {
+        field.reset(S5_SECTOR_ID);
+        field.observeTimeline(S5_SECTOR_ID, 0, scrolls[0]!);
+        for (let seg = 1; seg <= 7; seg++) {
+          const scrollPx = scrolls[seg]!;
+          const minWy = Math.floor(scrollPx);
+          const maxWy = minWy + PLAYFIELD_H - 1;
+          const before: Uint8Array[] = [];
+          for (let wy = minWy; wy <= maxWy; wy++) before.push(field.rowCodesAt(wy).slice());
+
+          field.observeTimeline(S5_SECTOR_ID, seg, scrollPx);
+          for (let wy = minWy; wy <= maxWy; wy++) {
+            expect(field.rowCodesAt(wy), `visible row wy=${wy} popped on seg ${seg} seam`).toEqual(before[wy - minWy]);
+          }
+        }
+      }
+
+      field.reset(S5_SECTOR_ID);
+      field.observeTimeline(S5_SECTOR_ID, 0, 0);
+      const h = 160;
+      const out = new Uint8ClampedArray(RENDER_W * h * 4);
+      field.paintTerraceRows({ out, width: RENDER_W, bufferHeight: h, minWorldRow2x: 80, maxWorldRow2x: 80 + h - 1, theme });
+      const u32 = new Uint32Array(out.buffer);
+      const colours = new Set<number>();
+      for (let y = 0; y < h; y += 2) {
+        for (let x = 0; x < RENDER_W; x += 2) {
+          const c = u32[y * RENDER_W + x]!;
+          expect(allowed.has(c)).toBe(true);
+          expect(u32[y * RENDER_W + x + 1]).toBe(c);
+          expect(u32[(y + 1) * RENDER_W + x]).toBe(c);
+          expect(u32[(y + 1) * RENDER_W + x + 1]).toBe(c);
+          colours.add(c);
+        }
+      }
+      expect(colours.size).toBeGreaterThan(8);
+    });
+  });
+
+  describe('100% drawn water/solid agreement with sampleSurface across seeds, ground spawns & Cryo-Carrier treads', () => {
+    it('agrees 100% at every live ground enemy & Cryo-Carrier tread point across multiple seeds and play styles', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      const data = (await loadStageTiles(S5_SECTOR_ID))!;
+      const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S5_SECTOR_ID);
+
+      const runs: readonly { readonly seed: number; readonly style: 'baseline' | 'mastered' }[] = [
+        { seed: 7, style: 'baseline' },
+        { seed: 20260301, style: 'baseline' },
+        { seed: 9091, style: 'mastered' },
+        { seed: 5050, style: 'mastered' },
+      ];
+
+      let totalChecked = 0;
+      let totalTreads = 0;
+      for (const run of runs) {
+        const world = createCampaignWorld({
+          style: run.style,
+          seed: run.seed,
+          startSectorId: S5_SECTOR_ID,
+          maxSectorIndex: startSectorIndex,
+          p1WeaponId: 'wpn_spread',
+        });
+        const field = new CoreStageTileField(new Sector5ArcticField(S5_SECTOR_ID), data);
+        const mismatches: string[] = [];
+
+        while ((world.phase === 'Playing' || world.phase === 'RefitOffer') && world.tick < 20_000) {
+          if (world.phase === 'RefitOffer') {
+            if (pickRefitOfferForBot(world).length === 0) throw new Error(`Refit Bay stuck at tick ${world.tick}`);
+            continue;
+          }
+          const p1Input = campaignBotInput(run.style, world, 0);
+          stepWorld(world, p1Input, 0, CONTENT_REGISTRY, { maxSectorIndex: startSectorIndex });
+
+          const scrollPx = world.timeline.totalScrollPxFx / FX_SCALE;
+          field.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, scrollPx);
+
+          for (let i = 0; i < world.pools.enemies.length; i++) {
+            const e = world.pools.enemies[i]!;
+            if (!e.active || e.bossPartId !== null || e.enemyId === null) continue;
+            const def = CONTENT_REGISTRY.enemies[e.enemyId];
+            if (def.layer !== 'ground') continue;
+            const sx = e.x / FX_SCALE;
+            const sy = e.y / FX_SCALE;
+            if (sy < 0 || sy > PLAYFIELD_H) continue;
+
+            totalChecked++;
+            const surf = field.sampleSurface(sx, sy, scrollPx);
+            const analyticWater = isNonSolidSurface(surf);
+            const drawnWater = field.isDrawnWaterAt(sx, screenYToWorldY(sy, scrollPx));
+            if (drawnWater !== analyticWater && mismatches.length < 10) {
+              mismatches.push(
+                `seed=${run.seed} style=${run.style} tick=${world.tick} seg=${world.timeline.segmentIndex} ` +
+                  `${e.enemyId} (${sx.toFixed(1)},${sy.toFixed(1)}) scroll=${scrollPx.toFixed(1)} ` +
+                  `analytic=${surf} drawnWater=${drawnWater}`,
+              );
+            }
+          }
+
+          if (world.boss.active && world.boss.bossId === 'boss_s5_cryo_carrier') {
+            const bx = world.boss.x / FX_SCALE;
+            const by = world.boss.y / FX_SCALE;
+            for (const treadOff of [-48, 48] as const) {
+              for (const dx of [-9, 0, 9] as const) {
+                const tx = bx + treadOff + dx;
+                if (by < 0 || by > PLAYFIELD_H) continue;
+                totalTreads++;
+                const wy = screenYToWorldY(by, scrollPx);
+                if (field.isDrawnWaterAt(tx, wy) && mismatches.length < 10) {
+                  mismatches.push(`boss tread in water seed=${run.seed} tick=${world.tick} tx=${tx.toFixed(1)} wy=${wy.toFixed(1)}`);
+                }
+              }
+            }
+          }
+        }
+        expect(mismatches, `seed=${run.seed} style=${run.style}`).toEqual([]);
+      }
+      expect(totalChecked).toBeGreaterThan(2_000);
+      expect(totalTreads).toBeGreaterThan(500);
+    });
+
+    it('agrees 100% across synthetic segment-length combinations on central sea spine & ground spawn corridors', async () => {
+      vi.stubGlobal('location', { search: '?v8art=1' });
+      const data = (await loadStageTiles(S5_SECTOR_ID))!;
+      const profiles: readonly (readonly number[])[] = [
+        [0, 520, 1_180, 1_790, 2_510, 3_080, 3_760, 4_420],
+        [0, 845.5, 1_912.25, 2_605, 3_880.75, 4_620, 5_490.5, 6_210],
+        [0, 1_260, 2_520, 3_330, 4_650, 5_490, 6_690, 7_800],
+      ];
+      for (const scrolls of profiles) {
+        const field = new CoreStageTileField(new Sector5ArcticField(S5_SECTOR_ID), data);
+        field.observeTimeline(S5_SECTOR_ID, 0, scrolls[0]!);
+        for (let seg = 1; seg <= 7; seg++) {
+          const scrollPx = scrolls[seg]!;
+          field.observeTimeline(S5_SECTOR_ID, seg, scrollPx);
+          const transitionWy = scrollPx + PLAYFIELD_H;
+
+          for (let wyOff = 0; wyOff <= 320; wyOff += 16) {
+            const wy = transitionWy + wyOff;
+            // Central water spine [132..138]: 100% drawn water
+            for (const x of [132, 135, 138]) {
+              expect(field.isDrawnWaterAt(x, wy), `sea spine seg=${seg} x=${x} wy=${wy}`).toBe(true);
+            }
+            // Ground spawn corridors [32..96] & [174..238]: 100% drawn solid
+            for (const x of [32, 48, 64, 80, 96, 174, 190, 206, 222, 238]) {
+              expect(field.isDrawnWaterAt(x, wy), `shelf seg=${seg} x=${x} wy=${wy}`).toBe(false);
+            }
+          }
+        }
+      }
+    });
+  });
+});
+// end t5
