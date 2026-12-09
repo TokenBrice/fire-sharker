@@ -17,16 +17,18 @@ import { decodePng } from '../../tools/gfx/png.mjs';
 const ROOT = resolve(__dirname, '../..');
 const sha = (p: string) => createHash('sha256').update(readFileSync(resolve(ROOT, p))).digest('hex');
 
+// q6: re-pinned classic_s5 palette, kit, tileset, map & landmarks
 const PINNED: Record<string, string> = {
-  'assets/palettes/classic_s5.json': '63fc335086fd98f60b2ea7f3f5917a84644126febf7da655fc958b3d627739e5',
-  'assets/tiles/classic_s5/kit.png': '1392bd04ff71be57986c692be637cac7272edbf967bbcca5487debe916a85a3d',
-  'assets/tiles/classic_s5/kit.json': 'cb43f4c27f3f9bb46ebdb7e5bcc404c61f3db3ea8ecb1d2cce3ce1ce2a8994b6',
-  'assets/tiles/classic_s5/tileset.png': '89bc9ac9a0a28726c1384952e6bd9d3cabc7be3f4dedb48ffe970d327f77f708',
-  'assets/tiles/classic_s5/tileset.json': '38be9435e97e9c63278f4bbbaf6a2517fc09a320ebcd60f365873ad0f5e04d89',
-  'assets/maps/classic_s5.json': 'fdef03545c801ec1a8782f5924c5ebbf959b3a395972bf1b20bffc73493eedff',
-  'assets/sprites/classic_s5-landmarks/landmarks.png': '3feb43afe69a8bbbeb4aee21460c61295f2f13d8f45ae38403df19595191f7d0',
-  'assets/sprites/classic_s5-landmarks/manifest.json': '110e23165942e96fc4c5aeef0c711b2204d8e16a5bc3ea408c3a66612d6be1fe',
+  'assets/palettes/classic_s5.json': 'ca4057a7472f3322eee6911749c94b50b3d399ed5ff10c5590739ad129514c32',
+  'assets/tiles/classic_s5/kit.png': '3e246f5df4e15c9e8100ca5988c95a87b09fd4194b1f9713a1b43f7adc1bef32',
+  'assets/tiles/classic_s5/kit.json': 'fbd703af373f37eb2a94059918cc9cd343edaa4b04ba1e1942e621aca549f1e7',
+  'assets/tiles/classic_s5/tileset.png': '25a3bce51d9a59b32d4b6885c2e952e1dfdf464bb811f5c723394d24a47240dd',
+  'assets/tiles/classic_s5/tileset.json': '1acb43a772bbe26e13cff0dd0036614910b949362c986a002675ef3e42c3b845',
+  'assets/maps/classic_s5.json': 'a81890a70492dc950902f0b8b4c7fdb420bc7447fe0915f3685e76974d731ff7',
+  'assets/sprites/classic_s5-landmarks/landmarks.png': 'c9ff9d876f65f741bde76a66297d4bd6f29565e09a570216b8c240cf42aefc38',
+  'assets/sprites/classic_s5-landmarks/manifest.json': '6c3318cc0592290654d63dd3e671d5075d82a33dd8860bf25cf8558d68ddaab0',
 };
+// end q6
 
 interface Pal {
   shared: { black: string };

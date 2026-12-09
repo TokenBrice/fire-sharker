@@ -149,7 +149,7 @@
    ],
    "shadowTint": "snow",
    "rawSource": "coded",
-   "colors": 14
+   "colors": 10
   },
   {
    "id": "v8p_lm_s9_nunatak",
@@ -173,5 +173,5 @@
    "colors": 9
   }
  ],
- "imageSha256": "843f857f92aad7593bc5c1bf4f74a2dd9a4228edf46d410eb3d94c244afe1b74"
+ "imageSha256": "a505dc08c84c093bfa808bd03b5d9241f0271c798994ef9f96abb53390931fdc"
 }

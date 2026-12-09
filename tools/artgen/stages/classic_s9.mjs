@@ -765,17 +765,37 @@ function lmHuts() {
   drift(sc, 3, 20, 2.4, 6);
   return sc;
 }
+// q6: non-lookalike broken snow-buried slate tractor hulk (exact 38x34 bounds; no upright bright-orange enemy tank silhouette)
 function lmSnowcat() {
   const sc = new Scene(48, 44);
-  const track = (x0, y0, len, h, broken = -1) => { for (let y = 0; y < len; y++) { if (y >= broken && y < broken + 2) continue; for (let x = 0; x < 6; x++) sc.set(x0 + x, y0 + y, x === 0 ? STEEL[3] : x === 5 ? K : mod(y, 3) === 0 ? STEEL[2] : STEEL[0], h); } };
-  track(4, 7, 28, 3);
-  track(33, 13, 24, 2, 11); // thrown track lying beside the hull, one link snapped
-  box(sc, 10, 6, 21, 22, 5, { roof: PIPE, wallRamp: [PIPE[0], PIPE[1], PIPE[2], PIPE[3]], h: 6 });
-  box(sc, 12, 8, 15, 9, 2, { roof: STEEL, wallRamp: [K, STEEL[0], STEEL[1], STEEL[2]], h: 8 }); // cab
-  for (let x = 13; x < 26; x++) { sc.set(x, 16, K, 8); sc.set(x, 15, STEEL[1], 8); } // windscreen band
-  for (const [x, y] of [[16, 20], [17, 20], [18, 20], [16, 21], [17, 21], [19, 21], [17, 22], [18, 22], [15, 22], [18, 23]]) sc.set(x, y, K, 6); // burnt-out hatch
-  for (const [x, y] of [[15, 20], [19, 20], [19, 22], [16, 23], [14, 21]]) sc.set(x, y, PIPE[0], 6);
-  // f4: a rounded snow load on the rear deck and a drift banked against the stern (were sliced triangular wedges)
+  const track = (x0, y0, len, h, broken = -1) => {
+    for (let y = 0; y < len; y++) {
+      if (y >= broken && y < broken + 4) continue;
+      for (let x = 0; x < 6; x++) sc.set(x0 + x, y0 + y, x === 0 ? STEEL[3] : x === 5 ? K : mod(y, 3) === 0 ? STEEL[2] : STEEL[0], h);
+    }
+  };
+  // Broken left track (snow-drifted middle) & snapped displaced right track fragment (exact x=4..38 bounds -> 38x34 trimmed!)
+  track(4, 7, 28, 2, 13);
+  track(33, 13, 24, 2, 10);
+  // Weathered cold slate-grey broken tractor chassis (NOT bright enemy-orange PIPE!)
+  box(sc, 10, 6, 21, 22, 5, { roof: STEEL, wallRamp: [K, STEEL[0], STEEL[1], STEEL[2]], h: 6 });
+  // Collapsed cab roof & jagged charred interior bay (unmistakably wrecked, not an active vehicle)
+  for (let y = 11; y < 22; y++) for (let x = 13; x < 26; x++) {
+    const torn = ((x - 19) ** 2) / 26 + ((y - 17) ** 2) / 20 < 1;
+    if (torn) sc.set(x, y, (x + y) % 5 === 0 ? STEEL[0] : K, 5);
+  }
+  // Exposed bent cross-ribs & minor rust scorch on torn hull edge
+  for (let x = 14; x <= 24; x++) { sc.set(x, 15, STEEL[2], 6); sc.set(x, 19, STEEL[1], 6); }
+  for (const [x, y] of [[12, 13], [13, 12], [25, 16], [26, 17], [15, 22], [23, 21]]) sc.set(x, y, PIPE[1], 6);
+  // Sweeping snowdrift burying the north-west bow & roof of the wreck (inside original footprint x>=8, y>=6!)
+  for (let y = 6; y < 18; y++) for (let x = 8; x < 23; x++) {
+    const e = ((x + 0.5 - 14.5) / 6.5) ** 2 + ((y + 0.5 - 11.5) / 5.2) ** 2;
+    if (e > 1) continue;
+    const lit = ((x - 0.5 - 14.5) / 6.5) ** 2 + ((y + 0.5 - 11.5) / 5.2) ** 2 > 1 || ((x + 0.5 - 14.5) / 6.5) ** 2 + ((y - 0.5 - 11.5) / 5.2) ** 2 > 1;
+    const lee = ((x + 1.5 - 14.5) / 6.5) ** 2 + ((y + 1.5 - 11.5) / 5.2) ** 2 > 1;
+    sc.set(x, y, lit ? CREST : lee ? SNOW[3] : SNOW[5], 7, false);
+  }
+  // Rear snow load and banked stern drifts preserving exact 38x34 trimmed bbox
   for (let y = 18; y < 28; y++) for (let x = 21; x < 31; x++) {
     const e = ((x + 0.5 - 26.5) / 4.2) ** 2 + ((y + 0.5 - 23.5) / 3.4) ** 2;
     if (e > 1) continue;
@@ -787,6 +807,7 @@ function lmSnowcat() {
   drift(sc, 7, 37, 4, 2.2);
   return sc;
 }
+// end q6
 function finishSprite(sc, sh = SH_LM, opts = {}) {
   const im = trimAlpha(sc.finish({ shadowHex: sh.hex, shadowAlpha: sh.alpha, shadowK: LANDMARK_SHADOW_K, shadowMax: 24, ...opts }));
   const cols = new Set(); for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) if (im.data[(y * im.width + x) * 4 + 3] === 255) cols.add(hexAt(im, x, y));

@@ -16,8 +16,10 @@ const PINNED = {
   palette: '2e1c2ef4b8c3d2f02259df0e588e6fd431edbc792989231d4f6a6a5332e751d1', // p3: dark blue-black basalt rock ramp
   kitImage: '249264b1be67eb953714a3211db85bc44a524137b9bba1e20a9b9ac0316cfbf6',
   kitIndex: 'cb20fc40d0b2769f584dd4a00e32dfe3ea230ac37d30df42cbcf2695397f6834',
-  lmImage: '843f857f92aad7593bc5c1bf4f74a2dd9a4228edf46d410eb3d94c244afe1b74',
-  lmManifest: 'c51b47ff90792b9f00b4eab179129e7440600b58ea28e4c19eb1665504d4a870',
+  // q6: re-pinned classic_s9-landmarks
+  lmImage: 'a505dc08c84c093bfa808bd03b5d9241f0271c798994ef9f96abb53390931fdc',
+  lmManifest: '408346e6419c97fee8a9d2fb2c4861a4cbf1ef7e18b079e089d2ffd4c16754af',
+  // end q6
 };
 /** Translucent cast shadow tint baked into overlay pipe tiles; landmarks use unified #0b0d1a @ 150 (a5 #18). */
 const SHADOW_SNOW = '#0b4378';

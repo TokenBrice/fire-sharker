@@ -8,7 +8,9 @@ import { join } from 'node:path';
 import { DEFAULT_RAW_DIR, REPO_ROOT, generateCached, getBalance, pngFileToApiImage } from '../pixellab.mjs';
 
 export const G5_RAW = join(DEFAULT_RAW_DIR, 'g5');
+export const Q6_RAW = join(DEFAULT_RAW_DIR, 'q6');
 const G5_BUDGET = 300;
+const Q6_BUDGET = 300;
 const MIN_SUBSCRIPTION_LEFT = 20;
 
 const P = JSON.parse(readFileSync(join(REPO_ROOT, 'assets/palettes/classic_s5.json'), 'utf8'));
@@ -24,7 +26,8 @@ const SANDBAG = P.earth.slice(8, 12);   // sunlit sandbags / cream paint
 const ROOF = P.base.slice(0, 4);        // dark bunker/barracks roofs
 const PAVING = P.base.slice(4, 9);      // asphalt + warm concrete
 const CAMO = P.base.slice(9, 11);       // camo netting
-const { terracotta: TERRA, plaster: PLASTER, canvas: CANVAS, brick_red: BRED, steel: STEEL, truck_olive: TRUCK } = P.structures;
+const { terracotta: TERRA, plaster: PLASTER, canvas: CANVAS, brick_red: BRED, steel: STEEL, timber: TIMBER } = P.structures;
+const TRUCK = TIMBER; // legacy alias for g5 reference jobs
 
 const TD = 'top-down 16-bit arcade pixel art';
 const tileset = (key, lower, upper, transition, colors, seed, extra = {}) => ({
@@ -182,8 +185,197 @@ export const JOBS = [
   ),
 ];
 
-export function spent() {
-  const p = join(G5_RAW, 'usage-ledger.jsonl');
+export const Q6_JOBS = [
+  // ── Wave 8 (q6) Batch 1: Organic irregular olive canopy, sun-bleached straw grass, smooth red earth, 2 non-lookalike landmarks (50 gens) ──
+  {
+    cacheKey: 'q6_patch_straw_64',
+    endpoint: '/generate-image-v2',
+    mode: 'async-image',
+    cost: 10,
+    needs: [],
+    body: () => ({
+      description: `continuous seamless ${TD} sun-bleached pale golden straw dry Mediterranean meadow grass, warm wheat-cream ground with sparse small dry grass tufts, wispy straw blades, and subtle tiny terracotta red-earth scuff spots, top-left sunlit, calm low-contrast background, no bushes, no borders, no grid`,
+      image_size: { width: 64, height: 64 },
+      no_background: false,
+      target_palette: { colors: uniq([...DRYGRASS, REDEARTH[2], REDEARTH[3]]), max_colors: 8 },
+      seed: 6501,
+    }),
+  },
+  {
+    cacheKey: 'q6_patch_olive_irreg_64',
+    endpoint: '/generate-image-v2',
+    mode: 'async-image',
+    cost: 10,
+    needs: [],
+    body: () => ({
+      description: `continuous seamless ${TD} wild gnarled Mediterranean olive grove canopy seen from directly above, irregularly sized and unevenly spaced silver-green olive tree crowns clustered organically with missing-tree gaps showing dark forest floor shadow and dry earth clearings, sunlit silvery-sage upper-left foliage clusters and deep dark lower-right cast shadows, NOT a grid, NOT uniform circles, no borders`,
+      image_size: { width: 64, height: 64 },
+      no_background: false,
+      target_palette: { colors: uniq([K, ...OLIVE, DRYGRASS[0], DRYGRASS[1], REDEARTH[1]]), max_colors: 10 },
+      seed: 6502,
+    }),
+  },
+  {
+    cacheKey: 'q6_patch_redearth_64',
+    endpoint: '/generate-image-v2',
+    mode: 'async-image',
+    cost: 10,
+    needs: [],
+    body: () => ({
+      description: `continuous seamless ${TD} sun-baked Mediterranean terracotta red-earth dirt road soil, broad warm burnt-sienna earth with subtle pale dusty ochre drifts, fine gravel grit and gentle worn wagon track streaks, NO dark grid, NO repeating circular blotches, no borders`,
+      image_size: { width: 64, height: 64 },
+      no_background: false,
+      target_palette: { colors: uniq([...REDEARTH, DRYGRASS[1], DRYGRASS[2]]), max_colors: 8 },
+      seed: 6503,
+    }),
+  },
+  {
+    cacheKey: 'q6_lm_motor_pool',
+    endpoint: '/generate-image-v2',
+    mode: 'async-image',
+    cost: 10,
+    needs: [],
+    body: () => ({
+      description: LM('a Mediterranean military base open-sided timber-and-corrugated field repair workshop shed on a pale stone courtyard apron, pitched terracotta-brown corrugated roof over half the bay, stacked wooden supply crates, rolled pale canvas tarps and timber workbenches along the open apron, NO trucks, NO vehicles, NO turrets'),
+      image_size: { width: 62, height: 50 },
+      no_background: true,
+      target_palette: { colors: uniq([K, ...TIMBER, ...PLASTER, ...CANVAS, ...TERRA.slice(0, 3)]), max_colors: 15 },
+      seed: 6524,
+    }),
+  },
+  {
+    cacheKey: 'q6_lm_water_tank',
+    endpoint: '/generate-image-v2',
+    mode: 'async-image',
+    cost: 10,
+    needs: [],
+    body: () => ({
+      description: LM('a traditional Mediterranean rectangular pale-limestone stone cistern and tiled wellhouse with stepped warm sandstone water trough, sloped terracotta roof over a rectangular pump house, wooden plank walkway, and small olive shrub beside the steps, NO circular steel tank, NO turret, NO gun'),
+      image_size: { width: 52, height: 52 },
+      no_background: true,
+      target_palette: { colors: uniq([K, ...LIMESTONE, ...TERRA, ...TIMBER.slice(0, 3), OLIVE[1], OLIVE[2]]), max_colors: 15 },
+      seed: 6522,
+    }),
+  },
+
+  // ── Wave 8 (q6) Batch 2: Linked 16-tile Pro Wang corner sets on new sun-bleached straw grass (60 gens) ──
+  {
+    cacheKey: 'q6_ts_grass_olive',
+    endpoint: '/create-tileset',
+    mode: 'tileset',
+    cost: 15,
+    needs: ['ref_straw16.png'],
+    body: () => ({
+      lower_description: `${TD} calm sun-bleached pale golden straw Mediterranean dry grass meadow with sparse tufts`,
+      upper_description: `${TD} irregular gnarled Mediterranean olive grove canopy of varied silver-green leafy crowns with deep dark shadow gaps`,
+      transition_description: 'irregular organic olive tree boughs overhanging sun-bleached straw grass with varied crown sizes and a crisp hard dark cast shadow lip to the lower-right',
+      tile_size: { width: 16, height: 16 },
+      mode: 'pro',
+      view: 'high top-down',
+      transition_size: 0.25,
+      roundness: 1.05,
+      boundary_amplitude: 0.28,
+      boundary_seed: 61,
+      target_palette: { colors: uniq([K, ...DRYGRASS, ...OLIVE]) },
+      seed: 6511,
+      lower_reference_image: pngFileToApiImage(join(Q6_RAW, 'ref_straw16.png')),
+    }),
+  },
+  {
+    cacheKey: 'q6_ts_grass_limestone',
+    endpoint: '/create-tileset',
+    mode: 'tileset',
+    cost: 15,
+    needs: ['ref_straw16.png', 'ref_limestone16.png'],
+    body: () => ({
+      lower_description: `${TD} calm sun-bleached pale golden straw Mediterranean dry grass meadow with sparse tufts`,
+      upper_description: `${TD} sunlit pale cream Mediterranean limestone terrace rock plateau with crisp dry-stone slabs`,
+      transition_description: 'stepped pale limestone terrace ledge and low dry-stone retaining wall casting a thin hard shadow onto the straw grass to the lower-right',
+      tile_size: { width: 16, height: 16 },
+      mode: 'pro',
+      view: 'high top-down',
+      transition_size: 0.25,
+      roundness: 0.9,
+      boundary_amplitude: 0.22,
+      boundary_seed: 62,
+      target_palette: { colors: uniq([K, ...DRYGRASS, ...LIMESTONE]) },
+      seed: 6512,
+      lower_reference_image: pngFileToApiImage(join(Q6_RAW, 'ref_straw16.png')),
+      upper_reference_image: pngFileToApiImage(join(Q6_RAW, 'ref_limestone16.png')),
+    }),
+  },
+  {
+    cacheKey: 'q6_ts_grass_redearth',
+    endpoint: '/create-tileset',
+    mode: 'tileset',
+    cost: 15,
+    needs: ['ref_straw16.png', 'ref_redearth16.png'],
+    body: () => ({
+      lower_description: `${TD} calm sun-bleached pale golden straw Mediterranean dry grass meadow with sparse tufts`,
+      upper_description: `${TD} sun-baked Mediterranean terracotta red-earth vehicle track soil with dusty ochre ruts`,
+      transition_description: 'scuffed dusty terracotta red-earth shoulder and sparse straw tufts blending organically into sun-bleached straw meadow',
+      tile_size: { width: 16, height: 16 },
+      mode: 'pro',
+      view: 'high top-down',
+      transition_size: 0.25,
+      roundness: 1.1,
+      boundary_amplitude: 0.24,
+      boundary_seed: 63,
+      target_palette: { colors: uniq([...DRYGRASS, ...REDEARTH]) },
+      seed: 6513,
+      lower_reference_image: pngFileToApiImage(join(Q6_RAW, 'ref_straw16.png')),
+      upper_reference_image: pngFileToApiImage(join(Q6_RAW, 'ref_redearth16.png')),
+    }),
+  },
+  {
+    cacheKey: 'q6_ts_grass_scrub',
+    endpoint: '/create-tileset',
+    mode: 'tileset',
+    cost: 15,
+    needs: ['ref_straw16.png'],
+    body: () => ({
+      lower_description: `${TD} calm sun-bleached pale golden straw Mediterranean dry grass meadow with sparse tufts`,
+      upper_description: `${TD} clusters of dark olive-green Mediterranean maquis scrub bushes and dry rosemary shrubs over pale straw and limestone pebbles`,
+      transition_description: 'scattered irregular dark scrub tufts with short lower-right shadows breaking into open sun-bleached straw grass',
+      tile_size: { width: 16, height: 16 },
+      mode: 'pro',
+      view: 'high top-down',
+      transition_size: 0.25,
+      roundness: 1.15,
+      boundary_amplitude: 0.25,
+      boundary_seed: 64,
+      target_palette: { colors: uniq([K, ...DRYGRASS, ...OLIVE.slice(0, 4), LIMESTONE[2]]) },
+      seed: 6514,
+      lower_reference_image: pngFileToApiImage(join(Q6_RAW, 'ref_straw16.png')),
+    }),
+  },
+  {
+    cacheKey: 'q6_ts_grass_olive_v2',
+    endpoint: '/create-tileset',
+    mode: 'tileset',
+    cost: 15,
+    needs: ['ref_straw16_v2.png', 'ref_olive16.png'],
+    body: () => ({
+      lower_description: `${TD} calm warm golden sun-bleached Mediterranean straw dry grass meadow with sparse tiny tufts`,
+      upper_description: `${TD} dense irregular Mediterranean olive grove canopy of overlapping gnarled silver-green leafy tree crowns with deep dark forest shadow gaps`,
+      transition_description: 'thick irregular olive tree canopy boughs overhanging warm golden straw grass with varied crown sizes and a crisp dark lower-right cast shadow lip',
+      tile_size: { width: 16, height: 16 },
+      mode: 'pro',
+      view: 'high top-down',
+      transition_size: 0.25,
+      roundness: 1.0,
+      boundary_amplitude: 0.28,
+      boundary_seed: 67,
+      target_palette: { colors: uniq([K, ...DRYGRASS, ...OLIVE]) },
+      seed: 6519,
+      lower_reference_image: pngFileToApiImage(join(Q6_RAW, 'ref_straw16_v2.png')),
+      upper_reference_image: pngFileToApiImage(join(Q6_RAW, 'ref_olive16.png')),
+    }),
+  },
+];
+
+export function spent(rawDir = G5_RAW) {
+  const p = join(rawDir, 'usage-ledger.jsonl');
   if (!existsSync(p)) return 0;
   let n = 0;
   for (const line of readFileSync(p, 'utf8').split('\n')) {
@@ -196,20 +388,27 @@ export function spent() {
 }
 
 if (process.argv[1] && process.argv[1].endsWith('classic_s5_pixellab.mjs')) {
-  const only = process.argv.slice(2);
-  for (const job of JOBS) {
+  const args = process.argv.slice(2);
+  const useQ6 = args.includes('--q6') || args.some((a) => a.startsWith('q6_'));
+  const only = args.filter((a) => a !== '--q6');
+  const jobList = useQ6 ? Q6_JOBS : JOBS;
+  const rawDir = useQ6 ? Q6_RAW : G5_RAW;
+  const budget = useQ6 ? Q6_BUDGET : G5_BUDGET;
+  const tag = useQ6 ? 'q6' : 'g5';
+
+  for (const job of jobList) {
     if (only.length && !only.includes(job.cacheKey)) continue;
-    if (existsSync(join(G5_RAW, job.cacheKey, 'meta.json'))) { console.log(`cached ${job.cacheKey}`); continue; }
-    if (job.needs.some((f) => !existsSync(join(G5_RAW, f)))) { console.log(`skip ${job.cacheKey}: needs ${job.needs}`); continue; }
-    const s = spent();
-    if (s + job.cost > G5_BUDGET) throw new Error(`budget: ${s} spent, ${job.cacheKey} would exceed ${G5_BUDGET}`);
+    if (existsSync(join(rawDir, job.cacheKey, 'meta.json'))) { console.log(`cached ${job.cacheKey}`); continue; }
+    if (job.needs.some((f) => !existsSync(join(rawDir, f)))) { console.log(`skip ${job.cacheKey}: needs ${job.needs}`); continue; }
+    const s = spent(rawDir);
+    if (s + job.cost > budget) throw new Error(`budget: ${s} spent, ${job.cacheKey} would exceed ${budget}`);
     const bal = await getBalance();
     const left = bal.subscription?.generations ?? 0;
     if (left < job.cost + MIN_SUBSCRIPTION_LEFT) throw new Error(`subscription balance ${left} too low: stopping before USD credit is touched`);
     console.log(`balance ${left}; generating ${job.cacheKey} (${job.cost})`);
-    const meta = await generateCached({ cacheKey: job.cacheKey, endpoint: job.endpoint, body: job.body(), mode: job.mode, rawDir: G5_RAW });
+    const meta = await generateCached({ cacheKey: job.cacheKey, endpoint: job.endpoint, body: job.body(), mode: job.mode, rawDir });
     for (const u of meta.usage ?? []) if (u.type !== 'generations') throw new Error(`unexpected billing type ${u.type}: stopping`);
-    console.log(`generated ${job.cacheKey}: ${meta.files.length} files; g5 spent ${spent()}`);
+    console.log(`generated ${job.cacheKey}: ${meta.files.length} files; ${tag} spent ${spent(rawDir)}`);
   }
-  console.log(`g5 generations spent: ${spent()} / ${G5_BUDGET}`);
+  console.log(`${tag} generations spent: ${spent(rawDir)} / ${budget}`);
 }

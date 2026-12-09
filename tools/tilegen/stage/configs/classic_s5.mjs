@@ -1,13 +1,14 @@
-// Classic Stage 5 (OLIVE MILITARY COMPLEX, task g5): dry Mediterranean hill country turned into a vast army base.
-// Regular-row silver-green olive groves, sun-bleached dry grass, pale limestone terraces with dry-stone walls,
-// churned terracotta red-earth vehicle tracks, maquis scrub, dark saturated woven moat canals with concrete quays &
-// bridges, and coded military complex geometry (hardstands, barracks/sheds with dark roofs & long shadows, bunker lines
-// with bright sandbag revetments, trenches, wire, ammo dumps, antenna fields, chevron airstrip, girder gantry).
+// Classic Stage 5 (OLIVE MILITARY COMPLEX, wave 8 task q6): dry Mediterranean hill country turned into a vast army base.
+// Irregular organic silver-green olive groves (3 varied 48x48 PixelLab macro blocks + terraces & missing-tree clearings),
+// sun-bleached straw meadow with sparse tufts & red-earth scuffs, pale limestone terraces with dry-stone walls,
+// churned terracotta red-earth tracks, dark saturated woven moat canals, E-W cross features every ~1.5 screens,
+// strong dark masses per screen, and a heavily detailed weathered airstrip with expansion joints, patches, tyre marks,
+// runway numbers (05/23), parked-aircraft stains, taxiway crossings, burnt-out hangar row & solid depot roof blocks.
 // Regenerates byte-identical assets: `node tools/tilegen/stage/build.mjs classic_s5 --check`.
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { asphalt, concreteSlab, grassConcrete, grassTarmac, quadUpper, seaQuay, T } from '../coded.mjs';
-import { hash, readSemanticGrid, smoothKinds, valueNoise } from '../lattice.mjs';
+import { hash, readSemanticGrid, valueNoise } from '../lattice.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { paintMilitaryComplex } from '../../../artgen/stages/classic_s5_base.mjs';
@@ -49,22 +50,22 @@ function concreteTarmac(c, mask) {
 export function define({ P }) {
   const { K } = P;
   const S = P.ramps.sea;
-  const O = P.ramps.olive;  // 0..4 olive canopy, 5..8 dry grass
+  const O = P.ramps.olive;  // 0..4 olive canopy, 5..8 sun-bleached straw dry grass
   const E = P.ramps.earth;  // 0..3 red earth, 4..7 limestone, 8..11 sandbag/paint
-  const B = P.ramps.base;   // 0..3 dark roof, 4..6 asphalt/joint, 7..8 concrete, 9..10 camo
+  const B = P.ramps.base;   // 0..3 dark roof, 4..6 asphalt/joint, 7..8 warm concrete, 9..10 camo
 
   const sem = readSemanticGrid(join(ROOT, 'src/content/classic/classicTilemaps.ts'), stage);
   const spawns = readGroundSpawns(ROOT, SPAWNS_SPEC);
 
   const paving = {
-    slab: B[7],       // sunlit warm concrete hardstand slab (#b6b296)
-    joint: B[6],      // weathered concrete panel joint (#6c726c)
-    asphalt: B[5],    // dark charcoal airstrip asphalt (#3c4349)
-    patch: B[4],      // darker asphalt patch (#2b3136)
-    paint: E[11],     // crisp off-white parade/runway paint (#f6ecd0)
+    slab: B[7],       // sunlit warm concrete hardstand slab (#c4ba98)
+    joint: B[6],      // weathered concrete panel joint (#68706a)
+    asphalt: B[5],    // weathered charcoal-slate airstrip asphalt (#334150)
+    patch: B[4],      // dark asphalt repair patch (#202a36)
+    paint: E[11],     // crisp off-white parade/runway paint (#ece4c8)
     shoulder: B[4],   // dark asphalt kerb gutter
-    kerbLit: E[7],    // bright limestone/concrete NW kerb (#e8e0c2)
-    kerbDark: B[6],   // shaded SE kerb (#6c726c)
+    kerbLit: E[7],    // bright sunlit limestone NW kerb (#e0d4ac)
+    kerbDark: B[6],   // shaded SE kerb (#68706a)
     lip: E[7],        // sunlit NW quay coping
     face: B[6],       // shaded concrete quay wall face
     wall: K,          // crisp black quay foot
@@ -75,26 +76,62 @@ export function define({ P }) {
   const drygrassCodes = new Set([O[5], O[6], O[7], O[8]]);
   const isLimestone = (c) => c >= E[4] && c <= E[7];
 
-  // Olive grove orchard plots (vertex rectangles [i0, i1, j0, j1]): planted in neat Mediterranean hillside terraces!
+  // Organic irregular olive grove zones & wooded gullies (vertex rectangles [i0, i1, j0, j1] warped & broken with gaps!)
   const ORCHARDS = [
-    [0, 3, 1, 7],      // south-west entrance orchard
-    [14, 17, 1, 7],    // south-east entrance orchard
-    [0, 4, 21, 31],    // outer west olive grove #1
-    [0, 3, 48, 57],    // outer west olive grove #2
-    [6, 10, 59, 67],   // mid-south terraced orchard before moat
-    [13, 17, 111, 116], // east moat terrace orchard #1
-    [13, 17, 129, 134], // east moat terrace orchard #2
-    [0, 3, 159, 172],  // inner plaza west terraced orchard
-    [14, 17, 159, 168], // inner plaza east orchard
-    [0, 4, 177, 185],  // pre-airstrip west orchard
-    [13, 17, 177, 184], // pre-airstrip east orchard
-    [0, 3, 196, 206],  // airstrip west orchard #1
-    [14, 17, 205, 216], // airstrip east orchard #1
-    [0, 3, 219, 231],  // airstrip west orchard #2
-    [14, 17, 229, 241], // airstrip east orchard #2
-    [0, 3, 243, 253],  // airstrip west orchard #3
+    [0, 3, 1, 8],       // south-west entrance grove
+    [14, 17, 1, 7],     // south-east entrance grove
+    [0, 4, 20, 31],     // outer west hillside olive grove #1 (broken by terrace & missing trees)
+    [0, 17, 36, 40],    // E-W WOODED GULLY #1 (cross feature at ~1.6 screens! broken by convoy bridge at i=7..10)
+    [0, 3, 49, 58],     // outer west hillside olive grove #2
+    [5, 10, 59, 67],    // mid-south shaded grove before moat
+    [13, 17, 111, 116], // east moat terrace grove #1 (organically notched west edge!)
+    [12, 17, 126, 134], // east moat wooded gully / grove #2 (dark mass on east flank!)
+    [0, 3, 159, 172],   // inner plaza west terraced grove
+    [14, 17, 159, 168], // inner plaza east grove
+    [0, 4, 178, 186],   // pre-airstrip west shaded grove
+    [13, 17, 178, 185], // pre-airstrip east shaded grove
+    [0, 3, 193, 201],   // south-west runway flank grove
+    [14, 17, 202, 211], // east runway flank grove #1
+    [0, 3, 219, 231],   // west runway flank grove #2 (shaded gully!)
+    [14, 17, 224, 236], // east runway flank grove #2
+    [0, 3, 250, 258],   // upper-west runway grove
   ];
-  // Soft organic terrace/orchard contour test (rounds rigid rectangle corners so hill terraces look sculpted)
+
+  // Organic contour test: rounds corners + injects irregular hillside wobble & missing-tree indentations
+  const inOrganicGrove = (i, j) => {
+    // Keep convoy road crossing & light tank paths clear of trees!
+    if (j >= 35 && j <= 41 && i >= 7 && i <= 11) return false;
+    // Sculpt curved indentations along straight vertical grove flanks in `mid` (r113..114) and `late` (r206..207)
+    if (i === 13 && (j === 113 || j === 114)) return false;
+    if (i === 14 && (j === 206 || j === 207)) return false;
+    if (i === 4 && (j === 25 || j === 26)) return false;
+    return ORCHARDS.some(([i0, i1, j0, j1], idx) => {
+      if (i < i0 || i > i1 || j < j0 || j > j1) return false;
+      const onCorner = (i === i0 || i === i1) && (j === j0 || j === j1);
+      if (onCorner && hash(i, j, 611 + idx) < 0.78) return false;
+      // Carve occasional edge notches so groves never look like rectangular stamps
+      const onEdge = i === i0 || i === i1 || j === j0 || j === j1;
+      if (onEdge && i > 0 && i < 17 && hash(i, j, 619 + idx) < 0.24) return false;
+      return true;
+    });
+  };
+
+  // Sunlit pale limestone terrace shelves (bright warm masses + lighter ground under ground-unit spawn paths!)
+  const TERRACES = [
+    [0, 4, 12, 18],
+    [13, 17, 12, 18],
+    [3, 9, 26, 33],     // sunlit limestone terrace under r28 light-tank path + boss arena!
+    [0, 4, 41, 46],     // north lip of E-W wooded gully #1
+    [14, 17, 31, 35],
+    [13, 17, 118, 125],
+    [13, 17, 136, 143],
+    [0, 5, 150, 157],
+    [13, 17, 150, 157],
+    [14, 17, 191, 200], // warm pale terrace under r192 east light-tank entry
+    [0, 3, 232, 237],
+    [14, 17, 217, 223],
+    [14, 17, 245, 257], // warm pale terrace under r255 east light-tank entry
+  ];
   const inOrganicRects = (rects, i, j, salt) => rects.some(([i0, i1, j0, j1]) => {
     if (i < i0 || i > i1 || j < j0 || j > j1) return false;
     const onCorner = (i === i0 || i === i1) && (j === j0 || j === j1);
@@ -102,106 +139,90 @@ export function define({ P }) {
     return true;
   });
 
-  // Sunlit pale limestone terrace shelves (bright masses contrasting with dark olive groves & dark bunker roofs!)
-  const TERRACES = [
-    [0, 4, 12, 18],
-    [13, 17, 12, 18],
-    [4, 9, 32, 41],    // prominent sunlit terrace in boss & start arena!
-    [0, 4, 34, 43],
-    [14, 17, 32, 41],
-    [13, 17, 119, 127],
-    [13, 17, 138, 143],
-    [0, 4, 150, 156],
-    [13, 17, 150, 157],
-    [0, 3, 209, 217],
-    [14, 17, 192, 202],
-    [14, 17, 218, 226],
-    [0, 3, 233, 241],
-    [14, 17, 244, 254],
-  ];
-
-  // Churned terracotta red-earth vehicle convoy tracks connecting zones
+  // Churned terracotta red-earth vehicle convoy tracks connecting zones (winding, never rigid vertical strips)
   function onRedEarthTrack(i, j) {
-    // Winding north-south convoy road through the outer olive hill country (j=17..68)
     if (j >= 17 && j <= 68) {
-      const cx = 8 + Math.round(1.6 * Math.sin((j - 17) * 0.12));
+      const cx = 8 + Math.round(1.8 * Math.sin((j - 17) * 0.13));
       if (Math.abs(i - cx) <= 1) return true;
       // Branch track west toward Hangar #1 (r44) and east toward bastion
-      if (j >= 43 && j <= 45 && i >= 4 && i <= 10) return true;
+      if (j >= 43 && j <= 45 && i >= 4 && i <= 11) return true;
     }
-    // Embankment supply track north of Moat #2 (j=150..157)
     if (j >= 150 && j <= 157 && i >= 7 && i <= 10) return true;
-    // Track across pre-airstrip hills (j=176..187)
     if (j >= 176 && j <= 187 && i >= 7 && i <= 10) return true;
-    // East moat inland service track
     if (j >= 106 && j <= 143 && i === 12) return true;
     return false;
   }
 
-  // Concrete hardstand pads (sunlit warm concrete around bases, hangars, moats, bridgeheads, parade ground)
+  // Sunlit warm concrete hardstand pads, tactical roads under tank paths, and E-W cross-aprons!
   const HARDSTANDS = [
-    [4, 13, -1, 8],    // opening parade hardstand
-    [5, 12, 12, 17],   // outer gate hardstand
-    [2, 6, 42, 47],    // Hangar #1 concrete apron (r44 col 5)
-    [13, 16, 19, 30],  // outer east supply depot apron
-    [13, 16, 43, 66],  // outer east battery & barracks concrete road
-    [3, 14, 69, 75],   // Moat #1 south bridgehead apron
-    [2, 15, 78, 84],   // Bastion Island #1 concrete pad
-    [2, 15, 89, 95],   // Bastion Island #2 concrete pad
-    [2, 15, 100, 105], // North moat embankment concrete quay
-    [9, 11, 106, 145], // East moat harbor quay apron
-    [5, 13, 147, 150], // Moat #2 north bridgehead
-    [4, 13, 158, 175], // Grand inner base parade hardstand (Hangar #2 + Landship!)
-    [0, 17, 262, 272], // Command Bastion & Girder Gantry deck
+    [4, 13, -1, 8],     // opening parade hardstand
+    [5, 12, 12, 17],    // outer gate hardstand
+    [2, 7, 42, 47],     // Hangar #1 concrete apron (r44 col 5)
+    [13, 16, 19, 30],   // outer east supply depot apron
+    [13, 16, 43, 66],   // outer east battery & barracks concrete road
+    [3, 14, 62, 66],    // sunlit staging road under r64 light-tank path!
+    [3, 14, 69, 75],    // Moat #1 south bridgehead apron
+    [2, 15, 78, 84],    // Bastion Island #1 concrete pad
+    [2, 15, 89, 95],    // Bastion Island #2 concrete pad
+    [2, 15, 100, 105],  // North moat embankment concrete quay
+    [9, 11, 106, 145],  // East moat harbor quay apron
+    [4, 13, 147, 156],  // Moat #2 north bridgehead + r154 light-tank staging pad!
+    [4, 13, 158, 175],  // Grand inner base parade hardstand (Hangar #2 + Landship)
+    [0, 17, 174, 177],  // E-W CROSS-ROAD & shadowed barracks terrace between parade ground and airstrip!
+    [0, 4, 202, 217],   // West runway burnt-out hangar apron & taxiway turnout #1
+    [13, 17, 212, 216], // East runway taxiway apron #1
+    [0, 4, 238, 249],   // West runway fuel-farm / taxiway apron #2
+    [13, 17, 238, 244], // East runway taxiway apron #2
+    [0, 17, 262, 272],  // Command Bastion & solid Depot Roof block deck
   ];
 
   return {
     kit: { index: 'assets/tiles/classic_s5/kit.json' },
     water: {
       material: DEEP,
-      roles: rolesFromRamp(S), // Mediterranean canal dark saturated weave + teal shelf + crisp foam
+      roles: rolesFromRamp(S),
       weave: 'A',
-      coast: { reefT: 2, darkT: 0.56 }, // fortified moat canals: deep depth patches, no ocean coral reefs
+      coast: { reefT: 2, darkT: 0.56 },
       beach: { isSand: isLimestone, fill: E[6], wet: [E[4], E[5]] },
       hardEdgeTiles: /^(sea_quay|concrete|asphalt|grass_concrete|concrete_tarmac|bastion)/,
     },
     semantic: SEMANTIC,
     material(ctx) {
       const { i, j, k, wd } = ctx;
-      // Fortified concrete quay walls, bridge abutments, horizontal parapet bands & girder gantry -> BASTION (no landmarks on them!)
+      // Fortified concrete quay walls, bridge abutments, horizontal parapet bands & command deck -> BASTION (no landmarks on them!)
       if (wd === 1) return BASTION;
       if (k === K_BRIDGE || k === K_GANTRY) return BASTION;
       if (j >= 261) return BASTION;
       if (j === 11 || j === 68 || (j >= 75 && j <= 79) || (j >= 89 && j <= 90) || j === 100 || (j >= 145 && j <= 149)) return BASTION;
-      // Inner chevron airstrip (r189..261, centred symmetrically on vertices i=5..12 -> raster px 72..200)
+      // Inner weathered airstrip (r189..261, i=5..12) + TWO full-width E-W Taxiway Crossings (j=213..215 & j=239..241 spanning i=0..17!)
       if (j >= 189 && j <= 261 && i >= 5 && i <= 12) return TARMAC;
-      // Keep narrow airstrip flanks right next to runway (i=3, i=13) clear of oversized landmarks if wall/gantry
+      if (((j >= 213 && j <= 215) || (j >= 239 && j <= 241)) && i >= 0 && i <= 17) return TARMAC;
+      // Keep narrow bastion flank clear of oversized landmarks
       if (k === K_WALL && (j >= 18 && j <= 68 && i >= 10 && i <= 12)) return BASTION;
-      // Concrete hardstands & aprons (excluding terraced pockets)
+      // Concrete hardstands & operational aprons
       if (HARDSTANDS.some(([i0, i1, j0, j1]) => i >= i0 && i <= i1 && j >= j0 && j <= j1)) {
         if (j >= 159 && j <= 173 && (i <= 3 || i >= 14)) return DRYGRASS;
         return CONCRETE;
       }
-      // Red-earth vehicle convoy tracks
+      // Red-earth vehicle convoy tracks (broken cleanly across E-W gully by stone causeway)
       if (onRedEarthTrack(i, j)) return REDEARTH;
-      // Regular-row olive grove orchard plots (broken by terraces & tracks!)
-      if (inOrganicRects(ORCHARDS, i, j, 561)) return OLIVE;
+      // Irregular organic olive groves & E-W wooded gullies
+      if (inOrganicGrove(i, j)) return OLIVE;
       // Sunlit pale limestone terrace shelves
       if (inOrganicRects(TERRACES, i, j, 562)) return LIMESTONE;
-      // Isolated single-cell east moat bunker stubs stay on dry grass (painted cleanly as pillboxes in landPass)
-      if (k === K_WALL && (j >= 106 && j <= 144 && (j === 110 || j === 120 || j === 129 || j === 138))) return DRYGRASS;
+      // Keep isolated wall stubs on dry grass (no tiny square turret-like casemate boxes!)
+      if (k === K_WALL && j >= 106 && j <= 144) return DRYGRASS;
+      if (k === K_WALL && j >= 190 && j <= 258 && i <= 4) return DRYGRASS;
       if (k === K_WALL) return BASTION;
-      // Organic maquis scrub clumps scattered across open dry grass (restrained so tanks pop cleanly!)
-      if (valueNoise(i, j, 3, 557) > 0.72 && hash(i, j, 558) < 0.55) return SCRUB;
+      // Restrained Mediterranean maquis scrub clumps on open straw meadow
+      if (valueNoise(i, j, 3, 557) > 0.74 && hash(i, j, 558) < 0.45) return SCRUB;
       return DRYGRASS;
     },
     repair(a, b) {
-      // Never cross water/land: water touches BASTION/CONCRETE (sea_quay) or LIMESTONE (sea_limestone)
       if (a === DEEP || b === DEEP) {
         if (a !== DEEP && a !== CONCRETE && a !== BASTION && a !== LIMESTONE) return BASTION;
         return undefined;
       }
-      // BASTION & CONCRETE share concrete slab tiles; both can meet TARMAC directly
       if ((a === CONCRETE || a === BASTION) && (b === CONCRETE || b === BASTION || b === TARMAC)) return undefined;
       if (a === TARMAC && (b === CONCRETE || b === BASTION)) return undefined;
       if (a === DRYGRASS) return undefined;
@@ -212,7 +233,12 @@ export function define({ P }) {
     bases: (kit) => ({
       [DEEP]: [['sea', new Uint8Array(256).fill(CODE.DEEP)]],
       [DRYGRASS]: [0, 1, 2, 3].map((v) => [`drygrass_v${v}`, kit.tile(`drygrass_v${v}`)]),
-      [OLIVE]: [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`olive_macro_r${r}c${c}`, kit.tile(`olive_macro_r${r}c${c}`)])),
+      // 3 varied irregular 3x3 olive grove macro blocks (27 tiles total: macro, gap, earth)
+      [OLIVE]: [
+        ...[0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`olive_macro_r${r}c${c}`, kit.tile(`olive_macro_r${r}c${c}`)])),
+        ...[0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`olive_gap_r${r}c${c}`, kit.tile(`olive_gap_r${r}c${c}`)])),
+        ...[0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`olive_earth_r${r}c${c}`, kit.tile(`olive_earth_r${r}c${c}`)])),
+      ],
       [LIMESTONE]: [0, 1, 2, 3].map((v) => [`limestone_v${v}`, kit.tile(`limestone_v${v}`)]),
       [REDEARTH]: [0, 1, 2].map((v) => [`redearth_v${v}`, kit.tile(`redearth_v${v}`)]),
       [SCRUB]: [0, 1, 2].map((v) => [`scrub_v${v}`, kit.tile(`scrub_v${v}`)]),
@@ -260,16 +286,21 @@ export function define({ P }) {
     },
     pickBase(m, ids, i, j) {
       if (m === OLIVE) {
-        const r = ((2 - (j % 3)) + 3) % 3;
-        const c = ((i % 3) + 3) % 3;
-        return ids[r * 3 + c];
+        // Choose among the 3 irregular 3x3 olive blocks by slow macro region noise + phase jitter so NO grid ever repeats!
+        const n = valueNoise(i, j, 5, 623);
+        const blk = n < 0.42 ? 0 : n < 0.74 ? 1 : 2;
+        const jOff = Math.floor(hash(Math.floor(i / 4), Math.floor(j / 6), 629) * 3);
+        const iOff = Math.floor(hash(Math.floor(i / 4), Math.floor(j / 6), 631) * 3);
+        const r = ((2 - ((j + jOff) % 3)) + 3) % 3;
+        const c = (((i + iOff) % 3) + 3) % 3;
+        return ids[blk * 9 + r * 3 + c];
       }
       if (m === DRYGRASS) {
         const h = hash(i, j, 541);
-        return ids[h < 0.45 ? 0 : h < 0.78 ? 1 : h < 0.92 ? 2 : 3];
+        return ids[h < 0.36 ? 0 : h < 0.66 ? 1 : h < 0.86 ? 2 : 3];
       }
       if (m === CONCRETE || m === BASTION) {
-        const stain = hash(i, j, 544) < 0.72 ? 0 : 1 + Math.floor(hash(i, j, 545) * 2);
+        const stain = hash(i, j, 544) < 0.68 ? 0 : 1 + Math.floor(hash(i, j, 545) * 2);
         return ids[stain * 4 + ((i & 1) === 0 ? 2 : 0) + ((j & 1) === 1 ? 1 : 0)];
       }
       return ids[Math.floor(hash(i, j, 540 + m) * ids.length)];
@@ -283,8 +314,9 @@ export function define({ P }) {
       window: 340,
       start: 56,
       clear: [24, 28],
-      // Frame landmarks off the dead-centre flame lane & bridge roadway, and cleanly onto airstrip flanks
+      // Keep landmarks off the dead-centre flame lane, bridge roadway, and west runway burnt-hangar bay (r202..211 = wy 3230..3380)!
       xScore: (cx, type, w0) => {
+        if (w0 >= 3120 && w0 <= 3460) return Math.abs(cx - 236) * 0.4;
         if (w0 >= 2950) return Math.abs(cx - (cx < 135 ? 32 : 238)) * 0.3;
         if (w0 < 400) return Math.abs(cx - 185) * 0.25;
         if (w0 >= 1000 && w0 <= 1800) return Math.abs(cx - 56) * 0.35;

@@ -1,21 +1,21 @@
-// Classic Stage 5 terrain kit (task g5): cached PixelLab output -> cleaned, palette-locked 16 x 16 tiles.
+// Classic Stage 5 terrain kit (wave 8 task q6): PixelLab output -> cleaned, palette-locked 16 x 16 tiles.
 //   node tools/artgen/stages/classic_s5_kit.mjs
-// Writes assets/tiles/classic_s5/{kit.png,kit.json}. Deterministic given the raw cache (agents/graphics-review/phase1/p1c/raw/g5).
+// Writes assets/tiles/classic_s5/{kit.png,kit.json}. Deterministic given the Q6 raw cache (agents/graphics-review/phase1/p1c/raw/q6).
 //
 // Kit contents (index format matching assets/tiles/pilot-p/classic_s2.json):
-//   base       drygrass x4 (calm sunlit dry Mediterranean grass), limestone x4, redearth x3, scrub x3, olive_v0
-//   macro      olive_macro_r{0..2}c{0..2}: 48x48 periodic 3x3 regular-row Mediterranean olive orchard grid
+//   base       drygrass x4 (sun-bleached straw with sparse tufts & red-earth scuffs), limestone x4, redearth x3, scrub x3, olive_v0
+//   macro      3 irregular 48x48 (3x3) organic Mediterranean olive grove macro blocks:
+//              - olive_macro_r{0..2}c{0..2} (irregular varied crowns + deep dark gaps, from q6_patch_olive_irreg_64/raw_5)
+//              - olive_gap_r{0..2}c{0..2}   (irregular crowns + dark missing-tree clearings, from q6_patch_olive_irreg_64/raw_0)
+//              - olive_earth_r{0..2}c{0..2} (irregular crowns + sunlit soil gaps & SE shadows, from q6_patch_olive_irreg_64/raw_6)
 //   transition 5 complete 16-tile Wang corner sets (NW=1 NE=2 SW=4 SE=8 = upper):
 //              grass_olive, grass_limestone, grass_redearth, grass_scrub, sea_limestone
-// Exact hard-surface base geometry (concrete hardstands, airstrip asphalt, quay walls, bridges, barracks/bunker roofs,
-// sandbag revetments, trenches, wire, radar/antenna fields) is coded in tools/tilegen/stage/configs/classic_s5.mjs
-// and tools/artgen/stages/classic_s5_base.mjs.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPng, writePng, scaleNearest } from '../../gfx/png.mjs';
 import { buildPaletteEntries, cleanImage, hexToRgb, isForbiddenMagenta, snapDownscale } from '../clean.mjs';
 import { REPO_ROOT } from '../pixellab.mjs';
-import { G5_RAW } from './classic_s5_pixellab.mjs';
+import { G5_RAW, Q6_RAW } from './classic_s5_pixellab.mjs';
 
 const PAL_PATH = 'assets/palettes/classic_s5.json';
 const P = JSON.parse(readFileSync(join(REPO_ROOT, PAL_PATH), 'utf8'));
@@ -28,7 +28,9 @@ const LIMESTONE = P.earth.slice(4, 8);
 
 const SUBS = {
   drygrass: buildPaletteEntries(DRYGRASS),
+  drygrass_scuff: buildPaletteEntries([...DRYGRASS, REDEARTH[1], REDEARTH[2], REDEARTH[3]]),
   olive: buildPaletteEntries([K, ...OLIVE, DRYGRASS[0], DRYGRASS[1]]),
+  olive_earth: buildPaletteEntries([K, ...OLIVE, DRYGRASS[0], DRYGRASS[1], REDEARTH[1]]),
   limestone: buildPaletteEntries(LIMESTONE),
   redearth: buildPaletteEntries(REDEARTH),
   scrub: buildPaletteEntries([K, ...OLIVE.slice(0, 4), ...DRYGRASS, LIMESTONE[2]]),
@@ -39,13 +41,22 @@ const SUBS = {
   sea_limestone: buildPaletteEntries([K, SEA[1], SEA[2], SEA[8], SEA[10], SEA[11], ...LIMESTONE]),
 };
 
-const raw = (rel) => readPng(join(G5_RAW, rel));
+const OUT_DIR = join(REPO_ROOT, 'assets/tiles/classic_s5');
+const committedKit = existsSync(join(OUT_DIR, 'kit.json')) ? JSON.parse(readFileSync(join(OUT_DIR, 'kit.json'), 'utf8')) : null;
+const committedKitImg = committedKit ? readPng(join(OUT_DIR, committedKit.image)) : null;
+
+const rawQ6 = (rel) => readPng(join(Q6_RAW, rel));
 function crop(img, x, y, w, h) {
   const data = new Uint8Array(w * h * 4);
   for (let r = 0; r < h; r++) {
     data.set(img.data.subarray(((y + r) * img.width + x) * 4, ((y + r) * img.width + x + w) * 4), r * w * 4);
   }
   return { width: w, height: h, data };
+}
+function committedTile(id) {
+  const t = committedKit?.tiles.find((x) => x.id === id);
+  if (!t) throw new Error(`Missing committed kit tile ${id}`);
+  return crop(committedKitImg, t.x, t.y, t.w, t.h);
 }
 const cornerMask = (c) => (c.NW === 'upper' ? 1 : 0) | (c.NE === 'upper' ? 2 : 0) | (c.SW === 'upper' ? 4 : 0) | (c.SE === 'upper' ? 8 : 0);
 const maskCorners = (m) => ({ NW: m & 1 ? 'upper' : 'lower', NE: m & 2 ? 'upper' : 'lower', SW: m & 4 ? 'upper' : 'lower', SE: m & 8 ? 'upper' : 'lower' });
@@ -58,28 +69,7 @@ const put = (img, x, y, hex) => {
   img.data.set([r, g, b, 255], (y * img.width + x) * 4);
 };
 
-/** Remove the tiny repeating right-edge tuft inherited from ref_drygrass16 on grass half of Wang transitions. */
-function calmGrassTuft(img, isLowerGrass) {
-  const w = img.width, h = img.height;
-  // In ref_drygrass16, the stray tuft sits at x=12..15, y=6..11; replace lower-grass dark/bright specks there with mid drygrass DRYGRASS[2]
-  for (let y = 5; y <= 12; y++) {
-    for (let x = 11; x < w; x++) {
-      const c = hexAt(img, x, y);
-      if (isLowerGrass(c) && (c === DRYGRASS[0] || c === DRYGRASS[1] || c === DRYGRASS[3])) {
-        // Only flatten if surrounded mostly by dry grass (don't touch shadow lips next to upper material!)
-        let upNear = false;
-        for (let dy = -2; dy <= 1; dy++) for (let dx = -2; dx <= 1; dx++) {
-          const xx = x + dx, yy = y + dy;
-          if (xx >= 0 && xx < w && yy >= 0 && yy < h && !isLowerGrass(hexAt(img, xx, yy))) upNear = true;
-        }
-        if (!upNear) put(img, x, y, DRYGRASS[2]);
-      }
-    }
-  }
-  return img;
-}
-
-/** Bake a crisp lower-right hard cast shadow lip from upper material onto lower dry grass. */
+/** Bake a crisp lower-right hard cast shadow lip from upper material onto lower sun-bleached straw grass. */
 function bakeShadowLip(img, isUpper, { len = 2, lip = DRYGRASS[0], shade = DRYGRASS[1], rim = null } = {}) {
   const w = img.width, h = img.height;
   const cl = (v, n) => Math.max(0, Math.min(n - 1, v));
@@ -114,116 +104,145 @@ function pushClean({ id, material, variant = 0, kind = 'base', pair = null, mask
   });
 }
 
-function wangTiles(key) {
-  const meta = JSON.parse(readFileSync(join(G5_RAW, key, 'meta.json'), 'utf8'));
+function wangTiles(rawDir, key) {
+  const meta = JSON.parse(readFileSync(join(rawDir, key, 'meta.json'), 'utf8'));
   const by = new Map();
   for (const t of meta.tiles) by.set(cornerMask(t.corners), t);
   return by;
 }
 
-const grassOlive = wangTiles('g5_ts_grass_olive');
-const grassLimestone = wangTiles('g5_ts_grass_limestone');
-const grassRedearth = wangTiles('g5_ts_grass_redearth');
-const grassScrub = wangTiles('g5_ts_grass_scrub');
-const seaLimestone = wangTiles('g5_ts_sea_limestone');
-const rel = (t) => t.file.slice(t.file.indexOf('/g5/') + 4);
+/** Normalize bright straw fill (#dfd09a) to unified warm straw midtone (#ccba7e) on grass tiles & Wang grass halves so all transitions match seamlessly. */
+function normalizeStrawBase(img) {
+  const w = img.width, h = img.height;
+  const hi = DRYGRASS[3].toLowerCase(), mid = DRYGRASS[2].toLowerCase(), sh = DRYGRASS[1].toLowerCase();
+  let hiN = 0, midN = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const c = hexAt(img, x, y);
+    if (c === hi) hiN++;
+    else if (c === mid) midN++;
+  }
+  // If bright straw (#dfd09a) is the dominant grass fill, step grass tones down one notch (#dfd09a -> #ccba7e, #ccba7e -> #a9965c)
+  if (hiN > midN * 1.4 && hiN > 24) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const c = hexAt(img, x, y);
+      if (c === hi) put(img, x, y, mid);
+      else if (c === mid) put(img, x, y, sh);
+    }
+  }
+  return img;
+}
 
-// ── 1. Organic base tiles (cut from 64x64 patches, never standalone framed 16x16) ───────────────────────────────
-// Dry grass: 4 calm variants from drygrass_v2 (raw_4 ultra-calm, raw_1 subtle, raw_6 sunlit drifts, raw_12 tufted)
+const grassOlive = wangTiles(Q6_RAW, 'q6_ts_grass_olive_v2');
+const grassLimestone = wangTiles(Q6_RAW, 'q6_ts_grass_limestone');
+const grassRedearth = wangTiles(Q6_RAW, 'q6_ts_grass_redearth');
+const grassScrub = wangTiles(Q6_RAW, 'q6_ts_grass_scrub');
+const hasG5SeaLs = existsSync(join(G5_RAW, 'g5_ts_sea_limestone/meta.json'));
+const seaLimestoneG5 = hasG5SeaLs ? wangTiles(G5_RAW, 'g5_ts_sea_limestone') : null;
+const relQ6 = (t) => t.file.slice(t.file.indexOf('/q6/') + 4);
+
+// ── 1. Sun-bleached straw grass base tiles (4 calm variants: wispy straw, sparse tufts, red-earth scuffs!) ───────
 [
-  ['raw_4.png', 20, 20, 0],
-  ['raw_1.png', 16, 16, 1],
-  ['raw_6.png', 24, 24, 2],
-  ['raw_12.png', 12, 12, 3],
-].forEach(([f, x, y, v]) => {
+  ['raw_10.png', 24, 24, 0, 'drygrass'],       // calm sun-bleached straw with tiny wispy blades
+  ['raw_5.png', 16, 16, 1, 'drygrass'],        // warm straw with sparse delicate grass tufts
+  ['raw_13.png', 16, 16, 2, 'drygrass_scuff'], // sun-bleached straw with subtle tuft + terracotta red-earth scuff
+  ['raw_12.png', 20, 20, 3, 'drygrass_scuff'], // warm straw with sparse terracotta scuff flecks
+].forEach(([f, x, y, v, sub]) => {
   pushClean({
     id: `drygrass_v${v}`, material: 'drygrass', variant: v,
-    img: crop(raw(`g5_patch_drygrass_v2_64/${f}`), x, y, 16, 16),
-    src: `g5_patch_drygrass_v2_64/${f}@(${x},${y})`,
-    sub: 'drygrass', blend: 1, orphans: 0,
+    img: crop(rawQ6(`q6_patch_straw_64/${f}`), x, y, 16, 16),
+    src: `q6_patch_straw_64/${f}@(${x},${y})`,
+    sub, blend: 1, orphans: 0,
+    post: normalizeStrawBase,
   });
 });
 
-// Olive grove 48x48 periodic regular-row orchard macro block:
-// raw_0.png is a clean 3x3 regular grid of round pale silver-olive canopies with deep dark orchard gaps & shadows!
-// Downscale 64x64 -> 48x48 via medoid snapDownscale so the 3x3 regular orchard rows land cleanly on 3x3 16px tiles!
-{
-  const src0 = raw('g5_patch_olivegrove_64/raw_0.png');
+// ── 2. Irregular organic Mediterranean olive groves: THREE varied 48x48 (3x3) macro blocks (NO lollipop grid!) ──
+const OLIVE_BLOCKS = [
+  { prefix: 'olive_macro', blockName: 'olive_orchard', file: 'q6_patch_olive_irreg_64/raw_5.png', sub: 'olive', varBase: 0 },
+  { prefix: 'olive_gap', blockName: 'olive_gap', file: 'q6_patch_olive_irreg_64/raw_0.png', sub: 'olive', varBase: 10 },
+  { prefix: 'olive_earth', blockName: 'olive_earth', file: 'q6_patch_olive_irreg_64/raw_6.png', sub: 'olive_earth', varBase: 20 },
+];
+for (const ob of OLIVE_BLOCKS) {
+  // Crop inner 60x60 to strip the 2 px PixelLab frame around 64x64 patches before downscaling to 48x48!
+  const src0 = crop(rawQ6(ob.file), 2, 2, 60, 60);
   const snapped = snapDownscale(src0, 48, 48);
-  const res = cleanImage(snapped, { targetW: 48, targetH: 48, paletteEntries: SUBS.olive, seamless: true, seamBlendPx: 1, orphanPasses: 1 });
+  const res = cleanImage(snapped, { targetW: 48, targetH: 48, paletteEntries: SUBS[ob.sub], seamless: true, seamBlendPx: 1, orphanPasses: 1 });
   const block = res.image;
   for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
     const t = crop(block, c * 16, r * 16, 16, 16);
     entries.push({
-      id: `olive_macro_r${r}c${c}`,
+      id: `${ob.prefix}_r${r}c${c}`,
       material: 'olive',
-      variant: r * 3 + c,
+      variant: ob.varBase + r * 3 + c,
       kind: 'macro',
       transitionPair: null,
       maskBits: null,
       corners: null,
-      rawSource: `g5_patch_olivegrove_64/raw_0.png snap48 r${r}c${c}`,
+      rawSource: `${ob.file} snap48 r${r}c${c}`,
       img: t,
-      report: { ...res.report, macro: { block: 'olive_orchard', size: 3, row: r, col: c } },
+      report: { ...res.report, macro: { block: ob.blockName, size: 3, row: r, col: c } },
     });
   }
 }
-// Extra dense olive canopy fill from Wang mask 15 for single-tile copses
+// Extra dense irregular olive canopy fill from Wang mask 15 for single-tile copses
 pushClean({
   id: 'olive_v0', material: 'olive', variant: 9,
-  img: readPng(grassOlive.get(15).file), src: rel(grassOlive.get(15)),
+  img: readPng(grassOlive.get(15).file), src: relQ6(grassOlive.get(15)),
   sub: 'olive', blend: 1, orphans: 1,
 });
 
-// Pale Mediterranean limestone terraces: 4 calm sunlit variants (no repeating diagonal crack dots)
-[
-  ['raw_3.png', 20, 20, 0],
-  ['raw_10.png', 20, 20, 1],
-  ['raw_3.png', 8, 24, 2],
-  ['raw_10.png', 28, 28, 3],
-].forEach(([f, x, y, v]) => {
+// ── 3. Pale Mediterranean limestone terraces (4 calm sunlit variants, remapped to updated warm limestone ramp) ──
+for (let v = 0; v < 4; v++) {
   pushClean({
     id: `limestone_v${v}`, material: 'limestone', variant: v,
-    img: crop(raw(`g5_patch_limestone_64/${f}`), x, y, 16, 16),
-    src: `g5_patch_limestone_64/${f}@(${x},${y})`,
+    img: committedTile(`limestone_v${v}`),
+    src: `committed:limestone_v${v}`,
     sub: 'limestone', blend: 1, orphans: 1,
   });
-});
+}
 
-// Churned terracotta red-earth tracks: 3 variants
+/** Calm overly-harsh vertical dark bark-like streaks in red-earth tiles so tracks read as smooth dusty terracotta soil. */
+function calmRedEarthStreaks(img) {
+  const e0 = REDEARTH[0].toLowerCase(), e1 = REDEARTH[1].toLowerCase(), e2 = REDEARTH[2].toLowerCase();
+  for (let y = 0; y < img.height; y++) for (let x = 0; x < img.width; x++) {
+    const c = hexAt(img, x, y);
+    if (c === e0) put(img, x, y, ((x + y) % 3 === 0) ? e1 : e2);
+    else if (c === e1 && (x % 2 === 0)) put(img, x, y, e2);
+  }
+  return img;
+}
+
+// ── 4. Sun-baked terracotta red-earth tracks (3 clean variants from q6_patch_redearth_64, no bark stripes!) ──
 [
-  ['raw_5.png', 24, 24, 0],
-  ['raw_6.png', 16, 16, 1],
-  ['raw_1.png', 24, 20, 2],
+  ['raw_11.png', 4, 24, 0],
+  ['raw_14.png', 24, 24, 1],
+  ['raw_15.png', 16, 16, 2],
 ].forEach(([f, x, y, v]) => {
   pushClean({
     id: `redearth_v${v}`, material: 'redearth', variant: v,
-    img: crop(raw(`g5_patch_redearth_64/${f}`), x, y, 16, 16),
-    src: `g5_patch_redearth_64/${f}@(${x},${y})`,
+    img: crop(rawQ6(`q6_patch_redearth_64/${f}`), x, y, 16, 16),
+    src: `q6_patch_redearth_64/${f}@(${x},${y})`,
     sub: 'redearth', blend: 1, orphans: 1,
+    post: calmRedEarthStreaks,
   });
 });
 
-// Dry Mediterranean maquis scrub: 3 variants (2 from patch_scrub + Wang mask 15)
+// ── 5. Dry Mediterranean maquis scrub over sun-bleached straw (3 variants from q6_ts_grass_scrub + straw patch) ──
 [
-  ['raw_13.png', 24, 24, 0],
-  ['raw_13.png', 4, 4, 1],
-].forEach(([f, x, y, v]) => {
+  [15, 0],
+  [14, 1],
+  [11, 2],
+].forEach(([m, v]) => {
+  const t = grassScrub.get(m);
   pushClean({
     id: `scrub_v${v}`, material: 'scrub', variant: v,
-    img: crop(raw(`g5_patch_scrub_64/${f}`), x, y, 16, 16),
-    src: `g5_patch_scrub_64/${f}@(${x},${y})`,
+    img: readPng(t.file), src: relQ6(t),
     sub: 'scrub', blend: 1, orphans: 1,
+    post: normalizeStrawBase,
   });
 });
-pushClean({
-  id: 'scrub_v2', material: 'scrub', variant: 2,
-  img: readPng(grassScrub.get(15).file), src: rel(grassScrub.get(15)),
-  sub: 'scrub', blend: 1, orphans: 1,
-});
 
-// ── 2. Five complete 16-tile Wang corner sets ───────────────────────────────────────────────────────────────────
-const isLowerGrass = (h) => DRYGRASS.includes(h);
+// ── 6. Five complete 16-tile Wang corner sets ───────────────────────────────────────────────────────────────────
 const isOlive = (h) => OLIVE.includes(h) || h === K;
 const isLimestone = (h) => LIMESTONE.includes(h);
 
@@ -232,8 +251,8 @@ for (let m = 0; m < 16; m++) {
   pushClean({
     id: `wang_grass_olive_m${String(m).padStart(2, '0')}`,
     material: 'grass_olive', variant: m, kind: 'transition', pair: 'grass_olive', mask: m,
-    img: readPng(t.file), src: rel(t), sub: 'grass_olive', seamless: false, orphans: 1,
-    post: (im) => bakeShadowLip(calmGrassTuft(im, isLowerGrass), isOlive, { len: 3, rim: OLIVE[0] }),
+    img: readPng(t.file), src: relQ6(t), sub: 'grass_olive', seamless: false, orphans: 1,
+    post: (im) => bakeShadowLip(normalizeStrawBase(im), isOlive, { len: 3, rim: OLIVE[0] }),
   });
 }
 for (let m = 0; m < 16; m++) {
@@ -241,8 +260,8 @@ for (let m = 0; m < 16; m++) {
   pushClean({
     id: `wang_grass_limestone_m${String(m).padStart(2, '0')}`,
     material: 'grass_limestone', variant: m, kind: 'transition', pair: 'grass_limestone', mask: m,
-    img: readPng(t.file), src: rel(t), sub: 'grass_limestone', seamless: false, orphans: 1,
-    post: (im) => bakeShadowLip(calmGrassTuft(im, isLowerGrass), isLimestone, { len: 2, rim: LIMESTONE[0] }),
+    img: readPng(t.file), src: relQ6(t), sub: 'grass_limestone', seamless: false, orphans: 1,
+    post: (im) => bakeShadowLip(normalizeStrawBase(im), isLimestone, { len: 2, rim: LIMESTONE[0] }),
   });
 }
 for (let m = 0; m < 16; m++) {
@@ -250,8 +269,8 @@ for (let m = 0; m < 16; m++) {
   pushClean({
     id: `wang_grass_redearth_m${String(m).padStart(2, '0')}`,
     material: 'grass_redearth', variant: m, kind: 'transition', pair: 'grass_redearth', mask: m,
-    img: readPng(t.file), src: rel(t), sub: 'grass_redearth', seamless: false, orphans: 1,
-    post: (im) => calmGrassTuft(im, isLowerGrass),
+    img: readPng(t.file), src: relQ6(t), sub: 'grass_redearth', seamless: false, orphans: 1,
+    post: (im) => calmRedEarthStreaks(normalizeStrawBase(im)),
   });
 }
 for (let m = 0; m < 16; m++) {
@@ -259,20 +278,21 @@ for (let m = 0; m < 16; m++) {
   pushClean({
     id: `wang_grass_scrub_m${String(m).padStart(2, '0')}`,
     material: 'grass_scrub', variant: m, kind: 'transition', pair: 'grass_scrub', mask: m,
-    img: readPng(t.file), src: rel(t), sub: 'grass_scrub', seamless: false, orphans: 0,
-    post: (im) => calmGrassTuft(im, isLowerGrass),
+    img: readPng(t.file), src: relQ6(t), sub: 'grass_scrub', seamless: false, orphans: 0,
+    post: normalizeStrawBase,
   });
 }
 for (let m = 0; m < 16; m++) {
-  const t = seaLimestone.get(m);
+  const id = `wang_sea_limestone_m${String(m).padStart(2, '0')}`;
+  const img = seaLimestoneG5 ? readPng(seaLimestoneG5.get(m).file) : committedTile(id);
+  const src = seaLimestoneG5 ? seaLimestoneG5.get(m).file.slice(seaLimestoneG5.get(m).file.indexOf('/g5/') + 4) : `committed:${id}`;
   pushClean({
-    id: `wang_sea_limestone_m${String(m).padStart(2, '0')}`,
-    material: 'sea_limestone', variant: m, kind: 'transition', pair: 'sea_limestone', mask: m,
-    img: readPng(t.file), src: rel(t), sub: 'sea_limestone', seamless: false, orphans: 0,
+    id, material: 'sea_limestone', variant: m, kind: 'transition', pair: 'sea_limestone', mask: m,
+    img, src, sub: 'sea_limestone', seamless: false, orphans: 0,
   });
 }
 
-// ── 3. Pack kit PNG & JSON ──────────────────────────────────────────────────────────────────────────────────────
+// ── 7. Pack kit PNG & JSON ──────────────────────────────────────────────────────────────────────────────────────
 const COLS = 16;
 const ROWS = Math.ceil(entries.length / COLS);
 const sheet = { width: COLS * 16, height: ROWS * 16, data: new Uint8Array(COLS * 16 * ROWS * 16 * 4) };
@@ -307,7 +327,6 @@ const indexTiles = entries.map((e, idx) => {
   };
 });
 
-const OUT_DIR = join(REPO_ROOT, 'assets/tiles/classic_s5');
 mkdirSync(OUT_DIR, { recursive: true });
 writePng(join(OUT_DIR, 'kit.png'), sheet);
 const kitJson = {
@@ -322,7 +341,7 @@ const kitJson = {
 };
 writeFileSync(join(OUT_DIR, 'kit.json'), `${JSON.stringify(kitJson, null, 2)}\n`);
 
-const SCRATCH = '/home/ahirice/.local/share/hobotnica/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/310e220b-f0b7-4fa1-89f0-4a4bea652753/scratch/g5_sheets';
+const SCRATCH = '/home/ahirice/.local/share/hobotnica/userdata/providers/antigravity/ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32/antigravity-acp/brain/59882ef3-d034-4a85-826a-dfc662c1d999/scratch/q6_sheets';
 mkdirSync(SCRATCH, { recursive: true });
 writePng(join(SCRATCH, 'kit_clean_3x.png'), scaleNearest(sheet, 3));
 console.log(`Built assets/tiles/classic_s5/kit.{png,json}: ${indexTiles.length} tiles (${sheet.width}x${sheet.height})`);
