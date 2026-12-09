@@ -9,7 +9,6 @@
  */
 import { PLANE_HULLS } from '@content/planeHulls';
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
-import type { BiomeSectorId } from '../biomes';
 import type { RenderLayerId } from '../palette';
 import type { BakeOptions, BakedSprite2x } from './bakery/px2x';
 import { bakeTerrainAndFxSprites2x } from './bakery/terrainAndFx';
@@ -166,42 +165,12 @@ export function bakeCoreSprites(opts?: {
   return out;
 }
 
-/** Runtime Core Atlas sprites mounted by `PixiRenderer` (48 Core 2× + 143 v0.8 1× FX). */
+/** Runtime Core Atlas sprites mounted by `PixiRenderer` (49 Core 2× + 667 v0.8 1× FX). */
 export function bakeCoreAtlasSprites(opts?: {
   readonly includeNormals?: boolean;
   readonly includeV8Fx?: boolean;
 }): Map<SpriteId, RawBakedSprite> {
   return bakeCoreSprites(opts);
-}
-
-export type SectorPackBaker = (opts: { readonly includeNormals: boolean }) => Map<SpriteId, RawBakedSprite>;
-
-const SECTOR_PACK_BAKERS = new Map<string, SectorPackBaker>();
-
-/** Register a custom per-sector sprite pack baker (used by unit tests). */
-export function registerSectorPackBaker(
-  sectorId: BiomeSectorId | (string & {}),
-  baker: SectorPackBaker,
-): void {
-  SECTOR_PACK_BAKERS.set(sectorId, baker);
-}
-
-/** Unregister a custom per-sector sprite pack baker. */
-export function unregisterSectorPackBaker(sectorId: BiomeSectorId | (string & {})): void {
-  SECTOR_PACK_BAKERS.delete(sectorId);
-}
-
-/**
- * Return a custom registered sector pack baker's sprites, or an empty map
- * (runtime sector sprites come from the committed per-stage v0.8 sprite packs).
- */
-export function bakeSectorPack(
-  sectorId: BiomeSectorId | (string & {}),
-  opts?: { readonly includeNormals?: boolean },
-): Map<SpriteId, RawBakedSprite> {
-  const baker = SECTOR_PACK_BAKERS.get(sectorId);
-  if (!baker) return new Map();
-  return baker({ includeNormals: opts?.includeNormals ?? false });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

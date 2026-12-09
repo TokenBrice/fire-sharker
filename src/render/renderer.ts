@@ -136,7 +136,7 @@ import {
   type HybridSpriteAtlas,
   type SpriteAtlas,
 } from './sprites/atlas';
-import { bakeCoreAtlasSprites, bakeSectorPack, type RawBakedSprite, type SpriteId } from './sprites/proceduralBakery';
+import { bakeCoreAtlasSprites, type RawBakedSprite, type SpriteId } from './sprites/proceduralBakery';
 import {
   PLANE_PROPULSION,
   PLANE_WING_POD_SOCKETS,
@@ -331,8 +331,7 @@ export const ENEMY_SPRITES: Readonly<Partial<Record<string, SpriteId>>> = {
 
 /**
  * Resolve the Sector Pack ID for any Core (`sec_1..sec_6`) or Classic (`classic_s1..classic_s10`)
- * sector directly to itself so every Classic stage mounts its own dedicated Sector Pack
- * (`bakeSectorPack` safely falls back to Sector 1 pack if a custom baker is not yet registered).
+ * sector directly to itself so every stage mounts its own dedicated v0.8 stage sprite packs.
  */
 export function resolveSectorPackId(sectorId: BiomeSectorId | (string & {})): BiomeSectorId | (string & {}) {
   return sectorId;
@@ -2020,14 +2019,12 @@ export class PixiRenderer {
         ? new Map<string, RawBakedSprite | AtlasBakedInput>([...this.bakedCore, ...this.v8CoreBundle.sprites])
         : this.bakedCore;
       const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
-      const packSectorId = resolveSectorPackId(sectorId);
-      const sectorBaked = bakeSectorPack(packSectorId, { includeNormals: false });
       const stageBundle = this.v8StageSectorId === sectorId ? this.v8StageBundle : peekV8StagePackBundle(sectorId);
       this.v8StageBundle = stageBundle;
       this.v8StageSectorId = stageBundle ? sectorId : null;
-      this.mountSectorAtlasWithV8(hybrid, sectorId, sectorBaked, stageBundle);
+      this.mountSectorAtlasWithV8(hybrid, sectorId, stageBundle);
       if (isV8AuditQueryEnabled()) hybrid.setLegacyLookupTracking(true);
-      this.syncMergedBakedView(sectorBaked);
+      this.syncMergedBakedView();
       this.hybridAtlas = hybrid;
       this.atlas = hybrid;
     }
@@ -2326,13 +2323,10 @@ export class PixiRenderer {
   private mountSectorAtlasWithV8(
     hybrid: HybridSpriteAtlas,
     sectorId: string,
-    sectorBaked: ReadonlyMap<SpriteId, RawBakedSprite>,
     stageBundle: V8LoadedPackBundle | null,
   ): void {
-    const mergedSector = stageBundle
-      ? new Map<string, RawBakedSprite | AtlasBakedInput>([...sectorBaked, ...stageBundle.sprites])
-      : sectorBaked;
-    hybrid.mountSectorPack(sectorId, mergedSector, stageBundle ? { pageW: 1024, pageH: 1024 } : undefined);
+    const sectorSprites = stageBundle ? stageBundle.sprites : new Map<string, AtlasBakedInput>();
+    hybrid.mountSectorPack(sectorId, sectorSprites, stageBundle ? { pageW: 1024, pageH: 1024 } : undefined);
     this.v8MountedStageSectorId = stageBundle ? sectorId : null;
     if (this.v8CoreBundle || stageBundle) {
       const mapping = resolveMergedV8Mapping(this.v8CoreBundle, stageBundle, (id) => Object.hasOwn(ENEMIES, id));
@@ -2415,7 +2409,6 @@ export class PixiRenderer {
     const bossSpec = getBossVisualSpecForSector(packSectorId);
 
     if (this.hybridAtlas) {
-      const sectorBaked = bakeSectorPack(packSectorId, { includeNormals: false });
       const stageBundle =
         explicitStageBundle !== undefined
           ? explicitStageBundle
@@ -2424,8 +2417,8 @@ export class PixiRenderer {
             : peekV8StagePackBundle(sectorId);
       this.v8StageBundle = stageBundle;
       this.v8StageSectorId = stageBundle ? sectorId : null;
-      this.mountSectorAtlasWithV8(this.hybridAtlas, sectorId, sectorBaked, stageBundle);
-      this.syncMergedBakedView(sectorBaked);
+      this.mountSectorAtlasWithV8(this.hybridAtlas, sectorId, stageBundle);
+      this.syncMergedBakedView();
     }
 
     this.initBossDynamicTextures(atlas, bossSpec);
@@ -2501,12 +2494,9 @@ export class PixiRenderer {
     this.windGraphics.clear();
   }
 
-  private syncMergedBakedView(sectorBaked: ReadonlyMap<SpriteId, RawBakedSprite>): void {
+  private syncMergedBakedView(): void {
     this.baked.clear();
     for (const [id, raw] of this.bakedCore) {
-      this.baked.set(id, raw);
-    }
-    for (const [id, raw] of sectorBaked) {
       this.baked.set(id, raw);
     }
     this.coverageDirty = true;
