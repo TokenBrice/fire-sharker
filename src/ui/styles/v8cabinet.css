@@ -2373,6 +2373,63 @@ html.fs-v8ui body,
   image-rendering: pixelated;
   box-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 rgb(11 13 26 / 0.72);
 }
+/* Bespoke per-aircraft 144×56 Squadron Plaque bay + live telemetry micro-LEDs */
+.fs-v8ui .fs-v8-plaque-wrap {
+  position: relative;
+  width: calc(144 * var(--px));
+  max-width: 100%;
+  height: calc(56 * var(--px));
+  flex: none;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-plaque-wrap > .fs-v8-cab-plate.is-plaque {
+  width: 100%;
+  height: 100%;
+}
+.fs-v8ui .fs-v8-plaque-leds {
+  position: absolute;
+  top: calc(27 * var(--px));
+  right: calc(12 * var(--px));
+  display: flex;
+  align-items: center;
+  gap: calc(2 * var(--px));
+  padding: var(--px);
+  background: var(--v8-outline);
+  box-shadow: 0 0 0 var(--px) rgb(56 68 90 / 0.65);
+}
+.fs-v8ui .fs-v8-plaque-led {
+  display: block;
+  width: calc(3 * var(--px));
+  height: calc(2 * var(--px));
+  background: #252c39;
+}
+.fs-v8ui .fs-v8-plaque-led.is-cap.is-on {
+  background: #58d8f0;
+  box-shadow: inset 0 0 0 var(--px) rgb(255 255 255 / 0.35);
+  animation: fs-v8-plaque-cap-pulse 1.2s steps(2, end) infinite;
+}
+.fs-v8ui .fs-v8-plaque-wrap.is-wpn_flamer .fs-v8-plaque-led.is-cap.is-on { background: #f2c42c; }
+.fs-v8ui .fs-v8-plaque-wrap.is-wpn_spread .fs-v8-plaque-led.is-cap.is-on { background: #58d8f0; }
+.fs-v8ui .fs-v8-plaque-wrap.is-wpn_beam .fs-v8-plaque-led.is-cap.is-on { background: #50c862; }
+.fs-v8ui .fs-v8-plaque-wrap.is-wpn_seeker .fs-v8-plaque-led.is-cap.is-on { background: #a8f000; }
+.fs-v8ui .fs-v8-plaque-wrap.is-wpn_flame .fs-v8-plaque-led.is-cap.is-on { background: #ffaa24; }
+.fs-v8ui .fs-v8-plaque-led.is-shield.is-on {
+  background: #50c862;
+  box-shadow: inset 0 0 0 var(--px) rgb(168 244 148 / 0.45);
+}
+.fs-v8ui .fs-v8-plaque-led.is-boss-led.is-alert {
+  background: var(--v8-red-4);
+  box-shadow: 0 0 0 var(--px) var(--v8-red-2);
+  animation: fs-v8-plaque-boss-blink 0.7s steps(2, end) infinite;
+}
+@keyframes fs-v8-plaque-cap-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.48; }
+}
+@keyframes fs-v8-plaque-boss-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
 /* Tactical Radar Scope module (left wing solo) */
 .fs-v8ui .fs-v8-radar-panel {
   width: calc(144 * var(--px));
@@ -2496,8 +2553,10 @@ html.fs-v8ui body,
   to { transform: rotate(360deg); }
 }
 .fs-v8ui [data-reduced-flash='on'] .fs-v8-radar-sweep { animation: none !important; transform: rotate(32deg); }
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-plaque-led { animation: none !important; opacity: 1 !important; }
 @media (prefers-reduced-motion: reduce) {
   .fs-v8ui .fs-v8-radar-sweep { animation: none !important; transform: rotate(32deg); }
+  .fs-v8ui .fs-v8-plaque-led { animation: none !important; opacity: 1 !important; }
 }
 /* Compact 720p/800p/900p: keep 2P co-op wings 100% scroll-free, and trim lower speaker on solo if tight */
 @media (max-height: 920px) {
