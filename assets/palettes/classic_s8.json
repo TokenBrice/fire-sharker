@@ -1,6 +1,6 @@
 {
   "stage": "classic_s8",
-  "note": "v0.8 Classic Stage 8 (Reef Armada) palette. Art direction: turquoise coral shallows dropping into midnight-cobalt ocean under man-made sea-fort gun platforms. Ramps run dark to light. Sea (LAGOON_ROLES, 20): shadow SH, midnight-cobalt deep weave D0-D3, crest D4, glint D5; turquoise coral shallows L0-L4 (L0 = steep drop-off shadow lip); coral reef heads under water R0-R3; submerged coral sandbar B0-B1; surf foam F0-F1. Ground (15): tidal shingle S0-S1; cold basalt/granite sea-rock K0-K3; sea-fort armored steel & concrete caissons C0-C5; weathered maritime rust/ochre accents W0-W2. structures = landmark-only ramps (reusing terrain tones to stay compact and cohesive). Bullet-safe: every colour clears OKLab dE >= 12 from enemy-bullet magenta across raw, all CVD modes and high-contrast.",
+  "note": "v0.8 Classic Stage 8 (Reef Armada) palette (p4). Art direction: midnight-cobalt woven ocean with ring-shaped bleached coral-sand atolls enclosing bright turquoise lagoons, white breaking surf on the ocean side, long barrier reefs with deep ship channels, dark kelp/sea-grass beds under shallow water, half-submerged shipwrecks, fishing-net buoy fields, floating docks and sea-fort gun platforms. Sea (28 colours, waterCodes 2..29): SH, D0-D5 midnight-cobalt deep weave; L0-L4 bright turquoise lagoon; R0-R3 coral heads; B0-B1 submerged coral sandbar; F0-F1 white surf; KLP0-KLP2 dark underwater kelp/sea-grass; A0-A3 bleached coral-atoll sand; CR0 warm ochre-coral head accent. Ground (15): tidal shingle S0-S1; cold basalt sea-rock K0-K3; sea-fort armored steel & concrete C0-C5; maritime rust/timber W0-W2. Total 44 <= 48 terrain colours; bullet-safe (OKLab dE >= 12 across raw, all CVD modes and high-contrast).",
   "shared": {
     "black": "#0b0d1a"
   },
@@ -24,7 +24,15 @@
     "#9ed8c4",
     "#bcece0",
     "#b8eef4",
-    "#eefcfc"
+    "#eefcfc",
+    "#041a1e",
+    "#0b3330",
+    "#185444",
+    "#585c4e",
+    "#8e845c",
+    "#d4cca6",
+    "#eee8cc",
+    "#7c4c2e"
   ],
   "ground": [
     "#1e2d3d",
@@ -68,6 +76,12 @@
       "#06567a",
       "#26907a",
       "#7ce4e8"
+    ],
+    "sand": [
+      "#585c4e",
+      "#8e845c",
+      "#d4cca6",
+      "#eee8cc"
     ]
   }
 }

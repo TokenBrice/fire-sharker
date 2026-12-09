@@ -1,123 +1,237 @@
 {
- "version": 1,
- "generator": "tools/spritegen/buildCoreS2Landmarks.ts v1 (Track L)",
- "image": "landmarks.png",
- "imageSha256": "d72462ac4668b1eb07583c360506fb6feddb9e9553ca5ac8d8cdcb1e6c8aee2b",
- "note": "Decorative Core Sector 2 (Azure Armada) Track L set-pieces, top-left anchored, hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs2_<type>.",
- "sprites": [
-  {
-   "id": "v8p_lm_cs2_beacon_tower",
-   "x": 2,
-   "y": 2,
-   "w": 27,
-   "h": 37,
-   "anchorX": 0,
-   "anchorY": 0,
-   "layer": "L0_Terrain",
-   "pixelScale": 1,
-   "silhouette": false,
-   "tags": [
-    "landmark",
-    "decorative",
-    "core_s2",
-    "beacon_tower"
-   ],
-   "colors": 14
-  },
-  {
-   "id": "v8p_lm_cs2_gantry_crane",
-   "x": 31,
-   "y": 2,
-   "w": 35,
-   "h": 45,
-   "anchorX": 0,
-   "anchorY": 0,
-   "layer": "L0_Terrain",
-   "pixelScale": 1,
-   "silhouette": false,
-   "tags": [
-    "landmark",
-    "decorative",
-    "core_s2",
-    "gantry_crane"
-   ],
-   "colors": 14
-  },
-  {
-   "id": "v8p_lm_cs2_radar_mast",
-   "x": 68,
-   "y": 2,
-   "w": 29,
-   "h": 34,
-   "anchorX": 0,
-   "anchorY": 0,
-   "layer": "L0_Terrain",
-   "pixelScale": 1,
-   "silhouette": false,
-   "tags": [
-    "landmark",
-    "decorative",
-    "core_s2",
-    "radar_mast"
-   ],
-   "colors": 14
-  },
-  {
-   "id": "v8p_lm_cs2_palm_grove",
-   "x": 99,
-   "y": 2,
-   "w": 34,
-   "h": 32,
-   "anchorX": 0,
-   "anchorY": 0,
-   "layer": "L0_Terrain",
-   "pixelScale": 1,
-   "silhouette": false,
-   "tags": [
-    "landmark",
-    "decorative",
-    "core_s2",
-    "palm_grove"
-   ],
-   "colors": 12
-  },
-  {
-   "id": "v8p_lm_cs2_supply_barge",
-   "x": 135,
-   "y": 2,
-   "w": 25,
-   "h": 36,
-   "anchorX": 0,
-   "anchorY": 0,
-   "layer": "L0_Terrain",
-   "pixelScale": 1,
-   "silhouette": false,
-   "tags": [
-    "landmark",
-    "decorative",
-    "core_s2",
-    "supply_barge"
-   ],
-   "colors": 14
-  },
-  {
-   "id": "v8p_lm_cs2_sea_stack",
-   "x": 162,
-   "y": 2,
-   "w": 34,
-   "h": 31,
-   "anchorX": 0,
-   "anchorY": 0,
-   "layer": "L0_Terrain",
-   "pixelScale": 1,
-   "silhouette": false,
-   "tags": [
-    "landmark",
-    "decorative",
-    "core_s2",
-    "sea_stack"
-   ],
-   "colors": 12
-  }
- ]
+  "version": 1,
+  "generator": "tools/artgen/stages/core_s2_landmarks.mjs (p4 PixelLab)",
+  "image": "landmarks.png",
+  "imageSha256": "50f2d94dfd21abaa64f6bd44d951c456396724bca3c68a877552dd8d5d49bf50",
+  "note": "Decorative Core Sector 2 (Azure Armada) PixelLab open-ocean naval set-pieces: sunlit golden sand lighthouse atolls, armored sea-fort moles & bastions, sunken naval cruiser, floating drydocks, channel buoy lines, and palm-wharf sand atolls. Top-left anchored, hard cast shadow #0b0d1a @ 150.",
+  "sprites": [
+    {
+      "id": "v8p_lm_cs2_lighthouse_atoll",
+      "x": 2,
+      "y": 2,
+      "w": 61,
+      "h": 67,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "lighthouse_atoll"
+      ],
+      "colors": 11
+    },
+    {
+      "id": "v8p_lm_cs2_lighthouse_pier",
+      "x": 65,
+      "y": 2,
+      "w": 64,
+      "h": 63,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "lighthouse_pier"
+      ],
+      "colors": 11
+    },
+    {
+      "id": "v8p_lm_cs2_sea_fort_mole",
+      "x": 131,
+      "y": 2,
+      "w": 66,
+      "h": 55,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "sea_fort_mole"
+      ],
+      "colors": 10
+    },
+    {
+      "id": "v8p_lm_cs2_sea_bastion",
+      "x": 199,
+      "y": 2,
+      "w": 67,
+      "h": 58,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "sea_bastion"
+      ],
+      "colors": 10
+    },
+    {
+      "id": "v8p_lm_cs2_fort_tower",
+      "x": 268,
+      "y": 2,
+      "w": 60,
+      "h": 56,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "fort_tower"
+      ],
+      "colors": 11
+    },
+    {
+      "id": "v8p_lm_cs2_sunken_cruiser",
+      "x": 2,
+      "y": 71,
+      "w": 71,
+      "h": 50,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "sunken_cruiser"
+      ],
+      "colors": 9
+    },
+    {
+      "id": "v8p_lm_cs2_floating_drydock",
+      "x": 75,
+      "y": 71,
+      "w": 56,
+      "h": 70,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "floating_drydock"
+      ],
+      "colors": 10
+    },
+    {
+      "id": "v8p_lm_cs2_drydock_crates",
+      "x": 133,
+      "y": 71,
+      "w": 59,
+      "h": 70,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "drydock_crates"
+      ],
+      "colors": 8
+    },
+    {
+      "id": "v8p_lm_cs2_buoy_line",
+      "x": 194,
+      "y": 71,
+      "w": 57,
+      "h": 55,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "buoy_line"
+      ],
+      "colors": 9
+    },
+    {
+      "id": "v8p_lm_cs2_buoy_boom",
+      "x": 253,
+      "y": 71,
+      "w": 60,
+      "h": 55,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "buoy_boom"
+      ],
+      "colors": 8
+    },
+    {
+      "id": "v8p_lm_cs2_atoll_wharf",
+      "x": 315,
+      "y": 71,
+      "w": 63,
+      "h": 71,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "atoll_wharf"
+      ],
+      "colors": 12
+    },
+    {
+      "id": "v8p_lm_cs2_atoll_cay",
+      "x": 2,
+      "y": 144,
+      "w": 70,
+      "h": 62,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "core_s2",
+        "atoll_cay"
+      ],
+      "colors": 14
+    }
+  ]
 }

@@ -18,14 +18,16 @@ import { decodePng } from '../../tools/gfx/png.mjs';
 const ROOT = resolve(__dirname, '../..');
 const sha = (p: string) => createHash('sha256').update(readFileSync(resolve(ROOT, p))).digest('hex');
 
-/** Update deliberately when classic_s8 art changes (classic_s8_landmarks.mjs + build.mjs classic_s8). */
+/** Update deliberately when classic_s8 art changes (classic_s8_kit.mjs + classic_s8_landmarks.mjs + build.mjs classic_s8). */
 const PINNED: Record<string, string> = {
-  'assets/palettes/classic_s8.json': 'abc4f322a0b008d77a0f2b21aa9b3fb87ffe4e84dfc047a279cb8be5e4c0c6bb',
-  'assets/tiles/classic_s8/tileset.png': 'd56d35b783550bde2ed1e1a65c00dcbd71146078be5780efaabf42768b56cfe6',
-  'assets/tiles/classic_s8/tileset.json': 'b97de06a8879a7498a370e66f0cb057927c146545386dcdba9e500fe2c53d1eb',
-  'assets/maps/classic_s8.json': '78e918dbd8baa727142025d9e67547b71de2f9c78d645cdab3443665dadaa42d',
-  'assets/sprites/classic_s8-landmarks/landmarks.png': 'c730a35e7c4ec2e9d220026b2c5dc4e21d5d6d8390baad36bd22971c9f9b48ea',
-  'assets/sprites/classic_s8-landmarks/manifest.json': '97cfcaa2efdc2e7a99f3172862eb41191565c9681520579f009191d0faf8063d',
+  'assets/palettes/classic_s8.json': '9c9170d60e4dc5840d0fe99c529e06a6d576115d7586af5fb252e5d7d69f2452',
+  'assets/tiles/classic_s8/kit.png': '62b5eaa228da143d87473c892c8fa53686c75ffa747c5daaa42d3d001c63f3d3',
+  'assets/tiles/classic_s8/kit.json': 'ab1ac7b4458622544216c5a7c072cbc5a41fd5581acd230bd51769580e878a35',
+  'assets/tiles/classic_s8/tileset.png': 'ac4074f4b8845f3f58f2493bd44f445930bc5ea6d9513c972456d729d089e713',
+  'assets/tiles/classic_s8/tileset.json': '2455230b91a41852830096c0685e06bca0456caf3774bc2bfb8b4953cd269baa',
+  'assets/maps/classic_s8.json': 'f97db3f7e3462cc50734a07f284a146d6cb15dbe6ab94488a85f5140841e06ec',
+  'assets/sprites/classic_s8-landmarks/landmarks.png': '05b9c03bec00688bd8db9406af42364706e3dc1c02cf959dccbfc60e47283b09',
+  'assets/sprites/classic_s8-landmarks/manifest.json': '780af80ea1d1cce539f902516147f6770fcbf8b5919e21cb063faf1896e232a3',
 };
 
 interface Pal { shared: { black: string }; sea: string[]; ground: string[]; structures: Record<string, string[]> }
@@ -161,6 +163,16 @@ describe('classic_s8 bullet separation (§3.3 test 7, stage palette)', () => {
       expect(worst, `closest terrain ${which}`).toBeGreaterThanOrEqual(12);
     });
   }
+});
+
+describe('classic_s8 independence from classic_s3 (p4)', () => {
+  it('config and tileset sources reference only classic_s8 kit, never classic_s3', () => {
+    const cfgSrc = readFileSync(resolve(ROOT, 'tools/tilegen/stage/configs/classic_s8.mjs'), 'utf8');
+    expect(cfgSrc).toContain('assets/tiles/classic_s8/kit.json');
+    expect(cfgSrc).not.toContain('assets/tiles/classic_s3');
+    const tsJson = JSON.parse(readFileSync(resolve(ROOT, 'assets/tiles/classic_s8/tileset.json'), 'utf8')) as { sources: string[] };
+    expect(tsJson.sources.join(' ')).not.toContain('classic_s3');
+  });
 });
 
 describe('classic_s8 pinned asset hashes', () => {

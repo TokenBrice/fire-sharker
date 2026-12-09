@@ -74,14 +74,15 @@ const STAGE = 'core_s2';
 const LM_DIR = 'assets/sprites/core_s2-landmarks';
 const PREFIX = 'v8p_lm_cs2_';
 
-// Pinned asset hashes (re-pin after regenerating with `node tools/tilegen/stage/build.mjs core_s2` or `buildCoreS2Landmarks.ts`)
+// p4: re-pinned Core S2 hashes after adding PixelLab open-ocean naval set-pieces & bright cobalt sea polish
 const PINNED_HASHES = {
-  tilesetPng: '406059d616f62ffeaaf0f7effa4a6f51d4aef6955695110fef70eb64790045fe',
-  tilesetJson: 'cf06ccd3b8adc21d3b4c86c31b20227aff68600e696c14087f467eea2c707580',
-  mapJson: 'e8ee8a694cbd2795ebb591caea5eef483eaedaca4dece2a09901c8ca91307e0a',
-  lmPng: 'd72462ac4668b1eb07583c360506fb6feddb9e9553ca5ac8d8cdcb1e6c8aee2b',
-  lmManifest: '9b97a9f23d37d974a452bdd94b9741dc562e799158715edd31dd4c9679e465c9',
+  tilesetPng: '53233395475d5adec4545dd40c31a8450d610d585ed1131d668ba310290e2066',
+  tilesetJson: '2ade4682f67dfe25465d0f2dc13eb9a1496cc1c994d6ecf17ca953f1e8d606af',
+  mapJson: '39ff8e637805c711d32b950b132554f46c79f39def1c058365f0bd1b7887fd1f',
+  lmPng: '50f2d94dfd21abaa64f6bd44d951c456396724bca3c68a877552dd8d5d49bf50',
+  lmManifest: 'ea73c19077d151e36457046abc34938feaeba1ae25493e76ba7c0914dd967896',
 };
+// end p4
 
 describe('Core Sector 2 ("Azure Armada") stage tile kit (b1)', () => {
   const tileset = json<TilesetFile>(`assets/tiles/${STAGE}/tileset.json`);
