@@ -1,0 +1,65 @@
+{
+  "stage": "classic_s7",
+  "note": "v0.8 Classic Stage 7 'Metropolis & Canal' palette (task t7). Art direction: steel-blue blocks, turquoise canals, terraced roofs with sharp drop shadows. 3 terrain sub-palettes (12 + 15 + 15 = 42) + shared black = 43 terrain colours (<= 48). Sea (12, SEA_ROLES order): deep saturated turquoise-teal canal weave with bright aqua lap/foam. City (15): shadowed slate-blue asphalt streets ST0-ST3 (dark mass), steel-blue roofs & terraces SB0-SB4 (signature bright mass), pale concrete roofs/quays/bridges CN0-CN4, deep skylight glass SK0. Accents (15): park grass/trees GR0-GR4, terracotta roofs TC0-TC3, verdigris copper roofs VG0-VG2, warm cream limestone plazas & markings PL0-PL2. All colours verified outside the enemy-bullet magenta band and hazard-yellow band.",
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sea": [
+    "#031722",
+    "#052836",
+    "#083c4c",
+    "#0d5466",
+    "#147082",
+    "#2d9aa6",
+    "#8ce4e2",
+    "#117e8a",
+    "#20a0a4",
+    "#42c4be",
+    "#9beae4",
+    "#e6fcfb"
+  ],
+  "city": [
+    "#141928",
+    "#21293d",
+    "#313d56",
+    "#465675",
+    "#29405e",
+    "#41628a",
+    "#567ead",
+    "#8ab2da",
+    "#bcd6f0",
+    "#4b5362",
+    "#66707f",
+    "#838b96",
+    "#a8b0b8",
+    "#d8ddd8",
+    "#1d465c"
+  ],
+  "accents": [
+    "#0f3020",
+    "#1c5430",
+    "#2f7d42",
+    "#4ea454",
+    "#7cc66c",
+    "#56251f",
+    "#883e2d",
+    "#ba5e40",
+    "#df8860",
+    "#20524e",
+    "#398278",
+    "#6cb8a8",
+    "#766b56",
+    "#b8aa8c",
+    "#e2d8bc"
+  ],
+  "structures": {
+    "steel": ["#29405e", "#41628a", "#5d83b0", "#84aad4", "#b6d2ec"],
+    "stone": ["#525a68", "#707987", "#9099a4", "#b4bac0", "#d6dad6"],
+    "cream": ["#766b56", "#b2a486", "#dad0b4", "#ebe4cf"],
+    "terracotta": ["#56251f", "#883e2d", "#ba5e40", "#df8860"],
+    "verdigris": ["#173e3c", "#20524e", "#398278", "#6cb8a8", "#9cd8c8"],
+    "turf": ["#0f3020", "#1c5430", "#2f7d42", "#4ea454", "#7cc66c"],
+    "glass": ["#142a3d", "#1d465c", "#35728e", "#76b8d2"],
+    "bronze": ["#4c3622", "#7c5a32", "#b08246", "#d6aa62"]
+  }
+}

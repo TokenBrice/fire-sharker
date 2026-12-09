@@ -331,6 +331,21 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     options: { animateSea: true, seaTicksPerFrame: 12, glints: true, glintCell: 48, glintChance: 28 },
   },
   // end t5
+  // t7 (append): Classic Stage 7 (Metropolis & Canal): steel-blue terraced blocks, turquoise woven canals, urban landmarks
+  {
+    sectorId: 'classic_s7',
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/classic_s7/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/classic_s7.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_s7_',
+      imageUrl: new URL('../../../../assets/sprites/classic_s7-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/classic_s7-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 46, glintChance: 32 },
+  },
+  // end t7
 ];
 
 /** A registered kit with its options resolved. */
