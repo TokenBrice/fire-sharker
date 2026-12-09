@@ -54,7 +54,7 @@ No site uses the wrong radius or was missed. One slip: spline edge clearance (`t
 | pinned R1 | 2,951 | 2,943 | 3,102 | 3,171 | 0 |
 | regen | 2,994 | 2,964 | 3,122 | **3,650** | **3** (seeds 16, 25, 777; all 3,642–3,650) |
 
-The regen table moves the bulk by +1.5%, and a separate 3,645 t mode appears in 7% of seeds. The 3,600 ceiling is a single-seed assertion on a bimodal bot outcome, so it is **brittle**. (A side result: D5 itself makes the Spread boss fight 1.1% *longer*, because the larger radii make adds better pellet sponges.)
+Regen shifts the bulk +1.5% and adds a discrete 3,645 t mode in 7% of seeds; a single-seed 3,600 ceiling on a bimodal bot outcome is **brittle**. (A side result: D5 itself makes the Spread boss fight 1.1% *longer*, because the larger radii make adds better pellet sponges.)
 
 **The exceptions are open-ended.** The table is stale on **12 of 48 rows**, not 7. `aa_turret`, `coastal_battery`, `glacier_gunship`, `shutter_bunker` and `turret_grid_node` drift by 0.4–0.8 px, inside the default tolerance, so nobody sees them. `node tools/simsize/enemyHitGeometry.mjs --check` fails today. `W4_PINNED_EXCEPTIONS` (`tests/content/enemyHitGeometry.test.ts:33`) widens tolerances to 3–5 px with no expiry, so further art drift inside those widths now passes silently. The concrete gaps on the pinned table:
 
