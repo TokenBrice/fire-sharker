@@ -123,23 +123,24 @@ const STAGES: readonly StageExpect[] = [
     blitRow2x: 2400, // a gorge, rock outcrops and a bunker pad on snow
   },
   // a2 (append): Classic Stage 8 (Reef Armada): midnight-cobalt weave, turquoise coral reefs, coded sea-fort gun platforms
+  // p4: Classic Stage 8 (Reef Armada) — own PixelLab kit (atolls, kelp, coral, wrecks, nets, floating docks, varied inset platforms)
   {
     sectorId: 'classic_s8',
     palette: 'assets/palettes/classic_s8.json',
     subPalettes: ['sea', 'ground'],
     landmarkPack: 'assets/sprites/classic_s8-landmarks',
     hashes: [
-      'd56d35b783550bde2ed1e1a65c00dcbd71146078be5780efaabf42768b56cfe6',
-      'b97de06a8879a7498a370e66f0cb057927c146545386dcdba9e500fe2c53d1eb',
-      '78e918dbd8baa727142025d9e67547b71de2f9c78d645cdab3443665dadaa42d',
-      'c730a35e7c4ec2e9d220026b2c5dc4e21d5d6d8390baad36bd22971c9f9b48ea',
-      '97cfcaa2efdc2e7a99f3172862eb41191565c9681520579f009191d0faf8063d',
+      'ac4074f4b8845f3f58f2493bd44f445930bc5ea6d9513c972456d729d089e713',
+      '2455230b91a41852830096c0685e06bca0456caf3774bc2bfb8b4953cd269baa',
+      'f97db3f7e3462cc50734a07f284a146d6cb15dbe6ab94488a85f5140841e06ec',
+      '05b9c03bec00688bd8db9406af42364706e3dc1c02cf959dccbfc60e47283b09',
+      '780af80ea1d1cce539f902516147f6770fcbf8b5919e21cb063faf1896e232a3',
     ],
-    landmarks: { min: 10, max: 14, types: 6 },
-    blitRow2x: 4920, // crosses the mid-sea gun platforms, reef drop-off, coral heads and basalt sea-rocks
-    seaLandmarks: ['sea_fort', 'oil_platform', 'lighthouse_stack', 'sea_stacks', 'shipwreck', 'buoy_cluster', 'beacon_tower', 'caisson_wreck'],
+    landmarks: { min: 10, max: 14, types: 8 },
+    blitRow2x: 4920, // crosses the mid-sea gun platforms, coral barrier reef, kelp beds and basalt sea-rocks
+    seaLandmarks: ['wreck_hulk', 'wreck_funnel', 'wreck_bow', 'fishing_nets', 'net_pens', 'floating_dock', 'pontoon_slip', 'sea_fort_crane', 'sea_fort_oct', 'buoy_beacon'],
   },
-  // end a2
+  // end p4
   // t7 (append): Classic Stage 7 (Metropolis & Canal): steel-blue terraced blocks, turquoise canals, urban landmarks
   {
     sectorId: 'classic_s7',

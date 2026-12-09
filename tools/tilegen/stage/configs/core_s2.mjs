@@ -469,7 +469,8 @@ export function define({ P }) {
       return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
     },
     /** Per-act architectural raster detailing (strictly inside solid land; never flips water/solid). */
-    landPass(r, W, H, { chunk, sea, worldYOfR }) {
+    landPass(r, W, H, { chunk, sea, worldYOfR, landmarks }) {
+      chunk._landmarks = landmarks;
       let painted = 0;
       const putLand = (px, R, code) => {
         if (px < 0 || px >= W || R < 0 || R >= H) return;
@@ -727,10 +728,31 @@ export function define({ P }) {
             }
             continue;
           }
+          // Upgraded naval pier / breakwater jetty architectural detailing:
+          // stepped concrete coping, mooring bollards, recessed cargo bay, crane tracks & oxide trim!
+          const isPier = b.kind === 'pier';
+          const isJetty = b.kind === 'jetty';
           for (let lx = Math.floor(b.minX) + 1; lx <= Math.ceil(b.maxX) - 1; lx++) {
             const px = lx - ORIGIN_X;
-            if (Math.abs(wy - midY) === 7) putLand(px, R, (lx & 3) === 0 ? F[5] : F[0]);
-            else if (wy === midY && (lx & 7) < 4) putLand(px, R, F[9]);
+            const dW = lx - b.minX, dE = b.maxX - lx;
+            const dS = wy - b.minY, dN = b.maxY - wy;
+            if (isPier) {
+              // Twin steel unloading crane rails + central supply road + corner bollards
+              if (Math.abs(wy - midY) === 11) putLand(px, R, (lx & 3) === 0 ? F[5] : F[0]);
+              else if (Math.abs(wy - midY) === 10) putLand(px, R, F[1]);
+              else if (wy === midY && (lx & 7) < 4) putLand(px, R, F[5]);
+              else if (Math.abs(wy - midY) <= 5 && dW > 6 && dE > 6) putLand(px, R, F[2]);
+              // Recessed dark iron mooring bollards along outer pier edge
+              if ((dN === 4 || dS === 5) && (lx % 12 === 0 || lx % 12 === 1)) putLand(px, R, (lx % 12 === 0) ? F[8] : K);
+            } else if (isJetty) {
+              // Breakwater jetty: stepped concrete wave-breaker parapet + weathered oxide cargo pad
+              if (dN >= 4 && dN <= 6 && dW > 4 && dE > 4) putLand(px, R, dN === 6 ? F[5] : dN === 4 ? F[0] : F[4]);
+              else if (dS >= 6 && dS <= 14 && dW >= 8 && dE >= 8) {
+                if (dW === 8 || dS === 14) putLand(px, R, F[9]);
+                else if (dE === 8 || dS === 6) putLand(px, R, K);
+                else putLand(px, R, ((lx + wy) & 3) === 0 ? F[7] : F[8]);
+              }
+            }
           }
         }
       }
@@ -748,26 +770,57 @@ export function define({ P }) {
         ], A, isPureSand);
         paintRockBoulder(r, W, H, ax - ORIGIN_X + (isWest ? -11 : 11), rCenter - 10, 5, 4, A, isPureSand);
       }
+
+      // Ground PixelLab sunlit sand atoll & lighthouse landmarks with a bright azure coastal shelf halo
+      // strictly on open deep sea (CODE.DEEP / CODE.DARK -> CODE.SHELF; 100% water-preserving!)
+      for (const l of chunk._landmarks ?? []) {
+        if (!/(lighthouse|atoll)/.test(l.id)) continue;
+        const cx = l.x - ORIGIN_X + l.w * 0.5;
+        const cR = (l.y - l.h * 0.5) + 4 * T;
+        const rx = l.w * 0.58 + 7;
+        const ry = l.h * 0.58 + 7;
+        for (let R = Math.max(0, Math.floor(cR - ry - 6)); R <= Math.min(H - 1, Math.ceil(cR + ry + 6)); R++) {
+          for (let px = Math.max(0, Math.floor(cx - rx - 6)); px <= Math.min(W - 1, Math.ceil(cx + rx + 6)); px++) {
+            const p = R * W + px;
+            if (r[p] !== CODE.DEEP && r[p] !== CODE.DARK) continue;
+            const d = Math.hypot((px - cx) / rx, (R - cR) / ry) + (hash(px >> 2, R >> 2, 731) - 0.5) * 0.14;
+            if (d < 0.96) {
+              r[p] = CODE.SHELF;
+              painted++;
+            }
+          }
+        }
+      }
       return { painted };
     },
     landmarks: {
       pack: 'assets/sprites/core_s2-landmarks',
       spritePrefix: 'v8p_lm_cs2_',
-      window: 260,
-      start: 28,
-      clear: [24, 28],
+      window: 176,
+      start: 20,
+      clear: [18, 22],
       rules: {
-        beacon_tower: { on: [FORT, SAND, ROCK, DEEP], landRows: 'centre' },
-        gantry_crane: { on: [FORT, DEEP], landRows: 'centre' },
-        radar_mast: { on: [FORT, SAND, SCRUB] },
-        palm_grove: { on: [SAND, SCRUB] },
-        supply_barge: { on: [FORT, DEEP], landRows: 'centre' },
-        sea_stack: { on: [DEEP], sea: true, seaClear: 18 },
+        lighthouse_atoll: { on: [DEEP], sea: true, seaClear: 16 },
+        lighthouse_pier: { on: [DEEP], sea: true, seaClear: 16 },
+        sea_fort_mole: { on: [DEEP], sea: true, seaClear: 16 },
+        sea_bastion: { on: [DEEP], sea: true, seaClear: 16 },
+        fort_tower: { on: [FORT, DEEP], landRows: 'centre' },
+        sunken_cruiser: { on: [DEEP], sea: true, seaClear: 14 },
+        floating_drydock: { on: [DEEP], sea: true, seaClear: 14 },
+        drydock_crates: { on: [DEEP], sea: true, seaClear: 14 },
+        buoy_line: { on: [DEEP], sea: true, seaClear: 12 },
+        atoll_wharf: { on: [DEEP], sea: true, seaClear: 18 },
+        atoll_cay: { on: [DEEP], sea: true, seaClear: 22 },
       },
+      // Alternate outer flanks (clear of central shipping lane x=92..178) so every 1-1.2 screens has a bold naval set-piece!
       xScore: (cx, type, w0) => {
-        if (type === 'sea_stack' && cx > 72 && cx < 198) return 9999;
-        const target = Math.floor(w0 / 260) % 2 ? 230 : 40;
-        return 0.25 * Math.abs(cx - target);
+        if (cx > 84 && cx < 186) return 9999;
+        const side = Math.floor(w0 / 176) % 2;
+        const target = side ? 226 : 44;
+        // Prioritize our signature set-pieces (floating_drydock, sea_bastion, lighthouse, sunken_cruiser, buoy_line)
+        const priority = /floating_drydock|sea_bastion|lighthouse_atoll|sunken_cruiser|buoy_line/.test(type) ? -25 : 0;
+        const nudge = /buoy|cruiser/.test(type) ? (side ? -10 : 10) : 0;
+        return 0.30 * Math.abs(cx - (target + nudge)) + priority;
       },
     },
     core: {
@@ -782,9 +835,13 @@ export function define({ P }) {
           checkPoints: oceanLoopCheckPoints(),
           lockPixel: lockShippingLane,
           landmarks: {
-            window: 240,
-            start: 40,
-            spawns: OCEAN_BRIDGE_EXCLUSIONS,
+            window: 176,
+            start: 20,
+            // Also keep ocean_loop landmarks clear of Seg 3/5 capture-window depot positions around localY ~ 420..465
+            spawns: [
+              ...OCEAN_BRIDGE_EXCLUSIONS,
+              { id: 'mid_depot_clear', x: 44, y: 452 },
+            ],
           },
         },
         {
@@ -796,16 +853,7 @@ export function define({ P }) {
           sample: makeIslandChunkSampler(1),
           checkPoints: islandCheckPoints(SEG1_SPAWNS),
           lockPixel: lockShippingLane,
-          landmarks: {
-            window: 130,
-            start: 24,
-            spawns: SEG1_SPAWNS,
-            rules: {
-              // Keep island landmarks on headlands (never covering interior pads)
-              palm_grove: { on: [SAND, SCRUB], y: [210, 242] },
-              radar_mast: { on: [SAND, SCRUB], y: [46, 72] },
-            },
-          },
+          landmarks: null, // Seg 1 sunlit sand atolls already carry hand-crafted scrub groves, boulders & pads
         },
         {
           id: 'seg3_drydock',
@@ -821,8 +869,7 @@ export function define({ P }) {
             start: 24,
             spawns: SEG3_SPAWNS,
             rules: {
-              gantry_crane: { on: [FORT, DEEP], landRows: 'centre', y: [48, 86] },
-              beacon_tower: { on: [FORT, DEEP], landRows: 'centre', y: [204, 244] },
+              fort_tower: { on: [FORT, DEEP], landRows: 'centre', y: [195, 250] },
             },
           },
         },
@@ -839,9 +886,9 @@ export function define({ P }) {
             window: 130,
             start: 24,
             spawns: SEG5_SPAWNS,
+            xScore: (cx) => 2.5 * Math.abs(cx - 225),
             rules: {
-              beacon_tower: { on: [FORT, DEEP], landRows: 'centre', y: [204, 244] },
-              radar_mast: { on: [FORT], y: [48, 76] },
+              fort_tower: { on: [FORT, DEEP], landRows: 'centre', y: [195, 250] },
             },
           },
         },
