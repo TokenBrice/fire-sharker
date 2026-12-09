@@ -140,6 +140,23 @@ const STAGES: readonly StageExpect[] = [
     seaLandmarks: ['sea_fort', 'oil_platform', 'lighthouse_stack', 'sea_stacks', 'shipwreck', 'buoy_cluster', 'beacon_tower', 'caisson_wreck'],
   },
   // end a2
+  // g5 (append): Classic Stage 5 (Olive Military Complex): Mediterranean hill country, olive groves, moats & coded base
+  {
+    sectorId: 'classic_s5',
+    palette: 'assets/palettes/classic_s5.json',
+    subPalettes: ['sea', 'olive', 'earth', 'base'],
+    landmarkPack: 'assets/sprites/classic_s5-landmarks',
+    hashes: [
+      '89bc9ac9a0a28726c1384952e6bd9d3cabc7be3f4dedb48ffe970d327f77f708',
+      '38be9435e97e9c63278f4bbbaf6a2517fc09a320ebcd60f365873ad0f5e04d89',
+      'fdef03545c801ec1a8782f5924c5ebbf959b3a395972bf1b20bffc73493eedff',
+      '3feb43afe69a8bbbeb4aee21460c61295f2f13d8f45ae38403df19595191f7d0',
+      '110e23165942e96fc4c5aeef0c711b2204d8e16a5bc3ea408c3a66612d6be1fe',
+    ],
+    landmarks: { min: 10, max: 14, types: 6 },
+    blitRow2x: 2400, // crosses Moat Crossing #1, bridge, concrete quays, olive groves and dry grass
+  },
+  // end g5
 ];
 
 const ROOT = new URL('../../', import.meta.url);

@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "generator": "tools/artgen/stages/classic_s5_landmarks.mjs (PixelLab v2 Pro, cleaned, unified #0b0d1a@150 shadows) g5@1",
+  "image": "landmarks.png",
+  "note": "Decorative Classic Stage 5 set-pieces (task g5), top-left anchored, unified 45-degree lower-right hard cast shadow baked in (#0b0d1a, alpha 150). Decorative Mediterranean base/hill-country landmarks clearly distinct from destructible enemy structures. Map anchors v8_landmark_<type> resolve to v8p_lm_s5_<type>.",
+  "sprites": [
+    {
+      "id": "v8p_lm_s5_hq_villa",
+      "x": 2,
+      "y": 2,
+      "w": 64,
+      "h": 62,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s5",
+        "hq_villa",
+        "pixellab"
+      ],
+      "rawSource": "pixellab:g5_lm_hq_villa/raw_9.png",
+      "colors": 13
+    },
+    {
+      "id": "v8p_lm_s5_water_tank",
+      "x": 68,
+      "y": 2,
+      "w": 54,
+      "h": 54,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s5",
+        "water_tank",
+        "pixellab"
+      ],
+      "rawSource": "pixellab:g5_lm_water_tank/raw_6.png",
+      "colors": 7
+    },
+    {
+      "id": "v8p_lm_s5_camo_dump",
+      "x": 124,
+      "y": 2,
+      "w": 60,
+      "h": 51,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s5",
+        "camo_dump",
+        "pixellab"
+      ],
+      "rawSource": "pixellab:g5_lm_camo_dump/raw_5.png",
+      "colors": 10
+    },
+    {
+      "id": "v8p_lm_s5_motor_pool",
+      "x": 186,
+      "y": 2,
+      "w": 66,
+      "h": 41,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s5",
+        "motor_pool",
+        "pixellab"
+      ],
+      "rawSource": "pixellab:g5_lm_motor_pool/raw_0.png",
+      "colors": 8
+    },
+    {
+      "id": "v8p_lm_s5_farmhouse",
+      "x": 2,
+      "y": 66,
+      "w": 62,
+      "h": 58,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s5",
+        "farmhouse",
+        "pixellab"
+      ],
+      "rawSource": "pixellab:g5_lm_farmhouse/raw_8.png",
+      "colors": 11
+    },
+    {
+      "id": "v8p_lm_s5_obs_tower",
+      "x": 66,
+      "y": 66,
+      "w": 52,
+      "h": 53,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s5",
+        "obs_tower",
+        "pixellab"
+      ],
+      "rawSource": "pixellab:g5_lm_obs_tower/raw_2.png",
+      "colors": 7
+    },
+    {
+      "id": "v8p_lm_s5_hospital_tents",
+      "x": 120,
+      "y": 66,
+      "w": 57,
+      "h": 57,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s5",
+        "hospital_tents",
+        "pixellab"
+      ],
+      "rawSource": "pixellab:g5_lm_hospital_tents/raw_1.png",
+      "colors": 9
+    },
+    {
+      "id": "v8p_lm_s5_helipad",
+      "x": 179,
+      "y": 66,
+      "w": 55,
+      "h": 55,
+      "anchorX": 0,
+      "anchorY": 0,
+      "layer": "L0_Terrain",
+      "pixelScale": 1,
+      "silhouette": false,
+      "tags": [
+        "landmark",
+        "decorative",
+        "classic_s5",
+        "helipad",
+        "pixellab"
+      ],
+      "rawSource": "pixellab:g5_lm_helipad/raw_2.png",
+      "colors": 10
+    }
+  ]
+}

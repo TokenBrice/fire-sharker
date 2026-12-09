@@ -1,0 +1,65 @@
+{
+  "stage": "classic_s5",
+  "note": "v0.8 Classic Stage 5 (Olive Military Complex) palette. 44 terrain ramp colours + shared black = 45 (<= 48). Sunlit Mediterranean hill country turned into a vast army base: dark saturated woven canal water (sea, 12 in SEA_ROLES order), silver-green olive grove canopies + sun-bleached dry grass (olive, 9), terracotta red-earth tracks + pale limestone terraces + bright sandbags/paint (earth, 12), dark bunker/barracks roofs + dark airstrip asphalt + sunlit warm concrete hardstands + camo netting (base, 11). Structures hold landmark-only ramps.",
+  "shared": { "black": "#0b0d1a" },
+  "sea": [
+    "#021220",
+    "#041e36",
+    "#082e4c",
+    "#0d4062",
+    "#145678",
+    "#1c6d80",
+    "#d8f4ec",
+    "#0c4c60",
+    "#146672",
+    "#247c7e",
+    "#b8eee8",
+    "#eefaf8"
+  ],
+  "olive": [
+    "#0f1b10",
+    "#1f341c",
+    "#37532d",
+    "#6c864e",
+    "#a2b67c",
+    "#6b662c",
+    "#948d3e",
+    "#bab054",
+    "#d6cc70"
+  ],
+  "earth": [
+    "#4e2214",
+    "#723218",
+    "#964c24",
+    "#caa060",
+    "#726a50",
+    "#a49770",
+    "#d4c89e",
+    "#ece2be",
+    "#9c8852",
+    "#c8b474",
+    "#e6d698",
+    "#f6ecd0"
+  ],
+  "base": [
+    "#18201e",
+    "#2a3632",
+    "#404e48",
+    "#5c6c62",
+    "#242e3a",
+    "#354352",
+    "#6c7268",
+    "#bab290",
+    "#d0c8a8",
+    "#485430",
+    "#7c8652"
+  ],
+  "structures": {
+    "terracotta": ["#4a1c14", "#7e3220", "#b84e30", "#dc784c"],
+    "plaster": ["#8a7e68", "#bab098", "#ded6be", "#f2ecda"],
+    "canvas": ["#5c543c", "#8e8462", "#c2b890", "#e6dec0"],
+    "brick_red": ["#6a1c1c", "#a4302a", "#d04c3e"],
+    "steel": ["#202a36", "#3e4d5e", "#687a8c", "#9eb0be"],
+    "truck_olive": ["#1e2a18", "#384c28", "#58703c", "#849c5c"]
+  }
+}
