@@ -14,7 +14,7 @@
  *    MIRV / Swarm Echo / Overlock children → small micro, Wasp Escort Ring orbit drones → `wasp`.
  */
 import type { PlayerShotSlot } from '@sim/state/pools';
-import { OVERHAUL_BITS, isLiveFuse } from './overhaulVisuals';
+import { OVERHAUL_BITS, isCompactDroneShot, isLiveFuse, isOrbiter, isPlantedAnchor } from './overhaulVisuals';
 import { V03_LIVING, WEAPON } from './palette';
 import {
   V8_BEAM_ARC_IDS,
@@ -166,3 +166,172 @@ export function v8SeekerTrailSpriteId(color: number, ageTicks: number, maxTicks:
   if (color === SEEKER_ION_COLOR) return V8_SEEKER_ION_IDS[f]!;
   return null;
 }
+
+// p1 BEGIN: Render-only seeker swarm clustering — merges tightly clustered `wpn_seeker` shot samples into
+// fewer, larger, bold outlined missiles (`cruise_lo`/`cruise_hi`/`breach`) so dense salvos read as a sleek
+// Macross missile wave rather than confetti. Zero sim mutation, zero GC.
+export interface SeekerMutableSample {
+  spriteId: string;
+  x: number;
+  y: number;
+  scaleX: number;
+  scaleY: number;
+  rotation?: number;
+}
+
+const MAX_CLUSTER_SEEKERS = 256;
+const skSampleIdx = new Int32Array(MAX_CLUSTER_SEEKERS);
+const skSlotIdx = new Int32Array(MAX_CLUSTER_SEEKERS);
+const skPilot = new Uint8Array(MAX_CLUSTER_SEEKERS);
+const skX = new Float32Array(MAX_CLUSTER_SEEKERS);
+const skY = new Float32Array(MAX_CLUSTER_SEEKERS);
+const skDirX = new Float32Array(MAX_CLUSTER_SEEKERS);
+const skDirY = new Float32Array(MAX_CLUSTER_SEEKERS);
+const skPriority = new Uint8Array(MAX_CLUSTER_SEEKERS);
+const skConsumed = new Uint8Array(MAX_CLUSTER_SEEKERS);
+const skDropSample = new Uint8Array(512);
+
+/**
+ * Coalesce tightly clustered `wpn_seeker` render samples in-place (before Flamer crowns/stiches are appended,
+ * while `out[0 .. baseCount - 1]` maps 1:1 to active non-anchor `slots`).
+ *
+ * Invariants guaranteed:
+ *  - Every active seeker shot is represented by a drawn missile within `mergeRadiusPx` sharing its heading.
+ *  - Nothing is drawn where no shot exists (each drawn missile sits at its cluster's exact centroid).
+ *  - Only standard `wpn_seeker` missiles are touched (orbiters, wingman interceptors and other weapons untouched).
+ * Returns the new sample count (compacted in-place).
+ */
+export function coalesceV8SeekerSamples<T extends SeekerMutableSample>(
+  slots: readonly Readonly<PlayerShotSlot>[],
+  out: T[],
+  baseCount: number,
+  remapOut?: Int32Array,
+): number {
+  if (remapOut) {
+    for (let i = 0; i < baseCount && i < remapOut.length; i++) remapOut[i] = i;
+  }
+  let skCount = 0;
+  let pilot0Count = 0;
+  let pilot1Count = 0;
+  let sampleCursor = 0;
+
+  for (let i = 0; i < slots.length && sampleCursor < baseCount; i++) {
+    const s = slots[i]!;
+    if (!s.active || isPlantedAnchor(s)) continue;
+    const sampleIdx = sampleCursor++;
+    if (s.weaponId !== 'wpn_seeker' || isCompactDroneShot(s) || isOrbiter(s)) continue;
+    if (skCount >= MAX_CLUSTER_SEEKERS) continue;
+    const sm = out[sampleIdx]!;
+    const spd = Math.hypot(s.vx, s.vy);
+    skSampleIdx[skCount] = sampleIdx;
+    skSlotIdx[skCount] = i;
+    skPilot[skCount] = s.pilot;
+    skX[skCount] = sm.x;
+    skY[skCount] = sm.y;
+    skDirX[skCount] = spd > 1 ? s.vx / spd : 0;
+    skDirY[skCount] = spd > 1 ? s.vy / spd : -1;
+    const kind = v8SeekerKind(s);
+    skPriority[skCount] = kind === 'breach' ? 3 : kind === 'cruise_hi' ? 2 : kind === 'cruise_lo' ? 1 : 0;
+    skConsumed[skCount] = 0;
+    if (s.pilot === 0) pilot0Count++;
+    else pilot1Count++;
+    skCount++;
+  }
+
+  if (skCount <= 1) return baseCount;
+
+  if (baseCount > skDropSample.length) return baseCount;
+  skDropSample.fill(0, 0, baseCount);
+  let dropped = 0;
+
+  // Greedy deterministic clustering per pilot (priority seeds first: breach -> cruise_hi -> cruise_lo -> micro).
+  for (let pri = 3; pri >= 0; pri--) {
+    for (let a = 0; a < skCount; a++) {
+      if (skConsumed[a] !== 0 || skPriority[a] !== pri) continue;
+      const pilot = skPilot[a]!;
+      const pCount = pilot === 0 ? pilot0Count : pilot1Count;
+      // Tight merge radius: 10 px at low count, 20 px at medium swarms, 34 px at dense Lv5–6 swarms (~8–11 bold missiles).
+      const mergeR = pCount > 18 ? 34 : pCount > 12 ? 28 : pCount > 6 ? 20 : 12;
+      const mergeR2 = mergeR * mergeR;
+
+      skConsumed[a] = 1;
+      const seedSlot = slots[skSlotIdx[a]!]!;
+      const ax = skX[a]!;
+      const ay = skY[a]!;
+      const adx = skDirX[a]!;
+      const ady = skDirY[a]!;
+
+      let sumX = ax;
+      let sumY = ay;
+      let sumVx = seedSlot.vx;
+      let sumVy = seedSlot.vy;
+      let members = 1;
+      let maxPri = pri;
+      let hasBreach = pri === 3;
+      let hasCruiseHi = pri === 2;
+      let hasCruiseLo = pri === 1;
+
+      for (let b = 0; b < skCount; b++) {
+        if (skConsumed[b] !== 0 || skPilot[b] !== pilot) continue;
+        const dx = skX[b]! - ax;
+        const dy = skY[b]! - ay;
+        if (dx * dx + dy * dy > mergeR2) continue;
+        // Require compatible flight direction so diverging missiles stay distinct
+        const dot = adx * skDirX[b]! + ady * skDirY[b]!;
+        if (dot < 0.25) continue;
+        skConsumed[b] = 1;
+        skDropSample[skSampleIdx[b]!] = 1;
+        dropped++;
+        const bSlot = slots[skSlotIdx[b]!]!;
+        sumX += skX[b]!;
+        sumY += skY[b]!;
+        sumVx += bSlot.vx;
+        sumVy += bSlot.vy;
+        members++;
+        const bp = skPriority[b]!;
+        if (bp > maxPri) maxPri = bp;
+        if (bp === 3) hasBreach = true;
+        else if (bp === 2) hasCruiseHi = true;
+        else if (bp === 1) hasCruiseLo = true;
+      }
+
+      if (members > 1) {
+        const sm = out[skSampleIdx[a]!]!;
+        sm.x = sumX / members;
+        sm.y = sumY / members;
+        const promotedKind: V8SeekerKind = hasBreach
+          ? 'breach'
+          : hasCruiseHi || members >= 4
+            ? 'cruise_hi'
+            : hasCruiseLo || members >= 2
+              ? 'cruise_lo'
+              : v8SeekerKind(seedSlot);
+        const dir = v8Dir16FromVelocity(sumVx, sumVy);
+        sm.spriteId = V8_SEEKER_DIR_IDS[promotedKind][dir]![(seedSlot.uid + (seedSlot.ageTicks >> 1)) & 1]!;
+        sm.rotation = 0;
+        sm.scaleX = 1;
+        sm.scaleY = 1;
+      }
+    }
+  }
+
+  if (dropped === 0) return baseCount;
+
+  // Compact absorbed samples in-place, preserving every other sample object's order.
+  let writeIdx = 0;
+  for (let i = 0; i < baseCount; i++) {
+    if (skDropSample[i] === 1) {
+      if (remapOut && i < remapOut.length) remapOut[i] = -1;
+      continue;
+    }
+    if (writeIdx !== i) {
+      const tmp = out[writeIdx]!;
+      out[writeIdx] = out[i]!;
+      out[i] = tmp;
+    }
+    if (remapOut && i < remapOut.length) remapOut[i] = writeIdx;
+    writeIdx++;
+  }
+  return writeIdx;
+}
+// p1 END

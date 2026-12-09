@@ -66,6 +66,14 @@ import {
   V8_WATER_SLICK_IDS,
   V8_WATER_SPLASH_LG_IDS,
   V8_WATER_SPLASH_SM_IDS,
+  // p1
+  P1_V8_FX_IDS,
+  V8_AFTERBURNER_IDS,
+  V8_ORDNANCE_IDS,
+  V8_STEAM_JET_IDS,
+  V8_WINGMAN_SHOT_IDS,
+  V8_WING_POD_IDS,
+  // end p1
   bakeV8FxSprites1x,
 } from '@render/sprites/bakery/v8Fx';
 import { bakeCoreSprites, coreSpritePixelScale, coreSpriteSize } from '@render/sprites/proceduralBakery';
@@ -153,17 +161,32 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
       }
     };
 
-    checkGroup(V8_FLAMER_THIN_IDS, 12, 44, 'L4_PlayerFire');
-    checkGroup(V8_FLAMER_MED_IDS, 14, 44, 'L4_PlayerFire');
-    checkGroup(V8_FLAMER_WIDE_IDS, 17, 44, 'L4_PlayerFire');
-    checkGroup(V8_FLAMER_MAX_IDS, 20, 44, 'L4_PlayerFire');
-    checkGroup(V8_FLAMER_CROWN_LO_IDS, 22, 22, 'L4_PlayerFire');
-    checkGroup(V8_FLAMER_CROWN_HI_IDS, 28, 28, 'L4_PlayerFire');
-    checkGroup(V8_FLAMER_CROWN_SUPER_IDS, 32, 32, 'L4_PlayerFire');
-    checkGroup(V8_FLAMER_MUZZLE_T1_IDS, 16, 14, 'L4_PlayerFire');
-    checkGroup(V8_FLAMER_MUZZLE_T2_IDS, 22, 18, 'L4_PlayerFire');
-    checkGroup(V8_FLAMER_MUZZLE_T3_IDS, 28, 22, 'L4_PlayerFire');
-    checkGroup(V8_FLAMER_BULB_IDS, 14, 14, 'L4_PlayerFire');
+    // p1: tamed flamer ribbons (9 px side ~half center 11–13 px), compact crowns (14/18/24) & <= 6 px muzzles
+    checkGroup(V8_FLAMER_THIN_IDS, 9, 44, 'L4_PlayerFire');
+    checkGroup(V8_FLAMER_MED_IDS, 11, 44, 'L4_PlayerFire');
+    checkGroup(V8_FLAMER_WIDE_IDS, 12, 44, 'L4_PlayerFire');
+    checkGroup(V8_FLAMER_MAX_IDS, 13, 44, 'L4_PlayerFire');
+    checkGroup(V8_FLAMER_CROWN_LO_IDS, 14, 14, 'L4_PlayerFire');
+    checkGroup(V8_FLAMER_CROWN_HI_IDS, 18, 18, 'L4_PlayerFire');
+    checkGroup(V8_FLAMER_CROWN_SUPER_IDS, 24, 24, 'L4_PlayerFire');
+    checkGroup(V8_FLAMER_MUZZLE_T1_IDS, 8, 6, 'L4_PlayerFire');
+    checkGroup(V8_FLAMER_MUZZLE_T2_IDS, 10, 6, 'L4_PlayerFire');
+    checkGroup(V8_FLAMER_MUZZLE_T3_IDS, 12, 6, 'L4_PlayerFire');
+    checkGroup(V8_FLAMER_BULB_IDS, 6, 6, 'L4_PlayerFire');
+    checkGroup([V8_WING_POD_IDS[2]], 5, 7, 'L3_AirUnits');
+    checkGroup([V8_WING_POD_IDS[3]], 5, 8, 'L3_AirUnits');
+    checkGroup([V8_WING_POD_IDS[4]], 6, 8, 'L3_AirUnits');
+    checkGroup([V8_WING_POD_IDS[5]], 6, 9, 'L3_AirUnits');
+    checkGroup([V8_WING_POD_IDS[6]], 7, 10, 'L3_AirUnits');
+    checkGroup(V8_AFTERBURNER_IDS, 7, 11, 'L3_AirUnits');
+    checkGroup(V8_STEAM_JET_IDS, 14, 10, 'L5_ExplosionsPickups');
+    checkGroup([V8_ORDNANCE_IDS.missile], 10, 18, 'L5_ExplosionsPickups');
+    checkGroup([V8_ORDNANCE_IDS.mine], 16, 16, 'L5_ExplosionsPickups');
+    checkGroup([V8_ORDNANCE_IDS.heavy_rocket], 14, 22, 'L5_ExplosionsPickups');
+    checkGroup([V8_WINGMAN_SHOT_IDS[0]], 5, 9, 'L4_PlayerFire');
+    checkGroup([V8_WINGMAN_SHOT_IDS[1]], 7, 11, 'L4_PlayerFire');
+    for (const id of P1_V8_FX_IDS) expect(v8Sprites.has(id), id).toBe(true);
+    // end p1
     checkGroup(V8_EXP_SM_IDS, 24, 24, 'L5_ExplosionsPickups');
     checkGroup(V8_EXP_MD_IDS, 44, 44, 'L5_ExplosionsPickups');
     checkGroup(V8_EXP_LG_IDS, 72, 72, 'L5_ExplosionsPickups');
@@ -341,14 +364,15 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     }
     expect(seenFrames.size).toBe(8);
 
+    // p1: center streams 11–13 px wide, side streams slim 9 px (half of twin center), alpha 0.70, fading in far third & past ±80 px
     for (const lvl of [4, 5, 6] as const) {
-      for (const shotClass of [1, 2] as const) {
-        const id = playerShotSpriteId(makeFlamerShot({ weaponLevel: lvl, shotClass }), undefined, true);
-        const sz = coreSpriteSize(id);
-        expect(sz.width, `Lv${lvl} class ${shotClass} (${id}) width in [14, 20]`).toBeGreaterThanOrEqual(14);
-        expect(sz.width, `Lv${lvl} class ${shotClass} (${id}) width in [14, 20]`).toBeLessThanOrEqual(20);
-      }
+      const centerId = playerShotSpriteId(makeFlamerShot({ weaponLevel: lvl, shotClass: 1 }), undefined, true);
+      const sideId = playerShotSpriteId(makeFlamerShot({ weaponLevel: lvl, shotClass: 2 }), undefined, true);
+      expect(coreSpriteSize(centerId).width, `Lv${lvl} center width`).toBeGreaterThanOrEqual(11);
+      expect(coreSpriteSize(centerId).width, `Lv${lvl} center width`).toBeLessThanOrEqual(15);
+      expect(coreSpriteSize(sideId).width, `Lv${lvl} side width`).toBeLessThanOrEqual(10);
     }
+    // end p1
 
     // 4-frame boiling tip crowns + continuous ribbon stitching on curved sweeping flank
     const flankSlots: PlayerShotSlot[] = [
@@ -357,7 +381,9 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
       makeFlamerShot({ uid: 12, shotClass: 2, tendrilIdx: 2, ageTicks: 8, x: 78 * 256, y: 218 * 256, vx: -1300, vy: -1900 }),
     ];
     const samples = samplePlayerShots(flankSlots, 1, [], undefined, true);
-    expect(samples.some((s) => s.spriteId.startsWith('v8_shot_flamer_crown_hi_'))).toBe(true);
+    // p1: side-stream crowns use compact `lo` crowns at reduced scale/alpha
+    expect(samples.some((s) => s.spriteId.startsWith('v8_shot_flamer_crown_'))).toBe(true);
+    // end p1
     const beforeCount = samples.length;
     appendV8FlamerRibbonStitches(
       flankSlots,
@@ -401,8 +427,10 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     const straightSlot = makeFlamerShot({ uid: 20, shotClass: 1, ageTicks: 1, x: 135 * 256, y: 270 * 256, originY: 295 * 256, vx: 0, vy: -2200 });
     const [withPack] = samplePlayerShots([straightSlot], 1, [], undefined, true, () => true);
     const [withoutPack] = samplePlayerShots([straightSlot], 1, [], undefined, true, () => false);
-    expect(withPack!.maxBottom).toBe(295 - 12); // v8PlaneRig('wpn_flamer').nozzleDy
+    // p1: v8 Fire Shark flamer starts ~8 px above the nose (`nozzleDy 12 + 11 = 23` px above hull center)
+    expect(withPack!.maxBottom).toBe(295 - 23);
     expect(withoutPack!.maxBottom).toBeNull();
+    // end p1
 
     const angledSlot = makeFlamerShot({ uid: 21, shotClass: 2, ageTicks: 0, x: 135 * 256, y: 270 * 256, vx: -500, vy: -2200 });
     const [pushed] = samplePlayerShots([angledSlot], 1, [], undefined, true, () => true);
@@ -425,8 +453,10 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     };
     const [mWithPack] = appendMuzzleSamples(muzzleInput, muzzlePlayers, 1, [], true, () => true);
     const [mWithoutPack] = appendMuzzleSamples(muzzleInput, muzzlePlayers, 1, [], true, () => false);
-    expect(mWithPack!.y).toBe(295 - 13); // v8PlaneRig('wpn_flamer').muzzleDy
+    // p1: v8 Fire Shark compact muzzle sits clear of the nose tip (`muzzleDy 13 + 5 = 18` px above hull center)
+    expect(mWithPack!.y).toBe(295 - 18);
     expect(mWithoutPack!.y).toBe(295 - 8); // v0.7 muzzleNoseDyPx('wpn_flamer')
+    // end p1
   });
 
   it('wires native 24/44/72 explosions (scale 1, never 2×-upscaled) under flag while keeping flag-off unchanged', () => {
@@ -533,6 +563,56 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     expect(maxCoveredPx).toBeGreaterThan(2_000);
     expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
   });
+
+  // p1: wave 7 polish invariants (Flamer solo peak <= 12%, side/tail/±80 px fade, Spread Lv6 far-field fade)
+  it('p1: keeps solo Lv6 Flamer peak playfield coverage <= 12%, fades side/tail/outer-arc ribbons and Spread Lv6 past 120 px', () => {
+    const coreWithV8 = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
+    const world = createWorldState(
+      createV07WorldInit({
+        contentHash: 0,
+        seed: 19,
+        mode: 'solo',
+        sectorId: 'classic_s2',
+        weapons: ['wpn_flamer', null],
+        startWeaponLevel: 6,
+        initialAutofire: [true, false],
+      }),
+    );
+    const vfx = new VfxSystem(19);
+    let peakRatio = 0;
+    for (let t = 0; t < 110; t++) {
+      for (const p of world.players) p.iFrames = 9999;
+      stepWorld(world, INPUT_BIT.FIRE, 0, CONTENT_REGISTRY);
+      vfx.ingestEvents(world.events, world);
+      vfx.step();
+      if (t >= 45) {
+        const samples = samplePlayerShots(world.pools.playerShots, 0.5, [], world.players, true);
+        appendV8FlamerRibbonStitches(world.pools.playerShots, world.players, 0.5, samples);
+        appendMuzzleSamples(vfx, world, 0.5, samples, true);
+        const cov = measurePlayerVfxCoverage(samples, coreWithV8);
+        if (cov.coverageRatio > peakRatio) peakRatio = cov.coverageRatio;
+      }
+    }
+    expect(peakRatio).toBeLessThanOrEqual(0.12);
+
+    // Side stream: 0.70 alpha inside ±80 px, fading sharply beyond ±80 px and in far third
+    const nearSide = makeFlamerShot({ shotClass: 2, x: (135 + 40) * 256, y: 240 * 256, ageTicks: 8, maxAgeTicks: 40 });
+    const farOuterSide = makeFlamerShot({ shotClass: 2, x: (135 + 115) * 256, y: 120 * 256, ageTicks: 36, maxAgeTicks: 40 });
+    const [sNear] = samplePlayerShots([nearSide], 1, [], [{ x: 135 * 256, prevX: 135 * 256, active: true }], true);
+    const [sFar] = samplePlayerShots([farOuterSide], 1, [], [{ x: 135 * 256, prevX: 135 * 256, active: true }], true);
+    expect(sNear!.alpha).toBeCloseTo(0.7, 2);
+    expect(sFar!.alpha!).toBeLessThan(0.2);
+    expect(sFar!.scaleX).toBeLessThan(sNear!.scaleX);
+
+    // Spread Lv6 fades smoothly past 120 px of travel
+    const spreadNear = makeFlamerShot({ weaponId: 'wpn_spread', weaponLevel: 6, shotClass: 2, x: 135 * 256, y: 240 * 256, originX: 135 * 256, originY: 300 * 256 });
+    const spreadFar = makeFlamerShot({ weaponId: 'wpn_spread', weaponLevel: 6, shotClass: 2, x: 135 * 256, y: 80 * 256, originX: 135 * 256, originY: 300 * 256 });
+    const [spNear] = samplePlayerShots([spreadNear], 1, [], undefined, true);
+    const [spFar] = samplePlayerShots([spreadFar], 1, [], undefined, true);
+    expect(spNear!.alpha).toBe(1);
+    expect(spFar!.alpha!).toBeLessThan(0.6);
+  });
+  // end p1
 
   it('implements pure helpers for craters, water slicks, enemy damage states, tumbling debris, wreck fire anchors, and landmark shadow suppression', () => {
     expect(resolveV8CraterId('small', false, 0.1)).toBe('v8_crater_12');

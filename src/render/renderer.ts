@@ -136,13 +136,17 @@ import {
 import { OVERHAUL_BITS, isLiveFuse, isOrbiter, isPlantedAnchor } from './overhaulVisuals';
 import { x2V8AnchorSpriteId } from './v8OverhaulFx'; // x2
 import {
+  V8_AFTERBURNER_IDS, // p1
   V8_BOW_WAKE_IDS,
   V8_ENEMY_MUZZLE_LG_IDS,
   V8_ENEMY_MUZZLE_SM_IDS,
   V8_FIRE_IDS,
+  V8_ORDNANCE_IDS, // p1
   V8_SHOCKWAVE_IDS,
   V8_SMOKE_LG_IDS,
   V8_SMOKE_SM_IDS,
+  V8_STEAM_JET_IDS, // p1
+  V8_WING_POD_IDS, // p1
   V8_STERN_WAKE_IDS,
   V8_WATER_RIPPLE_IDS,
   V8_WATER_SPLASH_LG_IDS,
@@ -4712,7 +4716,11 @@ export class PixiRenderer {
         g.moveTo(rx, ry).lineTo(mx, my).lineTo(ex, ey)
           .stroke({ width: isWildfire ? 2 : 1.5, color: sa.coreColor, alpha: 0.95 * fade });
       } else {
-        const steamId = STEAM_JET_SPRITES[Math.min(2, Math.floor(t * 3))]!;
+        // p1: use v0.8 1× pressurized steam jet sprites under `?v8art=1`
+        const steamIdx = Math.min(2, Math.floor(t * 3));
+        const steamId: SpriteId =
+          v8Art && atlas.has(V8_STEAM_JET_IDS[steamIdx]!) ? V8_STEAM_JET_IDS[steamIdx]! : STEAM_JET_SPRITES[steamIdx]!;
+        // end p1
         const s = this.place(pool, atlas, steamId, sa.x, sa.y);
         if (sa.vx !== 0 || sa.vy !== 0) s.rotation = Math.atan2(sa.vy, sa.vx);
         const sc = 0.7 + 0.55 * t;
@@ -5128,7 +5136,10 @@ export class PixiRenderer {
       // Afterburner dash (`sys_thruster_afterburner`): every nozzle flares hot for the dash window
       const abScale = !pose.overrideActive && p.dashTicksRemaining > 0 ? Math.max(1.6, pose.afterburnerScale) : pose.afterburnerScale;
       if ((prop.kind === 'jet' || abScale > 1.2) && !(this.v8Pack && V7_JET_EXHAUST[weaponId])) { // p1: v8 jets draw their own plume below
-        const jetId = AFTERBURNER_FRAMES[propFrame]!;
+        // p1: use v0.8 1× afterburner sprites under `?v8art=1` (zero legacy `fx_afterburner_*` lookups)
+        const v8AbId = V8_AFTERBURNER_IDS[propFrame]!;
+        const jetId: SpriteId = isV8ArtEnabled() && atlas.has(v8AbId) ? v8AbId : AFTERBURNER_FRAMES[propFrame]!;
+        // end p1
         const jetEntry = atlas.entry(jetId);
         const offsets = prop.kind === 'jet' ? prop.offsets : PROP_TAIL_JET_OFFSETS[weaponId];
         const jetTakeoffScaleX = inTakeoff ? 0.65 + 0.35 * takeoff.climbT : 1;
@@ -5192,8 +5203,13 @@ export class PixiRenderer {
       }
 
       // Socketed wing weapon pods at Lv 2..6 (foreshortened cleanly with roll angle & takeoff scale)
-      const podId = wingPodSpriteId(p.weaponLevel);
-      if (podId !== null) {
+      const podIdRaw = wingPodSpriteId(p.weaponLevel);
+      if (podIdRaw !== null) {
+        // p1: use v0.8 1× armored wing pods under `?v8art=1` (zero legacy `wing_pod_lv*` lookups)
+        const podLv = Math.max(2, Math.min(6, Math.trunc(p.weaponLevel))) as 2 | 3 | 4 | 5 | 6;
+        const v8PodId = V8_WING_POD_IDS[podLv];
+        const podId: SpriteId = isV8ArtEnabled() && atlas.has(v8PodId) ? v8PodId : podIdRaw;
+        // end p1
         const sockets = PLANE_WING_POD_SOCKETS[weaponId];
         for (const [ox, oy] of sockets) {
           const sx = ox * socketScale * bankSideScale(ox < 0 ? -1 : 1, bank5) * pose.scaleX * unitScale;
@@ -5377,11 +5393,13 @@ export class PixiRenderer {
         if (cy - halfH < minY) minY = cy - halfH;
         if (cx + halfW > maxX) maxX = cx + halfW;
         if (cy + halfH > maxY) maxY = cy + halfH;
+        const sa = sample.alpha ?? 1; // p1
         const s = pool.next(e.texture);
         s.anchor.set(0.5, 0.5);
         s.position.set(cx, cy);
         s.rotation = rot;
         s.scale.set(rw / e.width, rh / e.height);
+        s.alpha = sa; // p1
         if (e.emissiveTexture) {
           const glow = emissivePool.next(e.emissiveTexture);
           glow.anchor.set(0.5, 0.5);
@@ -5389,7 +5407,7 @@ export class PixiRenderer {
           glow.rotation = rot;
           glow.scale.set(rw / e.width, rh / e.height);
           glow.blendMode = 'add';
-          glow.alpha = coreAddAlpha;
+          glow.alpha = coreAddAlpha * sa * sa; // p1: scale additive glow with faded tail/side alpha
         }
         continue;
       }
@@ -5414,17 +5432,19 @@ export class PixiRenderer {
       if (ry < minY) minY = ry;
       if (rx + rw > maxX) maxX = rx + rw;
       if (ry + rh > maxY) maxY = ry + rh;
+      const sa = sample.alpha ?? 1; // p1
       const s = pool.next(e.texture);
       s.anchor.set(0, 0);
       s.position.set(rx, ry);
       s.scale.set((r.width * RENDER_SCALE) / e.width, (r.height * RENDER_SCALE) / e.height);
+      s.alpha = sa; // p1
       if (e.emissiveTexture) {
         const glow = emissivePool.next(e.emissiveTexture);
         glow.anchor.set(0, 0);
         glow.position.set(rx, ry);
         glow.scale.set((r.width * RENDER_SCALE) / e.width, (r.height * RENDER_SCALE) / e.height);
         glow.blendMode = 'add';
-        glow.alpha = coreAddAlpha;
+        glow.alpha = coreAddAlpha * sa * sa; // p1
       }
     }
 
@@ -5438,18 +5458,19 @@ export class PixiRenderer {
       const ry = Math.round((ms.y - e.anchorY * height) * RENDER_SCALE);
       const sx = (width * RENDER_SCALE) / e.width;
       const sy = (height * RENDER_SCALE) / e.height;
+      const ma = ms.alpha ?? 1; // p1
       const m = muzzlePool.next(e.texture);
       m.anchor.set(0, 0);
       m.position.set(rx, ry);
       m.scale.set(sx, sy);
-      m.alpha = userOpacity;
+      m.alpha = userOpacity * ma; // p1
       if (e.emissiveTexture) {
         const glow = emissivePool.next(e.emissiveTexture);
         glow.anchor.set(0, 0);
         glow.position.set(rx, ry);
         glow.scale.set(sx, sy);
         glow.blendMode = 'add';
-        glow.alpha = muzzleAddAlpha;
+        glow.alpha = muzzleAddAlpha * ma * ma; // p1
       }
     }
 
@@ -5597,16 +5618,9 @@ export class PixiRenderer {
       const v8TrailId = v8SeekerTrails ? v8SeekerTrailSpriteId(st.color, st.ageTicks, st.maxTicks) : null;
       if (v8TrailId !== null && atlas.has(v8TrailId)) {
         const ts = this.place(pool, atlas, v8TrailId, st.x, st.y);
-        ts.alpha = Math.min(0.9, 1.1 - st.ageTicks / Math.max(1, st.maxTicks));
-        const te = atlas.entry(v8TrailId);
-        if (te.emissiveTexture) {
-          const glow = emissivePool.next(te.emissiveTexture);
-          glow.anchor.copyFrom(ts.anchor);
-          glow.position.copyFrom(ts.position);
-          glow.scale.copyFrom(ts.scale);
-          glow.blendMode = 'add';
-          glow.alpha = fxAddAlpha * 0.6;
-        }
+        // p1: lighter, cleaner seeker trail wisps (no faint additive fog smudge over snow/sand)
+        ts.alpha = Math.min(0.56, 0.72 * (1 - st.ageTicks / Math.max(1, st.maxTicks)));
+        // end p1
         continue;
       } // end x1
       const t = st.ageTicks / Math.max(1, st.maxTicks);
@@ -5691,16 +5705,37 @@ export class PixiRenderer {
         }
         // Visibility plate: a dark backing disc separates the pickup from bright terrain and a pulsing bright
         // ring separates it from dark terrain (sea, forest), so every pickup kind reads on every ground.
-        // Medals come in long strings and are already bright gold: they keep a plain drop shadow instead.
+        // p1: when ANY pickup (including medals!) overlaps bright active player fire, draw a sleek dark halo
+        // under-plate and subtle pulse so medals drifting inside a flamer/spread/beam column stay instantly readable.
+        let overlapsFire = false;
+        for (let si = 0; si < this.shotSamples.length; si++) {
+          const sm = this.shotSamples[si]!;
+          if ((sm.alpha ?? 1) < 0.45) continue;
+          if (Math.abs(px - sm.x) <= 13 && Math.abs(py + bob - sm.y) <= 18) {
+            overlapsFire = true;
+            break;
+          }
+        }
         if (pk.kind === 'medal') {
-          const sh = this.place(pool, atlas, pid, px + 2, py + bob + 2);
-          sh.tint = 0x000000;
-          sh.alpha = 0.44;
+          if (overlapsFire && atlas.has('v8_fx_pickup_back')) {
+            const bk = this.place(pool, atlas, 'v8_fx_pickup_back', px, py + bob);
+            bk.scale.set(bk.scale.x * 0.56, bk.scale.y * 0.56);
+            bk.alpha = 0.68;
+            const rf = ((this.vfx.vfxTick >> 2) + pk.uid) & 3;
+            const rg = this.place(pool, atlas, `v8_fx_pickup_ring_${rf}` as SpriteId, px, py + bob);
+            rg.scale.set(rg.scale.x * 0.56, rg.scale.y * 0.56);
+            rg.alpha = 0.48 + 0.24 * ((this.vfx.vfxTick >> 2) & 1);
+          } else {
+            const sh = this.place(pool, atlas, pid, px + 2, py + bob + 2);
+            sh.tint = 0x000000;
+            sh.alpha = 0.44;
+          }
         } else if (atlas.has('v8_fx_pickup_back')) {
-          this.place(pool, atlas, 'v8_fx_pickup_back', px, py + bob).alpha = 0.55;
+          this.place(pool, atlas, 'v8_fx_pickup_back', px, py + bob).alpha = overlapsFire ? 0.78 : 0.55;
           const rf = ((this.vfx.vfxTick >> 3) + pk.uid) & 3;
           this.place(pool, atlas, `v8_fx_pickup_ring_${rf}` as SpriteId, px, py + bob);
         }
+        // end p1
         this.place(pool, atlas, pid, px, py + bob);
         continue;
       }
@@ -5742,7 +5777,10 @@ export class PixiRenderer {
     // Destructible Ordnance (above player fire, ice-white warhead, never magenta/amber).
     for (const b of world.pools.enemyBullets) {
       if (!b.active || b.ordnanceKind === 'none') continue;
-      const id = ORDNANCE_SPRITES[b.ordnanceKind];
+      // p1: use v0.8 1× destructible ordnance sprites under `?v8art=1` (zero legacy `ordnance_*` lookups)
+      const v8OrdId = V8_ORDNANCE_IDS[b.ordnanceKind];
+      const id: SpriteId = v8ArtFx && atlas.has(v8OrdId) ? v8OrdId : ORDNANCE_SPRITES[b.ordnanceKind];
+      // end p1
       const x = fx(b.x - b.vx * (1 - alpha));
       const y = fx(b.y - b.vy * (1 - alpha));
       const s = this.place(pool, atlas, id, x, y);

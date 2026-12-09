@@ -499,4 +499,33 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     }
     console.log(`[x1 coverage, classic_s2 seed 19 ticks 35–99, alpha 0.5]\n${lines.join('\n')}`);
   });
+
+  // p1: Seeker swarm clustering invariant (fewer, larger outlined missiles; every shot represented; nothing where no shot is)
+  it('p1: merges tightly clustered seeker swarms into fewer larger missiles while representing every active shot', () => {
+    const tightSwarm: PlayerShotSlot[] = [
+      shot({ uid: 1, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 0, x: 100 * 256, y: 200 * 256, vx: 0, vy: -1920 }),
+      shot({ uid: 2, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 0, x: 104 * 256, y: 196 * 256, vx: 60, vy: -1900 }),
+      shot({ uid: 3, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 0, x: 106 * 256, y: 202 * 256, vx: -50, vy: -1910 }),
+      shot({ uid: 4, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 0, x: 102 * 256, y: 198 * 256, vx: 20, vy: -1920 }),
+      // Isolated distant missile must remain its own sprite at its exact position
+      shot({ uid: 5, weaponId: 'wpn_seeker', weaponLevel: 6, shotClass: 0, x: 210 * 256, y: 120 * 256, vx: 0, vy: -1920 }),
+    ];
+    const samples = samplePlayerShots(tightSwarm, 1, [], undefined, true);
+    expect(samples.length).toBe(2);
+    // Merged cluster promotes to `cruise_hi` (>= 4 merged shots) near centroid (103, 199)
+    expect(samples[0]!.spriteId).toContain('cruise_hi');
+    expect(Math.hypot(samples[0]!.x - 103, samples[0]!.y - 199)).toBeLessThan(1);
+    // Distant missile stays unmerged at (210, 120)
+    expect(Math.hypot(samples[1]!.x - 210, samples[1]!.y - 120)).toBeLessThan(0.5);
+    // Every active shot is within 15 px of a drawn sample
+    for (const s of tightSwarm) {
+      const sx = s.x / 256;
+      const sy = s.y / 256;
+      expect(samples.some((sm) => Math.hypot(sm.x - sx, sm.y - sy) <= 15)).toBe(true);
+    }
+    // Nothing is drawn where no shot is (every drawn sample is within 15 px of an active shot)
+    for (const sm of samples) {
+      expect(tightSwarm.some((s) => Math.hypot(sm.x - s.x / 256, sm.y - s.y / 256) <= 15)).toBe(true);
+    }
+  });
 });
