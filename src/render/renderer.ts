@@ -170,6 +170,7 @@ import {
   computePlayerRingGeometry,
   enemyDamageTier,
   measurePlayerVfxCoverage,
+  placeScoreCallout,
   samplePlayerShots,
   v8DebrisSpriteId,
   v8WreckFireOffsets,
@@ -2933,9 +2934,7 @@ export class PixiRenderer {
       const y = fx(ev.yFx);
       const bonus = ev.value > 0 ? ev.value : 1500;
       const label = `SQUADRON CLEAR +${bonus}`;
-      const halfW = Math.ceil((label.length * 6 + 1) / 2) + 2;
-      const cx = Math.min(PLAYFIELD_W - halfW, Math.max(halfW, x));
-      const cy = Math.min(PLAYFIELD_H - 18, Math.max(16, y - 14));
+      const pos = placeScoreCallout(x, y, label, world, this.vfx.callouts, 18, 1);
       this.vfx.spawnPowerRing('power_level', x, y, 28, 16, RUNTIME_COLORS.powerRing.color, 0, -1, 4);
       this.vfx.spawnSparks(
         x,
@@ -2947,7 +2946,7 @@ export class PixiRenderer {
         RUNTIME_COLORS.powerRing.color,
         RUNTIME_COLORS.powerSpark.color,
       );
-      this.vfx.spawnCallout(label, RUNTIME_COLORS.calloutPower.color, cx, cy, false, 44, 'L5_ExplosionsPickups', 1);
+      this.vfx.spawnCallout(label, RUNTIME_COLORS.calloutPower.color, pos.x, pos.y, false, 44, 'L5_ExplosionsPickups', 1);
     }
   }
 
@@ -5272,6 +5271,19 @@ export class PixiRenderer {
             rh = Math.max(1, rh * k);
             boundY = (sin * rw + cos * rh) * 0.5;
             cy = Math.ceil(minTopPx + boundY);
+          }
+        }
+        if (sample.maxBottom !== null) {
+          const maxBotPx = sample.maxBottom * RENDER_SCALE;
+          if (cy + boundY > maxBotPx) {
+            const top = cy - boundY;
+            const availH = maxBotPx - top;
+            if (availH <= 0) continue;
+            const k = Math.min(1, availH / Math.max(1e-6, boundY * 2));
+            rw = Math.max(1, rw * k);
+            rh = Math.max(1, rh * k);
+            boundY = (sin * rw + cos * rh) * 0.5;
+            cy = Math.floor(maxBotPx - boundY);
           }
         }
         const halfW = Math.ceil((cos * rw + sin * rh) * 0.5);

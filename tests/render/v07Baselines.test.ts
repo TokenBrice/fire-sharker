@@ -253,9 +253,9 @@ const COVERAGE_ROWS: readonly (readonly [
   ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 15_171, 17_970],
   ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 15_992],
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_332, 27_330],
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 9_762, 15_362],
-  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 22_588, 25_505],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 18_666, 20_701],
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 10_214, 16_764],
+  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 21_704, 23_704],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 18_327, 19_854],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();

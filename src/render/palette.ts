@@ -395,14 +395,15 @@ export const WEAPON = {
    */
   beam: { edge: 0x0a5a2a, dark: 0x12a850, mid: 0x24eb74, core: 0xb8ffd4, hot: 0xe8fff0 },
   /**
-   * Volt-Seeker Swarm (v0.4/v0.5): 5-path CVD-verified Volt-Lime ramp (H 72–77°, 69°+ CVD margin).
+   * Volt-Seeker Swarm (v0.4/v0.5/w11): 5-path CVD-verified saturated Volt-Lime ramp (H ~78°, S = 1.00 on body,
+   * measured ΔE2000 ≥ 25 on bright snow & sand, ≥ 33 on grass, ≥ 78 on sea/city, ≥ 95 vs magenta bullets).
    */
   seeker: {
-    deep: 0x364a08,
-    dark: 0x73a612,
-    bright: 0xb8f024,
-    core: 0xe2ff6b,
-    hot: 0xf7ffd6,
+    deep: 0x223604,
+    dark: 0x529206,
+    bright: 0xa8f000,
+    core: 0xd2ff38,
+    hot: 0xeeff96,
   },
   /**
    * 1989 Toaplan Fire Shark Flamer (v0.5, replaces the retired rail cannon): Scarlet-Crimson-Orange-Gold ramp.

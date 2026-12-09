@@ -64,13 +64,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s1.json',
     subPalettes: ['desert', 'rock', 'hardstand'],
     landmarkPack: 'assets/sprites/classic_s1-landmarks',
-    hashes: [ // p2: re-pinned
-      '6250f6cc62bb7421233d9ecbeb258088456bc24d120859b5ec659ddfbb758151',
-      '96290b9ca291287eb632c58a5966601832c3c832c00fd29e143794eff249bfda',
-      '77ccc058bacf97d7baf8bf916c8e9aecd48423ebd6be45877d3397ecf44ed667',
+    hashes: [ // w11-f2: re-pinned classic_s1 (smoothed mesa/basalt rims)
+      '06236dbe6fb1180156eb911d04ee60cea411a15d1577b0d048a06e3b5c352a56',
+      'd6b25624d7e0cc6d8eedb976c98a029990040fa9db314367ff9e9d2918ae2f18',
+      'a0121d495fe10ecd8fd818ee897dbc05ff2e33176827cb3894d2a915acee1c96',
       '1a3f588cfe6013e0177ae6a0817a26f0ee0dd40c4651316b4b6ff129ec0a8811',
       '0bc57c8c6f40d3bf57d5ea4e4f1a4ffd9118d410ae23c8ffac16443e21bfabd6',
-    ], // end p2
+    ], // end w11-f2
     landmarks: { min: 8, max: 14, types: 6 },
     blitRow2x: 3200, // canyon: rock mesas, a gun-port wall, sand
     // f3: no exemptions any more (hangar row renamed vault_sheds with muted brick bands; the transport's chocks recoloured)
@@ -81,10 +81,10 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s3.json',
     subPalettes: ['sea', 'vegetation', 'ground'],
     landmarkPack: 'assets/sprites/classic_s3-landmarks',
-    hashes: [ // p3: re-pinned
-      '2e9114a128b65d34064a29257bc9c2da96a629638891d4112b361697110795c2',
-      'f2a5fa3f674bd7270db0f429a132edef69e646930ea9bfb24e44e89d2438e4e3',
-      '1dd963ad8dbe3275c54fea4cf2aef184d4b809168c051d72e43ae584c87f3506',
+    hashes: [ // w11-f2: re-pinned classic_s3 (lit jungle canopy clusters + softer shoal ripple)
+      'fe9e7779ece83d87afabe6fb4fba9eb1561f3c96ec2205006f1c954d91cb2089',
+      'f0db9abf979f15a07afa7086703b1e4edb2344f5832783c40d00140a65143ec0',
+      '69381a6f54e650c9fdad76aea73c2f35ee32fd86259eff6018a38ba8aad937c2',
       'e93e07273bfc4d6941a1cb63a58e3ebb17fbcdcf63ce0c940e6a2d563068aa07',
       '3bf495fc84ec242d0464c51b7b11298a1523709013f5252deff3c4482b26bfbd',
     ],
@@ -116,15 +116,15 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s9.json',
     subPalettes: ['water', 'ice', 'ground', 'pipeline', 'snowfx', 'pipecap'], // f4: + snowfx (drift crest, cornice, crevasse void), pipecap
     landmarkPack: 'assets/sprites/classic_s9-landmarks',
-    hashes: [ // p3: re-pinned
-      'c7b059377c1493713cbeb72bfa5a2f75af375c610727970593b4d033af7d5a44',
-      'e2e998d20b3f2f5296608a7b8c6c534a83a6ef9a7934d2b7b3639384a309bf82',
-      'bcf325d632abefd9fa7def7dd6360cac2ece3f6f70704b440e3abd4cf30499ff',
+    hashes: [ // w11-f2: re-pinned classic_s9 (V~0.80 snow, shadowed drifts, smoother gorge/rock curves)
+      'c781d32c79121852b17e9e595346f4239bd1bc09f5fa531117886b3715745adc',
+      'cf55d9910000cb964f021e448036cd7cdae04bb1a392074917c570cacb737eaf',
+      '7f3d77a261002c8474f65612873a0fab412db4ab8828110ab11a5873b3a01500',
       // q6: re-pinned classic_s9-landmarks (broken snow-buried slate snowcat_wreck)
       'a505dc08c84c093bfa808bd03b5d9241f0271c798994ef9f96abb53390931fdc',
       '408346e6419c97fee8a9d2fb2c4861a4cbf1ef7e18b079e089d2ffd4c16754af',
       // end q6
-    ], // end p3
+    ], // end w11-f2
     landmarks: { min: 10, max: 16, types: 6 },
     blitRow2x: 2400, // a gorge, rock outcrops and a bunker pad on snow
   },
@@ -155,10 +155,10 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s7.json',
     subPalettes: ['sea', 'city', 'accents'],
     landmarkPack: 'assets/sprites/classic_s7-landmarks',
-    hashes: [ // q5: re-pinned
-      '4a7d023cb06600aafd786e1fea79dd2de0f8423f3ee5d6fa8f08666d8774cac6',
-      '147e4abd0c293f956cbde6596895228f68cf2a64e0178cc0a37a59795b3cd875',
-      '331bc039ce8b7d85f05e8da0446adaa4501617ad2591ad2e0b5827dca9f614a8',
+    hashes: [ // w11-f2: re-pinned classic_s7 (3-tile streets/plazas under all ground spawns/paths)
+      '5f38b1be0408d0a658ea6ca38e7c14918fe59b38fa9540ecb3c5dbca74eed504',
+      '4ee90ea66adc5d473f85acf5d3153182db31829297978e8b32eea585347a8c5a',
+      'a7fc93e01a0a3c5f77a4ea4dff18e04321b0f93ea0653ffaefb3fbe9e9f605e9',
       '96c80ed14f6303170d3ddb5bb5d3058ef251a1af7acbd31e16b66a4518bd8729',
       'f5f809079c9ace9141a0b477de8ccea961f2450ec6f8acbd7747df114b3bc96d',
     ],
@@ -190,13 +190,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s4.json',
     subPalettes: ['sea', 'chasm', 'canyon', 'steel'],
     landmarkPack: 'assets/sprites/classic_s4-landmarks',
-    hashes: [ // q5: re-pinned
-      'b550181f4a4f831e88deba2a7efcaeceb21d4b2048425827e11fa7cad1d31fb7',
-      '345d96151b79936955310d952d3ae00c002b750065b9065c4d7ed29bd4548867',
-      '798dada322bdec7fd00efdf88d6f8f088a69fe26c55109eab858d44674367b75',
+    hashes: [ // w11-f2: re-pinned classic_s4 (wider SDF smoothing on canyon rims)
+      '3ed1e7643c3e6cfc2e16723e4923824742386dee2e5fc0554d9f81b4307e2084',
+      '361682090e61ff876313abc36b5bd197d0c1f9fa46c6d45b7d98e833dd0fae71',
+      '62718de26f87110859f3ad378bbafc4120db17c85c6e76f14d90c0b626d9ad5b',
       '909173f5c4bda494e5ab6a0252833adfa19568a33d7f67f0a76bb7f9812d2d53',
       '1efbe392d2fc5afa4e17c1d6dfe8fb6181c0d0574120454e0d7bfc48a12a3665',
-    ], // end q5
+    ], // end w11-f2
     landmarks: { min: 10, max: 14, types: 8 },
     blitRow2x: 4200, // crosses the dual-chasm viaducts, bastions, steel trusses, and canyon plateau
   },

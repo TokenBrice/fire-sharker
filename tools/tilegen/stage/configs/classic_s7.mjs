@@ -36,16 +36,18 @@ const K_BLOCK = 11;
 
 const SPAWNS_CFG = { file: 'src/content/classic/classicStages6to10.ts', from: 'function buildStage7Events', to: '/* Stage 8' };
 
-// Exact eastward drift (px) over a full 360-tick on-screen scroll_ground lifetime: 360 * moveSpeedFx / 256.
+// Exact eastward drift (px) over a full 384-tick on-screen scroll_ground lifetime: 384 * moveSpeedFx / 256 (+ lead-in).
 const MOVE_DRIFT_PX = {
-  enemy_light_tank: 94,
-  enemy_heavy_tank: 72,
-  enemy_supply_convoy_truck: 72,
-  truckConvoy: 72,
-  enemy_infantry_squad: 48,
+  enemy_light_tank: 104,
+  enemy_heavy_tank: 80,
+  enemy_supply_convoy_truck: 80,
+  truckConvoy: 80,
+  enemy_infantry_squad: 56,
 };
 
-/** Read ALL ground AND sea spawns (with eastward drift metadata) so buildings & landmarks stay clear of every unit path. */
+const SPACING_PX = { TIGHT: 16, LOOSE: 28 };
+
+/** Read ALL ground AND sea spawns (with count/spacingTicks expansion & eastward drift) so zero units ever sit on roofs. */
 function readAllStage7Spawns() {
   const out = [];
   const src = readFileSync(join(ROOT, SPAWNS_CFG.file), 'utf8');
@@ -53,6 +55,28 @@ function readAllStage7Spawns() {
   const COL_W = 270 / 20;
   for (const sp of readGroundSpawns(ROOT, SPAWNS_CFG)) {
     out.push({ ...sp, isGround: true, driftPx: MOVE_DRIFT_PX[sp.id] ?? 0 });
+  }
+  // Expand multi-unit ground formations `{ count: N, spacingTicks: LOOSE|TIGHT|num }` (SCROLL_BASE_FX = 256 -> 1 px/tick).
+  for (const m of s.matchAll(/\.ground\(R\((\d+)\),\s*'([a-z_]+)',\s*C\((\d+)\),\s*\{([^}]+)\}\)/g)) {
+    const baseY = Number(m[1]) * 16 + 8;
+    const id = m[2];
+    const baseX = (Number(m[3]) + 0.5) * COL_W;
+    const opts = m[4];
+    const cntM = opts.match(/count:\s*(\d+)/);
+    const spM = opts.match(/spacingTicks:\s*(LOOSE|TIGHT|\d+)/);
+    const stepM = opts.match(/xStepBps:\s*(-?[\d_]+)/);
+    const count = cntM ? Number(cntM[1]) : 1;
+    const spacing = spM ? (SPACING_PX[spM[1]] ?? Number(spM[1])) : 0;
+    const xStepPx = stepM ? (Number(stepM[1].replace(/_/g, '')) / 10_000) * 270 : 0;
+    for (let k = 1; k < count; k++) {
+      out.push({
+        id,
+        x: Math.max(8, Math.min(262, baseX + k * xStepPx)),
+        y: baseY + k * spacing,
+        isGround: true,
+        driftPx: MOVE_DRIFT_PX[id] ?? 0,
+      });
+    }
   }
   for (const m of s.matchAll(/\.sea\(R\((\d+)\), '([a-z_]+)', C\((\d+)\)/g)) {
     out.push({ id: m[2], x: (Number(m[3]) + 0.5) * COL_W, y: Number(m[1]) * 16 + 8, isGround: false, driftPx: 0 });

@@ -3583,12 +3583,12 @@ function x1PaintBeamWeld(px: Px2x, frame: number): void {
 
 // ── Seeker ───────────────────────────────────────────────────────────────────
 
-const X1_SK_RIM = OUTLINE_DARK; // #0b0d1a shadow-side outline
-const X1_SK_FIN = WEAPON.seeker.deep; // #364a08
-const X1_SK_SHADOW = WEAPON.seeker.dark; // #73a612
-const X1_SK_BODY = WEAPON.seeker.bright; // #b8f024 volt lime (ΔE00 ≥ 18 vs terrain, ≥ 92 vs magenta bullets)
-const X1_SK_LIT = WEAPON.seeker.core; // #e2ff6b
-const X1_SK_NOSE = WEAPON.seeker.hot; // #f7ffd6
+const X1_SK_RIM = OUTLINE_DARK; // #0b0d1a full crisp dark outline
+const X1_SK_FIN = WEAPON.seeker.deep; // #223604
+const X1_SK_SHADOW = WEAPON.seeker.dark; // #529206
+const X1_SK_BODY = WEAPON.seeker.bright; // #a8f000 saturated volt lime (ΔE00 ≥ 25 snow/sand, ≥ 95 vs magenta bullets)
+const X1_SK_LIT = WEAPON.seeker.core; // #d2ff38
+const X1_SK_NOSE = WEAPON.seeker.hot; // #eeff96
 const X1_SK_WHITE = 0xffffff;
 const X1_SK_STEEL_DK = 0x5f7488; // breach penetrator cone (shadow)
 const X1_SK_STEEL = 0x8ea3b4;
@@ -3711,13 +3711,13 @@ function x1PaintSeeker(px: Px2x, kind: V8SeekerKind, dir: number, frame: number)
           break;
         case X1_M_NOSE:
           if (s.steelNose) col = facing > 0.3 ? X1_SK_STEEL_HI : facing < -0.3 ? X1_SK_STEEL_DK : X1_SK_STEEL;
-          else col = facing < -0.3 ? X1_SK_LIT : X1_SK_NOSE;
+          else col = facing < -0.3 ? X1_SK_BODY : X1_SK_LIT;
           break;
         case X1_M_TIP:
-          col = s.steelNose ? X1_SK_STEEL_HI : s.delta && frame === 1 ? X1_SK_LIT : X1_SK_WHITE;
+          col = s.steelNose ? X1_SK_STEEL_HI : s.delta && frame === 1 ? X1_SK_BODY : X1_SK_NOSE;
           if (!s.steelNose) {
-            em = 160;
-            emCol = X1_SK_WHITE;
+            em = 150;
+            emCol = X1_SK_LIT;
           }
           break;
         case X1_M_BAND:
@@ -3738,29 +3738,37 @@ function x1PaintSeeker(px: Px2x, kind: V8SeekerKind, dir: number, frame: number)
       if (em > 0) px.setEmissive(x, y, emCol, em);
     }
   }
-  // p1: Full crisp 1 px dark outline around hull (all 4 cardinal neighbours) + dark-olive rim around the short
-  // thruster trail so seekers cut sharply against bright white snow (S9) and pale desert sand (S6).
+  // Full crisp 8-connected 1 px dark outline (#0b0d1a) around the entire hull (including diagonal nose & fin tips)
+  // plus dark rim around the thruster trail so seekers pop cleanly on snow (C9), sand (C6), grass, sea, and city.
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const idx = y * w + x;
       if (mat[idx] !== X1_M_EMPTY) continue;
       const isHull = (m: number) => m >= X1_M_FIN && m <= X1_M_BAND;
       const isFlame = (m: number) => m === X1_M_FLAME || m === X1_M_FLAME_CORE;
-      const hullShadow =
-        (x > 0 && isHull(mat[idx - 1]!)) || (y > 0 && isHull(mat[idx - w]!));
-      const hullLit =
-        (x + 1 < w && isHull(mat[idx + 1]!)) || (y + 1 < h && isHull(mat[idx + w]!));
-      if (hullShadow) {
+      let nearHull = false;
+      let nearFlame = false;
+      for (let oy = -1; oy <= 1 && !nearHull; oy++) {
+        const ny = y + oy;
+        if (ny < 0 || ny >= h) continue;
+        for (let ox = -1; ox <= 1; ox++) {
+          if (ox === 0 && oy === 0) continue;
+          const nx = x + ox;
+          if (nx < 0 || nx >= w) continue;
+          const nm = mat[ny * w + nx]!;
+          if (isHull(nm)) {
+            nearHull = true;
+            break;
+          }
+          if (ox === 0 || oy === 0) {
+            if (isFlame(nm)) nearFlame = true;
+          }
+        }
+      }
+      if (nearHull) {
         px.set(x, y, X1_SK_RIM, 255);
-      } else if (hullLit) {
+      } else if (nearFlame) {
         px.set(x, y, X1_SK_RIM, 255);
-      } else if (
-        (x > 0 && isFlame(mat[idx - 1]!)) ||
-        (y > 0 && isFlame(mat[idx - w]!)) ||
-        (x + 1 < w && isFlame(mat[idx + 1]!)) ||
-        (y + 1 < h && isFlame(mat[idx + w]!))
-      ) {
-        px.set(x, y, X1_SK_FIN, 255);
       }
     }
   }

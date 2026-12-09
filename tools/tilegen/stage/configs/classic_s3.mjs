@@ -33,7 +33,7 @@ const PADS = readGroundSpawns(ROOT, SPAWNS)
 
 export function define({ P }) {
   const { K } = P;
-  const S = P.ramps.sea, G = P.ramps.ground;
+  const S = P.ramps.sea, V = P.ramps.vegetation, G = P.ramps.ground;
   // ground ramp: S0 wet line, S1 wet sand, S2-S4 cream beach; K0-K3 rock; C0-C2 concrete; W0-W2 planks
   const isSand = (c) => c === K || (c >= G[0] && c <= G[4]);
   const padAt = (i, j) => PADS.find((q) => i >= q.i0 && i <= q.i0 + 1 && j >= q.j0 && j <= q.j0 + 1);
@@ -50,9 +50,15 @@ export function define({ P }) {
       // final 360 px arena wy 3960..4352 and direct boss-start wy 410..770) are cleared of protruding shoals/islands
       // across the Dreadnought hull sweep (semantic rows 22..48 & 247..271 are 100% water).
       layers: lagoonLayers({
+        // w11-f2: soften Worley crackle net on open-water shoals and enrich coral heads so shoals read as turquoise
+        // reef shelves rather than flat teal crackle.
+        ripple: { keep: 0.16, dashRate: 0.56 },
+        reef: { lobeRate: 0.85, rMin: 2.0, rMax: 4.8 },
         open: {
           lipLit: 'R2',
           lipFar: 44,
+          reefT: 0.34,
+          barT: 0.62,
           variedShapes: true,
           clearBands: [
             { y0: 410, y1: 740, x0: 36, x1: 248 },
@@ -123,7 +129,66 @@ export function define({ P }) {
         if (r[p] === G[4]) r[p] = G[2];
         else if (r[p] === G[3]) r[p] = G[1];
       }
-      return { ripples };
+      // w11-f2: sculpt lush 48-px-periodic tropical canopy clusters (lit NW crowns V5/V6, emerald mid V3/V4, deep dark
+      // inter-crown gaps V0/V1) over jungle interiors so islands read unmistakably as rich tropical jungle.
+      const isVeg = (c) => c >= V[0] && c <= V[6];
+      const vegMask = new Uint8Array(W * Hr);
+      for (let p = 0; p < W * Hr; p++) if (isVeg(r[p])) vegMask[p] = 1;
+      const cell = 12;
+      const period = 48;
+      const nCells = period / cell; // 4x4 periodic crown grid (matches 48 px macro tile -> tight dedupe!)
+      let canopy = 0;
+      const out = r.slice();
+      for (let Rr = 1; Rr < Hr - 1; Rr++) for (let x = 1; x < W - 1; x++) {
+        const p = Rr * W + x;
+        if (!vegMask[p]) continue;
+        // Preserve outermost 1-px PixelLab beach transition contour
+        if (!vegMask[p - 1] || !vegMask[p + 1] || !vegMask[p - W] || !vegMask[p + W]) continue;
+        const px = mod(x, period), py = mod(Hr - 1 - Rr, period);
+        const ci = Math.floor(px / cell), cj = Math.floor(py / cell);
+        let bestQ = 1e9, secondQ = 1e9, bdx = 0, bdy = 0, br = 5;
+        for (let oj = -1; oj <= 1; oj++) for (let oi = -1; oi <= 1; oi++) {
+          const gi = ci + oi, gj = cj + oj;
+          const wi = mod(gi, nCells), wj = mod(gj, nCells);
+          if (hash(wi, wj, 341) < 0.14) continue; // natural dark canopy gap
+          const cr = 4.6 + hash(wi, wj, 342) * 3.1;
+          const cx = gi * cell + 2.5 + hash(wi, wj, 343) * (cell - 5);
+          const cy = gj * cell + 2.5 + hash(wi, wj, 344) * (cell - 5);
+          const dx = px + 0.5 - cx, dy = py + 0.5 - cy;
+          const ang = Math.atan2(dy, dx);
+          // 5-lobed frond/crown scalloping so crowns read as leafy foliage, not smooth balls
+          const rr = cr * (0.90 + 0.14 * Math.sin(ang * 5 + hash(wi, wj, 345) * 6.28));
+          const q = Math.hypot(dx, dy) - rr;
+          if (q < bestQ) { secondQ = bestQ; bestQ = q; bdx = dx; bdy = dy; br = rr; }
+          else if (q < secondQ) secondQ = q;
+        }
+        let col;
+        if (bestQ < 0) {
+          // Crease between adjacent crowns -> deep shadow
+          if (secondQ < 0.6 && Math.abs(bestQ - secondQ) < 1.0) {
+            col = V[0];
+          } else {
+            // Directional top-left sunlight (dx < 0, dy < 0 faces NW key light)
+            const lit = -(bdx + bdy) / (br * 1.414);
+            const depth = -bestQ / br;
+            if (lit > 0.42 && depth > 0.25) col = V[6];
+            else if (lit > 0.12 && depth > 0.12) col = V[5];
+            else if (lit > -0.18) col = V[4];
+            else if (lit > -0.45) col = V[3];
+            else col = bestQ > -1.3 ? V[1] : V[2];
+          }
+        } else if (bestQ < 2.1 && bdx + bdy > 0) {
+          // Cast shadow on SE side of crown into canopy floor
+          col = V[0];
+        } else {
+          // Deep shaded jungle undergrowth gap
+          col = bestQ > 3.2 ? V[0] : V[1];
+        }
+        out[p] = col;
+        canopy++;
+      }
+      r.set(out);
+      return { ripples, canopy };
     },
     landmarks: {
       pack: 'assets/sprites/classic_s3-landmarks',

@@ -84,6 +84,7 @@ import {
   computePlayerRingGeometry,
   enemyDamageTier,
   measurePlayerVfxCoverage,
+  placeScoreCallout,
   playerShotSpriteId,
   resolveExplosionSpec,
   resolveV8CraterId,
@@ -423,8 +424,8 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     const straightSlot = makeFlamerShot({ uid: 20, shotClass: 1, ageTicks: 1, x: 135 * 256, y: 270 * 256, originY: 295 * 256, vx: 0, vy: -2200 });
     const [withPack] = samplePlayerShots([straightSlot], 1, [], undefined, true, () => true);
     const [withoutPack] = samplePlayerShots([straightSlot], 1, [], undefined, true, () => false);
-    // p1: v8 Fire Shark flamer starts ~8 px above the nose (`nozzleDy 12 + 11 = 23` px above hull center)
-    expect(withPack!.maxBottom).toBe(295 - 23);
+    // w11: v8 Fire Shark flamer starts >= 8 px above the -16 px nose (`nozzleDy 12 + 12 = 24` px above hull center)
+    expect(withPack!.maxBottom).toBe(295 - 24);
     expect(withoutPack!.maxBottom).toBeNull();
     // end p1
 
@@ -449,8 +450,8 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     };
     const [mWithPack] = appendMuzzleSamples(muzzleInput, muzzlePlayers, 1, [], true, () => true);
     const [mWithoutPack] = appendMuzzleSamples(muzzleInput, muzzlePlayers, 1, [], true, () => false);
-    // p1: v8 Fire Shark compact muzzle sits clear of the nose tip (`muzzleDy 13 + 5 = 18` px above hull center)
-    expect(mWithPack!.y).toBe(295 - 18);
+    // w11: v8 Fire Shark compact muzzle sits >= 8 px above the -16 px nose tip (`muzzleDy 13 + 11 = 24` px above hull center)
+    expect(mWithPack!.y).toBe(295 - 24);
     expect(mWithoutPack!.y).toBe(295 - 8); // v0.7 muzzleNoseDyPx('wpn_flamer')
     // end p1
   });
@@ -669,5 +670,57 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
         rgba: dummyRgba,
       }),
     ).toBe(true);
+  });
+
+  it('w11-f2: clears flamer root >= 8 px above nose for both players & rotated flanks, fades outer arcs, and offsets score callouts off pickups/shot columns', () => {
+    // Both P1 (pilot 0) and P2 (pilot 1) flamer shots + rotated side flanks clamp maxBottom <= pilotY - 24 (nose is at -16 px -> >= 8 px clearance)
+    const p1Y = 300;
+    const p2Y = 290;
+    const players = [
+      { x: 100 * 256, y: p1Y * 256, prevX: 100 * 256, prevY: p1Y * 256, active: true },
+      { x: 180 * 256, y: p2Y * 256, prevX: 180 * 256, prevY: p2Y * 256, active: true },
+    ];
+    const shots = [
+      makeFlamerShot({ uid: 1, pilot: 0, shotClass: 1, x: 100 * 256, y: (p1Y - 26) * 256, originX: 100 * 256, originY: p1Y * 256, vx: 0, vy: -2048 }),
+      makeFlamerShot({ uid: 2, pilot: 1, shotClass: 2, x: 188 * 256, y: (p2Y - 26) * 256, originX: 180 * 256, originY: p2Y * 256, vx: 900, vy: -1800 }),
+      // Shot still overlapping the pilot nose must be suppressed entirely
+      makeFlamerShot({ uid: 3, pilot: 0, shotClass: 1, x: 100 * 256, y: (p1Y - 12) * 256, originX: 100 * 256, originY: p1Y * 256, vx: 0, vy: -2048 }),
+      // Far side arc (> 96 px from playerX) fades to near-transparent heat shimmer
+      makeFlamerShot({ uid: 4, pilot: 0, shotClass: 2, x: 205 * 256, y: 160 * 256, originX: 100 * 256, originY: p1Y * 256, vx: 1200, vy: -1500, ageTicks: 10, maxAgeTicks: 40 }),
+    ];
+    const samples = samplePlayerShots(shots, 1, [], players, true);
+    const nearNose = samples.find((s) => Math.round(s.y) === p1Y - 12);
+    expect(nearNose?.maxBottom).toBeLessThanOrEqual(p1Y - 24);
+    // 24-px tall flamer sprite at y = p1Y - 12 has top at p1Y - 24 >= maxBottom -> fully clipped away by renderer
+    expect(nearNose!.y - 12).toBeGreaterThanOrEqual(nearNose!.maxBottom!);
+    const p1Center = samples.find((s) => Math.round(s.x) === 100);
+    const p2Flank = samples.find((s) => Math.round(s.x) === 188);
+    const farArc = samples.find((s) => Math.round(s.x) === 205);
+    expect(p1Center?.maxBottom).toBeLessThanOrEqual(p1Y - 24);
+    expect(p2Flank?.maxBottom).toBeLessThanOrEqual(p2Y - 24);
+    expect(farArc?.alpha).toBeLessThan(0.08);
+
+    // Score callout near a pickup chain & player shot column shifts cleanly away from both
+    const placed = placeScoreCallout(
+      135,
+      154,
+      'SQUADRON CLEAR +1500',
+      {
+        players: [{ active: true, status: 'Alive', x: 135 * 256, y: 290 * 256 }],
+        pools: {
+          pickups: [
+            { active: true, x: 135 * 256, y: 150 * 256 },
+            { active: true, x: 135 * 256, y: 164 * 256 },
+          ],
+        },
+      } as unknown as Parameters<typeof placeScoreCallout>[3],
+      [],
+    );
+    const distToMedal = Math.min(
+      Math.hypot(placed.x - 135, placed.y - 150),
+      Math.hypot(placed.x - 135, placed.y - 164),
+    );
+    expect(distToMedal).toBeGreaterThan(20);
+    expect(Math.abs(placed.x - 135) >= 24 || placed.y <= 134).toBe(true);
   });
 });

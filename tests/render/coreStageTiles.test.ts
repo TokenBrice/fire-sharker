@@ -408,9 +408,9 @@ const S1_PREFIX = 'v8p_lm_cs1_';
 
 // q3: re-pinned Core S1 hashes after calmer meadow, warm sculpted rocks, E-W cross features & asymmetric boss arena
 const S1_PINNED_HASHES = {
-  tilesetPng: '44961e008c17435b8932e7e2c7a9762481d35741c711ed86eccf77b731c456d5',
-  tilesetJson: 'a395f933d4f1ab1f30f3a93030ddf2adc301f4ee097eff627c936ff9af549882',
-  mapJson: 'b5bfdd97b95a66ac55278f167d8b807e33d159c5e2748c004f6ec924ff28faf5',
+  tilesetPng: 'e16f83f43c176d4af3a520dfe6682505b5c6a1fd0162e24c4ae5c822485cd6f1',
+  tilesetJson: '7c9fd8410ae13cbe025fa69e70bfea1387972a3dc750700f9c0a2bc85ee34c45',
+  mapJson: '3acb194ae9b7c49e71de57b7cd0cbc4217b53e1145b4545d91de11cda1f577a1',
   lmPng: '6767028235375637e45b42fcd0cb0f5061d2d051728ee56a9ac7f18f5f6bbe79',
   lmManifest: 'c3dc43e63eaf4ee9eea93288e5cc35c1535d57500c32884e352d5c2163bc5e84',
 };
@@ -745,9 +745,9 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
 
   // q3: re-pinned Core S3 hashes after dark-iron grates, multi-variant PixelLab lava, E-W bridges & asymmetric foundry
   const S3_PINNED_HASHES = {
-    tilesetPng: '6730d391335d8d0a526cb463ea6266857a3ec2caa209ad97635b01a79f40b8a9',
-    tilesetJson: '09ebf5ecfdab7210d37420bf3abbee6b4082a38d10e085aec4177e47ed8d3ff7',
-    mapJson: '10686fa4b97f97dbeca076693a223bfa6880f355eedce090db3230a98e54e2d8',
+    tilesetPng: '6c65243355dcede00e47406e3208b262ee4fdebbd0c3bd32d6f74cc31f5501bc',
+    tilesetJson: 'ae1e43e05bcbb005281b8fcc920543fd1da72b321fc15801deae1d62dd07c4dc',
+    mapJson: 'b282515413719cc8444c5139380c9714fe38f6a1a1859c8ecf733e757315c4f0',
     lmPng: 'f3c3b2e883746570e30200646c6981e71b1bea44b255c82b88bcd2a9ff95562a',
     lmManifest: '4bd6b1cfa120b5fa8c672c89a45bcddae66e7943c4dfda4d97bb14efa61b5a73',
   };
@@ -1012,9 +1012,9 @@ const S4_PREFIX = 'v8p_lm_cs4_';
 // Pinned Core Sector 4 asset hashes (re-pin after `node tools/tilegen/stage/build.mjs core_s4` or `core_s4_landmarks.mjs`)
 // q2: re-pinned Core S4 hashes (dark green-teal oasis V<=0.40, warm ochre sand <=0.84, basalt/wadi, asymmetric red-rock cliffs)
 const S4_PINNED_HASHES = {
-  tilesetPng: '9b1dbee937f3d6b14eec32a97008e3a1b9ac27f9b32b3f2c7ab225e412f878db',
-  tilesetJson: '5f3bbb6d16520b1e0541b137459aff13dec23e708b0f8aa11b932748f097d6a0',
-  mapJson: '66b6e3cdf5bf7610e71ab3cc22d7af8e2f6e8b3fe41239bb6b6d632c6ff70edc',
+  tilesetPng: '01cac6d707f75dbaa64ca3325554061be38485646dd71a9ea7e0bd15e070b1ac',
+  tilesetJson: '0bb2eb36355ccef7d7b66dba07de501d43e26d0b6d9796cac42345d34960132c',
+  mapJson: 'c8d352338a9feb486567db1c04b3466a80dc36ed5e4e45af8fd0ddcd9941aaa3',
   lmPng: '7fa431458f35cd2dad680143d3398fda23dbf1f515569e5c363d4cadc1ef0b87',
   lmManifest: '5d39eeb721fdff9303d548383ab2d404dc02acd019afb878e1b9fda6c13bb114',
 };
@@ -1359,11 +1359,11 @@ const S5_STAGE = 'core_s5';
 const S5_LM_DIR = 'assets/sprites/core_s5-landmarks';
 const S5_PREFIX = 'v8p_lm_cs5_';
 
-// q2: re-pinned Core S5 hashes (Frozen Sea pack-ice floes, dark arctic weave, colliding pressure ridges, tabular/spire icebergs)
+// w11: re-pinned Core S5 hashes (orphan legacy bridge sprites & floating bridgehead stubs suppressed across all Frozen Sea segments)
 const S5_PINNED_HASHES = {
-  tilesetPng: '0301ec2122b75656190e26d0f20f518f6bd1558dbcd732b424eae9d99317c0aa',
-  tilesetJson: 'd9a69274421458b73b9126d808ff01179d4beef6d8708cf1c0c682770604c22b',
-  mapJson: 'ce7ab39fe616c6d6454c0a7f28e6ff371d38f267debdc90146b95c146da8c23e',
+  tilesetPng: '4724c6d3b10072b3dd3b142bf6572cf21ac63869b6a05979135e1ddf361e3708',
+  tilesetJson: '6bb035004db0084fdc47482e43de07a9b577477763c977c4c4d723ac76e1cbc3',
+  mapJson: '23aea4f88c27b0bbc15061c42d97b151dabeabff246312a9ff9c1768efb47d14',
   lmPng: '029054be8b7e5f72116c679025d8c42a098d108e6b23b1461d4da11bb5e97568',
   lmManifest: 'c1de7ab812749c4d874645a873266e4553740905bb304b329ebce73d26febc3e',
 };
@@ -1513,15 +1513,10 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
           }
         }
         const ba: TerrainBridgeAnchor[] = [];
-        const bb: TerrainBridgeAnchor[] = [];
-        if (seg < 7) {
-          expect(wrapped.queryBridgesInWorldYRange(scrollPx, scrollPx + PLAYFIELD_H, ba)).toBe(
-            raw.queryBridgesInWorldYRange(scrollPx, scrollPx + PLAYFIELD_H, bb),
-          );
-          expect(ba).toEqual(bb);
-        } else {
-          expect(wrapped.queryBridgesInWorldYRange(scrollPx + PLAYFIELD_H, scrollPx + PLAYFIELD_H * 2, ba)).toBe(0);
-        }
+        // w11: legacy 2x procedural ice_truss bridge sprites are suppressed across Core 5's Frozen Sea
+        // while `sampleSurface` and `findBridgeNear` gameplay queries remain 100% identical to `raw`.
+        expect(wrapped.queryBridgesInWorldYRange(scrollPx, scrollPx + PLAYFIELD_H, ba)).toBe(0);
+        expect(wrapped.queryBridgesInWorldYRange(scrollPx + PLAYFIELD_H, scrollPx + PLAYFIELD_H * 2, ba)).toBe(0);
 
         const legacyDrawProps: TerrainStamp[] = [];
         expect(wrapped.queryCanopiesInWorldYRange(scrollPx - 36, scrollPx + PLAYFIELD_H + 36, legacyDrawProps)).toBe(0);

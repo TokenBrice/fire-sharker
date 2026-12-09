@@ -210,11 +210,13 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
   for (const sp of spawnPts) {
     if (!sp.isGround) continue;
     if (sp.isMoving) {
+      // Full 3-tile-tall (48 px) asphalt boulevard centered on unit y + generous entry lead-in & exit margins
+      // so even 42-px-tall heavy tanks and multi-unit columns stay 100% on street/plaza (zero roof overlap).
       const tyMid = Math.floor(sp.y / 16);
-      const bandY0 = Math.max(0, (sp.y - tyMid * 16 < 5 ? tyMid - 1 : tyMid) * 16);
-      const bandY1 = Math.min(H - 1, (sp.y - tyMid * 16 > 10 ? tyMid + 2 : tyMid + 1) * 16 - 1);
-      const sx0 = Math.max(0, (sp.x - 16) & ~15);
-      const sx1 = Math.min(W - 1, ((sp.x + sp.driftPx + 24) & ~15) - 1);
+      const bandY0 = Math.max(0, (tyMid - 1) * 16);
+      const bandY1 = Math.min(H - 1, (tyMid + 2) * 16 - 1);
+      const sx0 = Math.max(0, (sp.x - 28) & ~15);
+      const sx1 = Math.min(W - 1, ((sp.x + sp.driftPx + 36) & ~15) - 1);
       for (let y = bandY0; y <= bandY1; y++) {
         for (let x = sx0; x <= sx1; x++) {
           const p = y * W + x;
@@ -223,7 +225,7 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
         }
       }
     } else {
-      const rad = sp.isHeavy ? 20 : 14;
+      const rad = sp.isHeavy ? 32 : 20;
       const x0 = Math.max(0, (sp.x - rad) & ~15);
       const y0 = Math.max(0, (sp.y - rad) & ~15);
       const x1 = Math.min(W - 1, ((sp.x + rad + 15) & ~15) - 1);
@@ -458,7 +460,7 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
         }
         if (anyWater) break;
       }
-      if (!anyWater && bad <= 32 && ok8 + ok9 >= 216) {
+      if (!anyWater && bad === 0 && ok8 + ok9 >= 216) {
         cellCls[gy * GW + gx] = ok8 >= ok9 ? 2 : 1;
       }
     }

@@ -250,8 +250,8 @@ export function coalesceV8SeekerSamples<T extends SeekerMutableSample>(
       if (skConsumed[a] !== 0 || skPriority[a] !== pri) continue;
       const pilot = skPilot[a]!;
       const pCount = pilot === 0 ? pilot0Count : pilot1Count;
-      // Tight merge radius: 10 px at low count, 20 px at medium swarms, 34 px at dense Lv5–6 swarms (~8–11 bold missiles).
-      const mergeR = pCount > 18 ? 34 : pCount > 12 ? 28 : pCount > 6 ? 20 : 12;
+      // Tight merge radius: 12 px at low count, 20 px at medium swarms, 38 px at dense Lv5–6 swarms (~8 bold missiles).
+      const mergeR = pCount > 14 ? 38 : pCount > 9 ? 28 : pCount > 6 ? 20 : 12;
       const mergeR2 = mergeR * mergeR;
 
       skConsumed[a] = 1;

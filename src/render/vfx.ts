@@ -352,9 +352,11 @@ export const BEAM_LV4_CORE_MIN_RADIUS_FX = 1024;
 /** Minimal per-pilot render hint (FOCUS held) — every Overhaul read comes from the shot's own `upgradeMask`. */
 export type PilotRenderHint = {
   readonly prevInputMask?: number;
-  // p1: optional pilot x coordinates for flamer ±80 px outer-arc attenuation
+  // p1 / w11-f2: optional pilot coordinates for flamer ±80 px outer-arc attenuation & >= 8 px nose clearance
   readonly x?: number;
   readonly prevX?: number;
+  readonly y?: number;
+  readonly prevY?: number;
   readonly active?: boolean;
   // end p1
 };
@@ -437,10 +439,133 @@ const flamerTipSampleIdx = new Int32Array(12);
 // p1: zero-GC sample remap & slot-to-sample map (keeps flamer stitches aligned after seeker swarm clustering)
 const p1SeekerRemap = new Int32Array(512);
 const p1SlotToSample = new Int32Array(512);
-/** Extra vertical nose clearance (px) added above `v8PlaneRig('wpn_flamer').nozzleDy` so flames start ~8 px above the nose. */
-export const V8_FLAMER_NOSE_CLEAR_EXTRA_PX = 11;
+/** Extra vertical nose clearance (px) added above `v8PlaneRig('wpn_flamer').nozzleDy` (12) so flames start >= 8 px above the -16 px nose in every bank frame. */
+export const V8_FLAMER_NOSE_CLEAR_EXTRA_PX = 12;
 
-/** p1: Compute render-only Flamer width scale & opacity (side streams 70% alpha, far-third tail taper/fade, >±80 px light heat). */
+/**
+ * Pure render-only placement for in-field score / squadron-clear popups so they never overlap an active
+ * pickup cluster or a live pilot's forward shot column.
+ * Places the label to the open side away from the player's shot column (or above the kill/pickup cluster
+ * when a wide banner cannot sit solely on one side), clamped cleanly inside the 270×360 playfield.
+ */
+export function placeScoreCallout(
+  x: number,
+  y: number,
+  text: string,
+  world?: Readonly<Pick<WorldState, 'players' | 'pools'>>,
+  existingCallouts?: readonly Readonly<Pick<CalloutFx, 'active' | 'x' | 'y' | 'text' | 'banner'>>[],
+  baseDy = 12,
+  scale = 1,
+): { readonly x: number; readonly y: number } {
+  const margin = 4;
+  const halfW = Math.ceil(((text.length * 6 + 1) * scale) / 2) + 2;
+  const minX = halfW + margin;
+  const maxX = PLAYFIELD_W - halfW - margin;
+  const clampX = (v: number) => Math.min(maxX, Math.max(minX, Math.round(v)));
+  const clampY = (v: number) => Math.min(PLAYFIELD_H - 18, Math.max(20, Math.round(v)));
+
+  // Collect active player shot-column anchors (logical px).
+  let nearestPilotX = PLAYFIELD_W * 0.5;
+  let nearestPilotY = PLAYFIELD_H;
+  let nearestPilotDist = Infinity;
+  const pilotCols: { px: number; py: number }[] = [];
+  if (world) {
+    for (const p of world.players) {
+      if (!p || !p.active || (p.status !== 'Alive' && p.status !== 'PendingDeathbomb')) continue;
+      const px = p.x / FX_SCALE;
+      const py = p.y / FX_SCALE;
+      pilotCols.push({ px, py });
+      const d = Math.abs(px - x);
+      if (d < nearestPilotDist) {
+        nearestPilotDist = d;
+        nearestPilotX = px;
+        nearestPilotY = py;
+      }
+    }
+  }
+
+  const colHalfW = 24;
+  const pickupPadX = 18;
+  const pickupPadY = 16;
+
+  // Check overlap penalty for a candidate (cx, cy).
+  const scoreCandidate = (cx: number, cy: number): number => {
+    let pen = 0;
+    const left = cx - halfW;
+    const right = cx + halfW;
+    // Penalty for overlapping any pilot's forward shot column.
+    for (const col of pilotCols) {
+      if (cy < col.py + 8) {
+        const cL = col.px - colHalfW;
+        const cR = col.px + colHalfW;
+        const ov = Math.min(right, cR) - Math.max(left, cL);
+        if (ov > 0) pen += 100 + ov * 4;
+      }
+    }
+    // Penalty for overlapping any active pickup cluster.
+    if (world) {
+      for (const pk of world.pools.pickups) {
+        if (!pk.active) continue;
+        const pkx = pk.x / FX_SCALE;
+        const pky = pk.y / FX_SCALE;
+        const dx = Math.max(0, Math.max(left - pkx, pkx - right));
+        const dy = Math.abs(cy - pky);
+        if (dx < pickupPadX && dy < pickupPadY) {
+          pen += 140 + (pickupPadX - dx) * 3 + (pickupPadY - dy) * 3;
+        }
+      }
+    }
+    // Penalty for overlapping another active non-banner callout.
+    if (existingCallouts) {
+      for (const c of existingCallouts) {
+        if (!c.active || c.banner) continue;
+        const chW = Math.ceil((c.text.length * 6 + 1) / 2) + 2;
+        const ovX = Math.min(right, c.x + chW) - Math.max(left, c.x - chW);
+        const dy = Math.abs(cy - c.y);
+        if (ovX > 0 && dy < 11) pen += 80 + (11 - dy) * 5;
+      }
+    }
+    // Slight preference for staying reasonably near the kill/event y.
+    pen += Math.abs(cy - (y - baseDy)) * 0.15 + Math.abs(cx - x) * 0.05;
+    return pen;
+  };
+
+  // Prefer the side with more horizontal room away from the nearest pilot's shot column.
+  const rightX = clampX(Math.max(x + halfW + 14, nearestPilotX + colHalfW + halfW + 4));
+  const leftX = clampX(Math.min(x - halfW - 14, nearestPilotX - colHalfW - halfW - 4));
+  const sideY = clampY(y - baseDy);
+  const aboveY = clampY(Math.min(y - baseDy - 18, nearestPilotY - 40));
+  const highY = clampY(y - baseDy - 36);
+  const belowY = clampY(y + 22);
+
+  const candidates: readonly (readonly [number, number])[] = [
+    [rightX, sideY],
+    [leftX, sideY],
+    [rightX, aboveY],
+    [leftX, aboveY],
+    [clampX(x), aboveY],
+    [rightX, highY],
+    [leftX, highY],
+    [clampX(x), highY],
+    [rightX, belowY],
+    [leftX, belowY],
+  ];
+
+  let bestX = candidates[0]![0];
+  let bestY = candidates[0]![1];
+  let bestPen = Infinity;
+  for (const [cx, cy] of candidates) {
+    const p = scoreCandidate(cx, cy);
+    if (p < bestPen) {
+      bestPen = p;
+      bestX = cx;
+      bestY = cy;
+    }
+  }
+  return { x: bestX, y: bestY };
+}
+
+/** p1/w11: Compute render-only Flamer width scale & opacity (side streams 68% alpha, smooth fade to near-transparent heat shimmer beyond ~80 px from player x). */
 function p1FlamerSegmentStyle(
   slot: Readonly<PlayerShotSlot>,
   sampleX: number,
@@ -464,11 +589,17 @@ function p1FlamerSegmentStyle(
   }
   if (isSide) {
     const dxPlayer = Math.abs(sampleX - pilotX);
-    if (dxPlayer > 80) {
-      const over = Math.min(1, (dxPlayer - 80) / 42);
-      // p1 R2: keep outer heat ribbon >= 0.48 width so it never breaks into 1-px jaggy threads, while fading opacity cleanly to light heat (~0.14)
-      sx *= 1 - 0.44 * over;
-      alpha *= 1 - 0.8 * over;
+    if (dxPlayer > 56) {
+      if (dxPlayer <= 80) {
+        const t1 = (dxPlayer - 56) / 24;
+        sx *= 1 - 0.24 * t1;
+        alpha *= 1 - 0.62 * t1; // eases 0.68 -> ~0.26 at dx = 80 px
+      } else {
+        const t2 = Math.min(1, (dxPlayer - 80) / 16);
+        sx *= 0.76 * (1 - 0.24 * t2);
+        // Drops cleanly from ~0.26 at 80 px to near-transparent heat shimmer (~0.035) by 96 px
+        alpha *= 0.38 * (1 - 0.87 * t2);
+      }
     }
   }
   outStyle.scaleX = Math.max(0.42, sx);
@@ -553,18 +684,28 @@ export function samplePlayerShots(
     // Radial `isShrapnel` shards (Prism Nova) & N1 children are exempt from nose-clip. The clip row is
     // the plane's own muzzle socket (`muzzleNoseDyPx(weaponId)`).
     const planeV8 = v8PlaneDrawn ? v8PlaneDrawn(s.weaponId, s.pilot) : true;
-    // p1: start v0.8 Fire Shark flamer streams ~8 px above the nose (`nozzleDy + 11` = 23 px from hull center)
+    // w11: guarantee v0.8 Fire Shark flamer streams (both center & angled flanks, both pilots, every bank frame)
+    // start at least 8 px above the -16 px nose tip (`nozzleDy 12 + 12 = 24` px above hull center, clamped against
+    // the higher of `originY` and the live pilot's `y` so upward movement never pulls the hull into the flame root).
+    const phNose = pilots?.[s.pilot];
+    const livePilotY =
+      phNose && phNose.active !== false && phNose.y !== undefined
+        ? (phNose.prevY !== undefined ? phNose.prevY + (phNose.y - phNose.prevY) * a : phNose.y) / FX_SCALE
+        : null;
     const flamerNoseLift =
       planeV8 && s.weaponId === 'wpn_flamer'
         ? ((v8PlaneRig(s.weaponId)?.nozzleDy ?? muzzleNoseDyPx(s.weaponId)) + V8_FLAMER_NOSE_CLEAR_EXTRA_PX)
         : (planeV8 ? v8PlaneRig(s.weaponId)?.nozzleDy : undefined) ?? muzzleNoseDyPx(s.weaponId);
+    const flamerClipAnchorY =
+      planeV8 && s.weaponId === 'wpn_flamer' && livePilotY !== null
+        ? Math.min(Math.floor(s.originY / FX_SCALE), Math.floor(livePilotY))
+        : Math.floor(s.originY / FX_SCALE);
     const maxBottom =
       !isWingman &&
       !isShrapnel &&
-      s.vx === 0 &&
-      ((s.weaponId === 'wpn_beam' && s.shotBehavior === SHOT_BEHAVIOR.STANDARD) ||
+      ((s.vx === 0 && s.weaponId === 'wpn_beam' && s.shotBehavior === SHOT_BEHAVIOR.STANDARD) ||
         (planeV8 && s.weaponId === 'wpn_flamer' && !isSuperCrown))
-        ? Math.floor(s.originY / FX_SCALE) - flamerNoseLift
+        ? flamerClipAnchorY - flamerNoseLift
         : null;
     // end p1
     // Rotate angled Spread chevrons/crescents, Jet Lance, angled Beam refraction, Volt-Seekers,
@@ -713,7 +854,12 @@ export function samplePlayerShots(
     p1FlamerSegmentStyle(tipSlot, tipX, tipY, pilotX, p1FlamerStyleScratch);
     const crownScale = isSide ? Math.min(0.68, p1FlamerStyleScratch.scaleX * 0.78) : Math.max(0.55, p1FlamerStyleScratch.scaleX);
     const crownAlpha = isSide ? Math.min(0.55, p1FlamerStyleScratch.alpha) : Math.max(0.45, p1FlamerStyleScratch.alpha);
-    writeSample(out, n, crownId, tipSlot.pilot, tipX, tipY, crownScale, crownScale, -Infinity, null, tipSample.rotation ?? 0, crownAlpha);
+    const tipPilotY =
+      ph && ph.active !== false && ph.y !== undefined
+        ? (ph.prevY !== undefined ? ph.prevY + (ph.y - ph.prevY) * a : ph.y) / FX_SCALE
+        : tipSlot.originY / FX_SCALE;
+    const crownMaxBottom = Math.floor(Math.min(tipSlot.originY / FX_SCALE, tipPilotY)) - 24;
+    writeSample(out, n, crownId, tipSlot.pilot, tipX, tipY, crownScale, crownScale, -Infinity, crownMaxBottom, tipSample.rotation ?? 0, crownAlpha);
     n++;
   }
   out.length = n;
@@ -807,10 +953,11 @@ export function appendV8FlamerRibbonStitches(
         : (tendrilIdx & 1) === 0
           ? -12
           : 12;
-    // p1: start flame bridges ~8 px above the MK-I Fire Shark nose (`shipY - 23` center, `shipY - 22` flank)
-    // so stitched ribbons never cover the biplane hull or wings.
+    // w11: guarantee flame bridges start >= 8 px above the MK-I Fire Shark -16 px nose (`shipY - 24` center & flank)
+    // in every bank frame and both players, and clip all bridges against `Math.floor(nozY)`.
     const nozX = shipX + offX;
-    const nozY = shipY - (firstSlot.shotClass === 1 ? 23 : 22);
+    const nozY = shipY - 24;
+    const stitchMaxBottom = hasShip ? Math.floor(nozY) : null;
     // end p1
 
     // 1. Re-orient sweeping flank samples cleanly along the true local curve tangent (`older - newer`)
@@ -861,7 +1008,7 @@ export function appendV8FlamerRibbonStitches(
           p1FlamerStyleScratch.scaleX,
           Math.max(0.55, (dist + 4) / segH),
           -Infinity,
-          isFlank ? null : Math.floor(nozY),
+          stitchMaxBottom,
           Math.abs(rot) < 1e-4 ? 0 : rot,
           p1FlamerStyleScratch.alpha,
         );
@@ -899,7 +1046,7 @@ export function appendV8FlamerRibbonStitches(
         p1FlamerStyleScratch.scaleX,
         Math.max(0.65, (dist + 6) / segH),
         -Infinity,
-        null,
+        stitchMaxBottom,
         Math.abs(rot) < 1e-4 ? 0 : rot,
         p1FlamerStyleScratch.alpha,
       );
@@ -1000,7 +1147,7 @@ export function appendMuzzleSamples(
     const noseDyBase = muzzleRig ? muzzleRig.muzzleDy : muzzleNoseDyPx(p.weaponId);
     const noseDy =
       muzzleRig && m.kind === 'flamer'
-        ? noseDyBase + 5
+        ? noseDyBase + 11 // bottom sits at shipY - 24 (>= 8 px above the -16 px nose in every bank frame)
         : muzzleRig && m.kind === 'flame'
           ? noseDyBase + 2
           : noseDyBase;
@@ -1020,7 +1167,7 @@ export function appendMuzzleSamples(
     if (m.kind === 'flamer' && m.weaponLevel >= 4) {
       const bulbId: SpriteId = V8_FLAMER_BULB_IDS[((vfx.vfxTick ?? m.ticks) >> 1) % 3]!;
       const bxOff = muzzleRig ? 12 : 9;
-      const byOff = muzzleRig ? 20 : 4;
+      const byOff = muzzleRig ? 27 : 4; // 6 px sprite centered at -27 -> bottom at -24 (>= 8 px above nose)
       writeSample(out, n, bulbId, m.pilot, shipX - bxOff, shipY - byOff, 1, 1, -Infinity, null, 0, 0.68);
       n++;
       writeSample(out, n, bulbId, m.pilot, shipX + bxOff, shipY - byOff, 1, 1, -Infinity, null, 0, 0.68);
@@ -3349,7 +3496,11 @@ export class VfxSystem implements LivingWorldVfxSink {
             );
           }
         }
-        if (e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 10);
+        if (e.value > 0) {
+          const label = `+${e.value}`;
+          const pos = placeScoreCallout(x, y, label, world, this.callouts, 10, 1);
+          this.spawnCallout(label, RUNTIME_COLORS.calloutScore.color, pos.x, pos.y);
+        }
         break;
       }
       case 'boss_hardpoint_destroyed': {
@@ -3373,7 +3524,11 @@ export class VfxSystem implements LivingWorldVfxSink {
           );
         }
         this.spawnShockwave(x, y, null);
-        if (e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 14);
+        if (e.value > 0) {
+          const label = `+${e.value}`;
+          const pos = placeScoreCallout(x, y, label, world, this.callouts, 14, 1);
+          this.spawnCallout(label, RUNTIME_COLORS.calloutScore.color, pos.x, pos.y);
+        }
         break;
       }
       case 'boss_armor_broken':
@@ -3521,7 +3676,11 @@ export class VfxSystem implements LivingWorldVfxSink {
         this.addShake(0.5);
         break;
       case 'pickup_collected':
-        if (e.kind === 'medal' && e.value > 0) this.spawnCallout(`+${e.value}`, RUNTIME_COLORS.calloutScore.color, x, y - 8);
+        if (e.kind === 'medal' && e.value > 0) {
+          const label = `+${e.value}`;
+          const pos = placeScoreCallout(x, y, label, world, this.callouts, 8, 1);
+          this.spawnCallout(label, RUNTIME_COLORS.calloutScore.color, pos.x, pos.y);
+        }
         break;
       case 'power_pickup': {
         const surplus = e.kind === 'surplus';
