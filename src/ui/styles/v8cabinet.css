@@ -1597,3 +1597,430 @@ html.fs-v8ui body,
   .fs-v8ui .fs-boss-phase-banner,
   .fs-v8ui .fs-boss-strip { animation: none; transition: none; }
 }
+
+/* ==========================================================================
+   Fire Sharker v0.8 (task g9, owner decision D12) — Title Screen Hero Art,
+   Arcade Pixel Logo, Parallax Attract Loop & Real Plane-Select Sprites
+   ========================================================================== */
+
+.fs-v8ui .fs-frame.fs-fd-frame {
+  position: relative;
+  isolation: isolate;
+  gap: calc(2 * var(--px));
+  padding: calc(3 * var(--px)) calc(6 * var(--px)) calc(3 * var(--px));
+  overflow: hidden;
+}
+
+/* Keep all Flight Deck interactive zones cleanly above the hero key-art backdrop */
+.fs-v8ui .fs-fd-frame > :not(.fs-v8-hero) {
+  position: relative;
+  z-index: 2;
+}
+
+/* ── Full-frame layered Hero Key Art backdrop (exact 1 art px = 1 --px integer scale) ── */
+.fs-v8ui .fs-v8-hero {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #010c1f;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-hero-stage {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: calc(640 * var(--px));
+  height: calc(352 * var(--px));
+  transform: translateX(-50%);
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-layer,
+.fs-v8ui .fs-v8-planes-img,
+.fs-v8ui .fs-v8-flame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  max-width: none;
+  image-rendering: pixelated;
+  pointer-events: none;
+  user-select: none;
+}
+.fs-v8ui .fs-v8-layer {
+  width: calc(640 * var(--px));
+  height: calc(352 * var(--px));
+}
+.fs-v8ui .fs-v8-layer.is-sea {
+  animation: fs-v8-drift-sea 26s ease-in-out infinite alternate;
+}
+.fs-v8ui .fs-v8-layer.is-coast {
+  animation: fs-v8-drift-coast 26s ease-in-out infinite alternate;
+}
+.fs-v8ui .fs-v8-layer.is-smoke {
+  animation: fs-v8-drift-smoke 18s ease-in-out infinite alternate;
+}
+.fs-v8ui .fs-v8-layer-planes {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(640 * var(--px));
+  height: calc(180 * var(--px));
+  animation: fs-v8-bob-planes 6s ease-in-out infinite alternate;
+}
+.fs-v8ui .fs-v8-planes-img,
+.fs-v8ui .fs-v8-flame {
+  width: calc(640 * var(--px));
+  height: calc(180 * var(--px));
+}
+
+/* Crisp 3-frame pixel-stepped flamethrower flicker (frame 0 stays visible when reduced) */
+.fs-v8ui .fs-v8-flame.is-f0 { opacity: 1; animation: fs-v8-flame-f0 0.36s steps(1, end) infinite; }
+.fs-v8ui .fs-v8-flame.is-f1 { opacity: 0; animation: fs-v8-flame-f1 0.36s steps(1, end) infinite; }
+.fs-v8ui .fs-v8-flame.is-f2 { opacity: 0; animation: fs-v8-flame-f2 0.36s steps(1, end) infinite; }
+
+/* Safe-area scrim below the open Hero Showcase band so menu panels stay razor-legible while woven sea peeks through */
+.fs-v8ui .fs-v8-hero-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgb(11 13 26 / 0.06) 0,
+    transparent calc(16 * var(--px)),
+    transparent calc(84 * var(--px)),
+    rgb(7 11 22 / 0.56) calc(100 * var(--px)),
+    rgb(7 11 22 / 0.72) 100%
+  );
+}
+
+@keyframes fs-v8-drift-sea {
+  from { transform: translate3d(calc(-8 * var(--px)), 0, 0); }
+  to { transform: translate3d(calc(8 * var(--px)), 0, 0); }
+}
+@keyframes fs-v8-drift-coast {
+  from { transform: translate3d(calc(-4 * var(--px)), 0, 0); }
+  to { transform: translate3d(calc(4 * var(--px)), 0, 0); }
+}
+@keyframes fs-v8-drift-smoke {
+  from { transform: translate3d(calc(-6 * var(--px)), calc(2 * var(--px)), 0); }
+  to { transform: translate3d(calc(6 * var(--px)), calc(-3 * var(--px)), 0); }
+}
+@keyframes fs-v8-bob-planes {
+  from { transform: translate3d(calc(-2 * var(--px)), calc(-2 * var(--px)), 0); }
+  to { transform: translate3d(calc(3 * var(--px)), calc(2 * var(--px)), 0); }
+}
+@keyframes fs-v8-flame-f0 {
+  0%, 33.32% { opacity: 1; }
+  33.33%, 100% { opacity: 0; }
+}
+@keyframes fs-v8-flame-f1 {
+  0%, 33.32% { opacity: 0; }
+  33.33%, 66.65% { opacity: 1; }
+  66.66%, 100% { opacity: 0; }
+}
+@keyframes fs-v8-flame-f2 {
+  0%, 66.65% { opacity: 0; }
+  66.66%, 100% { opacity: 1; }
+}
+
+/* ── Hero Showcase Header: Logo left, open MK-I Fire Shark stage center-right, utility pills right ── */
+.fs-v8ui .fs-fd-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: calc(4 * var(--px));
+  row-gap: calc(2 * var(--px));
+  align-items: start;
+  min-height: calc(80 * var(--px));
+  padding: 0;
+}
+.fs-v8ui .fs-fd-top .fs-marquee {
+  grid-column: 1;
+  grid-row: 1 / 3;
+  display: grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  justify-items: start;
+  column-gap: calc(3 * var(--px));
+  row-gap: calc(2 * var(--px));
+}
+.fs-v8ui .fs-fd-top .fs-v8-logo-wrap {
+  grid-column: 1 / 3;
+  grid-row: 1;
+}
+.fs-v8ui .fs-fd-top .fs-marquee-kicker {
+  grid-column: 1;
+  grid-row: 2;
+}
+.fs-v8ui .fs-fd-top .fs-v8-press-start {
+  grid-column: 2;
+  grid-row: 2;
+}
+.fs-v8ui .fs-fd-top .fs-topbar-actions {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  align-self: start;
+  gap: calc(3 * var(--px));
+}
+.fs-v8ui .fs-fd-top .fs-fd-top-mid {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  justify-self: end;
+  align-self: end;
+  justify-content: flex-end;
+  gap: calc(3 * var(--px));
+}
+
+/* Keep semantic <h1> in DOM for accessibility/tests while displaying the crisp pixel-art logotype */
+.fs-v8ui .fs-fd-frame .fs-marquee:has(.fs-v8-logo-wrap) .fs-marquee-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.fs-v8ui .fs-v8-logo-wrap {
+  position: relative;
+  width: calc(234 * var(--px));
+  height: calc(66 * var(--px));
+  flex: none;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-logo-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+  user-select: none;
+}
+/* Subtle diagonal specular glint sweep masked strictly to the pixel-art logo silhouette */
+.fs-v8ui .fs-v8-logo-glint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-image: var(--v8-logo-mask);
+  mask-image: var(--v8-logo-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  overflow: hidden;
+}
+.fs-v8ui .fs-v8-logo-glint::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: -40%;
+  width: calc(28 * var(--px));
+  background: linear-gradient(
+    90deg,
+    transparent 0,
+    rgb(255 250 240 / 0.16) 28%,
+    rgb(255 250 240 / 0.62) 50%,
+    rgb(255 240 160 / 0.18) 72%,
+    transparent 100%
+  );
+  transform: skewX(-24deg);
+  animation: fs-v8-logo-glint 5.6s linear infinite;
+}
+@keyframes fs-v8-logo-glint {
+  0%, 74% { left: -35%; opacity: 0; }
+  76% { opacity: 1; }
+  94% { left: 120%; opacity: 1; }
+  96%, 100% { left: 120%; opacity: 0; }
+}
+
+.fs-v8ui .fs-fd-top .fs-marquee-kicker {
+  padding: calc(1 * var(--px)) calc(3 * var(--px));
+  background: rgb(11 13 26 / 0.78);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset 0 0 0 var(--px) rgb(201 156 70 / 0.35);
+  color: var(--v8-cream-hi);
+}
+.fs-v8ui .fs-v8-press-start {
+  display: inline-block;
+  padding: calc(1 * var(--px)) calc(3 * var(--px));
+  font: 800 var(--f-sm)/1 var(--font-pixel);
+  letter-spacing: 0.06em;
+  color: #fff0a0;
+  background: rgb(11 13 26 / 0.88);
+  border: var(--px) solid var(--v8-brass-3);
+  box-shadow: var(--px) var(--px) 0 var(--v8-outline);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+  white-space: nowrap;
+  animation: fs-v8-blink 1.2s steps(2, start) infinite;
+}
+@keyframes fs-v8-blink {
+  0%, 62% { opacity: 1; }
+  63%, 100% { opacity: 0.36; }
+}
+
+.fs-v8ui .fs-fd-top .fs-topbar-actions .fs-btn {
+  min-height: calc(13 * var(--px));
+  padding: calc(1 * var(--px)) calc(4 * var(--px));
+  background: rgb(22 27 38 / 0.90);
+}
+.fs-v8ui .fs-fd-top .fs-fd-badgecount {
+  background: rgb(35 25 10 / 0.90);
+}
+
+/* ── Semi-translucent dark arcade panels over the lower dark woven sea ── */
+.fs-v8ui .fs-title-mode,
+.fs-v8ui .fs-fd-strip,
+.fs-v8ui .fs-fd-launch {
+  padding: calc(2 * var(--px)) calc(4 * var(--px));
+  gap: calc(2 * var(--px));
+  background: rgb(12 14 22 / 0.88);
+}
+.fs-v8ui .fs-fd-row {
+  min-height: calc(11 * var(--px));
+  gap: calc(1 * var(--px)) calc(4 * var(--px));
+}
+.fs-v8ui .fs-root .fs-fd-strip .fs-sortie-pill,
+.fs-v8ui .fs-root .fs-fd-strip .fs-sub-pill,
+.fs-v8ui .fs-root .fs-fd-strip .fs-campaign-pill {
+  min-height: calc(11 * var(--px));
+  padding: var(--px) calc(3 * var(--px));
+}
+
+/* ── Plane-Select Cards: Real v0.8 Integer-Scaled Sprites (replacing legacy schematic visually) ── */
+.fs-v8ui .fs-plane-card {
+  gap: calc(1 * var(--px));
+  padding: calc(2 * var(--px)) calc(3 * var(--px)) calc(2 * var(--px));
+  background: linear-gradient(180deg, rgb(32 39 52 / 0.93) 0, rgb(18 22 32 / 0.95) 82%);
+}
+.fs-v8ui .fs-plane-card > .fs-wcard-head,
+.fs-v8ui .fs-plane-card > .fs-plane-stats,
+.fs-v8ui .fs-plane-card > .fs-plane-rule,
+.fs-v8ui .fs-plane-card > .fs-plane-threat,
+.fs-v8ui .fs-plane-card > .fs-plane-kits,
+.fs-v8ui .fs-plane-card > .fs-wcard-launch {
+  flex: none;
+}
+.fs-v8ui .fs-plane-card .fs-wcard-launch {
+  min-height: calc(12 * var(--px));
+  margin-top: var(--px);
+}
+.fs-v8ui .fs-plane-visual {
+  margin-top: calc(2 * var(--px));
+  min-height: calc(42 * var(--px));
+  gap: calc(2 * var(--px));
+}
+/* Keep legacy ShipSchematic mounted for DOM testids & accessibility, hide visually when v8 sprite bay is active */
+.fs-v8ui .fs-plane-visual:has(.fs-v8-plane-bay) .fs-plane-schematic {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.fs-v8ui .fs-v8-plane-bay {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 52%, color-mix(in srgb, var(--hue, #f2c42c) 20%, transparent) 0, transparent 70%),
+    repeating-linear-gradient(
+      0deg,
+      rgb(255 255 255 / 0.03) 0 var(--px),
+      transparent var(--px) calc(8 * var(--px))
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.03) 0 var(--px),
+      transparent var(--px) calc(8 * var(--px))
+    ),
+    #0b0e18;
+  box-shadow:
+    inset 0 0 0 var(--px) var(--v8-gun-2),
+    0 0 0 var(--px) var(--v8-outline);
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-plane-bay.is-active {
+  background:
+    radial-gradient(circle at 50% 52%, color-mix(in srgb, var(--hue, #f2c42c) 32%, transparent) 0, transparent 74%),
+    repeating-linear-gradient(
+      0deg,
+      rgb(255 255 255 / 0.04) 0 var(--px),
+      transparent var(--px) calc(8 * var(--px))
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgb(255 255 255 / 0.04) 0 var(--px),
+      transparent var(--px) calc(8 * var(--px))
+    ),
+    #0e1320;
+  box-shadow:
+    inset 0 0 0 var(--px) color-mix(in srgb, var(--hue, #f2c42c) 75%, var(--v8-gun-2)),
+    0 0 0 var(--px) var(--v8-outline);
+}
+.fs-v8ui .fs-v8-plane-sprite {
+  display: block;
+  width: calc(46 * var(--px));
+  height: calc(48 * var(--px));
+  flex: none;
+  image-rendering: pixelated;
+  pointer-events: none;
+  user-select: none;
+}
+/* In 2P co-op when both pilots highlight the same card, show P1 crimson + P2 amber in tight wingman offset */
+.fs-v8ui .fs-v8-plane-bay.is-dual .fs-v8-plane-sprite.is-primary {
+  position: relative;
+  z-index: 2;
+  transform: translate(calc(-5 * var(--px)), calc(-1 * var(--px)));
+}
+.fs-v8ui .fs-v8-plane-bay.is-dual .fs-v8-plane-sprite.is-wingman-p2 {
+  position: absolute;
+  z-index: 1;
+  transform: translate(calc(8 * var(--px)), calc(3 * var(--px)));
+  opacity: 0.94;
+}
+
+.fs-v8ui .fs-fd-frame .fs-statusbar {
+  padding: calc(1 * var(--px)) calc(3 * var(--px));
+  background: rgb(11 13 22 / 0.84);
+  border: var(--px) solid var(--v8-outline);
+}
+
+/* ── Reduced-motion & reduced-flash: freeze EVERY title attract animation cleanly to static ── */
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-layer,
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-layer-planes,
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-flame,
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-logo-glint::after,
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-press-start {
+  animation: none !important;
+}
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-flame.is-f0 { opacity: 1 !important; }
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-flame.is-f1,
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-flame.is-f2 { opacity: 0 !important; }
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-logo-glint::after { opacity: 0 !important; }
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-press-start { opacity: 1 !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-v8ui .fs-v8-layer,
+  .fs-v8ui .fs-v8-layer-planes,
+  .fs-v8ui .fs-v8-flame,
+  .fs-v8ui .fs-v8-logo-glint::after,
+  .fs-v8ui .fs-v8-press-start {
+    animation: none !important;
+  }
+  .fs-v8ui .fs-v8-flame.is-f0 { opacity: 1 !important; }
+  .fs-v8ui .fs-v8-flame.is-f1,
+  .fs-v8ui .fs-v8-flame.is-f2 { opacity: 0 !important; }
+  .fs-v8ui .fs-v8-logo-glint::after { opacity: 0 !important; }
+  .fs-v8ui .fs-v8-press-start { opacity: 1 !important; }
+}
+/* end g9 */
