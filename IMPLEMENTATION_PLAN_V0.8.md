@@ -400,3 +400,104 @@ Bigger sprites also cover more of the field. This is the main thing to play-test
 | `…/F-external-research.md` | Fire Shark arcade and Mega Drive hardware numbers; modern pipelines; PixiJS options; legal guardrails |
 | `…/G-redteam-technical.md` | feasibility findings folded into §4, §5, §7, §8, §10 |
 | `…/H-redteam-art.md` | art-outcome findings folded into §2, §3, §5, §6 |
+
+---
+
+## Outcome
+
+Summary of what v0.8 actually delivered through Wave 8 (`9f30fdc`) plus the Wave 9 closing wave (`v08/w9-default`, `v08/w9-sim-pacing`, `v08/w9-docs`). All counts below are measured directly from the repository; the test suite was not executed during this documentation pass.
+
+### 1. Phase-by-Phase Status
+
+| Phase | Plan | Built | Deviations & Why |
+|---|---|---|---|
+| **Phase 0 — Unlock** | Harness, raised VRAM/RAM caps, new colour law & narrowed `chromaGate`, 3 probe biomes, zero vertical chrome + `auto` scale migration, opaque fire + additive emissives + bullet rim/strobe, trimmed post chain. | **Done.** `tools/gfx/` harness, `64/24/128 MB` VRAM caps, `TERRAIN_LIMITS` `S/V ≤ 0.90`, `FORBIDDEN_BULLET_BAND` `280°–340°`, `chromaGate` `270°–350°`, `bulletContrast.test.ts`, zero vertical chrome, in-field boss bar, `auto` scale (`DISPLAY_SCALE_MODE_REV = 1`), `1.0/0.85` player fire + `512²` Core emissive page, rimmed strobed bullets, haze & rim-light removed. | `tests/render/bakeryUnits.test.ts` kept its tighter cold `< 650 ms` / warm `< 150 ms` CPU gate on `bakeCoreSprites` instead of raising to `1.5 s`. `tests/e2e/v01a.spec.ts` kept `/?latencyProbe=1&latencyMarker=1` (software GL auto-selects `balanced`) rather than forcing `?graphics=balanced`. |
+| **Phase 1 — Pilots & Gate** | Blind sprite shootout (Track L / S / P), tile pipeline on one mixed-land stage, tile shootout, rebuilt flamer & explosions, player ring redesign, frozen manifest/loader, owner gate. | **Done & signed off.** `tools/spritegen` (Track L), `tools/pixelmask` (Track S), `tools/artgen` (PixelLab v2 + `clean.mjs`), `tools/tilegen`, `v8Fx.ts` flamer & `24/44/72 px` explosions, wingtip-arc shield rings, `SpriteManifestV1` + `v8Packs.ts`. | **Vertical slice:** Classic Stage 2 (5 materials, land-to-land transitions, harbour) was taken to final quality and approved instead of Classic Stage 3 (~80% open water). **Water:** coded woven sea (`sea.mjs`, `seaLagoon.mjs`) beat PixelLab sea (L1/L6), so water moved to coded generation while PixelLab stayed primary for organic land tiles and landmarks (G1). **Sprite split:** Track L for ≥ 40 px / turreted machines & bosses, Track S for player planes and ≤ 36 px units, PixelLab excluded from multi-frame units after failing frame consistency (G2). |
+| **v0.7 Merge (D9)** | Merge `weapon-streamlining` before Phase 2; keep v0.7 behaviour and v0.8 visual envelope. | **Done** (Wave 3 `m0`, `9dc6360`). `src/sim/**` and hashed content stayed byte-identical to v0.7 at merge time; Storage V4 absorbed `playerFireOpacity` and `displayScaleModeRev`. | Re-pinned Core runtime sprites `272 → 298` (+26 bullet strobe/HC frames) and Core VRAM `5 → 6 MB` (+1 MB runtime emissive page). Later `planeHulls.ts` caps were restored to `56 / 14` since v0.8 planes load from packs rather than `PLANE_HULLS`. |
+| **Phase 2 — Sprite Roster & Re-Freezes** | v0.7 planes, all Core & Classic enemies, direction frames, silhouette shadows, Core boss geometry, single sim re-freeze **R1** (D5 split radii, spawn clearance, turret emitters, plane clamps, D6 hit-stop). | **Done** across Waves 2–7. All 48 enemies, all 5 v0.7 planes (P1/P2 × 5 banks), pickups, 1× ordnance, wing pods, and direction sets committed; `enemyHitGeometry.ts` generated offline by `tools/simsize/enemyHitGeometry.mjs`. | **Two re-freezes + small follow-up:** R1 (`w4-sim-r1`) landed D5/D6/lead-in/clamps, but Wave 4 art edits drifted 12 rows and a brittle single-seed `lowHold` Spread bot check blocked regen. **R2** (`w7-sim-r2`) regenerated all 48 rows (0 waivers), added boss-add lead-in, shifted 194 early spawns so 0/3,107 members are lead-in-capped, finalised 5-plane clamps, clamped pickup X `[8, 262]`, added `hitStopLatchedInputMask`, wired 8 more emitter units + `bindOffsetXFx/YFx`, and switched the Spread gate to 16 seeds. Wave 9 Task B (`v08/w9-sim-pacing`) follows up on R2's pre-boss dead-air regression (`SIM_R2_AUDIT.md` P1-1). **P2 livery:** changed from Amber to White/Pale Steel + Cyan trim in Wave 7 (`p6`) because gold P2 blended with gold enemies and medals. **Bosses:** kept frozen sim part coords and scaled visuals via oversized hulls + render-only overlays (L3). |
+| **Phase 3 — Terrain (16 Stages)** | Core S1 first, then Classic, then Core S2–S6; 30–40 landmarks; opaque craters; ≤ 2 MB RAM per active stage. | **Done** across Waves 2–8. All 10 Classic stages (`StageTileField`) and all 6 Core chunk-map stages (`CoreStageTileField`) built, hash-pinned, and verified at 100% water/solid agreement and ≤ 2 MB decoded RAM; 16 landmark packs (145 sprites, 198 map placements) with unified `#0b0d1a @ 150` 45° SE shadows. | Build order ran Classic (`S2`, then `S1/S3/S6/S9/S8`) and `Core S2` (chunk-map pilot) before `Core S1/S3/S4/S5/S6` and `Classic S4/S5/S7/S10`. Waves 7–8 reworked 13 stages after the `v3` and `v4` art reviews (e.g., Core 5 rebuilt as Frozen Sea, Classic 8 given its own coral-atoll kit, Classic 1/4/5/6/7/9/10 and Core 1/2/3/4/6 overhauled). |
+| **Phase 4 — Weapons, VFX & Impact** | All 5 weapons + Overhauls at 1×, sweeping bomb, boss part breaks/death, sprite smoke/sparks, 6-frame medals, hit-stop consumption. | **Done** (`v8Fx.ts`, `v8BeamSeeker.ts`, `v8OverhaulFx.ts`, `v8HitFlash.ts`, Wave 7 `p1`). Zero legacy L1–L6 sprite lookups across all 5 weapons Lv 1–6 + Overhauls; translucent warm-ivory hit-flash (`#fff0c8`, 55% peak); pickup backing halo/ring. | Initial opaque fire carpeted the playfield (L4, `v3` review); Wave 7 `p1` narrowed Flamer side streams (9 px @ 0.70 alpha, solo Lv 6 `22.12% → 11.45%`), redrew Torch as directional teardrop waves, cut Seeker smoke ~70%, and added far-field fade on Spread/Beam Lv 6. |
+| **Phase 5 — Bosses, Frame & Polish** | 6 Core bosses (180–250 px) + Classic bosses at 1×, cabinet UI restyle, shaded pixel font, floating banners, hero title art & attract screen, optional CRT at ≥ 3× (TATE out of scope). | **Done** (Waves 3–8). All 16 bosses redrawn in Track L + `BossVisualSpec.overlay`; `v8cabinet.css` unified `--px` grid + 3 `Sharker Pixel` WOFF2 fonts; `V8WingCabinet` hardware bays; `v8FloatBanner.ts`; `V8TitleStage` full-viewport Attract curtain + ≥ 45% hero banner + 35° hero plane + swept-fin logo + 46×48 plane cards; `CrtPresentFilter` (`scanlines`/`crt` at ≥ 3×). | **TATE mode** remained out of scope (D12). Attract screen shows key art and `PRESS START` once per session rather than a cycling gameplay demo / high-score loop. |
+| **Phase 6 — Cleanup** | Delete obsolete procedural painters/tests, update `ARCHITECTURE.md` & `CORE_DESIGN.md`, final full-campaign capture & metric table. | **In progress (Wave 9).** Task A (`v08/w9-default`) flips `v8art` / `fs-v8ui` on by default with `?v8art=0` opt-out; Task B (`v08/w9-sim-pacing`) fixes R2 dead air; Task C (`v08/w9-docs`) updates `ARCHITECTURE.md`, `CORE_DESIGN.md`, and this Outcome section. | Legacy procedural painters are kept behind `?v8art=0` rather than deleted in Wave 9. A unified post-Wave-8 16-stage capture and metric table has not yet been committed. |
+
+### 2. Final Asset Inventory (Repository Count)
+
+| Category | Count | Details |
+|---|---:|---|
+| Listed sprite packs (`assets/sprites/packs.json`) | **45** *(44 manifested)* | `core-b` is an intentional empty coverage marker (all S4–S6 Core enemies already covered by other packs); 1 unlisted Phase 1 PixelLab candidate (`assets/sprites/pilot-p/sprites.json`, 4 sprites) also sits on disk. |
+| Total committed sprites (44 manifests) | **3,012** | Breakdown below. |
+| — Boss packs | **16 packs / 2,034 sprites** | 6 Core bosses (`core-s1-boss`..`core-s6-boss`: 782 sprites) + 10 Classic bosses/miniboss (`c1-boss`, `s2-boss`, `c3-boss`..`c10-boss`: 1,252 sprites). |
+| — Unit packs | **8 packs / 675 sprites** | `s2-ground` (192), `s2-air` (12), `s2-small` (101), `c-fort` (72), `c-rail` (93), `c-seaair` (130), `c-small` (68), `core-a` (7). |
+| — Landmark packs | **16 packs / 145 sprites** | One pack per stage (`pilot-landmarks` for Classic S2, `classic_s1/s3..s10-landmarks`, `core_s1..s6-landmarks`); **198** placed anchors across the 16 maps. |
+| — Player-plane packs | **2 packs / 70 sprites** | `v7-planes-jets` (42), `v7-planes-props` (28): all 5 planes × P1/P2 × 5 banks + prop/exhaust frames. |
+| — Phase 1 shootout packs | **2 packs / 88 sprites** | `pilot-l` (50), `pilot-s` (38). |
+| Stage tilesets (`assets/tiles/`) | **16 stages** *(+ `pilot-p`)* | 10 Classic + 6 Core `tileset.{png,json}`; **23,540** total unique 16×16 tiles (`966–1,730` per stage, all ≤ 2 MB decoded RAM cap). |
+| Stage visual maps (`assets/maps/`) | **16** | 10 Classic fixed maps + 6 Core v4 chunk maps. |
+| Palette JSONs (`assets/palettes/`) | **17** | `units.json` + 16 stage palettes (`classic_s1..s10`, `core_s1..s6`). |
+| UI & Title assets (`assets/ui/`) | **66 files** | 60 PNGs (cabinet bezels, icons, wing hardware, 4-layer 640×400 hero art, 234×66 logo, 10× 46×48 plane cards), 3 WOFF2 fonts (`SharkerPixel-{Regular,Heavy,Compact}`), 2 JSONs (`title/manifest.json`, `title/palette.json`), 1 README. |
+
+### 3. Test Inventory (Static Layout Count — Suite Not Run)
+
+| Suite / Directory | Test Files | Static `it`/`test` Calls | `.each` Blocks | Notes |
+|---|---:|---:|---:|---|
+| `tests/app/` | 2 | 62 | 0 | Controller & Classic flows |
+| `tests/audio/` | 2 | 99 | 4 | FM engine & 20-track OST |
+| `tests/content/` | 9 | 162 | 12 | Catalogs, TTK envelope, `contentHashCoverage`, `enemyHitGeometry` |
+| `tests/platform/` | 5 | 153 | 3 | Storage V4, legacy fixtures, input, loop, Tauri host |
+| `tests/render/` | 64 | 838 | 9 | Palette/bullet contrast, shaders, CRT, readability, 16 bosses, packs, stage/core tiles |
+| `tests/sim/` | 23 | 491 | 9 | Determinism, `v07Freeze`, balance, pacing, survival, co-op, replay |
+| `tests/tools/` | 7 | 25 | 0 | `gfxMetrics` & `tilegen` builders |
+| `tests/ui/` | 10 | 214 | 2 | Cabinet UI, Refit Bay, CRT setting, title manifest, `v8PolishP6` |
+| **Vitest total** | **122** | **2,044** | **39** | Last committed full run (`wave8/v5/SIM_R2_AUDIT.md`, `d744ec8`): **122 files / 3,110 tests passed**. |
+| **Playwright E2E (`tests/e2e/`)** | **8** | **37** | **0** | Last committed full Chromium run (`wave7/s2/R2_REPORT.md`): **39 specs passed**. |
+| **Quarantine (`tests/QUARANTINE.md`)** | — | **0** | — | 0 quarantined rows. |
+
+### 4. Measured Results (Baseline vs Latest Committed Tables)
+
+#### Frame Metrics (`pnpm gfx:metrics`, 270×360 playfield; REF = Mega Drive Fire Shark 240×210 crop)
+
+| Dataset | Mean S | V p05 | V p95 | %V>0.6 | cols95 | Uniq | macro/micro | Source |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **Baseline** all non-boss (n=48) | 0.31 | 0.15 | 0.47 | 3% | 14 | 9,380 | 0.82 | `phase0/baseline-metrics.md` (`492cd84`) |
+| **Baseline** open-sea (n=10) | 0.39 | 0.19 | 0.48 | 3% | 13 | 11,348 | 0.66 | same |
+| **Baseline** mixed-land (n=38) | 0.29 | 0.15 | 0.46 | 3% | 14 | 8,862 | 0.86 | same |
+| **Latest 16-stage table** all mid (n=16, hold-fire) | 0.55 | 0.13 | 0.80 | 38.3% | 20.3 | 662 | 0.92 | `wave7/v4/REVIEW.md` §4 (`6fc225f`, pre-W7/W8 polish) |
+| **Latest 16-stage table** sea mid (C2, C3, C8, Core 2) | 0.85 | 0.13 | 0.68 | 6.8% | 18.0 | 864 | 0.61 | same |
+| **Latest 16-stage table** land/other mid (n=12) | 0.45 | 0.12 | 0.84 | 48.8% | 21.1 | 595 | 1.02 | same |
+| **REF** Mega Drive mixed land/sea (n=4) | 0.62 | 0.05 | 0.82 | 39% | 23 | 3,581 | 1.79 | `phase0/baseline-metrics.md` |
+| **REF** Mega Drive open sea (n=4) | 0.84 | 0.14 | 0.49 | 3% | 14 | 3,015 | 0.44 | same |
+
+*Note on post-`6fc225f` changes:* No unified 16-stage `pnpm gfx:metrics` table has been committed after Waves 7–8. Committed per-task notes document substantial subsequent improvements on the weakest `v4` stages: Classic S1 mid `%V>0.6` `66% → 32%` & `mac/mic` `0.64 → 0.90` (`wave7/p2/NOTES.md`); Classic S6 mid `V p05` `0.24 → 0.11`, `%V>0.6` `79% → 54%`, `mac/mic` `1.33 → 1.66` (`p2`); Classic S9 mid `V p05` `0.18 → 0.11`, `%V>0.6` `74% → 65%`, `mac/mic` `1.27 → 1.43` (`wave7/p3/NOTES.md`); Core S4 mid `V p95` `0.91 → 0.84`, `%V>0.6` `66% → 43%` & Core S5 mid `V p05` `0.13 → 0.09`, `%V>0.6` `64% → 43%`, `mean S` `0.36 → 0.53` (`wave8/q2/NOTES.md`); Core S1 mid `mean S` `0.59 → 0.51`, `%V>0.6` `56% → 21%` & Core S3 mid `mac/mic` `0.55 → 0.76` (`wave8/q3/NOTES.md`); Classic S5 non-boss `mac/mic` `1.09 → 1.21` (`wave8/q6/NOTES.md`); Classic S7 mean `mac/mic` `0.58 → 1.23` and Classic S4 mid `%V>0.6` `61% → 41%` (`ab6d645`).
+
+#### Net Sim Balance (R1 + R2 vs v0.7, `wave8/v5/SIM_R2_AUDIT.md`, 60 campaigns)
+* Live clear time (excluding hit-stop): Core baseline `+0.2%`, Core mastered `+0.6%`, Classic baseline `+0.4%`, Classic mastered `+0.1%`.
+* Boss live fight time: `−1.1%` to `+1.6%` in aggregate; `0` timeouts across the 75-cell boss matrix (`917–4,161 t` live vs `[900, 4,200] t`). Hit-stop adds ~`1.1–1.4%` wall-clock time.
+* 2P Lv 6 opaque-core player-fire coverage (`wave7/s2/R2_REPORT.md` §6.5): headline worst case `Bulwark + Bulwark` Capstone `32,469 px` (`33.40%`, `16.6 pp` below the `50%` ceiling).
+
+### 5. Known Remaining Weaknesses (Not Fixed as of `9f30fdc`)
+
+Taken from `wave6/v3/REVIEW.md`, `wave7/v4/REVIEW.md`, `wave8/v5/SIM_R2_AUDIT.md`, and `wave8/q6/LANDMARK_SWEEP.md` (excluding items already resolved in Waves 7–8):
+
+* **Art & visual review (`v3`, `v4`, `q6`):**
+  1. **No independent post-Wave-8 art re-review or unified 16-stage metric pass** has verified Wave 8's terrain/title overhauls (`q1`–`q6`) end to end.
+  2. **Unfixed landmark lookalikes & outline/shadow nits** outside `q6`'s ownership (`wave8/q6/LANDMARK_SWEEP.md`): `core_s1` `parked_trucks`; `core_s3` `smelter_vat`, `control_cabin`, `ladle_car`, and `chimney_stack` outline; `core_s4` `watchtower` and `dune_wreck`; `core_s5` `weather_station`, `radar_hut`, and `beacon_mast`; minor NW-outline/shadow nits in `classic_s6` (`wreck` shadow skew), `classic_s8`, `classic_s9` (`mast` shadow east), and `core_s2`. Also `s2-ground` `v8l_fuel_depot` has low body contrast (`OKLab ΔE 11.7–13.5`) on Classic S5 warm concrete/straw (`q6/NOTES.md`).
+  3. **Boss & stage nits from `v3` not reworked in Wave 7:** Classic S1 Siege Tank lacks an asymmetric detail; Classic S5 Vanguard Hover-Tank remains rigidly mirrored; Classic S7 Silver Heavy Bomber Wing reads as an elite squad (~60 px per bomber); Classic S8 carrier deck remains a fairly uniform grey slab; Classic S2 mid lower sea (`y > 140`) is sparse; Classic S1 `at2450` elite banner enters clipped/half-transparent at the right edge; Core S2 gun-pad hit-flash cream-disc artefact.
+  4. **Attract screen & pickup drops:** `V8TitleStage` shows the full-height `PRESS START` attract curtain, but has no cycling demo, high-score table, or stage preview loop (`v4` §5). Medal pickups gained a dark backing halo/ring (`p1`), but still spawn on enemy X rather than offsetting ±18 px from the player's shot column (`v3` §2).
+  5. **Orphaned & legacy sprites:** 9 retired `v8s_player_*` frames in `pilot-s` and 8 unused salvage/fragment frames in `s2-small` remain packaged until those packs are regenerated (`MERGE_REVIEW.md` P2-7); enemy bullets (`bullet_enemy_*`) remain code-baked 2× sprites with v0.8 rim/strobe (`v3` §7).
+  6. **Unresolved UI copy vs palette mismatch:** `src/ui/format.ts` (`WEAPON_HUE`, `WEAPON_TAGLINE`, `WEAPON_BLURB`) and `src/ui/viz/ShotPatternPreview.tsx` still label and draw `wpn_flame` (HG-9 Torch Bulwark) as a *cobalt* plasma torch, whereas live gameplay rendering uses the D10 gold/orange flame palette (`src/render/palette.ts`, `v8Fx.ts`).
+  7. **Harness & render edge notes:** Core seg-6/7 boss-seam transition is not reached by `tools/gfx/capture.mjs` (`v4` §2); `bossPartsScratch` is not refreshed during boss wreck frames (`MERGE_REVIEW.md` §4).
+* **Simulation & tests (`wave8/v5/SIM_R2_AUDIT.md`):**
+  1. **P1-1 Pre-boss dead air at gate edge:** S2 Beam dead air sits at `10.3–10.7%` across 8 seeds (gate `< 11%`), S1 Beam up to `10.3%`, S6 Beam longest empty streak `148 t` on 3/8 seeds (gate `< 180 t`); single-seed pacing check hides proximity *(targeted by Wave 9 Task B `v08/w9-sim-pacing`)*.
+  2. **P2-1 Dead O1 gate:** `src/sim/systems/enemies.ts:771–773` is unreachable because the v0.4 hull-centre `onScreen` gate (`:720`) already prevented off-screen bow-muzzle fire.
+  3. **P2-2 Glacier gunship twin beams:** both beams of a volley emit from one underwing lens per volley instead of firing simultaneously from `(−13, 5)` and `(+13, 5)`.
+  4. **P2-3 Boss-add lead-in timing:** `applyBossAddLeadIn` delays boss-add arrival by up to 53 t (unlike timeline spawns, which dispatch early and arrive on time).
+  5. **P2-4 Per-boss drift & tight cell:** Classic Seeker C2–C4 live fight time `+24–28%` vs v0.7; Core S5 Beam `+10–11%`; `sec_2_azure_armada wpn_seeker` sits at `4,161 / 4,200 t` live (`39 t` headroom).
+  6. **P2-6 Classic campaign bot seed invariance:** seeds `20260301`, `7`, and `1` hit an identical C1 Seeker death at tick `3,989` before RNG diverges.
+  7. **P2-7 `verifyReplay` content-hash guard:** `src/sim/replay.ts:746` does not explicitly reject `replay.contentHash !== registry.contentHash` before running checkpoint comparison (pre-existing).
+
+### 6. Open Provenance & Legal Notes
+
+* **Classic stage semantic layouts (Owner Decision D7 — open before public release):** `src/content/classic/classicTilemaps.ts:1–9` documents that the 10 Classic 20-column semantic grids were transcribed from the stitched plane-B maps of the 1990 *Fire Shark* Mega Drive release (with hand-authored Stage 1 takeoff rows `0..35` and bridge additions). All v0.8 visual tilesets, landmarks, sprites, and bosses are independently authored, but whether to re-author the semantic layouts themselves remains an open owner decision before any public release.
+* **Name trademark check:** *"Fire Sharker"* still requires a trademark clearance check before any public release (§9).
+* **Reference captures:** `agents/graphics-review/ref-original/` is gitignored and contains **0** files tracked in git (`git ls-files`); reference captures were used locally for side-by-side comparison only and never committed or fed to image-to-image models.
+* **AI-generated assets (PixelLab v2, D4):** used strictly for static art (organic terrain kits, Wang corner transition sets, static landmarks, and title coast/smoke base plates) — never for multi-frame animated units, and never prompted with *Fire Shark* references or frames. Raw API outputs were cached only in gitignored local directories and passed through deterministic local cleanup (`tools/artgen/clean.mjs`, `tools/artgen/landmarkShadow.mjs`, `tools/uiart/build_title_art.mjs`): 1× pixel-grid snapping, OKLab quantisation locked to each stage's committed palette JSON, orphan speck removal, selective `#0b0d1a` outlines, unified 45° SE `#0b0d1a @ 150` shadows, and SHA-256 hash pinning in Vitest. Credentials were loaded at runtime from gitignored `.env.local` and never logged or committed.

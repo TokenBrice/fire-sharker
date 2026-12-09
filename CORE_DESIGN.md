@@ -1,10 +1,10 @@
 # FIRE SHARKER — Core Design Document
 
-> **Version:** 0.7 ("Zero-Hangar Arcade" — Weapon-Bound Aircraft & Build-Defining Refits)
+> **Version:** 0.8 (Visual Overhaul on v0.7 "Zero-Hangar Arcade" — Weapon-Bound Aircraft & Build-Defining Refits)
 > **Genre:** Vertical-scrolling military shoot-'em-up / hybrid Toaplan stage warfare + modern danmaku bosses, with an in-run arcade buildcraft layer and **zero persistent meta-progression**.
 > **Spiritual lineage:** *Fire Shark* (*Same! Same! Same!*, Toaplan 1989 international 2P arcade / 1990 Sega Mega Drive YM2612 port), including an authentic 10-Stage Classic Campaign.
 > **Platforms:** Browser-first static web app (60 Hz deterministic sim, keyboard + gamepad, local 2-player simultaneous co-op), optional Tauri v2 desktop shell.
-> **Implementation plan:** [`IMPLEMENTATION_PLAN_V0.7.md`](./IMPLEMENTATION_PLAN_V0.7.md) holds the phase/worktree history and the full per-card Overhaul / Module tables; this document is the design constitution. Technical contracts live in [`ARCHITECTURE.md`](./ARCHITECTURE.md).
+> **Implementation plans:** [`IMPLEMENTATION_PLAN_V0.7.md`](./IMPLEMENTATION_PLAN_V0.7.md) holds the v0.7 phase history and per-card Overhaul / Module tables; [`IMPLEMENTATION_PLAN_V0.8.md`](./IMPLEMENTATION_PLAN_V0.8.md) records the v0.8 visual overhaul and outcome. This document is the design constitution; technical contracts live in [`ARCHITECTURE.md`](./ARCHITECTURE.md).
 
 ---
 
@@ -22,7 +22,7 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 2. **Pure Arcade Loop (Zero Hangar, Zero Meta).** Every run starts identical for a given plane. Nothing earned in a previous run changes your numbers in the next one. Score replaces every former currency.
 3. **P = Power, Overhaul = Form.** The Lv 1–6 `P` curve is the *only* source of raw weapon power. Overhauls change shot *shape and behavior*; their boss DPS is empirically bounded so every one of the 60 legal end builds lands in `[1.00×, 1.35×]` of the plain weapon.
 4. **Zero Hit/Death Power Loss.** Since v0.4, P-levels, Overhauls and Modules never drop on a shield shatter or a death.
-5. **Readability Above Spectacle (Toaplan Palette Law).** Earthy terrain underneath, dimmed player fire in the middle, the exclusive magenta/white enemy-bullet hue and the true-scale core hitbox always on top (§8.1). Player-fire coverage is capped at `≤ 35%` even for the 2P Lv 6 worst case.
+5. **Readability Above Spectacle (Toaplan Palette Law).** Vibrant sunlit terrain underneath, opaque white-cored player fire in the middle (`1.0` solo / `0.85` in 2P, adjustable `50–100%`), the exclusive magenta/white enemy-bullet hue verified by measured colour separation across all five colour-vision modes, and the true-scale core hitbox always on top (§8.1). Opaque player-fire core coverage is capped at `≤ 50%` (`48,600 px`) even for the 2P Lv 6 worst case.
 6. **Respect the Player's Time.** A Core campaign is 6 sectors with exactly **6 Refit modals** in the whole run; Classic has 9 short post-stage pauses. Drop-In and Boss Practice open with a full build injected at tick 0 (**0 tick-0 modal clicks**).
 7. **Determinism.** Every gameplay decision (including every Refit pick and reroll) is a replay-recorded command against a fixed-point 60 Hz simulation; the same inputs always reproduce the same `finalStateHash`.
 
@@ -34,10 +34,13 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 * **Stages:** Methodical Toaplan military warfare — tanks, bunkers with opening shutters, armored trains, naval cruisers, flanking air wings, crisp aimed salvos.
 * **Bosses:** Multi-part war machines whose phases escalate into readable geometric bullet patterns.
 * **Altitude Rule:** Ground and sea units never collide with the aircraft. Only airborne craft, airborne boss hulls and enemy projectiles threaten you.
+* **Split hit radii:** Enemy **shot-hit radii** grow with drawn sprite size (42% of the smaller opaque dimension, never below the authored body radius) so player fire connects across the visible hull, while **body-contact radii** stay compact and player core hitboxes stay `1.50–2.25 px`.
+* **Off-screen entry & turret-origin fire:** Large enemies and non-catapult boss adds slide smoothly into view from fully off-screen (intangible until reaching their authored entry point) instead of popping in at the playfield edge. Multi-turret ships and heavy units fire from their drawn turret and muzzle positions rather than mid-deck (falling back to hull centre only if a muzzle is still off-screen).
+* **Combat hit-stop:** Brief whole-world impact freezes land on heavy kills (`2` ticks), boss part breaks (`4` ticks), Smart Bombs (`4` ticks), and boss death (`8` ticks), with tap-and-release inputs latched across frozen ticks so no press is eaten; visuals soften under reduced-motion.
 * **No hidden rank:** Difficulty changes only through stage progression and the player-chosen Threat Rank (§5.4).
 
 ### 3.2 Controls & Precision
-* **Playfield:** `270×360` logical px (3:4), integer-scaled and centered between two HUD sidebars at 16:9 (the UI is laid out for `1280×720` with zero scroll).
+* **Playfield:** `270×360` logical px (3:4) inside a `540×720` backbuffer, presented with zero vertical chrome and centered between two HUD sidebars at 16:9 (`auto` scale defaults to the largest whole logical scale — 2× at 720p, 3× at 1080p, 4× at 1440p — falling back to sharp fractional fill only if integer scaling would waste >15% of the well; UI fits `1280×720` with zero scroll).
 * **Movement:** Instant 8-way, zero inertia; analog sticks quantize to 8-way octants with a configurable deadzone. Base speed is per plane (§4.1).
 * **Focus (hold):** Exactly **50% speed** (`focusSpeedFx = moveSpeedFx >> 1`, with `moveSpeedFx` quantized even), reveals the true-scale core hitbox above every effect; it never shrinks the hitbox. An *Always Show Hitbox* accessibility toggle exists.
 * **Fire (hold):** Autofire at the optimal rate; zero mash penalty. **There is no weapon swap and no secondary weapon** — your plane *is* your weapon.
@@ -65,7 +68,7 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 ## 4. The Five Weapon-Bound Aircraft
 
 ### 4.1 Roster
-Picking a weapon **is** picking a plane: the five aircraft are keyed 1:1 by `WeaponId`. P1 flies the Crimson livery, P2 the Amber livery of the same hull (fixed, not customisable). All five share 3 lives and pure 50% Precision Dodge.
+Picking a weapon **is** picking a plane: the five aircraft are keyed 1:1 by `WeaponId`. P1 flies the **Crimson** livery and P2 flies **White / Pale Steel with Cyan trim** of the same hull (changed from Amber in v0.8 so P2 never blends into gold enemy fighters or gold medals; fixed, not customisable). All five share 3 lives and pure 50% Precision Dodge.
 
 | Plane | Weapon | Pillar | Logical size | Hitbox | Move / Focus (`Fx`/tick) | Graze ring | Bombs start / max | Shields | Cap rate | Chassis rule |
 |---|---|---|---|---:|---:|---:|---|---:|---:|---|
@@ -75,7 +78,7 @@ Picking a weapon **is** picking a plane: the five aircraft are keyed 1:1 by `Wea
 | **MK-I Fire Shark** | `wpn_flamer` Fire Shark Flamer | Ordnance / Classic | `20×22` | 2.00 px | `640 / 320` | 16 px | **2 / 3** | 1 | 0 | `heavy_ordnance_bay` — the only native 3-bomb chassis |
 | **HG-9 Torch Bulwark** | `wpn_flame` Shark Plasma Torch | Armor / Brawler | `28×26` | **2.25 px** | **`608 / 304`** | 18 px | 1 / 2 | **2** (full) | **−15%** | `dual_aegis_hull` — the only native 2-shield chassis |
 
-Sizes are logical px (rendered at native 2×, all `≤ 56×56`, `halfSpanPx ≤ 14`). Hitboxes are drawn true-scale on the dynamic L7 layer, with a 45-tick calibration pulse when a pilot (re)enters play. Silhouettes are verified distinct (aligned silhouette IoU `≤ 0.66`, AABB IoU `≤ 0.70`).
+The table lists the baseline hull class sizes; in v0.8 all five aircraft are drawn at 1 art px = 1 logical px (`24–42 px` hulls: Wasp `29×29`, Lancer `23×38`, Shrike `37×26`, Fire Shark `34×32`, Bulwark `42×37`) with per-plane edge clamps so wings overhang the playfield edge by at most `2 px`. Hitboxes are drawn true-scale on the dynamic L7 layer with a 45-tick calibration pulse when a pilot (re)enters play and wingtip-arc shield rings sized to the drawn hull. Legacy schematic silhouettes remain verified distinct (aligned silhouette IoU `≤ 0.66`, AABB IoU `≤ 0.70`).
 
 ### 4.2 Weapon Power: Lv 1–6 `P` Curve
 * `P` icons come from Red Carrier Blimps and elites. The ramp `P_ICONS_FOR_NEXT_TIER = [1, 2, 3, 4, 5]` reaches **Lv 6 (MAX) after 15 `P`**.
@@ -170,7 +173,7 @@ The profile (`ProfileSaveV4`) stores only: last plane per pilot, co-op / campaig
 
 ## 6. Local 2-Player Simultaneous Co-op
 * **Inputs:** 2 gamepads, or keyboard + gamepad (two players on one keyboard is unsupported and warned). `SWAP P1/P2 INPUTS` is available on the Flight Deck launch strip, in Controls and in Pause.
-* **Flight Deck:** dual cursors on the plane grid (P1 / P2 tags in each card's visual well, *✓* when READY-locked); both pilots may pick the same plane (P1 Crimson vs P2 Amber).
+* **Flight Deck:** dual cursors on the plane grid (P1 / P2 tags in each card's visual well, *✓* when READY-locked); both pilots may pick the same plane (P1 Crimson vs P2 White/Steel + Cyan).
 * **No friendly fire, no player collision.**
 * **Lives & Rescue Beacon:** each pilot has their own 3 lives. A downed pilot drops a Rescue Beacon and redeploys after `4.0 s`; if the partner touches the beacon it snaps to `1.0 s`. At 0 lives a pilot sits out until the next stage. A simultaneous double-down with nothing funded ends the sortie.
 * **Economy:** every `P` advances both pilots; kill and medal Capacitor credit both pilots equally; grazing is individual; the medal chain is shared; bombs, Overhauls, Modules and rerolls are per pilot; Full Dismantle rerolls credit the team.
@@ -180,20 +183,28 @@ The profile (`ProfileSaveV4`) stores only: last plane per pilot, co-op / campaig
 ---
 
 ## 7. Flight Deck, HUD & Debrief (UI Contract)
-* **`1280×720`, zero scroll, every font `≥ 11 px`.** Flight Deck frame `≤ 696 px`, row content `≤ 638 px`.
-* **Flight Deck** (title screen): Solo / 2P, Core / Classic, Campaign / Drop-In / Boss Practice, Arcade Pure, Threat selector, 5 plane cards (code · pillar line, ship schematic, live shot-pattern preview, chassis rule, Doctrine Kit or *LAST BUILD* line, *★ SAVED* tag on planes with a practice snapshot), the 30-badge Threat grid, and the launch strip (2P READY / SWAP / LAUNCH plus Resume / Discard checkpoint).
-* **Combat HUD:** score, multiplier, medal chain, stage readout (*SECTOR* or *STAGE*), Classic `CLASSIC · n/10` badge, Arcade Pure / sortie-type badges, per-pilot lives, bombs, shields, Capacitor, weapon level, Overhaul pills and Module icons, boss bar with hardpoint checklist and timeout.
-* **Pause:** sortie tag (`CORE · THREAT 2`, `DROP-IN ACT II`, `BOSS PRACTICE · PH2 · LV 6`, `· ARCADE PURE`), active build per pilot (Overhaul family pills with the Capstone marked, Module list; Arcade Pure shows *P-LEVELS ONLY*), controls, input swap, restart and abort.
-* **Debrief:** outcome, score and records, telemetry, Threat badge progress, and a full-width build row per pilot (weapon level, every Overhaul with its rank and Capstone, Module bays `n/8`), replay export.
+* **`1280×720`, zero scroll, every font `≥ 11 px`.** Flight Deck frame `≤ 696 px`, row content `≤ 638 px`. The cabinet bezel, HUD, and overlays render on one unified integer pixel scale (`--px`: `2px` @ 720p/800p/900p, `3px` @ 1080p, `4px` @ 1440p) with bundled original pixel fonts (`Sharker Pixel`).
+* **Attract Screen & Flight Deck:** on launch in a browser, a full-viewport arcade **Attract / `PRESS START` curtain** showcases the 4-layer pixel key art (woven sea, burning coastal harbour with warships, smoke billows, banking hero Fire Shark with animated flame) and swept-fin logotype; any confirm input dismisses it once per session to reveal the **Flight Deck**. The Flight Deck retains the hero art backdrop (≥ 45% banner) and shows Solo / 2P, Core / Classic, Campaign / Drop-In / Boss Practice, Arcade Pure, Threat selector, 5 plane cards (code · pillar line, real integer-scale plane sprite, live shot-pattern preview, chassis rule, Doctrine Kit or *LAST BUILD* line, *★ SAVED* tag on planes with a practice snapshot), the 30-badge Threat grid, and the launch strip (2P READY / SWAP / LAUNCH plus Resume / Discard checkpoint).
+* **Combat HUD & In-Field Boss Bar:** zero vertical chrome outside the playfield. A slim arcade **in-field boss bar** overlays the top of the playfield during boss fights (with hardpoint checklist and timeout) and disappears outside boss encounters; stage/sector readouts (*SECTOR* or *STAGE*, Classic `CLASSIC · n/10` badge) and audio alerts live in the side wings alongside score, multiplier, medal chain, sortie badges, per-pilot lives, bombs, shields, Capacitor, weapon level, Overhaul pills, Module icons, and cabinet hardware filler bays.
+* **Pause:** sortie tag (`CORE · THREAT 2`, `DROP-IN ACT II`, `BOSS PRACTICE · PH2 · LV 6`, `· ARCADE PURE`), active build per pilot (Overhaul family pills with the Capstone marked, Module list; Arcade Pure shows *P-LEVELS ONLY*), controls, input swap, CRT filter / player-fire opacity / scaling settings, restart and abort.
+* **Debrief:** outcome, score and records, telemetry, Threat badge progress, and a balanced two-column build summary per pilot with plane sprites (weapon level, every Overhaul with its rank and Capstone, Module bays `n/8`), replay export.
 
 ---
 
 ## 8. Visual & Audio Specification
 
-### 8.1 Palette Law & Layers
-* **Reserved enemy-bullet hue:** high-luminance magenta/violet with a pure white core and dark outline — forbidden to terrain, player weapons, flames and explosions (verified: 0 forbidden-magenta pixels in the player atlas). Enemy bullets are also shape-coded (orb, diamond, needle).
-* **Layer order (bottom → top):** L0 terrain → L1 ground FX → L2 ground/sea units → L3 air units & boss hulls (player planes bake here) → L4 player fire (group-composited per pilot, `≤ 70%` alpha solo, `≤ 40% / 40%` in 2P; worst case 2P Lv 6 with Capstones `≤ 34,020 px` = 35% of the playfield) → L5 explosions, pickups & destructible ordnance → L6 enemy bullets & telegraphs → L7 dynamic hitbox, Focus brackets, shield rings and graze ring → L8 in-world HUD.
-* Destructible ordnance renders as charcoal steel with an ice-white warhead — never magenta, never amber.
+### 8.1 Visual Identity, Palette Law & Layers
+* **Visual identity & art direction:** *Fire Sharker* aims for sunlit, saturated Toaplan-era military dioramas on a single `1 art px = 1 logical px` pixel grid (`270×360` playfield in a `540×720` backbuffer). Every stage pairs large, high-contrast flat colour masses and coded woven animated seas with chunky, top-left-lit machines carrying selective `#0b0d1a` shadow-side outlines and long 45° lower-right cast shadows. Weapons fire compact, opaque white-cored streams and bolts backed by additive emissive bloom, multi-stage native explosions (`24/44/72 px` + boss blooms), and opaque ground craters, framed by an industrial gunmetal arcade-cabinet bezel on one integer pixel grid (`--px`) with an optional scanline/CRT filter at `≥ 3×` scale (TATE mode is out of scope).
+* **Weapon colour identities:**
+  * *Cyan Storm Fan (`wpn_spread`):* vivid electric aqua-cyan bolts with a tight white-hot nose core and dark selective rim (hot-gold variant on Overpressure).
+  * *Shark Plasma Torch (`wpn_flame`):* white-hot gold/orange directional teardrop flame waves (`crimson → orange → yellow → white` core, D10), never circular orbs.
+  * *Emerald Prism Laser (`wpn_beam`):* dark forest-emerald rimmed neon-green prism columns, rails, and lances with an incandescent mint-white core.
+  * *Volt-Seeker Swarm (`wpn_seeker`):* volt-lime dark-outlined missiles with bright heads and compact trails.
+  * *Fire Shark Flamer (`wpn_flamer`):* Toaplan scarlet-crimson → orange → yellow → white-hot sweeping flame ribbons with dark-crimson rims and boiling tip crowns (slimmer, semi-translucent side streams so the playfield stays readable).
+* **Pickup presentation:** 16×16 1× pixel sprites (6-frame spinning gold medals, `P`, bomb, retrofit crate) render with a dark backing contrast disc/halo and pulsing ring so pickups remain legible over bright terrain and active player fire; pickup spawn X clamps to `[8, 262] px` so edge drops stay collectable.
+* **Reserved enemy-bullet hue & separation:** high-luminance magenta/violet (`285°–335°`, forbidden buffer `280°–340°` for `S, V > 0.55`) with a pure white core, crisp 1 px dark rim, and 4-frame strobe — forbidden to terrain, player weapons, flames, pickups, and explosions. Readability over bright terrain (`S, V ≤ 0.90`) is verified by measured OKLab separation (`ΔE ≥ 12` across all five colour-vision modes) rather than clamping the ground dark. Enemy bullets are also shape-coded (orb, diamond, needle).
+* **Layer order (bottom → top):** L0 terrain (tile-blitted stages + animated sea & landmarks) → L1 ground FX (contact shadows, opaque craters, scorches `≤ 70%` alpha, wrecks) → L2 ground/sea units & unfiltered airborne shadows (`0.62` alpha) → L3 air units & boss hulls (player planes + airborne bosses below players) → L4 player fire (group-composited at `1.0` solo / `0.85` 2P × user opacity `50–100%`, plus un-dimmed muzzles and additive emissive cores; 2P Lv 6 worst-case opaque-core coverage `≤ 48,600 px` = 50%) → L5 explosions, pickups & destructible ordnance (+ additive flash emissives) → L6 enemy bullets & telegraphs (unfiltered) → L7 dynamic hitbox, Focus brackets, wingtip-arc shield rings, P1 crimson / P2 cyan-steel accents, and graze ring (unfiltered) → L8 floating stencil banners & in-world callouts.
+* Destructible ordnance renders as 1× charcoal steel with an ice-white warhead — never magenta, never amber.
 
 ### 8.2 Audio
 * **20-track YM2612 + PSG-style FM OST:** 13 Core tracks (title, 6 sectors, 3 boss themes, victory, game over, `bgm_debrief`) and 7 Classic tracks (5 stage themes, Classic victory, Classic game over). The former menu theme lives on as `bgm_debrief`.
@@ -201,9 +212,9 @@ The profile (`ProfileSaveV4`) stores only: last plane per pilot, co-op / campaig
 
 ---
 
-## 9. Release Invariants (v0.7)
-* Deterministic replays: `SIM_SCHEMA_VERSION = 6`, `ReplayFileV4`; `CONTENT_HASH` covers every sim-imported table; golden sector and Classic stage hashes are frozen.
-* 60 legal end builds in `[1.00×, 1.35×]`; all boss TTK cells inside `[15, 70] s`; 0 live timeouts in the balance suite.
+## 9. Release Invariants (v0.7 / v0.8)
+* Deterministic replays: `SIM_SCHEMA_VERSION = 6`, `ReplayFileV4`; `CONTENT_HASH` covers every sim-imported table (incl. `ENEMY_ART_GEOMETRY`, re-frozen through R2); golden sector and Classic stage hashes are frozen.
+* 60 legal end builds in `[1.00×, 1.35×]`; all boss TTK cells inside `[15, 70] s` live fight time; 0 live timeouts in the balance suite.
 * Survival: `≤ 2` shield charges, `≥ 1,920`-tick recharge floor, 0 Capacitor/graze credit in i-frames, Modules with 0 weapon damage.
-* Render: Core atlas exactly **5.00 MB** VRAM (albedo `576/1024`, silhouette `298/512`, 53 shapes), 0 forbidden magenta, 2P Lv 6 L4 coverage `≤ 34,020 px`.
-* UI: `1280×720` zero scroll, fonts `≥ 11 px`, 0 retired meta vocabulary in rendered UI.
+* Render: Sprite Atlas `≤ 64 MB` VRAM (`≤ 24 MB` per sector pack), total `≤ 128 MB` VRAM, decoded stage tileset `≤ 2 MB` RAM, 0 forbidden magenta, OKLab `ΔE ≥ 12` bullet separation across all 5 colour-vision modes, 2P Lv 6 opaque-core L4 coverage `≤ 48,600 px` (50%).
+* UI: `1280×720` zero scroll, fonts `≥ 11 px`, unified `--px` cabinet pixel scale, 0 retired meta vocabulary in rendered UI.
