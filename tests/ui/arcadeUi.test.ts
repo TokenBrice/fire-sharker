@@ -590,7 +590,7 @@ describe('patternModel (5-weapon, 6-level shot pattern preview)', () => {
     const sideA6 = tier6.emitters.find((e) => e.sweepSide === 1 && (e.sweepPhaseTicks ?? 0) === 0)!;
     const off5 = computeFlamerSweepOffsetAng(tier5, sideA5, sim5.flamerTick);
     const off6 = computeFlamerSweepOffsetAng(tier6, sideA6, sim6.flamerTick);
-    // Same phase fraction and the same 12 -> 100 Ang arc at Lv 5 and Lv 6 (v0.9 w50s), so the offsets match
+    // Same phase fraction and the same 6 -> 100 Ang arc at Lv 5 and Lv 6 (v0.9 c1), so the offsets match
     expect(Math.abs(off6 - off5)).toBeLessThanOrEqual(6);
   });
 

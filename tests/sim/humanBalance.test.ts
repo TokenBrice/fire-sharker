@@ -1,7 +1,8 @@
 /**
  * Fire Sharker v0.9 (m1) — Human-Like Bot Measurement & Recording Suite (`humanBalance.test.ts`).
  *
- * Test-side ONLY (changes zero gameplay values and weakens/alters zero existing gates).
+ * Test-side ONLY (changes zero gameplay values). Its gates are new in v0.9 and were re-set more than once (b1, c1 pass
+ * 1 and 2, f1), so it is no longer "weakens/alters zero existing gates": see the gate history in the v0.9 c1/f1 reports.
  *  - Default run: fast determinism & telemetry smoke across all 3 human presets (`novice`, `average`, `skilled`)
  *    recording compact metrics without asserting any new balance gate.
  *  - Opt-in sweep (`HUMAN_BALANCE_SWEEP=1`): runs multi-seed Classic vs Core recording tables and prints
