@@ -94,6 +94,7 @@ import {
   computeSortieMultiplierBps,
   creditKillCapacitor,
   spawnPickup,
+  spawnPickupCluster,
 } from './economy';
 import { pilotChillMaxTicks } from './movement';
 import { recordFormationKill } from './timeline';
@@ -147,14 +148,8 @@ const SHIELD_RAM_DAMAGE_SUB = 2_500;
 const SHIELD_RAM_PUSH_FX = 6_144; // 24 px
 const BOSS_PUSH_CLEARANCE_FX = 1_024; // 4 px beyond core hitbox
 const ENEMY_PUSH_TOP_MARGIN_FX = 4_096;
-/** Deterministic 5-medal symmetrical arc offsets for `medal_cache` drops (Q24.8 Fx). */
-const MEDAL_CACHE_ARC_OFFSETS: readonly (readonly [number, number])[] = [
-  [-4_096, 512],
-  [-2_048, -512],
-  [0, -1_024],
-  [2_048, -512],
-  [4_096, 512],
-];
+/** Number of individual medals spawned by a `medal_cache` drop. */
+const MEDAL_CACHE_COUNT = 5;
 /** Close-range-safe Threat Rank >= 2 revenge bullet safeguards. */
 const REVENGE_MAX_PER_TICK = 4;
 const REVENGE_MIN_PLAYER_DIST_FX = 12_288; // 48 px universal distance backstop
@@ -2034,23 +2029,46 @@ function trySpawnRevengeBullet(world: WorldState, e: EnemySlot): boolean {
 }
 
 /**
- * Drops a `GuaranteedDropKind`: `medal_cache` fans out as a 5-medal arc, everything else as one pickup.
- * Zeppelin crates are disabled on Threat 4–5 and in Arcade Pure (a `medal_cache` drops instead).
+ * Resolves a `GuaranteedDropKind` under the active Threat Rank / Arcade Pure rules
+ * (Zeppelin crates downgrade to `medal_cache` on Threat 4–5 and in Arcade Pure).
  */
-function spawnGuaranteedDrop(world: WorldState, drop: GuaranteedDropKind, x: number, y: number, registry: ContentRegistry): void {
-  let kind: GuaranteedDropKind = drop;
-  if (kind === 'retrofit_crate' && (world.rules.arcadePure || !threatRankDef(registry, world.rules.threatRank).zeppelinCratesEnabled)) {
-    kind = 'medal_cache';
+function resolveGuaranteedDropKind(world: WorldState, drop: GuaranteedDropKind, registry: ContentRegistry): GuaranteedDropKind {
+  if (drop === 'retrofit_crate' && (world.rules.arcadePure || !threatRankDef(registry, world.rules.threatRank).zeppelinCratesEnabled)) {
+    return 'medal_cache';
   }
-  if (kind === 'medal_cache') {
-    for (const [dx, dy] of MEDAL_CACHE_ARC_OFFSETS) {
-      const mx = clampInt(x + dx, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
-      const my = clampInt(y + dy, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
-      spawnPickup(world, 'medal', mx, my, 0);
-    }
-    return;
+  return drop;
+}
+
+/**
+ * Spawns all pickups produced by a single kill event: non-medal guaranteed drops (`power` / `bomb` /
+ * `retrofit_crate`) spawn individually via `spawnPickup`, while every medal from `medal_cache` and
+ * `medalCount` is laid out as one deterministic non-overlapping cluster biased laterally off the
+ * credited pilot's shot axis.
+ */
+function spawnKillDrops(
+  world: WorldState,
+  x: number,
+  y: number,
+  guaranteedDrop: GuaranteedDropKind | null,
+  medalCount: number,
+  formationBonusDrop: GuaranteedDropKind | null,
+  creditPilot: 0 | 1 | -1,
+  registry: ContentRegistry,
+): void {
+  let totalMedals = medalCount;
+  if (guaranteedDrop !== null) {
+    const kind = resolveGuaranteedDropKind(world, guaranteedDrop, registry);
+    if (kind === 'medal_cache') totalMedals += MEDAL_CACHE_COUNT;
+    else spawnPickup(world, kind, x, y, 0);
   }
-  spawnPickup(world, kind === 'power' || kind === 'bomb' || kind === 'retrofit_crate' ? kind : 'medal_cache', x, y, 0);
+  if (formationBonusDrop !== null) {
+    const kind = resolveGuaranteedDropKind(world, formationBonusDrop, registry);
+    if (kind === 'medal_cache') totalMedals += MEDAL_CACHE_COUNT;
+    else spawnPickup(world, kind, x, y, 0);
+  }
+  if (totalMedals > 0) {
+    spawnPickupCluster(world, 'medal', totalMedals, x, y, 0, creditPilot);
+  }
 }
 
 /**
@@ -2067,8 +2085,8 @@ function cascadeDestroyLinkedTurrets(world: WorldState, parent: EnemySlot, regis
     if (!turret.coopOnly) addScore(world, turret.scoreValue, registry);
     addScore(world, turret.score, registry);
     if (turret.lastHitSource !== 'ram') creditKillCapacitor(world, null, turret.capacitorValue);
-    if (turret.guaranteedDrop !== null) spawnGuaranteedDrop(world, turret.guaranteedDrop, turret.x, turret.y, registry);
-    for (let m = 0; m < turret.medalCount; m++) spawnPickup(world, 'medal', turret.x, turret.y, 0);
+    const creditPilot = turret.lastHitPilot >= 0 ? turret.lastHitPilot : parent.lastHitPilot;
+    spawnKillDrops(world, turret.x, turret.y, turret.guaranteedDrop, turret.medalCount, null, creditPilot, registry);
     const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
     if (ev !== null) {
       ev.size = turret.explosionSize;
@@ -2236,8 +2254,6 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
           casShooter.killChainGraceUntilTick = world.tick + SYSTEM_MODULE_PARAMS.killChainGraceTicks;
         }
       }
-      if (e.guaranteedDrop !== null) spawnGuaranteedDrop(world, e.guaranteedDrop, e.x, e.y, registry);
-      for (let m = 0; m < e.medalCount; m++) spawnPickup(world, 'medal', e.x, e.y, 0);
       if (revengeEnabled && revengeSpawnedThisTick < REVENGE_MAX_PER_TICK) {
         if (trySpawnRevengeBullet(world, e)) revengeSpawnedThisTick += 1;
       }
@@ -2254,9 +2270,10 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       }
       // v0.6 Squadron-Wipe Bonus: the last member of a fully spawned formation to fall with zero escapes banks
       // the bonus and drops the wave's `formationBonusDrop` right here.
+      let formationBonusDrop: GuaranteedDropKind | null = null;
       if (e.formationId > 0 && recordFormationKill(world.timeline, e.formationId)) {
         addScore(world, SQUADRON_WIPE_BONUS_SCORE, registry);
-        spawnGuaranteedDrop(world, e.formationDrop ?? 'medal_cache', e.x, e.y, registry);
+        formationBonusDrop = e.formationDrop ?? 'medal_cache';
         const wiped = pushEvent(world.events, 'squadron_wiped', world.tick);
         if (wiped !== null) {
           wiped.xFx = e.x;
@@ -2264,6 +2281,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
           wiped.value = SQUADRON_WIPE_BONUS_SCORE;
         }
       }
+      spawnKillDrops(world, e.x, e.y, e.guaranteedDrop, e.medalCount, formationBonusDrop, e.lastHitPilot, registry);
       freeSlot(enemies, i);
       settledAny = true;
       // Linked turret mounts detonate with their hull.

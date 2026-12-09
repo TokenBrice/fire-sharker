@@ -1233,15 +1233,15 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
 };
 
 /**
- * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1, R2, and final audit follow-up R2.1
- * (wave 9 task b: earlier elastic-wave small escorts across S1–S6, glacier gunship symmetric paired-emitter V,
- * redundant O1 check removed, `verifyReplay` content-hash guard, Classic-only bot seed jitter):
+ * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1, R2, R2.1, and closing-wave R2.2
+ * (wave 11 task f3: multi-pickup cluster spacing >= 10 px and lateral bias >= 18 px off the credited pilot's
+ * shot axis inside [8, 262] px):
  * per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot, `GOLDEN_SECTOR_SEEDS`).
  * Asserted across Node, Chromium, and Firefox so any cross-engine determinism drift fails immediately
  * even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0x44a30dfe,
+  sec_1_emerald_foothills: 0xada20aa6,
   sec_2_azure_armada: 0x39bb53db,
   sec_3_foundry_rail: 0x936ef31d,
   sec_4_scorched_dune: 0x664ee70c,
@@ -1264,21 +1264,21 @@ export const GOLDEN_CLASSIC_STAGE_SEEDS: Readonly<Record<ClassicSectorId, number
 };
 
 /**
- * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1, R2, and final audit follow-up R2.1
- * (wave 9 task b): per-stage golden `finalStateHash` values for all 10 Classic stages (1,000 ticks,
+ * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1, R2, R2.1, and closing-wave R2.2
+ * (wave 11 task f3): per-stage golden `finalStateHash` values for all 10 Classic stages (1,000 ticks,
  * `mastered` Spread bot with seed-derived Classic stage jitter, `GOLDEN_CLASSIC_STAGE_SEEDS`).
  */
 export const GOLDEN_CLASSIC_STAGE_HASHES: Readonly<Record<ClassicSectorId, number>> = {
-  classic_s1: 0x014a983d,
-  classic_s2: 0x1f789947,
+  classic_s1: 0xaee6c129,
+  classic_s2: 0x2fcd3461,
   classic_s3: 0x5e44184b,
   classic_s4: 0xe0011ddc,
-  classic_s5: 0xb11d608a,
-  classic_s6: 0x0f54a628,
+  classic_s5: 0x3cdb6351,
+  classic_s6: 0x978f28f8,
   classic_s7: 0x41c66689,
   classic_s8: 0x4e72439a,
-  classic_s9: 0x214d2fa5,
-  classic_s10: 0x6fd5a5f8,
+  classic_s9: 0xeeb0fecd,
+  classic_s10: 0xb54db42e,
 };
 
 /** Golden replay seed for any Core sector or Classic stage. */

@@ -12,6 +12,8 @@ import {
   MAX_WEAPON_LEVEL,
   MEDAL_CHAIN_MAX_BPS,
   MEDAL_CHAIN_STEP_BPS,
+  PLAYER_MAX_Y_FX,
+  PLAYER_MIN_Y_FX,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
   SYS_FLAG,
@@ -36,7 +38,14 @@ const PICKUP_DRIFT_VY = 160;
 /** Pickups this far below the bottom edge are lost. */
 const PICKUP_OFFSCREEN_MARGIN_FX = 4_096;
 /** v0.8 R2: clamp spawned pickup X into [8 px, 262 px] so edge drops stay reachable under every plane's hull clamp. */
-const PICKUP_SPAWN_EDGE_MARGIN_FX = 2_048;
+export const PICKUP_SPAWN_EDGE_MARGIN_FX = 2_048;
+export const PICKUP_SPAWN_MIN_X_FX = PICKUP_SPAWN_EDGE_MARGIN_FX;
+export const PICKUP_SPAWN_MAX_X_FX = PLAYFIELD_W_FX - PICKUP_SPAWN_EDGE_MARGIN_FX;
+/** v0.8 R2.2: multi-pickup cluster layout constants (integer Q24.8 Fx). */
+export const PICKUP_CLUSTER_SPACING_FX = 2_816; // 11 px horizontal spacing (>= 10 px min centre distance)
+export const PICKUP_CLUSTER_ROW_SPACING_FX = 2_560; // 10 px vertical row spacing
+export const PICKUP_CLUSTER_LATERAL_BIAS_FX = 4_608; // 18 px off collecting pilot's shot axis
+const PICKUP_CLUSTER_ARCH_LIFT_FX = 512; // 2 px upward centre arch on >= 3-coin rows
 /** Default payout when a pickup carries no explicit value. */
 const MEDAL_DEFAULT_SCORE = 200;
 export const POWER_SURPLUS_SCORE = 1_000;
@@ -89,11 +98,115 @@ export function spawnPickup(world: WorldState, kind: PickupKind, x: number, y: n
   const pk = world.pools.pickups[index];
   if (pk === undefined) return;
   pk.kind = kind;
-  pk.x = clampInt(x, PICKUP_SPAWN_EDGE_MARGIN_FX, PLAYFIELD_W_FX - PICKUP_SPAWN_EDGE_MARGIN_FX);
+  pk.x = clampInt(x, PICKUP_SPAWN_MIN_X_FX, PICKUP_SPAWN_MAX_X_FX);
   pk.y = y;
   pk.vx = 0;
   pk.vy = PICKUP_DRIFT_VY;
   pk.value = value;
+}
+
+/**
+ * Resolves the collecting pilot's X coordinate for lateral cluster placement.
+ * In co-op, prefers the pilot credited with the kill (`creditPilot`), falling back to the
+ * first Alive/active pilot or playfield centre when no pilot is active.
+ */
+export function resolvePickupCreditPilotX(world: WorldState, creditPilot: 0 | 1 | -1 = -1): number {
+  if (creditPilot === 0 || creditPilot === 1) {
+    const credited = world.players[creditPilot];
+    if (credited.active && credited.status !== 'SittingOut' && credited.status !== 'Eliminated') {
+      return credited.x;
+    }
+  }
+  for (const pl of world.players) {
+    if (pl.active && pl.status === 'Alive') return pl.x;
+  }
+  for (const pl of world.players) {
+    if (pl.active) return pl.x;
+  }
+  return PLAYFIELD_W_FX >> 1;
+}
+
+/**
+ * Spawns `count` pickups from one event as a deterministic non-overlapping short arc biased laterally
+ * off the credited pilot's shot axis (nearest coin at least `PICKUP_CLUSTER_LATERAL_BIAS_FX` to one
+ * side inside `[8, 262] px`, coins spaced `>= PICKUP_CLUSTER_SPACING_FX` apart).
+ * Single-pickup events (`count === 1`) delegate directly to `spawnPickup`.
+ */
+export function spawnPickupCluster(
+  world: WorldState,
+  kind: PickupKind,
+  count: number,
+  x: number,
+  y: number,
+  value: number,
+  creditPilot: 0 | 1 | -1 = -1,
+): void {
+  if (count <= 0) return;
+  if (count === 1) {
+    spawnPickup(world, kind, x, y, value);
+    return;
+  }
+
+  const pilotX = resolvePickupCreditPilotX(world, creditPilot);
+  const rowCap = count <= 6 ? 3 : 4;
+  const rows = divTrunc(count + rowCap - 1, rowCap);
+  const firstRowCols = minInt(count, rowCap);
+  const baseSpanX = (firstRowCols - 1) * PICKUP_CLUSTER_SPACING_FX;
+  // Staggered odd rows of equal width extend half a step further than row 0.
+  const hasFullOddRow = rows >= 2 && count - rowCap >= rowCap;
+  const halfStep = PICKUP_CLUSTER_SPACING_FX >> 1;
+  const maxSpanX = baseSpanX + (hasFullOddRow ? halfStep : 0);
+
+  const roomLeft = pilotX - PICKUP_SPAWN_MIN_X_FX;
+  const roomRight = PICKUP_SPAWN_MAX_X_FX - pilotX;
+  const minSideRoom = PICKUP_CLUSTER_LATERAL_BIAS_FX + maxSpanX;
+
+  let side: 1 | -1;
+  if (x >= pilotX + PICKUP_CLUSTER_LATERAL_BIAS_FX + (maxSpanX >> 1) && roomRight >= minSideRoom) {
+    side = 1;
+  } else if (x <= pilotX - PICKUP_CLUSTER_LATERAL_BIAS_FX - (maxSpanX >> 1) && roomLeft >= minSideRoom) {
+    side = -1;
+  } else {
+    side = roomRight >= roomLeft ? 1 : -1;
+  }
+
+  let leftX: number;
+  if (side === 1) {
+    const minLeft = minInt(pilotX + PICKUP_CLUSTER_LATERAL_BIAS_FX, PICKUP_SPAWN_MAX_X_FX - maxSpanX);
+    const maxLeft = maxInt(minLeft, PICKUP_SPAWN_MAX_X_FX - maxSpanX);
+    leftX = clampInt(x - (maxSpanX >> 1), minLeft, maxLeft);
+  } else {
+    const maxRight = maxInt(pilotX - PICKUP_CLUSTER_LATERAL_BIAS_FX, PICKUP_SPAWN_MIN_X_FX + maxSpanX);
+    const minRight = minInt(maxRight, PICKUP_SPAWN_MIN_X_FX + maxSpanX);
+    const rightX = clampInt(x + (maxSpanX >> 1), minRight, maxRight);
+    leftX = rightX - maxSpanX;
+  }
+
+  const totalHeight = (rows - 1) * PICKUP_CLUSTER_ROW_SPACING_FX;
+  const baseY = clampInt(
+    y,
+    PLAYER_MIN_Y_FX + PICKUP_CLUSTER_ARCH_LIFT_FX + (totalHeight >> 1),
+    PLAYER_MAX_Y_FX - (totalHeight - (totalHeight >> 1)),
+  );
+
+  let spawned = 0;
+  for (let row = 0; row < rows; row++) {
+    const rowCols = minInt(rowCap, count - spawned);
+    const rowSpanX = (rowCols - 1) * PICKUP_CLUSTER_SPACING_FX;
+    const rowStartX =
+      (row & 1) === 1 && rowCols === firstRowCols
+        ? leftX + halfStep
+        : leftX + ((baseSpanX - rowSpanX) >> 1);
+    const rowY = baseY + row * PICKUP_CLUSTER_ROW_SPACING_FX - (totalHeight >> 1);
+
+    for (let col = 0; col < rowCols; col++) {
+      const px = rowStartX + col * PICKUP_CLUSTER_SPACING_FX;
+      const isInnerArch = row === 0 && rowCols >= 3 && col > 0 && col < rowCols - 1;
+      const py = rowY - (isInnerArch ? PICKUP_CLUSTER_ARCH_LIFT_FX : 0);
+      spawnPickup(world, kind, px, clampInt(py, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX), value);
+      spawned += 1;
+    }
+  }
 }
 
 export type PowerIconOutcome = 'leveled' | 'progress' | 'surplus' | 'banked';
