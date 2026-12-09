@@ -260,8 +260,10 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
       checkRgb(`${name} #${hex.toString(16)}`, (hex >>> 16) & 0xff, (hex >>> 8) & 0xff, hex & 0xff, false);
     }
 
-    const v8WeaponSprites = all.filter((s) => s.layer === 'L4_PlayerFire');
+    const V8_L5_WEAPON_FX_RE = /^v8_fx_(?:spread|seeker|beam|flamer|torch)_/;
+    const v8WeaponSprites = all.filter((s) => s.layer === 'L4_PlayerFire' || V8_L5_WEAPON_FX_RE.test(s.id));
     expect(v8WeaponSprites.length).toBeGreaterThan(50);
+    expect(v8WeaponSprites.some((s) => s.layer === 'L5_ExplosionsPickups' && V8_L5_WEAPON_FX_RE.test(s.id))).toBe(true);
     for (const sp of v8WeaponSprites) {
       const seen = new Set<number>();
       for (const [r, g, b, a] of pixels(sp)) {
@@ -362,12 +364,18 @@ describe('Palette Law, 5-path CVD / High-Contrast & Sovereign Bullet Audit', () 
     }
   });
 
-  it('v0.8 Destructible Ordnance (L5) has 0 magenta and 0 amber pixels', () => {
+  it('v0.8 Destructible Ordnance (L5) has 0 magenta, 0 amber, and >= 2 bright cool ice-white warhead px', () => {
     expect(ordnance.length).toBeGreaterThanOrEqual(3);
     expect(violations(ordnance, isInForbiddenBulletBand)).toEqual([]);
     expect(violations(ordnance, isInAmberBand)).toEqual([]);
     for (const o of ordnance) {
       expect(o.layer).toBe('L5_ExplosionsPickups');
+      let warheadPx = 0;
+      for (const [r, g, b] of pixels(o)) {
+        const { h, s, v } = rgbToHsv(r, g, b);
+        if (v >= 0.8 && (s <= 0.15 || (h >= 170 && h <= 230))) warheadPx++;
+      }
+      expect(warheadPx, `${o.id} ice-white warhead px`).toBeGreaterThanOrEqual(2);
     }
   });
 

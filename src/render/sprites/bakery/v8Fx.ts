@@ -3258,7 +3258,8 @@ function paintP1OrdnanceHeavyRocket1x(px: Px2x): void {
       } else if (y === 12 || y === 13) {
         col = dx < 0 ? DEB_STEEL_HI : DEB_STEEL_MID;
       } else {
-        col = dx < -1.0 ? DEB_OLIVE_LIT : dx < 1.0 ? DEB_OLIVE_MID : DEB_OLIVE_DARK;
+        // Cool olive-green casing ramp (clear of the amber band under tritanopia as well as raw/CVD).
+        col = dx < -1.0 ? 0x5e763c : dx < 1.0 ? 0x445a30 : DEB_OLIVE_DARK;
       }
       px.set(x, y, col, 255);
     }

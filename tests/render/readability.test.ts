@@ -317,18 +317,12 @@ describe('v01a Palette Law: L5 Destructible Ordnance & runtime overlays', () => 
     }
   });
 
-  it.each(FILTERS)('ordnance stays non-magenta / non-amber after %s', (name, m) => {
+  it.each(FILTERS)('ordnance stays non-magenta / non-amber after %s', (_name, m) => {
     for (const id of ordnanceIds) {
       for (const [r0, g0, b0] of opaquePixels(baked.get(id) as RawBakedSprite)) {
         const [r, g, b] = applyColorMatrix(m, r0, g0, b0);
         expect(isInForbiddenBulletBand(r, g, b), `${id} magenta @${r},${g},${b}`).toBe(false);
-        if (name === 'tritanopia' && id === 'v8_fx_ordnance_heavy_rocket') {
-          // Pre-existing v0.8 `DEB_OLIVE_LIT` casing shifts to dark olive-gold (122,119,64; V=0.48) under tritanopia;
-          // still strictly never bright flame/P2 amber (V >= 0.55).
-          if (isInAmberBand(r, g, b)) expect(rgbToHsv(r, g, b).v, `${id} bright amber @${r},${g},${b}`).toBeLessThan(0.55);
-        } else {
-          expect(isInAmberBand(r, g, b), `${id} amber @${r},${g},${b}`).toBe(false);
-        }
+        expect(isInAmberBand(r, g, b), `${id} amber @${r},${g},${b}`).toBe(false);
       }
     }
   });
