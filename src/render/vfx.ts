@@ -911,30 +911,8 @@ export function appendV8FlamerRibbonStitches(
   return out;
 }
 
-/** 15 tiered muzzle flare sprites across all 5 weapons (`_t1` Lv 1–2, `_t2` Lv 3–4, `_t3` Lv 5–6). */
-export const MUZZLE_TIER_SPRITES = {
-  spread: ['fx_muzzle_spread_t1', 'fx_muzzle_spread_t2', 'fx_muzzle_spread_t3'],
-  flame: ['fx_muzzle_flame_t1', 'fx_muzzle_flame_t2', 'fx_muzzle_flame_t3'],
-  beam: ['fx_muzzle_beam_t1', 'fx_muzzle_beam_t2', 'fx_muzzle_beam_t3'],
-  seeker: ['fx_muzzle_seeker_t1', 'fx_muzzle_seeker_t2', 'fx_muzzle_seeker_t3'],
-  flamer: ['fx_muzzle_flamer_t1', 'fx_muzzle_flamer_t2', 'fx_muzzle_flamer_t3'],
-} as const satisfies Record<string, readonly [SpriteId, SpriteId, SpriteId]>;
-export type MuzzleKind = keyof typeof MUZZLE_TIER_SPRITES;
-
-/** Default tier-1 muzzle sprite per weapon family (all 5 weapons). */
-export const MUZZLE_SPRITES = {
-  spread: 'fx_muzzle_spread_t1',
-  flame: 'fx_muzzle_flame_t1',
-  beam: 'fx_muzzle_beam_t1',
-  seeker: 'fx_muzzle_seeker_t1',
-  flamer: 'fx_muzzle_flamer_t1',
-} as const satisfies Record<MuzzleKind, SpriteId>;
-
-/** Resolve tiered muzzle sprite (`t1` Lv 1–2, `t2` Lv 3–4, `t3` Lv 5–6). */
-export function muzzleSpriteFor(kind: MuzzleKind, weaponLevel: number): SpriteId {
-  const idx = weaponLevel >= 5 ? 2 : weaponLevel >= 3 ? 1 : 0;
-  return MUZZLE_TIER_SPRITES[kind][idx];
-}
+/** Weapon family tag for pooled muzzle flares. */
+export type MuzzleKind = 'spread' | 'flame' | 'beam' | 'seeker' | 'flamer';
 
 /** Flare lifetime (ticks): Spread/Seeker 2, Shark Torch / Beam / Fire Shark Flamer 3. */
 export const MUZZLE_TICKS: Readonly<Record<MuzzleKind, number>> = { spread: 2, flame: 3, beam: 3, seeker: 2, flamer: 3 };
