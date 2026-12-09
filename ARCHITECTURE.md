@@ -256,7 +256,7 @@ All world and UI art is committed as deterministic PNG sheets and JSON manifests
 | Hit-geometry sync & lead-in coverage | 48/48 enemies synced (`--check`), 0 capped timeline events | `tests/content/enemyHitGeometry.test.ts` |
 
 ### 4.11 Presentation Query Overrides (`?v8art=0` Removed)
-The v0.8 visual pipeline (`src/render/v8art.ts`, `isV8ArtEnabled()`) and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `isV8UiEnabled()`, `:root.fs-v8ui`) are **unconditionally enabled**; the legacy v0.7 2× procedural art/UI path and the `?v8art=0` opt-out were removed in Phase 6. Presentation query overrides still accepted: `?crt=off|scanlines|crt`, `?attract=0|1`, and `?graphics=low|balanced|high`.
+The v0.8 visual pipeline (`src/render/v8art.ts`, `isV8ArtEnabled()`) and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `isV8UiEnabled()`, `:root.fs-v8ui`) are **unconditionally enabled**; the legacy v0.7 2× procedural art/UI path and the `?v8art=0` opt-out were removed in Phase 6. Presentation query overrides still accepted: `?crt=off|scanlines|crt`, `?attract=0|1`, and `?graphics=retro|balanced|high`.
 
 ### 4.12 How to Add Content (Stages, Units, Bosses, Landmarks)
 * **Add a stage:**
