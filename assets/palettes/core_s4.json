@@ -1,0 +1,60 @@
+{
+  "stage": "core_s4",
+  "note": "v0.8 Core Sector 4 'Scorched Dune Bastion' palette (task t4). Distinct from Classic S1 (flat golden airbase) and Classic S6 (golden crescent dunes + brown sandstone walls): shifted toward rich red-ochre/terracotta stepped canyon mesas, bleached pale salt-white/apricot canyon floor with heat-cracked alkali pans, vivid turquoise woven oasis water + emerald date palms, and bleached travertine-limestone bastion walls framing a dark basalt-tarmac fortified runway with bold ivory/amber chevrons. 43 colours total (<= 48); zero forbidden bullet-band magenta or hazard yellow.",
+  "order": [
+    "sea",
+    "canyon",
+    "bastion"
+  ],
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sea": [
+    "#02181e",
+    "#032a34",
+    "#053e49",
+    "#085862",
+    "#0d757a",
+    "#2ea69e",
+    "#9ce6d8",
+    "#0e8684",
+    "#1aa8a0",
+    "#3ec9b8",
+    "#a6ece0",
+    "#effcf8"
+  ],
+  "canyon": [
+    "#150b0e",
+    "#44211a",
+    "#b57644",
+    "#cf9b66",
+    "#e2be8e",
+    "#f0dbb6",
+    "#38120e",
+    "#6e2316",
+    "#a33a1e",
+    "#cc5a2a",
+    "#e88a50",
+    "#0d291a",
+    "#184d28",
+    "#2c7838",
+    "#5fa648"
+  ],
+  "bastion": [
+    "#221c1a",
+    "#574638",
+    "#8c775c",
+    "#baa686",
+    "#dbcba8",
+    "#f0e6ce",
+    "#1c1b22",
+    "#323038",
+    "#4a4750",
+    "#68636b",
+    "#5e3824",
+    "#8a5534",
+    "#ad7346",
+    "#96341c",
+    "#d97c26"
+  ]
+}

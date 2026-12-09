@@ -299,6 +299,22 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     options: { animateSea: true, seaTicksPerFrame: 22, glints: true, glintCell: 52, glintChance: 26, glintTicksPerStep: 20 },
   },
   // end t3
+  // t4 (append): Core Sector 4 "Scorched Dune Bastion" — chunk-map tileset rasterised from Sector4DuneField
+  {
+    sectorId: 'sec_4_scorched_dune',
+    core: true,
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/core_s4/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/core_s4.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_cs4_',
+      imageUrl: new URL('../../../../assets/sprites/core_s4-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/core_s4-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 10, glints: true, glintCell: 40, glintChance: 38 },
+  },
+  // end t4
 ];
 
 /** A registered kit with its options resolved. */

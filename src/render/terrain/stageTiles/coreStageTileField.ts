@@ -423,9 +423,20 @@ export class CoreStageTileField implements StageTileTerrain {
             const wyBot = wyTop - l.h;
             if (wyTop < minWy || wyBot > maxWy) continue;
             if (!sp.worldAnchored && (wyBot < sp.startWy || wyTop > sp.endWy)) continue;
+            // t4 (append): keep world-anchored filler landmarks inside their own span and out of later replace-mode spans
+            if (sp.worldAnchored && (wyBot < sp.startWy || wyBot >= sp.endWy)) continue;
+            let suppressed = false;
+            for (let b = i + 1; b < this.baseSpans.length; b++) {
+              const rep = this.baseSpans[b]!;
+              if (rep.chunk.id !== ch.id && wyBot >= rep.startWy && wyBot < rep.endWy) {
+                suppressed = true;
+                break;
+              }
+            }
+            if (suppressed) continue;
+            // end t4
             // Suppress periodic filler landmarks that would enter inside an overlay island span
             // (only when bottom >= overlay startWy so an already-visible landmark never pops on seam crossing).
-            let suppressed = false;
             for (let o = 0; o < this.overlaySpans.length; o++) {
               const ov = this.overlaySpans[o]!;
               if (wyBot >= ov.startWy && wyBot < ov.endWy + 16) {
