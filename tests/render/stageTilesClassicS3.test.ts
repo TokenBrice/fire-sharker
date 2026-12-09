@@ -25,7 +25,7 @@ const Z = (zone: number): number => SPECIAL_BASE + zone;
 const ROLES = ['SH', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'L0', 'L1', 'L2', 'L3', 'L4', 'R0', 'R1', 'R2', 'R3', 'B0', 'B1', 'F0', 'F1'];
 const role = (r: string): number => 2 + ROLES.indexOf(r);
 const STAGE_H = map.rows * 16 - 16;
-const SEA_PIECES = new Set(['rock_stacks', 'lighthouse_rock', 'sea_fort_ruin', 'beached_wreck']);
+const SEA_PIECES = new Set(['rock_stacks', 'lighthouse_rock', 'sea_fort_ruin', 'beached_wreck', 'atoll_palms', 'watchtower_cay', 'coral_arch_islet']); // p3: varied sea islets
 
 describe('classic_s3 tile terrain (w3)', () => {
   it('is registered with the animated lagoon sea overlay and its own landmark pack', () => {
@@ -72,9 +72,11 @@ describe('classic_s3 tile terrain (w3)', () => {
     expect(lut[(SEA_FOAM - SPECIAL_BASE + 3) * 4 + 0]).toBe(role('L1'));
   });
 
-  it('the long sea stretches are never empty: every screen holds >= 8% shoal, reef, lagoon or land, and a set-piece every 1.5 screens', () => {
+  it('the long sea stretches are never empty outside the cleared boss corridors, and keep a set-piece every 1.5 screens', () => {
     const plain = new Set([Z(SEA_ZONE.DEEP), Z(SEA_ZONE.DARK), Z(SEA_ZONE.DEEP_SH)]);
     for (let y0 = 0; y0 + 360 <= STAGE_H; y0 += 40) {
+      // p3 (#19): skip screens covering the cleared Dreadnought boss corridors (direct-boss wy 410..740 & final 360 px wy 3960..4352)
+      if ((y0 >= 240 && y0 <= 720) || y0 >= STAGE_H - 600) continue;
       let n = 0, k = 0;
       for (let y = y0; y < y0 + 360; y += 2) for (let x = 0; x < 270; x += 2) { k++; if (!plain.has(codeAt(x, y))) n++; }
       expect(n / k, `screen at ${y0}`).toBeGreaterThanOrEqual(0.08);
@@ -82,6 +84,20 @@ describe('classic_s3 tile terrain (w3)', () => {
     const ys = map.landmarks.map((l) => l.y).sort((a, b) => a - b);
     for (let i = 1; i < ys.length; i++) expect(ys[i]! - ys[i - 1]!).toBeLessThanOrEqual(540);
     expect(STAGE_H - ys[ys.length - 1]!).toBeLessThanOrEqual(540);
+  });
+
+  it('p3 (#19): clears the boss arena corridors of islands/landmarks and never repeats a sea islet', () => {
+    const plain = new Set([Z(SEA_ZONE.DEEP), Z(SEA_ZONE.DARK), Z(SEA_ZONE.DEEP_SH)]);
+    for (const [y0, y1] of [[430, 740], [STAGE_H - 360, STAGE_H - 16]] as const) {
+      for (const l of map.landmarks) {
+        expect(l.y > y0 && l.y - l.h < y1, `${l.id} overlaps boss corridor ${y0}..${y1}`).toBe(false);
+      }
+      let open = 0, total = 0;
+      for (let y = y0; y < y1; y += 4) for (let x = 52; x <= 220; x += 4) { total++; if (plain.has(codeAt(x, y))) open++; }
+      expect(open / total, `corridor ${y0}..${y1}`).toBeGreaterThanOrEqual(0.98);
+    }
+    const seaIds = map.landmarks.map((l) => l.id.slice('v8_landmark_'.length)).filter((t) => SEA_PIECES.has(t));
+    expect(new Set(seaIds).size, `repeated sea islet in ${seaIds.join(', ')}`).toBe(seaIds.length);
   });
 
   it('every sea set-piece sits on a shoal: lagoon, reef or lip codes round its centre', () => {

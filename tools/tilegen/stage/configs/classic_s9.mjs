@@ -16,6 +16,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readPng } from '../../../gfx/png.mjs';
 import { CODE, distanceField, rolesFromRamp } from '../sea.mjs';
 import { hash, readSemanticGrid, valueNoise } from '../lattice.mjs';
 
@@ -52,7 +53,7 @@ for (let r0 = 0; r0 < ROWS; r0++) for (let c0 = 0; c0 < 20; c0++) {
   for (const [r, c] of cells) COMP[r][c] = cells.length;
 }
 /** Chasm components below this many cells read as bare-ice lakes, cliff components below it stay snow. */
-const MIN_GORGE = 6, MIN_ROCK = 6;
+const MIN_GORGE = 5, MIN_ROCK = 5; // p3: bold continuous chasms and basalt ridges without small specks
 
 /** Share of non-ice-sheet cells in a ~1 screen window (r +-8 rows, c +-6 cols): open stretches get more lakes. */
 const BUSY = SEM.map((row, r) => row.map((_, c) => {
@@ -152,6 +153,26 @@ export function define({ P }) {
   const isConc = (c) => c >= C[0] && c <= C[4];
   let KIT = null; // captured by bases(kit) for the raster passes (blocks)
 
+  // p3: load committed cleaned PixelLab organic materials (basalt 64x64, brash 64x64, snowdrift 64x64, chasm Wang 16x16x16)
+  const hexToCode = new Map();
+  for (let i = 1; i < P.hex.length; i++) hexToCode.set(P.hex[i].toLowerCase(), i);
+  const p3Img = readPng(join(ROOT, 'assets/tiles/classic_s9/p3_materials.png'));
+  const readRectCodes = (ox, oy, w, h, fallback) => {
+    const out = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const o = ((oy + y) * p3Img.width + ox + x) * 4;
+      const hx = `#${((1 << 24) | (p3Img.data[o] << 16) | (p3Img.data[o + 1] << 8) | p3Img.data[o + 2]).toString(16).slice(1)}`;
+      out[y * w + x] = hexToCode.get(hx) ?? fallback;
+    }
+    return out;
+  };
+  const BASALT_TEX = readRectCodes(0, 0, 64, 64, R[2]);
+  const BRASH_TEX = readRectCodes(64, 0, 64, 64, V1);
+  const DRIFT_TEX = readRectCodes(128, 0, 64, 64, S[4]);
+  const CHASM_WANG = Array.from({ length: 16 }, (_, m) => readRectCodes(m * 16, 64, 16, 16, V1));
+  const isChasmCode = (c) => isIce(c) || (c >= V0 && c <= V3) || c === RIM;
+  // end p3
+
   /** Ground code under a cast shadow. */
   const shadowOf = (c) => (isSnow(c) ? (c >= S[3] ? S[0] : c === S[0] ? S[0] : S[0]) : isIce(c) ? (c <= B[1] ? B[0] : B[1]) : isRock(c) ? R[0] : isConc(c) ? C[0] : c);
 
@@ -166,32 +187,37 @@ export function define({ P }) {
     semantic: {
       classOf: (k) => (k === K_CHASM ? K_CHASM : k === K_CLIFF ? K_CLIFF : k === K_PIPE ? K_PIPE : K_ICE_SHEET),
       defaultClass: K_ICE_SHEET,
+      // p3 R3: disc smoothing + domain warp bends 1-cell cliff/chasm bars into organic diagonal ridges while locking pipes
+      smoothRadius: 16,
+      warp: { amp: 12, cell: 56, salt: 917 },
+      noWarpKind: K_PIPE,
     },
     material(ctx) {
       const { i, j, k } = ctx;
+      const [r, c] = cellOfVertex(i, j);
       if (k === K_CHASM || k === K_CLIFF) {
-        // the largest component of the vertex's kind within one cell (smoothing moves edges by up to a cell)
-        const [r, c] = cellOfVertex(i, j);
         let big = 0;
         for (let y = r - 1; y <= r + 1; y++) for (let x = c - 1; x <= c + 1; x++) if (kindAt(y, x) === k) big = Math.max(big, COMP[y][x]);
         if (k === K_CHASM) return big >= MIN_GORGE ? GORGE : ICE;
         return big >= MIN_ROCK ? ROCK : SNOW;
       }
-      if (k === K_PIPE) {
-        const [r, c] = cellOfVertex(i, j);
-        return isPad(r, c) ? CONC : SNOW;
+      if (k === K_PIPE) return isPad(r, c) ? CONC : SNOW;
+      // p3 R2: fewer, bolder dark anchors in open stretches (clear of pipes) -> strong dark mass per screen & clean tile count
+      if (!nearPipe(i, j, 1)) {
+        const nGorge = valueNoise(i * 0.95 + j * 0.4, j * 0.8 - i * 0.3, 6.0, 97);
+        const nBasalt = valueNoise(i * 0.85 - j * 0.35, j * 0.95 + i * 0.3, 4.5, 93);
+        const nLake = valueNoise(i + j * 0.25, j - i * 0.2, 5.5, 91);
+        if (BUSY[r][c] < 0.14 && nGorge > 0.77) return GORGE;
+        if (BUSY[r][c] < 0.22 && nBasalt > 0.76) return ROCK;
+        const thr = 0.74 + 0.12 * Math.min(1, BUSY[r][c] / 0.25);
+        if (nLake > thr) return ICE;
       }
-      // bare-ice lakes: low-frequency blobs in open snow, clear of pipelines
-      const [r, c] = cellOfVertex(i, j);
-      const thr = 0.6 + 0.12 * Math.min(1, BUSY[r][c] / 0.25);
-      if (!nearPipe(i, j, 1) && valueNoise(i, j, 5, 91) * 0.8 + valueNoise(i, j, 2, 92) * 0.2 > thr) return ICE;
-      // rock nunataks break up the most open stretches (the semantic cliffs carry the rest)
-      if (BUSY[r][c] < 0.15 && !nearPipe(i, j, 1) && valueNoise(i, j, 3, 93) > 0.8) return ROCK;
       return SNOW;
     },
     repair(a, b) {
       if (a === ROCK) return SNOW; // rock never touches ice, gorge or concrete
-      if ((a === ICE || a === GORGE) && b !== SNOW) return a === ICE && b === GORGE ? GORGE : SNOW;
+      if (a === ICE && b !== SNOW) return SNOW; // ice lake retreats to snow next to gorge/conc/rock (no oscillation)
+      if (a === GORGE && b === CONC) return SNOW;
       return undefined;
     },
     bases: (kit) => {
@@ -208,7 +234,7 @@ export function define({ P }) {
     },
     transitions: [
       { lo: ICE, up: SNOW, name: 'ice_snow', make: (m, kit) => kit.wang('ice_snow', m) },
-      { lo: GORGE, up: SNOW, name: 'gorge_snow', make: (m, kit) => kit.wang('ice_snow', m) },
+      { lo: GORGE, up: SNOW, name: 'gorge_snow', make: (m) => CHASM_WANG[m] }, // p3: dedicated PixelLab chasm-cliff Wang set
       { lo: SNOW, up: ROCK, name: 'snow_rock', make: (m, kit) => kit.wang('snow_rock', m) },
       { lo: CONC, up: SNOW, name: 'concrete_snow', make: (m, kit) => kit.wang('concrete_snow', m) },
     ],
@@ -223,11 +249,11 @@ export function define({ P }) {
     },
     landPass(r, W, H, { mats, landmarks }) {
       const stats = {};
-      stats.blocks = stampBlocks(r, W, H, mats, KIT);
+      stats.blocks = 0; // p3 R2: replaced legacy square sastrugi/crevasse blocks with seamless PixelLab textures
       stats.gorge = gorgePass(r, W, H, mats, { B, S, K, EDGE_LIT, isIce });
       stats.rock = rockPass(r, W, H, { isSnow, isRock, R, S, K });
-      stats.drifts = driftPass(r, W, H, mats, landmarks); // f4/a5
-      stats.radarPads = radarPadPass(r, W, H, { C, S, K, isSnow }); // a5 (#4): dark kerb under radar_spire
+      stats.drifts = driftPass(r, W, H, mats, landmarks);
+      stats.radarPads = radarPadPass(r, W, H, { C, S, K, isSnow });
       stats.pipes = paintPipes(r, W, H, { PIPE, STEEL, K, shadowOf, isIce });
       return stats;
     },
@@ -302,34 +328,101 @@ export function define({ P }) {
     return n;
   }
 
+  /** Remove small isolated components (< minPx) from binary mask `m` so no button specks remain. */
+  function dropTiny(m, W, H, minPx, fillFn) {
+    const N = W * H, seen = new Uint8Array(N), st = [];
+    for (let p0 = 0; p0 < N; p0++) {
+      if (!m[p0] || seen[p0]) continue;
+      const comp = [];
+      st.push(p0); seen[p0] = 1;
+      while (st.length) {
+        const q = st.pop(); comp.push(q);
+        const x = q % W;
+        for (const nb of [q - W, q + W, x > 0 ? q - 1 : -1, x < W - 1 ? q + 1 : -1]) {
+          if (nb >= 0 && nb < N && m[nb] && !seen[nb]) { seen[nb] = 1; st.push(nb); }
+        }
+      }
+      if (comp.length < minPx) {
+        for (const q of comp) { m[q] = 0; if (fillFn) fillFn(q); }
+      }
+    }
+  }
+
   /**
-   * Smooth the Wang stair-steps out of a mask's outline: blur the clamped signed distance (box radius `R0`), re-threshold,
-   * and flip pixels near the outline: `flipIn(code)` / `flipOut(code)` give the new code or -1 (keep). Updates `m`.
+   * p3 R2: Periodic 64 px smooth value noise (tile-dedupe friendly!) + two-pass SDF chamfer smoother.
+   * Melts 90-degree Wang stair-steps into sweeping 22/45-degree organic curves and bevels while keeping identical
+   * lattice shapes deduplicable under the 2 MB RAM cap.
    */
-  function smoothMask(r, W, H, m, R0, flipIn, flipOut) {
+  function pNoise64(x, y, cell, salt) {
+    const xm = ((x % 64) + 64) % 64, ym = ((y % 64) + 64) % 64, g = 64 / cell;
+    const fx = xm / cell, fy = ym / cell, x0 = Math.floor(fx) % g, y0 = Math.floor(fy) % g;
+    const x1 = (x0 + 1) % g, y1 = (y0 + 1) % g, u = fx - Math.floor(fx), v = fy - Math.floor(fy);
+    const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+    return (hash(x0, y0, salt) + (hash(x1, y0, salt) - hash(x0, y0, salt)) * su) * (1 - sv)
+      + (hash(x0, y1, salt) + (hash(x1, y1, salt) - hash(x0, y1, salt)) * su) * sv;
+  }
+
+  function chamferSmoothMask(r, W, H, m, R1, R2, wobbleAmp, salt, flipIn, flipOut) {
     const N = W * H;
     const dOut = distanceField(m, W, H), dInM = distanceField(m.map((v) => v ^ 1), W, H);
     const sd = new Float32Array(N);
     for (let p = 0; p < N; p++) sd[p] = m[p] ? Math.min(dInM[p], 6) : -Math.min(dOut[p], 6);
-    const tmp = new Float32Array(N), bl = new Float32Array(N);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0, n = 0; for (let k = -R0; k <= R0; k++) { const xx = x + k; if (xx >= 0 && xx < W) { a += sd[y * W + xx]; n++; } } tmp[y * W + x] = a / n; }
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let a = 0, n = 0; for (let k = -R0; k <= R0; k++) { const yy = y + k; if (yy >= 0 && yy < H) { a += tmp[yy * W + x]; n++; } } bl[y * W + x] = a / n; }
+    const boxBlur = (src, rad) => {
+      const tmp = new Float32Array(N), dst = new Float32Array(N);
+      for (let y = 0; y < H; y++) {
+        let a = 0, n = 0;
+        for (let k = 0; k <= rad && k < W; k++) { a += src[y * W + k]; n++; }
+        for (let x = 0; x < W; x++) {
+          tmp[y * W + x] = a / n;
+          if (x + rad + 1 < W) { a += src[y * W + x + rad + 1]; n++; }
+          if (x - rad >= 0) { a -= src[y * W + x - rad]; n--; }
+        }
+      }
+      for (let x = 0; x < W; x++) {
+        let a = 0, n = 0;
+        for (let k = 0; k <= rad && k < H; k++) { a += tmp[k * W + x]; n++; }
+        for (let y = 0; y < H; y++) {
+          dst[y * W + x] = a / n;
+          if (y + rad + 1 < H) { a += tmp[(y + rad + 1) * W + x]; n++; }
+          if (y - rad >= 0) { a -= tmp[(y - rad) * W + x]; n--; }
+        }
+      }
+      return dst;
+    };
+    const bl1 = boxBlur(sd, R1);
+    const bl = R2 > 0 ? boxBlur(bl1, R2) : bl1;
     let flips = 0;
-    for (let p = 0; p < N; p++) {
-      if (Math.abs(sd[p]) > 5) continue;
-      const want = bl[p] > 0 ? 1 : 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      if (Math.abs(sd[p]) > 5.5) continue;
+      const wob = wobbleAmp > 0 ? wobbleAmp * (pNoise64(x, y, 16, salt) - 0.5) * 2 : 0;
+      const val = bl[p] + wob;
+      bl[p] = val;
+      const want = val > 0 ? 1 : 0;
       if (want === m[p]) continue;
       const c = want ? flipIn(r[p]) : flipOut(r[p]);
       if (c < 0) continue;
       r[p] = c; m[p] = want; flips++;
     }
-    return flips;
+    return { flips, bl };
+  }
+
+  /** Periodic 32 px smooth noise (only 4 tile phases -> super tight tile deduplication!). */
+  function pNoise32(x, y, cell, salt) {
+    const xm = x & 31, ym = y & 31, g = 32 / cell;
+    const fx = xm / cell, fy = ym / cell, x0 = Math.floor(fx) % g, y0 = Math.floor(fy) % g;
+    const x1 = (x0 + 1) % g, y1 = (y0 + 1) % g, u = fx - Math.floor(fx), v = fy - Math.floor(fy);
+    const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+    return (hash(x0, y0, salt) + (hash(x1, y0, salt) - hash(x0, y0, salt)) * su) * (1 - sv)
+      + (hash(x0, y1, salt) + (hash(x1, y1, salt) - hash(x0, y1, salt)) * su) * sv;
   }
 
   /**
-   * Glacier gorges (GORGE tiles): the floor drops one or two ramp steps (deeper toward the middle), the north wall face
-   * shows under the north rim (dark, with vertical streaks), the rim casts a long hard shadow to the lower-right, and the
-   * south rim gets a bright lit lip on the snow. Bare-ice lakes get a short shadow under their rim and a lit far edge.
+   * p3 R4 Glacier gorges & frozen ice lakes:
+   * - Organic chamfered/curved chasm rims via lattice warp + SDF chamfer (zero 90-degree staircases, <= 1650 tiles).
+   * - Lit bevelled glacial ice-cliff face smoothly following N AND W rims + thin frost/foam rim + brash-ice drift apron.
+   * - Hard blue-black shadow along S and E rims.
+   * - Smooth depth-graded glacier sapphire lakes with thin frost rim & crisp fractures (zero polka-dots!).
    */
   function gorgePass(r, W, H, mats, { B, S, K, EDGE_LIT, isIce }) {
     const N = W * H;
@@ -338,147 +431,160 @@ export function define({ P }) {
       const p = Rr * W + x;
       const tm = tileMat(mats, x, Rr);
       if (tm === GORGE) { gorge[p] = 1; continue; }
-      // Round 3 fix: whole bare-ice lake tiles count as lake so crevasse specks never punch false shoreline holes!
       if (tm === ICE) { lake[p] = 1; continue; }
-      if (!isIce(r[p])) continue;
-      if (tileHas(mats, x, Rr, GORGE)) gorge[p] = 1; else lake[p] = 1;
+      if (!isChasmCode(r[p]) && r[p] !== K) continue;
+      if (tileHas(mats, x, Rr, GORGE)) gorge[p] = 1;
+      else if (tileHas(mats, x, Rr, ICE) && isIce(r[p])) lake[p] = 1;
     }
-    // close any 1-2 px interior holes inside lake masks (left by kit snow flecks on transition tiles)
-    {
-      const gL = distanceField(lake, W, H).map((d) => (d <= 2 ? 1 : 0));
-      const bL = distanceField(gL.map((v) => v ^ 1), W, H);
-      for (let p = 0; p < N; p++) if (!lake[p] && bL[p] > 2) lake[p] = 1;
+    for (const m of [gorge, lake]) {
+      // p3 R6: close up to 5 px holes left by transition-tile snow flecks so ice lakes never have ragged cutouts
+      const rad = m === lake ? 5.0 : 2.5;
+      const g = distanceField(m, W, H).map((d) => (d <= rad ? 1 : 0));
+      const b = distanceField(g.map((v) => v ^ 1), W, H);
+      for (let p = 0; p < N; p++) if (!m[p] && b[p] > rad) m[p] = 1;
     }
-    // smooth the Wang stair-steps out of both outlines: blur the clamped signed distance, re-threshold, flip only
-    // between snow and ice (new ice takes the ice body, new snow the calm snow body)
-    const isSn = (c) => c >= S[2] && c <= S[5];
-    const flips = smoothMask(r, W, H, gorge, 5, (c) => (isSn(c) ? B[4] : -1), (c) => (isIce(c) || isSn(c) ? S[5] : -1)) // f4: radius 5 (no scalloped Wang edges)
-      + smoothMask(r, W, H, lake, 4, (c) => (isSn(c) ? B[4] : -1), (c) => (isIce(c) ? S[5] : -1));
-    // a5 (#4): depth field inside frozen ponds for layered translucent ice (kills repeating 2 px dot pattern)
-    const lakeInv = new Uint8Array(N);
-    for (let p = 0; p < N; p++) lakeInv[p] = lake[p] ^ 1;
-    const dLake = distanceField(lakeInv, W, H);
+    const isSn = (c) => (c >= S[0] && c <= S[5]) || c === CREST || c === RIM;
+    const gRes = chamferSmoothMask(r, W, H, gorge, 5, 0, 0, 541, (c) => (isSn(c) || isIce(c) ? V2 : -1), (c) => (isChasmCode(c) || c === K || isSn(c) ? S[5] : -1));
+    const lRes = chamferSmoothMask(r, W, H, lake, 5, 0, 0, 547, (c) => (isSn(c) ? B[3] : -1), (c) => (isIce(c) || c === RIM ? S[5] : -1));
+    dropTiny(gorge, W, H, 360, (p) => { r[p] = S[5]; });
+    dropTiny(lake, W, H, 520, (p) => { r[p] = S[5]; });
+    for (let p = 0; p < N; p++) if (gorge[p]) lake[p] = 0;
+    // Clear any stray ice/chasm or shadow-rim snow pixels left outside cleaned masks (erases ghost puddle rings!)
+    for (let p = 0; p < N; p++) {
+      if (!gorge[p] && !lake[p] && (isChasmCode(r[p]) || r[p] === CREST || r[p] === EDGE_LIT || r[p] === S[0] || r[p] === S[1] || r[p] === S[2] || r[p] === S[3] || r[p] === S[4])) r[p] = S[5];
+    }
+
+    const dGorgeIn = distanceField(gorge.map((v) => v ^ 1), W, H);
+    const dLakeIn = distanceField(lake.map((v) => v ^ 1), W, H);
     const at = (m, x, Rr) => (x < 0 || x >= W || Rr < 0 || Rr >= H ? 0 : m[Rr * W + x]);
-    // 64 px periodic smooth noise for ice cliffs & frozen ponds (tight tile dedupe <= 1650!)
-    const pNoise = (x, y, cell, salt) => {
-      const xm = ((x % 64) + 64) % 64, ym = ((y % 64) + 64) % 64, g = 64 / cell;
-      const fx = xm / cell, fy = ym / cell, x0 = Math.floor(fx) % g, y0 = Math.floor(fy) % g;
-      const x1 = (x0 + 1) % g, y1 = (y0 + 1) % g, u = fx - Math.floor(fx), v = fy - Math.floor(fy);
-      const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
-      return (hash(x0, y0, salt) + (hash(x1, y0, salt) - hash(x0, y0, salt)) * su) * (1 - sv)
-        + (hash(x0, y1, salt) + (hash(x1, y1, salt) - hash(x0, y1, salt)) * su) * sv;
-    };
     const out = r.slice();
     let face = 0, shadow = 0, lip = 0;
     for (let Rr = 0; Rr < H; Rr++) for (let x = 0; x < W; x++) {
       const p = Rr * W + x;
       if (gorge[p]) {
-        // f4/a5: bevelled crevasse ice-cliff face with non-repeating organic icicle clusters & diagonal facets (64 px periodic)
-        const run = (dx, dR, max) => { for (let k = 1; k <= max; k++) if (!at(gorge, x + dx * k, Rr + dR * k)) return k; return 0; };
-        const up = run(0, 1, 16), left = run(-1, 0, 5), down = run(0, -1, 5), right = run(1, 0, 4);
-        const x64 = x & 63;
-        const fh = 7 + Math.round(3 * pNoise(x64, 0, 16, 515));
-        const cluster = pNoise(x64, 0, 16, 521);
-        const ice = cluster > 0.56 && hash(x64, 0, 512) < 0.34 ? 1 + Math.floor(hash(x64, 0, 516) * 3) : 0;
-        const ledge = pNoise(x64, 0, 8, 513) > 0.56;
-        const facet = pNoise(x64 + up, 0, 8, 522);
+        const dIn = dGorgeIn[p];
+        const ray = (dx, dR, max) => { for (let k = 1; k <= max; k++) if (!at(gorge, x + dx * k, Rr + dR * k)) return k; return 0; };
+        const up = ray(0, 1, 12), nw = ray(-1, 1, 9), left = ray(-1, 0, 6);
+        const down = ray(0, -1, 5), se = ray(1, -1, 5), right = ray(1, 0, 4);
+        // 32 px periodic cliff facets & brash ice (4 tile phases -> huge tile dedupe win!)
+        const x32 = x & 31, y32 = Rr & 31;
+        const fhN = 7.0 + 1.8 * pNoise32(x32, 0, 16, 515);
+        const fhW = 4.4 + 1.0 * pNoise32(0, y32, 16, 519);
+        const tN = up ? up / fhN : 99;
+        const tNW = nw ? (nw * 1.25) / (fhN * 0.85) : 99;
+        const tW = left ? left / fhW : 99;
+        const tCliff = Math.min(tN, tNW, tW);
+        const facet = pNoise32((x + Math.round(dIn * 0.7)) & 31, y32, 8, 522);
+        const brashCode = BRASH_TEX[(((y32 + 16) & 63) << 6) | ((x32 + 16) & 63)];
+        const brashCluster = pNoise32(x32, y32, 8, 535);
         let c;
-        if (up && up <= fh + ice) {
-          if (up > fh) c = up === fh + ice ? B[3] : B[4];
-          else if (up === 1) c = RIM;
-          else if (up === 2) c = facet > 0.35 ? B[5] : B[4];
-          else if (up <= 4) c = facet > 0.62 ? B[5] : facet < 0.32 ? B[3] : B[4];
-          else if (up === 5 && ledge) c = B[5];
-          else if (up === 6 && ledge) c = B[1];
-          else if (up <= fh - 2) c = facet < 0.38 ? B[2] : B[3];
-          else c = up === fh ? B[1] : B[2];
+        if (tCliff <= 1.0 && !(down && down <= 2)) {
+          if (tCliff <= 0.17) c = RIM;
+          else if (tCliff <= 0.35) c = facet > 0.40 ? B[5] : B[4];
+          else if (tCliff <= 0.58) c = facet > 0.62 ? B[4] : facet < 0.30 ? B[2] : B[3];
+          else if (tCliff <= 0.80) c = facet > 0.52 ? B[3] : B[2];
+          else c = facet > 0.62 ? B[2] : B[1];
           face++;
-        } else if (left && left <= 4) {
-          c = left === 1 ? RIM : left === 2 ? B[4] : left === 3 ? B[3] : B[2];
-          face++;
+        } else if (tCliff <= 1.28 && !(down && down <= 2)) {
+          const foam = pNoise32(x32, y32, 8, 529);
+          if (tCliff <= 1.13 && foam > 0.30) c = foam > 0.64 ? CREST : B[4];
+          else if (foam > 0.48) c = B[3];
+          else c = V1;
+        } else if ((down && down <= 5) || (right && right <= 4) || (se && se <= 4)) {
+          const dSE = Math.min(down || 99, right || 99, se ? se * 1.2 : 99);
+          if (dSE <= 1.2) c = K;
+          else if (dSE <= 3.3) c = V0;
+          else c = V1;
+          shadow++;
         } else {
-          const crack = r[p] <= B[1];
-          c = crack ? V0 : V2;
-          const sx = (x >> 3) & 3, sy = (Rr >> 3) & 3, lx = x & 7, ly = Rr & 7;
-          if (!crack && hash(sx, sy, 517) < 0.25 && ly === 3 && lx < 5) c = V3;
-          else if (!crack && hash(sx, sy, 517) < 0.25 && ly === 2 && lx > 0 && lx < 6) c = V1;
-          if (up && up <= fh + ice + 3) c = V1;
-          if ((down && down <= 3) || (right && right <= 2)) { c = V0; shadow++; }
-          if (down === 1 || right === 1) c = K;
+          // p3 R5: Deep blue-black chasm abyss — smooth diagonal glacial current bands (NO 32 px polka dots!) +
+          // angular brash-ice floes concentrated along cliff bases & narrow fjord bays
+          const diag = Math.sin(((x32 + y32 * 0.5) / 32) * Math.PI * 2 + 0.6 * Math.sin((y32 / 32) * Math.PI * 2));
+          c = diag > 0.35 ? V2 : V1;
+          if (dIn <= 14) {
+            if (brashCode >= B[3] || brashCode === CREST) c = dIn <= 10 ? B[5] : B[4];
+            else if (brashCluster > 0.76 && dIn <= 11) c = brashCluster > 0.86 ? CREST : B[4];
+            else if (brashCluster > 0.70 && dIn <= 11 && pNoise32((x - 1) & 31, (Rr + 1) & 31, 8, 535) > 0.76) c = V0;
+          } else {
+            // Subtle dark blue ice-shelf glint deep in the abyss
+            if (brashCode >= B[4] || brashCode === CREST) c = V3;
+          }
         }
         out[p] = c;
         continue;
       }
       if (lake[p]) {
-        // a5 (#4) Round 3: smooth layered frozen glacial pond (32 px periodic cracks, zero bubble holes!)
-        const d = dLake[p];
+        const d = dLakeIn[p];
+        const x32 = x & 31, y32 = Rr & 31;
         const shNW = !at(lake, x, Rr + 1) || !at(lake, x - 1, Rr) || !at(lake, x - 1, Rr + 1) || !at(lake, x, Rr + 2);
         const litSE = !at(lake, x, Rr - 1) || !at(lake, x + 1, Rr);
-        const nIce = pNoise(x & 31, Rr & 31, 16, 531);
+        const nShelf = pNoise32(x32, y32, 16, 531);
         let c;
-        if (shNW) c = d <= 1.1 ? B[1] : B[2];
+        if (d <= 1.15) c = shNW ? B[1] : CREST;
+        else if (shNW && d <= 2.8) c = B[1];
         else if (litSE) c = B[5];
-        else if (d <= 3.0) c = nIce > 0.56 ? B[5] : B[4]; // shallow frosted brash-ice shelf
-        else if (d <= 7.2) c = nIce > 0.64 ? B[4] : B[3]; // mid clear glacier ice
-        else c = nIce > 0.68 ? B[3] : B[2]; // deep sapphire frozen pond core
-        // crisp diagonal stress cracks (32 px periodic so lake interior deduplicates tightly)
-        if (!shNW && !litSE && d > 2.5) {
-          const w1 = ((x * 0.75 + Rr * 0.5 + 1.8 * Math.sin(((Rr & 31) / 32) * Math.PI * 2)) % 32 + 32) % 32;
-          if (Math.abs(w1 - 14) < 0.55 && nIce > 0.32) c = d > 6.5 ? B[1] : B[5];
+        else if (d <= 2.5) c = nShelf > 0.45 ? B[4] : B[3];
+        else if (d <= 6.5) c = B[3];
+        else if (d <= 12.5) c = B[2];
+        else c = B[1];
+        if (!shNW && !litSE && d > 2.6) {
+          const w1 = ((x * 0.8 + Rr * 0.55 + 2.0 * Math.sin((y32 / 32) * Math.PI * 2)) % 32 + 32) % 32;
+          if (Math.abs(w1 - 14) < 0.52 && nShelf > 0.36) c = d > 7 ? B[4] : B[5];
+          else if (Math.abs(w1 - 14.9) < 0.45 && nShelf > 0.36) c = B[0];
         }
         out[p] = c;
         continue;
       }
-      // snow: lit cornice lip along the north/west cliff rim & subtle cool rim on the far edge
       if (r[p] >= S[2] && r[p] <= S[5]) {
-        if (at(gorge, x, Rr - 1) || at(gorge, x + 1, Rr) || at(gorge, x, Rr - 2)) { out[p] = CREST; lip++; } // stronger snow cornice
-        else if (at(gorge, x, Rr + 1) || at(gorge, x - 1, Rr)) out[p] = S[3];
-        else if (at(lake, x, Rr + 1) || at(lake, x - 1, Rr)) out[p] = CREST;
-        else if (at(lake, x, Rr - 1) || at(lake, x + 1, Rr)) out[p] = S[3];
+        if (at(gorge, x, Rr - 1) || at(gorge, x + 1, Rr) || at(gorge, x, Rr - 2) || at(gorge, x + 1, Rr - 1)) {
+          out[p] = at(gorge, x, Rr - 1) || at(gorge, x + 1, Rr) ? EDGE_LIT : CREST; lip++;
+        } else if (at(gorge, x, Rr + 1) || at(gorge, x - 1, Rr)) {
+          out[p] = S[2];
+        } else if (at(lake, x, Rr + 1) || at(lake, x - 1, Rr)) {
+          out[p] = CREST;
+        } else if (at(lake, x, Rr - 1) || at(lake, x + 1, Rr)) {
+          out[p] = S[3];
+        }
       }
     }
-    function isSnowAt(x, Rr) { return x >= 0 && x < W && Rr >= 0 && Rr < H && r[Rr * W + x] >= S[0] && r[Rr * W + x] <= S[5]; }
     r.set(out);
-    return { flips, face, shadow, lip };
+    return { flips: gRes.flips + lRes.flips, face, shadow, lip };
   }
 
   /**
-   * f4/a5 (#4) Round 3: wind-carved glacier snowfields in V 0.80-0.84 (S5/S4/S3, zero repeating white pills!).
-   * Periodic 64 px snow undulations run ONLY on pure SNOW base tiles (so border tiles never multiply -> <= 1550 tiles!),
-   * plus sparse tile-aligned gentle snowdrifts in wide clearings.
+   * p3 R4: Broad calm 64x64 PixelLab wind-carved snowdrifts remapped to silky S5/S4 (Delta-V 0.035 -> zero visible
+   * 16x16 border seams, only 16 pure-snow base tiles!) + sparse sculpted wind snowbanks in clearings.
    */
   function driftPass(r, W, H, mats, landmarks) {
-    const body = (c) => c === S[5] || c === S[4] || c === S[3];
-    const boxes = landmarks.map((l) => ({ x0: l.x + 1 - 6, x1: l.x + 1 + l.w + 10, R0: l.y - l.h + 8 - 12, R1: l.y + 8 + 6 }));
-    // Pure SNOW base tiles only -> 16 unique base tiles max, zero border-tile explosion, snow stays strictly V 0.80-0.83!
+    const body = (c) => c === S[5] || c === S[4] || c === S[3] || c === S[2];
     const rowsT = H / 16, colsT = W / 16;
     for (let rt = 0; rt < rowsT; rt++) for (let ct = 0; ct < colsT; ct++) {
       if (tileMat(mats, ct * 16, rt * 16) !== SNOW) continue;
-      // check that the whole 16x16 tile is clean snow body (no rock shadow, no gorge lip, no sastrugi block dark S2)
       let clean = true;
       for (let ly = 0; ly < 16 && clean; ly++) for (let lx = 0; lx < 16 && clean; lx++) {
-        if (!body(r[(rt * 16 + ly) * W + ct * 16 + lx])) clean = false;
+        if (r[(rt * 16 + ly) * W + ct * 16 + lx] !== S[5]) clean = false;
       }
       if (!clean) continue;
       for (let ly = 0; ly < 16; ly++) for (let lx = 0; lx < 16; lx++) {
         const x = ct * 16 + lx, Rr = rt * 16 + ly;
-        const u = ((x & 63) / 64) * Math.PI * 2;
-        const v = ((Rr & 63) / 64) * Math.PI * 2;
-        // broad smooth WNW -> ESE snowdrifts in S5 (V=0.831), S4 (V=0.796), and thin S3 (V=0.765) lee troughs
-        const wave = Math.sin(v * 2 - u + 0.6 * Math.sin(u)) + 0.35 * Math.sin(v * 3 - u * 2 + 1.1);
-        r[Rr * W + x] = wave > -0.1 ? S[5] : wave > -0.82 ? S[4] : S[3];
+        const x64 = x & 63, y64 = Rr & 63;
+        const dc = DRIFT_TEX[(y64 << 6) | x64];
+        // p3 R6: taper DRIFT_TEX smoothly with a 64 px sine envelope so drifts organically feather to S5 at every
+        // 64 px boundary (zero wrap seam AND zero 16x16 square boundaries on the snow!)
+        const env = Math.sin((x64 / 64) * Math.PI) * Math.sin((y64 / 64) * Math.PI);
+        r[Rr * W + x] = dc <= S[3] && env > 0.22 ? S[4] : S[5];
       }
     }
-    // Sparse broad snowbanks in wide clearings (tile-aligned for tight dedupe, soft S5/S4/S3 with delicate 1 px CREST)
-    const CW = 80, CH = 64;
+    const boxes = landmarks.map((l) => ({ x0: l.x + 1 - 6, x1: l.x + 1 + l.w + 10, R0: l.y - l.h + 8 - 12, R1: l.y + 8 + 6 }));
+    const CW = 96, CH = 80;
     let n = 0;
     for (let gy = 0; gy * CH < H; gy++) for (let gx = 0; gx * CW < W + CW; gx++) {
-      if (hash(gx, gy, 701) < 0.38) continue;
+      if (hash(gx, gy, 701) < 0.48) continue;
       const cx = gx * CW + Math.round(hash(gx, gy, 702) * 3) * 16;
       const cR = gy * CH + Math.round(hash(gx, gy, 703) * 2) * 16;
-      const L = 44 + (Math.floor(hash(gx, gy, 704) * 3) * 12);
+      const L = 44 + (Math.floor(hash(gx, gy, 704) * 2) * 12);
       const w = 6 + Math.floor(hash(gx, gy, 705) * 3);
-      const ang = -0.32;
+      const ang = -0.34;
       const ax = Math.cos(ang), ay = Math.sin(ang);
       const px = [];
       const rx = Math.ceil(L / 2 + w + 2);
@@ -502,7 +608,7 @@ export function define({ P }) {
       for (const [p, f, hw] of px) {
         if (hw < 1.3) continue;
         if (f < -0.1) r[p] = S[5];
-        else if (f < 0.05 && hw > 3.6) r[p] = CREST; // whisper-thin sunlit apex only (keeps frame V p95 = 0.83!)
+        else if (f < 0.05 && hw > 3.6) r[p] = CREST;
         else if (f < 0.32) r[p] = S[3];
         else if (f < 0.72) r[p] = S[4];
       }
@@ -557,48 +663,72 @@ export function define({ P }) {
     return n;
   }
 
-  /** Rock outcrops: lit rim (R4) facing the light, dark rim (#0b0d1a) facing away, hard 5 px shadow on the snow. */
+  /**
+   * p3 Dark blue-black arctic basalt outcrops:
+   * - Organic chamfered silhouettes via two-pass SDF smoothing + wobble (eliminates rectangular brown L-bars).
+   * - Textured with PixelLab BASALT_TEX (64x64 periodic diagonal volcanic plates) + medial-axis ridge lighting,
+   *   frost-dusted top-left bevels, snow-cap accents on wide tops, and bold 8 px hard lower-right cast shadow!
+   */
   function rockPass(r, W, H, { isSnow, isRock, R, S, K }) {
-    // close the scree into solid outcrops: snow gaps within 3 px of rock on both sides become rock body
     const N = W * H, rock = new Uint8Array(N);
     for (let p = 0; p < N; p++) rock[p] = isRock(r[p]) ? 1 : 0;
     const dRock = distanceField(rock, W, H);
-    const grown = dRock.map((d) => (d <= 3 ? 1 : 0));
+    const grown = dRock.map((d) => (d <= 3.2 ? 1 : 0));
     const dOut = distanceField(grown.map((v) => v ^ 1), W, H);
-    for (let p = 0; p < N; p++) if (!rock[p] && dOut[p] > 3 && (isSnow(r[p]) || r[p] === K)) { r[p] = R[2]; rock[p] = 1; }
-    smoothMask(r, W, H, rock, 4, (c) => (isSnow(c) ? R[2] : -1), (c) => (isRock(c) || c === K ? S[5] : -1));
-    // facets: height = distance to the outline (ridges on the medial axis); slopes facing the top-left light step one
-    // tone up, slopes facing away one tone down
+    for (let p = 0; p < N; p++) if (!rock[p] && dOut[p] > 3.2 && (isSnow(r[p]) || r[p] === K)) { r[p] = R[2]; rock[p] = 1; }
+    chamferSmoothMask(r, W, H, rock, 5, 0, 0, 563, (c) => (isSnow(c) ? R[2] : -1), (c) => (isRock(c) || c === K ? S[5] : -1));
+    dropTiny(rock, W, H, 280, (p) => { r[p] = S[5]; });
+    // p3 R5: clear stray rock pixels AND orphan black (K) Wang pixels outside rock (unless adjacent to chasm void) -> kills floating black specks & whiskers!
+    const nearVoid = (p) => {
+      const x = p % W, Rr = (p / W) | 0;
+      for (let dR = -1; dR <= 1; dR++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = Rr + dR;
+        if (xx >= 0 && xx < W && yy >= 0 && yy < H) { const q = r[yy * W + xx]; if (q >= V0 && q <= V3) return true; }
+      }
+      return false;
+    };
+    for (let p = 0; p < N; p++) if (!rock[p] && (isRock(r[p]) || (r[p] === K && !nearVoid(p)))) r[p] = S[5];
+
     const hgt = distanceField(rock.map((v) => v ^ 1), W, H);
-    const hAt = (x, Rr) => (x < 0 || x >= W || Rr < 0 || Rr >= H ? 0 : Math.min(7, hgt[Rr * W + x]));
-    const tone = (c) => (c === R[3] || c === R[4] ? 3 : c === R[2] || c === R[1] ? 2 : 1);
-    const facet = r.slice();
-    for (let Rr = 0; Rr < H; Rr++) for (let x = 0; x < W; x++) {
-      const p = Rr * W + x;
-      if (!rock[p] || !(isRock(r[p]) || r[p] === K)) continue;
-      const g = (hAt(x + 1, Rr) - hAt(x - 1, Rr)) + (hAt(x, Rr - 1) - hAt(x, Rr + 1)); // > 0: slope faces up-left
-      const t = Math.max(0, Math.min(4, (r[p] === K ? 1 : tone(r[p])) + (g > 0.6 ? 1 : g < -0.6 ? -2 : 0)));
-      facet[p] = R[t];
-    }
-    r.set(facet);
-    const at = (x, Rr) => (x < 0 || x >= W || Rr < 0 || Rr >= H ? 0 : r[Rr * W + x]);
+    const hAt = (x, Rr) => (x < 0 || x >= W || Rr < 0 || Rr >= H ? 0 : Math.min(10, hgt[Rr * W + x]));
+    const rAt = (x, Rr) => (x < 0 || x >= W || Rr < 0 || Rr >= H ? 0 : rock[Rr * W + x]);
     const out = r.slice();
     let shadow = 0;
     for (let Rr = 0; Rr < H; Rr++) for (let x = 0; x < W; x++) {
       const p = Rr * W + x, c = r[p];
-      if (isSnow(c)) {
-        let sh = false;
-        for (let k = 1; k <= 5 && !sh; k++) sh = isRock(at(x - k, Rr + k)) || (k <= 3 && (isRock(at(x - k, Rr)) || isRock(at(x, Rr + k))));
-        if (sh) { out[p] = c >= S[3] ? S[1] : S[0]; shadow++; }
+      if (!rock[p]) {
+        // Bold 6 px 45-degree lower-right hard cast shadow onto surrounding snow (plan §3.1 >= 6 px)
+        if (isSnow(c)) {
+          let hit = 0;
+          for (let k = 1; k <= 6 && !hit; k++) {
+            if (rAt(x - k, Rr + k) || (k <= 3 && (rAt(x - k, Rr) || rAt(x, Rr + k)))) hit = k;
+          }
+          if (hit) {
+            out[p] = hit <= 4 ? S[0] : S[1];
+            shadow++;
+          }
+        }
         continue;
       }
-      if (isRock(c) || (c === K && (isRock(at(x - 1, Rr)) || isRock(at(x + 1, Rr))))) {
-        // consolidate the boulder scree into one bold mass (gaps and deep shade -> R1, R3 -> R2, highlights -> R3)
-        out[p] = c === K || c === R[0] || c === R[1] ? R[1] : c === R[2] || c === R[3] ? R[2] : R[3];
-        if (isSnow(at(x - 1, Rr)) || isSnow(at(x, Rr + 1))) out[p] = R[4];
-        else if (isSnow(at(x - 1, Rr + 1)) || isSnow(at(x - 2, Rr)) || isSnow(at(x, Rr + 2))) out[p] = R[3];
-        else if (isSnow(at(x + 1, Rr)) || isSnow(at(x, Rr - 1))) out[p] = K;
-        else if (isSnow(at(x + 1, Rr - 1))) out[p] = R[0];
+      // Inside dark basalt outcrop: sample 32x32 periodic crop of PixelLab BASALT_TEX (4 phases -> tight tile dedupe!)
+      const bx = BASALT_TEX[((((Rr & 31) + 16) & 63) << 6) | (((x & 31) + 16) & 63)];
+      const baseIdx = bx === K ? 0 : Math.max(0, Math.min(4, bx - R[0]));
+      const h = hAt(x, Rr);
+      const g = (hAt(x + 1, Rr) - hAt(x - 1, Rr)) + (hAt(x, Rr - 1) - hAt(x, Rr + 1)); // > 0 faces top-left light
+      const ul = !rAt(x - 1, Rr) || !rAt(x, Rr + 1);
+      const ul2 = !rAt(x - 2, Rr) || !rAt(x, Rr + 2) || !rAt(x - 1, Rr + 1);
+      const dr = !rAt(x + 1, Rr) || !rAt(x, Rr - 1);
+      const dr2 = !rAt(x + 2, Rr) || !rAt(x, Rr - 2) || !rAt(x + 1, Rr - 1);
+      if (dr) out[p] = K; // selective crisp dark shadow-side outline
+      else if (dr2) out[p] = R[0]; // deep basalt shadow bevel
+      else if (ul) out[p] = baseIdx >= 2 ? R[4] : R[3]; // frosty lit top-left cliff rim
+      else if (ul2) out[p] = baseIdx >= 3 ? R[4] : R[3];
+      else {
+        // Interior faceted basalt plateau with occasional wind-drifted snow caps on high ridges
+        let idx = baseIdx + (g > 0.7 ? 1 : g < -0.7 ? -1 : 0);
+        idx = Math.max(0, Math.min(4, idx));
+        if (h >= 7.5 && g > 0.45 && baseIdx >= 3) out[p] = S[3]; // crisp frost-dusted snow cap on high basalt ridge
+        else out[p] = idx === 0 && bx === K ? K : R[idx];
       }
     }
     r.set(out);
