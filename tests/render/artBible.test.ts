@@ -420,8 +420,10 @@ describe('v0.8 art bible: Classic small air pack (c-small) [u4]', () => {
 describe('v0.8 art bible: v0.7 jets pack (v7-planes-jets) [p1]', () => {
   const dir = 'v7-planes-jets';
   const PIN = {
-    manifest: '748757233012765a685bc92831ad26612c156d15afb9d530fe2a30ee3b5305dd',
-    image: 'a341d6d957527fcf145522ba26f4b8c521b13848b427046611ccd4ec164a6301',
+    // p6: re-pinned after P2 white/pale-steel + cyan livery recolour
+    manifest: '39e92886972cc481dc17a5f9b7e34e56970378d8f0225565ee6d64c0f84c5aa4',
+    image: 'f6390fad6cb899620e4221f4d87ed99f8b8e902d614e25c456dabfeddce749e1',
+    // end p6
   };
   const PLANES = { wasp: 'seeker', lancer: 'beam', shrike: 'spread' } as const;
   const BANKS = ['bm2', 'bm1', 'b0', 'bp1', 'bp2'] as const;
@@ -561,7 +563,8 @@ describe('v0.8 art bible: prop planes pack (v7-planes-props) [p2]', () => {
     }
   });
 
-  it('P1 and P2 share one alpha mask per frame; P1 is crimson, P2 amber', () => {
+  // p6: P2 recoloured from amber to cool white / pale steel + cyan-teal trim
+  it('P1 and P2 share one alpha mask per frame; P1 is crimson, P2 cool cyan/teal-trimmed steel', () => {
     for (const k of Object.keys(PLANES)) for (const b of BANKS) {
       const a = sprite(byId.get(`v8s_plane_${k}_p1_${b}`)!), c = sprite(byId.get(`v8s_plane_${k}_p2_${b}`)!);
       let diff = 0;
@@ -571,17 +574,18 @@ describe('v0.8 art bible: prop planes pack (v7-planes-props) [p2]', () => {
         if ((p[3] > 0) !== (q[3] > 0)) diff++;
         for (const [i, px] of [p, q].entries()) {
           const [h, sat, v] = hsv(px[0], px[1], px[2]);
-          if (px[3] && sat > 0.6 && v > 0.45) hues[i]!.push(h);
+          if (px[3] && sat > 0.5 && v > 0.45) hues[i]!.push(h);
         }
       }
       expect(diff, `${k} ${b} mask`).toBe(0);
       const median = (h: number[]) => h.sort((m, n) => m - n)[h.length >> 1]!;
       const red = median(hues[0]);
       expect(red < 12 || red > 348, `${k} ${b} P1 hue ${red}`).toBe(true);
-      expect(median(hues[1]), `${k} ${b} P2 hue`).toBeGreaterThanOrEqual(28);
-      expect(median(hues[1]), `${k} ${b} P2 hue`).toBeLessThanOrEqual(48);
+      expect(median(hues[1]), `${k} ${b} P2 hue`).toBeGreaterThanOrEqual(180);
+      expect(median(hues[1]), `${k} ${b} P2 hue`).toBeLessThanOrEqual(225);
     }
   });
+  // end p6
 
   it('every sprite: units.json ramps, <=16 colours, no semi-alpha, no bullet band; hulls lit top-left with a dark shadow edge', () => {
     for (const e of manifest.sprites) {
@@ -603,5 +607,7 @@ describe('v0.8 art bible: prop planes pack (v7-planes-props) [p2]', () => {
     expect(sha(png), `${dir}/${manifest.image}`).toBe(P2_PINNED.image);
   });
 });
-const P2_PINNED = { manifest: '1f0ae162a9daff5687f785c0341f17443c2a0aa34313221709dd9e2ae29417c6', image: 'fb574f7115f40e14ed34ee674e369a418600991cfeb9cae9dde47171343ca245' };
+// p6: re-pinned after P2 white/pale-steel + cyan livery recolour
+const P2_PINNED = { manifest: 'f7db6d78df98522ad057dc7b3f0059f612b38767bdd8d25db8099ecd780f9ff0', image: '282fba592952a3c9aac211f43171fe08884b27298b4937118969fdee6261a86e' };
+// end p6
 // end p2

@@ -2,9 +2,10 @@
 // p2: compile tools/pixelmask/v7-planes-props/*.pm -> assets/sprites/v7-planes-props/sheet.png + manifest.json.
 //
 // The .pm files hold the P1 (Crimson) frames and the propeller discs. Every `v8s_plane_<key>_p1_<bank>` frame is
-// also emitted as its P2 (Amber) twin by swapping legend ramps only (identical masks, so the Core silhouette
-// dedup still holds): livery_red -> livery_amber, cream recognition bands -> dark slate. Shark teeth, canopy,
-// steel and outline are shared. `--preview <dir>` also writes contact sheets over Stage 2 ground crops.
+// also emitted as its P2 (White / Pale Steel + Cyan-Teal trim; wave 7 task p6) twin by swapping legend ramps only
+// (identical masks, so the Core silhouette dedup still holds): livery_red -> pale steel/teal, cream recognition
+// bands -> vivid cyan/teal. Shark teeth, canopy, steel and outline are shared. `--preview <dir>` also writes contact
+// sheets over Stage 2 ground crops.
 import { createHash } from 'node:crypto';
 import { writeFileSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { resolve, dirname, join } from 'node:path';
@@ -19,15 +20,15 @@ const PALETTE_PATH = resolve(ROOT, 'assets/palettes/units.json');
 const SRC_DIR = resolve(HERE, 'v7-planes-props');
 const OUT_DIR = resolve(ROOT, 'assets/sprites/v7-planes-props');
 
-/** P1 -> P2 legend swap (ramp refs). */
+/** P1 -> P2 legend swap (ramp refs): cool pale steel / white hull with deep teal shadow and cyan stripes (p6). */
 export const P2_SWAP = {
-  'livery_red[0]': 'livery_amber[0]',
-  'livery_red[1]': 'livery_amber[1]',
-  'livery_red[2]': 'livery_amber[2]',
-  'livery_red[3]': 'livery_amber[3]',
-  'livery_red[4]': 'livery_amber[4]',
-  'canvas_cream[2]': 'dark_metal[1]',
-  'canvas_cream[3]': 'navy_grey[1]',
+  'livery_red[0]': 'livery_teal[0]',
+  'livery_red[1]': 'livery_teal[2]',
+  'livery_red[2]': 'naval_steel[3]',
+  'livery_red[3]': 'naval_steel[4]',
+  'livery_red[4]': 'jets_cyan[2]',
+  'canvas_cream[2]': 'jets_cyan[1]',
+  'canvas_cream[3]': 'jets_cyan[2]',
 };
 
 const work = resolve(tmpdir(), `pm-v7-planes-props-${process.pid}`);

@@ -56,6 +56,9 @@ try {
       const waitTick = (t) => page.waitForFunction((t) => (window.__FIRE_SHARKER__.getWorld()?.tick ?? 0) >= t, t, { timeout: 30000 });
       if (SCENES.includes('title')) {
         await page.waitForSelector('[data-testid="flight-deck"]', { timeout: 10000 }).catch(() => {});
+        if (mode === 'coop') {
+          await page.click('[data-testid="mode-toggle"]').catch(() => {});
+        }
         await page.waitForTimeout(500);
         await shot('title');
       }
@@ -94,6 +97,14 @@ try {
         await page.waitForSelector('[data-testid="refit-bay"]', { timeout: 30000 }).catch(() => console.log('no refit bay'));
         await page.waitForTimeout(700);
         await shot('refit');
+        if (SCENES.includes('refitmod')) {
+          await page.evaluate(() => {
+            document.querySelector('[data-testid="refit-card-p1-0"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            document.querySelector('[data-testid="refit-card-p2-0"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          });
+          await page.waitForTimeout(350);
+          await shot('refit-mod');
+        }
       }
       if (SCENES.includes('victory')) {
         await launch({ sectorId: 'classic_s2', segmentIndex: 0, maxSectorIndex: 9 });

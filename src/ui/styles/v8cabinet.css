@@ -66,7 +66,13 @@
   --cobalt: #8cb8d8;
   --frag: #e09048;
   --p1-c: #e2483a;
-  --p2-c: #e0821c;
+  /* p6 (#13): P2 cool cyan-steel accent matching White / Pale Steel + Cyan livery */
+  --p2-c: #22b4e0;
+  --v8-p2-0: #0e2438;
+  --v8-p2-1: #0c6890;
+  --v8-p2-2: #22b4e0;
+  --v8-p2-3: #58d8f0;
+  --v8-p2-4: #eaf8ff;
   --drafting-grid: transparent;
   --drafting-grid-strong: transparent;
 
@@ -396,9 +402,10 @@ html.fs-v8ui body,
   box-shadow: inset var(--px) var(--px) 0 var(--v8-red-4);
 }
 .fs-v8ui .fs-badge.tone-p2 {
-  color: var(--v8-brass-0);
-  background: #e0821c;
-  box-shadow: inset var(--px) var(--px) 0 #fff0a8;
+  color: var(--v8-p2-4);
+  background: var(--v8-p2-1);
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-p2-3);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
 }
 .fs-v8ui .fs-badge.tone-amber {
   color: #fff0a0;
@@ -622,7 +629,14 @@ html.fs-v8ui body,
     var(--px) var(--px) 0 var(--v8-outline);
   text-shadow: var(--px) var(--px) 0 color-mix(in srgb, var(--accent) 40%, #000);
 }
-.fs-v8ui .fs-pilot.is-p2 .fs-pilot-tag { color: var(--v8-brass-0); text-shadow: none; }
+.fs-v8ui .fs-pilot.is-p2 .fs-pilot-tag {
+  color: var(--v8-p2-4);
+  background: var(--v8-p2-1);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--v8-p2-3),
+    var(--px) var(--px) 0 var(--v8-outline);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
 .fs-v8ui .fs-pilot-airframe {
   font: 400 var(--f-md)/1 var(--font-pixel);
   letter-spacing: 0;
@@ -1230,7 +1244,7 @@ html.fs-v8ui body,
   --rb-ink-2: #a89c82;
   --rb-lock: #f2c42c;
   --rb-p1: #e2483a;
-  --rb-p2: #e0821c;
+  --rb-p2: #48d0f4;
   --rb-gain: #a8f494;
   --rb-loss: #ff8a5a;
   background: repeating-conic-gradient(rgb(11 13 26 / 0.9) 0 25%, rgb(17 21 30 / 0.72) 0 50%) 0 0 / calc(2 * var(--px)) calc(2 * var(--px));
@@ -1351,6 +1365,18 @@ html.fs-v8ui body,
 .fs-v8ui .fs-rb-stats .fs-statbar-value { font: 400 16px/1 var(--font-compact); }
 .fs-v8ui .fs-statbar-track { height: 8px; }
 .fs-v8ui .fs-statbar-track i { background: var(--v8-track); box-shadow: inset 0 0 0 2px var(--v8-outline); }
+.fs-v8ui .fs-statbar-track i.is-on {
+  background: var(--tone, #f2c42c);
+  box-shadow: inset 0 0 0 2px var(--v8-outline);
+}
+.fs-v8ui .fs-statbar[data-delta] .fs-statbar-track i.is-gain {
+  background: color-mix(in srgb, var(--tone, #a8f494) 40%, var(--v8-track));
+  box-shadow: inset 0 0 0 2px var(--tone, #a8f494);
+}
+.fs-v8ui .fs-statbar[data-delta] .fs-statbar-track i.is-loss {
+  background: repeating-linear-gradient(45deg, var(--v8-red-3) 0 2px, #2a0d10 2px 4px);
+  box-shadow: inset 0 0 0 2px var(--v8-red-3);
+}
 
 /* ── Flight Deck (title / plane select): warm arcade cabinet, 100% pixel font, crisp active pills ── */
 .fs-v8ui .fs-shell { padding: calc(3 * var(--px)) 0; }
@@ -1431,7 +1457,7 @@ html.fs-v8ui body,
   text-shadow: none;
 }
 .fs-v8ui .fs-seg.on { color: var(--v8-cream-hi); background: var(--v8-red-2); text-shadow: var(--px) var(--px) 0 var(--v8-outline); }
-.fs-v8ui .fs-seg.is-p2.on { color: var(--v8-brass-0); background: #e0821c; text-shadow: none; }
+.fs-v8ui .fs-seg.is-p2.on { color: var(--v8-p2-4); background: var(--v8-p2-1); text-shadow: var(--px) var(--px) 0 var(--v8-outline); }
 
 /* FIX: Active Flight Deck sortie/campaign/threat pills — crisp dark ink on bright gold, ZERO dark shadow smudge! */
 .fs-v8ui .fs-root .fs-sortie-pill,
@@ -2024,3 +2050,379 @@ html.fs-v8ui body,
   .fs-v8ui .fs-v8-press-start { opacity: 1 !important; }
 }
 /* end g9 */
+
+/* ==========================================================================
+   Fire Sharker v0.8 (task p6, wave 7) — Polish Pass:
+   #12 Flight deck header REACH tags & sprite bay framing
+   #13 P2 cool cyan-steel UI accents
+   #18 HUD wing cabinet hardware modules (radar scope, mission badge, speaker, avionics)
+   §5.5 Refit Bay 2× pixel icons & overhaul rank deltas
+   §5.6 Debrief balanced left-column grid & pilot plane sprites
+   ========================================================================== */
+
+/* ── #12 Flight Deck: REACH tag cleanly in card header row 1, full-width title + role on row 2 ── */
+.fs-v8ui .fs-plane-card .fs-spp-reach { display: none; }
+.fs-v8ui .fs-plane-card .fs-wcard-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: calc(2 * var(--px));
+  row-gap: calc(1 * var(--px));
+}
+.fs-v8ui .fs-plane-card .fs-wcard-idx {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: calc(11 * var(--px));
+  height: calc(10 * var(--px));
+}
+.fs-v8ui .fs-v8-reach-tag {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  letter-spacing: 0;
+  padding: var(--px) calc(2 * var(--px));
+  color: var(--hue, var(--v8-brass-4));
+  background: #0b0e18;
+  border: var(--px) solid color-mix(in srgb, var(--hue, var(--v8-brass-3)) 72%, var(--v8-outline));
+  box-shadow: var(--px) var(--px) 0 var(--v8-outline);
+  white-space: nowrap;
+}
+.fs-v8ui .fs-plane-card .fs-wcard-titles {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  gap: calc(1 * var(--px));
+  min-width: 0;
+}
+.fs-v8ui .fs-plane-visual {
+  margin-top: calc(1 * var(--px));
+  min-height: calc(40 * var(--px));
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+}
+/* #13 Flight Deck 2P cyan-steel cursors & ready pills */
+.fs-v8ui .fs-plane-cursor.is-p2 {
+  color: var(--v8-p2-3);
+  border-color: var(--v8-p2-2);
+  background: rgb(14 36 56 / 0.92);
+}
+.fs-v8ui .fs-plane-cursor.is-p2.is-locked {
+  color: var(--v8-p2-4);
+  background: var(--v8-p2-1);
+  border-color: var(--v8-p2-3);
+}
+.fs-v8ui .fs-fd-ready-pill.is-p2.is-on {
+  color: var(--v8-p2-4);
+  background: var(--v8-p2-1);
+  border-color: var(--v8-p2-3);
+}
+.fs-v8ui .fs-plane-card.has-p2 {
+  box-shadow:
+    inset 0 0 0 calc(2 * var(--px)) var(--v8-p2-2),
+    inset 0 calc(2 * var(--px)) 0 var(--hue, var(--v8-p2-3)),
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-plane-card.has-p1.has-p2 {
+  box-shadow:
+    inset 0 0 0 calc(2 * var(--px)) var(--p1-c),
+    inset 0 0 0 calc(4 * var(--px)) var(--v8-p2-2),
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 var(--v8-outline);
+}
+
+/* ── #18 HUD Wing Cabinet Artwork (fills 720p/1080p/1440p spare wing voids at exact --px scale) ── */
+.fs-v8ui .fs-v8-wing-cab {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: calc(2 * var(--px));
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+/* 2P Co-op wings already fill ~94% of viewport height; suppress bottom cabinet bay so nothing clips */
+.fs-v8ui .fs-v8-wing-cab.is-coop { display: none; }
+.fs-v8ui .fs-v8-cab-plate {
+  display: block;
+  width: calc(144 * var(--px));
+  max-width: 100%;
+  height: auto;
+  flex: none;
+  image-rendering: pixelated;
+  box-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 rgb(11 13 26 / 0.72);
+}
+/* Tactical Radar Scope module (left wing solo) */
+.fs-v8ui .fs-v8-radar-panel {
+  width: calc(144 * var(--px));
+  max-width: 100%;
+  flex: none;
+  box-sizing: border-box;
+  padding: calc(2 * var(--px)) calc(3 * var(--px)) calc(3 * var(--px));
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--px));
+  background: linear-gradient(180deg, #1b212d 0, #141923 100%);
+  border: var(--px) solid var(--v8-outline);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--v8-gun-3),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 var(--v8-gun-0),
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 rgb(11 13 26 / 0.72);
+}
+.fs-v8ui .fs-v8-radar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(2 * var(--px));
+  padding-bottom: calc(1 * var(--px));
+  border-bottom: var(--px) solid var(--v8-gun-2);
+}
+.fs-v8ui .fs-v8-radar-title {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  color: var(--v8-brass-4);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-v8-radar-led {
+  font: 400 var(--f-sm)/1 var(--font-compact);
+  padding: var(--px) calc(2 * var(--px));
+  color: #a8f494;
+  background: #0c2418;
+  border: var(--px) solid var(--v8-outline);
+  box-shadow: inset var(--px) var(--px) 0 #28904c;
+}
+.fs-v8ui .fs-v8-radar-led.is-alert {
+  color: #ffd8c0;
+  background: #521018;
+  box-shadow: inset var(--px) var(--px) 0 var(--v8-red-3);
+}
+.fs-v8ui .fs-v8-radar-body {
+  display: flex;
+  align-items: center;
+  gap: calc(4 * var(--px));
+}
+.fs-v8ui .fs-v8-radar-scope {
+  position: relative;
+  width: calc(36 * var(--px));
+  height: calc(36 * var(--px));
+  flex: none;
+  border-radius: 50%;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at center, transparent 0 calc(6 * var(--px)), rgb(40 144 76 / 0.42) calc(6 * var(--px)) calc(7 * var(--px)), transparent calc(7 * var(--px)) calc(12 * var(--px)), rgb(40 144 76 / 0.42) calc(12 * var(--px)) calc(13 * var(--px)), transparent calc(13 * var(--px))),
+    linear-gradient(0deg, transparent calc(50% - var(--px) * 0.5), rgb(40 144 76 / 0.35) calc(50% - var(--px) * 0.5) calc(50% + var(--px) * 0.5), transparent calc(50% + var(--px) * 0.5)),
+    linear-gradient(90deg, transparent calc(50% - var(--px) * 0.5), rgb(40 144 76 / 0.35) calc(50% - var(--px) * 0.5) calc(50% + var(--px) * 0.5), transparent calc(50% + var(--px) * 0.5)),
+    #07140e;
+  border: calc(2 * var(--px)) solid var(--v8-brass-2);
+  box-shadow:
+    0 0 0 var(--px) var(--v8-outline),
+    inset 0 0 0 var(--px) var(--v8-outline);
+}
+.fs-v8ui .fs-v8-wing-cab.is-boss .fs-v8-radar-scope {
+  border-color: var(--v8-red-3);
+}
+.fs-v8ui .fs-v8-radar-sweep {
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(
+    from 0deg,
+    rgb(80 200 98 / 0.48) 0deg,
+    rgb(80 200 98 / 0.14) 36deg,
+    transparent 64deg,
+    transparent 360deg
+  );
+  animation: fs-v8-radar-spin 4.4s linear infinite;
+}
+.fs-v8ui .fs-v8-wing-cab.is-boss .fs-v8-radar-sweep {
+  background: conic-gradient(
+    from 0deg,
+    rgb(226 72 58 / 0.52) 0deg,
+    rgb(226 72 58 / 0.16) 36deg,
+    transparent 64deg,
+    transparent 360deg
+  );
+}
+.fs-v8ui .fs-v8-radar-blip {
+  position: absolute;
+  width: calc(2 * var(--px));
+  height: calc(2 * var(--px));
+  background: #a8f494;
+  box-shadow: 0 0 0 var(--px) rgb(40 144 76 / 0.45);
+}
+.fs-v8ui .fs-v8-radar-blip.is-b1 { top: calc(9 * var(--px)); left: calc(22 * var(--px)); }
+.fs-v8ui .fs-v8-radar-blip.is-b2 { top: calc(22 * var(--px)); left: calc(10 * var(--px)); }
+.fs-v8ui .fs-v8-radar-blip.is-boss-blip {
+  top: calc(8 * var(--px));
+  left: calc(15 * var(--px));
+  width: calc(4 * var(--px));
+  height: calc(3 * var(--px));
+  background: var(--v8-red-4);
+  box-shadow: 0 0 0 var(--px) var(--v8-red-2);
+}
+.fs-v8ui .fs-v8-radar-meta {
+  display: flex;
+  flex-direction: column;
+  gap: calc(3 * var(--px));
+  min-width: 0;
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  color: var(--ink-1);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}
+.fs-v8ui .fs-v8-radar-status { color: #a8f494; }
+.fs-v8ui .fs-v8-radar-status.is-alert { color: var(--v8-red-4); }
+
+@keyframes fs-v8-radar-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.fs-v8ui [data-reduced-flash='on'] .fs-v8-radar-sweep { animation: none !important; transform: rotate(32deg); }
+@media (prefers-reduced-motion: reduce) {
+  .fs-v8ui .fs-v8-radar-sweep { animation: none !important; transform: rotate(32deg); }
+}
+/* Compact 720p/800p/900p: keep 2P co-op wings 100% scroll-free, and trim lower speaker on solo if tight */
+@media (max-height: 920px) {
+  .fs-v8ui .fs-cabinet.is-coop .fs-v8-wing-cab { display: none; }
+}
+@media (max-height: 760px) {
+  .fs-v8ui .fs-v8-wing-cab.is-left .fs-v8-cab-plate.is-speaker,
+  .fs-v8ui .fs-v8-wing-cab.is-right .fs-v8-cab-plate.is-speaker { display: none; }
+}
+
+/* ── §5.5 Refit Bay: 2× pixel-art Overhaul / Module icons + rank delta bar (zero height-contract drift!) ── */
+.fs-v8ui .fs-v8-rb-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+.fs-v8ui .fs-v8-rb-icon {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  background: #0d1018;
+  border: 2px solid var(--v8-gun-2);
+  box-shadow: inset 2px 2px 0 #000, 2px 2px 0 var(--v8-outline);
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-rb-icon.is-capstone {
+  border-color: #f2c42c;
+  background: #221808;
+}
+.fs-v8ui .fs-v8-rb-icon > img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-rb-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+.fs-v8ui .fs-v8-rb-delta {
+  flex: none;
+  margin-top: auto;
+  padding-top: 4px;
+  border-top: 2px solid var(--v8-gun-1);
+}
+.fs-v8ui .fs-v8-rb-delta .fs-statbar {
+  grid-template-columns: 60px minmax(0, 1fr) 48px;
+  gap: 6px;
+}
+.fs-v8ui .fs-v8-rb-delta .fs-statbar-label,
+.fs-v8ui .fs-v8-rb-delta .fs-statbar-value {
+  font: 400 16px/1 var(--font-compact);
+}
+/* 2P cards are 96px tall: keep icon compact 36×36 and hide extra rank bar so 2-line summary never clips */
+.fs-v8ui .fs-rb.is-coop .fs-v8-rb-icon {
+  width: 36px;
+  height: 36px;
+}
+.fs-v8ui .fs-rb.is-coop .fs-v8-rb-delta { display: none; }
+.fs-v8ui .fs-rb-card-body.is-row .fs-rb-card-sum { flex: 0 1 auto; }
+.fs-v8ui .fs-rb.is-solo .fs-rb-card-body {
+  flex: 1 1 0;
+  justify-content: space-between;
+}
+
+/* ── §5.6 Debrief: balanced two-column layout (build summary fills left below stat grid, zero dead void) ── */
+.fs-v8ui .fs-debrief-body {
+  grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
+  grid-template-areas: 'stats side' 'build side';
+  align-items: stretch;
+  gap: calc(3 * var(--px)) calc(5 * var(--px));
+}
+.fs-v8ui .fs-debrief-side {
+  justify-content: stretch;
+}
+.fs-v8ui .fs-debrief-side > .fs-payout {
+  flex: 1 1 auto;
+}
+.fs-v8ui .fs-debrief-stats .fs-tiles {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(2 * var(--px));
+}
+/* 8 tiles in a 3-col grid: span SCORE across 2 cols for a complete 3×3 block with zero empty 9th cell */
+.fs-v8ui .fs-debrief-stats .fs-tiles > .fs-tile:first-child {
+  grid-column: span 2;
+}
+@media (max-height: 760px) {
+  .fs-v8ui .fs-debrief-stats .fs-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .fs-v8ui .fs-debrief-stats .fs-tiles > .fs-tile:first-child {
+    grid-column: span 1;
+  }
+}
+.fs-v8ui .fs-debrief-build {
+  justify-content: flex-start;
+}
+.fs-v8ui .fs-debrief-build.is-coop {
+  grid-template-columns: minmax(0, 1fr);
+}
+.fs-v8ui .fs-debrief-build .fs-run-pilot .fs-build-chips {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.fs-v8ui .fs-v8-debrief-pilot-row {
+  display: flex;
+  align-items: center;
+  gap: calc(3 * var(--px));
+  min-width: 0;
+}
+.fs-v8ui .fs-v8-debrief-plane-box {
+  flex: none;
+  width: calc(36 * var(--px));
+  height: calc(34 * var(--px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #0b0e18;
+  border: var(--px) solid var(--v8-gun-2);
+  box-shadow: inset 0 0 0 var(--px) var(--v8-outline);
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-debrief-plane {
+  display: block;
+  width: calc(46 * var(--px));
+  height: calc(48 * var(--px));
+  flex: none;
+  image-rendering: pixelated;
+}
+.fs-v8ui .fs-v8-debrief-pilot-info {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--px));
+  min-width: 0;
+  flex: 1 1 0;
+}
+/* end p6 */

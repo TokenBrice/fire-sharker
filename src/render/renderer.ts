@@ -6516,7 +6516,9 @@ export class PixiRenderer {
       if (p.shieldCharges > 0) {
         const ring1 = v8Rings ? Math.max(v8Rings.shieldRadius, hull.halfSpanPx + 3) : Math.max(13, hull.halfSpanPx + 3);
         const ring2 = ring1 + (v8Rings ? v8Rings.shieldOuterRadius - v8Rings.shieldRadius : 2);
-        const shieldCol = RUNTIME_COLORS.shieldHalo.color;
+        // p6: match P2's cool white/steel + cyan livery under ?v8art=1 (flag off unchanged)
+        const shieldCol = v8Rings && p.pilot === 1 ? 0x3ad4f5 : RUNTIME_COLORS.shieldHalo.color;
+        // end p6
         if (v8Rings) {
           const r1 = ring1 * RENDER_SCALE;
           const ha = v8Rings.shieldArcHalfAngle;
@@ -6567,7 +6569,9 @@ export class PixiRenderer {
         const br = Math.round((r + 4) * RENDER_SCALE);
         const arm = 2 * RENDER_SCALE;
         const bAlpha = reduced ? 0.72 : 0.86;
-        const bCol = RUNTIME_COLORS.focusBracket.color;
+        // p6: match P2's cool cyan identity on focus brackets under ?v8art=1 (flag off unchanged)
+        const bCol = v8Rings && p.pilot === 1 ? 0x58e4ff : RUNTIME_COLORS.focusBracket.color;
+        // end p6
         g.moveTo(rx - br, ry - br + arm).lineTo(rx - br, ry - br).lineTo(rx - br + arm, ry - br)
           .moveTo(rx + br - arm, ry - br).lineTo(rx + br, ry - br).lineTo(rx + br, ry - br + arm)
           .moveTo(rx - br, ry + br - arm).lineTo(rx - br, ry + br).lineTo(rx - br + arm, ry + br)
@@ -6592,7 +6596,9 @@ export class PixiRenderer {
       }
 
       if (focus || pulse > 0 || this.settings.alwaysShowHitbox) {
-        const rim = p.pilot === 0 ? HUD.hitboxP1Rim : HUD.hitboxP2Rim;
+        // p6: cool deep teal hitbox rim for P2 under ?v8art=1 (flag off unchanged)
+        const rim = p.pilot === 0 ? HUD.hitboxP1Rim : v8Rings ? 0x0c4a62 : HUD.hitboxP2Rim;
+        // end p6
         g.circle(rx, ry, rPx + RENDER_SCALE * 0.5).stroke({ width: RENDER_SCALE, color: rim, alpha: 1 });
         g.circle(rx, ry, rPx).fill({ color: HUD.hitboxCore, alpha: 1 });
       }

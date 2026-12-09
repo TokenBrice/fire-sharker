@@ -281,7 +281,7 @@ describe('v0.8 title screen flag gating (task g9)', () => {
     expect(navIndices).toEqual(Array.from({ length: navIndices.length }, (_, i) => i));
   });
 
-  it('flag on in 2P co-op renders P2 amber livery on P2-focused plane card', () => {
+  it('flag on in 2P co-op renders P2 white/steel+cyan livery on P2-focused plane card', () => {
     window.history.replaceState({}, '', '/?v8art=1');
     const snap = createHudFixture({
       mode: 'coop',
