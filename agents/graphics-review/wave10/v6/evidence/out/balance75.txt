@@ -1,0 +1,12 @@
+n=75 min=916 max=4161 mean=1959.2 wallMax=4199
+{"sectorId":"classic_s6","weaponId":"wpn_flame","bossTicks":940,"fightTicks":617,"hitStopTicks":24,"defeated":true,"time live=916
+{"sectorId":"classic_s7","weaponId":"wpn_flame","bossTicks":974,"fightTicks":651,"hitStopTicks":24,"defeated":true,"time live=950
+{"sectorId":"classic_s8","weaponId":"wpn_flame","bossTicks":1015,"fightTicks":690,"hitStopTicks":26,"defeated":true,"tim live=989
+{"sectorId":"classic_s4","weaponId":"wpn_flame","bossTicks":1059,"fightTicks":730,"hitStopTicks":30,"defeated":true,"tim live=1029
+{"sectorId":"classic_s5","weaponId":"wpn_flame","bossTicks":1071,"fightTicks":756,"hitStopTicks":16,"defeated":true,"tim live=1055
+...
+{"sectorId":"sec_4_scorched_dune","weaponId":"wpn_seeker","bossTicks":3666,"fightTicks":3337,"hitStopTicks":30,"defeated live=3636
+{"sectorId":"classic_s3","weaponId":"wpn_beam","bossTicks":3750,"fightTicks":3435,"hitStopTicks":16,"defeated":true,"tim live=3734
+{"sectorId":"classic_s10","weaponId":"wpn_beam","bossTicks":3764,"fightTicks":3445,"hitStopTicks":20,"defeated":true,"ti live=3744
+{"sectorId":"classic_s3","weaponId":"wpn_flamer","bossTicks":3928,"fightTicks":3611,"hitStopTicks":18,"defeated":true,"t live=3910
+{"sectorId":"sec_2_azure_armada","weaponId":"wpn_seeker","bossTicks":4199,"fightTicks":3862,"hitStopTicks":38,"defeated" live=4161

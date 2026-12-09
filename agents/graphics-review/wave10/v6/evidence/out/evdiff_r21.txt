@@ -1,0 +1,67 @@
+changed events 81 {'sec_1_emerald_foothills': 6, 'sec_2_azure_armada': 9, 'sec_3_foundry_rail': 18, 'sec_4_scorched_dune': 15, 'sec_5_frostbound_perimeter': 16, 'sec_6_sky_citadel': 17}
+shift min/max/mean -30 -3 -15.987654320987655 negative 81
+id swaps 0
+reordered groups 20
+   sec_2_azure_armada#2/w2v0
+     before [('torpedo_bomber', 17), ('carrier_ace', 40)]
+     after  [('carrier_ace', 10), ('torpedo_bomber', 17)]
+   sec_2_azure_armada#4/w0v1
+     before [('torpedo_bomber', 17), ('carrier_ace', 35)]
+     after  [('carrier_ace', 10), ('torpedo_bomber', 17)]
+   sec_3_foundry_rail#1/w0v1
+     before [('slag_minelayer', 24), ('foundry_interceptor', 30)]
+     after  [('foundry_interceptor', 10), ('slag_minelayer', 24)]
+   sec_3_foundry_rail#1/w1v0
+     before [('slag_minelayer', 24), ('foundry_interceptor', 25)]
+     after  [('foundry_interceptor', 13), ('slag_minelayer', 24)]
+   sec_3_foundry_rail#1/w3v1
+     before [('slag_minelayer', 24), ('foundry_interceptor', 35), ('slag_minelayer', 45), ('red_blimp', 53), ('foundry_interceptor', 65)]
+     after  [('foundry_interceptor', 10), ('slag_minelayer', 24), ('slag_minelayer', 45), ('red_blimp', 53), ('foundry_interceptor', 65)]
+   sec_3_foundry_rail#3/w0v1
+     before [('slag_minelayer', 24), ('foundry_interceptor', 30)]
+     after  [('foundry_interceptor', 10), ('slag_minelayer', 24)]
+   sec_3_foundry_rail#3/w3v0
+     before [('slag_minelayer', 24), ('foundry_interceptor', 35), ('foundry_interceptor', 50), ('red_blimp', 53), ('foundry_interceptor', 65)]
+     after  [('foundry_interceptor', 13), ('slag_minelayer', 24), ('foundry_interceptor', 50), ('red_blimp', 53), ('foundry_interceptor', 65)]
+   sec_3_foundry_rail#5/w0v1
+     before [('slag_minelayer', 24), ('foundry_interceptor', 30)]
+     after  [('foundry_interceptor', 10), ('slag_minelayer', 24)]
+   sec_5_frostbound_perimeter#1/w0v1
+     before [('cryo_mine_drone', 19), ('cryo_interceptor', 30)]
+     after  [('cryo_interceptor', 10), ('cryo_mine_drone', 19)]
+   sec_5_frostbound_perimeter#1/w3v1
+     before [('cryo_mine_drone', 20), ('cryo_interceptor', 35), ('red_blimp', 53), ('cryo_interceptor', 65)]
+     after  [('cryo_interceptor', 9), ('cryo_mine_drone', 20), ('red_blimp', 53), ('cryo_interceptor', 65)]
+   sec_5_frostbound_perimeter#3/w2v0
+     before [('cryo_mine_drone', 19), ('cryo_interceptor', 35), ('cryo_interceptor', 35)]
+     after  [('cryo_interceptor', 12), ('cryo_interceptor', 12), ('cryo_mine_drone', 19)]
+   sec_5_frostbound_perimeter#5/w3v1
+     before [('cryo_mine_drone', 20), ('cryo_interceptor', 35), ('red_blimp', 53), ('cryo_interceptor', 70)]
+     after  [('cryo_interceptor', 12), ('cryo_mine_drone', 20), ('red_blimp', 53), ('cryo_interceptor', 70)]
+   sec_6_sky_citadel#1/w0v1
+     before [('citadel_rail_drone', 18), ('aegis_ace', 30)]
+     after  [('aegis_ace', 10), ('citadel_rail_drone', 18)]
+   sec_6_sky_citadel#1/w2v0
+     before [('citadel_rail_drone', 27), ('aegis_ace', 35)]
+     after  [('aegis_ace', 12), ('citadel_rail_drone', 27)]
+   sec_6_sky_citadel#1/w3v1
+     before [('citadel_rail_drone', 27), ('aegis_ace', 35), ('red_blimp', 53), ('aegis_ace', 65)]
+     after  [('aegis_ace', 9), ('citadel_rail_drone', 27), ('red_blimp', 53), ('aegis_ace', 65)]
+   sec_6_sky_citadel#3/w0v1
+     before [('citadel_rail_drone', 27), ('aegis_ace', 30)]
+     after  [('aegis_ace', 12), ('citadel_rail_drone', 27)]
+   sec_6_sky_citadel#3/w2v0
+     before [('citadel_rail_drone', 18), ('aegis_ace', 35)]
+     after  [('aegis_ace', 9), ('citadel_rail_drone', 18)]
+   sec_6_sky_citadel#3/w3v0
+     before [('citadel_rail_drone', 20), ('aegis_ace', 35), ('aegis_ace', 50), ('red_blimp', 53), ('aegis_ace', 65)]
+     after  [('aegis_ace', 12), ('citadel_rail_drone', 20), ('aegis_ace', 50), ('red_blimp', 53), ('aegis_ace', 65)]
+   sec_6_sky_citadel#5/w0v1
+     before [('citadel_rail_drone', 27), ('aegis_ace', 30)]
+     after  [('aegis_ace', 12), ('citadel_rail_drone', 27)]
+   sec_6_sky_citadel#5/w3v1
+     before [('citadel_rail_drone', 27), ('aegis_ace', 35), ('red_blimp', 53), ('aegis_ace', 70)]
+     after  [('aegis_ace', 12), ('citadel_rail_drone', 27), ('red_blimp', 53), ('aegis_ace', 70)]
+formation relative-offset changes 0
+fixed-segment overruns (last member at >= duration) 0
+capped member0 (L>at, non-scroll, non-coop) 0

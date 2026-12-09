@@ -1,0 +1,34 @@
+{
+ "active": "sec_5_frostbound_perimeter",
+ "packs": [
+  "s2-small",
+  "v7-planes-jets",
+  "v7-planes-props"
+ ],
+ "atlas": 14942208,
+ "legacy": [
+  "enemy_radar_spire",
+  "enemy_destructible_hangar",
+  "bullet_enemy_needle_3",
+  "bullet_enemy_needle",
+  "enemy_cryo_interceptor",
+  "bullet_enemy_needle_1",
+  "bullet_enemy_needle_2",
+  "bullet_enemy_orb_3",
+  "bullet_enemy_orb",
+  "bullet_enemy_orb_1",
+  "bullet_enemy_orb_2",
+  "bullet_enemy_diamond",
+  "bullet_enemy_diamond_1",
+  "bullet_enemy_diamond_2",
+  "bullet_enemy_diamond_3",
+  "enemy_fuel_depot"
+ ],
+ "snap": {
+  "tick": 246,
+  "screen": "combat"
+ }
+}
+delay1000 sheet-JvNrj6aN.png
+delay1000 landmarks-BPqZ3VAr.png
+delay2500 core_s5-DeKrVzNp.json
