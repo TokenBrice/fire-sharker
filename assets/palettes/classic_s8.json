@@ -1,0 +1,73 @@
+{
+  "stage": "classic_s8",
+  "note": "v0.8 Classic Stage 8 (Reef Armada) palette. Art direction: turquoise coral shallows dropping into midnight-cobalt ocean under man-made sea-fort gun platforms. Ramps run dark to light. Sea (LAGOON_ROLES, 20): shadow SH, midnight-cobalt deep weave D0-D3, crest D4, glint D5; turquoise coral shallows L0-L4 (L0 = steep drop-off shadow lip); coral reef heads under water R0-R3; submerged coral sandbar B0-B1; surf foam F0-F1. Ground (15): tidal shingle S0-S1; cold basalt/granite sea-rock K0-K3; sea-fort armored steel & concrete caissons C0-C5; weathered maritime rust/ochre accents W0-W2. structures = landmark-only ramps (reusing terrain tones to stay compact and cohesive). Bullet-safe: every colour clears OKLab dE >= 12 from enemy-bullet magenta across raw, all CVD modes and high-contrast.",
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sea": [
+    "#010a1e",
+    "#021230",
+    "#041d4a",
+    "#072c66",
+    "#0c3e84",
+    "#1954a0",
+    "#9ee8f6",
+    "#04335c",
+    "#06567a",
+    "#097490",
+    "#7ce4e8",
+    "#ccf6fa",
+    "#042846",
+    "#094e68",
+    "#26907a",
+    "#94e6dc",
+    "#9ed8c4",
+    "#bcece0",
+    "#b8eef4",
+    "#eefcfc"
+  ],
+  "ground": [
+    "#1e2d3d",
+    "#384e60",
+    "#202736",
+    "#3c4658",
+    "#637082",
+    "#b8b69e",
+    "#262e3d",
+    "#475264",
+    "#5d6775",
+    "#727a82",
+    "#bcc6cc",
+    "#d0d8de",
+    "#4c291f",
+    "#874832",
+    "#cfa064"
+  ],
+  "structures": {
+    "red": [
+      "#48141c",
+      "#882426",
+      "#c44332",
+      "#e87850"
+    ],
+    "steel": [
+      "#262e3d",
+      "#475264",
+      "#727a82",
+      "#bcc6cc",
+      "#d0d8de"
+    ],
+    "rust": [
+      "#2e1915",
+      "#4c291f",
+      "#874832",
+      "#cfa064"
+    ],
+    "teal": [
+      "#042846",
+      "#06567a",
+      "#26907a",
+      "#7ce4e8"
+    ]
+  }
+}

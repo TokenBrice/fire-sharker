@@ -33,7 +33,8 @@ export const LAGOON_DEFAULTS = {
   reef: { cell: 8, rMin: 1.6, rMax: 4.4, lobeRate: 0.65 },
   bar: { step: 7, sway: 1.5, waveLen: 24, rimLit: 'L3' }, // f3: rimLit = role of a sandbar's lit (up-left) rim
   coast: { shelfMin: 18, shelfSpan: 14, shelfAreaRef: 700, foamR: 3.4, anchorCell: 9, wetNear: 1.5, wetBand: 3.5, dropShadow: 3, reefInShelf: 0.6, barInShelf: 0.69, shallowWarp: 9, poolMax: 1600,
-    edgePoolMax: 0 }, // f3: water pockets touching the field edge with fewer px than this are tide pools too (not surf)
+    edgePoolMax: 0, // f3: water pockets touching the field edge with fewer px than this are tide pools too (not surf)
+    quayShadow: 0, foamMax: FOAM_STEPS - 1 }, // a2: opt-in hard-edge quay shadow/lap and tighter rock foam cap
   open: {
     fadeFrom: 26, fadeSpan: 18, darkT: 0.64, darkMin: 2400, darkClear: 22, reefT: 0.47, barT: 0.66,
     // authored shoals: one under each sea set-piece (radius = landmarkR x its half-diagonal), then free shoals in any
@@ -42,6 +43,7 @@ export const LAGOON_DEFAULTS = {
     // f3: lit drop-off lip role on lagoon pixels farther than `lipFar` px from any beach (open-sea shoals), so a
     // submerged shoal's rim does not read as a surf line round an island (default: the island shelves' L3)
     lipLit: 'L3', lipFar: 1e9,
+    extraShoals: null, // a2: optional authored [{ x, R, r, salt }] reef shoals (grow organic satellite lobes too)
   },
 };
 
@@ -239,6 +241,7 @@ export function planShoals(water, dLand, W, H, landmarks, O) {
     shoals.push({ x: cx, R: cR, r, salt: 100 + shoals.length });
     side++;
   }
+  if (O.extraShoals) for (const s of O.extraShoals) shoals.push(s); // a2
   // satellite lobes: each shoal grows one or two smaller shoals off its flank (multi-lobed reef flats, not discs)
   for (const s of shoals.slice()) {
     const n = 1 + (hash(s.salt, 7, 993) < O.lobe2 ? 1 : 0);
@@ -389,6 +392,18 @@ export function paintLagoonSea(sea, codes, quay, W, H, opts = {}) {
         if (beach[p] && dWater[p] <= C.wetBand && isSand(codes[p])) { codes[p] = dWater[p] <= C.wetNear ? wetNear : wetFar; stats.wet++; }
         continue;
       }
+      // a2: opt-in hard-edge quay/platform shadow & lap line (default quayShadow = 0 leaves Stage 3 untouched)
+      if (C.quayShadow > 0) {
+        const ql = (xx, RR) => xx >= 0 && xx < W && RR >= 0 && RR < H && quay[RR * W + xx] && land[RR * W + xx];
+        let qsh = false;
+        const ortho = Math.ceil(C.quayShadow * 0.6);
+        for (let k = 1; k <= C.quayShadow && !qsh; k++) {
+          if (ql(x - k, R + k)) qsh = true;
+          else if (k <= ortho && (ql(x - k, R) || ql(x, R + k))) qsh = true;
+        }
+        if (qsh) { codes[p] = lag[p] ? roles.L0 : CODE.DEEP_SH; stats.shadow++; continue; }
+        if (ql(x - 1, R) || ql(x + 1, R) || ql(x, R - 1) || ql(x, R + 1)) { codes[p] = CODE.LAP; continue; }
+      }
       if (pool[p]) {
         // tide pool: the bank's shadow on the up-left water, a lit lip on the far (lower-right) bank, calm lagoon
         const ln = (xx, RR) => !at(water, xx, RR);
@@ -400,7 +415,7 @@ export function paintLagoonSea(sea, codes, quay, W, H, opts = {}) {
       }
       // surf: scalloped band (union of discs on the anchors, clipped to the beach distance); the lut laps it
       const fd = Math.min(dBeach[p] - 1, dAnchor[p] - C.foamR);
-      if (fd < FOAM_STEPS - 1) { codes[p] = CODE.FOAM + Math.max(0, Math.floor(fd)); stats.foam++; continue; }
+      if (fd < C.foamMax) { codes[p] = CODE.FOAM + Math.max(0, Math.floor(fd)); stats.foam++; continue; }
       if (lag[p]) {
         stats.lagoon++;
         // drop-off lips: lit where deep water lies up-left (R + 1 is up the screen), dark where it lies down-right
