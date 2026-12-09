@@ -1,0 +1,1812 @@
+{
+  "version": 1,
+  "generator": "tools/artgen/stages/classic_s4_kit.mjs (PixelLab v2 Pro + clean.mjs)",
+  "stage": "classic_s4",
+  "image": "kit.png",
+  "palette": "assets/palettes/classic_s4.json",
+  "tileSize": 16,
+  "sheetCols": 16,
+  "tileCount": 100,
+  "tiles": [
+    {
+      "id": "plateau_v0",
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "plateau",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_ts_chasm_canyon/tile_12.png"
+    },
+    {
+      "id": "plateau_v1",
+      "x": 16,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "plateau",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_canyon_64/raw_1.png@(16,16)"
+    },
+    {
+      "id": "plateau_v2",
+      "x": 32,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "plateau",
+      "variant": 2,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_canyon_64/raw_1.png@(32,24)"
+    },
+    {
+      "id": "plateau_v3",
+      "x": 48,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "plateau",
+      "variant": 3,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_canyon_64/raw_0.png@(24,8)"
+    },
+    {
+      "id": "mesa_v0",
+      "x": 64,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "mesa",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_ts_canyon_mesa/tile_12.png"
+    },
+    {
+      "id": "mesa_v1",
+      "x": 80,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "mesa",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_canyon_64/raw_13.png@(20,20)"
+    },
+    {
+      "id": "scree_v0",
+      "x": 96,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "scree",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_ts_canyon_scree/tile_12.png"
+    },
+    {
+      "id": "scree_v1",
+      "x": 112,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "scree",
+      "variant": 1,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_scree_64/raw_2.png@(16,16)"
+    },
+    {
+      "id": "scree_v2",
+      "x": 128,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "scree",
+      "variant": 2,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_scree_64/raw_5.png@(24,24)"
+    },
+    {
+      "id": "scrub_v0",
+      "x": 144,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "scrub",
+      "variant": 0,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_12.png"
+    },
+    {
+      "id": "chasm_macro_r0c0",
+      "x": 160,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "chasm",
+      "variant": 0,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_chasm_64/raw_5.png@(2,2) quilt48 r0c0"
+    },
+    {
+      "id": "chasm_macro_r0c1",
+      "x": 176,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "chasm",
+      "variant": 1,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_chasm_64/raw_5.png@(2,2) quilt48 r0c1"
+    },
+    {
+      "id": "chasm_macro_r0c2",
+      "x": 192,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "chasm",
+      "variant": 2,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_chasm_64/raw_5.png@(2,2) quilt48 r0c2"
+    },
+    {
+      "id": "chasm_macro_r1c0",
+      "x": 208,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "chasm",
+      "variant": 3,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_chasm_64/raw_5.png@(2,2) quilt48 r1c0"
+    },
+    {
+      "id": "chasm_macro_r1c1",
+      "x": 224,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "chasm",
+      "variant": 4,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_chasm_64/raw_5.png@(2,2) quilt48 r1c1"
+    },
+    {
+      "id": "chasm_macro_r1c2",
+      "x": 240,
+      "y": 0,
+      "w": 16,
+      "h": 16,
+      "material": "chasm",
+      "variant": 5,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_chasm_64/raw_5.png@(2,2) quilt48 r1c2"
+    },
+    {
+      "id": "chasm_macro_r2c0",
+      "x": 0,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "chasm",
+      "variant": 6,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_chasm_64/raw_5.png@(2,2) quilt48 r2c0"
+    },
+    {
+      "id": "chasm_macro_r2c1",
+      "x": 16,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "chasm",
+      "variant": 7,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_chasm_64/raw_5.png@(2,2) quilt48 r2c1"
+    },
+    {
+      "id": "chasm_macro_r2c2",
+      "x": 32,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "chasm",
+      "variant": 8,
+      "kind": "macro",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_patch_chasm_64/raw_5.png@(2,2) quilt48 r2c2"
+    },
+    {
+      "id": "chasm_v0",
+      "x": 48,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "chasm",
+      "variant": 9,
+      "kind": "base",
+      "transitionPair": null,
+      "maskBits": null,
+      "corners": null,
+      "rawSource": "g4_ts_chasm_canyon/tile_06.png"
+    },
+    {
+      "id": "wang_water_canyon_m00",
+      "x": 64,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_06.png"
+    },
+    {
+      "id": "wang_water_canyon_m01",
+      "x": 80,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_05.png"
+    },
+    {
+      "id": "wang_water_canyon_m02",
+      "x": 96,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_02.png"
+    },
+    {
+      "id": "wang_water_canyon_m03",
+      "x": 112,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_03.png"
+    },
+    {
+      "id": "wang_water_canyon_m04",
+      "x": 128,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_10.png"
+    },
+    {
+      "id": "wang_water_canyon_m05",
+      "x": 144,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_01.png"
+    },
+    {
+      "id": "wang_water_canyon_m06",
+      "x": 160,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_04.png"
+    },
+    {
+      "id": "wang_water_canyon_m07",
+      "x": 176,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_13.png"
+    },
+    {
+      "id": "wang_water_canyon_m08",
+      "x": 192,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_07.png"
+    },
+    {
+      "id": "wang_water_canyon_m09",
+      "x": 208,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_14.png"
+    },
+    {
+      "id": "wang_water_canyon_m10",
+      "x": 224,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_11.png"
+    },
+    {
+      "id": "wang_water_canyon_m11",
+      "x": 240,
+      "y": 16,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_00.png"
+    },
+    {
+      "id": "wang_water_canyon_m12",
+      "x": 0,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_09.png"
+    },
+    {
+      "id": "wang_water_canyon_m13",
+      "x": 16,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_08.png"
+    },
+    {
+      "id": "wang_water_canyon_m14",
+      "x": 32,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_15.png"
+    },
+    {
+      "id": "wang_water_canyon_m15",
+      "x": 48,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "water_canyon",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "water_canyon",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_water_canyon/tile_12.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m00",
+      "x": 64,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_06.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m01",
+      "x": 80,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_05.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m02",
+      "x": 96,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_02.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m03",
+      "x": 112,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_03.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m04",
+      "x": 128,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_10.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m05",
+      "x": 144,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_01.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m06",
+      "x": 160,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_04.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m07",
+      "x": 176,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_13.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m08",
+      "x": 192,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_07.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m09",
+      "x": 208,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_14.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m10",
+      "x": 224,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_11.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m11",
+      "x": 240,
+      "y": 32,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_00.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m12",
+      "x": 0,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_09.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m13",
+      "x": 16,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_08.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m14",
+      "x": 32,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_15.png"
+    },
+    {
+      "id": "wang_chasm_canyon_m15",
+      "x": 48,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "chasm_canyon",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "chasm_canyon",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_chasm_canyon/tile_12.png"
+    },
+    {
+      "id": "wang_canyon_scree_m00",
+      "x": 64,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_06.png"
+    },
+    {
+      "id": "wang_canyon_scree_m01",
+      "x": 80,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_05.png"
+    },
+    {
+      "id": "wang_canyon_scree_m02",
+      "x": 96,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_02.png"
+    },
+    {
+      "id": "wang_canyon_scree_m03",
+      "x": 112,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_03.png"
+    },
+    {
+      "id": "wang_canyon_scree_m04",
+      "x": 128,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_10.png"
+    },
+    {
+      "id": "wang_canyon_scree_m05",
+      "x": 144,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_01.png"
+    },
+    {
+      "id": "wang_canyon_scree_m06",
+      "x": 160,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_04.png"
+    },
+    {
+      "id": "wang_canyon_scree_m07",
+      "x": 176,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_13.png"
+    },
+    {
+      "id": "wang_canyon_scree_m08",
+      "x": 192,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_07.png"
+    },
+    {
+      "id": "wang_canyon_scree_m09",
+      "x": 208,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_14.png"
+    },
+    {
+      "id": "wang_canyon_scree_m10",
+      "x": 224,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_11.png"
+    },
+    {
+      "id": "wang_canyon_scree_m11",
+      "x": 240,
+      "y": 48,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_00.png"
+    },
+    {
+      "id": "wang_canyon_scree_m12",
+      "x": 0,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_09.png"
+    },
+    {
+      "id": "wang_canyon_scree_m13",
+      "x": 16,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_08.png"
+    },
+    {
+      "id": "wang_canyon_scree_m14",
+      "x": 32,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_15.png"
+    },
+    {
+      "id": "wang_canyon_scree_m15",
+      "x": 48,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scree",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "canyon_scree",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scree/tile_12.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m00",
+      "x": 64,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_06.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m01",
+      "x": 80,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_05.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m02",
+      "x": 96,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_02.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m03",
+      "x": 112,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_03.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m04",
+      "x": 128,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_10.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m05",
+      "x": 144,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_01.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m06",
+      "x": 160,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_04.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m07",
+      "x": 176,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_13.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m08",
+      "x": 192,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_07.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m09",
+      "x": 208,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_14.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m10",
+      "x": 224,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_11.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m11",
+      "x": 240,
+      "y": 64,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_00.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m12",
+      "x": 0,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_09.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m13",
+      "x": 16,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_08.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m14",
+      "x": 32,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_15.png"
+    },
+    {
+      "id": "wang_canyon_scrub_m15",
+      "x": 48,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_scrub",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "canyon_scrub",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_scrub_v2/tile_12.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m00",
+      "x": 64,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 0,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 0,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_06.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m01",
+      "x": 80,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 1,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 1,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_05.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m02",
+      "x": 96,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 2,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 2,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_02.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m03",
+      "x": 112,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 3,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 3,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_03.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m04",
+      "x": 128,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 4,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 4,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_10.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m05",
+      "x": 144,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 5,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 5,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_01.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m06",
+      "x": 160,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 6,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 6,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_04.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m07",
+      "x": 176,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 7,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 7,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "lower"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_13.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m08",
+      "x": 192,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 8,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 8,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_07.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m09",
+      "x": 208,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 9,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 9,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_14.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m10",
+      "x": 224,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 10,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 10,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_11.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m11",
+      "x": 240,
+      "y": 80,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 11,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 11,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "lower",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_00.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m12",
+      "x": 0,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 12,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 12,
+      "corners": {
+        "NW": "lower",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_09.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m13",
+      "x": 16,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 13,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 13,
+      "corners": {
+        "NW": "upper",
+        "NE": "lower",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_08.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m14",
+      "x": 32,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 14,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 14,
+      "corners": {
+        "NW": "lower",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_15.png"
+    },
+    {
+      "id": "wang_canyon_mesa_m15",
+      "x": 48,
+      "y": 96,
+      "w": 16,
+      "h": 16,
+      "material": "canyon_mesa",
+      "variant": 15,
+      "kind": "transition",
+      "transitionPair": "canyon_mesa",
+      "maskBits": 15,
+      "corners": {
+        "NW": "upper",
+        "NE": "upper",
+        "SW": "upper",
+        "SE": "upper"
+      },
+      "rawSource": "g4_ts_canyon_mesa/tile_12.png"
+    }
+  ]
+}

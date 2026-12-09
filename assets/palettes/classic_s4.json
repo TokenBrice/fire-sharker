@@ -1,0 +1,75 @@
+{
+  "stage": "classic_s4",
+  "note": "v0.8 Classic Stage 4 'Chasm & Rail Yards' palette (task g4). 48 terrain colours (shared black + 4 sub-palettes <= 15 each): sea (12-stop dark abyssal gorge river in SEA_ROLES order for semantic water rows 266-271), chasm (8-stop blue-black abyss void, far ledges, mist/river thread, deep cliff shadow faces), canyon (14-stop rust-red/burnt-sienna/ochre plateau sandstone P0-P5, dark rocky scree R0-R3, dry olive-sage scrub S0-S3), steel (13-stop crushed ballast & creosote sleepers B0-B3, gunmetal truss/bastion steel G0-G5, weathered stone masonry M0-M2). All colours outside enemy-bullet hue band (280-340 @ S>0.55, V>0.55) and checked for 5-mode CVD bullet separation.",
+  "order": [
+    "sea",
+    "chasm",
+    "canyon",
+    "steel"
+  ],
+  "shared": {
+    "black": "#0b0d1a"
+  },
+  "sea": [
+    "#050a16",
+    "#091529",
+    "#0e2240",
+    "#153259",
+    "#1e4473",
+    "#2c5e91",
+    "#4c82b0",
+    "#143554",
+    "#1e4b70",
+    "#2c648a",
+    "#6c94ad",
+    "#a6c4d4"
+  ],
+  "chasm": [
+    "#060912",
+    "#0c1322",
+    "#141f35",
+    "#1f2f4a",
+    "#2e4564",
+    "#4c6b8c",
+    "#2b1615",
+    "#4c241b"
+  ],
+  "canyon": [
+    "#5e291d",
+    "#7d3b26",
+    "#a15030",
+    "#bf693c",
+    "#d6864d",
+    "#e4a96e",
+    "#3b1c18",
+    "#613024",
+    "#874730",
+    "#ab6542",
+    "#222914",
+    "#3b471f",
+    "#58662a",
+    "#7e8a3b"
+  ],
+  "steel": [
+    "#1c1719",
+    "#362925",
+    "#574136",
+    "#786358",
+    "#1a1f29",
+    "#2c3442",
+    "#434e5e",
+    "#5f6d7f",
+    "#8695a6",
+    "#b8c6d1",
+    "#6e5a4f",
+    "#968070",
+    "#c4ad96"
+  ],
+  "structures": {
+    "brick": ["#4f201a", "#7c3326", "#a84b32", "#c86d48"],
+    "timber": ["#2e1d16", "#543525", "#7d5238", "#a87652"],
+    "slate": ["#1d232e", "#343e4f", "#536278", "#7d8fa6", "#b2c1cf"],
+    "rust": ["#3d1c16", "#6b3020", "#994b2c", "#c26c3d"],
+    "canvas": ["#6e5c4a", "#99856d", "#c2ae92", "#ded0b8"]
+  }
+}
