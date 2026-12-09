@@ -147,15 +147,16 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s7.json',
     subPalettes: ['sea', 'city', 'accents'],
     landmarkPack: 'assets/sprites/classic_s7-landmarks',
-    hashes: [
-      'e60a877c9c4be7a8284863c9ca671754fe6f28d5f6d4e8520ca74aed8984e4e0',
-      'b548206a458e9c53ef49fd0c181a89087c64ade4967546372d0e8a81f381837b',
-      '13e9dbc156cdfc174d5b2184312e0e35896e8438d4657c2a34f6a9137c41bf6f',
-      'e962289f28e16c47d62e2dc7502fcefbde015544d1862edf51164c115c50835e',
-      'e54ffddbde5b186b3b07ec60f62bbe3758ca6c791c2e4d53fed184b281dd23f1',
+    hashes: [ // q5: re-pinned
+      '4a7d023cb06600aafd786e1fea79dd2de0f8423f3ee5d6fa8f08666d8774cac6',
+      '147e4abd0c293f956cbde6596895228f68cf2a64e0178cc0a37a59795b3cd875',
+      '331bc039ce8b7d85f05e8da0446adaa4501617ad2591ad2e0b5827dca9f614a8',
+      '96c80ed14f6303170d3ddb5bb5d3058ef251a1af7acbd31e16b66a4518bd8729',
+      'f5f809079c9ace9141a0b477de8ccea961f2450ec6f8acbd7747df114b3bc96d',
     ],
-    landmarks: { min: 10, max: 14, types: 6 },
+    landmarks: { min: 10, max: 14, types: 8 },
     blitRow2x: 6880, // crosses the Grand Canal basin, waterfront warehouses, concrete piers and turquoise water
+    seaLandmarks: ['cargo_barge', 'cargo_barge_timber'], // end q5
   },
   // end t7
   // t10 (append): Classic Stage 10 "Citadel Stronghold" — coded fortress ramparts, oily moats, furnace courts & keep forecourt
@@ -181,13 +182,13 @@ const STAGES: readonly StageExpect[] = [
     palette: 'assets/palettes/classic_s4.json',
     subPalettes: ['sea', 'chasm', 'canyon', 'steel'],
     landmarkPack: 'assets/sprites/classic_s4-landmarks',
-    hashes: [
-      '6d286dae6af29912e5dcebec984073bb0959960c6a63bccda7c7cbbc2d4c2620',
-      'dbf0fe2a38cc8405b8d0e54019881cdc821d4c3821e6e0c96b6758c269a8b531',
-      '10cfd227eefad310e8f7ad6d81ab70ac5f0744390df9776f823f94d174a16268',
+    hashes: [ // q5: re-pinned
+      'b550181f4a4f831e88deba2a7efcaeceb21d4b2048425827e11fa7cad1d31fb7',
+      '345d96151b79936955310d952d3ae00c002b750065b9065c4d7ed29bd4548867',
+      '798dada322bdec7fd00efdf88d6f8f088a69fe26c55109eab858d44674367b75',
       '909173f5c4bda494e5ab6a0252833adfa19568a33d7f67f0a76bb7f9812d2d53',
       '1efbe392d2fc5afa4e17c1d6dfe8fb6181c0d0574120454e0d7bfc48a12a3665',
-    ],
+    ], // end q5
     landmarks: { min: 10, max: 14, types: 8 },
     blitRow2x: 4200, // crosses the dual-chasm viaducts, bastions, steel trusses, and canyon plateau
   },

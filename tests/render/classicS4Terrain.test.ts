@@ -94,7 +94,7 @@ describe('classic_s4 terrain kit & rail alignment (g4)', () => {
     expect(new Set(map.landmarks.map((l) => l.id)).size).toBe(8);
   });
 
-  it('every rail enemy spawn in classic_s4 sits directly on a drawn steel rail track', () => {
+  it('every rail enemy in classic_s4 sits on drawn steel rail track along its full eastward travel path', () => {
     const steelStart = 1 + (palette.sea as string[]).length + (palette.chasm as string[]).length + (palette.canyon as string[]).length;
     const railHeadCode = steelStart + 9 + 1; // G5 (#b8c6d1) is index 9 in steel ramp (1-based palette codes)
     expect(tileset.colors[railHeadCode - 1]).toBe('#b8c6d1');
@@ -105,14 +105,26 @@ describe('classic_s4 terrain kit & rail alignment (g4)', () => {
 
     for (const ev of railEvents) {
       for (let i = 0; i < ev.count; i++) {
-        const x = ((ev.xFracBps + i * ev.xStepBps) * 270) / 10_000;
+        const x0 = ((ev.xFracBps + i * ev.xStepBps) * 270) / 10_000;
         const y = ev.atScrollPx + 360;
-        let railHits = 0;
+        // At spawn: N-S track has two parallel rail heads within ±6 px horizontally
+        let spawnHits = 0;
         for (let dx = -6; dx <= 6; dx++) {
-          if (codeAt(x + dx, y) === railHeadCode) railHits++;
+          if (codeAt(x0 + dx, y) === railHeadCode) spawnHits++;
         }
-        // Two parallel rails (left & right rail heads) at ±4..5 px around track centre
-        expect(railHits, `${ev.enemyId}[${i}] @ (${x.toFixed(1)}, ${y})`).toBeGreaterThanOrEqual(2);
+        expect(spawnHits, `${ev.enemyId}[${i}] spawn @ (${x0.toFixed(1)}, ${y})`).toBeGreaterThanOrEqual(2);
+        // Across full eastward scroll_ground drift (+68 px): every car wheelset (±2 px horizontally, ±6 px vertically)
+        // sits directly on drawn gleaming steel rail heads (G5 #b8c6d1) along the E-W transfer spurs and diamond crossings
+        for (let step = 0; step <= 68; step += 4) {
+          const x = Math.min(266, x0 + step);
+          let railHits = 0;
+          for (let dx = -2; dx <= 2; dx++) {
+            for (let dy = -6; dy <= 6; dy++) {
+              if (codeAt(x + dx, y + dy) === railHeadCode) railHits++;
+            }
+          }
+          expect(railHits, `${ev.enemyId}[${i}] path +${step}px @ (${x.toFixed(1)}, ${y})`).toBeGreaterThanOrEqual(2);
+        }
       }
     }
   });

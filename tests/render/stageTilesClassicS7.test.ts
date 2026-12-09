@@ -7,7 +7,10 @@
 //     the dominant roof & street palette tones.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { CLASSIC_STAGE_7 } from '@content/classic/classicStages6to10';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
+import { ENEMIES } from '@content/enemies';
+import type { ScrollSpawnEventDef } from '@content/types';
 import { MAP_COLS, SPECIAL_BASE, locatePixel } from '@render/terrain/stageTiles/geometry';
 
 const ROOT = new URL('../../', import.meta.url);
@@ -23,7 +26,9 @@ const COL_W = 270 / 20;
 
 const codeAt = (x: number, worldY: number): number => {
   const { row, col, lx, ly } = locatePixel(x, worldY);
-  return tiles[cells[row * MAP_COLS + col]! * 256 + ly * 16 + lx]!;
+  const r = Math.max(0, Math.min(map.rows - 1, row));
+  const c = Math.max(0, Math.min(MAP_COLS - 1, col));
+  return tiles[cells[r * MAP_COLS + c]! * 256 + ly * 16 + lx]!;
 };
 const rgb = (h: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number];
 const value = (h: string): number => Math.max(...rgb(h));
@@ -131,5 +136,37 @@ describe('classic_s7 stage tiles (Metropolis & Canal)', () => {
     expect(map.landmarks.some((l) => l.id === 'v8_landmark_harbour_crane')).toBe(true);
     expect(map.landmarks.some((l) => l.id === 'v8_landmark_clock_tower')).toBe(true);
     expect(map.landmarks.some((l) => l.id === 'v8_landmark_domed_hall')).toBe(true);
+    expect(map.landmarks.some((l) => l.id === 'v8_landmark_cathedral_spire')).toBe(false);
+  });
+
+  it('places every ground-unit spawn and eastward travel path on streets, plazas, quays, or bridges (never tall rooftops)', () => {
+    const events: readonly ScrollSpawnEventDef[] = CLASSIC_STAGE_7.segments.flatMap((s) => (s.kind === 'scroll_map' ? s.events : []));
+    const groundEvents = events.filter((e) => e.path === 'scroll_ground');
+    expect(groundEvents.length).toBeGreaterThanOrEqual(20);
+
+    // Tall sunlit steel-blue skyscraper roofs (SB2..SB4) are forbidden everywhere; high bright concrete roofs (CN3..CN4)
+    // are forbidden across urban districts (y < 214*16), while flat concrete quay decks at the Grand Canal (y >= 214*16) use CN3.
+    const steelRoofHexes = new Set([palette.city[6]!, palette.city[7]!, palette.city[8]!].map((h) => h.toLowerCase()));
+    const concreteRoofHexes = new Set([palette.city[12]!, palette.city[13]!].map((h) => h.toLowerCase()));
+
+    for (const ev of groundEvents) {
+      const moveSpeedFx = ENEMIES[ev.enemyId]?.moveSpeedFx ?? 0;
+      const drift = Math.round((360 * moveSpeedFx) / 256);
+      for (let i = 0; i < ev.count; i++) {
+        const x0 = ((ev.xFracBps + i * ev.xStepBps) * 270) / 10_000;
+        const y = ev.atScrollPx + 360;
+        const isUrban = y < 214 * 16;
+        for (let step = 0; step <= drift; step += 6) {
+          const x = Math.min(264, x0 + step);
+          const c = codeAt(x, y);
+          expect(c, `${ev.enemyId}[${i}] +${step}px @ (${x.toFixed(1)},${y}) not water`).toBeLessThan(SPECIAL_BASE);
+          const hex = tileset.colors[c - 1]!.toLowerCase();
+          expect(steelRoofHexes.has(hex), `${ev.enemyId}[${i}] +${step}px @ (${x.toFixed(1)},${y}) steel roof ${hex}`).toBe(false);
+          if (isUrban) {
+            expect(concreteRoofHexes.has(hex), `${ev.enemyId}[${i}] +${step}px @ (${x.toFixed(1)},${y}) concrete roof ${hex}`).toBe(false);
+          }
+        }
+      }
+    }
   });
 });

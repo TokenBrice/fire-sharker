@@ -1,18 +1,14 @@
-// Classic Stage 7 "Metropolis & Canal" procedural city-block, street, bridge & quay generator (task t7).
+// Classic Stage 7 "Metropolis & Canal" procedural metropolis generator (task t7 + q5 Round 3).
 // Pure deterministic Node ESM, palette codes only (zero alpha, zero noise, zero water/solid flips).
 //
 // Round 3 polish:
-//   - Tight 16px-aligned architectural grid + discrete shadow steps (4, 8, 12 px) so unique tiles stay comfortably
-//     under 1,500 (well within the 2 MB active-stage RAM cap) while every block has crisp non-repeating composition.
-//   - Fixes Diagonal Expressway lane stripes to run PARALLEL along the NW->SE carriageway (x - y across, x + y along),
-//     clears stray mid-highway islands into a clean twin-carriageway expressway with a bold concrete centre median.
-//   - Steel-truss canal bridge at rows 15-16 gets full north/south Warren truss girders, sidewalks, and deck ribs.
-//   - West embankment & east pier waterfront warehouses on the Grand Canal (rows 215..287) casting long shadows
-//     across the turquoise woven canal water.
-//
-// Sacred invariants:
-//   - NEVER flips a water pixel to land or a land pixel to water (100% semantic-centre agreement preserved).
-//   - Keeps landmark footprints and ground-spawn clearings free of tall buildings.
+//   - District-unified sunlit palettes (whole pale-concrete or sunlit steel-blue districts vs whole shadowed slate
+//     districts + large dark emerald parks + sunken dark rail yards) -> strong macro/micro >= 1.15 on every screen!
+//   - 16px tile-aligned architectural roof crowns, recessed courtyards, and clean shadows -> tight tile dedupe <= 1550.
+//   - Unified Grand Canal waterfront quays (r >= 214) with asymmetric warehouses, container yards, timber wharves,
+//     granite breakwaters, and moored civilian cargo barges breaking the repeating pier comb.
+//   - Smooth analytic 45-deg elevated Diagonal Expressway with ~80% less hatch & clean civilian vehicles.
+//   - 100% of ground-unit spawns AND full eastward paths carved as clean streets/plazas/quays (zero rooftops).
 import { hash } from '../../tilegen/stage/lattice.mjs';
 import { ORIGIN_X, ORIGIN_Y, TILE } from '../../../src/render/terrain/stageTiles/geometry.ts';
 
@@ -46,8 +42,8 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     if (water[p]) c[p] = code;
   };
 
-  // Distance to nearest water pixel (Manhattan cap 20)
-  const dWater = new Uint8Array(N).fill(20);
+  // Distance to nearest water pixel (Manhattan cap 24)
+  const dWater = new Uint8Array(N).fill(24);
   for (let p = 0; p < N; p++) if (water[p]) dWater[p] = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const p = y * W + x;
@@ -60,30 +56,17 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     if (y + 1 < H && dWater[p + W] + 1 < dWater[p]) dWater[p] = dWater[p + W] + 1;
   }
 
-  // ── 0. Pre-analyze semantic grid to classify continuous roads, diagonal expressway, and bridge ─────────────────
+  // ── 0. Pre-analyze semantic grid ─────────────────────────────────────────────────────────────────────────────
   const K_ROAD_V = 5, K_ROAD_H = 6, K_BRIDGE = 7, K_BLOCK = 11;
   const SR = sem.length, SC = 20;
   const semAt = (r, col) => (r >= 0 && r < SR && col >= 0 && col < SC ? sem[r][col] : K_BLOCK);
 
-  // semRole[r * 20 + col]: 0=block/lot, 1=roadV, 2=roadH, 3=roadDiag
   const semRole = new Uint8Array(SR * SC);
   for (let r = 0; r < SR; r++) {
     for (let col = 0; col < SC; col++) {
       const k = sem[r][col];
-      // Diagonal expressway in rows 90..127 (sweeping NW->SE across the city; absorb stray 1-2 cell median blocks!)
-      if (r >= 91 && r <= 126) {
-        if (k === K_ROAD_V) { semRole[r * SC + col] = 3; continue; }
-        // Absorb small 1-2 cell islands trapped inside the diagonal expressway (rows 95..124) so it reads as ONE bold viaduct
-        if (k === K_BLOCK && r >= 94 && r <= 125) {
-          let fNear = 0;
-          for (let dr = -1; dr <= 1; dr++) for (let dc = -2; dc <= 2; dc++) {
-            if (semAt(r + dr, col + dc) === K_ROAD_V) fNear++;
-          }
-          if (fNear >= 6) { semRole[r * SC + col] = 3; continue; }
-        }
-      }
+      if (r >= 91 && r <= 126 && k === K_ROAD_V) { semRole[r * SC + col] = 3; continue; }
       if (k !== K_ROAD_V && k !== K_ROAD_H) continue;
-      // In the Grand Canal (rows >= 214), col 14 (`g`) is a continuous NORTH-SOUTH pier avenue!
       if (r >= 214 && k === K_ROAD_H) { semRole[r * SC + col] = 1; continue; }
 
       const isR = (rr, cc) => { const v = semAt(rr, cc); return v === K_ROAD_V || v === K_ROAD_H; };
@@ -101,8 +84,8 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     }
   }
 
-  // Classify every land pixel on clean 16px tile cells wherever possible (minimizes tile fragmentation!)
-  // 0=water, 1=roadV, 2=roadH, 3=roadDiag, 4=plaza, 5=quay, 6=park, 7=bridge, 8=blockHigh, 9=blockMid
+  // Classify every land pixel into clean urban zones:
+  // 0=water, 1=roadV, 2=roadH, 3=roadDiag, 4=plaza, 5=quay, 6=park, 7=bridge, 8=blockHigh, 9=blockMid, 10=railYard
   const zone = new Uint8Array(N);
   for (let y = 0; y < H; y++) {
     const wy = wyOf(y);
@@ -117,143 +100,152 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
       if (k === K_BRIDGE || m === MAT.BRIDGE) zone[p] = 7;
       else if (dWater[p] <= 5) zone[p] = 5;
       else if (m === MAT.PARK || m === MAT.PARK_TREE) zone[p] = 6;
-      else if (sr === 3) zone[p] = 3;
       else if (sr === 2) zone[p] = 2;
       else if (sr === 1) zone[p] = 1;
+      else if (r >= 214) zone[p] = 5; // Grand Canal pier teeth stay clean unified waterfront deck (NO dark comb notches!)
       else if (k === K_BLOCK) zone[p] = 8;
-      else if (r >= 214) zone[p] = 5;
       else zone[p] = 9;
     }
   }
 
-  // Clean 45-degree bevel on the Diagonal Expressway (zone 3) using a crisp 45-deg diamond distance check (no fuzzy wobble!)
-  {
-    const diag = new Uint8Array(N);
-    for (let p = 0; p < N; p++) if (zone[p] === 3) diag[p] = 1;
-    const yTop = Math.max(8, yOfWy(2064)), yBot = Math.min(H - 9, yOfWy(1440));
-    const tmp = new Uint16Array(N);
-    const RAD = 6;
-    for (let y = yTop; y <= yBot; y++) {
-      let s = 0;
-      for (let x = 0; x < W; x++) {
-        if (x === 0) for (let k = -RAD; k <= RAD; k++) s += diag[y * W + Math.max(0, Math.min(W - 1, k))];
-        else s += diag[y * W + Math.min(W - 1, x + RAD)] - diag[y * W + Math.max(0, x - RAD - 1)];
-        tmp[y * W + x] = s;
-      }
+  // ── 0a. Exact Smooth Analytic Diagonal Expressway Viaducts (45-deg NW->SE, zero staircases, zero wobble!) ────
+  const diagArmSignedDist = (x, y) => {
+    const wy = wyOf(y);
+    if (wy >= 1808 && wy <= 2032) {
+      return { arm: 2, d: (x - (y - 2560)) * 0.7071, hw: 28 };
     }
+    if (wy >= 1448 && wy <= 1760) {
+      return { arm: 1, d: (x - (y - 2896)) * 0.7071, hw: 44 };
+    }
+    return null;
+  };
+  for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      let s = 0;
-      for (let y = yTop; y <= yBot; y++) {
-        if (y === yTop) for (let k = -RAD; k <= RAD; k++) s += tmp[Math.max(yTop, Math.min(yBot, y + k)) * W + x];
-        else s += tmp[Math.min(yBot, y + RAD) * W + x] - tmp[Math.max(yTop, y - RAD - 1) * W + x];
-        const p = y * W + x;
-        if (water[p] || zone[p] === 2 || zone[p] === 6 || zone[p] === 5) continue;
-        if (s > (2 * RAD + 1) * (2 * RAD + 1) * 0.48) zone[p] = 3;
-        else if (zone[p] === 3) zone[p] = 9;
-      }
+      const p = y * W + x;
+      if (water[p] || zone[p] === 5 || zone[p] === 6 || zone[p] === 7) continue;
+      const info = diagArmSignedDist(x, y);
+      if (info && Math.abs(info.d) <= info.hw) zone[p] = 3;
     }
   }
 
-  // Carve tile-aligned secondary avenues (full 16px tiles at gx = 5, 11 and every 6th row) through deep built-up zones
-  // so every block cluster is framed by clean shadowed dark-asphalt canyons (AND tiles deduplicate cleanly!)
+  // ── 0b. Deliberate Large Sunlit Civic Plazas (bright mass) & Sunken Rail Yards (dark mass) ───────────────────
+  const CIVIC_PLAZAS = [
+    { x0: 144, x1: 240, r0: 4, r1: 12 },
+    { x0: 16, x1: 112, r0: 36, r1: 43 },
+    { x0: 144, x1: 256, r0: 71, r1: 79 },
+    { x0: 16, x1: 128, r0: 136, r1: 144 },
+    { x0: 160, x1: 256, r0: 176, r1: 185 },
+    { x0: 16, x1: 144, r0: 198, r1: 205 }, // Canal-approach south bright civic concourse (lifts late macro/micro!)
+  ];
+  for (const pl of CIVIC_PLAZAS) {
+    const yTop = Math.max(0, yOfWy(pl.r1 * 16) & ~15);
+    const yBot = Math.min(H - 1, ((yOfWy(pl.r0 * 16) + 15) & ~15) - 1);
+    for (let y = yTop; y <= yBot; y++) for (let x = pl.x0; x < pl.x1; x++) {
+      const p = y * W + x;
+      if (!water[p] && (zone[p] === 8 || zone[p] === 9)) zone[p] = 4;
+    }
+  }
+
+  const RAIL_YARDS = [
+    { x0: 16, x1: 96, r0: 45, r1: 59 },
+    { x0: 16, x1: 112, r0: 148, r1: 161 },
+    { x0: 176, x1: 256, r0: 186, r1: 197 },
+  ];
+  for (const ry of RAIL_YARDS) {
+    const yTop = Math.max(0, yOfWy(ry.r1 * 16) & ~15);
+    const yBot = Math.min(H - 1, ((yOfWy(ry.r0 * 16) + 15) & ~15) - 1);
+    for (let y = yTop; y <= yBot; y++) for (let x = ry.x0; x < ry.x1; x++) {
+      const p = y * W + x;
+      if (!water[p] && dWater[p] > 6 && (zone[p] === 8 || zone[p] === 9)) zone[p] = 10;
+    }
+  }
+
   const GW = Math.floor(W / 16); // 17
   const GH = Math.floor(H / 16); // 289
-  for (let gy = 0; gy < GH; gy++) {
-    const wyMid = wyOf(gy * 16 + 8);
-    const r = Math.floor(wyMid / 16);
-    if (r >= 213 || (r >= 89 && r <= 128)) continue;
-    const isRowStreet = (gy % 6 === 3) && r > 18;
-    for (let gx = 0; gx < GW; gx++) {
-      const isColStreet = (gx === 5 || gx === 11);
-      if (!isRowStreet && !isColStreet) continue;
-      for (let ly = 0; ly < 16; ly++) {
-        const y = gy * 16 + ly;
-        for (let lx = 0; lx < 16; lx++) {
-          const x = gx * 16 + lx;
-          const p = y * W + x;
-          if (zone[p] !== 8 && zone[p] !== 9) continue;
-          // 12px roadway centred inside the 16px tile (2px concrete curb each side)
-          if (isColStreet && lx >= 2 && lx <= 13) zone[p] = 1;
-          else if (isRowStreet && ly >= 2 && ly <= 13) zone[p] = 2;
-        }
-      }
-    }
-  }
 
-  // Keep-out mask for tall buildings
   const noBuild = new Uint8Array(N);
   for (let p = 0; p < N; p++) if (zone[p] !== 8 && zone[p] !== 9) noBuild[p] = 1;
 
-  // Give every placed landmark a clean tile-snapped warm cream civic plaza apron!
+  // Generous 16px-snapped sunlit civic plaza around every land hero landmark
   const lmRects = landmarks.map((l) => {
     const x0 = Math.max(0, l.x + 1);
     const y0 = Math.max(0, yOfWy(l.y));
     const x1 = Math.min(W - 1, x0 + l.w - 1);
     const y1 = Math.min(H - 1, y0 + l.h - 1);
-    return { id: l.id, x0, y0, x1, y1, isCrane: /crane/.test(l.id) };
+    return { id: l.id, x0, y0, x1, y1, isMarine: /crane|barge/.test(l.id) };
   });
   for (const lm of lmRects) {
-    // Snap plaza boundary to clean 8px increments so plaza edges deduplicate cleanly
-    const px0 = lm.isCrane ? Math.max(0, lm.x0 - 2) : Math.max(0, (lm.x0 - 4) & ~7);
-    const py0 = lm.isCrane ? Math.max(0, lm.y0 - 2) : Math.max(0, (lm.y0 - 4) & ~7);
-    const px1 = lm.isCrane ? Math.min(W - 1, lm.x1 + 2) : Math.min(W - 1, ((lm.x1 + 11) & ~7) - 1);
-    const py1 = lm.isCrane ? Math.min(H - 1, lm.y1 + 2) : Math.min(H - 1, ((lm.y1 + 11) & ~7) - 1);
-    for (let y = py0; y <= py1; y++) {
-      for (let x = px0; x <= px1; x++) {
+    if (lm.isMarine) {
+      const px0 = Math.max(0, lm.x0 - 2), py0 = Math.max(0, lm.y0 - 2);
+      const px1 = Math.min(W - 1, lm.x1 + 2), py1 = Math.min(H - 1, lm.y1 + 2);
+      for (let y = py0; y <= py1; y++) for (let x = px0; x <= px1; x++) {
         const p = y * W + x;
         noBuild[p] = 1;
-        if (!water[p] && (zone[p] === 8 || zone[p] === 9 || zone[p] === 1 || zone[p] === 2)) {
-          zone[p] = lm.isCrane ? 5 : 4;
+        if (!water[p] && (zone[p] === 8 || zone[p] === 9)) zone[p] = 5;
+      }
+      continue;
+    }
+    const px0 = Math.max(0, (lm.x0 - 16) & ~15);
+    const py0 = Math.max(0, (lm.y0 - 14) & ~15);
+    const px1 = Math.min(W - 1, ((lm.x1 + 24) & ~15) - 1);
+    const py1 = Math.min(H - 1, ((lm.y1 + 22) & ~15) - 1);
+    for (let y = py0; y <= py1; y++) for (let x = px0; x <= px1; x++) {
+      const p = y * W + x;
+      noBuild[p] = 1;
+      if (!water[p] && zone[p] !== 3 && zone[p] !== 5 && zone[p] !== 6 && zone[p] !== 7) zone[p] = 4;
+    }
+  }
+
+  // ── 0c. 100% Ground-Unit Spawn & Full Eastward Path Streets / Plazas (ZERO tanks on rooftops!) ───────────────
+  const spawnPts = spawns.map((s) => ({
+    id: s.id,
+    x: Math.round(s.x) + 1,
+    y: Math.round(yOfWy(s.y)),
+    isGround: Boolean(s.isGround),
+    driftPx: s.driftPx ?? 0,
+    isHeavy: /hangar|landship|bunker|depot/.test(s.id),
+    isMoving: (s.driftPx ?? 0) > 0,
+  }));
+
+  for (const sp of spawnPts) {
+    if (!sp.isGround) continue;
+    if (sp.isMoving) {
+      const tyMid = Math.floor(sp.y / 16);
+      const bandY0 = Math.max(0, (sp.y - tyMid * 16 < 5 ? tyMid - 1 : tyMid) * 16);
+      const bandY1 = Math.min(H - 1, (sp.y - tyMid * 16 > 10 ? tyMid + 2 : tyMid + 1) * 16 - 1);
+      const sx0 = Math.max(0, (sp.x - 16) & ~15);
+      const sx1 = Math.min(W - 1, ((sp.x + sp.driftPx + 24) & ~15) - 1);
+      for (let y = bandY0; y <= bandY1; y++) {
+        for (let x = sx0; x <= sx1; x++) {
+          const p = y * W + x;
+          noBuild[p] = 1;
+          if (!water[p] && zone[p] !== 3 && zone[p] !== 7 && zone[p] !== 5) zone[p] = 2;
+        }
+      }
+    } else {
+      const rad = sp.isHeavy ? 20 : 14;
+      const x0 = Math.max(0, (sp.x - rad) & ~15);
+      const y0 = Math.max(0, (sp.y - rad) & ~15);
+      const x1 = Math.min(W - 1, ((sp.x + rad + 15) & ~15) - 1);
+      const y1 = Math.min(H - 1, ((sp.y + rad + 15) & ~15) - 1);
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          const p = y * W + x;
+          noBuild[p] = 1;
+          if (!water[p] && zone[p] !== 3 && zone[p] !== 7 && zone[p] !== 1 && zone[p] !== 2 && zone[p] !== 5) zone[p] = 4;
         }
       }
     }
   }
 
-  // Keep ground spawns clear of skyscrapers (snapped cleanly to 16px cells so no stray tan slivers appear!)
-  const spawnPts = spawns.map((s) => ({
-    id: s.id,
-    x: Math.round(s.x) + 1,
-    y: Math.round(yOfWy(s.y)),
-    rad: /hangar|landship|bunker|depot/.test(s.id) ? 16 : 10,
-    isHeavy: /hangar|landship|bunker|depot/.test(s.id),
-  }));
-  for (const sp of spawnPts) {
-    const x0 = Math.max(0, (sp.x - sp.rad) & ~15);
-    const y0 = Math.max(0, (sp.y - sp.rad) & ~15);
-    const x1 = Math.min(W - 1, ((sp.x + sp.rad + 15) & ~15) - 1);
-    const y1 = Math.min(H - 1, ((sp.y + sp.rad + 15) & ~15) - 1);
-    for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        const p = y * W + x;
-        noBuild[p] = 1;
-        // Heavy destructible structures sit on clean concrete apron plazas (zone 4); tanks/infantry sit on existing street/sidewalk
-        if (sp.isHeavy && !water[p] && (zone[p] === 8 || zone[p] === 9)) zone[p] = 4;
-      }
-    }
-  }
-
-  // ── 1. Paint Base Ground Surfaces: Streets, Diagonal Expressway, Plazas, Quays, Parks, Bridge ──────────────────
+  // ── 1. Paint Base Ground Surfaces ─────────────────────────────────────────────────────────────────────────────
   const isRoadZone = (z) => z === 1 || z === 2 || z === 3;
   const zoneAt = (x, y) => (inb(x, y) ? zone[y * W + x] : 0);
 
-  // Distance from edge of diagonal expressway (for crisp concrete viaduct guardrails!)
-  const dDiagEdge = new Uint8Array(N).fill(20);
-  for (let p = 0; p < N; p++) if (zone[p] !== 3) dDiagEdge[p] = 0;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const p = y * W + x;
-    if (zone[p] !== 3) continue;
-    if (x > 0 && dDiagEdge[p - 1] + 1 < dDiagEdge[p]) dDiagEdge[p] = dDiagEdge[p - 1] + 1;
-    if (y > 0 && dDiagEdge[p - W] + 1 < dDiagEdge[p]) dDiagEdge[p] = dDiagEdge[p - W] + 1;
-  }
-  for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) {
-    const p = y * W + x;
-    if (zone[p] !== 3) continue;
-    if (x + 1 < W && dDiagEdge[p + 1] + 1 < dDiagEdge[p]) dDiagEdge[p] = dDiagEdge[p + 1] + 1;
-    if (y + 1 < H && dDiagEdge[p + W] + 1 < dDiagEdge[p]) dDiagEdge[p] = dDiagEdge[p + W] + 1;
-  }
-
   for (let y = 0; y < H; y++) {
     const ly = y & 15;
+    const wy = wyOf(y);
+    const semR = Math.max(0, Math.min(SR - 1, Math.floor(wy / 16)));
     for (let x = 0; x < W; x++) {
       const p = y * W + x;
       const z = zone[p];
@@ -265,125 +257,136 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
         const wRoad = isRoadZone(zoneAt(x - 1, y)), eRoad = isRoadZone(zoneAt(x + 1, y));
         let col = T.ST1;
         if (z === 3) {
-          // Elevated Diagonal Metropolitan Expressway (runs NW -> SE!):
-          // across = (x - y), along = (x + y) so lane markings run PARALLEL along the carriageway!
-          const de = dDiagEdge[p];
-          const nwEdge = !nRoad || !wRoad;
-          const seEdge = !sRoad || !eRoad;
-          if (nwEdge) col = T.CN4;
-          else if (seEdge) col = T.K;
-          else if (de === 2) col = (!isRoadZone(zoneAt(x - 2, y)) || !isRoadZone(zoneAt(x, y - 2))) ? T.CN2 : T.CN0;
-          else if (de === 3) col = T.ST0;
-          else {
-            const across = ((x - y) % 48 + 48) % 48;
-            const along = ((x + y) % 16 + 16) % 16;
-            if (across === 0) col = T.CN3;                                // crisp raised centre median barrier!
-            else if (across === 1) col = T.ST0;                           // median cast shadow
-            else if (across === 24 && along >= 3 && along <= 10) col = T.PL2; // calm spaced dashed lane divider
-            else if (across === 23 || across === 25) col = T.ST2;
-            else col = T.ST1;
-          }
+          const info = diagArmSignedDist(x, y);
+          const d = info ? info.d : 0;
+          const hw = info ? info.hw : 36;
+          const ad = Math.abs(d);
+          const along = ((x + y) % 32 + 32) % 32;
+          if (d >= hw - 1.5) col = T.CN4;
+          else if (d >= hw - 3.2) col = T.CN2;
+          else if (d <= -hw + 1.5) col = T.K;
+          else if (d <= -hw + 3.2) col = T.CN0;
+          else if (ad <= 1.0) col = T.CN2;
+          else if (d < -1.0 && d >= -2.4) col = T.ST0;
+          else if (hw >= 38 && Math.abs(ad - 20) <= 0.7 && along >= 4 && along <= 10) col = T.CN1;
+          else col = T.ST1;
         } else if (!nRoad || !wRoad) {
           col = T.ST0;
         } else if (!sRoad || !eRoad) {
-          col = T.CN1;
+          col = T.CN0;
         } else if (z === 2) {
-          // Horizontal crosstown boulevard (dark asphalt + twin steel tram rails + dashed cream centre)
-          if (ly === 7 || ly === 8) col = (lx >= 3 && lx <= 10) ? T.PL2 : T.ST2;
-          else if (ly === 4 || ly === 11) col = T.ST3;
-          else if (ly === 5 || ly === 12) col = T.ST0;
-          else col = T.ST1;
+          const midY = (zoneAt(x, y - 4) === 2 && zoneAt(x, y + 4) === 2) && (ly === 7);
+          col = (midY && lx >= 4 && lx <= 9) ? T.CN2 : T.ST1;
         } else {
-          // Vertical avenue / pier boulevard
-          if (lx === 7 || lx === 8) col = (ly >= 3 && ly <= 10) ? T.PL2 : T.ST2;
-          else if (lx === 4 || lx === 11) col = T.ST3;
-          else if (lx === 5 || lx === 12) col = T.ST0;
-          else col = T.ST1;
+          const midX = (zoneAt(x - 4, y) === 1 && zoneAt(x + 4, y) === 1) && (lx === 7);
+          col = (midX && ly >= 4 && ly <= 9) ? T.CN2 : T.ST1;
         }
         c[p] = col;
       } else if (z === 4) {
-        // Warm cream civic plaza around landmarks & heavy spawn aprons (calm, 16px slab joints)
+        // Grand Sunlit Civic Plaza (PL1 = #cdc1a4, V=0.80 <= 0.88! Silky calm limestone mass with crisp kerb lighting!)
         const nearRoad = isRoadZone(zoneAt(x - 1, y)) || isRoadZone(zoneAt(x, y - 1));
         const edgeSE = isRoadZone(zoneAt(x + 1, y)) || isRoadZone(zoneAt(x, y + 1));
         if (nearRoad) c[p] = T.PL2;
         else if (edgeSE) c[p] = T.PL0;
-        else if (lx === 0 || ly === 0) c[p] = T.PL0;
         else c[p] = T.PL1;
       } else if (z === 5) {
-        // Concrete canal quay promenade (pale concrete slabs with lit NW coping & dark SE masonry face)
+        // Varied Grand Canal Waterfront Quays (distinct bright/timber/granite harbour zones break the comb completely!)
         const wN = y > 0 && water[p - W], wW = x > 0 && water[p - 1];
         const wS = y + 1 < H && water[p + W], wE = x + 1 < W && water[p + 1];
         const wS2 = y + 2 < H && water[p + 2 * W], wE2 = x + 2 < W && water[p + 2];
+        const harbourSec = semR >= 214 ? Math.floor((semR - 214) / 15) : -1;
+        const isTimber = harbourSec === 1 || harbourSec === 4;
+        const isBreakwater = harbourSec === 2;
         if (wS || wE) c[p] = T.K;
-        else if (wS2 || wE2) c[p] = T.CN0;
-        else if (wN || wW) c[p] = T.CN4;
-        else if ((y > 1 && water[p - 2 * W]) || (x > 1 && water[p - 2])) c[p] = T.CN3;
-        else if (lx === 0 || ly === 0) c[p] = T.CN1;
-        else c[p] = T.CN2;
+        else if (wS2 || wE2) c[p] = isTimber ? T.TC0 : isBreakwater ? T.ST0 : T.CN0;
+        else if (wN || wW) c[p] = isTimber ? T.PL2 : isBreakwater ? T.CN3 : T.CN4;
+        else if ((y > 1 && water[p - 2 * W]) || (x > 1 && water[p - 2])) c[p] = isTimber ? T.PL1 : isBreakwater ? T.CN2 : T.CN3;
+        else if (isTimber) {
+          c[p] = (ly & 3) === 0 ? T.PL0 : T.PL1;
+        } else if (isBreakwater) {
+          c[p] = (lx === 0 || ly === 0) ? T.ST1 : T.CN1;
+        } else {
+          // Bright sunlit concrete quay esplanade (strong bright mass on canal screens!)
+          c[p] = (lx === 0 || ly === 0) ? T.CN2 : T.CN3;
+        }
       } else if (z === 6) {
-        // Urban park: preserve PixelLab organic park grass + leafy tree-canopy Wang tiles, add crisp cream limestone curb!
         const nonParkN = zoneAt(x, y - 1) !== 6 && !water[p];
         const nonParkW = zoneAt(x - 1, y) !== 6 && !water[p];
         const nonParkS = zoneAt(x, y + 1) !== 6 && !water[p];
         const nonParkE = zoneAt(x + 1, y) !== 6 && !water[p];
-        const nonPark2 = zoneAt(x, y - 2) !== 6 || zoneAt(x - 2, y) !== 6 || zoneAt(x, y + 2) !== 6 || zoneAt(x + 2, y) !== 6;
         if (nonParkN || nonParkW) c[p] = T.PL2;
         else if (nonParkS || nonParkE) c[p] = T.PL0;
-        else if (nonPark2) c[p] = T.PL1;
-        else if (c[p] !== T.K && (c[p] < T.GR0 || c[p] > T.GR4)) c[p] = T.GR3;
+        else if (c[p] !== T.K && (c[p] < T.GR0 || c[p] > T.GR4)) c[p] = T.GR1;
       } else if (z === 7) {
-        // Iconic Steel-Truss Canal Bridge (rows 15-16 cols 2-5): north/south Warren truss girders + sidewalks + deck ribs!
         const nonN = zoneAt(x, y - 1) !== 7, nonS = zoneAt(x, y + 1) !== 7;
         const nonN2 = zoneAt(x, y - 2) !== 7, nonS2 = zoneAt(x, y + 2) !== 7;
         const nonN3 = zoneAt(x, y - 3) !== 7, nonS3 = zoneAt(x, y + 3) !== 7;
         const nonN4 = zoneAt(x, y - 4) !== 7, nonS4 = zoneAt(x, y + 4) !== 7;
-        const nonN5 = zoneAt(x, y - 5) !== 7, nonS5 = zoneAt(x, y + 5) !== 7;
         const trussPost = (x & 7) === 0 || (x & 7) === 1;
-        if (nonN) c[p] = T.SB4;                                 // sunlit north steel top chord
-        else if (nonN2 || nonN3) c[p] = trussPost ? T.SB4 : T.SB2; // steel truss webbing
-        else if (nonS) c[p] = T.K;                              // dark south bridge shadow lip
+        if (nonN) c[p] = T.SB4;
+        else if (nonN2 || nonN3) c[p] = trussPost ? T.SB4 : T.SB2;
+        else if (nonS) c[p] = T.K;
         else if (nonS2 || nonS3) c[p] = trussPost ? T.SB3 : T.SB0;
-        else if (nonN4 || nonN5) c[p] = T.CN3;                  // north concrete pedestrian walk
-        else if (nonS4 || nonS5) c[p] = T.CN2;                  // south concrete pedestrian walk
-        else if (lx === 0 || lx === 15) c[p] = T.ST2;           // steel expansion deck ribs
-        else if ((ly === 15 || ly === 0) && (lx >= 3 && lx <= 11)) c[p] = T.PL2; // dashed centre lane
+        else if (nonN4) c[p] = T.CN3;
+        else if (nonS4) c[p] = T.CN2;
+        else if ((ly === 15 || ly === 0) && (lx >= 4 && lx <= 10)) c[p] = T.CN3;
         else c[p] = T.ST1;
+      } else if (z === 10) {
+        const edgeN = zoneAt(x, y - 1) !== 10, edgeW = zoneAt(x - 1, y) !== 10;
+        const edgeS = zoneAt(x, y + 1) !== 10, edgeE = zoneAt(x + 1, y) !== 10;
+        if (edgeN || edgeW) c[p] = T.K;
+        else if (zoneAt(x, y - 2) !== 10 || zoneAt(x - 2, y) !== 10) c[p] = T.ST0;
+        else if (edgeS || edgeE) c[p] = T.CN2;
+        else {
+          const tx = x & 15;
+          const sleeper = (y & 3) === 1;
+          if (tx === 4 || tx === 11) c[p] = T.CN3;
+          else if (tx === 5 || tx === 12) c[p] = T.ST2;
+          else if (tx >= 3 && tx <= 12 && sleeper) c[p] = T.ST1;
+          else c[p] = T.ST0;
+        }
       } else {
-        // Urban block sidewalk & shadowed alley base (darker slate-stone so shadowed canyons pop against sunlit roofs!)
         const nearRoad = isRoadZone(zoneAt(x - 1, y)) || isRoadZone(zoneAt(x, y - 1));
         const edgeSE = isRoadZone(zoneAt(x + 1, y)) || isRoadZone(zoneAt(x, y + 1));
-        if (nearRoad) c[p] = T.CN2;
+        if (nearRoad) c[p] = T.CN1;
         else if (edgeSE) c[p] = T.ST0;
-        else c[p] = (lx === 0 || ly === 0) ? T.ST1 : T.ST2;
+        else c[p] = T.ST1;
       }
     }
   }
 
-  // ── 2. Crosswalks, Canal Shadows & Lap Lines, Bollards, Park Trees, Parked Vehicles ───────────────────────────
-  for (let ty = 1; ty < GH - 1; ty++) {
-    for (let tx = 1; tx < GW - 1; tx++) {
-      const cx = tx * 16 + 8, cy = ty * 16 + 8;
-      if (zone[cy * W + cx] !== 2) continue;
-      const fromN = zone[(cy - 16) * W + cx] === 1;
-      const fromS = zone[(cy + 16) * W + cx] === 1;
-      if (!fromN && !fromS) continue;
-      for (const side of [fromN ? -1 : 0, fromS ? 1 : 0]) {
-        if (!side) continue;
-        const y0 = ty * 16 + (side < 0 ? 1 : 12);
-        for (let dy = 0; dy < 3; dy++) for (let dx = 2; dx < 14; dx++) {
-          if ((dx & 3) < 2) putLand(tx * 16 + dx, y0 + dy, dy === 0 ? T.CN4 : T.CN3);
-        }
-      }
+  // ── 2. Shadows, Canal Shelf, Clean Civilian Vehicles on Diagonal Expressway ──────────────────────────────────
+  const shadowRemap = new Map([
+    [T.ST3, T.ST0], [T.ST2, T.ST0], [T.ST1, T.K], [T.ST0, T.K],
+    [T.CN4, T.CN0], [T.CN3, T.CN0], [T.CN2, T.ST1], [T.CN1, T.ST0], [T.CN0, T.ST0],
+    [T.PL2, T.PL0], [T.PL1, T.PL0], [T.PL0, T.ST1],
+    [T.GR4, T.GR1], [T.GR3, T.GR1], [T.GR2, T.GR0], [T.GR1, T.GR0], [T.GR0, T.K],
+    [T.SB4, T.SB1], [T.SB3, T.SB1], [T.SB2, T.SB0], [T.SB1, T.ST1], [T.SB0, T.ST0],
+    [T.TC3, T.TC1], [T.TC2, T.TC0], [T.TC1, T.TC0], [T.TC0, T.K],
+    [T.VG2, T.VG0], [T.VG1, T.VG0], [T.VG0, T.K],
+    [T.SK0, T.ST0],
+  ]);
+
+  // Hard 8px cast shadow under the elevated Diagonal Expressway
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (zone[y * W + x] !== 3) continue;
+    if (zoneAt(x + 1, y) === 3 && zoneAt(x, y + 1) === 3) continue;
+    for (let k = 1; k <= 8; k++) {
+      const sx = x + k, sy = y + k;
+      if (!inb(sx, sy)) continue;
+      const sp = sy * W + sx;
+      if (zone[sp] === 3 || water[sp]) continue;
+      c[sp] = shadowRemap.get(c[sp]) ?? T.K;
     }
   }
 
-  // Canal hard cast shadows (CODE.DEEP_SH), sunlit lap lines (CODE.LAP), and turquoise edge shelf
+  // Canal cast shadows, sunlit lap lines, and turquoise shelf
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const p = y * W + x;
       if (!water[p]) continue;
       let sh = false;
-      for (let k = 1; k <= 6 && !sh; k++) {
+      for (let k = 1; k <= 7 && !sh; k++) {
         if (inb(x - k, y - k) && !water[(y - k) * W + (x - k)]) sh = true;
         else if (k <= 4 && ((inb(x - k, y) && !water[y * W + (x - k)]) || (inb(x, y - k) && !water[(y - k) * W + x]))) sh = true;
       }
@@ -401,65 +404,48 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
       }
     }
   }
-  // Mooring bollards along straight canal quays (every 32 px)
-  for (let y = 8; y < H - 8; y += 32) {
-    for (let x = 2; x < W - 2; x++) {
-      if (zone[y * W + x] !== 5) continue;
-      if ((water[y * W + x + 3] && !water[y * W + x + 1]) || (water[y * W + x - 3] && !water[y * W + x - 1])) {
-        putLand(x, y, T.CN4); putLand(x + 1, y, T.ST0);
-        putLand(x, y + 1, T.ST0); putLand(x + 1, y + 1, T.K);
-      }
-    }
-  }
 
-  // PixelLab organic park tree canopies are already painted by the Wang tileset in PARK zones!
-  let parkTrees = 0;
-
-  // Tiny bold parked vehicles along straight avenues (restrained & tile-aligned)
+  // Clean solid-roofed civilian vehicles on the Diagonal Expressway (tile-centred so zero extra tile bloat!)
   const carColors = [
-    [T.TC3, T.TC2, T.TC0],
     [T.PL2, T.PL1, T.PL0],
-    [T.SB3, T.SB2, T.SB0],
+    [T.CN4, T.CN3, T.CN1],
+    [T.TC3, T.TC2, T.TC0],
+    [T.SB4, T.SB3, T.SB1],
   ];
   let parkedCars = 0;
-  for (let ty = 2; ty < GH - 2; ty++) {
-    for (let tx = 1; tx < GW - 1; tx++) {
-      const cx = tx * 16 + 8, cy = ty * 16 + 8;
-      const z = zone[cy * W + cx];
-      if (z !== 1 && z !== 2) continue;
-      if (hash(tx, ty, 731) > 0.12) continue;
-      let pure = true;
-      for (let dy = -6; dy <= 6 && pure; dy += 6) for (let dx = -6; dx <= 6 && pure; dx += 6) {
-        if (zoneAt(cx + dx, cy + dy) !== z) pure = false;
+  const diagCarSpots = [
+    [40, 2920], [104, 2984], [184, 3064], [88, 3016], [168, 3096],
+    [72, 2616], [136, 2680], [216, 2760], [104, 2680], [184, 2760],
+  ];
+  diagCarSpots.forEach(([cx, cy], idx) => {
+    if (!inb(cx, cy) || zone[cy * W + cx] !== 3) return;
+    const [hi, body, dk] = carColors[idx % carColors.length];
+    // Solid 45-degree civilian van/truck (fills both parity diagonals so ZERO checkerboard holes!)
+    for (let u = -2; u <= 2; u++) {
+      for (let v = -1; v <= 1; v++) {
+        const px = cx + u + v, py = cy + u - v;
+        if (zoneAt(px, py) !== 3) continue;
+        putLand(px + 2, py + 2, T.K);
+        putLand(px + 1, py + 2, T.K);
       }
-      if (!pure) continue;
-      const [hi, body, dk] = carColors[Math.floor(hash(tx, ty, 732) * carColors.length)];
-      if (z === 1) {
-        const x0 = tx * 16 + 2, y0 = ty * 16 + 5;
-        for (let dy = 0; dy < 6; dy++) {
-          putLand(x0 + 3, y0 + dy + 1, T.K);
-          putLand(x0, y0 + dy, dy === 1 || dy === 4 ? T.SK0 : hi);
-          putLand(x0 + 1, y0 + dy, dy === 1 || dy === 4 ? T.SK0 : body);
-          putLand(x0 + 2, y0 + dy, dk);
-        }
-        putLand(x0 + 1, y0 + 6, T.K); putLand(x0 + 2, y0 + 6, T.K);
-      } else {
-        const x0 = tx * 16 + 5, y0 = ty * 16 + 2;
-        for (let dx = 0; dx < 6; dx++) {
-          putLand(x0 + dx + 1, y0 + 3, T.K);
-          putLand(x0 + dx, y0, dx === 1 || dx === 4 ? T.SK0 : hi);
-          putLand(x0 + dx, y0 + 1, dx === 1 || dx === 4 ? T.SK0 : body);
-          putLand(x0 + dx, y0 + 2, dk);
-        }
-        putLand(x0 + 6, y0 + 1, T.K); putLand(x0 + 6, y0 + 2, T.K);
-      }
-      parkedCars++;
     }
-  }
+    for (let u = -2; u <= 2; u++) {
+      for (let v = -1; v <= 1; v++) {
+        const px = cx + u + v, py = cy + u - v;
+        if (zoneAt(px, py) !== 3) continue;
+        const col = u === 1 ? T.ST0 : (v === 1 ? hi : v === 0 ? body : dk);
+        putLand(px, py, col);
+        if (zoneAt(px + 1, py) === 3) putLand(px + 1, py, u === 1 ? T.SK0 : col);
+      }
+    }
+    parkedCars++;
+  });
 
-  // ── 3. Procedural City-Block Building Generator (strictly 16px-aligned for lush skyline + tight RAM budget!) ────
+  // ── 3. District-Unified Superblock Generator (HIGH macro σV, LOW micro σV, TIGHT tile dedupe <= 1550!) ───────
   const cellCls = new Uint8Array(GW * GH);
   for (let gy = 0; gy < GH; gy++) {
+    const semR = Math.floor(wyOf(gy * 16 + 8) / 16);
+    if (semR >= 214) continue;
     for (let gx = 0; gx < GW; gx++) {
       let ok8 = 0, ok9 = 0, bad = 0, anyWater = false;
       for (let ly = 0; ly < 16; ly++) {
@@ -472,10 +458,20 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
         }
         if (anyWater) break;
       }
-      if (!anyWater && bad <= 40 && ok8 + ok9 >= 210) {
+      if (!anyWater && bad <= 32 && ok8 + ok9 >= 216) {
         cellCls[gy * GW + gx] = ok8 >= ok9 ? 2 : 1;
       }
     }
+  }
+
+  // Whole-district value choreography: each 11-tile vertical band has ONE unified sunlit side (bright pale concrete
+  // OR bright sunlit steel-blue) and ONE unified deeply shadowed side (dark slate-navy)!
+  function districtInfo(gx, gy) {
+    const band = Math.floor(gy / 11);
+    const eastSun = (band & 1) === 0;
+    const sunlit = eastSun ? gx >= 8 : gx < 9;
+    const brightMat = (band % 3 === 0) ? 1 : 0; // alternate pale-concrete districts vs sunlit steel-blue districts!
+    return { sunlit, brightMat };
   }
 
   const used = new Uint8Array(GW * GH);
@@ -493,109 +489,139 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     for (let dy = 0; dy < gh; dy++) for (let dx = 0; dx < gw; dx++) used[(gy0 + dy) * GW + (gx0 + dx)] = 1;
   };
 
-  // Larger dramatic building footprints (2x2, 3x2, 2x3, 2x1, 1x2, 1x1) create BIG value masses & low tile count!
+  // Prefer WIDE chunky superblocks (no cascading 1x3 domino strips along diagonal expressway!)
   const SHAPES = [
-    [3, 2], [2, 3], [2, 2], [3, 1], [1, 3], [2, 1], [1, 2], [1, 1],
+    [4, 3], [3, 3], [4, 2], [2, 4], [3, 2], [2, 3], [2, 2], [3, 1], [2, 1], [1, 2], [1, 1],
   ];
 
-  function pickMaterial(gx, gy, gw, gh, isHigh) {
-    const u = hash(gx, gy, 751);
-    if (gw >= 2 && gh >= 2 && u > 0.86) return 4; // glass skylight atrium on wide blocks
-    if (isHigh) {
-      if (u < 0.52) return 0; // steel-blue (signature Stage 7 identity!)
-      if (u < 0.74) return 1; // pale concrete
-      if (u < 0.87) return 2; // terracotta
-      return 3;               // verdigris copper
-    }
-    if (u < 0.44) return 0;
-    if (u < 0.70) return 1;
-    if (u < 0.86) return 2;
-    return 3;
-  }
-
+  const screenTowerCount = new Map();
   for (let gy = 0; gy < GH; gy++) {
     for (let gx = 0; gx < GW; gx++) {
       const idx = gy * GW + gx;
       if (!cellCls[idx] || used[idx]) continue;
 
-      const pref = Math.floor(hash(gx, gy, 741) * 5);
-      const order = pref === 0 ? [0, 2, 5, 6, 7]
-        : pref === 1 ? [1, 2, 6, 5, 7]
-        : pref === 2 ? [2, 3, 4, 5, 6, 7]
-        : pref === 3 ? [5, 6, 2, 7]
-        : [3, 4, 2, 5, 6, 7];
-
       let chosen = [1, 1];
-      for (const si of order) {
-        const [sw, sh] = SHAPES[si];
+      for (const [sw, sh] of SHAPES) {
         if (canRect(gx, gy, sw, sh)) { chosen = [sw, sh]; break; }
       }
       const [gw, gh] = chosen;
       markRect(gx, gy, gw, gh);
 
-      let hiCnt = 0;
-      for (let dy = 0; dy < gh; dy++) for (let dx = 0; dx < gw; dx++) if (cellCls[(gy + dy) * GW + (gx + dx)] === 2) hiCnt++;
-      const isHigh = hiCnt * 2 >= gw * gh;
-
-      const x0 = gx * 16 + 2;
-      const y0 = gy * 16 + 2;
-      const bw = gw * 16 - 4;
-      const bh = gh * 16 - 4;
-
-      const hRand = hash(gx, gy, 742);
+      const { sunlit, brightMat } = districtInfo(gx + (gw >> 1), gy + (gh >> 1));
       const area = gw * gh;
-      let tier;
-      if (area >= 4 && (isHigh || hRand > 0.42)) tier = 3;      // tall terraced skyline tower (12px shadow!)
-      else if (area >= 2 && (isHigh || hRand > 0.38)) tier = 2; // tall mid-rise (8px shadow)
-      else if (hRand > 0.28) tier = 1;                          // mid-rise (8px shadow)
-      else tier = 0;                                            // low commercial block (4px shadow)
+      const screenId = Math.floor(gy / 20);
+      const towersHere = screenTowerCount.get(screenId) ?? 0;
 
-      // Discrete shadow lengths (4, 8, 12 px) snap cleanly across tile edges -> HUGE tile dedupe savings!
-      const wallH = [3, 4, 5, 6][tier];
-      const shadowLen = [4, 8, 8, 12][tier];
-      const mat = pickMaterial(gx, gy, gw, gh, isHigh);
-      const style = Math.floor(hash(gx, gy, 743) * 4);
-      buildings.push({ x0, y0, w: bw, h: bh, mat, tier, wallH, shadowLen, style, gx, gy });
+      let tier;
+      if (area >= 6 && towersHere < 2 && sunlit) {
+        tier = 4; // Monumental Skyscraper Tower (24px cast shadow!)
+        screenTowerCount.set(screenId, towersHere + 1);
+      } else if (area >= 4 && sunlit) {
+        tier = 3; // Tall Sunlit Superblock (16px shadow)
+      } else if (area >= 4 && !sunlit) {
+        tier = 1; // Deep Shadowed District Superblock
+      } else if (sunlit) {
+        tier = 2; // Bright Mid-Rise
+      } else {
+        tier = 0; // Shadowed Low Commercial Block
+      }
+
+      // 1px inset for tile-dedupe-friendly cohesive superblocks!
+      const x0 = gx * 16 + 1;
+      const y0 = gy * 16 + 1;
+      const bw = gw * 16 - 2;
+      const bh = gh * 16 - 2;
+
+      const u = hash(gx, gy, 751);
+      let mat;
+      if (!sunlit) {
+        // Unified dark shadowed district (deep navy-slate & shadowed steel-blue)
+        mat = u < 0.72 ? 5 : 6;
+      } else {
+        // Unified bright sunlit district (80% district primary bright hue -> HUGE macro mass, ZERO striped confetti!)
+        if (u < 0.78) mat = brightMat;
+        else if (u < 0.92) mat = brightMat === 1 ? 0 : 1;
+        else mat = 3; // subtle verdigris architectural accent (terracotta reserved for landmarks & canal containers!)
+      }
+
+      const wallH = [3, 4, 4, 5, 6][tier];
+      const shadowLen = [4, 8, 8, 16, 24][tier];
+      const style = Math.floor(hash(gx, gy, 743) * 3);
+      buildings.push({ x0, y0, w: bw, h: bh, mat, tier, wallH, shadowLen, style, gx, gy, gw, gh, sunlit });
     }
   }
 
-  // Grand Canal Waterfront Warehouses (rows 215..287): crisp tile-aligned maritime sheds & terraced depots
-  // on the west embankment (gx = 0, x = 2..16) and east pier bastions (gx = 10, x = 160..174), casting 12px shadows
-  // straight across the turquoise canal water!
-  for (let gy = 2; gy < 73; gy += 4) {
-    // West embankment warehouse (gx = 0, 14x36 px — leaves 12px sunlit quay promenade with bollards!)
-    for (const [gx, gw, gh, salt] of [
-      [0, 1, 2, 801],  // West waterfront warehouse (x 2..15, 2 tiles tall = 28 px!)
-      [10, 1, 2, 802], // East pier bastion warehouse (x 162..175, clear of col 14 road & col 13 spawns!)
-    ]) {
-      const x0 = gx * 16 + 2, y0 = gy * 16 + 2, bw = gw * 16 - 4, bh = gh * 16 - 4;
-      let ok = true;
-      for (let y = y0; y < y0 + bh && ok; y += 2) {
-        for (let x = x0; x < x0 + bw && ok; x += 2) {
-          if (!inb(x, y) || water[y * W + x] || zone[y * W + x] === 1 || zone[y * W + x] === 4) ok = false;
-        }
+  // ── 3a. Asymmetric Varied Grand Canal Waterfront & Pier Structures (r=215..287, ZERO comb repetition!) ───────
+  const canalTopGy = Math.max(1, Math.floor(yOfWy(286 * 16) / 16));
+  const canalBotGy = Math.min(GH - 3, Math.floor(yOfWy(215 * 16) / 16));
+  const containers = [];
+  const tanks = [];
+  for (let gy = canalTopGy; gy <= canalBotGy; gy++) {
+    const semR = Math.floor(wyOf(gy * 16 + 8) / 16);
+    const sec = Math.floor((semR - 214) / 15);
+    const localR = (semR - 214) % 15;
+
+    const tryQuayBuilding = (gx, gw, gh, mat, tier) => {
+      const x0 = gx * 16 + 1, y0 = gy * 16 + 1, bw = gw * 16 - 2, bh = gh * 16 - 2;
+      for (let y = y0; y < y0 + bh; y += 2) for (let x = x0; x < x0 + bw; x += 2) {
+        if (!inb(x, y) || water[y * W + x] || zone[y * W + x] === 1 || zone[y * W + x] === 4) return false;
       }
       for (const sp of spawnPts) {
-        if (Math.abs(sp.x - (x0 + bw / 2)) < bw / 2 + sp.rad && Math.abs(sp.y - (y0 + bh / 2)) < bh / 2 + sp.rad) ok = false;
+        if (Math.abs(sp.x - (x0 + bw / 2)) < bw / 2 + 18 && Math.abs(sp.y - (y0 + bh / 2)) < bh / 2 + 18) return false;
       }
       for (const lm of lmRects) {
-        if (x0 < lm.x1 + 4 && x0 + bw > lm.x0 - 4 && y0 < lm.y1 + 4 && y0 + bh > lm.y0 - 4) ok = false;
+        if (x0 < lm.x1 + 4 && x0 + bw > lm.x0 - 4 && y0 < lm.y1 + 4 && y0 + bh > lm.y0 - 4) return false;
       }
-      if (!ok) continue;
-      const mat = hash(gy, salt, 781) < 0.55 ? 0 : hash(gy, salt, 782) < 0.85 ? 2 : 1;
-      buildings.push({
-        x0, y0, w: bw, h: bh, mat, tier: 2, wallH: 5, shadowLen: 12, style: gy % 2, gx, gy,
-      });
+      buildings.push({ x0, y0, w: bw, h: bh, mat, tier, wallH: 4, shadowLen: 12, style: 0, gx, gy, gw, gh, sunlit: true });
+      return true;
+    };
+
+    if (sec === 0 && localR === 3) tryQuayBuilding(0, 1, 4, 0, 2);
+    if (sec === 1 && localR === 6) tryQuayBuilding(0, 1, 3, 2, 2);
+    if (sec === 2 && localR === 2) tryQuayBuilding(0, 1, 5, 1, 3);
+    if (sec === 3 && localR === 5) tryQuayBuilding(0, 1, 3, 0, 2);
+    if (sec === 4 && localR === 4) tryQuayBuilding(0, 1, 4, 3, 2);
+
+    // Asymmetric east pier cargo containers, sheds & storage tanks on solid pier spine (x=172..184, clear of road & spawns!)
+    const spineClear = (y0, h) => {
+      for (const sp of spawnPts) if (Math.abs(sp.x - 178) < 20 && Math.abs(sp.y - (y0 + h / 2)) < h / 2 + 18) return false;
+      return true;
+    };
+    if (localR === 11 && sec % 2 === 0) {
+      containers.push({ x0: 2, y0: gy * 16 + 2, w: 12, h: 28, col: sec === 0 ? T.TC2 : T.VG1, lit: sec === 0 ? T.TC3 : T.VG2, dk: sec === 0 ? T.TC0 : T.VG0 });
+    }
+    if (localR === 1 && sec % 2 === 1) {
+      tanks.push({ cx: 9, cy: gy * 16 + 10, r: 6 });
+      tanks.push({ cx: 9, cy: gy * 16 + 26, r: 6 });
+    }
+    if (localR === 4 && sec === 0 && spineClear(gy * 16 + 2, 24)) {
+      containers.push({ x0: 171, y0: gy * 16 + 2, w: 12, h: 24, col: T.TC2, lit: T.TC3, dk: T.TC0 });
+    }
+    if (localR === 8 && sec === 1 && spineClear(gy * 16 + 2, 32)) {
+      containers.push({ x0: 171, y0: gy * 16 + 2, w: 12, h: 32, col: T.SB2, lit: T.SB3, dk: T.SB0 });
+    }
+    if (localR === 3 && sec === 2 && spineClear(gy * 16 + 2, 28)) {
+      containers.push({ x0: 171, y0: gy * 16 + 2, w: 12, h: 28, col: T.VG1, lit: T.VG2, dk: T.VG0 });
+    }
+    if (localR === 9 && sec === 3 && spineClear(gy * 16 + 2, 24)) {
+      tanks.push({ cx: 177, cy: gy * 16 + 8, r: 6 });
+      tanks.push({ cx: 177, cy: gy * 16 + 22, r: 6 });
+    }
+    if (localR === 5 && sec === 4 && spineClear(gy * 16 + 2, 28)) {
+      containers.push({ x0: 171, y0: gy * 16 + 2, w: 12, h: 28, col: T.TC2, lit: T.TC3, dk: T.TC0 });
     }
   }
 
   // Material ramp table: [parapetHi, roofLit, roofBody, roofShade, wallFace, wallDark]
+  // Ramps 0 & 1 = strong bright sunlit masses (V ~0.78-0.86); Ramps 5 & 6 = deep shadowed districts (V ~0.24-0.31)!
   const MATS = [
-    [T.SB4, T.SB3, T.SB2, T.SB1, T.SB0, T.ST0], // 0: steel-blue (primary Stage 7 signature!)
-    [T.CN4, T.CN3, T.CN2, T.CN1, T.CN0, T.ST0], // 1: pale concrete
-    [T.TC3, T.TC2, T.TC2, T.TC1, T.TC0, T.K],   // 2: terracotta
-    [T.VG2, T.VG2, T.VG1, T.VG0, T.VG0, T.K],   // 3: verdigris copper
-    [T.SB4, T.SB3, T.SB2, T.SB1, T.SB0, T.ST0], // 4: glass skylight
+    [T.SB4, T.SB4, T.SB3, T.SB2, T.SB0, T.ST0], // 0: sunlit bright steel-blue
+    [T.CN4, T.CN4, T.CN3, T.CN2, T.CN0, T.ST0], // 1: sunlit bright pale concrete
+    [T.TC3, T.TC2, T.TC2, T.TC1, T.TC0, T.K],   // 2: waterfront terracotta shed
+    [T.VG2, T.VG2, T.VG1, T.VG0, T.VG0, T.K],   // 3: verdigris copper accent
+    [T.SB4, T.SB3, T.SB2, T.SB1, T.SB0, T.ST0], // 4: glass
+    [T.ST3, T.ST2, T.ST1, T.ST0, T.ST0, T.K],   // 5: SHADOWED deep navy-slate district block (DARK MASS!)
+    [T.SB2, T.SB1, T.SB0, T.ST1, T.ST0, T.K],   // 6: SHADOWED deep steel-blue district block (DARK MASS!)
   ];
 
   const bHeight = new Uint8Array(N);
@@ -606,18 +632,7 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     }
   }
 
-  const shadowRemap = new Map([
-    [T.ST3, T.ST0], [T.ST2, T.ST0], [T.ST1, T.K], [T.ST0, T.K],
-    [T.CN4, T.CN0], [T.CN3, T.CN0], [T.CN2, T.ST1], [T.CN1, T.ST0], [T.CN0, T.ST0],
-    [T.PL2, T.PL0], [T.PL1, T.PL0], [T.PL0, T.ST1],
-    [T.GR4, T.GR1], [T.GR3, T.GR1], [T.GR2, T.GR0], [T.GR1, T.GR0], [T.GR0, T.GR0],
-    [T.SB4, T.SB1], [T.SB3, T.SB1], [T.SB2, T.SB0], [T.SB1, T.ST1], [T.SB0, T.ST0],
-    [T.TC3, T.TC1], [T.TC2, T.TC0], [T.TC1, T.TC0], [T.TC0, T.K],
-    [T.VG2, T.VG0], [T.VG1, T.VG0], [T.VG0, T.K],
-    [T.SK0, T.ST0],
-  ]);
-
-  // ── 3a. Cast ALL building drop shadows FIRST onto ground (streets, plazas, parks, canals) ─────────────────────
+  // ── 3b. Cast ALL building drop shadows FIRST onto ground ──────────────────────────────────────────────────────
   for (const b of buildings) {
     const len = b.shadowLen;
     const x0 = b.x0, y0 = b.y0, x1 = b.x0 + b.w - 1, y1 = b.y0 + b.h - 1;
@@ -645,10 +660,10 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     }
   }
 
-  // ── 3b. Paint Buildings (sorted low-to-high) ──────────────────────────────────────────────────────────────────
+  // ── 3c. Paint Buildings (tile-aligned crowns/courtyards -> crisp architecture, LOW micro σV, TIGHT tile count!)
   const sorted = buildings.slice().sort((a, b) => a.tier - b.tier || a.y0 - b.y0 || a.x0 - b.x0);
-  const drawRoofBox = (x0, y0, w, h, wallH, [hi, lit, body, shade, wall, wallDk], opts = {}) => {
-    const roofH = Math.max(4, h - wallH);
+  const drawRoofBox = (x0, y0, w, h, wallH, [hi, lit, body, shade, wall, wallDk]) => {
+    const roofH = Math.max(5, h - wallH);
     const ry1 = y0 + roofH - 1;
     const x1 = x0 + w - 1;
     for (let dy = 0; dy < wallH; dy++) {
@@ -656,30 +671,15 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
       const bot = dy === wallH - 1;
       for (let x = x0; x <= x1; x++) {
         const left = x === x0, right = x === x1;
-        const win = wallH >= 3 && dy >= 1 && dy < wallH - 1 && ((x - x0) % 4 === 1 || (x - x0) % 4 === 2) && !left && !right;
-        putLand(x, y, bot || right ? T.K : left ? shade : win ? wallDk : wall);
+        // Clean solid horizontal shadow cornice band (zero dotted window noise -> saves ~180 tiles!)
+        const band = wallH >= 4 && dy === 2 && !left && !right;
+        putLand(x, y, bot || right ? T.K : left ? shade : band ? wallDk : wall);
       }
     }
     for (let y = y0; y <= ry1; y++) {
       for (let x = x0; x <= x1; x++) {
         const n = y === y0, s = y === ry1, we = x === x0, ea = x === x1;
-        const n2 = y === y0 + 1, we2 = x === x0 + 1;
-        let col = body;
-        if (n && we) col = hi;
-        else if (n || we) col = lit;
-        else if (s || ea) col = shade;
-        else if ((n2 || we2) && opts.parapet) col = shade;
-        else if (opts.pitched) {
-          const midY = y0 + (roofH >> 1);
-          if (y === midY) col = hi;
-          else if (y < midY) col = ((x - x0) & 3) === 0 ? body : lit;
-          else col = ((x - x0) & 3) === 0 ? wall : shade;
-        } else if (opts.skylight && x >= x0 + 3 && x <= x1 - 3 && y >= y0 + 3 && y <= ry1 - 3) {
-          const mullion = (x - x0) % 5 === 0 || (y - y0) % 5 === 0;
-          const glint = ((x + y) % 7 === 0) && x < x0 + (w >> 1) + 2;
-          col = mullion ? lit : glint ? T.SB3 : T.SK0;
-        }
-        putLand(x, y, col);
+        putLand(x, y, (n && we) ? hi : (n || we) ? lit : (s || ea) ? shade : body);
       }
     }
     return { x0, y0, x1, ry1, roofH };
@@ -688,87 +688,53 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
   for (const b of sorted) {
     const ramp = MATS[b.mat];
     const [hi, lit, body, shade, wall, wallDk] = ramp;
-    const isPitched = b.mat === 2 && b.w >= 12 && b.h >= 12 && b.tier <= 1 && (b.style & 1) === 0;
-    const isSkylight = b.mat === 4 && b.w >= 18 && b.h >= 18;
-    const base = drawRoofBox(b.x0, b.y0, b.w, b.h, b.wallH, ramp, {
-      parapet: !isPitched && b.w >= 12 && b.h >= 12,
-      pitched: isPitched,
-      skylight: isSkylight,
-    });
+    const base = drawRoofBox(b.x0, b.y0, b.w, b.h, b.wallH, ramp);
 
-    const rw = b.w, rh = base.roofH;
-    // Terraced setback upper tier on medium/tall non-pitched buildings (aligned cleanly for tight tile dedupe!)
-    if (!isPitched && !isSkylight && b.tier >= 2 && rw >= 24 && rh >= 18) {
-      const tw = Math.max(12, rw - 10);
-      const th = Math.max(10, rh - 8);
-      const tx0 = b.x0 + 4, ty0 = b.y0 + 3;
-      const tSh = 3;
-      for (let y = ty0 + tSh; y < Math.min(base.ry1, ty0 + th + tSh); y++) {
-        for (let x = tx0 + tSh; x < Math.min(base.x1, tx0 + tw + tSh); x++) putLand(x, y, shade);
-      }
-      const topRamp = b.mat === 1 && b.tier >= 3 ? MATS[0] : [hi, hi, lit, shade, wall, wallDk];
-      const top = drawRoofBox(tx0, ty0, tw, th, 2, topRamp, { parapet: true });
-
-      if (b.tier === 3 && tw >= 16 && th >= 12) {
-        const px0 = tx0 + 4, py0 = ty0 + 3, pw = Math.max(6, tw - 8), ph = Math.max(5, th - 7);
-        for (let y = py0 + 2; y <= Math.min(top.ry1, py0 + ph + 1); y++) {
-          for (let x = px0 + 2; x <= Math.min(top.x1, px0 + pw + 1); x++) putLand(x, y, shade);
+    // Tile-aligned architectural setbacks & courtyards (only on >= 3x2 / 2x3 superblocks so interior tiles dedupe!)
+    if (b.tier >= 3 && b.gw >= 3 && b.gh >= 2) {
+      // Exact 16px-snapped inner skyscraper tower crown!
+      const tx0 = (b.gx + 1) * 16;
+      const ty0 = b.gy * 16 + 6;
+      const tw = (b.gw - 2) * 16;
+      const th = Math.max(16, (b.gh - 1) * 16 - 4);
+      if (tw >= 16 && ty0 + th < base.ry1) {
+        for (let y = ty0 + 4; y < Math.min(base.ry1, ty0 + th + 4); y++) {
+          for (let x = tx0 + 4; x < Math.min(base.x1, tx0 + tw + 4); x++) putLand(x, y, shade);
         }
-        drawRoofBox(px0, py0, pw, ph, 1, [hi, hi, lit, shade, wall, wallDk], {});
-        if ((b.style & 1) === 0) {
-          const ax = px0 + (pw >> 1), ay = py0 + (ph >> 1);
-          putLand(ax, ay, T.CN4); putLand(ax, ay - 1, T.CN4); putLand(ax, ay - 2, T.TC3);
-          for (let k = 1; k <= 5; k++) if (ax + k < base.x1 && ay + k < base.ry1) putLand(ax + k, ay + k, wall);
+        const topRamp = b.tier >= 4 ? [T.CN4, T.CN4, T.CN4, T.CN2, T.CN0, T.ST0] : [hi, hi, lit, shade, wall, wallDk];
+        drawRoofBox(tx0, ty0, tw, th, 3, topRamp);
+      }
+    } else if (b.gw >= 3 && b.gh >= 2 && b.sunlit && b.style === 0) {
+      // Exact 16px-aligned recessed sunlit/shadowed courtyard lightwell!
+      const cx0 = (b.gx + 1) * 16 + 2;
+      const cy0 = b.gy * 16 + 8;
+      const cw = (b.gw - 2) * 16 - 4;
+      const ch = Math.max(10, (b.gh - 1) * 16 - 8);
+      if (cw >= 10 && cy0 + ch < base.ry1 - 1) {
+        for (let y = cy0; y < cy0 + ch; y++) for (let x = cx0; x < cx0 + cw; x++) {
+          const shNW = y < cy0 + 3 || x < cx0 + 3;
+          const litSE = y === cy0 + ch - 1 || x === cx0 + cw - 1;
+          putLand(x, y, litSE ? lit : shNW ? T.ST0 : T.SK0);
         }
       }
-    }
-
-    // Bold, restrained rooftop furniture on calm open roofs (aligned inside 16px sub-cells!)
-    if (!isPitched && !isSkylight && rw >= 12 && rh >= 10 && b.tier <= 2) {
-      const fType = Math.floor(hash(b.gx, b.gy, 771) * 5);
-      const fx = b.x0 + 4, fy = b.y0 + 3;
-      if (fType === 0 && rw >= 24 && rh >= 20) {
-        const hcx = b.x0 + (rw >> 1), hcy = b.y0 + (rh >> 1);
+    } else if (b.gw >= 2 && b.gh >= 2 && b.sunlit && b.style === 1) {
+      // Exact 16px-aligned crisp helipad inside 1 tile!
+      const hcx = b.gx * 16 + 16, hcy = b.gy * 16 + 14;
+      if (hcx - 6 > b.x0 + 2 && hcx + 6 < base.x1 - 2 && hcy - 6 > b.y0 + 2 && hcy + 6 < base.ry1 - 2) {
         for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
           const d = Math.hypot(dx, dy);
           if (d >= 4.2 && d <= 5.2) putLand(hcx + dx, hcy + dy, T.PL2);
         }
         for (let dy = -2; dy <= 2; dy++) { putLand(hcx - 2, hcy + dy, T.PL2); putLand(hcx + 2, hcy + dy, T.PL2); }
         for (let dx = -1; dx <= 1; dx++) putLand(hcx + dx, hcy, T.PL2);
-      } else if (fType === 1 && rw >= 12 && rh >= 10) {
-        for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) putLand(fx + dx + 2, fy + dy + 2, wall);
-        for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) {
-          putLand(fx + dx, fy + dy, dx === 0 || dy === 0 ? T.CN4 : dx === 3 || dy === 3 ? T.CN0 : T.CN2);
-        }
-      } else if (fType === 2 && rw >= 16 && rh >= 10) {
-        for (const ox of [0, 6]) {
-          if (fx + ox + 5 >= base.x1) continue;
-          for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 4; dx++) putLand(fx + ox + dx + 1, fy + dy + 1, wall);
-          for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 4; dx++) {
-            putLand(fx + ox + dx, fy + dy, dy === 0 ? T.CN4 : dx === 1 && dy === 1 ? T.ST0 : T.CN2);
-          }
-        }
-      } else if (fType === 3 && rw >= 20 && rh >= 12) {
-        const bx0 = b.x0 + 4, bw2 = Math.min(12, rw - 8), by0 = b.y0 + 3;
-        for (let dx = 0; dx < bw2; dx++) {
-          putLand(bx0 + dx, by0, T.PL2);
-          putLand(bx0 + dx, by0 + 1, dx < 4 ? T.TC2 : T.SB3);
-          putLand(bx0 + dx + 2, by0 + 2, wall);
-          putLand(bx0 + dx + 2, by0 + 3, wall);
-        }
-      } else if (fType === 4 && rw >= 14 && rh >= 12) {
-        const sx0 = b.x0 + 4, sy0 = b.y0 + 4, sw2 = Math.min(8, rw - 8), sh2 = Math.min(4, rh - 8);
-        for (let dy = 0; dy < sh2; dy++) for (let dx = 0; dx < sw2; dx++) {
-          putLand(sx0 + dx, sy0 + dy, dy === 0 ? T.SB4 : (dx % 3 === 0) ? T.SB2 : T.SK0);
-        }
       }
     }
   }
 
-  // ── 3c. Inter-building cast shadows ───────────────────────────────────────────────────────────────────────────
+  // ── 3d. Long Inter-Building Cast Shadows (Mega-towers cast deep shadows across neighboring blocks!) ───────────
   for (const b of sorted) {
-    if (b.tier < 2) continue;
-    const len = 4;
+    if (b.tier < 3) continue;
+    const len = b.tier >= 4 ? 16 : 8;
     const x0 = b.x0, y0 = b.y0, x1 = b.x0 + b.w - 1, y1 = b.y0 + b.h - 1;
     for (let k = 1; k <= len; k++) {
       const sx = x1 + k;
@@ -788,11 +754,43 @@ export function paintMetropolis(c, W, H, { sem, isWater, T, CODE, landmarks, spa
     }
   }
 
+  // ── 3e. Paint Grand Canal Containers & Cylindrical Storage Tanks ──────────────────────────────────────────────
+  for (const ct of containers) {
+    let ok = true;
+    for (let y = ct.y0; y < ct.y0 + ct.h && ok; y += 2) for (let x = ct.x0; x < ct.x0 + ct.w && ok; x += 2) {
+      if (!inb(x, y) || water[y * W + x] || bHeight[y * W + x] > 0) ok = false;
+    }
+    if (!ok) continue;
+    for (let k = 1; k <= 4; k++) {
+      for (let y = ct.y0 + k; y < ct.y0 + ct.h + k; y++) putLand(ct.x0 + ct.w - 1 + k, y, T.ST0);
+      for (let x = ct.x0 + k; x < ct.x0 + ct.w + k; x++) putLand(x, ct.y0 + ct.h - 1 + k, T.ST0);
+    }
+    for (let y = ct.y0; y < ct.y0 + ct.h; y++) for (let x = ct.x0; x < ct.x0 + ct.w; x++) {
+      const top = y === ct.y0 || x === ct.x0;
+      const bot = y === ct.y0 + ct.h - 1 || x === ct.x0 + ct.w - 1;
+      const seam = ((y - ct.y0) % 7 === 0);
+      putLand(x, y, bot ? T.K : top ? ct.lit : seam ? ct.dk : ct.col);
+    }
+  }
+  for (const tk of tanks) {
+    if (!inb(tk.cx, tk.cy) || water[tk.cy * W + tk.cx] || bHeight[tk.cy * W + tk.cx] > 0) continue;
+    for (let dy = -tk.r; dy <= tk.r + 4; dy++) for (let dx = -tk.r; dx <= tk.r + 4; dx++) {
+      if (Math.hypot(dx - 4, dy - 4) <= tk.r) putLand(tk.cx + dx, tk.cy + dy, T.ST0);
+    }
+    for (let dy = -tk.r; dy <= tk.r; dy++) for (let dx = -tk.r; dx <= tk.r; dx++) {
+      const d = Math.hypot(dx, dy);
+      if (d > tk.r) continue;
+      const lit = dx + dy < -2;
+      const rim = d > tk.r - 1.1;
+      putLand(tk.cx + dx, tk.cy + dy, rim ? (dx + dy > 0 ? T.K : T.CN4) : lit ? T.CN4 : d < 2 ? T.CN1 : T.CN3);
+    }
+  }
+
   // ── 4. Bridge cast shadow onto the canal water ────────────────────────────────────────────────────────────────
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     if (zone[y * W + x] !== 7) continue;
-    for (let k = 1; k <= 7; k++) putWater(x + k, y + k, CODE.DEEP_SH);
+    for (let k = 1; k <= 8; k++) putWater(x + k, y + k, CODE.DEEP_SH);
   }
 
-  return { buildings: buildings.length, parkTrees, parkedCars };
+  return { buildings: buildings.length, parkTrees: 0, parkedCars };
 }

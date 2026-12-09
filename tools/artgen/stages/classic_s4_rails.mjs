@@ -1,4 +1,4 @@
-// Classic Stage 4 ("Chasm & Rail Yards", task g4) coded architectural & abyssal-depth raster pass.
+// Classic Stage 4 ("Chasm & Rail Yards", task g4 + q5 overhaul) coded architectural, chamfered cliff & rail pass.
 // Runs inside `landPass` on the whole-stage code raster (272 x 4368, R = worldY + 8, north = +R, east = +x).
 // Light from top-left (-x, +R); hard cast shadows fall lower-right (+x, -R).
 import { distanceField } from '../../tilegen/stage/sea.mjs';
@@ -14,44 +14,50 @@ export const rowToR = (r) => r * 16 + 8;
 
 /**
  * Authored N-S rail tracks covering every semantic `v` rail corridor AND every `enemy_rail_*` spawn in S4_EVENTS.
- * Each track: { id, rx (center raster x), r0, r1 (semantic rows inclusive), yard?: boolean, spur?: boolean }.
  */
 export const S4_TRACKS = [
-  // West canyon viaduct line (r=134..203 semantic vv cols 0..1)
   { id: 'west_viaduct', rx: 16, r0: 128, r1: 204 },
-
-  // Central mainline W (col 8, x=114.75 -> rx=116): starts at bastion gate r=74, runs continuously to r=271
-  // Covers r=84 c=8, r=192 c=8, r=260 c=8 and semantic vvv cols 7..9
   { id: 'main_w', rx: colToRx(8), r0: 74, r1: 271 },
-
-  // Central mainline Mid (col 9, x=128.25 -> rx=129): passing track & central yard lead
-  // Covers r=110 c=9, r=238 c=9 and central yard sidings
   { id: 'main_c', rx: colToRx(9), r0: 82, r1: 129 },
   { id: 'yard_c', rx: colToRx(9), r0: 218, r1: 264, yard: true },
-
-  // Central mainline E (col 10, x=141.75 -> rx=143): outer rail yard & fortress viaduct mainline
-  // Covers r=84 c=10, r=91 c=10, r=140 c=10, r=162 c=10, r=192 c=10, r=211 c=10
   { id: 'main_e', rx: colToRx(10), r0: 74, r1: 226 },
-
-  // East outer yard siding (col 11, x=155.25 -> rx=156) for r=123 flak car #2
   { id: 'siding_c11', rx: colToRx(11), r0: 117, r1: 132, spur: true },
-
-  // East viaduct line (col 13, x=182.25 -> rx=183): covers r=123 c=13 and semantic v cols 13..14 (r=120..159)
   { id: 'east_viaduct', rx: colToRx(13), r0: 118, r1: 161 },
-
-  // West grand marshalling yard twin tracks (cols 2..6, r=204..271 semantic wvvvvv; anchored on bastion deck)
   { id: 'yard_w1', rx: 45, r0: 205, r1: 271, yard: true, depotSouth: true },
   { id: 'yard_w2', rx: 69, r0: 205, r1: 271, yard: true, depotSouth: true },
-
-  // East grand marshalling yard twin tracks (cols 15..17, r=209..265 semantic vvv; starts at bastion depot bay)
   { id: 'yard_e1', rx: 215, r0: 209, r1: 265, yard: true, depotSouth: true },
   { id: 'yard_e2', rx: 233, r0: 209, r1: 265, yard: true, depotSouth: true },
 ];
 
-/** Diagonal switch crossovers linking parallel tracks in the rail yards: [rx0, r0, rx1, r1]. */
+/**
+ * q5: Authored E-W steel rail transfer spurs overlaid along 100% of every `enemy_rail_*` unit's full eastward
+ * `scroll_ground` path in S4_EVENTS (spawns at x0, drifts +70 px east at constant row r).
+ * Also serves as bold east-west cross features breaking up the vertical rail corridor!
+ */
+export const S4_EW_SPURS = [
+  { r: 84, x0: 108, x1: 222 },   // r=84 flak_car x2 (c=8,10 -> x=115..212)
+  { r: 91, x0: 108, x1: 222 },   // r=91 cannon_car (c=10 -> x=142..212)
+  { r: 110, x0: 108, x1: 208 },  // r=110 locomotive (c=9 -> x=128..198)
+  { r: 123, x0: 136, x1: 262 },  // r=123 flak_car x2 (c=11,13 -> x=155..252)
+  { r: 140, x0: 108, x1: 222 },  // r=140 cannon_car (c=10 -> x=142..212)
+  { r: 162, x0: 108, x1: 222 },  // r=162 locomotive (c=10 -> x=142..212)
+  { r: 192, x0: 108, x1: 222 },  // r=192 flak_car x2 (c=8,10 -> x=115..212)
+  { r: 211, x0: 108, x1: 238 },  // r=211 locomotive (c=10 -> x=142..212, crosses bastion to east yard!)
+  { r: 238, x0: 108, x1: 220 },  // r=238 cannon_car (c=9 -> x=128..198, links main_w to yard_e1!)
+  { r: 260, x0: 108, x1: 220 },  // r=260 flak_car (c=8 -> x=115..185, links main_w to yard_e1!)
+];
+
+/** Heavy crawler compacted gravel service aprons (keeps tracked crawlers grounded on industrial pads). */
+const S4_CRAWLER_PADS = [
+  { r: 97, rx: colToRx(4) },
+  { r: 169, rx: colToRx(15) },
+  { r: 218, rx: colToRx(4) },
+  { r: 253, rx: colToRx(14) },
+];
+
 const S4_CROSSOVERS = [
   [colToRx(8), 80, colToRx(9), 84],
-  [colToRx(10), 112, colToRx(13), 119], // branch turnout feeding east_viaduct from main_e!
+  [colToRx(10), 112, colToRx(13), 119],
   [colToRx(10), 116, colToRx(11), 120],
   [colToRx(11), 128, colToRx(10), 131],
   [colToRx(8), 194, colToRx(10), 198],
@@ -61,33 +67,26 @@ const S4_CROSSOVERS = [
   [69, 250, colToRx(8), 254],
 ];
 
-/** Overhead steel signal gantries spanning the tracks (all verified clear of ground spawns and turnouts!). */
 const S4_GANTRIES = [
   { r: 89, x0: 100, x1: 158 },
-  { r: 108, x0: 100, x1: 158 },
+  { r: 107, x0: 100, x1: 158 },
   { r: 167, x0: 100, x1: 158 },
   { r: 226, x0: 30, x1: 144 },
   { r: 249, x0: 30, x1: 248 },
 ];
 
-/**
- * E-W steel truss rail bridges spanning open canyon chasm narrows (anchored cleanly into cliff rims,
- * strictly clear of boss overlay trestle rows!).
- */
 const S4_CHASM_SPANS = [
-  { r: 24, x0: 2, x1: 174 },    // west-to-east gorge chasm truss bridge anchored into east cliff wall!
-  { r: 56, x0: 144, x1: 264 },  // upper-east canyon chasm truss viaduct
+  { r: 24, x0: 2, x1: 174 },
+  { r: 56, x0: 144, x1: 264 },
 ];
 
-/** Side mountain/bastion tunnel mouths recessed into south fortress faces (real dark rail tunnels!). */
 const S4_SIDE_TUNNELS = [
-  { rx: 186, r: 74, stub: 16 },      // east bastion gate tunnel mouth
-  { rx: 66, r: 78, stub: 16 },       // west bastion gate tunnel mouth
-  { rx: 16, r: 204, stub: 0 },       // west viaduct line plunging straight into south bastion tunnel!
-  { rx: 186, r: 206, stub: 8 },      // east depot service tunnel mouth (clear above engine shed)
+  { rx: 186, r: 74, stub: 16 },
+  { rx: 66, r: 78, stub: 16 },
+  { rx: 16, r: 204, stub: 0 },
+  { rx: 186, r: 206, stub: 8 },
 ];
 
-/** Helper: shade a terrain pixel under a hard cast shadow (deterministic palette remap, zero alpha). */
 function makeShadeMap(C) {
   const { K, V, P, R, S, B, G, M } = C;
   return new Map([
@@ -101,15 +100,43 @@ function makeShadeMap(C) {
   ]);
 }
 
+/** Two-pass separable box blur over a Float32Array (W x H) for crisp SDF chamfering of staircase canyon rims! */
+function boxBlur(src, W, H, rad) {
+  const N = W * H;
+  const tmp = new Float32Array(N);
+  const dst = new Float32Array(N);
+  for (let y = 0; y < H; y++) {
+    let a = 0, n = 0;
+    for (let k = 0; k <= rad && k < W; k++) { a += src[y * W + k]; n++; }
+    for (let x = 0; x < W; x++) {
+      tmp[y * W + x] = a / n;
+      if (x + rad + 1 < W) { a += src[y * W + x + rad + 1]; n++; }
+      if (x - rad >= 0) { a -= src[y * W + x - rad]; n--; }
+    }
+  }
+  for (let x = 0; x < W; x++) {
+    let a = 0, n = 0;
+    for (let k = 0; k <= rad && k < H; k++) { a += tmp[k * W + x]; n++; }
+    for (let y = 0; y < H; y++) {
+      dst[y * W + x] = a / n;
+      if (y + rad + 1 < H) { a += tmp[(y + rad + 1) * W + x]; n++; }
+      if (y - rad >= 0) { a -= tmp[(y - rad) * W + x]; n--; }
+    }
+  }
+  return dst;
+}
+
 /**
  * Main coded pass for Classic Stage 4.
  * Modifies `raster` in place (Uint8Array W x H, south-first R = 0..H-1, x = 0..W-1).
  * Never touches `isWaterCode` pixels so semantic water/solid agreement stays 100%.
  */
 export function paintStage4Architecture(raster, W, H, ctx) {
-  const { C, isWaterCode, chasmMask, bastionMask } = ctx;
-  const { K, V, P, B, G, M, S } = C;
+  const { C, isWaterCode, chasmMask, rockMask, bastionMask, landmarks = [], textures } = ctx;
+  const { K, V, P, R: Rc, B, G, M, S } = C;
+  const { CLIFF_TEX, ROCK_TEX, TRENCH_TEX } = textures;
   const shade = makeShadeMap(C);
+  const N = W * H;
   const inb = (x, R) => x >= 0 && x < W && R >= 0 && R < H;
   const canWrite = (x, R) => inb(x, R) && !isWaterCode(raster[R * W + x]);
   const put = (x, R, code) => { if (canWrite(x, R)) raster[R * W + x] = code; };
@@ -119,17 +146,99 @@ export function paintStage4Architecture(raster, W, H, ctx) {
     raster[R * W + x] = shade.get(cur) ?? cur;
   };
 
-  // ── 1. Abyssal Chasm Depth & Stratified Cliff Shadow Pass ──────────────────────────────────────────────────────
-  // The chasm interior already carries our quilted 48x48 organic PixelLab abyssal ledges & rock spires (`chasm_macro`).
-  // Here we carve deep overhang cast shadows beneath north/west cliff rims, crisp sunlit ochre highlights on NW rims,
-  // and a thin winding subterranean canyon river / mist thread snaking far below in the deepest gorge voids!
+  // ── 0. SDF Chamfer Smoothing on Chasm Mask (melts ALL 8px / 16px canyon rim staircases into smooth 22/45 deg!) ─
+  // Preserve explicit mid-stage J-slot rail cutting trench (r=99..112, x=186..218) so blur never erodes it!
+  const isJSlotBox = (x, R) => R >= rowToR(99) && R <= rowToR(112) + 8 && x >= 186 && x <= 216;
+  const isJSlotFoot = (x, R) => R >= rowToR(99) && R <= rowToR(101) + 8 && x >= 174 && x <= 216;
+  {
+    // First carve the clean J-slot rail cutting shape into chasmMask before smoothing its corners gently
+    for (let R = rowToR(99); R <= rowToR(112) + 8; R++) {
+      for (let x = 174; x <= 216; x++) {
+        if (!inb(x, R) || bastionMask[R * W + x] || isWaterCode(raster[R * W + x])) continue;
+        if (isJSlotBox(x, R) || isJSlotFoot(x, R)) {
+          chasmMask[R * W + x] = 1;
+          if (rockMask) rockMask[R * W + x] = 0;
+        }
+      }
+    }
+    const dOut = distanceField(chasmMask, W, H);
+    const dIn = distanceField(chasmMask.map((v) => v ^ 1), W, H);
+    const sd = new Float32Array(N);
+    for (let p = 0; p < N; p++) sd[p] = chasmMask[p] ? Math.min(dIn[p], 8) : -Math.min(dOut[p], 8);
+    const sm = boxBlur(boxBlur(sd, W, H, 6), W, H, 4);
+    for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
+      const p = R * W + x;
+      if (isWaterCode(raster[p]) || bastionMask[p]) continue;
+      // Keep the J-slot trench walls crisp (gentle corner chamfer only, never erode the 28px width!)
+      if (R >= rowToR(98) && R <= rowToR(113) + 8 && x >= 170 && x <= 222) {
+        if (Math.abs(sd[p]) <= 3.5 && sm[p] > 0.05 && !chasmMask[p]) {
+          chasmMask[p] = 1;
+          raster[p] = V[0];
+          if (rockMask) rockMask[p] = 0;
+        }
+        continue;
+      }
+      if (Math.abs(sd[p]) > 7.5) continue;
+      const want = sm[p] > 0.0 ? 1 : 0;
+      if (want === chasmMask[p]) continue;
+      chasmMask[p] = want;
+      if (want) {
+        raster[p] = V[0];
+        if (rockMask) rockMask[p] = 0;
+      } else {
+        raster[p] = P[4];
+      }
+    }
+  }
+
+  // ── 1. Classify Interior Narrow Rail Cuttings (J-slot & yard trenches) vs Abyssal Gorges & Side Canyons ──────
   const dInChasm = distanceField(chasmMask.map((v) => v ^ 1), W, H);
   const dOutChasm = distanceField(chasmMask, W, H);
   const isCh = (x, R) => (inb(x, R) ? chasmMask[R * W + x] === 1 : false);
 
-  const riverX = (R) => 136 + Math.round(52 * Math.sin(R * 0.0082 + 0.45) + 18 * Math.cos(R * 0.019));
+  // Only INTERIOR narrow trenches (not touching the left/right map edges, r >= 72, max half-width <= 18 px)
+  // become recessed ballast/sleeper/drainage rail cuttings; edge-touching side canyons keep dramatic stratified cliffs!
+  const trenchMask = new Uint8Array(N);
+  {
+    const seen = new Uint8Array(N);
+    const stack = [];
+    for (let p0 = 0; p0 < N; p0++) {
+      if (!chasmMask[p0] || seen[p0]) continue;
+      const comp = [];
+      let maxD = 0, minR = H, touchesSide = false;
+      seen[p0] = 1;
+      stack.push(p0);
+      while (stack.length) {
+        const q = stack.pop();
+        comp.push(q);
+        if (dInChasm[q] > maxD) maxD = dInChasm[q];
+        const qr = (q / W) | 0;
+        if (qr < minR) minR = qr;
+        const qx = q % W;
+        if (qx <= 2 || qx >= W - 3) touchesSide = true;
+        for (const nb of [q - W, q + W, qx > 0 ? q - 1 : -1, qx < W - 1 ? q + 1 : -1]) {
+          if (nb >= 0 && nb < N && chasmMask[nb] && !seen[nb]) { seen[nb] = 1; stack.push(nb); }
+        }
+      }
+      if (!touchesSide && minR >= rowToR(72) && maxD <= 20) {
+        for (const q of comp) trenchMask[q] = 1;
+      }
+    }
+    // Always classify the J-slot rail cutting (r=99..112, x=174..216) as a recessed rail trench even if it touches a side alcove
+    for (let R = rowToR(98); R <= rowToR(113) + 8; R++) {
+      for (let x = 172; x <= 220; x++) {
+        if (inb(x, R) && chasmMask[R * W + x] && (isJSlotBox(x, R) || isJSlotFoot(x, R))) {
+          trenchMask[R * W + x] = 1;
+        }
+      }
+    }
+  }
 
+  // ── 1b. Stratified PixelLab Canyon Cliff Faces, Directional Rim Lighting, and Recessed Rail Trench Floor ───────
+  const riverX = (R) => 136 + Math.round(52 * Math.sin(R * 0.0082 + 0.45) + 18 * Math.cos(R * 0.019));
+  const out = raster.slice();
   let chasmPx = 0;
+
   for (let R = 0; R < H; R++) {
     const rcx = riverX(R);
     for (let x = 0; x < W; x++) {
@@ -139,45 +248,161 @@ export function paintStage4Architecture(raster, W, H, ctx) {
       if (chasmMask[p]) {
         chasmPx++;
         const d = dInChasm[p];
-        let fromN = 0, fromW = 0;
-        for (let k = 1; k <= 8; k++) {
-          if (!fromN && !isCh(x, R + k)) fromN = k;
-          if (!fromW && !isCh(x - k, R)) fromW = k;
-        }
-        // Deep cast shadow directly under north/west cliff overhangs (preserves PixelLab Wang cliff faces above!)
-        if (fromN > 0 && fromN <= 6) {
-          raster[p] = fromN <= 3 ? K : V[0];
+        const ray = (dx, dR, max) => { for (let k = 1; k <= max; k++) if (!isCh(x + dx * k, R + dR * k)) return k; return 0; };
+        const up = ray(0, 1, 14);
+        const left = ray(-1, 0, 10);
+        const nw = ray(-1, 1, 12);
+        const down = ray(0, -1, 7);
+        const right = ray(1, 0, 7);
+
+        const x64 = x & 63, y64 = (H - 1 - R) & 63;
+
+        if (trenchMask[p]) {
+          // RECESSED RAIL TRENCH CUTTING (J-slot & narrow yard cuttings):
+          // Engineered masonry retaining walls, crushed charcoal-umber ballast (B[1]/B[2]), weathered
+          // timber sleepers every 4 px (B[2]/B[3]), twin sunken steel rails (G[3]/G[2]), and recessed central
+          // iron drainage channel with horizontal grate bars (G[2]/G[1]/V[0]), framed by a 4 px NW cast shadow.
+          if (up && up <= 2) {
+            out[p] = up === 1 ? M[1] : M[0];
+          } else if (left && left <= 2) {
+            out[p] = left === 1 ? M[0] : G[0];
+          } else if (down === 1 || right === 1) {
+            out[p] = M[2];
+          } else {
+            let lxSpan = 0, rxSpan = 0;
+            while (lxSpan < 26 && isCh(x - lxSpan - 1, R) && trenchMask[R * W + (x - lxSpan - 1)]) lxSpan++;
+            while (rxSpan < 26 && isCh(x + rxSpan + 1, R) && trenchMask[R * W + (x + rxSpan + 1)]) rxSpan++;
+            const spanW = lxSpan + rxSpan + 1;
+            const midOffset = Math.round((lxSpan - rxSpan) * 0.5);
+            const absMid = Math.abs(midOffset);
+            const railOff = spanW >= 22 ? 6 : 4;
+            const sleeper = ((R % 4) + 4) % 4;
+            const grateBar = ((R % 3) + 3) % 3 === 0;
+            let fc;
+            if (absMid <= 2) {
+              // Central recessed iron drainage channel with horizontal grate bars
+              fc = absMid === 2 ? G[2] : grateBar ? G[1] : V[0];
+            } else if (absMid === railOff) {
+              // Sunken twin steel rails flanking the drainage channel
+              fc = midOffset < 0 ? G[3] : G[2];
+            } else if ((sleeper === 1 || sleeper === 2) && absMid <= railOff + 4) {
+              // Weathered creosote timber sleepers embedded across the ballast bed
+              fc = sleeper === 2 ? B[3] : B[2];
+            } else {
+              // Crushed dark gravel ballast floor (from PixelLab trench texture pattern)
+              const tCode = TRENCH_TEX[(y64 << 6) | (x64 & 63)];
+              fc = (tCode === K || tCode === V[0]) ? B[1] : tCode;
+            }
+            // Directional NW cast shadow across the north/left edge of the recessed floor
+            if ((up && up <= 4) || (left && left <= 3)) {
+              out[p] = shade.get(fc) ?? B[0];
+            } else {
+              out[p] = fc;
+            }
+          }
           continue;
-        }
-        if (fromW > 0 && fromW <= 5) {
-          raster[p] = fromW <= 2 ? K : V[0];
-          continue;
-        }
-        // Keep a dark canyon shadow rim 1-7 px inside walls so the PixelLab spires rise cleanly in the deep interior
-        if (d < 7) {
-          if (raster[p] === V[3]) raster[p] = V[1];
-          else if (raster[p] === V[2]) raster[p] = V[0];
         }
 
-        // Thin winding misty subterranean river far below in the great opening gorge (R 290..950, d >= 10)
-        if (d >= 10 && R >= 290 && R <= 950) {
-          const distR = Math.abs(x - rcx);
-          const rw = 3.2 + 1.0 * Math.sin(R * 0.042);
-          if (distR <= rw) {
-            const shimmer = ((x + (R >> 1)) % 9 === 0);
-            if (distR <= 1.1 && shimmer) raster[p] = V[5];
-            else if (distR <= 2.1) raster[p] = V[4];
-            else raster[p] = V[3];
-          } else if (distR <= rw + 2.2) {
-            raster[p] = V[0];
+        // WIDE ABYSSAL CANYON GORGE & SHADOWED SIDE CANYONS:
+        const cliffCode = CLIFF_TEX[(y64 << 6) | x64];
+        const isNorthCliff = up > 0 && up <= 9;
+        const isWestCliff = left > 0 && left <= 6;
+        const isSouthWall = down > 0 && down <= 5;
+        const isEastWall = right > 0 && right <= 4;
+
+        if (isNorthCliff) {
+          if (up === 1) out[p] = P[3];
+          else if (up <= 5) out[p] = cliffCode;
+          else if (up <= 7) out[p] = shade.get(cliffCode) ?? Rc[0];
+          else out[p] = V[6];
+        } else if (isWestCliff && !isEastWall) {
+          if (left === 1) out[p] = P[1];
+          else if (left <= 4) out[p] = shade.get(cliffCode) ?? Rc[0];
+          else out[p] = K;
+        } else if (isSouthWall || isEastWall) {
+          const dSE = Math.min(down || 99, right || 99);
+          if (dSE === 1) out[p] = P[4];
+          else if (dSE <= 3) out[p] = cliffCode;
+          else out[p] = shade.get(cliffCode) ?? V[6];
+        } else if ((up > 9 && up <= 14) || (left > 6 && left <= 10) || (nw > 0 && nw <= 12)) {
+          out[p] = (up <= 11 || left <= 8) ? K : V[0];
+        } else {
+          let c = raster[p];
+          if (c !== V[0] && c !== V[1] && c !== V[2] && c !== V[3] && c !== K) c = V[0];
+          if (d < 10 && c === V[3]) c = V[1];
+          if (d >= 12 && R >= 290 && R <= 950) {
+            const distR = Math.abs(x - rcx);
+            const rw = 3.2 + 1.0 * Math.sin(R * 0.042);
+            if (distR <= rw) {
+              const shimmer = ((x + (R >> 1)) % 9 === 0);
+              if (distR <= 1.1 && shimmer) c = V[5];
+              else if (distR <= 2.1) c = V[4];
+              else c = V[3];
+            } else if (distR <= rw + 2.2) {
+              c = V[0];
+            }
+          }
+          out[p] = c;
+        }
+      } else if (dOutChasm[p] <= 3 && !bastionMask[p]) {
+        const hasChasmS = isCh(x, R - 1) || isCh(x, R - 2);
+        const hasChasmE = isCh(x + 1, R) || isCh(x + 2, R);
+        const hasChasmN = isCh(x, R + 1) || isCh(x, R + 2) || isCh(x, R + 3);
+        const hasChasmW = isCh(x - 1, R) || isCh(x - 2, R) || isCh(x - 3, R);
+        if ((hasChasmS || hasChasmE) && !(hasChasmN || hasChasmW)) {
+          out[p] = (isCh(x, R - 1) || isCh(x + 1, R)) ? P[5] : P[4];
+        } else if ((hasChasmN || hasChasmW) && !(hasChasmS || hasChasmE)) {
+          const near1 = isCh(x, R + 1) || isCh(x - 1, R);
+          const near2 = isCh(x, R + 2) || isCh(x - 2, R);
+          out[p] = near1 ? P[1] : near2 ? P[2] : P[3];
+        }
+      }
+    }
+  }
+  raster.set(out);
+
+  // ── 1c. Hard SE Cast Shadows & Seamless 32px PixelLab Rock Facets on Real Rock Outcrops ONLY (zero scrub streaks!) ─
+  if (rockMask) {
+    // Filter out tiny isolated < 60 px specks from rockMask so only cohesive dark rock ridges cast shadows!
+    const seenR = new Uint8Array(N);
+    const st = [];
+    for (let p0 = 0; p0 < N; p0++) {
+      if (!rockMask[p0] || seenR[p0]) continue;
+      const comp = [];
+      seenR[p0] = 1;
+      st.push(p0);
+      while (st.length) {
+        const q = st.pop();
+        comp.push(q);
+        const qx = q % W;
+        for (const nb of [q - W, q + W, qx > 0 ? q - 1 : -1, qx < W - 1 ? q + 1 : -1]) {
+          if (nb >= 0 && nb < N && rockMask[nb] && !seenR[nb]) { seenR[nb] = 1; st.push(nb); }
+        }
+      }
+      if (comp.length < 60) for (const q of comp) rockMask[q] = 0;
+    }
+
+    // Collect rock shadow mask first so EVERY shadowed pixel is shaded ONCE (crisp solid shadow, ZERO checkerboard!)
+    const rockShadow = new Uint8Array(N);
+    for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
+      const p = R * W + x;
+      if (!rockMask[p] || chasmMask[p] || bastionMask[p] || isWaterCode(raster[p])) continue;
+      const x64 = x & 63, y64 = (H - 1 - R) & 63;
+      const inCore = inb(x - 2, R) && rockMask[p - 2] && inb(x + 2, R) && rockMask[p + 2] && inb(x, R - 2) && rockMask[p - 2 * W] && inb(x, R + 2) && rockMask[p + 2 * W];
+      if (inCore) raster[p] = ROCK_TEX[(y64 << 6) | x64];
+      const edgeS = !inb(x, R - 1) || !rockMask[p - W];
+      const edgeE = !inb(x + 1, R) || !rockMask[p + 1];
+      if (edgeS || edgeE) {
+        for (let k = 1; k <= 5; k++) {
+          for (const [sx, sR] of [[x + k, R - k], [x + k, R - k + 1]]) {
+            if (!inb(sx, sR) || rockMask[sR * W + sx] || chasmMask[sR * W + sx] || bastionMask[sR * W + sx]) continue;
+            rockShadow[sR * W + sx] = 1;
           }
         }
-      } else if (dOutChasm[p] <= 1 && !bastionMask[p]) {
-        // Crisp sunlit ochre highlight along plateau NW rims overlooking the chasm
-        const hasChasmNW = isCh(x - 1, R) || isCh(x, R + 1);
-        const hasChasmSE = isCh(x + 1, R) || isCh(x, R - 1);
-        if (hasChasmNW && !hasChasmSE && (raster[p] === P[3] || raster[p] === P[4])) raster[p] = P[5];
       }
+    }
+    for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
+      if (rockShadow[R * W + x]) castShadowPx(x, R);
     }
   }
 
@@ -185,17 +410,20 @@ export function paintStage4Architecture(raster, W, H, ctx) {
   const isB = (x, R) => (inb(x, R) ? bastionMask[R * W + x] === 1 : false);
   let bastionPx = 0;
 
-  // Cast 10 px SE hard bastion shadows onto surrounding ground/chasm first
+  const bastionShadow = new Uint8Array(N);
   for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
     if (!bastionMask[R * W + x]) continue;
     if (isB(x + 1, R) && isB(x, R - 1)) continue;
     for (let k = 1; k <= 10; k++) {
-      const sx = x + k, sR = R - k;
-      if (inb(sx, sR) && !bastionMask[sR * W + sx]) castShadowPx(sx, sR);
+      for (const [sx, sR] of [[x + k, R - k], [x + k, R - k + 1]]) {
+        if (inb(sx, sR) && !bastionMask[sR * W + sx]) bastionShadow[sR * W + sx] = 1;
+      }
     }
   }
+  for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
+    if (bastionShadow[R * W + x]) castShadowPx(x, R);
+  }
 
-  // Paint elevated bastion architecture (NW lit parapet, riveted steel deck, tall shadowed south wall + buttresses)
   for (let R = 0; R < H; R++) for (let x = 0; x < W; x++) {
     const p = R * W + x;
     if (!bastionMask[p] || isWaterCode(raster[p])) continue;
@@ -229,7 +457,6 @@ export function paintStage4Architecture(raster, W, H, ctx) {
       continue;
     }
 
-    // Interior riveted steel deck plates (16x16 periodic, low-noise)
     const lx = x & 15, ly = R & 15;
     let c = G[2];
     if (lx === 0 || ly === 0) c = G[1];
@@ -241,7 +468,43 @@ export function paintStage4Architecture(raster, W, H, ctx) {
     raster[p] = c;
   }
 
-  // ── 3. Steel Rail Network, Unified Multi-Track Truss Bridges, Crossovers, Tunnel Mouths & Signal Gantries ───────
+  // ── 2b. Compacted Gravel Service Pads under Heavy Crawlers & Broken Rail Spurs under Wrecked Wagons ──────────
+  for (const pad of S4_CRAWLER_PADS) {
+    const cy = rowToR(pad.r) + 8;
+    for (let dy = -16; dy <= 16; dy++) for (let dx = -18; dx <= 18; dx++) {
+      const x = pad.rx + dx, R = cy + dy;
+      if (!canWrite(x, R) || isCh(x, R) || isB(x, R)) continue;
+      const edge = Math.abs(dx) === 18 || Math.abs(dy) === 16;
+      const inner = Math.abs(dx) === 17 || Math.abs(dy) === 15;
+      if (edge && (dx > 0 || dy < 0)) castShadowPx(x, R);
+      else if (edge) put(x, R, M[2]);
+      else if (inner) put(x, R, B[2]);
+      else put(x, R, ((x * 5 + R * 3) & 7) === 0 ? B[2] : B[3]);
+    }
+  }
+
+  // Paint a short broken/rusted rail spur right underneath every `wrecked_wagon` landmark so it reads as derailed!
+  for (const lm of landmarks) {
+    if (!/wrecked_wagon/.test(lm.id)) continue;
+    const cx = lm.x + 1 + Math.round(lm.w * 0.45);
+    const cy = lm.y + 8 - Math.round(lm.h * 0.45);
+    for (let s = -22; s <= 18; s++) {
+      const x = cx + s;
+      const R = cy + Math.round(s * 0.35);
+      if (!canWrite(x, R) || isCh(x, R)) continue;
+      for (let dy = -6; dy <= 6; dy++) {
+        if (Math.abs(dy) <= 5) put(x, R + dy, ((x + dy) & 3) === 0 ? B[1] : B[2]);
+      }
+      if ((s & 3) === 0 || (s & 3) === 1) {
+        for (let dy = -4; dy <= 4; dy++) put(x, R + dy, B[0]);
+      }
+      if (s < 10) {
+        put(x, R - 3, G[3]); put(x, R + 3, G[3]);
+      }
+    }
+  }
+
+  // ── 3. Steel Rail Network: E-W Transfer Spurs (100% rail enemy paths!) + N-S Mainlines + Bridges + Crossings ──
   const drawPlateauRailRow = (cx, R) => {
     const sleeper = ((R % 4) + 4) % 4;
     for (let dx = -7; dx <= 7; dx++) {
@@ -275,7 +538,61 @@ export function paintStage4Architecture(raster, W, H, ctx) {
     }
   };
 
-  // Helper: check if another track runs immediately parallel at row R (within 15 px) to merge truss decks cleanly!
+  // Paint E-W transfer rail spurs FIRST (ballast + sleepers + twin gleaming steel rails along every rail enemy's drift path;
+  // spans recessed trenches / side chasms on a riveted steel girder rail bridge so ZERO rail cars ever float off track!)
+  let ewSpurPx = 0;
+  for (const sp of S4_EW_SPURS) {
+    const cy = rowToR(sp.r) + 8; // exact worldY = r * 16 + 8 -> R = r * 16 + 16!
+    for (let x = sp.x0; x <= sp.x1; x++) {
+      if (!canWrite(x, cy)) continue;
+      ewSpurPx++;
+      const sleeper = ((x % 4) + 4) % 4;
+      const onChasm = isCh(x, cy);
+      const onBastion = isB(x, cy);
+      if (onChasm) {
+        // Steel girder rail bridge spanning recessed trench / gorge
+        const bay = ((x % 12) + 12) % 12;
+        for (let dy = -7; dy <= 7; dy++) castShadowPx(x + 4, cy + dy - 6);
+        for (let dy = -6; dy <= 6; dy++) {
+          if (Math.abs(dy) === 6) put(x, cy + dy, dy > 0 ? G[4] : G[1]);
+          else if (sleeper === 1 || sleeper === 2) put(x, cy + dy, sleeper === 2 ? B[2] : B[1]);
+          else put(x, cy + dy, bay === 0 ? G[3] : G[0]);
+        }
+        put(x, cy + 7, bay === 6 ? G[5] : G[3]);
+        put(x, cy - 7, K);
+      } else {
+        for (let dy = -7; dy <= 7; dy++) {
+          const R = cy + dy;
+          if (!canWrite(x, R) || isCh(x, R)) continue;
+          if (onBastion) {
+            if (Math.abs(dy) <= 5) put(x, R, sleeper === 0 ? B[0] : G[1]);
+            continue;
+          }
+          if (dy === -7) castShadowPx(x, R);
+          else if (dy === 7) put(x, R, B[2]);
+          else put(x, R, ((x * 5 + R * 3) & 7) === 0 ? B[2] : B[3]);
+        }
+        if (sleeper === 1 || sleeper === 2) {
+          for (let dy = -5; dy <= 5; dy++) put(x, cy + dy, sleeper === 2 ? B[2] : B[1]);
+        } else if (sleeper === 0) {
+          for (let dy = -5; dy <= 5; dy++) put(x, cy + dy, B[0]);
+        }
+      }
+      // Gleaming horizontal twin steel rails at cy ± 4 (with G[5] sunlit north crown + G[2] web + B[0] shadow)
+      for (const side of [-4, 4]) {
+        put(x, cy + side + 1, G[5]);
+        put(x, cy + side, G[2]);
+        put(x, cy + side - 1, B[0]);
+      }
+    }
+    // Steel rail buffer stop at the east dead end (if not terminating on another track)
+    const endX = sp.x1;
+    for (let dy = -6; dy <= 6; dy++) {
+      put(endX, cy + dy, Math.abs(dy) === 6 ? K : G[4]);
+      put(endX + 1, cy + dy, K);
+    }
+  }
+
   const hasParallelAt = (tr, R, dir) => S4_TRACKS.some((o) => o !== tr && R >= rowToR(o.r0) && R <= rowToR(o.r1 + 1) && (o.rx - tr.rx) * dir > 0 && Math.abs(o.rx - tr.rx) <= 16);
 
   const drawTrussBridgeRow = (tr, R) => {
@@ -285,7 +602,6 @@ export function paintStage4Architecture(raster, W, H, ctx) {
     const joinW = hasParallelAt(tr, R, -1);
     const joinE = hasParallelAt(tr, R, 1);
 
-    // Long hard diagonal truss lattice shadow onto cliff & chasm (+11, -11 SE)
     for (let dx = -9; dx <= 9; dx++) {
       const isChord = (!joinW && dx <= -7) || (!joinE && dx >= 7) || Math.abs(dx) === 4;
       const isTie = sleeper === 1 || sleeper === 2;
@@ -296,23 +612,19 @@ export function paintStage4Architecture(raster, W, H, ctx) {
       }
     }
 
-    // Open void between sleepers (deep shadow below open deck)
     for (let dx = -6; dx <= 6; dx++) {
       if (sleeper === 0 || sleeper === 3) put(cx + dx, R, V[0]);
     }
-    // Cross-beam steel girder every 16 px
     if (bay === 0 || bay === 1) {
       for (let dx = -8; dx <= 8; dx++) put(cx + dx, R, bay === 1 ? G[4] : G[1]);
     } else if (sleeper === 1 || sleeper === 2) {
       for (let dx = -6; dx <= 6; dx++) put(cx + dx, R, sleeper === 2 ? B[2] : B[1]);
     }
-    // Twin steel rails
     for (const side of [-4, 4]) {
       put(cx + side - 1, R, G[5]);
       put(cx + side, R, G[2]);
       put(cx + side + 1, R, K);
     }
-    // Outer riveted box-truss girders (or narrow shared steel walkway if paired with adjacent track!)
     const rivet = (bay & 3) === 2;
     if (!joinW) {
       put(cx - 9, R, K);
@@ -341,7 +653,7 @@ export function paintStage4Architecture(raster, W, H, ctx) {
     }
   };
 
-  // Paint all N-S tracks (two passes: plateau ballast/sleepers first, then truss bridges & rails so shared decks never clip!)
+  // Paint all N-S tracks
   let trackRows = 0;
   let trussRows = 0;
   for (const tr of S4_TRACKS) {
@@ -371,7 +683,6 @@ export function paintStage4Architecture(raster, W, H, ctx) {
       }
     }
     if (tr.depotSouth) {
-      // Heavy riveted buffer beam & rail bay stop at south end of depot siding
       for (let dx = -7; dx <= 7; dx++) {
         put(tr.rx + dx, R0 + 1, Math.abs(dx) === 7 ? K : G[5]);
         put(tr.rx + dx, R0, Math.abs(dx) === 7 ? K : G[3]);
@@ -380,11 +691,26 @@ export function paintStage4Architecture(raster, W, H, ctx) {
     }
   }
 
-  // Paint diagonal switch crossovers with real crushed-gravel ballast bed & dark sleepers underneath!
+  // Paint steel diamond crossing plates where E-W spurs intersect N-S tracks (so BOTH rail pairs read continuously!)
+  for (const sp of S4_EW_SPURS) {
+    const cy = rowToR(sp.r) + 8;
+    for (const tr of S4_TRACKS) {
+      if (tr.rx < sp.x0 || tr.rx > sp.x1) continue;
+      if (sp.r < tr.r0 || sp.r > tr.r1) continue;
+      for (let dy = -5; dy <= 5; dy++) for (let dx = -5; dx <= 5; dx++) {
+        const isRailX = Math.abs(dx) === 4;
+        const isRailY = Math.abs(dy) === 4;
+        if (isRailX || isRailY) put(tr.rx + dx, cy + dy, G[5]);
+        else if (Math.abs(dx) === 5 || Math.abs(dy) === 5) put(tr.rx + dx, cy + dy, G[1]);
+        else put(tr.rx + dx, cy + dy, G[2]);
+      }
+    }
+  }
+
+  // Paint diagonal switch crossovers
   for (const [rx0, r0, rx1, r1] of S4_CROSSOVERS) {
     const R0 = rowToR(r0), R1 = rowToR(r1);
     const steps = Math.max(1, R1 - R0);
-    // Pass A: ballast bed + cast shadow on east shoulder
     for (let s = 0; s <= steps; s++) {
       const R = R0 + s;
       const cx = Math.round(rx0 + ((rx1 - rx0) * s) / steps);
@@ -398,7 +724,6 @@ export function paintStage4Architecture(raster, W, H, ctx) {
         }
       }
     }
-    // Pass B: sleepers + gleaming twin steel rails
     for (let s = 0; s <= steps; s++) {
       const R = R0 + s;
       const cx = Math.round(rx0 + ((rx1 - rx0) * s) / steps);
@@ -417,7 +742,7 @@ export function paintStage4Architecture(raster, W, H, ctx) {
     }
   }
 
-  // Paint recessed arched railway tunnel mouths AFTER tracks so the vaulted stone portal arches cleanly over track ends!
+  // Paint recessed arched railway tunnel mouths AFTER tracks
   let tunnels = 0;
   for (const tm of S4_SIDE_TUNNELS) {
     const R0 = rowToR(tm.r);
@@ -455,7 +780,7 @@ export function paintStage4Architecture(raster, W, H, ctx) {
     }
   }
 
-  // Paint E-W steel truss chasm bridges spanning genuine canyon chasm narrows
+  // Paint E-W steel truss chasm bridges
   for (const sp of S4_CHASM_SPANS) {
     const cy = rowToR(sp.r) + 8;
     for (let x = sp.x0; x <= sp.x1; x++) {
@@ -492,7 +817,7 @@ export function paintStage4Architecture(raster, W, H, ctx) {
     }
   }
 
-  // Paint overhead steel signal gantries with diagonal cast shadows across tracks
+  // Paint overhead steel signal gantries
   for (const g of S4_GANTRIES) {
     const cy = rowToR(g.r) + 8;
     for (let x = g.x0; x <= g.x1; x++) {
@@ -520,5 +845,5 @@ export function paintStage4Architecture(raster, W, H, ctx) {
     }
   }
 
-  return { chasmPx, bastionPx, trackRows, trussRows, tunnels, gantries: S4_GANTRIES.length };
+  return { chasmPx, bastionPx, trackRows, trussRows, ewSpurPx, tunnels, gantries: S4_GANTRIES.length };
 }

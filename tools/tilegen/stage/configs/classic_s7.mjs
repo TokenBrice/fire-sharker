@@ -1,7 +1,12 @@
-// Classic Stage 7 (METROPOLIS & CANAL, task t7): coded top-down steel-blue metropolis with turquoise woven canals,
-// terraced roofs with long hard lower-right shadows, avenues with lane markings/crossings/tram rails/parked cars,
-// a steel-truss canal bridge, green/cream urban parks using cleaned PixelLab grass (pilot-p re-locked to classic_s7),
-// and a grand canal + concrete pier boss approach.
+// Classic Stage 7 (METROPOLIS & CANAL, task t7 + q5 overhaul):
+//   - Bold district-scale value masses per screen (macro/micro >= 1.1): wide sunlit limestone/concrete civic plazas
+//     and bright superblock crowns contrasted against whole shadowed commercial districts, large dark-emerald urban
+//     parks (PixelLab v2 Pro dark canopy kit), sunken dark rail freight yards, monumental towers casting 24-32 px
+//     hard shadows, and the turquoise woven Grand Canal.
+//   - Smooth SDF-chamfered NW->SE elevated Diagonal Expressway with ~80% less diagonal hatch & civilian vehicles.
+//   - 100% of ground-unit spawns AND full eastward scroll_ground paths carved as streets/plazas/quays (zero tanks on roofs).
+//   - Replaces the jet-like cathedral landmark with clearly civilian landmarks (civic_library, art_deco_tower,
+//     waterfront_shed, moored cargo_barge & cargo_barge_timber) and breaks up the Grand Canal pier comb.
 // Build: `node tools/tilegen/stage/build.mjs classic_s7 [--preview <dir>] [--check]`.
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -31,38 +36,69 @@ const K_BLOCK = 11;
 
 const SPAWNS_CFG = { file: 'src/content/classic/classicStages6to10.ts', from: 'function buildStage7Events', to: '/* Stage 8' };
 
-/** Read ALL ground AND sea spawns so landmarks & skyscrapers keep clear of every enemy spawn on the stage. */
+// Exact eastward drift (px) over a full 360-tick on-screen scroll_ground lifetime: 360 * moveSpeedFx / 256.
+const MOVE_DRIFT_PX = {
+  enemy_light_tank: 94,
+  enemy_heavy_tank: 72,
+  enemy_supply_convoy_truck: 72,
+  truckConvoy: 72,
+  enemy_infantry_squad: 48,
+};
+
+/** Read ALL ground AND sea spawns (with eastward drift metadata) so buildings & landmarks stay clear of every unit path. */
 function readAllStage7Spawns() {
-  const out = [...readGroundSpawns(ROOT, SPAWNS_CFG)];
+  const out = [];
   const src = readFileSync(join(ROOT, SPAWNS_CFG.file), 'utf8');
   const s = src.slice(src.indexOf(SPAWNS_CFG.from), src.indexOf(SPAWNS_CFG.to));
   const COL_W = 270 / 20;
+  for (const sp of readGroundSpawns(ROOT, SPAWNS_CFG)) {
+    out.push({ ...sp, isGround: true, driftPx: MOVE_DRIFT_PX[sp.id] ?? 0 });
+  }
   for (const m of s.matchAll(/\.sea\(R\((\d+)\), '([a-z_]+)', C\((\d+)\)/g)) {
-    out.push({ id: m[2], x: (Number(m[3]) + 0.5) * COL_W, y: Number(m[1]) * 16 + 8 });
+    out.push({ id: m[2], x: (Number(m[3]) + 0.5) * COL_W, y: Number(m[1]) * 16 + 8, isGround: false, driftPx: 0 });
   }
   for (const m of s.matchAll(/\.(cruiser|seaConvoy|truckConvoy)\(R\((\d+)\), C\((\d+)\)/g)) {
-    out.push({ id: m[1], x: (Number(m[3]) + 0.5) * COL_W, y: Number(m[2]) * 16 + 8 });
+    const isGround = m[1] === 'truckConvoy';
+    out.push({ id: m[1], x: (Number(m[3]) + 0.5) * COL_W, y: Number(m[2]) * 16 + 8, isGround, driftPx: MOVE_DRIFT_PX[m[1]] ?? 0 });
   }
   for (const m of s.matchAll(/\.(ground|sea)\(([\d_]+), '([a-z_]+)', C\((\d+)\)/g)) {
-    out.push({ id: m[3], x: (Number(m[4]) + 0.5) * COL_W, y: Number(m[2].replace(/_/g, '')) + 360 });
+    const isGround = m[1] === 'ground';
+    out.push({
+      id: m[3],
+      x: (Number(m[4]) + 0.5) * COL_W,
+      y: Number(m[2].replace(/_/g, '')) + 360,
+      isGround,
+      driftPx: isGround ? (MOVE_DRIFT_PX[m[3]] ?? 0) : 0,
+    });
   }
   return out;
 }
 const ALL_SPAWNS = readAllStage7Spawns();
 
-// Deliberate metropolitan parks (green/cream breathing spaces) placed on broad civic plaza (`j`) zones away from canals.
+// Landmark keep-out points: every spawn plus points sampled along every moving ground unit's eastward travel path!
+const LANDMARK_OBSTACLES = [];
+for (const sp of ALL_SPAWNS) {
+  LANDMARK_OBSTACLES.push(sp);
+  if (sp.isGround && sp.driftPx > 0) {
+    for (let dx = 20; dx <= sp.driftPx; dx += 24) {
+      LANDMARK_OBSTACLES.push({ id: `${sp.id}_path`, x: Math.min(266, sp.x + dx), y: sp.y });
+    }
+  }
+}
+
+// Large dark lush urban park masses (deep emerald PixelLab tree canopies) placed cleanly away from canals & tank lanes.
 // Vertex coordinates: i in [0..17], j in [0..288].
 const PARKS = [
-  { i0: 4, i1: 9, j0: 20, j1: 23 },    // Opening Civic Park (start screen breathing space!)
-  { i0: 10, i1: 15, j0: 60, j1: 66 },  // Midtown North Square Park
-  { i0: 1, i1: 6, j0: 82, j1: 88 },    // West Boulevard Park
-  { i0: 11, i1: 16, j0: 129, j1: 134 }, // Downtown Civic Gardens
-  { i0: 5, i1: 11, j0: 166, j1: 170 }, // Inner City Promenade Park
-  { i0: 2, i1: 8, j0: 207, j1: 211 },  // Canal Approach Esplanade Park
+  { i0: 1, i1: 7, j0: 17, j1: 23 },    // Opening Civic Park (start screen dark green mass!)
+  { i0: 10, i1: 16, j0: 59, j1: 67 },  // Midtown North Arboretum
+  { i0: 1, i1: 7, j0: 81, j1: 88 },    // West Boulevard Woodland Park
+  { i0: 10, i1: 16, j0: 128, j1: 134 }, // Downtown Botanical Gardens
+  { i0: 2, i1: 8, j0: 164, j1: 172 },  // Inner City Grove Park
+  { i0: 2, i1: 9, j0: 204, j1: 211 },  // Canal Approach Esplanade Park
 ];
 
 const inPark = (i, j) => PARKS.some((p) => i >= p.i0 && i <= p.i1 && j >= p.j0 && j <= p.j1);
-const inParkCore = (i, j) => PARKS.some((p) => i > p.i0 && i < p.i1 && j > p.j0 && j < p.j1);
+const inParkCore = (i, j) => PARKS.some((p) => i >= p.i0 + 1 && i <= p.i1 - 1 && j >= p.j0 + 1 && j <= p.j1 - 1);
 
 export function define({ P }) {
   const { K } = P;
@@ -80,7 +116,6 @@ export function define({ P }) {
     shoulder: ST0, kerbLit: CN4, kerbDark: CN0, lip: CN4, face: CN0, wall: K,
   };
 
-  /** Clean crisp rectilinear Wang blend between any two land tiles (`lo` -> `up`) using quadUpper(r = 1). */
   const blendLand = (loTile, upTile, mask) => {
     const out = loTile.slice();
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
@@ -105,11 +140,11 @@ export function define({ P }) {
 
   return {
     meta: {
-      generator: 'tools/tilegen/stage@1 (classic_s7 metropolis, t7)',
+      generator: 'tools/tilegen/stage@1 (classic_s7 metropolis, q5)',
       sources: (weave) => [
-        'assets/tiles/classic_s7/kit.png (PixelLab v2 Pro park grass & tree canopy Wang set, cleaned)',
+        'assets/tiles/classic_s7/kit.png (PixelLab v2 Pro dark urban park grass & tree canopy Wang set, cleaned)',
         'tools/tilegen/stage/coded.mjs (quay & rectilinear exact geometry)',
-        'tools/artgen/stages/classic_s7_city.mjs (procedural metropolis blocks, streets, bridge & shadows)',
+        'tools/artgen/stages/classic_s7_city.mjs (district-scale metropolis value masses, chamfered viaduct, varied pier)',
         `tools/tilegen/stage/sea.mjs (turquoise canal weave ${weave})`,
       ],
     },
@@ -118,12 +153,11 @@ export function define({ P }) {
     },
     water: {
       material: CANAL,
-      roles: rolesFromRamp(S), // turquoise-teal metropolitan canal weave
+      roles: rolesFromRamp(S),
       weave: 'A',
       beach: { isSand: () => false, fill: CN2, wet: [CN0, CN1] },
-      // ALL urban waterfronts are hard-edged concrete quays or bridges: zero sandy beaches or surf foam blobs!
       hardEdgeTiles: /^(canal_quay|canal_bridge|quay|bridge|road|plaza|park|block|compose_)/,
-      coast: { darkT: 0.72, reefT: 0.99 }, // subtle deep currents in wide canal basin; no reef shoals in urban canals
+      coast: { darkT: 0.72, reefT: 0.99 },
     },
     semantic: {
       classOf: (k) => (
@@ -138,18 +172,17 @@ export function define({ P }) {
     material(ctx) {
       const { i, j, k, wd } = ctx;
       if (k === K_BRIDGE) return BRIDGE;
-      if (wd === 1) return QUAY; // every land vertex touching canal water becomes concrete quay promenade
+      if (wd === 1) return QUAY;
       if (k === K_ROAD_V || k === K_ROAD_H) return ROAD;
       if (k === K_BLOCK) return BLOCK;
       if (j < 214 && wd >= 2 && inPark(i, j)) {
-        // Place organic PixelLab park-tree groves inside park cores (lush leafy clusters with open lawn clearings!)
-        if (inParkCore(i, j) && hash(i, j, 719) < 0.62) return PARK_TREE;
+        // Dense lush tree canopy clusters filling ~75% of park interiors for bold dark-green masses!
+        if (inParkCore(i, j) && hash(i, j, 719) < 0.76) return PARK_TREE;
         return PARK;
       }
       return j >= 214 ? QUAY : PLAZA;
     },
     repair(a, b) {
-      // Never allow non-quay/non-bridge land directly against canal water; park trees stay inside park lawn
       if (b === CANAL && a !== QUAY && a !== BRIDGE) return QUAY;
       if (a === PARK_TREE && b !== PARK && b !== PARK_TREE) return PARK;
       return undefined;
@@ -183,10 +216,8 @@ export function define({ P }) {
       { lo: PARK, up: BLOCK, name: 'park_block', make: (m, kit) => blendLand(baseTileFor(PARK, kit), baseTileFor(BLOCK, kit), m) },
       { lo: BLOCK, up: BRIDGE, name: 'block_bridge', make: (m, kit) => blendLand(baseTileFor(BLOCK, kit), baseTileFor(BRIDGE, kit), m) },
     ],
-    /** Clean 3/4-material corner composer (streets, blocks, plazas, quays, bridges meeting at one urban vertex). */
     composeTile({ nw, ne, sw, se }, kit) {
       const mats4 = [nw, ne, sw, se];
-      // If any corner is CANAL, paint quay-water split cleanly using seaQuay mask so water/solid stays crisp
       if (mats4.includes(CANAL)) {
         const landMask = (nw !== CANAL ? 1 : 0) | (ne !== CANAL ? 2 : 0) | (sw !== CANAL ? 4 : 0) | (se !== CANAL ? 8 : 0);
         return seaQuay(paving, landMask, CODE);
@@ -204,7 +235,6 @@ export function define({ P }) {
       return ids[0];
     },
     landPass(r, RW, RH, { landmarks, mats, sea }) {
-      // Flip south-first raster `r` to top-down canvas `c` (y grows south), paint the metropolis, flip back.
       const N = RW * RH;
       const c = new Uint8Array(N);
       for (let y = 0; y < RH; y++) c.set(r.subarray((RH - 1 - y) * RW, (RH - y) * RW), y * RW);
@@ -226,25 +256,30 @@ export function define({ P }) {
       spritePrefix: 'v8p_lm_s7_',
       window: 340,
       start: 56,
-      clear: [24, 26],
-      // Weave hero landmarks across left / right / centre so the skyline feels organic, and anchor harbour cranes on the west quay!
+      clear: [22, 24],
       xScore: (centreX, type, windowY) => {
-        if (type === 'harbour_crane') return 0.8 * Math.abs(centreX - 38);
+        if (type === 'harbour_crane') return 0.9 * Math.abs(centreX - 38);
+        if (type === 'cargo_barge') return 0.95 * Math.abs(centreX - 62);
+        if (type === 'cargo_barge_timber') return 0.95 * Math.abs(centreX - 134);
+        if (type === 'waterfront_shed') return 0.8 * Math.abs(centreX - 196);
         const slot = Math.floor(windowY / 340) % 3;
-        const target = [74, 196, 134][slot];
+        const target = [74, 194, 134][slot];
         return 0.45 * Math.abs(centreX - target);
       },
       rules: {
-        domed_hall: { on: [BLOCK, PLAZA, QUAY], y: [220, 3550] },
-        stadium: { on: [BLOCK, PLAZA, QUAY], y: [300, 3550] },
-        clock_tower: { on: [BLOCK, PLAZA, QUAY], y: [80, 3550] },
-        rail_terminus: { on: [BLOCK, PLAZA, QUAY], y: [300, 3550] },
-        power_station: { on: [BLOCK, PLAZA, QUAY], y: [300, 3550] },
-        cathedral_spire: { on: [BLOCK, PLAZA, QUAY], y: [200, 3550] },
-        // Harbour crane straddles the west canal quay with its jib boom reaching out over the turquoise canal!
+        clock_tower: { on: [BLOCK, PLAZA, QUAY], y: [80, 3450] },
+        civic_library: { on: [BLOCK, PLAZA, QUAY], y: [180, 3450] },
+        art_deco_tower: { on: [BLOCK, PLAZA, QUAY], y: [260, 3450] },
+        domed_hall: { on: [BLOCK, PLAZA, QUAY], y: [240, 3450] },
+        stadium: { on: [BLOCK, PLAZA, QUAY], y: [300, 3450] },
+        rail_terminus: { on: [BLOCK, PLAZA, QUAY], y: [300, 3450] },
+        power_station: { on: [BLOCK, PLAZA, QUAY], y: [300, 3450] },
+        waterfront_shed: { on: [BLOCK, PLAZA, QUAY], y: [2400, 4520] },
         harbour_crane: { on: [QUAY, CANAL, BLOCK, PLAZA, ROAD], landRows: 'centre', y: [2200, 4560] },
+        cargo_barge: { on: [CANAL], sea: true, seaClear: 2, y: [3550, 4560] },
+        cargo_barge_timber: { on: [CANAL], sea: true, seaClear: 2, y: [3800, 4560] },
       },
-      spawns: ALL_SPAWNS,
+      spawns: LANDMARK_OBSTACLES,
     },
   };
 }

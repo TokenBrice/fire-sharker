@@ -35,11 +35,11 @@
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
         "orphanPixels": 0,
-        "darkEdgeFraction": 0,
-        "meanS": 0.535,
-        "vP05": 0.49,
-        "vP50": 0.643,
-        "vP95": 0.643
+        "darkEdgeFraction": 0.05,
+        "meanS": 0.667,
+        "vP05": 0.329,
+        "vP50": 0.329,
+        "vP95": 0.329
       }
     },
     {
@@ -68,12 +68,12 @@
         "uniqueColors": 5,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 0,
-        "darkEdgeFraction": 0.267,
-        "meanS": 0.583,
+        "orphanPixels": 4,
+        "darkEdgeFraction": 0.2,
+        "meanS": 0.662,
         "vP05": 0.102,
-        "vP50": 0.643,
-        "vP95": 0.643
+        "vP50": 0.329,
+        "vP95": 0.329
       }
     },
     {
@@ -99,15 +99,15 @@
         "width": 16,
         "height": 16,
         "opaquePixels": 256,
-        "uniqueColors": 5,
+        "uniqueColors": 6,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 7,
-        "darkEdgeFraction": 0.1,
-        "meanS": 0.55,
+        "orphanPixels": 6,
+        "darkEdgeFraction": 0.167,
+        "meanS": 0.666,
         "vP05": 0.188,
-        "vP50": 0.643,
-        "vP95": 0.643
+        "vP50": 0.329,
+        "vP95": 0.329
       }
     },
     {
@@ -133,15 +133,15 @@
         "width": 16,
         "height": 16,
         "opaquePixels": 256,
-        "uniqueColors": 5,
+        "uniqueColors": 6,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 12,
-        "darkEdgeFraction": 0.283,
-        "meanS": 0.6,
+        "orphanPixels": 9,
+        "darkEdgeFraction": 0.433,
+        "meanS": 0.652,
         "vP05": 0.102,
         "vP50": 0.329,
-        "vP95": 0.643
+        "vP95": 0.49
       }
     },
     {
@@ -170,12 +170,12 @@
         "uniqueColors": 5,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 1,
-        "darkEdgeFraction": 0.1,
-        "meanS": 0.568,
+        "orphanPixels": 4,
+        "darkEdgeFraction": 0.217,
+        "meanS": 0.665,
         "vP05": 0.188,
-        "vP50": 0.643,
-        "vP95": 0.643
+        "vP50": 0.329,
+        "vP95": 0.329
       }
     },
     {
@@ -201,15 +201,15 @@
         "width": 16,
         "height": 16,
         "opaquePixels": 256,
-        "uniqueColors": 5,
+        "uniqueColors": 4,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 12,
-        "darkEdgeFraction": 0.4,
-        "meanS": 0.608,
+        "orphanPixels": 3,
+        "darkEdgeFraction": 0.267,
+        "meanS": 0.661,
         "vP05": 0.102,
         "vP50": 0.329,
-        "vP95": 0.643
+        "vP95": 0.49
       }
     },
     {
@@ -238,12 +238,12 @@
         "uniqueColors": 6,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 10,
-        "darkEdgeFraction": 0.333,
-        "meanS": 0.604,
+        "orphanPixels": 2,
+        "darkEdgeFraction": 0.35,
+        "meanS": 0.657,
         "vP05": 0.102,
-        "vP50": 0.49,
-        "vP95": 0.643
+        "vP50": 0.329,
+        "vP95": 0.49
       }
     },
     {
@@ -269,15 +269,15 @@
         "width": 16,
         "height": 16,
         "opaquePixels": 256,
-        "uniqueColors": 5,
+        "uniqueColors": 6,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 11,
-        "darkEdgeFraction": 0.433,
-        "meanS": 0.63,
+        "orphanPixels": 4,
+        "darkEdgeFraction": 0.5,
+        "meanS": 0.659,
         "vP05": 0.102,
-        "vP50": 0.329,
-        "vP95": 0.643
+        "vP50": 0.188,
+        "vP95": 0.49
       }
     },
     {
@@ -306,11 +306,11 @@
         "uniqueColors": 5,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 1,
-        "darkEdgeFraction": 0.05,
-        "meanS": 0.548,
-        "vP05": 0.329,
-        "vP50": 0.643,
+        "orphanPixels": 10,
+        "darkEdgeFraction": 0.133,
+        "meanS": 0.651,
+        "vP05": 0.188,
+        "vP50": 0.329,
         "vP95": 0.776
       }
     },
@@ -340,12 +340,12 @@
         "uniqueColors": 6,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 22,
-        "darkEdgeFraction": 0.333,
-        "meanS": 0.6,
+        "orphanPixels": 15,
+        "darkEdgeFraction": 0.35,
+        "meanS": 0.643,
         "vP05": 0.102,
         "vP50": 0.329,
-        "vP95": 0.643
+        "vP95": 0.776
       }
     },
     {
@@ -374,11 +374,11 @@
         "uniqueColors": 6,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 17,
-        "darkEdgeFraction": 0.133,
-        "meanS": 0.572,
+        "orphanPixels": 15,
+        "darkEdgeFraction": 0.233,
+        "meanS": 0.647,
         "vP05": 0.188,
-        "vP50": 0.643,
+        "vP50": 0.329,
         "vP95": 0.776
       }
     },
@@ -408,9 +408,9 @@
         "uniqueColors": 6,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 26,
-        "darkEdgeFraction": 0.417,
-        "meanS": 0.62,
+        "orphanPixels": 20,
+        "darkEdgeFraction": 0.35,
+        "meanS": 0.637,
         "vP05": 0.102,
         "vP50": 0.329,
         "vP95": 0.776
@@ -442,12 +442,12 @@
         "uniqueColors": 6,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 15,
-        "darkEdgeFraction": 0.183,
-        "meanS": 0.576,
+        "orphanPixels": 18,
+        "darkEdgeFraction": 0.25,
+        "meanS": 0.654,
         "vP05": 0.188,
-        "vP50": 0.643,
-        "vP95": 0.776
+        "vP50": 0.329,
+        "vP95": 0.643
       }
     },
     {
@@ -477,8 +477,8 @@
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
         "orphanPixels": 9,
-        "darkEdgeFraction": 0.417,
-        "meanS": 0.612,
+        "darkEdgeFraction": 0.4,
+        "meanS": 0.644,
         "vP05": 0.102,
         "vP50": 0.329,
         "vP95": 0.643
@@ -510,12 +510,12 @@
         "uniqueColors": 6,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 13,
-        "darkEdgeFraction": 0.4,
-        "meanS": 0.603,
+        "orphanPixels": 32,
+        "darkEdgeFraction": 0.35,
+        "meanS": 0.646,
         "vP05": 0.102,
-        "vP50": 0.49,
-        "vP95": 0.776
+        "vP50": 0.329,
+        "vP95": 0.643
       }
     },
     {
@@ -544,12 +544,12 @@
         "uniqueColors": 6,
         "offPalettePixels": 0,
         "forbiddenMagentaPixels": 0,
-        "orphanPixels": 19,
+        "orphanPixels": 10,
         "darkEdgeFraction": 0.417,
-        "meanS": 0.636,
+        "meanS": 0.649,
         "vP05": 0.102,
-        "vP50": 0.329,
-        "vP95": 0.776
+        "vP50": 0.188,
+        "vP95": 0.643
       }
     }
   ]
