@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (c6-boss, b6 super bomber)",
  "image": "sheet.png",
- "imageSha256": "732390fb8c08c925bd3e11f6cbfdbbda3d967db7d298e80555727f9345f2a2f2",
+ "imageSha256": "b627dbeb4371f06aae6eaef99c1ffced8b1bd795b418e16e1a97b3677255f69f",
  "dirSets": [
   {
    "base": "v8b_c6_gunf",
