@@ -37,6 +37,7 @@ import { practiceBuildLabel } from '../buildModel';
 import { BezelBadges } from '../hud/BezelBadges';
 import { ShipSchematic } from '../viz/ShipSchematic';
 import { ShotPatternPreview } from '../viz/ShotPatternPreview';
+import { weaponReach } from '../viz/patternModel'; // p6 (#12)
 import { isV8UiEnabled } from '../v8ui';
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
 import { ControlsOverlay, OptionsOverlay } from './OptionsOverlay';
@@ -967,6 +968,10 @@ function PlaneCard(p: {
   const noBay = plane.maxBombs === 0;
   const dual = p.dualProps;
   const { ref: dualRef, ...dualRest } = dual ?? { ref: undefined };
+  // p6 (#12): track live preview level so the v8 card-header REACH tag stays in sync without covering the preview
+  const v8 = isV8UiEnabled();
+  const [previewLevel, setPreviewLevel] = useState(1);
+  const reachPct = weaponReach(id, previewLevel).pct;
   return (
     <article
       ref={dualRef}
@@ -999,6 +1004,11 @@ function PlaneCard(p: {
             {plane.pillarLabel.toUpperCase()}
           </span>
         </span>
+        {v8 && (
+          <span className="fs-v8-reach-tag" data-testid={`plane-reach-${id}`} aria-hidden="true">
+            REACH {reachPct}%
+          </span>
+        )}
       </header>
       <div className="fs-plane-visual">
         {p.coop && (p.p1Here || p.p2Here) && (
@@ -1022,6 +1032,7 @@ function PlaneCard(p: {
           active={p.active}
           ambientCycle
           autoMorph
+          {...(v8 ? { onLevelChange: setPreviewLevel } : {})}
           reducedFlash={p.reducedFlash}
           scale={1}
           className="fs-wcard-preview fs-plane-preview"

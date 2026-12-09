@@ -40,6 +40,11 @@ const PLANE_SPRITE_URLS: Readonly<Record<WeaponId, { readonly p1: string; readon
   },
 };
 
+/** Bundled 46×48 integer-scale v0.8 plane sprite URL for a weapon and pilot livery (p6). */
+export function v8PlaneSpriteUrl(weaponId: WeaponId, livery: 'p1' | 'p2'): string {
+  return PLANE_SPRITE_URLS[weaponId][livery];
+}
+
 /**
  * Multi-layer pixel-art Hero Key Art backdrop inside `.fs-fd-frame` (exact 1 art px = 1 `--px` integer scale).
  * Layers: (0) coded Stage-2 dark woven sea + dusk sky, (1) burning coastline & enemy warships,

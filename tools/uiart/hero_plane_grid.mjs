@@ -19,12 +19,19 @@ const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), pa
 const C = {
   outline: hex(PAL.groups.outline[0]),
   red: PAL.groups.livery_red.map(hex),      // 0..4 (#3a0a12, #7a1420, #b8202a, #e2483a, #ff8a5a)
-  amber: [
+  // p6: P2 cool white / pale steel + cyan-teal wingman ramp (uses existing title palette colours)
+  p2Hull: [
     hex(PAL.groups.outline[0]),
-    hex(PAL.groups.wingman_amber[0]),       // #7a4a0c
-    hex(PAL.groups.wingman_amber[1]),       // #bf7a14
-    hex(PAL.groups.flame[3]),               // #e0821c
-    hex(PAL.groups.flame[5]),               // #f2c42c
+    hex(PAL.groups.sea[4]),                 // #0e5072 deep cool teal shadow
+    hex(PAL.groups.steel[3]),               // #93a4b8 pale cool steel
+    hex(PAL.groups.steel[4]),               // #d0dce8 bright silver-white
+    hex(PAL.groups.sea[8]),                 // #eefafa crisp ice-white highlight
+  ],
+  p2Cyan: [
+    hex(PAL.groups.sea[4]),                 // #0e5072
+    hex(PAL.groups.sea[5]),                 // #2f7d93
+    hex(PAL.groups.glass[2]),               // #58a8d8 vivid cyan stripe
+    hex(PAL.groups.sea[7]),                 // #9fdde0 bright cyan highlight
   ],
   cream: PAL.groups.cream_ivory.map(hex),   // 0..3 (#827660, #bfb296, #f2e8cc, #fafaf4)
   glass: PAL.groups.glass.map(hex),         // 0..3 (#0e2a4a, #1f5a8a, #58a8d8, #d8f4ff)
@@ -208,9 +215,9 @@ function sampleFireShark(x, y, z, { isP2 = false } = {}) {
         mat = Math.hypot(y - 19.8, z - 5.2) < 0.9 ? 'outline_ink' : 'teeth';
       }
     }
-    // Rear cream fuselage band ahead of tail (y = -24.5..-18.5)
+    // Rear fuselage band ahead of tail (y = -24.5..-18.5)
     else if (y >= -24.5 && y <= -18.5) {
-      mat = isP2 ? 'dark_steel' : 'cream';
+      mat = isP2 ? 'p2_cyan' : 'cream';
     }
     // Cowling exhaust collar (y = 14.2..16.2)
     else if (y >= 14.2 && y <= 16.0) {
@@ -221,15 +228,15 @@ function sampleFireShark(x, y, z, { isP2 = false } = {}) {
       mat = isP2 ? 'amber_seam' : 'red_seam';
     }
   } else if (best.kind === 'wing') {
-    // Twin cream wing stripes near both wingtips (matching v8s_plane_flamer_p1_b0!)
+    // Twin wing stripes near both wingtips (matching v8s_plane_flamer_p{1,2}_b0!)
     if ((ax >= 33.5 && ax <= 37.2) || (ax >= 39.2 && ax <= 42.0)) {
-      mat = isP2 ? 'dark_steel' : 'cream';
+      mat = isP2 ? 'p2_cyan' : 'cream';
     } else if (Math.abs(ax - 19.5) < 0.65 || (y < -4.2 && y > -5.2 && ax > 14 && ax < 44)) {
       mat = isP2 ? 'amber_seam' : 'red_seam';
     }
   } else if (best.kind === 'tailV') {
     if (z >= 10.0 && z <= 12.8) {
-      mat = isP2 ? 'dark_steel' : 'cream';
+      mat = isP2 ? 'p2_cyan' : 'cream';
     }
   }
 
@@ -361,7 +368,7 @@ export function paintFireSharkAircraft(buf, W, H, {
       const hitD = matGrid[idx + W] !== null;
       if (!hitL && !hitR && !hitU && !hitD) continue;
       const shadowSide = hitL || hitU;
-      put(px, py, shadowSide ? C.outline : (isP2 ? C.amber[1] : C.red[0]));
+      put(px, py, shadowSide ? C.outline : (isP2 ? C.p2Hull[1] : C.red[0]));
     }
   }
 
@@ -392,9 +399,11 @@ export function paintFireSharkAircraft(buf, W, H, {
       } else if (mat === 'red_seam') {
         col = C.red[1];
       } else if (mat === 'amber_seam') {
-        col = C.amber[1];
+        col = C.p2Hull[1];
+      } else if (mat === 'p2_cyan') {
+        col = lum > 0.55 ? C.p2Cyan[3] : lum > 0.25 ? C.p2Cyan[2] : C.p2Cyan[1];
       } else if (mat === 'amber') {
-        col = lum > 0.72 ? C.amber[4] : lum > 0.48 ? C.amber[3] : lum > 0.25 ? C.amber[2] : C.amber[1];
+        col = lum > 0.72 ? C.p2Hull[4] : lum > 0.45 ? C.p2Hull[3] : lum > 0.22 ? C.p2Hull[2] : C.p2Hull[1];
       } else {
         const litEdge = matGrid[idx - 1] === null || matGrid[idx - W] === null;
         if (litEdge && lum > 0.48) col = C.red[4];

@@ -14,6 +14,8 @@ import { MAX_WEAPON_LEVEL } from '@sim/constants';
 import { useFocusNav, useModalFocusTrap, type ZoneLinks } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName, type Tone } from '../kit';
 import { WEAPON_HUE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore, sortieModeTag, stageWord } from '../format';
+import { isV8UiEnabled } from '../v8ui'; // p6 (§5.6)
+import { v8PlaneSpriteUrl } from './V8TitleStage'; // p6 (§5.6)
 
 export interface DebriefOverlayProps {
   readonly snapshot: HudSnapshot;
@@ -98,8 +100,10 @@ const RANK_NUMERAL = ['', 'I', 'II', 'III'] as const;
 function BuildRow({ build, coop }: { readonly build: PilotBuildSummary; readonly coop: boolean }) {
   const plane = WEAPON_PLANES[build.weaponId];
   const families = WEAPON_FAMILIES_BY_WEAPON[build.weaponId];
-  return (
-    <div className={cx('fs-run-pilot', coop && 'is-coop')} data-testid={`debrief-build-p${build.pilot + 1}`}>
+  const v8 = isV8UiEnabled();
+  const livery: 'p1' | 'p2' = build.pilot === 1 ? 'p2' : 'p1';
+  const body = (
+    <>
       <span className="fs-readout-label">
         {coop && <Badge tone={build.pilot === 0 ? 'p1' : 'p2'}>{`P${build.pilot + 1}`}</Badge>}{' '}
         <span className={`tone-${WEAPON_HUE[build.weaponId]}`}>{plane.displayName.toUpperCase()}</span> ·{' '}
@@ -139,6 +143,27 @@ function BuildRow({ build, coop }: { readonly build: PilotBuildSummary; readonly
         </ul>
       ) : (
         <span className="fs-dim fs-mini">P-LEVELS ONLY · NO OVERHAULS OR MODULES</span>
+      )}
+    </>
+  );
+  return (
+    <div className={cx('fs-run-pilot', build.pilot === 1 && 'is-p2', coop && 'is-coop')} data-testid={`debrief-build-p${build.pilot + 1}`}>
+      {v8 ? (
+        <div className="fs-v8-debrief-pilot-row">
+          <span className="fs-v8-debrief-plane-box" aria-hidden="true">
+            <img
+              className="fs-v8-debrief-plane"
+              src={v8PlaneSpriteUrl(build.weaponId, livery)}
+              alt=""
+              width={46}
+              height={48}
+              decoding="async"
+            />
+          </span>
+          <div className="fs-v8-debrief-pilot-info">{body}</div>
+        </div>
+      ) : (
+        body
       )}
     </div>
   );

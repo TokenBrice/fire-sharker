@@ -28,10 +28,10 @@ Hull sprites carry `silhouette: true` (solid air shadow); prop sprites do not.
 ## Liveries
 
 - P1 crimson: `livery_red[0..4]`, cream wing/fuselage bands `canvas_cream[2,3]`, ivory teeth `livery_ivory[4]`.
-- P2 amber: generated, not hand-copied. `compile-v7-planes-props.mjs` clones each P1 grid
-  and swaps `livery_red[n] → livery_amber[n]` (new ramp in `assets/palettes/units.json`),
-  `canvas_cream[2] → dark_metal[1]`, `canvas_cream[3] → navy_grey[1]` (dark bands so P2 never
-  reads as cream-striped P1). Masks are identical (tested).
+- P2 white / pale steel + cyan trim (wave 7 task p6): generated, not hand-copied. `compile-v7-planes-props.mjs` clones
+  each P1 grid and swaps `livery_red[0..4]` → `livery_teal[0]`, `livery_teal[2]`, `naval_steel[3]`, `naval_steel[4]`,
+  `jets_cyan[2]`, and `canvas_cream[2,3]` → `jets_cyan[1,2]` (vivid cyan wing/tail stripes so P2 separates from P1 red,
+  orange flames, gold enemies, and white snow/clouds). Masks are identical (tested).
 
 ## Prop discs (attach points, px from hull anchor, per bank)
 

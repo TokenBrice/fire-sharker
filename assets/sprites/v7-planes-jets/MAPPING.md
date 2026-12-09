@@ -31,8 +31,8 @@ added `jets_amber` (P2 livery), `jets_volt`, `jets_emerald`, `jets_cyan` (weapon
 All bank frames: `layer: L3_AirUnits`, `silhouette: true` (the renderer's solid air shadow and hit-flash come from
 the manifest silhouette), same canvas and anchor within a plane, so the shield/focus arcs (sized from the b0 entry)
 and the bank switch never jump. Banks are a real roll about the fuselage axis (bm2 −38°, bm1 −19°, bp1 +19°,
-bp2 +38°; the lower wing projects shorter; the lit side follows the roll). P1 is the v0.7 Crimson family
-(`livery_red`), P2 the Amber family (`jets_amber`); weapon accent, glass and metals are shared, so each plane keeps
+bp2 +38°; the lower wing projects shorter; the lit side follows the roll). P1 is Crimson
+(`livery_red`), P2 is cool White / Pale Steel with Cyan-Teal trim (`naval_steel` / `livery_teal` / `jets_cyan`, updated in wave 7 task p6); weapon accent, glass and metals are shared, so each plane keeps
 its weapon colour identity in both liveries.
 
 ## Exhaust flicker (render hook `src/render/sprites/v7PlanesJets.ts`)
