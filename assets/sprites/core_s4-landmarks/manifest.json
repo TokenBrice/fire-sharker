@@ -1,8 +1,8 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/core_s4_landmarks.mjs (PixelLab v2 + clean.mjs + landmarkShadow.mjs)",
+ "generator": "tools/artgen/stages/core_s4_landmarks.mjs + wave_d2_core_landmarks.mjs (Wave D2 lookalike sweep & 45° SE depth shadows)",
  "image": "landmarks.png",
- "imageSha256": "7fa431458f35cd2dad680143d3398fda23dbf1f515569e5c363d4cadc1ef0b87",
+ "imageSha256": "ccadd4c1247b414b586a69ed42719b9c7b3d35a3e031873b6396f9102c9e74fb",
  "note": "Decorative Core Sector 4 (Scorched Dune Bastion) PixelLab set-pieces, top-left anchored, unified hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs4_<type>.",
  "sprites": [
   {
@@ -63,7 +63,7 @@
     "oasis_well"
    ],
    "rawSource": "cs4_lm_oasis_well/raw_8.png",
-   "colors": 12
+   "colors": 11
   },
   {
    "id": "v8p_lm_cs4_watchtower",
@@ -82,8 +82,8 @@
     "core_s4",
     "watchtower"
    ],
-   "rawSource": "cs4_lm_watchtower/raw_21.png",
-   "colors": 12
+   "rawSource": "coded:tools/artgen/stages/wave_d2_core_landmarks.mjs (D2 adobe wind-tower & awning)",
+   "colors": 15
   },
   {
    "id": "v8p_lm_cs4_dune_wreck",
@@ -102,8 +102,8 @@
     "core_s4",
     "dune_wreck"
    ],
-   "rawSource": "cs4_lm_dune_wreck/raw_22.png",
-   "colors": 10
+   "rawSource": "coded:tools/artgen/stages/wave_d2_core_landmarks.mjs (D2 half-buried grey wreck)",
+   "colors": 12
   },
   {
    "id": "v8p_lm_cs4_supply_dump",
