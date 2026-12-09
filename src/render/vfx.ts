@@ -90,6 +90,8 @@ import {
   V8_SPREAD_MUZZLE_T3_IDS,
   V8_SPREAD_SIDE_IDS,
   V8_WATER_SLICK_IDS,
+  V8_BEAM_SHARD_IDS, // p1
+  V8_WINGMAN_SHOT_IDS, // p1
 } from './sprites/bakery/v8Fx';
 import type { TerrainSurfaceSampler } from './terrain/types';
 import { isNonSolidSurface } from './terrain/types'; // x2
@@ -99,6 +101,7 @@ import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane muzzle / n
 import {
   V8_BEAM_HIT_FRAMES,
   V8_SEEKER_HIT_FRAMES,
+  coalesceV8SeekerSamples, // p1
   isV8DirectionalSprite,
   v8BeamArcId,
   v8BeamSeekerMuzzleId,
@@ -298,6 +301,9 @@ export interface PlayerShotRenderSample {
   readonly maxBottom: number | null;
   /** Optional rotation in radians (0 for axis-aligned shots; used by oriented L4 `fx_arc_bolt` chains). */
   readonly rotation?: number;
+  // p1: optional per-sample opacity (default 1) for flamer side/tail/outer-arc fade, spread far-field fade & beam rails
+  readonly alpha?: number;
+  // end p1
 }
 
 type MutableSample = { -readonly [K in keyof PlayerShotRenderSample]: PlayerShotRenderSample[K] };
@@ -426,6 +432,11 @@ export const BEAM_LV4_CORE_MIN_RADIUS_FX = 1024;
 /** Minimal per-pilot render hint (FOCUS held) — every Overhaul read comes from the shot's own `upgradeMask`. */
 export type PilotRenderHint = {
   readonly prevInputMask?: number;
+  // p1: optional pilot x coordinates for flamer ±80 px outer-arc attenuation
+  readonly x?: number;
+  readonly prevX?: number;
+  readonly active?: boolean;
+  // end p1
 };
 
 function pilotFocusHeld(pilots: readonly PilotRenderHint[] | undefined, pilot: 0 | 1): boolean {
@@ -443,10 +454,16 @@ export function playerShotSpriteId(
   v8Art = isV8ArtEnabled(),
 ): SpriteId {
   if (isCompactDroneShot(shot)) {
+    // p1: v0.8 1× wingman escort shots under `?v8art=1` (zero legacy fallback)
+    if (v8Art) return shot.homingTargetUid >= 0 || shot.retargetTimerTicks > 0 ? V8_WINGMAN_SHOT_IDS[1] : V8_WINGMAN_SHOT_IDS[0];
+    // end p1
     return shot.homingTargetUid >= 0 || shot.retargetTimerTicks > 0 ? 'shot_wingman_missile' : 'shot_wingman_dart';
   }
   const tier = tierOf(shot.weaponLevel);
   if (v8Art && isOrbiter(shot) && shot.weaponId === 'wpn_seeker') return v8SeekerWaspSpriteId(shot); // x1
+  // p1: v0.8 beam orbiter fallback (zero legacy lookup if a beam orbiter ever spawns)
+  if (v8Art && isOrbiter(shot) && shot.weaponId === 'wpn_beam') return V8_BEAM_SHARD_IDS[(shot.uid + (shot.ageTicks >> 1)) & 1]!;
+  // end p1
   // x2: v0.8 Torch gouts + flame/flamer/spread Overhaul variants (FUSE shells, ORBIT satellites, shrapnel children)
   if (v8Art) {
     const x2Id = x2V8ShotSpriteId(shot);
@@ -520,10 +537,12 @@ export function playerShotSpriteId(
         // Spatially coherent scroll phase along each tendril so overlapping segments merge into ONE unbroken stream!
         const tendrilPhase = shot.tendrilIdx >= 0 ? shot.tendrilIdx * 2 : 0;
         const boil8 = ((shot.ageTicks >> 1) + tendrilPhase) & 7;
-        if (dragonFocus || (isCore && tier >= 6)) return V8_FLAMER_MAX_IDS[boil8]!;
-        if ((isCore && tier >= 4) || (!isCore && tier >= 5)) return V8_FLAMER_WIDE_IDS[boil8]!;
-        if ((isCore && tier === 3) || (!isCore && tier === 4)) return V8_FLAMER_MED_IDS[boil8]!;
-        return V8_FLAMER_THIN_IDS[boil8]!;
+        // p1: side streams use `thin` (8 px, ~half the 13–15 px center stream); center scales med(11)→wide(13)→max(15).
+        if (!isCore) return V8_FLAMER_THIN_IDS[boil8]!;
+        if (dragonFocus || tier >= 6) return V8_FLAMER_MAX_IDS[boil8]!;
+        if (tier >= 3) return V8_FLAMER_WIDE_IDS[boil8]!;
+        return V8_FLAMER_MED_IDS[boil8]!;
+        // end p1
       }
       if (isSupernovaCrownShot(shot)) return 'shot_flamer_crown_super';
       const boil = (shot.uid + (shot.ageTicks >> 2)) & 3;
@@ -566,6 +585,48 @@ export function isFlameTipFrame(sample: Readonly<PlayerShotRenderSample>): boole
 const flamerTipAge = new Int32Array(12);
 const flamerTipSlotIdx = new Int32Array(12);
 const flamerTipSampleIdx = new Int32Array(12);
+// p1: zero-GC sample remap & slot-to-sample map (keeps flamer stitches aligned after seeker swarm clustering)
+const p1SeekerRemap = new Int32Array(512);
+const p1SlotToSample = new Int32Array(512);
+/** Extra vertical nose clearance (px) added above `v8PlaneRig('wpn_flamer').nozzleDy` so flames start ~8 px above the nose. */
+export const V8_FLAMER_NOSE_CLEAR_EXTRA_PX = 11;
+
+/** p1: Compute render-only Flamer width scale & opacity (side streams 70% alpha, far-third tail taper/fade, >±80 px light heat). */
+function p1FlamerSegmentStyle(
+  slot: Readonly<PlayerShotSlot>,
+  sampleX: number,
+  sampleY: number,
+  pilotX: number,
+  outStyle: { scaleX: number; alpha: number },
+): void {
+  const isSide = slot.shotClass !== 1;
+  let sx = 1;
+  let alpha = isSide ? 0.7 : 1;
+  const ageT = slot.maxAgeTicks > 0 ? slot.ageTicks / slot.maxAgeTicks : 0;
+  const distT =
+    slot.rangeFx > 0
+      ? Math.hypot(sampleX - slot.originX / FX_SCALE, sampleY - slot.originY / FX_SCALE) / (slot.rangeFx / FX_SCALE)
+      : 0;
+  const progress = Math.min(1, Math.max(ageT, distT));
+  if (progress > 0.66) {
+    const tailT = (progress - 0.66) / 0.34;
+    sx *= 1 - 0.56 * tailT;
+    alpha *= 1 - 0.66 * tailT;
+  }
+  if (isSide) {
+    const dxPlayer = Math.abs(sampleX - pilotX);
+    if (dxPlayer > 80) {
+      const over = Math.min(1, (dxPlayer - 80) / 42);
+      // p1 R2: keep outer heat ribbon >= 0.48 width so it never breaks into 1-px jaggy threads, while fading opacity cleanly to light heat (~0.14)
+      sx *= 1 - 0.44 * over;
+      alpha *= 1 - 0.8 * over;
+    }
+  }
+  outStyle.scaleX = Math.max(0.42, sx);
+  outStyle.alpha = alpha;
+}
+const p1FlamerStyleScratch = { scaleX: 1, alpha: 1 };
+// end p1
 
 function writeSample(
   out: PlayerShotRenderSample[],
@@ -579,10 +640,11 @@ function writeSample(
   minTop: number,
   maxBottom: number | null = null,
   rotation = 0,
+  alpha = 1,
 ): MutableSample {
   let sample = out[n] as MutableSample | undefined;
   if (!sample) {
-    sample = { spriteId, pilot, x, y, scaleX, scaleY, minTop, maxBottom, rotation };
+    sample = { spriteId, pilot, x, y, scaleX, scaleY, minTop, maxBottom, rotation, alpha };
     out[n] = sample;
   }
   sample.spriteId = spriteId;
@@ -594,6 +656,7 @@ function writeSample(
   sample.minTop = minTop;
   sample.maxBottom = maxBottom;
   sample.rotation = rotation;
+  sample.alpha = alpha;
   return sample;
 }
 
@@ -613,6 +676,7 @@ export function samplePlayerShots(
   flamerTipAge.fill(-1);
   flamerTipSlotIdx.fill(-1);
   flamerTipSampleIdx.fill(-1);
+  p1SlotToSample.fill(-1, 0, Math.min(slots.length, p1SlotToSample.length)); // p1
   let n = 0;
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i]!;
@@ -625,6 +689,7 @@ export function samplePlayerShots(
     const yFx = orbiter ? s.prevY + (s.y - s.prevY) * a : s.y - s.vy * (1 - a);
     let scaleX = 1;
     let scaleY = 1;
+    let sampleAlpha = 1; // p1
     // Escort-drone, orbiter & shrapnel shots are strictly exempt from FLAME_PLUME_GROWTH, flame tip-swap,
     // range-cap clamp, and beam nose-clip.
     const isWingman = isCompactDroneShot(s) || orbiter;
@@ -651,14 +716,20 @@ export function samplePlayerShots(
     // Radial `isShrapnel` shards (Prism Nova) & N1 children are exempt from nose-clip. The clip row is
     // the plane's own muzzle socket (`muzzleNoseDyPx(weaponId)`).
     const planeV8 = v8Art && (v8PlaneDrawn ? v8PlaneDrawn(s.weaponId, s.pilot) : true);
+    // p1: start v0.8 Fire Shark flamer streams ~8 px above the nose (`nozzleDy + 11` = 23 px from hull center)
+    const flamerNoseLift =
+      planeV8 && s.weaponId === 'wpn_flamer'
+        ? ((v8PlaneRig(s.weaponId)?.nozzleDy ?? muzzleNoseDyPx(s.weaponId)) + V8_FLAMER_NOSE_CLEAR_EXTRA_PX)
+        : (planeV8 ? v8PlaneRig(s.weaponId)?.nozzleDy : undefined) ?? muzzleNoseDyPx(s.weaponId);
     const maxBottom =
       !isWingman &&
       !isShrapnel &&
       s.vx === 0 &&
       ((s.weaponId === 'wpn_beam' && s.shotBehavior === SHOT_BEHAVIOR.STANDARD) ||
         (planeV8 && s.weaponId === 'wpn_flamer' && !isSuperCrown))
-        ? Math.floor(s.originY / FX_SCALE) - ((planeV8 ? v8PlaneRig(s.weaponId)?.nozzleDy : undefined) ?? muzzleNoseDyPx(s.weaponId)) // p2 / h1
+        ? Math.floor(s.originY / FX_SCALE) - flamerNoseLift
         : null;
+    // end p1
     // Rotate angled Spread chevrons/crescents, Jet Lance, angled Beam refraction, Volt-Seekers,
     // Fire Shark Flamer ribbons/sparks, Flame/Beam radial shrapnel, homing wingman missiles, and ricochet rounds along velocity.
     let rotation = 0;
@@ -688,7 +759,7 @@ export function samplePlayerShots(
       rotation = Math.abs(r) < 1e-4 ? 0 : r;
     }
     if (v8Art && isV8DirectionalSprite(spriteId)) rotation = 0; // x1: heading is baked into the sprite (16 directions)
-    // x2: v0.8 Jet Lance gouts fly nose-first on angled lanes.
+    // x2: v0.8 Jet Lance gouts (and p1: directional Torch teardrop gouts) fly nose-first on angled lanes.
     if (v8Art && rotation === 0 && (s.vx !== 0 || s.vy !== 0) && x2V8RotatesAlongVelocity(spriteId)) {
       const r = Math.atan2(s.vy, s.vx) + Math.PI / 2;
       rotation = Math.abs(r) < 1e-4 ? 0 : r;
@@ -699,15 +770,43 @@ export function samplePlayerShots(
     // nose/gun barrels so newly fired ribbons never overlap the red wings. Only a plane drawn with v0.8 art
     // that has a rig (p2: `v8PlaneRig`) gets the push; v0.7 hulls and jets keep their sockets.
     const v8Hull = planeV8 && v8PlaneRig(s.weaponId) !== undefined; // p2 / h1
-    if (v8Hull && !isWingman && !isShrapnel && !isSuperCrown && s.weaponId === 'wpn_flamer' && s.vx !== 0 && s.ageTicks <= 2) {
+    if (v8Hull && !isWingman && !isShrapnel && !isSuperCrown && s.weaponId === 'wpn_flamer' && s.vx !== 0 && s.ageTicks <= 3) {
       const spd = Math.hypot(s.vx, s.vy);
       if (spd > 1) {
-        const push = (3 - s.ageTicks) * 5;
+        // p1: stronger forward clearance so flank streams start cleanly ahead of the nose/wings
+        const push = (4 - s.ageTicks) * 5.5;
         sampleX += (s.vx / spd) * push;
         sampleY += (s.vy / spd) * push;
-        scaleY = Math.min(scaleY, 0.72);
+        scaleY = Math.min(scaleY, 0.64);
       }
     }
+    // p1: render-only per-weapon visual taming (Flamer side/tail/±80 px, Spread LV6 far-field fade, Beam LV6 side rails)
+    if (v8Art && !isWingman && !isShrapnel) {
+      if (s.weaponId === 'wpn_flamer' && !isSuperCrown) {
+        const ph = pilots?.[s.pilot];
+        const pilotX =
+          ph && ph.active !== false && ph.x !== undefined
+            ? ((ph.prevX !== undefined ? ph.prevX + (ph.x - ph.prevX) * a : ph.x) / FX_SCALE)
+            : s.originX / FX_SCALE;
+        p1FlamerSegmentStyle(s, sampleX, sampleY, pilotX, p1FlamerStyleScratch);
+        scaleX *= p1FlamerStyleScratch.scaleX;
+        sampleAlpha = p1FlamerStyleScratch.alpha;
+      } else if (s.weaponId === 'wpn_spread' && s.weaponLevel >= 5) {
+        const travelPx = Math.hypot(xFx - s.originX, yFx - s.originY) / FX_SCALE;
+        if (travelPx > 120) {
+          const fadeT = Math.min(1, (travelPx - 120) / 105);
+          // p1 R2: smooth calm far field at Lv6 (0.44 center/mid, 0.38 outer crescents past ~225 px)
+          const maxDrop = s.weaponLevel >= 6 ? (s.shotClass === 3 ? 0.62 : 0.56) : 0.36;
+          sampleAlpha = 1 - maxDrop * fadeT;
+        }
+      } else if (s.weaponId === 'wpn_beam' && s.weaponLevel >= 6 && (s.shotClass === 2 || s.shotClass === 3)) {
+        if (sampleY < 72) {
+          const topT = Math.max(0, Math.min(1, (sampleY - 8) / 64));
+          sampleAlpha = 0.35 + 0.65 * topT;
+        }
+      }
+    }
+    // end p1
     const sample = writeSample(
       out,
       n,
@@ -720,7 +819,9 @@ export function samplePlayerShots(
       minTop,
       maxBottom,
       rotation,
+      sampleAlpha,
     );
+    if (i < p1SlotToSample.length) p1SlotToSample[i] = n; // p1
     // Range-cap burst-out: a Shark Torch plume whose leading edge reaches the cap swaps to the
     // 2-frame apex crown (`shot_flame_tip_0..1` Lv 1–4, `shot_flame_tip_hi_0..1` Lv 5–6).
     // x2: `!v8Art` — v0.8 Torch gouts cool through their own 6 frames at the range wall (no legacy tip swap).
@@ -746,6 +847,22 @@ export function samplePlayerShots(
     }
     n++;
   }
+  // p1: Coalesce tightly clustered `wpn_seeker` swarm samples into fewer, larger, bold outlined missiles
+  if (v8Art && n > 1) {
+    const newN = coalesceV8SeekerSamples(slots, out as MutableSample[], n, p1SeekerRemap);
+    if (newN !== n) {
+      for (let i = 0; i < slots.length && i < p1SlotToSample.length; i++) {
+        const oldIdx = p1SlotToSample[i]!;
+        if (oldIdx >= 0 && oldIdx < p1SeekerRemap.length) p1SlotToSample[i] = p1SeekerRemap[oldIdx]!;
+      }
+      for (let k = 0; k < 12; k++) {
+        const oldIdx = flamerTipSampleIdx[k]!;
+        if (oldIdx >= 0 && oldIdx < p1SeekerRemap.length) flamerTipSampleIdx[k] = p1SeekerRemap[oldIdx]!;
+      }
+      n = newN;
+    }
+  }
+  // end p1
   // Emit 3-sphere boiling fireball tip crowns on each active Fire Shark Flamer tendril.
   for (let k = 0; k < 12; k++) {
     const slotIdx = flamerTipSlotIdx[k]!;
@@ -753,17 +870,32 @@ export function samplePlayerShots(
     const tipSlot = slots[slotIdx]!;
     // Supernova Crown already renders `shot_flamer_crown_super` directly as its shot sprite.
     if (isSupernovaCrownShot(tipSlot)) continue;
-    const tipSample = out[flamerTipSampleIdx[k]!]!;
+    const tipSampleIdx = flamerTipSampleIdx[k]!;
+    if (tipSampleIdx < 0) continue;
+    const tipSample = out[tipSampleIdx]!;
     const speed = Math.hypot(tipSlot.vx, tipSlot.vy);
     const dirX = speed > 1 ? tipSlot.vx / speed : 0;
     const dirY = speed > 1 ? tipSlot.vy / speed : -1;
-    const tipX = tipSample.x + dirX * (v8Art ? 14 : 10);
-    const tipY = tipSample.y + dirY * (v8Art ? 14 : 10);
+    const tipX = tipSample.x + dirX * (v8Art ? 11 : 10);
+    const tipY = tipSample.y + dirY * (v8Art ? 11 : 10);
     const isHi = tipSlot.weaponLevel >= 4 || (tipSlot.weaponLevel === 3 && tipSlot.shotClass === 1);
     let crownId: SpriteId;
+    let crownScale = 1;
+    let crownAlpha = 1;
     if (v8Art) {
       const cFrame4 = (tipSlot.uid + (tipSlot.ageTicks >> 1)) & 3;
-      crownId = isHi ? V8_FLAMER_CROWN_HI_IDS[cFrame4]! : V8_FLAMER_CROWN_LO_IDS[cFrame4]!;
+      // p1: keep side-stream crowns slim, translucent, and faded past ±80 px
+      const isSide = tipSlot.shotClass !== 1;
+      crownId = !isSide && isHi ? V8_FLAMER_CROWN_HI_IDS[cFrame4]! : V8_FLAMER_CROWN_LO_IDS[cFrame4]!;
+      const ph = pilots?.[tipSlot.pilot];
+      const pilotX =
+        ph && ph.active !== false && ph.x !== undefined
+          ? ((ph.prevX !== undefined ? ph.prevX + (ph.x - ph.prevX) * a : ph.x) / FX_SCALE)
+          : tipSlot.originX / FX_SCALE;
+      p1FlamerSegmentStyle(tipSlot, tipX, tipY, pilotX, p1FlamerStyleScratch);
+      crownScale = isSide ? Math.min(0.68, p1FlamerStyleScratch.scaleX * 0.78) : Math.max(0.55, p1FlamerStyleScratch.scaleX);
+      crownAlpha = isSide ? Math.min(0.55, p1FlamerStyleScratch.alpha) : Math.max(0.45, p1FlamerStyleScratch.alpha);
+      // end p1
     } else {
       const cFrame = (tipSlot.uid + (tipSlot.ageTicks >> 1)) & 1;
       crownId = isHi
@@ -774,7 +906,7 @@ export function samplePlayerShots(
           ? 'shot_flamer_crown_lo_0'
           : 'shot_flamer_crown_lo_1';
     }
-    writeSample(out, n, crownId, tipSlot.pilot, tipX, tipY, 1, 1, -Infinity, null, tipSample.rotation ?? 0);
+    writeSample(out, n, crownId, tipSlot.pilot, tipX, tipY, crownScale, crownScale, -Infinity, null, tipSample.rotation ?? 0, crownAlpha);
     n++;
   }
   out.length = n;
@@ -807,14 +939,12 @@ export function appendV8FlamerRibbonStitches(
   const a = Math.min(1, Math.max(0, alpha));
   v8StitchCount.fill(0);
 
-  // Map each active shot index back to its sample index in `out` (the first `activeShotCount` entries of `out`
-  // match the active slots in iteration order because `samplePlayerShots` emits one sample per active slot before crowns).
-  let sampleCursor = 0;
+  // p1: look up each active flamer slot's exact sample index from `p1SlotToSample` (stays aligned even after seeker clustering)
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i]!;
-    // Mirrors `samplePlayerShots`, which emits one sample per active slot except planted N2 anchors.
     if (!s.active || isPlantedAnchor(s)) continue;
-    const sampleIdx = sampleCursor++;
+    const sampleIdx = i < p1SlotToSample.length ? p1SlotToSample[i]! : -1;
+    if (sampleIdx < 0 || sampleIdx >= out.length) continue;
     if (isCompactDroneShot(s) || isOrbiter(s) || s.isShrapnel || s.genDepth > 0 || isSupernovaCrownShot(s) || s.weaponId !== 'wpn_flamer') {
       continue;
     }
@@ -823,8 +953,10 @@ export function appendV8FlamerRibbonStitches(
     const count = v8StitchCount[k]!;
     if (count >= V8_STITCH_MAX_PER_TENDRIL) continue;
     const base = k * V8_STITCH_MAX_PER_TENDRIL;
-    const sx = (s.x - s.vx * (1 - a)) / FX_SCALE;
-    const sy = (s.y - s.vy * (1 - a)) / FX_SCALE;
+    const sm = out[sampleIdx]!;
+    const sx = sm.x;
+    const sy = sm.y;
+    // end p1
     // Insertion-sort by ageTicks ascending (newest near aircraft -> oldest near tip)
     let pos = count;
     while (pos > 0 && v8StitchAge[base + pos - 1]! > s.ageTicks) {
@@ -866,10 +998,13 @@ export function appendV8FlamerRibbonStitches(
             ? -5
             : 5
         : (tendrilIdx & 1) === 0
-          ? -9
-          : 9;
+          ? -12
+          : 12;
+    // p1: start flame bridges ~8 px above the MK-I Fire Shark nose (`shipY - 23` center, `shipY - 22` flank)
+    // so stitched ribbons never cover the biplane hull or wings.
     const nozX = shipX + offX;
-    const nozY = shipY - (firstSlot.shotClass === 1 ? MUZZLE_NOSE_DY : 4);
+    const nozY = shipY - (firstSlot.shotClass === 1 ? 23 : 22);
+    // end p1
 
     // 1. Re-orient sweeping flank samples cleanly along the true local curve tangent (`older - newer`)
     //    so curved tendrils form one unbroken liquid-fire serpent with zero protruding square corners!
@@ -895,31 +1030,37 @@ export function appendV8FlamerRibbonStitches(
       }
     }
 
-    // 2. Bridge from aircraft nozzle to the newest fresh segment (`ageTicks <= 4`) so fire never detaches at the plane
+    // 2. Bridge from aircraft nozzle clearance point to the newest fresh segment (`ageTicks <= 4`)
     if (hasShip && firstSlot.ageTicks <= 4) {
       const nx = v8StitchX[base]!;
       const ny = v8StitchY[base]!;
       const dx = nx - nozX;
       const dy = ny - nozY;
       const dist = Math.hypot(dx, dy);
-      if (dist > 14 && dist < 64) {
+      // p1: only bridge forward of the nose clearance row (`ny < nozY - 4`) and apply side/tail/±80 px style
+      if (ny < nozY - 4 && dist > 14 && dist < 64) {
         const rot = Math.atan2(dy, dx) + Math.PI * 0.5;
         const spriteId = playerShotSpriteId(firstSlot, players, true);
+        const mx = (nozX + nx) * 0.5;
+        const my = (nozY + ny) * 0.5;
+        p1FlamerSegmentStyle(firstSlot, mx, my, shipX, p1FlamerStyleScratch);
         writeSample(
           out,
           n,
           spriteId,
           pilotIdx,
-          (nozX + nx) * 0.5,
-          (nozY + ny) * 0.5,
-          1,
-          Math.max(0.65, (dist + 6) / segH),
+          mx,
+          my,
+          p1FlamerStyleScratch.scaleX,
+          Math.max(0.55, (dist + 4) / segH),
           -Infinity,
-          null,
+          isFlank ? null : Math.floor(nozY),
           Math.abs(rot) < 1e-4 ? 0 : rot,
+          p1FlamerStyleScratch.alpha,
         );
         n++;
       }
+      // end p1
     }
 
     // 3. Stitch consecutive segments along the tendril across curved sweeping flanks or rapid movement gaps
@@ -937,19 +1078,25 @@ export function appendV8FlamerRibbonStitches(
       const olderSlot = slots[v8StitchSlotIdx[base + j + 1]!]!;
       const rot = Math.atan2(dy, dx) + Math.PI * 0.5;
       const spriteId = playerShotSpriteId(olderSlot, players, true);
+      // p1: match segment width taper & opacity (including side 70%, far-third tail fade, >±80 px fade)
+      const mx = (ax + bx) * 0.5;
+      const my = (ay + by) * 0.5;
+      p1FlamerSegmentStyle(olderSlot, mx, my, shipX, p1FlamerStyleScratch);
       writeSample(
         out,
         n,
         spriteId,
         pilotIdx,
-        (ax + bx) * 0.5,
-        (ay + by) * 0.5,
-        1,
-        Math.max(0.72, (dist + 8) / segH),
+        mx,
+        my,
+        p1FlamerStyleScratch.scaleX,
+        Math.max(0.65, (dist + 6) / segH),
         -Infinity,
         null,
         Math.abs(rot) < 1e-4 ? 0 : rot,
+        p1FlamerStyleScratch.alpha,
       );
+      // end p1
       n++;
     }
   }
@@ -1068,8 +1215,16 @@ export function appendMuzzleSamples(
     // v0.8 muzzle lift on a plane drawn with v0.8 art (p2: its `v8PlaneRig`); every other plane keeps its own
     // v0.7 muzzle socket.
     const muzzleRig = v8Art && (v8PlaneDrawn ? v8PlaneDrawn(p.weaponId, m.pilot) : true) ? v8PlaneRig(p.weaponId) : undefined; // p2 / h1
-    const noseDy = muzzleRig ? muzzleRig.muzzleDy : muzzleNoseDyPx(p.weaponId);
-    const mScale = v8Art && (m.kind === 'spread' || m.kind === 'flame') ? 1 : pipSwell; // x2: + flame (crisp 1× nozzle blast)
+    // p1: push v0.8 Flamer & Torch compact (<= 6 px) nozzle flares clear of the nose tip so the plane is never buried
+    const noseDyBase = muzzleRig ? muzzleRig.muzzleDy : muzzleNoseDyPx(p.weaponId);
+    const noseDy =
+      muzzleRig && m.kind === 'flamer'
+        ? noseDyBase + 5
+        : muzzleRig && m.kind === 'flame'
+          ? noseDyBase + 2
+          : noseDyBase;
+    const mScale = v8Art && (m.kind === 'spread' || m.kind === 'flame' || m.kind === 'flamer') ? 1 : pipSwell;
+    // end p1
     writeSample(
       out,
       n,
@@ -1088,10 +1243,15 @@ export function appendMuzzleSamples(
         : (((vfx.vfxTick ?? m.ticks) >> 1) & 1) === 0
           ? 'fx_flamer_bulb_0'
           : 'fx_flamer_bulb_1';
-      writeSample(out, n, bulbId, m.pilot, shipX - 9, shipY - 4, 1, 1, -Infinity);
+      // p1: place compact 6×6 wingtip ignition sparks at the side-stream root (`shipX ± 12, shipY - 20`, alpha 0.68)
+      const bxOff = muzzleRig ? 12 : 9;
+      const byOff = muzzleRig ? 20 : 4;
+      const bAlpha = v8Art ? 0.68 : 1;
+      writeSample(out, n, bulbId, m.pilot, shipX - bxOff, shipY - byOff, 1, 1, -Infinity, null, 0, bAlpha);
       n++;
-      writeSample(out, n, bulbId, m.pilot, shipX + 9, shipY - 4, 1, 1, -Infinity);
+      writeSample(out, n, bulbId, m.pilot, shipX + bxOff, shipY - byOff, 1, 1, -Infinity, null, 0, bAlpha);
       n++;
+      // end p1
     }
   }
   out.length = n;
@@ -1276,6 +1436,8 @@ export function rasterizePlayerVfxMask(
     const ps = sprite.pixelScale ?? 1;
     const rot = shot.rotation ?? 0;
     if (rot !== 0) {
+      const sampleAlpha = shot.alpha ?? 1; // p1
+      if (sampleAlpha < 0.3) continue; // p1: exclude faint light-heat shimmer beyond ±80 px / wispy tail tip; 0.70 side streams still count 100%
       const logicalW = sprite.width / ps;
       const logicalH = sprite.height / ps;
       let width = Math.max(1, Math.round(logicalW * shot.scaleX)) * scaleMul;
@@ -1330,6 +1492,8 @@ export function rasterizePlayerVfxMask(
       }
       continue;
     }
+    const sampleAlpha = shot.alpha ?? 1; // p1
+    if (sampleAlpha < 0.3) continue; // p1: exclude faint light-heat shimmer; 0.70 side streams still count 100%
     const r = shotScreenRectInto(shot, sprite.width, sprite.height, sprite.anchorX, sprite.anchorY, ps, rasterRectScratch);
     if (is2xMask) {
       r.left *= RENDER_SCALE;
@@ -3086,26 +3250,30 @@ export class VfxSystem implements LivingWorldVfxSink {
           if (isV8ArtEnabled()) this.x2TorchWallScorch(s); // x2
         }
       } else if (s.weaponId === 'wpn_seeker') {
-        // Curved Macross vapor contrail pips on L5 (~3–4 compact puffs per missile, strictly pooled / zero GC).
+        // Curved Macross vapor contrail pips on L5 (strictly pooled / zero GC).
         const isCruise = s.shotClass === 3;
-        const period = isCruise ? 2 : 3;
+        // p1: cut v0.8 seeker trail smoke by ~70% (sparser period, half emitters on Lv4+ swarms, ~55% shorter TTL)
+        const v8Smoke = isV8ArtEnabled();
+        if (v8Smoke && !isCruise && s.weaponLevel >= 4 && (s.uid & 1) === 1) continue;
+        const period = v8Smoke ? (isCruise ? 6 : s.weaponLevel >= 4 ? 10 : 7) : isCruise ? 2 : 3;
         if ((this.vfxTick + s.uid) % period !== 0) continue;
         const speed = Math.hypot(s.vx, s.vy);
         const dirX = speed > 1 ? s.vx / speed : 0;
         const dirY = speed > 1 ? s.vy / speed : -1;
-        const tailOffset = isCruise ? 5 : 3.5;
+        const tailOffset = isCruise ? 6 : 4;
         const sx = s.x / FX_SCALE - dirX * tailOffset;
         const sy = s.y / FX_SCALE - dirY * tailOffset;
         const lime = isCruise || ((this.vfxTick + s.uid) & 3) === 0;
         this.spawnSeekerTrail(
           sx,
           sy,
-          -dirX * 0.18,
-          -dirY * 0.18 + 0.12,
-          isCruise ? 2.2 : 1.5,
+          -dirX * 0.14,
+          -dirY * 0.14 + 0.1,
+          v8Smoke ? (isCruise ? 1.5 : 1.0) : isCruise ? 2.2 : 1.5,
           lime ? RUNTIME_COLORS.seekerVaporLime.color : RUNTIME_COLORS.seekerVapor.color,
-          isCruise ? 10 : 9,
+          v8Smoke ? (isCruise ? 5 : 4) : isCruise ? 10 : 9,
         );
+        // end p1
       }
     }
   }

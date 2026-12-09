@@ -126,9 +126,14 @@ export function x2V8ShotSpriteId(shot: ShotView): SpriteId | null {
   }
 }
 
-/** True when an x2 sprite should be rotated along velocity (Jet Lance gouts fly nose-first on angled lanes). */
+/** True when an x2 sprite should be rotated along velocity (p1: directional Torch teardrop/crescent gouts, Jet Lance, and cinders fly nose-first on angled lanes). */
 export function x2V8RotatesAlongVelocity(spriteId: SpriteId): boolean {
-  return spriteId.startsWith('v8_shot_torch_lance_') || spriteId.startsWith('v8_shot_torch_cinder_');
+  return (
+    spriteId.startsWith('v8_shot_torch_gout_') ||
+    spriteId.startsWith('v8_shot_torch_bd_') ||
+    spriteId.startsWith('v8_shot_torch_lance_') ||
+    spriteId.startsWith('v8_shot_torch_cinder_')
+  );
 }
 
 /** v0.8 nozzle blast for the Torch (`wpn_flame`), or `null` for every other muzzle kind. */

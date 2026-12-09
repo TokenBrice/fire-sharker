@@ -21,8 +21,8 @@ import {
   V8_TORCH_AEGIS_IDS,
   V8_TORCH_BACKDRAFT_IDS,
   V8_TORCH_CINDER_IDS,
+  V8_TORCH_GOUT_DIMS,
   V8_TORCH_GOUT_IDS,
-  V8_TORCH_GOUT_SIZES,
   V8_TORCH_LANCE_IDS,
   V8_TORCH_MUZZLE_T1_IDS,
   V8_TORCH_MUZZLE_T2_IDS,
@@ -156,17 +156,19 @@ describe('wave4 x2 — v0.8 Torch gouts & Overhaul variants', () => {
         expect(colours.size, `${id} colours`).toBeLessThanOrEqual(16);
       }
     };
-    V8_TORCH_GOUT_SIZES.forEach((sz, c) => {
-      check(V8_TORCH_GOUT_IDS[c]!, sz, sz, 'L4_PlayerFire');
-      check(V8_TORCH_BACKDRAFT_IDS[c]!, sz, sz, 'L4_PlayerFire');
+    V8_TORCH_GOUT_DIMS.forEach(([gw, gh], c) => {
+      check(V8_TORCH_GOUT_IDS[c]!, gw, gh, 'L4_PlayerFire');
+      check(V8_TORCH_BACKDRAFT_IDS[c]!, gw, gh, 'L4_PlayerFire');
+      // p1: directional teardrop/crescent gouts are never square/circular (taller than wide)
+      expect(gh).toBeGreaterThan(gw);
     });
     check(V8_TORCH_LANCE_IDS, 8, 18, 'L4_PlayerFire');
     check(V8_TORCH_ORB_IDS, 13, 13, 'L4_PlayerFire');
     check(V8_TORCH_CINDER_IDS, 5, 9, 'L4_PlayerFire');
-    check(V8_TORCH_AEGIS_IDS, 11, 11, 'L4_PlayerFire');
-    check(V8_TORCH_MUZZLE_T1_IDS, 12, 8, 'L4_PlayerFire');
-    check(V8_TORCH_MUZZLE_T2_IDS, 14, 9, 'L4_PlayerFire');
-    check(V8_TORCH_MUZZLE_T3_IDS, 16, 10, 'L4_PlayerFire');
+    check(V8_TORCH_AEGIS_IDS, 11, 13, 'L4_PlayerFire');
+    check(V8_TORCH_MUZZLE_T1_IDS, 10, 6, 'L4_PlayerFire');
+    check(V8_TORCH_MUZZLE_T2_IDS, 12, 6, 'L4_PlayerFire');
+    check(V8_TORCH_MUZZLE_T3_IDS, 14, 6, 'L4_PlayerFire');
     check(V8_TORCH_SCORCH_IDS, 14, 10, 'L1_GroundFX');
     check(V8_TORCH_SLAG_IDS, 40, 40, 'L5_ExplosionsPickups');
     check(V8_TORCH_SLAG_LG_IDS, 48, 48, 'L5_ExplosionsPickups');
