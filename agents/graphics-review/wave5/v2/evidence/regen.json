@@ -1,0 +1,338 @@
+{
+ "enemy_aa_turret": {
+  "sprite": "v8l_aa_base",
+  "minDimFx": 8960,
+  "shotHitRadiusFx": 3763,
+  "visHalfWFx": 6656,
+  "visHalfHFx": 6912
+ },
+ "enemy_aegis_ace": {
+  "sprite": "v8s_aegis_ace_d08",
+  "minDimFx": 5888,
+  "shotHitRadiusFx": 2816,
+  "visHalfWFx": 9216,
+  "visHalfHFx": 10240
+ },
+ "enemy_bomb_depot": {
+  "sprite": "v8l_bomb_depot",
+  "minDimFx": 9984,
+  "shotHitRadiusFx": 4193,
+  "visHalfWFx": 7680,
+  "visHalfHFx": 7424
+ },
+ "enemy_boss_drone": {
+  "sprite": "v8s_boss_drone_0",
+  "minDimFx": 6144,
+  "shotHitRadiusFx": 2580,
+  "visHalfWFx": 8704,
+  "visHalfHFx": 9728
+ },
+ "enemy_carrier_ace": {
+  "sprite": "v8s_carrier_ace_d08",
+  "minDimFx": 6912,
+  "shotHitRadiusFx": 2903,
+  "visHalfWFx": 9216,
+  "visHalfHFx": 10240
+ },
+ "enemy_citadel_flak_turret": {
+  "sprite": "v8l_citadel_flak_base",
+  "minDimFx": 8960,
+  "shotHitRadiusFx": 3763,
+  "visHalfWFx": 6656,
+  "visHalfHFx": 7168
+ },
+ "enemy_citadel_rail_drone": {
+  "sprite": "v8l_citadel_rail_drone",
+  "minDimFx": 7936,
+  "shotHitRadiusFx": 3333,
+  "visHalfWFx": 9728,
+  "visHalfHFx": 11520
+ },
+ "enemy_classic_heavy_tank": {
+  "sprite": "v8b_c1_hull",
+  "minDimFx": 19712,
+  "shotHitRadiusFx": 8279,
+  "visHalfWFx": 12032,
+  "visHalfHFx": 13824
+ },
+ "enemy_coastal_battery": {
+  "sprite": "v8l_coastal_battery_base",
+  "minDimFx": 11520,
+  "shotHitRadiusFx": 4838,
+  "visHalfWFx": 7936,
+  "visHalfHFx": 8192
+ },
+ "enemy_cryo_interceptor": {
+  "sprite": "v8s_cryo_interceptor_d08",
+  "minDimFx": 6656,
+  "shotHitRadiusFx": 2795,
+  "visHalfWFx": 9216,
+  "visHalfHFx": 10240
+ },
+ "enemy_cryo_mine_drone": {
+  "sprite": "v8s_cryo_mine_drone_0",
+  "minDimFx": 5120,
+  "shotHitRadiusFx": 3328,
+  "visHalfWFx": 8192,
+  "visHalfHFx": 9216
+ },
+ "enemy_desert_convoy": {
+  "sprite": "v8l_convoy_truck_d08",
+  "minDimFx": 6912,
+  "shotHitRadiusFx": 4096,
+  "visHalfWFx": 8192,
+  "visHalfHFx": 8448
+ },
+ "enemy_desert_shutter_bunker": {
+  "sprite": "v8l_shutter_bunker_closed",
+  "minDimFx": 9984,
+  "shotHitRadiusFx": 4193,
+  "visHalfWFx": 7168,
+  "visHalfHFx": 7424
+ },
+ "enemy_destroyer": {
+  "sprite": "v8l_destroyer_hull",
+  "minDimFx": 9984,
+  "shotHitRadiusFx": 4608,
+  "visHalfWFx": 7168,
+  "visHalfHFx": 15104
+ },
+ "enemy_destructible_bridge": {
+  "sprite": "v8l_bridge",
+  "minDimFx": 13056,
+  "shotHitRadiusFx": 5483,
+  "visHalfWFx": 8704,
+  "visHalfHFx": 10752
+ },
+ "enemy_destructible_hangar": {
+  "sprite": "v8l_hangar",
+  "minDimFx": 11776,
+  "shotHitRadiusFx": 4945,
+  "visHalfWFx": 9216,
+  "visHalfHFx": 8448
+ },
+ "enemy_dune_skimmer": {
+  "sprite": "v8s_dune_skimmer_d08",
+  "minDimFx": 5376,
+  "shotHitRadiusFx": 2560,
+  "visHalfWFx": 8704,
+  "visHalfHFx": 9728
+ },
+ "enemy_flank_interceptor": {
+  "sprite": "v8s_flank_interceptor_d08",
+  "minDimFx": 6144,
+  "shotHitRadiusFx": 2580,
+  "visHalfWFx": 9216,
+  "visHalfHFx": 10240
+ },
+ "enemy_foundry_interceptor": {
+  "sprite": "v8s_foundry_interceptor_d08",
+  "minDimFx": 6144,
+  "shotHitRadiusFx": 2580,
+  "visHalfWFx": 9216,
+  "visHalfHFx": 10240
+ },
+ "enemy_fuel_depot": {
+  "sprite": "v8l_fuel_depot",
+  "minDimFx": 9216,
+  "shotHitRadiusFx": 3870,
+  "visHalfWFx": 7424,
+  "visHalfHFx": 6912
+ },
+ "enemy_glacier_gunship": {
+  "sprite": "v8l_glacier_gunship_b0",
+  "minDimFx": 12544,
+  "shotHitRadiusFx": 5268,
+  "visHalfWFx": 12800,
+  "visHalfHFx": 12800
+ },
+ "enemy_gunboat": {
+  "sprite": "v8l_patrol_gunboat_hull",
+  "minDimFx": 5888,
+  "shotHitRadiusFx": 3072,
+  "visHalfWFx": 5120,
+  "visHalfHFx": 8192
+ },
+ "enemy_heavy_crawler": {
+  "sprite": "v8l_heavy_crawler_hull_d08",
+  "minDimFx": 9984,
+  "shotHitRadiusFx": 4352,
+  "visHalfWFx": 9216,
+  "visHalfHFx": 9472
+ },
+ "enemy_heavy_cruiser": {
+  "sprite": "v8l_heavy_cruiser_hull",
+  "minDimFx": 14592,
+  "shotHitRadiusFx": 6128,
+  "visHalfWFx": 9472,
+  "visHalfHFx": 20736
+ },
+ "enemy_heavy_gunship": {
+  "sprite": "v8l_heavy_gunship_b0",
+  "minDimFx": 12288,
+  "shotHitRadiusFx": 5160,
+  "visHalfWFx": 12800,
+  "visHalfHFx": 12800
+ },
+ "enemy_heavy_landship": {
+  "sprite": "v8l_heavy_landship_hull",
+  "minDimFx": 14080,
+  "shotHitRadiusFx": 5913,
+  "visHalfWFx": 9216,
+  "visHalfHFx": 10496
+ },
+ "enemy_heavy_tank": {
+  "sprite": "v8l_heavy_tank_hull_d08",
+  "minDimFx": 9472,
+  "shotHitRadiusFx": 4096,
+  "visHalfWFx": 9216,
+  "visHalfHFx": 9472
+ },
+ "enemy_heavy_turret": {
+  "sprite": "v8l_heavy_landship_turret_d08",
+  "minDimFx": 3328,
+  "shotHitRadiusFx": 2560,
+  "visHalfWFx": 6400,
+  "visHalfHFx": 6656
+ },
+ "enemy_infantry_squad": {
+  "sprite": "v8s_infantry_0",
+  "minDimFx": 1536,
+  "shotHitRadiusFx": 2560,
+  "visHalfWFx": 2816,
+  "visHalfHFx": 3328
+ },
+ "enemy_light_tank": {
+  "sprite": "v8l_light_tank_hull_d08",
+  "minDimFx": 6912,
+  "shotHitRadiusFx": 3072,
+  "visHalfWFx": 7424,
+  "visHalfHFx": 7680
+ },
+ "enemy_mirage_ace": {
+  "sprite": "v8s_mirage_ace_d08",
+  "minDimFx": 6400,
+  "shotHitRadiusFx": 2816,
+  "visHalfWFx": 9216,
+  "visHalfHFx": 10240
+ },
+ "enemy_missile_corvette": {
+  "sprite": "v8l_missile_corvette_hull",
+  "minDimFx": 10496,
+  "shotHitRadiusFx": 4408,
+  "visHalfWFx": 11008,
+  "visHalfHFx": 13056
+ },
+ "enemy_radar_spire": {
+  "sprite": "v8l_radar_spire",
+  "minDimFx": 9472,
+  "shotHitRadiusFx": 3978,
+  "visHalfWFx": 6656,
+  "visHalfHFx": 9216
+ },
+ "enemy_rail_cannon_car": {
+  "sprite": "v8l_rail_cannon_car",
+  "minDimFx": 8960,
+  "shotHitRadiusFx": 3763,
+  "visHalfWFx": 6656,
+  "visHalfHFx": 9472
+ },
+ "enemy_rail_flak_car": {
+  "sprite": "v8l_rail_flak_car",
+  "minDimFx": 7424,
+  "shotHitRadiusFx": 3584,
+  "visHalfWFx": 5888,
+  "visHalfHFx": 9216
+ },
+ "enemy_rail_locomotive": {
+  "sprite": "v8l_rail_locomotive",
+  "minDimFx": 7424,
+  "shotHitRadiusFx": 4096,
+  "visHalfWFx": 5888,
+  "visHalfHFx": 13568
+ },
+ "enemy_red_blimp": {
+  "sprite": "v8l_blimp_red_carrier",
+  "minDimFx": 11008,
+  "shotHitRadiusFx": 5120,
+  "visHalfWFx": 11264,
+  "visHalfHFx": 14080
+ },
+ "enemy_retrofit_zeppelin": {
+  "sprite": "v8l_zeppelin_retrofit",
+  "minDimFx": 15104,
+  "shotHitRadiusFx": 6343,
+  "visHalfWFx": 13312,
+  "visHalfHFx": 19200
+ },
+ "enemy_rocket_battery": {
+  "sprite": "v8l_rocket_battery_base",
+  "minDimFx": 9984,
+  "shotHitRadiusFx": 4193,
+  "visHalfWFx": 7168,
+  "visHalfHFx": 7424
+ },
+ "enemy_scout_fighter": {
+  "sprite": "v8s_scout_fighter_d08",
+  "minDimFx": 6144,
+  "shotHitRadiusFx": 2580,
+  "visHalfWFx": 8960,
+  "visHalfHFx": 9984
+ },
+ "enemy_sea_convoy": {
+  "sprite": "v8l_sea_convoy_hull",
+  "minDimFx": 7936,
+  "shotHitRadiusFx": 4608,
+  "visHalfWFx": 6144,
+  "visHalfHFx": 11776
+ },
+ "enemy_shutter_bunker": {
+  "sprite": "v8l_fort_bunker_closed",
+  "minDimFx": 9984,
+  "shotHitRadiusFx": 4193,
+  "visHalfWFx": 7680,
+  "visHalfHFx": 7424
+ },
+ "enemy_sky_frigate": {
+  "sprite": "v8l_sky_frigate_hull",
+  "minDimFx": 19200,
+  "shotHitRadiusFx": 8064,
+  "visHalfWFx": 15360,
+  "visHalfHFx": 20480
+ },
+ "enemy_slag_minelayer": {
+  "sprite": "v8l_slag_minelayer",
+  "minDimFx": 9216,
+  "shotHitRadiusFx": 3870,
+  "visHalfWFx": 12544,
+  "visHalfHFx": 11008
+ },
+ "enemy_super_bomber": {
+  "sprite": "v8l_super_bomber_b0",
+  "minDimFx": 18432,
+  "shotHitRadiusFx": 7741,
+  "visHalfWFx": 17920,
+  "visHalfHFx": 15872
+ },
+ "enemy_supply_convoy_truck": {
+  "sprite": "v8l_supply_truck_d08",
+  "minDimFx": 6912,
+  "shotHitRadiusFx": 4096,
+  "visHalfWFx": 8704,
+  "visHalfHFx": 8960
+ },
+ "enemy_torpedo_bomber": {
+  "sprite": "v8l_torpedo_bomber_d08",
+  "minDimFx": 8960,
+  "shotHitRadiusFx": 3763,
+  "visHalfWFx": 11264,
+  "visHalfHFx": 12288
+ },
+ "enemy_turret_grid_node": {
+  "sprite": "v8l_grid_node_base",
+  "minDimFx": 9472,
+  "shotHitRadiusFx": 3978,
+  "visHalfWFx": 7168,
+  "visHalfHFx": 6912
+ }
+}
