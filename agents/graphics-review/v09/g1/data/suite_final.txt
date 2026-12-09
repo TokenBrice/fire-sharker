@@ -1,0 +1,18 @@
+
+> fire-sharker@0.1.0 check:boundaries /home/ahirice/.local/share/hobotnica/worktrees/child-3485064555270a75
+> tsc -p tsconfig.sim.json --noEmit && node scripts/check-boundaries.mjs
+
+Boundary & determinism AST check passed (0 violations).
+
+> fire-sharker@0.1.0 typecheck /home/ahirice/.local/share/hobotnica/worktrees/child-3485064555270a75
+> tsc --noEmit
+
+
+ RUN  v5.1.2 /home/ahirice/.local/share/hobotnica/worktrees/child-3485064555270a75
+
+
+ Test Files  124 passed (124)
+      Tests  2982 passed (2982)
+   Start at  22:17:41
+   Duration  213.38s (tests 98%, import 2%, environment 1%)
+
