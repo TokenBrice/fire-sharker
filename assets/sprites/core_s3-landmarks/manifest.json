@@ -1,8 +1,8 @@
 {
  "version": 1,
- "generator": "tools/artgen/build_core_s3_assets.mjs v1 (PixelLab v2 cleaned + Track L)",
+ "generator": "tools/artgen/stages/wave_d1_core_landmarks.mjs (Wave D1: 3 foundry lookalikes + chimney NW outline)",
  "image": "landmarks.png",
- "imageSha256": "f3c3b2e883746570e30200646c6981e71b1bea44b255c82b88bcd2a9ff95562a",
+ "imageSha256": "a9c5dcd348b3f6157957993ef70d29e6a7b49a25a55fe902a9354e3cefe6cdbd",
  "note": "Decorative Core Sector 3 (Foundry Rail Corridor) set-pieces: PixelLab v2 cleaned (chimney_stack, smelter_vat, gantry_crane) + Track L (control_cabin, ladle_car, overhead_gantry), top-left anchored, unified hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs3_<type>.",
  "sprites": [
   {
@@ -41,7 +41,7 @@
     "core_s3",
     "smelter_vat"
    ],
-   "colors": 13
+   "colors": 15
   },
   {
    "id": "v8p_lm_cs3_gantry_crane",
@@ -79,7 +79,7 @@
     "core_s3",
     "control_cabin"
    ],
-   "colors": 14
+   "colors": 15
   },
   {
    "id": "v8p_lm_cs3_ladle_car",
@@ -98,7 +98,7 @@
     "core_s3",
     "ladle_car"
    ],
-   "colors": 14
+   "colors": 16
   },
   {
    "id": "v8p_lm_cs3_overhead_gantry",
