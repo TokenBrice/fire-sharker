@@ -19,7 +19,11 @@
  *     tritanopia, high_contrast): strictly ZERO forbidden magenta pixels (`H 280°–340°, S > 0.55,
  *     V > 0.55`) across EVERY baked Classic boss & mini-boss sprite!
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
+beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
+afterAll(() => vi.unstubAllGlobals());
 import { CLASSIC_STAGE_META } from '@content/classic';
 import { CLASSIC_BOSSES, type ClassicBossId } from '@content/classic/classicBosses';
 import { RENDER_SCALE, RENDER_W } from '@content/display';

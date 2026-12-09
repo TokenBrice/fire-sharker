@@ -255,8 +255,8 @@ afterEach(() => {
 });
 
 describe('v0.8 title screen flag gating & attract flow (tasks g9 + q1)', () => {
-  it('flag off leaves Flight Deck DOM untouched (no v8 attract, hero, logo, launch brief, or sprite bays)', () => {
-    window.history.replaceState({}, '', '/');
+  it('opt-out (?v8art=0) leaves legacy Flight Deck DOM untouched (no v8 attract, hero, logo, launch brief, or sprite bays)', () => {
+    window.history.replaceState({}, '', '/?v8art=0');
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
     expect(c.querySelector('[data-testid="v8-attract-screen"]')).toBeNull();
     expect(c.querySelector('[data-testid="v8-title-hero"]')).toBeNull();
@@ -268,15 +268,15 @@ describe('v0.8 title screen flag gating & attract flow (tasks g9 + q1)', () => {
     }
   });
 
-  it('flag on (?v8art=1) lands directly on Flight Deck under test harnesses with hero art, logo, launch brief, and all 5 plane sprite bays while preserving testids and focus indices', () => {
-    window.history.replaceState({}, '', '/?v8art=1');
+  it('default lands directly on Flight Deck under test harnesses with hero art, logo, launch brief, and all 5 plane sprite bays while preserving testids and focus indices', () => {
+    window.history.replaceState({}, '', '/');
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
     expect(c.querySelector('[data-testid="v8-attract-screen"]')).toBeNull();
     expect(c.querySelector('[data-testid="v8-title-hero"]')).not.toBeNull();
     expect(c.querySelector('[data-testid="v8-title-logo"]')).not.toBeNull();
     expect(c.querySelector('[data-testid="v8-launch-brief"]')?.textContent).toContain('SECTORS');
     for (const id of WEAPON_PLANE_ORDER) {
-      expect(c.querySelector(`[data-testid="plane-sprite-${id}"]`)?.getAttribute('data-livery')).toBe('p1');
+      expect(c.querySelector(`[data-testid="plane-sprite-${id}"]`)?.getAttribute('data-pilot-scheme')).toBe('p1');
       expect(c.querySelector(`[data-testid="schematic-${id}"]`)?.getAttribute('data-plane')).toBe(PLANE_HULLS[id].shortKey);
     }
     const navIndices = [...c.querySelectorAll<HTMLElement>('[data-nav-index]')]
@@ -285,8 +285,8 @@ describe('v0.8 title screen flag gating & attract flow (tasks g9 + q1)', () => {
     expect(navIndices).toEqual(Array.from({ length: navIndices.length }, (_, i) => i));
   });
 
-  it('flag on with attract (?v8art=1&attract=1) renders full-screen attract curtain with PRESS START and dismisses cleanly on confirm input without triggering sortie launch', () => {
-    window.history.replaceState({}, '', '/?v8art=1&attract=1');
+  it('default with attract (?attract=1) renders full-screen attract curtain with PRESS START and dismisses cleanly on confirm input without triggering sortie launch', () => {
+    window.history.replaceState({}, '', '/?attract=1');
     const actions = mockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     expect(c.querySelector('[data-testid="v8-attract-screen"]')).not.toBeNull();
@@ -309,8 +309,8 @@ describe('v0.8 title screen flag gating & attract flow (tasks g9 + q1)', () => {
     expect(navIndices).toEqual(Array.from({ length: navIndices.length }, (_, i) => i));
   });
 
-  it('flag on in 2P co-op renders P2 white/steel+cyan livery on P2-focused plane card', () => {
-    window.history.replaceState({}, '', '/?v8art=1');
+  it('default in 2P co-op renders P2 white/steel+cyan paint scheme on P2-focused plane card', () => {
+    window.history.replaceState({}, '', '/');
     const snap = createHudFixture({
       mode: 'coop',
       profileV4: {
@@ -320,7 +320,7 @@ describe('v0.8 title screen flag gating & attract flow (tasks g9 + q1)', () => {
       },
     });
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: snap, actions: mockActions() }));
-    expect(c.querySelector('[data-testid="plane-sprite-wpn_flamer"]')?.getAttribute('data-livery')).toBe('p1');
-    expect(c.querySelector('[data-testid="plane-sprite-wpn_beam"]')?.getAttribute('data-livery')).toBe('p2');
+    expect(c.querySelector('[data-testid="plane-sprite-wpn_flamer"]')?.getAttribute('data-pilot-scheme')).toBe('p1');
+    expect(c.querySelector('[data-testid="plane-sprite-wpn_beam"]')?.getAttribute('data-pilot-scheme')).toBe('p2');
   });
 });

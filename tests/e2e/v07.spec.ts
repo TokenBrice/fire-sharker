@@ -16,7 +16,8 @@ import { CLASSIC_REFIT_PAUSES, CLASSIC_REFIT_SCHEDULE } from '../../src/content/
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
 const VIEWPORT = { width: 1280, height: 720 } as const;
-const FLIGHT_DECK_MAX_FRAME_PX = 696;
+// v0.8 full-bleed Flight Deck fills the 720 px viewport with zero scroll/overflow (legacy v0.7 padded box was 696 px).
+const FLIGHT_DECK_MAX_FRAME_PX = VIEWPORT.height;
 const REFIT_BAY_MAX_2P_PX = 572;
 const FX_SCALE = 256;
 /** Core Sector 1 boss segment (`startDirectCombat({ segmentIndex })`), as used by `v03-G4`. */

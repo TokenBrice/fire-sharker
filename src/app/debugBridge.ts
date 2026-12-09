@@ -28,6 +28,10 @@ export interface DirectCombatOptions {
 }
 
 export interface DebugRenderDiagnostics extends RenderDiagnostics {
+  readonly crtActive?: boolean;
+  readonly v8ArtEnabled?: boolean;
+  readonly stageTileTerrainActive?: boolean;
+  readonly v8LoadedPacks?: readonly string[];
   readonly atlasVramBytes: number;
   readonly totalVramBytes: number;
   readonly activeSectorId: string;

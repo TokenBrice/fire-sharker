@@ -243,6 +243,7 @@ describe('boss_s5_cryo_carrier v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: the registry serves the legacy data unchanged (treads, mirrored scars, hull shadow, no overlay)', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(getBossVisualSpec('boss_s5_cryo_carrier')).toBe(BOSS_S5_VISUAL_SPEC);
     expect(BOSS_S5_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_S5_VISUAL_SPEC.hulkWhole).toBeUndefined();
@@ -256,7 +257,6 @@ describe('boss_s5_cryo_carrier v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: crawler-carrier data (overlay, one full-size scar layer, wide ruts, whole hulk, new shutter pockets)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_S5_VISUAL_SPEC.overlay).toBe(v8S5Overlay);
     expect(BOSS_S5_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(BOSS_S5_VISUAL_SPEC.animatedLayers).toEqual([]);
@@ -314,7 +314,6 @@ describe('boss_s5_cryo_carrier v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: every overlay sprite exists, across entry, damage tiers, parts lost and the defeat', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const seen = new Set<string>();
     const all = BOSS_S5_VISUAL_SPEC.parts.map((p) => p.partId);

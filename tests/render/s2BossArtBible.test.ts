@@ -227,6 +227,7 @@ describe('boss_c2_gantry v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: legacy spec data and no overlay', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(BOSS_C2_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_C2_VISUAL_SPEC.animatedLayers.map((a) => [a.offsetX, a.offsetY])).toEqual([[-70, 34], [70, 34]]);
     expect(BOSS_C2_VISUAL_SPEC.scarLayers).toHaveLength(2);
@@ -249,7 +250,6 @@ describe('boss_c2_gantry v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: every overlay sprite exists in the pack, across entry, damage tiers and the defeat sequence', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_C2_VISUAL_SPEC.overlay).toBe(v8C2Overlay);
     const known = new Set([...byId.keys(), 'boss_c2_hull']);
     const parts = ['boss_c2_gantry_turret_l', 'boss_c2_gantry_turret_r', 'boss_c2_gantry_tread_l', 'boss_c2_gantry_tread_r', 'boss_c2_gantry_crawler'];

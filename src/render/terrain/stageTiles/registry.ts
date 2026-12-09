@@ -165,6 +165,13 @@ const def = <T>(m: { default: T }): T => m.default;
  */
 export async function fetchJsonAsset<T>(url: string): Promise<T> {
   if (url.startsWith('file:')) return def((await import(/* @vite-ignore */ url)) as { default: T });
+  if (url.startsWith('data:')) {
+    const comma = url.indexOf(',');
+    const meta = comma >= 0 ? url.slice(5, comma) : '';
+    const body = comma >= 0 ? url.slice(comma + 1) : '';
+    const text = meta.includes(';base64') ? atob(body) : decodeURIComponent(body);
+    return JSON.parse(text) as T;
+  }
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return (await res.json()) as T;

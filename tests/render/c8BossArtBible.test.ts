@@ -256,6 +256,7 @@ describe('boss_c8_carrier v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: legacy spec data, no overlay, split hulk, shut hatches drawn by the renderer', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(BOSS_C8_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_C8_VISUAL_SPEC.hulkWhole).toBe(false);
     expect(BOSS_C8_VISUAL_SPEC.overlayDrawsShutteredParts).toBe(false);
@@ -268,7 +269,6 @@ describe('boss_c8_carrier v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: carrier data (wash via overlay, one full-size scar layer, long water shadow, whole hulk, overlay lifts)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_C8_VISUAL_SPEC.overlay).toBe(v8C8Overlay);
     expect(BOSS_C8_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(BOSS_C8_VISUAL_SPEC.overlayDrawsShutteredParts).toBe(true);
@@ -318,7 +318,6 @@ describe('boss_c8_carrier v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: every overlay sprite exists in the pack, across entry, shutters, damage tiers and the defeat sequence', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const lifts = V8_C8_LIFTS.map(([id]) => id);
     const seen = new Set<string>();

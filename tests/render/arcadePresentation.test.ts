@@ -4,7 +4,11 @@
  * Origin-Readability Beam Telegraphs, Boss Hazards & TerrainRibbon Safe Teardown Tests.
  */
 import { Container } from 'pixi.js';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+// Legacy procedural render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
+beforeAll(() => window.history.replaceState(null, '', '/?v8art=0'));
+afterAll(() => window.history.replaceState(null, '', '/'));
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import type { SectorId } from '@content/types';
 import { FX_SCALE, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';

@@ -154,18 +154,18 @@ describe('c1 — CRT / scanline present pass', () => {
       window.history.replaceState(null, '', '/');
     });
 
-    it('ignores ?crt= override when ?v8art=1 is off and honours it when ?v8art=1 is on', () => {
+    it('honours ?crt= override by default and ignores it under ?v8art=0 opt-out', () => {
+      window.history.replaceState(null, '', '/?v8art=0&crt=crt');
+      expect(readCrtModeOverride()).toBeNull();
+      window.history.replaceState(null, '', '/?v8art=0&crt=scanlines');
+      expect(readCrtModeOverride()).toBeNull();
       window.history.replaceState(null, '', '/?crt=crt');
-      expect(readCrtModeOverride()).toBeNull();
-      window.history.replaceState(null, '', '/?crt=scanlines');
-      expect(readCrtModeOverride()).toBeNull();
-      window.history.replaceState(null, '', '/?v8art=1&crt=crt');
       expect(readCrtModeOverride()).toBe('crt');
-      window.history.replaceState(null, '', '/?v8art=1&crt=scanlines');
+      window.history.replaceState(null, '', '/?crt=scanlines');
       expect(readCrtModeOverride()).toBe('scanlines');
-      window.history.replaceState(null, '', '/?v8art=1&crt=off');
+      window.history.replaceState(null, '', '/?crt=off');
       expect(readCrtModeOverride()).toBe('off');
-      window.history.replaceState(null, '', '/?v8art=1&crt=bogus');
+      window.history.replaceState(null, '', '/?crt=bogus');
       expect(readCrtModeOverride()).toBeNull();
     });
   });

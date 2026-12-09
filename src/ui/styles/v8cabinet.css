@@ -831,10 +831,10 @@ html.fs-v8ui body,
   .fs-v8ui .fs-cabinet.is-coop .fs-readout.is-big .fs-readout-value { padding: calc(2 * var(--px)) calc(3 * var(--px)); }
 }
 
-/* ── In-playfield boss bar: slim, transparent scrim, settles low-opacity over large bosses ── */
+/* ── In-playfield boss bar: slim (<= 48px @ 2x per D11), transparent scrim, settles low-opacity over large bosses ── */
 .fs-v8ui .fs-boss-strip:not(.is-banner) {
-  gap: calc(2 * var(--px));
-  padding: calc(2 * var(--px)) calc(4 * var(--px)) calc(3 * var(--px));
+  gap: var(--px);
+  padding: var(--px) calc(4 * var(--px)) var(--px);
   overflow: visible;
   background: linear-gradient(180deg, rgb(11 13 26 / 0.72) 0%, rgb(11 13 26 / 0.36) 70%, transparent 100%);
   border-bottom: 0;
@@ -884,14 +884,14 @@ html.fs-v8ui body,
 .fs-v8ui .fs-boss-timer {
   font: 400 var(--f-sm)/1 var(--font-compact);
   color: #f2c42c;
-  padding: var(--px) calc(2 * var(--px));
+  padding: 0 calc(2 * var(--px));
   background: rgb(11 13 26 / 0.82);
   border: var(--px) solid var(--v8-outline);
 }
 .fs-v8ui .fs-boss-timer.is-urgent { color: var(--v8-red-3); }
 .fs-v8ui .fs-hardpoints { gap: calc(2 * var(--px)); }
 .fs-v8ui .fs-hardpoint {
-  padding: var(--px) calc(2 * var(--px));
+  padding: 0 calc(2 * var(--px));
   font: 400 var(--f-sm)/1 var(--font-compact);
   border: var(--px) solid var(--v8-outline);
 }
@@ -901,7 +901,7 @@ html.fs-v8ui body,
 .fs-v8ui .fs-hardpoint-ph { font: 400 var(--f-sm)/1 var(--font-compact); color: var(--v8-brass-4); background: rgb(242 212 130 / 0.16); }
 .fs-v8ui .fs-boss-strip .fs-badge {
   font: 400 var(--f-sm)/1 var(--font-compact);
-  padding: var(--px) calc(2 * var(--px));
+  padding: 0 calc(2 * var(--px));
   border-width: var(--px);
 }
 /* Settled boss bar: name stays crisp, bar softens slightly, row 2 (hardpoints/armor) fades low so boss art shines through */

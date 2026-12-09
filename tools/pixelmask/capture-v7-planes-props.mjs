@@ -19,7 +19,7 @@ const port = Number(arg('port', 4302));
 if (port === 4173) throw new Error('port 4173 is reserved');
 const out = resolve(ROOT, arg('out', 'agents/graphics-review/wave4/p2/ingame'));
 const planes = arg('planes', 'wpn_flamer,wpn_flame').split(',');
-const query = arg('query', 'v8art=1');
+const query = arg('query', '');
 const shotsWanted = arg('shots', 'calm,level,focus,bankL,bankR,edges,lv6').split(',');
 mkdirSync(out, { recursive: true });
 
@@ -38,7 +38,7 @@ try {
       await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true }));
       page.on('pageerror', (e) => console.log('pageerror', e.message));
       await page.clock.install({ time: 0 });
-      await page.goto(`http://127.0.0.1:${port}/?${query}`);
+      await page.goto(`http://127.0.0.1:${port}/${query ? `?${query}` : ''}`);
       await page.clock.pauseAt(1000);
       const until = async (pred, a, max = 3000) => {
         for (let i = 0; i < max; i++) { if (await page.evaluate(pred, a)) return; await page.clock.runFor(16); }

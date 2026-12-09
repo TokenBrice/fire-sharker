@@ -209,7 +209,7 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
     await expect(page.getByTestId('title-screen')).toBeVisible();
 
-    // Wait for bundled Fontsource faces to finish loading and verify both families are active.
+    // Wait for bundled offline pixel font faces to finish loading and verify both families are active.
     const loadedFonts = await page.evaluate(async () => {
       await document.fonts.ready;
       const families = new Set<string>();
@@ -220,8 +220,8 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
       }
       return [...families];
     });
-    expect(loadedFonts).toContain('Chakra Petch');
-    expect(loadedFonts).toContain('JetBrains Mono');
+    expect(loadedFonts).toContain('Sharker Pixel');
+    expect(loadedFonts).toContain('Sharker Pixel Compact');
     expect(blockedExternal).toEqual([]);
 
     const checkTitleAtViewport = async (width: number, height: number, screenshotPath: string): Promise<void> => {

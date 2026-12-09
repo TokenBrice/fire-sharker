@@ -102,7 +102,17 @@ import { DEFAULT_FILTER_VERT, WATER_FILTER_FRAG, WaterFilter, type WaterFilterUp
 import { S4_OASIS_TRANSITION_PX, Sector4DuneField } from './terrain/sector4Dune';
 import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
 import { RIVER_ENVELOPE_MAX_X_2X, TerrainRibbon } from './terrain/terrainRibbon';
-import { loadV8SpritePacks, v8DirIndex, v8Frame, V8_UNIT_RIGS, type V8SpritePack } from './sprites/v8Packs';
+import {
+  loadV8CorePacks,
+  peekV8StagePackBundle,
+  resolveMergedV8Mapping,
+  v8DirIndex,
+  v8Frame,
+  v8StagePacksPending,
+  V8_UNIT_RIGS,
+  type V8LoadedPackBundle,
+  type V8SpritePack,
+} from './sprites/v8Packs';
 import { isV8ArtEnabled } from './v8art';
 import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane attach points (props, sockets)
 import { V7_JET_EXHAUST, v7JetExhaustFrame } from './sprites/v7PlanesJets'; // p1 (v7-planes-jets)
@@ -1203,6 +1213,12 @@ export interface RendererVramMetrics {
 export interface RendererDiagnostics extends RenderDiagnostics {
   /** c1: true while the CRT / scanline present filter is bound. */
   readonly crtActive?: boolean;
+  /** Phase 6: true when v0.8 art is active (default; false under `?v8art=0`). */
+  readonly v8ArtEnabled?: boolean;
+  /** Phase 6: true when the active terrain field is a v0.8 stage tile kit (`StageTileField` / `CoreStageTileField`). */
+  readonly stageTileTerrainActive?: boolean;
+  /** Phase 6: currently mounted v0.8 sprite pack directories (core + active stage). */
+  readonly v8LoadedPacks?: readonly string[];
   readonly atlasVramBytes: number;
   readonly totalVramBytes: number;
 }
@@ -1328,7 +1344,10 @@ export class PixiRenderer {
   private hybridAtlas: HybridSpriteAtlas | null = null;
   private readonly customBaked: ReadonlyMap<SpriteId, RawBakedSprite> | null;
   private readonly bakedCore: ReadonlyMap<SpriteId, RawBakedSprite>;
-  /** v0.8 sprite packs (`?v8art=1` only), merged into the Core atlas at mount; legacy ids alias onto them. */
+  /** v0.8 sprite packs: core packs stay in Core atlas; stage packs load lazily into Sector atlas per stage. */
+  private v8CoreBundle: V8LoadedPackBundle | null = null;
+  private v8StageBundle: V8LoadedPackBundle | null = null;
+  private v8StageSectorId: string | null = null;
   private v8Pack: V8SpritePack | null = null;
   private readonly baked = new Map<SpriteId, RawBakedSprite>();
   private readonly host: HTMLElement | null;
@@ -1863,10 +1882,18 @@ export class PixiRenderer {
 
     if (!this.runtimeMounted) {
       if (isV8ArtEnabled()) {
-        this.v8Pack = await loadV8SpritePacks((id) => Object.hasOwn(ENEMIES, id));
-        // t0: decode the queued stage's tile kit before mounting, so the first field built is the tile terrain.
-        if (this.pendingSectorId !== null) await stageTileKitPending(this.pendingSectorId);
+        const initSector = this.pendingSectorId ?? this.activeSectorId;
+        const [coreBundle, stageBundle] = await Promise.all([
+          loadV8CorePacks(),
+          v8StagePacksPending(initSector) ?? Promise.resolve(peekV8StagePackBundle(initSector)),
+          stageTileKitPending(initSector),
+        ]);
         if (this.disposed) return false;
+        this.v8CoreBundle = coreBundle;
+        if (stageBundle) {
+          this.v8StageBundle = stageBundle;
+          this.v8StageSectorId = initSector;
+        }
       }
       const texSys = (app.renderer as unknown as { texture?: { initSource?: (src: unknown) => void } }).texture;
       this.mountRuntimeResources({
@@ -2016,16 +2043,19 @@ export class PixiRenderer {
       });
       this.hybridAtlas = null;
     } else {
-      const coreBaked = this.v8Pack ? new Map<string, RawBakedSprite | AtlasBakedInput>([...this.bakedCore, ...this.v8Pack.sprites]) : this.bakedCore;
+      const coreBaked = this.v8CoreBundle
+        ? new Map<string, RawBakedSprite | AtlasBakedInput>([...this.bakedCore, ...this.v8CoreBundle.sprites])
+        : this.bakedCore;
       const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
-      if (this.v8Pack) hybrid.setAliases(this.v8Pack.aliases);
-      // a1: register v8 pack sprite ids for optional legacy-lookup audit (off by default; zero cost)
-      if (this.v8Pack) hybrid.setV8SpriteIds(new Set(this.v8Pack.sprites.keys()));
-      if (isV8ArtEnabled() && isV8AuditQueryEnabled()) hybrid.setLegacyLookupTracking(true);
-      // end a1
       const packSectorId = resolveSectorPackId(sectorId);
       const sectorBaked = bakeSectorPack(packSectorId, { includeNormals: false });
-      hybrid.mountSectorPack(sectorId, sectorBaked);
+      const stageBundle = isV8ArtEnabled()
+        ? (this.v8StageSectorId === sectorId ? this.v8StageBundle : peekV8StagePackBundle(sectorId))
+        : null;
+      this.v8StageBundle = stageBundle;
+      this.v8StageSectorId = stageBundle ? sectorId : null;
+      this.mountSectorAtlasWithV8(hybrid, sectorId, sectorBaked, stageBundle);
+      if (isV8ArtEnabled() && isV8AuditQueryEnabled()) hybrid.setLegacyLookupTracking(true);
       this.syncMergedBakedView(sectorBaked);
       this.hybridAtlas = hybrid;
       this.atlas = hybrid;
@@ -2172,15 +2202,23 @@ export class PixiRenderer {
     sectorOriginScrollPx = initialScrollPx,
   ): void | Promise<void> {
     if (this.disposed) return;
-    // t0: a v0.8 stage tile kit (`?v8art=1`) loads lazily; the controller keeps the sim paused on the returned
-    // promise, then the swap runs with the kit decoded. Superseded calls (a newer prepareSector) do nothing.
+    // t0 + Phase 6: v0.8 stage tile kits and per-stage sprite packs load lazily in parallel; the controller
+    // keeps the sim paused on the returned promise, then the swap runs with both decoded (zero pop-in).
     const seq = ++this.prepareSectorSeq;
     const kitLoad = stageTileKitPending(sectorId);
-    const afterKit = (): void => {
-      if (seq !== this.prepareSectorSeq || this.disposed || (isStageTileTerrain(this.terrainField) && this.activeSectorId === sectorId)) return; // b1
+    const packLoad = this.customBaked ? null : v8StagePacksPending(sectorId);
+    const pending: Promise<unknown>[] = [];
+    if (kitLoad) pending.push(kitLoad);
+    if (packLoad) pending.push(packLoad);
+    const asyncLoad = pending.length > 0 ? Promise.all(pending).then(() => undefined) : null;
+    const afterLoad = (): void => {
+      if (seq !== this.prepareSectorSeq || this.disposed) return;
+      const tileReady = !isV8ArtEnabled() || isStageTileTerrain(this.terrainField);
+      const packsReady = !isV8ArtEnabled() || this.customBaked !== null || this.v8StageSectorId === sectorId;
+      if (this.activeSectorId === sectorId && tileReady && packsReady) return;
       if (this.runtimeMounted && this.atlas) this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx);
     };
-    if (kitLoad && this.runtimeMounted && this.atlas) return kitLoad.then(afterKit);
+    if (asyncLoad && this.runtimeMounted && this.atlas) return asyncLoad.then(afterLoad);
     if (!this.runtimeMounted || !this.atlas) {
       this.pendingSectorId = sectorId;
       this.pendingInitialScrollPx = initialScrollPx;
@@ -2191,9 +2229,34 @@ export class PixiRenderer {
         this.terrainField.setScrollOriginPx(sectorOriginScrollPx);
       }
       this.vfx.setTerrainSampler(this.terrainField);
-      return kitLoad ? kitLoad.then(afterKit) : undefined; // t0: init normally awaits the kit before mounting
+      return asyncLoad ? asyncLoad.then(afterLoad) : undefined;
     }
     this.executeSectorSwap(sectorId, initialScrollPx, true, sectorOriginScrollPx);
+  }
+
+  private mountSectorAtlasWithV8(
+    hybrid: HybridSpriteAtlas,
+    sectorId: string,
+    sectorBaked: ReadonlyMap<SpriteId, RawBakedSprite>,
+    stageBundle: V8LoadedPackBundle | null,
+  ): void {
+    const mergedSector = stageBundle
+      ? new Map<string, RawBakedSprite | AtlasBakedInput>([...sectorBaked, ...stageBundle.sprites])
+      : sectorBaked;
+    hybrid.mountSectorPack(sectorId, mergedSector, stageBundle ? { pageW: 1024, pageH: 1024 } : undefined);
+    if (this.v8CoreBundle || stageBundle) {
+      const mapping = resolveMergedV8Mapping(this.v8CoreBundle, stageBundle, (id) => Object.hasOwn(ENEMIES, id));
+      const allSprites = new Map<string, AtlasBakedInput>();
+      if (this.v8CoreBundle) for (const [id, s] of this.v8CoreBundle.sprites) allSprites.set(id, s);
+      if (stageBundle) for (const [id, s] of stageBundle.sprites) allSprites.set(id, s);
+      this.v8Pack = { sprites: allSprites, ...mapping };
+      hybrid.setAliases(mapping.aliases);
+      hybrid.setV8SpriteIds(new Set(allSprites.keys()));
+    } else {
+      this.v8Pack = null;
+      hybrid.setAliases(new Map());
+      hybrid.setV8SpriteIds(new Set());
+    }
   }
 
   private syncAuthoredTerrainScrollOrigin(world: Readonly<WorldState>): void {
@@ -2238,7 +2301,10 @@ export class PixiRenderer {
 
     if (this.hybridAtlas) {
       const sectorBaked = bakeSectorPack(packSectorId, { includeNormals: false });
-      this.hybridAtlas.mountSectorPack(sectorId, sectorBaked);
+      const stageBundle = isV8ArtEnabled() ? peekV8StagePackBundle(sectorId) : null;
+      this.v8StageBundle = stageBundle;
+      this.v8StageSectorId = stageBundle ? sectorId : null;
+      this.mountSectorAtlasWithV8(this.hybridAtlas, sectorId, sectorBaked, stageBundle);
       this.syncMergedBakedView(sectorBaked);
     }
 
@@ -2277,6 +2343,7 @@ export class PixiRenderer {
     // Detach TerrainRibbon's external atlas-backed L0d biome prop & S2 glint sprites STRICTLY BEFORE Step (d) unmountSectorPack()!
     this.terrainRibbon?.detachExternalStampSprites();
     this.huskPool.clearTextures();
+    this.groundFxPool.clearTextures();
     this.groundSmokePool.clearTextures();
     this.trainPool.clearTextures();
     this.groundUnitPool.clearTextures();
@@ -2288,6 +2355,9 @@ export class PixiRenderer {
     this.airBossFlashPool.clearTextures();
     this.airUnitPool.clearTextures();
     this.airFlashPool.clearTextures();
+    this.waterDebrisPool.clearTextures();
+    this.fxPool.clearTextures();
+    this.fxEmissivePool.clearTextures();
     this.bossDamageGraphics.clear();
     this.airBossDamageGraphics.clear();
     this.treadRutGraphics.clear();
@@ -2907,6 +2977,12 @@ export class PixiRenderer {
       activeLights: this.activeLightsCount,
       presentPassActive: this.presentPassActive,
       crtActive: this.crtActive, // c1
+      v8ArtEnabled: isV8ArtEnabled(),
+      stageTileTerrainActive: isStageTileTerrain(this.terrainField),
+      v8LoadedPacks: [
+        ...(this.v8CoreBundle?.dirs ?? []),
+        ...(this.v8StageBundle?.dirs ?? []),
+      ],
       fps,
       atlasVramBytes: vram.atlasVramBytes,
       totalVramBytes: vram.totalVramBytes,
@@ -3213,9 +3289,9 @@ export class PixiRenderer {
    * v0.8 (`?v8art=1`) ring geometry for the hull actually drawn for this pilot at bank 0: the pilot's plane id,
    * which resolves to a v0.8 pack frame when one `replaces` it (p2: the interim `v8s_player_*` stand-in is retired).
    */
-  private v8PlayerRingGeometry(p: Readonly<PlayerState>, atlas: SpriteAtlas): PlayerRingGeometry | null {
+  private v8PlayerRingGeometry(p: Readonly<PlayerState>, atlas: SpriteAtlas | undefined): PlayerRingGeometry | null {
     const shipId: SpriteId = planeSpriteId(p.weaponId, p.pilot, 0);
-    if (!atlas.has(shipId)) return null;
+    if (!atlas || !atlas.has(shipId)) return null;
     const e = atlas.entry(shipId);
     const ps = this.spritePixelScale(shipId);
     return computePlayerRingGeometry(e.width / ps, e.height / ps);

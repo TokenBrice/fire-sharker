@@ -238,6 +238,7 @@ describe('boss_c3_battleship v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: legacy spec data, no overlay, split hulk', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(BOSS_C3_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_C3_VISUAL_SPEC.hulkWhole).toBe(false);
     expect(BOSS_C3_VISUAL_SPEC.animatedLayers.map((a) => [a.offsetX, a.offsetY])).toEqual([[-82, 0], [82, 0]]);
@@ -248,7 +249,6 @@ describe('boss_c3_battleship v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: dreadnought data (wash via overlay, one full-size scar layer, long water shadow, whole hulk)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_C3_VISUAL_SPEC.overlay).toBe(v8C3Overlay);
     expect(BOSS_C3_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(BOSS_C3_VISUAL_SPEC.animatedLayers).toEqual([]);
@@ -282,7 +282,6 @@ describe('boss_c3_battleship v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: every overlay sprite exists in the pack, across entry, damage tiers and the defeat sequence', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const parts = ['boss_c3_battleship_flak_fl', 'boss_c3_battleship_flak_fr', 'boss_c3_battleship_flak_rl', 'boss_c3_battleship_flak_rr', 'boss_c3_battleship_hatch'];
     const seen = new Set<string>();

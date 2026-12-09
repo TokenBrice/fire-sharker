@@ -251,6 +251,7 @@ describe('boss_s2_dreadnought v0.8 rig (render-only, behind ?v8art=1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: the registered spec is the legacy data, unchanged (no overlay, split hulk, aiming batteries)', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(getBossVisualSpec('boss_s2_dreadnought')).toBe(BOSS_S2_VISUAL_SPEC);
     expect(BOSS_S2_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_S2_VISUAL_SPEC.hulkWhole).toBeUndefined();
@@ -265,7 +266,6 @@ describe('boss_s2_dreadnought v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: sea-fortress data (wash via overlay, one full-size scar layer, long water shadow, whole hulk)', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_S2_VISUAL_SPEC.overlay).toBe(v8CoreS2Overlay);
     expect(BOSS_S2_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(BOSS_S2_VISUAL_SPEC.animatedLayers).toEqual([]);
@@ -281,7 +281,7 @@ describe('boss_s2_dreadnought v0.8 rig (render-only, behind ?v8art=1)', () => {
   it('sim sockets are untouched: visual parts and the generator sockets sit exactly on the sim part offsets', async () => {
     const def = BOSSES.boss_s2_dreadnought;
     const unit = 256;
-    for (const flag of ['', '?v8art=1']) {
+    for (const flag of ['?v8art=0', '']) {
       vi.stubGlobal('location', { search: flag });
       for (const p of BOSS_S2_VISUAL_SPEC.parts) {
         const simPart = def.parts.find((q) => q.id === p.partId)!;
@@ -319,7 +319,6 @@ describe('boss_s2_dreadnought v0.8 rig (render-only, behind ?v8art=1)', () => {
   });
 
   it('flag on: every overlay sprite exists in the pack, across entry, damage tiers and the defeat sequence', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const parts = ['turret_fl', 'turret_fr', 'turret_rl', 'turret_rr', 'aa_l', 'aa_r'].map((s) => `boss_s2_dreadnought_${s}`);
     const seen = new Set<string>();

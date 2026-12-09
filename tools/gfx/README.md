@@ -10,8 +10,7 @@ pnpm gfx:capture -- --stages classic-s6,core-s5 --checkpoints mid --viewport 128
 pnpm gfx:capture -- --stages classic-s2 --checkpoints mid --filmstrip 12 --step 4   # 12 frames, 4 sim ticks apart
 ```
 Flags: `--out dir`, `--port 4195` (own `vite preview`; 4173 refused), `--seed 7`, `--stages all|classic|core|ids`, `--hold-fire` (pilot never shoots: unit art without hit-flash), `--fast-forward`
-(legacy 10x scroll, piles enemies up), `--query v8art=1` (page query), `--weapon wpn_flamer` (P1 plane = weapon; the default MK-I Fire Shark is
-the plane drawn with the v0.8 player hull under `?v8art=1`). Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s6`.
+(legacy 10x scroll, piles enemies up), `--query ...` (optional page query; v0.8 art is the default — pass `--query v8art=0` to capture the legacy procedural look), `--weapon wpn_flamer` (P1 plane = weapon; default MK-I Fire Shark). Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s6`.
 Files: `<stage>-<cp>-canvas.png` (playfield), `-page.png` (whole page), `-film-NN-canvas.png`, `manifest.json` (tick, segment, scroll).
 
 The page clock is frozen and stepped by hand (Playwright fake timers), so the same seed and checkpoint give byte-identical PNGs.

@@ -45,8 +45,8 @@ describe('c1 — CRT FILTER settings row', () => {
     setSearch('');
   });
 
-  it('is hidden when ?v8art=1 is off so flag-off settings stay at v0.7 parity (12 rows)', () => {
-    setSearch('');
+  it('is hidden under ?v8art=0 opt-out so legacy settings stay at v0.7 parity (12 rows)', () => {
+    setSearch('?v8art=0');
     expect(SETTING_ROWS).toHaveLength(12);
     expect(SETTING_ROWS).not.toContain('crt');
     expect(activeSettingRows()).toEqual(SETTING_ROWS);
@@ -57,8 +57,8 @@ describe('c1 — CRT FILTER settings row', () => {
     expect(out).not.toContain('pause-crt-why');
   });
 
-  it('sits in DISPLAY right after SCALING under ?v8art=1 and cycles off → scanlines → crt (←/→ and confirm)', () => {
-    setSearch('?v8art=1');
+  it('sits in DISPLAY right after SCALING by default and cycles off → scanlines → crt (←/→ and confirm)', () => {
+    setSearch('');
     expect(activeSettingRows()).toEqual(V8_SETTING_ROWS);
     expect(V8_SETTING_ROWS).toHaveLength(13);
     expect(V8_SETTING_ROWS.indexOf('crt')).toBe(V8_SETTING_ROWS.indexOf('scaling') + 1);
@@ -72,8 +72,8 @@ describe('c1 — CRT FILTER settings row', () => {
     expect(activateSetting(legacy as UserSettingsSave, 'crt')).toEqual({ crtMode: 'scanlines' });
   });
 
-  it('renders the row with its value and a focusable nav slot under ?v8art=1', () => {
-    setSearch('?v8art=1');
+  it('renders the row with its value and a focusable nav slot by default', () => {
+    setSearch('');
     const s = createHudFixture().settings;
     const off = html({ ...s, crtMode: 'off' });
     expect(off).toMatch(/data-testid="pause-crt"[^>]*data-setting="crt"/);
@@ -85,7 +85,7 @@ describe('c1 — CRT FILTER settings row', () => {
   });
 
   it('says why a requested mode is off (scale below 3×, retro graphics), and nothing when it runs', () => {
-    setSearch('?v8art=1');
+    setSearch('');
     expect(crtInactiveReason('off', 'auto', 2)).toBeNull();
     expect(crtInactiveReason('scanlines', 'auto', 3)).toBeNull();
     expect(crtInactiveReason('crt', 'high', 4)).toBeNull();

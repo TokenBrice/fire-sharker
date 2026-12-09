@@ -4,11 +4,9 @@ import { decodeReplayJson } from '../../src/sim/replay';
 import { GOLDEN_SECTOR_HASHES, generateSectorGoldenReplayJson } from '../sim/bots/campaignBots';
 
 const COMBAT_CANVAS = '[data-testid="playfield-mount"] canvas';
-/** v0.8 §4 envelope (`ATLAS_VRAM_BUDGET_BYTES` / `TOTAL_VRAM_BUDGET_BYTES`); flag-off sentinels 12 / 24 MB (MERGE_REVIEW P2-6). */
+/** v0.8 §4 envelope (`ATLAS_VRAM_BUDGET_BYTES` / `TOTAL_VRAM_BUDGET_BYTES`). Legacy opt-out sentinels live in `v08.spec.ts`. */
 const MAX_ATLAS_VRAM_BYTES = 64 * 1024 * 1024;
 const MAX_TOTAL_VRAM_BYTES = 128 * 1024 * 1024;
-const FLAG_OFF_MAX_ATLAS_VRAM_BYTES = 12 * 1024 * 1024;
-const FLAG_OFF_MAX_TOTAL_VRAM_BYTES = 24 * 1024 * 1024;
 /** v0.8 D11: the boss bar is a slim overlay inside the top of the playfield. */
 const BOSS_BAR_MAX_HEIGHT_PX = 48;
 const FX_SCALE = 256;
@@ -732,10 +730,8 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss P
       expect(diag.shaderFallback, `${opts.label} shaderFallback`).toBe(false);
       expect(diag.atlasVramBytes, `${opts.label} atlasVramBytes > 0`).toBeGreaterThan(0);
       expect(diag.atlasVramBytes, `${opts.label} atlasVramBytes <= 64 MB`).toBeLessThanOrEqual(MAX_ATLAS_VRAM_BYTES);
-      expect(diag.atlasVramBytes, `${opts.label} flag-off atlas sentinel <= 12 MB`).toBeLessThanOrEqual(FLAG_OFF_MAX_ATLAS_VRAM_BYTES);
       expect(diag.totalVramBytes, `${opts.label} totalVramBytes > 0`).toBeGreaterThan(0);
       expect(diag.totalVramBytes, `${opts.label} totalVramBytes <= 128 MB`).toBeLessThanOrEqual(MAX_TOTAL_VRAM_BYTES);
-      expect(diag.totalVramBytes, `${opts.label} flag-off total sentinel <= 24 MB`).toBeLessThanOrEqual(FLAG_OFF_MAX_TOTAL_VRAM_BYTES);
 
       await assertNoDocumentOverflow(page);
       await auditWebglCanvas(page, opts.label);

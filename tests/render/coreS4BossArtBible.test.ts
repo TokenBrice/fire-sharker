@@ -293,6 +293,7 @@ describe('boss_s4_twin_leviathan v0.8 rig (render-only, behind ?v8art=1)', () =>
   afterEach(() => vi.unstubAllGlobals());
 
   it('flag off: the registered spec is the legacy data (hull, treads, scars, shadows, ruts, no overlay)', () => {
+    vi.stubGlobal('location', { search: '?v8art=0' });
     expect(getBossVisualSpec('boss_s4_twin_leviathan')).toBe(BOSS_S4_VISUAL_SPEC);
     expect(BOSS_S4_VISUAL_SPEC.overlay).toBeUndefined();
     expect(BOSS_S4_VISUAL_SPEC.hulkWhole).toBeUndefined();
@@ -308,7 +309,6 @@ describe('boss_s4_twin_leviathan v0.8 rig (render-only, behind ?v8art=1)', () =>
   });
 
   it('flag on: overlay rig (no renderer hull, treads, scars or shadow parts), aiming turrets, whole hulk', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     expect(BOSS_S4_VISUAL_SPEC.overlay).toBe(v8S4Overlay);
     expect(BOSS_S4_VISUAL_SPEC.hulkWhole).toBe(true);
     expect(byId.has(BOSS_S4_VISUAL_SPEC.hullSpriteId)).toBe(false);
@@ -329,7 +329,7 @@ describe('boss_s4_twin_leviathan v0.8 rig (render-only, behind ?v8art=1)', () =>
   it('sim sockets are untouched: visual parts, cores and the generator sockets sit exactly on the sim offsets', async () => {
     const def = BOSSES.boss_s4_twin_leviathan;
     for (const flag of [false, true]) {
-      if (flag) vi.stubGlobal('location', { search: '?v8art=1' });
+      vi.stubGlobal('location', { search: flag ? '' : '?v8art=0' });
       for (const p of BOSS_S4_VISUAL_SPEC.parts) {
         const simPart = def.parts.find((q) => q.id === p.partId)!;
         expect([p.offsetX * 256, p.offsetY * 256], p.partId).toEqual([simPart.offsetXFx, simPart.offsetYFx]);
@@ -358,7 +358,6 @@ describe('boss_s4_twin_leviathan v0.8 rig (render-only, behind ?v8art=1)', () =>
   });
 
   it('flag on: every overlay sprite exists, per-hull states (one down either side), damage tiers and the defeat sequence', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const known = new Set([...byId.keys()]);
     const all = ['turret_fl', 'turret_rl', 'turret_fr', 'turret_rr', 'core_l', 'core_r'].map((k) => `${P}${k}`);
     const without = (...ks: string[]) => all.filter((id) => !ks.some((k) => id === `${P}${k}`));
@@ -399,7 +398,6 @@ describe('boss_s4_twin_leviathan v0.8 rig (render-only, behind ?v8art=1)', () =>
   });
 
   it('a dead hull is drawn as the dragged wreck, never with its live hull, and only the live hull runs its tracks', () => {
-    vi.stubGlobal('location', { search: '?v8art=1' });
     const alive = [`${P}turret_fr`, `${P}turret_rr`, `${P}core_r`];
     const out: BossOverlaySprite[] = [];
     v8S4Overlay({
