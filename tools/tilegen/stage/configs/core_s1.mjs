@@ -409,6 +409,38 @@ const VALLEY_SPAWN_EXCLUSIONS = [
   { id: 'bunker_w', x: 40, y: 365 },
 ];
 
+// Wave 12 (2026-12-09): keep valley_loop decorative landmarks off every Sector 1 seg0 ground-unit
+// spawn lane and eastward scroll_ground travel path (generous vertical margin for full tank/infantry
+// sprites), plus the wy=810 west bridge spur road.
+const SEG0_GROUND_AVOID_BANDS = [
+  // wy=810 west bridge spur road
+  { x0: 40, x1: 140, y0: 796, y1: 824 },
+  // atTick 14 infantry x3 (wy 374, 392, 410) + atTick 55 light tank (wy 415)
+  { x0: 54, x1: 130, y0: 360, y1: 388 },
+  { x0: 102, x1: 178, y0: 378, y1: 406 },
+  { x0: 151, x1: 227, y0: 396, y1: 424 },
+  { x0: 183, x1: 270, y0: 393, y1: 437 },
+  // atTick 190 infantry x3 (wy 550, 566, 582)
+  { x0: 54, x1: 130, y0: 536, y1: 564 },
+  { x0: 94, x1: 170, y0: 552, y1: 580 },
+  { x0: 135, x1: 211, y0: 568, y1: 596 },
+  // atTick 255 light tanks x2 (wy 615 west, wy 635 right lane -> clears ruined_tower)
+  { x0: 48, x1: 180, y0: 593, y1: 637 },
+  { x0: 183, x1: 270, y0: 613, y1: 657 },
+  // atTick 345 infantry (wy 705) & atTick 480 AA turret (wy 840)
+  { x0: 189, x1: 265, y0: 691, y1: 719 },
+  { x0: 186, x1: 219, y0: 820, y1: 860 },
+  // atTick 535 infantry x2 (wy 895, 911)
+  { x0: 54, x1: 130, y0: 881, y1: 909 },
+  { x0: 102, x1: 178, y0: 897, y1: 925 },
+  // atTick 590 light tanks x2 (wy 950 west, wy 980 right lane -> clears farmhouse & keeps tank sprite off tower)
+  { x0: 48, x1: 180, y0: 928, y1: 972 },
+  { x0: 183, x1: 270, y0: 956, y1: 1004 },
+  // atTick 880 fuel depots x2 (wy 1240 west, wy 1264 east)
+  { x0: 50, x1: 85, y0: 1222, y1: 1258 },
+  { x0: 185, x1: 220, y0: 1246, y1: 1282 },
+];
+
 // ── 5. Coded Exact-Geometry & Accent Raster Passes (landPass) ────────────────────────────────────────────────────
 
 /** Paint a realistic accent alpine spruce tree crown (for cliff rims & tunnel bluff). */
@@ -1615,6 +1647,7 @@ export function define({ P }) {
             window: 168,
             start: 48,
             spawns: VALLEY_SPAWN_EXCLUSIONS,
+            avoidBands: SEG0_GROUND_AVOID_BANDS,
           },
         },
         {

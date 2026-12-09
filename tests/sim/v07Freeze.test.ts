@@ -32,12 +32,12 @@ const TESTS_DIR = path.join(ROOT, 'tests');
 const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
 
 /**
- * Golden Re-Freeze #2 (v0.7 Phase 4D), re-pinned for v0.8 §8 R1 (`65_240_384`), R2 (`375_220_176`), and
- * final audit follow-up R2.1 (`530_493_003`, wave 9 task b: earlier elastic-wave small escorts restoring
- * pre-boss pacing headroom across S1–S6 + glacier gunship symmetric paired-emitter V).
- * Prior pins: R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
+ * Golden Re-Freeze #2 (v0.7 Phase 4D), re-pinned for v0.8 §8 R1 (`65_240_384`), R2 (`375_220_176`),
+ * R2.1 (`530_493_003`, wave 9 task b), and Wave 12 Core S1 opening softening (`533_349_437`, 2026-12-09:
+ * `SECTOR_1` `seg0` combat events at 0.6x HP + inward ground lanes `[2_500, 7_500]`; S2–S6 & C1–C10 byte-identical).
+ * Prior pins: R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 530_493_003;
+const CONTENT_HASH_V07_REFREEZE_2 = 533_349_437;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */

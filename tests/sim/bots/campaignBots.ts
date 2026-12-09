@@ -1233,20 +1233,20 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
 };
 
 /**
- * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1, R2, R2.1, and closing-wave R2.2
- * (wave 11 task f3: multi-pickup cluster spacing >= 10 px and lateral bias >= 18 px off the credited pilot's
- * shot axis inside [8, 262] px):
+ * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1, R2, R2.1, R2.2 (wave 11 f3),
+ * and Wave 12 Core S1 opening softening (2026-12-09: `CONTENT_HASH 530_493_003 -> 533_349_437`; S2–S6 proved
+ * 100% byte-identical in gameplay state once `world.contentHash` is factored out):
  * per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot, `GOLDEN_SECTOR_SEEDS`).
  * Asserted across Node, Chromium, and Firefox so any cross-engine determinism drift fails immediately
  * even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0xada20aa6,
-  sec_2_azure_armada: 0x39bb53db,
-  sec_3_foundry_rail: 0x936ef31d,
-  sec_4_scorched_dune: 0x664ee70c,
-  sec_5_frostbound_perimeter: 0xf2d0dc92,
-  sec_6_sky_citadel: 0xd12c9ec1,
+  sec_1_emerald_foothills: 0xfcbeca98,
+  sec_2_azure_armada: 0x764919db,
+  sec_3_foundry_rail: 0xa9bf891d,
+  sec_4_scorched_dune: 0x4d970d0c,
+  sec_5_frostbound_perimeter: 0x15fc9292,
+  sec_6_sky_citadel: 0x197014c1,
 };
 
 /** Per-stage golden replay seeds for the built-in Classic 10-Stage campaign. */
@@ -1264,21 +1264,23 @@ export const GOLDEN_CLASSIC_STAGE_SEEDS: Readonly<Record<ClassicSectorId, number
 };
 
 /**
- * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1, R2, R2.1, and closing-wave R2.2
- * (wave 11 task f3): per-stage golden `finalStateHash` values for all 10 Classic stages (1,000 ticks,
+ * Golden Re-Freeze #2 (v0.7 Phase 4D balance lock), re-pinned for v0.8 §8 R1, R2, R2.1, R2.2 (wave 11 f3),
+ * and Wave 12 Core S1 opening softening (2026-12-09: `CONTENT_HASH 530_493_003 -> 533_349_437`; all 10 Classic
+ * stages proved 100% byte-identical in gameplay state once `world.contentHash` is factored out):
+ * per-stage golden `finalStateHash` values for all 10 Classic stages (1,000 ticks,
  * `mastered` Spread bot with seed-derived Classic stage jitter, `GOLDEN_CLASSIC_STAGE_SEEDS`).
  */
 export const GOLDEN_CLASSIC_STAGE_HASHES: Readonly<Record<ClassicSectorId, number>> = {
-  classic_s1: 0xaee6c129,
-  classic_s2: 0x2fcd3461,
-  classic_s3: 0x5e44184b,
-  classic_s4: 0xe0011ddc,
-  classic_s5: 0x3cdb6351,
-  classic_s6: 0x978f28f8,
-  classic_s7: 0x41c66689,
-  classic_s8: 0x4e72439a,
-  classic_s9: 0xeeb0fecd,
-  classic_s10: 0xb54db42e,
+  classic_s1: 0x3250c729,
+  classic_s2: 0x7c5a8a61,
+  classic_s3: 0x0be08a4b,
+  classic_s4: 0x8e7d5fdc,
+  classic_s5: 0xc1c8e951,
+  classic_s6: 0x5ed37ef8,
+  classic_s7: 0xe1f72c89,
+  classic_s8: 0x7577899a,
+  classic_s9: 0xf0e344cd,
+  classic_s10: 0xc4c9ea2e,
 };
 
 /** Golden replay seed for any Core sector or Classic stage. */
