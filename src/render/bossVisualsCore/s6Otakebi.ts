@@ -12,7 +12,7 @@ import type {
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
 
-// v0.8 k6 — Core Stage 6 final boss `boss_s6_otakebi` ("Otakebi", Sky Citadel), behind `?v8art=1`.
+// v0.8 k6 — Core Stage 6 final boss `boss_s6_otakebi` ("Otakebi", Sky Citadel).
 // Pack assets/sprites/core-s6-boss, generator tools/spritegen/buildCoreS6Boss.ts (+ tools/spritegen/units/bossS6/*).
 //
 // A colossal sky dreadnought: a long armoured keel with a ram bow, an armoured glove carrying the four gilded wing

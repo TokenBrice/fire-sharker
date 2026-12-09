@@ -5,7 +5,7 @@ import { v8DirIndex, v8Frame } from '../sprites/v8Packs';
 // Classic Stage 1 mini-boss `enemy_classic_heavy_tank` ("Heavy Super-Tank") — v0.8 roll-out task b1.
 //
 // The C1 "boss" is a rail-held elite ENEMY, not a `BossVisualSpec` boss, so it has no entry in the classic boss visual
-// registry. With `?v8art=1` the pack assets/sprites/c1-boss replaces its hull (`enemy_classic_heavy_tank`) and husk,
+// registry. The pack assets/sprites/c1-boss replaces its hull (`enemy_classic_heavy_tank`) and husk,
 // and the renderer's enemy path asks this module for a render-only overlay (renderer.ts, marked `b1`): rolling tread
 // frames, damage overlays by HP tier, a turret that traverses toward the pilot through 16 direction frames (slewed, not
 // snapped), main-gun recoil and muzzle blasts, exhaust smoke, blinking lamps, a pulsing weak point, fires and smoke.

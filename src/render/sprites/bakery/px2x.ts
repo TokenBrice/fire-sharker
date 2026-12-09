@@ -92,25 +92,8 @@ export function bayer4(x: number, y: number): number {
   return BAYER4[(((y & 3) << 2) | (x & 3)) & 15]!;
 }
 
-/** Evaluate directional key + rim normal intensity in `[0, 1]`. */
-export function shadeNormal(nx: number, ny: number, nz: number, specPower = 0): number {
-  const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
-  const inv = 1 / len;
-  const ux = nx * inv;
-  const uy = ny * inv;
-  const uz = nz * inv;
-  const ndl = ux * KEY_X + uy * KEY_Y + uz * KEY_Z;
-  const rim = ux * RIM_X + uy * RIM_Y + uz * RIM_Z;
-  let lum = 0.1 + (ndl > 0 ? ndl * 0.8 : 0) + (rim > 0 ? rim * 0.14 : 0);
-  if (specPower > 0) {
-    const ndh = ux * HALF_X + uy * HALF_Y + uz * HALF_Z;
-    if (ndh > 0) lum += Math.pow(ndh, specPower) * 0.32;
-  }
-  return lum < 0 ? 0 : lum > 1 ? 1 : lum;
-}
-
 /** Map normalized shade `[0, 1]` onto an audited `MaterialRamp` using subtle Bayer dithering. */
-export function pickRampHex(ramp: MaterialRamp, shade01: number, x: number, y: number, dither = 0.25): number {
+function pickRampHex(ramp: MaterialRamp, shade01: number, x: number, y: number, dither = 0.25): number {
   const last = ramp.length - 1;
   if (last <= 0) return ramp[0] ?? 0;
   const scaled = clamp(shade01, 0, 1) * last;

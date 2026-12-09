@@ -1,6 +1,6 @@
 /**
  * Fire Sharker v0.8 (wave 4, task x1) — render-only routing for the new PL-7 Prism Lancer (`wpn_beam`) and
- * VX-5 Volt Wasp (`wpn_seeker`) shot art behind `?v8art=1` (sprites: `sprites/bakery/v8Fx.ts`, x1 blocks).
+ * VX-5 Volt Wasp (`wpn_seeker`) shot art (sprites: `sprites/bakery/v8Fx.ts`, x1 blocks).
  *
  * Pure reads of existing shot fields (`weaponLevel`, `shotClass`, `upgradeMask`, `genDepth`, `isShrapnel`,
  * `armorPenBps`, `vx/vy`, orbit angle): no sim value is read for anything but picking a sprite. Zero PixiJS imports.

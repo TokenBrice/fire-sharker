@@ -1,7 +1,7 @@
 /**
  * Fire Sharker v0.8 — Phase 1 Pilot 1× FX Bakery (`1 art px = 1 logical px`, `pixelScale: 1`).
  *
- * Code-painted FX behind `isV8ArtEnabled()` (IMPLEMENTATION_PLAN_V0.8.md §6 steps 1.4–1.5):
+ * Code-painted v0.8 1× FX sprites (IMPLEMENTATION_PLAN_V0.8.md §6 steps 1.4–1.5):
  *  1. 1989 Fire Shark Flamer (`wpn_flamer`) at full spec:
  *     - 4 width classes (`thin` 12×44, `med` 14×44, `wide` 17×44, `max` 20×44) × 8 scrolling body frames
  *       (14–20 logical px wide at Lv 4–6, solid scalloped crimson→orange→yellow→white-hot ribbon, zero alpha holes)
@@ -183,8 +183,6 @@ export const V8_FLAMER_BULB_IDS = [
 const x2f6 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`, `${p}_4`, `${p}_5`] as const;
 const x2f4 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`, `${p}_3`] as const;
 const x2f3 = <P extends string>(p: P) => [`${p}_0`, `${p}_1`, `${p}_2`] as const;
-/** Torch gout size classes (canvas px): 0 = 13, 1 = 15, 2 = 18, 3 = 21 (chosen from the shot's hit radius). */
-export const V8_TORCH_GOUT_SIZES = [17, 20, 23, 26] as const;
 /** p1: directional teardrop/crescent Torch gout dimensions `[width, height]` per size class 0..3 (swept crescent wave crest + pointed flame tail). */
 export const V8_TORCH_GOUT_DIMS = [
   [12, 16],
@@ -588,7 +586,7 @@ export const V8_BEAM_SEEKER_SPRITE_IDS = [
 ] as const;
 
 // p1 BEGIN: v0.8 1× replacements for remaining legacy sprites (`wing_pod_lv2..6`, `fx_afterburner_0..2`,
-// `fx_steam_jet_0..2`, `ordnance_*`, and wingman escort shots) so L1–L6 hit zero legacy lookups under `?v8art=1`.
+// `fx_steam_jet_0..2`, `ordnance_*`, and wingman escort shots) so L1–L6 hit zero legacy lookups.
 export const V8_WING_POD_IDS = {
   2: 'v8_fx_wing_pod_lv2',
   3: 'v8_fx_wing_pod_lv3',
@@ -3258,7 +3256,8 @@ function paintP1OrdnanceHeavyRocket1x(px: Px2x): void {
       } else if (y === 12 || y === 13) {
         col = dx < 0 ? DEB_STEEL_HI : DEB_STEEL_MID;
       } else {
-        col = dx < -1.0 ? DEB_OLIVE_LIT : dx < 1.0 ? DEB_OLIVE_MID : DEB_OLIVE_DARK;
+        // Cool olive-green casing ramp (clear of the amber band under tritanopia as well as raw/CVD).
+        col = dx < -1.0 ? 0x5e763c : dx < 1.0 ? 0x445a30 : DEB_OLIVE_DARK;
       }
       px.set(x, y, col, 255);
     }

@@ -70,7 +70,7 @@ export interface ActiveBannerView {
   /** Subtle pulse intensity `[0, 1]` (`0` when `reducedFlash` is enabled). */
   readonly flashPulse: number;
   /**
-   * v0.8 (task h1, `?v8art=1` only): draw as floating stencil text (no full-width band) via
+   * v0.8 (task h1): draw as floating stencil text (no full-width band) via
    * `drawV8FloatBanner`. `slideX` / `kickerSlideX` are logical-px horizontal offsets of the headline block
    * and the kicker (they enter from opposite sides and leave the same way). Absent when the flag is off.
    */

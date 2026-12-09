@@ -20,6 +20,7 @@ import type {
   PilotBuildSummary,
   PilotHudSnapshot,
   RunCheckpointHud,
+  SectorLoadErrorHud,
   SortieSelection,
   StartSortieOptions,
 } from '@app/hudStore';
@@ -128,7 +129,7 @@ import {
   type StorageV4Service,
 } from '@platform/storageV4';
 import type { RenderAccessibilitySettings } from '@render/filters';
-import { PixiRenderer, type CoverageReadout } from '@render/renderer';
+import { PixiRenderer, type CoverageReadout, type SectorLoadError } from '@render/renderer';
 import { AudioEngine } from '@audio/engine';
 import { trackForSector } from '@audio/tracks/registry';
 
@@ -538,6 +539,12 @@ export class GameController implements GameActions {
   private bossWarningTicks = 0;
   private activeBanner: HudBannerSnapshot | null = null;
   private sectorLoadErrorBanner: string | null = null;
+  private sectorLoadError: SectorLoadErrorHud | null = null;
+  private pendingSectorRetry: {
+    readonly sectorId: CampaignSectorId;
+    readonly initialScrollPx: number;
+    readonly onPrepared?: () => void;
+  } | null = null;
   private fpsFrames = 0;
   private fpsWindowStartMs = 0;
   private fps = 0;
@@ -579,6 +586,8 @@ export class GameController implements GameActions {
       resumeCheckpoint: () => this.resumeCheckpoint(),
       discardCheckpoint: () => this.discardCheckpoint(),
       restartSortie: () => this.restartSortie(),
+      retrySectorLoad: () => this.retrySectorLoad(),
+      continueWithDegradedAssets: () => this.continueWithDegradedAssets(),
       abortToFlightDeck: () => this.abortToFlightDeck(),
       openTitle: () => this.openTitle(),
       setPaused: (paused) => this.setPaused(paused),
@@ -631,7 +640,8 @@ export class GameController implements GameActions {
   }
 
   private syncInputCapture(): void {
-    const inActivePlay = this.screen === 'combat' && this.world?.phase === 'Playing' && !this.paused;
+    const inActivePlay =
+      this.screen === 'combat' && this.world?.phase === 'Playing' && !this.paused && this.sectorLoadError === null;
     this.inputPoller.setCombatCaptureEnabled(inActivePlay);
     const mode = this.world?.mode ?? (this.profile.coopModeEnabled ? 'coop' : 'solo');
     this.inputPoller.setMode(mode);
@@ -902,6 +912,21 @@ export class GameController implements GameActions {
     return null;
   }
 
+  private raiseSectorLoadError(sectorId: CampaignSectorId, loadErr?: SectorLoadError | null): void {
+    this.preparedSectorId = null;
+    this.preparingSector = true;
+    this.sectorLoadErrorBanner = 'SECTOR LOAD FAILED';
+    this.sectorLoadError = {
+      sectorId,
+      message: loadErr?.message ?? 'Stage assets failed to load after retrying.',
+      failedPacks: loadErr?.failedPacks ? [...loadErr.failedPacks] : [],
+      tileKitFailed: loadErr?.tileKitFailed ?? false,
+    };
+    this.syncLoopRunState();
+    this.syncInputCapture();
+    this.pushSnapshot();
+  }
+
   /**
    * Pauses `FixedLoop`, runs `renderer.prepareSector(sectorId, initialScrollPx)` (sync or
    * Promise-returning test doubles) and unpauses only if `transitionSeq` is still current.
@@ -911,16 +936,22 @@ export class GameController implements GameActions {
     initialScrollPx: number,
     seq: number,
     onPrepared?: () => void,
+    preserveErrorWhileRetrying = false,
   ): void {
     this.preparingSector = true;
     this.preparedSectorId = null;
-    this.sectorLoadErrorBanner = null;
+    if (!preserveErrorWhileRetrying) {
+      this.sectorLoadErrorBanner = null;
+      this.sectorLoadError = null;
+    }
+    this.pendingSectorRetry = { sectorId, initialScrollPx, ...(onPrepared ? { onPrepared } : {}) };
     this.syncLoopRunState();
 
     if (this.disableRenderer) {
       if (seq !== this.transitionSeq) return;
       this.preparedSectorId = sectorId;
       this.preparingSector = false;
+      this.pendingSectorRetry = null;
       onPrepared?.();
       this.syncLoopRunState();
       return;
@@ -937,19 +968,24 @@ export class GameController implements GameActions {
     }
     const finish = (): void => {
       if (seq !== this.transitionSeq) return;
+      const loadErr = this.renderer?.getLastSectorLoadError?.() ?? null;
+      if (loadErr !== null) {
+        this.raiseSectorLoadError(sectorId, loadErr);
+        return;
+      }
       this.preparedSectorId = sectorId;
       this.preparingSector = false;
       this.sectorLoadErrorBanner = null;
+      this.sectorLoadError = null;
+      this.pendingSectorRetry = null;
       onPrepared?.();
       this.syncLoopRunState();
+      this.syncInputCapture();
+      this.pushSnapshot();
     };
     const fail = (): void => {
       if (seq !== this.transitionSeq) return;
-      this.preparedSectorId = null;
-      this.preparingSector = true;
-      this.sectorLoadErrorBanner = 'SECTOR LOAD FAILED';
-      this.syncLoopRunState();
-      this.pushSnapshot();
+      this.raiseSectorLoadError(sectorId, this.renderer?.getLastSectorLoadError?.() ?? null);
     };
     if (syncFailed) fail();
     else if (isPromiseLike(result)) void Promise.resolve(result).then(finish, fail);
@@ -1115,6 +1151,8 @@ export class GameController implements GameActions {
     if (initialSectorId !== null) {
       this.preparingSector = true;
       this.sectorLoadErrorBanner = null;
+      this.sectorLoadError = null;
+      this.pendingSectorRetry = { sectorId: initialSectorId, initialScrollPx };
       this.syncLoopRunState();
       // Queue the target sector BEFORE init() so the runtime bakes the right sector once on boot.
       try {
@@ -1159,18 +1197,19 @@ export class GameController implements GameActions {
         }
         const neededSectorId = currentWorld.timeline.sectorId;
         if (seqAtMount === this.transitionSeq && initialSectorId === neededSectorId) {
-          if (!prewarmOk) {
-            this.preparedSectorId = null;
-            this.preparingSector = true;
-            this.sectorLoadErrorBanner = 'SECTOR LOAD FAILED';
-            this.syncLoopRunState();
-            this.pushSnapshot();
+          const loadErr = renderer.getLastSectorLoadError?.() ?? null;
+          if (!prewarmOk || loadErr !== null) {
+            this.raiseSectorLoadError(neededSectorId, loadErr);
             return;
           }
           this.preparedSectorId = neededSectorId;
           this.preparingSector = false;
           this.sectorLoadErrorBanner = null;
+          this.sectorLoadError = null;
+          this.pendingSectorRetry = null;
           this.syncLoopRunState();
+          this.syncInputCapture();
+          this.pushSnapshot();
         } else {
           renderer.resetVfx(this.currentSeed);
           const seq = ++this.transitionSeq;
@@ -1604,6 +1643,8 @@ export class GameController implements GameActions {
     this.preparingSector = true;
     this.preparedSectorId = null;
     this.sectorLoadErrorBanner = null;
+    this.sectorLoadError = null;
+    this.pendingSectorRetry = null;
     this.activeStingerTrack = null;
     this.lastBossPhaseIndex = -1;
     this.audio.setTempoScale(1.0);
@@ -1947,6 +1988,8 @@ export class GameController implements GameActions {
     this.preparingSector = false;
     this.preparedSectorId = null;
     this.sectorLoadErrorBanner = null;
+    this.sectorLoadError = null;
+    this.pendingSectorRetry = null;
     this.activeStingerTrack = null;
     this.lastBossPhaseIndex = -1;
     this.clearActiveBanner();
@@ -1995,7 +2038,7 @@ export class GameController implements GameActions {
   }
 
   private onPauseToggle(): void {
-    if (this.screen !== 'combat' || this.world?.phase !== 'Playing') return;
+    if (this.screen !== 'combat' || this.world?.phase !== 'Playing' || this.sectorLoadError !== null) return;
     this.setPaused(!this.paused);
   }
 
@@ -2126,6 +2169,32 @@ export class GameController implements GameActions {
     this.pushSnapshot();
     if (target === null) return;
     this.retireCheckpoint(target, true);
+  }
+
+  retrySectorLoad(): void {
+    const world = this.world;
+    if (this.screen !== 'combat' || world === null) return;
+    const retry = this.pendingSectorRetry ?? {
+      sectorId: world.timeline.sectorId,
+      initialScrollPx: Math.floor(world.timeline.totalScrollPxFx / 256),
+    };
+    const seq = ++this.transitionSeq;
+    this.runSectorPrewarm(retry.sectorId, retry.initialScrollPx, seq, retry.onPrepared, true);
+  }
+
+  continueWithDegradedAssets(): void {
+    const world = this.world;
+    if (this.screen !== 'combat' || world === null || this.sectorLoadError === null) return;
+    const onPrepared = this.pendingSectorRetry?.onPrepared;
+    this.sectorLoadError = null;
+    this.sectorLoadErrorBanner = null;
+    this.pendingSectorRetry = null;
+    this.preparedSectorId = world.timeline.sectorId;
+    this.preparingSector = false;
+    onPrepared?.();
+    this.syncLoopRunState();
+    this.syncInputCapture();
+    this.pushSnapshot();
   }
 
   openTitle(): void {
@@ -2837,6 +2906,7 @@ export class GameController implements GameActions {
       fps: this.fps,
       latency: latencyProbe,
       alertBanner: this.computeAlertBanner(),
+      sectorLoadError: this.sectorLoadError,
     };
   }
 

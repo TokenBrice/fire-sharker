@@ -84,7 +84,7 @@ export interface RasterText {
 }
 
 /**
- * v0.8 (task h1, `?v8art=1`): shaded two-tone lettering. Glyph rows 0..SHADE_SPLIT-1 take a lifted tint of
+ * v0.8 (task h1): shaded two-tone lettering. Glyph rows 0..SHADE_SPLIT-1 take a lifted tint of
  * the fill, the rest a deepened tint, and a 1 px dark drop edge sits below-right of the outline (one key
  * light top-left), so callouts and banners read on every terrain. Flag off: the flat v0.4 raster, unchanged.
  */

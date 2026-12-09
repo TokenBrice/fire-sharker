@@ -17,7 +17,7 @@ import { makeChainBlastPoints } from './shared';
 // The hull's centre-bottom archway is TRUE transparency, so the harbor terrain scrolls beneath the gantry,
 // and the outer caterpillar treads animate through open slots cut into both walking leg pylons.
 //
-// v0.8 (`?v8art=1`, assets/sprites/s2-boss, tools/spritegen/buildS2Boss.ts): the same sim parts carry a harbour
+// v0.8 (assets/sprites/s2-boss, tools/spritegen/buildS2Boss.ts): the same sim parts carry a harbour
 // crane-fortress on twin crawler bogies — deck, raised core housing, barbettes and a lattice boom overhanging the
 // field — plus a render-only overlay (rolling tracks, travelling trolley and hook, radar, lamps, exhaust smoke,
 // progressive fires, a boom that buckles, entrance shadow / warning sweep / track dust). Sim offsets are unchanged.
@@ -277,7 +277,7 @@ export function v8C2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   target = [];
 }
 
-// ── Spec: legacy data with the flag off (byte-identical), crane-fortress data with `?v8art=1` ────────────────────
+// ── v0.8 crane-fortress boss visual spec ────────────────────────────────────────────────────────────────────────
 
 export const BOSS_C2_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_c2_gantry',

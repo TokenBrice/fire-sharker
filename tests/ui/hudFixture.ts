@@ -81,6 +81,7 @@ export function createHudFixture(patch: Partial<HudSnapshot> = {}): HudSnapshot 
     fps: 60,
     latency: { enabled: false, markerEnabled: false, lastInputToStepMs: 0, p95Frames: 0, sampleCount: 0, markerFlash: false },
     alertBanner: null,
+    sectorLoadError: null,
     ...patch,
   };
 }

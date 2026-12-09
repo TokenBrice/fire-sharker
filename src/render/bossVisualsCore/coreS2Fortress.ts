@@ -13,7 +13,7 @@ import { makeChainBlastPoints } from '../bossVisualsClassic/shared';
 import type { SpriteId } from '../sprites/proceduralBakery';
 
 // v0.8 k2 — Core Sector 2 boss `boss_s2_dreadnought` ("S-2 Dreadnought", Azure Armada) rebuilt as a brutal armoured sea
-// fortress / monitor (assets/sprites/core-s2-boss, tools/spritegen/buildCoreS2Boss.ts). Only consulted with `?v8art=1`:
+// fortress / monitor (assets/sprites/core-s2-boss, tools/spritegen/buildCoreS2Boss.ts):
 // `withCoreS2V8` wraps the legacy spec in src/render/bossVisuals.ts with getters that return the legacy data unchanged
 // while the flag is off (byte-identical) and this rig while it is on. Sim part offsets are never moved:
 //   core (0,0) · twin turrets fl/fr (±36,18), rl/rr (±38,-16) · missile batteries aa_l/aa_r (±18,-22).

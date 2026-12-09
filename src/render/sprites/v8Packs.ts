@@ -172,6 +172,11 @@ let packCacheEpoch = 0;
 const stageBundleLoading = new Map<string, Promise<V8LoadedPackBundle | null>>();
 let packLoaderOverride: ((dir: string) => Promise<V8LoadedPack | null>) | null = null;
 
+/** Bounded retry attempts for transient pack network/decode failures (total attempts = 1 + V8_PACK_MAX_RETRIES). */
+export const V8_PACK_MAX_RETRIES = 2;
+const DEFAULT_V8_PACK_RETRY_BASE_MS = 100;
+let packRetryBaseDelayMs = DEFAULT_V8_PACK_RETRY_BASE_MS;
+
 /** Test-only helper to clear module-level pack caches between cases. */
 export function resetV8PackCacheForTest(): void {
   packCacheEpoch++;
@@ -191,12 +196,42 @@ export function setV8PackLoaderForTest(loader: ((dir: string) => Promise<V8Loade
   resetV8PackCacheForTest();
 }
 
-async function loadPackRaw(dir: string): Promise<V8LoadedPack | null> {
+/** Test-only helper to override exponential backoff base delay in ms (pass `null` to restore). */
+export function setV8PackRetryDelayMsForTest(delayMs: number | null): void {
+  packRetryBaseDelayMs = delayMs ?? DEFAULT_V8_PACK_RETRY_BASE_MS;
+}
+
+/** True when sprite pack decoding is available in this runtime (browser PNG decoder or injected test loader). */
+export function hasV8PackLoaderAvailable(): boolean {
+  return packLoaderOverride !== null || typeof createImageBitmap === 'function';
+}
+
+/** Canonical list of session-resident core pack directories from `assets/sprites/packs.json`. */
+export function corePackDirs(): readonly string[] {
+  return CORE_PACK_DIRS;
+}
+
+/** Return any required pack directories absent from `bundle`. */
+export function missingPackDirs(
+  requiredDirs: readonly string[],
+  bundle: V8LoadedPackBundle | null,
+): readonly string[] {
+  if (!bundle) return [...requiredDirs];
+  const present = new Set(bundle.dirs);
+  return requiredDirs.filter((d) => !present.has(d));
+}
+
+async function delayMs(ms: number): Promise<void> {
+  if (ms <= 0) return;
+  await new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+async function loadPackRawOnce(dir: string): Promise<V8LoadedPack | null> {
   if (packLoaderOverride) {
     try {
       return await packLoaderOverride(dir);
     } catch (err) {
-      console.warn(`v8 sprite pack ${dir} failed to load; skipped`, err);
+      console.warn(`v8 sprite pack ${dir} failed to load`, err);
       return null;
     }
   }
@@ -209,9 +244,26 @@ async function loadPackRaw(dir: string): Promise<V8LoadedPack | null> {
     const png = await decodePng(await loadUrl());
     return { dir, manifest, sprites: sliceManifestSprites(manifest, png.data, png.width) };
   } catch (err) {
-    console.warn(`v8 sprite pack ${dir} failed to load; skipped`, err);
+    console.warn(`v8 sprite pack ${dir} failed to load`, err);
     return null;
   }
+}
+
+async function loadPackRaw(dir: string): Promise<V8LoadedPack | null> {
+  const epoch = packCacheEpoch;
+  // In headless Node/jsdom without createImageBitmap and without a test loader override,
+  // avoid waiting on retry backoffs for an unavailable browser API.
+  const maxAttempts = hasV8PackLoaderAvailable() ? V8_PACK_MAX_RETRIES + 1 : 1;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (epoch !== packCacheEpoch) return null;
+    if (attempt > 0) {
+      await delayMs(packRetryBaseDelayMs * (1 << (attempt - 1)));
+      if (epoch !== packCacheEpoch) return null;
+    }
+    const pack = await loadPackRawOnce(dir);
+    if (pack !== null) return pack;
+  }
+  return null;
 }
 
 function loadPack(dir: string): Promise<V8LoadedPack | null> {
@@ -335,18 +387,6 @@ export function resolveMergedV8Mapping(
     combined.map((p) => p.manifest as unknown as V8MappingManifest),
     isEnemyId,
   );
-}
-
-/** Load every listed pack eagerly, or `null` if nothing loads. */
-export async function loadV8SpritePacks(isEnemyId: (id: string) => boolean): Promise<V8SpritePack | null> {
-  const loaded = (await Promise.all(PACK_LIST.packs.map(loadPackRaw))).filter((p): p is V8LoadedPack => p !== null);
-  const bundle = packBundleFrom(loaded);
-  if (!bundle) return null;
-  const mapping = resolveV8Mapping(
-    bundle.packs.map((p) => p.manifest as unknown as V8MappingManifest),
-    isEnemyId,
-  );
-  return { sprites: bundle.sprites, ...mapping };
 }
 
 // p2: the Track S `v8s_player_*` bank-id helper and `V8_PLAYER` sockets (interim P1 Fire Shark stand-in) are retired;

@@ -17,7 +17,7 @@ import { makeChainBlastPoints } from './shared';
 const sid = (id: string): SpriteId => id as SpriteId;
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// v0.8 fleet-carrier rig (`?v8art=1`, assets/sprites/c8-boss, tools/spritegen/buildC8Boss.ts, task b8). The same sim
+// v0.8 fleet-carrier rig (assets/sprites/c8-boss, tools/spritegen/buildC8Boss.ts, task b8). The same sim
 // parts carry an enormous carrier steaming north: the four pop-up "hatch" silos are aircraft elevators lifting quad AA
 // batteries out of the hangar (the overlay lowers them while the sim keeps them shut), the core is the centre lift over
 // the hangar magazine. Render-only overlay: wash and wake, island radar, funnel smoke drifting across the deck, deck
@@ -269,7 +269,7 @@ export function v8C8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   target = [];
 }
 
-// ── Spec: legacy data with the flag off (byte-identical), fleet-carrier data with `?v8art=1` ───────────────────────
+// ── v0.8 fleet-carrier boss visual spec ─────────────────────────────────────────────────────────────────────────
 
 // Stage 8 — Gigantic Vertical Twin-Deck Catamaran Supercarrier (`boss_c8_carrier`, 148×208 logical / 296×416 2×)
 // Ground truth `boss_s8.png`: twin maroon runways, olive-khaki chevron island spine, trefoil stern (−Y),

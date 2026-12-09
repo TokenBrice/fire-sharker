@@ -12,7 +12,7 @@
 // is drawn as driving along the rails: wheels roll, rods and pistons stroke, its slag trail and smoke drift astern.
 //
 // `installCoreS3V8Art(spec)` turns the art fields of the legacy S3 spec into getters that return the legacy data with
-// the flag off (byte-identical) and this rig's data with `?v8art=1`. New fields are non-enumerable.
+// this v0.8 rig's data directly. New fields are non-enumerable.
 
 import type {
   BossAnimatedLayerSpec,

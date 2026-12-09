@@ -31,6 +31,8 @@ function mockActions(): GameActions {
     discardCheckpoint: vi.fn(noop),
     restartSortie: vi.fn(noop),
     abortToFlightDeck: vi.fn(noop),
+    retrySectorLoad: vi.fn(noop),
+    continueWithDegradedAssets: vi.fn(noop),
     openTitle: vi.fn(noop),
     setPaused: vi.fn(noop),
     submitDraftCommand: vi.fn(noop),

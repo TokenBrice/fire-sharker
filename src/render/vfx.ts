@@ -321,14 +321,6 @@ export interface MutableScreenRect {
   height: number;
 }
 
-/**
- * Flame plumes widen as they travel (tapered Shark Fire), reaching 1.35× width at the range
- * cap (v0.2: 3→6 plumes per volley, so the per-plume growth is kept tight for the 2P budget).
- * The drawn leading edge is still clamped to the sim's hard range cap (see `shotScreenRect`).
- */
-export const FLAME_PLUME_GROWTH_X = 0.35;
-export const FLAME_PLUME_GROWTH_Y = 0.25;
-
 type Tier = 1 | 2 | 3 | 4 | 5 | 6;
 
 function tierOf(level: number): Tier {
@@ -343,9 +335,8 @@ function tierOf(level: number): Tier {
 /** Duration of the L7 hitbox calibration pulse (ticks). */
 export const HITBOX_CALIBRATION_PULSE_TICKS = 45;
 
-/** Emerald Beam outer wing emitter threshold (`radiusFx <= 768` at Lv 1–3, `<= 512` at Lv 4–6; legacy fallback when `shotClass === 0`). */
+/** Emerald Beam outer wing emitter threshold (`radiusFx <= 768` at Lv 1–3; legacy fallback when `shotClass === 0`). */
 export const BEAM_WING_MAX_RADIUS_FX = 768;
-export const BEAM_WING_MAX_RADIUS_FX_LV4 = 512;
 /** Lv 4–6 core lane threshold (`radiusFx >= 1024`; legacy fallback when `shotClass === 0`). */
 export const BEAM_LV4_CORE_MIN_RADIUS_FX = 1024;
 
@@ -421,15 +412,6 @@ export function playerShotSpriteId(
       return V8_FLAMER_MED_IDS[boil8]!;
     }
   }
-}
-
-/** True when a Shark Plasma Torch plume's drawn leading edge is pinned at its hard range cap. */
-export function isFlameTipFrame(sample: Readonly<PlayerShotRenderSample>): boolean {
-  if (!Number.isFinite(sample.minTop)) return false;
-  // Normalize sprite height by its pixelScale (Core-only cached metadata; never triggers buildAllSprites).
-  const logicalH = coreSpriteSize(sample.spriteId).height / coreSpritePixelScale(sample.spriteId);
-  const h = Math.max(1, Math.round(logicalH * sample.scaleY));
-  return Math.round(sample.y - 0.5 * h) < sample.minTop;
 }
 
 /** Zero-GC fixed 12-entry typed scratch arrays for tracking the oldest active Flamer tip per `(pilot * 6 + tendrilIdx)`. */
@@ -876,7 +858,7 @@ const v8StitchX = new Float32Array(12 * V8_STITCH_MAX_PER_TENDRIL);
 const v8StitchY = new Float32Array(12 * V8_STITCH_MAX_PER_TENDRIL);
 
 /**
- * Renderer-side stitching for `wpn_flamer` under `isV8ArtEnabled()`:
+ * Renderer-side stitching for `wpn_flamer`:
  *  - Aligns every curved sweeping flank segment to the local curve tangent (`next - prev`) instead of
  *    its radial launch velocity so curved sweeps flow smoothly with zero stair-stepped corners!
  *  - Bridges consecutive segments along a tendril and connects the aircraft wingtip/nose to the newest
@@ -1620,7 +1602,7 @@ export interface ShockwaveFx {
   scrollAtSpawnPx: number;
 }
 
-/** 1–2 tick white death-silhouette flash rendered before medium/large explosions under `?v8art=1`. */
+/** 1–2 tick white death-silhouette flash rendered before medium/large explosions. */
 export interface DeathFlashFx {
   active: boolean;
   enemyId: string;
@@ -2039,8 +2021,6 @@ export function v8WreckFireOffsets(logicalW: number, logicalH: number): readonly
 export const KILL_SPARK_SCALE_BY_TIER: readonly [number, number, number, number, number, number] = [
   1.0, 1.1, 1.25, 1.45, 1.65, 1.85,
 ];
-/** Legacy alias for Lv 4 kill spark scale. */
-export const LV4_KILL_SPARK_SCALE = KILL_SPARK_SCALE_BY_TIER[3];
 /** Shark Plasma Torch plumes at the range wall shed a spark roughly every 4 ticks. */
 export const FLAME_EMBER_PERIOD = 4;
 /** Throttle interval (ticks) per enemy uid for boiling Fire Shark Flamer boss-hull burn caps. */
@@ -3224,7 +3204,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     return tierOf(world?.players[e.pilot]?.weaponLevel ?? 1);
   }
 
-  /** Spawn a 1–2 frame incandescent white death-silhouette flash for a dying medium/large enemy (`?v8art=1`). */
+  /** Spawn a 1–2 frame incandescent white death-silhouette flash for a dying medium/large enemy. */
   spawnDeathFlash(
     enemyId: string,
     x: number,

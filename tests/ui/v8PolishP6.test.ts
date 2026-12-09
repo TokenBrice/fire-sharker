@@ -116,6 +116,8 @@ function mockActions(): GameActions {
     resetSettings: vi.fn(),
     setPaused: vi.fn(),
     toggleFullscreen: vi.fn(),
+    retrySectorLoad: vi.fn(),
+    continueWithDegradedAssets: vi.fn(),
     openTitle: vi.fn(),
     restartSortie: vi.fn(),
     downloadReplay: vi.fn(),

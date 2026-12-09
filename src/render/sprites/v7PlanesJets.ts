@@ -1,5 +1,5 @@
 // p1 (v7-planes-jets, IMPLEMENTATION_PLAN_V0.8.md §3.2 / §5.2): v0.8 Track S art for the three v0.7 jets, only
-// with `?v8art=1`. The bank frames reach the renderer through the pack manifest (`replaces` on every
+// on the v0.8 art path. The bank frames reach the renderer through the pack manifest (`replaces` on every
 // `plane_{seeker,beam,spread}_{p1,p2}_{bm2..bp2}`), so this file only carries what a manifest cannot: where the
 // afterburner flicker frames attach on each bank frame.
 //

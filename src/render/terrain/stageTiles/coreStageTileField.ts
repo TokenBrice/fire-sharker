@@ -1,5 +1,5 @@
 /**
- * v0.8 Core sector stage tile terrain (plan §5.3, report G P1-3, task b1, `?v8art=1` only).
+ * v0.8 Core sector stage tile terrain (plan §5.3, report G P1-3, task b1).
  *
  * Wraps a Core sector's analytic `BiomeTerrainField` (e.g. `Sector2OceanField`):
  *  - Every gameplay / living-world query (`sampleSurface`, `findBridgeNear`, `queryCanopiesNear`,

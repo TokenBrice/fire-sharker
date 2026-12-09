@@ -142,7 +142,7 @@ export interface V8AttractScreenProps {
 }
 
 /**
- * Full-screen arcade ATTRACT / PRESS START curtain presented in front of the Flight Deck under `?v8art=1`.
+ * Full-screen arcade ATTRACT / PRESS START curtain presented in front of the Flight Deck.
  * Shows the entire key art at integer pixel scale filling the viewport (swept-fin logo + scrim, 35°-banking hero
  * MK-I Fire Shark + P2/P1 wingmen, burning harbour, all 3 burning warships, round smoke, woven sea) with attract
  * animations (layer drift, flame flicker, logo glint, blinking PRESS START; static under reduced motion/flash).
@@ -231,7 +231,7 @@ export interface V8PlaneBayProps {
 
 /**
  * Real v0.8 integer-scaled plane sprite bay for Flight Deck cards (replaces legacy wireframe schematic visually
- * under `?v8art=1` while preserving the DOM schematic element & testids). Shows P2 white/steel+cyan when P2
+ * while preserving the DOM schematic element & testids). Shows P2 white/steel+cyan when P2
  * selects a card, or both P1 crimson + P2 wingman when both co-op pilots select the same card.
  */
 export function V8PlaneBay({ weaponId, coop, p1Here, p2Here, active }: V8PlaneBayProps) {
