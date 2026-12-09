@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "dimensions": {
+    "width": 144,
+    "height": 56
+  },
+  "paletteSource": "assets/palettes/units.json",
+  "plaques": [
+    {
+      "weaponId": "wpn_flamer",
+      "callsign": "MK-I Fire Shark",
+      "source": "assets/ui/sources/wing-plaque-wpn_flamer.png",
+      "output": "assets/ui/wing-plaque-wpn_flamer.png",
+      "width": 144,
+      "height": 56,
+      "uniqueColors": 45,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "opaquePixels": 8064,
+      "sourceSha256": "8adfe3211b8cd267e9c5d42b098cc5e43640ac5ba39e15a40f0652075ed2cf7b",
+      "outputSha256": "8adfe3211b8cd267e9c5d42b098cc5e43640ac5ba39e15a40f0652075ed2cf7b"
+    },
+    {
+      "weaponId": "wpn_spread",
+      "callsign": "FS-2 Cyan Shrike",
+      "source": "assets/ui/sources/wing-plaque-wpn_spread.png",
+      "output": "assets/ui/wing-plaque-wpn_spread.png",
+      "width": 144,
+      "height": 56,
+      "uniqueColors": 41,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "opaquePixels": 8064,
+      "sourceSha256": "02f73d72625b343f7dda1f9832ab631b6e8dd0bbef11e978da9e8468fa3ab3f6",
+      "outputSha256": "02f73d72625b343f7dda1f9832ab631b6e8dd0bbef11e978da9e8468fa3ab3f6"
+    },
+    {
+      "weaponId": "wpn_beam",
+      "callsign": "PL-7 Prism Lancer",
+      "source": "assets/ui/sources/wing-plaque-wpn_beam.png",
+      "output": "assets/ui/wing-plaque-wpn_beam.png",
+      "width": 144,
+      "height": 56,
+      "uniqueColors": 41,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "opaquePixels": 8064,
+      "sourceSha256": "05c0d9f91bc9c6a927950ba1ff3608f71865ec97de96f9d5e5700f71b92b3282",
+      "outputSha256": "05c0d9f91bc9c6a927950ba1ff3608f71865ec97de96f9d5e5700f71b92b3282"
+    },
+    {
+      "weaponId": "wpn_seeker",
+      "callsign": "VX-5 Volt Wasp",
+      "source": "assets/ui/sources/wing-plaque-wpn_seeker.png",
+      "output": "assets/ui/wing-plaque-wpn_seeker.png",
+      "width": 144,
+      "height": 56,
+      "uniqueColors": 43,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "opaquePixels": 8064,
+      "sourceSha256": "070ba44edb8259477448a3c5cca3dbbf481484075d511a896aba7e986039e4bf",
+      "outputSha256": "070ba44edb8259477448a3c5cca3dbbf481484075d511a896aba7e986039e4bf"
+    },
+    {
+      "weaponId": "wpn_flame",
+      "callsign": "HG-9 Torch Bulwark",
+      "source": "assets/ui/sources/wing-plaque-wpn_flame.png",
+      "output": "assets/ui/wing-plaque-wpn_flame.png",
+      "width": 144,
+      "height": 56,
+      "uniqueColors": 48,
+      "forbiddenMagenta": 0,
+      "semiAlphaPixels": 0,
+      "opaquePixels": 8064,
+      "sourceSha256": "e4480caf45f0468a2eb1ac17c61d9c03b33ffd6b81ce827f38f5f30373d05eab",
+      "outputSha256": "e4480caf45f0468a2eb1ac17c61d9c03b33ffd6b81ce827f38f5f30373d05eab"
+    }
+  ]
+}

@@ -3,21 +3,41 @@
 // Pure decorative presentation (`aria-hidden="true"`, zero focusable elements, zero testid/flow impact)
 // that fills the vertical cabinet voids beneath the last telemetry panel in each HUD wing at 720p/1080p/1440p
 // on the exact unified `--px` pixel grid. Radar sweep freezes static under reduced-motion / reduced-flash.
+import type { WeaponId } from '@content/types';
 import { cx } from '../kit';
 
-const WING_EMBLEM_URL = new URL('../../../assets/ui/wing-emblem.png', import.meta.url).href;
 const WING_SPEAKER_URL = new URL('../../../assets/ui/wing-speaker.png', import.meta.url).href;
 const WING_AVIONICS_URL = new URL('../../../assets/ui/wing-avionics.png', import.meta.url).href;
+
+export const WING_PLAQUE_URLS: Readonly<Record<WeaponId, string>> = {
+  wpn_flamer: new URL('../../../assets/ui/wing-plaque-wpn_flamer.png', import.meta.url).href,
+  wpn_spread: new URL('../../../assets/ui/wing-plaque-wpn_spread.png', import.meta.url).href,
+  wpn_beam: new URL('../../../assets/ui/wing-plaque-wpn_beam.png', import.meta.url).href,
+  wpn_seeker: new URL('../../../assets/ui/wing-plaque-wpn_seeker.png', import.meta.url).href,
+  wpn_flame: new URL('../../../assets/ui/wing-plaque-wpn_flame.png', import.meta.url).href,
+};
 
 export interface V8WingCabinetProps {
   readonly side: 'left' | 'right';
   readonly coop: boolean;
   readonly bossActive: boolean;
+  readonly weaponId?: WeaponId;
+  readonly capacitorPct?: number;
+  readonly shieldCharges?: number;
 }
 
 /** Decorative cabinet hardware bay filling spare wing space. */
-export function V8WingCabinet({ side, coop, bossActive }: V8WingCabinetProps) {
+export function V8WingCabinet({
+  side,
+  coop,
+  bossActive,
+  weaponId = 'wpn_flamer',
+  capacitorPct = 0,
+  shieldCharges = 0,
+}: V8WingCabinetProps) {
   if (side === 'left') {
+    const capReady = capacitorPct >= 80;
+    const shieldLit = shieldCharges > 0;
     return (
       <div
         className={cx('fs-v8-wing-cab', 'is-left', coop && 'is-coop', bossActive && 'is-boss')}
@@ -49,14 +69,33 @@ export function V8WingCabinet({ side, coop, bossActive }: V8WingCabinetProps) {
                 </div>
               </div>
             </div>
-            <img
-              className="fs-v8-cab-plate is-emblem"
-              src={WING_EMBLEM_URL}
-              alt=""
-              width={144}
-              height={56}
-              decoding="async"
-            />
+            <div
+              className={cx(
+                'fs-v8-plaque-wrap',
+                `is-${weaponId}`,
+                bossActive && 'is-boss',
+                capReady && 'is-cap-ready',
+                shieldLit && 'is-shield-up',
+              )}
+              data-testid="v8-wing-plaque"
+              data-weapon={weaponId}
+              data-cap-ready={capReady ? 'true' : 'false'}
+              data-boss-alert={bossActive ? 'true' : 'false'}
+            >
+              <img
+                className="fs-v8-cab-plate is-emblem is-plaque"
+                src={WING_PLAQUE_URLS[weaponId]}
+                alt=""
+                width={144}
+                height={56}
+                decoding="async"
+              />
+              <span className="fs-v8-plaque-leds">
+                <span className={cx('fs-v8-plaque-led is-cap', capReady && 'is-on')} />
+                <span className={cx('fs-v8-plaque-led is-shield', shieldLit && 'is-on')} />
+                <span className={cx('fs-v8-plaque-led is-boss-led', bossActive && 'is-alert')} />
+              </span>
+            </div>
           </>
         )}
         <img
