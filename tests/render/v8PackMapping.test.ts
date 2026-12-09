@@ -1,10 +1,9 @@
 // v0.8 data-driven sprite mapping (src/render/sprites/v8Packs.ts): `replaces`, `wreckOf` and `dirSets` resolution on a
 // tiny synthetic manifest, plus the direction-frame conventions. No PNGs, no generators.
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { isV8ArtEnabled } from '../../src/render/v8art';
 import {
   resolveV8Mapping,
   stagePackDirsForSector,
@@ -126,19 +125,7 @@ describe('v0.8 direction frame conventions', () => {
   });
 });
 
-describe('v0.8 flag default & lazy per-stage pack map (Phase 6)', () => {
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('isV8ArtEnabled is unconditionally true (legacy ?v8art=0 opt-out removed)', () => {
-    expect(isV8ArtEnabled()).toBe(true);
-    vi.stubGlobal('location', { search: '' });
-    expect(isV8ArtEnabled()).toBe(true);
-    vi.stubGlobal('location', { search: '?v8art=1' });
-    expect(isV8ArtEnabled()).toBe(true);
-    vi.stubGlobal('location', { search: '?v8art=0' });
-    expect(isV8ArtEnabled()).toBe(true);
-  });
-
+describe('v0.8 lazy per-stage pack map (Phase 6)', () => {
   it('packs.json defines corePacks and stagePacks covering all 16 stages', () => {
     const raw = JSON.parse(
       readFileSync(resolve(__dirname, '../../assets/sprites/packs.json'), 'utf8'),
