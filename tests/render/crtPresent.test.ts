@@ -149,16 +149,12 @@ describe('c1 — CRT / scanline present pass', () => {
     expect(CRT_PRESENT_FRAG).not.toMatch(/NaN|Infinity/);
   });
 
-  describe('v8art flag gate (MERGE_REVIEW P1-2)', () => {
+  describe('?crt= query override', () => {
     afterEach(() => {
       window.history.replaceState(null, '', '/');
     });
 
-    it('honours ?crt= override by default and ignores it under ?v8art=0 opt-out', () => {
-      window.history.replaceState(null, '', '/?v8art=0&crt=crt');
-      expect(readCrtModeOverride()).toBeNull();
-      window.history.replaceState(null, '', '/?v8art=0&crt=scanlines');
-      expect(readCrtModeOverride()).toBeNull();
+    it('honours ?crt= override for valid modes and ignores bogus values', () => {
       window.history.replaceState(null, '', '/?crt=crt');
       expect(readCrtModeOverride()).toBe('crt');
       window.history.replaceState(null, '', '/?crt=scanlines');

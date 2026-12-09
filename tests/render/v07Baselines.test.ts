@@ -27,11 +27,9 @@
  * `Bulwark+Bulwark`) + `Bulwark+Fire Shark`. The exact per-row pins are re-measured on the v0.8 shot / rim art
  * (v0.7 pinned `<= 35.0%` / `34,020 px` on its own art).
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-
-// Legacy procedural bakery/render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
-beforeAll(() => vi.stubGlobal('location', { search: '?v8art=0' }));
-afterAll(() => vi.unstubAllGlobals());
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
 import type { Rectangle } from 'pixi.js';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { CONTENT_REGISTRY } from '@content/registry';
@@ -65,27 +63,13 @@ import {
 import { INPUT_BIT, createWorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { FX_SCALE } from '@sim/constants';
-import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
-import { BANK_INDICES, PLANE_SPRITE_IDS, planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
+import { PLANE_SPRITE_IDS } from '@render/sprites/bakery/weaponPlanes';
 
-// Full runtime sprite set (identical to the readability harness) so shot/muzzle/arc-bolt sprites
-// resolve exactly as they do in the live renderer.
+// Full runtime code-painted Core sprite set (48 Core 2× + 667 v8Fx 1× = 715 sprites)
 const baked = bakeProceduralSprites();
 
-/**
- * Core Atlas pins (`bakeCoreAtlasSprites`, the manifest `PixiRenderer` mounts), v0.8 envelope:
- * 248 `bakeCoreSprites` ids (v0.7's contracted 222 + v0.8's 26 bullet strobe frames) + 50 weapon-bound planes
- * = 298 sprites. v0.7 pinned 222 / 272 / Albedo cursor 576.
- */
-const CORE_SPRITE_COUNT_V07 = 248;
-const CORE_ATLAS_SPRITE_COUNT_V07 = 298;
-const CORE_ALBEDO_CURSOR_Y_V07 = 592;
-const CORE_SILHOUETTE_CURSOR_Y_V07 = 298;
-/** Unique alpha shapes on the Core Silhouette page: 28 retained units + 25 planes (P1/P2 masks dedupe). */
-const CORE_SILHOUETTE_UNIQUE_SHAPES_V07 = 53;
-/** Sprite ids mapped onto those 53 unique shapes: 30 retained + 50 planes. */
-const CORE_SILHOUETTE_SPRITE_MAPPINGS_V07 = 80;
-/** Sprites retired by the Wave 3.3 contraction — none may survive in any Core manifest. */
+const CORE_SPRITE_COUNT_V08 = 715;
+/** Sprites retired from the procedural Core bakery — none may survive in any Core manifest. */
 const RETIRED_CORE_SPRITE = (id: string): boolean =>
   id.startsWith('airframe_') ||
   /^plane_p[12]_/.test(id) ||
@@ -94,103 +78,63 @@ const RETIRED_CORE_SPRITE = (id: string): boolean =>
   id === 'graze_ring' ||
   id === 'pickup_salvage';
 
-/**
- * Exact shelf-pack cursor (`nextShelfY`) of a packed page, derived from the packed frames:
- * every frame is inset by `ATLAS_GUTTER_PX` inside its shelf, so the bottom-most blit row of the
- * last shelf is `frame.y + frame.height + ATLAS_GUTTER_PX`.
- */
 function shelfCursorY(frames: Iterable<Rectangle>): number {
   let cursorY = 0;
   for (const f of frames) cursorY = Math.max(cursorY, f.y + f.height + ATLAS_GUTTER_PX);
   return cursorY;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Core Atlas VRAM & shelf-pack (Wave 3.3 contracted)
-// ─────────────────────────────────────────────────────────────────────────────
-
-function expectExactSixMbCore(hybrid: ReturnType<typeof createHybridSpriteAtlas>): void {
-  const coreSources = hybrid.getCoreGpuSources();
-  const albedoPages = coreSources.filter((s) => s.label.includes('albedo'));
-  const silhouettePages = coreSources.filter((s) => s.label.includes('silhouette'));
-  const emissivePages = coreSources.filter((s) => s.label.includes('emissive'));
-  // Exactly ONE albedo page + ONE silhouette page + ONE v0.8 runtime emissive page — a second page of any
-  // would break the exact 6.00 MB Core (no normal pages at runtime).
-  expect(albedoPages).toHaveLength(1);
-  expect([albedoPages[0]!.width, albedoPages[0]!.height]).toEqual([1024, 1024]);
-  expect(silhouettePages).toHaveLength(1);
-  expect([silhouettePages[0]!.width, silhouettePages[0]!.height]).toEqual([SILHOUETTE_PAGE_W, SILHOUETTE_PAGE_H]);
-  expect(coreSources.filter((s) => s.label.includes('normal'))).toHaveLength(0);
-  expect(emissivePages).toHaveLength(1);
-  expect([emissivePages[0]!.width, emissivePages[0]!.height]).toEqual([CORE_EMISSIVE_PAGE_W, CORE_EMISSIVE_PAGE_H]);
-  // 1024*1024*4 (albedo) + 512*512*4 (silhouette) + 512*512*4 (emissive) = 6,291,456 bytes (v0.7: 5.00 MB, no emissive).
-  expect(hybrid.coreVramBytes).toBe(6 * 1024 * 1024);
-  expect(hybrid.coreVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
-}
-
-describe('v07 Wave 3.3 — contracted Core Atlas pack (5 weapon-bound planes, zero legacy airframes; v0.8 envelope)', () => {
-  it('packs all 298 runtime Core sprites (248 + 50 planes) into 1 Albedo 1024x1024 + 1 Silhouette 512x512 + 1 Emissive 512x512 = exact 6.00 MB', () => {
+describe('v0.8 Phase 6 — contracted code-painted Core Atlas pack (zero legacy enemies/planes/2× shots)', () => {
+  it('packs all 715 runtime code-painted Core sprites into <= 8.00 MB (1 Albedo + 1 Silhouette + 2 Emissive, 0 Normals)', () => {
     const core = bakeCoreAtlasSprites({ includeNormals: false });
     const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
     try {
-      expect(core.size).toBe(CORE_ATLAS_SPRITE_COUNT_V07);
-      expect(PLANE_SPRITE_IDS).toHaveLength(50);
-      for (const id of PLANE_SPRITE_IDS) {
-        expect(core.has(id), id).toBe(true);
-        // Explicit L3 layer so the silhouette bakery dedups P1/P2 masks.
-        expect(core.get(id)!.layer, id).toBe('L3_AirUnits');
-      }
+      expect(core.size).toBe(CORE_SPRITE_COUNT_V08);
       for (const id of CORE_SPRITE_IDS) expect(core.has(id as SpriteId), id).toBe(true);
-      expectExactSixMbCore(hybrid);
-    } finally {
-      hybrid.destroy();
-    }
-  });
+      const coreSources = hybrid.getCoreGpuSources();
+      const albedoPages = coreSources.filter((s) => s.label.includes('albedo'));
+      const silhouettePages = coreSources.filter((s) => s.label.includes('silhouette'));
+      const emissivePages = coreSources.filter((s) => s.label.includes('emissive'));
+      expect(albedoPages).toHaveLength(1);
+      expect([albedoPages[0]!.width, albedoPages[0]!.height]).toEqual([1024, 1024]);
+      expect(silhouettePages).toHaveLength(1);
+      expect([silhouettePages[0]!.width, silhouettePages[0]!.height]).toEqual([SILHOUETTE_PAGE_W, SILHOUETTE_PAGE_H]);
+      expect(coreSources.filter((s) => s.label.includes('normal'))).toHaveLength(0);
+      expect(emissivePages).toHaveLength(2);
+      for (const ep of emissivePages) {
+        expect([ep.width, ep.height]).toEqual([CORE_EMISSIVE_PAGE_W, CORE_EMISSIVE_PAGE_H]);
+      }
+      expect(hybrid.coreVramBytes).toBe(7 * 1024 * 1024);
+      expect(hybrid.coreVramBytes).toBeLessThanOrEqual(ATLAS_VRAM_BUDGET_BYTES);
 
-  it('pins the exact cursor Y (592/1024 Albedo, 298/512 Silhouette) & 53 unique silhouette shapes', () => {
-    const core = bakeCoreAtlasSprites({ includeNormals: false });
-    const hybrid = createHybridSpriteAtlas(core, { includeNormals: false });
-    try {
       const ids = [...core.keys()];
-      const albedoCursorY = shelfCursorY(ids.map((id) => hybrid.entry(id).texture.frame));
-      expect(albedoCursorY).toBe(CORE_ALBEDO_CURSOR_Y_V07);
-      expect(albedoCursorY).toBeLessThanOrEqual(1024);
-
-      const silhouetteFrames: Rectangle[] = [];
+      expect(shelfCursorY(ids.map((id) => hybrid.entry(id).texture.frame))).toBeLessThanOrEqual(1024);
+      const silFrames: Rectangle[] = [];
       for (const id of ids) {
         const tex = hybrid.silhouette(id);
-        if (tex) silhouetteFrames.push(tex.frame);
+        if (tex) silFrames.push(tex.frame);
       }
-      const silhouetteCursorY = shelfCursorY(silhouetteFrames);
-      expect(silhouetteCursorY).toBe(CORE_SILHOUETTE_CURSOR_Y_V07);
-      expect(silhouetteCursorY).toBeLessThanOrEqual(512);
-
-      expect(hybrid.coreSilhouetteUniqueCount).toBe(CORE_SILHOUETTE_UNIQUE_SHAPES_V07);
-      expect(hybrid.coreSilhouetteSpriteCount).toBe(CORE_SILHOUETTE_SPRITE_MAPPINGS_V07);
-      const distinctFrames = new Set(silhouetteFrames.map((f) => `${f.x},${f.y},${f.width},${f.height}`));
-      expect(distinctFrames.size).toBe(CORE_SILHOUETTE_UNIQUE_SHAPES_V07);
-
-      // Identical P1/P2 alpha masks: every plane bank shares ONE silhouette frame across pilots (50 -> 25 shapes).
-      const planeFrames = new Set<string>();
-      for (const weaponId of WEAPON_PLANE_ORDER) {
-        for (const bank of BANK_INDICES) {
-          const p1 = hybrid.silhouette(planeSpriteId(weaponId, 0, bank));
-          const p2 = hybrid.silhouette(planeSpriteId(weaponId, 1, bank));
-          expect(p1, `${weaponId} b${bank} P1 silhouette`).not.toBeNull();
-          expect(p2?.frame, `${weaponId} b${bank} P1/P2 share mask`).toEqual(p1?.frame);
-          planeFrames.add(`${p1!.frame.x},${p1!.frame.y},${p1!.frame.width},${p1!.frame.height}`);
-        }
-      }
-      expect(planeFrames.size).toBe(25);
+      expect(shelfCursorY(silFrames)).toBeLessThanOrEqual(512);
     } finally {
       hybrid.destroy();
     }
   });
 
-  it('holds the static Core manifest at 248 sprites with zero retired airframe / plane_p* / L7 / salvage ids', () => {
+  it('maps all 50 weapon-bound plane sprites via committed v7-planes-{jets,props} packs and keeps zero retired Core ids', () => {
+    const root = resolve(__dirname, '../..');
+    const replaced = new Set<string>();
+    for (const dir of ['v7-planes-jets', 'v7-planes-props'] as const) {
+      const m = JSON.parse(readFileSync(resolve(root, 'assets/sprites', dir, 'manifest.json'), 'utf8')) as {
+        sprites: { replaces?: string }[];
+      };
+      for (const s of m.sprites) if (s.replaces) replaced.add(s.replaces);
+    }
+    expect(PLANE_SPRITE_IDS).toHaveLength(50);
+    for (const id of PLANE_SPRITE_IDS) expect(replaced.has(id), id).toBe(true);
+
     const core = bakeCoreSprites({ includeNormals: false });
-    expect(core.size).toBe(CORE_SPRITE_COUNT_V07);
-    expect(CORE_SPRITE_IDS).toHaveLength(CORE_SPRITE_COUNT_V07);
+    expect(core.size).toBe(CORE_SPRITE_COUNT_V08);
+    expect(CORE_SPRITE_IDS).toHaveLength(48);
     expect(CORE_SPRITE_IDS.filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
     expect([...bakeCoreAtlasSprites({ includeNormals: false }).keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
     expect([...baked.keys()].filter((id) => RETIRED_CORE_SPRITE(id))).toEqual([]);
@@ -306,12 +250,12 @@ const COVERAGE_ROWS: readonly (readonly [
   baseMaxPx: number,
   rowMaxPx: number,
 ])[] = [
-  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 20_380, 24_129],
-  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 32_081, 32_469],
-  ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 23_225, 28_504],
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 20_390, 21_408],
-  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 27_343, 27_944],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 29_958, 30_261],
+  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 15_171, 17_970],
+  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 15_992],
+  ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_332, 27_330],
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 9_762, 15_362],
+  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 22_588, 25_505],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 18_666, 20_701],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();
@@ -365,14 +309,14 @@ describe('v07 Wave 3.2G — 2P Lv 6 (+ Capstone) L4_PlayerFire coverage gate (v0
     60_000,
   );
 
-  it('headline worst case is Bulwark+Bulwark (wpn_flame mirror) at 32,469 px (33.40%) — 16.60 pp of headroom', () => {
+  it('headline worst case is Lancer+Lancer (wpn_beam mirror) at 27,330 px (28.12%) — 21.88 pp of headroom', () => {
     const worstOf = (p1: WeaponId, p2: WeaponId): number => Math.max(...measureRow(p1, p2).map((r) => r.maxCoveredPx));
-    const headline = worstOf('wpn_flame', 'wpn_flame');
-    expect(headline).toBe(32_469);
-    expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.334, 3);
-    // Every other mandatory row (incl. Bulwark+Fire Shark) sits strictly below the headline worst case.
+    const headline = worstOf('wpn_beam', 'wpn_beam');
+    expect(headline).toBe(27_330);
+    expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.281, 3);
+    // Every other mandatory row sits strictly below the headline worst case.
     for (const [label, p1Weapon, p2Weapon] of COVERAGE_ROWS) {
-      if (p1Weapon === 'wpn_flame' && p2Weapon === 'wpn_flame') continue;
+      if (p1Weapon === 'wpn_beam' && p2Weapon === 'wpn_beam') continue;
       expect(worstOf(p1Weapon, p2Weapon), `${label} below headline`).toBeLessThan(headline);
     }
   }, 120_000);

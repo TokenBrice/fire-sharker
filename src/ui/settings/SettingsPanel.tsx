@@ -10,7 +10,6 @@ import type { ColorBlindMode, DisplayScaleMode, GraphicsQuality, ScreenShakeMode
 import type { FocusNavItemProps } from '../nav/useFocusNav';
 import { PRECISION_DODGE_DESC, PRECISION_DODGE_KEYS, PRECISION_DODGE_LABEL, fitPlayfieldDisplay } from '../format';
 import { Icon, cx } from '../kit';
-import { isV8UiEnabled } from '../v8ui';
 
 export type SettingKey =
   | 'sound'
@@ -27,23 +26,8 @@ export type SettingKey =
   | 'audioAlerts'
   | 'colorblind';
 
-/** Flag-off (v0.7) settings rows (12 rows; `'crt'` is gated behind `?v8art=1`). */
+/** Active settings rows (13 rows, including CRT filter right after scaling). */
 export const SETTING_ROWS: readonly SettingKey[] = [
-  'sound',
-  'master',
-  'music',
-  'sfx',
-  'graphics',
-  'scaling',
-  'hitbox',
-  'shake',
-  'flash',
-  'fireOpacity',
-  'audioAlerts',
-  'colorblind',
-];
-/** v0.8 (`?v8art=1`) settings rows: inserts `'crt'` right after `'scaling'` (13 rows). */
-export const V8_SETTING_ROWS: readonly SettingKey[] = [
   'sound',
   'master',
   'music',
@@ -58,11 +42,13 @@ export const V8_SETTING_ROWS: readonly SettingKey[] = [
   'audioAlerts',
   'colorblind',
 ];
+/** Alias kept for existing callers/tests; identical to `SETTING_ROWS`. */
+export const V8_SETTING_ROWS: readonly SettingKey[] = SETTING_ROWS;
 export const SETTINGS_ROW_COUNT = SETTING_ROWS.length;
 
-/** Active settings rows for the current UI mode (`?v8art=1` reveals the CRT row). */
-export function activeSettingRows(v8Ui: boolean = isV8UiEnabled()): readonly SettingKey[] {
-  return v8Ui ? V8_SETTING_ROWS : SETTING_ROWS;
+/** Active settings rows. */
+export function activeSettingRows(_v8Ui?: boolean): readonly SettingKey[] {
+  return SETTING_ROWS;
 }
 
 const GRAPHICS_CYCLE: readonly GraphicsQuality[] = ['auto', 'high', 'balanced', 'retro'];

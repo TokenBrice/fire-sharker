@@ -127,8 +127,9 @@ describe('Wave 2 Prep — Px2x triple-buffer toolkit & 1×/2× L4 coverage math'
     expect(outRect).toEqual(lr);
 
     // Cached spriteSize returns the same object reference (zero allocations per call)
-    expect(spriteSize('shot_flame_lv4')).toBe(spriteSize('shot_flame_lv4'));
-    expect(spritePixelScale('shot_flame_lv4')).toBe(2);
+    expect(spriteSize('drone_flank')).toBe(spriteSize('drone_flank'));
+    expect(spritePixelScale('drone_flank')).toBe(2);
+    expect(spritePixelScale('v8_shot_spread_lv1_0')).toBe(1);
     expect(spritePixelScale('unknown_sprite_id' as SpriteId)).toBe(1);
   });
 

@@ -5,7 +5,6 @@
 import { useCallback, useRef, type ReactNode, type RefObject } from 'react';
 import type { FocusNavItemProps } from './nav/useFocusNav';
 import { useInputModality, type InputModality, type PadFamily } from './nav/inputModality';
-import './styles/fonts.css';
 import './styles/tokens.css';
 import './styles/arcade.css';
 import './styles/v8cabinet.css';

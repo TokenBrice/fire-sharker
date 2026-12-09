@@ -38,7 +38,6 @@ import { BezelBadges } from '../hud/BezelBadges';
 import { ShipSchematic } from '../viz/ShipSchematic';
 import { ShotPatternPreview } from '../viz/ShotPatternPreview';
 import { weaponReach } from '../viz/patternModel'; // p6 (#12)
-import { isV8UiEnabled } from '../v8ui';
 import { CoopInputWarning, isCoopInputBlocked } from './CoopInputWarning';
 import { ControlsOverlay, OptionsOverlay } from './OptionsOverlay';
 import {
@@ -496,8 +495,6 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
       ? 'LOCKED'
       : `LAUNCH ${WEAPON_PLANES[p1Weapon].callsign.toUpperCase()}`;
 
-  const v8TitleArt = isV8UiEnabled();
-
   return (
     <div
       className={cx('fs-root fs-screen fs-shell fs-title fs-flightdeck', coop && 'is-coop')}
@@ -508,7 +505,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
       data-p1-in-deck={coop && p1InDeck ? 'true' : 'false'}
     >
       <div className="fs-frame fs-title-frame fs-fd-frame" ref={containerRef} data-testid="flight-deck">
-        {v8TitleArt && <V8TitleHeroBackdrop />}
+        <V8TitleHeroBackdrop />
         <i className="fs-frame-corner is-tl" aria-hidden="true" />
         <i className="fs-frame-corner is-tr" aria-hidden="true" />
         <i className="fs-frame-corner is-bl" aria-hidden="true" />
@@ -517,7 +514,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
         {/* ---------------- top ---------------- */}
         <header className="fs-topbar fs-fd-top">
           <div className="fs-marquee" aria-label="Fire Sharker">
-            {v8TitleArt && <V8TitleLogo />}
+            <V8TitleLogo />
             <h1 className="fs-marquee-title">
               <span>FIRE</span>
               <span>SHARKER</span>
@@ -850,7 +847,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
 
         {/* ---------------- launch ---------------- */}
         <section className="fs-fd-launch" aria-label="Launch" data-testid="launch-zone">
-          {v8TitleArt && !coop && !hasCheckpoint && (
+          {!coop && !hasCheckpoint && (
             <span className="fs-v8-launch-brief" data-testid="v8-launch-brief" aria-hidden="true">
               <b className="fs-v8-launch-plane">
                 {WEAPON_PLANES[p1Weapon].code} · {WEAPON_PLANES[p1Weapon].callsign.toUpperCase()}
@@ -953,7 +950,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
       {sheet === 'controls' && (
         <ControlsOverlay actions={actions} coop={coop} swapped={s.coopInputsSwapped} onClose={() => setSheet(null)} />
       )}
-      {v8TitleArt && attractOpen && <V8AttractScreen onDismiss={dismissAttract} />}
+      {attractOpen && <V8AttractScreen onDismiss={dismissAttract} />}
     </div>
   );
 }
@@ -995,8 +992,7 @@ function PlaneCard(p: {
   const noBay = plane.maxBombs === 0;
   const dual = p.dualProps;
   const { ref: dualRef, ...dualRest } = dual ?? { ref: undefined };
-  // p6 (#12): track live preview level so the v8 card-header REACH tag stays in sync without covering the preview
-  const v8 = isV8UiEnabled();
+  // p6 (#12): track live preview level so the card-header REACH tag stays in sync without covering the preview
   const [previewLevel, setPreviewLevel] = useState(1);
   const reachPct = weaponReach(id, previewLevel).pct;
   return (
@@ -1031,11 +1027,9 @@ function PlaneCard(p: {
             {plane.pillarLabel.toUpperCase()}
           </span>
         </span>
-        {v8 && (
-          <span className="fs-v8-reach-tag" data-testid={`plane-reach-${id}`} aria-hidden="true">
-            REACH {reachPct}%
-          </span>
-        )}
+        <span className="fs-v8-reach-tag" data-testid={`plane-reach-${id}`} aria-hidden="true">
+          REACH {reachPct}%
+        </span>
       </header>
       <div className="fs-plane-visual">
         {p.coop && (p.p1Here || p.p2Here) && (
@@ -1050,16 +1044,14 @@ function PlaneCard(p: {
           </span>
         )}
         <ShipSchematic weaponId={id} className="fs-plane-schematic" testId={`schematic-${id}`} />
-        {isV8UiEnabled() && (
-          <V8PlaneBay weaponId={id} coop={p.coop} p1Here={p.p1Here} p2Here={p.p2Here} active={p.active} />
-        )}
+        <V8PlaneBay weaponId={id} coop={p.coop} p1Here={p.p1Here} p2Here={p.p2Here} active={p.active} />
         <ShotPatternPreview
           weaponId={id}
           level={1}
           active={p.active}
           ambientCycle
           autoMorph
-          {...(v8 ? { onLevelChange: setPreviewLevel } : {})}
+          onLevelChange={setPreviewLevel}
           reducedFlash={p.reducedFlash}
           scale={1}
           className="fs-wcard-preview fs-plane-preview"

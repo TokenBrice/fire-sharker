@@ -10,7 +10,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 import { makeChainBlastPoints } from './shared';
 
 // Stage 2 — Harbor Hollow-Arch Gantry-Crawler Fortress + forward Crimson Missile-Crawler
@@ -22,88 +21,6 @@ import { makeChainBlastPoints } from './shared';
 // crane-fortress on twin crawler bogies — deck, raised core housing, barbettes and a lattice boom overhanging the
 // field — plus a render-only overlay (rolling tracks, travelling trolley and hook, radar, lamps, exhaust smoke,
 // progressive fires, a boom that buckles, entrance shadow / warning sweep / track dust). Sim offsets are unchanged.
-
-const LEGACY_ANIMATED: readonly BossAnimatedLayerSpec[] = [
-  {
-    frames: ['boss_c2_treads_0', 'boss_c2_treads_1'],
-    offsetX: -70,
-    offsetY: 34,
-    mirrorX: false,
-    tickShift: 2,
-    placement: 'under_hull',
-  },
-  {
-    frames: ['boss_c2_treads_0', 'boss_c2_treads_1'],
-    offsetX: 70,
-    offsetY: 34,
-    mirrorX: true,
-    tickShift: 2,
-    placement: 'under_hull',
-  },
-];
-
-const LEGACY_SCARS: readonly BossScarLayerSpec[] = [
-  {
-    tierSprites: ['boss_c2_hull_scar_1', 'boss_c2_hull_scar_2', 'boss_c2_hull_scar_3'],
-    offsetX: -40,
-    offsetY: -16,
-    mirrorX: false,
-  },
-  {
-    tierSprites: ['boss_c2_hull_scar_1', 'boss_c2_hull_scar_2', 'boss_c2_hull_scar_3'],
-    offsetX: 40,
-    offsetY: -16,
-    mirrorX: true,
-  },
-];
-
-const LEGACY_CORES: readonly BossCoreVisualSpec[] = [
-  {
-    corePartId: 'boss_c2_gantry_core',
-    armorGroup: 0,
-    offsetX: 0,
-    offsetY: -16,
-    lockedSpriteId: 'boss_c2_core_locked',
-    baySpriteId: 'boss_c2_core_bay',
-    exposedSpriteId: 'boss_c2_core_exposed',
-    shutter: {
-      leftSpriteId: 'boss_c2_shutter_left',
-      rightSpriteId: 'boss_c2_shutter_right',
-      pocketHalfWPx: 13,
-      maxVisibleH2x: 48,
-      retractFactor: 0.78,
-    },
-    coreLightRgb: [1.0, 0.64, 0.16],
-    coreLightRadius2x: 120,
-    coreLightIntensity: 0.46,
-    emitsTelegraph: true,
-  },
-];
-
-const LEGACY_SHADOWS: readonly BossShadowPartSpec[] = [
-  {
-    spriteId: 'boss_c2_hull',
-    offsetX: 0,
-    offsetY: 0,
-    alphaScale: 0.9,
-    // v0.8 §3.1: tall harbour gantry casts a bold >= 6 px hard ground shadow when v8 art is active;
-    // flag off matches CONTACT_SHADOW_OFFSET_{X,Y} (3, 4) byte-identically.
-    get shadowDx(): number {
-      return isV8ArtEnabled() ? 6 : 3;
-    },
-    get shadowDy(): number {
-      return isV8ArtEnabled() ? 7 : 4;
-    },
-  },
-  { spriteId: 'boss_c2_crawler', offsetX: 0, offsetY: 72, alphaScale: 0.85, partId: 'boss_c2_gantry_crawler' },
-];
-
-const LEGACY_RUTS: readonly BossTrackRutSpec[] = [
-  { offsetX: -70, startOffsetY: 68, widthPx: 12, maxLengthPx: 180 },
-  { offsetX: 70, startOffsetY: 68, widthPx: 12, maxLengthPx: 180 },
-];
-
-const LEGACY_BLASTS = makeChainBlastPoints(76, 64);
 
 /** v0.8 pack sprite ids (assets/sprites/s2-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -144,12 +61,20 @@ const V8_SCARS: readonly BossScarLayerSpec[] = [
 ];
 const V8_CORES: readonly BossCoreVisualSpec[] = [
   {
-    ...LEGACY_CORES[0]!,
+    corePartId: 'boss_c2_gantry_core',
+    armorGroup: 0,
+    offsetX: 0,
+    offsetY: -16,
+    lockedSpriteId: 'boss_c2_core_locked',
+    baySpriteId: 'boss_c2_core_bay',
+    exposedSpriteId: 'boss_c2_core_exposed',
     shutter: { leftSpriteId: 'boss_c2_shutter_left', rightSpriteId: 'boss_c2_shutter_right', pocketHalfWPx: 15, maxVisibleH2x: 52, retractFactor: 0.82 },
     // f5: a tighter, softer light (was 150 / 0.6): the wide wash lifted the whole recessed core well to a flat warm grey
     //     and washed out the core fire; now the glow stays round the core.
+    coreLightRgb: [1.0, 0.64, 0.16],
     coreLightRadius2x: 64,
     coreLightIntensity: 0.32,
+    emitsTelegraph: true,
   },
 ];
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [
@@ -362,15 +287,9 @@ export const BOSS_C2_VISUAL_SPEC: BossVisualSpec = {
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_c2_hulk_split',
-  get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-    return isV8ArtEnabled() ? V8_ANIMATED : LEGACY_ANIMATED;
-  },
-  get scarLayers(): readonly BossScarLayerSpec[] {
-    return isV8ArtEnabled() ? V8_SCARS : LEGACY_SCARS;
-  },
-  get cores(): readonly BossCoreVisualSpec[] {
-    return isV8ArtEnabled() ? V8_CORES : LEGACY_CORES;
-  },
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: V8_CORES,
   parts: [
     {
       partId: 'boss_c2_gantry_turret_l',
@@ -420,12 +339,8 @@ export const BOSS_C2_VISUAL_SPEC: BossVisualSpec = {
       hideWhenWrecked: true,
     },
   ],
-  get shadowParts(): readonly BossShadowPartSpec[] {
-    return isV8ArtEnabled() ? V8_SHADOWS : LEGACY_SHADOWS;
-  },
-  get trackRuts(): readonly BossTrackRutSpec[] {
-    return isV8ArtEnabled() ? V8_RUTS : LEGACY_RUTS;
-  },
+  shadowParts: V8_SHADOWS,
+  trackRuts: V8_RUTS,
   arcSocketOffsets: [
     [-52, -30],
     [52, -30],
@@ -433,10 +348,6 @@ export const BOSS_C2_VISUAL_SPEC: BossVisualSpec = {
     [52, 42],
     [0, 72],
   ],
-  get chainBlastPoints(): readonly (readonly [number, number])[] {
-    return isV8ArtEnabled() ? V8_BLASTS : LEGACY_BLASTS;
-  },
-  get overlay(): BossVisualSpec['overlay'] {
-    return isV8ArtEnabled() ? v8C2Overlay : undefined;
-  },
+  chainBlastPoints: V8_BLASTS,
+  overlay: v8C2Overlay,
 };

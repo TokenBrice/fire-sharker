@@ -9,7 +9,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 import { makeChainBlastPoints } from './shared';
 
 // Stage 3 — Gargantuan Vertical Emerald Sea-Fortress Dreadnought (`boss_c3_battleship`, 148×208 logical / 296×416 2×).
@@ -22,68 +21,6 @@ import { makeChainBlastPoints } from './shared';
 // boiler skylight as the core — plus a render-only overlay (bow wave, side wash and stern wake, radar, funnel smoke,
 // secondary mounts traversing, signal lamps, fires / oil / debris by damage tier, and a broken hull that sinks by the
 // stern, drawn whole through the hulk pass). Sim offsets are unchanged.
-
-const LEGACY_ANIMATED: readonly BossAnimatedLayerSpec[] = [
-  // Tall frothy port & starboard wakes: crest hugs the flank at the bow and fans out toward the stern.
-  {
-    frames: ['boss_c3_wake_0', 'boss_c3_wake_1'],
-    offsetX: -82,
-    offsetY: 0,
-    mirrorX: false,
-    tickShift: 2,
-    placement: 'under_hull',
-  },
-  {
-    frames: ['boss_c3_wake_0', 'boss_c3_wake_1'],
-    offsetX: 82,
-    offsetY: 0,
-    mirrorX: true,
-    tickShift: 2,
-    placement: 'under_hull',
-  },
-];
-
-const LEGACY_SCARS: readonly BossScarLayerSpec[] = [
-  {
-    tierSprites: ['boss_c3_hull_scar_1', 'boss_c3_hull_scar_2', 'boss_c3_hull_scar_3'],
-    offsetX: -24,
-    offsetY: 4,
-    mirrorX: false,
-  },
-  {
-    tierSprites: ['boss_c3_hull_scar_1', 'boss_c3_hull_scar_2', 'boss_c3_hull_scar_3'],
-    offsetX: 24,
-    offsetY: 4,
-    mirrorX: true,
-  },
-];
-
-const LEGACY_CORES: readonly BossCoreVisualSpec[] = [
-  {
-    corePartId: 'boss_c3_battleship_core',
-    armorGroup: 0,
-    offsetX: 0,
-    offsetY: 12,
-    lockedSpriteId: 'boss_c3_core_locked',
-    baySpriteId: 'boss_c3_core_bay',
-    exposedSpriteId: 'boss_c3_core_exposed',
-    shutter: {
-      leftSpriteId: 'boss_c3_shutter_left',
-      rightSpriteId: 'boss_c3_shutter_right',
-      pocketHalfWPx: 12,
-      maxVisibleH2x: 44,
-      retractFactor: 0.78,
-    },
-    coreLightRgb: [0.28, 0.9, 1.0],
-    coreLightRadius2x: 140,
-    coreLightIntensity: 0.48,
-    emitsTelegraph: true,
-  },
-];
-
-const LEGACY_SHADOWS: readonly BossShadowPartSpec[] = [{ spriteId: 'boss_c3_hull', offsetX: 0, offsetY: 0, alphaScale: 0.85 }];
-
-const LEGACY_BLASTS = makeChainBlastPoints(64, 160);
 
 /** v0.8 pack sprite ids (assets/sprites/c3-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -121,13 +58,20 @@ const V8_SCARS: readonly BossScarLayerSpec[] = [
 ];
 const V8_CORES: readonly BossCoreVisualSpec[] = [
   {
-    ...LEGACY_CORES[0]!,
+    corePartId: 'boss_c3_battleship_core',
+    armorGroup: 0,
+    offsetX: 0,
+    offsetY: 12,
+    lockedSpriteId: 'boss_c3_core_locked',
+    baySpriteId: 'boss_c3_core_bay',
+    exposedSpriteId: 'boss_c3_core_exposed',
     shutter: { leftSpriteId: 'boss_c3_shutter_left', rightSpriteId: 'boss_c3_shutter_right', pocketHalfWPx: 14, maxVisibleH2x: 48, retractFactor: 0.82 },
     // boiler-fire amber instead of the legacy cyan reactor (cyan would sit inside the pilot's aqua shot colour)
     coreLightRgb: [1.0, 0.62, 0.18],
     // f5: tighter and softer (was 150 / 0.6): the wide wash bleached the whole core casing near-white at near death
     coreLightRadius2x: 104,
     coreLightIntensity: 0.42,
+    emitsTelegraph: true,
   },
 ];
 const V8_SHADOWS: readonly BossShadowPartSpec[] = [
@@ -323,15 +267,9 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_c3_hulk_split',
-  get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-    return isV8ArtEnabled() ? V8_ANIMATED : LEGACY_ANIMATED;
-  },
-  get scarLayers(): readonly BossScarLayerSpec[] {
-    return isV8ArtEnabled() ? V8_SCARS : LEGACY_SCARS;
-  },
-  get cores(): readonly BossCoreVisualSpec[] {
-    return isV8ArtEnabled() ? V8_CORES : LEGACY_CORES;
-  },
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: V8_CORES,
   parts: [
     {
       partId: 'boss_c3_battleship_flak_fl',
@@ -379,9 +317,7 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
       aimsAtPlayer: false,
     },
   ],
-  get shadowParts(): readonly BossShadowPartSpec[] {
-    return isV8ArtEnabled() ? V8_SHADOWS : LEGACY_SHADOWS;
-  },
+  shadowParts: V8_SHADOWS,
   trackRuts: [],
   arcSocketOffsets: [
     [-50, 58],
@@ -390,13 +326,7 @@ export const BOSS_C3_VISUAL_SPEC: BossVisualSpec = {
     [50, -58],
     [0, -56],
   ],
-  get chainBlastPoints(): readonly (readonly [number, number])[] {
-    return isV8ArtEnabled() ? V8_BLASTS : LEGACY_BLASTS;
-  },
-  get overlay(): BossVisualSpec['overlay'] {
-    return isV8ArtEnabled() ? v8C3Overlay : undefined;
-  },
-  get hulkWhole(): boolean {
-    return isV8ArtEnabled();
-  },
+  chainBlastPoints: V8_BLASTS,
+  overlay: v8C3Overlay,
+  hulkWhole: true,
 };

@@ -28,7 +28,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 import { makeChainBlastPoints } from '../bossVisualsClassic/shared';
 
 /** v0.8 pack sprite ids (assets/sprites/core-s1-boss) are outside the legacy `SpriteId` union. */
@@ -267,48 +266,24 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   target = [];
 }
 
-// ── Spec wrapper: legacy data with the flag off (byte-identical), land-battleship data with `?v8art=1` ───────────────
+// ── Spec builder: v0.8 land-battleship data ────────────────────────────────────────────────────────────────────────
 
-export function withCoreS1V8(legacy: BossVisualSpec): BossVisualSpec {
-  const cores = v8Cores(legacy.cores);
-  const parts = v8Parts(legacy.parts);
-  // the S1 legacy spec always carries the charge-lunge exhaust; the v8 flare leaves the stack mouths
-  const legacyLunge = legacy.lungeExhaust!;
-  const lunge = { ...legacyLunge, nozzleOffsets: V8_S1_MACHINE.stacks.map(([x, y]) => [x, y - 6] as const) };
+export function withCoreS1V8(base: BossVisualSpec): BossVisualSpec {
+  const cores = v8Cores(base.cores);
+  const parts = v8Parts(base.parts);
+  const lunge = { ...base.lungeExhaust!, nozzleOffsets: V8_S1_MACHINE.stacks.map(([x, y]) => [x, y - 6] as const) };
   return {
-    ...legacy,
-    get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-      return isV8ArtEnabled() ? V8_ANIMATED : legacy.animatedLayers;
-    },
-    get scarLayers(): readonly BossScarLayerSpec[] {
-      return isV8ArtEnabled() ? V8_SCARS : legacy.scarLayers;
-    },
-    get cores(): readonly BossCoreVisualSpec[] {
-      return isV8ArtEnabled() ? cores : legacy.cores;
-    },
-    get parts(): readonly BossPartVisualSpec[] {
-      return isV8ArtEnabled() ? parts : legacy.parts;
-    },
-    get shadowParts(): readonly BossShadowPartSpec[] {
-      return isV8ArtEnabled() ? V8_SHADOWS : legacy.shadowParts;
-    },
-    get trackRuts(): readonly BossTrackRutSpec[] {
-      return isV8ArtEnabled() ? V8_RUTS : legacy.trackRuts;
-    },
-    get arcSocketOffsets(): readonly (readonly [number, number])[] {
-      return isV8ArtEnabled() ? V8_ARCS : legacy.arcSocketOffsets;
-    },
-    get chainBlastPoints(): readonly (readonly [number, number])[] {
-      return isV8ArtEnabled() ? V8_BLASTS : legacy.chainBlastPoints;
-    },
-    get lungeExhaust(): NonNullable<BossVisualSpec['lungeExhaust']> {
-      return isV8ArtEnabled() ? lunge : legacyLunge;
-    },
-    get overlay(): BossVisualSpec['overlay'] {
-      return isV8ArtEnabled() ? v8S1Overlay : legacy.overlay;
-    },
-    get hulkWhole(): boolean | undefined {
-      return isV8ArtEnabled() ? true : legacy.hulkWhole;
-    },
+    ...base,
+    animatedLayers: V8_ANIMATED,
+    scarLayers: V8_SCARS,
+    cores,
+    parts,
+    shadowParts: V8_SHADOWS,
+    trackRuts: V8_RUTS,
+    arcSocketOffsets: V8_ARCS,
+    chainBlastPoints: V8_BLASTS,
+    lungeExhaust: lunge,
+    overlay: v8S1Overlay,
+    hulkWhole: true,
   };
 }

@@ -21,7 +21,39 @@ import { getBossVisualSpec, resolveBossCoreLightOverride } from '@render/bossVis
 import type { BossCoreLivingState } from '@render/livingWorld';
 import type { ExplosionFx } from '@render/vfx';
 import { CHROMA_GATE_GLSL, applyChromaGateRgb } from './chromaGate';
-import { DEFAULT_FILTER_VERT, fastCos } from './waterFilter';
+
+/** PixiJS v8 `defaultFilter.vert` in GLSL ES 3.00. */
+export const DEFAULT_FILTER_VERT = /* glsl */ `#version 300 es
+in vec2 aPosition;
+out vec2 vTextureCoord;
+
+uniform vec4 uInputSize;
+uniform vec4 uOutputFrame;
+uniform vec4 uOutputTexture;
+
+vec4 filterVertexPosition(void) {
+    vec2 position = aPosition * uOutputFrame.zw + uOutputFrame.xy;
+    position.x = position.x * (2.0 / uOutputTexture.x) - 1.0;
+    position.y = position.y * (2.0 * uOutputTexture.z / uOutputTexture.y) - uOutputTexture.z;
+    return vec4(position, 0.0, 1.0);
+}
+
+vec2 filterTextureCoord(void) {
+    return aPosition * (uOutputFrame.zw * uInputSize.zw);
+}
+
+void main(void) {
+    gl_Position = filterVertexPosition();
+    vTextureCoord = filterTextureCoord();
+}
+`;
+
+/** Pure TypeScript mirror of GLSL `fastCos(float x)` (`fastCos(0) === +1`, `fastCos(π) === -1`). */
+export function fastCos(x: number): number {
+  const f = x * 0.15915494;
+  const t = Math.abs((f - Math.floor(f)) * 2.0 - 1.0);
+  return 2.0 * t * t * (3.0 - 2.0 * t) - 1.0;
+}
 
 export const MAX_DYNAMIC_LIGHTS = 16;
 export const BALANCED_MAX_LIGHTS = 8;

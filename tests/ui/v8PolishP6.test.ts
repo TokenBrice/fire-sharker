@@ -252,32 +252,8 @@ describe('v0.8 UI polish assets (task p6)', () => {
   });
 });
 
-describe('v0.8 UI polish flag gating (task p6)', () => {
-  it('opt-out (?v8art=0) leaves legacy CombatFrame, Flight Deck, Refit Bay, and Debrief DOM untouched', () => {
-    window.history.replaceState({}, '', '/?v8art=0');
-    const snap = createHudFixture({ screen: 'combat' });
-    const frame = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: createRef<HTMLDivElement>() }));
-    expect(frame.querySelector('[data-testid="v8-wing-cabinet-left"]')).toBeNull();
-    expect(frame.querySelector('[data-testid="v8-wing-cabinet-right"]')).toBeNull();
-
-    const fd = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions: mockActions() }));
-    for (const id of WEAPON_PLANE_ORDER) {
-      expect(fd.querySelector(`[data-testid="plane-reach-${id}"]`)).toBeNull();
-    }
-
-    const rb = mount(createElement(DraftPickerOverlay, {
-      offer: makeRefitOffer(),
-      pilots: [{ weaponId: 'wpn_flamer', upgradeMask: 0, modules: [], moduleMask: 0, moduleRerollsRemaining: 1, status: 'Alive', combatStats: previewPilotStats('wpn_flamer', []) }, null],
-      onDraftAction: vi.fn(),
-    }));
-    expect(rb.querySelector('.fs-v8-rb-icon')).toBeNull();
-    expect(rb.querySelector('.fs-v8-rb-delta')).toBeNull();
-
-    const deb = mount(createElement(DebriefOverlay, { snapshot: createHudFixture({ debrief: makeDebrief(false) }), actions: mockActions() }));
-    expect(deb.querySelector('.fs-v8-debrief-plane')).toBeNull();
-  });
-
-  it('default mounts wing cabinets, header REACH tags, Refit Bay icons, and Debrief plane sprites with zero focus drift', () => {
+describe('v0.8 UI polish (task p6)', () => {
+  it('mounts wing cabinets, header REACH tags, Refit Bay icons, and Debrief plane sprites with zero focus drift', () => {
     window.history.replaceState({}, '', '/');
     const snap = createHudFixture({ screen: 'combat' });
     const frame = mount(createElement(CombatFrame, { snapshot: snap, actions: mockActions(), canvasMountRef: createRef<HTMLDivElement>() }));

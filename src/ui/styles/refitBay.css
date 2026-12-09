@@ -76,7 +76,7 @@
     inset 0 0 0 1px #000,
     0 0 0 1px #000,
     4px 4px 0 #000;
-  font-family: 'Chakra Petch', 'Arial Narrow', sans-serif;
+  font-family: var(--font-display);
 }
 .fs-rb.is-solo { width: min(980px, 100%); }
 .fs-rb *,
@@ -95,7 +95,7 @@
 }
 .fs-rb-title {
   margin: 0;
-  font: 700 20px/1 'Chakra Petch', sans-serif;
+  font: 700 20px/1 var(--font-display);
   letter-spacing: 0.16em;
   color: var(--rb-ink-0);
   text-shadow: 2px 2px 0 #000;
@@ -111,10 +111,10 @@
   min-width: 0;
 }
 .fs-rb-step { display: inline-flex; align-items: center; gap: 6px; }
-.fs-rb-step-arrow { font: 700 13px/1 'JetBrains Mono', monospace; color: var(--rb-ink-2); }
+.fs-rb-step-arrow { font: 700 13px/1 var(--font-mono); color: var(--rb-ink-2); }
 .fs-rb-step-chip {
   padding: 4px 8px;
-  font: 700 12px/1 'JetBrains Mono', monospace;
+  font: 700 12px/1 var(--font-mono);
   letter-spacing: 0.08em;
   color: var(--rb-ink-2);
   border: 1px solid var(--rb-rule);
@@ -159,12 +159,12 @@
 }
 .fs-rb-pane.is-p1 .fs-rb-pane-head { border-left-color: var(--rb-p1); }
 .fs-rb-pane.is-p2 .fs-rb-pane-head { border-left-color: var(--rb-p2); }
-.fs-rb-tag { font: 700 13px/1 'JetBrains Mono', monospace; letter-spacing: 0.06em; }
+.fs-rb-tag { font: 700 13px/1 var(--font-mono); letter-spacing: 0.06em; }
 .fs-rb-tag.is-p1 { color: var(--rb-p1); }
 .fs-rb-tag.is-p2 { color: var(--rb-p2); }
-.fs-rb-plane { font: 700 13px/16px 'Chakra Petch', sans-serif; letter-spacing: 0.08em; overflow: hidden; text-overflow: ellipsis; }
+.fs-rb-plane { font: 700 13px/16px var(--font-display); letter-spacing: 0.08em; overflow: hidden; text-overflow: ellipsis; }
 .fs-rb-progress,
-.fs-rb-bays { font: 600 11px/1 'JetBrains Mono', monospace; color: var(--rb-ink-1); letter-spacing: 0.06em; }
+.fs-rb-bays { font: 600 11px/1 var(--font-mono); color: var(--rb-ink-1); letter-spacing: 0.06em; }
 .fs-rb-progress { margin-left: auto; }
 
 /* ---------- Cards ---------- */
@@ -219,7 +219,7 @@
   align-items: center;
   height: 16px;
   padding: 0 6px;
-  font: 700 11px/1 'JetBrains Mono', monospace;
+  font: 700 11px/1 var(--font-mono);
   letter-spacing: 0.08em;
   color: #081018;
   background: var(--rb-lock);
@@ -234,20 +234,20 @@
 .fs-rb-pips { display: inline-flex; gap: 3px; }
 .fs-rb-pips i { width: 10px; height: 10px; box-shadow: inset 0 0 0 1px #000; background: #18222d; }
 .fs-rb-pips i.is-on { background: var(--rb-gold); }
-.fs-rb-rank { font: 700 11px/1 'JetBrains Mono', monospace; color: var(--rb-ink-1); letter-spacing: 0.08em; }
-.fs-rb-prim { margin-left: auto; font: 700 11px/1 'JetBrains Mono', monospace; color: var(--rb-lock); letter-spacing: 0.1em; }
+.fs-rb-rank { font: 700 11px/1 var(--font-mono); color: var(--rb-ink-1); letter-spacing: 0.08em; }
+.fs-rb-prim { margin-left: auto; font: 700 11px/1 var(--font-mono); color: var(--rb-lock); letter-spacing: 0.1em; }
 
 .fs-rb-card-title {
   flex: none;
-  font: 700 15px/18px 'Chakra Petch', sans-serif;
+  font: 700 15px/18px var(--font-display);
   letter-spacing: 0.04em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.fs-rb-card-sub { font: 600 12px/18px 'Chakra Petch', sans-serif; color: var(--rb-ink-1); letter-spacing: 0.02em; }
+.fs-rb-card-sub { font: 600 12px/18px var(--font-display); color: var(--rb-ink-1); letter-spacing: 0.02em; }
 .fs-rb-card-sum {
-  font: 500 12px/15px 'JetBrains Mono', monospace;
+  font: 500 12px/15px var(--font-mono);
   color: var(--rb-ink-1);
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -278,7 +278,7 @@
   height: var(--rb-reroll-row);
   min-width: 160px;
   padding: 0 14px;
-  font: 700 12px/1 'JetBrains Mono', monospace;
+  font: 700 12px/1 var(--font-mono);
   letter-spacing: 0.1em;
   color: var(--rb-ink-0);
   background: var(--rb-steel-2);
@@ -298,15 +298,15 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
-  font: 700 18px/1 'Chakra Petch', sans-serif;
+  font: 700 18px/1 var(--font-display);
   letter-spacing: 0.18em;
   border: 1px dashed var(--rb-rule-hi);
   background: var(--rb-steel-1);
 }
 .fs-rb-banner.is-ready { color: var(--rb-gain); border-color: color-mix(in srgb, var(--rb-gain) 55%, #000); }
 .fs-rb-banner.is-benched { color: var(--rb-ink-2); }
-.fs-rb-benched-badge { padding: 4px 8px; font: 700 13px/1 'JetBrains Mono', monospace; color: #081018; background: var(--rb-ink-2); }
-.fs-rb-benched-why { font: 700 12px/1 'JetBrains Mono', monospace; letter-spacing: 0.12em; }
+.fs-rb-benched-badge { padding: 4px 8px; font: 700 13px/1 var(--font-mono); color: #081018; background: var(--rb-ink-2); }
+.fs-rb-benched-why { font: 700 12px/1 var(--font-mono); letter-spacing: 0.12em; }
 
 /* ---------- Inline 2x4 SWAP drawer (306 px) ---------- */
 .fs-rb-swap {
@@ -334,9 +334,9 @@
   white-space: nowrap;
   overflow: hidden;
 }
-.fs-rb-swap-label { font: 700 11px/1 'JetBrains Mono', monospace; color: var(--rb-ink-1); letter-spacing: 0.1em; }
-.fs-rb-swap-name { font: 700 15px/18px 'Chakra Petch', sans-serif; overflow: hidden; text-overflow: ellipsis; }
-.fs-rb-swap-hint { margin-left: auto; font: 700 11px/1 'JetBrains Mono', monospace; color: var(--rb-lock); letter-spacing: 0.1em; }
+.fs-rb-swap-label { font: 700 11px/1 var(--font-mono); color: var(--rb-ink-1); letter-spacing: 0.1em; }
+.fs-rb-swap-name { font: 700 15px/18px var(--font-display); overflow: hidden; text-overflow: ellipsis; }
+.fs-rb-swap-hint { margin-left: auto; font: 700 11px/1 var(--font-mono); color: var(--rb-lock); letter-spacing: 0.1em; }
 .fs-rb-swap-grid {
   flex: none;
   height: calc(2 * var(--rb-swap-tile) + var(--rb-swap-gap));
@@ -365,25 +365,25 @@
 .fs-rb-bay:hover:not(:disabled) { background: var(--rb-steel-3); border-color: var(--rb-rule-hi); }
 .fs-rb-bay:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 .fs-rb-bay.has-warning { border-color: var(--rb-loss); }
-.fs-rb-bay-num { font: 700 11px/1 'JetBrains Mono', monospace; color: var(--rb-ink-2); letter-spacing: 0.1em; }
+.fs-rb-bay-num { font: 700 11px/1 var(--font-mono); color: var(--rb-ink-2); letter-spacing: 0.1em; }
 .fs-rb-bay-name {
   flex: none;
   height: 28px;
-  font: 700 12px/14px 'Chakra Petch', sans-serif;
+  font: 700 12px/14px var(--font-display);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
 }
-.fs-rb-bay-loss { font: 700 11px/1 'JetBrains Mono', monospace; white-space: nowrap; }
+.fs-rb-bay-loss { font: 700 11px/1 var(--font-mono); white-space: nowrap; }
 .fs-rb-bay-loss.is-loss { color: var(--rb-loss); }
 .fs-rb-bay-loss.is-gain { color: var(--rb-gain); }
-.fs-rb-bay-warn { position: absolute; top: 4px; right: 6px; font: 700 13px/1 'JetBrains Mono', monospace; color: var(--rb-loss); }
+.fs-rb-bay-warn { position: absolute; top: 4px; right: 6px; font: 700 13px/1 var(--font-mono); color: var(--rb-loss); }
 .fs-rb-swap-warn {
   flex: none;
   height: var(--rb-swap-warn);
-  font: 700 11px/18px 'JetBrains Mono', monospace;
+  font: 700 11px/18px var(--font-mono);
   letter-spacing: 0.08em;
   color: var(--rb-ink-2);
   white-space: nowrap;
@@ -397,7 +397,7 @@
   height: var(--rb-swap-actions);
   min-width: 120px;
   padding: 0 12px;
-  font: 700 12px/1 'JetBrains Mono', monospace;
+  font: 700 12px/1 var(--font-mono);
   letter-spacing: 0.1em;
   color: var(--rb-ink-0);
   background: var(--rb-steel-2);
@@ -421,7 +421,7 @@
   overflow: hidden;
   white-space: nowrap;
 }
-.fs-rb-hint { font: 600 11px/1 'JetBrains Mono', monospace; letter-spacing: 0.08em; color: var(--rb-ink-1); overflow: hidden; text-overflow: ellipsis; }
+.fs-rb-hint { font: 600 11px/1 var(--font-mono); letter-spacing: 0.08em; color: var(--rb-ink-1); overflow: hidden; text-overflow: ellipsis; }
 .fs-rb-hint.is-p1 { color: var(--rb-p1); }
 .fs-rb-hint.is-p2 { color: var(--rb-p2); }
 

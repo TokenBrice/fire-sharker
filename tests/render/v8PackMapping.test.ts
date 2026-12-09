@@ -111,18 +111,14 @@ describe('v0.8 direction frame conventions', () => {
 describe('v0.8 flag default & lazy per-stage pack map (Phase 6)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('isV8ArtEnabled defaults to true and opts out only with ?v8art=0', () => {
+  it('isV8ArtEnabled is unconditionally true (legacy ?v8art=0 opt-out removed)', () => {
     expect(isV8ArtEnabled()).toBe(true);
     vi.stubGlobal('location', { search: '' });
     expect(isV8ArtEnabled()).toBe(true);
     vi.stubGlobal('location', { search: '?v8art=1' });
     expect(isV8ArtEnabled()).toBe(true);
-    vi.stubGlobal('location', { search: '?foo=bar' });
-    expect(isV8ArtEnabled()).toBe(true);
     vi.stubGlobal('location', { search: '?v8art=0' });
-    expect(isV8ArtEnabled()).toBe(false);
-    vi.stubGlobal('location', { search: '?foo=bar&v8art=0' });
-    expect(isV8ArtEnabled()).toBe(false);
+    expect(isV8ArtEnabled()).toBe(true);
   });
 
   it('packs.json defines corePacks and stagePacks covering all 16 stages', () => {

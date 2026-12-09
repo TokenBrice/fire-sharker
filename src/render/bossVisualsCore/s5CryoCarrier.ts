@@ -1,10 +1,8 @@
 import type {
   BossAnimatedLayerSpec,
-  BossCoreVisualSpec,
   BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
-  BossPartVisualSpec,
   BossScarLayerSpec,
   BossShadowPartSpec,
   BossTrackRutSpec,
@@ -12,7 +10,6 @@ import type {
 } from '../bossVisuals';
 import { makeChainBlastPoints } from '../bossVisualsClassic/shared';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 
 // Core Sector 5 — Cryo-Carrier Vanguard (`boss_s5_cryo_carrier`), v0.8 wave 4 task k5.
 //
@@ -270,54 +267,34 @@ const V8_RUTS: readonly BossTrackRutSpec[] = [
 ];
 const V8_BLASTS = makeChainBlastPoints(100, 80);
 
-/** k5: wrap the legacy S5 spec so every art field switches on `?v8art=1` (read per frame; flag off = the legacy object's data). */
-export function withV8CoreS5(legacy: BossVisualSpec): BossVisualSpec {
-  let v8Cores: readonly BossCoreVisualSpec[] | null = null;
-  let v8Parts: readonly BossPartVisualSpec[] | null = null;
-  const cores = (): readonly BossCoreVisualSpec[] => (v8Cores ??= legacy.cores.map((c) => ({
+/** v0.8 Core S5 cryo-carrier rig spec builder. */
+export function withV8CoreS5(base: BossVisualSpec): BossVisualSpec {
+  const cores = base.cores.map((c) => ({
     ...c,
     // closed leaves meet over the reactor; they slide out into pockets under the collar
     ...(c.shutter ? { shutter: { ...c.shutter, pocketHalfWPx: 17, maxVisibleH2x: 64, retractFactor: 0.85 } } : {}),
-  })));
-  const parts = (): readonly BossPartVisualSpec[] => (v8Parts ??= legacy.parts.map((p) => (
+  }));
+  const parts = base.parts.map((p) => (
     p.partId.includes('_pylon_') ? { ...p, wreckedSpriteId: sid('v8b_s5_pylon_wreck') } : { ...p, aimsAtPlayer: true }
-  )));
+  ));
   return {
-    bossId: legacy.bossId,
-    sectorId: legacy.sectorId,
-    layer: legacy.layer,
-    hullSpriteId: legacy.hullSpriteId,
-    hullOffsetX: legacy.hullOffsetX,
-    hullOffsetY: legacy.hullOffsetY,
-    splitHulkSpriteId: legacy.splitHulkSpriteId,
-    get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-      return isV8ArtEnabled() ? V8_ANIMATED : legacy.animatedLayers;
-    },
-    get scarLayers(): readonly BossScarLayerSpec[] {
-      return isV8ArtEnabled() ? V8_SCARS : legacy.scarLayers;
-    },
-    get cores(): readonly BossCoreVisualSpec[] {
-      return isV8ArtEnabled() ? cores() : legacy.cores;
-    },
-    get parts(): readonly BossPartVisualSpec[] {
-      return isV8ArtEnabled() ? parts() : legacy.parts;
-    },
-    get shadowParts(): readonly BossShadowPartSpec[] {
-      return isV8ArtEnabled() ? V8_SHADOWS : legacy.shadowParts;
-    },
-    get trackRuts(): readonly BossTrackRutSpec[] {
-      return isV8ArtEnabled() ? V8_RUTS : legacy.trackRuts;
-    },
-    arcSocketOffsets: legacy.arcSocketOffsets,
-    get chainBlastPoints(): readonly (readonly [number, number])[] {
-      return isV8ArtEnabled() ? V8_BLASTS : legacy.chainBlastPoints;
-    },
-    ...(legacy.cryoAura ? { cryoAura: legacy.cryoAura } : {}),
-    get overlay(): BossVisualSpec['overlay'] {
-      return isV8ArtEnabled() ? v8S5Overlay : legacy.overlay;
-    },
-    get hulkWhole(): boolean | undefined {
-      return isV8ArtEnabled() ? true : legacy.hulkWhole;
-    },
+    bossId: base.bossId,
+    sectorId: base.sectorId,
+    layer: base.layer,
+    hullSpriteId: base.hullSpriteId,
+    hullOffsetX: base.hullOffsetX,
+    hullOffsetY: base.hullOffsetY,
+    splitHulkSpriteId: base.splitHulkSpriteId,
+    animatedLayers: V8_ANIMATED,
+    scarLayers: V8_SCARS,
+    cores,
+    parts,
+    shadowParts: V8_SHADOWS,
+    trackRuts: V8_RUTS,
+    arcSocketOffsets: base.arcSocketOffsets,
+    chainBlastPoints: V8_BLASTS,
+    ...(base.cryoAura ? { cryoAura: base.cryoAura } : {}),
+    overlay: v8S5Overlay,
+    hulkWhole: true,
   };
 }

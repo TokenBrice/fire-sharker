@@ -209,9 +209,7 @@ describe('wave4 x2 — v0.8 Torch gouts & Overhaul variants', () => {
     expect(isRuntimeEmissiveSpriteId(V8_TORCH_MUZZLE_T1_IDS[0])).toBe(true);
   });
 
-  it('routes wpn_flame to v0.8 gouts under the flag and leaves flag-off legacy art untouched', () => {
-    expect(playerShotSpriteId(shot({ weaponLevel: 1, ageTicks: 0 }), undefined, false)).toBe('shot_flame_lv1');
-    expect(playerShotSpriteId(shot({ upgradeMask: OVERHAUL_BITS.flameJetLance }), undefined, false)).toBe('shot_flame_lance');
+  it('routes wpn_flame to v0.8 gouts that advance with travel', () => {
     // Frames advance with travel: ignition at the nozzle, cooling at the range wall.
     const near = playerShotSpriteId(shot({ ageTicks: 0, y: 300 * 256 }), undefined, true);
     const far = playerShotSpriteId(shot({ ageTicks: 30, y: (300 - 250) * 256 }), undefined, true);
@@ -285,15 +283,13 @@ describe('wave4 x2 — v0.8 Torch gouts & Overhaul variants', () => {
     expect([...seen].sort()).toEqual([...V8_TORCH_MUZZLE_T3_IDS].sort());
   });
 
-  it('keeps the Torch compact (lesson L4): Lv 6 solo mean coverage <= 9%, well under legacy, 2P Lv 6 inside the opaque-core budget', () => {
+  it('keeps the Torch compact (lesson L4): Lv 6 solo mean coverage <= 9%, 2P Lv 6 inside the opaque-core budget', () => {
     const core = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
-    const legacy6 = coverage('wpn_flame', 6, false, false, core);
     const lv6 = coverage('wpn_flame', 6, false, true, core);
     const coop6 = coverage('wpn_flame', 6, true, true, core);
     const lv1 = coverage('wpn_flame', 1, false, true, core);
     expect(lv1.mean).toBeGreaterThan(0);
     expect(lv6.mean).toBeLessThanOrEqual(0.09);
-    expect(lv6.mean).toBeLessThan(legacy6.mean * 0.6);
     expect(coop6.peakPx).toBeGreaterThan(2_000);
     expect(coop6.peakPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
   });

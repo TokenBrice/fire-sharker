@@ -11,7 +11,6 @@ import type {
 } from '../bossVisuals';
 import { makeChainBlastPoints } from '../bossVisualsClassic/shared';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 
 // v0.8 k2 — Core Sector 2 boss `boss_s2_dreadnought` ("S-2 Dreadnought", Azure Armada) rebuilt as a brutal armoured sea
 // fortress / monitor (assets/sprites/core-s2-boss, tools/spritegen/buildCoreS2Boss.ts). Only consulted with `?v8art=1`:
@@ -279,45 +278,26 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
   target = [];
 }
 
-// ── Spec wrapper: legacy data with the flag off (byte-identical), sea-fortress data with `?v8art=1` ────────────────
+// ── Spec builder: v0.8 sea-fortress data ───────────────────────────────────────────────────────────────────────────
 
-/** Wrap the legacy Core S2 spec: every v0.8 difference is a getter on `isV8ArtEnabled()`. */
-export function withCoreS2V8(legacy: BossVisualSpec): BossVisualSpec {
-  const cores = v8Cores(legacy.cores);
-  const parts = v8Parts(legacy.parts);
+export function withCoreS2V8(base: BossVisualSpec): BossVisualSpec {
   return {
-    bossId: legacy.bossId,
-    sectorId: legacy.sectorId,
-    layer: legacy.layer,
-    hullSpriteId: legacy.hullSpriteId,
-    hullOffsetX: legacy.hullOffsetX,
-    hullOffsetY: legacy.hullOffsetY,
-    splitHulkSpriteId: legacy.splitHulkSpriteId,
-    get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-      return isV8ArtEnabled() ? V8_ANIMATED : legacy.animatedLayers;
-    },
-    get scarLayers(): readonly BossScarLayerSpec[] {
-      return isV8ArtEnabled() ? V8_SCARS : legacy.scarLayers;
-    },
-    get cores(): readonly BossCoreVisualSpec[] {
-      return isV8ArtEnabled() ? cores : legacy.cores;
-    },
-    get parts(): readonly BossPartVisualSpec[] {
-      return isV8ArtEnabled() ? parts : legacy.parts;
-    },
-    get shadowParts(): readonly BossShadowPartSpec[] {
-      return isV8ArtEnabled() ? V8_SHADOWS : legacy.shadowParts;
-    },
-    trackRuts: legacy.trackRuts,
-    arcSocketOffsets: legacy.arcSocketOffsets,
-    get chainBlastPoints(): readonly (readonly [number, number])[] {
-      return isV8ArtEnabled() ? V8_BLASTS : legacy.chainBlastPoints;
-    },
-    get overlay(): BossVisualSpec['overlay'] {
-      return isV8ArtEnabled() ? v8CoreS2Overlay : legacy.overlay;
-    },
-    get hulkWhole(): boolean | undefined {
-      return isV8ArtEnabled() ? true : legacy.hulkWhole;
-    },
+    bossId: base.bossId,
+    sectorId: base.sectorId,
+    layer: base.layer,
+    hullSpriteId: base.hullSpriteId,
+    hullOffsetX: base.hullOffsetX,
+    hullOffsetY: base.hullOffsetY,
+    splitHulkSpriteId: base.splitHulkSpriteId,
+    animatedLayers: V8_ANIMATED,
+    scarLayers: V8_SCARS,
+    cores: v8Cores(base.cores),
+    parts: v8Parts(base.parts),
+    shadowParts: V8_SHADOWS,
+    trackRuts: base.trackRuts,
+    arcSocketOffsets: base.arcSocketOffsets,
+    chainBlastPoints: V8_BLASTS,
+    overlay: v8CoreS2Overlay,
+    hulkWhole: true,
   };
 }

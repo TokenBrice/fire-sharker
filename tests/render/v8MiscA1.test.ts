@@ -122,13 +122,8 @@ describe('v0.8 a1 — #1 Elite / mini-boss banner names, deduplication & vertica
   });
 });
 
-describe('v0.8 a1 — #7 Warm-ivory hit-flash tint under ?v8art=1 (reducedFlash aware)', () => {
-  it('leaves flag-off hit-flash unchanged (0xffffff @ raw alpha)', () => {
-    expect(resolveHitFlashStyle(0.9, false, false)).toEqual({ tint: 0xffffff, alpha: 0.9 });
-    expect(resolveHitFlashStyle(0.4, false, true)).toEqual({ tint: 0xffffff, alpha: 0.4 });
-  });
-
-  it('caps flag-on hit-flash to ~55% warm-ivory tint outside the bullet band and keeps reducedFlash gentler', () => {
+describe('v0.8 a1 — #7 Warm-ivory hit-flash tint (reducedFlash aware)', () => {
+  it('caps hit-flash to ~55% warm-ivory tint outside the bullet band and keeps reducedFlash gentler', () => {
     expect(
       isInForbiddenBulletBand(
         (V8_HIT_FLASH_TINT >>> 16) & 255,

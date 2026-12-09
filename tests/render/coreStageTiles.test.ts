@@ -202,15 +202,9 @@ describe('Core Sector 2 ("Azure Armada") stage tile kit (b1)', () => {
   });
 
   describe('runtime CoreStageTileField, query parity & legacy prop suppression', () => {
-    it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
+    it('activates CoreStageTileField once decoded', async () => {
       await stageTileKitPending(SECTOR_ID);
       expect(getTerrainFieldForSector(SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
-
-      vi.stubGlobal('location', { search: '?v8art=0' });
-      expect(stageTileKitPending(SECTOR_ID)).toBeNull();
-      const offField = getTerrainFieldForSector(SECTOR_ID);
-      expect(offField).toBeInstanceOf(Sector2OceanField);
-      expect(offField).not.toBeInstanceOf(CoreStageTileField);
     });
 
     it('keeps BiomeTerrainField query API 100% identical to analytic Sector2OceanField while suppressing legacy baked props', async () => {
@@ -543,15 +537,9 @@ describe('Core Sector 1 ("Emerald Foothills") stage tile kit (t1)', () => {
   });
 
   describe('runtime CoreStageTileField, query parity & legacy prop suppression', () => {
-    it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
+    it('activates CoreStageTileField once decoded', async () => {
       await stageTileKitPending(S1_SECTOR_ID);
       expect(getTerrainFieldForSector(S1_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
-
-      vi.stubGlobal('location', { search: '?v8art=0' });
-      expect(stageTileKitPending(S1_SECTOR_ID)).toBeNull();
-      const offField = getTerrainFieldForSector(S1_SECTOR_ID);
-      expect(offField).toBeInstanceOf(Sector1TerrainField);
-      expect(offField).not.toBeInstanceOf(CoreStageTileField);
     });
 
     it('keeps BiomeTerrainField query API 100% identical to analytic Sector1TerrainField while suppressing legacy canopies', async () => {
@@ -869,13 +857,9 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
     }
   });
 
-  it('honours ?v8art=1 flag, keeps BiomeTerrainField query parity, suppresses legacy props, and has zero seam popping', async () => {
+  it('activates CoreStageTileField, keeps BiomeTerrainField query parity, suppresses legacy props, and has zero seam popping', async () => {
     await stageTileKitPending(S3_SECTOR_ID);
     expect(getTerrainFieldForSector(S3_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
-
-    vi.stubGlobal('location', { search: '?v8art=0' });
-    expect(stageTileKitPending(S3_SECTOR_ID)).toBeNull();
-    expect(getTerrainFieldForSector(S3_SECTOR_ID)).toBeInstanceOf(Sector3FoundryField);
 
     const data = (await loadStageTiles(S3_SECTOR_ID))!;
     const raw = new Sector3FoundryField(S3_SECTOR_ID);
@@ -1153,15 +1137,9 @@ describe('Core Sector 4 ("Scorched Dune Bastion") stage tile kit (t4)', () => {
   });
 
   describe('runtime CoreStageTileField, query parity & seam continuity', () => {
-    it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
+    it('activates CoreStageTileField once decoded', async () => {
       await stageTileKitPending(S4_SECTOR_ID);
       expect(getTerrainFieldForSector(S4_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
-
-      vi.stubGlobal('location', { search: '?v8art=0' });
-      expect(stageTileKitPending(S4_SECTOR_ID)).toBeNull();
-      const offField = getTerrainFieldForSector(S4_SECTOR_ID);
-      expect(offField).toBeInstanceOf(Sector4DuneField);
-      expect(offField).not.toBeInstanceOf(CoreStageTileField);
     });
 
     it('keeps BiomeTerrainField query API 100% identical to analytic Sector4DuneField while suppressing legacy baked props', async () => {
@@ -1508,15 +1486,9 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
   });
 
   describe('runtime CoreStageTileField, query parity & legacy prop suppression', () => {
-    it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
+    it('activates CoreStageTileField once decoded', async () => {
       await stageTileKitPending(S5_SECTOR_ID);
       expect(getTerrainFieldForSector(S5_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
-
-      vi.stubGlobal('location', { search: '?v8art=0' });
-      expect(stageTileKitPending(S5_SECTOR_ID)).toBeNull();
-      const offField = getTerrainFieldForSector(S5_SECTOR_ID);
-      expect(offField).toBeInstanceOf(Sector5ArcticField);
-      expect(offField).not.toBeInstanceOf(CoreStageTileField);
     });
 
     it('keeps BiomeTerrainField query API 100% identical to analytic Sector5ArcticField while suppressing legacy baked props', async () => {
@@ -1840,15 +1812,9 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
   });
 
   describe('runtime CoreStageTileField, query parity & elastic seam continuity', () => {
-    it('stays off when ?v8art=1 is off and activates behind the flag once decoded', async () => {
+    it('activates CoreStageTileField once decoded', async () => {
       await stageTileKitPending(S6_SECTOR_ID);
       expect(getTerrainFieldForSector(S6_SECTOR_ID)).toBeInstanceOf(CoreStageTileField);
-
-      vi.stubGlobal('location', { search: '?v8art=0' });
-      expect(stageTileKitPending(S6_SECTOR_ID)).toBeNull();
-      const offField = getTerrainFieldForSector(S6_SECTOR_ID);
-      expect(offField).toBeInstanceOf(Sector6SkyField);
-      expect(offField).not.toBeInstanceOf(CoreStageTileField);
     });
 
     it('keeps BiomeTerrainField query API 100% identical to analytic Sector6SkyField while suppressing legacy props', async () => {

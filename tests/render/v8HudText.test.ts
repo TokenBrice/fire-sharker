@@ -11,20 +11,12 @@ const px = (r: { width: number; rgba: Uint8ClampedArray }, x: number, y: number)
 };
 
 describe('v0.8 shaded pixel font (h1)', () => {
-  it('flag off keeps the flat v0.4 raster byte-for-byte', () => {
-    const flat = rasterizeText('SCORE 100', 0xffd24a, 0x0b0d1a, 2, false);
-    expect(flat.width).toBe(measureText('SCORE 100', 2, false).width);
-    const colours = new Set<number>();
-    for (let y = 0; y < flat.height; y++) for (let x = 0; x < flat.width; x++) colours.add(px(flat, x, y));
-    expect([...colours].sort()).toEqual([-1, 0x0b0d1a, 0xffd24a].sort());
-  });
-
   it('shaded raster: lifted top rows, deepened lower rows, 1 px drop edge', () => {
     const fill = 0xffd24a;
-    const r = rasterizeText('E', fill, 0x2a1a12, 1, true);
+    const r = rasterizeText('E', fill, 0x2a1a12, 1);
     const tones = v8ShadeTones(fill);
-    expect(r.width).toBe(measureText('E', 1, false).width + 1);
-    expect(r.height).toBe(measureText('E', 1, false).height + 1);
+    expect(r.width).toBe(measureText('E', 1).width);
+    expect(r.height).toBe(measureText('E', 1).height);
     // 'E' row 0 is a full bar: glyph pixel (1+0, 1+0) is the lifted tone; row 6 bar the deepened tone.
     expect(px(r, 1, 1)).toBe(tones.hi);
     expect(px(r, 1, 1 + V8_SHADE_SPLIT)).toBe(tones.lo);
@@ -54,20 +46,13 @@ describe('v0.8 floating banners (h1)', () => {
   it('sector start slides in from the left, holds, and leaves; kicker mirrors it; cyan becomes cream', () => {
     const sys = new ArcadeBannerSystem();
     sys.triggerSectorStart('classic_s2');
-    // Default (v8art on): floating banner is active
-    const defView = sys.getLayerBanner('L5_ExplosionsPickups', false, false)!;
-    expect(defView.floating).toBe(true);
-    // Explicit legacy opt-out (?v8art=0): base non-floating banner
-    vi.stubGlobal('location', { search: '?v8art=0' });
-    const base = sys.getLayerBanner('L5_ExplosionsPickups', false, false)!;
-    expect(base.floating).toBeUndefined();
-    const v0 = v8FloatingBanner(base);
+    const v0 = sys.getLayerBanner('L5_ExplosionsPickups', false, false)!;
     expect(v0.floating).toBe(true);
     expect(v0.slideX).toBeLessThan(0);
     expect(v0.kickerSlideX).toBe(-v0.slideX!);
     expect(v0.kickerColor).toBe(V04_PRESENTATION.clearCream);
-    expect(v8FloatingBanner({ ...base, ageTicks: V8_BANNER_SLIDE_TICKS + 5 }).slideX).toBe(0);
-    expect(v8FloatingBanner({ ...base, ageTicks: base.maxTicks - 2 }).slideX).toBeGreaterThan(0);
+    expect(v8FloatingBanner({ ...v0, ageTicks: V8_BANNER_SLIDE_TICKS + 5 }).slideX).toBe(0);
+    expect(v8FloatingBanner({ ...v0, ageTicks: v0.maxTicks - 2 }).slideX).toBeGreaterThan(0);
   });
 
   it('boss warning stays put (no slide) under the floating style', () => {
@@ -79,22 +64,19 @@ describe('v0.8 floating banners (h1)', () => {
   });
 });
 
-describe('v0.8 UI skin switch (h1)', () => {
+describe('v0.8 UI skin (h1)', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('defaults on and opts out only with ?v8art=0', () => {
+  it('is unconditionally enabled (legacy ?v8art=0 opt-out removed)', () => {
     expect(isV8UiEnabled('?v8art=1')).toBe(true);
     expect(isV8UiEnabled('')).toBe(true);
     expect(isV8UiEnabled(null)).toBe(true);
-    expect(isV8UiEnabled('?v8art=0')).toBe(false);
+    expect(isV8UiEnabled('?v8art=0')).toBe(true);
   });
-  it('toggles the root class (on by default, off under ?v8art=0)', () => {
+  it('applies the root class unconditionally', () => {
     const classes = new Set<string>();
-    const fake = { classList: { toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) } } as unknown as Element;
+    const fake = { classList: { add: (c: string) => classes.add(c), toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) } } as unknown as Element;
     applyV8UiRootClass(fake);
     expect(classes.has(V8_UI_ROOT_CLASS)).toBe(true);
-    vi.stubGlobal('location', { search: '?v8art=0' });
-    applyV8UiRootClass(fake);
-    expect(classes.has(V8_UI_ROOT_CLASS)).toBe(false);
   });
 });

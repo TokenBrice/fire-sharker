@@ -9,7 +9,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 
 // Stage 6 — Colossal Edge-to-Edge Cruciform Camo Super-Bomber (`boss_c6_super_bomber`, 248×166 logical / 496×332 2×).
 // Ground truth `boss_s6.png`: long tapered fuselage (glazed nose +Y toward the player, rust tail & cruciform
@@ -23,68 +22,6 @@ import { isV8ArtEnabled } from '../v8art';
 // traversing, nav lamps and a fin beacon, bomb-bay doors that open in phase 2, engines that smoke, feather and burn by
 // damage tier and as their neighbouring guns die, and a break-up (both outer wings and the tail snap off and tumble to
 // the sand, their shadows closing in until they hit) drawn through the whole-hulk pass. Sim offsets are unchanged.
-
-const LEGACY_ANIMATED: readonly BossAnimatedLayerSpec[] = [
-  // Twin-nozzle afterburner plumes trailing (-Y) behind each wing's 2 nacelle exhausts (hull x 44/116 → logical -102/-66).
-  {
-    frames: ['boss_c6_thruster_0', 'boss_c6_thruster_1'],
-    offsetX: -84,
-    offsetY: -50,
-    mirrorX: false,
-    tickShift: 1,
-    placement: 'under_hull',
-  },
-  {
-    frames: ['boss_c6_thruster_0', 'boss_c6_thruster_1'],
-    offsetX: 84,
-    offsetY: -50,
-    mirrorX: true,
-    tickShift: 1,
-    placement: 'under_hull',
-  },
-];
-
-// Compact mirrored half-wing battle scars (132×136 2×), masked to the wing silhouette at bake time.
-const LEGACY_SCARS: readonly BossScarLayerSpec[] = [
-  {
-    tierSprites: ['boss_c6_hull_scar_1', 'boss_c6_hull_scar_2', 'boss_c6_hull_scar_3'],
-    offsetX: -56,
-    offsetY: 0,
-    mirrorX: false,
-  },
-  {
-    tierSprites: ['boss_c6_hull_scar_1', 'boss_c6_hull_scar_2', 'boss_c6_hull_scar_3'],
-    offsetX: 56,
-    offsetY: 0,
-    mirrorX: true,
-  },
-];
-
-const LEGACY_CORES: readonly BossCoreVisualSpec[] = [
-  {
-    corePartId: 'boss_c6_super_bomber_core',
-    armorGroup: 0,
-    offsetX: 0,
-    offsetY: 10,
-    lockedSpriteId: 'boss_c6_core_locked',
-    baySpriteId: 'boss_c6_core_bay',
-    exposedSpriteId: 'boss_c6_core_exposed',
-    shutter: {
-      leftSpriteId: 'boss_c6_shutter_left',
-      rightSpriteId: 'boss_c6_shutter_right',
-      pocketHalfWPx: 11,
-      maxVisibleH2x: 40,
-      retractFactor: 0.78,
-    },
-    coreLightRgb: [1.0, 0.62, 0.18],
-    coreLightRadius2x: 132,
-    coreLightIntensity: 0.46,
-    emitsTelegraph: true,
-  },
-];
-
-// Crisp cruciform airplane shadow gliding over the scorched desert below.
-const LEGACY_SHADOWS: readonly BossShadowPartSpec[] = [{ spriteId: 'boss_c6_hull', offsetX: 0, offsetY: 0, alphaScale: 0.8 }];
 
 /** v0.8 pack sprite ids (assets/sprites/c6-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -124,10 +61,18 @@ const V8_SCARS: readonly BossScarLayerSpec[] = [
 ];
 const V8_CORES: readonly BossCoreVisualSpec[] = [
   {
-    ...LEGACY_CORES[0]!,
+    corePartId: 'boss_c6_super_bomber_core',
+    armorGroup: 0,
+    offsetX: 0,
+    offsetY: 10,
+    lockedSpriteId: 'boss_c6_core_locked',
+    baySpriteId: 'boss_c6_core_bay',
+    exposedSpriteId: 'boss_c6_core_exposed',
     shutter: { leftSpriteId: 'boss_c6_shutter_left', rightSpriteId: 'boss_c6_shutter_right', pocketHalfWPx: 14, maxVisibleH2x: 48, retractFactor: 0.8 },
+    coreLightRgb: [1.0, 0.62, 0.18],
     coreLightRadius2x: 150,
     coreLightIntensity: 0.56,
+    emitsTelegraph: true,
   },
 ];
 /** The ground shadow is drawn by the overlay (it breathes with altitude and closes in as the wreck falls). */
@@ -360,15 +305,9 @@ export const BOSS_C6_VISUAL_SPEC: BossVisualSpec = {
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: 'boss_c6_hulk_split',
-  get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-    return isV8ArtEnabled() ? V8_ANIMATED : LEGACY_ANIMATED;
-  },
-  get scarLayers(): readonly BossScarLayerSpec[] {
-    return isV8ArtEnabled() ? V8_SCARS : LEGACY_SCARS;
-  },
-  get cores(): readonly BossCoreVisualSpec[] {
-    return isV8ArtEnabled() ? V8_CORES : LEGACY_CORES;
-  },
+  animatedLayers: V8_ANIMATED,
+  scarLayers: V8_SCARS,
+  cores: V8_CORES,
   parts: [
     {
       partId: 'boss_c6_super_bomber_wing_fl',
@@ -407,9 +346,7 @@ export const BOSS_C6_VISUAL_SPEC: BossVisualSpec = {
       aimsAtPlayer: true,
     },
   ],
-  get shadowParts(): readonly BossShadowPartSpec[] {
-    return isV8ArtEnabled() ? V8_SHADOWS : LEGACY_SHADOWS;
-  },
+  shadowParts: V8_SHADOWS,
   trackRuts: [],
   arcSocketOffsets: [
     [-84, 14],
@@ -437,10 +374,6 @@ export const BOSS_C6_VISUAL_SPEC: BossVisualSpec = {
     [102, -10],
     [112, 4],
   ],
-  get overlay(): BossVisualSpec['overlay'] {
-    return isV8ArtEnabled() ? v8C6Overlay : undefined;
-  },
-  get hulkWhole(): boolean {
-    return isV8ArtEnabled();
-  },
+  overlay: v8C6Overlay,
+  hulkWhole: true,
 };

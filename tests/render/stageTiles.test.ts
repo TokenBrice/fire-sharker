@@ -253,10 +253,6 @@ describe('stage tile kit registry', () => {
     let loads = 0;
     registerStageTileKit({ sectorId: LAZY, load: async () => { loads++; return src; } });
     try {
-      // opt-out (?v8art=0): nothing to load, legacy field
-      vi.stubGlobal('location', { search: '?v8art=0' });
-      expect(stageTileKitPending(LAZY)).toBeNull();
-      vi.unstubAllGlobals(); // default: v8art on
       expect(peekStageTileData(LAZY)).toBeNull();
       await stageTileKitPending(LAZY);
       expect(loads).toBe(1);
@@ -514,16 +510,7 @@ describe.each(STAGES)('$sectorId stage tile kit', (st) => {
   describe('runtime field', () => {
     afterEach(() => vi.unstubAllGlobals());
 
-    it('is not used under ?v8art=0 opt-out (even once decoded)', async () => {
-      await loadStageTiles(sectorId);
-      vi.stubGlobal('location', { search: '?v8art=0' });
-      expect(stageTileKitPending(sectorId)).toBeNull();
-      const field = getTerrainFieldForSector(sectorId, SEM);
-      expect(field).toBeInstanceOf(AuthoredTileTerrainField);
-      expect(field).not.toBeInstanceOf(StageTileField);
-    });
-
-    it('is used by default once the kit is decoded, for the built-in semantic grid only', async () => {
+    it('is used once the kit is decoded, for the built-in semantic grid only', async () => {
       await stageTileKitPending(sectorId);
       expect(getTerrainFieldForSector(sectorId, SEM)).toBeInstanceOf(StageTileField);
       expect(getTerrainFieldForSector(sectorId, { ...SEM })).not.toBeInstanceOf(StageTileField);

@@ -114,18 +114,14 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
   }
 
   /** Painted forest is part of the tiles: no procedural canopy sprites on top (charring queries still work). */
-  override queryCanopiesInWorldYRange(minWorldY: number, maxWorldY: number, out: TerrainStamp[]): number {
-    if (this.kit.options.legacyCanopySprites) return super.queryCanopiesInWorldYRange(minWorldY, maxWorldY, out);
+  override queryCanopiesInWorldYRange(_minWorldY: number, _maxWorldY: number, out: TerrainStamp[]): number {
     out.length = 0;
     return 0;
   }
 
   override paintTerraceRows(params: PaintTerraceRowsParams): void {
     const { out, width, bufferHeight, minWorldRow2x, maxWorldRow2x, toroidal = false } = params;
-    if (width !== RENDER_W) {
-      super.paintTerraceRows(params);
-      return;
-    }
+    if (width !== RENDER_W) return;
     if (!this.u32Out || this.u32Out.buffer !== out.buffer || this.u32Out.byteOffset !== out.byteOffset) {
       this.u32Out = new Uint32Array(out.buffer, out.byteOffset, out.length >> 2);
     }

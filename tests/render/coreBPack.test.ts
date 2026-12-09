@@ -20,7 +20,6 @@ import { huskKindForEnemyId } from '../../src/render/livingWorld';
 import { resolveV8Mapping, V8_UNIT_RIGS, type V8MappingManifest } from '../../src/render/sprites/v8Packs';
 
 const ROOT = resolve(__dirname, '../..');
-const DIR = resolve(ROOT, 'assets/sprites/core-b');
 
 interface Legacy {
   /** ENEMY_SPRITES id(s) in renderer.ts (shutter bunkers draw three poses). */
@@ -140,19 +139,5 @@ describe('v0.8 core-b: Core S4-S6 roster coverage', () => {
     const bank = V8_UNIT_RIGS.enemy_glacier_gunship?.bank;
     expect(bank).toBeDefined();
     for (const s of ['bm1', 'bp1']) expect(spriteIds.has(`${bank!.base}${s}`), s).toBe(true);
-  });
-
-  it('core-b documents the audit; any manifest it gains is schema v1 at 1 art px', () => {
-    const md = readFileSync(resolve(DIR, 'MAPPING.md'), 'utf8');
-    for (const enemy of Object.keys(LEGACY)) expect(md, enemy).toContain(`\`${enemy}\``);
-    const f = resolve(DIR, 'manifest.json');
-    if (!existsSync(f)) return;
-    const m = JSON.parse(readFileSync(f, 'utf8')) as PackManifest;
-    expect(m.version).toBe(1);
-    expect(existsSync(resolve(DIR, m.image))).toBe(true);
-    for (const s of m.sprites) {
-      expect(s.pixelScale, s.id).toBe(1);
-      expect(s.id, s.id).toMatch(/^v8[ls]_/);
-    }
   });
 });

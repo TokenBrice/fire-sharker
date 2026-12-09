@@ -23,7 +23,6 @@ import type { PlayerState, WorldState } from '@sim/state/world';
 import { BIOME_THEMES, biomeForSector } from './biomes';
 import { BOSS_S1_CHAIN_BLAST_POINTS, getBossVisualSpec, type BossVisualSpec } from './bossVisuals';
 import { FX, PLAYFIELD_H, PLAYFIELD_W, V03_LIVING } from './palette';
-import { isV8ArtEnabled } from './v8art';
 import { bankSideScale, type BankIdx } from './sprites/bakery/weaponPlanes';
 import type {
   SurfaceKind,
@@ -1152,17 +1151,12 @@ export class LivingWorldSystem {
 
     const surface = this.sampler.sampleSurface(x, y, scrollPx);
     if (surface === 'water') {
-      const emitWater = biome.waterKillGeysers || isV8ArtEnabled();
-      if (emitWater) {
-        this.emitWaterGeyserAndRipple(x, y, scrollPx);
-      }
-      if (isV8ArtEnabled()) {
-        const enemyId = this.resolveDeadGroundEnemyId(e, world);
-        if (enemyId) this.spawnHusk(huskKindForEnemyId(enemyId), x, y, scrollPx, enemyId, true);
-      }
+      this.emitWaterGeyserAndRipple(x, y, scrollPx);
+      const enemyId = this.resolveDeadGroundEnemyId(e, world);
+      if (enemyId) this.spawnHusk(huskKindForEnemyId(enemyId), x, y, scrollPx, enemyId, true);
       return {
         surface,
-        waterKill: emitWater,
+        waterKill: true,
         slagSplash: false,
         spawnCrater: false,
         huskKind: 'none',
@@ -1196,7 +1190,7 @@ export class LivingWorldSystem {
     const deadEnemyId = this.resolveDeadGroundEnemyId(e, world);
     const huskKind = deadEnemyId !== undefined ? huskKindForEnemyId(deadEnemyId) : huskKindForFallbackSize(e.size);
     if (huskKind !== 'none') {
-      this.spawnHusk(huskKind, x, y, scrollPx, isV8ArtEnabled() ? (deadEnemyId ?? null) : null);
+      this.spawnHusk(huskKind, x, y, scrollPx, deadEnemyId ?? null);
     }
     return {
       surface,
@@ -2434,18 +2428,17 @@ export class LivingWorldSystem {
         h.active = false;
         continue;
       }
-      const v8Art = isV8ArtEnabled();
-      const smokeCadence = v8Art ? (h.ageTicks < 240 ? 10 : 16) : 18;
+      const smokeCadence = h.ageTicks < 240 ? 10 : 16;
       if (!h.sinking && (h.ageTicks + h.smokePhase) % smokeCadence === 0 && screenY >= -20) {
         this.sink.spawnSmokePuff(
           h.x + this.srand() * 3,
           h.y - 2,
           0.12 + this.srand() * 0.15,
           -0.3 - this.sink.rand() * 0.2,
-          v8Art && h.ageTicks < 240 ? 10 + Math.round(this.sink.rand() * 3) : 8 + Math.round(this.sink.rand() * 3),
+          h.ageTicks < 240 ? 10 + Math.round(this.sink.rand() * 3) : 8 + Math.round(this.sink.rand() * 3),
           Math.min(HUSK_SMOKE_MAX_ALPHA, 0.45 + this.sink.rand() * 0.15),
           this.sink.rand() < 0.5 ? V03_LIVING.smokeDeep : V03_LIVING.smokeMid,
-          v8Art ? 32 : 28,
+          32,
           h.scrollAtSpawnPx,
         );
       }

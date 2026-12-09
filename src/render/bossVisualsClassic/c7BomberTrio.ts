@@ -1,16 +1,12 @@
 import type {
-  BossAnimatedLayerSpec,
   BossCoreVisualSpec,
   BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
   BossPartVisualSpec,
-  BossScarLayerSpec,
-  BossShadowPartSpec,
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 import { makeChainBlastPoints } from './shared';
 
 // Stage 7 — Polished-Silver & Yellow Twin-Prop Heavy Bomber Squadron (`boss_c7_bomber_trio`, `boss_s7.png`).
@@ -26,152 +22,6 @@ import { makeChainBlastPoints } from './shared';
 // shadow, spinning props, dorsal and tail gunners traversing, navigation lamps, burning engines and smoke trails by
 // each ship's own damage tier, and the break-ups: a shot-down wingman snaps a wing and spirals down onto the city;
 // the lead breaks in three at the end. Wingmen are drawn as sim parts (hit flash), their frame chosen by the overlay.
-
-const LEGACY_ANIMATED: readonly BossAnimatedLayerSpec[] = [
-  // Lead bomber twin propeller blur discs right on the spinners.
-  {
-    frames: ['boss_c7_thruster_0', 'boss_c7_thruster_1'],
-    offsetX: -48,
-    offsetY: 48,
-    mirrorX: false,
-    tickShift: 1,
-    placement: 'over_hull',
-  },
-  {
-    frames: ['boss_c7_thruster_1', 'boss_c7_thruster_0'],
-    offsetX: 48,
-    offsetY: 48,
-    mirrorX: true,
-    tickShift: 1,
-    placement: 'over_hull',
-  },
-  // Wing bomber prop discs: bound to the weaving wingman's live position, hidden when it is shot down.
-  {
-    frames: ['boss_c7_thruster_2', 'boss_c7_thruster_3'],
-    offsetX: -21,
-    offsetY: 21,
-    mirrorX: false,
-    tickShift: 1,
-    placement: 'over_hull',
-    partId: 'boss_c7_bomber_trio_wing_l',
-  },
-  {
-    frames: ['boss_c7_thruster_3', 'boss_c7_thruster_2'],
-    offsetX: 21,
-    offsetY: 21,
-    mirrorX: true,
-    tickShift: 1,
-    placement: 'over_hull',
-    partId: 'boss_c7_bomber_trio_wing_l',
-  },
-  {
-    frames: ['boss_c7_thruster_3', 'boss_c7_thruster_2'],
-    offsetX: -21,
-    offsetY: 21,
-    mirrorX: false,
-    tickShift: 1,
-    placement: 'over_hull',
-    partId: 'boss_c7_bomber_trio_wing_r',
-  },
-  {
-    frames: ['boss_c7_thruster_2', 'boss_c7_thruster_3'],
-    offsetX: 21,
-    offsetY: 21,
-    mirrorX: true,
-    tickShift: 1,
-    placement: 'over_hull',
-    partId: 'boss_c7_bomber_trio_wing_r',
-  },
-];
-
-// Hull-masked mirrored half-hull strips (88×140 2×) over wing root, glove, nacelle & fuselage.
-const LEGACY_SCARS: readonly BossScarLayerSpec[] = [
-  {
-    tierSprites: ['boss_c7_hull_scar_1', 'boss_c7_hull_scar_2', 'boss_c7_hull_scar_3'],
-    offsetX: -24,
-    offsetY: 4,
-    mirrorX: true,
-  },
-  {
-    tierSprites: ['boss_c7_hull_scar_1', 'boss_c7_hull_scar_2', 'boss_c7_hull_scar_3'],
-    offsetX: 24,
-    offsetY: 4,
-    mirrorX: false,
-  },
-];
-
-const LEGACY_CORES: readonly BossCoreVisualSpec[] = [
-  {
-    corePartId: 'boss_c7_bomber_trio_core',
-    armorGroup: 0,
-    offsetX: 0,
-    offsetY: 6,
-    lockedSpriteId: 'boss_c7_core_locked',
-    baySpriteId: 'boss_c7_core_bay',
-    exposedSpriteId: 'boss_c7_core_exposed',
-    shutter: {
-      leftSpriteId: 'boss_c7_shutter_left',
-      rightSpriteId: 'boss_c7_shutter_right',
-      pocketHalfWPx: 11,
-      maxVisibleH2x: 40,
-      retractFactor: 0.78,
-    },
-    coreLightRgb: [1.0, 0.82, 0.28],
-    coreLightRadius2x: 120,
-    coreLightIntensity: 0.44,
-    emitsTelegraph: true,
-  },
-];
-
-const LEGACY_PARTS: readonly BossPartVisualSpec[] = [
-  {
-    partId: 'boss_c7_bomber_trio_wing_l',
-    armorGroup: 0,
-    offsetX: -76,
-    offsetY: -22,
-    liveSpriteId: 'boss_c7_wing_l',
-    wreckedSpriteId: 'boss_c7_turret_wreck',
-    aimsAtPlayer: false,
-    hideWhenWrecked: true,
-  },
-  {
-    partId: 'boss_c7_bomber_trio_wing_r',
-    armorGroup: 0,
-    offsetX: 76,
-    offsetY: -22,
-    liveSpriteId: 'boss_c7_wing_r',
-    wreckedSpriteId: 'boss_c7_turret_wreck_1',
-    aimsAtPlayer: false,
-    hideWhenWrecked: true,
-  },
-  {
-    partId: 'boss_c7_bomber_trio_turret_l',
-    armorGroup: 0,
-    offsetX: -24,
-    offsetY: 34,
-    liveSpriteId: 'boss_c7_turret_l',
-    wreckedSpriteId: 'boss_c7_turret_wreck_1',
-    aimsAtPlayer: true,
-  },
-  {
-    partId: 'boss_c7_bomber_trio_turret_r',
-    armorGroup: 0,
-    offsetX: 24,
-    offsetY: 34,
-    liveSpriteId: 'boss_c7_turret_r',
-    wreckedSpriteId: 'boss_c7_turret_wreck',
-    aimsAtPlayer: true,
-  },
-];
-
-// Razor-sharp airplane shadows: lead hull + one per wing bomber tracking its live weave.
-const LEGACY_SHADOWS: readonly BossShadowPartSpec[] = [
-  { spriteId: 'boss_c7_hull', offsetX: 0, offsetY: 0, alphaScale: 0.84 },
-  { spriteId: 'boss_c7_wing_l', offsetX: -76, offsetY: -22, alphaScale: 0.84, partId: 'boss_c7_bomber_trio_wing_l' },
-  { spriteId: 'boss_c7_wing_r', offsetX: 76, offsetY: -22, alphaScale: 0.84, partId: 'boss_c7_bomber_trio_wing_r' },
-];
-
-const LEGACY_BLASTS = makeChainBlastPoints(80, 40);
 
 /** v0.8 pack sprite ids (assets/sprites/c7-boss) are outside the legacy `SpriteId` union. */
 const sid = (id: string): SpriteId => id as SpriteId;
@@ -548,57 +398,78 @@ const V8_HULL_NONE = sid('v8b_c7_none');
 const V8_BLANK = sid('v8b_c7_blank');
 const V8_CORES: readonly BossCoreVisualSpec[] = [
   {
-    ...LEGACY_CORES[0]!,
+    corePartId: 'boss_c7_bomber_trio_core',
+    armorGroup: 0,
+    offsetX: 0,
+    offsetY: 6,
+    lockedSpriteId: 'boss_c7_core_locked',
+    baySpriteId: 'boss_c7_core_bay',
+    exposedSpriteId: 'boss_c7_core_exposed',
     shutter: { leftSpriteId: 'boss_c7_shutter_left', rightSpriteId: 'boss_c7_shutter_right', pocketHalfWPx: 11, maxVisibleH2x: 46, retractFactor: 0.8 },
     coreLightRgb: [1.0, 0.66, 0.2],
     coreLightRadius2x: 110,
     coreLightIntensity: 0.5,
+    emitsTelegraph: true,
   },
 ];
 const V8_PARTS: readonly BossPartVisualSpec[] = [
   {
-    ...LEGACY_PARTS[0]!,
+    partId: 'boss_c7_bomber_trio_wing_l',
+    armorGroup: 0,
+    offsetX: -76,
+    offsetY: -22,
     get liveSpriteId(): SpriteId { return sid(wingFrame.wl); },
+    wreckedSpriteId: 'boss_c7_turret_wreck',
+    aimsAtPlayer: false,
+    hideWhenWrecked: true,
   },
   {
-    ...LEGACY_PARTS[1]!,
+    partId: 'boss_c7_bomber_trio_wing_r',
+    armorGroup: 0,
+    offsetX: 76,
+    offsetY: -22,
     get liveSpriteId(): SpriteId { return sid(wingFrame.wr); },
+    wreckedSpriteId: 'boss_c7_turret_wreck_1',
+    aimsAtPlayer: false,
+    hideWhenWrecked: true,
   },
   // glove turrets resolve through the 9-direction set; their wreck is drawn (and burns) in the overlay
-  { ...LEGACY_PARTS[2]!, hideWhenWrecked: true },
-  { ...LEGACY_PARTS[3]!, hideWhenWrecked: true },
+  {
+    partId: 'boss_c7_bomber_trio_turret_l',
+    armorGroup: 0,
+    offsetX: -24,
+    offsetY: 34,
+    liveSpriteId: 'boss_c7_turret_l',
+    wreckedSpriteId: 'boss_c7_turret_wreck_1',
+    aimsAtPlayer: true,
+    hideWhenWrecked: true,
+  },
+  {
+    partId: 'boss_c7_bomber_trio_turret_r',
+    armorGroup: 0,
+    offsetX: 24,
+    offsetY: 34,
+    liveSpriteId: 'boss_c7_turret_r',
+    wreckedSpriteId: 'boss_c7_turret_wreck',
+    aimsAtPlayer: true,
+    hideWhenWrecked: true,
+  },
 ];
 const V8_BLASTS = makeChainBlastPoints(58, 36);
-
-// ── Spec: legacy data with the flag off (byte-identical), bomber-trio data with `?v8art=1` ─────────────────────────
 
 export const BOSS_C7_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_c7_bomber_trio',
   sectorId: 'classic_s7',
   layer: 'air',
-  get hullSpriteId(): SpriteId {
-    return isV8ArtEnabled() ? V8_HULL_NONE : 'boss_c7_hull';
-  },
+  hullSpriteId: V8_HULL_NONE,
   hullOffsetX: 0,
   hullOffsetY: 0,
-  get splitHulkSpriteId(): SpriteId {
-    return isV8ArtEnabled() ? V8_BLANK : 'boss_c7_hulk_split';
-  },
-  get animatedLayers(): readonly BossAnimatedLayerSpec[] {
-    return isV8ArtEnabled() ? [] : LEGACY_ANIMATED;
-  },
-  get scarLayers(): readonly BossScarLayerSpec[] {
-    return isV8ArtEnabled() ? [] : LEGACY_SCARS;
-  },
-  get cores(): readonly BossCoreVisualSpec[] {
-    return isV8ArtEnabled() ? V8_CORES : LEGACY_CORES;
-  },
-  get parts(): readonly BossPartVisualSpec[] {
-    return isV8ArtEnabled() ? V8_PARTS : LEGACY_PARTS;
-  },
-  get shadowParts(): readonly BossShadowPartSpec[] {
-    return isV8ArtEnabled() ? [] : LEGACY_SHADOWS;
-  },
+  splitHulkSpriteId: V8_BLANK,
+  animatedLayers: [],
+  scarLayers: [],
+  cores: V8_CORES,
+  parts: V8_PARTS,
+  shadowParts: [],
   trackRuts: [],
   arcSocketOffsets: [
     [-76, -22],
@@ -606,13 +477,7 @@ export const BOSS_C7_VISUAL_SPEC: BossVisualSpec = {
     [-24, 34],
     [24, 34],
   ],
-  get chainBlastPoints(): readonly (readonly [number, number])[] {
-    return isV8ArtEnabled() ? V8_BLASTS : LEGACY_BLASTS;
-  },
-  get overlay(): BossVisualSpec['overlay'] {
-    return isV8ArtEnabled() ? v8C7Overlay : undefined;
-  },
-  get hulkWhole(): boolean {
-    return isV8ArtEnabled();
-  },
+  chainBlastPoints: V8_BLASTS,
+  overlay: v8C7Overlay,
+  hulkWhole: true,
 };

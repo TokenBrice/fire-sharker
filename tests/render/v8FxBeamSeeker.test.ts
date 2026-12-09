@@ -261,7 +261,7 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     expect(new Set(V8_BEAM_CORE_IDS[6].map((id) => Buffer.from(sprites.get(id)!.rgba).toString('base64'))).size).toBe(4);
   });
 
-  it('routes every beam class and v0.7 Overhaul variant to v0.8 art under the flag, legacy art with the flag off', () => {
+  it('routes every beam class and v0.7 Overhaul variant to v0.8 art', () => {
     const rail1 = overhaulBit('wu_beam_rail_1');
     const rail3 = rail1 | overhaulBit('wu_beam_rail_2') | overhaulBit('wu_beam_rail_3');
     const cases: readonly [Partial<PlayerShotSlot>, string][] = [
@@ -282,7 +282,6 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     for (const [o, prefix] of cases) {
       const s = shot(o);
       expect(playerShotSpriteId(s, undefined, true), JSON.stringify(o)).toMatch(new RegExp(`^${prefix}`));
-      expect(playerShotSpriteId(s, undefined, false), JSON.stringify(o)).toMatch(/^shot_beam_/);
     }
     // 4-frame scroll follows `ageTicks & 3`.
     expect(new Set([0, 1, 2, 3].map((a) => playerShotSpriteId(shot({ ageTicks: a }), undefined, true))).size).toBe(4);
@@ -316,9 +315,6 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     // Wasp Escort Ring orbit drones
     const orbiter = shot({ weaponId: 'wpn_seeker', shotBehavior: SHOT_BEHAVIOR.ORBIT, vx: 0, vy: 0, orbitAngleAng: 256, orbitAngVelAng: 12 });
     expect(playerShotSpriteId(orbiter, undefined, true)).toMatch(/^v8_shot_seeker_wasp_d\d\d_\d$/);
-    expect(playerShotSpriteId(orbiter, undefined, false)).toBe('shot_wingman_dart');
-    // Flag off: legacy ids
-    expect(playerShotSpriteId(shot({ weaponId: 'wpn_seeker', weaponLevel: 4, shotClass: 0 }), undefined, false)).toBe('shot_seeker_lv4');
     // Every heading sprite holds a lime body, a dark outline and a hot thruster.
     for (const k of V8_SEEKER_KINDS) {
       for (let d = 0; d < 16; d++) {

@@ -6,7 +6,7 @@
 //     [--checkpoints start,mid,late,boss] [--viewport 1920x1080] [--port 4195] [--seed 7]
 //     [--filmstrip N --step TICKS --filmstrip-at mid]   N consecutive frames TICKS sim ticks apart (deterministic clock)
 //     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
-//     [--query v8art=0]  optional URL query string passed to the page (v0.8 art is the default; use v8art=0 for legacy)
+//     [--query crt=off]  optional URL query string passed to the page (e.g. crt=off, graphics=high)
 //     [--hold-fire]      pilot does not shoot (judge unit art without hit-flash and kills)
 //     [--weapon wpn_flamer]  P1 plane (= weapon, v0.7 weapon-bound planes). Default wpn_flamer (MK-I Fire Shark,
 //                        whose v0.8 art loads via `v7-planes-props` pack `replaces` and `src/render/sprites/v8PlaneRigs.ts`).

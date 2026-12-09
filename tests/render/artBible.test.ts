@@ -3,7 +3,7 @@
 // Never runs a generator; reads the committed PNG + manifest only.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RENDER_LAYERS } from '../../src/render/palette';
@@ -14,14 +14,6 @@ const SPRITES = resolve(ROOT, 'assets/sprites');
 
 /** Pinned hashes of committed packs (update deliberately when the art changes). */
 const PINNED: Readonly<Record<string, { manifest: string; image: string }>> = {
-  'pilot-l': {
-    manifest: '0d72cbf570bb2596e8f8170e7506e89cc10804215346b29e2a8ac4dc75b5989b',
-    image: '5991157a6fd1168db33316a9bb4462522501cca6192bfe0cf8af6b6eec012f04',
-  },
-  'pilot-s': {
-    manifest: '16b06e7326f622cbe0204a732a27ad9190f48382db9f2937e327c44c60d841d1',
-    image: 'c2b643936a195fad74ef4cc65bc8f2a97f30cb22a01fad59043e927533723d03',
-  },
   // a1: re-pinned s2-small after #17 gold medal dark rim + cool-white glint ring/sparkle
   's2-small': {
     manifest: 'add989ed9c82b72fe50c4a64c3227a4827f5ddeea9e14874dc58f77ad8db0075',
@@ -51,26 +43,6 @@ const OUTLINE = (UNITS.shared as { outline: string }).outline.toLowerCase();
 const ALLOWED = new Set<string>([OUTLINE]);
 for (const v of Object.values(UNITS)) if (Array.isArray(v)) for (const c of v as string[]) ALLOWED.add(c.toLowerCase());
 
-const REQUIRED_SUFFIXES = [
-  ...['bm2', 'bm1', 'b0', 'bp1', 'bp2'].map((b) => `player_${b}`),
-  'tank_light_hull',
-  ...Array.from({ length: 16 }, (_, i) => `tank_light_turret_d${String(i).padStart(2, '0')}`),
-  'tank_light_wreck',
-  'gunboat_hull',
-  ...Array.from({ length: 9 }, (_, i) => `gunboat_turret_d${String(i).padStart(2, '0')}`),
-  'gunboat_wreck',
-];
-
-/** Opaque bounding-box size classes (plan §3.2 targets, with a small tolerance for outline and shape). */
-const SIZE_CLASS: readonly [RegExp, [number, number], [number, number]][] = [
-  [/^player_b0$/, [32, 36], [24, 38]],
-  [/^player_b(m|p)[12]$/, [24, 36], [24, 38]],
-  [/^tank_light_hull$/, [24, 30], [28, 34]],
-  [/^tank_light_turret_d00$/, [12, 20], [16, 24]],
-  [/^gunboat_hull$/, [20, 26], [40, 48]],
-  [/_wreck$/, [16, 30], [20, 48]],
-];
-
 const hex = (r: number, g: number, b: number) => `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 function hsv(r: number, g: number, b: number): [number, number, number] {
   const mx = Math.max(r, g, b) / 255, mn = Math.min(r, g, b) / 255, d = mx - mn;
@@ -84,27 +56,6 @@ function hsv(r: number, g: number, b: number): [number, number, number] {
 }
 
 interface Sprite { id: string; w: number; h: number; px: (x: number, y: number) => [number, number, number, number] }
-
-function loadPacks(): { dir: string; letter: string; manifest: Manifest; png: Buffer; manifestRaw: Buffer; sprites: Sprite[] }[] {
-  if (!existsSync(SPRITES)) return [];
-  return readdirSync(SPRITES)
-    .filter((d) => /^pilot-[a-z]$/.test(d) && existsSync(resolve(SPRITES, d, 'manifest.json')))
-    .map((dir) => {
-      const manifestRaw = readFileSync(resolve(SPRITES, dir, 'manifest.json'));
-      const manifest = JSON.parse(manifestRaw.toString('utf8')) as Manifest;
-      const png = readFileSync(resolve(SPRITES, dir, manifest.image));
-      const img = decodePng(png);
-      const sprites = manifest.sprites.map((e): Sprite => ({
-        id: e.id, w: e.w, h: e.h,
-        px: (x, y) => {
-          if (x < 0 || y < 0 || x >= e.w || y >= e.h) return [0, 0, 0, 0];
-          const i = ((e.y + y) * img.width + e.x + x) * 4;
-          return [img.data[i]!, img.data[i + 1]!, img.data[i + 2]!, img.data[i + 3]!];
-        },
-      }));
-      return { dir, letter: dir.slice(-1), manifest, png, manifestRaw, sprites };
-    });
-}
 
 function stats(s: Sprite) {
   const colours = new Set<string>();
@@ -137,95 +88,6 @@ function stats(s: Sprite) {
     bbox: [x1 - x0 + 1, y1 - y0 + 1] as [number, number],
   };
 }
-
-const packs = loadPacks();
-
-describe('v0.8 art bible: pilot sprite packs', () => {
-  it('finds the Track L pack', () => {
-    expect(packs.map((p) => p.dir)).toContain('pilot-l');
-  });
-
-  for (const pack of packs) {
-    const prefix = `v8${pack.letter}_`;
-    describe(pack.dir, () => {
-      it('manifest v1 schema, pixelScale 1, ids prefixed, frames inside the sheet', () => {
-        const img = decodePng(pack.png);
-        expect(pack.manifest.version).toBe(1);
-        expect(typeof pack.manifest.generator).toBe('string');
-        const ids = new Set<string>();
-        for (const e of pack.manifest.sprites) {
-          expect(e.id.startsWith(prefix), e.id).toBe(true);
-          expect(ids.has(e.id), `duplicate ${e.id}`).toBe(false);
-          ids.add(e.id);
-          expect(e.pixelScale).toBe(1);
-          expect(RENDER_LAYERS as readonly string[]).toContain(e.layer);
-          expect(Number.isInteger(e.anchorX) && Number.isInteger(e.anchorY)).toBe(true);
-          expect(e.anchorX >= 0 && e.anchorX <= e.w && e.anchorY >= 0 && e.anchorY <= e.h, e.id).toBe(true);
-          expect(e.x >= 0 && e.y >= 0 && e.x + e.w <= img.width && e.y + e.h <= img.height, e.id).toBe(true);
-          expect(typeof e.silhouette).toBe('boolean');
-          expect(Array.isArray(e.tags)).toBe(true);
-        }
-      });
-
-      it('frame sets are complete and same-size within a set', () => {
-        const byId = new Map(pack.manifest.sprites.map((e) => [e.id.slice(prefix.length), e]));
-        for (const s of REQUIRED_SUFFIXES) expect(byId.has(s), `${prefix}${s}`).toBe(true);
-        for (const set of ['player_b', 'player_prop_', 'tank_light_turret_d', 'gunboat_turret_d', 'tank_light_hull_d']) {
-          const sizes = new Set([...byId].filter(([k]) => k.startsWith(set)).map(([, e]) => `${e.w}x${e.h}:${e.anchorX},${e.anchorY}`));
-          expect(sizes.size <= 1, `${set}* frames differ in size/anchor: ${[...sizes].join(' ')}`).toBe(true);
-        }
-      });
-
-      // The per-sprite style thresholds below were calibrated on the Track L generator. Tracks S and P are
-      // Phase 1 shootout contenders judged by eye at the gate (hand-placed single-pixel highlights count as
-      // "orphans" here); their thresholds are set once the owner picks the track per size class.
-      const strictStyle = pack.dir === 'pilot-l';
-      for (const s of strictStyle ? pack.sprites : []) {
-        const short = s.id.slice(prefix.length);
-        it(`${s.id}: size class, ≤16 ramp colours, no orphans/semi-alpha/bullet band, selective dark edge, top-left light`, () => {
-          const st = stats(s);
-          for (const [re, [wMin, wMax], [hMin, hMax]] of SIZE_CLASS) {
-            if (!re.test(short)) continue;
-            expect(st.bbox[0], `${s.id} width`).toBeGreaterThanOrEqual(wMin);
-            expect(st.bbox[0], `${s.id} width`).toBeLessThanOrEqual(wMax);
-            expect(st.bbox[1], `${s.id} height`).toBeGreaterThanOrEqual(hMin);
-            expect(st.bbox[1], `${s.id} height`).toBeLessThanOrEqual(hMax);
-          }
-          expect(st.colours.size, `${s.id} colours`).toBeLessThanOrEqual(16);
-          const strays = [...st.colours].filter((c) => !ALLOWED.has(c));
-          expect(strays, `${s.id} colours outside units.json ramps`).toEqual([]);
-          expect(st.orphans, `${s.id} orphan pixels`).toBe(0);
-          expect(st.semi, `${s.id} semi-transparent pixels`).toBe(0);
-          expect(st.forbidden, `${s.id} bullet-band pixels`).toBe(0);
-          expect(st.darkEdgeFrac, `${s.id} dark-edge fraction`).toBeGreaterThanOrEqual(0.35);
-          expect(st.darkEdgeFrac, `${s.id} dark-edge fraction`).toBeLessThanOrEqual(0.85);
-          // One key light, top-left, in every frame: edges facing up/left are brighter than edges facing down/right.
-          expect(st.litMean - st.shadowMean, `${s.id} lit side`).toBeGreaterThan(0.12);
-        });
-      }
-
-      it('direction frames keep the light on the same side (no rotated pixels)', () => {
-        if (!strictStyle) return;
-        for (const set of ['tank_light_turret_d', 'gunboat_turret_d', 'tank_light_hull_d']) {
-          const frames = pack.sprites.filter((s) => s.id.slice(prefix.length).startsWith(set));
-          if (!frames.length) continue;
-          const deltas = frames.map((f) => { const st = stats(f); return st.litMean - st.shadowMean; });
-          expect(Math.min(...deltas), `${set}* weakest lit-side contrast`).toBeGreaterThan(0.12);
-        }
-      });
-
-      it('asset hashes', () => {
-        const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
-        if (pack.manifest.imageSha256 !== undefined) expect(sha(pack.png)).toBe(pack.manifest.imageSha256);
-        const pin = PINNED[pack.dir];
-        if (pin) {
-          expect(sha(pack.manifestRaw), `${pack.dir}/manifest.json`).toBe(pin.manifest);
-          expect(sha(pack.png), `${pack.dir}/${pack.manifest.image}`).toBe(pin.image);
-        }
-      });
-    });
-  }
-});
 
 describe('v0.8 art bible: Stage 2 small pack (s2-small)', () => {
   const dir = 's2-small';

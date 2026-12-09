@@ -34,7 +34,6 @@ describe('classic_s3 tile terrain (w3)', () => {
     expect(kit.options.animateSea).toBe(true);
     expect(kit.options.glints).toBe(true);
     expect(kit.options.seaTicksPerFrame).toBe(10);
-    expect(kit.options.legacyWaterFilter).toBe(false);
     expect(kit.def.landmarks?.spritePrefix).toBe('v8p_lm_s3_');
     expect(tileset.colors.slice(1, 21)).toEqual(palette.sea.map((c) => c.toLowerCase()));
   });

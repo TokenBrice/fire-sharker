@@ -12,6 +12,59 @@ import { PLAYFIELD_H } from '../palette';
 
 export type { SectorTilemapDef, SemanticTileKind };
 
+/** Toroidal buffer height in native 2× pixels (`720 + 60` spare rows for shake + scroll). */
+export const TERRACE_BUF_H = 780;
+
+/** Full 2× pixel horizontal span for the west river gorge envelope (`x ∈ [0..140]` 2× px). */
+export const RIVER_ENVELOPE_MAX_X_2X = 140;
+
+/** Deterministic hash in `[0, 1)` for analytic canopy/stamp placement. */
+export function ihash(x: number, y: number): number {
+  let h = Math.imul((x | 0) ^ 0x27d4eb2d, 0x165667b1) ^ Math.imul((y | 0) ^ 0x9e3779b9, 0x85ebca77);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  h ^= h >>> 12;
+  return (h >>> 0) * (1 / 4294967296);
+}
+
+/** Deterministic smooth value noise in `[0, 1)`. */
+export function vnoise(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = ihash(ix, iy);
+  const b = ihash(ix + 1, iy);
+  const c = ihash(ix, iy + 1);
+  const d = ihash(ix + 1, iy + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+/** Write a straight or premultiplied RGBA pixel from a 24-bit RGB hex. */
+export function writePx(
+  out: Uint8ClampedArray,
+  idx: number,
+  hex: number,
+  a: number,
+  premultiply: boolean,
+): void {
+  const r = (hex >>> 16) & 255;
+  const g = (hex >>> 8) & 255;
+  const b = hex & 255;
+  if (premultiply && a < 255) {
+    out[idx] = ((r * a + 127) / 255) | 0;
+    out[idx + 1] = ((g * a + 127) / 255) | 0;
+    out[idx + 2] = ((b * a + 127) / 255) | 0;
+    out[idx + 3] = a;
+  } else {
+    out[idx] = r;
+    out[idx + 1] = g;
+    out[idx + 2] = b;
+    out[idx + 3] = a;
+  }
+}
+
 /** Deterministic bridge placement cadence along world-Y (logical px). */
 export const BRIDGE_OFFSET_Y = 390;
 export const BRIDGE_SPACING_Y = 420;
@@ -150,10 +203,6 @@ export interface BiomeTerrainField extends TerrainSurfaceSampler {
   waterCorridorBounds2x(): WaterCorridorBounds2x;
   /** Paint L0c terrace rows into `params.out`. */
   paintTerraceRows(params: PaintTerraceRowsParams): void;
-  /** Paint L0a deep backdrop / riverbed into `out` (`RENDER_W × WATER_BUF_H` RGBA). */
-  paintDeepBackdrop(out: Uint8ClampedArray, theme: BiomeThemeDef, premultiply?: boolean): void;
-  /** Paint L0b water / slag / cloud-sea backdrop into `out` (`RENDER_W × WATER_BUF_H` RGBA). */
-  paintWaterBackdrop(out: Uint8ClampedArray, theme: BiomeThemeDef, premultiply?: boolean): void;
   /** Monotonic counter bumped whenever the transition ledger changes or resets. */
   getLedgerRevision(): number;
   /** Monotonic counter bumped on every `reset()`. */

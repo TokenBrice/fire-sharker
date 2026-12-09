@@ -15,7 +15,6 @@ import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import { FX_SCALE } from '@sim/constants';
 import { createWorldState, type WorldState } from '@sim/state/world';
-import { BIOME_IDS, BIOME_THEMES } from '@render/biomes';
 import {
   BOSS_S1_VISUAL_SPEC,
   registerBossVisualSpec,
@@ -28,7 +27,6 @@ import {
   COLOR_BLIND_MODES,
   ENEMY_BULLET_HUE_BAND,
   FORBIDDEN_BULLET_BAND,
-  TERRAIN_LIMITS,
   WEAPON,
   applyColorMatrix,
   isInForbiddenBulletBand,
@@ -40,10 +38,12 @@ import {
   ATMOSPHERE_LIGHT_FRAG,
   AtmosphereLightFilter,
   BALANCED_MAX_LIGHTS,
+  DEFAULT_FILTER_VERT,
   MAX_DYNAMIC_LIGHTS,
   SharedLightBuffer,
   evalCloudShadowMask,
   evalL0TerrainRgb,
+  fastCos,
   packDynamicLights,
 } from '@render/shaders/atmosphereLightFilter';
 import {
@@ -57,15 +57,6 @@ import {
 } from '@render/shaders/chromaGate';
 import { isWebGL2Context, prepareGlsl300, probeGlProgram, type GlProbeContext } from '@render/shaders/glProbe';
 import { SHARP_BILINEAR_FRAG, SHARP_BILINEAR_VERT } from '@render/shaders/sharpBilinearFilter';
-import {
-  DEFAULT_FILTER_VERT,
-  WATER_FILTER_FRAG,
-  WATER_MAX_CAUSTIC_STRENGTH,
-  WATER_MODE_MAX_SAT,
-  WaterFilter,
-  evalWaterCausticRgb,
-  fastCos,
-} from '@render/shaders/waterFilter';
 import type { ExplosionFx } from '@render/vfx';
 
 function hsvToRgb01(hDeg: number, s: number, v: number): [number, number, number] {
@@ -274,7 +265,7 @@ describe('WT3A — glProbe silent WebGL2 capability & shader compilation probe',
     try {
       const mock = makeMockGl({ vertOk: true, fragOk: true, linkOk: true });
       expect(isWebGL2Context(mock.gl)).toBe(true);
-      expect(probeGlProgram(mock.gl, DEFAULT_FILTER_VERT, WATER_FILTER_FRAG)).toBe(true);
+      expect(probeGlProgram(mock.gl, DEFAULT_FILTER_VERT, ATMOSPHERE_LIGHT_FRAG)).toBe(true);
       expect(mock.createdShaders).toHaveLength(2);
       expect(mock.deletedShaders).toHaveLength(2);
       expect(mock.createdPrograms).toHaveLength(1);
@@ -304,8 +295,8 @@ describe('WT3A — glProbe silent WebGL2 capability & shader compilation probe',
         expect(mock.deletedPrograms).toHaveLength(cfg.expectProg);
       }
 
-      expect(probeGlProgram(null, DEFAULT_FILTER_VERT, WATER_FILTER_FRAG)).toBe(false);
-      expect(probeGlProgram(undefined, DEFAULT_FILTER_VERT, WATER_FILTER_FRAG)).toBe(false);
+      expect(probeGlProgram(null, DEFAULT_FILTER_VERT, ATMOSPHERE_LIGHT_FRAG)).toBe(false);
+      expect(probeGlProgram(undefined, DEFAULT_FILTER_VERT, ATMOSPHERE_LIGHT_FRAG)).toBe(false);
       expect(isWebGL2Context(null)).toBe(false);
       expect(isWebGL2Context({ createShader() {} })).toBe(false);
       expect(prepareGlsl300('void main() {}')).toBe('#version 300 es\nprecision highp float;\nvoid main() {}');
@@ -380,28 +371,8 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
     expect(count).toBe(1);
     expect(buf.posRad[0]).toBe(135 * RENDER_SCALE + 4);
     expect(buf.posRad[1]).toBe(90 * RENDER_SCALE - 2);
-    // Default (v0.8 S1 Colossus rig): coreLightRadius2x = 120; legacy opt-out (?v8art=0): 110.
+    // v0.8 S1 Colossus rig: coreLightRadius2x = 120
     expect(buf.posRad[2]).toBe(120);
-    window.history.replaceState(null, '', '/?v8art=0');
-    try {
-      const legacyBuf = new SharedLightBuffer();
-      const legacyCount = packDynamicLights(legacyBuf, {
-        world,
-        explosions: [],
-        scrollPx: 0,
-        vfxTick: 6,
-        bossShutterOpenT: 1,
-        alpha: 1,
-        shakeXPx: 4,
-        shakeYPx: -2,
-        maxLights: MAX_DYNAMIC_LIGHTS,
-        reducedFlash: false,
-      });
-      expect(legacyCount).toBe(1);
-      expect(legacyBuf.posRad[2]).toBe(110);
-    } finally {
-      window.history.replaceState(null, '', '/');
-    }
     expect(buf.colorInt[0]).toBeCloseTo(1.0, 4);
     expect(buf.colorInt[1]).toBeCloseTo(0.62, 4);
     expect(buf.colorInt[2]).toBeCloseTo(0.14, 4);
@@ -817,17 +788,10 @@ describe('WT3A — packDynamicLights & SharedLightBuffer', () => {
 });
 
 describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer isolation', () => {
-  it('enforces GLSL ES 3.00 headers, chromaGate & uInputClamp on lighting/water shaders, and NO chromaGate on present pass', () => {
+  it('enforces GLSL ES 3.00 headers, chromaGate & uInputClamp on lighting shader, and NO chromaGate on present pass', () => {
     expect(CHROMA_GATE_GLSL).toContain('vec3 chromaGate(vec3 rgb)');
     expect(DEFAULT_FILTER_VERT.startsWith('#version 300 es')).toBe(true);
     expect(SHARP_BILINEAR_VERT.startsWith('#version 300 es')).toBe(true);
-
-    expect(WATER_FILTER_FRAG.startsWith('#version 300 es')).toBe(true);
-    expect(WATER_FILTER_FRAG).toContain('chromaGate(');
-    expect(WATER_FILTER_FRAG).toContain('uInputClamp');
-    expect(WATER_FILTER_FRAG).toContain('uniform vec4 uGlobalFrame;');
-    expect(WATER_FILTER_FRAG).toContain('uOutputFrame.xy + uGlobalFrame.xy - uShakePx');
-    expect(WATER_FILTER_FRAG).toContain('c.rgb / c.a');
 
     expect(ATMOSPHERE_LIGHT_FRAG.startsWith('#version 300 es')).toBe(true);
     expect(ATMOSPHERE_LIGHT_FRAG).toContain('chromaGate(');
@@ -842,18 +806,13 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
     expect(ATMOSPHERE_LIGHT_FRAG).not.toContain('smoothstep(0.6, 0.9, c.a)');
     expect(ATMOSPHERE_LIGHT_FRAG).toContain('clampMaxValue(');
 
-    // Verify ZERO reversed smoothstep(edge0, edge1, ...) calls exist in either custom shader
-    for (const [name, src] of [
-      ['WATER_FILTER_FRAG', WATER_FILTER_FRAG],
-      ['ATMOSPHERE_LIGHT_FRAG', ATMOSPHERE_LIGHT_FRAG],
-    ] as const) {
-      const matches = [...src.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g)];
-      expect(matches.length, `${name} should contain numeric smoothstep calls`).toBeGreaterThan(0);
-      for (const m of matches) {
-        const edge0 = Number(m[1]);
-        const edge1 = Number(m[2]);
-        expect(edge0, `${name} reversed smoothstep(${edge0}, ${edge1}, ...)`).toBeLessThan(edge1);
-      }
+    // Verify ZERO reversed smoothstep(edge0, edge1, ...) calls exist in the custom shader
+    const matches = [...ATMOSPHERE_LIGHT_FRAG.matchAll(/smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g)];
+    expect(matches.length, 'ATMOSPHERE_LIGHT_FRAG should contain numeric smoothstep calls').toBeGreaterThan(0);
+    for (const m of matches) {
+      const edge0 = Number(m[1]);
+      const edge1 = Number(m[2]);
+      expect(edge0, `ATMOSPHERE_LIGHT_FRAG reversed smoothstep(${edge0}, ${edge1}, ...)`).toBeLessThan(edge1);
     }
 
     // SharpBilinearFilter runs AFTER L6 bullets are composited into sceneRT — MUST NOT apply chromaGate!
@@ -862,14 +821,14 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
     expect(SHARP_BILINEAR_FRAG).not.toContain('chromaGate');
   });
 
-  it('proves fastCos polarity, C1 scroll-wrap continuity across 2047.99 -> 0.0, and the v0.8 value/caustic caps (high_contrast only)', () => {
+  it('proves fastCos polarity, C1 scroll-wrap continuity across 2047.99 -> 0.0, and the v0.8 value caps (high_contrast only)', () => {
     // 1. fastCos polarity matches +cos(x): fastCos(0) == +1, fastCos(pi) == -1, fastCos(pi/2) == 0
     expect(fastCos(0)).toBeCloseTo(1.0, 5);
     expect(fastCos(Math.PI)).toBeCloseTo(-1.0, 5);
     expect(fastCos(Math.PI / 2)).toBeCloseTo(0.0, 5);
     expect(fastCos(2 * Math.PI)).toBeCloseTo(1.0, 5);
 
-    // 2. Exact C1 continuity across scrollPx wrapping 2047.99 -> 0.0 over ALL 6 WaterShaderModes + cloud shadow
+    // 2. Exact C1 continuity across scrollPx wrapping 2047.99 -> 0.0 for cloud shadow
     let maxCloudDelta = 0;
     for (let y = 0; y < RENDER_H; y += 2) {
       for (let x = 0; x < RENDER_W; x += 2) {
@@ -880,100 +839,6 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
       }
     }
     expect(maxCloudDelta).toBeLessThan(0.01);
-
-    const modeOutputs = new Map<string, readonly [number, number, number]>();
-    for (const biomeId of BIOME_IDS) {
-      const biome = BIOME_THEMES[biomeId];
-      const baseHex = biome.palette.shallowWater;
-      const br = ((baseHex >>> 16) & 255) / 255;
-      const bg = ((baseHex >>> 8) & 255) / 255;
-      const bb = (baseHex & 255) / 255;
-      const maxSat = WATER_MODE_MAX_SAT[biome.waterMode];
-      let maxWaterDelta = 0;
-      const leaks: string[] = [];
-
-      for (let y = 0; y < RENDER_H; y += 4) {
-        for (let x = 0; x < RENDER_W; x += 4) {
-          const wBefore = evalWaterCausticRgb({
-            r: br,
-            g: bg,
-            b: bb,
-            x,
-            y,
-            time: 12.5,
-            scrollPx: 2047.99,
-            shakeXPx: 2,
-            shakeYPx: -2,
-            causticStrength: biome.causticStrength,
-            currentSpeed: biome.waterCurrentSpeed,
-            waterMode: biome.waterMode,
-            maxValue: 1.0,
-          });
-          const wAfter = evalWaterCausticRgb({
-            r: br,
-            g: bg,
-            b: bb,
-            x,
-            y,
-            time: 12.5,
-            scrollPx: 0.0,
-            shakeXPx: 2,
-            shakeYPx: -2,
-            causticStrength: biome.causticStrength,
-            currentSpeed: biome.waterCurrentSpeed,
-            waterMode: biome.waterMode,
-            maxValue: 1.0,
-          });
-          const dw = Math.max(
-            Math.abs(wAfter[0] - wBefore[0]),
-            Math.abs(wAfter[1] - wBefore[1]),
-            Math.abs(wAfter[2] - wBefore[2]),
-          );
-          if (dw > maxWaterDelta) maxWaterDelta = dw;
-
-          const r8 = Math.round(wAfter[0] * 255);
-          const g8 = Math.round(wAfter[1] * 255);
-          const b8 = Math.round(wAfter[2] * 255);
-          const hsv = rgbToHsv(r8, g8, b8);
-          if (hsv.s > maxSat + 1e-6) {
-            if (leaks.length < 5) leaks.push(`${biome.waterMode} (${x},${y}) S=${hsv.s.toFixed(3)} V=${hsv.v.toFixed(3)}`);
-          }
-          for (const [pathName, mat] of ALL_FIVE_PATHS) {
-            const [tr, tg, tb] = mat ? applyColorMatrix(mat, r8, g8, b8, 255) : [r8, g8, b8];
-            if (isInForbiddenBulletBand(tr, tg, tb) && leaks.length < 5) {
-              leaks.push(`${biome.waterMode} ${pathName} forbidden rgb(${tr},${tg},${tb})`);
-            }
-          }
-        }
-      }
-      expect(maxWaterDelta, `${biome.waterMode} wrap delta`).toBeLessThan(0.01);
-      expect(leaks, `${biome.waterMode} palette leaks`).toEqual([]);
-
-      // Capture mode output on identical neutral input to prove all 6 shader modes are genuinely distinct
-      modeOutputs.set(
-        biome.waterMode,
-        evalWaterCausticRgb({
-          r: 0.24,
-          g: 0.26,
-          b: 0.28,
-          x: 180,
-          y: 260,
-          time: 4.2,
-          scrollPx: 140,
-          causticStrength: 0.05,
-          currentSpeed: 1.0,
-          waterMode: biome.waterMode,
-          maxValue: 1.0,
-        }),
-      );
-    }
-    // v0.8: water saturation ceiling is the terrain law (S <= 0.90) in every mode
-    for (const sat of Object.values(WATER_MODE_MAX_SAT)) expect(sat).toBe(TERRAIN_LIMITS.maxS);
-    // Distinct caustic behavior between river, ocean, slag, oasis, ice, cloud_sea
-    expect(modeOutputs.get('river')).not.toEqual(modeOutputs.get('ocean'));
-    expect(modeOutputs.get('river')).not.toEqual(modeOutputs.get('slag'));
-    expect(modeOutputs.get('ocean')).not.toEqual(modeOutputs.get('cloud_sea'));
-    expect(modeOutputs.get('ice')).not.toEqual(modeOutputs.get('oasis'));
 
     // 3. v0.8 caps across extreme light + albedo inputs: no value cap in standard mode, 0.85 in high_contrast
     const extremeLights = new SharedLightBuffer();
@@ -1029,58 +894,6 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
       });
       expect(Math.max(hcr, hcg, hcb)).toBeLessThanOrEqual(0.85 + 1e-6);
       expect(isInForbiddenBulletBand(Math.round(hcr * 255), Math.round(hcg * 255), Math.round(hcb * 255))).toBe(false);
-
-      // Water: no value cap (0.85 in HC) + causticStrength sanity-clamped <= WATER_MAX_CAUSTIC_STRENGTH
-      const clampedAtMax = evalWaterCausticRgb({
-        r,
-        g,
-        b,
-        x: 80,
-        y: 220,
-        time: 3.2,
-        scrollPx: 64,
-        causticStrength: WATER_MAX_CAUSTIC_STRENGTH,
-        currentSpeed: 2.0,
-        waterMode: 'river',
-        maxValue: 1.0,
-      });
-      const clampedFromOver = evalWaterCausticRgb({
-        r,
-        g,
-        b,
-        x: 80,
-        y: 220,
-        time: 3.2,
-        scrollPx: 64,
-        causticStrength: 50.0,
-        currentSpeed: 2.0,
-        waterMode: 'river',
-        maxValue: 1.0,
-      });
-      expect(clampedFromOver).toEqual(clampedAtMax);
-      expect(Math.max(...clampedFromOver)).toBeLessThanOrEqual(1.0 + 1e-6);
-      expect(
-        isInForbiddenBulletBand(
-          Math.round(clampedFromOver[0] * 255),
-          Math.round(clampedFromOver[1] * 255),
-          Math.round(clampedFromOver[2] * 255),
-        ),
-      ).toBe(false);
-
-      const waterHc = evalWaterCausticRgb({
-        r,
-        g,
-        b,
-        x: 80,
-        y: 220,
-        time: 3.2,
-        scrollPx: 64,
-        causticStrength: WATER_MAX_CAUSTIC_STRENGTH,
-        currentSpeed: 2.0,
-        waterMode: 'slag',
-        maxValue: 0.85,
-      });
-      expect(Math.max(...waterHc)).toBeLessThanOrEqual(0.85 + 1e-6);
     }
   });
 
@@ -1088,7 +901,7 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
-      // Instantiate live WaterFilter + AtmosphereLightFilter chain headlessly and enable deuteranopia + high tier
+      // Instantiate live AtmosphereLightFilter chain headlessly and enable deuteranopia + high tier
       renderer.initLightingFilters();
       renderer.setAccessibility({
         ...DEFAULT_RENDER_ACCESSIBILITY,
@@ -1103,10 +916,6 @@ describe('WT3A — GLSL ES 3.00 shader contracts & PixiRenderer unfiltered layer
       expect(highWire.L0_Terrain.filters[0]).toBeInstanceOf(AtmosphereLightFilter);
       expect(highWire.L0_Terrain.filters[1]).toBeInstanceOf(ColorMatrixFilter);
       expect(highWire.L0_Terrain.hasFilterArea).toBe(true);
-
-      expect(highWire.L0b_Water.count).toBe(1);
-      expect(highWire.L0b_Water.filters[0]).toBeInstanceOf(WaterFilter);
-      expect(highWire.L0b_Water.hasFilterArea).toBe(true);
 
       expect(highWire.L2a_GroundAndBoss.count).toBe(2);
       expect(highWire.L2a_GroundAndBoss.filters[0]).toBeInstanceOf(AtmosphereLightFilter);

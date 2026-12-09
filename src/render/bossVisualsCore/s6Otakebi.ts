@@ -11,7 +11,6 @@ import type {
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
-import { isV8ArtEnabled } from '../v8art';
 
 // v0.8 k6 — Core Stage 6 final boss `boss_s6_otakebi` ("Otakebi", Sky Citadel), behind `?v8art=1`.
 // Pack assets/sprites/core-s6-boss, generator tools/spritegen/buildCoreS6Boss.ts (+ tools/spritegen/units/bossS6/*).
@@ -430,40 +429,21 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   target = [];
 }
 
-// ── Install: legacy data with the flag off (byte-identical), sky-dreadnought data with `?v8art=1` ───────────────
+// ── Install: v0.8 sky-dreadnought data ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Swap the v8 data into the (mutable) Core S6 spec object behind `isV8ArtEnabled()` with enumerable getters that
- * return the captured legacy values when the flag is off. Called once from src/render/bossVisuals.ts (k6 block).
- */
+type Mutable<T> = { -readonly [K in keyof T]: T[K] };
+
+/** Install the v0.8 Core S6 sky-dreadnought art fields onto `spec`. */
 export function k6InstallV8(spec: BossVisualSpec): void {
-  const legacy = {
-    animatedLayers: spec.animatedLayers,
-    scarLayers: spec.scarLayers,
-    cores: spec.cores,
-    parts: spec.parts,
-    shadowParts: spec.shadowParts,
-    chainBlastPoints: spec.chainBlastPoints,
-    jetOverdrive: spec.jetOverdrive,
-    overlay: spec.overlay,
-    hulkWhole: spec.hulkWhole,
-  };
-  const v8 = {
-    animatedLayers: V8_ANIMATED,
-    scarLayers: V8_SCARS,
-    cores: v8Cores(legacy.cores),
-    parts: v8Parts(legacy.parts),
-    shadowParts: V8_SHADOWS,
-    chainBlastPoints: V8_CHAIN_BLASTS,
-    jetOverdrive: v8Jet(legacy.jetOverdrive),
-    overlay: v8S6Overlay,
-    hulkWhole: true,
-  };
-  for (const key of Object.keys(legacy) as (keyof typeof legacy)[]) {
-    Object.defineProperty(spec, key, {
-      get: () => (isV8ArtEnabled() ? v8[key] : legacy[key]),
-      enumerable: true,
-      configurable: true,
-    });
-  }
+  const s = spec as Mutable<BossVisualSpec>;
+  s.animatedLayers = V8_ANIMATED;
+  s.scarLayers = V8_SCARS;
+  s.cores = v8Cores(spec.cores);
+  s.parts = v8Parts(spec.parts);
+  s.shadowParts = V8_SHADOWS;
+  s.chainBlastPoints = V8_CHAIN_BLASTS;
+  const jet = v8Jet(spec.jetOverdrive);
+  if (jet !== undefined) s.jetOverdrive = jet;
+  s.overlay = v8S6Overlay;
+  s.hulkWhole = true;
 }

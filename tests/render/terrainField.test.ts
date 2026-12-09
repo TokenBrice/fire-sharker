@@ -4,7 +4,7 @@ import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { FX_SCALE } from '@sim/constants';
 import { stepWorld } from '@sim/step';
-import { BIOME_IDS, BIOME_THEMES, biomeForSector } from '@render/biomes';
+import { BIOME_THEMES, biomeForSector } from '@render/biomes';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
@@ -36,15 +36,9 @@ import {
 import {
   BRIDGE_TEX_H,
   BRIDGE_TEX_W,
-  CANOPY_TEX_SIZE,
+  TERRACE_BUF_H,
   TerrainRibbon,
-  WATER_BUF_H,
   bakeBridgeStampRgba,
-  bakeCanopyStampRgba,
-  paintDeepGorgeRgba,
-  paintTerraceStripRgba,
-  paintWaterRibbonRgba,
-  resolveStampSpriteCandidates,
 } from '@render/terrain/terrainRibbon';
 import {
   S2_ISLAND_OFFSET_END_Y,
@@ -72,8 +66,6 @@ import {
   Sector4DuneField,
   oasisCenterX,
 } from '@render/terrain/sector4Dune';
-import { createHybridSpriteAtlas } from '@render/sprites/atlas';
-import { bakeCoreSprites, bakeSectorPack } from '@render/sprites/proceduralBakery';
 import {
   S5_CREVASSE_MAX_X,
   S5_CREVASSE_MIN_X,
@@ -437,79 +429,10 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
     const count = fieldA.queryCanopiesNear(first.x, worldYToScreenY(first.worldY, scroll), scroll, 16, nearOut);
     expect(count).toBeGreaterThanOrEqual(1);
     expect(nearOut.some((s) => s.id === first.id)).toBe(true);
-
-    // Organic pine canopy texture is NOT a square block (corners are transparent!)
-    const theme = biomeForSector('sec_1_emerald_foothills');
-    const canopyRgba = bakeCanopyStampRgba(theme, 0, false, false);
-    expect(canopyRgba[3]).toBe(0); // top-left corner transparent
-    expect(canopyRgba[(CANOPY_TEX_SIZE - 1) * 4 + 3]).toBe(0); // top-right corner transparent
-    const centerIdx = ((CANOPY_TEX_SIZE >> 1) * CANOPY_TEX_SIZE + (CANOPY_TEX_SIZE >> 1)) * 4;
-    expect(canopyRgba[centerIdx + 3]).toBe(255); // center opaque
   });
 
-  it('Palette Law Audit: every painted pixel in L0a/L0b/L0c/L0d across Seg 1, 3, 5, 7 obeys the v0.8 terrain law S<=0.90, V<=0.90 & 0 forbidden-band hits raw + 4 CVD/HC', () => {
+  it('Palette Law Audit: every painted pixel in L0d steel bridge stamps (road/rail, intact + destroyed) obeys the v0.8 terrain law S<=0.90, V<=0.90 & 0 forbidden-band hits raw + 4 CVD/HC', () => {
     const theme = biomeForSector('sec_1_emerald_foothills');
-    const field = new Sector1TerrainField('sec_1_emerald_foothills');
-
-    // Record realistic progression through Seg 1, 3, 5 (rail), and 7 (concrete apron)
-    field.observeTimeline('sec_1_emerald_foothills', 0, 0);
-    field.observeTimeline('sec_1_emerald_foothills', 1, 720);
-    field.observeTimeline('sec_1_emerald_foothills', 2, 1400);
-    field.observeTimeline('sec_1_emerald_foothills', 3, 2000);
-    field.observeTimeline('sec_1_emerald_foothills', 4, 2600); // rail starts at worldY = 2960
-    field.observeTimeline('sec_1_emerald_foothills', 5, 3400);
-    field.observeTimeline('sec_1_emerald_foothills', 6, 4000); // apron starts at worldY = 4360
-
-    const stripH = 240; // 120 logical px per sampled strip × 540 wide = 129,600 px per strip!
-    const stripBuf = new Uint8ClampedArray(RENDER_W * stripH * 4);
-
-    const strips: readonly { label: string; minWorldRow2x: number }[] = [
-      { label: 'Seg1_MeadowGorgeRoad', minWorldRow2x: 100 * RENDER_SCALE },
-      { label: 'Seg3_BunkerConvoyRidge', minWorldRow2x: 1900 * RENDER_SCALE },
-      { label: 'Seg5_DualTrackRailCorridor', minWorldRow2x: 3120 * RENDER_SCALE },
-      { label: 'Seg7_ApronTransitionAndConcrete', minWorldRow2x: 4350 * RENDER_SCALE },
-    ];
-
-    for (const s of strips) {
-      stripBuf.fill(0);
-      paintTerraceStripRgba({
-        out: stripBuf,
-        width: RENDER_W,
-        bufferHeight: stripH,
-        minWorldRow2x: s.minWorldRow2x,
-        maxWorldRow2x: s.minWorldRow2x + stripH - 1,
-        field,
-        theme,
-        toroidal: false,
-        premultiply: false,
-      });
-      const res = auditTerrainRgbaBuffer(stripBuf, s.label);
-      expect(res.checkedPixels).toBeGreaterThan(100_000);
-      expect(res.violations).toEqual([]);
-    }
-
-    // Audit L0a_DeepGorge & L0b_Water full 540×780 ribbons
-    const gorgeBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    paintDeepGorgeRgba(gorgeBuf, theme, false);
-    const gorgeAudit = auditTerrainRgbaBuffer(gorgeBuf, 'L0a_DeepGorge');
-    expect(gorgeAudit.checkedPixels).toBeGreaterThan(50_000);
-    expect(gorgeAudit.violations).toEqual([]);
-
-    const waterBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    paintWaterRibbonRgba(waterBuf, theme, false);
-    const waterAudit = auditTerrainRgbaBuffer(waterBuf, 'L0b_Water');
-    expect(waterAudit.checkedPixels).toBeGreaterThan(50_000);
-    expect(waterAudit.violations).toEqual([]);
-
-    // Audit L0d pine canopy (intact + charred) & steel bridge (road/rail, intact + destroyed) stamps
-    for (const variant of [0, 1] as const) {
-      for (const charred of [false, true]) {
-        const rgba = bakeCanopyStampRgba(theme, variant, charred, false);
-        const res = auditTerrainRgbaBuffer(rgba, `L0d_Canopy_v${variant}_${charred ? 'char' : 'intact'}`);
-        expect(res.checkedPixels).toBeGreaterThan(100);
-        expect(res.violations).toEqual([]);
-      }
-    }
     for (const kind of ['road', 'rail'] as const) {
       for (const destroyed of [false, true]) {
         const rgba = bakeBridgeStampRgba(theme, kind, destroyed, false);
@@ -521,15 +444,13 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
     }
   });
 
-  it('TerrainRibbon mounts the 4 canonical L0 child containers and scrolls cleanly without errors', () => {
+  it('TerrainRibbon mounts the canonical L0c/L0d child containers and scrolls cleanly without errors', () => {
     const parentL0 = new Container({ label: 'L0_Terrain' });
     const field = new Sector1TerrainField('sec_1_emerald_foothills');
     const theme = BIOME_THEMES.emerald_foothills;
     const ribbon = new TerrainRibbon(parentL0, field, theme);
 
     expect(parentL0.children.map((c) => c.label)).toEqual([
-      'L0a_DeepGorge',
-      'L0b_Water',
       'L0c_Terrace',
       'L0d_CanopyAndBridges',
     ]);
@@ -544,9 +465,6 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
       ribbon.update({ scrollPx, charredCanopyIds: charred, destroyedBridgeIds: destroyed });
     }
 
-    // Verify 0.78× parallax offset differs from 1.00× terrace offset
-    expect(ribbon.waterContainer.children).toHaveLength(2);
-    expect(ribbon.deepGorgeContainer.children).toHaveLength(2);
     expect(ribbon.terraceContainer.children).toHaveLength(2);
 
     // Swap biome theme and jump directly to Seg 7 concrete apron
@@ -633,33 +551,15 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
     ribbon.destroy();
   });
 
-  it('P1 regression: same-scroll rewind from segmentIndex=7 @ scrollPx=0 back to segmentIndex=0 @ scrollPx=0 repaints all 388,800 pixels cleanly', () => {
+  it('P1 regression: same-scroll rewind from segmentIndex=7 @ scrollPx=0 back to segmentIndex=0 @ scrollPx=0 restores Seg 0 surfaces cleanly', () => {
     const sectorId = 'sec_1_emerald_foothills' as const;
-    const theme = BIOME_THEMES.emerald_foothills;
-
-    // Reference: fresh TerrainRibbon painted directly at segmentIndex=0, scrollPx=0
-    const refParent = new Container({ label: 'L0_Terrain_ref' });
-    const refField = new Sector1TerrainField(sectorId);
-    const refRibbon = new TerrainRibbon(refParent, refField, theme);
-    refField.observeTimeline(sectorId, 0, 0);
-    refRibbon.update({ scrollPx: 0 });
-    const expectedVisible = refRibbon.readVisibleTerraceRgba(0);
-    expect(expectedVisible.length).toBe(RENDER_W * RENDER_H * 4); // 388,800 px × 4 bytes = 1,555,200 bytes
+    const field = new Sector1TerrainField(sectorId);
 
     // Target: start at segmentIndex=7 @ scrollPx=0 (concrete fortress apron)
-    const parent = new Container({ label: 'L0_Terrain_rewind' });
-    const field = new Sector1TerrainField(sectorId);
-    const ribbon = new TerrainRibbon(parent, field, theme);
     field.observeTimeline(sectorId, 7, 0);
-    ribbon.update({ scrollPx: 0 });
-
-    // Sanity check: Seg 7 concrete viewport MUST differ substantially from Seg 0 meadow/river viewport
-    const seg7Visible = ribbon.readVisibleTerraceRgba(0);
-    let seg7DiffBytes = 0;
-    for (let i = 0; i < expectedVisible.length; i++) {
-      if (seg7Visible[i] !== expectedVisible[i]) seg7DiffBytes++;
-    }
-    expect(seg7DiffBytes).toBeGreaterThan(500_000);
+    const wy = screenYToWorldY(200, 0);
+    const env = riverEnvelope(wy, 0);
+    expect(field.sampleSurface(env.centerX, 200, 0)).toBe('concrete');
 
     // Path A: explicit reset() + observeTimeline(sectorId, 0, 0) at the EXACT same scrollPx=0
     const genBefore = field.getResetGeneration();
@@ -667,72 +567,17 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
     field.observeTimeline(sectorId, 0, 0);
     expect(field.getResetGeneration()).toBe(genBefore + 1);
     expect(field.wasLastTransitionJump()).toBe(true);
-    ribbon.update({ scrollPx: 0 });
-
-    const afterExplicitReset = ribbon.readVisibleTerraceRgba(0);
-    let explicitMismatches = 0;
-    for (let i = 0; i < expectedVisible.length; i++) {
-      if (afterExplicitReset[i] !== expectedVisible[i]) explicitMismatches++;
-    }
-    expect(explicitMismatches).toBe(0);
+    expect(field.sampleSurface(env.centerX, 200, 0)).toBe('water');
 
     // Path B: jump back to segmentIndex=7 @ scrollPx=0, then implicit rewind observeTimeline(sectorId, 0, 0)
     field.observeTimeline(sectorId, 7, 0);
-    ribbon.update({ scrollPx: 0 });
+    expect(field.sampleSurface(env.centerX, 200, 0)).toBe('concrete');
     field.observeTimeline(sectorId, 0, 0);
-    ribbon.update({ scrollPx: 0 });
-
-    const afterImplicitRewind = ribbon.readVisibleTerraceRgba(0);
-    let implicitMismatches = 0;
-    for (let i = 0; i < expectedVisible.length; i++) {
-      if (afterImplicitRewind[i] !== expectedVisible[i]) implicitMismatches++;
-    }
-    expect(implicitMismatches).toBe(0);
-
-    refRibbon.destroy();
-    ribbon.destroy();
+    expect(field.sampleSurface(env.centerX, 200, 0)).toBe('water');
   });
 
-  it('WT1B generalized 6-biome backdrops, 5 BridgeKinds, BiomeTerrainField registry & TerrainRibbon.setFieldAndTheme()', () => {
-    // 1. Audit all 6 BiomeThemeDef deep & water backdrops (Palette Law, iron_rail S<=0.44, distinct visual modes)
-    const waterSnapshots: Uint8ClampedArray[] = [];
-    for (const biomeId of BIOME_IDS) {
-      const theme = BIOME_THEMES[biomeId];
-      const deepBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-      paintDeepGorgeRgba(deepBuf, theme, false);
-      const deepAudit = auditTerrainRgbaBuffer(deepBuf, `L0a_${biomeId}`);
-      expect(deepAudit.checkedPixels, `L0a_${biomeId}`).toBeGreaterThan(50_000);
-      expect(deepAudit.violations, `L0a_${biomeId}`).toEqual([]);
-
-      const waterBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-      paintWaterRibbonRgba(waterBuf, theme, false);
-      const waterAudit = auditTerrainRgbaBuffer(waterBuf, `L0b_${biomeId}`);
-      expect(waterAudit.checkedPixels, `L0b_${biomeId}`).toBeGreaterThan(50_000);
-      expect(waterAudit.violations, `L0b_${biomeId}`).toEqual([]);
-
-      if (biomeId === 'iron_rail') {
-        for (let i = 0; i < waterBuf.length; i += 4) {
-          if (waterBuf[i + 3]! === 0) continue;
-          const hsv = rgbToHsv(waterBuf[i]!, waterBuf[i + 1]!, waterBuf[i + 2]!);
-          expect(hsv.s, 'iron_rail slag S <= 0.44').toBeLessThanOrEqual(0.44 + 1e-6);
-        }
-      }
-      waterSnapshots.push(waterBuf);
-    }
-    // Every pair of biomes produces genuinely distinct water backdrop pixels
-    for (let i = 0; i < waterSnapshots.length; i++) {
-      for (let j = i + 1; j < waterSnapshots.length; j++) {
-        let diff = 0;
-        const a = waterSnapshots[i]!;
-        const b = waterSnapshots[j]!;
-        for (let k = 0; k < a.length; k += 16) {
-          if (a[k] !== b[k] || a[k + 1] !== b[k + 1] || a[k + 2] !== b[k + 2]) diff++;
-        }
-        expect(diff, `${BIOME_IDS[i]} vs ${BIOME_IDS[j]} water backdrop`).toBeGreaterThan(500);
-      }
-    }
-
-    // 2. Audit all 5 BridgeKinds (intact + destroyed) against 5-path Palette Law
+  it('WT1B 5 BridgeKinds Palette Law, BiomeTerrainField registry & TerrainRibbon.setFieldAndTheme()', () => {
+    // 1. Audit all 5 BridgeKinds (intact + destroyed) against 5-path Palette Law
     const allBridgeKinds: readonly BridgeKind[] = ['road', 'rail', 'sea_causeway', 'slag_gantry', 'ice_truss'];
     const s1Theme = BIOME_THEMES.emerald_foothills;
     for (const kind of allBridgeKinds) {
@@ -745,7 +590,7 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
       }
     }
 
-    // 3. Field factory registry & TerrainRibbon.setFieldAndTheme() with synchronous initialScrollPx repaint
+    // 2. Field factory registry & TerrainRibbon.setFieldAndTheme() with clean VRAM teardown
     const customSector = 'sec_2_azure_armada' as const;
     registerTerrainFieldFactory(customSector, (secId) => {
       const f = new Sector1TerrainField(secId);
@@ -762,22 +607,16 @@ describe('Fire Sharker v0.3 WT1B — Sector1TerrainField & TerrainRibbon', () =>
       const parentL0 = new Container({ label: 'L0_Terrain_swap' });
       const ribbon = new TerrainRibbon(parentL0, fieldS1, BIOME_THEMES.emerald_foothills);
       const s1Vram = ribbon.getVramBytes();
-      expect(s1Vram).toBeGreaterThan(4 * 1024 * 1024);
-      expect(s1Vram).toBeLessThan(6 * 1024 * 1024);
+      expect(s1Vram).toBeGreaterThan(RENDER_W * TERRACE_BUF_H * 4);
+      expect(s1Vram).toBeLessThan(2 * 1024 * 1024);
 
       const s1Sources = ribbon.getGpuSources();
-      expect(s1Sources.length).toBeGreaterThanOrEqual(5);
+      expect(s1Sources.length).toBe(5); // 1 terrace + 4 bridge textures (road/rail × intact/destroyed)
 
       // Swap field + biome synchronously at initialScrollPx = 180
       ribbon.setFieldAndTheme(fieldS2, BIOME_THEMES.ocean_fleet, 180);
       const visibleAfterSwap = ribbon.readVisibleTerraceRgba(180);
       expect(visibleAfterSwap.length).toBe(RENDER_W * RENDER_H * 4);
-      // Terrace pixels were painted cleanly (non-empty) and sources remain live
-      let opaqueCount = 0;
-      for (let i = 3; i < visibleAfterSwap.length; i += 4) {
-        if (visibleAfterSwap[i]! > 0) opaqueCount++;
-      }
-      expect(opaqueCount).toBeGreaterThan(100_000);
       for (const src of ribbon.getGpuSources()) {
         expect(src.destroyed).toBe(false);
       }
@@ -881,34 +720,9 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
       expect(field.sampleSurfaceAtWorld(b.centerX, b.worldY)).toBe('water');
       expect(field.sampleSurfaceAtWorld(b.centerX - b.spanW * 0.42, b.worldY)).toBe('bridge');
     }
-
-    // Palette Law audit on S2 L0a / L0b / L0c (covering both open ocean & coastal islands)
-    const field = new Sector2OceanField('sec_2_azure_armada');
-    field.observeTimeline('sec_2_azure_armada', 1, 0);
-    const deep = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const water = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const terrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
-    field.paintDeepBackdrop(deep, theme, false);
-    field.paintWaterBackdrop(water, theme, false);
-    paintTerraceStripRgba({
-      out: terrace,
-      width: RENDER_W,
-      bufferHeight: RENDER_H,
-      minWorldRow2x: 0,
-      maxWorldRow2x: RENDER_H - 1,
-      field,
-      theme,
-      premultiply: false,
-    });
-    expect(auditTerrainRgbaBuffer(deep, 'S2_L0a').violations).toEqual([]);
-    expect(auditTerrainRgbaBuffer(water, 'S2_L0b').violations).toEqual([]);
-    const tAudit = auditTerrainRgbaBuffer(terrace, 'S2_L0c');
-    expect(tAudit.checkedPixels).toBeGreaterThan(20_000);
-    expect(tAudit.violations).toEqual([]);
   });
 
-  it('S3 Foundry Rail (iron_rail): 3 rail tracks {68,135,202}, dual slag troughs [0..34]/[236..270], land [44..226], slag_gantry P1-2 & slag S<=0.44', () => {
-    const theme = BIOME_THEMES.iron_rail;
+  it('S3 Foundry Rail (iron_rail): 3 rail tracks {68,135,202}, dual slag troughs [0..34]/[236..270], land [44..226], slag_gantry P1-2', () => {
     const field = new Sector3FoundryField('sec_3_foundry_rail');
     expect(field.supportedBridgeKinds).toEqual(['slag_gantry']);
     const bounds = field.waterCorridorBounds2x();
@@ -952,34 +766,9 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
     field.setDestroyedBridges(new Set([g0.id]));
     expect(field.sampleSurfaceAtWorld(g0.centerX, g0.worldY)).toBe('slag');
     expect(field.sampleSurfaceAtWorld(g0.centerX - g0.spanW * 0.42, g0.worldY)).toBe('bridge');
-
-    // 5. Palette Law audit on S3 L0a / L0b / L0c + strict slag S <= 0.44
-    const deep = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const water = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const terrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
-    field.paintDeepBackdrop(deep, theme, false);
-    field.paintWaterBackdrop(water, theme, false);
-    paintTerraceStripRgba({
-      out: terrace,
-      width: RENDER_W,
-      bufferHeight: RENDER_H,
-      minWorldRow2x: 0,
-      maxWorldRow2x: RENDER_H - 1,
-      field,
-      theme,
-      premultiply: false,
-    });
-    expect(auditTerrainRgbaBuffer(deep, 'S3_L0a').violations).toEqual([]);
-    expect(auditTerrainRgbaBuffer(water, 'S3_L0b').violations).toEqual([]);
-    expect(auditTerrainRgbaBuffer(terrace, 'S3_L0c').violations).toEqual([]);
-    for (let i = 0; i < water.length; i += 4) {
-      if (water[i + 3]! === 0) continue;
-      expect(rgbToHsv(water[i]!, water[i + 1]!, water[i + 2]!).s).toBeLessThanOrEqual(0.44 + 1e-6);
-    }
   });
 
-  it('S4 Scorched Dune (sun_canyon): oasis corridor [114..156] on segs 1..4, null on dry 0,5,6,7, flanks [28..98]/[172..242] never water, elastic continuity & Palette Law', () => {
-    const theme = BIOME_THEMES.sun_canyon;
+  it('S4 Scorched Dune (sun_canyon): oasis corridor [114..156] on segs 1..4, null on dry 0,5,6,7, flanks [28..98]/[172..242] never water & elastic continuity', () => {
     const profiles = [
       [0, 480, 1_040, 1_610, 2_240, 2_890, 3_520, 4_180],
       [0, 725.5, 1_510.25, 2_390, 3_115.75, 4_020, 4_810.5, 5_640],
@@ -1044,64 +833,28 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
         }
       }
     }
-
-    // Palette Law audit on S4 L0a / L0b (full width covering central oasis!) / L0c across oasis + bastion
-    const field = new Sector4DuneField('sec_4_scorched_dune');
-    field.observeTimeline('sec_4_scorched_dune', 1, 0);
-    const deep = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const water = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const terrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
-    field.paintDeepBackdrop(deep, theme, false);
-    field.paintWaterBackdrop(water, theme, false);
-    // Confirm central oasis column (x2x = 270) is actually painted in L0b!
-    const centerAlpha = water[(100 * RENDER_W + 270) * 4 + 3]!;
-    expect(centerAlpha).toBeGreaterThan(200);
-
-    paintTerraceStripRgba({
-      out: terrace,
-      width: RENDER_W,
-      bufferHeight: RENDER_H,
-      minWorldRow2x: 0,
-      maxWorldRow2x: RENDER_H - 1,
-      field,
-      theme,
-      premultiply: false,
-    });
-    expect(auditTerrainRgbaBuffer(deep, 'S4_L0a').violations).toEqual([]);
-    expect(auditTerrainRgbaBuffer(water, 'S4_L0b').violations).toEqual([]);
-    expect(auditTerrainRgbaBuffer(terrace, 'S4_L0c').violations).toEqual([]);
   });
 
-  it('P0-5 S4 1-Frame Water Corridor Glitch Regression: waterSpriteA/B & gorgeSpriteA/B snap to x === 0 immediately on the Seg 4 -> 5 transition frame', () => {
-    const parentL0 = new Container({ label: 'L0_Terrain_S4_corridor' });
+  it('P0-5 S4 Bastion Transition: waterCorridorBounds2x() drops to null and bastionStartWorldY anchors cleanly on Seg 4 -> 5', () => {
     const field = new Sector4DuneField('sec_4_scorched_dune');
-    const ribbon = new TerrainRibbon(parentL0, field, BIOME_THEMES.sun_canyon);
-    try {
-      // Advance smoothly from Seg 0 -> Seg 4 (oasis corridor active: minX2x = 228)
-      field.observeTimeline('sec_4_scorched_dune', 0, 0);
-      ribbon.update({ scrollPx: 0 });
-      expect(ribbon.waterContainer.children[0]!.position.x).toBe(0);
+    field.observeTimeline('sec_4_scorched_dune', 0, 0);
+    expect(field.waterCorridorBounds2x()).toBeNull();
 
-      field.observeTimeline('sec_4_scorched_dune', 1, 500);
-      ribbon.update({ scrollPx: 500 });
-      expect(ribbon.waterContainer.children[0]!.position.x).toBe(S4_OASIS_MIN_X * RENDER_SCALE);
+    field.observeTimeline('sec_4_scorched_dune', 1, 500);
+    expect(field.waterCorridorBounds2x()).toEqual({
+      minX2x: S4_OASIS_MIN_X * RENDER_SCALE,
+      maxX2x: S4_OASIS_MAX_X * RENDER_SCALE,
+    });
 
-      field.observeTimeline('sec_4_scorched_dune', 4, 2_200);
-      ribbon.update({ scrollPx: 2_200 });
-      expect(ribbon.waterContainer.children[0]!.position.x).toBe(228);
-      expect(ribbon.waterContainer.children[1]!.position.x).toBe(228);
+    field.observeTimeline('sec_4_scorched_dune', 4, 2_200);
+    expect(field.waterCorridorBounds2x()).toEqual({
+      minX2x: 228,
+      maxX2x: S4_OASIS_MAX_X * RENDER_SCALE,
+    });
 
-      // Exact Seg 4 -> 5 transition frame: waterCorridorBounds2x() drops to null -> position.x MUST be 0 on THIS VERY FRAME!
-      field.observeTimeline('sec_4_scorched_dune', 5, 2_800);
-      ribbon.update({ scrollPx: 2_800 });
-      expect(ribbon.waterContainer.children[0]!.position.x).toBe(0);
-      expect(ribbon.waterContainer.children[1]!.position.x).toBe(0);
-      expect(ribbon.deepGorgeContainer.children[0]!.position.x).toBe(0);
-      expect(ribbon.deepGorgeContainer.children[1]!.position.x).toBe(0);
-      expect(field.getBastionStartWorldY()).toBe(2_800 + PLAYFIELD_H);
-    } finally {
-      ribbon.destroy();
-    }
+    field.observeTimeline('sec_4_scorched_dune', 5, 2_800);
+    expect(field.waterCorridorBounds2x()).toBeNull();
+    expect(field.getBastionStartWorldY()).toBe(2_800 + PLAYFIELD_H);
   });
 
   it('P0-5 S2 scrollPx = 450 (and 438) Elastic-Seam Bridge Continuity & S4 0.3 px Bridge Sliver Continuity', () => {
@@ -1413,80 +1166,9 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       expect(field.sampleSurfaceAtWorld(b.centerX, b.worldY)).toBe('water');
       expect(field.sampleSurfaceAtWorld(b.centerX - b.spanW * 0.42, b.worldY)).toBe('bridge');
     }
-
-    // Palette Law + S5 ivory snow flats audit across L0a / L0b / L0c (early snow flats + late citadel pads)
-    const field = new Sector5ArcticField('sec_5_frostbound_perimeter');
-    field.observeTimeline('sec_5_frostbound_perimeter', 0, 0);
-    const deep = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const water = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const terrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
-    field.paintDeepBackdrop(deep, theme, false);
-    field.paintWaterBackdrop(water, theme, false);
-    paintTerraceStripRgba({
-      out: terrace,
-      width: RENDER_W,
-      bufferHeight: RENDER_H,
-      minWorldRow2x: 0,
-      maxWorldRow2x: RENDER_H - 1,
-      field,
-      theme,
-      premultiply: false,
-    });
-    expect(auditTerrainRgbaBuffer(deep, 'S5_L0a').violations).toEqual([]);
-    expect(auditTerrainRgbaBuffer(water, 'S5_L0b').violations).toEqual([]);
-    const tAudit = auditTerrainRgbaBuffer(terrace, 'S5_L0c_snow');
-    expect(tAudit.checkedPixels).toBeGreaterThan(200_000);
-    expect(tAudit.violations).toEqual([]);
-
-    // v0.8 probe (plan §6 step 0.4): shelves [20..102] & [168..250] are cool ivory snow (V >= 0.72) with
-    // blue shadows; every pixel obeys the terrain law and every tinted snow pixel (V >= 0.5, i.e. not the
-    // dark pipeline hardware) stays cool (H 180°–240°).
-    let snowChecked = 0;
-    let snowBright = 0;
-    let minSnowV = 1;
-    for (let row = 0; row < RENDER_H; row++) {
-      for (let px = 0; px < RENDER_W; px++) {
-        const lx = (px + 0.5) / RENDER_SCALE;
-        const onShelf =
-          (lx >= S5_LEFT_SHELF_MIN_X && lx <= S5_LEFT_SHELF_MAX_X) ||
-          (lx >= S5_RIGHT_SHELF_MIN_X && lx <= S5_RIGHT_SHELF_MAX_X);
-        if (!onShelf) continue;
-        const idx = (row * RENDER_W + px) * 4;
-        const a = terrace[idx + 3]!;
-        expect(a).toBe(255);
-        const hsv = rgbToHsv(terrace[idx]!, terrace[idx + 1]!, terrace[idx + 2]!);
-        if (hsv.v < minSnowV) minSnowV = hsv.v;
-        if (hsv.v >= 0.72) snowBright++;
-        expect(hsv.v, `S5 snow flat px(${px},${row}) V`).toBeGreaterThanOrEqual(0.14 - 1e-6);
-        expect(hsv.v, `S5 snow flat px(${px},${row}) V`).toBeLessThanOrEqual(TERRAIN_LIMITS.maxV + 1e-6);
-        expect(hsv.s, `S5 snow flat px(${px},${row}) S`).toBeLessThanOrEqual(TERRAIN_LIMITS.maxS + 1e-6);
-        if (hsv.s > 0.15 && hsv.v >= 0.5) {
-          expect(hsv.h, `S5 snow flat px(${px},${row}) cool shadow H`).toBeGreaterThanOrEqual(180);
-          expect(hsv.h, `S5 snow flat px(${px},${row}) cool shadow H`).toBeLessThanOrEqual(240);
-        }
-        snowChecked++;
-      }
-    }
-    expect(snowChecked).toBeGreaterThan(150_000);
-    expect(snowBright / snowChecked, 'S5 shelves are mostly bright snow (V >= 0.72)').toBeGreaterThan(0.6);
-    expect(minSnowV).toBeLessThan(0.25); // crisp cast sastrugi & pipeline shadows active!
-
-    // Also audit Seg 6 armored arctic perimeter concrete pads
-    field.observeTimeline('sec_5_frostbound_perimeter', 6, 0);
-    paintTerraceStripRgba({
-      out: terrace,
-      width: RENDER_W,
-      bufferHeight: RENDER_H,
-      minWorldRow2x: 0,
-      maxWorldRow2x: RENDER_H - 1,
-      field,
-      theme,
-      premultiply: false,
-    });
-    expect(auditTerrainRgbaBuffer(terrace, 'S5_L0c_citadel').violations).toEqual([]);
   });
 
-  it('S6 Sky Citadel (sky_armada): dual-depth sky, seg 0..1 & 6..7 cloud_abyss (alpha 0), seg 2..5 transitionWorldY-anchored deck [28..242], elastic continuity & Palette Law', () => {
+  it('S6 Sky Citadel (sky_armada): dual-depth sky, seg 0..1 & 6..7 cloud_abyss, seg 2..5 transitionWorldY-anchored deck [28..242] & elastic continuity', () => {
     const theme = BIOME_THEMES.sky_armada;
     expect(theme.deepBackdropParallaxRatio).toBe(0.55);
     expect(theme.waterParallaxRatio).toBe(0.65);
@@ -1553,25 +1235,7 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
         }
       }
 
-      // First campaign Seg 6 frame: 0 opaque L0c pixels & 0 visible stamps inside [seg6ScrollPx, seg6ScrollPx + PLAYFIELD_H]!
-      const seg6FrameBuf = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
-      const seg6MinRow2x = Math.round(seg6ScrollPx * RENDER_SCALE);
-      paintTerraceStripRgba({
-        out: seg6FrameBuf,
-        width: RENDER_W,
-        bufferHeight: RENDER_H,
-        minWorldRow2x: seg6MinRow2x,
-        maxWorldRow2x: seg6MinRow2x + RENDER_H - 1,
-        field,
-        theme,
-        premultiply: false,
-      });
-      let seg6OpaquePixels = 0;
-      for (let i = 3; i < seg6FrameBuf.length; i += 4) {
-        if (seg6FrameBuf[i]! > 0) seg6OpaquePixels++;
-      }
-      expect(seg6OpaquePixels, 'S6 first Seg 6 frame has 0 non-transparent L0c pixels').toBe(0);
-
+      // First campaign Seg 6 frame: 0 visible stamps inside [seg6ScrollPx, seg6ScrollPx + PLAYFIELD_H]!
       const seg6Stamps: TerrainStamp[] = [];
       field.queryCanopiesInWorldYRange(seg6ScrollPx - 36, seg6ScrollPx + PLAYFIELD_H + 36, seg6Stamps);
       const seg6VisibleStamps = seg6Stamps.filter(
@@ -1590,76 +1254,14 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       expect(field.queryBridgesInWorldYRange(0, 6_000, bridges)).toBe(0);
     }
 
-    // Verify L0c_Terrace alpha === 0 everywhere on seg 0..1 AND on direct Boss Practice jump to seg 7
-    const abyssField = new Sector6SkyField('sec_6_sky_citadel');
-    abyssField.observeTimeline('sec_6_sky_citadel', 0, 0);
-    const abyssTerrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
-    paintTerraceStripRgba({
-      out: abyssTerrace,
-      width: RENDER_W,
-      bufferHeight: RENDER_H,
-      minWorldRow2x: 0,
-      maxWorldRow2x: RENDER_H - 1,
-      field: abyssField,
-      theme,
-      premultiply: false,
-    });
-    for (let i = 3; i < abyssTerrace.length; i += 4) {
-      expect(abyssTerrace[i]).toBe(0);
-    }
-
+    // Verify direct Boss Practice jump to seg 7 samples pure cloud_abyss
     const bossPracticeField = new Sector6SkyField('sec_6_sky_citadel');
     bossPracticeField.observeTimeline('sec_6_sky_citadel', 7, 0);
     expect(bossPracticeField.sampleSurface(135, 180, 0)).toBe('cloud_abyss');
-    paintTerraceStripRgba({
-      out: abyssTerrace,
-      width: RENDER_W,
-      bufferHeight: RENDER_H,
-      minWorldRow2x: 0,
-      maxWorldRow2x: RENDER_H - 1,
-      field: bossPracticeField,
-      theme,
-      premultiply: false,
-    });
-    for (let i = 3; i < abyssTerrace.length; i += 4) {
-      expect(abyssTerrace[i]).toBe(0);
-    }
-
-    // Palette Law audit on S6 L0a / L0b / L0c (covering full fortress deck + prow/stern caps)
-    const deckField = new Sector6SkyField('sec_6_sky_citadel');
-    deckField.observeTimeline('sec_6_sky_citadel', 0, 0);
-    deckField.observeTimeline('sec_6_sky_citadel', 1, 100);
-    deckField.observeTimeline('sec_6_sky_citadel', 2, 200); // deckStart = 200 + 360 + 40 = 600
-    deckField.observeTimeline('sec_6_sky_citadel', 3, 400);
-    deckField.observeTimeline('sec_6_sky_citadel', 4, 500);
-    deckField.observeTimeline('sec_6_sky_citadel', 5, 550);
-    deckField.observeTimeline('sec_6_sky_citadel', 6, 580); // deckEnd = 580 + 360 = 940
-
-    const deep = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const water = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const deckTerrace = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
-    deckField.paintDeepBackdrop(deep, theme, false);
-    deckField.paintWaterBackdrop(water, theme, false);
-    paintTerraceStripRgba({
-      out: deckTerrace,
-      width: RENDER_W,
-      bufferHeight: RENDER_H,
-      minWorldRow2x: 1_160, // wy = 580 (covers prow taper, full deck body, and stern taper!)
-      maxWorldRow2x: 1_160 + RENDER_H - 1,
-      field: deckField,
-      theme,
-      premultiply: false,
-    });
-    expect(auditTerrainRgbaBuffer(deep, 'S6_L0a').violations).toEqual([]);
-    expect(auditTerrainRgbaBuffer(water, 'S6_L0b').violations).toEqual([]);
-    const dAudit = auditTerrainRgbaBuffer(deckTerrace, 'S6_L0c_deck');
-    expect(dAudit.checkedPixels).toBeGreaterThan(150_000);
-    expect(dAudit.violations).toEqual([]);
   });
 
-  it('WT2B S2–S6 Visual Overhaul: anchored S2 causeways & distinct islands, 3-Act S3 foundry, S4 convoy roads, non-pine biome L0d stamps & HybridSpriteAtlas binding', () => {
-    // 1. S2 Azure Armada: EVERY sea_causeway has solid anchor piers on both ends, zero overlap with [88..182],
-    //    and Seg 1 vs Seg 3 vs Seg 5 coastal islands are visually differentiated!
+  it('WT2B S2–S6 Geometry: anchored S2 causeways, S4 convoy roads & non-pine biome stamp kinds', () => {
+    // 1. S2 Azure Armada: EVERY sea_causeway has solid anchor piers on both ends, zero overlap with [88..182]
     const s2 = new Sector2OceanField('sec_2_azure_armada');
     s2.observeTimeline('sec_2_azure_armada', 0, 0);
     const s2Bridges: TerrainBridgeAnchor[] = [];
@@ -1679,163 +1281,78 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       }
     }
 
-    // Visually compare S2 Seg 1 (volcanic fuel tanks) vs Seg 3 (naval drydock) vs Seg 5 (sea-fortress)
-    const renderS2Island = (seg: 1 | 3 | 5): Uint8ClampedArray => {
-      const f = new Sector2OceanField('sec_2_azure_armada');
-      f.observeTimeline('sec_2_azure_armada', seg, 0);
-      const buf = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
-      paintTerraceStripRgba({
-        out: buf,
-        width: RENDER_W,
-        bufferHeight: RENDER_H,
-        minWorldRow2x: 0,
-        maxWorldRow2x: RENDER_H - 1,
-        field: f,
-        theme: BIOME_THEMES.ocean_fleet,
-        premultiply: false,
-      });
-      expect(auditTerrainRgbaBuffer(buf, `S2_seg${seg}`).violations).toEqual([]);
-      return buf;
-    };
-    const s2Seg1 = renderS2Island(1);
-    const s2Seg3 = renderS2Island(3);
-    const s2Seg5 = renderS2Island(5);
-    const diffPx = (a: Uint8ClampedArray, b: Uint8ClampedArray): number => {
-      let d = 0;
-      for (let i = 0; i < a.length; i += 4) {
-        if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2] || a[i + 3] !== b[i + 3]) d++;
-      }
-      return d;
-    };
-    expect(diffPx(s2Seg1, s2Seg3)).toBeGreaterThan(20_000);
-    expect(diffPx(s2Seg3, s2Seg5)).toBeGreaterThan(20_000);
-    expect(diffPx(s2Seg1, s2Seg5)).toBeGreaterThan(20_000);
-
-    // 2. S3 Foundry: 3-Act progression (Seg 0 Yard vs Seg 3 Smelter Core vs Seg 6 Fortress Deck) passes Palette Law & differs visibly
-    const renderS3Act = (seg: 0 | 3 | 6): Uint8ClampedArray => {
-      const f = new Sector3FoundryField('sec_3_foundry_rail');
-      f.observeTimeline('sec_3_foundry_rail', seg, 200);
-      const buf = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
-      paintTerraceStripRgba({
-        out: buf,
-        width: RENDER_W,
-        bufferHeight: RENDER_H,
-        minWorldRow2x: 400,
-        maxWorldRow2x: 400 + RENDER_H - 1,
-        field: f,
-        theme: BIOME_THEMES.iron_rail,
-        premultiply: false,
-      });
-      expect(auditTerrainRgbaBuffer(buf, `S3_seg${seg}`).violations).toEqual([]);
-      return buf;
-    };
-    const s3Act1 = renderS3Act(0);
-    const s3Act2 = renderS3Act(3);
-    const s3Act3 = renderS3Act(6);
-    expect(diffPx(s3Act1, s3Act2)).toBeGreaterThan(15_000);
-    expect(diffPx(s3Act2, s3Act3)).toBeGreaterThan(40_000);
-
-    // 3. S4 Dune: twin supply convoy roads at x = 68 & 202 return 'road' (solid!), bastion Seg 6 airstrip passes Palette Law
+    // 2. S4 Dune: twin supply convoy roads at x = 68 & 202 return 'road' (solid!)
     const s4 = new Sector4DuneField('sec_4_scorched_dune');
     s4.observeTimeline('sec_4_scorched_dune', 0, 0);
     for (const rx of S4_CONVOY_ROAD_CENTERS) {
       expect(s4.sampleSurfaceAtWorld(rx, 180)).toBe('road');
     }
-    const s4Bastion = new Sector4DuneField('sec_4_scorched_dune');
-    s4Bastion.observeTimeline('sec_4_scorched_dune', 6, 0);
-    const s4Buf = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
-    paintTerraceStripRgba({
-      out: s4Buf,
-      width: RENDER_W,
-      bufferHeight: RENDER_H,
-      minWorldRow2x: 0,
-      maxWorldRow2x: RENDER_H - 1,
-      field: s4Bastion,
-      theme: BIOME_THEMES.sun_canyon,
-      premultiply: false,
-    });
-    expect(auditTerrainRgbaBuffer(s4Buf, 'S4_airstrip_seg6').violations).toEqual([]);
 
-    // 4. S2–S6 non-pine L0d stamps bind cleanly against REAL HybridSpriteAtlas packs (0 pine fallback, 0 missing sprites!)
-    const coreBaked = bakeCoreSprites({ includeNormals: false });
-    const hybrid = createHybridSpriteAtlas(coreBaked, { includeNormals: false });
-    try {
-      const checks: readonly {
-        readonly sectorId:
-          | 'sec_2_azure_armada'
-          | 'sec_3_foundry_rail'
-          | 'sec_4_scorched_dune'
-          | 'sec_5_frostbound_perimeter'
-          | 'sec_6_sky_citadel';
-        readonly expectedKinds: readonly string[];
-        readonly setup: (f: ReturnType<typeof getTerrainFieldForSector>) => void;
-      }[] = [
-        {
-          sectorId: 'sec_2_azure_armada',
-          expectedKinds: ['island_palm', 'rock'],
-          setup: (f) => f.observeTimeline('sec_2_azure_armada', 1, 0),
-        },
-        {
-          sectorId: 'sec_3_foundry_rail',
-          expectedKinds: ['foundry_gantry', 'foundry_vat'],
-          setup: (f) => f.observeTimeline('sec_3_foundry_rail', 2, 0),
-        },
-        {
-          sectorId: 'sec_4_scorched_dune',
-          expectedKinds: ['island_palm', 'desert_ruin'],
-          setup: (f) => f.observeTimeline('sec_4_scorched_dune', 2, 0),
-        },
-        {
-          sectorId: 'sec_5_frostbound_perimeter',
-          expectedKinds: ['ice_spire'],
-          setup: (f) => f.observeTimeline('sec_5_frostbound_perimeter', 1, 0),
-        },
-        {
-          sectorId: 'sec_6_sky_citadel',
-          expectedKinds: ['deck_pylon', 'aerial_arch'],
-          setup: (f) => f.observeTimeline('sec_6_sky_citadel', 3, 0),
-        },
-      ];
+    // 3. S2–S6 analytic fields emit their expected non-pine stamp kinds (and S6 seg 7 emits 0)
+    const checks: readonly {
+      readonly sectorId:
+        | 'sec_2_azure_armada'
+        | 'sec_3_foundry_rail'
+        | 'sec_4_scorched_dune'
+        | 'sec_5_frostbound_perimeter'
+        | 'sec_6_sky_citadel';
+      readonly expectedKinds: readonly string[];
+      readonly setup: (f: ReturnType<typeof getTerrainFieldForSector>) => void;
+    }[] = [
+      {
+        sectorId: 'sec_2_azure_armada',
+        expectedKinds: ['island_palm', 'rock'],
+        setup: (f) => f.observeTimeline('sec_2_azure_armada', 1, 0),
+      },
+      {
+        sectorId: 'sec_3_foundry_rail',
+        expectedKinds: ['foundry_gantry', 'foundry_vat'],
+        setup: (f) => f.observeTimeline('sec_3_foundry_rail', 2, 0),
+      },
+      {
+        sectorId: 'sec_4_scorched_dune',
+        expectedKinds: ['island_palm', 'desert_ruin'],
+        setup: (f) => f.observeTimeline('sec_4_scorched_dune', 2, 0),
+      },
+      {
+        sectorId: 'sec_5_frostbound_perimeter',
+        expectedKinds: ['ice_spire'],
+        setup: (f) => f.observeTimeline('sec_5_frostbound_perimeter', 1, 0),
+      },
+      {
+        sectorId: 'sec_6_sky_citadel',
+        expectedKinds: ['deck_pylon', 'aerial_arch'],
+        setup: (f) => f.observeTimeline('sec_6_sky_citadel', 3, 0),
+      },
+    ];
 
-      for (const { sectorId, expectedKinds, setup } of checks) {
-        hybrid.mountSectorPack(sectorId, bakeSectorPack(sectorId, { includeNormals: false }));
-        const field = getTerrainFieldForSector(sectorId);
-        setup(field);
-        const stamps: TerrainStamp[] = [];
-        field.queryCanopiesInWorldYRange(0, 600, stamps);
-        expect(stamps.length, `${sectorId} emits L0d props`).toBeGreaterThan(0);
+    for (const { sectorId, expectedKinds, setup } of checks) {
+      const field = getTerrainFieldForSector(sectorId);
+      setup(field);
+      const stamps: TerrainStamp[] = [];
+      field.queryCanopiesInWorldYRange(0, 600, stamps);
+      expect(stamps.length, `${sectorId} emits L0d props`).toBeGreaterThan(0);
 
-        const kindsFound = new Set<string>();
-        for (const st of stamps) {
-          expect(st.kind, `${sectorId} stamp ${st.id} must not be S1 pine canopy`).toBeDefined();
-          expect(st.kind).not.toBe('canopy');
-          kindsFound.add(st.kind!);
-          for (const charred of [false, true] as const) {
-            const cands = resolveStampSpriteCandidates(st.kind, st.variant, charred);
-            expect(cands, `${sectorId} ${st.kind} candidates`).not.toBeNull();
-            expect(
-              cands!.some((id) => hybrid.has(id)),
-              `${sectorId} ${st.kind} (charred=${charred}) resolves in HybridSpriteAtlas`,
-            ).toBe(true);
-          }
-        }
-        for (const k of expectedKinds) {
-          expect(kindsFound.has(k), `${sectorId} emits stamp.kind=${k}`).toBe(true);
-        }
+      const kindsFound = new Set<string>();
+      for (const st of stamps) {
+        expect(st.kind, `${sectorId} stamp ${st.id} must not be S1 pine canopy`).toBeDefined();
+        expect(st.kind).not.toBe('canopy');
+        kindsFound.add(st.kind!);
       }
-
-      // S6 Seg 0..1 & Seg 6..7 (Boss Practice) MUST emit 0 L0d stamps over open cloud_abyss!
-      const s6Empty = new Sector6SkyField('sec_6_sky_citadel');
-      s6Empty.observeTimeline('sec_6_sky_citadel', 7, 0);
-      const s6Stamps: TerrainStamp[] = [];
-      expect(s6Empty.queryCanopiesInWorldYRange(0, 1_000, s6Stamps)).toBe(0);
-    } finally {
-      hybrid.destroy();
+      for (const k of expectedKinds) {
+        expect(kindsFound.has(k), `${sectorId} emits stamp.kind=${k}`).toBe(true);
+      }
     }
+
+    // S6 Seg 0..1 & Seg 6..7 (Boss Practice) MUST emit 0 L0d stamps over open cloud_abyss!
+    const s6Empty = new Sector6SkyField('sec_6_sky_citadel');
+    s6Empty.observeTimeline('sec_6_sky_citadel', 7, 0);
+    const s6Stamps: TerrainStamp[] = [];
+    expect(s6Empty.queryCanopiesInWorldYRange(0, 1_000, s6Stamps)).toBe(0);
   });
 
-  it('WT2-Rem-Render P0-4 & P0-5: real campaign S6 Seg 5->6 first frame has 0 opaque L0c pixels & 0 visible stamps, and S3 Seg 3 furnace grates strictly obey V <= 0.45 across all 5 display paths', () => {
-    // 1. P0-4: Real stepped campaign runs of Sector 6 (baseline & mastered) through Seg 5 -> Seg 6 transition
+  it('WT2-Rem-Render P0-4: real campaign S6 Seg 5->6 first frame has 0 opaque L0c pixels & 0 visible stamps', () => {
+    // P0-4: Real stepped campaign runs of Sector 6 (baseline & mastered) through Seg 5 -> Seg 6 transition
     const s6Theme = BIOME_THEMES.sky_armada;
     const s6Runs: readonly { readonly seed: number; readonly style: 'baseline' | 'mastered' }[] = [
       { seed: 20260301, style: 'baseline' },
@@ -1888,52 +1405,5 @@ describe('Wave 4 WT4B — Dedicated S5 Arctic & S6 Sky Citadel BiomeTerrainField
       }
       expect(checkedSeg6FirstFrame, `S6 (${run.style}) reached Seg 6`).toBe(true);
     }
-
-    // 2. P0-5: Feature-specific S3 Seg 3 furnace-grate V <= 0.45 & 0 forbidden-band hits across all 5 display paths
-    const s3Theme = BIOME_THEMES.iron_rail;
-    const s3Field = new Sector3FoundryField('sec_3_foundry_rail');
-    s3Field.observeTimeline('sec_3_foundry_rail', 3, 200);
-    const minRow2x = 400; // wy = 200..560
-    const s3Buf = new Uint8ClampedArray(RENDER_W * RENDER_H * 4);
-    paintTerraceStripRgba({
-      out: s3Buf,
-      width: RENDER_W,
-      bufferHeight: RENDER_H,
-      minWorldRow2x: minRow2x,
-      maxWorldRow2x: minRow2x + RENDER_H - 1,
-      field: s3Field,
-      theme: s3Theme,
-      premultiply: false,
-    });
-    let gratePixelsChecked = 0;
-    let maxGrateV = 0;
-    for (let row = 0; row < RENDER_H; row++) {
-      const worldRow2x = minRow2x + (RENDER_H - 1 - row);
-      const wy = (worldRow2x + 0.5) / RENDER_SCALE;
-      const furnacePeriodY = ((wy % 96) + 96) % 96;
-      if (furnacePeriodY < 24 || furnacePeriodY > 68) continue;
-      for (let px = 0; px < RENDER_W; px++) {
-        const lx = (px + 0.5) / RENDER_SCALE;
-        const inPitX = (lx >= 84 && lx <= 118) || (lx >= 152 && lx <= 186);
-        if (!inPitX) continue;
-        const idx = (row * RENDER_W + px) * 4;
-        const r = s3Buf[idx]!;
-        const g = s3Buf[idx + 1]!;
-        const b = s3Buf[idx + 2]!;
-        expect(s3Buf[idx + 3]).toBe(255);
-        const hsv = rgbToHsv(r, g, b);
-        if (hsv.v > maxGrateV) maxGrateV = hsv.v;
-        expect(hsv.v, `S3 Seg 3 furnace grate px(${px},${row}) V <= 0.45`).toBeLessThanOrEqual(0.45 + 1e-6);
-        expect(hsv.s, `S3 Seg 3 furnace grate px(${px},${row}) S <= 0.43`).toBeLessThanOrEqual(0.43 + 1e-6);
-        expect(isInForbiddenBulletBand(r, g, b), `S3 grate raw forbidden`).toBe(false);
-        for (const [mName, matrix] of ALL_A11Y_MATRICES) {
-          const [mr, mg, mb] = applyColorMatrix(matrix, r, g, b, 255);
-          expect(isInForbiddenBulletBand(mr, mg, mb), `S3 grate ${mName} forbidden`).toBe(false);
-        }
-        gratePixelsChecked++;
-      }
-    }
-    expect(gratePixelsChecked).toBeGreaterThan(20_000);
-    expect(maxGrateV).toBeLessThanOrEqual(0.45 + 1e-6);
   });
 });

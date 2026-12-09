@@ -1,26 +1,16 @@
 import { Container } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
+import { planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { RENDER_H, RENDER_SCALE, RENDER_W } from '@content/display';
 import type { ClassicSectorId, SectorId, SectorTakeoffIntroDef, SectorTilemapDef, SemanticTileKind } from '@content/types';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { biomeForSector, type BiomeSectorId } from '@render/biomes';
-import { HIGH_CONTRAST_MATRIX } from '@render/filters';
-import {
-  COLOR_BLIND_MATRICES,
-  COLOR_BLIND_MODES,
-  PLAYFIELD_H,
-  PLAYFIELD_W,
-  TERRAIN_LIMITS,
-  applyColorMatrix,
-  isInForbiddenBulletBand,
-  rgbToHsv,
-} from '@render/palette';
+import { PLAYFIELD_H, PLAYFIELD_W } from '@render/palette';
 import {
   AuthoredTileTerrainField,
   TILEMAP_COLS,
   TILE_FLIP_H_BIT,
-  TILE_W_2X,
   TILE_W_LOGICAL,
   semanticTileToSurface,
 } from '@render/terrain/authoredTileField';
@@ -34,12 +24,7 @@ import { Sector3FoundryField } from '@render/terrain/sector3Foundry';
 import { Sector4DuneField } from '@render/terrain/sector4Dune';
 import { Sector5ArcticField } from '@render/terrain/sector5Arctic';
 import { Sector6SkyField } from '@render/terrain/sector6Sky';
-import {
-  TERRACE_BUF_H,
-  TerrainRibbon,
-  WATER_BUF_H,
-  paintTerraceStripRgba,
-} from '@render/terrain/terrainRibbon';
+import { TERRACE_BUF_H, TerrainRibbon } from '@render/terrain/terrainRibbon';
 import {
   isNonSolidSurface,
   type SurfaceKind,
@@ -62,11 +47,6 @@ import {
 import { FX_SCALE } from '@sim/constants';
 import { allocBossEnemy } from '@sim/state/pools';
 import { createWorldState } from '@sim/state/world';
-
-const ALL_A11Y_MATRICES = [
-  ...COLOR_BLIND_MODES.map((m) => [m, COLOR_BLIND_MATRICES[m]] as const),
-  ['high_contrast', HIGH_CONTRAST_MATRIX] as const,
-];
 
 const ALL_SIX_CORE_SECTORS: readonly SectorId[] = [
   'sec_1_emerald_foothills',
@@ -98,47 +78,6 @@ const ALL_SIXTEEN_SECTORS: readonly BiomeSectorId[] = [
 const ALL_25_TILE_KINDS: readonly SemanticTileKind[] = [
   0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
 ];
-
-function auditTerrainRgbaBuffer(
-  rgba: Uint8ClampedArray,
-  label: string,
-): { checkedPixels: number; violations: string[] } {
-  const violations: string[] = [];
-  let checkedPixels = 0;
-
-  for (let i = 0; i < rgba.length; i += 4) {
-    const a = rgba[i + 3]!;
-    if (a === 0) continue;
-    checkedPixels += 1;
-
-    const r = rgba[i]!;
-    const g = rgba[i + 1]!;
-    const b = rgba[i + 2]!;
-    const hsv = rgbToHsv(r, g, b);
-
-    if (hsv.s > TERRAIN_LIMITS.maxS + 1e-6 || hsv.v > TERRAIN_LIMITS.maxV + 1e-6) {
-      if (violations.length < 10) {
-        violations.push(
-          `${label} px#${i / 4} rgb(${r},${g},${b}) S=${hsv.s.toFixed(3)} V=${hsv.v.toFixed(3)}`,
-        );
-      }
-    }
-    if (isInForbiddenBulletBand(r, g, b)) {
-      if (violations.length < 10) {
-        violations.push(`${label} px#${i / 4} rgb(${r},${g},${b}) raw forbidden`);
-      }
-    }
-    for (const [mode, mat] of ALL_A11Y_MATRICES) {
-      const [mr, mg, mb] = applyColorMatrix(mat, r, g, b, 255);
-      if (isInForbiddenBulletBand(mr, mg, mb)) {
-        if (violations.length < 10) {
-          violations.push(`${label} px#${i / 4} rgb(${r},${g},${b}) post-${mode} forbidden`);
-        }
-      }
-    }
-  }
-  return { checkedPixels, violations };
-}
 
 /**
  * Build a rich 20×44 test tilemap exercising ALL 25 `SemanticTileKind` tiles (`0..24`),
@@ -227,51 +166,7 @@ function buildShowcaseTilemap20x44(biomeId: SectorId = 'sec_1_emerald_foothills'
   };
 }
 
-describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Tilemap Renderer)', () => {
-  it('Palette Law Audit: 20×44 tilemap with all 25 SemanticTileKinds, H-flips & water auto-bevels obeys the v0.8 terrain law S<=0.90, V<=0.90 & 0 forbidden magenta across all 6 Core + 10 Classic biomes (raw + 4 CVD/HC)', () => {
-    const totalRows2x = 44 * 16 * RENDER_SCALE; // 1,408 native 2× rows
-    const terraceBuf = new Uint8ClampedArray(RENDER_W * totalRows2x * 4);
-    const deepBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-    const waterBuf = new Uint8ClampedArray(RENDER_W * WATER_BUF_H * 4);
-
-    for (const sectorId of ALL_SIXTEEN_SECTORS) {
-      const theme = biomeForSector(sectorId);
-      const tilemap = buildShowcaseTilemap20x44('sec_1_emerald_foothills');
-      const field = new AuthoredTileTerrainField(sectorId, tilemap, theme);
-
-      // 1. Audit full 540 × 1408 L0c_Terrace rasterization
-      terraceBuf.fill(0);
-      paintTerraceStripRgba({
-        out: terraceBuf,
-        width: RENDER_W,
-        bufferHeight: totalRows2x,
-        minWorldRow2x: 0,
-        maxWorldRow2x: totalRows2x - 1,
-        field,
-        theme,
-        toroidal: false,
-        premultiply: false,
-      });
-      const terraceAudit = auditTerrainRgbaBuffer(terraceBuf, `L0c_${sectorId}`);
-      expect(terraceAudit.checkedPixels, `L0c_${sectorId} opaque pixel count`).toBeGreaterThan(600_000);
-      expect(terraceAudit.violations, `L0c_${sectorId} Palette Law`).toEqual([]);
-
-      // 2. Audit full-width L0a deep backdrop & L0b water backdrop (including S1/S4/S5 where hasRiverGorge=true!)
-      deepBuf.fill(0);
-      field.paintDeepBackdrop(deepBuf, theme, false);
-      const deepAudit = auditTerrainRgbaBuffer(deepBuf, `L0a_${sectorId}`);
-      // Full 540×780 = 421,200 opaque pixels (never clipped to S1's west 140px river strip!)
-      expect(deepAudit.checkedPixels, `L0a_${sectorId} full-width coverage`).toBe(RENDER_W * WATER_BUF_H);
-      expect(deepAudit.violations, `L0a_${sectorId} Palette Law`).toEqual([]);
-
-      waterBuf.fill(0);
-      field.paintWaterBackdrop(waterBuf, theme, false);
-      const waterAudit = auditTerrainRgbaBuffer(waterBuf, `L0b_${sectorId}`);
-      expect(waterAudit.checkedPixels, `L0b_${sectorId} full-width coverage`).toBe(RENDER_W * WATER_BUF_H);
-      expect(waterAudit.violations, `L0b_${sectorId} Palette Law`).toEqual([]);
-    }
-  }, 60_000); // 16 biomes × 5 colour paths: ~11 s alone, can exceed the 20 s default under full-suite load
-
+describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Tilemap Queries)', () => {
   it('sampleSurface() accurately maps all 25 SemanticTileKinds to canonical SurfaceKinds and enforces water non-solid classification', () => {
     const expectedSurface: Readonly<Record<SemanticTileKind, SurfaceKind>> = {
       0: 'water',
@@ -343,219 +238,9 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
     }
   });
 
-  it('water_deep (0) paints 100% transparent alpha=0, water_shallow (1) paints translucent shoal tint, and solid tiles paint opaque interior pixels', () => {
-    const tiles = new Uint8Array(TILEMAP_COLS * 3);
-    // Row 0..2: col 0 = water_deep (0), col 1 = water_shallow (1), col 2..19 = grass (3)
-    for (let r = 0; r < 3; r++) {
-      tiles[r * TILEMAP_COLS + 0] = 0;
-      tiles[r * TILEMAP_COLS + 1] = 1;
-      for (let c = 2; c < TILEMAP_COLS; c++) {
-        tiles[r * TILEMAP_COLS + c] = 3;
-      }
-    }
-    const field = new AuthoredTileTerrainField('sec_1_emerald_foothills', {
-      cols: 20,
-      rows: 3,
-      tiles,
-      rowHeightPx: 16,
-      biomeId: 'sec_1_emerald_foothills',
-    });
-    const theme = biomeForSector('sec_1_emerald_foothills');
-    const stripH = 32; // row 1 (worldRow2x 32..63)
-    const buf = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    field.paintTerraceRows({
-      out: buf,
-      width: RENDER_W,
-      bufferHeight: stripH,
-      minWorldRow2x: 32,
-      maxWorldRow2x: 63,
-      theme,
-      toroidal: false,
-      premultiply: false,
-    });
-
-    // Every single pixel in col 0 (water_deep) has alpha === 0
-    for (let y = 0; y < stripH; y++) {
-      for (let x = 0; x < TILE_W_2X; x++) {
-        const idx = (y * RENDER_W + x) * 4;
-        expect(buf[idx + 3], `water_deep (${x},${y}) alpha`).toBe(0);
-      }
-    }
-
-    // Every pixel in col 1 (water_shallow) is translucent (0 < alpha < 255)
-    for (let y = 0; y < stripH; y++) {
-      for (let x = TILE_W_2X; x < TILE_W_2X * 2; x++) {
-        const idx = (y * RENDER_W + x) * 4;
-        const a = buf[idx + 3]!;
-        expect(a, `water_shallow (${x},${y}) alpha`).toBeGreaterThan(0);
-        expect(a, `water_shallow (${x},${y}) alpha`).toBeLessThan(255);
-      }
-    }
-
-    // Interior of col 5 (grass surrounded by grass) is 100% opaque (alpha === 255)
-    for (let y = 0; y < stripH; y++) {
-      for (let x = TILE_W_2X * 5; x < TILE_W_2X * 6; x++) {
-        const idx = (y * RENDER_W + x) * 4;
-        expect(buf[idx + 3], `grass (${x},${y}) alpha`).toBe(255);
-      }
-    }
-  });
-
-  it('supports bit 0x80 horizontal tile mirroring cleanly (`colLocalX = 26 - localX`) and auto-bevels water edges', () => {
-    const theme = biomeForSector('sec_1_emerald_foothills');
-    const stripH = 32;
-
-    // 1. Verify exact horizontal mirror on asymmetric tile (11 = city_block) surrounded by identical tiles
-    const tilesNormal = new Uint8Array(TILEMAP_COLS * 3).fill(11);
-    const tilesFlipped = new Uint8Array(TILEMAP_COLS * 3).fill(11);
-    tilesFlipped[1 * TILEMAP_COLS + 5] = 11 | TILE_FLIP_H_BIT;
-
-    const fNorm = new AuthoredTileTerrainField('sec_1_emerald_foothills', {
-      cols: 20,
-      rows: 3,
-      tiles: tilesNormal,
-      rowHeightPx: 16,
-      biomeId: 'sec_1_emerald_foothills',
-    });
-    const fFlip = new AuthoredTileTerrainField('sec_1_emerald_foothills', {
-      cols: 20,
-      rows: 3,
-      tiles: tilesFlipped,
-      rowHeightPx: 16,
-      biomeId: 'sec_1_emerald_foothills',
-    });
-
-    const bufNorm = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    const bufFlip = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    fNorm.paintTerraceRows({
-      out: bufNorm,
-      width: RENDER_W,
-      bufferHeight: stripH,
-      minWorldRow2x: 32,
-      maxWorldRow2x: 63,
-      theme,
-    });
-    fFlip.paintTerraceRows({
-      out: bufFlip,
-      width: RENDER_W,
-      bufferHeight: stripH,
-      minWorldRow2x: 32,
-      maxWorldRow2x: 63,
-      theme,
-    });
-
-    const colStart = 5 * TILE_W_2X;
-    let asymmetricPx = 0;
-    for (let y = 0; y < stripH; y++) {
-      for (let lx = 0; lx < TILE_W_2X; lx++) {
-        const idxN = (y * RENDER_W + colStart + lx) * 4;
-        const idxF = (y * RENDER_W + colStart + (TILE_W_2X - 1 - lx)) * 4;
-        const idxSameX = (y * RENDER_W + colStart + lx) * 4;
-        // Exact mirrored RGBA match!
-        expect(bufFlip[idxF]).toBe(bufNorm[idxN]);
-        expect(bufFlip[idxF + 1]).toBe(bufNorm[idxN + 1]);
-        expect(bufFlip[idxF + 2]).toBe(bufNorm[idxN + 2]);
-        expect(bufFlip[idxF + 3]).toBe(bufNorm[idxN + 3]);
-
-        if (
-          bufFlip[idxSameX] !== bufNorm[idxN] ||
-          bufFlip[idxSameX + 1] !== bufNorm[idxN + 1] ||
-          bufFlip[idxSameX + 2] !== bufNorm[idxN + 2]
-        ) {
-          asymmetricPx++;
-        }
-      }
-    }
-    expect(asymmetricPx).toBeGreaterThan(100);
-
-    // 2. Verify auto-beveling quay wall when solid tarmac (9) borders water_deep (0) on all 4 sides
-    const tilesLand = new Uint8Array(TILEMAP_COLS * 3).fill(9);
-    const tilesIsland = new Uint8Array(TILEMAP_COLS * 3).fill(0);
-    tilesIsland[1 * TILEMAP_COLS + 5] = 9; // single tarmac pier surrounded by water on N, S, W, E
-
-    const fLand = new AuthoredTileTerrainField('sec_1_emerald_foothills', {
-      cols: 20,
-      rows: 3,
-      tiles: tilesLand,
-      rowHeightPx: 16,
-      biomeId: 'sec_1_emerald_foothills',
-    });
-    const fIsland = new AuthoredTileTerrainField('sec_1_emerald_foothills', {
-      cols: 20,
-      rows: 3,
-      tiles: tilesIsland,
-      rowHeightPx: 16,
-      biomeId: 'sec_1_emerald_foothills',
-    });
-
-    const bufLand = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    const bufIsland = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    fLand.paintTerraceRows({ out: bufLand, width: RENDER_W, bufferHeight: stripH, minWorldRow2x: 32, maxWorldRow2x: 63, theme });
-    fIsland.paintTerraceRows({ out: bufIsland, width: RENDER_W, bufferHeight: stripH, minWorldRow2x: 32, maxWorldRow2x: 63, theme });
-
-    let edgeDiffs = 0;
-    let interiorDiffs = 0;
-    for (let y = 0; y < stripH; y++) {
-      for (let lx = 0; lx < TILE_W_2X; lx++) {
-        const idx = (y * RENDER_W + colStart + lx) * 4;
-        const diff =
-          bufIsland[idx] !== bufLand[idx] ||
-          bufIsland[idx + 1] !== bufLand[idx + 1] ||
-          bufIsland[idx + 2] !== bufLand[idx + 2] ||
-          bufIsland[idx + 3] !== bufLand[idx + 3];
-        const isEdge = lx < 5 || lx >= TILE_W_2X - 5 || y < 5 || y >= stripH - 5;
-        if (isEdge && diff) edgeDiffs++;
-        if (!isEdge && diff) interiorDiffs++;
-      }
-    }
-    expect(edgeDiffs).toBeGreaterThan(250);
-    expect(interiorDiffs).toBe(0);
-  });
-
-  it('produces bit-identical deterministic rasterization across independent passes and clamps out-of-bounds scroll safely', () => {
+  it('clamps out-of-bounds scrollPx and world coordinates safely in sampleSurface()', () => {
     const tilemap = buildShowcaseTilemap20x44('sec_3_foundry_rail');
-    const theme = biomeForSector('sec_3_foundry_rail');
-
     const fieldA = new AuthoredTileTerrainField('sec_3_foundry_rail', tilemap);
-    const fieldB = new AuthoredTileTerrainField('sec_3_foundry_rail', tilemap);
-
-    const stripH = 192;
-    const bufA = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    const bufB = new Uint8ClampedArray(RENDER_W * stripH * 4);
-
-    // Include negative worldRow2x (below row 0) and above-max worldRow2x (past row 43)
-    const ranges: readonly [number, number][] = [
-      [-64, -64 + stripH - 1],
-      [256, 256 + stripH - 1],
-      [44 * 32 - 32, 44 * 32 - 32 + stripH - 1],
-    ];
-
-    for (const [minRow, maxRow] of ranges) {
-      bufA.fill(0);
-      bufB.fill(0);
-      fieldA.paintTerraceRows({
-        out: bufA,
-        width: RENDER_W,
-        bufferHeight: stripH,
-        minWorldRow2x: minRow,
-        maxWorldRow2x: maxRow,
-        theme,
-      });
-      fieldB.paintTerraceRows({
-        out: bufB,
-        width: RENDER_W,
-        bufferHeight: stripH,
-        minWorldRow2x: minRow,
-        maxWorldRow2x: maxRow,
-        theme,
-      });
-
-      let mismatches = 0;
-      for (let i = 0; i < bufA.length; i++) {
-        if (bufA[i] !== bufB[i]) mismatches++;
-      }
-      expect(mismatches, `deterministic range [${minRow}, ${maxRow}]`).toBe(0);
-    }
 
     // Out-of-bounds scrollPx clamping in sampleSurface() (`scrollPx < 0` clamps to row 0, `scrollPx > max` clamps to row 43)
     const row0Col4 = fieldA.sampleSurface(4.5 * TILE_W_LOGICAL, PLAYFIELD_H - 8, 0);
@@ -656,9 +341,8 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
     expect(createTerrainFieldForSector('sec_6_sky_citadel')).toBeInstanceOf(Sector6SkyField);
   });
 
-  it('integrates with TerrainRibbon with ZERO extra VRAM (reusing the 3 toroidal 540×780 RGBA buffers)', () => {
+  it('integrates with TerrainRibbon with strictly 1 toroidal L0c buffer and scrolls cleanly', () => {
     const tiles = new Uint8Array(TILEMAP_COLS * 30);
-    // Tilemap without forest tiles on S2 theme so TerrainRibbon allocates strictly the 3 toroidal buffers
     for (let i = 0; i < tiles.length; i++) {
       const col = i % TILEMAP_COLS;
       tiles[i] = col < 4 ? 0 : col < 6 ? 1 : col < 10 ? 2 : col < 15 ? 9 : 14;
@@ -674,13 +358,12 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
     const parentL0 = new Container({ label: 'L0_Terrain_authored' });
     const ribbon = new TerrainRibbon(parentL0, field, theme);
 
-    // Strictly 3 toroidal buffers: L0a + L0b + L0c = 3 × 540 × 780 × 4 = 5,054,400 bytes (ZERO extra VRAM!)
-    const expectedToroidalBytes =
-      RENDER_W * WATER_BUF_H * 4 + RENDER_W * WATER_BUF_H * 4 + RENDER_W * TERRACE_BUF_H * 4;
+    // Strictly 1 toroidal buffer (L0c_Terrace = 540 × 780 × 4 = 1,684,800 bytes)
+    const expectedToroidalBytes = RENDER_W * TERRACE_BUF_H * 4;
     expect(ribbon.getVramBytes()).toBe(expectedToroidalBytes);
-    expect(ribbon.getGpuSources()).toHaveLength(3);
+    expect(ribbon.getGpuSources()).toHaveLength(1);
 
-    // Scroll smoothly across 60 frames and inspect visible 540×720 terrace viewport
+    // Scroll smoothly across 60 frames without error
     for (let f = 0; f < 60; f++) {
       const scrollPx = f * 4;
       field.observeTimeline('sec_2_azure_armada', 0, scrollPx);
@@ -688,95 +371,11 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
     }
     const visible = ribbon.readVisibleTerraceRgba(60);
     expect(visible.length).toBe(RENDER_W * RENDER_H * 4);
-    let transparentPx = 0;
-    let opaquePx = 0;
-    for (let i = 3; i < visible.length; i += 4) {
-      if (visible[i]! === 0) transparentPx++;
-      else if (visible[i]! === 255) opaquePx++;
-    }
-    expect(transparentPx).toBeGreaterThan(50_000); // cols 0..3 deep water
-    expect(opaquePx).toBeGreaterThan(200_000); // cols 6..19 solid land
 
     ribbon.destroy();
   });
 
-  it('paints all 25 SemanticTileKind values with genuinely distinct visual signatures and renders Stage 1 wide 10-col runway amber centerlines', () => {
-    const theme = biomeForSector('classic_s1');
-    const stripH = 32;
-    const snapshots: Uint8ClampedArray[] = [];
-
-    for (const kind of ALL_25_TILE_KINDS) {
-      const tiles = new Uint8Array(TILEMAP_COLS * 3).fill(kind);
-      const field = new AuthoredTileTerrainField('classic_s1', {
-        cols: 20,
-        rows: 3,
-        tiles,
-        rowHeightPx: 16,
-        biomeId: 'sec_1_emerald_foothills',
-      });
-      const buf = new Uint8ClampedArray(RENDER_W * stripH * 4);
-      field.paintTerraceRows({
-        out: buf,
-        width: RENDER_W,
-        bufferHeight: stripH,
-        minWorldRow2x: 32,
-        maxWorldRow2x: 63,
-        theme,
-      });
-      // Extract single 27×32 tile at col 5
-      const tileSnap = new Uint8ClampedArray(TILE_W_2X * stripH * 4);
-      for (let y = 0; y < stripH; y++) {
-        const srcOff = (y * RENDER_W + 5 * TILE_W_2X) * 4;
-        tileSnap.set(buf.subarray(srcOff, srcOff + TILE_W_2X * 4), y * TILE_W_2X * 4);
-      }
-      snapshots.push(tileSnap);
-    }
-
-    // Every pair of tile kinds (0..24) differs across dozens of pixels
-    for (let i = 0; i < snapshots.length; i++) {
-      for (let j = i + 1; j < snapshots.length; j++) {
-        const a = snapshots[i]!;
-        const b = snapshots[j]!;
-        let diffPx = 0;
-        for (let k = 0; k < a.length; k += 4) {
-          if (a[k] !== b[k] || a[k + 1] !== b[k + 1] || a[k + 2] !== b[k + 2] || a[k + 3] !== b[k + 3]) {
-            diffPx++;
-          }
-        }
-        expect(diffPx, `tile kind ${i} vs ${j}`).toBeGreaterThan(40);
-      }
-    }
-
-    // Verify Stage 1 iconic wide 10-column runway (cols 5..14) paints twin warm amber dashed centerlines
-    const runwayTiles = new Uint8Array(TILEMAP_COLS * 3).fill(22); // DIRT shoulders
-    for (let r = 0; r < 3; r++) {
-      for (let c = 5; c <= 14; c++) runwayTiles[r * TILEMAP_COLS + c] = 10; // RUNWAY
-    }
-    const runwayField = new AuthoredTileTerrainField('classic_s1', {
-      cols: 20,
-      rows: 3,
-      tiles: runwayTiles,
-      rowHeightPx: 16,
-      biomeId: 'sec_1_emerald_foothills',
-    });
-    const runwayBuf = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    runwayField.paintTerraceRows({
-      out: runwayBuf,
-      width: RENDER_W,
-      bufferHeight: stripH,
-      minWorldRow2x: 32,
-      maxWorldRow2x: 63,
-      theme,
-    });
-    let amberStripePx = 0;
-    for (let i = 0; i < runwayBuf.length; i += 4) {
-      const hex = (runwayBuf[i]! << 16) | (runwayBuf[i + 1]! << 8) | runwayBuf[i + 2]!;
-      if (hex === 0x786246) amberStripePx++;
-    }
-    expect(amberStripePx).toBeGreaterThan(60);
-  });
-
-  it('Wave 2 Rem-2B P1-3: stage-local scrollOriginPx=4608 samples row 0 at scrollPx=4608, offsets canopies, and matches scrollOriginPx=0 byte-for-byte in paintTerraceRows', () => {
+  it('Wave 2 Rem-2B P1-3: stage-local scrollOriginPx=4608 samples row 0 at scrollPx=4608 and offsets canopies', () => {
     const rows = 34;
     const tiles = new Uint8Array(TILEMAP_COLS * rows);
     // Distinctive landmark row 0 vs last row (rows - 1):
@@ -830,36 +429,6 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
     expect(stage1.queryCanopiesNear(15.5 * TILE_W_LOGICAL, screenY, 0, 8, near1)).toBeGreaterThanOrEqual(1);
     expect(stage2.queryCanopiesNear(15.5 * TILE_W_LOGICAL, screenY, originPx, 8, near2)).toBe(near1.length);
     expect(near2[0]!.worldY).toBe(near1[0]!.worldY + originPx);
-
-    // paintTerraceRows with scrollOriginPx = 4608 on worldRow2x = 9216..9239 matches scrollOriginPx = 0 on 0..23 byte-for-byte!
-    const stripH = 24;
-    const buf0 = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    const bufStage2 = new Uint8ClampedArray(RENDER_W * stripH * 4);
-    stage1.paintTerraceRows({
-      out: buf0,
-      width: RENDER_W,
-      bufferHeight: stripH,
-      minWorldRow2x: 0,
-      maxWorldRow2x: 23,
-      theme,
-      toroidal: false,
-      premultiply: false,
-    });
-    stage2.paintTerraceRows({
-      out: bufStage2,
-      width: RENDER_W,
-      bufferHeight: stripH,
-      minWorldRow2x: 9216,
-      maxWorldRow2x: 9239,
-      theme,
-      toroidal: false,
-      premultiply: false,
-    });
-    let diffBytes = 0;
-    for (let i = 0; i < buf0.length; i++) {
-      if (buf0[i] !== bufStage2[i]) diffBytes++;
-    }
-    expect(diffBytes).toBe(0);
 
     // reset() restores scrollOriginPx to 0
     stage2.reset();
@@ -1051,6 +620,14 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
         groundFlashPool: { begin(): void; end(): void };
         drawBoss(w: typeof world, alpha: number, atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>): void;
       };
+      const stubRgba = new Uint8ClampedArray(4 * 4 * 4).fill(255);
+      priv.atlas.mountSectorPack(
+        'sec_1_emerald_foothills',
+        new Map([
+          ['boss_s1_turret_fl', { id: 'boss_s1_turret_fl', width: 4, height: 4, rgba: stubRgba, anchorX: 0.5, anchorY: 0.5, layer: 'L2_GroundUnits' as const, pixelScale: 2 as const }],
+          [planeSpriteId('wpn_flamer', 0, 0), { id: planeSpriteId('wpn_flamer', 0, 0), width: 4, height: 4, rgba: stubRgba, anchorX: 0.5, anchorY: 0.5, layer: 'L3_AirUnits' as const, pixelScale: 2 as const }],
+        ]),
+      );
       priv.contactShadowPool.begin();
       priv.groundFlashPool.begin();
       priv.airShadowPool.begin();

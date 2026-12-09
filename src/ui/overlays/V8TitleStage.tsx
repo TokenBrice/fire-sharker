@@ -1,11 +1,8 @@
-// Fire Sharker v0.8 (tasks g9 + q1, D12) — Flag-gated Title Screen Attract Curtain, Hero Key Art, Logo & Plane-Card Sprites.
-// Only mounted when `isV8UiEnabled()` is true (`?v8art=1`); flag off leaves the v0.7 Flight Deck 100% untouched.
-// Pure presentation: zero sim/controller state changes, zero flow/nav/testid regressions once Flight Deck is revealed,
-// respects reduced-motion & reduced-flash.
+// Fire Sharker v0.8 — Title Screen Attract Curtain, Hero Key Art, Logo & Plane-Card Sprites.
+// Pure presentation: zero sim/controller state changes, respects reduced-motion & reduced-flash.
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { WeaponId } from '@content/types';
 import { cx } from '../kit';
-import { isV8UiEnabled } from '../v8ui';
 
 // Static string-literal `new URL(..., import.meta.url).href` calls so Vite bundles & hashes every PNG cleanly!
 const LOGO_URL = new URL('../../../assets/ui/title/logo.png', import.meta.url).href;
@@ -55,7 +52,6 @@ export function resetV8AttractSessionForTest(): void {
 
 /**
  * Decide whether the full-screen arcade Attract / PRESS START layer should open in front of the Flight Deck.
- * - Flag off (`!isV8UiEnabled()`): always false.
  * - `?attract=1`: always true (allows deterministic visual capture & unit/e2e testing of the attract layer).
  * - `?attract=0`: always false.
  * - Automated harnesses (`navigator.webdriver === true` or jsdom UA): skipped by default so existing
@@ -65,7 +61,6 @@ export function resetV8AttractSessionForTest(): void {
 export function shouldStartV8Attract(
   search: string | null = typeof location === 'undefined' ? null : location.search,
 ): boolean {
-  if (!isV8UiEnabled(search)) return false;
   const param = search !== null ? new URLSearchParams(search).get('attract') : null;
   if (param === '1') return true;
   if (param === '0') return false;

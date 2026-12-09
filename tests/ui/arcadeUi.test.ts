@@ -740,13 +740,11 @@ describe('viz + settings helpers', () => {
     expect(statSegments(9, null, 5)).toEqual(['on', 'on', 'on', 'on', 'on']);
   });
 
-  it('settings: 12 rows flag-off (v0.7 parity; crt gated behind ?v8art=1) with fireOpacity, audioAlerts, graphics/scaling cycles, bounded volume adjust, and confirm wrap', () => {
+  it('settings: 13 rows (including crt) with fireOpacity, audioAlerts, graphics/scaling cycles, bounded volume adjust, and confirm wrap', () => {
     const s = createHudFixture().settings;
-    expect(SETTING_ROWS).toHaveLength(12);
-    expect(SETTING_ROWS).toEqual(['sound', 'master', 'music', 'sfx', 'graphics', 'scaling', 'hitbox', 'shake', 'flash', 'fireOpacity', 'audioAlerts', 'colorblind']);
-    expect(activeSettingRows(false)).toEqual(SETTING_ROWS);
-    expect(activeSettingRows(true)).toHaveLength(13);
-    expect(activeSettingRows(true)).toContain('crt');
+    expect(SETTING_ROWS).toHaveLength(13);
+    expect(SETTING_ROWS).toEqual(['sound', 'master', 'music', 'sfx', 'graphics', 'scaling', 'crt', 'hitbox', 'shake', 'flash', 'fireOpacity', 'audioAlerts', 'colorblind']);
+    expect(activeSettingRows()).toEqual(SETTING_ROWS);
     expect(adjustSetting({ ...s, playerFireOpacity: 1 }, 'fireOpacity', 1)).toBeNull();
     expect(adjustSetting({ ...s, playerFireOpacity: 0.5 }, 'fireOpacity', -1)).toBeNull();
     expect(adjustSetting({ ...s, playerFireOpacity: 1 }, 'fireOpacity', -1)).toEqual({ playerFireOpacity: 0.9 });

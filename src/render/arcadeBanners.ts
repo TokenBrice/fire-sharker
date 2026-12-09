@@ -20,7 +20,6 @@ import { SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import type { SimEvent } from '@sim/state/events';
 import type { WorldState } from '@sim/state/world';
 import { V04_PRESENTATION, type RenderLayerId } from './palette';
-import { isV8ArtEnabled } from './v8art';
 
 export type ArcadeBannerKind =
   | 'sector_start'
@@ -649,7 +648,7 @@ export class ArcadeBannerSystem {
     } else {
       view = this.l5Slot.active ? this.buildView(this.l5Slot, reducedFlash, 'L5_ExplosionsPickups') : null;
     }
-    return view !== null && isV8ArtEnabled() ? v8FloatingBanner(view) : view;
+    return view !== null ? v8FloatingBanner(view) : null;
   }
 
   /** Convenience helper returning the highest-priority active banner (L8 takes priority over L5). */

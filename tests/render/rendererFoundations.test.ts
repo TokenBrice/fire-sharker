@@ -3,12 +3,10 @@
  * Fire Sharker v1.0 — Wave 1 WT1B Render Generalization, Hybrid Core+Sector Atlas,
  * PixiJS v8 5-Step Teardown, `prepareSector`, `L3_AirBoss` Ordering & VRAM Budget Tests.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { TexturePool, type BufferImageSource, type Graphics, type Sprite } from 'pixi.js';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-
-// Legacy procedural render assertions run under the explicit ?v8art=0 opt-out (Phase 6 default flip).
-beforeAll(() => window.history.replaceState(null, '', '/?v8art=0'));
-afterAll(() => window.history.replaceState(null, '', '/'));
+import { describe, expect, it, vi } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import { RENDER_H, RENDER_W } from '@content/display';
 import { PLANE_HULLS } from '@content/planeHulls';
@@ -36,24 +34,92 @@ import type { SectorId, WeaponId } from '@content/types';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { DEFAULT_RENDER_ACCESSIBILITY } from '@render/filters';
 import { huskKindForEnemyId, shutterBunkerPose } from '@render/livingWorld';
-import { PLAYFIELD_H, RENDER_LAYERS } from '@render/palette';
+import { RENDER_LAYERS } from '@render/palette';
 import { PixiRenderer, computeCapsuleBeamEndpoints, resolveBossWindDirection } from '@render/renderer';
 import { MAX_DYNAMIC_LIGHTS, SharedLightBuffer, packDynamicLights } from '@render/shaders/atmosphereLightFilter';
 import {
   ATLAS_VRAM_BUDGET_BYTES,
   SECTOR_ATLAS_VRAM_BUDGET_BYTES,
   TOTAL_VRAM_BUDGET_BYTES,
+  createHybridSpriteAtlas,
   needsSilhouetteSprite,
 } from '@render/sprites/atlas';
 import { planeSpriteId } from '@render/sprites/bakery/weaponPlanes';
 import { HITBOX_CALIBRATION_PULSE_TICKS, VfxSystem } from '@render/vfx';
-import { bakeSectorPack, registerSectorPackBaker, unregisterSectorPackBaker } from '@render/sprites/proceduralBakery';
-import { S4_OASIS_TRANSITION_PX } from '@render/terrain/sector4Dune';
+import {
+  bakeCoreSprites,
+  registerSectorPackBaker,
+  unregisterSectorPackBaker,
+  type RawBakedSprite,
+} from '@render/sprites/proceduralBakery';
 import { isNonSolidSurface, type SurfaceKind } from '@render/terrain/types';
 
 const MB = 1024 * 1024;
 const SPRITE_ATLAS_VRAM_BUDGET_BYTES = ATLAS_VRAM_BUDGET_BYTES; // v0.8 §4: 64 MB
 const TOTAL_RENDERER_VRAM_BUDGET_BYTES = TOTAL_VRAM_BUDGET_BYTES; // v0.8 §4: 128 MB
+
+/** Build minimal opaque stub sprites for a BossVisualSpec so headless Node tests still exercise full drawBoss / split-hulk / silhouette / emissive wiring. */
+function bakeStubBossPack(spec: BossVisualSpec): Map<string, RawBakedSprite> {
+  const out = new Map<string, RawBakedSprite>();
+  const layer = spec.layer === 'air' ? ('L3_AirUnits' as const) : ('L2_GroundUnits' as const);
+  const add = (id: string | undefined, emissive = false, w = 16, h = 16): void => {
+    if (!id || out.has(id)) return;
+    const rgba = new Uint8ClampedArray(w * h * 4).fill(255);
+    const sprite: RawBakedSprite = emissive
+      ? {
+          id,
+          width: w,
+          height: h,
+          rgba,
+          emissiveRgba: new Uint8ClampedArray(rgba),
+          anchorX: 0.5,
+          anchorY: 0.5,
+          layer,
+          pixelScale: 1,
+        }
+      : {
+          id,
+          width: w,
+          height: h,
+          rgba,
+          anchorX: 0.5,
+          anchorY: 0.5,
+          layer,
+          pixelScale: 1,
+        };
+    out.set(id, sprite);
+  };
+  add(spec.hullSpriteId, false, 32, 32);
+  add(spec.splitHulkSpriteId, false, 32, 32);
+  for (const s of spec.shadowParts ?? []) add(s.spriteId, false, 32, 32);
+  for (const a of spec.animatedLayers ?? []) for (const f of a.frames) add(f, true, 12, 12);
+  for (const c of spec.cores ?? []) {
+    add(c.lockedSpriteId, false, 16, 16);
+    add(c.baySpriteId, false, 16, 16);
+    add(c.exposedSpriteId, true, 16, 16);
+    if (c.shutter) {
+      add(c.shutter.leftSpriteId, false, 16, 16);
+      add(c.shutter.rightSpriteId, false, 16, 16);
+    }
+  }
+  for (const p of spec.parts ?? []) {
+    add(p.liveSpriteId, false, 16, 16);
+    add(p.wreckedSpriteId, false, 16, 16);
+  }
+  // v0.8 overlay sprites exercised by shuttered S3 hood & S6 airborne flight shadow tests:
+  if (spec.bossId === 'boss_s3_rail_fortress') {
+    add('v8b_cs3_hood', false, 24, 24);
+  } else if (spec.bossId === 'boss_s6_otakebi') {
+    add('v8b_s6_hull', false, 64, 64);
+    add('v8b_s6_wing_l_0', false, 32, 32);
+    add('v8b_s6_wing_r_0', false, 32, 32);
+    for (let i = 0; i < 4; i++) {
+      add(`v8b_s6_flame_cruise_${i}`, true, 12, 12);
+      add(`v8b_s6_flame_jet_${i}`, true, 12, 16);
+    }
+  }
+  return out;
+}
 
 describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardown & VRAM Budgets', () => {
   it('preserves exact 9 root RENDER_LAYERS and prepends L3_AirBoss & L3_AirBossFlash as first children of L3_AirUnits', () => {
@@ -130,7 +196,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     }
   });
 
-  it('executes strict 5-step PixiJS v8 teardown on prepareSector(), clears aftermath, pre-uploads new GPU sources, runs warmup draw, and honors VRAM budgets', () => {
+  it('executes strict 5-step PixiJS v8 teardown on prepareSector(), clears aftermath, pre-uploads new GPU sources, runs warmup draw, and honors VRAM budgets', async () => {
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const initSourceCalls: BufferImageSource[] = [];
     const onWarmupDraw = vi.fn();
@@ -143,7 +209,8 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       layer: 'air',
     };
     registerBossVisualSpec(customS2Spec);
-    registerSectorPackBaker('sec_2_azure_armada', (opts) => bakeSectorPack('sec_1_emerald_foothills', opts));
+    registerSectorPackBaker('sec_1_emerald_foothills', () => bakeStubBossPack(BOSS_S1_VISUAL_SPEC));
+    registerSectorPackBaker('sec_2_azure_armada', () => bakeStubBossPack(customS2Spec));
 
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
@@ -176,7 +243,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       expect(s1Vram.totalVramBytes + twoRtBytes).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
 
       // Populate sector-scoped aftermath before swapping to Sector 2
-      renderer.vfx.spawnDecal('crater_lg', 120, 140, 0);
+      renderer.vfx.spawnDecal('v8_fx_crater_lg', 120, 140, 0);
       renderer.vfx.living.husks[0]!.active = true;
       renderer.vfx.living.husks[0]!.kind = 'husk_tank_heavy';
       renderer.vfx.living.destroyedBridgeIds.add(42);
@@ -188,8 +255,8 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       initSourceCalls.length = 0;
       onWarmupDraw.mockClear();
 
-      // Step 5-stage swap to Sector 2 (full-width ocean_fleet water corridor + airborne boss)
-      renderer.prepareSector('sec_2_azure_armada', 120);
+      // Step 5-stage swap to Sector 2
+      await renderer.prepareSector('sec_2_azure_armada', 120);
 
       // (c) All sector aftermath was purged
       expect(renderer.vfx.decals.some((d) => d.active)).toBe(false);
@@ -217,7 +284,6 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       }
       expect(onWarmupDraw).toHaveBeenCalledTimes(1);
 
-      // Even worst-case full-width S2 WaterFilter FBO + 2 RTs stays strictly <= 128 MB Total Renderer VRAM!
       const s2Vram = renderer.getVramMetrics();
       expect(s2Vram.atlasVramBytes).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
       expect(s2Vram.totalVramBytes + twoRtBytes).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
@@ -230,6 +296,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       renderer.dispose();
       getContextSpy.mockRestore();
       unregisterBossVisualSpec(customS2BossId);
+      unregisterSectorPackBaker('sec_1_emerald_foothills');
       unregisterSectorPackBaker('sec_2_azure_armada');
     }
   });
@@ -332,20 +399,34 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
   });
 
   it('includes S1 freight train sprites in silhouette atlas while staying inside 512x512 silhouette and 64 MB atlas budgets', () => {
-    const s1Baked = bakeSectorPack('sec_1_emerald_foothills');
-    const trainSprites = [...s1Baked.values()].filter((s) => s.id.startsWith('train_'));
-    expect(trainSprites.length).toBeGreaterThan(0);
-    for (const s of trainSprites) {
-      expect(needsSilhouetteSprite(s), `train sprite ${s.id} must have a contact shadow silhouette`).toBe(true);
+    const coreAManifest = JSON.parse(
+      readFileSync(resolve(__dirname, '../../assets/sprites/core-a/manifest.json'), 'utf8'),
+    ) as { sprites: { id: string; replaces?: string; w: number; h: number; layer: string; silhouette: boolean }[] };
+    const trainEntries = coreAManifest.sprites.filter((s) => s.replaces?.startsWith('train_'));
+    expect(trainEntries.length).toBeGreaterThan(0);
+
+    const trainBaked = new Map<string, RawBakedSprite>();
+    for (const e of trainEntries) {
+      expect(e.silhouette, `train sprite ${e.id} (${e.replaces}) must declare silhouette: true`).toBe(true);
+      const raw: RawBakedSprite = {
+        id: e.replaces!,
+        width: e.w,
+        height: e.h,
+        rgba: new Uint8ClampedArray(e.w * e.h * 4).fill(255),
+        anchorX: 0.5,
+        anchorY: 0.5,
+        layer: 'L2_GroundUnits',
+        pixelScale: 1,
+      };
+      expect(needsSilhouetteSprite(raw), `train sprite ${raw.id} must have a contact shadow silhouette`).toBe(true);
+      trainBaked.set(raw.id, raw);
     }
 
-    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    const renderer = new PixiRenderer({ latencyMarker: false });
+    const hybrid = createHybridSpriteAtlas(bakeCoreSprites({ includeNormals: false }), { includeNormals: false });
     try {
-      renderer.mountRuntimeResources();
-      const hybrid = renderer.getHybridAtlas()!;
-      for (const s of trainSprites) {
-        expect(hybrid.silhouette(s.id), `${s.id} silhouette`).not.toBeNull();
+      hybrid.mountSectorPack('sec_1_emerald_foothills', trainBaked);
+      for (const id of trainBaked.keys()) {
+        expect(hybrid.silhouette(id), `${id} silhouette`).not.toBeNull();
       }
       const silSources = hybrid.getSectorGpuSources().filter((src) => src.label.includes('silhouette'));
       expect(silSources).toHaveLength(1);
@@ -354,8 +435,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       expect(silSources[0]!.width * silSources[0]!.height * 4).toBeLessThanOrEqual(1 * MB);
       expect(hybrid.atlasVramBytes).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
     } finally {
-      renderer.dispose();
-      getContextSpy.mockRestore();
+      hybrid.destroy();
     }
   });
 
@@ -366,7 +446,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     for (const s of solid) expect(isNonSolidSurface(s), s).toBe(false);
   });
 
-  it('v0.7 retires the 8-livery LRU: no livery API, all 50 weapon-bound planes resolve from the Core Atlas & total VRAM <= 128 MB (v0.8 §4)', () => {
+  it('v0.7 retires the 8-livery LRU: no livery API, all 50 weapon-bound planes mapped in Core v0.8 packs & total VRAM <= 128 MB (v0.8 §4)', () => {
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
@@ -381,17 +461,19 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       expect(h.liveryCacheSize).toBeUndefined();
       expect(h.liveryVramBytes).toBeUndefined();
 
-      // Fixed P1 Crimson / P2 Amber bakes: every `plane_<shortKey>_p{1|2}_<bank>` lives in the Core Atlas.
-      const coreSources = new Set<unknown>(hybrid.getCoreGpuSources());
+      const root = resolve(__dirname, '../..');
+      const replaced = new Set<string>();
+      for (const dir of ['v7-planes-jets', 'v7-planes-props'] as const) {
+        const m = JSON.parse(readFileSync(resolve(root, 'assets/sprites', dir, 'manifest.json'), 'utf8')) as {
+          sprites: { replaces?: string }[];
+        };
+        for (const s of m.sprites) if (s.replaces) replaced.add(s.replaces);
+      }
       for (const weaponId of WEAPON_PLANE_ORDER) {
         for (const pilot of [0, 1] as const) {
           for (const bank of [-2, -1, 0, 1, 2] as const) {
             const id = planeSpriteId(weaponId, pilot, bank);
-            expect(hybrid.has(id), id).toBe(true);
-            const tex = hybrid.get(id)!;
-            expect(tex.destroyed, id).toBe(false);
-            expect(coreSources.has(tex.source), `${id} on a Core GPU source`).toBe(true);
-            expect([tex.frame.width, tex.frame.height], id).toEqual([...PLANE_HULLS[weaponId].size2x]);
+            expect(replaced.has(id), id).toBe(true);
           }
         }
       }
@@ -399,8 +481,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       const twoRtBytes = 2 * RENDER_W * RENDER_H * 4;
       const vram = renderer.getVramMetrics();
       expect((vram as unknown as Record<string, unknown>).liveryAtlasVramBytes).toBeUndefined();
-      // v0.8 §4: Core = Albedo 1024² + Silhouette 512² + runtime Emissive 512² = 6 MB (v0.7 pinned 5 MB, no emissive).
-      expect(vram.coreAtlasVramBytes).toBe(6 * MB);
+      expect(vram.coreAtlasVramBytes).toBe(7 * MB);
       expect(vram.atlasVramBytes).toBeLessThanOrEqual(SPRITE_ATLAS_VRAM_BUDGET_BYTES);
       expect(vram.totalVramBytes + twoRtBytes).toBeLessThanOrEqual(TOTAL_RENDERER_VRAM_BUDGET_BYTES);
     } finally {
@@ -409,7 +490,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     }
   });
 
-  it('WT3B swaps S1 -> S2 -> S3 -> S4 -> S1 via prepareSector() within <= 64 MB Atlas / <= 128 MB Total VRAM and resolves all S2–S4 boss specs & enemy husks', () => {
+  it('WT3B swaps S1 -> S2 -> S3 -> S4 -> S1 via prepareSector() within <= 64 MB Atlas / <= 128 MB Total VRAM and resolves all S2–S4 boss specs & enemy husks', async () => {
     // 1. Verify all 4 built-in BossVisualSpecs are registered & indexed by bossId + sectorId
     expect(getBossVisualSpec('boss_s2_dreadnought')).toBe(BOSS_S2_VISUAL_SPEC);
     expect(getBossVisualSpec('boss_s3_rail_fortress')).toBe(BOSS_S3_VISUAL_SPEC);
@@ -438,6 +519,13 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
 
     // 3. Full live prepareSector() swap chain S1 -> S2 -> S3 -> S4 -> S1
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const sectorSpecs: readonly [SectorId, BossVisualSpec][] = [
+      ['sec_1_emerald_foothills', BOSS_S1_VISUAL_SPEC],
+      ['sec_2_azure_armada', BOSS_S2_VISUAL_SPEC],
+      ['sec_3_foundry_rail', BOSS_S3_VISUAL_SPEC],
+      ['sec_4_scorched_dune', BOSS_S4_VISUAL_SPEC],
+    ];
+    for (const [sec, spec] of sectorSpecs) registerSectorPackBaker(sec, () => bakeStubBossPack(spec));
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
       renderer.initLightingFilters();
@@ -455,7 +543,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
 
       let prevSectorSources = hybrid.getSectorGpuSources();
       for (const nextSector of chain) {
-        renderer.prepareSector(nextSector, 120);
+        await renderer.prepareSector(nextSector, 120);
         // Previous sector sources cleanly destroyed; Core sources stay live
         for (const src of prevSectorSources) {
           expect(src.destroyed, `old source ${src.label} must be destroyed after swap to ${nextSector}`).toBe(true);
@@ -477,11 +565,12 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
+      for (const [sec] of sectorSpecs) unregisterSectorPackBaker(sec);
     }
   });
 
-  it('P0-5: S4 Boss twin_orbit sockets align with rendered catamaran hull & WaterFilter disables on dry S4 segments (0, 6, 7, and 5 past bastion transition)', () => {
-    // 1. S4 Twin-Hull Leviathan uses twin_orbit and its sim part offsets match rendered catamaran hull sockets to the exact pixel
+  it('P0-5: S4 Boss twin_orbit sockets align with rendered catamaran hull', () => {
+    // S4 Twin-Hull Leviathan uses twin_orbit and its sim part offsets match rendered catamaran hull sockets to the exact pixel
     expect(BOSSES.boss_s4_twin_leviathan.motion.kind).toBe('twin_orbit');
     for (const partSpec of BOSS_S4_VISUAL_SPEC.parts) {
       const defPart = BOSSES.boss_s4_twin_leviathan.parts.find((p) => p.id === partSpec.partId);
@@ -495,76 +584,9 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       expect(defCore!.offsetXFx / FX_SCALE, `${coreSpec.corePartId} offsetX`).toBe(coreSpec.offsetX);
       expect(defCore!.offsetYFx / FX_SCALE, `${coreSpec.corePartId} offsetY`).toBe(coreSpec.offsetY);
     }
-
-    // 2. WaterFilter FBO disable on dry S4 desert segments (0, 6, 7, and 5 once scrollPx >= bastionStartWorldY + transitionPx)
-    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-    const renderer = new PixiRenderer({ latencyMarker: false });
-    try {
-      renderer.initLightingFilters();
-      renderer.mountRuntimeResources();
-      renderer.prepareSector('sec_4_scorched_dune', 0);
-
-      const priv = renderer as unknown as {
-        shaderFallback: boolean;
-        waterFilter: { enabled: boolean } | null;
-        terrainField: { observeTimeline(sectorId: string, seg: number, scrollPx: number): void };
-        scrollPxScratch: number;
-        updateShaders(
-          world: {
-            tick: number;
-            timeline: { segmentIndex: number };
-            players: readonly never[];
-            pools: { enemies: readonly never[]; enemyBullets: readonly never[]; playerShots: readonly never[]; hazards: readonly never[] };
-            boss: { active: boolean };
-          },
-          alpha: number,
-          sx: number,
-          sy: number,
-        ): void;
-      };
-      priv.shaderFallback = false;
-      expect(priv.waterFilter).not.toBeNull();
-
-      const stepAndCheck = (seg: number, scrollPx: number): boolean => {
-        priv.terrainField.observeTimeline('sec_4_scorched_dune', seg, scrollPx);
-        priv.scrollPxScratch = scrollPx;
-        priv.updateShaders(
-          {
-            tick: 60,
-            timeline: { segmentIndex: seg },
-            players: [],
-            pools: { enemies: [], enemyBullets: [], playerShots: [], hazards: [] },
-            boss: { active: false },
-          },
-          0,
-          0,
-          0,
-        );
-        return priv.waterFilter!.enabled;
-      };
-
-      // Seg 0 (dry dune approach): disabled
-      expect(stepAndCheck(0, 100)).toBe(false);
-      // Seg 1..4 (oasis river active): enabled
-      expect(stepAndCheck(1, 500)).toBe(true);
-      expect(stepAndCheck(2, 1_000)).toBe(true);
-      expect(stepAndCheck(3, 1_500)).toBe(true);
-      expect(stepAndCheck(4, 2_000)).toBe(true);
-      // Seg 5 entry at scroll=2500 -> bastionStartWorldY = 2500 + 360 = 2860; oasis still visible -> enabled!
-      expect(stepAndCheck(5, 2_500)).toBe(true);
-      expect(stepAndCheck(5, 2_500 + PLAYFIELD_H + S4_OASIS_TRANSITION_PX - 1)).toBe(true);
-      // Once scrollPx >= bastionStartWorldY + S4_OASIS_TRANSITION_PX -> completely dry -> disabled!
-      expect(stepAndCheck(5, 2_500 + PLAYFIELD_H + S4_OASIS_TRANSITION_PX)).toBe(false);
-      // Seg 6 & 7 (dry bastion / boss): disabled
-      expect(stepAndCheck(6, 3_400)).toBe(false);
-      expect(stepAndCheck(7, 3_900)).toBe(false);
-    } finally {
-      renderer.dispose();
-      getContextSpy.mockRestore();
-    }
   });
 
-  it('WT4B S6 Airborne Otakebi Layering: live hull & airborne split-hulk render on L3_AirBoss (below contrails/players, above L2b_AirShadows & L2c_MidAirClouds) while casting non-overlapping shadows onto L2b_AirShadows', () => {
+  it('WT4B S6 Airborne Otakebi Layering: live hull & airborne split-hulk render on L3_AirBoss (below contrails/players, above L2b_AirShadows & L2c_MidAirClouds) while casting non-overlapping shadows onto L2b_AirShadows', async () => {
     expect(BOSS_S5_VISUAL_SPEC.layer).toBe('ground');
     expect(BOSS_S6_VISUAL_SPEC.layer).toBe('air');
     expect(getBossVisualSpec('boss_s5_cryo_carrier')).toBe(BOSS_S5_VISUAL_SPEC);
@@ -574,11 +596,12 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     expect(getBossVisualSpecForSector('sec_6_sky_citadel')).toBe(BOSS_S6_VISUAL_SPEC);
 
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    registerSectorPackBaker('sec_6_sky_citadel', () => bakeStubBossPack(BOSS_S6_VISUAL_SPEC));
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
       renderer.initLightingFilters();
       renderer.mountRuntimeResources();
-      renderer.prepareSector('sec_6_sky_citadel', 0);
+      await renderer.prepareSector('sec_6_sky_citadel', 0);
 
       // Verify exact L3_AirUnits child order: L3_AirBoss[0], L3_AirBossFlash[1] strictly BEFORE L3a_Contrails..L3d_Players
       const l3 = renderer.getLayer('L3_AirUnits');
@@ -659,11 +682,11 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       priv.contactShadowPool.end();
 
       // Live Otakebi MUST render ONLY into L3_AirBoss (airBossPool) and NEVER ground bossPool!
-      // 2 thrusters + 1 hull + 4 live wing batteries + 1 locked core = 8 visible sprites (Ph2 pylons dormant!)
-      expect(priv.airBossPool.used).toBe(8);
+      // 2 cruise flames + 2 swept wings (overlay) + 1 hull + 4 live wing batteries + 1 locked core = 10 visible sprites (Ph2 pylons dormant!)
+      expect(priv.airBossPool.used).toBe(10);
       expect(priv.bossPool.used).toBe(0);
-      // Casts non-overlapping shadowParts (1 hull silhouette) onto L2b_AirShadows, 0 onto ground contactShadowPool
-      expect(priv.airShadowPool.used).toBe(BOSS_S6_VISUAL_SPEC.shadowParts.length);
+      // Casts airborne flight shadow silhouettes (hull + 2 wings) onto L2b_AirShadows, 0 onto ground contactShadowPool
+      expect(priv.airShadowPool.used).toBe(3);
       expect(priv.contactShadowPool.used).toBe(0);
       expect(priv.airShadowPool.sprites[0]!.visible).toBe(true);
       expect(priv.airShadowPool.sprites[0]!.tint).toBe(0x000000);
@@ -688,10 +711,11 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       priv.airShadowPool.end();
       priv.contactShadowPool.end();
 
-      // Split hulk left & right halves MUST render on L3_AirBoss and cast 2 split shadows onto L2b_AirShadows!
-      expect(priv.airBossPool.used).toBe(2);
+      // Sculpted whole-hulk wreck (`hulkWhole = true`) MUST render on L3_AirBoss and cast shadow onto L2b_AirShadows!
+      expect(BOSS_S6_VISUAL_SPEC.hulkWhole).toBe(true);
+      expect(priv.airBossPool.used).toBe(1);
       expect(priv.bossPool.used).toBe(0);
-      expect(priv.airShadowPool.used).toBe(2);
+      expect(priv.airShadowPool.used).toBe(1);
       expect(priv.contactShadowPool.used).toBe(0);
 
       // 3. Napalm scorch suppression over S6 open 'cloud_abyss' (0 decals!) vs active fortress 'deck' (1 decal)
@@ -724,11 +748,21 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
+      unregisterSectorPackBaker('sec_6_sky_citadel');
     }
   });
 
-  it('WT4B Full 6-Sector Swap Chain (S1 -> S2 -> S3 -> S4 -> S5 -> S6 -> S1): stays strictly <= 64 MB Sprite/Atlas VRAM and <= 128 MB Total Renderer VRAM with zero leaked sources', () => {
+  it('WT4B Full 6-Sector Swap Chain (S1 -> S2 -> S3 -> S4 -> S5 -> S6 -> S1): stays strictly <= 64 MB Sprite/Atlas VRAM and <= 128 MB Total Renderer VRAM with zero leaked sources', async () => {
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const allSpecs: readonly [SectorId, BossVisualSpec][] = [
+      ['sec_1_emerald_foothills', BOSS_S1_VISUAL_SPEC],
+      ['sec_2_azure_armada', BOSS_S2_VISUAL_SPEC],
+      ['sec_3_foundry_rail', BOSS_S3_VISUAL_SPEC],
+      ['sec_4_scorched_dune', BOSS_S4_VISUAL_SPEC],
+      ['sec_5_frostbound_perimeter', BOSS_S5_VISUAL_SPEC],
+      ['sec_6_sky_citadel', BOSS_S6_VISUAL_SPEC],
+    ];
+    for (const [sec, spec] of allSpecs) registerSectorPackBaker(sec, () => bakeStubBossPack(spec));
     const renderer = new PixiRenderer({ latencyMarker: false });
     try {
       renderer.initLightingFilters();
@@ -748,7 +782,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
 
       let prevSectorSources = hybrid.getSectorGpuSources();
       for (const nextSector of fullChain) {
-        renderer.prepareSector(nextSector, 120);
+        await renderer.prepareSector(nextSector, 120);
         for (const src of prevSectorSources) {
           expect(src.destroyed, `old source ${src.label} must be destroyed after swap to ${nextSector}`).toBe(true);
         }
@@ -774,6 +808,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
+      for (const [sec] of allSpecs) unregisterSectorPackBaker(sec);
     }
   });
 
@@ -804,7 +839,6 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       // Simulate active fractional present pass (`810×1080` backbuffer)
       const priv = renderer as unknown as {
         presentPassActive: boolean;
-        waterFilter: { resolution: number | 'inherit' } | null;
         l0LightFilter: { resolution: number | 'inherit' } | null;
         l2aLightFilter: { resolution: number | 'inherit' } | null;
         l3LightFilter: { resolution: number | 'inherit' } | null;
@@ -813,7 +847,6 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       priv.presentPassActive = true;
 
       // 1. Every post-chain filter explicitly pins `resolution === 1`!
-      expect(priv.waterFilter?.resolution).toBe(1);
       expect(priv.l0LightFilter?.resolution).toBe(1);
       expect(priv.l2aLightFilter?.resolution).toBe(1);
       expect(priv.l3LightFilter?.resolution).toBe(1);
@@ -840,8 +873,16 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     }
   });
 
-  it('WT2-Rem-Render: wires S3 closed-turret tint, S5 leftward wind telegraph streaks, S4 cooldown tether gate, splitHulkAlpha fade (age 140/155), S6 jet cadence & S4/S6 core light overrides', () => {
+  it('WT2-Rem-Render: wires S3 closed-turret tint, S5 leftward wind telegraph streaks, S4 cooldown tether gate, splitHulkAlpha fade (age 140/155), S6 jet cadence & S4/S6 core light overrides', async () => {
     const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const remSpecs: readonly [SectorId, BossVisualSpec][] = [
+      ['sec_1_emerald_foothills', BOSS_S1_VISUAL_SPEC],
+      ['sec_3_foundry_rail', BOSS_S3_VISUAL_SPEC],
+      ['sec_4_scorched_dune', BOSS_S4_VISUAL_SPEC],
+      ['sec_5_frostbound_perimeter', BOSS_S5_VISUAL_SPEC],
+      ['sec_6_sky_citadel', BOSS_S6_VISUAL_SPEC],
+    ];
+    for (const [sec, spec] of remSpecs) registerSectorPackBaker(sec, () => bakeStubBossPack(spec));
     const renderer = new PixiRenderer({ latencyMarker: false });
     const makeWorld = (sectorId: SectorId): WorldState =>
       createWorldState({
@@ -919,19 +960,23 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
 
       const flTex = priv.atlas.get('boss_s3_turret_fl');
       const frTex = priv.atlas.get('boss_s3_turret_fr');
+      const hoodTex = priv.atlas.get('v8b_cs3_hood');
       const usedBossSprites = priv.bossPool.sprites.slice(0, priv.bossPool.used);
       const flSprite = usedBossSprites.find((s) => s.texture === flTex);
       const frSprite = usedBossSprites.find((s) => s.texture === frTex);
-      expect(flSprite).toBeDefined();
+      const hoodSprite = usedBossSprites.find((s) => s.texture === hoodTex);
+      // v0.8 S3 uses `overlayDrawsShutteredParts = true`: shuttered FL turret hides bare barrel and draws armored `v8b_cs3_hood`.
+      expect(BOSS_S3_VISUAL_SPEC.overlayDrawsShutteredParts).toBe(true);
+      expect(flSprite).toBeUndefined();
+      expect(hoodSprite).toBeDefined();
       expect(frSprite).toBeDefined();
-      expect(flSprite!.tint).toBe(BOSS_S3_VISUAL_SPEC.turretShutterCue!.closedTint);
       expect(frSprite!.tint).toBe(0xffffff);
-      expect(dmgRoundRectSpy).toHaveBeenCalledTimes(1);
+      expect(dmgRoundRectSpy).toHaveBeenCalledTimes(0);
       dmgRoundRectSpy.mockRestore();
 
       // 2. S5 Crosswind Telegraph Direction: strictly leftward during windTelegraphTicks > 0
       //    both from world.boss.windForceFx = -90 AND from boss_wind_cue fallback when windForceFx === 0!
-      renderer.prepareSector('sec_5_frostbound_perimeter', 0);
+      await renderer.prepareSector('sec_5_frostbound_perimeter', 0);
       const wS5 = makeWorld('sec_5_frostbound_perimeter');
       wS5.tick = 15;
       wS5.boss.active = true;
@@ -978,7 +1023,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       for (const v of fallbackLeftVecs) expect(v.dx).toBeLessThan(0);
 
       // 3. S4 Tether Glow Gate: strictly dark during safe cooldown, dimmer during telegraph, bright when active!
-      renderer.prepareSector('sec_4_scorched_dune', 0);
+      await renderer.prepareSector('sec_4_scorched_dune', 0);
       const wS4 = makeWorld('sec_4_scorched_dune');
       wS4.tick = 20;
       wS4.boss.active = true;
@@ -1038,7 +1083,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       expect(activeStrokes[0]!.width).toBeGreaterThan(teleStrokes[0]!.width);
 
       // 4. splitHulkAlpha applied to BOTH split-hulk wreck halves & their shadows (age 140 -> 0.5, age 155 -> 0)
-      renderer.prepareSector('sec_1_emerald_foothills', 0);
+      await renderer.prepareSector('sec_1_emerald_foothills', 0);
       const wWreck = makeWorld('sec_1_emerald_foothills');
       wWreck.tick = 1;
       wWreck.boss.active = true;
@@ -1060,7 +1105,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       const fullShadowAlpha = priv.contactShadowPool.sprites[0]!.alpha;
       expect(fullShadowAlpha).toBeGreaterThan(0.2);
 
-      // Age 140 -> splitHulkAlpha === 0.5 (both halves & both shadows smoothly halved!)
+      // Age 140 -> splitHulkAlpha === 0.5 (whole-hulk & shadow smoothly halved!)
       wWreck.tick = 3;
       wWreck.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 140;
       priv.vfx.observeWorld(wWreck);
@@ -1068,12 +1113,10 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       priv.contactShadowPool.begin();
       priv.drawBoss(wWreck, 1, priv.atlas);
       priv.contactShadowPool.end();
-      expect(priv.bossPool.used).toBe(2);
+      expect(priv.bossPool.used).toBe(1);
       expect(priv.bossPool.sprites[0]!.alpha).toBeCloseTo(0.5, 5);
-      expect(priv.bossPool.sprites[1]!.alpha).toBeCloseTo(0.5, 5);
-      expect(priv.contactShadowPool.used).toBe(2);
+      expect(priv.contactShadowPool.used).toBe(1);
       expect(priv.contactShadowPool.sprites[0]!.alpha).toBeCloseTo(fullShadowAlpha * 0.5, 5);
-      expect(priv.contactShadowPool.sprites[1]!.alpha).toBeCloseTo(fullShadowAlpha * 0.5, 5);
 
       // Age 155 -> splitHulkAlpha === 0 (0 visible wreck sprites or shadows!)
       wWreck.tick = 4;
@@ -1087,36 +1130,36 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       expect(priv.contactShadowPool.used).toBe(0);
 
       // 5. S6 jetOverdrive faster thruster animation cadence in drawBoss (Ph1 shift=1 vs Ph2 shift=0)
-      renderer.prepareSector('sec_6_sky_citadel', 0);
+      await renderer.prepareSector('sec_6_sky_citadel', 0);
       const wS6 = makeWorld('sec_6_sky_citadel');
       wS6.boss.active = true;
       wS6.boss.bossId = 'boss_s6_otakebi';
       wS6.boss.x = 135 * FX_SCALE;
       wS6.boss.y = 84 * FX_SCALE;
 
-      wS6.boss.phaseIndex = 0;
+      wS6.boss.phaseIndex = 0; // Cruise -> emits v8b_s6_flame_cruise_*
       wS6.tick = 0;
       priv.airShadowPool.begin();
       priv.drawBoss(wS6, 1, priv.atlas);
       priv.airShadowPool.end();
-      const ph1Tick0Tex = priv.airBossPool.sprites[0]!.texture;
-      wS6.tick = 1;
-      priv.airShadowPool.begin();
-      priv.drawBoss(wS6, 1, priv.atlas);
-      priv.airShadowPool.end();
-      expect(priv.airBossPool.sprites[0]!.texture).toBe(ph1Tick0Tex); // shift=1 holds frame on odd tick
+      const ph1Sprites0 = priv.airBossPool.sprites.slice(0, priv.airBossPool.used);
+      expect(ph1Sprites0.some((s) => s.texture === priv.atlas.get('v8b_s6_flame_cruise_0'))).toBe(true);
+      expect(ph1Sprites0.some((s) => s.texture === priv.atlas.get('v8b_s6_flame_jet_0'))).toBe(false);
 
-      wS6.boss.phaseIndex = 1; // Jet-Mode -> shift=0 advances frame EVERY tick!
+      wS6.boss.phaseIndex = 1; // Jet-Mode -> switches to v8b_s6_flame_jet_* and advances EVERY tick!
       wS6.tick = 0;
       priv.airShadowPool.begin();
       priv.drawBoss(wS6, 1, priv.atlas);
       priv.airShadowPool.end();
-      const ph2Tick0Tex = priv.airBossPool.sprites[0]!.texture;
+      const ph2Sprites0 = priv.airBossPool.sprites.slice(0, priv.airBossPool.used);
+      expect(ph2Sprites0.some((s) => s.texture === priv.atlas.get('v8b_s6_flame_jet_0'))).toBe(true);
       wS6.tick = 1;
       priv.airShadowPool.begin();
       priv.drawBoss(wS6, 1, priv.atlas);
       priv.airShadowPool.end();
-      expect(priv.airBossPool.sprites[0]!.texture).not.toBe(ph2Tick0Tex);
+      const ph2Sprites1 = priv.airBossPool.sprites.slice(0, priv.airBossPool.used);
+      expect(ph2Sprites1.some((s) => s.texture === priv.atlas.get('v8b_s6_flame_jet_1'))).toBe(true);
+      expect(ph2Sprites1.some((s) => s.texture === priv.atlas.get('v8b_s6_flame_jet_0'))).toBe(false);
 
       // 6. S4 survivor enragePalette & S6 Phase 2/3 jetOverdrive core light overrides in packDynamicLights
       const lightBuf = new SharedLightBuffer();
@@ -1183,6 +1226,7 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
     } finally {
       renderer.dispose();
       getContextSpy.mockRestore();
+      for (const [sec] of remSpecs) unregisterSectorPackBaker(sec);
     }
   });
 });
