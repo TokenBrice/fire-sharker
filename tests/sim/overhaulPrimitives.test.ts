@@ -16,7 +16,8 @@ import { describe, expect, it } from 'vitest';
 import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { SYSTEM_MODULES } from '@content/systemModules';
-import type { WeaponId, WeaponLevel } from '@content/types';
+import { getWeaponTier, type WeaponId, type WeaponLevel } from '@content/types';
+import { WEAPONS } from '@content/weapons';
 import {
   ANCHOR_MERGE_RADIUS_FX as V07_ANCHOR_MERGE_RADIUS_FX,
   ANCHOR_STATE as V07_ANCHOR_STATE,
@@ -1062,7 +1063,7 @@ describe('1B Lv 1–2 fallback activation (no Cruise / no sweep tier yet)', () =
     }
   });
 
-  it('wu_flamer_hydra_1/2: v0.9 w50s tiers sweep from Lv 1, so Hydra accelerates the sweep (+10°) at every level (no fallback pair)', () => {
+  it('wu_flamer_hydra_1/2: every tier sweeps from Lv 1 (v0.9), so Hydra Sweep is a faster sweep (+10°) at every level (no fallback pair)', () => {
     const hydra1 = 1 << upgradeBit(0, 1);
     const hydra2 = 1 << upgradeBit(0, 2);
     for (const mask of [hydra1, hydra2]) {
@@ -1076,33 +1077,44 @@ describe('1B Lv 1–2 fallback activation (no Cruise / no sweep tier yet)', () =
       expect(pair1.map((s) => s.tendrilIdx).sort()).toEqual([2, 3]);
       expect(pair1[0]!.angleAng).not.toBe(pair1[1]!.angleAng);
       expect(pair1[0]!.isShrapnel).toBe(false);
-      // The pair is the tier's own flanks (v0.9 w50s), so Hydra's accelerated sweep applies already at Lv 1.
-      expect(volley1.sweepPeriodTicks).toBe(100);
+      // "Faster sweep" holds at every level: Hydra's period is shorter than the tier's own base period.
+      const base1 = getWeaponTier(WEAPONS.wpn_flamer, 1).sweepPeriodTicks!;
+      expect(volley1.sweepPeriodTicks).toBe(60);
+      expect(volley1.sweepPeriodTicks).toBeLessThan(base1);
 
       const lv2 = makeWorld('wpn_flamer', 2, mask);
       fire(lv2.ctx, lv2.p);
       expect(liveShots(lv2.world).filter((s) => s.shotClass === 2)).toHaveLength(2);
 
+      const lv4 = makeWorld('wpn_flamer', 4, mask);
+      const volley4 = fire(lv4.ctx, lv4.p);
+      expect(volley4.sweepPeriodTicks).toBeLessThan(getWeaponTier(WEAPONS.wpn_flamer, 4).sweepPeriodTicks!);
+
       const lv3 = makeWorld('wpn_flamer', 3, mask);
       const volley3 = fire(lv3.ctx, lv3.p);
-      expect(volley3.sweepPeriodTicks).toBe(100);
+      expect(volley3.sweepPeriodTicks).toBe(60);
       expect(volley3.sweepArcBonusAng).toBe(28);
-      // No fallback pair once the tier sweeps on its own: exactly the tier's own 2 flanks on a non-dart volley.
+      // No extra pair: exactly the tier's own 2 flanks on a non-dart volley.
       expect(liveShots(lv3.world).filter((s) => s.shotClass === 2)).toHaveLength(2);
       expect(liveShots(lv3.world).filter((s) => s.genDepth === 1)).toHaveLength(0);
-      // The accelerated sweep reaches +10° further than the base tier ceiling (100 → 128 Ang from vertical).
+      // The sweep reaches +10° further than the base tier ceiling (100 → 128 Ang from vertical), and a full
+      // in-and-out cycle takes 60 ticks: the widest angle recurs every 60 / 3 = 20 volleys.
       let maxOffset = 0;
+      const peakVolleys: number[] = [];
       for (let v = 0; v < 100; v++) {
         fire(lv3.ctx, lv3.p);
         for (const s of liveShots(lv3.world)) {
           if (s.shotClass === 2 && s.genDepth === 0 && s.spawnedTick === lv3.world.tick) {
-            maxOffset = Math.max(maxOffset, Math.abs(s.angleAng - 768));
+            const off = Math.abs(s.angleAng - 768);
+            maxOffset = Math.max(maxOffset, off);
+            if (off === 128 && peakVolleys[peakVolleys.length - 1] !== v) peakVolleys.push(v);
           }
           s.active = false;
         }
       }
-      expect(maxOffset).toBeGreaterThanOrEqual(128);
-      expect(maxOffset).toBeLessThanOrEqual(128);
+      expect(maxOffset).toBe(128);
+      expect(peakVolleys.length).toBeGreaterThanOrEqual(4);
+      for (let i = 1; i < peakVolleys.length; i++) expect(peakVolleys[i]! - peakVolleys[i - 1]!).toBe(20);
     }
   });
 

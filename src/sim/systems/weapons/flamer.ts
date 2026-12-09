@@ -1,8 +1,8 @@
 /**
  * Fire Sharker v0.7 — `wpn_flamer` (MK-I Fire Shark) Overhaul behaviors, IMPLEMENTATION_PLAN_V0.7 §2.2.
  *
- *   HYDRA I Hydra Sweep (Lv 1–2 adds a lightweight sweeping pair; Lv 3–6 sweeps in 100t with +10° arc and
- *         ember darts) → II Scorch Trail (sweeping flanks + Hydra darts ignite 24 HP/s non-boss burn at all
+ *   HYDRA I Hydra Sweep (every tier sweeps from Lv 1 since v0.9: flanks sweep in 60t instead of the 90t base,
+ *         +10° arc, ember darts every 3rd volley) → II Scorch Trail (sweeping flanks + Hydra darts ignite 24 HP/s non-boss burn at all
  *         Lv 1–6) → III Fire-Ring Whirls (flank +1 pierce + 28 px N3 orbit fireballs, cap 6).
  *   NOVA  I Crown Nova (26 px non-boss core splash, 1/tick/pilot) → II Supernova Crown (every 8th volley an
  *         oversized orb with N1 `TIMER` 22t / impact 4-way split clamped on-screen) → III Solar Flare Anchor
@@ -54,14 +54,6 @@ const FAMILY_HYDRA = 0;
 const FAMILY_NOVA = 1;
 const FAMILY_DRAGON = 2;
 
-/** Hydra Sweep: Lv 1–2 fallback sweeping pair geometry (mirrors the Lv 3 flanks). */
-const HYDRA_FALLBACK_SPEED_FX = 2_304;
-const HYDRA_FALLBACK_RADIUS_FX = 1_152;
-const HYDRA_FALLBACK_RANGE_FX = 71_424;
-const HYDRA_FALLBACK_DAMAGE_SUB = 250;
-const HYDRA_FALLBACK_PERIOD_TICKS = 150;
-const HYDRA_FALLBACK_START_ANG = 22;
-const HYDRA_FALLBACK_END_ANG = 137;
 /** Hydra ember darts: every 3rd volley, 35% of a core emitter, 7 px/t, 24t, non-boss. */
 const HYDRA_DART_EVERY_NTH = 3;
 const HYDRA_DART_CORE_BPS = 3_500;
@@ -132,14 +124,6 @@ function tierHasSweepEmitters(tierDef: WeaponTierDef): boolean {
   return false;
 }
 
-/** Triangle-wave flank offset from `ANGLE_UP` for the Lv 1–2 fallback pair. */
-function hydraFallbackOffsetAng(volley: OverhaulVolleyState, cooldownTicks: number): number {
-  const period = HYDRA_FALLBACK_PERIOD_TICKS;
-  const tick = ((volley.volleyOrdinal - 1) * cooldownTicks) % period;
-  const tri = tick < (period >> 1) ? tick : period - tick;
-  return HYDRA_FALLBACK_START_ANG + divTrunc(tri * (HYDRA_FALLBACK_END_ANG - HYDRA_FALLBACK_START_ANG), period >> 1);
-}
-
 function spawnHydraDart(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef, volley: OverhaulVolleyState, params: V07FireParams, side: -1 | 1): void {
   const core = tierDef.emitters[0]!;
   const sideEmitter = tierDef.emitters[tierDef.emitters.length - 1]!;
@@ -196,7 +180,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     volley.rank2 = ownedRank(mask, FAMILY_DRAGON);
     if (volley.rank0 >= 1 && tierHasSweepEmitters(tierDef)) {
       const prm = flamerParams(tables, FAMILY_HYDRA, 1);
-      volley.sweepPeriodTicks = prm.periodTicks ?? 100;
+      volley.sweepPeriodTicks = prm.periodTicks ?? 60;
       volley.sweepArcBonusAng = prm.sweepArcBonusAng ?? 28;
     }
     if (volley.rank1 >= 2 && volley.volleyOrdinal % supernovaEveryNth(tables) === 0) volley.flags |= VOLLEY_FLAG.SPECIAL;
@@ -213,24 +197,11 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     FLAMER_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
     emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
 
-    if (volley.rank0 >= 1) {
-      if (!tierHasSweepEmitters(tierDef)) {
-        // Hydra Sweep Lv 1–2 fallback: a lightweight sweeping pair with no sweep tier to accelerate.
-        const offAng = hydraFallbackOffsetAng(volley, tierDef.cooldownTicks);
-        const maxAgeTicks = maxInt(1, divTrunc(HYDRA_FALLBACK_RANGE_FX, HYDRA_FALLBACK_SPEED_FX));
-        for (let side = -1; side <= 1; side += 2) {
-          const ang = (ANGLE_UP + side * offAng) & 1023;
-          const pair = spawnShotAt(ctx, p, p.x + side * 2_048, p.y, ang, HYDRA_FALLBACK_SPEED_FX, HYDRA_FALLBACK_RADIUS_FX, scaleBps(HYDRA_FALLBACK_DAMAGE_SUB, params.dmgBps), 1, maxAgeTicks, HYDRA_FALLBACK_RANGE_FX);
-          if (pair === null) break;
-          pair.shotClass = 2;
-          pair.tendrilIdx = side < 0 ? 2 : 3;
-          if (volley.rank0 >= 3) pair.pierceRemaining += 1;
-        }
-      } else if (volley.volleyOrdinal % HYDRA_DART_EVERY_NTH === 0) {
-        // Lv 3–6: periodic ember darts trail the flanking sweep angles (non-boss, igniting with Scorch Trail).
-        spawnHydraDart(ctx, p, tierDef, volley, params, -1);
-        spawnHydraDart(ctx, p, tierDef, volley, params, 1);
-      }
+    if (volley.rank0 >= 1 && volley.volleyOrdinal % HYDRA_DART_EVERY_NTH === 0) {
+      // Every 3rd volley, ember darts trail the flanking sweep angles (non-boss, igniting with Scorch Trail).
+      // Every tier sweeps from Lv 1 since v0.9, so Hydra has no separate Lv 1–2 pair any more.
+      spawnHydraDart(ctx, p, tierDef, volley, params, -1);
+      spawnHydraDart(ctx, p, tierDef, volley, params, 1);
     }
 
     if (volley.rank0 >= 3) {
@@ -300,7 +271,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
   bossVolleyExpectation(tables, tierDef, _level, mask, geo: BossHitGeometry) {
     // Hydra darts, Scorch burns, Fire-Ring orbiters, Crown Nova splash, Supernova shards and Solar anchors are
     // non-boss; boss geometry = core lanes (Dragon width, oversized orb volleys, Dragon Lance ≤120 px bonus),
-    // the triangle-wave flank sweeps (Hydra arc bonus, Dragon Breath forward lock) and the Lv 1–2 Hydra pair.
+    // the triangle-wave flank sweeps (Hydra arc bonus, Dragon Breath forward lock).
     const rankHydra = ownedRank(mask, FAMILY_HYDRA);
     const rankNova = ownedRank(mask, FAMILY_NOVA);
     const rankDragon = ownedRank(mask, FAMILY_DRAGON);
@@ -331,12 +302,6 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
         const sweepBps = sweepLaneHitBps(x0, geo.cy, side, a0, a1, em.hitboxRadiusFx, reach, geo);
         const lockHit = lockW > 0 && laneHitsTarget(x0, geo.cy, ANGLE_UP, em.hitboxRadiusFx, reach, geo);
         e += em.damageSub * (scaleBps(sweepBps, BPS_ONE - lockW) + (lockHit ? lockW : 0));
-      }
-    }
-    if (rankHydra >= 1 && !sweep) {
-      for (let side = -1; side <= 1; side += 2) {
-        const w = sweepLaneHitBps(geo.cx + side * 2_048, geo.cy, side, HYDRA_FALLBACK_START_ANG, HYDRA_FALLBACK_END_ANG, HYDRA_FALLBACK_RADIUS_FX, laneCenterReachFx(HYDRA_FALLBACK_RANGE_FX, HYDRA_FALLBACK_SPEED_FX, 0, HYDRA_FALLBACK_RADIUS_FX), geo);
-        e += HYDRA_FALLBACK_DAMAGE_SUB * w;
       }
     }
     return e;
