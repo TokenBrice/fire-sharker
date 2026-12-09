@@ -28,10 +28,10 @@ import type { SectorDef } from '../types';
 
 const S2_HP = 15_000; // 1.5x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
-/** Socket-exact stern/bow barbette rings painted on `enemy_heavy_cruiser` (`enemiesHeavy.ts`). */
+/** Stern/bow barbette sockets of `enemy_heavy_cruiser` (v0.8 R1: `V8_UNIT_RIGS` linkedSockets (0,-47) / (0,41) px). */
 const CRUISER_TURRETS = [
-  { offsetXFx: 0, offsetYFx: -3_712 },
-  { offsetXFx: 0, offsetYFx: 2_816 },
+  { offsetXFx: 0, offsetYFx: -12_032 },
+  { offsetXFx: 0, offsetYFx: 10_496 },
 ] as const;
 
 export const SECTOR_2: SectorDef = {

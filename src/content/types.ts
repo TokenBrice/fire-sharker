@@ -411,6 +411,19 @@ export interface EnemyAttackDef {
   readonly zoneHalfHFx?: number;
   readonly zoneDurationTicks?: number;
   readonly zoneTelegraphTicks?: number;
+  /**
+   * v0.8 R1 per-emitter origins for non-boss multi-turret units (hull frame, Q24.8, +y = toward the bow / screen down;
+   * the hull must not rotate). Volleys alternate through the list (at most 2 entries), each volley leaves whole from
+   * one muzzle; pattern, count, speed and timing are unchanged. An emitter outside the playfield falls back to the
+   * hull centre (Origin-Readability Law). Omitted = the hull centre.
+   */
+  readonly emitters?: readonly EnemyEmitterDef[];
+}
+
+/** One turret muzzle of a non-boss enemy, relative to the hull centre (Q24.8). */
+export interface EnemyEmitterDef {
+  readonly xFx: number;
+  readonly yFx: number;
 }
 
 export interface EnemyDef {
@@ -420,7 +433,19 @@ export interface EnemyDef {
   readonly surface?: EnemySurfaceKind;
   readonly maxHpSub: number;
   readonly armorBps: number;
+  /** Body-contact radius: what damages a pilot who rams the hull (v0.8 D5: stays at its pre-v0.8 value). */
   readonly hitboxRadiusFx: number;
+  /**
+   * v0.8 D5 player-shot hit radius, sized to the drawn sprite (`enemyHitGeometry.ts`; never below
+   * `hitboxRadiusFx`). Omitted = `hitboxRadiusFx`.
+   */
+  readonly shotHitRadiusFx?: number;
+  /**
+   * v0.8 R1 visible half-extents about the sim position (sprite plus cast shadow): spawn clearance and off-screen
+   * despawn margins. Omitted = the pre-v0.8 fixed 40 px margins.
+   */
+  readonly visHalfWFx?: number;
+  readonly visHalfHFx?: number;
   readonly moveSpeedFx: number;
   readonly contactDamageSub: number;
   readonly bonusScore: number;

@@ -32,10 +32,12 @@ const TESTS_DIR = path.join(ROOT, 'tests');
 const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
 
 /**
- * Golden Re-Freeze #2 (re-pinned after integrating main's 9 rebuilt Classic bosses @ `492cd84`):
- * the balance-locked v0.7 `CONTENT_HASH`. Prior pins: Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
+ * Golden Re-Freeze #2 (re-pinned after integrating main's 9 rebuilt Classic bosses @ `492cd84`), re-pinned once for
+ * the v0.8 §8 R1 re-freeze (D5 generated `ENEMY_ART_GEOMETRY` shot radii / visible extents merged into `ENEMIES`,
+ * socket emitters & linked-turret mounts, per-plane hull envelopes): the balance-locked `CONTENT_HASH`.
+ * Prior pins: Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 1_956_325_531;
+const CONTENT_HASH_V07_REFREEZE_2 = 65_240_384;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */

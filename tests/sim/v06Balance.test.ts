@@ -460,6 +460,8 @@ describe('v0.7 Tight Bomb Economy — 1/2 base, 2/3 Fire Shark, 0/0 Wasp, Ordnan
     const firstEncounterTick = w.boss.lastBombDamageTick;
     expect(firstEncounterTick).toBe(w.tick);
 
+    // v0.8 D6: run out the bomb hit-stop so the forced hand-off lands on a live tick (still well inside 240t).
+    while (w.hitStopTicks > 0) stepWorld(w, 0, 0, QUIET_REGISTRY, { maxSectorIndex: 5 });
     // Sector hand-off (timeout path) while the S1 anchor is still fresh: resetBossState must scrub it.
     w.boss.active = false;
     w.boss.defeated = false;

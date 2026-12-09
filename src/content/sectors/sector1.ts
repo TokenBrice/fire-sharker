@@ -391,7 +391,7 @@ export const SECTOR_1: SectorDef = {
         // on the dry west bank (hull centre x = 59.4 px, east of the river's 37.5 px right edge).
         { atTick: 210, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground',
-          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -1_536 }, { offsetXFx: 0, offsetYFx: 1_280 }] },
+          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
         // Armored Zeppelin -> guaranteed module crate (exempt from HP scale).
         { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },

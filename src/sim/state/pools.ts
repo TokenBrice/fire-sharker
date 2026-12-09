@@ -213,6 +213,21 @@ export interface EnemySlot {
   /** Linked-turret mount: fixed offset from the parent hull position (Q24.8). */
   mountOffsetXFx: number;
   mountOffsetYFx: number;
+  /**
+   * v0.8 R1 (D5) body-contact radius: rams, pilot push-outs and spawn edge clearance. `radiusFx` is the
+   * player-shot hit radius, sized to the drawn sprite and never below this.
+   */
+  bodyRadiusFx: number;
+  /**
+   * v0.8 R1 spawn lead-in: ticks left before this unit reaches its authored spawn point. While > 0 it only slides by
+   * (`leadInDxFx`, `leadInDyFx`) per tick from fully off-screen: age, path, shutter, attacks and culling all wait,
+   * so everything after the authored spawn tick is unchanged.
+   */
+  leadInTicks: number;
+  leadInDxFx: number;
+  leadInDyFx: number;
+  /** v0.8 R1: bit `i` picks the next muzzle of attack `i` when it lists two `emitters` (toggles per volley). */
+  emitterFlipMask: number;
 }
 
 export interface PickupSlot {
@@ -377,6 +392,11 @@ export const ENEMY_DEFAULTS = {
   parentEnemyUid: -1,
   mountOffsetXFx: 0,
   mountOffsetYFx: 0,
+  bodyRadiusFx: 0,
+  leadInTicks: 0,
+  leadInDxFx: 0,
+  leadInDyFx: 0,
+  emitterFlipMask: 0,
 } as const satisfies Record<keyof EnemySlot, unknown>;
 
 export const PICKUP_DEFAULTS = {

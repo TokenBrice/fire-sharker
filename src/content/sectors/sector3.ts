@@ -28,10 +28,10 @@ const RAIL_CENTER_BPS = 5_000; // 135.00 px
 const RAIL_RIGHT_BPS = 7_481;  // 201.98 px
 const S3_HP = 22_000;          // 2.2x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
-/** Socket-exact rear/front barbette centres painted on `enemy_heavy_landship` (`enemiesHeavy.ts`). */
+/** Rear/front barbette sockets of `enemy_heavy_landship` (v0.8 R1: `V8_UNIT_RIGS` linkedSockets (0,-15) / (0,11) px). */
 const LANDSHIP_TURRETS = [
-  { offsetXFx: 0, offsetYFx: -1_536 },
-  { offsetXFx: 0, offsetYFx: 1_280 },
+  { offsetXFx: 0, offsetYFx: -3_840 },
+  { offsetXFx: 0, offsetYFx: 2_816 },
 ] as const;
 
 export const SECTOR_3: SectorDef = {

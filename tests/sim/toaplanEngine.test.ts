@@ -45,6 +45,7 @@ import {
   BOSS_RESERVED_SLOTS,
   BPS_ONE,
   FX_SCALE,
+  HEAVY_KILL_HITSTOP_TICKS,
   MAX_ACTIVE_FORMATIONS,
   PLAYER_MAX_Y_FX,
   PLAYFIELD_H_FX,
@@ -83,6 +84,16 @@ import { createV07WorldInit, createWorldFromV07Init, pickRefitOfferForBot } from
 const { contentHash: _prodHash, ...PROD_BASE } = CONTENT_REGISTRY;
 /** Production content minus the built-in Classic overlay, so local registries opt into it explicitly. */
 const { classicSectors: _prodClassicSectors, classicSectorOrder: _prodClassicOrder, ...BASE_WITHOUT_CLASSIC } = PROD_BASE;
+/**
+ * Engine-contract fixtures pin authored spawn / cull ticks, so their enemies carry no v0.8 art extents (no spawn
+ * lead-in, 40 px cull margins). The R1 lead-in and sprite-sized margins are covered by their own suite below.
+ */
+const CONTRACT_ENEMIES = Object.fromEntries(
+  Object.entries(PROD_BASE.enemies).map(([id, def]) => {
+    const { visHalfWFx: _w, visHalfHFx: _h, ...rest } = def;
+    return [id, rest];
+  }),
+) as unknown as ContentRegistry['enemies'];
 
 const T_SPLINE = 'sec_t_spline' as unknown as SectorId;
 const T_FORMATION = 'sec_t_formation' as unknown as SectorId;
@@ -205,10 +216,22 @@ interface RegistrySpec {
   readonly sectors: readonly SectorDef[];
   readonly sectorOrder: readonly SectorId[];
   readonly bosses?: Readonly<Partial<Record<BossId, BossDef>>>;
+  /** Keep the v0.8 art extents (spawn lead-in, sprite-sized cull margins); off for engine-contract fixtures. */
+  readonly artExtents?: boolean;
   readonly classic?: {
     readonly sectors: Readonly<Record<ClassicSectorId, SectorDef<ClassicSectorId>>>;
     readonly order: readonly ClassicSectorId[];
   };
+}
+
+/** v0.8 D6: steps through a pending hit-stop (whole-world frozen ticks); returns how many ticks it froze. */
+function drainHitStop(world: WorldState, registry: ContentRegistry): number {
+  let frozen = 0;
+  while (world.hitStopTicks > 0) {
+    stepWorld(world, 0, 0, registry);
+    frozen += 1;
+  }
+  return frozen;
 }
 
 function buildRegistry(spec: RegistrySpec): ContentRegistry {
@@ -217,6 +240,7 @@ function buildRegistry(spec: RegistrySpec): ContentRegistry {
   const bosses = spec.bosses !== undefined ? ({ ...PROD_BASE.bosses, ...spec.bosses } as ContentRegistry['bosses']) : PROD_BASE.bosses;
   const base: Omit<ContentRegistry, 'contentHash'> = {
     ...BASE_WITHOUT_CLASSIC,
+    enemies: spec.artExtents === true ? PROD_BASE.enemies : CONTRACT_ENEMIES,
     bosses,
     sectors: sectors as unknown as ContentRegistry['sectors'],
     sectorOrder: spec.sectorOrder,
@@ -467,7 +491,8 @@ describe('Toaplan Level Engine — integer piecewise-spline flight', () => {
       ],
     });
     const registry = buildRegistry({ sectors: [edge], sectorOrder: [T_SPLINE] });
-    const radius = CONTENT_REGISTRY.enemies.enemy_scout_fighter.hitboxRadiusFx; // 9 px
+    // v0.8 D5: the edge push clears the sprite-sized shot-hit radius (scout 10.1 px; body radius stays 9 px).
+    const radius = CONTENT_REGISTRY.enemies.enemy_scout_fighter.shotHitRadiusFx ?? 0;
     const spawn = (splineId: string, xStepBps: number, index: number): readonly [number, number] => {
       const world = makeWorld(registry, T_SPLINE);
       spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId, xFracBps: -1, xStepBps }), index, registry);
@@ -484,7 +509,7 @@ describe('Toaplan Level Engine — integer piecewise-spline flight', () => {
     // Staggered wingmen are guarded too: a positive xStepBps can no longer pull a trailing member onto the playfield,
     // while a wingman that already clears the edge keeps its exact staggered coordinates.
     expect(spawn('custom:0', 512, 1)).toEqual([-radius - 1, 60 * FX_SCALE]);
-    expect(spawn('custom:0', -512, 1)).toEqual([-8 * FX_SCALE - 512, 60 * FX_SCALE]);
+    expect(spawn('custom:0', -1_024, 1)).toEqual([-8 * FX_SCALE - 1_024, 60 * FX_SCALE]);
     // On-screen ROM starts are untouched.
     const onScreen = makeWorld(SPLINE_REGISTRY, T_SPLINE);
     spawnEnemyFromEvent(onScreen, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId: 'custom:0', xFracBps: -1 }), 0, SPLINE_REGISTRY);
@@ -1519,6 +1544,9 @@ const NEW_ENEMY_FIELDS = [
   'mountOffsetYFx',
 ] as const;
 
+/** v0.8 re-freeze R1 `EnemySlot` fields (D5 body radius, spawn lead-in, emitter alternation), appended after Wave 2A. */
+const R1_ENEMY_FIELDS = ['bodyRadiusFx', 'leadInTicks', 'leadInDxFx', 'leadInDyFx', 'emitterFlipMask'] as const;
+
 const ROUNDTRIP_SECTOR = sector(T_ROUNDTRIP, [
   {
     kind: 'scroll_map',
@@ -1556,7 +1584,8 @@ describe('Toaplan Level Engine — schema round-trip', () => {
     for (const field of NEW_ENEMY_FIELDS) {
       expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
     }
-    expect(Object.keys(ENEMY_DEFAULTS).slice(-NEW_ENEMY_FIELDS.length)).toEqual(NEW_ENEMY_FIELDS);
+    for (const field of R1_ENEMY_FIELDS) expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
+    expect(Object.keys(ENEMY_DEFAULTS).slice(-(NEW_ENEMY_FIELDS.length + R1_ENEMY_FIELDS.length))).toEqual([...NEW_ENEMY_FIELDS, ...R1_ENEMY_FIELDS]);
     const world = makeWorld(ROUNDTRIP_REGISTRY, T_ROUNDTRIP);
     expect(world.schemaVersion).toBe(6);
     expect([world.timeline.segmentScrollPxFx, world.timeline.scrollSpawnCursor]).toEqual([0, 0]);
@@ -1612,6 +1641,9 @@ describe('Toaplan Level Engine — schema round-trip', () => {
       (w) => void (splinerOf(w).formationDrop = 'bomb'),
       (w) => void (mountOf(w).mountOffsetXFx += 1),
       (w) => void (mountOf(w).mountOffsetYFx += 1),
+      (w) => void (splinerOf(w).bodyRadiusFx += 1),
+      (w) => void (splinerOf(w).leadInTicks += 1),
+      (w) => void (splinerOf(w).emitterFlipMask ^= 1),
     ];
     for (const mutate of mutations) {
       const scratch = cloneWorldState(world);
@@ -1651,7 +1683,7 @@ describe('Toaplan Level Engine — schema round-trip', () => {
     expect(enemyRows.length).toBeGreaterThan(0);
     for (const row of enemyRows) {
       expect(row[1]!.length).toBe(Object.keys(ENEMY_DEFAULTS).length);
-      row[1] = row[1]!.slice(0, row[1]!.length - NEW_ENEMY_FIELDS.length);
+      row[1] = row[1]!.slice(0, row[1]!.length - NEW_ENEMY_FIELDS.length - R1_ENEMY_FIELDS.length);
     }
     const restored = deserializeWorldState(snapshot);
     expect([restored.timeline.segmentScrollPxFx, restored.timeline.scrollSpawnCursor]).toEqual([0, 0]);
@@ -1663,6 +1695,7 @@ describe('Toaplan Level Engine — schema round-trip', () => {
       if (!slot.active) continue;
       expect([slot.splinePathKey, slot.splineStepIdx, slot.splineStepTicks, slot.splineFireActive]).toEqual(['', 0, 0, true]);
       expect([slot.formationId, slot.formationDrop, slot.parentEnemyUid, slot.mountOffsetXFx, slot.mountOffsetYFx]).toEqual([0, null, -1, 0, 0]);
+      expect([slot.bodyRadiusFx, slot.leadInTicks, slot.leadInDxFx, slot.leadInDyFx, slot.emitterFlipMask]).toEqual([0, 0, 0, 0, 0]);
       // Pre-existing fields still round-trip untouched.
       const source = world.pools.enemies.find((e) => e.active && e.uid === slot.uid);
       expect([slot.x, slot.y, slot.enemyId, slot.path]).toEqual([source!.x, source!.y, source!.enemyId, source!.path]);
@@ -2278,10 +2311,11 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     expect(restoredHold.timeline.noBossMiniBossWaitTicks).toBe(25);
     expect(computeStateHash(restoredHold)).toBe(holdHash);
 
-    // Destroy the mini-boss; settle its kill on the next tick.
+    // Destroy the mini-boss; settle its kill on the next tick (a heavy kill: v0.8 D6 2-tick hit-stop follows).
     miniBoss.hpSub = 0;
     stepWorld(world, 0, 0, registry);
     expect(miniBoss.active).toBe(false);
+    expect(drainHitStop(world, registry)).toBe(HEAVY_KILL_HITSTOP_TICKS);
 
     // Seed a stray active enemy bullet AND a distant medal pickup far from the pilot before Stage Clear begins.
     injectLiveEnemyBullet(world, 200 * FX_SCALE, 100 * FX_SCALE);
@@ -2753,3 +2787,94 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
   });
 });
 
+
+/* ------------------------------------------------------------------ */
+/* v0.8 re-freeze R1: spawn lead-in, sprite-sized cull margins, emitters */
+/* ------------------------------------------------------------------ */
+
+describe('v0.8 R1 — spawn lead-in, sprite-sized cull margins & per-emitter origins', () => {
+  const T_LEAD = 'sec_3_foundry_rail' as SectorId;
+  const AUTHORED_TICK = 300;
+  function leadRegistry(artExtents: boolean, events: readonly SpawnEventDef[]): ContentRegistry {
+    return buildRegistry({
+      sectors: [sector(T_LEAD, [{ kind: 'fixed_set_piece', index: 0, durationTicks: 900, scrollSpeedFx: 256, events }])],
+      sectorOrder: [T_LEAD],
+      artExtents,
+    });
+  }
+  const destroyerWave = [wave({ enemyId: 'enemy_destroyer', atTick: AUTHORED_TICK, xFracBps: 5_000, path: 'sea_drift' })];
+
+  it('dispatches a large hull early from fully off-screen and lands it on the authored point and tick unchanged', () => {
+    const art = leadRegistry(true, destroyerWave);
+    const plain = leadRegistry(false, destroyerWave);
+    const def = art.enemies.enemy_destroyer;
+    const a = makeWorld(art, T_LEAD);
+    const b = makeWorld(plain, T_LEAD);
+    let firstSeen = -1;
+    for (let t = 0; t < AUTHORED_TICK + 120; t++) {
+      stepWorld(a, 0, 0, art);
+      stepWorld(b, 0, 0, plain);
+      const ea = enemiesOf(a, 'enemy_destroyer')[0];
+      if (ea !== undefined && firstSeen < 0) {
+        firstSeen = a.tick;
+        // Dispatched with its whole drawn box (sprite + shadow) above the top edge (it has slid once this tick).
+        expect(ea.y - ea.leadInDyFx + def.visHalfHFx!).toBeLessThan(0);
+        expect(a.tick - 1 + ea.leadInTicks + 1).toBe(AUTHORED_TICK);
+        expect(ea.leadInTicks).toBeGreaterThan(0);
+        expect(ea.ageTicks).toBe(0);
+      }
+      const eb = enemiesOf(b, 'enemy_destroyer')[0];
+      if (eb !== undefined) {
+        // From the authored spawn on, the lead-in hull is in exactly the state of a plain spawn.
+        expect(ea, `tick ${a.tick}`).toBeDefined();
+        expect([ea!.x, ea!.y, ea!.vx, ea!.vy, ea!.ageTicks, ea!.leadInTicks, [...ea!.attackTimers]]).toEqual([eb.x, eb.y, eb.vx, eb.vy, eb.ageTicks, 0, [...eb.attackTimers]]);
+      }
+    }
+    expect(firstSeen).toBeGreaterThan(0);
+    expect(firstSeen).toBeLessThan(AUTHORED_TICK);
+  });
+
+  it('keeps a large hull alive until its whole drawn box has left the field (no pop-out)', () => {
+    const registry = leadRegistry(true, []);
+    const world = makeWorld(registry, T_LEAD);
+    const def = registry.enemies.enemy_heavy_cruiser;
+    spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_heavy_cruiser', path: 'sea_drift' }), 0, registry);
+    const e = enemiesOf(world, 'enemy_heavy_cruiser')[0]!;
+    e.ageTicks = 300;
+    // 41 px past the bottom edge: the old fixed 40 px margin would cull it, its 100+ px stern is still on screen.
+    e.y = PLAYFIELD_H_FX + 41 * FX_SCALE;
+    e.vy = 0;
+    world.timeline.scrollSpeedFx = 0;
+    stepMotionAndEnemyAI(world, registry, getLiveOverhaulContext(world, registry));
+    expect(e.active).toBe(true);
+    e.y = PLAYFIELD_H_FX + def.visHalfHFx! + 3 * FX_SCALE;
+    stepMotionAndEnemyAI(world, registry, getLiveOverhaulContext(world, registry));
+    expect(e.active).toBe(false);
+  });
+
+  it('fires each volley from a drawn muzzle, alternating between two, with an on-screen hull-centre fallback', () => {
+    const registry = leadRegistry(false, []);
+    const world = makeWorld(registry, T_LEAD);
+    const def = registry.enemies.enemy_sky_frigate;
+    spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_sky_frigate', path: 'hover_then_leave' }), 0, registry);
+    const e = enemiesOf(world, 'enemy_sky_frigate')[0]!;
+    world.players[0]!.y = PLAYFIELD_H_FX - 20 * FX_SCALE;
+    const origins: [number, number][] = [];
+    for (let volley = 0; volley < 3; volley++) {
+      e.x = 135 * FX_SCALE;
+      e.y = 120 * FX_SCALE;
+      e.vx = 0;
+      e.vy = 0;
+      e.ageTicks = 10;
+      e.attackTimers[0] = 999;
+      e.attackTimers[1] = 1;
+      for (const b of world.pools.enemyBullets) b.active = false;
+      stepMotionAndEnemyAI(world, registry, getLiveOverhaulContext(world, registry));
+      const rocket = world.pools.enemyBullets.find((b) => b.active);
+      expect(rocket, `volley ${volley}`).toBeDefined();
+      origins.push([rocket!.x - rocket!.vx - e.x, rocket!.y - rocket!.vy - e.y]);
+    }
+    const sockets = def.attacks[1]!.emitters!.map((m) => [m.xFx, m.yFx]);
+    expect(origins).toEqual([sockets[0], sockets[1], sockets[0]]);
+  });
+});

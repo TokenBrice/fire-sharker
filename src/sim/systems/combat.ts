@@ -11,16 +11,19 @@ import {
   BEAM_GRAZE_RING_SLOTS,
   BOMB_EMP_MAX_BULLETS,
   BOMB_FRAG_GRAZE_DIRECT,
+  BOMB_HITSTOP_TICKS,
   BOMB_MAX_HOLD_TICKS,
   BOMB_POST_BLAST_IFRAMES_TICKS,
   BOSS_BOMB_DAMAGE_COOLDOWN_TICKS,
   BOSS_CORE_ARMOR_MULT_BPS,
+  BOSS_PART_BREAK_HITSTOP_TICKS,
   BOSS_RESERVED_SLOTS,
   BPS_ONE,
   CAPACITOR_GRAZE_BASE,
   DEATHBOMB_WINDOW_TICKS,
   DEATH_CLEAR_RADIUS_FX,
   FX_SCALE,
+  HEAVY_KILL_HITSTOP_TICKS,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
   PLAYER_MAX_X_FX,
@@ -292,8 +295,9 @@ function arcSeenPush(uid: number): void {
   }
 }
 
+/** v0.8 R1: a unit still sliding in on its spawn lead-in is intangible until its authored spawn tick. */
 function isNonBossTarget(e: EnemySlot): boolean {
-  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen;
+  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0;
 }
 
 function procAllowedFor(ctx: LiveContext, world: WorldState, pilot: 0 | 1, key: number, maxPerTick: number): boolean {
@@ -389,7 +393,7 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
       return hits;
     },
     applyBurn(e, pilot, dpsSub, durationTicks) {
-      if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0) return;
+      if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0 || e.leadInTicks > 0) return;
       const wasBurning = e.burnTicks > 0;
       e.burnTicks = maxInt(e.burnTicks, durationTicks);
       if (!wasBurning || dpsSub >= e.burnDpsSub) {
@@ -455,7 +459,7 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
         let best: EnemySlot | null = null;
         let bestDistSq = 0;
         for (const e of world.pools.enemies) {
-          if (!e.active || e.hpSub <= 0 || arcSeenHas(e.uid) || excludeUids.includes(e.uid)) continue;
+          if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || arcSeenHas(e.uid) || excludeUids.includes(e.uid)) continue;
           if (e.bossPartId !== null ? bossHops >= bossHopsMax : !e.shutterOpen) continue;
           if (!fxWithinRadius(fromX, fromY, e.x, e.y, rangeFx)) continue;
           const dx = e.x - fromX;
@@ -593,6 +597,8 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
   const blastY = maxInt(PLAYER_MIN_Y_FX, p.y - holdTicks * BOMB_HOLD_PROJECTION_FX);
   const scoreEmp = hasSystemFlag(p, SYS_FLAG.BOMB_SCORE_EMP);
   const napalm = hasSystemFlag(p, SYS_FLAG.BOMB_NAPALM_BARRAGE);
+  // v0.8 D6: the bomb lands with a 4-tick hit-stop.
+  world.hitStopTicks = maxInt(world.hitStopTicks, BOMB_HITSTOP_TICKS);
   const ev = pushEvent(world.events, 'bomb_detonated', world.tick, p.pilot);
   if (ev !== null) {
     ev.kind = scoreEmp ? 'score_emp' : napalm ? 'napalm_barrage' : 'standard';
@@ -713,10 +719,11 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     }
   }
   if (bossDamageDealt > 0) boss.lastBombDamageTick = world.tick;
-  // Pass 3 — every other vulnerable enemy takes a flat hit (closed shutter bunkers are invulnerable).
+  // Pass 3 — every other vulnerable enemy takes a flat hit (closed shutter bunkers are invulnerable, and
+  // v0.8 R1 spawn lead-in units do not exist for gameplay until their authored spawn tick).
   for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
-    if (!e.active || e.hpSub <= 0 || !e.shutterOpen) continue;
+    if (!e.active || e.hpSub <= 0 || !e.shutterOpen || e.leadInTicks > 0) continue;
     e.hpSub -= BOMB_ENEMY_DAMAGE_SUB;
     e.lastHitSource = 'bomb';
     e.lastHitPilot = p.pilot;
@@ -1216,14 +1223,14 @@ function isClearOfAirBossObstacles(
   if (hullBox !== undefined && circleHitsBox(x, y, bossX, bossY, hullBox.halfW, hullBox.halfH, hitR)) {
     return false;
   }
-  if (struckPart !== undefined && fxWithinRadius(x, y, struckPart.x, struckPart.y, struckPart.radiusFx + hitR)) {
+  if (struckPart !== undefined && fxWithinRadius(x, y, struckPart.x, struckPart.y, struckPart.bodyRadiusFx + hitR)) {
     return false;
   }
   const enemies = world.pools.enemies;
   for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
     const slot = at(enemies, i);
     if (!slot.active || slot.hpSub <= 0 || slot.bossPartId === null || slot.layer !== 'air') continue;
-    if (fxWithinRadius(x, y, slot.x, slot.y, slot.radiusFx + hitR)) return false;
+    if (fxWithinRadius(x, y, slot.x, slot.y, slot.bodyRadiusFx + hitR)) return false;
   }
   return true;
 }
@@ -1247,7 +1254,7 @@ function pushPilotOutOfAirBoss(
   const clampedY = clampInt(p.y, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
 
   if (struckPart !== undefined) {
-    const requiredR = struckPart.radiusFx + pad;
+    const requiredR = struckPart.bodyRadiusFx + pad;
     const dx = p.x - struckPart.x;
     const dy = p.y - struckPart.y;
     const vel = dx === 0 && dy === 0 ? { vx: 0, vy: requiredR } : fxAimVelocity(dx, dy, requiredR);
@@ -1286,7 +1293,7 @@ function pushPilotOutOfAirBoss(
 
   // Priority order on tie or exact-center overlap: Down (+Y), Left (-X), Right (+X), Up (-Y).
   if (struckPart !== undefined) {
-    const r = struckPart.radiusFx + pad;
+    const r = struckPart.bodyRadiusFx + pad;
     const px = struckPart.x;
     const py = struckPart.y;
     const podCandidates: readonly (readonly [number, number])[] = [
@@ -1336,24 +1343,24 @@ function pushPilotOutOfAirBoss(
 
   if (bestDist < 0) {
     // Union AABB enclosing hull + struck pod + all active airborne boss parts guarantees clearance.
-    let minX = hullBox !== undefined ? bossX - hullBox.halfW : struckPart !== undefined ? struckPart.x - struckPart.radiusFx : bossX;
-    let maxX = hullBox !== undefined ? bossX + hullBox.halfW : struckPart !== undefined ? struckPart.x + struckPart.radiusFx : bossX;
-    let minY = hullBox !== undefined ? bossY - hullBox.halfH : struckPart !== undefined ? struckPart.y - struckPart.radiusFx : bossY;
-    let maxY = hullBox !== undefined ? bossY + hullBox.halfH : struckPart !== undefined ? struckPart.y + struckPart.radiusFx : bossY;
+    let minX = hullBox !== undefined ? bossX - hullBox.halfW : struckPart !== undefined ? struckPart.x - struckPart.bodyRadiusFx : bossX;
+    let maxX = hullBox !== undefined ? bossX + hullBox.halfW : struckPart !== undefined ? struckPart.x + struckPart.bodyRadiusFx : bossX;
+    let minY = hullBox !== undefined ? bossY - hullBox.halfH : struckPart !== undefined ? struckPart.y - struckPart.bodyRadiusFx : bossY;
+    let maxY = hullBox !== undefined ? bossY + hullBox.halfH : struckPart !== undefined ? struckPart.y + struckPart.bodyRadiusFx : bossY;
     if (struckPart !== undefined) {
-      minX = minInt(minX, struckPart.x - struckPart.radiusFx);
-      maxX = maxInt(maxX, struckPart.x + struckPart.radiusFx);
-      minY = minInt(minY, struckPart.y - struckPart.radiusFx);
-      maxY = maxInt(maxY, struckPart.y + struckPart.radiusFx);
+      minX = minInt(minX, struckPart.x - struckPart.bodyRadiusFx);
+      maxX = maxInt(maxX, struckPart.x + struckPart.bodyRadiusFx);
+      minY = minInt(minY, struckPart.y - struckPart.bodyRadiusFx);
+      maxY = maxInt(maxY, struckPart.y + struckPart.bodyRadiusFx);
     }
     const enemies = world.pools.enemies;
     for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
       const slot = at(enemies, i);
       if (!slot.active || slot.hpSub <= 0 || slot.bossPartId === null || slot.layer !== 'air') continue;
-      minX = minInt(minX, slot.x - slot.radiusFx);
-      maxX = maxInt(maxX, slot.x + slot.radiusFx);
-      minY = minInt(minY, slot.y - slot.radiusFx);
-      maxY = maxInt(maxY, slot.y + slot.radiusFx);
+      minX = minInt(minX, slot.x - slot.bodyRadiusFx);
+      maxX = maxInt(maxX, slot.x + slot.bodyRadiusFx);
+      minY = minInt(minY, slot.y - slot.bodyRadiusFx);
+      maxY = maxInt(maxY, slot.y + slot.bodyRadiusFx);
     }
     const uDownY = maxY + pad;
     const uUpY = minY - pad;
@@ -1506,8 +1513,8 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
         let struckEnemy: EnemySlot | null = null;
         for (let i = 0; i < enemies.length; i++) {
           const e = at(enemies, i);
-          if (!e.active || e.hpSub <= 0 || e.layer !== 'air') continue;
-          if (!touchesPilot(p, e.x, e.y, hitR + e.radiusFx)) continue;
+          if (!e.active || e.hpSub <= 0 || e.layer !== 'air' || e.leadInTicks > 0) continue;
+          if (!touchesPilot(p, e.x, e.y, hitR + e.bodyRadiusFx)) continue;
           struckEnemy = e;
           break;
         }
@@ -1596,7 +1603,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
       for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
         const e = at(enemies, i);
         if (!e.active || e.hpSub <= 0 || e.layer !== 'air' || e.bossPartId === null) continue;
-        if (touchesPilot(p, e.x, e.y, hitR + e.radiusFx)) {
+        if (touchesPilot(p, e.x, e.y, hitR + e.bodyRadiusFx)) {
           overlapPart = e;
           break;
         }
@@ -1782,7 +1789,8 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
 
     for (let i = 0; i < enemies.length; i++) {
       const e = at(enemies, i);
-      if (!e.active || e.hpSub <= 0 || shot.hitUids.includes(e.uid)) continue;
+      // v0.8 R1: spawn lead-in units are intangible until their authored spawn tick.
+      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || shot.hitUids.includes(e.uid)) continue;
       // Bomb shrapnel and Overhaul shards / orbiters deal strictly 0 damage to boss parts.
       if ((shot.isBombShrapnel || shot.isShrapnel) && e.bossPartId !== null) continue;
       if (!shotHitsCircle(shot, e.x, e.y, e.radiusFx)) continue;
@@ -1881,7 +1889,7 @@ function stepHazardsAndBurn(world: WorldState): void {
     if (h.remainingTicks < h.maxTicks) h.y += world.timeline.scrollSpeedFx;
     const zonePilot: 0 | 1 = h.pilot === 1 ? 1 : 0;
     for (const e of enemies) {
-      if (!e.active || e.hpSub <= 0 || e.layer !== 'ground' || e.bossPartId !== null || !e.shutterOpen) continue;
+      if (!e.active || e.hpSub <= 0 || e.layer !== 'ground' || e.bossPartId !== null || !e.shutterOpen || e.leadInTicks > 0) continue;
       if (!fxWithinRadius(h.x, h.y, e.x, e.y, h.radiusFx + e.radiusFx)) continue;
       if (e.burnTicks <= 0 || h.damageSub > e.burnDpsSub) {
         e.burnDpsSub = h.damageSub;
@@ -2108,6 +2116,8 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         }
         const killWeaponLevel = takePendingKillWeaponLevel(world, e.uid);
         cancelBeamsForSource(world, e.uid);
+        // v0.8 D6: a non-final core breaking off is a boss part break.
+        world.hitStopTicks = maxInt(world.hitStopTicks, BOSS_PART_BREAK_HITSTOP_TICKS);
         if (e.lastHitSource !== 'ram' && e.lastHitPilot >= 0) {
           creditKillCapacitor(world, at(world.players, e.lastHitPilot), e.capacitorValue);
         }
@@ -2139,6 +2149,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         cancelBeamsForSource(world, e.uid);
         const destroyedGroup = e.stateParam;
         boss.destroyedHardpoints += 1;
+        world.hitStopTicks = maxInt(world.hitStopTicks, BOSS_PART_BREAK_HITSTOP_TICKS); // v0.8 D6
         addScore(world, scaleBps(BOSS_HARDPOINT_SCORE + e.scoreValue, dismantleBonusBps), registry);
         if (e.lastHitSource !== 'ram' && e.lastHitPilot >= 0) {
           creditKillCapacitor(world, at(world.players, e.lastHitPilot), e.capacitorValue);
@@ -2231,6 +2242,8 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         if (trySpawnRevengeBullet(world, e)) revengeSpawnedThisTick += 1;
       }
       const killWeaponLevel = takePendingKillWeaponLevel(world, e.uid);
+      // v0.8 D6: heavy (large-explosion) kills land with a 2-tick hit-stop.
+      if (e.explosionSize === 'large') world.hitStopTicks = maxInt(world.hitStopTicks, HEAVY_KILL_HITSTOP_TICKS);
       const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
       if (ev !== null) {
         ev.size = e.explosionSize;

@@ -54,16 +54,16 @@ function rowPx(row: number): number {
   return classicRowToScrollPx(row);
 }
 
-/** Socket-exact barbette pods welded onto `enemy_heavy_landship` (rear / front turret rings). */
+/** Barbette pods welded onto `enemy_heavy_landship` (rear / front; v0.8 R1: rig sockets (0,-15) / (0,11) px). */
 const LANDSHIP_TURRETS: readonly LinkedTurretMountDef[] = [
-  { offsetXFx: 0, offsetYFx: -1_536 },
-  { offsetXFx: 0, offsetYFx: 1_280 },
+  { offsetXFx: 0, offsetYFx: -3_840 },
+  { offsetXFx: 0, offsetYFx: 2_816 },
 ];
 
-/** Socket-exact barbette pods welded onto `enemy_heavy_cruiser` (stern / bow turret rings). */
+/** Barbette pods welded onto `enemy_heavy_cruiser` (stern / bow; v0.8 R1: rig sockets (0,-47) / (0,41) px). */
 const CRUISER_TURRETS: readonly LinkedTurretMountDef[] = [
-  { offsetXFx: 0, offsetYFx: -3_712 },
-  { offsetXFx: 0, offsetYFx: 2_816 },
+  { offsetXFx: 0, offsetYFx: -12_032 },
+  { offsetXFx: 0, offsetYFx: 10_496 },
 ];
 
 /** Left-edge spline flocks stagger further left (never back onto the playfield). */

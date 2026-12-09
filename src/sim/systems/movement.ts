@@ -13,12 +13,16 @@ import {
   PLAYER_MAX_Y_FX,
   PLAYER_MIN_X_FX,
   PLAYER_MIN_Y_FX,
+  PLAYFIELD_H_FX,
+  PLAYFIELD_W_FX,
   SYS_FLAG,
   SYSTEM_MODULE_PARAMS,
   VICTORY_AUTOPILOT_LOCK_TICKS,
 } from '@sim/constants';
-import { DIR8_X, DIR8_Y, absInt, clampInt, divTrunc, fxMul, scaleBps } from '@sim/math/fixed';
+import { DIR8_X, DIR8_Y, absInt, clampInt, divTrunc, fxMul, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { effectiveFocusSpeedFx, effectiveMoveSpeedFx, hasSystemFlag } from '@sim/state/pilotStats';
+import type { WeaponId } from '@content/types';
+import type { WeaponPlaneDef } from '@content/weaponPlanes';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 
 const DIR_MASK = INPUT_BIT.UP | INPUT_BIT.DOWN | INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
@@ -28,7 +32,42 @@ export function pilotChillMaxTicks(p: PlayerState): number {
   return hasSystemFlag(p, SYS_FLAG.CRYO_RESIST) ? scaleBps(CHILL_MAX_TICKS, SYSTEM_MODULE_PARAMS.cryoChillScaleBps) : CHILL_MAX_TICKS;
 }
 
-export function stepPlayerMovement(world: WorldState, held: readonly [number, number]): void {
+/** v0.8 R1: the drawn hull may overhang a playfield edge by at most this much (2 px). */
+export const PLAYER_HULL_EDGE_OVERHANG_FX = 512;
+
+/** Per-plane screen clamp written by `resolvePlayerBounds` (reused scratch; read it right after the call). */
+export const PLAYER_BOUNDS = { minXFx: PLAYER_MIN_X_FX, maxXFx: PLAYER_MAX_X_FX, minYFx: PLAYER_MIN_Y_FX, maxYFx: PLAYER_MAX_Y_FX };
+
+/**
+ * v0.8 R1: screen clamp for a plane's drawn hull (`WeaponPlaneDef.hullHalfWFx/hullNoseFx/hullTailFx`): the hull
+ * overhangs a field edge by at most `PLAYER_HULL_EDGE_OVERHANG_FX`, never looser than the v0.7 clamp.
+ */
+export function resolvePlayerBounds(plane: Readonly<WeaponPlaneDef> | undefined): void {
+  const b = PLAYER_BOUNDS;
+  b.minXFx = PLAYER_MIN_X_FX;
+  b.maxXFx = PLAYER_MAX_X_FX;
+  b.minYFx = PLAYER_MIN_Y_FX;
+  b.maxYFx = PLAYER_MAX_Y_FX;
+  if (plane === undefined) return;
+  if (plane.hullHalfWFx !== undefined) {
+    b.minXFx = maxInt(PLAYER_MIN_X_FX, plane.hullHalfWFx - PLAYER_HULL_EDGE_OVERHANG_FX);
+    b.maxXFx = minInt(PLAYER_MAX_X_FX, PLAYFIELD_W_FX - plane.hullHalfWFx + PLAYER_HULL_EDGE_OVERHANG_FX);
+  }
+  if (plane.hullNoseFx !== undefined) b.minYFx = maxInt(PLAYER_MIN_Y_FX, plane.hullNoseFx - PLAYER_HULL_EDGE_OVERHANG_FX);
+  if (plane.hullTailFx !== undefined) {
+    b.maxYFx = minInt(PLAYER_MAX_Y_FX, PLAYFIELD_H_FX - plane.hullTailFx + PLAYER_HULL_EDGE_OVERHANG_FX);
+  }
+}
+
+/**
+ * `planes` (the registry's `weaponPlanes`) sizes each pilot's screen clamp to its drawn hull (v0.8 R1); without
+ * it every pilot keeps the v0.7 clamp.
+ */
+export function stepPlayerMovement(
+  world: WorldState,
+  held: readonly [number, number],
+  planes?: Readonly<Record<WeaponId, WeaponPlaneDef>>,
+): void {
   const inTakeoff = world.timeline.takeoffTicksRemaining > 0;
   const inBossVictoryGrace =
     world.timeline.sectorClearInvuln &&
@@ -79,8 +118,9 @@ export function stepPlayerMovement(world: WorldState, held: readonly [number, nu
       p.x += appliedWind;
     }
 
-    p.x = clampInt(p.x, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
-    p.y = clampInt(p.y, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
+    resolvePlayerBounds(planes?.[p.weaponId]);
+    p.x = clampInt(p.x, PLAYER_BOUNDS.minXFx, PLAYER_BOUNDS.maxXFx);
+    p.y = clampInt(p.y, PLAYER_BOUNDS.minYFx, PLAYER_BOUNDS.maxYFx);
   }
 }
 

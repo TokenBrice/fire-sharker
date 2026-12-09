@@ -29,7 +29,7 @@ import {
 } from '@content/types';
 import { capstoneCount, nextUpgradeInFamily } from '@content/weaponUpgrades';
 import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
-import { DEFAULT_BOSS_HP_MULT_BPS } from '@sim/constants';
+import { BOSS_DEATH_HITSTOP_TICKS, DEFAULT_BOSS_HP_MULT_BPS } from '@sim/constants';
 import { fxFromInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { allocEnemy, type EnemySlot } from '@sim/state/pools';
@@ -56,7 +56,8 @@ const KIT_BY_WEAPON: Readonly<Record<WeaponId, DoctrineKitId>> = {
 /**
  * Live boss-encounter window (`[15, 70] s` at 60 Hz), measured exactly like `campaignClear` / `classicCampaignLive`
  * telemetry: `SectorRunTelemetry.bossTicks` = boss spawn → sector clear, i.e. the 120 t entry + the engaged fight
- * (`BossRuntimeState.elapsedTicks`) + the 180 t clear grace (−1 t hand-off) = `fightTicks + 299`.
+ * (`BossRuntimeState.elapsedTicks`) + the 180 t clear grace (−1 t hand-off) + the v0.8 D6 world-frozen
+ * hit-stop steps (`SectorRunTelemetry.bossHitStopTicks`) = `fightTicks + hitStopTicks + 299`.
  */
 const LIVE_BOSS_MIN_TICKS = 900;
 const LIVE_BOSS_MAX_TICKS = 4_200;
@@ -107,6 +108,8 @@ interface LiveCell {
   readonly bossTicks: number;
   /** Pure engaged fight length: `BossRuntimeState.elapsedTicks` (post-entry, frozen at defeat / timeout). */
   readonly fightTicks: number;
+  /** v0.8 D6 world-frozen hit-stop steps inside `bossTicks` (they advance `world.tick`, not `elapsedTicks`). */
+  readonly hitStopTicks: number;
   readonly defeated: boolean;
   readonly timedOut: boolean;
   readonly phase: string;
@@ -132,6 +135,7 @@ function runLiveBossCell(sectorId: CampaignSectorId, weaponId: WeaponId): LiveCe
     weaponId,
     bossTicks: sector.bossTicks,
     fightTicks: res.world.boss.elapsedTicks,
+    hitStopTicks: sector.bossHitStopTicks,
     defeated: sector.bossDefeated,
     timedOut: sector.bossTimedOut,
     phase: res.world.phase,
@@ -186,7 +190,9 @@ describe('v0.7 Phase 4D — 75-cell Live Solo T0 Bot Gate (5 planes × Core S1�
           expect(cell.bossTicks, label).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
           expect(cell.bossTicks, label).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
           expect(cell.fightTicks, `${label} engaged fight`).toBeGreaterThan(0);
-          expect(cell.bossTicks - cell.fightTicks, `${label} entry + clear grace`).toBe(ENCOUNTER_OVERHEAD_TICKS);
+          // v0.8 D6: the boss-death freeze (8 t) always lands inside the window; part breaks / bombs add more.
+          expect(cell.hitStopTicks, `${label} boss-death hit-stop`).toBeGreaterThanOrEqual(BOSS_DEATH_HITSTOP_TICKS);
+          expect(cell.bossTicks - cell.fightTicks - cell.hitStopTicks, `${label} entry + clear grace`).toBe(ENCOUNTER_OVERHEAD_TICKS);
         }
       });
     }

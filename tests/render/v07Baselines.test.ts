@@ -292,6 +292,8 @@ function measure2pLv6Coverage(p1Weapon: WeaponId, p2Weapon: WeaponId, p1Mask = 0
  * `baseMaxPx` / `rowMaxPx` are the exact measured worst-case composed L4 footprints (logical px), re-measured
  * on the v0.8 shot art (v0.7 pins, for reference: Shrike 20,239 / 23,996, Bulwark 27,025 / 27,363,
  * Lancer 21,153 / 26,714, Wasp 20,719 / 20,784, Fire Shark 19,928 / 21,207, Bulwark+Fire Shark 23,599 / 24,195).
+ * The two Fire Shark rows were re-pinned at the v0.8 §8 R1 sim re-freeze (spawn lead-in and split hit radii change
+ * the live S1 targets inside the 110-tick window; was 27,302 / 27,924 and 29,952 / 30,179).
  */
 const COVERAGE_ROWS: readonly (readonly [
   label: string,
@@ -304,8 +306,8 @@ const COVERAGE_ROWS: readonly (readonly [
   ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 32_081, 32_467],
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 23_225, 28_603],
   ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 20_719, 20_784],
-  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 27_302, 27_924],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 29_952, 30_179],
+  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 27_331, 27_940],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 29_958, 30_176],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();

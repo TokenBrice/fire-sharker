@@ -230,7 +230,7 @@ export const SECTOR_4: SectorDef = {
         // Dune Bastion heavy landship (twin linked turrets on the painted sockets, east bank).
         { atTick: 440, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'scroll_ground',
-          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -1_536 }, { offsetXFx: 0, offsetYFx: 1_280 }] },
+          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
         // Bomb Depot on west bank (supply exempt).
         { atTick: 500, enemyId: 'enemy_bomb_depot', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
@@ -580,7 +580,7 @@ export const SECTOR_4: SectorDef = {
         // Dune Bastion heavy landship (twin linked turrets on the painted sockets, east bank).
         { atTick: 370, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'scroll_ground',
-          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -1_536 }, { offsetXFx: 0, offsetYFx: 1_280 }] },
+          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
         { atTick: 440, enemyId: 'enemy_dune_skimmer', count: 4, spacingTicks: 18,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S4_HP, path: 'spline', splineId: 'sweep_right_wave' },
         { atTick: 550, enemyId: 'enemy_desert_shutter_bunker', count: 1, spacingTicks: 0,

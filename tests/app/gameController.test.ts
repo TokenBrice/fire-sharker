@@ -19,12 +19,12 @@ import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { MIN_CHARGE_RECHARGE_TICKS_V4, SYSTEM_MODULE_ORDER, isModuleEligibleForPlane } from '@content/systemModules';
 import { PROFILE_SAVE_SCHEMA_VERSION, RETIRED_LEGACY_CHECKPOINT_NOTICE_V4 } from '@content/saveTypes';
 import type { DraftAction, LaunchRunSpecV4, RunCheckpointV4 } from '@content/v07SimTypes';
-import type { CampaignSectorId, WeaponId } from '@content/types';
+import { resolveSectorDef, type CampaignSectorId, type WeaponId } from '@content/types';
 import { SIM_SCHEMA_VERSION } from '@sim/constants';
 import { decodeReplayJson } from '@sim/replay';
 import { addScore } from '@sim/systems/economy';
 import { openSectorRefitOffer } from '@sim/systems/progression';
-import { initSectorTimeline } from '@sim/systems/timeline';
+import { initSectorTimeline, spawnLeadIn } from '@sim/systems/timeline';
 import { INPUT_BIT, campaignSectorIndexOf, type WorldState } from '@sim/state/world';
 import type { GamepadLike } from '@platform/inputPoller';
 import { IndexedDBStorageV4, MemoryStorageAdapterV4, PROFILE_DB_NAME, PROFILE_STORE_NAME, RUN_CHECKPOINT_KEY } from '@platform/storageV4';
@@ -61,6 +61,17 @@ function makePad(index: number): GamepadLike {
 }
 
 const dbg = () => window.__FIRE_SHARKER__!;
+
+/**
+ * v0.8 R1: the sector's mini-boss dispatches `spawnLeadIn` ticks before its authored `atTick` (sliding in from
+ * off-screen), so a harness that jumps `segmentTick` straight to it must land on that dispatch tick.
+ */
+function miniBossDispatchTick(world: WorldState, sectorId: CampaignSectorId, segIdx: number, atTick: number): number {
+  const seg = resolveSectorDef(CONTENT_REGISTRY, sectorId).segments[segIdx]!;
+  const ev = 'events' in seg ? seg.events.find((e) => e.isMiniBoss === true && 'atTick' in e && e.atTick === atTick) : undefined;
+  expect(ev, `${sectorId} seg ${segIdx} mini-boss @${atTick}`).toBeDefined();
+  return atTick - Math.min(spawnLeadIn(world, ev!, 0, CONTENT_REGISTRY), atTick);
+}
 
 /** v0.7 par build (weapon level / Overhaul bits / Modules) injected at a 0-based Core sector index. */
 const parOf = (sectorIndex: number): { parWeaponLevel: number; parOverhaulCount: number; parModuleCount: number } => CONTENT_REGISTRY.draftSchedule.parBuildBySector[sectorIndex]!;
@@ -1638,7 +1649,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
     // Mini-boss segment → `miniboss_caution` (90t, [CHIME]) with a humanized callsign.
     initSectorTimeline(world, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, 4);
-    world.timeline.segmentTick = 590;
+    world.timeline.segmentTick = miniBossDispatchTick(world, 'sec_1_emerald_foothills', 4, 590);
     internal.stepWorldOnce(world, 0, 0);
     expect(c.hudStore.getSnapshot().banner).toMatchObject({ kind: 'miniboss_caution', headline: 'CAUTION // ELITE UNIT', subtitle: 'IRON VANGUARD GUNSHIP', ticksRemaining: 90, totalTicks: 90, audioCaption: '[CHIME]' });
     expect(c.hudStore.getSnapshot().alertBanner).toBe('[CHIME] CAUTION // ELITE UNIT');
@@ -1689,7 +1700,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     for (const [sectorId, segIdx, segTick, expectedSubtitle] of cases) {
       const sectorIndex = campaignSectorIndexOf(CONTENT_REGISTRY, sectorId);
       initSectorTimeline(world, sectorId, sectorIndex, CONTENT_REGISTRY, segIdx);
-      world.timeline.segmentTick = segTick;
+      world.timeline.segmentTick = miniBossDispatchTick(world, sectorId, segIdx, segTick);
       internal.stepWorldOnce(world, 0, 0);
       const banner = c.hudStore.getSnapshot().banner;
       expect(banner, sectorId).toMatchObject({ kind: 'miniboss_caution', headline: 'CAUTION // ELITE UNIT', subtitle: expectedSubtitle });

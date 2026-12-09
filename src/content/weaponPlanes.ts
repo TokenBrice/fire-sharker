@@ -44,6 +44,14 @@ export interface WeaponPlaneDef {
   readonly halfSpanPx: number;
   /** Muzzle nose offset ahead of the hitbox centre (VFX only, Q24.8). */
   readonly noseOffsetFx: number;
+  /**
+   * v0.8 R1 drawn-hull envelope about the hitbox centre (Q24.8): widest half span, nose reach (up) and tail reach
+   * (down) of the v0.8 art. The sim clamps the pilot so the hull overhangs a field edge by at most 2 px, never
+   * looser than the v0.7 clamp. Omitted = the v0.7 clamp.
+   */
+  readonly hullHalfWFx?: number;
+  readonly hullNoseFx?: number;
+  readonly hullTailFx?: number;
   readonly hitboxRadiusFx: number;
   /** Even integer so `focusSpeedFx = moveSpeedFx >> 1` is an exact 50% Precision Dodge. */
   readonly moveSpeedFx: number;
@@ -102,6 +110,10 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     logicalH: 16,
     halfSpanPx: 8,
     noseOffsetFx: 1_536,
+    // v0.8 R1: v7-planes-jets art 29x29 (x -14/+15, nose -12, tail +17).
+    hullHalfWFx: 3_840,
+    hullNoseFx: 3_072,
+    hullTailFx: 4_352,
     hitboxRadiusFx: 384,
     moveSpeedFx: 704,
     focusSpeedFx: 352,
@@ -129,6 +141,10 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     logicalH: 28,
     halfSpanPx: 8,
     noseOffsetFx: 3_328,
+    // v0.8 R1: v7-planes-jets art 23x38 (x -11/+12, nose -17, tail +21).
+    hullHalfWFx: 3_072,
+    hullNoseFx: 4_352,
+    hullTailFx: 5_376,
     hitboxRadiusFx: 448,
     moveSpeedFx: 672,
     focusSpeedFx: 336,
@@ -155,6 +171,10 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     logicalH: 16,
     halfSpanPx: 13,
     noseOffsetFx: 1_280,
+    // v0.8 R1: v7-planes-jets art 37x26 (x -18/+19, nose -12, tail +14).
+    hullHalfWFx: 4_864,
+    hullNoseFx: 3_072,
+    hullTailFx: 3_584,
     hitboxRadiusFx: 512,
     moveSpeedFx: 736,
     focusSpeedFx: 368,
@@ -181,6 +201,10 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     logicalH: 22,
     halfSpanPx: 10,
     noseOffsetFx: 2_048,
+    // v0.8 R1: pilot-p `v8p_player_fighter` 36x32 (x ±18, nose -16, tail +16).
+    hullHalfWFx: 4_608,
+    hullNoseFx: 4_096,
+    hullTailFx: 4_096,
     hitboxRadiusFx: 512,
     moveSpeedFx: 640,
     focusSpeedFx: 320,
@@ -207,6 +231,10 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     logicalH: 26,
     halfSpanPx: 14,
     noseOffsetFx: 2_560,
+    // v0.8 R1: provisional until the props pack lands: v0.7 28x26 at the Fire Shark's v0.8 growth (~40x38).
+    hullHalfWFx: 5_120,
+    hullNoseFx: 4_608,
+    hullTailFx: 5_120,
     hitboxRadiusFx: 576,
     moveSpeedFx: 608,
     focusSpeedFx: 304,

@@ -14,9 +14,7 @@ import { resolveSectorDef } from '@content/types';
 import type { DraftCommand, LaunchRunSpecV4 } from '@content/v07SimTypes';
 import {
   BOSS_RESERVED_SLOTS,
-  PLAYER_MAX_X_FX,
   PLAYER_MAX_Y_FX,
-  PLAYER_MIN_X_FX,
   PLAYER_MIN_Y_FX,
   PLAYFIELD_H_FX,
   TICK_HZ,
@@ -35,6 +33,8 @@ import {
   type ReplayWorldFn,
 } from '@sim/replay';
 import { stepWorld, type StepOptions } from '@sim/step';
+import { PLAYER_BOUNDS, resolvePlayerBounds } from '@sim/systems/movement';
+import { WEAPON_PLANES } from '@content/weaponPlanes';
 import type { EnemySlot, PickupSlot } from '@sim/state/pools';
 import { effectiveMoveSpeedFx, pilotHitboxRadiusFx } from '@sim/state/pilotStats';
 import { computeStateHash, INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
@@ -283,6 +283,12 @@ function canBomb(p: PlayerState): boolean {
 function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, minYFx: number = PLAYER_MIN_Y_FX): Danger {
   // Per-pilot resolved chassis hitbox (`combatStats.hitboxRadiusFx`): every obstacle radius below is centred on it.
   const hitboxRFx = pilotHitboxRadiusFx(p);
+  // v0.8 R1: the pilot's own screen clamp (sized to its drawn hull), exactly as the sim applies it.
+  resolvePlayerBounds(WEAPON_PLANES[p.weaponId]);
+  const boundMinX = PLAYER_BOUNDS.minXFx;
+  const boundMaxX = PLAYER_BOUNDS.maxXFx;
+  const boundMinY = maxInt(minYFx, PLAYER_BOUNDS.minYFx);
+  const boundMaxY = PLAYER_BOUNDS.maxYFx;
   // Flat obstacle rows: x, y, vx, vy, combined hit radius.
   const obs: number[] = [];
   for (const b of world.pools.enemyBullets) {
@@ -293,7 +299,7 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
   for (const e of world.pools.enemies) {
     if (!e.active || e.hpSub <= 0 || e.layer !== 'air') continue;
     if (absInt(e.x - p.x) > EVADE_SCAN_RANGE_FX || absInt(e.y - p.y) > EVADE_SCAN_RANGE_FX) continue;
-    obs.push(e.x, e.y, e.vx, e.vy, hitboxRFx + e.radiusFx);
+    obs.push(e.x, e.y, e.vx, e.vy, hitboxRFx + e.bodyRadiusFx);
   }
   const mortars: number[] = [];
   for (const h of world.pools.hazards) {
@@ -326,8 +332,8 @@ function evaluateDanger(world: WorldState, p: PlayerState, desiredMask: number, 
     let minSlack = Number.MAX_SAFE_INTEGER;
     let softSq = Number.MAX_SAFE_INTEGER;
     for (let t = 1; t <= EVADE_HORIZON_TICKS; t++) {
-      const px = clampInt(p.x + vx * t, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
-      const py = clampInt(p.y + vy * t, minYFx, PLAYER_MAX_Y_FX);
+      const px = clampInt(p.x + vx * t, boundMinX, boundMaxX);
+      const py = clampInt(p.y + vy * t, boundMinY, boundMaxY);
       for (let i = 0; i < obs.length; i += 5) {
         const r = at(obs, i + 4);
         const bx = at(obs, i) + at(obs, i + 2) * t - px;

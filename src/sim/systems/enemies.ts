@@ -35,6 +35,7 @@ import { pushEvent } from '../state/events';
 import { allocEnemyBullet, freeSlot, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '../state/pools';
 import type { PlayerState, WorldState } from '../state/world';
 import { applySplineStep, recordFormationEscape, resolveSplinePath, splineBaseSpeedFx } from './timeline';
+import { ACE_AMBUSH_DASH_MULT_FX, ACE_AMBUSH_EXIT_MIN_FX, ACE_LOOP_MIN_SPEED_FX } from './spawnLeadIn';
 import { threatRankDef } from './threat';
 import {
   ANCHOR_STATE,
@@ -74,6 +75,8 @@ const BULLET_OFFSCREEN_MARGIN_FX = 4_096;
 const ENEMY_BOTTOM_MARGIN_FX = 10_240;
 const ENEMY_SIDE_MARGIN_FX = 10_240;
 const ENEMY_TOP_MARGIN_FX = 10_240;
+/** v0.8 R1: a large unit is culled only once its whole visible box is this far past the edge (2 px). */
+const ENEMY_CULL_CLEAR_FX = 512;
 /** Enemies spawning just above the top edge must not be culled before entering. */
 const ENEMY_OFFSCREEN_MIN_AGE_TICKS = 60;
 /** Rear-ambush splines climb in from below the bottom edge; a climber is never culled there inside this window. */
@@ -105,13 +108,10 @@ const STRAFE_EXIT_SPEED_FX = 512;
 /** `ace_loop`: dive in for 45 t, execute a C1-continuous 128 t loop, then break away. */
 const ACE_LOOP_ENTRY_TICKS = 45;
 const ACE_LOOP_DURATION_TICKS = 128;
-const ACE_LOOP_MIN_SPEED_FX = 256;
 /** `ace_ambush`: rapid 30 t dash-in, 120 t weave hold, sharp flank breakaway. */
 const ACE_AMBUSH_DASH_TICKS = 30;
 const ACE_AMBUSH_HOLD_END_TICKS = 150;
-const ACE_AMBUSH_DASH_MULT_FX = 384; // 1.5x in Q24.8
 const ACE_AMBUSH_WEAVE_SPEED_FX = 256;
-const ACE_AMBUSH_EXIT_MIN_FX = 384;
 /** `sea_drift`: gentle +-12 px ocean swell around spawn column, 256 t period. */
 const SEA_DRIFT_AMPLITUDE_FX = 3_072;
 /** Elite mini-boss mid-screen cruise/brake hold on `sea_drift` / `rail` (390 t across y ≈ 96..136 px). */
@@ -274,7 +274,7 @@ function isCoreArmoredForSeeker(world: WorldState, e: EnemySlot): boolean {
 
 /** On-screen acquisition only: never spawn-camp foes still above the top edge or hugging the playfield border. */
 function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, allowBoss: boolean): boolean {
-  if (!e.active || e.hpSub <= 0) return false;
+  if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) return false;
   if (
     e.y < SEEKER_MIN_ACQUIRE_Y_FX ||
     e.x < SEEKER_ACQUIRE_MARGIN_FX ||
@@ -656,8 +656,14 @@ function stepEnemyShutter(world: WorldState, e: EnemySlot, def: EnemyDef): void 
   }
 }
 
-function isEnemyOffscreen(e: EnemySlot): boolean {
-  if (e.y > PLAYFIELD_H_FX + ENEMY_BOTTOM_MARGIN_FX) {
+/**
+ * Off-screen cull. The 40 px margins grow for v0.8 art so a large unit leaves only once its whole visible box
+ * (`EnemyDef.visHalfWFx/visHalfHFx`, sprite plus shadow) is past the edge: no pop-out (re-freeze R1).
+ */
+function isEnemyOffscreen(e: EnemySlot, def: EnemyDef | undefined): boolean {
+  const sideMargin = def?.visHalfWFx === undefined ? ENEMY_SIDE_MARGIN_FX : maxInt(ENEMY_SIDE_MARGIN_FX, def.visHalfWFx + ENEMY_CULL_CLEAR_FX);
+  const vMargin = def?.visHalfHFx === undefined ? 0 : def.visHalfHFx + ENEMY_CULL_CLEAR_FX;
+  if (e.y > PLAYFIELD_H_FX + maxInt(ENEMY_BOTTOM_MARGIN_FX, vMargin)) {
     if (e.path !== 'spline') return true;
     // A spline spawning below the bottom edge (rear ambush) gets the same entry grace as a top spawn, and keeps
     // it while it is still climbing inward; the bounded window guarantees an eventual cull.
@@ -665,7 +671,7 @@ function isEnemyOffscreen(e: EnemySlot): boolean {
   }
   return (
     e.ageTicks > ENEMY_OFFSCREEN_MIN_AGE_TICKS &&
-    (e.x < -ENEMY_SIDE_MARGIN_FX || e.x > PLAYFIELD_W_FX + ENEMY_SIDE_MARGIN_FX || e.y < -ENEMY_TOP_MARGIN_FX)
+    (e.x < -sideMargin || e.x > PLAYFIELD_W_FX + sideMargin || e.y < -maxInt(ENEMY_TOP_MARGIN_FX, vMargin))
   );
 }
 
@@ -676,6 +682,7 @@ function hasActiveRadarSpire(world: WorldState): boolean {
     if (
       e.active &&
       e.bossPartId === null &&
+      e.leadInTicks === 0 &&
       e.enemyId === 'enemy_radar_spire' &&
       e.hpSub > 0 &&
       e.y >= RADAR_SPIRE_ONSCREEN_TOP_FX &&
@@ -761,7 +768,23 @@ function stepEnemyAttacks(
       }
     }
     e.attackTimers[i] = enemyAttackCooldownTicks(world, registry, e, attack.cooldownTicks, radarBoostActive);
-    spawnEnemyAttack(world, e.uid, e.x, e.y, attack, false, registry, e.isBossAdd);
+    // v0.8 R1: multi-turret hulls fire each volley from a drawn muzzle (alternating through two), not mid-deck.
+    let originX = e.x;
+    let originY = e.y;
+    const emitters = attack.emitters;
+    if (emitters !== undefined && emitters.length > 0) {
+      const bit = 1 << i;
+      const em = emitters[emitters.length > 1 && (e.emitterFlipMask & bit) !== 0 ? 1 : 0]!;
+      if (emitters.length > 1) e.emitterFlipMask ^= bit;
+      const mx = e.x + em.xFx;
+      const my = e.y + em.yFx;
+      // Origin-Readability Law: a muzzle still past the field edge falls back to the (on-screen) hull centre.
+      if (mx >= 0 && mx <= PLAYFIELD_W_FX && my >= 0 && my <= PLAYFIELD_H_FX) {
+        originX = mx;
+        originY = my;
+      }
+    }
+    spawnEnemyAttack(world, e.uid, originX, originY, attack, false, registry, e.isBossAdd);
   }
 }
 
@@ -784,10 +807,17 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i] as EnemySlot;
     if (!e.active || e.bossPartId !== null || e.parentEnemyUid >= 0) continue;
+    if (e.leadInTicks > 0) {
+      // v0.8 R1 spawn lead-in: slide in from off-screen; everything else waits for the authored spawn tick.
+      e.leadInTicks -= 1;
+      e.x += e.leadInDxFx;
+      e.y += e.leadInDyFx;
+      continue;
+    }
     const def = e.enemyId === null ? undefined : registry.enemies[e.enemyId];
     e.ageTicks += 1;
     stepEnemyPath(world, registry, e, def);
-    if (isEnemyOffscreen(e)) {
+    if (isEnemyOffscreen(e, def)) {
       cancelBeamsForSource(world, e.uid);
       // A formation member that escapes alive resolves without a kill, disqualifying its Squadron-Wipe Bonus.
       if (e.formationId > 0) recordFormationEscape(world.timeline, e.formationId);
@@ -811,11 +841,15 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
       freeSlot(enemies, i);
       continue;
     }
-    e.ageTicks += 1;
     e.x = parent.x + e.mountOffsetXFx;
     e.y = parent.y + e.mountOffsetYFx;
     e.vx = parent.vx;
     e.vy = parent.vy;
+    if (e.leadInTicks > 0) {
+      e.leadInTicks -= 1;
+      continue;
+    }
+    e.ageTicks += 1;
     const def = e.enemyId === null ? undefined : registry.enemies[e.enemyId];
     if (def !== undefined) {
       stepEnemyShutter(world, e, def);

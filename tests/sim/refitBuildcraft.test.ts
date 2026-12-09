@@ -34,6 +34,7 @@ import { WEAPON_UPGRADES, upgradeBit } from '@content/weaponUpgrades';
 import {
   BOSS_RESERVED_SLOTS,
   BPS_ONE,
+  HEAVY_KILL_HITSTOP_TICKS,
   MAX_WEAPON_LEVEL,
   PLAYFIELD_H_FX,
   PLAYER_PICKUP_R_FX,
@@ -152,6 +153,9 @@ function dropZeppelinCrate(world: WorldState, zeppelin: EnemySlot): void {
   zeppelin.hpSub = 0;
   stepWorld(world, 0, 0, REG, { maxSectorIndex: world.rules.maxSectorIndex });
   expect(zeppelin.active).toBe(false);
+  // v0.8 D6: a heavy (large-explosion) kill freezes the world for HEAVY_KILL_HITSTOP_TICKS; step through it.
+  expect(world.hitStopTicks).toBe(HEAVY_KILL_HITSTOP_TICKS);
+  while (world.hitStopTicks > 0) stepWorld(world, 0, 0, REG, { maxSectorIndex: world.rules.maxSectorIndex });
 }
 
 /** Flies the pilot onto the crate for one live tick so `stepPickupsAndEconomy` → `resolveCratePickup` run. */
@@ -169,6 +173,8 @@ function collectCrate(world: WorldState, pilot: 0 | 1 = 0): void {
 
 /** Ends the current stage on this tick as a real boss clear / timeout and lets `advanceSector` hand off. */
 function forceStageEnd(world: WorldState, kind: 'clean' | 'timeout' = 'clean', maxSectorIndex = world.rules.maxSectorIndex): void {
+  // v0.8 D6: let any pending hit-stop (e.g. a heavy Zeppelin kill) run out first so the forced end lands on a live tick.
+  while (world.hitStopTicks > 0) stepWorld(world, 0, 0, REG, { maxSectorIndex });
   const bossId = resolveSectorDef(REG, world.timeline.sectorId).bossId;
   world.boss.active = true;
   world.boss.bossId = bossId;

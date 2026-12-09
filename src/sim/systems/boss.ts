@@ -20,6 +20,7 @@ import type {
 } from '@content/types';
 import {
   ARCADE_PURE_BOSS_HP_BPS,
+  BOSS_DEATH_HITSTOP_TICKS,
   BOSS_HULL_SOURCE_UID,
   BOSS_RESERVED_SLOTS,
   BPS_ONE,
@@ -290,6 +291,7 @@ function spawnBossPart(
   slot.maxHpSub = scaledHp;
   slot.armorBps = part.armorBps;
   slot.radiusFx = part.hitboxRadiusFx;
+  slot.bodyRadiusFx = part.hitboxRadiusFx;
   slot.contactDamageSub = part.contactDamageSub;
   slot.scoreValue = part.scoreReward;
   slot.capacitorValue = part.capacitorValue;
@@ -1355,7 +1357,8 @@ function stepBossSummons(
       slot.hpSub = hp;
       slot.maxHpSub = hp;
       slot.armorBps = def.armorBps;
-      slot.radiusFx = def.hitboxRadiusFx;
+      slot.radiusFx = def.shotHitRadiusFx ?? def.hitboxRadiusFx;
+      slot.bodyRadiusFx = def.hitboxRadiusFx;
       slot.contactDamageSub = def.contactDamageSub;
       slot.coopOnly = false;
       const unpaid = boss.summonPayoutCount >= payoutCap;
@@ -1401,7 +1404,8 @@ function spawnPhaseAdds(
   slot.hpSub = hp;
   slot.maxHpSub = hp;
   slot.armorBps = def.armorBps;
-  slot.radiusFx = def.hitboxRadiusFx;
+  slot.radiusFx = def.shotHitRadiusFx ?? def.hitboxRadiusFx;
+  slot.bodyRadiusFx = def.hitboxRadiusFx;
   slot.contactDamageSub = def.contactDamageSub;
   // Co-op flank escorts and adds past the per-phase cap are worth 0 Score and 0 Capacitor.
   slot.coopOnly = event.coopOnly === true;
@@ -1945,6 +1949,7 @@ export function settleBossOutcome(world: WorldState, registry: ContentRegistry):
     boss.defeated = true;
     boss.timedOut = false;
     boss.active = false;
+    world.hitStopTicks = maxInt(world.hitStopTicks, BOSS_DEATH_HITSTOP_TICKS); // v0.8 D6
     cleanupBossEncounterArena(world);
     for (const pilot of world.players) {
       if (pilot.status === 'PendingDeathbomb') {

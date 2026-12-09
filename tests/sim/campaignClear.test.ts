@@ -123,6 +123,11 @@ function sectorFixedRawMedals(sector: SectorDef): number {
   return total;
 }
 
+/** v0.8 D6: run out any world-frozen hit-stop (boss part breaks, heavy kills) so the next step is a live tick. */
+function drainHitStop(world: WorldState, registry: Parameters<typeof stepWorld>[3], maxSectorIndex: number): void {
+  while (world.hitStopTicks > 0) stepWorld(world, 0, 0, registry, { maxSectorIndex });
+}
+
 function popcount(mask: number): number {
   let n = mask;
   let count = 0;
@@ -539,6 +544,7 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S6)', () 
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
     const ph1Events = getEvents(world.events);
     expect(ph1Events.some((ev) => ev.type === 'boss_armor_broken')).toBe(false);
+    drainHitStop(world, CONTENT_REGISTRY, 5);
 
     // Next tick transitions to Phase 2 and spawns the 2 inner plasma pylons.
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
@@ -1056,6 +1062,7 @@ describe('WT4A Threat Ranks 0..5 Scaling & Close-Range-Safe Revenge Bullets (All
     turret.lastHitSource = 'shot';
     stepWorld(wBoss, 0, 0, quiet, { maxSectorIndex: 4 });
     expect(activeBullets(wBoss)).toHaveLength(0);
+    drainHitStop(wBoss, quiet, 4);
 
     // Simultaneous final boss core death + regular escort death -> 0 revenge bullets!
     const escort = spawnManualEnemy(wBoss, 'enemy_cryo_interceptor', 135, 100, 1);
@@ -1130,6 +1137,7 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
     }
     stepWorld(live, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
     expect(live.boss.defeated).toBe(false);
+    drainHitStop(live, CONTENT_REGISTRY, 5);
     stepWorld(live, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
     expect(live.boss.phaseIndex).toBe(1);
     expect(activeBossPartIds(live)).toEqual(['boss_s6_otakebi_pylon_l', 'boss_s6_otakebi_pylon_r']);
@@ -1140,6 +1148,7 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
     }
     stepWorld(live, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
     expect(live.boss.defeated).toBe(false);
+    drainHitStop(live, CONTENT_REGISTRY, 5);
     stepWorld(live, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
     expect(live.boss.phaseIndex).toBe(2);
     expect(activeBossPartIds(live)).toEqual(['boss_s6_otakebi_core']);

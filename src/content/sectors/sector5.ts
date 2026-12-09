@@ -219,7 +219,7 @@ export const SECTOR_5: SectorDef = {
         // Frostbound heavy landship (twin linked turrets on the painted sockets, west ice shelf).
         { atTick: 80, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground',
-          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -1_536 }, { offsetXFx: 0, offsetYFx: 1_280 }] },
+          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
         // Glacier Heavy Gunship carrying a Medal Cache (supply-drop exempt).
         { atTick: 145, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000,
@@ -575,7 +575,7 @@ export const SECTOR_5: SectorDef = {
         // Frostbound heavy landship (twin linked turrets on the painted sockets, east shelf).
         { atTick: 75, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground',
-          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -1_536 }, { offsetXFx: 0, offsetYFx: 1_280 }] },
+          linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
         // Aerial Super Bomber gauntlet: top-entry cruise that parks for a 2 s broadside.
         { atTick: 110, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'bomber_pause_broadside' },
