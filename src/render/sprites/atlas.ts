@@ -20,6 +20,9 @@
 import { Assets, BufferImageSource, Rectangle, Texture, type Spritesheet, type TextureSource } from 'pixi.js';
 import type { RawBakedSprite, SpriteId } from './proceduralBakery';
 import { isV8BeamSeekerEmissiveId } from './bakery/v8Fx'; // x1
+// a1: dev-only legacy sprite lookup audit helper
+import { isV8NativeSpriteId, LEGACY_AUDIT_LAYERS, type LegacyLookupRecord } from '../v8LegacyAudit';
+// end a1
 
 export type { RawBakedSprite, SpriteId } from './proceduralBakery';
 
@@ -68,6 +71,9 @@ export interface AtlasEntry {
   readonly emissiveTexture: Texture | null;
   /** Where this entry came from (useful for debug overlays). */
   readonly origin: 'procedural' | 'aseprite';
+  // a1: authored render layer for dev-only legacy lookup audit
+  readonly layer?: RawBakedSprite['layer'];
+  // end a1
 }
 
 export interface AtlasOverrideOptions {
@@ -166,6 +172,12 @@ export interface HybridSpriteAtlas extends SpriteAtlas {
   getSectorGpuSources(): readonly BufferImageSource[];
   /** v0.8 (`?v8art=1`): resolve legacy ids to Core sprites (`has`, `entry`, `get`, `silhouette`), ahead of the Sector Pack. */
   setAliases(aliases: ReadonlyMap<string, string>): void;
+  // a1: dev-only legacy sprite lookup audit on layers L1-L6 (zero cost when disabled)
+  setV8SpriteIds(ids: ReadonlySet<string>): void;
+  setLegacyLookupTracking(enabled: boolean): void;
+  getLegacyLookups(): Record<string, LegacyLookupRecord>;
+  resetLegacyLookups(): void;
+  // end a1
   mountSectorPack(sectorId: string, sectorBaked: ReadonlyMap<string, AtlasBakedInput>): void;
   unmountSectorPack(): void;
 }
@@ -763,6 +775,7 @@ class PixiSpriteAtlas implements SpriteAtlas {
           normalTexture,
           emissiveTexture,
           origin: 'procedural',
+          layer: raw.layer, // a1
         });
       }
     });
@@ -981,6 +994,10 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
   private readonly includeNormals: boolean;
   private destroyed = false;
   private aliases: ReadonlyMap<string, string> = new Map();
+  // a1: dev-only legacy lookup audit state (null when disabled -> zero overhead)
+  private v8SpriteIds: ReadonlySet<string> | null = null;
+  private legacyLookups: Map<string, { count: number; layer: string }> | null = null;
+  // end a1
 
   constructor(
     coreBaked: ReadonlyMap<string, AtlasBakedInput>,
@@ -1070,6 +1087,31 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
     this.aliases = new Map([...aliases].filter(([, target]) => this.core.has(target)));
   }
 
+  // a1: dev-only legacy lookup audit on layers L1-L6 (zero cost when disabled)
+  setV8SpriteIds(ids: ReadonlySet<string>): void {
+    this.v8SpriteIds = ids;
+  }
+
+  setLegacyLookupTracking(enabled: boolean): void {
+    if (!enabled) {
+      this.legacyLookups = null;
+    } else if (this.legacyLookups === null) {
+      this.legacyLookups = new Map();
+    }
+  }
+
+  getLegacyLookups(): Record<string, LegacyLookupRecord> {
+    if (this.legacyLookups === null) return {};
+    const out: Record<string, LegacyLookupRecord> = {};
+    for (const [k, v] of this.legacyLookups) out[k] = { count: v.count, layer: v.layer };
+    return out;
+  }
+
+  resetLegacyLookups(): void {
+    this.legacyLookups?.clear();
+  }
+  // end a1
+
   has(id: string): id is SpriteId {
     if (this.destroyed) return false;
     if (this.aliases.has(id)) return true;
@@ -1080,8 +1122,20 @@ class HybridPixiSpriteAtlas implements HybridSpriteAtlas {
     if (this.destroyed) throw new Error('HybridSpriteAtlas used after destroy()');
     const alias = this.aliases.get(id);
     if (alias !== undefined) return this.core.entry(alias as SpriteId);
-    if (this.sector?.has(id)) return this.sector.entry(id);
-    return this.core.entry(id);
+    const e = this.sector?.has(id) ? this.sector.entry(id) : this.core.entry(id);
+    // a1: record unaliased legacy lookups on L1-L6 only when tracking is explicitly enabled
+    if (
+      this.legacyLookups !== null &&
+      e.layer !== undefined &&
+      LEGACY_AUDIT_LAYERS.has(e.layer) &&
+      !isV8NativeSpriteId(id, this.v8SpriteIds)
+    ) {
+      const prev = this.legacyLookups.get(id);
+      if (prev !== undefined) prev.count += 1;
+      else this.legacyLookups.set(id, { count: 1, layer: e.layer });
+    }
+    // end a1
+    return e;
   }
 
   get(id: SpriteId): Texture {

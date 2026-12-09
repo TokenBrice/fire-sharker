@@ -63,6 +63,7 @@ import {
 } from '@content/types';
 import type { DoctrineKitId } from '@content/doctrineKits';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
+import { miniBossBannerSubtitle } from '@render/arcadeBanners';
 import {
   BOSS_TO_CAMPAIGN_SECTOR,
   DROP_IN_ACTS,
@@ -202,43 +203,6 @@ const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
   boss_c9_hovercraft_trio: 'GLACIER HOVERCRAFT TRIO',
   boss_c10_mega_fortress: 'CITADEL MEGA FORTRESS',
 };
-
-const SECTOR_MINI_BOSS_BANNER_SUBTITLE: Readonly<Partial<Record<SectorId, string>>> = {
-  sec_1_emerald_foothills: 'IRON VANGUARD GUNSHIP',
-  sec_2_azure_armada: 'ARMADA COMMAND DESTROYER',
-  sec_3_foundry_rail: 'ARMORED SIEGE LOCOMOTIVE',
-  sec_4_scorched_dune: 'DUNE FORTRESS GUNSHIP',
-  sec_5_frostbound_perimeter: 'PERMAFROST INTERCEPTOR',
-  sec_6_sky_citadel: 'CITADEL ESCORT FRIGATE',
-};
-
-const MINI_BOSS_BANNER_SUBTITLE: Readonly<Record<string, string>> = {
-  enemy_heavy_gunship: 'IRON VANGUARD GUNSHIP',
-  enemy_destroyer: 'ARMADA COMMAND DESTROYER',
-  enemy_rail_locomotive: 'ARMORED SIEGE LOCOMOTIVE',
-  enemy_rocket_battery: 'DUNE ROCKET COMMAND',
-  enemy_glacier_gunship: 'PERMAFROST INTERCEPTOR',
-  enemy_sky_frigate: 'CITADEL ESCORT FRIGATE',
-  enemy_classic_heavy_tank: 'HEAVY SUPER-TANK',
-};
-
-function miniBossBannerSubtitle(kind: string, sectorId?: SectorId): string {
-  const trimmed = kind.trim();
-  if (sectorId !== undefined && trimmed === 'enemy_heavy_gunship') {
-    const bySector = SECTOR_MINI_BOSS_BANNER_SUBTITLE[sectorId];
-    if (bySector !== undefined) return bySector;
-  }
-  if (trimmed.length === 0) {
-    if (sectorId !== undefined && SECTOR_MINI_BOSS_BANNER_SUBTITLE[sectorId] !== undefined) {
-      return SECTOR_MINI_BOSS_BANNER_SUBTITLE[sectorId]!;
-    }
-    return 'ARMORED COMMANDER';
-  }
-  const mapped = MINI_BOSS_BANNER_SUBTITLE[trimmed];
-  if (mapped !== undefined) return mapped;
-  const humanized = trimmed.replace(/^enemy_/, '').replace(/_/g, ' ').toUpperCase();
-  return humanized.length > 0 ? humanized : 'ARMORED COMMANDER';
-}
 
 function sectorBannerMeta(sectorId: SectorId | string, registry: ContentRegistry = CONTENT_REGISTRY): SectorBannerMeta {
   const known = SECTOR_BANNER_META[sectorId];
@@ -1313,8 +1277,14 @@ export class GameController implements GameActions {
         }
         case 'miniboss_warning': {
           const subtitle = miniBossBannerSubtitle(ev.kind, world.timeline.sectorId as SectorId);
-          this.setActiveBanner('miniboss_caution', 'CAUTION // ELITE UNIT', MINIBOSS_CAUTION_BANNER_TICKS, '[CHIME]', subtitle);
-          bannerChanged = true;
+          if (
+            this.activeBanner === null ||
+            this.activeBanner.kind !== 'miniboss_caution' ||
+            this.activeBanner.subtitle !== subtitle
+          ) {
+            this.setActiveBanner('miniboss_caution', 'CAUTION // ELITE UNIT', MINIBOSS_CAUTION_BANNER_TICKS, '[CHIME]', subtitle);
+            bannerChanged = true;
+          }
           break;
         }
         case 'boss_warning': {
@@ -2653,6 +2623,9 @@ export class GameController implements GameActions {
       getLatencyStats: () => this.hudStore.getSnapshot().latency,
       getCoverageStats: () => this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE,
       getRenderDiagnostics: () => this.renderDiagnostics(),
+      setLegacyLookupTracking: (enabled) => this.renderer?.setLegacyLookupTracking(enabled),
+      getLegacyLookups: () => this.renderer?.getLegacyLookups() ?? {},
+      resetLegacyLookups: () => this.renderer?.resetLegacyLookups(),
     };
   }
 

@@ -49,6 +49,11 @@ export interface DebugCoverageStats {
   readonly coverageRatio: number;
 }
 
+export interface DebugLegacyLookupRecord {
+  readonly count: number;
+  readonly layer: string;
+}
+
 export interface SetProfileOptions {
   /** Seeds a fresh solo Campaign `RunCheckpointV4` at this sector (Flight Deck Resume tests). */
   readonly seedCheckpointSectorId?: CampaignSectorId;
@@ -74,6 +79,9 @@ export interface DebugHost {
   getLatencyStats(): LatencyProbeSnapshot;
   getCoverageStats(): DebugCoverageStats;
   getRenderDiagnostics(): DebugRenderDiagnostics;
+  setLegacyLookupTracking(enabled: boolean): void;
+  getLegacyLookups(): Record<string, DebugLegacyLookupRecord>;
+  resetLegacyLookups(): void;
 }
 
 /** v0.7 debug API mounted on `window.__FIRE_SHARKER__`. */
@@ -101,6 +109,9 @@ export interface FireSharkerDebugApi {
   getLatencyStats(): LatencyProbeSnapshot;
   getCoverageStats(): DebugCoverageStats;
   getRenderDiagnostics(): DebugRenderDiagnostics;
+  setLegacyLookupTracking(enabled: boolean): void;
+  getLegacyLookups(): Record<string, DebugLegacyLookupRecord>;
+  resetLegacyLookups(): void;
 }
 
 declare global {
@@ -157,6 +168,9 @@ export function mountDebugBridge(host: DebugHost, target: Window = window): () =
     getLatencyStats: () => host.getLatencyStats(),
     getCoverageStats: () => host.getCoverageStats(),
     getRenderDiagnostics: () => host.getRenderDiagnostics(),
+    setLegacyLookupTracking: (enabled) => host.setLegacyLookupTracking(enabled),
+    getLegacyLookups: () => host.getLegacyLookups(),
+    resetLegacyLookups: () => host.resetLegacyLookups(),
   };
   target.__FIRE_SHARKER__ = api;
   return () => {

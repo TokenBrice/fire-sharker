@@ -22,10 +22,11 @@ const PINNED: Readonly<Record<string, { manifest: string; image: string }>> = {
     manifest: '16b06e7326f622cbe0204a732a27ad9190f48382db9f2937e327c44c60d841d1',
     image: 'c2b643936a195fad74ef4cc65bc8f2a97f30cb22a01fad59043e927533723d03',
   },
+  // a1: re-pinned s2-small after #17 gold medal dark rim + cool-white glint ring/sparkle
   's2-small': {
-    manifest: 'f029ab984f05b8e35f1947aebfba030fe7f7b25528f77cc43ba2d97b77450243',
-    image: '8377a8796263e5a65490fbf54cf9da2b91642e3109ad67e30e420dc90dcf715a',
-  },
+    manifest: 'add989ed9c82b72fe50c4a64c3227a4827f5ddeea9e14874dc58f77ad8db0075',
+    image: '9bb327a9c6050d7d5542ed4bdb7e976469ae82fb3ff485dbea6187204a283175',
+  }, // end a1
   // u4: Classic small air pack (Track S); q2: re-pinned (cobalt carrier, slate aegis, frost cryo ramps)
   // f1: re-pinned (cryo spine/orange roots, gunmetal mine + crescent, carrier pale accents, aegis thrusters, foundry 45° creases)
   'c-small': {
