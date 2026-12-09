@@ -9,8 +9,8 @@
 // that asymmetry is the silhouette. Tall structures stay clear of every socket (parts always draw over the hull).
 
 import type { Mesh, P2 } from '../../mesh.ts';
-import { CASTER, type Decal, type RenderSpec } from '../../render.ts';
-import { O, at, disc, inflate, line, mirrorOutline, oval, sbox, slab } from '../bossC3/lib.ts';
+import { CASTER, type Decal, type Frame, type RenderSpec } from '../../render.ts';
+import { O, at, disc, hash, inPoly, inflate, line, mirrorOutline, oval, rampAt, sbox, setPx, slab } from '../bossC3/lib.ts';
 
 export const Z = 10;
 /** Sim sockets (screen px). Tests pin these against the sim definition. */
@@ -123,12 +123,21 @@ export function hullMesh(v: Variant = 'A', opts: { readonly casters?: boolean; r
     for (const dy of [-1.4, 1.4]) m.push(...sbox(Math.min(mx, mx + side * 9), gy + dy - 0.6, Math.max(mx, mx + side * 9), gy + dy + 0.6, Z - 1, Z - 0.2, ST_LT));
   }
 
-  // ── D. Bow catapults: jet-blast deflectors raised behind the launch points (they throw short hard shadows aft-right)
+  // ── D. Bow catapults: jet-blast deflectors raised behind the launch points (ribbed shields throwing short hard shadows)
   for (const s of [-1, 1] as const) {
-    m.push(...slab([[s * 20 - 8, -101], [s * 20 + 8, -101], [s * 20 + 8, -99], [s * 20 - 8, -99]], Z, Z + 3.5, ST_LT, { side: GM }));
+    m.push(...slab([[s * 20 - 8, -101], [s * 20 + 8, -101], [s * 20 + 8, -98.5], [s * 20 - 8, -98.5]], Z, Z + 3.6, ST_LT, { side: GM_DK }));
+    for (const dx of [-5, 0, 5]) m.push(...sbox(s * 20 + dx - 0.8, -100.5, s * 20 + dx + 0.8, -97.5, Z, Z + 2.2, GM));
   }
-  // arrestor-wire sheaves at the deck edge (the wires are decals)
-  for (const y of [92, 100, 108, 116]) for (const s of [-1, 1] as const) m.push(...sbox(s * 38 - 1.5, y - 1, s * 38 + 1.5, y + 1, Z, Z + 1.2, GM_LT));
+  // arrestor-wire sheaves and deck-edge fairlead housings (recessed dark steel pocket + gunmetal cap casting a short shadow)
+  for (const y of [92, 100, 108, 116]) {
+    for (const s of [-1, 1] as const) {
+      m.push(...sbox(s * 39 - 2.4, y - 1.6, s * 39 + 2.4, y + 1.6, Z, Z + 1.0, GM_DK));
+      m.push(...sbox(s * 39 - 1.4, y - 1.0, s * 39 + 1.4, y + 1.0, Z + 1.0, Z + 1.8, GM_LT, { side: GM_DK }));
+    }
+  }
+  // optical landing-aid lens hood (port aft deck edge) and starboard catwalk control box
+  m.push(...sbox(X * -58, 74, X * -53, 81, Z, Z + 2.4, GM_LT, { side: GM_DK }));
+  m.push(...sbox(X * 54, -46, X * 59, -39, Z, Z + 1.8, GM, { side: GM_DK }));
 
   // ── E. Island: bridge tiers forward, a huge raked funnel aft, mast with the radar (overlay) — on the port sponson
   {
@@ -198,15 +207,15 @@ export function hullDecals(v: Variant = 'A'): Decal[] {
     for (let y = 0; y < y1 - y0; y++) for (let x = 0; x < x1 - x0; x++) px.push([x, y, mat, tone]);
     return { at: at(x0, y0, Z + 0.01), on: 'carrier_deck', px };
   };
-  // big value zones painted on the pale deck: darker scorched catapult lanes at the bow, a darker landing area aft,
-  // transverse plate seams every 24 px (per-pixel decals only land on bare deck, never on aircraft or fittings)
+  // big value zones painted on the pale deck: darker scorched catapult lanes at the bow and darker landing area aft
+  // (staggered plate seams, tie-downs, tyre skids and weathering are applied post-render in `finishCarrierDeck` so
+  // cast shadows from the island and aircraft are preserved instead of overwritten).
   const deckPx = (x: number, y: number, tone: number): Decal => ({ at: at(x, y, Z + 0.01), on: 'carrier_deck', px: [[0, 0, 'carrier_deck', tone]] });
   for (let y = 84; y < 124; y++) for (let x = -38; x < 38; x++) d.push(deckPx(x, y, 2));
   for (const s of [-1, 1] as const) for (let y = -150; y < -102; y++) {
     const cx = F(s * 16) + ((F(s * 21) - F(s * 16)) * (y + 150)) / 47;
     for (let x = Math.round(cx - 4); x <= Math.round(cx + 4); x++) d.push(deckPx(x, y, 2));
   }
-  for (let y = -96; y < 80; y += 24) for (let x = -56; x < 57; x++) d.push(deckPx(x, y, 2));
   // deck-edge gutters: a darker steel band outboard of the white edge lines (frames the pale deck in value)
   for (const s of [-1, 1] as const) d.push(paint(s > 0 ? 58 : -62, -100, s > 0 ? 62 : -58, 122, 'carrier_deck', 2));
   // deck-edge lines (white, 1 px, inset 4) down both sides
@@ -253,3 +262,204 @@ export const HULL_SPEC: RenderSpec = {
   coverage: 7, edgeStep: 0.8, oblique: O, shadowReach: 300, contrast: 'punchy', maxColours: 25,
   noCrease: ['livery_teal', 'livery_ivory', 'marking_yellow', 'carrier_deck', 'core_amber'],
 };
+
+/** Post-render flight-deck surface pass: breaks up the flat `#a7aaa6` slab at low contrast while preserving every
+ *  cast shadow, parked aircraft, and bold painted marking (`livery_ivory` / `marking_yellow`).
+ *  Uses existing hull ramp colours + one low-contrast mid-grey (`navy_grey[3]` `#959da6`, ΔLuma ≈ 12 below `#a7aaa6`). */
+export function finishCarrierDeck(f: Frame, ax: number, ay: number, v: Variant = 'A'): void {
+  const deck = deckOutline(v);
+  const src = Uint8Array.from(f.rgba);
+  const snap: Frame = { ...f, rgba: src };
+
+  const inLiftOrCore = (sx: number, sy: number): boolean => {
+    if (Math.abs(sx) <= CORE_HALF + 2 && Math.abs(sy - 2) <= CORE_HALF + 2) return true;
+    for (const [lx, ly] of SOCKETS.lifts) {
+      if (Math.abs(sx - lx) <= LIFT_HALF + 3 && Math.abs(sy - ly) <= LIFT_HALF + 3) return true;
+    }
+    return false;
+  };
+
+  // Structural carrier deck frame bays (asymmetric naval deck bays: port lane, runway flanks, starboard apron)
+  const baySeamsX = [-40, -18, 18, 38] as const;
+  const baySeamsAltX = [-30, -8, 10, 30] as const;
+  const arrestorY = [92, 100, 108, 116] as const;
+
+  // Organic carrier touchdown tyre skids: two flared main-gear rubber burn zones concentrated near the aft wires
+  // (y=98..120) tapering into irregular staggered rollout wisps forward, rather than uniform vertical bars.
+  const skids: readonly (readonly [number, number, number, number, number, number])[] = [
+    // [xAtY108, yForward, yAft, halfWidth, slopeDxPerDy, coreYStart]
+    [-11, 78, 120, 1.4, 0.03, 100],
+    [-7, 68, 122, 1.8, 0.015, 96],
+    [-4, 88, 116, 1.0, -0.01, 102],
+    [6, 72, 122, 1.8, -0.025, 95],
+    [10, 82, 119, 1.3, -0.04, 100],
+    [14, 96, 117, 0.8, -0.03, 104],
+    [-15, 98, 118, 0.8, 0.04, 105],
+  ];
+
+  // Transverse expansion seams along the carrier hull (irregular structural frame spacing, not uniform bricks)
+  const majorY = new Set([-122, -96, -70, -40, -14, 18, 46, 76]);
+
+  for (let y = 0; y < f.h; y++) {
+    const sy = y - ay;
+    if (sy < -150 || sy > 130) continue;
+    for (let x = 0; x < f.w; x++) {
+      const sx = x - ax;
+      if (sx < -60 || sx > 60) continue;
+      const r = rampAt(snap, x, y);
+      if (!r || r[0] !== 'carrier_deck') continue;
+      const tone = r[1];
+      // Deck-edge gutters (|sx| >= 57): subtle catwalk scupper ribs every 14 px
+      if (Math.abs(sx) >= 57) {
+        if (tone === 2 && (((sy + 100) % 14) + 14) % 14 < 2 && Math.abs(sx) >= 59) {
+          setPx(f, x, y, 'carrier_deck', 1);
+        }
+        continue;
+      }
+      if (!inPoly(deck, sx + 0.5, sy + 0.5)) continue;
+
+      const inShadow = tone <= 1; // cast shadow from island, aircraft, catapults
+      const inLanding = sy >= 84 && sy < 124 && Math.abs(sx) < 38;
+      const inCatapult = sy < -102 && Math.abs(sx) < 32;
+
+      // Determine structural bay index (for staggered low-contrast steel plating)
+      let bayRow = 0;
+      for (const my of majorY) if (sy >= my) bayRow++;
+      const vSeams = (bayRow & 1) === 0 ? baySeamsX : baySeamsAltX;
+      let bayCol = 0;
+      for (const mx of vSeams) if (sx >= mx) bayCol++;
+
+      const isHSeam = majorY.has(sy);
+      const isVSeam = !inLanding && !inCatapult && sy > -122 && sy < 84 && (vSeams as readonly number[]).includes(sx);
+
+      // 1. Low-contrast steel deck plating & subtle longitudinal runway wear corridor
+      let plateCool = false;
+      if (tone === 3) {
+        // Subtle per-plate value modulation (`navy_grey[3]` `#959da6` vs `carrier_deck[3]` `#a7aaa6`)
+        const ph = hash(bayCol + 11, bayRow + 3, 19);
+        const runwayBand = Math.abs(sx) <= 20 && sy > -96 && sy < 84;
+        if (ph < 0.38 || (runwayBand && hash(bayCol, Math.floor((sy + 120) / 14), 23) < 0.45)) {
+          setPx(f, x, y, 'navy_grey', 3);
+          plateCool = true;
+        }
+      }
+
+      // 2. Plate seams: crisp transverse joints in carrier_deck[2], softer staggered longitudinal seams
+      if (isHSeam) {
+        if (inShadow) setPx(f, x, y, 'carrier_deck', 0);
+        else setPx(f, x, y, 'carrier_deck', 2);
+        continue;
+      }
+      if (isVSeam) {
+        if (inShadow) setPx(f, x, y, 'carrier_deck', 0);
+        else setPx(f, x, y, plateCool ? 'carrier_deck' : 'navy_grey', plateCool ? 2 : 3);
+        continue;
+      }
+
+      // 3. Weathering: jet-blast scorch aft of JBDs, island-foot soot drift, elevator/aircraft oil staining, runway wear
+      if (!inShadow && !inLanding) {
+        // Aft of bow JBDs (y ∈ [-98..-78], x ≈ ±20)
+        for (const s of [-1, 1] as const) {
+          const jx = (v === 'B' ? -s : s) * 20;
+          if (sy >= -98 && sy <= -78 && Math.abs(sx - jx) <= 7 + (sy + 98) * 0.16) {
+            const fade = 1 - (sy + 98) / 22;
+            const d = Math.abs(sx - jx) / (7 + (sy + 98) * 0.16);
+            if (d < 0.55 * fade) setPx(f, x, y, 'crane_gunmetal', 3);
+            else if (d < 0.9 * fade && ((sy & 1) === 0 || Math.abs(sx - jx) <= 5)) setPx(f, x, y, 'carrier_deck', 2);
+          }
+        }
+        // Soft soot/oil weathering trailing aft-starboard from the island & funnel foot
+        if (v === 'A' && sx <= -34 && sx >= -56 && sy >= -34 && sy <= 48) {
+          const dist = sx - (-56);
+          if (dist <= 3 && hash(Math.floor(sx / 2), Math.floor(sy / 4), 43) < 0.65) {
+            setPx(f, x, y, 'carrier_deck', 2);
+          } else if (sy >= 6 && sy <= 46 && dist <= 16 && (sy - 6) * 0.45 >= dist - 5) {
+            const h = hash(Math.floor(sx / 3), Math.floor(sy / 4), 47);
+            if (h < 0.35) setPx(f, x, y, 'carrier_deck', 2);
+            else if (h < 0.65) setPx(f, x, y, 'navy_grey', 3);
+          }
+        }
+        // Subtle exhaust/oil trail just aft of the core lift (y ∈ [22..42], x ∈ [-14..14])
+        if (sy >= 22 && sy <= 42 && Math.abs(sx) <= 14) {
+          const fade = 1 - (sy - 22) / 22;
+          if (Math.abs(sx) <= 10 * fade + 3 && hash(Math.floor(sx / 2), Math.floor(sy / 3), 53) < 0.4 * fade) {
+            setPx(f, x, y, 'carrier_deck', 2);
+          }
+        }
+        // Maintenance oil halos near parked starboard fighter parking spots
+        for (const [px0, py0] of PLANES) {
+          const dx = sx - px0, dy = sy - (py0 + 4);
+          if (Math.abs(dx) <= 4 && Math.abs(dy) <= 3 && dx * dx + dy * dy <= 11 && hash(Math.floor(sx / 2), Math.floor(sy / 2), 61) < 0.6) {
+            setPx(f, x, y, 'carrier_deck', 2);
+          }
+        }
+      }
+
+      // 4. Landing zone weathering, tyre skid marks & touchdown rubber streaks (y ∈ [64..124])
+      if (!inShadow && sy >= 64 && sy <= 123 && Math.abs(sx) <= 37) {
+        // Soften outer corners of the darker landing apron so it blends like worn rubber rather than a hard box
+        if (inLanding && (Math.abs(sx) >= 34 && (sy <= 87 || sy >= 120))) {
+          setPx(f, x, y, 'navy_grey', 3);
+        }
+        // Flared central rubber touchdown smudge (broadest near the aft arrestor wires y = 98..120)
+        const flareW = sy >= 90 && sy <= 122 ? 12 + Math.sin(((sy - 90) / 32) * Math.PI) * 7 : 0;
+        if (inLanding && Math.abs(sx) <= flareW && Math.abs(sx) >= 2) {
+          const h = hash(Math.floor(sx / 2), Math.floor(sy / 3), 71);
+          if (Math.abs(sx) <= flareW - 4 || h < 0.55) setPx(f, x, y, 'crane_gunmetal', 3);
+        }
+        // Organic tapered rubber tyre skid streaks
+        for (const [tx, ty0, ty1, hw, slope, coreY] of skids) {
+          if (sy < ty0 || sy > ty1) continue;
+          const cx = tx + (sy - 108) * slope;
+          const dist = Math.abs(sx - cx);
+          // Taper width naturally toward the forward rollout end and aft tail
+          const fwdTaper = sy < 96 ? Math.max(0.35, (sy - ty0) / Math.max(1, 96 - ty0)) : 1;
+          const aftTaper = sy > 118 ? Math.max(0.45, (ty1 - sy + 1) / Math.max(1, ty1 - 117)) : 1;
+          const effW = hw * fwdTaper * aftTaper;
+          if (dist <= effW) {
+            const heavy = sy >= coreY && sy <= 119 && dist <= effW * 0.65;
+            if (inLanding) {
+              setPx(f, x, y, heavy ? 'carrier_deck' : 'crane_gunmetal', heavy ? 1 : 3);
+            } else {
+              // Forward rollout rubber tails onto the pale deck (low contrast, fading naturally)
+              if (sy >= 78 || hash(sx, Math.floor(sy / 2), 79) < 0.62) {
+                setPx(f, x, y, sy >= 80 ? 'crane_gunmetal' : 'carrier_deck', sy >= 80 ? 3 : 2);
+              }
+            }
+            break;
+          }
+        }
+      }
+
+      // 5. Arrestor-wire deck detail: recessed wire-whip wear troughs & subtle steel tension clips (y = 92, 100, 108, 116)
+      if (inLanding && !inShadow) {
+        for (const ay0 of arrestorY) {
+          // Subtle cable-whip wear groove just forward of each wire across the central arrestment span
+          if (sy === ay0 - 1 && Math.abs(sx) <= 24) {
+            if (Math.abs(sx) <= 16 || ((sx + ay0) & 3) < 2) setPx(f, x, y, 'carrier_deck', 1);
+          }
+          // Low-contrast deck hold-down cleats flanking the landing lane (2 px wide)
+          if (sy === ay0 + 1 && (sx === -26 || sx === -25 || sx === 25 || sx === 26)) {
+            setPx(f, x, y, 'navy_grey', 3);
+          }
+        }
+      }
+
+      // 6. Tie-down padeye grid (clean 2×1 px pairs on bare unshadowed plates so cleanOrphans keeps every point)
+      if (!inShadow && !inLanding && !inCatapult && !inLiftOrCore(sx, sy) && sy > -118 && sy < 74) {
+        const tieRows = [-110, -84, -56, -28, 2, 32, 60] as const;
+        if ((tieRows as readonly number[]).includes(sy)) {
+          for (const tx of [-44, -28, -14, 14, 28, 44] as const) {
+            if (sx === tx || sx === tx + 1) {
+              const r0 = rampAt(snap, ax + tx, y);
+              const r1 = rampAt(snap, ax + tx + 1, y);
+              if (r0 && r0[0] === 'carrier_deck' && r0[1] === 3 && r1 && r1[0] === 'carrier_deck' && r1[1] === 3) {
+                setPx(f, x, y, 'carrier_deck', 2);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

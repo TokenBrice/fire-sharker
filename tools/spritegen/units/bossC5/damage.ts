@@ -91,7 +91,7 @@ export function wreckMesh(): Mesh {
     const zmax = Math.max(t.p[0][2], t.p[1][2], t.p[2][2]);
     // the toppled bridge cab and mast are gone (thrown off), as are the duct lips (fans smashed)
     const cx = (t.p[0][0] + t.p[1][0] + t.p[2][0]) / 3;
-    return !(zmax > 21.5 && Math.abs(cx - BRIDGE[0]) < 16);
+    return !(zmax > 21.5 && Math.abs(cx - BRIDGE[0]) < 20);
   });
   // the dead heavy turret (open hatch) and burnt-out pods ride along on their sockets
   const extra: Mesh = [];
@@ -155,6 +155,17 @@ export function finishWreck(f: Frame, ax: number, ay: number): void {
       if (!lip) continue;
       const e = hash(X, Y, 3);
       setPx(f, X, Y, e < 0.45 ? 'core_amber' : 'dark_metal', e < 0.45 ? (e < 0.2 ? 3 : 2) : 0);
+    }
+  }
+  // subtle steel plate seams & rubber skirt folds so the cracked wreck keeps the live hull's armored surface
+  for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
+    const rp = rampAt(src, x, y);
+    if (!rp) continue;
+    const sx = x - ax, sy = y - ay;
+    if (rp[0] === 'steel' && rp[1] >= 2) {
+      if ((((sy + 72) % 16) + 16) % 16 === 0 || (((sx + 88 + ((Math.floor((sy + 72) / 16) & 1) * 11)) % 22) + 22) % 22 === 0) {
+        setPx(f, x, y, 'steel', rp[1] - 1);
+      }
     }
   }
   // soot blotches (dark, irregular) where fires swept the deck

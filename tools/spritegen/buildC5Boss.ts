@@ -16,7 +16,7 @@ import { blit, blitAdd, greyscale, row, scale, shadow, type Img } from './units/
 import { DAMAGE_SPOTS, WRECK_SPEC, finishWreck, paintDamage, wreckMesh } from './units/bossC5/damage.ts';
 import { DUST, FAN_FRAMES, SHADOW_ANCHOR, dustFrames, fanFrame, fxFrames, shadowFrame } from './units/bossC5/fx.ts';
 import { groundImage } from './units/bossC5/ground.ts';
-import { FANS, HOVER_SHADOW, HULL_SPEC, HULL_SPEC_B, SECONDARIES, SOCKETS, hullDecals, hullMesh } from './units/bossC5/hull.ts';
+import { FANS, HOVER_SHADOW, HULL_SPEC, HULL_SPEC_B, SECONDARIES, SOCKETS, finishHoverHull, hullDecals, hullMesh } from './units/bossC5/hull.ts';
 import { cleanOrphans, dirRot } from './units/bossC5/lib.ts';
 import {
   CORE_SPEC, POD_SPEC, POD_WRECK_SPEC, SECONDARY_SPEC, SHUTTER_SPEC,
@@ -45,7 +45,10 @@ const L2 = 'L2_GroundUnits';
 export const SHADOW_GROW = 4;
 
 export function renderHull(): Frame {
-  return render(hullMesh('A'), HULL_SPEC, hullDecals('A'));
+  const f = render(hullMesh('A'), HULL_SPEC, hullDecals('A'));
+  finishHoverHull(f, HULL_SPEC.ax, HULL_SPEC.ay);
+  cleanOrphans(f);
+  return f;
 }
 
 export function buildItems(): { items: BuildItem[]; dirSets: { base: string; count: 9; replaces: string }[] } {

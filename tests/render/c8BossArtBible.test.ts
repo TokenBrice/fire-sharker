@@ -38,8 +38,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c8-boss');
 
 /** Pinned SHA-256 hashes of the committed c8-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'b95b833b99b0be0ce1b5231b49908545fa1db6629174b44539a0121a5194bc67',
-  image: '1bb2394df7c1e4995f93bf270ef20f35aeaecd291ca933ccc123f6eae982e426',
+  manifest: 'a49633c14db1f9cb3e56e4aca82af1f21efc9d0e4f42c5e988e684eae05f4be0',
+  image: '6ede5bd1c1ba812f5294cbfdc4d2765c2392ab7833333243de48f7017f1f91f9',
 } as const;
 
 interface Entry {

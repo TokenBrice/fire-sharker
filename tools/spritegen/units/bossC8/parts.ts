@@ -37,20 +37,22 @@ function battery(rot: number, z: number, stowed = false): Mesh {
   return m;
 }
 
-/** Raised elevator: the platform flush with the deck, the battery on it turned by `rot`. */
+/** Raised elevator: inner deck platform flush with the hull's hazard-ringed well, with the battery turned by `rot`.
+ *  The outer hazard ring lives on the hull alone so hit-flashing a damaged elevator never bleaches its hazard border. */
 export function liftMesh(rot: number): Mesh {
   const m: Mesh = [];
-  const W = L + 2; // the hazard-ringed lip (same as the hull's) frames the platform
-  m.push(...sbox(-W, -W, W, -L, -1, -0.05, FD), ...sbox(-W, L, W, W, -1, -0.05, FD), ...sbox(-W, -L, -L, L, -1, -0.05, FD), ...sbox(L, -L, W, L, -1, -0.05, FD));
   m.push(...sbox(-L, -L, L, L, -1, 0, { ...FD }));
   m.push(...battery(rot, 0));
   return m;
 }
 export function liftDecals(): Decal[] {
   const px: [number, number, string, number][] = [];
-  // platform seam (dark) and lit bevel, two painted tie-down bars
+  // platform seam (lit top-left bevel, dark shadow-side lip) and recessed corner tie-down lugs (clear of rotating barrels)
   for (let i = 0; i < 2 * L; i++) {
     px.push([i, 0, 'carrier_deck', 4], [0, i, 'carrier_deck', 4], [i, 2 * L - 1, 'dark_metal', 1], [2 * L - 1, i, 'dark_metal', 1]);
+  }
+  for (const [cx, cy] of [[3, 3], [2 * L - 5, 3], [3, 2 * L - 4], [2 * L - 5, 2 * L - 4]] as const) {
+    px.push([cx, cy, 'carrier_deck', 2], [cx + 1, cy, 'carrier_deck', 2]);
   }
   return [{ at: at(-L, -L, 0.01), px }];
 }
