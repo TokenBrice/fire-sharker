@@ -395,6 +395,38 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     }
     expect(muzzlesSeen.size).toBe(3);
     expect(bulbsSeen.size).toBe(3);
+
+    // MERGE_REVIEW P2-4: if the v0.8 plane pack failed to load (v8PlaneDrawn returns false), the v0.8
+    // nozzle clip, angled flank push and muzzle lift fall back to the v0.7 hull sockets.
+    const straightSlot = makeFlamerShot({ uid: 20, shotClass: 1, ageTicks: 1, x: 135 * 256, y: 270 * 256, originY: 295 * 256, vx: 0, vy: -2200 });
+    const [withPack] = samplePlayerShots([straightSlot], 1, [], undefined, true, () => true);
+    const [withoutPack] = samplePlayerShots([straightSlot], 1, [], undefined, true, () => false);
+    expect(withPack!.maxBottom).toBe(295 - 12); // v8PlaneRig('wpn_flamer').nozzleDy
+    expect(withoutPack!.maxBottom).toBeNull();
+
+    const angledSlot = makeFlamerShot({ uid: 21, shotClass: 2, ageTicks: 0, x: 135 * 256, y: 270 * 256, vx: -500, vy: -2200 });
+    const [pushed] = samplePlayerShots([angledSlot], 1, [], undefined, true, () => true);
+    const [unpushed] = samplePlayerShots([angledSlot], 1, [], undefined, true, () => false);
+    expect(pushed!.y).toBeLessThan(unpushed!.y);
+    expect(unpushed!.y).toBe(270);
+
+    const muzzleInput = {
+      vfxTick: 0,
+      muzzles: [
+        { active: true, pilot: 0 as const, kind: 'flamer' as const, ticks: 3, weaponLevel: 6 as const, pProgress: 0 },
+        { active: false, pilot: 1 as const, kind: 'spread' as const, ticks: 0, weaponLevel: 1 as const, pProgress: 0 },
+      ] as const,
+    };
+    const muzzlePlayers = {
+      players: [
+        { active: true, status: 'Alive', weaponId: 'wpn_flamer', x: 135 * 256, y: 295 * 256, prevX: 135 * 256, prevY: 295 * 256 } as never,
+        { active: false, status: 'Dead', weaponId: 'wpn_spread', x: 0, y: 0, prevX: 0, prevY: 0 } as never,
+      ] as [never, never],
+    };
+    const [mWithPack] = appendMuzzleSamples(muzzleInput, muzzlePlayers, 1, [], true, () => true);
+    const [mWithoutPack] = appendMuzzleSamples(muzzleInput, muzzlePlayers, 1, [], true, () => false);
+    expect(mWithPack!.y).toBe(295 - 13); // v8PlaneRig('wpn_flamer').muzzleDy
+    expect(mWithoutPack!.y).toBe(295 - 8); // v0.7 muzzleNoseDyPx('wpn_flamer')
   });
 
   it('wires native 24/44/72 explosions (scale 1, never 2×-upscaled) under flag while keeping flag-off unchanged', () => {

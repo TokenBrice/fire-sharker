@@ -597,6 +597,9 @@ function writeSample(
   return sample;
 }
 
+/** Predicate matching `PixiRenderer`'s pack-alias check: true only when the v0.8 plane frame actually loaded. */
+export type V8PlaneDrawnCheck = (weaponId: WeaponId, pilot: 0 | 1) => boolean;
+
 /** Fill `out` with render samples for all active player shots + Flamer 3-orb boiling tip crowns (reuses `out`'s objects). */
 export function samplePlayerShots(
   slots: readonly Readonly<PlayerShotSlot>[],
@@ -604,6 +607,7 @@ export function samplePlayerShots(
   out: PlayerShotRenderSample[] = [],
   pilots?: readonly PilotRenderHint[],
   v8Art = isV8ArtEnabled(),
+  v8PlaneDrawn?: V8PlaneDrawnCheck,
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
   flamerTipAge.fill(-1);
@@ -646,13 +650,14 @@ export function samplePlayerShots(
     // they were fired from (symmetric to the Shark Fire `minTop` wall), so the aircraft hull stays crisp.
     // Radial `isShrapnel` shards (Prism Nova) & N1 children are exempt from nose-clip. The clip row is
     // the plane's own muzzle socket (`muzzleNoseDyPx(weaponId)`).
+    const planeV8 = v8Art && (v8PlaneDrawn ? v8PlaneDrawn(s.weaponId, s.pilot) : true);
     const maxBottom =
       !isWingman &&
       !isShrapnel &&
       s.vx === 0 &&
       ((s.weaponId === 'wpn_beam' && s.shotBehavior === SHOT_BEHAVIOR.STANDARD) ||
-        (v8Art && s.weaponId === 'wpn_flamer' && !isSuperCrown))
-        ? Math.floor(s.originY / FX_SCALE) - ((v8Art ? v8PlaneRig(s.weaponId)?.nozzleDy : undefined) ?? muzzleNoseDyPx(s.weaponId)) // p2
+        (planeV8 && s.weaponId === 'wpn_flamer' && !isSuperCrown))
+        ? Math.floor(s.originY / FX_SCALE) - ((planeV8 ? v8PlaneRig(s.weaponId)?.nozzleDy : undefined) ?? muzzleNoseDyPx(s.weaponId)) // p2 / h1
         : null;
     // Rotate angled Spread chevrons/crescents, Jet Lance, angled Beam refraction, Volt-Seekers,
     // Fire Shark Flamer ribbons/sparks, Flame/Beam radial shrapnel, homing wingman missiles, and ricochet rounds along velocity.
@@ -693,7 +698,7 @@ export function samplePlayerShots(
     // Under v0.8, freshly emitted angled flank Flamer segments shift forward from the larger 34×32 plane's
     // nose/gun barrels so newly fired ribbons never overlap the red wings. Only a plane drawn with v0.8 art
     // that has a rig (p2: `v8PlaneRig`) gets the push; v0.7 hulls and jets keep their sockets.
-    const v8Hull = v8Art && v8PlaneRig(s.weaponId) !== undefined; // p2
+    const v8Hull = planeV8 && v8PlaneRig(s.weaponId) !== undefined; // p2 / h1
     if (v8Hull && !isWingman && !isShrapnel && !isSuperCrown && s.weaponId === 'wpn_flamer' && s.vx !== 0 && s.ageTicks <= 2) {
       const spd = Math.hypot(s.vx, s.vy);
       if (spd > 1) {
@@ -1026,6 +1031,7 @@ export function appendMuzzleSamples(
   alpha: number,
   out: PlayerShotRenderSample[],
   v8Art = isV8ArtEnabled(),
+  v8PlaneDrawn?: V8PlaneDrawnCheck,
 ): PlayerShotRenderSample[] {
   const a = Math.min(1, Math.max(0, alpha));
   let n = out.length;
@@ -1061,7 +1067,7 @@ export function appendMuzzleSamples(
     if (v8Art) muzzleId = x2V8MuzzleSpriteId(m.kind, m.weaponLevel, vfx.vfxTick ?? m.ticks) ?? muzzleId; // x2: Torch nozzle blast
     // v0.8 muzzle lift on a plane drawn with v0.8 art (p2: its `v8PlaneRig`); every other plane keeps its own
     // v0.7 muzzle socket.
-    const muzzleRig = v8Art ? v8PlaneRig(p.weaponId) : undefined; // p2
+    const muzzleRig = v8Art && (v8PlaneDrawn ? v8PlaneDrawn(p.weaponId, m.pilot) : true) ? v8PlaneRig(p.weaponId) : undefined; // p2 / h1
     const noseDy = muzzleRig ? muzzleRig.muzzleDy : muzzleNoseDyPx(p.weaponId);
     const mScale = v8Art && (m.kind === 'spread' || m.kind === 'flame') ? 1 : pipSwell; // x2: + flame (crisp 1× nozzle blast)
     writeSample(

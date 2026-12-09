@@ -1364,6 +1364,10 @@ export class PixiRenderer {
   private crtActive = false;
   private urlCrtOverride: CrtMode | null = readCrtModeOverride();
   // end c1
+  // h1: bound predicate matching drawPlayers() so VFX rigs only activate when the v0.8 plane pack loaded (MERGE_REVIEW P2-4).
+  private readonly isV8PlaneDrawn = (weaponId: WeaponId, pilot: 0 | 1): boolean =>
+    this.v8Pack?.aliases.has(planeSpriteId(weaponId, pilot, 0)) === true;
+  // end h1
   private rendererBackW: number = RENDER_W;
   private rendererBackH: number = RENDER_H;
   private activeLightsCount = 0;
@@ -5308,14 +5312,17 @@ export class PixiRenderer {
   private drawPlayerFire(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas, app: Application): void {
     // Hit-stop freezes the sim (no shot motion), so sample at alpha 1: frozen shots never wobble.
     const shotAlpha = world.hitStopTicks > 0 ? 1 : alpha;
-    const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players);
-    if (isV8ArtEnabled()) {
+    // h1: pass pack-alias check so VFX nozzle clip / muzzle lift match drawPlayers() (MERGE_REVIEW P2-4).
+    const v8Art = isV8ArtEnabled();
+    const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players, v8Art, this.isV8PlaneDrawn);
+    if (v8Art) {
       appendV8FlamerRibbonStitches(world.pools.playerShots, world.players, shotAlpha, samples);
     }
     appendArcBoltSamples(this.vfx, samples);
     // Muzzle flares move out of the dimmed L4 RT onto `L4b_PlayerMuzzles` + `L4c_PlayerFireEmissive`.
     this.muzzleSamples.length = 0;
-    appendMuzzleSamples(this.vfx, world, shotAlpha, this.muzzleSamples);
+    appendMuzzleSamples(this.vfx, world, shotAlpha, this.muzzleSamples, v8Art, this.isV8PlaneDrawn);
+    // end h1
     this.coverageDirty = true;
 
     const userOpacity = clampPlayerFireOpacity(this.settings.playerFireOpacity);
