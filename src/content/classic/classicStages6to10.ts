@@ -815,7 +815,7 @@ export const CLASSIC_STAGE_6: SectorDef<'classic_s6'> = {
   bossTrackId: 'bgm_classic_s1',
   techTier: 2,
   bossId: 'boss_c6_super_bomber',
-  /** v0.9 c1 (was 19_400): effective Refit boss HP `20_972.8`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~44 s. */
+  /** v0.9 c1 (was 11_400 on main; 19_400 at the v0.9 b1 interim): effective Refit boss HP `20_972.8`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~44 s. */
   bossHpMultBps: 22_600,
   clearNoHitBonusScore: 10,
   clearXpReward: 220,
@@ -833,7 +833,7 @@ export const CLASSIC_STAGE_7: SectorDef<'classic_s7'> = {
   bossTrackId: 'bgm_classic_s2',
   techTier: 2,
   bossId: 'boss_c7_bomber_trio',
-  /** v0.9 c1 (was 20_500): effective Refit boss HP `21_120`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~40 s. */
+  /** v0.9 c1 (was 11_700 on main; 20_500 at the v0.9 b1 interim): effective Refit boss HP `21_120`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~40 s. */
   bossHpMultBps: 22_000,
   clearNoHitBonusScore: 10,
   clearXpReward: 240,
@@ -851,7 +851,7 @@ export const CLASSIC_STAGE_8: SectorDef<'classic_s8'> = {
   bossTrackId: 'bgm_classic_s3',
   techTier: 3,
   bossId: 'boss_c8_carrier',
-  /** v0.9 c1 (was 24_200): effective Refit boss HP `21_216`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~46 s. */
+  /** v0.9 c1 (was 14_500 on main; 24_200 at the v0.9 b1 interim): effective Refit boss HP `21_216`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~46 s. */
   bossHpMultBps: 26_000,
   clearNoHitBonusScore: 10,
   clearXpReward: 260,
@@ -869,7 +869,7 @@ export const CLASSIC_STAGE_9: SectorDef<'classic_s9'> = {
   bossTrackId: 'bgm_classic_s4',
   techTier: 3,
   bossId: 'boss_c9_hovercraft_trio',
-  /** v0.9 c1 (was 12_400): effective Refit boss HP `21_299.2`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~45 s. */
+  /** v0.9 c1 (was 7_500 on main; 12_400 at the v0.9 b1 interim): effective Refit boss HP `21_299.2`, monotonic C2 → C10; `average` human-bot Fire Shark fights ~45 s. */
   bossHpMultBps: 12_800,
   clearNoHitBonusScore: 10,
   clearXpReward: 280,
@@ -887,7 +887,7 @@ export const CLASSIC_STAGE_10: SectorDef<'classic_s10'> = {
   bossTrackId: 'bgm_classic_s5',
   techTier: 3,
   bossId: 'boss_c10_mega_fortress',
-  /** v0.9 c1 (was 10_700): effective Refit boss HP `27_295.2`, sized by fight length (owner call): `average` human-bot Fire Shark fights ~66 s (3-phase finale; exempt from the C2–C9 HP ladder and the 70 s analytic band). */
+  /** v0.9 c1 (was 10_700 on main): effective Refit boss HP `27_295.2`, sized by fight length (owner call): `average` human-bot Fire Shark fights ~66 s (3-phase finale; exempt from the C2–C9 HP ladder and the 70 s analytic band). */
   bossHpMultBps: 22_300,
   clearNoHitBonusScore: 10,
   clearXpReward: 320,

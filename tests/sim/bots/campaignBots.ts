@@ -1240,18 +1240,20 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
  * state; S1 is byte-identical in gameplay state once `world.contentHash` is factored out), then v0.9 c1
  * (`CONTENT_HASH 111_645_795 -> 3_844_398_744`: Fire Shark flamer re-cut, Classic boss HP, Shrike Lv1 chevrons 44 -> 34 Ang.
  * The bot flies Spread from Lv1, so all six sectors move in gameplay state; with only the Shrike Lv1 change reverted
- * they are byte-identical to b1 once `world.contentHash` is factored out):
+ * they are byte-identical to b1 once `world.contentHash` is factored out), then v0.9 f1 (`CONTENT_HASH -> 1_206_417_745`:
+ * all six sectors move in gameplay state from the Shrike Lv2 centre 680 -> 700 / outer 620 -> 630 alone — with that
+ * reverted they are byte-identical to c1; Hydra and the Wasp boss multiplier never enter the Spread-bot window):
  * per-sector golden `finalStateHash` values (1,000 ticks, `mastered` Spread bot, `GOLDEN_SECTOR_SEEDS`).
  * Asserted across Node, Chromium, and Firefox so any cross-engine determinism drift fails immediately
  * even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0xceb8d2f2,
-  sec_2_azure_armada: 0x8918a429,
-  sec_3_foundry_rail: 0x4d652994,
-  sec_4_scorched_dune: 0x67ee0692,
-  sec_5_frostbound_perimeter: 0xce5bf332,
-  sec_6_sky_citadel: 0x016a2b6f,
+  sec_1_emerald_foothills: 0x0d3e1823,
+  sec_2_azure_armada: 0x6906a8c7,
+  sec_3_foundry_rail: 0x181d9e2e,
+  sec_4_scorched_dune: 0xa5b466ae,
+  sec_5_frostbound_perimeter: 0x69217e8c,
+  sec_6_sky_citadel: 0xea7fdf99,
 };
 
 /** Per-stage golden replay seeds for the built-in Classic 10-Stage campaign. */
@@ -1275,21 +1277,23 @@ export const GOLDEN_CLASSIC_STAGE_SEEDS: Readonly<Record<ClassicSectorId, number
  * balance pass (b1 single re-freeze, `CONTENT_HASH -> 111_645_795`; all 10 Classic stages again byte-identical in
  * gameplay state once `world.contentHash` is factored out — the b1 boss buff lies beyond the 1,000-tick window),
  * then v0.9 c1 (`CONTENT_HASH -> 3_844_398_744`; all 10 stages move in gameplay state from the Shrike Lv1 chevrons
- * 44 -> 34 Ang alone — with that change reverted they are byte-identical to b1; the c1 boss HP lies beyond the window):
+ * 44 -> 34 Ang alone — with that change reverted they are byte-identical to b1; the c1 boss HP lies beyond the window),
+ * then v0.9 f1 (`CONTENT_HASH -> 1_206_417_745`; C1/C6/C7/C9 move in gameplay state from the Shrike Lv2 change alone,
+ * C2–C5/C8/C10 only through `world.contentHash`; with Shrike Lv2 reverted all 10 are byte-identical to c1):
  * per-stage golden `finalStateHash` values for all 10 Classic stages (1,000 ticks,
  * `mastered` Spread bot with seed-derived Classic stage jitter, `GOLDEN_CLASSIC_STAGE_SEEDS`).
  */
 export const GOLDEN_CLASSIC_STAGE_HASHES: Readonly<Record<ClassicSectorId, number>> = {
-  classic_s1: 0xa9e4f820,
-  classic_s2: 0xc2824830,
-  classic_s3: 0x9e6d019f,
-  classic_s4: 0x95ec83dc,
-  classic_s5: 0xd179410e,
-  classic_s6: 0xe3bfae69,
-  classic_s7: 0x9d05c88d,
-  classic_s8: 0x90038a0b,
-  classic_s9: 0xc0b8e33d,
-  classic_s10: 0x81306fb3,
+  classic_s1: 0xf49c3b57,
+  classic_s2: 0x63777c26,
+  classic_s3: 0x672fbb15,
+  classic_s4: 0x3306c276,
+  classic_s5: 0x6bf4a36c,
+  classic_s6: 0x2d36021d,
+  classic_s7: 0xbf1f4f76,
+  classic_s8: 0xab2374d5,
+  classic_s9: 0x9215d231,
+  classic_s10: 0xd021a0d1,
 };
 
 /** Golden replay seed for any Core sector or Classic stage. */

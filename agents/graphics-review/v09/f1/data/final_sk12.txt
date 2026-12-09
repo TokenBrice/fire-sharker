@@ -1,0 +1,10 @@
+classic  skilled  Lancer    clear 12/12 (100%) TO 0 | mean s: 0.0 20.1 40.2 22.6 24.2 28.6 26.8 32.7 33.7 98.9 | max s: 0 22 44 24 29 30 28 59 38 112
+classic  skilled  Torch     clear 12/12 (100%) TO 0 | mean s: 0.0 23.9 41.0 27.0 32.4 32.6 31.4 32.2 37.2 77.5 | max s: 0 26 65 30 34 35 34 43 40 93
+classic  skilled  FireShark clear 12/12 (100%) TO 0 | mean s: 0.0 24.5 23.3 20.9 27.5 29.2 28.5 29.2 30.0 43.3 | max s: 0 26 26 23 32 30 30 33 32 51
+classic  skilled  Wasp      clear 12/12 (100%) TO 0 | mean s: 0.0 21.1 19.9 20.1 21.1 30.6 29.4 28.6 30.7 38.5 | max s: 0 22 22 21 24 33 31 31 33 39
+classic  skilled  Shrike    clear 12/12 (100%) TO 0 | mean s: 0.0 32.1 23.0 27.8 37.5 40.8 35.8 42.0 40.2 47.2 | max s: 0 33 26 34 44 42 38 46 42 53
+core     skilled  Lancer    clear 12/12 (100%) TO 0 | mean s: 27.7 25.7 23.6 37.5 52.4 29.6 | max s: 32 28 30 44 65 32
+core     skilled  Torch     clear 12/12 (100%) TO 0 | mean s: 35.0 39.6 31.7 39.9 52.7 38.5 | max s: 38 48 34 45 55 43
+core     skilled  FireShark clear 12/12 (100%) TO 0 | mean s: 40.6 35.8 28.9 33.4 43.5 36.9 | max s: 43 47 36 36 48 40
+core     skilled  Wasp      clear 12/12 (100%) TO 0 | mean s: 37.7 32.7 25.0 28.5 35.4 28.5 | max s: 43 42 33 34 40 30
+core     skilled  Shrike    clear 12/12 (100%) TO 0 | mean s: 47.7 44.9 38.1 43.6 53.7 54.3 | max s: 51 54 42 46 58 59

@@ -1,7 +1,7 @@
 /**
  * Fire Sharker v0.9 (b1) — Core-campaign human-bot balance gates (twin of the Classic gates in `humanBalance.test.ts`).
  *
- *  - Default run: one fast `skilled` Fire Shark Core clear (~10 s) with 0 boss timeouts and >= 25% timeout headroom.
+ *  - Default run: one fast `skilled` Fire Shark Core clear (~10 s) with 0 boss timeouts and >= 35% timeout headroom.
  *  - Opt-in (`HUMAN_BALANCE_GATES=1`, ~10 min serial): `average` per-plane clear floors, 5-plane mean, parity spread,
  *    boss timeout headroom, and `skilled` floors. Thresholds: re-measured on the v0.9 c1 tree
  *    (`agents/graphics-review/v09/c1/REPORT.md`) minus 3 of 12 seeds (25 pp), clipped at 0.
@@ -10,11 +10,15 @@ import { describe, expect, it } from 'vitest';
 import { ALL_WEAPONS } from './bots/balanceHarness';
 import { bossFightStats, clearCount, gateSeeds, runGateCampaign } from './bots/humanGates';
 
-/** Core boss timeouts (7_200 t, sized by v0.9 e3) keep >= 25% headroom over every plane's mean `average` fight. */
-const CORE_TIMEOUT_HEADROOM = 1.25;
+/**
+ * Core boss timeouts (7_200 t = 120 s, sized by v0.9 e3) keep >= 35% headroom over every plane's mean `average` fight.
+ * v0.9 f1: Classic's ×1.4 rule does not hold on Core: the measured worst mean is Cyan Shrike S6 86.6 s (12 seeds),
+ * ×1.39 under the timeout, so the rule is tightened 1.25 -> 1.35 rather than raised to 1.4.
+ */
+const CORE_TIMEOUT_HEADROOM = 1.35;
 
 describe('v0.9 b1 — Core human-bot smoke gate (skilled Fire Shark, 1 seed)', () => {
-  it('skilled Fire Shark seed 101 clears S1→S6 with 0 boss timeouts and >= 25% timeout headroom on every boss', { timeout: 120_000 }, () => {
+  it('skilled Fire Shark seed 101 clears S1→S6 with 0 boss timeouts and >= 35% timeout headroom on every boss', { timeout: 120_000 }, () => {
     const [run] = runGateCampaign('core', 'skilled', 'wpn_flamer', [101]);
     expect(run!.outcome).toBe('Victory');
     for (const st of bossFightStats([run!])) {
@@ -30,7 +34,8 @@ describe('v0.9 b1 — Core human-bot smoke gate (skilled Fire Shark, 1 seed)', (
  * Wasp 23 / Torch 20). Floors = measured −3 seeds, mean floor ≈ measured −18 pp, spread cap = measured +2 seeds.
  */
 const CORE_GATES = {
-  averageFloor: { wpn_flamer: 7, wpn_beam: 7, wpn_spread: 4, wpn_seeker: 8, wpn_flame: 6 } as Record<string, number>,
+  /** v0.9 f1 (Wasp boss multiplier removed): Wasp measures 9/12 (20/24 on 24 seeds), so its floor is re-set 8 -> 9 − 3 = 6. */
+  averageFloor: { wpn_flamer: 7, wpn_beam: 7, wpn_spread: 4, wpn_seeker: 6, wpn_flame: 6 } as Record<string, number>,
   averageMeanMin: 0.6,
   averageSpreadMax: 0.5,
   /** `skilled` 6 seeds per plane, measured 6/6 on every plane (12/12 at 12 seeds). */
@@ -61,7 +66,7 @@ if (process.env.HUMAN_BALANCE_GATES === '1') {
       expect(Math.max(...rates) - Math.min(...rates)).toBeLessThanOrEqual(CORE_GATES.averageSpreadMax);
     });
 
-    it('average: 0 boss timeouts and every plane mean fight keeps >= 25% timeout headroom', { timeout: 1_800_000 }, () => {
+    it('average: 0 boss timeouts and every plane mean fight keeps >= 35% timeout headroom', { timeout: 1_800_000 }, () => {
       for (const weaponId of ALL_WEAPONS) {
         for (const st of bossFightStats(averageRuns(weaponId))) {
           const label = `${weaponId} ${st.bossId} mean ${st.meanSec.toFixed(1)} s (n ${st.fights})`;

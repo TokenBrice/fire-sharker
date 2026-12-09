@@ -84,7 +84,7 @@ import {
   computePlayerRingGeometry,
   enemyDamageTier,
   FLAMER_FLANK_ALPHA,
-  FLAMER_FLANK_WIDTH_SCALE,
+  flamerFlankWidthScale,
   measurePlayerVfxCoverage,
   placeScoreCallout,
   playerShotSpriteId,
@@ -96,6 +96,8 @@ import {
   v8DebrisSpriteId,
   v8WreckFireOffsets,
 } from '@render/vfx';
+import { getWeaponTier, type WeaponLevel } from '@content/types';
+import { WEAPONS } from '@content/weapons';
 import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { INPUT_BIT, createWorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
@@ -363,14 +365,22 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     }
     expect(seenFrames.size).toBe(8);
 
-    // p1: center streams 11–13 px wide; v0.9: flanks use the 'med' ribbon drawn at FLAMER_FLANK_WIDTH_SCALE (~7 px)
+    // p1: center streams 11–13 px wide.
     for (const lvl of [4, 5, 6] as const) {
       const centerId = playerShotSpriteId(makeFlamerShot({ weaponLevel: lvl, shotClass: 1 }), undefined, true);
-      const sideId = playerShotSpriteId(makeFlamerShot({ weaponLevel: lvl, shotClass: 2 }), undefined, true);
       expect(coreSpriteSize(centerId).width, `Lv${lvl} center width`).toBeGreaterThanOrEqual(11);
       expect(coreSpriteSize(centerId).width, `Lv${lvl} center width`).toBeLessThanOrEqual(15);
-      expect(sideId.startsWith('v8_shot_flamer_med_'), `Lv${lvl} side sprite ${sideId}`).toBe(true);
-      expect(coreSpriteSize(sideId).width * FLAMER_FLANK_WIDTH_SCALE, `Lv${lvl} drawn side width`).toBeLessThanOrEqual(10);
+    }
+    // v0.9 f1: flanks are drawn as wide as they hit. Drawn width (sprite × per-shot scale) is within ±2 px of the
+    // live content's flank hit diameter (16 px Lv 1-3, 18 px Lv 4-6) at every level.
+    for (const lvl of [1, 2, 3, 4, 5, 6] as const) {
+      const flank = getWeaponTier(WEAPONS.wpn_flamer, lvl as WeaponLevel).emitters.find((em) => (em.sweepSide ?? 0) !== 0)!;
+      const hitDiameterPx = (2 * flank.hitboxRadiusFx) / 256;
+      const sideId = playerShotSpriteId(makeFlamerShot({ weaponLevel: lvl, shotClass: 2, radiusFx: flank.hitboxRadiusFx }), undefined, true);
+      expect(sideId.startsWith('v8_shot_flamer_max_'), `Lv${lvl} side sprite ${sideId}`).toBe(true);
+      const drawn = coreSpriteSize(sideId).width * flamerFlankWidthScale(flank.hitboxRadiusFx);
+      expect(hitDiameterPx, `Lv${lvl} flank hit diameter`).toBeGreaterThanOrEqual(16);
+      expect(Math.abs(drawn - hitDiameterPx), `Lv${lvl} drawn ${drawn} vs hit ${hitDiameterPx} px`).toBeLessThanOrEqual(2);
     }
     // end p1
 
@@ -556,8 +566,8 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
     expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
   });
 
-  // p1: wave 7 polish invariants (Flamer solo peak <= 12%, side/tail/±80 px fade, Spread Lv6 far-field fade)
-  it('p1: keeps solo Lv6 Flamer peak playfield coverage <= 12%, draws flanks full to their tail fade, fades Spread Lv6 past 120 px', () => {
+  // p1: wave 7 polish invariants (Flamer solo peak <= 18% since v0.9 f1, side/tail fade, Spread Lv6 far-field fade)
+  it('p1: keeps solo Lv6 Flamer peak playfield coverage <= 18%, draws flanks full to their tail fade, fades Spread Lv6 past 120 px', () => {
     const coreWithV8 = bakeCoreSprites({ includeNormals: false, includeV8Fx: true });
     const world = createWorldState(
       createV07WorldInit({
@@ -585,21 +595,23 @@ describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions &
         if (cov.coverageRatio > peakRatio) peakRatio = cov.coverageRatio;
       }
     }
-    expect(peakRatio).toBeLessThanOrEqual(0.12);
+    // v0.9 f1: flanks are drawn at their 16-18 px hit diameter (was ~7 px), so the solo Lv6 peak rises 10.6% → 16.8%
+    // (e2 readability re-run: bullet contrast and bullet bodies unchanged; the 50% L4 2P ceiling is the binding gate).
+    expect(peakRatio).toBeLessThanOrEqual(0.18);
 
     // v0.9 w50s side stream (190 px sim-clamped reach): full flank alpha/width at 40 px AND 95 px to the side (no
     // lateral fade, drawn = damaged), tail fade only over the last 20% of reach
     const pilotHint = [{ x: 135 * 256, prevX: 135 * 256, active: true }];
-    const nearSide = makeFlamerShot({ shotClass: 2, x: (135 + 40) * 256, y: 240 * 256, ageTicks: 8, maxAgeTicks: 21, rangeFx: 48_640 });
-    const wideSide = makeFlamerShot({ shotClass: 2, x: (135 + 95) * 256, y: 200 * 256, ageTicks: 10, maxAgeTicks: 21, rangeFx: 48_640 });
-    const tailSide = makeFlamerShot({ shotClass: 2, x: (135 + 105) * 256, y: 150 * 256, ageTicks: 20, maxAgeTicks: 21, rangeFx: 48_640 });
+    const nearSide = makeFlamerShot({ shotClass: 2, x: (135 + 40) * 256, y: 240 * 256, ageTicks: 8, maxAgeTicks: 21, rangeFx: 48_640, radiusFx: 2_304 });
+    const wideSide = makeFlamerShot({ shotClass: 2, x: (135 + 95) * 256, y: 200 * 256, ageTicks: 10, maxAgeTicks: 21, rangeFx: 48_640, radiusFx: 2_304 });
+    const tailSide = makeFlamerShot({ shotClass: 2, x: (135 + 105) * 256, y: 150 * 256, ageTicks: 20, maxAgeTicks: 21, rangeFx: 48_640, radiusFx: 2_304 });
     const [sNear] = samplePlayerShots([nearSide], 1, [], pilotHint, true);
     const [sWide] = samplePlayerShots([wideSide], 1, [], pilotHint, true);
     const [sTail] = samplePlayerShots([tailSide], 1, [], pilotHint, true);
     expect(sNear!.alpha).toBeCloseTo(FLAMER_FLANK_ALPHA, 5);
-    expect(sNear!.scaleX).toBeCloseTo(FLAMER_FLANK_WIDTH_SCALE, 5);
+    expect(sNear!.scaleX).toBeCloseTo(flamerFlankWidthScale(2_304), 5);
     expect(sWide!.alpha).toBeCloseTo(FLAMER_FLANK_ALPHA, 5);
-    expect(sWide!.scaleX).toBeCloseTo(FLAMER_FLANK_WIDTH_SCALE, 5);
+    expect(sWide!.scaleX).toBeCloseTo(flamerFlankWidthScale(2_304), 5);
     expect(sTail!.alpha!).toBeLessThan(0.5);
     expect(sTail!.scaleX).toBeLessThan(sNear!.scaleX);
 

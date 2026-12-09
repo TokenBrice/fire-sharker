@@ -260,7 +260,9 @@ describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
 const EXPECTED_V06_DPS: Readonly<Record<WeaponId, readonly [number, number, number, number, number, number]>> = {
   wpn_beam: [176, 280, 400, 550, 750, 980],
   wpn_flame: [200, 320, 456, 636, 876, 1_200],
-  wpn_spread: [200, 322, 492, 670.8, 942.75, 1_236.75],
+  // v0.9 f1: Shrike Lv 2 centre 680 -> 700 so Lv 2 never lands less than Lv 1 on one target; outer pair 620 -> 630
+  // keeps the >= 0.90 outer/centre ratio (322 -> 326).
+  wpn_spread: [200, 326, 492, 670.8, 942.75, 1_236.75],
   wpn_seeker: [126, 201, 288, 387, 520.5, 687],
   // v0.9 c1: Fire Shark Lv 3–6 +10% (440 / 600 / 804 / 1_080 -> 484 / 660 / 884 / 1_188) pays for the centre the
   // wide flames took (agents/graphics-review/v09/c1/REPORT.md); Lv 1–2 and the other four planes are unchanged.
@@ -343,8 +345,8 @@ describe('v0.7 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps & Byte-Identical E
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Budget Gate — flattened wpn_spread outer/center >= 0.90', () => {
-  it('outer/center ratios are 0.929 / 0.912 / 0.907 / 0.907 / 0.903 / 0.903 (>= 0.90) with a full-screen fan <= 162 Ang', () => {
-    const expectedRatio = [0.929, 0.912, 0.907, 0.907, 0.903, 0.903] as const;
+  it('outer/center ratios are 0.929 / 0.900 / 0.907 / 0.907 / 0.903 / 0.903 (>= 0.90) with a full-screen fan <= 162 Ang', () => {
+    const expectedRatio = [0.929, 0.9, 0.907, 0.907, 0.903, 0.903] as const; // v0.9 f1: Lv 2 0.912 -> 0.900 (700 / 630)
     const tiers = CONTENT_REGISTRY.weapons.wpn_spread.tiers;
     expect(tiers).toHaveLength(6);
     for (const tier of tiers) {
