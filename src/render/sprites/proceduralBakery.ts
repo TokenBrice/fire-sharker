@@ -2,8 +2,8 @@
  * Fire Sharker — Code-Painted Core Sprite Bakery.
  *
  * ZERO PixiJS / DOM imports. Bakes ONLY the surviving code-painted Core sprites
- * (48 Core 2× sprites: 3 wingman drones, 7 L0/L2c atmosphere/clouds, 2 napalm scorches,
- * 2 naval wakes, 2 L5 special FX, and 32 sovereign L6 enemy bullets) plus the 143 v0.8
+ * (49 Core 2× sprites: 3 wingman drones, 1 hazard placeholder, 7 L0/L2c atmosphere/clouds, 2 napalm scorches,
+ * 2 naval wakes, 2 L5 special FX, and 32 sovereign L6 enemy bullets) plus the 667 v0.8
  * 1× FX sprites (`bakery/v8Fx.ts`). All planes, enemies, bosses, pickups, wrecks, and
  * landmarks are served by the committed sprite packs (`assets/sprites/packs.json`).
  */
@@ -133,7 +133,7 @@ export interface RawBakedSprite {
 }
 
 /**
- * Bake the 48 code-painted 2× Core sprites plus (by default) the 143 v0.8 1× FX sprites.
+ * Bake the 49 code-painted 2× Core sprites plus (by default) the 667 v0.8 1× FX sprites.
  */
 export function bakeCoreSprites(opts?: {
   readonly includeNormals?: boolean;

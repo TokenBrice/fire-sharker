@@ -1,5 +1,5 @@
 /**
- * v0.8 stage tile terrain (plan §5.3, `?v8art=1` only): blitted from a registered stage kit's committed 16 × 16
+ * v0.8 stage tile terrain (plan §5.3): blitted from a registered stage kit's committed 16 × 16
  * tileset (`assets/tiles/<stage>/tileset.json`) and visual map (`assets/maps/<stage>.json`) made by
  * `tools/tilegen/stage/build.mjs`, instead of the per-pixel `sample*Hex` painters. Classic Stage 2 is the first kit.
  *

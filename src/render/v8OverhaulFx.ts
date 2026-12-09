@@ -1,11 +1,11 @@
 /**
- * Fire Sharker v0.8 wave 4 (x2) — `?v8art=1` sprite routing for the HG-9 Torch Bulwark (`wpn_flame`) and the
+ * Fire Sharker v0.8 wave 4 (x2) — sprite routing for the HG-9 Torch Bulwark (`wpn_flame`) and the
  * v0.7 Overhaul variants of `wpn_flame`, `wpn_flamer` and `wpn_spread` (FUSE shells, ANCHOR hazards, ORBIT
  * satellites, shrapnel children) that would otherwise fall back to legacy 2× art.
  *
  * Pure, zero PixiJS imports: every function reads a shot slot and returns a v0.8 sprite id, or `null` to let the
  * caller keep its existing routing. `wpn_beam` / `wpn_seeker` always return `null` (owned by another task).
- * Callers gate on `isV8ArtEnabled()`; with the flag off nothing here runs.
+ * Active unconditionally on the single v0.8 visual path.
  */
 import { FUSE_PAYLOAD } from '@content/v07SimTypes';
 import type { PlayerShotSlot } from '@sim/state/pools';

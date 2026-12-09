@@ -1,5 +1,5 @@
 // Fire Sharker v0.8 (task p6, review #18) — Arcade Cabinet Wing Filler Modules.
-// Mounted only when `isV8UiEnabled()` is true (`?v8art=1`); flag off renders nothing.
+// Arcade-cabinet side wing bay panels (unconditionally mounted on the v0.8 UI path).
 // Pure decorative presentation (`aria-hidden="true"`, zero focusable elements, zero testid/flow impact)
 // that fills the vertical cabinet voids beneath the last telemetry panel in each HUD wing at 720p/1080p/1440p
 // on the exact unified `--px` pixel grid. Radar sweep freezes static under reduced-motion / reduced-flash.
@@ -15,7 +15,7 @@ export interface V8WingCabinetProps {
   readonly bossActive: boolean;
 }
 
-/** Decorative cabinet hardware bay filling spare wing space under `?v8art=1`. */
+/** Decorative cabinet hardware bay filling spare wing space. */
 export function V8WingCabinet({ side, coop, bossActive }: V8WingCabinetProps) {
   if (side === 'left') {
     return (

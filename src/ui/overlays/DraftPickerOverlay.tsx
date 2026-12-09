@@ -49,7 +49,7 @@ const DEFAULT_COOP_STATUS: Pick<CoopInputBannerState, 'p1Source' | 'p2Source'> =
 
 const BENCHED_LABEL = { SittingOut: 'SITTING OUT', Eliminated: 'ELIMINATED' } as const;
 
-// p6 (§5.5): static pixel-art icons for Refit Bay overhaul primitives & module categories (flag-gated under ?v8art=1)
+// p6 (§5.5): static pixel-art icons for Refit Bay overhaul primitives & module categories
 const V8_OVERHAUL_ICON: Readonly<Record<string, string>> = {
   FUSE: new URL('../../../assets/ui/refit-fuse.png', import.meta.url).href,
   ANCHOR: new URL('../../../assets/ui/refit-anchor.png', import.meta.url).href,

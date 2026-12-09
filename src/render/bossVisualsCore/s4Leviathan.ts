@@ -1,6 +1,6 @@
 // v0.8 wave 4 task k4 — Core Sector 4 boss `boss_s4_twin_leviathan` (S-4 Twin-Hull Leviathan) at the v0.8 art standard.
 //
-// With `?v8art=1` (assets/sprites/core-s4-boss, tools/spritegen/buildCoreS4Boss.ts) the same sim parts carry a twin-hulled
+// On v0.8 (assets/sprites/core-s4-boss, tools/spritegen/buildCoreS4Boss.ts) the same sim parts carry a twin-hulled
 // desert land-leviathan in deep blue-grey and dark steel with bone-white and signal-orange: two enormous armoured
 // crawler hulls on huge tracks, joined by a bridging truss that carries the command castle, each hull with its own
 // reactor core. Everything is drawn by a render-only overlay, per hull: animated tracks, sand plumes, long cast

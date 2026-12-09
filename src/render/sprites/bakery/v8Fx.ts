@@ -1,7 +1,7 @@
 /**
  * Fire Sharker v0.8 — Phase 1 Pilot 1× FX Bakery (`1 art px = 1 logical px`, `pixelScale: 1`).
  *
- * Code-painted FX behind `isV8ArtEnabled()` (IMPLEMENTATION_PLAN_V0.8.md §6 steps 1.4–1.5):
+ * Code-painted v0.8 1× FX sprites (IMPLEMENTATION_PLAN_V0.8.md §6 steps 1.4–1.5):
  *  1. 1989 Fire Shark Flamer (`wpn_flamer`) at full spec:
  *     - 4 width classes (`thin` 12×44, `med` 14×44, `wide` 17×44, `max` 20×44) × 8 scrolling body frames
  *       (14–20 logical px wide at Lv 4–6, solid scalloped crimson→orange→yellow→white-hot ribbon, zero alpha holes)
@@ -586,7 +586,7 @@ export const V8_BEAM_SEEKER_SPRITE_IDS = [
 ] as const;
 
 // p1 BEGIN: v0.8 1× replacements for remaining legacy sprites (`wing_pod_lv2..6`, `fx_afterburner_0..2`,
-// `fx_steam_jet_0..2`, `ordnance_*`, and wingman escort shots) so L1–L6 hit zero legacy lookups under `?v8art=1`.
+// `fx_steam_jet_0..2`, `ordnance_*`, and wingman escort shots) so L1–L6 hit zero legacy lookups.
 export const V8_WING_POD_IDS = {
   2: 'v8_fx_wing_pod_lv2',
   3: 'v8_fx_wing_pod_lv3',

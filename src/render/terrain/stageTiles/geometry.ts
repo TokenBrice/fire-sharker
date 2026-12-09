@@ -1,5 +1,5 @@
 /**
- * v0.8 stage tile-kit map geometry (plan §5.3, `?v8art=1`), shared by every registered stage (Classic Stage 2 first).
+ * v0.8 stage tile-kit map geometry (plan §5.3), shared by every registered stage (Classic Stage 2 first).
  * Pure and import-free so `tools/tilegen/stage` (plain Node, type stripping), the runtime and the tests share it.
  *
  * The map is a dual grid of 16 × 16 tiles: a lattice of material samples (vertices) every 16 logical px, and each

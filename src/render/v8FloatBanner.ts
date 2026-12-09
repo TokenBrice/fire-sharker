@@ -1,4 +1,4 @@
-// Fire Sharker v0.8 (task h1, D12) — floating stencil arcade banners for `?v8art=1`.
+// Fire Sharker v0.8 (task h1, D12) — floating stencil arcade banners.
 //
 // Replaces the v0.4 full-width band (`PixiRenderer.drawArcadeBanner`) with text that floats over the
 // playfield: shaded two-tone pixel lettering with a dark drop edge (pixelFont.ts under the flag), a short

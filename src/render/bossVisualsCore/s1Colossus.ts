@@ -1,4 +1,4 @@
-// v0.8 (`?v8art=1`, wave 4 k1) rig for the Core Sector 1 boss `boss_s1_colossus` (assets/sprites/core-s1-boss,
+// v0.8 (wave 4 k1) rig for the Core Sector 1 boss `boss_s1_colossus` (assets/sprites/core-s1-boss,
 // tools/spritegen/buildCoreS1Boss.ts): a land battleship on four track units — a ship-shaped armoured hull in dark
 // gunmetal with a red-oxide superstructure, bright plate bevels and hazard markings, four corner turrets (low
 // triple-gun front pair, superfiring howitzer rear pair) round a raised armoured core housing, a stern engine block

@@ -1,6 +1,6 @@
 /* ==========================================================================
    Fire Sharker v0.8 (tasks h1 + a6, owner decision D12) — ARCADE CABINET skin
-   Active only while <html> carries `fs-v8ui` (set by ../v8ui.ts when `?v8art=1`); flag off
+   Active while <html> carries `fs-v8ui` (set unconditionally by ../v8ui.ts); keeps
    leaves every rule below inert. Visual restyle only: no flow, testid, focus order or
    Refit Bay `--rb-*` layout-contract changes.
 

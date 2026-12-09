@@ -858,7 +858,7 @@ const v8StitchX = new Float32Array(12 * V8_STITCH_MAX_PER_TENDRIL);
 const v8StitchY = new Float32Array(12 * V8_STITCH_MAX_PER_TENDRIL);
 
 /**
- * Renderer-side stitching for `wpn_flamer` under `isV8ArtEnabled()`:
+ * Renderer-side stitching for `wpn_flamer`:
  *  - Aligns every curved sweeping flank segment to the local curve tangent (`next - prev`) instead of
  *    its radial launch velocity so curved sweeps flow smoothly with zero stair-stepped corners!
  *  - Bridges consecutive segments along a tendril and connects the aircraft wingtip/nose to the newest
@@ -1602,7 +1602,7 @@ export interface ShockwaveFx {
   scrollAtSpawnPx: number;
 }
 
-/** 1–2 tick white death-silhouette flash rendered before medium/large explosions under `?v8art=1`. */
+/** 1–2 tick white death-silhouette flash rendered before medium/large explosions. */
 export interface DeathFlashFx {
   active: boolean;
   enemyId: string;
@@ -3204,7 +3204,7 @@ export class VfxSystem implements LivingWorldVfxSink {
     return tierOf(world?.players[e.pilot]?.weaponLevel ?? 1);
   }
 
-  /** Spawn a 1–2 frame incandescent white death-silhouette flash for a dying medium/large enemy (`?v8art=1`). */
+  /** Spawn a 1–2 frame incandescent white death-silhouette flash for a dying medium/large enemy. */
   spawnDeathFlash(
     enemyId: string,
     x: number,

@@ -19,7 +19,7 @@ import { makeChainBlastPoints } from './shared';
 //   Escorts `boss_c9_escort_l/r` 140×196 (2×) = 70×98 logical, independent live parts at (±72, +14)
 //   gliding on opposing 2D raised-cosine hover arcs, each with its own part-bound wake & ground shadow.
 //
-// v0.8 (`?v8art=1`, assets/sprites/c9-boss, tools/spritegen/buildC9Boss.ts, task b9): the same sim parts carry three
+// v0.8 (assets/sprites/c9-boss, tools/spritegen/buildC9Boss.ts, task b9): the same sim parts carry three
 // heavy arctic assault hovercraft of one family — dark navy hulls on black rubber skirts with a bright steel rim, big
 // twin thrust fans at the stern, signal bands that name each craft (command red, port escort amber, starboard escort
 // green) — plus a render-only overlay: detached hover shadows (bobbing), the air-cushion snow ring, a blown-snow plume
@@ -421,7 +421,7 @@ export function v8C9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   target = [];
 }
 
-// ── Spec: legacy data with the flag off (byte-identical), hovercraft data with `?v8art=1` ─────────────────────────
+// ── v0.8 hovercraft boss visual spec ────────────────────────────────────────────────────────────────────────────
 
 export const BOSS_C9_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_c9_hovercraft_trio',

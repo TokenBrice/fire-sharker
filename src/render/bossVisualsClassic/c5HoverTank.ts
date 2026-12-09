@@ -19,7 +19,7 @@ import { makeChainBlastPoints } from './shared';
 // The spinning turbine layer therefore sits beneath the closed wing-shields and is physically revealed as the
 // pods glide outward; mirrored L/R layers give counter-rotating twin intakes.
 //
-// v0.8 (`?v8art=1`, assets/sprites/c5-boss, tools/spritegen/buildC5Boss.ts, wave 3 b5): the same sim parts carry a
+// v0.8 (assets/sprites/c5-boss, tools/spritegen/buildC5Boss.ts, wave 3 b5): the same sim parts carry a
 // giant armoured hovercraft fortress in deep blue-grey, bone white and signal orange — a broad hull riding a black
 // rubber skirt, two huge lift fans, a command bridge, the core as the heavy twin-gun turret (its roof hatch is the weak
 // point) and the two shield pods gliding in deep slide channels with 5-tube launchers that traverse toward the player —
@@ -295,7 +295,7 @@ export function v8C5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   target = [];
 }
 
-// ── Spec: legacy data with the flag off (byte-identical), hover-fortress data with `?v8art=1` ───────────────────────
+// ── v0.8 hover-fortress boss visual spec ────────────────────────────────────────────────────────────────────────
 
 export const BOSS_C5_VISUAL_SPEC: BossVisualSpec = {
   bossId: 'boss_c5_hover_tank',

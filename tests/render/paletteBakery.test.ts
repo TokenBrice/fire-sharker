@@ -1,7 +1,7 @@
 /**
  * Headless Palette Law & Code-Painted Core Sprite Audit.
  *
- * Bakes every surviving code-painted Core sprite (48 Core 2× sprites + 143 v0.8 1× FX sprites)
+ * Bakes every surviving code-painted Core sprite (49 Core 2× sprites + 667 v0.8 1× FX sprites)
  * in Node (zero WebGL/DOM) and verifies:
  *  - Exact manifest completeness, dimensions, layers, anchors, and byte-level determinism.
  *  - Core Atlas packing & VRAM envelope (`createHybridSpriteAtlas`).
@@ -106,7 +106,7 @@ const isMagenta = (r: number, g: number, b: number): boolean => {
 const isDark = (r: number, g: number, b: number): boolean => rgbToHsv(r, g, b).v <= 0.2;
 
 describe('code-painted Core bakery & geometry contracts', () => {
-  it('bakes all 48 surviving Core 2× sprites + 143 v0.8 1× FX sprites deterministically with valid dimensions & layers', () => {
+  it('bakes all 49 surviving Core 2× sprites + 667 v0.8 1× FX sprites deterministically with valid dimensions & layers', () => {
     expect(CORE_SPRITE_IDS).toHaveLength(49);
     expect(baked.size).toBe(CORE_SPRITE_IDS.length + V8_FX_SPRITE_IDS.length);
 

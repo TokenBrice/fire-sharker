@@ -73,11 +73,11 @@ export type BossWreckPhase = 'inactive' | 'seizure' | 'chain_detonation' | 'impl
 
 export interface HuskFx {
   active: boolean;
-  /** `'none'` only for v0.8 per-enemy wrecks (`?v8art=1`) of enemies without a legacy husk. */
+  /** `'none'` only for v0.8 per-enemy wrecks of enemies without a shared husk kind. */
   kind: HuskKind;
-  /** v0.8 (`?v8art=1`): enemy that left the husk, for its own wreck sprite; `null` otherwise. */
+  /** v0.8: enemy that left the husk, for its own wreck sprite; `null` otherwise. */
   enemyId: string | null;
-  /** v0.8 (`?v8art=1`): wreck going down in water (fades out, no smoke). */
+  /** v0.8: wreck going down in water (fades out, no smoke). */
   sinking: boolean;
   x: number;
   y: number;
