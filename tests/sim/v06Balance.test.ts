@@ -756,7 +756,8 @@ describe('v0.7 Release invariants — enemy_destructible_hangar radial fan & zer
           const fresh: number[] = activeEnemyIndices(world).filter((k) => !before.has(k));
           expect(fresh, `${where} member ${i} spawns`).toHaveLength(1);
           const slot = world.pools.enemies[fresh[0]!]!;
-          const { x, y, radiusFx: r } = slot;
+          // v0.8 R2 (P2-3): spline edge clearance uses bodyRadiusFx; spawn lead-in clears the full drawn box.
+          const { x, y, bodyRadiusFx: r } = slot;
           if (!(x + r < 0 || x - r > PLAYFIELD_W_FX || y + r < 0 || y - r > PLAYFIELD_H_FX)) {
             violations.push(`${where} #${i}/${ev.count} hitbox [${x - r}, ${x + r}] x [${y - r}, ${y + r}] overlaps the playfield`);
           }

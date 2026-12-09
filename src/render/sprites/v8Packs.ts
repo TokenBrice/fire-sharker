@@ -178,6 +178,9 @@ export interface V8UnitRig {
   readonly bank?: { readonly from: string; readonly base: string; readonly minVx: number };
   /** q2: prop overlay `${overlay}${drawn id minus base}_${n}` (n < count, every 2^shift ticks) over frames starting with `base`. */
   readonly props?: { readonly base: string; readonly overlay: string; readonly count: number; readonly shift: number };
+  // s2: baked-hull muzzle sockets (logical px, facing down) for units whose guns are not separate split-turret sprites.
+  readonly muzzleSockets?: readonly Px[];
+  // end s2
 }
 
 const SHIP_SHADOW: Px = [3, 4];
@@ -211,13 +214,22 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_heavy_cruiser: {
     linkedTurret: 'v8_heavy_cruiser_turret',
     linkedSockets: [[0, 41], [0, -47]],
+    // s2: baked superfiring fore triple turret B (0, 27) and fore secondary twin mounts (±15, 10)
+    muzzleSockets: [[0, 27], [-15, 10], [15, 10]],
+    // end s2
     wakeY: -68,
     bowWakeY: 67,
     wakeScale: 1.55,
     shadow: SHIP_SHADOW,
     shadowAlpha: 0.62, // f1: darker water shadow to the lower-right (was 0.48)
   },
-  enemy_heavy_landship: { linkedSockets: [[0, 11], [0, -15]], shadow: [5, 6] },
+  enemy_heavy_landship: {
+    linkedSockets: [[0, 11], [0, -15]],
+    // s2: flank hull sponson gun muzzles (±22, 0)
+    muzzleSockets: [[-22, 0], [22, 0]],
+    // end s2
+    shadow: [5, 6],
+  },
   enemy_fuel_depot: { shadow: STRUCTURE },
   enemy_desert_shutter_bunker: { shadow: STRUCTURE },
   enemy_destructible_hangar: { shadow: STRUCTURE },
@@ -232,7 +244,12 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_destructible_bridge: { shadow: EMPLACEMENT },
   // end u1
   // ── u2 (c-rail pack, assets/sprites/c-rail/MAPPING.md): rail cars + Classic vehicles ──
-  enemy_rail_locomotive: { shadow: [4, 5] },
+  enemy_rail_locomotive: {
+    shadow: [4, 5],
+    // s2: front buffer-beam / prow battery (LOCO_FRONT 26 + LOCO_SHIFT 8 = 34)
+    muzzleSockets: [[0, 34]],
+    // end s2
+  },
   enemy_rail_flak_car: { turretRings: [[0, 0]], shadow: [4, 5] },
   enemy_rail_cannon_car: { turretRings: [[0, -2]], shadow: [4, 5] }, // q1: car art 2 px aft so rail-path cars couple
   enemy_heavy_crawler: { turretRings: [[0, -1]], shadow: [4, 5] },
@@ -249,7 +266,12 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
     bank: { from: 'v8l_torpedo_bomber_d08', base: 'v8l_torpedo_bomber_', minVx: 24 },
     props: { base: 'v8l_torpedo_bomber', overlay: 'v8l_torpedo_bomber_prop', count: 4, shift: 1 },
   },
-  enemy_glacier_gunship: { bank: { from: 'v8l_glacier_gunship_b0', base: 'v8l_glacier_gunship_', minVx: 24 } },
+  enemy_glacier_gunship: {
+    bank: { from: 'v8l_glacier_gunship_b0', base: 'v8l_glacier_gunship_', minVx: 24 },
+    // s2: twin underwing beam projector lenses (±13, 5)
+    muzzleSockets: [[-13, 5], [13, 5]],
+    // end s2
+  },
   // ── end q2 ──
   // u4 (c-small): the mine drone does not rotate; it loops a 4-frame warning-lamp pulse instead.
   enemy_cryo_mine_drone: { pulse: { base: 'v8s_cryo_mine_drone_', count: 4, shift: 3 } },
@@ -258,8 +280,16 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   // r1 (core-a, assets/sprites/core-a/MAPPING.md): S-1 Colossus boss drone, 4-frame rotor loop (2 ticks per frame)
   enemy_boss_drone: {
     pulse: { base: 'v8s_boss_drone_', count: 4, shift: 1 },
+    // s2: forward amber sensor-eye emitter (0, 3)
+    muzzleSockets: [[0, 3]],
+    // end s2
   }, // end r1
   // a1: align c-rail supply convoy truck contact shadow with sibling Track L ground vehicles
   enemy_supply_convoy_truck: { shadow: [4, 5] },
   // end a1
+  // s2 (re-freeze R2): baked-hull muzzle sockets for s2-air large units (assets/sprites/s2-air/MAPPING.md).
+  enemy_super_bomber: { muzzleSockets: [[0, 34], [0, -1]] },
+  enemy_retrofit_zeppelin: { muzzleSockets: [[-20, 32], [20, 32], [0, 12]] },
+  enemy_heavy_gunship: { muzzleSockets: [[0, -5], [-19, 11], [19, 11], [0, 22]] },
+  // end s2
 };

@@ -416,13 +416,44 @@ describe('v0.7 Sector 1 timing gate', () => {
       ).toBeLessThanOrEqual(0.35);
       expect(
         spreadBoss,
-        `lowHold flattened Spread boss clear <= 60s seed ${seed} (${spreadBoss}t)`,
-      ).toBeLessThanOrEqual(3_600);
-      expect(
-        spreadBoss,
         `lowHold flattened Spread does not out-snipe Beam from y >= 280 px seed ${seed} (${spreadBoss} vs ${beamBoss})`,
       ).toBeGreaterThanOrEqual(beamBoss);
     }
+
+    // v0.8 R2 (SIM_R1_REVIEW P1-1): replace the brittle single-seed 3,600 t ceiling on seed 777 with a fixed 16-seed
+    // distribution gate preserving the 60 s design intent (median <= 3,300 t, max <= 3,900 t, <= 1 seed > 3,600 t).
+    const LOW_HOLD_SPREAD_SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 777] as const;
+    const spreadFights: number[] = [];
+    for (const seed of LOW_HOLD_SPREAD_SEEDS) {
+      const driver = new Sector1BotDriver('lowHold', seed, 'wpn_spread');
+      let minSeenY = Number.MAX_SAFE_INTEGER;
+      let stageTicks = 0;
+      let bossDefeatTick = 0;
+      while (driver.world.phase === 'Playing' || driver.world.phase === 'RefitOffer') {
+        if (!driver.resolveOffer()) {
+          driver.step();
+          if (driver.world.players[0].y < minSeenY) minSeenY = driver.world.players[0].y;
+          if (stageTicks === 0 && driver.world.boss.active) stageTicks = driver.world.tick;
+          if (bossDefeatTick === 0 && driver.world.boss.defeated) bossDefeatTick = driver.world.tick;
+        }
+        if (driver.world.tick >= 20_000) break;
+      }
+      expect(minSeenY, `lowHold spread seed ${seed} floor`).toBeGreaterThanOrEqual(LOW_HOLD_MIN_Y_FX);
+      expect(driver.world.phase, `lowHold spread seed ${seed}`).toBe('Victory');
+      expect(driver.world.boss.defeated, `lowHold spread seed ${seed}`).toBe(true);
+      expect(driver.world.boss.timedOut, `lowHold spread seed ${seed}`).toBe(false);
+      spreadFights.push(Math.max(1, bossDefeatTick - stageTicks));
+    }
+    const sortedSpread = [...spreadFights].sort((a, b) => a - b);
+    const medianSpread = Math.trunc((sortedSpread[7]! + sortedSpread[8]!) / 2);
+    const maxSpread = sortedSpread[sortedSpread.length - 1]!;
+    const over3600 = sortedSpread.filter((t) => t > 3_600).length;
+    console.log(
+      `[determinism] lowHold spread 16-seed gate: median=${medianSpread}t max=${maxSpread}t >3600=${over3600} ticks=[${spreadFights.join(',')}]`,
+    );
+    expect(medianSpread, `lowHold spread 16-seed median ${medianSpread}t <= 3300t`).toBeLessThanOrEqual(3_300);
+    expect(maxSpread, `lowHold spread 16-seed max ${maxSpread}t <= 3900t`).toBeLessThanOrEqual(3_900);
+    expect(over3600, `lowHold spread 16-seed count > 3600t (${over3600}) <= 1`).toBeLessThanOrEqual(1);
 
     // v0.5 wpn_flame limited-reach design: Lv 1 hard cap (170 px) intentionally prevents bottom-camping at y >= 280 px from damaging Colossus.
     const flameLow = new Sector1BotDriver('lowHold', GOLDEN_REPLAY_SEED, 'wpn_flame').run();

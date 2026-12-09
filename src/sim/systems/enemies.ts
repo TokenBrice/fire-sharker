@@ -768,9 +768,14 @@ function stepEnemyAttacks(
       }
     }
     e.attackTimers[i] = enemyAttackCooldownTicks(world, registry, e, attack.cooldownTicks, radarBoostActive);
-    // v0.8 R1: multi-turret hulls fire each volley from a drawn muzzle (alternating through two), not mid-deck.
+    // v0.8 R2 (O1 conservative): require the hull centre to be on the playfield before firing, matching v0.7
+    // top-entry pressure even when a bow muzzle offset (`em.yFx > 0`) already projects onto the screen.
+    if (e.x < 0 || e.x > PLAYFIELD_W_FX || e.y < 0 || e.y > PLAYFIELD_H_FX) continue;
+    // v0.8 R1/R2: multi-turret hulls fire each volley from a drawn muzzle (alternating through two), not mid-deck.
     let originX = e.x;
     let originY = e.y;
+    let bindOffsetXFx = 0;
+    let bindOffsetYFx = 0;
     const emitters = attack.emitters;
     if (emitters !== undefined && emitters.length > 0) {
       const bit = 1 << i;
@@ -782,9 +787,11 @@ function stepEnemyAttacks(
       if (mx >= 0 && mx <= PLAYFIELD_W_FX && my >= 0 && my <= PLAYFIELD_H_FX) {
         originX = mx;
         originY = my;
+        bindOffsetXFx = em.xFx;
+        bindOffsetYFx = em.yFx;
       }
     }
-    spawnEnemyAttack(world, e.uid, originX, originY, attack, false, registry, e.isBossAdd);
+    spawnEnemyAttack(world, e.uid, originX, originY, attack, false, registry, e.isBossAdd, bindOffsetXFx, bindOffsetYFx);
   }
 }
 
@@ -888,6 +895,8 @@ export function spawnEnemyAttack(
   isBoss: boolean,
   registry: ContentRegistry,
   isBossAdd = false,
+  bindOffsetXFx = 0,
+  bindOffsetYFx = 0,
 ): void {
   // Defense-in-depth Origin-Readability Law gate: zero off-screen bullet/ordnance/beam spawns.
   if (originX < 0 || originX > PLAYFIELD_W_FX || originY < 0 || originY > PLAYFIELD_H_FX) return;
@@ -941,6 +950,8 @@ export function spawnEnemyAttack(
     b.isBoss = isBoss;
     const isBeam = populateBeamFields(b, attack);
     b.bindToSource = isBeam ? attack.bindToSource !== false : false;
+    b.bindOffsetXFx = b.bindToSource ? bindOffsetXFx : 0;
+    b.bindOffsetYFx = b.bindToSource ? bindOffsetYFx : 0;
     b.beamAngVelAng = attack.beamAngVelAng ?? 0;
     b.brakeAfterTicks = attack.brakeAfterTicks ?? 0;
     if (isBeam) {

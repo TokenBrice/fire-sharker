@@ -35,6 +35,23 @@ function startAfterburnerDash(world: WorldState, p: PlayerState, mask: number): 
   }
 }
 
+/**
+ * v0.8 R2: latches rising-edge inputs pressed during a hit-stop freeze so a tap-and-release strictly
+ * inside `hitStopTicks > 0` fires on the first live tick without double-firing buttons held from before the freeze.
+ */
+export function latchHitStopInputs(world: WorldState, p1Input: number, p2Input: number): void {
+  const takeoffLocked = world.timeline.takeoffTicksRemaining > 0;
+  for (const pilot of [0, 1] as const) {
+    const p = world.players[pilot];
+    const mask = (pilot === 0 ? p1Input : p2Input) & INPUT_MASK;
+    if (!takeoffLocked) {
+      const newlyPressed = mask & (~p.prevInputMask & INPUT_MASK);
+      p.hitStopLatchedInputMask |= newlyPressed;
+    }
+    p.prevInputMask = mask;
+  }
+}
+
 export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: number): InputFrame {
   const pressed: [number, number] = [0, 0];
   const held: [number, number] = [0, 0];
@@ -47,8 +64,9 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
   for (const pilot of [0, 1] as const) {
     const p = world.players[pilot];
     const mask = (pilot === 0 ? p1Input : p2Input) & INPUT_MASK;
-    const rising = takeoffLocked ? 0 : mask & (~p.prevInputMask & INPUT_MASK);
+    const rising = takeoffLocked ? 0 : (mask & (~p.prevInputMask & INPUT_MASK)) | (p.hitStopLatchedInputMask & INPUT_MASK);
     p.prevInputMask = mask;
+    p.hitStopLatchedInputMask = 0;
     held[pilot] = takeoffLocked ? 0 : mask;
     pressed[pilot] = rising;
 

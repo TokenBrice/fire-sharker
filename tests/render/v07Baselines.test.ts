@@ -292,8 +292,8 @@ function measure2pLv6Coverage(p1Weapon: WeaponId, p2Weapon: WeaponId, p1Mask = 0
  * `baseMaxPx` / `rowMaxPx` are the exact measured worst-case composed L4 footprints (logical px), re-measured
  * on the v0.8 shot art (v0.7 pins, for reference: Shrike 20,239 / 23,996, Bulwark 27,025 / 27,363,
  * Lancer 21,153 / 26,714, Wasp 20,719 / 20,784, Fire Shark 19,928 / 21,207, Bulwark+Fire Shark 23,599 / 24,195).
- * The two Fire Shark rows were re-pinned at the v0.8 §8 R1 sim re-freeze (spawn lead-in and split hit radii change
- * the live S1 targets inside the 110-tick window; was 27,302 / 27,924 and 29,952 / 30,179).
+ * Re-pinned at v0.8 §8 R1 and R2 (spawn lead-in, shifted early-tick spawns and split hit radii change live S1 targets
+ * inside the 110-tick window; every build remains >16.5 pp under the 50.0% / 48,600 px ceiling).
  */
 const COVERAGE_ROWS: readonly (readonly [
   label: string,
@@ -302,12 +302,12 @@ const COVERAGE_ROWS: readonly (readonly [
   baseMaxPx: number,
   rowMaxPx: number,
 ])[] = [
-  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 20_380, 24_133],
-  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 32_081, 32_467],
-  ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 23_225, 28_603],
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 20_719, 20_784],
-  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 27_331, 27_940],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 29_958, 30_176],
+  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 20_380, 24_129],
+  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 32_081, 32_469],
+  ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 23_225, 28_504],
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 20_390, 21_408],
+  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 27_343, 27_944],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 29_958, 30_261],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();
@@ -361,10 +361,10 @@ describe('v07 Wave 3.2G — 2P Lv 6 (+ Capstone) L4_PlayerFire coverage gate (v0
     60_000,
   );
 
-  it('headline worst case is Bulwark+Bulwark (wpn_flame mirror) at 32,467 px (33.40%) — 16.60 pp of headroom', () => {
+  it('headline worst case is Bulwark+Bulwark (wpn_flame mirror) at 32,469 px (33.40%) — 16.60 pp of headroom', () => {
     const worstOf = (p1: WeaponId, p2: WeaponId): number => Math.max(...measureRow(p1, p2).map((r) => r.maxCoveredPx));
     const headline = worstOf('wpn_flame', 'wpn_flame');
-    expect(headline).toBe(32_467);
+    expect(headline).toBe(32_469);
     expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.334, 3);
     // Every other mandatory row (incl. Bulwark+Fire Shark) sits strictly below the headline worst case.
     for (const [label, p1Weapon, p2Weapon] of COVERAGE_ROWS) {

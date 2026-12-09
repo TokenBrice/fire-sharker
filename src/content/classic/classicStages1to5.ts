@@ -333,9 +333,9 @@ export const CLASSIC_STAGE_1: SectorDef<'classic_s1'> = {
  *   r251..252 Harbor basin canal (100% water) · r253..255 Final harbor quay (solid land c4..17)
  */
 const S2_EVENTS: readonly ScrollSpawnEventDef[] = [
-  // Opening swamp grassland tank push + cross-screen scout squadrons.
-  groundColumn(rowPx(23), 'enemy_light_tank', 2, 24, colX(5), 2_000, H_S2),
+  // Opening swamp grassland tank push + cross-screen scout squadrons (v0.8 R2: row 24 clears light-tank lead-in).
   flock(24, 'enemy_scout_fighter', 'sweep_left_wave', 4, 14, X_STEP_RIGHT, H_S2, { formationId: 1, ...SQUADRON }),
+  groundColumn(rowPx(24), 'enemy_light_tank', 2, 24, colX(5), 2_000, H_S2),
   // Swamp tarmac outpost hangar #1 (r27, cols 15..17 all TARMAC 9).
   ground(rowPx(27), 'enemy_destructible_hangar', colX(16), H_S2),
   groundColumn(rowPx(32), 'enemy_infantry_squad', 2, 16, colX(6), 500, H_S2),
@@ -445,9 +445,9 @@ export const CLASSIC_STAGE_2: SectorDef<'classic_s2'> = {
  *   r182..271 Open-ocean battleship engagement (100% water across all 20 cols)
  */
 const S3_EVENTS: readonly ScrollSpawnEventDef[] = [
-  // Open Ocean Armada 1 (r22..126): gunboats, destroyers, sea convoy, heavy cruiser #1 & carrier aces.
-  groundColumn(rowPx(23), 'enemy_gunboat', 2, 24, colX(6), 2_000, H_S3),
+  // Open Ocean Armada 1 (r22..126): gunboats, destroyers, sea convoy, heavy cruiser #1 & carrier aces (v0.8 R2: row 25 clears gunboat lead-in).
   flock(24, 'enemy_scout_fighter', 'sweep_right_wave', 4, 16, X_STEP_LEFT, H_S3, { formationId: 1, ...SQUADRON }),
+  groundColumn(rowPx(25), 'enemy_gunboat', 2, 24, colX(6), 2_000, H_S3),
   groundColumn(rowPx(30), 'enemy_gunboat', 2, 24, colX(13), -1_500, H_S3),
   flock(176, 'enemy_scout_fighter', 'sweep_left_wave', 4, 14, X_STEP_RIGHT, H_S3, { formationId: 2, ...SQUADRON }),
   ground(rowPx(37), 'enemy_destroyer', colX(10), H_S3),
@@ -663,8 +663,8 @@ export const CLASSIC_STAGE_4: SectorDef<'classic_s4'> = {
  *   r148..271 Inner olive tarmac complex, chevron airstrip & girder gantry (100% solid land)
  */
 const S5_EVENTS: readonly ScrollSpawnEventDef[] = [
-  // Opening bomber & fighter raid over the outer olive concrete complex (authentic RE Stage 5 opening!).
-  flock(16, 'enemy_torpedo_bomber', 'bomber_cruise_sweep', 1, 0, 0, H_S5),
+  // Opening bomber & fighter raid over the outer olive concrete complex (authentic RE Stage 5 opening!; v0.8 R2: 31 clears bomber lead-in).
+  flock(31, 'enemy_torpedo_bomber', 'bomber_cruise_sweep', 1, 0, 0, H_S5),
   flock(32, 'enemy_scout_fighter', 'sweep_right_wave', 4, 16, X_STEP_LEFT, H_S5, { formationId: 1, ...SQUADRON }),
   groundColumn(rowPx(28), 'enemy_light_tank', 2, 24, colX(4), 1_500, H_S5),
   ground(rowPx(34), 'enemy_aa_turret', colX(15), H_S5),

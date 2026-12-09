@@ -191,7 +191,7 @@ function buildStage6Events(): ScrollSpawnEventDef[] {
   const k = stageKit(S6_HP);
   return [
     // Olive desert outcrops & opening dune ridge (r23..47, 100% solid desert land).
-    k.ground(R(23), 'enemy_light_tank', C(5)),
+    k.ground(R(24), 'enemy_light_tank', C(5)),
     // Squadron 1: mirror opening desert interceptor sweeps (ROM 0x3B opening flocks).
     k.air(80, 'enemy_dune_skimmer', 3, TIGHT, 'sweep_right_wave', -2_560, { formationId: 1 }),
     k.air(80, 'enemy_dune_skimmer', 3, TIGHT, 'sweep_left_wave', 2_560, { formationId: 1 }),
@@ -434,7 +434,7 @@ function buildStage8Events(): ScrollSpawnEventDef[] {
   const k = stageKit(S8_HP);
   return [
     // High-seas approach (r23..65, 100% open deep ocean c0..19): massive opening air & gunboat waves (ROM 0x3B + 0x1E).
-    k.sea(R(23), 'enemy_gunboat', C(6), { count: 2, spacingTicks: LOOSE, xStepBps: 2_000 }),
+    k.sea(R(24), 'enemy_gunboat', C(6), { count: 2, spacingTicks: LOOSE, xStepBps: 2_000 }),
     // Squadron 1: mirror carrier-wing opening sweeps.
     k.air(80, 'enemy_carrier_ace', 3, TIGHT, 'sweep_right_wave', -2_560, { formationId: 1 }),
     k.air(80, 'enemy_carrier_ace', 3, TIGHT, 'sweep_left_wave', 2_560, { formationId: 1 }),
@@ -557,7 +557,7 @@ function buildStage9Events(): ScrollSpawnEventDef[] {
   const k = stageKit(S9_HP);
   return [
     // Glacial ice shelf & ridge entry (r23..104, 100% solid arctic land).
-    k.ground(R(23), 'enemy_radar_spire', C(5)),
+    k.ground(R(25), 'enemy_radar_spire', C(5)),
     // Squadron 1: mirror cryo interceptor sweeps over the frozen ridges.
     k.air(80, 'enemy_cryo_interceptor', 3, TIGHT, 'sweep_right_wave', -2_560, { formationId: 1 }),
     k.air(80, 'enemy_cryo_interceptor', 3, TIGHT, 'sweep_left_wave', 2_560, { formationId: 1 }),

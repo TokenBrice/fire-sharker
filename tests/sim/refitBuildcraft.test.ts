@@ -780,6 +780,8 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
     orb.active = false;
 
     // Tractor Array: a medal 40 px away is magnetized and pulled toward the pilot until collected.
+    // Keep pilot mid-field so `p.x + 40 px` stays strictly inside R2's [8, 262] px pickup spawn X clamp.
+    p.x = 34_560;
     spawnPickup(world, 'medal', p.x + 10_240, p.y, 0);
     const medal = world.pools.pickups.find((pk) => pk.active && pk.kind === 'medal')!;
     stepWorld(world, 0, 0, REG);

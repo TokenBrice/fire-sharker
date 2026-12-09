@@ -39,7 +39,7 @@ export const SECTOR_1: SectorDef = {
       durationTicks: 1_080,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 5, enemyId: 'enemy_infantry_squad', count: 3, spacingTicks: 18,
+        { atTick: 14, enemyId: 'enemy_infantry_squad', count: 3, spacingTicks: 18,
           xFracBps: 1_500, xStepBps: 1_800, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 55, enemyId: 'enemy_light_tank', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
@@ -101,7 +101,7 @@ export const SECTOR_1: SectorDef = {
               weight: 1,
               events: [
                 // River Reapers: right-edge wave sweep (Squadron-Wipe Bonus #2).
-                { atTick: 0, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
+                { atTick: 11, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
                   path: 'spline', splineId: 'sweep_left_wave', formationId: 2, formationBonusDrop: 'medal_cache' },
               ],
@@ -109,7 +109,7 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
+                { atTick: 15, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 's_curve_right' },
                 { atTick: 45, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
@@ -123,7 +123,7 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
+                { atTick: 15, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'carrier_launch_left' },
                 { atTick: 40, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                   xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
@@ -132,7 +132,7 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
+                { atTick: 13, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'dive_hook_left' },
               ],
             },
@@ -144,14 +144,14 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 14,
+                { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'pincer_right_to_left' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 50,
+                { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 50,
                   xFracBps: 3_000, xStepBps: 4_000, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
                 { atTick: 25, enemyId: 'enemy_scout_fighter', count: 2, spacingTicks: 18,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'pincer_dive_left' },
@@ -167,9 +167,9 @@ export const SECTOR_1: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #2 -> guaranteed Power pickup.
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 10, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
+              { atTick: 12, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 's_curve_left' },
               { atTick: 60, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                 xFracBps: 6_500, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
@@ -181,9 +181,9 @@ export const SECTOR_1: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 15, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 65,
+              { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 65,
                 xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 35, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'pincer_left_to_right' },
@@ -203,7 +203,7 @@ export const SECTOR_1: SectorDef = {
       durationTicks: 1_080,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 5, enemyId: 'enemy_shutter_bunker', count: 1, spacingTicks: 0,
+        { atTick: 30, enemyId: 'enemy_shutter_bunker', count: 1, spacingTicks: 0,
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 60, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
@@ -274,14 +274,14 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
+                { atTick: 15, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 's_curve_right' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
+                { atTick: 15, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 's_curve_left' },
                 { atTick: 45, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                   xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
@@ -295,14 +295,14 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 14,
+                { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'pincer_left_to_right' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
+                { atTick: 15, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'carrier_launch_right' },
                 { atTick: 45, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
@@ -316,7 +316,7 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
+                { atTick: 15, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'uturn_right_high' },
                 { atTick: 45, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
@@ -325,7 +325,7 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 18,
+                { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'pincer_dive_right' },
                 { atTick: 45, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 25,
                   xFracBps: 2_800, xStepBps: 4_400, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
@@ -341,7 +341,7 @@ export const SECTOR_1: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #3 -> guaranteed Power pickup.
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 15, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'uturn_center_left' },
@@ -355,7 +355,7 @@ export const SECTOR_1: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 20, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'pincer_dive_right' },
@@ -377,7 +377,7 @@ export const SECTOR_1: SectorDef = {
       durationTicks: 1_140,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 5, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
+        { atTick: 38, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 45, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
@@ -445,14 +445,14 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 14,
+                { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'pincer_dive_right' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
+                { atTick: 15, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'uturn_left_high' },
               ],
             },
@@ -464,7 +464,7 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
+                { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'pincer_left_to_right' },
                 { atTick: 45, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
@@ -473,7 +473,7 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 12,
+                { atTick: 13, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 12,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'carrier_launch_left' },
               ],
             },
@@ -485,7 +485,7 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
+                { atTick: 36, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                   xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
                 { atTick: 20, enemyId: 'enemy_scout_fighter', count: 2, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 's_curve_left' },
@@ -496,7 +496,7 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
+                { atTick: 12, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 's_curve_right' },
                 { atTick: 45, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
                   xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
@@ -512,9 +512,9 @@ export const SECTOR_1: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #4 -> guaranteed Power pickup (Lv 2/3 pre-Boss-1 on clean run).
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 10, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
+              { atTick: 12, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'rear_climb_right' },
               { atTick: 60, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
@@ -526,7 +526,7 @@ export const SECTOR_1: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 15, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'spline', splineId: 'uturn_center_right' },
@@ -549,7 +549,7 @@ export const SECTOR_1: SectorDef = {
       scrollSpeedFx: SCROLL_BASE_FX,
       isBreatherTail: true,
       events: [
-        { atTick: 5, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 30,
+        { atTick: 38, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 30,
           xFracBps: 1_500, xStepBps: 5_500, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 50, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },

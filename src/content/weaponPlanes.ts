@@ -201,8 +201,8 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     logicalH: 22,
     halfSpanPx: 10,
     noseOffsetFx: 2_048,
-    // v0.8 R1: pilot-p `v8p_player_fighter` 36x32 (x ±18, nose -16, tail +16).
-    hullHalfWFx: 4_608,
+    // v0.8 R2: v7-planes-props `v8s_plane_flamer_p1_b*` 34x32 (x ±17, nose -16, tail +16).
+    hullHalfWFx: 4_352,
     hullNoseFx: 4_096,
     hullTailFx: 4_096,
     hitboxRadiusFx: 512,
@@ -231,10 +231,10 @@ export const WEAPON_PLANES: Readonly<Record<WeaponId, WeaponPlaneDef>> = {
     logicalH: 26,
     halfSpanPx: 14,
     noseOffsetFx: 2_560,
-    // v0.8 R1: provisional until the props pack lands: v0.7 28x26 at the Fire Shark's v0.8 growth (~40x38).
-    hullHalfWFx: 5_120,
-    hullNoseFx: 4_608,
-    hullTailFx: 5_120,
+    // v0.8 R2: v7-planes-props `v8s_plane_flame_p1_b*` 42x37 (max over bank frames: x ±21, nose -19, tail +18; twin props inside).
+    hullHalfWFx: 5_376,
+    hullNoseFx: 4_864,
+    hullTailFx: 4_608,
     hitboxRadiusFx: 576,
     moveSpeedFx: 608,
     focusSpeedFx: 304,

@@ -491,8 +491,8 @@ describe('Toaplan Level Engine — integer piecewise-spline flight', () => {
       ],
     });
     const registry = buildRegistry({ sectors: [edge], sectorOrder: [T_SPLINE] });
-    // v0.8 D5: the edge push clears the sprite-sized shot-hit radius (scout 10.1 px; body radius stays 9 px).
-    const radius = CONTENT_REGISTRY.enemies.enemy_scout_fighter.shotHitRadiusFx ?? 0;
+    // v0.8 R2 (P2-3): spline edge clearance uses the body radius (scout 9 px); spawn lead-in clears the full drawn box.
+    const radius = CONTENT_REGISTRY.enemies.enemy_scout_fighter.hitboxRadiusFx;
     const spawn = (splineId: string, xStepBps: number, index: number): readonly [number, number] => {
       const world = makeWorld(registry, T_SPLINE);
       spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'spline', splineId, xFracBps: -1, xStepBps }), index, registry);

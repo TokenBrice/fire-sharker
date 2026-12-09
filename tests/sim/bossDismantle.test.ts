@@ -735,7 +735,10 @@ describe('boss phase adds', () => {
     expect(bossAdds(world)).toHaveLength(2);
     const first = bossAdds(world).find((e) => e.enemyId === 'enemy_missile_corvette')!;
     expect(first).toBeDefined();
-    expect(first.y).toBe(-4_096);
+    // v0.8 R2 (P2-1): phase adds slide in from off-screen with lead-in before reaching their authored spawnY (-4_096).
+    expect(first.spawnY).toBe(-4_096);
+    expect(first.leadInTicks).toBeGreaterThan(0);
+    expect(first.y).toBeLessThan(first.spawnY);
     expect(first.vy).toBe(corvette.moveSpeedFx);
     expect(first.scoreValue).toBe(corvette.bonusScore);
     expect(first.capacitorValue).toBe(corvette.capacitorValue);
@@ -756,7 +759,8 @@ describe('boss phase adds', () => {
     expect(boss.phaseAddsPaid).toBe(false);
 
     const ctx = getLiveOverhaulContext(world, REGISTRY);
-    for (let i = 0; i < 20; i++) stepMotionAndEnemyAI(world, REGISTRY, ctx);
+    const slideTicks = Math.max(first.leadInTicks, second.leadInTicks) + 20;
+    for (let i = 0; i < slideTicks; i++) stepMotionAndEnemyAI(world, REGISTRY, ctx);
     expect(first.y).toBeGreaterThan(0);
     expect(second.y).toBeGreaterThan(0);
   });

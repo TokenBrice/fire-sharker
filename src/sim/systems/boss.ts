@@ -15,6 +15,7 @@ import type {
   ContentRegistry,
   EnemyAttackDef,
   EnemyAttackPattern,
+  EnemyDef,
   PointBlankHazardDef,
   SpawnEventDef,
 } from '@content/types';
@@ -64,6 +65,7 @@ import type { BossRuntimeState, PlayerState, WorldState } from '@sim/state/world
 import { addScore, awardExtend } from './economy';
 import { cancelBeamsForSource, computeBeamMaxAgeTicks, populateBeamFields } from './enemies';
 import { grantFullDismantleReroll } from './refitOffer';
+import { ENTRY_STEP, pathEntryStep, spawnLeadInTicks } from './spawnLeadIn';
 import { initEnemyShutter, initPathVelocity } from './timeline';
 import { threatRankDef } from './threat';
 
@@ -574,10 +576,12 @@ export function syncBoundBossBeams(world: WorldState): void {
     if (b.bindToSource) {
       const oldX = b.x;
       const oldY = b.y;
-      b.x = srcX;
-      b.y = srcY;
-      b.vx = srcX - oldX;
-      b.vy = srcY - oldY;
+      const targetX = srcX + b.bindOffsetXFx;
+      const targetY = srcY + b.bindOffsetYFx;
+      b.x = targetX;
+      b.y = targetY;
+      b.vx = targetX - oldX;
+      b.vy = targetY - oldY;
       if (b.secondarySourceEnemyUid < 0 && b.telegraphTicks === 0 && b.beamAngVelAng !== 0 && b.ageTicks > 0) {
         b.angleAng = (b.angleAng + b.beamAngVelAng) & (ANGLE_PERIOD - 1);
       }
@@ -1302,6 +1306,22 @@ function stepPhaseAdds(
 }
 
 /** Periodic boss summons (e.g. S2 Azure Dreadnought flight-deck catapults gated by `requiresPartId`). */
+/**
+ * v0.8 R2: slides an off-screen boss add or top-edge boss summon in from beyond the playfield edge,
+ * keeping it intangible (`leadInTicks > 0`) until it reaches its authored entry point `(spawnX, spawnY)`.
+ */
+function applyBossAddLeadIn(world: WorldState, slot: EnemySlot, def: EnemyDef): void {
+  if (def.visHalfWFx === undefined || def.visHalfHFx === undefined) return;
+  pathEntryStep(slot, world.timeline.scrollSpeedFx);
+  const leadIn = spawnLeadInTicks(slot.x, slot.y, ENTRY_STEP.dxFx, ENTRY_STEP.dyFx, def.visHalfWFx, def.visHalfHFx);
+  if (leadIn <= 0) return;
+  slot.leadInTicks = leadIn;
+  slot.leadInDxFx = ENTRY_STEP.dxFx;
+  slot.leadInDyFx = ENTRY_STEP.dyFx;
+  slot.x -= leadIn * ENTRY_STEP.dxFx;
+  slot.y -= leadIn * ENTRY_STEP.dyFx;
+}
+
 function stepBossSummons(
   world: WorldState,
   registry: ContentRegistry,
@@ -1343,11 +1363,12 @@ function stepBossSummons(
       if (idx === -1) break;
       const slot = at(world.pools.enemies, idx);
       const hp = scaleBps(def.maxHpSub, summon.hpScaleBps);
+      const partSlot = summon.spawnFromPart === true ? reqSlot : null;
       const spawnX =
-        summon.spawnFromPart === true && reqSlot !== null
-          ? clampInt(reqSlot.x + (k - divTrunc(toSpawn - 1, 2)) * 2_048, 2_048, PLAYFIELD_W_FX - 2_048)
+        partSlot !== null
+          ? clampInt(partSlot.x + (k - divTrunc(toSpawn - 1, 2)) * 2_048, 2_048, PLAYFIELD_W_FX - 2_048)
           : clampInt(divTrunc(PLAYFIELD_W_FX * (k + 1), toSpawn + 1), 2_048, PLAYFIELD_W_FX - 2_048);
-      const spawnY = summon.spawnFromPart === true && reqSlot !== null ? clampInt(reqSlot.y, 2_048, PLAYFIELD_H_FX - 8_192) : 0;
+      const spawnY = partSlot !== null ? clampInt(partSlot.y, 2_048, PLAYFIELD_H_FX - 8_192) : 0;
       slot.enemyId = summon.enemyId;
       slot.layer = def.layer;
       slot.x = spawnX;
@@ -1373,6 +1394,7 @@ function stepBossSummons(
       slot.guaranteedDrop = def.guaranteedDrop ?? null;
       initEnemyShutter(slot, def);
       initPathVelocity(slot, def, summon.path);
+      if (partSlot === null) applyBossAddLeadIn(world, slot, def);
     }
   }
 }
@@ -1421,6 +1443,7 @@ function spawnPhaseAdds(
   slot.guaranteedDrop = event.guaranteedDrop ?? def.guaranteedDrop ?? null;
   initEnemyShutter(slot, def);
   initPathVelocity(slot, def, event.path);
+  applyBossAddLeadIn(world, slot, def);
   if (!slot.coopOnly) boss.spawnCursor += 1;
 }
 

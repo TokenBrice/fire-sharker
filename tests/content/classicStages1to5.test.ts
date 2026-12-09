@@ -545,7 +545,8 @@ describe('Classic Stages 1–5 — authentic set pieces, pacing & zero pop-in', 
           const fresh = world.pools.enemies.map((e, k) => (e.active && !before.has(k) ? k : -1)).filter((k) => k >= 0);
           expect(fresh, `${row.id} '${ev.splineId}' member ${i}`).toHaveLength(1);
           const slot = world.pools.enemies[fresh[0]!]!;
-          const { x, y, radiusFx: r } = slot;
+          // v0.8 R2: spline edge clearance uses bodyRadiusFx (matching v0.7 trajectories); spawn lead-in clears the full drawn box.
+          const { x, y, bodyRadiusFx: r } = slot;
           if (!(x + r < 0 || x - r > PLAYFIELD_W_FX || y + r < 0 || y - r > PLAYFIELD_H_FX)) {
             violations.push(`${row.id} '${ev.splineId}' #${i} overlaps playfield`);
           }

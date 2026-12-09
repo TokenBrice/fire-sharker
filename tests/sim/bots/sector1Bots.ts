@@ -723,13 +723,15 @@ function masteredInput(world: WorldState): number {
 export const LOW_HOLD_MIN_Y_FX = 280 * 256;
 const LOW_HOLD_TARGET_Y_FX = 296 * 256;
 const LOW_HOLD_MIN_STANDOFF_FX = 150 * 256;
+/** Only engage 50% FOCUS once within 24 px of the horizontal boss aim so slower planes don't lock anti-phase to sweeps. */
+const LOW_HOLD_FOCUS_BAND_FX = 24 * 256;
 
-function lowHoldAim(world: WorldState, p: PlayerState): number {
+function lowHoldAim(world: WorldState, p: PlayerState): { readonly dir: number; readonly aimX: number } {
   const boss = bossActive(world);
   if (!boss) {
     const pk = catchablePickup(world, p);
     if (pk !== null && pk.y >= LOW_HOLD_MIN_Y_FX - 6_144) {
-      return moveTo(p, pk.x, maxInt(LOW_HOLD_MIN_Y_FX, pickupIntercept(pk, LOW_HOLD_MIN_Y_FX)));
+      return { dir: moveTo(p, pk.x, maxInt(LOW_HOLD_MIN_Y_FX, pickupIntercept(pk, LOW_HOLD_MIN_Y_FX))), aimX: pk.x };
     }
   }
   const target = boss
@@ -738,17 +740,17 @@ function lowHoldAim(world: WorldState, p: PlayerState): number {
   const aimX = target === null ? divTrunc(PLAYFIELD_W_FX, 2) : predictX(p, target);
   const minY = target === null ? LOW_HOLD_MIN_Y_FX : maxInt(LOW_HOLD_MIN_Y_FX, target.y + LOW_HOLD_MIN_STANDOFF_FX);
   const holdY = clampInt(maxInt(LOW_HOLD_TARGET_Y_FX, minY), LOW_HOLD_MIN_Y_FX, PLAYER_MAX_Y_FX);
-  return moveTo(p, aimX, holdY, boss ? BOSS_AIM_DEADZONE_FX : AIM_DEADZONE_FX);
+  return { dir: moveTo(p, aimX, holdY, boss ? BOSS_AIM_DEADZONE_FX : AIM_DEADZONE_FX), aimX };
 }
 
 function lowHoldInput(world: WorldState): number {
   const p = world.players[0];
   if (p.status === 'PendingDeathbomb') return p.bombs > 0 ? INPUT_BIT.BOMB : 0;
   if (p.status !== 'Alive') return 0;
-  const desired = lowHoldAim(world, p);
+  const { dir: desired, aimX } = lowHoldAim(world, p);
   const danger = evaluateDanger(world, p, desired, LOW_HOLD_MIN_Y_FX);
   if (danger.doomed && canBomb(p)) return INPUT_BIT.BOMB;
-  const focusing = bossActive(world) && !danger.needEvade;
+  const focusing = bossActive(world) && !danger.needEvade && absInt(p.x - aimX) <= LOW_HOLD_FOCUS_BAND_FX;
   let dir = danger.needEvade ? danger.dirMask : desired;
   // Never push upward across the 280 px floor.
   if (p.y <= LOW_HOLD_MIN_Y_FX + effectiveMoveSpeedFx(p)) dir &= ~INPUT_BIT.UP;

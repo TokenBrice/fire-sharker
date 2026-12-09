@@ -39,7 +39,7 @@ export const SECTOR_5: SectorDef = {
       durationTicks: 1_320,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 35, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+        { atTick: 37, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
           xFracBps: 2_300, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
         // Frozen airbase hangar (destructible landmark, east shelf).
         { atTick: 80, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
@@ -107,14 +107,14 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                { atTick: 12, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 's_curve_right' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
+                { atTick: 19, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'rear_climb_right' },
                 { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'sweep_left_wave' },
@@ -128,7 +128,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                { atTick: 59, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 's_curve_left' },
@@ -137,7 +137,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                { atTick: 10, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
                   xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'sweep_right_wave' },
               ],
             },
@@ -149,7 +149,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
+                { atTick: 13, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'flank_entry_left' },
                 { atTick: 35, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'pincer_dive_right' },
@@ -158,7 +158,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                { atTick: 59, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'flank_entry_right' },
@@ -174,7 +174,7 @@ export const SECTOR_5: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #2 -> guaranteed Power pickup.
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               // Squadron 4: dual mirror pincers (one formationId -> medal cache).
               { atTick: 20, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 18,
@@ -191,7 +191,7 @@ export const SECTOR_5: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               // Mine drone on a figure-8 patrol (seeded along both lobes).
               { atTick: 20, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
@@ -214,7 +214,7 @@ export const SECTOR_5: SectorDef = {
       durationTicks: 1_320,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 35, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+        { atTick: 37, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
           xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
         // Frostbound heavy landship (twin linked turrets on the painted sockets, west ice shelf).
         { atTick: 80, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
@@ -287,14 +287,14 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                { atTick: 12, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 's_curve_left' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
+                { atTick: 13, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'flank_entry_right' },
                 { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 18,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'sweep_right_wave' },
@@ -308,7 +308,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                { atTick: 59, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'pincer_dive_left' },
@@ -317,7 +317,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                { atTick: 10, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'sweep_left_wave' },
               ],
             },
@@ -329,7 +329,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
+                { atTick: 19, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'rear_climb_left' },
                 // Mirror barrel loops: one interceptor clockwise, one counter-clockwise.
                 { atTick: 35, enemyId: 'enemy_cryo_interceptor', count: 1, spacingTicks: 0,
@@ -341,7 +341,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                { atTick: 59, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 16,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 's_curve_right' },
@@ -357,7 +357,7 @@ export const SECTOR_5: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #3 -> guaranteed Power pickup.
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 20, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'flank_entry_right' },
@@ -374,7 +374,7 @@ export const SECTOR_5: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 20, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'sweep_right_low' },
@@ -397,7 +397,7 @@ export const SECTOR_5: SectorDef = {
       durationTicks: 1_380,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 35, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+        { atTick: 37, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
           xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
         // Frozen airbase hangar (destructible landmark, east shelf).
         { atTick: 80, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
@@ -466,14 +466,14 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                { atTick: 12, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 's_curve_right' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
+                { atTick: 13, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'flank_entry_left' },
                 { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 3, spacingTicks: 20,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'sweep_right_wave' },
@@ -487,14 +487,14 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                { atTick: 10, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'sweep_left_wave' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                { atTick: 59, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'pincer_dive_right' },
@@ -508,7 +508,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
+                { atTick: 59, enemyId: 'enemy_glacier_gunship', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
                 { atTick: 30, enemyId: 'enemy_cryo_mine_drone', count: 2, spacingTicks: 40,
                   xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'rear_climb_left' },
@@ -517,7 +517,7 @@ export const SECTOR_5: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 0, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
+                { atTick: 12, enemyId: 'enemy_cryo_interceptor', count: 5, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 's_curve_left' },
               ],
             },
@@ -531,7 +531,7 @@ export const SECTOR_5: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #4 -> guaranteed Power pickup before S-5 Cryo-Carrier.
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 20, enemyId: 'enemy_cryo_interceptor', count: 4, spacingTicks: 18,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'sweep_right_wave' },
@@ -546,7 +546,7 @@ export const SECTOR_5: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               // Mine drone on a figure-8 patrol (seeded along both lobes).
               { atTick: 20, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
@@ -570,14 +570,14 @@ export const SECTOR_5: SectorDef = {
       scrollSpeedFx: SCROLL_BASE_FX,
       isBreatherTail: true,
       events: [
-        { atTick: 35, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
+        { atTick: 37, enemyId: 'enemy_radar_spire', count: 1, spacingTicks: 0,
           xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },
         // Frostbound heavy landship (twin linked turrets on the painted sockets, east shelf).
         { atTick: 75, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
         // Aerial Super Bomber gauntlet: top-entry cruise that parks for a 2 s broadside.
-        { atTick: 110, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
+        { atTick: 136, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'spline', splineId: 'bomber_pause_broadside' },
         { atTick: 150, enemyId: 'enemy_turret_grid_node', count: 1, spacingTicks: 0,
           xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S5_HP, path: 'scroll_ground' },

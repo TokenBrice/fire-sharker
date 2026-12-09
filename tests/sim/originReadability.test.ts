@@ -160,8 +160,8 @@ describe('v0.7 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
               const src = world.pools.enemies.find((e) => e.active && e.hpSub > 0 && e.uid === b.sourceEnemyUid);
               expect(src, `${sectorId} t=${world.tick} orphaned bound beam source=${b.sourceEnemyUid}`).toBeDefined();
               if (src !== undefined) {
-                expect(absInt(b.x - src.x), `${sectorId} t=${world.tick} beam origin dx`).toBeLessThanOrEqual(MAX_ORIGIN_DETACH_FX);
-                expect(absInt(b.y - src.y), `${sectorId} t=${world.tick} beam origin dy`).toBeLessThanOrEqual(MAX_ORIGIN_DETACH_FX);
+                expect(absInt(b.x - (src.x + b.bindOffsetXFx)), `${sectorId} t=${world.tick} beam origin dx`).toBeLessThanOrEqual(MAX_ORIGIN_DETACH_FX);
+                expect(absInt(b.y - (src.y + b.bindOffsetYFx)), `${sectorId} t=${world.tick} beam origin dy`).toBeLessThanOrEqual(MAX_ORIGIN_DETACH_FX);
               }
               if (b.secondarySourceEnemyUid >= 0) {
                 const srcB = world.pools.enemies.find(
@@ -622,5 +622,77 @@ describe('v0.7 Origin-Readability Law — Targeted Unit Guarantees', () => {
     }
     expect(sawChargeWarn, 'Phase 3 charge_lunge emits boss_attack_cue kind=charge_warn').toBe(true);
     expect(maxBossY).toBeGreaterThan(BOSSES.boss_s1_colossus.hoverYFx + fxFromInt(40));
+  });
+
+  it('v0.8 R2 (O1 conservative): blocks top-entering ships with bow muzzles from firing while hull y < 0, and keeps bound emitter beams locked to their wing projector', () => {
+    const quiet = makeQuietRegistry('sec_2_azure_armada');
+    const world = makeBossTestWorld('sec_2_azure_armada', 'wpn_beam');
+    world.players[0].x = fxFromInt(135);
+    world.players[0].y = fxFromInt(200);
+
+    // 1. Destroyer at y = -10 px has bow emitter at y + 29 = +19 px (on-screen), yet hull is off-screen -> MUST NOT fire.
+    const dIdx = allocEnemy(world);
+    const destroyer = world.pools.enemies[dIdx] as EnemySlot;
+    const dDef = ENEMIES.enemy_destroyer;
+    destroyer.enemyId = 'enemy_destroyer';
+    destroyer.layer = dDef.layer;
+    destroyer.x = fxFromInt(135);
+    destroyer.y = fxFromInt(-10);
+    destroyer.spawnX = destroyer.x;
+    destroyer.spawnY = destroyer.y;
+    destroyer.hpSub = dDef.maxHpSub;
+    destroyer.maxHpSub = dDef.maxHpSub;
+    destroyer.radiusFx = dDef.shotHitRadiusFx ?? dDef.hitboxRadiusFx;
+    destroyer.bodyRadiusFx = dDef.hitboxRadiusFx;
+    destroyer.path = 'sea_drift';
+    destroyer.shutterOpen = true;
+    destroyer.attackTimers = [1, 999];
+
+    stepWorld(world, 0, 0, quiet, { maxSectorIndex: 1 });
+    expect(world.pools.enemyBullets.some((b) => b.active)).toBe(false);
+
+    // Once hull enters field (y >= 0), fires cleanly from the bow emitter (+29 px).
+    destroyer.y = fxFromInt(20);
+    destroyer.attackTimers = [1, 999];
+    stepWorld(world, 0, 0, quiet, { maxSectorIndex: 1 });
+    const bowShots = world.pools.enemyBullets.filter((b) => b.active && b.sourceEnemyUid === destroyer.uid);
+    expect(bowShots.length).toBeGreaterThan(0);
+    // On firing tick, bullets moved one step from originY = destroyer.y + 29 px.
+    expect(absInt(bowShots[0]!.y - (destroyer.y + fxFromInt(29)))).toBeLessThanOrEqual(fxFromInt(4));
+
+    // 2. Glacier gunship bound beam stays locked to its underwing beam projector (-13, +5) px across movement.
+    const gIdx = allocEnemy(world);
+    const gunship = world.pools.enemies[gIdx] as EnemySlot;
+    const gDef = ENEMIES.enemy_glacier_gunship;
+    gunship.enemyId = 'enemy_glacier_gunship';
+    gunship.layer = gDef.layer;
+    gunship.x = fxFromInt(135);
+    gunship.y = fxFromInt(80);
+    gunship.spawnX = gunship.x;
+    gunship.spawnY = gunship.y;
+    gunship.hpSub = gDef.maxHpSub;
+    gunship.maxHpSub = gDef.maxHpSub;
+    gunship.radiusFx = gDef.shotHitRadiusFx ?? gDef.hitboxRadiusFx;
+    gunship.bodyRadiusFx = gDef.hitboxRadiusFx;
+    gunship.path = 'strafe_h';
+    gunship.vx = fxFromInt(1);
+    gunship.vy = 0;
+    gunship.shutterOpen = true;
+    gunship.attackTimers = [1];
+
+    stepWorld(world, 0, 0, quiet, { maxSectorIndex: 1 });
+    const beams = world.pools.enemyBullets.filter((b) => b.active && b.isBeam && b.sourceEnemyUid === gunship.uid);
+    expect(beams).toHaveLength(2);
+    for (const b of beams) {
+      expect(b.bindOffsetXFx).toBe(fxFromInt(-13));
+      expect(b.bindOffsetYFx).toBe(fxFromInt(5));
+      expect(b.x).toBe(gunship.x + fxFromInt(-13));
+      expect(b.y).toBe(gunship.y + fxFromInt(5));
+    }
+    stepWorld(world, 0, 0, quiet, { maxSectorIndex: 1 });
+    for (const b of beams) {
+      expect(b.x).toBe(gunship.x + fxFromInt(-13));
+      expect(b.y).toBe(gunship.y + fxFromInt(5));
+    }
   });
 });
