@@ -1,27 +1,21 @@
-// Core Sector 3 ("Foundry Rail Corridor", sec_3_foundry_rail) stage tile config (plan §5.3, task t3).
-// Coded exact-geometry hard-surface foundry terrain rasterised from `Sector3FoundryField`:
+// Core Sector 3 ("Foundry Rail Corridor", sec_3_foundry_rail) stage tile config (plan §5.3, wave8 q3 overhaul).
+// Hard-surface foundry terrain rasterised from `Sector3FoundryField`:
 //   - Dual animated molten slag troughs strictly at x <= 34 and x >= 236 (100% pixel-exact agreement),
-//     using the option-gated viscous `molten` flow weave (dark basalt crust islands drifting on deep
-//     crimson-red slag with thin incandescent orange/amber veins, tuned so orange flame & gold medals pop).
-//   - Three continuous vertical steel rail tracks at x = 68, 135, 202 with sleepers, specular rail heads,
-//     and rail turnout switches / points.
-//   - Three distinct foundry acts + bolted expansion bulkhead seams + unobstructed boss arena:
-//       * `act1_yard`       (48 rows = 768 px, loop): Outer Rail Yard — turnouts, trestles over dark basalt pits,
-//                                                     copper pipe runs with flanges, coolant sumps, overhead pipe bridges.
-//       * `act2_smelter`    (48 rows = 768 px, loop): Smelter Furnace Core — recessed glowing furnace grate pits,
-//                                                     circular crucible & coolant vats, transverse slag-pour chutes.
-//       * `act3_fortress`   (48 rows = 768 px, loop): Rail-Fortress Staging Deck — giant sunken rail turntables,
-//                                                     interlocking chamfered blast-armor plates, hazard chevron lanes.
-//       * `boss_arena`      (36 rows = 576 px, loop): Clean cool-slate fortress staging deck tuned so the dark-iron
-//                                                     & orange-glow Core S3 boss separates with razor clarity.
-//       * `seam_*`          (2-4 rows): Full-width riveted bulkhead girders with hazard bars sealing segment joins.
+//     driven by 4 seamlessly interchangeable 48x48 PixelLab molten lava flow variants (`slag_variants.png`)
+//     with chunky dark basalt crust islands, curved magma currents, and bright amber-gold flow cores.
+//   - Three continuous vertical steel rail tracks at x = 68, 135, 202 with clean rail heads & turnouts.
+//   - Asymmetric, non-mirrored foundry acts with calm macro value masses, dark-iron ember-slit grates
+//     (glow as <= 15% accent, zero bright orange fields in the player lane), and an E-W cross feature
+//     every ~1.2-1.5 screens (overhead steel gantry with long cast shadow, transverse copper pipe bridge,
+//     transverse slag channel crossing under a dark-iron grated bridge).
+//   - Asymmetric Boss Arena tuned with calmer cool-slate gunmetal + dark basalt anchor so the pale-cream-deck
+//     Core S3 Rail-Fortress War-Engine pops sharply.
 // Build: `node tools/tilegen/stage/build.mjs core_s3 [--preview <dir>] [--check]`.
 import {
   S3_RAIL_HALF_WIDTH,
   S3_RAIL_TRACK_CENTERS,
   S3_SLAG_LEFT_MAX_X,
   S3_SLAG_RIGHT_MIN_X,
-  Sector3FoundryField,
 } from '../../../../src/render/terrain/sector3Foundry.ts';
 import { join } from 'node:path';
 import { ORIGIN_X, SEA_ZONE } from '../../../../src/render/terrain/stageTiles/geometry.ts';
@@ -44,24 +38,18 @@ const T = 16;
 
 // ── Exact-geometry coded base & wall tiles ───────────────────────────────────────────────────────────────────────
 
-/** Clean riveted cool-slate gunmetal base deck tile (calm interior, crisp NW bevel, dark SE seam). */
+/** Clean calm riveted cool-slate gunmetal base deck tile (low micro-noise, crisp NW bevel, dark SE seam). */
 function gunmetalTile(M, K, variant) {
-  const t = new Uint8Array(256).fill(M[4]);
-  const body = variant === 1 ? M[3] : variant === 2 ? M[5] : M[4];
-  t.fill(body);
+  const body = variant === 1 ? M[3] : variant === 2 ? M[4] : M[3];
+  const t = new Uint8Array(256).fill(body);
   for (let i = 0; i < T; i++) {
-    t[i] = body === M[5] ? M[6] : M[5]; // subtle north bevel
-    t[i * T] = body === M[5] ? M[6] : M[5]; // subtle west bevel
-    t[15 * T + i] = M[2]; // south seam
-    t[i * T + 15] = M[2]; // east seam
+    t[i] = body === M[4] ? M[5] : M[4];
+    t[i * T] = body === M[4] ? M[5] : M[4];
+    t[15 * T + i] = M[2];
+    t[i * T + 15] = M[2];
   }
-  t[0] = M[6];
+  t[0] = M[5];
   t[15 * T + 15] = M[1];
-  // Restrained corner rivets (single clean pixel, zero checkerboard noise)
-  t[2 * T + 2] = M[6];
-  t[2 * T + 13] = M[3];
-  t[13 * T + 2] = M[3];
-  t[13 * T + 13] = M[2];
   return t;
 }
 
@@ -75,40 +63,37 @@ function wangSlagDeck(M, TR, K, mask) {
   const t = new Uint8Array(256).fill(CODE.DEEP);
   const deck = gunmetalTile(M, K, 0);
   if (mask === 10) {
-    // West retaining wall: slag on left (lx 0..3), lit deck parapet on right (lx 4..15)
     for (let y = 0; y < T; y++) {
       for (let x = 0; x < T; x++) {
         const p = y * T + x;
         if (x < 3) t[p] = CODE.SHELF;
-        else if (x === 3) t[p] = CODE.LAP; // animated hot slag meniscus hugging wall
-        else if (x === 4) t[p] = TR[10]; // baked 1st px hot slag-glow rim on wall base
-        else if (x === 5) t[p] = (y & 7) < 2 ? M[7] : TR[9]; // baked 2nd px warm rim + lit steel bracket
-        else if (x === 6) t[p] = M[7]; // crisp bright NW lit steel coping edge
-        else if (x >= 7 && x <= 10) t[p] = ((x + y) & 7) < 4 ? TR[7] : K; // hazard-striped parapet
-        else if (x === 11) t[p] = M[1]; // inner parapet curb shadow
-        else if (x === 12) t[p] = M[0]; // parapet drop shadow onto deck shoulder
+        else if (x === 3) t[p] = CODE.LAP;
+        else if (x === 4) t[p] = TR[10];
+        else if (x === 5) t[p] = TR[9];
+        else if (x === 6) t[p] = M[7];
+        else if (x >= 7 && x <= 10) t[p] = M[4];
+        else if (x === 11) t[p] = M[1];
+        else if (x === 12) t[p] = M[0];
         else t[p] = deck[p];
       }
     }
     return t;
   }
   if (mask === 5) {
-    // East retaining wall: shadowed deck parapet on left (lx 0..12), slag in hard cast shadow on right (lx 13..15)
     for (let y = 0; y < T; y++) {
       for (let x = 0; x < T; x++) {
         const p = y * T + x;
-        if (x >= 13) t[p] = CODE.DEEP_SH; // hard cast wall shadow onto east slag trough
-        else if (x === 12) t[p] = TR[10]; // baked 1st px hot slag-glow rim under shadowed east wall
-        else if (x === 11) t[p] = (y & 7) < 2 ? TR[9] : TR[8]; // baked 2nd px warm glow bounce on dark wall face
-        else if (x === 10) t[p] = K; // deep wall shadow lip
-        else if (x >= 6 && x <= 9) t[p] = ((x - y + 16) & 7) < 4 ? TR[6] : K; // hazard-striped parapet
-        else if (x === 5) t[p] = M[6]; // lit inner curb lip facing NW
+        if (x >= 13) t[p] = CODE.DEEP_SH;
+        else if (x === 12) t[p] = TR[10];
+        else if (x === 11) t[p] = TR[8];
+        else if (x === 10) t[p] = K;
+        else if (x >= 6 && x <= 9) t[p] = M[3];
+        else if (x === 5) t[p] = M[6];
         else t[p] = deck[p];
       }
     }
     return t;
   }
-  // Fallback for any other corner mask (not triggered on Sector 3's straight troughs, kept valid)
   for (let y = 0; y < T; y++) {
     for (let x = 0; x < T; x++) {
       const bit = (y < 8 ? (x < 8 ? 1 : 2) : (x < 8 ? 4 : 8));
@@ -120,9 +105,6 @@ function wangSlagDeck(M, TR, K, mask) {
 
 // ── Analytic Sector 3 sampler (100% faithful to Sector3FoundryField!) ──────────────────────────────────────────────
 
-const ANALYTIC_FIELD = new Sector3FoundryField('sec_3_foundry_rail');
-
-/** Exact Sector 3 solid vs slag sampler (bridges sit on L0d above slag, so base terrain under troughs is always SLAG). */
 function foundrySurfaceKind(x) {
   if (x <= S3_SLAG_LEFT_MAX_X || x >= S3_SLAG_RIGHT_MIN_X) return K_SLAG;
   return K_DECK;
@@ -131,15 +113,12 @@ function foundrySurfaceKind(x) {
 function foundryCheckPoints(rows) {
   const pts = [];
   for (let y = 8; y < rows * T; y += 16) {
-    // Slag troughs (strictly water/non-solid)
     for (const x of [6, 19, 33, 237, 251, 264]) pts.push({ x, y, kind: K_SLAG, water: true });
-    // Rail tracks & non-rail ground spawn corridors (strictly solid)
     for (const x of [36, 44, 59, 68, 100, 135, 170, 202, 226, 234]) pts.push({ x, y, kind: K_DECK, water: false });
   }
   return pts;
 }
 
-// Exclusions keep Track L landmarks strictly clear of all 3 active rail tracks (68, 135, 202) and center lanes
 const RAIL_AND_LANE_EXCLUSIONS = (rows) => {
   const list = [];
   for (let y = 16; y < rows * T; y += 32) {
@@ -150,15 +129,15 @@ const RAIL_AND_LANE_EXCLUSIONS = (rows) => {
   return list;
 };
 
-// ── Raster painting helpers (pixel-exact architectural features on the solid deck [35..235]) ─────────────────────
+// ── Main Config Export ───────────────────────────────────────────────────────────────────────────────────────────
 
 export function define({ P, root }) {
   const { K } = P;
   const S = P.ramps.sea;
   const M = P.ramps.metal; // 0..2 basalt/shadow, 3..7 gunmetal deck/steel, 8..11 ballast/sleeper, 12..13 coolant
-  const TR = P.ramps.trim; // 0..4 copper pipes, 5..7 hazard ochre, 8..12 baked slag rim & grate embers, 13 soot
+  const TR = P.ramps.trim; // 0..4 copper pipes, 5..7 hazard ochre, 8..12 baked slag rim & ember slits, 13 soot
 
-  // Load committed, cleaned, palette-locked 48x48 PixelLab organic textures (100% deterministic offline!)
+  // Load committed, cleaned, palette-locked PixelLab organic textures (100% deterministic offline!)
   const loadIndexedTex = (relPath, allowedCodes) => {
     const img = readPng(join(root, relPath));
     const grid = new Uint8Array(img.width * img.height);
@@ -174,36 +153,33 @@ export function define({ P, root }) {
     }
     return { w: img.width, h: img.height, grid };
   };
-  const slagTex = loadIndexedTex('assets/tiles/core_s3/slag_tex.png', S.slice(1, 7)); // D0..D5
+
+  // 4 distinct 48x48 seamless molten lava flow variants packed side-by-side in 192x48 `slag_variants.png`
+  const slagSheet = loadIndexedTex('assets/tiles/core_s3/slag_variants.png', S.slice(1, 7)); // D0..D5
   const basaltTex = loadIndexedTex('assets/tiles/core_s3/basalt_tex.png', [K, M[0], M[1], M[2]]);
 
-  // Build organic animated molten slag zones from the committed PixelLab crusted slag texture:
-  // Dark basalt crust plates (D0/D1) stay rock-steady (zero shimmer), while deep crimson & blazing orange/amber
-  // magma fissures (D2..D5) pulse & slowly creep [0,1,1,0] px across the 4 frames; interior-only per-variant
-  // heat shifts break up 48 px repetition while preserving 100% seamless block borders!
   const SLAG_ROLE_BY_CODE = new Map(S.slice(1, 7).map((c, idx) => [c, `D${idx}`]));
   const SHADE_ROLE = { SH: 'SH', D0: 'SH', D1: 'SH', D2: 'D0', D3: 'D1', D4: 'D2', D5: 'D3', H0: 'D2', H1: 'D3', H2: 'D3' };
   const DARKER_ROLE = { SH: 'SH', D0: 'SH', D1: 'D0', D2: 'D1', D3: 'D2', D4: 'D3', D5: 'D4' };
   const SHELF_ROLE = { D0: 'D1', D1: 'D2', D2: 'H0', D3: 'H1', D4: 'H2', D5: 'H2' };
   const modPat = (a) => ((a % PAT) + PAT) % PAT;
+
+  const slagSample = (v, x, y) => {
+    const vx = (v & 3) * PAT + modPat(x);
+    return SLAG_ROLE_BY_CODE.get(slagSheet.grid[modPat(y) * slagSheet.w + vx]) ?? 'D0';
+  };
+
+  // Multi-variant animated molten slag: dark basalt crust islands (D0/D1) stay rock-steady (zero shimmer!),
+  // while blazing orange/amber magma flow cores (D4/D5) slowly pulse & drift [0, 1, 1, 0] along the river current!
   const slagDeep = (x, y, f, v) => {
-    const raw = SLAG_ROLE_BY_CODE.get(slagTex.grid[modPat(y) * PAT + modPat(x)]) ?? 'D0';
-    // Slow convective fissure pulse across 4 frames (only hot fissure pixels move/breathe; crust stays locked!)
+    const raw = slagSample(v, x, y);
     const drift = [0, 1, 1, 0][f];
-    const from = SLAG_ROLE_BY_CODE.get(slagTex.grid[modPat(y - drift) * PAT + modPat(x)]) ?? raw;
+    const from = slagSample(v, x, y - drift);
     const isHot = (r) => r === 'D4' || r === 'D5';
     let role = raw;
-    if (isHot(from) && !isHot(raw) && (raw === 'D2' || raw === 'D3')) role = 'D4';
-    else if (raw === 'D5' && ((f === 2 && ((x + y) & 1) === 0) || (f === 3 && ((x + y) & 3) === 0))) role = 'D4';
+    if (isHot(from) && (raw === 'D3' || raw === 'D4')) role = from;
+    else if (raw === 'D5' && f === 2 && ((x + y) & 1) === 0) role = 'D4';
     else if (raw === 'D4' && f === 1 && ((x * 3 + y * 5 + v) & 7) === 0) role = 'D5';
-    // Interior-only per-variant heat variation (never alters 4 px border so 48x48 blocks stitch seamlessly)
-    if (v > 0 && x >= 4 && x < PAT - 4 && y >= 4 && y < PAT - 4) {
-      const n = hash((x >> 3) + v * 7, (y >> 3) + v * 13, 83);
-      if (v === 1 && role === 'D4' && n < 0.35) role = 'D5';
-      else if (v === 2 && role === 'D5' && n < 0.55) role = 'D4';
-      else if (v === 2 && role === 'D3' && n < 0.35) role = 'D2';
-      else if (v === 3 && role === 'D2' && n < 0.35) role = 'D3';
-    }
     return role;
   };
   const slagShelf = (x, y, f, v) => SHELF_ROLE[slagDeep(x, y, f, v)] ?? 'H0';
@@ -215,7 +191,7 @@ export function define({ P, root }) {
     [SEA_ZONE.SHELF_SH]: (x, y, f, v) => SHADE_ROLE[slagShelf(x, y, f, v)] ?? 'D1',
   };
 
-  const isSlagEdge = () => false; // Hard steel retaining walls — never sand/beach
+  const isSlagEdge = () => false;
 
   return {
     kit: null,
@@ -229,8 +205,8 @@ export function define({ P, root }) {
       coast: { shelfMin: 8, shelfSpan: 4, foamR: 2.0, darkT: 0.62, reefT: 0.99 },
       lapLevel: [1, 2, 2, 1],
       glint: ['D4', 'D5', 'F1'],
-      glintCell: 52,
-      glintChance: 26,
+      glintCell: 56,
+      glintChance: 22,
     },
     semantic: {
       waterKind: K_SLAG,
@@ -249,21 +225,15 @@ export function define({ P, root }) {
     ],
     pickBase(m, ids, i, j) {
       if (m === SLAG) return ids[0];
-      return ids[hash(i, j, 41) < 0.65 ? 0 : hash(i, j, 42) < 0.5 ? 1 : 2];
+      return ids[hash(i, j, 41) < 0.70 ? 0 : hash(i, j, 42) < 0.5 ? 1 : 2];
     },
-    /**
-     * Authoritative hard-surface architectural raster pass (rails, turnouts, basalt sub-pits, glowing grates,
-     * copper pipes with flanges, circular turntables, crucible & cooling vats, retaining walls with baked warm
-     * slag rim glow, cast shadows, and bolted expansion bulkheads).
-     * Strictly preserves water/solid classification: solid deck pixels ONLY receive non-water codes (K, M, TR),
-     * slag trough pixels ONLY receive slag/sea special codes (CODE.*).
-     */
+
     landPass(r, W, H, { chunk, sea, wyOfR, padRows }) {
       let painted = 0;
       const chunkH = chunk.rows * T;
       const mod = (a, n) => ((a % n) + n) % n;
 
-      // Safe writers that NEVER cross the water/solid boundary (guaranteeing 100% agreement!)
+      // Safe writers that NEVER cross the water/solid boundary (100% agreement!)
       const putSolid = (lx, R, code) => {
         if (lx <= S3_SLAG_LEFT_MAX_X || lx >= S3_SLAG_RIGHT_MIN_X) return;
         const px = lx - ORIGIN_X;
@@ -286,55 +256,75 @@ export function define({ P, root }) {
         return r[R * W + px];
       };
 
-      // Helper: fill a solid rectangle with 45° SE hard cast shadow on the deck
-      const paintRaisedBlock = (x0, x1, r0, r1, fillCode, hiCode, shCode, castLen = 0) => {
+      // Helper: raised sunlit steel platform with chamfered corners, subtle architectural bay seams & hard 45° SE shadow
+      const paintRaisedBlock = (x0, x1, r0, r1, fillCode, hiCode, shCode, castLen = 7, chamfer = 5) => {
+        const inside = (lx, R) => {
+          if (lx < x0 || lx > x1 || R < r0 || R > r1) return false;
+          if (chamfer <= 0) return true;
+          const dW = lx - x0, dE = x1 - lx, dS = R - r0, dN = r1 - R;
+          return dW + dS >= chamfer && dE + dS >= chamfer && dW + dN >= chamfer && dE + dN >= chamfer;
+        };
         if (castLen > 0) {
           for (let R = r0 - castLen; R <= r1 - 1; R++) {
             for (let lx = x0 + 1; lx <= x1 + castLen; lx++) {
-              if (lx >= x0 && lx <= x1 && R >= r0 && R <= r1) continue;
-              const dx = lx > x1 ? lx - x1 : 0;
-              const dy = R < r0 ? r0 - R : 0;
-              if (dx <= castLen && dy <= castLen && lx - x0 >= 1 && r1 - R >= 1) {
-                putSolid(lx, R, (dx <= 2 || dy <= 2) ? K : M[0]);
+              if (inside(lx, R)) continue;
+              for (let k = 1; k <= castLen; k++) {
+                if (inside(lx - k, R + k)) {
+                  putSolid(lx, R, k <= 3 ? K : M[0]);
+                  break;
+                }
               }
             }
           }
         }
+        const midR = Math.round((r0 + r1) * 0.5);
         for (let R = r0; R <= r1; R++) {
           for (let lx = x0; lx <= x1; lx++) {
-            const isN = R === r1;
-            const isS = R === r0;
-            const isW = lx === x0;
-            const isE = lx === x1;
-            if (isS || isE) putSolid(lx, R, K);
-            else if (R === r0 + 1 || lx === x1 - 1) putSolid(lx, R, shCode);
-            else if (isN || isW) putSolid(lx, R, hiCode);
+            if (!inside(lx, R)) continue;
+            const outN = !inside(lx, R + 1);
+            const outS = !inside(lx, R - 1);
+            const outW = !inside(lx - 1, R);
+            const outE = !inside(lx + 1, R);
+            const outS2 = !inside(lx, R - 2);
+            const outE2 = !inside(lx + 2, R);
+            if (outS || outE) putSolid(lx, R, K);
+            else if (outS2 || outE2) putSolid(lx, R, shCode);
+            else if (outN || outW) putSolid(lx, R, hiCode);
+            else if (!inside(lx, R + 2) || !inside(lx - 2, R)) putSolid(lx, R, M[6]);
+            else if (r1 - r0 >= 90 && R === midR) putSolid(lx, R, M[4]); // subtle horizontal deck expansion seam
+            else if (r1 - r0 >= 90 && R === midR - 1) putSolid(lx, R, M[6]);
             else putSolid(lx, R, fillCode);
           }
         }
       };
 
-      // Helper: recessed dark basalt pit with top-left INNER shadow (light from NW -> N & W inner walls are dark!)
-      const paintBasaltPit = (x0, x1, r0, r1, withGrateGlow = false, glowStrength = 1) => {
+      // Helper: recessed dark basalt chasm OR dark-iron grate with THIN ember slits (<= 15% deep crimson/ember area!)
+      // Never puts bright orange fields under the player lane!
+      const paintBasaltPit = (x0, x1, r0, r1, withEmberSlits = false, chamfer = 3) => {
+        const inside = (lx, R) => {
+          if (lx < x0 || lx > x1 || R < r0 || R > r1) return false;
+          if (chamfer <= 0) return true;
+          const dW = lx - x0, dE = x1 - lx, dS = R - r0, dN = r1 - R;
+          return dW + dS >= chamfer && dE + dS >= chamfer && dW + dN >= chamfer && dE + dN >= chamfer;
+        };
         for (let R = r0; R <= r1; R++) {
           for (let lx = x0; lx <= x1; lx++) {
-            const dN = r1 - R;
-            const dS = R - r0;
-            const dW = lx - x0;
-            const dE = x1 - lx;
-            // Raised curb frame around recessed pit
-            if (dN === 0 || dW === 0) { putSolid(lx, R, M[1]); continue; }
-            if (dS === 0 || dE === 0) { putSolid(lx, R, M[6]); continue; }
-            if (dS === 1 || dE === 1) { putSolid(lx, R, M[5]); continue; }
-            // Deep recessed inner cliff wall (shadowed on N and W sides — reversed bevel for concavity!)
+            if (!inside(lx, R)) continue;
+            const dN = r1 - R, dS = R - r0, dW = lx - x0, dE = x1 - lx;
+            const edgeNW = !inside(lx, R + 1) || !inside(lx - 1, R);
+            const edgeSE = !inside(lx, R - 1) || !inside(lx + 1, R);
+            if (edgeNW) { putSolid(lx, R, M[1]); continue; }
+            if (edgeSE) { putSolid(lx, R, M[6]); continue; }
+            if (!inside(lx, R - 2) || !inside(lx + 2, R)) { putSolid(lx, R, M[5]); continue; }
+            // Deep recessed NW inner cliff shadow (reversed bevel for concavity!)
             if (dN <= 4 || dW <= 4) {
               putSolid(lx, R, (dN <= 2 || dW <= 2) ? K : M[0]);
               continue;
             }
-            if (!withGrateGlow) {
-              // Fractured dark volcanic basalt chasm floor (cleaned PixelLab basalt_tex) under broad steel cross-ties
-              const isBeam = ((R - r0) % 28) < 4;
-              if (isBeam) putSolid(lx, R, ((R - r0) % 28) === 3 ? M[3] : M[1]);
+            if (!withEmberSlits) {
+              // Dark volcanic basalt abyss floor with bold dark steel cross-girders every 36 px
+              const isBeam = ((R - r0) % 36) < 4;
+              if (isBeam) putSolid(lx, R, ((R - r0) % 36) === 3 ? M[2] : K);
               else {
                 const bx = mod(lx, basaltTex.w);
                 const by = mod(R, basaltTex.h);
@@ -342,35 +332,37 @@ export function define({ P, root }) {
               }
               continue;
             }
-            // Heavy industrial cast-iron grate beams (4 px bars every 12 px) over deep glowing furnace pit (low micro-noise!)
-            const isBarY = ((R - r0) % 12) < 4;
-            const isBarX = ((lx - x0) % 18) < 3;
-            if (isBarY || isBarX) {
-              const barLit = isBarY && ((R - r0) % 12) === 3;
-              putSolid(lx, R, barLit ? M[3] : M[1]);
+            // Heavy dark-iron grate: wide 10-px iron slats + 6-px cross ribs covering ~84% of pit area,
+            // with crisp 2-px narrow ember slits glowing deep muted crimson (TR[8]/TR[9]) + sparse tiny warm glint (TR[10]).
+            const py = (R - r0) % 12;
+            const px = (lx - x0) % 20;
+            const isSlitY = py === 0 || py === 1;
+            const isRibX = px < 5;
+            if (!isSlitY || isRibX) {
+              // Dark cast-iron grate plate (calm M[1]/M[0], subtle bevel M[2] on upper lip of each slat)
+              if (py === 11 && !isRibX) putSolid(lx, R, M[2]);
+              else if (py === 2 && !isRibX) putSolid(lx, R, K);
+              else if (px === 0) putSolid(lx, R, M[2]);
+              else if (px === 4) putSolid(lx, R, K);
+              else putSolid(lx, R, isRibX ? M[1] : M[0]);
             } else {
+              // Thin 2-px ember slit (muted dark-crimson core, subtle warm accent near center — NEVER bright orange field!)
               const cx = (x0 + x1) * 0.5;
               const cy = (r0 + r1) * 0.5;
-              const rx = Math.max(4, (x1 - x0) * 0.45);
-              const ry = Math.max(4, (r1 - r0) * 0.45);
-              const dist = Math.hypot((lx - cx) / rx, (R - cy) / ry);
-              const heat = (1 - dist * 0.78) * glowStrength;
-              if (heat > 0.82) putSolid(lx, R, TR[12]);
-              else if (heat > 0.62) putSolid(lx, R, TR[11]);
-              else if (heat > 0.40) putSolid(lx, R, TR[10]);
-              else if (heat > 0.20) putSolid(lx, R, TR[9]);
+              const dist = Math.hypot((lx - cx) / Math.max(8, (x1 - x0) * 0.55), (R - cy) / Math.max(8, (r1 - r0) * 0.55));
+              if (py === 1 && dist < 0.38) putSolid(lx, R, TR[10]);
+              else if (dist < 0.72) putSolid(lx, R, TR[9]);
               else putSolid(lx, R, TR[8]);
             }
           }
         }
       };
 
-      // Helper: vertical copper pipe run with cylindrical shading, bolted flanges & 3 px SE cast shadow
-      const paintCopperPipeV = (cx, r0, r1, radius = 3) => {
+      // Helper: vertical copper pipe run with bolted flanges & 3 px SE cast shadow
+      const paintCopperPipeV = (cx, r0, r1, radius = 2) => {
         for (let R = r0; R <= r1; R++) {
-          const isFlange = ((R - r0) % 18) < 3;
+          const isFlange = ((R - r0) % 24) < 3;
           const rad = isFlange ? radius + 1 : radius;
-          // Cast shadow to east (+dx)
           for (let dx = rad + 1; dx <= rad + 3; dx++) putSolid(cx + dx, R - 2, dx === rad + 1 ? K : M[0]);
           for (let dx = -rad; dx <= rad; dx++) {
             let c = TR[2];
@@ -379,19 +371,18 @@ export function define({ P, root }) {
             else if (dx === rad) c = K;
             else if (dx === rad - 1) c = TR[0];
             else if (dx > 0) c = TR[1];
-            if (isFlange && ((R - r0) % 18) === 0) c = TR[0];
+            if (isFlange && ((R - r0) % 24) === 0) c = TR[0];
             putSolid(cx + dx, R, c);
           }
         }
       };
 
-      // Helper: horizontal copper pipe run with bolted flanges & 4 px south cast shadow
-      const paintCopperPipeH = (x0, x1, cR, radius = 2) => {
+      // Helper: horizontal copper pipe run with bolted flanges & long south cast shadow
+      const paintCopperPipeH = (x0, x1, cR, radius = 3, shadowLen = 6) => {
         for (let lx = x0; lx <= x1; lx++) {
-          const isFlange = ((lx - x0) % 16) < 3;
+          const isFlange = ((lx - x0) % 22) < 3;
           const rad = isFlange ? radius + 1 : radius;
-          // Cast shadow to south (-dR)
-          for (let s = 1; s <= 4; s++) putSolid(lx + 2, cR - rad - s, s <= 2 ? K : M[0]);
+          for (let s = 1; s <= shadowLen; s++) putSolid(lx + 2, cR - rad - s, s <= 2 ? K : M[0]);
           for (let dR = -rad; dR <= rad; dR++) {
             let c = TR[2];
             if (dR === rad) c = isFlange ? TR[4] : TR[3];
@@ -399,43 +390,160 @@ export function define({ P, root }) {
             else if (dR === -rad) c = K;
             else if (dR === -rad + 1) c = TR[0];
             else if (dR < 0) c = TR[1];
-            if (isFlange && ((lx - x0) % 16) === 0) c = TR[0];
+            if (isFlange && ((lx - x0) % 22) === 0) c = TR[0];
             putSolid(lx, cR + dR, c);
           }
         }
       };
 
-      // Helper: elevated horizontal steel catwalk gantry with clean bolted tread plates, hazard edge & long SE cast shadow
-      const paintCatwalkH = (x0, x1, r0, r1, shadowLen = 7) => {
+      // E-W Cross Feature 1: Heavy Overhead Steel Gantry Bridge (drawn OVER the 3 rails!) with trolley winch & 13-px shadow
+      const paintOverheadGantry = (r0, r1, trolleyX = 96, shadowLen = 13) => {
+        // Long dramatic hard cast shadow falling across deck, rails AND slag troughs!
         for (let R = r0 - shadowLen; R < r0; R++) {
-          for (let lx = x0 + 2; lx <= x1 + 4; lx++) putSolid(lx, R, R >= r0 - 3 ? K : M[0]);
+          for (let lx = 35; lx <= 235; lx++) putSolid(lx, R, R >= r0 - 5 ? K : M[0]);
+          for (let lx = 24; lx <= 34; lx++) putSlag(lx, R, CODE.DEEP_SH);
+          for (let lx = 236; lx <= 248; lx++) putSlag(lx, R, CODE.DEEP_SH);
         }
         const rMid = Math.round((r0 + r1) * 0.5);
         for (let R = r0; R <= r1; R++) {
-          for (let lx = x0; lx <= x1; lx++) {
-            if (R === r1) putSolid(lx, R, M[7]); // bright sunlit north guardrail
-            else if (R === r0) putSolid(lx, R, K); // dark south shadow edge
-            else if (R === r0 + 1) putSolid(lx, R, ((lx + R) & 7) < 4 ? TR[7] : M[0]); // hazard edge
-            else if (R === r1 - 1) putSolid(lx, R, M[6]);
-            else {
-              const modX = ((lx - x0) % 12 + 12) % 12;
-              if (modX === 0) putSolid(lx, R, M[6]);
-              else if (modX === 11) putSolid(lx, R, M[2]);
-              else if (R === rMid) putSolid(lx, R, M[3]);
+          for (let lx = 35; lx <= 235; lx++) {
+            if (R === r1) putSolid(lx, R, M[7]); // bright NW sunlit upper girder flange
+            else if (R === r1 - 1 || R === r1 - 2) putSolid(lx, R, M[6]);
+            else if (R === r0) putSolid(lx, R, K); // deep south shadow flange
+            else if (R === r0 + 1) putSolid(lx, R, M[1]);
+            else if (R === r0 + 2 || R === r0 + 3) {
+              // Restrained weathered hazard curb along gantry lip (only on outer thirds, calm steel center)
+              if (lx < 92 || lx > 178) putSolid(lx, R, ((lx + R) & 15) < 7 ? TR[6] : M[1]);
+              else putSolid(lx, R, M[2]);
+            } else if (R === rMid || R === rMid + 1) {
+              putSolid(lx, R, R === rMid + 1 ? M[5] : M[2]); // continuous crane rail
+            } else {
+              // Broad calm 32-px steel deck plates (low micro-noise!)
+              const bay = (lx - 35) % 32;
+              if (bay === 0) putSolid(lx, R, M[5]);
+              else if (bay === 31) putSolid(lx, R, M[2]);
               else putSolid(lx, R, M[4]);
+            }
+          }
+        }
+        // Bolted structural anchor shoes where the overhead gantry locks into the west & east foundry walls
+        paintRaisedBlock(37, 45, r0 - 2, r1 + 2, M[5], M[7], M[1], 3, 1);
+        paintRaisedBlock(225, 233, r0 - 2, r1 + 2, M[5], M[7], M[1], 3, 1);
+        // Asymmetric crane hoist trolley house mounted off-center on the gantry
+        if (trolleyX > 0) {
+          paintRaisedBlock(trolleyX, trolleyX + 30, r0 + 2, r1 - 2, M[5], M[7], M[1], 4, 2);
+          for (let R = r0 + 5; R <= r1 - 5; R++) {
+            for (let lx = trolleyX + 6; lx <= trolleyX + 20; lx++) {
+              putSolid(lx, R, R === r1 - 5 ? TR[4] : R === r0 + 5 ? TR[0] : TR[2]);
+            }
+          }
+          // Steel trolley wheel bumper brackets on east side of cab
+          putSolid(trolleyX + 24, r1 - 5, M[7]);
+          putSolid(trolleyX + 24, r0 + 5, M[7]);
+          putSolid(trolleyX + 25, r1 - 5, M[1]);
+          putSolid(trolleyX + 25, r0 + 5, M[1]);
+        }
+      };
+
+      // E-W Cross Feature 2: Transverse Heavy Pipe Bridge (drawn OVER the 3 rails!) + valve manifold + long shadow
+      const paintPipeBridge = (cR, valveX = 160) => {
+        for (let R = cR - 20; R <= cR + 10; R++) {
+          for (let lx = 35; lx <= 235; lx++) {
+            if (R < cR - 9) putSolid(lx, R, R >= cR - 14 ? K : M[0]);
+            else if (R === cR + 10) putSolid(lx, R, M[6]);
+            else if (R === cR - 9) putSolid(lx, R, K);
+            else if (R === cR - 8) putSolid(lx, R, M[1]);
+            else if (((lx - 35) % 40) < 6) putSolid(lx, R, ((lx - 35) % 40) === 0 ? M[5] : M[2]);
+            else putSolid(lx, R, M[3]);
+          }
+          if (R < cR - 9) {
+            for (let lx = 26; lx <= 34; lx++) putSlag(lx, R, CODE.DEEP_SH);
+            for (let lx = 236; lx <= 246; lx++) putSlag(lx, R, CODE.DEEP_SH);
+          }
+        }
+        paintCopperPipeH(35, 235, cR + 5, 3, 4);
+        paintCopperPipeH(35, 235, cR - 4, 3, 7);
+        if (valveX > 0) {
+          paintRaisedBlock(valveX, valveX + 28, cR - 9, cR + 10, M[4], M[7], M[1], 4, 2);
+          for (let R = cR - 4; R <= cR + 4; R++) {
+            for (let lx = valveX + 7; lx <= valveX + 21; lx++) {
+              const d = Math.hypot(lx - (valveX + 14), R - cR);
+              if (d <= 5.5 && d >= 3.2) putSolid(lx, R, (lx - (valveX + 14)) < (R - cR) ? TR[4] : TR[0]);
+              else if (d < 2.0) putSolid(lx, R, M[7]);
             }
           }
         }
       };
 
-      // Helper: circular recessed vat (either glowing crucible or cool industrial coolant vat)
-      const paintCircularVat = (cx, cR, outerR, isMolten) => {
-        // Hard 45° SE cast shadow on deck
+      // E-W Cross Feature 3: Transverse Slag Channel Crossing UNDER a Dark-Iron Grated Bridge!
+      // Glowing slag is strongest near the outer trough entrances (x 35..58, 212..235), while under the center
+      // player lane (x 76..194) heavy dark-iron grated bridge decking covers >= 85% so orange flame reads effortlessly!
+      const paintTransverseSlagChannel = (r0, r1) => {
+        const cR = Math.round((r0 + r1) * 0.5);
+        const halfH = Math.max(8, Math.round((r1 - r0) * 0.5));
+        for (let R = r0 - 3; R <= r1 + 3; R++) {
+          const dN = r1 - R;
+          const dS = R - r0;
+          for (let lx = 35; lx <= 235; lx++) {
+            // Raised parapet curbs north & south of the transverse channel
+            if (R > r1) {
+              putSolid(lx, R, R === r1 + 3 ? M[6] : R === r1 + 2 ? M[5] : M[1]);
+              continue;
+            }
+            if (R < r0) {
+              putSolid(lx, R, R === r0 - 1 ? M[7] : R === r0 - 2 ? M[5] : M[0]);
+              continue;
+            }
+            // Deep recessed north inner wall shadow
+            if (dN <= 3) {
+              putSolid(lx, R, dN <= 1 ? K : M[0]);
+              continue;
+            }
+            if (dS <= 1) {
+              putSolid(lx, R, M[2]);
+              continue;
+            }
+            // Near outer retaining walls (x 35..58 and 212..235): open glowing slag spillway entering from side troughs!
+            const nearEdge = lx <= 57 || lx >= 213;
+            if (nearEdge) {
+              const distC = Math.abs(R - cR) / (halfH - 3);
+              const wave = Math.sin(lx * 0.25 + R * 0.35) * 0.14;
+              const h = 1 - distC + wave;
+              // Narrow iron grate bar across spillway mouth
+              if ((lx % 10) < 3) putSolid(lx, R, (lx % 10) === 0 ? M[3] : M[1]);
+              else if (h > 0.78) putSolid(lx, R, TR[12]);
+              else if (h > 0.54) putSolid(lx, R, TR[11]);
+              else if (h > 0.30) putSolid(lx, R, TR[10]);
+              else putSolid(lx, R, TR[9]);
+              continue;
+            }
+            // Center & rail spans: heavy dark-iron grated bridge spanning over the recessed slag channel!
+            const isGirder = dN <= 5 || dS <= 3 || Math.abs(R - cR) <= 1;
+            const isSlatX = ((lx - 58) % 9) < 6;
+            const isSlitY = (R % 6) === 0;
+            if (isGirder) {
+              putSolid(lx, R, R === cR + 1 || dN === 4 ? M[4] : dS === 2 ? K : M[2]);
+            } else if (isSlatX || !isSlitY) {
+              putSolid(lx, R, ((lx - 58) % 9) === 0 ? M[2] : M[0]);
+            } else {
+              // Thin 1-px deep crimson ember glint peeking through the dark iron grate!
+              putSolid(lx, R, Math.abs(R - cR) < 4 ? TR[9] : TR[8]);
+            }
+          }
+        }
+        // Brighten slag trough junction mouths right outside the channel (strictly in slag codes!)
+        for (let R = r0 + 3; R <= r1 - 3; R++) {
+          for (let lx = 26; lx <= 34; lx++) putSlag(lx, R, lx >= 32 ? CODE.LAP : CODE.SHELF);
+          for (let lx = 236; lx <= 244; lx++) putSlag(lx, R, lx <= 238 ? CODE.LAP : CODE.SHELF);
+        }
+      };
+
+      // Helper: cool industrial quench coolant sump (deep teal-slate M[12]/M[13], NEVER bright orange in center!)
+      const paintCoolantVat = (cx, cR, outerR) => {
         for (let dR = -outerR - 6; dR <= outerR; dR++) {
           for (let dx = -outerR; dx <= outerR + 6; dx++) {
             const dSh = Math.hypot(dx - 5, dR + 5);
-            const dSelf = Math.hypot(dx, dR);
-            if (dSh <= outerR && dSelf > outerR) putSolid(cx + dx, cR + dR, dSh <= outerR - 2 ? K : M[0]);
+            if (dSh <= outerR && Math.hypot(dx, dR) > outerR) putSolid(cx + dx, cR + dR, dSh <= outerR - 2 ? K : M[0]);
           }
         }
         for (let dR = -outerR; dR <= outerR; dR++) {
@@ -443,73 +551,43 @@ export function define({ P, root }) {
             const d = Math.hypot(dx, dR);
             if (d > outerR) continue;
             const lit = (-dx + dR) / (outerR * 1.414);
-            if (d >= outerR - 1.3) {
-              putSolid(cx + dx, cR + dR, lit > 0 ? M[7] : K);
-            } else if (d >= outerR - 4.2) {
-              // Heavy riveted steel vat rim collar
-              const isBolt = Math.abs(Math.sin(Math.atan2(dR, dx) * 6)) > 0.94 && Math.abs(d - (outerR - 2.7)) < 0.9;
-              if (isBolt) putSolid(cx + dx, cR + dR, lit > -0.1 ? M[7] : M[1]);
-              else putSolid(cx + dx, cR + dR, lit > 0.2 ? M[6] : lit > -0.25 ? M[4] : M[2]);
-            } else if (d >= outerR - 5.6) {
-              // Inner recessed wall (reversed light!)
-              putSolid(cx + dx, cR + dR, lit > 0 ? K : M[5]);
-            } else {
-              // Liquid vat core
+            if (d >= outerR - 1.3) putSolid(cx + dx, cR + dR, lit > 0 ? M[7] : K);
+            else if (d >= outerR - 4.2) putSolid(cx + dx, cR + dR, lit > 0.2 ? M[6] : lit > -0.25 ? M[4] : M[2]);
+            else if (d >= outerR - 5.6) putSolid(cx + dx, cR + dR, lit > 0 ? K : M[5]);
+            else {
               const rNorm = d / (outerR - 5.6);
-              if (isMolten) {
-                const wave = Math.sin(dx * 0.45 + dR * 0.35) * 0.16;
-                const h = 1 - rNorm * 0.72 + wave;
-                putSolid(cx + dx, cR + dR, h > 0.8 ? TR[12] : h > 0.58 ? TR[11] : h > 0.36 ? TR[10] : TR[9]);
-              } else {
-                const ring = Math.sin(d * 0.85) > 0.25;
-                putSolid(cx + dx, cR + dR, (rNorm < 0.45 || ring) && lit > -0.2 ? M[13] : M[12]);
-              }
+              const ring = Math.sin(d * 0.85) > 0.35;
+              putSolid(cx + dx, cR + dR, (rNorm < 0.42 || ring) && lit > -0.2 ? M[13] : M[12]);
             }
           }
         }
       };
 
-      // Helper: giant sunken circular rail turntable pit centered on x = 135 (Act 3 & Boss Arena!)
+      // Helper: sunken circular rail turntable pit
       const paintTurntable = (cx, cR, outerR, subtle = false) => {
         for (let dR = -outerR - 2; dR <= outerR + 2; dR++) {
           for (let dx = -outerR - 2; dx <= outerR + 2; dx++) {
             const d = Math.hypot(dx, dR);
             if (d > outerR + 2) continue;
-            const lx = cx + dx;
-            const R = cR + dR;
+            const lx = cx + dx, R = cR + dR;
             const lit = (-dx + dR) / (outerR * 1.414);
-            if (d > outerR) {
-              // Outer raised steel coping ring
-              putSolid(lx, R, lit > 0 ? M[7] : M[1]);
-            } else if (d > outerR - 4) {
-              // Warning collar ring
-              const ang = Math.atan2(dR, dx);
-              const chev = (Math.floor((ang + Math.PI) * 10) & 1) === 0;
-              if (subtle) putSolid(lx, R, lit > 0 ? M[5] : M[2]);
-              else putSolid(lx, R, chev ? TR[6] : M[1]);
-            } else if (d > outerR - 7) {
-              // Deep recessed pit wall (dark on NW, lit on SE)
-              putSolid(lx, R, lit > 0 ? K : M[4]);
-            } else if (d > 14) {
-              // Recessed circular gear ring & rotating cross-bridge girders
+            if (d > outerR) putSolid(lx, R, lit > 0 ? M[7] : M[1]);
+            else if (d > outerR - 4) {
+              const chev = (Math.floor((Math.atan2(dR, dx) + Math.PI) * 10) & 1) === 0;
+              putSolid(lx, R, subtle ? (lit > 0 ? M[4] : M[2]) : (chev ? TR[6] : M[1]));
+            } else if (d > outerR - 7) putSolid(lx, R, lit > 0 ? K : M[4]);
+            else if (d > 14) {
               const onSpoke = Math.abs(dR) <= 5 || Math.abs(dx - dR) <= 4 || Math.abs(dx + dR) <= 4;
-              const onGearTrack = Math.abs(d - (outerR - 14)) < 2.2;
+              const onGearTrack = Math.abs(d - (outerR - 14)) < 2.0;
               if (onSpoke) {
                 const edge = Math.abs(dR) === 5 || Math.abs(dx - dR) === 4 || Math.abs(dx + dR) === 4;
-                putSolid(lx, R, edge ? (lit > 0 ? M[6] : K) : M[4]);
-              } else if (onGearTrack) {
-                putSolid(lx, R, M[5]);
-              } else if (subtle) {
-                putSolid(lx, R, M[2]);
-              } else {
-                // Deep dark basalt pit floor with subtle radial struts
-                putSolid(lx, R, d > outerR - 13 && lit > 0.1 ? K : M[0]);
-              }
+                putSolid(lx, R, edge ? (lit > 0 ? M[5] : K) : M[3]);
+              } else if (onGearTrack) putSolid(lx, R, M[4]);
+              else putSolid(lx, R, d > outerR - 13 && lit > 0.1 ? K : M[0]);
             } else {
-              // Central turntable pivot hub
-              if (d > 12) putSolid(lx, R, lit > 0 ? M[7] : K);
-              else if (d > 6) putSolid(lx, R, lit > 0 ? M[5] : M[3]);
-              else putSolid(lx, R, subtle ? M[4] : TR[2]);
+              if (d > 12) putSolid(lx, R, lit > 0 ? M[6] : K);
+              else if (d > 6) putSolid(lx, R, lit > 0 ? M[4] : M[2]);
+              else putSolid(lx, R, subtle ? M[3] : TR[1]);
             }
           }
         }
@@ -521,111 +599,105 @@ export function define({ P, root }) {
         for (let R = r0; R <= r1; R++) {
           const t = (R - r0) / span;
           const cx = Math.round(xFrom + (xTo - xFrom) * t);
-          // Recessed dark ballast bed under diagonal turnout
           for (let dx = -7; dx <= 7; dx++) putSolid(cx + dx, R, Math.abs(dx) === 7 ? M[1] : M[9]);
-          // Sleepers
-          if ((R % 6) < 2) {
-            for (let dx = -6; dx <= 6; dx++) putSolid(cx + dx, R, (R % 6) === 1 ? M[11] : M[8]);
+          if ((R % 7) < 2) {
+            for (let dx = -6; dx <= 6; dx++) putSolid(cx + dx, R, (R % 7) === 1 ? M[10] : M[8]);
           }
-          // Twin steel turnout rails (±4 px)
           for (const side of [-4, 4]) {
-            putSolid(cx + side - 1, R, M[7]);
-            putSolid(cx + side, R, M[6]);
-            putSolid(cx + side + 1, R, K);
+            putSolid(cx + side - 1, R, M[6]);
+            putSolid(cx + side, R, M[5]);
+            putSolid(cx + side + 1, R, M[1]);
           }
         }
-        // Switch point lever box beside start of turnout
         const boxX = xFrom < xTo ? xFrom + 11 : xFrom - 17;
-        paintRaisedBlock(boxX, boxX + 6, r0 + 2, r0 + 10, M[4], M[7], M[1], 3);
-        putSolid(boxX + 3, r0 + 6, TR[7]); // yellow switch lever indicator
-        putSolid(boxX + 3, r0 + 7, TR[3]); // copper linkage bar
+        paintRaisedBlock(boxX, boxX + 6, r0 + 2, r0 + 10, M[4], M[7], M[1], 3, 0);
+        putSolid(boxX + 3, r0 + 6, TR[6]);
+        putSolid(boxX + 3, r0 + 7, TR[3]);
       };
 
-      // Helper: paint the 3 continuous vertical steel rails on top of any underlying trestle/turntable/bulkhead
+      // Helper: paint the 3 continuous vertical steel rails (calm, crisp, low micro-noise!)
       const paintThreeRails = () => {
         for (let R = 0; R < H; R++) {
           const wy = wyOfR(R);
-          const sleeperPhase = mod(wy, 7);
+          const sleeperPhase = mod(wy, 10);
           const isSleeper = sleeperPhase < 2;
-          const isGlint = mod(wy, 32) < 2;
+          const isGlint = mod(wy, 64) < 2;
           for (const center of S3_RAIL_TRACK_CENTERS) {
-            // West trestle drop-edge highlight & east trestle hard cast shadow (3 px)
-            putSolid(center - S3_RAIL_HALF_WIDTH - 1, R, M[6]);
-            putSolid(center + S3_RAIL_HALF_WIDTH + 1, R, M[0]);
-            putSolid(center + S3_RAIL_HALF_WIDTH + 2, R, M[1]);
+            putSolid(center - S3_RAIL_HALF_WIDTH - 1, R, M[4]);
+            putSolid(center + S3_RAIL_HALF_WIDTH + 1, R, M[1]);
             for (let dx = -S3_RAIL_HALF_WIDTH; dx <= S3_RAIL_HALF_WIDTH; dx++) {
               const lx = center + dx;
               const ad = Math.abs(dx);
-              if (ad === S3_RAIL_HALF_WIDTH) {
-                putSolid(lx, R, dx < 0 ? M[4] : M[1]);
-              } else if (ad === 4) {
-                // Steel rail head (crisp lit top-left rail bar with calm glint)
-                putSolid(lx, R, isGlint ? M[7] : M[6]);
-              } else if (dx === -3 || dx === 5) {
-                // Shaded east flank of each rail bar (M1 instead of K to keep micro-noise calm)
-                putSolid(lx, R, M[1]);
-              } else if (isSleeper && ad <= 6) {
-                putSolid(lx, R, sleeperPhase === 1 ? M[10] : M[8]);
-              } else {
-                // Clean recessed rail bed
-                putSolid(lx, R, dx === -S3_RAIL_HALF_WIDTH + 1 ? M[8] : M[9]);
-              }
+              if (ad === S3_RAIL_HALF_WIDTH) putSolid(lx, R, dx < 0 ? M[3] : M[1]);
+              else if (ad === 4) putSolid(lx, R, isGlint ? M[7] : M[6]);
+              else if (dx === -3 || dx === 5) putSolid(lx, R, M[2]);
+              else if (isSleeper && ad <= 6) putSolid(lx, R, M[8]);
+              else putSolid(lx, R, M[9]);
             }
           }
         }
       };
 
-      // Helper: enhance both side slag troughs with east-wall 8 px hard cast shadow + west-wall canyon shadow + warm wall glow
+      // Helper: ASYMMETRIC retaining walls & side slag trough lighting!
+      // West wall uses 128-px heavy bastion rhythm + cantilevered service gallery; East wall uses 96-px stepped
+      // furnace buttress rhythm (offset phase!) + deeper east cast shadow onto the east slag trough!
       const paintSlagTroughLighting = () => {
         for (let R = 0; R < H; R++) {
           const wy = wyOfR(R);
-          // West slag trough [0..34]: shadow on far-left edge (0..3), hot shelf near heated foundry wall (28..33), lap at 34
-          for (let lx = 0; lx <= 3; lx++) putSlag(lx, R, CODE.DEEP_SH);
-          for (let lx = 28; lx <= 33; lx++) {
+
+          // West slag trough [0..34]: shadow on far-left edge (0..4), cooled dark bank shelf wobble, hot shelf near wall
+          const westCool = 4 + Math.round(2.5 * Math.sin(wy * 0.025));
+          for (let lx = 0; lx <= westCool; lx++) putSlag(lx, R, lx <= 3 ? CODE.DEEP_SH : CODE.DARK);
+          for (let lx = 30; lx <= 33; lx++) {
             const cur = getPx(lx, R);
             if (cur === CODE.DEEP) putSlag(lx, R, CODE.SHELF);
           }
           putSlag(34, R, CODE.LAP);
 
-          // East slag trough [236..270]: dramatic 8 px hard cast shadow from tall east retaining wall (236..243)!
-          for (let lx = 236; lx <= 243; lx++) putSlag(lx, R, CODE.DEEP_SH);
+          // East slag trough [236..270]: dramatic asymmetric 8..11 px hard cast shadow from tall east buttresses
+          const eastPhase = mod(wy + 37, 96);
+          const onEastPier = eastPhase >= 16 && eastPhase <= 38;
+          const eastShW = onEastPier ? 11 : 7;
+          for (let lx = 236; lx <= 235 + eastShW; lx++) putSlag(lx, R, CODE.DEEP_SH);
+          // Occasional cooled basalt crust shelf hugging far-east canyon edge (266..270)
+          const eastCool = 266 + Math.round(2 * Math.cos(wy * 0.019 + 1.1));
+          for (let lx = eastCool; lx <= 270; lx++) putSlag(lx, R, CODE.DARK);
 
-          // Heavy retaining-wall buttress piers + segmented hazard zones (architectural steel parapet, not unbroken barber-poles!)
-          const bayPhase = mod(wy, 96);
-          const onPier = (bayPhase >= 14 && bayPhase <= 28) || (bayPhase >= 62 && bayPhase <= 76);
-          const onHazard = bayPhase >= 30 && bayPhase <= 60;
-          // West wall parapet [35..43]
-          putSolid(35, R, onPier ? TR[11] : TR[10]); // baked 1st px hot slag rim!
-          putSolid(36, R, onPier ? TR[10] : TR[9]);  // baked 2nd px warm rim!
-          putSolid(37, R, onPier ? M[7] : M[6]);     // crisp bright NW lit steel coping
+          // WEST retaining wall [35..43]: 128-px heavy reinforced bastion piers + clean steel coping
+          const westPhase = mod(wy, 128);
+          const onWestPier = westPhase >= 20 && westPhase <= 48;
+          const onWestHaz = westPhase >= 72 && westPhase <= 104;
+          putSolid(35, R, onWestPier ? TR[11] : TR[10]);
+          putSolid(36, R, onWestPier ? TR[10] : TR[9]);
+          putSolid(37, R, onWestPier ? M[7] : M[6]);
           for (let lx = 38; lx <= 41; lx++) {
-            if (onPier) putSolid(lx, R, (bayPhase === 28 || bayPhase === 76) ? M[7] : (bayPhase === 14 || bayPhase === 62) ? K : M[5]);
-            else if (onHazard) putSolid(lx, R, ((lx + wy) & 7) < 4 ? TR[7] : M[0]);
-            else putSolid(lx, R, lx === 38 ? M[5] : M[4]);
+            if (onWestPier) putSolid(lx, R, westPhase === 48 ? M[7] : westPhase === 20 ? K : M[5]);
+            else if (onWestHaz) putSolid(lx, R, ((lx + wy) & 7) < 4 ? TR[6] : M[0]);
+            else putSolid(lx, R, lx === 38 ? M[5] : M[3]);
           }
           putSolid(42, R, M[1]);
           putSolid(43, R, M[0]);
-          // Cast shadow east of west-wall piers (5 px)
-          if ((bayPhase >= 10 && bayPhase <= 26) || (bayPhase >= 58 && bayPhase <= 74)) {
-            for (let lx = 44; lx <= 48; lx++) putSolid(lx, R, lx <= 45 ? K : M[0]);
+          if (westPhase >= 14 && westPhase <= 44) {
+            for (let lx = 44; lx <= 49; lx++) putSolid(lx, R, lx <= 46 ? K : M[0]);
           }
 
-          // East wall parapet [227..235]
-          putSolid(227, R, M[6]); // lit inner curb lip
-          putSolid(228, R, M[5]);
+          // EAST retaining wall [227..235]: 96-px offset stepped furnace piers + dark shadow face
+          const onEastHaz = eastPhase >= 56 && eastPhase <= 78;
+          putSolid(227, R, onEastPier ? M[7] : M[5]);
+          putSolid(228, R, onEastPier ? M[6] : M[4]);
           for (let lx = 229; lx <= 232; lx++) {
-            if (onPier) putSolid(lx, R, (bayPhase === 28 || bayPhase === 76) ? M[6] : (bayPhase === 14 || bayPhase === 62) ? K : M[4]);
-            else if (onHazard) putSolid(lx, R, ((lx - wy + 256) & 7) < 4 ? TR[6] : M[0]);
+            if (onEastPier) putSolid(lx, R, eastPhase === 38 ? M[6] : eastPhase === 16 ? K : M[4]);
+            else if (onEastHaz) putSolid(lx, R, ((lx - wy + 256) & 7) < 4 ? TR[6] : M[0]);
             else putSolid(lx, R, lx === 229 ? M[4] : M[3]);
           }
-          putSolid(233, R, K);     // shadowed wall drop
-          putSolid(234, R, TR[9]); // baked 2nd px warm slag rim bounce on shadowed wall
-          putSolid(235, R, onPier ? TR[11] : TR[10]); // baked 1st px hot slag rim!
+          putSolid(233, R, K);
+          putSolid(234, R, TR[9]);
+          putSolid(235, R, onEastPier ? TR[11] : TR[10]);
         }
       };
 
-      // Helper: big clean architectural gunmetal deck plates (32x32 or 48x48); lower floor is cooler/darker so raised platforms pop!
-      const paintDeckGrid = (plateW, plateH, brightBias = 0, chamfer = false) => {
+      // Helper: calm broad architectural gunmetal floor plates (48x48, low micro-noise so macro shapes dominate!)
+      const paintDeckGrid = (plateW, plateH, baseCode = M[3], altCode = M[4], chamfer = false) => {
         for (let R = 0; R < H; R++) {
           const wy = chunk.loop ? mod(wyOfR(R), chunkH) : wyOfR(R);
           const cy = Math.floor(wy / plateH);
@@ -634,21 +706,19 @@ export function define({ P, root }) {
             const cx = Math.floor((lx - 44) / plateW);
             const ax = mod(lx - 44, plateW);
             const roll = hash(cx, cy, 17);
-            const body = roll < 0.42 - brightBias ? M[3] : roll > 0.78 - brightBias ? M[5] : M[4];
+            const body = roll > 0.62 ? altCode : baseCode;
             if (chamfer) {
               const cut = ax + ay < 5 || (plateW - 1 - ax) + ay < 5 || ax + (plateH - 1 - ay) < 5 || (plateW - 1 - ax) + (plateH - 1 - ay) < 5;
-              if (cut) { putSolid(lx, R, M[0]); continue; }
+              if (cut) { putSolid(lx, R, M[1]); continue; }
             }
-            if (ax === 0 || ay === plateH - 1) putSolid(lx, R, body === M[5] ? M[7] : M[6]); // bright NW bevel
-            else if (ax === plateW - 1 || ay === 0) putSolid(lx, R, M[1]); // dark SE joint
-            else if (ax === 1 || ay === plateH - 2) putSolid(lx, R, body === M[5] ? M[6] : M[5]);
-            else if ((ax === 4 || ax === plateW - 5) && (ay === 4 || ay === plateH - 5)) putSolid(lx, R, ax === 4 ? M[6] : M[2]);
+            if (ax === 0 || ay === plateH - 1) putSolid(lx, R, body === altCode ? M[5] : M[4]);
+            else if (ax === plateW - 1 || ay === 0) putSolid(lx, R, M[1]);
             else putSolid(lx, R, body);
           }
         }
       };
 
-      // Helper: loop-safe localWy -> all padded R rows matching localWy in [0, chunkH)
+      // Helper: loop-safe localWy -> all padded R rows
       const forWrappedY = (localY0, localY1, fn) => {
         if (chunk.loop) {
           for (let shift = -chunkH; shift <= chunkH; shift += chunkH) {
@@ -662,215 +732,191 @@ export function define({ P, root }) {
         }
       };
 
-      // ── 1. SEAM CHUNKS (bolted full-width foundry expansion bulkheads) ───────────────────────────────────────
+      // ── 1. SEAM CHUNKS (asymmetric bolted full-width foundry expansion bulkheads) ────────────────────────────
       if (chunk.id.startsWith('seam_')) {
-        paintDeckGrid(32, 32, 0.1, chunk.id.includes('fortress') || chunk.id.includes('boss'));
+        paintDeckGrid(48, 48, M[3], M[4], chunk.id.includes('fortress') || chunk.id.includes('boss'));
         const rBase = padRows * T;
         const rTop = (padRows + chunk.rows) * T - 1;
-        // Heavy full-width expansion bulkhead girder sealing localWy = 0..24
-        paintRaisedBlock(44, 226, rBase + 2, rBase + 14, M[5], M[7], M[1], 4);
-        // Hazard warning bar across the bulkhead
-        for (let R = rBase + 5; R <= rBase + 10; R++) {
-          for (let lx = 46; lx <= 224; lx++) putSolid(lx, R, ((lx + R) & 7) < 4 ? TR[7] : K);
+        paintRaisedBlock(44, 226, rBase + 2, rBase + 14, M[4], M[7], M[1], 4, 0);
+        for (let R = rBase + 5; R <= rBase + 9; R++) {
+          for (let lx = 48; lx <= 122; lx++) putSolid(lx, R, ((lx + R) & 7) < 4 ? TR[6] : K);
         }
         if (chunk.rows >= 4) {
-          // Transverse copper steam main + bright staging deck threshold
-          paintCopperPipeH(44, 226, rBase + 26, 3);
-          paintRaisedBlock(44, 226, rBase + 38, rTop - 4, M[5], M[7], M[2], 5);
-          // Recessed glowing vent slits on threshold
-          paintBasaltPit(82, 118, rBase + 42, rTop - 8, true, 0.9);
-          paintBasaltPit(152, 188, rBase + 42, rTop - 8, true, 0.9);
+          paintCopperPipeH(44, 226, rBase + 26, 3, 5);
+          // Asymmetric bulkhead deck: dark-iron grate on west, raised steel control pad on east
+          paintBasaltPit(78, 122, rBase + 38, rTop - 4, true, 2);
+          paintRaisedBlock(148, 224, rBase + 38, rTop - 4, M[5], M[7], M[2], 5, 3);
         }
         paintThreeRails();
         paintSlagTroughLighting();
         return { painted };
       }
 
-      // ── 2. ACT 1 — OUTER RAIL YARD (Seg 0 & Seg 1, 48 rows = 768 px) ─────────────────────────────────────────
+      // ── 2. ACT 1 — OUTER RAIL YARD (Seg 0 & Seg 1, 48 rows = 768 px, ASYMMETRIC!) ───────────────────────────
       if (chunk.id === 'act1_yard') {
-        paintDeckGrid(32, 32, 0.0, false);
+        paintDeckGrid(48, 48, M[3], M[4], false);
 
-        // Set-piece A (y 18..128): Deep basalt sub-trestle pit (west bay) + bright switch deck (east bay) + rail turnout
-        forWrappedY(18, 128, (r0, r1) => {
-          paintBasaltPit(81, 121, r0, r1, false);
-          paintBasaltPit(88, 114, r0 + 24, r1 - 24, true, 0.85);
-          paintRaisedBlock(149, 189, r0 + 6, r1 - 6, M[5], M[7], M[2], 6);
-          paintCopperPipeV(47, r0 - 12, r1 + 30, 2);
-          paintCopperPipeV(223, r0 - 12, r1 + 30, 2);
+        // Zone A (y 16..186): WIDE WEST dark basalt chasm (under Track 0!) vs EAST bright sunlit switch platform
+        forWrappedY(16, 186, (r0, r1) => {
+          paintBasaltPit(52, 124, r0, r1, false, 5);
+          paintRaisedBlock(148, 222, r0 + 10, r1 - 8, M[6], M[7], M[2], 8, 6);
+          paintCoolantVat(170, r1 - 44, 15);
+          paintCopperPipeV(46, r0 - 16, r1 + 32, 2);
         });
-        forWrappedY(44, 108, (r0, r1) => paintRailTurnout(135, 202, r0, r1));
+        forWrappedY(34, 106, (r0, r1) => paintRailTurnout(135, 202, r0, r1));
 
-        // Set-piece B (y 160..300): Dual open basalt chasm pits under rail trestles + catwalk gantry + flanged copper pipes!
-        forWrappedY(160, 298, (r0, r1) => {
-          paintBasaltPit(80, 122, r0, r1, false);
-          paintBasaltPit(148, 190, r0, r1, false);
-          paintCatwalkH(44, 226, r0 + 58, r0 + 74, 9);
-          paintCopperPipeH(44, 226, r0 + 82, 3);
-        });
-
-        // Set-piece C (y 324..472): Bright sunlit rail transfer platform with coolant sumps (north) & clean turnout (south)!
-        forWrappedY(324, 472, (r0, r1) => {
-          paintRaisedBlock(79, 123, r0, r1, M[5], M[7], M[2], 7);
-          paintRaisedBlock(147, 191, r0, r1, M[5], M[7], M[2], 7);
-          paintCircularVat(101, r1 - 36, 14, false);
-          paintCircularVat(169, r1 - 36, 14, false);
-          paintCopperPipeV(47, r0, r1 + 20, 2);
-          paintCopperPipeV(223, r0, r1 + 20, 2);
-        });
-        forWrappedY(336, 396, (r0, r1) => paintRailTurnout(68, 135, r0, r1));
-
-        // Set-piece D (y 496..620): Glowing recessed furnace grate ducts + overhead copper manifold bridge
-        forWrappedY(496, 616, (r0, r1) => {
-          paintBasaltPit(80, 122, r0, r1, true, 0.95);
-          paintBasaltPit(148, 190, r0, r1, true, 0.95);
-          paintCatwalkH(44, 226, r0 + 52, r0 + 66, 8);
-          paintCopperPipeH(44, 226, r0 + 74, 3);
+        // Zone B (y 286..468): WIDE EAST deep dark basalt chasm (under Track 2!) vs WIDE WEST bright freight bay + ember-slit grate
+        forWrappedY(286, 468, (r0, r1) => {
+          paintRaisedBlock(48, 124, r0 + 8, r1 - 10, M[6], M[7], M[2], 8, 6);
+          paintBasaltPit(82, 118, r0 + 40, r1 - 38, true, 3);
+          paintBasaltPit(146, 216, r0, r1, false, 5);
+          paintCopperPipeV(222, r0 - 10, r1 + 24, 2);
         });
 
-        // Set-piece E (y 650..744): North yard switch apron + diagonal turnout + basalt drainage bay
-        forWrappedY(650, 744, (r0, r1) => {
-          paintRaisedBlock(80, 122, r0, r1, M[5], M[7], M[2], 6);
-          paintBasaltPit(148, 190, r0, r1, false);
-          paintCopperPipeV(47, r0 - 10, r1 + 20, 2);
+        // Zone C (y 568..740): WEST dark basalt drainage chasm + turnout (135->68) vs EAST sunlit armored deck
+        forWrappedY(568, 740, (r0, r1) => {
+          paintBasaltPit(52, 124, r0 + 6, r1 - 6, false, 5);
+          paintRaisedBlock(148, 222, r0 + 16, r1 - 20, M[6], M[7], M[2], 7, 5);
+          paintCopperPipeV(46, r0 - 20, r1 + 14, 2);
         });
-        forWrappedY(662, 728, (r0, r1) => paintRailTurnout(135, 68, r0, r1));
+        forWrappedY(610, 686, (r0, r1) => paintRailTurnout(135, 68, r0, r1));
 
         paintThreeRails();
+        // E-W Overhead Bridges drawn OVER the 3 rails so they break the vertical lane with true 3D depth!
+        forWrappedY(224, 258, (r0, r1) => paintOverheadGantry(r0, r1, 84, 14));
+        forWrappedY(518, 518, (cR) => paintPipeBridge(cR, 156));
         paintSlagTroughLighting();
         return { painted };
       }
 
-      // ── 3. ACT 2 — SMELTER FURNACE CORE (Seg 2, 3, 4, 48 rows = 768 px) ──────────────────────────────────────
+      // ── 3. ACT 2 — SMELTER FURNACE CORE (Seg 2, 3, 4, 48 rows = 768 px, ASYMMETRIC!) ────────────────────────
       if (chunk.id === 'act2_smelter') {
-        paintDeckGrid(32, 32, 0.04, false);
+        paintDeckGrid(48, 48, M[3], M[4], false);
 
-        // Transverse molten slag-pour overflow chutes feeding the side troughs (strictly solid ember codes TR[9..12]!)
-        const paintSlagPourChute = (rMid) => {
-          for (const [x0, x1] of [[35, 59], [211, 235]]) {
-            for (let dR = -8; dR <= 8; dR++) {
-              const R = rMid + dR;
-              for (let lx = x0; lx <= x1; lx++) {
-                const ad = Math.abs(dR);
-                if (ad === 8) putSolid(lx, R, dR > 0 ? M[7] : K);
-                else if (ad >= 6) putSolid(lx, R, dR > 0 ? M[5] : M[1]);
-                else if (ad === 5) putSolid(lx, R, TR[9]); // warm baked chute curb rim!
-                else if (ad >= 3) putSolid(lx, R, TR[10]);
-                else if (ad >= 1) putSolid(lx, R, TR[11]);
-                else putSolid(lx, R, TR[12]);
-              }
+        const paintEdgeSpillway = (side, rMid) => {
+          const [x0, x1] = side === 'west' ? [35, 58] : [212, 235];
+          for (let dR = -8; dR <= 8; dR++) {
+            const R = rMid + dR;
+            const ad = Math.abs(dR);
+            for (let lx = x0; lx <= x1; lx++) {
+              if (ad === 8) putSolid(lx, R, dR > 0 ? M[7] : K);
+              else if (ad >= 6) putSolid(lx, R, dR > 0 ? M[5] : M[1]);
+              else if (ad === 5) putSolid(lx, R, TR[9]);
+              else if (ad >= 3) putSolid(lx, R, TR[10]);
+              else if (ad >= 1) putSolid(lx, R, TR[11]);
+              else putSolid(lx, R, TR[12]);
             }
           }
         };
 
-        // Set-piece A (y 20..180): Massive twin recessed glowing furnace grate pits + transverse slag-pour chutes
-        forWrappedY(24, 176, (r0, r1) => {
-          paintBasaltPit(79, 123, r0, r1, true, 1.05);
-          paintBasaltPit(147, 191, r0, r1, true, 1.05);
-          paintSlagPourChute(Math.round((r0 + r1) * 0.5));
-          paintCatwalkH(78, 192, Math.round((r0 + r1) * 0.5) - 6, Math.round((r0 + r1) * 0.5) + 6, 7);
+        // Zone A (y 18..194): WIDE WEST dark-iron ember-slit grate bay vs WIDE EAST sunlit raised deck + cool quench vat + east spillway
+        forWrappedY(18, 194, (r0, r1) => {
+          paintBasaltPit(52, 124, r0, r1, false, 5);
+          paintBasaltPit(80, 122, r0 + 10, r1 - 10, true, 3);
+          paintRaisedBlock(148, 222, r0 + 10, r1 - 10, M[6], M[7], M[2], 8, 6);
+          paintCoolantVat(170, Math.round((r0 + r1) * 0.5), 16);
+          paintEdgeSpillway('east', r0 + 56);
+          paintCopperPipeV(46, r0 - 16, r1 + 12, 2);
         });
 
-        // Set-piece B (y 204..376): Bright crucible staging platform with glowing smelter vats & cool quench vats!
-        forWrappedY(208, 372, (r0, r1) => {
-          paintRaisedBlock(78, 124, r0, r1, M[5], M[7], M[2], 7);
-          paintRaisedBlock(146, 192, r0, r1, M[5], M[7], M[2], 7);
-          paintCircularVat(101, r0 + 42, 18, true);  // glowing crucible vat
-          paintCircularVat(101, r1 - 42, 18, false); // teal quench cooling vat
-          paintCircularVat(169, r0 + 42, 18, false); // teal quench cooling vat
-          paintCircularVat(169, r1 - 42, 18, true);  // glowing crucible vat
-          paintCopperPipeV(47, r0 - 16, r1 + 16, 2);
-          paintCopperPipeV(223, r0 - 16, r1 + 16, 2);
+        // Zone B (y 286..478): WIDE EAST deep dark basalt chasm + ember grate vs WIDE WEST bright raised smelter apron
+        forWrappedY(286, 478, (r0, r1) => {
+          paintRaisedBlock(48, 124, r0 + 10, r1 - 12, M[6], M[7], M[2], 8, 6);
+          paintCoolantVat(101, r0 + 58, 15);
+          paintBasaltPit(146, 216, r0, r1, false, 5);
+          paintBasaltPit(150, 188, r0 + 42, r1 - 36, true, 2);
+          paintEdgeSpillway('west', r0 + 118);
+          paintCopperPipeV(222, r0 - 14, r1 + 16, 2);
         });
 
-        // Set-piece C (y 400..564): Deep basalt sub-chasm + staggered copper pipe manifold + catwalk gantry
-        forWrappedY(404, 560, (r0, r1) => {
-          paintBasaltPit(79, 123, r0, r1, false);
-          paintBasaltPit(147, 191, r0, r1, false);
-          paintCatwalkH(44, 226, r0 + 46, r0 + 60, 10);
-          paintCopperPipeH(44, 226, r0 + 68, 3);
-          paintCopperPipeH(44, 226, r0 + 80, 3);
-          paintSlagPourChute(r0 + 124);
+        // Zone C (y 506..652): Clean switch yard bay — WEST dark basalt trench + turnout (68->135) cleanly inside pit vs EAST broad raised deck
+        forWrappedY(506, 652, (r0, r1) => {
+          paintBasaltPit(52, 124, r0 + 10, r1 - 6, false, 5);
+          paintRaisedBlock(148, 222, r0 + 14, r1 - 10, M[6], M[7], M[2], 8, 5);
+          paintCopperPipeV(46, r0 - 12, r1 + 18, 2);
         });
+        forWrappedY(538, 608, (r0, r1) => paintRailTurnout(68, 135, r0, r1));
 
-        // Set-piece D (y 588..748): Asymmetric smelter furnace grate bay + raised transfer apron
-        forWrappedY(592, 744, (r0, r1) => {
-          paintBasaltPit(79, 123, r0, r1, true, 1.0);
-          paintRaisedBlock(147, 191, r0, r0 + 68, M[5], M[7], M[2], 6);
-          paintBasaltPit(147, 191, r0 + 80, r1, true, 1.0);
-          paintCircularVat(169, r0 + 34, 15, true);
-          paintSlagPourChute(r0 + 114);
+        // E-W Cross Feature 1 (y 682..728): Transverse Molten Slag Channel Crossing UNDER Dark-Iron Grated Bridge
+        forWrappedY(682, 728, (r0, r1) => {
+          paintTransverseSlagChannel(r0, r1);
         });
 
         paintThreeRails();
+        // E-W Cross Feature 2 (y 224..258): Heavy Overhead Smelter Gantry drawn OVER all 3 rails + 14 px cast shadow!
+        forWrappedY(224, 258, (r0, r1) => paintOverheadGantry(r0, r1, 154, 14));
         paintSlagTroughLighting();
         return { painted };
       }
 
-      // ── 4. ACT 3 — RAIL-FORTRESS STAGING DECK (Seg 5 & Seg 6, 48 rows = 768 px) ──────────────────────────────
+      // ── 4. ACT 3 — RAIL-FORTRESS STAGING DECK (Seg 5 & Seg 6, 48 rows = 768 px, ASYMMETRIC!) ────────────────
       if (chunk.id === 'act3_fortress') {
-        paintDeckGrid(48, 48, 0.14, true);
+        paintDeckGrid(48, 48, M[3], M[4], true);
 
-        // Evenly spaced 384 px apart (> 1 full screen!) so never two turntables on the same screen:
-        // Set-piece A (center y = 160): Giant sunken circular rail turntable #1 centered on x=135!
-        forWrappedY(160, 160, (rMid) => {
+        // Zone A (y 28..204): Sunken rail turntable framed asymmetrically (west copper gallery vs east bastion pad)
+        forWrappedY(116, 116, (rMid) => {
           paintTurntable(135, rMid, 52, false);
-          paintCopperPipeV(47, rMid - 72, rMid + 72, 2);
-          paintCopperPipeV(223, rMid - 72, rMid + 72, 2);
+          paintCopperPipeV(46, rMid - 76, rMid + 76, 3);
+          paintRaisedBlock(208, 224, rMid - 54, rMid + 42, M[6], M[7], M[1], 5, 3);
         });
 
-        // Set-piece B (y 252..444): Monumental raised sunlit chamfered blast-armor bastions + flanking hazard staging bars
-        forWrappedY(252, 444, (r0, r1) => {
-          paintRaisedBlock(89, 123, r0, r1, M[5], M[7], M[1], 7);
-          paintRaisedBlock(147, 181, r0, r1, M[5], M[7], M[1], 7);
-          for (let R = r0 + 8; R <= r1 - 8; R++) {
+        // Zone B (y 294..520): WIDE WEST monumental sunlit chamfered blast bastion vs WIDE EAST deep dark basalt abyss!
+        forWrappedY(294, 520, (r0, r1) => {
+          paintRaisedBlock(48, 124, r0 + 10, r1 - 12, M[6], M[7], M[1], 9, 6);
+          for (let R = r0 + 28; R <= r1 - 28; R++) {
             const wy = wyOfR(R);
-            for (let lx = 80; lx <= 86; lx++) putSolid(lx, R, ((lx + wy) & 15) < 7 ? TR[7] : M[0]);
-            for (let lx = 184; lx <= 190; lx++) putSolid(lx, R, ((lx - wy + 256) & 15) < 7 ? TR[7] : M[0]);
+            for (let lx = 82; lx <= 86; lx++) putSolid(lx, R, ((lx + wy) & 15) < 7 ? TR[6] : M[0]);
           }
-          paintBasaltPit(95, 117, r0 + 44, r1 - 44, true, 0.9);
-          paintBasaltPit(153, 175, r0 + 44, r1 - 44, true, 0.9);
-          paintCopperPipeH(44, 226, r0 + 20, 3);
-          paintCopperPipeH(44, 226, r1 - 20, 3);
+          paintBasaltPit(146, 216, r0, r1, false, 5);
+          paintBasaltPit(152, 186, r0 + 52, r1 - 52, true, 2);
+          paintCopperPipeV(222, r0 - 16, r1 + 20, 2);
         });
 
-        // Set-piece C (center y = 544): Giant sunken rail turntable #2 (384 px north of #1)!
-        forWrappedY(544, 544, (rMid) => {
-          paintTurntable(135, rMid, 52, false);
-          paintCopperPipeV(47, rMid - 64, rMid + 64, 2);
-          paintCopperPipeV(223, rMid - 64, rMid + 64, 2);
+        // E-W Cross Feature 2 (y 568..614): Transverse Slag Channel under Dark-Iron Grated Bridge
+        forWrappedY(568, 614, (r0, r1) => {
+          paintTransverseSlagChannel(r0, r1);
         });
 
-        // Set-piece D (y 628..752 & 0..84 wrapped): Deep fortress basalt abyss bays + heavy overhead catwalk gantry
-        forWrappedY(636, 756, (r0, r1) => {
-          paintBasaltPit(82, 123, r0, r1, false);
-          paintBasaltPit(147, 188, r0, r1, false);
-          paintCatwalkH(44, 226, r0 + 52, r0 + 68, 10);
-          paintCopperPipeH(44, 226, r0 + 76, 3);
+        // Zone C (y 642..752): WIDE WEST dark basalt chasm vs WIDE EAST sunlit raised armored deck + turnout (135->202)
+        forWrappedY(642, 752, (r0, r1) => {
+          paintBasaltPit(52, 124, r0 + 6, r1 - 4, false, 5);
+          paintRaisedBlock(148, 222, r0 + 10, r1 - 10, M[6], M[7], M[1], 8, 5);
+          paintCopperPipeV(46, r0 - 12, r1 + 16, 2);
         });
+        forWrappedY(666, 732, (r0, r1) => paintRailTurnout(135, 202, r0, r1));
 
         paintThreeRails();
+        // E-W Cross Feature 1 (y 224..258): Armored Overhead Steel Gantry Bridge drawn OVER all 3 rails!
+        forWrappedY(224, 258, (r0, r1) => paintOverheadGantry(r0, r1, 86, 14));
         paintSlagTroughLighting();
         return { painted };
       }
 
-      // ── 5. BOSS ARENA (Seg 7 — Rail-Fortress War-Engine, 36 rows = 576 px) ───────────────────────────────────
-      // Clean, high-value cool-slate gunmetal fortress deck with giant subtle turntable & dark recessed side pits
-      // so the dark soot-iron + blazing-orange Core S3 Boss separates with maximum clarity!
+      // ── 5. BOSS ARENA (Seg 7 — Rail-Fortress War-Engine, 36 rows = 576 px, ASYMMETRIC!) ──────────────────────
+      // Calmer medium-dark cool-slate deck (M[3]/M[4]) + large asymmetric dark basalt chasm on west vs stepped
+      // cool steel bay on east right in the main boss viewport, so the PALE CREAM upper deck of the S-3 Boss pops!
       if (chunk.id === 'boss_arena') {
-        paintDeckGrid(48, 48, 0.30, true);
-        // Subtle recessed basalt gutters far from boss center (on outer shoulders) + clean bright staging deck
-        forWrappedY(144, 144, (rMid) => paintTurntable(135, rMid, 54, true));
-        forWrappedY(432, 432, (rMid) => paintTurntable(135, rMid, 54, true));
-        forWrappedY(24, 96, (r0, r1) => {
-          paintRaisedBlock(84, 122, r0, r1, M[5], M[7], M[2], 5);
-          paintRaisedBlock(148, 186, r0, r1, M[5], M[7], M[2], 5);
+        paintDeckGrid(48, 48, M[3], M[4], true);
+        // Asymmetric lower-screen staging bay visible right beneath the boss: WEST dark basalt abyss vs EAST stepped steel deck!
+        forWrappedY(112, 272, (r0, r1) => {
+          paintBasaltPit(52, 124, r0, r1, false, 5);
+          paintRaisedBlock(148, 216, r0 + 14, r1 - 16, M[4], M[6], M[1], 7, 5);
+          paintCoolantVat(170, Math.round((r0 + r1) * 0.5), 14);
+          paintCopperPipeV(222, r0 - 20, r1 + 36, 2);
         });
-        forWrappedY(264, 344, (r0, r1) => {
-          paintBasaltPit(86, 120, r0, r1, false);
-          paintBasaltPit(150, 184, r0, r1, false);
-          paintCopperPipeH(44, 226, r0 - 12, 2);
+        // Single sunken turntable at y = 416 (north half of loop, framed asymmetrically by west copper main!)
+        forWrappedY(416, 416, (rMid) => {
+          paintTurntable(135, rMid, 54, true);
+          paintCopperPipeV(46, rMid - 84, rMid + 72, 3);
+        });
+        // Subtle south-half asymmetry near y = 16..80
+        forWrappedY(16, 80, (r0, r1) => {
+          paintRaisedBlock(48, 122, r0, r1, M[4], M[6], M[1], 5, 4);
+          paintBasaltPit(148, 222, r0 + 6, r1 - 4, true, 3);
         });
         paintThreeRails();
+        // Overhead transverse copper pipe bridge crossing OVER rails near y=310 (just south of turntable!)
+        forWrappedY(310, 310, (cR) => paintPipeBridge(cR, 84));
         paintSlagTroughLighting();
         return { painted };
       }
@@ -879,6 +925,7 @@ export function define({ P, root }) {
       paintSlagTroughLighting();
       return { painted };
     },
+
     landmarks: {
       pack: 'assets/sprites/core_s3-landmarks',
       spritePrefix: 'v8p_lm_cs3_',
@@ -886,8 +933,6 @@ export function define({ P, root }) {
       start: 24,
       clear: [4, 12],
       rules: {
-        // Wall-hugging foundry landmarks straddling the west (x~35) and east (x~235) retaining walls:
-        // completely clear of the 3 active rails (68, 135, 202) and non-rail ground spawn corridors!
         chimney_stack: { on: [SLAG, DECK], landRows: 'centre' },
         smelter_vat: { on: [SLAG, DECK], landRows: 'centre' },
         gantry_crane: { on: [SLAG, DECK], landRows: 'centre' },
@@ -896,9 +941,8 @@ export function define({ P, root }) {
         overhead_gantry: { on: [SLAG, DECK], landRows: 'centre' },
       },
       xScore: (cx, type, w0) => {
-        // Alternate west retaining wall (cx ~ 42) and east retaining wall (cx ~ 228) every window
         const target = Math.floor(w0 / 192) % 2 ? 228 : 42;
-        if (cx > 58 && cx < 212) return 9999; // keep strictly on the retaining-wall shoulders!
+        if (cx > 58 && cx < 212) return 9999;
         return 0.4 * Math.abs(cx - target);
       },
     },
@@ -906,7 +950,7 @@ export function define({ P, root }) {
       chunks: [
         {
           id: 'act1_yard',
-          rows: 48, // 768 px loopable Outer Rail Yard
+          rows: 48,
           loop: true,
           worldOriginY: 0,
           smoothR: 0,
@@ -953,7 +997,7 @@ export function define({ P, root }) {
         },
         {
           id: 'act2_smelter',
-          rows: 48, // 768 px loopable Smelter Furnace Core
+          rows: 48,
           loop: true,
           worldOriginY: 0,
           smoothR: 0,
@@ -1000,7 +1044,7 @@ export function define({ P, root }) {
         },
         {
           id: 'act3_fortress',
-          rows: 48, // 768 px loopable Rail-Fortress Staging Deck
+          rows: 48,
           loop: true,
           worldOriginY: 0,
           smoothR: 0,
@@ -1034,7 +1078,7 @@ export function define({ P, root }) {
         },
         {
           id: 'boss_arena',
-          rows: 36, // 576 px loopable Boss Arena (cool slate staging deck, zero landmark clutter)
+          rows: 36,
           loop: true,
           worldOriginY: 0,
           smoothR: 0,
@@ -1045,21 +1089,13 @@ export function define({ P, root }) {
         },
       ],
       segments: [
-        /* seg 0: Foundry Yard Entry (Act 1) */
         { filler: 'act1_yard', fillerMode: 'world' },
-        /* seg 1: Elastic Transit I (Act 1 — continuous world-anchored with seg 0) */
         { filler: 'act1_yard', fillerMode: 'world' },
-        /* seg 2: Triple-Track Rail Convoy (Act 2 — Smelter Furnace Core) */
         { seam: 'seam_to_smelter', filler: 'act2_smelter', fillerMode: 'segment' },
-        /* seg 3: Elastic Transit II (Act 2 — bolted expansion joint into Smelter Core) */
         { seam: 'seam_smelter_joint', filler: 'act2_smelter', fillerMode: 'segment' },
-        /* seg 4: Slag-Forge Depot & Siege Locomotive Mini-Boss (Act 2) */
         { seam: 'seam_smelter_joint', filler: 'act2_smelter', fillerMode: 'segment' },
-        /* seg 5: Elastic Transit III (Act 3 — Rail-Fortress Staging Deck) */
         { seam: 'seam_to_fortress', filler: 'act3_fortress', fillerMode: 'segment' },
-        /* seg 6: Rail-Fortress Approach (Act 3) */
         { seam: 'seam_fortress_joint', filler: 'act3_fortress', fillerMode: 'segment' },
-        /* seg 7: Boss — Rail-Fortress War-Engine over unobstructed cool-slate staging arena */
         { seam: 'seam_to_boss', filler: 'boss_arena', fillerMode: 'segment', suppressBridges: true },
       ],
     },

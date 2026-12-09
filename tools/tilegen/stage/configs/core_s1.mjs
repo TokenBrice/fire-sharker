@@ -246,34 +246,34 @@ function wangGroundDeck(paving, shadowNear, shadowFar, mask, lowerTile) {
 // ── 3. Foothill rock outcrops & pine grove choreography (1680-px periodic valley) ────────────────────────────────
 
 const VALLEY_OUTCROPS = [
-  { cx: 236, wy: 178, rx: 25, ry: 34, seed: 11 },
-  { cx: 88,  wy: 282, rx: 19, ry: 25, seed: 19 },
-  { cx: 230, wy: 562, rx: 28, ry: 42, seed: 29 },
-  { cx: 76,  wy: 692, rx: 20, ry: 26, seed: 37 },
-  { cx: 242, wy: 952, rx: 25, ry: 36, seed: 43 },
-  { cx: 90,  wy: 1092, rx: 21, ry: 28, seed: 53 },
-  { cx: 228, wy: 1372, rx: 28, ry: 40, seed: 61 },
-  { cx: 78,  wy: 1512, rx: 19, ry: 25, seed: 71 },
+  { cx: 236, wy: 170, rx: 24, ry: 30, seed: 11 },
+  { cx: 88,  wy: 286, rx: 19, ry: 24, seed: 19 },
+  { cx: 232, wy: 598, rx: 28, ry: 34, seed: 29 }, // nestled cleanly north of the wy=544 mountain stream!
+  { cx: 76,  wy: 698, rx: 20, ry: 26, seed: 37 },
+  { cx: 240, wy: 948, rx: 25, ry: 34, seed: 43 },
+  { cx: 90,  wy: 1108, rx: 21, ry: 28, seed: 53 },
+  { cx: 228, wy: 1368, rx: 27, ry: 36, seed: 61 },
+  { cx: 78,  wy: 1516, rx: 19, ry: 25, seed: 71 },
 ];
 
-// Asymmetric two-lobe alpine pine grove silhouettes (organic ridge-hugging shapes — zero rectangular boxes!)
+// Organic 3-lobe diagonal alpine pine grove silhouettes (breaks straight 16-px lattice edges into natural wooded ridges!)
 const VALLEY_PINE_GROVES = [
-  { cx: 80,  wy: 96,  rx: 28, ry: 42, cx2: 64,  wy2: 122, rx2: 18, ry2: 24 },
-  { cx: 222, wy: 84,  rx: 38, ry: 48, cx2: 244, wy2: 118, rx2: 24, ry2: 32 },
-  { cx: 240, wy: 310, rx: 32, ry: 50, cx2: 214, wy2: 336, rx2: 24, ry2: 26 },
-  { cx: 86,  wy: 348, rx: 24, ry: 32, cx2: 66,  wy2: 330, rx2: 18, ry2: 20 },
-  { cx: 82,  wy: 510, rx: 34, ry: 48, cx2: 102, wy2: 478, rx2: 20, ry2: 26 },
-  { cx: 218, wy: 470, rx: 30, ry: 42, cx2: 244, wy2: 492, rx2: 24, ry2: 28 },
-  { cx: 236, wy: 720, rx: 34, ry: 52, cx2: 208, wy2: 696, rx2: 24, ry2: 28 },
-  { cx: 74,  wy: 760, rx: 24, ry: 34, cx2: 96,  wy2: 782, rx2: 18, ry2: 20 },
-  { cx: 94,  wy: 930, rx: 32, ry: 46, cx2: 68,  wy2: 954, rx2: 22, ry2: 26 },
-  { cx: 226, wy: 880, rx: 34, ry: 42, cx2: 250, wy2: 912, rx2: 22, ry2: 30 },
-  { cx: 242, wy: 1150, rx: 30, ry: 48, cx2: 216, wy2: 1126, rx2: 24, ry2: 28 },
-  { cx: 78,  wy: 1180, rx: 28, ry: 38, cx2: 98,  wy2: 1156, rx2: 20, ry2: 22 },
-  { cx: 86,  wy: 1340, rx: 32, ry: 44, cx2: 66,  wy2: 1370, rx2: 20, ry2: 26 },
-  { cx: 220, wy: 1290, rx: 34, ry: 44, cx2: 248, wy2: 1318, rx2: 22, ry2: 28 },
-  { cx: 240, wy: 1580, rx: 32, ry: 50, cx2: 212, wy2: 1554, rx2: 24, ry2: 26 },
-  { cx: 92,  wy: 1610, rx: 26, ry: 34, cx2: 70,  wy2: 1590, rx2: 18, ry2: 22 },
+  { cx: 82,  wy: 96,  rx: 26, ry: 38, cx2: 62,  wy2: 126, rx2: 20, ry2: 24, cx3: 98,  wy3: 72,  rx3: 16, ry3: 18 },
+  { cx: 220, wy: 86,  rx: 34, ry: 44, cx2: 246, wy2: 122, rx2: 24, ry2: 30, cx3: 202, wy3: 56,  rx3: 18, ry3: 20 },
+  { cx: 238, wy: 308, rx: 30, ry: 44, cx2: 210, wy2: 340, rx2: 24, ry2: 26, cx3: 248, wy3: 272, rx3: 18, ry3: 22 },
+  { cx: 86,  wy: 346, rx: 24, ry: 30, cx2: 64,  wy2: 326, rx2: 18, ry2: 20, cx3: 100, wy3: 360, rx3: 14, ry3: 14 },
+  { cx: 82,  wy: 484, rx: 32, ry: 40, cx2: 104, wy2: 452, rx2: 20, ry2: 24, cx3: 66,  wy3: 506, rx3: 16, ry3: 16 },
+  { cx: 216, wy: 458, rx: 28, ry: 38, cx2: 246, wy2: 484, rx2: 22, ry2: 26, cx3: 204, wy3: 428, rx3: 16, ry3: 18 },
+  { cx: 236, wy: 722, rx: 32, ry: 46, cx2: 206, wy2: 696, rx2: 24, ry2: 26, cx3: 248, wy3: 758, rx3: 18, ry3: 20 },
+  { cx: 74,  wy: 758, rx: 24, ry: 32, cx2: 96,  wy2: 780, rx2: 18, ry2: 18, cx3: 62,  wy3: 732, rx3: 16, ry3: 18 },
+  { cx: 92,  wy: 930, rx: 30, ry: 42, cx2: 66,  wy2: 956, rx2: 22, ry2: 24, cx3: 104, wy3: 896, rx3: 16, ry3: 18 },
+  { cx: 226, wy: 882, rx: 32, ry: 38, cx2: 250, wy2: 914, rx2: 22, ry2: 28, cx3: 206, wy3: 860, rx3: 16, ry3: 18 },
+  { cx: 242, wy: 1150, rx: 30, ry: 44, cx2: 214, wy2: 1124, rx2: 22, ry2: 26, cx3: 248, wy3: 1188, rx3: 18, ry3: 20 },
+  { cx: 78,  wy: 1180, rx: 26, ry: 34, cx2: 98,  wy2: 1154, rx2: 18, ry2: 20, cx3: 64,  wy3: 1204, rx3: 16, ry3: 18 },
+  { cx: 86,  wy: 1340, rx: 30, ry: 40, cx2: 64,  wy2: 1372, rx2: 20, ry2: 24, cx3: 102, wy3: 1312, rx3: 16, ry3: 18 },
+  { cx: 220, wy: 1290, rx: 32, ry: 40, cx2: 248, wy2: 1320, rx2: 22, ry2: 26, cx3: 202, wy3: 1262, rx3: 16, ry3: 18 },
+  { cx: 240, wy: 1580, rx: 30, ry: 46, cx2: 210, wy2: 1554, rx2: 24, ry2: 24, cx3: 248, wy3: 1614, rx3: 18, ry3: 18 },
+  { cx: 92,  wy: 1610, rx: 24, ry: 32, cx2: 68,  wy2: 1588, rx2: 18, ry2: 20, cx3: 106, wy3: 1624, rx3: 14, ry3: 14 },
 ];
 
 function periodicDy(wy, cy) {
@@ -301,7 +301,7 @@ function inValleyPineGrove(x, wy, hasRail) {
     if (Math.abs(periodicDy(wy, by)) < 24 && x < valleyRoadCenterX(wy) + 14) return false;
   }
   for (const g of VALLEY_PINE_GROVES) {
-    const wob = (valueNoise(x, mod(wy, VALLEY_H), 22, 23) - 0.5) * 0.50;
+    const wob = (valueNoise(x, mod(wy, VALLEY_H), 22, 23) - 0.5) * 0.55;
     const dy1 = periodicDy(wy, g.wy);
     const nx1 = (x - g.cx) / g.rx;
     const ny1 = dy1 / g.ry;
@@ -310,6 +310,10 @@ function inValleyPineGrove(x, wy, hasRail) {
     const nx2 = (x - g.cx2) / g.rx2;
     const ny2 = dy2 / g.ry2;
     if (nx2 * nx2 + ny2 * ny2 + wob < 1.0) return true;
+    const dy3 = periodicDy(wy, g.wy3);
+    const nx3 = (x - g.cx3) / g.rx3;
+    const ny3 = dy3 / g.ry3;
+    if (nx3 * nx3 + ny3 * ny3 + wob < 1.0) return true;
   }
   return false;
 }
@@ -387,6 +391,18 @@ const VALLEY_SPAWN_EXCLUSIONS = [
     { id: 'bridge_west', x: 24, y: by },
     { id: 'bridge_east', x: 56, y: by },
   ]),
+  // Keep landmarks strictly clear of E-W crossroad east arms (wy 810 & 1650), mountain stream (544), viaduct (1040) & stone walls (216, 1432)
+  { id: 'xroad_810_e1', x: 200, y: 810 },
+  { id: 'xroad_810_e2', x: 240, y: 810 },
+  { id: 'xroad_1650_e1', x: 200, y: 1650 },
+  { id: 'stream_w', x: 84, y: 544 },
+  { id: 'stream_e', x: 208, y: 544 },
+  { id: 'viaduct_w', x: 88, y: 1040 },
+  { id: 'viaduct_e', x: 204, y: 1040 },
+  { id: 'wall_216_w', x: 88, y: 216 },
+  { id: 'wall_216_e', x: 204, y: 216 },
+  { id: 'wall_1432_w', x: 88, y: 1432 },
+  { id: 'wall_1432_e', x: 204, y: 1432 },
   { id: 'hangar_e', x: 205, y: 460 },
   { id: 'convoy', x: 135, y: 575 },
   { id: 'landship', x: 59, y: 570 },
@@ -437,43 +453,48 @@ function paintSpruceTree(r, W, H, cx, cR, rad, phase, F, canShadow, canCrown) {
   }
 }
 
-/** Paint rocky highland cliff flanks along the outer valley cliff rims of `fortress_approach` and `boss_deck`. */
+/** Paint rocky highland cliff flanks along the outer valley rims of `fortress_approach` and `boss_deck` (ASYMMETRIC!). */
 function paintValleyCliffFlanks(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, F, K) {
   for (let R = 0; R < H; R++) {
     const lwy = localWyOfR(R);
     if (lwy < minLocalWy || lwy > maxLocalWy) continue;
     const bayY = mod(lwy, 192);
+    // Asymmetric cliff lip widths (192-px periodic for clean tile dedup while west != east!)
+    const westEdge = 17 + Math.round(2.8 * Math.sin(bayY * TAU / 192));
+    const eastEdge = 253 - Math.round(2.4 * Math.cos(bayY * TAU / 192 + 0.9));
     for (let lx = 0; lx < 270; lx++) {
-      if (lx >= 16 && lx <= 254) continue;
+      if (lx >= westEdge && lx <= eastEdge) continue;
       const px = lx - ORIGIN_X;
       if (px < 0 || px >= W) continue;
-      const isWest = lx < 16;
-      const distWall = isWest ? 15 - lx : lx - 255;
-      const strata = valueNoise(lx, bayY, 16, 131);
-      if (distWall <= 2) {
-        r[R * W + px] = isWest ? E[11] : K;
-      } else if (distWall <= 6 + (strata > 0.62 ? 2 : 0)) {
-        r[R * W + px] = isWest ? (strata > 0.55 ? E[10] : E[9]) : (strata > 0.55 ? E[7] : E[6]);
+      const isWest = lx < westEdge;
+      const distWall = isWest ? westEdge - 1 - lx : lx - (eastEdge + 1);
+      const strata = valueNoise(lx, bayY, 16, isWest ? 131 : 173);
+      if (distWall <= 1) {
+        r[R * W + px] = isWest ? E[12] : K;
+      } else if (distWall <= 6 + (strata > 0.58 ? 2 : 0)) {
+        r[R * W + px] = isWest ? (strata > 0.52 ? E[11] : E[10]) : (strata > 0.52 ? E[7] : E[6]);
       } else {
-        r[R * W + px] = strata > 0.65 ? F[7] : strata > 0.30 ? F[6] : F[1];
+        r[R * W + px] = strata > 0.62 ? F[7] : strata > 0.28 ? F[6] : F[1];
       }
     }
   }
-  const treeOffsets = [24, 60, 96, 132, 168];
+  // Asymmetric spruce clusters along west vs east valley cliffs (192-px periodic, zero left-right mirror!)
+  const westTrees = [28, 84, 146];
+  const eastTrees = [52, 114, 168];
   const bay0 = Math.floor(minLocalWy / 192) * 192;
   const bay1 = Math.floor(maxLocalWy / 192) * 192;
   const r0 = -localWyOfR(0);
   for (let bay = bay0; bay <= bay1; bay += 192) {
-    for (let idx = 0; idx < treeOffsets.length; idx++) {
-      const off = treeOffsets[idx];
-      const j = Math.round((hash(off, 7, 137) - 0.5) * 6);
-      const lwyW = bay + off + j;
-      const lwyE = bay + off + 12 - j;
+    for (const off of westTrees) {
+      const lwyW = bay + off;
       if (lwyW >= minLocalWy + 10 && lwyW <= maxLocalWy - 10) {
-        paintSpruceTree(r, W, H, 4 - ORIGIN_X, r0 + lwyW, 8, off * 0.13, F, (c) => c >= F[6] && c <= F[10], () => true);
+        paintSpruceTree(r, W, H, 5 - ORIGIN_X, r0 + lwyW, 8, off * 0.13, F, (c) => c >= F[6] && c <= F[10], () => true);
       }
+    }
+    for (const off of eastTrees) {
+      const lwyE = bay + off;
       if (lwyE >= minLocalWy + 10 && lwyE <= maxLocalWy - 10) {
-        paintSpruceTree(r, W, H, 266 - ORIGIN_X, r0 + lwyE, 8, off * 0.17 + 1.1, F, (c) => c >= F[6] && c <= F[10], () => true);
+        paintSpruceTree(r, W, H, 265 - ORIGIN_X, r0 + lwyE, 8, off * 0.19 + 1.3, F, (c) => c >= F[6] && c <= F[10], () => true);
       }
     }
   }
@@ -531,51 +552,63 @@ function paintRiverRockWithFoam(r, W, H, cx, cR, rx, ry, E, K, isSeaCode) {
   }
 }
 
-/** Paint coded dressed-stone bridgehead abutments, foaming cutwater piers & clean T-junction golden spur road. */
-function paintStoneBridgehead(r, W, H, by, rCenter, E, F, K, isSeaCode, isGrass) {
+/** Paint coded dressed-stone bridgehead abutments, foaming cutwater piers & golden spur/crossroad. */
+function paintStoneBridgehead(r, W, H, by, rCenter, E, F, K, isSeaCode, isGrass, extendEast = false, hasRail = false) {
   const rCx = valleyRiverCenterX(by);
   const rHw = valleyRiverHalfWidth(by);
   const bcx = Math.max(19, Math.min(251, Math.round(rCx)));
   const halfH = Math.round(BRIDGE_SPAN_H * 0.5); // 12
   const rdCx = valleyRoadCenterX(by);
   const hwWestEdge = Math.round(rdCx - ROAD_HALF_WIDTH);
+  const hwEastEdge = Math.round(rdCx + ROAD_HALF_WIDTH);
+  const maxLx = extendEast ? 269 : Math.round(rdCx + 3);
 
-  // 1. Golden dirt spur road merging seamlessly into the main highway's west edge (open T-junction mouth!)
+  // 1. Golden dirt spur road (and on crossroad slots 810 & 1650, full-width E-W country crossroad to x=269!)
   for (let dR = -10; dR <= 10; dR++) {
     const R = rCenter + dR;
     if (R < 0 || R >= H) continue;
     const absD = Math.abs(dR);
-    // Flare out kerbs gently right where spur meets highway!
-    const flare = Math.max(0, 6 - Math.max(0, hwWestEdge - Math.round(bcx + 14)));
-    for (let lx = Math.round(bcx + 14); lx <= Math.round(rdCx + 3); lx++) {
+    for (let lx = Math.round(bcx + 14); lx <= maxLx; lx++) {
       const px = lx - ORIGIN_X;
       if (px < 0 || px >= W) continue;
       const p = R * W + px;
       if (isSeaCode(r[p])) continue;
-      const inHighwayBody = lx >= hwWestEdge;
+      const inHighwayBody = lx >= hwWestEdge && lx <= hwEastEdge;
       if (inHighwayBody) {
-        // Blend T-junction mouth smoothly into the golden highway surface with zero vertical seam
-        if (absD <= 6 && lx <= Math.round(rdCx - 2)) {
+        if (absD <= 6 && (extendEast || lx <= Math.round(rdCx - 2))) {
           r[p] = absD <= 1 ? E[4] : E[3];
         }
         continue;
       }
-      const nearJunction = hwWestEdge - lx <= 5;
-      const curbD = nearJunction ? 7 + Math.round((5 - (hwWestEdge - lx)) * 0.45) : 7;
-      if (absD > curbD + 2) continue;
-      if (absD === curbD + 2) {
-        if (dR < 0 && isGrass(r[p])) r[p] = F[6]; // subtle south verge shadow
-      } else if (absD === curbD + 1) {
-        r[p] = dR > 0 ? E[11] : E[7]; // dressed stone kerb matching highway kerb!
-      } else if (absD === curbD) {
-        r[p] = ((lx % 10 === 0) ? E[7] : (dR > 0 ? E[9] : E[10]));
-      } else if (Math.abs(absD - 3.2) <= 0.8) {
-        r[p] = E[2]; // smooth wagon/tank wheel tracks (zero diagonal stripe clutter!)
-      } else if (absD <= 1) {
-        r[p] = E[4]; // sunlit golden road crown
-      } else {
-        r[p] = E[3]; // calm golden dirt body
+      // Clean wooden/iron level-crossing deck where E-W crossroad crosses east railway
+      if (extendEast && hasRail && lx >= RAIL_LEFT_X - 2 && lx <= RAIL_RIGHT_X + 2) {
+        if (absD <= 7) r[p] = absD === 7 ? (dR > 0 ? E[11] : K) : ((lx % 4 === 0) ? E[7] : E[8]);
+        continue;
       }
+      const distHw = lx < hwWestEdge ? hwWestEdge - lx : lx - hwEastEdge;
+      const nearJunction = distHw <= 5;
+      const curbD = nearJunction ? 7 + Math.round((5 - distHw) * 0.45) : 7;
+      if (absD > curbD + 3) continue;
+      if (absD >= curbD + 2) {
+        if (dR < 0 && isGrass(r[p])) r[p] = absD === curbD + 2 ? F[1] : F[6]; // crisp south verge shadow
+      } else if (absD === curbD + 1) {
+        r[p] = dR > 0 ? E[12] : E[7]; // warm sunlit stone kerb!
+      } else if (absD === curbD) {
+        r[p] = ((lx % 10 === 0) ? E[7] : (dR > 0 ? E[10] : E[9]));
+      } else if (Math.abs(absD - 3.2) <= 0.8) {
+        r[p] = E[2];
+      } else if (absD <= 1) {
+        r[p] = E[4];
+      } else {
+        r[p] = E[3];
+      }
+    }
+  }
+  // Flanking dark hedgerow clusters along the eastern crossroad arm (adds rich rural E-W framing!)
+  if (extendEast) {
+    for (const [hx, hdR, rad] of [[186, 13, 6], [202, -14, 6], [248, 13, 7], [254, -14, 6]]) {
+      if (hasRail && Math.abs(hx - 225) < 22) continue;
+      paintSpruceTree(r, W, H, hx - ORIGIN_X, rCenter + hdR, rad, hx * 0.17, F, isGrass, (c) => isGrass(c) || (c >= F[0] && c <= F[5]));
     }
   }
 
@@ -645,7 +678,7 @@ function paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSeaCode, isGrass, min
     if (wy < minWy || wy > maxWy) continue;
     const rdCx = valleyRoadCenterX(wy);
     const wyMod = mod(wy, VALLEY_H);
-    const onViaduct = (wyMod >= 540 && wyMod <= 636) || (wyMod >= 1350 && wyMod <= 1446);
+    const onViaduct = (wyMod >= 1120 && wyMod <= 1200);
     const xStart = Math.floor(rdCx - ROAD_SHOULDER_HALF_WIDTH - 4);
     const xEnd = Math.ceil(rdCx + ROAD_SHOULDER_HALF_WIDTH + 9);
     for (let lx = xStart; lx <= xEnd; lx++) {
@@ -727,8 +760,8 @@ function paintEastRailway(r, W, H, E, F, K, isSeaCode, isGrass, minR = 0, maxR =
       else if (lx <= RAIL_LEFT_X - 2) r[p] = E[10];
       else if (lx >= RAIL_RIGHT_X + 1) r[p] = E[6];
       else {
-        // Calm crushed granite ballast (48-px tile-periodic macro bed — divides 16, 12, 6 & 1680!)
-        const g = hash(lx >> 1, mod(R, 48) >> 1, 89);
+        // Calm crushed granite ballast (32-px tile-periodic macro bed — exact 2x16 tiles!)
+        const g = hash(lx >> 1, mod(R, 32) >> 1, 89);
         r[p] = g > 0.75 ? E[9] : g > 0.25 ? E[8] : E[7];
       }
     }
@@ -782,99 +815,397 @@ function paintRailTunnelPortal(r, W, H, pad, E, F, K) {
   paintSpruceTree(r, W, H, 224 - ORIGIN_X, rBase + 31, 6, 3.1, F, inBluff, inBluff);
 }
 
-/** Sunlit valley-embedded armoured military deck (bright concrete bays + recessed trackways + octagon blast pits). */
+// ── 5b. Wave 8 (q3) East-West Valley Cross Features (Stone Walls, Hedgerows, Mountain Stream, Stone Viaduct) ────
+
+/** E-W Cross Feature A: Weathered Limestone Dry-Stone Field Wall & Sculpted Hedgerow with 5-px SE cast shadow. */
+function paintEastWestStoneWall(r, W, H, wyCenter, rCenter, E, F, K, isSeaCode, isGrass, hasRail) {
+  const rdCx = valleyRoadCenterX(wyCenter);
+  const rRight = Math.ceil(valleyRiverCenterX(wyCenter) + valleyRiverHalfWidth(wyCenter)) + 5;
+  // Subtle sunlit terraced pasture north of the dry-stone wall
+  for (let dR = 5; dR <= 46; dR++) {
+    const R = rCenter + dR;
+    if (R < 0 || R >= H) continue;
+    for (let lx = rRight; lx < 269; lx++) {
+      const px = lx - ORIGIN_X;
+      if (px < 0 || px >= W) continue;
+      const p = R * W + px;
+      if (r[p] === F[8] && dR < 40 - Math.round(4 * Math.sin(lx * 0.05))) r[p] = F[9];
+    }
+  }
+  for (let lx = rRight; lx < 269; lx++) {
+    const distRd = Math.abs(lx - rdCx);
+    if (distRd < ROAD_SHOULDER_HALF_WIDTH + 1) continue;
+    if (hasRail && lx >= RAIL_LEFT_X - 5 && lx <= RAIL_RIGHT_X + 5) continue;
+    const isGatePier = distRd <= ROAD_SHOULDER_HALF_WIDTH + 4;
+    // Gentle organic hillside contour curve so the stone wall feels hand-built, not a rigid ruler line!
+    const wobble = Math.round(2.4 * Math.sin(lx * 0.036 + wyCenter * 0.02));
+    const halfT = isGatePier ? 4 : 3;
+    // Hard 5-px SE cast shadow south of wall
+    for (let sh = 1; sh <= 5; sh++) {
+      const R = rCenter + wobble - halfT - sh;
+      const px = lx + Math.min(2, sh) - ORIGIN_X;
+      if (px < 0 || px >= W || R < 0 || R >= H) continue;
+      const p = R * W + px;
+      if (isGrass(r[p])) r[p] = sh <= 2 ? F[1] : F[6];
+      else if (r[p] >= E[2] && r[p] <= E[5]) r[p] = E[0];
+    }
+    // Weathered dry-stone blocks with varied lengths, warm limestone coping & dark south base
+    const stonePhase = (lx + Math.floor(hash(lx >> 3, wyCenter, 209) * 3)) % 7;
+    const joint = stonePhase === 0;
+    const warmStone = hash(lx >> 3, wyCenter, 217) > 0.45;
+    for (let dR = -halfT; dR <= halfT; dR++) {
+      const R = rCenter + wobble + dR;
+      const px = lx - ORIGIN_X;
+      if (px < 0 || px >= W || R < 0 || R >= H) continue;
+      const p = R * W + px;
+      if (isSeaCode(r[p])) continue;
+      if (dR === -halfT) r[p] = K;
+      else if (dR === -halfT + 1) r[p] = E[7];
+      else if (dR === halfT) r[p] = isGatePier ? E[12] : (joint ? E[8] : warmStone ? E[11] : E[10]);
+      else if (dR === halfT - 1) r[p] = joint ? E[8] : warmStone ? E[10] : E[9];
+      else r[p] = joint ? E[7] : E[9];
+    }
+  }
+  // Lush dark-green sculpted hedgerow bushes overhanging sections of the stone wall (organic rural silhouette!)
+  for (let lx = rRight + 8; lx < 262; lx += 13) {
+    if (Math.abs(lx - rdCx) < ROAD_SHOULDER_HALF_WIDTH + 10) continue;
+    if (hasRail && lx >= RAIL_LEFT_X - 12 && lx <= RAIL_RIGHT_X + 12) continue;
+    if (hash(lx, wyCenter, 211) < 0.28) continue;
+    const wobble = Math.round(2.4 * Math.sin(lx * 0.036 + wyCenter * 0.02));
+    const rad = 5 + Math.floor(hash(lx, wyCenter, 213) * 4);
+    const dyOff = hash(lx, wyCenter, 215) > 0.5 ? 4 : 2;
+    paintSpruceTree(r, W, H, lx - ORIGIN_X, rCenter + wobble + dyOff, rad, lx * 0.23, F, isGrass, (c) => isGrass(c) || (c >= F[0] && c <= F[5]) || (c >= E[8] && c <= E[11]));
+  }
+}
+
+/**
+ * E-W Cross Feature B: Winding Highland Mountain Stream flowing E-W across the valley into the west river!
+ * Uses non-water brook palette codes `F[11..14]` so `isDrawnWaterAt` stays 100.0% solid everywhere on `x >= 40.5`,
+ * with a dressed-stone arch culvert carrying the golden highway & railway OVER the stream!
+ */
+function paintEastWestMountainStream(r, W, H, wyCenter, rCenter, E, F, K, isSeaCode, isGrass, hasRail) {
+  const rdCx = valleyRoadCenterX(wyCenter);
+  const rRight = Math.floor(valleyRiverCenterX(wyCenter) + valleyRiverHalfWidth(wyCenter)) - 1;
+  const brook = [F[11], F[12], F[13], F[14]]; // deep shade, body, sunlit ripple, foam splash (non-water codes!)
+
+  for (let lx = rRight; lx < 270; lx++) {
+    const px = lx - ORIGIN_X;
+    if (px < 0 || px >= W) continue;
+    // Gentle organic S-meander across the valley
+    const meander = Math.round(7.0 * Math.sin((lx - 40) * 0.028 + 0.5) + 2.5 * Math.cos(lx * 0.07));
+    const hw = 5.5 + 1.2 * Math.sin(lx * 0.045);
+    const onHighway = Math.abs(lx - rdCx) <= ROAD_SHOULDER_HALF_WIDTH + 2;
+    const onRail = hasRail && lx >= RAIL_LEFT_X - 3 && lx <= RAIL_RIGHT_X + 3;
+
+    for (let dR = -13; dR <= 13; dR++) {
+      const R = rCenter + meander + dR;
+      if (R < 0 || R >= H) continue;
+      const p = R * W + px;
+      if (isSeaCode(r[p])) {
+        // White-water cascade splash where stream empties into the west river!
+        if (Math.abs(dR) <= 4 && lx <= rRight + 2) r[p] = Math.abs(dR) <= 2 ? CODE.FOAM : CODE.LAP;
+        continue;
+      }
+      if (onHighway || onRail) continue; // road & railway arch culverts painted right after!
+      const ad = Math.abs(dR);
+      if (ad > hw + 4.5) continue;
+      if (ad > hw + 1.5) {
+        // Organic rocky/gravel stream banks (dark shadowed north bank overhanging water, sunlit south bank!)
+        if (dR > 0) r[p] = ad <= hw + 2.6 ? E[7] : (isGrass(r[p]) ? F[6] : E[1]);
+        else r[p] = ad <= hw + 2.8 ? E[10] : (ad <= hw + 3.6 ? E[3] : E[2]);
+      } else if (ad > hw) {
+        // Wet bank rim
+        r[p] = dR > 0 ? K : E[9];
+      } else {
+        // Sparkling blue-teal mountain brook current (north edge shadowed by bank, center bright ripple + sparse foam!)
+        if (dR >= hw - 2.2) r[p] = brook[0];
+        else {
+          const wave = ((lx + R * 2) % 11 === 0) && Math.abs(dR) < hw - 2.4;
+          const riffle = ((lx * 3 + dR * 5) & 15) < 4;
+          if (wave && (lx % 7 < 3)) r[p] = brook[3];
+          else if (riffle || dR < -hw + 2.5) r[p] = brook[2];
+          else r[p] = brook[1];
+        }
+      }
+    }
+  }
+
+  // Paint dressed-stone arch culvert bridges carrying the main highway (and east railway) cleanly OVER the brook!
+  const paintCulvert = (cx, halfW) => {
+    const m = Math.round(7.0 * Math.sin((cx - 40) * 0.028 + 0.5) + 2.5 * Math.cos(cx * 0.07));
+    const cR = rCenter + m;
+    for (let dR = -11; dR <= 11; dR++) {
+      const R = cR + dR;
+      if (R < 0 || R >= H) continue;
+      for (let lx = Math.round(cx - halfW - 3); lx <= Math.round(cx + halfW + 5); lx++) {
+        const px = lx - ORIGIN_X;
+        if (px < 0 || px >= W) continue;
+        const p = R * W + px;
+        if (isSeaCode(r[p])) continue;
+        const dx = lx - cx;
+        // Cast shadow east of stone culvert parapet onto the stream!
+        if (dx > halfW + 1) {
+          if (Math.abs(dR) <= 8 && r[p] >= brook[0] && r[p] <= brook[3]) r[p] = brook[0];
+          continue;
+        }
+        // Dressed stone parapet walls flanking the culvert deck
+        if (Math.abs(dx) >= halfW - 1) {
+          const isPost = Math.abs(dR) >= 9;
+          if (dx < 0) r[p] = dx <= -halfW - 1 ? E[12] : isPost ? E[12] : E[10];
+          else r[p] = dx >= halfW + 1 ? K : isPost ? E[7] : E[8];
+        }
+      }
+    }
+  };
+  paintCulvert(rdCx, ROAD_SHOULDER_HALF_WIDTH);
+  if (hasRail) paintCulvert(225, 13);
+}
+
+/** E-W Cross Feature C: Monumental Dressed-Stone Multi-Arch Aqueduct / Viaduct spanning E-W with 9-px SE shadow! */
+function paintEastWestStoneViaduct(r, W, H, wyCenter, rCenter, E, F, K, isSeaCode, isGrass) {
+  const rdCx = valleyRoadCenterX(wyCenter);
+  const rRight = Math.ceil(valleyRiverCenterX(wyCenter) + valleyRiverHalfWidth(wyCenter)) + 1;
+  const halfH = 8; // 17 px tall monumental stone viaduct spanning east-to-west!
+
+  // 1. Long dramatic 9-px SE cast shadow across meadow, road, railway & river bank!
+  for (let sh = 1; sh <= 9; sh++) {
+    const R = rCenter - halfH - sh;
+    if (R < 0 || R >= H) continue;
+    for (let lx = rRight; lx < 270; lx++) {
+      const px = lx - ORIGIN_X;
+      if (px < 0 || px >= W) continue;
+      const p = R * W + px;
+      if (isSeaCode(r[p])) { r[p] = CODE.DEEP_SH; continue; }
+      // Arch pier shadow buttresses extend 3 px deeper every 36 px!
+      const isPier = Math.abs(lx - rdCx) > ROAD_SHOULDER_HALF_WIDTH + 4 && ((lx % 36) < 8);
+      if (sh > 7 && !isPier) continue;
+      if (isGrass(r[p])) r[p] = sh <= 4 ? F[1] : F[6];
+      else if (r[p] >= E[2] && r[p] <= E[5]) r[p] = sh <= 4 ? E[0] : E[1];
+      else if (r[p] >= E[8] && r[p] <= E[12]) r[p] = E[6];
+    }
+  }
+
+  // 2. Dressed-stone viaduct deck, warm sunlit north parapet, central stone channel & massive buttress piers!
+  for (let dR = -halfH; dR <= halfH; dR++) {
+    const R = rCenter + dR;
+    if (R < 0 || R >= H) continue;
+    for (let lx = rRight; lx < 270; lx++) {
+      const px = lx - ORIGIN_X;
+      if (px < 0 || px >= W) continue;
+      const p = R * W + px;
+      if (isSeaCode(r[p])) continue;
+      const distRd = Math.abs(lx - rdCx);
+      const isKeystone = distRd <= 3;
+      const isPierCap = distRd > ROAD_SHOULDER_HALF_WIDTH + 3 && ((lx % 36) < 8);
+      const isJoint = (lx % 12 === 0);
+      if (dR === halfH) r[p] = E[12]; // crisp sunlit NW coping
+      else if (dR === halfH - 1 || dR === halfH - 2) r[p] = isPierCap || isKeystone ? E[12] : (isJoint ? E[8] : E[11]);
+      else if (dR === -halfH) r[p] = K; // dark shadow face
+      else if (dR === -halfH + 1) r[p] = E[6];
+      else if (dR === -halfH + 2) r[p] = isPierCap ? E[8] : E[7];
+      else if (Math.abs(dR) <= 2) {
+        // Recessed stone aqueduct water channel running along the viaduct crest (sparkling non-water brook tone!)
+        r[p] = dR === 2 ? F[11] : ((lx + R) % 9 < 2) ? F[13] : F[12];
+      } else {
+        // Dressed masonry walkway beside channel
+        r[p] = isJoint ? E[8] : (dR > 0 ? E[10] : E[9]);
+      }
+    }
+  }
+}
+
+/**
+ * Wave 8 (q3) Rock Outcrop Relief & Hard 5-px SE Cast Shadow Pass:
+ * Gives every highland limestone rock outcrop crisp warm-lit NW rims, dark SE cliff bases,
+ * and a bold 5-px hard lower-right cast shadow onto grass & dirt so rocks NEVER read as smoke clouds!
+ */
+function applyRockReliefAndShadows(r, W, H, E, F, K, isGrass) {
+  const isRock = (c) => c >= E[6] && c <= E[12];
+  const isDirt = (c) => c >= E[2] && c <= E[5];
+  const at = (x, R) => (x < 0 || x >= W || R < 0 || R >= H ? 0 : r[R * W + x]);
+  const out = r.slice();
+  for (let R = 0; R < H; R++) {
+    for (let x = 0; x < W; x++) {
+      const p = R * W + x;
+      const c = r[p];
+      if (isGrass(c) || isDirt(c)) {
+        // Check up-left (x-k, R+k) for rock cliff casting hard 5-px SE shadow!
+        let near = false, far = false;
+        for (let k = 1; k <= 5; k++) {
+          if (isRock(at(x - k, R + k)) || (k <= 3 && (isRock(at(x - k, R)) || isRock(at(x, R + k))))) {
+            if (k <= 2) near = true;
+            else far = true;
+            break;
+          }
+        }
+        if (near) out[p] = isGrass(c) ? F[1] : E[0];
+        else if (far) out[p] = isGrass(c) ? F[6] : E[1];
+      }
+    }
+  }
+  r.set(out);
+}
+
+/**
+ * Wave 8 (q3) ASYMMETRIC Armoured Fortress & Boss Arena Deck (`fortress_approach` & `boss_deck`):
+ *   - ZERO mirror symmetry! ZERO repeating octagon hatch wallpaper!
+ *   - ONE large recessed dark blast-bay / subterranean turbine pit offset asymmetrically to the west-center
+ *     (`x 42..126`), giving the boss arena a bold dark anchor (`V <= 0.10`) with reversed concavity bevels.
+ *   - Broad weathered warm-concrete staging apron on the east-center (`x 134..226`) with organic blast scorch
+ *     stains and ONE asymmetric recessed armored rail/supply track on the east (`x 198..218`).
+ *   - ONE asymmetric E-W heavy steel service gantry bridge with crane cab & 8-px hard SE cast shadow!
+ *   - Engineered so the gunmetal & red-oxide S-1 Iron Colossus pops with maximum figure-ground separation!
+ */
 function paintArmouredDeckBody(r, W, H, localWyOfR, minLocalWy, maxLocalWy, E, F, K, isBossLoop) {
+  const period = 384; // Full 384-px > 360-px screen period; shared 1:1 between boss_deck & fortress_approach for optimal tile dedup!
+  const yOff = isBossLoop ? 0 : 80;
+  const pitX0 = 46, pitX1 = 128, pitY0 = 112, pitY1 = 272;
+
   for (let R = 0; R < H; R++) {
     const lwy = localWyOfR(R);
     if (lwy < minLocalWy || lwy > maxLocalWy) continue;
-    const bayY = mod(lwy, 192);
-    const panelY = mod(lwy, 32);
+    const by = mod(lwy - yOff, period);
+    const panelY = mod(by, 32);
 
     for (let lx = 16; lx <= 254; lx++) {
       const px = lx - ORIGIN_X;
       if (px < 0 || px >= W) continue;
 
-      if (lx <= 31 || lx >= 239) {
-        const isWest = lx <= 31;
-        const dIn = isWest ? 31 - lx : lx - 239;
-        const isButtress = mod(lwy, 48) < 16;
-        const isEmbrasure = mod(lwy, 48) >= 20 && mod(lwy, 48) <= 28 && dIn >= 4 && dIn <= 10;
-        if (isEmbrasure) r[R * W + px] = dIn <= 6 ? K : E[6];
-        else if (dIn === 0) r[R * W + px] = isWest ? K : E[12];
-        else if (dIn === 1) r[R * W + px] = isWest ? E[7] : E[11];
-        else if (dIn >= 14) r[R * W + px] = isWest ? E[12] : K;
-        else if (isButtress) r[R * W + px] = isWest ? E[11] : E[8];
-        else r[R * W + px] = ((lx % 8 === 0) || (panelY === 0)) ? E[7] : E[9];
+      // 1. Asymmetric outer fortress retaining walls (WEST: stepped armored bastion parapet; EAST: narrow drainage wall)
+      if (lx <= 33) {
+        const dIn = 33 - lx;
+        const isButtress = mod(by, 64) < 22;
+        if (dIn === 0) r[R * W + px] = K;
+        else if (dIn === 1) r[R * W + px] = E[7];
+        else if (dIn >= 15) r[R * W + px] = E[12];
+        else if (isButtress) r[R * W + px] = E[11];
+        else r[R * W + px] = ((lx % 12 === 0) || (panelY === 0)) ? E[8] : E[9];
+        continue;
+      }
+      if (lx >= 239) {
+        const dIn = lx - 239;
+        const isButtress = mod(by + 29, 80) < 18;
+        if (dIn === 0) r[R * W + px] = E[12];
+        else if (dIn === 1) r[R * W + px] = E[11];
+        else if (dIn >= 13) r[R * W + px] = K;
+        else if (isButtress) r[R * W + px] = E[8];
+        else r[R * W + px] = ((lx % 10 === 0) || (panelY === 0)) ? E[7] : E[9];
         continue;
       }
 
-      if (lx >= 32 && lx <= 36) {
-        r[R * W + px] = lx <= 34 ? E[7] : E[8];
+      // Hard cast shadow cast eastward from west retaining parapet (4-6 px)
+      const westSh = mod(by, 64) < 22 ? 6 : 4;
+      if (lx > 33 && lx <= 33 + westSh) {
+        r[R * W + px] = lx <= 35 ? E[6] : E[7];
         continue;
       }
 
-      const inTrackW = lx >= 52 && lx <= 74;
-      const inTrackE = lx >= 196 && lx <= 218;
-      if (inTrackW || inTrackE) {
-        const tx = inTrackW ? lx - 52 : lx - 196;
+      // 2. ONE large dark recessed subterranean blast-bay / pit offset asymmetrically to WEST-CENTER!
+      if (lx >= pitX0 && lx <= pitX1 && by >= pitY0 && by <= pitY1) {
+        const dW = lx - pitX0, dE = pitX1 - lx, dS = by - pitY0, dN = pitY1 - by;
+        if (dW + dS >= 10 && dE + dS >= 10 && dW + dN >= 10 && dE + dN >= 10) {
+          if (dN <= 1 || dW <= 1 || dW + dN <= 11) { r[R * W + px] = E[7]; continue; }
+          if (dS <= 1 || dE <= 1 || dE + dS <= 11) { r[R * W + px] = E[12]; continue; }
+          if (dS === 2 || dE === 2 || dE + dS === 12) { r[R * W + px] = E[11]; continue; }
+          if (dN <= 7 || dW <= 7) {
+            r[R * W + px] = (dN <= 4 || dW <= 4) ? K : E[6];
+            continue;
+          }
+          const isTrussY = ((by - pitY0) % 42) < 5;
+          const isSpineX = Math.abs(lx - 87) <= 3;
+          if (isTrussY || isSpineX) {
+            const litEdge = (isTrussY && ((by - pitY0) % 42) === 4) || (isSpineX && lx === 84);
+            r[R * W + px] = litEdge ? E[8] : E[7];
+          } else {
+            const slat = (by % 8) < 2;
+            r[R * W + px] = (dN <= 14 || dW <= 14) ? K : (slat ? K : E[6]);
+          }
+          continue;
+        }
+      }
+
+      // 3. Single ASYMMETRIC recessed armored supply rail track on the EAST side (`x 198..220`)
+      if (lx >= 198 && lx <= 220) {
+        const tx = lx - 198;
         if (tx === 0) r[R * W + px] = K;
         else if (tx === 1) r[R * W + px] = E[6];
         else if (tx === 22) r[R * W + px] = E[12];
         else if (tx === 21) r[R * W + px] = E[11];
-        else if (tx === 5 || tx === 17) r[R * W + px] = mod(lwy, 8) < 2 ? E[12] : E[10];
+        else if (tx === 5 || tx === 17) r[R * W + px] = mod(by, 8) < 2 ? E[12] : E[10];
         else if (tx === 6 || tx === 18) r[R * W + px] = K;
-        else if (mod(lwy, 8) < 3 && tx >= 3 && tx <= 19) r[R * W + px] = E[6];
-        else if (tx <= 3) r[R * W + px] = E[6];
+        else if (mod(by, 8) < 2 && tx >= 3 && tx <= 19) r[R * W + px] = E[6];
         else r[R * W + px] = E[7];
         continue;
       }
 
-      if (lx === 49 || lx === 77 || lx === 193 || lx === 221) {
-        r[R * W + px] = mod(lwy, 16) < 10 ? E[13] : E[9];
-        continue;
-      }
-
-      const dxC = lx - 135;
-      const dyC = bayY - 96;
-      const octD = Math.max(Math.abs(dxC), Math.abs(dyC), (Math.abs(dxC) + Math.abs(dyC)) * 0.707);
-      if (octD <= 32) {
-        if (octD >= 29.5) r[R * W + px] = dxC - dyC > 0 ? E[12] : K;
-        else if (octD >= 27.5) r[R * W + px] = dxC - dyC > 0 ? E[11] : E[6];
-        else if (octD >= 18 && octD <= 21) r[R * W + px] = ((lx + R) & 3) === 0 ? E[11] : E[8];
-        else if (Math.abs(dxC) <= 2 || Math.abs(dyC) <= 2) r[R * W + px] = E[9];
-        else {
-          const deepSh = dxC < -6 || dyC > 6;
-          const grate = mod(lwy, 6) < 2;
-          r[R * W + px] = grate ? (deepSh ? K : E[6]) : (deepSh ? E[7] : E[8]);
-        }
-        continue;
-      }
-
-      const inVent = (Math.abs(dxC) >= 24 && Math.abs(dxC) <= 44) && ((bayY >= 24 && bayY <= 40) || (bayY >= 152 && bayY <= 168));
-      if (inVent) {
-        const vy = bayY < 96 ? bayY - 24 : bayY - 152;
-        const vx = Math.abs(dxC) - 24;
-        if (vy === 16 || vx === 0) r[R * W + px] = E[6];
-        else if (vy === 0 || vx === 20) r[R * W + px] = E[12];
-        else r[R * W + px] = (vy % 4 === 0) ? E[6] : E[8];
-        continue;
-      }
-
-      const panelX = mod(lx - 7, 32);
-      const cellX = Math.floor((lx - 7) / 32);
-      const cellY = Math.floor(bayY / 32);
-      const isSeam = panelX === 0 || panelY === 0;
-      const isBevelNW = panelX === 1 || panelY === 31;
-      const isBevelSE = panelX === 31 || panelY === 1;
-      const isCenterGuide = Math.abs(dxC) <= 1 && mod(lwy, 24) < 12 && !isBossLoop;
+      // 4. Broad weathered warm-concrete staging deck (32x32 calm architectural slabs + organic blast scorch marks!)
+      const pX = mod(lx - 31, 32);
+      const pY = mod(by, 32);
+      const cX = Math.floor((lx - 31) / 32);
+      const cY = Math.floor(by / 32);
+      const isSeam = pX === 0 || pY === 0;
+      const isBevelNW = pX === 1 || pY === 31;
+      const isBevelSE = pX === 31 || pY === 1;
       if (isSeam) r[R * W + px] = E[8];
       else if (isBevelNW) r[R * W + px] = E[12];
       else if (isBevelSE) r[R * W + px] = E[9];
-      else if (isCenterGuide) r[R * W + px] = E[12];
       else {
-        const brightSlab = hash(cellX, cellY, 103) > 0.55;
-        const cornerBolt = (panelX === 4 || panelX === 28) && (panelY === 4 || panelY === 28);
-        r[R * W + px] = cornerBolt ? E[8] : brightSlab ? E[11] : E[10];
+        const brightSlab = hash(cX, cY & 3, 103) > 0.56;
+        // Organic charred blast scorch bloom on the open east staging apron (shared 1:1 with boss_deck!)
+        const a1 = Math.atan2(by - 168, lx - 166);
+        const ray1 = 0.24 * Math.sin(a1 * 5 + 0.7) + 0.16 * Math.cos(a1 * 9 - 0.4);
+        const sc = Math.hypot((lx - 166) / 22, (by - 168) / 24) + ray1 + (valueNoise(lx, by, 10, 157) - 0.5) * 0.30;
+        // Recessed dark power conduit linking the dark pit east to the supply rail (visible right below boss!)
+        if (lx >= 129 && lx <= 197 && by >= 126 && by <= 136) {
+          if (by === 136) r[R * W + px] = E[6];
+          else if (by === 126) r[R * W + px] = E[12];
+          else if (by >= 133) r[R * W + px] = K;
+          else r[R * W + px] = ((lx % 8) < 2) ? E[6] : E[7];
+        } else if (sc < 0.28) {
+          r[R * W + px] = E[6];
+        } else if (sc < 0.56) {
+          r[R * W + px] = E[7];
+        } else if (sc < 0.84) {
+          r[R * W + px] = E[8];
+        } else if (sc < 1.02) {
+          r[R * W + px] = E[9];
+        } else {
+          r[R * W + px] = brightSlab ? E[11] : E[10];
+        }
+      }
+    }
+  }
+
+  // 5. Asymmetric E-W Heavy Armored Service Gantry Bridge (`by in [32..56]`) with east crane cab & 8-px SE shadow!
+  const g0 = 32, g1 = 56;
+  for (let R = 0; R < H; R++) {
+    const lwy = localWyOfR(R);
+    if (lwy < minLocalWy || lwy > maxLocalWy) continue;
+    const by = mod(lwy - yOff, period);
+    if (by >= g0 - 8 && by < g0) {
+      for (let lx = 34; lx <= 238; lx++) {
+        const px = lx - ORIGIN_X;
+        if (px < 0 || px >= W) continue;
+        r[R * W + px] = by >= g0 - 3 ? K : E[6];
+      }
+      continue;
+    }
+    if (by >= g0 && by <= g1) {
+      for (let lx = 34; lx <= 238; lx++) {
+        const px = lx - ORIGIN_X;
+        if (px < 0 || px >= W) continue;
+        const inCab = lx >= 152 && lx <= 190 && by >= g0 + 2 && by <= g1 - 2;
+        if (inCab) {
+          if (by === g1 - 2 || lx === 152) r[R * W + px] = E[12];
+          else if (by === g0 + 2 || lx === 190) r[R * W + px] = K;
+          else if (by >= g0 + 7 && by <= g1 - 7 && lx >= 160 && lx <= 180) r[R * W + px] = E[14];
+          else r[R * W + px] = E[9];
+        } else if (by === g1) r[R * W + px] = E[12];
+        else if (by === g1 - 1) r[R * W + px] = E[11];
+        else if (by === g0) r[R * W + px] = K;
+        else if (by === g0 + 1) r[R * W + px] = E[6];
+        else if (by === g0 + 3 && lx < 130) r[R * W + px] = ((lx + by) & 7) < 4 ? E[14] : E[6];
+        else r[R * W + px] = ((lx % 24 === 0) ? E[8] : E[10]);
       }
     }
   }
@@ -1053,7 +1384,7 @@ export function define({ P }) {
         return { kind: 'rail_portal' };
       }
 
-      // 1. Pine canopy hard 5-px SE cast shadows (deep dark core contact shadow -> bold V p05 <= 0.14!) & calm sunlit meadow
+      // 1. Pine canopy hard 5-px SE cast shadows & calm sunlit meadow (calmBelow 0.88 keeps meadow tiles super crisp & deduplicable!)
       const cm = canopyAndMeadow(r, W, H, {
         isGrass,
         isCanopy,
@@ -1061,7 +1392,7 @@ export function define({ P }) {
         rimDark: F[0],
         shadowLen: 5,
         shadowOf: (c) => (c === F[10] ? F[7] : c === F[9] ? F[6] : c === F[8] ? F[1] : F[0]),
-        tufts: { codes: [F[7], F[9]], to: F[8], calmBelow: 0.72 },
+        tufts: { codes: [F[7], F[9]], to: F[8], calmBelow: 0.88 },
       });
 
       // 2. Boss Arena Deck (`boss_deck`)
@@ -1071,34 +1402,37 @@ export function define({ P }) {
         return { ...cm, kind: 'boss_deck' };
       }
 
-      // 3. Seg 6 Fortress Approach (`fortress_approach`)
+      // 3. Seg 6 Fortress Approach (`fortress_approach`) — aligned 1:1 with boss_deck's 384-px cycle for clean tile dedup!
       if (chunk.id === 'fortress_approach') {
         paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSea, isGrass, -64, 38);
         paintEastRailway(r, W, H, E, F, K, isSea, isGrass, 0, padRows * T + 38);
         paintFortressGateWall(r, W, H, padRows, E, F, K, isSea, isGrass);
         paintArmouredDeckBody(r, W, H, wyOfR, 80, APPROACH_H + padRows * T, E, F, K, false);
-        paintValleyCliffFlanks(r, W, H, wyOfR, 80, APPROACH_H + padRows * T, E, F, K);
+        paintValleyCliffFlanks(r, W, H, (R) => wyOfR(R) - 80, 0, APPROACH_H + padRows * T - 80, E, F, K);
         return { ...cm, kind: 'fortress_approach' };
       }
 
       // 4. Valley chunks (`valley_loop` & `valley_rail_loop`)
       const hasRail = chunk.id === 'valley_rail_loop';
 
-      // Broad sunlit highland pasture contour swells (336-px periodic: divides 16, 24, 48 & 1680 for crisp tile dedup!)
+      // Broad calm highland pasture contour swells (112-px = 7x16 tile-aligned period, exact divisor of 1680!)
       for (let R = 0; R < H; R++) {
-        const wy = mod(worldYOfR(R), 336);
+        const wy = mod(worldYOfR(R), 112);
         for (let px = 0; px < W; px++) {
           const p = R * W + px;
           if (r[p] !== F[8]) continue;
           const lx = px + ORIGIN_X;
           if (lx < 46) continue;
-          const n = valueNoise(lx, wy, 48, 47) * 0.80 + valueNoise(lx, wy, 24, 49) * 0.20;
-          if (n > 0.68) r[p] = F[9];
-          if (n > 0.82) r[p] = F[10];
+          const n = valueNoise(lx, wy, 56, 47) * 0.80 + valueNoise(lx, wy, 28, 49) * 0.20;
+          if (n > 0.64) r[p] = F[9];
+          if (n > 0.84) r[p] = F[10];
         }
       }
 
-      // Riverbank west-cliff cast shadow onto the west edge of the jewel-teal river (clean, zero stray grey bank bars!)
+      // Dedicated rock outcrop relief & hard 5-px SE cast shadows onto meadow/dirt!
+      applyRockReliefAndShadows(r, W, H, E, F, K, isGrass);
+
+      // Riverbank west-cliff cast shadow onto the west edge of the jewel-teal river
       for (let R = 0; R < H; R++) {
         const wy = mod(worldYOfR(R), VALLEY_H);
         const rLeft = valleyRiverCenterX(wy) - valleyRiverHalfWidth(wy);
@@ -1110,15 +1444,32 @@ export function define({ P }) {
         }
       }
 
-      // Golden dirt highway + stone kerbs + two elevated stone viaduct stretches
+      // E-W Cross Feature 1: Dry-stone field walls & sculpted hedgerows (wy 216 & wy 1432, tile-row aligned!)
+      for (const wallY of [216, 1432]) {
+        const rCenter = padRows * T + wallY;
+        paintEastWestStoneWall(r, W, H, wallY, rCenter, E, F, K, isSea, isGrass, hasRail);
+        if (wallY > VALLEY_H - padRows * T - 64) paintEastWestStoneWall(r, W, H, wallY, rCenter - VALLEY_H, E, F, K, isSea, isGrass, hasRail);
+        if (wallY < padRows * T + 64) paintEastWestStoneWall(r, W, H, wallY, rCenter + VALLEY_H, E, F, K, isSea, isGrass, hasRail);
+      }
+
+      // Golden dirt highway + stone kerbs + elevated stone viaduct stretch
       paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSea, isGrass);
 
-      // Coded stone bridgeheads, foaming cutwater piers & golden spur roads at all 4 bridge slots!
-      for (const by of BRIDGE_SLOTS) {
+      // E-W Cross Feature 2: Winding Highland Mountain Stream flowing E-W into west river + stone arch culverts (wy 544 — right in mid & late view!)
+      {
+        const sY = 544;
+        const rCenter = padRows * T + sY;
+        paintEastWestMountainStream(r, W, H, sY, rCenter, E, F, K, isSea, isGrass, hasRail);
+      }
+
+      // Coded stone bridgeheads, foaming cutwater piers & golden spur / full E-W crossroads at bridge slots!
+      for (let idx = 0; idx < BRIDGE_SLOTS.length; idx++) {
+        const by = BRIDGE_SLOTS[idx];
+        const extendEast = idx === 1 || idx === 3;
         const rCenter = padRows * T + by;
-        paintStoneBridgehead(r, W, H, by, rCenter, E, F, K, isSea, isGrass);
-        if (by > VALLEY_H - padRows * T - 36) paintStoneBridgehead(r, W, H, by, rCenter - VALLEY_H, E, F, K, isSea, isGrass);
-        if (by < padRows * T + 36) paintStoneBridgehead(r, W, H, by, rCenter + VALLEY_H, E, F, K, isSea, isGrass);
+        paintStoneBridgehead(r, W, H, by, rCenter, E, F, K, isSea, isGrass, extendEast, hasRail);
+        if (by > VALLEY_H - padRows * T - 36) paintStoneBridgehead(r, W, H, by, rCenter - VALLEY_H, E, F, K, isSea, isGrass, extendEast, hasRail);
+        if (by < padRows * T + 36) paintStoneBridgehead(r, W, H, by, rCenter + VALLEY_H, E, F, K, isSea, isGrass, extendEast, hasRail);
       }
 
       // River boulders with downstream white-teal V-foam wakes
@@ -1134,12 +1485,15 @@ export function define({ P }) {
         paintRiverRockWithFoam(r, W, H, rxX - ORIGIN_X, padRows * T + rk.wy, 3, 2, E, K, isSea);
       }
 
-      // Sparse accent spruce trees framing pastures & foothill edges
+      // Sparse accent spruce trees & organic grove-edge crowns breaking up straight forest rims!
       const lonePines = [
-        [62, 165, 7, 0.4], [108, 224, 8, 1.3], [202, 198, 7, 2.1],
-        [58, 464, 8, 0.9], [116, 560, 7, 1.8], [198, 634, 8, 2.6],
-        [64, 872, 7, 0.2], [114, 996, 8, 1.5], [204, 1020, 7, 2.4],
-        [62, 1290, 8, 0.7], [112, 1412, 7, 1.9], [196, 1468, 8, 2.8],
+        [62, 165, 7, 0.4], [108, 260, 8, 1.3], [202, 178, 7, 2.1],
+        [58, 464, 8, 0.9], [114, 494, 7, 1.8], [198, 636, 8, 2.6],
+        [64, 872, 7, 0.2], [114, 960, 8, 1.5], [204, 976, 7, 2.4],
+        [62, 1290, 8, 0.7], [112, 1368, 7, 1.9], [196, 1484, 8, 2.8],
+        // Scalloped grove-edge spruce crowns softening any remaining axis-aligned forest rims
+        [224, 496, 7, 0.6], [248, 494, 8, 1.9], [216, 352, 7, 1.1], [242, 354, 7, 2.5],
+        [88, 514, 7, 0.8], [214, 126, 7, 1.4], [240, 128, 7, 2.2],
       ];
       for (const [lx, wy, rad, ph] of lonePines) {
         if (hasRail && lx >= RAIL_LEFT_X - 15 && lx <= RAIL_RIGHT_X + 15) continue;
@@ -1149,6 +1503,13 @@ export function define({ P }) {
 
       if (hasRail) {
         paintEastRailway(r, W, H, E, F, K, isSea, isGrass);
+      }
+
+      // E-W Cross Feature 3: Elevated Dressed-Stone Aqueduct / Viaduct spanning OVER highway & railway (wy 1040)!
+      {
+        const vY = 1040;
+        const rCenter = padRows * T + vY;
+        paintEastWestStoneViaduct(r, W, H, vY, rCenter, E, F, K, isSea, isGrass);
       }
 
       return { ...cm, hasRail };
