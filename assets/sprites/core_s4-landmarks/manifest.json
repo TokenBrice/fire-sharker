@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/artgen/stages/core_s4_landmarks.mjs (PixelLab v2 + clean.mjs + landmarkShadow.mjs)",
  "image": "landmarks.png",
- "imageSha256": "636c8a9e3ac174a8be882a259fb7d1a2d38a31d364bdea541319ed5c0706a0b3",
+ "imageSha256": "7fa431458f35cd2dad680143d3398fda23dbf1f515569e5c363d4cadc1ef0b87",
  "note": "Decorative Core Sector 4 (Scorched Dune Bastion) PixelLab set-pieces, top-left anchored, unified hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs4_<type>.",
  "sprites": [
   {
