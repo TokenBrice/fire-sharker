@@ -59,7 +59,8 @@ import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { isBossCoreUid } from '@sim/systems/boss';
 import { PLAYER_BOUNDS, resolvePlayerBounds } from '@sim/systems/movement';
 import { applyDraftCommandToWorld } from '@sim/systems/progression';
-import { FAMILY_FOCUS, ownedRank } from '@sim/systems/weapons/behavior';
+import { FAMILY_FOCUS, ownedRank, type BossHitGeometry } from '@sim/systems/weapons/behavior';
+import { WEAPON_BEHAVIORS } from '@sim/systems/weapons/index';
 
 /* ------------------------------------------------------------------ */
 /* Public types & explicit numeric skill presets                       */
@@ -488,12 +489,31 @@ function bossActive(world: WorldState): boolean {
 /**
  * W8d (owner decision 2026-12-10): a human whose build owns a FOCUS-family Overhaul card (family index 0) plays the
  * boss fight focused, as the card asks. The Overhaul pick rule scores `bossPeakDeltaBps`, so a bot that never focused
- * fought every FOCUS build at its floor. `nextInput` holds FOCUS while lined up on the target (`FOCUS_LINEUP_WINDOW_FX`),
+ * fought every FOCUS build at its floor. `nextInput` holds FOCUS while lined up on a target the focused volley reaches
+ * (`FOCUS_LINEUP_WINDOW_FX`, `focusedVolleyReaches`),
  * plans those dodges at the focused speed (`focusSpeedFx`, 50%; Strafe Rails strafes at full speed and drops vertical
  * input), and lets go only to reposition or when no focused move keeps a clean escape.
  */
 export function holdsFocusInBoss(world: WorldState, p: PlayerState): boolean {
   return bossActive(world) && ownedRank(p.upgradeMask, FAMILY_FOCUS) > 0;
+}
+
+/** Scratch geometry for `focusedVolleyReaches` (never retained). */
+const FOCUS_GEO: BossHitGeometry = { cx: 0, cy: 0, tx: 0, ty: 0, tr: 0 };
+
+/**
+ * W8d: the pilot's focused volley, fired lined up under boss part `target` from the pilot's height, lands on it
+ * (the sim's own analytic boss expectation, `bossVolleyExpectation`, is > 0). Range-limited FOCUS cards (Buckshot's
+ * 120 px fizzle, Guidance's reticle) fail it at long range, so a human holds FOCUS only where the card works.
+ */
+export function focusedVolleyReaches(p: PlayerState, target: EnemySlot, registry: ContentRegistry): boolean {
+  const tierDef = getWeaponTier(registry.weapons[p.weaponId], p.weaponLevel);
+  FOCUS_GEO.cx = target.x;
+  FOCUS_GEO.cy = p.y;
+  FOCUS_GEO.tx = target.x;
+  FOCUS_GEO.ty = target.y;
+  FOCUS_GEO.tr = target.radiusFx;
+  return WEAPON_BEHAVIORS[p.weaponId].bossVolleyExpectation(registry, tierDef, p.weaponLevel, p.upgradeMask, FOCUS_GEO, true) > 0;
 }
 
 function isBossPart(e: EnemySlot): boolean {
@@ -1074,6 +1094,8 @@ export class HumanBotController {
 
     const pickup = !inBoss ? this.selectSafePickup(world, p, quickBullets) : null;
     let hasActiveTarget = false;
+    /** W8d: a boss target is locked and the focused volley reaches it from here (`focusedVolleyReaches`). */
+    let focusTargetInReach = false;
 
     if (pickup !== null && pickup.kind !== 'medal' && pickup.kind !== 'medal_cache') {
       // Divert to power / crate / bomb when safe
@@ -1120,6 +1142,7 @@ export class HumanBotController {
 
       if (target !== null) {
         hasActiveTarget = true;
+        focusTargetInReach = inBoss && holdsFocusInBoss(world, p) && focusedVolleyReaches(p, target, registry);
         const [lagX, lagY] = this.laggedTargetPos();
         // Slow sinusoidal human aim error drift (changes over ~2 seconds)
         const driftAng = (world.tick * 6 + this.aimDriftPhase) & 1023;
@@ -1177,9 +1200,9 @@ export class HumanBotController {
     }
 
     // 3. Dodging (takes priority over aiming!)
-    // W8d: FOCUS while lined up on the boss target; dodge focused when a clean focused escape exists, otherwise let go
+    // W8d: FOCUS while lined up on a boss target the focused volley reaches; dodge focused when a clean focused escape exists, otherwise let go
     // (and keep it released for the rest of a dodge committed unfocused).
-    let focusHeld = holdsFocusInBoss(world, p) && absInt(dxToAim) <= FOCUS_LINEUP_WINDOW_FX;
+    let focusHeld = focusTargetInReach && absInt(dxToAim) <= FOCUS_LINEUP_WINDOW_FX;
     let danger = this.evaluateHumanDanger(world, p, desiredMask, registry, focusHeld);
     const commitReleased = this.dodgeCommitRemaining > 0 && !this.dodgeCommitFocus;
     if (focusHeld && (commitReleased || (danger.needEvade && !danger.safe))) {
