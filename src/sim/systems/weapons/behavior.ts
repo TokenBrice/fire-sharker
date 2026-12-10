@@ -165,6 +165,10 @@ export interface V07PilotWeaponView {
   readonly steerBps: number;
   /** Weapon-owned scratch registers (8; reset on sector start). Each weapon file documents its map. */
   readonly overhaulRegs: number[];
+  /** Phantom Echo: the volley leaves from (`echoX`, `echoY`) while `echoTicks > 0` (`fireWeapon`). */
+  readonly echoTicks: number;
+  readonly echoX: number;
+  readonly echoY: number;
 }
 
 /** Structural subset of the registry's `draftSchedule` the behaviors are typed against (nothing reads it yet; `ContentRegistry` satisfies it directly). */

@@ -184,6 +184,29 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     }
   });
 
+  it('Harmonic Lock keeps its 60-tick hold once Rail Cannon is taken (the 90-tick charge is the slug, not the lock)', () => {
+    const r = rig(RAIL_3);
+    const target = foe(r.world, { xPx: 135, yPx: 150 });
+    run(r, 65, FOCUS_FIRE, 0, [target]);
+    expect(enemyJammedAt(target, r.world.tick)).toBe(true);
+    expect(target.jamScaleBps).toBe(5_000);
+  });
+
+  it('Harmonic Lock under a Phantom Echo holds the unit under the echo rail, not the one under the plane', () => {
+    const r = rig(RAIL_2);
+    place(r.p, 200, 300);
+    r.p.echoTicks = 10_000;
+    r.p.echoX = fxFromInt(60);
+    r.p.echoY = fxFromInt(300);
+    place(r.q, 260, 380);
+    const underEcho = foe(r.world, { xPx: 60, yPx: 150 });
+    const underPlane = foe(r.world, { xPx: 200, yPx: 150 });
+    run(r, 70, FOCUS_FIRE, 0, [underEcho, underPlane]);
+    expect(beamShots(r.world).every((s) => s.originX === r.p.echoX)).toBe(true);
+    expect(enemyJammedAt(underEcho, r.world.tick)).toBe(true);
+    expect(enemyJammedAt(underPlane, r.world.tick)).toBe(false);
+  });
+
   it('Rail Cannon: 90 ticks of unbroken focused fire discharge one core-bypass slug, then the charge resets', () => {
     const r = rig(RAIL_3);
     const slugs = (): V07ShotSlotView[] => beamShots(r.world).filter((s) => s.coreArmorBypass);

@@ -256,13 +256,21 @@ function railTarget(world: WorldState, x0: number, y0: number, halfWidthFx: numb
   return best;
 }
 
-/** Harmonic Lock: tracks the target under the focused rail and JAMs it at half rate once held for `focusHoldTicks`. */
-function stepHarmonicLock(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: number): void {
+/**
+ * Harmonic Lock: tracks the target under the focused rail and JAMs it at half rate once held for `focusHoldTicks`.
+ * The rail column starts where the rail leaves: the Phantom Echo while it lives (`fireWeapon` fires from it, and
+ * `echoTicks` only changes in Step 1), else the plane. Always the Harmonic Lock card's own params (Rail Cannon's
+ * `focusHoldTicks` is its charge time, not the hold).
+ */
+function stepHarmonicLock(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
   const regs = p.overhaulRegs;
   const tierDef = getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel);
   const core = tierDef.emitters[0]!;
   const firing = regs[REG_LAST_RAIL_TICK]! > 0 && ctx.world.tick - (regs[REG_LAST_RAIL_TICK]! - 1) <= maxInt(1, tierDef.cooldownTicks) * RAIL_STREAK_GAP_VOLLEYS;
-  const target = firing ? railTarget(ctx.world, p.x, p.y - core.muzzleOffsetFx, railRadiusFx(tierDef), core.rangeFx) : null;
+  const fromEcho = p.echoTicks > 0;
+  const originX = fromEcho ? p.echoX : p.x;
+  const originY = fromEcho ? p.echoY : p.y;
+  const target = firing ? railTarget(ctx.world, originX, originY - core.muzzleOffsetFx, railRadiusFx(tierDef), core.rangeFx) : null;
   if (target === null) {
     regs[REG_HELD_UID] = 0;
     regs[REG_HELD_TICKS] = 0;
@@ -274,7 +282,7 @@ function stepHarmonicLock(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, ran
     regs[REG_HELD_UID] = target.uid + 1;
     regs[REG_HELD_TICKS] = 1;
   }
-  const prm = beamParams(ctx.tables, FAMILY_FOCUS, rank);
+  const prm = beamParams(ctx.tables, FAMILY_FOCUS, 2);
   if (regs[REG_HELD_TICKS]! >= (prm.focusHoldTicks ?? 60)) ctx.jamEnemy(p, target, prm.jamTicks ?? 12, prm.jamScaleBps ?? 5_000);
 }
 
@@ -292,7 +300,7 @@ function tagPrimary(
   volley: OverhaulVolleyState,
 ): void {
   if (volley.rank1 < 1 || p.steerBps === 0) return;
-  const lean = scaleBps(beamParams(ctx.tables, FAMILY_FLIGHT, volley.rank1).steerMaxAng ?? 40, p.steerBps);
+  const lean = scaleBps(beamParams(ctx.tables, FAMILY_FLIGHT, 1).steerMaxAng ?? 40, p.steerBps);
   if (lean === 0) return;
   const ang = (ANGLE_UP + lean) & ANGLE_MASK;
   const speed = scaleBps(emitter.speedFx, volley.speedBps);
@@ -492,7 +500,7 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
     const regs = p.overhaulRegs;
     const rankRail = ownedRank(mask, FAMILY_FOCUS);
     if (!p.focused) regs[REG_CHARGE_TICKS] = 0;
-    if (rankRail >= 2 && p.focused) stepHarmonicLock(ctx, p, rankRail);
+    if (rankRail >= 2 && p.focused) stepHarmonicLock(ctx, p);
     else {
       regs[REG_HELD_UID] = 0;
       regs[REG_HELD_TICKS] = 0;
