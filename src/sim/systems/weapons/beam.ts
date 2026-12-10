@@ -20,8 +20,8 @@
  *                  50%; main beam −35%.
  *
  * Boss damage (D-076): arcs, rays and partner fans never touch boss parts, so the lanes, the focused rail and the slug
- * carry every boss hit. `bossVolleyExpectation` models exactly what each FOCUS state fires (the main-beam cost, the
- * +40% rail, the −30% charging rail and the slug averaged over its 20-volley period); stage-only shaping (the still
+ * carry every boss hit. `bossVolleyExpectation` models exactly what each FOCUS state fires (the +40% rail, the −30%
+ * charging rail and the slug averaged over its 20-volley period); stage-only shaping (the ARC main-beam cost, the still
  * cost, bounce bonus, locked-target bonus) is non-boss only in `hitDamageSub`. Every card declares a floor and a peak;
  * `bossConditionBps` blends each owned card's own condition by its declared swing, so a hit realizes
  * `floor + Σ swing × condition` exactly:
@@ -158,7 +158,11 @@ function railRadiusFx(tierDef: WeaponTierDef): number {
   return tierDef.emitters[0]!.hitboxRadiusFx * RAIL_WIDTH_MULT;
 }
 
-/** ARC cost: the main beam (lanes, rail, slug) at `farDamageBps` of the owned ARC rank (10_000 without ARC). */
+/**
+ * ARC cost: the main beam (lanes, rail, slug, and the rays split from them) at `farDamageBps` of the owned ARC rank
+ * (10_000 without ARC). Applied at hit time on non-boss targets only: shots leave at bare-tier damage and on boss parts
+ * the cost lives in the floor / peak declaration (the D-076 calibration would cancel a fire-time cost anyway).
+ */
 function mainBeamBps(tables: V07WeaponTables, mask: number): number {
   const rank = ownedRank(mask, FAMILY_ROLE);
   return rank === 0 ? BPS_ONE : (beamParams(tables, FAMILY_ROLE, rank).farDamageBps ?? BPS_ONE);
@@ -175,10 +179,9 @@ function slugPeriodVolleys(tables: V07WeaponTables, tierDef: WeaponTierDef): num
   return maxInt(1, divTrunc(chargeTicks(tables) + cd - 1, cd));
 }
 
-/** Full-power fused rail damage: the tier volley (`baseSub`) × Collimator × the main-beam cost. */
-function fullRailSub(tables: V07WeaponTables, baseSub: number, mask: number): number {
-  const collimated = scaleBps(baseSub, beamParams(tables, FAMILY_FOCUS, 1).nearDamageBps ?? 14_000);
-  return scaleBps(collimated, mainBeamBps(tables, mask));
+/** Full-power fused rail damage: the tier volley (`baseSub`) × Collimator (the ARC cost applies at hit time). */
+function fullRailSub(tables: V07WeaponTables, baseSub: number): number {
+  return scaleBps(baseSub, beamParams(tables, FAMILY_FOCUS, 1).nearDamageBps ?? 14_000);
 }
 
 /** Rail damage per volley: full power, or the Rail Cannon charging rail (−30%). */
@@ -258,7 +261,9 @@ function spawnPrismFan(
 ): number {
   const cap = beamParams(ctx.tables, FAMILY_FLIGHT, 2).subShotCap ?? 24;
   const room = cap - ctx.countPilotChildShots(p, FUSE_PAYLOAD.SPLIT);
-  const dmg = scaleBps(from.damageSub, RAY_DAMAGE_BPS);
+  // A ray split from a primary shot inherits its ARC cost (later generations already carry it).
+  const parentSub = from.genDepth === 0 ? scaleBps(from.damageSub, mainBeamBps(ctx.tables, from.upgradeMask)) : from.damageSub;
+  const dmg = scaleBps(parentSub, RAY_DAMAGE_BPS);
   let spawned = 0;
   for (let i = 0; i < count && spawned < room; i++) {
     if (!spawnPrismRay(ctx, p, from, x, y, (from.angleAng + fanOffset(spreadAng, count, i)) & ANGLE_MASK, dmg, generation)) break;
@@ -291,7 +296,7 @@ function fireCollimatorRail(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, t
   const tables = ctx.tables;
   const core = tierDef.emitters[0]!;
   const speed = scaleBps(core.speedFx, volley.speedBps);
-  const full = fullRailSub(tables, scaleBps(volley.tierTotalDmgSub, params.dmgBps), p.upgradeMask);
+  const full = fullRailSub(tables, scaleBps(volley.tierTotalDmgSub, params.dmgBps));
   const maxAge = maxInt(1, divTrunc(core.rangeFx, maxInt(1, speed)));
   const streak = streakConditionBps(tables, p);
   const rail = spawnShotAt(
@@ -382,8 +387,8 @@ function stepHarmonicLock(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): vo
 /* ------------------------------------------------------------------ */
 
 /**
- * Every unfocused primary lane: the ARC main-beam cost, the moving / still condition stamp and, with Strafe Prism, the
- * strafe lean (`steerBps` × `steerMaxAng`).
+ * Every unfocused primary lane: the moving / still condition stamp and, with Strafe Prism, the strafe lean
+ * (`steerBps` × `steerMaxAng`).
  */
 function tagPrimary(
   ctx: V07ShotEmitterContext,
@@ -394,7 +399,6 @@ function tagPrimary(
   volley: OverhaulVolleyState,
 ): void {
   const tables = ctx.tables;
-  if (volley.rank2 >= 1) shot.damageSub = scaleBps(shot.damageSub, mainBeamBps(tables, p.upgradeMask));
   shot.conditionBps = planeStill(tables, p) ? 0 : BPS_ONE;
   if (volley.rank1 < 1 || p.steerBps === 0) return;
   const lean = scaleBps(beamParams(tables, FAMILY_FLIGHT, 1).steerMaxAng ?? 85, p.steerBps);
@@ -724,6 +728,8 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
     const mask = shot.upgradeMask;
     let dmg = dmgSub;
     const rankRefr = ownedRank(mask, FAMILY_FLIGHT);
+    // ARC cost: the main beam (lanes, rail, slug) hits for less.
+    if (shot.genDepth === 0) dmg = scaleBps(dmg, mainBeamBps(tables, mask));
     // Strafe Prism cost: a lane fired still and unfocused.
     if (rankRefr >= 1 && shot.genDepth === 0 && !shot.firedFocused && shot.conditionBps === 0) {
       dmg = scaleBps(dmg, beamParams(tables, FAMILY_FLIGHT, 1).farDamageBps ?? 8_000);
@@ -753,15 +759,15 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused) {
-    // Unfocused (and every mask without Collimator) fires the tier's straight lanes at the main-beam cost: Strafe
-    // Prism leans only while strafing, rays and arcs never hit bosses. Focused Collimator lands one rail (−30% while
+    // Unfocused (and every mask without Collimator) fires the tier's straight lanes at bare damage: Strafe Prism
+    // leans only while strafing, rays and arcs never hit bosses. Focused Collimator lands one rail (−30% while
     // Rail Cannon charges) plus the slug averaged over its charge period.
     if (mask === 0) return laneExpectation(tierDef, geo, BPS_ONE);
     const rankRail = ownedRank(mask, FAMILY_FOCUS);
-    if (!focused || rankRail === 0) return laneExpectation(tierDef, geo, mainBeamBps(tables, mask));
+    if (!focused || rankRail === 0) return laneExpectation(tierDef, geo, BPS_ONE);
     const core = tierDef.emitters[0]!;
     const radius = railRadiusFx(tierDef);
-    const full = fullRailSub(tables, tierTotalSub(tierDef), mask);
+    const full = fullRailSub(tables, tierTotalSub(tierDef));
     let e = 0;
     if (laneHitsTarget(geo.cx, geo.cy - core.muzzleOffsetFx, ANGLE_UP, radius, laneCenterReachFx(core.rangeFx, core.speedFx, 0, radius), geo)) {
       e += railSub(tables, full, rankRail) * BPS_ONE;

@@ -32,7 +32,7 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Collimator',
         subtitle: 'One-lane rail',
         summary: 'Focus fuses every lane into one double-width rail for +40%. Focused, you lose all coverage.',
-        bossFloorDeltaBps: 500,
+        bossFloorDeltaBps: 700,
         bossPeakDeltaBps: 1_000,
         primitive: 'standard',
         params: { nearDamageBps: 14_000 },
