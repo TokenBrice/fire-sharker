@@ -653,6 +653,26 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
     expect(regs[SPREAD_REG.CURTAIN]).toBe(0);
   });
 
+  it('a downed Shrike loses its planted Flak (curtain and puffs) like its orbiters and anchors', () => {
+    const build = (): WorldState => {
+      const world = makeWorld(fam(2, 3));
+      for (let t = 0; t < 41; t++) stepWorld(world, FIRE, 0, QUIET);
+      expect(world.players[0].overhaulRegs[SPREAD_REG.CURTAIN]).not.toBe(0);
+      return world;
+    };
+    const alive = build();
+    stepWorld(alive, 0, 0, QUIET);
+    expect(alive.players[0].overhaulRegs[SPREAD_REG.CURTAIN]).not.toBe(0);
+    expect(alive.slowFields.some((f) => f.active && f.ownerPilot === 0)).toBe(true);
+    const downed = build();
+    downed.players[0].status = 'DownedBeacon';
+    stepWorld(downed, 0, 0, QUIET);
+    const regs = downed.players[0].overhaulRegs;
+    expect(regs[SPREAD_REG.CURTAIN]).toBe(0);
+    expect(regs.slice(SPREAD_REG.PUFF0, SPREAD_REG.PUFF0 + SPREAD_REG.PUFF_COUNT).every((v) => v === 0)).toBe(true);
+    expect(downed.slowFields.some((f) => f.active && f.ownerPilot === 0)).toBe(false);
+  });
+
   it('Flak Curtain: partner shots crossing the line get +30% once, only outside boss fights', () => {
     for (const bossActive of [false, true]) {
       const world = makeWorld(fam(2, 3), { coop: true });

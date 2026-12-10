@@ -684,10 +684,16 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     if (rankFlight >= 1) p.overhaulRegs[SPREAD_REG.CLIMBING] = alive && plane.y < plane.prevY ? 1 : 0;
     if (rankFlight >= 3) stepBlades(ctx, p, alive);
     if (rankRole === 0) return;
+    // A downed pilot's planted Flak (puffs, curtain) stops like its orbiters and anchors (W8d).
+    const fights = plane.active && (plane.status === 'Alive' || plane.status === 'PendingDeathbomb');
+    if (!fights) {
+      for (let i = 0; i < SPREAD_REG.PUFF_COUNT; i++) p.overhaulRegs[SPREAD_REG.PUFF0 + i] = 0;
+      p.overhaulRegs[SPREAD_REG.CURTAIN] = 0;
+    }
     const volleySub = tierTotalSub(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
     // The curtain claims its slow field before the puffs (8 shared slots).
     if (rankRole >= 3) {
-      seedCurtain(ctx, p);
+      if (fights) seedCurtain(ctx, p);
       stepCurtain(ctx, p, volleySub);
     }
     stepFlakScreen(ctx, p, rankRole, volleySub);
