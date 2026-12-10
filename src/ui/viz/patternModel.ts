@@ -76,6 +76,7 @@ interface CardVisual {
 export const OVERHAUL_CARD_VISUALS: Readonly<Partial<Record<WeaponUpgradeId, CardVisual>>> = {
   // Refit v2 Wave 1: empty — the pre-v2 signatures belonged to retired cards. Each weapon seat adds its cards'
   // signatures here together with its `src/ui/viz/overhauls/<weapon>.ts` preview hook.
+  wu_seeker_escort_3: { orbit: 'escort' },
 };
 
 /** The 3 bits (`ranks I..III`) of Overhaul family `familyIndex` inside a `u16` `upgradeMask`. */

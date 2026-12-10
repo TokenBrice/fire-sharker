@@ -64,13 +64,15 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
   // W2 Cyan Shrike: the preview models Wall-Bank's side-wall bounce (Slipstream II / III, bits 4–5) and nothing else.
   const spreadWallBank = (w: WeaponId, mask: number): boolean => w === 'wpn_spread' && (mask & (1 << 4)) !== 0;
   it('Refit v2: no card carries a preview signature; every legal mask previews the bare tier except Shrike Wall-Bank bounces', () => {
-    expect(Object.keys(OVERHAUL_CARD_VISUALS)).toEqual([]);
+    // Overhauls v3 VX-5: the Escort Ring orbit is the Wasp's only preview signature (asserted in its own case below).
+    expect(Object.keys(OVERHAUL_CARD_VISUALS)).toEqual(['wu_seeker_escort_3']);
     for (const w of WEAPONS.filter((id) => id !== 'wpn_flame' && id !== 'wpn_flamer')) {
       const bare = patternFrameAt({ weaponId: w, level: 6 }, 90);
       for (let mask = 1; mask <= 0x1ff; mask++) {
         if (!isLegalUpgradeMask(mask)) continue;
         // W2 PL-7 models Prism Split / Mirror Walls (asserted below).
         if (w === 'wpn_beam' && (mask & (fam(1, 3) & ~fam(1, 1))) !== 0) continue;
+        if (w === 'wpn_seeker' && (mask & cardBit('wu_seeker_escort_3')) !== 0) continue;
         const spec = overhaulPreviewSpec(w, mask);
         const bounces = spreadWallBank(w, mask) ? { familyIndex: 1, count: 1 } : null;
         expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.orbit, spec.surge, spec.extraLanes, spec.wallBounces], `${w} ${mask}`).toEqual([
@@ -82,11 +84,37 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       }
       for (const mask of [fam(0, 3), fam(1, 3) | fam(2, 1), fam(2, 3) | fam(0, 2)]) {
         if (w === 'wpn_beam' && (mask & (fam(1, 3) & ~fam(1, 1))) !== 0) continue;
+        if (w === 'wpn_seeker' && (mask & cardBit('wu_seeker_escort_3')) !== 0) continue;
         const frame = patternFrameAt({ weaponId: w, level: 6, upgradeMask: mask }, 90);
         if (spreadWallBank(w, mask)) expect(frame, `${w} ${mask}`).not.toEqual(bare);
         else expect(frame, `${w} ${mask}`).toEqual(bare);
       }
     }
+  });
+
+  it('Overhauls v3 VX-5: only the Escort Ring previews (6 drones orbiting 24 px out); every other Wasp card previews the bare salvo', () => {
+    const ring = cardBit('wu_seeker_escort_3');
+    const bare = patternFrameAt({ weaponId: 'wpn_seeker', level: 6 }, 90);
+    for (let mask = 1; mask <= 0x1ff; mask++) {
+      if (!isLegalUpgradeMask(mask)) continue;
+      const spec = overhaulPreviewSpec('wpn_seeker', mask);
+      const orbit = (mask & ring) !== 0;
+      expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.surge, spec.extraLanes, spec.wallBounces], `${mask}`).toEqual([
+        10_000, 10_000, null, null, null, null, null,
+      ]);
+      expect(spec.orbit === null ? null : [spec.orbit.variant, spec.orbit.familyIndex, spec.orbit.radiusPx, spec.orbit.cap], `${mask}`).toEqual(
+        orbit ? ['escort', 2, 24, 6] : null,
+      );
+      expect(overhaulSignatures('wpn_seeker', mask).map((sig) => sig.variant), `${mask}`).toEqual(orbit ? ['escort'] : []);
+      expect(previewBehaviorsForMask('wpn_seeker', mask), `${mask}`).toEqual([]);
+    }
+    for (const mask of [fam(0, 3), fam(1, 3) | fam(2, 2), fam(2, 2) | fam(0, 2)]) {
+      expect(patternFrameAt({ weaponId: 'wpn_seeker', level: 6, upgradeMask: mask }, 90), `${mask}`).toEqual(bare);
+    }
+    // The Escort Ring keeps the bare salvo lanes and adds its 6 drones around the plane.
+    expect(patternFrameAt({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 3) | fam(0, 2) }, 90)).toEqual(bare);
+    expect(new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 3) | fam(0, 2) }).advance(120).orbiters()).toHaveLength(6);
+    expect(new PatternSim({ weaponId: 'wpn_seeker', level: 6, upgradeMask: fam(2, 2) | fam(0, 3) }).advance(120).orbiters()).toEqual([]);
   });
 
   it('Shrike preview: Choke, Breach, Kinetic Fan and Flak preview the bare tier; Wall-Bank previews from Slipstream II on', () => {
