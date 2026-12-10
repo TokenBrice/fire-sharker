@@ -1103,6 +1103,13 @@ html.fs-v8ui body,
   border-color: var(--v8-brass-2);
   background: #231a0c;
 }
+.fs-v8ui .fs-build-chips li.is-overhaul.is-capstone {
+  color: var(--v8-brass-0);
+  border-color: var(--v8-brass-2);
+  background: #f2c42c;
+  box-shadow: inset var(--px) var(--px) 0 #fff0a0;
+}
+.fs-v8ui .fs-build-chips li.is-overhaul.is-capstone span { color: var(--v8-brass-0); }
 .fs-v8ui .fs-build-chips li.is-module {
   color: #c8ffbe;
   border-color: var(--v8-gun-3);
