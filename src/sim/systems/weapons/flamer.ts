@@ -30,7 +30,7 @@
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponTierDef } from '@content/types';
 import type { OverhaulParams, WeaponUpgradeId } from '@content/weaponUpgrades';
 import { BPS_ONE, GAUGE_FULL } from '@sim/constants';
-import { absInt, clampInt, divTrunc, fxCos, fxMul, fxSin, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { absInt, clampInt, divTrunc, fxCos, fxMul, fxSegmentHitsCircle, fxSin, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import type { EnemySlot } from '@sim/state/pools';
 import { addBombFragments } from '../capacitor';
 import {
@@ -283,14 +283,15 @@ function conditionStamp(tables: V07WeaponTables, mask: number, focused: boolean,
       num += swing * c;
     }
   }
-  return den <= 0 ? 0 : clampInt(divTrunc(num, den), 0, BPS_ONE);
+  // Rounded to nearest so a fully met build lands on exactly 10_000 with Dragon Lance's hit-time share.
+  return den <= 0 ? 0 : clampInt(divTrunc(num + (den >> 1), den), 0, BPS_ONE);
 }
 
 /** Dragon Lance's share (bps) of the mask's condition swing (0 below DRAGON II). */
 function lanceShareBps(tables: V07WeaponTables, mask: number): number {
   if (ownedRank(mask, FAMILY_FOCUS) < 2) return 0;
   const den = maskSwingBps(tables, mask);
-  return den <= 0 ? 0 : divTrunc(cardSwingBps(tables, FAMILY_FOCUS, 2) * BPS_ONE, den);
+  return den <= 0 ? 0 : divTrunc(cardSwingBps(tables, FAMILY_FOCUS, 2) * BPS_ONE + (den >> 1), den);
 }
 
 /** A Fire Shark primary lane (the only shots that reach boss parts). */
@@ -505,14 +506,11 @@ function stepSolarAnchor(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, anch
     if (!shotPassedAnchor(s, anchor)) continue;
     const bonus = scaleBps(s.damageSub, SOLAR_PARTNER_BONUS_BPS);
     if (bonus <= 0) continue;
-    const ax = s.prevX >> 8;
-    const ay = s.prevY >> 8;
-    const bx = s.x >> 8;
-    const by = s.y >> 8;
     for (const e of world.pools.enemies) {
       if (!e.active || e.hpSub <= 0 || e.bossPartId !== null || !e.shutterOpen || e.leadInTicks > 0) continue;
       if (s.hitUids.includes(e.uid)) continue;
-      if (segmentNearPx(ax, ay, bx, by, e.x >> 8, e.y >> 8, (s.radiusFx + e.radiusFx) >> 8)) ctx.damageEnemy(p, e, bonus, 'splash');
+      // The same swept contact the shot-vs-enemy pass tests this tick.
+      if (fxSegmentHitsCircle(s.prevX, s.prevY, s.x, s.y, e.x, e.y, s.radiusFx + e.radiusFx)) ctx.damageEnemy(p, e, bonus, 'splash');
     }
   }
 }
