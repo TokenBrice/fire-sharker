@@ -12,7 +12,7 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Choke',
         subtitle: 'Focused fan',
-        summary: 'While focused, the fan collapses to 15°; pellets deal +20% within 72 px and −20% beyond 160 px.',
+        summary: 'While focused, the fan collapses to 15°. Pellets deal +20% within 72 px of a target and −20% beyond 160 px.',
         bossDpsDeltaBps: 600,
         primitive: 'standard',
         params: { coneAng: 43, nearRangeFx: 18_432, nearDamageBps: 12_000, farRangeFx: 40_960, farDamageBps: 8_000 },
@@ -20,7 +20,7 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Overpressure',
         subtitle: 'Point-blank jam',
-        summary: 'Choked hits within 64 px jam the target for 40 ticks (boss turrets: reduced).',
+        summary: 'Choked hits within 64 px jam the target\'s guns for 40 ticks (boss turrets for less; never the core).',
         bossDpsDeltaBps: 600,
         primitive: 'standard',
         params: {
@@ -37,7 +37,7 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Breach Cannon',
         subtitle: 'Capstone — breaching slug',
-        summary: 'Choked volleys within 96 px fuse into one armor-ignoring slug that passes through a boss part into the next.',
+        summary: 'With a target ahead within 96 px, the focused volley fuses into one armor-piercing slug that punches through a boss part into the next.',
         bossDpsDeltaBps: 1_000,
         primitive: 'standard',
         params: {
@@ -63,10 +63,10 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Kinetic Fan',
         subtitle: 'Strafe skew',
-        summary: 'Unfocused, the fan skews up to 20° toward your strafe; flying forward adds 25% pellet speed and reach.',
+        summary: 'Unfocused, the fan leans up to 20° into your strafe. Climbing adds 25% pellet speed and reach.',
         bossDpsDeltaBps: 400,
         primitive: 'standard',
-        params: { steerMaxAng: 57, speedBps: 12_500, reachBps: 12_500 },
+        params: { steerMaxAng: 57, reachBps: 12_500 },
       },
       {
         title: 'Wall-Bank',
@@ -74,17 +74,16 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         summary: 'Pellets bounce once off the side walls and deal +30% after a bounce.',
         bossDpsDeltaBps: 500,
         primitive: 'standard',
-        params: { steerMaxAng: 57, speedBps: 12_500, reachBps: 12_500, wallBounces: 1, bounceDamageBps: 13_000 },
+        params: { steerMaxAng: 57, reachBps: 12_500, wallBounces: 1, bounceDamageBps: 13_000 },
       },
       {
         title: 'Slipstream Blades',
         subtitle: 'Capstone — speed blades',
-        summary: 'Up to 6 blades orbit you, cutting ordnance and air; the ring widens from 22 px to 48 px with speed.',
+        summary: 'Up to 6 blades orbit you, cutting ordnance and slicing enemies. The ring widens from 22 px to 48 px as you fly faster.',
         bossDpsDeltaBps: 700,
         primitive: 'orbit',
         params: {
           steerMaxAng: 57,
-          speedBps: 12_500,
           reachBps: 12_500,
           wallBounces: 1,
           bounceDamageBps: 13_000,
@@ -113,7 +112,7 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Flak Puffs',
         subtitle: 'Lingering puffs',
-        summary: 'Airbursts leave 16 px puffs for 40 ticks that cut ordnance and damage air passing through.',
+        summary: 'Airbursts leave 16 px puffs for 40 ticks that cut ordnance and damage aircraft passing through.',
         bossDpsDeltaBps: 500,
         primitive: 'anchor',
         params: { fuseTriggerRadiusFx: 4_608, cutsOrdnance: true, anchorTicks: 40, anchorRadiusFx: 4_096, anchorCap: 4 },
@@ -121,10 +120,10 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Flak Curtain',
         subtitle: 'Capstone — flak line',
-        summary: 'Pellets reaching full range burst into a flak line across your fire width for 1 s.',
+        summary: 'Pellets reaching 220 px hang a flak line across your fire width for 1 s that cuts ordnance and damages aircraft.',
         bossDpsDeltaBps: 700,
         primitive: 'anchor',
-        params: { fuseTriggerRadiusFx: 4_608, cutsOrdnance: true, anchorTicks: 40, anchorRadiusFx: 4_096, anchorCap: 4, durationTicks: 60 },
+        params: { fuseTriggerRadiusFx: 4_608, cutsOrdnance: true, anchorTicks: 40, anchorRadiusFx: 4_096, anchorCap: 4, rangeFx: 56_320, durationTicks: 60 },
       },
     ],
   },
