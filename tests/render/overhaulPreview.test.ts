@@ -99,7 +99,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     expect(d.addedCards.map((c) => c.id)).toEqual(['wu_spread_slipstream_2']);
   });
 
-  it('Refit v2 W2 wpn_flame: LANCE previews the 50% focused jet (+pierce; White Heat burns + bursts), NAPALM a burning-ground flourish, BACKDRAFT the bare tier', () => {
+  it('Overhauls v3 wpn_flame: LANCE previews the 50% focused jet (+pierce; White Heat burns + bursts), NAPALM a burning-ground flourish, BACKDRAFT the bare tier', () => {
     const bare = patternFrameAt({ weaponId: 'wpn_flame', level: 6 }, 90);
     for (let mask = 1; mask <= 0x1ff; mask++) {
       if (!isLegalUpgradeMask(mask)) continue;
