@@ -617,7 +617,7 @@ function legalEndBuilds(): readonly number[] {
 /** Runs `measure` with every Fire Shark boss hit forced to `conditionBps` (`null` = the live hook). */
 function withCondition<T>(conditionBps: number | null, measure: () => T): T {
   if (conditionBps === null) return measure();
-  const own = FLAMER_BEHAVIOR.bossConditionBps;
+  const own = FLAMER_BEHAVIOR.bossConditionBps!;
   FLAMER_BEHAVIOR.bossConditionBps = () => conditionBps;
   try {
     return measure();

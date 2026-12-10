@@ -136,9 +136,10 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     }
   });
 
-  // Refit v2 W2: the preview flies a still, unfocused plane with no bomb, so only Wide Wings / Fire-Ring Whirls (burning
-  // trail / fireballs) are modeled; Dragon, Hydra Steering and Nova preview the bare tier.
-  it('Fire Shark models only Wide Wings and Fire-Ring Whirls (burn flourish) and keeps the bare lane geometry', () => {
+  // Overhauls v3: the preview flies a still, unfocused plane with no bomb, so it models the HYDRA family: Hydra
+  // Steering's 50% wider flank sweep, and Wide Wings / Fire-Ring Whirls' burn flourish. Dragon and Nova preview the bare tier.
+  it('Fire Shark models the Hydra family: a 50% wider flank sweep (+47 Ang) and the Wide Wings / Whirls burn flourish', () => {
+    const hydra = cardBit('wu_flamer_hydra_1') | cardBit('wu_flamer_hydra_2') | cardBit('wu_flamer_hydra_3');
     const wideWings = cardBit('wu_flamer_hydra_2') | cardBit('wu_flamer_hydra_3');
     const bare = patternFrameAt({ weaponId: 'wpn_flamer', level: 6 }, 90);
     for (let mask = 1; mask <= 0x1ff; mask++) {
@@ -147,12 +148,29 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.orbit, spec.surge, spec.extraLanes, spec.wallBounces], `${mask}`).toEqual([
         10_000, 10_000, null, null, null, null, null, null,
       ]);
+      expect(spec.sweepArcBonusAng, `${mask}`).toBe((mask & hydra) !== 0 ? 47 : 0);
       expect(overhaulSignatures('wpn_flamer', mask)).toEqual([]);
       expect(previewBehaviorsForMask('wpn_flamer', mask), `${mask}`).toEqual((mask & wideWings) !== 0 ? [{ kind: 'burn' }] : []);
     }
-    for (const mask of [fam(0, 3), fam(2, 3) | fam(0, 2), fam(1, 1) | fam(2, 2)]) {
+    for (const mask of [fam(0, 3), fam(2, 3) | fam(0, 2)]) {
       expect(patternFrameAt({ weaponId: 'wpn_flamer', level: 6, upgradeMask: mask }, 90), `${mask}`).toEqual(bare);
     }
+    // Hydra's flanks sweep out to 147 Ang (bare 100): the sweep lanes fan wider across the frame; the core lanes are unchanged.
+    const spread = (mask: number): number => {
+      let widest = 0;
+      for (let t = 30; t <= 120; t += 3) {
+        const xs = patternFrameAt({ weaponId: 'wpn_flamer', level: 6, upgradeMask: mask }, t)
+          .filter((lane) => lane.kind === 'flamer_sweep')
+          .map((lane) => lane.x);
+        if (xs.length > 0) widest = Math.max(widest, Math.max(...xs) - Math.min(...xs));
+      }
+      return widest;
+    };
+    // (lanes leaving the 270 px playfield are culled, so the fan widens by tens of px, not by the full 47%).
+    expect(spread(fam(1, 1) | fam(2, 2))).toBeGreaterThan(spread(0) + 10);
+    const cores = (mask: number) => patternFrameAt({ weaponId: 'wpn_flamer', level: 6, upgradeMask: mask }, 90).filter((lane) => lane.kind === 'flamer_core');
+    expect(cores(fam(1, 1))).toEqual(cores(0));
+    expect(overhaulDelta('wpn_flamer', 0, fam(1, 1)).newFeatures & OVERHAUL_FEATURE.lanes).not.toBe(0);
   });
 
   it('family picks still read the highest owned rank per family (new Refit v2 ids) and ignore bits outside 0..8', () => {

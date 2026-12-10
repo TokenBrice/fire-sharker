@@ -251,7 +251,10 @@ function measure2pLv6Coverage(p1Weapon: WeaponId, p2Weapon: WeaponId, p1Mask = 0
  * Bulwark+Fire Shark 18,030 / 20,008 -> 23,694 / 25,235; the Fire Shark mirror becomes the headline worst case,
  * 13.68 pp under the ceiling), and at Refit v2 W2 (new Capstone builds; base pins unchanged; worst builds: Shrike
  * 16,823 -> 15,064, Bulwark 15,992 -> 16,003, Lancer 27,239 -> 22,641, Wasp 9,467 -> 8,458, Fire Shark 35,300 -> 32,926,
- * Bulwark+Fire Shark 25,235 -> 24,339; the Fire Shark mirror stays the headline, 16.13 pp under the ceiling).
+ * Bulwark+Fire Shark 25,235 -> 24,339; the Fire Shark mirror stays the headline, 16.13 pp under the ceiling), and at
+ * Overhauls v3 W8b (Fire Shark seat: no unfocused, unbombed card widens a lane any more, and Hydra's 50% wider sweep
+ * sends the flanks off the playfield sooner, so every Fire Shark build sits at or below base: Fire Shark 32,926 ->
+ * 32,421 and Bulwark+Fire Shark 24,339 -> 23,694, both now the base pin; the mirror stays the headline, 16.64 pp under).
  */
 const COVERAGE_ROWS: readonly (readonly [
   label: string,
@@ -264,8 +267,8 @@ const COVERAGE_ROWS: readonly (readonly [
   ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 16_003],
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_332, 22_641],
   ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_458],
-  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 32_421, 32_926],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_694, 24_339],
+  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 32_421, 32_421],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_694, 23_694],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();
@@ -320,11 +323,11 @@ describe('v07 Wave 3.2G — 2P Lv 6 (+ Capstone) L4_PlayerFire coverage gate (v0
   );
 
   // v0.9 f1: was Lancer+Lancer at 27,239 px (28.02%) until the Fire Shark flanks were drawn at their hit diameter.
-  it('headline worst case is Fire Shark+Fire Shark (wpn_flamer mirror) at 32,926 px (33.87%) — 16.13 pp of headroom', () => {
+  it('headline worst case is Fire Shark+Fire Shark (wpn_flamer mirror) at 32,421 px (33.36%) — 16.64 pp of headroom', () => {
     const worstOf = (p1: WeaponId, p2: WeaponId): number => Math.max(...measureRow(p1, p2).map((r) => r.maxCoveredPx));
     const headline = worstOf('wpn_flamer', 'wpn_flamer');
-    expect(headline).toBe(32_926);
-    expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.3387, 3);
+    expect(headline).toBe(32_421);
+    expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.3336, 3);
     // Every other mandatory row sits strictly below the headline worst case.
     for (const [label, p1Weapon, p2Weapon] of COVERAGE_ROWS) {
       if (p1Weapon === 'wpn_flamer' && p2Weapon === 'wpn_flamer') continue;

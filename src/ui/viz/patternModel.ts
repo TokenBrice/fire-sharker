@@ -183,6 +183,8 @@ export interface OverhaulPreviewSpec {
   readonly reshapeFamily: number;
   readonly extraLanes: ExtraLaneSpec | null;
   readonly wallBounces: { readonly familyIndex: number; readonly count: number } | null;
+  /** Extra outer sweep arc (Angle1024) of the Fire Shark flank tendrils (`0` = the tier sweep). */
+  readonly sweepArcBonusAng: number;
   readonly fuse: FuseSpec | null;
   readonly anchor: AnchorSpec | null;
   readonly orbit: OrbitSpec | null;
@@ -202,6 +204,7 @@ export function overhaulPreviewSpec(weaponId: WeaponId, upgradeMask: number): Ov
   let reshapeFamily = -1;
   let extraLanes: ExtraLaneSpec | null = null;
   let wallBounces: OverhaulPreviewSpec['wallBounces'] = null;
+  let sweepArcBonusAng = 0;
   let fuse: FuseSpec | null = null;
   let anchor: AnchorSpec | null = null;
   let orbit: OrbitSpec | null = null;
@@ -221,6 +224,7 @@ export function overhaulPreviewSpec(weaponId: WeaponId, upgradeMask: number): Ov
       extraLanes = { familyIndex, count: prm.extraProjectiles ?? 0, flankAng: prm.flankAng ?? 0 };
     }
     if ((prm.wallBounces ?? 0) > 0) wallBounces = { familyIndex, count: prm.wallBounces ?? 0 };
+    sweepArcBonusAng += prm.sweepArcBonusAng ?? 0;
     if (vis?.fuse !== undefined) fuse = { variant: vis.fuse, familyIndex, card };
     if (vis?.anchor !== undefined) {
       anchor = {
@@ -256,6 +260,7 @@ export function overhaulPreviewSpec(weaponId: WeaponId, upgradeMask: number): Ov
     reshapeFamily,
     extraLanes,
     wallBounces,
+    sweepArcBonusAng,
     fuse,
     anchor,
     orbit,
@@ -358,7 +363,8 @@ export function overhaulFeatureDiff(base: OverhaulPreviewSpec, prev: OverhaulPre
   if (
     base.coneBps !== prev.coneBps ||
     base.speedBps !== prev.speedBps ||
-    (base.wallBounces?.count ?? 0) !== (prev.wallBounces?.count ?? 0)
+    (base.wallBounces?.count ?? 0) !== (prev.wallBounces?.count ?? 0) ||
+    base.sweepArcBonusAng !== prev.sweepArcBonusAng
   ) {
     out |= F.lanes;
   }
@@ -465,12 +471,14 @@ const clampLevel = (level: number): PreviewLevel =>
 
 /**
  * Pure integer constant-speed triangle-wave sweep offset from `ANGLE_UP` (zero resets).
- * Matches `computeFlamerSweepOffsetAng` in `src/sim/systems/weapons.ts` 1:1.
+ * Matches `computeFlamerSweepOffsetAng` in `src/sim/systems/weapons.ts` 1:1; `arcBonusAng` widens the outer end like
+ * the sim volley's `sweepArcBonusAng` (an Overhaul's wider sweep).
  */
 export function computeFlamerSweepOffsetAng(
   tier: WeaponTierDef,
   emitter: ProjectileEmitterDef,
   flamerTick: number,
+  arcBonusAng = 0,
 ): number {
   const period = tier.sweepPeriodTicks ?? 0;
   if (period <= 0) return emitter.sweepStartAng ?? 0;
@@ -479,7 +487,7 @@ export function computeFlamerSweepOffsetAng(
   const p = (((flamerTick + phase) % period) + period) % period;
   const tri = p < half ? p : period - p; // continuous 0 -> half -> 0
   const a0 = emitter.sweepStartAng ?? 0;
-  const a1 = emitter.sweepEndAng ?? a0;
+  const a1 = (emitter.sweepEndAng ?? a0) + arcBonusAng;
   return a0 + divTrunc(tri * (a1 - a0), Math.max(1, half));
 }
 
@@ -1050,7 +1058,7 @@ export class PatternSim {
             kind = 'flamer_core';
           } else {
             // Dragon Breath Capstone: every flank tendril locks forward into one surging furnace wall.
-            const offAng = dragonLock ? DRAGON_LOCK_ANG : computeFlamerSweepOffsetAng(this.tier, e, flamerTickForVolley);
+            const offAng = dragonLock ? DRAGON_LOCK_ANG : computeFlamerSweepOffsetAng(this.tier, e, flamerTickForVolley, this.spec.sweepArcBonusAng);
             ang = (ANGLE_UP + sweepSide * offAng) & ANGLE_MASK;
             kind = 'flamer_sweep';
           }
