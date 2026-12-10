@@ -27,9 +27,9 @@ const PINNED: Record<string, string> = {
   'assets/palettes/classic_s10.json': 'c3a699d216e2d305cc530ccd3a9c03526606e2b66efeca5015d8467b5c60ef6d',
   'assets/tiles/classic_s10/kit.png': '388cc6b43fe9c5d454bd59f0297fc0418bd393a6623cdc466f69006c77fdda66',
   'assets/tiles/classic_s10/kit.json': '174300096304a20eceb03e03e3f83b133c245108f4fb61a2bad121aa23d22a03',
-  'assets/tiles/classic_s10/tileset.png': '11988f52637b8eb756412f180d90f2a8d65743488194d767474bd1130c4f4121',
-  'assets/tiles/classic_s10/tileset.json': '60642cccb8b5274de3b89f74a428402aa9b53d93763382c6a2a309e210acb273',
-  'assets/maps/classic_s10.json': '9f105ef556203c7bfea348c81bdc2a41115d6f8800b9ebb43edaf161f4c49a3e',
+  'assets/tiles/classic_s10/tileset.png': 'f41fec4b300390ee1eb7b8a13b08b87541de716cf785d7ca8356769c9bd1a423',
+  'assets/tiles/classic_s10/tileset.json': 'e0ce6c9d347cdfafd4a1e50e404c481e042266e95ea8b55cd5b3312644207b9d',
+  'assets/maps/classic_s10.json': '3d95502ad28abfa84f21b23346f5dc0fb71d5037c2eca75f911f602d9da24381',
   'assets/sprites/classic_s10-landmarks/landmarks.png': 'c6497bb40c9cce9c079cfd878c4228100a0c6bde6057a625c387eacdd24af692',
   'assets/sprites/classic_s10-landmarks/manifest.json': 'd8027f144be7aae665a5b91046bbfe2d5acdf33134ee1b7831bbf2569cddb3eb',
 };

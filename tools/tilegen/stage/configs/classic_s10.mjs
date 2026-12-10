@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { quadUpper } from '../coded.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { FIELD_W, readSemanticGrid, semAt } from '../lattice.mjs';
+import { loadNb3BiomeTiles32, loadNb3BiomeTiles48, pickNb3Base32 } from '../nb3_classic_biomes_build.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { paintCitadel } from '../../../artgen/stages/classic_s10_citadel.mjs';
 
@@ -98,6 +99,10 @@ export function define({ P }) {
 
   const sem = readSemanticGrid(join(ROOT, 'src/content/classic/classicTilemaps.ts'), stage);
   const solidFill = (code) => new Uint8Array(256).fill(code);
+  // NB3 seamless dark iron & armored stone citadel flagstones (48x48 outer killing ground + 32x32 courtyard patina for <= 1950 tiles!)
+  const nb3CitadelFloor = loadNb3BiomeTiles32(ROOT, 'nb3_classic_citadel_stone.png', [F[0], F[1], F[2]], { prefix: 'nb3_s10_floor', toneMap: [0, 1, 1, 1] });
+  const nb3CitadelEarth = loadNb3BiomeTiles48(ROOT, 'nb3_classic_citadel_stone.png', [E[0], E[1], E[2]], { prefix: 'nb3_s10_earth', toneMap: [0, 0, 1, 2] });
+  const nb3CitadelRubble = loadNb3BiomeTiles48(ROOT, 'nb3_classic_citadel_stone.png', [E[0], E[1], E[2], E[3]], { prefix: 'nb3_s10_rubble', toneMap: [0, 0, 2, 3] });
   let scorchedTiles = null;
   let earthPatch48 = null;
   let rubblePatch48 = null;
@@ -148,15 +153,19 @@ export function define({ P }) {
       scorchedTiles[0] = kit.tile('scorched_v0');
       scorchedTiles[15] = kit.tile('rubble_v0');
       for (let m = 1; m < 15; m++) scorchedTiles[m] = kit.wang('scorched_rubble', m);
-      earthPatch48 = stitchMacro48(kit, 'earth_macro');
-      rubblePatch48 = stitchMacro48(kit, 'rubble_macro');
+      earthPatch48 = nb3CitadelEarth.patch48;
+      rubblePatch48 = nb3CitadelRubble.patch48;
       return {
         [WATER]: [['water', solidFill(CODE.DEEP)]],
-        [FLOOR]: [['floor', solidFill(F[1])]],
+        [FLOOR]: nb3CitadelFloor.tiles,
         [DECK]: [['deck', solidFill(B[3])]],
         [WALL]: [['wall', solidFill(B[4])]],
         [BRIDGE]: [['bridge', solidFill(M[2])]],
       };
+    },
+    pickBase(m, ids, i, j) {
+      if (m === FLOOR) return pickNb3Base32(ids, i, j);
+      return ids[0];
     },
     transitions: [
       { lo: WATER, up: FLOOR, name: 'water_floor', make: (m) => waterToLandTile(m, F[1]) },
@@ -245,6 +254,59 @@ export function define({ P }) {
       paintLateCourtyardRichness(c, RW, RH, { water, bridge, deck, wall, trench }, {
         K, B, E, G, F, M, R, turretPads, lmBoxes, wyToY,
       });
+
+      // NB3 armored citadel flagstones patina across open bare dark courtyard paving:
+      // 32x32 toroidal on pure open floor tiles and 16x16 NB3 slice on mixed wall/shadow/rail/Wave-D3 tiles so
+      // EVERY courtyard pixel has armored NB3 texture while keeping decoded stage RAM strictly <= 2 MB!
+      const snap = c.slice();
+      const floor16 = nb3CitadelFloor.tiles[0][1];
+      const isFloorTone = (v) => v === F[0] || v === F[1] || v === F[2];
+      const rowsT = RH / 16;
+      const colsT = RW / 16;
+      for (let tr = 0; tr < rowsT; tr++) {
+        const y0 = tr * 16;
+        for (let tc = 0; tc < colsT; tc++) {
+          const x0 = tc * 16;
+          let pureOpenF1 = true;
+          for (let ly = 0; ly < 16 && pureOpenF1; ly++) {
+            const off = (y0 + ly) * RW + x0;
+            for (let lx = 0; lx < 16; lx++) {
+              const p = off + lx;
+              if (water[p] || bridge[p] || deck[p] || wall[p] || trench[p]) {
+                pureOpenF1 = false;
+                break;
+              }
+              const v = snap[p];
+              if (v !== F[1] && !((lx === 0 || ly === 0) && v === F[0])) {
+                pureOpenF1 = false;
+                break;
+              }
+            }
+          }
+          for (let ly = 0; ly < 16; ly++) {
+            const y = y0 + ly;
+            if (y <= 0 || y >= RH - 1) continue;
+            for (let lx = 0; lx < 16; lx++) {
+              const x = x0 + lx;
+              if (x <= 0 || x >= RW - 1) continue;
+              const p = y * RW + x;
+              if (water[p] || bridge[p] || deck[p] || wall[p] || trench[p]) continue;
+              if (snap[p] !== F[1]) continue;
+              if (pureOpenF1) {
+                c[p] = nb3CitadelFloor.sampleCanvas(x, y, RH);
+              } else if (
+                lx > 0 && lx < 15 && ly > 0 && ly < 15 &&
+                isFloorTone(snap[p - 1]) &&
+                isFloorTone(snap[p + 1]) &&
+                isFloorTone(snap[p - RW]) &&
+                isFloorTone(snap[p + RW])
+              ) {
+                c[p] = floor16[(ly << 4) | lx];
+              }
+            }
+          }
+        }
+      }
 
       for (let y = 0; y < RH; y++) r.set(c.subarray(y * RW, (y + 1) * RW), (RH - 1 - y) * RW);
       return stats;
