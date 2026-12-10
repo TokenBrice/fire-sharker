@@ -164,4 +164,5 @@ Boss damage that never passes through a shot hit is neither calibrated nor condi
 
 | Step | SHA | Notes |
 | --- | --- | --- |
-| Plan | (this commit) | |
+| Plan | `c88093a` | Approved card table with 0.85× floors |
+| W8a rules | merge of `refit-v2-w8-rules`, `1b5caa7` | Two-state boss calibration: per-card `bossFloorDeltaBps` / `bossPeakDeltaBps`, per-weapon `bossTargetCeilingBps`, shot `conditionBps` (replaces `heatSteps`), optional `bossConditionBps` hook. Band [0.85×, 1.60×], rail 17_500, TTK (12, 70) / (12, 110) s. Every card migrated to floor = peak = its Refit v2 delta (LANCE II/III floor 0). Live boss damage byte-identical; re-freeze `CONTENT_HASH` 1_958_042_726 + 16 goldens (contentHash only). No `SIM_SCHEMA_VERSION` bump: `CONTENT_HASH` already rejects old checkpoints |
