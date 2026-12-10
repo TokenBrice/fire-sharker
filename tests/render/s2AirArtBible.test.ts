@@ -22,8 +22,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/s2-air');
 
 /** Pinned SHA-256 hashes of the committed s2-air pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '1bcd7ab6220ebd16152b19f70e1c4f141f2e15bc4536a78e2366e49b37db8948',
-  image: '2d702ec3b933f5d18a305a27753f29e5e9d379d745fd144f110bb8f703fa16c6',
+  manifest: 'ba4777c35bff46f8aa2a4948ad6c8e8ccb585f0da533b411502017cebbff0d75',
+  image: 'cb8521b52a3c0fe4e0eaee46d219263725614b2fd9af8291979a63cbc7c7f7b2',
 } as const;
 
 interface Entry {
