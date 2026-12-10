@@ -1,17 +1,33 @@
 /**
- * Refit v2 Wave 2 — FS-2 Cyan Shrike (`wpn_spread`) Overhauls (docs/plans/refit-v2.md §6): one behavior test per card
- * (focused vs unfocused where the card cares), co-op partner effects, the boss band in both FOCUS states and a
- * two-run determinism check. Live `stepWorld` on a quiet S1 unless a hook is exercised directly.
+ * Overhauls v3 W8b — FS-2 Cyan Shrike (`wpn_spread`) Overhauls (docs/plans/overhauls-v3.md §4): one test per card for
+ * the bonus and the cost (focused vs unfocused where the card cares), the two-state boss condition (stamp and hit-time
+ * refinement), the declared floor / peak of every legal end build, the realized boss band on the live sim, co-op
+ * partner effects and a two-run determinism check. Live `stepWorld` on a quiet S1 unless a hook is exercised directly.
  */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { ContentRegistry, SectorDef, WeaponLevel } from '@content/types';
-import { WEAPON_UPGRADES, type WeaponUpgradeId } from '@content/weaponUpgrades';
+import {
+  WEAPON_UPGRADES,
+  capstoneCount,
+  declaredBossFloorDeltaBps,
+  declaredBossPeakDeltaBps,
+  nextUpgradeInFamily,
+  type WeaponUpgradeId,
+} from '@content/weaponUpgrades';
 import { getWeaponTier } from '@content/types';
 import { BPS_ONE, PLAYFIELD_W_FX } from '@sim/constants';
 import { ANGLE_UP, fxFromInt } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
-import { allocEnemy, allocEnemyBullet, allocPlayerShot, enemyJammedAt, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
+import {
+  allocEnemy,
+  allocEnemyBullet,
+  allocPlayerShot,
+  enemyJammedAt,
+  slowFieldScaleAt,
+  type EnemyBulletSlot,
+  type EnemySlot,
+} from '@sim/state/pools';
 import { getEvents } from '@sim/state/events';
 import { INPUT_BIT, computeStateHash, createWorldState, type WorldState } from '@sim/state/world';
 import {
@@ -24,6 +40,7 @@ import {
   type V07ShotSlotView,
   type V07WeaponTables,
 } from '@sim/systems/weapons/index';
+import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps, overhaulBossTargetBps } from '@sim/systems/weapons/shared';
 import { createV07WorldInit } from '../bots/campaignBots';
 import { createTestRegistry } from '../helpers/testRegistry';
 
@@ -51,6 +68,8 @@ const FIRE = INPUT_BIT.FIRE;
 /** Lv 6 Shrike volley: 3 spears + 7 chevron / crescent pairs. */
 const LV6_PELLETS = 17;
 const FOCUS = INPUT_BIT.FIRE | INPUT_BIT.FOCUS;
+const LV6 = getWeaponTier(QUIET.weapons.wpn_spread, 6);
+const LV6_VOLLEY_SUB = LV6.emitters.reduce((sum, em) => sum + em.damageSub * em.count, 0);
 
 function makeWorld(mask: number, opts: { coop?: boolean; partnerMask?: number; level?: WeaponLevel; xPx?: number; yPx?: number } = {}): WorldState {
   const coop = opts.coop === true;
@@ -111,7 +130,7 @@ function spawnOrdnance(world: WorldState, xPx: number, yPx: number, kind: 'missi
   return b;
 }
 
-/** Pins enemies (and their HP) and ordnance in place after a tick. */
+/** Pins enemies in place after a tick. */
 function pin(enemies: readonly EnemySlot[], xs: readonly number[], ys: readonly number[]): void {
   enemies.forEach((e, i) => {
     e.x = xs[i]!;
@@ -141,80 +160,139 @@ function offsetAng(s: V07ShotSlotView): number {
   return d;
 }
 
+/** A hand-placed primary pellet of pilot 0 (hook tests). */
+function makePellet(world: WorldState, xPx: number, yPx: number, opts: { focused?: boolean; moving?: boolean; slug?: boolean } = {}): V07ShotSlotView {
+  const p = world.players[0];
+  const shot = world.pools.playerShots[allocPlayerShot(world)]! as V07ShotSlotView;
+  shot.active = true;
+  shot.pilot = 0;
+  shot.weaponId = 'wpn_spread';
+  shot.weaponLevel = 6;
+  shot.upgradeMask = p.upgradeMask;
+  shot.shotBehavior = SHOT_BEHAVIOR.STANDARD;
+  shot.genDepth = 0;
+  shot.x = shot.prevX = shot.originX = fxFromInt(xPx);
+  shot.y = shot.prevY = shot.originY = fxFromInt(yPx);
+  shot.firedFocused = opts.focused === true;
+  shot.conditionBps = opts.moving === false ? 0 : BPS_ONE;
+  shot.ricochetRemaining = 2;
+  shot.angleAng = ANGLE_UP;
+  shot.damageSub = 500;
+  shot.maxAgeTicks = 100;
+  if (opts.slug === true) shot.shotClass = BREACH_SLUG_CLASS;
+  return shot;
+}
+
 /* ------------------------------------------------------------------ */
 /* BUCKSHOT (Focus)                                                    */
 /* ------------------------------------------------------------------ */
 
 describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
-  it('Choke: focused volleys collapse the Lv 6 fan to 15° (43 Ang); unfocused volleys keep the full fan', () => {
+  it('Choke: focus collapses the Lv 6 fan to 10° (28 Ang) and focused pellets fizzle at 120 px; unfocused keeps the full fan', () => {
     const focused = firstVolley(makeWorld(bit('wu_spread_buckshot_1')), FOCUS);
     const free = firstVolley(makeWorld(bit('wu_spread_buckshot_1')), FIRE);
     expect(focused).toHaveLength(LV6_PELLETS);
     expect(free).toHaveLength(LV6_PELLETS);
     const spanF = Math.max(...focused.map(offsetAng)) - Math.min(...focused.map(offsetAng));
     const spanU = Math.max(...free.map(offsetAng)) - Math.min(...free.map(offsetAng));
-    expect(spanF).toBeLessThanOrEqual(43);
-    expect(spanF).toBeGreaterThanOrEqual(40);
+    expect(spanF).toBeLessThanOrEqual(28);
+    expect(spanF).toBeGreaterThanOrEqual(24);
     expect(spanU).toBe(162);
-    for (const s of focused) expect(s.firedFocused).toBe(true);
+    for (const s of focused) {
+      expect(s.firedFocused).toBe(true);
+      expect(s.rangeFx).toBe(30_720);
+      expect(s.maxAgeTicks * Math.hypot(s.vx, s.vy)).toBeLessThanOrEqual(30_720 + 256);
+    }
+    for (const s of free) expect(s.rangeFx).toBe(92_160);
   });
 
-  it('Choke: focused pellets deal +20% within 72 px of the hull, −20% beyond 160 px; unfocused pellets are untouched', () => {
+  it('Choke: focused pellets deal +60% to stage targets within 64 px of the hull; unfocused pellets and boss parts are untouched', () => {
     const world = makeWorld(bit('wu_spread_buckshot_1'));
     const ctx = getOverhaulContext(world, TABLES);
     const p = world.players[0];
-    const shot = world.pools.playerShots[allocPlayerShot(world)]! as V07ShotSlotView;
-    shot.active = true;
-    shot.weaponId = 'wpn_spread';
-    shot.upgradeMask = p.upgradeMask;
-    shot.shotBehavior = SHOT_BEHAVIOR.STANDARD;
-    shot.genDepth = 0;
-    shot.originX = fxFromInt(135);
-    shot.originY = fxFromInt(330);
-    shot.firedFocused = true;
+    const shot = makePellet(world, 135, 330, { focused: true });
     const target = spawnEnemy(world, 135, 330 - 70, { radiusPx: 10 });
-    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, target, 1_000)).toBe(1_200);
-    target.y = fxFromInt(330 - 120);
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, target, 1_000)).toBe(1_600);
+    target.y = fxFromInt(330 - 90);
     expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, target, 1_000)).toBe(1_000);
-    target.y = fxFromInt(330 - 200);
-    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, target, 1_000)).toBe(800);
-    shot.firedFocused = false;
     target.y = fxFromInt(330 - 70);
+    shot.firedFocused = false;
     expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, target, 1_000)).toBe(1_000);
+    shot.firedFocused = true;
+    const part = spawnEnemy(world, 135, 330 - 40, { radiusPx: 10, bossPart: true });
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, part, 1_000), 'boss parts take the declared target instead').toBe(1_000);
   });
 
-  it('Overpressure: choked hits within 64 px JAM a non-boss enemy for 40 ticks; unfocused hits never jam', () => {
+  it('Choke cost: focused pellets never reach a stage target 150 px out; the unfocused fan does', () => {
+    for (const [input, reaches] of [
+      [FOCUS, false],
+      [FIRE, true],
+    ] as const) {
+      const world = makeWorld(bit('wu_spread_buckshot_1'));
+      const e = spawnEnemy(world, 135, 330 - 150, { radiusPx: 6 });
+      const hp = e.hpSub;
+      for (let t = 0; t < 40; t++) {
+        stepWorld(world, input, 0, QUIET);
+        pin([e], [fxFromInt(135)], [fxFromInt(180)]);
+      }
+      expect(e.hpSub < hp, `input ${input}`).toBe(reaches);
+    }
+  });
+
+  it('Overpressure: choked hits within 64 px JAM a stage enemy for 90 ticks and shove air back; unfocused hits never jam', () => {
     for (const [input, jams] of [
       [FOCUS, true],
       [FIRE, false],
     ] as const) {
       const world = makeWorld(fam(0, 2));
       const e = spawnEnemy(world, 135, 290, { radiusPx: 8 });
-      const ex = e.x;
-      const ey = e.y;
+      const y0 = e.y;
       let jammedAt = -1;
-      for (let t = 0; t < 12 && jammedAt < 0; t++) {
+      for (let t = 0; t < 12; t++) {
         stepWorld(world, input, 0, QUIET);
-        pin([e], [ex], [ey]);
-        if (enemyJammedAt(e, world.tick)) jammedAt = world.tick;
+        if (jammedAt < 0 && enemyJammedAt(e, world.tick)) jammedAt = world.tick;
+        e.vx = 0;
+        e.vy = 0;
       }
       expect(jammedAt >= 0, `input ${input}`).toBe(jams);
-      if (jams) expect(e.jamUntilTick - jammedAt).toBeGreaterThanOrEqual(38);
+      if (jams) {
+        expect(e.jamUntilTick - jammedAt).toBeGreaterThanOrEqual(88);
+        // Several choked volleys shove the unit up-screen (12 px per full volley), away from the plane.
+        expect(y0 - e.y, 'shoved').toBeGreaterThanOrEqual(8 * PX);
+      } else {
+        expect(e.y).toBe(y0);
+      }
     }
   });
 
-  it('Breach Cannon: with a target ahead within 96 px the focused volley fuses into one armor-piercing slug', () => {
+  it('Overpressure: ground units and boss parts are jammed by the JAM rule but never shoved', () => {
+    const world = makeWorld(fam(0, 2));
+    const ground = spawnEnemy(world, 135, 290, { radiusPx: 8, layer: 'ground' });
+    const gy = ground.y;
+    for (let t = 0; t < 12; t++) stepWorld(world, FOCUS, 0, QUIET);
+    expect(ground.y).toBe(gy);
+    expect(ground.jamUntilTick).toBeGreaterThan(world.tick);
+    const boss = makeWorld(fam(0, 2));
+    const part = spawnEnemy(boss, 135, 290, { radiusPx: 8, bossPart: true });
+    const py = part.y;
+    for (let t = 0; t < 12; t++) stepWorld(boss, FOCUS, 0, QUIET);
+    expect(part.y).toBe(py);
+    // Boss parts take 37.5% of the 90-tick JAM (34 ticks) and are not extended while jammed.
+    expect(part.jamUntilTick - part.jamImmuneUntilTick).toBe(-120);
+  });
+
+  it('Breach Cannon: with a target ahead within 96 px the focused volley fuses into one ×3 armor-breaking slug', () => {
     const world = makeWorld(fam(0, 3));
-    spawnEnemy(world, 135, 260, { radiusPx: 10 });
+    spawnEnemy(world, 135, 250, { radiusPx: 10 });
     const volley = firstVolley(world, FOCUS);
     expect(volley).toHaveLength(1);
     const slug = volley[0]!;
-    const tier = QUIET.weapons.wpn_spread.tiers[5]!;
     expect(slug.shotClass).toBe(BREACH_SLUG_CLASS);
-    expect(slug.damageSub).toBe(tier.emitters.reduce((sum, em) => sum + em.damageSub * em.count, 0));
+    expect(slug.damageSub).toBe(Math.trunc((LV6_VOLLEY_SUB * 30_000) / BPS_ONE));
     expect(slug.armorPenBps).toBe(BPS_ONE);
-    expect(slug.bossPartPierce).toBe(1);
+    expect(slug.bossPartPierce).toBe(2);
     expect(slug.coreArmorBypass).toBe(false);
+    expect(slug.rangeFx).toBe(30_720);
     expect(slug.vx).toBe(0);
     // Out of breach range, unfocused, or a target behind: the normal (choked / full) fan.
     const far = makeWorld(fam(0, 3));
@@ -237,12 +315,25 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(volley[0]!.shotClass).toBe(BREACH_SLUG_CLASS);
   });
 
-  it('Breach Cannon: the slug ignores armor; damage a broken front part cannot absorb punches into the part behind', () => {
+  it('Breach Cannon cost: the unfocused fan deals −30% to stage targets; focused pellets and boss parts are untouched', () => {
+    const world = makeWorld(fam(0, 3));
+    const ctx = getOverhaulContext(world, TABLES);
+    const p = world.players[0];
+    const shot = makePellet(world, 135, 330);
+    const target = spawnEnemy(world, 135, 180, { radiusPx: 10 });
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, target, 1_000)).toBe(700);
+    shot.firedFocused = true;
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, target, 1_000)).toBe(1_000);
+    shot.firedFocused = false;
+    const part = spawnEnemy(world, 135, 180, { radiusPx: 10, bossPart: true });
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, part, 1_000)).toBe(1_000);
+  });
+
+  it('Breach Cannon: the slug ignores armor; damage a broken front part cannot absorb carries into the part behind', () => {
     const world = makeWorld(fam(0, 3));
     const front = spawnEnemy(world, 135, 270, { radiusPx: 10, bossPart: true });
-    const back = spawnEnemy(world, 135, 200, { radiusPx: 10, bossPart: true });
+    const back = spawnEnemy(world, 135, 230, { radiusPx: 10, bossPart: true });
     front.armorBps = 5_000;
-    // Refit v2 W5 (council C8): only overkill carries on, so the front part must be breakable for the back to be hit.
     front.hpSub = 2_000;
     const xs = [front.x, back.x];
     const ys = [front.y, back.y];
@@ -262,7 +353,7 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
 /* ------------------------------------------------------------------ */
 
 describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
-  it('Kinetic Fan: an unfocused strafe leans the fan up to 20° (57 Ang) toward the strafe; focus straightens it', () => {
+  it('Kinetic Fan: an unfocused strafe leans the fan up to 35° (100 Ang) toward the strafe; focus straightens it', () => {
     const lean = (input: number): number => {
       const world = makeWorld(bit('wu_spread_slipstream_1'), { xPx: 40 });
       for (let t = 0; t < 16; t++) {
@@ -275,19 +366,18 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
       const centre = ownPellets(world).find((s) => s.shotClass === 1)!;
       return offsetAng(centre);
     };
-    expect(lean(FIRE)).toBe(57);
+    expect(lean(FIRE)).toBe(100);
     expect(lean(FOCUS)).toBe(0);
-    // Strafing left leans the other way.
     const world = makeWorld(bit('wu_spread_slipstream_1'), { xPx: 230 });
     for (let t = 0; t < 16; t++) {
       stepWorld(world, FIRE | INPUT_BIT.LEFT, 0, QUIET);
       world.players[0].x = fxFromInt(230);
     }
     const newest = ownPellets(world).filter((s) => s.shotClass === 1).sort((a, b) => b.spawnedTick - a.spawnedTick)[0]!;
-    expect(offsetAng(newest)).toBe(-57);
+    expect(offsetAng(newest)).toBe(-100);
   });
 
-  it('Kinetic Fan: climbing volleys fly 25% faster and reach 25% farther; level flight and focus do not', () => {
+  it('Kinetic Fan: climbing volleys fly 60% faster and reach 60% farther; level flight and focus do not', () => {
     const centreOf = (input: number, mask: number): V07ShotSlotView => {
       const world = makeWorld(mask);
       stepWorld(world, input, 0, QUIET);
@@ -300,33 +390,53 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
     const climb = centreOf(FIRE | INPUT_BIT.UP, bit('wu_spread_slipstream_1'));
     const level = centreOf(FIRE, bit('wu_spread_slipstream_1'));
     const focusClimb = centreOf(FOCUS | INPUT_BIT.UP, bit('wu_spread_slipstream_1'));
-    expect(climb.vy).toBe(Math.trunc((base.vy * 12_500) / BPS_ONE));
-    expect(climb.rangeFx).toBe(Math.trunc((base.rangeFx * 12_500) / BPS_ONE));
-    expect(climb.maxAgeTicks * -climb.vy).toBeGreaterThan(base.maxAgeTicks * -base.vy * 1.2);
+    expect(climb.vy).toBe(Math.trunc((base.vy * 16_000) / BPS_ONE));
+    expect(climb.rangeFx).toBe(Math.trunc((base.rangeFx * 16_000) / BPS_ONE));
+    expect(climb.maxAgeTicks * -climb.vy).toBeGreaterThan(base.maxAgeTicks * -base.vy * 1.5);
     expect(level.vy).toBe(base.vy);
     expect(focusClimb.vy).toBe(base.vy);
   });
 
-  it('Wall-Bank: pellets bank once off a side wall and deal +30% after the bounce', () => {
+  it('Kinetic Fan: pellets stamp the moving condition at fire time; pellets fired standing still deal −25% to stage targets', () => {
+    const still = firstVolley(makeWorld(bit('wu_spread_slipstream_1')), FIRE);
+    const moving = firstVolley(makeWorld(bit('wu_spread_slipstream_1')), FIRE | INPUT_BIT.RIGHT);
+    expect(still.every((s) => s.conditionBps === 0)).toBe(true);
+    expect(moving.every((s) => s.conditionBps === BPS_ONE)).toBe(true);
+    const world = makeWorld(bit('wu_spread_slipstream_1'));
+    const ctx = getOverhaulContext(world, TABLES);
+    const e = spawnEnemy(world, 135, 200);
+    const part = spawnEnemy(world, 135, 200, { bossPart: true });
+    const shot = makePellet(world, 135, 330, { moving: false });
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, world.players[0], shot, e, 1_000)).toBe(750);
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, world.players[0], shot, part, 1_000)).toBe(1_000);
+    shot.conditionBps = BPS_ONE;
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, world.players[0], shot, e, 1_000)).toBe(1_000);
+  });
+
+  it('Wall-Bank: pellets bank twice off the side walls and deal +50% per bounce', () => {
     const world = makeWorld(fam(1, 2), { xPx: 250 });
-    stepWorld(world, FIRE, 0, QUIET);
+    stepWorld(world, FIRE | INPUT_BIT.RIGHT, 0, QUIET);
     const pellets = ownPellets(world);
-    expect(pellets.every((s) => s.ricochetRemaining === 1)).toBe(true);
+    expect(pellets.every((s) => s.ricochetRemaining === 2)).toBe(true);
     const outer = pellets.filter((s) => s.vx > 0).sort((a, b) => b.vx - a.vx)[0]!;
-    for (let t = 0; t < 30 && outer.ricochetRemaining > 0; t++) stepWorld(world, 0, 0, QUIET);
+    for (let t = 0; t < 30 && outer.ricochetRemaining > 1; t++) stepWorld(world, 0, 0, QUIET);
     expect(outer.active).toBe(true);
-    expect(outer.ricochetRemaining).toBe(0);
+    expect(outer.ricochetRemaining).toBe(1);
     expect(outer.vx).toBeLessThan(0);
     expect(outer.x).toBeLessThan(PLAYFIELD_W_FX);
     const ctx = getOverhaulContext(world, TABLES);
     const e = spawnEnemy(world, 200, 100);
-    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, world.players[0], outer, e, 1_000)).toBe(1_300);
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, world.players[0], outer, e, 1_000)).toBe(1_500);
+    outer.ricochetRemaining = 0;
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, world.players[0], outer, e, 1_000)).toBe(2_000);
+    const part = spawnEnemy(world, 200, 100, { bossPart: true });
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, world.players[0], outer, part, 1_000)).toBe(1_000);
     const fresh = makeWorld(fam(1, 1), { xPx: 250 });
     stepWorld(fresh, FIRE, 0, QUIET);
     expect(ownPellets(fresh).every((s) => s.ricochetRemaining === 0)).toBe(true);
   });
 
-  it('Slipstream Blades: up to 6 ordnance-cutting blades; the ring is 22 px when still and widens toward 48 px at speed', () => {
+  it('Slipstream Blades: 6 ordnance-cutting blades; the ring is 22 px still and widens toward 64 px at speed', () => {
     const world = makeWorld(fam(1, 3), { xPx: 60 });
     for (let t = 0; t < 90; t++) stepWorld(world, 0, 0, QUIET);
     const blades = ownShots(world).filter((s) => s.shotBehavior === SHOT_BEHAVIOR.ORBIT);
@@ -335,14 +445,12 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
     expect(world.players[0].overhaulRegs[SPREAD_REG.BLADE_RADIUS]).toBe(5_632);
     for (let t = 0; t < 30; t++) stepWorld(world, INPUT_BIT.RIGHT, 0, QUIET);
     const r = world.players[0].overhaulRegs[SPREAD_REG.BLADE_RADIUS]!;
-    expect(r).toBeGreaterThan(11_000);
-    expect(r).toBeLessThanOrEqual(12_288);
+    expect(r).toBeGreaterThan(15_500);
+    expect(r).toBeLessThanOrEqual(16_384);
     const p = world.players[0];
     const d = Math.hypot(blades[0]!.x - p.x, blades[0]!.y - p.y);
-    expect(Math.abs(d - r)).toBeLessThan(600);
-    // Back to still: the ring eases back to 22 px. A missile parked on it is cut within one orbit; a standard bullet
-    // on the ring is never erased (D-070).
-    for (let t = 0; t < 30; t++) stepWorld(world, 0, 0, QUIET);
+    expect(Math.abs(d - r)).toBeLessThan(800);
+    for (let t = 0; t < 45; t++) stepWorld(world, 0, 0, QUIET);
     expect(p.overhaulRegs[SPREAD_REG.BLADE_RADIUS]).toBe(5_632);
     const missile = spawnOrdnance(world, p.x / PX, p.y / PX - 22);
     const bullet = spawnOrdnance(world, p.x / PX, p.y / PX + 22, 'none');
@@ -355,9 +463,41 @@ describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
       bullet.ageTicks = 0;
     }
     expect(missile.active).toBe(false);
-    expect(bullet.active).toBe(true);
+    expect(bullet.active, 'standard bullets are never erased (D-070)').toBe(true);
+  });
+
+  it('Slipstream Blades: blades hit air for 50% of a volley still and ×2 at full speed; never ground units or boss parts', () => {
+    const bladeDamage = (speedPx: number, layer: 'air' | 'ground', bossPart = false): number => {
+      const world = makeWorld(fam(1, 3), { xPx: 135, yPx: 250 });
+      for (let t = 0; t < 2; t++) stepWorld(world, 0, 0, QUIET);
+      const p = world.players[0];
+      // One unit covering the whole ring: each of the 6 blades lands exactly once.
+      const e = spawnEnemy(world, 135, 250, { radiusPx: 90, layer, bossPart });
+      const hp = e.hpSub;
+      p.prevX = p.x - Math.trunc((QUIET.weaponPlanes.wpn_spread.moveSpeedFx * speedPx) / 100);
+      world.tick += BLADE_REARM - (world.tick % BLADE_REARM);
+      SPREAD_BEHAVIOR.stepOrbiters(getOverhaulContext(world, TABLES), p);
+      return hp - e.hpSub;
+    };
+    const still = bladeDamage(0, 'air');
+    expect(still).toBe(6 * Math.trunc((LV6_VOLLEY_SUB * 5_000) / BPS_ONE));
+    expect(bladeDamage(100, 'air')).toBe(2 * still);
+    expect(bladeDamage(100, 'ground')).toBe(0);
+    expect(bladeDamage(100, 'air', true)).toBe(0);
+  });
+
+  it('Slipstream Blades cost: the main fan deals −35% to stage targets (boss parts untouched)', () => {
+    const world = makeWorld(fam(1, 3));
+    const ctx = getOverhaulContext(world, TABLES);
+    const shot = makePellet(world, 135, 330);
+    const e = spawnEnemy(world, 135, 200);
+    const part = spawnEnemy(world, 135, 200, { bossPart: true });
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, world.players[0], shot, e, 1_000)).toBe(650);
+    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, world.players[0], shot, part, 1_000)).toBe(1_000);
   });
 });
+
+const BLADE_REARM = 16;
 
 /* ------------------------------------------------------------------ */
 /* FLAK (Role)                                                         */
@@ -367,59 +507,74 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
   function flakRun(mask: number, xPx = 135, yPx = 200): { world: WorldState; missile: EnemyBulletSlot; bullet: EnemyBulletSlot; bursts: number } {
     const world = makeWorld(mask);
     const missile = spawnOrdnance(world, xPx, yPx);
-    const bullet = spawnOrdnance(world, xPx + 14, yPx, 'none');
+    const bullet = spawnOrdnance(world, xPx + 30, yPx, 'none');
     let bursts = 0;
     for (let t = 0; t < 40 && missile.active; t++) {
       stepWorld(world, FIRE, 0, QUIET);
       for (const ev of getEvents(world.events)) if (ev.type === 'evolution_proc' && ev.kind === 'flak_burst') bursts += 1;
       missile.x = fxFromInt(xPx);
       missile.y = fxFromInt(yPx);
-      bullet.x = fxFromInt(xPx + 14);
+      bullet.x = fxFromInt(xPx + 30);
       bullet.y = fxFromInt(yPx);
       bullet.ageTicks = 0;
     }
-    // Clear the pellets still in flight so later checks see only the card's own effects.
     for (const s of ownPellets(world)) s.active = false;
     return { world, missile, bullet, bursts };
   }
 
-  it('Flak Screen: a pellet within 18 px of ordnance airbursts and cuts it; standard bullets are never erased', () => {
+  it('Flak Screen: a pellet within 24 px of ordnance airbursts and cuts it; standard bullets are never erased', () => {
     const { missile, bullet, bursts } = flakRun(bit('wu_spread_flak_1'));
     expect(missile.active).toBe(false);
     expect(bullet.active).toBe(true);
     expect(bursts).toBe(1);
-    // Without the card the missile (1_000_000 HP) shrugs the pellets off.
     expect(flakRun(0).missile.active).toBe(true);
   });
 
-  it('Flak Puffs: an airburst leaves a 40-tick puff that cuts ordnance and hits aircraft, never ground units', () => {
+  it('Flak Screen: the airburst blasts stage air within 24 px for 30% of a volley (never ground units)', () => {
+    const world = makeWorld(bit('wu_spread_flak_1'));
+    const ctx = getOverhaulContext(world, TABLES);
+    const missile = spawnOrdnance(world, 135, 200);
+    makePellet(world, 135, 210);
+    const air = spawnEnemy(world, 150, 200, { radiusPx: 4 });
+    const ground = spawnEnemy(world, 120, 200, { radiusPx: 4, layer: 'ground' });
+    const far = spawnEnemy(world, 135, 160, { radiusPx: 4 });
+    const hp = air.hpSub;
+    SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
+    expect(missile.active).toBe(false);
+    expect(hp - air.hpSub).toBe(Math.trunc((LV6_VOLLEY_SUB * 3_000) / BPS_ONE));
+    expect(ground.hpSub).toBe(hp);
+    expect(far.hpSub).toBe(hp);
+  });
+
+  it('Flak Puffs: an airburst leaves a 90-tick puff that slows enemy bullets to 50% and burns air, never ground units', () => {
     const { world } = flakRun(fam(2, 2));
     const regs = world.players[0].overhaulRegs;
     const puff = regs.slice(SPREAD_REG.PUFF0, SPREAD_REG.PUFF0 + SPREAD_REG.PUFF_COUNT).find((v) => v !== 0)!;
     expect(puff).toBeDefined();
-    expect(puff >> 18).toBeGreaterThan(30);
+    expect(puff >> 18).toBeGreaterThan(80);
     const px = ((puff & 511) + 0.5) * PX;
     const py = (((puff >> 9) & 511) + 0.5) * PX;
-    const late = spawnOrdnance(world, px / PX + 6, py / PX);
     const air = spawnEnemy(world, px / PX - 4, py / PX, { radiusPx: 6 });
     const ground = spawnEnemy(world, px / PX + 4, py / PX + 2, { radiusPx: 6, layer: 'ground' });
-    const xs = [air.x, ground.x];
-    const ys = [air.y, ground.y];
-    const airHp = air.hpSub;
-    const groundHp = ground.hpSub;
-    for (let t = 0; t < 12; t++) {
-      stepWorld(world, 0, 0, QUIET);
-      pin([air, ground], xs, ys);
-    }
-    expect(late.active).toBe(false);
-    expect(air.hpSub).toBeLessThan(airHp);
-    expect(ground.hpSub).toBe(groundHp);
-    for (let t = 0; t < 40; t++) stepWorld(world, 0, 0, QUIET);
+    stepWorld(world, 0, 0, QUIET);
+    expect(slowFieldScaleAt(world.slowFields, px, py)).toBe(5_000);
+    expect(slowFieldScaleAt(world.slowFields, px + 40 * PX, py)).toBe(BPS_ONE);
+    expect(air.burnTicks).toBeGreaterThan(0);
+    expect(ground.burnTicks).toBe(0);
+    for (let t = 0; t < 95; t++) stepWorld(world, 0, 0, QUIET);
     expect(regs.slice(SPREAD_REG.PUFF0, SPREAD_REG.PUFF0 + SPREAD_REG.PUFF_COUNT).every((v) => v === 0)).toBe(true);
   });
 
-  it('Flak Curtain: pellets reaching 220 px hang a 60-tick flak line across the fire width (cuts ordnance, hits air)', () => {
+  it('Flak Puffs cost: pellet reach −20% (360 px → 288 px)', () => {
+    const pellets = firstVolley(makeWorld(fam(2, 2)), FIRE);
+    expect(pellets.every((s) => s.rangeFx === 73_728)).toBe(true);
+    expect(firstVolley(makeWorld(fam(2, 1)), FIRE).every((s) => s.rangeFx === 92_160)).toBe(true);
+  });
+
+  it('Flak Curtain: pellets stop at 192 px and hang a 120-tick flak line across the fire width (cuts, slows to 40%, burns air)', () => {
     const world = makeWorld(fam(2, 3));
+    stepWorld(world, FIRE, 0, QUIET);
+    expect(ownPellets(world).every((s) => s.rangeFx === 49_152)).toBe(true);
     for (let t = 0; t < 40; t++) stepWorld(world, FIRE, 0, QUIET);
     const regs = world.players[0].overhaulRegs;
     const v = regs[SPREAD_REG.CURTAIN]!;
@@ -427,28 +582,49 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
     const yPx = (v >> 9) & 511;
     const x0 = v & 511;
     const x1 = regs[SPREAD_REG.CURTAIN_X1]!;
-    expect(330 - yPx).toBeGreaterThanOrEqual(190);
-    expect(330 - yPx).toBeLessThanOrEqual(225);
-    expect(x1 - x0, 'spans the Lv 6 fan width').toBeGreaterThan(150);
-    // Stop firing: the line holds, cuts ordnance and damages aircraft on it, then expires.
+    expect(330 - yPx).toBeGreaterThanOrEqual(150);
+    expect(330 - yPx).toBeLessThanOrEqual(192);
+    expect(x1 - x0, 'spans the Lv 6 fan width').toBeGreaterThan(120);
+    for (const s of ownPellets(world)) s.active = false;
     const missile = spawnOrdnance(world, (x0 + x1) / 2 + 20, yPx);
     const air = spawnEnemy(world, x0 + 10, yPx, { radiusPx: 6 });
-    const hp = air.hpSub;
-    const ax = air.x;
-    const ay = air.y;
-    for (let t = 0; t < 8; t++) {
-      stepWorld(world, 0, 0, QUIET);
-      pin([air], [ax], [ay]);
-    }
+    stepWorld(world, 0, 0, QUIET);
     expect(missile.active).toBe(false);
-    expect(air.hpSub).toBeLessThan(hp);
-    for (let t = 0; t < 60; t++) stepWorld(world, 0, 0, QUIET);
+    expect(slowFieldScaleAt(world.slowFields, ((x0 + x1) / 2) * PX, yPx * PX)).toBe(4_000);
+    expect(air.burnTicks).toBeGreaterThan(0);
+    for (let t = 0; t < 125; t++) stepWorld(world, 0, 0, QUIET);
     expect(regs[SPREAD_REG.CURTAIN]).toBe(0);
+  });
+
+  it('Flak Curtain: partner shots crossing the line get +30% once, only outside boss fights', () => {
+    for (const bossActive of [false, true]) {
+      const world = makeWorld(fam(2, 3), { coop: true });
+      const ctx = getOverhaulContext(world, TABLES);
+      const regs = world.players[0].overhaulRegs;
+      regs[SPREAD_REG.CURTAIN] = (100 << 18) | (150 << 9) | 100;
+      regs[SPREAD_REG.CURTAIN_X1] = 170;
+      world.boss.active = bossActive;
+      const shot = world.pools.playerShots[allocPlayerShot(world)]! as V07ShotSlotView;
+      shot.active = true;
+      shot.pilot = 1;
+      shot.weaponId = 'wpn_spread';
+      shot.shotBehavior = SHOT_BEHAVIOR.STANDARD;
+      shot.damageSub = 1_000;
+      shot.x = shot.prevX = fxFromInt(130);
+      shot.prevY = fxFromInt(153);
+      shot.y = fxFromInt(147);
+      SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
+      expect(shot.damageSub, `boss ${bossActive}`).toBe(bossActive ? 1_000 : 1_300);
+      // Already above the line: no second bonus.
+      shot.prevY = shot.y;
+      shot.y -= 6 * PX;
+      SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
+      expect(shot.damageSub).toBe(bossActive ? 1_000 : 1_300);
+    }
   });
 
   it('co-op: my airbursts and puffs screen ordnance bearing down on my partner; partner registers stay untouched', () => {
     const world = makeWorld(fam(2, 2), { coop: true, partnerMask: 0 });
-    // A missile parked over the partner's head inside my fan's reach.
     const missile = spawnOrdnance(world, 180, 260);
     for (let t = 0; t < 40 && missile.active; t++) {
       stepWorld(world, FIRE | INPUT_BIT.RIGHT, 0, QUIET);
@@ -466,19 +642,99 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
     for (let t = 0; t < 80; t++) stepWorld(world, FIRE, FOCUS, QUIET);
     expect(ownShots(world, 0).filter((s) => s.shotBehavior === SHOT_BEHAVIOR.ORBIT)).toHaveLength(6);
     expect(ownShots(world, 1).filter((s) => s.shotBehavior === SHOT_BEHAVIOR.ORBIT)).toHaveLength(0);
-    const p1Span = (pilot: 0 | 1): number => {
+    const span = (pilot: 0 | 1): number => {
       const newest = Math.max(...ownPellets(world, pilot).map((s) => s.spawnedTick));
       const v = ownPellets(world, pilot).filter((s) => s.spawnedTick === newest).map(offsetAng);
       return Math.max(...v) - Math.min(...v);
     };
-    expect(p1Span(0)).toBe(162);
-    expect(p1Span(1)).toBeLessThanOrEqual(43);
+    expect(span(0)).toBe(162);
+    expect(span(1)).toBeLessThanOrEqual(28);
   });
 });
 
 /* ------------------------------------------------------------------ */
-/* Boss band & determinism                                             */
+/* Boss condition, declared builds, realized band & determinism        */
 /* ------------------------------------------------------------------ */
+
+describe('boss condition (D-076): fire-time stamp + hit-time refinement', () => {
+  it('BUCKSHOT + SLIPSTREAM weigh their conditions by declared swing (1_500 point-blank focus, 500 moving)', () => {
+    const world = makeWorld(fam(0, 1) | fam(1, 1));
+    const ctx = getOverhaulContext(world, TABLES);
+    const p = world.players[0];
+    const near = spawnEnemy(world, 135, 280, { radiusPx: 10, bossPart: true });
+    const far = spawnEnemy(world, 135, 200, { radiusPx: 10, bossPart: true });
+    const cond = (focused: boolean, moving: boolean, e: EnemySlot): number =>
+      SPREAD_BEHAVIOR.bossConditionBps!(ctx, p, makePellet(world, 135, 330, { focused, moving }), e);
+    expect(cond(true, true, near)).toBe(10_000);
+    expect(cond(true, false, near)).toBe(7_500);
+    expect(cond(false, true, near)).toBe(2_500);
+    expect(cond(true, true, far)).toBe(2_500);
+    expect(cond(false, false, far)).toBe(0);
+  });
+
+  it('the Breach slug counts as point-blank out to its 96 px trigger; FLAK parts within 128 px of the muzzle sit at the peak', () => {
+    const world = makeWorld(fam(0, 3));
+    const ctx = getOverhaulContext(world, TABLES);
+    const p = world.players[0];
+    const part = spawnEnemy(world, 135, 330 - 100, { radiusPx: 10, bossPart: true });
+    expect(SPREAD_BEHAVIOR.bossConditionBps!(ctx, p, makePellet(world, 135, 330, { focused: true, slug: true }), part)).toBe(10_000);
+    expect(SPREAD_BEHAVIOR.bossConditionBps!(ctx, p, makePellet(world, 135, 330, { focused: true }), part)).toBe(0);
+    const flak = makeWorld(fam(2, 3));
+    const fctx = getOverhaulContext(flak, TABLES);
+    const near = spawnEnemy(flak, 135, 330 - 130, { radiusPx: 10, bossPart: true });
+    const far = spawnEnemy(flak, 135, 330 - 150, { radiusPx: 10, bossPart: true });
+    expect(SPREAD_BEHAVIOR.bossConditionBps!(fctx, flak.players[0], makePellet(flak, 135, 330), near)).toBe(10_000);
+    expect(SPREAD_BEHAVIOR.bossConditionBps!(fctx, flak.players[0], makePellet(flak, 135, 330), far)).toBe(0);
+    // Blades (non-primaries) never reach boss parts; they report the peak.
+    const blade = makePellet(flak, 135, 330);
+    blade.shotBehavior = SHOT_BEHAVIOR.ORBIT;
+    expect(SPREAD_BEHAVIOR.bossConditionBps!(fctx, flak.players[0], blade, far)).toBe(10_000);
+  });
+});
+
+function legalEndBuilds(): number[] {
+  const out = new Set<number>();
+  const recurse = (mask: number, left: number): void => {
+    if (left === 0) {
+      out.add(mask);
+      return;
+    }
+    for (let f = 0; f < 3; f++) {
+      const card = nextUpgradeInFamily('wpn_spread', f, mask);
+      if (card === null || (card.isCapstone && capstoneCount(mask) >= 1)) continue;
+      recurse(mask | (1 << card.bit), left - 1);
+    }
+  };
+  recurse(0, 5);
+  return [...out];
+}
+
+describe('declared boss floor → peak of every legal end build', () => {
+  it('12 end builds: floor ≥ 0.92× (70 s TTK ceiling), peak ≤ 1.59× (the weapon ceiling), never clipped', () => {
+    const builds = legalEndBuilds();
+    expect(builds).toHaveLength(12);
+    for (const mask of builds) {
+      const floor = BPS_ONE + declaredBossFloorDeltaBps('wpn_spread', mask);
+      const peak = BPS_ONE + declaredBossPeakDeltaBps('wpn_spread', mask);
+      expect(floor, `0b${mask.toString(2)} floor`).toBeGreaterThanOrEqual(9_200);
+      expect(peak, `0b${mask.toString(2)} peak`).toBeLessThanOrEqual(15_900);
+      expect(floor).toBeLessThan(peak);
+      expect(overhaulBossPeakTargetBps(CONTENT_REGISTRY, 'wpn_spread', mask)).toBe(peak);
+      expect(overhaulBossFloorTargetBps(CONTENT_REGISTRY, 'wpn_spread', mask)).toBe(floor);
+    }
+  });
+
+  it('Capstone builds land on the §4 targets: Breach 0.95× → 1.59×, Blades 0.92× → 1.05×, Curtain 0.92× → 1.10×', () => {
+    const target = (mask: number): [number, number] => [
+      overhaulBossFloorTargetBps(CONTENT_REGISTRY, 'wpn_spread', mask),
+      overhaulBossPeakTargetBps(CONTENT_REGISTRY, 'wpn_spread', mask),
+    ];
+    expect(target(fam(0, 3) | fam(1, 2))).toEqual([9_500, 15_900]);
+    expect(target(fam(0, 3) | fam(1, 1) | fam(2, 1))).toEqual([9_500, 15_900]);
+    expect(target(fam(1, 3))).toEqual([9_200, 10_500]);
+    expect(target(fam(2, 3))).toEqual([9_200, 11_000]);
+  });
+});
 
 /** Realized boss-part damage over 300 ticks of held fire at a pinned 20 px part (as in `v07Balance`). */
 function bossDamage(mask: number, distPx: number, focused: boolean, dxPx = 0): number {
@@ -503,34 +759,50 @@ function bossDamage(mask: number, distPx: number, focused: boolean, dxPx = 0): n
   return measured;
 }
 
-describe('boss band (D-032) and determinism', () => {
+describe('realized boss band (D-076) and determinism', () => {
   const CASES: readonly [string, number][] = [
-    ['Choke', fam(0, 1)],
-    ['Overpressure', fam(0, 2)],
     ['Breach Cannon + Wall-Bank', fam(0, 3) | fam(1, 2)],
-    ['Wall-Bank + Flak Puffs', fam(1, 2) | fam(2, 2)],
-    ['Slipstream Blades + Choke', fam(1, 3) | fam(0, 2)],
+    ['Blades + Overpressure', fam(1, 3) | fam(0, 2)],
     ['Flak Curtain + Overpressure', fam(2, 3) | fam(0, 2)],
+    ['Wall-Bank + Flak Puffs + Choke', fam(1, 2) | fam(2, 2) | fam(0, 1)],
   ];
 
-  it.each(CASES)('%s realizes [0.85×, 1.60×] (D-076) of the bare Shrike in both FOCUS states (60 / 100 / 140 / 200 px, on and off axis)', (_label, mask) => {
+  it.each(CASES)('%s realizes [0.85×, 1.60×] of the bare Shrike in both FOCUS states (60 / 100 / 140 / 180 px, on and off axis)', (_label, mask) => {
     for (const focused of [false, true]) {
       for (const [dist, dx] of [
         [60, 0],
         [100, 25],
         [140, 0],
-        [200, -40],
+        [180, -30],
       ] as const) {
         const bare = bossDamage(0, dist, focused, dx);
-        const ratio = bossDamage(mask, dist, focused, dx) / bare;
+        const dmg = bossDamage(mask, dist, focused, dx);
+        const ratio = dmg / bare;
         const label = `mask 0b${mask.toString(2)} @${dist}px dx${dx} ${focused ? 'FOCUS' : 'free'} ratio ${ratio.toFixed(3)}`;
+        // A focused Choke pellet fizzles at 120 px and the Flak Curtain stops pellets at 192 px: past its reach a
+        // build deals nothing (the reach cost); everywhere it lands, it sits inside the band.
+        if (dmg === 0) {
+          expect(focused || (mask & fam(2, 3)) === fam(2, 3), label).toBe(true);
+          continue;
+        }
         expect(ratio, label).toBeGreaterThanOrEqual(0.85);
         expect(ratio, label).toBeLessThanOrEqual(1.6);
       }
     }
-  }, 60_000);
+  }, 90_000);
 
-  it('mask 0 models the bare fan in both FOCUS states; unfocused Focus-family masks model the bare fan too', () => {
+  it('Breach + Wall-Bank at 60 px, held still: focused point-blank realizes 1.54× (floor + BUCKSHOT swing), unfocused the 0.95× floor', () => {
+    const mask = fam(0, 3) | fam(1, 2);
+    const focused = bossDamage(mask, 60, true) / bossDamage(0, 60, true);
+    const free = bossDamage(mask, 60, false) / bossDamage(0, 60, false);
+    const sw0 = 1_500 + 1_000 + 3_400;
+    const total = sw0 + 500;
+    expect(focused).toBeCloseTo(overhaulBossTargetBps(QUIET, 'wpn_spread', mask, Math.trunc((sw0 * BPS_ONE) / total)) / BPS_ONE, 1);
+    expect(focused).toBeGreaterThan(1.5);
+    expect(free).toBeCloseTo(0.95, 1);
+  }, 30_000);
+
+  it('mask 0 models the bare fan in both FOCUS states; unfocused BUCKSHOT masks model the bare fan too', () => {
     for (const level of [1, 3, 6] as const) {
       const tierDef = getWeaponTier(QUIET.weapons.wpn_spread, level);
       for (const [dy, dx] of [
@@ -541,9 +813,16 @@ describe('boss band (D-032) and determinism', () => {
         const bare = fanVolleyExpectation(tierDef, BPS_ONE, BPS_ONE, 0, geo);
         expect(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, level, 0, geo, false)).toBe(bare);
         expect(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, level, 0, geo, true)).toBe(bare);
-        expect(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, level, fam(0, 3) | fam(2, 2), geo, false)).toBe(bare);
+        expect(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, level, fam(0, 3), geo, false)).toBe(bare);
       }
     }
+  });
+
+  it('the Breach slug model is ×3 the tier volley on the centre lane inside 96 px; the choked fan beyond it', () => {
+    const geo = { cx: fxFromInt(135), cy: fxFromInt(346), tx: fxFromInt(135), ty: fxFromInt(346 - 60), tr: fxFromInt(20) };
+    expect(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, fam(0, 3), geo, true)).toBe(Math.trunc((LV6_VOLLEY_SUB * 30_000) / BPS_ONE) * BPS_ONE);
+    geo.ty = fxFromInt(346 - 140);
+    expect(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, fam(0, 3), geo, true)).toBe(LV6_VOLLEY_SUB * BPS_ONE);
   });
 
   it('two identical co-op runs with every family in play hash identically', () => {

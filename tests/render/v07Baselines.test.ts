@@ -251,7 +251,8 @@ function measure2pLv6Coverage(p1Weapon: WeaponId, p2Weapon: WeaponId, p1Mask = 0
  * Bulwark+Fire Shark 18,030 / 20,008 -> 23,694 / 25,235; the Fire Shark mirror becomes the headline worst case,
  * 13.68 pp under the ceiling), and at Refit v2 W2 (new Capstone builds; base pins unchanged; worst builds: Shrike
  * 16,823 -> 15,064, Bulwark 15,992 -> 16,003, Lancer 27,239 -> 22,641, Wasp 9,467 -> 8,458, Fire Shark 35,300 -> 32,926,
- * Bulwark+Fire Shark 25,235 -> 24,339; the Fire Shark mirror stays the headline, 16.13 pp under the ceiling).
+ * Bulwark+Fire Shark 25,235 -> 24,339; the Fire Shark mirror stays the headline, 16.13 pp under the ceiling), and at
+ * Overhauls v3 W8b (Shrike Slipstream Blades orbit 22–64 px with speed: worst Shrike build 15,064 -> 15,083, +19 px).
  */
 const COVERAGE_ROWS: readonly (readonly [
   label: string,
@@ -260,7 +261,7 @@ const COVERAGE_ROWS: readonly (readonly [
   baseMaxPx: number,
   rowMaxPx: number,
 ])[] = [
-  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_064],
+  ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_083],
   ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 16_003],
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_332, 22_641],
   ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_458],

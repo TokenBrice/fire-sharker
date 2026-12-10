@@ -1,0 +1,185 @@
+/**
+ * Overhauls v3 W8b — `wpn_spread` Overhaul render hook (`drawSpreadOverhauls`): nothing for a bare Shrike; the local
+ * focused Choke cone with the Overpressure / Breach arcs; the Breach slug; one hot ring per Wall-Bank bounce; the
+ * speed-scaled blade track; 24 px puffs and the 2 s flak band. Every mark is translucent and drawn only from
+ * `RUNTIME_COLORS` Shrike / ring entries.
+ */
+import type { Graphics } from 'pixi.js';
+import { describe, expect, it } from 'vitest';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
+import { FX_SCALE } from '@sim/constants';
+import { allocPlayerShot } from '@sim/state/pools';
+import { createWorldState, type WorldState } from '@sim/state/world';
+import { BREACH_SLUG_CLASS, SPREAD_REG } from '@sim/systems/weapons/index';
+import { drawSpreadOverhauls } from '@render/overhauls/spread';
+import type { OverhaulRenderFrame } from '@render/overhauls/types';
+import { RUNTIME_COLORS } from '@render/vfx';
+
+const bit = (id: keyof typeof WEAPON_UPGRADES): number => 1 << WEAPON_UPGRADES[id].bit;
+const fam = (f: number, rank: number): number => ((1 << rank) - 1) << (f * 3);
+
+interface Recorder {
+  readonly g: Graphics;
+  readonly colors: number[];
+  readonly strokeAlphas: number[];
+  readonly fillAlphas: number[];
+  strokes: number;
+  fills: number;
+}
+
+function recorder(): Recorder {
+  const rec = { colors: [] as number[], strokeAlphas: [] as number[], fillAlphas: [] as number[], strokes: 0, fills: 0 } as Recorder & { g: unknown };
+  const g: Record<string, unknown> = {};
+  for (const m of ['circle', 'moveTo', 'lineTo', 'arc', 'rect']) g[m] = () => g;
+  g.stroke = (s: { color: number; alpha: number }) => {
+    rec.strokes += 1;
+    rec.colors.push(s.color);
+    rec.strokeAlphas.push(s.alpha);
+    return g;
+  };
+  g.fill = (s: { color: number; alpha: number }) => {
+    rec.fills += 1;
+    rec.colors.push(s.color);
+    rec.fillAlphas.push(s.alpha);
+    return g;
+  };
+  (rec as { g: unknown }).g = g;
+  return rec;
+}
+
+function makeWorld(mask: number): WorldState {
+  const world = createWorldState({
+    contentHash: CONTENT_REGISTRY.contentHash,
+    runSeed: 1,
+    mode: 'solo',
+    sectorId: 'sec_1_emerald_foothills',
+    sectorIndex: 0,
+    registry: CONTENT_REGISTRY,
+    weapons: ['wpn_spread', null],
+    startWeaponLevel: 6,
+    initialAutofire: [false, false],
+  });
+  const p = world.players[0];
+  p.upgradeMask = mask;
+  p.x = p.prevX = 135 * FX_SCALE;
+  p.y = p.prevY = 300 * FX_SCALE;
+  p.stillTicks = 0;
+  return world;
+}
+
+function frame(world: WorldState, rec: Recorder, localPilotMask = 0b11): OverhaulRenderFrame {
+  return { world, alpha: 1, vfxTick: 7, g: rec.g, scale: 2, colors: RUNTIME_COLORS, reducedFlash: false, reducedMotion: false, localPilotMask };
+}
+
+function pellet(world: WorldState, mask: number, ricochetRemaining: number, shotClass = 2): void {
+  const s = world.pools.playerShots[allocPlayerShot(world)]!;
+  s.active = true;
+  s.pilot = 0;
+  s.weaponId = 'wpn_spread';
+  s.upgradeMask = mask;
+  s.shotClass = shotClass;
+  s.ricochetRemaining = ricochetRemaining;
+  s.x = s.prevX = 100 * FX_SCALE;
+  s.y = s.prevY = 150 * FX_SCALE;
+}
+
+const SHRIKE_COLORS: ReadonlySet<number> = new Set<number>(
+  (['sparkSpread', 'empRing', 'empRingCore', 'sparkHot'] as const).map((k) => RUNTIME_COLORS[k].color),
+);
+
+function expectTranslucent(rec: Recorder): void {
+  for (const c of rec.colors) expect(SHRIKE_COLORS.has(c), c.toString(16)).toBe(true);
+  for (const a of rec.strokeAlphas) expect(a).toBeLessThanOrEqual(0.7);
+  for (const a of rec.fillAlphas) expect(a).toBeLessThanOrEqual(0.7);
+  // Area fills (puffs, the flak band) stay faint so player-fire opaque coverage is untouched.
+  for (const a of rec.fillAlphas.filter((x) => x < 0.25)) expect(a).toBeLessThanOrEqual(0.2);
+}
+
+describe('drawSpreadOverhauls', () => {
+  it('draws nothing for a bare Shrike, or cards with nothing live and no local focus', () => {
+    for (const mask of [0, bit('wu_spread_buckshot_1'), bit('wu_spread_flak_1'), fam(2, 3)]) {
+      const rec = recorder();
+      drawSpreadOverhauls(frame(makeWorld(mask), rec));
+      expect(rec.strokes + rec.fills, `${mask}`).toBe(0);
+    }
+  });
+
+  it('Choke cone (local and focused only) gains the Overpressure arc at II and the Breach arc at III', () => {
+    const count = (mask: number, local: number): number => {
+      const world = makeWorld(mask);
+      world.players[0].focused = true;
+      const rec = recorder();
+      drawSpreadOverhauls(frame(world, rec, local));
+      expectTranslucent(rec);
+      return rec.strokes;
+    };
+    expect(count(fam(0, 1), 0b11)).toBe(2);
+    expect(count(fam(0, 2), 0b11)).toBe(3);
+    expect(count(fam(0, 3), 0b11)).toBe(4);
+    expect(count(fam(0, 3), 0b10)).toBe(0);
+  });
+
+  it('the Breach slug draws a streak and two rings; banked pellets draw one hot ring per bounce', () => {
+    const world = makeWorld(fam(0, 3) | fam(1, 2));
+    pellet(world, fam(0, 3), 0, BREACH_SLUG_CLASS);
+    const slug = recorder();
+    drawSpreadOverhauls(frame(world, slug, 0));
+    expect(slug.strokes).toBe(3);
+    expectTranslucent(slug);
+    const rings = (remaining: number): number => {
+      const w = makeWorld(fam(1, 2));
+      pellet(w, fam(1, 2), remaining);
+      const rec = recorder();
+      drawSpreadOverhauls(frame(w, rec, 0));
+      expectTranslucent(rec);
+      return rec.strokes;
+    };
+    expect([rings(2), rings(1), rings(0)]).toEqual([0, 1, 2]);
+  });
+
+  it('Kinetic Fan: wing streaks while a climb is boosted, a stall ring under a local still plane', () => {
+    const world = makeWorld(bit('wu_spread_slipstream_1'));
+    world.players[0].overhaulRegs[SPREAD_REG.CLIMBING] = 1;
+    const climb = recorder();
+    drawSpreadOverhauls(frame(world, climb));
+    expect(climb.strokes).toBe(1);
+    world.players[0].overhaulRegs[SPREAD_REG.CLIMBING] = 0;
+    world.players[0].stillTicks = 5;
+    const still = recorder();
+    drawSpreadOverhauls(frame(world, still));
+    expect(still.strokes).toBe(1);
+    const remote = recorder();
+    drawSpreadOverhauls(frame(world, remote, 0b10));
+    expect(remote.strokes).toBe(0);
+  });
+
+  it('the blade track brightens with the speed-scaled ring radius', () => {
+    const alphaAt = (radiusFx: number): number => {
+      const world = makeWorld(fam(1, 3));
+      world.players[0].overhaulRegs[SPREAD_REG.BLADE_RADIUS] = radiusFx;
+      const rec = recorder();
+      drawSpreadOverhauls(frame(world, rec, 0));
+      expectTranslucent(rec);
+      return rec.strokeAlphas[0]!;
+    };
+    expect(alphaAt(16_384)).toBeGreaterThan(alphaAt(5_632));
+  });
+
+  it('Flak Puffs and the Flak Curtain band fade with their remaining life', () => {
+    const world = makeWorld(fam(2, 3));
+    const regs = world.players[0].overhaulRegs;
+    regs[SPREAD_REG.PUFF0] = (90 << 18) | (120 << 9) | 100;
+    regs[SPREAD_REG.CURTAIN] = (120 << 18) | (140 << 9) | 60;
+    regs[SPREAD_REG.CURTAIN_X1] = 200;
+    const fresh = recorder();
+    drawSpreadOverhauls(frame(world, fresh));
+    expectTranslucent(fresh);
+    expect(fresh.fills).toBeGreaterThan(5);
+    regs[SPREAD_REG.PUFF0] = (10 << 18) | (120 << 9) | 100;
+    regs[SPREAD_REG.CURTAIN] = (10 << 18) | (140 << 9) | 60;
+    const old = recorder();
+    drawSpreadOverhauls(frame(world, old));
+    expect(Math.max(...old.strokeAlphas)).toBeLessThan(Math.max(...fresh.strokeAlphas));
+  });
+});
