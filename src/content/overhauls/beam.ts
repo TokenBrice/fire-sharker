@@ -151,7 +151,7 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Tesla Web',
         subtitle: 'Node web',
-        summary: 'Nodes last 6 s (max 5) and link to each other and both pilots. Links slow bullets to 50%. Beam −35%.',
+        summary: 'Nodes last 6 s (max 5) and link to each other and both pilots. Up to 4 links slow bullets to 50%. Beam −35%.',
         bossFloorDeltaBps: 450,
         bossPeakDeltaBps: 450,
         primitive: 'anchor',
