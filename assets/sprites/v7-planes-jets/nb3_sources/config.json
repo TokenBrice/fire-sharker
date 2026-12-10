@@ -1,0 +1,5 @@
+{
+  "maxColors": 16,
+  "p1p2Parity": true,
+  "zeroOrphans": true
+}

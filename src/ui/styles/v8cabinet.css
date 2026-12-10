@@ -2215,23 +2215,24 @@ html.fs-v8ui body,
 }
 .fs-v8ui .fs-v8-plane-sprite {
   display: block;
-  width: calc(46 * var(--px));
-  height: calc(48 * var(--px));
+  width: calc(56 * var(--px));
+  height: calc(38 * var(--px));
   flex: none;
   image-rendering: pixelated;
   pointer-events: none;
   user-select: none;
+  filter: drop-shadow(var(--px) calc(2 * var(--px)) 0 rgb(6 8 16 / 0.75));
 }
 /* In 2P co-op when both pilots highlight the same card, show P1 crimson + P2 white/steel+cyan in tight wingman offset */
 .fs-v8ui .fs-v8-plane-bay.is-dual .fs-v8-plane-sprite.is-primary {
   position: relative;
   z-index: 2;
-  transform: translate(calc(-5 * var(--px)), calc(-1 * var(--px)));
+  transform: translate(calc(-9 * var(--px)), calc(-1 * var(--px)));
 }
 .fs-v8ui .fs-v8-plane-bay.is-dual .fs-v8-plane-sprite.is-wingman-p2 {
   position: absolute;
   z-index: 1;
-  transform: translate(calc(8 * var(--px)), calc(3 * var(--px)));
+  transform: translate(calc(11 * var(--px)), calc(1 * var(--px)));
   opacity: 0.94;
 }
 
