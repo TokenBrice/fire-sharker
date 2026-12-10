@@ -677,6 +677,16 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
       shot.y -= 6 * PX;
       SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
       expect(shot.damageSub).toBe(bossActive ? 1_000 : 1_300);
+      // A looping (homing) shot that dives back under the line and crosses it upward again still holds one bonus.
+      for (let loop = 0; loop < 3; loop++) {
+        shot.prevY = shot.y;
+        shot.y = fxFromInt(156);
+        SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
+        shot.prevY = shot.y;
+        shot.y = fxFromInt(146);
+        SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
+        expect(shot.damageSub, `loop ${loop}`).toBe(bossActive ? 1_000 : 1_300);
+      }
     }
   });
 

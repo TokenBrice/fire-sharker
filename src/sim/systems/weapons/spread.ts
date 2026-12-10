@@ -116,6 +116,11 @@ const BLADE_REARM_TICKS = 16;
 const CURTAIN_FORM_TICKS = 8;
 const CURTAIN_ROW_SNAP_FX = 6_144;
 const CURTAIN_PAD_FX = 2_048;
+/**
+ * Flak Curtain: a partner shot that already took its +30% carries this mark in `orbitCenterPilot` (a field only ORBIT
+ * shots read; the bonus only goes to STANDARD shots), so a looping homing shot never stacks it.
+ */
+const CURTAIN_BOOSTED_MARK = -2;
 /** Flak Curtain: boss condition distance fallback (muzzle → part hull) when no Flak III card is owned. */
 const FLAK_NEAR_FALLBACK_FX = 32_768;
 
@@ -492,8 +497,10 @@ function stepCurtain(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, volleySu
   for (const s of ctx.world.pools.playerShots) {
     const shot = s as V07ShotSlotView;
     if (!shot.active || shot.pilot === p.pilot || shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD || shot.isInterceptor) continue;
+    if (shot.orbitCenterPilot === CURTAIN_BOOSTED_MARK) continue;
     if (shot.prevY <= y || shot.y > y || shot.x < x0 || shot.x > x1) continue;
     shot.damageSub = scaleBps(shot.damageSub, bonus);
+    shot.orbitCenterPilot = CURTAIN_BOOSTED_MARK;
   }
 }
 
