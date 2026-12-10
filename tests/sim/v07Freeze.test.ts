@@ -47,10 +47,11 @@ const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
  * byte-identical in gameplay state, so the goldens move only through `world.contentHash`), re-pinned by Refit v2 W1
  * (`367_953_586`: 17 Modules in 6 bays with one Active, Focus/Flight/Role Overhaul family order with card logic gated to
  * the base weapon until W2, schema 7 state; every golden moves because the new state fields are hashed), re-pinned by
- * Refit v2 W2 (`2_525_250_172`: the 45 cards live, the six W2 Modules, card text/param tuning).
- * Prior pins: Refit v2 W1 `367_953_586`, v0.9 g1 `4_176_859_040`, v0.9 f1 `1_206_417_745`, v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
+ * Refit v2 W2 (`2_525_250_172`: the 45 cards live, the six W2 Modules, card text/param tuning), re-pinned by Refit v2
+ * W5 (`844_924_643`: Breach Cannon / Rail Cannon summaries after the council's overkill-carry fix).
+ * Prior pins: Refit v2 W2 `2_525_250_172`, Refit v2 W1 `367_953_586`, v0.9 g1 `4_176_859_040`, v0.9 f1 `1_206_417_745`, v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 2_525_250_172;
+const CONTENT_HASH_V07_REFREEZE_2 = 844_924_643;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */

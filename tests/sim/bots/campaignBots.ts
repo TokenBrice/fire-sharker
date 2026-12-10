@@ -1251,12 +1251,12 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
  * even if all engines drift identically.
  */
 export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 0x8fed7d83,
-  sec_2_azure_armada: 0x5e383131,
-  sec_3_foundry_rail: 0x77c3e5ff,
-  sec_4_scorched_dune: 0xf7443100,
-  sec_5_frostbound_perimeter: 0x8b4cf1d9,
-  sec_6_sky_citadel: 0xad5c97a8,
+  sec_1_emerald_foothills: 0x7abaf363,
+  sec_2_azure_armada: 0xeafb33d5,
+  sec_3_foundry_rail: 0xb2464837,
+  sec_4_scorched_dune: 0x98ab0a4e,
+  sec_5_frostbound_perimeter: 0x12298392,
+  sec_6_sky_citadel: 0x01e4080b,
 };
 
 /** Per-stage golden replay seeds for the built-in Classic 10-Stage campaign. */
@@ -1289,16 +1289,16 @@ export const GOLDEN_CLASSIC_STAGE_SEEDS: Readonly<Record<ClassicSectorId, number
  * `mastered` Spread bot with seed-derived Classic stage jitter, `GOLDEN_CLASSIC_STAGE_SEEDS`).
  */
 export const GOLDEN_CLASSIC_STAGE_HASHES: Readonly<Record<ClassicSectorId, number>> = {
-  classic_s1: 0x7aff34b7,
-  classic_s2: 0x7baa2d7d,
-  classic_s3: 0x43c0bf98,
-  classic_s4: 0x865b6fd9,
-  classic_s5: 0x015ca3b7,
-  classic_s6: 0x565a374b,
-  classic_s7: 0x31213c40,
-  classic_s8: 0x7d1207e7,
-  classic_s9: 0x8fe66274,
-  classic_s10: 0x1a620505,
+  classic_s1: 0x489a852d,
+  classic_s2: 0xa598ba09,
+  classic_s3: 0x44be4912,
+  classic_s4: 0x6f2d64a6,
+  classic_s5: 0x9384cdba,
+  classic_s6: 0x2bbafc77,
+  classic_s7: 0x03521038,
+  classic_s8: 0xc989baf4,
+  classic_s9: 0x96c1b6fe,
+  classic_s10: 0xe2912ac4,
 };
 
 /** Golden replay seed for any Core sector or Classic stage. */
