@@ -1,9 +1,0 @@
-
- RUN  v5.1.2 /home/ahirice/.local/share/hobotnica/worktrees/child-0e86e741b3fca2cb
-
-
- Test Files  123 passed (123)
-      Tests  2979 passed (2979)
-   Start at  15:42:37
-   Duration  198.33s (tests 97%, import 2%, environment 1%)
-

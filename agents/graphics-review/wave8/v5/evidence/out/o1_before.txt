@@ -1,4 +1,0 @@
-hull y=-10px (after 1 step y=-9.0) bullets=0 timer=1
-hull y=-1px (after 1 step y=0.0) bullets=2 timer=145
-hull y=0px (after 1 step y=1.0) bullets=2 timer=145
-hull y=5px (after 1 step y=6.0) bullets=2 timer=145

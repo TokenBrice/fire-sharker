@@ -24,10 +24,5 @@ Same!*.md
 .env.*
 !.env.example
 
-# Third-party reference captures are for local comparison only
-agents/graphics-review/ref-original/
-agents/graphics-review/ref-current/
-agents/graphics-review/captures/
-agents/graphics-review/tmp/
-agents/graphics-review/phase1/p1c/raw/
-agents/graphics-review/nb3-raw/
+# Agent scratch (reports, captures, probes, reference frames) stays local; durable docs live in docs/
+/agents/

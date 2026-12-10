@@ -1,6 +1,0 @@
-[
- {"name":"film-bomber-s9","stage":"classic_s9","scrollPx":208,"enemy":"enemy_torpedo_bomber","box":64,"margin":30,"frames":40,"step":6},
- {"name":"film-gunship-s9","stage":"classic_s9","scrollPx":1232,"enemy":"enemy_glacier_gunship","box":72,"margin":30,"frames":16,"step":12},
- {"name":"film-carrier-s3","stage":"classic_s3","scrollPx":512,"enemy":"enemy_carrier_ace","box":48,"margin":20,"frames":24,"step":4},
- {"name":"aegis-s10","stage":"classic_s10","scrollPx":16,"enemy":"enemy_aegis_ace","box":64,"margin":30}
-]
