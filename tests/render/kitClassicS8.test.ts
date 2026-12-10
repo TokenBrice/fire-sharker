@@ -23,8 +23,8 @@ const PINNED: Record<string, string> = {
   'assets/palettes/classic_s8.json': '9c9170d60e4dc5840d0fe99c529e06a6d576115d7586af5fb252e5d7d69f2452',
   'assets/tiles/classic_s8/kit.png': '62b5eaa228da143d87473c892c8fa53686c75ffa747c5daaa42d3d001c63f3d3',
   'assets/tiles/classic_s8/kit.json': 'ab1ac7b4458622544216c5a7c072cbc5a41fd5581acd230bd51769580e878a35',
-  'assets/tiles/classic_s8/tileset.png': 'ac4074f4b8845f3f58f2493bd44f445930bc5ea6d9513c972456d729d089e713',
-  'assets/tiles/classic_s8/tileset.json': '2455230b91a41852830096c0685e06bca0456caf3774bc2bfb8b4953cd269baa',
+  'assets/tiles/classic_s8/tileset.png': '54fb48d423c2b4f43291b9adb615b2c7b70e505413c799c4e2291dadef1c189a',
+  'assets/tiles/classic_s8/tileset.json': '19536653112f367eb0232d8ab94d0a67f984aa31dad547a038f9a95a691a5deb',
   'assets/maps/classic_s8.json': 'f97db3f7e3462cc50734a07f284a146d6cb15dbe6ab94488a85f5140841e06ec',
   // wave-d3: re-pinned classic_s8-landmarks (NW selective outline lift on sea_fort_crane/oct, net_pens, fishing_nets)
   'assets/sprites/classic_s8-landmarks/landmarks.png': '7c9ec29d6515521bf27e67897b1717e6c8c568a9ab0b53c6f9523171039fb46f',

@@ -5,12 +5,13 @@
 // jade lagoon shelves round every beach and semantic shallow, authored open-water shoals under the sea set-pieces and in
 // every long gap, coral reefs and sandbars inside them, drop-off lips and shadows, trench patches.
 // Build: `node tools/tilegen/stage/build.mjs classic_s3 [--preview <dir>] [--check]`.
+import { SEA_ZONE } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { hash, valueNoise } from '../lattice.mjs';
-import { CODE } from '../sea.mjs';
+import { loadNb3MacroTiles } from '../nb3_sea_build.mjs';
+import { CANDIDATES, CODE, DARKER } from '../sea.mjs';
 import { lagoonLayers, lagoonRolesFromRamp } from '../seaLagoon.mjs';
-import { reripple } from '../ripples.mjs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const stage = 'classic_s3';
@@ -40,34 +41,42 @@ export function define({ P }) {
   // the pad's 2 x 2 tiles need sand on all 9 corners; the jungle may close in right round it (Wang rim)
   const clearAt = (i, j) => PADS.some((q) => i >= q.i0 && i <= q.i0 + 2 && j >= q.j0 && j <= q.j0 + 2);
   const mod = (a, n) => ((a % n) + n) % n;
+  const sandMac = loadNb3MacroTiles('nb3_reef_sand', [G[3], G[4], G[4]]);
+  const jungleMac = loadNb3MacroTiles('nb3_reef_forest', [V[0], V[1], V[2], V[3], V[4], V[5]]);
+  const rockMac = loadNb3MacroTiles('nb3_atoll_rock', [G[5], G[6], G[7], G[8]]);
+
+  const dk = (c) => DARKER[c] ?? (c === 'SH' ? 'SH' : 'D4');
+  const layers = lagoonLayers({
+    // w11-f2: soften Worley crackle net on open-water shoals and enrich coral heads so shoals read as turquoise
+    // reef shelves rather than flat teal crackle.
+    ripple: { keep: 0.16, dashRate: 0.56 },
+    reef: { lobeRate: 0.85, rMin: 2.0, rMax: 4.8 },
+    open: {
+      lipLit: 'R2',
+      lipFar: 44,
+      reefT: 0.34,
+      barT: 0.62,
+      variedShapes: true,
+      clearBands: [
+        { y0: 410, y1: 740, x0: 36, x1: 248 },
+        { y0: 3960, y1: 4360, x0: 34, x1: 238 },
+      ],
+    },
+    bar: { rimLit: 'B1' },
+    coast: { edgePoolMax: 1200 },
+  });
+  // Align deep drop-off shadow zone to the NB3 tropical swell weave (strictly <= D3 & <= 5% frame diff!)
+  layers.zones[SEA_ZONE.DEEP_SH] = (x, y, f, v) => dk(dk(CANDIDATES.nb3_tropical.deep(x, y, f, v)));
 
   return {
     water: {
       material: SEA,
       roles: lagoonRolesFromRamp(S), // SH, D0-D5 cobalt-teal weave, L0-L4 lagoon, R0-R3 reef, B0-B1 sandbar, F0-F1 foam
-      weave: 'A',
+      weave: 'nb3_tropical',
       // f3 + p3 (#19): open-sea shoals use soft jade lip; varied seeded silhouettes; boss arena corridors (both the
       // final 360 px arena wy 3960..4352 and direct boss-start wy 410..770) are cleared of protruding shoals/islands
       // across the Dreadnought hull sweep (semantic rows 22..48 & 247..271 are 100% water).
-      layers: lagoonLayers({
-        // w11-f2: soften Worley crackle net on open-water shoals and enrich coral heads so shoals read as turquoise
-        // reef shelves rather than flat teal crackle.
-        ripple: { keep: 0.16, dashRate: 0.56 },
-        reef: { lobeRate: 0.85, rMin: 2.0, rMax: 4.8 },
-        open: {
-          lipLit: 'R2',
-          lipFar: 44,
-          reefT: 0.34,
-          barT: 0.62,
-          variedShapes: true,
-          clearBands: [
-            { y0: 410, y1: 740, x0: 36, x1: 248 },
-            { y0: 3960, y1: 4360, x0: 34, x1: 238 },
-          ],
-        },
-        bar: { rimLit: 'B1' },
-        coast: { edgePoolMax: 1200 },
-      }),
+      layers,
       beach: { isSand, fill: G[3], wet: [G[0], G[1]] },
       glint: ['D4', 'D5', 'F1'],
     },
@@ -89,12 +98,12 @@ export function define({ P }) {
       if (a === JUNGLE || a === ROCK) return SAND; // jungle / rock never meet water or each other: the beach goes between
       return undefined;
     },
-    bases: (kit) => ({
+    bases: () => ({
       [SEA]: [['sea', new Uint8Array(256).fill(CODE.DEEP)]],
-      [SAND]: ['sand_v0', 'sand_v1', 'sand_v2', 'sand_scrub_v0', 'sand_scrub_v1'].map((id) => [id, kit.tile(id)]),
-      // the jungle is one seamless 48 px macro block: base ids in row-major macro order (r0c0 .. r2c2)
-      [JUNGLE]: [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`jungle_macro_r${r}c${c}`, kit.tile(`jungle_macro_r${r}c${c}`)])),
-      [ROCK]: [['rock_v0', kit.tile('rock_v0')]],
+      [SAND]: sandMac.tiles9.map((t, k) => [`sand_m${k}`, t]),
+      // Seamless 48x48 NB3 tropical jungle canopy & volcanic coastal rock (3x3 macro blocks)
+      [JUNGLE]: jungleMac.tiles9.map((t, k) => [`jungle_m${k}`, t]),
+      [ROCK]: rockMac.tiles9.map((t, k) => [`rock_m${k}`, t]),
     }),
     extras: (kit) => ['gun_platform_slab_v0', 'gun_platform_edge_nw_v1', 'gun_platform_edge_se_v2', 'gun_platform_ring_v3'].map((id) => [id, kit.tile(id)]),
     transitions: [
@@ -104,8 +113,7 @@ export function define({ P }) {
     ],
     pickBase(m, ids, i, j) {
       // macro rows run down the screen (tile row j grows north), columns east
-      if (m === JUNGLE) return ids[mod(-j, 3) * 3 + mod(i, 3)];
-      if (m === SAND) return ids[hash(i, j, 41) < 0.12 ? 3 + Math.floor(hash(i, j, 42) * 2) : Math.floor(hash(i, j, 43) * 3)];
+      if (m === JUNGLE || m === SAND || m === ROCK) return ids[mod(-j, 3) * 3 + mod(i, 3)];
       return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
     },
     /** Gun platforms under the emplacements: NW edge, ring / slab, SE edge (the pad's own lit and shadow sides). */
@@ -116,79 +124,15 @@ export function define({ P }) {
       const top = j === q.j0 + 1, left = i === q.i0;
       return named(top ? (left ? 'gun_platform_edge_nw_v1' : 'gun_platform_ring_v3') : left ? 'gun_platform_slab_v0' : 'gun_platform_edge_se_v2');
     },
-    /**
-     * f3: the beach body is one flat cream (k3 kit sand tiles hold 0-4 flecks): sparse warm ripple dashes from a 64 px
-     * pattern on plain sand tiles (four sand corners), broad calm flats between rippled drifts.
-     */
-    landPass(r, W, Hr, { mats }) {
-      const sandTile = (ti, tj) => [mats.get(ti, tj - 1), mats.get(ti + 1, tj - 1), mats.get(ti, tj), mats.get(ti + 1, tj)].every((m) => m === SAND);
-      const ripples = reripple(r, W, Hr, { isBase: sandTile, body: G[4], lit: G[4], dark: G[3], codes: new Set([G[2], G[3], G[4]]), salt: 191, levels: [0, 1, 1, 2], drift: 0.5 });
-      // p3: soften the lone 1-cell start sandbar (row 10 col 10, wy 160..175) to a low wet sandbar spit instead of a bright fried egg
+    /** Soften the lone 1-cell start sandbar to a low wet sandbar spit while preserving the 48x48 NB3 sand & jungle macros. */
+    landPass(r, W, Hr) {
+      let sandbar = 0;
       for (let Rr = 154; Rr <= 192 && Rr < Hr; Rr++) for (let x = 122; x <= 162 && x < W; x++) {
         const p = Rr * W + x;
-        if (r[p] === G[4]) r[p] = G[2];
-        else if (r[p] === G[3]) r[p] = G[1];
+        if (r[p] === G[4]) { r[p] = G[2]; sandbar++; }
+        else if (r[p] === G[3]) { r[p] = G[1]; sandbar++; }
       }
-      // w11-f2: sculpt lush 48-px-periodic tropical canopy clusters (lit NW crowns V5/V6, emerald mid V3/V4, deep dark
-      // inter-crown gaps V0/V1) over jungle interiors so islands read unmistakably as rich tropical jungle.
-      const isVeg = (c) => c >= V[0] && c <= V[6];
-      const vegMask = new Uint8Array(W * Hr);
-      for (let p = 0; p < W * Hr; p++) if (isVeg(r[p])) vegMask[p] = 1;
-      const cell = 12;
-      const period = 48;
-      const nCells = period / cell; // 4x4 periodic crown grid (matches 48 px macro tile -> tight dedupe!)
-      let canopy = 0;
-      const out = r.slice();
-      for (let Rr = 1; Rr < Hr - 1; Rr++) for (let x = 1; x < W - 1; x++) {
-        const p = Rr * W + x;
-        if (!vegMask[p]) continue;
-        // Preserve outermost 1-px PixelLab beach transition contour
-        if (!vegMask[p - 1] || !vegMask[p + 1] || !vegMask[p - W] || !vegMask[p + W]) continue;
-        const px = mod(x, period), py = mod(Hr - 1 - Rr, period);
-        const ci = Math.floor(px / cell), cj = Math.floor(py / cell);
-        let bestQ = 1e9, secondQ = 1e9, bdx = 0, bdy = 0, br = 5;
-        for (let oj = -1; oj <= 1; oj++) for (let oi = -1; oi <= 1; oi++) {
-          const gi = ci + oi, gj = cj + oj;
-          const wi = mod(gi, nCells), wj = mod(gj, nCells);
-          if (hash(wi, wj, 341) < 0.14) continue; // natural dark canopy gap
-          const cr = 4.6 + hash(wi, wj, 342) * 3.1;
-          const cx = gi * cell + 2.5 + hash(wi, wj, 343) * (cell - 5);
-          const cy = gj * cell + 2.5 + hash(wi, wj, 344) * (cell - 5);
-          const dx = px + 0.5 - cx, dy = py + 0.5 - cy;
-          const ang = Math.atan2(dy, dx);
-          // 5-lobed frond/crown scalloping so crowns read as leafy foliage, not smooth balls
-          const rr = cr * (0.90 + 0.14 * Math.sin(ang * 5 + hash(wi, wj, 345) * 6.28));
-          const q = Math.hypot(dx, dy) - rr;
-          if (q < bestQ) { secondQ = bestQ; bestQ = q; bdx = dx; bdy = dy; br = rr; }
-          else if (q < secondQ) secondQ = q;
-        }
-        let col;
-        if (bestQ < 0) {
-          // Crease between adjacent crowns -> deep shadow
-          if (secondQ < 0.6 && Math.abs(bestQ - secondQ) < 1.0) {
-            col = V[0];
-          } else {
-            // Directional top-left sunlight (dx < 0, dy < 0 faces NW key light)
-            const lit = -(bdx + bdy) / (br * 1.414);
-            const depth = -bestQ / br;
-            if (lit > 0.42 && depth > 0.25) col = V[6];
-            else if (lit > 0.12 && depth > 0.12) col = V[5];
-            else if (lit > -0.18) col = V[4];
-            else if (lit > -0.45) col = V[3];
-            else col = bestQ > -1.3 ? V[1] : V[2];
-          }
-        } else if (bestQ < 2.1 && bdx + bdy > 0) {
-          // Cast shadow on SE side of crown into canopy floor
-          col = V[0];
-        } else {
-          // Deep shaded jungle undergrowth gap
-          col = bestQ > 3.2 ? V[0] : V[1];
-        }
-        out[p] = col;
-        canopy++;
-      }
-      r.set(out);
-      return { ripples, canopy };
+      return { sandbar };
     },
     landmarks: {
       pack: 'assets/sprites/classic_s3-landmarks',
