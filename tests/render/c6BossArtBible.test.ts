@@ -36,8 +36,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c6-boss');
 
 /** Pinned SHA-256 hashes of the committed c6-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: 'be3068b77ac4bbafebf3b3e1cda8813c557ba0ba143bbbd2ecbb171fd73a4441',
-  image: 'b627dbeb4371f06aae6eaef99c1ffced8b1bd795b418e16e1a97b3677255f69f',
+  manifest: 'af3c45a2d7b3b5a3842dee4c6e4d4a68aa0962c7fc398aa7d9ba720c7c0aaf97',
+  image: '6c421ac21d0f14dcd28fcbefabf6bef857f02ee4347ac480c7bbf4386ca71339',
 } as const;
 
 interface Entry {
