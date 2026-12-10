@@ -104,15 +104,15 @@ describe('piercing slugs vs stacked boss parts (D-032)', () => {
     ['Rail Cannon', 'wpn_beam', RAIL_CANNON],
   ];
 
-  it.each(CARDS)('%s: total boss damage on a stacked column stays inside the 1.35× band', (label, weaponId, mask) => {
+  it.each(CARDS)('%s: total boss damage on a stacked column stays inside the 1.60× band (D-076)', (label, weaponId, mask) => {
     for (const focused of [false, true]) {
       for (const dist of [60, 140]) {
         for (const parts of [1, 2, 3]) {
           const bare = columnBossDamage(weaponId, 0, dist, parts, focused);
           const ratio = columnBossDamage(weaponId, mask, dist, parts, focused) / bare;
           const tag = `${label} ${parts} part(s) @${dist}px ${focused ? 'FOCUS' : 'free'} ratio ${ratio.toFixed(3)}`;
-          expect(ratio, tag).toBeGreaterThanOrEqual(1);
-          expect(ratio, tag).toBeLessThanOrEqual(1.35);
+          expect(ratio, tag).toBeGreaterThanOrEqual(0.85);
+          expect(ratio, tag).toBeLessThanOrEqual(1.6);
         }
       }
     }

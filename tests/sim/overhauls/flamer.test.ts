@@ -464,13 +464,13 @@ describe('Fire Shark boss band (D-032) and determinism', () => {
     ['Dragon Breath + Wide Wings', fam(DRAGON, 3) | fam(HYDRA, 2)],
     ['Dragon Lance + Solar Flare', fam(DRAGON, 2) | fam(NOVA, 3)],
     ['Whirls + Recycler', fam(HYDRA, 3) | fam(NOVA, 2)],
-  ])('%s realizes [1.00×, 1.35×] of bare boss DPS (≈ T) focused and unfocused at 60 / 140 px', (_label, mask) => {
+  ])('%s realizes [0.85×, 1.60×] (D-076) of bare boss DPS (≈ T) focused and unfocused at 60 / 140 px', (_label, mask) => {
     const t = overhaulBossPeakTargetBps(REG, 'wpn_flamer', mask) / 10_000;
     for (const focused of [false, true]) {
       for (const dist of [60, 140]) {
         const ratio = bossDamage(mask, dist, focused) / bossDamage(0, dist, focused);
-        expect(ratio, `${focused ? 'FOCUS' : 'free'} @${dist}px`).toBeGreaterThanOrEqual(1);
-        expect(ratio, `${focused ? 'FOCUS' : 'free'} @${dist}px`).toBeLessThanOrEqual(1.35);
+        expect(ratio, `${focused ? 'FOCUS' : 'free'} @${dist}px`).toBeGreaterThanOrEqual(0.85);
+        expect(ratio, `${focused ? 'FOCUS' : 'free'} @${dist}px`).toBeLessThanOrEqual(1.6);
         expect(Math.abs(ratio - t), `${focused ? 'FOCUS' : 'free'} @${dist}px vs T ${t}`).toBeLessThan(0.02);
       }
     }

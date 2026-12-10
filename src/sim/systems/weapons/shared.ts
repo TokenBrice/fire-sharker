@@ -88,8 +88,8 @@ import {
 
 /** Exact boss DPS window (1 s). `bossDpsWindowStartTick = -1` marks "no window yet". */
 export const BOSS_DPS_WINDOW_TICKS = 60;
-/** Runtime safety rail on total Overhaul boss-DPS scaling (`1.45×`; value-level twin of `@content/weaponUpgrades`). */
-export const OVERHAUL_BOSS_BUDGET_BPS = 14_500;
+/** Runtime safety rail on total Overhaul boss-DPS scaling (`1.75×`, D-076; value-level twin of `@content/weaponUpgrades`). */
+export const OVERHAUL_BOSS_BUDGET_BPS = 17_500;
 /**
  * D-076 boss band `[0.85×, 1.60×]` (value-level twins of `@content/weaponUpgrades`): every build boss target is clamped
  * inside it before the weapon's own `bossTargetCeilingBps` applies.

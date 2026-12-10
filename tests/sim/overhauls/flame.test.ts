@@ -800,12 +800,12 @@ describe('wpn_flame boss band and calibration model', () => {
     ['White Heat + Napalm II', fam(LANCE, 3) | fam(NAPALM, 2)],
     ['Heat Build + Firewall', fam(LANCE, 2) | fam(NAPALM, 3)],
     ['Aegis + Heat Build', fam(BACKDRAFT, 3) | fam(LANCE, 2)],
-  ])('%s realizes [1.00×, 1.35×] of the bare boss DPS in both FOCUS states', (_label, mask) => {
+  ])('%s realizes [0.85×, 1.60×] (D-076) of the bare boss DPS in both FOCUS states', (_label, mask) => {
     for (const focused of [false, true]) {
       for (const dist of [60, 140]) {
         const ratio = bossDamage(mask, dist, focused) / bossDamage(0, dist, focused);
-        expect(ratio, `focused=${focused} @${dist}px`).toBeGreaterThanOrEqual(1);
-        expect(ratio, `focused=${focused} @${dist}px`).toBeLessThanOrEqual(1.35);
+        expect(ratio, `focused=${focused} @${dist}px`).toBeGreaterThanOrEqual(0.85);
+        expect(ratio, `focused=${focused} @${dist}px`).toBeLessThanOrEqual(1.6);
       }
     }
   }, 60_000);

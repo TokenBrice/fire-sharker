@@ -282,8 +282,8 @@ export interface WeaponUpgradeDef {
   readonly params: OverhaulParams;
 }
 
-/** Runtime safety rail on total Overhaul boss-DPS scaling (`1.45×`). */
-export const OVERHAUL_BOSS_BUDGET_BPS = 14_500;
+/** Runtime safety rail on total Overhaul boss-DPS scaling (`1.75×`, D-076). */
+export const OVERHAUL_BOSS_BUDGET_BPS = 17_500;
 /** D-076 boss band per legal build, both condition states and both focus states: `[0.85×, 1.60×]` of the bare plane. */
 export const OVERHAUL_BOSS_BAND_MIN_BPS = 8_500;
 export const OVERHAUL_BOSS_BAND_MAX_BPS = 16_000;

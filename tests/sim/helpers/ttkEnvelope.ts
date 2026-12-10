@@ -4,8 +4,8 @@
  *   TTK = HP_boss × M_stage × M_pure × T_threat × C_coop / (DPS_emitted(L) × u_w × K_overhaul)
  *
  * Test-only oracle (floats allowed here, never in `src/sim`). Phase 0 Seat 0A characterizes the
- * `v07-base` envelope with it; Phase 4D tightens the suite to the strict `[15, 70] s` gate over
- * the 640 analytic cells.
+ * `v07-base` envelope with it; Phase 4D tightens the suite to the strict analytic gate over
+ * the 640 analytic cells (Overhauls v3, D-076: `(12, 70) s`).
  *
  * Conventions mirrored from `tests/content/budgets.test.ts`:
  *   - `DPS_emitted(L)` = Σ(emitter.damageSub × emitter.count) × (60 / cooldownTicks) / 100 (HP/s),
@@ -17,6 +17,7 @@
 import { CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
 import type { ClassicBossId } from '@content/classic/classicBosses';
 import { ARCADE_PURE_BOSS_HP_BPS } from '@content/draftSchedule';
+import { OVERHAUL_BOSS_BAND_MAX_BPS, OVERHAUL_BOSS_BAND_MIN_BPS } from '@content/weaponUpgrades';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { getThreatRankDef } from '@content/threatRanks';
 import {
@@ -39,8 +40,8 @@ export { ARCADE_PURE_BOSS_HP_BPS };
 /* Frozen envelope constants (§2.4 / §5.11)                            */
 /* ------------------------------------------------------------------ */
 
-/** Strict Phase 4 analytic gate: every one of the 640 cells lands inside this band (seconds). */
-export const V07_TTK_BAND_SEC = { min: 15, max: 70 } as const;
+/** Strict analytic gate: every one of the 640 cells lands inside this band (seconds; D-076 lowered the floor 15 → 12). */
+export const V07_TTK_BAND_SEC = { min: 12, max: 70 } as const;
 
 /** Live boss uptime per weapon (empirically verified by `campaignClear.test.ts`). */
 export const WEAPON_UPTIME_FACTOR: Readonly<Record<WeaponId, number>> = {
@@ -55,10 +56,16 @@ export const WEAPON_UPTIME_FACTOR: Readonly<Record<WeaponId, number>> = {
 export const COOP_TTK_FACTOR = { solo: 1.0, coop2p: 0.9 } as const;
 export type TtkPilotMode = keyof typeof COOP_TTK_FACTOR;
 
-/** v0.7 safety rail: the summed Overhaul boss-DPS budget is `14_500 bps` total (`1.45×`); Phase 4C replaces the peak with stage-exact 45-card sums. */
-export const OVERHAUL_BOSS_BUDGET_BPS = 14_500;
-export const K_OVERHAUL_MIN = 1.0;
-export const K_OVERHAUL_PEAK = overhaulFactorFromBps(OVERHAUL_BOSS_BUDGET_BPS);
+/** Runtime safety rail on the summed Overhaul boss DPS: `17_500 bps` (`1.75×`, D-076). */
+export const OVERHAUL_BOSS_BUDGET_BPS = 17_500;
+/** No Overhauls (`K = 1.0`): the default of `ttkSeconds`. */
+export const K_OVERHAUL_NONE = 1.0;
+/**
+ * D-076 boss band per legal build: `[0.85×, 1.60×]` in both condition states. The locked gate replaces these with
+ * stage-exact `K_min` (floor sums) / `K_peak` (peak sums) of the 45-card catalog.
+ */
+export const K_OVERHAUL_MIN = overhaulFactorFromBps(OVERHAUL_BOSS_BAND_MIN_BPS);
+export const K_OVERHAUL_PEAK = overhaulFactorFromBps(OVERHAUL_BOSS_BAND_MAX_BPS);
 
 /** Peak floor check: 4 bombs × the 3.5 % `bombDamageCapSub` ceiling strip at most 14 % of boss HP. */
 export const BOSS_BOMB_CAP_BPS = 350;
@@ -233,12 +240,12 @@ export interface TtkInput {
   readonly arcadePure?: boolean;
   readonly threatRank?: number;
   readonly pilots?: TtkPilotMode;
-  /** `1 + Σ bossDpsDeltaBps` of the picked Overhauls (`K_OVERHAUL_MIN` = 1.0 = no Overhauls; rail `K_OVERHAUL_PEAK` = 1.45). */
+  /** `1 + Σ bossFloorDeltaBps` (or `Σ bossPeakDeltaBps`) of the picked Overhauls (`K_OVERHAUL_NONE` = 1.0 = no Overhauls; band `[0.85, 1.60]`). */
   readonly overhaulK?: number;
   readonly coreArmor?: CoreArmorMode;
 }
 
-/** Converts a summed Overhaul boss-DPS budget expressed in total bps (`10_000` = 1.0×, `14_500` = 1.45×) into `K_overhaul`. */
+/** Converts a summed Overhaul boss-DPS budget expressed in total bps (`10_000` = 1.0×, `16_000` = 1.60×) into `K_overhaul`. */
 export function overhaulFactorFromBps(totalBossDpsBps: number): number {
   return totalBossDpsBps / BPS_ONE;
 }
@@ -257,6 +264,6 @@ export function ttkSeconds(input: TtkInput): number {
   const cCoop = COOP_TTK_FACTOR[input.pilots ?? 'solo'];
   const dps = emittedDpsHpPerSec(input.weaponId, input.weaponLevel);
   const uW = uptimeFactorFor(input.weaponId);
-  const kOverhaul = input.overhaulK ?? K_OVERHAUL_MIN;
+  const kOverhaul = input.overhaulK ?? K_OVERHAUL_NONE;
   return (hp * mStage * mPure * tThreat * cCoop) / (dps * uW * kOverhaul);
 }

@@ -452,7 +452,7 @@ describe('1B — mirrored code tables match @content/v07SimTypes and @content/we
     expect(V07_MAX_FUSE_GEN_DEPTH).toBe(1);
     expect(ANCHOR_MERGE_RADIUS_FX_ORACLE).toBe(V07_ANCHOR_MERGE_RADIUS_FX);
     expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(CONTENT_OVERHAUL_BOSS_BUDGET_BPS);
-    expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(14_500);
+    expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(17_500);
     expect(BOSS_DPS_WINDOW_TICKS).toBe(TICK_HZ);
   });
 
@@ -981,7 +981,7 @@ describe('1B boss DPS safety rail — exact 60-tick window (no 61-tick off-by-on
     const budget = bossBudgetSubPerWindow(TABLES, p);
     const base = baseWeaponDpsSub(TABLES.weapons.wpn_beam, 6);
     expect(base).toBe(98_000);
-    expect(budget).toBe(Math.trunc((98_000 * 14_500) / 10_000));
+    expect(budget).toBe(Math.trunc((98_000 * 17_500) / 10_000));
     const boss = spawnBossPart(world, p.x, p.y - 10_000);
     for (let tick = 0; tick < 200; tick++) {
       world.tick = tick;
@@ -1103,7 +1103,7 @@ describe('1B smoke — 45 Overhauls across Lv 1..6 emit finite integer shots', (
     }
   });
 
-  it('every weapon × Lv 1..6: baseline + all 12 legal end builds keep single-target boss DPS finite, non-collapsing and inside the 1.45× rail', { timeout: 120_000 }, () => {
+  it('every weapon × Lv 1..6: baseline + all 12 legal end builds keep single-target boss DPS finite, non-collapsing and inside the 1.75× rail', { timeout: 120_000 }, () => {
     const builds = legalEndBuilds();
     for (const weaponId of WEAPON_IDS) {
       for (const level of LEVELS) {

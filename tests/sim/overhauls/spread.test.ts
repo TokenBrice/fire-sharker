@@ -513,7 +513,7 @@ describe('boss band (D-032) and determinism', () => {
     ['Flak Curtain + Overpressure', fam(2, 3) | fam(0, 2)],
   ];
 
-  it.each(CASES)('%s realizes [1.00×, 1.35×] of the bare Shrike in both FOCUS states (60 / 100 / 140 / 200 px, on and off axis)', (_label, mask) => {
+  it.each(CASES)('%s realizes [0.85×, 1.60×] (D-076) of the bare Shrike in both FOCUS states (60 / 100 / 140 / 200 px, on and off axis)', (_label, mask) => {
     for (const focused of [false, true]) {
       for (const [dist, dx] of [
         [60, 0],
@@ -524,8 +524,8 @@ describe('boss band (D-032) and determinism', () => {
         const bare = bossDamage(0, dist, focused, dx);
         const ratio = bossDamage(mask, dist, focused, dx) / bare;
         const label = `mask 0b${mask.toString(2)} @${dist}px dx${dx} ${focused ? 'FOCUS' : 'free'} ratio ${ratio.toFixed(3)}`;
-        expect(ratio, label).toBeGreaterThanOrEqual(1);
-        expect(ratio, label).toBeLessThanOrEqual(1.35);
+        expect(ratio, label).toBeGreaterThanOrEqual(0.85);
+        expect(ratio, label).toBeLessThanOrEqual(1.6);
       }
     }
   }, 60_000);

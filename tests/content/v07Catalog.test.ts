@@ -604,7 +604,7 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
       total += builds.size;
     }
     expect(total).toBe(60);
-    expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(14_500);
+    expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(17_500);
     expect([OVERHAUL_BOSS_BAND_MIN_BPS, OVERHAUL_BOSS_BAND_MAX_BPS]).toEqual([8_500, 16_000]);
     // Each weapon's target ceiling stays inside the band and is shared by all 9 of its cards.
     for (const weaponId of ALL_WEAPONS) {

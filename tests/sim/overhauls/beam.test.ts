@@ -419,15 +419,15 @@ function bossDamage(mask: number, distPx: number, focused: boolean): number {
 }
 
 describe('PL-7 boss band and calibration', () => {
-  it('representative builds realize [1.00×, 1.35×] of the bare plane in both FOCUS states', () => {
+  it('representative builds realize [0.85×, 1.60×] (D-076) of the bare plane in both FOCUS states', () => {
     const builds = [RAIL_1, RAIL_3 | REFR_2, RAIL_2 | REFR_3, ARC_3 | RAIL_2, REFR_2 | ARC_2 | RAIL_1];
     for (const focused of [false, true]) {
       for (const dist of [60, 140]) {
         const bare = bossDamage(0, dist, focused);
         for (const mask of builds) {
           const ratio = bossDamage(mask, dist, focused) / bare;
-          expect(ratio, `0b${mask.toString(2)} @${dist} focused=${focused}`).toBeGreaterThanOrEqual(1);
-          expect(ratio, `0b${mask.toString(2)} @${dist} focused=${focused}`).toBeLessThanOrEqual(1.35);
+          expect(ratio, `0b${mask.toString(2)} @${dist} focused=${focused}`).toBeGreaterThanOrEqual(0.85);
+          expect(ratio, `0b${mask.toString(2)} @${dist} focused=${focused}`).toBeLessThanOrEqual(1.6);
         }
       }
     }
