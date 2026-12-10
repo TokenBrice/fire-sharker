@@ -13,7 +13,7 @@
 // • `showLevelPills`: compact pointer-only `1..6` toggles (tabIndex −1, outside spatial nav).
 // • Overhauls: N1 `FUSE` (blinking fuse pips, burst / airburst / cluster nodes, plume & split fans), N2 `ANCHOR`
 //   (pulsing slag / flare / tesla / beacon zones), N3 `ORBIT` (dotted ring track + orbiter pips) and Capstone
-//   surges (Sunspear lance, Rail Cannon slug, Dragon Breath wall, Breach Cannon surge band, MIRV circus).
+//   surges (Rail Cannon slug, Dragon Breath wall, Breach Cannon surge band, MIRV circus).
 // • Before/after ghost: `previewUpgradeMask` (+ optional `baseUpgradeMask`) draws the baseline build faintly in
 //   ghost tint and ONLY the newly unlocked Overhaul trajectories at full brightness with a gold glow.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -707,33 +707,12 @@ function drawAnchors(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawSty
   }
 }
 
-/** Capstone surges drawn beneath the shots: Sunspear full-screen lance & Breach Cannon surge band. */
+/** Capstone surges drawn beneath the shots: the Breach Cannon surge band. */
 function drawSurgeUnderlay(ctx: CanvasRenderingContext2D, sim: PatternSim, st: DrawStyle): void {
   const sg = sim.spec.surge;
   if (sg === null || !shows(OVERHAUL_FEATURE.surge, st)) return;
   const x = L(PREVIEW_PLAYER_X);
-  const muzzle = L(PREVIEW_PLAYER_Y) - 3;
-  if (sg.surge === 'sunspear') {
-    if (st.mode === 'ghost') {
-      ctx.fillStyle = GHOST_FAINT;
-      ctx.fillRect(x, 0, 1, muzzle);
-      return;
-    }
-    withAlpha(ctx, 0.45, () => {
-      ctx.fillStyle = '#c4280c';
-      ctx.fillRect(x - 2, 0, 5, muzzle);
-    });
-    ctx.fillStyle = '#ff9a1f';
-    ctx.fillRect(x - 1, 0, 3, muzzle);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(x, 0, 1, muzzle);
-    // Travelling solar-gold sear crests along the lance edges
-    ctx.fillStyle = '#ffe066';
-    for (let y = muzzle - ((sim.tick >> 1) % 6); y > 0; y -= 6) {
-      ctx.fillRect(x - 2, y, 1, 2);
-      ctx.fillRect(x + 2, y - 3, 1, 2);
-    }
-  } else if (sg.surge === 'breach_cannon') {
+  if (sg.surge === 'breach_cannon') {
     const r = L(BREACH_SURGE_PX);
     const y0 = L(PREVIEW_PLAYER_Y);
     ctx.fillStyle = st.mode === 'ghost' ? GHOST_FAINT : 'rgba(63, 214, 240, 0.5)';
