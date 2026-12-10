@@ -83,7 +83,7 @@ if (pi > 0) {
   /** Attach points (logical px from the hull anchor) per plane & bank, mirrored in src/render/sprites/v8PlaneRigs.ts. */
   const RIG = JSON.parse(readFileSync(resolve(SRC_DIR, 'attach.json'), 'utf8'));
   // Ground swatches: 1x crops of the approved Stage 2 board (2x capture panels, 540x720 each).
-  const board = readPng(resolve(ROOT, 'agents/graphics-review/stage2/final/stage2-refined-start-mid-late-boss.png'));
+  const board = readPng(resolve(ROOT, 'tools/reference/stage2-refined-start-mid-late-boss.png'));
   const crop1x = (x0, y0, w, h) => {
     const data = new Uint8Array(w * h * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {

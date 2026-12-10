@@ -11,7 +11,7 @@ import { readPng, scaleNearest, writePng } from '../gfx/png.mjs';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const PACK_DIR = resolve(ROOT, 'assets/sprites/s2-air');
 const OUT_DIR = resolve(ROOT, 'agents/graphics-review/stage2/s2e');
-const STAGE_MAP = resolve(ROOT, 'agents/graphics-review/phase1/p1d/stage-1x.png');
+const STAGE_MAP = resolve(ROOT, 'tools/reference/p1d-stage-1x.png');
 
 interface Img { width: number; height: number; data: Uint8Array }
 interface Entry {

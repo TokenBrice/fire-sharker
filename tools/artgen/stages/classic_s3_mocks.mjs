@@ -2,7 +2,7 @@
 // landmark pack, beside a Stage 2 in-game frame, plus a 4-frame water animation strip.
 //   node tools/artgen/stages/classic_s3_mocks.mjs [outDir]   (default agents/graphics-review/rollout/k3)
 // Reads only committed assets (assets/tiles/classic_s3, assets/sprites/classic_s3-landmarks, s2 packs for scale) and
-// the Stage 2 capture under agents/graphics-review/stage2/final.
+// the Stage 2 capture in tools/reference/.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPng, scaleNearest, writePng } from '../../gfx/png.mjs';
@@ -224,7 +224,7 @@ function render(s, frame = 0, withOverlay = true) {
   return im;
 }
 function stage2Frame() {
-  const f = readPng(join(REPO_ROOT, 'agents/graphics-review/stage2/final/stage2-refined-start-mid-late-boss.png'));
+  const f = readPng(join(REPO_ROOT, 'tools/reference/stage2-refined-start-mid-late-boss.png'));
   // 4 panels of 540 x 720 (2x): take the sea panel, 1x by nearest
   const out = canvas(FW, FH);
   for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) { const si = ((y * 2) * f.width + 540 + x * 2) * 4; out.data.set(f.data.subarray(si, si + 4), (y * FW + x) * 4); out.data[(y * FW + x) * 4 + 3] = 255; }

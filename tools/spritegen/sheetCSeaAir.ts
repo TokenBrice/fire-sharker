@@ -18,7 +18,7 @@ const args = process.argv.slice(2).filter((a) => a !== '--');
 const opt: Record<string, string> = {};
 for (let i = 0; i < args.length; i++) if (args[i]!.startsWith('--')) opt[args[i]!.slice(2)] = args[++i] ?? '';
 const OUT = resolve(ROOT, opt.out ?? 'agents/graphics-review/rollout/u3');
-const BGDIR = resolve(ROOT, 'agents/graphics-review/rollout/u3/bg');
+const BGDIR = resolve(ROOT, 'tools/reference/u3-bg');
 
 interface Img { width: number; height: number; data: Uint8Array }
 interface Entry { id: string; x: number; y: number; w: number; h: number; anchorX: number; anchorY: number }
