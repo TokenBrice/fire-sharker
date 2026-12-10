@@ -390,7 +390,7 @@ describe('desktop packaging contract — package.json', () => {
   it('ships the v1.0 verification, campaign test and optional Tauri CLI scripts', () => {
     const pkg = readJson<PackageJsonContract>('package.json');
     expect(pkg.scripts['test:campaign']).toBe('vitest run tests/sim/campaignClear.test.ts');
-    expect(pkg.scripts['verify:v1']).toBe('pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build');
+    expect(pkg.scripts['verify:v1']).toBe('pnpm check:boundaries && pnpm typecheck && pnpm test && pnpm build && pnpm test:smoke');
     expect(pkg.scripts['tauri:dev']).toBe('tauri dev');
     expect(pkg.scripts['tauri:build']).toBe('tauri build');
   });

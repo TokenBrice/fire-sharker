@@ -11,8 +11,8 @@
  *  - Zero console / page / network errors (100% local bundled assets, no external fetches)
  */
 import { readFileSync } from 'node:fs';
-import { test, expect, type Page } from '@playwright/test';
-import { decodePng } from '../../tools/gfx/png.mjs';
+import { test, expect } from '@playwright/test';
+import { assertNonBlankPng, attachStrictCollectors } from './helpers';
 
 const PACKS_JSON = JSON.parse(
   readFileSync(new URL('../../assets/sprites/packs.json', import.meta.url), 'utf8'),
@@ -35,75 +35,6 @@ const MAX_ATLAS_VRAM_BYTES = 40 * 1024 * 1024;
 const MAX_TOTAL_VRAM_BYTES = 56 * 1024 * 1024;
 /** CI bound for cold SwiftShader boot-to-playable (plan §4 target is <= 1.5 s on quiet host). */
 const BOOT_TO_PLAYABLE_CI_BOUND_MS = 5_000;
-
-interface Collectors {
-  readonly blockedExternal: string[];
-  assertClean(): void;
-}
-
-async function attachStrictCollectors(page: Page): Promise<Collectors> {
-  const pageErrors: string[] = [];
-  const consoleErrors: string[] = [];
-  const failedRequests: string[] = [];
-  const httpErrors: string[] = [];
-  const blockedExternal: string[] = [];
-
-  await page.route('**/*', (route) => {
-    const url = new URL(route.request().url());
-    const local =
-      url.hostname === 'localhost' ||
-      url.hostname === '127.0.0.1' ||
-      url.protocol === 'data:' ||
-      url.protocol === 'blob:';
-    if (local) return route.continue();
-    blockedExternal.push(route.request().url());
-    return route.abort('blockedbyclient');
-  });
-
-  page.on('pageerror', (err) => pageErrors.push(err.message));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  });
-  page.on('requestfailed', (req) => {
-    failedRequests.push(`${req.method()} ${req.url()} (${req.failure()?.errorText ?? 'failed'})`);
-  });
-  page.on('response', (res) => {
-    if (res.status() >= 400) httpErrors.push(`${res.status()} ${res.url()}`);
-  });
-
-  return {
-    blockedExternal,
-    assertClean(): void {
-      expect(pageErrors, 'zero pageerror').toEqual([]);
-      expect(consoleErrors, 'zero console.error').toEqual([]);
-      expect(failedRequests, 'zero failed requests').toEqual([]);
-      expect(httpErrors, 'zero HTTP >= 400').toEqual([]);
-      expect(blockedExternal, 'zero external network fetches').toEqual([]);
-    },
-  };
-}
-
-/** Verify a canvas PNG screenshot is non-blank with genuine multi-colour rendered content. */
-function assertNonBlankPng(pngBytes: Buffer, label: string): void {
-  expect(pngBytes.byteLength, `${label} screenshot non-empty`).toBeGreaterThan(2_000);
-  const img = decodePng(pngBytes);
-  expect(img.width, `${label} width`).toBeGreaterThanOrEqual(270);
-  expect(img.height, `${label} height`).toBeGreaterThanOrEqual(360);
-  const colours = new Set<number>();
-  let nonBlack = 0;
-  const stride = Math.max(1, Math.floor((img.width * img.height) / 6_000));
-  for (let p = 0; p < img.width * img.height; p += stride) {
-    const i = p * 4;
-    const r = img.data[i]!;
-    const g = img.data[i + 1]!;
-    const b = img.data[i + 2]!;
-    const a = img.data[i + 3]!;
-    if (a > 0 && (r > 12 || g > 12 || b > 12)) nonBlack++;
-    colours.add(((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
-  }
-  expect(nonBlack, `${label} has visible non-black pixels`).toBeGreaterThan(200);
-  expect(colours.size, `${label} has multi-colour scene content`).toBeGreaterThan(20);
-}
 
 test.describe('v0.8 Phase 6 — Default Visual Overhaul', () => {
   test('v08-G1: default boot (no query string) runs v0.8 art, stage tile terrain, fs-v8ui, zero legacy lookups, VRAM <= 40/56 MB, non-blank Classic S2 & Core S1', async ({
