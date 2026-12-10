@@ -18,6 +18,7 @@
  */
 
 import { FX, WEAPON, type RenderLayerId } from '../../palette';
+import { NB3_EXP_PALETTE, decodeNb3VfxFrame, type Nb3VfxFrameId } from './nb3ExplosionsData';
 import { Px2x, type BakedSprite2x } from './px2x';
 
 const FM = WEAPON.flamer;
@@ -43,7 +44,6 @@ const EXP_CRIMSON = 0x8a2210; // deep crimson ember
 const EXP_ASH = 0x68504a; // lit warm charcoal ash (top-left highlight on smoke)
 const EXP_SMOKE = 0x3b2c2e; // mid dark crimson-charcoal smoke body
 const EXP_DARK = 0x1a1319; // deepest charcoal shadow / shadow-side rim
-const SMOKE_HI = 0x8a756f; // warm ash top-left highlight crest on dense smoke
 
 // Stage 2 opaque ground crater palette (3 dark colours, ΔV >= 0.25 vs grass/sand/dirt/tarmac).
 const CRATER_PIT = 0x0b090e; // V = 0.055 — deep black-charcoal blast pit
@@ -750,28 +750,6 @@ function fillFlameTongue(
     const t = i / steps;
     const r = Math.max(0.65, baseR * Math.pow(1 - t * 0.84, 0.78));
     fillEllipse(px, x0 + dx * len * t, y0 + dy * len * t, r, r, hex, emissiveAlpha);
-  }
-}
-
-function eraseDisc(px: Px2x, cx: number, cy: number, r: number): void {
-  if (r <= 0.3) return;
-  const x0 = Math.max(0, Math.floor(cx - r));
-  const x1 = Math.min(px.w - 1, Math.ceil(cx + r));
-  const y0 = Math.max(0, Math.floor(cy - r));
-  const y1 = Math.min(px.h - 1, Math.ceil(cy + r));
-  const r2 = r * r;
-  for (let y = y0; y <= y1; y++) {
-    const dy = y + 0.5 - cy;
-    for (let x = x0; x <= x1; x++) {
-      const dx = x + 0.5 - cx;
-      if (dx * dx + dy * dy <= r2) {
-        const o = (y * px.w + x) * 4;
-        px.rgba[o] = 0;
-        px.rgba[o + 1] = 0;
-        px.rgba[o + 2] = 0;
-        px.rgba[o + 3] = 0;
-      }
-    }
   }
 }
 
@@ -1578,336 +1556,61 @@ function bakeX2V8FxSprites1x(out: Map<string, BakedSprite2x>): void {
 // 2. Native-Size Multi-Stage Explosions (24×24 8f, 44×44 10f, 72×72 12f)
 // ─────────────────────────────────────────────────────────────────────────────
 
-interface ExplosionLobeTrack {
-  /** Radial direction angle (radians). */
-  readonly angle: number;
-  /** Radial reach at peak smoke dispersal, as fraction of `maxR`. */
-  readonly reach: number;
-  /** Base puff radius as fraction of `maxR`. */
-  readonly size: number;
-  /** Cooling offset (`-0.14 .. +0.16`). */
-  readonly heatBias: number;
-  /** Organic bump seed angle. */
-  readonly seed: number;
-  /** Clump group (0..3) — lobes in the same clump stay clustered during smoke breakup! */
-  readonly clump: 0 | 1 | 2 | 3;
-  /** Ring tier: 0 = inner core, 1 = mid fireball, 2 = outer rolling smoke/fire. */
-  readonly tier: 0 | 1 | 2;
-}
-
-const SM_TRACKS: readonly ExplosionLobeTrack[] = [
-  { angle: -0.4, reach: 0.08, size: 0.48, heatBias: 0.16, seed: 0.5, clump: 0, tier: 0 },
-  { angle: -2.42, reach: 0.54, size: 0.38, heatBias: 0.06, seed: 1.2, clump: 0, tier: 1 },
-  { angle: -0.92, reach: 0.58, size: 0.4, heatBias: 0.04, seed: 2.7, clump: 1, tier: 1 },
-  { angle: 0.38, reach: 0.56, size: 0.37, heatBias: -0.02, seed: 4.1, clump: 2, tier: 1 },
-  { angle: 1.72, reach: 0.54, size: 0.36, heatBias: -0.06, seed: 5.0, clump: 3, tier: 1 },
-  { angle: 2.78, reach: 0.62, size: 0.34, heatBias: -0.04, seed: 0.9, clump: 0, tier: 2 },
-];
-
-const MD_TRACKS: readonly ExplosionLobeTrack[] = [
-  { angle: -2.1, reach: 0.09, size: 0.42, heatBias: 0.18, seed: 0.4, clump: 0, tier: 0 },
-  { angle: 0.9, reach: 0.11, size: 0.38, heatBias: 0.14, seed: 2.1, clump: 2, tier: 0 },
-  { angle: -2.68, reach: 0.44, size: 0.36, heatBias: 0.09, seed: 1.1, clump: 0, tier: 1 },
-  { angle: -1.32, reach: 0.48, size: 0.38, heatBias: 0.06, seed: 3.0, clump: 1, tier: 1 },
-  { angle: -0.08, reach: 0.46, size: 0.35, heatBias: 0.02, seed: 4.4, clump: 2, tier: 1 },
-  { angle: 1.18, reach: 0.45, size: 0.36, heatBias: -0.02, seed: 5.3, clump: 3, tier: 1 },
-  { angle: 2.38, reach: 0.48, size: 0.35, heatBias: -0.04, seed: 0.8, clump: 0, tier: 1 },
-  { angle: -2.18, reach: 0.68, size: 0.3, heatBias: -0.04, seed: 2.5, clump: 0, tier: 2 },
-  { angle: -0.95, reach: 0.72, size: 0.29, heatBias: -0.06, seed: 3.8, clump: 1, tier: 2 },
-  { angle: 0.36, reach: 0.68, size: 0.31, heatBias: -0.08, seed: 5.1, clump: 2, tier: 2 },
-  { angle: 1.62, reach: 0.7, size: 0.28, heatBias: -0.1, seed: 1.6, clump: 3, tier: 2 },
-  { angle: 2.86, reach: 0.64, size: 0.27, heatBias: -0.06, seed: 4.0, clump: 0, tier: 2 },
-];
-
-const LG_TRACKS: readonly ExplosionLobeTrack[] = [
-  { angle: -2.35, reach: 0.08, size: 0.38, heatBias: 0.18, seed: 0.3, clump: 0, tier: 0 },
-  { angle: 0.75, reach: 0.1, size: 0.36, heatBias: 0.15, seed: 2.4, clump: 2, tier: 0 },
-  { angle: -2.8, reach: 0.4, size: 0.34, heatBias: 0.1, seed: 1.0, clump: 0, tier: 1 },
-  { angle: -1.72, reach: 0.44, size: 0.36, heatBias: 0.08, seed: 2.2, clump: 1, tier: 1 },
-  { angle: -0.62, reach: 0.42, size: 0.33, heatBias: 0.04, seed: 3.5, clump: 1, tier: 1 },
-  { angle: 0.42, reach: 0.43, size: 0.35, heatBias: 0.01, seed: 4.7, clump: 2, tier: 1 },
-  { angle: 1.52, reach: 0.41, size: 0.34, heatBias: -0.03, seed: 5.6, clump: 3, tier: 1 },
-  { angle: 2.52, reach: 0.44, size: 0.32, heatBias: -0.05, seed: 0.8, clump: 0, tier: 1 },
-  { angle: -2.42, reach: 0.68, size: 0.3, heatBias: -0.04, seed: 1.7, clump: 0, tier: 2 },
-  { angle: -1.92, reach: 0.72, size: 0.27, heatBias: -0.07, seed: 2.9, clump: 0, tier: 2 },
-  { angle: -1.05, reach: 0.74, size: 0.29, heatBias: -0.06, seed: 4.2, clump: 1, tier: 2 },
-  { angle: -0.18, reach: 0.69, size: 0.3, heatBias: -0.08, seed: 5.4, clump: 2, tier: 2 },
-  { angle: 0.82, reach: 0.73, size: 0.29, heatBias: -0.1, seed: 0.6, clump: 2, tier: 2 },
-  { angle: 1.92, reach: 0.68, size: 0.3, heatBias: -0.12, seed: 3.1, clump: 3, tier: 2 },
-  { angle: 2.38, reach: 0.72, size: 0.26, heatBias: -0.09, seed: 1.9, clump: 3, tier: 2 },
-  { angle: 2.98, reach: 0.66, size: 0.27, heatBias: -0.05, seed: 4.9, clump: 0, tier: 2 },
-];
-
 /**
- * Paint a single native-1× Toaplan / Fire Shark / Metal Slug flat-shaded explosion frame.
- *
- * Pass 3 craft upgrades:
- *  - Frame 0: chunkier, wider asymmetric starburst burst (less needle-spiky, more hot arcade punch)
- *  - Frame 1: bold, lumpy, scalloped Fire Shark fireball (`fireshark_md_demo_4.png` style) bursting with
- *    orange-red outer lobes around an irregular multi-puff blazing white-yellow heart — NO smooth white ball!
- *  - Frames 4–6: sculptural internal crescent highlights (`EXP_YELLOW` on hot billows + dark `EXP_CRIMSON`
- *    under-folds between inner/outer billows) so mid-peak frames read as 3D rolling clouds, never flat orange
- *  - Final 2 frames: clumps merge into 3–4 readable rolling charcoal wisps rather than tiny scattered dots
+ * Blit a committed 1× Nano Banana 3 palette-locked explosion or smoke frame (`nb3ExplosionsData.ts`)
+ * onto `px`, synthesizing the matching additive bloom emissive mask on ignition flash frames
+ * (`sm`: f0..1, `md`: f0..2, `lg`: f0..2; `flashTier === 0` leaves late smoke & puffs matte).
  */
-function paintV8Explosion1x(
+function paintNb3VfxFrame1x(
   px: Px2x,
-  frame: number,
-  totalFrames: number,
-  tracks: readonly ExplosionLobeTrack[],
-  sizeClass: 'sm' | 'md' | 'lg',
+  id: Nb3VfxFrameId,
+  flashTier: 0 | 1 | 2 | 3 = 0,
 ): void {
-  const size = px.w;
-  const cx = size * 0.5;
-  const cy = size * 0.5;
-  const maxR = size * 0.46;
-  const p = frame / Math.max(1, totalFrames - 1); // 0..1
+  const indices = decodeNb3VfxFrame(id);
+  const w = px.w;
+  const h = px.h;
 
-  // ── Frame 0: Chunky asymmetric ignition starburst + additive bloom ──
-  if (frame === 0) {
-    const coreR = maxR * (sizeClass === 'sm' ? 0.56 : 0.52);
-    for (let y = 0; y < size; y++) {
+  // Additive radial outer bloom on flash frames (f0 intense starburst, f1 fiery burst, f2 warm glow)
+  if (flashTier > 0) {
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const maxR = w * 0.46;
+    const bloomR = maxR * (flashTier === 1 ? 0.88 : flashTier === 2 ? 0.92 : 0.78);
+    const peakBloom = flashTier === 1 ? 155 : flashTier === 2 ? 110 : 68;
+    const bloomCol = flashTier <= 2 ? EXP_YELLOW : EXP_ORANGE;
+    for (let y = 0; y < h; y++) {
       const dy = y + 0.5 - cy;
-      for (let x = 0; x < size; x++) {
-        const dx = x + 0.5 - cx;
-        const d = Math.hypot(dx, dy);
-        if (d <= coreR * 1.48) {
-          const a = Math.round(Math.max(0, 1 - d / (coreR * 1.48)) * 165);
-          if (a > 12) px.setEmissive(x, y, EXP_YELLOW, a);
-        }
-      }
-    }
-    const rays: readonly (readonly [number, number, number])[] = [
-      [-2.52, 0.82, 0.42],
-      [-1.36, 0.88, 0.44],
-      [-0.3, 0.78, 0.38],
-      [0.64, 0.86, 0.42],
-      [1.76, 0.76, 0.4],
-      [2.8, 0.82, 0.38],
-    ];
-    for (const [ang, lenF, rF] of rays) {
-      fillFlameTongue(px, cx, cy, ang, maxR * lenF, coreR * rF, EXP_RED);
-    }
-    fillPuff(px, cx, cy, coreR * 1.04, EXP_RED, 0.7);
-    for (const [ang, lenF, rF] of rays) {
-      fillFlameTongue(px, cx, cy, ang, maxR * lenF * 0.84, coreR * rF * 0.82, EXP_ORANGE);
-    }
-    fillPuff(px, cx - 0.4, cy - 0.4, coreR * 0.9, EXP_ORANGE, 1.4);
-    for (const [ang, lenF, rF] of rays) {
-      fillFlameTongue(px, cx, cy, ang, maxR * lenF * 0.68, coreR * rF * 0.62, EXP_YELLOW, 210);
-    }
-    fillPuff(px, cx - 0.4, cy - 0.4, coreR * 0.74, EXP_YELLOW, 2.2, 220);
-    for (const [ang, lenF, rF] of rays) {
-      fillFlameTongue(px, cx, cy, ang, maxR * lenF * 0.48, coreR * rF * 0.44, EXP_CREAM, 240);
-    }
-    fillPuff(px, cx - 0.3, cy - 0.3, coreR * 0.56, EXP_CREAM, 0.5, 245);
-    fillPuff(px, cx - 0.3, cy - 0.3, coreR * 0.4, EXP_WHITE, 1.8, 255);
-    pruneOrphans(px);
-    return;
-  }
-
-  // ── Frames 1..N-1: Unified flat-shaded cloud masses -> rolling smoke breakup ──
-  const isFlashFrame = frame === 1 || (frame === 2 && sizeClass !== 'sm');
-  const expand = frame === 1 ? 0.56 : Math.pow(Math.min(1, (frame + 0.45) / (totalFrames * 0.64)), 0.64);
-  const smokePhase = Math.max(0, (p - 0.46) / 0.54);
-
-  interface LiveLobe {
-    x: number;
-    y: number;
-    r: number;
-    heat: number;
-    seed: number;
-    tier: 0 | 1 | 2;
-    clump: 0 | 1 | 2 | 3;
-  }
-
-  const activeLobes: LiveLobe[] = [];
-  const clumpFadeDelay = [0.58, 0.72, 0.52, 0.66] as const;
-
-  for (let i = 0; i < tracks.length; i++) {
-    const tr = tracks[i]!;
-    if (tr.tier === 0 && p > 0.5) continue;
-    // Drop inner-ring remnants early on the final 2 frames so smoke finishes as 3–4 coherent outer wisps, never scattered dots
-    if (sizeClass !== 'sm' && tr.tier === 1 && p > 0.84) continue;
-
-    const tierReachScale =
-      frame === 1
-        ? tr.tier === 2
-          ? 0.96
-          : tr.tier === 1
-            ? 0.92
-            : 0.6
-        : tr.tier === 2
-          ? 1.04 + smokePhase * 0.12
-          : tr.tier === 1
-            ? 0.94 + smokePhase * 0.16
-            : 0.7;
-    const dist = maxR * tr.reach * expand * tierReachScale;
-
-    const fadeStart = clumpFadeDelay[tr.clump]!;
-    const decay = p > fadeStart ? Math.max(0, 1 - (p - fadeStart) / (1.18 - fadeStart)) : 1;
-    // Keep 2–3 coherent wispy charcoal smoke clumps clearly readable on the final frame
-    const keepLastClump =
-      p > 0.86 &&
-      ((tr.tier === 2 && (tr.clump === 1 || tr.clump === 3)) ||
-        (sizeClass === 'sm' && tr.tier === 1 && (tr.clump === 1 || tr.clump === 3)));
-    const lastFrameFloor = keepLastClump ? (sizeClass === 'sm' ? 0.52 : 0.42) : 0;
-    const effectiveDecay = Math.max(lastFrameFloor, decay);
-
-    const growth = frame === 1 ? 0.88 : Math.sin(Math.min(1, p * 2.1 + 0.32) * Math.PI * 0.5);
-    const r =
-      maxR *
-      tr.size *
-      (0.56 + 0.5 * growth) *
-      (tr.tier === 0 ? Math.max(0, 1 - p * 1.85) : effectiveDecay);
-    if (r < 1.35) continue;
-
-    const heat = 1.06 - p * 1.24 + tr.heatBias + (frame === 1 ? 0.16 : 0);
-    const rise = smokePhase * maxR * 0.1 * (tr.tier === 2 ? 1.15 : 0.75);
-    activeLobes.push({
-      x: cx + Math.cos(tr.angle) * dist,
-      y: cy + Math.sin(tr.angle) * dist - rise,
-      r,
-      heat,
-      seed: tr.seed + frame * 0.18,
-      tier: tr.tier,
-      clump: tr.clump,
-    });
-  }
-
-  // Additive outer bloom on flash frames (f1 tight fiery halo, f2 med/lg warm glow)
-  if (isFlashFrame) {
-    const bloomR = maxR * (frame === 1 ? 0.92 : 0.78);
-    const peakBloom = frame === 1 ? 115 : 70;
-    for (let y = 0; y < size; y++) {
-      const dy = y + 0.5 - cy;
-      for (let x = 0; x < size; x++) {
+      for (let x = 0; x < w; x++) {
         const dx = x + 0.5 - cx;
         const d = Math.hypot(dx, dy);
         if (d <= bloomR) {
           const a = Math.round((1 - d / bloomR) * peakBloom);
-          if (a > 12) px.setEmissive(x, y, frame === 1 ? EXP_YELLOW : EXP_ORANGE, a);
+          if (a > 12) px.setEmissive(x, y, bloomCol, a);
         }
       }
     }
   }
 
-  activeLobes.sort((a, b) => b.tier - a.tier || a.heat - b.heat);
-
-  // ── PASS A: Unified outer shadow / dark rolling underside ──
-  for (const lb of activeLobes) {
-    const col = lb.heat > 0.42 ? EXP_CRIMSON : EXP_DARK;
-    const off = Math.min(2.0, lb.r * 0.12);
-    fillPuff(px, lb.x + off * 0.55, lb.y + off * 0.65, lb.r, col, lb.seed);
-  }
-
-  // ── PASS B: Unified outer body mass (crimson-red during fireball, charcoal smoke during breakup) ──
-  for (const lb of activeLobes) {
-    const col = lb.heat > 0.56 ? EXP_RED : lb.heat > 0.28 ? EXP_CRIMSON : EXP_SMOKE;
-    const off = Math.min(1.6, lb.r * 0.1);
-    fillPuff(px, lb.x - off * 0.35, lb.y - off * 0.4, lb.r * 0.9, col, lb.seed + 0.25);
-  }
-
-  // ── PASS C: Warm ash top-left highlights on rolling charcoal smoke lobes ──
-  for (const lb of activeLobes) {
-    if (lb.heat > 0.34) continue;
-    const off = lb.r * 0.22;
-    fillPuff(px, lb.x - off, lb.y - off * 1.05, lb.r * 0.62, EXP_ASH, lb.seed + 0.6);
-  }
-
-  // ── PASS D: Unified fiery orange-red billowing clouds (shifted toward blast core + top-left) ──
-  for (const lb of activeLobes) {
-    if (lb.heat <= 0.18) continue;
-    const toCx = cx - lb.x;
-    const toCy = cy - lb.y;
-    const toLen = Math.hypot(toCx, toCy) || 1;
-    const dirX = (toCx / toLen) * 0.62 - 0.38;
-    const dirY = (toCy / toLen) * 0.62 - 0.38;
-
-    if (lb.heat > 0.5) {
-      const off = lb.r * 0.16;
-      fillPuff(px, lb.x + dirX * off, lb.y + dirY * off, lb.r * 0.78, EXP_ORANGE, lb.seed + 0.5);
-    } else if (lb.heat > 0.28) {
-      const off = lb.r * 0.24;
-      fillPuff(px, lb.x + dirX * off, lb.y + dirY * off, lb.r * 0.6, EXP_RED, lb.seed + 0.5);
-    } else {
-      const off = lb.r * 0.26;
-      fillEllipse(px, lb.x + dirX * off, lb.y + dirY * off, lb.r * 0.36, lb.r * 0.34, EXP_CRIMSON, 0);
-    }
-  }
-
-  // ── PASS E: Sculptural internal dark crimson under-folds + golden-yellow crescent highlights ──
-  for (const lb of activeLobes) {
-    if (lb.heat <= 0.36) continue;
-    const toCx = cx - lb.x;
-    const toCy = cy - lb.y;
-    const toLen = Math.hypot(toCx, toCy) || 1;
-    const dirX = (toCx / toLen) * 0.64 - 0.36;
-    const dirY = (toCy / toLen) * 0.64 - 0.36;
-    // Subtle dark crimson fold tucked on the outer bottom-right cheek of mid-ring billows (gives Metal Slug volume!)
-    if (lb.tier === 1 && p >= 0.25 && p <= 0.6 && lb.r >= 5.0) {
-      fillEllipse(px, lb.x - dirX * lb.r * 0.28 + 0.8, lb.y - dirY * lb.r * 0.28 + 0.8, lb.r * 0.38, lb.r * 0.34, EXP_RED, 0);
-    }
-    const off = lb.r * 0.24;
-    if (lb.heat > 0.6) {
-      fillPuff(px, lb.x + dirX * off, lb.y + dirY * off, lb.r * 0.58, EXP_YELLOW, lb.seed + 0.9, isFlashFrame ? 175 : 65);
-    } else if (lb.heat > 0.42) {
-      fillPuff(px, lb.x + dirX * off, lb.y + dirY * off, lb.r * 0.48, EXP_ORANGE, lb.seed + 0.9);
-      if (lb.tier <= 1) {
-        fillEllipse(px, lb.x + dirX * (off + lb.r * 0.12), lb.y + dirY * (off + lb.r * 0.12), lb.r * 0.3, lb.r * 0.28, EXP_YELLOW, 0);
-      }
-    }
-  }
-
-  // ── PASS F: Blazing incandescent fireball heart (lumpy multi-lobe Fire Shark core!) ──
-  if (p <= 0.44) {
-    const coreScale = frame === 1 ? 0.45 : Math.max(0.2, 0.44 - p * 0.72);
-    const coreR = maxR * coreScale;
-    fillPuff(px, cx - 0.4, cy - 0.4, coreR, EXP_YELLOW, frame * 1.3 + 0.6, isFlashFrame ? 200 : 85);
-    if (frame === 1) {
-      // Irregular 3-lobe blazing cream-white core surrounded by chunky orange-yellow scallops (never a plain ball!)
-      fillPuff(px, cx - coreR * 0.28, cy - coreR * 0.22, coreR * 0.64, EXP_CREAM, 0.7, 235);
-      fillPuff(px, cx + coreR * 0.26, cy + coreR * 0.16, coreR * 0.58, EXP_CREAM, 2.8, 235);
-      fillPuff(px, cx - coreR * 0.1, cy - coreR * 0.1, coreR * 0.52, EXP_WHITE, 1.6, 255);
-    } else if (p <= 0.3) {
-      fillPuff(px, cx - 0.5, cy - 0.5, coreR * 0.62, EXP_CREAM, frame * 1.6, isFlashFrame ? 185 : 0);
-      if (sizeClass === 'lg' && frame === 2) {
-        fillPuff(px, cx - 0.4, cy - 0.4, coreR * 0.38, EXP_WHITE, 2.4, 225);
-      }
-    }
-  }
-
-  // ── PASS G: Organic asymmetric breakup gaps ──
-  if (p >= 0.5) {
-    const holeT = Math.min(1, (p - 0.5) / 0.38);
-    const baseHole = maxR * (0.1 + 0.24 * holeT);
-    const gapAngles = [-1.5, 0.12, 1.45, 2.65];
-    eraseDisc(px, cx + maxR * 0.06, cy - maxR * 0.04, baseHole * 0.8);
-    for (let g = 0; g < gapAngles.length; g++) {
-      const ga = gapAngles[g]! + frame * 0.06;
-      const gd = baseHole * (0.65 + (g % 2) * 0.42);
-      eraseDisc(px, cx + Math.cos(ga) * gd, cy + Math.sin(ga) * gd, baseHole * (0.56 + (g % 3) * 0.14));
-    }
-  }
-
-  // ── PASS H: Crisp selective outer silhouette polish ──
-  applySelectiveRim(px, p > 0.42 ? EXP_DARK : EXP_CRIMSON, p > 0.55 ? EXP_SMOKE : EXP_RED);
-  pruneOrphans(px);
-
-  // ── PASS I: Crisp flying ballistic hot sparks on expansion frames ──
-  if (frame >= 1 && p <= 0.56) {
-    const sparkCount = sizeClass === 'lg' ? 8 : sizeClass === 'md' ? 6 : 4;
-    for (let k = 0; k < sparkCount; k++) {
-      const ang = (k / sparkCount) * Math.PI * 2 + 0.42 + (k & 1) * 0.24;
-      const dist = maxR * (0.68 + 0.3 * expand) * (0.88 + (k % 3) * 0.06);
-      const sx = Math.round(cx + Math.cos(ang) * dist);
-      const sy = Math.round(cy + Math.sin(ang) * dist);
-      const col = k % 3 === 0 ? EXP_CREAM : k % 2 === 0 ? EXP_YELLOW : EXP_ORANGE;
-      if (sx >= 1 && sx < size - 2 && sy >= 1 && sy < size - 2) {
-        px.set(sx, sy, col, 255);
-        const dx = Math.round(Math.cos(ang));
-        const dy = Math.round(Math.sin(ang));
-        px.set(sx + dx, sy + dy, EXP_ORANGE, 255);
-        if (isFlashFrame) px.setEmissive(sx, sy, col, 210);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = indices[y * w + x]!;
+      if (idx === 0) continue;
+      const hex = NB3_EXP_PALETTE[idx]!;
+      px.set(x, y, hex, 255);
+      if (flashTier > 0) {
+        if (idx === 1) {
+          // EXP_WHITE incandescent blast core
+          px.setEmissive(x, y, EXP_WHITE, 255);
+        } else if (idx === 2) {
+          // EXP_CREAM inner flash corona
+          px.setEmissive(x, y, EXP_CREAM, flashTier === 1 ? 245 : flashTier === 2 ? 230 : 185);
+        } else if (idx === 3) {
+          // EXP_YELLOW solar fireball crest
+          px.setEmissive(x, y, EXP_YELLOW, flashTier === 1 ? 215 : flashTier === 2 ? 175 : 120);
+        } else if (idx === 4 && flashTier === 1) {
+          // EXP_ORANGE shock spikes on f0
+          px.setEmissive(x, y, EXP_ORANGE, 95);
+        }
       }
     }
   }
@@ -2142,65 +1845,6 @@ function paintV8Fire1x(px: Px2x, frame: number): void {
     px.set(sparkX, sparkY + 1, FLAME_ORANGE, 255);
     px.setEmissive(sparkX, sparkY, FLAME_YELLOW, 200);
   }
-  pruneOrphans(px);
-}
-
-/** Paint one of 4 chunky flat-shaded pixel-art smoke puff frames (`12×12` small or `20×20` large). Pass 2: natural cumulus curls, no donut hole! */
-function paintV8SmokePuff1x(px: Px2x, frame: number, large: boolean): void {
-  const s = px.w;
-  const cx = s * 0.5;
-  const cy = s * 0.5;
-  const r = large ? 4.8 : 2.9;
-
-  // 4-frame puff progression: tight emerging puff -> full billowing cumulus -> curling diagonal plume -> 2 cohesive drifting wisps
-  const lobes: readonly (readonly [number, number, number])[] =
-    frame === 0
-      ? [
-          [0, 0.4, r * 0.92],
-          [-r * 0.42, 0.05, r * 0.68],
-          [r * 0.4, -0.22, r * 0.6],
-        ]
-      : frame === 1
-        ? [
-            [-r * 0.12, -r * 0.14, r * 1.1],
-            [-r * 0.65, r * 0.22, r * 0.84],
-            [r * 0.6, -0.2, r * 0.78],
-            [r * 0.18, r * 0.52, r * 0.76],
-          ]
-        : frame === 2
-          ? [
-              [-r * 0.62, -r * 0.42, r * 0.96],
-              [r * 0.36, -r * 0.36, r * 0.82],
-              [-r * 0.56, r * 0.32, r * 0.72],
-              [r * 0.48, r * 0.46, r * 0.76],
-            ]
-          : [
-              [-r * 0.58, -r * 0.46, r * 0.78],
-              [-r * 0.14, -r * 0.56, r * 0.56],
-              [r * 0.54, r * 0.36, r * 0.7],
-              [r * 0.14, r * 0.56, r * 0.52],
-            ];
-
-  // Shadow underside (bottom-right)
-  for (const [lx, ly, lr] of lobes) {
-    fillEllipse(px, cx + lx + 0.6, cy + ly + 0.7, lr, lr * 0.95, EXP_DARK);
-  }
-  // Mid charcoal soot mass
-  for (const [lx, ly, lr] of lobes) {
-    fillEllipse(px, cx + lx - 0.15, cy + ly - 0.15, lr * 0.88, lr * 0.84, EXP_SMOKE);
-  }
-  // Top-left warm ash highlight
-  for (const [lx, ly, lr] of lobes) {
-    fillEllipse(px, cx + lx - lr * 0.26, cy + ly - lr * 0.28, lr * 0.6, lr * 0.56, EXP_ASH);
-    if (frame <= 1 && lr >= 2.2) {
-      fillEllipse(px, cx + lx - lr * 0.36, cy + ly - lr * 0.38, lr * 0.3, lr * 0.28, SMOKE_HI);
-    }
-  }
-  // Pass 3: organic C-shaped outer curl notch on frame 2 (zero center donut hole!)
-  if (frame === 2) {
-    eraseDisc(px, cx + r * 0.68, cy + r * 0.04, r * 0.42);
-  }
-  applySelectiveRim(px, EXP_DARK, EXP_SMOKE);
   pruneOrphans(px);
 }
 
@@ -2952,15 +2596,21 @@ export function bakeV8FxSprites1x(): Map<string, BakedSprite2x> {
   bakeX2V8FxSprites1x(out); // x2: torch gouts + overhaul variants
   bakeP1V8FxSprites1x(out); // p1: wing pods, afterburners, steam jets, ordnance, wingman shots
 
-  // 4. Native-size explosions: small 24×24 (8f), medium 44×44 (10f), large 72×72 (12f)
+  // 4. Native-size NB3 16-bit explosions: small 24×24 (8f), medium 44×44 (10f), large 72×72 (12f)
   for (let f = 0; f < 8; f++) {
-    bake1x(out, V8_EXP_SM_IDS[f]!, 24, 24, 'L5_ExplosionsPickups', (px) => paintV8Explosion1x(px, f, 8, SM_TRACKS, 'sm'));
+    const id = V8_EXP_SM_IDS[f]!;
+    const flashTier = f === 0 ? 1 : f === 1 ? 2 : 0;
+    bake1x(out, id, 24, 24, 'L5_ExplosionsPickups', (px) => paintNb3VfxFrame1x(px, id, flashTier));
   }
   for (let f = 0; f < 10; f++) {
-    bake1x(out, V8_EXP_MD_IDS[f]!, 44, 44, 'L5_ExplosionsPickups', (px) => paintV8Explosion1x(px, f, 10, MD_TRACKS, 'md'));
+    const id = V8_EXP_MD_IDS[f]!;
+    const flashTier = f === 0 ? 1 : f === 1 ? 2 : f === 2 ? 3 : 0;
+    bake1x(out, id, 44, 44, 'L5_ExplosionsPickups', (px) => paintNb3VfxFrame1x(px, id, flashTier));
   }
   for (let f = 0; f < 12; f++) {
-    bake1x(out, V8_EXP_LG_IDS[f]!, 72, 72, 'L5_ExplosionsPickups', (px) => paintV8Explosion1x(px, f, 12, LG_TRACKS, 'lg'));
+    const id = V8_EXP_LG_IDS[f]!;
+    const flashTier = f === 0 ? 1 : f === 1 ? 2 : f === 2 ? 3 : 0;
+    bake1x(out, id, 72, 72, 'L5_ExplosionsPickups', (px) => paintNb3VfxFrame1x(px, id, flashTier));
   }
 
   // 5. Opaque ground craters (12, 20, 28, 40 px) & water oil slicks (20, 28, 40 px)
@@ -2972,11 +2622,13 @@ export function bakeV8FxSprites1x(): Map<string, BakedSprite2x> {
   bake1x(out, 'v8_water_slick_28', 28, 28, 'L1_GroundFX', (px) => paintV8WaterSlick1x(px, 28));
   bake1x(out, 'v8_water_slick_40', 40, 40, 'L1_GroundFX', (px) => paintV8WaterSlick1x(px, 40));
 
-  // 6. 4-frame fire (12×14) & 4-frame pixel-art smoke puffs (12×12 small, 20×20 large)
+  // 6. 4-frame fire (12×14) & 4-frame NB3 pixel-art smoke puffs (12×12 small, 20×20 large)
   for (let f = 0; f < 4; f++) {
+    const smId = V8_SMOKE_SM_IDS[f]!;
+    const lgId = V8_SMOKE_LG_IDS[f]!;
     bake1x(out, V8_FIRE_IDS[f]!, 12, 14, 'L5_ExplosionsPickups', (px) => paintV8Fire1x(px, f), 0.5, 0.85);
-    bake1x(out, V8_SMOKE_SM_IDS[f]!, 12, 12, 'L1_GroundFX', (px) => paintV8SmokePuff1x(px, f, false));
-    bake1x(out, V8_SMOKE_LG_IDS[f]!, 20, 20, 'L1_GroundFX', (px) => paintV8SmokePuff1x(px, f, true));
+    bake1x(out, smId, 12, 12, 'L1_GroundFX', (px) => paintNb3VfxFrame1x(px, smId, 0));
+    bake1x(out, lgId, 20, 20, 'L1_GroundFX', (px) => paintNb3VfxFrame1x(px, lgId, 0));
   }
 
   // 7. Enemy muzzle flashes (3f × 2 sizes), directional streak sparks, 3f hit flash
