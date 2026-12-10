@@ -999,7 +999,11 @@ describe('1B boss DPS safety rail — exact 60-tick window (no 61-tick off-by-on
 /* Smoke: all 45 Overhauls × Lv 1..6 + 60 legal end builds            */
 /* ------------------------------------------------------------------ */
 
-describe('Refit v2 Wave 1 gate — every live handler fires the bare tier for any mask', () => {
+/** Weapons whose W2 seat has landed its cards (their own suites under `tests/sim/overhauls/` cover them). */
+const W2_LANDED: ReadonlySet<WeaponId> = new Set<WeaponId>(['wpn_flame']);
+const W1_GATED_WEAPON_IDS = WEAPON_IDS.filter((w) => !W2_LANDED.has(w));
+
+describe('Refit v2 Wave 1 gate — every still-gated live handler fires the bare tier for any mask', () => {
   function volleySignature(weaponId: WeaponId, level: WeaponLevel, mask: number): string {
     const { world, p, ctx } = makeWorld(weaponId, level, mask);
     fire(ctx, p);
@@ -1011,7 +1015,7 @@ describe('Refit v2 Wave 1 gate — every live handler fires the bare tier for an
   it('every legal mask (all partial + end builds) emits exactly the mask-0 volley at every level', () => {
     const masks = new Set<number>();
     for (let m = 1; m <= UPGRADE_MASK_ALL; m++) if (isLegalUpgradeMask(m)) masks.add(m);
-    for (const weaponId of WEAPON_IDS) {
+    for (const weaponId of W1_GATED_WEAPON_IDS) {
       for (const level of LEVELS) {
         const bare = volleySignature(weaponId, level, 0);
         expect(bare.length, `${weaponId} Lv${level}`).toBeGreaterThan(0);
@@ -1023,7 +1027,7 @@ describe('Refit v2 Wave 1 gate — every live handler fires the bare tier for an
   it('the boss expectation models every mask and FOCUS state as the bare tier; hit damage passes through', () => {
     const cx = PLAYFIELD_W_FX >> 1;
     const geo = { cx, cy: 78_000, tx: cx, ty: 78_000 + PROBE_DY_FX, tr: PROBE_RADIUS_FX };
-    for (const weaponId of WEAPON_IDS) {
+    for (const weaponId of W1_GATED_WEAPON_IDS) {
       const handler = WEAPON_BEHAVIORS[weaponId];
       for (const level of LEVELS) {
         const tierDef = getWeaponTier(TABLES.weapons[weaponId], level);
