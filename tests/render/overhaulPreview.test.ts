@@ -65,7 +65,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
   const spreadWallBank = (w: WeaponId, mask: number): boolean => w === 'wpn_spread' && (mask & (1 << 4)) !== 0;
   it('Refit v2: no card carries a preview signature; every legal mask previews the bare tier except Shrike Wall-Bank bounces', () => {
     expect(Object.keys(OVERHAUL_CARD_VISUALS)).toEqual([]);
-    for (const w of WEAPONS) {
+    for (const w of WEAPONS.filter((id) => id !== 'wpn_flame')) {
       const bare = patternFrameAt({ weaponId: w, level: 6 }, 90);
       for (let mask = 1; mask <= 0x1ff; mask++) {
         if (!isLegalUpgradeMask(mask)) continue;
@@ -94,6 +94,27 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     }
     const d = overhaulDelta('wpn_spread', fam(1, 1), fam(1, 2));
     expect(d.addedCards.map((c) => c.id)).toEqual(['wu_spread_slipstream_2']);
+  });
+
+  it('Refit v2 W2 wpn_flame: LANCE previews the 50% focused jet (+pierce), NAPALM a burning-ground flourish, BACKDRAFT the bare tier', () => {
+    const bare = patternFrameAt({ weaponId: 'wpn_flame', level: 6 }, 90);
+    for (let mask = 1; mask <= 0x1ff; mask++) {
+      if (!isLegalUpgradeMask(mask)) continue;
+      const spec = overhaulPreviewSpec('wpn_flame', mask);
+      const lance = (mask & fam(0, 3)) !== 0;
+      expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.orbit, spec.surge, spec.extraLanes, spec.wallBounces], `${mask}`).toEqual([
+        lance ? 5_000 : 10_000, 10_000, null, null, null, null, null, null,
+      ]);
+      expect(spec.reshapeFamily).toBe(lance ? 0 : -1);
+      expect(overhaulSignatures('wpn_flame', mask)).toEqual([]);
+      const kinds = previewBehaviorsForMask('wpn_flame', mask).map((b) => b.kind);
+      expect(kinds.includes('pierce'), `${mask}`).toBe(lance);
+      // Scorched Earth's patch radius previews as the ground splash under the burn.
+      expect(kinds.includes('burn'), `${mask}`).toBe((mask & fam(1, 3)) !== 0);
+      expect(kinds.includes('splash'), `${mask}`).toBe((mask & fam(1, 3)) !== 0);
+    }
+    expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(2, 3) }, 90)).toEqual(bare);
+    expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(0, 1) }, 90)).not.toEqual(bare);
   });
 
   it('family picks still read the highest owned rank per family (new Refit v2 ids) and ignore bits outside 0..8', () => {
