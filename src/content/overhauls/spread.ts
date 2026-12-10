@@ -37,7 +37,7 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Breach Cannon',
         subtitle: 'Capstone — breaching slug',
-        summary: 'With a target ahead within 96 px, the focused volley fuses into one armor-piercing slug that punches through a boss part into the next.',
+        summary: 'With a target ahead within 96 px, the focused volley fuses into one armor-piercing slug; boss damage a part cannot absorb punches through into the next.',
         bossDpsDeltaBps: 1_000,
         primitive: 'standard',
         params: {

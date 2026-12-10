@@ -168,6 +168,11 @@ export interface PlayerShotSlot {
   /** Boss parts this shot may pass through before a boss part stops its pierce (Breach Cannon, Rail Cannon). */
   bossPartPierce: number;
   /**
+   * Boss damage a piercing slug still carries into the next boss part: `-1` until it strikes one, then the overkill
+   * the last part could not absorb (one boss budget per slug, D-032).
+   */
+  bossCarrySub: number;
+  /**
    * Fired by a Module (Hijack Tether wingman): flat `damageSub` (no falloff), never runs the weapon's card hooks
    * and, with `isShrapnel`, never touches boss parts.
    */
@@ -416,6 +421,7 @@ export const PLAYER_SHOT_DEFAULTS = {
   orbitCenterPilot: -1,
   coreArmorBypass: false,
   bossPartPierce: 0,
+  bossCarrySub: -1,
   moduleShot: false,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 

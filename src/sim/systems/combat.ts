@@ -2141,9 +2141,13 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         else shot.pierceRemaining = 0;
         // Overhaul boss calibration: the volley realizes exactly T(mask) × the bare tier on this part (mask 0 = ×1).
         if (shot.upgradeMask !== 0) dmg = scaleBps(dmg, overhaulBossHitScaleBps(registry, handler, shooter, shot, e, shot.firedFocused));
+        // One boss budget per slug: after its first part, a slug only carries the overkill that part could not absorb.
+        if (shot.bossCarrySub >= 0) dmg = minInt(dmg, shot.bossCarrySub);
         dmg = applyBossBudget(world, registry, shooter, dmg);
         if (dmg <= 0) {
-          // Rail exhausted: the impact lands as a 0-damage clink without consuming the target for later ticks.
+          // Rail exhausted: the impact lands as a 0-damage clink without consuming the target for later ticks. A slug
+          // with no overkill left clinks each part it passes once.
+          if (shot.bossCarrySub === 0) pushHitUidRing(shot, e.uid);
           const clink = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
           if (clink !== null) {
             clink.armored = true;
@@ -2156,6 +2160,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         }
       }
 
+      if (e.bossPartId !== null) shot.bossCarrySub = maxInt(0, dmg - e.hpSub);
       e.hpSub -= dmg;
       e.lastHitSource = shot.isBombShrapnel ? 'bomb_shrapnel' : 'shot';
       e.lastHitPilot = shot.pilot;
