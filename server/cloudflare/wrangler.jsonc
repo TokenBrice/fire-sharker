@@ -1,0 +1,24 @@
+{
+  // Free-plan compatible Cloudflare Worker + SQLite-backed Durable Object relay.
+  // Deploy with: npx wrangler deploy --config server/cloudflare/wrangler.jsonc
+  "name": "fire-sharker-coop",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-01-01",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "COOP_ROOMS",
+        "class_name": "CoopRooms"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["CoopRooms"]
+    }
+  ],
+  "vars": {
+    "COOP_ORIGINS": "https://tokenbrice.github.io"
+  }
+}

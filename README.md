@@ -20,6 +20,24 @@ For two phones on the same Wi-Fi, run `pnpm dev --host 0.0.0.0` and open the dis
 
 ### Hosting the relay
 
-The static client can stay on GitHub Pages. Run one persistent Node process for the WebSocket relay with `pnpm install --frozen-lockfile` and `pnpm coop:relay`. The relay reads `PORT` (default 8787) and `HOST` (default 0.0.0.0), serves `/health`, and accepts WebSocket upgrades at `/coop`. Rooms live in memory and expire on process restart. Put the relay behind HTTPS with WebSocket upgrades enabled and set `COOP_ORIGINS=https://tokenbrice.github.io` (comma-separated for multiple origins).
+The static client stays on GitHub Pages. Clients on GitHub Pages show the room service as unavailable until the GitHub Actions repository variable `VITE_COOP_URL` is configured and Pages is rebuilt.
 
-Set the GitHub Actions repository variable `VITE_COOP_URL` to the public relay address, such as `wss://relay.example.org/coop`, then rebuild Pages. Clients on GitHub Pages show the room service as unavailable until this variable is configured.
+#### Cloudflare Workers + Durable Objects (recommended, Free plan)
+
+`server/cloudflare/` wraps the shared room protocol in a SQLite-backed Durable Object compatible with the Cloudflare Workers Free plan (zero cold starts, ~4.5+ hours/day of 2P combat on the free tier):
+
+1. Authenticate and deploy the Worker:
+   ```bash
+   npx wrangler login
+   npx wrangler deploy --config server/cloudflare/wrangler.jsonc
+   ```
+   Wrangler prints the Worker URL (for example `https://fire-sharker-coop.<your-subdomain>.workers.dev`). `COOP_ORIGINS` defaults to `https://tokenbrice.github.io` in `server/cloudflare/wrangler.jsonc`.
+2. Point GitHub Pages at the deployed relay and rebuild:
+   ```bash
+   gh variable set VITE_COOP_URL --body "wss://fire-sharker-coop.<your-subdomain>.workers.dev/coop"
+   gh workflow run pages.yml
+   ```
+
+#### Standalone Node process
+
+Alternatively, run one persistent Node process with `pnpm install --frozen-lockfile` and `pnpm coop:relay`. The relay reads `PORT` (default 8787) and `HOST` (default 0.0.0.0), serves `/health`, and accepts WebSocket upgrades at `/coop`. Put the relay behind HTTPS with WebSocket upgrades enabled, set `COOP_ORIGINS=https://tokenbrice.github.io` (comma-separated for multiple origins), set `VITE_COOP_URL` to `wss://<your-host>/coop`, and rebuild Pages.
