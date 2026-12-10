@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyNb3BossPack } from '../../tools/artgen/bosses/apply_nb3_boss.mjs';
+import { applyNb3UnitPack, listNb3UnitPacks } from '../../tools/artgen/apply_nb3_pack.mjs';
 import { buildPaletteEntries, hexToRgb } from '../../tools/artgen/clean.mjs';
 import {
   auditAsset,
@@ -11,6 +12,9 @@ import {
   extractDiffScarOverlay,
   floodKeyBackground,
   fuseTrackLBossHull,
+  quiltSeamlessTile,
+  recolorSpriteByRamps,
+  snapSeamlessPalette,
   wrapRivetedBezel,
   type RgbaImg,
 } from '../../tools/artgen/nb3.mjs';
@@ -169,16 +173,51 @@ describe('tools/artgen/nb3.mjs deterministic pixel-art bridge', () => {
     expect(lowFarShadowAlpha).toBe(0);
   });
 
+  it('quiltSeamlessTile + snapSeamlessPalette creates a 0-orphan opaque palette-locked seamless tile', () => {
+    const raw = makeImg(80, 80, '#38445a');
+    fillRect(raw, 10, 10, 28, 28, '#62728a');
+    fillRect(raw, 42, 36, 22, 24, '#93a4b8');
+    const q = quiltSeamlessTile(raw, 48, 48);
+    expect(q.width).toBe(48);
+    expect(q.height).toBe(48);
+    const snapped = snapSeamlessPalette(raw, 48, 48, PAL, { overlap: 12 });
+    expect(snapped.width).toBe(48);
+    expect(snapped.height).toBe(48);
+    expect(snapped.semiAlphaPixels).toBe(0);
+    expect(snapped.forbiddenMagenta).toBe(0);
+    expect(snapped.orphans).toBe(0);
+  });
+
+  it('recolorSpriteByRamps preserves exact 0-pixel alpha mask parity', () => {
+    const p1 = makeImg(12, 12, null);
+    fillRect(p1, 2, 2, 8, 8, '#b8202a');
+    fillRect(p1, 4, 4, 4, 4, '#f89828');
+    const p2 = recolorSpriteByRamps(p1, { '#b8202a': '#93a4b8', '#f89828': '#08e8dc' });
+    let alphaDiff = 0;
+    for (let i = 0; i < 144; i++) {
+      if ((p1.data[i * 4 + 3]! > 0) !== (p2.data[i * 4 + 3]! > 0)) alphaDiff++;
+    }
+    expect(alphaDiff).toBe(0);
+    expect(auditAsset(p2).colors.sort()).toEqual(['#08e8dc', '#93a4b8']);
+  });
+
   it('all 16 NB3 boss packs pass deterministic apply_nb3_boss --check byte-for-byte', () => {
     const spritesDir = resolve(__dirname, '../../assets/sprites');
-    const nb3Packs = readdirSync(spritesDir)
-      .filter((d) => existsSync(resolve(spritesDir, d, 'nb3_sources')))
+    const nb3BossPacks = readdirSync(spritesDir)
+      .filter((d) => d.endsWith('-boss') && existsSync(resolve(spritesDir, d, 'nb3_sources')))
       .sort();
-    expect(nb3Packs.length).toBe(16);
-    for (const pack of nb3Packs) {
+    expect(nb3BossPacks.length).toBe(16);
+    for (const pack of nb3BossPacks) {
       const res = applyNb3BossPack(pack, { checkOnly: true });
       expect(res.applied.length, `${pack} overlays`).toBeGreaterThanOrEqual(4);
       expect(res.machineColors, `${pack} machine colors`).toBeLessThanOrEqual(32);
+    }
+  });
+
+  it('all NB3 unit packs pass deterministic apply_nb3_pack --check byte-for-byte', () => {
+    for (const pack of listNb3UnitPacks()) {
+      const res = applyNb3UnitPack(pack, { checkOnly: true });
+      expect(res.applied.length, `${pack} unit overlays`).toBeGreaterThan(0);
     }
   });
 });
