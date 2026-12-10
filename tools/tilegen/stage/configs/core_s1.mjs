@@ -27,6 +27,7 @@ import { ORIGIN_X, SEA_ZONE } from '../../../../src/render/terrain/stageTiles/ge
 import { concreteSlab, quadUpper } from '../coded.mjs';
 import { hash, valueNoise } from '../lattice.mjs';
 import { canopyAndMeadow } from '../land.mjs';
+import { loadNb3BiomeTexture, pickNb3Index } from '../nb3_biome_tiles.mjs';
 import { CODE, DARKER, PAT, bayerAt, distanceField, rolesFromRamp, smoothCoast } from '../sea.mjs';
 
 export const mode = 'core';
@@ -704,7 +705,7 @@ function paintStoneBridgehead(r, W, H, by, rCenter, E, F, K, isSeaCode, isGrass,
 }
 
 /** Paint the golden sunlit dirt highway with wheel ruts, dressed stone kerbs, verge & elevated stone viaducts. */
-function paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSeaCode, isGrass, minWy = -Infinity, maxWy = Infinity) {
+function paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSeaCode, isGrass, minWy = -Infinity, maxWy = Infinity, nb3Earth = null) {
   for (let R = 0; R < H; R++) {
     const wy = worldYOfR(R);
     if (wy < minWy || wy > maxWy) continue;
@@ -747,13 +748,13 @@ function paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSeaCode, isGrass, min
       }
 
       if (adx <= ROAD_HALF_WIDTH) {
-        // Calm sunlit Toaplan golden dirt highway (clean smooth bands, restrained 2x2 wear patches, zero pixel speckle!)
+        // Calm sunlit Toaplan golden dirt highway textured with seamless 48x48 NB3 sandy earth & wheel ruts
         const rutDist = Math.abs(adx - 4.8);
-        const patch = valueNoise(lx, mod(wyMod, 336), 12, 61);
-        if (adx <= 2.0) r[p] = patch > 0.74 ? E[5] : E[4];
-        else if (rutDist <= 1.3) r[p] = patch < 0.30 ? E[1] : E[2];
-        else if (adx >= ROAD_HALF_WIDTH - 1.2) r[p] = dx < 0 ? E[2] : E[3];
-        else r[p] = patch > 0.78 ? E[4] : E[3];
+        const er = nb3Earth ? nb3Earth.sampleRank(px, wyMod) : 2;
+        if (adx <= 2.0) r[p] = er >= 4 ? E[5] : er <= 1 ? E[3] : E[4];
+        else if (rutDist <= 1.3) r[p] = er <= 1 ? E[1] : E[2];
+        else if (adx >= ROAD_HALF_WIDTH - 1.2) r[p] = dx < 0 ? E[2] : (er >= 3 ? E[3] : E[2]);
+        else r[p] = er >= 3 ? E[4] : er <= 0 ? E[2] : E[3];
       } else if (adx <= ROAD_HALF_WIDTH + 2.0) {
         const isJoint = (Math.floor(wy) % 12) === 0;
         if (isJoint) r[p] = E[7];
@@ -1485,11 +1486,16 @@ function paintFortressGateWall(r, W, H, pad, E, F, K, isSeaCode, isGrass) {
 
 // ── 6. Main Config Export ────────────────────────────────────────────────────────────────────────────────────────
 
-export function define({ P }) {
+export function define({ P, root }) {
   const { K } = P;
   const S = P.ramps.sea;     // 12 colours: jewel-teal river
   const F = P.ramps.foliage; // 11 colours: [0..5] blue-green pine, [6..10] sunlit emerald meadow
   const E = P.ramps.earth;   // 15 colours: [0..5] golden dirt/bank, [6..12] rock/stone/concrete, [13..14] iron/sleeper
+
+  // Committed 48x48 seamless NB3 Emerald Foothills textures mapped strictly onto core_s1 palette ramps
+  const nb3Meadow = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s1_meadow.png', P, F.slice(6, 11));
+  const nb3Canopy = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s1_canopy.png', P, F.slice(0, 6));
+  const nb3Earth = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s1_earth.png', P, E.slice(0, 6));
 
   const isBank = (c) => c === K || (c >= E[0] && c <= E[5]);
   const isGrass = (c) => c >= F[6] && c <= F[10];
@@ -1516,7 +1522,7 @@ export function define({ P }) {
     water: {
       material: RIVER,
       roles: rolesFromRamp(S),
-      weave: 'A',
+      weave: 'nb3_harbor',
       layers: riverLayers(),
       beach: { isSand: isBank, fill: E[3], wet: [E[0], E[1]] },
       hardEdgeTiles: /^(river_rock|deck_)/,
@@ -1554,11 +1560,11 @@ export function define({ P }) {
     },
     bases: (kit) => ({
       [RIVER]: [['river', new Uint8Array(256).fill(CODE.DEEP)]],
-      [BANK]: [['bank_v0', kit.tile('bank_v0')]],
-      [MEADOW]: [0, 1, 2].map((v) => [`meadow_v${v}`, kit.tile(`meadow_v${v}`)]),
-      // 3x3 seamless quilted PixelLab alpine spruce pine macro block (9 tiles, indexed by (col%3, row%3))
-      [PINE]: [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`pine_m_r${r}c${c}`, kit.tile(`pine_macro_r${r}c${c}`)])),
-      [DIRT]: [['dirt_v0', kit.tile('dirt_v0')]],
+      // Seamless 3x3 (48x48) NB3 Emerald Foothills textures (9 tiles each, indexed via pickNb3Index)
+      [BANK]: nb3Earth.baseEntries('bank'),
+      [MEADOW]: nb3Meadow.baseEntries('meadow'),
+      [PINE]: nb3Canopy.baseEntries('canopy'),
+      [DIRT]: nb3Earth.baseEntries('dirt'),
       // 3x3 seamless quilted PixelLab highland granite rock macro block (9 tiles, indexed by (col%3, row%3))
       [ROCK]: [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`rock_m_r${r}c${c}`, kit.tile(`rock_macro_r${r}c${c}`)])),
       [DECK]: [0, 1, 2].flatMap((v) =>
@@ -1566,23 +1572,22 @@ export function define({ P }) {
       ),
     }),
     transitions: [
-      { lo: RIVER, up: BANK, name: 'river_bank', make: (m, kit) => wangRiverBank(m, kit.tile('bank_v0')) },
+      { lo: RIVER, up: BANK, name: 'river_bank', make: (m) => wangRiverBank(m, nb3Earth.tiles[0]) },
       { lo: RIVER, up: ROCK, name: 'river_rock', make: (m, kit) => wangRiverRock(E, K, m, kit.tile('rock_v0')) },
       { lo: BANK, up: MEADOW, name: 'bank_meadow', make: (m, kit) => kit.wang('bank_meadow', m) },
       { lo: MEADOW, up: PINE, name: 'meadow_pine', make: (m, kit) => kit.wang('meadow_pine', m) },
       { lo: MEADOW, up: DIRT, name: 'meadow_dirt', make: (m, kit) => kit.wang('meadow_dirt', m) },
       { lo: MEADOW, up: ROCK, name: 'meadow_rock', make: (m, kit) => kit.wang('meadow_rock', m) },
-      { lo: MEADOW, up: DECK, name: 'meadow_deck', make: (m, kit) => wangGroundDeck(paving, F[1], F[6], m, kit.tile('meadow_v0')) },
+      { lo: MEADOW, up: DECK, name: 'meadow_deck', make: (m) => wangGroundDeck(paving, F[1], F[6], m, nb3Meadow.tiles[0]) },
       { lo: ROCK, up: DECK, name: 'rock_deck', make: (m, kit) => wangGroundDeck(paving, K, E[6], m, kit.tile('rock_v0')) },
     ],
     pickBase(m, ids, i, j) {
-      if (m === PINE || m === ROCK) {
+      if (m === MEADOW || m === PINE || m === BANK || m === DIRT) {
+        return ids[pickNb3Index(i, j)];
+      }
+      if (m === ROCK) {
         // Seamless 3x3 PixelLab macro tiling (note row j grows north, macro row 0 is north -> mod(2 - j, 3))
         return ids[mod(2 - j, 3) * 3 + mod(i, 3)];
-      }
-      if (m === MEADOW) {
-        const clump = hash(i >> 1, j >> 1, 41) < 0.25;
-        return ids[clump && hash(i, j, 42) < 0.5 ? 0 : 1 + Math.floor(hash(i, j, 43) * 2)];
       }
       if (m === DECK) {
         const stain = hash(i, j, 44) < 0.72 ? 0 : 1 + Math.floor(hash(i, j, 45) * 2);
@@ -1600,7 +1605,7 @@ export function define({ P }) {
         return { kind: 'rail_portal' };
       }
 
-      // 1. Pine canopy hard 5-px SE cast shadows & calm sunlit meadow (calmBelow 0.88 keeps meadow tiles super crisp & deduplicable!)
+      // 1. Forest canopy hard 5-px SE cast shadows & rim highlights (tufts: null preserves our painterly 48x48 NB3 meadow!)
       const cm = canopyAndMeadow(r, W, H, {
         isGrass,
         isCanopy,
@@ -1608,7 +1613,7 @@ export function define({ P }) {
         rimDark: F[0],
         shadowLen: 5,
         shadowOf: (c) => (c === F[10] ? F[7] : c === F[9] ? F[6] : c === F[8] ? F[1] : F[0]),
-        tufts: { codes: [F[7], F[9]], to: F[8], calmBelow: 0.88 },
+        tufts: null,
       });
 
       // 2. Boss Arena Deck (`boss_deck`)
@@ -1620,7 +1625,7 @@ export function define({ P }) {
 
       // 3. Seg 6 Fortress Approach (`fortress_approach`) — aligned 1:1 with boss_deck's 384-px cycle for clean tile dedup!
       if (chunk.id === 'fortress_approach') {
-        paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSea, isGrass, -64, 38);
+        paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSea, isGrass, -64, 38, nb3Earth);
         paintEastRailway(r, W, H, E, F, K, isSea, isGrass, 0, padRows * T + 38);
         paintFortressGateWall(r, W, H, padRows, E, F, K, isSea, isGrass);
         paintArmouredDeckBody(r, W, H, wyOfR, 80, APPROACH_H + padRows * T, E, F, K, false);
@@ -1630,20 +1635,6 @@ export function define({ P }) {
 
       // 4. Valley chunks (`valley_loop` & `valley_rail_loop`)
       const hasRail = chunk.id === 'valley_rail_loop';
-
-      // Broad calm highland pasture contour swells (112-px = 7x16 tile-aligned period, exact divisor of 1680!)
-      for (let R = 0; R < H; R++) {
-        const wy = mod(worldYOfR(R), 112);
-        for (let px = 0; px < W; px++) {
-          const p = R * W + px;
-          if (r[p] !== F[8]) continue;
-          const lx = px + ORIGIN_X;
-          if (lx < 46) continue;
-          const n = valueNoise(lx, wy, 56, 47) * 0.80 + valueNoise(lx, wy, 28, 49) * 0.20;
-          if (n > 0.64) r[p] = F[9];
-          if (n > 0.84) r[p] = F[10];
-        }
-      }
 
       // Dedicated rock outcrop relief & hard 5-px SE cast shadows onto meadow/dirt!
       applyRockReliefAndShadows(r, W, H, E, F, K, isGrass);
@@ -1669,7 +1660,7 @@ export function define({ P }) {
       }
 
       // Golden dirt highway + stone kerbs + elevated stone viaduct stretch
-      paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSea, isGrass);
+      paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSea, isGrass, -Infinity, Infinity, nb3Earth);
 
       // E-W Cross Feature 2: Winding Highland Mountain Stream flowing E-W into west river + stone arch culverts (wy 544 — right in mid & late view!)
       {

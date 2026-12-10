@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { readPng } from '../../../gfx/png.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { hash, readSemanticGrid, valueNoise } from '../lattice.mjs';
-import { reripple } from '../ripples.mjs';
+import { loadNb3BiomeTiles32, loadNb3BiomeTiles48, pickNb3Base32, pickNb3Base48 } from '../nb3_classic_biomes_build.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { S4_EW_SPURS, S4_TRACKS, paintStage4Architecture } from '../../../artgen/stages/classic_s4_rails.mjs';
 
@@ -130,9 +130,19 @@ export function define({ P }) {
     }
     return out;
   };
-  const CLIFF_TEX = readMat64(0, PL[1]);
-  const ROCK_TEX = readMat64(64, Rc[1]);
+  const CLIFF_TEX_ORIG = readMat64(0, PL[1]);
+  void CLIFF_TEX_ORIG;
   const TRENCH_TEX = readMat64(128, B[1]);
+
+  // NB3 seamless classic canyon & alpine textures (48x48 plateau, 32x32 rock/cliff/scrub/canopy for compact RAM!)
+  const nb3Plateau = loadNb3BiomeTiles48(ROOT, 'nb3_classic_gorge_rock.png', [PL[2], PL[3], PL[4], PL[5]], { prefix: 'nb3_s4_plateau', toneMap: [0, 1, 1, 2, 3] });
+  const nb3Scree = loadNb3BiomeTiles32(ROOT, 'nb3_classic_gorge_rock.png', [V[6], Rc[0], Rc[1], Rc[2], Rc[3]], { prefix: 'nb3_s4_scree', toneMap: [0, 1, 2, 3, 4] });
+  const nb3Mesa = loadNb3BiomeTiles32(ROOT, 'nb3_classic_gorge_rock.png', [PL[0], PL[1], PL[2], PL[3]], { prefix: 'nb3_s4_mesa', toneMap: [0, 1, 2, 3, 3] });
+  // Match canyon_scrub Wang edges seamlessly: olive sagebrush/pine tufts on ochre canyon plateau (no green square boxes!)
+  const nb3ScrubGrass = loadNb3BiomeTiles32(ROOT, 'nb3_classic_alpine_grass.png', [Sc[1], PL[3], PL[4]], { prefix: 'nb3_s4_scrub_grass', toneMap: [0, 1, 2] });
+  const nb3ScrubPine = loadNb3BiomeTiles32(ROOT, 'nb3_classic_pine_canopy.png', [Sc[0], Sc[1], PL[3], PL[4]], { prefix: 'nb3_s4_scrub_pine', toneMap: [0, 1, 2, 3] });
+  const CLIFF_TEX = nb3Mesa.patch64;
+  const ROCK_TEX = nb3Scree.patch64;
 
   const sem = readSemanticGrid(join(ROOT, 'src/content/classic/classicTilemaps.ts'), stage);
   const obstacles = buildLandmarkObstacles(sem);
@@ -220,7 +230,7 @@ export function define({ P }) {
     water: {
       material: WATER,
       roles: rolesFromRamp(SEA),
-      weave: 'A',
+      weave: 'nb3_harbor',
       beach: { isSand: isPlateauCode, fill: PL[3], wet: [PL[0], PL[1]] },
       lapLevel: 1,
       glint: ['D4', 'D5'],
@@ -263,10 +273,10 @@ export function define({ P }) {
     bases: (kit) => ({
       [WATER]: [['sea', new Uint8Array(256).fill(CODE.DEEP)]],
       [CHASM]: [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`chasm_macro_r${r}c${c}`, kit.tile(`chasm_macro_r${r}c${c}`)])),
-      [PLATEAU]: ['plateau_v0', 'plateau_v1', 'plateau_v2', 'plateau_v3'].map((id) => [id, kit.tile(id)]),
-      [SCREE]: ['scree_v0', 'scree_v1', 'scree_v2'].map((id) => [id, kit.tile(id)]),
-      [SCRUB]: [['scrub_v0', kit.tile('scrub_v0')]],
-      [MESA]: ['mesa_v0', 'mesa_v1'].map((id) => [id, kit.tile(id)]),
+      [PLATEAU]: nb3Plateau.tiles,
+      [SCREE]: nb3Scree.tiles,
+      [SCRUB]: [...nb3ScrubGrass.tiles, ...nb3ScrubPine.tiles],
+      [MESA]: nb3Mesa.tiles,
     }),
     transitions: [
       { lo: WATER, up: PLATEAU, name: 'water_canyon', make: (m, kit) => kit.wang('water_canyon', m) },
@@ -280,9 +290,11 @@ export function define({ P }) {
         const mod = (a, n) => ((a % n) + n) % n;
         return ids[mod(-j, 3) * 3 + mod(i, 3)];
       }
-      if (m === PLATEAU) {
-        const h = hash(i, j, 441);
-        return ids[h < 0.68 ? 0 : 1 + Math.floor(hash(i, j, 442) * (ids.length - 1))];
+      if (m === PLATEAU) return pickNb3Base48(ids, i, j);
+      if (m === SCREE || m === MESA) return pickNb3Base32(ids, i, j);
+      if (m === SCRUB) {
+        const dense = valueNoise(i, j, 5, 449) > 0.54;
+        return pickNb3Base32(dense ? ids.slice(4, 8) : ids.slice(0, 4), i, j);
       }
       return ids[Math.floor(hash(i, j, 450 + m) * ids.length)];
     },
@@ -324,9 +336,8 @@ export function define({ P }) {
       }
       for (let p = 0; p < N; p++) if (bastionMask[p]) { chasmMask[p] = 0; rockMask[p] = 0; }
 
-      // Calm sandstone plateau strata
-      const isPlainPlateau = (ti, tj) => [mats.get(ti, tj - 1), mats.get(ti + 1, tj - 1), mats.get(ti, tj), mats.get(ti + 1, tj)].every((m) => m === PLATEAU);
-      const strata = reripple(r, W, H, { isBase: isPlainPlateau, body: PL[4], lit: PL[4], dark: PL[3], codes: new Set([PL[3], PL[4], PL[5]]), salt: 471, levels: [0, 0, 1, 1], drift: 0.4 });
+      // NB3 48x48 seamless gorge rock already provides organic canyon plateau strata (no flat reripple overwrite!)
+      const strata = 0;
 
       const arch = paintStage4Architecture(r, W, H, {
         C: { K, V, P: PL, R: Rc, S: Sc, B, G, M },

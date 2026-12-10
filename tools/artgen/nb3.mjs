@@ -805,11 +805,251 @@ export function castDepthFieldShadow(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// 6b. Seamless Min-Cut Tile Quilting & Deterministic Livery Recolor (Round 2)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function rgbDistSq(a, ao, b, bo) {
+  const dr = a[ao] - b[bo];
+  const dg = a[ao + 1] - b[bo + 1];
+  const db = a[ao + 2] - b[bo + 2];
+  return dr * dr + dg * dg + db * db;
+}
+
+/**
+ * Closed-loop minimum-error cut through an `ov`-wide overlap of length `len`.
+ * Constrains `|path[len - 1] - path[0]| <= 1` so toroidal wrapping across the perpendicular
+ * border has zero seam jump.
+ */
+function minCutPathClosed(costFn, len, ov) {
+  let bestCost = Infinity;
+  let bestPath = null;
+  const E = Array.from({ length: len }, () => new Float64Array(ov));
+  const B = Array.from({ length: len }, () => new Int8Array(ov));
+
+  for (let startX = 0; startX < ov; startX++) {
+    for (let x = 0; x < ov; x++) {
+      E[0][x] = x === startX ? costFn(x, 0) : Infinity;
+    }
+    for (let y = 1; y < len; y++) {
+      for (let x = 0; x < ov; x++) {
+        let best = Infinity;
+        let bd = 0;
+        for (const d of [-1, 0, 1]) {
+          const xx = x + d;
+          if (xx >= 0 && xx < ov && E[y - 1][xx] < best) {
+            best = E[y - 1][xx];
+            bd = d;
+          }
+        }
+        E[y][x] = best + costFn(x, y);
+        B[y][x] = bd;
+      }
+    }
+    for (let d = -1; d <= 1; d++) {
+      const endX = startX + d;
+      if (endX < 0 || endX >= ov) continue;
+      if (E[len - 1][endX] < bestCost) {
+        bestCost = E[len - 1][endX];
+        const path = new Int16Array(len);
+        let x = endX;
+        for (let y = len - 1; y >= 0; y--) {
+          path[y] = x;
+          x += B[y][x];
+        }
+        bestPath = path;
+      }
+    }
+  }
+  return bestPath ?? new Int16Array(len);
+}
+
+/**
+ * Min-cut seam quilting that converts an `(targetW + overlapX) x (targetH + overlapY)` opaque RGBA
+ * image into a seamless toroidal `targetW x targetH` tile with zero visible border seams.
+ */
+export function quiltSeamlessTile(srcImg, targetW, targetH) {
+  const { width: W, height: H, data: src } = srcImg;
+  const ovX = W - targetW;
+  const ovY = H - targetH;
+  if (ovX < 2 || ovY < 2) {
+    throw new Error(`quiltSeamlessTile requires src >= (target+2), got ${W}x${H} for ${targetW}x${targetH}`);
+  }
+  const colCut = minCutPathClosed(
+    (x, y) => rgbDistSq(src, (y * W + x) * 4, src, (y * W + x + targetW) * 4),
+    H,
+    ovX,
+  );
+  const mid = new Uint8Array(targetW * H * 4);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < targetW; x++) {
+      const sx = x < colCut[y] ? x + targetW : x;
+      const so = (y * W + sx) * 4;
+      const doff = (y * targetW + x) * 4;
+      mid[doff] = src[so];
+      mid[doff + 1] = src[so + 1];
+      mid[doff + 2] = src[so + 2];
+      mid[doff + 3] = 255;
+    }
+  }
+  const rowCut = minCutPathClosed(
+    (y, x) => rgbDistSq(mid, (y * targetW + x) * 4, mid, ((y + targetH) * targetW + x) * 4),
+    targetW,
+    ovY,
+  );
+  const out = new Uint8Array(targetW * targetH * 4);
+  for (let y = 0; y < targetH; y++) {
+    for (let x = 0; x < targetW; x++) {
+      const sy = y < rowCut[x] ? y + targetH : y;
+      const so = (sy * targetW + x) * 4;
+      const doff = (y * targetW + x) * 4;
+      out[doff] = mid[so];
+      out[doff + 1] = mid[so + 1];
+      out[doff + 2] = mid[so + 2];
+      out[doff + 3] = 255;
+    }
+  }
+  return { width: targetW, height: targetH, data: out };
+}
+
+/**
+ * Downsample a raw NB3 texture into a seamless `targetW x targetH` opaque tile, quilt its borders,
+ * snap strictly onto `paletteEntries`, and eliminate 4-connected orphans toroidally (wrapping mod W/H).
+ */
+export function snapSeamlessPalette(
+  rawImg,
+  targetW,
+  targetH,
+  paletteEntries,
+  {
+    overlap = 12,
+    borderTrimFrac = 0.04,
+    lWeight = 1.0,
+    chromaWeight = 1.6,
+    zeroOrphans = true,
+  } = {},
+) {
+  const trimX = Math.floor(rawImg.width * borderTrimFrac);
+  const trimY = Math.floor(rawImg.height * borderTrimFrac);
+  const inner = cropRect(rawImg, trimX, trimY, rawImg.width - trimX * 2, rawImg.height - trimY * 2);
+  const extW = targetW + overlap;
+  const extH = targetH + overlap;
+  // Area-average into extW x extH before min-cut quilting & palette snap
+  const down = new Uint8Array(extW * extH * 4);
+  for (let ty = 0; ty < extH; ty++) {
+    const sy0 = Math.floor((ty * inner.height) / extH);
+    const sy1 = Math.max(sy0 + 1, Math.floor(((ty + 1) * inner.height) / extH));
+    for (let tx = 0; tx < extW; tx++) {
+      const sx0 = Math.floor((tx * inner.width) / extW);
+      const sx1 = Math.max(sx0 + 1, Math.floor(((tx + 1) * inner.width) / extW));
+      let sr = 0, sg = 0, sb = 0, n = 0;
+      for (let sy = sy0; sy < sy1; sy++) {
+        for (let sx = sx0; sx < sx1; sx++) {
+          const o = (sy * inner.width + sx) * 4;
+          sr += inner.data[o];
+          sg += inner.data[o + 1];
+          sb += inner.data[o + 2];
+          n++;
+        }
+      }
+      const doff = (ty * extW + tx) * 4;
+      down[doff] = Math.round(sr / Math.max(1, n));
+      down[doff + 1] = Math.round(sg / Math.max(1, n));
+      down[doff + 2] = Math.round(sb / Math.max(1, n));
+      down[doff + 3] = 255;
+    }
+  }
+  const quilted = quiltSeamlessTile({ width: extW, height: extH, data: down }, targetW, targetH);
+  const out = new Uint8Array(targetW * targetH * 4);
+  for (let i = 0; i < targetW * targetH; i++) {
+    const o = i * 4;
+    const idx = nearestPaletteIndex(quilted.data[o], quilted.data[o + 1], quilted.data[o + 2], paletteEntries, lWeight, chromaWeight);
+    const entry = paletteEntries[idx];
+    out[o] = entry.rgb[0];
+    out[o + 1] = entry.rgb[1];
+    out[o + 2] = entry.rgb[2];
+    out[o + 3] = 255;
+  }
+  if (zeroOrphans) {
+    // Periodic 4-connected orphan elimination (wraps seamlessly across tile edges!)
+    const DIRS4 = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    for (let pass = 0; pass < 16; pass++) {
+      let fixed = 0;
+      for (let y = 0; y < targetH; y++) {
+        for (let x = 0; x < targetW; x++) {
+          const o = (y * targetW + x) * 4;
+          const key = (out[o] << 16) | (out[o + 1] << 8) | out[o + 2];
+          let same = false;
+          const counts = new Map();
+          for (const [dx, dy] of DIRS4) {
+            const nx = (x + dx + targetW) % targetW;
+            const ny = (y + dy + targetH) % targetH;
+            const no = (ny * targetW + nx) * 4;
+            const nk = (out[no] << 16) | (out[no + 1] << 8) | out[no + 2];
+            if (nk === key) {
+              same = true;
+              break;
+            }
+            counts.set(nk, (counts.get(nk) ?? 0) + 1);
+          }
+          if (same) continue;
+          let bestK = key;
+          let bestC = -1;
+          for (const [k, c] of counts) {
+            if (c > bestC) {
+              bestC = c;
+              bestK = k;
+            }
+          }
+          if (bestK !== key) {
+            out[o] = (bestK >> 16) & 255;
+            out[o + 1] = (bestK >> 8) & 255;
+            out[o + 2] = bestK & 255;
+            fixed++;
+          }
+        }
+      }
+      if (fixed === 0) break;
+    }
+  }
+  const img = zeroOrphans
+    ? eliminateAllOrphans({ width: targetW, height: targetH, data: out }, { maxPasses: 8 })
+    : { width: targetW, height: targetH, data: out };
+  return { img, ...auditAsset(img) };
+}
+
+/**
+ * Deterministic pixel-for-pixel livery recolor (e.g. P1 crimson -> P2 white/steel+cyan)
+ * guaranteeing exact 0-pixel alpha mask parity.
+ */
+export function recolorSpriteByRamps(img, hexMap) {
+  const table = new Map();
+  for (const [fromHex, toHex] of Object.entries(hexMap)) {
+    table.set(fromHex.toLowerCase(), hexToRgb(toHex));
+  }
+  const out = img.data.slice();
+  for (let i = 0; i < img.width * img.height; i++) {
+    const o = i * 4;
+    if (out[o + 3] === 0) continue;
+    const h = rgbToHex(out[o], out[o + 1], out[o + 2]);
+    const repl = table.get(h);
+    if (repl) {
+      out[o] = repl[0];
+      out[o + 1] = repl[1];
+      out[o + 2] = repl[2];
+    }
+  }
+  return { width: img.width, height: img.height, data: out };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // 7. Optional Gemini API Client (`gemini-nano-banana-3`) — Offline-Safe
 // ─────────────────────────────────────────────────────────────────────────────
 
 function loadGeminiApiKey() {
   if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY.trim();
+  if (process.env.GEMINI_API_KEY_FILE && existsSync(process.env.GEMINI_API_KEY_FILE)) {
+    return readFileSync(process.env.GEMINI_API_KEY_FILE, 'utf8').trim();
+  }
   const envPath = resolve(REPO_ROOT, '.env.local');
   if (!existsSync(envPath)) return null;
   for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/)) {

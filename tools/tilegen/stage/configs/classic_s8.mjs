@@ -13,7 +13,8 @@ import { ORIGIN_X, SEA_ZONE } from '../../../../src/render/terrain/stageTiles/ge
 import { quadUpper } from '../coded.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { hash, readSemanticGrid, semAt, valueNoise } from '../lattice.mjs';
-import { CODE, DARKER, distanceField, smoothCoast, weaveA } from '../sea.mjs';
+import { loadNb3MacroTiles } from '../nb3_sea_build.mjs';
+import { CANDIDATES, CODE, DARKER, distanceField, smoothCoast } from '../sea.mjs';
 import { lagoonRipple } from '../seaLagoon.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -179,11 +180,11 @@ export function define({ P }) {
   const kitJson = JSON.parse(readFileSync(join(ROOT, 'assets/tiles/classic_s8/kit.json'), 'utf8'));
   const kitPng = readPng(join(ROOT, 'assets/tiles/classic_s8', kitJson.image));
   const coralA = loadMacro48(kitJson, kitPng, 'coral_a', hexToRole, 'R1');
-  const coralB = loadMacro48(kitJson, kitPng, 'coral_b', hexToRole, 'R1');
   const kelpA = loadMacro48(kitJson, kitPng, 'kelp_a', hexToRole, 'KLP1');
-  const kelpB = loadMacro48(kitJson, kitPng, 'kelp_b', hexToRole, 'KLP1');
-  const atollA = loadMacro48(kitJson, kitPng, 'atoll_a', hexToCode, seaRoles.A2);
-  const atollB = loadMacro48(kitJson, kitPng, 'atoll_b', hexToCode, seaRoles.A2);
+  const atollSandMac = loadNb3MacroTiles('nb3_reef_sand', [seaRoles.A1, seaRoles.A2, seaRoles.A3]);
+  const rockMac = loadNb3MacroTiles('nb3_atoll_rock', [K0, K1, K2, K3]);
+  const atollA = atollSandMac.macro48;
+  const atollB = atollSandMac.macro48;
 
   const isRockShore = (c) => c === K || (c >= S0 && c <= K3);
   const sem = readSemanticGrid(join(ROOT, 'src/content/classic/classicTilemaps.ts'), stage);
@@ -203,7 +204,7 @@ export function define({ P }) {
   };
   const s8Zones = {
     [SEA_ZONE.SHELF]: (x, y, f, v) => lagoonRipple(x, y, f, v),
-    [SEA_ZONE.DEEP_SH]: (x, y, f, v) => dk(dk(weaveA(x, y, f, v))),
+    [SEA_ZONE.DEEP_SH]: (x, y, f, v) => dk(dk(CANDIDATES.nb3_tropical.deep(x, y, f, v))),
     [SEA_ZONE.REEF]: (x, y, _f, v) => blendMacro(coralA, coralA, x, y, v),
     [SEA_ZONE.SHELF_SH]: (x, y, _f, v) => blendMacro(kelpA, kelpA, x, y, v),
     [SEA_ZONE.FOAM_EDGE]: (x, y) => (((x + y) & 1) === 0 ? 'F0' : 'L3'),
@@ -789,7 +790,7 @@ export function define({ P }) {
       material: SEA,
       roles: seaRoles,
       waterCodes: [S[0], S[S.length - 1]],
-      weave: 'A',
+      weave: 'nb3_tropical',
       layers: {
         zones: s8Zones,
         foamUnderline: 'L0',
@@ -817,11 +818,15 @@ export function define({ P }) {
       if (a === ROCK && b === PLATFORM) return PLATFORM;
       return undefined;
     },
-    bases: (kit) => ({
+    bases: () => ({
       [SEA]: [['sea', new Uint8Array(256).fill(CODE.DEEP)]],
-      [ROCK]: [['rock_v0', kit.tile('rock_v0')]],
+      [ROCK]: rockMac.tiles9.map((t, k) => [`rock_m${k}`, t]),
       [PLATFORM]: [['platform_deck', platformBaseTile(paving)]],
     }),
+    pickBase(m, ids, i, j) {
+      if (m === ROCK) return ids[mod(-j, 3) * 3 + mod(i, 3)];
+      return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
+    },
     transitions: [
       { lo: SEA, up: ROCK, name: 'sea_rock', make: (m, kit) => kit.wang('sea_rock', m) },
       { lo: SEA, up: PLATFORM, name: 'sea_platform', make: (m) => seaPlatformTile(paving, m, CODE) },

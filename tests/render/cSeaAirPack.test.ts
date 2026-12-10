@@ -19,8 +19,9 @@ const PINNED = {
   // q2: bomber props per heading + banks, bank sign, frigate rework
   // f1: review n1 fixes (frigate/corvette turret barrels, corvette widen + spine, minelayer wings, gunship delta,
   // bomber prop discs + wing shading, convoy container blocks + wreck)
-  manifest: '70606f5fab6b366204ab1deb447813603413fcf1531e9a134e6f786af4010e41',
-  image: 'b974041ed896665f1694ed066dc98fc66522f4d5d8c5c375bc130e1cb4734cff',
+  // r2-w3: live Nano Banana 3 capital naval & heavy air hull/bank/wreck upgrade (11 sprites)
+  manifest: 'f5caa32c497b59b32e3273f884e2d5f898d5321638e8feb5b710d94ee22dcedd',
+  image: 'f52889b18a8235071996a7f9e0901017d6b6d1b0a47f558036ebbbcdeb02a152',
 };
 
 interface Entry {

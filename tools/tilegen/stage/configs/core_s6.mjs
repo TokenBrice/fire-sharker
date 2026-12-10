@@ -13,9 +13,10 @@ import {
   S6_DECK_MAX_X,
   S6_DECK_MIN_X,
 } from '../../../../src/render/terrain/sector6Sky.ts';
-import { TILE } from '../../../../src/render/terrain/stageTiles/geometry.ts';
+import { ORIGIN_X, TILE } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { CLOUD_ROWS, cloudTierAt, paintSkyAndClouds } from '../../../artgen/stages/core_s6_clouds.mjs';
 import { paintCitadelDeck } from '../../../artgen/stages/core_s6_deck.mjs';
+import { loadNb3BiomeTexture, pickNb3Index } from '../nb3_biome_tiles.mjs';
 import { CODE } from '../sea.mjs';
 
 export const mode = 'core';
@@ -99,7 +100,7 @@ const COMMAND_PLAZA_EXCLUSIONS = [
 
 // ── Stage definition ─────────────────────────────────────────────────────────────────────────────────────────────
 
-export function define({ P }) {
+export function define({ P, root }) {
   const { K } = P;
   const SKY_R = P.ramps.sky;       // 14 codes: S0..S4 (0..4), S5..S7 (5..7), C0..C5 (8..13)
   const M = P.ramps.steel;         // 6 codes: M0..M5
@@ -109,6 +110,18 @@ export function define({ P }) {
   const A = CIT.slice(9, 11);
 
   const [S0, S1, S2, S3, S4, S5, S6, S7, C0, C1, C2, C3, C4, C5] = SKY_R;
+
+  // Committed 48x48 seamless NB3 Sky Citadel textures mapped strictly onto core_s6 palette ramps
+  const nb3CloudsLo = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s6_clouds.png', P, [C0, C1, C2, C3]);
+  const nb3CloudsHi = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s6_clouds.png', P, [C1, C2, C3, C4, C5]);
+  const nb3HullPort = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s6_hull.png', P, [M[1], M[1], M[2], M[2], M[2], M[3]], {
+    mode: 'rank',
+    preserveOrder: true,
+  });
+  const nb3HullStbd = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s6_hull.png', P, [M[2], M[2], M[3], M[3], M[3], M[4]], {
+    mode: 'rank',
+    preserveOrder: true,
+  });
 
   const roles = {
     SH: S0,
@@ -175,7 +188,7 @@ export function define({ P }) {
       material: SKY,
       roles,
       waterCodes: [S0, C5],
-      weave: 'A',
+      weave: 'nb3_ocean',
       beach: { isSand: () => false, fill: M[2], wet: [M[1], M[0]] },
       layers: {
         paint: () => ({}),
@@ -221,13 +234,15 @@ export function define({ P }) {
     },
     bases: (kit) => ({
       [SKY]: [['sky_v0', kit.tile('sky_v0')]],
-      [CLOUD_LO]: [['cloud_lo_v0', kit.tile('cloud_lo_v0')]],
-      [CLOUD_HI]: [
-        ['cloud_hi_v0', kit.tile('cloud_hi_v0')],
-        ['cloud_hi_v1', kit.tile('cloud_hi_v1')],
-      ],
-      [DECK]: [['deck_base', deckSolidTile]],
+      // Seamless 3x3 (48x48) NB3 volumetric cumulus cloud deck & obsidian-titanium citadel armor plating
+      [CLOUD_LO]: nb3CloudsLo.baseEntries('cloud_lo'),
+      [CLOUD_HI]: nb3CloudsHi.baseEntries('cloud_hi'),
+      [DECK]: nb3HullPort.baseEntries('hull'),
     }),
+    pickBase(m, ids, i, j) {
+      if (m === CLOUD_LO || m === CLOUD_HI || m === DECK) return ids[pickNb3Index(i, j)];
+      return ids[0];
+    },
     extras: () => [['sky_pass', skyPassTile]],
     transitions: [
       { lo: SKY, up: CLOUD_LO, name: 'sky_cloud_lo', make: (m, kit) => kit.wang('sky_cloud_lo', m) },
@@ -245,20 +260,83 @@ export function define({ P }) {
     },
     landPass(r, W, H, ctx) {
       const { chunk } = ctx;
+      const mod = (a, n) => ((a % n) + n) % n;
       if (chunk.id === 'cloud_loop' || chunk.id === 'cloud_boss_loop') {
-        return paintSkyAndClouds(r, W, H, {
+        const isBossLoop = chunk.id === 'cloud_boss_loop';
+        const stats = paintSkyAndClouds(r, W, H, {
           skyRamp: SKY_R,
           wyOfR: ctx.wyOfR,
-          isBossLoop: chunk.id === 'cloud_boss_loop',
+          isBossLoop,
         });
+        // Infuse volumetric 48x48 NB3 cumulus cloud billows onto painted cloud interiors (100% waterCodes [C0..C5]!)
+        const cloudH = CLOUD_ROWS * TILE;
+        for (let rowR = 0; rowR < H; rowR++) {
+          const wy = mod(ctx.wyOfR(rowR), cloudH);
+          // Preserve crisp E-W sky-harbour mooring tether cable & tension buoys on cloud_loop
+          if (!isBossLoop && wy >= 840 && wy <= 880) continue;
+          for (let px = 0; px < W; px++) {
+            const p = rowR * W + px;
+            const c = r[p];
+            if (c < C3 || c > C5) continue;
+            const rk = nb3CloudsHi.sampleRank(px, wy); // 0..4
+            if (c === C5) {
+              r[p] = rk === 0 ? C4 : C5;
+            } else if (c === C4) {
+              r[p] = rk === 0 ? C3 : rk === 4 ? C5 : C4;
+            } else if (c === C3) {
+              r[p] = rk === 0 ? C2 : rk === 4 ? C4 : C3;
+            }
+          }
+        }
+        return stats;
       }
-      return paintCitadelDeck(r, W, H, {
+      const stats = paintCitadelDeck(r, W, H, {
         chunk,
         codes: { K, M, B, R, A },
         shadowCode: CODE.DEEP_SH,
         clearCode: CODE.DEEP,
         wyOfR: ctx.wyOfR,
       });
+      // Infuse 48x48 NB3 obsidian-titanium riveted armor plating onto open port/starboard citadel deck bays
+      // (64-px bay-aligned sampling shares deduplicated tiles across all 3 deck chunks -> minimal RAM!)
+      if (chunk.id !== 'deck_stern') {
+        const isProw = chunk.id === 'deck_prow';
+        const deckMinLocalY = isProw ? 28 : -9999;
+        const snap = r.slice();
+        const isOpenSteel = (c) => c === M[2] || c === M[3] || c === M[4];
+        for (let rowR = 1; rowR < H - 1; rowR++) {
+          const localWy = ctx.wyOfR(rowR);
+          const relY = isProw ? localWy - deckMinLocalY : localWy;
+          if (isProw && relY <= 43) continue;
+          const loopY = mod(relY, 512);
+          // Preserve E-W transverse bridge deck & its south cast shadow untouched
+          if (!isProw && loopY >= 144 && loopY <= 224) continue;
+          const ribMod = mod(relY, 64);
+          if (ribMod <= 5 || ribMod >= 61) continue;
+          // Map bay interior cleanly onto 32-px tile-aligned NB3 hull plating (2x2 tiles per bay -> stays well under 2 MB RAM!)
+          const texY = mod(ribMod - 6, 32);
+          for (let px = 1; px < W - 1; px++) {
+            const lx = px + ORIGIN_X;
+            const isPort = lx >= 38 && lx <= 84;
+            const isStbd = lx >= 167 && lx <= 228;
+            if (!isPort && !isStbd) continue;
+            const p = rowR * W + px;
+            if (!isOpenSteel(snap[p])) continue;
+            // Require 4-connected neighbors to also be open steel so module borders, ribs & trim stay razor sharp!
+            if (
+              !isOpenSteel(snap[p - 1]) ||
+              !isOpenSteel(snap[p + 1]) ||
+              !isOpenSteel(snap[p - W]) ||
+              !isOpenSteel(snap[p + W])
+            ) continue;
+            // Keep the crisp vertical panel seam at pmx === 32/33 intact
+            const pmx = isPort ? lx - 37 : lx - 166;
+            if (pmx === 32 || pmx === 33) continue;
+            r[p] = (isPort ? nb3HullPort : nb3HullStbd).sampleAt(mod(px, 32), texY);
+          }
+        }
+      }
+      return stats;
     },
     landmarks: {
       pack: 'assets/sprites/core_s6-landmarks',

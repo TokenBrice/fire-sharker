@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { concreteSlab, quadUpper, seaQuay } from '../coded.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { hash, readSemanticGrid } from '../lattice.mjs';
+import { loadNb3BiomeTiles32, loadNb3BiomeTiles48, pickNb3Base32, pickNb3Base48 } from '../nb3_classic_biomes_build.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { paintMetropolis } from '../../../artgen/stages/classic_s7_city.mjs';
 
@@ -150,6 +151,12 @@ export function define({ P }) {
 
   const solid = (code) => new Uint8Array(256).fill(code);
 
+  // NB3 seamless urban metropolis textures: 48x48 park meadow & dark-emerald canopy + 32x32 twilight slate tarmac/plaza
+  const nb3ParkGrass = loadNb3BiomeTiles48(ROOT, 'nb3_classic_alpine_grass.png', [GR1, GR2, GR3, GR4], { prefix: 'nb3_s7_park_grass', toneMap: [0, 1, 2, 2] });
+  const nb3ParkTree = loadNb3BiomeTiles48(ROOT, 'nb3_classic_pine_canopy.png', [GR0, GR1, GR2, GR3, GR4], { prefix: 'nb3_s7_park_tree', toneMap: [0, 1, 2, 3, 4] });
+  const nb3RoadSlate = loadNb3BiomeTiles32(ROOT, 'nb3_classic_urban_slate.png', [ST0, ST1], { prefix: 'nb3_s7_road', toneMap: [0, 0, 1, 1, 1] });
+  const nb3PlazaSlate = loadNb3BiomeTiles32(ROOT, 'nb3_classic_urban_slate.png', [PL0, PL1], { prefix: 'nb3_s7_plaza', toneMap: [0, 1, 1, 1, 1] });
+
   const baseTileFor = (m, kit) => {
     if (m === CANAL) return solid(CODE.DEEP);
     if (m === QUAY) return concreteSlab(paving, 0, false, false);
@@ -178,7 +185,7 @@ export function define({ P }) {
     water: {
       material: CANAL,
       roles: rolesFromRamp(S),
-      weave: 'A',
+      weave: 'nb3_ocean',
       beach: { isSand: () => false, fill: CN2, wet: [CN0, CN1] },
       hardEdgeTiles: /^(canal_quay|canal_bridge|quay|bridge|road|plaza|park|block|compose_)/,
       coast: { darkT: 0.72, reefT: 0.99 },
@@ -214,10 +221,10 @@ export function define({ P }) {
     bases: (kit) => ({
       [CANAL]: [['canal', solid(CODE.DEEP)]],
       [QUAY]: [['quay_v0', concreteSlab(paving, 0, true, true)]],
-      [ROAD]: [['road_v0', solid(ST1)]],
-      [PLAZA]: [['plaza_v0', solid(PL1)]],
-      [PARK]: [['park_grass_v0', kit.tile('park_grass_v0')]],
-      [PARK_TREE]: [['park_trees_v0', kit.tile('park_trees_v0')]],
+      [ROAD]: nb3RoadSlate.tiles,
+      [PLAZA]: nb3PlazaSlate.tiles,
+      [PARK]: nb3ParkGrass.tiles,
+      [PARK_TREE]: nb3ParkTree.tiles,
       [BLOCK]: [['block_v0', solid(CN2)]],
       [BRIDGE]: [['bridge_v0', solid(ST1)]],
     }),
@@ -255,7 +262,8 @@ export function define({ P }) {
       return out;
     },
     pickBase(m, ids, i, j) {
-      if (m === PARK) return ids[Math.floor(hash(i, j, 709) * ids.length)];
+      if (m === PARK || m === PARK_TREE) return pickNb3Base48(ids, i, j);
+      if (m === ROAD || m === PLAZA) return pickNb3Base32(ids, i, j);
       return ids[0];
     },
     landPass(r, RW, RH, { landmarks, mats, sea }) {
@@ -272,6 +280,49 @@ export function define({ P }) {
         mats,
         MAT,
       });
+      // Apply NB3 twilight slate tarmac & dressed stone patina onto bare interior road/plaza pixels:
+      // 32x32 toroidal on pure road/plaza tiles (4 phases) and 16x16 NB3 slice on mixed edge/shadow tiles (1 phase)
+      // so every road & plaza shows weathered NB3 brushwork while staying strictly under the 2 MB stage RAM cap!
+      const snap = c.slice();
+      const road16 = nb3RoadSlate.tiles[0][1];
+      const plaza16 = nb3PlazaSlate.tiles[0][1];
+      const rowsT = RH / 16;
+      const colsT = RW / 16;
+      for (let tr = 0; tr < rowsT; tr++) {
+        const y0 = tr * 16;
+        for (let tc = 0; tc < colsT; tc++) {
+          const x0 = tc * 16;
+          let pureRoad = true;
+          let purePlaza = true;
+          for (let ly = 0; ly < 16 && (pureRoad || purePlaza); ly++) {
+            const off = (y0 + ly) * RW + x0;
+            for (let lx = 0; lx < 16; lx++) {
+              const v = snap[off + lx];
+              if (v !== ST1) pureRoad = false;
+              if (v !== PL1) purePlaza = false;
+            }
+          }
+          for (let ly = 0; ly < 16; ly++) {
+            const y = y0 + ly;
+            if (y <= 0 || y >= RH - 1) continue;
+            for (let lx = 0; lx < 16; lx++) {
+              const x = x0 + lx;
+              if (x <= 0 || x >= RW - 1) continue;
+              const p = y * RW + x;
+              const v = snap[p];
+              if (v === ST1) {
+                if (snap[p - 1] === ST1 && snap[p + 1] === ST1 && snap[p - RW] === ST1 && snap[p + RW] === ST1) {
+                  c[p] = pureRoad ? nb3RoadSlate.sampleCanvas(x, y, RH) : road16[(ly << 4) | lx];
+                }
+              } else if (v === PL1) {
+                if (snap[p - 1] === PL1 && snap[p + 1] === PL1 && snap[p - RW] === PL1 && snap[p + RW] === PL1) {
+                  c[p] = purePlaza ? nb3PlazaSlate.sampleCanvas(x, y, RH) : plaza16[(ly << 4) | lx];
+                }
+              }
+            }
+          }
+        }
+      }
       for (let y = 0; y < RH; y++) r.set(c.subarray(y * RW, (y + 1) * RW), (RH - 1 - y) * RW);
       return stats;
     },

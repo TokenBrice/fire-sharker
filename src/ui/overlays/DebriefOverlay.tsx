@@ -16,6 +16,15 @@ import { Badge, Icon, NavButton, PromptBar, cx, useClickOnConfirm, type IconName
 import { WEAPON_HUE, bossOutcomeLabel, formatBpsPercent, formatClock, formatCount, formatHash, formatScore, sortieModeTag, stageWord } from '../format';
 import { v8PlaneSpriteUrl } from './V8TitleStage'; // p6 (§5.6)
 import { debriefEarnedStamps } from './refitIcons';
+import '../styles/r2Presentation.css';
+
+export type DebriefEndingKind = 'victory' | 'gameover';
+
+/** Illustrated 240x68 1x arcade ending key art plates (R2-1C). */
+export const DEBRIEF_ENDING_URLS: Readonly<Record<DebriefEndingKind, string>> = {
+  victory: new URL('../../../assets/ui/debrief/ending_victory.png', import.meta.url).href,
+  gameover: new URL('../../../assets/ui/debrief/ending_gameover.png', import.meta.url).href,
+};
 
 export interface DebriefOverlayProps {
   readonly snapshot: HudSnapshot;
@@ -188,6 +197,13 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
   if (d === null) return null;
 
   const banner = outcomeBanner(d);
+  // Show illustrated Victory plate on clear and downed-wing plate on true Game Over (not Abort or Practice Ended)
+  const endingKind: DebriefEndingKind | null =
+    d.outcome === 'victory'
+      ? 'victory'
+      : d.outcome === 'game_over' && d.sortieSelection.kind !== 'boss_practice'
+        ? 'gameover'
+        : null;
   const stamps = debriefEarnedStamps(d);
   const modeTag = sortieModeTag(d.sortieSelection, d.campaignMode, d.arcadePure);
   const boss = bossOutcomeLabel(d);
@@ -205,7 +221,25 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
       onPointerDown={() => setSkip(true)}
     >
       <div className="fs-modal-card fs-deck-card is-wide fs-debrief">
-        <header className={cx('fs-debrief-head', `tone-${banner.tone}`, stamps.length > 0 && 'has-stamps')}>
+        <header
+          className={cx('fs-debrief-head', endingKind !== null && 'has-ending-art', `tone-${banner.tone}`, stamps.length > 0 && 'has-stamps')}
+          data-ending-art={endingKind ?? undefined}
+        >
+          {endingKind !== null && (
+            <>
+              <div className="fs-r2-ending-plate" aria-hidden="true" data-testid="debrief-ending-plate" data-ending={endingKind}>
+                <img
+                  className="fs-r2-ending-art"
+                  src={DEBRIEF_ENDING_URLS[endingKind]}
+                  alt=""
+                  width={240}
+                  height={68}
+                  decoding="async"
+                />
+              </div>
+              <span className="fs-r2-ending-scrim" aria-hidden="true" />
+            </>
+          )}
           <div className="fs-debrief-head-copy">
             <span className="fs-kicker">
               {STRINGS_EN.debrief.title} · SORTIE REPORT · {coop ? '2P CO-OP' : 'SOLO'}

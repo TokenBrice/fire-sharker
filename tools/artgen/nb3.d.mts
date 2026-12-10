@@ -90,4 +90,19 @@ export function castDepthFieldShadow(
     heightK?: number;
   },
 ): RgbaImg;
+export function quiltSeamlessTile(srcImg: RgbaImg, targetW: number, targetH: number): RgbaImg;
+export function snapSeamlessPalette(
+  rawImg: RgbaImg,
+  targetW: number,
+  targetH: number,
+  paletteEntries: readonly PaletteEntry[],
+  opts?: {
+    overlap?: number;
+    borderTrimFrac?: number;
+    lWeight?: number;
+    chromaWeight?: number;
+    zeroOrphans?: boolean;
+  },
+): AssetAudit & { img: RgbaImg };
+export function recolorSpriteByRamps(img: RgbaImg, hexMap: Readonly<Record<string, string>>): RgbaImg;
 export function callNanoBanana3Api(opts?: Record<string, unknown>): Promise<{ images: { mimeType: string; buffer: Buffer }[]; rawMeta: { model: string; count: number } }>;

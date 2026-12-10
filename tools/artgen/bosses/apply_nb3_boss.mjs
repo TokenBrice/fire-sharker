@@ -236,7 +236,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   const all = args.includes('--all');
   const packs = all
     ? readdirSync(resolve(REPO_ROOT, 'assets/sprites'))
-        .filter((d) => existsSync(resolve(REPO_ROOT, 'assets/sprites', d, 'nb3_sources')))
+        .filter((d) => d.endsWith('-boss') && existsSync(resolve(REPO_ROOT, 'assets/sprites', d, 'nb3_sources')))
         .sort()
     : args.filter((a) => !a.startsWith('--'));
 

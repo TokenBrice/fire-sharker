@@ -76,9 +76,9 @@ const PREFIX = 'v8p_lm_cs2_';
 
 // p4: re-pinned Core S2 hashes after adding PixelLab open-ocean naval set-pieces & bright cobalt sea polish
 const PINNED_HASHES = {
-  tilesetPng: '53233395475d5adec4545dd40c31a8450d610d585ed1131d668ba310290e2066',
-  tilesetJson: '2ade4682f67dfe25465d0f2dc13eb9a1496cc1c994d6ecf17ca953f1e8d606af',
-  mapJson: '39ff8e637805c711d32b950b132554f46c79f39def1c058365f0bd1b7887fd1f',
+  tilesetPng: '1fb3aa4d6513cd8f68e4c30d334bedb13d94745295c3cee90f1610c9978345c2',
+  tilesetJson: '556dfbb91cca9fa4d2df1ac5f7af703fc56e4a4e96fb0d8afa05f9bb3519029f',
+  mapJson: 'f4af6f2a970dcc5d0e59c6fe0f3e08e421101fecc771083c866661424b6b5a5d',
   lmPng: 'fbe5eb538a328049da3b3a173a7a0f83aea080afb0a497a709c6f0fb7d53c3ce',
   lmManifest: 'ee71d284f3db6a4307f99c11c5d14fbdfc936413a1eeb37402a9b646c3b525a9',
 };
@@ -408,9 +408,9 @@ const S1_PREFIX = 'v8p_lm_cs1_';
 
 // q3 + Wave 12 (2026-12-09): re-pinned Core S1 mapJson after relocating seg0-overlapping valley_loop landmarks
 const S1_PINNED_HASHES = {
-  tilesetPng: '4a897483624a82eb38b901d655b6e6aa9aa5b6df0f8d6e74a6d1e2ec952765fe',
-  tilesetJson: '2d9b3e75befe1ae7636a10aa16e2d29ed12eeee15c2892fa42551c453a9e39c5',
-  mapJson: '519df008e976bed5bce82cef7d259047936d3e0a61ead7faf3759a7d85f2b5d9',
+  tilesetPng: 'ecc358790db046416d95536f3a07b547816da0a245f069b9a944173300ec63a7',
+  tilesetJson: 'f0a6bdac97c7762453ea34a40fcbeee78aa00cd8586160159f823a818650c291',
+  mapJson: 'c4de4926e12ff55241a57949ff761cc153c746ae1a12dea198e2dfc7111553f0',
   lmPng: '0743e226f18d96af53b90f6cba44d666f9afc20b048ffd4130a7b28b4cf39d4d',
   lmManifest: '85b84b80382fa71443350160b5e74656c4e572300d1e8414fbc64f8443fa69f7',
 };
@@ -774,9 +774,9 @@ describe('Core Sector 3 ("Foundry Rail Corridor") stage tile kit (t3)', () => {
 
   // q3: re-pinned Core S3 hashes after dark-iron grates, multi-variant PixelLab lava, E-W bridges & asymmetric foundry
   const S3_PINNED_HASHES = {
-    tilesetPng: '6c65243355dcede00e47406e3208b262ee4fdebbd0c3bd32d6f74cc31f5501bc',
-    tilesetJson: 'ae1e43e05bcbb005281b8fcc920543fd1da72b321fc15801deae1d62dd07c4dc',
-    mapJson: 'b282515413719cc8444c5139380c9714fe38f6a1a1859c8ecf733e757315c4f0',
+    tilesetPng: '0e3d827dd0f9d1b3c8041ca829df87bc2c179b25db97c7001304da4acf8066ac',
+    tilesetJson: 'e1f8f68c274381829e321f03fbb5d31ce9dead461e189795ac2b820a5281b19a',
+    mapJson: '034cc6e4f7c33105933c428682896c3c36af70c08f5cc1828164da79382193a4',
     lmPng: 'a9c5dcd348b3f6157957993ef70d29e6a7b49a25a55fe902a9354e3cefe6cdbd',
     lmManifest: '3625d05516e7d3bdbe3cf22537db6add40a7869c6be9ef6443f893bef253498e',
   };
@@ -1041,9 +1041,9 @@ const S4_PREFIX = 'v8p_lm_cs4_';
 // Pinned Core Sector 4 asset hashes (re-pin after `node tools/tilegen/stage/build.mjs core_s4` or `core_s4_landmarks.mjs`)
 // q2: re-pinned Core S4 hashes (dark green-teal oasis V<=0.40, warm ochre sand <=0.84, basalt/wadi, asymmetric red-rock cliffs)
 const S4_PINNED_HASHES = {
-  tilesetPng: '01cac6d707f75dbaa64ca3325554061be38485646dd71a9ea7e0bd15e070b1ac',
-  tilesetJson: '0bb2eb36355ccef7d7b66dba07de501d43e26d0b6d9796cac42345d34960132c',
-  mapJson: 'c8d352338a9feb486567db1c04b3466a80dc36ed5e4e45af8fd0ddcd9941aaa3',
+  tilesetPng: '50f9be94a9767a890289891cb85b2ea7a7096be7670b794a3e75e2d3889b3f00',
+  tilesetJson: '283f120271509bca1c7db63c76e8841d2780b10fb1ea018883b8e98ad834fd17',
+  mapJson: '19c1444e849d59325e6fbd625b4ef2cbe643a45c234a1735e5d057f6832fe715',
   lmPng: 'ccadd4c1247b414b586a69ed42719b9c7b3d35a3e031873b6396f9102c9e74fb',
   lmManifest: '231ae2881485f56f92b67c1ccccff52b8a638c652d0ec541c51fd6ab0f88f252',
 };
@@ -1390,9 +1390,9 @@ const S5_PREFIX = 'v8p_lm_cs5_';
 
 // w11: re-pinned Core S5 hashes (orphan legacy bridge sprites & floating bridgehead stubs suppressed across all Frozen Sea segments)
 const S5_PINNED_HASHES = {
-  tilesetPng: '4724c6d3b10072b3dd3b142bf6572cf21ac63869b6a05979135e1ddf361e3708',
-  tilesetJson: '6bb035004db0084fdc47482e43de07a9b577477763c977c4c4d723ac76e1cbc3',
-  mapJson: '23aea4f88c27b0bbc15061c42d97b151dabeabff246312a9ff9c1768efb47d14',
+  tilesetPng: '135af89058e41091acef70ac5439bc00d4d938da24a9d7e5117ddb0ac50c5d86',
+  tilesetJson: '77565f7f371aef62fb725c2081d716cf06a5c0490562ebe7fd2d0c7f89f60e9d',
+  mapJson: 'b506521c4ff96731d6a77a9aef3c4cbdbcd7b373626834800edd3e0fb9adb952',
   lmPng: 'b9a31a1fb19a91549f500caeaa909ccd036f703d30fe7e61ef13466dcbb57e31',
   lmManifest: '98490ad2348117c498bd61b153c6727f082bd7d8f75e09cba42030f703902a13',
 };
@@ -1722,9 +1722,9 @@ const S6_PREFIX = 'v8p_lm_cs6_';
 
 // q4: re-pinned Core S6 hashes (cool clouds, tethered barges, asymmetric deck, E-W bridges, deep deck shadow)
 const S6_PINNED_HASHES = {
-  tilesetPng: '712ac356b76dc9a10cb6c6d31ca2250bc83ace8e0d0f52fb838048a65d1ec105',
-  tilesetJson: 'd8d20a278ea74574ef22ec09b6c3ed313cea30d7d52ffdd05fe392507ebf0c1a',
-  mapJson: '1c6475adead900f139b5d1e73c25251ff751edd69aa737e83ea81be6090b4709',
+  tilesetPng: 'acacd6259adc295381233703bf0beb5761c76e669176bb7e94d737439e21d3df',
+  tilesetJson: '4dc79b880fbe45e3f9ffcc85a852761ef71e4cd6f4f4da8d42e2762cfe00fe7a',
+  mapJson: 'e1d42317a3bc6d9a3df2afab2ccf658c86823f82b02ef57b1c211bec6179dbd2',
   lmPng: '89d01a95c556b0fc7b74f7a74be36f5a454876b49dff9be39782d2103aca94a4',
   lmManifest: 'aebb29d6ed42caf199ac7ef8907b63b91817ae25fd3f22fefd0ad87b1f33dc0b',
 };

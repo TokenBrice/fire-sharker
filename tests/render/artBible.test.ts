@@ -14,11 +14,11 @@ const SPRITES = resolve(ROOT, 'assets/sprites');
 
 /** Pinned hashes of committed packs (update deliberately when the art changes). */
 const PINNED: Readonly<Record<string, { manifest: string; image: string }>> = {
-  // a1: re-pinned s2-small after #17 gold medal dark rim + cool-white glint ring/sparkle
+  // r2-w1b: re-pinned s2-small after NB3 glossy beveled pickups (32 frames)
   's2-small': {
-    manifest: 'add989ed9c82b72fe50c4a64c3227a4827f5ddeea9e14874dc58f77ad8db0075',
-    image: '9bb327a9c6050d7d5542ed4bdb7e976469ae82fb3ff485dbea6187204a283175',
-  }, // end a1
+    manifest: '575960bf85fd20a79c821d6b392c44383600e2c584c8e5966b157735fc6bdf5a',
+    image: '30f1b9f7db880a97e2a9cbd2b4d5becf88ea236d231c2d72cc5c96ab2f323239',
+  }, // end r2-w1b
   // u4: Classic small air pack (Track S); q2: re-pinned (cobalt carrier, slate aegis, frost cryo ramps)
   // f1: re-pinned (cryo spine/orange roots, gunmetal mine + crescent, carrier pale accents, aegis thrusters, foundry 45° creases)
   'c-small': {
@@ -282,10 +282,10 @@ describe('v0.8 art bible: Classic small air pack (c-small) [u4]', () => {
 describe('v0.8 art bible: v0.7 jets pack (v7-planes-jets) [p1]', () => {
   const dir = 'v7-planes-jets';
   const PIN = {
-    // p6: re-pinned after P2 white/pale-steel + cyan livery recolour
-    manifest: '39e92886972cc481dc17a5f9b7e34e56970378d8f0225565ee6d64c0f84c5aa4',
-    image: 'f6390fad6cb899620e4221f4d87ed99f8b8e902d614e25c456dabfeddce749e1',
-    // end p6
+    // r2-w1a: re-pinned v7-planes-jets after NB3 metallic banking repaint (30 frames)
+    manifest: '263e0f6e6274d891504f5dbb0c423f35b7bb80d98476c01b8b9dd24bbc7a8dbe',
+    image: '681929d827b2190e84f453b881a091f10cc26f389970606251f81eb1e43c9cbe',
+    // end r2-w1a
   };
   const PLANES = { wasp: 'seeker', lancer: 'beam', shrike: 'spread' } as const;
   const BANKS = ['bm2', 'bm1', 'b0', 'bp1', 'bp2'] as const;
@@ -469,7 +469,7 @@ describe('v0.8 art bible: prop planes pack (v7-planes-props) [p2]', () => {
     expect(sha(png), `${dir}/${manifest.image}`).toBe(P2_PINNED.image);
   });
 });
-// p6: re-pinned after P2 white/pale-steel + cyan livery recolour
-const P2_PINNED = { manifest: 'f7db6d78df98522ad057dc7b3f0059f612b38767bdd8d25db8099ecd780f9ff0', image: '282fba592952a3c9aac211f43171fe08884b27298b4937118969fdee6261a86e' };
-// end p6
+// r2-w1a: re-pinned v7-planes-props after NB3 metallic banking repaint + MK-I Fire Shark checkered cowl restoration (20 frames)
+const P2_PINNED = { manifest: '80c5d84f8bc3285072a90205b19ca6c3d7ea631537680cdb816f1d84fefce23c', image: '8c05212f23f6bd18911a164a937712a0666d8afe4abcedccc01d10ed2bc15c33' };
+// end r2-w1a
 // end p2

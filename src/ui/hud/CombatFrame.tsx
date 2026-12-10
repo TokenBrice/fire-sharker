@@ -37,8 +37,9 @@ import {
 } from '../format';
 import { moduleBayLabel, overhaulFamilyPills, overhaulPillLabel } from '../buildModel';
 import { BezelBadges } from './BezelBadges';
-import { V8WingCabinet } from './V8WingCabinet'; // p6 (#18)
+import { V8WingCabinet, resolveActiveBossDossier } from './V8WingCabinet'; // p6 (#18) + R2-1C
 import { activeOverlay } from '../overlays/visibility';
+import '../styles/r2Presentation.css';
 
 export interface CombatFrameProps {
   readonly snapshot: HudSnapshot;
@@ -757,12 +758,14 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
   const fieldShowsBanner = s.banner !== null || s.boss.warningBannerTicks > 0;
   const showWingAlert = !fieldShowsBanner && s.alertBanner !== null;
   const wingCaption = showWingAlert && settings.audioAlertBanners ? s.alertBanner : null;
+  const bossDossier = resolveActiveBossDossier(s);
 
   return (
     <div
       className={cx('fs-root fs-cabinet', coop ? 'is-coop' : 'is-solo')}
       data-testid="combat-frame"
       data-mode={s.mode}
+      data-campaign={s.campaignMode}
       data-reduced-flash={settings.reducedFlash ? 'on' : 'off'}
       data-cvd={settings.colorBlindMode}
     >
@@ -798,6 +801,9 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
             capacitorPct={p1.capacitorPercent}
             capacitorLockout={p1.capacitorLockoutTicks > 0}
             shieldCharges={p1.shieldCharges}
+            bossDossierId={bossDossier?.bossId ?? null}
+            bossDossierName={bossDossier?.name ?? null}
+            bossWarning={bossDossier?.warning ?? false}
           />
         )}
         <div className="fs-wing-foot">

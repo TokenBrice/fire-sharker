@@ -21,6 +21,7 @@ import {
 import { ORIGIN_X } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { concreteSlab, quadUpper, seaQuay } from '../coded.mjs';
 import { hash } from '../lattice.mjs';
+import { loadNb3MacroTiles } from '../nb3_sea_build.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 
 export const mode = 'core';
@@ -130,20 +131,18 @@ function rockBase(A, variant) {
   return t;
 }
 
-function wangSeaSand(A, mask) {
+function wangSeaSand(sandTile, mask) {
   const t = new Uint8Array(256).fill(CODE.DEEP);
-  const sand = sandBase(A, mask % 3);
   for (let y = 0; y < T; y++) {
     for (let x = 0; x < T; x++) {
-      if (organicUpper(mask, x, y, 6.5)) t[y * T + x] = sand[y * T + x];
+      if (organicUpper(mask, x, y, 6.5)) t[y * T + x] = sandTile[y * T + x];
     }
   }
   return t;
 }
 
-function wangSandScrub(A, mask) {
-  const t = sandBase(A, mask % 3);
-  const scrub = scrubBase(A, mask % 3);
+function wangSandScrub(A, sandTile, scrubTile, mask) {
+  const t = sandTile.slice();
   const up = (x, y) => organicUpper(mask, x, y, 4.5);
   for (let y = 0; y < T; y++) {
     for (let x = 0; x < T; x++) {
@@ -152,7 +151,7 @@ function wangSandScrub(A, mask) {
         const { d, sx, sy } = edgeDist(up, mask, x, y, 2);
         if (d === 1 && sx + sy > 0) t[p] = A[5];
         else if (d === 1 && sx + sy < 0) t[p] = A[9];
-        else t[p] = scrub[p];
+        else t[p] = scrubTile[p];
       } else if (up(x - 1, y - 1) || up(x - 2, y - 2) || up(x - 3, y - 3)) {
         t[p] = up(x - 1, y - 1) ? A[1] : A[2];
       }
@@ -161,9 +160,8 @@ function wangSandScrub(A, mask) {
   return t;
 }
 
-function wangSandRock(A, mask) {
-  const t = sandBase(A, mask % 3);
-  const rock = rockBase(A, mask & 1);
+function wangSandRock(A, sandTile, rockTile, mask) {
+  const t = sandTile.slice();
   const up = (x, y) => organicUpper(mask, x, y, 4.0);
   for (let y = 0; y < T; y++) {
     for (let x = 0; x < T; x++) {
@@ -173,7 +171,7 @@ function wangSandRock(A, mask) {
         if (d === 1 && sx + sy > 0) t[p] = A[10];
         else if (d === 2 && sx + sy > 0) t[p] = A[11];
         else if (d === 1) t[p] = A[13];
-        else t[p] = rock[p];
+        else t[p] = rockTile[p];
       } else if (up(x - 1, y - 1) || up(x - 2, y - 2) || up(x - 3, y - 3)) {
         t[p] = A[1];
       }
@@ -405,13 +403,17 @@ export function define({ P }) {
   };
 
   const lockShippingLane = (x) => x >= 87 && x <= 183;
+  const mod = (a, n) => ((a % n) + n) % n;
+  const sandMac = loadNb3MacroTiles('nb3_atoll_sand', [A[2], A[3], A[4]]);
+  const scrubMac = loadNb3MacroTiles('nb3_atoll_scrub', [A[5], A[6], A[7], A[8], A[9]]);
+  const rockMac = loadNb3MacroTiles('nb3_atoll_rock', [A[10], A[11], A[12], A[13]]);
 
   return {
     kit: null,
     water: {
       material: DEEP,
       roles: rolesFromRamp(S),
-      weave: 'A',
+      weave: 'nb3_ocean',
       beach: { isSand, fill: A[3], wet: [A[0], A[1]] },
       hardEdgeTiles: /^(sea_fort|fort_)/,
       // Keep deep Prussian trench patches (darkT: 0.62) and disable bright open-ocean reef puddles (reefT: 0.99)
@@ -447,21 +449,24 @@ export function define({ P }) {
     },
     bases: () => ({
       [DEEP]: [['sea', new Uint8Array(256).fill(CODE.DEEP)]],
-      [SAND]: [0, 1, 2].map((v) => [`sand_v${v}`, sandBase(A, v)]),
-      [SCRUB]: [0, 1, 2].map((v) => [`scrub_v${v}`, scrubBase(A, v)]),
-      [ROCK]: [0, 1].map((v) => [`rock_v${v}`, rockBase(A, v)]),
+      [SAND]: sandMac.tiles9.map((t, k) => [`sand_m${k}`, t]),
+      [SCRUB]: scrubMac.tiles9.map((t, k) => [`scrub_m${k}`, t]),
+      [ROCK]: rockMac.tiles9.map((t, k) => [`rock_m${k}`, t]),
       [FORT]: [0, 1, 2].flatMap((v) =>
         [0, 1, 2, 3].map((k) => [`fort_v${v}_${k}`, concreteSlab(paving, v, (k & 2) !== 0, (k & 1) !== 0)]),
       ),
     }),
     transitions: [
-      { lo: DEEP, up: SAND, name: 'sea_sand', make: (m) => wangSeaSand(A, m) },
-      { lo: SAND, up: SCRUB, name: 'sand_scrub', make: (m) => wangSandScrub(A, m) },
-      { lo: SAND, up: ROCK, name: 'sand_rock', make: (m) => wangSandRock(A, m) },
-      { lo: SAND, up: FORT, name: 'sand_fort', make: (m) => wangGroundFort(paving, m, sandBase(A, m % 3), A[2], A[1]) },
+      { lo: DEEP, up: SAND, name: 'sea_sand', make: (m) => wangSeaSand(sandMac.tiles9[m % 9], m) },
+      { lo: SAND, up: SCRUB, name: 'sand_scrub', make: (m) => wangSandScrub(A, sandMac.tiles9[m % 9], scrubMac.tiles9[m % 9], m) },
+      { lo: SAND, up: ROCK, name: 'sand_rock', make: (m) => wangSandRock(A, sandMac.tiles9[m % 9], rockMac.tiles9[m % 9], m) },
+      { lo: SAND, up: FORT, name: 'sand_fort', make: (m) => wangGroundFort(paving, m, sandMac.tiles9[m % 9], A[2], A[1]) },
       { lo: DEEP, up: FORT, name: 'sea_fort', make: (m) => wangSeaFort(paving, m) },
     ],
     pickBase(m, ids, i, j) {
+      if (m === SAND || m === SCRUB || m === ROCK) {
+        return ids[mod(-j, 3) * 3 + mod(i, 3)];
+      }
       if (m === FORT) {
         const stain = hash(i, j, 44) < 0.72 ? 0 : 1 + Math.floor(hash(i, j, 45) * 2);
         return ids[stain * 4 + ((i & 1) === 0 ? 2 : 0) + ((j & 1) === 1 ? 1 : 0)];

@@ -298,6 +298,85 @@ describe('v0.8 UI polish assets (task p6)', () => {
       }
     }
   });
+
+  it('ships 5 bespoke 56x38 3/4 Flight Deck hangar portraits (+ P2 recolors) locked to units.json with 0 semi-alpha, 0 magenta, 0 orphans', () => {
+    const units = JSON.parse(readFileSync(resolve(ROOT, 'assets/palettes/units.json'), 'utf8')) as Record<string, unknown>;
+    const allowedHex = new Set<string>([(units.shared as { outline: string }).outline.toLowerCase()]);
+    for (const v of Object.values(units)) if (Array.isArray(v)) for (const c of v as string[]) allowedHex.add(c.toLowerCase());
+
+    const portraitsDir = resolve(UI_ASSETS, 'portraits');
+    const manifest = JSON.parse(readFileSync(resolve(portraitsDir, 'portraits.manifest.json'), 'utf8')) as {
+      dimensions: { width: number; height: number };
+      maxColors: number;
+      portraits: Array<{
+        weaponId: string;
+        p1: string;
+        p2: string;
+        width: number;
+        height: number;
+        p1Colors: number;
+        p2Colors: number;
+        semiAlphaPixels: number;
+        forbiddenMagenta: number;
+        orphans: number;
+      }>;
+    };
+    expect(manifest.dimensions).toEqual({ width: 56, height: 38 });
+    expect(manifest.maxColors).toBeLessThanOrEqual(32);
+    expect(manifest.portraits.map((p) => p.weaponId).sort()).toEqual([...WEAPON_PLANE_ORDER].sort());
+
+    const toHex = (r: number, g: number, b: number) => `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const entry = manifest.portraits.find((p) => p.weaponId === weaponId)!;
+      expect(entry).toBeDefined();
+      const im1 = decodePng(resolve(portraitsDir, entry.p1));
+      const im2 = decodePng(resolve(portraitsDir, entry.p2));
+      expect([im1.width, im1.height]).toEqual([56, 38]);
+      expect([im2.width, im2.height]).toEqual([56, 38]);
+
+      let alphaDiff = 0;
+      for (let i = 0; i < 56 * 38; i++) {
+        if ((im1.data[i * 4 + 3]! > 0) !== (im2.data[i * 4 + 3]! > 0)) alphaDiff++;
+      }
+      expect(alphaDiff, `${weaponId} P1/P2 hangar alpha parity`).toBe(0);
+
+      for (const [label, im, forbidBlue] of [
+        [entry.p1, im1, weaponId === 'wpn_flame'],
+        [entry.p2, im2, false],
+      ] as const) {
+        const cols = new Set<string>();
+        let semi = 0, mag = 0, orphans = 0;
+        for (let y = 0; y < im.height; y++) {
+          for (let x = 0; x < im.width; x++) {
+            const o = (y * im.width + x) * 4;
+            const a = im.data[o + 3]!;
+            if (a === 0) continue;
+            if (a !== 255) semi++;
+            const r = im.data[o]!, g = im.data[o + 1]!, b = im.data[o + 2]!;
+            const hx = toHex(r, g, b);
+            cols.add(hx);
+            if (isForbiddenMagenta(r, g, b)) mag++;
+            if (forbidBlue) expect(b > r + 24 && b > g + 16, `${label} forbidden cobalt/blue ${hx}`).toBe(false);
+            let same = false, opNb = 0;
+            for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+              const nx = x + dx, ny = y + dy;
+              if (nx < 0 || ny < 0 || nx >= im.width || ny >= im.height) continue;
+              const no = (ny * im.width + nx) * 4;
+              if (im.data[no + 3]! === 0) continue;
+              opNb++;
+              if (im.data[no] === r && im.data[no + 1] === g && im.data[no + 2] === b) same = true;
+            }
+            if (!same && opNb > 0) orphans++;
+          }
+        }
+        expect(cols.size, `${label} color count`).toBeLessThanOrEqual(32);
+        expect([...cols].filter((c) => !allowedHex.has(c)), `${label} stray colors`).toEqual([]);
+        expect(semi, `${label} semi-alpha`).toBe(0);
+        expect(mag, `${label} magenta`).toBe(0);
+        expect(orphans, `${label} 4-connected orphans`).toBe(0);
+      }
+    }
+  });
 });
 
 describe('v0.8 UI polish (task p6)', () => {
@@ -316,6 +395,11 @@ describe('v0.8 UI polish (task p6)', () => {
     for (const id of WEAPON_PLANE_ORDER) {
       const rch = fd.querySelector(`[data-testid="plane-reach-${id}"]`);
       expect(rch?.textContent).toMatch(/^REACH \d+%$/);
+      const bay = fd.querySelector(`[data-testid="plane-sprite-${id}"]`);
+      const portraitImg = bay?.querySelector('img.is-deck-portrait.is-primary') as HTMLImageElement | null;
+      expect(portraitImg?.getAttribute('src')).toContain(`portrait_${id}.png`);
+      expect(portraitImg?.getAttribute('width')).toBe('56');
+      expect(portraitImg?.getAttribute('height')).toBe('38');
     }
 
     const rb = mount(createElement(DraftPickerOverlay, {

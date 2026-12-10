@@ -1,0 +1,242 @@
+/* ==========================================================================
+   Fire Sharker (Round 2 Shard R2-1C) — Presentation Art Layer
+   1. M2 ShotTriggers / Cave-style 16:9 side cabinet bezel murals (Core & Classic, 184x360 1x)
+   2. Boss WARNING! Tactical Dossier Portraits (64x40 1x -> 128x80 @720p, 192x120 @1080p, 256x160 @1440p)
+   3. Illustrated Debrief Ending Key Art (240x68 1x Victory & Game Over, 0px height addition)
+
+   All geometry locked strictly to the unified integer `--px` pixel grid with `image-rendering: pixelated`.
+   Zero blinking/strobe under `[data-reduced-flash='on']` or `prefers-reduced-motion: reduce`.
+   ========================================================================== */
+
+/* ── 1. M2-Style 16:9 Arcade Side Cabinet Bezel Murals (184x360 @ --px) ── */
+
+.fs-v8ui .fs-cabinet[data-campaign='core'] {
+  background:
+    url('../../../assets/ui/bezel/bezel_core_left.png') left center / calc(184 * var(--px)) calc(360 * var(--px)) no-repeat,
+    url('../../../assets/ui/bezel/bezel_core_right.png') right center / calc(184 * var(--px)) calc(360 * var(--px)) no-repeat,
+    var(--v8-plate) 0 0 / calc(128 * var(--px)) calc(128 * var(--px)) repeat,
+    #0b0d1a;
+  image-rendering: pixelated;
+}
+
+.fs-v8ui .fs-cabinet[data-campaign='classic'] {
+  background:
+    url('../../../assets/ui/bezel/bezel_classic_left.png') left center / calc(184 * var(--px)) calc(360 * var(--px)) no-repeat,
+    url('../../../assets/ui/bezel/bezel_classic_right.png') right center / calc(184 * var(--px)) calc(360 * var(--px)) no-repeat,
+    var(--v8-plate) 0 0 / calc(128 * var(--px)) calc(128 * var(--px)) repeat,
+    #0b0d1a;
+  image-rendering: pixelated;
+}
+
+.fs-v8ui .fs-cabinet[data-campaign] .fs-wing {
+  position: relative;
+  isolation: isolate;
+  image-rendering: pixelated;
+}
+
+.fs-v8ui .fs-cabinet[data-campaign='core'] .fs-wing-left {
+  background: url('../../../assets/ui/bezel/bezel_core_left.png') calc(-3 * var(--px)) center / calc(184 * var(--px)) calc(360 * var(--px)) no-repeat;
+}
+
+.fs-v8ui .fs-cabinet[data-campaign='core'] .fs-wing-right {
+  background: url('../../../assets/ui/bezel/bezel_core_right.png') calc(100% + 3 * var(--px)) center / calc(184 * var(--px)) calc(360 * var(--px)) no-repeat;
+}
+
+.fs-v8ui .fs-cabinet[data-campaign='classic'] .fs-wing-left {
+  background: url('../../../assets/ui/bezel/bezel_classic_left.png') calc(-3 * var(--px)) center / calc(184 * var(--px)) calc(360 * var(--px)) no-repeat;
+}
+
+.fs-v8ui .fs-cabinet[data-campaign='classic'] .fs-wing-right {
+  background: url('../../../assets/ui/bezel/bezel_classic_right.png') calc(100% + 3 * var(--px)) center / calc(184 * var(--px)) calc(360 * var(--px)) no-repeat;
+}
+
+/* Subtle dark scrim behind telemetry panels so HUD readability stays >= 7:1 contrast */
+.fs-v8ui .fs-cabinet[data-campaign] .fs-wing::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgb(11 13 26 / 0.34) 0%,
+    rgb(11 13 26 / 0.20) 52%,
+    rgb(11 13 26 / 0.38) 100%
+  );
+}
+
+.fs-v8ui .fs-cabinet[data-campaign] .fs-wing > * {
+  position: relative;
+  z-index: 1;
+}
+
+.fs-v8ui .fs-cabinet[data-campaign] .fs-wing .fs-panel {
+  box-shadow:
+    0 0 0 var(--px) rgb(11 13 26 / 0.85),
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 rgb(11 13 26 / 0.82);
+}
+
+.fs-v8ui .fs-cabinet[data-campaign] .fs-wing-foot {
+  padding: calc(1 * var(--px)) calc(2 * var(--px));
+  background: rgb(11 13 26 / 0.62);
+  border: var(--px) solid rgb(65 74 90 / 0.45);
+}
+
+/* ── 2. Boss WARNING! Tactical Dossier Card (left wing, 64x40 @ exact --px) ── */
+
+.fs-v8ui .fs-r2-boss-dossier {
+  border-color: var(--v8-outline);
+  background: linear-gradient(180deg, #1b1318 0, #110d14 100%);
+  box-shadow:
+    inset var(--px) var(--px) 0 var(--v8-red-2),
+    inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #0b0d1a,
+    calc(2 * var(--px)) calc(2 * var(--px)) 0 rgb(11 13 26 / 0.82);
+}
+
+.fs-v8ui .fs-r2-dossier-tag {
+  color: #ffd8c0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fs-v8ui .fs-r2-boss-dossier.is-warning .fs-v8-radar-led.is-alert {
+  animation: fs-r2-dossier-warn-pulse 0.7s steps(2, end) infinite;
+}
+
+.fs-v8ui .fs-r2-dossier-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(2 * var(--px));
+}
+
+.fs-v8ui .fs-r2-dossier-frame {
+  position: relative;
+  width: calc(64 * var(--px));
+  height: calc(40 * var(--px));
+  flex: none;
+  background: #0b0d1a;
+  box-shadow:
+    0 0 0 var(--px) var(--v8-brass-2),
+    0 0 0 calc(2 * var(--px)) var(--v8-outline);
+  image-rendering: pixelated;
+  overflow: hidden;
+}
+
+.fs-v8ui .fs-r2-boss-dossier.is-warning .fs-r2-dossier-frame {
+  box-shadow:
+    0 0 0 var(--px) var(--v8-red-3),
+    0 0 0 calc(2 * var(--px)) var(--v8-outline);
+}
+
+.fs-v8ui .fs-r2-dossier-img {
+  display: block;
+  width: calc(64 * var(--px));
+  height: calc(40 * var(--px));
+  image-rendering: pixelated;
+}
+
+.fs-v8ui .fs-r2-dossier-name {
+  width: 100%;
+  text-align: center;
+  font: 400 var(--f-sm)/1.1 var(--font-compact);
+  color: var(--v8-cream-hi);
+  background: rgb(11 13 26 / 0.88);
+  padding: var(--px) calc(2 * var(--px));
+  border: var(--px) solid var(--v8-gun-2);
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@keyframes fs-r2-dossier-warn-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.42; }
+}
+
+.fs-v8ui [data-reduced-flash='on'] .fs-r2-boss-dossier .fs-v8-radar-led.is-alert {
+  animation: none !important;
+  opacity: 1 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-v8ui .fs-r2-boss-dossier .fs-v8-radar-led.is-alert {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+}
+
+/* ── 3. Illustrated Debrief Ending Key Art (240x68 exact 1 art px = 1 --px crop, 0px height addition) ── */
+
+.fs-v8ui .fs-debrief-head.has-ending-art {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.fs-v8ui .fs-r2-ending-plate {
+  position: absolute;
+  top: calc(-10 * var(--px));
+  right: 0;
+  width: calc(240 * var(--px));
+  height: calc(68 * var(--px));
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  image-rendering: pixelated;
+}
+
+/* When Victory commendation stamps are present on the right, shift the 240x68 sunset squadron
+   plate left so the biplanes fly cleanly in the open window between the headline and the stamps! */
+.fs-v8ui .fs-debrief-head.has-stamps .fs-r2-ending-plate {
+  top: calc(-11 * var(--px));
+  right: calc(96 * var(--px));
+}
+
+.fs-v8ui .fs-r2-ending-art {
+  display: block;
+  width: calc(240 * var(--px));
+  height: calc(68 * var(--px));
+  image-rendering: pixelated;
+}
+
+/* Crisp dark left-to-right gradient scrim keeps headline text >= 8:1 contrast while letting art pop on right */
+.fs-v8ui .fs-r2-ending-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgb(11 13 26 / 0.90) 0%,
+    rgb(11 13 26 / 0.80) 42%,
+    rgb(11 13 26 / 0.16) 66%,
+    rgb(11 13 26 / 0.14) 100%
+  );
+}
+
+/* Under Victory stamps, open a bright clear-sky window in the center-right for the biplane squadron
+   and restore a crisp dark-navy backdrop on the far right so gold/silver enamel stamps pop cleanly! */
+.fs-v8ui .fs-debrief-head.has-stamps .fs-r2-ending-scrim {
+  background: linear-gradient(
+    90deg,
+    rgb(11 13 26 / 0.92) 0%,
+    rgb(11 13 26 / 0.78) 38%,
+    rgb(11 13 26 / 0.10) 54%,
+    rgb(11 13 26 / 0.12) 70%,
+    rgb(11 13 26 / 0.86) 80%,
+    rgb(11 13 26 / 0.92) 100%
+  );
+}
+
+.fs-v8ui .fs-debrief-head.has-ending-art .fs-debrief-head-copy,
+.fs-v8ui .fs-debrief-head.has-ending-art .fs-v8-debrief-stamps {
+  position: relative;
+  z-index: 2;
+}
+
+.fs-v8ui .fs-debrief-head.has-ending-art .fs-debrief-sub {
+  text-shadow: var(--px) var(--px) 0 var(--v8-outline);
+}

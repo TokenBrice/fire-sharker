@@ -6,6 +6,7 @@
 import { asphalt, concreteSlab, grassConcrete, grassTarmac, seaQuay } from '../coded.mjs';
 import { beachRag, clearing, copse, glade, hash, valueNoise } from '../lattice.mjs';
 import { canopyAndMeadow, pavedDecals } from '../land.mjs';
+import { loadNb3MacroTiles } from '../nb3_sea_build.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { makeFlattenCanopy, makeFlattenSand, regionsTo } from '../tileops.mjs';
 
@@ -47,12 +48,16 @@ export function define({ P }) {
   // The grass<->forest Wang set paints its meadow in V5 (the canopy highlight index): large V5 regions become grass V7.
   const meadowToGrass = regionsTo({ from: V[5], to: V[7], min: 24 });
   const grassShadow = (c) => (c === V[7] ? V[6] : c === V[8] ? V[7] : c === V[6] ? V[3] : c);
-  const grassTile = (kit) => kit.tile('grass_v2');
+  const mod = (a, n) => ((a % n) + n) % n;
+  const sandMac = loadNb3MacroTiles('nb3_reef_sand', [G[3], G[4], G[5]]);
+  const grassMac = loadNb3MacroTiles('nb3_reef_grass', [V[6], V[7], V[8]]);
+  const forestMac = loadNb3MacroTiles('nb3_reef_forest', [V[0], V[0], V[1], V[2], V[2], V[3]]);
+  const grassTile = () => grassMac.tiles9[4];
 
   return {
     meta: {
       generator: 'tools/tilegen/s2@1', // frozen with the provenance strings below: the committed assets embed them
-      sources: (weave) => ['assets/tiles/pilot-p/classic_s2.png (PixelLab, cleaned)', 'tools/tilegen/s2/coded.mjs (exact geometry)', `tools/tilegen/s2/sea.mjs (sea weave ${weave}, coast pass)`],
+      sources: (weave) => ['assets/tiles/pilot-p/classic_s2.png (PixelLab, cleaned)', 'assets/tiles/sources/nb3_reef_{sand,grass,forest}.png (NB3 toroidal 48x48)', 'tools/tilegen/s2/coded.mjs (exact geometry)', `tools/tilegen/s2/sea.mjs (sea weave ${weave}, coast pass)`],
     },
     kit: {
       index: 'assets/tiles/pilot-p/classic_s2.json',
@@ -63,7 +68,7 @@ export function define({ P }) {
     water: {
       material: DEEP,
       roles: rolesFromRamp(S), // harbour navy: SH, D0-D3 weave, D4 crest, D5 glint, H0-H2 shelf, F0 foam edge, F1 core
-      weave: 'A',
+      weave: 'nb3_harbor',
       beach: { isSand, fill: G[4], wet: [G[2], G[3]] },
       /** Tiles whose land edge is a hard edge (quay, paving): no beach, shelf or foam against them. */
       hardEdgeTiles: /^(sea_quay|concrete|asphalt|grass_concrete)/,
@@ -97,9 +102,9 @@ export function define({ P }) {
     /** Base tiles per material ([name, codes] in variant order). */
     bases: (kit) => ({
       [DEEP]: [['sea', new Uint8Array(256).fill(CODE.DEEP)]],
-      [SAND]: [0, 1].map((v) => [`sand_v${v}`, flattenSand(kit.tile(`sand_beach_v${v}`))]),
-      [GRASS]: [0, 1, 2].map((v) => [`grass_v${v}`, kit.tile(`grass_v${v}`)]),
-      [FOREST]: [0, 1, 2, 3].map((v) => [`forest_v${v}`, flattenForest(kit.tile(`forest_v${v}`), true)]),
+      [SAND]: sandMac.tiles9.map((t, k) => [`sand_m${k}`, t]),
+      [GRASS]: grassMac.tiles9.map((t, k) => [`grass_m${k}`, t]),
+      [FOREST]: forestMac.tiles9.map((t, k) => [`forest_m${k}`, t]),
       [DIRT]: [['dirt_v0', kit.tile('dirt_v0')]],
       [TARMAC]: [['asphalt', asphalt(paving)]],
       // 32 px panels: variant index = stain * 4 + (west joint) * 2 + (north joint)
@@ -119,10 +124,8 @@ export function define({ P }) {
     ],
     /** Base tile choice for a single-material tile (ids = the material's base tile ids). */
     pickBase(m, ids, i, j) {
-      if (m === GRASS) {
-        // mostly the calm variants; the tufted one in loose clumps
-        const clump = hash(i >> 1, j >> 1, 41) < 0.25;
-        return ids[clump && hash(i, j, 42) < 0.6 ? 0 : 1 + Math.floor(hash(i, j, 43) * 2)];
+      if (m === SAND || m === GRASS || m === FOREST) {
+        return ids[mod(-j, 3) * 3 + mod(i, 3)];
       }
       if (m === CONCRETE) {
         const stain = hash(i, j, 44) < 0.7 ? 0 : 1 + Math.floor(hash(i, j, 45) * 2);
@@ -143,7 +146,7 @@ export function define({ P }) {
       const a = canopyAndMeadow(r, W, H, {
         isGrass, isCanopy: (c) => c >= V[0] && c <= V[5], rimLit: V[3], rimDark: V[0],
         shadowOf: (c) => (c === V[8] ? V[7] : c === V[7] ? V[6] : V[3]),
-        tufts: { codes: [V[6], V[8]], to: V[7] },
+        tufts: null,
       });
       // harbour concrete: stains, tyre marks, helipad rings (G8) on the two most open aprons, hazard hatching
       const b = pavedDecals(r, W, H, { paved: [G[10], G[11]], base: G[10], stain: G[11], paint: G[8], landmarks });

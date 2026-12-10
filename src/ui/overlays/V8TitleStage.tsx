@@ -39,6 +39,29 @@ const PLANE_SPRITE_URLS: Readonly<Record<WeaponId, { readonly p1: string; readon
   },
 };
 
+const DECK_PORTRAIT_URLS: Readonly<Record<WeaponId, { readonly p1: string; readonly p2: string }>> = {
+  wpn_seeker: {
+    p1: new URL('../../../assets/ui/portraits/portrait_wpn_seeker.png', import.meta.url).href,
+    p2: new URL('../../../assets/ui/portraits/portrait_wpn_seeker_p2.png', import.meta.url).href,
+  },
+  wpn_beam: {
+    p1: new URL('../../../assets/ui/portraits/portrait_wpn_beam.png', import.meta.url).href,
+    p2: new URL('../../../assets/ui/portraits/portrait_wpn_beam_p2.png', import.meta.url).href,
+  },
+  wpn_spread: {
+    p1: new URL('../../../assets/ui/portraits/portrait_wpn_spread.png', import.meta.url).href,
+    p2: new URL('../../../assets/ui/portraits/portrait_wpn_spread_p2.png', import.meta.url).href,
+  },
+  wpn_flamer: {
+    p1: new URL('../../../assets/ui/portraits/portrait_wpn_flamer.png', import.meta.url).href,
+    p2: new URL('../../../assets/ui/portraits/portrait_wpn_flamer_p2.png', import.meta.url).href,
+  },
+  wpn_flame: {
+    p1: new URL('../../../assets/ui/portraits/portrait_wpn_flame.png', import.meta.url).href,
+    p2: new URL('../../../assets/ui/portraits/portrait_wpn_flame_p2.png', import.meta.url).href,
+  },
+};
+
 /** Session latch so returning to the Flight Deck after a sortie does not re-show the Attract curtain. */
 let attractDismissedInSession = false;
 
@@ -72,9 +95,14 @@ export function shouldStartV8Attract(
   return true;
 }
 
-/** Bundled 46×48 integer-scale v0.8 plane sprite URL for a weapon and pilot livery (p6). */
+/** Bundled 46×48 integer-scale v0.8 plane sprite URL for Debrief & legacy references (p6). */
 export function v8PlaneSpriteUrl(weaponId: WeaponId, livery: 'p1' | 'p2'): string {
   return PLANE_SPRITE_URLS[weaponId][livery];
+}
+
+/** Bundled 56×38 integer-scale 3/4 Flight Deck aircraft portrait URL for a weapon and pilot color scheme. */
+export function v8DeckPortraitUrl(weaponId: WeaponId, scheme: 'p1' | 'p2'): string {
+  return DECK_PORTRAIT_URLS[weaponId][scheme];
 }
 
 /**
@@ -230,15 +258,15 @@ export interface V8PlaneBayProps {
 }
 
 /**
- * Real v0.8 integer-scaled plane sprite bay for Flight Deck cards (replaces legacy wireframe schematic visually
- * while preserving the DOM schematic element & testids). Shows P2 white/steel+cyan when P2
- * selects a card, or both P1 crimson + P2 wingman when both co-op pilots select the same card.
+ * Heroic 56×38 integer-scaled 3/4 Flight Deck portrait bay for aircraft cards (replaces legacy wireframe
+ * schematic visually while preserving the DOM schematic element & testids). Shows P2 white/steel+cyan
+ * when P2 selects a card, or both P1 crimson + P2 wingman when both co-op pilots select the same card.
  */
 export function V8PlaneBay({ weaponId, coop, p1Here, p2Here, active }: V8PlaneBayProps) {
-  const sprites = PLANE_SPRITE_URLS[weaponId];
+  const portraits = DECK_PORTRAIT_URLS[weaponId];
   const showDual = coop && p1Here && p2Here;
   const showP2Only = coop && p2Here && !p1Here;
-  const primarySrc = showP2Only ? sprites.p2 : sprites.p1;
+  const primarySrc = showP2Only ? portraits.p2 : portraits.p1;
   const schemeTag = showDual ? 'p1+p2' : showP2Only ? 'p2' : 'p1';
   return (
     <div
@@ -249,20 +277,20 @@ export function V8PlaneBay({ weaponId, coop, p1Here, p2Here, active }: V8PlaneBa
     >
       {showDual && (
         <img
-          className="fs-v8-plane-sprite is-wingman-p2"
-          src={sprites.p2}
+          className="fs-v8-plane-sprite is-deck-portrait is-wingman-p2"
+          src={portraits.p2}
           alt=""
-          width={46}
-          height={48}
+          width={56}
+          height={38}
           decoding="async"
         />
       )}
       <img
-        className="fs-v8-plane-sprite is-primary"
+        className="fs-v8-plane-sprite is-deck-portrait is-primary"
         src={primarySrc}
         alt=""
-        width={46}
-        height={48}
+        width={56}
+        height={38}
         decoding="async"
       />
     </div>

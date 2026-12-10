@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { readPng } from '../../../gfx/png.mjs';
 import { CODE, distanceField, rolesFromRamp } from '../sea.mjs';
 import { hash, readSemanticGrid, valueNoise } from '../lattice.mjs';
+import { loadNb3BiomeTiles32, loadNb3BiomeTiles48, pickNb3Base32, pickNb3Base48 } from '../nb3_classic_biomes_build.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -168,9 +169,12 @@ export function define({ P }) {
   };
   const BASALT_TEX = readRectCodes(0, 0, 64, 64, R[2]);
   const BRASH_TEX = readRectCodes(64, 0, 64, 64, V1);
-  const DRIFT_TEX = readRectCodes(128, 0, 64, 64, S[4]);
   const CHASM_WANG = Array.from({ length: 16 }, (_, m) => readRectCodes(m * 16, 64, 16, 16, V1));
   const isChasmCode = (c) => isIce(c) || (c >= V0 && c <= V3) || c === RIM;
+  // NB3 seamless arctic glacier snow (48x48, calm V~0.80 S3/S4 majority with sweeping S2 lee shadows) + fractured glacier ice
+  const nb3Snow = loadNb3BiomeTiles48(ROOT, 'nb3_classic_glacier_snow.png', [S[1], S[2], S[3], S[4], S[5]], { prefix: 'nb3_s9_snow', toneMap: [1, 2, 3, 3, 4] });
+  const nb3Ice = loadNb3BiomeTiles32(ROOT, 'nb3_classic_glacier_ice.png', [B[0], B[1], B[2], B[3], B[4]], { prefix: 'nb3_s9_ice', toneMap: [0, 1, 2, 3, 4] });
+  const nb3GorgeFloor = loadNb3BiomeTiles32(ROOT, 'nb3_classic_glacier_ice.png', [V0, V1, V2, V3], { prefix: 'nb3_s9_gorge', toneMap: [0, 1, 2, 2, 3] });
   // end p3
 
   /** Ground code under a cast shadow. */
@@ -181,7 +185,7 @@ export function define({ P }) {
       material: WATER,
       // the fjord ramp (SH, D0-D5) carries every sea role; it is never painted on this stage (no semantic water)
       roles: rolesFromRamp([Wr[0], Wr[1], Wr[2], Wr[3], Wr[4], Wr[5], Wr[6], Wr[3], Wr[4], Wr[5], Wr[6], Wr[6]]),
-      weave: 'A',
+      weave: 'nb3_arctic',
       beach: { isSand: () => false, fill: S[4], wet: [S[3], S[3]] },
     },
     semantic: {
@@ -222,12 +226,11 @@ export function define({ P }) {
     },
     bases: (kit) => {
       KIT = kit;
-      const ice = kit.bases('bare_ice');
       return {
         [WATER]: [['sea', new Uint8Array(256).fill(CODE.DEEP)]],
-        [SNOW]: kit.bases('snow').map((id) => [id, kit.tile(id)]),
-        [ICE]: ice.map((id) => [id, kit.tile(id)]),
-        [GORGE]: ice.map((id) => [id.replace('bare_ice', 'gorge'), kit.tile(id)]),
+        [SNOW]: nb3Snow.tiles,
+        [ICE]: nb3Ice.tiles,
+        [GORGE]: nb3GorgeFloor.tiles,
         [ROCK]: kit.bases('rock').map((id) => [id, kit.tile(id)]),
         [CONC]: [0, 1, 2, 3].map((v) => [`concrete_v${v}`, kit.tile(`concrete_v${v}`)]),
       };
@@ -239,11 +242,8 @@ export function define({ P }) {
       { lo: CONC, up: SNOW, name: 'concrete_snow', make: (m, kit) => kit.wang('concrete_snow', m) },
     ],
     pickBase(m, ids, i, j) {
-      if (m === SNOW) {
-        // calm snow (v4, v5) in broad fields; the wind-streaked variants only in low-frequency clusters
-        if (valueNoise(i, j, 4, 9) < 0.72) return ids[4 + Math.floor(hash(i, j, 6) * 2)];
-        return ids[Math.floor(hash(i, j, 5) * 4)];
-      }
+      if (m === SNOW) return pickNb3Base48(ids, i, j);
+      if (m === ICE || m === GORGE) return pickNb3Base32(ids, i, j);
       if (m === CONC) { const q = hash(i, j, 5); return ids[q < 0.64 ? 0 : q < 0.76 ? 1 : q < 0.9 ? 2 : 3]; }
       return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
     },
@@ -499,17 +499,14 @@ export function define({ P }) {
           else c = V1;
           shadow++;
         } else {
-          // p3 R5: Deep blue-black chasm abyss — smooth diagonal glacial current bands (NO 32 px polka dots!) +
-          // angular brash-ice floes concentrated along cliff bases & narrow fjord bays
-          const diag = Math.sin(((x32 + y32 * 0.5) / 32) * Math.PI * 2 + 0.6 * Math.sin((y32 / 32) * Math.PI * 2));
-          c = diag > 0.35 ? V2 : V1;
+          // NB3 fractured deep blue-slate glacial gorge floor (32x32 seamless -> compact tile count!)
+          c = nb3GorgeFloor.sampleRaster(x, Rr);
           if (dIn <= 14) {
             if (brashCode >= B[3] || brashCode === CREST) c = dIn <= 10 ? B[5] : B[4];
             else if (brashCluster > 0.76 && dIn <= 11) c = brashCluster > 0.86 ? CREST : B[4];
             else if (brashCluster > 0.70 && dIn <= 11 && pNoise32((x - 1) & 31, (Rr + 1) & 31, 8, 535) > 0.76) c = V0;
-          } else {
-            // Subtle dark blue ice-shelf glint deep in the abyss
-            if (brashCode >= B[4] || brashCode === CREST) c = V3;
+          } else if (brashCode >= B[4] || brashCode === CREST) {
+            c = V3;
           }
         }
         out[p] = c;
@@ -517,22 +514,17 @@ export function define({ P }) {
       }
       if (lake[p]) {
         const d = dLakeIn[p];
-        const x32 = x & 31, y32 = Rr & 31;
         const shNW = !at(lake, x, Rr + 1) || !at(lake, x - 1, Rr) || !at(lake, x - 1, Rr + 1) || !at(lake, x, Rr + 2);
         const litSE = !at(lake, x, Rr - 1) || !at(lake, x + 1, Rr);
-        const nShelf = pNoise32(x32, y32, 16, 531);
         let c;
         if (d <= 1.15) c = shNW ? B[1] : CREST;
         else if (shNW && d <= 2.8) c = B[1];
         else if (litSE) c = B[5];
-        else if (d <= 2.5) c = nShelf > 0.45 ? B[4] : B[3];
-        else if (d <= 6.5) c = B[3];
-        else if (d <= 12.5) c = B[2];
-        else c = B[1];
-        if (!shNW && !litSE && d > 2.6) {
-          const w1 = ((x * 0.8 + Rr * 0.55 + 2.0 * Math.sin((y32 / 32) * Math.PI * 2)) % 32 + 32) % 32;
-          if (Math.abs(w1 - 14) < 0.52 && nShelf > 0.36) c = d > 7 ? B[4] : B[5];
-          else if (Math.abs(w1 - 14.9) < 0.45 && nShelf > 0.36) c = B[0];
+        else {
+          // NB3 seamless fractured blue-slate glacier icefield plates inside frozen lakes
+          c = nb3Ice.sampleRaster(x, Rr);
+          if (d <= 3.0 && c === B[0]) c = B[2];
+          else if (d > 10.5 && c === B[4]) c = B[3];
         }
         out[p] = c;
         continue;
@@ -571,14 +563,7 @@ export function define({ P }) {
       if (!clean) continue;
       for (let ly = 0; ly < 16; ly++) for (let lx = 0; lx < 16; lx++) {
         const x = ct * 16 + lx, Rr = rt * 16 + ly;
-        const x64 = x & 63, y64 = Rr & 63;
-        const dc = DRIFT_TEX[(y64 << 6) | x64];
-        // 64 px sine envelope feathers drifts smoothly to S4 at every 64 px boundary (only 16 base tiles, zero seams!)
-        const env = Math.sin((x64 / 64) * Math.PI) * Math.sin((y64 / 64) * Math.PI);
-        if (dc <= S[1] && env > 0.42) r[Rr * W + x] = S[1];
-        else if (dc <= S[2] && env > 0.28) r[Rr * W + x] = S[2];
-        else if (dc <= S[3] && env > 0.16) r[Rr * W + x] = S[3];
-        else r[Rr * W + x] = S[4];
+        r[Rr * W + x] = nb3Snow.sampleRaster(x, Rr);
       }
     }
     const boxes = landmarks.map((l) => ({ x0: l.x + 1 - 6, x1: l.x + 1 + l.w + 10, R0: l.y - l.h + 8 - 12, R1: l.y + 8 + 6 }));
