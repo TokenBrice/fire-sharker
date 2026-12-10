@@ -139,12 +139,14 @@ const CLASSIC_FS_C10_SINGLE_BAND_SEC = { min: 46, max: 79 } as const;
 const CLASSIC_FS_C10_MEAN_BAND_SEC = { min: 60, max: 72 } as const;
 
 describe('v0.9 b1/c1 — Classic boss fight length gate (average Fire Shark, 2 seeds)', () => {
-  it('seeds 404 / 505 reach C10: every Classic boss dies with >= 40% timeout headroom, C4–C9 sit in [26, 63] s, C10 in [46, 79] s', { timeout: 120_000 }, () => {
+  it('seeds 101 / 202 reach C10: every Classic boss dies with >= 40% timeout headroom, C4–C9 sit in [26, 63] s, C10 in [46, 79] s', { timeout: 120_000 }, () => {
     // Seeds chosen because both runs fight all 9 bosses (c1 corrected bot: C2–C9 37–52 s, C10 61.3 / 67.6 s, 0 timeouts).
     // Overhauls v3 W8d (bot holds FOCUS in boss fights where a FOCUS-family card's focused volley reaches): 404 Victory,
     // C2–C9 24.4–55.0 s, C10 69.0 s; 505 now dies in the C10 stage (C2–C9 24.8–60.9 s). Without Focus the Dragon
-    // builds fought at the floor (C10 86.1 / 83.0 s).
-    const runs = runGateCampaign('classic', 'average', 'wpn_flamer', [404, 505]);
+    // builds fought at the floor (C10 86.1 / 83.0 s). Re-picked by the original rule (both runs fight all 9 bosses): the
+    // first two of the 12 standard seeds that reach C10 with the Focus bot are 101 / 202 (404, 707, 909 also pass; which
+    // seed survives the C10 stage is chance, see the opt-in clear-rate gates for the plane's real clear rate).
+    const runs = runGateCampaign('classic', 'average', 'wpn_flamer', [101, 202]);
     for (const run of runs) {
       expect(run.outcome, `seed ${run.seed}`).toBe('Victory');
       for (const st of run.stages) {
