@@ -4,7 +4,7 @@
 // lands on 2× and 1080p on 3× logical. The only HUD drawn over the canvas is the slim in-field boss bar
 // and its banners (owner decision D11) at the top of the playfield; sector/stage titles live in the wings.
 //
-// Pilot panel: plane callsign, Lv 1–6 P-progress bar, Overhaul family / rank pills, Module Bays x/8,
+// Pilot panel: plane callsign, Lv 1–6 P-progress bar, Overhaul family / rank pills, Module Bays x/6,
 // module rerolls left, 1–2 shield pips, Volt Wasp `NO BAY`, pure Score. Zero meta-currency text.
 //
 // Otherwise only `children` (modal overlays: pause / Refit Bay / debrief) may cover the playfield.
@@ -307,7 +307,7 @@ function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all'
 
 /** ACTIVE-dash row: shown while the Afterburner module is fitted or its cooldown is cycling. */
 export function showActiveRow(p: Pick<PilotHudSnapshot, 'modules' | 'activeCooldownTicks'>): boolean {
-  return p.modules.includes('sys_thruster_afterburner') || p.activeCooldownTicks > 0;
+  return p.modules.includes('sys_active_afterburner') || p.activeCooldownTicks > 0;
 }
 
 function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSnapshot }) {

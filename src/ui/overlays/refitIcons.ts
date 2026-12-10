@@ -1,4 +1,4 @@
-// Fire Sharker — Static Vite-bundled pixel-art icon maps for Refit Bay (45 Overhauls + 18 Modules)
+// Fire Sharker — Static Vite-bundled pixel-art icon maps for Refit Bay (45 Overhauls + 17 Modules)
 // and Debrief Award Stamps (4 commendation seals), built deterministically via Nano Banana 3 +
 // tools/uiart/build_overhaul_icons.mjs and tools/uiart/build_module_icons.mjs.
 import type { DebriefSummarySnapshot } from '@app/hudStore';
@@ -60,48 +60,71 @@ export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
   wu_flamer_dragon_3: new URL('../../../assets/ui/refit/overhaul_wu_flamer_dragon_3.png', import.meta.url).href,
 };
 
-/** All 18 bespoke 28x28 System Module icons (5 riveted category bezels). */
-export const REFIT_MODULE_ICONS: Readonly<Record<SystemModuleId, string>> = {
-  sys_aegis_cell: new URL('../../../assets/ui/refit/mod_sys_aegis_cell.png', import.meta.url).href,
-  sys_aegis_quick_mint: new URL('../../../assets/ui/refit/mod_sys_aegis_quick_mint.png', import.meta.url).href,
-  sys_aegis_shield_ram: new URL('../../../assets/ui/refit/mod_sys_aegis_shield_ram.png', import.meta.url).href,
-  sys_aegis_fast_lockout: new URL('../../../assets/ui/refit/mod_sys_aegis_fast_lockout.png', import.meta.url).href,
-  sys_thruster_afterburner: new URL('../../../assets/ui/refit/mod_sys_thruster_afterburner.png', import.meta.url).href,
-  sys_thruster_overdrive: new URL('../../../assets/ui/refit/mod_sys_thruster_overdrive.png', import.meta.url).href,
-  sys_thruster_stabilizers: new URL('../../../assets/ui/refit/mod_sys_thruster_stabilizers.png', import.meta.url).href,
-  sys_ord_bay_expansion: new URL('../../../assets/ui/refit/mod_sys_ord_bay_expansion.png', import.meta.url).href,
-  sys_ord_napalm_barrage: new URL('../../../assets/ui/refit/mod_sys_ord_napalm_barrage.png', import.meta.url).href,
-  sys_ord_shrapnel_burst: new URL('../../../assets/ui/refit/mod_sys_ord_shrapnel_burst.png', import.meta.url).href,
-  sys_ord_score_emp: new URL('../../../assets/ui/refit/mod_sys_ord_score_emp.png', import.meta.url).href,
-  sys_cap_graze_radar: new URL('../../../assets/ui/refit/mod_sys_cap_graze_radar.png', import.meta.url).href,
-  sys_cap_graze_siphon: new URL('../../../assets/ui/refit/mod_sys_cap_graze_siphon.png', import.meta.url).href,
-  sys_cap_kill_surge: new URL('../../../assets/ui/refit/mod_sys_cap_kill_surge.png', import.meta.url).href,
-  sys_cap_emergency_bulwark: new URL('../../../assets/ui/refit/mod_sys_cap_emergency_bulwark.png', import.meta.url).href,
-  sys_util_medal_tractor: new URL('../../../assets/ui/refit/mod_sys_util_medal_tractor.png', import.meta.url).href,
-  sys_util_point_defense: new URL('../../../assets/ui/refit/mod_sys_util_point_defense.png', import.meta.url).href,
-  sys_util_ace_telemetry: new URL('../../../assets/ui/refit/mod_sys_util_ace_telemetry.png', import.meta.url).href,
+/**
+ * Refit v2 Module icons reuse the v0.7 art (no new art yet; bespoke icons are a follow-up). Each new id points at
+ * the closest existing `assets/ui/refit/mod_<legacy id>.png` / `mod_mini_<legacy id>.png` (the URL tables below
+ * must stay static literals for Vite). `mod_sys_ord_score_emp.png` is unused.
+ */
+export const REFIT_MODULE_ICON_LEGACY_ID: Readonly<Record<SystemModuleId, string>> = {
+  sys_active_afterburner: 'sys_thruster_afterburner',
+  sys_active_echo: 'sys_thruster_overdrive',
+  sys_active_stasis: 'sys_aegis_quick_mint',
+  sys_active_hijack: 'sys_cap_kill_surge',
+  sys_focus_strafe_rails: 'sys_thruster_stabilizers',
+  sys_focus_knife_edge: 'sys_cap_graze_radar',
+  sys_focus_tractor: 'sys_util_medal_tractor',
+  sys_hull_heavy_plating: 'sys_aegis_cell',
+  sys_hull_reactive_armor: 'sys_aegis_fast_lockout',
+  sys_hull_ram_prow: 'sys_aegis_shield_ram',
+  sys_hull_graze_battery: 'sys_cap_graze_siphon',
+  sys_warhead_carpet_run: 'sys_ord_napalm_barrage',
+  sys_warhead_split_charges: 'sys_ord_bay_expansion',
+  sys_warhead_demolition: 'sys_ord_shrapnel_burst',
+  sys_tac_point_defense: 'sys_util_point_defense',
+  sys_tac_salvage_rig: 'sys_cap_emergency_bulwark',
+  sys_tac_gold_rush: 'sys_util_ace_telemetry',
 };
 
-/** All 18 bespoke 16x16 System Module mini icons for the SWAP drawer (exact 2x/3x/4x integer scale at 720p/1080p/1440p). */
+/** 17 System Module icons (28x28, 5 riveted category bezels), remapped from the legacy art above. */
+export const REFIT_MODULE_ICONS: Readonly<Record<SystemModuleId, string>> = {
+  sys_active_afterburner: new URL('../../../assets/ui/refit/mod_sys_thruster_afterburner.png', import.meta.url).href,
+  sys_active_echo: new URL('../../../assets/ui/refit/mod_sys_thruster_overdrive.png', import.meta.url).href,
+  sys_active_stasis: new URL('../../../assets/ui/refit/mod_sys_aegis_quick_mint.png', import.meta.url).href,
+  sys_active_hijack: new URL('../../../assets/ui/refit/mod_sys_cap_kill_surge.png', import.meta.url).href,
+  sys_focus_strafe_rails: new URL('../../../assets/ui/refit/mod_sys_thruster_stabilizers.png', import.meta.url).href,
+  sys_focus_knife_edge: new URL('../../../assets/ui/refit/mod_sys_cap_graze_radar.png', import.meta.url).href,
+  sys_focus_tractor: new URL('../../../assets/ui/refit/mod_sys_util_medal_tractor.png', import.meta.url).href,
+  sys_hull_heavy_plating: new URL('../../../assets/ui/refit/mod_sys_aegis_cell.png', import.meta.url).href,
+  sys_hull_reactive_armor: new URL('../../../assets/ui/refit/mod_sys_aegis_fast_lockout.png', import.meta.url).href,
+  sys_hull_ram_prow: new URL('../../../assets/ui/refit/mod_sys_aegis_shield_ram.png', import.meta.url).href,
+  sys_hull_graze_battery: new URL('../../../assets/ui/refit/mod_sys_cap_graze_siphon.png', import.meta.url).href,
+  sys_warhead_carpet_run: new URL('../../../assets/ui/refit/mod_sys_ord_napalm_barrage.png', import.meta.url).href,
+  sys_warhead_split_charges: new URL('../../../assets/ui/refit/mod_sys_ord_bay_expansion.png', import.meta.url).href,
+  sys_warhead_demolition: new URL('../../../assets/ui/refit/mod_sys_ord_shrapnel_burst.png', import.meta.url).href,
+  sys_tac_point_defense: new URL('../../../assets/ui/refit/mod_sys_util_point_defense.png', import.meta.url).href,
+  sys_tac_salvage_rig: new URL('../../../assets/ui/refit/mod_sys_cap_emergency_bulwark.png', import.meta.url).href,
+  sys_tac_gold_rush: new URL('../../../assets/ui/refit/mod_sys_util_ace_telemetry.png', import.meta.url).href,
+};
+
+/** 17 System Module mini icons (16x16) for the SWAP drawer (exact 2x/3x/4x integer scale at 720p/1080p/1440p). */
 export const REFIT_MODULE_MINI_ICONS: Readonly<Record<SystemModuleId, string>> = {
-  sys_aegis_cell: new URL('../../../assets/ui/refit/mod_mini_sys_aegis_cell.png', import.meta.url).href,
-  sys_aegis_quick_mint: new URL('../../../assets/ui/refit/mod_mini_sys_aegis_quick_mint.png', import.meta.url).href,
-  sys_aegis_shield_ram: new URL('../../../assets/ui/refit/mod_mini_sys_aegis_shield_ram.png', import.meta.url).href,
-  sys_aegis_fast_lockout: new URL('../../../assets/ui/refit/mod_mini_sys_aegis_fast_lockout.png', import.meta.url).href,
-  sys_thruster_afterburner: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_afterburner.png', import.meta.url).href,
-  sys_thruster_overdrive: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_overdrive.png', import.meta.url).href,
-  sys_thruster_stabilizers: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_stabilizers.png', import.meta.url).href,
-  sys_ord_bay_expansion: new URL('../../../assets/ui/refit/mod_mini_sys_ord_bay_expansion.png', import.meta.url).href,
-  sys_ord_napalm_barrage: new URL('../../../assets/ui/refit/mod_mini_sys_ord_napalm_barrage.png', import.meta.url).href,
-  sys_ord_shrapnel_burst: new URL('../../../assets/ui/refit/mod_mini_sys_ord_shrapnel_burst.png', import.meta.url).href,
-  sys_ord_score_emp: new URL('../../../assets/ui/refit/mod_mini_sys_ord_score_emp.png', import.meta.url).href,
-  sys_cap_graze_radar: new URL('../../../assets/ui/refit/mod_mini_sys_cap_graze_radar.png', import.meta.url).href,
-  sys_cap_graze_siphon: new URL('../../../assets/ui/refit/mod_mini_sys_cap_graze_siphon.png', import.meta.url).href,
-  sys_cap_kill_surge: new URL('../../../assets/ui/refit/mod_mini_sys_cap_kill_surge.png', import.meta.url).href,
-  sys_cap_emergency_bulwark: new URL('../../../assets/ui/refit/mod_mini_sys_cap_emergency_bulwark.png', import.meta.url).href,
-  sys_util_medal_tractor: new URL('../../../assets/ui/refit/mod_mini_sys_util_medal_tractor.png', import.meta.url).href,
-  sys_util_point_defense: new URL('../../../assets/ui/refit/mod_mini_sys_util_point_defense.png', import.meta.url).href,
-  sys_util_ace_telemetry: new URL('../../../assets/ui/refit/mod_mini_sys_util_ace_telemetry.png', import.meta.url).href,
+  sys_active_afterburner: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_afterburner.png', import.meta.url).href,
+  sys_active_echo: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_overdrive.png', import.meta.url).href,
+  sys_active_stasis: new URL('../../../assets/ui/refit/mod_mini_sys_aegis_quick_mint.png', import.meta.url).href,
+  sys_active_hijack: new URL('../../../assets/ui/refit/mod_mini_sys_cap_kill_surge.png', import.meta.url).href,
+  sys_focus_strafe_rails: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_stabilizers.png', import.meta.url).href,
+  sys_focus_knife_edge: new URL('../../../assets/ui/refit/mod_mini_sys_cap_graze_radar.png', import.meta.url).href,
+  sys_focus_tractor: new URL('../../../assets/ui/refit/mod_mini_sys_util_medal_tractor.png', import.meta.url).href,
+  sys_hull_heavy_plating: new URL('../../../assets/ui/refit/mod_mini_sys_aegis_cell.png', import.meta.url).href,
+  sys_hull_reactive_armor: new URL('../../../assets/ui/refit/mod_mini_sys_aegis_fast_lockout.png', import.meta.url).href,
+  sys_hull_ram_prow: new URL('../../../assets/ui/refit/mod_mini_sys_aegis_shield_ram.png', import.meta.url).href,
+  sys_hull_graze_battery: new URL('../../../assets/ui/refit/mod_mini_sys_cap_graze_siphon.png', import.meta.url).href,
+  sys_warhead_carpet_run: new URL('../../../assets/ui/refit/mod_mini_sys_ord_napalm_barrage.png', import.meta.url).href,
+  sys_warhead_split_charges: new URL('../../../assets/ui/refit/mod_mini_sys_ord_bay_expansion.png', import.meta.url).href,
+  sys_warhead_demolition: new URL('../../../assets/ui/refit/mod_mini_sys_ord_shrapnel_burst.png', import.meta.url).href,
+  sys_tac_point_defense: new URL('../../../assets/ui/refit/mod_mini_sys_util_point_defense.png', import.meta.url).href,
+  sys_tac_salvage_rig: new URL('../../../assets/ui/refit/mod_mini_sys_cap_emergency_bulwark.png', import.meta.url).href,
+  sys_tac_gold_rush: new URL('../../../assets/ui/refit/mod_mini_sys_util_ace_telemetry.png', import.meta.url).href,
 };
 
 export type DebriefStampKind = 'victory' | 'full_dismantle' | 'no_hit' | 'threat';

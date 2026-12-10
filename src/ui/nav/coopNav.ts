@@ -3,7 +3,7 @@
 // 1. `coopNavBindings` — the shared per-pilot 2P input bindings so the v0.7 Flight Deck (3.1C) and the
 //    combined Refit Bay (1D) share one source→binding resolver with zero circular dependency (this module only
 //    depends on `useFocusNav` + a type-only `hudStore` import).
-// 2. Asymmetric per-pane navigation — each pilot owns an independent pane (`cards`, inline 2×4 `swap` drawer,
+// 2. Asymmetric per-pane navigation — each pilot owns an independent pane (`cards`, inline 2×3 `swap` drawer,
 //    `ready` or `benched`). Pure helpers (`buildCardsPaneNav`, `buildSwapPaneNav`, `stepPaneCursor`,
 //    `paneActionAt`, `paneCancelAction`) are DOM-free and unit-tested; `useAsymmetricCoopRefitNav` runs TWIN
 //    per-pilot `useFocusNav` instances (one per input binding) so P1 can browse the SWAP drawer while P2 is
@@ -85,20 +85,20 @@ export interface PaneNavModel {
   /** Action fired when item `i` is confirmed (`null` = inert slot). */
   readonly actions: readonly (DraftAction | null)[];
   readonly disabled: readonly boolean[];
-  /** Grid column count (cards stack: 1 in 2P / N in 1P; SWAP drawer: 4). */
+  /** Grid column count (cards stack: 1 in 2P / N in 1P; SWAP drawer: 3). */
   readonly cols: number;
   /** Stable identity: a change resets this pilot's cursor (new step / reroll / swap open). */
   readonly key: string;
 }
 
 export const MAX_REFIT_CARDS = 3;
-export const SWAP_BAY_COUNT = 8;
-export const SWAP_GRID_COLS = 4;
+export const SWAP_BAY_COUNT = 6;
+export const SWAP_GRID_COLS = 3;
 export const SWAP_CANCEL_INDEX = SWAP_BAY_COUNT;
 export const SWAP_SKIP_INDEX = SWAP_BAY_COUNT + 1;
 
 const PICK_ACTIONS: readonly DraftAction[] = ['pick_0', 'pick_1', 'pick_2'];
-const SWAP_ACTIONS: readonly DraftAction[] = ['swap_0', 'swap_1', 'swap_2', 'swap_3', 'swap_4', 'swap_5', 'swap_6', 'swap_7'];
+const SWAP_ACTIONS: readonly DraftAction[] = ['swap_0', 'swap_1', 'swap_2', 'swap_3', 'swap_4', 'swap_5'];
 
 /**
  * Cards pane: `cardCount` (1..3) pick items, then — on Module / Crate steps only — a Reroll item.
@@ -120,7 +120,7 @@ export function buildCardsPaneNav(
   return { kind: 'cards', actions, disabled, cols: Math.max(1, cols), key };
 }
 
-/** Inline 2×4 SWAP drawer: 8 bay tiles (`swap_0..7`, empty bays disabled) + Cancel + Skip. */
+/** Inline 2×3 SWAP drawer: 6 bay tiles (`swap_0..5`, empty bays disabled) + Cancel + Skip. */
 export function buildSwapPaneNav(filledBays: number, key: string): PaneNavModel {
   const actions: (DraftAction | null)[] = [...SWAP_ACTIONS, 'swap_cancel', 'swap_skip'];
   const disabled = actions.map((_, i) => i < SWAP_BAY_COUNT && i >= filledBays);
@@ -185,11 +185,16 @@ export function stepPaneCursor(m: PaneNavModel, index: number, dir: NavDir): num
   return index;
 }
 
-/** Row partition of the pane: SWAP = `[0..3] [4..7] [cancel, skip]`; cards = `cols`-wide rows + Reroll row. */
+/** Row partition of the pane: SWAP = `[0..2] [3..5] [cancel, skip]` (2×3); cards = `cols`-wide rows + Reroll row. */
 export function layoutRows(m: PaneNavModel): number[][] {
   const rows: number[][] = [];
   if (m.kind === 'swap') {
-    rows.push([0, 1, 2, 3], [4, 5, 6, 7], [SWAP_CANCEL_INDEX, SWAP_SKIP_INDEX]);
+    for (let i = 0; i < SWAP_BAY_COUNT; i += SWAP_GRID_COLS) {
+      const row: number[] = [];
+      for (let j = i; j < Math.min(SWAP_BAY_COUNT, i + SWAP_GRID_COLS); j++) row.push(j);
+      rows.push(row);
+    }
+    rows.push([SWAP_CANCEL_INDEX, SWAP_SKIP_INDEX]);
     return rows;
   }
   const rerollIdx = m.actions.indexOf('reroll');

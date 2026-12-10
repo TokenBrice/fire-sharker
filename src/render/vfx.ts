@@ -3536,7 +3536,7 @@ export class VfxSystem implements LivingWorldVfxSink {
         break;
       case 'bomb_detonated':
       case 'deathbomb_save': {
-        // v0.7 System Module ordnance: `sys_ord_score_emp` → `score_emp`, `sys_ord_napalm_barrage` → `napalm_barrage`.
+        // Legacy v0.7 bomb kinds (`score_emp` / `napalm_barrage`): their Modules retired in Refit v2, so the sim only emits `standard`.
         const isEmp = e.kind === 'score_emp';
         const isNapalmBarrage = e.kind === 'napalm_barrage';
         if (isEmp) {

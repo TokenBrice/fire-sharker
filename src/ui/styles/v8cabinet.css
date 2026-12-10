@@ -1334,11 +1334,11 @@ html.fs-v8ui body,
 }
 .fs-v8ui .fs-rb-badge.is-family { background: #e09048; color: var(--v8-brass-0); }
 .fs-v8ui .fs-rb-badge.is-capstone { background: #f2c42c; color: var(--v8-brass-0); }
-.fs-v8ui .fs-rb-badge.cat-aegis { background: #8cb8d8; color: #11151e; }
-.fs-v8ui .fs-rb-badge.cat-thrusters { background: #f2d482; color: #1e150a; }
-.fs-v8ui .fs-rb-badge.cat-ordnance { background: #ff8a5a; color: #1e150a; }
-.fs-v8ui .fs-rb-badge.cat-cap_graze { background: #a8f494; color: #11151e; }
-.fs-v8ui .fs-rb-badge.cat-utility { background: #d4c8ab; color: #11151e; }
+.fs-v8ui .fs-rb-badge.cat-hull { background: #8cb8d8; color: #11151e; }
+.fs-v8ui .fs-rb-badge.cat-active { background: #f2d482; color: #1e150a; }
+.fs-v8ui .fs-rb-badge.cat-warhead { background: #ff8a5a; color: #1e150a; }
+.fs-v8ui .fs-rb-badge.cat-focus { background: #a8f494; color: #11151e; }
+.fs-v8ui .fs-rb-badge.cat-tactical { background: #d4c8ab; color: #11151e; }
 .fs-v8ui .fs-rb-pips i { width: 10px; height: 10px; background: var(--v8-track); box-shadow: inset 0 0 0 2px var(--v8-outline); }
 .fs-v8ui .fs-rb-pips i.is-on { background: #f2c42c; }
 .fs-v8ui .fs-rb-rank { font: 400 16px/1 var(--font-compact); color: var(--rb-ink-1); }

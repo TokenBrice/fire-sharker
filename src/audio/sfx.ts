@@ -303,7 +303,7 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     steps: [s('sfx_boom', 33, 0, 0.5), s('psg_explode_big', 60, 0, 0.6), s('sfx_boom', 40, 0.12, 0.3, 0.7)],
   },
   // v1.0 layered smart bombs (routed from `bomb_detonated` by `kind`)
-  /** Score EMP (`sys_ord_score_emp`): long FM sweep + static crackle over the bomb body, crowned by a metallic chime. */
+  /** Score EMP (legacy `score_emp` bomb kind; its Module retired in Refit v2): long FM sweep + static crackle over the bomb body, crowned by a metallic chime. */
   bomb_score_emp: {
     priority: 10,
     category: 'explosion',

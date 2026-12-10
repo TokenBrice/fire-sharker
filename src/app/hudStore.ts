@@ -91,7 +91,7 @@ export interface PilotHudSnapshot {
   readonly pIconsForNextTier: number;
   /** `u16` Overhaul bitmask (bits `0..8`). */
   readonly upgradeMask: number;
-  /** Equipped System Modules (Module Bays, `≤ 8`). */
+  /** Equipped System Modules (Module Bays, `≤ 6`). */
   readonly modules: readonly SystemModuleId[];
   readonly moduleMask: number;
   readonly moduleRerollsRemaining: number;
