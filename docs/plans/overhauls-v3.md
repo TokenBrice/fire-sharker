@@ -181,6 +181,10 @@ The limits are enforced in two places:
 | W8a | **F3 — rules and calibration** | `refit-v2-w8-rules` | content types and `weaponUpgrades.ts` helpers, calibration in `weapons/shared.ts` and `behavior.ts`, shot `conditionBps` in `pools.ts`, `combat.ts` call sites, `v07Balance` / `v07TtkEnvelope` / `v07Catalog` gates, the rail constant. Migrates every existing card to floor = peak = today's delta (LANCE: floor = rank I share, peak = today), so the tree stays green |
 | W8b | WS / WF / WB / WW / WK | `refit-v2-w8-<weapon>` | the weapon's `src/content/overhauls/<w>.ts`, `src/sim/systems/weapons/<w>.ts`, `src/render/overhauls/<w>.ts`, `tests/sim/overhauls/<w>.test.ts`, its `v07Catalog` row, its pattern preview |
 | W8c | Integrator | `refit-v2` | merge, calibrate, re-freeze, docs, `verify:v1`, council review, fixes, fast-forward local `main` |
+| W8d | **FS** Shrike + calibration | `refit-v2-w8d-shrike` | Breach slug calibrated as a slug whatever triggered it (+ two-target band cell), Flak Screen spares the slug, Overpressure on slug hits, Flak Curtain +30% once per shot, `E0 = 0` fallback divides out fire-time costs, a non-vacuous stacked-column test |
+| W8d | **FW** Wasp + co-op | `refit-v2-w8d-wasp` | Designator Beacon partner +40% stage-only and Alive-gated (all partner bonuses stage-only), Lightning Rod micros inside the band, Long Lock shred inside the band on armored parts, homing eligibility before steering, unambiguous "vs stage foes" cost text |
+| W8d | **FL** Lancer + Fire Shark + Torch | `refit-v2-w8d-misc` | every drawn Tesla link/node slows, Solar Flare pass-through per tick, Fire-Ring Whirls cost on fused flanks, a downed pilot's planted systems stop (orbiter rule) |
+| W8d | **FB** test bot | `refit-v2-w8d-bot` | the human bot holds Focus in boss fights when its build has a FOCUS card (owner call, 2026-12-10), so the Classic fight-length gate measures intended play |
 
 ## 6. Integration log
 
