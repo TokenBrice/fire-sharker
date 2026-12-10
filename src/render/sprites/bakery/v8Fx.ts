@@ -2820,6 +2820,21 @@ function paintP1SteamJet1x(px: Px2x, frame: number): void {
   pruneOrphans(px);
 }
 
+/**
+ * Destructible ordnance ramp: gunmetal steel lit from the top-left with a charcoal shadow side. The lit and mid
+ * tones sit well above the dark Prussian/cobalt sea's lightness (Core S2 boss mines vanished into it on the old
+ * sea-lightness ramp) and stay near-neutral so they never share the sea's hue; the renderer's dark 1 px outline
+ * pass carries the silhouette over pale terrain. Never magenta, never amber (`ordnanceContrast.test.ts`).
+ */
+const ORD_SHADOW = 0x2e343d;
+const ORD_DARK = 0x59626e;
+const ORD_MID = 0x8c96a2;
+const ORD_LIT = 0xb9c2cc;
+const ORD_HI = 0xe2e8ee;
+const ORD_OLIVE_LIT = 0x9aa686;
+const ORD_OLIVE_MID = 0x7b8869;
+const ORD_OLIVE_DARK = 0x535e45;
+
 /** 1× destructible enemy ordnance missile (`10×18`, L5, points down +y, ice-white warhead collar, never magenta/amber). */
 function paintP1OrdnanceMissile1x(px: Px2x): void {
   const w = px.w;
@@ -2830,7 +2845,7 @@ function paintP1OrdnanceMissile1x(px: Px2x): void {
     const finHW = 1.6 + (y - 2) * 0.75;
     for (let x = 0; x < w; x++) {
       const dx = x + 0.5 - cx;
-      if (Math.abs(dx) <= finHW) px.set(x, y, dx < 0 ? DEB_STEEL_MID : DEB_STEEL_DARK, 255);
+      if (Math.abs(dx) <= finHW) px.set(x, y, dx < 0 ? ORD_LIT : ORD_DARK, 255);
     }
   }
   // Cylindrical armored fuselage (y = 1..16, pointed nose at bottom y = 13..16)
@@ -2844,46 +2859,54 @@ function paintP1OrdnanceMissile1x(px: Px2x): void {
         // Ice-white / ice-blue warhead nose band
         col = dx < -0.4 ? P1_ICE_HI : dx < 0.7 ? P1_ICE_MID : P1_ICE_DARK;
       } else if (y === 9 || y === 10) {
-        col = dx < 0 ? DEB_STEEL_HI : DEB_STEEL_MID;
+        // Darker arming collar between the steel body and the ice warhead
+        col = dx < 0 ? ORD_MID : ORD_DARK;
       } else {
-        col = dx < -0.6 ? DEB_STEEL_LIT : dx < 0.8 ? DEB_STEEL_MID : DEB_STEEL_DARK;
+        col = dx < -0.6 ? ORD_HI : dx < 0.8 ? ORD_LIT : ORD_MID;
       }
       px.set(x, y, col, 255);
     }
   }
-  applySelectiveRim(px, OUTLINE_DARK, DEB_DARK_MID);
+  applySelectiveRim(px, ORD_DARK, ORD_MID);
   pruneOrphans(px);
 }
 
-/** 1× destructible enemy spiked contact mine (`16×16`, L5, dark iron hull + 8 contact horns + ice-cyan core). */
+/** 1× destructible enemy spiked contact mine (`16×16`, L5, gunmetal hull + 8 light contact horns + ice-white lamp). */
 function paintP1OrdnanceMine1x(px: Px2x): void {
   const cx = px.w * 0.5;
   const cy = px.h * 0.5;
-  // 8 protruding contact horns
+  // Armored round casing: mid gunmetal, charcoal shadow crescent lower-right, lit cap upper-left
+  fillEllipse(px, cx, cy, 5.2, 5.2, ORD_MID);
+  for (let y = 0; y < px.h; y++) {
+    for (let x = 0; x < px.w; x++) {
+      const dx = x + 0.5 - cx;
+      const dy = y + 0.5 - cy;
+      if (dx * dx + dy * dy <= 5.2 * 5.2 && dx + dy > 3.2) px.set(x, y, ORD_DARK, 255);
+    }
+  }
+  fillEllipse(px, cx - 1.2, cy - 1.2, 2.9, 2.9, ORD_LIT);
+  fillEllipse(px, cx - 2.2, cy - 2.2, 1.2, 1.2, ORD_HI);
+  // Central arming lamp in a charcoal socket (ice-white, zero magenta/amber)
+  fillEllipse(px, cx, cy, 1.9, 1.9, ORD_SHADOW);
+  fillEllipse(px, cx - 0.2, cy - 0.2, 1.2, 1.2, P1_ICE_MID);
+  px.set(Math.floor(cx - 0.5), Math.floor(cy - 0.5), P1_ICE_HI, 255);
+  applySelectiveRim(px, ORD_SHADOW, ORD_DARK);
+  pruneOrphans(px);
+  // 8 protruding contact horns, painted after the rim and orphan passes so they stay light and the diagonal
+  // 1 px stair-steps survive (the renderer's outline pass gives them their dark contour).
   for (let k = 0; k < 8; k++) {
     const a = (k * Math.PI) / 4;
-    for (let r = 4.5; r <= 7.2; r += 0.7) {
+    for (let r = 5.6; r <= 7.2; r += 0.5) {
       const x = Math.floor(cx + Math.cos(a) * r);
       const y = Math.floor(cy + Math.sin(a) * r);
       if (x >= 0 && y >= 0 && x < px.w && y < px.h) {
-        px.set(x, y, r > 6.3 ? P1_ICE_MID : Math.cos(a) + Math.sin(a) < 0 ? DEB_STEEL_LIT : DEB_STEEL_DARK, 255);
+        px.set(x, y, r > 6.6 ? P1_ICE_MID : Math.cos(a) + Math.sin(a) < 0 ? ORD_LIT : ORD_MID, 255);
       }
     }
   }
-  // Armored octagonal iron casing
-  fillEllipse(px, cx, cy, 5.2, 5.2, DEB_DARK_MID);
-  fillEllipse(px, cx - 0.5, cy - 0.5, 4.4, 4.4, DEB_STEEL_DARK);
-  fillEllipse(px, cx - 1.1, cy - 1.1, 3.0, 3.0, DEB_STEEL_MID);
-  fillEllipse(px, cx - 1.6, cy - 1.6, 1.5, 1.5, DEB_STEEL_LIT);
-  // Central ice-white/cyan arming lamp (zero magenta/amber)
-  fillEllipse(px, cx, cy, 2.0, 2.0, P1_ICE_DARK);
-  fillEllipse(px, cx - 0.3, cy - 0.3, 1.4, 1.4, P1_ICE_MID);
-  px.set(Math.floor(cx - 0.5), Math.floor(cy - 0.5), P1_ICE_HI, 255);
-  applySelectiveRim(px, OUTLINE_DARK, DEB_DARK_MID);
-  pruneOrphans(px);
 }
 
-/** 1× destructible enemy heavy artillery rocket (`14×22`, L5, points down +y, olive-steel hull + ice-white warhead). */
+/** 1× destructible enemy heavy artillery rocket (`14×22`, L5, points down +y, gunmetal hull, olive band, ice-white warhead). */
 function paintP1OrdnanceHeavyRocket1x(px: Px2x): void {
   const w = px.w;
   const h = px.h;
@@ -2893,7 +2916,7 @@ function paintP1OrdnanceHeavyRocket1x(px: Px2x): void {
     const finHW = 2.4 + (y - 2) * 0.72;
     for (let x = 0; x < w; x++) {
       const dx = x + 0.5 - cx;
-      if (Math.abs(dx) <= finHW) px.set(x, y, dx < 0 ? DEB_STEEL_LIT : DEB_STEEL_DARK, 255);
+      if (Math.abs(dx) <= finHW) px.set(x, y, dx < 0 ? ORD_LIT : ORD_DARK, 255);
     }
   }
   // Thick rocket body (y = 1..20)
@@ -2906,15 +2929,17 @@ function paintP1OrdnanceHeavyRocket1x(px: Px2x): void {
       if (y >= 14) {
         col = dx < -0.6 ? P1_ICE_HI : dx < 1.0 ? P1_ICE_MID : P1_ICE_DARK;
       } else if (y === 12 || y === 13) {
-        col = dx < 0 ? DEB_STEEL_HI : DEB_STEEL_MID;
+        col = dx < 0 ? ORD_MID : ORD_DARK;
+      } else if (y === 10 || y === 11) {
+        // Olive identification band (desaturated, clear of the amber band raw and under every CVD filter).
+        col = dx < -1.0 ? ORD_OLIVE_LIT : dx < 1.0 ? ORD_OLIVE_MID : ORD_OLIVE_DARK;
       } else {
-        // Cool olive-green casing ramp (clear of the amber band under tritanopia as well as raw/CVD).
-        col = dx < -1.0 ? 0x5e763c : dx < 1.0 ? 0x445a30 : DEB_OLIVE_DARK;
+        col = dx < -1.0 ? ORD_HI : dx < 1.0 ? ORD_LIT : ORD_MID;
       }
       px.set(x, y, col, 255);
     }
   }
-  applySelectiveRim(px, OUTLINE_DARK, DEB_DARK_MID);
+  applySelectiveRim(px, ORD_DARK, ORD_MID);
   pruneOrphans(px);
 }
 

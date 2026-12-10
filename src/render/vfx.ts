@@ -148,6 +148,8 @@ export const RUNTIME_COLORS = {
   beaconRingDark: { color: PICKUP.beaconRingDark, layer: 'L5_ExplosionsPickups' },
   warheadPulse: { color: ORDNANCE.warhead, layer: 'L5_ExplosionsPickups' },
   warheadFlash: { color: ORDNANCE.warheadFlash, layer: 'L5_ExplosionsPickups' },
+  /** 1 px dark silhouette contour drawn behind every destructible ordnance round (pale terrain, foam, decks). */
+  ordnanceOutline: { color: ORDNANCE.outline, layer: 'L5_ExplosionsPickups' },
   coreGlow: { color: FX.fireYellow, layer: 'L2_GroundUnits' },
   shieldHalo: { color: HUD.shatter, layer: 'L7_PlayerHitboxes' },
   shatterRing: { color: HUD.shatter, layer: 'L8_InWorldHUD' },
@@ -285,6 +287,20 @@ export const RUNTIME_COLORS = {
   victoryGoldHot: { color: V04_PRESENTATION.victoryGoldHot, layer: 'L3_AirUnits' },
   machRing: { color: V04_PRESENTATION.machRing, layer: 'L5_ExplosionsPickups' },
 } as const satisfies Record<string, RuntimeColor>;
+
+/**
+ * Destructible ordnance outline pass: the ordnance sprite is drawn once per offset (logical px), tinted
+ * `RUNTIME_COLORS.ordnanceOutline` at this alpha (opaque, so overlapping copies stay one even tone), before the
+ * sprite itself, giving a 1 px dark contour that follows the silhouette (horns and fins included). Pinned by
+ * `tests/render/ordnanceContrast.test.ts`.
+ */
+export const ORDNANCE_OUTLINE_OFFSETS: readonly (readonly [number, number])[] = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+];
+export const ORDNANCE_OUTLINE_ALPHA = 1;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Player-fire render samples (shared by the renderer AND the coverage measurer)
