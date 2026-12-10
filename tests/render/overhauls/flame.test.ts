@@ -1,14 +1,14 @@
 /**
  * Refit v2 Wave 2 — `wpn_flame` Overhaul render hook (`drawFlameOverhauls`): draws Scorched Earth patches, Firewall
- * links, the Aegis partner ring and local-only Focus / stillness cues, nothing for a bare Torch, and only from
- * `RUNTIME_COLORS` flame entries.
+ * links, the Aegis partner ring, heated LANCE jets that whiten with heat, the local-only heat gauge and stillness cue,
+ * the White Heat burn flicker, nothing for a bare Torch, and only from `RUNTIME_COLORS` flame / hot-spark entries.
  */
 import type { Graphics } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { FX_SCALE } from '@sim/constants';
-import { allocHazard, allocPlayerShot } from '@sim/state/pools';
+import { allocBossEnemy, allocEnemy, allocHazard, allocPlayerShot } from '@sim/state/pools';
 import { createWorldState, type WorldState } from '@sim/state/world';
 import { ANCHOR_STATE, SHOT_BEHAVIOR } from '@sim/systems/weapons/index';
 import { drawFlameOverhauls } from '@render/overhauls/flame';
@@ -20,22 +20,25 @@ const bit = (id: keyof typeof WEAPON_UPGRADES): number => 1 << WEAPON_UPGRADES[i
 interface Recorder {
   readonly g: Graphics;
   readonly colors: number[];
+  readonly alphas: number[];
   strokes: number;
   fills: number;
 }
 
 function recorder(): Recorder {
-  const rec = { colors: [] as number[], strokes: 0, fills: 0 } as Recorder & { g: unknown };
+  const rec = { colors: [] as number[], alphas: [] as number[], strokes: 0, fills: 0 } as Recorder & { g: unknown };
   const g: Record<string, unknown> = {};
   for (const m of ['circle', 'moveTo', 'lineTo', 'arc', 'rect']) g[m] = () => g;
-  g.stroke = (s: { color: number }) => {
+  g.stroke = (s: { color: number; alpha: number }) => {
     rec.strokes += 1;
     rec.colors.push(s.color);
+    rec.alphas.push(s.alpha);
     return g;
   };
-  g.fill = (s: { color: number }) => {
+  g.fill = (s: { color: number; alpha: number }) => {
     rec.fills += 1;
     rec.colors.push(s.color);
+    rec.alphas.push(s.alpha);
     return g;
   };
   (rec as { g: unknown }).g = g;
@@ -132,5 +135,82 @@ describe('drawFlameOverhauls', () => {
     const far = recorder();
     drawFlameOverhauls(frame(world, far));
     expect(far.strokes).toBe(0);
+  });
+
+  it('heated LANCE jets carry a translucent core that whitens step by step with their stamped heat', () => {
+    const world = makeWorld(bit('wu_flame_lance_1') | bit('wu_flame_lance_2'));
+    const shot = world.pools.playerShots[allocPlayerShot(world)]!;
+    shot.pilot = 0;
+    shot.weaponId = 'wpn_flame';
+    shot.x = shot.prevX = 135 * FX_SCALE;
+    shot.y = shot.prevY = 200 * FX_SCALE;
+    const whiteAlpha = (heat: number): number => {
+      shot.heatSteps = heat;
+      const rec = recorder();
+      drawFlameOverhauls(frame(world, rec, 0));
+      if (heat === 0) {
+        expect(rec.fills).toBe(0);
+        return 0;
+      }
+      expect(rec.colors).toEqual([RUNTIME_COLORS.torchEmberHot.color, RUNTIME_COLORS.sparkHot.color]);
+      for (const a of rec.alphas) expect(a).toBeLessThan(1);
+      return rec.alphas[1]!;
+    };
+    const steps = [0, 1, 2, 3, 4].map(whiteAlpha);
+    for (let k = 1; k < steps.length; k++) expect(steps[k]!).toBeGreaterThan(steps[k - 1]!);
+  });
+
+  it('the heat gauge (local pilots only) lights one pip per step: 4 for Heat Build, 8 plus a hot ring at full White Heat', () => {
+    const lit = (rec: Recorder): number => rec.alphas.filter((a) => a > 0.5).length;
+    const build = makeWorld(bit('wu_flame_lance_1') | bit('wu_flame_lance_2'));
+    const p = build.players[0];
+    p.focused = true;
+    p.focusHeldTicks = 65;
+    const two = recorder();
+    drawFlameOverhauls(frame(build, two));
+    expect([two.fills, two.strokes, lit(two)]).toEqual([4, 0, 2]);
+    const remote = recorder();
+    drawFlameOverhauls(frame(build, remote, 0b10));
+    expect(remote.fills + remote.strokes).toBe(0);
+    p.focused = false;
+    const released = recorder();
+    drawFlameOverhauls(frame(build, released));
+    expect(released.fills + released.strokes).toBe(0);
+
+    const white = makeWorld(bit('wu_flame_lance_1') | bit('wu_flame_lance_2') | bit('wu_flame_lance_3'));
+    white.players[0].focused = true;
+    white.players[0].focusHeldTicks = 240;
+    const full = recorder();
+    drawFlameOverhauls(frame(white, full));
+    expect([full.fills, full.strokes]).toEqual([8, 1]);
+    expect(full.colors.every((c) => c === RUNTIME_COLORS.sparkHot.color)).toBe(true);
+  });
+
+  it('White Heat: units its pilot set burning flicker white-hot; other burns and boss parts do not', () => {
+    const world = makeWorld(bit('wu_flame_lance_1') | bit('wu_flame_lance_2') | bit('wu_flame_lance_3'));
+    const burning = world.pools.enemies[allocEnemy(world)]!;
+    burning.x = 100 * FX_SCALE;
+    burning.y = 100 * FX_SCALE;
+    burning.hpSub = 1_000;
+    burning.radiusFx = 4 * FX_SCALE;
+    burning.burnTicks = 60;
+    burning.burnPilot = 0;
+    const cold = world.pools.enemies[allocEnemy(world)]!;
+    cold.hpSub = 1_000;
+    const partnerBurn = world.pools.enemies[allocEnemy(world)]!;
+    partnerBurn.hpSub = 1_000;
+    partnerBurn.burnTicks = 60;
+    partnerBurn.burnPilot = 1;
+    const part = world.pools.enemies[allocBossEnemy(world)]!;
+    part.hpSub = 1_000;
+    part.burnTicks = 60;
+    part.bossPartId = 'boss_s1_colossus_turret_fl';
+    const rec = recorder();
+    drawFlameOverhauls(frame(world, rec, 0));
+    expect([rec.strokes, rec.fills]).toEqual([1, 1]);
+    for (const a of rec.alphas) expect(a).toBeLessThan(1);
+    const calm = recorder();
+    drawFlameOverhauls({ ...frame(world, calm, 0), reducedMotion: true });
+    expect([calm.strokes, calm.fills]).toEqual([1, 0]);
   });
 });

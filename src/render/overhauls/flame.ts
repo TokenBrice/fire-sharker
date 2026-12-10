@@ -3,7 +3,11 @@
 //   NAPALM    Scorched Earth patches: ember rim over the (terrain-gated) scorch decal, glued to the scroll.
 //             Slag Anchors: a charge arc at the flame tip while the local pilot holds still (the anchor sprite is L5).
 //             Firewall: a flickering fire line along every link between consecutive anchors.
-//   LANCE     Pressure Build / Sunspear: two nose pips that fill with held Focus (local pilots); Sunspear ready = hot ring.
+//   LANCE     Heat Build / White Heat: every heated jet carries a core that whitens step by step with its stamped heat
+//             (4 / 8 readable steps); a nose heat gauge fills with held Focus (local pilots), full White Heat = hot ring;
+//             units a White Heat pilot set burning flicker white-hot. Fireball bursts are the sim's `plasma_burst`
+//             proc (the VFX layer's flame-tinted fireball pop). Everything here is translucent L4d vector work, so the
+//             opaque player-fire core coverage never moves.
 //   BACKDRAFT Thermal Aegis Ring: a faint shared ring around both pilots while the partner link holds.
 //
 // Allocation-free per frame: hoisted style objects and a fixed 4-slot anchor scratch.
@@ -17,8 +21,9 @@ import type { PlayerState, WorldState } from '@sim/state/world';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
 
 const WEAPON_ID = 'wpn_flame' as const;
-const LANCE = WEAPON_UPGRADES.wu_flame_lance_3.params;
 const LANCE_1 = WEAPON_UPGRADES.wu_flame_lance_1.params;
+const LANCE_2 = WEAPON_UPGRADES.wu_flame_lance_2.params;
+const LANCE_3 = WEAPON_UPGRADES.wu_flame_lance_3.params;
 const NAPALM_2 = WEAPON_UPGRADES.wu_flame_napalm_2.params;
 const AEGIS = WEAPON_UPGRADES.wu_flame_backdraft_3.params;
 const BIT = {
@@ -30,7 +35,12 @@ const BIT = {
   napalm3: 1 << WEAPON_UPGRADES.wu_flame_napalm_3.bit,
   backdraft3: 1 << WEAPON_UPGRADES.wu_flame_backdraft_3.bit,
 } as const;
-const FOCUS_HOLD_TICKS = LANCE.focusHoldTicks ?? 60;
+// Mirrors of the sim heat model (`src/sim/systems/weapons/flame.ts`): render may not value-import sim systems.
+const HEAT_STEP_DAMAGE_BPS = 2_000;
+const HEAT_MAX_2 = Math.max(1, Math.floor((LANCE_2.rampMaxBps ?? 8_000) / HEAT_STEP_DAMAGE_BPS));
+const HEAT_MAX_3 = Math.max(1, Math.floor((LANCE_3.rampMaxBps ?? 16_000) / HEAT_STEP_DAMAGE_BPS));
+const HEAT_HOLD_2 = Math.max(1, LANCE_2.focusHoldTicks ?? 30);
+const HEAT_HOLD_3 = Math.max(1, LANCE_3.focusHoldTicks ?? 30);
 const STILL_HOLD_TICKS = NAPALM_2.stillHoldTicks ?? 30;
 const TWO_PI = Math.PI * 2;
 
@@ -127,9 +137,7 @@ function drawFirewall(frame: OverhaulRenderFrame, pilot: number): void {
 function tipReachPx(p: Readonly<PlayerState>): number {
   const cap = getWeaponTier(WEAPONS.wpn_flame, p.weaponLevel).hardRangeCapFx ?? WEAPONS.wpn_flame.hardRangeCapFx ?? 0;
   if (!p.focused || (p.upgradeMask & BIT.lance1) === 0) return px(cap);
-  const steps = (p.upgradeMask & BIT.lance2) !== 0 ? Math.min(2, Math.floor(p.focusHeldTicks / FOCUS_HOLD_TICKS)) : 0;
-  const bonus = Math.min(LANCE.reachBonusMaxFx ?? 0, steps * (LANCE.reachBonusFx ?? 0));
-  return px(Math.trunc((cap * (LANCE_1.reachBps ?? 10_000)) / 10_000) + bonus);
+  return px(Math.trunc((cap * (LANCE_1.reachBps ?? 10_000)) / 10_000));
 }
 
 function drawStillCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
@@ -144,27 +152,81 @@ function drawStillCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): 
   g.moveTo(rx, ry - 6 * scale).arc(rx, ry, 6 * scale, -Math.PI / 2, -Math.PI / 2 + sweep).stroke(CORE);
 }
 
-function drawPressurePips(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
-  const mask = p.upgradeMask;
-  if (!p.focused || (mask & (BIT.lance2 | BIT.lance3)) === 0) return;
+/** Heat-step ceiling of the pilot's LANCE build (0 below Heat Build). */
+function heatMax(mask: number): number {
+  if ((mask & BIT.lance3) !== 0) return HEAT_MAX_3;
+  return (mask & BIT.lance2) !== 0 ? HEAT_MAX_2 : 0;
+}
+
+/** Live heat of a focused pilot (mirrors the sim's fire-time stamp). */
+function pilotHeat(p: Readonly<PlayerState>, max: number): number {
+  if (!p.focused || max === 0) return 0;
+  const hold = (p.upgradeMask & BIT.lance3) !== 0 ? HEAT_HOLD_3 : HEAT_HOLD_2;
+  return Math.min(max, Math.floor(p.focusHeldTicks / hold));
+}
+
+/** Nose heat gauge (local pilots): one pip per heat step, ember → white-hot; full White Heat adds a hot ring. */
+function drawHeatGauge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, max: number): void {
+  if (!p.focused) return;
+  const heat = pilotHeat(p, max);
   const { g, scale, colors, alpha } = frame;
   const rx = interpX(p, alpha) * scale;
   const ry = (interpY(p, alpha) - 14) * scale;
-  const held = p.focusHeldTicks;
-  if ((mask & BIT.lance2) !== 0) {
-    for (let k = 0; k < 2; k++) {
-      const fill = Math.max(0, Math.min(1, held / FOCUS_HOLD_TICKS - k));
-      FILL.color = fill >= 1 ? colors.torchEmberHot!.color : colors.torchEmber!.color;
-      FILL.alpha = 0.25 + 0.6 * fill;
-      g.rect(rx + (k === 0 ? -6 : 3) * scale, ry, 3 * scale, 2 * scale).fill(FILL);
-    }
+  const pitch = 3;
+  const x0 = rx - ((max * pitch - 1) / 2) * scale;
+  for (let k = 0; k < max; k++) {
+    const lit = k < heat;
+    FILL.color = lit && heat === max ? colors.sparkHot!.color : lit ? colors.torchEmberHot!.color : colors.torchEmber!.color;
+    FILL.alpha = lit ? 0.85 : 0.25;
+    g.rect(x0 + k * pitch * scale, ry, 2 * scale, 2 * scale).fill(FILL);
   }
-  if ((mask & BIT.lance3) !== 0 && held >= FOCUS_HOLD_TICKS) {
-    const pulse = frame.reducedFlash ? 0.5 : 0.4 + 0.2 * ((frame.vfxTick >> 2) & 1);
+  if (heat === max && (p.upgradeMask & BIT.lance3) !== 0) {
     CORE.width = scale;
-    CORE.color = colors.sparkTorchCrest!.color;
-    CORE.alpha = pulse;
+    CORE.color = colors.sparkHot!.color;
+    CORE.alpha = frame.reducedFlash ? 0.5 : 0.4 + 0.2 * ((frame.vfxTick >> 2) & 1);
     g.circle(rx, ry - 4 * scale, 4 * scale).stroke(CORE);
+  }
+}
+
+/**
+ * Heated jets: a translucent core over every heated primary that whitens one readable step per heat step (ember-gold
+ * at heat 1, cream-white at the build's full heat), growing slightly with it.
+ */
+function drawHeatedJets(frame: OverhaulRenderFrame, pilot: number, max: number): void {
+  const { g, scale, colors, alpha } = frame;
+  for (const s of frame.world.pools.playerShots) {
+    if (!s.active || s.pilot !== pilot || s.heatSteps <= 0 || s.genDepth !== 0 || s.shotBehavior !== SHOT_BEHAVIOR.STANDARD) continue;
+    const t = Math.min(1, s.heatSteps / max);
+    const x = px(s.prevX + (s.x - s.prevX) * alpha) * scale;
+    const y = px(s.prevY + (s.y - s.prevY) * alpha) * scale;
+    const r = (1 + 1.5 * t) * scale;
+    FILL.color = colors.torchEmberHot!.color;
+    FILL.alpha = 0.2 + 0.25 * t;
+    g.circle(x, y, r + scale).fill(FILL);
+    FILL.color = colors.sparkHot!.color;
+    FILL.alpha = 0.1 + 0.6 * t;
+    g.circle(x, y, r).fill(FILL);
+  }
+}
+
+/** White Heat: units this pilot set burning flicker white-hot (the generic L5 burn embers sit underneath). */
+function drawWhiteHeatBurns(frame: OverhaulRenderFrame, pilot: number): void {
+  const { g, scale, colors } = frame;
+  for (const e of frame.world.pools.enemies) {
+    if (!e.active || e.hpSub <= 0 || e.burnTicks <= 0 || e.burnPilot !== pilot || e.bossPartId !== null) continue;
+    const x = px(e.x) * scale;
+    const y = px(e.y) * scale;
+    const r = (px(e.radiusFx) + 2) * scale;
+    const phase = (frame.vfxTick + e.uid * 5) & 7;
+    CORE.width = scale;
+    CORE.color = (phase & 2) === 0 ? colors.sparkHot!.color : colors.torchEmberHot!.color;
+    CORE.alpha = frame.reducedFlash ? 0.35 : 0.2 + 0.05 * phase;
+    g.circle(x, y, r).stroke(CORE);
+    if (frame.reducedMotion) continue;
+    FILL.color = colors.sparkHot!.color;
+    FILL.alpha = 0.5;
+    const a = (phase / 8) * TWO_PI;
+    g.circle(x + Math.cos(a) * r * 0.7, y - Math.abs(Math.sin(a)) * r * 0.9, scale).fill(FILL);
   }
 }
 
@@ -197,9 +259,12 @@ export function drawFlameOverhauls(frame: OverhaulRenderFrame): void {
     if ((mask & BIT.napalm1) !== 0) drawPatches(frame, p.pilot);
     if ((mask & BIT.napalm3) !== 0) drawFirewall(frame, p.pilot);
     if ((mask & BIT.backdraft3) !== 0) drawAegisLink(frame, p);
+    const max = heatMax(mask);
+    if (max > 0) drawHeatedJets(frame, p.pilot, max);
+    if ((mask & BIT.lance3) !== 0) drawWhiteHeatBurns(frame, p.pilot);
     if (!local) continue;
     if ((mask & BIT.napalm2) !== 0) drawStillCharge(frame, p);
-    drawPressurePips(frame, p);
+    if (max > 0) drawHeatGauge(frame, p, max);
   }
 }
 

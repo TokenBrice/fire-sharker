@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { getWeaponTier, type ContentRegistry, type SectorDef, type WeaponId, type WeaponLevel } from '@content/types';
 import { UPGRADE_MASK_ALL, WEAPON_UPGRADES, isLegalUpgradeMask } from '@content/weaponUpgrades';
-import { BPS_ONE, FX_SCALE, PLAYFIELD_H_FX } from '@sim/constants';
+import { BPS_ONE, FX_SCALE } from '@sim/constants';
 import { fxFromInt } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { getEvents } from '@sim/state/events';
@@ -133,10 +133,6 @@ function volleyAt(world: WorldState, input: number): PlayerShotSlot[] {
   const tick = world.tick;
   step(world, input);
   return liveShots(world).filter((s) => s.spawnedTick === tick && s.genDepth === 0 && s.shotBehavior === SHOT_BEHAVIOR.STANDARD);
-}
-
-function reachOf(s: PlayerShotSlot): number {
-  return s.hardRangeCapFx > 0 ? Math.min(s.rangeFx, s.hardRangeCapFx) : s.rangeFx;
 }
 
 function napalmPatches(world: WorldState, pilot: 0 | 1 = 0) {
