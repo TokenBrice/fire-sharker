@@ -77,7 +77,7 @@ export function define({ P }) {
     water: {
       material: NONE,
       roles: Object.fromEntries(SEA_ROLES.map((r) => [r, INERT])),
-      weave: 'A',
+      weave: 'nb3_ocean',
       beach: { isSand: () => false, fill: D[3], wet: [D[3], D[3]] },
     },
     semantic: SEMANTIC,

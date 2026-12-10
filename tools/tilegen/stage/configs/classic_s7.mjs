@@ -185,7 +185,7 @@ export function define({ P }) {
     water: {
       material: CANAL,
       roles: rolesFromRamp(S),
-      weave: 'A',
+      weave: 'nb3_ocean',
       beach: { isSand: () => false, fill: CN2, wet: [CN0, CN1] },
       hardEdgeTiles: /^(canal_quay|canal_bridge|quay|bridge|road|plaza|park|block|compose_)/,
       coast: { darkT: 0.72, reefT: 0.99 },

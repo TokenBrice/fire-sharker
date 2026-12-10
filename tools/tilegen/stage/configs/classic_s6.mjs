@@ -259,7 +259,7 @@ export function define({ P }) {
     water: {
       material: WELL,
       roles: Object.fromEntries(['SH', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'H0', 'H1', 'H2', 'F0', 'F1'].map((r) => [r, WELLC])),
-      weave: 'A',
+      weave: 'nb3_harbor',
       beach: { isSand: (c) => sandSet.has(c), fill: D4, wet: [D2, D3] },
     },
     semantic: SEMANTIC,

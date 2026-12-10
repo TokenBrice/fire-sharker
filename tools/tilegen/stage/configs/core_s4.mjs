@@ -395,7 +395,7 @@ export function define({ P }) {
     water: {
       material: WATER,
       roles: rolesFromRamp(S),
-      weave: 'A',
+      weave: 'nb3_harbor',
       beach: { isSand, fill: S2, wet: [SD1, S0] },
       hardEdgeTiles: /^(water_bastion|bastion_)/,
       // Dark green-teal canyon oasis canal: tight shaded bank, subtle dark-teal foam (V <= 0.40!)

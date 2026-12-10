@@ -47,9 +47,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['sea', 'vegetation', 'ground'],
     landmarkPack: 'assets/sprites/pilot-landmarks',
     hashes: [
-      'cc798ff6aae932e5c376a48894467aeea1d61ea23dcd65771149dd53ddddb8d1',
-      'f4e0f866a2d079651ed5ff5b77c79d465fc02fc33dff2aaa9639b5a75d7fcf34',
-      '8c6a791afa57120e419a9ee2a353f9bdb39b416f2c9d5a92d5c721f2fd73edf8',
+      'd44a2a48ccc153dadb913c6dec7a2b807b22c1b6a9e6ad6ddb7d05a09e1a498c',
+      '4a5ec6f0fdb0f57c212810936541717d731897f7545f442529a43cd56cc84d14',
+      '913026dd1a335d96ac1cfa1c61073af886a59934b4bb51c726410e5c76226792',
       // q6: re-pinned pilot-landmarks (non-lookalike harbour gantry crane + selective outlines)
       '9a8d85bbf969f5b50b6cb92a094ee0b56fa9532bf9486152a3cf83a8b9385f45',
       '670013eaf8978526a10ca614eacee4fc095881e42802052d5aac58c0b6ef21dd',
@@ -65,9 +65,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['desert', 'rock', 'hardstand'],
     landmarkPack: 'assets/sprites/classic_s1-landmarks',
     hashes: [ // w11-f2: re-pinned classic_s1 (smoothed mesa/basalt rims)
-      '06236dbe6fb1180156eb911d04ee60cea411a15d1577b0d048a06e3b5c352a56',
-      'd6b25624d7e0cc6d8eedb976c98a029990040fa9db314367ff9e9d2918ae2f18',
-      'a0121d495fe10ecd8fd818ee897dbc05ff2e33176827cb3894d2a915acee1c96',
+      '72b2db378fcb41da2a31329cf905346ee97da0b604aba6efda51ea98163f6477',
+      'a879ee6916b668ea9e473cd6c7c93c2a8f88ca28ee7b593fd09b53777bc7fc6d',
+      '8dc645cccf242220615d8a81b8488d001879f76cc75a5bb2dd9af31784e00e52',
       '1a3f588cfe6013e0177ae6a0817a26f0ee0dd40c4651316b4b6ff129ec0a8811',
       '0bc57c8c6f40d3bf57d5ea4e4f1a4ffd9118d410ae23c8ffac16443e21bfabd6',
     ], // end w11-f2
@@ -82,9 +82,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['sea', 'vegetation', 'ground'],
     landmarkPack: 'assets/sprites/classic_s3-landmarks',
     hashes: [ // w11-f2: re-pinned classic_s3 (lit jungle canopy clusters + softer shoal ripple)
-      'fe9e7779ece83d87afabe6fb4fba9eb1561f3c96ec2205006f1c954d91cb2089',
-      'f0db9abf979f15a07afa7086703b1e4edb2344f5832783c40d00140a65143ec0',
-      '69381a6f54e650c9fdad76aea73c2f35ee32fd86259eff6018a38ba8aad937c2',
+      '754082c1c2df8e4cac4bbbe2913e8d8e84f3f79d4a383f937f9999f3cc91eed4',
+      '83b6e59003360eaf8ad8fc1fe7a80ef618b533ca0025999036cb65e1114b75a1',
+      '37f4fdda9eb8ae0a098b1eba9898dc06534153633bf2bbf5b44d25a25f5c935d',
       'e93e07273bfc4d6941a1cb63a58e3ebb17fbcdcf63ce0c940e6a2d563068aa07',
       '3bf495fc84ec242d0464c51b7b11298a1523709013f5252deff3c4482b26bfbd',
     ],
@@ -99,9 +99,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['sand', 'ground', 'oasis', 'walls', 'well'],
     landmarkPack: 'assets/sprites/classic_s6-landmarks',
     hashes: [ // p2: re-pinned
-      'eb556cb5202bdd86acc0ec8adb784a17d0d473721d726548eeb174f67221502e',
-      'b316f1f23cac42684a5de328f6bc0947de238ad3628143ed7a8a553536b5f073',
-      '723559a3c7932b66591f1de016511b1dced8dcb5d65069e0c1ac466239bfb5e6',
+      '7307670eeb623a7648ab0af7b5eb3e4390cb231c960eb8f323b1ea52225f9d7e',
+      '4dcd562fbd761a02625780e8630ed7487a4e96d1d52135af5baf8d8dbefc62fe',
+      'c92f6e40ae3f6a6d597b7f546ab563a89f325795505a260ce860a92351ddcd17',
       // wave-d3: re-pinned classic_s6-landmarks (v8p_lm_s6_wreck 45° SE shadow + selective outline)
       '59b1970d5c55afc4eeca5515a2af4d557e2da5610a80be12eafd5a301441cc73',
       '9d7d36bb75fcf83b2dfc110640f71e7c34f589a34792f1eb2765b151253618ed',
@@ -117,9 +117,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['water', 'ice', 'ground', 'pipeline', 'snowfx', 'pipecap'], // f4: + snowfx (drift crest, cornice, crevasse void), pipecap
     landmarkPack: 'assets/sprites/classic_s9-landmarks',
     hashes: [ // w11-f2: re-pinned classic_s9 (V~0.80 snow, shadowed drifts, smoother gorge/rock curves)
-      'c781d32c79121852b17e9e595346f4239bd1bc09f5fa531117886b3715745adc',
-      'cf55d9910000cb964f021e448036cd7cdae04bb1a392074917c570cacb737eaf',
-      '7f3d77a261002c8474f65612873a0fab412db4ab8828110ab11a5873b3a01500',
+      'ceb41c47329810e046c7a6a23f0cd41de8a0fcaa9daf4e51301e0e4e7696c2cf',
+      '84fa116378059127e1164af72802e6fb09523070b49446188ae8888e717fda44',
+      '0f40e9c0f935580b8ab11a4db06a6ffcd5d939638e9ad493172397cfb8e98c39',
       // wave-d3: re-pinned classic_s9-landmarks (v8p_lm_s9_mast true 45° SE height-projected shadow)
       'd308ad3f55449c8a0d37516b59247199624956a1cef93a5d7dd12c281037b411',
       'e580dd82dbfeff635ae00dee9d32b426c26a1752374fa2d29137fed50d8a59f1',
@@ -136,8 +136,8 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['sea', 'ground'],
     landmarkPack: 'assets/sprites/classic_s8-landmarks',
     hashes: [
-      'ac4074f4b8845f3f58f2493bd44f445930bc5ea6d9513c972456d729d089e713',
-      '2455230b91a41852830096c0685e06bca0456caf3774bc2bfb8b4953cd269baa',
+      '54fb48d423c2b4f43291b9adb615b2c7b70e505413c799c4e2291dadef1c189a',
+      '19536653112f367eb0232d8ab94d0a67f984aa31dad547a038f9a95a691a5deb',
       'f97db3f7e3462cc50734a07f284a146d6cb15dbe6ab94488a85f5140841e06ec',
       // wave-d3: re-pinned classic_s8-landmarks (NW selective outline lift on sea_fort_crane/oct, net_pens, fishing_nets)
       '7c9ec29d6515521bf27e67897b1717e6c8c568a9ab0b53c6f9523171039fb46f',
@@ -156,9 +156,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['sea', 'city', 'accents'],
     landmarkPack: 'assets/sprites/classic_s7-landmarks',
     hashes: [ // w11-f2: re-pinned classic_s7 (3-tile streets/plazas under all ground spawns/paths)
-      '5f38b1be0408d0a658ea6ca38e7c14918fe59b38fa9540ecb3c5dbca74eed504',
-      '4ee90ea66adc5d473f85acf5d3153182db31829297978e8b32eea585347a8c5a',
-      'a7fc93e01a0a3c5f77a4ea4dff18e04321b0f93ea0653ffaefb3fbe9e9f605e9',
+      '742295ec22747f031a30c6fafdbaa278c0ae3ea5d083dc86f925ceb99cdb572f',
+      '067066ab22d274e0f0986f2a9e3872e5e5e351dd94fd6d50240510aa00dc1e12',
+      '4b7399922ce456a07a5378d8cfd144db6b4c0e1a42e1644eb34cbd7f18f66504',
       '96c80ed14f6303170d3ddb5bb5d3058ef251a1af7acbd31e16b66a4518bd8729',
       'f5f809079c9ace9141a0b477de8ccea961f2450ec6f8acbd7747df114b3bc96d',
     ],
@@ -174,9 +174,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['sea', 'masonry', 'iron'],
     landmarkPack: 'assets/sprites/classic_s10-landmarks',
     hashes: [ // wave-d3: re-pinned Classic S10 hashes (late dark courtyard at3300 marshalling richness + landmarks)
-      '11988f52637b8eb756412f180d90f2a8d65743488194d767474bd1130c4f4121',
-      '60642cccb8b5274de3b89f74a428402aa9b53d93763382c6a2a309e210acb273',
-      '9f105ef556203c7bfea348c81bdc2a41115d6f8800b9ebb43edaf161f4c49a3e',
+      'ff11930e7cfda63ef7abf132c87990b9204b02314bf93756b02061fffd8f3a40',
+      'd0961afcec0dbf6f2b7c6182159f413ca8c683db775a74b551575c99687529c4',
+      '3d95502ad28abfa84f21b23346f5dc0fb71d5037c2eca75f911f602d9da24381',
       'c6497bb40c9cce9c079cfd878c4228100a0c6bde6057a625c387eacdd24af692',
       'd8027f144be7aae665a5b91046bbfe2d5acdf33134ee1b7831bbf2569cddb3eb',
     ], // end wave-d3
@@ -191,9 +191,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['sea', 'chasm', 'canyon', 'steel'],
     landmarkPack: 'assets/sprites/classic_s4-landmarks',
     hashes: [ // w11-f2: re-pinned classic_s4 (wider SDF smoothing on canyon rims)
-      '3ed1e7643c3e6cfc2e16723e4923824742386dee2e5fc0554d9f81b4307e2084',
-      '361682090e61ff876313abc36b5bd197d0c1f9fa46c6d45b7d98e833dd0fae71',
-      '62718de26f87110859f3ad378bbafc4120db17c85c6e76f14d90c0b626d9ad5b',
+      'e34b3b047a00d9746e8c23e054fb1f6a92dd4d31da46b19748b54eb7c8d1193e',
+      '460c26425f7479ca84c33a91d80fad47911459cd93d45338f28bdc91188f1b3a',
+      'fe438f0c4d3b8c4826dcedc4da76991fcc48b5c169e3439a1da13a86f34f4601',
       '909173f5c4bda494e5ab6a0252833adfa19568a33d7f67f0a76bb7f9812d2d53',
       '1efbe392d2fc5afa4e17c1d6dfe8fb6181c0d0574120454e0d7bfc48a12a3665',
     ], // end w11-f2
@@ -208,9 +208,9 @@ const STAGES: readonly StageExpect[] = [
     subPalettes: ['sea', 'olive', 'earth', 'base'],
     landmarkPack: 'assets/sprites/classic_s5-landmarks',
     hashes: [ // q6: re-pinned classic_s5 tileset, map & landmarks
-      '25a3bce51d9a59b32d4b6885c2e952e1dfdf464bb811f5c723394d24a47240dd',
-      '1acb43a772bbe26e13cff0dd0036614910b949362c986a002675ef3e42c3b845',
-      'a81890a70492dc950902f0b8b4c7fdb420bc7447fe0915f3685e76974d731ff7',
+      'c0984c0d87619059a99d1882a2d9ce9c4ea614f5a2ca0b0283b6e2e9447efdb5',
+      '26d8adb63434bff575cfa2892f2b847f99e95d8057017ee7187bb6da2e90484b',
+      '0b86e4a5b4d0c0979c222e4a7b3d876fe925787911476d3dfea1dd3fc1051b4f',
       'c9ff9d876f65f741bde76a66297d4bd6f29565e09a570216b8c240cf42aefc38',
       '6c3318cc0592290654d63dd3e671d5075d82a33dd8860bf25cf8558d68ddaab0',
     ], // end q6

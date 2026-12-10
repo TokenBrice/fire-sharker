@@ -1522,7 +1522,7 @@ export function define({ P, root }) {
     water: {
       material: RIVER,
       roles: rolesFromRamp(S),
-      weave: 'A',
+      weave: 'nb3_harbor',
       layers: riverLayers(),
       beach: { isSand: isBank, fill: E[3], wet: [E[0], E[1]] },
       hardEdgeTiles: /^(river_rock|deck_)/,

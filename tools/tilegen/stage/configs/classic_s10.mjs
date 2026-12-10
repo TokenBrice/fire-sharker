@@ -129,7 +129,7 @@ export function define({ P }) {
     water: {
       material: WATER,
       roles: rolesFromRamp(S),
-      weave: 'A',
+      weave: 'nb3_harbor',
       hardEdgeTiles: /.*/,
       beach: { isSand: () => false, fill: F[1], wet: [F[0], F[1]] },
       coast: { shelfMin: 0, shelfSpan: 0, foamR: 0, darkT: 0.62, reefT: 0.99 },

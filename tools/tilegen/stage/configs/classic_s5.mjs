@@ -188,7 +188,7 @@ export function define({ P }) {
     water: {
       material: DEEP,
       roles: rolesFromRamp(S),
-      weave: 'A',
+      weave: 'nb3_ocean',
       coast: { reefT: 2, darkT: 0.56 },
       beach: { isSand: isLimestone, fill: E[6], wet: [E[4], E[5]] },
       hardEdgeTiles: /^(sea_quay|concrete|asphalt|grass_concrete|concrete_tarmac|bastion)/,

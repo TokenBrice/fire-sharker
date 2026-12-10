@@ -230,7 +230,7 @@ export function define({ P }) {
     water: {
       material: WATER,
       roles: rolesFromRamp(SEA),
-      weave: 'A',
+      weave: 'nb3_harbor',
       beach: { isSand: isPlateauCode, fill: PL[3], wet: [PL[0], PL[1]] },
       lapLevel: 1,
       glint: ['D4', 'D5'],

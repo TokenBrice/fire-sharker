@@ -188,7 +188,7 @@ export function define({ P, root }) {
       material: SKY,
       roles,
       waterCodes: [S0, C5],
-      weave: 'A',
+      weave: 'nb3_ocean',
       beach: { isSand: () => false, fill: M[2], wet: [M[1], M[0]] },
       layers: {
         paint: () => ({}),
@@ -315,8 +315,8 @@ export function define({ P, root }) {
           if (!isProw && loopY >= 144 && loopY <= 224) continue;
           const ribMod = mod(relY, 64);
           if (ribMod <= 5 || ribMod >= 61) continue;
-          // Map bay interior cleanly onto 48-px NB3 hull texture aligned per 64-px rib bay for tight tile dedup
-          const texY = mod(ribMod - 6, 48);
+          // Map bay interior cleanly onto 32-px tile-aligned NB3 hull plating (2x2 tiles per bay -> stays well under 2 MB RAM!)
+          const texY = mod(ribMod - 6, 32);
           for (let px = 1; px < W - 1; px++) {
             const lx = px + ORIGIN_X;
             const isPort = lx >= 38 && lx <= 84;
@@ -334,7 +334,7 @@ export function define({ P, root }) {
             // Keep the crisp vertical panel seam at pmx === 32/33 intact
             const pmx = isPort ? lx - 37 : lx - 166;
             if (pmx === 32 || pmx === 33) continue;
-            r[p] = (isPort ? nb3HullPort : nb3HullStbd).sampleAt(px, texY);
+            r[p] = (isPort ? nb3HullPort : nb3HullStbd).sampleAt(mod(px, 32), texY);
           }
         }
       }

@@ -185,7 +185,7 @@ export function define({ P }) {
       material: WATER,
       // the fjord ramp (SH, D0-D5) carries every sea role; it is never painted on this stage (no semantic water)
       roles: rolesFromRamp([Wr[0], Wr[1], Wr[2], Wr[3], Wr[4], Wr[5], Wr[6], Wr[3], Wr[4], Wr[5], Wr[6], Wr[6]]),
-      weave: 'A',
+      weave: 'nb3_arctic',
       beach: { isSand: () => false, fill: S[4], wet: [S[3], S[3]] },
     },
     semantic: {
