@@ -1294,11 +1294,19 @@ describe('Track Registry — 13-Track Catalog, Sector & Boss Mapping', () => {
     expect(trackForBoss('boss_s5_cryo_carrier')).toBe('bgm_boss1');
     expect(trackForBoss('boss_s6_otakebi')).toBe('bgm_boss_otakebi');
     expect(trackForBoss('unknown_boss')).toBe('bgm_boss1');
+
+    // Authentic 1990 Fire Shark Classic: stages and bosses share uninterrupted stage themes.
+    expect(trackForSector('classic_s1')).toBe('bgm_classic_s1');
+    expect(trackForSector('classic_s2')).toBe('bgm_classic_s2');
+    expect(trackForSector('classic_s10')).toBe('bgm_classic_s5');
+    expect(trackForBoss('boss_c2_gantry')).toBe('bgm_classic_s2');
+    expect(trackForBoss('boss_c6_super_bomber')).toBe('bgm_classic_s1');
+    expect(trackForBoss('boss_c10_mega_fortress')).toBe('bgm_classic_s5');
   });
 
-  it('provides a valid compilable FmTrackDef for all 20 canonical TrackIds (13 Core + 7 Classic) with zero missing patches', () => {
+  it('provides a valid compilable FmTrackDef for all 21 canonical TrackIds (13 Core + 8 Classic) with zero missing patches', () => {
     expect(CORE_TRACK_IDS).toHaveLength(13);
-    expect(ALL_TRACK_IDS).toHaveLength(20);
+    expect(ALL_TRACK_IDS).toHaveLength(21);
     for (const id of ALL_TRACK_IDS) {
       const def = getTrackDef(id);
       expect(def.id).toBe(id);
@@ -1667,6 +1675,7 @@ describe('AudioEngine v1.0 — LRU-2 .ogg Streaming, 20ms Fade, Zero Speculative
 
   it('Classic OST streaming: enforces 1.0x playbackRate lock, override gain, stale-fetch race guard, pause/resume offset preservation, prewarm cache, and silent FM fallback', async () => {
     expect(isClassicTrackId('bgm_classic_s1')).toBe(true);
+    expect(isClassicTrackId('bgm_classic_clear')).toBe(true);
     expect(isClassicTrackId('bgm_classic_gameover')).toBe(true);
     expect(isClassicTrackId('bgm_sector1')).toBe(false);
     expect(isClassicTrackId('bgm_victory')).toBe(false);
@@ -2803,9 +2812,9 @@ function onceSink(): { sink: SequencerSink; rec: OnceRecorded } {
 }
 
 describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Stingers)', () => {
-  it('registry wires all 13 Core + 7 Classic TrackIds to dedicated, non-aliased compositions with unique signatures', () => {
+  it('registry wires all 13 Core + 8 Classic TrackIds to dedicated, non-aliased compositions with unique signatures', () => {
     expect(CORE_TRACK_IDS).toHaveLength(13);
-    expect(ALL_TRACK_IDS).toHaveLength(20);
+    expect(ALL_TRACK_IDS).toHaveLength(21);
     for (const id of ALL_TRACK_IDS) {
       expect(getTrackDef(id).id, id).toBe(id);
       expect(TRACK_REGISTRY[id], id).toBe(getTrackDef(id));
@@ -3477,9 +3486,9 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     }
     expect(core.voices.filter((v) => v.sfxId === 'shield_shatter').map((v) => v.startOrder)).toEqual(protectedOrders);
 
-    // All 20 YM2612 OST tracks (13 Core + 7 Classic) still compile and render within strict DSP bounds.
+    // All 21 YM2612 OST tracks (13 Core + 8 Classic) still compile and render within strict DSP bounds.
     expect(CORE_TRACK_IDS).toHaveLength(13);
-    expect(ALL_TRACK_IDS).toHaveLength(20);
+    expect(ALL_TRACK_IDS).toHaveLength(21);
     for (const id of ALL_TRACK_IDS) {
       const track = getTrackDef(id);
       const r = renderThroughSequencer(track, 3);

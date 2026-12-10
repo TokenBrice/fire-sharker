@@ -13,6 +13,7 @@
 import type { FmTrackDef, TrackId } from '../types';
 import { BGM_BOSS_ACT, BGM_BOSS_OTAKEBI } from './bosses';
 import {
+  BGM_CLASSIC_CLEAR,
   BGM_CLASSIC_GAMEOVER,
   BGM_CLASSIC_S1,
   BGM_CLASSIC_S2,
@@ -47,13 +48,14 @@ export const CORE_TRACK_IDS: readonly TrackId[] = [
   'bgm_gameover',
 ];
 
-/** Authentic 1990 Fire Shark (Mega Drive) 7-track YM2612 + SN76489 Classic OST. */
+/** Authentic 1990 Fire Shark (Mega Drive) 8-track YM2612 + SN76489 Classic OST. */
 export const CLASSIC_TRACK_IDS: readonly TrackId[] = [
   'bgm_classic_s1',
   'bgm_classic_s2',
   'bgm_classic_s3',
   'bgm_classic_s4',
   'bgm_classic_s5',
+  'bgm_classic_clear',
   'bgm_classic_victory',
   'bgm_classic_gameover',
 ];
@@ -67,6 +69,16 @@ const SECTOR_TRACK_MAP: Readonly<Record<string, TrackId>> = {
   sec_4_scorched_dune: 'bgm_sector4',
   sec_5_frostbound_perimeter: 'bgm_sector5',
   sec_6_sky_citadel: 'bgm_sector6',
+  classic_s1: 'bgm_classic_s1',
+  classic_s2: 'bgm_classic_s2',
+  classic_s3: 'bgm_classic_s3',
+  classic_s4: 'bgm_classic_s4',
+  classic_s5: 'bgm_classic_s5',
+  classic_s6: 'bgm_classic_s1',
+  classic_s7: 'bgm_classic_s2',
+  classic_s8: 'bgm_classic_s3',
+  classic_s9: 'bgm_classic_s4',
+  classic_s10: 'bgm_classic_s5',
 };
 
 const BOSS_TRACK_MAP: Readonly<Record<string, TrackId>> = {
@@ -76,6 +88,16 @@ const BOSS_TRACK_MAP: Readonly<Record<string, TrackId>> = {
   boss_s4_twin_leviathan: 'bgm_boss_act',
   boss_s5_cryo_carrier: 'bgm_boss1',
   boss_s6_otakebi: 'bgm_boss_otakebi',
+  // Authentic 1990 Fire Shark Classic: bosses stay on uninterrupted stage music (no separate boss theme).
+  boss_c2_gantry: 'bgm_classic_s2',
+  boss_c3_battleship: 'bgm_classic_s3',
+  boss_c4_rail_dome: 'bgm_classic_s4',
+  boss_c5_hover_tank: 'bgm_classic_s5',
+  boss_c6_super_bomber: 'bgm_classic_s1',
+  boss_c7_bomber_trio: 'bgm_classic_s2',
+  boss_c8_carrier: 'bgm_classic_s3',
+  boss_c9_hovercraft_trio: 'bgm_classic_s4',
+  boss_c10_mega_fortress: 'bgm_classic_s5',
 };
 
 export const TRACK_REGISTRY: Readonly<Record<TrackId, FmTrackDef>> = Object.freeze({
@@ -97,6 +119,7 @@ export const TRACK_REGISTRY: Readonly<Record<TrackId, FmTrackDef>> = Object.free
   bgm_classic_s3: BGM_CLASSIC_S3,
   bgm_classic_s4: BGM_CLASSIC_S4,
   bgm_classic_s5: BGM_CLASSIC_S5,
+  bgm_classic_clear: BGM_CLASSIC_CLEAR,
   bgm_classic_victory: BGM_CLASSIC_VICTORY,
   bgm_classic_gameover: BGM_CLASSIC_GAMEOVER,
 });

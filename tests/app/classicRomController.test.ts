@@ -593,6 +593,185 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     expect(dbg().importProfileJson(json)).toEqual(snap.profileV4);
     expect(await dbg().getPersistedProfile()).toEqual(snap.profileV4);
   });
+
+  it('keeps ROM-faithful Classic boss audio: uninterrupted stage BGM at 1.0x, zero Core klaxon/ducking, while Core bosses keep klaxon + boss theme', async () => {
+    const c = await bootFresh();
+    const internal = internalsOf(c);
+    const playMusic = vi.spyOn(internal.audio, 'playMusic');
+    const setTempo = vi.spyOn(internal.audio, 'setTempoScale');
+    const routedTypes: string[] = [];
+    vi.spyOn(internal.audio, 'handleEvents').mockImplementation((evs) => {
+      for (const ev of evs) routedTypes.push(ev.type);
+    });
+
+    // Classic Stage 2 (`classic_s2`, boss `boss_c2_gantry`)
+    dbg().startDirectCombat({
+      mode: 'solo',
+      weapon: 'wpn_spread',
+      startWeaponLevel: 3,
+      seed: 11,
+      sectorId: 'classic_s2',
+      maxSectorIndex: 9,
+    });
+    const classicWorld = dbg().getWorldState()!;
+    const classicBossSegIdx = CONTENT_REGISTRY.classicSectors!.classic_s2.segments.findIndex((s) => s.kind === 'boss');
+    expect(classicBossSegIdx).toBeGreaterThanOrEqual(0);
+    initSectorTimeline(classicWorld, 'classic_s2', 1, CONTENT_REGISTRY, classicBossSegIdx);
+
+    playMusic.mockClear();
+    setTempo.mockClear();
+    routedTypes.length = 0;
+
+    // Tick 1: boss_warning fires in sim -> stage BGM stays `bgm_classic_s2`, Core klaxon/ducking suppressed.
+    internal.stepWorldOnce(classicWorld, 0, 0);
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_classic_s2');
+    expect(routedTypes).not.toContain('boss_warning');
+    const warnSnap = c.hudStore.getSnapshot();
+    expect(warnSnap.banner).toMatchObject({ kind: 'boss_warning', headline: 'WARNING!' });
+    expect(warnSnap.banner?.audioCaption).toBeUndefined();
+
+    // Tick 2: boss_spawned fires -> combat rumble routes, tempo stays locked at 1.0x.
+    internal.stepWorldOnce(classicWorld, 0, 0);
+    expect(classicWorld.boss.active).toBe(true);
+    expect(routedTypes).toContain('boss_spawned');
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_classic_s2');
+    expect(setTempo.mock.calls.every(([s]) => s === 1.0)).toBe(true);
+
+    // Trigger Phase 2 shift by finishing entry and dropping core HP below phase 2 threshold.
+    classicWorld.boss.entryRemainingTicks = 0;
+    for (const e of classicWorld.pools.enemies) {
+      if (e.active && e.bossPartId !== null) e.hpSub = Math.max(1, Math.floor(e.maxHpSub * 0.45));
+    }
+    routedTypes.length = 0;
+    internal.stepWorldOnce(classicWorld, 0, 0);
+    expect(classicWorld.boss.phaseIndex).toBeGreaterThanOrEqual(1);
+    expect(routedTypes).not.toContain('boss_phase_shift');
+    expect(routedTypes).not.toContain('boss_enrage');
+    expect(setTempo.mock.calls.every(([s]) => s === 1.0)).toBe(true);
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_classic_s2');
+
+    // Regression guard: Core Sector 1 boss STILL receives Core `boss_warning` klaxon, switches to `bgm_boss1`, and shows `[KLAXON]`.
+    dbg().startDirectCombat({
+      mode: 'solo',
+      weapon: 'wpn_spread',
+      startWeaponLevel: 3,
+      seed: 12,
+      sectorId: 'sec_1_emerald_foothills',
+    });
+    const coreWorld = dbg().getWorldState()!;
+    const coreBossSegIdx = CONTENT_REGISTRY.sectors.sec_1_emerald_foothills.segments.findIndex((s) => s.kind === 'boss');
+    initSectorTimeline(coreWorld, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, coreBossSegIdx);
+    playMusic.mockClear();
+    routedTypes.length = 0;
+    internal.stepWorldOnce(coreWorld, 0, 0);
+    expect(routedTypes).toContain('boss_warning');
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_boss1');
+    expect(c.hudStore.getSnapshot().banner).toMatchObject({
+      kind: 'boss_warning',
+      headline: 'WARNING!',
+      audioCaption: '[KLAXON]',
+    });
+  });
+
+  it('plays ROM Track 0x07 (bgm_classic_clear) across Classic Stages 1-9 clear & Refit Bay, then yields to next stage BGM, while Stage 10 plays bgm_classic_victory', async () => {
+    const c = await bootFresh();
+    const internal = internalsOf(c);
+    const playMusic = vi.spyOn(internal.audio, 'playMusic');
+    const routedTypes: string[] = [];
+    vi.spyOn(internal.audio, 'handleEvents').mockImplementation((evs) => {
+      for (const ev of evs) routedTypes.push(ev.type);
+    });
+
+    // 1. Classic Stage 2 boss defeat -> immediately switches to `bgm_classic_clear`, stays on it through Refit Bay,
+    //    then transitions cleanly to `bgm_classic_s3` once Refit Bay closes.
+    dbg().startDirectCombat({
+      mode: 'solo',
+      weapon: 'wpn_spread',
+      startWeaponLevel: 3,
+      seed: 19,
+      sectorId: 'classic_s2',
+      maxSectorIndex: 9,
+    });
+    const s2 = dbg().getWorldState()!;
+    const s2BossSegIdx = CONTENT_REGISTRY.classicSectors!.classic_s2.segments.findIndex((s) => s.kind === 'boss');
+    initSectorTimeline(s2, 'classic_s2', 1, CONTENT_REGISTRY, s2BossSegIdx);
+    internal.stepWorldOnce(s2, 0, 0);
+    internal.stepWorldOnce(s2, 0, 0);
+    expect(s2.boss.active).toBe(true);
+
+    // Defeat boss cleanly: kill all active boss parts/cores.
+    s2.boss.entryRemainingTicks = 0;
+    for (const e of s2.pools.enemies) {
+      if (e.active && e.bossPartId !== null) e.hpSub = 0;
+    }
+    playMusic.mockClear();
+    routedTypes.length = 0;
+    internal.stepWorldOnce(s2, 0, 0);
+    expect(s2.boss.defeated).toBe(true);
+    expect(routedTypes).toContain('boss_defeated');
+    expect(routedTypes).not.toContain('sector_cleared');
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_classic_clear');
+
+    // Step through boss-death hitstop + the 180-tick Stage Clear fly-off into the Refit Bay (`RefitOffer`).
+    for (let t = 0; t < 240 && s2.phase === 'Playing'; t++) internal.stepWorldOnce(s2, 0, 0);
+    expect(s2.phase).toBe('RefitOffer');
+    expect(s2.timeline.sectorId).toBe('classic_s3');
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_classic_clear');
+
+    // Complete Refit Bay choices -> phase returns to `Playing` on Stage 3 with `bgm_classic_s3`.
+    let guard = 0;
+    while (s2.phase === 'RefitOffer' && guard++ < 8) {
+      c.actions.submitDraftCommand(0, 'pick_0');
+    }
+    expect(s2.phase).toBe('Playing');
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_classic_s3');
+
+    // 1b. Classic Stage 1 (no end boss) map finish -> immediately switches to `bgm_classic_clear`.
+    dbg().startDirectCombat({
+      mode: 'solo',
+      weapon: 'wpn_spread',
+      startWeaponLevel: 1,
+      seed: 21,
+      sectorId: 'classic_s1',
+      maxSectorIndex: 9,
+    });
+    const s1 = dbg().getWorldState()!;
+    s1.timeline.takeoffTicksRemaining = 0;
+    s1.timeline.segmentIndex = CONTENT_REGISTRY.classicSectors!.classic_s1.segments.length;
+    playMusic.mockClear();
+    internal.stepWorldOnce(s1, 0, 0);
+    expect(s1.timeline.sectorClearGraceTicks).toBeGreaterThan(0);
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_classic_clear');
+
+    // 2. Classic Stage 10 (final stage) boss defeat -> skips `bgm_classic_clear` and plays `bgm_classic_victory` (Track 0x06) on Victory.
+    dbg().startDirectCombat({
+      mode: 'solo',
+      weapon: 'wpn_spread',
+      startWeaponLevel: 6,
+      seed: 23,
+      sectorId: 'classic_s10',
+      maxSectorIndex: 9,
+    });
+    const s10 = dbg().getWorldState()!;
+    const s10BossSegIdx = CONTENT_REGISTRY.classicSectors!.classic_s10.segments.findIndex((s) => s.kind === 'boss');
+    initSectorTimeline(s10, 'classic_s10', 9, CONTENT_REGISTRY, s10BossSegIdx);
+    internal.stepWorldOnce(s10, 0, 0);
+    internal.stepWorldOnce(s10, 0, 0);
+    expect(s10.boss.active).toBe(true);
+    s10.boss.entryRemainingTicks = 0;
+    for (const e of s10.pools.enemies) {
+      if (e.active && e.bossPartId !== null) e.hpSub = 0;
+    }
+    playMusic.mockClear();
+    internal.stepWorldOnce(s10, 0, 0);
+    expect(s10.boss.defeated).toBe(true);
+    expect(playMusic).not.toHaveBeenCalledWith('bgm_classic_clear');
+
+    for (let t = 0; t < 240 && s10.phase === 'Playing'; t++) internal.stepWorldOnce(s10, 0, 0);
+    expect(s10.phase).toBe('Victory');
+    await internal.settlePromise;
+    expect(playMusic).toHaveBeenLastCalledWith('bgm_classic_victory');
+  });
 });
 
 import { existsSync, readFileSync } from 'node:fs';

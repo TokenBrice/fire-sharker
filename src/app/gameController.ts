@@ -95,7 +95,7 @@ import {
   deserializeWorldState,
   serializeWorldState,
 } from '@sim/state/world';
-import { getEvents } from '@sim/state/events';
+import { getEvents, type SimEvent } from '@sim/state/events';
 import { stepWorld } from '@sim/step';
 import { applyDraftCommandToWorld } from '@sim/systems/progression';
 import { settleBossOutcome, spawnBoss } from '@sim/systems/boss';
@@ -384,9 +384,25 @@ const CLASSIC_OST_OVERRIDES: readonly (readonly [TrackId, ClassicOstOverrideSpec
     'bgm_classic_s5',
     { file: 'audio/classic/bgm_classic_s5.ogg', loop: true, loopStartSec: 13.707438, loopEndSec: 99.897007 },
   ],
+  [
+    'bgm_classic_clear',
+    { file: 'audio/classic/bgm_classic_clear.ogg', loop: true, loopStartSec: 13.188277, loopEndSec: 25.554943 },
+  ],
   ['bgm_classic_victory', { file: 'audio/classic/bgm_classic_victory.ogg', loop: false }],
   ['bgm_classic_gameover', { file: 'audio/classic/bgm_classic_gameover.ogg', loop: false }],
 ];
+
+/**
+ * Authentic 1990 Fire Shark Classic omits Core synthetic boss klaxons / -6 dB approach ducking
+ * (`boss_warning`, `boss_phase_shift`, `boss_enrage`) and the Core `sector_cleared` FM arpeggio
+ * (replaced on Stages 1–9 by ROM Track 0x07 `bgm_classic_clear` and on Stage 10 by `bgm_classic_victory`).
+ */
+const CLASSIC_SUPPRESSED_AUDIO_EVENTS: ReadonlySet<SimEvent['type']> = new Set([
+  'boss_warning',
+  'boss_phase_shift',
+  'boss_enrage',
+  'sector_cleared',
+]);
 
 function resolvePublicAssetUrl(relativePath: string): string {
   const rawBase =
@@ -883,7 +899,7 @@ export class GameController implements GameActions {
     kind: HudBannerKind,
     headline: string,
     totalTicks: number,
-    audioCaption: string,
+    audioCaption?: string,
     subtitle?: string,
   ): void {
     const safeTicks = Math.max(1, Math.trunc(totalTicks));
@@ -893,7 +909,7 @@ export class GameController implements GameActions {
       ...(subtitle !== undefined && subtitle.length > 0 ? { subtitle } : {}),
       ticksRemaining: safeTicks,
       totalTicks: safeTicks,
-      audioCaption,
+      ...(audioCaption !== undefined && audioCaption.length > 0 ? { audioCaption } : {}),
     };
   }
 
@@ -905,7 +921,7 @@ export class GameController implements GameActions {
   private computeAlertBanner(): string | null {
     if (this.sectorLoadErrorBanner !== null) return this.sectorLoadErrorBanner;
     if (this.profile.settings.audioAlertBanners && this.activeBanner !== null) {
-      return this.activeBanner.audioCaption !== undefined
+      return this.activeBanner.audioCaption !== undefined && this.activeBanner.audioCaption.length > 0
         ? `${this.activeBanner.audioCaption} ${this.activeBanner.headline}`
         : this.activeBanner.headline;
     }
@@ -1283,8 +1299,21 @@ export class GameController implements GameActions {
     }
 
     const evs = getEvents(world.events);
+    const isClassicSector = isClassicSectorId(world.timeline.sectorId);
     // `bomb_detonated` (kind `'score_emp'`) routes to the `bomb_score_emp` SFX inside the engine.
-    this.audio.handleEvents(evs);
+    // Authentic 1990 Fire Shark Classic suppresses Core boss klaxons / -6 dB approach ducking and Core clear fanfares.
+    if (isClassicSector) {
+      let needsFilter = false;
+      for (const ev of evs) {
+        if (CLASSIC_SUPPRESSED_AUDIO_EVENTS.has(ev.type)) {
+          needsFilter = true;
+          break;
+        }
+      }
+      this.audio.handleEvents(needsFilter ? evs.filter((ev) => !CLASSIC_SUPPRESSED_AUDIO_EVENTS.has(ev.type)) : evs);
+    } else {
+      this.audio.handleEvents(evs);
+    }
 
     const sectorChanged =
       world.timeline.sectorId !== prevSectorId || world.timeline.sectorIndex !== this.lastSectorIndex;
@@ -1332,7 +1361,13 @@ export class GameController implements GameActions {
             this.audio.playMusic(resolveSectorDef(registry, world.timeline.sectorId).bossTrackId);
             bossMusicSynced = true;
           }
-          this.setActiveBanner('boss_warning', 'WARNING!', BOSS_WARNING_BANNER_TICKS, '[KLAXON]', bossBannerSubtitle(world.boss.bossId));
+          this.setActiveBanner(
+            'boss_warning',
+            'WARNING!',
+            BOSS_WARNING_BANNER_TICKS,
+            isClassicSector ? undefined : '[KLAXON]',
+            bossBannerSubtitle(world.boss.bossId),
+          );
           bannerChanged = true;
           break;
         }
@@ -1348,7 +1383,13 @@ export class GameController implements GameActions {
               this.activeBanner = { ...this.activeBanner, subtitle };
             } else {
               this.bossWarningTicks = world.boss.entryRemainingTicks;
-              this.setActiveBanner('boss_warning', 'WARNING!', world.boss.entryRemainingTicks, '[KLAXON]', subtitle);
+              this.setActiveBanner(
+                'boss_warning',
+                'WARNING!',
+                world.boss.entryRemainingTicks,
+                isClassicSector ? undefined : '[KLAXON]',
+                subtitle,
+              );
             }
             bannerChanged = true;
           }
@@ -1360,14 +1401,14 @@ export class GameController implements GameActions {
         case 'boss_phase_shift': {
           const phaseIdx = ev.value > 0 ? ev.value : world.boss.phaseIndex;
           const headline = bossPhaseBannerHeadline(world.boss.bossId, phaseIdx, world.boss.enrageVariant, ev.kind);
-          this.setActiveBanner('boss_phase', headline, BOSS_PHASE_BANNER_TICKS, '[KLAXON]', 'PHASE SHIFT');
+          this.setActiveBanner('boss_phase', headline, BOSS_PHASE_BANNER_TICKS, isClassicSector ? undefined : '[KLAXON]', 'PHASE SHIFT');
           bannerChanged = true;
           break;
         }
         case 'boss_enrage': {
           const variant = ev.value > 0 ? ev.value : Math.max(1, world.boss.enrageVariant);
           const headline = bossPhaseBannerHeadline(world.boss.bossId, world.boss.phaseIndex, variant, ev.kind);
-          this.setActiveBanner('boss_phase', headline, BOSS_PHASE_BANNER_TICKS, '[KLAXON]', 'BOSS ENRAGE');
+          this.setActiveBanner('boss_phase', headline, BOSS_PHASE_BANNER_TICKS, isClassicSector ? undefined : '[KLAXON]', 'BOSS ENRAGE');
           bannerChanged = true;
           break;
         }
@@ -1420,6 +1461,15 @@ export class GameController implements GameActions {
             this.setActiveBanner('sector_clear', headline, SECTOR_CLEAR_BANNER_TICKS, '[FANFARE]', subtitle);
             bannerChanged = true;
           }
+          // Authentic 1990 Fire Shark Classic: clearing Stages 1–9 transitions to ROM Track 0x07 (Carrier Landing)
+          // across the fly-off and Refit Bay; Stage 10 transitions to `bgm_classic_victory` (Track 0x06) on Victory.
+          if (
+            isClassicSector &&
+            world.rules.runKind !== 'boss_practice' &&
+            world.timeline.sectorIndex < this.currentMaxSectorIndex
+          ) {
+            this.playScreenMusic();
+          }
           break;
         }
         default:
@@ -1463,6 +1513,9 @@ export class GameController implements GameActions {
     if (phaseChanged) {
       this.syncLoopRunState();
       this.syncInputCapture();
+      if (!sectorChanged && world.phase === 'RefitOffer' && isClassicSectorId(world.timeline.sectorId)) {
+        this.playScreenMusic();
+      }
     }
 
     if (phaseChanged || bossChanged || refitChanged || bannerChanged || world.tick % HUD_PUSH_TICK_INTERVAL === 0) {
@@ -2016,6 +2069,19 @@ export class GameController implements GameActions {
       if (this.activeStingerTrack !== null) return;
       if (world !== null && (world.phase === 'Playing' || world.phase === 'RefitOffer')) {
         const sectorDef = resolveSectorDef(CONTENT_REGISTRY, world.timeline.sectorId);
+        const isClassic = isClassicSectorId(world.timeline.sectorId);
+        // Authentic 1990 Fire Shark Classic: ROM Track 0x07 (Carrier Landing) plays after Stages 1–9 clear
+        // and throughout the intermission Refit Bay, then yields to the next stage's theme.
+        const inClassicStageClear =
+          isClassic &&
+          world.rules.runKind !== 'boss_practice' &&
+          (world.phase === 'RefitOffer' ||
+            (world.timeline.sectorClearGraceTicks > 0 && world.timeline.sectorIndex < this.currentMaxSectorIndex));
+        if (inClassicStageClear) {
+          this.audio.setTempoScale(1.0);
+          this.audio.playMusic('bgm_classic_clear');
+          return;
+        }
         const inBossEncounter =
           (world.boss.active && world.boss.bossId !== null) ||
           (world.timeline.isBossSegment && !world.boss.defeated && !world.boss.timedOut);
@@ -2024,7 +2090,7 @@ export class GameController implements GameActions {
           this.syncBossTempoScale(world);
         } else {
           this.audio.setTempoScale(1.0);
-          this.audio.playMusic(isClassicSectorId(world.timeline.sectorId) ? sectorDef.trackId : trackForSector(world.timeline.sectorId));
+          this.audio.playMusic(isClassic ? sectorDef.trackId : trackForSector(world.timeline.sectorId));
         }
         return;
       }

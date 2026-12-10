@@ -63,7 +63,7 @@ export const CLASSIC_PSG_ENVELOPES: readonly (readonly number[])[] = Object.free
 /** Uniform gain scaling so YM2612 carrier TL (8..18) sits cleanly in Fire Sharker's music headroom. */
 const CLASSIC_GAIN = 1.25;
 
-/** All 24 deduplicated YM2612 4-op FM instruments across Fire Shark stages 1-5, Victory, and Game Over. */
+/** All 27 deduplicated YM2612 4-op FM instruments across Fire Shark stages 1-5, Stage Clear (0x07), Victory (0x06), and Continue/Game Over (0x1f). */
 export const CLASSIC_FM_PATCHES: Readonly<Record<string, FmPatch>> = Object.freeze({
   /** YM2612 ALG=3 FB=6 (t01:FM3, t01:FM4) */
   classic_fm_00: {
@@ -398,6 +398,48 @@ export const CLASSIC_FM_PATCHES: Readonly<Record<string, FmPatch>> = Object.free
       op(2, 1, 26, 0.0023, 0.0364, 5, 0, 0.097),
       op(1, 0, 21, 0.0046, 0.1455, 5, 24.8331, 0.388),
       op(2, 1, 21, 0.001, 18.6248, 2, 24.8331, 6.2083),
+    ],
+    gain: CLASSIC_GAIN,
+  },
+  /** YM2612 ALG=5 FB=6 (t1f:FM1, t1f:FM2 — Continue / Game Over lead & harmony) */
+  classic_fm_24: {
+    kind: 'fm',
+    name: 'classic_fm_24',
+    alg: 5,
+    fb: 6,
+    ops: [
+      op(1, 0, 16, 0.0011, 0.388, 2, 3.1041, 0.0182),
+      op(1, 1, 30, 0.0011, 0.0728, 2, 49.6662, 1.1641),
+      op(2, 1, 15, 0.0, 0.0045, 2, 12.4165, 0.194),
+      op(1, 0, 14, 0.0008, 0.0728, 1, 18.6248, 0.194),
+    ],
+    gain: CLASSIC_GAIN,
+  },
+  /** YM2612 ALG=3 FB=7 (t1f:FM3 — Continue / Game Over bass) */
+  classic_fm_25: {
+    kind: 'fm',
+    name: 'classic_fm_25',
+    alg: 3,
+    fb: 7,
+    ops: [
+      op(2, 1, 48, 0.0, 0.582, 31, 12.4165, 24.8331),
+      op(0, 1, 23, 0.0, 12.4165, 3, 4.6562, 0.388),
+      op(0, 0, 18, 0.0, 2.3281, 14, 0, 6.2083),
+      op(2, 1, 12, 0.0, 1.5521, 31, 0, 0.194),
+    ],
+    gain: CLASSIC_GAIN,
+  },
+  /** YM2612 ALG=0 FB=6 (t1f:FM4, t1f:FM5 — Continue / Game Over chime) */
+  classic_fm_26: {
+    kind: 'fm',
+    name: 'classic_fm_26',
+    alg: 0,
+    fb: 6,
+    ops: [
+      op(0, 0, 16, 0.0, 0.0243, 0, 0, 0.0045),
+      op(0, 1, 25, 0.0, 0.0045, 0, 0, 0.0045),
+      op(0, 1, 16, 0.0008, 0.0045, 0, 0, 0.0045),
+      op(0, 0, 14, 0.0008, 0.0045, 0, 0, 0.582),
     ],
     gain: CLASSIC_GAIN,
   },

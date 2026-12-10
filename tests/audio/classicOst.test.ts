@@ -24,6 +24,7 @@ import {
 import { SFX_BANK } from '@audio/sfx';
 import { BGM_DEBRIEF } from '@audio/tracks/debrief';
 import {
+  BGM_CLASSIC_CLEAR,
   BGM_CLASSIC_GAMEOVER,
   BGM_CLASSIC_S1,
   BGM_CLASSIC_S2,
@@ -140,13 +141,14 @@ function bufferStats(buf: Float32Array): { rms: number; peak: number; finite: bo
 }
 
 describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
-  it('registers all 7 Classic TrackIds in TRACK_REGISTRY as genuine FmStreamTrackDef tracks (never Core aliases)', () => {
+  it('registers all 8 Classic TrackIds in TRACK_REGISTRY as genuine FmStreamTrackDef tracks (never Core aliases)', () => {
     const expectedIds: readonly TrackId[] = [
       'bgm_classic_s1',
       'bgm_classic_s2',
       'bgm_classic_s3',
       'bgm_classic_s4',
       'bgm_classic_s5',
+      'bgm_classic_clear',
       'bgm_classic_victory',
       'bgm_classic_gameover',
     ];
@@ -192,6 +194,7 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
     expect(TRACK_REGISTRY.bgm_classic_s3).toBe(BGM_CLASSIC_S3);
     expect(TRACK_REGISTRY.bgm_classic_s4).toBe(BGM_CLASSIC_S4);
     expect(TRACK_REGISTRY.bgm_classic_s5).toBe(BGM_CLASSIC_S5);
+    expect(TRACK_REGISTRY.bgm_classic_clear).toBe(BGM_CLASSIC_CLEAR);
     expect(TRACK_REGISTRY.bgm_classic_victory).toBe(BGM_CLASSIC_VICTORY);
     expect(TRACK_REGISTRY.bgm_classic_gameover).toBe(BGM_CLASSIC_GAMEOVER);
   });
@@ -234,14 +237,19 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
       expect((track.psgNoise?.length ?? 0) / 2, track.id).toBeGreaterThan(50);
     }
 
-    // Victory ("In the Blue Sky", t06) vs Game Over / Continue ("Try Again", t07)
+    // Stage Clear / Carrier Landing (t07), Victory ("In the Blue Sky", t06), and Game Over / Continue ("Low Expectations", t1f)
+    expect(BGM_CLASSIC_CLEAR.loopMode).toBe('loop');
+    expect(BGM_CLASSIC_CLEAR.loopStartTick).toBeLessThan(BGM_CLASSIC_CLEAR.loopEndTick);
+    expect(BGM_CLASSIC_CLEAR.fmNotes.length).toBeGreaterThan(300);
     expect(BGM_CLASSIC_VICTORY.loopMode).toBe('once');
     expect(BGM_CLASSIC_VICTORY.thenTrack).toBe('bgm_debrief');
     expect(BGM_CLASSIC_VICTORY.fmNotes.length).toBeGreaterThan(600);
     expect(BGM_CLASSIC_GAMEOVER.loopMode).toBe('loop');
     expect(BGM_CLASSIC_GAMEOVER.loopStartTick).toBeLessThan(BGM_CLASSIC_GAMEOVER.loopEndTick);
     expect(BGM_CLASSIC_GAMEOVER.fmNotes.length).toBeGreaterThan(300);
+    expect(BGM_CLASSIC_VICTORY.fmNotes.slice(0, 60)).not.toEqual(BGM_CLASSIC_CLEAR.fmNotes.slice(0, 60));
     expect(BGM_CLASSIC_VICTORY.fmNotes.slice(0, 60)).not.toEqual(BGM_CLASSIC_GAMEOVER.fmNotes.slice(0, 60));
+    expect(BGM_CLASSIC_CLEAR.fmNotes.slice(0, 60)).not.toEqual(BGM_CLASSIC_GAMEOVER.fmNotes.slice(0, 60));
   });
 
   it('renders 2 seconds of clean, audible stereo audio through headless FmSynthCore + Sequencer for every Classic track', () => {
@@ -251,6 +259,7 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
       BGM_CLASSIC_S3,
       BGM_CLASSIC_S4,
       BGM_CLASSIC_S5,
+      BGM_CLASSIC_CLEAR,
       BGM_CLASSIC_VICTORY,
       BGM_CLASSIC_GAMEOVER,
     ];
@@ -270,14 +279,14 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
   });
 
   it('wraps seamlessly across loopEndTick -> loopStartTick with continuous audible audio and zero NaN/clipping', () => {
-    // Render bgm_classic_gameover across its full 787-tick cycle (13.24s) + 1.5s into loop 2
-    const fullCyclePlusWrapS = (BGM_CLASSIC_GAMEOVER.loopEndTick / FIRE_SHARK_TICK_RATE_HZ) + 1.5;
-    const r = renderStreamTrack(BGM_CLASSIC_GAMEOVER, fullCyclePlusWrapS);
-    expect(r.finalPosition).toBeGreaterThanOrEqual(BGM_CLASSIC_GAMEOVER.loopStartTick);
-    expect(r.finalPosition).toBeLessThan(BGM_CLASSIC_GAMEOVER.loopEndTick);
+    // Render bgm_classic_clear (Track 0x07) across its full 787-tick cycle (13.23s) + 1.5s into loop 2
+    const fullCyclePlusWrapS = (BGM_CLASSIC_CLEAR.loopEndTick / FIRE_SHARK_TICK_RATE_HZ) + 1.5;
+    const r = renderStreamTrack(BGM_CLASSIC_CLEAR, fullCyclePlusWrapS);
+    expect(r.finalPosition).toBeGreaterThanOrEqual(BGM_CLASSIC_CLEAR.loopStartTick);
+    expect(r.finalPosition).toBeLessThan(BGM_CLASSIC_CLEAR.loopEndTick);
 
     // Inspect the 2-second window straddling the loop wrap boundary
-    const wrapFrame = Math.round((BGM_CLASSIC_GAMEOVER.loopEndTick / FIRE_SHARK_TICK_RATE_HZ) * SR);
+    const wrapFrame = Math.round((BGM_CLASSIC_CLEAR.loopEndTick / FIRE_SHARK_TICK_RATE_HZ) * SR);
     const windowStart = Math.max(0, wrapFrame - SR);
     const windowEnd = Math.min(r.L.length, wrapFrame + SR);
     const postStart = wrapFrame + Math.round(0.1 * SR);
@@ -643,6 +652,7 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
       BGM_CLASSIC_S3,
       BGM_CLASSIC_S4,
       BGM_CLASSIC_S5,
+      BGM_CLASSIC_CLEAR,
       BGM_CLASSIC_VICTORY,
       BGM_CLASSIC_GAMEOVER,
     ]) {
@@ -1064,7 +1074,7 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
     }
   });
 
-  it('bundles all 7 Sega Genesis Fire Shark Classic OST .ogg files in public/audio/classic/ with valid OggS headers and compact total size', () => {
+  it('bundles all 8 Sega Genesis Fire Shark Classic OST .ogg files in public/audio/classic/ with valid OggS headers and compact total size', () => {
     const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
     const classicDir = path.join(repoRoot, 'public', 'audio', 'classic');
     const expectedFiles = [
@@ -1073,6 +1083,7 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
       'bgm_classic_s3.ogg',
       'bgm_classic_s4.ogg',
       'bgm_classic_s5.ogg',
+      'bgm_classic_clear.ogg',
       'bgm_classic_victory.ogg',
       'bgm_classic_gameover.ogg',
     ] as const;
@@ -1093,11 +1104,11 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
         fs.closeSync(fd);
       }
     }
-    // Compact browser-friendly footprint (<= 16 MiB total across all 7 stereo 44.1 kHz Ogg Vorbis tracks).
+    // Compact browser-friendly footprint (<= 16 MiB total across all 8 stereo 44.1 kHz Ogg Vorbis tracks).
     expect(totalBytes).toBeLessThanOrEqual(16 * 1024 * 1024);
   });
 
-  it('FM fallback headroom: all 7 Classic YM2612+PSG tracks render with generous headroom (peak <= 0.72 / -2.8 dBFS, zero saturation)', () => {
+  it('FM fallback headroom: all 8 Classic YM2612+PSG tracks render with generous headroom (peak <= 0.72 / -2.8 dBFS, zero saturation)', () => {
     expect(CLASSIC_FM_HEADROOM).toBeGreaterThan(0);
     expect(CLASSIC_FM_HEADROOM).toBeLessThan(1);
     expect(CLASSIC_PSG_DEFAULT_GAIN).toBeGreaterThan(0);
@@ -1109,6 +1120,7 @@ describe('Authentic 1990 Fire Shark (Mega Drive) Classic OST', () => {
       BGM_CLASSIC_S3,
       BGM_CLASSIC_S4,
       BGM_CLASSIC_S5,
+      BGM_CLASSIC_CLEAR,
       BGM_CLASSIC_VICTORY,
       BGM_CLASSIC_GAMEOVER,
     ];
