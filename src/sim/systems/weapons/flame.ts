@@ -45,6 +45,7 @@ import {
   tagAnchorOnRangeEnd,
   tagFuse,
   triggerFusePayload,
+  createBaseWeaponBehavior,
 } from './shared';
 
 const FAMILY_NAPALM = 0;
@@ -146,7 +147,16 @@ function tagPrimary(
   if (volley.rank0 >= 2) tagAnchorOnRangeEnd(shot);
 }
 
-export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
+/* ------------------------------------------------------------------ */
+/* LEGACY (pre-Refit v2) card logic — UNREACHABLE, W2 reference only.   */
+/* Not registered in `WEAPON_BEHAVIORS`. It reads the OLD family order  */
+/* (see the file header) through the NEW catalog keys, so its card      */
+/* lookups are meaningless now: read it for primitive usage patterns    */
+/* only, and delete it when the flame seat lands its cards.               */
+/* ------------------------------------------------------------------ */
+
+/** @deprecated Pre-Refit v2 `flame` card logic (unreachable; W2 reference). */
+export const LEGACY_FLAME_BEHAVIOR: WeaponBehaviorHandler = {
   planVolley(_tables, p, tierDef, volley) {
     resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
     const mask = p.upgradeMask;
@@ -167,7 +177,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
   fire(ctx, p, tierDef, params, volley) {
     p.volleyCounter += 1;
     volley.volleyOrdinal = p.volleyCounter;
-    FLAME_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
+    LEGACY_FLAME_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
     emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
     if ((volley.flags & VOLLEY_FLAG.SPECIAL) !== 0 && volley.rank2 >= 2) spawnPlasmaOrb(ctx, p, params, volley);
     if (volley.rank1 >= 3) {
@@ -202,7 +212,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
         if (leap !== null) ctx.applyBurn(leap, p.pilot, prm.burnDpsSub ?? 2_400, prm.burnTicks ?? 90);
       }
     }
-    if (shot.fusePayloadKind === FUSE_PAYLOAD.SHARDS && (shot.fuseMode & FUSE_MODE.ON_HIT) !== 0 && triggerFusePayload(ctx, p, shot, FLAME_BEHAVIOR)) {
+    if (shot.fusePayloadKind === FUSE_PAYLOAD.SHARDS && (shot.fuseMode & FUSE_MODE.ON_HIT) !== 0 && triggerFusePayload(ctx, p, shot, LEGACY_FLAME_BEHAVIOR)) {
       shot.active = false;
     }
   },
@@ -262,6 +272,14 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
     syncOrStepPilotOrbiters(ctx, p, onAegisCutterHit);
   },
 
+  stepPilot() {
+    // Legacy cards had no per-tick hook.
+  },
+
+  hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
+    return dmgSub;
+  },
+
   bossVolleyExpectation(tables, tierDef, level, mask, geo: BossHitGeometry) {
     // NAPALM pools / anchors, BACKDRAFT shards / cutters and Plasma plumes are non-boss; boss geometry =
     // the nozzle fan (Jet Lance cone), Sunspear's special volley (full-screen center jet, Lv 4+ outer-pair
@@ -308,3 +326,11 @@ export function cinderBurstRingAt(ctx: V07ShotEmitterContext, p: V07PilotWeaponV
   if (ownedRank(p.upgradeMask, FAMILY_BACKDRAFT) < 2) return 0;
   return spawnRadialShards(ctx, p, x, y, 6, CINDER_SHARD_SPEED_FX, scaleBps(damageSub, SHARD_DAMAGE_BPS), -1, FUSE_PAYLOAD.SHARDS);
 }
+
+/**
+ * Live `flame` handler (Refit v2 Wave 1 gate): fires the bare tier volley for every mask; the boss calibration models
+ * every mask as the bare tier (so Overhaul boss hits scale by `T(mask)` alone). Replaced by the flame seat in Wave 2.
+ */
+export const FLAME_BEHAVIOR: WeaponBehaviorHandler = createBaseWeaponBehavior((tables, tierDef, level, geo) =>
+  LEGACY_FLAME_BEHAVIOR.bossVolleyExpectation(tables, tierDef, level, 0, geo, false),
+);

@@ -306,7 +306,7 @@ describe('P1-5: Overhaul card rank readouts', () => {
     expect(texts[2]).toContain('RANK III');
     expect(texts[2]).toContain('CAPSTONE');
     for (const t of texts) expect(t).not.toMatch(/RANK I{1,3} → I{1,3}/);
-    for (const t of texts) expect(t).toContain('FLAK');
+    for (const t of texts) expect(t).toContain(WEAPON_FAMILIES_BY_WEAPON.wpn_spread[0]!.name); // family 0 (Refit v2: Buckshot)
   });
 });
 
@@ -317,7 +317,7 @@ describe('P0-3 + P1-6: Co-op Pause build readouts with distinct OVERHAUL / MODUL
       ...base.pilots[0],
       weaponId: 'wpn_spread',
       weaponLevel: 6,
-      upgradeMask: 0b011_111_011, // FLAK II · BUCKSHOT III · RICOCHET II
+      upgradeMask: 0b011_111_011, // BUCKSHOT II · SLIPSTREAM III · FLAK II (Refit v2 order)
       modules: ['sys_cap_graze_radar', 'sys_thruster_afterburner'],
     };
     const p2: PilotHudSnapshot = {
@@ -326,7 +326,7 @@ describe('P0-3 + P1-6: Co-op Pause build readouts with distinct OVERHAUL / MODUL
       status: 'Alive',
       weaponId: 'wpn_flamer',
       weaponLevel: 5,
-      upgradeMask: 0b000_000_100, // HYDRA III
+      upgradeMask: 0b000_100_000, // HYDRA III (Refit v2: Hydra is family 1)
       modules: ['sys_util_medal_tractor', 'sys_thruster_afterburner', 'sys_aegis_cell'],
     };
     const c = mount(createElement(PauseOverlay, { snapshot: { ...base, pilots: [p1, p2] }, actions: mockActions() }));
@@ -337,9 +337,9 @@ describe('P0-3 + P1-6: Co-op Pause build readouts with distinct OVERHAUL / MODUL
     expect(byId(c, 'pause-weapons-p1').textContent).toContain('MAX');
     expect(byId(c, 'pause-overhauls-p1').querySelectorAll('li')).toHaveLength(3);
     expect(byId(c, 'pause-overhauls-p1').textContent).toContain('FLAK II');
-    expect(byId(c, 'pause-overhauls-p1').textContent).toContain('BUCKSHOT III');
-    expect(byId(c, 'pause-overhauls-p1').textContent).toContain('RICOCHET II');
-    expect(byId(c, 'pause-overhauls-p1').querySelector('.is-capstone')?.textContent).toBe('BUCKSHOT III');
+    expect(byId(c, 'pause-overhauls-p1').textContent).toContain('SLIPSTREAM III');
+    expect(byId(c, 'pause-overhauls-p1').textContent).toContain('BUCKSHOT II');
+    expect(byId(c, 'pause-overhauls-p1').querySelector('.is-capstone')?.textContent).toBe('SLIPSTREAM III');
     expect(byId(c, 'pause-modules-p1').querySelectorAll('li')).toHaveLength(3); // bay counter + 2 modules
     expect(byId(c, 'pause-weapons-p2').textContent).toContain('FIRE SHARK');
     expect(byId(c, 'pause-weapons-p2').textContent).toContain('LV 5');

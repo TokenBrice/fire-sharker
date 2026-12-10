@@ -43,7 +43,8 @@ import {
   pilotHitboxRadiusFx,
   type PilotStatsView,
 } from '@sim/state/pilotStats';
-import type { EnemyBulletSlot, EnemySlot, PickupKind, PlayerShotSlot } from '@sim/state/pools';
+import { enemyJammedAt, enemyMarkedByAt, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type PickupKind, type PlayerShotSlot } from '@sim/state/pools';
+import { drawJamSparks, drawMarkReticle, drawSlowedBulletUnderlay, drawWeaponOverhauls, type OverhaulRenderFrame } from './overhauls/index';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { hasActiveEnemyBullets, type ActiveBannerView } from './arcadeBanners';
 import { biomeForSector, type BiomeSectorId } from './biomes';
@@ -393,6 +394,8 @@ const PICKUP_SPRITES: Readonly<Record<PickupKind, SpriteId>> = {
   bomb: 'pickup_bomb',
   retrofit_crate: 'pickup_blueprint',
   medal_cache: 'pickup_medal',
+  // Refit v2 Aegis shield cell: placeholder art until its bespoke pickup sprite lands.
+  shield_cell: 'pickup_p',
 };
 
 type BulletVisualKey = EnemyBulletSlot['shape'] | 'med';
@@ -1228,6 +1231,8 @@ export interface RenderFrameInput {
   readonly alpha: number;
   /** True on the first frame presenting a tick that consumed a new input edge. */
   readonly inputFrame?: boolean;
+  /** Refit v2: bit `p` set when pilot `p` is played on this screen (default both: solo / local co-op). */
+  readonly localPilotMask?: number;
 }
 
 export interface CoverageReadout {
@@ -1478,6 +1483,10 @@ export class PixiRenderer {
   private readonly playerFireSprite = new Sprite(Texture.EMPTY);
   private readonly playerMuzzlePool: SpritePool;
   private readonly playerFireEmissivePool: SpritePool;
+  /** Refit v2 per-weapon Overhaul draw hooks (L4d, above the player-fire composite). */
+  private readonly overhaulFxGraphics = new Graphics({ label: 'L4d_OverhaulFx' });
+  private overhaulFrame: OverhaulRenderFrame | null = null;
+  private localPilotMask = 0b11;
   // L5
   private readonly flakGraphics = new Graphics({ label: 'L5_flak' });
   private readonly waterDebrisGraphics = new Graphics({ label: 'L5a_WaterAndDebrisGfx' });
@@ -1677,6 +1686,7 @@ export class PixiRenderer {
     this.playerMuzzlePool = new SpritePool(l4Muzzles);
     const l4Emissive = addSub(layers.L4_PlayerFire, 'L4c_PlayerFireEmissive');
     this.playerFireEmissivePool = new SpritePool(l4Emissive);
+    layers.L4_PlayerFire.addChild(this.overhaulFxGraphics);
 
     // L5_ExplosionsPickups: L5_flak (MUST stay child [0]), L5a_WaterAndDebris, fx, L5_fxEmissive, L5_rings, L5_bannerBg -> L5_bannerText, bombFlash
     layers.L5_ExplosionsPickups.addChild(this.flakGraphics);
@@ -3172,6 +3182,7 @@ export class PixiRenderer {
     if (!app || !atlas || this.disposed) return;
     const { world } = frame;
     const alpha = Math.min(1, Math.max(0, frame.alpha));
+    this.localPilotMask = frame.localPilotMask ?? 0b11;
     if (this.textTextures.size > 96) this.flushTextTextures();
 
     // Shake rounded consistently to native 540×720 render pixels: L0..L7 move as one grid; L8 stays steady.
@@ -3227,6 +3238,7 @@ export class PixiRenderer {
     this.airShadowPool.end();
 
     this.drawPlayerFire(world, alpha, atlas, app);
+    this.drawOverhaulHooks(world, alpha);
     this.drawLivingWaterAndDebris(atlas);
     this.drawFxAndPickups(world, alpha, atlas);
     this.drawEnemyBullets(world, alpha, atlas);
@@ -6135,6 +6147,34 @@ export class PixiRenderer {
    * L5 per-enemy burn embers (`e.burnTicks > 0`), beam target-lock resonance tightening emerald-gold
    * target halo rings, and Seeker Salvo lime-gold lock-reticle brackets.
    */
+  /** Refit v2: clears the L4d overhaul layer and runs every weapon seat's draw hook once. */
+  private drawOverhaulHooks(world: Readonly<WorldState>, alpha: number): void {
+    const g = this.overhaulFxGraphics;
+    g.clear();
+    let f = this.overhaulFrame;
+    if (f === null) {
+      f = {
+        world,
+        alpha,
+        vfxTick: 0,
+        g,
+        scale: RENDER_SCALE,
+        colors: RUNTIME_COLORS,
+        reducedFlash: false,
+        reducedMotion: false,
+        localPilotMask: 0b11,
+      };
+      this.overhaulFrame = f;
+    }
+    f.world = world;
+    f.alpha = alpha;
+    f.vfxTick = this.vfx.vfxTick;
+    f.reducedFlash = this.settings.reducedFlash;
+    f.reducedMotion = this.settings.screenShake === 'off';
+    f.localPilotMask = this.localPilotMask;
+    drawWeaponOverhauls(f);
+  }
+
   private drawEnemyStatusAndLockFx(world: Readonly<WorldState>, alpha: number, atlas?: SpriteAtlas): void {
     const pool = this.fxPool;
     const g = this.fxGraphics;
@@ -6191,6 +6231,25 @@ export class PixiRenderer {
         em.tint = hot ? RUNTIME_COLORS.burnEmberHot.color : RUNTIME_COLORS.burnEmber.color;
         em.alpha = (1 - t) * (reduced ? 0.55 : 0.88);
       }
+    }
+
+    // 1b. Refit v2 status cues: sparking muzzle on jammed enemies, volt reticle on enemies a local pilot marked.
+    const markTick = world.tick;
+    const localMask = this.localPilotMask;
+    for (const en of world.pools.enemies) {
+      if (!en.active || en.hpSub <= 0) continue;
+      const jammed = enemyJammedAt(en, markTick);
+      const marked =
+        ((localMask & 1) !== 0 && enemyMarkedByAt(en, 0, markTick)) || ((localMask & 2) !== 0 && enemyMarkedByAt(en, 1, markTick));
+      if (!jammed && !marked) continue;
+      const ex = interpEnemyX(en, alpha);
+      const ey = interpEnemyY(en, scrollSpeedFx, alpha);
+      if (ex < -24 || ex > PLAYFIELD_W + 24 || ey < -24 || ey > PLAYFIELD_H + 24) continue;
+      const rx = Math.round(ex * RENDER_SCALE);
+      const ry = Math.round(ey * RENDER_SCALE);
+      const rPx = fx(en.radiusFx);
+      if (jammed) drawJamSparks(g, rx, ry, rPx, RENDER_SCALE, tick, en.uid, reduced);
+      if (marked) drawMarkReticle(g, rx, ry, rPx, RENDER_SCALE, tick, this.settings.screenShake === 'off');
     }
 
     // 2. Pilot-driven Hammer target telemetry (`ham2_beam_resonance` & `ham2_seeker_focus_overclock`)
@@ -6336,6 +6395,8 @@ export class PixiRenderer {
     pool.begin();
     beamG.clear();
     const hc = this.a11y.useHighContrastBullets(this.settings.colorBlindMode) ? 1 : 0;
+    // Hand-built test worlds may predate the v7 slow-field pool.
+    const slowFields = (world.slowFields as Readonly<WorldState>['slowFields'] | undefined) ?? NO_SLOW_FIELDS;
     for (const b of world.pools.enemyBullets) {
       if (!b.active || b.ordnanceKind !== 'none') continue;
       if (b.isBeam || b.lengthFx > 0) {
@@ -6400,7 +6461,13 @@ export class PixiRenderer {
       }
       const animFrame = enemyBulletAnimFrame(world.tick, alpha, this.settings.reducedFlash);
       const id = enemyBulletSpriteId(b.shape, b.radiusFx, hc === 1, animFrame);
-      const s = this.place(pool, atlas, id, fx(b.x - b.vx * (1 - alpha)), fx(b.y - b.vy * (1 - alpha)));
+      // Refit v2 slow fields: interpolate along the scaled step; a faint cool L5 underlay sits under the L6 sprite.
+      const slowBps = b.telegraphTicks > 0 ? 10_000 : slowFieldScaleAt(slowFields, b.x, b.y);
+      const back = slowBps === 10_000 ? 1 - alpha : ((1 - alpha) * slowBps) / 10_000;
+      const bx = fx(b.x - b.vx * back);
+      const by = fx(b.y - b.vy * back);
+      if (slowBps < 10_000) drawSlowedBulletUnderlay(this.fxGraphics, Math.round(bx * RENDER_SCALE), Math.round(by * RENDER_SCALE), fx(b.radiusFx), RENDER_SCALE);
+      const s = this.place(pool, atlas, id, bx, by);
       if (b.shape === 'needle') {
         s.rotation = b.vx !== 0 || b.vy !== 0 ? faceVelocity(b.vx, b.vy) : (b.angleAng / 1024) * Math.PI * 2 - QUARTER_TURN;
       }
@@ -6891,6 +6958,8 @@ function setFilterArea(c: Container, area: Rectangle | null): void {
   // PixiJS v8 Container.filterArea runtime accepts null to clear custom filter bounds
   c.filterArea = area as unknown as Rectangle;
 }
+
+const NO_SLOW_FIELDS: Readonly<WorldState>['slowFields'] = [];
 
 function isDrawnPilot(p: Readonly<PlayerState>): boolean {
   return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb');

@@ -1,6 +1,8 @@
 /**
  * Fire Sharker v0.7 — Phase 1 Wave 1.2 Seat 1B Overhaul primitives & weapon behaviors
- * (IMPLEMENTATION_PLAN_V0.7 §2.2 / §3.1).
+ * (IMPLEMENTATION_PLAN_V0.7 §2.2 / §3.1), updated for the Refit v2 Wave 1 gate (docs/plans/refit-v2.md §4):
+ * every live handler fires the bare tier for any mask, so the pre-v2 card-behavior cases (FLAK / Napalm / MIRV /
+ * Breach / Hydra / Tesla) are retired and the N1/N2/N3 primitives are driven directly or through probe handlers.
  *
  *   N1 `FUSE` bitmask (PROXY / TIMER / RANGE_END / ON_HIT), FLAK II/III primary boss-hit preservation,
  *   MIRV cap-32 unsplit fallback, `spawnedTick` same-tick child isolation;
@@ -17,7 +19,6 @@ import { PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { SYSTEM_MODULES } from '@content/systemModules';
 import { getWeaponTier, type WeaponId, type WeaponLevel } from '@content/types';
-import { WEAPONS } from '@content/weapons';
 import {
   ANCHOR_MERGE_RADIUS_FX as V07_ANCHOR_MERGE_RADIUS_FX,
   ANCHOR_STATE as V07_ANCHOR_STATE,
@@ -38,7 +39,7 @@ import {
   isLegalUpgradeMask,
 } from '@content/weaponUpgrades';
 import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
-import { fxAtan2, fxCos, fxMul, fxSin, fxWithinRadius } from '@sim/math/fixed';
+import { fxAtan2, fxCos, fxMul, fxSin, fxWithinRadius, scaleBps } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, allocBossEnemy, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import { createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import {
@@ -51,6 +52,8 @@ import {
   MAX_ORBITERS_PER_PILOT,
   ORBITER_HARD_CEILING,
   OVERHAUL_BOSS_BUDGET_BPS,
+  SHARD_DAMAGE_BPS,
+  SHARD_MAX_AGE_TICKS,
   SHOT_BEHAVIOR,
   WEAPON_BEHAVIORS,
   applyOverhaulBossBudget,
@@ -69,6 +72,7 @@ import {
   pushHitUidRing,
   resetOverhaulVolley,
   spawnOrbiter,
+  spawnShardFan,
   spawnShotAt,
   spawnSplitChildren,
   stepFuseShot,
@@ -85,6 +89,7 @@ import {
   type V07ShotEmitterContext,
   type V07ShotSlotView,
   type V07WeaponTables,
+  type WeaponBehaviorHandler,
 } from '@sim/systems/weapons/index';
 
 const PX = 256;
@@ -453,7 +458,18 @@ describe('1B — mirrored code tables match @content/v07SimTypes and @content/we
     expect(Object.keys(WEAPON_BEHAVIORS).sort()).toEqual([...WEAPON_IDS].sort());
     for (const weaponId of WEAPON_IDS) {
       const h = WEAPON_BEHAVIORS[weaponId];
-      for (const m of ['planVolley', 'fire', 'onShotHit', 'onShotKill', 'onFuseTrigger', 'onAnchorPulse', 'stepOrbiters'] as const) {
+      for (const m of [
+        'planVolley',
+        'fire',
+        'onShotHit',
+        'onShotKill',
+        'onFuseTrigger',
+        'onAnchorPulse',
+        'stepOrbiters',
+        'stepPilot',
+        'hitDamageSub',
+        'bossVolleyExpectation',
+      ] as const) {
         expect(typeof h[m], `${weaponId}.${m}`).toBe('function');
       }
     }
@@ -506,8 +522,22 @@ const ANCHOR_MERGE_RADIUS_FX_ORACLE = 4_096;
 /* ------------------------------------------------------------------ */
 
 describe('1B N1 FUSE — bitmask, boss continuation, sub-shot cap, same-tick isolation', () => {
-/** FLAK I mask: the handler consumes the pellet on every fuse trigger (unambiguous step signal). */
-const FLAK1_MASK = 1 << upgradeBit(0, 1);
+  /**
+   * Refit v2: no live card tags fuses in Wave 1, so the primitive is driven through probe handlers whose
+   * `onFuseTrigger` spawns a 3-shard fan and either consumes the primary (`CONSUME_PROBE`) or keeps it flying
+   * into boss parts (`CONTINUE_PROBE`, the FLAK-style boss continuation).
+   */
+  function shardProbe(keepFlying: boolean): WeaponBehaviorHandler {
+    return {
+      ...WEAPON_BEHAVIORS.wpn_spread,
+      onFuseTrigger(ctx, p, shot) {
+        spawnShardFan(ctx, p, shot, 3, 48, shot.angleAng, 1_024, scaleBps(shot.damageSub, SHARD_DAMAGE_BPS), SHARD_MAX_AGE_TICKS);
+        return keepFlying;
+      },
+    };
+  }
+  const CONSUME_PROBE = shardProbe(false);
+  const CONTINUE_PROBE = shardProbe(true);
 
   function pellet(ctx: V07ShotEmitterContext, p: TestPilot, mode: number, payload: number, radiusFx = 0, ticks = 0): V07ShotSlotView {
     const shot = spawnShotAt(ctx, p, p.x, p.y, 768, 2_304, 896, 700, 0, 60, 2_304 * 60)!;
@@ -516,8 +546,8 @@ const FLAK1_MASK = 1 << upgradeBit(0, 1);
   }
 
   it('PROXY triggers on a non-boss enemy inside the radius but never on a boss part', () => {
-    const { world, p, ctx } = makeWorld('wpn_spread', 3, FLAK1_MASK);
-    const handler = WEAPON_BEHAVIORS.wpn_spread;
+    const { world, p, ctx } = makeWorld('wpn_spread', 3, 0);
+    const handler = CONSUME_PROBE;
     const boss = pellet(ctx, p, FUSE_MODE.PROXY, FUSE_PAYLOAD.SHARDS, 4_608);
     spawnBossPart(world, boss.x, boss.y - 3_000, 1_024);
     expect(stepFuseShot(ctx, p, boss, handler)).toBe(false);
@@ -537,8 +567,8 @@ const FLAK1_MASK = 1 << upgradeBit(0, 1);
   });
 
   it('TIMER fires exactly when the countdown reaches 0 and disarms', () => {
-    const { p, ctx } = makeWorld('wpn_spread', 3, FLAK1_MASK);
-    const handler = WEAPON_BEHAVIORS.wpn_spread;
+    const { p, ctx } = makeWorld('wpn_spread', 3, 0);
+    const handler = CONSUME_PROBE;
     const shot = pellet(ctx, p, FUSE_MODE.TIMER, FUSE_PAYLOAD.SHARDS, 0, 5);
     for (let i = 0; i < 4; i++) {
       expect(stepFuseShot(ctx, p, shot, handler)).toBe(false);
@@ -550,8 +580,8 @@ const FLAK1_MASK = 1 << upgradeBit(0, 1);
   });
 
   it('RANGE_END fires at age / range exhaustion; ON_HIT only through the impact hook', () => {
-    const { p, ctx } = makeWorld('wpn_spread', 3, FLAK1_MASK);
-    const handler = WEAPON_BEHAVIORS.wpn_spread;
+    const { p, ctx } = makeWorld('wpn_spread', 3, 0);
+    const handler = CONSUME_PROBE;
     const range = pellet(ctx, p, FUSE_MODE.RANGE_END, FUSE_PAYLOAD.SHARDS);
     expect(stepFuseShot(ctx, p, range, handler)).toBe(false);
     range.ageTicks = range.maxAgeTicks;
@@ -570,8 +600,8 @@ const FLAK1_MASK = 1 << upgradeBit(0, 1);
   });
 
   it('children (genDepth 1) never fuse again even when tagged', () => {
-    const { p, ctx } = makeWorld('wpn_spread', 3, FLAK1_MASK);
-    const handler = WEAPON_BEHAVIORS.wpn_spread;
+    const { p, ctx } = makeWorld('wpn_spread', 3, 0);
+    const handler = CONSUME_PROBE;
     const child = pellet(ctx, p, FUSE_MODE.TIMER | FUSE_MODE.PROXY, FUSE_PAYLOAD.SHARDS, 9_216, 1);
     child.genDepth = 1;
     expect(stepFuseShot(ctx, p, child, handler)).toBe(false);
@@ -579,36 +609,20 @@ const FLAK1_MASK = 1 << upgradeBit(0, 1);
     expect(triggerFusePayload(ctx, p, child, handler)).toBe(false);
   });
 
-  it('FLAK II: a PROXY airburst spawns 3 non-boss shards and the pellet keeps flying into the boss part', () => {
-    const mask = 1 << upgradeBit(0, 2);
-    const { world, p, ctx } = makeWorld('wpn_spread', 3, mask);
-    const handler = WEAPON_BEHAVIORS.wpn_spread;
-    const volley = fire(ctx, p);
-    expect(volley.rank0).toBe(2);
-    const pellets = liveShots(world);
-    expect(pellets.length).toBeGreaterThan(0);
-    for (const s of pellets) {
-      expect(s.shotBehavior).toBe(SHOT_BEHAVIOR.FUSE);
-      expect(s.fuseMode).toBe(FUSE_MODE.PROXY | FUSE_MODE.ON_HIT);
-      expect(s.fusePayloadKind).toBe(FUSE_PAYLOAD.SHARDS);
-      expect(s.fuseTriggerRadiusFx).toBe(4_608);
-      expect(s.isShrapnel).toBe(false);
-      expect(s.upgradeMask).toBe(mask);
-    }
-    // Isolate one pellet: a non-boss foe 15 px to its side (inside the 18 px ring, outside its hitbox) and
-    // a boss part 40 px straight ahead.
-    const pelletShot = pellets[0]!;
-    for (const s of pellets) if (s !== pelletShot) s.active = false;
+  it('boss continuation: a PROXY airburst spawns 3 non-boss shards and a continuing pellet flies on into the boss part', () => {
+    const { world, p, ctx } = makeWorld('wpn_spread', 3, 0);
+    const pelletShot = pellet(ctx, p, FUSE_MODE.PROXY | FUSE_MODE.ON_HIT, FUSE_PAYLOAD.SHARDS, 4_608);
     pelletShot.x = p.x;
     pelletShot.y = p.y - 2_048;
     pelletShot.prevX = pelletShot.x;
     pelletShot.prevY = pelletShot.y;
     pelletShot.vx = 0;
     pelletShot.vy = -2_304;
+    // A non-boss foe 15 px to the side (inside the 18 px ring, outside the hitbox) and a boss part 40 px ahead.
     const foe = spawnNonBoss(world, pelletShot.x + 15 * PX, pelletShot.y, 1_000_000, 'air', 512);
     const boss = spawnBossPart(world, p.x, p.y - 40 * PX, 2_048);
     const before = boss.hpSub;
-    expect(stepFuseShot(ctx, p, pelletShot, handler)).toBe(false);
+    expect(stepFuseShot(ctx, p, pelletShot, CONTINUE_PROBE)).toBe(false);
     expect(pelletShot.active).toBe(true);
     expect(pelletShot.isShrapnel).toBe(false);
     expect(pelletShot.fuseMode).toBe(FUSE_MODE.NONE);
@@ -617,7 +631,6 @@ const FLAK1_MASK = 1 << upgradeBit(0, 1);
     for (const shard of shards) {
       expect(shard.isShrapnel).toBe(true);
       expect(shard.fusePayloadKind).toBe(FUSE_PAYLOAD.SHARDS);
-      expect(shard.upgradeMask).toBe(mask);
       expect(shard.hitUids).toEqual(pelletShot.hitUids);
       expect(shard.spawnedTick).toBe(world.tick);
     }
@@ -627,75 +640,13 @@ const FLAK1_MASK = 1 << upgradeBit(0, 1);
     expect(foe.hpSub).toBe(1_000_000);
   });
 
-  it('FLAK I: an ON_HIT impact bursts into shards and consumes the pellet', () => {
-    const mask = 1 << upgradeBit(0, 1);
-    const { world, p, ctx } = makeWorld('wpn_spread', 3, mask);
-    fire(ctx, p);
-    const pelletShot = liveShots(world)[0]!;
-    for (const s of liveShots(world)) if (s !== pelletShot) s.active = false;
-    const foe = spawnNonBoss(world, pelletShot.x, pelletShot.y - 2_048, 1_000_000, 'air', 2_048);
-    const before = foe.hpSub;
-    pelletShot.pierceRemaining = 5;
-    stepHarness(world, ctx, p);
-    expect(foe.hpSub).toBeLessThan(before);
-    expect(pelletShot.active).toBe(false);
-    expect(liveShots(world).filter((s) => s.genDepth === 1)).toHaveLength(3);
-  });
-
-  it('Cluster Barrage (FLAK III) adds a 16 px non-boss blast at the trigger point', () => {
-    const mask = 1 << upgradeBit(0, 3);
-    const { world, p, ctx } = makeWorld('wpn_spread', 3, mask);
-    const handler = WEAPON_BEHAVIORS.wpn_spread;
-    fire(ctx, p);
-    const pelletShot = liveShots(world)[0]!;
-    for (const s of liveShots(world)) if (s !== pelletShot) s.active = false;
-    pelletShot.x = p.x;
-    pelletShot.y = p.y - 2_048;
-    // Neighbour exactly on the 16 px blast rim (17 px centre distance with a 1 px radius) and a proxy
-    // trigger just inside the 18 px ring but outside the blast.
-    const neighbour = spawnNonBoss(world, pelletShot.x + 17 * PX, pelletShot.y, 1_000_000, 'ground', 256);
-    const trigger = spawnNonBoss(world, pelletShot.x + 10 * PX, pelletShot.y + 14 * PX, 1_000_000, 'air', 256);
-    const before = neighbour.hpSub;
-    expect(fxWithinRadius(pelletShot.x, pelletShot.y, trigger.x, trigger.y, 4_608 + 256)).toBe(true);
-    expect(stepFuseShot(ctx, p, pelletShot, handler)).toBe(false);
-    expect(pelletShot.active).toBe(true);
-    expect(neighbour.hpSub).toBeLessThan(before);
-    expect(trigger.hpSub).toBe(1_000_000);
-    expect(liveShots(world).filter((s) => s.genDepth === 1)).toHaveLength(3);
-  });
-
-  it('MIRV cap 32: with the per-pilot split pool full the missile flies through unsplit; otherwise 3 non-boss homing children', () => {
-    const mask = 1 << upgradeBit(0, 3);
-    const { world, p, ctx } = makeWorld('wpn_seeker', 3, mask);
-    const handler = WEAPON_BEHAVIORS.wpn_seeker;
-    fire(ctx, p);
-    const cruise = liveShots(world).filter((s) => s.shotClass === 3 && s.genDepth === 0);
-    expect(cruise).toHaveLength(2);
-    for (const s of liveShots(world)) if (!cruise.includes(s)) s.active = false;
-    const missile = cruise[0]!;
-    expect(missile.fuseMode).toBe(FUSE_MODE.PROXY);
-    expect(missile.fusePayloadKind).toBe(FUSE_PAYLOAD.SPLIT);
-    expect(missile.fuseTriggerRadiusFx).toBe(8_192);
-
-    // Fill the pool with 32 live split children of this pilot.
-    const filler = cruise[1]!;
-    spawnSplitChildren(ctx, p, filler, 11, 0, 5_000, true, false);
-    spawnSplitChildren(ctx, p, filler, 11, 0, 5_000, true, false);
-    spawnSplitChildren(ctx, p, filler, 10, 0, 5_000, true, false);
-    expect(ctx.countPilotChildShots(p, FUSE_PAYLOAD.SPLIT)).toBe(32);
-    const foe = spawnNonBoss(world, missile.x + 10 * PX, missile.y, 1_000_000);
-    expect(stepFuseShot(ctx, p, missile, handler)).toBe(false);
-    expect(ctx.countPilotChildShots(p, FUSE_PAYLOAD.SPLIT)).toBe(32);
-    expect(missile.active).toBe(true);
-    expect(missile.fuseMode).toBe(FUSE_MODE.NONE);
-    expect(foe.hpSub).toBe(1_000_000);
-
-    // Free the pool, re-arm the fuse: now it splits into 3 non-boss homing children (MIRV's boss share rides the
-    // calibrated tier missile).
-    for (const s of liveShots(world)) if (s.genDepth === 1) s.active = false;
+  it('split children: non-boss homing children inherit the parent lineage and never fuse again', () => {
+    const { world, p, ctx } = makeWorld('wpn_seeker', 3, 0);
+    const missile = spawnShotAt(ctx, p, p.x, p.y - 4_096, 768, 1_536, 768, 900, 0, 90, 1_536 * 90)!;
+    missile.turnRateAng = 14;
     tagFuse(missile, FUSE_MODE.PROXY, FUSE_PAYLOAD.SPLIT, 8_192, 0);
-    expect(stepFuseShot(ctx, p, missile, handler)).toBe(true);
-    expect(missile.fuseMode).toBe(FUSE_MODE.NONE);
+    expect(spawnSplitChildren(ctx, p, missile, 3, 48, 5_000, false, true)).toBe(3);
+    expect(ctx.countPilotChildShots(p, FUSE_PAYLOAD.SPLIT)).toBe(3);
     const children = liveShots(world).filter((s) => s.genDepth === 1);
     expect(children).toHaveLength(3);
     for (const c of children) {
@@ -703,18 +654,16 @@ const FLAK1_MASK = 1 << upgradeBit(0, 1);
       expect(c.turnRateAng).toBe(missile.turnRateAng);
       expect(c.fusePayloadKind).toBe(FUSE_PAYLOAD.SPLIT);
       expect(c.fuseMode).toBe(FUSE_MODE.NONE);
-      expect(c.hitUids).toEqual([]);
+      expect(triggerFusePayload(ctx, p, c, CONSUME_PROBE)).toBe(false);
     }
   });
 
   it('spawnedTick: children claimed below their parent activate strictly the next tick regardless of pool index', () => {
-    const mask = 1 << upgradeBit(0, 2);
-    const { world, p, ctx } = makeWorld('wpn_spread', 3, mask);
-    const handler = WEAPON_BEHAVIORS.wpn_spread;
+    const { world, p, ctx } = makeWorld('wpn_spread', 3, 0);
+    const handler = CONTINUE_PROBE;
     // Claim the lowest pool slots so the pellet sits at a higher index than its children will be.
     for (let i = 0; i < 6; i++) spawnShotAt(ctx, p, 0, 0, 768, 0, 256, 0, 0, 600, 0);
-    fire(ctx, p);
-    const pelletShot = liveShots(world).find((s) => s.genDepth === 0 && s.shotBehavior === SHOT_BEHAVIOR.FUSE)!;
+    const pelletShot = pellet(ctx, p, FUSE_MODE.PROXY, FUSE_PAYLOAD.SHARDS, 4_608);
     const pelletIndex = world.pools.playerShots.indexOf(pelletShot);
     expect(pelletIndex).toBeGreaterThanOrEqual(6);
     for (let i = 0; i < 6; i++) world.pools.playerShots[i]!.active = false;
@@ -751,6 +700,26 @@ describe('1B N2 ANCHOR — cap 4, merge-refresh, oldest recycling, Y clamp, puls
     return liveShots(world).filter((s) => s.shotBehavior === SHOT_BEHAVIOR.ANCHOR && s.anchorState === ANCHOR_STATE.PLANTED);
   }
   type WorldSet = WorldState;
+
+  it('stepPlantedAnchor counts down, pulses on its interval (non-boss only) and frees itself at expiry', () => {
+    const { world, p, ctx } = makeWorld('wpn_flame', 3, 0);
+    const a = plantOrRefreshAnchor(ctx, p, 40_000, 40_000, TICKS, RADIUS, PULSE, DMG, 4, MERGE_RADIUS_FX)!;
+    expect(anchors(world)).toEqual([a]);
+    const foe = spawnNonBoss(world, a.x + 8 * PX, a.y, 100_000, 'ground', 512);
+    const boss = spawnBossPart(world, a.x - 8 * PX, a.y, 512);
+    const bossBefore = boss.hpSub;
+    let pulses = 0;
+    let lastHp = foe.hpSub;
+    for (let t = 0; t < TICKS + 2 && a.active; t++) {
+      stepPlantedAnchor(ctx, p, a, WEAPON_BEHAVIORS.wpn_flame);
+      if (foe.hpSub < lastHp) pulses += 1;
+      lastHp = foe.hpSub;
+    }
+    expect(a.active).toBe(false);
+    expect(anchors(world)).toHaveLength(0);
+    expect(pulses).toBeGreaterThanOrEqual(Math.floor((TICKS - 1) / PULSE));
+    expect(boss.hpSub).toBe(bossBefore);
+  });
 
   it('caps at 4 distinct locations and recycles the oldest anchor for the 5th', () => {
     const { world, p, ctx } = makeWorld('wpn_flame', 3, 0);
@@ -835,32 +804,6 @@ describe('1B N2 ANCHOR — cap 4, merge-refresh, oldest recycling, Y clamp, puls
     void handler;
   });
 
-  it('Napalm II plants a 20 px slag anchor at flame range end (cap 4, merge 16 px) via RANGE_END', () => {
-    const mask = 1 << upgradeBit(0, 2);
-    const { world, p, ctx } = makeWorld('wpn_flame', 5, mask);
-    fire(ctx, p);
-    const flames = liveShots(world);
-    expect(flames.length).toBeGreaterThan(0);
-    for (const s of flames) {
-      expect(s.shotBehavior).toBe(SHOT_BEHAVIOR.FUSE);
-      expect(s.fuseMode).toBe(FUSE_MODE.RANGE_END);
-      expect(s.fusePayloadKind).toBe(FUSE_PAYLOAD.ANCHOR);
-    }
-    const air = spawnNonBoss(world, p.x, p.y - 180 * PX, 10_000, 'air', 2_048);
-    for (let t = 0; t < 120; t++) stepHarness(world, ctx, p);
-    const anchorsNow = anchors(world);
-    expect(anchorsNow.length).toBeGreaterThanOrEqual(1);
-    expect(anchorsNow.length).toBeLessThanOrEqual(MAX_ANCHORS_PER_PILOT);
-    for (const a of anchorsNow) {
-      expect(a.anchorRadiusFx).toBe(5_120);
-      expect(a.anchorPulseInterval).toBe(15);
-      expect(a.anchorTicksRemaining).toBeLessThanOrEqual(90);
-      // Planted at the Lv 5 hard range cap (244 px), never past it.
-      expect(a.y).toBeGreaterThanOrEqual(p.y - 62_464);
-      expect(a.y).toBeLessThanOrEqual(p.y - 62_464 + 4_096);
-    }
-    expect(air.hpSub).toBeLessThan(10_000);
-  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -985,229 +928,9 @@ describe('1B N3 ORBIT — cap 6, LUT orbit, ordnance + non-boss hits, 0 standard
 /* Lv 1–2 fallbacks                                                    */
 /* ------------------------------------------------------------------ */
 
-describe('1B Lv 1–2 fallback activation (no Cruise / no sweep tier yet)', () => {
-  it('wu_seeker_breach_1: every 4th micro shreds armor at Lv 1–2; Cruise missiles carry it at Lv 3+', () => {
-    const mask = 1 << upgradeBit(1, 1);
-    for (const level of [1, 2] as const) {
-      const { world, p, ctx } = makeWorld('wpn_seeker', level, mask);
-      const perVolley = TABLES.weapons.wpn_seeker.tiers[level - 1]!.emitters.reduce((n, em) => n + em.count, 0);
-      const taggedPerVolley: number[] = [];
-      let ordinal = 0;
-      for (let v = 0; v < 8; v++) {
-        fire(ctx, p);
-        const micros = liveShots(world).filter((s) => s.genDepth === 0 && s.spawnedTick === world.tick);
-        expect(micros).toHaveLength(perVolley);
-        let tagged = 0;
-        for (const s of micros) {
-          expect(s.shotClass).toBe(0);
-          const expected = ordinal % 4 === 3 ? 2_500 : 0;
-          expect(s.armorPenBps, `Lv${level} micro ${ordinal}`).toBe(expected);
-          if (s.armorPenBps > 0) tagged += 1;
-          ordinal += 1;
-        }
-        taggedPerVolley.push(tagged);
-        for (const s of micros) s.active = false;
-      }
-      expect(taggedPerVolley.reduce((a, b) => a + b, 0)).toBe(2 * perVolley);
-    }
-    const lv3 = makeWorld('wpn_seeker', 3, mask);
-    fire(lv3.ctx, lv3.p);
-    const cruise = liveShots(lv3.world).filter((s) => s.shotClass === 3);
-    const micros = liveShots(lv3.world).filter((s) => s.shotClass === 0);
-    expect(cruise).toHaveLength(2);
-    expect(micros).toHaveLength(6);
-    for (const s of cruise) expect(s.armorPenBps).toBe(2_500);
-    for (const s of micros) expect(s.armorPenBps).toBe(0);
-  });
-
-  it('wu_seeker_macross_3: every 4th micro is a MIRV at Lv 1–2; only Cruise missiles MIRV at Lv 3+', () => {
-    const mask = 1 << upgradeBit(0, 3);
-    for (const level of [1, 2] as const) {
-      const { world, p, ctx } = makeWorld('wpn_seeker', level, mask);
-      const perVolley = TABLES.weapons.wpn_seeker.tiers[level - 1]!.emitters.reduce((n, em) => n + em.count, 0);
-      const taggedPerVolley: number[] = [];
-      let ordinal = 0;
-      for (let v = 0; v < 8; v++) {
-        fire(ctx, p);
-        // MIRV Circus owns Overlock Swarm: the 2 bonus micros spawn last and are never MIRV-tagged.
-        const spawned = liveShots(world).filter((s) => s.genDepth === 0 && s.spawnedTick === world.tick).sort((a, b) => world.pools.playerShots.indexOf(a) - world.pools.playerShots.indexOf(b));
-        const micros = spawned.slice(0, perVolley);
-        const bonus = spawned.slice(perVolley);
-        expect(spawned).toHaveLength(perVolley + 2);
-        for (const s of bonus) expect(s.fuseMode).toBe(FUSE_MODE.NONE);
-        let tagged = 0;
-        for (const s of micros) {
-          if (ordinal % 4 === 3) {
-            expect(s.fuseMode, `Lv${level} micro ${ordinal}`).toBe(FUSE_MODE.PROXY);
-            expect(s.fusePayloadKind).toBe(FUSE_PAYLOAD.SPLIT);
-            expect(s.fuseTriggerRadiusFx).toBe(8_192);
-            expect(s.shotBehavior).toBe(SHOT_BEHAVIOR.FUSE);
-            tagged += 1;
-          } else {
-            expect(s.fuseMode, `Lv${level} micro ${ordinal}`).toBe(FUSE_MODE.NONE);
-            expect(s.shotBehavior).toBe(SHOT_BEHAVIOR.STANDARD);
-          }
-          ordinal += 1;
-        }
-        taggedPerVolley.push(tagged);
-        for (const s of spawned) s.active = false;
-      }
-      // Every group of 4 consecutive base micros holds exactly one MIRV.
-      expect(taggedPerVolley.reduce((a, b) => a + b, 0)).toBe(2 * perVolley);
-    }
-    const lv3 = makeWorld('wpn_seeker', 3, mask);
-    fire(lv3.ctx, lv3.p);
-    for (const s of liveShots(lv3.world)) {
-      const isCruise = s.shotClass === 3;
-      expect(s.fuseMode, `shotClass ${s.shotClass}`).toBe(isCruise ? FUSE_MODE.PROXY : FUSE_MODE.NONE);
-    }
-  });
-
-  it('wu_flamer_hydra_1/2: every tier sweeps from Lv 1 (v0.9), so Hydra Sweep is a faster sweep (+10°) at every level (no fallback pair)', () => {
-    const hydra1 = 1 << upgradeBit(0, 1);
-    const hydra2 = 1 << upgradeBit(0, 2);
-    for (const mask of [hydra1, hydra2]) {
-      const lv1 = makeWorld('wpn_flamer', 1, mask);
-      const volley1 = fire(lv1.ctx, lv1.p);
-      const shots1 = liveShots(lv1.world);
-      expect(shots1.filter((s) => s.shotClass === 1)).toHaveLength(1);
-      const pair1 = shots1.filter((s) => s.shotClass === 2);
-      expect(pair1).toHaveLength(2);
-      expect(shots1).toHaveLength(3);
-      expect(pair1.map((s) => s.tendrilIdx).sort()).toEqual([2, 3]);
-      expect(pair1[0]!.angleAng).not.toBe(pair1[1]!.angleAng);
-      expect(pair1[0]!.isShrapnel).toBe(false);
-      // "Faster sweep" holds at every level: Hydra's period is shorter than the tier's own base period.
-      const base1 = getWeaponTier(WEAPONS.wpn_flamer, 1).sweepPeriodTicks!;
-      expect(volley1.sweepPeriodTicks).toBe(60);
-      expect(volley1.sweepPeriodTicks).toBeLessThan(base1);
-
-      const lv2 = makeWorld('wpn_flamer', 2, mask);
-      fire(lv2.ctx, lv2.p);
-      expect(liveShots(lv2.world).filter((s) => s.shotClass === 2)).toHaveLength(2);
-
-      const lv4 = makeWorld('wpn_flamer', 4, mask);
-      const volley4 = fire(lv4.ctx, lv4.p);
-      expect(volley4.sweepPeriodTicks).toBeLessThan(getWeaponTier(WEAPONS.wpn_flamer, 4).sweepPeriodTicks!);
-
-      const lv3 = makeWorld('wpn_flamer', 3, mask);
-      const volley3 = fire(lv3.ctx, lv3.p);
-      expect(volley3.sweepPeriodTicks).toBe(60);
-      expect(volley3.sweepArcBonusAng).toBe(28);
-      // No extra pair: exactly the tier's own 2 flanks on a non-dart volley.
-      expect(liveShots(lv3.world).filter((s) => s.shotClass === 2)).toHaveLength(2);
-      expect(liveShots(lv3.world).filter((s) => s.genDepth === 1)).toHaveLength(0);
-      // The sweep reaches +10° further than the base tier ceiling (100 → 128 Ang from vertical), and a full
-      // in-and-out cycle takes 60 ticks: the widest angle recurs every 60 / 3 = 20 volleys.
-      let maxOffset = 0;
-      const peakVolleys: number[] = [];
-      for (let v = 0; v < 100; v++) {
-        fire(lv3.ctx, lv3.p);
-        for (const s of liveShots(lv3.world)) {
-          if (s.shotClass === 2 && s.genDepth === 0 && s.spawnedTick === lv3.world.tick) {
-            const off = Math.abs(s.angleAng - 768);
-            maxOffset = Math.max(maxOffset, off);
-            if (off === 128 && peakVolleys[peakVolleys.length - 1] !== v) peakVolleys.push(v);
-          }
-          s.active = false;
-        }
-      }
-      expect(maxOffset).toBe(128);
-      expect(peakVolleys.length).toBeGreaterThanOrEqual(4);
-      for (let i = 1; i < peakVolleys.length; i++) expect(peakVolleys[i]! - peakVolleys[i - 1]!).toBe(20);
-    }
-  });
-
-  it('Scorch Trail (wu_flamer_hydra_2) ignites non-boss foes from flanks and Hydra darts at every level', () => {
-    const mask = 1 << upgradeBit(0, 2);
-    for (const level of LEVELS) {
-      const { world, p, ctx } = makeWorld('wpn_flamer', level, mask);
-      fire(ctx, p);
-      const flank = liveShots(world).find((s) => s.shotClass === 2)!;
-      const foe = spawnNonBoss(world, flank.x, flank.y, 1_000_000);
-      WEAPON_BEHAVIORS.wpn_flamer.onShotHit(ctx, p, flank, foe, 500);
-      expect(foe.burnTicks, `Lv ${level}`).toBe(90);
-      expect(foe.burnDpsSub).toBe(2_400);
-      expect(foe.burnPilot).toBe(0);
-      // Core hits never ignite through Scorch Trail.
-      const core = liveShots(world).find((s) => s.shotClass === 1)!;
-      const coreFoe = spawnNonBoss(world, core.x, core.y - 1_000, 1_000_000);
-      WEAPON_BEHAVIORS.wpn_flamer.onShotHit(ctx, p, core, coreFoe, 500);
-      expect(coreFoe.burnTicks).toBe(0);
-    }
-  });
-});
-
 /* ------------------------------------------------------------------ */
 /* Tesla Pylon & boss DPS rail                                         */
 /* ------------------------------------------------------------------ */
-
-describe('1B ARC family — Tesla Pylon every-10th-hit across targets', () => {
-  it('plants exactly one 48 px pylon per 10 primary hits, wherever the 10th hit lands (cap 4, merge 16 px)', () => {
-    const mask = 1 << upgradeBit(1, 3);
-    const { world, p, ctx } = makeWorld('wpn_beam', 3, mask);
-    const handler = WEAPON_BEHAVIORS.wpn_beam;
-    const targets = [
-      spawnNonBoss(world, 20_000, 30_000, 5_000_000),
-      spawnNonBoss(world, 40_000, 30_000, 5_000_000),
-      spawnNonBoss(world, 60_000, 30_000, 5_000_000),
-    ];
-    const beam = spawnShotAt(ctx, p, p.x, p.y, 768, 3_584, 1_024, 1_000, 0, 10, 3_584 * 10)!;
-    const plantedAfter: number[] = [];
-    for (let hit = 1; hit <= 30; hit++) {
-      const target = targets[(hit - 1) % 3]!;
-      handler.onShotHit(ctx, p, beam, target, 1_000);
-      plantedAfter.push(countPilotAnchors(ctx, 0));
-      expect(p.beamHitRemainder).toBe(hit % 10);
-    }
-    expect(plantedAfter.slice(0, 9)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
-    expect(plantedAfter[9]).toBe(1);
-    expect(plantedAfter.slice(10, 19)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 1]);
-    expect(plantedAfter[19]).toBe(2);
-    expect(plantedAfter.slice(20, 29)).toEqual([2, 2, 2, 2, 2, 2, 2, 2, 2]);
-    expect(plantedAfter[29]).toBe(3);
-    const pylons = liveShots(world).filter((s) => s.shotBehavior === SHOT_BEHAVIOR.ANCHOR);
-    expect(pylons).toHaveLength(3);
-    for (const py of pylons) {
-      expect(py.anchorRadiusFx).toBe(12_288);
-      expect(py.anchorTicksRemaining).toBe(75);
-      expect(py.anchorPulseInterval).toBe(15);
-      expect(py.damageSub).toBe(30);
-    }
-    expect(pylons.map((a) => a.x).sort((a, b) => a - b)).toEqual([20_000, 40_000, 60_000]);
-  });
-
-  it('pylon pulses hit every non-boss inside 48 px and chain up to 4 bolts (≤ 1 boss hop at 12%)', () => {
-    const mask = 1 << upgradeBit(1, 3);
-    const { world, p, ctx } = makeWorld('wpn_beam', 6, mask);
-    const handler = WEAPON_BEHAVIORS.wpn_beam;
-    const boss = spawnBossPart(world, 60_000, 30_000, 2_048);
-    const beam = spawnShotAt(ctx, p, p.x, p.y, 768, 3_584, 1_024, 2_850, 0, 10, 3_584 * 10)!;
-    for (let hit = 0; hit < 10; hit++) handler.onShotHit(ctx, p, beam, boss, 2_850);
-    const pylon = liveShots(world).find((s) => s.shotBehavior === SHOT_BEHAVIOR.ANCHOR);
-    expect(pylon).toBeDefined();
-    const foes = [
-      spawnNonBoss(world, 60_000 + 3_000, 30_000, 5_000_000),
-      spawnNonBoss(world, 60_000 - 3_000, 30_000, 5_000_000),
-      spawnNonBoss(world, 60_000, 30_000 + 3_000, 5_000_000),
-      spawnNonBoss(world, 60_000, 30_000 - 3_000, 5_000_000),
-      spawnNonBoss(world, 60_000 + 8_000, 30_000, 5_000_000),
-    ];
-    const bossBefore = boss.hpSub;
-    const foeBefore = foes.map((f) => f.hpSub);
-    for (let t = 0; t < 15; t++) stepPlantedAnchor(ctx, p, pylon!, handler);
-    const boltBase = 85; // trunc(2_850 × 300 / 10_000)
-    // Generic pulse hit every non-boss inside 48 px once at the bolt base…
-    for (let i = 0; i < 5; i++) expect(foeBefore[i]! - foes[i]!.hpSub).toBeGreaterThanOrEqual(boltBase);
-    // …and the dedicated 4-bolt budget chained through up to 4 of them a second time.
-    const doubleHit = foes.filter((f, i) => foeBefore[i]! - f.hpSub >= 2 * boltBase).length;
-    expect(doubleHit).toBeGreaterThanOrEqual(3);
-    expect(doubleHit).toBeLessThanOrEqual(4);
-    // Boss part: only the ≤ 1 bolt hop at 12 % (never the generic non-boss pulse).
-    const bossLost = bossBefore - boss.hpSub;
-    expect(bossLost).toBeLessThanOrEqual(10);
-  });
-});
 
 describe('1B boss DPS safety rail — exact 60-tick window (no 61-tick off-by-one)', () => {
   it('a window opened at tick T covers exactly T..T+59 and the next hit at T+60 opens a fresh window', () => {
@@ -1273,6 +996,49 @@ describe('1B boss DPS safety rail — exact 60-tick window (no 61-tick off-by-on
 /* ------------------------------------------------------------------ */
 /* Smoke: all 45 Overhauls × Lv 1..6 + 60 legal end builds            */
 /* ------------------------------------------------------------------ */
+
+describe('Refit v2 Wave 1 gate — every live handler fires the bare tier for any mask', () => {
+  function volleySignature(weaponId: WeaponId, level: WeaponLevel, mask: number): string {
+    const { world, p, ctx } = makeWorld(weaponId, level, mask);
+    fire(ctx, p);
+    return liveShots(world)
+      .map((s) => [s.x, s.y, s.vx, s.vy, s.radiusFx, s.damageSub, s.pierceRemaining, s.maxAgeTicks, s.shotBehavior, s.fuseMode, s.armorPenBps].join(','))
+      .join('|');
+  }
+
+  it('every legal mask (all partial + end builds) emits exactly the mask-0 volley at every level', () => {
+    const masks = new Set<number>();
+    for (let m = 1; m <= UPGRADE_MASK_ALL; m++) if (isLegalUpgradeMask(m)) masks.add(m);
+    for (const weaponId of WEAPON_IDS) {
+      for (const level of LEVELS) {
+        const bare = volleySignature(weaponId, level, 0);
+        expect(bare.length, `${weaponId} Lv${level}`).toBeGreaterThan(0);
+        for (const mask of masks) expect(volleySignature(weaponId, level, mask), `${weaponId} Lv${level} mask ${mask}`).toBe(bare);
+      }
+    }
+  });
+
+  it('the boss expectation models every mask and FOCUS state as the bare tier; hit damage passes through', () => {
+    const cx = PLAYFIELD_W_FX >> 1;
+    const geo = { cx, cy: 78_000, tx: cx, ty: 78_000 + PROBE_DY_FX, tr: PROBE_RADIUS_FX };
+    for (const weaponId of WEAPON_IDS) {
+      const handler = WEAPON_BEHAVIORS[weaponId];
+      for (const level of LEVELS) {
+        const tierDef = getWeaponTier(TABLES.weapons[weaponId], level);
+        const bare = handler.bossVolleyExpectation(TABLES, tierDef, level, 0, geo, false);
+        expect(bare).toBeGreaterThan(0);
+        for (const mask of legalEndBuilds()) {
+          expect(handler.bossVolleyExpectation(TABLES, tierDef, level, mask, geo, false)).toBe(bare);
+          expect(handler.bossVolleyExpectation(TABLES, tierDef, level, mask, geo, true)).toBe(bare);
+        }
+      }
+      const { world, p, ctx } = makeWorld(weaponId, 3, 0x1ff);
+      const e = spawnNonBoss(world, p.x, p.y - 30 * PX);
+      const shot = spawnShotAt(ctx, p, p.x, p.y, 768, 2_304, 896, 700, 0, 60, 2_304 * 60)!;
+      expect(handler.hitDamageSub(ctx, p, shot, e, 1_234)).toBe(1_234);
+    }
+  });
+});
 
 describe('1B smoke — 45 Overhauls across Lv 1..6 emit finite integer shots', () => {
   it('every single card fires cleanly at every level with a boss part, non-boss foes and ordnance on the field', { timeout: 120_000 }, () => {

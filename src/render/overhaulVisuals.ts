@@ -26,8 +26,8 @@ export const OVERHAUL_BITS = {
   beamShockRail: overhaulBit('wu_beam_rail_1'),
   beamRailCannon: overhaulBit('wu_beam_rail_3'),
   spreadOverpressure: overhaulBit('wu_spread_buckshot_2'),
-  seekerBreach: overhaulBit('wu_seeker_breach_1'),
-  seekerSalvo: overhaulBit('wu_seeker_salvo_1'),
+  seekerBreach: overhaulBit('wu_seeker_guidance_3'), // Designator Beacon (was Breach; inert until a card sets armorPenBps)
+  seekerSalvo: overhaulBit('wu_seeker_guidance_1'), // Laser Guidance telemetry (was High-Agility Salvo)
   flamerDragonCore: overhaulBit('wu_flamer_dragon_1'),
   flamerSupernova: overhaulBit('wu_flamer_nova_2'),
 } as const;

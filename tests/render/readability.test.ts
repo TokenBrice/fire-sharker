@@ -242,6 +242,7 @@ describe('v01a 9-layer order & group-composited L4 alpha', () => {
       'playerFireComposite',
       'L4b_PlayerMuzzles',
       'L4c_PlayerFireEmissive',
+      'L4d_OverhaulFx',
     ]);
     // Altitude Z-order: L2b_AirShadows sits strictly above L2a_GroundAndBoss and L2a_GroundFlash (air shadows glide over Boss Colossus!).
     const l2Labels = r.getLayer('L2_GroundUnits').children.map((c) => c.label);
@@ -278,7 +279,7 @@ describe('v01a 9-layer order & group-composited L4 alpha', () => {
     // Single composite sprite plus un-dimmed muzzles + additive emissive core sub-pass on L4.
     const r = new PixiRenderer({ baked, latencyMarker: false });
     const l4 = r.getLayer('L4_PlayerFire').children;
-    expect(l4.map((c) => c.label)).toEqual(['playerFireComposite', 'L4b_PlayerMuzzles', 'L4c_PlayerFireEmissive']);
+    expect(l4.map((c) => c.label)).toEqual(['playerFireComposite', 'L4b_PlayerMuzzles', 'L4c_PlayerFireEmissive', 'L4d_OverhaulFx']);
     expect(l4[0]?.blendMode).toBe('normal');
     r.dispose();
   });
@@ -972,7 +973,7 @@ describe('v02 worst-case 2P Lv 4 composed readability gate (ALL 3 weapons)', () 
   it('L4 uses shared normal RT + un-dimmed muzzle pass + additive core emissive pass, while L6 enemy bullets stay top-layer unlit with crisp rim + white core + 4-frame strobe', () => {
     const r = new PixiRenderer({ baked, latencyMarker: false });
     const l4 = r.getLayer('L4_PlayerFire').children;
-    expect(l4.map((c) => c.label)).toEqual(['playerFireComposite', 'L4b_PlayerMuzzles', 'L4c_PlayerFireEmissive']);
+    expect(l4.map((c) => c.label)).toEqual(['playerFireComposite', 'L4b_PlayerMuzzles', 'L4c_PlayerFireEmissive', 'L4d_OverhaulFx']);
     expect(l4[0]?.blendMode).toBe('normal');
     // L6 sits strictly above L4 and L5
     const layers = r.getLayerNames();
@@ -2082,7 +2083,8 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
       let maxCoveredPx = 0;
       let droneShotsSpawned = 0;
       let arcBoltsSeen = 0;
-      const isArc = upgradeMask === OH.beamArc;
+      // Refit v2: card bits are per-weapon, so the same numeric mask names different cards on different planes.
+      const isArc = weaponId === 'wpn_beam' && upgradeMask === OH.beamArc;
 
       const spawnDrone = (pilot: 0 | 1, x: number, y: number, vx: number, vy: number, radiusFx: number, maxAgeTicks: number, rangeFx: number, homing: boolean): void => {
         const idx = allocPlayerShot(sim.world);
@@ -2139,7 +2141,7 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
           }
 
           // Flak Burst: periodic 3-way non-boss shard bursts
-          if (upgradeMask === OH.spreadFlak && t % 12 === 0) {
+          if (weaponId === 'wpn_spread' && upgradeMask === OH.spreadFlak && t % 12 === 0) {
             for (let k = 0; k < 3; k++) {
               const idx = allocPlayerShot(sim.world);
               if (idx < 0) continue;
@@ -2364,9 +2366,9 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
         expect(sawFlamerCrown, `${c.label} renders 3-orb boiling crowns`).toBe(true);
         expect(sawFlamerBulb, `${c.label} renders wingtip ignition bulbs`).toBe(true);
       }
-      if (c.label.includes('Cinder Burst')) {
-        expect(sawCinderSpark, `${c.label} spawns cinder spark shrapnel`).toBe(true);
-      }
+      // Refit v2 Wave 1 gate: card behaviors (Cinder Burst sparks) are off, so the case only checks coverage; the flame
+      // seat restores a card-driven spark assertion in Wave 2.
+      void sawCinderSpark;
     }
     // Sanity check: all 15 v0.8 tiered muzzle families exist in L4_PlayerFire
     for (const ids of [
@@ -2450,8 +2452,9 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
         rowWorst = Math.max(rowWorst, px);
       }
       // Sanity floor verifying the 2P Lv 6 scenario exercises heavy fire (lowered 10,000 -> 9,000 after
-      // Wave 12 Core S1 seg0 softening on 2026-12-09, where faster kills put Wasp+Wasp worst at 9,467 px).
-      expect(rowWorst, `${label} emits a real Lv 6 footprint`).toBeGreaterThan(9_000);
+      // Wave 12 Core S1 seg0 softening on 2026-12-09, where faster kills put Wasp+Wasp worst at 9,467 px; lowered
+      // 9,000 -> 7,000 for the Refit v2 Wave 1 gate, where every Capstone fires the bare tier: Wasp+Wasp 7,699 px).
+      expect(rowWorst, `${label} emits a real Lv 6 footprint`).toBeGreaterThan(7_000);
       expect(rowWorst / (PLAYFIELD_W * PLAYFIELD_H), `${label} <= 50.0%`).toBeLessThanOrEqual(0.5);
     },
     60_000,

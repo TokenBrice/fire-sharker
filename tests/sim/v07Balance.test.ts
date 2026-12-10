@@ -11,11 +11,12 @@
  *      Doctrine Kit at tick 0 (0 tick-0 modals) and clear cleanly with 0 timeouts.
  *   3. Empirical 60-Build Boss-DPS Gate: all 60 legal 5-pick end builds (5 planes × 12) fire at a live boss
  *      part for 300 ticks at canonical standoff distances; every build's realized single-target boss DPS
- *      ratio sits strictly inside `[1.00×, 1.35×]` of the bare `mask === 0` plane.
+ *      ratio sits strictly inside `[1.00×, 1.35×]` of the bare `mask === 0` plane. Refit v2: the gate also sweeps every
+ *      legal partial mask, once unfocused and once with FOCUS held (each against the bare plane in the same state).
  */
 import { describe, expect, it } from 'vitest';
 import { CLASSIC_PAR_BUILD_BY_STAGE, CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
-import { resolveKitAtPar, type DoctrineKitId } from '@content/doctrineKits';
+import { DOCTRINE_KITS, DOCTRINE_KIT_ORDER, resolveKitAtPar, type DoctrineKitId } from '@content/doctrineKits';
 import { PAR_BUILD_BY_SECTOR, type ParBuild } from '@content/draftSchedule';
 import { CONTENT_REGISTRY } from '@content/registry';
 import {
@@ -27,7 +28,7 @@ import {
   type WeaponId,
   type WeaponLevel,
 } from '@content/types';
-import { capstoneCount, nextUpgradeInFamily } from '@content/weaponUpgrades';
+import { UPGRADE_MASK_ALL, capstoneCount, isLegalUpgradeMask, nextUpgradeInFamily } from '@content/weaponUpgrades';
 import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
 import { BOSS_DEATH_HITSTOP_TICKS, DEFAULT_BOSS_HP_MULT_BPS } from '@sim/constants';
 import { fxFromInt, scaleBps } from '@sim/math/fixed';
@@ -44,13 +45,18 @@ import { createTestRegistry } from './helpers/testRegistry';
 
 const ALL_5_PLANES: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
 
-/** One canonical Doctrine Kit per plane (family 0 of each weapon's 3 presets). */
+/** One canonical Doctrine Kit per plane (the family-0 preset of each weapon; resolved by data, not by id). */
+function familyZeroKit(weaponId: WeaponId): DoctrineKitId {
+  const id = DOCTRINE_KIT_ORDER.find((k) => DOCTRINE_KITS[k].weaponId === weaponId && DOCTRINE_KITS[k].familyIndex === 0);
+  if (id === undefined) throw new Error(`no family-0 Doctrine Kit for ${weaponId}`);
+  return id;
+}
 const KIT_BY_WEAPON: Readonly<Record<WeaponId, DoctrineKitId>> = {
-  wpn_spread: 'kit_spread_flak',
-  wpn_flame: 'kit_flame_napalm',
-  wpn_beam: 'kit_beam_rail',
-  wpn_seeker: 'kit_seeker_macross',
-  wpn_flamer: 'kit_flamer_hydra',
+  wpn_spread: familyZeroKit('wpn_spread'),
+  wpn_flame: familyZeroKit('wpn_flame'),
+  wpn_beam: familyZeroKit('wpn_beam'),
+  wpn_seeker: familyZeroKit('wpn_seeker'),
+  wpn_flamer: familyZeroKit('wpn_flamer'),
 };
 
 /**
@@ -375,8 +381,18 @@ function legalEndBuilds(weaponId: WeaponId): readonly number[] {
   return [...out].sort((a, b) => a - b);
 }
 
-/** Realized boss-part damage (SubHp) over `DPS_MEASURE_TICKS` of held FIRE against a pinned, armor-free boss turret. */
-function measureBossPartDamage(weaponId: WeaponId, mask: number, distPx: number): number {
+/** Every legal non-empty Overhaul mask (contiguous ranks, <= 1 Capstone): partial builds and end builds alike. */
+function legalMasks(): readonly number[] {
+  const out: number[] = [];
+  for (let m = 1; m <= UPGRADE_MASK_ALL; m++) if (isLegalUpgradeMask(m)) out.push(m);
+  return out;
+}
+
+/**
+ * Realized boss-part damage (SubHp) over `DPS_MEASURE_TICKS` of held FIRE (plus FOCUS when `focused`) against a
+ * pinned, armor-free boss turret.
+ */
+function measureBossPartDamage(weaponId: WeaponId, mask: number, distPx: number, focused = false): number {
   const init = createV07WorldInit({ seed: 42, sectorId: 'sec_1_emerald_foothills', weapons: [weaponId, null], startWeaponLevel: DPS_LEVEL, registry: QUIET_REGISTRY });
   const world = createWorldState({ ...init, registry: QUIET_REGISTRY });
   world.timeline.takeoffTicksRemaining = 0;
@@ -409,7 +425,7 @@ function measureBossPartDamage(weaponId: WeaponId, mask: number, distPx: number)
   let measured = 0;
   for (let t = 0; t < DPS_WARMUP_TICKS + DPS_MEASURE_TICKS; t++) {
     const before = part.hpSub;
-    stepWorld(world, INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
+    stepWorld(world, focused ? INPUT_BIT.FIRE | INPUT_BIT.FOCUS : INPUT_BIT.FIRE, 0, QUIET_REGISTRY);
     if (t >= DPS_WARMUP_TICKS) measured += before - part.hpSub;
     part.x = ex;
     part.y = ey;
@@ -440,22 +456,27 @@ describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in 
     expect(total).toBe(60);
   });
 
-  it.each(ALL_5_PLANES)('%s: all 12 Lv 6 end builds realize [1.00×, 1.35×] of bare boss DPS at every canonical distance', (weaponId) => {
-    for (const distPx of CANONICAL_DISTANCES_PX) {
-      const bare = measureBossPartDamage(weaponId, 0, distPx);
-      expect(bare, `${weaponId} @${distPx}px bare damage`).toBeGreaterThan(0);
-      for (const mask of legalEndBuilds(weaponId)) {
-        const ratio = measureBossPartDamage(weaponId, mask, distPx) / bare;
-        const label = `${weaponId} 0b${mask.toString(2).padStart(9, '0')} @${distPx}px`;
-        dpsRatios.push({ label, ratio });
-        expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeGreaterThanOrEqual(DPS_RATIO_MIN);
-        expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeLessThanOrEqual(DPS_RATIO_MAX);
+  // Refit v2: every legal mask (not just the 12 end builds) in both FOCUS states, each against the bare plane in
+  // the same state (cards may change focused fire only, so the calibration models each state separately).
+  it.each(ALL_5_PLANES)('%s: every legal Lv 6 mask realizes [1.00×, 1.35×] of bare boss DPS at every canonical distance, focused and unfocused', (weaponId) => {
+    for (const focused of [false, true]) {
+      for (const distPx of CANONICAL_DISTANCES_PX) {
+        const bare = measureBossPartDamage(weaponId, 0, distPx, focused);
+        expect(bare, `${weaponId} @${distPx}px bare damage (focused=${focused})`).toBeGreaterThan(0);
+        for (const mask of legalMasks()) {
+          const ratio = measureBossPartDamage(weaponId, mask, distPx, focused) / bare;
+          const label = `${weaponId} 0b${mask.toString(2).padStart(9, '0')} @${distPx}px ${focused ? 'FOCUS' : 'free'}`;
+          dpsRatios.push({ label, ratio });
+          expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeGreaterThanOrEqual(DPS_RATIO_MIN);
+          expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeLessThanOrEqual(DPS_RATIO_MAX);
+        }
       }
     }
-  }, 60_000);
+  }, 180_000);
 
-  it('measured all 60 builds at every canonical distance', () => {
-    expect(dpsRatios).toHaveLength(60 * CANONICAL_DISTANCES_PX.length);
+  it('measured every legal mask at every canonical distance in both FOCUS states', () => {
+    expect(legalMasks().length).toBeGreaterThan(legalEndBuilds('wpn_spread').length);
+    expect(dpsRatios).toHaveLength(ALL_5_PLANES.length * legalMasks().length * CANONICAL_DISTANCES_PX.length * 2);
   });
 });
 

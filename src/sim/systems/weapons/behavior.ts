@@ -152,6 +152,19 @@ export interface V07PilotWeaponView {
   /** `BOSS_DPS_WINDOW_TICKS` window start (`-1` = none yet). */
   bossDpsWindowStartTick: number;
   bossDpsWindowDmgSub: number;
+  /* ---- Refit v2 Focus / movement plumbing (`stepFocusBookkeeping`, once per tick after movement) ---- */
+  /** FOCUS held this tick while Alive. */
+  readonly focused: boolean;
+  /** Consecutive focused ticks (0 once released). */
+  readonly focusHeldTicks: number;
+  /** Consecutive ticks without positional change. */
+  readonly stillTicks: number;
+  /** Horizontal input direction (`-1` / `0` / `1`). */
+  readonly moveDirX: number;
+  /** Strafe lean `-10_000..10_000` (eases 800/tick toward `moveDirX × 10_000` while unfocused, else to 0). */
+  readonly steerBps: number;
+  /** Weapon-owned scratch registers (8; reset on sector start). Each weapon file documents its map. */
+  readonly overhaulRegs: number[];
 }
 
 /** Structural subset of the registry's `draftSchedule` the behaviors are typed against (nothing reads it yet; `ContentRegistry` satisfies it directly). */
@@ -252,6 +265,18 @@ export function resetOverhaulVolley(out: OverhaulVolleyState, tierDef: WeaponTie
   out.microCounter = 0;
 }
 
+/** `V07ShotEmitterContext.damageSegment` flags. */
+export const SEGMENT_FLAG = {
+  /** Hit non-boss air units. */
+  AIR: 1,
+  /** Hit non-boss ground units. */
+  GROUND: 2,
+  /** Cut destructible ordnance (never standard bullets). */
+  ORDNANCE: 4,
+  /** Also hit boss parts (through the `OVERHAUL_BOSS_BUDGET_BPS` rail; cores keep their hardpoint armor). */
+  BOSS_PARTS: 8,
+} as const;
+
 /** Positional spawn spec for `V07ShotEmitterContext.spawnShot` (flying shots; N1/N2/N3 tags are set on the returned slot). */
 export interface V07ShotSpawnSpec {
   readonly weaponId: WeaponId;
@@ -341,6 +366,41 @@ export interface V07ShotEmitterContext {
   procAllowed(p: V07PilotWeaponView, key: number, maxPerTick: number): boolean;
   /** Emits an `evolution_proc` VFX event. */
   emitProc(p: V07PilotWeaponView, kind: string, xFx: number, yFx: number): void;
+  /* ---- Refit v2 shared primitives (refit-v2.md §4.3; contract in docs/plans/refit-v2-w2-contract.md) ---- */
+  /**
+   * JAMs `e` for `ticks` at `scaleBps` (0 = no fire, 5_000 = half rate). Boss turrets / hardpoints / mini-bosses
+   * take 37.5% of the duration and turn immune for 120 ticks after; cores never jam. Returns true when it took.
+   */
+  jamEnemy(p: V07PilotWeaponView, e: EnemySlot, ticks: number, scaleBps: number): boolean;
+  /** MARKs `e` for pilot `p` for `ticks` (later expiry wins). */
+  markEnemy(p: V07PilotWeaponView, e: EnemySlot, ticks: number): void;
+  /** True while `e` carries a live MARK from `p`. */
+  isMarkedBy(p: V07PilotWeaponView, e: EnemySlot): boolean;
+  /**
+   * Destroys ordnance `b` (like `cutOrdnance`) and spawns a non-boss `genDepth = 1` player shot of `damageSub` flying
+   * from it back toward its launcher (`b.sourceEnemyUid`), or straight up when the launcher is gone. Returns the shot
+   * (`null` when `b` was not ordnance or the pool is full).
+   */
+  reflectOrdnance(p: V07PilotWeaponView, b: EnemyBulletSlot, damageSub: number): V07ShotSlotView | null;
+  /**
+   * Damages everything along (`x0`, `y0`) → (`x1`, `y1`) within `halfWidthFx` per `SEGMENT_FLAG` `flags`: non-boss air /
+   * ground units, destructible ordnance, and boss parts only with `BOSS_PARTS` (through the boss rail). Every target is
+   * hit at most once per call. Returns the number of enemies damaged.
+   */
+  damageSegment(
+    p: V07PilotWeaponView,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    halfWidthFx: number,
+    damageSub: number,
+    flags: number,
+  ): number;
+  /** Nearest live enemy inside `radiusFx` of (`xFx`, `yFx`) (0 = anywhere on-screen); boss parts only when `includeBossParts`. */
+  findEnemyNear(xFx: number, yFx: number, radiusFx: number, includeBossParts: boolean): EnemySlot | null;
+  /** Nearest destructible ordnance within `radiusFx` of either Alive pilot. */
+  nearestOrdnanceToAnyPilot(radiusFx: number): EnemyBulletSlot | null;
 }
 
 /**
@@ -409,12 +469,32 @@ export interface WeaponBehaviorHandler {
   /** Single movement owner for the pilot's N3 orbiters (called strictly once per tick). */
   stepOrbiters(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void;
   /**
+   * Refit v2 per-tick hook: once per tick for every active pilot, after player shots moved and before the orbiter
+   * step, enemy motion and enemy bullet motion (register slow fields, advance Focus charges, plant nodes here).
+   */
+  stepPilot(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void;
+  /**
+   * Refit v2 hit-time damage hook for a primary (or child) shot about to strike `e`: receives the falloff-applied
+   * SubHp and returns the SubHp to apply before armor, boss calibration and the boss rail (distance bands,
+   * post-bounce bonuses). Return `dmgSub` unchanged when the card does not modify it.
+   */
+  hitDamageSub(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, e: EnemySlot, dmgSub: number): number;
+  /**
    * Analytic expected boss-part SubHp per base volley interval (SubHp × bps, cadence-weighted) that `mask`'s
    * volley geometry lands on the static target in `geo` (`mask = 0` = the bare tier). Every boss-capable
    * projectile of the plan is modeled (cones, nozzle trades, sweeps, slugs, orbs, ramps); the Overhaul boss
    * calibration (`overhaulBossHitScaleBps`) scales each Overhaul boss hit by `T(mask) × E(0) / E(mask)`.
+   * `focused` selects the volley the pilot fires in that FOCUS state (cards may change focused fire only);
+   * `mask = 0` must not depend on it.
    */
-  bossVolleyExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, level: WeaponLevel, mask: number, geo: BossHitGeometry): number;
+  bossVolleyExpectation(
+    tables: V07WeaponTables,
+    tierDef: WeaponTierDef,
+    level: WeaponLevel,
+    mask: number,
+    geo: BossHitGeometry,
+    focused: boolean,
+  ): number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -438,19 +518,32 @@ export function ownedRank(mask: number, familyIndex: number): 0 | 1 | 2 | 3 {
   return 0;
 }
 
+/** Refit v2 family keys in grammar order: [FOCUS, FLIGHT, ROLE] (mirrors `@content/overhauls/*`). */
 const FAMILY_KEYS: Readonly<Record<WeaponId, readonly [string, string, string]>> = {
-  wpn_spread: ['flak', 'buckshot', 'ricochet'],
-  wpn_flame: ['napalm', 'backdraft', 'lance'],
-  wpn_beam: ['rail', 'arc', 'refr'],
-  wpn_seeker: ['macross', 'breach', 'salvo'],
-  wpn_flamer: ['hydra', 'nova', 'dragon'],
+  wpn_spread: ['buckshot', 'slipstream', 'flak'],
+  wpn_flame: ['lance', 'napalm', 'backdraft'],
+  wpn_beam: ['rail', 'refr', 'arc'],
+  wpn_seeker: ['guidance', 'static', 'escort'],
+  wpn_flamer: ['dragon', 'hydra', 'nova'],
 };
+
+/** Refit v2 family indices (grammar order). */
+export const FAMILY_FOCUS = 0;
+export const FAMILY_FLIGHT = 1;
+export const FAMILY_ROLE = 2;
 
 /** Deterministic card id (`wu_<weapon>_<family>_<rank>`); mirrors `WEAPON_UPGRADES_BY_WEAPON` ordering. */
 export function upgradeId(weaponId: WeaponId, familyIndex: number, rank: number): WeaponUpgradeId {
   const key = weaponId.slice('wpn_'.length);
   const family = FAMILY_KEYS[weaponId][familyIndex];
   return `wu_${key}_${family}_${rank}` as WeaponUpgradeId;
+}
+
+/** Refit v2: owned rank of each family (grammar order FOCUS / FLIGHT / ROLE) into the volley plan. */
+export function resolveVolleyRanks(volley: OverhaulVolleyState, mask: number): void {
+  volley.rank0 = ownedRank(mask, FAMILY_FOCUS);
+  volley.rank1 = ownedRank(mask, FAMILY_FLIGHT);
+  volley.rank2 = ownedRank(mask, FAMILY_ROLE);
 }
 
 /** Params of the card at (`familyIndex`, `rank`) for `weaponId`. */

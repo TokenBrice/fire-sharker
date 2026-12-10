@@ -83,6 +83,7 @@ import {
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { addBombFragments, creditCapacitor } from './capacitor';
 import { isBossCoreUid, rescaleCoopBossForSoloSurvivor } from './boss';
+import { isMarkedBy, jamEnemy, markEnemy } from './overhaulCore';
 import { cancelBeamsForSource } from './enemies';
 import {
   LEVEL_UP_HITSTOP_TICKS,
@@ -105,8 +106,11 @@ import {
   bossBudgetSubPerWindow,
   isShotActivated,
   overhaulBossHitScaleBps,
+  damageSegmentWith,
+  findEnemyNearIn,
+  nearestOrdnanceToAnyPilotIn,
   pushHitUidRing,
-  shotIgnoresFalloff,
+  reflectOrdnanceShot,
   type V07ShotEmitterContext,
   type V07ShotSlotView,
   type V07WeaponTables,
@@ -356,6 +360,8 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
       shot.upgradeMask = p.upgradeMask;
       shot.spawnedTick = world.tick;
       shot.genDepth = spec.genDepth;
+      // Refit v2: the boss calibration models the FOCUS state the volley was fired in.
+      shot.firedFocused = p.focused;
       return shot;
     },
     nonBossSplash(p, xFx, yFx, radiusFx, damageSub, source, excludeUids) {
@@ -496,6 +502,27 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
     },
     emitProc(p, kind, xFx, yFx) {
       emitProcEvent(world, p.pilot, kind, xFx, yFx);
+    },
+    jamEnemy(_p, e, ticks, jamScaleBps) {
+      return jamEnemy(world, e, ticks, jamScaleBps);
+    },
+    markEnemy(p, e, ticks) {
+      markEnemy(world, e, p.pilot, ticks);
+    },
+    isMarkedBy(p, e) {
+      return isMarkedBy(world, e, p.pilot);
+    },
+    reflectOrdnance(p, b, damageSub) {
+      return reflectOrdnanceShot(ctx, p, b, damageSub);
+    },
+    damageSegment(p, x0, y0, x1, y1, halfWidthFx, damageSub, flags) {
+      return damageSegmentWith(ctx, p, x0, y0, x1, y1, halfWidthFx, damageSub, flags);
+    },
+    findEnemyNear(xFx, yFx, radiusFx, includeBossParts) {
+      return findEnemyNearIn(world, xFx, yFx, radiusFx, includeBossParts);
+    },
+    nearestOrdnanceToAnyPilot(radiusFx) {
+      return nearestOrdnanceToAnyPilotIn(world, radiusFx);
     },
   };
   return ctx;
@@ -1740,13 +1767,10 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): v
 }
 
 /**
- * Range falloff: full damage within `nearFx`, linearly down to `farBps` at `farFx`. RICOCHET >= 2 darts ignore it
- * against non-boss foes only; boss parts always take the tier falloff (Wide Sweep's boss share is delivered by
- * the honest Overhaul boss calibration instead of a distance-dependent falloff exemption).
+ * Range falloff: full damage within `nearFx`, linearly down to `farBps` at `farFx`. Card damage shaping (distance
+ * bands, post-bounce bonuses) happens after it in the handler's `hitDamageSub` (Refit v2).
  */
-function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentRegistry, vsBossPart: boolean): number {
-  const v = s as V07ShotSlotView;
-  if (!vsBossPart && shotIgnoresFalloff(v)) return damageSub;
+function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentRegistry): number {
   const dy = absInt(s.originY - s.y);
   const falloff = registry.weapons[s.weaponId].falloff;
   const span = falloff.farFx - falloff.nearFx;
@@ -1814,7 +1838,8 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       }
 
       const wasAlive = e.hpSub > 0;
-      let dmg = applyFalloff(shot.damageSub, shot, registry, e.bossPartId !== null);
+      let dmg = applyFalloff(shot.damageSub, shot, registry);
+      dmg = handler.hitDamageSub(ctx, shooter, shot, e, dmg);
 
       let armored = false;
       const coreDmg = armoredCoreDamage(world, e, dmg, registry);
@@ -1831,7 +1856,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       if (e.bossPartId !== null) {
         shot.pierceRemaining = 0;
         // Overhaul boss calibration: the volley realizes exactly T(mask) × the bare tier on this part (mask 0 = ×1).
-        if (shot.upgradeMask !== 0) dmg = scaleBps(dmg, overhaulBossHitScaleBps(registry, handler, shooter, shot, e));
+        if (shot.upgradeMask !== 0) dmg = scaleBps(dmg, overhaulBossHitScaleBps(registry, handler, shooter, shot, e, shot.firedFocused));
         dmg = applyBossBudget(world, registry, shooter, dmg);
         if (dmg <= 0) {
           // Rail exhausted: the impact lands as a 0-damage clink without consuming the target for later ticks.

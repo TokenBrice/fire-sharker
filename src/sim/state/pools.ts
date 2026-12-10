@@ -24,8 +24,10 @@ import {
   MAX_PICKUPS,
   MAX_PLAYER_SHOTS,
 } from '@sim/constants';
+import { fxSegmentHitsCircle, fxWithinRadius } from '@sim/math/fixed';
 
-export type PickupKind = 'power' | 'medal' | 'bomb' | 'retrofit_crate' | 'medal_cache';
+/** `shield_cell`: Salvage Rig Capacitor cell (`value` = raw Capacitor units). */
+export type PickupKind = 'power' | 'medal' | 'bomb' | 'retrofit_crate' | 'medal_cache' | 'shield_cell';
 export type HazardKind =
   | 'napalm'
   | 'bomb_blast'
@@ -156,6 +158,11 @@ export interface PlayerShotSlot {
   orbitAngVelAng: number;
   /** Tick the slot was (re)claimed; `genDepth === 1` children activate strictly after this tick. */
   spawnedTick: number;
+  /* ---- Refit v2 ---- */
+  /** Owner's FOCUS state when the shot was fired (Overhaul boss calibration models each focus state). */
+  firedFocused: boolean;
+  /** N3 orbit centre: `-1` = owner, `0` / `1` = that pilot, `2` = midpoint of both alive pilots (falls back to the owner). */
+  orbitCenterPilot: number;
 }
 
 export interface EnemySlot {
@@ -231,6 +238,17 @@ export interface EnemySlot {
   leadInDyFx: number;
   /** v0.8 R1: bit `i` picks the next muzzle of attack `i` when it lists two `emitters` (toggles per volley). */
   emitterFlipMask: number;
+  /* ---- Refit v2 JAM / MARK (docs/plans/refit-v2.md §4.3) ---- */
+  /** JAM active while `tick < jamUntilTick`. */
+  jamUntilTick: number;
+  /** Attack-timer rate while jammed (0 = frozen, 5_000 = half rate); the lowest live jam wins. */
+  jamScaleBps: number;
+  /** Boss turrets / hardpoints / mini-bosses ignore new jams while `tick < jamImmuneUntilTick`. */
+  jamImmuneUntilTick: number;
+  /** Bit `p` = marked by pilot `p` (live while `tick < markUntilTick<p>`). */
+  markMask: number;
+  markUntilTick0: number;
+  markUntilTick1: number;
 }
 
 export interface PickupSlot {
@@ -266,6 +284,42 @@ export interface HazardSlot {
   halfWFx: number;
   halfHFx: number;
 }
+
+/**
+ * Refit v2 enemy-bullet slow field (`WorldState.slowFields`, 8 slots): rebuilt every tick by its producers
+ * (Stasis bubbles, Firewall links) before enemy bullets move. `kind` 0 = circle around (`x0`, `y0`), 1 = segment
+ * (`x0`, `y0`) → (`x1`, `y1`) with half-width `radiusFx`.
+ */
+export interface SlowFieldSlot {
+  active: boolean;
+  uid: number;
+  kind: number;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  radiusFx: number;
+  scaleBps: number;
+  ownerPilot: number;
+}
+
+export const SLOW_FIELD_KIND = { CIRCLE: 0, SEGMENT: 1 } as const;
+/** Slow fields never drop an enemy bullet below 40% speed. */
+export const SLOW_FIELD_MIN_SCALE_BPS = 4_000;
+export const MAX_SLOW_FIELDS = 8;
+
+export const SLOW_FIELD_DEFAULTS = {
+  active: true,
+  uid: 0,
+  kind: 0,
+  x0: 0,
+  y0: 0,
+  x1: 0,
+  y1: 0,
+  radiusFx: 0,
+  scaleBps: 10_000,
+  ownerPilot: -1,
+} as const satisfies Record<keyof SlowFieldSlot, unknown>;
 
 export const ENEMY_BULLET_DEFAULTS = {
   active: true,
@@ -349,6 +403,8 @@ export const PLAYER_SHOT_DEFAULTS = {
   orbitAngleAng: 0,
   orbitAngVelAng: 0,
   spawnedTick: 0,
+  firedFocused: false,
+  orbitCenterPilot: -1,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 
 export const ENEMY_DEFAULTS = {
@@ -402,6 +458,12 @@ export const ENEMY_DEFAULTS = {
   leadInDxFx: 0,
   leadInDyFx: 0,
   emitterFlipMask: 0,
+  jamUntilTick: 0,
+  jamScaleBps: 10_000,
+  jamImmuneUntilTick: 0,
+  markMask: 0,
+  markUntilTick0: 0,
+  markUntilTick1: 0,
 } as const satisfies Record<keyof EnemySlot, unknown>;
 
 export const PICKUP_DEFAULTS = {
@@ -472,6 +534,7 @@ const PLAYER_SHOT_KEYS = cacheKeys(PLAYER_SHOT_DEFAULTS);
 const ENEMY_KEYS = cacheKeys(ENEMY_DEFAULTS);
 const PICKUP_KEYS = cacheKeys(PICKUP_DEFAULTS);
 const HAZARD_KEYS = cacheKeys(HAZARD_DEFAULTS);
+const SLOW_FIELD_KEYS = cacheKeys(SLOW_FIELD_DEFAULTS);
 
 interface KeyedDefaults<S extends object> {
   readonly defaults: Defaults<S>;
@@ -490,6 +553,7 @@ const PLAYER_SHOT_TABLE: KeyedDefaults<PlayerShotSlot> = tableOf(PLAYER_SHOT_DEF
 const ENEMY_TABLE: KeyedDefaults<EnemySlot> = tableOf(ENEMY_DEFAULTS, ENEMY_KEYS);
 const PICKUP_TABLE: KeyedDefaults<PickupSlot> = tableOf(PICKUP_DEFAULTS, PICKUP_KEYS);
 const HAZARD_TABLE: KeyedDefaults<HazardSlot> = tableOf(HAZARD_DEFAULTS, HAZARD_KEYS);
+const SLOW_FIELD_TABLE: KeyedDefaults<SlowFieldSlot> = tableOf(SLOW_FIELD_DEFAULTS, SLOW_FIELD_KEYS);
 
 function freshSlot<S extends object>(table: KeyedDefaults<S>): S {
   const slot = { ...table.defaults } as S & { active: boolean };
@@ -526,6 +590,50 @@ export function createPools(): SimPools {
     pickups: createSlots<PickupSlot>(MAX_PICKUPS, PICKUP_TABLE),
     hazards: createSlots<HazardSlot>(MAX_HAZARDS, HAZARD_TABLE),
   };
+}
+
+/** The fixed 8-slot `WorldState.slowFields` pool (all idle). */
+export function createSlowFieldPool(): SlowFieldSlot[] {
+  return createSlots<SlowFieldSlot>(MAX_SLOW_FIELDS, SLOW_FIELD_TABLE);
+}
+
+/** Claims an idle slow-field slot (fields carry no world uid; `uid` stays 0). Returns `null` when all 8 are live. */
+export function claimSlowField(fields: readonly SlowFieldSlot[]): SlowFieldSlot | null {
+  const index = findFree(fields, 0, fields.length);
+  if (index === -1) return null;
+  const slot = at(fields, index);
+  resetSlot(slot, SLOW_FIELD_TABLE);
+  return slot;
+}
+
+/* ------------------------------------------------------------------ */
+/* Refit v2 read-only predicates (render-safe)                         */
+/* ------------------------------------------------------------------ */
+
+/** True while `e` is jammed at `tick`. */
+export function enemyJammedAt(e: Readonly<EnemySlot>, tick: number): boolean {
+  return tick < e.jamUntilTick;
+}
+
+/** True while `e` carries a live MARK from `pilot` at `tick`. */
+export function enemyMarkedByAt(e: Readonly<EnemySlot>, pilot: 0 | 1, tick: number): boolean {
+  if ((e.markMask & (1 << pilot)) === 0) return false;
+  return tick < (pilot === 0 ? e.markUntilTick0 : e.markUntilTick1);
+}
+
+/** Lowest live slow-field scale covering (`x`, `y`), floored at `SLOW_FIELD_MIN_SCALE_BPS`; `10_000` outside every field. */
+export function slowFieldScaleAt(fields: readonly SlowFieldSlot[], x: number, y: number): number {
+  let scale = 10_000;
+  for (let i = 0; i < fields.length; i++) {
+    const f = at(fields, i);
+    if (!f.active || f.scaleBps >= scale) continue;
+    const inside =
+      f.kind === SLOW_FIELD_KIND.SEGMENT
+        ? fxSegmentHitsCircle(f.x0, f.y0, f.x1, f.y1, x, y, f.radiusFx)
+        : fxWithinRadius(f.x0, f.y0, x, y, f.radiusFx);
+    if (inside) scale = f.scaleBps;
+  }
+  return scale < SLOW_FIELD_MIN_SCALE_BPS ? SLOW_FIELD_MIN_SCALE_BPS : scale;
 }
 
 export function freeSlot(pool: readonly { active: boolean }[], index: number): void {

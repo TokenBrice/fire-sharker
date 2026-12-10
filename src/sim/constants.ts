@@ -11,7 +11,7 @@
 
 import type { WeaponLevel } from '@content/types';
 
-export const SIM_SCHEMA_VERSION = 6 as const;
+export const SIM_SCHEMA_VERSION = 7 as const;
 export const REPLAY_FORMAT_VERSION = 4 as const;
 export const TICK_HZ = 60;
 export const FX_SHIFT = 8;

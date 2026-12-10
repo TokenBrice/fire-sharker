@@ -37,10 +37,15 @@ export {
   SHOT_BEHAVIOR,
   VOLLEY_FLAG,
   cardBossDpsDeltaBps,
+  FAMILY_FLIGHT,
+  FAMILY_FOCUS,
+  FAMILY_ROLE,
+  SEGMENT_FLAG,
   cardParams,
   hasUpgradeBit,
   ownedRank,
   resetOverhaulVolley,
+  resolveVolleyRanks,
   upgradeBit,
   upgradeId,
 } from './behavior';
@@ -61,10 +66,13 @@ export type {
   V07WeaponTables,
   WeaponBehaviorHandler,
 } from './behavior';
+export type { BareVolleyExpectationFn } from './shared';
 export {
   ANCHOR_PULSE_DAMAGE_BPS,
   ARC_NONBOSS_HOP_BPS,
   BOSS_DPS_WINDOW_TICKS,
+  ORBIT_CENTER,
+  REFLECT_SPEED_FX,
   ORBIT_HIT_DAMAGE_BPS,
   OVERHAUL_BOSS_BUDGET_BPS,
   OVERHAUL_BOSS_DPS_CEILING_BPS,
@@ -83,7 +91,14 @@ export {
   clampAnchorY,
   countPilotAnchors,
   countPilotOrbiters,
+  createBaseWeaponBehavior,
+  damageSegmentWith,
   emitTierVolley,
+  findEnemyNearIn,
+  nearestOrdnanceToAnyPilotIn,
+  noPrimaryTag,
+  reflectOrdnanceShot,
+  resolveOrbitCentre,
   ensureOrbiters,
   fanVolleyExpectation,
   flamerSweepOffsetAng,
@@ -96,7 +111,6 @@ export {
   overhaulBossTargetBps,
   plantOrRefreshAnchor,
   pushHitUidRing,
-  shotIgnoresFalloff,
   spawnOrbiter,
   spawnRadialShards,
   spawnShardFan,
@@ -113,8 +127,8 @@ export {
   tagFuse,
   triggerFusePayload,
 } from './shared';
-export { BEAM_BEHAVIOR } from './beam';
-export { FLAME_BEHAVIOR, cinderBurstRingAt } from './flame';
-export { FLAMER_BEHAVIOR } from './flamer';
-export { SEEKER_BEHAVIOR, seekerInstantRelock, seekerSteerSpeedFx, seekerTerminalSnapAng } from './seeker';
-export { SPREAD_BEHAVIOR } from './spread';
+export { BEAM_BEHAVIOR, LEGACY_BEAM_BEHAVIOR } from './beam';
+export { FLAME_BEHAVIOR, LEGACY_FLAME_BEHAVIOR, cinderBurstRingAt } from './flame';
+export { FLAMER_BEHAVIOR, LEGACY_FLAMER_BEHAVIOR } from './flamer';
+export { LEGACY_SEEKER_BEHAVIOR, SEEKER_BEHAVIOR, legacySeekerInstantRelock, seekerInstantRelock, seekerSteerSpeedFx, seekerTerminalSnapAng } from './seeker';
+export { LEGACY_SPREAD_BEHAVIOR, SPREAD_BEHAVIOR } from './spread';

@@ -48,6 +48,7 @@ import {
   syncOrStepPilotOrbiters,
   tagFuse,
   triggerFusePayload,
+  createBaseWeaponBehavior,
 } from './shared';
 
 const FAMILY_HYDRA = 0;
@@ -171,7 +172,16 @@ function tagPrimary(
   }
 }
 
-export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
+/* ------------------------------------------------------------------ */
+/* LEGACY (pre-Refit v2) card logic — UNREACHABLE, W2 reference only.   */
+/* Not registered in `WEAPON_BEHAVIORS`. It reads the OLD family order  */
+/* (see the file header) through the NEW catalog keys, so its card      */
+/* lookups are meaningless now: read it for primitive usage patterns    */
+/* only, and delete it when the flamer seat lands its cards.               */
+/* ------------------------------------------------------------------ */
+
+/** @deprecated Pre-Refit v2 `flamer` card logic (unreachable; W2 reference). */
+export const LEGACY_FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
   planVolley(tables, p, tierDef, volley) {
     resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
     const mask = p.upgradeMask;
@@ -194,7 +204,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
   fire(ctx, p, tierDef, params, volley) {
     p.volleyCounter += 1;
     volley.volleyOrdinal = p.volleyCounter;
-    FLAMER_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
+    LEGACY_FLAMER_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
     emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
 
     if (volley.rank0 >= 1 && volley.volleyOrdinal % HYDRA_DART_EVERY_NTH === 0) {
@@ -230,7 +240,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     if (ownedRank(mask, FAMILY_DRAGON) >= 2 && shot.genDepth === 0 && shot.shotClass === 1 && absInt(shot.y - shot.originY) <= DRAGON_LANCE_CLOSE_RANGE_FX) {
       ctx.damageEnemy(p, enemy, scaleBps(dealtDmgSub, DRAGON_LANCE_CLOSE_BPS), 'shot');
     }
-    if (shot.fuseMode !== FUSE_MODE.NONE && shot.genDepth === 0 && triggerFusePayload(ctx, p, shot, FLAMER_BEHAVIOR)) shot.active = false;
+    if (shot.fuseMode !== FUSE_MODE.NONE && shot.genDepth === 0 && triggerFusePayload(ctx, p, shot, LEGACY_FLAMER_BEHAVIOR)) shot.active = false;
   },
 
   onShotKill() {
@@ -266,6 +276,14 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
 
   stepOrbiters(ctx, p) {
     syncOrStepPilotOrbiters(ctx, p, onFireRingHit);
+  },
+
+  stepPilot() {
+    // Legacy cards had no per-tick hook.
+  },
+
+  hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
+    return dmgSub;
   },
 
   bossVolleyExpectation(tables, tierDef, _level, mask, geo: BossHitGeometry) {
@@ -307,3 +325,11 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     return e;
   },
 };
+
+/**
+ * Live `flamer` handler (Refit v2 Wave 1 gate): fires the bare tier volley for every mask; the boss calibration models
+ * every mask as the bare tier (so Overhaul boss hits scale by `T(mask)` alone). Replaced by the flamer seat in Wave 2.
+ */
+export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = createBaseWeaponBehavior((tables, tierDef, level, geo) =>
+  LEGACY_FLAMER_BEHAVIOR.bossVolleyExpectation(tables, tierDef, level, 0, geo, false),
+);

@@ -64,6 +64,7 @@ import {
   syncOrStepPilotOrbiters,
   tagFuse,
   triggerFusePayload,
+  createBaseWeaponBehavior,
 } from './shared';
 
 const FAMILY_MACROSS = 0;
@@ -117,7 +118,7 @@ export function seekerSteerSpeedFx(_mask: number, vx: number, vy: number): numbe
  * of flight, so a missile can never settle into an endless orbit around a small or close target (the boss
  * calibration's ghost flight mirrors this exactly, so the better tracking never inflates boss DPS).
  */
-export function seekerTerminalSnapAng(mask: number, ageTicks: number): number {
+function legacySeekerTerminalSnapAng(mask: number, ageTicks: number): number {
   if (ageTicks < SEEKER_TERMINAL_SNAP_AGE) return 0;
   if (mask === 0) return SEEKER_TERMINAL_SNAP_TURN_ANG;
   return SEEKER_TERMINAL_SNAP_TURN_ANG * divTrunc(ageTicks, SEEKER_TERMINAL_SNAP_AGE);
@@ -199,7 +200,7 @@ function seekerGhostHits(
       const desired = fxAtan2(geo.ty - y, geo.tx - x) & 1023;
       let diff = (desired - ang) & 1023;
       if (diff >= 512) diff -= 1024;
-      const turn = turnRateAng + seekerTerminalSnapAng(mask, age);
+      const turn = turnRateAng + legacySeekerTerminalSnapAng(mask, age);
       ang = (ang + clampInt(diff, -turn, turn)) & 1023;
       const speed = seekerSteerSpeedFx(mask, vx, vy);
       vx = fxMul(fxCos(ang), speed);
@@ -262,8 +263,19 @@ function isBreachOrMirvEligible(emitter: { readonly shotClass?: number }, volley
 }
 
 /** MACROSS ≥ 1: live missiles relock the instant their target dies (consumed by the Wave 3.1A homing step). */
-export function seekerInstantRelock(mask: number): boolean {
+/** @deprecated Pre-Refit v2 Macross instant relock (unreachable; W2 reference). */
+export function legacySeekerInstantRelock(mask: number): boolean {
   return ownedRank(mask, FAMILY_MACROSS) >= 1;
+}
+
+/** Live relock rule (Refit v2 Wave 1 gate): no card relocks instantly yet. */
+export function seekerInstantRelock(_mask: number): boolean {
+  return false;
+}
+
+/** Live terminal snap (Refit v2 Wave 1 gate): every missile keeps the bare flat +12 from age 16. */
+export function seekerTerminalSnapAng(_mask: number, ageTicks: number): number {
+  return legacySeekerTerminalSnapAng(0, ageTicks);
 }
 
 function tagPrimary(
@@ -293,7 +305,16 @@ function tagPrimary(
   }
 }
 
-export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
+/* ------------------------------------------------------------------ */
+/* LEGACY (pre-Refit v2) card logic — UNREACHABLE, W2 reference only.   */
+/* Not registered in `WEAPON_BEHAVIORS`. It reads the OLD family order  */
+/* (see the file header) through the NEW catalog keys, so its card      */
+/* lookups are meaningless now: read it for primitive usage patterns    */
+/* only, and delete it when the seeker seat lands its cards.               */
+/* ------------------------------------------------------------------ */
+
+/** @deprecated Pre-Refit v2 `seeker` card logic (unreachable; W2 reference). */
+export const LEGACY_SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
   planVolley(_tables, p, tierDef, volley) {
     resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
     const mask = p.upgradeMask;
@@ -322,7 +343,7 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
   fire(ctx, p, tierDef, params, volley) {
     p.volleyCounter += 1;
     volley.volleyOrdinal = p.volleyCounter;
-    SEEKER_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
+    LEGACY_SEEKER_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
     emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
 
     if (volley.rank0 >= 1) {
@@ -360,7 +381,7 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
       const radiusFx = rankBreach >= 2 ? (isCruise ? (prm.secondaryRadiusFx ?? 6_656) : (prm.splashRadiusFx ?? 3_584)) : shot.armorPenBps > 0 ? (prm.splashRadiusFx ?? 4_608) : 0;
       if (radiusFx > 0) ctx.nonBossSplash(p, enemy.x, enemy.y, radiusFx, scaleBps(dealtDmgSub, SPLASH_DAMAGE_BPS), 'splash', shot.hitUids);
     }
-    if (shot.fuseMode !== FUSE_MODE.NONE && triggerFusePayload(ctx, p, shot, SEEKER_BEHAVIOR)) {
+    if (shot.fuseMode !== FUSE_MODE.NONE && triggerFusePayload(ctx, p, shot, LEGACY_SEEKER_BEHAVIOR)) {
       // MIRV missiles split on impact too; Breach Beacons plant on impact. A consumed primary stops here.
       shot.active = false;
     }
@@ -414,6 +435,14 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     syncOrStepPilotOrbiters(ctx, p, null);
   },
 
+  stepPilot() {
+    // Legacy cards had no per-tick hook.
+  },
+
+  hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
+    return dmgSub;
+  },
+
   bossVolleyExpectation(tables, tierDef, _level, mask, geo: BossHitGeometry) {
     // Overlock extras, MIRV children and Swarm Echo rebounds are non-boss; boss delivery = every tier missile's
     // ghost flight under the mask's kinematics (Detonator speed + proportional turn / coast, Salvo agility,
@@ -423,3 +452,11 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     return scaleBps(e, BPS_ONE + GHOST_KIN.cadenceBonusBps);
   },
 };
+
+/**
+ * Live `seeker` handler (Refit v2 Wave 1 gate): fires the bare tier volley for every mask; the boss calibration models
+ * every mask as the bare tier (so Overhaul boss hits scale by `T(mask)` alone). Replaced by the seeker seat in Wave 2.
+ */
+export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = createBaseWeaponBehavior((tables, tierDef, level, geo) =>
+  LEGACY_SEEKER_BEHAVIOR.bossVolleyExpectation(tables, tierDef, level, 0, geo, false),
+);

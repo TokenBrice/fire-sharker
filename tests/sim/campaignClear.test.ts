@@ -1210,7 +1210,7 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
       expect(pw.economy.trueClear, `Practice Ph${phase} no Full-Clear`).toBe(false);
       expect(pw.economy.bankedRewards, `Practice Ph${phase} zero reward diff`).toEqual(zeroRewards);
     }
-    expect(SIM_SCHEMA_VERSION).toBe(6);
+    expect(SIM_SCHEMA_VERSION).toBe(7);
   });
 });
 

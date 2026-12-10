@@ -9,6 +9,9 @@
  *   N3 `ORBIT`  — `syncOrStepPilotOrbiters` (single movement owner, Angle1024 LUT orbit, cap ≤ 6/pilot,
  *                 ordnance cut + non-boss hits, 0 standard-bullet erasure, `hitUids` ring ≤ 8).
  *   Boss rail   — `applyOverhaulBossBudget` (`OVERHAUL_BOSS_BUDGET_BPS` over an exact 60-tick window).
+ *   Refit v2    — the generic live-context helpers both contexts delegate to (`jamEnemy` / `markEnemy` /
+ *                 `reflectOrdnance` / `damageSegment` / `findEnemyNear` / `nearestOrdnanceToAnyPilot`) and the
+ *                 orbit-centre (`orbitCenterPilot`) / per-tick radius override of `syncOrStepPilotOrbiters`.
  *
  * Also hosts the base tier volley emitter every handler reuses (`emitTierVolley`), the standalone
  * zero-GC `V07ShotEmitterContext` implementation used by the dark module + tests, and the
@@ -31,9 +34,11 @@ import {
   clampInt,
   divTrunc,
   fanOffset,
+  fxAtan2,
   fxCos,
   fxDistSq,
   fxMul,
+  fxSegmentHitsCircle,
   fxSin,
   fxWithinRadius,
   intSqrt,
@@ -44,6 +49,7 @@ import {
 import { pushEvent } from '@sim/state/events';
 import { allocPlayerShot, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
+import { isMarkedBy, jamEnemy, markEnemy } from '../overhaulCore';
 import {
   cardBossDpsDeltaBps,
   ANCHOR_SCREEN_MARGIN_FX,
@@ -56,9 +62,12 @@ import {
   MAX_SHOT_HIT_UIDS,
   ORBITER_HARD_CEILING,
   SEEKER_LAUNCH_COAST_TICKS,
+  SEGMENT_FLAG,
   SHOT_BEHAVIOR,
   VOLLEY_FLAG,
   ownedRank,
+  resetOverhaulVolley,
+  resolveVolleyRanks,
   type BossHitGeometry,
   type OverhaulVolleyState,
   type V07FireParams,
@@ -130,6 +139,8 @@ export function initV07ShotFields(shot: V07ShotSlotView, tick: number, upgradeMa
   shot.orbitAngleAng = 0;
   shot.orbitAngVelAng = 0;
   shot.spawnedTick = tick;
+  shot.firedFocused = false;
+  shot.orbitCenterPilot = -1;
 }
 
 /** Ring-capacity `hitUids` push: evicts the oldest uid once `MAX_SHOT_HIT_UIDS` are present (never grows past 8). */
@@ -145,11 +156,6 @@ export function pushHitUidRing(shot: V07ShotSlotView, uid: number): void {
 /** Primaries activate on their spawn tick; `genDepth === 1` children activate strictly the tick after. */
 export function isShotActivated(shot: V07ShotSlotView, tick: number): boolean {
   return shot.genDepth === 0 || shot.spawnedTick < tick;
-}
-
-/** RICOCHET ≥ 2 darts carry `0 %` far falloff; `applyFalloff` (Wave 3.1A) consults this on the shot mask. */
-export function shotIgnoresFalloff(shot: V07ShotSlotView): boolean {
-  return shot.weaponId === 'wpn_spread' && ownedRank(shot.upgradeMask, 2) >= 2;
 }
 
 /* ------------------------------------------------------------------ */
@@ -326,6 +332,7 @@ interface BossScaleCacheEntry {
   weaponId: WeaponId;
   level: number;
   mask: number;
+  focused: boolean;
   cx: number;
   cy: number;
   tx: number;
@@ -335,8 +342,8 @@ interface BossScaleCacheEntry {
 }
 
 const BOSS_SCALE_CACHE: [BossScaleCacheEntry, BossScaleCacheEntry] = [
-  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
-  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
 ];
 
 /** `|shotOrigin - off - owner|` snap: returns the candidate lane offset that best explains the shot's origin. */
@@ -370,7 +377,9 @@ function volleyCenterY(weaponId: WeaponId, shotOriginY: number, ownerY: number):
  * this exact part. The volley's realized boss damage therefore lands on exactly `T(mask)` × what the bare tier
  * realizes on the same part at the same distance — cone tightening, nozzle trades, sweeps, slugs, orbs and
  * cadence never melt a boss past the declared share, and no card ever drops below the bare tier.
- * `mask = 0` is exactly `BPS_ONE` (byte-identical v0.6 base). Cached per pilot for the static geometry.
+ * `mask = 0` is exactly `BPS_ONE` (byte-identical v0.6 base). `focused` is the owner's FOCUS state when the
+ * shot was fired (`shot.firedFocused`): `E(mask)` models that state's volley while `E(0)` never depends on it.
+ * Cached per pilot for the static geometry.
  */
 export function overhaulBossHitScaleBps(
   tables: V07WeaponTables,
@@ -378,6 +387,7 @@ export function overhaulBossHitScaleBps(
   p: V07PilotWeaponView,
   shot: V07ShotSlotView,
   e: EnemySlot,
+  focused: boolean,
 ): number {
   const mask = shot.upgradeMask;
   if (mask === 0) return BPS_ONE;
@@ -392,6 +402,7 @@ export function overhaulBossHitScaleBps(
     entry.weaponId === shot.weaponId &&
     entry.level === shot.weaponLevel &&
     entry.mask === mask &&
+    entry.focused === focused &&
     entry.cx === cx &&
     entry.cy === cy &&
     entry.tx === e.x &&
@@ -406,8 +417,8 @@ export function overhaulBossHitScaleBps(
   BOSS_GEO.ty = e.y;
   BOSS_GEO.tr = e.radiusFx;
   const target = overhaulBossTargetBps(tables, shot.weaponId, mask);
-  const e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO);
-  const e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO);
+  const e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
+  const e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused);
   // Outside the bare tier's analytic reach (or an analytic near-miss) the honest multiplier applies as-is.
   const scale = e0 <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * e0, e1), target * BOSS_HIT_SCALE_MAX_T_MULT);
   entry.valid = true;
@@ -415,6 +426,7 @@ export function overhaulBossHitScaleBps(
   entry.weaponId = shot.weaponId;
   entry.level = shot.weaponLevel;
   entry.mask = mask;
+  entry.focused = focused;
   entry.cx = cx;
   entry.cy = cy;
   entry.tx = e.x;
@@ -542,6 +554,7 @@ function createStandaloneContext(world: WorldState, tables: V07WeaponTables): St
       shot.tendrilIdx = spec.tendrilIdx;
       initV07ShotFields(shot, world.tick, p.upgradeMask);
       shot.genDepth = spec.genDepth;
+      shot.firedFocused = p.focused;
       return shot;
     },
     nonBossSplash(p, xFx, yFx, radiusFx, damageSub, source, excludeUids) {
@@ -682,8 +695,147 @@ function createStandaloneContext(world: WorldState, tables: V07WeaponTables): St
       ev.xFx = xFx;
       ev.yFx = yFx;
     },
+    jamEnemy(_p, e, ticks, scaleBps) {
+      return jamEnemy(world, e, ticks, scaleBps);
+    },
+    markEnemy(p, e, ticks) {
+      markEnemy(world, e, p.pilot, ticks);
+    },
+    isMarkedBy(p, e) {
+      return isMarkedBy(world, e, p.pilot);
+    },
+    reflectOrdnance(p, b, damageSub) {
+      return reflectOrdnanceShot(ctx, p, b, damageSub);
+    },
+    damageSegment(p, x0, y0, x1, y1, halfWidthFx, damageSub, flags) {
+      return damageSegmentWith(ctx, p, x0, y0, x1, y1, halfWidthFx, damageSub, flags);
+    },
+    findEnemyNear(xFx, yFx, radiusFx, includeBossParts) {
+      return findEnemyNearIn(world, xFx, yFx, radiusFx, includeBossParts);
+    },
+    nearestOrdnanceToAnyPilot(radiusFx) {
+      return nearestOrdnanceToAnyPilotIn(world, radiusFx);
+    },
   };
   return ctx;
+}
+
+/* ------------------------------------------------------------------ */
+/* Refit v2 generic context helpers (live + standalone delegate here)  */
+/* ------------------------------------------------------------------ */
+
+/** `reflectOrdnance` return shot: 6 px/t, 3 px hitbox, 1.5 s life. */
+export const REFLECT_SPEED_FX = 1_536;
+const REFLECT_RADIUS_FX = 768;
+const REFLECT_MAX_AGE_TICKS = 90;
+
+/** Live launcher of a reflected round (`null` when gone or a hull-sourced boss round). */
+function findLiveEnemyByUid(world: WorldState, uid: number): EnemySlot | null {
+  if (uid < 0) return null;
+  for (const e of world.pools.enemies) if (e.active && e.uid === uid && e.hpSub > 0) return e;
+  return null;
+}
+
+/**
+ * Cuts ordnance `b` through `ctx.cutOrdnance` and spawns a non-boss `genDepth = 1` shot of `damageSub` flying back
+ * at its launcher (straight up when the launcher is gone). The seat may clear `isShrapnel` on the returned slot if
+ * it budgets the boss share through `bossVolleyExpectation`.
+ */
+export function reflectOrdnanceShot(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  b: EnemyBulletSlot,
+  damageSub: number,
+): V07ShotSlotView | null {
+  if (!b.active || b.ordnanceKind === 'none') return null;
+  const x = b.x;
+  const y = b.y;
+  const launcher = findLiveEnemyByUid(ctx.world, b.sourceEnemyUid);
+  if (!ctx.cutOrdnance(p, b)) return null;
+  const ang = launcher === null ? ANGLE_UP : fxAtan2(launcher.y - y, launcher.x - x) & ANGLE_MASK;
+  const shot = spawnShotAt(ctx, p, x, y, ang, REFLECT_SPEED_FX, REFLECT_RADIUS_FX, damageSub, 0, REFLECT_MAX_AGE_TICKS, REFLECT_SPEED_FX * REFLECT_MAX_AGE_TICKS);
+  if (shot === null) return null;
+  shot.genDepth = MAX_FUSE_GEN_DEPTH;
+  shot.isShrapnel = true;
+  return shot;
+}
+
+/** AABB pre-check before the BigInt swept segment-circle test. */
+function segmentNearCircle(x0: number, y0: number, x1: number, y1: number, cx: number, cy: number, r: number): boolean {
+  if (cx + r < minInt(x0, x1) || cx - r > maxInt(x0, x1) || cy + r < minInt(y0, y1) || cy - r > maxInt(y0, y1)) return false;
+  return fxSegmentHitsCircle(x0, y0, x1, y1, cx, cy, r);
+}
+
+/** `damageSegment`: one hit per target along the segment, routed through `ctx.damageEnemy` / `ctx.cutOrdnance`. */
+export function damageSegmentWith(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  halfWidthFx: number,
+  damageSub: number,
+  flags: number,
+): number {
+  const world = ctx.world;
+  let hits = 0;
+  if (damageSub > 0 && (flags & (SEGMENT_FLAG.AIR | SEGMENT_FLAG.GROUND | SEGMENT_FLAG.BOSS_PARTS)) !== 0) {
+    for (const e of world.pools.enemies) {
+      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) continue;
+      if (e.bossPartId !== null) {
+        if ((flags & SEGMENT_FLAG.BOSS_PARTS) === 0) continue;
+      } else if (!e.shutterOpen || (flags & (e.layer === 'air' ? SEGMENT_FLAG.AIR : SEGMENT_FLAG.GROUND)) === 0) {
+        continue;
+      }
+      if (!segmentNearCircle(x0, y0, x1, y1, e.x, e.y, halfWidthFx + e.radiusFx)) continue;
+      if (ctx.damageEnemy(p, e, damageSub, 'arc') > 0) hits += 1;
+    }
+  }
+  if ((flags & SEGMENT_FLAG.ORDNANCE) !== 0) {
+    for (const b of world.pools.enemyBullets) {
+      if (!b.active || b.ordnanceKind === 'none') continue;
+      if (segmentNearCircle(x0, y0, x1, y1, b.x, b.y, halfWidthFx + b.radiusFx)) ctx.cutOrdnance(p, b);
+    }
+  }
+  return hits;
+}
+
+/** `findEnemyNear`: nearest live on-screen enemy (boss parts only when asked); `radiusFx = 0` = anywhere on-screen. */
+export function findEnemyNearIn(world: WorldState, xFx: number, yFx: number, radiusFx: number, includeBossParts: boolean): EnemySlot | null {
+  let best: EnemySlot | null = null;
+  let bestDistSq = 0;
+  for (const e of world.pools.enemies) {
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) continue;
+    if (e.bossPartId !== null ? !includeBossParts : !e.shutterOpen) continue;
+    if (e.y < 0 || e.y > PLAYFIELD_H_FX || e.x < 0 || e.x > PLAYFIELD_W_FX) continue;
+    if (radiusFx > 0 && !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
+    const distSq = fxDistSq(e.x - xFx, e.y - yFx);
+    if (best === null || distSq < bestDistSq) {
+      best = e;
+      bestDistSq = distSq;
+    }
+  }
+  return best;
+}
+
+/** `nearestOrdnanceToAnyPilot`: nearest destructible ordnance within `radiusFx` of either Alive pilot. */
+export function nearestOrdnanceToAnyPilotIn(world: WorldState, radiusFx: number): EnemyBulletSlot | null {
+  let best: EnemyBulletSlot | null = null;
+  let bestDistSq = 0;
+  for (const b of world.pools.enemyBullets) {
+    if (!b.active || b.ordnanceKind === 'none') continue;
+    for (const pl of world.players) {
+      if (!pl.active || pl.status !== 'Alive') continue;
+      if (!fxWithinRadius(pl.x, pl.y, b.x, b.y, radiusFx + b.radiusFx)) continue;
+      const distSq = fxDistSq(b.x - pl.x, b.y - pl.y);
+      if (best === null || distSq < bestDistSq) {
+        best = b;
+        bestDistSq = distSq;
+      }
+    }
+  }
+  return best;
 }
 
 const contextCache = new WeakMap<WorldState, StandaloneContext>();
@@ -883,6 +1035,54 @@ export function seekerCoastTicks(volley: OverhaulVolleyState): number {
   const coast = volley.coastTicks > 0 ? volley.coastTicks : SEEKER_LAUNCH_COAST_TICKS;
   if (volley.speedBps === BPS_ONE) return coast;
   return maxInt(1, divTrunc(coast * BPS_ONE + (volley.speedBps >> 1), maxInt(1, volley.speedBps)));
+}
+
+/** Primary tag hook that tags nothing (the bare tier volley). */
+export function noPrimaryTag(): void {}
+
+/** Bare-tier boss expectation model (`mask = 0`) a base handler delegates to. */
+export type BareVolleyExpectationFn = (
+  tables: V07WeaponTables,
+  tierDef: WeaponTierDef,
+  level: WeaponLevel,
+  geo: BossHitGeometry,
+) => number;
+
+/**
+ * Refit v2 Wave 1 gate: a handler that fires the bare tier volley for ANY mask (cards resolve their ranks into the
+ * volley plan but add nothing yet), runs no per-tick or hit-time card logic and models every mask as the bare tier
+ * for the boss calibration. Each weapon seat replaces its handler with the real card set in Wave 2.
+ */
+export function createBaseWeaponBehavior(bareExpectation: BareVolleyExpectationFn): WeaponBehaviorHandler {
+  const handler: WeaponBehaviorHandler = {
+    planVolley(_tables, p, tierDef, volley) {
+      resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
+      resolveVolleyRanks(volley, p.upgradeMask);
+    },
+    fire(ctx, p, tierDef, params, volley) {
+      p.volleyCounter += 1;
+      volley.volleyOrdinal = p.volleyCounter;
+      handler.planVolley(ctx.tables, p, tierDef, volley);
+      emitTierVolley(ctx, p, tierDef, params, volley, noPrimaryTag);
+    },
+    onShotHit() {},
+    onShotKill() {},
+    onFuseTrigger() {
+      return true;
+    },
+    onAnchorPulse() {},
+    stepOrbiters(ctx, p) {
+      syncOrStepPilotOrbiters(ctx, p, null);
+    },
+    stepPilot() {},
+    hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
+      return dmgSub;
+    },
+    bossVolleyExpectation(tables, tierDef, level, _mask, geo) {
+      return bareExpectation(tables, tierDef, level, geo);
+    },
+  };
+  return handler;
 }
 
 /**
@@ -1233,13 +1433,47 @@ export function ensureOrbiters(
   return spawned;
 }
 
+/** `PlayerShotSlot.orbitCenterPilot` values beyond a pilot index. */
+export const ORBIT_CENTER = {
+  OWNER: -1,
+  /** Midpoint of both Alive pilots (falls back to the owner when either is not Alive). */
+  MIDPOINT: 2,
+} as const;
+
+const ORBIT_CENTRE = { x: 0, y: 0 };
+
+function isAlivePilot(world: WorldState, pilot: 0 | 1): boolean {
+  const pl = world.players[pilot];
+  return pl.active && pl.status === 'Alive';
+}
+
+/** Resolves an orbiter's centre into `ORBIT_CENTRE` (an absent / non-Alive target pilot falls back to the owner). */
+export function resolveOrbitCentre(world: WorldState, p: V07PilotWeaponView, which: number): void {
+  ORBIT_CENTRE.x = p.x;
+  ORBIT_CENTRE.y = p.y;
+  if (which === 0 || which === 1) {
+    if (!isAlivePilot(world, which)) return;
+    ORBIT_CENTRE.x = world.players[which].x;
+    ORBIT_CENTRE.y = world.players[which].y;
+  } else if (which === ORBIT_CENTER.MIDPOINT && isAlivePilot(world, 0) && isAlivePilot(world, 1)) {
+    ORBIT_CENTRE.x = divTrunc(world.players[0].x + world.players[1].x, 2);
+    ORBIT_CENTRE.y = divTrunc(world.players[0].y + world.players[1].y, 2);
+  }
+}
+
 /**
  * Single movement owner for the pilot's orbiters — call exactly once per tick (the generic shot movement
- * skips `SHOT_BEHAVIOR.ORBIT`). Each orbiter advances its Angle1024 LUT orbit around the owner, hits
- * non-boss enemies only (`bossPartId === null`), cuts destructible ordnance when flagged and never
- * touches standard enemy bullets. `hitUids` is ring-capped at 8. Returns the live orbiter count.
+ * skips `SHOT_BEHAVIOR.ORBIT`). Each orbiter advances its Angle1024 LUT orbit around its centre (the owner, or
+ * the pilot / midpoint named by `orbitCenterPilot`), at `radiusOverrideFx` this tick when > 0 (else its own
+ * `orbitRadiusFx`), hits non-boss enemies only (`bossPartId === null`), cuts destructible ordnance when flagged
+ * and never touches standard enemy bullets. `hitUids` is ring-capped at 8. Returns the live orbiter count.
  */
-export function syncOrStepPilotOrbiters(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, onHit: V07OrbiterHitFn | null): number {
+export function syncOrStepPilotOrbiters(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  onHit: V07OrbiterHitFn | null,
+  radiusOverrideFx = 0,
+): number {
   let count = 0;
   for (const s of ctx.world.pools.playerShots) {
     const orbiter = s as V07ShotSlotView;
@@ -1258,8 +1492,10 @@ export function syncOrStepPilotOrbiters(ctx: V07ShotEmitterContext, p: V07PilotW
     orbiter.prevX = orbiter.x;
     orbiter.prevY = orbiter.y;
     orbiter.orbitAngleAng = (orbiter.orbitAngleAng + orbiter.orbitAngVelAng) & ANGLE_MASK;
-    orbiter.x = p.x + fxMul(fxCos(orbiter.orbitAngleAng), orbiter.orbitRadiusFx);
-    orbiter.y = p.y + fxMul(fxSin(orbiter.orbitAngleAng), orbiter.orbitRadiusFx);
+    resolveOrbitCentre(ctx.world, p, orbiter.orbitCenterPilot);
+    const radiusFx = radiusOverrideFx > 0 ? radiusOverrideFx : orbiter.orbitRadiusFx;
+    orbiter.x = ORBIT_CENTRE.x + fxMul(fxCos(orbiter.orbitAngleAng), radiusFx);
+    orbiter.y = ORBIT_CENTRE.y + fxMul(fxSin(orbiter.orbitAngleAng), radiusFx);
     orbiter.angleAng = orbiter.orbitAngleAng;
     for (const e of ctx.world.pools.enemies) {
       if (!isNonBossTarget(e) || orbiter.hitUids.includes(e.uid)) continue;

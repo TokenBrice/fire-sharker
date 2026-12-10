@@ -1,0 +1,129 @@
+// Fire Sharker Refit v2 — MK-I Fire Shark (`wpn_flamer`) Overhaul seeds (docs/plans/refit-v2.md §6).
+// Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
+// Owned by the W2 Fire Shark seat; first-pass integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024).
+import type { OverhaulFamilySeeds } from '../weaponUpgrades';
+
+export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
+  {
+    key: 'dragon',
+    name: 'DRAGON',
+    summary: 'Focus fuses the tendrils into one core.',
+    cards: [
+      {
+        title: 'Dragon Core',
+        subtitle: 'Fused core',
+        summary: 'While focused, the flanks stop sweeping and fuse forward into the core (+1 pierce).',
+        bossDpsDeltaBps: 600,
+        primitive: 'standard',
+        params: { pierceBonus: 1 },
+      },
+      {
+        title: 'Dragon Lance',
+        subtitle: 'Close penetrator',
+        summary: 'The focused core gains 25% armor penetration and +20% damage within 120 px.',
+        bossDpsDeltaBps: 600,
+        primitive: 'standard',
+        params: { pierceBonus: 1, armorPenBps: 2_500, nearRangeFx: 30_720, nearDamageBps: 12_000 },
+      },
+      {
+        title: 'Dragon Breath',
+        subtitle: 'Capstone — furnace wall',
+        summary: 'After 1.5 s of Focus every tendril surges into a 1.2 s furnace wall that cuts ordnance; repeats every 3 s.',
+        bossDpsDeltaBps: 1_000,
+        primitive: 'standard',
+        params: {
+          pierceBonus: 1,
+          armorPenBps: 2_500,
+          nearRangeFx: 30_720,
+          nearDamageBps: 12_000,
+          focusHoldTicks: 90,
+          durationTicks: 72,
+          periodTicks: 180,
+          cutsOrdnance: true,
+        },
+      },
+    ],
+  },
+  {
+    key: 'hydra',
+    name: 'HYDRA',
+    summary: 'Flanks sweep against your movement.',
+    cards: [
+      {
+        title: 'Hydra Steering',
+        subtitle: 'Counter-sweep',
+        summary: 'Unfocused, the flanks lean against your strafe: weave left and they sweep right across the centre.',
+        bossDpsDeltaBps: 400,
+        primitive: 'standard',
+        params: { steerMaxAng: 57 },
+      },
+      {
+        title: 'Wide Wings',
+        subtitle: 'Burning trail',
+        summary: 'Sweep widens with speed (+10° at full speed); flanks leave a 1 s burning trail that hits air.',
+        bossDpsDeltaBps: 500,
+        primitive: 'standard',
+        params: { steerMaxAng: 57, sweepArcBonusAng: 28, durationTicks: 60, burnDpsSub: 2_400, burnTicks: 60 },
+      },
+      {
+        title: 'Fire-Ring Whirls',
+        subtitle: 'Capstone — orbit fireballs',
+        summary: 'Up to 6 orbiting fireballs cut ordnance; while you move they stream behind you as a burning wake.',
+        bossDpsDeltaBps: 800,
+        primitive: 'orbit',
+        params: {
+          steerMaxAng: 57,
+          sweepArcBonusAng: 28,
+          durationTicks: 60,
+          burnDpsSub: 2_400,
+          burnTicks: 60,
+          orbitRadiusFx: 7_168,
+          orbitCap: 6,
+          orbitAngVelAng: 10,
+          cutsOrdnance: true,
+        },
+      },
+    ],
+  },
+  {
+    key: 'nova',
+    name: 'NOVA',
+    summary: 'Bombs stoke the flames white-hot.',
+    cards: [
+      {
+        title: 'White-Hot',
+        subtitle: 'Post-bomb surge',
+        summary: 'For 6 s after a bomb, flames burn white-hot: full sweep width, +1 pierce and ordnance cutting.',
+        bossDpsDeltaBps: 500,
+        primitive: 'standard',
+        params: { durationTicks: 360, pierceBonus: 1, cutsOrdnance: true },
+      },
+      {
+        title: 'Recycler',
+        subtitle: 'Bomb refund',
+        summary: 'Kills during White-Hot fill bomb fragments 2×, at most one bomb back per window.',
+        bossDpsDeltaBps: 600,
+        primitive: 'standard',
+        params: { durationTicks: 360, pierceBonus: 1, cutsOrdnance: true, fragmentBps: 20_000 },
+      },
+      {
+        title: 'Solar Flare',
+        subtitle: 'Capstone — solar anchor',
+        summary: 'Each bomb leaves a 4 s solar anchor that pulses fire and pulls pickups; partner shots through it ignite.',
+        bossDpsDeltaBps: 800,
+        primitive: 'anchor',
+        params: {
+          durationTicks: 360,
+          pierceBonus: 1,
+          cutsOrdnance: true,
+          fragmentBps: 20_000,
+          anchorTicks: 240,
+          anchorRadiusFx: 6_656,
+          anchorCap: 1,
+          anchorPulseTicks: 15,
+          pullRadiusFx: 24_576,
+        },
+      },
+    ],
+  },
+];

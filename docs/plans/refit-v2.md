@@ -111,6 +111,8 @@ All fields go through `STATE_SCHEMA` so hashing, clone, serialize and restore co
 
 ### 4.3 Shared primitives (F1b, W1)
 
+W1 result and the W2 seat contract: [refit-v2-w2-contract.md](refit-v2-w2-contract.md).
+
 - **Focus / movement bookkeeping** (once per tick, after movement): `focused` = FOCUS bit while Alive; `focusHeldTicks` counts consecutive focused ticks (0 when released); `stillTicks` counts consecutive ticks with no positional change; `moveDirX` from horizontal input; `steerBps` eases toward ±10_000 by 800 bps/tick while unfocused and moving horizontally, and back toward 0 at the same rate otherwise (focus included). Expose all of these on `V07PilotWeaponView`.
 - **JAM** — `jamEnemy(world, e, ticks, scaleBps)`: refreshes `jamUntilTick`, keeps the lowest `jamScaleBps`. While jammed, the enemy's attack timers advance at `jamScaleBps` (0 = frozen; beams already firing finish). Boss turrets/hardpoints and mini-bosses get `JAM_BOSS_PART_BPS = 3_750` of the duration and become immune for `JAM_BOSS_IMMUNE_TICKS = 120` after a jam ends. **Boss cores are never jammed.** Exposed on the live context as `ctx.jamEnemy(p, e, ticks, scaleBps)`. Render a sparking-muzzle cue on jammed enemies.
 - **MARK** — `markEnemy(world, e, pilot, ticks)`, `isMarkedBy(world, e, pilot)`. Exposed on the live context. Render a volt reticle on enemies marked by the local pilot(s).

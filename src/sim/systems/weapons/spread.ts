@@ -41,6 +41,7 @@ import {
   syncOrStepPilotOrbiters,
   tagFuse,
   triggerFusePayload,
+  createBaseWeaponBehavior,
 } from './shared';
 
 const FAMILY_FLAK = 0;
@@ -103,7 +104,16 @@ function tagPrimary(
   }
 }
 
-export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
+/* ------------------------------------------------------------------ */
+/* LEGACY (pre-Refit v2) card logic — UNREACHABLE, W2 reference only.   */
+/* Not registered in `WEAPON_BEHAVIORS`. It reads the OLD family order  */
+/* (see the file header) through the NEW catalog keys, so its card      */
+/* lookups are meaningless now: read it for primitive usage patterns    */
+/* only, and delete it when the spread seat lands its cards.               */
+/* ------------------------------------------------------------------ */
+
+/** @deprecated Pre-Refit v2 `spread` card logic (unreachable; W2 reference). */
+export const LEGACY_SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
   planVolley(_tables, p, tierDef, volley) {
     resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
     const mask = p.upgradeMask;
@@ -117,7 +127,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
   fire(ctx, p, tierDef, params, volley) {
     p.volleyCounter += 1;
     volley.volleyOrdinal = p.volleyCounter;
-    SPREAD_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
+    LEGACY_SPREAD_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
     emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
 
     if (volley.rank2 >= 2) {
@@ -156,7 +166,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
 
   onShotHit(ctx, p, shot, enemy, dealtDmgSub) {
     const rankFlak = ownedRank(shot.upgradeMask, FAMILY_FLAK);
-    if (rankFlak >= 1 && (shot.fuseMode & FUSE_MODE.ON_HIT) !== 0 && triggerFusePayload(ctx, p, shot, SPREAD_BEHAVIOR)) {
+    if (rankFlak >= 1 && (shot.fuseMode & FUSE_MODE.ON_HIT) !== 0 && triggerFusePayload(ctx, p, shot, LEGACY_SPREAD_BEHAVIOR)) {
       shot.active = false;
     }
     const rankBuckshot = ownedRank(shot.upgradeMask, FAMILY_BUCKSHOT);
@@ -199,6 +209,14 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     syncOrStepPilotOrbiters(ctx, p, null);
   },
 
+  stepPilot() {
+    // Legacy cards had no per-tick hook.
+  },
+
+  hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
+    return dmgSub;
+  },
+
   bossVolleyExpectation(tables, tierDef, _level, mask, geo: BossHitGeometry) {
     // FLAK shards / blasts, BUCKSHOT splash and Blade Escort orbiters are non-boss; boss geometry = the fan
     // (Breach Cannon cone) + Wide Sweep's 2 outer darts.
@@ -216,3 +234,11 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     return e;
   },
 };
+
+/**
+ * Live `spread` handler (Refit v2 Wave 1 gate): fires the bare tier volley for every mask; the boss calibration models
+ * every mask as the bare tier (so Overhaul boss hits scale by `T(mask)` alone). Replaced by the spread seat in Wave 2.
+ */
+export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = createBaseWeaponBehavior((tables, tierDef, level, geo) =>
+  LEGACY_SPREAD_BEHAVIOR.bossVolleyExpectation(tables, tierDef, level, 0, geo, false),
+);

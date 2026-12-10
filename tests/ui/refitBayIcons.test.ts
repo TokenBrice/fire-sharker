@@ -189,13 +189,18 @@ describe('Wave B Refit Bay & Debrief NB3 assets', () => {
     };
     const ALL_UPGRADE_IDS = Object.keys(WEAPON_UPGRADES) as WeaponUpgradeId[];
     expect(manifest.icons.length).toBe(45);
-    expect(manifest.icons.map((x) => x.id).sort()).toEqual([...ALL_UPGRADE_IDS].sort());
+    expect(new Set(manifest.icons.map((x) => x.id)).size).toBe(45);
     expect(new Set(manifest.icons.map((x) => x.outputSha256)).size).toBe(45);
     expect(new Set(Object.values(REFIT_OVERHAUL_ICONS)).size).toBe(45);
+    // Refit v2: card ids moved while the art did not; every card maps 1:1 onto a manifest icon (closest existing art).
+    const artIds = new Set<string>();
 
     for (const id of ALL_UPGRADE_IDS) {
-      const entry = manifest.icons.find((x) => x.id === id);
-      expect(entry, `manifest entry for ${id}`).toBeDefined();
+      const art = /overhaul_(wu_[a-z0-9_]+)\.png/.exec(REFIT_OVERHAUL_ICONS[id])?.[1];
+      expect(art, `${id} icon url`).toBeDefined();
+      artIds.add(art!);
+      const entry = manifest.icons.find((x) => x.id === art);
+      expect(entry, `manifest entry for ${id} (art ${art})`).toBeDefined();
       const abs = resolve(ROOT, entry!.output);
       expect(sha256File(abs), `${id} SHA-256`).toBe(entry!.outputSha256);
       const im = decodePng(abs);
@@ -209,8 +214,8 @@ describe('Wave B Refit Bay & Debrief NB3 assets', () => {
       }
       expect(semi, `${id} semi-alpha`).toBe(0);
       expect(mag, `${id} magenta`).toBe(0);
-      expect(REFIT_OVERHAUL_ICONS[id]).toContain(`overhaul_${id}.png`);
     }
+    expect(artIds.size).toBe(45);
   });
 
   it('ships 18 unique 28x28 System Module icons + 18 unique 16x16 SWAP mini icons matching manifest SHA-256, binary alpha, and 0 forbidden magenta', () => {

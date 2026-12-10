@@ -8,7 +8,7 @@ import { CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS, TICK
 import { divTrunc } from '@sim/math/fixed';
 import { clearEvents } from '@sim/state/events';
 import { freeSlot } from '@sim/state/pools';
-import type { PlayerState, WorldState } from '@sim/state/world';
+import { resetPilotOverhaulSectorState, type PlayerState, type WorldState } from '@sim/state/world';
 import { settleBossOutcome, snapshotBossArmorAtTickStart, spawnBoss, stepBossAI, syncBoundBossBeams } from './systems/boss';
 import { creditCapacitor } from './systems/capacitor';
 import {
@@ -22,6 +22,7 @@ import { addScore, stepPickupsAndEconomy } from './systems/economy';
 import { stepMotionAndEnemyAI } from './systems/enemies';
 import { latchHitStopInputs, stepInputAndTimers } from './systems/input';
 import { stepPlayerMovement, tickDashCounters } from './systems/movement';
+import { stepFocusBookkeeping } from './systems/overhaulCore';
 import { deferCrateToRefit, openSectorRefitOffer, resolveCratePickup } from './systems/progression';
 import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
 import { stepPlayerWeapons } from './systems/weapons';
@@ -174,6 +175,7 @@ function advanceSector(world: WorldState, registry: ContentRegistry, maxSectorIn
     if (!p.active) continue;
     p.chillTicks = 0;
     p.chillCdAccumBps = 0;
+    resetPilotOverhaulSectorState(p);
     if (p.status === 'SittingOut' || (stageClearedCleanly && p.status === 'Eliminated')) {
       p.status = 'Alive';
       p.lives = 1;
@@ -223,6 +225,8 @@ export function stepWorld(
   const { pressed, held } = stepInputAndTimers(world, p1Input, p2Input);
   // 2. Player movement.
   stepPlayerMovement(world, held, registry.weaponPlanes);
+  // 2b. Refit v2 Focus / stillness / steer bookkeeping (read by the weapon behaviors this tick).
+  stepFocusBookkeeping(world, held);
   // 3. Timeline & spawns (boss trickle credit applies from the spawn tick on).
   const timelineRes: TimelineStepResult = stepTimeline(world, registry);
   if (timelineRes.shouldSpawnBoss !== null) spawnBoss(world, timelineRes.shouldSpawnBoss, registry);

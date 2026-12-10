@@ -72,6 +72,7 @@ import { spawnBoss, stepBossAI } from '@sim/systems/boss';
 import { getLiveOverhaulContext, stepCollisionsShatterAndBeacons, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { computeSortieMultiplierBps, spawnPickup } from '@sim/systems/economy';
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
+import { SEGMENT_FLAG, WEAPON_BEHAVIORS } from '@sim/systems/weapons/index';
 import { refitScheduleEntryFor } from '@sim/systems/progression';
 import { buildOverhaulOffer, createEmptyRefitOfferState, installPilotModules } from '@sim/systems/refitOffer';
 import { initSectorTimeline, registerFormationMember, recordFormationKill, spawnEnemyFromEvent, stepTimeline } from '@sim/systems/timeline';
@@ -1476,7 +1477,8 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     spawnEnemyFromEvent(world, wave({ enemyId: 'enemy_scout_fighter', path: 'straight' }), 0, TURRET_REGISTRY);
     const burner = enemiesOf(world, 'enemy_scout_fighter')[0]!;
     expect(world.pools.enemies.indexOf(burner)).toBeGreaterThan(world.pools.enemies.indexOf(parent));
-    // Live Overhaul: Point-Blank Buckshot splashes 16 px of non-boss damage (25 % of the hit) around its target.
+    // Refit v2 W1 gates every Overhaul card to the bare tier, so this engine-ordering regression drives the same
+    // 16 px non-boss splash off the dying burner through a test-local `onShotHit` built on `ctx.damageSegment`.
     const p = world.players[0]!;
     p.upgradeMask = 1 << WEAPON_UPGRADES.wu_spread_buckshot_1.bit;
     p.shieldCharges = 0;
@@ -1510,7 +1512,16 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     clearEvents(world.events);
     const scoreBefore = world.economy.score;
     const gaugeBefore = p.capacitorGauge;
-    settleDeaths(world, TURRET_REGISTRY);
+    const spread = WEAPON_BEHAVIORS.wpn_spread;
+    const liveOnShotHit = spread.onShotHit;
+    spread.onShotHit = (ctx, pilot, _shot, enemy) => {
+      ctx.damageSegment(pilot, enemy.x, enemy.y, enemy.x, enemy.y, 16 * FX_SCALE, 2_500, SEGMENT_FLAG.AIR | SEGMENT_FLAG.GROUND);
+    };
+    try {
+      settleDeaths(world, TURRET_REGISTRY);
+    } finally {
+      spread.onShotHit = liveOnShotHit;
+    }
     expect(activeEnemies(world)).toHaveLength(0);
     expect([parent.active, burner.active, ...turrets.map((t) => t.active)]).toEqual([false, false, false, false]);
     const mult = computeSortieMultiplierBps(world, TURRET_REGISTRY);
@@ -1519,7 +1530,6 @@ describe('Toaplan Level Engine — linked multi-turret heavy vehicles', () => {
     // doubles its raw kill Cap; the ground hull and its cascaded mounts pay their plain Capacitor.
     expect(p.capacitorGauge).toBe(gaugeBefore + LANDSHIP.capacitorValue + 2 * TURRET.capacitorValue + 2 * CONTENT_REGISTRY.enemies.enemy_scout_fighter.capacitorValue);
     expect(eventsOf(world, 'enemy_destroyed').map((e) => e.size).sort()).toEqual(['large', 'medium', 'medium', 'small']);
-    expect(eventsOf(world, 'aoe_pulse')).toHaveLength(1);
     // Already-settled: a second pass pays nothing more.
     const scoreAfter = world.economy.score;
     settleDeaths(world, TURRET_REGISTRY);
@@ -1546,6 +1556,8 @@ const NEW_ENEMY_FIELDS = [
 
 /** v0.8 re-freeze R1 `EnemySlot` fields (D5 body radius, spawn lead-in, emitter alternation), appended after Wave 2A. */
 const R1_ENEMY_FIELDS = ['bodyRadiusFx', 'leadInTicks', 'leadInDxFx', 'leadInDyFx', 'emitterFlipMask'] as const;
+/** Refit v2 (schema 7) JAM / MARK fields, appended after the R1 fields. */
+const REFIT_V2_ENEMY_FIELDS = ['jamUntilTick', 'jamScaleBps', 'jamImmuneUntilTick', 'markMask', 'markUntilTick0', 'markUntilTick1'] as const;
 
 const ROUNDTRIP_SECTOR = sector(T_ROUNDTRIP, [
   {
@@ -1579,15 +1591,16 @@ function populatedWorld(): WorldState {
 }
 
 describe('Toaplan Level Engine — schema round-trip', () => {
-  it('keeps SIM_SCHEMA_VERSION at 6 with every Wave 2A field defaulted and registered in the schema', () => {
-    expect(SIM_SCHEMA_VERSION).toBe(6);
+  it('keeps SIM_SCHEMA_VERSION at 7 (Refit v2) with every Wave 2A field defaulted and registered in the schema', () => {
+    expect(SIM_SCHEMA_VERSION).toBe(7);
     for (const field of NEW_ENEMY_FIELDS) {
       expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
     }
     for (const field of R1_ENEMY_FIELDS) expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
-    expect(Object.keys(ENEMY_DEFAULTS).slice(-(NEW_ENEMY_FIELDS.length + R1_ENEMY_FIELDS.length))).toEqual([...NEW_ENEMY_FIELDS, ...R1_ENEMY_FIELDS]);
+    const tail = NEW_ENEMY_FIELDS.length + R1_ENEMY_FIELDS.length + REFIT_V2_ENEMY_FIELDS.length;
+    expect(Object.keys(ENEMY_DEFAULTS).slice(-tail)).toEqual([...NEW_ENEMY_FIELDS, ...R1_ENEMY_FIELDS, ...REFIT_V2_ENEMY_FIELDS]);
     const world = makeWorld(ROUNDTRIP_REGISTRY, T_ROUNDTRIP);
-    expect(world.schemaVersion).toBe(6);
+    expect(world.schemaVersion).toBe(7);
     expect([world.timeline.segmentScrollPxFx, world.timeline.scrollSpawnCursor]).toEqual([0, 0]);
     expect(world.timeline.formations).toHaveLength(MAX_ACTIVE_FORMATIONS);
     expect(world.timeline.formations.every((slot) => slot.id === 0)).toBe(true);
@@ -1683,7 +1696,7 @@ describe('Toaplan Level Engine — schema round-trip', () => {
     expect(enemyRows.length).toBeGreaterThan(0);
     for (const row of enemyRows) {
       expect(row[1]!.length).toBe(Object.keys(ENEMY_DEFAULTS).length);
-      row[1] = row[1]!.slice(0, row[1]!.length - NEW_ENEMY_FIELDS.length - R1_ENEMY_FIELDS.length);
+      row[1] = row[1]!.slice(0, row[1]!.length - NEW_ENEMY_FIELDS.length - R1_ENEMY_FIELDS.length - REFIT_V2_ENEMY_FIELDS.length);
     }
     const restored = deserializeWorldState(snapshot);
     expect([restored.timeline.segmentScrollPxFx, restored.timeline.scrollSpawnCursor]).toEqual([0, 0]);

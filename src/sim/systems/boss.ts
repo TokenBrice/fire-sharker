@@ -64,6 +64,7 @@ import {
 import type { BossRuntimeState, PlayerState, WorldState } from '@sim/state/world';
 import { addScore, awardExtend } from './economy';
 import { cancelBeamsForSource, computeBeamMaxAgeTicks, populateBeamFields } from './enemies';
+import { jamTimerAdvances } from './overhaulCore';
 import { grantFullDismantleReroll } from './refitOffer';
 import { ENTRY_STEP, pathEntryStep, spawnLeadInTicks } from './spawnLeadIn';
 import { initEnemyShutter, initPathVelocity } from './timeline';
@@ -1259,6 +1260,8 @@ function stepPartAttacks(
     if (!isCore && !phase.activePartIds.includes(slot.bossPartId)) continue;
     // Closed non-core turret shutters (e.g. S3 blast shutters) pause attack emission.
     if (!isCore && !slot.shutterOpen) continue;
+    // Refit v2 JAM: a jammed part's attack clock runs at its (reduced-duration) `jamScaleBps`; cores never jam.
+    if (!isCore && !jamTimerAdvances(world, slot)) continue;
     for (let t = 0; t < slot.attackTimers.length && t < part.attacks.length; t++) {
       const remaining = at(slot.attackTimers, t) - 1;
       slot.attackTimers[t] = remaining;
