@@ -68,6 +68,7 @@ async function probe(flags) {
   });
   try {
     const { CONTENT_HASH, CONTENT_REGISTRY } = await server.ssrLoadModule('/src/content/registry.ts');
+    const { SIM_SCHEMA_VERSION } = await server.ssrLoadModule('/src/sim/constants.ts');
     const { runCampaignBot } = await server.ssrLoadModule('/tests/sim/bots/campaignBots.ts');
     const { ALL_PRESETS, ALL_WEAPONS, buildParSnapshot, runHumanTelemetry } = await server.ssrLoadModule('/tests/sim/bots/balanceHarness.ts');
     const orders = { core: CONTENT_REGISTRY.sectorOrder, classic: CONTENT_REGISTRY.classicSectorOrder };
@@ -93,7 +94,7 @@ async function probe(flags) {
       for (const seed of seeds) {
         const options = { startSectorId: stage, seed, p1WeaponId: weapon, maxTicks, practiceSnapshot };
         const row = {
-          schemaVersion: 1, contentHash: CONTENT_HASH, campaign, stage, seed, bot, weapon,
+          probeFormat: 1, simSchemaVersion: SIM_SCHEMA_VERSION, contentHash: CONTENT_HASH, campaign, stage, seed, bot, weapon,
           maxTicks: maxTicks ?? null,
         };
         if (ALL_PRESETS.includes(bot)) {

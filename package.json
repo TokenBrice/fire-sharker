@@ -35,6 +35,9 @@
     "gfx:metrics": "node tools/gfx/metrics.mjs",
     "gfx:sheet": "node tools/gfx/sheet.mjs",
     "gfx:compare": "node tools/gfx/compare.mjs",
+    "sim:probe": "node scripts/sim-probe.mjs",
+    "freeze:sim": "node scripts/freeze.mjs sim",
+    "freeze:art": "node scripts/freeze.mjs art",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },

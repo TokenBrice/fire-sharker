@@ -21,7 +21,7 @@ describe('sim probe CLI', () => {
     ]);
     for (const row of rows) {
       expect(row).toMatchObject({
-        schemaVersion: 1, contentHash: expect.any(Number), campaign: 'classic', bot: 'baseline',
+        probeFormat: 1, simSchemaVersion: expect.any(Number), contentHash: expect.any(Number), campaign: 'classic', bot: 'baseline',
         weapon: 'wpn_spread', outcome: 'cap', ticks: 300, maxTicks: 300, score: expect.any(Number),
         stateHash: expect.any(Number), telemetry: { sectorId: row.stage },
       });

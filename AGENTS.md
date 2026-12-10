@@ -22,8 +22,8 @@
 ## Contracts
 
 - Follow the import law in [check-boundaries.mjs](scripts/check-boundaries.mjs). The build checks it and typechecks the code. Keep `src/sim` free of `Math.random`, `Date.now`, float trig, DOM, host APIs and third-party imports. In sim code outside `src/sim/math/`, call fixed-point helpers even for whitelisted integer-safe `Math` methods. Use the seeded RNG helpers and preserve replay determinism. Keep game data sim-safe and register every sim table in `BASE_CONTENT`.
-- Preserve the sim schema, replay format, `CONTENT_HASH` and golden hashes. [v07Freeze](tests/sim/v07Freeze.test.ts) pins the contracts and [determinism](tests/sim/determinism.test.ts) runs the goldens. For an intentional change, run `pnpm freeze:sim` to inspect the changes and `pnpm freeze:sim -- --write` for the agreed change. Check replay and checkpoint compatibility when changing state or serialization.
-- For intentional sprite hash updates, run `pnpm freeze:art -- --pack <id>`; append `--write` for the agreed change. If an enemy's sprite geometry changes, check `node tools/simsize/enemyHitGeometry.mjs --check` and coordinate the generated table and any sim re-freeze.
+- Preserve the sim schema, replay format, `CONTENT_HASH` and golden hashes. [v07Freeze](tests/sim/v07Freeze.test.ts) pins the contracts and [determinism](tests/sim/determinism.test.ts) runs the goldens. For an intentional change, run `pnpm freeze:sim` to inspect the drift, then `pnpm freeze:sim -- --write` for the agreed change; real gameplay drift (not explained by `CONTENT_HASH` alone) also needs `--reason "<why>"`. Schema and replay-format pins stay manual review decisions. Check replay and checkpoint compatibility when changing state or serialization.
+- For intentional unit or boss sprite hash updates, run `pnpm freeze:art -- --pack <id>`; append `--write` for the agreed change. Landmark, tile, map and palette pins are reviewed by hand. If an enemy's sprite geometry changes, check `node tools/simsize/enemyHitGeometry.mjs --check` and coordinate the generated table and any sim re-freeze.
 - Keep [QUARANTINE.md](tests/QUARANTINE.md) free of entries and keep focused test modifiers (`.only`) out of the tree.
 
 ## Verify
@@ -38,8 +38,9 @@ Use the full [verification map](docs/verification.md). Run `pnpm verify:fast` pe
 
 ## Probes and visuals
 
-- Run `pnpm sim:probe -- <args>` for headless stage metrics. Never create throwaway Vitest configs.
-- Run `pnpm build` then `pnpm gfx:capture` for rendered evidence. See the [gfx README](tools/gfx/README.md). Use the port assigned in your brief for browser checks and `--project=chromium` when calling Playwright.
+- Run `pnpm sim:probe` for headless stage metrics (JSONL, deterministic). `-- --list` prints valid ids; e.g. `pnpm sim:probe -- --stage classic_s1 --seeds 7,8 --bot average --weapon wpn_flamer`, or `--campaign core|classic --ticks 2000` to sweep stages. Never create throwaway Vitest configs.
+- Run `pnpm build` then `pnpm gfx:capture` for rendered evidence. See the [gfx README](tools/gfx/README.md). Capture exits non-zero on a stale build, a busy port or a missing frame; read the `manifest.json` it writes.
+- Set `PLAYWRIGHT_PORT` to the port from your brief (or another free one) for every Playwright run, including `pnpm test:smoke` and `pnpm verify:fast`. Use `--project=chromium` when calling Playwright directly.
 
 ## Scratch, decisions and plans
 
