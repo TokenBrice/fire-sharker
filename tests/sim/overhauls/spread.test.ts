@@ -237,20 +237,23 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(volley[0]!.shotClass).toBe(BREACH_SLUG_CLASS);
   });
 
-  it('Breach Cannon: the slug ignores armor and passes through one boss part into the part behind it', () => {
+  it('Breach Cannon: the slug ignores armor; damage a broken front part cannot absorb punches into the part behind', () => {
     const world = makeWorld(fam(0, 3));
     const front = spawnEnemy(world, 135, 270, { radiusPx: 10, bossPart: true });
     const back = spawnEnemy(world, 135, 200, { radiusPx: 10, bossPart: true });
     front.armorBps = 5_000;
+    // Refit v2 W5 (council C8): only overkill carries on, so the front part must be breakable for the back to be hit.
+    front.hpSub = 2_000;
     const xs = [front.x, back.x];
     const ys = [front.y, back.y];
     const hp0 = front.hpSub;
+    const backHp0 = back.hpSub;
     for (let t = 0; t < 30; t++) {
       stepWorld(world, FOCUS, 0, QUIET);
       pin([front, back], xs, ys);
     }
     expect(hp0 - front.hpSub).toBeGreaterThan(0);
-    expect(hp0 - back.hpSub, 'the part behind the first takes slug hits').toBeGreaterThan(0);
+    expect(backHp0 - back.hpSub, 'the part behind the first takes slug hits').toBeGreaterThan(0);
   });
 });
 

@@ -444,8 +444,8 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
     expect(drones().filter((d) => d.orbitCenterPilot === 1)).toHaveLength(0);
   });
 
-  it('Escort Ring: a pilot who is no longer Alive loses the whole ring; no drone fights on or guards the partner', () => {
-    for (const status of ['DownedBeacon', 'PendingDeathbomb', 'Eliminated'] as const) {
+  it('Escort Ring: a downed, benched or eliminated pilot loses the whole ring; no drone fights on or guards the partner', () => {
+    for (const status of ['DownedBeacon', 'SittingOut', 'Eliminated'] as const) {
       const rig = makeRig(E1 | E2 | E3, { coop: true, x: 120, partnerX: 180 });
       for (let t = 0; t < 10; t++) rig.step(FIRE);
       const drones = () => rig.world.pools.playerShots.filter((s) => s.active && s.pilot === 0 && s.shotBehavior === SHOT_BEHAVIOR.ORBIT);
@@ -458,6 +458,15 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
       expect(drones(), status).toHaveLength(0);
       expect(dealt, status).toBe(0);
     }
+  });
+
+  it('Escort Ring: the 3-tick deathbomb window keeps the ring', () => {
+    const rig = makeRig(E1 | E2 | E3, { coop: true, x: 120, partnerX: 180 });
+    for (let t = 0; t < 10; t++) rig.step(FIRE);
+    rig.p.status = 'PendingDeathbomb';
+    rig.p.deathbombWindowTicks = 10_000;
+    rig.step(FIRE);
+    expect(rig.world.pools.playerShots.filter((s) => s.active && s.pilot === 0 && s.shotBehavior === SHOT_BEHAVIOR.ORBIT)).toHaveLength(6);
   });
 });
 

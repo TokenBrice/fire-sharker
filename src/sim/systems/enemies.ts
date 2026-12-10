@@ -473,8 +473,9 @@ function stepPlayerShots(world: WorldState, ctx: V07ShotEmitterContext): void {
     WEAPON_BEHAVIORS[p.weaponId].stepPilot(ctx, p);
   }
   for (const p of world.players) {
-    // A pilot who is not Alive (dead, deathbomb-pending, benched) loses every orbiter: they never fight on alone.
-    if (!p.active || p.status !== 'Alive') {
+    // A downed, benched or eliminated pilot loses every orbiter: they never fight on alone. The 3-tick deathbomb
+    // window keeps them, so a pilot who deathbombs out of a hit keeps their ring.
+    if (!p.active || (p.status !== 'Alive' && p.status !== 'PendingDeathbomb')) {
       despawnPilotOrbiters(world, p.pilot);
       continue;
     }
