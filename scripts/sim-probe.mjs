@@ -53,9 +53,9 @@ function integer(flag, value, min, max) {
   return n;
 }
 
-function outcome(phase) {
+function outcome(phase, bossTimedOut) {
   if (phase === 'Victory') return 'clear';
-  if (phase === 'GameOver') return 'death';
+  if (phase === 'GameOver') return bossTimedOut ? 'boss_timeout' : 'death';
   return 'cap';
 }
 
@@ -100,13 +100,13 @@ async function probe(flags) {
         if (ALL_PRESETS.includes(bot)) {
           const run = runHumanTelemetry({ ...options, preset: bot });
           console.log(JSON.stringify({
-            ...row, outcome: outcome(run.outcome), ticks: run.totalTicks, score: run.score,
+            ...row, outcome: outcome(run.outcome, run.stages.some(stage => stage.bossTimedOut)), ticks: run.totalTicks, score: run.score,
             totalKills: run.totalKills, totalDeaths: run.totalDeaths, telemetry: run.stages[0],
           }));
         } else {
           const run = runCampaignBot({ ...options, style: bot });
           console.log(JSON.stringify({
-            ...row, outcome: outcome(run.world.phase), ticks: run.clearTicks, score: run.world.economy.score,
+            ...row, outcome: outcome(run.world.phase, run.bossTimedOut), ticks: run.clearTicks, score: run.world.economy.score,
             stateHash: run.stateHash, telemetry: run.sectors[0],
           }));
         }

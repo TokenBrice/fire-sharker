@@ -216,7 +216,7 @@ The profile (`ProfileSaveV4`) stores only: last plane per pilot, co-op / campaig
 
 ## 9. Release Invariants
 * Deterministic replays: `SIM_SCHEMA_VERSION = 6`, `ReplayFileV4`; `CONTENT_HASH` covers every sim-imported table (including `ENEMY_ART_GEOMETRY`); golden sector and Classic stage hashes are frozen.
-* 60 legal end builds in `[1.00×, 1.35×]`; all boss TTK cells inside `[15, 70] s` live fight time; 0 live timeouts in the balance suite.
+* 60 legal end builds in `[1.00×, 1.35×]`; all analytic boss TTK cells inside `(15, 70) s`, except the owner-approved Classic S10 finale at `(15, 110) s` (`tests/content/v07TtkEnvelope.test.ts`); 0 live timeouts in the balance suite.
 * Survival: `≤ 2` shield charges, the [shield recharge floor](src/content/systemModules.ts), 0 Capacitor/graze credit in i-frames, Modules with 0 weapon damage.
 * Render: Sprite Atlas `≤ 64 MB` VRAM (`≤ 24 MB` per sector pack), total `≤ 128 MB` VRAM, decoded stage tileset `≤ 2 MB` RAM, 0 forbidden magenta, OKLab `ΔE ≥ 12` bullet separation across all 5 colour-vision modes, 2P Lv 6 opaque-core L4 coverage `≤ 48,600 px` (50%).
 * UI: `1280×720` zero scroll, fonts `≥ 11 px`, unified `--px` cabinet pixel scale, 0 retired meta vocabulary in rendered UI.

@@ -14,6 +14,7 @@ test('Enter on the title screen and launch a plane into live gameplay', async ({
   await page.getByTestId('weapon-wpn_flamer').click();
 
   await expect(page.getByTestId('hud-pilot-p1')).toBeVisible();
+  expect(await page.evaluate(() => window.__FIRE_SHARKER__!.getWorldState()!.players[0]!.weaponId)).toBe('wpn_flamer');
   const tick = await page.evaluate(() => window.__FIRE_SHARKER__!.getWorldState()!.tick);
   await page.waitForFunction((start) => (window.__FIRE_SHARKER__?.getWorldState()?.tick ?? 0) > start, tick);
   const canvas = page.getByTestId('playfield-mount').locator('canvas');

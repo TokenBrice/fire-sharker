@@ -16,7 +16,7 @@
 // Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).
 import { chromium } from '@playwright/test';
 import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { preview } from 'vite';
 
@@ -55,6 +55,11 @@ function parseArgs(argv) {
     o[k] = ['fast-forward', 'hold-fire', 'allow-stale'].includes(k) ? true : argv[++i];
   }
   o.port = Number(o.port); o.seed = Number(o.seed); o.step = Number(o.step); o.filmstrip = Number(o.filmstrip ?? 0);
+  if (!Number.isInteger(o.filmstrip) || o.filmstrip < 0) throw new Error('--filmstrip must be a non-negative integer');
+  if (!Number.isInteger(o.step) || o.step < 1) throw new Error('--step must be a positive integer');
+  if (o.filmstrip > 0 && !o.checkpoints.split(',').includes(o['filmstrip-at'])) {
+    throw new Error(`--filmstrip-at ${o['filmstrip-at']} is not in --checkpoints ${o.checkpoints}`);
+  }
   if (o.port === 4173) throw new Error('port 4173 is reserved for the dev/test server; pick another (default 4195)');
   o.out = resolve(ROOT, o.out ?? `agents/graphics-review/captures/${o.label}`);
   const [vw, vh] = o.viewport.split('x').map(Number);
@@ -67,12 +72,14 @@ function checkBuild(allowStale) {
   const build = statSync(join(ROOT, 'dist/index.html'), { throwIfNoEntry: false });
   if (!build?.isFile()) throw new Error('dist/ missing: run `pnpm build` first');
   if (allowStale) return;
-  for (const dir of ['src', 'assets']) {
+  const inputs = ['index.html', 'vite.config.ts'].map((name) => join(ROOT, name));
+  for (const dir of ['src', 'assets', 'public']) {
     for (const file of readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })) {
-      if (file.isFile() && statSync(join(file.parentPath, file.name)).mtimeMs > build.mtimeMs) {
-        throw new Error(`dist/ older than ${file.name}: run \`pnpm build\` first`);
-      }
+      if (file.isFile()) inputs.push(join(file.parentPath, file.name));
     }
+  }
+  for (const path of inputs) {
+    if (statSync(path).mtimeMs > build.mtimeMs) throw new Error(`dist/ older than ${relative(ROOT, path)}: run \`pnpm build\` first`);
   }
 }
 

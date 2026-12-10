@@ -158,7 +158,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2).filter((a) => a !== '--'), opt = {}, inputs = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--assert' || args[i] === '--summary') opt[args[i].slice(2)] = true;
-    else if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
+    else if (args[i].startsWith('--')) {
+      const value = args[i + 1];
+      if (value === undefined || value.startsWith('--')) { console.error(`missing value for ${args[i]}`); process.exit(2); }
+      opt[args[i].slice(2)] = value; i++;
+    }
     else inputs.push(args[i]);
   }
   const match = opt.match ?? 'canvas';

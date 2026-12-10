@@ -147,7 +147,7 @@ async function freezeSim(write, reason) {
   const { createServer } = await import('vite');
   const server = await createServer({
     root: ROOT,
-    server: { middlewareMode: true, hmr: false, watch: null },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     appType: 'custom',
     logLevel: 'error',
   });
@@ -191,19 +191,20 @@ async function freezeSim(write, reason) {
           (state, cmd) => applyDraftCommandToWorld(state, cmd, CONTENT_REGISTRY),
         );
         if (!result.ok) throw new Error(`${pin.name}: generated replay failed at tick ${result.mismatchTick} ${result.reason ?? ''}`);
-        // Compare the same final state against the old pin using its content hash.
+        // Compare the same final state against the old pin using its content hash. This only covers the golden
+        // replay window, so a match does not prove the content change is hash-only beyond it.
         world.contentHash = pins.content.value;
         const hashOnly = computeStateHash(world) === pin.value;
         gameplayDrift ||= !hashOnly;
-        console.log(`${pin.name} | ${hashOnly ? 'contentHash alone' : 'gameplay drift after contentHash normalization'}`);
+        console.log(`${pin.name} | ${hashOnly ? 'same state within the golden window (contentHash only)' : 'gameplay drift within the golden window'}`);
       }
     }
-    if (gameplayDrift && !reason) {
-      console.error('Review the gameplay drift and supply --write --reason "<justification>" to update the pins.');
+    if (!write) return 1;
+    if (!reason) {
+      console.error(`Explain the ${gameplayDrift ? 'gameplay drift' : 'content change'} with --write --reason "<justification>". Goldens only cover their replay windows.`);
       return 1;
     }
-    if (!write) return 1;
-    if (gameplayDrift) console.log(`Gameplay drift justification: ${reason}`);
+    console.log(`Re-freeze justification: ${reason}`);
     // Keep the old content pin available for normalization if a golden write fails.
     writePins(files.toReversed());
     return 0;
@@ -212,13 +213,24 @@ async function freezeSim(write, reason) {
   }
 }
 
+/** True when the test declares `const DIR|PACK_DIR = resolve(ROOT, 'assets/sprites/<pack>')` in code (comments are ignored). */
+function ownsPack(text, pack) {
+  let owns = false;
+  (function visit(node) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && ['DIR', 'PACK_DIR'].includes(node.name.text)
+      && node.initializer && ts.isCallExpression(node.initializer)
+      && node.initializer.arguments.some((arg) => ts.isStringLiteral(arg) && arg.text === `assets/sprites/${pack}`)) owns = true;
+    ts.forEachChild(node, visit);
+  })(parse(text));
+  return owns;
+}
+
 function findArtTest(pack) {
   if (ART_BIBLE_PACKS.includes(pack)) return `${RENDER_TESTS}/artBible.test.ts`;
-  const owner = new RegExp(`^const (?:PACK_)?DIR = resolve\\(ROOT, 'assets/sprites/${pack}'\\);`, 'm');
   const matches = readdirSync(resolve(ROOT, RENDER_TESTS))
     .filter((name) => name.endsWith('.test.ts'))
     .map((name) => `${RENDER_TESTS}/${name}`)
-    .filter((path) => owner.test(read(path)));
+    .filter((path) => ownsPack(read(path), pack));
   if (matches.length !== 1) {
     throw new Error(`No unique art pin test for ${pack}. Use a boss or unit pack with manifest/image pins; review stage and landmark pins manually.`);
   }
@@ -265,7 +277,7 @@ async function main([mode, ...args]) {
   if (mode === 'art' && values.reason === undefined && /^[a-z0-9][a-z0-9_-]*$/.test(values.pack ?? '')) {
     return freezeArt(values.pack, values.write);
   }
-  throw new Error('Usage: node scripts/freeze.mjs sim [--write [--reason "<justification>"]] | art --pack <id> [--write]');
+  throw new Error('Usage: node scripts/freeze.mjs sim [--write --reason "<justification>"] | art --pack <id> [--write]');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
