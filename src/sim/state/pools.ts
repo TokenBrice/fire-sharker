@@ -24,7 +24,7 @@ import {
   MAX_PICKUPS,
   MAX_PLAYER_SHOTS,
 } from '@sim/constants';
-import { fxSegmentHitsCircle, fxWithinRadius } from '@sim/math/fixed';
+import { fxSegmentHitsCircle, fxWithinRadius, maxInt, minInt } from '@sim/math/fixed';
 
 /** `shield_cell`: Salvage Rig Capacitor cell (`value` = raw Capacitor units). */
 export type PickupKind = 'power' | 'medal' | 'bomb' | 'retrofit_crate' | 'medal_cache' | 'shield_cell';
@@ -177,6 +177,13 @@ export interface PlayerShotSlot {
    * and, with `isShrapnel`, never touches boss parts.
    */
   moduleShot: boolean;
+  /**
+   * Owner position the volley actually left from (the plane, or a live Phantom Echo), stamped by the weapon spawn
+   * paths; the Overhaul boss calibration models the volley around it. `-1` = unstamped (pilots never sit below
+   * `PLAYER_MIN_X_FX` / `PLAYER_MIN_Y_FX`): the calibration falls back to the owner's current position.
+   */
+  fireOwnerX: number;
+  fireOwnerY: number;
 }
 
 export interface EnemySlot {
@@ -423,6 +430,8 @@ export const PLAYER_SHOT_DEFAULTS = {
   bossPartPierce: 0,
   bossCarrySub: -1,
   moduleShot: false,
+  fireOwnerX: -1,
+  fireOwnerY: -1,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 
 export const ENEMY_DEFAULTS = {
@@ -639,6 +648,16 @@ export function enemyMarkedByAt(e: Readonly<EnemySlot>, pilot: 0 | 1, tick: numb
   return tick < (pilot === 0 ? e.markUntilTick0 : e.markUntilTick1);
 }
 
+/**
+ * True when (`x`, `y`) lies within `r` of segment (`x0`, `y0`)–(`x1`, `y1`): a cheap bounding-box rejection (any
+ * point within `r` of the segment lies inside its `r`-inflated box, so the result is identical) before the exact
+ * BigInt swept test.
+ */
+export function segmentFieldCovers(x0: number, y0: number, x1: number, y1: number, x: number, y: number, r: number): boolean {
+  if (x + r < minInt(x0, x1) || x - r > maxInt(x0, x1) || y + r < minInt(y0, y1) || y - r > maxInt(y0, y1)) return false;
+  return fxSegmentHitsCircle(x0, y0, x1, y1, x, y, r);
+}
+
 /** Lowest live slow-field scale covering (`x`, `y`), floored at `SLOW_FIELD_MIN_SCALE_BPS`; `10_000` outside every field. */
 export function slowFieldScaleAt(fields: readonly SlowFieldSlot[], x: number, y: number): number {
   let scale = 10_000;
@@ -647,7 +666,7 @@ export function slowFieldScaleAt(fields: readonly SlowFieldSlot[], x: number, y:
     if (!f.active || f.scaleBps >= scale) continue;
     const inside =
       f.kind === SLOW_FIELD_KIND.SEGMENT
-        ? fxSegmentHitsCircle(f.x0, f.y0, f.x1, f.y1, x, y, f.radiusFx)
+        ? segmentFieldCovers(f.x0, f.y0, f.x1, f.y1, x, y, f.radiusFx)
         : fxWithinRadius(f.x0, f.y0, x, y, f.radiusFx);
     if (inside) scale = f.scaleBps;
   }

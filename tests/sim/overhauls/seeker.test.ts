@@ -443,6 +443,22 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
     rig.step(FIRE);
     expect(drones().filter((d) => d.orbitCenterPilot === 1)).toHaveLength(0);
   });
+
+  it('Escort Ring: a pilot who is no longer Alive loses the whole ring; no drone fights on or guards the partner', () => {
+    for (const status of ['DownedBeacon', 'PendingDeathbomb', 'Eliminated'] as const) {
+      const rig = makeRig(E1 | E2 | E3, { coop: true, x: 120, partnerX: 180 });
+      for (let t = 0; t < 10; t++) rig.step(FIRE);
+      const drones = () => rig.world.pools.playerShots.filter((s) => s.active && s.pilot === 0 && s.shotBehavior === SHOT_BEHAVIOR.ORBIT);
+      expect(drones()).toHaveLength(6);
+      rig.p.status = status;
+      rig.p.beacon.remainingTicks = 10_000;
+      rig.p.deathbombWindowTicks = 10_000;
+      const foe = rig.pin(spawnEnemy(rig.world, 180, PLANE_Y - 24, { radiusPx: 12 }));
+      const dealt = rig.stepDamage(foe, 0);
+      expect(drones(), status).toHaveLength(0);
+      expect(dealt, status).toBe(0);
+    }
+  });
 });
 
 /* ------------------------------------------------------------------ */

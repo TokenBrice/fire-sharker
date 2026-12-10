@@ -645,7 +645,11 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
         spawnOrbiter(ctx, p, prm.orbitRadiusFx ?? 6_144, prm.orbitAngVelAng ?? 12, scaleBps(tierTotal, ORBIT_HIT_DAMAGE_BPS), ESCORT_DRONE_LIFETIME_TICKS, true, ESCORT_DRONE_KIND);
       }
       const partner = world.players[p.pilot === 0 ? 1 : 0];
-      const guard = partner.active && partner.status === 'Alive' && fxWithinRadius(p.x, p.y, partner.x, partner.y, prm.partnerRangeFx ?? 24_576);
+      const guard =
+        world.players[p.pilot].status === 'Alive' &&
+        partner.active &&
+        partner.status === 'Alive' &&
+        fxWithinRadius(p.x, p.y, partner.x, partner.y, prm.partnerRangeFx ?? 24_576);
       let k = 0;
       const partnerCount = prm.partnerOrbitCount ?? 3;
       for (const s of world.pools.playerShots) {

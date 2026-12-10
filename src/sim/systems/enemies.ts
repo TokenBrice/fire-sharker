@@ -473,8 +473,21 @@ function stepPlayerShots(world: WorldState, ctx: V07ShotEmitterContext): void {
     WEAPON_BEHAVIORS[p.weaponId].stepPilot(ctx, p);
   }
   for (const p of world.players) {
+    // A pilot who is not Alive (dead, deathbomb-pending, benched) loses every orbiter: they never fight on alone.
+    if (!p.active || p.status !== 'Alive') {
+      despawnPilotOrbiters(world, p.pilot);
+      continue;
+    }
     const handler: WeaponBehaviorHandler = WEAPON_BEHAVIORS[p.weaponId];
     handler.stepOrbiters(ctx, p);
+  }
+}
+
+/** Retires every live `SHOT_BEHAVIOR.ORBIT` shot of `pilot`. */
+function despawnPilotOrbiters(world: WorldState, pilot: 0 | 1): void {
+  for (const s of world.pools.playerShots) {
+    const shot = s as V07ShotSlotView;
+    if (shot.active && shot.pilot === pilot && shot.shotBehavior === SHOT_BEHAVIOR.ORBIT) shot.active = false;
   }
 }
 
@@ -868,7 +881,8 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     }
     if (def !== undefined) {
       stepEnemyShutter(world, e, def);
-      if (e.shutterOpen) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
+      // A unit already killed this tick (Step-5 arcs, fields, puffs, orbiters) moves but never fires; Step 9 settles it.
+      if (e.shutterOpen && e.hpSub > 0) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
     }
   }
   // Pass 2 — linked mounts: welded to the hull's post-motion position with zero lag (whatever the pool slot order),
@@ -895,7 +909,8 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     const def = e.enemyId === null ? undefined : registry.enemies[e.enemyId];
     if (def !== undefined) {
       stepEnemyShutter(world, e, def);
-      if (e.shutterOpen) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
+      // A unit already killed this tick (Step-5 arcs, fields, puffs, orbiters) moves but never fires; Step 9 settles it.
+      if (e.shutterOpen && e.hpSub > 0) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
     }
   }
 }
