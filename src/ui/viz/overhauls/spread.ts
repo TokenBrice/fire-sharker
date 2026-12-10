@@ -1,7 +1,7 @@
-// Refit v2 — `wpn_spread` (Cyan Shrike) Overhaul preview hook. The Shot Pattern Preview draws the unfocused, level-flight
-// volley, so it models Wall-Bank's side-wall bounce (`wallBounces` on Slipstream II / III). Choke and Breach Cannon act
-// only while focused, Kinetic Fan only while strafing or climbing, and blades / flak need live targets: they preview
-// as the bare tier.
+// Overhauls v3 — `wpn_spread` (Cyan Shrike) Overhaul preview hook. The Shot Pattern Preview draws the unfocused,
+// level-flight volley of a still plane, so it models Wall-Bank's two side-wall bounces (`wallBounces: 2` on Slipstream
+// II / III). Choke and Breach Cannon act only while focused, Kinetic Fan only while strafing or climbing, and blades,
+// flak and the reach cuts need live targets or a range the preview does not draw: they preview as the bare tier.
 import type { OverhaulPreviewHook } from './types';
 
 /** Slipstream II + III (bits 4, 5). */
