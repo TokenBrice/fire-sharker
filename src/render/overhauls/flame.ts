@@ -1,14 +1,18 @@
-// Refit v2 — `wpn_flame` (HG-9 Torch Bulwark) Overhaul visuals (docs/plans/refit-v2.md §6). D-041 flame ramps only.
+// Overhauls v3 — `wpn_flame` (HG-9 Torch Bulwark) Overhaul visuals (docs/plans/overhauls-v3.md §4). D-041 flame ramps only.
 //
 //   NAPALM    Scorched Earth patches: ember rim over the (terrain-gated) scorch decal, glued to the scroll.
-//             Slag Anchors: a charge arc at the flame tip while the local pilot holds still (the anchor sprite is L5).
-//             Firewall: a flickering fire line along every link between consecutive anchors.
+//             Slag Anchors: a charge arc at the (−15% reach) flame tip while the local pilot holds still (the anchor
+//             sprite is L5).
+//             Firewall: a flickering fire line along every link between consecutive anchors; a boss part the wall
+//             crosses (the boss condition) glows with a molten bite ring, a part with only slag on it a dimmer one.
 //   LANCE     Heat Build / White Heat: every heated jet carries a core that whitens step by step with its stamped heat
 //             (4 / 8 readable steps); a nose heat gauge fills with held Focus (local pilots), full White Heat = hot ring;
 //             units a White Heat pilot set burning flicker white-hot. Fireball bursts are the sim's `plasma_burst`
 //             proc (the VFX layer's flame-tinted fireball pop). Everything here is translucent L4d vector work, so the
 //             opaque player-fire core coverage never moves.
-//   BACKDRAFT Thermal Aegis Ring: a faint shared ring around both pilots while the partner link holds.
+//   BACKDRAFT Thermal Aegis Ring: a faint 40 px track of the cutter ring (owner- or midpoint-centred, wider while the
+//             partner link holds); it flares, and the boss part it reaches gets a bite ring, while the ring is on a
+//             boss part (the boss condition). Cut-round bursts are the sim's `cinder_burst` proc.
 //
 // Allocation-free per frame: hoisted style objects and a fixed 4-slot anchor scratch.
 import { getWeaponTier } from '@content/types';
@@ -24,7 +28,9 @@ const WEAPON_ID = 'wpn_flame' as const;
 const LANCE_1 = WEAPON_UPGRADES.wu_flame_lance_1.params;
 const LANCE_2 = WEAPON_UPGRADES.wu_flame_lance_2.params;
 const LANCE_3 = WEAPON_UPGRADES.wu_flame_lance_3.params;
+const NAPALM_1 = WEAPON_UPGRADES.wu_flame_napalm_1.params;
 const NAPALM_2 = WEAPON_UPGRADES.wu_flame_napalm_2.params;
+const NAPALM_3 = WEAPON_UPGRADES.wu_flame_napalm_3.params;
 const AEGIS = WEAPON_UPGRADES.wu_flame_backdraft_3.params;
 const BIT = {
   lance1: 1 << WEAPON_UPGRADES.wu_flame_lance_1.bit,
@@ -36,12 +42,15 @@ const BIT = {
   backdraft3: 1 << WEAPON_UPGRADES.wu_flame_backdraft_3.bit,
 } as const;
 // Mirrors of the sim heat model (`src/sim/systems/weapons/flame.ts`): render may not value-import sim systems.
-const HEAT_STEP_DAMAGE_BPS = 2_000;
-const HEAT_MAX_2 = Math.max(1, Math.floor((LANCE_2.rampMaxBps ?? 8_000) / HEAT_STEP_DAMAGE_BPS));
-const HEAT_MAX_3 = Math.max(1, Math.floor((LANCE_3.rampMaxBps ?? 16_000) / HEAT_STEP_DAMAGE_BPS));
+const HEAT_STEP_DAMAGE_BPS = 2_500;
+const HEAT_MAX_2 = Math.max(1, Math.floor((LANCE_2.rampMaxBps ?? 10_000) / HEAT_STEP_DAMAGE_BPS));
+const HEAT_MAX_3 = Math.max(1, Math.floor((LANCE_3.rampMaxBps ?? 20_000) / HEAT_STEP_DAMAGE_BPS));
 const HEAT_HOLD_2 = Math.max(1, LANCE_2.focusHoldTicks ?? 30);
 const HEAT_HOLD_3 = Math.max(1, LANCE_3.focusHoldTicks ?? 30);
-const STILL_HOLD_TICKS = NAPALM_2.stillHoldTicks ?? 30;
+const STILL_HOLD_TICKS = NAPALM_2.stillHoldTicks ?? 20;
+const LINK_HALF_WIDTH_PX = (NAPALM_3.linkWidthFx ?? 2_048) / FX_SCALE;
+/** Aegis cutter hit radius (the sim's shared orbiter radius, 3 px). */
+const AEGIS_CUTTER_RADIUS_PX = 3;
 const TWO_PI = Math.PI * 2;
 
 const GLOW = { width: 1, color: 0, alpha: 1 };
@@ -130,14 +139,63 @@ function drawFirewall(frame: OverhaulRenderFrame, pilot: number): void {
     }
     g.stroke(CORE);
   }
+  // Walled boss parts (the Firewall boss condition): a link across the part = full bite, slag on it = half.
+  if (n > 0) {
+    for (const e of world.pools.enemies) {
+      if (!e.active || e.hpSub <= 0 || e.bossPartId === null) continue;
+      const ex = px(e.x);
+      const ey = px(e.y);
+      const er = px(e.radiusFx);
+      let strength = 0;
+      for (let i = 0; i < n && strength < 1; i++) {
+        const a = LINK_ANCHORS[i]!;
+        const ar = px(a.anchorRadiusFx) + er;
+        if (strength === 0 && (px(a.x) - ex) ** 2 + (px(a.y) - ey) ** 2 <= ar * ar) strength = 0.5;
+        if (i > 0) {
+          const b = LINK_ANCHORS[i - 1]!;
+          const lr = LINK_HALF_WIDTH_PX + er;
+          if (segDistSq(px(b.x), px(b.y), px(a.x), px(a.y), ex, ey) <= lr * lr) strength = 1;
+        }
+      }
+      if (strength > 0) drawBossBite(frame, e, strength);
+    }
+  }
   for (let i = 0; i < n; i++) LINK_ANCHORS[i] = null;
 }
 
-/** Flame tip (sim px from the nose) the sim plants anchors at: the tier cap, LANCE-scaled while focused. */
+/** Flame tip (sim px from the nose): the tier cap, LANCE-scaled while focused, Scorched-Earth-shortened (−15%). */
 function tipReachPx(p: Readonly<PlayerState>): number {
   const cap = getWeaponTier(WEAPONS.wpn_flame, p.weaponLevel).hardRangeCapFx ?? WEAPONS.wpn_flame.hardRangeCapFx ?? 0;
-  if (!p.focused || (p.upgradeMask & BIT.lance1) === 0) return px(cap);
-  return px(Math.trunc((cap * (LANCE_1.reachBps ?? 10_000)) / 10_000));
+  let reach = 10_000;
+  if (p.focused && (p.upgradeMask & BIT.lance1) !== 0) reach = LANCE_1.reachBps ?? 10_000;
+  if ((p.upgradeMask & BIT.napalm1) !== 0) reach = Math.trunc((reach * (NAPALM_1.reachBps ?? 10_000)) / 10_000);
+  return px(Math.trunc((cap * reach) / 10_000));
+}
+
+/** Squared distance (px²) from (`x`, `y`) to the segment `a`–`b` (float mirror of the sim's segment test). */
+function segDistSq(ax: number, ay: number, bx: number, by: number, x: number, y: number): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len = dx * dx + dy * dy;
+  const t = len > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0;
+  const ex = ax + dx * t - x;
+  const ey = ay + dy * t - y;
+  return ex * ex + ey * ey;
+}
+
+/** A pulsing molten ring around boss part `e`: the Torch's boss condition is met on it (`strength` 0.5 or 1). */
+function drawBossBite(frame: OverhaulRenderFrame, e: Readonly<{ x: number; y: number; radiusFx: number; uid: number }>, strength: number): void {
+  const { g, scale, colors } = frame;
+  const pulse = frame.reducedFlash ? 0 : ((frame.vfxTick + e.uid) >> 2) & 1;
+  GLOW.width = 3 * scale;
+  GLOW.color = colors.sparkTorch!.color;
+  GLOW.alpha = (0.14 + 0.06 * pulse) * strength;
+  const r = (px(e.radiusFx) + 3) * scale;
+  g.circle(px(e.x) * scale, px(e.y) * scale, r).stroke(GLOW);
+  CORE.width = scale;
+  CORE.color = colors.sparkTorchCrest!.color;
+  CORE.alpha = 0.45 * strength;
+  g.circle(px(e.x) * scale, px(e.y) * scale, r).stroke(CORE);
 }
 
 function drawStillCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
@@ -231,23 +289,44 @@ function drawWhiteHeatBurns(frame: OverhaulRenderFrame, pilot: number): void {
   }
 }
 
-function drawAegisLink(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
+/**
+ * Thermal Aegis: a faint track of the cutter ring (owner-centred at 40 px, or midpoint-centred and wider while the
+ * partner is within 96 px); while the ring reaches a boss part (the boss condition) it flares and the part gets a bite.
+ */
+function drawAegisRing(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
+  if (p.status !== 'Alive') return;
   const world = frame.world;
-  const partner = world.players[p.pilot === 0 ? 1 : 0];
-  if (p.status !== 'Alive' || !partner.active || partner.status !== 'Alive') return;
-  const dx = partner.x - p.x;
-  const dy = partner.y - p.y;
-  const range = AEGIS.partnerRangeFx ?? 24_576;
-  if (dx * dx + dy * dy > range * range) return;
   const { g, scale, colors, alpha } = frame;
-  const base = AEGIS.orbitRadiusFx ?? 6_144;
-  const r = px(Math.min(AEGIS.orbitRadiusMaxFx ?? 18_432, base + (Math.floor(Math.sqrt(dx * dx + dy * dy)) >> 1))) * scale;
-  const mx = ((interpX(p, alpha) + interpX(partner, alpha)) / 2) * scale;
-  const my = ((interpY(p, alpha) + interpY(partner, alpha)) / 2) * scale;
-  GLOW.width = scale;
-  GLOW.color = colors.torchRing!.color;
-  GLOW.alpha = 0.2;
-  g.circle(mx, my, r).stroke(GLOW);
+  const partner = world.players[p.pilot === 0 ? 1 : 0];
+  const base = AEGIS.orbitRadiusFx ?? 10_240;
+  let rFx = base;
+  let cx = interpX(p, alpha);
+  let cy = interpY(p, alpha);
+  let linked = false;
+  if (partner.active && partner.status === 'Alive') {
+    const dx = partner.x - p.x;
+    const dy = partner.y - p.y;
+    const range = AEGIS.partnerRangeFx ?? 24_576;
+    if (dx * dx + dy * dy <= range * range) {
+      linked = true;
+      rFx = Math.min(AEGIS.orbitRadiusMaxFx ?? 22_528, base + (Math.floor(Math.sqrt(dx * dx + dy * dy)) >> 1));
+      cx = (cx + interpX(partner, alpha)) / 2;
+      cy = (cy + interpY(partner, alpha)) / 2;
+    }
+  }
+  const r = px(rFx);
+  let onBoss = false;
+  for (const e of world.pools.enemies) {
+    if (!e.active || e.hpSub <= 0 || e.bossPartId === null) continue;
+    const reach = r + px(e.radiusFx) + AEGIS_CUTTER_RADIUS_PX;
+    if ((px(e.x) - cx) ** 2 + (px(e.y) - cy) ** 2 > reach * reach) continue;
+    onBoss = true;
+    drawBossBite(frame, e, 1);
+  }
+  GLOW.width = (onBoss ? 2 : 1) * scale;
+  GLOW.color = onBoss ? colors.sparkTorchCrest!.color : colors.torchRing!.color;
+  GLOW.alpha = onBoss ? (frame.reducedFlash ? 0.4 : 0.35 + 0.1 * ((frame.vfxTick >> 2) & 1)) : linked ? 0.2 : 0.12;
+  g.circle(cx * scale, cy * scale, r * scale).stroke(GLOW);
 }
 
 export function drawFlameOverhauls(frame: OverhaulRenderFrame): void {
@@ -259,7 +338,7 @@ export function drawFlameOverhauls(frame: OverhaulRenderFrame): void {
     const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
     if ((mask & BIT.napalm1) !== 0) drawPatches(frame, p.pilot);
     if ((mask & BIT.napalm3) !== 0) drawFirewall(frame, p.pilot);
-    if ((mask & BIT.backdraft3) !== 0) drawAegisLink(frame, p);
+    if ((mask & BIT.backdraft3) !== 0) drawAegisRing(frame, p);
     const max = heatMax(mask);
     if (max > 0) drawHeatedJets(frame, p.pilot);
     if ((mask & BIT.lance3) !== 0) drawWhiteHeatBurns(frame, p.pilot);

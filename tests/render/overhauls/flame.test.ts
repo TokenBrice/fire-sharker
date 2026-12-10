@@ -1,7 +1,8 @@
 /**
- * Refit v2 Wave 2 — `wpn_flame` Overhaul render hook (`drawFlameOverhauls`): draws Scorched Earth patches, Firewall
- * links, the Aegis partner ring, heated LANCE jets that whiten with heat, the local-only heat gauge and stillness cue,
- * the White Heat burn flicker, nothing for a bare Torch, and only from `RUNTIME_COLORS` flame / hot-spark entries.
+ * Overhauls v3 — `wpn_flame` Overhaul render hook (`drawFlameOverhauls`): draws Scorched Earth patches, Firewall
+ * links and the walled-boss bite, the Aegis ring track (wider with the partner, flaring on a boss part), heated LANCE
+ * jets that whiten with heat, the local-only heat gauge and stillness cue, the White Heat burn flicker, nothing for a
+ * bare Torch, and only from `RUNTIME_COLORS` flame / hot-spark entries, all translucent.
  */
 import type { Graphics } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
@@ -126,7 +127,7 @@ describe('drawFlameOverhauls', () => {
     expect(remote.strokes).toBe(all.strokes - 1);
   });
 
-  it('draws the Aegis partner ring only while the partner is within 96 px', () => {
+  it('draws the Aegis ring track: faint around the pilot, brighter around both pilots while the partner is within 96 px', () => {
     const world = makeWorld(bit('wu_flame_backdraft_1') | bit('wu_flame_backdraft_2') | bit('wu_flame_backdraft_3'), true);
     const near = recorder();
     drawFlameOverhauls(frame(world, near));
@@ -134,7 +135,54 @@ describe('drawFlameOverhauls', () => {
     world.players[1].x = world.players[1].prevX = 260 * FX_SCALE;
     const far = recorder();
     drawFlameOverhauls(frame(world, far));
-    expect(far.strokes).toBe(0);
+    expect(far.strokes).toBe(1);
+    expect(far.alphas[0]!).toBeLessThan(near.alphas[0]!);
+    expect(far.colors).toEqual([RUNTIME_COLORS.torchRing.color]);
+  });
+
+  it('boss condition cues: the Aegis ring on a boss part flares and bites it; a part out of reach gets nothing', () => {
+    const world = makeWorld(bit('wu_flame_backdraft_1') | bit('wu_flame_backdraft_2') | bit('wu_flame_backdraft_3'));
+    const part = world.pools.enemies[allocBossEnemy(world)]!;
+    part.hpSub = 1_000;
+    part.bossPartId = 'boss_s1_colossus_turret_fl';
+    part.radiusFx = 20 * FX_SCALE;
+    part.x = 135 * FX_SCALE;
+    part.y = 240 * FX_SCALE; // 60 px ahead: inside 40 + 20 + 3 px
+    const on = recorder();
+    drawFlameOverhauls(frame(world, on));
+    expect(on.strokes).toBe(3);
+    for (const c of on.colors) expect(FLAME_COLORS.has(c), c.toString(16)).toBe(true);
+    for (const a of on.alphas) expect(a).toBeLessThan(1);
+    part.y = 200 * FX_SCALE;
+    const off = recorder();
+    drawFlameOverhauls(frame(world, off));
+    expect(off.strokes).toBe(1);
+  });
+
+  it('boss condition cues: a Firewall link across a boss part bites it fully, slag alone half as bright', () => {
+    const world = makeWorld(bit('wu_flame_napalm_1') | bit('wu_flame_napalm_2') | bit('wu_flame_napalm_3'));
+    const part = world.pools.enemies[allocBossEnemy(world)]!;
+    part.hpSub = 1_000;
+    part.bossPartId = 'boss_s1_colossus_turret_fl';
+    part.radiusFx = 20 * FX_SCALE;
+    part.x = 135 * FX_SCALE;
+    part.y = 60 * FX_SCALE;
+    plantAnchor(world, 120, 60, 10);
+    const half = recorder();
+    drawFlameOverhauls(frame(world, half, 0));
+    expect(half.strokes).toBe(2);
+    const halfAlpha = Math.max(...half.alphas);
+    plantAnchor(world, 170, 60, 50);
+    const full = recorder();
+    drawFlameOverhauls(frame(world, full, 0));
+    // link glow + core + tongues, then the bite (glow + core).
+    expect(full.strokes).toBe(5);
+    expect(Math.max(...full.alphas.slice(3))).toBeGreaterThan(halfAlpha);
+    part.x = 30 * FX_SCALE;
+    part.y = 200 * FX_SCALE;
+    const none = recorder();
+    drawFlameOverhauls(frame(world, none, 0));
+    expect(none.strokes).toBe(3);
   });
 
   it('heated LANCE jets carry a translucent core that whitens step by step with their stamped heat', () => {
