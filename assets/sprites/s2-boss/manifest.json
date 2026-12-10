@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (s2-boss, r1b crane-fortress)",
  "image": "sheet.png",
- "imageSha256": "10696a05f9de86dbb87078a2e2cdffdcf67204cd259df616190e31d1c6351bbe",
+ "imageSha256": "50ba36639e7b1a825fdd65e1d8d6a55eea4d3a8a88a343b07a526b8ca7ad42ab",
  "dirSets": [
   {
    "base": "v8b_c2_turret",

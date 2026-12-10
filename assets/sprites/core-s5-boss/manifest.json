@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (core-s5-boss, k5 cryo crawler-carrier)",
  "image": "sheet.png",
- "imageSha256": "09725f7fe1684926b7ffa5695a4e70540329f0aeef6092bb028c923383a90a3f",
+ "imageSha256": "942c69f94963ecc90d155a5757a47f6b04fe924ed8515cae0659b4c75d725f16",
  "dirSets": [
   {
    "base": "v8b_s5_gun",
