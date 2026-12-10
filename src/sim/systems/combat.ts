@@ -1852,7 +1852,8 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       dmg = handler.hitDamageSub(ctx, shooter, shot, e, dmg);
 
       let armored = false;
-      const coreDmg = armoredCoreDamage(world, e, dmg, registry);
+      // Rail Cannon slug (D-072): an armored core takes the full hit and the slug keeps piercing.
+      const coreDmg = shot.coreArmorBypass ? null : armoredCoreDamage(world, e, dmg, registry);
       if (coreDmg !== null) {
         // Armored core: `coreArmorMultBps` damage (NEVER bypassed by armorPenBps!) and pierce stops here.
         dmg = coreDmg;
@@ -1864,7 +1865,9 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       }
       // Stop pierce on any boss part so innate pierce shreds waves without double-hitting stacked turrets.
       if (e.bossPartId !== null) {
-        shot.pierceRemaining = 0;
+        // Breach / Rail Cannon slugs pass through `bossPartPierce` boss parts before a part stops them.
+        if (shot.bossPartPierce > 0) shot.bossPartPierce -= 1;
+        else shot.pierceRemaining = 0;
         // Overhaul boss calibration: the volley realizes exactly T(mask) × the bare tier on this part (mask 0 = ×1).
         if (shot.upgradeMask !== 0) dmg = scaleBps(dmg, overhaulBossHitScaleBps(registry, handler, shooter, shot, e, shot.firedFocused));
         dmg = applyBossBudget(world, registry, shooter, dmg);

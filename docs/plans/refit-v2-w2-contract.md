@@ -69,6 +69,17 @@ Both `getLiveOverhaulContext` (combat.ts) and `getOverhaulContext` (shared.ts) i
 Decoy seam: `p.echoTicks > 0` with `echoX/Y` redirects non-boss `'aimed'` volleys to the nearer echo. M2 owns
 Phantom Echo, so weapon seats only read it.
 
+## Shot flags and Phantom Echo (integrator, before W2)
+
+- `shot.bossPartPierce`: boss parts the shot passes through before a boss part stops its pierce (default 0 = stop
+  at the first part). Set `pierceRemaining` high enough too. Breach Cannon uses 1; Rail Cannon uses as many as it needs.
+- `shot.coreArmorBypass`: an armored boss core (hardpoints standing) takes the full hit and the shot keeps piercing.
+  Only the Rail Cannon slug (`wu_beam_rail_3`, D-072) may set it. Calibration and the boss rail still apply.
+- Phantom Echo (M2): while a pilot's echo lives, `weapons.ts` calls your `fire()` with `p.x`/`p.y` temporarily set
+  to the echo position and restores them afterwards. Spawn shots from `p.x`/`p.y` inside `fire()`; keep
+  plane-relative state (orbit centres, rings, partner links, reticles that follow the plane) in `stepPilot`, where
+  `p.x`/`p.y` is always the plane. Never cache `p.x`/`p.y` from `fire()` as the plane position.
+
 ## Calibration (boss rail)
 
 - Overhaul boss hits are scaled by `T(mask) × E(0) / E(mask)` in `overhaulBossHitScaleBps`.

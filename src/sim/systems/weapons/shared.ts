@@ -141,6 +141,8 @@ export function initV07ShotFields(shot: V07ShotSlotView, tick: number, upgradeMa
   shot.spawnedTick = tick;
   shot.firedFocused = false;
   shot.orbitCenterPilot = -1;
+  shot.coreArmorBypass = false;
+  shot.bossPartPierce = 0;
 }
 
 /** Ring-capacity `hitUids` push: evicts the oldest uid once `MAX_SHOT_HIT_UIDS` are present (never grows past 8). */

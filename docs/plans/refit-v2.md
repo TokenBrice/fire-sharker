@@ -282,4 +282,7 @@ Handoff (task report, under 400 words): status, base and head SHAs, changed path
 
 | Step | SHA | Notes |
 | --- | --- | --- |
-| Plan commit | (this commit) | Base for W1 |
+| Plan commit | `49efba6`, `41175c5` | Base for W1 (seat branches renamed flat: `refit-v2/…` clashes with the `refit-v2` ref) |
+| W1 merge | `33b1e42`, `4e3776c` | F1b then F1a; six test-only conflicts (ID renames) resolved by combining both sides |
+| W1 integration | `0e4ecbc` | `onGraze` / `onBomb` handler hooks, dead kill-chain grace field dropped, schema 7 pins, re-freeze `CONTENT_HASH` 367_953_586 + 16 goldens. Known red until W2: `v07Balance` classic_s3 beam (4_233 t), `v07TtkEnvelope` Classic cells + extremes, 7 `v07Baselines` Capstone coverage pins; F1b lowered the `readability` Wasp floor 9_000 → 7_000 (restore in W3) |
+| Pre-W2 | (this commit) | Shot flags `coreArmorBypass` / `bossPartPierce` honoured in `combat.ts`; Phantom Echo fire-origin rule in the W2 contract; goldens re-frozen (hash-only) |

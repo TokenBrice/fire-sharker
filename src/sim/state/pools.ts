@@ -163,6 +163,10 @@ export interface PlayerShotSlot {
   firedFocused: boolean;
   /** N3 orbit centre: `-1` = owner, `0` / `1` = that pilot, `2` = midpoint of both alive pilots (falls back to the owner). */
   orbitCenterPilot: number;
+  /** Hits an armored boss core at full rate and keeps piercing (Rail Cannon slug only, D-072). */
+  coreArmorBypass: boolean;
+  /** Boss parts this shot may pass through before a boss part stops its pierce (Breach Cannon, Rail Cannon). */
+  bossPartPierce: number;
 }
 
 export interface EnemySlot {
@@ -405,6 +409,8 @@ export const PLAYER_SHOT_DEFAULTS = {
   spawnedTick: 0,
   firedFocused: false,
   orbitCenterPilot: -1,
+  coreArmorBypass: false,
+  bossPartPierce: 0,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 
 export const ENEMY_DEFAULTS = {
