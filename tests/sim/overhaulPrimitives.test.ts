@@ -1186,6 +1186,9 @@ describe('W8a — two-state boss target (floor → peak by condition, D-076)', (
     // Signed deltas: a cost may take the floor under 1.00×, never under the 0.85× band floor; peaks stop at 1.60×.
     const tables = withCards({
       ...Object.fromEntries(WEAPON_UPGRADES_BY_WEAPON.wpn_spread.map((id) => [id, { bossTargetCeilingBps: 16_000 }])),
+      // Pinned here so the arithmetic below does not follow the live Shrike seeds.
+      wu_spread_buckshot_1: { bossFloorDeltaBps: 600, bossPeakDeltaBps: 600, bossTargetCeilingBps: 16_000 },
+      wu_spread_buckshot_2: { bossFloorDeltaBps: 600, bossPeakDeltaBps: 600, bossTargetCeilingBps: 16_000 },
       wu_spread_buckshot_3: { bossFloorDeltaBps: -2_500, bossPeakDeltaBps: 4_000, bossTargetCeilingBps: 16_000 },
     });
     const buckshot = fam(0, 3);
