@@ -50,10 +50,11 @@ const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
  * Refit v2 W2 (`2_525_250_172`: the 45 cards live, the six W2 Modules, card text/param tuning), re-pinned by Refit v2
  * W5 (`844_924_643`: Breach Cannon / Rail Cannon summaries after the council's overkill-carry fix), re-pinned by Refit v2
  * W6 (`378_988_144`: Torch Bulwark LANCE Heat Build / White Heat, D-075), re-pinned by Overhauls v3 W8a
- * (`1_958_042_726`: two-state boss calibration fields enter the hash, D-076; live boss damage unchanged).
- * Prior pins: Refit v2 W6 `378_988_144`, Refit v2 W5 `844_924_643`, Refit v2 W2 `2_525_250_172`, Refit v2 W1 `367_953_586`, v0.9 g1 `4_176_859_040`, v0.9 f1 `1_206_417_745`, v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
+ * (`1_958_042_726`: two-state boss calibration fields enter the hash, D-076; live boss damage unchanged), re-pinned by
+ * Refit v2 W9 (`2_831_321_808`: card strings shortened to fit the Refit Bay, text only).
+ * Prior pins: Overhauls v3 W8a `1_958_042_726`, Refit v2 W6 `378_988_144`, Refit v2 W5 `844_924_643`, Refit v2 W2 `2_525_250_172`, Refit v2 W1 `367_953_586`, v0.9 g1 `4_176_859_040`, v0.9 f1 `1_206_417_745`, v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 1_958_042_726;
+const CONTENT_HASH_V07_REFREEZE_2 = 2_831_321_808;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */
