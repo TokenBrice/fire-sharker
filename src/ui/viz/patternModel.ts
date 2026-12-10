@@ -59,7 +59,7 @@ export type AnchorVariant = 'slag' | 'tesla' | 'beacon' | 'flare';
 /** N3 `ORBIT` visual variants (ring track + orbiter pips). */
 export type OrbitVariant = 'blades' | 'aegis' | 'escort' | 'whirls';
 /** Capstone surges with a dedicated full-field signature. */
-export type CapstoneSurge = 'sunspear' | 'rail_cannon' | 'dragon_breath' | 'breach_cannon' | 'mirv_circus';
+export type CapstoneSurge = 'rail_cannon' | 'dragon_breath' | 'breach_cannon' | 'mirv_circus';
 
 interface CardVisual {
   readonly fuse?: FuseVariant;
@@ -71,7 +71,7 @@ interface CardVisual {
 /**
  * Card → preview signature table. Every `primitive: 'fuse' | 'anchor' | 'orbit'` card maps to the
  * matching N1/N2/N3 signature (checked in `tests/render/overhaulPreview.test.ts`); 5 Capstones carry
- * a dedicated surge (Sunspear lance, Rail Cannon slug, Dragon Breath wall, Breach Cannon cone, MIRV circus).
+ * a dedicated surge (Rail Cannon slug, Dragon Breath wall, Breach Cannon cone, MIRV circus).
  */
 export const OVERHAUL_CARD_VISUALS: Readonly<Partial<Record<WeaponUpgradeId, CardVisual>>> = {
   // Refit v2 Wave 1: empty — the pre-v2 signatures belonged to retired cards. Each weapon seat adds its cards'
@@ -300,7 +300,6 @@ const VARIANT_LABEL: Readonly<Record<OverhaulSignature['variant'], string>> = {
   aegis: 'AEGIS RING',
   escort: 'ESCORT',
   whirls: 'WHIRLS',
-  sunspear: 'SUNSPEAR',
   rail_cannon: 'RAIL CANNON',
   dragon_breath: 'DRAGON BREATH',
   breach_cannon: 'BREACH CANNON',
@@ -344,7 +343,7 @@ export const OVERHAUL_FEATURE = {
   anchor: 8,
   /** N3 `ORBIT` ring track & orbiters. */
   orbit: 16,
-  /** Capstone surges (Sunspear, Rail Cannon, Dragon Breath, Breach Cannon band). */
+  /** Capstone surges (Rail Cannon, Dragon Breath, Breach Cannon band). */
   surge: 32,
   /** On-hit flourishes (shrapnel, splash, arc chains, burns). */
   behavior: 64,
@@ -857,8 +856,6 @@ export class PatternSim {
   private readonly cooldown: number;
   private readonly behaviors: readonly PreviewBehavior[];
   private readonly extraPierce: number;
-  /** Lane dropped by Sunspear (`nozzlePairDelta: -1` → widest outer nozzle pair), or `-1`. */
-  private readonly droppedLane: number;
   /** Tier has a dedicated Cruise emitter (`shotClass 3`); otherwise every 4th micro is the carrier. */
   private readonly hasCruiseLane: boolean;
 
@@ -884,23 +881,7 @@ export class PatternSim {
     this.hardRangeCapPx = tierCapFx > 0 ? Math.round(tierCapFx / FX_SCALE) : 0;
     this.reach = weaponReach(cfg.weaponId, this.level);
     this.targets = PREVIEW_TARGET_XS.map((x) => ({ x, y: PREVIEW_TARGET_Y, flash: 0, burn: 0 }));
-    let dropped = -1;
-    if (this.spec.surge?.surge === 'sunspear' && (this.spec.surge.card.params.nozzlePairDelta ?? 0) < 0) {
-      let widest = 0;
-      this.emitters.forEach((e, lane) => {
-        if (e.count === 2 && e.spreadAng > widest) {
-          widest = e.spreadAng;
-          dropped = lane;
-        }
-      });
-    }
-    this.droppedLane = dropped;
     this.hasCruiseLane = this.emitters.some((e) => (e.shotClass ?? 0) === 3);
-  }
-
-  /** Sunspear Capstone: full-screen piercing center lance is live. */
-  get sunspear(): boolean {
-    return this.spec.surge?.surge === 'sunspear';
   }
 
   /** Dragon Breath Capstone: every `periodTicks` all tendrils lock forward for `durationTicks`. */
@@ -1022,7 +1003,6 @@ export class PatternSim {
     const bounceFamily = spec.wallBounces?.familyIndex ?? -1;
 
     this.emitters.forEach((e, lane) => {
-      if (lane === this.droppedLane) return;
       const speedFx = spec.speedBps === BPS ? e.speedFx : divTrunc(e.speedFx * spec.speedBps, BPS);
       const spreadAng = spec.coneBps === BPS ? e.spreadAng : divTrunc(e.spreadAng * spec.coneBps, BPS);
       const effectiveRangeFx = capFx > 0 ? Math.min(e.rangeFx, capFx) : e.rangeFx;
@@ -1121,24 +1101,6 @@ export class PatternSim {
 
     this.fireExtraLanes();
     this.fireFuseOrb(volley);
-    if (this.sunspear) {
-      // Full-screen piercing lance: every volley scorches every target inside the center column.
-      for (const t of this.targets) {
-        if (Math.abs(t.x - PREVIEW_PLAYER_X) > PREVIEW_TARGET_R + 3) continue;
-        t.flash = 4;
-        this.sparks.push({
-          x: t.x,
-          y: t.y + PREVIEW_TARGET_R,
-          x2: t.x,
-          y2: t.y,
-          age: 0,
-          kind: 'hit',
-          family: this.spec.surge?.familyIndex ?? -1,
-          feature: OVERHAUL_FEATURE.surge,
-        });
-      }
-    }
-
     if (this.weaponId === 'wpn_flamer') {
       this._flamerTick += this.cooldown;
     }

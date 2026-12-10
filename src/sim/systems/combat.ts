@@ -2258,7 +2258,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
   }
 }
 
-function stepHazardsAndBurn(world: WorldState): void {
+function stepHazardsAndBurn(world: WorldState, ctx: V07ShotEmitterContext): void {
   const enemies = world.pools.enemies;
   // Scroll active ground napalm zones with terrain and refresh per-enemy burn (max DPS wins, never stacked).
   for (const h of world.pools.hazards) {
@@ -2301,6 +2301,8 @@ function stepHazardsAndBurn(world: WorldState): void {
     if (e.hpSub <= 0) {
       recordPilotKill(burner);
       setPendingKillWeaponLevel(world, e.uid, 0);
+      // Refit v2 burn-kill hook (White Heat fireballs), before `settleKills` frees the slot.
+      WEAPON_BEHAVIORS[burner.weaponId].onBurnKill?.(ctx, burner, e);
     }
   }
 }
@@ -2689,7 +2691,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
 export function stepPlayerDamageAndKills(world: WorldState, registry: ContentRegistry, ctx: V07ShotEmitterContext): void {
   stepOrdnanceIntercepts(world, registry);
   stepShotsVsEnemies(world, registry, ctx);
-  stepHazardsAndBurn(world);
+  stepHazardsAndBurn(world, ctx);
   settleKills(world, registry);
 }
 

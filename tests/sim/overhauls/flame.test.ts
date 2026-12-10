@@ -2,7 +2,9 @@
  * Refit v2 Wave 2 — HG-9 Torch Bulwark (`wpn_flame`) Overhauls (docs/plans/refit-v2.md §6), driven through the real
  * `stepWorld` on a quiet Core S1 (no stage events):
  *
- *   LANCE     Jet Lance (focused cone / reach / pierce; unfocused = bare) · Pressure Build ramp + reset · Sunspear.
+ *   LANCE     Jet Lance (focused cone / reach / pierce; unfocused = bare) · Heat Build ramp, dump on release, kept
+ *             through Afterburner dashes and Strafe Rails · White Heat ignition, fireball bursts and their chain cap ·
+ *             heat on boss parts ramps inside the calibrated share.
  *   NAPALM    Scorched Earth patches JAM ground (never air, never a boss core) · Slag Anchors on standing still ·
  *             Firewall links (slow field, air ignition).
  *   BACKDRAFT Ordnance Cutter · Return to Sender (reflect + mine air burst) · Thermal Aegis Ring partner midpoint.
@@ -12,9 +14,10 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { getWeaponTier, type ContentRegistry, type SectorDef, type WeaponId, type WeaponLevel } from '@content/types';
 import { UPGRADE_MASK_ALL, WEAPON_UPGRADES, isLegalUpgradeMask } from '@content/weaponUpgrades';
-import { BPS_ONE, FX_SCALE, PLAYFIELD_H_FX } from '@sim/constants';
+import { BPS_ONE, FX_SCALE } from '@sim/constants';
 import { fxFromInt } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
+import { getEvents } from '@sim/state/events';
 import {
   allocBossEnemy,
   allocEnemy,
@@ -25,7 +28,18 @@ import {
   type PlayerShotSlot,
 } from '@sim/state/pools';
 import { INPUT_BIT, computeStateHash, createWorldState, type WorldState } from '@sim/state/world';
-import { ANCHOR_STATE, ORBIT_CENTER, SHOT_BEHAVIOR, WEAPON_BEHAVIORS, type V07WeaponTables } from '@sim/systems/weapons/index';
+import { installPilotModules } from '@sim/systems/refitOffer';
+import {
+  ANCHOR_STATE,
+  ORBIT_CENTER,
+  SHOT_BEHAVIOR,
+  WEAPON_BEHAVIORS,
+  type V07PilotWeaponView,
+  type V07ShotEmitterContext,
+  type V07ShotSlotView,
+  type V07WeaponTables,
+} from '@sim/systems/weapons/index';
+import { overhaulBossTargetBps } from '@sim/systems/weapons/shared';
 import { createV07WorldInit } from '../bots/campaignBots';
 import { createTestRegistry } from '../helpers/testRegistry';
 
@@ -121,10 +135,6 @@ function volleyAt(world: WorldState, input: number): PlayerShotSlot[] {
   return liveShots(world).filter((s) => s.spawnedTick === tick && s.genDepth === 0 && s.shotBehavior === SHOT_BEHAVIOR.STANDARD);
 }
 
-function reachOf(s: PlayerShotSlot): number {
-  return s.hardRangeCapFx > 0 ? Math.min(s.rangeFx, s.hardRangeCapFx) : s.rangeFx;
-}
-
 function napalmPatches(world: WorldState, pilot: 0 | 1 = 0) {
   return world.pools.hazards.filter((h) => h.active && h.kind === 'napalm' && h.pilot === pilot);
 }
@@ -147,7 +157,7 @@ function tierTotal(level: WeaponLevel): number {
 /* LANCE (FOCUS)                                                       */
 /* ------------------------------------------------------------------ */
 
-describe('wpn_flame LANCE — Jet Lance / Pressure Build / Sunspear', () => {
+describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
   const sig = (shots: PlayerShotSlot[]) => shots.map((s) => [s.x, s.vx, s.vy, s.damageSub, s.pierceRemaining, s.maxAgeTicks, s.rangeFx, s.hardRangeCapFx].join(',')).sort();
 
   it('Jet Lance: unfocused fire is the bare volley; focused fire narrows the cone 50%, adds 40% reach and +1 pierce', () => {
@@ -169,61 +179,289 @@ describe('wpn_flame LANCE — Jet Lance / Pressure Build / Sunspear', () => {
     }
   });
 
-  it('Pressure Build: each 60 t of unbroken Focus adds +50 px reach and +1 pierce (2 steps max); releasing resets', () => {
+  it('Heat Build keeps the Jet Lance geometry (no Pressure reach or pierce): the cone, reach and pierce never grow with heat', () => {
+    const jet = volleyAt(makeWorld(fam(LANCE, 1)), FOCUS);
     const world = makeWorld(fam(LANCE, 2));
-    const first = volleyAt(world, FOCUS);
-    const baseReach = reachOf(first[0]!);
-    const basePierce = first[0]!.pierceRemaining;
-    step(world, FOCUS, 0, 59);
-    const step1 = volleyAt(world, FOCUS);
-    expect(world.players[0].focusHeldTicks).toBe(61);
-    expect(reachOf(step1[0]!)).toBe(baseReach + 50 * PX);
-    expect(step1[0]!.pierceRemaining).toBe(basePierce + 1);
-    step(world, FOCUS, 0, 120);
-    const step2 = volleyAt(world, FOCUS);
-    expect(reachOf(step2[0]!)).toBe(baseReach + 100 * PX);
-    expect(step2[0]!.pierceRemaining).toBe(basePierce + 2);
-    step(world, FIRE);
-    const again = volleyAt(world, FOCUS);
-    expect(reachOf(again[0]!)).toBe(baseReach);
-    expect(again[0]!.pierceRemaining).toBe(basePierce);
+    step(world, FOCUS, 0, 200);
+    const hot = volleyAt(world, FOCUS);
+    expect(hot[0]!.heatSteps).toBe(4);
+    expect(sig(hot)).toEqual(sig(jet));
+    const capstone = makeWorld(fam(LANCE, 3));
+    step(capstone, FOCUS, 0, 300);
+    const white = volleyAt(capstone, FOCUS);
+    expect(white[0]!.heatSteps).toBe(8);
+    expect(sig(white)).toEqual(sig(jet));
   });
 
-  it('Sunspear: after 60 t of Focus the center jet flies full-screen with 99+ pierce and Lv 4+ trades the outer pair', () => {
-    const world = makeWorld(fam(LANCE, 3));
-    const early = volleyAt(world, FOCUS);
-    expect(early.every((s) => s.hardRangeCapFx > 0)).toBe(true);
-    step(world, FOCUS, 0, 60);
-    const spear = volleyAt(world, FOCUS);
-    expect(spear).toHaveLength(early.length - 2);
-    const core = spear.filter((s) => s.hardRangeCapFx === 0);
-    expect(core).toHaveLength(1);
-    expect(core[0]!.rangeFx).toBe(PLAYFIELD_H_FX);
-    expect(core[0]!.pierceRemaining).toBeGreaterThanOrEqual(99);
-    expect(core[0]!.pierceRemaining).toBeGreaterThan(Math.max(...spear.filter((s) => s.hardRangeCapFx > 0).map((s) => s.pierceRemaining)) + 90);
-    // Unfocused, the Capstone owner fires the bare tier again.
-    expect(volleyAt(world, FIRE)).toHaveLength(early.length);
-
-    // Lv 3 keeps every nozzle.
-    const lv3 = makeWorld(fam(LANCE, 3), 3);
-    step(lv3, FOCUS, 0, 61);
-    const lv3Spear = volleyAt(lv3, FOCUS);
-    expect(lv3Spear).toHaveLength(5);
-    expect(lv3Spear.filter((s) => s.hardRangeCapFx === 0)).toHaveLength(1);
+  it('Heat Build: every 30 t of unbroken Focus stamps one more heat step on the jet (max 4); releasing FOCUS dumps it', () => {
+    const world = makeWorld(fam(LANCE, 2));
+    const heat = (shots: PlayerShotSlot[]) => [...new Set(shots.map((s) => s.heatSteps))];
+    expect(heat(volleyAt(world, FOCUS))).toEqual([0]);
+    step(world, FOCUS, 0, 28);
+    expect(heat(volleyAt(world, FOCUS))).toEqual([1]);
+    expect(world.players[0].focusHeldTicks).toBe(30);
+    step(world, FOCUS, 0, 29);
+    expect(heat(volleyAt(world, FOCUS))).toEqual([2]);
+    step(world, FOCUS, 0, 200);
+    expect(heat(volleyAt(world, FOCUS))).toEqual([4]);
+    // Unfocused fire carries no heat, and the release dumps it: Focus starts again from 0.
+    expect(heat(volleyAt(world, FIRE))).toEqual([0]);
+    expect(heat(volleyAt(world, FOCUS))).toEqual([0]);
+    // Jet Lance alone never builds heat.
+    const jet = makeWorld(fam(LANCE, 1));
+    step(jet, FOCUS, 0, 200);
+    expect(heat(volleyAt(jet, FOCUS))).toEqual([0]);
   });
 
-  it('Sunspear reaches a target past the capped (Pressure-extended) Lv 1 jet', () => {
-    const hitAfter = (mask: number): boolean => {
-      const world = makeWorld(mask, 1);
-      const far = spawnEnemy(world, PLAYER_X_PX, 20, 'air');
-      for (let t = 0; t < 110; t++) {
+  it('heat is stamped at fire time: a jet in flight keeps its heat after FOCUS is released', () => {
+    const world = makeWorld(fam(LANCE, 2));
+    step(world, FOCUS, 0, 200);
+    const hot = volleyAt(world, FOCUS);
+    step(world, 0);
+    expect(world.players[0].focusHeldTicks).toBe(0);
+    for (const s of hot) {
+      expect(s.active).toBe(true);
+      expect(s.heatSteps).toBe(4);
+    }
+  });
+
+  it('heat adds +20% per step vs non-boss targets (+80% at full Heat Build heat); boss parts follow the calibrated ramp', () => {
+    const world = makeWorld(fam(LANCE, 2));
+    const handler = WEAPON_BEHAVIORS.wpn_flame;
+    const ctx = { world, tables: TABLES } as unknown as V07ShotEmitterContext;
+    const p = world.players[0] as unknown as V07PilotWeaponView;
+    const shot = volleyAt(world, FOCUS)[0]! as V07ShotSlotView;
+    const air = spawnEnemy(world, 10, 10, 'air');
+    for (const steps of [0, 1, 2, 3, 4]) {
+      shot.heatSteps = steps;
+      expect(handler.hitDamageSub(ctx, p, shot, air, 1_000)).toBe(1_000 + 200 * steps);
+    }
+    // Children / anchors / orbiters never carry heat.
+    shot.genDepth = 1;
+    expect(handler.hitDamageSub(ctx, p, shot, air, 1_000)).toBe(1_000);
+  });
+
+  it('live: a held-Focus Heat Build jet lands ~1.8× the Jet Lance damage on a non-boss target once heat is full', () => {
+    const dealt = (mask: number): number => {
+      const world = makeWorld(mask);
+      const target = spawnEnemy(world, PLAYER_X_PX, PLAYER_Y_PX - 80, 'air', 2_000_000_000, 10);
+      let measured = 0;
+      for (let t = 0; t < 300; t++) {
+        const before = target.hpSub;
         step(world, FOCUS);
-        pin(far, PLAYER_X_PX, 20);
+        if (t >= 180) measured += before - target.hpSub;
+        pin(target, PLAYER_X_PX, PLAYER_Y_PX - 80);
       }
-      return far.hpSub < far.maxHpSub;
+      return measured;
     };
-    expect(hitAfter(fam(LANCE, 3))).toBe(true);
-    expect(hitAfter(fam(LANCE, 2))).toBe(false);
+    const ratio = dealt(fam(LANCE, 2)) / dealt(fam(LANCE, 1));
+    expect(ratio).toBeGreaterThan(1.75);
+    expect(ratio).toBeLessThan(1.85);
+  });
+
+  it('Afterburner: a dash with FOCUS held keeps the heat; a dash without FOCUS dumps it', () => {
+    const run = (dashInput: number): { dashed: boolean; heat: number } => {
+      const world = makeWorld(fam(LANCE, 3));
+      const p = world.players[0];
+      installPilotModules(p, ['sys_active_afterburner'], QUIET);
+      step(world, FOCUS, 0, 260);
+      const x0 = p.x;
+      step(world, dashInput | INPUT_BIT.ACTIVE | INPUT_BIT.LEFT);
+      const dashed = p.dashTicksRemaining > 0;
+      for (let t = 0; t < 10; t++) step(world, dashInput | INPUT_BIT.LEFT);
+      expect(p.x).toBeLessThan(x0);
+      return { dashed, heat: volleyAt(world, FOCUS)[0]!.heatSteps };
+    };
+    expect(run(FOCUS)).toEqual({ dashed: true, heat: 8 });
+    expect(run(FIRE)).toEqual({ dashed: true, heat: 0 });
+  });
+
+  it('Strafe Rails: a focused full-speed strafe keeps the heat', () => {
+    const world = makeWorld(fam(LANCE, 2));
+    const p = world.players[0];
+    installPilotModules(p, ['sys_focus_strafe_rails'], QUIET);
+    step(world, FOCUS, 0, 130);
+    for (let t = 0; t < 30; t++) {
+      const x0 = p.x;
+      step(world, FOCUS | INPUT_BIT.RIGHT | INPUT_BIT.UP);
+      // Rails: full (unfocused) speed sideways, no vertical drift — and FOCUS is still held.
+      expect(p.x - x0).toBe(p.combatStats.moveSpeedFx);
+      expect(p.focused).toBe(true);
+    }
+    expect(volleyAt(world, FOCUS | INPUT_BIT.LEFT)[0]!.heatSteps).toBe(4);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* LANCE III — White Heat                                              */
+/* ------------------------------------------------------------------ */
+
+function fireballs(world: WorldState): { x: number; y: number }[] {
+  return getEvents(world.events)
+    .filter((ev) => ev.type === 'evolution_proc' && ev.kind === 'plasma_burst')
+    .map((ev) => ({ x: ev.xFx, y: ev.yFx }));
+}
+
+/** Pins every listed enemy in place (they never drift between ticks). */
+function holdAll(list: readonly EnemySlot[], xs: readonly number[], ys: readonly number[]): void {
+  list.forEach((e, i) => pin(e, xs[i]!, ys[i]!));
+}
+
+describe('wpn_flame LANCE III — White Heat', () => {
+  it('heat climbs to 8 steps (+160% vs non-boss) over 4 s of unbroken Focus', () => {
+    const world = makeWorld(fam(LANCE, 3));
+    step(world, FOCUS, 0, 120);
+    expect(volleyAt(world, FOCUS)[0]!.heatSteps).toBe(4);
+    step(world, FOCUS, 0, 120);
+    const full = volleyAt(world, FOCUS)[0]! as V07ShotSlotView;
+    expect(full.heatSteps).toBe(8);
+    const ctx = { world, tables: TABLES } as unknown as V07ShotEmitterContext;
+    const air = spawnEnemy(world, 10, 10, 'air');
+    expect(WEAPON_BEHAVIORS.wpn_flame.hitDamageSub(ctx, world.players[0] as unknown as V07PilotWeaponView, full, air, 1_000)).toBe(2_600);
+  });
+
+  it('at full heat every LANCE hit ignites its non-boss target; below full heat (or at Heat Build) nothing burns', () => {
+    const ignitedAfter = (mask: number, warmup: number): EnemySlot => {
+      const world = makeWorld(mask);
+      step(world, FOCUS, 0, warmup);
+      const target = spawnEnemy(world, PLAYER_X_PX, PLAYER_Y_PX - 60, 'air', 2_000_000_000, 10);
+      for (let t = 0; t < 12; t++) {
+        step(world, FOCUS);
+        pin(target, PLAYER_X_PX, PLAYER_Y_PX - 60);
+      }
+      return target;
+    };
+    const lit = ignitedAfter(fam(LANCE, 3), 260);
+    expect(lit.burnTicks).toBeGreaterThan(100);
+    expect([lit.burnDpsSub, lit.burnPilot]).toEqual([4_800, 0]);
+    expect(ignitedAfter(fam(LANCE, 3), 100).burnTicks).toBe(0);
+    expect(ignitedAfter(fam(LANCE, 2), 260).burnTicks).toBe(0);
+  });
+
+  it('a full-heat jet never burns a boss part', () => {
+    const world = makeWorld(fam(LANCE, 3));
+    step(world, FOCUS, 0, 260);
+    const part = world.pools.enemies[allocBossEnemy(world)]! as EnemySlot;
+    Object.assign(part, { enemyId: 'enemy_scout_fighter', layer: 'air', path: 'straight', bossPartId: 'boss_s1_colossus_turret_fl', shutterOpen: true, armorBps: 0 });
+    part.attackTimers.length = 0;
+    part.radiusFx = fxFromInt(20);
+    part.hpSub = part.maxHpSub = 2_000_000_000;
+    for (let t = 0; t < 20; t++) {
+      step(world, FOCUS);
+      pin(part, PLAYER_X_PX, PLAYER_Y_PX - 80);
+    }
+    expect(part.hpSub).toBeLessThan(2_000_000_000);
+    expect([part.burnTicks, part.burnDpsSub]).toEqual([0, 0]);
+  });
+
+  it('a burning unit the burn finishes bursts into a 32 px fireball: non-boss air only, never ground or boss parts', () => {
+    const world = makeWorld(fam(LANCE, 3));
+    const xs = [100, 125, 100, 100, 100];
+    const ys = [100, 100, 125, 170, 75];
+    const victim = spawnEnemy(world, xs[0]!, ys[0]!, 'air', 1);
+    victim.burnTicks = 60;
+    victim.burnDpsSub = 600;
+    victim.burnPilot = 0;
+    const nearAir = spawnEnemy(world, xs[1]!, ys[1]!, 'air', 2_000_000);
+    const nearGround = spawnEnemy(world, xs[2]!, ys[2]!, 'ground', 2_000_000);
+    const farAir = spawnEnemy(world, xs[3]!, ys[3]!, 'air', 2_000_000);
+    const part = world.pools.enemies[allocBossEnemy(world)]! as EnemySlot;
+    Object.assign(part, { enemyId: 'enemy_scout_fighter', layer: 'air', path: 'straight', bossPartId: 'boss_s1_colossus_turret_fl', shutterOpen: true, armorBps: 0, vx: 0, vy: 0 });
+    part.attackTimers.length = 0;
+    part.radiusFx = fxFromInt(4);
+    part.hpSub = part.maxHpSub = 2_000_000;
+    const all = [victim, nearAir, nearGround, farAir, part];
+    holdAll(all, xs, ys);
+    step(world, 0);
+    expect(victim.active).toBe(false);
+    expect(fireballs(world)).toEqual([{ x: fxFromInt(100), y: fxFromInt(100) }]);
+    expect(nearAir.maxHpSub - nearAir.hpSub).toBe(Math.trunc((tierTotal(6) * 5_000) / BPS_ONE));
+    expect(nearGround.hpSub).toBe(nearGround.maxHpSub);
+    expect(farAir.hpSub).toBe(farAir.maxHpSub);
+    expect(part.hpSub).toBe(part.maxHpSub);
+  });
+
+  it('Heat Build (rank II) never bursts', () => {
+    const world = makeWorld(fam(LANCE, 2));
+    const victim = spawnEnemy(world, 100, 100, 'air', 1);
+    victim.burnTicks = 60;
+    victim.burnDpsSub = 600;
+    const near = spawnEnemy(world, 120, 100, 'air', 2_000_000);
+    step(world, 0);
+    expect(victim.active).toBe(false);
+    expect(fireballs(world)).toEqual([]);
+    expect(near.hpSub).toBe(near.maxHpSub);
+  });
+
+  it('a burning unit the jet kills bursts too, and so does any unit a full-heat jet ignites as it kills', () => {
+    const shotKill = (burning: boolean, warmup: number): number => {
+      const world = makeWorld(fam(LANCE, 3));
+      step(world, FOCUS, 0, warmup);
+      const target = spawnEnemy(world, PLAYER_X_PX, PLAYER_Y_PX - 60, 'air', 1, 10);
+      if (burning) {
+        target.burnTicks = 600;
+        target.burnDpsSub = 60;
+        target.hpSub = 2_000;
+      }
+      let bursts = 0;
+      for (let t = 0; t < 12 && target.active; t++) {
+        step(world, FOCUS);
+        bursts += fireballs(world).length;
+        if (target.active) pin(target, PLAYER_X_PX, PLAYER_Y_PX - 60);
+      }
+      expect(target.active).toBe(false);
+      return bursts;
+    };
+    expect(shotKill(true, 0)).toBe(1);
+    expect(shotKill(false, 260)).toBe(1);
+    expect(shotKill(false, 0)).toBe(0);
+  });
+
+  it('burst kills of burning units chain in pool order, capped at 6 fireballs per pilot per tick', () => {
+    const world = makeWorld(fam(LANCE, 3));
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const chain: EnemySlot[] = [];
+    for (let i = 0; i < 10; i++) {
+      xs.push(20 + 25 * i);
+      ys.push(100);
+      const e = spawnEnemy(world, xs[i]!, 100, 'air', i === 0 ? 1 : 1_000);
+      e.burnTicks = 600;
+      e.burnDpsSub = 60;
+      e.burnPilot = 0;
+      chain.push(e);
+    }
+    holdAll(chain, xs, ys);
+    step(world, 0);
+    expect(fireballs(world).map((f) => f.x)).toEqual([0, 1, 2, 3, 4, 5].map((i) => fxFromInt(20 + 25 * i)));
+    // The 6th fireball still kills unit 6, but the cap stops its burst; units 7..9 survive.
+    expect(chain.map((e) => e.active)).toEqual([false, false, false, false, false, false, false, true, true, true]);
+    // Non-burning units the fireball kills never chain.
+    const cold = makeWorld(fam(LANCE, 3));
+    const a = spawnEnemy(cold, 100, 100, 'air', 1);
+    a.burnTicks = 60;
+    a.burnDpsSub = 600;
+    const b = spawnEnemy(cold, 125, 100, 'air', 1_000);
+    spawnEnemy(cold, 150, 100, 'air', 1_000);
+    step(cold, 0);
+    expect([a.active, b.active]).toEqual([false, false]);
+    expect(fireballs(cold)).toHaveLength(1);
+  });
+
+  it('chain bursts are deterministic: two identical runs hash identically', () => {
+    const run = (): number[] => {
+      const world = makeWorld(fam(LANCE, 3) | fam(NAPALM, 2));
+      const hashes: number[] = [];
+      for (let t = 0; t < 360; t++) {
+        if (t % 20 === 0) for (let i = 0; i < 4; i++) spawnEnemy(world, 100 + 20 * i, 120 + (t % 40), 'air', 3_000, 6);
+        step(world, t % 90 < 80 ? FOCUS | (t & 32 ? INPUT_BIT.LEFT : INPUT_BIT.RIGHT) : FIRE);
+        if (t % 60 === 59) hashes.push(computeStateHash(world));
+      }
+      return hashes;
+    };
+    const a = run();
+    expect(a).toHaveLength(6);
+    expect(run()).toEqual(a);
   });
 });
 
@@ -487,19 +725,61 @@ describe('wpn_flame boss band and calibration model', () => {
         expect(handler.bossVolleyExpectation(TABLES, tier, level, mask, geo, false)).toBe(bare);
         if ((mask & fam(LANCE, 1)) === 0) expect(handler.bossVolleyExpectation(TABLES, tier, level, mask, geo, true)).toBe(bare);
       }
-      // Sunspear at Lv 4+ trades the outer pair, so its focused fan lands less than the Jet Lance fan.
+      // Heat is a damage ramp, not geometry: every LANCE rank models the same focused jet.
       const jet = handler.bossVolleyExpectation(TABLES, tier, level, fam(LANCE, 1), geo, true);
-      const spear = handler.bossVolleyExpectation(TABLES, tier, level, fam(LANCE, 3), geo, true);
       expect(jet).toBeGreaterThanOrEqual(bare);
-      if (level >= 4) expect(spear).toBeLessThan(jet);
+      expect(handler.bossVolleyExpectation(TABLES, tier, level, fam(LANCE, 2), geo, true)).toBe(jet);
+      expect(handler.bossVolleyExpectation(TABLES, tier, level, fam(LANCE, 3), geo, true)).toBe(jet);
     }
   });
 
+  it('boss parts: the Heat Build / White Heat share ramps linearly with the shot heat up to exactly T(mask) at full heat', () => {
+    const world = makeWorld(0);
+    const handler = WEAPON_BEHAVIORS.wpn_flame;
+    const ctx = { world, tables: TABLES } as unknown as V07ShotEmitterContext;
+    const p = world.players[0] as unknown as V07PilotWeaponView;
+    const part = world.pools.enemies[allocBossEnemy(world)]! as EnemySlot;
+    part.bossPartId = 'boss_s1_colossus_turret_fl';
+    world.players[0].upgradeMask = fam(LANCE, 3) | fam(NAPALM, 1);
+    const shot = volleyAt(world, FOCUS)[0]! as V07ShotSlotView;
+    const cases: [number, number, number][] = [
+      // mask, ramp (rank II + III deltas), max heat
+      [fam(LANCE, 1), 0, 0],
+      [fam(LANCE, 2), 600, 4],
+      [fam(LANCE, 3) | fam(NAPALM, 1), 1_600, 8],
+      [fam(LANCE, 2) | fam(BACKDRAFT, 3), 600, 4],
+    ];
+    for (const [mask, ramp, maxHeat] of cases) {
+      shot.upgradeMask = mask;
+      const target = overhaulBossTargetBps(TABLES, 'wpn_flame', mask);
+      for (let heat = 0; heat <= Math.max(1, maxHeat); heat++) {
+        shot.heatSteps = heat;
+        const level = maxHeat === 0 ? target : target - ramp + Math.trunc((ramp * Math.min(heat, maxHeat)) / maxHeat);
+        expect(level, `${mask} heat ${heat}`).toBeGreaterThanOrEqual(BPS_ONE + 600);
+        expect(handler.hitDamageSub(ctx, p, shot, part, 12_200), `${mask} heat ${heat}`).toBe(Math.trunc((12_200 * level) / target));
+      }
+      // Full heat (and anything past it) is exactly the calibrated share: dmg × T / T.
+      shot.heatSteps = maxHeat + 3;
+      expect(handler.hitDamageSub(ctx, p, shot, part, 12_200)).toBe(12_200);
+    }
+  });
+
+  it('live boss ramp: unfocused (heat 0) LANCE II / III land the Jet Lance share; held Focus climbs toward the full share', () => {
+    for (const mask of [fam(LANCE, 2), fam(LANCE, 3)]) {
+      const free = bossDamage(mask, 140, false) / bossDamage(0, 140, false);
+      expect(free, `${mask}`).toBeCloseTo(1.06, 2);
+    }
+    const jet = bossDamage(fam(LANCE, 1), 140, true);
+    expect(bossDamage(fam(LANCE, 3), 140, true)).toBeGreaterThan(jet * 1.08);
+  }, 30_000);
+
   it.each([
     ['Jet Lance', fam(LANCE, 1)],
-    ['Sunspear + Napalm II', fam(LANCE, 3) | fam(NAPALM, 2)],
-    ['Pressure + Firewall', fam(LANCE, 2) | fam(NAPALM, 3)],
-    ['Aegis + Pressure', fam(BACKDRAFT, 3) | fam(LANCE, 2)],
+    ['Heat Build', fam(LANCE, 2)],
+    ['White Heat', fam(LANCE, 3)],
+    ['White Heat + Napalm II', fam(LANCE, 3) | fam(NAPALM, 2)],
+    ['Heat Build + Firewall', fam(LANCE, 2) | fam(NAPALM, 3)],
+    ['Aegis + Heat Build', fam(BACKDRAFT, 3) | fam(LANCE, 2)],
   ])('%s realizes [1.00×, 1.35×] of the bare boss DPS in both FOCUS states', (_label, mask) => {
     for (const focused of [false, true]) {
       for (const dist of [60, 140]) {
@@ -519,7 +799,7 @@ describe('wpn_flame boss band and calibration model', () => {
 
 describe('wpn_flame determinism', () => {
   function run(): number[] {
-    const world = makeWorld(fam(LANCE, 2) | fam(NAPALM, 3), 6, 'wpn_flame', fam(BACKDRAFT, 3) | fam(NAPALM, 2));
+    const world = makeWorld(fam(LANCE, 2) | fam(NAPALM, 3), 6, 'wpn_flame', fam(BACKDRAFT, 2) | fam(LANCE, 3));
     world.players[1].x = world.players[1].prevX = fxFromInt(PLAYER_X_PX + 50);
     world.players[1].y = world.players[1].prevY = fxFromInt(PLAYER_Y_PX);
     const launcher = spawnEnemy(world, 60, 80, 'air', 500_000);

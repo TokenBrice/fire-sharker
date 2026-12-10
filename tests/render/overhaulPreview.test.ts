@@ -99,7 +99,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     expect(d.addedCards.map((c) => c.id)).toEqual(['wu_spread_slipstream_2']);
   });
 
-  it('Refit v2 W2 wpn_flame: LANCE previews the 50% focused jet (+pierce), NAPALM a burning-ground flourish, BACKDRAFT the bare tier', () => {
+  it('Refit v2 W2 wpn_flame: LANCE previews the 50% focused jet (+pierce; White Heat burns + bursts), NAPALM a burning-ground flourish, BACKDRAFT the bare tier', () => {
     const bare = patternFrameAt({ weaponId: 'wpn_flame', level: 6 }, 90);
     for (let mask = 1; mask <= 0x1ff; mask++) {
       if (!isLegalUpgradeMask(mask)) continue;
@@ -112,9 +112,11 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       expect(overhaulSignatures('wpn_flame', mask)).toEqual([]);
       const kinds = previewBehaviorsForMask('wpn_flame', mask).map((b) => b.kind);
       expect(kinds.includes('pierce'), `${mask}`).toBe(lance);
-      // Scorched Earth's patch radius previews as the ground splash under the burn.
-      expect(kinds.includes('burn'), `${mask}`).toBe((mask & fam(1, 3)) !== 0);
-      expect(kinds.includes('splash'), `${mask}`).toBe((mask & fam(1, 3)) !== 0);
+      // Scorched Earth's patch radius previews as the ground splash under the burn; White Heat (LANCE III) previews its
+      // ignition and fireball burst the same way.
+      const burns = (mask & fam(1, 3)) !== 0 || (mask & cardBit('wu_flame_lance_3')) !== 0;
+      expect(kinds.includes('burn'), `${mask}`).toBe(burns);
+      expect(kinds.includes('splash'), `${mask}`).toBe(burns);
     }
     expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(2, 3) }, 90)).toEqual(bare);
     expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(0, 1) }, 90)).not.toEqual(bare);

@@ -184,6 +184,11 @@ export interface PlayerShotSlot {
    */
   fireOwnerX: number;
   fireOwnerY: number;
+  /**
+   * Held-Focus heat steps stamped at fire time (Torch Bulwark Heat Build / White Heat): a shot in flight keeps the
+   * heat it left with. `0` = no heat (every other weapon, unfocused fire).
+   */
+  heatSteps: number;
 }
 
 export interface EnemySlot {
@@ -432,6 +437,7 @@ export const PLAYER_SHOT_DEFAULTS = {
   moduleShot: false,
   fireOwnerX: -1,
   fireOwnerY: -1,
+  heatSteps: 0,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 
 export const ENEMY_DEFAULTS = {
