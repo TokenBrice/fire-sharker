@@ -9,7 +9,7 @@ import { LATTICE_COLS, ORIGIN_X, ORIGIN_Y, TILE } from '../../../../src/render/t
 import { pavedDecals } from '../land.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { hash, readSemanticGrid, smoothKinds, valueNoise } from '../lattice.mjs';
-import { reripple } from '../ripples.mjs';
+import { loadNb3BiomeTiles32, loadNb3BiomeTiles48, pickNb3Base32, pickNb3Base48 } from '../nb3_classic_biomes_build.mjs';
 import { SEA_ROLES, distanceField } from '../sea.mjs';
 import { loadStamps, placeStamps } from '../stamps.mjs';
 
@@ -64,6 +64,12 @@ export function define({ P }) {
   const D = P.ramps.desert, R = P.ramps.rock, H = P.ramps.hardstand;
   const INERT = H[9]; // PR red kerb paint — never drawn on land
   const SAND_CODES = new Set([D[2], D[3], D[4]]);
+  const nb3Sand = loadNb3BiomeTiles48(ROOT, 'nb3_classic_desert_sand.png', [D[2], D[3], D[4]], { prefix: 'nb3_s1_sand', toneMap: [0, 1, 1, 2] });
+  const nb3Rock = loadNb3BiomeTiles48(ROOT, 'nb3_classic_desert_rock.png', [R[1], R[2], R[3], R[4]], { prefix: 'nb3_s1_rock', toneMap: [0, 1, 2, 3] });
+  const nb3Basalt = loadNb3BiomeTiles48(ROOT, 'nb3_classic_desert_rock.png', [R[10], R[11], R[12], R[13]], { prefix: 'nb3_s1_basalt', toneMap: [0, 1, 2, 2] });
+  const nb3Cracked = loadNb3BiomeTiles32(ROOT, 'nb3_classic_desert_rock.png', [D[8], D[9], D[10]], { prefix: 'nb3_s1_cracked', toneMap: [0, 1, 1, 2] });
+  const nb3Dirt = loadNb3BiomeTiles32(ROOT, 'nb3_classic_desert_rock.png', [D[5], D[6], D[7]], { prefix: 'nb3_s1_dirt', toneMap: [0, 1, 1, 2] });
+  const nb3Scrub = loadNb3BiomeTiles32(ROOT, 'nb3_classic_alpine_grass.png', [R[6], R[7], R[8]], { prefix: 'nb3_s1_scrub', toneMap: [0, 1, 2] });
   const plan = planLattice();
   const at = (i, j) => (j + 1) * LATTICE_COLS + i;
   const markings = runwayMarkings();
@@ -78,14 +84,14 @@ export function define({ P }) {
     material: ({ i, j }) => plan.m[at(i, j)],
     repair: (a) => (a === HIGHROCK ? ROCK : a === SAND ? undefined : SAND),
     bases: (kit) => ({
-      [SAND]: kit.bases('sand').map((id) => [id, kit.tile(id)]),
-      [ROCK]: kit.bases('rock').map((id) => [id, kit.tile(id)]),
-      [HIGHROCK]: kit.bases('basalt').map((id) => [`high_${id}`, kit.tile(id)]),
-      [BASALT]: kit.bases('basalt').map((id) => [id, kit.tile(id)]),
-      [CRACKED]: kit.bases('cracked_earth').map((id) => [id, kit.tile(id)]),
+      [SAND]: nb3Sand.tiles,
+      [ROCK]: nb3Rock.tiles,
+      [HIGHROCK]: nb3Basalt.tiles.map(([n, t]) => [`high_${n}`, t]),
+      [BASALT]: nb3Basalt.tiles,
+      [CRACKED]: nb3Cracked.tiles,
       [GULLY]: kit.bases('gully').map((id) => [id, kit.tile(id)]),
-      [SCRUB]: kit.bases('scrub').map((id) => [id, kit.tile(id)]),
-      [DIRT]: kit.bases('dirt').map((id) => [id, kit.tile(id)]),
+      [SCRUB]: nb3Scrub.tiles,
+      [DIRT]: nb3Dirt.tiles,
       [TARMAC]: kit.bases('tarmac').map((id) => [id, kit.tile(id)]),
       [CONCRETE]: kit.bases('concrete').map((id) => [id, kit.tile(id)]),
       [WALL]: kit.bases('concrete').map((id) => [`wall_${id}`, kit.tile(id)]),
@@ -103,10 +109,8 @@ export function define({ P }) {
     },
     pickBase(m, ids, i, j) {
       if (PAVED.has(m)) return ids[(i & 1) + 2 * ((j + 1) & 1)];
-      if (m === SAND) {
-        const drift = valueNoise(i, j, 4, 31) > 0.62;
-        return ids[drift ? 2 + Math.floor(hash(i, j, 32) * 2) : Math.floor(hash(i, j, 33) * 2)];
-      }
+      if (m === SAND || m === ROCK || m === HIGHROCK || m === BASALT) return pickNb3Base48(ids, i, j);
+      if (m === CRACKED || m === DIRT || m === SCRUB) return pickNb3Base32(ids, i, j);
       return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
     },
     tileAt(i, j, m, id, named) {
@@ -120,12 +124,8 @@ export function define({ P }) {
 
       const skids = runwaySkids(r, W, Hr, { tarmac: H[2], rubber: H[1] });
       const decals = pavedDecals(r, W, Hr, { paved: [H[4], H[5]], base: H[5], stain: H[4], paint: H[8], landmarks, helipads: 0, hatch: false, tyreMarks: 0 });
-      const baseOf = (ti, tj) => {
-        const c = [mats.get(ti, tj - 1), mats.get(ti + 1, tj - 1), mats.get(ti, tj), mats.get(ti + 1, tj)];
-        return c.every((m) => m === c[0]) ? c[0] : -1;
-      };
-      // Re-ripple calm plain sand tiles (64 px non-grid pattern)
-      const calm = reripple(r, W, Hr, { isBase: (ti, tj) => baseOf(ti, tj) === SAND, body: D[3], lit: D[4], dark: D[2], codes: SAND_CODES, salt: 151, levels: [0, 1, 2, 3], drift: 0.5 });
+      // NB3 48x48 seamless wind-rippled desert sand already populates all plain SAND base tiles (no flat reripple overwrite!)
+      const calm = 0;
 
       const rockCodes = new Set([R[0], R[1], R[2], R[3], R[4]]);
       const basaltCodes = new Set([R[10], R[11], R[12], R[13], R[14]]);
@@ -167,11 +167,11 @@ export function define({ P }) {
         R0: 16 * (TAKEOFF_J + 1),
       });
 
-      // Break 16 px repeating texture inside deep mesa/basalt interiors (keeping 100% of PixelLab cliff edges!)
+      // Break 16 px repeating texture inside deep mesa/basalt interiors with seamless 48x48 NB3 desert rock (keeping 100% of PixelLab cliff edges!)
       const plateau = plateauTopRelief(r, W, Hr, {
         mats, K: P.K,
         rockCodes, basaltCodes,
-        R, B: R.slice(10),
+        nb3Rock, nb3Basalt,
       });
 
       // Preserve PixelLab cliff/basalt art AND extend long deep lower-right shadows (10-12 px, V <= 0.10) onto ground
@@ -765,7 +765,7 @@ function irregularWallRelief(r, W, Hr, { mats, K, paved, tarmac, ground, lit, sl
  * PixelLab's stratified cliff faces, ledges, and organic edges. Uses a 32 px periodic fractured plateau slab texture
  * so mesas read as calm monumental Toaplan rock masses (tight tile budget & high macro/micro!).
  */
-function plateauTopRelief(r, W, Hr, { mats, K, rockCodes, basaltCodes, R, B }) {
+function plateauTopRelief(r, W, Hr, { mats, K, rockCodes, basaltCodes, nb3Rock, nb3Basalt }) {
   const N = W * Hr;
   const invRock = new Uint8Array(N).fill(1);
   const invBasalt = new Uint8Array(N).fill(1);
@@ -792,37 +792,15 @@ function plateauTopRelief(r, W, Hr, { mats, K, rockCodes, basaltCodes, R, B }) {
   const dBasalt = distanceField(invBasalt, W, Hr);
   const dRock = distanceField(invRock, W, Hr);
 
-  const pNoise64 = (x, y, cell, salt) => {
-    const xm = x & 63, ym = y & 63, g = 64 / cell;
-    const fx = xm / cell, fy = ym / cell, x0 = Math.floor(fx) % g, y0 = Math.floor(fy) % g;
-    const x1 = (x0 + 1) % g, y1 = (y0 + 1) % g, u = fx - Math.floor(fx), v = fy - Math.floor(fy);
-    const su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
-    return (hash(x0, y0, salt) + (hash(x1, y0, salt) - hash(x0, y0, salt)) * su) * (1 - sv)
-      + (hash(x0, y1, salt) + (hash(x1, y1, salt) - hash(x0, y1, salt)) * su) * sv;
-  };
   let n = 0;
   const out = r.slice();
   for (let Rv = 0; Rv < Hr; Rv++) for (let x = 0; x < W; x++) {
     const p = Rv * W + x;
     if (dBasalt[p] >= 4.2) {
-      // Calm dark volcanic basalt plateau slabs (64 px periodic fractured strata, NO repeating ovals!)
-      const xm = x & 63, Rm = Rv & 63;
-      const nBig = pNoise64(xm, Rm, 32, 801) * 0.65 + pNoise64((xm + (Rm >> 1)) & 63, Rm, 16, 804) * 0.35;
-      const band = (Rm + Math.round(2 * Math.sin((xm / 64) * Math.PI * 2))) & 15;
-      let c = nBig > 0.64 ? B[3] : B[2];
-      if (band === 5 && nBig > 0.42 && hash(xm >> 3, Rm >> 4, 803) < 0.68) c = B[1];
-      else if (band === 6 && nBig > 0.56 && hash(xm >> 3, Rm >> 4, 803) < 0.50) c = B[4];
-      out[p] = c;
+      out[p] = nb3Basalt.sampleRaster(x, Rv);
       n++;
     } else if (dRock[p] >= 4.2) {
-      // Calm stratified terracotta sandstone shelf (64 px periodic, broken R2 horizontal fissures, subtle R4 lip)
-      const xm = x & 63, Rm = Rv & 63;
-      const nBig = pNoise64(xm, Rm, 32, 811) * 0.65 + pNoise64(xm, Rm, 16, 814) * 0.35;
-      const band = (Rm + Math.round(1.5 * Math.sin((xm / 64) * Math.PI * 2))) & 15;
-      let c = nBig < 0.32 ? R[2] : R[3];
-      if (band === 6 && nBig > 0.45 && hash(xm >> 3, Rm >> 4, 812) < 0.66) c = R[2];
-      else if (band === 7 && nBig > 0.55 && hash(xm >> 3, Rm >> 4, 812) < 0.52) c = R[4];
-      out[p] = c;
+      out[p] = nb3Rock.sampleRaster(x, Rv);
       n++;
     }
   }

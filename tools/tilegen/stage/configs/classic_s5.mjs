@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { asphalt, concreteSlab, grassConcrete, grassTarmac, quadUpper, seaQuay, T } from '../coded.mjs';
 import { hash, readSemanticGrid, valueNoise } from '../lattice.mjs';
+import { loadNb3BiomeTiles32, loadNb3BiomeTiles48, pickNb3Base32, pickNb3Base48 } from '../nb3_classic_biomes_build.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { paintMilitaryComplex } from '../../../artgen/stages/classic_s5_base.mjs';
@@ -75,6 +76,12 @@ export function define({ P }) {
   const grassTile = (kit) => kit.tile('drygrass_v0');
   const drygrassCodes = new Set([O[5], O[6], O[7], O[8]]);
   const isLimestone = (c) => c >= E[4] && c <= E[7];
+
+  // NB3 seamless classic textures: 48x48 pine/olive canopy + 32x32 alpine airfield turf & weathered tarmac (RAM <= 1950!)
+  const nb3Olive = loadNb3BiomeTiles48(ROOT, 'nb3_classic_pine_canopy.png', [O[0], O[1], O[2], O[3], O[4]], { prefix: 'nb3_s5_olive', toneMap: [0, 1, 2, 3, 4] });
+  const nb3DryGrass = loadNb3BiomeTiles32(ROOT, 'nb3_classic_alpine_grass.png', [O[5], O[6], O[7], O[8]], { prefix: 'nb3_s5_drygrass', toneMap: [1, 2, 3] });
+  const nb3Scrub = loadNb3BiomeTiles32(ROOT, 'nb3_classic_alpine_grass.png', [O[1], O[2], O[5], O[6]], { prefix: 'nb3_s5_scrub', toneMap: [0, 1, 2, 3] });
+  const nb3Tarmac = loadNb3BiomeTiles32(ROOT, 'nb3_classic_urban_slate.png', [B[4], B[5]], { prefix: 'nb3_s5_tarmac', toneMap: [0, 1, 1, 1, 1] });
 
   // Organic irregular olive grove zones & wooded gullies (vertex rectangles [i0, i1, j0, j1] warped & broken with gaps!)
   const ORCHARDS = [
@@ -232,19 +239,14 @@ export function define({ P }) {
     },
     bases: (kit) => ({
       [DEEP]: [['sea', new Uint8Array(256).fill(CODE.DEEP)]],
-      [DRYGRASS]: [0, 1, 2, 3].map((v) => [`drygrass_v${v}`, kit.tile(`drygrass_v${v}`)]),
-      // 3 varied irregular 3x3 olive grove macro blocks (27 tiles total: macro, gap, earth)
-      [OLIVE]: [
-        ...[0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`olive_macro_r${r}c${c}`, kit.tile(`olive_macro_r${r}c${c}`)])),
-        ...[0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`olive_gap_r${r}c${c}`, kit.tile(`olive_gap_r${r}c${c}`)])),
-        ...[0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => [`olive_earth_r${r}c${c}`, kit.tile(`olive_earth_r${r}c${c}`)])),
-      ],
+      [DRYGRASS]: nb3DryGrass.tiles,
+      [OLIVE]: nb3Olive.tiles,
       [LIMESTONE]: [0, 1, 2, 3].map((v) => [`limestone_v${v}`, kit.tile(`limestone_v${v}`)]),
       [REDEARTH]: [0, 1, 2].map((v) => [`redearth_v${v}`, kit.tile(`redearth_v${v}`)]),
-      [SCRUB]: [0, 1, 2].map((v) => [`scrub_v${v}`, kit.tile(`scrub_v${v}`)]),
+      [SCRUB]: nb3Scrub.tiles,
       [CONCRETE]: [0, 1, 2].flatMap((v) => [0, 1, 2, 3].map((k) => [`concrete_v${v}_${k}`, concreteSlab(paving, v, (k & 2) !== 0, (k & 1) !== 0)])),
       [BASTION]: [0, 1, 2].flatMap((v) => [0, 1, 2, 3].map((k) => [`bastion_v${v}_${k}`, concreteSlab(paving, v, (k & 2) !== 0, (k & 1) !== 0)])),
-      [TARMAC]: [['asphalt', asphalt(paving)]],
+      [TARMAC]: nb3Tarmac.tiles,
     }),
     transitions: [
       { lo: DEEP, up: CONCRETE, name: 'sea_quay', make: (m) => seaQuay(paving, m, CODE) },
@@ -285,20 +287,8 @@ export function define({ P }) {
       return t;
     },
     pickBase(m, ids, i, j) {
-      if (m === OLIVE) {
-        // Choose among the 3 irregular 3x3 olive blocks by slow macro region noise + phase jitter so NO grid ever repeats!
-        const n = valueNoise(i, j, 5, 623);
-        const blk = n < 0.42 ? 0 : n < 0.74 ? 1 : 2;
-        const jOff = Math.floor(hash(Math.floor(i / 4), Math.floor(j / 6), 629) * 3);
-        const iOff = Math.floor(hash(Math.floor(i / 4), Math.floor(j / 6), 631) * 3);
-        const r = ((2 - ((j + jOff) % 3)) + 3) % 3;
-        const c = (((i + iOff) % 3) + 3) % 3;
-        return ids[blk * 9 + r * 3 + c];
-      }
-      if (m === DRYGRASS) {
-        const h = hash(i, j, 541);
-        return ids[h < 0.36 ? 0 : h < 0.66 ? 1 : h < 0.86 ? 2 : 3];
-      }
+      if (m === OLIVE) return pickNb3Base48(ids, i, j);
+      if (m === DRYGRASS || m === SCRUB || m === TARMAC) return pickNb3Base32(ids, i, j);
       if (m === CONCRETE || m === BASTION) {
         const stain = hash(i, j, 544) < 0.68 ? 0 : 1 + Math.floor(hash(i, j, 545) * 2);
         return ids[stain * 4 + ((i & 1) === 0 ? 2 : 0) + ((j & 1) === 1 ? 1 : 0)];
@@ -306,7 +296,18 @@ export function define({ P }) {
       return ids[Math.floor(hash(i, j, 540 + m) * ids.length)];
     },
     landPass(r, W, H, { landmarks, sea }) {
-      return paintMilitaryComplex(r, W, H, { P, sem, landmarks, spawns, isWaterCode: sea.isSeaCode });
+      const stats = paintMilitaryComplex(r, W, H, { P, sem, landmarks, spawns, isWaterCode: sea.isSeaCode });
+      // Subtle 32x32 NB3 weathered slate asphalt grain on bare interior runway tarmac (B[5]) without touching markings/joints
+      const snap = r.slice();
+      for (let R = 1; R < H - 1; R++) {
+        for (let x = 1; x < W - 1; x++) {
+          const p = R * W + x;
+          if (snap[p] === B[5] && snap[p - 1] === B[5] && snap[p + 1] === B[5] && snap[p - W] === B[5] && snap[p + W] === B[5]) {
+            r[p] = nb3Tarmac.sampleRaster(x, R);
+          }
+        }
+      }
+      return stats;
     },
     landmarks: {
       pack: 'assets/sprites/classic_s5-landmarks',

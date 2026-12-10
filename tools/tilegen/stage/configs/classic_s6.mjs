@@ -8,6 +8,7 @@
 //   and deep shadowed sunken courts.
 // Regenerate: `node tools/tilegen/stage/build.mjs classic_s6` (`--check` asserts byte-identical output).
 import { readSemanticGrid, smoothKinds, valueNoise, hash } from '../lattice.mjs';
+import { loadNb3BiomeTiles32, loadNb3BiomeTiles48, pickNb3Base32, pickNb3Base48 } from '../nb3_classic_biomes_build.mjs';
 import { readGroundSpawns } from '../landmarks.mjs';
 import { loadStamps, placeStamps } from '../stamps.mjs';
 import { CODE, distanceField, weaveA } from '../sea.mjs';
@@ -103,6 +104,11 @@ export function define({ P }) {
   const sandSet = new Set([D0, D1, D2, D3, D4, D5, D6, D7]);
   const stampable = new Set([D3, D4, D5]);
 
+  // NB3 seamless desert sand (48x48 strictly inside D3..D5 so dune stamps place cleanly!) + dark weathered desert rock (32x32)
+  const nb3Sand = loadNb3BiomeTiles48(ROOT, 'nb3_classic_desert_sand.png', [D3, D4, D5], { prefix: 'nb3_s6_sand', toneMap: [0, 1, 1, 2] });
+  const nb3Reg = loadNb3BiomeTiles32(ROOT, 'nb3_classic_desert_rock.png', [R0, R1, R2, R3], { prefix: 'nb3_s6_reg', toneMap: [0, 0, 1, 2] });
+  const nb3Hardpan = loadNb3BiomeTiles32(ROOT, 'nb3_classic_desert_rock.png', [H0, H1, H2, H3], { prefix: 'nb3_s6_hardpan', toneMap: [0, 0, 1, 2] });
+
   function smoothMask(r, W, H, m, R0r, flipIn, flipOut) {
     const N = W * H;
     const dOut = distanceField(m, W, H), dInM = distanceField(m.map((v) => v ^ 1), W, H);
@@ -180,23 +186,11 @@ export function define({ P }) {
     for (let Rv = 0; Rv < H; Rv++) for (let x = 0; x < W; x++) {
       const p = Rv * W + x;
       if (dReg[p] >= 4.0) {
-        // Calm dark volcanic/ironstone reg plateau slabs (32 px periodic fractured strata, tight tile budget!)
-        const xm = x & 31, Rm = Rv & 31;
-        const nBig = pNoise32(xm, Rm, 16, 661) * 0.6 + pNoise32((xm + (Rm >> 1)) & 31, Rm, 8, 662) * 0.4;
-        const band = (Rm + Math.round(1.5 * Math.sin((xm / 32) * Math.PI * 2))) & 15;
-        let c = nBig > 0.62 ? R2 : R1;
-        if (band === 5 && nBig > 0.36 && hash(xm >> 3, Rm >> 4, 663) < 0.72) c = R0;
-        else if (band === 6 && nBig > 0.56 && hash(xm >> 3, Rm >> 4, 663) < 0.50) c = R3;
-        out[p] = c; n++;
+        out[p] = nb3Reg.sampleRaster(x, Rv);
+        n++;
       } else if (dShale[p] >= 4.0) {
-        // Calm dark sunken ironstone shale basin (32 px periodic, deep H0/H1 slabs — ZERO pale salt!)
-        const xm = x & 31, Rm = Rv & 31;
-        const nBig = pNoise32(xm, Rm, 16, 671) * 0.65 + pNoise32(xm, Rm, 8, 672) * 0.35;
-        const band = (Rm + Math.round(1.5 * Math.sin((xm / 32) * Math.PI * 2))) & 15;
-        let c = nBig > 0.60 ? H2 : H1;
-        if (band === 6 && nBig > 0.38 && hash(xm >> 3, Rm >> 4, 673) < 0.66) c = H0;
-        else if (band === 7 && nBig > 0.58 && hash(xm >> 3, Rm >> 4, 673) < 0.45) c = H3;
-        out[p] = c; n++;
+        out[p] = nb3Hardpan.sampleRaster(x, Rv);
+        n++;
       } else if (shaleMask[p]) {
         if (!atS(x - 1, Rv) || !atS(x, Rv + 1) || !atS(x - 2, Rv) || !atS(x, Rv + 2)) { out[p] = H0; n++; }
       } else if (wadiMask[p]) {
@@ -302,14 +296,13 @@ export function define({ P }) {
     },
     bases: (kit) => {
       const ids = (m) => kit.bases(m).map((id) => [id, kit.tile(id)]);
-      const sand = ids('sand');
       return {
         [WELL]: [['well', new Uint8Array(256).fill(CODE.DEEP)]],
-        [SAND]: sand,
-        [NEAR]: sand,
-        [WALL]: [sand[0]],
-        [HARDPAN]: ids('hardpan'),
-        [REG]: ids('reg'),
+        [SAND]: nb3Sand.tiles,
+        [NEAR]: nb3Sand.tiles,
+        [WALL]: [nb3Sand.tiles[0]],
+        [HARDPAN]: nb3Hardpan.tiles,
+        [REG]: nb3Reg.tiles,
         [WADI]: ids('wadi'),
         [GRASS]: ids('grass'),
         [POOL]: ids('pool').map(([n, t]) => [n, t.map((c) => (c === PG ? P3 : c))]),
@@ -326,7 +319,9 @@ export function define({ P }) {
       { lo: POOL, up: GRASS, name: 'pool_grass', make: (m, kit) => kit.wang('pool_grass', m).map((c) => (c === PG ? P3 : c)) },
     ],
     pickBase(m, ids, i, j) {
-      if (m === SAND || m === NEAR || m === WALL) return ids[hash(i >> 1, j >> 1, 46) < 0.7 ? 0 : Math.floor(hash(i, j, 47) * ids.length)];
+      if (m === SAND || m === NEAR) return pickNb3Base48(ids, i, j);
+      if (m === WALL) return ids[0];
+      if (m === HARDPAN || m === REG) return pickNb3Base32(ids, i, j);
       return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
     },
     landPass(r, RW, RH, { landmarks, mats }) {
