@@ -1,5 +1,5 @@
 /**
- * Refit v2 Wave 2 — Fire Shark Overhaul L4d draw hook (`drawFlamerOverhauls`): each card's cue draws from the live sim
+ * Overhauls v3 — Fire Shark Overhaul L4d draw hook (`drawFlamerOverhauls`): each card's cue draws from the live sim
  * state, only for Fire Shark pilots, with `RUNTIME_COLORS` only, local-only arcs gated on `localPilotMask`, and no
  * allocation-sensitive surprises (a recording Graphics stub).
  */
@@ -23,21 +23,31 @@ const PALETTE = new Set<number>(Object.values(RUNTIME_COLORS).map((c) => c.color
 interface Rec {
   calls: Record<string, number>;
   colors: Set<number>;
+  /** Arc sweeps (fraction of a full turn). */
+  arcs: number[];
+  /** Stroke widths (px × scale). */
+  widths: number[];
 }
 
 function recorder(): { g: Graphics; rec: Rec } {
-  const rec: Rec = { calls: {}, colors: new Set() };
+  const rec: Rec = { calls: {}, colors: new Set(), arcs: [], widths: [] };
   const g: Record<string, unknown> = {};
-  for (const name of ['moveTo', 'lineTo', 'arc', 'circle', 'rect']) {
+  for (const name of ['moveTo', 'lineTo', 'circle', 'rect']) {
     g[name] = () => {
       rec.calls[name] = (rec.calls[name] ?? 0) + 1;
       return g;
     };
   }
+  g.arc = (_x: number, _y: number, _r: number, a0: number, a1: number) => {
+    rec.calls.arc = (rec.calls.arc ?? 0) + 1;
+    rec.arcs.push((a1 - a0) / (Math.PI * 2));
+    return g;
+  };
   for (const name of ['stroke', 'fill']) {
-    g[name] = (style: { color: number }) => {
+    g[name] = (style: { color: number; width?: number }) => {
       rec.calls[name] = (rec.calls[name] ?? 0) + 1;
       rec.colors.add(style.color);
+      if (name === 'stroke') rec.widths.push(style.width ?? 0);
       return g;
     };
   }
@@ -69,9 +79,10 @@ describe('drawFlamerOverhauls (L4d)', () => {
     expect(rec.calls).toEqual({});
   });
 
-  it('Dragon Breath: the charge arc is local-only and the furnace wall draws once the hold passes 90 ticks', () => {
+  it('Dragon Breath: the charge arc is local-only and the furnace wall draws once the hold passes 60 ticks', () => {
     const world = world2p(fam(0, 3), 'wpn_spread', 0);
     for (let t = 0; t < 30; t++) stepWorld(world, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, CONTENT_REGISTRY);
+    expect(world.players[0].focusHeldTicks).toBeLessThan(60);
     const local = recorder();
     drawFlamerOverhauls(frameFor(world, local.g, 0b01));
     const remote = recorder();
@@ -100,5 +111,62 @@ describe('drawFlamerOverhauls (L4d)', () => {
     expect(rec.colors.has(RUNTIME_COLORS.flameEmberHot.color), 'ignited partner shots').toBe(true);
     expect(rec.colors.has(RUNTIME_COLORS.burnEmber.color), 'burning trail').toBe(true);
     expect([...rec.colors].every((c) => PALETTE.has(c))).toBe(true);
+  });
+
+  it('Dragon Lance draws its 120 px close-band brackets only while focused, dimmer for remote pilots', () => {
+    const world = world2p(fam(0, 2), 'wpn_spread', 0);
+    for (let t = 0; t < 10; t++) stepWorld(world, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, CONTENT_REGISTRY);
+    const lance = recorder();
+    drawFlamerOverhauls(frameFor(world, lance.g));
+    const core = world2p(fam(0, 1), 'wpn_spread', 0);
+    for (let t = 0; t < 10; t++) stepWorld(core, INPUT_BIT.FIRE | INPUT_BIT.FOCUS, 0, CONTENT_REGISTRY);
+    const coreOnly = recorder();
+    drawFlamerOverhauls(frameFor(core, coreOnly.g));
+    expect(lance.rec.calls.moveTo! - coreOnly.rec.calls.moveTo!).toBe(2);
+    for (let t = 0; t < 10; t++) stepWorld(world, INPUT_BIT.FIRE, 0, CONTENT_REGISTRY);
+    const free = recorder();
+    drawFlamerOverhauls(frameFor(world, free.g));
+    expect(free.rec.calls).toEqual({});
+  });
+
+  it('Hydra Steering chevrons lean with the strafe and vanish at rest or under Focus', () => {
+    const world = world2p(fam(1, 1), 'wpn_spread', 0);
+    for (let t = 0; t < 20; t++) stepWorld(world, INPUT_BIT.FIRE | INPUT_BIT.RIGHT, 0, CONTENT_REGISTRY);
+    const steer = recorder();
+    drawFlamerOverhauls(frameFor(world, steer.g));
+    expect(steer.rec.calls.moveTo).toBe(2);
+    expect(steer.rec.colors.has(RUNTIME_COLORS.flameEmber.color)).toBe(true);
+    for (let t = 0; t < 30; t++) stepWorld(world, INPUT_BIT.FIRE, 0, CONTENT_REGISTRY);
+    const rest = recorder();
+    drawFlamerOverhauls(frameFor(world, rest.g));
+    expect(rest.rec.calls).toEqual({});
+  });
+
+  it('Fire-Ring Whirls tails thicken into a heavy wake while the plane moves', () => {
+    const world = world2p(fam(1, 3), 'wpn_spread', 0);
+    for (let t = 0; t < 70; t++) stepWorld(world, INPUT_BIT.FIRE, 0, CONTENT_REGISTRY);
+    const still = recorder();
+    drawFlamerOverhauls(frameFor(world, still.g));
+    for (let t = 0; t < 10; t++) stepWorld(world, INPUT_BIT.FIRE | INPUT_BIT.LEFT, 0, CONTENT_REGISTRY);
+    const moving = recorder();
+    drawFlamerOverhauls(frameFor(world, moving.g));
+    // At rest the six tails are 2 px ember streaks; moving they burn 3 px thick (scale 2; the trail ribbons stay 3 px).
+    expect(still.rec.widths.filter((w) => w === 4)).toHaveLength(6);
+    expect(moving.rec.widths.filter((w) => w === 4)).toHaveLength(0);
+    expect(moving.rec.widths.filter((w) => w === 6).length).toBeGreaterThanOrEqual(still.rec.widths.filter((w) => w === 6).length + 6);
+  });
+
+  it('the White-Hot countdown arc runs over 6 s, or Solar Flare’s 8 s', () => {
+    const arcAfterBomb = (mask: number): number => {
+      const world = world2p(mask, 'wpn_spread', 0);
+      const p = world.players[0];
+      FLAMER_BEHAVIOR.onBomb(getLiveOverhaulContext(world, CONTENT_REGISTRY), p, p.x, p.y);
+      for (let t = 0; t < 120; t++) stepWorld(world, 0, 0, CONTENT_REGISTRY);
+      const { g, rec } = recorder();
+      drawFlamerOverhauls(frameFor(world, g));
+      return Math.max(...rec.arcs);
+    };
+    expect(arcAfterBomb(fam(2, 1))).toBeCloseTo(240 / 360, 2);
+    expect(arcAfterBomb(fam(2, 3))).toBeCloseTo(360 / 480, 2);
   });
 });

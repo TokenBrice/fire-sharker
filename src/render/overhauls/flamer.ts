@@ -1,7 +1,11 @@
-// Refit v2 — `wpn_flamer` (MK-I Fire Shark) Overhaul visuals on L4d (allocation-free: hoisted style objects).
-//   DRAGON: fused-core chevron while focused; Dragon Breath charge / recharge arc (local) and the furnace wall.
-//   HYDRA:  Wide Wings burning trail ribbons (register ring); Fire-Ring Whirls fireball tails.
-//   NOVA:   White-Hot halo, countdown arc (local) and flame glints; Solar Flare pull ring, rays and ignited partner shots.
+// Overhauls v3 — `wpn_flamer` (MK-I Fire Shark) Overhaul visuals on L4d (allocation-free: hoisted style objects).
+//   DRAGON: fused-core chevron while focused; Dragon Lance 120 px close-band brackets; Dragon Breath charge / recharge
+//           arc (local) and the furnace wall.
+//   HYDRA:  counter-sweep chevrons that lean with the strafe; Wide Wings burning trail ribbons (register ring); Fire-Ring
+//           Whirls fireball tails that thicken into a heavy wake while the plane moves.
+//   NOVA:   White-Hot halo, countdown arc (local, 6 s or Solar Flare's 8 s) and flame glints; Solar Flare pull ring, rays
+//           and the ember on partner shots that crossed the sun (+50%).
+// Every cue is a thin stroke or a translucent fill: player-fire opaque coverage is unchanged.
 // Planted anchors and orbiters themselves are drawn by the renderer's generic N2 / N3 layers.
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import type { PlayerShotSlot } from '@sim/state/pools';
@@ -10,6 +14,8 @@ import { overhaulBit } from '../overhaulVisuals';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
 
 const BIT_DRAGON_CORE = overhaulBit('wu_flamer_dragon_1');
+const BIT_DRAGON_LANCE = overhaulBit('wu_flamer_dragon_2');
+const BIT_HYDRA = overhaulBit('wu_flamer_hydra_1');
 const BIT_DRAGON_BREATH = overhaulBit('wu_flamer_dragon_3');
 const BIT_WIDE_WINGS = overhaulBit('wu_flamer_hydra_2');
 const BIT_WHIRLS = overhaulBit('wu_flamer_hydra_3');
@@ -21,13 +27,16 @@ const BREATH_HOLD = BREATH.focusHoldTicks ?? 90;
 const BREATH_WALL = BREATH.durationTicks ?? 72;
 const BREATH_PERIOD = Math.max(1, BREATH.periodTicks ?? 180);
 const WHITE_HOT_TICKS = WEAPON_UPGRADES.wu_flamer_nova_1.params.durationTicks ?? 360;
+const SOLAR_WHITE_HOT_TICKS = WEAPON_UPGRADES.wu_flamer_nova_3.params.durationTicks ?? 480;
+const LANCE_NEAR_PX = (WEAPON_UPGRADES.wu_flamer_dragon_2.params.nearRangeFx ?? 30_720) / 256;
 const SOLAR_PULL_PX = (WEAPON_UPGRADES.wu_flamer_nova_3.params.pullRadiusFx ?? 24_576) / 256;
 
 // Mirrors of the sim register map (`src/sim/systems/weapons/flamer.ts`): render may not value-import sim systems.
+const REG_VEL = 2;
 const REG_WHITE_HOT_UNTIL = 3;
 const TRAIL_REG0 = 5;
 const TRAIL_SLOTS = 3;
-const TRAIL_SAMPLE_TICKS = 20;
+const TRAIL_SAMPLE_TICKS = 30;
 const TRAIL_PACK_OFFSET_PX = 64;
 const TRAIL_PACK_SPAN = 512;
 /** Furnace wall: 48 px ahead, ±56 px (sim `BREATH_WALL_AHEAD_FX` / `BREATH_WALL_HALF_SPAN_FX`). */
@@ -77,6 +86,13 @@ function drawDragon(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: nu
   g.moveTo(cx - FLANK_ROOT_PX * s, cy).lineTo(cx - 5 * s, cy - 10 * s);
   g.moveTo(cx + FLANK_ROOT_PX * s, cy).lineTo(cx + 5 * s, cy - 10 * s);
   g.stroke(stroke(frame, 'flameEmberHot', 1, 0.7));
+  if ((p.upgradeMask & BIT_DRAGON_LANCE) !== 0) {
+    // Dragon Lance: brackets where the +40% close band ends (120 px ahead).
+    const ly = cy - LANCE_NEAR_PX * s;
+    g.moveTo(cx - 9 * s, ly + 3 * s).lineTo(cx - 9 * s, ly).lineTo(cx - 5 * s, ly);
+    g.moveTo(cx + 9 * s, ly + 3 * s).lineTo(cx + 9 * s, ly).lineTo(cx + 5 * s, ly);
+    g.stroke(stroke(frame, 'flameEmberHot', 1, local ? 0.5 : 0.3));
+  }
   if ((p.upgradeMask & BIT_DRAGON_BREATH) === 0) return;
   if (p.focusHeldTicks < BREATH_HOLD) {
     if (local) drawArc(frame, cx, cy, 14, p.focusHeldTicks / BREATH_HOLD, 'flamerRing', 0.65);
@@ -101,6 +117,20 @@ function drawDragon(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: nu
     g.moveTo(tx - 2 * s, wy - 2 * s).lineTo(tx, wy - 2 * s - h).lineTo(tx + 2 * s, wy - 2 * s);
   }
   g.fill(fill(frame, 'flameEmber', (frame.reducedFlash ? 0.4 : 0.55) * fade));
+}
+
+/** Hydra Steering: two chevrons beside the plane lean against the strafe (the flanks' counter-sweep). */
+function drawSteer(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: number, cy: number): void {
+  if (p.focused) return;
+  const g = frame.g;
+  const s = frame.scale;
+  // steer right (+) leans the flanks left (−).
+  const lean = (-p.steerBps / 10_000) * 4 * s;
+  for (let side = -1; side <= 1; side += 2) {
+    const x = cx + side * 12 * s;
+    g.moveTo(x - side * 2 * s, cy + 2 * s).lineTo(x + lean, cy - 5 * s).lineTo(x + side * 2 * s, cy + 2 * s);
+  }
+  g.stroke(stroke(frame, 'flameEmber', 1, 0.45));
 }
 
 function drawTrail(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: number, cy: number): void {
@@ -131,7 +161,8 @@ function drawWhiteHot(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: 
   if (left <= 0) return false;
   const pulse = frame.reducedFlash ? 0.45 : 0.35 + 0.15 * (((frame.vfxTick >> 2) & 1) === 0 ? 1 : 0);
   frame.g.circle(cx, cy, 11 * frame.scale).stroke(stroke(frame, 'sparkHot', 1, pulse));
-  if (local) drawArc(frame, cx, cy, 17, left / WHITE_HOT_TICKS, 'bombFlash', 0.5);
+  const window = (p.upgradeMask & BIT_SOLAR) !== 0 ? SOLAR_WHITE_HOT_TICKS : WHITE_HOT_TICKS;
+  if (local) drawArc(frame, cx, cy, 17, left / window, 'bombFlash', 0.5);
   return true;
 }
 
@@ -188,26 +219,29 @@ export function drawFlamerOverhauls(frame: OverhaulRenderFrame): void {
     const cy = lerpPx(p.prevY, p.y, frame.alpha) * s;
     const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
     if ((mask & BIT_WIDE_WINGS) !== 0) drawTrail(frame, p, cx, cy);
+    if ((mask & BIT_HYDRA) !== 0 && p.steerBps !== 0) drawSteer(frame, p, cx, cy);
     if ((mask & BIT_DRAGON_CORE) !== 0) drawDragon(frame, p, cx, cy, local);
     const whiteHot = (mask & BIT_WHITE_HOT) !== 0 && drawWhiteHot(frame, p, cx, cy, local);
     const anchor = (mask & BIT_SOLAR) !== 0 ? findSolarAnchor(shots, p.pilot) : null;
     if (anchor !== null) drawSolar(frame, anchor);
     const whirls = (mask & BIT_WHIRLS) !== 0;
     if (!whiteHot && !whirls && anchor === null) continue;
+    // Heavy wake: the fireball tails thicken while the plane moves (the sim's eased velocity register is non-zero).
+    const moving = p.overhaulRegs[REG_VEL]! !== 0;
     for (const shot of shots) {
       if (!shot.active) continue;
       const x = lerpPx(shot.prevX, shot.x, frame.alpha) * s;
       const y = lerpPx(shot.prevY, shot.y, frame.alpha) * s;
       if (shot.pilot === p.pilot) {
         if (whirls && shot.shotBehavior === SHOT_ORBIT) {
-          // Fireball tail: a short ember streak back along the last step.
+          // Fireball tail: a short ember streak back along the last step (a heavy wake while moving).
           frame.g.moveTo(x, y).lineTo((shot.prevX / 256) * s * 2 - x, (shot.prevY / 256) * s * 2 - y);
-          frame.g.stroke(stroke(frame, 'flameEmber', 2, 0.45));
+          frame.g.stroke(stroke(frame, moving ? 'flameEmberHot' : 'flameEmber', moving ? 3 : 2, moving ? 0.55 : 0.45));
         } else if (whiteHot && shot.shotBehavior === SHOT_STANDARD && shot.genDepth === 0 && (shot.uid & 1) === 0) {
           frame.g.rect(x - s, y - s, 2 * s, 2 * s).fill(fill(frame, 'sparkHot', 0.5));
         }
       } else if (anchor !== null && shot.shotBehavior === SHOT_STANDARD && passedAnchor(shot, anchor)) {
-        // Solar Flare: partner shots that crossed the anchor carry an ember.
+        // Solar Flare: partner shots that crossed the anchor carry an ember (+50% on stage enemies).
         frame.g.circle(x, y, 1.5 * s).fill(fill(frame, 'flameEmberHot', 0.75));
       }
     }

@@ -489,7 +489,7 @@ const EXPECTED_BOSS_DELTAS: Record<WeaponId, readonly (readonly [floor: number, 
   wpn_flame: [[500, 500], [-500, 1_300], [-500, 3_500], [0, 0], [200, 200], [-750, 3_800], [0, 0], [200, 200], [-750, -100]],
   wpn_beam: [[700, 1_000], [500, 1_000], [450, 2_700], [500, 800], [500, 500], [450, 650], [500, 500], [500, 800], [450, 450]],
   wpn_seeker: [[500, 1_500], [500, 1_000], [500, 2_200], [500, 500], [500, 500], [500, 2_000], [500, 500], [500, 500], [500, 500]],
-  wpn_flamer: [[600, 600], [600, 600], [1_000, 1_000], [400, 400], [500, 500], [800, 800], [500, 500], [600, 600], [800, 800]],
+  wpn_flamer: [[0, 900], [0, 600], [-250, 3_300], [-100, 400], [0, 300], [-250, -150], [-100, 500], [0, 300], [-150, 3_400]],
 };
 
 /** Ceiling (bps) on each weapon's build boss target (`<W>_BOSS_TARGET_CEILING_BPS`). One row per weapon. */
@@ -498,7 +498,7 @@ const EXPECTED_BOSS_TARGET_CEILING: Record<WeaponId, number> = {
   wpn_flame: 15_800,
   wpn_beam: 16_000,
   wpn_seeker: 16_000,
-  wpn_flamer: 13_150,
+  wpn_flamer: 16_000,
 };
 
 /** Simulate deterministic Refit offers (next rank of every unexhausted family) and collect end masks. */
