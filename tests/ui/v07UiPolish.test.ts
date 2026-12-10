@@ -131,7 +131,7 @@ function veteranProfile(patch: Partial<ProfileSaveV4> = {}): ProfileSaveV4 {
         weaponId: 'wpn_flamer',
         weaponLevel: 6,
         upgradeMask: 0b001_001_011,
-        modules: ['sys_aegis_fast_lockout', 'sys_cap_graze_radar', 'sys_util_medal_tractor', 'sys_ord_bay_expansion', 'sys_thruster_overdrive'],
+        modules: ['sys_hull_reactive_armor', 'sys_focus_knife_edge', 'sys_focus_tractor', 'sys_warhead_demolition', 'sys_tac_salvage_rig'],
       },
     },
     ...patch,
@@ -146,7 +146,7 @@ function eligible(weaponId: WeaponId): SystemModuleId[] {
   return SYSTEM_MODULE_ORDER.filter((m) => isModuleEligibleForPlane(m, weaponId));
 }
 
-/** Worst-case Debrief build: 5 Overhauls (incl. a Capstone) + 8 Modules. */
+/** Worst-case Debrief build: 5 Overhauls (incl. a Capstone) + 6 Modules (1 Active). */
 function maxBuild(pilot: 0 | 1, weaponId: WeaponId): PilotBuildSummary {
   const overhauls = cardsOf(weaponId, [
     [0, 0],
@@ -155,7 +155,7 @@ function maxBuild(pilot: 0 | 1, weaponId: WeaponId): PilotBuildSummary {
     [2, 0],
     [2, 1],
   ]);
-  return { pilot, weaponId, weaponLevel: 6, upgradeMask: 0b011_000_111, overhauls, modules: eligible(weaponId).slice(0, 8) };
+  return { pilot, weaponId, weaponLevel: 6, upgradeMask: 0b011_000_111, overhauls, modules: ['sys_active_afterburner', ...eligible(weaponId).filter((m) => !m.startsWith('sys_active_')).slice(0, 5)] };
 }
 
 function debriefFixture(patch: Partial<DebriefSummarySnapshot> = {}): DebriefSummarySnapshot {
@@ -204,7 +204,7 @@ function combatSnap(patch: Partial<HudSnapshot> = {}): HudSnapshot {
   return createHudFixture({
     screen: 'combat',
     pilots: [
-      createPilotHudFixture(0, { weaponId: 'wpn_flamer', weaponLevel: 6, upgradeMask: 0b100_001_011, modules: ['sys_thruster_afterburner', 'sys_cap_graze_radar'] }),
+      createPilotHudFixture(0, { weaponId: 'wpn_flamer', weaponLevel: 6, upgradeMask: 0b100_001_011, modules: ['sys_active_afterburner', 'sys_focus_knife_edge'] }),
       createPilotHudFixture(1, { weaponId: 'wpn_seeker', status: 'Alive', active: true, weaponLevel: 4 }),
     ],
     ...patch,
@@ -321,7 +321,7 @@ describe('zero retired vocabulary in rendered markup (copy, classes, ids, icons)
       sectorIndex: 2,
       pickIndex: 4,
       pilots: [
-        refitState({ slotIndex: 1, moduleOptions: ['sys_aegis_cell', 'sys_cap_kill_surge', 'sys_util_point_defense'], pendingSwapModuleId: 'sys_aegis_cell' }),
+        refitState({ slotIndex: 1, moduleOptions: ['sys_hull_heavy_plating', 'sys_warhead_split_charges', 'sys_tac_point_defense'], pendingSwapModuleId: 'sys_hull_heavy_plating' }),
         refitState({ slotIndex: 0, overhaulOptions: cardsOf('wpn_beam', [[0, 0], [1, 0], [2, 0]]) }),
       ],
     };
@@ -524,7 +524,7 @@ describe('Classic 10-Stage labels', () => {
 /* ================================================================== */
 
 describe('Debrief build summary', () => {
-  it('sits full-width under telemetry + records; 2P pilots side by side with 5 Overhauls + 8 Modules each', () => {
+  it('sits full-width under telemetry + records; 2P pilots side by side with 5 Overhauls + 6 Modules each', () => {
     const c = mount(
       createElement(DebriefOverlay, {
         snapshot: createHudFixture({
@@ -540,8 +540,8 @@ describe('Debrief build summary', () => {
     for (const slot of ['p1', 'p2'] as const) {
       const row = byId(build, `debrief-build-${slot}`);
       expect(row.querySelectorAll('[data-testid="debrief-overhaul"]')).toHaveLength(5);
-      expect(row.querySelectorAll('[data-testid="debrief-module"]')).toHaveLength(8);
-      expect(row.textContent).toContain('5 OVERHAULS · BAYS 8/8');
+      expect(row.querySelectorAll('[data-testid="debrief-module"]')).toHaveLength(6);
+      expect(row.textContent).toContain('5 OVERHAULS · BAYS 6/6');
       // Exactly one Capstone (rank III) per legal run, rendered as the filled amber chip.
       const caps = row.querySelectorAll('[data-testid="debrief-overhaul"].is-capstone');
       expect(caps).toHaveLength(1);
@@ -588,30 +588,29 @@ describe('SWAP bay tiles', () => {
     expect(swapBayHeadline([])).toEqual([]);
   });
 
-  it('replacing Vector Thrusters with Aegis Cell shows the SPEED loss, not the shield gain every bay shares', () => {
+  it('replacing Heavy Plating with Tractor Focus shows the SHIELD loss, not the magnet gain every bay shares', () => {
     const mods: SystemModuleId[] = [
-      'sys_aegis_fast_lockout',
-      'sys_aegis_shield_ram',
-      'sys_aegis_quick_mint',
-      'sys_thruster_overdrive',
-      'sys_thruster_stabilizers',
-      'sys_cap_graze_radar',
-      'sys_cap_graze_siphon',
-      'sys_util_ace_telemetry',
+      'sys_active_afterburner',
+      'sys_hull_heavy_plating',
+      'sys_hull_reactive_armor',
+      'sys_focus_knife_edge',
+      'sys_hull_graze_battery',
+      'sys_tac_gold_rush',
     ];
-    const bays = swapBayViews(refitPilot('wpn_flamer', mods), 'sys_aegis_cell');
-    const thrusters = bays[mods.indexOf('sys_thruster_overdrive')]!;
-    expect(thrusters.stats).toHaveLength(1);
-    expect(thrusters.stats[0]!.key).toBe('speed');
-    expect(thrusters.stats[0]!.sign).toBe(-1);
-    const radar = bays[mods.indexOf('sys_cap_graze_radar')]!;
-    expect(radar.stats[0]!.key).not.toBe('shield');
-    expect(radar.stats[0]!.sign).toBe(-1);
+    const bays = swapBayViews(refitPilot('wpn_flamer', mods), 'sys_focus_tractor');
+    const plating = bays[mods.indexOf('sys_hull_heavy_plating')]!;
+    expect(plating.stats).toHaveLength(1);
+    expect(plating.stats[0]!.key).toBe('shield');
+    expect(plating.stats[0]!.sign).toBe(-1);
+    const knife = bays[mods.indexOf('sys_focus_knife_edge')]!;
+    expect(knife.stats[0]!.key).toBe('tractor');
+    expect(knife.stats[0]!.sign).toBe(1);
     // Every bay shows exactly one headline delta; any bay whose removal costs a tracked stat leads with that loss.
     for (const bay of bays) {
       expect(bay.stats.length).toBeLessThanOrEqual(1);
     }
   });
+
 });
 
 describe('combat controls', () => {

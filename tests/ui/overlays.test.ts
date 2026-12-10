@@ -98,7 +98,7 @@ function debriefFixture(patch: Partial<DebriefSummarySnapshot> = {}): DebriefSum
         weaponLevel: 4,
         upgradeMask: 0b001,
         overhauls: ['wu_spread_flak_1'],
-        modules: ['sys_cap_graze_radar', 'sys_thruster_afterburner'],
+        modules: ['sys_focus_knife_edge', 'sys_active_afterburner'],
       },
     ],
     highScoreRank: 2,
@@ -235,7 +235,7 @@ function offerOf(p1: PilotRefitState, p2: PilotRefitState = refitState({ slotQue
   return { active: true, deferredCrateCount: 0, sectorIndex: 0, pickIndex: 0, pilots: [p1, p2] };
 }
 
-const MODS3: SystemModuleId[] = ['sys_cap_graze_radar', 'sys_thruster_afterburner', 'sys_util_medal_tractor'];
+const MODS3: SystemModuleId[] = ['sys_focus_knife_edge', 'sys_active_afterburner', 'sys_focus_tractor'];
 const SHRIKE_FULL = eligibleModules('wpn_spread').slice(0, 8);
 
 const overhaulStep = (weaponId: keyof typeof WEAPON_PLANES = 'wpn_spread', families: readonly number[] = [0, 1, 2]): PilotRefitState =>
@@ -544,10 +544,10 @@ describe('Pause (2-column command modal)', () => {
       weaponId: 'wpn_spread',
       weaponLevel: 4,
       upgradeMask: 0b000_001_001, // FLAK I · BUCKSHOT I
-      modules: ['sys_cap_graze_radar', 'sys_thruster_afterburner'],
+      modules: ['sys_focus_knife_edge', 'sys_active_afterburner'],
       moduleRerollsRemaining: 2,
     };
-    const p2: PilotHudSnapshot = { ...base.pilots[1], active: true, status: 'Alive', weaponId: 'wpn_flamer', modules: ['sys_util_medal_tractor'] };
+    const p2: PilotHudSnapshot = { ...base.pilots[1], active: true, status: 'Alive', weaponId: 'wpn_flamer', modules: ['sys_focus_tractor'] };
     const c = mount(createElement(PauseOverlay, { snapshot: { ...base, pilots: [p1, p2] }, actions }));
     expect(q(c, 'pause-summary')).not.toBeNull();
     expect(byId(c, 'pause-weapons-p1').textContent).toContain('CYAN SHRIKE');
@@ -555,8 +555,8 @@ describe('Pause (2-column command modal)', () => {
     expect(byId(c, 'pause-overhauls-p1').textContent).toContain('FLAK I');
     expect(byId(c, 'pause-overhauls-p1').textContent).toContain('BUCKSHOT I');
     expect(byId(c, 'pause-overhauls-p1').textContent).toContain('RICOCHET —');
-    expect(byId(c, 'pause-modules-p1').textContent).toContain('MODULES 2/8');
-    expect(byId(c, 'pause-modules-p1').textContent).toContain('GRAZE RADAR');
+    expect(byId(c, 'pause-modules-p1').textContent).toContain('MODULES 2/6');
+    expect(byId(c, 'pause-modules-p1').textContent).toContain('KNIFE-EDGE');
     expect(byId(c, 'pause-weapons-p2').textContent).toContain('FIRE SHARK');
     expect(byId(c, 'pause-overhauls-count').textContent).toBe('2');
     expect(byId(c, 'pause-modules-count').textContent).toBe('3');
@@ -615,7 +615,7 @@ describe('Debrief Sortie Report (Score, records, build — zero meta-currency)',
     expect(byId(c, 'debrief-build').textContent).toContain('LV 4');
     expect(byId(c, 'debrief-build').querySelectorAll('[data-testid="debrief-overhaul"]')).toHaveLength(1);
     expect(byId(c, 'debrief-build').querySelectorAll('[data-testid="debrief-module"]')).toHaveLength(2);
-    expect(byId(c, 'debrief-build').textContent).toContain(SYSTEM_MODULES.sys_cap_graze_radar.name.toUpperCase());
+    expect(byId(c, 'debrief-build').textContent).toContain(SYSTEM_MODULES.sys_focus_knife_edge.name.toUpperCase());
     expect(byId(c, 'debrief-build').textContent).not.toContain('P-LEVELS ONLY');
     // Records: rank, top scores, best sector / campaign, bosses, badges.
     expect(byId(c, 'debrief-high-score-rank').textContent).toContain('#2');

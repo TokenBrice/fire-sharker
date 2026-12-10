@@ -228,9 +228,9 @@ describe('v0.7 Wave 3.2A — per-plane hitbox source contract', () => {
       ts.forEachChild(node, visit);
     };
     visit(sf);
-    // 3 hitbox reads: the push-out pad, the ordnance blast test and the Step 7 core-hitbox pass.
-    expect(pilotHitboxCalls).toBe(3);
-    expect(hitRInits).toEqual(['pilotHitboxRadiusFx(p)', 'pilotHitboxRadiusFx(p)']);
+    // 4 hitbox reads: the push-out pad, the Ramming Prow dash sweep, the ordnance blast test and the Step 7 core-hitbox pass.
+    expect(pilotHitboxCalls).toBe(4);
+    expect(hitRInits).toEqual(['pilotHitboxRadiusFx(p)', 'pilotHitboxRadiusFx(p)', 'pilotHitboxRadiusFx(p)']);
     // Per-plane reads: every predicate radius is hitR / grazeR derived.
     expect(checked.filter((at) => /\bgrazeR\b/.test(at))).toHaveLength(1); // the graze ring keeps its own radius
     expect(checked.length).toBeGreaterThanOrEqual(15);
@@ -262,19 +262,19 @@ describe('v0.7 Wave 3.2A — five aircraft, five immutable hitboxes', () => {
     }
   });
 
-  it('no System Module changes the hitbox (every chassis-legal module installed, incl. Graze Radar)', () => {
+  it('no System Module changes the hitbox (every chassis-legal module installed, incl. Knife-Edge)', () => {
     for (const weaponId of WEAPON_PLANE_ORDER) {
-      const eligible = SYSTEM_MODULE_ORDER.filter((id) => isModuleEligibleForPlane(id, weaponId));
-      expect(eligible.length, PLANE_LABEL[weaponId]).toBeGreaterThanOrEqual(8);
-      // Eight full bays (the first eight ordinals, aegis + thrusters + ordnance rack): the hitbox never moves.
-      const world = quietWorld(weaponId, eligible.slice(0, 8));
+      const eligible = SYSTEM_MODULE_ORDER.filter((id) => isModuleEligibleForPlane(id, weaponId) && QUIET_REGISTRY.systemModules[id].category !== 'active');
+      expect(eligible.length, PLANE_LABEL[weaponId]).toBeGreaterThanOrEqual(6);
+      // Six full bays (the first six non-Active ordinals): the hitbox never moves.
+      const world = quietWorld(weaponId, eligible.slice(0, 6));
       const p = world.players[0];
-      expect(p.modules).toHaveLength(8);
+      expect(p.modules).toHaveLength(6);
       expect(pilotHitboxRadiusFx(p), PLANE_LABEL[weaponId]).toBe(PLANES[weaponId].hitboxFx);
-      // Graze Radar widens only the graze ring (+6 px since v0.9 g1, capped at 24 px), never the hitbox.
-      const radar = quietWorld(weaponId, ['sys_cap_graze_radar']).players[0];
-      expect(pilotHitboxRadiusFx(radar)).toBe(PLANES[weaponId].hitboxFx);
-      expect(radar.combatStats.grazeRadiusFx).toBe(Math.min(QUIET_REGISTRY.weaponPlanes[weaponId].grazeRadiusFx + 1_536, 6_144));
+      // Knife-Edge only swaps the graze ring while focused, never the hitbox; the derived ring stays the chassis one.
+      const knife = quietWorld(weaponId, ['sys_focus_knife_edge']).players[0];
+      expect(pilotHitboxRadiusFx(knife)).toBe(PLANES[weaponId].hitboxFx);
+      expect(knife.combatStats.grazeRadiusFx).toBe(QUIET_REGISTRY.weaponPlanes[weaponId].grazeRadiusFx);
     }
   });
 });

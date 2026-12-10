@@ -30,13 +30,12 @@ import {
 import {
   BEAM_GRAZE_COOLDOWN_TICKS,
   BEAM_GRAZE_RING_SLOTS,
-  BPS_ONE,
   CAPACITOR_GRAZE_BASE,
   MAX_CAPACITOR_BONUS_BPS,
   SYS_FLAG,
   SYSTEM_MODULE_PARAMS,
 } from '@sim/constants';
-import { divTrunc, scaleBps } from '@sim/math/fixed';
+import { divTrunc } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
 import { allocEnemy, allocEnemyBullet, allocPlayerShot, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import { hasSystemFlag } from '@sim/state/pilotStats';
@@ -312,22 +311,20 @@ describe('v0.7 co-op edge — 16-slot live-safe beam graze ring', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* 2. Atomic 8-bay SWAP clamps                                          */
+/* 2. Atomic 6-bay SWAP clamps                                          */
 /* ------------------------------------------------------------------ */
 
-describe('v0.7 co-op edge — atomic 8-bay inline SWAP', () => {
-  const EIGHT_BAYS: readonly SystemModuleId[] = [
-    'sys_aegis_cell',
-    'sys_ord_bay_expansion',
-    'sys_cap_graze_radar',
-    'sys_cap_graze_siphon',
-    'sys_cap_kill_surge',
-    'sys_util_medal_tractor',
-    'sys_util_ace_telemetry',
-    'sys_thruster_overdrive',
+describe('v0.7 co-op edge — atomic 6-bay inline SWAP', () => {
+  const SIX_BAYS: readonly SystemModuleId[] = [
+    'sys_hull_heavy_plating',
+    'sys_active_afterburner',
+    'sys_focus_tractor',
+    'sys_tac_gold_rush',
+    'sys_hull_reactive_armor',
+    'sys_focus_knife_edge',
   ];
 
-  /** Opens an immediate crate bay and parks P1 in the inline SWAP with `pick_0` (all 8 bays full). */
+  /** Opens an immediate crate bay and parks P1 in the inline SWAP on a non-Active card (all 6 bays full). */
   function enterSwap(world: WorldState, forceOption?: SystemModuleId): SystemModuleId {
     expect(openImmediateCrateOffer(world, 0, 0, false, REGISTRY)).toBe(true);
     world.phase = 'RefitOffer';
@@ -335,24 +332,27 @@ describe('v0.7 co-op edge — atomic 8-bay inline SWAP', () => {
     expect(st.slotQueue).toEqual(['crate_module']);
     expect(st.moduleOptions.length).toBeGreaterThanOrEqual(1);
     if (forceOption !== undefined) st.moduleOptions = [forceOption];
-    const picked = st.moduleOptions[0]!;
-    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, REGISTRY)).toBe(true);
+    const index = st.moduleOptions.findIndex((id) => SYSTEM_MODULES[id].category !== 'active');
+    expect(index).toBeGreaterThanOrEqual(0);
+    const picked = st.moduleOptions[index]!;
+    const action = (['pick_0', 'pick_1', 'pick_2'] as const)[index]!;
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action }, REGISTRY)).toBe(true);
     expect(st.pendingSwapModuleId).toBe(picked);
     expect(world.phase).toBe('RefitOffer');
     return picked;
   }
 
-  it('dropping sys_aegis_cell clamps held shieldCharges 2 -> 1 and dropping sys_ord_bay_expansion clamps bombs 3 -> 2; every cooldown is preserved', () => {
-    expect(MAX_MODULE_BAYS).toBe(8);
-    const world = makeWorld({ p1Modules: EIGHT_BAYS });
+  it('dropping sys_hull_heavy_plating clamps held shieldCharges 2 -> 1 and dropping sys_hull_reactive_armor restores the 180 t lockout; every cooldown is preserved', () => {
+    expect(MAX_MODULE_BAYS).toBe(6);
+    const world = makeWorld({ p1Modules: SIX_BAYS });
     const p = p1(world);
-    expect(p.modules).toEqual([...EIGHT_BAYS]);
-    expect(p.combatStats.maxShieldCharges).toBe(2); // Shrike 1 + Aegis Cell
-    expect(p.combatStats.maxBombs).toBe(3); // Shrike 2 + Ordnance Rack
-    expect(p.combatStats.capacitorRateBonusBps).toBe(-1_500);
-    expect(p.combatStats.bombFragRateBonusBps).toBe(3_000); // v0.9 g1: was 1_500
+    expect(p.modules).toEqual([...SIX_BAYS]);
+    expect(p.combatStats.maxShieldCharges).toBe(2); // Shrike 1 + Heavy Plating
+    expect(p.combatStats.maxBombs).toBe(2);
+    expect(p.combatStats.moveSpeedFx).toBe(662); // Shrike 736 − 10 %
+    expect(p.combatStats.shatterLockoutTicks).toBe(120); // Reactive Armor
     p.shieldCharges = 2;
-    p.bombs = 3;
+    p.bombs = 2;
     p.capacitorGauge = 123_456;
     p.bombFragmentGauge = 7_890;
     p.chargeMintCooldownTicks = 1_111;
@@ -363,19 +363,18 @@ describe('v0.7 co-op edge — atomic 8-bay inline SWAP', () => {
     p.fireCooldownTicks = 5;
     const p2Stats = { ...world.players[1].combatStats };
 
-    // --- SWAP 1: out with Aegis Cell (bay index 0) ---
+    // --- SWAP 1: out with Heavy Plating (bay index 0) ---
     const replacementA = enterSwap(world);
-    expect(EIGHT_BAYS).not.toContain(replacementA);
+    expect(SIX_BAYS).not.toContain(replacementA);
     expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'swap_0' }, REGISTRY)).toBe(true);
-    expect(p.modules).toHaveLength(8);
+    expect(p.modules).toHaveLength(6);
     expect(p.modules[0]).toBe(replacementA);
-    expect(p.modules.includes('sys_aegis_cell')).toBe(false);
+    expect(p.modules.includes('sys_hull_heavy_plating')).toBe(false);
     expect(p.combatStats.maxShieldCharges).toBe(1);
     expect(p.shieldCharges).toBe(1); // clamped atomically with the stat re-derivation
-    expect(p.combatStats.maxBombs).toBe(3);
-    expect(p.bombs).toBe(3); // the rack is still equipped
-    expect(p.combatStats.capacitorRateBonusBps).toBe(0); // the -15% Aegis Cell tax left with the module
-    expect(p.moduleMask & (1 << SYSTEM_MODULES.sys_aegis_cell.ordinal)).toBe(0);
+    expect(p.combatStats.moveSpeedFx).toBe(736); // the −10 % left with the Plating
+    expect(p.bombs).toBe(2);
+    expect(p.moduleMask & (1 << SYSTEM_MODULES.sys_hull_heavy_plating.ordinal)).toBe(0);
     expect(p.moduleMask & (1 << SYSTEM_MODULES[replacementA].ordinal)).not.toBe(0);
     // Every running cooldown, gauge and timer is preserved verbatim.
     expect(p.capacitorGauge).toBe(123_456);
@@ -391,19 +390,18 @@ describe('v0.7 co-op edge — atomic 8-bay inline SWAP', () => {
     expect(world.phase).toBe('Playing');
     expect(world.players[1].combatStats).toEqual(p2Stats);
 
-    // --- SWAP 2: out with Ordnance Rack (bay index 1) ---
+    // --- SWAP 2: out with Reactive Armor (bay index 4) ---
     const replacementB = enterSwap(world);
-    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'swap_1' }, REGISTRY)).toBe(true);
-    expect(p.modules[1]).toBe(replacementB);
-    expect(p.modules.includes('sys_ord_bay_expansion')).toBe(false);
-    expect(p.combatStats.maxBombs).toBe(2);
-    expect(p.bombs).toBe(2); // clamped from 3
-    expect(p.combatStats.bombFragRateBonusBps).toBe(0);
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'swap_4' }, REGISTRY)).toBe(true);
+    expect(p.modules[4]).toBe(replacementB);
+    expect(p.modules.includes('sys_hull_reactive_armor')).toBe(false);
+    expect(p.combatStats.shatterLockoutTicks).toBe(180);
     expect(p.shieldCharges).toBe(1);
+    expect(p.bombs).toBe(2);
     expect(p.capacitorGauge).toBe(123_456);
     expect(p.bombFragmentGauge).toBe(7_890);
     expect(p.chargeMintCooldownTicks).toBe(1_111);
-    expect(p.capacitorLockoutTicks).toBe(77);
+    expect(p.capacitorLockoutTicks).toBe(77); // a running lockout is never re-timed by the swap
     expect(p.iFrames).toBe(33);
     expect(p.activeCooldownTicks).toBe(44);
     expect(p.droneCooldownTicks).toBe(55);
@@ -412,10 +410,10 @@ describe('v0.7 co-op edge — atomic 8-bay inline SWAP', () => {
   });
 
   it('swap_cancel and swap_skip leave the bays, the held resources and every cooldown untouched; stray swap commands are rejected without mutation', () => {
-    const world = makeWorld({ p1Modules: EIGHT_BAYS });
+    const world = makeWorld({ p1Modules: SIX_BAYS });
     const p = p1(world);
     p.shieldCharges = 2;
-    p.bombs = 3;
+    p.bombs = 2;
     p.capacitorLockoutTicks = 77;
     const before = [...p.modules];
     // Open a crate bay: while no SWAP is pending, swap_* / cancel / skip are all rejected without mutation.
@@ -427,46 +425,50 @@ describe('v0.7 co-op edge — atomic 8-bay inline SWAP', () => {
       expect(p.shieldCharges).toBe(2);
     }
     // Enter the SWAP: an out-of-range bay index never mutates.
-    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, REGISTRY)).toBe(true);
+    const options = world.refitOffer.pilots[0].moduleOptions;
+    const passive = (['pick_0', 'pick_1', 'pick_2'] as const)[options.findIndex((id) => SYSTEM_MODULES[id].category !== 'active')]!;
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: passive }, REGISTRY)).toBe(true);
     expect(world.refitOffer.pilots[0].pendingSwapModuleId).not.toBeNull();
-    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'swap_8' as never }, REGISTRY)).toBe(false);
+    for (const action of ['swap_6', 'swap_7', 'swap_8'] as const) {
+      expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: action as never }, REGISTRY), action).toBe(false);
+    }
     expect(p.modules).toEqual(before);
     expect(p.shieldCharges).toBe(2);
-    expect(p.bombs).toBe(3);
+    expect(p.bombs).toBe(2);
     // Cancel: nothing changes.
     expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'swap_cancel' }, REGISTRY)).toBe(true);
     expect(world.refitOffer.pilots[0].pendingSwapModuleId).toBeNull();
     expect(p.modules).toEqual(before);
     expect(p.shieldCharges).toBe(2);
-    expect(p.bombs).toBe(3);
+    expect(p.bombs).toBe(2);
     expect(p.capacitorLockoutTicks).toBe(77);
 
     // Re-enter and skip: the step resolves, the bays stay as they were and the world resumes.
-    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, REGISTRY)).toBe(true);
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: passive }, REGISTRY)).toBe(true);
     expect(world.refitOffer.pilots[0].pendingSwapModuleId).not.toBeNull();
     expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'swap_skip' }, REGISTRY)).toBe(true);
     expect(p.modules).toEqual(before);
     expect(p.shieldCharges).toBe(2);
-    expect(p.bombs).toBe(3);
+    expect(p.bombs).toBe(2);
     expect(p.capacitorLockoutTicks).toBe(77);
     expect(world.phase).toBe('Playing');
   });
 
-  it('a SWAP that re-installs Aegis Cell restores the 2nd charge slot but never grants the charge', () => {
-    const world = makeWorld({ p1Modules: EIGHT_BAYS });
+  it('a SWAP that re-installs Heavy Plating restores the 2nd charge slot but never grants the charge', () => {
+    const world = makeWorld({ p1Modules: SIX_BAYS });
     const p = p1(world);
     p.shieldCharges = 2;
     enterSwap(world);
     expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'swap_0' }, REGISTRY)).toBe(true);
     expect(p.shieldCharges).toBe(1);
     expect(p.combatStats.maxShieldCharges).toBe(1);
-    // Swap Aegis Cell back in through a second bay (offer forced to the one card under test).
-    enterSwap(world, 'sys_aegis_cell');
+    // Swap Heavy Plating back in through a second bay (offer forced to the one card under test).
+    enterSwap(world, 'sys_hull_heavy_plating');
     expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'swap_2' }, REGISTRY)).toBe(true);
-    expect(p.modules.includes('sys_aegis_cell')).toBe(true);
+    expect(p.modules.includes('sys_hull_heavy_plating')).toBe(true);
     expect(p.combatStats.maxShieldCharges).toBe(2);
     expect(p.shieldCharges).toBe(1); // never granted: the new charge installs empty
-    expect(p.combatStats.capacitorRateBonusBps).toBe(-1_500);
+    expect(p.combatStats.moveSpeedFx).toBe(662);
   });
 });
 
@@ -655,8 +657,8 @@ describe('v0.7 co-op edge — Volt Wasp no bomb bay', () => {
     stepPickupsAndEconomy(world, REGISTRY);
     expect(world.economy.score).toBe(4_500);
     expect(p.capacitorGauge).toBe(NO_BAY_BOMB_CAPACITOR);
-    // Wasp is ineligible for every Ordnance module (the bay never offers them: maxBombs === 0).
-    for (const id of ['sys_ord_bay_expansion', 'sys_ord_napalm_barrage', 'sys_ord_shrapnel_burst', 'sys_ord_score_emp'] as const) {
+    // Wasp is ineligible for every Warhead module (the bay never offers them: maxBombs === 0).
+    for (const id of ['sys_warhead_carpet_run', 'sys_warhead_split_charges', 'sys_warhead_demolition'] as const) {
       expect(SYSTEM_MODULES[id].eligibility).toBe('requires_bomb_bay');
     }
   });
@@ -700,17 +702,15 @@ describe('v0.7 co-op edge — Cyan Shrike close air support', () => {
     expect(WEAPON_PLANES.wpn_spread.chassisRule).toBe('close_air_support');
     expect(SHRIKE_CLOSE_AIR_RADIUS_FX).toBe(16_384); // 64 px
     expect(divTrunc(SHRIKE_CLOSE_AIR_RADIUS_FX, 256)).toBe(64);
-    // Shrike with Kill Surge (+40% on kills since v0.9 g1): the close-air 2x applies to the RAW value at the generic rate.
-    const world = makeWorld({ p1Modules: ['sys_cap_kill_surge'] });
+    // The close-air 2x applies to the RAW value at the generic rate (Refit v2 has no kill-rate Module).
+    const world = makeWorld({ p1Weapon: 'wpn_spread' });
     const a = p1(world);
-    expect(hasSystemFlag(a, SYS_FLAG.KILL_CHAIN_GRACE)).toBe(true);
-    expect(a.combatStats.killCapBonusBps).toBe(4_000); // v0.9 g1: was 2_500
+    expect(a.combatStats.killCapBonusBps).toBe(0);
     expect(KILL_CAP).toBe(3_500);
 
     const closeAir = spawnAirPrey(world, 0, -20 * 256);
-    expect(settleShotKill(world, closeAir, 0)[0]).toBe(KILL_CAP * 2); // 7_000 raw: no +40% Kill Surge on the close_kill source
-    expect(settleShotKill(world, spawnAirPrey(world, 0, -90 * 256), 0)[0]).toBe(scaleBps(KILL_CAP, BPS_ONE + 4_000)); // plain kill: +40% applies
-    expect(a.killChainGraceUntilTick).toBe(world.tick + SYSTEM_MODULE_PARAMS.killChainGraceTicks);
+    expect(settleShotKill(world, closeAir, 0)[0]).toBe(KILL_CAP * 2); // 7_000 raw
+    expect(settleShotKill(world, spawnAirPrey(world, 0, -90 * 256), 0)[0]).toBe(KILL_CAP); // plain kill
     expect(MAX_CAPACITOR_BONUS_BPS).toBe(5_000);
   });
 
@@ -735,7 +735,7 @@ describe('v0.7 co-op edge — Cyan Shrike close air support', () => {
   });
 
   it('in 2P the partner still receives the plain team kill credit and the shooter at least the 2x raw component', () => {
-    const world = makeWorld({ mode: 'coop', p1Modules: ['sys_cap_kill_surge'], p2Weapon: 'wpn_flamer' });
+    const world = makeWorld({ mode: 'coop', p2Weapon: 'wpn_flamer' });
     const b = world.players[1];
     expect(b.combatStats.killCapBonusBps).toBe(0);
     const closeAir = spawnAirPrey(world, 0, -20 * 256);
@@ -748,7 +748,7 @@ describe('v0.7 co-op edge — Cyan Shrike close air support', () => {
     // A non-Shrike partner's kill right beside the Shrike doubles nobody: both pilots only bank team credit.
     const nearShrike = spawnAirPrey(world, 0, -20 * 256);
     const [e1, e2] = settleShotKill(world, nearShrike, 1);
-    expect(e1).toBeGreaterThanOrEqual(scaleBps(KILL_CAP, BPS_ONE + 2_500)); // the Shrike's Kill Surge applies to plain kills
+    expect(e1).toBeGreaterThanOrEqual(KILL_CAP);
     expect(e2).toBeGreaterThanOrEqual(KILL_CAP);
   });
 
@@ -791,7 +791,7 @@ describe('v0.7 co-op edge — Point-Defense Drone interceptor purity', () => {
   }
 
   it('live: darts intercept a missile and a mine within 96 px across the 24 t cooldown; standard bullets, enemies and the pilot stay untouched', () => {
-    const world = makeWorld({ p1Modules: ['sys_util_point_defense'] });
+    const world = makeWorld({ p1Modules: ['sys_tac_point_defense'] });
     const p = p1(world);
     expect(hasSystemFlag(p, SYS_FLAG.POINT_DEFENSE_DRONE)).toBe(true);
     expect(SYSTEM_MODULE_PARAMS.pointDefenseCooldownTicks).toBe(24); // v0.9 g1: was 36
@@ -831,7 +831,7 @@ describe('v0.7 co-op edge — Point-Defense Drone interceptor purity', () => {
   });
 
   it('every drone dart is an ordnance-only interceptor: isInterceptor + ordnanceBreaker, 0 enemy damage by construction', () => {
-    const world = makeWorld({ p1Modules: ['sys_util_point_defense'] });
+    const world = makeWorld({ p1Modules: ['sys_tac_point_defense'] });
     spawnOrdnance(world, 'heavy_rocket', 0, -10 * 256);
     stepInputAndTimers(world, 0, 0);
     stepPlayerWeapons(world, [0, 0], REGISTRY, getLiveOverhaulContext(world, REGISTRY));
@@ -843,7 +843,7 @@ describe('v0.7 co-op edge — Point-Defense Drone interceptor purity', () => {
     expect(dart.isShrapnel).toBe(false);
     expect(dart.pilot).toBe(0);
     expect(dart.maxAgeTicks).toBe(30);
-    expect(SYSTEM_MODULES.sys_util_point_defense.weaponDamageBps).toBe(0);
+    expect(SYSTEM_MODULES.sys_tac_point_defense.weaponDamageBps).toBe(0);
   });
 
   it('an interceptor shot overlapping a boss core, a hardpoint and a non-boss enemy deals 0 damage and is never consumed', () => {

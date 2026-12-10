@@ -49,6 +49,8 @@ import {
   newerBuildWarningV4,
   normalizeHighScoresV4,
   recordPracticeBuildSnapshot,
+  migratePracticeSnapshotV4,
+  sanitizeSavedModulesV4,
   settleRunIntoProfileV4,
   type RunSettlementV4,
   type StorageV4Service,
@@ -554,7 +556,7 @@ describe('extractProfileV4FromLegacy — pure V1/V2/V3/V4 → ProfileSaveV4', ()
       reachedBossIds: ['boss_s1_colossus', 'boss_c2_gantry'],
       clearedBossIds: ['boss_s1_colossus'],
       maxThreatClearedByPlane: { wpn_seeker: 0, wpn_beam: 4, wpn_spread: 0, wpn_flamer: 0, wpn_flame: 1 },
-      practiceSnapshots: { wpn_beam: { weaponId: 'wpn_beam', weaponLevel: 5, upgradeMask: 0b001_010_001, modules: ['sys_cap_graze_radar', 'sys_thruster_overdrive'] } },
+      practiceSnapshots: { wpn_beam: { weaponId: 'wpn_beam', weaponLevel: 5, upgradeMask: 0b001_010_001, modules: ['sys_focus_knife_edge', 'sys_tac_salvage_rig'] } },
       highScores: [
         { score: 500_000, sector: 6, weaponId: 'wpn_beam', atIso: '2026-06-01T00:00:00.000Z' },
         { score: 120_000, sector: 3, weaponId: 'wpn_flame', atIso: '2026-06-02T00:00:00.000Z' },
@@ -582,7 +584,7 @@ describe('extractProfileV4FromLegacy — pure V1/V2/V3/V4 → ProfileSaveV4', ()
       practiceSnapshots: {
         wpn_beam: { weaponId: 'wpn_beam', weaponLevel: 9, upgradeMask: 0, modules: [] }, // invalid level → dropped
         wpn_spread: { weaponId: 'wpn_spread', weaponLevel: 2, upgradeMask: 0x200, modules: [] }, // invalid mask → dropped
-        wpn_flame: { weaponId: 'wpn_flame', weaponLevel: 2, upgradeMask: 1, modules: ['sys_thruster_afterburner', 'bogus', 'sys_thruster_afterburner'] },
+        wpn_flame: { weaponId: 'wpn_flame', weaponLevel: 2, upgradeMask: 1, modules: ['sys_active_afterburner', 'bogus', 'sys_active_afterburner'] },
       },
     });
     expect(capped.profile.highScores).toHaveLength(MAX_HIGH_SCORES_V4);
@@ -593,10 +595,64 @@ describe('extractProfileV4FromLegacy — pure V1/V2/V3/V4 → ProfileSaveV4', ()
     expect(capped.profile.lastP1Weapon).toBe('wpn_flamer');
     expect(capped.profile.lastP2Weapon).toBeNull();
     expect(capped.profile.practiceSnapshots).toEqual({
-      wpn_flame: { weaponId: 'wpn_flame', weaponLevel: 2, upgradeMask: 1, modules: ['sys_thruster_afterburner'] },
+      wpn_flame: { weaponId: 'wpn_flame', weaponLevel: 2, upgradeMask: 1, modules: ['sys_active_afterburner'] },
     });
     expect(capped.warnings).toContain('field_defaulted: lastP2Weapon is not a known weapon');
     expect(normalizeHighScoresV4([...profile.highScores, { score: 999_999, sector: 1, weaponId: 'wpn_seeker', atIso: 'z' }])[0]?.score).toBe(999_999);
+  });
+
+  it('11b2. a legacy 8-module practice snapshot loads as a legal Refit v2 build (unknown ids dropped, ≤ 6 bays, ≤ 1 Active)', () => {
+    // A pre-Refit-v2 save: 8 bays of the retired catalog plus a few ids that survive under the new catalog.
+    const legacyEight = [
+      'sys_aegis_cell',
+      'sys_active_echo',
+      'sys_thruster_overdrive',
+      'sys_active_afterburner',
+      'sys_cap_graze_radar',
+      'sys_hull_heavy_plating',
+      'sys_util_ace_telemetry',
+      'sys_ord_bay_expansion',
+    ];
+    const loaded = migratePracticeSnapshotV4({ weaponId: 'wpn_beam', weaponLevel: 4, upgradeMask: 0b11, modules: legacyEight });
+    expect(loaded).toEqual({ weaponId: 'wpn_beam', weaponLevel: 4, upgradeMask: 0b11, modules: ['sys_active_echo', 'sys_hull_heavy_plating'] });
+
+    // Eight valid Refit v2 ids with three Actives: the first Active wins and the list caps at 6.
+    const eightValid = [
+      'sys_focus_knife_edge',
+      'sys_active_stasis',
+      'sys_hull_reactive_armor',
+      'sys_active_afterburner',
+      'sys_tac_gold_rush',
+      'sys_active_hijack',
+      'sys_hull_ram_prow',
+      'sys_tac_point_defense',
+      'sys_focus_tractor',
+      'sys_focus_knife_edge',
+    ];
+    expect(sanitizeSavedModulesV4(eightValid)).toEqual([
+      'sys_focus_knife_edge',
+      'sys_active_stasis',
+      'sys_hull_reactive_armor',
+      'sys_tac_gold_rush',
+      'sys_hull_ram_prow',
+      'sys_tac_point_defense',
+    ]);
+    expect(sanitizeSavedModulesV4('not a list')).toEqual([]);
+    expect(sanitizeSavedModulesV4([42, null, 'sys_hull_graze_battery'])).toEqual(['sys_hull_graze_battery']);
+
+    // Through the full profile loader as well.
+    const res = extractProfileV4FromLegacy({
+      ...createDefaultProfileV4(),
+      practiceSnapshots: { wpn_spread: { weaponId: 'wpn_spread', weaponLevel: 3, upgradeMask: 0, modules: [...legacyEight, ...eightValid] } },
+    });
+    expect(res.profile.practiceSnapshots.wpn_spread?.modules).toEqual([
+      'sys_active_echo',
+      'sys_hull_heavy_plating',
+      'sys_focus_knife_edge',
+      'sys_hull_reactive_armor',
+      'sys_tac_gold_rush',
+      'sys_hull_ram_prow',
+    ]);
   });
 
   it('11c. a future schemaVersion 5 record is reported distinctly and never normalized into V4', () => {
@@ -1416,7 +1472,7 @@ describe.each<Backend>(['indexeddb', 'tauri'])('StorageV4 transactional contract
     for (let i = 0; i < MAX_SETTLED_RUN_IDS_V4 + 6; i++) {
       profile = settleRunIntoProfileV4(profile, makeSettlement(`cap_run_${i}`, { score: 1_000 + i }));
     }
-    profile = recordPracticeBuildSnapshot(profile, { weaponId: 'wpn_beam', weaponLevel: 3, upgradeMask: 0b001_010_001, modules: ['sys_cap_graze_radar'] });
+    profile = recordPracticeBuildSnapshot(profile, { weaponId: 'wpn_beam', weaponLevel: 3, upgradeMask: 0b001_010_001, modules: ['sys_focus_knife_edge'] });
     profile = recordPracticeBuildSnapshot(profile, { weaponId: 'wpn_flamer', weaponLevel: 6, upgradeMask: 0x1ff, modules: [] });
     profile = recordPracticeBuildSnapshot(profile, { weaponId: 'wpn_beam', weaponLevel: 1, upgradeMask: 0, modules: [] }); // replaces the beam build
 
@@ -1647,7 +1703,7 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
 
   it('stores one practice snapshot per plane, replaces the previous build and rejects invalid snapshots', () => {
     let profile: ProfileSaveV4 = { ...createDefaultProfileV4(at), lastP1Weapon: 'wpn_beam' };
-    profile = recordPracticeBuildSnapshot(profile, { weaponId: 'wpn_beam', weaponLevel: 3, upgradeMask: 0b001_010_001, modules: ['sys_cap_graze_radar'] });
+    profile = recordPracticeBuildSnapshot(profile, { weaponId: 'wpn_beam', weaponLevel: 3, upgradeMask: 0b001_010_001, modules: ['sys_focus_knife_edge'] });
     profile = recordPracticeBuildSnapshot(profile, { weaponId: 'wpn_flamer', weaponLevel: 6, upgradeMask: 0x1ff, modules: [] });
     expect(Object.keys(profile.practiceSnapshots).sort()).toEqual(['wpn_beam', 'wpn_flamer']);
     profile = recordPracticeBuildSnapshot(profile, { weaponId: 'wpn_beam', weaponLevel: 1, upgradeMask: 0, modules: [] });
@@ -1666,9 +1722,9 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
       weaponId: 'wpn_spread',
       weaponLevel: 2,
       upgradeMask: 1,
-      modules: ['sys_thruster_afterburner', 'bogus' as never, 'sys_thruster_afterburner', 'sys_cap_graze_siphon'],
+      modules: ['sys_active_afterburner', 'bogus' as never, 'sys_active_afterburner', 'sys_hull_graze_battery'],
     });
-    expect(profile.practiceSnapshots.wpn_spread?.modules).toEqual(['sys_thruster_afterburner', 'sys_cap_graze_siphon']);
+    expect(profile.practiceSnapshots.wpn_spread?.modules).toEqual(['sys_active_afterburner', 'sys_hull_graze_battery']);
     expect(profile.lastP1Weapon).toBe('wpn_beam'); // the snapshot helper never changes the last picked plane
   });
 });

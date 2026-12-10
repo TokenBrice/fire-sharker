@@ -30,6 +30,7 @@ import {
   PLAYER_PICKUP_R_FX,
   REPLAY_FORMAT_VERSION,
   SIM_SCHEMA_VERSION,
+  SYS_FLAG,
 } from '@sim/constants';
 import { nextU32 } from '@sim/math/rng';
 import {
@@ -370,8 +371,8 @@ function populate(world: WorldState): void {
   p0.stats.grazes = 5;
   p0.pIconsInTier = 2;
   p0.upgradeMask = 1 | (1 << 3) | (1 << 7);
-  p0.modules.push('sys_util_ace_telemetry', 'sys_cap_graze_radar');
-  p0.moduleMask = (1 << SYSTEM_MODULES.sys_util_ace_telemetry.ordinal) | (1 << SYSTEM_MODULES.sys_cap_graze_radar.ordinal);
+  p0.modules.push('sys_tac_gold_rush', 'sys_focus_knife_edge');
+  p0.moduleMask = (1 << SYSTEM_MODULES.sys_tac_gold_rush.ordinal) | (1 << SYSTEM_MODULES.sys_focus_knife_edge.ordinal);
   p0.moduleRerollsRemaining = 2;
   p0.combatStats.tractorRadiusFx = 12_288;
   p0.combatStats.systemFlags = 0x5a5a;
@@ -401,8 +402,8 @@ function populate(world: WorldState): void {
   const p1 = world.players[1];
   p1.upgradeMask = 1 << 8;
   p1.volleyCounter = 1;
-  p1.modules.push('sys_thruster_overdrive');
-  p1.moduleMask = 1 << SYSTEM_MODULES.sys_thruster_overdrive.ordinal;
+  p1.modules.push('sys_tac_salvage_rig');
+  p1.moduleMask = 1 << SYSTEM_MODULES.sys_tac_salvage_rig.ordinal;
   p1.status = 'DownedBeacon';
 
   world.refitOffer = {
@@ -415,7 +416,7 @@ function populate(world: WorldState): void {
         slotQueue: ['overhaul', 'module', 'crate_module'],
         slotIndex: 1,
         overhaulOptions: ['wu_spread_flak_1', 'wu_spread_buckshot_1', 'wu_spread_ricochet_1'],
-        moduleOptions: ['sys_util_ace_telemetry', 'sys_cap_graze_radar', 'sys_thruster_overdrive'],
+        moduleOptions: ['sys_tac_gold_rush', 'sys_focus_knife_edge', 'sys_tac_salvage_rig'],
         moduleRerollCount: 1,
         pendingSwapModuleId: null,
       },
@@ -425,7 +426,7 @@ function populate(world: WorldState): void {
         overhaulOptions: ['wu_flame_napalm_1', 'wu_flame_backdraft_1'],
         moduleOptions: [],
         moduleRerollCount: 0,
-        pendingSwapModuleId: 'sys_cap_graze_siphon',
+        pendingSwapModuleId: 'sys_hull_graze_battery',
       },
     ],
   };
@@ -517,7 +518,7 @@ describe('WorldState schema', () => {
     expect(restored.pools.enemyBullets[0]!.bindOffsetXFx).toBe(-3_328);
     expect(restored.pools.enemyBullets[0]!.bindOffsetYFx).toBe(1_280);
     expect(restored.boss.bombDamageCapSub).toBe(60_000);
-    expect(restored.refitOffer.pilots[1].pendingSwapModuleId).toBe('sys_cap_graze_siphon');
+    expect(restored.refitOffer.pilots[1].pendingSwapModuleId).toBe('sys_hull_graze_battery');
     expect(restored.rules).toEqual(world.rules);
     expect(() => deserializeWorldState({ schemaVersion: 999 })).toThrow();
     expect(() => deserializeWorldState({ schemaVersion: 5 })).toThrow(/incompatible/);
@@ -544,7 +545,7 @@ describe('WorldState schema', () => {
       (w) => void (w.players[1].beacon.remainingTicks += 1),
       (w) => void (w.players[1].stats.deaths += 1),
       (w) => void (w.players[1].upgradeMask |= 1 << 4),
-      (w) => void w.players[1].modules.push('sys_thruster_stabilizers'),
+      (w) => void w.players[1].modules.push('sys_focus_strafe_rails'),
       (w) => void (w.players[1].moduleMask ^= 1),
       (w) => void (w.players[1].moduleRerollsRemaining += 1),
       (w) => void (w.players[1].pIconsInTier += 1),
@@ -602,9 +603,9 @@ describe('WorldState schema', () => {
       (w) => void (w.refitOffer.pilots[0].slotIndex += 1),
       (w) => void w.refitOffer.pilots[0].slotQueue.push('module'),
       (w) => void w.refitOffer.pilots[0].overhaulOptions.push('wu_spread_flak_2'),
-      (w) => void w.refitOffer.pilots[0].moduleOptions.push('sys_thruster_stabilizers'),
+      (w) => void w.refitOffer.pilots[0].moduleOptions.push('sys_focus_strafe_rails'),
       (w) => void (w.refitOffer.pilots[0].moduleRerollCount += 1),
-      (w) => void (w.refitOffer.pilots[0].pendingSwapModuleId = 'sys_cap_graze_siphon'),
+      (w) => void (w.refitOffer.pilots[0].pendingSwapModuleId = 'sys_hull_graze_battery'),
       (w) => void (w.refitOffer.pilots[1].pendingSwapModuleId = null),
       (w) => void (w.pools.enemyBullets[0]!.grazedMask ^= 2),
       (w) => void (w.pools.enemyBullets[0]!.bindOffsetXFx += 1),
@@ -754,7 +755,7 @@ const step: ReplayStepFn = (world, p1Mask, p2Mask) => {
 const applyDraft: ReplayDraftFn = (world, cmd) => {
   const pl = world.players[cmd.pilot];
   if (cmd.action === 'reroll') pl.moduleRerollsRemaining -= 1;
-  else pl.modules.push('sys_util_ace_telemetry');
+  else pl.modules.push('sys_tac_gold_rush');
 };
 
 function buildReplay(): ReplayFileV4 {
@@ -892,7 +893,7 @@ describe('replay codec (V4)', () => {
   });
 
   it('round-trips Boss Practice "My Last Build" + Doctrine Kit launch specs through JSON + FSHK and injects them at tick 0 with 0 modals', () => {
-    const snapshot: PracticeBuildSnapshot = { weaponId: 'wpn_beam', weaponLevel: 3, upgradeMask: 0b101, modules: ['sys_util_ace_telemetry', 'sys_cap_graze_radar'] };
+    const snapshot: PracticeBuildSnapshot = { weaponId: 'wpn_beam', weaponLevel: 3, upgradeMask: 0b101, modules: ['sys_tac_gold_rush', 'sys_focus_knife_edge'] };
     const practiceSpec: LaunchRunSpecV4 = {
       ...LAUNCH_SPEC,
       mode: 'solo',
@@ -923,8 +924,9 @@ describe('replay codec (V4)', () => {
     expect([practice.phase, practice.refitOffer.active, practice.refitOffer.pickIndex]).toEqual(['Playing', false, 0]);
     expect([practice.players[0].upgradeMask, practice.players[0].modules]).toEqual([snapshot.upgradeMask, snapshot.modules]);
     expect(practice.players[0].weaponLevel).toBe(3);
-    // Stats are re-derived from the snapshot's modules (Ace Telemetry: +8 px pickup radius since v0.9 g1).
-    expect(practice.players[0].combatStats.pickupCollectRadiusFx).toBe(PLAYER_PICKUP_R_FX + 2_048);
+    // Stats are re-derived from the snapshot's modules (Gold Rush + Knife-Edge: flags only, the pickup radius stays base).
+    expect(practice.players[0].combatStats.pickupCollectRadiusFx).toBe(PLAYER_PICKUP_R_FX);
+    expect(practice.players[0].combatStats.systemFlags).toBe(SYS_FLAG.GOLD_RUSH | SYS_FLAG.KNIFE_EDGE);
     expect(practice.players[0].combatStats.hitboxRadiusFx).toBe(CONTENT_REGISTRY.weaponPlanes.wpn_beam.hitboxRadiusFx);
     expect(practice.players[0].moduleRerollsRemaining).toBe(1);
     expect(practice.players[1].active).toBe(false);

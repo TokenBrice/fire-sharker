@@ -60,11 +60,11 @@ export const DEFAULT_SEEDS_12: readonly number[] = [
 ];
 
 export const KIT_BY_WEAPON: Readonly<Record<WeaponId, DoctrineKitId>> = {
-  wpn_spread: 'kit_spread_flak',
-  wpn_flame: 'kit_flame_napalm',
+  wpn_spread: 'kit_spread_buckshot',
+  wpn_flame: 'kit_flame_lance',
   wpn_beam: 'kit_beam_rail',
-  wpn_seeker: 'kit_seeker_macross',
-  wpn_flamer: 'kit_flamer_hydra',
+  wpn_seeker: 'kit_seeker_guidance',
+  wpn_flamer: 'kit_flamer_dragon',
 };
 
 export function popcount(mask: number): number {

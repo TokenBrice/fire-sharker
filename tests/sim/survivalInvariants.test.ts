@@ -10,14 +10,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
-import { SYSTEM_MODULES, type SystemModuleId } from '@content/systemModules';
+import { SYSTEM_MODULE_ORDER, SYSTEM_MODULES, type SystemModuleId } from '@content/systemModules';
 import { BGM_BOSS_SECTOR, type ContentRegistry, type SectorDef, type WeaponId } from '@content/types';
 import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from '@content/weaponPlanes';
 import {
   ARCADE_PURE_BOSS_HP_BPS,
   BASE_STARTING_LIVES,
   BEAM_GRAZE_COOLDOWN_TICKS,
-  BOMB_EMP_MAX_BULLETS,
   BOMB_POST_BLAST_IFRAMES_TICKS,
   BOSS_BOMB_DAMAGE_COOLDOWN_TICKS,
   BOMB_FRAG_GRAZE_DIRECT,
@@ -47,7 +46,6 @@ import { allocEnemy, allocEnemyBullet, allocPlayerShot, type EnemyBulletSlot, ty
 import {
   MAX_MOVE_SPEED_FX,
   MAX_SHIELD_CHARGES_V4,
-  MIN_CHARGE_RECHARGE_FLOOR_V4,
   MIN_SHATTER_LOCKOUT_TICKS,
   createDefaultPilotStatBlock,
   effectiveMinRechargeTicks,
@@ -599,7 +597,7 @@ describe('ShatterPulse', () => {
     expect(computeSortieMultiplierBps(world, REGISTRY)).toBe(17_500);
   });
 
-  it('the base pulse never cuts destructible ordnance; Reinforced Capacitor (sys_aegis_fast_lockout) does', () => {
+  it('the base pulse never cuts destructible ordnance; Reactive Armor (sys_hull_reactive_armor) does', () => {
     const base = makeWorld();
     const pB = p1(base);
     const missile = spawnMissile(base, pB.x + 10 * FX_SCALE, pB.y);
@@ -609,9 +607,9 @@ describe('ShatterPulse', () => {
     expect(pB.stats.shatters).toBe(1);
     expect(missile.active).toBe(true);
 
-    const reinforced = makeWorld({ modules: ['sys_aegis_fast_lockout'] });
+    const reinforced = makeWorld({ modules: ['sys_hull_reactive_armor'] });
     const pR = p1(reinforced);
-    expect(hasSystemFlag(pR, SYS_FLAG.SHATTER_CLEARS_ORDNANCE)).toBe(true);
+    expect(hasSystemFlag(pR, SYS_FLAG.REACTIVE_ARMOR)).toBe(true);
     const cut = spawnMissile(reinforced, pR.x + 10 * FX_SCALE, pR.y);
     pR.iFrames = 0;
     spawnBullet(reinforced, pR.x, pR.y);
@@ -649,7 +647,7 @@ describe('ShatterPulse', () => {
     expect(computeSortieMultiplierBps(floor, REGISTRY)).toBe(10_000);
   });
 
-  it('the shatter lockout zeroes every capacitor source: 180 t base, 120 t with Reinforced Capacitor, floor >= 120 t', () => {
+  it('the shatter lockout zeroes every capacitor source: 180 t base, 120 t with Reactive Armor, floor >= 120 t', () => {
     expect(CAPACITOR_LOCKOUT_TICKS).toBe(180);
     expect(MIN_SHATTER_LOCKOUT_TICKS).toBe(120);
     const world = makeWorld();
@@ -663,20 +661,20 @@ describe('ShatterPulse', () => {
     expect(creditCapacitor(world, p, CAPACITOR_MEDAL_BASE, 'medal')).toBe(0);
     expect(p.capacitorGauge).toBe(0);
 
-    const fast = makeWorld({ modules: ['sys_aegis_fast_lockout'] });
+    const fast = makeWorld({ modules: ['sys_hull_reactive_armor'] });
     const q = p1(fast);
-    expect(SYSTEM_MODULES.sys_aegis_fast_lockout.shatterLockoutDeltaTicks).toBe(-60); // v0.9 g1: was -45 (135 t)
+    expect(SYSTEM_MODULES.sys_hull_reactive_armor.shatterLockoutDeltaTicks).toBe(-60);
     expect(effectiveShatterLockoutTicks(q)).toBe(120);
     shatterHit(fast);
     expect(q.capacitorLockoutTicks).toBe(120);
 
     // Floor proof: a hypothetical -999 t module still clamps at the 120 t floor.
     const block = createDefaultPilotStatBlock('wpn_spread', REGISTRY);
-    derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES.sys_aegis_fast_lockout.ordinal, {
+    derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES.sys_hull_reactive_armor.ordinal, {
       ...REGISTRY,
       systemModules: {
         ...SYSTEM_MODULES,
-        sys_aegis_fast_lockout: { ...SYSTEM_MODULES.sys_aegis_fast_lockout, shatterLockoutDeltaTicks: -999 },
+        sys_hull_reactive_armor: { ...SYSTEM_MODULES.sys_hull_reactive_armor, shatterLockoutDeltaTicks: -999 },
       },
     });
     expect(block.shatterLockoutTicks).toBe(120);
@@ -709,72 +707,53 @@ describe('charge mint floor', () => {
     }
   }
 
-  it('pins the unified floor: 2_400 t base (40 s), 1_680 t with Cryo-Cooled Cells (28 s), never below 1_680 t', () => {
+  it('pins the unified floor: 2_400 t (40 s) on every plane; no Refit v2 Module moves it', () => {
     expect(MIN_CHARGE_RECHARGE_TICKS_V4).toBe(2_400);
-    expect(MIN_CHARGE_RECHARGE_FLOOR_V4).toBe(1_680); // v0.9 g1: was 1_920 (32 s)
     expect(divTrunc(MIN_CHARGE_RECHARGE_TICKS_V4, 60)).toBe(40);
-    expect(divTrunc(MIN_CHARGE_RECHARGE_FLOOR_V4, 60)).toBe(28);
     const base = makeWorld({ weaponId: 'wpn_flame' });
     expect(effectiveMinRechargeTicks(p1(base))).toBe(2_400);
-    const quick = makeWorld({ weaponId: 'wpn_flame', modules: ['sys_aegis_quick_mint'] });
-    expect(SYSTEM_MODULES.sys_aegis_quick_mint.minRechargeTicksDelta).toBe(-720); // v0.9 g1: was -480
-    expect(effectiveMinRechargeTicks(p1(quick))).toBe(1_680);
-
-    // Floor proof: a hypothetical -99_999 t module still clamps at 1_680 t.
     const block = createDefaultPilotStatBlock('wpn_spread', REGISTRY);
-    derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES.sys_aegis_quick_mint.ordinal, {
-      ...REGISTRY,
-      systemModules: {
-        ...SYSTEM_MODULES,
-        sys_aegis_quick_mint: { ...SYSTEM_MODULES.sys_aegis_quick_mint, minRechargeTicksDelta: -99_999 },
-      },
-    });
-    expect(block.minRechargeTicks).toBe(1_680);
+    for (const id of SYSTEM_MODULE_ORDER) {
+      derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES[id].ordinal, REGISTRY);
+      expect(block.minRechargeTicks, id).toBe(2_400);
+    }
   });
 
-  for (const [label, modules, floorTicks] of [
-    ['base 2_400 t', [], 2_400],
-    ['Cryo-Cooled Cells 1_680 t', ['sys_aegis_quick_mint'], 1_680],
-  ] as const) {
-    it(`a full gauge never mints before ${label} un-gated ticks after a from-max shatter and never stockpiles over 100%`, () => {
-      const world = makeWorld({ weaponId: 'wpn_flame', modules: [...modules] });
-      const p = dropFromMax(world);
-      expect(p.chargeMintCooldownTicks).toBe(floorTicks);
+  it('a full gauge never mints before 2_400 t un-gated ticks after a from-max shatter and never stockpiles over 100%', () => {
+    const floorTicks = 2_400;
+    const world = makeWorld({ weaponId: 'wpn_flame' });
+    const p = dropFromMax(world);
+    expect(p.chargeMintCooldownTicks).toBe(floorTicks);
 
-      expect(creditCapacitor(world, p, 500_000, 'kill')).toBe(0);
-      expect(p.capacitorGauge).toBe(GAUGE_FULL);
+    expect(creditCapacitor(world, p, 500_000, 'kill')).toBe(0);
+    expect(p.capacitorGauge).toBe(GAUGE_FULL);
 
-      runUngatedTicks(world, floorTicks - 1);
-      expect(p.shieldCharges).toBe(1);
-      expect(p.capacitorGauge).toBe(GAUGE_FULL);
-      expect(p.chargeMintCooldownTicks).toBe(1);
+    runUngatedTicks(world, floorTicks - 1);
+    expect(p.shieldCharges).toBe(1);
+    expect(p.capacitorGauge).toBe(GAUGE_FULL);
+    expect(p.chargeMintCooldownTicks).toBe(1);
 
-      runUngatedTicks(world, 1);
-      expect(p.shieldCharges).toBe(2);
-      expect(p.capacitorGauge).toBe(0);
-      expect(eventTypes(world)).toContain('shield_ready');
-    });
-  }
+    runUngatedTicks(world, 1);
+    expect(p.shieldCharges).toBe(2);
+    expect(p.capacitorGauge).toBe(0);
+    expect(eventTypes(world)).toContain('shield_ready');
+  });
 
-  it('a non-max mint re-arms the same floor: the next charge waits 2_400 t (1_680 t with Cryo-Cooled Cells)', () => {
-    for (const [label, modules, floorTicks] of [
-      ['base', [], 2_400],
-      ['quick mint', ['sys_aegis_quick_mint'], 1_680],
-    ] as const) {
-      const world = makeWorld({ weaponId: 'wpn_flame', modules: [...modules] });
-      const p = p1(world);
-      p.shieldCharges = 0;
-      p.capacitorGauge = GAUGE_FULL;
-      runUngatedTicks(world, 1);
-      expect(p.shieldCharges, label).toBe(1);
-      expect(p.capacitorGauge, label).toBe(0);
-      expect(p.chargeMintCooldownTicks, label).toBe(floorTicks);
-      p.capacitorGauge = GAUGE_FULL;
-      runUngatedTicks(world, floorTicks - 1);
-      expect(p.shieldCharges, label).toBe(1);
-      runUngatedTicks(world, 1);
-      expect(p.shieldCharges, label).toBe(2);
-    }
+  it('a non-max mint re-arms the same floor: the next charge waits 2_400 t', () => {
+    const floorTicks = 2_400;
+    const world = makeWorld({ weaponId: 'wpn_flame' });
+    const p = p1(world);
+    p.shieldCharges = 0;
+    p.capacitorGauge = GAUGE_FULL;
+    runUngatedTicks(world, 1);
+    expect(p.shieldCharges).toBe(1);
+    expect(p.capacitorGauge).toBe(0);
+    expect(p.chargeMintCooldownTicks).toBe(floorTicks);
+    p.capacitorGauge = GAUGE_FULL;
+    runUngatedTicks(world, floorTicks - 1);
+    expect(p.shieldCharges).toBe(1);
+    runUngatedTicks(world, 1);
+    expect(p.shieldCharges).toBe(2);
   });
 
   it('chargeMintCooldownTicks pauses during i-frames, lockout and sector-clear grace', () => {
@@ -843,7 +822,7 @@ describe('death refills & zero power loss', () => {
 
   it('zero hit/death power loss on every aircraft: weaponLevel, P icons, Overhaul mask and Modules survive a shatter and a death untouched', () => {
     for (const weaponId of WEAPON_PLANE_ORDER) {
-      const world = makeWorld({ weaponId, modules: ['sys_cap_graze_radar', 'sys_util_ace_telemetry'], startWeaponLevel: 4 });
+      const world = makeWorld({ weaponId, modules: ['sys_focus_knife_edge', 'sys_tac_gold_rush'], startWeaponLevel: 4 });
       const p = p1(world);
       p.pIconsInTier = 2;
       p.upgradeMask = 0b101_101_101;
@@ -940,12 +919,11 @@ describe('Precision Dodge', () => {
     }
   });
 
-  it('speed modules keep Focus at exactly 50% (+15% Vector Thrusters, +8% Stabilizers, both; cap 864 Fx)', () => {
+  it('speed modules keep Focus at exactly 50% (Heavy Plating −10 %; cap 864 Fx)', () => {
     expect(MAX_MOVE_SPEED_FX).toBe(864);
     const cases: readonly (readonly [string, readonly SystemModuleId[]])[] = [
-      ['overdrive', ['sys_thruster_overdrive']],
-      ['stabilizers', ['sys_thruster_stabilizers']],
-      ['both', ['sys_thruster_overdrive', 'sys_thruster_stabilizers']],
+      ['plating', ['sys_hull_heavy_plating']],
+      ['plating + rails', ['sys_hull_heavy_plating', 'sys_focus_strafe_rails']],
     ];
     for (const weaponId of WEAPON_PLANE_ORDER) {
       for (const [label, modules] of cases) {
@@ -955,18 +933,15 @@ describe('Precision Dodge', () => {
         expect(p.combatStats.moveSpeedFx, `${weaponId} ${label}`).toBeLessThanOrEqual(MAX_MOVE_SPEED_FX);
       }
     }
-    // Worked example (v0.9 g1): Shrike 736 + 15% = 846 / 423; + 23% = 905 -> capped 864 / 432 (was +10% 808 / 404, +15% 846 / 423).
-    const shrikeOver = p1(makeWorld({ weaponId: 'wpn_spread', modules: ['sys_thruster_overdrive'] }));
-    expect(shrikeOver.combatStats.moveSpeedFx).toBe(846);
-    expect(shrikeOver.combatStats.focusSpeedFx).toBe(423);
-    const shrikeBoth = p1(makeWorld({ weaponId: 'wpn_spread', modules: ['sys_thruster_overdrive', 'sys_thruster_stabilizers'] }));
-    expect(shrikeBoth.combatStats.moveSpeedFx).toBe(864);
-    expect(shrikeBoth.combatStats.focusSpeedFx).toBe(432);
+    // Worked example: Shrike 736 − 10 % = 662 / 331.
+    const shrikePlated = p1(makeWorld({ weaponId: 'wpn_spread', modules: ['sys_hull_heavy_plating'] }));
+    expect(shrikePlated.combatStats.moveSpeedFx).toBe(662);
+    expect(shrikePlated.combatStats.focusSpeedFx).toBe(331);
     // Cap proof: a hypothetical +9_000 bps module clamps at 864 Fx / 432 Fx.
     const block = createDefaultPilotStatBlock('wpn_spread', REGISTRY);
-    derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES.sys_thruster_overdrive.ordinal, {
+    derivePilotStats(block, 'wpn_spread', 1 << SYSTEM_MODULES.sys_hull_heavy_plating.ordinal, {
       ...REGISTRY,
-      systemModules: { ...SYSTEM_MODULES, sys_thruster_overdrive: { ...SYSTEM_MODULES.sys_thruster_overdrive, moveSpeedBonusBps: 9_000 } },
+      systemModules: { ...SYSTEM_MODULES, sys_hull_heavy_plating: { ...SYSTEM_MODULES.sys_hull_heavy_plating, moveSpeedBonusBps: 9_000 } },
     });
     expect(block.moveSpeedFx).toBe(864);
     expect(block.focusSpeedFx).toBe(432);
@@ -1006,7 +981,7 @@ describe('afterburner dash sweep', () => {
     expect(SYSTEM_MODULE_PARAMS.afterburnerCooldownTicks).toBe(120); // v0.9 g1: was 180
     expect(DASH_SPEED_FX).toBe(1_913);
     expect(DASH_VY).toBe(-1_913);
-    const world = makeWorld({ modules: ['sys_thruster_afterburner'] });
+    const world = makeWorld({ modules: ['sys_active_afterburner'] });
     const p = p1(world);
     p.activeCooldownTicks = 0;
     p.iFrames = 0;
@@ -1061,7 +1036,7 @@ describe('afterburner dash sweep', () => {
   });
 
   it('every one of the 12 dash ticks is swept through stepWorld, including the final one', () => {
-    const world = makeWorld({ modules: ['sys_thruster_afterburner'] });
+    const world = makeWorld({ modules: ['sys_active_afterburner'] });
     const p = p1(world);
     for (let tick = 1; tick <= 12; tick++) {
       // Keep every hit an ordinary shield absorb so the breaker never escalates.
@@ -1093,30 +1068,25 @@ describe('afterburner dash sweep', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* EMP Harvester & smart-bomb boss budget                              */
+/* Standard bomb & smart-bomb boss budget                              */
 /* ------------------------------------------------------------------ */
 
-describe('EMP Harvester and smart-bomb boss budget', () => {
-  it('EMP Harvester pays +250 Score per erased bullet (cap 50 of 80), erases every bullet and credits 0 Capacitor', () => {
-    const world = makeWorld({ weaponId: 'wpn_flamer', modules: ['sys_ord_score_emp'] });
+describe('standard bomb and smart-bomb boss budget', () => {
+  it('the bomb erases every bullet as a standard blast (no EMP Harvester in Refit v2) and credits 0 Capacitor', () => {
+    const world = makeWorld({ weaponId: 'wpn_flamer', modules: ['sys_warhead_demolition'] });
     const p = p1(world);
-    expect(hasSystemFlag(p, SYS_FLAG.BOMB_SCORE_EMP)).toBe(true);
-    expect(SYSTEM_MODULES.sys_ord_score_emp.weaponDamageBps).toBe(0);
     p.bombs = 1;
     p.shieldCharges = 0;
     p.capacitorGauge = 7_000;
     for (let i = 0; i < 80; i++) spawnBullet(world, i * 512, 4_096);
     stepBombsAndDeathbombs(world, [INPUT_BIT.BOMB, 0], [INPUT_BIT.BOMB, 0], REGISTRY);
     stepBombsAndDeathbombs(world, [0, 0], [0, 0], REGISTRY);
-    expect(BOMB_EMP_MAX_BULLETS).toBe(50);
-    expect(world.economy.score).toBe(50 * SYSTEM_MODULE_PARAMS.scoreEmpPerBullet);
-    expect(world.economy.score).toBe(12_500); // v0.9 g1: was 7_500 (+150 / bullet)
     expect(activeBullets(world)).toBe(0);
     expect(p.bombs).toBe(0);
     expect(p.iFrames).toBe(BOMB_POST_BLAST_IFRAMES_TICKS);
     expect(p.capacitorGauge).toBe(7_000); // 0 Capacitor during bomb i-frames
     const detonated = world.events.events.slice(0, world.events.count).find((e) => e.type === 'bomb_detonated');
-    expect(detonated?.kind).toBe('score_emp');
+    expect(detonated?.kind).toBe('standard');
   });
 
   it('the smart bomb spends exactly BossRuntimeState.bombDamageCapSub (stage-scaled 23_800 on the S1 Colossus) hardpoints-first', () => {
@@ -1248,10 +1218,10 @@ describe('beam graze cap', () => {
 
 describe('ordnance-only interceptor purity', () => {
   it('the Point-Defense Drone darts intercept a missile within 80 px and never erase standard bullets or damage enemies', () => {
-    const world = makeWorld({ modules: ['sys_util_point_defense'] });
+    const world = makeWorld({ modules: ['sys_tac_point_defense'] });
     const p = p1(world);
     expect(hasSystemFlag(p, SYS_FLAG.POINT_DEFENSE_DRONE)).toBe(true);
-    expect(SYSTEM_MODULES.sys_util_point_defense.weaponDamageBps).toBe(0);
+    expect(SYSTEM_MODULES.sys_tac_point_defense.weaponDamageBps).toBe(0);
     const missile = spawnMissile(world, p.x, p.y - 16 * FX_SCALE);
     // Standard bullets beside the dart's path and right next to the missile: none may be erased.
     const bystanders = [
@@ -1443,7 +1413,7 @@ describe('v0.8 R2 sim invariants', () => {
     expect(hp.autofireEnabled).toBe(holdAutoBefore);
 
     // 3. Afterburner dash tapped and released inside hit-stop fires on the first live tick.
-    const dashWorld = makeWorld({ weaponId: 'wpn_spread', modules: ['sys_thruster_afterburner'] });
+    const dashWorld = makeWorld({ weaponId: 'wpn_spread', modules: ['sys_active_afterburner'] });
     const dp = p1(dashWorld);
     dashWorld.hitStopTicks = 2;
     stepWorld(dashWorld, INPUT_BIT.ACTIVE, 0, REGISTRY);

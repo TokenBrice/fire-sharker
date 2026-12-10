@@ -166,7 +166,7 @@ describe('Refit Bay (solo)', () => {
     const pane = q(c, 'refit-pane-p1')!;
     expect(pane.querySelector('.fs-rb-progress')?.textContent).toBe('STEP 2/2');
     expect(pane.querySelector('.fs-rb-plane')?.textContent).toBe(WEAPON_PLANES.wpn_spread.displayName.toUpperCase());
-    expect(pane.querySelector('.fs-rb-bays')?.textContent).toBe('BAYS 0/8');
+    expect(pane.querySelector('.fs-rb-bays')?.textContent).toBe('BAYS 0/6');
     expect(c.querySelector('[data-step="overhaul"]')!.getAttribute('data-state')).toBe('done');
     expect(c.querySelector('[data-step="module"]')!.getAttribute('data-state')).toBe('active');
     expect(c.querySelector('.fs-rb-title')?.textContent).toBe('REFIT BAY');
@@ -231,7 +231,7 @@ describe('combat pilot panel shows the ACTIVE weapon-bound plane', () => {
       weaponLevel: 3,
       maxWeaponLevel: 6,
       upgradeMask: 0b000_000_011,
-      modules: ['sys_thruster_afterburner'],
+      modules: ['sys_active_afterburner'],
       moduleRerollsRemaining: 2,
     };
     const snapshot = createHudFixture({ screen: 'combat', pilots: [live, base.pilots[1]], profileV4: { ...base.profileV4, lastP1Weapon: 'wpn_beam' } });
@@ -244,13 +244,13 @@ describe('combat pilot panel shows the ACTIVE weapon-bound plane', () => {
     expect(q(c, 'hud-weapon-p1')?.textContent).toBe('ARMOR / BRAWLER');
     expect(c.textContent).not.toContain('PRISM LANCER'); // the profile's last plane never leaks in
     expect(q(c, 'hud-overhauls-p1')?.textContent).toContain('NAPALM II');
-    expect(q(c, 'hud-modules-p1')?.textContent).toContain('MODULES 1/8');
+    expect(q(c, 'hud-modules-p1')?.textContent).toContain('MODULES 1/6');
     expect(q(c, 'hud-modules-p1')?.textContent).toContain('REROLL 2');
   });
 
   it('Arcade Pure hides the Overhaul / Module rows entirely and shows the afterburner ACTIVE row only while fitted or cooling', () => {
     const base = createHudFixture({ screen: 'combat', arcadePure: true });
-    const withBurner: PilotHudSnapshot = { ...base.pilots[0], modules: ['sys_thruster_afterburner'], activeCooldownTicks: 0 };
+    const withBurner: PilotHudSnapshot = { ...base.pilots[0], modules: ['sys_active_afterburner'], activeCooldownTicks: 0 };
     const c = mount(createElement(CombatFrame, { snapshot: { ...base, pilots: [withBurner, base.pilots[1]] }, actions: mockActions(), canvasMountRef: { current: null } }));
     expect(q(c, 'hud-overhauls-p1')).toBeNull();
     expect(q(c, 'hud-modules-p1')).toBeNull();
@@ -326,7 +326,7 @@ describe('HUD weapon tier telemetry', () => {
       maxWeaponLevel: 6,
       pIconsInTier: 0,
       upgradeMask: 0b100_001_100, // HYDRA III · NOVA I · DRAGON II
-      modules: ['sys_util_medal_tractor'],
+      modules: ['sys_focus_tractor'],
       chilled: true,
       chillTicks: 90,
       windDir: 1,
@@ -346,8 +346,8 @@ describe('HUD weapon tier telemetry', () => {
     expect(q(c, 'hud-overhauls-p1')?.textContent).toContain('NOVA I');
     expect(q(c, 'hud-overhauls-p1')?.textContent).toContain('DRAGON II');
     expect(q(c, 'hud-overhauls-p1')?.querySelector('.is-capstone')?.textContent).toContain('HYDRA III');
-    expect(q(c, 'hud-modules-p1')?.textContent).toContain('MODULES 1/8');
-    expect(q(c, 'hud-module-count-p1')?.textContent).toBe('MODULES 1/8');
+    expect(q(c, 'hud-modules-p1')?.textContent).toContain('MODULES 1/6');
+    expect(q(c, 'hud-module-count-p1')?.textContent).toBe('MODULES 1/6');
     expect(q(c, 'hud-chilled-p1')?.textContent).toContain('CHILLED');
     expect(q(c, 'hud-wind-p1')?.textContent).toContain('CROSSWIND');
     expect(q(c, 'hud-banner')?.textContent).toContain('WARNING!');

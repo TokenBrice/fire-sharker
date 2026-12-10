@@ -282,26 +282,28 @@ export const HUMAN_BOT_PRESETS: Readonly<Record<HumanSkillPreset, HumanBotParams
 /* Plausible Refit Bay picker                                          */
 /* ------------------------------------------------------------------ */
 
-/** Intuitive human module priority (higher = preferred). */
+/**
+ * Intuitive human module priority (higher = preferred). Bots never press ACTIVE or FOCUS, so passive Hull /
+ * Tactical / Warhead Modules lead and the Focus Modules and Actives trail.
+ */
 const HUMAN_MODULE_SCORE: Readonly<Record<SystemModuleId, number>> = {
-  sys_aegis_cell: 100,
-  sys_aegis_quick_mint: 90,
-  sys_aegis_fast_lockout: 85,
-  sys_cap_emergency_bulwark: 82,
-  sys_ord_bay_expansion: 80,
-  sys_util_medal_tractor: 76,
-  sys_util_point_defense: 74,
-  sys_thruster_overdrive: 70,
-  sys_cap_kill_surge: 68,
-  sys_thruster_stabilizers: 62,
-  sys_cap_graze_siphon: 58,
-  sys_cap_graze_radar: 54,
-  sys_ord_shrapnel_burst: 50,
-  sys_ord_napalm_barrage: 48,
-  sys_aegis_shield_ram: 44,
-  sys_thruster_afterburner: 40,
-  sys_ord_score_emp: 35,
-  sys_util_ace_telemetry: 30,
+  sys_hull_heavy_plating: 100,
+  sys_hull_reactive_armor: 90,
+  sys_tac_point_defense: 85,
+  sys_hull_ram_prow: 76,
+  sys_warhead_demolition: 72,
+  sys_tac_gold_rush: 68,
+  sys_tac_salvage_rig: 62,
+  sys_warhead_split_charges: 58,
+  sys_warhead_carpet_run: 54,
+  sys_hull_graze_battery: 50,
+  sys_focus_tractor: 46,
+  sys_focus_knife_edge: 42,
+  sys_focus_strafe_rails: 40,
+  sys_active_afterburner: 36,
+  sys_active_stasis: 34,
+  sys_active_echo: 32,
+  sys_active_hijack: 30,
 };
 
 function modulePriority(id: SystemModuleId, seed: number): number {

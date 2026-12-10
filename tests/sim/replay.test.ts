@@ -268,7 +268,7 @@ describe('sim/replay V4 schema verification & codecs', () => {
       weaponId: 'wpn_beam',
       weaponLevel: 6,
       upgradeMask: 0b101_101_101,
-      modules: ['sys_thruster_overdrive', 'sys_cap_graze_radar', 'sys_aegis_quick_mint'],
+      modules: ['sys_tac_salvage_rig', 'sys_focus_knife_edge', 'sys_hull_ram_prow'],
     };
     const spec = coreSpec({
       seed: 7777,
@@ -596,7 +596,7 @@ describe('sim/replay V4 schema verification & codecs', () => {
       sectorId: 'sec_4_scorched_dune',
       weapons: ['wpn_spread', null],
       doctrineKits: ['kit_spread_flak', null],
-      practiceSnapshot: [{ weaponId: 'wpn_spread', weaponLevel: 3, upgradeMask: 0b1, modules: ['sys_cap_graze_radar'] }, null],
+      practiceSnapshot: [{ weaponId: 'wpn_spread', weaponLevel: 3, upgradeMask: 0b1, modules: ['sys_focus_knife_edge'] }, null],
       initialAutofire: [false, true],
     });
     const frozen = JSON.parse(JSON.stringify(spec)) as LaunchRunSpecV4;
@@ -606,7 +606,7 @@ describe('sim/replay V4 schema verification & codecs', () => {
     // Mutate the caller-owned spec AFTER handing it to the recorder / header builder.
     (spec.weapons as unknown as string[])[0] = 'wpn_beam';
     (spec.doctrineKits as unknown as (string | null)[])[0] = 'kit_beam_rail';
-    (spec.practiceSnapshot[0] as unknown as { modules: string[] }).modules.push('sys_aegis_cell');
+    (spec.practiceSnapshot[0] as unknown as { modules: string[] }).modules.push('sys_hull_heavy_plating');
     (spec.initialAutofire as unknown as boolean[])[0] = true;
     expect(spec.weapons[0]).toBe('wpn_beam');
     expect(header.launchSpec).toEqual(frozen);

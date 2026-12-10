@@ -193,16 +193,24 @@ describe('v0.7 Precision Dodge — INPUT_BIT.FOCUS halves speed with ZERO weapon
       // FOCUS alone never fires: 0 DPS without FIRE.
       expect(w.pools.playerShots.some((s) => s.active), `${weaponId} focus-only shots`).toBe(false);
     }
-    // Vector Thrusters + All-Weather Stabilizers (+23% since v0.9 g1, capped at 864 Fx): even-quantized speed so Focus stays an exact 50%.
-    const wm = makeWorld({ weaponId: 'wpn_spread', modules: ['sys_thruster_overdrive', 'sys_thruster_stabilizers'] });
+    // Heavy Plating (−10 %): even-quantized speed so Focus stays an exact 50%.
+    const wm = makeWorld({ weaponId: 'wpn_spread', modules: ['sys_hull_heavy_plating'] });
     const mp = wm.players[0];
-    expect([mp.combatStats.moveSpeedFx, mp.combatStats.focusSpeedFx]).toEqual([864, 432]);
+    expect([mp.combatStats.moveSpeedFx, mp.combatStats.focusSpeedFx]).toEqual([662, 331]);
     const mx0 = mp.x;
     stepWorld(wm, INPUT_BIT.RIGHT, 0, QUIET_REGISTRY);
-    expect(mp.x - mx0, 'boosted normal speed').toBe(864);
+    expect(mp.x - mx0, 'plated normal speed').toBe(662);
     const mx1 = mp.x;
     stepWorld(wm, INPUT_BIT.RIGHT | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
-    expect(mp.x - mx1, 'boosted Precision Dodge speed').toBe(432);
+    expect(mp.x - mx1, 'plated Precision Dodge speed').toBe(331);
+    // Strafe Rails: while focused, horizontal-only movement at the unfocused speed.
+    const wr = makeWorld({ weaponId: 'wpn_spread', modules: ['sys_focus_strafe_rails'] });
+    const rp = wr.players[0];
+    stepWorld(wr, INPUT_BIT.RIGHT | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
+    const rx = rp.x;
+    const ry = rp.y;
+    stepWorld(wr, INPUT_BIT.RIGHT | INPUT_BIT.UP | INPUT_BIT.FOCUS, 0, QUIET_REGISTRY);
+    expect([rp.x - rx, rp.y - ry], 'rails strafe').toEqual([rp.combatStats.moveSpeedFx, 0]);
   });
 
   it('produces bit-identical projectile geometry, damage, cooldowns and targeting across ALL 5 weapons (Lv 1/3/6)', () => {
@@ -304,30 +312,23 @@ describe('v0.7 Tight Bomb Economy — 1/2 base, 2/3 Fire Shark, 0/0 Wasp, Ordnan
     }
   });
 
-  it('Ordnance Rack (sys_ord_bay_expansion): +1 max only (starts empty), clamped <= 4 Fire Shark / <= 3 others, hidden on Wasp; SWAP clamps held bombs', () => {
-    expect(isModuleEligibleForPlane('sys_ord_bay_expansion', 'wpn_seeker')).toBe(false);
+  it('Warhead Modules never move the bomb stock: Demolition keeps the chassis bombs / max, hidden on Wasp', () => {
+    expect(isModuleEligibleForPlane('sys_warhead_demolition', 'wpn_seeker')).toBe(false);
     for (const weaponId of ALL_5_WEAPONS) {
       const base = makeWorld({ weaponId }).players[0];
       const basePair: readonly [number, number] = [base.bombs, base.combatStats.maxBombs];
-      const w = makeWorld({ weaponId, modules: ['sys_ord_bay_expansion'] });
+      const w = makeWorld({ weaponId, modules: ['sys_warhead_demolition'] });
       const p = w.players[0];
-      expect(isModuleEligibleForPlane('sys_ord_bay_expansion', weaponId), `${weaponId} eligibility`).toBe(weaponId !== 'wpn_seeker');
+      expect(isModuleEligibleForPlane('sys_warhead_demolition', weaponId), `${weaponId} eligibility`).toBe(weaponId !== 'wpn_seeker');
       if (weaponId === 'wpn_seeker') {
         expect([p.bombs, p.combatStats.maxBombs], 'Wasp keeps the hard 0/0 lock').toEqual([0, 0]);
         continue;
       }
-      expect([p.bombs, p.combatStats.maxBombs], `${weaponId} +1 max, starts empty`).toEqual([basePair[0], basePair[1] + 1]);
-      expect(p.combatStats.maxBombs, `${weaponId} rack cap`).toBe(weaponId === 'wpn_flamer' ? 4 : 3);
-      expect(p.moduleMask & (1 << CONTENT_REGISTRY.systemModules.sys_ord_bay_expansion.ordinal), `${weaponId} module mask`).toBe(
-        1 << CONTENT_REGISTRY.systemModules.sys_ord_bay_expansion.ordinal,
+      expect([p.bombs, p.combatStats.maxBombs], `${weaponId} unchanged`).toEqual(basePair);
+      expect(p.moduleMask & (1 << CONTENT_REGISTRY.systemModules.sys_warhead_demolition.ordinal), `${weaponId} module mask`).toBe(
+        1 << CONTENT_REGISTRY.systemModules.sys_warhead_demolition.ordinal,
       );
     }
-    // Fire Shark holding 4 bombs swaps the Rack out: clamps to the native 3, never refunds.
-    const shark = makeWorld({ weaponId: 'wpn_flamer', modules: ['sys_ord_bay_expansion'] });
-    const sp = shark.players[0];
-    sp.bombs = 4;
-    installPilotModules(sp, [], QUIET_REGISTRY);
-    expect([sp.bombs, sp.combatStats.maxBombs]).toEqual([3, 3]);
   });
 
   it('full-shield overflow converts exactly 25% (BOMB_OVERFLOW_RATE_BPS = 2_500) and passive trickle NEVER feeds bombFragmentGauge', () => {
