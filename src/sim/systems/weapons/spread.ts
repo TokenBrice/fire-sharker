@@ -3,8 +3,8 @@
  * (docs/plans/overhauls-v3.md §4).
  *
  *   BUCKSHOT   (FOCUS)  I Choke (focus chokes the fan to 10°: +60% within 64 px of the target's hull; focused pellets
- *                       fizzle past 120 px) → II Overpressure (choked hits within 64 px JAM for 90 t and shove air
- *                       back, 12 px per full volley) → III Breach Cannon (focused with a target ahead within 96 px:
+ *                       fizzle past 120 px) → II Overpressure (focused hits within 64 px, the Breach slug included,
+ *                       JAM for 90 t and shove air back, 12 px per full volley) → III Breach Cannon (focused with a target ahead within 96 px:
  *                       one ×3 armor-breaking slug whose overkill carries into the next part; the unfocused fan
  *                       deals −30%).
  *   SLIPSTREAM (FLIGHT) I Kinetic Fan (the unfocused fan leans up to 35° into the strafe; climbing volleys fly +60%
@@ -632,9 +632,9 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   onShotHit(ctx, p, shot, enemy) {
-    // Overpressure: choked hits within 64 px of the target's hull JAM it (boss parts by the JAM rule; cores never) and
-    // shove stage air along the pellets' flight, 12 px per full volley.
-    if (!shot.firedFocused || !isPrimary(shot) || shot.shotClass === BREACH_SLUG_CLASS) return;
+    // Overpressure: focused hits (choked pellets and the Breach slug) within 64 px of the target's hull JAM it (boss
+    // parts by the JAM rule; cores never) and shove stage air along the flight, 12 px per full volley (a slug is one).
+    if (!shot.firedFocused || !isPrimary(shot)) return;
     if (ownedRank(shot.upgradeMask, FAMILY_FOCUS) < 2) return;
     const prm = spreadParams(ctx.tables, FAMILY_FOCUS, 2);
     if (!fxWithinRadius(shot.originX, shot.originY, enemy.x, enemy.y, (prm.closeRangeFx ?? 0) + enemy.radiusFx)) return;

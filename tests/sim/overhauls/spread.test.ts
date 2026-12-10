@@ -281,6 +281,33 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(part.jamUntilTick - part.jamImmuneUntilTick).toBe(-120);
   });
 
+  it('Breach Cannon keeps Overpressure: a slug hit within 64 px JAMs and shoves; beyond 64 px it does neither', () => {
+    for (const [distPx, jams] of [
+      [40, true],
+      [85, false],
+    ] as const) {
+      const world = makeWorld(fam(0, 3));
+      const e = spawnEnemy(world, 135, 330 - distPx, { radiusPx: 8 });
+      const y0 = e.y;
+      let jammedAt = -1;
+      for (let t = 0; t < 12; t++) {
+        stepWorld(world, FOCUS, 0, QUIET);
+        if (jammedAt < 0 && enemyJammedAt(e, world.tick)) jammedAt = world.tick;
+        e.vx = 0;
+        e.vy = 0;
+      }
+      expect(ownShots(world).some((s) => s.shotClass === BREACH_SLUG_CLASS), `${distPx}px fires slugs`).toBe(true);
+      expect(jammedAt >= 0, `${distPx}px jam`).toBe(jams);
+      if (jams) {
+        expect(e.jamUntilTick - jammedAt).toBeGreaterThanOrEqual(88);
+        // Every slug carries a full volley: 12 px per hit.
+        expect(y0 - e.y, 'shoved').toBeGreaterThanOrEqual(12 * PX);
+      } else {
+        expect(e.y).toBe(y0);
+      }
+    }
+  });
+
   it('Breach Cannon: with a target ahead within 96 px the focused volley fuses into one ×3 armor-breaking slug', () => {
     const world = makeWorld(fam(0, 3));
     spawnEnemy(world, 135, 250, { radiusPx: 10 });
