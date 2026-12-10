@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (core-s2-boss, k2 sea fortress)",
  "image": "sheet.png",
- "imageSha256": "61b37126e591cf42f5cb93e7e1408c9f2ec5d6fbafd64a4c952fa9a881b2ed66",
+ "imageSha256": "59b4031d1ed2a9b446022685918808a3d4aad8e71cdea22e9dfcf563ef282088",
  "dirSets": [
   {
    "base": "v8b_cs2_turret",

@@ -39,8 +39,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/core-s3-boss');
 
 /** Pinned SHA-256 hashes of the committed core-s3-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '77a85d11958dc7c4d71b63b2a9139ad1cded6a29103908e6fb3c2eeaf7cfbb75',
-  image: '9193a937606c3d9beb5a07ddfc22a42e90050cb9e52e275a06df057ff237ffb6',
+  manifest: '964cf6ac18c22132d8b0c69acba13ae5f90a8cfa471407c1163c7797a994b61c',
+  image: '1e1503e30394842d403b5f220f3fa3fbf4287da76fab5004dd48b1cba27a284b',
 } as const;
 
 interface Entry {
