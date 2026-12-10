@@ -127,7 +127,7 @@ export {
   tagFuse,
   triggerFusePayload,
 } from './shared';
-export { BEAM_BEHAVIOR, LEGACY_BEAM_BEHAVIOR } from './beam';
+export { BEAM_BEHAVIOR } from './beam';
 export { FLAME_BEHAVIOR, LEGACY_FLAME_BEHAVIOR, cinderBurstRingAt } from './flame';
 export { FLAMER_BEHAVIOR, LEGACY_FLAMER_BEHAVIOR } from './flamer';
 export { LEGACY_SEEKER_BEHAVIOR, SEEKER_BEHAVIOR, legacySeekerInstantRelock, seekerInstantRelock, seekerSteerSpeedFx, seekerTerminalSnapAng } from './seeker';

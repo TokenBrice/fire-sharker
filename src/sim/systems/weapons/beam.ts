@@ -1,115 +1,127 @@
 /**
- * Fire Sharker v0.7 — `wpn_beam` (PL-7 Prism Lancer) Overhaul behaviors, IMPLEMENTATION_PLAN_V0.7 §2.2.
+ * Fire Sharker Refit v2 — `wpn_beam` (PL-7 Prism Lancer) Overhaul behaviors (docs/plans/refit-v2.md §6).
  *
- *   RAILBEAM  I Shock-Rail (+2 px core width, +2 rail pierce, 14 px non-boss shock-wake at all Lv 1–6) →
- *             II Harmonic Lock (sustained-target ramp +8% max; perpendicular wave pulse every 20 lock hits) →
- *             III Rail Cannon (every 90t a supersonic 28 px/t heavy lance slug inside the +8% ΔDPS share).
- *   ARC       I Arc-Chain Laser (2 hops 56 px, ≤1 boss hop 12%) → II Prism Nova (+1 non-boss hop + 4-way
- *             kill sparks) → III Tesla Pylon (every 10th hit via `beamHitRemainder` plants a 75t 48 px N2
- *             pylon, 16 px merge-refresh, cap 4, dedicated 4-bolt pulse budget).
- *   REFRACTION I Refraction Prism (±7° tierTotal-normalized flank beams) → II Prism Split (`ON_HIT` 2-way
- *             ±18° non-boss split, cap 16) → III Kaleidoscope Array (±14° wide non-boss flanks + piercing splits).
+ *   RAIL  (FOCUS)  I Collimator: while focused every lane fuses into one double-width rail (same total damage) →
+ *                  II Harmonic Lock: the target held under the focused rail for 60 t is JAMmed at 50% while held →
+ *                  III Rail Cannon: 90 t of unbroken focused fire discharges a slug that pierces every boss part in
+ *                  line and hits the core through live hardpoints (`coreArmorBypass`, D-072); the charge resets.
+ *   REFR  (FLIGHT) I Strafe Prism: unfocused lanes lean up to ±14° with `steerBps` →
+ *                  II Prism Split: a lane's first hit splits into two ±18° non-boss rays (≤ 16 live) →
+ *                  III Mirror Walls: lanes and rays bounce once off the side walls; co-op, a lane entering the
+ *                  partner's plane refracts into a 3-ray non-boss fan from the partner.
+ *   ARC   (ROLE)   I Tesla Link: a damaging arc (air, cuts ordnance) to the partner within 140 px and to Tesla nodes;
+ *                  the core drops a node on a non-boss kill while no partner is linked (180 t, ≤ 3) →
+ *                  II Live Nodes: arc kills drop nodes and arcs also hit ground →
+ *                  III Tesla Web: nodes last 300 t (≤ 4), drop on every core kill and link to each other and to both pilots.
+ *
+ * Arcs never touch boss parts and rays are non-boss, so only the focused rail and the slug reshape boss damage.
+ *
+ * regs: 0 = Harmonic held target uid + 1 (0 = none), 1 = held ticks, 2 = Rail Cannon charge ticks,
+ *       3 = tick of the last focused rail volley + 1 (0 = none), 4..7 = Tesla nodes (`packNode`, 0 = empty).
  */
-import type { WeaponTierDef } from '@content/types';
-import { BPS_ONE, PLAYFIELD_H_FX } from '@sim/constants';
-import { divTrunc, fanOffset, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { getWeaponTier, type WeaponTierDef } from '@content/types';
+import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
 import {
-  FUSE_MODE,
+  ANGLE_UP,
+  absInt,
+  clampInt,
+  divTrunc,
+  fanOffset,
+  fxCos,
+  fxMul,
+  fxSegmentHitsCircle,
+  fxSin,
+  fxWithinRadius,
+  maxInt,
+  minInt,
+  scaleBps,
+} from '@sim/math/fixed';
+import type { EnemySlot } from '@sim/state/pools';
+import type { PlayerState, WorldState } from '@sim/state/world';
+import {
+  FAMILY_FLIGHT,
+  FAMILY_FOCUS,
+  FAMILY_ROLE,
   FUSE_PAYLOAD,
+  MAX_FUSE_GEN_DEPTH,
   ownedRank,
-  PROC_KEY,
-  VOLLEY_FLAG,
-  cardBossDpsDeltaBps,
-  cardParams,
   resetOverhaulVolley,
+  resolveVolleyRanks,
+  SEGMENT_FLAG,
+  cardParams,
   type BossHitGeometry,
   type OverhaulVolleyState,
+  type V07FireParams,
   type V07PilotWeaponView,
   type V07ShotEmitterContext,
   type V07ShotSlotView,
   type V07WeaponTables,
   type WeaponBehaviorHandler,
 } from './behavior';
-import {
-  ARC_NONBOSS_HOP_BPS,
-  SHARD_DAMAGE_BPS,
-  SPLASH_DAMAGE_BPS,
-  TESLA_BOLT_BPS,
-  clampAnchorY,
-  emitTierVolley,
-  laneCenterReachFx,
-  laneHitsTarget,
-  normalizedBonusDamageSub,
-  plantOrRefreshAnchor,
-  spawnRadialShards,
-  spawnShotAt,
-  spawnSplitChildren,
-  syncOrStepPilotOrbiters,
-  tagFuse,
-  triggerFusePayload,
-  createBaseWeaponBehavior,
-} from './shared';
+import { emitTierVolley, laneCenterReachFx, laneHitsTarget, spawnShotAt, syncOrStepPilotOrbiters } from './shared';
 
-const FAMILY_RAIL = 0;
-const FAMILY_ARC = 1;
-const FAMILY_REFR = 2;
+const ANGLE_MASK = 1023;
 
-/** Shock-Rail core width bonus (+2 px) on every core lane. */
-const RAIL_CORE_WIDTH_BONUS_FX = 512;
-/** Harmonic Lock ramp: +40 bps per lock hit up to 20 hits (+8% max), pulse every 20 hits. */
-const HARMONIC_RAMP_MAX_HITS = 20;
-/** Harmonic wave pulse: perpendicular non-boss rays (6 px/t, 48 px reach). */
-const HARMONIC_PULSE_SPEED_FX = 1_536;
-const HARMONIC_PULSE_RANGE_FX = 12_288;
-const HARMONIC_PULSE_MAX_AGE_TICKS = 8;
-/** Rail Cannon slug geometry (28 px/t heavy lance, full playfield reach). */
-const RAIL_SLUG_SPEED_FX = 7_168;
-const RAIL_SLUG_RADIUS_FX = 1_024;
-/** Harmonic Lock default ramp ceiling (card `rampMaxBps`). */
-const HARMONIC_RAMP_MAX_BPS = 800;
-/** Prism Split children carry 50% of the beam hit each (non-boss). */
-const PRISM_SPLIT_CHILD_BPS = 5_000;
-/** Prism Nova kill sparks (8 px/t). */
-const NOVA_SPARK_SPEED_FX = 2_048;
-/** Tesla Pylon: every Nth primary beam hit plants / refreshes a pylon. */
-const TESLA_EVERY_NTH_HIT = 10;
-const ANGLE_UP = 768;
-const ANGLE_RIGHT = 0;
-const ANGLE_LEFT = 512;
+/** Register map (see the file header). */
+const REG_HELD_UID = 0;
+const REG_HELD_TICKS = 1;
+const REG_CHARGE_TICKS = 2;
+const REG_LAST_RAIL_TICK = 3;
+const REG_NODE0 = 4;
+const MAX_NODES = 4;
 
-const NO_UIDS: readonly number[] = [];
+/** Collimator: the fused rail is twice the core lane's width. */
+const RAIL_WIDTH_MULT = 2;
+/** A focused streak survives a gap of up to two volley intervals (chill / Echo hand-offs). */
+const RAIL_STREAK_GAP_VOLLEYS = 2;
+/** Harmonic Lock held-tick counter ceiling (keeps the register bounded). */
+const HELD_TICKS_CAP = 600;
+/** Rail Cannon slug: 4 px lance carrying 15% of its charge period's rail damage; crosses up to 16 boss parts. */
+const SLUG_RADIUS_FX = 1_024;
+const SLUG_SHARE_BPS = 1_500;
+const SLUG_BOSS_PART_PIERCE = 16;
+const SLUG_PIERCE = 99;
+/** Prism rays (Prism Split, partner fan): 2 px, half the lane's damage, 16 t of flight. */
+const RAY_RADIUS_FX = 512;
+const RAY_DAMAGE_BPS = 5_000;
+const RAY_MAX_AGE_TICKS = 16;
+/** Mirror Walls partner refraction: a lane entering 12 px of the partner's plane fans out (≤ 1 fan per tick). */
+const PARTNER_REFRACT_RADIUS_FX = 3_072;
+const PROC_PARTNER_FAN = 3;
+/** Tesla arcs: each pulse deals half a pulse window's tier damage to everything it crosses. */
+const ARC_LINK_DAMAGE_BPS = 5_000;
+/** Nodes within 16 px merge (refresh) instead of stacking. */
+const NODE_MERGE_RADIUS_FX = 4_096;
+
+/* ------------------------------------------------------------------ */
+/* Tesla node packing (render mirrors it in src/render/overhauls/beam) */
+/* ------------------------------------------------------------------ */
+
+/** `ttl << 18 | yPx << 9 | xPx` (px 0..511, ttl ≤ 511); 0 = empty slot. */
+function packNode(xFx: number, yFx: number, ttl: number): number {
+  const xPx = clampInt(xFx >> 8, 0, (PLAYFIELD_W_FX >> 8) - 1);
+  const yPx = clampInt(yFx >> 8, 0, (PLAYFIELD_H_FX >> 8) - 1);
+  return (ttl << 18) | (yPx << 9) | xPx;
+}
+
+function nodeTtl(node: number): number {
+  return node >> 18;
+}
+
+function nodeXFx(node: number): number {
+  return ((node & 511) << 8) + 128;
+}
+
+function nodeYFx(node: number): number {
+  return (((node >> 9) & 511) << 8) + 128;
+}
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
 
 function beamParams(tables: V07WeaponTables, family: number, rank: number) {
   return cardParams(tables, 'wpn_beam', family, rank);
-}
-
-/** Shock-Rail core width bonus (card `coreWidthBonusFx`). */
-function railWidthBonusFx(tables: V07WeaponTables, rankRail: number): number {
-  return rankRail >= 1 ? (beamParams(tables, FAMILY_RAIL, rankRail).coreWidthBonusFx ?? RAIL_CORE_WIDTH_BONUS_FX) : 0;
-}
-
-/** Harmonic Lock ramp ceiling (card `rampMaxBps`) and the per-hit step that reaches it over `everyNth` lock hits. */
-function harmonicRampMaxBps(tables: V07WeaponTables, rankRail: number): number {
-  return rankRail >= 2 ? (beamParams(tables, FAMILY_RAIL, rankRail).rampMaxBps ?? HARMONIC_RAMP_MAX_BPS) : 0;
-}
-
-function harmonicRampHits(tables: V07WeaponTables, rankRail: number): number {
-  return rankRail >= 2 ? maxInt(1, beamParams(tables, FAMILY_RAIL, rankRail).everyNth ?? HARMONIC_RAMP_MAX_HITS) : HARMONIC_RAMP_MAX_HITS;
-}
-
-/** Rail Cannon period in volleys at the tier cadence. */
-function railPeriodVolleys(tables: V07WeaponTables, tierCooldownTicks: number): number {
-  return maxInt(1, divTrunc(beamParams(tables, FAMILY_RAIL, 3).periodTicks ?? 90, maxInt(1, tierCooldownTicks)));
-}
-
-/** Rail Cannon slug: the card's declared boss ΔDPS share of the period's base volley damage. */
-function railSlugDamageSub(tables: V07WeaponTables, tierTotalDmgSub: number, periodVolleys: number): number {
-  return scaleBps(tierTotalDmgSub * periodVolleys, cardBossDpsDeltaBps(tables, 'wpn_beam', FAMILY_RAIL, 3));
-}
-
-/** Refraction flank beam: each flank carries Refraction Prism's declared share of the tier volley. */
-function refrFlankBps(tables: V07WeaponTables): number {
-  return cardBossDpsDeltaBps(tables, 'wpn_beam', FAMILY_REFR, 1);
 }
 
 function tierTotalSub(tierDef: WeaponTierDef): number {
@@ -118,230 +130,404 @@ function tierTotalSub(tierDef: WeaponTierDef): number {
   return total;
 }
 
-function tagPrimary(
-  ctx: V07ShotEmitterContext,
-  _p: V07PilotWeaponView,
-  shot: V07ShotSlotView,
-  _emitterIndex: number,
-  emitter: { readonly shotClass?: number },
-  volley: OverhaulVolleyState,
-): void {
-  if (volley.rank0 >= 1 && emitter.shotClass === 1) shot.radiusFx += railWidthBonusFx(ctx.tables, volley.rank0);
-  if (volley.rank2 >= 2) tagFuse(shot, FUSE_MODE.ON_HIT, FUSE_PAYLOAD.SPLIT, 0, 0);
+function railRadiusFx(tierDef: WeaponTierDef): number {
+  return tierDef.emitters[0]!.hitboxRadiusFx * RAIL_WIDTH_MULT;
 }
 
-/** Spawns a Rail Cannon lance slug (every `periodTicks`, converted to volleys at the tier cadence). */
-function spawnRailSlug(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierCooldownTicks: number, volley: OverhaulVolleyState): void {
-  const prm = beamParams(ctx.tables, FAMILY_RAIL, 3);
-  const dmg = railSlugDamageSub(ctx.tables, volley.tierTotalDmgSub, railPeriodVolleys(ctx.tables, tierCooldownTicks));
-  const slug = spawnShotAt(ctx, p, p.x, p.y, ANGLE_UP, prm.projectileSpeedFx ?? RAIL_SLUG_SPEED_FX, RAIL_SLUG_RADIUS_FX, dmg, 99, 60, PLAYFIELD_H_FX);
+/** Rail Cannon charge period in volleys at the tier cadence (90 t → 30 volleys at cd 3). */
+function slugPeriodVolleys(tables: V07WeaponTables, tierDef: WeaponTierDef): number {
+  const cd = maxInt(1, tierDef.cooldownTicks);
+  return maxInt(1, divTrunc((beamParams(tables, FAMILY_FOCUS, 3).focusHoldTicks ?? 90) + cd - 1, cd));
+}
+
+function slugDamageSub(tables: V07WeaponTables, tierDef: WeaponTierDef, railDmgSub: number): number {
+  return scaleBps(railDmgSub * slugPeriodVolleys(tables, tierDef), SLUG_SHARE_BPS);
+}
+
+/** The partner when Alive (else `null`). */
+function livePartner(world: WorldState, pilot: 0 | 1): PlayerState | null {
+  const other = world.players[pilot === 0 ? 1 : 0];
+  return other.active && other.status === 'Alive' ? other : null;
+}
+
+/** The partner when Alive and inside the Tesla Link range of the plane. */
+function linkedPartner(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: number): PlayerState | null {
+  const partner = livePartner(ctx.world, p.pilot);
+  if (partner === null) return null;
+  const range = beamParams(ctx.tables, FAMILY_ROLE, rank).partnerRangeFx ?? 35_840;
+  return fxWithinRadius(p.x, p.y, partner.x, partner.y, range) ? partner : null;
+}
+
+/** Non-boss prism ray (Prism Split / partner fan): split lineage for the shared 16-ray cap. */
+function spawnPrismRay(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, from: V07ShotSlotView, x: number, y: number, ang: number, dmgSub: number): boolean {
+  const speed = maxInt(absInt(from.vx), absInt(from.vy));
+  const ray = spawnShotAt(ctx, p, x, y, ang, speed, RAY_RADIUS_FX, dmgSub, 0, RAY_MAX_AGE_TICKS, speed * RAY_MAX_AGE_TICKS);
+  if (ray === null) return false;
+  ray.genDepth = MAX_FUSE_GEN_DEPTH;
+  ray.isShrapnel = true;
+  ray.fusePayloadKind = FUSE_PAYLOAD.SPLIT;
+  ray.upgradeMask = from.upgradeMask;
+  ray.shotClass = 3;
+  ray.ricochetRemaining = ownedRank(from.upgradeMask, FAMILY_FLIGHT) >= 3 ? 1 : 0;
+  for (const uid of from.hitUids) ray.hitUids.push(uid);
+  return true;
+}
+
+/** Fans `count` rays across `spreadAng` around `headingAng`, honoring the per-pilot ray cap. */
+function spawnPrismFan(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  from: V07ShotSlotView,
+  x: number,
+  y: number,
+  count: number,
+  spreadAng: number,
+  cap: number,
+): number {
+  const room = cap - ctx.countPilotChildShots(p, FUSE_PAYLOAD.SPLIT);
+  const dmg = scaleBps(from.damageSub, RAY_DAMAGE_BPS);
+  let spawned = 0;
+  for (let i = 0; i < count && spawned < room; i++) {
+    if (!spawnPrismRay(ctx, p, from, x, y, (from.angleAng + fanOffset(spreadAng, count, i)) & ANGLE_MASK, dmg)) break;
+    spawned += 1;
+  }
+  return spawned;
+}
+
+/* ------------------------------------------------------------------ */
+/* RAIL (FOCUS)                                                        */
+/* ------------------------------------------------------------------ */
+
+/** Collimator: one double-width rail from the plane centre carrying the whole tier volley. */
+function fireCollimatorRail(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef, params: V07FireParams, volley: OverhaulVolleyState): number {
+  const core = tierDef.emitters[0]!;
+  const speed = scaleBps(core.speedFx, volley.speedBps);
+  const dmg = scaleBps(volley.tierTotalDmgSub, params.dmgBps);
+  const maxAge = maxInt(1, divTrunc(core.rangeFx, maxInt(1, speed)));
+  const rail = spawnShotAt(ctx, p, p.x, p.y - core.muzzleOffsetFx, ANGLE_UP, speed, railRadiusFx(tierDef), dmg, core.pierce + params.extraPierce + volley.extraPierce, maxAge, core.rangeFx);
+  if (rail === null) return dmg;
+  rail.hardRangeCapFx = params.hardRangeCapFx;
+  rail.ordnanceBreaker = params.ordnanceBreaker || volley.ordnanceBreaker;
+  rail.ricochetRemaining = volley.wallBounces;
+  rail.shotClass = 1;
+  return dmg;
+}
+
+/** Rail Cannon charge: counts the ticks of unbroken focused fire and discharges a slug every `focusHoldTicks`. */
+function chargeRailCannon(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef, volley: OverhaulVolleyState, railDmgSub: number): void {
+  const regs = p.overhaulRegs;
+  const tick = ctx.world.tick;
+  const gap = tick - (regs[REG_LAST_RAIL_TICK]! - 1);
+  const unbroken = regs[REG_LAST_RAIL_TICK]! > 0 && gap <= maxInt(1, tierDef.cooldownTicks) * RAIL_STREAK_GAP_VOLLEYS;
+  regs[REG_CHARGE_TICKS] = unbroken ? regs[REG_CHARGE_TICKS]! + gap : 0;
+  regs[REG_LAST_RAIL_TICK] = tick + 1;
+  if (volley.rank0 < 3 || regs[REG_CHARGE_TICKS]! < (beamParams(ctx.tables, FAMILY_FOCUS, 3).focusHoldTicks ?? 90)) return;
+  regs[REG_CHARGE_TICKS] = 0;
+  const prm = beamParams(ctx.tables, FAMILY_FOCUS, 3);
+  const slug = spawnShotAt(
+    ctx,
+    p,
+    p.x,
+    p.y,
+    ANGLE_UP,
+    prm.projectileSpeedFx ?? 7_168,
+    SLUG_RADIUS_FX,
+    slugDamageSub(ctx.tables, tierDef, railDmgSub),
+    prm.pierceBonus ?? SLUG_PIERCE,
+    divTrunc(PLAYFIELD_H_FX, prm.projectileSpeedFx ?? 7_168) + 1,
+    PLAYFIELD_H_FX,
+  );
   if (slug === null) return;
   slug.shotClass = 1;
+  slug.bossPartPierce = SLUG_BOSS_PART_PIERCE;
+  slug.coreArmorBypass = prm.bypassHardpointShield === true;
   ctx.emitProc(p, 'rail_slug', p.x, p.y);
 }
 
-/** Two perpendicular non-boss rays leaving the hit point (Harmonic wave pulse). */
-function spawnWavePulse(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, enemyX: number, enemyY: number, dealtDmgSub: number): void {
-  for (let side = 0; side < 2; side++) {
-    const ang = side === 0 ? ANGLE_RIGHT : ANGLE_LEFT;
-    const ray = spawnShotAt(ctx, p, enemyX, enemyY, ang, HARMONIC_PULSE_SPEED_FX, 512, scaleBps(dealtDmgSub, SHARD_DAMAGE_BPS), 0, HARMONIC_PULSE_MAX_AGE_TICKS, HARMONIC_PULSE_RANGE_FX);
-    if (ray === null) return;
-    ray.genDepth = 1;
-    ray.isShrapnel = true;
-    ray.upgradeMask = shot.upgradeMask;
-    ray.shotClass = 3;
+/** Nearest enemy (boss parts included) under the rail column above (`x0`, `y0`). */
+function railTarget(world: WorldState, x0: number, y0: number, halfWidthFx: number, rangeFx: number): EnemySlot | null {
+  let best: EnemySlot | null = null;
+  for (const e of world.pools.enemies) {
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) continue;
+    if (e.y > y0 + e.radiusFx || y0 - e.y > rangeFx + e.radiusFx || e.y < -e.radiusFx) continue;
+    if (absInt(e.x - x0) > halfWidthFx + e.radiusFx) continue;
+    if (best === null || e.y > best.y) best = e;
   }
-  ctx.emitProc(p, 'harmonic_pulse', enemyX, enemyY);
+  return best;
+}
+
+/** Harmonic Lock: tracks the target under the focused rail and JAMs it at half rate once held for `focusHoldTicks`. */
+function stepHarmonicLock(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: number): void {
+  const regs = p.overhaulRegs;
+  const tierDef = getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel);
+  const core = tierDef.emitters[0]!;
+  const firing = regs[REG_LAST_RAIL_TICK]! > 0 && ctx.world.tick - (regs[REG_LAST_RAIL_TICK]! - 1) <= maxInt(1, tierDef.cooldownTicks) * RAIL_STREAK_GAP_VOLLEYS;
+  const target = firing ? railTarget(ctx.world, p.x, p.y - core.muzzleOffsetFx, railRadiusFx(tierDef), core.rangeFx) : null;
+  if (target === null) {
+    regs[REG_HELD_UID] = 0;
+    regs[REG_HELD_TICKS] = 0;
+    return;
+  }
+  if (regs[REG_HELD_UID] === target.uid + 1) {
+    regs[REG_HELD_TICKS] = minInt(regs[REG_HELD_TICKS]! + 1, HELD_TICKS_CAP);
+  } else {
+    regs[REG_HELD_UID] = target.uid + 1;
+    regs[REG_HELD_TICKS] = 1;
+  }
+  const prm = beamParams(ctx.tables, FAMILY_FOCUS, rank);
+  if (regs[REG_HELD_TICKS]! >= (prm.focusHoldTicks ?? 60)) ctx.jamEnemy(p, target, prm.jamTicks ?? 12, prm.jamScaleBps ?? 5_000);
 }
 
 /* ------------------------------------------------------------------ */
-/* LEGACY (pre-Refit v2) card logic — UNREACHABLE, W2 reference only.   */
-/* Not registered in `WEAPON_BEHAVIORS`. It reads the OLD family order  */
-/* (see the file header) through the NEW catalog keys, so its card      */
-/* lookups are meaningless now: read it for primitive usage patterns    */
-/* only, and delete it when the beam seat lands its cards.               */
+/* REFR (FLIGHT)                                                       */
 /* ------------------------------------------------------------------ */
 
-/** @deprecated Pre-Refit v2 `beam` card logic (unreachable; W2 reference). */
-export const LEGACY_BEAM_BEHAVIOR: WeaponBehaviorHandler = {
+/** Strafe Prism: every unfocused primary lane leans with the strafe (`steerBps` × `steerMaxAng`). */
+function tagPrimary(
+  ctx: V07ShotEmitterContext,
+  p: V07PilotWeaponView,
+  shot: V07ShotSlotView,
+  _emitterIndex: number,
+  emitter: { readonly speedFx: number },
+  volley: OverhaulVolleyState,
+): void {
+  if (volley.rank1 < 1 || p.steerBps === 0) return;
+  const lean = scaleBps(beamParams(ctx.tables, FAMILY_FLIGHT, volley.rank1).steerMaxAng ?? 40, p.steerBps);
+  if (lean === 0) return;
+  const ang = (ANGLE_UP + lean) & ANGLE_MASK;
+  const speed = scaleBps(emitter.speedFx, volley.speedBps);
+  shot.angleAng = ang;
+  shot.vx = fxMul(fxCos(ang), speed);
+  shot.vy = fxMul(fxSin(ang), speed);
+}
+
+/** Mirror Walls co-op: a lane entering the partner's plane fans into rays from the partner (≤ 1 fan per tick). */
+function stepPartnerRefraction(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
+  const partner = livePartner(ctx.world, p.pilot);
+  if (partner === null) return;
+  const prm = beamParams(ctx.tables, FAMILY_FLIGHT, 3);
+  const r = PARTNER_REFRACT_RADIUS_FX;
+  for (const s of ctx.world.pools.playerShots) {
+    const shot = s as V07ShotSlotView;
+    if (!shot.active || shot.pilot !== p.pilot || shot.genDepth !== 0 || shot.isShrapnel || shot.weaponId !== 'wpn_beam') continue;
+    if (fxWithinRadius(shot.prevX, shot.prevY, partner.x, partner.y, r)) continue;
+    if (!fxSegmentHitsCircle(shot.prevX, shot.prevY, shot.x, shot.y, partner.x, partner.y, r)) continue;
+    if (!ctx.procAllowed(p, PROC_PARTNER_FAN, 1)) return;
+    if (spawnPrismFan(ctx, p, shot, partner.x, partner.y, prm.partnerFanCount ?? 3, prm.childSpreadAng ?? 102, beamParams(ctx.tables, FAMILY_FLIGHT, 2).subShotCap ?? 16) > 0) {
+      ctx.emitProc(p, 'prism_refract', partner.x, partner.y);
+    }
+    return;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* ARC (ROLE)                                                          */
+/* ------------------------------------------------------------------ */
+
+/** Drops (or merge-refreshes) a Tesla node; a full set replaces the node closest to expiry. */
+function dropNode(p: V07PilotWeaponView, xFx: number, yFx: number, ttl: number, cap: number): void {
+  const regs = p.overhaulRegs;
+  const slots = minInt(cap, MAX_NODES);
+  let target = -1;
+  for (let i = 0; i < slots; i++) {
+    const node = regs[REG_NODE0 + i]!;
+    if (node !== 0 && fxWithinRadius(nodeXFx(node), nodeYFx(node), xFx, yFx, NODE_MERGE_RADIUS_FX)) {
+      target = i;
+      break;
+    }
+  }
+  if (target < 0) {
+    for (let i = 0; i < slots; i++) {
+      const node = regs[REG_NODE0 + i]!;
+      if (node === 0) {
+        target = i;
+        break;
+      }
+      if (target < 0 || nodeTtl(node) < nodeTtl(regs[REG_NODE0 + target]!)) target = i;
+    }
+  }
+  regs[REG_NODE0 + target] = packNode(xFx, yFx, ttl);
+}
+
+/** AABB pre-check before the exact swept segment-circle test. */
+function segmentNear(x0: number, y0: number, x1: number, y1: number, cx: number, cy: number, r: number): boolean {
+  if (cx + r < minInt(x0, x1) || cx - r > maxInt(x0, x1) || cy + r < minInt(y0, y1) || cy - r > maxInt(y0, y1)) return false;
+  return fxSegmentHitsCircle(x0, y0, x1, y1, cx, cy, r);
+}
+
+/**
+ * One Tesla arc: cuts ordnance it crosses every tick and, on pulse ticks (`dmgSub > 0`), damages every non-boss air
+ * (and ground, rank II+) unit it crosses once. Live Nodes: a kill on the arc drops a node at the wreck.
+ */
+function teslaArc(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, x0: number, y0: number, x1: number, y1: number, halfW: number, dmgSub: number, rank: number): void {
+  const world = ctx.world;
+  if (dmgSub > 0) {
+    const layers = SEGMENT_FLAG.AIR | (rank >= 2 ? SEGMENT_FLAG.GROUND : 0);
+    for (const e of world.pools.enemies) {
+      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || e.bossPartId !== null || !e.shutterOpen) continue;
+      if ((layers & (e.layer === 'air' ? SEGMENT_FLAG.AIR : SEGMENT_FLAG.GROUND)) === 0) continue;
+      if (!segmentNear(x0, y0, x1, y1, e.x, e.y, halfW + e.radiusFx)) continue;
+      if (ctx.damageEnemy(p, e, dmgSub, 'arc') > 0 && e.hpSub <= 0 && rank >= 2) {
+        const prm = beamParams(ctx.tables, FAMILY_ROLE, rank);
+        dropNode(p, e.x, e.y, prm.anchorTicks ?? 180, prm.anchorCap ?? 3);
+      }
+    }
+  }
+  for (const b of world.pools.enemyBullets) {
+    if (!b.active || b.ordnanceKind === 'none') continue;
+    if (segmentNear(x0, y0, x1, y1, b.x, b.y, halfW + b.radiusFx)) ctx.cutOrdnance(p, b);
+  }
+}
+
+/** Tesla Link / Live Nodes / Tesla Web: ages the nodes, then runs every live arc of `p` for this tick. */
+function stepTesla(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rank: number): void {
+  const regs = p.overhaulRegs;
+  for (let i = 0; i < MAX_NODES; i++) {
+    const node = regs[REG_NODE0 + i]!;
+    if (node === 0) continue;
+    const ttl = nodeTtl(node) - 1;
+    regs[REG_NODE0 + i] = ttl > 0 ? (node & 0x3_ffff) | (ttl << 18) : 0;
+  }
+  const world = ctx.world;
+  if (world.players[p.pilot].status !== 'Alive') return;
+  const prm = beamParams(ctx.tables, FAMILY_ROLE, rank);
+  const tierDef = getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel);
+  const pulseTicks = maxInt(1, prm.anchorPulseTicks ?? 6);
+  const pulseDmg =
+    world.tick % pulseTicks === 0 ? scaleBps(divTrunc(tierTotalSub(tierDef) * pulseTicks, maxInt(1, tierDef.cooldownTicks)), ARC_LINK_DAMAGE_BPS) : 0;
+  const halfW = prm.linkWidthFx ?? 1_024;
+  const nodeRange = prm.arcRangeFx ?? 51_200;
+  const partner = linkedPartner(ctx, p, rank);
+  if (partner !== null) teslaArc(ctx, p, p.x, p.y, partner.x, partner.y, halfW, pulseDmg, rank);
+  const web = rank >= 3 ? livePartner(world, p.pilot) : null;
+  for (let i = 0; i < MAX_NODES; i++) {
+    const node = regs[REG_NODE0 + i]!;
+    if (node === 0) continue;
+    const nx = nodeXFx(node);
+    const ny = nodeYFx(node);
+    if (fxWithinRadius(p.x, p.y, nx, ny, nodeRange)) teslaArc(ctx, p, p.x, p.y, nx, ny, halfW, pulseDmg, rank);
+    if (rank < 3) continue;
+    if (web !== null && fxWithinRadius(web.x, web.y, nx, ny, nodeRange)) teslaArc(ctx, p, web.x, web.y, nx, ny, halfW, pulseDmg, rank);
+    for (let j = i + 1; j < MAX_NODES; j++) {
+      const other = regs[REG_NODE0 + j]!;
+      if (other === 0 || !fxWithinRadius(nx, ny, nodeXFx(other), nodeYFx(other), nodeRange)) continue;
+      teslaArc(ctx, p, nx, ny, nodeXFx(other), nodeYFx(other), halfW, pulseDmg, rank);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Boss expectation                                                    */
+/* ------------------------------------------------------------------ */
+
+/** Bare tier: every vertical lane landing on the static part (`mask = 0`, either FOCUS state). */
+function bareExpectation(tierDef: WeaponTierDef, geo: BossHitGeometry): number {
+  let e = 0;
+  for (const em of tierDef.emitters) {
+    for (let i = 0; i < em.count; i++) {
+      const ang = (ANGLE_UP + fanOffset(em.spreadAng, em.count, i)) & ANGLE_MASK;
+      const reach = laneCenterReachFx(em.rangeFx, em.speedFx, 0, em.hitboxRadiusFx);
+      if (laneHitsTarget(geo.cx + (em.offsetXFx ?? 0), geo.cy - em.muzzleOffsetFx, ang, em.hitboxRadiusFx, reach, geo)) e += em.damageSub * BPS_ONE;
+    }
+  }
+  return e;
+}
+
+/* ------------------------------------------------------------------ */
+/* Handler                                                             */
+/* ------------------------------------------------------------------ */
+
+export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
   planVolley(tables, p, tierDef, volley) {
     resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
-    const mask = p.upgradeMask;
-    volley.rank0 = ownedRank(mask, FAMILY_RAIL);
-    volley.rank1 = ownedRank(mask, FAMILY_ARC);
-    volley.rank2 = ownedRank(mask, FAMILY_REFR);
-    if (volley.rank0 >= 1) volley.extraPierce += beamParams(tables, FAMILY_RAIL, volley.rank0).pierceBonus ?? 2;
-    if (volley.rank0 >= 3 && volley.volleyOrdinal % railPeriodVolleys(tables, tierDef.cooldownTicks) === 0) volley.flags |= VOLLEY_FLAG.SPECIAL;
+    resolveVolleyRanks(volley, p.upgradeMask);
+    if (volley.rank1 >= 3) volley.wallBounces = beamParams(tables, FAMILY_FLIGHT, 3).wallBounces ?? 1;
   },
 
   fire(ctx, p, tierDef, params, volley) {
     p.volleyCounter += 1;
     volley.volleyOrdinal = p.volleyCounter;
-    LEGACY_BEAM_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
+    BEAM_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
+    if (p.focused && volley.rank0 >= 1) {
+      const railDmg = fireCollimatorRail(ctx, p, tierDef, params, volley);
+      chargeRailCannon(ctx, p, tierDef, volley, railDmg);
+      return;
+    }
     emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
-    if ((volley.flags & VOLLEY_FLAG.SPECIAL) !== 0 && volley.rank0 >= 3) spawnRailSlug(ctx, p, tierDef.cooldownTicks, volley);
-
-    if (volley.rank2 >= 1) {
-      const prm = beamParams(ctx.tables, FAMILY_REFR, volley.rank2);
-      const core = tierDef.emitters[0]!;
-      const dmg = normalizedBonusDamageSub(volley, refrFlankBps(ctx.tables));
-      const maxAgeTicks = maxInt(1, divTrunc(core.rangeFx, maxInt(1, core.speedFx)));
-      for (let side = 0; side < 2; side++) {
-        const ang = (ANGLE_UP + (side === 0 ? -1 : 1) * (prm.flankAng ?? 20)) & 1023;
-        const flank = spawnShotAt(ctx, p, p.x, p.y, ang, core.speedFx, 512, dmg, 1, maxAgeTicks, core.rangeFx);
-        if (flank === null) break;
-        flank.shotClass = 3;
-        // Kaleidoscope Array: flanks widen to ±14° and become non-boss-only.
-        flank.isShrapnel = volley.rank2 >= 3;
-      }
-    }
   },
 
-  onShotHit(ctx, p, shot, enemy, dealtDmgSub) {
-    if (shot.genDepth > 0) return;
-    const mask = shot.upgradeMask;
-    const rankRail = ownedRank(mask, FAMILY_RAIL);
-    if (rankRail >= 1 && enemy.bossPartId === null && shot.hitUids.length <= 1 && ctx.procAllowed(p, PROC_KEY.SHOCK_WAKE, 1)) {
-      // Shock-Rail: 14 px non-boss shock-wake at every level.
-      const prm = beamParams(ctx.tables, FAMILY_RAIL, 1);
-      if (ctx.nonBossSplash(p, enemy.x, enemy.y, prm.splashRadiusFx ?? 3_584, scaleBps(dealtDmgSub, SPLASH_DAMAGE_BPS), 'splash', shot.hitUids) > 0) {
-        ctx.emitProc(p, 'shock_wake', enemy.x, enemy.y);
-      }
-    }
-    if (rankRail >= 2) {
-      // Harmonic Lock: sustained target ramp (+8% at 20 lock hits) + wave pulse every 20 lock hits.
-      if (p.beamResonanceTargetUid === enemy.uid) p.beamResonanceHits = minInt(p.beamResonanceHits + 1, 120);
-      else {
-        p.beamResonanceTargetUid = enemy.uid;
-        p.beamResonanceHits = 1;
-      }
-      const rampHits = harmonicRampHits(ctx.tables, rankRail);
-      const rampBps = divTrunc(minInt(p.beamResonanceHits, rampHits) * harmonicRampMaxBps(ctx.tables, rankRail), rampHits);
-      if (rampBps > 0) ctx.damageEnemy(p, enemy, scaleBps(dealtDmgSub, rampBps), 'arc');
-      if (p.beamResonanceHits % rampHits === 0) spawnWavePulse(ctx, p, shot, enemy.x, enemy.y, dealtDmgSub);
-    }
-
-    const rankArc = ownedRank(mask, FAMILY_ARC);
-    // One arc per shot: the first impact only (the hit ring already holds exactly this target).
-    if (rankArc >= 1 && shot.hitUids.length === 1) {
-      const prm = beamParams(ctx.tables, FAMILY_ARC, rankArc);
-      ctx.arcChain(p, enemy.x, enemy.y, shot.hitUids, dealtDmgSub, prm.arcHops ?? 2, prm.arcRangeFx ?? 14_336, ARC_NONBOSS_HOP_BPS, prm.arcBossHopsMax ?? 1, prm.arcBossHopBps ?? 1_200);
-    }
-    if (rankArc >= 3) {
-      // Tesla Pylon: every 10th beam hit (across targets) plants / refreshes a pylon at the hit point.
-      p.beamHitRemainder = (p.beamHitRemainder + 1) % TESLA_EVERY_NTH_HIT;
-      if (p.beamHitRemainder === 0) {
-        const prm = beamParams(ctx.tables, FAMILY_ARC, 3);
-        const anchor = plantOrRefreshAnchor(
-          ctx,
-          p,
-          enemy.x,
-          clampAnchorY(enemy.y),
-          prm.anchorTicks ?? 75,
-          prm.anchorRadiusFx ?? 12_288,
-          prm.anchorPulseTicks ?? 15,
-          scaleBps(dealtDmgSub, TESLA_BOLT_BPS),
-          prm.anchorCap ?? 4,
-          prm.mergeRadiusFx ?? 4_096,
-        );
-        if (anchor !== null) ctx.emitProc(p, 'tesla_pylon', anchor.x, anchor.y);
-      }
-    }
-
-    if (shot.fusePayloadKind === FUSE_PAYLOAD.SPLIT && (shot.fuseMode & FUSE_MODE.ON_HIT) !== 0 && triggerFusePayload(ctx, p, shot, LEGACY_BEAM_BEHAVIOR)) {
-      shot.active = false;
-    }
+  onShotHit(ctx, p, shot, _enemy, _dealtDmgSub) {
+    // Prism Split: a primary lane's first impact splits into two non-boss rays (shared 16-ray cap).
+    if (shot.genDepth !== 0 || shot.hitUids.length !== 1) return;
+    const rank = ownedRank(shot.upgradeMask, FAMILY_FLIGHT);
+    if (rank < 2) return;
+    const prm = beamParams(ctx.tables, FAMILY_FLIGHT, 2);
+    spawnPrismFan(ctx, p, shot, shot.x, shot.y, prm.childCount ?? 2, prm.childSpreadAng ?? 102, prm.subShotCap ?? 16);
   },
 
-  onShotKill(ctx, p, shot, killed, dealtDmgSub) {
-    if (ownedRank(shot.upgradeMask, FAMILY_ARC) < 2) return;
-    spawnRadialShards(ctx, p, killed.x, killed.y, 4, NOVA_SPARK_SPEED_FX, scaleBps(dealtDmgSub, SHARD_DAMAGE_BPS), killed.uid, FUSE_PAYLOAD.SHARDS);
-    ctx.emitProc(p, 'prism_nova', killed.x, killed.y);
+  onShotKill(ctx, p, shot, killed) {
+    // Tesla Link: the core lane drops a node on a non-boss kill while no partner is linked (Tesla Web: always).
+    const rank = ownedRank(shot.upgradeMask, FAMILY_ROLE);
+    if (rank < 1 || shot.genDepth !== 0 || shot.shotClass !== 1) return;
+    if (rank < 3 && linkedPartner(ctx, p, rank) !== null) return;
+    const prm = beamParams(ctx.tables, FAMILY_ROLE, rank);
+    dropNode(p, killed.x, killed.y, prm.anchorTicks ?? 180, prm.anchorCap ?? 3);
+    ctx.emitProc(p, 'tesla_node', killed.x, killed.y);
   },
 
-  onFuseTrigger(ctx, p, shot) {
-    if (shot.genDepth > 0 || shot.fusePayloadKind !== FUSE_PAYLOAD.SPLIT) return true;
-    const rank = ownedRank(shot.upgradeMask, FAMILY_REFR);
-    const prm = beamParams(ctx.tables, FAMILY_REFR, maxInt(2, rank));
-    // Prism Split cap 16: with the per-pilot split pool full the beam flies on unsplit, deterministically.
-    if (ctx.countPilotChildShots(p, FUSE_PAYLOAD.SPLIT) >= (prm.subShotCap ?? 16)) return true;
-    const spawned = spawnSplitChildren(ctx, p, shot, prm.childCount ?? 2, prm.childSpreadAng ?? 51, PRISM_SPLIT_CHILD_BPS, false, false);
-    if (spawned > 0 && rank >= 3) {
-      // Kaleidoscope: split rays pierce.
-      for (const s of ctx.world.pools.playerShots) {
-        const child = s as V07ShotSlotView;
-        if (child.active && child.pilot === p.pilot && child.genDepth === 1 && child.fusePayloadKind === FUSE_PAYLOAD.SPLIT && child.spawnedTick === ctx.world.tick) {
-          child.pierceRemaining = prm.pierceBonus ?? 1;
-        }
-      }
-    }
-    // The beam itself keeps travelling and hitting (boss parts included).
+  onFuseTrigger() {
     return true;
   },
 
-  onAnchorPulse(ctx, p, shot) {
-    if (ownedRank(p.upgradeMask, FAMILY_ARC) < 3) return;
-    const prm = beamParams(ctx.tables, FAMILY_ARC, 3);
-    if (shot.anchorRadiusFx !== (prm.anchorRadiusFx ?? 12_288)) return;
-    // Tesla Pylon: dedicated 4-bolt arc budget per pulse (≤ 1 boss hop at 12%).
-    ctx.arcChain(p, shot.x, shot.y, NO_UIDS, shot.damageSub, prm.arcBoltsPerTick ?? 4, shot.anchorRadiusFx, BPS_ONE, prm.arcBossHopsMax ?? 1, prm.arcBossHopBps ?? 1_200);
+  onAnchorPulse() {
+    // Tesla nodes live in the registers; the beam plants no anchors.
   },
 
   stepOrbiters(ctx, p) {
     syncOrStepPilotOrbiters(ctx, p, null);
   },
 
-  stepPilot() {
-    // Legacy cards had no per-tick hook.
+  stepPilot(ctx, p) {
+    const mask = p.upgradeMask;
+    const regs = p.overhaulRegs;
+    const rankRail = ownedRank(mask, FAMILY_FOCUS);
+    if (!p.focused) regs[REG_CHARGE_TICKS] = 0;
+    if (rankRail >= 2 && p.focused) stepHarmonicLock(ctx, p, rankRail);
+    else {
+      regs[REG_HELD_UID] = 0;
+      regs[REG_HELD_TICKS] = 0;
+    }
+    if (ownedRank(mask, FAMILY_FLIGHT) >= 3) stepPartnerRefraction(ctx, p);
+    const rankArc = ownedRank(mask, FAMILY_ROLE);
+    if (rankArc >= 1) stepTesla(ctx, p, rankArc);
   },
+
   onGraze() {
-    // Legacy cards had no graze hook.
+    // No PL-7 card reacts to grazes.
   },
+
   onBomb() {
-    // Legacy cards had no bomb hook.
+    // No PL-7 card reacts to bombs.
   },
 
   hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
     return dmgSub;
   },
 
-  bossVolleyExpectation(tables, tierDef, _level, mask, geo: BossHitGeometry) {
-    // ARC hops (other parts only), Prism Split rays, wave pulses and Kaleidoscope flanks are non-boss on the
-    // struck part; boss geometry = the vertical lanes (Shock-Rail core width), Refraction flanks (ranks I–II),
-    // the Rail Cannon slug (averaged over its period) and the steady-state Harmonic Lock ramp.
-    const rankRail = ownedRank(mask, FAMILY_RAIL);
-    const rankRefr = ownedRank(mask, FAMILY_REFR);
-    const widthBonus = railWidthBonusFx(tables, rankRail);
-    let e = 0;
-    for (const em of tierDef.emitters) {
-      const radius = em.hitboxRadiusFx + (em.shotClass === 1 ? widthBonus : 0);
-      for (let i = 0; i < em.count; i++) {
-        const ang = (ANGLE_UP + fanOffset(em.spreadAng, em.count, i)) & 1023;
-        const reach = laneCenterReachFx(em.rangeFx, em.speedFx, 0, radius);
-        if (laneHitsTarget(geo.cx + (em.offsetXFx ?? 0), geo.cy - em.muzzleOffsetFx, ang, radius, reach, geo)) e += em.damageSub * BPS_ONE;
-      }
-    }
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused) {
+    // Unfocused (and every mask without Collimator) fires the bare tier's straight lanes: Strafe Prism leans only
+    // while strafing, rays and arcs never hit bosses. Focused Collimator lands the whole volley on one rail, plus the
+    // Rail Cannon slug averaged over its charge period.
+    const rankRail = ownedRank(mask, FAMILY_FOCUS);
+    if (!focused || rankRail === 0) return bareExpectation(tierDef, geo);
+    const core = tierDef.emitters[0]!;
+    const radius = railRadiusFx(tierDef);
     const total = tierTotalSub(tierDef);
-    if (rankRail >= 3 && laneHitsTarget(geo.cx, geo.cy, ANGLE_UP, RAIL_SLUG_RADIUS_FX, 0, geo)) {
-      const periodVolleys = railPeriodVolleys(tables, tierDef.cooldownTicks);
-      e += divTrunc(railSlugDamageSub(tables, total, periodVolleys) * BPS_ONE, periodVolleys);
+    let e = 0;
+    if (laneHitsTarget(geo.cx, geo.cy - core.muzzleOffsetFx, ANGLE_UP, radius, laneCenterReachFx(core.rangeFx, core.speedFx, 0, radius), geo)) e += total * BPS_ONE;
+    if (rankRail >= 3 && laneHitsTarget(geo.cx, geo.cy, ANGLE_UP, SLUG_RADIUS_FX, 0, geo)) {
+      e += divTrunc(slugDamageSub(tables, tierDef, total) * BPS_ONE, slugPeriodVolleys(tables, tierDef));
     }
-    if (rankRefr >= 1 && rankRefr < 3) {
-      const core = tierDef.emitters[0]!;
-      const flankAng = beamParams(tables, FAMILY_REFR, rankRefr).flankAng ?? 20;
-      const dmg = scaleBps(total, refrFlankBps(tables));
-      for (let side = -1; side <= 1; side += 2) {
-        if (laneHitsTarget(geo.cx, geo.cy, (ANGLE_UP + side * flankAng) & 1023, 512, laneCenterReachFx(core.rangeFx, core.speedFx, 0, 512), geo)) e += dmg * BPS_ONE;
-      }
-    }
-    return rankRail >= 2 ? scaleBps(e, BPS_ONE + harmonicRampMaxBps(tables, rankRail)) : e;
+    return e;
   },
 };
-
-/**
- * Live `beam` handler (Refit v2 Wave 1 gate): fires the bare tier volley for every mask; the boss calibration models
- * every mask as the bare tier (so Overhaul boss hits scale by `T(mask)` alone). Replaced by the beam seat in Wave 2.
- */
-export const BEAM_BEHAVIOR: WeaponBehaviorHandler = createBaseWeaponBehavior((tables, tierDef, level, geo) =>
-  LEGACY_BEAM_BEHAVIOR.bossVolleyExpectation(tables, tierDef, level, 0, geo, false),
-);

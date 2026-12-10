@@ -480,7 +480,7 @@ const FAMILY_KINDS = ['focus', 'flight', 'role'] as const;
 const EXPECTED_BOSS_DPS: Record<WeaponId, readonly number[]> = {
   wpn_spread: [600, 600, 1_000, 400, 500, 700, 400, 500, 700],
   wpn_flame: [600, 600, 1_000, 400, 500, 800, 500, 600, 800],
-  wpn_beam: [600, 700, 900, 500, 500, 700, 400, 500, 700],
+  wpn_beam: [700, 700, 900, 500, 500, 700, 500, 500, 700],
   wpn_seeker: [500, 600, 900, 500, 600, 800, 400, 500, 600],
   wpn_flamer: [600, 600, 1_000, 400, 500, 800, 500, 600, 800],
 };

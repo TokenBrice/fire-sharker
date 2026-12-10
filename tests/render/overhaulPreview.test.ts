@@ -67,6 +67,8 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       const bare = patternFrameAt({ weaponId: w, level: 6 }, 90);
       for (let mask = 1; mask <= 0x1ff; mask++) {
         if (!isLegalUpgradeMask(mask)) continue;
+        // W2 PL-7 models Prism Split / Mirror Walls (asserted below).
+        if (w === 'wpn_beam' && (mask & (fam(1, 3) & ~fam(1, 1))) !== 0) continue;
         const spec = overhaulPreviewSpec(w, mask);
         expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.orbit, spec.surge, spec.extraLanes, spec.wallBounces], `${w} ${mask}`).toEqual([
           10_000, 10_000, null, null, null, null, null, null,
@@ -76,8 +78,23 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
         expect(previewBehaviorsForMask(w, mask)).toEqual([]);
       }
       for (const mask of [fam(0, 3), fam(1, 3) | fam(2, 1), fam(2, 3) | fam(0, 2)]) {
+        if (w === 'wpn_beam' && (mask & (fam(1, 3) & ~fam(1, 1))) !== 0) continue;
         expect(patternFrameAt({ weaponId: w, level: 6, upgradeMask: mask }, 90), `${w} ${mask}`).toEqual(bare);
       }
+    }
+  });
+
+  it('Refit v2 W2 PL-7: Prism Split previews its two ±18° rays and Mirror Walls one wall bounce; rail and arc cards stay bare', () => {
+    const split = cardBit('wu_beam_refr_2');
+    const walls = cardBit('wu_beam_refr_3');
+    expect(previewBehaviorsForMask('wpn_beam', fam(1, 2))).toEqual([{ kind: 'shrapnel', count: 2, spreadAng: 102 }]);
+    const spec = overhaulPreviewSpec('wpn_beam', fam(1, 3) | fam(0, 1));
+    expect(spec.wallBounces).toEqual({ familyIndex: 1, count: 1 });
+    expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.orbit, spec.surge, spec.extraLanes]).toEqual([10_000, 10_000, null, null, null, null, null]);
+    for (const mask of [fam(0, 3), fam(1, 1), fam(2, 3), fam(0, 2) | fam(2, 2) | fam(1, 1)]) {
+      expect(mask & (split | walls)).toBe(0);
+      expect(previewBehaviorsForMask('wpn_beam', mask), `${mask}`).toEqual([]);
+      expect(overhaulPreviewSpec('wpn_beam', mask).wallBounces, `${mask}`).toBeNull();
     }
   });
 
