@@ -496,6 +496,13 @@ export interface WeaponBehaviorHandler {
    */
   hitDamageSub(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, e: EnemySlot, dmgSub: number): number;
   /**
+   * Overhauls v3 co-op hook (optional): the PARTNER's (non-Module) `shot` is about to strike `e`; `owner` is the pilot
+   * whose handler this is. Runs right after the shooter's own `hitDamageSub` and before the condition calibration,
+   * armor and the shooter's boss rail. Return `dmgSub` unchanged when no card of `owner` applies (e.g. a beacon or a
+   * curtain the partner fires through).
+   */
+  partnerHitDamageSub?(ctx: V07ShotEmitterContext, owner: V07PilotWeaponView, shot: V07ShotSlotView, e: EnemySlot, dmgSub: number): number;
+  /**
    * Overhauls v3 (D-076) boss condition hook: the condition level (bps, `0..10_000`) of `shot` striking boss part `e`,
    * read right after `hitDamageSub`. The Overhaul boss target interpolates from the build's floor (`0`) to its peak
    * (`10_000`); `overhaulBossConditionBps` clamps the result. Optional: without it (and in the base handler) the level

@@ -1,7 +1,8 @@
 /**
- * Refit v2 Wave 2 — VX-5 Volt Wasp (`wpn_seeker`) Overhauls (docs/plans/refit-v2.md §6): one behavior test per card
- * (focused vs unfocused where it matters), the co-op partner effects, the boss band in both FOCUS states and a two-run
- * determinism check. Runs through the live `stepWorld` pipeline on a quiet stage (no stage events, no scroll).
+ * Overhauls v3 — VX-5 Volt Wasp (`wpn_seeker`) Overhauls (docs/plans/overhauls-v3.md §4): each card's bonus and cost
+ * (focused vs unfocused where it matters), the co-op partner effects, the condition stamps, the declared floor / peak
+ * targets and the realized boss band in both FOCUS states, and a two-run determinism check. Runs through the live
+ * `stepWorld` pipeline on a quiet stage (no stage events, no scroll).
  */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
@@ -9,10 +10,12 @@ import { getWeaponTier, type ContentRegistry, type SectorDef, type WeaponId, typ
 import { WEAPON_UPGRADES, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import { fxAtan2, fxFromInt } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
-import { allocEnemy, allocEnemyBullet, enemyJammedAt, type EnemyBulletSlot, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, allocEnemy, allocEnemyBullet, enemyJammedAt, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
 import { INPUT_BIT, computeStateHash, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { getLiveOverhaulContext } from '@sim/systems/combat';
-import { SEEKER_BEHAVIOR, SHOT_BEHAVIOR, WASP_REG, WASP_ROLE } from '@sim/systems/weapons/index';
+import { SEEKER_BEHAVIOR, SHOT_BEHAVIOR, WASP_REG, WASP_ROLE, type V07ShotSlotView, type WeaponBehaviorHandler } from '@sim/systems/weapons/index';
+import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps, spawnShotAt } from '@sim/systems/weapons/shared';
+import { waspConditionBps } from '@sim/systems/weapons/seeker';
 import { createV07WorldInit } from '../bots/campaignBots';
 import { createTestRegistry } from '../helpers/testRegistry';
 
@@ -174,26 +177,42 @@ function hasProc(world: WorldState, kind: string): boolean {
 }
 
 const LV6_VOLLEY = getWeaponTier(CONTENT_REGISTRY.weapons.wpn_seeker, 6).emitters.reduce((n, em) => n + em.count, 0);
+const TABLES = REG;
+
+/** A live (not yet stepped) Wasp missile of `p` in `role`, for direct hook checks. */
+function probeShot(rig: Rig, role: number, mask = rig.p.upgradeMask): V07ShotSlotView {
+  const ctx = getLiveOverhaulContext(rig.world, REG);
+  const shot = spawnShotAt(ctx, rig.p, rig.p.x, rig.p.y, 768, 1_920, 640, 1_000, 0, 60, 1_920 * 60)!;
+  shot.upgradeMask = mask;
+  shot.tendrilIdx = role;
+  shot.conditionBps = role === WASP_ROLE.GUIDED ? 10_000 : 0;
+  return shot;
+}
+
+/** Stage-enemy hit damage the handler applies to a 1_000 SubHp hit of `shot` on `e`. */
+function hitDmg(rig: Rig, shot: V07ShotSlotView, e: EnemySlot): number {
+  return SEEKER_BEHAVIOR.hitDamageSub(getLiveOverhaulContext(rig.world, REG), rig.p, shot, e, 1_000);
+}
 
 /* ------------------------------------------------------------------ */
 /* GUIDANCE (Focus)                                                    */
 /* ------------------------------------------------------------------ */
 
 describe('Volt Wasp GUIDANCE — Laser Guidance · Long Lock · Designator Beacon', () => {
-  it('Laser Guidance: focused volleys fly straight at the reticle 120 px ahead; unfocused volleys home', () => {
+  it('Laser Guidance: focused volleys fly straight at the reticle 120 px ahead and never home; unfocused volleys home', () => {
     const rig = makeRig(G1);
     for (let t = 0; t < 9; t++) rig.step(FOCUS);
     const regs = rig.p.overhaulRegs;
     expect(regs[WASP_REG.RETICLE_DIST]).toBe(30_720);
-    expect(regs[WASP_REG.RETICLE_X]).toBe(rig.p.x);
-    expect(regs[WASP_REG.RETICLE_Y]).toBe(rig.p.y - 30_720);
     const guided = firedThisTick(rig.world);
     expect(guided).toHaveLength(LV6_VOLLEY);
     for (const s of guided) {
       expect(s.tendrilIdx).toBe(WASP_ROLE.GUIDED);
       expect(s.turnRateAng).toBe(0);
       expect(s.firedFocused).toBe(true);
-      expect(s.angleAng).toBe(fxAtan2(regs[WASP_REG.RETICLE_Y]! - s.originY, regs[WASP_REG.RETICLE_X]! - s.originX) & 1023);
+      // Condition stamp (D-076): guided missiles meet GUIDANCE I/II.
+      expect(s.conditionBps).toBe(10_000);
+      expect(s.angleAng).toBe(fxAtan2(rig.p.y - 30_720 - s.originY, rig.p.x - s.originX) & 1023);
     }
 
     const free = makeRig(G1);
@@ -203,10 +222,11 @@ describe('Volt Wasp GUIDANCE — Laser Guidance · Long Lock · Designator Beaco
     for (const s of homing) {
       expect(s.tendrilIdx).toBe(WASP_ROLE.HOMING);
       expect(s.turnRateAng).toBeGreaterThan(0);
+      expect(s.conditionBps).toBe(0);
     }
   });
 
-  it('Laser Guidance: guided missiles strike what sits under the reticle', () => {
+  it('Laser Guidance: guided missiles strike what sits under the reticle for +30% (stage only); homing hits stay plain', () => {
     // A target 100 px straight ahead and a decoy off to the side: focused fire puts every hit on the target.
     const rig = makeRig(G1);
     const target = rig.pin(spawnEnemy(rig.world, 135, 246));
@@ -220,39 +240,56 @@ describe('Volt Wasp GUIDANCE — Laser Guidance · Long Lock · Designator Beaco
     }
     expect(onTarget).toBeGreaterThan(0);
     expect(onDecoy).toBe(0);
+
+    const part = spawnEnemy(rig.world, 135, 150, { bossPart: true, radiusPx: 20 });
+    expect(hitDmg(rig, probeShot(rig, WASP_ROLE.GUIDED), target)).toBe(1_300);
+    expect(hitDmg(rig, probeShot(rig, WASP_ROLE.HOMING), target)).toBe(1_000);
+    // Boss parts take the card through the declared floor / peak, never through `hitDamageSub`.
+    expect(hitDmg(rig, probeShot(rig, WASP_ROLE.GUIDED), part)).toBe(1_000);
   });
 
-  it('Long Lock: held Focus pushes the reticle 120 → 220 px over 60 ticks; release snaps it back', () => {
+  it('Long Lock: held Focus pushes the reticle 120 → 240 px over 45 ticks; release snaps it back', () => {
     const rig = makeRig(G1 | G2);
-    for (let t = 0; t < 30; t++) rig.step(FOCUS);
-    expect(rig.p.overhaulRegs[WASP_REG.RETICLE_DIST]).toBe(30_720 + (25_600 * 30) / 60);
+    for (let t = 0; t < 15; t++) rig.step(FOCUS);
+    expect(rig.p.overhaulRegs[WASP_REG.RETICLE_DIST]).toBe(30_720 + (30_720 * 15) / 45);
     for (let t = 0; t < 40; t++) rig.step(FOCUS);
-    expect(rig.p.overhaulRegs[WASP_REG.RETICLE_DIST]).toBe(56_320);
+    expect(rig.p.overhaulRegs[WASP_REG.RETICLE_DIST]).toBe(61_440);
     rig.step(FIRE);
     expect(rig.p.overhaulRegs[WASP_REG.RETICLE_DIST]).toBe(30_720);
   });
 
-  it('Long Lock: guided hits shred turret armor (never a core); homing hits do not', () => {
-    const run = (mask: number, input: number, core: boolean): number => {
+  it('Long Lock: guided hits stack armor penetration on their target up to 50% (never a core); homing hits do not', () => {
+    const run = (mask: number, input: number, opts: { core?: boolean; bossPart?: boolean } = {}) => {
       const rig = makeRig(mask);
-      const part = rig.pin(spawnEnemy(rig.world, 135, 246, { bossPart: true, armorBps: 1_000, radiusPx: 20 }));
-      if (core) rig.world.boss.coreUids.push(part.uid);
-      for (let t = 0; t < 60; t++) rig.step(input);
-      return part.armorBps;
+      const foe = rig.pin(spawnEnemy(rig.world, 135, 246, { bossPart: opts.bossPart ?? true, armorBps: 6_000, radiusPx: 20 }));
+      if (opts.core === true) rig.world.boss.coreUids.push(foe.uid);
+      let late = 0;
+      for (let t = 0; t < 120; t++) {
+        const dealt = rig.stepDamage(foe, input);
+        if (t >= 60) late += dealt;
+      }
+      return { packed: rig.p.overhaulRegs[WASP_REG.SHRED]!, uid: foe.uid, late, armor: foe.armorBps };
     };
-    expect(run(G1 | G2, FOCUS, false)).toBeLessThan(1_000);
-    expect(run(G1, FOCUS, false)).toBe(1_000);
-    expect(run(G1 | G2, FIRE, false)).toBe(1_000);
-    expect(run(G1 | G2, FOCUS, true)).toBe(1_000);
+    const shred = run(G1 | G2, FOCUS);
+    expect(shred.packed).toBe((shred.uid + 1) * 16 + 5);
+    // The part's own armor is untouched: the penetration rides on the guided shots.
+    expect(shred.armor).toBe(6_000);
+    expect(run(G1, FOCUS).packed).toBe(0);
+    expect(run(G1 | G2, FIRE).packed).toBe(0);
+    expect(run(G1 | G2, FOCUS, { core: true }).packed).toBe(0);
+    // On an armored stage turret, 50% penetration turns 60% armor into 30%: 0.7 / 0.4 = 1.75× the damage.
+    const pierced = run(G1 | G2, FOCUS, { bossPart: false }).late;
+    const plain = run(G1, FOCUS, { bossPart: false }).late;
+    expect(pierced / plain).toBeCloseTo(1.75, 1);
   });
 
-  it('Designator Beacon: 60 ticks under the reticle plants a 300-tick beacon every homing missile prioritizes', () => {
+  it('Designator Beacon: 45 ticks under the reticle plants a 360-tick beacon; every missile locks it and ignores the rest', () => {
     const run = (mask: number) => {
       const rig = makeRig(mask);
       const marked = rig.pin(spawnEnemy(rig.world, 135, 220));
       const near = rig.pin(spawnEnemy(rig.world, 80, 300));
       let planted = false;
-      for (let t = 0; t < 61; t++) {
+      for (let t = 0; t < 46; t++) {
         rig.step(FOCUS);
         planted ||= hasProc(rig.world, 'breach_beacon');
       }
@@ -268,13 +305,60 @@ describe('Volt Wasp GUIDANCE — Laser Guidance · Long Lock · Designator Beaco
     expect(beacon.planted).toBe(true);
     expect(regs[WASP_REG.BEACON_UID]).toBe(beacon.marked.uid + 1);
     expect([...beacon.locks]).toEqual([beacon.marked.uid]);
+    // +40% to the beacon from every missile (stage); the other foe is plain.
+    expect(hitDmg(beacon.rig, probeShot(beacon.rig, WASP_ROLE.HOMING), beacon.marked)).toBe(1_400);
+    expect(hitDmg(beacon.rig, probeShot(beacon.rig, WASP_ROLE.HOMING), beacon.near)).toBe(1_000);
     // Without the Capstone the swarm round-robins across both targets.
     const plain = run(G1 | G2);
     expect(plain.planted).toBe(false);
     expect(plain.locks.has(plain.near.uid)).toBe(true);
-    // The beacon expires 300 ticks after the hold ended.
-    for (let t = 0; t < 300; t++) beacon.rig.step(FIRE);
+    // The beacon expires 360 ticks after the hold ended.
+    for (let t = 0; t < 360; t++) beacon.rig.step(FIRE);
     expect(regs[WASP_REG.BEACON_UID]).toBe(0);
+  });
+
+  it('Designator Beacon: your partner’s shots deal +40% to your beacon (co-op hook), and to nothing else', () => {
+    const partnerDamage = (beaconOn: boolean): number => {
+      const rig = makeRig(G1 | G2 | G3, { coop: true, x: 40, partnerX: 175 });
+      const target = rig.pin(spawnEnemy(rig.world, 175, 280));
+      if (beaconOn) {
+        rig.p.overhaulRegs[WASP_REG.BEACON_UID] = target.uid + 1;
+        rig.p.overhaulRegs[WASP_REG.BEACON_UNTIL] = 1_000_000;
+      }
+      let dealt = 0;
+      for (let t = 0; t < 60; t++) {
+        const before = target.hpSub;
+        rig.step(0, FIRE);
+        dealt += before - target.hpSub;
+        target.hpSub = before;
+      }
+      return dealt;
+    };
+    const plain = partnerDamage(false);
+    expect(plain).toBeGreaterThan(0);
+    expect(partnerDamage(true) / plain).toBeCloseTo(1.4, 2);
+    // The hook leaves a pilot without the Capstone alone.
+    const rig = makeRig(G1 | G2, { coop: true });
+    const e = spawnEnemy(rig.world, 175, 280);
+    rig.p.overhaulRegs[WASP_REG.BEACON_UID] = e.uid + 1;
+    rig.p.overhaulRegs[WASP_REG.BEACON_UNTIL] = 1_000_000;
+    expect(SEEKER_BEHAVIOR.partnerHitDamageSub!(getLiveOverhaulContext(rig.world, REG), rig.p, probeShot(rig, WASP_ROLE.HOMING), e, 1_000)).toBe(1_000);
+  });
+
+  it('boss condition: guided shots meet GUIDANCE I/II, a hit on your beacon meets GUIDANCE III (swing-weighted)', () => {
+    const rig = makeRig(G1 | G2 | G3);
+    const ctx = getLiveOverhaulContext(rig.world, REG);
+    const part = spawnEnemy(rig.world, 135, 200, { bossPart: true, radiusPx: 20 });
+    const other = spawnEnemy(rig.world, 60, 200, { bossPart: true, radiusPx: 20 });
+    rig.p.overhaulRegs[WASP_REG.BEACON_UID] = part.uid + 1;
+    rig.p.overhaulRegs[WASP_REG.BEACON_UNTIL] = 1_000_000;
+    // Swings: I 1_000, II 500, III 1_700 (total 3_200).
+    expect(waspConditionBps(ctx, rig.p, probeShot(rig, WASP_ROLE.GUIDED), part)).toBe(10_000);
+    expect(waspConditionBps(ctx, rig.p, probeShot(rig, WASP_ROLE.GUIDED), other)).toBe(Math.trunc((1_500 * 10_000) / 3_200));
+    expect(waspConditionBps(ctx, rig.p, probeShot(rig, WASP_ROLE.HOMING), part)).toBe(Math.trunc((1_700 * 10_000) / 3_200));
+    expect(waspConditionBps(ctx, rig.p, probeShot(rig, WASP_ROLE.HOMING), other)).toBe(0);
+    // A mask with no conditional card sits at its (single) target.
+    expect(waspConditionBps(ctx, rig.p, probeShot(rig, WASP_ROLE.HOMING, S1 | E1), other)).toBe(10_000);
   });
 });
 
@@ -283,7 +367,7 @@ describe('Volt Wasp GUIDANCE — Laser Guidance · Long Lock · Designator Beaco
 /* ------------------------------------------------------------------ */
 
 describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', () => {
-  it('Graze Lock: a graze MARKs the shooter for 180 ticks and locked missiles switch to it', () => {
+  it('Graze Lock: a graze MARKs the shooter for 240 ticks; locked missiles switch to it and hit it for +25%', () => {
     const run = (grazed: boolean) => {
       const rig = makeRig(S1);
       const ctx = getLiveOverhaulContext(rig.world, REG);
@@ -296,17 +380,22 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
         rig.step(FIRE);
         for (const s of waspShots(rig.world)) if (s.turnRateAng > 0 && s.homingTargetUid >= 0) locks.add(s.homingTargetUid);
       }
-      return { marked, locks, near, shooter };
+      return { rig, ctx, marked, locks, near, shooter };
     };
     const lit = run(true);
     expect(lit.marked).toBe(true);
     expect([...lit.locks]).toEqual([lit.shooter.uid]);
+    expect(hitDmg(lit.rig, probeShot(lit.rig, WASP_ROLE.HOMING), lit.shooter)).toBe(1_250);
+    expect(hitDmg(lit.rig, probeShot(lit.rig, WASP_ROLE.HOMING), lit.near)).toBe(1_000);
+    // The mark lasts 240 ticks from the graze.
+    for (let t = 0; t < 200; t++) lit.rig.step(0);
+    expect(lit.ctx.isMarkedBy(lit.rig.p, lit.shooter)).toBe(false);
     const plain = run(false);
     expect(plain.marked).toBe(false);
     expect(plain.locks.has(plain.near.uid)).toBe(true);
   });
 
-  it('Counter-Battery: grazing a marked shooter’s bullet JAMs it; a boss core is never jammed', () => {
+  it('Counter-Battery: grazing a marked shooter’s bullet JAMs it for 60 ticks; a boss core is never jammed', () => {
     const rig = makeRig(S1 | S2);
     const ctx = getLiveOverhaulContext(rig.world, REG);
     const shooter = rig.pin(spawnEnemy(rig.world, 135, 150));
@@ -314,6 +403,8 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
     expect(enemyJammedAt(shooter, rig.world.tick)).toBe(false);
     graze(ctx, rig, 130, shooter.uid);
     expect(enemyJammedAt(shooter, rig.world.tick)).toBe(true);
+    expect(enemyJammedAt(shooter, rig.world.tick + 59)).toBe(true);
+    expect(enemyJammedAt(shooter, rig.world.tick + 61)).toBe(false);
 
     const core = rig.pin(spawnEnemy(rig.world, 60, 150, { bossPart: true, radiusPx: 20 }));
     rig.world.boss.coreUids.push(core.uid);
@@ -330,7 +421,7 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
     expect(enemyJammedAt(e, lock.world.tick)).toBe(false);
   });
 
-  it('Lightning Rod: each graze launches a micro at the shooter now and the next salvo fires one fewer (debt ≤ 2)', () => {
+  it('Lightning Rod: every graze fires a FREE micro at the shooter (one per 10 ticks) and builds graze heat', () => {
     const rig = makeRig(S1 | S2 | S3);
     const ctx = getLiveOverhaulContext(rig.world, REG);
     const shooter = rig.pin(spawnEnemy(rig.world, 200, 150));
@@ -339,28 +430,66 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
     graze(ctx, rig, 140, shooter.uid);
     const launched = waspShots(rig.world);
     expect(launched).toHaveLength(before + 1);
-    expect(launched[launched.length - 1]!.homingTargetUid).toBe(shooter.uid);
-    expect(launched[launched.length - 1]!.turnRateAng).toBeGreaterThan(0);
-    expect(launched[launched.length - 1]!.isShrapnel).toBe(false);
-    expect(regs[WASP_REG.ROD_DEBT]).toBe(1);
-    // One launch per tick; a second graze in the same tick only marks.
+    const micro = launched[launched.length - 1]!;
+    expect(micro.homingTargetUid).toBe(shooter.uid);
+    expect(micro.turnRateAng).toBeGreaterThan(0);
+    expect(micro.isShrapnel).toBe(false);
+    expect(regs[WASP_REG.GRAZE_HEAT]).toBe(2_500);
+    // A second graze inside the 10-tick gate only heats up.
+    rig.world.tick += 5;
     graze(ctx, rig, 130, shooter.uid);
-    expect(regs[WASP_REG.ROD_DEBT]).toBe(1);
-    rig.world.tick += 1;
-    graze(ctx, rig, 130, shooter.uid);
-    expect(regs[WASP_REG.ROD_DEBT]).toBe(2);
-    rig.world.tick += 1;
+    expect(waspShots(rig.world)).toHaveLength(before + 1);
+    expect(regs[WASP_REG.GRAZE_HEAT]).toBe(5_000);
+    rig.world.tick += 5;
     graze(ctx, rig, 120, shooter.uid);
-    expect(regs[WASP_REG.ROD_DEBT]).toBe(2);
-    // The next two salvos repay the debt.
+    const rods = waspShots(rig.world);
+    expect(rods).toHaveLength(before + 2);
+    // Free: the next salvo is the full volley.
     rig.step(FIRE);
-    expect(firedThisTick(rig.world)).toHaveLength(LV6_VOLLEY - 1);
-    expect(regs[WASP_REG.ROD_DEBT]).toBe(1);
-    for (let t = 0; t < 8; t++) rig.step(FIRE);
-    expect(firedThisTick(rig.world)).toHaveLength(LV6_VOLLEY - 1);
-    expect(regs[WASP_REG.ROD_DEBT]).toBe(0);
-    for (let t = 0; t < 8; t++) rig.step(FIRE);
-    expect(firedThisTick(rig.world)).toHaveLength(LV6_VOLLEY);
+    expect(firedThisTick(rig.world).filter((s) => !rods.includes(s))).toHaveLength(LV6_VOLLEY);
+    // Heat cools by 40 bps per tick.
+    const heat = regs[WASP_REG.GRAZE_HEAT]!;
+    rig.step(0);
+    expect(regs[WASP_REG.GRAZE_HEAT]).toBe(heat - 40);
+  });
+
+  it('Lightning Rod: missiles home only onto marked stage enemies (or boss parts); unmarked foes see a straight fan', () => {
+    const locksOn = (mask: number, markIt: boolean, bossPart: boolean) => {
+      const rig = makeRig(mask);
+      const ctx = getLiveOverhaulContext(rig.world, REG);
+      const foe = rig.pin(spawnEnemy(rig.world, 220, 150, { bossPart, radiusPx: 12 }));
+      if (markIt) ctx.markEnemy(rig.p, foe, 100_000);
+      let locked = 0;
+      let blind = 0;
+      for (let t = 0; t < 40; t++) {
+        rig.step(FIRE);
+        for (const s of waspShots(rig.world)) {
+          if (s.homingTargetUid === foe.uid && s.turnRateAng > 0) locked += 1;
+          if (s.turnRateAng === 0) blind += 1;
+        }
+      }
+      return { locked, blind };
+    };
+    const unmarked = locksOn(S1 | S2 | S3, false, false);
+    expect(unmarked.locked).toBe(0);
+    expect(unmarked.blind).toBeGreaterThan(0);
+    expect(locksOn(S1 | S2 | S3, true, false).locked).toBeGreaterThan(0);
+    expect(locksOn(S1 | S2 | S3, false, true).locked).toBeGreaterThan(0);
+    // Without the Capstone the swarm locks the unmarked foe as usual.
+    expect(locksOn(S1 | S2, false, false).locked).toBeGreaterThan(0);
+  });
+
+  it('Lightning Rod boss condition: graze heat moves the build from its floor to its peak', () => {
+    const rig = makeRig(S1 | S2 | S3);
+    const ctx = getLiveOverhaulContext(rig.world, REG);
+    const part = spawnEnemy(rig.world, 135, 200, { bossPart: true, radiusPx: 20 });
+    const shot = probeShot(rig, WASP_ROLE.HOMING);
+    expect(waspConditionBps(ctx, rig.p, shot, part)).toBe(0);
+    rig.p.overhaulRegs[WASP_REG.GRAZE_HEAT] = 5_000;
+    expect(waspConditionBps(ctx, rig.p, shot, part)).toBe(5_000);
+    rig.p.overhaulRegs[WASP_REG.GRAZE_HEAT] = 10_000;
+    expect(waspConditionBps(ctx, rig.p, shot, part)).toBe(10_000);
+    expect(SEEKER_BEHAVIOR.bossConditionBps!(ctx, rig.p, shot, part)).toBe(10_000);
   });
 });
 
@@ -369,46 +498,74 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
 /* ------------------------------------------------------------------ */
 
 describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring', () => {
-  it('Interceptor Micros: the first micro hunts and cuts ordnance near the PARTNER (co-op), not just near you', () => {
+  it('Interceptor Micros: 2 micros per salvo hunt and cut ordnance near the PARTNER (co-op), not just near you', () => {
     const rig = makeRig(E1, { coop: true, x: 40, partnerX: 230 });
-    const round = spawnBullet(rig.world, 230, 236, -1, 'missile');
+    const roundA = spawnBullet(rig.world, 230, 236, -1, 'missile');
+    const roundB = spawnBullet(rig.world, 210, 250, -1, 'missile');
     rig.step(FIRE);
     const interceptors = firedThisTick(rig.world).filter((s) => s.tendrilIdx === WASP_ROLE.INTERCEPT);
-    expect(interceptors).toHaveLength(1);
-    expect(interceptors[0]!.homingTargetUid).toBe(round.uid);
+    expect(interceptors).toHaveLength(2);
+    expect(new Set(interceptors.map((s) => s.homingTargetUid))).toEqual(new Set([roundA.uid, roundB.uid]));
     let cut = false;
-    for (let t = 0; t < 90 && round.active; t++) {
+    for (let t = 0; t < 90 && (roundA.active || roundB.active); t++) {
       rig.step(0);
       cut ||= hasProc(rig.world, 'ordnance_cut');
     }
-    expect(round.active).toBe(false);
+    expect(roundA.active).toBe(false);
+    expect(roundB.active).toBe(false);
     expect(cut).toBe(true);
 
-    // Out of everyone's 140 px reach: no interceptor.
+    // Out of everyone's 160 px reach: no interceptor.
     const far = makeRig(E1, { coop: true, x: 40, partnerX: 230 });
-    spawnBullet(far.world, 135, 40, -1, 'missile');
+    spawnBullet(far.world, 135, 30, -1, 'missile');
     far.step(FIRE);
     expect(firedThisTick(far.world).filter((s) => s.tendrilIdx === WASP_ROLE.INTERCEPT)).toHaveLength(0);
   });
 
-  it('Picket Line: with no ordnance the escort micro loiters 40 px ahead for 120 ticks, then dives a target', () => {
+  it('Interceptor Micros cost: missiles deal −15% to stage enemies (bosses keep the declared target)', () => {
+    const rig = makeRig(E1);
+    const foe = spawnEnemy(rig.world, 135, 200);
+    const part = spawnEnemy(rig.world, 60, 200, { bossPart: true, radiusPx: 20 });
+    expect(hitDmg(rig, probeShot(rig, WASP_ROLE.HOMING), foe)).toBe(850);
+    expect(hitDmg(rig, probeShot(rig, WASP_ROLE.HOMING), part)).toBe(1_000);
+  });
+
+  it('Picket Line: with no ordnance 2 escort micros loiter 40 px ahead for 180 ticks (max 10), then dive a target', () => {
     const rig = makeRig(E1 | E2);
     rig.step(FIRE);
-    const picket = firedThisTick(rig.world).find((s) => s.tendrilIdx >= WASP_ROLE.PICKET)!;
-    expect(picket).toBeDefined();
+    const pickets = firedThisTick(rig.world).filter((s) => s.tendrilIdx >= WASP_ROLE.PICKET);
+    expect(pickets).toHaveLength(2);
+    const picket = pickets[0]!;
     expect(picket.turnRateAng).toBe(0);
-    for (let t = 0; t < 40; t++) rig.step(0);
+    for (let t = 0; t < 40; t++) rig.step(FIRE);
     expect(picket.active).toBe(true);
     expect(picket.vx).toBe(0);
     expect(picket.vy).toBe(0);
     expect(picket.y).toBe(rig.p.y - 10_240);
     expect(Math.abs(picket.x - rig.p.x)).toBeLessThanOrEqual(8_192);
+    // The screen holds at most 10 pickets.
+    expect(waspShots(rig.world).filter((s) => s.tendrilIdx >= WASP_ROLE.PICKET).length).toBe(10);
     const target = rig.pin(spawnEnemy(rig.world, 135, 120));
-    while (picket.ageTicks < 120) rig.step(0);
+    while (picket.ageTicks < 180) rig.step(0);
     rig.step(0);
     expect(picket.tendrilIdx).toBe(WASP_ROLE.HOMING);
     expect(picket.turnRateAng).toBeGreaterThan(0);
     expect(picket.homingTargetUid).toBe(target.uid);
+  });
+
+  it('Picket Line: the screen slows enemy bullets to 60% while a picket is on station', () => {
+    const rig = makeRig(E1 | E2);
+    for (let t = 0; t < 20; t++) rig.step(FIRE);
+    const fields = rig.world.slowFields.filter((f) => f.active && f.ownerPilot === 0);
+    expect(fields).toHaveLength(1);
+    expect(fields[0]!.kind).toBe(SLOW_FIELD_KIND.SEGMENT);
+    expect(fields[0]!.scaleBps).toBe(6_000);
+    expect(slowFieldScaleAt(rig.world.slowFields, rig.p.x, rig.p.y - 10_240)).toBe(6_000);
+    expect(slowFieldScaleAt(rig.world.slowFields, rig.p.x, rig.p.y - 30_000)).toBe(10_000);
+    // Interceptor Micros alone: no screen.
+    const plain = makeRig(E1);
+    for (let t = 0; t < 20; t++) plain.step(FIRE);
+    expect(plain.world.slowFields.filter((f) => f.active)).toHaveLength(0);
   });
 
   it('Picket Line: a loitering picket turns interceptor when ordnance enters range', () => {
@@ -422,7 +579,7 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
     expect(picket.homingTargetUid).toBe(round.uid);
   });
 
-  it('Escort Ring: 6 ordnance-cutting drones; 3 guard the partner while they are Alive within 96 px', () => {
+  it('Escort Ring: 6 ordnance-cutting drones JAM the stage enemies they touch; 3 guard the partner within 96 px', () => {
     const rig = makeRig(E1 | E2 | E3, { coop: true, x: 120, partnerX: 180 });
     for (let t = 0; t < 10; t++) rig.step(FIRE);
     const drones = () => rig.world.pools.playerShots.filter((s) => s.active && s.pilot === 0 && s.shotBehavior === SHOT_BEHAVIOR.ORBIT);
@@ -432,6 +589,14 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
       expect(d.isShrapnel).toBe(true);
     }
     expect(drones().filter((d) => d.orbitCenterPilot === 1)).toHaveLength(3);
+    // A foe parked on the ring gets jammed.
+    const foe = rig.pin(spawnEnemy(rig.world, 120, PLANE_Y - 24, { radiusPx: 12 }));
+    let jammed = false;
+    for (let t = 0; t < 30 && !jammed; t++) {
+      rig.step(0);
+      jammed = enemyJammedAt(foe, rig.world.tick);
+    }
+    expect(jammed).toBe(true);
 
     // Partner beyond 96 px: the whole ring returns to you.
     const apart = makeRig(E1 | E2 | E3, { coop: true, x: 40, partnerX: 230 });
@@ -442,6 +607,14 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
     rig.partner.status = 'DownedBeacon';
     rig.step(FIRE);
     expect(drones().filter((d) => d.orbitCenterPilot === 1)).toHaveLength(0);
+  });
+
+  it('Escort Ring cost: the main salvo deals −30% to stage enemies (replaces the −15%); bosses keep the declared target', () => {
+    const rig = makeRig(E1 | E2 | E3);
+    const foe = spawnEnemy(rig.world, 135, 200);
+    const part = spawnEnemy(rig.world, 60, 200, { bossPart: true, radiusPx: 20 });
+    expect(hitDmg(rig, probeShot(rig, WASP_ROLE.HOMING), foe)).toBe(700);
+    expect(hitDmg(rig, probeShot(rig, WASP_ROLE.HOMING), part)).toBe(1_000);
   });
 
   it('Escort Ring: a downed, benched or eliminated pilot loses the whole ring; no drone fights on or guards the partner', () => {
@@ -475,49 +648,86 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
 /* ------------------------------------------------------------------ */
 
 /** Realized boss-part damage over 300 ticks after a 60-tick warm-up (the v07Balance gate harness). */
-function bossDamage(mask: number, distPx: number, focused: boolean): number {
-  const rig = makeRig(mask);
-  const part = spawnEnemy(rig.world, 135, PLANE_Y - distPx, { bossPart: true, radiusPx: 20 });
-  rig.pin(part);
-  let measured = 0;
-  for (let t = 0; t < 360; t++) {
-    const dealt = rig.stepDamage(part, focused ? FOCUS : FIRE);
-    if (t >= 60) measured += dealt;
+function bossDamage(mask: number, distPx: number, focused: boolean, conditionBps: number | null = null): number {
+  const handler = SEEKER_BEHAVIOR as WeaponBehaviorHandler;
+  const own = handler.bossConditionBps;
+  if (conditionBps !== null) handler.bossConditionBps = () => conditionBps;
+  try {
+    const rig = makeRig(mask);
+    const part = spawnEnemy(rig.world, 135, PLANE_Y - distPx, { bossPart: true, radiusPx: 20 });
+    rig.pin(part);
+    let measured = 0;
+    for (let t = 0; t < 360; t++) {
+      const dealt = rig.stepDamage(part, focused ? FOCUS : FIRE);
+      if (t >= 60) measured += dealt;
+    }
+    return measured;
+  } finally {
+    handler.bossConditionBps = own!;
   }
-  return measured;
 }
 
+const peakOf = (mask: number): number => overhaulBossPeakTargetBps(TABLES, 'wpn_seeker', mask) / 10_000;
+const floorOf = (mask: number): number => overhaulBossFloorTargetBps(TABLES, 'wpn_seeker', mask) / 10_000;
+
 describe('Volt Wasp — boss band, calibration and determinism', () => {
-  it('representative builds realize [0.85×, 1.60×] (D-076) of the bare Wasp in both FOCUS states', () => {
-    const builds = [G1 | G2 | G3 | S1 | S2, S1 | S2 | S3 | E1 | E2, E1 | E2 | E3 | G1 | G2, G1 | S1 | E1, E1 | E2];
+  it('declares the Overhauls v3 targets: every card floors at +500 (TTK lift); Designator 1.25× → 1.57×, Lightning Rod → 1.55×', () => {
+    const G = G1 | G2 | G3;
+    const S = S1 | S2 | S3;
+    const E = E1 | E2 | E3;
+    expect([floorOf(G | S1 | S2), peakOf(G | S1 | S2)]).toEqual([1.25, 1.57]);
+    expect([floorOf(S | G1 | G2), peakOf(S | G1 | G2)]).toEqual([1.25, 1.55]);
+    expect([floorOf(S | E1 | E2), peakOf(S | E1 | E2)]).toEqual([1.25, 1.4]);
+    expect([floorOf(E | S1 | S2), peakOf(E | S1 | S2)]).toEqual([1.25, 1.25]);
+    // Every 3-pick build floors at 1.15× (the Classic S6/S7 70 s TTK cell needs ≥ 1.148×).
+    for (const mask of [G, S, E, G1 | S1 | E1, G1 | G2 | S1, E1 | E2 | G1]) expect(floorOf(mask)).toBe(1.15);
+  });
+
+  it('representative end builds realize their floor and peak targets (±3%) in both FOCUS states', () => {
+    const builds = [G1 | G2 | G3 | S1 | S2, S1 | S2 | S3 | G1 | G2, E1 | E2 | E3 | G1 | G2, G1 | S1 | E1 | G2 | S2];
     for (const focused of [false, true]) {
       for (const distPx of [60, 140]) {
         const bare = bossDamage(0, distPx, focused);
         for (const mask of builds) {
-          const ratio = bossDamage(mask, distPx, focused) / bare;
-          const label = `0b${mask.toString(2).padStart(9, '0')} @${distPx}px focused=${focused} ratio ${ratio.toFixed(3)}`;
-          expect(ratio, label).toBeGreaterThanOrEqual(0.85);
-          expect(ratio, label).toBeLessThanOrEqual(1.6);
+          for (const [state, c, target] of [
+            ['floor', 0, floorOf(mask)],
+            ['peak', 10_000, peakOf(mask)],
+          ] as const) {
+            const ratio = bossDamage(mask, distPx, focused, c) / bare;
+            const label = `0b${mask.toString(2).padStart(9, '0')} @${distPx}px focused=${focused} ${state} ratio ${ratio.toFixed(3)} target ${target}`;
+            expect(ratio, label).toBeGreaterThanOrEqual(Math.max(0.85, target * 0.97));
+            expect(ratio, label).toBeLessThanOrEqual(Math.min(1.6, target * 1.03));
+          }
         }
       }
     }
   });
 
+  it('live condition: focused Designator fire on its beacon realizes the peak; unfocused, unbeaconed fire the floor', () => {
+    const mask = G1 | G2 | G3 | S1 | S2;
+    const bare = bossDamage(0, 140, true);
+    // Focused 140 px straight ahead: the reticle (240 px) sits past the part, the hold plants the beacon on it.
+    const focusedRatio = bossDamage(mask, 140, true) / bare;
+    expect(focusedRatio).toBeGreaterThan(peakOf(mask) * 0.95);
+    expect(focusedRatio).toBeLessThanOrEqual(1.6);
+    const free = bossDamage(mask, 140, false) / bossDamage(0, 140, false);
+    expect(free).toBeCloseTo(floorOf(mask), 1);
+  });
+
   it('the calibration model: mask 0 ignores FOCUS; GUIDANCE changes only the focused volley', () => {
-    const tables = REG;
     const tierDef = getWeaponTier(REG.weapons.wpn_seeker, 6);
     const cx = fxFromInt(135);
     const cy = fxFromInt(PLANE_Y);
     const geo = { cx, cy, tx: cx + 20 * PX, ty: cy - 60 * PX, tr: 20 * PX };
-    const bare = SEEKER_BEHAVIOR.bossVolleyExpectation(tables, tierDef, 6, 0, geo, false);
+    const bare = SEEKER_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, 0, geo, false);
     expect(bare).toBeGreaterThan(0);
-    expect(SEEKER_BEHAVIOR.bossVolleyExpectation(tables, tierDef, 6, 0, geo, true)).toBe(bare);
-    expect(SEEKER_BEHAVIOR.bossVolleyExpectation(tables, tierDef, 6, G1 | G2, geo, false)).toBe(bare);
-    expect(SEEKER_BEHAVIOR.bossVolleyExpectation(tables, tierDef, 6, S1 | S2 | S3, geo, true)).toBe(bare);
+    expect(SEEKER_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, 0, geo, true)).toBe(bare);
+    expect(SEEKER_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, G1 | G2, geo, false)).toBe(bare);
+    expect(SEEKER_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, S1 | S2 | S3, geo, true)).toBe(bare);
     // Focused, every guided lane converging on the reticle lands on a part straight ahead.
     const ahead = { cx, cy, tx: cx, ty: cy - 60 * PX, tr: 20 * PX };
     const fullVolley = tierDef.emitters.reduce((n, em) => n + em.damageSub * em.count, 0) * 10_000;
-    expect(SEEKER_BEHAVIOR.bossVolleyExpectation(tables, tierDef, 6, G1, ahead, true)).toBe(fullVolley);
+    expect(SEEKER_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, G1, ahead, true)).toBe(fullVolley);
   });
 
   it('two identical co-op runs with every Wasp card family active stay hash-identical', () => {

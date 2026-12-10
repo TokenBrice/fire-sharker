@@ -2187,6 +2187,12 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       let dmg = shot.moduleShot ? shot.damageSub : applyFalloff(shot.damageSub, shot, registry);
       if (!shot.moduleShot) {
         dmg = handler.hitDamageSub(ctx, shooter, shot, e, dmg);
+        // Co-op: the partner's cards may amplify this shot (Overhauls v3 `partnerHitDamageSub`).
+        const ally = at(world.players, shot.pilot === 0 ? 1 : 0);
+        if (ally.active && ally.upgradeMask !== 0) {
+          const allyHook = WEAPON_BEHAVIORS[ally.weaponId].partnerHitDamageSub;
+          if (allyHook !== undefined) dmg = allyHook(ctx, ally, shot, e, dmg);
+        }
         // Overhaul boss condition (D-076): the hit's condition level moves the build target from its floor to its peak.
         if (e.bossPartId !== null && shot.upgradeMask !== 0) dmg = overhaulBossConditionDamageSub(ctx, handler, shooter, shot, e, dmg);
       }

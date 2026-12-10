@@ -1,22 +1,32 @@
 /**
- * Fire Sharker Refit v2 — `wpn_seeker` (VX-5 Volt Wasp) Overhaul behaviors (docs/plans/refit-v2.md §6): the swarm
- * hits what you choose.
+ * Fire Sharker Overhauls v3 — `wpn_seeker` (VX-5 Volt Wasp) Overhaul behaviors (docs/plans/overhauls-v3.md §4): the
+ * swarm hits what you choose.
  *
- *   GUIDANCE (Focus) I Laser Guidance: focused volleys fly straight at a reticle 120 px ahead (no homing) →
- *            II Long Lock: held Focus pushes the reticle to 220 px over 60 ticks; guided hits shred 25% turret /
- *            hardpoint armor → III Designator Beacon: 60 ticks on one target under the reticle plants a 300-tick
- *            beacon every missile prioritizes (homing missiles lock it, guided missiles aim at it).
- *   STATIC (Flight)  I Graze Lock: grazes MARK the shooter (180 ticks); locked homing missiles switch to the nearest
- *            target you marked → II Counter-Battery: grazing a marked shooter's bullet JAMs it (20 ticks, scale 0) →
- *            III Lightning Rod: each graze launches one micro at the shooter now; the next salvo loses one micro.
- *   ESCORT (Role)    I Interceptor Micros: the first micro of every salvo hunts ordnance within 140 px of either pilot
- *            and cuts it → II Picket Line: with no ordnance it loiters 40 px ahead for 120 ticks as a cutting screen,
- *            then dives the nearest target → III Escort Ring: up to 6 ordnance-cutting drones; 3 orbit the partner
- *            while they are Alive within 96 px.
+ *   GUIDANCE (Focus)  I Laser Guidance: focused volleys fly straight at a reticle 120 px ahead and strike stage enemies
+ *            for +30%; focused missiles never home → II Long Lock: held Focus pushes the reticle to 240 px over 45 ticks;
+ *            guided hits stack armor penetration on the target they strike (+10% per hit, max 50%; never a core) →
+ *            III Designator Beacon: 45 ticks on one target under the focused reticle plants a 360-tick beacon. Every
+ *            missile locks it and ignores everything else; your missiles and your partner's shots deal +40% to it.
+ *   STATIC (Flight)   I Graze Lock: grazes MARK the shooter (240 ticks); marked targets draw your homing and take +25%
+ *            from your missiles → II Counter-Battery: grazing a marked shooter's bullet JAMs it (60 ticks, scale 0;
+ *            boss parts by the JAM rule) → III Lightning Rod: every graze fires a free micro at the shooter (one per
+ *            10 ticks) and builds graze heat; missiles home only onto marked targets (or boss parts).
+ *   ESCORT (Role)     I Interceptor Micros: the first 2 micros of every salvo hunt ordnance within 160 px of either pilot
+ *            and cut it; missiles −15% on stage enemies → II Picket Line: idle interceptors hold a 180-tick screen 40 px
+ *            ahead (max 10) that cuts ordnance and slows enemy bullets to 60% → III Escort Ring: 6 ordnance-cutting
+ *            drones JAM the stage enemies they touch (40 ticks); 3 guard the partner within 96 px; the main salvo deals
+ *            −30% to stage enemies.
  *
- * Registers (`p.overhaulRegs`): 0 = reticle X, 1 = reticle Y (Fx, plane-relative, written by `stepPilot`),
- * 2 = reticle distance (Fx, 0 = not yet placed), 3 = designator candidate uid + 1, 4 = designator hold ticks,
- * 5 = beacon uid + 1, 6 = beacon expiry tick, 7 = Lightning Rod micro debt.
+ * Boss share (D-076). Stage bonuses and costs live in `hitDamageSub` and never touch boss parts; bosses feel the cards
+ * through the declared floor / peak. The condition is the swing-weighted share of the owned conditional cards that a
+ * hit meets (`waspConditionBps`): GUIDANCE I/II on guided shots (fire-time stamp `conditionBps = 10_000`), GUIDANCE III
+ * on your live beacon, STATIC III by graze heat. `bossVolleyExpectation` models the geometry only: homing ghosts, guided
+ * lanes to the reticle (to the part once a beacon can stand), the picket micros that dive once their screen ends.
+ * Lightning Rod's boss-part targets stay homing-eligible, so the gate's unmarked part sees the bare homing volley.
+ *
+ * Registers (`p.overhaulRegs`): 0 = reticle distance (Fx, plane-relative, written by `stepPilot`; 0 = not placed),
+ * 1 = designator candidate uid + 1, 2 = designator hold ticks, 3 = beacon uid + 1, 4 = beacon expiry tick,
+ * 5 = graze heat (bps), 6 = next tick a Lightning Rod micro may launch, 7 = Long Lock shred: (uid + 1) × 16 + stacks.
  *
  * Missile roles ride in `shot.tendrilIdx` (a Flamer-only field the Wasp never uses): −1 homing, 1 guided,
  * 2 interceptor (`homingTargetUid` = ordnance uid, steered here, not by the homing step), 10..14 picket lane.
@@ -40,14 +50,17 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
-import type { EnemyBulletSlot, EnemySlot } from '@sim/state/pools';
+import { SLOW_FIELD_KIND, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
+import { pushSlowField } from '../overhaulCore';
 import {
   FAMILY_FLIGHT,
   FAMILY_FOCUS,
   FAMILY_ROLE,
   SEEKER_LAUNCH_COAST_TICKS,
   SHOT_BEHAVIOR,
+  cardBossFloorDeltaBps,
+  cardBossPeakDeltaBps,
   cardParams,
   ownedRank,
   resetOverhaulVolley,
@@ -79,14 +92,14 @@ import {
 /* ------------------------------------------------------------------ */
 
 export const WASP_REG = {
-  RETICLE_X: 0,
-  RETICLE_Y: 1,
-  RETICLE_DIST: 2,
-  LOCK_UID: 3,
-  LOCK_TICKS: 4,
-  BEACON_UID: 5,
-  BEACON_UNTIL: 6,
-  ROD_DEBT: 7,
+  RETICLE_DIST: 0,
+  LOCK_UID: 1,
+  LOCK_TICKS: 2,
+  BEACON_UID: 3,
+  BEACON_UNTIL: 4,
+  GRAZE_HEAT: 5,
+  ROD_READY_TICK: 6,
+  SHRED: 7,
 } as const;
 
 /** `shot.tendrilIdx` missile roles. */
@@ -98,31 +111,60 @@ export const WASP_ROLE = {
   PICKET: 10,
 } as const;
 
+/** Stage-enemy damage multipliers of the Wasp cards (bps; boss parts take the declared floor / peak instead). */
+export const WASP_DAMAGE_BPS = {
+  /** Laser Guidance: guided missiles strike for +30%. */
+  GUIDED: 13_000,
+  /** Designator Beacon: your missiles and your partner's shots deal +40% to the beacon. */
+  BEACON: 14_000,
+  /** Graze Lock: marked targets take +25% from your missiles. */
+  MARKED: 12_500,
+  /** Interceptor Micros / Picket Line cost: missiles −15%. */
+  ESCORT_COST: 8_500,
+  /** Escort Ring cost: the main salvo −30% (replaces the −15%). */
+  RING_COST: 7_000,
+} as const;
+
+/** Lightning Rod graze heat: +2_500 bps per graze, −40 bps per tick (about one graze per second holds it full). */
+export const GRAZE_HEAT_PER_GRAZE_BPS = 2_500;
+export const GRAZE_HEAT_DECAY_BPS = 40;
+/** Long Lock: armor penetration stacked per guided hit on the same target (max = the card's `armorPenBps`). */
+export const SHRED_STEP_BPS = 1_000;
+/** Picket Line: at most this many micros loiter on the screen at once (2 per lane). */
+export const PICKET_CAP = 10;
+
 const ANGLE_MASK = 1023;
 /** Card fallbacks (the catalog carries the live values). */
 const RETICLE_RANGE_FX = 30_720;
-const RETICLE_MAX_RANGE_FX = 56_320;
-const RETICLE_HOLD_TICKS = 60;
-const LONG_LOCK_SHRED_BPS = 2_500;
-const BEACON_TICKS = 300;
-const GRAZE_MARK_TICKS = 180;
-const INTERCEPT_RANGE_FX = 35_840;
-const PICKET_TICKS = 120;
+const RETICLE_MAX_RANGE_FX = 61_440;
+const RETICLE_HOLD_TICKS = 45;
+const SHRED_MAX_BPS = 5_000;
+const BEACON_TICKS = 360;
+const GRAZE_MARK_TICKS = 240;
+const ROD_PERIOD_TICKS = 10;
+const INTERCEPT_RANGE_FX = 40_960;
+const INTERCEPTORS_PER_SALVO = 2;
+const PICKET_TICKS = 180;
 const PICKET_OFFSET_FX = 10_240;
+const PICKET_SLOW_BPS = 6_000;
+const RING_JAM_TICKS = 40;
 /** Designator sight line: a target counts as under the reticle within 8 px of the plane → reticle line. */
 const SIGHT_HALF_WIDTH_FX = 2_048;
 /** Picket screen lanes (lateral offsets from the plane: 0, ∓16 px, ∓32 px). */
 const PICKET_LANE_COUNT = 5;
 const PICKET_LANE_OFFSETS_FX: readonly number[] = [0, -4_096, 4_096, -8_192, 8_192];
+/** Picket slow field: a segment across the screen (±40 px), 10 px thick. */
+const PICKET_SCREEN_HALF_FX = 10_240;
+const PICKET_SCREEN_RADIUS_FX = 2_560;
 /** Interceptor pursuit authority (Angle1024 per tick). */
 const INTERCEPT_TURN_ANG = 48;
-/** Lightning Rod: at most 2 micros borrowed ahead of the salvos that repay them (DPS-neutral). */
-const ROD_DEBT_CAP = 2;
 const ROD_PROC_KEY = 3;
 /** Escort Ring drones persist 10 s; one is topped up per tick while the ring is short. */
 const ESCORT_DRONE_LIFETIME_TICKS = 600;
 const ESCORT_DRONE_KIND = 0;
 const CRUISE_SHOT_CLASS = 3;
+const SHRED_STACK_MASK = 15;
+const SHRED_UID_SCALE = 16;
 
 /**
  * Ghost-flight mirror of the live homing step (`enemies.ts` `stepHomingAndRicochetShots` + `stepPlayerShots`):
@@ -214,17 +256,23 @@ function steadyReticleFx(tables: V07WeaponTables, rank: number): number {
   return rank >= 2 ? (prm.reticleMaxRangeFx ?? RETICLE_MAX_RANGE_FX) : (prm.reticleRangeFx ?? RETICLE_RANGE_FX);
 }
 
+/** Escort micros per salvo (Interceptor Micros: the first `subShotCap` micros). */
+function interceptorsPerSalvo(tables: V07WeaponTables, rankEscort: number): number {
+  return rankEscort >= 1 ? (cardParams(tables, 'wpn_seeker', FAMILY_ROLE, rankEscort).subShotCap ?? INTERCEPTORS_PER_SALVO) : 0;
+}
+
 /**
  * Σ `damageSub × BPS_ONE` of every boss-capable missile of the volley `mask` fires in that FOCUS state that lands on
  * `geo`: homing missiles fly the live ghost; guided missiles (focused GUIDANCE) fly a straight lane to the reticle
- * point (to the part itself with a Designator Beacon); a Picket Line micro loiters and then dives, so it lands
- * whenever the part is lockable. Interceptors, Lightning Rod launches and their debt need ordnance or grazes and
- * fire the plain volley otherwise; Escort drones are non-boss.
+ * point (to the part itself with a Designator Beacon); Picket Line micros loiter and then dive, so they land whenever
+ * the part is lockable. Interceptors need ordnance and Lightning Rod launches need grazes (both fire the plain volley
+ * otherwise); Escort drones are non-boss.
  */
 function waspVolleyExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mask: number, geo: BossHitGeometry, focused: boolean): number {
   const rankGuidance = ownedRank(mask, FAMILY_FOCUS);
   const guided = focused && rankGuidance >= 1;
-  const picket = ownedRank(mask, FAMILY_ROLE) >= 2;
+  const rankEscort = ownedRank(mask, FAMILY_ROLE);
+  const pickets = rankEscort >= 2 ? interceptorsPerSalvo(tables, rankEscort) : 0;
   const aimAtTarget = rankGuidance >= 3;
   const aimDist = guided ? steadyReticleFx(tables, rankGuidance) : 0;
   const lockable = ghostLockable(geo);
@@ -238,7 +286,7 @@ function waspVolleyExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, 
     for (let i = 0; i < em.count; i++) {
       const microOrdinal = isMicro ? micro++ : -1;
       let hits: boolean;
-      if (picket && microOrdinal === 0) {
+      if (microOrdinal >= 0 && microOrdinal < pickets) {
         hits = lockable;
       } else {
         const x0 = em.count >= 2 ? geo.cx + (i < half ? -SEEKER_WING_POD_OFFSET_X_FX : SEEKER_WING_POD_OFFSET_X_FX) : geo.cx + (em.offsetXFx ?? 0);
@@ -256,6 +304,41 @@ function waspVolleyExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, 
     }
   }
   return e;
+}
+
+/**
+ * Overhauls v3 condition of a Wasp boss hit: the swing-weighted share (`peak − floor`) of the owned conditional cards
+ * this hit meets. GUIDANCE I/II: a guided shot (stamp 10_000). GUIDANCE III: the part is `p`'s live beacon. STATIC III:
+ * graze heat. Masks without a conditional card sit at the peak (floor = peak).
+ */
+export function waspConditionBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, e: EnemySlot): number {
+  const tables = ctx.tables;
+  const mask = shot.upgradeMask;
+  let total = 0;
+  let met = 0;
+  const rankGuidance = ownedRank(mask, FAMILY_FOCUS);
+  const guided = shot.conditionBps >= BPS_ONE;
+  for (let r = 1; r <= rankGuidance; r++) {
+    const swing = cardBossPeakDeltaBps(tables, 'wpn_seeker', FAMILY_FOCUS, r) - cardBossFloorDeltaBps(tables, 'wpn_seeker', FAMILY_FOCUS, r);
+    if (swing <= 0) continue;
+    total += swing;
+    if (r === 3 ? liveBeaconUid(ctx.world, p) === e.uid : guided) met += swing;
+  }
+  const rankStatic = ownedRank(mask, FAMILY_FLIGHT);
+  for (let r = 1; r <= rankStatic; r++) {
+    const swing = cardBossPeakDeltaBps(tables, 'wpn_seeker', FAMILY_FLIGHT, r) - cardBossFloorDeltaBps(tables, 'wpn_seeker', FAMILY_FLIGHT, r);
+    if (swing <= 0) continue;
+    total += swing;
+    met += r === 3 ? divTrunc(swing * clampInt(p.overhaulRegs[WASP_REG.GRAZE_HEAT]!, 0, BPS_ONE), BPS_ONE) : swing;
+  }
+  const rankEscort = ownedRank(mask, FAMILY_ROLE);
+  for (let r = 1; r <= rankEscort; r++) {
+    const swing = cardBossPeakDeltaBps(tables, 'wpn_seeker', FAMILY_ROLE, r) - cardBossFloorDeltaBps(tables, 'wpn_seeker', FAMILY_ROLE, r);
+    if (swing <= 0) continue;
+    total += swing;
+    met += swing;
+  }
+  return total <= 0 ? BPS_ONE : divTrunc(met * BPS_ONE, total);
 }
 
 /* ------------------------------------------------------------------ */
@@ -285,12 +368,12 @@ function findOrdnanceByUid(world: WorldState, uid: number): EnemyBulletSlot | nu
   return null;
 }
 
-/** Nearest acquirable target to (`x`, `y`). */
-function nearestWaspTarget(world: WorldState, x: number, y: number): EnemySlot | null {
+/** Nearest acquirable target to (`x`, `y`); `bossOnly` limits it to boss parts. */
+function nearestWaspTarget(world: WorldState, x: number, y: number, bossOnly = false): EnemySlot | null {
   let best: EnemySlot | null = null;
   let bestDistSq = 0;
   for (const e of world.pools.enemies) {
-    if (!isWaspTarget(world, e)) continue;
+    if ((bossOnly && e.bossPartId === null) || !isWaspTarget(world, e)) continue;
     const d = fxDistSq(e.x - x, e.y - y);
     if (best === null || d < bestDistSq) {
       best = e;
@@ -325,6 +408,13 @@ function sightTarget(world: WorldState, x: number, y: number, distFx: number): E
     if (best === null || e.y > best.y) best = e;
   }
   return best;
+}
+
+/** Uid of `p`'s live Designator Beacon target, or −1 (read-only: never clears the registers). */
+function liveBeaconUid(world: WorldState, p: V07PilotWeaponView): number {
+  const regs = p.overhaulRegs;
+  if (regs[WASP_REG.BEACON_UID]! === 0 || world.tick > regs[WASP_REG.BEACON_UNTIL]!) return -1;
+  return regs[WASP_REG.BEACON_UID]! - 1;
 }
 
 /** Live Designator Beacon target of `p` (clears an expired or lost beacon). */
@@ -394,7 +484,7 @@ function stepInterceptor(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot
   let b = findOrdnanceByUid(ctx.world, shot.homingTargetUid);
   if (b === null) b = nearestOrd;
   if (b === null) {
-    if (rankEscort >= 2 && shot.ageTicks < picketTicks) {
+    if (rankEscort >= 2 && shot.ageTicks < picketTicks && countPickets(ctx.world, p.pilot) < PICKET_CAP) {
       shot.tendrilIdx = WASP_ROLE.PICKET + (shot.uid % PICKET_LANE_COUNT);
       shot.homingTargetUid = -1;
     } else {
@@ -412,7 +502,10 @@ function stepInterceptor(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot
   shot.vy = fxMul(fxSin(shot.angleAng), speed);
 }
 
-/** Picket: hold the screen slot ahead of the plane (cutting ordnance it touches), intercept, or dive when it expires. */
+/**
+ * Picket: hold the screen slot ahead of the plane (cutting ordnance it touches), intercept, or dive when it expires.
+ * Returns true while the picket sits on station.
+ */
 function stepPicket(
   ctx: V07ShotEmitterContext,
   p: V07PilotWeaponView,
@@ -422,15 +515,15 @@ function stepPicket(
   nearestOrd: EnemyBulletSlot | null,
   preferred: EnemySlot | null,
   speedFx: number,
-): void {
-  if (cutTouchedOrdnance(ctx, p, shot)) return;
+): boolean {
+  if (cutTouchedOrdnance(ctx, p, shot)) return false;
   if (nearestOrd !== null) {
     makeInterceptor(shot, nearestOrd, speedFx);
-    return;
+    return false;
   }
   if (shot.ageTicks >= picketTicks) {
     releaseToHoming(shot, preferred ?? nearestWaspTarget(ctx.world, shot.x, shot.y), speedFx);
-    return;
+    return false;
   }
   const tx = p.x + PICKET_LANE_OFFSETS_FX[shot.tendrilIdx - WASP_ROLE.PICKET]!;
   const ty = p.y - loiterOffsetFx;
@@ -441,9 +534,41 @@ function stepPicket(
     shot.vx = 0;
     shot.vy = 0;
     shot.angleAng = ANGLE_UP;
-  } else {
-    aimShot(shot, tx, ty, speedFx);
+    return true;
   }
+  aimShot(shot, tx, ty, speedFx);
+  return false;
+}
+
+function isWaspMissile(shot: V07ShotSlotView, pilot: number): boolean {
+  return shot.active && shot.pilot === pilot && shot.weaponId === 'wpn_seeker' && shot.shotBehavior === SHOT_BEHAVIOR.STANDARD;
+}
+
+function countPickets(world: WorldState, pilot: number): number {
+  let n = 0;
+  for (const s of world.pools.playerShots) {
+    const shot = s as V07ShotSlotView;
+    if (isWaspMissile(shot, pilot) && shot.tendrilIdx >= WASP_ROLE.PICKET) n += 1;
+  }
+  return n;
+}
+
+/** Nearest destructible ordnance within `rangeFx` of either Alive pilot, skipping uid `skipUid`. */
+function nearestOrdnanceExcept(ctx: V07ShotEmitterContext, rangeFx: number, skipUid: number): EnemyBulletSlot | null {
+  let best: EnemyBulletSlot | null = null;
+  let bestDistSq = 0;
+  for (const pl of ctx.world.players) {
+    if (!pl.active || pl.status !== 'Alive') continue;
+    for (const b of ctx.world.pools.enemyBullets) {
+      if (!b.active || b.ordnanceKind === 'none' || b.uid === skipUid || !fxWithinRadius(b.x, b.y, pl.x, pl.y, rangeFx)) continue;
+      const d = fxDistSq(b.x - pl.x, b.y - pl.y);
+      if (best === null || d < bestDistSq) {
+        best = b;
+        bestDistSq = d;
+      }
+    }
+  }
+  return best;
 }
 
 /* ------------------------------------------------------------------ */
@@ -454,13 +579,14 @@ const FIRE = {
   guided: false,
   aimX: 0,
   aimY: 0,
-  intercept: null as EnemyBulletSlot | null,
+  escorts: 0,
+  intercept0: null as EnemyBulletSlot | null,
+  intercept1: null as EnemyBulletSlot | null,
   picket: false,
   lane: 0,
-  skipLastMicro: false,
 };
 
-/** Primary tag: guided lanes, the interceptor / picket micro and the Lightning Rod repayment. */
+/** Primary tag: the guidance stamp, guided lanes, and the escort micros (interceptors or pickets). */
 function tagWaspMissile(
   ctx: V07ShotEmitterContext,
   _p: V07PilotWeaponView,
@@ -469,26 +595,27 @@ function tagWaspMissile(
   emitter: ProjectileEmitterDef,
   volley: OverhaulVolleyState,
 ): void {
+  // Condition stamp (D-076): guided missiles meet GUIDANCE I/II; everything else starts at the floor.
+  shot.conditionBps = FIRE.guided ? BPS_ONE : 0;
   if (emitter.shotClass !== CRUISE_SHOT_CLASS) {
     const ordinal = volley.microCounter;
     volley.microCounter += 1;
-    if (FIRE.skipLastMicro && ordinal === volley.microsPerVolley - 1) {
-      // Lightning Rod repayment: this micro already flew at a grazed shooter.
-      shot.active = false;
-      return;
-    }
-    if (ordinal === 0 && (FIRE.intercept !== null || FIRE.picket)) {
-      // Picket Line: the escort micro may loiter (as a picket, or once its round is gone), so it gets the extra life.
-      if (volley.rank2 >= 2) shot.maxAgeTicks += cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, volley.rank2).durationTicks ?? PICKET_TICKS;
-      if (FIRE.intercept !== null) {
-        makeInterceptor(shot, FIRE.intercept, emitter.speedFx);
-      } else {
-        shot.tendrilIdx = WASP_ROLE.PICKET + FIRE.lane;
-        shot.turnRateAng = 0;
-        shot.homingTargetUid = -1;
-        shot.retargetTimerTicks = 0;
+    if (ordinal < FIRE.escorts) {
+      const round = ordinal === 0 ? FIRE.intercept0 : (FIRE.intercept1 ?? FIRE.intercept0);
+      if (round !== null || FIRE.picket) {
+        shot.conditionBps = 0;
+        // Picket Line: an escort micro may loiter (as a picket, or once its round is gone), so it gets the extra life.
+        if (volley.rank2 >= 2) shot.maxAgeTicks += cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, volley.rank2).durationTicks ?? PICKET_TICKS;
+        if (round !== null) {
+          makeInterceptor(shot, round, emitter.speedFx);
+        } else {
+          shot.tendrilIdx = WASP_ROLE.PICKET + ((FIRE.lane + ordinal) % PICKET_LANE_COUNT);
+          shot.turnRateAng = 0;
+          shot.homingTargetUid = -1;
+          shot.retargetTimerTicks = 0;
+        }
+        return;
       }
-      return;
     }
   }
   if (!FIRE.guided) return;
@@ -496,6 +623,20 @@ function tagWaspMissile(
   shot.turnRateAng = 0;
   shot.retargetTimerTicks = 0;
   aimShot(shot, FIRE.aimX, FIRE.aimY, emitter.speedFx);
+}
+
+/** Escort Ring orbiter touch: JAM the stage enemy (drones never hit boss parts). */
+function ringJam(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, _shot: V07ShotSlotView, e: EnemySlot): void {
+  if (e.bossPartId !== null || ownedRank(p.upgradeMask, FAMILY_ROLE) < 3) return;
+  const prm = cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, 3);
+  ctx.jamEnemy(p, e, prm.jamTicks ?? RING_JAM_TICKS, prm.jamScaleBps ?? 0);
+}
+
+/** Long Lock armor penetration stacked on `uid` (bps). */
+function shredStacksBps(p: V07PilotWeaponView, uid: number): number {
+  const packed = p.overhaulRegs[WASP_REG.SHRED]!;
+  if (packed === 0 || divTrunc(packed, SHRED_UID_SCALE) !== uid + 1) return 0;
+  return (packed & SHRED_STACK_MASK) * SHRED_STEP_BPS;
 }
 
 /* ------------------------------------------------------------------ */
@@ -523,30 +664,34 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
       if (beacon !== null) {
         FIRE.aimX = beacon.x;
         FIRE.aimY = beacon.y;
-      } else if (regs[WASP_REG.RETICLE_DIST]! > 0) {
-        FIRE.aimX = regs[WASP_REG.RETICLE_X]!;
-        FIRE.aimY = regs[WASP_REG.RETICLE_Y]!;
       } else {
         FIRE.aimX = p.x;
-        FIRE.aimY = p.y - steadyReticleFx(ctx.tables, 1);
+        FIRE.aimY = p.y - (regs[WASP_REG.RETICLE_DIST]! > 0 ? regs[WASP_REG.RETICLE_DIST]! : steadyReticleFx(ctx.tables, 1));
       }
     }
-    FIRE.intercept =
-      volley.rank2 >= 1 ? ctx.nearestOrdnanceToAnyPilot(cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, volley.rank2).interceptRangeFx ?? INTERCEPT_RANGE_FX) : null;
-    FIRE.picket = volley.rank2 >= 2 && FIRE.intercept === null;
+    FIRE.escorts = interceptorsPerSalvo(ctx.tables, volley.rank2);
+    FIRE.intercept0 = null;
+    FIRE.intercept1 = null;
+    if (FIRE.escorts > 0) {
+      const range = cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, volley.rank2).interceptRangeFx ?? INTERCEPT_RANGE_FX;
+      FIRE.intercept0 = ctx.nearestOrdnanceToAnyPilot(range);
+      if (FIRE.intercept0 !== null && FIRE.escorts >= 2) FIRE.intercept1 = nearestOrdnanceExcept(ctx, range, FIRE.intercept0.uid);
+    }
+    FIRE.picket = volley.rank2 >= 2 && FIRE.intercept0 === null && countPickets(ctx.world, p.pilot) + FIRE.escorts <= PICKET_CAP;
     FIRE.lane = volley.volleyOrdinal % PICKET_LANE_COUNT;
-    FIRE.skipLastMicro = regs[WASP_REG.ROD_DEBT]! > 0 && volley.microsPerVolley >= 2;
-    if (FIRE.skipLastMicro) regs[WASP_REG.ROD_DEBT] = regs[WASP_REG.ROD_DEBT]! - 1;
     emitTierVolley(ctx, p, tierDef, params, volley, tagWaspMissile);
-    FIRE.intercept = null;
+    FIRE.intercept0 = null;
+    FIRE.intercept1 = null;
   },
 
-  onShotHit(ctx, _p, shot, enemy) {
-    // Long Lock: guided hits shred turret / hardpoint armor (never a core's).
-    if (shot.tendrilIdx !== WASP_ROLE.GUIDED || enemy.bossPartId === null || ctx.world.boss.coreUids.includes(enemy.uid)) return;
+  onShotHit(ctx, p, shot, enemy) {
+    // Long Lock: each guided hit stacks armor penetration on the armored target it struck (never a core).
+    if (shot.tendrilIdx !== WASP_ROLE.GUIDED || enemy.armorBps <= 0 || ctx.world.boss.coreUids.includes(enemy.uid)) return;
     const rank = ownedRank(shot.upgradeMask, FAMILY_FOCUS);
     if (rank < 2) return;
-    ctx.shredArmor(enemy, cardParams(ctx.tables, 'wpn_seeker', FAMILY_FOCUS, rank).armorPenBps ?? LONG_LOCK_SHRED_BPS);
+    const maxStacks = divTrunc(cardParams(ctx.tables, 'wpn_seeker', FAMILY_FOCUS, rank).armorPenBps ?? SHRED_MAX_BPS, SHRED_STEP_BPS);
+    const stacks = minInt(maxStacks, divTrunc(shredStacksBps(p, enemy.uid), SHRED_STEP_BPS) + 1);
+    p.overhaulRegs[WASP_REG.SHRED] = (enemy.uid + 1) * SHRED_UID_SCALE + stacks;
   },
 
   onShotKill() {},
@@ -558,7 +703,7 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
   onAnchorPulse() {},
 
   stepOrbiters(ctx, p) {
-    syncOrStepPilotOrbiters(ctx, p, null);
+    syncOrStepPilotOrbiters(ctx, p, ringJam);
   },
 
   stepPilot(ctx, p) {
@@ -571,19 +716,15 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     const rankEscort = ownedRank(mask, FAMILY_ROLE);
 
     if (rankGuidance >= 1) {
-      // Reticle: 120 px ahead; Long Lock pushes it to 220 px over the first 60 focused ticks.
+      // Reticle: 120 px ahead; Long Lock pushes it to 240 px over the first 45 focused ticks.
       const prm = cardParams(ctx.tables, 'wpn_seeker', FAMILY_FOCUS, rankGuidance);
       const base = prm.reticleRangeFx ?? RETICLE_RANGE_FX;
+      const hold = maxInt(1, prm.focusHoldTicks ?? RETICLE_HOLD_TICKS);
       let dist = base;
-      if (rankGuidance >= 2) {
-        const hold = maxInt(1, prm.focusHoldTicks ?? RETICLE_HOLD_TICKS);
-        dist = base + divTrunc(((prm.reticleMaxRangeFx ?? RETICLE_MAX_RANGE_FX) - base) * minInt(p.focusHeldTicks, hold), hold);
-      }
-      regs[WASP_REG.RETICLE_X] = p.x;
-      regs[WASP_REG.RETICLE_Y] = p.y - dist;
+      if (rankGuidance >= 2) dist = base + divTrunc(((prm.reticleMaxRangeFx ?? RETICLE_MAX_RANGE_FX) - base) * minInt(p.focusHeldTicks, hold), hold);
       regs[WASP_REG.RETICLE_DIST] = dist;
       if (rankGuidance >= 3) {
-        // Designator Beacon: the same target under the focused reticle for 60 ticks; holding it keeps the beacon fresh.
+        // Designator Beacon: the same target under the focused reticle for 45 ticks; holding it keeps the beacon fresh.
         const target = p.focused ? sightTarget(world, p.x, p.y, dist) : null;
         if (target === null) {
           regs[WASP_REG.LOCK_UID] = 0;
@@ -594,7 +735,7 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
           regs[WASP_REG.LOCK_UID] = target.uid + 1;
           regs[WASP_REG.LOCK_TICKS] = 1;
         }
-        if (target !== null && regs[WASP_REG.LOCK_TICKS]! >= (prm.focusHoldTicks ?? RETICLE_HOLD_TICKS)) {
+        if (target !== null && regs[WASP_REG.LOCK_TICKS]! >= hold) {
           if (regs[WASP_REG.BEACON_UID]! !== target.uid + 1) ctx.emitProc(p, 'breach_beacon', target.x, target.y);
           regs[WASP_REG.BEACON_UID] = target.uid + 1;
           regs[WASP_REG.BEACON_UNTIL] = world.tick + (prm.markTicks ?? BEACON_TICKS);
@@ -602,36 +743,64 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
       }
     }
 
-    // Preferred homing target: the beacon, else (Graze Lock) the nearest target you marked.
-    let preferred = rankGuidance >= 3 ? liveBeacon(world, p) : null;
-    if (preferred !== null && !isWaspTarget(world, preferred)) preferred = null;
-    if (preferred === null && rankStatic >= 1) preferred = nearestMarkedTarget(ctx, p);
+    // Lightning Rod graze heat cools off between grazes.
+    if (rankStatic >= 3 && regs[WASP_REG.GRAZE_HEAT]! > 0) regs[WASP_REG.GRAZE_HEAT] = maxInt(0, regs[WASP_REG.GRAZE_HEAT]! - GRAZE_HEAT_DECAY_BPS);
 
-    if (preferred !== null || rankEscort >= 1) {
+    // Preferred homing target: the beacon (strict: every missile), else (Graze Lock) the nearest target you marked.
+    let beacon = rankGuidance >= 3 ? liveBeacon(world, p) : null;
+    if (beacon !== null && !isWaspTarget(world, beacon)) beacon = null;
+    let preferred = beacon;
+    if (preferred === null && rankStatic >= 1) preferred = nearestMarkedTarget(ctx, p);
+    const rod = rankStatic >= 3;
+    // Lightning Rod: unmarked stage enemies are off limits; a boss part stays fair game.
+    const rodTarget = rod ? (preferred ?? nearestWaspTarget(world, p.x, p.y, true)) : null;
+
+    if (preferred !== null || rod || rankEscort >= 1) {
       const speedFx = microEmitter(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel)).speedFx;
       const escort = rankEscort >= 1 ? cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, rankEscort) : null;
       const nearestOrd = escort !== null ? ctx.nearestOrdnanceToAnyPilot(escort.interceptRangeFx ?? INTERCEPT_RANGE_FX) : null;
       const picketTicks = escort?.durationTicks ?? PICKET_TICKS;
       const loiterOffsetFx = escort?.loiterOffsetFx ?? PICKET_OFFSET_FX;
+      let onStation = 0;
       for (const s of world.pools.playerShots) {
         const shot = s as V07ShotSlotView;
-        if (!shot.active || shot.pilot !== p.pilot || shot.weaponId !== 'wpn_seeker' || shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD) continue;
+        if (!isWaspMissile(shot, p.pilot)) continue;
         const role = shot.tendrilIdx;
         if (role === WASP_ROLE.INTERCEPT) {
           stepInterceptor(ctx, p, shot, rankEscort, picketTicks, nearestOrd, speedFx);
         } else if (role >= WASP_ROLE.PICKET) {
-          stepPicket(ctx, p, shot, picketTicks, loiterOffsetFx, nearestOrd, preferred, speedFx);
-        } else if (
-          role === WASP_ROLE.HOMING &&
-          preferred !== null &&
-          shot.turnRateAng > 0 &&
-          !shot.isShrapnel &&
-          // Only missiles past their launch coast (already locked) switch, so the delayed turn (D-057) holds.
-          shot.homingTargetUid >= 0 &&
-          shot.homingTargetUid !== preferred.uid
-        ) {
-          shot.homingTargetUid = preferred.uid;
+          if (stepPicket(ctx, p, shot, picketTicks, loiterOffsetFx, nearestOrd, preferred, speedFx)) onStation += 1;
+        } else if (role === WASP_ROLE.HOMING && !shot.isShrapnel) {
+          if (rod) {
+            // Lightning Rod: a missile locked on an unmarked stage enemy (or flying blind) re-locks the rod target,
+            // else flies straight until a mark (or a boss part) shows up.
+            const locked = shot.homingTargetUid >= 0 ? findEnemyByUid(world, shot.homingTargetUid) : null;
+            const lockedOk = locked !== null && (locked.bossPartId !== null || ctx.isMarkedBy(p, locked)) && (beacon === null || locked === beacon);
+            const flyingBlind = shot.turnRateAng === 0;
+            if (lockedOk && !flyingBlind) continue;
+            if (shot.homingTargetUid < 0 && !flyingBlind) continue; // launch coast: the homing step has not locked yet
+            if (rodTarget !== null) {
+              shot.turnRateAng = SEEKER_BASE_TURN_ANG;
+              shot.homingTargetUid = rodTarget.uid;
+            } else {
+              shot.turnRateAng = 0;
+              shot.homingTargetUid = -1;
+            }
+          } else if (
+            preferred !== null &&
+            shot.turnRateAng > 0 &&
+            // Only missiles past their launch coast (already locked) switch, so the delayed turn (D-057) holds.
+            shot.homingTargetUid >= 0 &&
+            shot.homingTargetUid !== preferred.uid
+          ) {
+            shot.homingTargetUid = preferred.uid;
+          }
         }
+      }
+      if (onStation > 0 && rankEscort >= 2) {
+        // Picket Line: the screen slows enemy bullets that cross it (never below 40%, D-070).
+        const y = p.y - loiterOffsetFx;
+        pushSlowField(world, SLOW_FIELD_KIND.SEGMENT, p.x - PICKET_SCREEN_HALF_FX, y, p.x + PICKET_SCREEN_HALF_FX, y, PICKET_SCREEN_RADIUS_FX, escort?.slowScaleBps ?? PICKET_SLOW_BPS, p.pilot);
       }
     }
 
@@ -664,17 +833,20 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
   onGraze(ctx, p, b) {
     const rankStatic = ownedRank(p.upgradeMask, FAMILY_FLIGHT);
     if (rankStatic === 0) return;
+    const regs = p.overhaulRegs;
+    // Lightning Rod heat builds on every graze, shooter or not.
+    if (rankStatic >= 3) regs[WASP_REG.GRAZE_HEAT] = minInt(BPS_ONE, regs[WASP_REG.GRAZE_HEAT]! + GRAZE_HEAT_PER_GRAZE_BPS);
     const shooter = findEnemyByUid(ctx.world, b.sourceEnemyUid);
     if (shooter === null) return;
     const prm = cardParams(ctx.tables, 'wpn_seeker', FAMILY_FLIGHT, rankStatic);
     const wasMarked = ctx.isMarkedBy(p, shooter);
     ctx.markEnemy(p, shooter, prm.markTicks ?? GRAZE_MARK_TICKS);
-    // Counter-Battery: a second graze on a marked shooter jams it (boss parts by the §4.3 rule; cores never).
-    if (rankStatic >= 2 && wasMarked) ctx.jamEnemy(p, shooter, prm.jamTicks ?? 20, prm.jamScaleBps ?? 0);
+    // Counter-Battery: grazing a marked shooter jams it (boss parts by the §4.3 rule; cores never).
+    if (rankStatic >= 2 && wasMarked) ctx.jamEnemy(p, shooter, prm.jamTicks ?? 60, prm.jamScaleBps ?? 0);
     if (rankStatic < 3) return;
-    // Lightning Rod: borrow one micro from the next salvo and launch it at the shooter now.
-    const regs = p.overhaulRegs;
-    if (regs[WASP_REG.ROD_DEBT]! >= ROD_DEBT_CAP || !ctx.procAllowed(p, ROD_PROC_KEY, prm.procsPerTick ?? 1)) return;
+    // Lightning Rod: a free micro at the shooter, at most one per `periodTicks` (6/s).
+    if (ctx.world.tick < regs[WASP_REG.ROD_READY_TICK]! || !ctx.procAllowed(p, ROD_PROC_KEY, 1)) return;
+    if (!isWaspTarget(ctx.world, shooter)) return;
     const micro = microEmitter(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
     const y0 = p.y - micro.muzzleOffsetFx;
     const ang = fxAtan2(shooter.y - y0, shooter.x - p.x) & ANGLE_MASK;
@@ -685,14 +857,41 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     shot.homingTargetUid = shooter.uid;
     shot.retargetTimerTicks = 0;
     shot.shotClass = micro.shotClass ?? 0;
-    regs[WASP_REG.ROD_DEBT] = regs[WASP_REG.ROD_DEBT]! + 1;
+    shot.tendrilIdx = WASP_ROLE.HOMING;
+    shot.conditionBps = 0;
+    regs[WASP_REG.ROD_READY_TICK] = ctx.world.tick + (prm.periodTicks ?? ROD_PERIOD_TICKS);
     ctx.emitProc(p, 'swarm_echo', p.x, y0);
   },
 
   onBomb() {},
 
-  hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
-    return dmgSub;
+  hitDamageSub(ctx, p, shot, e, dmgSub) {
+    if (shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD || shot.isShrapnel) return dmgSub;
+    const mask = shot.upgradeMask;
+    const rankGuidance = ownedRank(mask, FAMILY_FOCUS);
+    const guided = shot.tendrilIdx === WASP_ROLE.GUIDED;
+    // Long Lock: guided hits pierce the armor stacked on this target (applied by the armor step right after).
+    if (guided && rankGuidance >= 2 && e.armorBps > 0) shot.armorPenBps = shredStacksBps(p, e.uid);
+    // Boss parts take the cards through the declared floor / peak (condition calibration), never here.
+    if (e.bossPartId !== null) return dmgSub;
+    let dmg = dmgSub;
+    if (guided && rankGuidance >= 1) dmg = scaleBps(dmg, WASP_DAMAGE_BPS.GUIDED);
+    if (rankGuidance >= 3 && liveBeaconUid(ctx.world, p) === e.uid) dmg = scaleBps(dmg, WASP_DAMAGE_BPS.BEACON);
+    if (ownedRank(mask, FAMILY_FLIGHT) >= 1 && ctx.isMarkedBy(p, e)) dmg = scaleBps(dmg, WASP_DAMAGE_BPS.MARKED);
+    const rankEscort = ownedRank(mask, FAMILY_ROLE);
+    if (rankEscort >= 3) dmg = scaleBps(dmg, WASP_DAMAGE_BPS.RING_COST);
+    else if (rankEscort >= 1) dmg = scaleBps(dmg, WASP_DAMAGE_BPS.ESCORT_COST);
+    return dmg;
+  },
+
+  partnerHitDamageSub(ctx, owner, _shot, e, dmgSub) {
+    // Designator Beacon: the partner's shots deal +40% to your beacon.
+    if (ownedRank(owner.upgradeMask, FAMILY_FOCUS) < 3 || liveBeaconUid(ctx.world, owner) !== e.uid) return dmgSub;
+    return scaleBps(dmgSub, WASP_DAMAGE_BPS.BEACON);
+  },
+
+  bossConditionBps(ctx, p, shot, e) {
+    return waspConditionBps(ctx, p, shot, e);
   },
 
   bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused) {
