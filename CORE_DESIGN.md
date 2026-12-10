@@ -18,9 +18,9 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 
 ## 2. Non-Negotiable Design Principles
 
-1. **Dodging Is Sacred (No HP Bar).** An unshielded hit destroys the aircraft. Shields are binary charges with hard ceilings (§3.3); no build can face-tank patterns. Modules never grant shield charges beyond the chassis ceiling, extra lives, bullet erasure or Capacitor-floor bypasses (compile-time literals in `systemModules.ts`).
+1. **Dodging Is Sacred (No HP Bar).** An unshielded hit destroys the aircraft. Shields are binary charges with hard ceilings (§3.3); no build can face-tank patterns. Modules never grant shield charges beyond the chassis ceiling, extra lives, bullet erasure outside the bomb or Capacitor-floor bypasses (compile-time literals in `systemModules.ts`). Slowing enemy bullets is allowed only down to 40% speed, never to a stop (D-070).
 2. **Pure Arcade Loop (Zero Hangar, Zero Meta).** Every run starts identical for a given plane. Nothing earned in a previous run changes your numbers in the next one. Score replaces every former currency.
-3. **P = Power, Overhaul = Form.** The Lv 1–6 `P` curve is the *only* source of raw weapon power. Overhauls change shot *shape and behavior*; their boss DPS is empirically bounded so every one of the 60 legal end builds lands in `[1.00×, 1.35×]` of the plain weapon.
+3. **P = Power, Overhaul = Form.** The Lv 1–6 `P` curve is the *only* source of raw weapon power. Overhauls change shot *shape and behavior* (including what Focus does, D-068); their boss DPS is empirically bounded so every one of the 60 legal end builds lands in `[1.00×, 1.35×]` of the plain weapon, focused and unfocused.
 4. **Zero Hit/Death Power Loss.** Since v0.4, P-levels, Overhauls and Modules never drop on a shield shatter or a death.
 5. **Readability Above Spectacle (Toaplan Palette Law).** Vibrant sunlit terrain underneath, opaque white-cored player fire in the middle (`1.0` solo / `0.85` in 2P, adjustable `50–100%`), the exclusive magenta/white enemy-bullet hue verified by measured colour separation across all five colour-vision modes, and the true-scale core hitbox always on top (§8.1). Opaque player-fire core coverage is capped at `≤ 50%` (`48,600 px`) even for the 2P Lv 6 worst case.
 6. **Respect the Player's Time.** The Core Refit cadence allows up to six pauses across six sectors. Classic schedules nine short post-stage pauses. Drop-In and Boss Practice open with a full build injected at tick 0 (**0 tick-0 modal clicks**).
@@ -42,22 +42,22 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 ### 3.2 Controls & Precision
 * **Playfield:** `270×360` logical px (3:4) inside a `540×720` backbuffer, presented with zero vertical chrome and centered between two HUD sidebars at 16:9 (`auto` scale defaults to the largest whole logical scale — 2× at 720p, 3× at 1080p, 4× at 1440p — falling back to sharp fractional fill only if integer scaling would waste >15% of the well; UI fits `1280×720` with zero scroll).
 * **Movement:** Instant 8-way, zero inertia; analog sticks quantize to 8-way octants with a configurable deadzone. Base speed is per plane (§4.1).
-* **Focus (hold):** Exactly **50% speed** (`focusSpeedFx = moveSpeedFx >> 1`, with `moveSpeedFx` quantized even), reveals the true-scale core hitbox above every effect; it never shrinks the hitbox. An *Always Show Hitbox* accessibility toggle exists.
+* **Focus (hold):** Exactly **50% speed** (`focusSpeedFx = moveSpeedFx >> 1`, with `moveSpeedFx` quantized even), reveals the true-scale core hitbox above every effect; it never shrinks the hitbox. An *Always Show Hitbox* accessibility toggle exists. The plain weapons fire the same pattern focused or not (D-023); FOCUS-family Overhauls and Focus Modules give the hold its own behaviour (§4.3, §4.4).
 * **Fire (hold):** Autofire at the optimal rate; zero mash penalty. **There is no weapon swap and no secondary weapon** — your plane *is* your weapon.
 * **Smart Bomb:** Tap for an immediate blast or hold up to 0.5 s (`30` ticks) to project it further up-screen. Spends stock immediately, grants `1.5 s` i-frames (`90` ticks, no graze/Capacitor credit), erases standard enemy bullets, deals a capped burst to bosses, never breaks the medal chain. A **3-tick deathbomb window** saves same-tick lethal hits. Stock is per chassis (§4.1); bombs refill from pickups and from the Bomb-Fragment gauge.
-* **Active button (`AFTERBURNER`):** Fires the *Afterburner Thrusters* module's dash with swept collision and **0 i-frames**. [SYSTEM_MODULE_PARAMS](src/content/systemModules.ts) defines its duration and cooldown. The button requires the module.
+* **Active button (`ACTIVE`):** Triggers the pilot's one equipped Active Module (*Afterburner Thrusters*, *Phantom Echo*, *Stasis Field* or *Hijack Tether*, §4.4); the HUD labels the button with that Module's name. No Active grants i-frames. [SYSTEM_MODULE_PARAMS](src/content/systemModules.ts) defines durations, gauges and cooldowns. Without an Active Module the button does nothing.
 
 ### 3.3 Survival Budget
-* **Shield charges:** 1 on every chassis except the HG-9 Torch Bulwark (2, launches full). *Aegis Cell* adds +1 (starts empty, hidden on the Bulwark), so the absolute ceiling is **2**.
-* **Capacitor:** Charged by kills, medals, grazing and a small scrolling trickle (paused during bosses). Modifiers stack additively up to `MAX_CAPACITOR_BONUS_BPS = +50%`. One charge mints at a time. *Cryo-Cooled Cells* lowers the baseline recharge floor to the minimum set by `MIN_CHARGE_RECHARGE_FLOOR_V4`. Active overflow at full charge feeds the Bomb-Fragment gauge on bomb-capable planes. [systemModules.ts](src/content/systemModules.ts) defines the recharge limits.
-* **Shatter:** Absorbs one hit → `0.9 s` i-frames (`0.5 s` if chained within 5 s), **3.0 s Capacitor lockout** (shortened by *Reinforced Capacitor* to the shatter lockout floor) and a small fixed zero-credit defensive pulse. Pulse-erased bullets pay 0 score, 0 graze, 0 Capacitor and deal 0 damage.
+* **Shield charges:** 1 on every chassis except the HG-9 Torch Bulwark (2, launches full). *Heavy Plating* adds +1 (installs empty, costs 10% move speed, hidden on the Bulwark), so the absolute ceiling is **2**.
+* **Capacitor:** Charged by kills, medals, grazing and a small scrolling trickle (paused during bosses). Modifiers stack additively up to `MAX_CAPACITOR_BONUS_BPS = +50%`. One charge mints at a time. *Graze Battery* and *Salvage Rig* reroute where the Capacitor's charge comes from; neither lowers the recharge floor. Active overflow at full charge feeds the Bomb-Fragment gauge on bomb-capable planes. [systemModules.ts](src/content/systemModules.ts) defines the recharge limits.
+* **Shatter:** Absorbs one hit → `0.9 s` i-frames (`0.5 s` if chained within 5 s), **3.0 s Capacitor lockout** (shortened to the `2.0 s` shatter lockout floor by *Reactive Armor*, which also detonates a 72 px blast) and a small fixed zero-credit defensive pulse. Pulse-erased bullets pay 0 score, 0 graze, 0 Capacitor and deal 0 damage.
 * **Zero-credit i-frames:** No graze or Capacitor gain during any invulnerability window (shatter, respawn, bomb).
 * **Lives & extends:** 3 lives on every chassis. Up to **2 extends** per sortie, from fixed raw medal milestones (**30** and **75**) or designated boss defeats (Core S2 and S4). Both sources share the cap.
 * **Death:** Spend a life; in-place respawn with `2.0 s` i-frames and 0 shield charges. Weapon level, Overhauls, Modules and bombs are kept.
 
 ### 3.4 Score, Grazing & Anti-Stall
-* **Grazing:** Each enemy bullet can be grazed once per pilot inside the plane's graze ring (16–20 px, increased by *Graze Radar* up to the 24 px cap). Continuous beams graze at most once per 30 ticks per logical beam (16-slot zero-GC ring; overflow suppresses credit instead of evicting). Grazing feeds Capacitor, Bomb Fragments and the Sortie Multiplier.
-* **Medal chain:** Consecutive medal pickups step the chain by `×0.25` up to `×2.5`; a miss decays it one step (*Kill Surge* adds a grace period).
+* **Grazing:** Each enemy bullet can be grazed once per pilot inside the plane's graze ring (16–20 px; *Knife-Edge* shrinks it to 8 px while focused and pays those grazes 3×). Continuous beams graze at most once per 30 ticks per logical beam (16-slot zero-GC ring; overflow suppresses credit instead of evicting). Grazing feeds Capacitor, Bomb Fragments and the Sortie Multiplier.
+* **Medal chain:** Consecutive medal pickups step the chain by `×0.25` up to `×2.5`; a miss decays it one step (*Gold Rush* raises the cap to `×4.0`, but a miss resets the chain to `×1`).
 * **Sortie Multiplier:** Medal chain + graze/no-hit momentum, capped at `×3.0` at Threat 0 (the cap rises with Threat Rank).
 * **Surplus `P` at Lv 6:** pays `1,000` Score + `+5%` Capacitor to the collecting pilot (routed through the normal i-frame/lockout gates). There is no hidden sub-tier and no random overcharge.
 * **Boss dismantle:** While any destructible hardpoint lives, the boss core takes **75% reduced damage** (piercing does not bypass it). Every hardpoint pays score; destroying all of them before the core is a **Full Dismantle**, which also pays **+1 Module reroll** to every eligible pilot (cap 3).
@@ -87,42 +87,49 @@ The table lists the baseline hull class sizes; in v0.8 all five aircraft are dra
 
 ### 4.3 Weapon Overhauls (45 cards — "Form")
 * **5 weapons × 3 firing families × 3 ranks** (`I → II → III Capstone`) = 45 cards, stored per pilot as a 9-bit mask (`bit = family × 3 + rank − 1`).
+* **Family grammar (D-069):** family 0 is **FOCUS** (what your focused fire becomes), family 1 is **FLIGHT** (how your unfocused fire answers your movement) and family 2 is **ROLE** (a side system with a co-op angle: ordnance defence, marks, partner links). Rank I is the family's identity card; every later rank builds on it. No family adds a new button.
 * **Deterministic offers, 0 RNG, 0 rerolls:** each Overhaul step shows the next available rank of every unfinished family. Once one family reaches Rank III only the other two are offered, so a legal run holds **at most one Capstone**.
-* A Core run grants **5 Overhaul picks** (S1–S5); Classic grants 5 (after odd stages 1/3/5/7/9). That yields **12 distinct end builds per plane, 60 in total**, each verified inside **`[1.00×, 1.35×]`** of the plain weapon's boss DPS across 7 distances and Lv 1–6, plus the runtime safety rail `OVERHAUL_BOSS_BUDGET_BPS = 14,500` (1.45×). Non-boss stage procs are uncapped.
+* A Core run grants **5 Overhaul picks** (S1–S5); Classic grants 5 (after odd stages 1/3/5/7/9). That yields **12 distinct end builds per plane, 60 in total**, each verified inside **`[1.00×, 1.35×]`** of the plain weapon's boss DPS across 7 distances and Lv 1–6, **in both focus states**, plus the runtime safety rail `OVERHAUL_BOSS_BUDGET_BPS = 14,500` (1.45×). The analytic TTK envelope uses the slower focus state. Non-boss stage procs are uncapped.
 * Every card works at every weapon level (Lv 1–6), including Classic's early levels and Boss Practice.
 * Three shared zero-GC shot primitives power the behaviors:
   * **N1 `FUSE`** — proximity / timer / range-end / on-hit splitting (child depth ≤ 1; a full sub-shot cap lets the parent fly on unsplit).
   * **N2 `ANCHOR`** — planted pulsing zones (≤ 4 per pilot, 16 px merge-refresh, clamped on-screen).
-  * **N3 `ORBIT`** — escort orbiters around the owner (≤ 6 per pilot in legal runs) that cut destructible ordnance and hit non-boss enemies but erase **0** standard bullets.
+  * **N3 `ORBIT`** — escort orbiters around the owner or a partner (≤ 6 per pilot in legal runs) that cut destructible ordnance and hit non-boss enemies but erase **0** standard bullets.
+* Three shared control primitives let cards answer enemy fire without erasing it:
+  * **JAM** — slows or freezes an enemy's attack timers (beams already firing finish). Boss turrets, hardpoints and mini-bosses take a reduced duration and a short immunity afterwards; **boss cores are never jammed** (D-071).
+  * **MARK** — tags an enemy for one pilot so that pilot's homing and targeting prefer it.
+  * **Slow fields** — circles or segments where enemy bullets move at no less than 40% speed (D-070). Grazing still works and slowed bullets keep their reserved hue.
+* Only *Rail Cannon* hits a boss core at full rate through live hardpoints (D-072).
 
-| Plane | Family 0 | Family 1 | Family 2 |
+| Plane | 0 FOCUS | 1 FLIGHT | 2 ROLE |
 |---|---|---|---|
-| Cyan Shrike (`wpn_spread`) | **FLAK** — Flak Burst → Airburst Fuse → Cluster Barrage | **BUCKSHOT** — Point-Blank Buckshot → Overpressure Core → Breach Cannon | **RICOCHET** — Wall-Bank Fan → Wide Sweep → Blade Escort |
-| Torch Bulwark (`wpn_flame`) | **NAPALM** — Napalm Carpet → Anchored Slag → Wildfire Furnace | **BACKDRAFT** — Ordnance Cutter → Cinder Burst → Thermal Aegis Ring | **LANCE** — Jet Lance → Plasma Bolt → Sunspear |
-| Prism Lancer (`wpn_beam`) | **RAILBEAM** — Shock-Rail → Harmonic Lock → Rail Cannon | **ARC** — Arc-Chain Laser → Prism Nova → Tesla Pylon | **REFRACTION** — Refraction Prism → Prism Split → Kaleidoscope Array |
-| Volt Wasp (`wpn_seeker`) | **MACROSS** — Overlock Swarm → Swarm Echo → MIRV Circus | **BREACH** — Hunter-Killer Breach → Detonator Payload → Breach Beacon | **SALVO** — High-Agility Salvo → Ripple Overclock → Wasp Escort Ring |
-| Fire Shark (`wpn_flamer`) | **HYDRA** — Hydra Sweep → Scorch Trail → Fire-Ring Whirls | **NOVA** — Crown Nova → Supernova Crown → Solar Flare Anchor | **DRAGON** — Dragon Core → Dragon Lance → Dragon Breath |
+| Cyan Shrike (`wpn_spread`) | **BUCKSHOT** — Choke → Overpressure → Breach Cannon | **SLIPSTREAM** — Kinetic Fan → Wall-Bank → Slipstream Blades | **FLAK** — Flak Screen → Flak Puffs → Flak Curtain |
+| Torch Bulwark (`wpn_flame`) | **LANCE** — Jet Lance → Pressure Build → Sunspear | **NAPALM** — Scorched Earth → Slag Anchors → Firewall | **BACKDRAFT** — Ordnance Cutter → Return to Sender → Thermal Aegis Ring |
+| Prism Lancer (`wpn_beam`) | **RAILBEAM** — Collimator → Harmonic Lock → Rail Cannon | **REFRACTION** — Strafe Prism → Prism Split → Mirror Walls | **ARC** — Tesla Link → Live Nodes → Tesla Web |
+| Volt Wasp (`wpn_seeker`) | **GUIDANCE** — Laser Guidance → Long Lock → Designator Beacon | **STATIC** — Graze Lock → Counter-Battery → Lightning Rod | **ESCORT** — Interceptor Micros → Picket Line → Escort Ring |
+| Fire Shark (`wpn_flamer`) | **DRAGON** — Dragon Core → Dragon Lance → Dragon Breath | **HYDRA** — Hydra Steering → Wide Wings → Fire-Ring Whirls | **NOVA** — White-Hot → Recycler → Solar Flare |
 
-Per-card tuning lives in [weaponUpgrades.ts](src/content/weaponUpgrades.ts).
+Per-card tuning lives in [src/content/overhauls/](src/content/overhauls); [weaponUpgrades.ts](src/content/weaponUpgrades.ts) assembles the catalog. [docs/plans/refit-v2.md](docs/plans/refit-v2.md) §6 records each card's design intent.
 
-### 4.4 System Modules (18 single-rank — "Survival & Utility")
-* **18 Modules** in 5 categories (Aegis, Thrusters, Ordnance, Capacitor/Graze, Utility). Every Module has **0 weapon damage**, a single rank, no rarity and no rank ladder.
-* **8 Module Bays.** A 9th pick opens the **inline SWAP drawer** (2×4 bay grid): replace a bay, or skip and keep the current 8. SWAP clamps held shields/bombs to the new ceilings and preserves running cooldowns. Each bay tile shows what replacing it costs.
-* **Chassis eligibility:** the 4 Ordnance Modules are hidden on the Volt Wasp (no bomb bay); *Aegis Cell* is hidden on the Torch Bulwark (already at the 2-shield ceiling).
+### 4.4 System Modules (17 single-rank — "Build Rules")
+* **17 Modules** in 5 categories (Active, Focus, Hull, Warhead, Tactical). Each one changes a rule of play rather than a percentage. Every Module has **0 weapon damage**, a single rank, no rarity and no rank ladder (D-067).
+* **6 Module Bays, at most 1 Active.** A 7th pick opens the **inline SWAP drawer** (2×3 bay grid): replace a bay, or skip and keep the current 6. Picking an Active while holding one replaces the held Active. SWAP clamps held shields/bombs to the new ceilings and preserves running cooldowns. Each bay tile shows what replacing it costs.
+* **Chassis eligibility:** the 3 Warhead Modules are hidden on the Volt Wasp (no bomb bay); *Heavy Plating* is hidden on the Torch Bulwark (already at the 2-shield ceiling). Pools: Wasp 14, Bulwark 16, every other plane 17.
+* **Module boss damage** (the Hijack ram, Demolition Charges) goes through the bomb's boss-damage cap and cooldown (D-073).
 * **Per-pilot rerolls:** each pilot starts with **1** reroll (**0** in Arcade Pure), earns **+1 per boss Full Dismantle**, capped at **3**. Rerolls draw from an independent per-pilot RNG sub-stream, so one pilot's rerolls never change the other pilot's offers.
 
 | Category | Modules |
 |---|---|
-| **Aegis** | Aegis Cell · Reinforced Capacitor · Aegis Ramming Prow · Cryo-Cooled Cells |
-| **Thrusters** | Afterburner Thrusters · Vector Thrusters · All-Weather Stabilizers |
-| **Ordnance** *(hidden on Wasp)* | Ordnance Rack · Napalm Barrage · Bomb Shrapnel · EMP Harvester |
-| **Capacitor / Graze** | Graze Radar · Graze Siphon · Kill Surge · Emergency Bulwark |
-| **Utility** | Tractor Array · Point-Defense Drone · Ace Telemetry |
+| **Active** *(max 1)* | Afterburner Thrusters · Phantom Echo · Stasis Field · Hijack Tether |
+| **Focus** | Strafe Rails · Knife-Edge · Tractor Focus |
+| **Hull** | Heavy Plating · Reactive Armor · Ramming Prow · Graze Battery |
+| **Warhead** *(hidden on Wasp)* | Carpet Run · Split Charges · Demolition Charges |
+| **Tactical** | Point-Defense Drone · Salvage Rig · Gold Rush |
 
 The [Module catalog](src/content/systemModules.ts) defines each effect, its caps and the in-game summary.
 
 ### 4.5 The Refit Bay
-One modal per stage, with an inline stepper **`[1 OVERHAUL] → [2 MODULE] → [3 CRATE]`** and at most 3 cards per step. In 2P both pilots pick simultaneously with independent cursors; a finished pilot shows *READY — WAITING*, and pilots sitting out or eliminated show a benched badge and forfeit their picks. Overhaul cards have no reroll; Module cards show clamped stat-bar deltas and a per-pilot reroll button.
+One modal per stage, with an inline stepper **`[1 OVERHAUL] → [2 MODULE] → [3 CRATE]`** and at most 3 cards per step. In 2P both pilots pick simultaneously with independent cursors; a finished pilot shows *READY — WAITING*, and pilots sitting out or eliminated show a benched badge and forfeit their picks. Overhaul cards have no reroll; Module cards show clamped stat-bar deltas and a per-pilot reroll button. A Module offer draws its cards from different categories (fewer if the pilot's eligible pool can't fill them), and the first Module offer of a run always includes an Active.
 
 **Core 6-sector cadence — up to 6 pauses:**
 * S1–S5 offer one Overhaul and one Module after the boss. S2 and S4 add a third step when the Armored Zeppelin crate was collected. Zeppelins in S1, S3 and S5 drop medal caches.
@@ -132,7 +139,7 @@ One modal per stage, with an inline stepper **`[1 OVERHAUL] → [2 MODULE] → [
 
 **Classic 10-stage cadence — 9 short pauses:**
 * After Stages 1–9 (including the no-boss Stage 1 clear): odd stages (1, 3, 5, 7, 9) → 1 Overhaul; even stages (2, 4, 6, 8) → 1 Module.
-* Zeppelins on Stages 1, 5, 6 and 8 defer an extra Crate Module into that stage's pause. The Stage 2 Zeppelin drops a medal cache. Both campaigns offer up to eight Modules, including crates. [draftSchedule.ts](src/content/draftSchedule.ts) defines the schedules.
+* Zeppelins on Stages 1, 5, 6 and 8 defer an extra Crate Module into that stage's pause. The Stage 2 Zeppelin drops a medal cache. Both campaigns offer up to eight Modules, including crates; picks past the sixth go through SWAP. [draftSchedule.ts](src/content/draftSchedule.ts) defines the schedules.
 
 ---
 
@@ -158,7 +165,7 @@ An authentic 1:1 recreation of the 1990 stage flow: Stage 1 is a takeoff stage w
 * **Campaign** (Core or Classic): full run from the first stage at the selected Threat Rank.
 * **Drop-In** (Core, derived): beating the S2 boss opens **Act II**, beating the S4 boss opens **Act III**. You launch with that act's par build (Lv / Overhauls / Modules from `PAR_BUILD_BY_SECTOR` in [draftSchedule.ts](src/content/draftSchedule.ts)) shaped by a **Doctrine Kit**.
 * **Boss Practice** (derived): every boss you have *reached* is practicable, at a chosen phase and weapon level, with either a Doctrine Kit or **My Last Build** — the weapon level, Overhauls and Modules your most recent real (Campaign or Drop-In, non-Arcade-Pure) run ended with on that plane, saved per plane at settlement. Its HP uses the boss's home-sector multiplier.
-* **Doctrine Kits:** 15 curated presets (5 planes × 3 families, e.g. *Missile Circus*, *Railgunner*, *Flak Curtain*, *Dragon Rider*, *Iron Aegis*), each with an ordered Overhaul path and 8 chassis-legal Modules. Kits and My Last Build are injected at tick 0 — no modal.
+* **Doctrine Kits:** 15 curated presets (5 planes × 3 families, e.g. *Designator*, *Pin & Pierce*, *Flak Wing*, *Missile Eater*, *Dragon Rider*), each with an ordered Overhaul path and 6 chassis-legal Modules led by one Active. Kits and My Last Build are injected at tick 0 — no modal.
 * **Arcade Pure** (toggle, any sortie type): no Refit Bay, P-levels only, 0 rerolls, Zeppelins drop medal caches; bosses take `ARCADE_PURE_BOSS_HP_BPS = 0.85×` HP to compensate.
 
 ### 5.4 Threat Ranks 0–5
@@ -180,7 +187,7 @@ The profile (`ProfileSaveV4`) stores only: last plane per pilot, co-op / campaig
 * **Lives & Rescue Beacon:** each pilot has their own 3 lives. A downed pilot drops a Rescue Beacon and redeploys after `4.0 s`; if the partner touches the beacon it snaps to `1.0 s`. At 0 lives a pilot sits out until the next stage. A simultaneous double-down with nothing funded ends the sortie.
 * **Economy:** every `P` advances both pilots; kill and medal Capacitor credit both pilots equally; grazing is individual; the medal chain is shared; bombs, Overhauls, Modules and rerolls are per pilot; Full Dismantle rerolls credit the team.
 * **Scaling:** boss and turret HP `×1.8`; air formations add flank escorts. Base bullet density never increases.
-* **Refit Bay:** simultaneous independent picks (§4.5). The 2P bay fits `≤ 572 px` at `1280×720` in every step, including the 2×4 SWAP drawer.
+* **Refit Bay:** simultaneous independent picks (§4.5). The 2P bay fits `≤ 572 px` at `1280×720` in every step, including the 2×3 SWAP drawer.
 
 ---
 
@@ -189,7 +196,7 @@ The profile (`ProfileSaveV4`) stores only: last plane per pilot, co-op / campaig
 * **Attract Screen & Flight Deck:** on launch in a browser, a full-viewport arcade **Attract / `PRESS START` curtain** showcases the 4-layer pixel key art (woven sea, burning coastal harbour with warships, smoke billows, banking hero Fire Shark with animated flame) and swept-fin logotype; any confirm input dismisses it once per session to reveal the **Flight Deck**. The Flight Deck retains the hero art backdrop (≥ 45% banner) and shows Solo / 2P, Core / Classic, Campaign / Drop-In / Boss Practice, Arcade Pure, Threat selector, 5 plane cards (code · pillar line, real integer-scale plane sprite, live shot-pattern preview, chassis rule, Doctrine Kit or *LAST BUILD* line, *★ SAVED* tag on planes with a practice snapshot), the 30-badge Threat grid, and the launch strip (2P READY / SWAP / LAUNCH plus Resume / Discard checkpoint).
 * **Combat HUD & In-Field Boss Bar:** zero vertical chrome outside the playfield. A slim arcade **in-field boss bar** overlays the top of the playfield during boss fights (with hardpoint checklist and timeout) and disappears outside boss encounters; stage/sector readouts (*SECTOR* or *STAGE*, Classic `CLASSIC · n/10` badge) and audio alerts live in the side wings alongside score, multiplier, medal chain, sortie badges, per-pilot lives, bombs, shields, Capacitor, weapon level, Overhaul pills, Module icons, and cabinet hardware filler bays.
 * **Pause:** sortie tag (`CORE · THREAT 2`, `DROP-IN ACT II`, `BOSS PRACTICE · PH2 · LV 6`, `· ARCADE PURE`), active build per pilot (Overhaul family pills with the Capstone marked, Module list; Arcade Pure shows *P-LEVELS ONLY*), controls, input swap, CRT filter / player-fire opacity / scaling settings, restart and abort.
-* **Debrief:** outcome, score and records, telemetry, Threat badge progress, and a balanced two-column build summary per pilot with plane sprites (weapon level, every Overhaul with its rank and Capstone, Module bays `n/8`), replay export.
+* **Debrief:** outcome, score and records, telemetry, Threat badge progress, and a balanced two-column build summary per pilot with plane sprites (weapon level, every Overhaul with its rank and Capstone, Module bays `n/6`), replay export.
 
 ---
 
@@ -215,8 +222,8 @@ The profile (`ProfileSaveV4`) stores only: last plane per pilot, co-op / campaig
 ---
 
 ## 9. Release Invariants
-* Deterministic replays: `SIM_SCHEMA_VERSION = 6`, `ReplayFileV4`; `CONTENT_HASH` covers every sim-imported table (including `ENEMY_ART_GEOMETRY`); golden sector and Classic stage hashes are frozen.
+* Deterministic replays: `SIM_SCHEMA_VERSION = 7`, `ReplayFileV4`; `CONTENT_HASH` covers every sim-imported table (including `ENEMY_ART_GEOMETRY`); golden sector and Classic stage hashes are frozen.
 * 60 legal end builds in `[1.00×, 1.35×]`; all analytic boss TTK cells inside `(15, 70) s`, except the owner-approved Classic S10 finale at `(15, 110) s` (`tests/content/v07TtkEnvelope.test.ts`); 0 live timeouts in the balance suite.
-* Survival: `≤ 2` shield charges, the [shield recharge floor](src/content/systemModules.ts), 0 Capacitor/graze credit in i-frames, Modules with 0 weapon damage.
+* Survival: `≤ 2` shield charges, the [shield recharge floor](src/content/systemModules.ts), 0 Capacitor/graze credit in i-frames, Modules with 0 weapon damage, `≤ 6` Modules with `≤ 1` Active, bullet slowing floored at 40% speed, no JAM on boss cores.
 * Render: Sprite Atlas `≤ 64 MB` VRAM (`≤ 24 MB` per sector pack), total `≤ 128 MB` VRAM, decoded stage tileset `≤ 2 MB` RAM, 0 forbidden magenta, OKLab `ΔE ≥ 12` bullet separation across all 5 colour-vision modes, 2P Lv 6 opaque-core L4 coverage `≤ 48,600 px` (50%).
 * UI: `1280×720` zero scroll, fonts `≥ 11 px`, unified `--px` cabinet pixel scale, 0 retired meta vocabulary in rendered UI.

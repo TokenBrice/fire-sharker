@@ -281,7 +281,7 @@ The v0.8 visual pipeline and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `:root.fs
 ## 5. Audio (`src/audio/`)
 * `AudioEngine` consumes `SimEvent[]` and UI cues, unlocks on the first gesture, and drives a same-origin `AudioWorklet` 4-operator FM synth with PSG-style noise.
 * [tracks/registry.ts](src/audio/tracks/registry.ts) defines the 13 Core and 8 Classic track IDs, including the Classic stage-clear cue and the shared Debrief theme.
-* SFX voice limits and retrigger cooldowns keep heavy danmaku clean; the EMP Harvester bomb uses `bomb_score_emp`.
+* SFX voice limits and retrigger cooldowns keep heavy danmaku clean; Carpet Run and Split Charges bombs keep the standard bomb cue.
 
 ---
 
@@ -307,7 +307,7 @@ The v0.8 visual pipeline and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `:root.fs
 ## 7. UI Architecture (`src/ui/`)
 * **Layout contract & unified pixel scale:** `1280×720`, zero scroll, all fonts `≥ 11 px` (`--t-micro: 11px` floor in `tokens.css`). Under the v0.8 arcade-cabinet skin (`styles/v8cabinet.css`, scoped under `:root.fs-v8ui` via `v8ui.ts`), every bezel plate, rivet, border, icon, and bitmap glyph shares **one integer pixel unit `--px`** (`2px` @ 720p/800p/900p, `3px` @ 1080p, `4px` @ 1440p) with zero mixed-density scaling, using bundled original bitmap fonts (`Sharker Pixel` 5×7 Regular/Heavy at `10/20 × --px`, `Sharker Pixel Compact` 4×5 at `8 × --px`; see [assets/ui/fonts/README.md](./assets/ui/fonts/README.md)). Flight Deck frame `≤ 696 px` / rows `≤ 638 px`; 2P Refit Bay `≤ 572 px` in every step (`REFIT_LAYOUT_PX`).
 * **Attract & Flight Deck** (`V8TitleStage.tsx`, `WeaponSelectOverlay.tsx`): full-viewport arcade Attract / `PRESS START` curtain with 4-layer 640×400 pixel hero art (`hero-sea`, `hero-coast`, `hero-smoke`, `hero-planes` + 3-frame `hero-flame`) and 234×66 swept-fin logo shown once per browser session (skipped under `navigator.webdriver`/jsdom unless `?attract=1`), followed by the Flight Deck (`top / mode / campaign / submode / deck / launch`) displaying ≥ 45% hero banner backdrop and 46×48 integer-scale plane card sprites. Strip navigation uses `useFocusNav`, plane deck uses `useDualCursorNav` in 2P with clean handoff; READY-locked pilots never detach.
-* **Refit Bay** (`DraftPickerOverlay.tsx` + pure `refitModel.ts`): stepper, overhaul / module / crate cards with 2× pixel primitive/category icons and rank-delta bars, per-pilot reroll, inline 2×4 SWAP drawer with loss-first bay deltas, asymmetric 2P navigation (`nav/coopNav.ts`), benched badges.
+* **Refit Bay** (`DraftPickerOverlay.tsx` + pure `refitModel.ts`): stepper, overhaul / module / crate cards with 2× pixel primitive/category icons and rank-delta bars, per-pilot reroll, inline 2×3 SWAP drawer with loss-first bay deltas, asymmetric 2P navigation (`nav/coopNav.ts`), benched badges.
 * **HUD** (`hud/CombatFrame.tsx`, `hud/V8WingCabinet.tsx`), **Pause**, **Debrief**, **Options / Controls** (`settings/SettingsPanel.tsx`, 13 rows incl. `CRT FILTER`): read-only views of `HudSnapshot`; zero vertical chrome with slim in-field boss bar; decorative cabinet hardware (`V8WingCabinet.tsx`: tactical scope respecting reduced-motion, emblem plate, speaker grilles, avionics) fills spare wing space; P1 crimson / P2 cool cyan-steel accents; shared label helpers in `format.ts` (`sortieModeTag`, `stageWord`) and `buildModel.ts`.
 * Retired meta vocabulary must not appear in rendered UI; `tests/ui/v07UiPolish.test.ts` scans every screen's markup and the stylesheets.
 
