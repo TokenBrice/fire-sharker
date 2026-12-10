@@ -10,19 +10,20 @@
 import { BOMB_OVERFLOW_RATE_BPS, GAUGE_FULL, SYS_FLAG } from '@sim/constants';
 import { maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
-import { effectiveCapacitorRateBps, hasSystemFlag } from '@sim/state/pilotStats';
+import { effectiveBombStockCap, effectiveCapacitorRateBps, hasSystemFlag } from '@sim/state/pilotStats';
 import type { PlayerState, WorldState } from '@sim/state/world';
 
-export type CapSource = 'trickle' | 'graze' | 'kill' | 'medal' | 'close_kill';
+/** `cell`: a collected Salvage Rig shield cell. */
+export type CapSource = 'trickle' | 'graze' | 'kill' | 'medal' | 'close_kill' | 'cell';
 
 /** Volt Wasp `no_bomb_bay`: raw Capacitor per full-shield overflow step that pays one Score burst. */
 export const WASP_OVERFLOW_SCORE_STEP_CAP = 600_000;
 /** Volt Wasp `no_bomb_bay`: flat Score paid per overflow step (0 DPS, 0 bombs). */
 export const WASP_OVERFLOW_SCORE_BURST = 5_000;
 
-/** Routes raw units into the bomb-fragment gauge, minting whole bombs at `GAUGE_FULL`. */
+/** Routes raw units into the bomb-fragment gauge, minting one stock unit (a bomb, or a half-charge under Split Charges) at `GAUGE_FULL`. */
 function routeBombFragments(world: WorldState, p: PlayerState, units: number): void {
-  const maxBombs = p.combatStats.maxBombs;
+  const maxBombs = effectiveBombStockCap(p);
   if (maxBombs <= 0) {
     p.bombFragmentGauge = 0;
     return;
@@ -43,6 +44,13 @@ function routeBombFragments(world: WorldState, p: PlayerState, units: number): v
  */
 export function addBombFragments(world: WorldState, p: PlayerState, rawUnits: number): void {
   routeBombFragments(world, p, rawUnits);
+}
+
+/** Adds one stock unit (a Split Charges half-charge) up to the bay ceiling; false when the bay is full. */
+export function addBombStockUnit(p: PlayerState): boolean {
+  if (p.bombs >= effectiveBombStockCap(p)) return false;
+  p.bombs += 1;
+  return true;
 }
 
 /**

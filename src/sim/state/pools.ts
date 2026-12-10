@@ -167,6 +167,11 @@ export interface PlayerShotSlot {
   coreArmorBypass: boolean;
   /** Boss parts this shot may pass through before a boss part stops its pierce (Breach Cannon, Rail Cannon). */
   bossPartPierce: number;
+  /**
+   * Fired by a Module (Hijack Tether wingman): flat `damageSub` (no falloff), never runs the weapon's card hooks
+   * and, with `isShrapnel`, never touches boss parts.
+   */
+  moduleShot: boolean;
 }
 
 export interface EnemySlot {
@@ -411,6 +416,7 @@ export const PLAYER_SHOT_DEFAULTS = {
   orbitCenterPilot: -1,
   coreArmorBypass: false,
   bossPartPierce: 0,
+  moduleShot: false,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 
 export const ENEMY_DEFAULTS = {

@@ -565,7 +565,7 @@ describe('P1-3: Modal Tab / Shift+Tab focus trap & focus restoration', () => {
 describe('P1-4 + P1-6: CombatFrame single captions and the afterburner row', () => {
   it('keeps strictly ONE audio caption while the BossStrip banner is active and aligns miniboss_caution to [CHIME]', () => {
     const base = createHudFixture({ screen: 'combat' });
-    const p1: PilotHudSnapshot = { ...base.pilots[0], weaponId: 'wpn_flame', activeCooldownTicks: 120 };
+    const p1: PilotHudSnapshot = { ...base.pilots[0], weaponId: 'wpn_flame', modules: ['sys_active_afterburner'], activeCooldownTicks: 120 };
     const snap = createHudFixture({
       screen: 'combat',
       pilots: [p1, base.pilots[1]],

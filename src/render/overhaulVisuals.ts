@@ -33,7 +33,8 @@ export const OVERHAUL_BITS = {
 } as const;
 
 type ShotView = Readonly<
-  Pick<PlayerShotSlot, 'active' | 'weaponId' | 'shotBehavior' | 'anchorState' | 'genDepth' | 'upgradeMask' | 'isInterceptor'>
+  Pick<PlayerShotSlot, 'active' | 'weaponId' | 'shotBehavior' | 'anchorState' | 'genDepth' | 'upgradeMask' | 'isInterceptor'> &
+    Partial<Pick<PlayerShotSlot, 'moduleShot'>>
 >;
 
 /** N2 `ANCHOR` hazard planted on the field (rendered on L5 at `<= 40%` alpha, never on L4). */
@@ -56,7 +57,7 @@ export function isSupernovaCrownShot(s: ShotView): boolean {
   return s.weaponId === 'wpn_flamer' && isLiveFuse(s) && (s.upgradeMask & OVERHAUL_BITS.flamerSupernova) !== 0;
 }
 
-/** Compact escort-drone routed shot (Point-Defense Drone interceptor). */
+/** Compact escort-drone routed shot (Point-Defense Drone interceptor, Hijack Tether wingman round). */
 export function isCompactDroneShot(s: ShotView): boolean {
-  return s.isInterceptor;
+  return s.isInterceptor || s.moduleShot === true;
 }

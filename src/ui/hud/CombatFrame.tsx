@@ -41,6 +41,7 @@ import { V8WingCabinet, resolveActiveBossDossier } from './V8WingCabinet'; // p6
 import { activeOverlay } from '../overlays/visibility';
 import '../styles/r2Presentation.css';
 import { TouchControls } from './TouchControls';
+import { fittedActiveModule, formatBombStock } from './activeModule';
 import { useTouchLayout } from '../useTouchLayout';
 
 export interface CombatFrameProps {
@@ -305,10 +306,13 @@ function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all'
   );
 }
 
-/** ACTIVE-dash row: shown while the Afterburner module is fitted or its cooldown is cycling. */
+/** ACTIVE row: shown while any Active Module is fitted or its cooldown is cycling. */
 export function showActiveRow(p: Pick<PilotHudSnapshot, 'modules' | 'activeCooldownTicks'>): boolean {
-  return p.modules.includes('sys_active_afterburner') || p.activeCooldownTicks > 0;
+  return fittedActiveModule(p.modules) !== null || p.activeCooldownTicks > 0;
 }
+
+/** Stasis Field needs a quarter gauge (30 of 120 ticks) to open the bubble. */
+const STASIS_START_PERCENT = 25;
 
 function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSnapshot }) {
   const slot = p.pilot === 0 ? 'p1' : 'p2';
@@ -318,6 +322,7 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
   const lockout = p.capacitorLockoutTicks > 0;
   const capTone = lockout ? 'crimson' : p.capacitorPercent >= 100 ? 'cyan' : 'emerald';
   const benched = p.status === 'SittingOut' || p.status === 'Eliminated' || !p.active;
+  const activeModule = fittedActiveModule(p.modules);
   const levelUp = useLevelUpFlash(p, s);
   const pipTrack = usePowerPipTrack(p, s);
   const levelPunchActive = pipTrack.levelPunchStartTick !== null;
@@ -385,7 +390,16 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
             </span>
           ) : (
             <>
-              <Pips states={pipStates(p.bombs, p.maxBombs)} tone="amber" label="Bombs" testId={`hud-bombs-${slot}`} />
+              {p.halfCharges ? (
+                <Pips
+                  states={pipStates(p.bombs, p.maxBombs * 2)}
+                  tone="amber"
+                  label={`Half-charges (${formatBombStock(p)} bombs)`}
+                  testId={`hud-bombs-${slot}`}
+                />
+              ) : (
+                <Pips states={pipStates(p.bombs, p.maxBombs)} tone="amber" label="Bombs" testId={`hud-bombs-${slot}`} />
+              )}
               <span className="fs-frag" title="Bomb fragment">
                 +<Gauge percent={p.bombFragmentPercent} tone="amber" segments={5} label="Bomb fragment" className="is-mini" />
               </span>
@@ -529,8 +543,17 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
         )}
         {showActiveRow(p) && (
           <div className="fs-avionics" data-testid={`hud-active-${slot}`}>
-            <span className="fs-readout-label">AFTERBURNER</span>
-            {p.activeCooldownTicks > 0 ? (
+            <span className="fs-readout-label">{activeModule?.label ?? 'ACTIVE'}</span>
+            {activeModule?.hold ? (
+              <Gauge
+                percent={p.stasisPercent}
+                tone={p.stasisActive ? 'cyan' : p.stasisPercent >= STASIS_START_PERCENT ? 'emerald' : 'amber'}
+                segments={6}
+                label="Stasis gauge"
+                className="is-mini"
+                testId={`hud-stasis-${slot}`}
+              />
+            ) : p.activeCooldownTicks > 0 ? (
               <span className="fs-dim">{formatSeconds(p.activeCooldownTicks)}</span>
             ) : (
               <span className="tone-emerald">READY</span>
@@ -812,7 +835,7 @@ function TouchHud({
           </span>
           {p1.maxBombs > 0 ? (
             <span className="fs-touch-metric is-bombs">
-              <span className="fs-touch-k">B</span> <b>{p1.bombs}</b>
+              <span className="fs-touch-k">B</span> <b>{formatBombStock(p1)}</b>
             </span>
           ) : (
             <span className="fs-touch-metric is-nobay">NO BAY</span>

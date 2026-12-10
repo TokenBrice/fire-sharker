@@ -2,8 +2,9 @@
  * Player weapons (Step 4): the 5 weapon-bound aircraft fire their Lv 1–6 tier through
  * `WEAPON_BEHAVIORS` (Overhaul plan + N1/N2/N3 primitives), with exact fractional cadence
  * (`cadenceAccumBps`), the +20% fractional Cryo chill cooldown, victory / takeoff ceasefire
- * and the Point-Defense Drone module (ordnance-only interceptor darts). Weapon swap and
- * every wingman / Swarm module are retired in v0.7.
+ * and the Point-Defense Drone module (ordnance-only interceptor darts). A live Phantom Echo moves the
+ * volley origin to the hologram (the drone stays on the plane). Weapon swap and every v0.6 wingman / Swarm
+ * module are retired in v0.7.
  */
 import type { ContentRegistry } from '@content/types';
 import { BPS_ONE, CHILL_COOLDOWN_BPS, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
@@ -76,14 +77,28 @@ function fireWeapon(
   const volley = VOLLEYS[p.pilot];
   volley.volleyOrdinal = p.volleyCounter + 1;
   FIRE_PARAMS.hardRangeCapFx = tierDef.hardRangeCapFx ?? registry.weapons[p.weaponId].hardRangeCapFx ?? 0;
+  // Phantom Echo: while the hologram lives the volley leaves from it. `fire()` reads the origin from `p.x` / `p.y`,
+  // so they hold the echo position for this one call only (orbiters, rings and links stay on the plane in `stepPilot`).
+  const planeX = p.x;
+  const planeY = p.y;
+  const fromEcho = p.echoTicks > 0;
+  if (fromEcho) {
+    p.x = p.echoX;
+    p.y = p.echoY;
+  }
   WEAPON_BEHAVIORS[p.weaponId].fire(ctx, p, tierDef, FIRE_PARAMS, volley);
+  const originX = p.x;
+  const originY = p.y;
+  p.x = planeX;
+  p.y = planeY;
   p.fireCooldownTicks = applyChillCooldown(p, applyOverhaulCadence(p, tierDef.cooldownTicks, volley.cadenceBonusBps));
   const ev = pushEvent(world.events, 'player_shot_fired', world.tick, p.pilot);
   if (ev === null) return;
   ev.weapon = p.weaponId;
-  ev.xFx = p.x;
-  ev.yFx = p.y;
+  ev.xFx = originX;
+  ev.yFx = originY;
   ev.value = p.weaponLevel;
+  if (fromEcho) ev.kind = 'echo';
 }
 
 /** Squared distance from `b` to pilot `g`, or `-1` when `g` is not a live guard or `b` is outside `rangeFx`. */

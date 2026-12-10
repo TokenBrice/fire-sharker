@@ -2,7 +2,8 @@
  * Refit v2 (docs/plans/refit-v2.md §5) — one focused deterministic sim test per live Module mechanic:
  * Afterburner dispatch, Strafe Rails, Knife-Edge, Tractor Focus, Heavy Plating, Reactive Armor, Ramming Prow
  * (incl. the dash sweep), Graze Battery (incl. the co-op hand-off), Point-Defense partner cover, Gold Rush and
- * Demolition Charges. Echo / Stasis / Hijack / Carpet Run / Split Charges / Salvage Rig are catalog-only in W1.
+ * Demolition Charges. Echo / Stasis / Hijack / Carpet Run / Split Charges / Salvage Rig (W2) live in
+ * `actives.test.ts` and `warheads.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
@@ -134,7 +135,7 @@ function primeGraze(p: PlayerState, focused: boolean): void {
 /* ------------------------------------------------------------------ */
 
 describe('Refit v2 — Afterburner (the single ACTIVE dispatch point)', () => {
-  it('ACTIVE starts the dash only with Afterburner held; the catalog-only Actives (Echo / Stasis / Hijack) do nothing yet', () => {
+  it('ACTIVE starts the dash only with Afterburner held; Echo / Stasis / Hijack never dash or touch its cooldown', () => {
     const burner = makeWorld({ modules: ['sys_active_afterburner'] });
     stepInputAndTimers(burner, INPUT_BIT.ACTIVE, 0);
     expect(p1(burner).dashTicksRemaining).toBe(SYSTEM_MODULE_PARAMS.afterburnerDashTicks);

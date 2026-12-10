@@ -18,6 +18,7 @@ import {
   MAX_CAPACITOR_BONUS_BPS,
   MIN_CHARGE_RECHARGE_TICKS_V4,
   PLAYER_PICKUP_R_FX,
+  SYS_FLAG,
 } from '@sim/constants';
 
 export type { PilotStatBlock, V07PilotStatTables } from '@content/v07SimTypes';
@@ -86,6 +87,16 @@ export function effectiveMaxShieldCharges(p: PilotStatsView): number {
 
 export function effectiveMaxBombs(p: PilotStatsView): number {
   return p.combatStats.maxBombs;
+}
+
+/** Split Charges (`SPLIT_CHARGES`): `PlayerState.bombs` counts half-charges. */
+export function usesHalfCharges(p: PilotStatsView): boolean {
+  return (p.combatStats.systemFlags & SYS_FLAG.SPLIT_CHARGES) !== 0;
+}
+
+/** Held-bomb ceiling in stock units: the chassis bay, doubled into half-charges under Split Charges. */
+export function effectiveBombStockCap(p: PilotStatsView): number {
+  return usesHalfCharges(p) ? p.combatStats.maxBombs * 2 : p.combatStats.maxBombs;
 }
 
 function clampCapBonus(bps: number): number {

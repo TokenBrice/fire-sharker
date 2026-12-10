@@ -2,7 +2,8 @@
  * Economy & pickups (canonical Step 10): the sortie multiplier, pure Score crediting
  * (every reward yield is Score in v0.7), power-icon tiering with surplus payouts,
  * pickup flight (Tractor Focus magnet while focused, collection, medal chain & raw-medal Extends;
- * Gold Rush raises the shared chain cap and resets it on a miss).
+ * Gold Rush raises the shared chain cap and resets it on a miss; Salvage Rig shield cells pay their collector;
+ * Split Charges bomb pickups add two half-charges).
  */
 import type { ContentRegistry, WeaponLevel } from '@content/types';
 import {
@@ -24,7 +25,13 @@ import {
 import { clampInt, divTrunc, fxAimVelocity, fxWithinRadius, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { allocPickup, freeSlot, type PickupKind } from '@sim/state/pools';
-import { effectivePickupCollectRadiusFx, effectiveTractorRadiusFx, hasSystemFlag } from '@sim/state/pilotStats';
+import {
+  effectiveBombStockCap,
+  effectivePickupCollectRadiusFx,
+  effectiveTractorRadiusFx,
+  hasSystemFlag,
+  usesHalfCharges,
+} from '@sim/state/pilotStats';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { creditCapacitor } from './capacitor';
 import { isPilotFocused } from './movement';
@@ -249,7 +256,7 @@ export function isPilotInSortie(p: PlayerState): boolean {
  * live only while the pilot is focused; 0 = no magnet.
  */
 function magnetRadiusForPickup(world: WorldState, p: PlayerState, kind: PickupKind): number {
-  if (kind !== 'medal' && kind !== 'power' && kind !== 'bomb' && (kind as string) !== 'shield_cell') return 0;
+  if (kind !== 'medal' && kind !== 'power' && kind !== 'bomb' && kind !== 'shield_cell') return 0;
   if (!isPilotFocused(world, p)) return 0;
   return effectiveTractorRadiusFx(p);
 }
@@ -267,10 +274,11 @@ export function medalChainMaxBps(world: WorldState): number {
   return isGoldRushActive(world) ? SYSTEM_MODULE_PARAMS.goldRushChainMaxBps : MEDAL_CHAIN_MAX_BPS;
 }
 
-/** Credits a kill's Capacitor to every pilot still in the sortie. */
+/** Credits a kill's Capacitor to every pilot still in the sortie (Salvage Rig pilots take none: kills pay them in cells). */
 export function creditKillCapacitor(world: WorldState, capacitorValue: number): void {
   for (const pl of world.players) {
     if (!pl.active || pl.status === 'SittingOut' || pl.status === 'Eliminated') continue;
+    if (hasSystemFlag(pl, SYS_FLAG.SALVAGE_RIG)) continue;
     creditCapacitor(world, pl, capacitorValue, 'kill');
   }
 }
@@ -353,7 +361,9 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number,
       break;
     }
     case 'bomb': {
-      const maxBombs = collector.combatStats.maxBombs;
+      // Split Charges: the stock counts half-charges, so a bomb pickup is worth two.
+      const maxBombs = effectiveBombStockCap(collector);
+      const units = usesHalfCharges(collector) ? 2 : 1;
       if (maxBombs <= 0) {
         // No bomb bay (Volt Wasp): never wasted — pays Score and raw Capacitor through the normal gates.
         const shieldFull = collector.shieldCharges >= collector.combatStats.maxShieldCharges;
@@ -362,10 +372,14 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number,
       } else if (collector.bombs >= maxBombs) {
         addScore(world, 1_000, registry);
       } else {
-        collector.bombs = minInt(maxBombs, collector.bombs + 1);
+        collector.bombs = minInt(maxBombs, collector.bombs + units);
       }
       break;
     }
+    case 'shield_cell':
+      // Salvage Rig cell: whoever collects it banks its Capacitor through the normal gates.
+      creditCapacitor(world, collector, pk.value, 'cell');
+      break;
     case 'retrofit_crate': {
       const e = pushEvent(world.events, 'pickup_collected', world.tick, collector.pilot);
       if (e !== null) {
