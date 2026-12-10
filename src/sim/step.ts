@@ -16,6 +16,7 @@ import {
   stepBombsAndDeathbombs,
   stepCollisionsShatterAndBeacons,
   stepGrazeRing,
+  stepHijackWingmen,
   stepPlayerDamageAndKills,
 } from './systems/combat';
 import { addScore, stepPickupsAndEconomy } from './systems/economy';
@@ -237,6 +238,8 @@ export function stepWorld(
   stepMotionAndEnemyAI(world, registry, ctx);
   stepBossAI(world, registry);
   syncBoundBossBeams(world);
+  // 5b. Hijack Tether wingmen: escort volleys, then the ram (boss parts through the bomb cap).
+  stepHijackWingmen(world, registry);
   // 6. Boss armor snapshot, then bombs & deathbombs.
   snapshotBossArmorAtTickStart(world);
   stepBombsAndDeathbombs(world, pressed, held, registry);

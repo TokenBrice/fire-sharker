@@ -35,6 +35,7 @@ import {
 import { pushEvent } from '../state/events';
 import { allocEnemyBullet, freeSlot, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '../state/pools';
 import type { PlayerState, WorldState } from '../state/world';
+import { pushActiveSlowFields } from './actives';
 import { clearSlowFields, jamTimerAdvances } from './overhaulCore';
 import { applySplineStep, recordFormationEscape, resolveSplinePath, splineBaseSpeedFx } from './timeline';
 import { ACE_AMBUSH_DASH_MULT_FX, ACE_AMBUSH_EXIT_MIN_FX, ACE_LOOP_MIN_SPEED_FX } from './spawnLeadIn';
@@ -271,8 +272,8 @@ function nearestAlivePilot(world: WorldState, x: number, y: number): PlayerState
 
 /**
  * Refit v2 decoy seam: aim point for a non-boss, non-boss-add `'aimed'` volley. Starts at `target` and switches to
- * the nearest live echo decoy (`echoTicks > 0` on an Alive pilot) when one is closer to the muzzle than `target`.
- * Inert in Wave 1 (no card plants an echo yet). Writes `DECOY_AIM` (module scratch: zero allocation).
+ * the nearest live Phantom Echo (`echoTicks > 0` on an Alive pilot) when one is closer to the muzzle than `target`.
+ * Writes `DECOY_AIM` (module scratch: zero allocation).
  */
 const DECOY_AIM = { x: 0, y: 0 };
 function resolveAimPoint(world: WorldState, originX: number, originY: number, target: PlayerState, decoyEligible: boolean): void {
@@ -1170,8 +1171,9 @@ function stepHazards(world: WorldState): void {
 }
 
 export function stepMotionAndEnemyAI(world: WorldState, registry: ContentRegistry, ctx: V07ShotEmitterContext): void {
-  // Slow fields are rebuilt every tick by the cards' `stepPilot` hooks.
+  // Slow fields are rebuilt every tick: Stasis bubbles first, then the cards' `stepPilot` hooks.
   clearSlowFields(world);
+  pushActiveSlowFields(world);
   stepPlayerShots(world, ctx);
   const uidBeforeEnemies = world.nextUid;
   stepEnemies(world, registry);

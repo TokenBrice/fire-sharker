@@ -157,6 +157,47 @@ export const SYSTEM_MODULE_PARAMS = {
   afterburnerDashTicks: 12,
   afterburnerDashSpeedBps: 26_000,
   afterburnerCooldownTicks: 120,
+  /** `PHANTOM_ECHO` (tap): 180t hologram at the tap point that the weapon fires from; 480t cooldown from the tap. */
+  echoTicks: 180,
+  echoCooldownTicks: 480,
+  /**
+   * `STASIS_FIELD` (hold): 56 px bubble slowing enemy bullets to 40%. Gauge 120t full (stored in thirds: drain 3 per
+   * held tick, refill 1 per released tick = 1 tick per 3), starts full every sector, needs 30t to start; grazes of
+   * bullets inside your bubble pay 2x (multiplies with Knife-Edge).
+   */
+  stasisGaugeMax: 360,
+  stasisGaugeStart: 90,
+  stasisDrainPerTick: 3,
+  stasisRadiusFx: 14_336,
+  stasisScaleBps: 4_000,
+  stasisGrazeMult: 2,
+  /**
+   * `HIJACK_TETHER` (tap): captures the nearest non-boss air craft (max HP <= 200, no supply / drop carriers or
+   * mini-bosses) within 80 px as a kill; the wingman escorts 360t 24 px off your wing (2 x 600 SubHp shots every 20t,
+   * non-boss only), then rams straight up for 8_000 SubHp (boss parts through the bomb cap). 420t cooldown from capture.
+   */
+  hijackRangeFx: 20_480,
+  hijackMaxHpSub: 20_000,
+  hijackEscortTicks: 360,
+  hijackWingOffsetFx: 6_144,
+  hijackFlySpeedFx: 2_048,
+  hijackFirePeriodTicks: 20,
+  hijackShotDamageSub: 600,
+  hijackShotSpeedFx: 2_304,
+  hijackRamDamageSub: 8_000,
+  hijackRamSpeedFx: 3_072,
+  hijackRamRadiusFx: 2_560,
+  hijackCooldownTicks: 420,
+  /** `CARPET_RUN`: 6 blasts of 28 px walk from the plane to the top of the screen, one every 8t (3 with Split Charges). */
+  carpetBlasts: 6,
+  carpetRadiusFx: 7_168,
+  carpetIntervalTicks: 8,
+  /** `SPLIT_CHARGES`: stock counts half-charges (x2 bay); a half blast covers 90 px, half boss damage, 45t i-frames. */
+  splitBlastRadiusFx: 23_040,
+  splitIframeTicks: 45,
+  /** `SALVAGE_RIG`: the holder's kills pay 0 Capacitor; air and heavy ground kills drop a 1.5x shield cell. */
+  salvageCellBps: 15_000,
+  salvageHeavyGroundMinHpSub: 20_000,
   /** `KNIFE_EDGE`: focused graze ring 8 px; focused grazes pay 3x Capacitor, Score and bomb fragments. */
   knifeEdgeGrazeRadiusFx: 2_048,
   knifeEdgeGrazeMult: 3,

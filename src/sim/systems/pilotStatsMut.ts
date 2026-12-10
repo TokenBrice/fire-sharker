@@ -17,6 +17,8 @@ import {
   MAX_CAPACITOR_BONUS_BPS,
   MIN_CHARGE_RECHARGE_TICKS_V4,
   PLAYER_PICKUP_R_FX,
+  SYS_FLAG,
+  SYSTEM_MODULE_PARAMS,
 } from '@sim/constants';
 import { clampInt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import {
@@ -27,6 +29,7 @@ import {
   MAX_TRACTOR_RADIUS_FX,
   MIN_CAPACITOR_BONUS_BPS,
   MIN_SHATTER_LOCKOUT_TICKS,
+  effectiveBombStockCap,
 } from '@sim/state/pilotStats';
 
 /** `u32` module mask width. */
@@ -111,5 +114,25 @@ export function derivePilotStats(
  */
 export function clampPilotResourcesToStats(pilot: { shieldCharges: number; bombs: number; combatStats: PilotStatBlock }): void {
   pilot.shieldCharges = clampInt(pilot.shieldCharges, 0, pilot.combatStats.maxShieldCharges);
-  pilot.bombs = clampInt(pilot.bombs, 0, pilot.combatStats.maxBombs);
+  pilot.bombs = clampInt(pilot.bombs, 0, effectiveBombStockCap({ combatStats: pilot.combatStats, moduleMask: 0 }));
+}
+
+/**
+ * Re-bases Module-unit resources after a re-derive from `prevFlags` (call before `clampPilotResourcesToStats`):
+ * gaining Split Charges turns each held bomb into two half-charges, losing it floors the halves back to whole bombs,
+ * and gaining Stasis Field installs a full gauge. Never grants anything else.
+ */
+export function rebaseModuleResources(
+  pilot: { bombs: number; stasisGauge?: number; combatStats: PilotStatBlock },
+  prevFlags: number,
+): void {
+  const flags = pilot.combatStats.systemFlags;
+  const hadSplit = (prevFlags & SYS_FLAG.SPLIT_CHARGES) !== 0;
+  const hasSplit = (flags & SYS_FLAG.SPLIT_CHARGES) !== 0;
+  if (hasSplit && !hadSplit) pilot.bombs *= 2;
+  else if (hadSplit && !hasSplit) pilot.bombs >>= 1;
+  const stasis = SYS_FLAG.STASIS_FIELD;
+  if (pilot.stasisGauge !== undefined && (flags & stasis) !== 0 && (prevFlags & stasis) === 0) {
+    pilot.stasisGauge = SYSTEM_MODULE_PARAMS.stasisGaugeMax;
+  }
 }

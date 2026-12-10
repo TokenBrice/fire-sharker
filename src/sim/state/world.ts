@@ -34,6 +34,8 @@ import {
   SCROLL_BASE_FX,
   SIM_SCHEMA_VERSION,
   SORTIE_MULT_MAX_BPS,
+  SYS_FLAG,
+  SYSTEM_MODULE_PARAMS,
   TICK_NEVER,
 } from '@sim/constants';
 import { clampInt, divFloor, divTrunc, fxFromInt } from '@sim/math/fixed';
@@ -182,13 +184,13 @@ export interface PlayerState {
   steerBps: number;
   /** Weapon-owned per-pilot scratch registers (8); each weapon file documents its map. Reset on sector start. */
   overhaulRegs: number[];
-  /* ---- Refit v2 Active Modules (inert until W2 M2) ---- */
-  /** Phantom Echo hologram. */
+  /* ---- Refit v2 Active Modules (`systems/actives.ts`) ---- */
+  /** Phantom Echo hologram (the weapon fires from (`echoX`, `echoY`) while `echoTicks > 0`). */
   echoX: number;
   echoY: number;
   echoTicks: number;
   echoCooldownTicks: number;
-  /** Stasis Field gauge / held state. */
+  /** Stasis Field gauge in thirds of a tick (`stasisGaugeMax` = 120 ticks) and held state. */
   stasisGauge: number;
   stasisActive: boolean;
   /** Hijack Tether wingman (`wingmanEnemyId` = the captured craft's enemy id; `wingmanPhase` 0 escort, 1 ram). */
@@ -200,6 +202,15 @@ export interface PlayerState {
   wingmanFireTimer: number;
   wingmanPhase: number;
   hijackCooldownTicks: number;
+  /* ---- Refit v2 Warheads (combat.ts) ---- */
+  /** Carpet Run in flight: blasts still to land, ticks to the next one, its centre and the per-blast climb. */
+  carpetBlastsLeft: number;
+  carpetTimer: number;
+  carpetX: number;
+  carpetY: number;
+  carpetStepFx: number;
+  /** Boss-part damage budget left for the run's remaining blasts (the bomb's capped budget at trigger time). */
+  carpetBudgetSub: number;
 }
 
 export interface BossMotionState {
@@ -678,6 +689,12 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
   wingmanFireTimer: NUM,
   wingmanPhase: NUM,
   hijackCooldownTicks: NUM,
+  carpetBlastsLeft: NUM,
+  carpetTimer: NUM,
+  carpetX: NUM,
+  carpetY: NUM,
+  carpetStepFx: NUM,
+  carpetBudgetSub: NUM,
 });
 const BOSS_MOTION_STATE: SchemaNode = schemaObj<BossMotionState>({
   waypointIndex: NUM,
@@ -1167,6 +1184,12 @@ function createPlayer(
     wingmanFireTimer: 0,
     wingmanPhase: 0,
     hijackCooldownTicks: 0,
+    carpetBlastsLeft: 0,
+    carpetTimer: 0,
+    carpetX: 0,
+    carpetY: 0,
+    carpetStepFx: 0,
+    carpetBudgetSub: 0,
   };
 }
 
@@ -1175,7 +1198,8 @@ export const OVERHAUL_REG_COUNT = 8;
 
 /**
  * Sector-start reset of the per-pilot Refit v2 transients (Overhaul registers, Focus / movement counters,
- * Phantom Echo hologram, Hijack wingman). Cooldowns and the Stasis gauge carry over like other pilot timers.
+ * Phantom Echo hologram, Hijack wingman, a Carpet Run in flight). Active cooldowns carry over like other pilot
+ * timers; a Stasis Field pilot starts every sector with a full gauge.
  */
 export function resetPilotOverhaulSectorState(p: PlayerState): void {
   for (let i = 0; i < p.overhaulRegs.length; i++) p.overhaulRegs[i] = 0;
@@ -1191,6 +1215,10 @@ export function resetPilotOverhaulSectorState(p: PlayerState): void {
   p.wingmanFireTimer = 0;
   p.wingmanPhase = 0;
   p.stasisActive = false;
+  if ((p.combatStats.systemFlags & SYS_FLAG.STASIS_FIELD) !== 0) p.stasisGauge = SYSTEM_MODULE_PARAMS.stasisGaugeMax;
+  p.carpetBlastsLeft = 0;
+  p.carpetTimer = 0;
+  p.carpetBudgetSub = 0;
 }
 
 function idleFormationSlot(): FormationSlot {

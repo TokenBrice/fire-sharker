@@ -209,7 +209,7 @@ function shatterHit(world: WorldState): void {
 /* ------------------------------------------------------------------ */
 
 describe('zero-credit capacitor gates', () => {
-  const SOURCES: readonly CapSource[] = ['trickle', 'graze', 'kill', 'medal', 'close_kill'];
+  const SOURCES: readonly CapSource[] = ['trickle', 'graze', 'kill', 'medal', 'close_kill', 'cell'];
 
   const GATES: readonly { readonly name: string; readonly apply: (p: PlayerState, world: WorldState) => void }[] = [
     { name: 'iFrames', apply: (p) => void (p.iFrames = BOMB_POST_BLAST_IFRAMES_TICKS) },
@@ -223,6 +223,7 @@ describe('zero-credit capacitor gates', () => {
     kill: 30_000,
     medal: CAPACITOR_MEDAL_BASE,
     close_kill: 60_000,
+    cell: 45_000,
   };
 
   for (const gate of GATES) {

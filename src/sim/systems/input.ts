@@ -1,15 +1,16 @@
 /**
  * Edge-latched input + per-tick pilot timers: autofire toggle, shield-charge mint
  * (`effectiveMinRechargeTicks` floor), chill decay, and the ACTIVE module dispatch
- * (`dispatchActiveModule`: the held Active decides what ACTIVE does; the Point-Defense drone
- * fires from the weapon step). Weapon swap is retired with secondary weapons; `INPUT_BIT.SWAP`
- * keeps its bit position unused.
+ * (`dispatchActiveModule` in `actives.ts`: the held Active decides what an ACTIVE tap or hold does; the
+ * Point-Defense drone fires from the weapon step). Weapon swap is retired with secondary weapons;
+ * `INPUT_BIT.SWAP` keeps its bit position unused.
  */
-import { GAUGE_FULL, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
-import { DIR8_X, DIR8_Y, DIR_UP, fxMul, maxInt, scaleBps } from '@sim/math/fixed';
+import { GAUGE_FULL } from '@sim/constants';
+import { maxInt } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
-import { effectiveMaxShieldCharges, effectiveMinRechargeTicks, hasSystemFlag } from '@sim/state/pilotStats';
-import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
+import { effectiveMaxShieldCharges, effectiveMinRechargeTicks } from '@sim/state/pilotStats';
+import { INPUT_BIT, type WorldState } from '@sim/state/world';
+import { dispatchActiveModule, tickActiveTimers } from './actives';
 
 export interface InputFrame {
   pressed: [number, number];
@@ -17,34 +18,6 @@ export interface InputFrame {
 }
 
 const INPUT_MASK = 0xffff;
-const DIR_MASK = INPUT_BIT.UP | INPUT_BIT.DOWN | INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
-
-/** Starts an Afterburner dash toward the held direction (no direction dashes upward); 0 i-frames. */
-function startAfterburnerDash(world: WorldState, p: PlayerState, mask: number): void {
-  const heldDir = mask & DIR_MASK;
-  const dir = (DIR8_X[heldDir] ?? 0) === 0 && (DIR8_Y[heldDir] ?? 0) === 0 ? DIR_UP : heldDir;
-  const dashSpeed = scaleBps(p.combatStats.moveSpeedFx, SYSTEM_MODULE_PARAMS.afterburnerDashSpeedBps);
-  p.dashTicksRemaining = SYSTEM_MODULE_PARAMS.afterburnerDashTicks;
-  p.dashVx = fxMul(DIR8_X[dir] ?? 0, dashSpeed);
-  p.dashVy = fxMul(DIR8_Y[dir] ?? 0, dashSpeed);
-  p.activeCooldownTicks = SYSTEM_MODULE_PARAMS.afterburnerCooldownTicks;
-  const e = pushEvent(world.events, 'avionics_activated', world.tick, p.pilot);
-  if (e !== null) {
-    e.kind = 'afterburner';
-    e.xFx = p.x;
-    e.yFx = p.y;
-  }
-}
-
-/**
- * Single ACTIVE-button dispatch point (≤ 1 Active per pilot, so exactly one branch can match). Afterburner dashes;
- * Phantom Echo, Stasis Field and Hijack Tether are inert until their Refit v2 W2 mechanics land here.
- * `rising` / `mask` are this tick's edge and held inputs; callers gate on Alive, cooldown and victory grace.
- */
-function dispatchActiveModule(world: WorldState, p: PlayerState, rising: number, mask: number): void {
-  if ((rising & INPUT_BIT.ACTIVE) === 0 || p.activeCooldownTicks !== 0) return;
-  if (hasSystemFlag(p, SYS_FLAG.AFTERBURNER_DASH)) startAfterburnerDash(world, p, mask);
-}
 
 /**
  * v0.8 R2: latches rising-edge inputs pressed during a hit-stop freeze so a tap-and-release strictly
@@ -109,8 +82,10 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
       }
     }
 
-    // ACTIVE button: the held Active Module (Afterburner: 12t dash at 2.6x speed, 120t cooldown, 0 i-frames).
-    if (!inBossVictoryGrace && p.status === 'Alive') dispatchActiveModule(world, p, rising, mask);
+    // ACTIVE button: the held Active Module (taps: Afterburner / Phantom Echo / Hijack Tether; hold: Stasis Field).
+    tickActiveTimers(p);
+    const canAct = !inBossVictoryGrace && p.status === 'Alive';
+    if (p.active) dispatchActiveModule(world, p, canAct ? rising : 0, canAct ? held[pilot] : 0);
   }
 
   return { pressed, held };

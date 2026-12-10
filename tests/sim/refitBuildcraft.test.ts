@@ -793,7 +793,7 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
     expect(world.economy.rawMedalsCollected).toBe(1);
   });
 
-  it('Warhead Modules keep the standard bomb: no napalm pools, no shrapnel shards, no EMP payout (Carpet Run / Split Charges land in W2)', () => {
+  it('Warhead Modules spawn no napalm pools, shrapnel shards or EMP payout (Carpet Run + Split Charges walk a 3-blast run)', () => {
     const world = liveWorld({ weapons: ['wpn_flamer', null] });
     const p = world.players[0];
     installPilotModules(p, ['sys_warhead_carpet_run', 'sys_warhead_split_charges', 'sys_warhead_demolition'], REG);
@@ -817,7 +817,8 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
     expect(p.bombHolding).toBe(false);
     const detonations = getEvents(world.events).filter((e) => e.type === 'bomb_detonated');
     expect(detonations.length).toBeGreaterThan(0);
-    for (const e of detonations) expect(e.type === 'bomb_detonated' && e.kind).toBe('standard');
+    for (const e of detonations) expect(e.type === 'bomb_detonated' && e.kind).toBe('carpet');
+    expect(p.carpetBlastsLeft).toBe(2); // 3 half-charge blasts, the first already landed on the plane
     expect(world.pools.enemyBullets.filter((b) => b.active)).toHaveLength(0);
     expect(world.pools.hazards.filter((h) => h.active && h.kind === 'napalm')).toHaveLength(0);
     expect(world.pools.playerShots.filter((s) => s.active && s.isBombShrapnel)).toHaveLength(0);

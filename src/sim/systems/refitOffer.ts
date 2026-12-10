@@ -39,7 +39,7 @@ import { clampInt, minInt } from '@sim/math/fixed';
 import { LOOT_RNG_SALT, createRng, hash32, nextInt } from '@sim/math/rng';
 import { MAX_SHIELD_CHARGES_V4 } from '@sim/state/pilotStats';
 import type { PilotStatus } from '@sim/state/world';
-import { clampPilotResourcesToStats, derivePilotStats } from '@sim/systems/pilotStatsMut';
+import { clampPilotResourcesToStats, derivePilotStats, rebaseModuleResources } from '@sim/systems/pilotStatsMut';
 
 /* ------------------------------------------------------------------ */
 /* Tuning constants (parity pinned against @content/* in refitOffer.test.ts) */
@@ -128,6 +128,8 @@ export interface RefitPilotView {
   moduleRerollsRemaining: number;
   shieldCharges: number;
   bombs: number;
+  /** Stasis Field gauge (filled when the Module is installed; optional for stat-only views). */
+  stasisGauge?: number;
   /** Resolved stat block (rewritten by `derivePilotStats` on every module change). */
   combatStats: PilotStatBlock;
 }
@@ -335,7 +337,9 @@ function deriveEquipped(pilot: RefitPilotView, tables: V07RefitTables): void {
   let mask = 0;
   for (const id of pilot.modules) mask |= 1 << tables.systemModules[id].ordinal;
   pilot.moduleMask = mask >>> 0;
+  const prevFlags = pilot.combatStats.systemFlags;
   derivePilotStats(pilot.combatStats, pilot.weaponId, pilot.moduleMask, tables);
+  rebaseModuleResources(pilot, prevFlags);
   clampPilotResourcesToStats(pilot);
 }
 
@@ -360,7 +364,9 @@ export function installPilotModules(pilot: RefitPilotView, modules: readonly Sys
     pilot.modules.push(id);
   }
   pilot.moduleMask = mask >>> 0;
+  const prevFlags = pilot.combatStats.systemFlags;
   derivePilotStats(pilot.combatStats, pilot.weaponId, pilot.moduleMask, tables);
+  rebaseModuleResources(pilot, prevFlags);
   clampPilotResourcesToStats(pilot);
 }
 

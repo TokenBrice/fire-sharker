@@ -58,6 +58,7 @@ import {
   MIN_CAPACITOR_BONUS_BPS,
   MIN_SHATTER_LOCKOUT_TICKS,
   createDefaultPilotStatBlock,
+  effectiveBombStockCap,
 } from '@sim/state/pilotStats';
 import type { PilotStatus } from '@sim/state/world';
 import { derivePilotStats } from '@sim/systems/pilotStatsMut';
@@ -246,7 +247,8 @@ function capViolation(pilot: TestPilot, weaponId: WeaponId): string | null {
   if (s.tractorRadiusFx > MAX_TRACTOR_RADIUS_FX) return 'tractor cap';
   if (plane.maxBombs === 0 && (s.maxBombs !== 0 || pilot.bombs !== 0)) return 'Wasp bomb lock';
   if (s.maxBombs > (weaponId === 'wpn_flamer' ? 4 : 3)) return 'maxBombs ceiling';
-  if (pilot.bombs > s.maxBombs || pilot.shieldCharges > s.maxShieldCharges) return 'held resources exceed max';
+  // Split Charges stores half-charges: its stock ceiling is twice the chassis bay.
+  if (pilot.bombs > effectiveBombStockCap(pilot) || pilot.shieldCharges > s.maxShieldCharges) return 'held resources exceed max';
   if (pilot.moduleMask !== moduleMaskOf(pilot.modules)) return 'moduleMask mismatch';
   if (pilot.modules.length > MAX_MODULE_BAYS) return 'bay count';
   if (pilot.modules.filter(isActive).length > MAX_ACTIVE_MODULES) return 'active count';
