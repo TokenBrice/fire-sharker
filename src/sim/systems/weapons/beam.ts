@@ -294,6 +294,12 @@ export const LEGACY_BEAM_BEHAVIOR: WeaponBehaviorHandler = {
   stepPilot() {
     // Legacy cards had no per-tick hook.
   },
+  onGraze() {
+    // Legacy cards had no graze hook.
+  },
+  onBomb() {
+    // Legacy cards had no bomb hook.
+  },
 
   hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
     return dmgSub;

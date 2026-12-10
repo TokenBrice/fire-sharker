@@ -467,6 +467,8 @@ describe('1B — mirrored code tables match @content/v07SimTypes and @content/we
         'onAnchorPulse',
         'stepOrbiters',
         'stepPilot',
+        'onGraze',
+        'onBomb',
         'hitDamageSub',
         'bossVolleyExpectation',
       ] as const) {

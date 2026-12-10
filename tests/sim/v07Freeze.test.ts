@@ -4,7 +4,7 @@
  *
  * Pins the exact contracted v0.7 invariants so every later wave changes them deliberately:
  *   - `CONTENT_HASH` literal (re-derived from the live contracted `BASE_CONTENT` tables at the re-freeze commit),
- *   - `SIM_SCHEMA_VERSION === 6`, `REPLAY_FORMAT_VERSION === 4` / `ReplayFileV4.formatVersion === 4`
+ *   - `SIM_SCHEMA_VERSION === 7` (Refit v2 state, docs/plans/refit-v2.md §4.2), `REPLAY_FORMAT_VERSION === 4` / `ReplayFileV4.formatVersion === 4`
  *     (type literal + recorder + runtime codecs),
  *   - every skip / todo / fixme in `tests/` is title-keyed in `tests/QUARANTINE.md`, zero `.only` modifiers,
  *     and the ledger holds ZERO rows from Golden Re-Freeze #1 onward.
@@ -44,10 +44,12 @@ const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
  * (`4_176_859_040`: 8 System Modules per run — S1/S3/S5 and C2 Zeppelins drop a medal cache instead of a Module crate,
  * par builds 0/1/3/4/6/7 Modules, all 18 Module values buffed, recharge floor 1_920 -> 1_680 — plus the C10 quad
  * turret moved to x = +30 with C10 HP 22_300 -> 26_700 bps and timeout 10_800 -> 7_200 t; every golden window is
- * byte-identical in gameplay state, so the goldens move only through `world.contentHash`).
- * Prior pins: v0.9 f1 `1_206_417_745`, v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
+ * byte-identical in gameplay state, so the goldens move only through `world.contentHash`), re-pinned by Refit v2 W1
+ * (`367_953_586`: 17 Modules in 6 bays with one Active, Focus/Flight/Role Overhaul family order with card logic gated to
+ * the base weapon until W2, schema 7 state; every golden moves because the new state fields are hashed).
+ * Prior pins: v0.9 g1 `4_176_859_040`, v0.9 f1 `1_206_417_745`, v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 4_176_859_040;
+const CONTENT_HASH_V07_REFREEZE_2 = 367_953_586;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */
@@ -67,11 +69,11 @@ describe('v0.7 Freeze — Golden Re-Freeze #2 invariants (G-golden-frozen)', () 
     }
   });
 
-  it('pins SIM_SCHEMA_VERSION === 6 at the type level and on a freshly created world', () => {
-    const schemaType: 6 = SIM_SCHEMA_VERSION;
-    expect(schemaType).toBe(6);
+  it('pins SIM_SCHEMA_VERSION === 7 at the type level and on a freshly created world', () => {
+    const schemaType: 7 = SIM_SCHEMA_VERSION;
+    expect(schemaType).toBe(7);
     const world = createWorldState(createV07WorldInit({ seed: 1, sectorId: 'sec_1_emerald_foothills' }));
-    expect(world.schemaVersion).toBe(6);
+    expect(world.schemaVersion).toBe(7);
   });
 
   it('pins ReplayFileV4.formatVersion === 4 (type literal, recorder, binary + JSON codecs reject everything else)', () => {
@@ -81,7 +83,7 @@ describe('v0.7 Freeze — Golden Re-Freeze #2 invariants (G-golden-frozen)', () 
     expect(constType).toBe(4);
     const replay = recordReplay();
     expect(replay.formatVersion).toBe(4);
-    expect(replay.simSchemaVersion).toBe(6);
+    expect(replay.simSchemaVersion).toBe(7);
     expect(replay.contentHash).toBe(CONTENT_HASH);
 
     const bytes = encodeReplayBinary(replay);

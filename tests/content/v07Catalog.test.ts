@@ -466,15 +466,6 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
 /* §2.2 Overhauls                                                      */
 /* ------------------------------------------------------------------ */
 
-/** Pre-Refit v2 family keys (still used by the Doctrine Kit block until the kit ids move with Refit v2). */
-const FAMILY_KEYS: Record<WeaponId, readonly [string, string, string]> = {
-  wpn_spread: ['flak', 'buckshot', 'ricochet'],
-  wpn_flame: ['napalm', 'backdraft', 'lance'],
-  wpn_beam: ['rail', 'arc', 'refr'],
-  wpn_seeker: ['macross', 'breach', 'salvo'],
-  wpn_flamer: ['hydra', 'nova', 'dragon'],
-};
-
 /** Refit v2 Overhaul family keys in grammar order: 0 Focus, 1 Flight, 2 Role (docs/plans/refit-v2.md §6). */
 const OVERHAUL_FAMILY_KEYS: Record<WeaponId, readonly [string, string, string]> = {
   wpn_spread: ['buckshot', 'slipstream', 'flak'],

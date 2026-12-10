@@ -474,6 +474,13 @@ export interface WeaponBehaviorHandler {
    */
   stepPilot(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void;
   /**
+   * Refit v2 graze hook: pilot `p` just grazed enemy bullet `b` (once per bullet per pilot; beams per graze
+   * cooldown), after the graze was paid. `b.sourceEnemyUid` names the shooter (`-1` = none).
+   */
+  onGraze(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, b: EnemyBulletSlot): void;
+  /** Refit v2 bomb hook: pilot `p` just detonated a bomb centred at (`xFx`, `yFx`). */
+  onBomb(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: number, yFx: number): void;
+  /**
    * Refit v2 hit-time damage hook for a primary (or child) shot about to strike `e`: receives the falloff-applied
    * SubHp and returns the SubHp to apply before armor, boss calibration and the boss rail (distance bands,
    * post-bounce bonuses). Return `dmgSub` unchanged when the card does not modify it.

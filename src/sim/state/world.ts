@@ -159,8 +159,6 @@ export interface PlayerState {
   cadenceAccumBps: number;
   /** Round-robin cursor for deterministic seeker target picks. */
   seekerRrIndex: number;
-  /** Tick until which a missed medal keeps the chain (`KILL_CHAIN_GRACE`). */
-  killChainGraceUntilTick: number;
   /** Volt Wasp: full-shield Capacitor overflow accumulator (every `600_000` pays a `+5,000` Score burst). */
   waspCapOverflowAccum: number;
   /** Fixed 16-slot live-safe beam graze ring: logical beam key (`-1` = free). */
@@ -637,7 +635,6 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
   bossDpsWindowDmgSub: NUM,
   cadenceAccumBps: NUM,
   seekerRrIndex: NUM,
-  killChainGraceUntilTick: NUM,
   waspCapOverflowAccum: NUM,
   beamGrazeBeamIds: arr(NUM),
   beamGrazeExpiresTicks: arr(NUM),
@@ -1134,7 +1131,6 @@ function createPlayer(
     bossDpsWindowDmgSub: 0,
     cadenceAccumBps: 0,
     seekerRrIndex: 0,
-    killChainGraceUntilTick: 0,
     waspCapOverflowAccum: 0,
     beamGrazeBeamIds,
     beamGrazeExpiresTicks,

@@ -1075,6 +1075,8 @@ export function createBaseWeaponBehavior(bareExpectation: BareVolleyExpectationF
       syncOrStepPilotOrbiters(ctx, p, null);
     },
     stepPilot() {},
+    onGraze() {},
+    onBomb() {},
     hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
       return dmgSub;
     },

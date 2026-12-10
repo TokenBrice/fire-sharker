@@ -566,6 +566,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     ev.xFx = p.x;
     ev.yFx = blastY;
   }
+  WEAPON_BEHAVIORS[p.weaponId].onBomb(getLiveOverhaulContext(world, registry), p, p.x, blastY);
   const blastIndex = allocHazard(world);
   if (blastIndex !== -1) {
     const h = at(world.pools.hazards, blastIndex);
@@ -1714,6 +1715,7 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
         e.xFx = b.x;
         e.yFx = b.y;
       }
+      WEAPON_BEHAVIORS[p.weaponId].onGraze(getLiveOverhaulContext(world, registry), p, b);
     }
   }
 }

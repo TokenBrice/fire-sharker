@@ -45,6 +45,8 @@ Replace it with your own handler. You may spread the base handler and override o
 | `onFuseTrigger` → `boolean` | Fuse payload. Return true to keep the primary flying |
 | `onAnchorPulse`, `stepOrbiters` | Anchor pulse; single orbiter owner (call `syncOrStepPilotOrbiters` exactly once) |
 | `stepPilot(ctx, p)` | **New.** Once per tick per active pilot, after shots move and before orbiters, enemy motion and enemy bullets. Charge counters, slow-field producers and planted nodes go here |
+| `onGraze(ctx, p, b)` | **New (integrator).** Pilot `p` just grazed enemy bullet `b` (after the graze was paid; once per bullet per pilot). `b.sourceEnemyUid` is the shooter (−1 = none) |
+| `onBomb(ctx, p, xFx, yFx)` | **New (integrator).** Pilot `p` just detonated a bomb centred at (`xFx`, `yFx`) |
 | `hitDamageSub(ctx, p, shot, e, dmg)` → `number` | **New.** Runs after range falloff and before armor, calibration and the boss rail. Return `dmg` unchanged when no card applies |
 | `bossVolleyExpectation(tables, tierDef, level, mask, geo, focused)` | See Calibration below |
 

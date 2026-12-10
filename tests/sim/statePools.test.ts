@@ -386,7 +386,6 @@ function populate(world: WorldState): void {
   p0.bossDpsWindowDmgSub = 123_456;
   p0.cadenceAccumBps = 400;
   p0.seekerRrIndex = 2;
-  p0.killChainGraceUntilTick = 900;
   p0.waspCapOverflowAccum = 600_000;
   p0.activeCooldownTicks = 50;
   p0.dashTicksRemaining = 4;
@@ -561,7 +560,6 @@ describe('WorldState schema', () => {
       (w) => void (w.players[1].bossDpsWindowDmgSub += 1),
       (w) => void (w.players[1].cadenceAccumBps += 1),
       (w) => void (w.players[1].seekerRrIndex += 1),
-      (w) => void (w.players[1].killChainGraceUntilTick += 1),
       (w) => void (w.players[1].waspCapOverflowAccum += 1),
       (w) => void (w.players[0].beamGrazeBeamIds[15] = w.players[0].beamGrazeBeamIds[15]! + 1),
       (w) => void (w.players[0].beamGrazeExpiresTicks[0] = w.players[0].beamGrazeExpiresTicks[0]! + 1),
