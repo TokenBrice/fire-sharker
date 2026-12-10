@@ -551,13 +551,21 @@ function cardFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mas
   return e;
 }
 
-/** Breach slug expectation (−1 when the slug does not fire): the ×3 slug on the straight-ahead lane in breach range. */
+/** The Breach slug's whole per-volley damage (`× BPS_ONE`): ×3 of the tier volley. */
+function breachSlugVolleySub(tables: V07WeaponTables, tierDef: WeaponTierDef): number {
+  return scaleBps(tierTotalSub(tierDef), breachSlugDamageBps(tables)) * BPS_ONE;
+}
+
+/**
+ * Geometric Breach slug expectation (−1 when the slug would not fire at this part alone): the ×3 slug on the
+ * straight-ahead lane in breach range. A real slug hit never comes here (see `bossVolleyExpectation`).
+ */
 function breachSlugExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, geo: BossHitGeometry): number {
   if (geo.ty >= geo.cy || !fxWithinRadius(geo.cx, geo.cy, geo.tx, geo.ty, breachRangeFx(tables) + geo.tr)) return -1;
   const centre = tierDef.emitters[0]!;
   const reach = laneCenterReachFx(breachSlugRangeFx(tables, centre), centre.speedFx, 0, BREACH_SLUG_RADIUS_FX);
   if (!laneHitsTarget(geo.cx, geo.cy - centre.muzzleOffsetFx, ANGLE_UP, BREACH_SLUG_RADIUS_FX, reach, geo)) return 0;
-  return scaleBps(tierTotalSub(tierDef), breachSlugDamageBps(tables)) * BPS_ONE;
+  return breachSlugVolleySub(tables, tierDef);
 }
 
 /** Declared condition swing (`Σ peak − Σ floor`, bps) of the owned ranks of `family`. */
@@ -725,11 +733,16 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     return divTrunc(level, total);
   },
 
-  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused) {
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, shotClass) {
     if (mask === 0) return fanVolleyExpectation(tierDef, BPS_ONE, BPS_ONE, 0, geo);
     if (focused && ownedRank(mask, FAMILY_FOCUS) >= 3) {
-      const slug = breachSlugExpectation(tables, tierDef, geo);
-      if (slug >= 0) return slug;
+      // A real hit models the volley that flew: whatever triggered it (this part or a stage add within 96 px), a slug
+      // hit is the whole ×3 slug and a pellet hit is the choked fan. Geometric queries pick by this part's range.
+      if (shotClass === BREACH_SLUG_CLASS) return breachSlugVolleySub(tables, tierDef);
+      if (shotClass === undefined) {
+        const slug = breachSlugExpectation(tables, tierDef, geo);
+        if (slug >= 0) return slug;
+      }
     }
     return cardFanExpectation(tables, tierDef, mask, focused, geo);
   },

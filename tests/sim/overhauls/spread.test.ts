@@ -736,23 +736,33 @@ describe('declared boss floor → peak of every legal end build', () => {
   });
 });
 
-/** Realized boss-part damage over 300 ticks of held fire at a pinned 20 px part (as in `v07Balance`). */
-function bossDamage(mask: number, distPx: number, focused: boolean, dxPx = 0): number {
+/**
+ * Realized boss-part damage over 300 ticks of held fire at a pinned 20 px part (as in `v07Balance`). `add` pins a
+ * stage air unit (`dxPx`, `distPx` ahead of the plane) that stays alive the whole run; only the part is measured.
+ */
+function bossDamage(mask: number, distPx: number, focused: boolean, dxPx = 0, add?: { dxPx: number; distPx: number }, extraInput = 0): number {
   const world = makeWorld(mask, { yPx: 346 });
   const p = world.players[0];
   const px = p.x;
   const py = p.y;
   const part = spawnEnemy(world, 135 + dxPx, 346 - distPx, { radiusPx: 20, bossPart: true });
+  const stage = add === undefined ? null : spawnEnemy(world, 135 + add.dxPx, 346 - add.distPx, { radiusPx: 10 });
   const ex = part.x;
   const ey = part.y;
   let measured = 0;
   for (let t = 0; t < 360; t++) {
     const before = part.hpSub;
-    stepWorld(world, focused ? FOCUS : FIRE, 0, QUIET);
+    stepWorld(world, (focused ? FOCUS : FIRE) | extraInput, 0, QUIET);
     if (t >= 60) measured += before - part.hpSub;
     pin([part], [ex], [ey]);
     part.active = true;
     part.hpSub = 2_000_000_000;
+    if (stage !== null) {
+      pin([stage], [stage.spawnX], [stage.spawnY]);
+      stage.active = true;
+      stage.hpSub = 2_000_000_000;
+      stage.jamUntilTick = 0;
+    }
     p.x = px;
     p.y = py;
   }
@@ -824,6 +834,31 @@ describe('realized boss band (D-076) and determinism', () => {
     geo.ty = fxFromInt(346 - 140);
     expect(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, fam(0, 3), geo, true)).toBe(LV6_VOLLEY_SUB * BPS_ONE);
   });
+
+  it('Breach slug fired at a stage add within 96 px but striking a boss part beyond it stays inside the band (slug model)', () => {
+    // The add (off the centre lane, so the bare fan still reaches the part) triggers the slug; the part sits past the
+    // 96 px trigger, so the hit must be calibrated as the slug, not as the choked fan the part alone would have drawn.
+    for (const mask of [fam(0, 3), fam(0, 3) | fam(1, 1), fam(0, 3) | fam(1, 2)]) {
+      for (const [addDist, addDx, partDist] of [
+        [50, 30, 120],
+        [60, -30, 130],
+        [70, 30, 140],
+        [55, -25, 125],
+      ] as const) {
+        const add = { dxPx: addDx, distPx: addDist };
+        // Held still (the floor side) and strafing (SLIPSTREAM moving: the peak side; the plane is re-pinned each tick).
+        for (const extra of [0, INPUT_BIT.RIGHT]) {
+          const bare = bossDamage(0, partDist, true, 0, add, extra);
+          const dmg = bossDamage(mask, partDist, true, 0, add, extra);
+          const ratio = dmg / bare;
+          const label = `mask 0b${mask.toString(2)} add @${addDist}px dx${addDx}, part @${partDist}px ${extra === 0 ? 'still' : 'moving'} ratio ${ratio.toFixed(3)}`;
+          expect(dmg, label).toBeGreaterThan(0);
+          expect(ratio, label).toBeGreaterThanOrEqual(0.85);
+          expect(ratio, label).toBeLessThanOrEqual(1.6);
+        }
+      }
+    }
+  }, 90_000);
 
   it('two identical co-op runs with every family in play hash identically', () => {
     const run = (): number[] => {

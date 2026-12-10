@@ -413,6 +413,7 @@ interface BossScaleCacheEntry {
   level: number;
   mask: number;
   focused: boolean;
+  shotClass: number;
   cx: number;
   cy: number;
   tx: number;
@@ -422,8 +423,8 @@ interface BossScaleCacheEntry {
 }
 
 const BOSS_SCALE_CACHE: [BossScaleCacheEntry, BossScaleCacheEntry] = [
-  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
-  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
 ];
 
 /** `|shotOrigin - off - owner|` snap: returns the candidate lane offset that best explains the shot's origin. */
@@ -488,6 +489,7 @@ export function overhaulBossHitScaleBps(
     entry.level === shot.weaponLevel &&
     entry.mask === mask &&
     entry.focused === focused &&
+    entry.shotClass === shot.shotClass &&
     entry.cx === cx &&
     entry.cy === cy &&
     entry.tx === e.x &&
@@ -503,7 +505,7 @@ export function overhaulBossHitScaleBps(
   BOSS_GEO.tr = e.radiusFx;
   const target = overhaulBossPeakTargetBps(tables, shot.weaponId, mask);
   const e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-  const e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused);
+  const e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass);
   // Outside the bare tier's analytic reach (or an analytic near-miss) the honest multiplier applies as-is.
   const scale = e0 <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * e0, e1), target * BOSS_HIT_SCALE_MAX_T_MULT);
   entry.valid = true;
@@ -512,6 +514,7 @@ export function overhaulBossHitScaleBps(
   entry.level = shot.weaponLevel;
   entry.mask = mask;
   entry.focused = focused;
+  entry.shotClass = shot.shotClass;
   entry.cx = cx;
   entry.cy = cy;
   entry.tx = e.x;
