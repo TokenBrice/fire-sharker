@@ -546,6 +546,36 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
     expect(far.hpSub).toBe(hp);
   });
 
+  it('Flak Screen never airbursts the Breach slug: it flies on through ordnance to its target', () => {
+    const world = makeWorld(fam(0, 3) | bit('wu_spread_flak_1'));
+    const ctx = getOverhaulContext(world, TABLES);
+    const missile = spawnOrdnance(world, 135, 290);
+    const slug = makePellet(world, 135, 295, { focused: true, slug: true });
+    const pellet = makePellet(world, 195, 295, { focused: true });
+    const missile2 = spawnOrdnance(world, 195, 290);
+    SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
+    expect(slug.active).toBe(true);
+    expect(missile.active).toBe(true);
+    // A pellet beside it still airbursts.
+    expect(pellet.active).toBe(false);
+    expect(missile2.active).toBe(false);
+    // Live: a slug fired at a unit with a rocket 40 px ahead of the plane deals its full damage.
+    const live = (withRocket: boolean): number => {
+      const w = makeWorld(fam(0, 3) | bit('wu_spread_flak_1'));
+      const target = spawnEnemy(w, 135, 260, { radiusPx: 10 });
+      if (withRocket) spawnOrdnance(w, 135, 290);
+      const hp = target.hpSub;
+      stepWorld(w, FOCUS, 0, QUIET);
+      for (let t = 0; t < 10; t++) {
+        stepWorld(w, 0, 0, QUIET);
+        pin([target], [target.spawnX], [target.spawnY]);
+      }
+      return hp - target.hpSub;
+    };
+    expect(live(false)).toBeGreaterThan(0);
+    expect(live(true)).toBe(live(false));
+  });
+
   it('Flak Puffs: an airburst leaves a 90-tick puff that slows enemy bullets to 50% and burns air, never ground units', () => {
     const { world } = flakRun(fam(2, 2));
     const regs = world.players[0].overhaulRegs;

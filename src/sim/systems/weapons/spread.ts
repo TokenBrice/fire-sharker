@@ -383,7 +383,7 @@ function plantPuff(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, x: number,
 
 /**
  * Flak Screen: every enemy ordnance round with one of `p`'s pellets inside 24 px is cut; that pellet airbursts and
- * blasts stage air within 24 px (Flak Puffs: and leaves a puff).
+ * blasts stage air within 24 px (Flak Puffs: and leaves a puff). The Breach slug is not a pellet: it never airbursts.
  */
 function stepFlakScreen(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rankRole: number, volleySub: number): void {
   const prm = spreadParams(ctx.tables, FAMILY_ROLE, 1);
@@ -395,7 +395,8 @@ function stepFlakScreen(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rankR
     if (!b.active || b.ordnanceKind === 'none') continue;
     for (const s of shots) {
       const pellet = s as V07ShotSlotView;
-      if (!isOwnPellet(pellet, p.pilot) || !fxWithinRadius(pellet.x, pellet.y, b.x, b.y, triggerR + b.radiusFx)) continue;
+      if (!isOwnPellet(pellet, p.pilot) || pellet.shotClass === BREACH_SLUG_CLASS) continue;
+      if (!fxWithinRadius(pellet.x, pellet.y, b.x, b.y, triggerR + b.radiusFx)) continue;
       const bx = b.x;
       const by = b.y;
       if (!ctx.cutOrdnance(p, b)) break;
