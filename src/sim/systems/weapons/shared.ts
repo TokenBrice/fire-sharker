@@ -395,8 +395,12 @@ export function overhaulBossHitScaleBps(
   if (mask === 0) return BPS_ONE;
   const weaponDef = tables.weapons[shot.weaponId];
   const tierDef = getWeaponTier(weaponDef, shot.weaponLevel);
-  const cx = volleyCenterX(tierDef, shot.weaponId, shot.originX, p.x);
-  const cy = volleyCenterY(shot.weaponId, shot.originY, p.y);
+  // Snap against where the volley really left from (a Phantom Echo fires away from the plane); unstamped shots fall
+  // back to the owner's current position.
+  const ownerX = shot.fireOwnerX >= 0 ? shot.fireOwnerX : p.x;
+  const ownerY = shot.fireOwnerY >= 0 ? shot.fireOwnerY : p.y;
+  const cx = volleyCenterX(tierDef, shot.weaponId, shot.originX, ownerX);
+  const cy = volleyCenterY(shot.weaponId, shot.originY, ownerY);
   const entry = BOSS_SCALE_CACHE[p.pilot];
   if (
     entry.valid &&
@@ -903,7 +907,15 @@ export function spawnShotAt(
   spec.pierce = pierce;
   spec.maxAgeTicks = maxAgeTicks;
   spec.rangeFx = rangeFx;
-  return ctx.spawnShot(p, spec);
+  return stampFireOwner(ctx.spawnShot(p, spec), p);
+}
+
+/** Stamps the owner position the shot left from (`p.x` / `p.y` hold the Phantom Echo during `fire`). */
+export function stampFireOwner(shot: V07ShotSlotView | null, p: V07PilotWeaponView): V07ShotSlotView | null {
+  if (shot === null) return null;
+  shot.fireOwnerX = p.x;
+  shot.fireOwnerY = p.y;
+  return shot;
 }
 
 /** `tierTotalDmgSub`-normalized bonus damage so multi-shot Overhauls land their exact declared share. */
@@ -1185,7 +1197,7 @@ export function emitTierVolley(
       spec.turnRateAng = turnRateAng;
       spec.shotClass = shotClass;
       spec.tendrilIdx = tendrilIdx;
-      const shot = ctx.spawnShot(p, spec);
+      const shot = stampFireOwner(ctx.spawnShot(p, spec), p);
       if (shot === null) continue;
       if (isSeeker) {
         shot.homingTargetUid = -1;
