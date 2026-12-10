@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { ORIGIN_X, SEA_ZONE } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { readPng } from '../../../gfx/png.mjs';
 import { hash } from '../lattice.mjs';
+import { loadNb3BiomeTexture, pickNb3Index } from '../nb3_biome_tiles.mjs';
 import { CODE, PAT, rolesFromRamp } from '../sea.mjs';
 
 export const mode = 'core';
@@ -158,6 +159,18 @@ export function define({ P, root }) {
   const slagSheet = loadIndexedTex('assets/tiles/core_s3/slag_variants.png', S.slice(1, 7)); // D0..D5
   const basaltTex = loadIndexedTex('assets/tiles/core_s3/basalt_tex.png', [K, M[0], M[1], M[2]]);
 
+  // Committed 48x48 seamless NB3 Foundry Rail textures mapped strictly onto core_s3 palette ramps
+  const nb3Deck = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s3_deck.png', P, M.slice(1, 6));
+  const nb3DeckRaised = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s3_deck.png', P, [M[3], M[4], M[5], M[6], M[6]], {
+    mode: 'rank',
+    preserveOrder: true,
+  });
+  const nb3DeckBossRaised = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s3_deck.png', P, [M[2], M[3], M[4], M[4], M[5]], {
+    mode: 'rank',
+    preserveOrder: true,
+  });
+  const nb3Ballast = loadNb3BiomeTexture(root, 'assets/tiles/sources/nb3_core_s3_ballast.png', P, [M[0], M[8], M[9], M[10], M[11]]);
+
   const SLAG_ROLE_BY_CODE = new Map(S.slice(1, 7).map((c, idx) => [c, `D${idx}`]));
   const SHADE_ROLE = { SH: 'SH', D0: 'SH', D1: 'SH', D2: 'D0', D3: 'D1', D4: 'D2', D5: 'D3', H0: 'D2', H1: 'D3', H2: 'D3' };
   const DARKER_ROLE = { SH: 'SH', D0: 'SH', D1: 'D0', D2: 'D1', D3: 'D2', D4: 'D3', D5: 'D4' };
@@ -218,14 +231,14 @@ export function define({ P, root }) {
     repair: () => undefined,
     bases: () => ({
       [SLAG]: [['slag', new Uint8Array(256).fill(CODE.DEEP)]],
-      [DECK]: [0, 1, 2].map((v) => [`deck_v${v}`, gunmetalTile(M, K, v)]),
+      [DECK]: nb3Deck.baseEntries('deck'),
     }),
     transitions: [
       { lo: SLAG, up: DECK, name: 'slag_deck', make: (m) => wangSlagDeck(M, TR, K, m) },
     ],
     pickBase(m, ids, i, j) {
       if (m === SLAG) return ids[0];
-      return ids[hash(i, j, 41) < 0.70 ? 0 : hash(i, j, 42) < 0.5 ? 1 : 2];
+      return ids[pickNb3Index(i, j)];
     },
 
     landPass(r, W, H, { chunk, sea, wyOfR, padRows }) {
@@ -279,6 +292,7 @@ export function define({ P, root }) {
         }
         const midR = Math.round((r0 + r1) * 0.5);
         for (let R = r0; R <= r1; R++) {
+          const wy = chunk.loop ? mod(wyOfR(R), chunkH) : wyOfR(R);
           for (let lx = x0; lx <= x1; lx++) {
             if (!inside(lx, R)) continue;
             const outN = !inside(lx, R + 1);
@@ -293,6 +307,8 @@ export function define({ P, root }) {
             else if (!inside(lx, R + 2) || !inside(lx - 2, R)) putSolid(lx, R, M[6]);
             else if (r1 - r0 >= 90 && R === midR) putSolid(lx, R, M[4]); // subtle horizontal deck expansion seam
             else if (r1 - r0 >= 90 && R === midR - 1) putSolid(lx, R, M[6]);
+            else if (fillCode === M[6]) putSolid(lx, R, nb3DeckRaised.sampleAt(lx - ORIGIN_X, wy));
+            else if (fillCode === M[4] && x1 - x0 >= 40) putSolid(lx, R, nb3DeckBossRaised.sampleAt(lx - ORIGIN_X, wy));
             else putSolid(lx, R, fillCode);
           }
         }
@@ -597,9 +613,12 @@ export function define({ P, root }) {
       const paintRailTurnout = (xFrom, xTo, r0, r1) => {
         const span = r1 - r0;
         for (let R = r0; R <= r1; R++) {
+          const wy = chunk.loop ? mod(wyOfR(R), chunkH) : wyOfR(R);
           const t = (R - r0) / span;
           const cx = Math.round(xFrom + (xTo - xFrom) * t);
-          for (let dx = -7; dx <= 7; dx++) putSolid(cx + dx, R, Math.abs(dx) === 7 ? M[1] : M[9]);
+          for (let dx = -7; dx <= 7; dx++) {
+            putSolid(cx + dx, R, Math.abs(dx) === 7 ? M[1] : nb3Ballast.sampleAt(cx + dx - ORIGIN_X, wy));
+          }
           if ((R % 7) < 2) {
             for (let dx = -6; dx <= 6; dx++) putSolid(cx + dx, R, (R % 7) === 1 ? M[10] : M[8]);
           }
@@ -615,10 +634,10 @@ export function define({ P, root }) {
         putSolid(boxX + 3, r0 + 7, TR[3]);
       };
 
-      // Helper: paint the 3 continuous vertical steel rails (calm, crisp, low micro-noise!)
+      // Helper: paint the 3 continuous vertical steel rails over 48x48 NB3 volcanic crushed-slag ballast!
       const paintThreeRails = () => {
         for (let R = 0; R < H; R++) {
-          const wy = wyOfR(R);
+          const wy = chunk.loop ? mod(wyOfR(R), chunkH) : wyOfR(R);
           const sleeperPhase = mod(wy, 10);
           const isSleeper = sleeperPhase < 2;
           const isGlint = mod(wy, 64) < 2;
@@ -632,7 +651,7 @@ export function define({ P, root }) {
               else if (ad === 4) putSolid(lx, R, isGlint ? M[7] : M[6]);
               else if (dx === -3 || dx === 5) putSolid(lx, R, M[2]);
               else if (isSleeper && ad <= 6) putSolid(lx, R, M[8]);
-              else putSolid(lx, R, M[9]);
+              else putSolid(lx, R, nb3Ballast.sampleAt(lx - ORIGIN_X, wy));
             }
           }
         }
@@ -778,24 +797,20 @@ export function define({ P, root }) {
         }
       };
 
-      // Helper: calm broad architectural gunmetal floor plates (48x48, low micro-noise so macro shapes dominate!)
-      const paintDeckGrid = (plateW, plateH, baseCode = M[3], altCode = M[4], chamfer = false) => {
+      // Helper: broad riveted 48x48 NB3 foundry steel floor plates with recessed seams & optional chamfered corners
+      const paintDeckGrid = (plateW, plateH, _baseCode = M[3], _altCode = M[4], chamfer = false) => {
         for (let R = 0; R < H; R++) {
           const wy = chunk.loop ? mod(wyOfR(R), chunkH) : wyOfR(R);
-          const cy = Math.floor(wy / plateH);
           const ay = mod(wy, plateH);
           for (let lx = 44; lx <= 226; lx++) {
-            const cx = Math.floor((lx - 44) / plateW);
             const ax = mod(lx - 44, plateW);
-            const roll = hash(cx, cy, 17);
-            const body = roll > 0.62 ? altCode : baseCode;
             if (chamfer) {
               const cut = ax + ay < 5 || (plateW - 1 - ax) + ay < 5 || ax + (plateH - 1 - ay) < 5 || (plateW - 1 - ax) + (plateH - 1 - ay) < 5;
               if (cut) { putSolid(lx, R, M[1]); continue; }
             }
-            if (ax === 0 || ay === plateH - 1) putSolid(lx, R, body === altCode ? M[5] : M[4]);
+            if (ax === 0 || ay === plateH - 1) putSolid(lx, R, M[5]);
             else if (ax === plateW - 1 || ay === 0) putSolid(lx, R, M[1]);
-            else putSolid(lx, R, body);
+            else putSolid(lx, R, nb3Deck.sampleAt(lx - ORIGIN_X, wy));
           }
         }
       };

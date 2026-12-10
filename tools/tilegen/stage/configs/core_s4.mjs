@@ -23,6 +23,7 @@ import { ORIGIN_X } from '../../../../src/render/terrain/stageTiles/geometry.ts'
 import { readPng } from '../../../gfx/png.mjs';
 import { concreteSlab, quadUpper, seaQuay } from '../coded.mjs';
 import { hash, valueNoise } from '../lattice.mjs';
+import { loadNb3BiomeTexture, pickNb3Index } from '../nb3_biome_tiles.mjs';
 import { CODE, distanceField, rolesFromRamp } from '../sea.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -351,14 +352,13 @@ export function define({ P }) {
     }
     return out;
   };
-  const TEX_CLIFF = readPatch(0, R2);
   const TEX_BASALT = readPatch(1, L1);
   const TEX_RUBBLE = readPatch(2, R1);
-  const TEX_DUNES = readPatch(3, S2);
 
-  // Full 64x64 seamless sampler for tileable PixelLab dunes (zero 52 px vertical wrap seam!),
-  // and borderless 52x52 interior sampler for basalt/cliff/rubble where outer edges carry dark borders.
-  const sampleDunes64 = (px, R) => TEX_DUNES[(((R & 63) << 6) | (px & 63))];
+  // Committed 48x48 seamless NB3 Scorched Dune textures mapped strictly onto core_s4 palette ramps
+  const nb3Dune = loadNb3BiomeTexture(ROOT, 'assets/tiles/sources/nb3_core_s4_dune.png', P, [S0, S1, S2, S3]);
+  const nb3Mesa = loadNb3BiomeTexture(ROOT, 'assets/tiles/sources/nb3_core_s4_mesa.png', P, [R0, R1, R2, R3, R4]);
+
   const samplePatch = (tex, px, R) => {
     const sx = 6 + (((px % 52) + 52) % 52);
     const sy = 6 + (((R % 52) + 52) % 52);
@@ -457,24 +457,25 @@ export function define({ P }) {
     },
     bases: (kit) => ({
       [WATER]: [['water', new Uint8Array(256).fill(CODE.DEEP)]],
-      [SAND]: kit.bases('sand').map((id) => [`s4_${id}`, kit.tile(id)]),
+      // Seamless 3x3 (48x48) NB3 Scorched Dune sand & red-ochre sandstone mesa tiles
+      [SAND]: nb3Dune.baseEntries('dune'),
       [BASALT]: kit.bases('basalt').map((id) => [`s4_${id}`, kit.tile(id)]),
       [REG]: kit.bases('rubble').map((id) => [`s4_${id}`, kit.tile(id)]),
       [GRASS]: kit.bases('oasis').map((id) => [`s4_${id}`, kit.tile(id)]),
-      [MESA]: [...kit.bases('cliff'), ...kit.bases('caprock')].map((id) => [`s4_${id}`, kit.tile(id)]),
+      [MESA]: nb3Mesa.baseEntries('mesa'),
       [BASTION]: [0, 1, 2].flatMap((v) =>
         [0, 1, 2, 3].map((k) => [`bastion_v${v}_${k}`, concreteSlab(paving, v, (k & 2) !== 0, (k & 1) !== 0)]),
       ),
     }),
     transitions: [
       { lo: WATER, up: GRASS, name: 'water_grass', make: (m, kit) => wangWaterTile(kit.tile(kit.bases('oasis')[0]), m) },
-      { lo: WATER, up: SAND, name: 'water_sand', make: (m, kit) => wangWaterTile(kit.tile(kit.bases('sand')[0]), m) },
+      { lo: WATER, up: SAND, name: 'water_sand', make: (m) => wangWaterTile(nb3Dune.tiles[0], m) },
       { lo: WATER, up: BASTION, name: 'water_bastion', make: (m) => wangWaterBastion(paving, m) },
       { lo: SAND, up: GRASS, name: 'sand_grass', make: (m, kit) => kit.wang('sand_oasis', m) },
       { lo: SAND, up: BASALT, name: 'sand_basalt', make: (m, kit) => kit.wang('sand_basalt', m) },
       { lo: SAND, up: REG, name: 'sand_reg', make: (m, kit) => kit.wang('sand_rubble', m) },
       { lo: SAND, up: MESA, name: 'sand_mesa', make: (m, kit) => kit.wang('sand_cliff', m) },
-      { lo: SAND, up: BASTION, name: 'sand_bastion', make: (m, kit) => wangSandBastion(paving, kit.tile(kit.bases('sand')[0]), m, SD0, SD1) },
+      { lo: SAND, up: BASTION, name: 'sand_bastion', make: (m) => wangSandBastion(paving, nb3Dune.tiles[0], m, SD0, SD1) },
     ],
     composeTile({ nw, ne, sw, se }, kit) {
       const c = [nw, ne, sw, se];
@@ -486,7 +487,7 @@ export function define({ P }) {
         return t;
       }
       if (c.every((m) => m === WATER || m === SAND || m === BASTION)) {
-        const t = wangSandBastion(paving, kit.tile(kit.bases('sand')[0]), bits((m) => m === BASTION), SD0, SD1);
+        const t = wangSandBastion(paving, nb3Dune.tiles[0], bits((m) => m === BASTION), SD0, SD1);
         const wm = bits((m) => m !== WATER);
         for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) if (!quadUpper(wm, x, y, 5.5)) t[y * T + x] = CODE.DEEP;
         return t;
@@ -494,11 +495,11 @@ export function define({ P }) {
       return null;
     },
     pickBase(m, ids, i, j) {
+      if (m === SAND || m === MESA) return ids[pickNb3Index(i, j)];
       if (m === BASTION) {
         const stain = hash(i, j, 44) < 0.72 ? 0 : 1 + Math.floor(hash(i, j, 45) * 2);
         return ids[stain * 4 + ((i & 1) === 0 ? 2 : 0) + ((j & 1) === 1 ? 1 : 0)];
       }
-      if (m === SAND) return ids[hash(i >> 1, j >> 1, 46) < 0.65 ? 0 : Math.floor(hash(i, j, 47) * ids.length)];
       return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
     },
 
@@ -518,20 +519,21 @@ export function define({ P }) {
         return mats.get(ti, tj) === matId && mats.get(ti + 1, tj) === matId && mats.get(ti, tj + 1) === matId && mats.get(ti + 1, tj + 1) === matId;
       };
 
-      // ── Pass 1: Calm Warm Ochre Canyon Sand (`dunes_calm`) + Organic Sculpted Dark Volcanic Basalt Bedrock Outcrops ──
-      // ZERO pale salt crackle, ZERO 16 px Tetris blocks, ZERO tiny 1-tile dots! Large organic dark masses per screen!
+      // ── Pass 1: Wind-Sculpted 48x48 NB3 Golden Ochre Sand Dunes + Organic Dark Volcanic Basalt Outcrops ──
       {
-        for (let R = 0; R < H; R++) for (let px = 0; px < W; px++) {
-          const p = R * W + px;
-          const cur = r[p];
-          if (isWaterPx(cur)) continue;
-          if (tileAllMat(px, R, SAND)) {
-            if (cur === S0 || cur === S1 || cur === S2 || cur === S3) {
-              const dc = sampleDunes64(px, R);
-              r[p] = (dc === S1 || dc === S2 || dc === S3) ? dc : S2;
+        for (let R = 0; R < H; R++) {
+          const wy = wyOfR(R);
+          for (let px = 0; px < W; px++) {
+            const p = R * W + px;
+            const cur = r[p];
+            if (isWaterPx(cur)) continue;
+            if (tileAllMat(px, R, SAND)) {
+              if (cur === S0 || cur === S1 || cur === S2 || cur === S3) {
+                r[p] = nb3Dune.sampleAt(px, wy);
+              }
+            } else if (tileAllMat(px, R, REG)) {
+              r[p] = samplePatch(TEX_RUBBLE, px, R);
             }
-          } else if (tileAllMat(px, R, REG)) {
-            r[p] = samplePatch(TEX_RUBBLE, px, R);
           }
         }
 
@@ -814,8 +816,8 @@ export function define({ P }) {
             continue;
           }
 
-          // Stratified PixelLab red-rock cliff interior (`TEX_CLIFF`)!
-          const strataC = samplePatch(TEX_CLIFF, px, R);
+          // Stratified 48x48 NB3 red-ochre sandstone cliff interior (`nb3_core_s4_mesa`)!
+          const strataC = nb3Mesa.sampleAt(px, wyOfR(R));
           if (upper[p]) {
             const uds = distDown(upper, px, R, 6);
             const ude = distRight(upper, px, R, 5);

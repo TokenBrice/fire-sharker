@@ -26,6 +26,7 @@ import { ORIGIN_X } from '../../../../src/render/terrain/stageTiles/geometry.ts'
 import { readPng } from '../../../gfx/png.mjs';
 import { concreteSlab, quadUpper, seaQuay } from '../coded.mjs';
 import { hash } from '../lattice.mjs';
+import { loadNb3BiomeTexture, pickNb3Index } from '../nb3_biome_tiles.mjs';
 import { CODE, distanceField, rolesFromRamp, weaveA } from '../sea.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -171,25 +172,18 @@ export function define({ P }) {
 
   const isSnow = (c) => c >= SN[0] && c <= SN[6];
 
-  // Load committed 6 x 64x64 cleaned PixelLab Frozen Sea material patches
-  const hexToCode = new Map();
-  for (let i = 1; i < P.hex.length; i++) hexToCode.set(P.hex[i].toLowerCase(), i);
-  const matImg = readPng(join(ROOT, 'assets/tiles/core_s5/q2_materials.png'));
-  const readPatch = (idx, fallback) => {
-    const out = new Uint8Array(64 * 64);
-    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-      const o = (y * matImg.width + idx * 64 + x) * 4;
-      const hx = `#${((1 << 24) | (matImg.data[o] << 16) | (matImg.data[o + 1] << 8) | matImg.data[o + 2]).toString(16).slice(1)}`;
-      out[y * 64 + x] = hexToCode.get(hx) ?? fallback;
-    }
-    return out;
-  };
-  const TEX_FLOES_A = readPatch(0, SN[5]);
-  const TEX_FLOES_B = readPatch(1, SN[5]);
-  const TEX_PRESS_EW = readPatch(2, BI[4]);
-  const TEX_PRESS_DIAG = readPatch(3, BI[4]);
-  const TEX_SNOW = readPatch(4, SN[5]);
-  const TEX_BERG = readPatch(5, BI[3]);
+  // Committed 48x48 seamless NB3 Frostbound Perimeter textures mapped strictly onto core_s5 palette ramps
+  const nb3Snow = loadNb3BiomeTexture(ROOT, 'assets/tiles/sources/nb3_core_s5_snow.png', P, [SN[2], SN[3], SN[4], SN[5], SN[6]]);
+  const nb3Ice = loadNb3BiomeTexture(ROOT, 'assets/tiles/sources/nb3_core_s5_ice.png', P, [BI[0], BI[1], BI[2], BI[3], BI[4], BI[5]]);
+  const nb3IceRidge = loadNb3BiomeTexture(ROOT, 'assets/tiles/sources/nb3_core_s5_ice.png', P, [BI[1], BI[2], BI[3], BI[4], BI[5], BI[6]], {
+    mode: 'rank',
+    preserveOrder: true,
+  });
+  const nb3Deck = loadNb3BiomeTexture(ROOT, 'assets/tiles/sources/nb3_core_s5_deck.png', P, [BN[0], BN[1], BN[2], BN[3], BN[4], BN[5]]);
+  const nb3DeckCalm = loadNb3BiomeTexture(ROOT, 'assets/tiles/sources/nb3_core_s5_deck.png', P, [BN[1], BN[1], BN[2], BN[2], BN[3], BN[4]], {
+    mode: 'rank',
+    preserveOrder: true,
+  });
 
   const paving = {
     slab: BN[2],
@@ -218,17 +212,19 @@ export function define({ P }) {
     return ROLE_TO_DK[weaveA(px + ORIGIN_X, -wy560, 0, -1)] ?? DK[2];
   };
 
-  // Borderless 32x32 interior snow sampler from cleaned PixelLab `TEX_SNOW` (zero border seams, compact tile dedupe!)
-  const sampleCalmSnow = (px, R) => {
-    const sx = 16 + (px & 31);
-    const sy = 16 + (R & 31);
-    const c = TEX_SNOW[sy * 64 + sx];
-    return c === SN[6] ? SN[5] : c === SN[3] ? SN[4] : c;
+  // Seamless 48x48 NB3 wind-swept snowpack & fractured glacier ice samplers (period-locked to 560 px for compact RAM!)
+  const sampleCalmSnow = (px, wy) => {
+    const wy560 = ((Math.floor(wy) % 560) + 560) % 560;
+    const c = nb3Snow.sampleAt(px, wy560);
+    return c === SN[6] ? SN[5] : c;
   };
-  const samplePressTex = (isDiag, px, R) => {
-    const sx = 16 + (px & 31);
-    const sy = 16 + (R & 31);
-    return (isDiag ? TEX_PRESS_DIAG : TEX_PRESS_EW)[sy * 64 + sx];
+  const samplePressTex = (_isDiag, px, wy) => {
+    const wy560 = ((Math.floor(wy) % 560) + 560) % 560;
+    return nb3IceRidge.sampleAt(px, wy560);
+  };
+  const sampleBergIce = (px, wy) => {
+    const wy560 = ((Math.floor(wy) % 560) + 560) % 560;
+    return nb3IceRidge.sampleAt(px, wy560);
   };
 
   return {
@@ -262,14 +258,13 @@ export function define({ P }) {
       if (a === BUNKER && (b === RIDGE || b === BERG)) return FLOE;
       return undefined;
     },
-    bases: (kit) => ({
+    bases: () => ({
       [SEA]: [['sea', new Uint8Array(256).fill(CODE.DEEP)]],
-      [FLOE]: kit.bases('floe').map((id) => [id, kit.tile(id)]),
-      [RIDGE]: kit.bases('ridge').map((id) => [id, kit.tile(id)]),
-      [BERG]: kit.bases('berg').map((id) => [id, kit.tile(id)]),
-      [BUNKER]: [0, 1, 2].flatMap((v) =>
-        [0, 1, 2, 3].map((k) => [`bunker_v${v}_${k}`, concreteSlab(paving, v, (k & 2) !== 0, (k & 1) !== 0)]),
-      ),
+      // Seamless 3x3 (48x48) NB3 Frostbound Perimeter textures (snowpack, glacier ice, frost-rimmed arctic deck)
+      [FLOE]: nb3Snow.baseEntries('snow'),
+      [RIDGE]: nb3IceRidge.baseEntries('ridge'),
+      [BERG]: nb3Ice.baseEntries('berg'),
+      [BUNKER]: nb3Deck.baseEntries('deck'),
     }),
     transitions: [
       { lo: SEA, up: FLOE, name: 'sea_floe', make: (m, kit) => kit.wang('sea_floe', m) },
@@ -279,11 +274,7 @@ export function define({ P }) {
       { lo: SEA, up: BUNKER, name: 'sea_bunker', make: (m) => wangSeaBunker(paving, m) },
     ],
     pickBase(m, ids, i, j) {
-      if (m === BUNKER) {
-        const q = hash(i, j, 44);
-        const stain = q < 0.72 ? 0 : q < 0.86 ? 1 : 2;
-        return ids[stain * 4 + ((i & 1) === 0 ? 2 : 0) + ((j & 1) === 1 ? 1 : 0)];
-      }
+      if (m === FLOE || m === RIDGE || m === BERG || m === BUNKER) return ids[pickNb3Index(i, j)];
       return ids[Math.floor(hash(i, j, 40 + m) * ids.length)];
     },
 
@@ -718,15 +709,14 @@ export function define({ P }) {
             r[p] = d <= 1.5 ? SN[6] : SN[5];
           } else if (upperTerrace) {
             const uRim = !bAt(px + 6, R - 5);
-            r[p] = uRim ? BI[5] : sampleCalmSnow(px, R);
+            r[p] = uRim ? BI[5] : sampleCalmSnow(px, wy);
           } else {
-            const facet = ((px - R) & 15) < 4;
-            r[p] = facet ? BI[6] : BI[5];
+            r[p] = sampleBergIce(px, wy);
           }
           continue;
         }
 
-        // 2. Colliding Pack-Ice Pressure Ridges (borderless cleaned PixelLab upturned ice blocks + lit NW crest + dark SE base!)
+        // 2. Colliding Pack-Ice Pressure Ridges (48x48 NB3 fractured glacier ice + lit NW crest + dark SE base!)
         if (ridgeMask[p]) {
           ridgePx++;
           const isSouthEdge = !rgAt(px, R - 1) || !rgAt(px + 1, R - 1);
@@ -734,13 +724,13 @@ export function define({ P }) {
           if (isSouthEdge) r[p] = BI[1];
           else if (isNorthEdge) r[p] = SN[6];
           else {
-            const pc = samplePressTex(isGauntlet, px, R);
+            const pc = samplePressTex(isGauntlet, px, wy);
             r[p] = pc === K ? BI[0] : pc;
           }
           continue;
         }
 
-        // 3. Chamfered Angular Pack-Ice Floes (calm borderless snow top + solid 2 px NW frost rim + thin blue-ice SE bevel!)
+        // 3. Chamfered Angular Pack-Ice Floes (48x48 NB3 wind-swept glacial snowpack + 2 px NW frost rim + blue-ice SE bevel!)
         if (floeMask[p]) {
           floePx++;
           const d = dInFloe[p];
@@ -762,7 +752,7 @@ export function define({ P }) {
           else if (outW || outN) r[p] = SN[6]; // solid continuous 2 px frost rim!
           else if (outW2 || outN2) r[p] = SN[5];
           else if (inCastShadow) r[p] = inCastShadow <= 4 ? SN[0] : SN[1];
-          else r[p] = sampleCalmSnow(px, R);
+          else r[p] = sampleCalmSnow(px, wy);
           continue;
         }
 
@@ -1079,16 +1069,17 @@ export function define({ P }) {
               continue;
             }
 
-            // Medium frosted steel launch deck (`BN3` inner apron with `BN4` snow-swept plates & crisp `BN1` expansion seams -> strong macro σV without white glare!)
+            // Medium frosted 48x48 NB3 riveted arctic steel launch deck with crisp BN1 expansion seams
             const sx = (lx - (inW ? 30 : 166)) % 32;
             const sy = wy560 % 28;
             if (sx === 0 || sy === 0) putLand(px, R, BN[1]);
             else if (sx === 1 || sy === 27) putLand(px, R, BN[5]);
             else {
               const innerDeck = (inW && lx >= 60) || (inE && lx <= 210);
-              const sc = sampleCalmSnow(px, R);
+              const sc = sampleCalmSnow(px, wy560);
               const edgeFrost = ((inW && lx < 39) || (inE && lx > 233)) && sc === SN[5];
-              putLand(px, R, edgeFrost ? BN[5] : innerDeck ? BN[3] : BN[2]);
+              const dk = nb3DeckCalm.sampleAt(px, wy560);
+              putLand(px, R, edgeFrost ? BN[5] : innerDeck ? (dk === BN[1] ? BN[2] : dk) : dk);
             }
             continue;
           }
@@ -1180,13 +1171,13 @@ export function define({ P }) {
           }
         }
 
-        // Weathered dark steel deck plates + curved wind-packed NW snowdrift lip
+        // Weathered 48x48 NB3 frost-rimmed riveted arctic steel deck plates + wind-packed NW snowdrift lip
         const slabX = padX % 32, slabY = padModY % 16;
         const snowDepth = (inL ? 5 : 3) + 3.0 * Math.sin((padModY * Math.PI * 2) / 112);
-        if (padX < snowDepth) putLand(px, R, padX > snowDepth - 1.5 ? SN[6] : SN[5]);
+        if (padX < snowDepth) putLand(px, R, padX > snowDepth - 1.5 ? SN[6] : sampleCalmSnow(px, wy560));
         else if (slabX === 0 || slabY === 0) putLand(px, R, BN[1]);
         else if (slabX === 1 || slabY === 15) putLand(px, R, BN[3]);
-        else putLand(px, R, BN[2]);
+        else putLand(px, R, nb3DeckCalm.sampleAt(px, wy560));
       }
 
       if (isBoss && (wy560 % 140) === 70) {
@@ -1231,9 +1222,9 @@ export function define({ P }) {
             else if (ly >= 35 && ly <= 41 && ((lx % 16) >= 4 && (lx % 16) <= 11)) c = (ly === 38 ? AM[3] : AM[1]);
             else c = isArenaGate ? BN[3] : BN[1];
           } else if (ly > 69 - 4.5 * Math.sin(lx * 0.14) - 2 * Math.cos(lx * 0.31)) {
-            c = ly < 70.5 - 4.5 * Math.sin(lx * 0.14) - 2 * Math.cos(lx * 0.31) ? SN[6] : SN[5];
+            c = ly < 70.5 - 4.5 * Math.sin(lx * 0.14) - 2 * Math.cos(lx * 0.31) ? SN[6] : sampleCalmSnow(px, ly);
           } else {
-            c = (lx % 16 === 0) ? BN[1] : (isArenaGate ? BN[3] : BN[2]);
+            c = (lx % 16 === 0) ? BN[1] : nb3DeckCalm.sampleAt(px, ly);
           }
           r[R * W + px] = c;
           painted++;
