@@ -122,12 +122,12 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     expect(patternFrameAt({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(0, 1) }, 90)).not.toEqual(bare);
   });
 
-  it('Refit v2 W2 PL-7: Prism Split previews its two ±18° rays and Mirror Walls one wall bounce; rail and arc cards stay bare', () => {
+  it('Overhauls v3 PL-7: Prism Split previews its two ±25° rays and Mirror Walls two wall bounces; rail and arc cards stay bare', () => {
     const split = cardBit('wu_beam_refr_2');
     const walls = cardBit('wu_beam_refr_3');
-    expect(previewBehaviorsForMask('wpn_beam', fam(1, 2))).toEqual([{ kind: 'shrapnel', count: 2, spreadAng: 102 }]);
+    expect(previewBehaviorsForMask('wpn_beam', fam(1, 2))).toEqual([{ kind: 'shrapnel', count: 2, spreadAng: 142 }]);
     const spec = overhaulPreviewSpec('wpn_beam', fam(1, 3) | fam(0, 1));
-    expect(spec.wallBounces).toEqual({ familyIndex: 1, count: 1 });
+    expect(spec.wallBounces).toEqual({ familyIndex: 1, count: 2 });
     expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.orbit, spec.surge, spec.extraLanes]).toEqual([10_000, 10_000, null, null, null, null, null]);
     for (const mask of [fam(0, 3), fam(1, 1), fam(2, 3), fam(0, 2) | fam(2, 2) | fam(1, 1)]) {
       expect(mask & (split | walls)).toBe(0);

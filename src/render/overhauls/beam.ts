@@ -1,10 +1,14 @@
-// Refit v2 — `wpn_beam` (PL-7 Prism Lancer) Overhaul visuals (allocation-free: hoisted style objects, no closures).
+// Overhauls v3 — `wpn_beam` (PL-7 Prism Lancer) Overhaul visuals (allocation-free: hoisted style objects, no closures).
 //   Collimator:    faint double-width rail glow over the fused focused rail.
-//   Harmonic Lock: lock brackets on the held target once it is jammed (the shared JAM sparks still draw under it).
-//   Rail Cannon:   charge ring around the plane that fills over the focused streak.
-//   Tesla arcs:    jagged arcs plane ↔ partner / nodes (and node ↔ node, partner ↔ node with Tesla Web) + node pips.
-// Bent lanes, prism rays and wall bounces are ordinary player shots and draw through the shot pipeline.
+//   Harmonic Lock: corner brackets close in on the held target as the hold builds, then lock bright once it is jammed
+//                  (the shared JAM sparks still draw under it).
+//   Rail Cannon:   charge ring around the plane that fills over the unbroken Focus streak.
+//   Mirror Walls:  faint mirror strips down both side walls.
+//   Tesla arcs:    jagged arcs plane ↔ partner / nodes (and node ↔ node, partner ↔ node with Tesla Web) + node pips;
+//                  Live Nodes adds each node's 24 px slow ring, Tesla Web a translucent slow halo along every link.
+// Bent lanes, prism rays, slugs and wall bounces are ordinary player shots and draw through the shot pipeline.
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
+import { PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
 import type { PlayerState } from '@sim/state/world';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
 
@@ -12,28 +16,39 @@ const FX = 256;
 const RAIL_STROKE = { width: 1, color: 0, alpha: 0.16 };
 const CHARGE_STROKE = { width: 1, color: 0, alpha: 0.85 };
 const LOCK_STROKE = { width: 1, color: 0, alpha: 0.9 };
+const MIRROR_STROKE = { width: 1, color: 0, alpha: 0.18 };
 const ARC_OUTER = { width: 3, color: 0, alpha: 0.32 };
 const ARC_CORE = { width: 1, color: 0, alpha: 0.9 };
+const WEB_HALO = { width: 1, color: 0, alpha: 0.1 };
 const NODE_FILL = { color: 0, alpha: 0.9 };
 const NODE_RING = { width: 1, color: 0, alpha: 0.6 };
+const SLOW_RING = { width: 1, color: 0, alpha: 0.22 };
 
 /* Mirrors `src/sim/systems/weapons/beam.ts` (render may not import sim systems). */
-const REG_HELD_UID = 0;
-const REG_HELD_TICKS = 1;
-const REG_CHARGE_TICKS = 2;
-const REG_NODE0 = 4;
-const MAX_NODES = 4;
+const REG_HELD = 0;
+const REG_CHARGE_TICKS = 1;
+const REG_NODE0 = 3;
+const MAX_NODES = 5;
+const HELD_PACK = 64;
 const RAIL_WIDTH_MULT = 2;
 const ARC_SEGMENTS = 6;
 const ARC_JITTER_PX = 3;
+/** Tesla Web links slow bullets within 8 px (sim `LINK_SLOW_HALF_WIDTH_FX`). */
+const LINK_SLOW_HALF_WIDTH_PX = 8;
+/** The mirror strips sit on the 4 px wall-bank margin of the playfield. */
+const PLAYFIELD_W_PX = PLAYFIELD_W_FX / FX;
+const PLAYFIELD_H_PX = PLAYFIELD_H_FX / FX;
+const WALL_MARGIN_PX = 4;
 
 const RAIL_2 = WEAPON_UPGRADES.wu_beam_rail_2;
 const RAIL_3 = WEAPON_UPGRADES.wu_beam_rail_3;
 const ARC_1 = WEAPON_UPGRADES.wu_beam_arc_1;
-const PARTNER_RANGE_FX = ARC_1.params.partnerRangeFx ?? 35_840;
+const ARC_2 = WEAPON_UPGRADES.wu_beam_arc_2;
+const PARTNER_RANGE_FX = ARC_1.params.partnerRangeFx ?? 46_080;
 const NODE_RANGE_FX = ARC_1.params.arcRangeFx ?? 51_200;
-const HOLD_TICKS = RAIL_2.params.focusHoldTicks ?? 60;
-const CHARGE_TICKS = RAIL_3.params.focusHoldTicks ?? 90;
+const NODE_SLOW_RADIUS_PX = (ARC_2.params.anchorRadiusFx ?? 6_144) / FX;
+const HOLD_TICKS = RAIL_2.params.focusHoldTicks ?? 45;
+const CHARGE_TICKS = RAIL_3.params.focusHoldTicks ?? 60;
 /** Lv 6 core lane radius (render-only width hint; the sim rail is 2× the tier's core lane). */
 const CORE_RADIUS_PX = 9;
 
@@ -73,14 +88,20 @@ function jitter(seed: number): number {
   return ((h & 0xffff) / 0x7fff) - 1;
 }
 
-/** One jagged arc between two sim-px points (outer glow + bright core). */
-function drawArc(frame: OverhaulRenderFrame, x0: number, y0: number, x1: number, y1: number, seed: number): void {
+/** One jagged arc between two sim-px points (outer glow + bright core; Tesla Web adds a wide translucent slow halo). */
+function drawArc(frame: OverhaulRenderFrame, x0: number, y0: number, x1: number, y1: number, seed: number, web: boolean): void {
   const g = frame.g;
   const s = frame.scale;
   const dx = x1 - x0;
   const dy = y1 - y0;
   const len = Math.hypot(dx, dy);
   if (len < 1) return;
+  if (web) {
+    WEB_HALO.width = LINK_SLOW_HALF_WIDTH_PX * 2 * s;
+    g.moveTo(x0 * s, y0 * s)
+      .lineTo(x1 * s, y1 * s)
+      .stroke(WEB_HALO);
+  }
   const nx = -dy / len;
   const ny = dx / len;
   // Reduced flash / motion: the bolt re-rolls its shape slowly instead of crackling every other tick.
@@ -97,7 +118,7 @@ function drawArc(frame: OverhaulRenderFrame, x0: number, y0: number, x1: number,
   }
 }
 
-function drawNode(frame: OverhaulRenderFrame, x: number, y: number, ttl: number): void {
+function drawNode(frame: OverhaulRenderFrame, x: number, y: number, ttl: number, slowRing: boolean): void {
   const g = frame.g;
   const s = frame.scale;
   const r = 3 * s;
@@ -110,6 +131,11 @@ function drawNode(frame: OverhaulRenderFrame, x: number, y: number, ttl: number)
     .closePath()
     .fill(NODE_FILL);
   g.circle(x * s, y * s, r + 2 * s).stroke(NODE_RING);
+  // Live Nodes: the bullet-slowing radius around the node.
+  if (slowRing) {
+    SLOW_RING.alpha = NODE_FILL.alpha * 0.25;
+    g.circle(x * s, y * s, NODE_SLOW_RADIUS_PX * s).stroke(SLOW_RING);
+  }
 }
 
 function drawTesla(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, rank: number, px: number, py: number): void {
@@ -119,22 +145,52 @@ function drawTesla(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, rank: n
   const qx = partnerLive ? lerpPx(partner.prevX, partner.x, frame.alpha) : 0;
   const qy = partnerLive ? lerpPx(partner.prevY, partner.y, frame.alpha) : 0;
   const seedBase = p.pilot * 97;
-  if (partnerLive && within(px, py, qx, qy, PARTNER_RANGE_FX)) drawArc(frame, px, py, qx, qy, seedBase);
+  const web = rank >= 3;
+  if (partnerLive && within(px, py, qx, qy, PARTNER_RANGE_FX)) drawArc(frame, px, py, qx, qy, seedBase, web);
   const regs = p.overhaulRegs;
   for (let i = 0; i < MAX_NODES; i++) {
     const node = regs[REG_NODE0 + i] ?? 0;
     if (node === 0) continue;
     const nx = nodeX(node);
     const ny = nodeY(node);
-    if (within(px, py, nx, ny, NODE_RANGE_FX)) drawArc(frame, px, py, nx, ny, seedBase + 1 + i);
-    if (rank >= 3) {
-      if (partnerLive && within(qx, qy, nx, ny, NODE_RANGE_FX)) drawArc(frame, qx, qy, nx, ny, seedBase + 5 + i);
+    if (within(px, py, nx, ny, NODE_RANGE_FX)) drawArc(frame, px, py, nx, ny, seedBase + 1 + i, web);
+    if (web) {
+      if (partnerLive && within(qx, qy, nx, ny, NODE_RANGE_FX)) drawArc(frame, qx, qy, nx, ny, seedBase + 7 + i, true);
       for (let j = i + 1; j < MAX_NODES; j++) {
         const other = regs[REG_NODE0 + j] ?? 0;
-        if (other !== 0 && within(nx, ny, nodeX(other), nodeY(other), NODE_RANGE_FX)) drawArc(frame, nx, ny, nodeX(other), nodeY(other), seedBase + 9 + i * 4 + j);
+        if (other !== 0 && within(nx, ny, nodeX(other), nodeY(other), NODE_RANGE_FX)) drawArc(frame, nx, ny, nodeX(other), nodeY(other), seedBase + 13 + i * 5 + j, true);
       }
     }
-    drawNode(frame, nx, ny, nodeTtl(node));
+    drawNode(frame, nx, ny, nodeTtl(node), rank >= 2);
+  }
+}
+
+/** Harmonic Lock brackets: they close in on the held target over the hold and lock bright once it is jammed. */
+function drawLock(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
+  const packed = p.overhaulRegs[REG_HELD] ?? 0;
+  if (packed <= 0) return;
+  const uid = Math.trunc(packed / HELD_PACK) - 1;
+  const held = packed - (uid + 1) * HELD_PACK;
+  const progress = Math.min(1, held / HOLD_TICKS);
+  const g = frame.g;
+  const s = frame.scale;
+  for (const e of frame.world.pools.enemies) {
+    if (!e.active || e.uid !== uid) continue;
+    const ex = e.x / FX;
+    const ey = e.y / FX;
+    const r = (e.radiusFx / FX + 4 + (1 - progress) * 10) * s;
+    const k = 4 * s;
+    LOCK_STROKE.width = (progress >= 1 ? 2 : 1) * s;
+    LOCK_STROKE.alpha = progress >= 1 ? 0.95 : 0.25 + 0.45 * progress;
+    for (let c = 0; c < 4; c++) {
+      const sx = c & 1 ? 1 : -1;
+      const sy = c & 2 ? 1 : -1;
+      const cx = ex * s + sx * r;
+      const cy = ey * s + sy * r;
+      g.moveTo(cx - sx * k, cy).lineTo(cx, cy).lineTo(cx, cy - sy * k);
+    }
+    g.stroke(LOCK_STROKE);
+    return;
   }
 }
 
@@ -146,29 +202,9 @@ function drawRail(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, rank: nu
   g.moveTo(px * s, (py - 6) * s)
     .lineTo(px * s, 0)
     .stroke(RAIL_STROKE);
-  const regs = p.overhaulRegs;
-  if (rank >= 2 && (regs[REG_HELD_TICKS] ?? 0) >= HOLD_TICKS) {
-    const uid = (regs[REG_HELD_UID] ?? 0) - 1;
-    for (const e of frame.world.pools.enemies) {
-      if (!e.active || e.uid !== uid) continue;
-      const ex = e.x / FX;
-      const ey = e.y / FX;
-      const r = (e.radiusFx / FX + 4) * s;
-      const k = 4 * s;
-      LOCK_STROKE.width = s;
-      for (let c = 0; c < 4; c++) {
-        const sx = c & 1 ? 1 : -1;
-        const sy = c & 2 ? 1 : -1;
-        const cx = ex * s + sx * r;
-        const cy = ey * s + sy * r;
-        g.moveTo(cx - sx * k, cy).lineTo(cx, cy).lineTo(cx, cy - sy * k);
-      }
-      g.stroke(LOCK_STROKE);
-      break;
-    }
-  }
+  if (rank >= 2) drawLock(frame, p);
   if (rank >= 3) {
-    const charge = Math.min(1, (regs[REG_CHARGE_TICKS] ?? 0) / CHARGE_TICKS);
+    const charge = Math.min(1, (p.overhaulRegs[REG_CHARGE_TICKS] ?? 0) / CHARGE_TICKS);
     if (charge > 0) {
       const r = 15 * s;
       const start = -Math.PI / 2;
@@ -179,22 +215,40 @@ function drawRail(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, rank: nu
   }
 }
 
+/** Mirror Walls: one faint mirror strip down each side wall (drawn once per frame). */
+function drawMirrors(frame: OverhaulRenderFrame): void {
+  const g = frame.g;
+  const s = frame.scale;
+  MIRROR_STROKE.width = 2 * s;
+  g.moveTo(WALL_MARGIN_PX * s, 0)
+    .lineTo(WALL_MARGIN_PX * s, PLAYFIELD_H_PX * s)
+    .moveTo((PLAYFIELD_W_PX - WALL_MARGIN_PX) * s, 0)
+    .lineTo((PLAYFIELD_W_PX - WALL_MARGIN_PX) * s, PLAYFIELD_H_PX * s)
+    .stroke(MIRROR_STROKE);
+}
+
 export function drawBeamOverhauls(frame: OverhaulRenderFrame): void {
   const c = frame.colors;
   RAIL_STROKE.color = c.sparkBeam!.color;
   CHARGE_STROKE.color = c.sparkBeamHot!.color;
   LOCK_STROKE.color = c.sparkBeamHot!.color;
+  MIRROR_STROKE.color = c.sparkBeam!.color;
   ARC_OUTER.color = c.arcOuter!.color;
   ARC_CORE.color = c.arcCore!.color;
+  WEB_HALO.color = c.arcOuter!.color;
   NODE_FILL.color = c.arcCore!.color;
   NODE_RING.color = c.arcOuter!.color;
+  SLOW_RING.color = c.arcOuter!.color;
+  let mirrors = false;
   for (const p of frame.world.players) {
     if (!pilotFlies(p, 'wpn_beam') || p.upgradeMask === 0) continue;
     const px = lerpPx(p.prevX, p.x, frame.alpha);
     const py = lerpPx(p.prevY, p.y, frame.alpha);
     const rail = rankOf(p.upgradeMask, 0);
     if (rail >= 1 && p.focused) drawRail(frame, p, rail, px, py);
+    if (rankOf(p.upgradeMask, 1) >= 3) mirrors = true;
     const arc = rankOf(p.upgradeMask, 2);
     if (arc >= 1) drawTesla(frame, p, arc, px, py);
   }
+  if (mirrors) drawMirrors(frame);
 }

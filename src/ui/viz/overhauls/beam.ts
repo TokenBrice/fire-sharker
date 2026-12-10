@@ -1,6 +1,7 @@
-// Refit v2 — `wpn_beam` (Prism Lancer) Overhaul preview hook. The Shot Pattern Preview flies unfocused and straight,
-// so Collimator, Strafe Prism and the Tesla arcs preview as the bare tier; Prism Split (`childCount` rays) and
-// Mirror Walls (`wallBounces`) are the cards `patternModel.ts` can draw.
+// Overhauls v3 — `wpn_beam` (Prism Lancer) Overhaul preview hook. The Shot Pattern Preview flies a still, unfocused
+// plane, so Collimator / Harmonic Lock / Rail Cannon (Focus only), Strafe Prism (strafe only) and the Tesla arcs
+// (partner / kill nodes) preview as the bare tier; Prism Split (`childCount` ±25° rays) and Mirror Walls (two
+// `wallBounces`) are the cards `patternModel.ts` can draw.
 import type { OverhaulPreviewHook } from './types';
 
 /** Bits 4 (`wu_beam_refr_2`) and 5 (`wu_beam_refr_3`). */
