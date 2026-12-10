@@ -8,7 +8,7 @@
  *                   cooldown from the tap.
  *   Stasis Field  — hold: the gauge (thirds of a tick, 360 = 120t) drains 3 per held tick and refills 1 per released
  *                   tick; a hold needs 90 (30t) to start. While live a 56 px circle slow field (40% speed) rides on
- *                   the pilot (`pushActiveSlowFields`); grazes inside it pay 2× (`stasisGrazeMultAt`).
+ *                   the pilot (`pushActiveSlowFields`); grazes inside it pay 2×, the partner's too (`stasisGrazeMultAt`).
  *   Hijack Tether — tap: captures the nearest light non-boss air craft within 80 px as an ordinary kill and flies it
  *                   as a wingman (`stepHijackWingmen` in `combat.ts`: 360t escort fire at non-boss targets, then a
  *                   straight-up ram whose boss-part hit goes through the bomb cap, D-073). 420t cooldown from the
@@ -197,8 +197,15 @@ export function pushActiveSlowFields(world: WorldState): void {
   }
 }
 
-/** Graze pay multiplier for `p` grazing a bullet at (`x`, `y`): 2× inside `p`'s own live Stasis bubble, else 1. */
-export function stasisGrazeMultAt(p: PlayerState, x: number, y: number): number {
-  if (!p.stasisActive) return 1;
-  return fxWithinRadius(p.x, p.y, x, y, SYSTEM_MODULE_PARAMS.stasisRadiusFx) ? SYSTEM_MODULE_PARAMS.stasisGrazeMult : 1;
+/**
+ * Graze pay multiplier for a bullet at (`x`, `y`): 2× inside any live Stasis bubble (either pilot's, so a bubble
+ * shelters its partner too), else 1.
+ */
+export function stasisGrazeMultAt(world: WorldState, x: number, y: number): number {
+  const prm = SYSTEM_MODULE_PARAMS;
+  for (const p of world.players) {
+    if (!p.active || p.status !== 'Alive' || !p.stasisActive) continue;
+    if (fxWithinRadius(p.x, p.y, x, y, prm.stasisRadiusFx)) return prm.stasisGrazeMult;
+  }
+  return 1;
 }

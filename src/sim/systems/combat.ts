@@ -103,6 +103,8 @@ import { isPilotFocused } from './movement';
 import { recordFormationKill } from './timeline';
 import { threatRankDef } from './threat';
 import {
+  ANCHOR_STATE,
+  SHOT_BEHAVIOR,
   WEAPON_BEHAVIORS,
   applyOverhaulBossBudget,
   bossBudgetSubPerWindow,
@@ -573,7 +575,7 @@ function eraseBulletsInBlast(world: WorldState, p: PlayerState, cx: number, cy: 
  * Spends up to `budget` of the shared bomb boss-damage budget on the boss parts inside the blast and returns what is
  * left. Pass 1 hits open hardpoints in reserved-slot (declaration) order, Demolition Charges dealing
  * `demolitionHardpointMult` per budget unit and refunding half a bomb (one half-charge under Split Charges) when one
- * breaks; pass 2 hits surviving cores under each one's tick-start `armorGroup` armor. Closed shutters are immune.
+ * breaks (once per detonation); pass 2 hits surviving cores under each one's tick-start `armorGroup` armor. Closed shutters are immune.
  */
 function spendBombBossBudget(
   world: WorldState,
@@ -609,7 +611,9 @@ function spendBombBossBudget(
       setPendingKillWeaponLevel(world, e.uid, 0);
     }
   }
-  if (demolition && hardpointBroken) {
+  // At most one refund per detonation: a Carpet Run spends its budget over several blasts (`demolitionRefunded`).
+  if (demolition && hardpointBroken && !p.demolitionRefunded) {
+    p.demolitionRefunded = true;
     if (usesHalfCharges(p)) addBombStockUnit(p);
     else addBombFragments(world, p, GAUGE_FULL >> 1);
   }
@@ -699,9 +703,24 @@ function spawnBlastHazard(world: WorldState, p: PlayerState, x: number, y: numbe
   h.maxTicks = ticks;
 }
 
+/** True when a live, damageable boss part (a core, or a hardpoint with its shutter open) lies inside the blast. */
+function bossPartInBlast(world: WorldState, cx: number, cy: number, radiusFx: number): boolean {
+  const enemies = world.pools.enemies;
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const e = at(enemies, i);
+    if (!e.active || e.hpSub <= 0 || e.bossPartId === null) continue;
+    if (!e.shutterOpen && !isBossCoreUid(world.boss, e.uid)) continue;
+    if (inBlast(cx, cy, radiusFx, e.x, e.y, e.radiusFx)) return true;
+  }
+  return false;
+}
+
 /**
  * One Carpet Run blast (28 px) at the run's current centre: erases bullets, hits non-boss enemies flat and spends the
- * run's remaining boss budget on the parts inside. Then the centre climbs one step and the next blast waits 8t.
+ * run's remaining boss budget on the parts inside. The run claims the shared boss bomb window (D-055) at its first
+ * blast that reaches a boss part: inside another bomb's or ram's 240t window it clinks and deals 0 boss damage for
+ * the rest of the run; otherwise it takes the bomb's capped budget (half under Split Charges) and its later blasts
+ * spend what is left. Then the centre climbs one step and the next blast waits 8t.
  */
 function landCarpetBlast(world: WorldState, p: PlayerState, registry: ContentRegistry): void {
   const prm = SYSTEM_MODULE_PARAMS;
@@ -716,6 +735,15 @@ function landCarpetBlast(world: WorldState, p: PlayerState, registry: ContentReg
     ev.value = divTrunc(prm.carpetRadiusFx, FX_SCALE);
   }
   eraseBulletsInBlast(world, p, x, y, prm.carpetRadiusFx);
+  if (p.carpetBudgetSub < 0 && bossPartInBlast(world, x, y, prm.carpetRadiusFx)) {
+    const boss = world.boss;
+    if (boss.active && world.tick - boss.lastBombDamageTick < BOSS_BOMB_DAMAGE_COOLDOWN_TICKS) {
+      p.carpetBudgetSub = 0;
+      emitBombCooldownClink(world, p);
+    } else {
+      p.carpetBudgetSub = usesHalfCharges(p) ? boss.bombDamageCapSub >> 1 : boss.bombDamageCapSub;
+    }
+  }
   if (p.carpetBudgetSub > 0) p.carpetBudgetSub = spendBombBossBudget(world, p, registry, p.carpetBudgetSub, x, y, prm.carpetRadiusFx);
   hitNonBossInBlast(world, p, x, y, prm.carpetRadiusFx);
   p.carpetBlastsLeft -= 1;
@@ -737,7 +765,8 @@ function stepCarpetRun(world: WorldState, p: PlayerState, registry: ContentRegis
  * 240t boss bomb cooldown). Warheads reshape the blast:
  *   Split Charges — a half-charge covers 90 px around the centre with half the boss budget.
  *   Carpet Run    — no full-screen wipe: the budget rides a run of 28 px blasts walking from the plane to the top of
- *                   the screen (`landCarpetBlast`, first one now), 6 of them (3 with Split Charges).
+ *                   the screen (`landCarpetBlast`, first one now), 6 of them (3 with Split Charges). The run claims
+ *                   the boss window when a blast first reaches a boss part, not at the trigger.
  * Weapon `onBomb` hooks run exactly once per detonation.
  */
 function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentRegistry, holdTicks: number): void {
@@ -758,6 +787,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     ev.yFx = blastY;
   }
   WEAPON_BEHAVIORS[p.weaponId].onBomb(getLiveOverhaulContext(world, registry), p, p.x, blastY);
+  p.demolitionRefunded = false;
 
   // Boss bomb anti-cheese: inside the 240t window after the last bomb damaged a boss part, later bombs keep the
   // bullet wipe & i-frames (and still hit non-boss adds) but deal 0 boss damage.
@@ -765,7 +795,6 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
   const bombCooldownActive = boss.active && world.tick - boss.lastBombDamageTick < BOSS_BOMB_DAMAGE_COOLDOWN_TICKS;
   const fullBudget = bombCooldownActive ? 0 : boss.bombDamageCapSub;
   const budget = split ? fullBudget >> 1 : fullBudget;
-  if (bombCooldownActive) emitBombCooldownClink(world, p);
 
   if (carpet) {
     const blasts = split ? prm.carpetBlasts >> 1 : prm.carpetBlasts;
@@ -774,10 +803,11 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     p.carpetX = p.x;
     p.carpetY = p.y;
     p.carpetStepFx = divTrunc(maxInt(0, p.y - prm.carpetRadiusFx), blasts - 1);
-    p.carpetBudgetSub = budget;
+    p.carpetBudgetSub = -1;
     landCarpetBlast(world, p, registry);
     return;
   }
+  if (bombCooldownActive) emitBombCooldownClink(world, p);
 
   // Full bomb: erase every bullet and ordnance round on screen; a half-charge only inside its 90 px blast.
   const radiusFx = split ? prm.splitBlastRadiusFx : 0;
@@ -828,7 +858,15 @@ export function stepBombsAndDeathbombs(
 
     if (p.status !== 'Alive') continue;
     // Victory Dance Sim Contract: lock out new bomb launches during boss victory grace.
-    if (!inBossVictoryGrace && (pressed[p.pilot] & INPUT_BIT.BOMB) !== 0 && !p.bombHolding && p.bombs > 0) {
+    // A press while the pilot's own Carpet Run is still walking does nothing and spends nothing (it would cut the run
+    // short). The run always ends inside the bomb's post-blast i-frames, so the deathbomb path never needs this guard.
+    if (
+      !inBossVictoryGrace &&
+      (pressed[p.pilot] & INPUT_BIT.BOMB) !== 0 &&
+      !p.bombHolding &&
+      p.bombs > 0 &&
+      p.carpetBlastsLeft <= 0
+    ) {
       p.bombs -= 1;
       p.bombHolding = true;
       p.bombHoldTicks = 0;
@@ -1679,9 +1717,10 @@ function applyShieldedAirborneRam(world: WorldState, p: PlayerState, e: EnemySlo
 
 /**
  * Ramming Prow + Afterburner: the dash that shattered on `struck` also rams every other non-boss air craft its
- * swept segment touches this tick (the one shatter pays for the whole path).
+ * swept segment touches this tick, and on every later tick of the same dash (the one shatter pays for the whole path;
+ * `struck` is null on those later ticks).
  */
-function applyProwDashRams(world: WorldState, p: PlayerState, struck: EnemySlot): void {
+function applyProwDashRams(world: WorldState, p: PlayerState, struck: EnemySlot | null): void {
   if (p.dashTicksRemaining <= 0 || !hasSystemFlag(p, SYS_FLAG.RAM_PROW)) return;
   const hitR = pilotHitboxRadiusFx(p);
   const enemies = world.pools.enemies;
@@ -1691,6 +1730,17 @@ function applyProwDashRams(world: WorldState, p: PlayerState, struck: EnemySlot)
     if (!touchesPilot(p, e.x, e.y, hitR + e.bodyRadiusFx)) continue;
     applyShieldedAirborneRam(world, p, e);
   }
+}
+
+/**
+ * True on a later tick of an Afterburner dash that already shattered (the dash started `afterburnerDashTicks -
+ * dashTicksRemaining` ticks ago, since the counter ticks down after each collision pass): the pilot is in that
+ * shatter's i-frames, so its Ramming Prow keeps ramming along the rest of the swept path.
+ */
+function isProwDashPaid(world: WorldState, p: PlayerState): boolean {
+  if (p.dashTicksRemaining <= 0 || !hasSystemFlag(p, SYS_FLAG.RAM_PROW)) return false;
+  const dashStartTick = world.tick - (SYSTEM_MODULE_PARAMS.afterburnerDashTicks - p.dashTicksRemaining);
+  return p.lastShatterTick >= dashStartTick && p.lastShatterTick < world.tick;
 }
 
 /** Detonates a mine / heavy_rocket with `blastRadiusFx > 0`, hitting every vulnerable pilot inside the blast. */
@@ -1798,7 +1848,8 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
         if (struckEnemy !== null) {
           const outcome = resolveCoreHit(world, p, registry);
           if (outcome === 'shatter' && struckEnemy.bossPartId === null) {
-            applyShieldedAirborneRam(world, p, struckEnemy);
+            // Reactive Armor's shatter blast may already have killed the struck craft: never ram (or credit) it twice.
+            if (struckEnemy.hpSub > 0) applyShieldedAirborneRam(world, p, struckEnemy);
             applyProwDashRams(world, p, struckEnemy);
           }
           hitResolved = true;
@@ -1838,6 +1889,9 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
           hitResolved = true;
         }
       }
+    } else if (isProwDashPaid(world, p)) {
+      // Ramming Prow: the rest of a dash that already shattered rams its swept path (no extra shield or i-frames).
+      applyProwDashRams(world, p, null);
     }
 
     // S5 Cryo-zone: non-lethal debuff (never breaks sectorNoHitValid, never triggers shatter/death).
@@ -1931,19 +1985,20 @@ function beamGrazeOnCooldown(p: PlayerState, beamKey: number, tick: number): boo
 
 /**
  * Graze Battery co-op hand-off: an Alive, shieldless partner within 64 px receives `p`'s graze Capacitor credit;
- * otherwise `p` keeps it.
+ * otherwise (or while the partner cannot bank credit: i-frames or a shatter lockout) `p` keeps it.
  */
 function grazeCreditTarget(world: WorldState, p: PlayerState): PlayerState {
   if (!hasSystemFlag(p, SYS_FLAG.GRAZE_BATTERY)) return p;
   const partner = at(world.players, p.pilot === 0 ? 1 : 0);
   if (!partner.active || partner.status !== 'Alive' || partner.shieldCharges !== 0) return p;
+  if (partner.iFrames > 0 || partner.capacitorLockoutTicks > 0) return p;
   return fxWithinRadius(p.x, p.y, partner.x, partner.y, SYSTEM_MODULE_PARAMS.grazeBatteryPartnerRangeFx) ? partner : p;
 }
 
 /**
  * Step 8: every grazed bullet pays Capacitor, bomb fragments, graze momentum and Score once per pilot (beams on
  * the 16-slot ring). Knife-Edge (focused): 8 px ring, 3× Capacitor / fragments / Score. Stasis Field: a bullet inside
- * the grazer's own live bubble pays 2× on top (6× with Knife-Edge). Graze Battery: 3× Capacitor, handed to a nearby
+ * any live bubble (either pilot's: the bubble shelters a partner) pays 2× on top (6× with Knife-Edge). Graze Battery: 3× Capacitor, handed to a nearby
  * shieldless partner in co-op.
  */
 export function stepGrazeRing(world: WorldState, registry: ContentRegistry): void {
@@ -1972,8 +2027,8 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
       }
       // Grazing while out of shield charges charges the capacitor twice as fast.
       const grazeUnits = p.shieldCharges === 0 ? CAPACITOR_GRAZE_BASE * 2 : CAPACITOR_GRAZE_BASE;
-      // Stasis Field: a bullet inside the grazer's own bubble pays 2× (multiplied with Knife-Edge's 3× when both apply).
-      const stasisMult = stasisGrazeMultAt(p, b.x, b.y);
+      // Stasis Field: a bullet inside any live bubble pays 2× (multiplied with Knife-Edge's 3× when both apply).
+      const stasisMult = stasisGrazeMultAt(world, b.x, b.y);
       creditCapacitor(world, capTarget, grazeUnits * capMult * stasisMult, 'graze');
       // Direct graze bomb fragments never bypass a shatter lockout.
       if (p.capacitorLockoutTicks === 0) addBombFragments(world, p, BOMB_FRAG_GRAZE_DIRECT * payMult * stasisMult);
@@ -2015,10 +2070,19 @@ function shotHitsCircle(s: PlayerShotSlot, cx: number, cy: number, radiusFx: num
   return fxSegmentHitsCircle(s.prevX, s.prevY, s.x, s.y, cx, cy, r);
 }
 
+/**
+ * Planted N2 anchors and N3 orbiters own their hits (`stepPlantedAnchor` pulses, `syncOrStepPilotOrbiters`): the
+ * generic shot passes skip them, so a contact can never spend their pierce and free them early.
+ */
+function isSelfHittingPrimitive(s: PlayerShotSlot): boolean {
+  if (s.shotBehavior === SHOT_BEHAVIOR.ORBIT) return true;
+  return s.shotBehavior === SHOT_BEHAVIOR.ANCHOR && s.anchorState === ANCHOR_STATE.PLANTED;
+}
+
 function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): void {
   const bullets = world.pools.enemyBullets;
   for (const s of world.pools.playerShots) {
-    if (!s.active || !s.ordnanceBreaker) continue;
+    if (!s.active || !s.ordnanceBreaker || isSelfHittingPrimitive(s)) continue;
     for (let i = 0; i < bullets.length; i++) {
       const b = at(bullets, i);
       if (!b.active || b.ordnanceKind === 'none' || s.hitUids.includes(b.uid)) continue;
@@ -2079,7 +2143,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
   for (const s of world.pools.playerShots) {
     const shot = s as V07ShotSlotView;
     // Ordnance-only interceptors (Point-Defense Drone) never damage or get consumed by hulls or boss parts.
-    if (!shot.active || shot.isInterceptor) continue;
+    if (!shot.active || shot.isInterceptor || isSelfHittingPrimitive(shot)) continue;
     // Same-tick child isolation: `genDepth === 1` children activate strictly the tick after their spawn.
     if (!isShotActivated(shot, world.tick)) continue;
     const shooter = at(world.players, shot.pilot);
@@ -2141,9 +2205,13 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         else shot.pierceRemaining = 0;
         // Overhaul boss calibration: the volley realizes exactly T(mask) × the bare tier on this part (mask 0 = ×1).
         if (shot.upgradeMask !== 0) dmg = scaleBps(dmg, overhaulBossHitScaleBps(registry, handler, shooter, shot, e, shot.firedFocused));
+        // One boss budget per slug: after its first part, a slug only carries the overkill that part could not absorb.
+        if (shot.bossCarrySub >= 0) dmg = minInt(dmg, shot.bossCarrySub);
         dmg = applyBossBudget(world, registry, shooter, dmg);
         if (dmg <= 0) {
-          // Rail exhausted: the impact lands as a 0-damage clink without consuming the target for later ticks.
+          // Rail exhausted: the impact lands as a 0-damage clink without consuming the target for later ticks. A slug
+          // with no overkill left clinks each part it passes once.
+          if (shot.bossCarrySub === 0) pushHitUidRing(shot, e.uid);
           const clink = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
           if (clink !== null) {
             clink.armored = true;
@@ -2156,6 +2224,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         }
       }
 
+      if (e.bossPartId !== null) shot.bossCarrySub = maxInt(0, dmg - e.hpSub);
       e.hpSub -= dmg;
       e.lastHitSource = shot.isBombShrapnel ? 'bomb_shrapnel' : 'shot';
       e.lastHitPilot = shot.pilot;
@@ -2560,11 +2629,15 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       cancelBeamsForSource(world, e.uid);
       if (!e.coopOnly) addScore(world, e.scoreValue, registry);
       addScore(world, e.score, registry);
-      // Ram kills (`lastHitSource === 'ram'`) credit 0 Capacitor to ANY pilot (1P or 2P). A Salvage Rig pilot's kills pay
-      // nobody directly: air and heavy ground kills drop a 1.5× shield cell for whoever reaches it.
+      // Ram kills (`lastHitSource === 'ram'`) credit 0 Capacitor to ANY pilot (1P or 2P). A Salvage Rig pilot's kills
+      // never pay the Rig pilot directly: air and heavy ground kills drop a 1.5× shield cell for whoever reaches it,
+      // and a partner without the Rig is still credited as for any kill.
       const salvager = salvageRigKiller(world, e);
       if (salvager !== null) {
-        if (e.lastHitSource !== 'ram') spawnSalvageCell(world, e);
+        if (e.lastHitSource !== 'ram') {
+          spawnSalvageCell(world, e);
+          creditKillCapacitor(world, e.capacitorValue);
+        }
       } else if (e.lastHitSource !== 'ram') {
         // Cyan Shrike `close_air_support`: the killing shooter's non-boss air kills within 64 px double the raw kill Cap.
         const casShooter = isCloseAirSupportKill(world, registry, e);

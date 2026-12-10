@@ -28,7 +28,7 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Rail Cannon',
         subtitle: 'Capstone — core slug',
-        summary: 'After 1.5 s of unbroken focused fire, a slug pierces every part in line and hits the core through live hardpoints.',
+        summary: 'After 1.5 s of unbroken focused fire, a slug hits the core at full rate through live hardpoints; boss damage a part cannot absorb carries down the line.',
         bossDpsDeltaBps: 900,
         primitive: 'standard',
         params: { focusHoldTicks: 90, projectileSpeedFx: 7_168, pierceBonus: 99, bypassHardpointShield: true },

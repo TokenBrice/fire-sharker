@@ -275,7 +275,7 @@ describe('Stasis Field', () => {
     expect([inside.x - x1, inside.active, byPartner.active, outside.active]).toEqual([vx, true, true, true]);
   });
 
-  it("grazes inside your own bubble pay 2× (6× with focused Knife-Edge); a partner's graze inside it pays 1×", () => {
+  it("grazes inside a live bubble pay 2× (6× with focused Knife-Edge), the sheltered partner's included", () => {
     const graze = (modules: readonly SystemModuleId[], stasis: boolean, focused: boolean) => {
       const world = makeWorld(modules);
       const p = p1(world);
@@ -300,7 +300,7 @@ describe('Stasis Field', () => {
     // Score passes through the sortie multiplier's integer rounding.
     expect(Math.abs(knife.score - 6 * plain.score)).toBeLessThanOrEqual(1);
 
-    // Co-op: P2 grazes a bullet inside P1's live bubble at the plain rate.
+    // Co-op: P2 (no Stasis) grazes a bullet inside P1's live bubble at 2×; just outside it, at the plain rate.
     const world = makeWorld(['sys_active_stasis'], { mode: 'coop' });
     const [a, b] = world.players;
     a.stasisActive = true;
@@ -314,6 +314,11 @@ describe('Stasis Field', () => {
       q.prevInputMask = 0;
     }
     spawnBullet(world, b.x + 6 * PX, b.y);
+    stepGrazeRing(world, REGISTRY);
+    expect(b.capacitorGauge).toBe(2 * plain.cap);
+    b.capacitorGauge = 0;
+    spawnBullet(world, a.x + PRM.stasisRadiusFx + 2 * PX, b.y);
+    b.x = a.x + PRM.stasisRadiusFx + 2 * PX - 6 * PX;
     stepGrazeRing(world, REGISTRY);
     expect(b.capacitorGauge).toBe(plain.cap);
   });

@@ -19,6 +19,7 @@ import {
   SYS_FLAG,
   SYSTEM_MODULE_PARAMS,
 } from '@sim/constants';
+import { scaleBps } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
 import { hasSystemFlag } from '@sim/state/pilotStats';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
@@ -27,7 +28,7 @@ import { creditCapacitor } from '@sim/systems/capacitor';
 import { stepBombsAndDeathbombs, stepCollisionsShatterAndBeacons, stepGrazeRing } from '@sim/systems/combat';
 import { spawnPickup, stepPickupsAndEconomy } from '@sim/systems/economy';
 import { stepInputAndTimers } from '@sim/systems/input';
-import { isPilotFocused, stepPlayerMovement } from '@sim/systems/movement';
+import { isPilotFocused, stepPlayerMovement, tickDashCounters } from '@sim/systems/movement';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { stepWorld } from '@sim/step';
 import { createV07WorldInit } from './bots/campaignBots';
@@ -321,6 +322,48 @@ describe('Refit v2 — Ramming Prow', () => {
     expect(ram([], 10_000).e.hpSub).toBe(7_500);
   });
 
+  it('with Reactive Armor, a craft the shatter blast already killed is not rammed again (one kill, shockwave credit)', () => {
+    const world = makeWorld({ modules: ['sys_hull_reactive_armor', 'sys_hull_ram_prow'] });
+    const p = p1(world);
+    p.shieldCharges = 1;
+    p.iFrames = 0;
+    const e = spawnEnemy(world, 0, -2 * PX, 'air', SYSTEM_MODULE_PARAMS.reactiveArmorDamageSub);
+    stepCollisionsShatterAndBeacons(world, REGISTRY);
+    expect(p.stats.shatters).toBe(1);
+    expect(e.hpSub).toBe(0);
+    expect(p.stats.kills).toBe(1);
+    expect(e.lastHitSource).toBe('shockwave');
+  });
+
+  it('a full Afterburner dash rams every light air craft on its whole path for the one shatter (live tick order)', () => {
+    const dash = (modules: readonly SystemModuleId[], preIFrames: number) => {
+      const world = makeWorld({ modules });
+      const p = p1(world);
+      p.shieldCharges = 2;
+      p.iFrames = preIFrames;
+      p.activeCooldownTicks = 0;
+      const speed = scaleBps(p.combatStats.moveSpeedFx, SYSTEM_MODULE_PARAMS.afterburnerDashSpeedBps);
+      // Four light craft strung up the dash path (dash ticks 1, 4, 7 and 10).
+      const craft = [1, 4, 7, 10].map((k) => spawnEnemy(world, 0, -k * speed, 'air', 5_000));
+      for (let t = 0; t < SYSTEM_MODULE_PARAMS.afterburnerDashTicks + 2; t++) {
+        const { held } = stepInputAndTimers(world, t === 0 ? INPUT_BIT.ACTIVE : 0, 0);
+        stepPlayerMovement(world, held, REGISTRY.weaponPlanes);
+        stepCollisionsShatterAndBeacons(world, REGISTRY);
+        tickDashCounters(world);
+        world.tick += 1;
+      }
+      return { p, dead: craft.map((e) => e.hpSub <= 0), hit: craft.map((e) => e.hpSub < 5_000) };
+    };
+    const prow = dash(['sys_active_afterburner', 'sys_hull_ram_prow'], 0);
+    expect(prow.dead).toEqual([true, true, true, true]);
+    expect(prow.p.stats.shatters).toBe(1); // one shatter pays for the whole path
+    expect(prow.p.shieldCharges).toBe(1);
+    expect(prow.p.stats.kills).toBe(4);
+    // A dash that never shattered (already in i-frames) rams nothing; without the Prow only the struck craft is hit.
+    expect(dash(['sys_active_afterburner', 'sys_hull_ram_prow'], 60).dead).toEqual([false, false, false, false]);
+    expect(dash(['sys_active_afterburner'], 0).hit).toEqual([true, false, false, false]);
+  });
+
   it('an Afterburner dash that shatters rams every other light air craft along its swept path', () => {
     const world = makeWorld({ modules: ['sys_active_afterburner', 'sys_hull_ram_prow'] });
     const p = p1(world);
@@ -380,6 +423,29 @@ describe('Refit v2 — Graze Battery', () => {
     expect(coop(48, 0)).toEqual([0, units]);
     expect(coop(80, 0)).toEqual([units, 0]); // out of range
     expect(coop(48, 1)).toEqual([units, 0]); // partner still shielded
+  });
+
+  it('co-op: falls back to the grazer while the shieldless partner cannot bank credit (i-frames or shatter lockout)', () => {
+    const coop = (partner: { iFrames: number; lockout: number }) => {
+      const world = makeWorld({ mode: 'coop', modules: ['sys_hull_graze_battery'] });
+      const [a, b] = world.players;
+      a.x = 100 * PX;
+      a.y = 200 * PX;
+      b.x = a.x + 48 * PX;
+      b.y = a.y;
+      for (const pl of world.players) {
+        primeGraze(pl, false);
+      }
+      b.iFrames = partner.iFrames;
+      b.capacitorLockoutTicks = partner.lockout;
+      spawnBullet(world, a.x - 6 * PX, a.y);
+      stepGrazeRing(world, REGISTRY);
+      return [a.capacitorGauge, b.capacitorGauge];
+    };
+    const units = CAPACITOR_GRAZE_BASE * 2 * SYSTEM_MODULE_PARAMS.grazeBatteryMult;
+    expect(coop({ iFrames: 0, lockout: 0 })).toEqual([0, units]);
+    expect(coop({ iFrames: 30, lockout: 0 })).toEqual([units, 0]);
+    expect(coop({ iFrames: 0, lockout: 60 })).toEqual([units, 0]);
   });
 });
 
