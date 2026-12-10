@@ -253,7 +253,8 @@ function measure2pLv6Coverage(p1Weapon: WeaponId, p2Weapon: WeaponId, p1Mask = 0
  * 16,823 -> 15,064, Bulwark 15,992 -> 16,003, Lancer 27,239 -> 22,641, Wasp 9,467 -> 8,458, Fire Shark 35,300 -> 32,926,
  * Bulwark+Fire Shark 25,235 -> 24,339; the Fire Shark mirror stays the headline, 16.13 pp under the ceiling), and at
  * Overhauls v3 W8b (Shrike Slipstream Blades orbit 22–64 px with speed: worst Shrike build 15,064 -> 15,083; PL-7
- * two-bounce Mirror Walls and re-splitting prism rays: Lancer worst build 22,641 -> 22,671).
+ * two-bounce Mirror Walls and re-splitting prism rays: Lancer worst build 22,641 -> 22,671; Volt Wasp Escort Ring
+ * builds with 2 escort micros per salvo and up to 10 picket micros: Wasp 8,458 -> 8,971 px = 9.23%, base unchanged).
  */
 const COVERAGE_ROWS: readonly (readonly [
   label: string,
@@ -265,7 +266,7 @@ const COVERAGE_ROWS: readonly (readonly [
   ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_083],
   ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 16_003],
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_332, 22_671],
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_458],
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_971],
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 32_421, 32_926],
   ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_694, 24_339],
 ];
