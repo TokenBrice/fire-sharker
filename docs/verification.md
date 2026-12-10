@@ -1,6 +1,14 @@
 # Verification gates
 
-Run the owning checks while editing. Run `pnpm verify:fast` per wave (fast contract tests, build and Chromium smoke) and `pnpm verify:v1` on the integrated SHA before landing (boundaries, types, full Vitest, build and smoke). Record exact commands, exit status and SHA in the wave handoff.
+Run the owning checks while editing. Run `pnpm verify:fast` per wave (fast contract tests, build and Chromium smoke) and `pnpm verify:v1` on the exact commit SHA before landing or pushing to `main` (boundaries, types, full Vitest, build and smoke). Record exact commands, exit status and SHA in the handoff or report.
+
+## Local-first testing vs. GitHub CI
+
+- **GitHub CI ([pages.yml](../.github/workflows/pages.yml)) is intentionally minimal** so Pages deploys stay fast (~1 minute). It runs `pnpm install --frozen-lockfile`, `tests/sim/v07Freeze.test.ts` (schema/replay/`CONTENT_HASH`/quarantine/no-`.only` pins), and `pnpm build` (boundaries, sim + full typecheck, Vite bundle, web-bundle check). It does **not** run full Vitest or Playwright.
+- **Pre-push gate (mandatory locally):** Never push changes touching `src/`, `assets/`, `tools/`, `scripts/`, `tests/`, `package.json`, or build/test configs to `main` without running `pnpm verify:v1` locally (with a free `PLAYWRIGHT_PORT`) on the exact commit being pushed and confirming exit status `0`. For player-visible changes beyond boot-to-gameplay, also run the owning `tests/e2e/` Playwright spec locally. If a follow-up commit lands after running `verify:v1`, re-run the required gate on the new `HEAD` before pushing.
+- **Docs-only or workflow-only commits:** Commits touching only Markdown docs or `.github/workflows/` may skip full Vitest and Playwright; run `pnpm exec vitest run tests/sim/v07Freeze.test.ts && pnpm build` when anything build-adjacent changes and record what was skipped and why.
+
+## Core gates
 
 - `pnpm check:boundaries && pnpm typecheck` checks the import law and strict types, including the sim-only `tsconfig.sim.json`.
 - `pnpm exec vitest run tests/sim/v07Freeze.test.ts` pins the sim schema, replay format and `CONTENT_HASH`, and enforces an empty [quarantine ledger](../tests/QUARANTINE.md) and zero focused tests. Run `pnpm exec vitest run tests/sim/determinism.test.ts -t golden` to exercise the frozen Core and Classic final-state hashes.

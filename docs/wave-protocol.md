@@ -24,7 +24,7 @@
 
 - Check each contributor's head SHA and changed paths against the plan.
 - Merge inputs in dependency order. The integrator applies registry changes, regenerates derived assets and runs approved freezes once on the integrated SHA.
-- Run `pnpm verify:v1` once on that SHA and smoke-test player-visible changes. Record the integration SHA, conflicts and their resolutions in the plan.
+- Run `pnpm verify:v1` on the exact integrated SHA (and any owning Playwright spec for player-visible changes) before pushing `main`; GitHub CI only runs `v07Freeze` + `pnpm build` and does not run full Vitest or Playwright. If any follow-up fix lands after `verify:v1`, re-run the required gate on the new `HEAD` before pushing. Record the integration SHA, conflicts and their resolutions in the plan.
 
 ## Reviews
 

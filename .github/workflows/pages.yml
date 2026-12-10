@@ -12,9 +12,12 @@ concurrency:
   group: github-pages
   cancel-in-progress: false
 
+# Full Vitest and Playwright suites run locally (`pnpm verify:v1`) before pushing to `main`.
+# CI stays intentionally minimal: contract freeze check + production build (boundaries, typecheck, Vite, bundle check).
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,10 +27,8 @@ jobs:
           node-version: 26.13.1
       - run: npm install --global pnpm@10.28.2
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
+      - run: pnpm exec vitest run tests/sim/v07Freeze.test.ts
       - run: pnpm build
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:smoke
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist
@@ -35,6 +36,7 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       pages: write

@@ -34,7 +34,7 @@
 | Content | `contentHashCoverage`, `v07Freeze` and affected golden cases. Add budgets/TTK or the matching Classic stage suites for behavior changes. |
 | Render | Owning renderer tests. Use `shaders` / `crtPresent` for filters, `readability` / `bulletContrast` for projectiles, `stagePackRace` / `assetFailurePaths` for loading. |
 
-Use the full [verification map](docs/verification.md). Run `pnpm verify:fast` per wave and `pnpm verify:v1` before landing. Full Vitest takes about four minutes. Select asset checks explicitly because `vitest related` and `--changed` miss asset-only changes. Preserve exit codes when filtering output with `set -o pipefail` or by saving the log and reporting the gate's exit status.
+Use the full [verification map](docs/verification.md). Run `pnpm verify:fast` per wave and `pnpm verify:v1` before landing or pushing. GitHub Pages CI ([pages.yml](.github/workflows/pages.yml)) is intentionally minimal (`v07Freeze` + `pnpm build` only — no full Vitest or Playwright), so never push code, content, asset, tool, or test changes to `main` without running `pnpm verify:v1` locally on the exact commit being pushed (with a free `PLAYWRIGHT_PORT`). For docs-only or workflow-only commits, run `v07Freeze` + `pnpm build` when build-adjacent and state what was skipped and why. Full Vitest takes about four minutes. Select asset checks explicitly because `vitest related` and `--changed` miss asset-only changes. Preserve exit codes when filtering output with `set -o pipefail` or by saving the log and reporting the gate's exit status.
 
 ## Probes and visuals
 
