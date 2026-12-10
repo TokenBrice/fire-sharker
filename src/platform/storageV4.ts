@@ -35,7 +35,7 @@ import type {
   V4UpgradeNotice,
   V4UpgradeNoticeKind,
 } from '../content/saveTypes';
-import { MAX_SYSTEM_MODULES, SYSTEM_MODULE_ORDER } from '../content/systemModules';
+import { MAX_ACTIVE_MODULES, MAX_SYSTEM_MODULES, SYSTEM_MODULE_ORDER, isActiveModule } from '../content/systemModules';
 import type { SystemModuleId } from '../content/systemModules';
 import type { BossId, CampaignSectorId, WeaponId, WeaponLevel } from '../content/types';
 import {
@@ -498,14 +498,31 @@ export function normalizeHighScoresV4(entries: readonly HighScoreEntryV4[]): Hig
   return [...entries].sort((a, b) => b.score - a.score).slice(0, MAX_HIGH_SCORES_V4);
 }
 
+/**
+ * Saved Module list → a legal build: unknown (retired) ids dropped, duplicates removed, at most
+ * `MAX_ACTIVE_MODULES` Active (the first wins) and at most `MAX_SYSTEM_MODULES` bays, order kept.
+ */
+export function sanitizeSavedModulesV4(raw: unknown): SystemModuleId[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SystemModuleId[] = [];
+  let actives = 0;
+  for (const id of raw) {
+    if (out.length >= MAX_SYSTEM_MODULES) break;
+    if (!isSystemModuleIdV4(id) || out.includes(id)) continue;
+    if (isActiveModule(id)) {
+      if (actives >= MAX_ACTIVE_MODULES) continue;
+      actives += 1;
+    }
+    out.push(id);
+  }
+  return out;
+}
+
 export function migratePracticeSnapshotV4(raw: unknown): PracticeBuildSnapshot | null {
   if (!isRecord(raw)) return null;
   const weaponId = migrateWeaponIdV4(raw.weaponId);
   if (weaponId === null || !isWeaponLevelV4(raw.weaponLevel) || !isIntIn(raw.upgradeMask, 0, UPGRADE_MASK_ALL)) return null;
-  const modules = Array.isArray(raw.modules)
-    ? Array.from(new Set(raw.modules.filter(isSystemModuleIdV4))).slice(0, MAX_SYSTEM_MODULES)
-    : [];
-  return { weaponId, weaponLevel: raw.weaponLevel, upgradeMask: raw.upgradeMask, modules };
+  return { weaponId, weaponLevel: raw.weaponLevel, upgradeMask: raw.upgradeMask, modules: sanitizeSavedModulesV4(raw.modules) };
 }
 
 function migratePracticeSnapshotsV4(raw: unknown): PracticeSnapshotsByPlane {

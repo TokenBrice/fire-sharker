@@ -29,9 +29,8 @@ export type { PilotStatBlock, V07PilotStatTables } from '@content/v07SimTypes';
 export const MIN_CAPACITOR_BONUS_BPS = -1_500;
 export const MAX_MOVE_SPEED_FX = 864;
 export const MAX_GRAZE_RADIUS_FX = 6_144;
-export const MAX_TRACTOR_RADIUS_FX = 16_384;
+export const MAX_TRACTOR_RADIUS_FX = 24_576;
 export const MIN_SHATTER_LOCKOUT_TICKS = 120;
-export const MIN_CHARGE_RECHARGE_FLOOR_V4 = 1_680;
 export const MAX_SHIELD_CHARGES_V4 = 2;
 export const MAX_BOMBS_V4 = 4;
 
@@ -93,24 +92,9 @@ function clampCapBonus(bps: number): number {
   return bps < MIN_CAPACITOR_BONUS_BPS ? MIN_CAPACITOR_BONUS_BPS : bps > MAX_CAPACITOR_BONUS_BPS ? MAX_CAPACITOR_BONUS_BPS : bps;
 }
 
-/** Generic Capacitor gain rate (`10_000 + capacitorRateBonusBps`, bonus clamped to `[-1_500, +5_000]`). */
+/** Capacitor gain rate (`10_000 + capacitorRateBonusBps`, chassis bonus clamped to `[-1_500, +5_000]`). */
 export function effectiveCapacitorRateBps(p: PilotStatsView): number {
   return BPS_ONE + clampCapBonus(p.combatStats.capacitorRateBonusBps);
-}
-
-/** Capacitor gain rate for graze credit (chassis/module rate + Graze Siphon, total clamped to `+5_000`). */
-export function effectiveGrazeCapacitorRateBps(p: PilotStatsView): number {
-  return BPS_ONE + clampCapBonus(p.combatStats.capacitorRateBonusBps + p.combatStats.grazeCapBonusBps);
-}
-
-/** Capacitor gain rate for kill credit (chassis/module rate + Kill Surge, total clamped to `+5_000`). */
-export function effectiveKillCapacitorRateBps(p: PilotStatsView): number {
-  return BPS_ONE + clampCapBonus(p.combatStats.capacitorRateBonusBps + p.combatStats.killCapBonusBps);
-}
-
-/** Emergency Bulwark surcharge (bps) to add to a source bonus while `lives <= 1`; caller re-clamps the total. */
-export function emergencyCapacitorBonusBps(p: PilotStatsView, lives: number): number {
-  return lives <= 1 ? p.combatStats.emergencyCapBonusBps : 0;
 }
 
 export function effectiveShatterLockoutTicks(p: PilotStatsView): number {

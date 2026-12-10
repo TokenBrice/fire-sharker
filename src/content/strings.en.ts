@@ -219,7 +219,7 @@ export const STRINGS_EN = {
     capRate: 'CAP RATE',
     doctrineKit: 'DOCTRINE KIT',
     doctrineKitNone: 'NO KIT — BUILD FROM SCRATCH',
-    doctrineKitHint: 'Curated 5-Overhaul / 8-Module preset injected at tick 0 (0 launch modals).',
+    doctrineKitHint: 'Curated 5-Overhaul / 6-Module preset injected at tick 0 (0 launch modals).',
     myLastBuild: 'MY LAST BUILD',
     myLastBuildHint: 'Reuse the last Boss Practice build recorded for this aircraft.',
     myLastBuildEmpty: 'No Boss Practice build on record for this aircraft yet.',
@@ -235,7 +235,7 @@ export const STRINGS_EN = {
     launch: 'LAUNCH',
   } satisfies Record<string, string>,
 
-  // v0.7 Refit Bay (per-pilot stepper: Overhaul -> Module -> Crate Module; 9th+ Module enters an inline SWAP).
+  // v0.7 Refit Bay (per-pilot stepper: Overhaul -> Module -> Crate Module; a 7th Module enters an inline SWAP, a new Active replaces the held one).
   refitBay: {
     title: 'REFIT BAY',
     subtitle: 'POST-BOSS REFIT',
@@ -259,7 +259,7 @@ export const STRINGS_EN = {
     incompatible: 'NOT COMPATIBLE WITH THIS AIRCRAFT',
     noOffer: 'NOTHING TO OFFER',
     swapTitle: 'MODULE BAYS FULL — SWAP',
-    swapPrompt: 'All 8 Module Bays are equipped. Pick an installed module to remove.',
+    swapPrompt: 'All 6 Module Bays are equipped. Pick an installed module to remove.',
     swapOut: 'SWAP OUT',
     swapKeep: 'KEEP CURRENT MODULES',
     swapHint: 'Held shields and bombs are clamped to the new limits; running cooldowns are preserved.',

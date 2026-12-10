@@ -1,5 +1,5 @@
 /**
- * Combat resolution (canonical Steps 6-9): bombs & deathbombs (chassis + Ordnance modules),
+ * Combat resolution (canonical Steps 6-9): bombs & deathbombs (chassis + Warhead modules),
  * core-hitbox collisions with the shield-shatter breaker, co-op rescue beacons, the 16-slot
  * live-safe graze ring, player-shot damage / Overhaul hooks / kill settlement, and the live
  * `V07ShotEmitterContext` the weapon behaviors drive (`secondaryDamage`, non-boss splash,
@@ -9,7 +9,6 @@ import type { ContentRegistry, GuaranteedDropKind } from '@content/types';
 import {
   BEAM_GRAZE_COOLDOWN_TICKS,
   BEAM_GRAZE_RING_SLOTS,
-  BOMB_EMP_MAX_BULLETS,
   BOMB_FRAG_GRAZE_DIRECT,
   BOMB_HITSTOP_TICKS,
   BOMB_MAX_HOLD_TICKS,
@@ -20,9 +19,11 @@ import {
   BOSS_RESERVED_SLOTS,
   BPS_ONE,
   CAPACITOR_GRAZE_BASE,
+  CHILL_MAX_TICKS,
   DEATHBOMB_WINDOW_TICKS,
   DEATH_CLEAR_RADIUS_FX,
   FX_SCALE,
+  GAUGE_FULL,
   HEAVY_KILL_HITSTOP_TICKS,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
@@ -72,7 +73,6 @@ import {
   type PlayerShotSlot,
 } from '@sim/state/pools';
 import {
-  effectiveGrazeCapacitorRateBps,
   effectiveGrazeRadiusFx,
   effectiveMaxShieldCharges,
   effectiveMinRechargeTicks,
@@ -96,7 +96,7 @@ import {
   spawnPickup,
   spawnPickupCluster,
 } from './economy';
-import { pilotChillMaxTicks } from './movement';
+import { isPilotFocused } from './movement';
 import { recordFormationKill } from './timeline';
 import { threatRankDef } from './threat';
 import {
@@ -124,7 +124,6 @@ const BOMB_ENEMY_DAMAGE_SUB = 60_000;
 /** Blast centre projects 2 px forward per held tick (60 px on a full 30 t hold). */
 const BOMB_HOLD_PROJECTION_FX = 512;
 /** Bomb Shrapnel radial shards fly 4 px/tick for 0.5 s (120 px). */
-const BOMB_SHRAPNEL_SPEED_FX = 1_024;
 const FULL_TURN_ANG = 1024;
 const BOSS_HARDPOINT_SCORE = 2_500;
 /** Rescue beacons drift down 0.25 px/tick while waiting for the partner. */
@@ -133,16 +132,7 @@ const SHATTER_PULSE_TICKS = 12;
 const SHATTER_BONUS_KEEP_BPS = 7_500; // -25% sortie bonus trim on Shield Shatter
 const GRAZE_MOMENTUM_STEP_BPS = 100;
 const GRAZE_SCORE = 25;
-/** `mod_ord_napalm_barrage`-style spaced ground-only zone layout offsets (Q24.8 Fx). */
-const NAPALM_BARRAGE_OFFSETS_4: readonly (readonly [number, number])[] = [
-  [-9_216, -6_144],
-  [9_216, -6_144],
-  [-9_216, 6_144],
-  [9_216, 6_144],
-];
-const SHRAPNEL_MAX_AGE_TICKS = 30;
-const SHRAPNEL_RADIUS_FX = 640;
-/** Shielded airborne ramming: light craft threshold, ram damage (2,500 SubHp), and push distances. */
+/** Shielded airborne ramming: light craft threshold, ram damage (2,500 SubHp), and push distances (Ramming Prow overrides). */
 const LIGHT_AIR_MAX_HP_SUB = 12_000;
 const SHIELD_RAM_DAMAGE_SUB = 2_500;
 const SHIELD_RAM_PUSH_FX = 6_144; // 24 px
@@ -527,62 +517,12 @@ function emitArmoredClink(world: WorldState, pilot: 0 | 1, x: number, y: number,
   return true;
 }
 
-/** `BOMB_SHRAPNEL`: 16 radial non-boss shards at 40% bomb damage (never boss parts). */
-function spawnBombShrapnel(world: WorldState, p: PlayerState, blastY: number): void {
-  const count = SYSTEM_MODULE_PARAMS.shrapnelShardCount;
-  const step = divTrunc(FULL_TURN_ANG, count);
-  for (let i = 0; i < count; i++) {
-    const index = allocPlayerShot(world);
-    if (index === -1) return;
-    const shard = at(world.pools.playerShots, index);
-    const angle = step * i;
-    shard.pilot = p.pilot;
-    shard.weaponId = p.weaponId;
-    shard.weaponLevel = p.weaponLevel;
-    shard.x = p.x;
-    shard.y = blastY;
-    shard.prevX = p.x;
-    shard.prevY = blastY;
-    shard.originX = p.x;
-    shard.originY = blastY;
-    shard.vx = fxMul(fxCos(angle), BOMB_SHRAPNEL_SPEED_FX);
-    shard.vy = fxMul(fxSin(angle), BOMB_SHRAPNEL_SPEED_FX);
-    shard.radiusFx = SHRAPNEL_RADIUS_FX;
-    shard.damageSub = scaleBps(BOMB_ENEMY_DAMAGE_SUB, SYSTEM_MODULE_PARAMS.shrapnelDamageBps);
-    shard.maxAgeTicks = SHRAPNEL_MAX_AGE_TICKS;
-    shard.rangeFx = BOMB_SHRAPNEL_SPEED_FX * SHRAPNEL_MAX_AGE_TICKS;
-    shard.isShrapnel = true;
-    shard.isBombShrapnel = true;
-    shard.angleAng = angle;
-  }
-}
-
-/** `BOMB_NAPALM_BARRAGE`: 4 spaced ground-only napalm pools (0 boss-part damage by construction). */
-function deployNapalmBarrage(world: WorldState, p: PlayerState, blastY: number): void {
-  const prm = SYSTEM_MODULE_PARAMS;
-  for (let i = 0; i < minInt(prm.napalmPoolCount, NAPALM_BARRAGE_OFFSETS_4.length); i++) {
-    const [dx, dy] = at(NAPALM_BARRAGE_OFFSETS_4, i);
-    const zx = clampInt(p.x + dx, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
-    const zy = clampInt(blastY + dy, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
-    const idx = allocHazard(world);
-    if (idx === -1) break;
-    const h = at(world.pools.hazards, idx);
-    h.kind = 'napalm';
-    h.pilot = p.pilot;
-    h.x = zx;
-    h.y = zy;
-    h.radiusFx = prm.napalmPoolRadiusFx;
-    h.damageSub = prm.napalmPoolDpsSub;
-    h.remainingTicks = prm.napalmPoolTicks;
-    h.maxTicks = prm.napalmPoolTicks;
-  }
-}
-
 /**
  * Inline smart-bomb detonation. All damage resolves here, so the blast hazard is
  * purely cosmetic and an exhausted hazard pool can never weaken a bomb. `holdTicks`
  * projects the blast centre forward (0 for an instant deathbomb). Boss parts share the
- * `BossRuntimeState.bombDamageCapSub` budget (stage + Arcade-Pure scaled at spawn).
+ * `BossRuntimeState.bombDamageCapSub` budget (stage + Arcade-Pure scaled at spawn); Demolition
+ * Charges deal 3× per budget unit to turrets / hardpoints and refund half a bomb when one breaks.
  */
 function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentRegistry, holdTicks: number): void {
   // Smart Bomb immediately clears S5 Cryo chill.
@@ -590,13 +530,12 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
   p.chillCdAccumBps = 0;
 
   const blastY = maxInt(PLAYER_MIN_Y_FX, p.y - holdTicks * BOMB_HOLD_PROJECTION_FX);
-  const scoreEmp = hasSystemFlag(p, SYS_FLAG.BOMB_SCORE_EMP);
-  const napalm = hasSystemFlag(p, SYS_FLAG.BOMB_NAPALM_BARRAGE);
+  const demolition = hasSystemFlag(p, SYS_FLAG.DEMOLITION);
   // v0.8 D6: the bomb lands with a 4-tick hit-stop.
   world.hitStopTicks = maxInt(world.hitStopTicks, BOMB_HITSTOP_TICKS);
   const ev = pushEvent(world.events, 'bomb_detonated', world.tick, p.pilot);
   if (ev !== null) {
-    ev.kind = scoreEmp ? 'score_emp' : napalm ? 'napalm_barrage' : 'standard';
+    ev.kind = 'standard';
     ev.xFx = p.x;
     ev.yFx = blastY;
   }
@@ -614,8 +553,6 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
   }
 
   // Erase every bullet and destructible ordnance round (never touches the medal chain; 0 Capacitor during bomb i-frames).
-  const empCap = minInt(SYSTEM_MODULE_PARAMS.scoreEmpMaxBullets, BOMB_EMP_MAX_BULLETS);
-  let empScored = 0;
   for (const b of world.pools.enemyBullets) {
     if (!b.active) continue;
     if (b.isBeam) {
@@ -625,15 +562,9 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
         cancelEv.yFx = b.y;
         cancelEv.value = b.uid;
       }
-    } else if (scoreEmp && empScored < empCap) {
-      // EMP Harvester: +250 Score per erased bullet or ordnance round (cap 50); 0 Capacitor.
-      empScored += 1;
     }
     b.active = false;
   }
-  if (empScored > 0) addScore(world, empScored * SYSTEM_MODULE_PARAMS.scoreEmpPerBullet, registry);
-
-  if (napalm) deployNapalmBarrage(world, p, blastY);
 
   // Boss bomb anti-cheese: inside the 240t window after the last bomb damaged a boss part, later
   // bombs keep the full bullet wipe & i-frames (and still hit non-boss adds) but deal 0 boss damage.
@@ -652,20 +583,27 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
   // Pass 1 — hardpoints. Reserved slots are allocated in `bossDef.parts` declaration
   // order, so this spends the shared budget in canonical deterministic turret order.
   // Closed non-core blast shutters (e.g. S3 Rail-Fortress) are invulnerable to bombs too.
+  // Demolition Charges: each budget unit deals `demolitionHardpointMult` damage to a hardpoint.
+  const hardpointMult = demolition ? SYSTEM_MODULE_PARAMS.demolitionHardpointMult : 1;
+  let hardpointBroken = false;
   for (let i = 0; i < BOSS_RESERVED_SLOTS && bossBudget > 0; i++) {
     const e = at(enemies, i);
     if (!e.active || e.hpSub <= 0 || !isHardpoint(e) || !e.shutterOpen) continue;
-    const spent = minInt(bossBudget, e.hpSub);
-    e.hpSub -= spent;
+    const dealt = minInt(bossBudget * hardpointMult, e.hpSub);
+    const spent = minInt(bossBudget, divTrunc(dealt + hardpointMult - 1, hardpointMult));
+    e.hpSub -= dealt;
     e.lastHitSource = 'bomb';
     e.lastHitPilot = p.pilot;
     bossBudget -= spent;
     bossDamageDealt += spent;
     if (e.hpSub <= 0) {
+      hardpointBroken = true;
       recordPilotKill(p);
       setPendingKillWeaponLevel(world, e.uid, 0);
     }
   }
+  // Demolition Charges: a bomb that breaks a hardpoint refunds half a bomb (half the fragment gauge), once.
+  if (demolition && hardpointBroken) addBombFragments(world, p, GAUGE_FULL >> 1);
   // Pass 2 — remaining shared budget hits surviving cores, each obeying its own `armorGroup`
   // tick-start snapshot (`coreArmorMultBps` while any hardpoint in its group stood at tick start).
   for (let i = 0; i < BOSS_RESERVED_SLOTS && bossBudget > 0; i++) {
@@ -727,8 +665,6 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
       setPendingKillWeaponLevel(world, e.uid, 0);
     }
   }
-
-  if (hasSystemFlag(p, SYS_FLAG.BOMB_SHRAPNEL)) spawnBombShrapnel(world, p, blastY);
 }
 
 export function stepBombsAndDeathbombs(
@@ -865,30 +801,54 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: Co
   emitAt(world, 'rescue_beacon_spawned', p);
 }
 
+/**
+ * `REACTIVE_ARMOR`: the shatter detonates a 72 px blast that cuts every ordnance round inside, deals 4_000 SubHp
+ * to non-boss enemies and shoves non-boss air 24 px (linked mounts stay welded). Never touches standard bullets.
+ */
+function detonateReactiveArmor(world: WorldState, p: PlayerState): void {
+  const prm = SYSTEM_MODULE_PARAMS;
+  for (const b of world.pools.enemyBullets) {
+    if (!b.active || b.isBeam || b.ordnanceKind === 'none') continue;
+    if (fxWithinRadius(b.x, b.y, p.x, p.y, prm.reactiveArmorRadiusFx)) b.active = false;
+  }
+  const enemies = world.pools.enemies;
+  for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
+    const e = at(enemies, i);
+    if (!e.active || e.hpSub <= 0 || e.bossPartId !== null || !e.shutterOpen || e.leadInTicks > 0) continue;
+    if (!fxWithinRadius(e.x, e.y, p.x, p.y, prm.reactiveArmorRadiusFx + e.bodyRadiusFx)) continue;
+    e.hpSub -= prm.reactiveArmorDamageSub;
+    e.lastHitSource = 'shockwave';
+    e.lastHitPilot = p.pilot;
+    if (e.hpSub <= 0) {
+      recordPilotKill(p);
+      setPendingKillWeaponLevel(world, e.uid, 0);
+    }
+    if (e.layer === 'air') shoveEnemyFrom(e, p.x, p.y, prm.reactiveArmorPushFx);
+  }
+}
+
 function absorbShatter(world: WorldState, p: PlayerState, registry: ContentRegistry): void {
   const wasMax = p.shieldCharges >= effectiveMaxShieldCharges(p);
   p.shieldCharges -= 1;
   p.stats.shatters += 1;
   p.chillTicks = 0;
   p.chillCdAccumBps = 0;
-  // From-max shatters arm the recharge floor (`2_400` base / `1_680` with Cryo-Cooled Cells).
+  // From-max shatters arm the recharge floor (`2_400`).
   const minRechargeTicks = effectiveMinRechargeTicks(p);
   if (wasMax && p.chargeMintCooldownTicks === 0) p.chargeMintCooldownTicks = minRechargeTicks;
   p.iFrames =
     world.tick - p.lastShatterTick < SHATTER_CHAIN_WINDOW_TICKS ? SHATTER_IFRAMES_CHAIN_TICKS : SHATTER_IFRAMES_BASE_TICKS;
   p.shatterWindowTicks = [p.shatterWindowTicks[1], world.tick];
   p.lastShatterTick = world.tick;
-  // Shatter Capacitor lockout (`180` base / `120` with Reinforced Capacitor, floor `120`).
+  // Shatter Capacitor lockout (`180` base / `120` with Reactive Armor, floor `120`).
   p.capacitorLockoutTicks = effectiveShatterLockoutTicks(p);
 
-  // Immediate zero-credit shatter pulse, before graze or any later pass this tick.
-  // Reinforced Capacitor also clears destructible ordnance inside the pulse.
-  const clearsOrdnance = hasSystemFlag(p, SYS_FLAG.SHATTER_CLEARS_ORDNANCE);
+  // Immediate zero-credit shatter pulse, before graze or any later pass this tick (standard bullets only).
   for (const b of world.pools.enemyBullets) {
-    if (!b.active || b.isBeam) continue;
-    if (b.ordnanceKind !== 'none' && !clearsOrdnance) continue;
+    if (!b.active || b.isBeam || b.ordnanceKind !== 'none') continue;
     if (fxWithinRadius(b.x, b.y, p.x, p.y, SHATTER_PULSE_R_FX)) b.active = false;
   }
+  if (hasSystemFlag(p, SYS_FLAG.REACTIVE_ARMOR)) detonateReactiveArmor(world, p);
 
   const pulseIndex = allocHazard(world);
   if (pulseIndex !== -1) {
@@ -1386,29 +1346,56 @@ function pushPilotOutOfAirBoss(
   placePushedPilot(p, bestX, bestY);
 }
 
+/** Shoves a non-boss enemy `pushFx` straight away from `(x, y)` (straight up when centred); linked mounts stay welded. */
+function shoveEnemyFrom(e: EnemySlot, x: number, y: number, pushFx: number): void {
+  if (e.parentEnemyUid >= 0) return;
+  const dx = e.x - x;
+  const dy = e.y - y;
+  const push = dx === 0 && dy === 0 ? { vx: 0, vy: -pushFx } : fxAimVelocity(dx, dy, pushFx);
+  e.x = clampInt(e.x + push.vx, 0, PLAYFIELD_W_FX);
+  e.y = clampInt(e.y + push.vy, -ENEMY_PUSH_TOP_MARGIN_FX, PLAYFIELD_H_FX);
+}
+
 /**
- * Shielded airborne ram: pushes light airborne craft away and deals 2,500 SubHp (12,000 and a 48 px shove with the
- * Aegis Ramming Prow module) with `lastHitSource = 'ram'` (0 Capacitor on ram kills).
+ * Shielded airborne ram: pushes light airborne craft (≤ 12_000 SubHp) 24 px and deals 2,500 SubHp with
+ * `lastHitSource = 'ram'` (0 Capacitor on ram kills). Ramming Prow (`RAM_PROW`): non-boss air ≤ 20_000 SubHp takes
+ * 20_000 (a kill) and heavier craft are shoved 48 px.
  */
 function applyShieldedAirborneRam(world: WorldState, p: PlayerState, e: EnemySlot): void {
   if (e.bossPartId !== null || e.layer !== 'air') return;
-  if (maxInt(e.maxHpSub, e.hpSub) > LIGHT_AIR_MAX_HP_SUB) return;
-  const boosted = hasSystemFlag(p, SYS_FLAG.SHIELDED_RAM_BOOST);
-  e.hpSub -= boosted ? SYSTEM_MODULE_PARAMS.shieldRamDamageSub : SHIELD_RAM_DAMAGE_SUB;
+  const maxHp = maxInt(e.maxHpSub, e.hpSub);
+  const prm = SYSTEM_MODULE_PARAMS;
+  const prow = hasSystemFlag(p, SYS_FLAG.RAM_PROW);
+  if (prow && maxHp > prm.ramProwLightAirMaxHpSub) {
+    shoveEnemyFrom(e, p.x, p.y, prm.ramProwPushFx);
+    return;
+  }
+  if (!prow && maxHp > LIGHT_AIR_MAX_HP_SUB) return;
+  e.hpSub -= prow ? prm.ramProwDamageSub : SHIELD_RAM_DAMAGE_SUB;
   e.lastHitSource = 'ram';
   e.lastHitPilot = p.pilot;
   if (e.hpSub <= 0) {
     recordPilotKill(p);
     setPendingKillWeaponLevel(world, e.uid, 0);
   }
-  const pushFx = boosted ? SYSTEM_MODULE_PARAMS.shieldRamPushFx : SHIELD_RAM_PUSH_FX;
   // A linked mount is welded to its hull: the ram damages it but never displaces it off its mount offset.
-  if (e.parentEnemyUid >= 0) return;
-  const dx = e.x - p.x;
-  const dy = e.y - p.y;
-  const push = dx === 0 && dy === 0 ? { vx: 0, vy: -pushFx } : fxAimVelocity(dx, dy, pushFx);
-  e.x = clampInt(e.x + push.vx, 0, PLAYFIELD_W_FX);
-  e.y = clampInt(e.y + push.vy, -ENEMY_PUSH_TOP_MARGIN_FX, PLAYFIELD_H_FX);
+  shoveEnemyFrom(e, p.x, p.y, prow ? prm.ramProwPushFx : SHIELD_RAM_PUSH_FX);
+}
+
+/**
+ * Ramming Prow + Afterburner: the dash that shattered on `struck` also rams every other non-boss air craft its
+ * swept segment touches this tick (the one shatter pays for the whole path).
+ */
+function applyProwDashRams(world: WorldState, p: PlayerState, struck: EnemySlot): void {
+  if (p.dashTicksRemaining <= 0 || !hasSystemFlag(p, SYS_FLAG.RAM_PROW)) return;
+  const hitR = pilotHitboxRadiusFx(p);
+  const enemies = world.pools.enemies;
+  for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
+    const e = at(enemies, i);
+    if (e === struck || !e.active || e.hpSub <= 0 || e.layer !== 'air' || e.bossPartId !== null || e.leadInTicks > 0) continue;
+    if (!touchesPilot(p, e.x, e.y, hitR + e.bodyRadiusFx)) continue;
+    applyShieldedAirborneRam(world, p, e);
+  }
 }
 
 /** Detonates a mine / heavy_rocket with `blastRadiusFx > 0`, hitting every vulnerable pilot inside the blast. */
@@ -1517,6 +1504,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
           const outcome = resolveCoreHit(world, p, registry);
           if (outcome === 'shatter' && struckEnemy.bossPartId === null) {
             applyShieldedAirborneRam(world, p, struckEnemy);
+            applyProwDashRams(world, p, struckEnemy);
           }
           hitResolved = true;
         }
@@ -1573,7 +1561,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
       }
       if (inCryoZone) {
         const wasChilled = p.chillTicks > 0;
-        p.chillTicks = minInt(pilotChillMaxTicks(p), p.chillTicks + 3);
+        p.chillTicks = minInt(CHILL_MAX_TICKS, p.chillTicks + 3);
         if (!wasChilled) {
           const chillEv = pushEvent(world.events, 'player_chilled', world.tick, p.pilot);
           if (chillEv !== null) {
@@ -1646,14 +1634,34 @@ function beamGrazeOnCooldown(p: PlayerState, beamKey: number, tick: number): boo
   return true;
 }
 
+/**
+ * Graze Battery co-op hand-off: an Alive, shieldless partner within 64 px receives `p`'s graze Capacitor credit;
+ * otherwise `p` keeps it.
+ */
+function grazeCreditTarget(world: WorldState, p: PlayerState): PlayerState {
+  if (!hasSystemFlag(p, SYS_FLAG.GRAZE_BATTERY)) return p;
+  const partner = at(world.players, p.pilot === 0 ? 1 : 0);
+  if (!partner.active || partner.status !== 'Alive' || partner.shieldCharges !== 0) return p;
+  return fxWithinRadius(p.x, p.y, partner.x, partner.y, SYSTEM_MODULE_PARAMS.grazeBatteryPartnerRangeFx) ? partner : p;
+}
+
+/**
+ * Step 8: every grazed bullet pays Capacitor, bomb fragments, graze momentum and Score once per pilot (beams on
+ * the 16-slot ring). Knife-Edge (focused): 8 px ring, 3× Capacitor / fragments / Score. Graze Battery: 3× Capacitor,
+ * handed to a nearby shieldless partner in co-op.
+ */
 export function stepGrazeRing(world: WorldState, registry: ContentRegistry): void {
   // Sector-clear invulnerability: zero graze, zero bomb fragments, zero score.
   if (world.timeline.sectorClearInvuln) return;
   for (const p of world.players) {
     if (!p.active || p.status !== 'Alive' || p.iFrames !== 0) continue;
-    const grazeR = effectiveGrazeRadiusFx(p);
+    const prm = SYSTEM_MODULE_PARAMS;
+    const knifeEdge = hasSystemFlag(p, SYS_FLAG.KNIFE_EDGE) && isPilotFocused(world, p);
+    const grazeR = knifeEdge ? prm.knifeEdgeGrazeRadiusFx : effectiveGrazeRadiusFx(p);
+    const payMult = knifeEdge ? prm.knifeEdgeGrazeMult : 1;
+    const capMult = payMult * (hasSystemFlag(p, SYS_FLAG.GRAZE_BATTERY) ? prm.grazeBatteryMult : 1);
+    const capTarget = grazeCreditTarget(world, p);
     const pilotBit = 1 << p.pilot;
-    const grazeRateBps = effectiveGrazeCapacitorRateBps(p);
     const grazeMaxBps = maxInt(world.rules.grazeMomentumMaxBps, threatRankDef(registry, world.rules.threatRank).grazeMomentumMaxBps);
     const moved = p.prevX !== p.x || p.prevY !== p.y;
     for (const b of world.pools.enemyBullets) {
@@ -1668,12 +1676,12 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
       }
       // Grazing while out of shield charges charges the capacitor twice as fast.
       const grazeUnits = p.shieldCharges === 0 ? CAPACITOR_GRAZE_BASE * 2 : CAPACITOR_GRAZE_BASE;
-      creditCapacitor(world, p, grazeUnits, 'graze', grazeRateBps);
+      creditCapacitor(world, capTarget, grazeUnits * capMult, 'graze');
       // Direct graze bomb fragments never bypass a shatter lockout.
-      if (p.capacitorLockoutTicks === 0) addBombFragments(world, p, BOMB_FRAG_GRAZE_DIRECT);
+      if (p.capacitorLockoutTicks === 0) addBombFragments(world, p, BOMB_FRAG_GRAZE_DIRECT * payMult);
       world.economy.grazeMomentumBps = minInt(grazeMaxBps, world.economy.grazeMomentumBps + GRAZE_MOMENTUM_STEP_BPS);
       p.stats.grazes += 1;
-      addScore(world, GRAZE_SCORE, registry);
+      addScore(world, GRAZE_SCORE * payMult, registry);
       const e = pushEvent(world.events, 'graze', world.tick, p.pilot);
       if (e !== null) {
         e.xFx = b.x;
@@ -2084,7 +2092,7 @@ function cascadeDestroyLinkedTurrets(world: WorldState, parent: EnemySlot, regis
     takePendingKillWeaponLevel(world, turret.uid);
     if (!turret.coopOnly) addScore(world, turret.scoreValue, registry);
     addScore(world, turret.score, registry);
-    if (turret.lastHitSource !== 'ram') creditKillCapacitor(world, null, turret.capacitorValue);
+    if (turret.lastHitSource !== 'ram') creditKillCapacitor(world, turret.capacitorValue);
     const creditPilot = turret.lastHitPilot >= 0 ? turret.lastHitPilot : parent.lastHitPilot;
     spawnKillDrops(world, turret.x, turret.y, turret.guaranteedDrop, turret.medalCount, null, creditPilot, registry);
     const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
@@ -2108,12 +2116,6 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
     !world.timeline.sectorClearInvuln &&
     world.timeline.sectorClearGraceTicks === 0 &&
     !isBossDyingThisTick(world, registry);
-  let dismantleBonusBps = BPS_ONE;
-  for (const pl of world.players) {
-    if (pl.active && hasSystemFlag(pl, SYS_FLAG.DISMANTLE_SCORE_BONUS)) {
-      dismantleBonusBps = BPS_ONE + SYSTEM_MODULE_PARAMS.dismantleScoreBonusBps;
-    }
-  }
   let revengeSpawnedThisTick = 0;
   // Fixpoint sweep: a death-AoE can drop a lower-index enemy to 0 HP after this pass has already gone
   // past it. Re-sweep while any slot was freed so every kill settles on this very tick (bounded by the
@@ -2137,7 +2139,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         // v0.8 D6: a non-final core breaking off is a boss part break.
         world.hitStopTicks = maxInt(world.hitStopTicks, BOSS_PART_BREAK_HITSTOP_TICKS);
         if (e.lastHitSource !== 'ram' && e.lastHitPilot >= 0) {
-          creditKillCapacitor(world, at(world.players, e.lastHitPilot), e.capacitorValue);
+          creditKillCapacitor(world, e.capacitorValue);
         }
         const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
         if (ev !== null) {
@@ -2168,9 +2170,9 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         const destroyedGroup = e.stateParam;
         boss.destroyedHardpoints += 1;
         world.hitStopTicks = maxInt(world.hitStopTicks, BOSS_PART_BREAK_HITSTOP_TICKS); // v0.8 D6
-        addScore(world, scaleBps(BOSS_HARDPOINT_SCORE + e.scoreValue, dismantleBonusBps), registry);
+        addScore(world, BOSS_HARDPOINT_SCORE + e.scoreValue, registry);
         if (e.lastHitSource !== 'ram' && e.lastHitPilot >= 0) {
-          creditKillCapacitor(world, at(world.players, e.lastHitPilot), e.capacitorValue);
+          creditKillCapacitor(world, e.capacitorValue);
         }
         const ev = pushEvent(world.events, 'boss_hardpoint_destroyed', world.tick);
         if (ev !== null) {
@@ -2247,11 +2249,8 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
           if (casShooter === pl) {
             creditCapacitor(world, pl, e.capacitorValue * SHRIKE_CLOSE_AIR_KILL_CAP_MULT, 'close_kill');
           } else {
-            creditKillCapacitor(world, pl, e.capacitorValue);
+            creditKillCapacitor(world, e.capacitorValue);
           }
-        }
-        if (casShooter !== null && hasSystemFlag(casShooter, SYS_FLAG.KILL_CHAIN_GRACE)) {
-          casShooter.killChainGraceUntilTick = world.tick + SYSTEM_MODULE_PARAMS.killChainGraceTicks;
         }
       }
       if (revengeEnabled && revengeSpawnedThisTick < REVENGE_MAX_PER_TICK) {

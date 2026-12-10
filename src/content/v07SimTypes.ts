@@ -112,23 +112,20 @@ export interface PilotStatBlock {
   grazeRadiusFx: number;
   /** `≤ 2`. */
   maxShieldCharges: number;
-  /** Wasp `0`; Fire Shark `≤ 4`; others `≤ 3`. */
+  /** Chassis bomb bay (Wasp `0`; `≤ MAX_BOMBS_V4`). */
   maxBombs: number;
   /** Signed, clamped to `[MIN_CAPACITOR_BONUS_BPS, MAX_CAPACITOR_BONUS_BPS]`. */
   capacitorRateBonusBps: number;
-  /** Extra graze-source Capacitor bonus (bps; total still bounded by `MAX_CAPACITOR_BONUS_BPS`). */
+  /** Refit v2: always `0` (the graze / kill / last-life / fragment bonus Modules retired; fields kept for the state schema). */
   grazeCapBonusBps: number;
-  /** Extra kill-source Capacitor bonus (bps; total still bounded by `MAX_CAPACITOR_BONUS_BPS`). */
   killCapBonusBps: number;
-  /** Extra Capacitor bonus while `lives <= 1` (Emergency Bulwark; checked in the credit path). */
   emergencyCapBonusBps: number;
-  /** Bomb-fragment gain bonus (bps). */
   bombFragRateBonusBps: number;
   /** Shatter Capacitor lockout (`≥ MIN_SHATTER_LOCKOUT_TICKS`). */
   shatterLockoutTicks: number;
-  /** Shield-charge mint / from-max shatter recharge floor (`≥ MIN_CHARGE_RECHARGE_FLOOR_V4`). */
+  /** Shield-charge mint / from-max shatter recharge floor (`MIN_CHARGE_RECHARGE_TICKS_V4`; no Module changes it). */
   minRechargeTicks: number;
-  /** Pickup magnet radius (`0` = no magnet; `≤ MAX_TRACTOR_RADIUS_FX`). */
+  /** Pickup magnet radius (`0` = no magnet; `≤ MAX_TRACTOR_RADIUS_FX`; Tractor Focus applies it only while focused). */
   tractorRadiusFx: number;
   /** Pickup collection radius. */
   pickupCollectRadiusFx: number;
