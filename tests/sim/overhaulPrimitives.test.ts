@@ -1024,6 +1024,8 @@ describe('Refit v2 Wave 1 gate — every live handler fires the bare tier for an
     const cx = PLAYFIELD_W_FX >> 1;
     const geo = { cx, cy: 78_000, tx: cx, ty: 78_000 + PROBE_DY_FX, tr: PROBE_RADIUS_FX };
     for (const weaponId of WEAPON_IDS) {
+      // Refit v2 W2: the Fire Shark cards are live (focused Dragon fire; tests/sim/overhauls/flamer.test.ts).
+      if (weaponId === 'wpn_flamer') continue;
       const handler = WEAPON_BEHAVIORS[weaponId];
       for (const level of LEVELS) {
         const tierDef = getWeaponTier(TABLES.weapons[weaponId], level);

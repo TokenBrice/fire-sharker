@@ -12,7 +12,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Dragon Core',
         subtitle: 'Fused core',
-        summary: 'While focused, the flanks stop sweeping and fuse forward into the core (+1 pierce).',
+        summary: 'While focused, the flank tendrils stop sweeping and fuse forward into the core (+1 pierce).',
         bossDpsDeltaBps: 600,
         primitive: 'standard',
         params: { pierceBonus: 1 },
@@ -20,7 +20,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Dragon Lance',
         subtitle: 'Close penetrator',
-        summary: 'The focused core gains 25% armor penetration and +20% damage within 120 px.',
+        summary: 'The fused core gains 25% armor penetration and +20% damage within 120 px.',
         bossDpsDeltaBps: 600,
         primitive: 'standard',
         params: { pierceBonus: 1, armorPenBps: 2_500, nearRangeFx: 30_720, nearDamageBps: 12_000 },
@@ -28,7 +28,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Dragon Breath',
         subtitle: 'Capstone — furnace wall',
-        summary: 'After 1.5 s of Focus every tendril surges into a 1.2 s furnace wall that cuts ordnance; repeats every 3 s.',
+        summary: 'After 1.5 s of Focus the tendrils surge and a furnace wall burns ahead of you for 1.2 s, cutting ordnance; repeats every 3 s.',
         bossDpsDeltaBps: 1_000,
         primitive: 'standard',
         params: {
@@ -60,7 +60,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Wide Wings',
         subtitle: 'Burning trail',
-        summary: 'Sweep widens with speed (+10° at full speed); flanks leave a 1 s burning trail that hits air.',
+        summary: 'Sweep widens with speed (+10° at full speed); your flanks leave a 1 s trail that sets air units on fire.',
         bossDpsDeltaBps: 500,
         primitive: 'standard',
         params: { steerMaxAng: 57, sweepArcBonusAng: 28, durationTicks: 60, burnDpsSub: 2_400, burnTicks: 60 },
@@ -68,7 +68,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Fire-Ring Whirls',
         subtitle: 'Capstone — orbit fireballs',
-        summary: 'Up to 6 orbiting fireballs cut ordnance; while you move they stream behind you as a burning wake.',
+        summary: 'Up to 6 orbiting fireballs burn foes and cut ordnance; while you move they stream behind you as a wake.',
         bossDpsDeltaBps: 800,
         primitive: 'orbit',
         params: {
@@ -93,7 +93,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'White-Hot',
         subtitle: 'Post-bomb surge',
-        summary: 'For 6 s after a bomb, flames burn white-hot: full sweep width, +1 pierce and ordnance cutting.',
+        summary: 'For 6 s after a bomb, flames burn white-hot: wider flank tendrils, +1 pierce and ordnance cutting.',
         bossDpsDeltaBps: 500,
         primitive: 'standard',
         params: { durationTicks: 360, pierceBonus: 1, cutsOrdnance: true },
@@ -101,7 +101,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Recycler',
         subtitle: 'Bomb refund',
-        summary: 'Kills during White-Hot fill bomb fragments 2×, at most one bomb back per window.',
+        summary: 'Kills during White-Hot refill bomb fragments (5% of a bomb each), at most one bomb back per window.',
         bossDpsDeltaBps: 600,
         primitive: 'standard',
         params: { durationTicks: 360, pierceBonus: 1, cutsOrdnance: true, fragmentBps: 20_000 },
@@ -109,7 +109,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Solar Flare',
         subtitle: 'Capstone — solar anchor',
-        summary: 'Each bomb leaves a 4 s solar anchor that pulses fire and pulls pickups; partner shots through it ignite.',
+        summary: 'Each bomb leaves a 4 s solar anchor that pulses fire and pulls pickups; partner shots through it set foes alight.',
         bossDpsDeltaBps: 800,
         primitive: 'anchor',
         params: {
@@ -118,7 +118,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           cutsOrdnance: true,
           fragmentBps: 20_000,
           anchorTicks: 240,
-          anchorRadiusFx: 6_656,
+          anchorRadiusFx: 10_240,
           anchorCap: 1,
           anchorPulseTicks: 15,
           pullRadiusFx: 24_576,
