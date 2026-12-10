@@ -1035,7 +1035,8 @@ describe('Refit v2 Wave 1 gate — every live handler fires the bare tier for an
         expect(bare).toBeGreaterThan(0);
         for (const mask of legalEndBuilds()) {
           expect(handler.bossVolleyExpectation(TABLES, tierDef, level, mask, geo, false)).toBe(bare);
-          expect(handler.bossVolleyExpectation(TABLES, tierDef, level, mask, geo, true)).toBe(bare);
+          // W2 PL-7: Collimator reshapes focused fire (tests/sim/overhauls/beam.test.ts models it).
+          if (weaponId !== 'wpn_beam') expect(handler.bossVolleyExpectation(TABLES, tierDef, level, mask, geo, true)).toBe(bare);
         }
       }
       const { world, p, ctx } = makeWorld(weaponId, 3, 0x1ff);

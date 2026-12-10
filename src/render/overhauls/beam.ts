@@ -1,7 +1,200 @@
-// Refit v2 — `wpn_beam` (Prism Lancer) Overhaul visuals. Wave 1 stub: no card draws anything yet (the sim fires the bare
-// tier for every mask). The beam seat fills this in Wave 2 (see docs/plans/refit-v2-w2-contract.md).
-import type { OverhaulRenderFrame } from './types';
+// Refit v2 — `wpn_beam` (PL-7 Prism Lancer) Overhaul visuals (allocation-free: hoisted style objects, no closures).
+//   Collimator:    faint double-width rail glow over the fused focused rail.
+//   Harmonic Lock: lock brackets on the held target once it is jammed (the shared JAM sparks still draw under it).
+//   Rail Cannon:   charge ring around the plane that fills over the focused streak.
+//   Tesla arcs:    jagged arcs plane ↔ partner / nodes (and node ↔ node, partner ↔ node with Tesla Web) + node pips.
+// Bent lanes, prism rays and wall bounces are ordinary player shots and draw through the shot pipeline.
+import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
+import type { PlayerState } from '@sim/state/world';
+import { pilotFlies, type OverhaulRenderFrame } from './types';
 
-export function drawBeamOverhauls(_frame: OverhaulRenderFrame): void {
-  // Wave 1: no-op.
+const FX = 256;
+const RAIL_STROKE = { width: 1, color: 0, alpha: 0.16 };
+const CHARGE_STROKE = { width: 1, color: 0, alpha: 0.85 };
+const LOCK_STROKE = { width: 1, color: 0, alpha: 0.9 };
+const ARC_OUTER = { width: 3, color: 0, alpha: 0.32 };
+const ARC_CORE = { width: 1, color: 0, alpha: 0.9 };
+const NODE_FILL = { color: 0, alpha: 0.9 };
+const NODE_RING = { width: 1, color: 0, alpha: 0.6 };
+
+/* Mirrors `src/sim/systems/weapons/beam.ts` (render may not import sim systems). */
+const REG_HELD_UID = 0;
+const REG_HELD_TICKS = 1;
+const REG_CHARGE_TICKS = 2;
+const REG_NODE0 = 4;
+const MAX_NODES = 4;
+const RAIL_WIDTH_MULT = 2;
+const ARC_SEGMENTS = 6;
+const ARC_JITTER_PX = 3;
+
+const RAIL_2 = WEAPON_UPGRADES.wu_beam_rail_2;
+const RAIL_3 = WEAPON_UPGRADES.wu_beam_rail_3;
+const ARC_1 = WEAPON_UPGRADES.wu_beam_arc_1;
+const PARTNER_RANGE_FX = ARC_1.params.partnerRangeFx ?? 35_840;
+const NODE_RANGE_FX = ARC_1.params.arcRangeFx ?? 51_200;
+const HOLD_TICKS = RAIL_2.params.focusHoldTicks ?? 60;
+const CHARGE_TICKS = RAIL_3.params.focusHoldTicks ?? 90;
+/** Lv 6 core lane radius (render-only width hint; the sim rail is 2× the tier's core lane). */
+const CORE_RADIUS_PX = 9;
+
+function rankOf(mask: number, family: number): number {
+  for (let rank = 3; rank >= 1; rank--) if ((mask & (1 << (family * 3 + rank - 1))) !== 0) return rank;
+  return 0;
+}
+
+function lerpPx(prev: number, cur: number, alpha: number): number {
+  return (prev + (cur - prev) * alpha) / FX;
+}
+
+function nodeX(node: number): number {
+  return (node & 511) + 0.5;
+}
+
+function nodeY(node: number): number {
+  return ((node >> 9) & 511) + 0.5;
+}
+
+function nodeTtl(node: number): number {
+  return node >> 18;
+}
+
+function within(ax: number, ay: number, bx: number, by: number, rangeFx: number): boolean {
+  const dx = (bx - ax) * FX;
+  const dy = (by - ay) * FX;
+  return dx * dx + dy * dy <= rangeFx * rangeFx;
+}
+
+/** Deterministic hash → `[-1, 1]` for arc jitter. */
+function jitter(seed: number): number {
+  let h = Math.imul(seed ^ 0x9e37_79b9, 0x85eb_ca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2_ae35);
+  h ^= h >>> 16;
+  return ((h & 0xffff) / 0x7fff) - 1;
+}
+
+/** One jagged arc between two sim-px points (outer glow + bright core). */
+function drawArc(frame: OverhaulRenderFrame, x0: number, y0: number, x1: number, y1: number, seed: number): void {
+  const g = frame.g;
+  const s = frame.scale;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return;
+  const nx = -dy / len;
+  const ny = dx / len;
+  // Reduced flash / motion: the bolt re-rolls its shape slowly instead of crackling every other tick.
+  const phase = frame.reducedFlash || frame.reducedMotion ? frame.vfxTick >> 4 : frame.vfxTick >> 1;
+  for (let pass = 0; pass < 2; pass++) {
+    g.moveTo(x0 * s, y0 * s);
+    for (let i = 1; i < ARC_SEGMENTS; i++) {
+      const t = i / ARC_SEGMENTS;
+      const off = jitter(seed * 131 + phase * 17 + i) * ARC_JITTER_PX;
+      g.lineTo((x0 + dx * t + nx * off) * s, (y0 + dy * t + ny * off) * s);
+    }
+    g.lineTo(x1 * s, y1 * s);
+    g.stroke(pass === 0 ? ARC_OUTER : ARC_CORE);
+  }
+}
+
+function drawNode(frame: OverhaulRenderFrame, x: number, y: number, ttl: number): void {
+  const g = frame.g;
+  const s = frame.scale;
+  const r = 3 * s;
+  NODE_FILL.alpha = ttl < 30 ? 0.3 + (0.6 * ttl) / 30 : 0.9;
+  NODE_RING.alpha = NODE_FILL.alpha * 0.6;
+  g.moveTo(x * s, y * s - r)
+    .lineTo(x * s + r, y * s)
+    .lineTo(x * s, y * s + r)
+    .lineTo(x * s - r, y * s)
+    .closePath()
+    .fill(NODE_FILL);
+  g.circle(x * s, y * s, r + 2 * s).stroke(NODE_RING);
+}
+
+function drawTesla(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, rank: number, px: number, py: number): void {
+  const world = frame.world;
+  const partner = world.players[p.pilot === 0 ? 1 : 0];
+  const partnerLive = partner.active && partner.status === 'Alive';
+  const qx = partnerLive ? lerpPx(partner.prevX, partner.x, frame.alpha) : 0;
+  const qy = partnerLive ? lerpPx(partner.prevY, partner.y, frame.alpha) : 0;
+  const seedBase = p.pilot * 97;
+  if (partnerLive && within(px, py, qx, qy, PARTNER_RANGE_FX)) drawArc(frame, px, py, qx, qy, seedBase);
+  const regs = p.overhaulRegs;
+  for (let i = 0; i < MAX_NODES; i++) {
+    const node = regs[REG_NODE0 + i] ?? 0;
+    if (node === 0) continue;
+    const nx = nodeX(node);
+    const ny = nodeY(node);
+    if (within(px, py, nx, ny, NODE_RANGE_FX)) drawArc(frame, px, py, nx, ny, seedBase + 1 + i);
+    if (rank >= 3) {
+      if (partnerLive && within(qx, qy, nx, ny, NODE_RANGE_FX)) drawArc(frame, qx, qy, nx, ny, seedBase + 5 + i);
+      for (let j = i + 1; j < MAX_NODES; j++) {
+        const other = regs[REG_NODE0 + j] ?? 0;
+        if (other !== 0 && within(nx, ny, nodeX(other), nodeY(other), NODE_RANGE_FX)) drawArc(frame, nx, ny, nodeX(other), nodeY(other), seedBase + 9 + i * 4 + j);
+      }
+    }
+    drawNode(frame, nx, ny, nodeTtl(node));
+  }
+}
+
+function drawRail(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, rank: number, px: number, py: number): void {
+  const g = frame.g;
+  const s = frame.scale;
+  // Collimator: a faint double-width sheath over the fused rail.
+  RAIL_STROKE.width = CORE_RADIUS_PX * RAIL_WIDTH_MULT * s;
+  g.moveTo(px * s, (py - 6) * s)
+    .lineTo(px * s, 0)
+    .stroke(RAIL_STROKE);
+  const regs = p.overhaulRegs;
+  if (rank >= 2 && (regs[REG_HELD_TICKS] ?? 0) >= HOLD_TICKS) {
+    const uid = (regs[REG_HELD_UID] ?? 0) - 1;
+    for (const e of frame.world.pools.enemies) {
+      if (!e.active || e.uid !== uid) continue;
+      const ex = e.x / FX;
+      const ey = e.y / FX;
+      const r = (e.radiusFx / FX + 4) * s;
+      const k = 4 * s;
+      LOCK_STROKE.width = s;
+      for (let c = 0; c < 4; c++) {
+        const sx = c & 1 ? 1 : -1;
+        const sy = c & 2 ? 1 : -1;
+        const cx = ex * s + sx * r;
+        const cy = ey * s + sy * r;
+        g.moveTo(cx - sx * k, cy).lineTo(cx, cy).lineTo(cx, cy - sy * k);
+      }
+      g.stroke(LOCK_STROKE);
+      break;
+    }
+  }
+  if (rank >= 3) {
+    const charge = Math.min(1, (regs[REG_CHARGE_TICKS] ?? 0) / CHARGE_TICKS);
+    if (charge > 0) {
+      const r = 15 * s;
+      const start = -Math.PI / 2;
+      CHARGE_STROKE.width = 2 * s;
+      CHARGE_STROKE.alpha = frame.reducedFlash || charge < 0.9 ? 0.75 : 0.6 + 0.35 * ((frame.vfxTick >> 2) & 1);
+      g.arc(px * s, py * s, r, start, start + charge * Math.PI * 2).stroke(CHARGE_STROKE);
+    }
+  }
+}
+
+export function drawBeamOverhauls(frame: OverhaulRenderFrame): void {
+  const c = frame.colors;
+  RAIL_STROKE.color = c.sparkBeam!.color;
+  CHARGE_STROKE.color = c.sparkBeamHot!.color;
+  LOCK_STROKE.color = c.sparkBeamHot!.color;
+  ARC_OUTER.color = c.arcOuter!.color;
+  ARC_CORE.color = c.arcCore!.color;
+  NODE_FILL.color = c.arcCore!.color;
+  NODE_RING.color = c.arcOuter!.color;
+  for (const p of frame.world.players) {
+    if (!pilotFlies(p, 'wpn_beam') || p.upgradeMask === 0) continue;
+    const px = lerpPx(p.prevX, p.x, frame.alpha);
+    const py = lerpPx(p.prevY, p.y, frame.alpha);
+    const rail = rankOf(p.upgradeMask, 0);
+    if (rail >= 1 && p.focused) drawRail(frame, p, rail, px, py);
+    const arc = rankOf(p.upgradeMask, 2);
+    if (arc >= 1) drawTesla(frame, p, arc, px, py);
+  }
 }
