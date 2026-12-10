@@ -1,0 +1,39 @@
+{
+  "schema": "fire-sharker.r2-endings.v1",
+  "palette": "assets/ui/title/palette.json",
+  "dimensions": {
+    "width": 240,
+    "height": 68
+  },
+  "maxColors": 36,
+  "endings": [
+    {
+      "id": "ending_victory",
+      "outcome": "victory",
+      "source": "assets/ui/debrief/sources/ending_victory.png",
+      "output": "assets/ui/debrief/ending_victory.png",
+      "width": 240,
+      "height": 68,
+      "uniqueColors": 27,
+      "semiAlphaPixels": 0,
+      "forbiddenMagenta": 0,
+      "orphans": 12,
+      "sourceSha256": "606544bf510b4b23211d119003fa01bee24e0be93a644d8ab2e2c5ce57ba694f",
+      "outputSha256": "71ef7ef95988583c8a47ad28ef7b93c8ce3b52fbe8bfe59af6ed720c9813f8ab"
+    },
+    {
+      "id": "ending_gameover",
+      "outcome": "gameover",
+      "source": "assets/ui/debrief/sources/ending_gameover.png",
+      "output": "assets/ui/debrief/ending_gameover.png",
+      "width": 240,
+      "height": 68,
+      "uniqueColors": 32,
+      "semiAlphaPixels": 0,
+      "forbiddenMagenta": 0,
+      "orphans": 6,
+      "sourceSha256": "b61379bf436c4fa0400448405fc8a43285248e0262b6e92b7cf18c7a6667a27c",
+      "outputSha256": "695afd88c785c01f250ea65ed577dd675f6c6c3b31db62ae99f44b0492e5bdb8"
+    }
+  ]
+}
