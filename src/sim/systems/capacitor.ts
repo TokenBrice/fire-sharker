@@ -1,16 +1,16 @@
 /**
  * Capacitor economy: every credit source funnels through `creditCapacitor`, which
- * applies the pilot's resolved rate modifier (chassis + source-specific System Module
- * bonus + Emergency Bulwark surcharge while on the last life; all under the +50% ceiling)
- * and routes units either into the shield-charge gauge (clamped at 100%) or, when all
- * charges are held, `BOMB_OVERFLOW_RATE_BPS` (25%) of the scaled units into bomb fragments.
+ * applies the pilot's resolved chassis rate modifier (under the +50% ceiling; Graze Battery
+ * pilots accept graze credit only) and routes units either into the shield-charge gauge
+ * (clamped at 100%) or, when all charges are held, `BOMB_OVERFLOW_RATE_BPS` (25%) of the
+ * scaled units into bomb fragments.
  * Passive `trickle` never feeds bomb fragments. Volt Wasp (no bomb bay) banks every
  * `600_000` full-shield overflow into a flat `+5,000` Score burst instead.
  */
-import { BOMB_OVERFLOW_RATE_BPS, BPS_ONE, GAUGE_FULL, MAX_CAPACITOR_BONUS_BPS } from '@sim/constants';
-import { clampInt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { BOMB_OVERFLOW_RATE_BPS, GAUGE_FULL, SYS_FLAG } from '@sim/constants';
+import { maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
-import { MIN_CAPACITOR_BONUS_BPS, emergencyCapacitorBonusBps } from '@sim/state/pilotStats';
+import { effectiveCapacitorRateBps, hasSystemFlag } from '@sim/state/pilotStats';
 import type { PlayerState, WorldState } from '@sim/state/world';
 
 export type CapSource = 'trickle' | 'graze' | 'kill' | 'medal' | 'close_kill';
@@ -20,14 +20,14 @@ export const WASP_OVERFLOW_SCORE_STEP_CAP = 600_000;
 /** Volt Wasp `no_bomb_bay`: flat Score paid per overflow step (0 DPS, 0 bombs). */
 export const WASP_OVERFLOW_SCORE_BURST = 5_000;
 
-/** Routes raw units into the bomb-fragment gauge (Ordnance Rack bonus applied), minting whole bombs at `GAUGE_FULL`. */
+/** Routes raw units into the bomb-fragment gauge, minting whole bombs at `GAUGE_FULL`. */
 function routeBombFragments(world: WorldState, p: PlayerState, units: number): void {
   const maxBombs = p.combatStats.maxBombs;
   if (maxBombs <= 0) {
     p.bombFragmentGauge = 0;
     return;
   }
-  p.bombFragmentGauge += scaleBps(units, BPS_ONE + p.combatStats.bombFragRateBonusBps);
+  p.bombFragmentGauge += units;
   while (p.bombFragmentGauge >= GAUGE_FULL && p.bombs < maxBombs) {
     p.bombFragmentGauge -= GAUGE_FULL;
     p.bombs += 1;
@@ -37,7 +37,10 @@ function routeBombFragments(world: WorldState, p: PlayerState, units: number): v
   if (p.bombs >= maxBombs) p.bombFragmentGauge = minInt(p.bombFragmentGauge, GAUGE_FULL);
 }
 
-/** Direct graze bomb fragments (`BOMB_FRAG_GRAZE_DIRECT`), bypassing the capacitor rate modifier (callers gate on `capacitorLockoutTicks === 0`). */
+/**
+ * Direct bomb fragments (graze `BOMB_FRAG_GRAZE_DIRECT`, Demolition refunds), bypassing the capacitor rate
+ * modifier (graze callers gate on `capacitorLockoutTicks === 0`).
+ */
 export function addBombFragments(world: WorldState, p: PlayerState, rawUnits: number): void {
   routeBombFragments(world, p, rawUnits);
 }
@@ -46,27 +49,16 @@ export function addBombFragments(world: WorldState, p: PlayerState, rawUnits: nu
  * Credits `rawUnits` to pilot `p`. Returns the units actually added (0 when gated).
  * While charges remain the capacitor gauge fills up to `GAUGE_FULL`; with a full
  * shield `BOMB_OVERFLOW_RATE_BPS` (25%) of the scaled units flow into bomb fragments
- * (never from passive `trickle`). `rateBps` is the pilot's resolved source rate
- * (`effectiveGrazeCapacitorRateBps` / `effectiveKillCapacitorRateBps`, default: generic).
+ * (never from passive `trickle`). Graze Battery (`GRAZE_BATTERY`) pilots take credit from grazes only.
  */
-export function creditCapacitor(
-  world: WorldState,
-  p: PlayerState,
-  rawUnits: number,
-  source: CapSource,
-  rateBps: number = BPS_ONE + p.combatStats.capacitorRateBonusBps,
-): number {
+export function creditCapacitor(world: WorldState, p: PlayerState, rawUnits: number, source: CapSource): number {
   if (!p.active || p.status !== 'Alive' || p.iFrames > 0 || p.capacitorLockoutTicks > 0) return 0;
   // The final grace tick still counts down in Step 3 while invulnerability holds: gate on both.
   if (world.timeline.sectorClearInvuln || world.timeline.sectorClearGraceTicks > 0 || rawUnits <= 0) return 0;
   if (source === 'trickle' && world.timeline.isBossSegment) return 0;
+  if (source !== 'graze' && hasSystemFlag(p, SYS_FLAG.GRAZE_BATTERY)) return 0;
 
-  const bonus = clampInt(
-    rateBps - BPS_ONE + emergencyCapacitorBonusBps(p, p.lives),
-    MIN_CAPACITOR_BONUS_BPS,
-    MAX_CAPACITOR_BONUS_BPS,
-  );
-  const scaled = scaleBps(rawUnits, BPS_ONE + bonus);
+  const scaled = scaleBps(rawUnits, effectiveCapacitorRateBps(p));
   if (scaled <= 0) return 0;
 
   if (p.shieldCharges >= p.combatStats.maxShieldCharges) {

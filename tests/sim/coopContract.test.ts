@@ -34,6 +34,7 @@ import {
   RESPAWN_IFRAMES_TICKS,
   SECTOR_CLEAR_GRACE_TICKS,
   BOSS_DEATH_HITSTOP_TICKS,
+  SYSTEM_MODULE_PARAMS,
 } from '@sim/constants';
 import { divTrunc, fxFromInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
@@ -273,11 +274,12 @@ describe('v0.7 Co-op Gate — weapon-bound launch, per-pilot combatStats, pure S
     expect(p1.moduleMask).toBe(0);
     expect(p1.moduleRerollsRemaining).toBe(1);
     expect(p2.moduleRerollsRemaining).toBe(1);
-    // Installing a module on P1 (Graze Radar +6 px, v0.9 g1) re-derives only P1's stats.
-    installPilotModules(p1, ['sys_cap_graze_radar'], TEST_CONTENT_REGISTRY);
-    expect(p1.combatStats.grazeRadiusFx).toBe(WEAPON_PLANES.wpn_spread.grazeRadiusFx + 1_536);
-    expect(p2.combatStats.grazeRadiusFx).toBe(WEAPON_PLANES.wpn_flame.grazeRadiusFx);
-    expect(p1.moduleMask).toBe(1 << SYSTEM_MODULES.sys_cap_graze_radar.ordinal);
+    // Installing a module on P1 (Heavy Plating: +1 empty shield slot, −10 % speed) re-derives only P1's stats.
+    installPilotModules(p1, ['sys_hull_heavy_plating'], TEST_CONTENT_REGISTRY);
+    expect(p1.combatStats.maxShieldCharges).toBe(2);
+    expect(p1.combatStats.moveSpeedFx).toBe(662);
+    expect(p2.combatStats.moveSpeedFx).toBe(WEAPON_PLANES.wpn_flame.moveSpeedFx & ~1);
+    expect(p1.moduleMask).toBe(1 << SYSTEM_MODULES.sys_hull_heavy_plating.ordinal);
     expectPureScoreWorld(world);
   });
 
@@ -778,7 +780,7 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     expect(eventTypes(lv1World)).not.toContain('weapon_level_down');
 
     // Lv 5 solo death with 2 P icons, an Overhaul mask and a Module: everything survives intact.
-    const lv5World = makeWorld('solo', 'sec_1_emerald_foothills', SEED, { p1Modules: ['sys_util_ace_telemetry'] });
+    const lv5World = makeWorld('solo', 'sec_1_emerald_foothills', SEED, { p1Modules: ['sys_tac_gold_rush'] });
     const p = lv5World.players[0];
     p.weaponLevel = 5;
     p.pIconsInTier = 2;
@@ -787,7 +789,7 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     expect(p.weaponLevel).toBe(5);
     expect(p.pIconsInTier).toBe(2);
     expect(p.upgradeMask).toBe(0b1_000_101);
-    expect(p.modules).toEqual(['sys_util_ace_telemetry']);
+    expect(p.modules).toEqual(['sys_tac_gold_rush']);
     expect(eventTypes(lv5World)).not.toContain('weapon_level_down');
 
     // The same holds for a co-op beacon death and its untouched redeploy.
@@ -889,10 +891,10 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     expect(credit(p1) - before[0]).toBe(0);
   });
 
-  it('Graze Siphon (+45%) rides the chassis Capacitor rate under the +50% ceiling: worked examples per aircraft', () => {
+  it('Graze Battery (3x graze units) rides the chassis Capacitor rate under the +50% ceiling: worked examples per aircraft', () => {
     expect(CAPACITOR_GRAZE_BASE).toBe(3_000);
     expect(MAX_CAPACITOR_BONUS_BPS).toBe(5_000);
-    expect(SYSTEM_MODULES.sys_cap_graze_siphon.grazeCapBonusBps).toBe(4_500); // v0.9 g1: was 3_000
+    expect(SYSTEM_MODULE_PARAMS.grazeBatteryMult).toBe(3);
     expect(BOMB_OVERFLOW_RATE_BPS).toBe(2_500);
     const TRICKLE = 20;
     const BOMB_FRAGS = 1_500;
@@ -907,7 +909,7 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
       const p1 = world.players[0];
       const p2 = world.players[1];
       for (const p of world.players) {
-        // Aegis Cell installs an empty 2nd charge: top the shield up so the full-shield path is really exercised.
+        // Heavy Plating installs an empty 2nd charge: top the shield up so the full-shield path is really exercised.
         p.shieldCharges = shieldsEmpty ? 0 : p.combatStats.maxShieldCharges;
         p.capacitorGauge = 0;
         p.bombFragmentGauge = 0;
@@ -922,31 +924,27 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
       return [credit(p1) - before[0] - trickle - BOMB_FRAGS, trickle];
     };
 
-    // Cyan Shrike (0 bps) + Graze Siphon (+4_500 bps): 3_000 x 1.45 = 4_350, of which 25% (1_087) overflows a full shield.
-    let [units, other] = grazeCredit('wpn_spread', ['sys_cap_graze_siphon']);
-    expect(units).toBe(scaleBps(4_350, BOMB_OVERFLOW_RATE_BPS));
-    expect(units).toBe(1_087);
+    // Cyan Shrike (0 bps) + Graze Battery: 3_000 x 3 = 9_000, of which 25% (2_250) overflows a full shield.
+    let [units, other] = grazeCredit('wpn_spread', ['sys_hull_graze_battery']);
+    expect(units).toBe(scaleBps(9_000, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(2_250);
     expect(other).toBe(0); // P2 never grazed and holds a full shield: trickle never credits
-    // Out of shields the graze itself doubles (6_000) and the siphon applies once: 8_700 (1:1 into the gauge).
-    [units, other] = grazeCredit('wpn_spread', ['sys_cap_graze_siphon'], true);
-    expect(units).toBe(8_700);
+    // Prism Lancer (+2_500 bps) + Battery: 9_000 x 1.25 = 11_250 -> 25% = 2_812.
+    [units] = grazeCredit('wpn_beam', ['sys_hull_graze_battery']);
+    expect(units).toBe(scaleBps(11_250, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(2_812);
+    // Torch Bulwark (-1_500 bps) + Battery: 9_000 x 0.85 = 7_650 -> 25% = 1_912.
+    [units] = grazeCredit('wpn_flame', ['sys_hull_graze_battery']);
+    expect(units).toBe(scaleBps(7_650, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(1_912);
+    // Out of shields a plain Shrike graze doubles (6_000, 1:1 into the gauge); P2 isolates the 20-unit trickle.
+    [units, other] = grazeCredit('wpn_spread', [], true);
+    expect(units).toBe(6_000);
     expect(other).toBe(TRICKLE);
-    // Prism Lancer (+2_500 bps) + Siphon (+4_500 bps) clamps at the +50% ceiling: 4_500 -> 25% = 1_125 (shieldsEmpty: 9_000).
-    [units] = grazeCredit('wpn_beam', ['sys_cap_graze_siphon']);
-    expect(units).toBe(scaleBps(4_500, BOMB_OVERFLOW_RATE_BPS));
-    expect(units).toBe(1_125);
-    [units] = grazeCredit('wpn_beam', ['sys_cap_graze_siphon'], true);
-    expect(units).toBe(9_000);
-    // Torch Bulwark (-1_500 bps) + Siphon (+4_500 bps) nets +3_000 bps: 3_900 -> 25% = 975 (shieldsEmpty: 7_800).
-    [units] = grazeCredit('wpn_flame', ['sys_cap_graze_siphon']);
-    expect(units).toBe(scaleBps(3_900, BOMB_OVERFLOW_RATE_BPS));
-    expect(units).toBe(975);
-    [units] = grazeCredit('wpn_flame', ['sys_cap_graze_siphon'], true);
-    expect(units).toBe(7_800);
-    // Prism Lancer (+2_500 bps) + Aegis Cell (-1_500 bps, installs a 2nd empty charge): nets +1_000 bps -> 3_300 -> 25% = 825.
-    [units] = grazeCredit('wpn_beam', ['sys_aegis_cell']);
-    expect(units).toBe(scaleBps(3_300, BOMB_OVERFLOW_RATE_BPS));
-    expect(units).toBe(825);
+    // Prism Lancer + Heavy Plating (no rate change in Refit v2, installs a 2nd empty charge): 3_750 -> 25% = 937.
+    [units] = grazeCredit('wpn_beam', ['sys_hull_heavy_plating']);
+    expect(units).toBe(scaleBps(3_750, BOMB_OVERFLOW_RATE_BPS));
+    expect(units).toBe(937);
     // Bulwark alone pays its -15% chassis tax: 2_550 -> 25% = 637 (shieldsEmpty: 5_100).
     [units] = grazeCredit('wpn_flame', []);
     expect(units).toBe(637);

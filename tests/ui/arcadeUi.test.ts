@@ -143,7 +143,7 @@ function debriefFixture(patch: Partial<DebriefSummarySnapshot> = {}): DebriefSum
         weaponLevel: 6,
         upgradeMask: 0b001,
         overhauls: ['wu_spread_flak_1'],
-        modules: ['sys_cap_graze_radar'],
+        modules: ['sys_focus_knife_edge'],
       },
     ],
     highScoreRank: 1,
@@ -732,9 +732,9 @@ describe('build readouts (Overhaul pills & Module bays)', () => {
     expect(overhaulFamilyPills('wpn_flamer', 1 << 6).map((p) => p.name)).toEqual(['DRAGON', 'HYDRA', 'NOVA']);
   });
 
-  it('module bay label counts equipped modules against the 8-bay cap', () => {
-    expect(moduleBayLabel([])).toBe('0/8');
-    expect(moduleBayLabel(['sys_cap_graze_radar', 'sys_thruster_afterburner'])).toBe('2/8');
+  it('module bay label counts equipped modules against the 6-bay cap', () => {
+    expect(moduleBayLabel([])).toBe('0/6');
+    expect(moduleBayLabel(['sys_focus_knife_edge', 'sys_active_afterburner'])).toBe('2/6');
   });
 });
 
@@ -1127,7 +1127,7 @@ describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
     // Three kits for the focused plane; the second one is selected and forwarded on launch.
     const kits = kitsForPlane('wpn_spread');
     expect(kits).toHaveLength(3);
-    expect(kits).toEqual(['kit_spread_flak', 'kit_spread_buckshot', 'kit_spread_ricochet']);
+    expect(kits).toEqual(['kit_spread_buckshot', 'kit_spread_slipstream', 'kit_spread_flak']);
     expect(byId(c, 'doctrine-kits').getAttribute('data-weapon')).toBe('wpn_spread');
     for (let i = 0; i < 3; i++) expect(byId(c, `doctrine-kit-${i}`).textContent).toBe(DOCTRINE_KITS[kits[i]!].name.toUpperCase());
     expect(byId(c, 'doctrine-kit-0').getAttribute('aria-pressed')).toBe('true');
@@ -1142,7 +1142,7 @@ describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
       runKind: 'drop_in',
       arcadePure: false,
       threatRank: 0,
-      doctrineKits: ['kit_spread_buckshot', null],
+      doctrineKits: ['kit_spread_slipstream', null],
       useLastBuild: false,
       startSectorId: 'sec_1_emerald_foothills',
     });
@@ -1218,7 +1218,7 @@ describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
       runKind: 'boss_practice',
       arcadePure: false,
       threatRank: 0,
-      doctrineKits: ['kit_spread_ricochet', null],
+      doctrineKits: ['kit_spread_flak', null],
       useLastBuild: true,
       practiceBossId: 'boss_s4_twin_leviathan',
       practicePhase: 2,

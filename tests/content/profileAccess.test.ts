@@ -458,13 +458,13 @@ describe('v0.7 Phase 2B — Boss Practice "My Last Build" snapshot lookup', () =
     weaponId: 'wpn_seeker',
     weaponLevel: 6,
     upgradeMask: 0b101_010_101,
-    modules: ['sys_util_point_defense', 'sys_util_ace_telemetry'],
+    modules: ['sys_tac_point_defense', 'sys_tac_gold_rush'],
   };
   const bulwarkSnapshot: PracticeBuildSnapshot = {
     weaponId: 'wpn_flame',
     weaponLevel: 4,
     upgradeMask: 0,
-    modules: ['sys_aegis_quick_mint'],
+    modules: ['sys_hull_ram_prow'],
   };
 
   it('returns the plane\'s own snapshot (by reference) and null for every other plane', () => {

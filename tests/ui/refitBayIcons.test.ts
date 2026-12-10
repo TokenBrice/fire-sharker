@@ -16,6 +16,7 @@ import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
 import { DebriefOverlay } from '@ui/overlays/DebriefOverlay';
 import {
   DEBRIEF_STAMP_ICONS,
+  REFIT_MODULE_ICON_LEGACY_ID,
   REFIT_MODULE_ICONS,
   REFIT_MODULE_MINI_ICONS,
   REFIT_OVERHAUL_ICONS,
@@ -218,23 +219,25 @@ describe('Wave B Refit Bay & Debrief NB3 assets', () => {
     expect(artIds.size).toBe(45);
   });
 
-  it('ships 18 unique 28x28 System Module icons + 18 unique 16x16 SWAP mini icons matching manifest SHA-256, binary alpha, and 0 forbidden magenta', () => {
+  it('maps the 17 Refit v2 Modules onto 17 distinct legacy 28x28 + 16x16 icons matching manifest SHA-256, binary alpha, and 0 forbidden magenta', () => {
     const manifest = JSON.parse(readFileSync(resolve(ROOT, 'assets/ui/refit/modules.manifest.json'), 'utf8')) as {
       modules: Array<{ id: string; output: string; width: number; height: number; outputSha256: string; miniOutput: string; miniWidth: number; miniHeight: number; miniSha256: string }>;
     };
+    // The manifest still describes the 18 v0.7 icons; Refit v2 reuses 17 of them until bespoke art lands.
     expect(manifest.modules.length).toBe(18);
-    expect(manifest.modules.map((x) => x.id).sort()).toEqual([...SYSTEM_MODULE_ORDER].sort());
-    expect(new Set(manifest.modules.map((x) => x.outputSha256)).size).toBe(18);
-    expect(new Set(manifest.modules.map((x) => x.miniSha256)).size).toBe(18);
-    expect(new Set(Object.values(REFIT_MODULE_ICONS)).size).toBe(18);
-    expect(new Set(Object.values(REFIT_MODULE_MINI_ICONS)).size).toBe(18);
+    expect(SYSTEM_MODULE_ORDER).toHaveLength(17);
+    expect(Object.keys(REFIT_MODULE_ICON_LEGACY_ID).sort()).toEqual([...SYSTEM_MODULE_ORDER].sort());
+    expect(new Set(Object.values(REFIT_MODULE_ICON_LEGACY_ID)).size).toBe(17);
+    expect(new Set(Object.values(REFIT_MODULE_ICONS)).size).toBe(17);
+    expect(new Set(Object.values(REFIT_MODULE_MINI_ICONS)).size).toBe(17);
 
     for (const id of SYSTEM_MODULE_ORDER) {
-      const entry = manifest.modules.find((x) => x.id === id);
-      expect(entry, `manifest entry for ${id}`).toBeDefined();
+      const legacy = REFIT_MODULE_ICON_LEGACY_ID[id];
+      const entry = manifest.modules.find((x) => x.id === legacy);
+      expect(entry, `manifest entry for ${id} → ${legacy}`).toBeDefined();
       for (const [rel, expectedSha, expectedDim, url, prefix] of [
-        [entry!.output, entry!.outputSha256, 28, REFIT_MODULE_ICONS[id], `mod_${id}.png`],
-        [entry!.miniOutput, entry!.miniSha256, 16, REFIT_MODULE_MINI_ICONS[id], `mod_mini_${id}.png`],
+        [entry!.output, entry!.outputSha256, 28, REFIT_MODULE_ICONS[id], `mod_${legacy}.png`],
+        [entry!.miniOutput, entry!.miniSha256, 16, REFIT_MODULE_MINI_ICONS[id], `mod_mini_${legacy}.png`],
       ] as const) {
         const abs = resolve(ROOT, rel);
         expect(sha256File(abs), `${rel} SHA-256`).toBe(expectedSha);
@@ -316,7 +319,7 @@ describe('Wave B UI wiring (Refit Bay & Debrief)', () => {
       expect(img.getAttribute('height')).toBe('28');
     });
 
-    const modOpts: SystemModuleId[] = ['sys_aegis_cell', 'sys_thruster_afterburner', 'sys_cap_graze_radar'];
+    const modOpts: SystemModuleId[] = ['sys_hull_heavy_plating', 'sys_active_afterburner', 'sys_focus_knife_edge'];
     const modOffer: RefitOfferState = {
       ...overhaulOffer,
       pilots: [
@@ -327,14 +330,14 @@ describe('Wave B UI wiring (Refit Bay & Debrief)', () => {
     const mv = mount(createElement(DraftPickerOverlay, { offer: modOffer, pilots: [pilot, null], onDraftAction: vi.fn() }));
     const mvImgs = Array.from(mv.querySelectorAll('.fs-v8-rb-icon > img')) as HTMLImageElement[];
     expect(mvImgs.map((i) => i.getAttribute('data-icon-id'))).toEqual(modOpts);
-    mvImgs.forEach((img, idx) => expect(img.getAttribute('src')).toContain(`mod_${modOpts[idx]}.png`));
+    mvImgs.forEach((img, idx) => expect(img.getAttribute('src')).toContain(`mod_${REFIT_MODULE_ICON_LEGACY_ID[modOpts[idx]!]}.png`));
 
-    const fullMods: SystemModuleId[] = SYSTEM_MODULE_ORDER.slice(0, 8);
-    const incoming: SystemModuleId = 'sys_util_ace_telemetry';
+    const fullMods: SystemModuleId[] = ['sys_active_afterburner', 'sys_focus_strafe_rails', 'sys_focus_knife_edge', 'sys_focus_tractor', 'sys_hull_heavy_plating', 'sys_hull_reactive_armor'];
+    const incoming: SystemModuleId = 'sys_tac_gold_rush';
     const swapOffer: RefitOfferState = {
       ...overhaulOffer,
       pilots: [
-        { slotQueue: ['overhaul', 'module'], slotIndex: 1, overhaulOptions: [], moduleOptions: [incoming, 'sys_cap_kill_surge', 'sys_util_point_defense'], moduleRerollCount: 0, pendingSwapModuleId: incoming },
+        { slotQueue: ['overhaul', 'module'], slotIndex: 1, overhaulOptions: [], moduleOptions: [incoming, 'sys_warhead_split_charges', 'sys_tac_point_defense'], moduleRerollCount: 0, pendingSwapModuleId: incoming },
         overhaulOffer.pilots[1],
       ],
     };
@@ -342,19 +345,19 @@ describe('Wave B UI wiring (Refit Bay & Debrief)', () => {
     const sv = mount(createElement(DraftPickerOverlay, { offer: swapOffer, pilots: [fullPilot, null], onDraftAction: vi.fn() }));
     const inImg = sv.querySelector('.fs-v8-rb-swap-icon > img') as HTMLImageElement | null;
     expect(inImg?.getAttribute('data-icon-id')).toBe(incoming);
-    expect(inImg?.getAttribute('src')).toContain(`mod_mini_${incoming}.png`);
+    expect(inImg?.getAttribute('src')).toContain(`mod_mini_${REFIT_MODULE_ICON_LEGACY_ID[incoming]}.png`);
     expect(inImg?.getAttribute('width')).toBe('16');
     expect(inImg?.getAttribute('height')).toBe('16');
     const bayImgs = Array.from(sv.querySelectorAll('.fs-v8-rb-bay-icon')) as HTMLImageElement[];
-    expect(bayImgs.length).toBe(8);
+    expect(bayImgs.length).toBe(6);
     expect(bayImgs.map((i) => i.getAttribute('data-icon-id'))).toEqual(fullMods);
-    bayImgs.forEach((img, idx) => expect(img.getAttribute('src')).toContain(`mod_mini_${fullMods[idx]}.png`));
+    bayImgs.forEach((img, idx) => expect(img.getAttribute('src')).toContain(`mod_mini_${REFIT_MODULE_ICON_LEGACY_ID[fullMods[idx]!]}.png`));
 
     // Partial SWAP (empty bay renders no icon)
-    const partialMods = fullMods.slice(0, 7);
+    const partialMods = fullMods.slice(0, 5);
     const partialPilot = { ...pilot, modules: partialMods, moduleMask: moduleMaskOf(partialMods), combatStats: previewPilotStats('wpn_beam', partialMods) };
     const psv = mount(createElement(DraftPickerOverlay, { offer: swapOffer, pilots: [partialPilot, null], onDraftAction: vi.fn() }));
-    expect(psv.querySelectorAll('.fs-v8-rb-bay-icon').length).toBe(7);
+    expect(psv.querySelectorAll('.fs-v8-rb-bay-icon').length).toBe(5);
   });
 
   it('renders earned 36x36 commendation stamps in Debrief header on victories and hides stamps on defeat/abort', () => {

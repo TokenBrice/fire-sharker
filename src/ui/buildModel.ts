@@ -37,7 +37,7 @@ export function overhaulCount(weaponId: WeaponId, upgradeMask: number): number {
   return overhaulFamilyPills(weaponId, upgradeMask).reduce((n, p) => n + p.rank, 0);
 }
 
-/** `"3/8"` Module Bay readout. */
+/** `"3/6"` Module Bay readout. */
 export function moduleBayLabel(modules: readonly SystemModuleId[]): string {
   return `${modules.length}/${MAX_SYSTEM_MODULES}`;
 }

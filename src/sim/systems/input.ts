@@ -1,8 +1,9 @@
 /**
  * Edge-latched input + per-tick pilot timers: autofire toggle, shield-charge mint
  * (`effectiveMinRechargeTicks` floor), chill decay, and the ACTIVE module dispatch
- * (Afterburner dash; the Point-Defense drone fires from the weapon step). Weapon swap is
- * retired with secondary weapons; `INPUT_BIT.SWAP` keeps its bit position unused.
+ * (`dispatchActiveModule`: the held Active decides what ACTIVE does; the Point-Defense drone
+ * fires from the weapon step). Weapon swap is retired with secondary weapons; `INPUT_BIT.SWAP`
+ * keeps its bit position unused.
  */
 import { GAUGE_FULL, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
 import { DIR8_X, DIR8_Y, DIR_UP, fxMul, maxInt, scaleBps } from '@sim/math/fixed';
@@ -33,6 +34,16 @@ function startAfterburnerDash(world: WorldState, p: PlayerState, mask: number): 
     e.xFx = p.x;
     e.yFx = p.y;
   }
+}
+
+/**
+ * Single ACTIVE-button dispatch point (≤ 1 Active per pilot, so exactly one branch can match). Afterburner dashes;
+ * Phantom Echo, Stasis Field and Hijack Tether are inert until their Refit v2 W2 mechanics land here.
+ * `rising` / `mask` are this tick's edge and held inputs; callers gate on Alive, cooldown and victory grace.
+ */
+function dispatchActiveModule(world: WorldState, p: PlayerState, rising: number, mask: number): void {
+  if ((rising & INPUT_BIT.ACTIVE) === 0 || p.activeCooldownTicks !== 0) return;
+  if (hasSystemFlag(p, SYS_FLAG.AFTERBURNER_DASH)) startAfterburnerDash(world, p, mask);
 }
 
 /**
@@ -82,7 +93,7 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
       if (p.chillTicks === 0) p.chillCdAccumBps = 0;
     }
 
-    // Shield mint: a non-max mint re-arms the recharge floor (`2_400` base / `1_680` with Cryo-Cooled Cells).
+    // Shield mint: a non-max mint re-arms the recharge floor (`2_400`).
     const minRechargeTicks = effectiveMinRechargeTicks(p);
     const shieldRoom = p.status === 'Alive' && p.shieldCharges < effectiveMaxShieldCharges(p);
     const capacitorOpen = p.iFrames === 0 && p.capacitorLockoutTicks === 0 && world.timeline.sectorClearGraceTicks === 0;
@@ -98,16 +109,8 @@ export function stepInputAndTimers(world: WorldState, p1Input: number, p2Input: 
       }
     }
 
-    // Afterburner Thrusters: ACTIVE dashes for 12t at 2.6x speed with a 120t cooldown and 0 i-frames.
-    if (
-      !inBossVictoryGrace &&
-      p.status === 'Alive' &&
-      (rising & INPUT_BIT.ACTIVE) !== 0 &&
-      p.activeCooldownTicks === 0 &&
-      hasSystemFlag(p, SYS_FLAG.AFTERBURNER_DASH)
-    ) {
-      startAfterburnerDash(world, p, mask);
-    }
+    // ACTIVE button: the held Active Module (Afterburner: 12t dash at 2.6x speed, 120t cooldown, 0 i-frames).
+    if (!inBossVictoryGrace && p.status === 'Alive') dispatchActiveModule(world, p, rising, mask);
   }
 
   return { pressed, held };

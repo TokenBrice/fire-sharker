@@ -1,7 +1,7 @@
 // Fire Sharker v0.7 — Combined Refit Bay (IMPLEMENTATION_PLAN_V0.7 §3.3 / Phase 1D; dark-launched until 3.1C).
 //
 // Single modal with an inline stepper `[1 OVERHAUL] → [2 MODULE] → [3 CRATE]`, ≤ 3 cards per step, per-pilot
-// Reroll on Module / Crate steps only, an inline 306 px 2×4 SWAP drawer when a 9th module arrives, a
+// Reroll on Module / Crate steps only, an inline 306 px 2×3 SWAP drawer when a 7th module arrives, a
 // `READY — WAITING` pane when one co-op pilot finishes early and a `BENCHED` pane for `SittingOut` /
 // `Eliminated` pilots (zero dispatch). Geometry is pinned by `refitModel.REFIT_LAYOUT_PX` (2P ≤ 512 px).
 import { useMemo, useRef, type CSSProperties } from 'react';
@@ -307,6 +307,11 @@ function ModuleCard({ card, coop }: { readonly card: ModuleCardView; readonly co
           <span className="fs-v8-rb-copy">
             {coop && <span className="fs-rb-card-title">{card.title}</span>}
             <span className="fs-rb-card-sum">{card.summary}</span>
+            {card.replaces !== null && (
+              <span className="fs-rb-card-replaces" data-testid={`refit-replaces-${card.id}`}>
+                REPLACES {card.replaces.toUpperCase()}
+              </span>
+            )}
           </span>
         </span>
         <StatRows stats={card.stats} />

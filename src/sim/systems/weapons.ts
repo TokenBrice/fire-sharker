@@ -7,7 +7,7 @@
  */
 import type { ContentRegistry } from '@content/types';
 import { BPS_ONE, CHILL_COOLDOWN_BPS, SYS_FLAG, SYSTEM_MODULE_PARAMS } from '@sim/constants';
-import { divTrunc, fxAimVelocity, fxAtan2, fxWithinRadius, maxInt, fxDistSq } from '@sim/math/fixed';
+import { divTrunc, fxAimVelocity, fxAtan2, fxWithinRadius, maxInt, minInt, fxDistSq } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { allocPlayerShot, type EnemyBulletSlot } from '@sim/state/pools';
 import { hasSystemFlag } from '@sim/state/pilotStats';
@@ -86,14 +86,23 @@ function fireWeapon(
   ev.value = p.weaponLevel;
 }
 
+/** Squared distance from `b` to pilot `g`, or `-1` when `g` is not a live guard or `b` is outside `rangeFx`. */
+function guardDistSq(g: PlayerState, b: EnemyBulletSlot, rangeFx: number): number {
+  if (!g.active || g.status !== 'Alive' || !fxWithinRadius(g.x, g.y, b.x, b.y, rangeFx)) return -1;
+  return fxDistSq(b.x - g.x, b.y - g.y);
+}
+
+/** Nearest destructible ordnance round within `rangeFx` of `p` or of its Alive partner (distance to the nearer guard). */
 function findInterceptTarget(world: WorldState, p: PlayerState, rangeFx: number): EnemyBulletSlot | null {
+  const partner = world.players[p.pilot === 0 ? 1 : 0];
   let best: EnemyBulletSlot | null = null;
   let bestDistSq = rangeFx * rangeFx + 1;
   for (const b of world.pools.enemyBullets) {
     if (!b.active || b.ordnanceKind === 'none') continue;
-    if (!fxWithinRadius(p.x, p.y, b.x, b.y, rangeFx)) continue;
-    const distSq = fxDistSq(b.x - p.x, b.y - p.y);
-    if (distSq < bestDistSq) {
+    const own = guardDistSq(p, b, rangeFx);
+    const other = guardDistSq(partner, b, rangeFx);
+    const distSq = own < 0 ? other : other < 0 ? own : minInt(own, other);
+    if (distSq >= 0 && distSq < bestDistSq) {
       bestDistSq = distSq;
       best = b;
     }
@@ -101,7 +110,7 @@ function findInterceptTarget(world: WorldState, p: PlayerState, rangeFx: number)
   return best;
 }
 
-/** `POINT_DEFENSE_DRONE`: every 24t, fires an ordnance-only interceptor dart at the nearest destructible round within 96 px. */
+/** `POINT_DEFENSE_DRONE`: every 24t, fires an ordnance-only interceptor dart at the nearest destructible round within 96 px of either pilot. */
 function stepPointDefenseDrone(world: WorldState, p: PlayerState): void {
   if (p.droneCooldownTicks !== 0) return;
   const target = findInterceptTarget(world, p, SYSTEM_MODULE_PARAMS.pointDefenseRangeFx);

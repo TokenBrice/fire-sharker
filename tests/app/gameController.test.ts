@@ -16,7 +16,7 @@ import { GameController, type GameControllerOptions } from '@app/gameController'
 import type { HostWindowAdapter } from '@platform/hostWindow';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
-import { MIN_CHARGE_RECHARGE_TICKS_V4, SYSTEM_MODULE_ORDER, isModuleEligibleForPlane } from '@content/systemModules';
+import { MIN_CHARGE_RECHARGE_TICKS_V4, SYSTEM_MODULE_ORDER, isModuleEligibleForPlane, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
 import { PROFILE_SAVE_SCHEMA_VERSION, RETIRED_LEGACY_CHECKPOINT_NOTICE_V4 } from '@content/saveTypes';
 import type { DraftAction, LaunchRunSpecV4, RunCheckpointV4 } from '@content/v07SimTypes';
 import { resolveSectorDef, type CampaignSectorId, type WeaponId } from '@content/types';
@@ -332,12 +332,12 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     world.economy.medalChainBps = 3_500;
     world.players[0].weaponLevel = 4;
     world.players[0].upgradeMask = 0b001;
-    world.players[0].modules.push('sys_util_medal_tractor');
+    world.players[0].modules.push('sys_focus_tractor');
     internal.stepWorldOnce(world, 0, 0);
     await internal.handleSortieEnd('abort');
     const d = dbg().getSnapshot().debrief!;
     expect(d).toMatchObject({ kills: 12, grazes: 34, maxMedalChainBps: 3_500, peakWeaponLevel: 4, tick: 1, mode: 'solo', campaignMode: 'core' });
-    expect(d.builds[0]).toEqual({ pilot: 0, weaponId: 'wpn_flamer', weaponLevel: 4, upgradeMask: 0b001, overhauls: ['wu_flamer_dragon_1'], modules: ['sys_util_medal_tractor'] });
+    expect(d.builds[0]).toEqual({ pilot: 0, weaponId: 'wpn_flamer', weaponLevel: 4, upgradeMask: 0b001, overhauls: ['wu_flamer_dragon_1'], modules: ['sys_focus_tractor'] });
     expect(d.sectorClearTicks).toEqual([]);
     expect(d.finalStateHash).toBeGreaterThan(0);
     expect(d.hasReplay).toBe(true);
@@ -633,8 +633,8 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   it('Doctrine Kits inject at tick 0 (0 modals): Drop-In takes the first par bits + par modules, a foreign-plane kit is ignored, Arcade Pure takes none', async () => {
     const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     await dbg().setProfileV4({ clearedBossIds: ['boss_s4_twin_leviathan'] });
-    const kitRun = await launch(c, { mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_5_frostbound_perimeter', weapons: ['wpn_spread', null], doctrineKits: ['kit_spread_ricochet', null], seed: 4 });
-    const kit = DOCTRINE_KITS.kit_spread_ricochet;
+    const kitRun = await launch(c, { mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_5_frostbound_perimeter', weapons: ['wpn_spread', null], doctrineKits: ['kit_spread_slipstream', null], seed: 4 });
+    const kit = DOCTRINE_KITS.kit_spread_slipstream;
     const parOverhauls = parOf(4).parOverhaulCount;
     const parModules = parOf(4).parModuleCount;
     let expectedMask = 0;
@@ -644,18 +644,18 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(kitRun.players[0].upgradeMask).toBe(expectedMask);
     expect(kitRun.players[0].modules).toEqual(kit.moduleOrder.slice(0, parModules));
     expect(kitRun.refitOffer.active).toBe(false);
-    expect(internalsOf(c).activeLaunchSpec?.doctrineKits).toEqual(['kit_spread_ricochet', null]);
+    expect(internalsOf(c).activeLaunchSpec?.doctrineKits).toEqual(['kit_spread_slipstream', null]);
     c.actions.openTitle();
 
     // A kit authored for another plane is dropped (null) rather than injected onto the wrong aircraft.
-    const mismatch = await launch(c, { mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_5_frostbound_perimeter', weapons: ['wpn_beam', null], doctrineKits: ['kit_spread_ricochet', null], seed: 5 });
+    const mismatch = await launch(c, { mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_5_frostbound_perimeter', weapons: ['wpn_beam', null], doctrineKits: ['kit_spread_slipstream', null], seed: 5 });
     expect(mismatch.players[0].upgradeMask).toBe(0);
     expect(mismatch.players[0].modules).toEqual([]);
     expect(internalsOf(c).activeLaunchSpec?.doctrineKits).toEqual([null, null]);
     c.actions.openTitle();
 
     // Arcade Pure: no kits, no modules, zero rerolls — P-levels only.
-    const pure = await launch(c, { mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_5_frostbound_perimeter', weapons: ['wpn_spread', null], doctrineKits: ['kit_spread_ricochet', null], arcadePure: true, seed: 6 });
+    const pure = await launch(c, { mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_5_frostbound_perimeter', weapons: ['wpn_spread', null], doctrineKits: ['kit_spread_slipstream', null], arcadePure: true, seed: 6 });
     expect(pure.rules.arcadePure).toBe(true);
     expect(pure.players[0].upgradeMask).toBe(0);
     expect(pure.players[0].modules).toEqual([]);
@@ -672,7 +672,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     await dbg().setProfileV4({
       reachedBossIds: ['boss_s1_colossus'],
-      practiceSnapshots: { wpn_spread: { weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0b001_010, modules: ['sys_cap_graze_radar', 'sys_thruster_afterburner'] } },
+      practiceSnapshots: { wpn_spread: { weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0b001_010, modules: ['sys_focus_knife_edge', 'sys_active_afterburner'] } },
     });
     const world = await launch(c, {
       mode: 'solo',
@@ -688,11 +688,11 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(internalsOf(c).activeLaunchSpec?.startWeaponLevel).toBe(parOf(0).parWeaponLevel); // the spec floor stays at par (S1 par = 3)
     expect(world.players[0].weaponLevel).toBe(6); // the snapshot's own level wins over the kit AND the par floor
     expect(world.players[0].upgradeMask).toBe(0b001_010);
-    expect(world.players[0].modules).toEqual(['sys_cap_graze_radar', 'sys_thruster_afterburner']);
+    expect(world.players[0].modules).toEqual(['sys_focus_knife_edge', 'sys_active_afterburner']);
     expect(world.rules.practicePhase).toBe(2);
     internalsOf(c).stepWorldOnce(world, 0, 0);
     expect(world.boss.active).toBe(true); // the boss spawns on the first tick of the practice segment
-    expect(internalsOf(c).activeLaunchSpec?.practiceSnapshot[0]).toEqual({ weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0b001_010, modules: ['sys_cap_graze_radar', 'sys_thruster_afterburner'] });
+    expect(internalsOf(c).activeLaunchSpec?.practiceSnapshot[0]).toEqual({ weaponId: 'wpn_spread', weaponLevel: 6, upgradeMask: 0b001_010, modules: ['sys_focus_knife_edge', 'sys_active_afterburner'] });
     // Without MY LAST BUILD the kit is injected at the sector par instead.
     c.actions.openTitle();
     const kitWorld = await launch(c, { mode: 'solo', runKind: 'boss_practice', practiceBossId: 'boss_s1_colossus', practicePhase: 1, weapons: ['wpn_spread', null], doctrineKits: ['kit_spread_flak', null], useLastBuild: false, seed: 8 });
@@ -954,31 +954,38 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 54 });
     const world = dbg().getWorldState()!;
     const internal = internalsOf(c);
-    const full = SYSTEM_MODULE_ORDER.filter((m) => isModuleEligibleForPlane(m, 'wpn_spread')).slice(0, 8);
+    // A legal full build: 1 Active + 5 passives (6 bays).
+    const full: SystemModuleId[] = [
+      'sys_active_afterburner',
+      ...SYSTEM_MODULE_ORDER.filter((m) => isModuleEligibleForPlane(m, 'wpn_spread') && !m.startsWith('sys_active_')).slice(0, 5),
+    ];
     world.players[0].modules.push(...full);
+    world.players[0].moduleMask = moduleMaskOf(full);
     expect(openSectorRefitOffer(world, CONTENT_REGISTRY, 0)).toBe(true);
     c.actions.submitDraftCommand(0, 'pick_0'); // Overhaul
     expect(world.refitOffer.pilots[0].slotIndex).toBe(1);
-    c.actions.submitDraftCommand(0, 'pick_0'); // Module with all 8 bays full → SWAP drawer
+    // A non-Active card (an Active would replace the held Afterburner in place instead).
+    const passive = (['pick_0', 'pick_1', 'pick_2'] as const)[world.refitOffer.pilots[0].moduleOptions.findIndex((m) => !m.startsWith('sys_active_'))]!;
+    c.actions.submitDraftCommand(0, passive); // Module with all 6 bays full → SWAP drawer
     const offered = world.refitOffer.pilots[0].pendingSwapModuleId;
     expect(offered).not.toBeNull();
     expect(c.hudStore.getSnapshot().refitOffer.pilots[0].pendingSwapModuleId).toBe(offered);
     // Only swap_* / swap_cancel / swap_skip are legal inside the drawer: a pick is rejected and NOT recorded.
-    c.actions.submitDraftCommand(0, 'pick_1');
+    c.actions.submitDraftCommand(0, passive === 'pick_1' ? 'pick_0' : 'pick_1');
     expect(world.refitOffer.pilots[0].pendingSwapModuleId).toBe(offered);
     c.actions.submitDraftCommand(0, 'swap_cancel');
     expect(world.refitOffer.pilots[0].pendingSwapModuleId).toBeNull();
     expect(world.refitOffer.pilots[0].slotIndex).toBe(1); // still on the Module step
-    c.actions.submitDraftCommand(0, 'pick_0');
+    c.actions.submitDraftCommand(0, passive);
     expect(world.refitOffer.pilots[0].pendingSwapModuleId).toBe(offered);
     c.actions.submitDraftCommand(0, 'swap_3');
     expect(world.players[0].modules[3]).toBe(offered);
-    expect(world.players[0].modules).toHaveLength(8);
+    expect(world.players[0].modules).toHaveLength(6);
     expect(world.players[0].modules).toEqual([...full.slice(0, 3), offered, ...full.slice(4)]);
     expect(world.phase).toBe('Playing');
     await internal.handleSortieEnd('abort');
     const replay = decodeReplayJson(c.exportReplayJson()!);
-    expect(replay.draftCommands.map((cmd) => cmd.action)).toEqual(['pick_0', 'pick_0', 'swap_cancel', 'pick_0', 'swap_3']);
+    expect(replay.draftCommands.map((cmd) => cmd.action)).toEqual(['pick_0', passive, 'swap_cancel', passive, 'swap_3']);
   });
 
   /* ──────────────────────────────────────────────────────────────────────── */
@@ -1814,7 +1821,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
   it('Final Council P1-1 & P1-2: PilotHudSnapshot publishes the live weapon-bound plane, Overhaul / Module build and the shield-charge recharge in Boss Practice', async () => {
     const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
-    await dbg().setProfileV4({ reachedBossIds: ['boss_s1_colossus'], practiceSnapshots: { wpn_flamer: { weaponId: 'wpn_flamer', weaponLevel: 6, upgradeMask: 0b011, modules: ['sys_util_medal_tractor'] } } });
+    await dbg().setProfileV4({ reachedBossIds: ['boss_s1_colossus'], practiceSnapshots: { wpn_flamer: { weaponId: 'wpn_flamer', weaponLevel: 6, upgradeMask: 0b011, modules: ['sys_focus_tractor'] } } });
     const world = await launch(c, { mode: 'solo', runKind: 'boss_practice', practiceBossId: 'boss_s1_colossus', practicePhase: 1, weapons: ['wpn_flamer', null], useLastBuild: true });
     internalsOf(c).stepWorldOnce(world, 0, 0);
     internalsOf(c).stepWorldOnce(world, 0, 0);
@@ -1826,7 +1833,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
       weaponLevel: 6, // MY LAST BUILD level (the par floor only applies to the launch spec)
       maxWeaponLevel: 6,
       upgradeMask: 0b011,
-      modules: ['sys_util_medal_tractor'],
+      modules: ['sys_focus_tractor'],
       moduleRerollsRemaining: 1,
     });
     expect(snap.pilots[0].combatStats).toEqual(world.players[0].combatStats);

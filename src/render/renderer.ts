@@ -898,7 +898,7 @@ const NO_WINGMAN_PODS: readonly WingmanPodLayout[] = Object.freeze([]);
 const POINT_DEFENSE_PODS: readonly WingmanPodLayout[] = Object.freeze([WINGMAN_POD_LAYOUTS.point_defense]);
 
 /**
- * Resolve the escort pod layouts for a v0.7 pilot: the `sys_util_point_defense` System Module
+ * Resolve the escort pod layouts for a v0.7 pilot: the `sys_tac_point_defense` System Module
  * (`SYS_FLAG.POINT_DEFENSE_DRONE`) mounts the `drone_point_defense` pod at `0,+16` (zero allocation).
  */
 export function resolvePilotWingmanPods(p: Readonly<PilotStatsView>): readonly WingmanPodLayout[] {
@@ -5254,7 +5254,7 @@ export class PixiRenderer {
       // Under `reducedFlash`, invulnerable pilots use steady readable opacity (0.65) instead of rapid blinking!
       const unitAlpha = isInvuln ? (this.settings.reducedFlash ? 0.65 : blink ? 0.35 : 1) : 1;
 
-      // Point-Defense Drone escort pod (`sys_util_point_defense`, 0,+16): glows while the drone is armed
+      // Point-Defense Drone escort pod (`sys_tac_point_defense`, 0,+16): glows while the drone is armed
       const wingmanLayouts = resolvePilotWingmanPods(p);
       if (wingmanLayouts.length > 0) {
         const focusActive = p.droneCooldownTicks <= 0;
@@ -5301,7 +5301,7 @@ export class PixiRenderer {
 
       // Jet afterburners render beneath the fuselage nozzle before the hull (boosted on Victory Squat/Mach Climb, warmed up during Takeoff!)
       const prop = PLANE_PROPULSION[weaponId];
-      // Afterburner dash (`sys_thruster_afterburner`): every nozzle flares hot for the dash window
+      // Afterburner dash (`sys_active_afterburner`): every nozzle flares hot for the dash window
       const abScale = !pose.overrideActive && p.dashTicksRemaining > 0 ? Math.max(1.6, pose.afterburnerScale) : pose.afterburnerScale;
       if ((prop.kind === 'jet' || abScale > 1.2) && !(this.v8Pack && V7_JET_EXHAUST[weaponId])) { // p1: v8 jets draw their own plume below
         const jetId: SpriteId = V8_AFTERBURNER_IDS[propFrame]!;
@@ -6712,7 +6712,7 @@ export class PixiRenderer {
       const hull = PLANE_HULLS[p.weaponId];
       const v8Rings = this.v8PlayerRingGeometry(p, atlas);
 
-      // Shield rings sized to the plane's wingspan (2-shield Bulwark / `sys_aegis_cell` adds ring 2 at +2 px).
+      // Shield rings sized to the plane's wingspan (2-shield Bulwark / `sys_hull_heavy_plating` adds ring 2 at +2 px).
       // 1 vs 2 charges must read at a glance: ring 2 is near-full strength and a crisp charge-pip row sits on
       // the 12 o'clock apex of ring 1 (one pip per held charge, never confused with the graze dashes).
       if (p.shieldCharges > 0) {

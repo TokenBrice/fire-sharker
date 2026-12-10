@@ -26,7 +26,6 @@ import {
   MAX_SHIELD_CHARGES_V4,
   MAX_TRACTOR_RADIUS_FX,
   MIN_CAPACITOR_BONUS_BPS,
-  MIN_CHARGE_RECHARGE_FLOOR_V4,
   MIN_SHATTER_LOCKOUT_TICKS,
 } from '@sim/state/pilotStats';
 
@@ -55,9 +54,9 @@ function modulesByOrdinal(systemModules: V07PilotStatTables['systemModules']): r
  * Resolve `weaponId`'s aircraft + `moduleMask` into `out` (zero allocation) and return `out`.
  *
  * Caps: hitbox immutable; `moveSpeedFx ≤ 864` then even-quantized (`& ~1`) so `focusSpeedFx = move >> 1`
- * is an exact 50% Precision Dodge; graze `≤ 6_144 Fx`; shields `≤ 2`; bombs: Wasp locked `0`, others
- * `≤ chassis max + 1` and `≤ 4`; Capacitor bonus `∈ [-1_500, +5_000]`; shatter lockout `≥ 120t`;
- * recharge floor `≥ 1_680t`; tractor `≤ 16_384 Fx`.
+ * is an exact 50% Precision Dodge (Heavy Plating's -10% included); graze `≤ 6_144 Fx`; shields `≤ 2`;
+ * bombs `≤ 4` (Wasp locked `0`); Capacitor bonus `∈ [-1_500, +5_000]`; shatter lockout `≥ 120t`; tractor
+ * `≤ 24_576 Fx`. The Capacitor source bonuses, recharge floor and pickup reach stay at their chassis base.
  */
 export function derivePilotStats(
   out: PilotStatBlock,
@@ -69,18 +68,9 @@ export function derivePilotStats(
   const byOrdinal = modulesByOrdinal(tables.systemModules);
 
   let shieldDelta = 0;
-  let capBonus = plane.capacitorRateBonusBps;
   let lockoutDelta = 0;
-  let rechargeDelta = 0;
   let moveBonusBps = 0;
-  let bombsDelta = 0;
-  let bombFragBps = 0;
-  let grazeBonusFx = 0;
-  let grazeCapBps = 0;
-  let killCapBps = 0;
-  let emergencyCapBps = 0;
   let tractorFx = 0;
-  let pickupBonusFx = 0;
   let flags = 0;
 
   for (let ord = 0; ord < MAX_MODULE_ORDINALS; ord++) {
@@ -88,18 +78,9 @@ export function derivePilotStats(
     const def = byOrdinal[ord];
     if (def === undefined) continue;
     shieldDelta += def.maxShieldChargesDelta;
-    capBonus += def.capacitorRateBonusBps;
     lockoutDelta += def.shatterLockoutDeltaTicks;
-    rechargeDelta += def.minRechargeTicksDelta;
     moveBonusBps += def.moveSpeedBonusBps;
-    bombsDelta += def.maxBombsDelta;
-    bombFragBps += def.bombFragRateBonusBps;
-    grazeBonusFx += def.grazeRadiusBonusFx;
-    grazeCapBps += def.grazeCapBonusBps;
-    killCapBps += def.killCapBonusBps;
-    emergencyCapBps += def.emergencyCapBonusBps;
     tractorFx = maxInt(tractorFx, def.tractorRadiusFx);
-    pickupBonusFx += def.pickupCollectBonusFx;
     flags |= def.flags;
   }
 
@@ -108,19 +89,18 @@ export function derivePilotStats(
   out.hitboxRadiusFx = plane.hitboxRadiusFx;
   out.moveSpeedFx = move;
   out.focusSpeedFx = move >> 1;
-  out.grazeRadiusFx = minInt(plane.grazeRadiusFx + grazeBonusFx, MAX_GRAZE_RADIUS_FX);
+  out.grazeRadiusFx = minInt(plane.grazeRadiusFx, MAX_GRAZE_RADIUS_FX);
   out.maxShieldCharges = clampInt(plane.maxShieldCharges + shieldDelta, 0, MAX_SHIELD_CHARGES_V4);
-  out.maxBombs =
-    plane.maxBombs === 0 ? 0 : clampInt(plane.maxBombs + bombsDelta, 0, minInt(plane.maxBombs + 1, MAX_BOMBS_V4));
-  out.capacitorRateBonusBps = clampInt(capBonus, MIN_CAPACITOR_BONUS_BPS, MAX_CAPACITOR_BONUS_BPS);
-  out.grazeCapBonusBps = grazeCapBps;
-  out.killCapBonusBps = killCapBps;
-  out.emergencyCapBonusBps = emergencyCapBps;
-  out.bombFragRateBonusBps = plane.maxBombs === 0 ? 0 : bombFragBps;
+  out.maxBombs = clampInt(plane.maxBombs, 0, MAX_BOMBS_V4);
+  out.capacitorRateBonusBps = clampInt(plane.capacitorRateBonusBps, MIN_CAPACITOR_BONUS_BPS, MAX_CAPACITOR_BONUS_BPS);
+  out.grazeCapBonusBps = 0;
+  out.killCapBonusBps = 0;
+  out.emergencyCapBonusBps = 0;
+  out.bombFragRateBonusBps = 0;
   out.shatterLockoutTicks = maxInt(CAPACITOR_LOCKOUT_TICKS + lockoutDelta, MIN_SHATTER_LOCKOUT_TICKS);
-  out.minRechargeTicks = maxInt(MIN_CHARGE_RECHARGE_TICKS_V4 + rechargeDelta, MIN_CHARGE_RECHARGE_FLOOR_V4);
+  out.minRechargeTicks = MIN_CHARGE_RECHARGE_TICKS_V4;
   out.tractorRadiusFx = minInt(tractorFx, MAX_TRACTOR_RADIUS_FX);
-  out.pickupCollectRadiusFx = PLAYER_PICKUP_R_FX + pickupBonusFx;
+  out.pickupCollectRadiusFx = PLAYER_PICKUP_R_FX;
   out.systemFlags = flags;
   return out;
 }

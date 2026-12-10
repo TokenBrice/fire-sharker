@@ -7,9 +7,11 @@
  *     unexhausted family; a family holding its Rank III Capstone is omitted (2-card offer, `pick_2` rejected).
  *   - Module offers draw from an independent per-pilot PRNG sub-stream keyed by
  *     `(runSeed, pickIndex, slotIndex, pilot, moduleRerollCount)` through `@sim/math/rng`, excluding equipped
- *     and chassis-ineligible modules (Wasp hides the 4 Ordnance modules, Bulwark hides Aegis Cell).
- *   - A Refit Bay is a per-pilot stepper (`[overhaul] → [module] → [crate_module]`); 9th+ modules enter an
- *     inline SWAP that atomically clamps held shields/bombs without touching running cooldowns.
+ *     and chassis-ineligible modules (Wasp hides the 3 Warheads, Bulwark hides Heavy Plating). Cards come from
+ *     distinct categories, an empty build's first offer leads with an Active, and an offer never shows 2 Actives.
+ *   - A Refit Bay is a per-pilot stepper (`[overhaul] → [module] → [crate_module]`). Picking an Active while one is
+ *     held replaces it in place; any other pick with all 6 bays full enters an inline SWAP. Both atomically clamp
+ *     held shields/bombs without touching running cooldowns.
  *   - Every invalid `DraftCommand` is rejected with ZERO state mutation (replay-safe).
  *
  * Structural views (`RefitPilotView` / `RefitWorldView`) are subsets of the Wave 3.1A `PlayerState` /
@@ -18,7 +20,7 @@
  * Pure integer logic — zero floats, zero `Math.*`, zero raw `/`.
  */
 import type { DoctrineKitDef, DoctrineKitId } from '@content/doctrineKits';
-import type { SystemModuleDef, SystemModuleId } from '@content/systemModules';
+import type { SystemModuleCategory, SystemModuleDef, SystemModuleId } from '@content/systemModules';
 import type { WeaponId } from '@content/types';
 import type {
   DraftAction,
@@ -43,8 +45,10 @@ import { clampPilotResourcesToStats, derivePilotStats } from '@sim/systems/pilot
 /* Tuning constants (parity pinned against @content/* in refitOffer.test.ts) */
 /* ------------------------------------------------------------------ */
 
-/** Module Bays per pilot (9th+ pick enters the inline SWAP). Mirrors `MAX_SYSTEM_MODULES`. */
-export const MAX_MODULE_BAYS = 8;
+/** Module Bays per pilot (a pick with every bay full enters the inline SWAP). Mirrors `MAX_SYSTEM_MODULES`. */
+export const MAX_MODULE_BAYS = 6;
+/** Equipped Actives per pilot. Mirrors `MAX_ACTIVE_MODULES`. */
+export const MAX_ACTIVE_MODULES = 1;
 /** Module cards per offer on Threat 0–4. */
 export const MODULE_OFFER_COUNT = 3;
 /** Module cards per offer on Threat 5 (build scarcity). */
@@ -70,8 +74,6 @@ const SWAP_INDEX: Readonly<Record<string, number>> = {
   swap_3: 3,
   swap_4: 4,
   swap_5: 5,
-  swap_6: 6,
-  swap_7: 7,
 };
 
 /* ------------------------------------------------------------------ */
@@ -177,7 +179,7 @@ export function moduleOfferCountForThreat(threatRank: number): number {
   return threatRank >= THREAT_RANK_5 ? MODULE_OFFER_COUNT_THREAT_5 : MODULE_OFFER_COUNT;
 }
 
-/** Chassis eligibility: Wasp (`maxBombs === 0`) hides the 4 Ordnance modules; Bulwark (`maxShieldCharges === 2`) hides Aegis Cell. */
+/** Chassis eligibility: Wasp (`maxBombs === 0`) hides the 3 Warheads; Bulwark (`maxShieldCharges === 2`) hides Heavy Plating. */
 function isModuleEligible(def: SystemModuleDef, plane: WeaponPlaneDef): boolean {
   switch (def.eligibility) {
     case 'requires_bomb_bay':
@@ -252,10 +254,30 @@ export function buildOverhaulOffer(weaponId: WeaponId, upgradeMask: number, tabl
   return out;
 }
 
+/** Index of the pilot's equipped Active in `modules` (`-1` when none). */
+export function heldActiveIndex(modules: readonly SystemModuleId[], tables: Pick<V07RefitTables, 'systemModules'>): number {
+  for (let i = 0; i < modules.length; i++) {
+    if (tables.systemModules[modules[i] as SystemModuleId].category === 'active') return i;
+  }
+  return NOT_AN_INDEX;
+}
+
+/** Swap-removes a uniform draw from `pool` (`pool.length > 0`). */
+function drawFrom(pool: SystemModuleDef[], rng: ReturnType<typeof createRng>): SystemModuleDef {
+  const idx = nextInt(rng, pool.length);
+  const def = pool[idx] as SystemModuleDef;
+  pool[idx] = pool[pool.length - 1] as SystemModuleDef;
+  pool.pop();
+  return def;
+}
+
 /**
- * Deterministic Module offer from the per-pilot sub-stream `(runSeed, pickIndex, slotIndex, pilot, rerollCount)`:
- * uniform without replacement over the chassis-eligible, not-yet-equipped modules (ordinal order pool,
- * swap-remove draw). `offerCount` cards (`3` on T0–T4, `2` on T5), fewer only when the pool is smaller.
+ * Deterministic Module offer from the per-pilot sub-stream `(runSeed, pickIndex, slotIndex, pilot, rerollCount)`
+ * over the chassis-eligible, not-yet-equipped modules (ordinal-order pool, swap-remove draws):
+ *   1. an empty build (`equippedMask === 0`, the pilot's first Module offer) leads with a uniform Active;
+ *   2. the remaining cards draw uniformly from categories not yet on the offer;
+ *   3. when fewer categories are left than cards, the leftover pool fills the offer (still ≤ 1 Active).
+ * `offerCount` cards (`3` on T0–T4, `2` on T5), fewer only when the pool is smaller.
  */
 export function buildModuleOffer(
   runSeed: number,
@@ -269,19 +291,37 @@ export function buildModuleOffer(
   tables: V07RefitTables,
 ): SystemModuleId[] {
   const plane = tables.weaponPlanes[weaponId];
-  const pool: SystemModuleId[] = [];
+  const pool: SystemModuleDef[] = [];
   for (const def of modulesByOrdinal(tables)) {
     if ((equippedMask & (1 << def.ordinal)) !== 0) continue;
     if (!isModuleEligible(def, plane)) continue;
-    pool.push(def.id);
+    pool.push(def);
   }
   const rng = createRng(hash32(runSeed, pickIndex, slotIndex, pilot, rerollCount), LOOT_RNG_SALT);
   const picked: SystemModuleId[] = [];
-  while (picked.length < offerCount && pool.length > 0) {
-    const idx = nextInt(rng, pool.length);
-    picked.push(pool[idx] as SystemModuleId);
-    pool[idx] = pool[pool.length - 1] as SystemModuleId;
-    pool.pop();
+  const usedCategories: SystemModuleCategory[] = [];
+  const take = (def: SystemModuleDef): void => {
+    picked.push(def.id);
+    usedCategories.push(def.category);
+  };
+  if (equippedMask === 0 && offerCount > 0) {
+    const actives = pool.filter((def) => def.category === 'active');
+    if (actives.length > 0) {
+      const def = drawFrom(actives, rng);
+      pool.splice(pool.indexOf(def), 1);
+      take(def);
+    }
+  }
+  while (picked.length < offerCount) {
+    const fresh = pool.filter((def) => !usedCategories.includes(def.category));
+    if (fresh.length === 0) break;
+    const def = drawFrom(fresh, rng);
+    pool.splice(pool.indexOf(def), 1);
+    take(def);
+  }
+  if (picked.length < offerCount) {
+    const leftovers = pool.filter((def) => def.category !== 'active' || !usedCategories.includes('active'));
+    while (picked.length < offerCount && leftovers.length > 0) take(drawFrom(leftovers, rng));
   }
   return picked;
 }
@@ -300,16 +340,22 @@ function deriveEquipped(pilot: RefitPilotView, tables: V07RefitTables): void {
 }
 
 /**
- * Replace the pilot's Module Bays with `modules` (first `MAX_MODULE_BAYS` distinct ids), re-derive stats
- * and clamp held resources. Used by tick-0 injection (Doctrine Kit / Practice snapshot).
+ * Replace the pilot's Module Bays with `modules` (first `MAX_MODULE_BAYS` distinct ids, first Active only),
+ * re-derive stats and clamp held resources. Used by tick-0 injection (Doctrine Kit / Practice snapshot).
  */
 export function installPilotModules(pilot: RefitPilotView, modules: readonly SystemModuleId[], tables: V07RefitTables): void {
   pilot.modules.length = 0;
   let mask = 0;
+  let actives = 0;
   for (const id of modules) {
     if (pilot.modules.length >= MAX_MODULE_BAYS) break;
-    const bit = 1 << tables.systemModules[id].ordinal;
+    const def = tables.systemModules[id];
+    const bit = 1 << def.ordinal;
     if ((mask & bit) !== 0) continue;
+    if (def.category === 'active') {
+      if (actives >= MAX_ACTIVE_MODULES) continue;
+      actives += 1;
+    }
     mask |= bit;
     pilot.modules.push(id);
   }
@@ -479,7 +525,7 @@ export function applyDraftCommand(world: RefitWorldView, cmd: DraftCommand, thre
   const slot = st.slotQueue[st.slotIndex];
   const swapIdx = swapIndexOf(cmd.action);
 
-  /* ---- inline SWAP (8 bays full): only swap_N / swap_cancel / swap_skip are legal ---- */
+  /* ---- inline SWAP (6 bays full): only swap_N / swap_cancel / swap_skip are legal ---- */
   if (st.pendingSwapModuleId !== null) {
     if (cmd.action === 'swap_cancel') {
       st.pendingSwapModuleId = null;
@@ -540,10 +586,17 @@ export function applyDraftCommand(world: RefitWorldView, cmd: DraftCommand, thre
     return true;
   }
 
-  /* ---- Module / crate pick: install, or enter the inline SWAP when all 8 bays are full ---- */
+  /* ---- Module / crate pick: replace the held Active, install, or enter the inline SWAP when all 6 bays are full ---- */
   if (slot === 'module' || slot === 'crate_module') {
     const moduleId = st.moduleOptions[index];
     if (moduleId === undefined) return false;
+    const heldActive = tables.systemModules[moduleId].category === 'active' ? heldActiveIndex(p.modules, tables) : NOT_AN_INDEX;
+    if (heldActive !== NOT_AN_INDEX) {
+      p.modules[heldActive] = moduleId;
+      deriveEquipped(p, tables);
+      advanceSlot(world, pilot, threatRank, tables);
+      return true;
+    }
     if (p.modules.length < MAX_MODULE_BAYS) {
       p.modules.push(moduleId);
       deriveEquipped(p, tables);
@@ -587,7 +640,7 @@ export function effectiveParModuleCountForThreat(sectorIndex: number, threatRank
 
 /**
  * Inject a Doctrine Kit at tick 0 (0 modals): first `parOverhaulCount` bits of `overhaulBitOrder` and the
- * first `parModuleCount` chassis-legal modules of `moduleOrder`. Returns `false` for an unknown kit.
+ * first `parModuleCount` chassis-legal modules of `moduleOrder` (≤ 6). Returns `false` for an unknown kit.
  */
 export function applyDoctrineKitToPilot(
   pilot: RefitPilotView,
@@ -619,7 +672,7 @@ export function applyPracticeSnapshotToPilot(pilot: RefitPilotView, snapshot: Pr
   const plane = tables.weaponPlanes[pilot.weaponId];
   const eligible: SystemModuleId[] = [];
   for (const id of snapshot.modules) {
-    if (eligible.length >= MAX_MODULE_BAYS) break;
+    // `installPilotModules` applies the 6-bay / 1-Active caps after the eligibility filter.
     const def = tables.systemModules[id];
     if (def === undefined || !isModuleEligible(def, plane)) continue;
     if (eligible.includes(id)) continue;

@@ -100,7 +100,6 @@ export const VICTORY_AUTOPILOT_LOCK_TICKS = 112;
 export const BASE_STARTING_LIVES = 3;
 export const EXTEND_RAW_MEDAL_MILESTONES = [30, 75] as const;
 export const MAX_EXTENDS_PER_SORTIE = 2;
-export const BOMB_EMP_MAX_BULLETS = 50;
 /** Full-shield Capacitor overflow conversion rate into bomb fragments (25%). */
 export const BOMB_OVERFLOW_RATE_BPS = 2_500;
 /** Boss bomb anti-cheese: bombs inside this window after a boss-part bomb hit deal 0 boss damage (4.0 s). */
@@ -134,50 +133,52 @@ export const MAX_ACTIVE_FORMATIONS = 16;
 
 /** `SystemModuleDef.flags` bits (twin of `@content/systemModules.SYS_FLAG`; resolved into `PilotStatBlock.systemFlags`). */
 export const SYS_FLAG = {
-  SHATTER_CLEARS_ORDNANCE: 1 << 0,
-  SHIELDED_RAM_BOOST: 1 << 1,
-  AFTERBURNER_DASH: 1 << 2,
-  CRYO_RESIST: 1 << 3,
-  BOMB_NAPALM_BARRAGE: 1 << 4,
-  BOMB_SHRAPNEL: 1 << 5,
-  BOMB_SCORE_EMP: 1 << 6,
-  KILL_CHAIN_GRACE: 1 << 7,
-  EMERGENCY_BULWARK: 1 << 8,
-  POINT_DEFENSE_DRONE: 1 << 9,
-  DISMANTLE_SCORE_BONUS: 1 << 10,
+  AFTERBURNER_DASH: 1 << 0,
+  PHANTOM_ECHO: 1 << 1,
+  STASIS_FIELD: 1 << 2,
+  HIJACK_TETHER: 1 << 3,
+  STRAFE_RAILS: 1 << 4,
+  KNIFE_EDGE: 1 << 5,
+  TRACTOR_FOCUS: 1 << 6,
+  REACTIVE_ARMOR: 1 << 7,
+  RAM_PROW: 1 << 8,
+  GRAZE_BATTERY: 1 << 9,
+  CARPET_RUN: 1 << 10,
+  SPLIT_CHARGES: 1 << 11,
+  DEMOLITION: 1 << 12,
+  POINT_DEFENSE_DRONE: 1 << 13,
+  SALVAGE_RIG: 1 << 14,
+  GOLD_RUSH: 1 << 15,
 } as const;
 
 /** Flag-driven behavior tuning (twin of `@content/systemModules.SYSTEM_MODULE_PARAMS`). */
 export const SYSTEM_MODULE_PARAMS = {
-  /** `SHIELDED_RAM_BOOST`: shielded ram damage + push against light air (`<= 12_000` SubHp). v0.9 g1: 9_000 -> 12_000 (one-hit kill), 40 -> 48 px. */
-  shieldRamDamageSub: 12_000,
-  shieldRamPushFx: 12_288,
-  shieldRamLightAirMaxHpSub: 12_000,
-  /** `AFTERBURNER_DASH` on `INPUT_BIT.ACTIVE`: 12t dash at 2.6x speed, 120t cooldown, 0 i-frames (v0.9 g1: was 10t / 180t). */
+  /** `AFTERBURNER_DASH` on `INPUT_BIT.ACTIVE`: 12t dash at 2.6x speed, 120t cooldown, 0 i-frames. */
   afterburnerDashTicks: 12,
   afterburnerDashSpeedBps: 26_000,
   afterburnerCooldownTicks: 120,
-  /** `CRYO_RESIST`: chill 90 -> 31 ticks and S5 wind force x0.35 (v0.9 g1: was x0.5 / x0.5). */
-  cryoChillScaleBps: 3_500,
-  cryoWindScaleBps: 3_500,
-  /** `BOMB_NAPALM_BARRAGE`: 4 ground pools, 24 px, 6_000 SubHp/s, 240 ticks, 0 boss-part damage (v0.9 g1: was 4_000 / 180). */
-  napalmPoolCount: 4,
-  napalmPoolRadiusFx: 6_144,
-  napalmPoolDpsSub: 6_000,
-  napalmPoolTicks: 240,
-  /** `BOMB_SHRAPNEL`: 16 radial non-boss shards at 40% bomb damage, 0 boss-part damage (v0.9 g1: was 12 x 25%). */
-  shrapnelShardCount: 16,
-  shrapnelDamageBps: 4_000,
-  /** `BOMB_SCORE_EMP`: +250 Score per erased bullet/ordnance (cap 50), 0 Capacitor during bomb i-frames (v0.9 g1: was +150). */
-  scoreEmpPerBullet: 250,
-  scoreEmpMaxBullets: 50,
-  /** `KILL_CHAIN_GRACE`: medal-miss grace window (v0.9 g1: 180 -> 240 ticks). */
-  killChainGraceTicks: 240,
-  /** `POINT_DEFENSE_DRONE`: ordnance-only interceptor dart (`isInterceptor: true`). v0.9 g1: 36 -> 24 t, 80 -> 96 px. */
+  /** `KNIFE_EDGE`: focused graze ring 8 px; focused grazes pay 3x Capacitor, Score and bomb fragments. */
+  knifeEdgeGrazeRadiusFx: 2_048,
+  knifeEdgeGrazeMult: 3,
+  /** `REACTIVE_ARMOR`: 72 px shatter blast - cuts ordnance, shoves non-boss air 24 px, 4_000 SubHp to non-boss enemies. */
+  reactiveArmorRadiusFx: 18_432,
+  reactiveArmorPushFx: 6_144,
+  reactiveArmorDamageSub: 4_000,
+  /** `RAM_PROW`: shielded ram vs non-boss air <= 20_000 SubHp max HP deals 20_000; heavier craft shoved 48 px. */
+  ramProwDamageSub: 20_000,
+  ramProwLightAirMaxHpSub: 20_000,
+  ramProwPushFx: 12_288,
+  /** `GRAZE_BATTERY`: graze credit x3; co-op hand-off to an Alive, shieldless partner within 64 px. */
+  grazeBatteryMult: 3,
+  grazeBatteryPartnerRangeFx: 16_384,
+  /** `DEMOLITION`: bombs deal 3x to boss turrets / hardpoints (shared bomb budget); a broken part refunds half a bomb. */
+  demolitionHardpointMult: 3,
+  /** `POINT_DEFENSE_DRONE`: ordnance-only interceptor dart (`isInterceptor: true`), 24t cadence, 96 px of either pilot. */
   pointDefenseCooldownTicks: 24,
   pointDefenseRangeFx: 24_576,
-  /** `DISMANTLE_SCORE_BONUS`: +75% hardpoint Score (v0.9 g1: was +50%). */
-  dismantleScoreBonusBps: 7_500,
+  /** `GOLD_RUSH`: medal chain cap x2.5 -> x4.0; a miss resets it; top-third catches advance 2 steps. */
+  goldRushChainMaxBps: 40_000,
+  goldRushTopSteps: 2,
 } as const;
 
 /** Arcade Pure boss HP multiplier (0 Overhauls, P-levels only; twin of `@content/draftSchedule.ARCADE_PURE_BOSS_HP_BPS`). */

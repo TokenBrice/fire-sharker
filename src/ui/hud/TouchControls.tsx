@@ -191,7 +191,7 @@ export function TouchControls({ pilot, setMask }: Props) {
 
   const hasBomb = pilot.maxBombs > 0;
   const hasFire = !pilot.autofireEnabled;
-  const hasBoost = pilot.modules.includes('sys_thruster_afterburner');
+  const hasBoost = pilot.modules.includes('sys_active_afterburner');
   const buttonCount = 1 + (hasBomb ? 1 : 0) + (hasFire ? 1 : 0) + (hasBoost ? 1 : 0);
 
   return (

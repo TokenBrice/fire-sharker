@@ -1923,9 +1923,11 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect([world.refitOffer.pickIndex, world.refitOffer.active]).toEqual([9, false]);
     // 5 Overhaul picks (odd stages): family 0 ranks I→III (one Capstone), then family 1 ranks I→II → bits 0..4.
     expect(world.players[0].upgradeMask).toBe(0b11111);
-    // 4 Module picks (even stages): one per pause, all distinct.
-    expect(world.players[0].modules).toHaveLength(4);
-    expect(new Set(world.players[0].modules).size).toBe(4);
+    // 4 Module picks (even stages): the first offer leads with an Active, and a later card-0 Active pick
+    // replaces the held Active in place (Refit v2 §5), so the bot ends with 3 distinct Modules and 1 Active.
+    expect(world.players[0].modules).toHaveLength(3);
+    expect(new Set(world.players[0].modules).size).toBe(3);
+    expect(world.players[0].modules.filter((id) => id.startsWith('sys_active_'))).toHaveLength(1);
     expect(world.timeline.sectorIndex).toBe(9);
     expect([world.economy.trueClear, world.economy.bankedRewards.trueClear]).toEqual([true, true]);
     expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']); // every synthetic stage fields the S1 boss
@@ -2198,8 +2200,8 @@ describe('Toaplan Level Engine — Step A Classic 1:1 capabilities (takeoff, no-
     const world = makeWorld(registry, takeoffSectorId);
     const p1 = world.players[0]!;
     // Afterburner Thrusters: the ACTIVE module (System Module bay 0), stats re-derived from the chassis + module.
-    installPilotModules(p1, ['sys_thruster_afterburner'], CONTENT_REGISTRY);
-    expect(p1.modules).toEqual(['sys_thruster_afterburner']);
+    installPilotModules(p1, ['sys_active_afterburner'], CONTENT_REGISTRY);
+    expect(p1.modules).toEqual(['sys_active_afterburner']);
     expect(p1.combatStats.moveSpeedFx).toBe(P1_MOVE_SPEED_FX); // +10 % Vector Thrusters is a different module
     const startBombs = p1.bombs;
     expect(startBombs).toBe(P1_START_BOMBS);

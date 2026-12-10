@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { WeaponId } from '@content/types';
 import type { DraftAction, PilotRefitState, RefitOfferState, RefitSlotKind } from '@content/v07SimTypes';
-import { SYSTEM_MODULE_ORDER, isModuleEligibleForPlane, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
+import { SYSTEM_MODULE_ORDER, moduleMaskOf, type SystemModuleId } from '@content/systemModules';
 import { WEAPON_FAMILIES_BY_WEAPON, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import type { PilotStatus } from '@sim/state/world';
 import { KEYBOARD_PRIMARY, KEYBOARD_SECONDARY, NO_INPUT, gamepadSource } from '@ui/nav/useFocusNav';
@@ -51,9 +51,6 @@ function rankCards(weaponId: WeaponId, rank: 0 | 1 | 2, families: readonly numbe
   return families.map((f) => WEAPON_FAMILIES_BY_WEAPON[weaponId][f]!.cards[rank]);
 }
 
-function eligibleModules(weaponId: WeaponId): SystemModuleId[] {
-  return SYSTEM_MODULE_ORDER.filter((m) => isModuleEligibleForPlane(m, weaponId));
-}
 
 function pilotInput(weaponId: WeaponId, modules: readonly SystemModuleId[], patch: Partial<RefitPilotInput> = {}): RefitPilotInput {
   return {
@@ -86,16 +83,17 @@ function offerOf(p1: PilotRefitState, p2: PilotRefitState = refitState({ slotQue
   return { active: true, deferredCrateCount: 1, sectorIndex: 2, pickIndex: 7, pilots: [p1, p2] };
 }
 
-const MODS3: SystemModuleId[] = ['sys_cap_graze_radar', 'sys_thruster_afterburner', 'sys_util_medal_tractor'];
-const SHRIKE_FULL = eligibleModules('wpn_spread').slice(0, 8);
-const SHARK_FULL = eligibleModules('wpn_flamer').slice(0, 8);
+const MODS3: SystemModuleId[] = ['sys_focus_knife_edge', 'sys_active_afterburner', 'sys_focus_tractor'];
+/** Legal full 6-bay builds (1 Active). */
+const SHRIKE_FULL: SystemModuleId[] = ['sys_hull_heavy_plating', 'sys_active_afterburner', 'sys_focus_strafe_rails', 'sys_focus_tractor', 'sys_hull_reactive_armor', 'sys_tac_gold_rush'];
+const SHARK_FULL: SystemModuleId[] = ['sys_warhead_demolition', 'sys_active_afterburner', 'sys_hull_heavy_plating', 'sys_focus_tractor', 'sys_tac_point_defense', 'sys_hull_ram_prow'];
 
 const overhaulStep = (weaponId: WeaponId, families: readonly number[] = [0, 1, 2]): PilotRefitState =>
   refitState({ slotIndex: 0, overhaulOptions: rankCards(weaponId, 0, families) });
 const moduleStep = (opts: readonly SystemModuleId[] = MODS3, slotIndex = 1): PilotRefitState =>
   refitState({ slotIndex, moduleOptions: [...opts] });
-const swapStep = (incoming: SystemModuleId = 'sys_cap_graze_radar', slotIndex = 1): PilotRefitState =>
-  refitState({ slotIndex, moduleOptions: [incoming, 'sys_cap_kill_surge', 'sys_util_point_defense'], pendingSwapModuleId: incoming });
+const swapStep = (incoming: SystemModuleId = 'sys_focus_knife_edge', slotIndex = 1): PilotRefitState =>
+  refitState({ slotIndex, moduleOptions: [incoming, 'sys_warhead_split_charges', 'sys_tac_point_defense'], pendingSwapModuleId: incoming });
 const doneStep = (): PilotRefitState => refitState({ slotIndex: 3 });
 
 /* ------------------------------------------------------------------ */
@@ -318,17 +316,17 @@ describe('Refit Bay steps, cards & reroll', () => {
   });
 
   it('Module cards preview clamped post-equip stat deltas via StatBar', () => {
-    const { c } = mount(offerOf(moduleStep(['sys_aegis_cell', 'sys_thruster_afterburner', 'sys_cap_graze_radar'])), [pilotInput('wpn_spread', []), null]);
+    const { c } = mount(offerOf(moduleStep(['sys_hull_heavy_plating', 'sys_active_afterburner', 'sys_focus_knife_edge'])), [pilotInput('wpn_spread', []), null]);
     const cell = q(c, 'refit-card-p1-0')!;
-    expect(cell.querySelector('.fs-rb-badge.cat-aegis')!.textContent).toBe('AEGIS');
+    expect(cell.querySelector('.fs-rb-badge.cat-hull')!.textContent).toBe('HULL');
     const meters = [...cell.querySelectorAll('[role="meter"]')];
     const shield = meters.find((m) => m.getAttribute('aria-label') === 'SHIELD')!;
     expect(shield.getAttribute('data-value')).toBe('1');
     expect(shield.getAttribute('data-preview')).toBe('2');
-    const cap = meters.find((m) => m.getAttribute('aria-label') === 'CAP RATE')!;
-    expect(cap.textContent).toContain('-15%');
+    const speed = meters.find((m) => m.getAttribute('aria-label') === 'SPEED')!;
+    expect(speed.textContent).toContain('-10%');
     // Clamp: a 2-shield Bulwark-class build never previews past the 2-charge cap.
-    const view = buildRefitBayView(offerOf(moduleStep(['sys_aegis_cell'])), [pilotInput('wpn_flame', []), null]);
+    const view = buildRefitBayView(offerOf(moduleStep(['sys_hull_heavy_plating'])), [pilotInput('wpn_flame', []), null]);
     const pane = view.pilots[0]!.pane;
     if (pane.kind !== 'cards' || pane.cards[0]!.kind !== 'module') throw new Error('expected module card');
     expect(pane.cards[0]!.stats.find((s) => s.key === 'shield')).toBeUndefined();
@@ -362,19 +360,19 @@ describe('Refit Bay steps, cards & reroll', () => {
 /* 3. SWAP drawer                                                      */
 /* ------------------------------------------------------------------ */
 
-describe('inline 2×4 SWAP drawer', () => {
-  it('renders 8 bay tiles + Cancel + Skip and dispatches swap_i / swap_cancel / swap_skip', () => {
+describe('inline 2×3 SWAP drawer', () => {
+  it('renders 6 bay tiles + Cancel + Skip and dispatches swap_i / swap_cancel / swap_skip', () => {
     const offer = offerOf(swapStep());
     const { c, onDraftAction } = mount(offer, [pilotInput('wpn_spread', SHRIKE_FULL), null]);
     const drawer = q(c, 'refit-swap-p1')!;
-    expect(drawer.querySelectorAll('.fs-rb-bay')).toHaveLength(8);
+    expect(drawer.querySelectorAll('.fs-rb-bay')).toHaveLength(6);
     expect(q(c, 'refit-reroll-p1')).toBeNull();
     click(q(c, 'refit-bay-p1-5'));
     expect(onDraftAction).toHaveBeenLastCalledWith(0, 'swap_5');
   });
 
   it('Cancel and Skip map to swap_cancel / swap_skip; Back inside the drawer cancels', () => {
-    const m = buildSwapPaneNav(8, 'k');
+    const m = buildSwapPaneNav(6, 'k');
     expect(paneActionAt(m, SWAP_CANCEL_INDEX)).toBe('swap_cancel');
     expect(paneActionAt(m, SWAP_SKIP_INDEX)).toBe('swap_skip');
     expect(paneCancelAction(m)).toBe('swap_cancel');
@@ -384,12 +382,12 @@ describe('inline 2×4 SWAP drawer', () => {
     expect(onDraftAction).toHaveBeenLastCalledWith(0, 'swap_skip');
   });
 
-  it('warns about held-shield clamp when dropping sys_aegis_cell', () => {
-    expect(SHRIKE_FULL[0]).toBe('sys_aegis_cell');
+  it('warns about held-shield clamp when dropping sys_hull_heavy_plating', () => {
+    expect(SHRIKE_FULL[0]).toBe('sys_hull_heavy_plating');
     const v = buildRefitBayView(offerOf(swapStep()), [pilotInput('wpn_spread', SHRIKE_FULL, { shieldCharges: 2 }), null]);
     const pane = v.pilots[0]!.pane;
     if (pane.kind !== 'swap') throw new Error('expected swap pane');
-    expect(pane.bays[0]!.moduleId).toBe('sys_aegis_cell');
+    expect(pane.bays[0]!.moduleId).toBe('sys_hull_heavy_plating');
     expect(pane.bays[0]!.clampWarning).toBe('DROPS 1 HELD SHIELD');
     expect(pane.bays[0]!.stats[0]).toMatchObject({ key: 'shield', sign: -1, deltaText: '-1' });
     expect(pane.bays.slice(1).every((b) => b.clampWarning === null)).toBe(true);
@@ -399,36 +397,34 @@ describe('inline 2×4 SWAP drawer', () => {
     expect(q(c, 'refit-bay-p1-0')!.classList.contains('has-warning')).toBe(true);
   });
 
-  it('warns about held-bomb clamp when dropping sys_ord_bay_expansion', () => {
-    const bay = SHARK_FULL.indexOf('sys_ord_bay_expansion');
+  it('no Refit v2 bay drop clamps held bombs (Warheads never touch the bomb stock)', () => {
+    const bay = SHARK_FULL.indexOf('sys_warhead_demolition');
     expect(bay).toBeGreaterThanOrEqual(0);
-    const v = buildRefitBayView(offerOf(swapStep()), [pilotInput('wpn_flamer', SHARK_FULL, { bombs: 4 }), null]);
+    const v = buildRefitBayView(offerOf(swapStep()), [pilotInput('wpn_flamer', SHARK_FULL, { bombs: 3 }), null]);
     const pane = v.pilots[0]!.pane;
     if (pane.kind !== 'swap') throw new Error('expected swap pane');
-    expect(pane.bays[bay]!.clampWarning).toBe('DROPS 1 HELD BOMB');
-    // Not holding the extra bomb → no warning.
-    const v2 = buildRefitBayView(offerOf(swapStep()), [pilotInput('wpn_flamer', SHARK_FULL, { bombs: 3 }), null]);
-    const pane2 = v2.pilots[0]!.pane;
-    if (pane2.kind !== 'swap') throw new Error('expected swap pane');
-    expect(pane2.bays[bay]!.clampWarning).toBeNull();
+    expect(pane.bays.every((b) => b.clampWarning === null || !b.clampWarning.includes('BOMB'))).toBe(true);
+    expect(pane.bays[bay]!.clampWarning).toBeNull();
   });
 
-  it('pure grid navigation walks the 2×4 drawer and the Cancel/Skip row', () => {
-    const m = buildSwapPaneNav(8, 'k');
-    expect(layoutRows(m)).toEqual([[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]]);
+  it('pure grid navigation walks the 2×3 drawer and the Cancel/Skip row', () => {
+    const m = buildSwapPaneNav(6, 'k');
+    expect(layoutRows(m)).toEqual([[0, 1, 2], [3, 4, 5], [6, 7]]);
+    expect(SWAP_CANCEL_INDEX).toBe(6);
+    expect(SWAP_SKIP_INDEX).toBe(7);
     expect(stepPaneCursor(m, 0, 'right')).toBe(1);
-    expect(stepPaneCursor(m, 3, 'right')).toBe(3);
-    expect(stepPaneCursor(m, 2, 'down')).toBe(6);
-    expect(stepPaneCursor(m, 7, 'down')).toBe(SWAP_SKIP_INDEX);
-    expect(stepPaneCursor(m, 5, 'down')).toBe(SWAP_CANCEL_INDEX);
-    expect(stepPaneCursor(m, SWAP_CANCEL_INDEX, 'up')).toBe(4);
+    expect(stepPaneCursor(m, 2, 'right')).toBe(2);
+    expect(stepPaneCursor(m, 1, 'down')).toBe(4);
+    expect(stepPaneCursor(m, 5, 'down')).toBe(SWAP_SKIP_INDEX);
+    expect(stepPaneCursor(m, 3, 'down')).toBe(SWAP_CANCEL_INDEX);
+    expect(stepPaneCursor(m, SWAP_CANCEL_INDEX, 'up')).toBe(3);
     expect(stepPaneCursor(m, SWAP_CANCEL_INDEX, 'right')).toBe(SWAP_SKIP_INDEX);
     expect(stepPaneCursor(m, 1, 'up')).toBe(1);
     // Disabled (empty) bays are skipped.
-    const partial = buildSwapPaneNav(5, 'k');
-    expect(paneActionAt(partial, 6)).toBeNull();
-    expect(stepPaneCursor(partial, 4, 'right')).toBe(4);
-    expect(stepPaneCursor(partial, 2, 'down')).toBe(4);
+    const partial = buildSwapPaneNav(4, 'k');
+    expect(paneActionAt(partial, 5)).toBeNull();
+    expect(stepPaneCursor(partial, 3, 'right')).toBe(3);
+    expect(stepPaneCursor(partial, 1, 'down')).toBe(3);
   });
 });
 
@@ -456,7 +452,7 @@ describe('asymmetric 2P per-pane navigation', () => {
   });
 
   it('P1 navigates the SWAP drawer while P2 picks an Overhaul card (independent inputs)', () => {
-    const offer = offerOf(swapStep('sys_cap_graze_radar', 2), overhaulStep('wpn_flamer'));
+    const offer = offerOf(swapStep('sys_focus_knife_edge', 2), overhaulStep('wpn_flamer'));
     const { c, onDraftAction } = mount(offer, [pilotInput('wpn_spread', SHRIKE_FULL), pilotInput('wpn_flamer', [])]);
     expect(q(c, 'refit-pane-p1')!.dataset.pane).toBe('swap');
     expect(q(c, 'refit-pane-p2')!.dataset.pane).toBe('cards');
@@ -564,13 +560,14 @@ describe('asymmetric 2P per-pane navigation', () => {
 /* ------------------------------------------------------------------ */
 
 describe('zero banned legacy strings', () => {
-  const BANNED = /salvage|hangar|\bpoms?\b|boon|hammer/i;
+  // The Refit v2 'Salvage Rig' Module (plan §5) is the one sanctioned use of the retired currency's word.
+  const BANNED = /salvage(?![ _]rig)|hangar|\bpoms?\b|boon|hammer/i;
   const scenarios: readonly (readonly [string, RefitOfferState, readonly [RefitPilotInput, RefitPilotInput | null]])[] = [
     ['1P overhaul', offerOf(overhaulStep('wpn_flamer')), [pilotInput('wpn_flamer', []), null]],
     ['1P module', offerOf(moduleStep(SYSTEM_MODULE_ORDER.slice(0, 3))), [pilotInput('wpn_flame', []), null]],
     ['1P swap', offerOf(swapStep()), [pilotInput('wpn_spread', SHRIKE_FULL, { shieldCharges: 2 }), null]],
     ['2P overhaul+module', offerOf(overhaulStep('wpn_beam'), moduleStep(SYSTEM_MODULE_ORDER.slice(10, 13))), [pilotInput('wpn_beam', []), pilotInput('wpn_seeker', [])]],
-    ['2P swap+ready', offerOf(swapStep(), doneStep()), [pilotInput('wpn_flamer', SHARK_FULL, { bombs: 4 }), pilotInput('wpn_flame', [])]],
+    ['2P swap+ready', offerOf(swapStep(), doneStep()), [pilotInput('wpn_flamer', SHARK_FULL, { bombs: 3 }), pilotInput('wpn_flame', [])]],
     ['2P module+benched', offerOf(moduleStep(), doneStep()), [pilotInput('wpn_spread', []), pilotInput('wpn_flame', [], { status: 'Eliminated' })]],
   ];
 

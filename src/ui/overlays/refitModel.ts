@@ -3,7 +3,7 @@
 //
 // Pure, DOM-free: maps `RefitOfferState` + per-pilot build state into renderable 1P / 2P view models for
 // `DraftPickerOverlay`, and computes the exact vertical geometry of every step (normal card mode and the
-// 306 px inline 2×4 SWAP drawer). `REFIT_LAYOUT_PX` is the single source of truth: `refitBay.css` pins the
+// 306 px inline 2×3 SWAP drawer). `REFIT_LAYOUT_PX` is the single source of truth: `refitBay.css` pins the
 // same pixel heights through `--rb-*` custom properties, and `tests/ui/refitBay.test.ts` proves parity plus
 // the 2P `≤ 512 px` standard / `≤ 572 px` hard budget at 1280×720.
 import type { PilotStatus } from '@sim/state/world';
@@ -22,10 +22,10 @@ import {
   MAX_SYSTEM_MODULES,
   MAX_TRACTOR_RADIUS_FX,
   MIN_CAPACITOR_BONUS_BPS,
-  MIN_CHARGE_RECHARGE_FLOOR_V4,
   MIN_CHARGE_RECHARGE_TICKS_V4,
   MIN_SHATTER_LOCKOUT_TICKS,
   SYSTEM_MODULES,
+  isActiveModule,
   type SystemModuleCategory,
   type SystemModuleId,
 } from '@content/systemModules';
@@ -70,11 +70,11 @@ export const STEP_LABEL: Readonly<Record<RefitSlotKind, string>> = {
 };
 
 export const MODULE_CATEGORY_LABEL: Readonly<Record<SystemModuleCategory, string>> = {
-  aegis: 'AEGIS',
-  thrusters: 'THRUSTERS',
-  ordnance: 'ORDNANCE',
-  cap_graze: 'CAP · GRAZE',
-  utility: 'UTILITY',
+  active: 'ACTIVE',
+  focus: 'FOCUS',
+  hull: 'HULL',
+  warhead: 'WARHEAD',
+  tactical: 'TACTICAL',
 };
 
 export const PRIMITIVE_LABEL: Readonly<Record<OverhaulPrimitive, string>> = {
@@ -135,6 +135,8 @@ export interface ModuleCardView {
   readonly summary: string;
   /** Clamped post-equip `combatStats` deltas (non-zero only, ≤ `MAX_STAT_ROWS`). */
   readonly stats: readonly StatDeltaView[];
+  /** Name of the held Active this card replaces in place (Active cards only; `null` otherwise). */
+  readonly replaces: string | null;
 }
 
 export type RefitCardView = OverhaulCardView | ModuleCardView;
@@ -203,34 +205,16 @@ export interface RefitBayView {
 export function previewPilotStats(weaponId: WeaponId, modules: readonly SystemModuleId[]): PilotStatBlock {
   const plane = WEAPON_PLANES[weaponId];
   let shield = 0;
-  let cap = plane.capacitorRateBonusBps;
   let lockout = 0;
-  let recharge = 0;
   let move = 0;
-  let bombs = 0;
-  let bombFrag = 0;
-  let graze = 0;
-  let grazeCap = 0;
-  let killCap = 0;
-  let emergency = 0;
   let tractor = 0;
-  let pickup = 0;
   let flags = 0;
   for (const id of modules) {
     const d = SYSTEM_MODULES[id];
     shield += d.maxShieldChargesDelta;
-    cap += d.capacitorRateBonusBps;
     lockout += d.shatterLockoutDeltaTicks;
-    recharge += d.minRechargeTicksDelta;
     move += d.moveSpeedBonusBps;
-    bombs += d.maxBombsDelta;
-    bombFrag += d.bombFragRateBonusBps;
-    graze += d.grazeRadiusBonusFx;
-    grazeCap += d.grazeCapBonusBps;
-    killCap += d.killCapBonusBps;
-    emergency += d.emergencyCapBonusBps;
     tractor = Math.max(tractor, d.tractorRadiusFx);
-    pickup += d.pickupCollectBonusFx;
     flags |= d.flags;
   }
   const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -239,18 +223,18 @@ export function previewPilotStats(weaponId: WeaponId, modules: readonly SystemMo
     hitboxRadiusFx: plane.hitboxRadiusFx,
     moveSpeedFx: moveFx,
     focusSpeedFx: moveFx >> 1,
-    grazeRadiusFx: Math.min(plane.grazeRadiusFx + graze, MAX_GRAZE_RADIUS_FX),
+    grazeRadiusFx: Math.min(plane.grazeRadiusFx, MAX_GRAZE_RADIUS_FX),
     maxShieldCharges: clamp(plane.maxShieldCharges + shield, 0, MAX_SHIELD_CHARGES_V4),
-    maxBombs: plane.maxBombs === 0 ? 0 : clamp(plane.maxBombs + bombs, 0, Math.min(plane.maxBombs + 1, MAX_BOMBS_V4)),
-    capacitorRateBonusBps: clamp(cap, MIN_CAPACITOR_BONUS_BPS, MAX_CAPACITOR_BONUS_BPS),
-    grazeCapBonusBps: grazeCap,
-    killCapBonusBps: killCap,
-    emergencyCapBonusBps: emergency,
-    bombFragRateBonusBps: plane.maxBombs === 0 ? 0 : bombFrag,
+    maxBombs: clamp(plane.maxBombs, 0, MAX_BOMBS_V4),
+    capacitorRateBonusBps: clamp(plane.capacitorRateBonusBps, MIN_CAPACITOR_BONUS_BPS, MAX_CAPACITOR_BONUS_BPS),
+    grazeCapBonusBps: 0,
+    killCapBonusBps: 0,
+    emergencyCapBonusBps: 0,
+    bombFragRateBonusBps: 0,
     shatterLockoutTicks: Math.max(BASE_SHATTER_LOCKOUT_TICKS + lockout, MIN_SHATTER_LOCKOUT_TICKS),
-    minRechargeTicks: Math.max(MIN_CHARGE_RECHARGE_TICKS_V4 + recharge, MIN_CHARGE_RECHARGE_FLOOR_V4),
+    minRechargeTicks: MIN_CHARGE_RECHARGE_TICKS_V4,
     tractorRadiusFx: Math.min(tractor, MAX_TRACTOR_RADIUS_FX),
-    pickupCollectRadiusFx: BASE_PICKUP_COLLECT_RADIUS_FX + pickup,
+    pickupCollectRadiusFx: BASE_PICKUP_COLLECT_RADIUS_FX,
     systemFlags: flags,
   };
 }
@@ -371,10 +355,14 @@ function familyBadgeOf(weaponId: WeaponId, familyIndex: number): string {
 export function moduleCardView(id: SystemModuleId, pilot: RefitPilotInput): ModuleCardView {
   const def = SYSTEM_MODULES[id];
   const base = pilot.combatStats;
-  const full = pilot.modules.length >= MAX_SYSTEM_MODULES;
+  // An Active card replaces the held Active in place (no SWAP); any other card fills a bay or enters the SWAP.
+  const heldActive = isActiveModule(id) ? pilot.modules.findIndex(isActiveModule) : -1;
+  const full = heldActive < 0 && pilot.modules.length >= MAX_SYSTEM_MODULES;
   // Full bays: the preview shows the module's own contribution over the bare chassis (SWAP decides the loss).
-  const after = full ? previewPilotStats(pilot.weaponId, [id]) : previewPilotStats(pilot.weaponId, [...pilot.modules, id]);
+  const next = heldActive >= 0 ? pilot.modules.map((m, i) => (i === heldActive ? id : m)) : [...pilot.modules, id];
+  const after = full ? previewPilotStats(pilot.weaponId, [id]) : previewPilotStats(pilot.weaponId, next);
   const before = full ? previewPilotStats(pilot.weaponId, []) : base;
+  const replaced = heldActive >= 0 ? pilot.modules[heldActive] : undefined;
   return {
     kind: 'module',
     id,
@@ -383,6 +371,7 @@ export function moduleCardView(id: SystemModuleId, pilot: RefitPilotInput): Modu
     title: def.name,
     summary: def.summary,
     stats: statDeltas(before, after),
+    replaces: replaced === undefined ? null : SYSTEM_MODULES[replaced].name,
   };
 }
 
@@ -559,7 +548,7 @@ export const REFIT_LAYOUT_PX = {
   cardGap: 6,
   /** Reroll row (Module / Crate steps only). */
   rerollRow: 30,
-  /** Inline 2×4 SWAP drawer total height. */
+  /** Inline 2×3 SWAP drawer total height. */
   swapDrawer: 306,
   /** `READY — WAITING` / `BENCHED` banner. */
   banner: 64,

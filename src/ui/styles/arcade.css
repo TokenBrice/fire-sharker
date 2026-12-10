@@ -1383,7 +1383,7 @@
 }
 .fs-debrief-build-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font: 500 var(--t-micro)/1.2 var(--font-mono); }
 /* Full-width build row: solo = 4 chip columns; 2P = pilots side by side, 2 chip columns each. Chips never
-   wrap (fixed 1-line rows keep the 2P worst case — 5 Overhauls + 8 Modules per pilot — inside 720 px). */
+   wrap (fixed 1-line rows keep the 2P worst case — 5 Overhauls + 6 Modules per pilot — inside 720 px). */
 .fs-debrief-build.is-coop { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; align-items: start; }
 .fs-debrief-build.is-coop > .fs-debrief-build-head { grid-column: 1 / -1; }
 .fs-debrief-build .fs-run-pilot .fs-build-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px 4px; }

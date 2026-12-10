@@ -73,11 +73,11 @@ const FULL_CAMPAIGN_MAX_TICKS = 97_200;
 const SEED = 20260301;
 /** Every plane's curated Doctrine Kit (5 Overhauls + 8 chassis-legal Modules). */
 const KIT_BY_WEAPON: Readonly<Record<WeaponId, keyof typeof DOCTRINE_KITS>> = {
-  wpn_spread: 'kit_spread_flak',
-  wpn_flame: 'kit_flame_napalm',
+  wpn_spread: 'kit_spread_buckshot',
+  wpn_flame: 'kit_flame_lance',
   wpn_beam: 'kit_beam_rail',
-  wpn_seeker: 'kit_seeker_macross',
-  wpn_flamer: 'kit_flamer_hydra',
+  wpn_seeker: 'kit_seeker_guidance',
+  wpn_flamer: 'kit_flamer_dragon',
 };
 /** Boss TTK floor: even the peak Lv 6 build must keep Otakebi above 15 s (900t). */
 const MIN_PEAK_BOSS_TTK_TICKS = 900;
@@ -767,11 +767,10 @@ describe('WT4A D3 Forward Airbase Drop-In Clearability Gates (S3–S6)', () => {
       expect(res.world.economy.trueClear, `${label} no Full-Clear`).toBe(false);
       expect(res.world.players[0].upgradeMask, `${label} kit overhauls kept`).toBe(tick0.players[0].upgradeMask);
       if (sectorId === 'sec_6_sky_citadel') {
-        // v0.9 g1: S6 injects 7 kit Modules and its mid-stage Zeppelin crate fills the 8th bay — no inline SWAP.
-        expect(par.parModuleCount).toBe(7);
-        expect(res.world.players[0].modules, `${label} crate fills bay 8`).toHaveLength(8);
-        expect(res.world.players[0].modules.slice(0, 7), `${label} kit modules kept`).toEqual(tick0.players[0].modules);
-        expect(res.draftCommands.some((cmd) => cmd.action.startsWith('swap_')), `${label} no inline swap`).toBe(false);
+        // Refit v2: S6 par is capped at the 6 Module Bays, so the kit fills every bay at tick 0.
+        expect(par.parModuleCount).toBe(6);
+        expect(tick0.players[0].modules, `${label} kit fills all 6 bays`).toHaveLength(6);
+        expect(res.world.players[0].modules, `${label} bays stay full`).toHaveLength(6);
       } else {
         expect(res.world.players[0].modules, `${label} kit modules kept`).toEqual(tick0.players[0].modules);
       }
@@ -1219,12 +1218,12 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingOut Rescale', () => {
-  /** Peak "My Last Build": Lv 6 + every Overhaul bit (bits 0..8) + the plane's 8 chassis-legal kit Modules. */
+  /** Peak "My Last Build": Lv 6 + every Overhaul bit (bits 0..8) + the plane's 6-bay kit Modules (≤ 1 Active). */
   function peakSnapshot(weaponId: WeaponId): PracticeBuildSnapshot {
     return { weaponId, weaponLevel: 6, upgradeMask: 0x1ff, modules: DOCTRINE_KITS[KIT_BY_WEAPON[weaponId]].moduleOrder };
   }
 
-  it(`peak Lv 6 Otakebi (full Overhaul mask + 8 Modules) keeps boss TTK >= 15s (>= ${MIN_PEAK_BOSS_TTK_TICKS}t) under the ideal-DPS harness on all 5 planes`, { timeout: 120_000 }, () => {
+  it(`peak Lv 6 Otakebi (full Overhaul mask + 6 Modules) keeps boss TTK >= 15s (>= ${MIN_PEAK_BOSS_TTK_TICKS}t) under the ideal-DPS harness on all 5 planes`, { timeout: 120_000 }, () => {
     for (const weaponId of ALL_FIVE_WEAPONS) {
       const world = createWorldFromV07Init(
         createV07WorldInit({
@@ -1239,7 +1238,7 @@ describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingO
         }),
       );
       expect(world.players[0].upgradeMask).toBe(0x1ff);
-      expect(world.players[0].modules).toHaveLength(8);
+      expect(world.players[0].modules).toHaveLength(6);
       let bossTicks = 0;
       for (let t = 0; t < 4_800 && world.phase === 'Playing'; t++) {
         world.players[0].iFrames = 10;

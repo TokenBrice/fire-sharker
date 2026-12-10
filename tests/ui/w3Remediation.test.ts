@@ -318,7 +318,7 @@ describe('P0-3 + P1-6: Co-op Pause build readouts with distinct OVERHAUL / MODUL
       weaponId: 'wpn_spread',
       weaponLevel: 6,
       upgradeMask: 0b011_111_011, // BUCKSHOT II · SLIPSTREAM III · FLAK II (Refit v2 order)
-      modules: ['sys_cap_graze_radar', 'sys_thruster_afterburner'],
+      modules: ['sys_focus_knife_edge', 'sys_active_afterburner'],
     };
     const p2: PilotHudSnapshot = {
       ...base.pilots[1],
@@ -327,7 +327,7 @@ describe('P0-3 + P1-6: Co-op Pause build readouts with distinct OVERHAUL / MODUL
       weaponId: 'wpn_flamer',
       weaponLevel: 5,
       upgradeMask: 0b000_100_000, // HYDRA III (Refit v2: Hydra is family 1)
-      modules: ['sys_util_medal_tractor', 'sys_thruster_afterburner', 'sys_aegis_cell'],
+      modules: ['sys_focus_tractor', 'sys_active_afterburner', 'sys_hull_heavy_plating'],
     };
     const c = mount(createElement(PauseOverlay, { snapshot: { ...base, pilots: [p1, p2] }, actions: mockActions() }));
     expect(c.querySelector('.fs-run-pilots.is-coop')).not.toBeNull();
@@ -346,7 +346,7 @@ describe('P0-3 + P1-6: Co-op Pause build readouts with distinct OVERHAUL / MODUL
     expect(byId(c, 'pause-overhauls-p2').textContent).toContain('HYDRA III');
     expect(byId(c, 'pause-overhauls-p2').textContent).toContain('NOVA —');
     expect(byId(c, 'pause-modules-p2').querySelectorAll('li')).toHaveLength(4);
-    expect(byId(c, 'pause-modules-p2').textContent).toContain('TRACTOR ARRAY');
+    expect(byId(c, 'pause-modules-p2').textContent).toContain('TRACTOR FOCUS');
     // Single-weapon airframes: no 2ND badge anywhere.
     expect(c.textContent).not.toContain('2ND');
   });
@@ -386,7 +386,7 @@ describe('P0-4 + P0-5 + P1-2: Flight Deck kit cycling (keyboard + gamepad) and r
 
     // Launching carries the selected kit for P1 only.
     act(() => byId(c, 'weapon-wpn_spread').click());
-    expect(actions.startSortie).toHaveBeenLastCalledWith(expect.objectContaining({ runKind: 'drop_in', doctrineKits: ['kit_spread_ricochet', null] }));
+    expect(actions.startSortie).toHaveBeenLastCalledWith(expect.objectContaining({ runKind: 'drop_in', doctrineKits: ['kit_spread_flak', null] }));
   });
 
   it('gamepad Y / Triangle (button 3) toggles 1P / 2P mode on the Flight Deck (no Hangar shortcut exists)', async () => {

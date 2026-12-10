@@ -1,7 +1,8 @@
 /**
  * Economy & pickups (canonical Step 10): the sortie multiplier, pure Score crediting
  * (every reward yield is Score in v0.7), power-icon tiering with surplus payouts,
- * pickup flight (single tractor magnet source, collection, medal chain & raw-medal Extends).
+ * pickup flight (Tractor Focus magnet while focused, collection, medal chain & raw-medal Extends;
+ * Gold Rush raises the shared chain cap and resets it on a miss).
  */
 import type { ContentRegistry, WeaponLevel } from '@content/types';
 import {
@@ -23,14 +24,10 @@ import {
 import { clampInt, divTrunc, fxAimVelocity, fxWithinRadius, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { pushEvent } from '@sim/state/events';
 import { allocPickup, freeSlot, type PickupKind } from '@sim/state/pools';
-import {
-  effectiveKillCapacitorRateBps,
-  effectivePickupCollectRadiusFx,
-  effectiveTractorRadiusFx,
-  hasSystemFlag,
-} from '@sim/state/pilotStats';
+import { effectivePickupCollectRadiusFx, effectiveTractorRadiusFx, hasSystemFlag } from '@sim/state/pilotStats';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { creditCapacitor } from './capacitor';
+import { isPilotFocused } from './movement';
 import { threatRankDef } from './threat';
 
 /** Gentle downward drift for spawned pickups (0.625 px/tick). */
@@ -59,6 +56,8 @@ export const LEVEL_UP_HITSTOP_TICKS = 2;
 export const MAX_LEVEL_HITSTOP_TICKS = 4;
 /** Tractor pull speed toward the attracting pilot (25 px/tick). */
 const MAGNET_PULL_SPEED_FX = 6_400;
+/** Gold Rush: medals caught above this line (top third of the playfield) advance the chain twice. */
+const GOLD_RUSH_TOP_Y_FX = divTrunc(PLAYFIELD_H_FX, 3);
 
 export function computeSortieMultiplierBps(world: WorldState, registry: ContentRegistry): number {
   const threatCapBps = threatRankDef(registry, world.rules.threatRank).sortieMultCapBps;
@@ -245,30 +244,34 @@ export function isPilotInSortie(p: PlayerState): boolean {
   return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb' || p.status === 'DownedBeacon');
 }
 
-/** Single magnet source (`tractorRadiusFx` from the Tractor Array module) for medals, P icons and bombs; 0 = no magnet. */
-function magnetRadiusForPickup(p: PlayerState, kind: PickupKind): number {
-  if (kind !== 'medal' && kind !== 'power' && kind !== 'bomb') return 0;
+/**
+ * Single magnet source (`tractorRadiusFx` from Tractor Focus) for medals, P icons, bombs and shield cells,
+ * live only while the pilot is focused; 0 = no magnet.
+ */
+function magnetRadiusForPickup(world: WorldState, p: PlayerState, kind: PickupKind): number {
+  if (kind !== 'medal' && kind !== 'power' && kind !== 'bomb' && (kind as string) !== 'shield_cell') return 0;
+  if (!isPilotFocused(world, p)) return 0;
   return effectiveTractorRadiusFx(p);
 }
 
-/** Kill Surge `KILL_CHAIN_GRACE`: any Alive pilot inside its grace window keeps the medal chain on a miss. */
-function hasActiveChainGrace(world: WorldState): boolean {
+/** Gold Rush is shared world state: live while any Alive pilot carries `GOLD_RUSH`. */
+export function isGoldRushActive(world: WorldState): boolean {
   for (const p of world.players) {
-    if (p.active && p.status === 'Alive' && hasSystemFlag(p, SYS_FLAG.KILL_CHAIN_GRACE) && p.killChainGraceUntilTick > world.tick) {
-      return true;
-    }
+    if (p.active && p.status === 'Alive' && hasSystemFlag(p, SYS_FLAG.GOLD_RUSH)) return true;
   }
   return false;
 }
 
-/** Credits a kill to the team (Kill Surge bonus on every pilot still in the sortie); refreshes the killer's medal-chain grace. */
-export function creditKillCapacitor(world: WorldState, killer: PlayerState | null, capacitorValue: number): void {
+/** Medal chain ceiling (`MEDAL_CHAIN_MAX_BPS`, or `goldRushChainMaxBps` while Gold Rush is live). */
+export function medalChainMaxBps(world: WorldState): number {
+  return isGoldRushActive(world) ? SYSTEM_MODULE_PARAMS.goldRushChainMaxBps : MEDAL_CHAIN_MAX_BPS;
+}
+
+/** Credits a kill's Capacitor to every pilot still in the sortie. */
+export function creditKillCapacitor(world: WorldState, capacitorValue: number): void {
   for (const pl of world.players) {
     if (!pl.active || pl.status === 'SittingOut' || pl.status === 'Eliminated') continue;
-    creditCapacitor(world, pl, capacitorValue, 'kill', effectiveKillCapacitorRateBps(pl));
-  }
-  if (killer !== null && killer.active && killer.status === 'Alive' && hasSystemFlag(killer, SYS_FLAG.KILL_CHAIN_GRACE)) {
-    killer.killChainGraceUntilTick = world.tick + SYSTEM_MODULE_PARAMS.killChainGraceTicks;
+    creditCapacitor(world, pl, capacitorValue, 'kill');
   }
 }
 
@@ -333,7 +336,10 @@ function collectPickup(world: WorldState, collector: PlayerState, pkIdx: number,
     case 'medal': {
       const economy = world.economy;
       economy.rawMedalsCollected += 1;
-      economy.medalChainBps = minInt(MEDAL_CHAIN_MAX_BPS, economy.medalChainBps + MEDAL_CHAIN_STEP_BPS);
+      // Gold Rush: a Gold Rush pilot's catch in the top third of the playfield advances the chain twice.
+      const steps =
+        hasSystemFlag(collector, SYS_FLAG.GOLD_RUSH) && pk.y < GOLD_RUSH_TOP_Y_FX ? SYSTEM_MODULE_PARAMS.goldRushTopSteps : 1;
+      economy.medalChainBps = minInt(medalChainMaxBps(world), economy.medalChainBps + steps * MEDAL_CHAIN_STEP_BPS);
       scoreValue = pk.value > 0 ? pk.value : MEDAL_DEFAULT_SCORE;
       addScore(world, scoreValue, registry);
       for (const pl of world.players) {
@@ -435,7 +441,7 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
           magnetDistSq = distSq;
         }
       } else {
-        const radius = magnetRadiusForPickup(p, pk.kind);
+        const radius = magnetRadiusForPickup(world, p, pk.kind);
         if (radius > 0 && fxWithinRadius(pk.x, pk.y, p.x, p.y, radius)) {
           if (magnet === null || distSq < magnetDistSq) {
             magnet = p;
@@ -467,8 +473,9 @@ export function stepPickupsAndEconomy(world: WorldState, registry: ContentRegist
     }
 
     if (pk.y > PLAYFIELD_H_FX + PICKUP_OFFSCREEN_MARGIN_FX) {
-      if (pk.kind === 'medal' && !inBossVictoryGrace && !hasActiveChainGrace(world)) {
-        world.economy.medalChainBps = maxInt(0, world.economy.medalChainBps - MEDAL_CHAIN_STEP_BPS);
+      if (pk.kind === 'medal' && !inBossVictoryGrace) {
+        // Gold Rush: a missed medal resets the chain to x1 instead of stepping it down.
+        world.economy.medalChainBps = isGoldRushActive(world) ? 0 : maxInt(0, world.economy.medalChainBps - MEDAL_CHAIN_STEP_BPS);
         pushEvent(world.events, 'medal_missed', world.tick);
       }
       // An escaped Zeppelin or an off-screen crate is permanently lost (never queued).

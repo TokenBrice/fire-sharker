@@ -24,7 +24,8 @@ const FX_SCALE = 256;
 const S1_BOSS_SEGMENT_INDEX = 7;
 const CLASSIC_S1_NAME = 'AIRBASE ASSAULT';
 /** Retired meta / Hangar vocabulary that must never render anywhere in v0.7. */
-const FORBIDDEN_TEXT = /\b(?:SALVAGE|HANGAR|POM|MIRROR|LIVERY|LIVERIES)\b/i;
+// 'Salvage Rig' is a Refit v2 Module name (plan §5), not the retired Hangar currency.
+const FORBIDDEN_TEXT = /\b(?:SALVAGE(?! RIG)|HANGAR|POM|MIRROR|LIVERY|LIVERIES)\b/i;
 
 /**
  * The six Flight Deck focus zones in ArrowDown order — mirrors `TITLE_ZONES` in

@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
-import { SYSTEM_MODULES, type SystemModuleId } from '@content/systemModules';
+import type { SystemModuleId } from '@content/systemModules';
 import { BGM_BOSS_SECTOR, type ContentRegistry, type SectorDef, type WeaponId } from '@content/types';
 import {
   BOSS_CORE_ARMOR_MULT_BPS,
@@ -18,12 +18,9 @@ import {
   RESPAWN_IFRAMES_TICKS,
   SECTOR1_BOSS_TIMEOUT_TICKS,
   SECTOR_CLEAR_GRACE_TICKS,
-  SYS_FLAG,
-  SYSTEM_MODULE_PARAMS,
 } from '@sim/constants';
 import { divTrunc, scaleBps } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type HazardSlot, type PlayerShotSlot } from '@sim/state/pools';
-import { hasSystemFlag } from '@sim/state/pilotStats';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { snapshotBossArmorAtTickStart, settleBossOutcome, spawnBoss, stepBossAI } from '@sim/systems/boss';
 import {
@@ -51,7 +48,6 @@ const COLOSSUS_TURRET_SCORE = 2_504;
 const COLOSSUS_CORE_SCORE = 185;
 const COLOSSUS_TIMEOUT_SCORE = 92;
 const COLOSSUS_DISMANTLE_BONUS = 15;
-const BOSS_HARDPOINT_SCORE_BASE = 2_500;
 
 /** Sector 1 with every scripted spawn removed so only the spawned boss exists. */
 const QUIET_SECTOR_1: SectorDef = {
@@ -521,21 +517,10 @@ describe('full dismantle', () => {
     expect(world.economy.score).toBe(10_216);
   });
 
-  it('Ace Telemetry adds +75% hardpoint Score (and nothing else: 0 combat damage, 0 DPS)', () => {
-    expect(SYSTEM_MODULES.sys_util_ace_telemetry.weaponDamageBps).toBe(0);
-    expect(SYSTEM_MODULE_PARAMS.dismantleScoreBonusBps).toBe(7_500); // v0.9 g1: was 5_000
+  it('no Refit v2 Module adds hardpoint Score (Ace Telemetry retired): a full kit dismantle scores like a plain one', () => {
     const plain = fullDismantle({});
-    const telemetry = fullDismantle({ modules: ['sys_util_ace_telemetry'] });
-    expect(hasSystemFlag(p1(telemetry), SYS_FLAG.DISMANTLE_SCORE_BONUS)).toBe(true);
-    const perHardpoint = scaleBps(BOSS_HARDPOINT_SCORE_BASE + 4, 17_500);
-    expect(perHardpoint).toBe(4_382); // v0.9 g1: was 3_756 (×1.5)
-    expect(telemetry.economy.score - plain.economy.score).toBe(4 * (perHardpoint - COLOSSUS_TURRET_SCORE));
-    expect(telemetry.economy.score).toBe(4 * perHardpoint + COLOSSUS_CORE_SCORE + COLOSSUS_DISMANTLE_BONUS);
-    expect(telemetry.economy.score).toBe(17_728); // v0.9 g1: was 15_224
-    // Team credit: P2's telemetry also lifts P1's hardpoint Score.
-    const team = fullDismantle({ mode: 'coop', p2Modules: ['sys_util_ace_telemetry'] });
-    expect(hasSystemFlag(p1(team), SYS_FLAG.DISMANTLE_SCORE_BONUS)).toBe(false);
-    expect(team.economy.score).toBe(17_728);
+    const kitted = fullDismantle({ modules: ['sys_tac_gold_rush', 'sys_tac_point_defense', 'sys_focus_knife_edge'] });
+    expect(kitted.economy.score).toBe(plain.economy.score);
   });
 
   it('a partial dismantle (one turret left standing) pays no bonus, no reroll and flags no full dismantle', () => {

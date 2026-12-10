@@ -1,13 +1,12 @@
 /**
  * Player movement: 8-way fixed-point steering at the resolved chassis speed, exact 50%
- * Precision Dodge on FOCUS (`focusSpeedFx = moveSpeedFx >> 1`), Cryo chill 70% slow
- * (halved by All-Weather Stabilizers), capped S5 boss crosswind (never <50% upwind speed,
- * halved by Stabilizers, Alive pilots only), victory autopilot lock, or afterburner dash
- * velocity, clamped to the playfield. Only `Alive` pilots move.
+ * Precision Dodge on FOCUS (`focusSpeedFx = moveSpeedFx >> 1`; Strafe Rails instead locks the
+ * altitude and strafes at full speed), Cryo chill 70% slow, capped S5 boss crosswind (never <50%
+ * upwind speed, Alive pilots only), victory autopilot lock, or afterburner dash velocity, clamped
+ * to the playfield. Only `Alive` pilots move.
  */
 import {
   CHILL_SPEED_BPS,
-  CHILL_MAX_TICKS,
   MAX_WIND_FORCE_FX,
   PLAYER_MAX_X_FX,
   PLAYER_MAX_Y_FX,
@@ -16,7 +15,6 @@ import {
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
   SYS_FLAG,
-  SYSTEM_MODULE_PARAMS,
   VICTORY_AUTOPILOT_LOCK_TICKS,
 } from '@sim/constants';
 import { DIR8_X, DIR8_Y, absInt, clampInt, divTrunc, fxMul, maxInt, minInt, scaleBps } from '@sim/math/fixed';
@@ -26,10 +24,19 @@ import type { WeaponPlaneDef } from '@content/weaponPlanes';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 
 const DIR_MASK = INPUT_BIT.UP | INPUT_BIT.DOWN | INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
+const STRAFE_MASK = INPUT_BIT.LEFT | INPUT_BIT.RIGHT;
 
-/** Chill tick ceiling for `p` (`90` base, `45` with All-Weather Stabilizers' `CRYO_RESIST`). */
-export function pilotChillMaxTicks(p: PlayerState): number {
-  return hasSystemFlag(p, SYS_FLAG.CRYO_RESIST) ? scaleBps(CHILL_MAX_TICKS, SYSTEM_MODULE_PARAMS.cryoChillScaleBps) : CHILL_MAX_TICKS;
+/**
+ * FOCUS held this tick by an `Alive` pilot (the latched input mask `stepInputAndTimers` stored this tick;
+ * never during the takeoff roll). Single read point for the Focus Modules (Strafe Rails, Knife-Edge, Tractor Focus).
+ */
+export function isPilotFocused(world: WorldState, p: PlayerState): boolean {
+  return (
+    p.active &&
+    p.status === 'Alive' &&
+    world.timeline.takeoffTicksRemaining === 0 &&
+    (p.prevInputMask & INPUT_BIT.FOCUS) !== 0
+  );
 }
 
 /** v0.8 R1: the drawn hull may overhang a playfield edge by at most this much (2 px). */
@@ -97,20 +104,21 @@ export function stepPlayerMovement(
       p.y += p.dashVy;
     } else {
       const input = held[p.pilot];
-      const dir = input & DIR_MASK;
-      const speed = (input & INPUT_BIT.FOCUS) !== 0 ? effectiveFocusSpeedFx(p) : effectiveMoveSpeedFx(p);
+      const focused = (input & INPUT_BIT.FOCUS) !== 0;
+      // Strafe Rails: focused flight ignores vertical input and strafes at the unfocused speed.
+      const rails = focused && hasSystemFlag(p, SYS_FLAG.STRAFE_RAILS);
+      const dir = input & (rails ? STRAFE_MASK : DIR_MASK);
+      const speed = focused && !rails ? effectiveFocusSpeedFx(p) : effectiveMoveSpeedFx(p);
       const chilled = p.chillTicks > 0 ? scaleBps(speed, CHILL_SPEED_BPS) : speed;
       moveDx = fxMul(DIR8_X[dir] ?? 0, chilled);
       p.x += moveDx;
       p.y += fxMul(DIR8_Y[dir] ?? 0, chilled);
     }
 
-    // S5 Frost Crosswind: strictly Alive pilots, capped to +/-MAX_WIND_FORCE_FX (halved by
-    // Stabilizers), never reducing a moving pilot's upwind speed below 50% of current speed.
+    // S5 Frost Crosswind: strictly Alive pilots, capped to +/-MAX_WIND_FORCE_FX, never reducing a
+    // moving pilot's upwind speed below 50% of current speed.
     if (cappedWind !== 0) {
-      let appliedWind = hasSystemFlag(p, SYS_FLAG.CRYO_RESIST)
-        ? scaleBps(cappedWind, SYSTEM_MODULE_PARAMS.cryoWindScaleBps)
-        : cappedWind;
+      let appliedWind = cappedWind;
       if ((moveDx > 0 && appliedWind < 0) || (moveDx < 0 && appliedWind > 0)) {
         const maxOpposing = divTrunc(absInt(moveDx), 2);
         appliedWind = clampInt(appliedWind, -maxOpposing, maxOpposing);
