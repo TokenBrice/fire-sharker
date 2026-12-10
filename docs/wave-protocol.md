@@ -1,0 +1,37 @@
+# Parallel work protocol
+
+## Before dispatch
+
+- Write `docs/plans/<wave>.md`. Record the roster, dependency order, base SHA and owner of each shared file, including registries, manifests, hash pin tests and renderer hooks.
+- Give each concurrent editor an isolated worktree and disjoint owned paths. Route shared-file changes through the named owner.
+
+## Brief template
+
+- Role, outcome, branch and exact base SHA.
+- Plan section, [decision IDs](decisions.md), owned paths and read-only paths.
+- Registry additions to hand to the integrator and predecessor SHAs or assets to consume.
+- Acceptance commands and expected results. Assign `PLAYWRIGHT_PORT` and a capture port when needed.
+- On retry, include the prior task, last good SHA, verified outputs and remaining work.
+
+## Handoff in the task report
+
+- Status, base and head SHAs, and changed paths.
+- Registry, manifest and freeze deltas.
+- Exact commands and results by SHA, including skipped checks and reasons.
+- Open finding IDs and a resume command if unfinished.
+
+## Before merge
+
+- Check each contributor's head SHA and changed paths against the plan.
+- Merge inputs in dependency order. The integrator applies registry changes, regenerates derived assets and runs approved freezes once on the integrated SHA.
+- Run `pnpm verify:v1` once on that SHA and smoke-test player-visible changes. Record the integration SHA, conflicts and their resolutions in the plan.
+
+## Reviews
+
+- Give reviewers the base and head SHAs and recorded gate results by SHA.
+- Rechecks cite finding IDs and the old and new head SHAs. Repeat the full suite only when the change or prior result warrants it.
+
+## After landing
+
+- Clean up only once the task is settled, the tip is reachable from `main`, status is clean and ignored files have been inspected.
+- Run `git worktree remove <path>` without `--force`, then delete the merged branch with `git branch -d <branch>`.

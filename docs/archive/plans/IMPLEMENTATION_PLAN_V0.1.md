@@ -1,7 +1,7 @@
 # FIRE SHARKER — Finalized v0.1 Implementation Plan (`v0.1a` + `v0.1b`)
 
 > **Version:** 1.1 (Build-Ready, 6-Model Committee-Hardened Specification)
-> **Enforces:** [CORE_DESIGN.md](./CORE_DESIGN.md) (v1.2) & [ARCHITECTURE.md](./ARCHITECTURE.md) (v1.1)
+> **Enforces:** [CORE_DESIGN.md](../../../CORE_DESIGN.md) (v1.2) & [ARCHITECTURE.md](../../../ARCHITECTURE.md) (v1.1)
 > **Target Slices:** **v0.1a** *(Core Combat Feel Slice — Solo)* → **v0.1b** *(Squadron Hangar & Local 2P Co-op Slice)*
 > **Deployment:** Pure static Browser-First Web App (`pnpm` + Vite + TypeScript strict + PixiJS v8 + React 19 + WebAudio `AudioWorklet` + IndexedDB), zero executable required. Optional Tauri v2 Desktop packaging & Mobile/Touch stay cleanly decoupled for post-v0.1.
 

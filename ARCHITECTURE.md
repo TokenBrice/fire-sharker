@@ -1,7 +1,7 @@
 # FIRE SHARKER — Technical Architecture
 
-> **Version:** 0.8 (Visual Overhaul on v0.7 Zero-Hangar Arcade — 1× committed art pipeline, stage tiles, arcade cabinet UI, CRT mode, Re-Freezes R1/R2)
-> **Implements:** [CORE_DESIGN.md](./CORE_DESIGN.md). Phase history and per-card tables: [IMPLEMENTATION_PLAN_V0.7.md](./IMPLEMENTATION_PLAN_V0.7.md) and [IMPLEMENTATION_PLAN_V0.8.md](./IMPLEMENTATION_PLAN_V0.8.md).
+> **Architecture:** Zero-Hangar Arcade with committed 1× art, stage tiles, arcade cabinet UI and CRT presentation.
+> **Implements:** [CORE_DESIGN.md](CORE_DESIGN.md). See the [plan archive](docs/archive/plans/README.md) for phase history.
 > **Deployment:** browser-first static web app; optional **Tauri v2** desktop shell around the same `dist/` build (`src-tauri/src/storage.rs` unchanged since v0.7).
 
 ---
@@ -15,7 +15,7 @@
 | Content | Pure integer data tables (`src/content/`) | Everything the sim imports is hashed into `CONTENT_HASH` |
 | Rendering | PixiJS v8 (WebGL2) (`src/render/`) | `270×360` playfield inside a `540×720` backbuffer, 1 art px = 1 logical px committed sprite packs & stage tiles + 1× FX bakery, 9 fixed layers, optional CRT pass |
 | UI | React 19 + plain CSS (`src/ui/`) | Arcade-cabinet skin (`v8cabinet.css`, unified `--px` pixel scale, `Sharker Pixel` bitmap fonts), Attract curtain, Flight Deck, HUD sidebars, in-field boss bar, Refit Bay, Pause, Debrief, Options; gamepad-first focus nav |
-| Audio | WebAudio + same-origin `AudioWorklet` 4-op FM + PSG (`src/audio/`) | 20-track YM2612-style OST, event-driven SFX |
+| Audio | WebAudio + same-origin `AudioWorklet` 4-op FM + PSG (`src/audio/`) | YM2612-style OST and event-driven SFX |
 | Persistence | IndexedDB (web) / JSON file envelope (Tauri) (`src/platform/`) | `ProfileSaveV4` + `RunCheckpointV4`, `PROFILE_DB_VERSION = 4` |
 | Tests | Vitest (unit / sim / content / render / ui / app) + Playwright E2E | `tests/QUARANTINE.md` must stay empty |
 
@@ -59,7 +59,7 @@ src/
 │   ├── shaders/{chromaGate,sharpBilinearFilter,crtPresentFilter,atmosphereLightFilter,waterFilter,glProbe}.ts
 │   ├── sprites/{atlas,v8Packs,v8PlaneRigs,v7PlanesJets,proceduralBakery}.ts, sprites/bakery/{v8Fx,weaponPlanes,…}.ts
 │   └── terrain/{terrainRibbon,sectorTerrainField,authoredTileField,…}.ts, terrain/stageTiles/{registry,stageTileField,coreStageTileField,stageTileOverlay,geometry}.ts
-├── audio/                       FM engine, patches, sequencer, SFX, tracks/ (13 Core) + tracks/classic/ (7 Classic)
+├── audio/                       FM engine, patches, sequencer, SFX, tracks/registry.ts (Core + Classic track IDs)
 ├── platform/                    loop.ts, inputPoller.ts, storage.ts → storageV4.ts, tauriBridge.ts, hostWindow.ts
 ├── app/
 │   ├── gameController.ts        orchestrates loop, sim, renderer, audio, storage, checkpoints, settlement
@@ -93,7 +93,7 @@ tools/                           DETERMINISTIC ART GENERATORS & VERIFICATION HAR
 ```
 
 ### Boundary Law (`scripts/check-boundaries.mjs`, run by `pnpm check:boundaries`)
-1. **`src/sim/` and `src/content/`** import only each other — no external packages. Banned globals: `Date`, `performance`, `crypto`, `Intl`, `window`, `document`, `navigator`, storage APIs, timers, `requestAnimationFrame`, `AudioContext`, `TextEncoder/Decoder`, `globalThis`; banned float `Math.*` (`random`, trig, `sqrt`, `pow`, `log`, …). Only integer-safe `Math.{imul,clz32,abs,min,max,trunc,floor,ceil,sign}`.
+1. **`src/sim/` and `src/content/`** import only each other — no external packages. Banned globals: `Date`, `performance`, `crypto`, `Intl`, `window`, `document`, `navigator`, storage APIs, timers, `requestAnimationFrame`, `AudioContext`, `TextEncoder/Decoder`, `globalThis`; banned float `Math.*` (`random`, trig, `sqrt`, `pow`, `log`, …). The checker allows integer-safe `Math` methods and requires sim code outside `src/sim/math/` to use the fixed-point helpers even for those methods.
 2. **`render/`, `audio/`, `ui/`** may *value*-import sim modules only from the read-only allow-list (`constants.ts`, `math/fixed.ts`, `math/rng.ts`, `state/pools.ts`, `state/world.ts`, `state/events.ts`, `state/pilotStats.ts`); everything else must be `import type`. `pilotStatsMut.ts` is deliberately **not** allow-listed.
 3. **`ui/`** cannot import `render/`, `audio/` or `platform/`; it talks to the game only through `GameActions` and reads immutable `HudSnapshot` / `ProfileSaveV4` views.
 4. **`platform/`** cannot import `render/`, `ui/`, `app/` or `audio/`; `@tauri-apps/*` is allowed only inside `platform/`.
@@ -106,10 +106,10 @@ tools/                           DETERMINISTIC ART GENERATORS & VERIFICATION HAR
 ### 3.1 Numbers, RNG & Schema
 * Q24.8 fixed point (`270×360 px` → `69,120 × 92,160 Fx`), integer `dx² + dy² ≤ r²` collision, LUT trig and integer `fxAtan2`.
 * Isolated PRNG streams: sim (patterns, wave variants), loot/offers, and an **independent per-pilot Module sub-stream** keyed by `(runSeed, pickIndex, slotIndex, pilot, moduleRerollCount)`; VFX randomness lives outside `WorldState`.
-* **`SIM_SCHEMA_VERSION = 6`**. `CONTENT_HASH` binds every table in `BASE_CONTENT` (`weaponPlanes`, `weapons`, `weaponUpgrades`, `systemModules`, `draftSchedule`, `doctrineKits`, `threatRanks`, `flightPaths`, `enemies` — which merges the generated `ENEMY_ART_GEOMETRY` rows — `ordnance`, `bosses`, `sectors`, `sectorOrder`, `classicSectors`, `classicSectorOrder`); `tests/content/contentHashCoverage.test.ts` traces the bindings and mutation-tests each table. Golden per-sector (`GOLDEN_SECTOR_HASHES`) and per-Classic-stage (`GOLDEN_CLASSIC_STAGE_HASHES`) replay hashes are frozen by `tests/sim/v07Freeze.test.ts` (re-frozen in v0.8 R1 and R2; R2 `CONTENT_HASH = 375_220_176`).
+* **`SIM_SCHEMA_VERSION = 6`**. `CONTENT_HASH` binds every table in `BASE_CONTENT` (`weaponPlanes`, `weapons`, `weaponUpgrades`, `systemModules`, `draftSchedule`, `doctrineKits`, `threatRanks`, `flightPaths`, `enemies` — which merges the generated `ENEMY_ART_GEOMETRY` rows — `ordnance`, `bosses`, `sectors`, `sectorOrder`, `classicSectors`, `classicSectorOrder`); `tests/content/contentHashCoverage.test.ts` traces the bindings and mutation-tests each table. The current schema, replay format and content hash are pinned in [v07Freeze.test.ts](tests/sim/v07Freeze.test.ts). [determinism.test.ts](tests/sim/determinism.test.ts) pins and checks the Core and Classic golden replay hashes.
 
 ### 3.1a Determinism Boundary & v0.8 Sim Re-Freezes (R1 / R2)
-The simulation **never** imports `src/render/`, `assets/`, or any generator under `tools/`, and neither user settings nor the `?v8art` flag ever alter simulation state (`scripts/check-boundaries.mjs` enforces the import law). Visual-scale coupling enters the sim solely through checked-in pure-integer content tables, landed across two atomic re-freezes (**R1** in Wave 4, **R2** in Wave 7; `SIM_SCHEMA_VERSION` remained `6` by appending schema-tail defaults):
+The boundary checker prevents simulation imports from `src/render/`, `assets/` and generators under `tools/`. Presentation settings stay outside the simulation. Visual-scale coupling enters the sim through checked-in integer content. R1 and R2 integrated the v0.8 geometry and impact changes while preserving schema version 6 with schema-tail defaults.
 * **Generated hit-geometry table (`src/content/enemyHitGeometry.ts`):** produced offline by `node tools/simsize/enemyHitGeometry.mjs` from `assets/sprites/packs.json`, manifest cells, and sheet alpha, then merged into `ENEMIES` (`src/content/enemies.ts`). `tests/content/enemyHitGeometry.test.ts` re-measures all 48 enemies and fails if committed art drifts past 1 px radius / 2 px extent or if `--check` reports staleness.
 * **Split hit radii (D5):** `shotHitRadiusFx = max(hitboxRadiusFx, minDimFx × SHOT_HIT_FACTOR_BPS / 10_000)` (`SHOT_HIT_FACTOR_BPS = 4_200`, 42%) is used for player shots, beams, shrapnel, splashes, FUSE/ANCHOR/ORBIT, and flame ignition; the smaller authored `hitboxRadiusFx` remains the body-contact ram radius and spline edge clearance.
 * **Off-screen spawn lead-in (`src/sim/systems/spawnLeadIn.ts`):** timeline spawns and non-catapult boss adds dispatch early by `spawnLeadInTicks` (capped at `SPAWN_LEAD_IN_MAX_TICKS = 240`) using `visHalfWFx / visHalfHFx` (max sprite reach across frames plus cast shadow), sliding in intangible until reaching their authored entry point; cull margins mirror `visHalf*` so large units never pop in or out.
@@ -139,12 +139,12 @@ Runs only while `phase === 'Playing'`; `RefitOffer`, `SectorClear`, `Victory` an
 8. Graze ring (skipped during i-frames).
 9. Player damage & kills, then boss outcome (Full Dismantle pays the Module reroll).
 10. Pickups & economy (a collected Zeppelin crate defers into the post-boss bay or opens Core S6's bay).
-11. Transitions & state advancement (sector clear → `RefitOffer`, checkpoint, state hash).
+11. Transitions & state advancement. Resolve defeat and crate pickup, advance the stage into its next phase, then increment the tick. The app controller records replay hashes and writes checkpoints (§6.3).
 
 ### 3.5 Refit Bay Engine (`systems/refitOffer.ts`)
 * `RunPhase = 'Playing' | 'RefitOffer' | 'SectorClear' | 'Victory' | 'GameOver'`.
 * `WorldState.refitOffer: RefitOfferState { active, deferredCrateCount: 0|1, sectorIndex, pickIndex, pilots[2]: PilotRefitState }`, with `PilotRefitState { slotQueue, slotIndex, overhaulOptions, moduleOptions, moduleRerollCount, pendingSwapModuleId }`.
-* Schedules come from `content/draftSchedule.ts`: `CORE_REFIT_SCHEDULE` (S1–S5 `['overhaul','module']` + deferred crate, S6 none → 6 modals) and `CLASSIC_REFIT_SCHEDULE` (odd stages Overhaul, even stages Module, deferred crates on C1–C9, C10 none → 9 pauses; C1 opens on `stageClearedCleanly`).
+* [draftSchedule.ts](src/content/draftSchedule.ts) owns post-stage slots and authored crate drops. Core S1–S5 offer an Overhaul and a Module, plus a deferred crate on eligible stages. Core S6 can open a crate bay on pickup. Classic C1–C9 alternate Overhaul and Module with a deferred crate on eligible stages. C1 opens on `stageClearedCleanly`.
 * **`DraftCommand = { atTick, pilot, action }`** with a 14-value `u8` action enum (`pick_0..2`, `reroll`, `swap_0..7`, `swap_cancel`, `swap_skip`). Commands are replay-recorded; invalid ones (e.g. `pick_2` on a 2-card offer) are rejected with no mutation. Co-op: `Alive`, `PendingDeathbomb` and `DownedBeacon` pilots participate; `SittingOut` / `Eliminated` pilots auto-confirm with an empty queue.
 * Rerolls: 1 per pilot (0 in Arcade Pure), +1 per boss Full Dismantle, `MAX_MODULE_REROLLS = 3`.
 * Drop-In / Boss Practice inject a Doctrine Kit (or the practice snapshot) at tick 0; Threat 4–5 clamp injected Module count to `min(parModuleCount, sectorIndex)`.
@@ -193,13 +193,13 @@ All world and UI art is committed as deterministic PNG sheets and JSON manifests
   * *Core recipe (`stage/core.mjs`, `mode = 'core'`):* imports live analytic `BiomeTerrainField` modules (`sector1..6`), rasterises per-segment chunks (looping fillers, set-piece overlays, transition seams, padded 4 tile rows north/south for zero-seam stitching), pins 100% of sampled checkpoints to analytic water/solid truth, and emits `version: 4` chunk maps.
 * **`tools/uiart/`:** `build_ui_art.mjs` generates 1× gunmetal cabinet plates, rivets, desaturated hazard stripes, HUD/Refit icons, and wing hardware plates (`assets/ui/*.png`); `build_title_art.mjs` compiles the 640×400 4-layer hero art, 234×66 swept-fin logo, 46×48 plane card extracts, and `assets/ui/title/manifest.json`; `build_pixel_font.py` generates `assets/ui/fonts/SharkerPixel-{Regular,Heavy,Compact}.woff2` from `src/render/pixelFont.ts`.
 * **`tools/simsize/enemyHitGeometry.mjs`:** Reads `assets/sprites/packs.json`, manifests, sheet alpha, `ENEMY_SPRITES`, and `ENEMIES` to generate `src/content/enemyHitGeometry.ts` (`--check` fails on drift).
-* **`tools/gfx/` (Visual measurement harness):** `capture.mjs` (`pnpm gfx:capture`, Playwright fake-clock captures via `window.__FIRE_SHARKER__`), `metrics.mjs` (`pnpm gfx:metrics`, §3.3 frame stats), `sheet.mjs` (`pnpm gfx:sheet`, 1×/4× contact sheets), `compare.mjs` (`pnpm gfx:compare`, HTML comparison boards), and zero-dependency `png.mjs`. See [tools/gfx/README.md](./tools/gfx/README.md).
+* **`tools/gfx/` (Visual measurement harness):** `capture.mjs` (`pnpm gfx:capture`, Playwright fake-clock captures via `window.__FIRE_SHARKER__`), `metrics.mjs` (`pnpm gfx:metrics`, frame stats), `sheet.mjs` (`pnpm gfx:sheet`, 1×/4× contact sheets), `compare.mjs` (`pnpm gfx:compare`, HTML comparison boards), and zero-dependency `png.mjs`. See [tools/gfx/README.md](./tools/gfx/README.md).
 
 ### 4.4 Sprite Pack Manifest Schema, Loader & Rigs (`src/render/sprites/`)
 * **Manifest schema (`SpriteManifestV1` in `atlas.ts`, mapping fields in `v8Packs.ts`):**
   * Top level: `version: 1`, `generator`, `image`, `sprites[]`, and optional `dirSets: [{ base, count: 9 | 16, replaces }]`.
   * Per sprite: `id`, `x`, `y`, `w`, `h`, integer pixel `anchorX`/`anchorY` (normalised on load), `layer`, `pixelScale: 1`, `silhouette: boolean`, `tags[]`, plus optional `replaces: "<legacySpriteId>"` and `wreckOf: "<legacyHuskId | enemyId>"`.
-* **Loader & pack order (`src/render/sprites/v8Packs.ts`):** `loadV8SpritePacks()` lazily loads every existing pack listed in `assets/sprites/packs.json` (45 entries; 44 have manifests — `core-b` is an intentional empty coverage marker skipped cleanly) via Vite `import.meta.glob`, decodes straight RGBA8 PNGs, slices sprites via `sliceManifestSprites()`, and merges them into the Hybrid `SpriteAtlas` (`atlas.ts`) with `setAliases()`. Because legacy IDs alias onto pack sprites, renderer call sites keep calling `atlas.get(<legacyId>)`.
+* **Loader & pack order (`src/render/sprites/v8Packs.ts`):** `loadV8CorePacks()` loads and caches the session-resident core bundle. `loadV8StagePacks(sectorId)` loads stage packs on demand, reuses shared enemy packs and drops outgoing boss and landmark packs. [packs.json](assets/sprites/packs.json) defines the registered packs and precedence. The loader uses Vite `import.meta.glob`, decodes straight RGBA8 PNGs and slices manifest sprites for the hybrid `SpriteAtlas` (`atlas.ts`). The atlas registers aliases with `setAliases()` so call sites can keep using `atlas.get(<legacyId>)`.
   * **Override rules (`resolveV8Mapping`):** later packs in `packs.json` override earlier ones; an explicit `replaces` drops an earlier pack's `dirSet`, while inside the same pack an explicit `replaces` sets the default frame without dropping its `dirSet`. `wreckOf` targeting an `EnemyId` registers a per-enemy wreck ahead of shared legacy husks.
   * **Direction sets (`v8DirIndex`):** replace runtime nearest-neighbour rotation. 16-frame sets run clockwise from `d00` (north) with `d08` south; 9-frame sets span the lower half-circle (`d00` west, `d04` south, `d08` east, upper angles clamped).
 * **Render-only unit & plane rigs:**
@@ -248,9 +248,9 @@ All world and UI art is committed as deterministic PNG sheets and JSON manifests
 | Atlas max page / Atlas VRAM / Sector VRAM / Total VRAM | `2048²` / `≤ 64 MB` / `≤ 24 MB` / `≤ 128 MB` | `src/render/sprites/atlas.ts`, `tests/render/{classicBossVisuals,paletteBakery,rendererFoundations,v07Baselines}.test.ts`, `tests/e2e/{v04,v06,v08,v10}.spec.ts` |
 | Decoded active stage tileset RAM | `≤ 2 MB` (`STAGE_TILE_RAM_CAP`) | `tests/render/stageTiles.test.ts`, `tests/render/coreStageTiles.test.ts` |
 | Terrain colour ceiling & bullet separation | `S ≤ 0.90, V ≤ 0.90`; OKLab `ΔE ≥ 12` across 5 CVD paths; `chromaGate` `270°–350°` → `280°–340°` clear | `tests/render/{biomes,paletteBakery,bulletContrast,shaders,kitClassic*}.test.ts` |
-| Player-fire alpha & opaque-core coverage | `1.0` solo / `0.85` 2P × `0.5–1.0` setting; `≤ 50%` (`48,600 px`, `alpha ≥ 224`) + tighter per-weapon L4 guards | `src/render/palette.ts`, `tests/render/{readability,v07Baselines,bakeryWeaponsFx}.test.ts`, `tests/e2e/{v01b,v02}.spec.ts` |
+| Player-fire alpha & opaque-core coverage | `1.0` solo / `0.85` 2P × `0.5–1.0` setting; `≤ 50%` (`48,600 px`, `alpha ≥ 224`) + tighter per-weapon L4 guards | `src/render/palette.ts`, `tests/render/{readability,v07Baselines}.test.ts`, `tests/e2e/{v01b,v02}.spec.ts` |
 | Scorch alpha / Air shadow alpha | `≤ 0.70` / `0.62` | `src/render/palette.ts`, `src/render/renderer.ts`, `tests/render/{livingWorld,readability}.test.ts` |
-| Procedural Core bake CPU / Software-GL latency | Cold `< 650 ms`, warm `< 150 ms`; `p95 ≤ 2.0` frames | `tests/render/bakeryUnits.test.ts`, `tests/e2e/v01a.spec.ts` |
+| Software-GL input-to-frame latency | `p95 ≤ 2.0` frames | `tests/e2e/v01a.spec.ts` |
 | CRT activation floor | `≥ 3×` logical (`CRT_MIN_LOGICAL_SCALE = 3`), hardware present pass only | `tests/render/crtPresent.test.ts`, `tests/ui/crtSettingRow.test.ts` |
 | Art-bible & sprite/tile/title hashes | Pinned SHA-256 + 100% semantic/analytic water-solid agreement | `tests/render/{artBible,*BossArtBible,*Pack,stageTiles,coreStageTiles}.test.ts`, `tests/ui/{titleArtManifest,v8PolishP6}.test.ts` |
 | Hit-geometry sync & lead-in coverage | 48/48 enemies synced (`--check`), 0 capped timeline events | `tests/content/enemyHitGeometry.test.ts` |
@@ -280,7 +280,7 @@ The v0.8 visual pipeline and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `:root.fs
 
 ## 5. Audio (`src/audio/`)
 * `AudioEngine` consumes `SimEvent[]` and UI cues, unlocks on the first gesture, and drives a same-origin `AudioWorklet` 4-operator FM synth with PSG-style noise.
-* **20 tracks:** Core `bgm_title`, `bgm_sector1..6`, `bgm_boss1`, `bgm_boss_act`, `bgm_boss_otakebi`, `bgm_victory`, `bgm_gameover`, `bgm_debrief`; Classic `bgm_classic_s1..s5`, `bgm_classic_victory`, `bgm_classic_gameover`. Classic endings hand off to `bgm_debrief`.
+* [tracks/registry.ts](src/audio/tracks/registry.ts) defines the 13 Core and 8 Classic track IDs, including the Classic stage-clear cue and the shared Debrief theme.
 * SFX voice limits and retrigger cooldowns keep heavy danmaku clean; the EMP Harvester bomb uses `bomb_score_emp`.
 
 ---
@@ -299,7 +299,7 @@ The v0.8 visual pipeline and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `:root.fs
 
 ### 6.3 App Layer
 * `AppScreen = 'title' | 'combat'`. The title screen *is* the Flight Deck.
-* `gameController.ts` wires loop, sim, renderer, audio and storage; builds launch specs (`StartSortieOptions.weapons: readonly [WeaponId, WeaponId | null]`, sortie selection, Doctrine Kit / practice snapshot injection); records draft commands; writes checkpoints; settles runs (high scores, best times, Threat badges, My Last Build snapshots from non-practice, non-Arcade-Pure runs) and publishes `HudSnapshot` (incl. `refitOffer`, `debrief`) to `hudStore.ts`.
+* `gameController.ts` connects the loop, sim, renderer, audio and storage. It builds launch specs from sortie and weapon choices, including Doctrine Kit or practice snapshot injection. It records replay inputs, draft commands and periodic state hashes, then writes save checkpoints at eligible stage boundaries. It also settles records, Threat badges and practice snapshots, and publishes `HudSnapshot` to `hudStore.ts`.
 * `debugBridge.ts` mounts `window.__FIRE_SHARKER__` for E2E and diagnostics (`getHud`, `getWorld`, `startSortie`, `startDirectCombat`, `dispatchDraftAction`, profile seed/export, replay verify, latency/coverage/render diagnostics).
 
 ---
@@ -314,13 +314,5 @@ The v0.8 visual pipeline and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `:root.fs
 ---
 
 ## 8. Verification Gates
-* `pnpm check:boundaries && pnpm typecheck` — layer law + strict types (sim checked under `tsconfig.sim.json`).
-* `tests/sim/v07Freeze.test.ts` — `SIM_SCHEMA_VERSION = 6`, R2 `CONTENT_HASH`, golden sector & Classic stage hashes, and empty `tests/QUARANTINE.md`.
-* `tests/content/*` — catalog invariants (45 Overhauls, 18 Modules, kits, hull IoU), TTK envelope, content-hash coverage, and `enemyHitGeometry.test.ts` (48-enemy sprite-to-sim table sync, emitter socket parity, 0 lead-in-capped spawns).
-* `tests/sim/*` — determinism (incl. 16-seed `lowHold` Spread gate), survival invariants, hit-stop input latch, boss dismantle, co-op contract, Overhaul primitives, live campaign / Classic clears, 60-build balance.
-* `tests/render/*` — VRAM & tileset RAM budgets, palette law, `bulletContrast` (OKLab ΔE ≥ 12 across 5 CVD paths + clutter ban), `shaders` (`chromaGate`), `crtPresent`, `readability` / `v07Baselines` (L4 opaque-core coverage), `v8PackMapping`, `artBible` + per-pack / 16-boss art-bible hash gates, `stageTiles` + `coreStageTiles` (100% water/solid agreement & hashes), `v8Fx` / `v8FxBeamSeeker` / `v8TorchFx`.
-* `tests/tools/*` — `gfxMetrics` and `tilegen*` unit checks.
-* `tests/platform/*` — Storage V4 (incl. `auto` scale migration, `playerFireOpacity`, `crtMode`), legacy fixtures, input, loop, Tauri host.
-* `tests/ui/*`, `tests/app/*` — overlays, navigation, layout geometry, `crtSettingRow`, `titleArtManifest`, `v8PolishP6`, controller flows; `tests/e2e/*` — Playwright at `1280×720` (and multi-viewport checks).
-* Visual harness: `pnpm gfx:capture`, `pnpm gfx:metrics`, `pnpm gfx:sheet`, `pnpm gfx:compare` (`tools/gfx/README.md`).
-* Legacy-symbol grep over `src/` (excluding the storage extractor) must return 0 matches; `tests/QUARANTINE.md` has 0 rows.
+
+See [Verification gates](docs/verification.md) for release checks and targeted suites by changed area.
