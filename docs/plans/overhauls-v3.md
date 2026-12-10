@@ -78,6 +78,28 @@ Boss damage that never passes through a shot hit is neither calibrated nor condi
    - `pnpm exec vitest run tests/content/v07TtkEnvelope.test.ts`: `K_min` comes from floor sums. If a cell passes 70 s, raise that family's floor.
    - `pnpm exec vitest run tests/content/v07Catalog.test.ts tests/sim/overhauls/<w>.test.ts`: your rows, and every end build's declared floor and peak inside the band.
 
+### Card text limits
+
+Refit Bay cards must show their full text in solo and 2P. Nothing may be cut with "…" or clamped. The card font is the `Sharker Pixel Compact` pixel font, so the limits are in pixels. They were measured at 1280×720 (`--px` = 2, 16 px text). Most capitals are 8 px wide. M, W and Q are 12 px, G, N and R are 10 px, a space is 4 px and `.` or `,` is 4–6 px. Mixed copy averages about 7.8 px per character. Lowercase renders as capitals with the same widths. Every line keeps an 8 px (one-glyph) margin. Use only characters the font has: ASCII plus `· × — – − ° ± ≤ ≥ … → ← ↑ ↓ ‘ ’ “ ”`.
+
+| Slot | Solo | 2P | Practical budget |
+| --- | --- | --- | --- |
+| Overhaul title line: `title · subtitle`, one line | 288 px | 476 px | ≤ 34 characters in total |
+| Overhaul summary | 4 lines × 224 px | 2 lines × 476 px | ≤ 95 characters |
+| Overhaul family name (top-row badge) | 288 px row shared with pips, rank, CAPSTONE and primitive | 540 px | ≤ 9 capitals if a card uses ANCHOR, 10 with ORBIT, 12 with TUNE or FUSE |
+| Module name | 288 px | 476 px; 266 px beside the stat column | ≤ 32 characters |
+| Module summary | 4 lines × 224 px | 2 lines × 476 px; 2 × 266 px beside the stat column | ≤ 95 characters; ≤ 60 if the Module changes a listed stat |
+| Active Module name in the `REPLACES …` line (11 px text) | 224 px | 476 px | ≤ 24 characters |
+| Module name in the SWAP header | 480 px, one line | 2 lines × (192 px − category badge) = 128–160 px | ≤ 15 characters per line; no word wider than 128 px |
+| Module name on a SWAP bay tile | 2 lines × 292 px | 2 lines × 168 px | ≤ 20 characters per line |
+
+The stat column shows when a Module changes SHIELD, BOMBS, SPEED, CAP RATE, GRAZE or MAGNET. Capstone subtitles skip the "Capstone —" prefix because the CAPSTONE badge already shows it.
+
+The limits are enforced in two places:
+
+- `tests/content/refitCardText.test.ts` runs in `pnpm test` and needs no browser. It sums the glyph advances and wraps lines the way Chromium does. It checks every card in `WEAPON_UPGRADES` and `SYSTEM_MODULES` in both modes and prints how each failing line wraps. The model breaks lines only at spaces, so it is stricter than the browser.
+- `tests/e2e/refitTextFit.spec.ts` (Chromium) renders every card in the real overlay and asserts that nothing overflows, clamps or clips. Run it with `REFIT_TEXT_DUMP=<dir>` to get the measured slot sizes. After a Refit Bay layout change, copy them into `REFIT_TEXT_SLOTS` in `tests/content/refitCardTextFit.ts`.
+
 ## 4. Card table (approved)
 
 "+X%" is damage against stage enemies. "Boss a → b" is the build's floor → peak target; seats tune numbers inside it.

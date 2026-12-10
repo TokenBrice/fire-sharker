@@ -36,8 +36,8 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Dragon Breath',
-        subtitle: 'Capstone — furnace wall',
-        summary: 'After 1.5 s of Focus the tendrils surge and a furnace wall burns ahead of you for 1.2 s, cutting ordnance; repeats every 3 s.',
+        subtitle: 'Furnace wall',
+        summary: 'After 1.5 s of Focus, a furnace wall burns ahead of you for 1.2 s, cutting ordnance; repeats every 3 s.',
         bossFloorDeltaBps: 1_000,
         bossPeakDeltaBps: 1_000,
         primitive: 'standard',
@@ -79,7 +79,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Fire-Ring Whirls',
-        subtitle: 'Capstone — orbit fireballs',
+        subtitle: 'Orbit fireballs',
         summary: 'Up to 6 orbiting fireballs burn foes and cut ordnance; while you move they stream behind you as a wake.',
         bossFloorDeltaBps: 800,
         bossPeakDeltaBps: 800,
@@ -123,7 +123,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Solar Flare',
-        subtitle: 'Capstone — solar anchor',
+        subtitle: 'Solar anchor',
         summary: 'Each bomb leaves a 4 s solar anchor that pulses fire and pulls pickups; partner shots through it set foes alight.',
         bossFloorDeltaBps: 800,
         bossPeakDeltaBps: 800,

@@ -28,7 +28,7 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Heat Build',
         subtitle: 'Held-focus heat',
-        summary: 'Every 0.5 s of unbroken Focus adds a heat step (max 4): +20% damage per step vs non-boss. Releasing Focus dumps the heat.',
+        summary: 'Each 0.5 s of unbroken Focus adds a heat step (max 4): +20% damage per step vs non-boss. Releasing Focus dumps heat.',
         // LANCE heat ramp (D-075): the floor is the rank I share (heat 0), the peak is reached at full heat.
         bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 600,
@@ -37,8 +37,8 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'White Heat',
-        subtitle: 'Capstone — white-hot jet',
-        summary: 'Heat climbs to 8 steps (+160% vs non-boss). At full heat LANCE hits ignite; burning foes burst into fireballs that scorch nearby air.',
+        subtitle: 'White-hot jet',
+        summary: 'Heat climbs to 8 steps (+160% vs non-boss). Full-heat hits ignite; burning foes burst into fireballs that hit air.',
         // LANCE heat ramp (D-075): the floor is the rank I share (heat 0), the peak is reached at full heat.
         bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 1_000,
@@ -95,7 +95,7 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Firewall',
-        subtitle: 'Capstone — linked wall',
+        subtitle: 'Linked wall',
         summary: 'Anchors link into a wall of fire: air crossing it ignites and enemy bullets crossing a link slow to 65%.',
         bossFloorDeltaBps: 800,
         bossPeakDeltaBps: 800,
@@ -135,7 +135,7 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Return to Sender',
-        subtitle: 'Reflected ordnance',
+        subtitle: 'Missile reflect',
         summary: 'Flames touching missiles or rockets send them back at their launcher; cut mines burst against air.',
         bossFloorDeltaBps: 600,
         bossPeakDeltaBps: 600,
@@ -144,7 +144,7 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Thermal Aegis Ring',
-        subtitle: 'Capstone — cutter ring',
+        subtitle: 'Cutter ring',
         summary: 'Up to 6 orbiting flame cutters; while your partner is within 96 px the ring circles you both, wider.',
         bossFloorDeltaBps: 800,
         bossPeakDeltaBps: 800,
