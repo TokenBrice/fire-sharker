@@ -257,6 +257,8 @@ export class InputPoller {
   /** Pad index → pilot that lost it during a combat-source lock (restored on re-plug). */
   private readonly lostPads = new Map<number, PilotIndex>();
 
+  private touchHeld = 0;
+  private touchEdges = 0;
   private readonly heldCodes = new Set<string>();
   private readonly suppressedCodes = new Set<string>();
   private readonly knownPads = new Set<number>();
@@ -309,6 +311,19 @@ export class InputPoller {
     }
   }
 
+  /** Solo touch controls share replay bits with the physical controls. Null cancels pending taps. */
+  setTouchMask(mask: number | null): void {
+    if (mask === null || !this.combatCaptureEnabled || this.mode !== 'solo') {
+      this.touchHeld = 0;
+      this.touchEdges = 0;
+      return;
+    }
+    const pressed = mask & ~this.touchHeld;
+    this.touchEdges |= pressed & EDGE_LATCH_MASK;
+    if (pressed) this.lastInputEventMs = this.now();
+    this.touchHeld = mask;
+  }
+
   setDeadzone(deadzone: number): void {
     this.deadzone = deadzone;
   }
@@ -325,6 +340,7 @@ export class InputPoller {
    * In `'coop'` mode, P1 and P2 strictly read their distinct assigned sources.
    */
   setMode(mode: 'solo' | 'coop'): void {
+    if (this.mode !== mode) this.setTouchMask(null);
     this.mode = mode;
   }
 
@@ -441,6 +457,7 @@ export class InputPoller {
    * a key held across a blur/pause-resume cannot stick or leak into the sim.
    */
   clearHeldUntilRelease(): void {
+    this.setTouchMask(null);
     for (const code of this.heldCodes) this.suppressedCodes.add(code);
     this.heldCodes.clear();
     this.latchedEdges[0] = 0;
@@ -755,7 +772,8 @@ export class InputPoller {
     let mask = 0;
     if (this.mode === 'solo') {
       if (pilot === 0) {
-        mask = this.readKeyboardMask();
+        mask = this.readKeyboardMask() | this.touchHeld | this.touchEdges;
+        this.touchEdges = 0;
         for (const held of this.padHeld.values()) {
           mask |= held;
         }

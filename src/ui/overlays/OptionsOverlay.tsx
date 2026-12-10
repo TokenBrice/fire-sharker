@@ -2,6 +2,7 @@
 //
 // Both are modal: the Title's own focus-nav is disabled while one is open, so exactly one
 // `useFocusNav` owns the cursor. B / Esc / X close; ←/→ adjust the focused setting row.
+import { useTouchLayout } from '../useTouchLayout';
 import type { GameActions, HudSnapshot } from '@app/hudStore';
 import { useFocusNav, useModalFocusTrap } from '../nav/useFocusNav';
 import { Badge, Icon, NavButton, PromptBar, useClickOnConfirm } from '../kit';
@@ -19,13 +20,14 @@ export function OptionsOverlay({ snapshot: s, actions, onClose }: OptionsOverlay
   const { containerRef, onConfirm } = useClickOnConfirm();
   useModalFocusTrap(containerRef, true);
   const rows = activeSettingRows();
-  const IDX_CLOSE = rows.length;
+  const touch = useTouchLayout();
+  const IDX_CLOSE = rows.length + (touch ? 1 : 0);
   const close = (): void => {
     actions.playUiCue('ui_cancel');
     onClose();
   };
   const nav = useFocusNav({
-    itemCount: rows.length + 1,
+    itemCount: IDX_CLOSE + 1,
     initialIndex: 0,
     wrap: false,
     onConfirm,
@@ -49,6 +51,12 @@ export function OptionsOverlay({ snapshot: s, actions, onClose }: OptionsOverlay
           </h2>
         </header>
         <SettingsPanel settings={settings} actions={actions} idPrefix="options" nav={(row) => nav.getItemProps(row)} />
+        {touch && (
+          <NavButton nav={nav.getItemProps(rows.length)} pressed={settings.defaultAutofire}
+            testId="options-autofire" onActivate={() => actions.updateSettings({ defaultAutofire: !settings.defaultAutofire })}>
+            Autofire on launch · {settings.defaultAutofire ? 'On' : 'Off'}
+          </NavButton>
+        )}
         <div className="fs-row is-end">
           <NavButton nav={nav.getItemProps(IDX_CLOSE)} className="fs-btn-ghost" testId="options-close" onActivate={close}>
             <Icon name="close" size={12} /> CLOSE
@@ -96,6 +104,12 @@ export const MENU_CONTROLS: readonly ControlRow[] = [
 
 export function ControlsLegend(p: { readonly rows?: readonly ControlRow[]; readonly compact?: boolean; readonly coop?: boolean }) {
   const rows = p.rows ?? COMBAT_CONTROLS;
+  const touch = useTouchLayout();
+  if (touch && !p.coop) {
+    return <p className="fs-touch-guide">{rows === MENU_CONTROLS
+      ? 'Tap a plane to inspect it, then tap Launch. Swipe to scroll.'
+      : 'Drag the pad to fly. Tap Focus for precision movement and tap again for full speed. Tap Bomb to use a bomb. Hold Fire when autofire is off. Boost appears with Afterburner Thrusters.'}</p>;
+  }
   return (
     <div className={p.compact === true ? 'fs-controls is-compact' : 'fs-controls'} role="table" aria-label="Controls">
       <div className="fs-controls-row is-head" role="row">

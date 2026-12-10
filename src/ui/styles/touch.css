@@ -1,0 +1,161 @@
+/* The pad and action buttons own their contacts. Menus keep native scrolling. */
+@media (pointer: coarse) {
+  .fs-v8ui .fs-cabinet.is-solo {
+    height: 100dvh;
+    padding: max(4px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+    grid-template: "hud hud" auto "stage stage" minmax(0, 1fr) "stick actions" auto / 1fr 1fr;
+    align-content: stretch;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .fs-v8ui .fs-cabinet.is-solo .fs-stage { height: auto; }
+  .fs-touch-hud, .fs-touch-actions { display: flex; align-items: center; gap: 6px; }
+  .fs-touch-hud {
+    grid-area: hud; flex-wrap: wrap;
+    padding-left: 6px;
+    color: var(--v8-cream-hi);
+    background: var(--v8-gun-0);
+    font: 16px/1 var(--font-compact);
+    text-transform: uppercase;
+  }
+  .fs-touch-caption, .fs-touch-hud .fs-bezel-badges { flex-basis: 100%; }
+  .fs-touch-hud b { color: var(--v8-brass-4); }
+  .fs-touch-score { margin-left: auto; }
+  .fs-touch-hud button, .fs-touch-actions button {
+    min-width: 48px;
+    min-height: 44px;
+    padding: 4px 8px;
+    border: 2px outset var(--v8-brass-3);
+    background: var(--v8-gun-1);
+    color: var(--v8-cream-hi);
+    font: 16px/1 var(--font-compact);
+    text-transform: uppercase;
+  }
+  .fs-touch-hud button:active, .fs-touch-actions button:active, .fs-touch-actions button[aria-pressed=true] {
+    background: var(--v8-brass-4); color: var(--v8-outline); border-style: inset;
+  }
+  .fs-touch-stick, .fs-touch-actions { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+  .fs-touch-stick {
+    grid-area: stick;
+    align-self: end;
+    justify-self: start;
+    position: relative;
+    width: clamp(88px, 22vmin, 128px);
+    aspect-ratio: 1;
+    border: 3px double var(--v8-brass-3);
+    border-radius: 50%;
+    background: radial-gradient(circle, var(--v8-gun-2), var(--v8-gun-0));
+  }
+  .fs-touch-stick span {
+    position: absolute;
+    left: calc(50% + var(--stick-x, 0%)); top: calc(50% + var(--stick-y, 0%));
+    transform: translate(-50%, -50%);
+    display: grid; place-items: center;
+    width: 48%; height: 48%; border-radius: 50%;
+    color: var(--v8-cream-hi); background: var(--v8-gun-2); border: 2px outset var(--v8-gun-3);
+    font: 24px/1 sans-serif; pointer-events: none;
+  }
+  .fs-touch-actions {
+    grid-area: actions; align-self: end; justify-self: end;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fs-v8ui .fs-title.fs-flightdeck { height: 100dvh; overflow: hidden; }
+  .fs-v8ui .fs-frame.fs-fd-frame {
+    display: flex; flex-direction: column; align-items: stretch;
+    height: 100%; width: 100%; min-width: 0;
+    overflow: auto; overscroll-behavior: contain;
+    padding: 6px max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+    gap: 8px;
+  }
+  .fs-v8ui .fs-fd-frame > header, .fs-v8ui .fs-fd-frame > section { flex: none; }
+  .fs-v8ui .fs-fd-frame > .fs-frame-corner { display: none; }
+  .fs-v8ui .fs-fd-top {
+    height: auto; display: flex; flex-wrap: wrap; align-items: center;
+    justify-content: space-between; gap: 6px;
+  }
+  .fs-v8ui .fs-fd-top .fs-marquee-kicker, .fs-v8ui .fs-fd-top .fs-fd-badgecount,
+  .fs-v8ui .fs-fd-frame .fs-v8-launch-brief, .fs-v8ui .fs-fd-frame .fs-prompt-bar,
+  .fs-v8ui .fs-fd-frame .fs-statusbar:not(:has(.fs-bezel-badges)) { display: none; }
+  .fs-v8ui .fs-fd-top-mid:not(:has(.fs-fd-notice)) { display: none; }
+  .fs-v8ui .fs-fd-top .fs-v8-logo-wrap { max-width: min(165px, 70vw); }
+  .fs-v8ui .fs-fd-top .fs-v8-logo-wrap img { max-width: 100%; height: auto; }
+  .fs-v8ui .fs-fd-frame .fs-fd-strip { display: flex; flex-direction: column; align-items: stretch; }
+  .fs-v8ui .fs-fd-frame .fs-fd-row, .fs-v8ui .fs-fd-frame .fs-sortie-seg,
+  .fs-v8ui .fs-fd-frame .fs-campaign-strip, .fs-v8ui .fs-fd-frame .fs-sortie-sub,
+  .fs-v8ui .fs-fd-frame .fs-fd-checkpoint { flex-wrap: wrap; white-space: normal; }
+  .fs-v8ui .fs-fd-frame .fs-fd-deck { display: grid; grid-template-columns: minmax(0,1fr); height: auto; }
+  .fs-v8ui .fs-fd-frame .fs-plane-card { height: auto; min-height: 0; min-width: 0; }
+  .fs-v8ui .fs-fd-frame .fs-plane-card:has(.fs-touch-plane) > .fs-wcard-head,
+  .fs-v8ui .fs-plane-card:has(.fs-touch-plane):not(.is-primary) > :not(.fs-touch-plane) { display: none; }
+  .fs-v8ui .fs-plane-card .fs-touch-plane {
+    width: 100%; display: flex; justify-content: space-between; gap: 8px;
+    font: 18px/1 var(--font-compact); text-align: left; padding: 8px;
+  }
+  .fs-touch-plane span:last-child { font-size: 14px; color: var(--v8-brass-4); }
+  .fs-v8ui .fs-fd-frame .fs-plane-visual { flex: none; height: 96px; }
+  .fs-v8ui .fs-fd-frame > .fs-fd-launch {
+    position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap;
+    margin-top: auto; justify-content: center; background: var(--v8-gun-0);
+    padding: 5px 2px max(5px, env(safe-area-inset-bottom));
+  }
+  .fs-v8ui .fs-fd-launch .fs-fd-go { flex: 1 1 auto; }
+  .fs-v8ui .fs-flightdeck .fs-fd-frame button.fs-btn,
+  .fs-v8ui .fs-modal .fs-btn, .fs-v8ui .fs-modal .fs-setting-row { min-height: 44px; }
+  .fs-v8ui .fs-modal, .fs-v8ui .fs-rb-backdrop { padding: 6px; min-width: 0; }
+  .fs-v8ui .fs-modal .fs-modal-card, .fs-v8ui .fs-rb-backdrop .fs-rb {
+    width: min(100%, 680px); min-width: 0; height: auto;
+    max-height: calc(100dvh - 16px); overflow: auto; overscroll-behavior: contain;
+  }
+  .fs-v8ui .fs-modal-card > *, .fs-v8ui .fs-rb > * { flex-shrink: 0; min-width: 0; }
+  .fs-v8ui .fs-modal .fs-pause-cols, .fs-v8ui .fs-modal .fs-controls-grid,
+  .fs-v8ui .fs-modal .fs-debrief-body {
+    display: flex; flex-direction: column; gap: 8px; overflow: visible;
+  }
+  .fs-v8ui .fs-rb-backdrop { pointer-events: auto; }
+  .fs-v8ui .fs-rb .fs-rb-body { flex: none; }
+  .fs-v8ui .fs-rb .fs-rb-head, .fs-v8ui .fs-rb .fs-rb-stepper { flex-wrap: wrap; height: auto; gap: 4px; }
+  .fs-v8ui .fs-rb .fs-rb-head { padding-block: 6px; }
+  .fs-v8ui .fs-modal .fs-debrief-build-head .fs-readout-label { white-space: normal; }
+
+  .fs-v8ui .fs-rb .fs-rb-body, .fs-v8ui .fs-rb .fs-rb-pane { overflow: visible; }
+  .fs-v8ui .fs-rb.is-solo .fs-rb-cards { height: auto; flex-direction: column; }
+  .fs-v8ui .fs-rb.is-solo .fs-rb-cards > .fs-rb-card { flex: none; height: auto; min-height: 88px; }
+  .fs-v8ui .fs-rb.is-solo .fs-rb-swap { height: auto; }
+  .fs-v8ui .fs-rb.is-solo .fs-rb-swap-grid { height: auto; grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: var(--rb-swap-tile); }
+  .fs-v8ui .fs-rb .fs-rb-prompt, .fs-v8ui .fs-pause .fs-prompt-bar { display: none; }
+  .fs-v8ui .fs-modal .fs-row, .fs-v8ui .fs-debrief-actions { flex-wrap: wrap; }
+}
+
+/* Reserve two grips only when the browser window can fit them around the field. */
+@media (pointer: coarse) and (min-width: 540px) and (min-aspect-ratio: 9/10) {
+  .fs-v8ui .fs-cabinet.is-solo {
+    grid-template: "hud hud hud" auto "stick stage actions" minmax(0,1fr) /
+      minmax(86px,1fr) minmax(0, min(75dvh, calc(100% - 186px))) minmax(86px,1fr);
+  }
+  .fs-touch-stick { width: min(100%, 128px); }
+  .fs-touch-actions { grid-template-columns: 1fr; }
+}
+
+@media (pointer: coarse) {
+  .fs-v8ui .fs-v8-attract-ui { padding: max(12px,env(safe-area-inset-top)) 12px max(18px,env(safe-area-inset-bottom)); }
+  .fs-v8ui .fs-v8-attract-top .fs-v8-logo-wrap { max-width: 90vw; height: auto; aspect-ratio: 234/66; }
+  .fs-v8ui .fs-fd-top .fs-v8-logo-wrap { height: auto; aspect-ratio: 234/66; }
+  .fs-v8ui .fs-modal .fs-run-summary .fs-tiles, .fs-v8ui .fs-modal .fs-debrief-stats .fs-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fs-v8ui .fs-modal .fs-settings-panel .fs-step { min-width: 40px; min-height: 42px; }
+  .fs-v8ui .fs-modal .fs-touch-guide { margin: 4px 0; line-height: 1.4; }
+}
+
+@media (pointer: coarse) and (max-width: 480px) {
+  .fs-v8ui .fs-modal .fs-setting-row {
+    grid-template-columns: minmax(0,1fr);
+    justify-items: stretch;
+    padding: 6px 8px; gap: 4px;
+  }
+  .fs-v8ui .fs-modal .fs-setting-label { flex-wrap: wrap; white-space: normal; }
+  .fs-v8ui .fs-modal .fs-setting-control { justify-content: space-between; }
+  .fs-v8ui .fs-modal .fs-debrief-head { flex-wrap: wrap; }
+  .fs-v8ui .fs-modal .fs-debrief-head-copy { flex-basis: 100%; }
+  .fs-v8ui .fs-modal .fs-v8-debrief-stamps { flex-wrap: wrap; }
+}

@@ -1,5 +1,6 @@
 // Fire Sharker v0.8 — Title Screen Attract Curtain, Hero Key Art, Logo & Plane-Card Sprites.
 // Pure presentation: zero sim/controller state changes, respects reduced-motion & reduced-flash.
+import { useTouchLayout } from '../useTouchLayout';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { WeaponId } from '@content/types';
 import { cx } from '../kit';
@@ -177,6 +178,7 @@ export interface V8AttractScreenProps {
  * Dismisses cleanly on any confirm input (keyboard Enter/Space/Z/F, click/tap, or Gamepad A/X/Start).
  */
 export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
+  const touch = useTouchLayout();
   const onDismissRef = useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
@@ -241,7 +243,7 @@ export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
         </div>
         <div className="fs-v8-attract-bottom">
           <V8PressStartPrompt testId="v8-attract-press-start" />
-          <span className="fs-v8-attract-hint">ENTER · SPACE · CLICK OR GAMEPAD A</span>
+          <span className="fs-v8-attract-hint">{touch ? 'TAP TO START' : 'ENTER · SPACE · CLICK OR GAMEPAD A'}</span>
           <span className="fs-v8-attract-meta">1P SOLO · 2P CO-OP · 6-SECTOR &amp; CLASSIC 10-STAGE</span>
         </div>
       </div>

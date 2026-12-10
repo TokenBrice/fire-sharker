@@ -1,0 +1,121 @@
+import { expect, test, type Locator } from '@playwright/test';
+import { INPUT_BIT } from '../../src/sim/constants';
+
+test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { width: 344, height: 720 } });
+
+async function bounds(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('Expected visible ' + locator);
+  return box;
+}
+
+for (const campaign of ['core', 'classic'] as const) {
+  test(campaign + ' can launch by touch, steer and bomb together, unfold, pause and resume', async ({ page }) => {
+    await page.goto('/?attract=1');
+    await page.getByTestId('v8-attract-screen').tap();
+    const deck = page.getByTestId('flight-deck');
+    const overflow = (el: HTMLElement | SVGElement) => el.scrollWidth - el.clientWidth;
+    await expect.poll(() => deck.evaluate(overflow)).toBeLessThanOrEqual(1);
+    await page.getByTestId('open-options').tap();
+    await page.getByTestId('options-close').tap();
+    await page.getByTestId('campaign-mode-' + campaign).tap();
+    await page.getByTestId('weapon-wpn_spread').tap();
+    await expect(page.getByTestId('weapon-wpn_spread')).toHaveAttribute('aria-pressed','true');
+    await page.getByTestId('launch-sortie').tap();
+    const frame = page.getByTestId('combat-frame');
+    await expect(frame).toHaveAttribute('data-campaign',campaign);
+    await page.waitForFunction(() => (window.__FIRE_SHARKER__?.getHud().tick ?? 0) > 120);
+    const field = page.getByTestId('playfield-mount');
+    const pad = page.getByRole('group', { name: 'Eight-way movement pad' });
+    const focus = page.getByRole('button', { name: 'Focus', exact: true });
+    const fieldBox = await bounds(field);
+    const stickBox = await bounds(pad);
+    expect(fieldBox.width).toBeGreaterThan(300);
+    expect(fieldBox.width / fieldBox.height).toBeCloseTo(0.75, 2);
+    expect(stickBox.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height - 1);
+
+    await focus.tap();
+    const bomb = await bounds(page.getByRole('button', { name: 'Bomb', exact: true }));
+    const session = await page.context().newCDPSession(page);
+    const steering = { id: 1, x: stickBox.x + stickBox.width * .78, y: stickBox.y + stickBox.height * .22 };
+    const bombing = { id: 2, x: bomb.x + bomb.width / 2, y: bomb.y + bomb.height / 2 };
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [steering] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [steering, bombing] });
+    const held = INPUT_BIT.UP | INPUT_BIT.RIGHT | INPUT_BIT.FOCUS | INPUT_BIT.BOMB;
+    await page.waitForFunction(bits => window.__FIRE_SHARKER__?.getWorld()?.players[0].prevInputMask === bits, held);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    for (const viewport of [{ width: 740, height: 720 }, { width: 780, height: 360 }]) {
+      await page.setViewportSize(viewport);
+      // Canvas sizing follows ResizeObserver, after the CSS grid has switched grips.
+      await expect(async () => {
+        const s = await bounds(pad);
+        const f = await bounds(field);
+        const action = await bounds(focus);
+        expect(s.x + s.width).toBeLessThanOrEqual(f.x + 1);
+        expect(action.x).toBeGreaterThanOrEqual(f.x + f.width - 1);
+        expect(f.height).toBeGreaterThan(viewport.height * .74);
+        expect(f.y + f.height).toBeLessThanOrEqual(viewport.height);
+      }).toPass({ timeout: 5000 });
+    }
+    await page.waitForFunction(() => window.__FIRE_SHARKER__?.getWorld()?.players[0].prevInputMask === 0);
+    await page.getByRole('button', { name: 'Pause', exact: true }).tap();
+    await expect(pad).toHaveCount(0);
+    await page.getByTestId('pause-resume').tap();
+    await expect(pad).toBeVisible();
+    await expect(focus).toHaveAttribute('aria-pressed','false');
+  });
+}
+
+test('cover screen supports manual fire and refit picks', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
+  await page.getByTestId('open-options').tap();
+  await page.getByTestId('options-autofire').tap();
+  await expect(page.getByTestId('options-autofire')).toHaveAttribute('aria-pressed', 'false');
+  await page.getByTestId('options-close').tap();
+  await page.evaluate(() => {
+    const game = window.__FIRE_SHARKER__!;
+    game.startDirectCombat({ weapon: 'wpn_spread', segmentIndex: 7, startWeaponLevel: 3, maxSectorIndex: 1 });
+  });
+  const fire = page.getByRole('button', { name: 'Fire', exact: true });
+  const box = await bounds(fire);
+  const session = await page.context().newCDPSession(page);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 12, y: box.y + 12 }] });
+  await page.waitForFunction(bit => window.__FIRE_SHARKER__?.getWorld()?.players[0].prevInputMask === bit, INPUT_BIT.FIRE);
+  await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+  await page.waitForFunction(() => window.__FIRE_SHARKER__?.getWorld()?.players[0].prevInputMask === 0);
+
+  // Jump to the boss outcome, then take both upgrades through the real touch UI.
+  await page.evaluate(() => {
+    const world = window.__FIRE_SHARKER__!.getWorld()!;
+    for (const enemy of world.pools.enemies) {
+      if (enemy.active && enemy.bossPartId !== null) enemy.hpSub = 0;
+    }
+  });
+  const bay = page.getByTestId('refit-bay');
+  await expect(bay).toBeVisible({ timeout: 15000 });
+  await expect(fire).toHaveCount(0);
+  expect((await bounds(bay)).height).toBeGreaterThan(200);
+  await expect.poll(() => bay.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByTestId('refit-card-p1-1').tap();
+  await expect(page.getByTestId('refit-reroll-p1')).toBeVisible();
+  await page.getByTestId('refit-card-p1-0').tap();
+  await expect(bay).toHaveCount(0);
+  await expect(fire).toBeVisible();
+});
+
+test('cover screen debrief can be read and dismissed by touch', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
+  await page.evaluate(async () => {
+    const game = window.__FIRE_SHARKER__!;
+    game.startDirectCombat({ weapon: 'wpn_spread' });
+    await game.forceSettleSector1ForTest({ fullDismantle: true });
+  });
+  await expect(page.getByTestId('debrief-outcome')).toHaveAttribute('data-outcome', 'victory');
+  const report = page.locator('.fs-debrief');
+  await expect.poll(() => report.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.getByTestId('debrief-flight-deck').tap();
+  await expect(page.getByTestId('flight-deck')).toBeVisible();
+});

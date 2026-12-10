@@ -1244,3 +1244,34 @@ describe('InputPoller — v0.5 Controller FOCUS & Linux Evdev Hardening', () => 
     expect(h.pause).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('solo touch controls', () => {
+  it('combines independent held directions and latches brief action taps for P1', () => {
+    const input = new InputPoller();
+    input.setMode('solo');
+    input.setTouchMask(UP | RIGHT | FOCUS | BOMB);
+    input.setTouchMask(UP | RIGHT | FOCUS);
+    expect(input.consumeTickInput(1)).toBe(0);
+    expect(input.consumeTickInput(0)).toBe(UP | RIGHT | FOCUS | BOMB);
+    expect(input.consumeTickInput(0)).toBe(UP | RIGHT | FOCUS);
+    input.setTouchMask(ACTIVE);
+    input.setTouchMask(null);
+    expect(input.consumeTickInput(0)).toBe(0);
+  });
+
+  it('clears pending input when a modal opens or source ownership changes', () => {
+    const input = new InputPoller();
+    input.setMode('solo');
+    input.setTouchMask(BOMB | FIRE);
+    input.setCombatCaptureEnabled(false);
+    input.setTouchMask(DOWN);
+    input.setCombatCaptureEnabled(true);
+    expect(input.consumeTickInput(0)).toBe(0);
+    input.setTouchMask(LEFT | ACTIVE);
+    input.setMode('coop');
+    input.setTouchMask(RIGHT);
+    expect(input.consumeTickInput(0)).toBe(0);
+    input.setMode('solo');
+    expect(input.consumeTickInput(0)).toBe(0);
+  });
+});

@@ -421,6 +421,7 @@ describe('P1-A & P1-B: graceful pack-load and tile-kit failure paths', () => {
       continueWithDegradedAssets: vi.fn(),
       abortToFlightDeck: vi.fn(),
       openTitle: vi.fn(),
+      setTouchMask: vi.fn(),
       setPaused: vi.fn(),
       submitDraftCommand: vi.fn(),
       setCoopMode: vi.fn(),
