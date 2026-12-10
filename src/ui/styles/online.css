@@ -1,0 +1,70 @@
+.fs-room-screen {
+  height: 100dvh;
+  overflow: auto;
+  display: grid;
+  justify-items: center;
+  align-items: safe center;
+  padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  background: var(--v8-gun-0);
+  color: var(--v8-cream-hi);
+}
+.fs-room-card {
+  width: min(100%, 32rem);
+  padding: clamp(14px, 4vw, 28px);
+  display: grid;
+  gap: 16px;
+}
+.fs-room-card h1,
+.fs-room-card h2,
+.fs-room-card h3,
+.fs-room-card p {
+  margin: 0;
+}
+.fs-room-card h1 {
+  color: var(--v8-brass-4);
+}
+.fs-room-card section,
+.fs-room-card form,
+.fs-room-card label {
+  display: grid;
+  gap: 8px;
+}
+.fs-room-card section,
+.fs-room-card form {
+  padding-top: 12px;
+  border-top: 1px solid var(--v8-gun-3);
+}
+.fs-room-card input,
+.fs-room-card select,
+.fs-room-card button,
+.fs-room-card summary {
+  font: inherit;
+  min-height: 44px;
+  padding: 6px 10px;
+  max-width: 100%;
+  color: var(--v8-cream-hi);
+  background: var(--v8-gun-1);
+  border: 2px outset var(--v8-gun-3);
+}
+.fs-room-card button,
+.fs-room-card summary {
+  cursor: pointer;
+}
+.fs-room-card button:disabled {
+  opacity: 0.65;
+}
+.fs-room-card .fs-btn-cta {
+  background: var(--v8-brass-4);
+  color: var(--v8-outline);
+}
+.fs-room-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: start;
+}
+.fs-room-row img {
+  display: block;
+  image-rendering: pixelated;
+  max-width: 100%;
+}

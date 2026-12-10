@@ -62,6 +62,7 @@ import {
   type WeaponId,
   type WeaponLevel,
 } from '@content/types';
+import { OnlineRoom, roomEndpoint } from '@platform/onlineRoom';
 import type { DoctrineKitId } from '@content/doctrineKits';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
 import { miniBossBannerSubtitle } from '@render/arcadeBanners';
@@ -479,6 +480,7 @@ export class GameController implements GameActions {
   readonly hudStore: HudStore;
   readonly actions: GameActions;
 
+  private online: OnlineRoom | null = null;
   private campaignMode: CampaignMode = 'core';
 
   private profile: ProfileSaveV4 = createDefaultProfileV4();
@@ -624,6 +626,7 @@ export class GameController implements GameActions {
     this.inputPoller = new InputPoller({
       onPauseToggle: () => this.onPauseToggle(),
       onCoopValidationChange: (validation) => {
+        if (this.online) return;
         this.coopInputStatus = {
           valid: validation.valid,
           reason: validation.reason,
@@ -646,6 +649,10 @@ export class GameController implements GameActions {
       onRender: (alpha) => this.onRender(alpha),
       onBlurResetInputs: () => {
         this.inputPoller.clearHeldUntilRelease();
+        if (this.online && this.screen === 'combat') {
+          if (!this.settling) this.online.hold(true);
+          return;
+        }
         if (this.screen === 'combat' && this.world?.phase === 'Playing' && !this.paused) {
           this.paused = true;
           this.syncLoopRunState();
@@ -661,9 +668,9 @@ export class GameController implements GameActions {
       this.screen === 'combat' && this.world?.phase === 'Playing' && !this.paused && this.sectorLoadError === null;
     this.inputPoller.setCombatCaptureEnabled(inActivePlay);
     const mode = this.world?.mode ?? (this.profile.coopModeEnabled ? 'coop' : 'solo');
-    this.inputPoller.setMode(mode);
+    this.inputPoller.setMode(this.online ? 'solo' : mode);
     // Live 2P combat keeps each pilot on their own source across hot-plug events.
-    this.inputPoller.setCombatSourceLock(this.screen === 'combat' && this.world?.mode === 'coop');
+    this.inputPoller.setCombatSourceLock(!this.online && this.screen === 'combat' && this.world?.mode === 'coop');
   }
 
   /* ------------------------------------------------------------------ */
@@ -1118,6 +1125,8 @@ export class GameController implements GameActions {
   }
 
   dispose(): void {
+    this.online?.close();
+    this.online = null;
     this.initGeneration++;
     this.transitionSeq++;
     this.preparingSector = false;
@@ -1265,6 +1274,14 @@ export class GameController implements GameActions {
       this.markerFlashTicks = 6;
     }
 
+    if (this.online) {
+      const pair = this.online.frame(world.tick, () => this.inputPoller.consumeTickInput(0));
+      if (!pair) return;
+      this.stepWorldOnce(world, ...pair);
+      if (world.tick % CHECKPOINT_TICK_INTERVAL === 0) this.online.hash(world.tick, computeStateHash(world));
+      this.applyOnlineDrafts();
+      return;
+    }
     const p1Mask = this.inputPoller.consumeTickInput(0);
     const p2Mask = world.mode === 'coop' ? this.inputPoller.consumeTickInput(1) : 0;
     this.stepWorldOnce(world, p1Mask, p2Mask);
@@ -1753,7 +1770,7 @@ export class GameController implements GameActions {
 
     // A new non-practice run discards an unlocked stored checkpoint (Core or Classic) while
     // preserving one held by another live tab. Boss Practice NEVER touches a resumable checkpoint.
-    if (spec.runKind !== 'boss_practice') {
+    if (!this.online && spec.runKind !== 'boss_practice') {
       if (priorCheckpoint !== null && this.storage !== null) {
         if (!hadTabLockConflict) {
           this.checkpoint = null;
@@ -1826,6 +1843,7 @@ export class GameController implements GameActions {
     this.audio.setTempoScale(1.0);
     if (outcome === 'abort') this.audio.clearPendingDelayed();
     this.settling = true;
+    if (outcome !== 'abort') this.online?.finished();
     this.syncLoopRunState();
     this.syncInputCapture();
 
@@ -2010,6 +2028,7 @@ export class GameController implements GameActions {
   }
 
   private commitSectorCheckpoint(world: WorldState): void {
+    if (this.online) return; // A live room resumes through its socket, preserving the local checkpoint.
     const storage = this.storage;
     const spec = this.activeLaunchSpec;
     if (storage === null || spec === null || world.rules.runKind === 'boss_practice' || !world.rules.rewardsEnabled) return;
@@ -2112,6 +2131,63 @@ export class GameController implements GameActions {
   /* ------------------------------------------------------------------ */
   /* GameActions                                                         */
   /* ------------------------------------------------------------------ */
+
+  connectRoom(code: string, campaign: CampaignMode): void {
+    if (this.screen !== 'title') return;
+    this.closeRoom();
+    const endpoint = roomEndpoint();
+    if (!endpoint) return;
+    this.online = new OnlineRoom(endpoint, '1/' + SIM_SCHEMA_VERSION + '/' + CONTENT_HASH, code, campaign, {
+      launch: (seed, campaignMode, choices) => {
+        const spec = this.buildLaunchSpec({
+          mode: 'coop',
+          campaignMode,
+          seed,
+          runKind: 'campaign',
+          arcadePure: false,
+          startWeaponLevel: 1,
+          weapons: [choices[0].weapon, choices[1].weapon],
+        });
+        if (spec) this.launchSortie({ spec: { ...spec, initialAutofire: [choices[0].autofire, choices[1].autofire] } });
+        if (typeof document !== 'undefined' && document.hidden) this.online?.hold(true);
+      },
+      draftAvailable: () => this.applyOnlineDrafts(),
+      changed: () => {
+        if (this.online && this.world && !this.settling) {
+          const blocked = this.online.blocked;
+          if (this.paused !== blocked) this.inputPoller.clearHeldUntilRelease();
+          this.paused = blocked;
+          this.syncLoopRunState();
+          this.syncInputCapture();
+        }
+        this.pushSnapshot();
+      },
+      ended: () => {
+        if (this.world && !this.settling) {
+          void this.handleSortieEnd('abort');
+          this.leaveCombat();
+        } else this.pushSnapshot();
+      },
+    });
+    this.online.connect();
+    this.pushSnapshot();
+  }
+
+  readyRoom(weapon: WeaponId): void {
+    this.unlockAudio();
+    this.online?.ready(weapon, this.profile.settings.defaultAutofire);
+  }
+
+  closeRoom(): void {
+    if (!this.online) return;
+    this.online.close();
+    this.online = null;
+    if (this.screen === 'title') {
+      this.syncInputCapture();
+      this.coopInputStatus = this.inputPoller.validateCoopInputs();
+    }
+    this.pushSnapshot();
+  }
 
   startSortie(opts?: StartSortieOptions): void {
     if (this.pendingProfileWrites === 0) {
@@ -2265,6 +2341,7 @@ export class GameController implements GameActions {
   }
 
   openTitle(): void {
+    this.closeRoom();
     this.leaveCombat();
   }
 
@@ -2273,6 +2350,10 @@ export class GameController implements GameActions {
   }
 
   setPaused(paused: boolean): void {
+    if (this.online) {
+      this.online.hold(paused);
+      return;
+    }
     if (this.screen !== 'combat' || this.world === null || this.world.phase !== 'Playing') return;
     if (!paused && this.world.mode === 'coop' && !this.coopInputStatus.valid) {
       this.audio.playUi('ui_error');
@@ -2287,6 +2368,12 @@ export class GameController implements GameActions {
   }
 
   restartSortie(): void {
+    if (this.online) {
+      const campaign = this.online.view.campaign;
+      this.abortToFlightDeck();
+      this.connectRoom('', campaign);
+      return;
+    }
     const world = this.world;
     const active = world !== null && (world.phase === 'Playing' || world.phase === 'RefitOffer');
     const launch = (): void => {
@@ -2314,6 +2401,7 @@ export class GameController implements GameActions {
   }
 
   abortToFlightDeck(): void {
+    this.closeRoom();
     const currentRunId = this.runId;
     if (this.checkpoint !== null && (this.checkpoint.ownerRunId || this.checkpoint.runId) === currentRunId) {
       this.checkpoint = null;
@@ -2326,6 +2414,19 @@ export class GameController implements GameActions {
 
   /** Refit Bay command → `applyDraftCommandToWorld` (validated, replay-recorded). */
   submitDraftCommand(pilot: 0 | 1, action: DraftAction): void {
+    if (this.online) {
+      if (this.world?.phase === 'RefitOffer' && this.online.view.pilot === pilot) this.online.pick(this.world.tick, action);
+      return;
+    }
+    this.applyDraft(pilot, action);
+  }
+
+  private applyOnlineDrafts(): void {
+    if (!this.online || !this.world) return;
+    for (const cmd of this.online.takeDrafts(this.world.tick)) this.applyDraft(cmd.pilot, cmd.action);
+  }
+
+  private applyDraft(pilot: 0 | 1, action: DraftAction): void {
     const world = this.world;
     if (world === null || world.phase !== 'RefitOffer' || !world.refitOffer.active) return;
     const beforeCount = world.events.count;
@@ -2351,7 +2452,7 @@ export class GameController implements GameActions {
     const nextPhase = (world as WorldState).phase;
     this.lastPhase = nextPhase;
     if (nextPhase === 'Playing') {
-      if (world.mode === 'coop') {
+      if (!this.online && world.mode === 'coop') {
         const validation = this.inputPoller.validateCoopInputs();
         this.coopInputStatus = {
           valid: validation.valid,
@@ -2969,7 +3070,8 @@ export class GameController implements GameActions {
       tabLockConflict: this.tabLockConflict,
       storageWarning: this.storageWarning,
       audioUnlocked: this.audioUnlocked,
-      coopInputStatus: this.coopInputStatus,
+      online: this.online?.view ?? null,
+      coopInputStatus: this.online ? { valid: true, reason: 'ok', p1Source: 'keyboard', p2Source: null } : this.coopInputStatus,
       coopInputsSwapped: this.coopSwapped,
       showF3Overlay: this.showF3Overlay,
       vfxCoveragePx: this.vfxCoveragePx,

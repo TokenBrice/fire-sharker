@@ -340,7 +340,7 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
       data-focus={focusHeld ? 'on' : 'off'}
     >
       <header className="fs-pilot-head">
-        <span className="fs-pilot-tag">{p.pilot === 0 ? '1P' : '2P'}</span>
+        <span className="fs-pilot-tag">{p.pilot === 0 ? '1P' : '2P'}{s.online?.pilot === p.pilot && ' · YOU'}</span>
         <span className={cx('fs-pilot-airframe', `hue-${WEAPON_HUE[p.weaponId]}`)} data-testid={`hud-plane-${slot}`} title={plane.displayName}>
           {plane.callsign.toUpperCase()}
         </span>
@@ -772,6 +772,7 @@ function TouchHud({
     <div className="fs-touch-hud" data-testid="touch-hud">
       <section className="fs-touch-hud-stats" aria-label="Sortie status">
         <div className="fs-touch-stat-row is-primary">
+          {s.online && <strong>P{s.online.pilot + 1}</strong>}
           <span className="fs-touch-score" aria-label={`Score ${s.score}`}>
             {formatCount(s.score)}
           </span>
@@ -863,6 +864,8 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
   const displayFit = usePlayfieldDisplay(wellRef, settings.displayScaleMode);
   const coop = s.mode === 'coop';
   const [p1, p2] = s.pilots;
+  const singleGrip = !coop || !!s.online;
+  const localPilot = s.pilots[s.online?.pilot ?? 0];
   const modalOpen = activeOverlay(s) !== null;
   const fieldShowsBanner = s.banner !== null || s.boss.warningBannerTicks > 0;
   const showWingAlert = !fieldShowsBanner && s.alertBanner !== null;
@@ -871,14 +874,14 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
 
   return (
     <div
-      className={cx('fs-root fs-cabinet', coop ? 'is-coop' : 'is-solo')}
+      className={cx('fs-root fs-cabinet', coop ? 'is-coop' : 'is-solo', s.online && 'is-online')}
       data-testid="combat-frame"
       data-mode={s.mode}
       data-campaign={s.campaignMode}
       data-reduced-flash={settings.reducedFlash ? 'on' : 'off'}
       data-cvd={settings.colorBlindMode}
     >
-      {(!touch || coop) && <aside className="fs-wing fs-wing-left" aria-label={coop ? 'Player 1 wing' : 'Score wing'}>
+      {(!touch || !singleGrip) && <aside className="fs-wing fs-wing-left" aria-label={coop ? 'Player 1 wing' : 'Score wing'}>
         <header className="fs-wing-cap">
           <span className="fs-marquee-logo" aria-label="Fire Sharker">
             FIRE<em>SHARKER</em>
@@ -929,10 +932,10 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
         </div>
       </aside>}
 
-      {touch && !coop && (
+      {touch && singleGrip && (
         <>
-          <TouchHud s={s} p1={p1} actions={actions} modalOpen={modalOpen} wingCaption={wingCaption} />
-          {!modalOpen && <TouchControls pilot={p1} setMask={actions.setTouchMask} />}
+          <TouchHud s={s} p1={localPilot} actions={actions} modalOpen={modalOpen} wingCaption={wingCaption} />
+          {!modalOpen && <TouchControls pilot={localPilot} setMask={actions.setTouchMask} />}
         </>
       )}
 
@@ -952,7 +955,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
         </div>
       </main>
 
-      {(!touch || coop) && <aside className="fs-wing fs-wing-right" aria-label={coop ? 'Player 2 wing' : 'Player 1 wing'}>
+      {(!touch || !singleGrip) && <aside className="fs-wing fs-wing-right" aria-label={coop ? 'Player 2 wing' : 'Player 1 wing'}>
         <header className="fs-wing-cap is-right">
           <button
             type="button"

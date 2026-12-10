@@ -1,0 +1,258 @@
+import type { WeaponId } from '@content/types';
+import type { DraftAction } from '@content/v07SimTypes';
+
+type Pilot = 0 | 1;
+type Pair<T> = [T, T];
+type Choice = { weapon: WeaponId; autofire: boolean };
+type Campaign = 'core' | 'classic';
+type State = {
+  type: 'state';
+  campaign: Campaign;
+  connected: Pair<boolean>;
+  held: Pair<boolean>;
+  ready: Pair<Choice | null>;
+  start: { seed: number } | null;
+};
+type Event = { type: 'event'; id: number; pilot: Pilot; tick: number } & (
+  { kind: 'input'; mask: number } | { kind: 'draft'; action: DraftAction }
+);
+type Packet =
+  | State
+  | Event
+  | { type: 'seat'; code: string; token: string; received: number; pilot: Pilot }
+  | { type: 'end'; reason: string }
+  | { type: 'ack'; seq: number };
+export type OnlineView = {
+  code: string;
+  pilot: Pilot;
+  campaign: Campaign;
+  connected: Pair<boolean>;
+  ready: Pair<Choice | null>;
+  held: Pair<boolean>;
+  status: 'connecting' | 'lobby' | 'playing' | 'reconnecting' | 'ended';
+  message: string;
+};
+type Callbacks = {
+  changed(): void;
+  launch(seed: number, campaign: Campaign, choices: Pair<Choice>): void;
+  draftAvailable(): void;
+  ended(message: string): void;
+};
+
+export function roomEndpoint(): string | null {
+  const configured = import.meta.env.VITE_COOP_URL;
+  if (configured) return configured;
+  if (location.hostname.endsWith('.github.io')) return null;
+  return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/coop';
+}
+
+// Each browser advances only after the relay has ordered both masks for the same tick.
+// A small bounded lookahead keeps a round trip off the critical path on normal links.
+export class OnlineRoom {
+  view: OnlineView;
+  private socket: WebSocket | null = null;
+  private token = '';
+  private cursor = 0;
+  private seq = 0;
+  private nextInput = 0;
+  private measuredRtt = 50;
+  private probe: { seq: number; at: number } | null = null;
+  private draftPending = false;
+  private launched = false;
+  private timeout: ReturnType<typeof setTimeout> | undefined;
+  private retryUntil = 0;
+  private pending = new Map<number, string>();
+  private inputs = [new Map<number, number>(), new Map<number, number>()] as const;
+  private drafts: Extract<Event, { kind: 'draft' }>[] = [];
+
+  constructor(
+    private endpoint: string,
+    private version: string,
+    code: string,
+    campaign: Campaign,
+    private callbacks: Callbacks,
+  ) {
+    this.view = {
+      code,
+      campaign,
+      pilot: 0,
+      ready: [null, null],
+      connected: [false, false],
+      held: [false, false],
+      status: 'connecting',
+      message: 'Connecting to room…',
+    };
+  }
+
+  connect(): void {
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(this.endpoint);
+    } catch {
+      this.end('Could not open the room service.');
+      return;
+    }
+    this.socket = ws;
+    this.timeout = setTimeout(() => ws.close(), 8000);
+    // The production chunk filename is content-hashed by Vite. Old tabs on the
+    // same relay must update together even when the replay schema is unchanged.
+    const bundle = new URL(import.meta.url).pathname.split('/').pop();
+    ws.onopen = () =>
+      this.send({
+        type: 'hello',
+        code: this.view.code || null,
+        token: this.token || null,
+        campaign: this.view.campaign,
+        version: this.version + '/' + bundle,
+        cursor: this.cursor,
+      });
+    ws.onmessage = ({ data }) => {
+      if (ws !== this.socket) return;
+      let packet: Packet;
+      try {
+        packet = JSON.parse(data);
+      } catch {
+        this.end('Invalid room response.');
+        return;
+      }
+      switch (packet.type) {
+        case 'end':
+          this.end(packet.reason);
+          break;
+        case 'seat':
+          clearTimeout(this.timeout);
+          this.retryUntil = 0;
+          this.token = packet.token;
+          this.view = { ...this.view, code: packet.code, pilot: packet.pilot };
+          this.ack(packet.received);
+          for (const raw of this.pending.values()) ws.send(raw);
+          break;
+        case 'ack':
+          this.ack(packet.seq);
+          break;
+        case 'event':
+          if (packet.id <= this.cursor) break;
+          if (packet.id !== this.cursor + 1) {
+            this.end('Room history is incomplete.');
+            break;
+          }
+          this.cursor = packet.id;
+          if (packet.kind === 'input') this.inputs[packet.pilot].set(packet.tick, packet.mask);
+          else {
+            if (packet.pilot === this.view.pilot) this.draftPending = false;
+            this.drafts.push(packet);
+            this.callbacks.draftAvailable();
+          }
+          break;
+        case 'state': {
+          const { campaign, ready, connected, held, start } = packet;
+          this.view = {
+            ...this.view,
+            campaign,
+            ready,
+            connected,
+            held,
+            status: start ? 'playing' : 'lobby',
+            message: connected.every(Boolean)
+              ? ''
+              : start
+                ? 'Waiting for your wingmate to reconnect…'
+                : 'Waiting for your wingmate…',
+          };
+          if (start && !this.launched && ready[0] && ready[1]) {
+            this.launched = true;
+            this.callbacks.launch(start.seed, campaign, [ready[0], ready[1]]);
+          }
+          this.callbacks.changed();
+          break;
+        }
+      }
+    };
+    ws.onclose = () => {
+      if (this.socket !== ws) return;
+      clearTimeout(this.timeout);
+      this.socket = null;
+      if (!this.token) {
+        this.end('Room service unavailable. Check the connection and try again.');
+        return;
+      }
+      if (!this.retryUntil) this.retryUntil = Date.now() + 120000;
+      if (Date.now() >= this.retryUntil) {
+        this.end('Connection timed out. Create a new room.');
+        return;
+      }
+      this.view = { ...this.view, status: 'reconnecting', message: 'Reconnecting to your room…' };
+      this.callbacks.changed();
+      this.timeout = setTimeout(() => this.connect(), 1000);
+    };
+  }
+
+  private ack(seq: number) {
+    if (this.probe && seq >= this.probe.seq) {
+      const sample = performance.now() - this.probe.at;
+      this.measuredRtt = this.measuredRtt * 0.75 + Math.min(sample, 250) * 0.25;
+      this.probe = null;
+    }
+    for (const key of this.pending.keys()) if (key <= seq) this.pending.delete(key);
+  }
+  private send(data: object) {
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(data));
+  }
+  private command(data: object) {
+    const seq = ++this.seq;
+    const raw = JSON.stringify({ ...data, seq });
+    this.pending.set(seq, raw);
+    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(raw);
+  }
+  finished() {
+    this.send({ type: 'finished' });
+  }
+  ready(weapon: WeaponId, autofire: boolean) {
+    this.send({ type: 'ready', weapon, autofire });
+  }
+  hold(value: boolean) {
+    this.send({ type: 'hold', value });
+  }
+  get blocked() {
+    return this.view.status !== 'playing' || !this.view.connected.every(Boolean) || this.view.held.some(Boolean);
+  }
+  frame(tick: number, sample: () => number): Pair<number> | null {
+    if (this.blocked) return null;
+    const horizon = Math.min(12, Math.max(3, Math.ceil(this.measuredRtt / (1000 / 60)) + 2));
+    if (this.nextInput < tick + horizon) {
+      if (!this.probe && this.nextInput % 30 === 0) this.probe = { seq: this.seq + 1, at: performance.now() };
+      this.command({ type: 'input', tick: this.nextInput++, mask: sample() });
+    }
+    const a = this.inputs[0].get(tick),
+      b = this.inputs[1].get(tick);
+    if (a === undefined || b === undefined) return null;
+    this.inputs[0].delete(tick);
+    this.inputs[1].delete(tick);
+    return [a, b];
+  }
+  hash(tick: number, hash: number) {
+    this.command({ type: 'hash', tick, hash: hash >>> 0 });
+  }
+  pick(tick: number, action: DraftAction) {
+    if (this.blocked || this.draftPending) return;
+    this.draftPending = true;
+    this.command({ type: 'draft', tick, action });
+  }
+  takeDrafts(tick: number) {
+    const due = this.drafts.filter((draft) => draft.tick === tick);
+    this.drafts = this.drafts.filter((draft) => draft.tick > tick);
+    return due;
+  }
+  private end(message: string) {
+    this.close(false);
+    this.view = { ...this.view, status: 'ended', message };
+    this.callbacks.ended(message);
+  }
+  close(notify = true) {
+    clearTimeout(this.timeout);
+    if (notify) this.send({ type: 'leave' });
+    const ws = this.socket;
+    this.socket = null;
+    ws?.close();
+  }
+}

@@ -1,6 +1,6 @@
 /* Solo touch layout for phones, foldables and tablets. Combat owns its contacts; menus keep native scrolling. */
 @media (pointer: coarse) {
-  .fs-v8ui .fs-cabinet.is-solo {
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) {
     height: 100dvh;
     padding: max(4px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
       max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
@@ -14,12 +14,12 @@
     overflow: hidden;
     overscroll-behavior: none;
   }
-  .fs-v8ui .fs-cabinet.is-solo .fs-stage {
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) .fs-stage {
     height: auto;
     min-height: 0;
     touch-action: none;
   }
-  .fs-v8ui .fs-cabinet.is-solo .fs-well {
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) .fs-well {
     height: 100%;
     align-items: center;
   }
@@ -468,15 +468,15 @@
 
 /* Portrait phones: drop overhanging hazard pillars so the 3:4 playfield uses the full clean width. */
 @media (pointer: coarse) and (max-width: 539px) {
-  .fs-v8ui .fs-cabinet.is-solo .fs-playfield-frame::before,
-  .fs-v8ui .fs-cabinet.is-solo .fs-playfield-frame::after {
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) .fs-playfield-frame::before,
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) .fs-playfield-frame::after {
     display: none;
   }
 }
 
 /* Unfolded foldables (Z Fold), tablets & landscape phones: zero-vertical-chrome playfield flanked by full-height wings. */
 @media (pointer: coarse) and (min-width: 540px) and (min-aspect-ratio: 9/10) {
-  .fs-v8ui .fs-cabinet.is-solo {
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) {
     grid-template:
       "hud-left stage hud-right" auto
       "stick    stage actions"   minmax(0, 1fr)
@@ -485,12 +485,12 @@
         minmax(clamp(108px, 15.5vw, 240px), 1fr);
     gap: 6px;
   }
-  .fs-v8ui .fs-cabinet.is-solo .fs-playfield-frame::before,
-  .fs-v8ui .fs-cabinet.is-solo .fs-playfield-frame::after {
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) .fs-playfield-frame::before,
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) .fs-playfield-frame::after {
     width: 6px;
   }
-  .fs-v8ui .fs-cabinet.is-solo .fs-playfield-frame::before { left: -10px; }
-  .fs-v8ui .fs-cabinet.is-solo .fs-playfield-frame::after { right: -10px; }
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) .fs-playfield-frame::before { left: -10px; }
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) .fs-playfield-frame::after { right: -10px; }
 
   .fs-touch-hud {
     display: contents;
