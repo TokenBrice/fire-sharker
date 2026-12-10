@@ -15,10 +15,10 @@
  *
  * Boss share: only the primary fan reaches boss parts. Patches, anchors, links, mine bursts, reflected rounds,
  * cutters, burns and fireballs are non-boss, so `bossVolleyExpectation` models the (focused) LANCE fan alone. Heat is
- * stamped on each shot at fire time (`heatSteps`); on boss parts it never adds damage past the calibrated share: the
- * Heat Build / White Heat boss deltas ramp linearly with the shot's heat (`hitDamageSub`, a factor <= 1 applied
- * before the `T(mask) × E(0) / E(mask)` calibration), so heat 0 lands at `T − ramp` (>= the Jet Lance share) and
- * full heat at exactly `T(mask)`.
+ * stamped on each primary at fire time as its Overhaul condition level (`conditionBps = heat × 10_000 / maxHeat`). On
+ * boss parts the Heat Build / White Heat cards declare floor 0 and peak = their share (D-075, D-076), so the shared
+ * calibration lands heat 0 on the floor (the Jet Lance share) and full heat on exactly the peak `T(mask)`;
+ * `bossConditionBps` passes the stamp through for LANCE primaries and returns the peak for every other shot.
  *
  * regs: 0 = next tick a Scorched Earth patch may drop at the flame tip, 1 = `stillTicks` at which the next slag anchor
  * plants (or refreshes).
@@ -33,7 +33,6 @@ import {
   ANCHOR_STATE,
   SEGMENT_FLAG,
   SHOT_BEHAVIOR,
-  cardBossDpsDeltaBps,
   cardParams,
   ownedRank,
   resetOverhaulVolley,
@@ -54,7 +53,6 @@ import {
   laneCenterReachFx,
   laneHitsTarget,
   normalizedBonusDamageSub,
-  overhaulBossTargetBps,
   plantOrRefreshAnchor,
   pushHitUidRing,
   syncOrStepPilotOrbiters,
@@ -111,25 +109,28 @@ function heatSteps(tables: V07WeaponTables, rank: number, focusHeldTicks: number
   return minInt(heatMaxSteps(tables, rank), divTrunc(focusHeldTicks, hold));
 }
 
-/** True when `shot` is a White Heat LANCE jet fired at full heat (its hits ignite). */
-function isFullHeatShot(tables: V07WeaponTables, shot: V07ShotSlotView): boolean {
-  if (shot.heatSteps <= 0 || shot.genDepth !== 0 || shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD) return false;
-  const rank = ownedRank(shot.upgradeMask, FAMILY_LANCE);
-  return rank >= 3 && shot.heatSteps >= heatMaxSteps(tables, rank);
+/** Heat condition stamp (bps) of `steps` heat at LANCE rank `rank`: `steps × 10_000 / maxSteps` (0 below rank II). */
+function heatConditionBps(tables: V07WeaponTables, rank: number, steps: number): number {
+  const max = heatMaxSteps(tables, rank);
+  return max <= 0 || steps <= 0 ? 0 : divTrunc(minInt(steps, max) * BPS_ONE, max);
 }
 
-/**
- * Boss-part damage of a LANCE II+ primary carrying `steps` heat: the Heat Build / White Heat boss deltas (`ramp`) scale
- * linearly with heat, `level = T − ramp + ramp × steps / max` (never below `BPS_ONE`), applied as `dmg × level / T`
- * so the calibration's `× T(mask)` lands the volley on `level` (the full-heat level is exactly today's `T(mask)`).
- */
-function bossHeatDamageSub(tables: V07WeaponTables, mask: number, rank: number, steps: number, dmgSub: number): number {
-  const target = overhaulBossTargetBps(tables, 'wpn_flame', mask);
-  let ramp = 0;
-  for (let r = 2; r <= rank; r++) ramp += cardBossDpsDeltaBps(tables, 'wpn_flame', FAMILY_LANCE, r);
-  const maxSteps = heatMaxSteps(tables, rank);
-  const level = maxInt(BPS_ONE, target - ramp + divTrunc(ramp * minInt(maxInt(0, steps), maxSteps), maxSteps));
-  return level >= target ? dmgSub : divTrunc(dmgSub * level, target);
+/** Heat steps a shot carries, decoded from its condition stamp (round-trips `heatConditionBps` exactly). */
+function shotHeatSteps(tables: V07WeaponTables, shot: V07ShotSlotView): number {
+  if (shot.conditionBps <= 0) return 0;
+  const max = heatMaxSteps(tables, ownedRank(shot.upgradeMask, FAMILY_LANCE));
+  return divTrunc(shot.conditionBps * max + BPS_ONE - 1, BPS_ONE);
+}
+
+/** True when `shot` is a LANCE primary (the only shots that carry heat). */
+function isLancePrimary(shot: V07ShotSlotView): boolean {
+  return shot.genDepth === 0 && shot.shotBehavior === SHOT_BEHAVIOR.STANDARD;
+}
+
+/** True when `shot` is a White Heat LANCE jet fired at full heat (its hits ignite). */
+function isFullHeatShot(shot: V07ShotSlotView): boolean {
+  if (shot.conditionBps < BPS_ONE || !isLancePrimary(shot)) return false;
+  return ownedRank(shot.upgradeMask, FAMILY_LANCE) >= 3;
 }
 
 /** Focused LANCE reach of a lane or cap (`reachBps` scale). */
@@ -361,7 +362,7 @@ function whiteHeatBurst(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: 
 /* Primary tagging (focused LANCE reach + heat stamp)                  */
 /* ------------------------------------------------------------------ */
 
-/** Per-volley LANCE plan read by `tagPrimary` (module scratch; set by `fire` right before the emit). */
+/** Per-volley LANCE plan read by `tagPrimary` (module scratch; set by `fire` right before the emit). `heat` is bps. */
 const LANCE_FIRE = { active: false, reachBps: BPS_ONE, heat: 0 };
 
 function tagPrimary(
@@ -372,8 +373,9 @@ function tagPrimary(
   emitter: ProjectileEmitterDef,
   volley: OverhaulVolleyState,
 ): void {
-  // Heat is stamped at fire time: a jet in flight keeps the heat it left with (0 unfocused / below rank II).
-  shot.heatSteps = LANCE_FIRE.heat;
+  // Heat is stamped at fire time as the condition level: a jet in flight keeps the heat it left with (0 unfocused /
+  // below rank II).
+  shot.conditionBps = LANCE_FIRE.heat;
   if (!LANCE_FIRE.active) return;
   shot.rangeFx = lanceReach(shot.rangeFx, LANCE_FIRE.reachBps);
   if (shot.hardRangeCapFx > 0) shot.hardRangeCapFx = lanceReach(shot.hardRangeCapFx, LANCE_FIRE.reachBps);
@@ -412,7 +414,8 @@ function aegisLinkRadiusFx(tables: V07WeaponTables, world: V07ShotEmitterContext
 /**
  * Expected boss-part SubHp × bps per volley: the nozzle fan straight up (bare tier when unfocused or without LANCE).
  * Focused LANCE models the narrowed cone and the scaled reach (every rank). Heat is a damage ramp, not geometry: it
- * is resolved per hit in `hitDamageSub` and never enters this model (no double count with the calibration).
+ * is the shot's condition level (`bossConditionBps`, resolved per hit by the shared calibration) and never enters this
+ * model (no double count).
  */
 function flameFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, lanceRank: number, geo: BossHitGeometry): number {
   const cap = tierDef.hardRangeCapFx ?? tables.weapons.wpn_flame.hardRangeCapFx ?? 0;
@@ -465,7 +468,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
     LANCE_FIRE.heat = 0;
     if (LANCE_FIRE.active) {
       LANCE_FIRE.reachBps = flameParams(tables, FAMILY_LANCE, volley.rank0).reachBps ?? BPS_ONE;
-      LANCE_FIRE.heat = heatSteps(tables, volley.rank0, p.focusHeldTicks);
+      LANCE_FIRE.heat = heatConditionBps(tables, volley.rank0, heatSteps(tables, volley.rank0, p.focusHeldTicks));
     }
     emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
     const regs = p.overhaulRegs;
@@ -525,7 +528,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
 
   onShotHit(ctx, p, shot, enemy) {
     // White Heat: every full-heat LANCE hit ignites its non-boss target (`applyBurn` never burns boss parts).
-    if (enemy.bossPartId === null && isFullHeatShot(ctx.tables, shot)) {
+    if (enemy.bossPartId === null && isFullHeatShot(shot)) {
       const prm = flameParams(ctx.tables, FAMILY_LANCE, 3);
       ctx.applyBurn(enemy, p.pilot, prm.burnDpsSub ?? 4_800, prm.burnTicks ?? 120);
     }
@@ -542,7 +545,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
   onShotKill(ctx, p, shot, killed) {
     // White Heat: a burning unit (or one a full-heat jet ignites as it kills) bursts into a fireball.
     if (ownedRank(shot.upgradeMask, FAMILY_LANCE) < 3) return;
-    if (killed.burnTicks > 0 || isFullHeatShot(ctx.tables, shot)) whiteHeatBurst(ctx, p, killed.x, killed.y);
+    if (killed.burnTicks > 0 || isFullHeatShot(shot)) whiteHeatBurst(ctx, p, killed.x, killed.y);
   },
 
   onBurnKill(ctx, p, killed) {
@@ -601,12 +604,18 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
   onBomb() {},
 
   hitDamageSub(ctx, _p, shot, e, dmgSub) {
-    // Heat Build / White Heat: only the primary fan carries heat (stamped at fire time).
-    if (shot.genDepth !== 0 || shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD) return dmgSub;
-    const rank = ownedRank(shot.upgradeMask, FAMILY_LANCE);
-    if (rank < 2) return dmgSub;
-    if (e.bossPartId !== null) return bossHeatDamageSub(ctx.tables, shot.upgradeMask, rank, shot.heatSteps, dmgSub);
-    return shot.heatSteps > 0 ? scaleBps(dmgSub, BPS_ONE + shot.heatSteps * HEAT_STEP_DAMAGE_BPS) : dmgSub;
+    // Heat Build / White Heat: only the primary fan carries heat (stamped at fire time). Boss parts take the heat
+    // through the shared condition calibration (`bossConditionBps`), never here.
+    if (!isLancePrimary(shot) || e.bossPartId !== null) return dmgSub;
+    if (ownedRank(shot.upgradeMask, FAMILY_LANCE) < 2) return dmgSub;
+    const steps = shotHeatSteps(ctx.tables, shot);
+    return steps > 0 ? scaleBps(dmgSub, BPS_ONE + steps * HEAT_STEP_DAMAGE_BPS) : dmgSub;
+  },
+
+  bossConditionBps(_ctx, _p, shot) {
+    // LANCE primaries carry their heat; every other shot (and every mask below LANCE II) sits at the peak.
+    if (!isLancePrimary(shot) || ownedRank(shot.upgradeMask, FAMILY_LANCE) < 2) return BPS_ONE;
+    return shot.conditionBps;
   },
 
   bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused) {

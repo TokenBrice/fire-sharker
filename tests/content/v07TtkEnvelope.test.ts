@@ -23,10 +23,10 @@ import { CLASSIC_BOSSES } from '@content/classic/classicBosses';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { getThreatRankDef, MAX_THREAT_RANK, THREAT_RANKS } from '@content/threatRanks';
 import { ARCADE_PURE_BOSS_HP_BPS, PAR_BUILD_BY_SECTOR, type ParBuild } from '@content/draftSchedule';
-import { capstoneCount, declaredBossDpsDeltaBps, nextUpgradeInFamily } from '@content/weaponUpgrades';
+import { capstoneCount, declaredBossPeakDeltaBps, nextUpgradeInFamily } from '@content/weaponUpgrades';
 import type { WeaponId, WeaponLevel } from '@content/types';
 import { BPS_ONE, BOSS_CORE_ARMOR_MULT_BPS, DMG_SCALE } from '@sim/constants';
-import { overhaulBossTargetBps } from '@sim/systems/weapons/shared';
+import { overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
 import {
   ALL_5_WEAPON_IDS,
   ALL_6_LEVELS,
@@ -283,7 +283,7 @@ function reachableMasks(weaponId: WeaponId, picks: number): readonly number[] {
  * states realize the declared `K` today. A W2 card whose realized multiplier differs by state extends this model.
  */
 function focusStateK(weaponId: WeaponId, mask: number, _focused: boolean): number {
-  return overhaulFactorFromBps(BPS_ONE + declaredBossDpsDeltaBps(weaponId, mask));
+  return overhaulFactorFromBps(BPS_ONE + declaredBossPeakDeltaBps(weaponId, mask));
 }
 
 /** The envelope models the slower of the two FOCUS states (Refit v2 §4.3). */
@@ -371,10 +371,10 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
       const masks = reachableMasks(weaponId, 5);
       expect(masks, weaponId).toHaveLength(12);
       for (const mask of masks) {
-        const declared = BPS_ONE + declaredBossDpsDeltaBps(weaponId, mask);
+        const declared = BPS_ONE + declaredBossPeakDeltaBps(weaponId, mask);
         expect(declared, `${weaponId} 0b${mask.toString(2)}`).toBeLessThanOrEqual(OVERHAUL_BOSS_BUDGET_BPS);
         expect(declared, `${weaponId} 0b${mask.toString(2)}`).toBeGreaterThan(BPS_ONE);
-        const live = overhaulBossTargetBps(CONTENT_REGISTRY, weaponId, mask);
+        const live = overhaulBossPeakTargetBps(CONTENT_REGISTRY, weaponId, mask);
         expect(live, `${weaponId} 0b${mask.toString(2)} live`).toBeLessThanOrEqual(declared);
         expect(live, `${weaponId} 0b${mask.toString(2)} live`).toBeGreaterThan(BPS_ONE);
       }

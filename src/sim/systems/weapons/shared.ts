@@ -51,7 +51,9 @@ import { allocPlayerShot, type EnemyBulletSlot, type EnemySlot } from '@sim/stat
 import type { WorldState } from '@sim/state/world';
 import { isMarkedBy, jamEnemy, markEnemy } from '../overhaulCore';
 import {
-  cardBossDpsDeltaBps,
+  cardBossFloorDeltaBps,
+  cardBossPeakDeltaBps,
+  weaponBossTargetCeilingBps,
   ANCHOR_SCREEN_MARGIN_FX,
   ANCHOR_STATE,
   FUSE_MODE,
@@ -88,6 +90,12 @@ import {
 export const BOSS_DPS_WINDOW_TICKS = 60;
 /** Runtime safety rail on total Overhaul boss-DPS scaling (`1.45×`; value-level twin of `@content/weaponUpgrades`). */
 export const OVERHAUL_BOSS_BUDGET_BPS = 14_500;
+/**
+ * D-076 boss band `[0.85×, 1.60×]` (value-level twins of `@content/weaponUpgrades`): every build boss target is clamped
+ * inside it before the weapon's own `bossTargetCeilingBps` applies.
+ */
+export const OVERHAUL_BOSS_TARGET_MIN_BPS = 8_500;
+export const OVERHAUL_BOSS_TARGET_MAX_BPS = 16_000;
 
 /** Non-boss potency of Overhaul area effects, as a fraction of the triggering hit / volley SubHp. */
 export const SPLASH_DAMAGE_BPS = 2_500;
@@ -123,6 +131,7 @@ const PROC_KEYS = 8;
 /** Stamps the owner mask and spawn tick on a freshly claimed slot (pool defaults already zero every other extension field). */
 export function initV07ShotFields(shot: V07ShotSlotView, tick: number, upgradeMask: number): void {
   shot.upgradeMask = upgradeMask;
+  shot.conditionBps = 0;
   shot.genDepth = 0;
   shot.isInterceptor = false;
   shot.shotBehavior = SHOT_BEHAVIOR.STANDARD;
@@ -221,35 +230,104 @@ export function applyOverhaulBossBudget(
 /* Overhaul boss-DPS calibration (realized-base envelope)              */
 /* ------------------------------------------------------------------ */
 
-/**
- * Hard ceiling of the honest Overhaul boss multiplier `T(mask)` (`1.315×` realized base). The 45-card catalog
- * declares up to `+33%` on a legal 5-pick build; the 3.5% headroom under the `1.35×` envelope absorbs lumpy
- * hits (Rail slugs, orb bursts) inside a 300-tick window.
- */
-export const OVERHAUL_BOSS_DPS_CEILING_BPS = 13_150;
-/**
- * Seeker ceiling: a Lv 1 Seeker volley is only two missiles, so any 300-tick window lands ±1 volley (~±5.5%)
- * off the sustained rate. Capping `T` at 1.275× keeps every short window inside the 1.35× envelope.
- */
-export const SEEKER_BOSS_DPS_CEILING_BPS = 12_750;
 /** Nominal Angle1024 LUT direction length (`FX_ONE`). */
 const BOSS_GEO_DIR_LEN = 256;
 /** Per-hit calibration never exceeds `4 × T` (guards analytic near-misses against wildly concentrated geometry). */
 const BOSS_HIT_SCALE_MAX_T_MULT = 4;
 
-/**
- * Honest single-target boss multiplier of a mask: `BPS_ONE + Σ bossDpsDeltaBps` of every owned card, clamped to
- * `OVERHAUL_BOSS_DPS_CEILING_BPS` (`SEEKER_BOSS_DPS_CEILING_BPS` for the Seeker). `mask = 0` is exactly `BPS_ONE`.
- */
-export function overhaulBossTargetBps(tables: V07WeaponTables, weaponId: WeaponId, mask: number): number {
-  if (mask === 0) return BPS_ONE;
+/** Σ declared boss ΔDPS (bps) of every owned card of `mask`: the peak deltas when `peak`, else the floor deltas. */
+function declaredBossDeltaSumBps(tables: V07WeaponTables, weaponId: WeaponId, mask: number, peak: boolean): number {
   let sum = 0;
   for (let family = 0; family < 3; family++) {
     const rank = ownedRank(mask, family);
-    for (let r = 1; r <= rank; r++) sum += cardBossDpsDeltaBps(tables, weaponId, family, r);
+    for (let r = 1; r <= rank; r++) {
+      sum += peak ? cardBossPeakDeltaBps(tables, weaponId, family, r) : cardBossFloorDeltaBps(tables, weaponId, family, r);
+    }
   }
-  const ceiling = weaponId === 'wpn_seeker' ? SEEKER_BOSS_DPS_CEILING_BPS : OVERHAUL_BOSS_DPS_CEILING_BPS;
-  return BPS_ONE + clampInt(sum, 0, ceiling - BPS_ONE);
+  return sum;
+}
+
+/** Clamp of a build boss target into the D-076 band and under the weapon's `bossTargetCeilingBps`. */
+function clampBossTargetBps(tables: V07WeaponTables, weaponId: WeaponId, targetBps: number): number {
+  const ceiling = minInt(OVERHAUL_BOSS_TARGET_MAX_BPS, weaponBossTargetCeilingBps(tables, weaponId));
+  return clampInt(targetBps, OVERHAUL_BOSS_TARGET_MIN_BPS, maxInt(OVERHAUL_BOSS_TARGET_MIN_BPS, ceiling));
+}
+
+/**
+ * Peak boss multiplier of a mask (every card condition fully met): `BPS_ONE + Σ bossPeakDeltaBps`, clamped to
+ * `[OVERHAUL_BOSS_TARGET_MIN_BPS, bossTargetCeilingBps]`. `mask = 0` is exactly `BPS_ONE`.
+ */
+export function overhaulBossPeakTargetBps(tables: V07WeaponTables, weaponId: WeaponId, mask: number): number {
+  if (mask === 0) return BPS_ONE;
+  return clampBossTargetBps(tables, weaponId, BPS_ONE + declaredBossDeltaSumBps(tables, weaponId, mask, true));
+}
+
+/**
+ * Floor boss multiplier of a mask (every card condition unmet): the peak target less the declared condition swing
+ * `Σ peak − Σ floor`, clamped like the peak. Where the ceiling clips the peak, the floor keeps its declared distance
+ * below it (so `BPS_ONE + Σ bossFloorDeltaBps` whenever the peak is not clipped). `mask = 0` is exactly `BPS_ONE`.
+ */
+export function overhaulBossFloorTargetBps(tables: V07WeaponTables, weaponId: WeaponId, mask: number): number {
+  if (mask === 0) return BPS_ONE;
+  const swing = declaredBossDeltaSumBps(tables, weaponId, mask, true) - declaredBossDeltaSumBps(tables, weaponId, mask, false);
+  return clampBossTargetBps(tables, weaponId, overhaulBossPeakTargetBps(tables, weaponId, mask) - swing);
+}
+
+/**
+ * Honest single-target boss multiplier `T` of a mask at condition level `conditionBps` (`0` = floor, `10_000` = peak):
+ * `floor + (peak − floor) × condition / 10_000` (the condition is clamped to `0..10_000`). `mask = 0` is exactly
+ * `BPS_ONE` at every condition.
+ */
+export function overhaulBossTargetBps(tables: V07WeaponTables, weaponId: WeaponId, mask: number, conditionBps: number): number {
+  const peak = overhaulBossPeakTargetBps(tables, weaponId, mask);
+  const floor = overhaulBossFloorTargetBps(tables, weaponId, mask);
+  return lerpBossTargetBps(floor, peak, conditionBps);
+}
+
+function lerpBossTargetBps(floor: number, peak: number, conditionBps: number): number {
+  if (floor === peak) return peak;
+  return floor + divTrunc((peak - floor) * clampInt(conditionBps, 0, BPS_ONE), BPS_ONE);
+}
+
+/**
+ * Condition level (bps, clamped to `0..10_000`) of `shot` striking boss part `e`: the handler's `bossConditionBps`
+ * hook, or the fire-time stamp `shot.conditionBps` when the handler has none.
+ */
+export function overhaulBossConditionBps(
+  ctx: V07ShotEmitterContext,
+  handler: WeaponBehaviorHandler,
+  p: V07PilotWeaponView,
+  shot: V07ShotSlotView,
+  e: EnemySlot,
+): number {
+  const level = handler.bossConditionBps === undefined ? shot.conditionBps : handler.bossConditionBps(ctx, p, shot, e);
+  return clampInt(level, 0, BPS_ONE);
+}
+
+/**
+ * Condition half of the Overhaul boss calibration (D-076). A calibrated boss hit realizes
+ * `T(mask, condition) × E(0) / E(mask)` of its emitted damage, applied as two factors so the peak-state factor stays a
+ * cacheable function of geometry: this one, `T(condition) / T(peak)`, right after `hitDamageSub` (before armor), and
+ * `overhaulBossHitScaleBps` (`T(peak) × E(0) / E(mask)`) after armor. Returns `dmgSub` unchanged at the peak, and for
+ * every mask whose floor equals its peak. `combat.ts` calls it for every non-Module shot with `upgradeMask !== 0` on a
+ * boss part.
+ */
+export function overhaulBossConditionDamageSub(
+  ctx: V07ShotEmitterContext,
+  handler: WeaponBehaviorHandler,
+  p: V07PilotWeaponView,
+  shot: V07ShotSlotView,
+  e: EnemySlot,
+  dmgSub: number,
+): number {
+  const mask = shot.upgradeMask;
+  if (mask === 0) return dmgSub;
+  const tables = ctx.tables;
+  const peak = overhaulBossPeakTargetBps(tables, shot.weaponId, mask);
+  const floor = overhaulBossFloorTargetBps(tables, shot.weaponId, mask);
+  if (floor === peak) return dmgSub;
+  const level = lerpBossTargetBps(floor, peak, overhaulBossConditionBps(ctx, handler, p, shot, e));
+  return level === peak ? dmgSub : divTrunc(dmgSub * level, peak);
 }
 
 /**
@@ -375,8 +453,9 @@ function volleyCenterY(weaponId: WeaponId, shotOriginY: number, ownerY: number):
 
 /**
  * Overhaul boss-hit calibration (bps) for a boss-capable Overhaul shot striking boss part `e`:
- * `T(mask) × E(0) / E(mask)`, where `E` is the owner handler's analytic per-volley boss expectation against
- * this exact part. The volley's realized boss damage therefore lands on exactly `T(mask)` × what the bare tier
+ * `T_peak(mask) × E(0) / E(mask)`, where `E` is the owner handler's analytic per-volley boss expectation against
+ * this exact part. With the condition factor `overhaulBossConditionDamageSub` (`T(condition) / T_peak`, applied
+ * before armor) the volley's realized boss damage lands on exactly `T(mask, condition)` × what the bare tier
  * realizes on the same part at the same distance — cone tightening, nozzle trades, sweeps, slugs, orbs and
  * cadence never melt a boss past the declared share, and no card ever drops below the bare tier.
  * `mask = 0` is exactly `BPS_ONE` (byte-identical v0.6 base). `focused` is the owner's FOCUS state when the
@@ -422,7 +501,7 @@ export function overhaulBossHitScaleBps(
   BOSS_GEO.tx = e.x;
   BOSS_GEO.ty = e.y;
   BOSS_GEO.tr = e.radiusFx;
-  const target = overhaulBossTargetBps(tables, shot.weaponId, mask);
+  const target = overhaulBossPeakTargetBps(tables, shot.weaponId, mask);
   const e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
   const e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused);
   // Outside the bare tier's analytic reach (or an analytic near-miss) the honest multiplier applies as-is.
@@ -1004,6 +1083,8 @@ export function spawnSplitChildren(
     child.isShrapnel = !bossCapable;
     child.fusePayloadKind = from.fusePayloadKind;
     child.upgradeMask = from.upgradeMask;
+    // A split child keeps its parent's Overhaul condition level (D-076).
+    child.conditionBps = from.conditionBps;
     child.shotClass = from.shotClass;
     child.armorPenBps = from.armorPenBps;
     if (homing) {
@@ -1093,6 +1174,9 @@ export function createBaseWeaponBehavior(bareExpectation: BareVolleyExpectationF
     onBomb() {},
     hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
       return dmgSub;
+    },
+    bossConditionBps(_ctx, _p, shot) {
+      return shot.conditionBps;
     },
     bossVolleyExpectation(tables, tierDef, level, _mask, geo) {
       return bareExpectation(tables, tierDef, level, geo);

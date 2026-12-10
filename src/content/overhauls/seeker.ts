@@ -3,6 +3,15 @@
 // Owned by the W2 Volt Wasp seat; first-pass integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024).
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
+/**
+ * Ceiling (bps) on this weapon's build boss target (`T` of the Overhaul boss calibration): a declared floor or peak sum
+ * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). This is the Refit v2 value, kept so live boss
+ * damage is unchanged until the weapon seat retunes it.
+ * A Lv 1 Volt Wasp volley is only two missiles, so a short window lands about ±5.5% off the
+ * sustained rate; the lower ceiling keeps those windows in the band.
+ */
+export const SEEKER_BOSS_TARGET_CEILING_BPS = 12_750;
+
 export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   {
     key: 'guidance',
@@ -13,7 +22,8 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Laser Guidance',
         subtitle: 'Focus reticle',
         summary: 'While focused, new missiles fly to a reticle 120 px ahead and strike whatever is there.',
-        bossDpsDeltaBps: 500,
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { reticleRangeFx: 30_720 },
       },
@@ -21,7 +31,8 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Long Lock',
         subtitle: 'Reticle push',
         summary: 'Holding Focus pushes the reticle to 220 px over 1 s; guided hits shred 25% turret and hardpoint armor.',
-        bossDpsDeltaBps: 600,
+        bossFloorDeltaBps: 600,
+        bossPeakDeltaBps: 600,
         primitive: 'standard',
         params: { reticleRangeFx: 30_720, reticleMaxRangeFx: 56_320, focusHoldTicks: 60, armorPenBps: 2_500 },
       },
@@ -29,7 +40,8 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Designator Beacon',
         subtitle: 'Capstone — strike beacon',
         summary: 'Hold the reticle on one target for 1 s to plant a 5 s beacon; every missile prioritizes it.',
-        bossDpsDeltaBps: 900,
+        bossFloorDeltaBps: 900,
+        bossPeakDeltaBps: 900,
         primitive: 'standard',
         params: {
           reticleRangeFx: 30_720,
@@ -50,7 +62,8 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Graze Lock',
         subtitle: 'Mark the shooter',
         summary: 'Grazing a bullet marks its source for 3 s; homing missiles prefer marked targets.',
-        bossDpsDeltaBps: 500,
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { markTicks: 180 },
       },
@@ -58,7 +71,8 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Counter-Battery',
         subtitle: 'Graze jam',
         summary: 'Grazing a marked enemy’s bullet jams it for 20 ticks (boss turrets: reduced).',
-        bossDpsDeltaBps: 600,
+        bossFloorDeltaBps: 600,
+        bossPeakDeltaBps: 600,
         primitive: 'standard',
         params: { markTicks: 180, jamTicks: 20, jamScaleBps: 0 },
       },
@@ -66,7 +80,8 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Lightning Rod',
         subtitle: 'Capstone — graze launch',
         summary: 'Each graze launches a micro at the shooter now; your next salvo fires one micro fewer.',
-        bossDpsDeltaBps: 800,
+        bossFloorDeltaBps: 800,
+        bossPeakDeltaBps: 800,
         primitive: 'standard',
         params: { markTicks: 180, jamTicks: 20, jamScaleBps: 0, procsPerTick: 1 },
       },
@@ -81,7 +96,8 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Interceptor Micros',
         subtitle: 'Ordnance hunter',
         summary: 'The first micro of each salvo hunts and cuts ordnance within 140 px of you or your partner.',
-        bossDpsDeltaBps: 500,
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { interceptRangeFx: 35_840, cutsOrdnance: true },
       },
@@ -89,7 +105,8 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Picket Line',
         subtitle: 'Loitering screen',
         summary: 'Idle interceptors loiter 40 px ahead for 2 s as an ordnance screen, then dive the nearest foe.',
-        bossDpsDeltaBps: 500,
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { interceptRangeFx: 35_840, cutsOrdnance: true, durationTicks: 120, loiterOffsetFx: 10_240 },
       },
@@ -97,7 +114,8 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Escort Ring',
         subtitle: 'Capstone — drone ring',
         summary: 'Up to 6 drones orbit you and cut ordnance; 3 shield your partner while within 96 px.',
-        bossDpsDeltaBps: 600,
+        bossFloorDeltaBps: 600,
+        bossPeakDeltaBps: 600,
         primitive: 'orbit',
         params: {
           interceptRangeFx: 35_840,

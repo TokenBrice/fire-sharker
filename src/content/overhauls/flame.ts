@@ -3,6 +3,13 @@
 // Owned by the W2 Torch Bulwark seat; first-pass integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024).
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
+/**
+ * Ceiling (bps) on this weapon's build boss target (`T` of the Overhaul boss calibration): a declared floor or peak sum
+ * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). This is the Refit v2 value, kept so live boss
+ * damage is unchanged until the weapon seat retunes it.
+ */
+export const FLAME_BOSS_TARGET_CEILING_BPS = 13_150;
+
 export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   {
     key: 'lance',
@@ -13,7 +20,8 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Jet Lance',
         subtitle: 'Focused jet',
         summary: 'While focused, the cone narrows to 50% with +40% reach and +1 pierce.',
-        bossDpsDeltaBps: 600,
+        bossFloorDeltaBps: 600,
+        bossPeakDeltaBps: 600,
         primitive: 'standard',
         params: { coneBps: 5_000, reachBps: 14_000, pierceBonus: 1 },
       },
@@ -21,7 +29,9 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Heat Build',
         subtitle: 'Held-focus heat',
         summary: 'Every 0.5 s of unbroken Focus adds a heat step (max 4): +20% damage per step vs non-boss. Releasing Focus dumps the heat.',
-        bossDpsDeltaBps: 600,
+        // LANCE heat ramp (D-075): the floor is the rank I share (heat 0), the peak is reached at full heat.
+        bossFloorDeltaBps: 0,
+        bossPeakDeltaBps: 600,
         primitive: 'standard',
         params: { coneBps: 5_000, reachBps: 14_000, pierceBonus: 1, focusHoldTicks: 30, rampMaxBps: 8_000 },
       },
@@ -29,7 +39,9 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'White Heat',
         subtitle: 'Capstone — white-hot jet',
         summary: 'Heat climbs to 8 steps (+160% vs non-boss). At full heat LANCE hits ignite; burning foes burst into fireballs that scorch nearby air.',
-        bossDpsDeltaBps: 1_000,
+        // LANCE heat ramp (D-075): the floor is the rank I share (heat 0), the peak is reached at full heat.
+        bossFloorDeltaBps: 0,
+        bossPeakDeltaBps: 1_000,
         primitive: 'standard',
         params: {
           coneBps: 5_000,
@@ -54,7 +66,8 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Scorched Earth',
         subtitle: 'Burning ground',
         summary: 'Flames leave 3 s of burning ground; ground units and turrets inside burn and cannot fire.',
-        bossDpsDeltaBps: 400,
+        bossFloorDeltaBps: 400,
+        bossPeakDeltaBps: 400,
         primitive: 'standard',
         params: { durationTicks: 180, splashRadiusFx: 5_120, periodTicks: 20, burnDpsSub: 2_400, jamTicks: 20, jamScaleBps: 0 },
       },
@@ -62,7 +75,8 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Slag Anchors',
         subtitle: 'Hold to plant',
         summary: 'Hold still for 0.5 s to plant a slag anchor at your flame tip (max 4); anchors pulse fire and jam the ground.',
-        bossDpsDeltaBps: 500,
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'anchor',
         params: {
           durationTicks: 180,
@@ -83,7 +97,8 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Firewall',
         subtitle: 'Capstone — linked wall',
         summary: 'Anchors link into a wall of fire: air crossing it ignites and enemy bullets crossing a link slow to 65%.',
-        bossDpsDeltaBps: 800,
+        bossFloorDeltaBps: 800,
+        bossPeakDeltaBps: 800,
         primitive: 'anchor',
         params: {
           durationTicks: 180,
@@ -113,7 +128,8 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Ordnance Cutter',
         subtitle: 'Cuts ordnance',
         summary: 'Flames destroy missiles, mines and rockets (never standard bullets).',
-        bossDpsDeltaBps: 500,
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { cutsOrdnance: true },
       },
@@ -121,7 +137,8 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Return to Sender',
         subtitle: 'Reflected ordnance',
         summary: 'Flames touching missiles or rockets send them back at their launcher; cut mines burst against air.',
-        bossDpsDeltaBps: 600,
+        bossFloorDeltaBps: 600,
+        bossPeakDeltaBps: 600,
         primitive: 'standard',
         params: { cutsOrdnance: true, reflectsOrdnance: true, splashRadiusFx: 6_144 },
       },
@@ -129,7 +146,8 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Thermal Aegis Ring',
         subtitle: 'Capstone — cutter ring',
         summary: 'Up to 6 orbiting flame cutters; while your partner is within 96 px the ring circles you both, wider.',
-        bossDpsDeltaBps: 800,
+        bossFloorDeltaBps: 800,
+        bossPeakDeltaBps: 800,
         primitive: 'orbit',
         params: {
           cutsOrdnance: true,

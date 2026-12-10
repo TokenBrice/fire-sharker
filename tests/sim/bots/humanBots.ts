@@ -362,7 +362,7 @@ export function humanRefitPickCommandFor(
       // Humans tend to deepen a family they already picked (rank > 1) and favor straightforward damage.
       const depthBonus = (def.rank - 1) * 250;
       const prefBonus = def.familyIndex === preferredFam ? 120 : 0;
-      const score = def.bossDpsDeltaBps + depthBonus + prefBonus;
+      const score = def.bossPeakDeltaBps + depthBonus + prefBonus;
       if (score > bestScore) {
         bestScore = score;
         bestIdx = i;

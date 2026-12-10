@@ -88,8 +88,12 @@ import {
   WEAPON_FAMILIES_BY_WEAPON,
   WEAPON_UPGRADES,
   WEAPON_UPGRADES_BY_WEAPON,
+  OVERHAUL_BOSS_BAND_MAX_BPS,
+  OVERHAUL_BOSS_BAND_MIN_BPS,
+  OVERHAUL_BOSS_TARGET_CEILING_BPS,
   capstoneCount,
-  declaredBossDpsDeltaBps,
+  declaredBossFloorDeltaBps,
+  declaredBossPeakDeltaBps,
   hasUpgradeBit,
   isLegalUpgradeMask,
   nextRankInFamily,
@@ -476,13 +480,25 @@ const OVERHAUL_FAMILY_KEYS: Record<WeaponId, readonly [string, string, string]> 
 };
 const FAMILY_KINDS = ['focus', 'flight', 'role'] as const;
 
-/** Declared Refit v2 boss ΔDPS (bps) by weapon, ordered by bit 0..8. */
-const EXPECTED_BOSS_DPS: Record<WeaponId, readonly number[]> = {
-  wpn_spread: [600, 600, 1_000, 400, 500, 700, 400, 500, 700],
-  wpn_flame: [600, 600, 1_000, 400, 500, 800, 500, 600, 800],
-  wpn_beam: [700, 700, 900, 500, 500, 700, 500, 500, 700],
-  wpn_seeker: [500, 600, 900, 500, 600, 800, 500, 500, 600],
-  wpn_flamer: [600, 600, 1_000, 400, 500, 800, 500, 600, 800],
+/**
+ * Declared boss ΔDPS (bps) by weapon as `[floor, peak]` pairs, ordered by bit 0..8 (Overhauls v3, D-076). One row per
+ * weapon: each W8b weapon seat edits only its own row. Floor = condition unmet, peak = condition fully met.
+ */
+const EXPECTED_BOSS_DELTAS: Record<WeaponId, readonly (readonly [floor: number, peak: number])[]> = {
+  wpn_spread: [[600, 600], [600, 600], [1_000, 1_000], [400, 400], [500, 500], [700, 700], [400, 400], [500, 500], [700, 700]],
+  wpn_flame: [[600, 600], [0, 600], [0, 1_000], [400, 400], [500, 500], [800, 800], [500, 500], [600, 600], [800, 800]],
+  wpn_beam: [[700, 700], [700, 700], [900, 900], [500, 500], [500, 500], [700, 700], [500, 500], [500, 500], [700, 700]],
+  wpn_seeker: [[500, 500], [600, 600], [900, 900], [500, 500], [600, 600], [800, 800], [500, 500], [500, 500], [600, 600]],
+  wpn_flamer: [[600, 600], [600, 600], [1_000, 1_000], [400, 400], [500, 500], [800, 800], [500, 500], [600, 600], [800, 800]],
+};
+
+/** Ceiling (bps) on each weapon's build boss target (`<W>_BOSS_TARGET_CEILING_BPS`). One row per weapon. */
+const EXPECTED_BOSS_TARGET_CEILING: Record<WeaponId, number> = {
+  wpn_spread: 13_150,
+  wpn_flame: 13_150,
+  wpn_beam: 13_150,
+  wpn_seeker: 12_750,
+  wpn_flamer: 13_150,
 };
 
 /** Simulate deterministic Refit offers (next rank of every unexhausted family) and collect end masks. */
@@ -524,7 +540,8 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
         expect(def.isCapstone).toBe(def.rank === 3);
         expect(def.familyId).toBe(`${WEAPON_PLANES[weaponId].shortKey}_${OVERHAUL_FAMILY_KEYS[weaponId][def.familyIndex]}`);
         expect(id).toBe(`wu_${def.familyId}_${def.rank}`);
-        expect(def.bossDpsDeltaBps).toBe(EXPECTED_BOSS_DPS[weaponId][bit]);
+        expect([def.bossFloorDeltaBps, def.bossPeakDeltaBps], `${id} [floor, peak]`).toEqual(EXPECTED_BOSS_DELTAS[weaponId][bit]);
+        expect(def.bossTargetCeilingBps, `${id} ceiling`).toBe(EXPECTED_BOSS_TARGET_CEILING[weaponId]);
         expect(def.title.length && def.subtitle.length && def.summary.length).toBeGreaterThan(0);
       });
       const fams = WEAPON_FAMILIES_BY_WEAPON[weaponId];
@@ -544,7 +561,9 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
         if (typeof v === 'boolean') continue;
         expect(Number.isInteger(v), `${id}.params.${k}`).toBe(true);
       }
-      expect(Number.isInteger(WEAPON_UPGRADES[id].bossDpsDeltaBps)).toBe(true);
+      expect(Number.isInteger(WEAPON_UPGRADES[id].bossFloorDeltaBps)).toBe(true);
+      expect(Number.isInteger(WEAPON_UPGRADES[id].bossPeakDeltaBps)).toBe(true);
+      expect(Number.isInteger(WEAPON_UPGRADES[id].bossTargetCeilingBps)).toBe(true);
     }
   });
 
@@ -576,12 +595,22 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
         expect(isLegalUpgradeMask(mask)).toBe(true);
         expect(upgradeCount(mask)).toBe(5);
         expect(capstoneCount(mask)).toBeLessThanOrEqual(1);
-        expect(BPS_ONE + declaredBossDpsDeltaBps(weaponId, mask)).toBeLessThanOrEqual(OVERHAUL_BOSS_BUDGET_BPS);
+        // D-076: both declared states of every end build sit inside the [0.85×, 1.60×] band.
+        for (const declared of [declaredBossFloorDeltaBps(weaponId, mask), declaredBossPeakDeltaBps(weaponId, mask)]) {
+          expect(BPS_ONE + declared, `${weaponId} 0b${mask.toString(2)}`).toBeGreaterThanOrEqual(OVERHAUL_BOSS_BAND_MIN_BPS);
+          expect(BPS_ONE + declared, `${weaponId} 0b${mask.toString(2)}`).toBeLessThanOrEqual(OVERHAUL_BOSS_BAND_MAX_BPS);
+        }
       }
       total += builds.size;
     }
     expect(total).toBe(60);
     expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(14_500);
+    expect([OVERHAUL_BOSS_BAND_MIN_BPS, OVERHAUL_BOSS_BAND_MAX_BPS]).toEqual([8_500, 16_000]);
+    // Each weapon's target ceiling stays inside the band and is shared by all 9 of its cards.
+    for (const weaponId of ALL_WEAPONS) {
+      expect(OVERHAUL_BOSS_TARGET_CEILING_BPS[weaponId], weaponId).toBeGreaterThanOrEqual(BPS_ONE);
+      expect(OVERHAUL_BOSS_TARGET_CEILING_BPS[weaponId], weaponId).toBeLessThanOrEqual(OVERHAUL_BOSS_BAND_MAX_BPS);
+    }
   });
 
   it('isLegalUpgradeMask rejects rank gaps, >5 picks, 2 Capstones and out-of-range bits', () => {

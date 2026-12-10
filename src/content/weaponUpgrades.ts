@@ -7,14 +7,17 @@
 // 2 = ROLE (side system, co-op angle). Each weapon's card seeds live in `./overhauls/<weapon>.ts`; this
 // module keeps the types, helpers and catalog assembly.
 //
-// `bossDpsDeltaBps` is each card's declared NET single-target boss ΔDPS (the Overhaul boss calibration
-// target); `params` carries every structured integer tuning value the weapon behaviors consume.
+// Each card declares its NET single-target boss ΔDPS in two states (Overhauls v3, D-076): `bossFloorDeltaBps`
+// with the card's condition unmet and `bossPeakDeltaBps` with it fully met. A build's boss calibration target is
+// `BPS_ONE + Σ floor` at condition 0 and `BPS_ONE + Σ peak` at condition 10_000, interpolated linearly between
+// (`overhaulBossTargetBps` in `src/sim/systems/weapons/shared.ts`). `params` carries every structured integer
+// tuning value the weapon behaviors consume.
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
-import { BEAM_OVERHAUL_SEEDS } from './overhauls/beam';
-import { FLAME_OVERHAUL_SEEDS } from './overhauls/flame';
-import { FLAMER_OVERHAUL_SEEDS } from './overhauls/flamer';
-import { SEEKER_OVERHAUL_SEEDS } from './overhauls/seeker';
-import { SPREAD_OVERHAUL_SEEDS } from './overhauls/spread';
+import { BEAM_BOSS_TARGET_CEILING_BPS, BEAM_OVERHAUL_SEEDS } from './overhauls/beam';
+import { FLAME_BOSS_TARGET_CEILING_BPS, FLAME_OVERHAUL_SEEDS } from './overhauls/flame';
+import { FLAMER_BOSS_TARGET_CEILING_BPS, FLAMER_OVERHAUL_SEEDS } from './overhauls/flamer';
+import { SEEKER_BOSS_TARGET_CEILING_BPS, SEEKER_OVERHAUL_SEEDS } from './overhauls/seeker';
+import { SPREAD_BOSS_TARGET_CEILING_BPS, SPREAD_OVERHAUL_SEEDS } from './overhauls/spread';
 import type { WeaponId } from './types';
 
 export type UpgradeRank = 1 | 2 | 3;
@@ -266,14 +269,24 @@ export interface WeaponUpgradeDef {
   readonly subtitle: string;
   /** Concise mechanical summary shown on the Refit card. */
   readonly summary: string;
-  /** Declared net single-target boss ΔDPS (bps). */
-  readonly bossDpsDeltaBps: number;
+  /** Declared net single-target boss ΔDPS (bps, signed) with the card's condition unmet (condition 0). */
+  readonly bossFloorDeltaBps: number;
+  /** Declared net single-target boss ΔDPS (bps, signed) with the card's condition fully met (condition 10_000). */
+  readonly bossPeakDeltaBps: number;
+  /**
+   * Weapon-wide ceiling (bps) on the build's boss calibration target, the same on all 9 cards of a weapon (from
+   * `<W>_BOSS_TARGET_CEILING_BPS` in `./overhauls/<weapon>.ts`). At most `OVERHAUL_BOSS_BAND_MAX_BPS`.
+   */
+  readonly bossTargetCeilingBps: number;
   readonly primitive: OverhaulPrimitive;
   readonly params: OverhaulParams;
 }
 
 /** Runtime safety rail on total Overhaul boss-DPS scaling (`1.45×`). */
 export const OVERHAUL_BOSS_BUDGET_BPS = 14_500;
+/** D-076 boss band per legal build, both condition states and both focus states: `[0.85×, 1.60×]` of the bare plane. */
+export const OVERHAUL_BOSS_BAND_MIN_BPS = 8_500;
+export const OVERHAUL_BOSS_BAND_MAX_BPS = 16_000;
 /** Overhaul picks per full run (Core S1–S5 / Classic odd stages 1/3/5/7/9). */
 export const MAX_OVERHAUL_PICKS = 5;
 export const MAX_CAPSTONES_PER_RUN = 1;
@@ -289,7 +302,10 @@ export interface OverhaulCardSeed {
   readonly title: string;
   readonly subtitle: string;
   readonly summary: string;
-  readonly bossDpsDeltaBps: number;
+  /** Boss ΔDPS (bps, signed) with the card's condition unmet. Costs that cut boss damage make it negative. */
+  readonly bossFloorDeltaBps: number;
+  /** Boss ΔDPS (bps, signed) with the card's condition fully met. Equal to the floor for an unconditional card. */
+  readonly bossPeakDeltaBps: number;
   readonly primitive: OverhaulPrimitive;
   readonly params: OverhaulParams;
 }
@@ -311,6 +327,15 @@ const FAMILY_SEEDS: Readonly<Record<WeaponId, OverhaulFamilySeeds>> = {
   wpn_beam: BEAM_OVERHAUL_SEEDS,
   wpn_seeker: SEEKER_OVERHAUL_SEEDS,
   wpn_flamer: FLAMER_OVERHAUL_SEEDS,
+};
+
+/** Per-weapon ceiling on the build's boss calibration target (seat-owned, `./overhauls/<weapon>.ts`). */
+export const OVERHAUL_BOSS_TARGET_CEILING_BPS: Readonly<Record<WeaponId, number>> = {
+  wpn_spread: SPREAD_BOSS_TARGET_CEILING_BPS,
+  wpn_flame: FLAME_BOSS_TARGET_CEILING_BPS,
+  wpn_beam: BEAM_BOSS_TARGET_CEILING_BPS,
+  wpn_seeker: SEEKER_BOSS_TARGET_CEILING_BPS,
+  wpn_flamer: FLAMER_BOSS_TARGET_CEILING_BPS,
 };
 
 /** Family grammar by index. */
@@ -362,7 +387,9 @@ function buildCatalog(): {
           title: seed.title,
           subtitle: seed.subtitle,
           summary: seed.summary,
-          bossDpsDeltaBps: seed.bossDpsDeltaBps,
+          bossFloorDeltaBps: seed.bossFloorDeltaBps,
+          bossPeakDeltaBps: seed.bossPeakDeltaBps,
+          bossTargetCeilingBps: OVERHAUL_BOSS_TARGET_CEILING_BPS[weaponId],
           primitive: seed.primitive,
           params: seed.params,
         };
@@ -473,13 +500,24 @@ export function isLegalUpgradeMask(mask: number): boolean {
   return upgradeCount(mask) <= MAX_OVERHAUL_PICKS && capstoneCount(mask) <= MAX_CAPSTONES_PER_RUN;
 }
 
-/** Sum of declared `bossDpsDeltaBps` across owned cards. */
-export function declaredBossDpsDeltaBps(weaponId: WeaponId, mask: number): number {
+/** Sum of declared `bossFloorDeltaBps` across owned cards (the build's boss ΔDPS with every condition unmet). */
+export function declaredBossFloorDeltaBps(weaponId: WeaponId, mask: number): number {
   let sum = 0;
   for (let bit = 0; bit < 9; bit++) {
     if (!hasUpgradeBit(mask, bit)) continue;
     const def = upgradeForBit(weaponId, bit);
-    if (def !== null) sum += def.bossDpsDeltaBps;
+    if (def !== null) sum += def.bossFloorDeltaBps;
+  }
+  return sum;
+}
+
+/** Sum of declared `bossPeakDeltaBps` across owned cards (the build's boss ΔDPS with every condition fully met). */
+export function declaredBossPeakDeltaBps(weaponId: WeaponId, mask: number): number {
+  let sum = 0;
+  for (let bit = 0; bit < 9; bit++) {
+    if (!hasUpgradeBit(mask, bit)) continue;
+    const def = upgradeForBit(weaponId, bit);
+    if (def !== null) sum += def.bossPeakDeltaBps;
   }
   return sum;
 }

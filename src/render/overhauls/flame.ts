@@ -192,11 +192,12 @@ function drawHeatGauge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, max
  * Heated jets: a translucent core over every heated primary that whitens one readable step per heat step (ember-gold
  * at heat 1, cream-white at the build's full heat), growing slightly with it.
  */
-function drawHeatedJets(frame: OverhaulRenderFrame, pilot: number, max: number): void {
+function drawHeatedJets(frame: OverhaulRenderFrame, pilot: number): void {
   const { g, scale, colors, alpha } = frame;
   for (const s of frame.world.pools.playerShots) {
-    if (!s.active || s.pilot !== pilot || s.heatSteps <= 0 || s.genDepth !== 0 || s.shotBehavior !== SHOT_BEHAVIOR.STANDARD) continue;
-    const t = Math.min(1, s.heatSteps / max);
+    // The sim stamps LANCE heat as the shot's Overhaul condition level (`heat × 10_000 / maxHeat`).
+    if (!s.active || s.pilot !== pilot || s.conditionBps <= 0 || s.genDepth !== 0 || s.shotBehavior !== SHOT_BEHAVIOR.STANDARD) continue;
+    const t = Math.min(1, s.conditionBps / 10_000);
     const x = px(s.prevX + (s.x - s.prevX) * alpha) * scale;
     const y = px(s.prevY + (s.y - s.prevY) * alpha) * scale;
     const r = (1 + 1.5 * t) * scale;
@@ -260,7 +261,7 @@ export function drawFlameOverhauls(frame: OverhaulRenderFrame): void {
     if ((mask & BIT.napalm3) !== 0) drawFirewall(frame, p.pilot);
     if ((mask & BIT.backdraft3) !== 0) drawAegisLink(frame, p);
     const max = heatMax(mask);
-    if (max > 0) drawHeatedJets(frame, p.pilot, max);
+    if (max > 0) drawHeatedJets(frame, p.pilot);
     if ((mask & BIT.lance3) !== 0) drawWhiteHeatBurns(frame, p.pilot);
     if (!local) continue;
     if ((mask & BIT.napalm2) !== 0) drawStillCharge(frame, p);
