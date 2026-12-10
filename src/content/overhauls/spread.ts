@@ -33,7 +33,7 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Overpressure',
         subtitle: 'Point-blank JAM',
-        summary: 'Choked hits within 64 px JAM foes for 90 ticks and shove air back 12 px (boss parts: JAM rule).',
+        summary: 'Focused hits within 64 px JAM foes for 90 ticks and shove air back 12 px (boss parts: JAM rule).',
         bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 1_000,
         primitive: 'standard',

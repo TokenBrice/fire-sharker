@@ -3,8 +3,8 @@
  * (docs/plans/overhauls-v3.md §4).
  *
  *   BUCKSHOT   (FOCUS)  I Choke (focus chokes the fan to 10°: +60% within 64 px of the target's hull; focused pellets
- *                       fizzle past 120 px) → II Overpressure (choked hits within 64 px JAM for 90 t and shove air
- *                       back, 12 px per full volley) → III Breach Cannon (focused with a target ahead within 96 px:
+ *                       fizzle past 120 px) → II Overpressure (focused hits within 64 px, the Breach slug included,
+ *                       JAM for 90 t and shove air back, 12 px per full volley) → III Breach Cannon (focused with a target ahead within 96 px:
  *                       one ×3 armor-breaking slug whose overkill carries into the next part; the unfocused fan
  *                       deals −30%).
  *   SLIPSTREAM (FLIGHT) I Kinetic Fan (the unfocused fan leans up to 35° into the strafe; climbing volleys fly +60%
@@ -116,6 +116,11 @@ const BLADE_REARM_TICKS = 16;
 const CURTAIN_FORM_TICKS = 8;
 const CURTAIN_ROW_SNAP_FX = 6_144;
 const CURTAIN_PAD_FX = 2_048;
+/**
+ * Flak Curtain: a partner shot that already took its +30% carries this mark in `orbitCenterPilot` (a field only ORBIT
+ * shots read; the bonus only goes to STANDARD shots), so a looping homing shot never stacks it.
+ */
+const CURTAIN_BOOSTED_MARK = -2;
 /** Flak Curtain: boss condition distance fallback (muzzle → part hull) when no Flak III card is owned. */
 const FLAK_NEAR_FALLBACK_FX = 32_768;
 
@@ -383,7 +388,7 @@ function plantPuff(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, x: number,
 
 /**
  * Flak Screen: every enemy ordnance round with one of `p`'s pellets inside 24 px is cut; that pellet airbursts and
- * blasts stage air within 24 px (Flak Puffs: and leaves a puff).
+ * blasts stage air within 24 px (Flak Puffs: and leaves a puff). The Breach slug is not a pellet: it never airbursts.
  */
 function stepFlakScreen(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rankRole: number, volleySub: number): void {
   const prm = spreadParams(ctx.tables, FAMILY_ROLE, 1);
@@ -395,7 +400,8 @@ function stepFlakScreen(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rankR
     if (!b.active || b.ordnanceKind === 'none') continue;
     for (const s of shots) {
       const pellet = s as V07ShotSlotView;
-      if (!isOwnPellet(pellet, p.pilot) || !fxWithinRadius(pellet.x, pellet.y, b.x, b.y, triggerR + b.radiusFx)) continue;
+      if (!isOwnPellet(pellet, p.pilot) || pellet.shotClass === BREACH_SLUG_CLASS) continue;
+      if (!fxWithinRadius(pellet.x, pellet.y, b.x, b.y, triggerR + b.radiusFx)) continue;
       const bx = b.x;
       const by = b.y;
       if (!ctx.cutOrdnance(p, b)) break;
@@ -491,8 +497,10 @@ function stepCurtain(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, volleySu
   for (const s of ctx.world.pools.playerShots) {
     const shot = s as V07ShotSlotView;
     if (!shot.active || shot.pilot === p.pilot || shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD || shot.isInterceptor) continue;
+    if (shot.orbitCenterPilot === CURTAIN_BOOSTED_MARK) continue;
     if (shot.prevY <= y || shot.y > y || shot.x < x0 || shot.x > x1) continue;
     shot.damageSub = scaleBps(shot.damageSub, bonus);
+    shot.orbitCenterPilot = CURTAIN_BOOSTED_MARK;
   }
 }
 
@@ -551,13 +559,21 @@ function cardFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mas
   return e;
 }
 
-/** Breach slug expectation (−1 when the slug does not fire): the ×3 slug on the straight-ahead lane in breach range. */
+/** The Breach slug's whole per-volley damage (`× BPS_ONE`): ×3 of the tier volley. */
+function breachSlugVolleySub(tables: V07WeaponTables, tierDef: WeaponTierDef): number {
+  return scaleBps(tierTotalSub(tierDef), breachSlugDamageBps(tables)) * BPS_ONE;
+}
+
+/**
+ * Geometric Breach slug expectation (−1 when the slug would not fire at this part alone): the ×3 slug on the
+ * straight-ahead lane in breach range. A real slug hit never comes here (see `bossVolleyExpectation`).
+ */
 function breachSlugExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, geo: BossHitGeometry): number {
   if (geo.ty >= geo.cy || !fxWithinRadius(geo.cx, geo.cy, geo.tx, geo.ty, breachRangeFx(tables) + geo.tr)) return -1;
   const centre = tierDef.emitters[0]!;
   const reach = laneCenterReachFx(breachSlugRangeFx(tables, centre), centre.speedFx, 0, BREACH_SLUG_RADIUS_FX);
   if (!laneHitsTarget(geo.cx, geo.cy - centre.muzzleOffsetFx, ANGLE_UP, BREACH_SLUG_RADIUS_FX, reach, geo)) return 0;
-  return scaleBps(tierTotalSub(tierDef), breachSlugDamageBps(tables)) * BPS_ONE;
+  return breachSlugVolleySub(tables, tierDef);
 }
 
 /** Declared condition swing (`Σ peak − Σ floor`, bps) of the owned ranks of `family`. */
@@ -623,9 +639,9 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   onShotHit(ctx, p, shot, enemy) {
-    // Overpressure: choked hits within 64 px of the target's hull JAM it (boss parts by the JAM rule; cores never) and
-    // shove stage air along the pellets' flight, 12 px per full volley.
-    if (!shot.firedFocused || !isPrimary(shot) || shot.shotClass === BREACH_SLUG_CLASS) return;
+    // Overpressure: focused hits (choked pellets and the Breach slug) within 64 px of the target's hull JAM it (boss
+    // parts by the JAM rule; cores never) and shove stage air along the flight, 12 px per full volley (a slug is one).
+    if (!shot.firedFocused || !isPrimary(shot)) return;
     if (ownedRank(shot.upgradeMask, FAMILY_FOCUS) < 2) return;
     const prm = spreadParams(ctx.tables, FAMILY_FOCUS, 2);
     if (!fxWithinRadius(shot.originX, shot.originY, enemy.x, enemy.y, (prm.closeRangeFx ?? 0) + enemy.radiusFx)) return;
@@ -725,11 +741,16 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     return divTrunc(level, total);
   },
 
-  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused) {
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, shotClass) {
     if (mask === 0) return fanVolleyExpectation(tierDef, BPS_ONE, BPS_ONE, 0, geo);
     if (focused && ownedRank(mask, FAMILY_FOCUS) >= 3) {
-      const slug = breachSlugExpectation(tables, tierDef, geo);
-      if (slug >= 0) return slug;
+      // A real hit models the volley that flew: whatever triggered it (this part or a stage add within 96 px), a slug
+      // hit is the whole ×3 slug and a pellet hit is the choked fan. Geometric queries pick by this part's range.
+      if (shotClass === BREACH_SLUG_CLASS) return breachSlugVolleySub(tables, tierDef);
+      if (shotClass === undefined) {
+        const slug = breachSlugExpectation(tables, tierDef, geo);
+        if (slug >= 0) return slug;
+      }
     }
     return cardFanExpectation(tables, tierDef, mask, focused, geo);
   },

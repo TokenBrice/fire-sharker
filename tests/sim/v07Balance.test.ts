@@ -427,11 +427,11 @@ function withForcedCondition<T>(weaponId: WeaponId, conditionBps: number, measur
  * Realized boss-part damage (SubHp) over `DPS_MEASURE_TICKS` of held FIRE (plus FOCUS when `focused`) against a
  * pinned, armor-free boss turret, with every boss hit at Overhaul condition `conditionBps` (default: the peak).
  */
-function measureBossPartDamage(weaponId: WeaponId, mask: number, distPx: number, focused = false, conditionBps = 10_000): number {
-  return withForcedCondition(weaponId, conditionBps, () => measureBossPartDamageLive(weaponId, mask, distPx, focused));
+function measureBossPartDamage(weaponId: WeaponId, mask: number, distPx: number, focused = false, conditionBps = 10_000, dxPx = 0): number {
+  return withForcedCondition(weaponId, conditionBps, () => measureBossPartDamageLive(weaponId, mask, distPx, focused, dxPx));
 }
 
-function measureBossPartDamageLive(weaponId: WeaponId, mask: number, distPx: number, focused: boolean): number {
+function measureBossPartDamageLive(weaponId: WeaponId, mask: number, distPx: number, focused: boolean, dxPx = 0): number {
   const init = createV07WorldInit({ seed: 42, sectorId: 'sec_1_emerald_foothills', weapons: [weaponId, null], startWeaponLevel: DPS_LEVEL, registry: QUIET_REGISTRY });
   const world = createWorldState({ ...init, registry: QUIET_REGISTRY });
   world.timeline.takeoffTicksRemaining = 0;
@@ -446,7 +446,7 @@ function measureBossPartDamageLive(weaponId: WeaponId, mask: number, distPx: num
   part.enemyId = 'enemy_scout_fighter';
   part.layer = 'air';
   part.path = 'straight';
-  const ex = px;
+  const ex = px + fxFromInt(dxPx);
   const ey = fxFromInt(PLAYER_Y_PX - distPx);
   part.x = ex;
   part.y = ey;
@@ -542,3 +542,25 @@ describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in 
   });
 });
 
+describe('Overhaul boss calibration at the fringe of reach (D-076: E(0) = 0 must not drop fire-time cost normalisation)', () => {
+  // The analytic lane test calls the bare volley a miss while the real volley grazes the part at the edge of its reach:
+  // the build must still realize [0.85×, 1.60×] of the bare plane there, floor and peak.
+  const FRINGE_CELLS: readonly { readonly label: string; readonly weaponId: WeaponId; readonly mask: number; readonly distPx: number; readonly dxPx: number }[] = [
+    { label: 'Torch LANCE I–III', weaponId: 'wpn_flame', mask: 0b000_000_111, distPx: 260, dxPx: 100 },
+    { label: 'Torch LANCE I–III + BACKDRAFT I–II', weaponId: 'wpn_flame', mask: 0b011_000_111, distPx: 260, dxPx: 100 },
+    { label: 'Torch LANCE I–II + BACKDRAFT I–III', weaponId: 'wpn_flame', mask: 0b111_000_011, distPx: 260, dxPx: 100 },
+  ];
+
+  it.each(FRINGE_CELLS)('$label unfocused, part @$distPx px / $dxPx px off-axis: floor and peak inside the band', ({ weaponId, mask, distPx, dxPx }) => {
+    const bare = measureBossPartDamage(weaponId, 0, distPx, false, 10_000, dxPx);
+    expect(bare, 'the bare plane reaches the part').toBeGreaterThan(0);
+    for (const [state, conditionBps] of CONDITION_STATES) {
+      const dmg = measureBossPartDamage(weaponId, mask, distPx, false, conditionBps, dxPx);
+      const ratio = dmg / bare;
+      const label = `${weaponId} 0b${mask.toString(2)} @${distPx}px dx${dxPx} ${state} ratio ${ratio.toFixed(3)}`;
+      expect(dmg, `${label}: the build reaches the part`).toBeGreaterThan(0);
+      expect(ratio, label).toBeGreaterThanOrEqual(DPS_RATIO_MIN);
+      expect(ratio, label).toBeLessThanOrEqual(DPS_RATIO_MAX);
+    }
+  }, 60_000);
+});

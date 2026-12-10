@@ -234,6 +234,14 @@ export function applyOverhaulBossBudget(
 const BOSS_GEO_DIR_LEN = 256;
 /** Per-hit calibration never exceeds `4 × T` (guards analytic near-misses against wildly concentrated geometry). */
 const BOSS_HIT_SCALE_MAX_T_MULT = 4;
+/**
+ * Fringe-of-reach fallback: when the analytic model calls the bare tier a miss (`E(0) = 0`) on a part the real volley
+ * did hit, both expectations are re-taken on the part's hull widened by 4 px steps (up to 32 px) until both land, so
+ * the build's fire-time costs and bonuses stay normalised instead of the target applying to the raw hit. A build-only
+ * miss (`E(0) > 0 = E(mask)`) keeps the target as-is.
+ */
+const BOSS_FRINGE_PAD_FX = 1_024;
+const BOSS_FRINGE_PAD_STEPS = 8;
 
 /** Σ declared boss ΔDPS (bps) of every owned card of `mask`: the peak deltas when `peak`, else the floor deltas. */
 function declaredBossDeltaSumBps(tables: V07WeaponTables, weaponId: WeaponId, mask: number, peak: boolean): number {
@@ -413,6 +421,7 @@ interface BossScaleCacheEntry {
   level: number;
   mask: number;
   focused: boolean;
+  shotClass: number;
   cx: number;
   cy: number;
   tx: number;
@@ -422,8 +431,8 @@ interface BossScaleCacheEntry {
 }
 
 const BOSS_SCALE_CACHE: [BossScaleCacheEntry, BossScaleCacheEntry] = [
-  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
-  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
 ];
 
 /** `|shotOrigin - off - owner|` snap: returns the candidate lane offset that best explains the shot's origin. */
@@ -488,6 +497,7 @@ export function overhaulBossHitScaleBps(
     entry.level === shot.weaponLevel &&
     entry.mask === mask &&
     entry.focused === focused &&
+    entry.shotClass === shot.shotClass &&
     entry.cx === cx &&
     entry.cy === cy &&
     entry.tx === e.x &&
@@ -502,9 +512,16 @@ export function overhaulBossHitScaleBps(
   BOSS_GEO.ty = e.y;
   BOSS_GEO.tr = e.radiusFx;
   const target = overhaulBossPeakTargetBps(tables, shot.weaponId, mask);
-  const e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-  const e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused);
-  // Outside the bare tier's analytic reach (or an analytic near-miss) the honest multiplier applies as-is.
+  let e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
+  let e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass);
+  // The bare tier's analytic near-miss at the fringe of reach: widen the hull until both volleys land.
+  const fringe = e0 <= 0;
+  for (let step = 1; fringe && step <= BOSS_FRINGE_PAD_STEPS && (e0 <= 0 || e1 <= 0); step++) {
+    BOSS_GEO.tr = e.radiusFx + step * BOSS_FRINGE_PAD_FX;
+    e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
+    e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass);
+  }
+  // Still a miss for either volley (far outside the bare tier's analytic reach): the honest multiplier applies as-is.
   const scale = e0 <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * e0, e1), target * BOSS_HIT_SCALE_MAX_T_MULT);
   entry.valid = true;
   entry.tables = tables;
@@ -512,6 +529,7 @@ export function overhaulBossHitScaleBps(
   entry.level = shot.weaponLevel;
   entry.mask = mask;
   entry.focused = focused;
+  entry.shotClass = shot.shotClass;
   entry.cx = cx;
   entry.cy = cy;
   entry.tx = e.x;

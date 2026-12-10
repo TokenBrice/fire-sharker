@@ -281,6 +281,33 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(part.jamUntilTick - part.jamImmuneUntilTick).toBe(-120);
   });
 
+  it('Breach Cannon keeps Overpressure: a slug hit within 64 px JAMs and shoves; beyond 64 px it does neither', () => {
+    for (const [distPx, jams] of [
+      [40, true],
+      [85, false],
+    ] as const) {
+      const world = makeWorld(fam(0, 3));
+      const e = spawnEnemy(world, 135, 330 - distPx, { radiusPx: 8 });
+      const y0 = e.y;
+      let jammedAt = -1;
+      for (let t = 0; t < 12; t++) {
+        stepWorld(world, FOCUS, 0, QUIET);
+        if (jammedAt < 0 && enemyJammedAt(e, world.tick)) jammedAt = world.tick;
+        e.vx = 0;
+        e.vy = 0;
+      }
+      expect(ownShots(world).some((s) => s.shotClass === BREACH_SLUG_CLASS), `${distPx}px fires slugs`).toBe(true);
+      expect(jammedAt >= 0, `${distPx}px jam`).toBe(jams);
+      if (jams) {
+        expect(e.jamUntilTick - jammedAt).toBeGreaterThanOrEqual(88);
+        // Every slug carries a full volley: 12 px per hit.
+        expect(y0 - e.y, 'shoved').toBeGreaterThanOrEqual(12 * PX);
+      } else {
+        expect(e.y).toBe(y0);
+      }
+    }
+  });
+
   it('Breach Cannon: with a target ahead within 96 px the focused volley fuses into one ×3 armor-breaking slug', () => {
     const world = makeWorld(fam(0, 3));
     spawnEnemy(world, 135, 250, { radiusPx: 10 });
@@ -546,6 +573,36 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
     expect(far.hpSub).toBe(hp);
   });
 
+  it('Flak Screen never airbursts the Breach slug: it flies on through ordnance to its target', () => {
+    const world = makeWorld(fam(0, 3) | bit('wu_spread_flak_1'));
+    const ctx = getOverhaulContext(world, TABLES);
+    const missile = spawnOrdnance(world, 135, 290);
+    const slug = makePellet(world, 135, 295, { focused: true, slug: true });
+    const pellet = makePellet(world, 195, 295, { focused: true });
+    const missile2 = spawnOrdnance(world, 195, 290);
+    SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
+    expect(slug.active).toBe(true);
+    expect(missile.active).toBe(true);
+    // A pellet beside it still airbursts.
+    expect(pellet.active).toBe(false);
+    expect(missile2.active).toBe(false);
+    // Live: a slug fired at a unit with a rocket 40 px ahead of the plane deals its full damage.
+    const live = (withRocket: boolean): number => {
+      const w = makeWorld(fam(0, 3) | bit('wu_spread_flak_1'));
+      const target = spawnEnemy(w, 135, 260, { radiusPx: 10 });
+      if (withRocket) spawnOrdnance(w, 135, 290);
+      const hp = target.hpSub;
+      stepWorld(w, FOCUS, 0, QUIET);
+      for (let t = 0; t < 10; t++) {
+        stepWorld(w, 0, 0, QUIET);
+        pin([target], [target.spawnX], [target.spawnY]);
+      }
+      return hp - target.hpSub;
+    };
+    expect(live(false)).toBeGreaterThan(0);
+    expect(live(true)).toBe(live(false));
+  });
+
   it('Flak Puffs: an airburst leaves a 90-tick puff that slows enemy bullets to 50% and burns air, never ground units', () => {
     const { world } = flakRun(fam(2, 2));
     const regs = world.players[0].overhaulRegs;
@@ -620,6 +677,16 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
       shot.y -= 6 * PX;
       SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
       expect(shot.damageSub).toBe(bossActive ? 1_000 : 1_300);
+      // A looping (homing) shot that dives back under the line and crosses it upward again still holds one bonus.
+      for (let loop = 0; loop < 3; loop++) {
+        shot.prevY = shot.y;
+        shot.y = fxFromInt(156);
+        SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
+        shot.prevY = shot.y;
+        shot.y = fxFromInt(146);
+        SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
+        expect(shot.damageSub, `loop ${loop}`).toBe(bossActive ? 1_000 : 1_300);
+      }
     }
   });
 
@@ -736,23 +803,33 @@ describe('declared boss floor → peak of every legal end build', () => {
   });
 });
 
-/** Realized boss-part damage over 300 ticks of held fire at a pinned 20 px part (as in `v07Balance`). */
-function bossDamage(mask: number, distPx: number, focused: boolean, dxPx = 0): number {
+/**
+ * Realized boss-part damage over 300 ticks of held fire at a pinned 20 px part (as in `v07Balance`). `add` pins a
+ * stage air unit (`dxPx`, `distPx` ahead of the plane) that stays alive the whole run; only the part is measured.
+ */
+function bossDamage(mask: number, distPx: number, focused: boolean, dxPx = 0, add?: { dxPx: number; distPx: number }, extraInput = 0): number {
   const world = makeWorld(mask, { yPx: 346 });
   const p = world.players[0];
   const px = p.x;
   const py = p.y;
   const part = spawnEnemy(world, 135 + dxPx, 346 - distPx, { radiusPx: 20, bossPart: true });
+  const stage = add === undefined ? null : spawnEnemy(world, 135 + add.dxPx, 346 - add.distPx, { radiusPx: 10 });
   const ex = part.x;
   const ey = part.y;
   let measured = 0;
   for (let t = 0; t < 360; t++) {
     const before = part.hpSub;
-    stepWorld(world, focused ? FOCUS : FIRE, 0, QUIET);
+    stepWorld(world, (focused ? FOCUS : FIRE) | extraInput, 0, QUIET);
     if (t >= 60) measured += before - part.hpSub;
     pin([part], [ex], [ey]);
     part.active = true;
     part.hpSub = 2_000_000_000;
+    if (stage !== null) {
+      pin([stage], [stage.spawnX], [stage.spawnY]);
+      stage.active = true;
+      stage.hpSub = 2_000_000_000;
+      stage.jamUntilTick = 0;
+    }
     p.x = px;
     p.y = py;
   }
@@ -824,6 +901,31 @@ describe('realized boss band (D-076) and determinism', () => {
     geo.ty = fxFromInt(346 - 140);
     expect(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, fam(0, 3), geo, true)).toBe(LV6_VOLLEY_SUB * BPS_ONE);
   });
+
+  it('Breach slug fired at a stage add within 96 px but striking a boss part beyond it stays inside the band (slug model)', () => {
+    // The add (off the centre lane, so the bare fan still reaches the part) triggers the slug; the part sits past the
+    // 96 px trigger, so the hit must be calibrated as the slug, not as the choked fan the part alone would have drawn.
+    for (const mask of [fam(0, 3), fam(0, 3) | fam(1, 1), fam(0, 3) | fam(1, 2)]) {
+      for (const [addDist, addDx, partDist] of [
+        [50, 30, 120],
+        [60, -30, 130],
+        [70, 30, 140],
+        [55, -25, 125],
+      ] as const) {
+        const add = { dxPx: addDx, distPx: addDist };
+        // Held still (the floor side) and strafing (SLIPSTREAM moving: the peak side; the plane is re-pinned each tick).
+        for (const extra of [0, INPUT_BIT.RIGHT]) {
+          const bare = bossDamage(0, partDist, true, 0, add, extra);
+          const dmg = bossDamage(mask, partDist, true, 0, add, extra);
+          const ratio = dmg / bare;
+          const label = `mask 0b${mask.toString(2)} add @${addDist}px dx${addDx}, part @${partDist}px ${extra === 0 ? 'still' : 'moving'} ratio ${ratio.toFixed(3)}`;
+          expect(dmg, label).toBeGreaterThan(0);
+          expect(ratio, label).toBeGreaterThanOrEqual(0.85);
+          expect(ratio, label).toBeLessThanOrEqual(1.6);
+        }
+      }
+    }
+  }, 90_000);
 
   it('two identical co-op runs with every family in play hash identically', () => {
     const run = (): number[] => {

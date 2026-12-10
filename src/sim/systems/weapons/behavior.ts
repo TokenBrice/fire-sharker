@@ -518,7 +518,9 @@ export interface WeaponBehaviorHandler {
    * interpolated between the build's floor and peak by the hit's condition level. `E` models geometry and cadence
    * only: a condition-dependent damage swing belongs to the floor / peak declaration, never to `E`.
    * `focused` selects the volley the pilot fires in that FOCUS state (cards may change focused fire only);
-   * `mask = 0` must not depend on it.
+   * `mask = 0` must not depend on it. `shotClass` is the striking shot's class when the calibration models a real hit
+   * (omitted for a purely geometric query): a handler whose volley shape is chosen at fire time by something other
+   * than this part (e.g. a slug triggered by another target) may read it to model the volley that really flew.
    */
   bossVolleyExpectation(
     tables: V07WeaponTables,
@@ -527,6 +529,7 @@ export interface WeaponBehaviorHandler {
     mask: number,
     geo: BossHitGeometry,
     focused: boolean,
+    shotClass?: number,
   ): number;
 }
 
