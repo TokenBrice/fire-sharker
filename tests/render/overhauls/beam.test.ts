@@ -8,8 +8,11 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { WEAPON_UPGRADES, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import { fxFromInt } from '@sim/math/fixed';
-import { allocEnemy } from '@sim/state/pools';
+import { allocEnemy, slowFieldScaleAt } from '@sim/state/pools';
 import { createWorldState, type WorldState } from '@sim/state/world';
+import { getLiveOverhaulContext } from '@sim/systems/combat';
+import { clearSlowFields } from '@sim/systems/overhaulCore';
+import { BEAM_BEHAVIOR } from '@sim/systems/weapons/beam';
 import { drawBeamOverhauls } from '@render/overhauls/beam';
 import type { OverhaulRenderFrame } from '@render/overhauls/types';
 import { RUNTIME_COLORS } from '@render/vfx';
@@ -68,6 +71,41 @@ function frame(w: WorldState, g: Graphics, reducedFlash = false): OverhaulRender
 
 /** Packed Tesla node (mirrors the sim register layout: `ttl << 18 | yPx << 9 | xPx`). */
 const node = (xPx: number, yPx: number, ttl: number): number => (ttl << 18) | (yPx << 9) | xPx;
+
+/** One sim tick of pilot 0's card hook: rebuilds the slow fields its Tesla arcs and nodes really register. */
+function simTesla(w: WorldState): void {
+  clearSlowFields(w);
+  BEAM_BEHAVIOR.stepPilot(getLiveOverhaulContext(w, CONTENT_REGISTRY), w.players[0]);
+}
+
+/** Records the slow cues drawn: halo strokes (16 px wide at scale 2 → 32) and 24 px slow rings (→ 48), in sim px. */
+function slowCueRecorder(scale: number) {
+  const halos: [number, number, number, number][] = [];
+  const rings: [number, number][] = [];
+  let path: number[][] = [];
+  let circle: number[] | null = null;
+  const g = new Proxy(
+    {},
+    {
+      get(_t, key: string) {
+        return (...args: unknown[]) => {
+          const a = args as number[];
+          if (key === 'moveTo') path = [a];
+          else if (key === 'lineTo') path.push(a);
+          else if (key === 'circle') circle = a;
+          else if (key === 'stroke') {
+            const width = (args[0] as { width?: number }).width;
+            if (width === 16 * scale && path.length === 2) halos.push([path[0]![0]! / scale, path[0]![1]! / scale, path[1]![0]! / scale, path[1]![1]! / scale]);
+            if (circle !== null && circle[2] === 24 * scale) rings.push([circle[0]! / scale, circle[1]! / scale]);
+            circle = null;
+          }
+          return g;
+        };
+      },
+    },
+  ) as unknown as Graphics;
+  return { g, halos, rings };
+}
 
 describe('PL-7 Overhaul visuals', () => {
   it('draws nothing for the bare plane or for other weapons', () => {
@@ -147,6 +185,11 @@ describe('PL-7 Overhaul visuals', () => {
     for (const c of link.colors) expect([RUNTIME_COLORS.arcOuter.color, RUNTIME_COLORS.arcCore.color]).toContain(c);
 
     p.upgradeMask |= bit('wu_beam_arc_2');
+    // Slow cues follow the fields the sim registered: none yet, so no slow rings.
+    const unregistered = recorder();
+    drawBeamOverhauls(frame(w, unregistered.g));
+    expect(unregistered.calls.circle).toBe(2);
+    simTesla(w);
     const nodes = recorder();
     drawBeamOverhauls(frame(w, nodes.g));
     // + one 24 px slow ring per node.
@@ -155,12 +198,41 @@ describe('PL-7 Overhaul visuals', () => {
 
     p.upgradeMask |= bit('wu_beam_arc_3');
     p.overhaulRegs[7] = node(100, 180, 300);
+    simTesla(w);
     const web = recorder();
     drawBeamOverhauls(frame(w, web.g));
-    // Plane → partner, plane → 3 nodes, partner → 3 nodes, 3 node ↔ node links = 10 arcs × (halo + 2 passes),
-    // plus 3 nodes × (ring + slow ring). The slow halos and slow rings stay faint (< 0.25 alpha).
-    expect(web.calls.stroke).toBe(10 * 3 + 3 * 2);
-    expect(web.alphas.filter((a) => a < 0.25).length).toBe(10 + 3);
+    // Plane → partner, plane → 3 nodes, partner → 3 nodes, 3 node ↔ node links = 10 arcs × 2 passes, plus 3 nodes ×
+    // ring. The pilot's 4 slow fields go to the first 4 links, so only those 4 carry a (faint, < 0.25 alpha) halo.
+    expect(w.slowFields.filter((f) => f.active && f.ownerPilot === 0).map((f) => f.kind)).toEqual([1, 1, 1, 1]);
+    expect(web.calls.stroke).toBe(10 * 2 + 4 + 3);
+    expect(web.alphas.filter((a) => a < 0.25).length).toBe(4);
+  });
+
+  it('every Tesla halo and slow ring drawn really slows bullets (a solo five-node web overflows the field cap)', () => {
+    const w = world(['wpn_beam', null]);
+    const p = w.players[0];
+    p.upgradeMask = bit('wu_beam_arc_1') | bit('wu_beam_arc_2') | bit('wu_beam_arc_3');
+    const spots = [[60, 200], [110, 170], [160, 200], [210, 170], [240, 230]] as const;
+    spots.forEach(([x, y], i) => (p.overhaulRegs[3 + i] = node(x, y, 300)));
+    const cues = (): ReturnType<typeof slowCueRecorder> => {
+      simTesla(w);
+      const r = slowCueRecorder(2);
+      drawBeamOverhauls(frame(w, r.g));
+      return r;
+    };
+    const slowAt = (xPx: number, yPx: number): number => slowFieldScaleAt(w.slowFields, Math.round(xPx * 256), Math.round(yPx * 256));
+    const web = cues();
+    // 5 plane links + 10 node links are drawn, but only the 4 the sim could register wear a halo.
+    expect(web.halos).toHaveLength(4);
+    expect(web.rings).toHaveLength(0);
+    for (const [x0, y0, x1, y1] of web.halos) expect(slowAt((x0 + x1) / 2, (y0 + y1) / 2)).toBeLessThanOrEqual(5_000);
+    // Live Nodes alone (4 nodes): every node gets its circle, and every ring drawn slows to 60% at its centre.
+    p.upgradeMask = bit('wu_beam_arc_1') | bit('wu_beam_arc_2');
+    p.overhaulRegs[7] = 0;
+    const live = cues();
+    expect(live.halos).toHaveLength(0);
+    expect(live.rings).toHaveLength(4);
+    for (const [x, y] of live.rings) expect(slowAt(x, y)).toBe(6_000);
   });
 
   it('reduced flash holds steady charge-ring and arc alphas across ticks', () => {

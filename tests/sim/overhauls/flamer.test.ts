@@ -11,7 +11,7 @@ import { OVERHAUL_BOSS_BAND_MAX_BPS, OVERHAUL_BOSS_BAND_MIN_BPS, capstoneCount, 
 import { GAUGE_FULL } from '@sim/constants';
 import { fxFromInt } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
-import { allocEnemy, allocEnemyBullet, allocPickup, type EnemyBulletSlot, type EnemySlot, type PickupSlot } from '@sim/state/pools';
+import { allocEnemy, allocEnemyBullet, allocPickup, allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type PickupSlot } from '@sim/state/pools';
 import { INPUT_BIT, cloneWorldState, computeStateHash, createWorldState, restoreWorldState, type WorldState } from '@sim/state/world';
 import { getLiveOverhaulContext } from '@sim/systems/combat';
 import { SHOT_BEHAVIOR, resetOverhaulVolley, type OverhaulVolleyState, type V07ShotSlotView } from '@sim/systems/weapons/behavior';
@@ -430,6 +430,21 @@ describe('HYDRA — the flanks fly against your movement', () => {
     const mask = fam(HYDRA, 3);
     expect([floorOf(mask), peakOf(mask)]).toEqual([9_650, 10_550]);
   });
+
+  it('Fire-Ring Whirls: the −30% core cost also lands on flanks a focused Dragon Core fuses forward (stage only)', () => {
+    // Lv 6 volley stage damage weighted by each lane's real `damageSub`, relative to the same fused volley without the ring.
+    const volleyStage = (mask: number): number => {
+      const world = makeWorld(mask);
+      const v = nextVolley(world, FIRE | FOCUS);
+      expect(flanks(v).length).toBeGreaterThan(0);
+      for (const s of v) expect(stageAndBoss(world, s).boss).toBe(1_000);
+      return v.reduce((sum, s) => sum + s.damageSub * stageAndBoss(world, s).stage, 0);
+    };
+    const ring = fam(DRAGON, 1) | fam(HYDRA, 3);
+    const world = makeWorld(ring);
+    for (const s of nextVolley(world, FIRE | FOCUS)) expect(stageAndBoss(world, s).stage).toBe(980);
+    expect(volleyStage(ring) / volleyStage(fam(DRAGON, 1))).toBeCloseTo(0.7, 6);
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -583,6 +598,42 @@ describe('NOVA — bombs stoke the flames', () => {
     expect(lit / plain).toBeGreaterThan(1.4);
     expect(lit / plain).toBeLessThan(1.6);
     expect(run(fam(NOVA, 3), true)).toBe(run(0, true));
+  });
+
+  it('Solar Flare: a partner shot counts as through the sun only once its real per-tick motion entered it (not its origin chord)', () => {
+    // Sun at (60, 200), 40 px. Each case hand-moves one partner pellet a tick and lets it touch a stage enemy there.
+    const touch = (moves: readonly (readonly [number, number, number, number])[], originPx: readonly [number, number]): number => {
+      const { world, p } = solarWorld(fam(NOVA, 3));
+      const shot = world.pools.playerShots[allocPlayerShot(world)]! as V07ShotSlotView;
+      shot.active = true;
+      shot.pilot = 1;
+      shot.weaponId = 'wpn_spread';
+      shot.weaponLevel = 6;
+      shot.shotBehavior = SHOT_BEHAVIOR.STANDARD;
+      shot.originX = fxFromInt(originPx[0]);
+      shot.originY = fxFromInt(originPx[1]);
+      shot.radiusFx = 2 * PX;
+      shot.damageSub = 1_000;
+      shot.maxAgeTicks = 100;
+      let dealt = 0;
+      for (const [x0, y0, x1, y1] of moves) {
+        shot.prevX = fxFromInt(x0);
+        shot.prevY = fxFromInt(y0);
+        shot.x = fxFromInt(x1);
+        shot.y = fxFromInt(y1);
+        const e = placeEnemy(world, x1, y1, 'air', 50_000_000, 10);
+        FLAMER_BEHAVIOR.stepPilot(getLiveOverhaulContext(world, REG), p);
+        dealt += e.maxHpSub - e.hpSub;
+        e.active = false;
+      }
+      return dealt;
+    };
+    // A bounced pellet: its origin → now chord spans the disc, but it never flew through it.
+    expect(touch([[110, 150, 112, 146]], [20, 260])).toBe(0);
+    // Flown through: the crossing tick stamps the shot and the bonus follows it to a target beyond the sun.
+    expect(touch([[60, 215, 60, 205], [60, 108, 60, 100]], [60, 330])).toBe(2 * 500);
+    // Never through the disc at all.
+    expect(touch([[150, 215, 150, 205], [150, 108, 150, 100]], [150, 330])).toBe(0);
   });
 
   it('Solar Flare: the boss condition is White-Hot (floor 0.975×, peak 1.42× for the family)', () => {

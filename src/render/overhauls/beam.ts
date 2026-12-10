@@ -5,11 +5,12 @@
 //   Rail Cannon:   charge ring around the plane that fills over the unbroken Focus streak.
 //   Mirror Walls:  faint mirror strips down both side walls.
 //   Tesla arcs:    jagged arcs plane ↔ partner / nodes (and node ↔ node, partner ↔ node with Tesla Web) + node pips;
-//                  Live Nodes adds each node's 24 px slow ring, Tesla Web a translucent slow halo along every link.
+//                  Live Nodes adds a node's 24 px slow ring, Tesla Web a translucent slow halo along a link — each only
+//                  while the sim registered that slow field this tick (fields are capped, so not every arc slows).
 // Bent lanes, prism rays, slugs and wall bounces are ordinary player shots and draw through the shot pipeline.
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import { PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
-import type { PlayerState } from '@sim/state/world';
+import type { PlayerState, WorldState } from '@sim/state/world';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
 
 const FX = 256;
@@ -35,6 +36,10 @@ const ARC_SEGMENTS = 6;
 const ARC_JITTER_PX = 3;
 /** Tesla Web links slow bullets within 8 px (sim `LINK_SLOW_HALF_WIDTH_FX`). */
 const LINK_SLOW_HALF_WIDTH_PX = 8;
+const LINK_SLOW_HALF_WIDTH_FX = LINK_SLOW_HALF_WIDTH_PX * FX;
+/** `SlowFieldSlot.kind` (sim `SLOW_FIELD_KIND`). */
+const FIELD_CIRCLE = 0;
+const FIELD_SEGMENT = 1;
 /** The mirror strips sit on the 4 px wall-bank margin of the playfield. */
 const PLAYFIELD_W_PX = PLAYFIELD_W_FX / FX;
 const PLAYFIELD_H_PX = PLAYFIELD_H_FX / FX;
@@ -46,7 +51,8 @@ const ARC_1 = WEAPON_UPGRADES.wu_beam_arc_1;
 const ARC_2 = WEAPON_UPGRADES.wu_beam_arc_2;
 const PARTNER_RANGE_FX = ARC_1.params.partnerRangeFx ?? 46_080;
 const NODE_RANGE_FX = ARC_1.params.arcRangeFx ?? 51_200;
-const NODE_SLOW_RADIUS_PX = (ARC_2.params.anchorRadiusFx ?? 6_144) / FX;
+const NODE_SLOW_RADIUS_FX = ARC_2.params.anchorRadiusFx ?? 6_144;
+const NODE_SLOW_RADIUS_PX = NODE_SLOW_RADIUS_FX / FX;
 const HOLD_TICKS = RAIL_2.params.focusHoldTicks ?? 45;
 const CHARGE_TICKS = RAIL_3.params.focusHoldTicks ?? 60;
 /** Lv 6 core lane radius (render-only width hint; the sim rail is 2× the tier's core lane). */
@@ -73,6 +79,34 @@ function nodeTtl(node: number): number {
   return node >> 18;
 }
 
+/** Sim fixed-point centre of a packed node (sim `nodeXFx` / `nodeYFx`). */
+function nodeXFx(node: number): number {
+  return ((node & 511) << 8) + 128;
+}
+
+function nodeYFx(node: number): number {
+  return (((node >> 9) & 511) << 8) + 128;
+}
+
+type SlowFields = Readonly<WorldState>['slowFields'];
+
+/** True when `pilot`'s Tesla Web registered this link's slow field on the last sim tick (sim fixed-point endpoints). */
+function linkSlows(fields: SlowFields, pilot: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  for (const f of fields) {
+    if (!f.active || f.ownerPilot !== pilot || f.kind !== FIELD_SEGMENT || f.radiusFx !== LINK_SLOW_HALF_WIDTH_FX) continue;
+    if ((f.x0 === x0 && f.y0 === y0 && f.x1 === x1 && f.y1 === y1) || (f.x0 === x1 && f.y0 === y1 && f.x1 === x0 && f.y1 === y0)) return true;
+  }
+  return false;
+}
+
+/** True when `pilot`'s Live Nodes registered this node's slow circle on the last sim tick. */
+function nodeSlows(fields: SlowFields, pilot: number, xFx: number, yFx: number): boolean {
+  for (const f of fields) {
+    if (f.active && f.ownerPilot === pilot && f.kind === FIELD_CIRCLE && f.radiusFx === NODE_SLOW_RADIUS_FX && f.x0 === xFx && f.y0 === yFx) return true;
+  }
+  return false;
+}
+
 function within(ax: number, ay: number, bx: number, by: number, rangeFx: number): boolean {
   const dx = (bx - ax) * FX;
   const dy = (by - ay) * FX;
@@ -88,15 +122,15 @@ function jitter(seed: number): number {
   return ((h & 0xffff) / 0x7fff) - 1;
 }
 
-/** One jagged arc between two sim-px points (outer glow + bright core; Tesla Web adds a wide translucent slow halo). */
-function drawArc(frame: OverhaulRenderFrame, x0: number, y0: number, x1: number, y1: number, seed: number, web: boolean): void {
+/** One jagged arc between two sim-px points (outer glow + bright core; a slowing Tesla Web link adds a translucent halo). */
+function drawArc(frame: OverhaulRenderFrame, x0: number, y0: number, x1: number, y1: number, seed: number, halo: boolean): void {
   const g = frame.g;
   const s = frame.scale;
   const dx = x1 - x0;
   const dy = y1 - y0;
   const len = Math.hypot(dx, dy);
   if (len < 1) return;
-  if (web) {
+  if (halo) {
     WEB_HALO.width = LINK_SLOW_HALF_WIDTH_PX * 2 * s;
     g.moveTo(x0 * s, y0 * s)
       .lineTo(x1 * s, y1 * s)
@@ -131,7 +165,7 @@ function drawNode(frame: OverhaulRenderFrame, x: number, y: number, ttl: number,
     .closePath()
     .fill(NODE_FILL);
   g.circle(x * s, y * s, r + 2 * s).stroke(NODE_RING);
-  // Live Nodes: the bullet-slowing radius around the node.
+  // Live Nodes: the bullet-slowing radius around the node (only while it really slows).
   if (slowRing) {
     SLOW_RING.alpha = NODE_FILL.alpha * 0.25;
     g.circle(x * s, y * s, NODE_SLOW_RADIUS_PX * s).stroke(SLOW_RING);
@@ -140,30 +174,43 @@ function drawNode(frame: OverhaulRenderFrame, x: number, y: number, ttl: number,
 
 function drawTesla(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, rank: number, px: number, py: number): void {
   const world = frame.world;
-  const partner = world.players[p.pilot === 0 ? 1 : 0];
+  // The pilot's slow fields are capped (and shared with the partner), so a halo or slow ring draws only where the sim
+  // registered that field: whatever the player sees slowing really slows. Fields match on sim fixed-point endpoints.
+  const fields: SlowFields = world.slowFields ?? NO_FIELDS;
+  const pilot = p.pilot;
+  const partner = world.players[pilot === 0 ? 1 : 0];
   const partnerLive = partner.active && partner.status === 'Alive';
   const qx = partnerLive ? lerpPx(partner.prevX, partner.x, frame.alpha) : 0;
   const qy = partnerLive ? lerpPx(partner.prevY, partner.y, frame.alpha) : 0;
-  const seedBase = p.pilot * 97;
+  const seedBase = pilot * 97;
   const web = rank >= 3;
-  if (partnerLive && within(px, py, qx, qy, PARTNER_RANGE_FX)) drawArc(frame, px, py, qx, qy, seedBase, web);
+  if (partnerLive && within(px, py, qx, qy, PARTNER_RANGE_FX)) {
+    drawArc(frame, px, py, qx, qy, seedBase, web && linkSlows(fields, pilot, p.x, p.y, partner.x, partner.y));
+  }
   const regs = p.overhaulRegs;
   for (let i = 0; i < MAX_NODES; i++) {
     const node = regs[REG_NODE0 + i] ?? 0;
     if (node === 0) continue;
     const nx = nodeX(node);
     const ny = nodeY(node);
-    if (within(px, py, nx, ny, NODE_RANGE_FX)) drawArc(frame, px, py, nx, ny, seedBase + 1 + i, web);
+    const nxFx = nodeXFx(node);
+    const nyFx = nodeYFx(node);
+    if (within(px, py, nx, ny, NODE_RANGE_FX)) drawArc(frame, px, py, nx, ny, seedBase + 1 + i, web && linkSlows(fields, pilot, p.x, p.y, nxFx, nyFx));
     if (web) {
-      if (partnerLive && within(qx, qy, nx, ny, NODE_RANGE_FX)) drawArc(frame, qx, qy, nx, ny, seedBase + 7 + i, true);
+      if (partnerLive && within(qx, qy, nx, ny, NODE_RANGE_FX)) {
+        drawArc(frame, qx, qy, nx, ny, seedBase + 7 + i, linkSlows(fields, pilot, partner.x, partner.y, nxFx, nyFx));
+      }
       for (let j = i + 1; j < MAX_NODES; j++) {
         const other = regs[REG_NODE0 + j] ?? 0;
-        if (other !== 0 && within(nx, ny, nodeX(other), nodeY(other), NODE_RANGE_FX)) drawArc(frame, nx, ny, nodeX(other), nodeY(other), seedBase + 13 + i * 5 + j, true);
+        if (other === 0 || !within(nx, ny, nodeX(other), nodeY(other), NODE_RANGE_FX)) continue;
+        drawArc(frame, nx, ny, nodeX(other), nodeY(other), seedBase + 13 + i * 5 + j, linkSlows(fields, pilot, nxFx, nyFx, nodeXFx(other), nodeYFx(other)));
       }
     }
-    drawNode(frame, nx, ny, nodeTtl(node), rank >= 2);
+    drawNode(frame, nx, ny, nodeTtl(node), rank >= 2 && nodeSlows(fields, pilot, nxFx, nyFx));
   }
 }
+
+const NO_FIELDS: SlowFields = [];
 
 /** Harmonic Lock brackets: they close in on the held target over the hold and lock bright once it is jammed. */
 function drawLock(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {

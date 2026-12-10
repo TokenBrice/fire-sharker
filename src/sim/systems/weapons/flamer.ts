@@ -144,7 +144,7 @@ const FIRE_RING_SLOTS = 6;
 const FIRE_RING_SLOT_TOLERANCE_ANG = 64;
 /** A fireball hit deals 40% of the tier volley; in the moving wake it hits twice. */
 const FIRE_RING_HIT_DAMAGE_BPS = 4_000;
-/** Fire-Ring Whirls: the forward core lanes run −30% on stage enemies. */
+/** Fire-Ring Whirls: the forward core lanes (and flanks fused into them) run −30% on stage enemies. */
 const FIRE_RING_CORE_BPS = 7_000;
 /** Below 15% speed the ring stays centred (and the wake does not burn heavy). */
 const FIRE_RING_WAKE_MIN_BPS = 1_500;
@@ -475,9 +475,22 @@ function findSolarAnchor(shots: readonly V07ShotSlotView[], pilot: 0 | 1): V07Sh
   return null;
 }
 
-/** True when a partner shot's flight chord (origin → now) passed through the anchor disc. */
+/**
+ * Sticky "flew through an ally's sun" stamp on a partner `STANDARD` shot. It reuses `orbitCenterPilot`, which only
+ * `ORBIT` shots read (owner −1, pilots 0 / 1, midpoint 2), so the stamp never steers anything.
+ */
+const SOLAR_PASSED_STAMP = 3;
+
+/**
+ * True once a partner shot has flown through the anchor disc: this tick's real motion (prev → now) is tested every
+ * tick and the first crossing stamps the shot, so a bounced pellet or a homing missile whose origin → now chord
+ * merely spans the disc never counts.
+ */
 function shotPassedAnchor(s: V07ShotSlotView, anchor: V07ShotSlotView): boolean {
-  return segmentNearPx(s.originX >> 8, s.originY >> 8, s.x >> 8, s.y >> 8, anchor.x >> 8, anchor.y >> 8, (anchor.anchorRadiusFx + s.radiusFx) >> 8);
+  if (s.orbitCenterPilot === SOLAR_PASSED_STAMP) return true;
+  if (!segmentNearPx(s.prevX >> 8, s.prevY >> 8, s.x >> 8, s.y >> 8, anchor.x >> 8, anchor.y >> 8, (anchor.anchorRadiusFx + s.radiusFx) >> 8)) return false;
+  s.orbitCenterPilot = SOLAR_PASSED_STAMP;
+  return true;
 }
 
 /**
@@ -578,7 +591,8 @@ function stageDamageBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot:
   if (rankHydra >= 1 && !fused && isFlank && p.stillTicks >= (prm(tables, FAMILY_FLIGHT, 1).stillHoldTicks ?? HYDRA_STILL_TICKS)) {
     bps = scaleBps(bps, HYDRA_STILL_FLANK_BPS);
   }
-  if (rankHydra >= 3 && isCore) bps = scaleBps(bps, FIRE_RING_CORE_BPS);
+  // Fire-Ring Whirls taxes the forward core, which a Dragon Core volley fuses the flanks into.
+  if (rankHydra >= 3 && (isCore || fused)) bps = scaleBps(bps, FIRE_RING_CORE_BPS);
   if (rankNova >= 1) bps = scaleBps(bps, whiteHotActive(p, ctx.world.tick) ? WHITE_HOT_DAMAGE_BPS : WHITE_HOT_COLD_BPS);
   return bps;
 }
