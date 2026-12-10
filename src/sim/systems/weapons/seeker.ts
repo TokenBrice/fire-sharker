@@ -4,13 +4,14 @@
  *
  *   GUIDANCE (Focus)  I Laser Guidance: focused volleys fly straight at a reticle 120 px ahead and strike stage enemies
  *            for +30%; focused missiles never home → II Long Lock: held Focus pushes the reticle to 240 px over 45 ticks;
- *            guided hits stack armor penetration on the target they strike (+10% per hit, max 50%; never a core) →
+ *            guided hits stack armor penetration on the stage target they strike (+10% per hit, max 50%) →
  *            III Designator Beacon: 45 ticks on one target under the focused reticle plants a 360-tick beacon. Every
- *            missile locks it and ignores everything else; your missiles and your partner's shots deal +40% to it.
+ *            missile locks it and ignores everything else; your missiles deal +40% to it, and so do your partner's
+ *            shots vs stage foes while you are Alive.
  *   STATIC (Flight)   I Graze Lock: grazes MARK the shooter (240 ticks); marked targets draw your homing and take +25%
  *            from your missiles → II Counter-Battery: grazing a marked shooter's bullet JAMs it (60 ticks, scale 0;
- *            boss parts by the JAM rule) → III Lightning Rod: every graze fires a free micro at the shooter (one per
- *            10 ticks) and builds graze heat; missiles home only onto marked targets (or boss parts).
+ *            boss parts by the JAM rule) → III Lightning Rod: every graze builds graze heat and fires a free non-boss
+ *            micro at a stage shooter (one per 10 ticks); missiles home only onto marked targets (or boss parts).
  *   ESCORT (Role)     I Interceptor Micros: the first 2 micros of every salvo hunt ordnance within 160 px of either pilot
  *            and cut it; missiles −15% on stage enemies → II Picket Line: idle interceptors hold a 180-tick screen 40 px
  *            ahead (max 10) that cuts ordnance and slows enemy bullets to 60% → III Escort Ring: 6 ordnance-cutting
@@ -22,7 +23,9 @@
  * hit meets (`waspConditionBps`): GUIDANCE I/II on guided shots (fire-time stamp `conditionBps = 10_000`), GUIDANCE III
  * on your live beacon, STATIC III by graze heat. `bossVolleyExpectation` models the geometry only: homing ghosts, guided
  * lanes to the reticle (to the part once a beacon can stand), the picket micros that dive once their screen ends.
- * Lightning Rod's boss-part targets stay homing-eligible, so the gate's unmarked part sees the bare homing volley.
+ * Lightning Rod's boss-part targets stay homing-eligible, so the gate's unmarked part sees the bare homing volley; its
+ * free micros are non-boss (`isShrapnel`), so they add nothing the model would have to price. Long Lock shred and the
+ * partner's beacon bonus are stage-only for the same reason (W8d).
  *
  * Registers (`p.overhaulRegs`): 0 = reticle distance (Fx, plane-relative, written by `stepPilot`; 0 = not placed),
  * 1 = designator candidate uid + 1, 2 = designator hold ticks, 3 = beacon uid + 1, 4 = beacon expiry tick,
@@ -686,7 +689,7 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
 
   onShotHit(ctx, p, shot, enemy) {
     // Long Lock: each guided hit stacks armor penetration on the armored target it struck (never a core).
-    if (shot.tendrilIdx !== WASP_ROLE.GUIDED || enemy.armorBps <= 0 || ctx.world.boss.coreUids.includes(enemy.uid)) return;
+    if (shot.tendrilIdx !== WASP_ROLE.GUIDED || enemy.armorBps <= 0 || enemy.bossPartId !== null) return;
     const rank = ownedRank(shot.upgradeMask, FAMILY_FOCUS);
     if (rank < 2) return;
     const maxStacks = divTrunc(cardParams(ctx.tables, 'wpn_seeker', FAMILY_FOCUS, rank).armorPenBps ?? SHRED_MAX_BPS, SHRED_STEP_BPS);
@@ -770,7 +773,11 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
           stepInterceptor(ctx, p, shot, rankEscort, picketTicks, nearestOrd, speedFx);
         } else if (role >= WASP_ROLE.PICKET) {
           if (stepPicket(ctx, p, shot, picketTicks, loiterOffsetFx, nearestOrd, preferred, speedFx)) onStation += 1;
-        } else if (role === WASP_ROLE.HOMING && !shot.isShrapnel) {
+        } else if (role === WASP_ROLE.HOMING) {
+          // The homing step (next tick, before this hook runs again) acquires for an unlocked missile whose timer is
+          // about to run out: the launch coast ending (D-057) or the retarget cadence. Choose for it here, so it never
+          // steers a tick toward a foe the cards forbid. A missile still coasting stays straight.
+          const acquiresNext = shot.homingTargetUid < 0 && shot.retargetTimerTicks <= 1;
           if (rod) {
             // Lightning Rod: a missile locked on an unmarked stage enemy (or flying blind) re-locks the rod target,
             // else flies straight until a mark (or a boss part) shows up.
@@ -778,10 +785,12 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
             const lockedOk = locked !== null && (locked.bossPartId !== null || ctx.isMarkedBy(p, locked)) && (beacon === null || locked === beacon);
             const flyingBlind = shot.turnRateAng === 0;
             if (lockedOk && !flyingBlind) continue;
-            if (shot.homingTargetUid < 0 && !flyingBlind) continue; // launch coast: the homing step has not locked yet
-            if (rodTarget !== null) {
+            if (shot.homingTargetUid < 0 && !flyingBlind && !acquiresNext) continue; // launch coast
+            // A Lightning Rod micro (non-boss) never takes a boss part.
+            const target = rodTarget !== null && (!shot.isShrapnel || rodTarget.bossPartId === null) ? rodTarget : null;
+            if (target !== null) {
               shot.turnRateAng = SEEKER_BASE_TURN_ANG;
-              shot.homingTargetUid = rodTarget.uid;
+              shot.homingTargetUid = target.uid;
             } else {
               shot.turnRateAng = 0;
               shot.homingTargetUid = -1;
@@ -789,8 +798,8 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
           } else if (
             preferred !== null &&
             shot.turnRateAng > 0 &&
-            // Only missiles past their launch coast (already locked) switch, so the delayed turn (D-057) holds.
-            shot.homingTargetUid >= 0 &&
+            // Locked missiles switch; a coasting one only as its coast ends, so the delayed turn (D-057) holds.
+            (shot.homingTargetUid >= 0 || acquiresNext) &&
             shot.homingTargetUid !== preferred.uid
           ) {
             shot.homingTargetUid = preferred.uid;
@@ -846,7 +855,8 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     if (rankStatic < 3) return;
     // Lightning Rod: a free micro at the shooter, at most one per `periodTicks` (6/s).
     if (ctx.world.tick < regs[WASP_REG.ROD_READY_TICK]! || !ctx.procAllowed(p, ROD_PROC_KEY, 1)) return;
-    if (!isWaspTarget(ctx.world, shooter)) return;
+    // Stage shooters only: a micro is free damage the boss calibration does not model (W8d), so boss parts get none.
+    if (shooter.bossPartId !== null || !isWaspTarget(ctx.world, shooter)) return;
     const micro = microEmitter(getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel));
     const y0 = p.y - micro.muzzleOffsetFx;
     const ang = fxAtan2(shooter.y - y0, shooter.x - p.x) & ANGLE_MASK;
@@ -859,6 +869,8 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     shot.shotClass = micro.shotClass ?? 0;
     shot.tendrilIdx = WASP_ROLE.HOMING;
     shot.conditionBps = 0;
+    // Non-boss (`isShrapnel`): it never locks or damages a boss part, even one in its path.
+    shot.isShrapnel = true;
     regs[WASP_REG.ROD_READY_TICK] = ctx.world.tick + (prm.periodTicks ?? ROD_PERIOD_TICKS);
     ctx.emitProc(p, 'swarm_echo', p.x, y0);
   },
@@ -866,14 +878,16 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
   onBomb() {},
 
   hitDamageSub(ctx, p, shot, e, dmgSub) {
-    if (shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD || shot.isShrapnel) return dmgSub;
+    // Lightning Rod micros (the Wasp's only shrapnel missiles) still take the stage cards.
+    if (shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD) return dmgSub;
     const mask = shot.upgradeMask;
     const rankGuidance = ownedRank(mask, FAMILY_FOCUS);
     const guided = shot.tendrilIdx === WASP_ROLE.GUIDED;
-    // Long Lock: guided hits pierce the armor stacked on this target (applied by the armor step right after).
-    if (guided && rankGuidance >= 2 && e.armorBps > 0) shot.armorPenBps = shredStacksBps(p, e.uid);
-    // Boss parts take the cards through the declared floor / peak (condition calibration), never here.
+    // Boss parts take the cards through the declared floor / peak (condition calibration), never here — Long Lock's
+    // shred included: it would land on top of the calibrated share (armor applies after the calibration).
     if (e.bossPartId !== null) return dmgSub;
+    // Long Lock: guided hits pierce the armor stacked on this stage target (applied by the armor step right after).
+    if (guided && rankGuidance >= 2 && e.armorBps > 0) shot.armorPenBps = shredStacksBps(p, e.uid);
     let dmg = dmgSub;
     if (guided && rankGuidance >= 1) dmg = scaleBps(dmg, WASP_DAMAGE_BPS.GUIDED);
     if (rankGuidance >= 3 && liveBeaconUid(ctx.world, p) === e.uid) dmg = scaleBps(dmg, WASP_DAMAGE_BPS.BEACON);
@@ -885,7 +899,9 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   partnerHitDamageSub(ctx, owner, _shot, e, dmgSub) {
-    // Designator Beacon: the partner's shots deal +40% to your beacon.
+    // Designator Beacon: the partner's shots deal +40% to your beacon — stage foes only (every partner bonus is: the
+    // partner's boss damage is its own calibrated share), and only while you are Alive to hold it.
+    if (e.bossPartId !== null || ctx.world.players[owner.pilot].status !== 'Alive') return dmgSub;
     if (ownedRank(owner.upgradeMask, FAMILY_FOCUS) < 3 || liveBeaconUid(ctx.world, owner) !== e.uid) return dmgSub;
     return scaleBps(dmgSub, WASP_DAMAGE_BPS.BEACON);
   },
