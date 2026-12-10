@@ -12,7 +12,7 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Choke',
         subtitle: 'Focused fan',
-        summary: 'While focused, the fan collapses to 15°. Pellets deal +20% within 72 px of a target and −20% beyond 160 px.',
+        summary: 'While focused, the fan narrows to 15°. Pellets deal +20% within 72 px of a target, −20% beyond 160 px.',
         bossDpsDeltaBps: 600,
         primitive: 'standard',
         params: { coneAng: 43, nearRangeFx: 18_432, nearDamageBps: 12_000, farRangeFx: 40_960, farDamageBps: 8_000 },
@@ -36,8 +36,8 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Breach Cannon',
-        subtitle: 'Capstone — breaching slug',
-        summary: 'With a target ahead within 96 px, the focused volley fuses into one armor-piercing slug; boss damage a part cannot absorb punches through into the next.',
+        subtitle: 'Breaching slug',
+        summary: 'Within 96 px of a target, the focused volley fuses into one armor-piercing slug. Part overkill punches on.',
         bossDpsDeltaBps: 1_000,
         primitive: 'standard',
         params: {
@@ -78,8 +78,8 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Slipstream Blades',
-        subtitle: 'Capstone — speed blades',
-        summary: 'Up to 6 blades orbit you, cutting ordnance and slicing enemies. The ring widens from 22 px to 48 px as you fly faster.',
+        subtitle: 'Speed blades',
+        summary: 'Up to 6 orbiting blades cut ordnance and enemies. The ring widens from 22 px to 48 px as you fly faster.',
         bossDpsDeltaBps: 700,
         primitive: 'orbit',
         params: {
@@ -119,8 +119,8 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Flak Curtain',
-        subtitle: 'Capstone — flak line',
-        summary: 'Pellets reaching 220 px hang a flak line across your fire width for 1 s that cuts ordnance and damages aircraft.',
+        subtitle: 'Flak line',
+        summary: 'Pellets reaching 220 px hang a 1 s flak line across your fire width that cuts ordnance and hits air.',
         bossDpsDeltaBps: 700,
         primitive: 'anchor',
         params: { fuseTriggerRadiusFx: 4_608, cutsOrdnance: true, anchorTicks: 40, anchorRadiusFx: 4_096, anchorCap: 4, rangeFx: 56_320, durationTicks: 60 },

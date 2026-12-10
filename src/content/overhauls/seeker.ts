@@ -27,7 +27,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Designator Beacon',
-        subtitle: 'Capstone — strike beacon',
+        subtitle: 'Strike beacon',
         summary: 'Hold the reticle on one target for 1 s to plant a 5 s beacon; every missile prioritizes it.',
         bossDpsDeltaBps: 900,
         primitive: 'standard',
@@ -64,7 +64,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Lightning Rod',
-        subtitle: 'Capstone — graze launch',
+        subtitle: 'Graze launch',
         summary: 'Each graze launches a micro at the shooter now; your next salvo fires one micro fewer.',
         bossDpsDeltaBps: 800,
         primitive: 'standard',
@@ -79,7 +79,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
     cards: [
       {
         title: 'Interceptor Micros',
-        subtitle: 'Ordnance hunter',
+        subtitle: 'Shot hunter',
         summary: 'The first micro of each salvo hunts and cuts ordnance within 140 px of you or your partner.',
         bossDpsDeltaBps: 500,
         primitive: 'standard',
@@ -95,7 +95,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Escort Ring',
-        subtitle: 'Capstone — drone ring',
+        subtitle: 'Drone ring',
         summary: 'Up to 6 drones orbit you and cut ordnance; 3 shield your partner while within 96 px.',
         bossDpsDeltaBps: 600,
         primitive: 'orbit',

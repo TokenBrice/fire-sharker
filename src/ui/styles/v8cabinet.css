@@ -2692,6 +2692,24 @@ html.fs-v8ui body,
 .fs-v8ui .fs-rb.is-coop .fs-rb-swap-grid {
   column-gap: 4px;
 }
+/* Card text fit (tests/e2e/refitTextFit.spec.ts): no slot may cut its text.
+   - Solo Capstone top row: FAMILY + pips + RANK III + CAPSTONE + primitive overflowed the 288 px card and cut the
+     primitive label; the pips and the CAPSTONE badge already say rank III, so the rank text yields.
+   - 2P Module card: the REPLACES line sat 8 px below the 96 px card under a 2-line summary; drop the copy gaps
+     and fit its 11 px text in a 12 px line.
+   - 2P SWAP header: the incoming Module name wraps onto a second line (44 px row) instead of "AFTERBURNER THR…". */
+.fs-v8ui .fs-rb.is-solo .fs-rb-card-top { gap: 6px; }
+.fs-v8ui .fs-rb.is-solo .fs-rb-card.is-capstone .fs-rb-rank { display: none; }
+.fs-v8ui .fs-rb.is-coop .fs-rb-card.is-module .fs-v8-rb-copy { gap: 0; }
+.fs-v8ui .fs-rb.is-coop .fs-rb-card-replaces { line-height: 12px; }
+.fs-v8ui .fs-rb.is-coop .fs-rb-swap-name {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 18px;
+}
 .fs-v8ui .fs-rb-bay {
   gap: 2px;
   padding: 3px 5px;

@@ -27,8 +27,8 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Rail Cannon',
-        subtitle: 'Capstone — core slug',
-        summary: 'After 1.5 s of unbroken focused fire, a slug hits the core at full rate through live hardpoints; boss damage a part cannot absorb carries down the line.',
+        subtitle: 'Core slug',
+        summary: 'After 1.5 s of unbroken focused fire, a slug hits the core through hardpoints at full rate. Overkill goes on.',
         bossDpsDeltaBps: 900,
         primitive: 'standard',
         params: { focusHoldTicks: 90, projectileSpeedFx: 7_168, pierceBonus: 99, bypassHardpointShield: true },
@@ -58,7 +58,7 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Mirror Walls',
-        subtitle: 'Capstone — wall bounce',
+        subtitle: 'Wall bounce',
         summary: 'Beams and rays bounce once off the side walls; a beam through your partner refracts into a 3-ray fan.',
         bossDpsDeltaBps: 700,
         primitive: 'fuse',
@@ -74,7 +74,7 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Tesla Link',
         subtitle: 'Damaging arc',
-        summary: 'An arc joins you to your partner within 140 px; solo, to nodes your core drops on kills (max 3). It hits air and cuts missiles.',
+        summary: 'Arc to a partner within 140 px; solo, to nodes your core drops on kills (max 3). Hits air, cuts missiles.',
         bossDpsDeltaBps: 500,
         primitive: 'anchor',
         params: { partnerRangeFx: 35_840, arcRangeFx: 51_200, anchorTicks: 180, anchorCap: 3, anchorPulseTicks: 6, linkWidthFx: 1_024, cutsOrdnance: true },
@@ -89,7 +89,7 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       },
       {
         title: 'Tesla Web',
-        subtitle: 'Capstone — node web',
+        subtitle: 'Node web',
         summary: 'Nodes last 5 s (max 4), drop on every core kill and link to each other and to both pilots.',
         bossDpsDeltaBps: 700,
         primitive: 'anchor',
