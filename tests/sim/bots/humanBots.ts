@@ -38,6 +38,7 @@ import {
   PLAYER_MIN_Y_FX,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
+  SYS_FLAG,
 } from '@sim/constants';
 import {
   FX_INV_SQRT2,
@@ -53,11 +54,13 @@ import {
 } from '@sim/math/fixed';
 import { createRng, hash32, nextInt, type RngState } from '@sim/math/rng';
 import type { EnemySlot, PickupSlot } from '@sim/state/pools';
-import { effectiveMoveSpeedFx, pilotHitboxRadiusFx } from '@sim/state/pilotStats';
+import { effectiveFocusSpeedFx, effectiveMoveSpeedFx, hasSystemFlag, pilotHitboxRadiusFx } from '@sim/state/pilotStats';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { isBossCoreUid } from '@sim/systems/boss';
 import { PLAYER_BOUNDS, resolvePlayerBounds } from '@sim/systems/movement';
 import { applyDraftCommandToWorld } from '@sim/systems/progression';
+import { FAMILY_FOCUS, ownedRank, type BossHitGeometry } from '@sim/systems/weapons/behavior';
+import { WEAPON_BEHAVIORS } from '@sim/systems/weapons/index';
 
 /* ------------------------------------------------------------------ */
 /* Public types & explicit numeric skill presets                       */
@@ -283,8 +286,9 @@ export const HUMAN_BOT_PRESETS: Readonly<Record<HumanSkillPreset, HumanBotParams
 /* ------------------------------------------------------------------ */
 
 /**
- * Intuitive human module priority (higher = preferred). Bots never press ACTIVE or FOCUS, so passive Hull /
- * Tactical / Warhead Modules lead and the Focus Modules and Actives trail.
+ * Intuitive human module priority (higher = preferred). Bots never press ACTIVE and hold FOCUS only in boss fights
+ * with a FOCUS-family Overhaul (`holdsFocusInBoss`), so passive Hull / Tactical / Warhead Modules lead and the Focus
+ * Modules and Actives trail.
  */
 const HUMAN_MODULE_SCORE: Readonly<Record<SystemModuleId, number>> = {
   sys_hull_heavy_plating: 100,
@@ -425,6 +429,13 @@ const EVADE_CANDIDATES: readonly (readonly [number, number])[] = [
 ];
 
 const BEAM_TELEGRAPH_DODGE_TICKS = 16;
+/**
+ * W8d: boss-fight FOCUS is held only while the aim point sits within 20 px horizontally (the fused / narrowed focused
+ * volley's reach onto a ~13–18 px boss part); farther off, the pilot lets go to reposition at full speed.
+ */
+const FOCUS_LINEUP_WINDOW_FX = 5_120;
+/** Target-score penalty a focusing pilot puts on a hardpoint that guards no armored core (outweighs any `|dx| × 3`). */
+const FOCUS_NON_GUARD_PENALTY_FX = PLAYFIELD_W_FX * 4;
 const BEAM_EXTRA_CLEARANCE_FX = 1_024;
 const PICKUP_FALL_FX = 160;
 /**
@@ -475,12 +486,50 @@ function bossActive(world: WorldState): boolean {
   return b.active && !b.defeated && !b.timedOut;
 }
 
+/**
+ * W8d (owner decision 2026-12-10): a human whose build owns a FOCUS-family Overhaul card (family index 0) plays the
+ * boss fight focused, as the card asks. The Overhaul pick rule scores `bossPeakDeltaBps`, so a bot that never focused
+ * fought every FOCUS build at its floor. `nextInput` holds FOCUS while lined up on a target the focused volley reaches
+ * (`FOCUS_LINEUP_WINDOW_FX`, `focusedVolleyReaches`),
+ * plans those dodges at the focused speed (`focusSpeedFx`, 50%; Strafe Rails strafes at full speed and drops vertical
+ * input), and lets go only to reposition or when no focused move keeps a clean escape.
+ */
+export function holdsFocusInBoss(world: WorldState, p: PlayerState): boolean {
+  return bossActive(world) && ownedRank(p.upgradeMask, FAMILY_FOCUS) > 0;
+}
+
+/** Scratch geometry for `focusedVolleyReaches` (never retained). */
+const FOCUS_GEO: BossHitGeometry = { cx: 0, cy: 0, tx: 0, ty: 0, tr: 0 };
+
+/**
+ * W8d: the pilot's focused volley, fired lined up under boss part `target` from the pilot's height, lands on it
+ * (the sim's own analytic boss expectation, `bossVolleyExpectation`, is > 0). Range-limited FOCUS cards (Buckshot's
+ * 120 px fizzle, Guidance's reticle) fail it at long range, so a human holds FOCUS only where the card works.
+ */
+export function focusedVolleyReaches(p: PlayerState, target: EnemySlot, registry: ContentRegistry): boolean {
+  const tierDef = getWeaponTier(registry.weapons[p.weaponId], p.weaponLevel);
+  FOCUS_GEO.cx = target.x;
+  FOCUS_GEO.cy = p.y;
+  FOCUS_GEO.tx = target.x;
+  FOCUS_GEO.ty = target.y;
+  FOCUS_GEO.tr = target.radiusFx;
+  return WEAPON_BEHAVIORS[p.weaponId].bossVolleyExpectation(registry, tierDef, p.weaponLevel, p.upgradeMask, FOCUS_GEO, true) > 0;
+}
+
 function isBossPart(e: EnemySlot): boolean {
   return e.active && e.bossPartId !== null && e.hpSub > 0;
 }
 
 function isHardpoint(e: EnemySlot, world: WorldState): boolean {
   return isBossPart(e) && !isBossCoreUid(world.boss, e.uid) && e.shutterOpen;
+}
+
+/** Boss hardpoint `e` shares its `armorGroup` (`stateParam`) with a core that is armored this tick. */
+function guardsArmoredCore(world: WorldState, e: EnemySlot): boolean {
+  for (const c of world.pools.enemies) {
+    if (isBossPart(c) && isBossCoreUid(world.boss, c.uid) && c.coreArmoredAtTickStart && c.stateParam === e.stateParam) return true;
+  }
+  return false;
 }
 
 function canBomb(p: PlayerState): boolean {
@@ -493,6 +542,8 @@ interface HumanDangerEval {
   readonly dirMask: number;
   readonly nearbyBullets: number;
   readonly slipDirMask: number;
+  /** The chosen move keeps the full safe clearance over the whole horizon. */
+  readonly safe: boolean;
 }
 
 interface TrackedPointThreat {
@@ -554,6 +605,8 @@ export class HumanBotController {
   // Dodge commit & recovery state
   private dodgeCommitRemaining = 0;
   private dodgeCommitMask = 0;
+  /** FOCUS state the committed dodge was planned in (a dodge that let go of FOCUS keeps it released). */
+  private dodgeCommitFocus = false;
   private dodgeRecoveryRemaining = 0;
 
   // Panic bomb & deathbomb state
@@ -651,13 +704,16 @@ export class HumanBotController {
     return best;
   }
 
-  private selectBossTarget(world: WorldState, p: PlayerState): EnemySlot | null {
-    // Humans generally shoot visible side turrets/hardpoints near them, or the core if open.
+  private selectBossTarget(world: WorldState, p: PlayerState, focused: boolean): EnemySlot | null {
+    // Humans generally shoot visible side turrets/hardpoints near them, or the core if open. A focusing pilot's
+    // fused volley has no flank spill onto neighbouring parts, so it aims first at the hardpoints that keep a core
+    // armored (W8d).
     let best: EnemySlot | null = null;
     let bestScore = Number.MAX_SAFE_INTEGER;
     for (const e of world.pools.enemies) {
       if (!isHardpoint(e, world)) continue;
-      const score = absInt(e.x - p.x) * 3 + (PLAYFIELD_H_FX - e.y);
+      const guardPenalty = focused && !guardsArmoredCore(world, e) ? FOCUS_NON_GUARD_PENALTY_FX : 0;
+      const score = absInt(e.x - p.x) * 3 + (PLAYFIELD_H_FX - e.y) + guardPenalty;
       if (score < bestScore) {
         bestScore = score;
         best = e;
@@ -724,6 +780,7 @@ export class HumanBotController {
     p: PlayerState,
     desiredMask: number,
     registry: ContentRegistry,
+    focused: boolean,
   ): HumanDangerEval {
     const hitboxRFx = pilotHitboxRadiusFx(p);
     resolvePlayerBounds(WEAPON_PLANES[p.weaponId]);
@@ -829,7 +886,7 @@ export class HumanBotController {
       (this.threatBuf.length === 0 && beams.length === 0 && hazards.length === 0 && airBossHullBox === undefined) ||
       p.iFrames >= this.params.dodgeHorizonTicks
     ) {
-      return { needEvade: false, doomed: false, dirMask: 0, nearbyBullets, slipDirMask: 0 };
+      return { needEvade: false, doomed: false, dirMask: 0, nearbyBullets, slipDirMask: 0, safe: true };
     }
 
     // Attention cap: only track the `maxTrackedBullets` nearest threats!
@@ -838,9 +895,11 @@ export class HumanBotController {
       this.threatBuf.length = this.params.maxTrackedBullets;
     }
 
-    const moveSpeedFx = effectiveMoveSpeedFx(p);
+    // Mirrors `stepPlayerMovement`: FOCUS halves speed; Strafe Rails keeps full speed but drops vertical input.
+    const rails = focused && hasSystemFlag(p, SYS_FLAG.STRAFE_RAILS);
+    const moveSpeedFx = focused && !rails ? effectiveFocusSpeedFx(p) : effectiveMoveSpeedFx(p);
     const speed = p.chillTicks > 0 ? scaleBps(moveSpeedFx, CHILL_SPEED_BPS) : moveSpeedFx;
-    const diag = fxMul(FX_INV_SQRT2, speed);
+    const diag = rails ? speed : fxMul(FX_INV_SQRT2, speed);
     const windX = boss.active && !boss.defeated && !boss.timedOut && boss.windActiveTicks > 0 ? boss.windForceFx : 0;
 
     const desiredDx = (desiredMask & INPUT_BIT.LEFT) !== 0 ? -1 : (desiredMask & INPUT_BIT.RIGHT) !== 0 ? 1 : 0;
@@ -866,7 +925,7 @@ export class HumanBotController {
         appliedWind = clampInt(appliedWind, -maxOpp, maxOpp);
       }
       const vx = moveVx + appliedWind;
-      const vy = dy * (dx === 0 ? speed : diag);
+      const vy = rails ? 0 : dy * (dx === 0 ? speed : diag);
 
       let minSafeSq = Number.MAX_SAFE_INTEGER;
       let minSlack = Number.MAX_SAFE_INTEGER;
@@ -982,6 +1041,7 @@ export class HumanBotController {
       dirMask: bestMask,
       nearbyBullets,
       slipDirMask: secondMask,
+      safe: bestRank === 0,
     };
   }
 
@@ -1034,6 +1094,8 @@ export class HumanBotController {
 
     const pickup = !inBoss ? this.selectSafePickup(world, p, quickBullets) : null;
     let hasActiveTarget = false;
+    /** W8d: a boss target is locked and the focused volley reaches it from here (`focusedVolleyReaches`). */
+    let focusTargetInReach = false;
 
     if (pickup !== null && pickup.kind !== 'medal' && pickup.kind !== 'medal_cache') {
       // Divert to power / crate / bomb when safe
@@ -1052,7 +1114,7 @@ export class HumanBotController {
           this.retargetWaitTicks = this.params.retargetDelayTicks + nextInt(this.rng, 5) - 2;
         }
         if (this.retargetWaitTicks <= 0) {
-          target = inBoss ? this.selectBossTarget(world, p) : this.selectStageTarget(world, p);
+          target = inBoss ? this.selectBossTarget(world, p, holdsFocusInBoss(world, p)) : this.selectStageTarget(world, p);
           if (target !== null) {
             this.lockedTargetUid = target.uid;
             this.lockRemainingTicks = this.params.targetStickyTicks;
@@ -1063,7 +1125,7 @@ export class HumanBotController {
         this.pushTargetPos(target.x, target.y);
         // Reconsider target only after sticky period expires
         if (this.lockRemainingTicks <= 0) {
-          const candidate = inBoss ? this.selectBossTarget(world, p) : this.selectStageTarget(world, p);
+          const candidate = inBoss ? this.selectBossTarget(world, p, holdsFocusInBoss(world, p)) : this.selectStageTarget(world, p);
           if (candidate !== null && candidate.uid !== target.uid) {
             // Switch only if clearly closer or current target is moving off-screen
             const curDist = absInt(target.x - p.x);
@@ -1080,6 +1142,7 @@ export class HumanBotController {
 
       if (target !== null) {
         hasActiveTarget = true;
+        focusTargetInReach = inBoss && holdsFocusInBoss(world, p) && focusedVolleyReaches(p, target, registry);
         const [lagX, lagY] = this.laggedTargetPos();
         // Slow sinusoidal human aim error drift (changes over ~2 seconds)
         const driftAng = (world.tick * 6 + this.aimDriftPhase) & 1023;
@@ -1137,7 +1200,15 @@ export class HumanBotController {
     }
 
     // 3. Dodging (takes priority over aiming!)
-    const danger = this.evaluateHumanDanger(world, p, desiredMask, registry);
+    // W8d: FOCUS while lined up on a boss target the focused volley reaches; dodge focused when a clean focused escape exists, otherwise let go
+    // (and keep it released for the rest of a dodge committed unfocused).
+    let focusHeld = focusTargetInReach && absInt(dxToAim) <= FOCUS_LINEUP_WINDOW_FX;
+    let danger = this.evaluateHumanDanger(world, p, desiredMask, registry, focusHeld);
+    const commitReleased = this.dodgeCommitRemaining > 0 && !this.dodgeCommitFocus;
+    if (focusHeld && (commitReleased || (danger.needEvade && !danger.safe))) {
+      focusHeld = false;
+      danger = this.evaluateHumanDanger(world, p, desiredMask, registry, false);
+    }
 
     // 4. Panic bomb when cornered or doomed
     if (canBomb(p) && this.panicBombCooldown <= 0) {
@@ -1149,7 +1220,7 @@ export class HumanBotController {
         this.panicBombCooldown = this.params.panicBombCooldownTicks;
         if (this.randBps() < this.params.panicBombChanceBps) {
           this.dodgeCommitRemaining = 0;
-          return INPUT_BIT.BOMB;
+          return INPUT_BIT.BOMB | (focusHeld ? INPUT_BIT.FOCUS : 0);
         }
       }
     }
@@ -1172,6 +1243,7 @@ export class HumanBotController {
       const slipped = this.randBps() < effSlipBps;
       const chosen = slipped ? (this.randBps() < 5_000 ? 0 : danger.slipDirMask) : danger.dirMask;
       this.dodgeCommitMask = chosen;
+      this.dodgeCommitFocus = focusHeld;
       this.dodgeCommitRemaining = maxInt(0, this.params.dodgeCommitTicks - 1);
       this.dodgeRecoveryRemaining = this.params.dodgeRecoveryTicks;
       moveMask = chosen;
@@ -1192,7 +1264,7 @@ export class HumanBotController {
       firing = false;
     }
 
-    return (firing ? INPUT_BIT.FIRE : 0) | moveMask;
+    return (firing ? INPUT_BIT.FIRE : 0) | (focusHeld ? INPUT_BIT.FOCUS : 0) | moveMask;
   }
 }
 
