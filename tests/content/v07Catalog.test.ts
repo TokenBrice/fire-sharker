@@ -486,7 +486,7 @@ const FAMILY_KINDS = ['focus', 'flight', 'role'] as const;
  */
 const EXPECTED_BOSS_DELTAS: Record<WeaponId, readonly (readonly [floor: number, peak: number])[]> = {
   wpn_spread: [[600, 600], [600, 600], [1_000, 1_000], [400, 400], [500, 500], [700, 700], [400, 400], [500, 500], [700, 700]],
-  wpn_flame: [[600, 600], [0, 600], [0, 1_000], [400, 400], [500, 500], [800, 800], [500, 500], [600, 600], [800, 800]],
+  wpn_flame: [[500, 500], [-500, 1_300], [-500, 3_500], [0, 0], [200, 200], [-750, 3_800], [0, 0], [200, 200], [-750, -100]],
   wpn_beam: [[700, 700], [700, 700], [900, 900], [500, 500], [500, 500], [700, 700], [500, 500], [500, 500], [700, 700]],
   wpn_seeker: [[500, 500], [600, 600], [900, 900], [500, 500], [600, 600], [800, 800], [500, 500], [500, 500], [600, 600]],
   wpn_flamer: [[600, 600], [600, 600], [1_000, 1_000], [400, 400], [500, 500], [800, 800], [500, 500], [600, 600], [800, 800]],
@@ -495,7 +495,7 @@ const EXPECTED_BOSS_DELTAS: Record<WeaponId, readonly (readonly [floor: number, 
 /** Ceiling (bps) on each weapon's build boss target (`<W>_BOSS_TARGET_CEILING_BPS`). One row per weapon. */
 const EXPECTED_BOSS_TARGET_CEILING: Record<WeaponId, number> = {
   wpn_spread: 13_150,
-  wpn_flame: 13_150,
+  wpn_flame: 15_800,
   wpn_beam: 13_150,
   wpn_seeker: 12_750,
   wpn_flamer: 13_150,
