@@ -228,6 +228,15 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(firstVolley(behind, FOCUS)).toHaveLength(LV6_PELLETS);
   });
 
+  it('Breach Cannon: a unit just behind the plane never hides a target ahead within breach range', () => {
+    const world = makeWorld(fam(0, 3));
+    spawnEnemy(world, 135, 360, { radiusPx: 10 });
+    spawnEnemy(world, 135, 270, { radiusPx: 10 });
+    const volley = firstVolley(world, FOCUS);
+    expect(volley).toHaveLength(1);
+    expect(volley[0]!.shotClass).toBe(BREACH_SLUG_CLASS);
+  });
+
   it('Breach Cannon: the slug ignores armor and passes through one boss part into the part behind it', () => {
     const world = makeWorld(fam(0, 3));
     const front = spawnEnemy(world, 135, 270, { radiusPx: 10, bossPart: true });

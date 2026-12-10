@@ -20,7 +20,7 @@
  * Wall-Bank return lanes. Blades, puffs and the curtain never touch boss parts.
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponTierDef } from '@content/types';
-import { BPS_ONE, PLAYFIELD_W_FX } from '@sim/constants';
+import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
 import {
   ANGLE_UP,
   absInt,
@@ -37,6 +37,8 @@ import {
   minInt,
   scaleBps,
 } from '@sim/math/fixed';
+import type { EnemySlot } from '@sim/state/pools';
+import type { WorldState } from '@sim/state/world';
 import {
   FAMILY_FLIGHT,
   FAMILY_FOCUS,
@@ -160,6 +162,28 @@ function bounceDamageBps(tables: V07WeaponTables): number {
 /** Breach Cannon trigger: a target ahead of the pilot within `closeRangeFx` of its hull. */
 function breachRangeFx(tables: V07WeaponTables): number {
   return cardParams(tables, 'wpn_spread', FAMILY_FOCUS, 3).closeRangeFx ?? 0;
+}
+
+/**
+ * Breach Cannon target: the nearest live on-screen enemy (boss parts included) strictly ahead of (`xFx`, `yFx`)
+ * within `radiusFx` — the `findEnemyNear` filter restricted to `e.y < yFx`, so a unit behind the plane never
+ * hides a target ahead of it.
+ */
+function breachTargetAhead(world: WorldState, xFx: number, yFx: number, radiusFx: number): EnemySlot | null {
+  let best: EnemySlot | null = null;
+  let bestDistSq = 0;
+  for (const e of world.pools.enemies) {
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || e.y >= yFx) continue;
+    if (e.bossPartId === null && !e.shutterOpen) continue;
+    if (e.y < 0 || e.y > PLAYFIELD_H_FX || e.x < 0 || e.x > PLAYFIELD_W_FX) continue;
+    if (radiusFx > 0 && !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
+    const distSq = fxDistSq(e.x - xFx, e.y - yFx);
+    if (best === null || distSq < bestDistSq) {
+      best = e;
+      bestDistSq = distSq;
+    }
+  }
+  return best;
 }
 
 /** Σ `damageSub × count` of the tier volley (the Breach slug and the normalized side effects). */
@@ -437,8 +461,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     volley.volleyOrdinal = p.volleyCounter;
     SPREAD_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
     if (p.focused && volley.rank0 >= 3) {
-      const target = ctx.findEnemyNear(p.x, p.y, breachRangeFx(ctx.tables), true);
-      if (target !== null && target.y < p.y) {
+      if (breachTargetAhead(ctx.world, p.x, p.y, breachRangeFx(ctx.tables)) !== null) {
         fireBreachSlug(ctx, p, tierDef, params.dmgBps, params.extraPierce, params.hardRangeCapFx, params.ordnanceBreaker);
         return;
       }
