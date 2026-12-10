@@ -18,7 +18,7 @@
       "orphans": 43,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "12977c1d97752ba654a201fbb6c4f98a3bb5cafb7f5ca9debf235a59d86bde59"
+      "outputSha256": "08e1cb32470d46c36e9a677dd70dbcd3f17a0f64f2aecd010d9ac2e5918f2975"
     },
     {
       "weaponId": "wpn_spread",
@@ -26,11 +26,11 @@
       "output": "assets/ui/wing-plaque-wpn_spread.png",
       "width": 144,
       "height": 56,
-      "uniqueColors": 26,
+      "uniqueColors": 28,
       "orphans": 44,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "640fe294fbe0bdce9d869e9f1d33497de2c2cdb0a029a46011765c911d60b31f"
+      "outputSha256": "747942d7818a842e582f5167281e29388fddcd86394cd88b558c3c69252adc9c"
     },
     {
       "weaponId": "wpn_beam",
@@ -38,11 +38,11 @@
       "output": "assets/ui/wing-plaque-wpn_beam.png",
       "width": 144,
       "height": 56,
-      "uniqueColors": 28,
+      "uniqueColors": 29,
       "orphans": 48,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "76a0869b50c910d5cdd5ef9d2db3f1f213fba08f0bcd0b08a1eab3bab370061a"
+      "outputSha256": "d6630c5138b7cc5bffcfb5fb238f70228d647cf1ce6757a6fd58855097e1f9a0"
     },
     {
       "weaponId": "wpn_seeker",
@@ -50,11 +50,11 @@
       "output": "assets/ui/wing-plaque-wpn_seeker.png",
       "width": 144,
       "height": 56,
-      "uniqueColors": 28,
+      "uniqueColors": 26,
       "orphans": 48,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "2a8a6d7aa416544a5cdedc2db813cd97af87938e0b7296add597e29b88753df3"
+      "outputSha256": "00f5db9f7fe104485ff132f5d2547e2b077de0c1acd9b687739a845e5b1842c2"
     },
     {
       "weaponId": "wpn_flame",
@@ -62,11 +62,11 @@
       "output": "assets/ui/wing-plaque-wpn_flame.png",
       "width": 144,
       "height": 56,
-      "uniqueColors": 30,
+      "uniqueColors": 29,
       "orphans": 42,
       "forbiddenMagenta": 0,
       "semiAlphaPixels": 0,
-      "outputSha256": "d9ea0edf867d7bb368a608f188fdda564d0b1702213902d3c277bbf906aa43e2"
+      "outputSha256": "ac5b13067f911e46723a47ea4c7eb227fa69ff95ec7b46109a0ca6e6b02f0dcc"
     }
   ]
 }
