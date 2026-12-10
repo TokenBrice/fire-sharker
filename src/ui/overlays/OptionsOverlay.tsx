@@ -108,7 +108,7 @@ export function ControlsLegend(p: { readonly rows?: readonly ControlRow[]; reado
   if (touch && !p.coop) {
     return <p className="fs-touch-guide">{rows === MENU_CONTROLS
       ? 'Tap a plane to inspect it, then tap Launch. Swipe to scroll.'
-      : 'Drag the pad to fly. Tap Focus for precision movement and tap again for full speed. Tap Bomb to use a bomb. Hold Fire when autofire is off. Boost appears with Afterburner Thrusters.'}</p>;
+      : 'Touch and slide anywhere in the left pad to steer; the stick follows your thumb for quick dodges. Tap Focus to toggle precision speed, tap Bomb to clear bullets, hold Fire when autofire is off, and tap Boost with Afterburner Thrusters.'}</p>;
   }
   return (
     <div className={p.compact === true ? 'fs-controls is-compact' : 'fs-controls'} role="table" aria-label="Controls">

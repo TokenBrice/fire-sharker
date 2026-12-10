@@ -10,7 +10,7 @@ async function bounds(locator: Locator) {
 }
 
 for (const campaign of ['core', 'classic'] as const) {
-  test(campaign + ' can launch by touch, steer and bomb together, unfold, pause and resume', async ({ page }) => {
+  test(campaign + ' can launch by touch, steer anywhere in pad with bomb, unfold, pause and resume', async ({ page }) => {
     await page.goto('/?attract=1');
     await page.getByTestId('v8-attract-screen').tap();
     const deck = page.getByTestId('flight-deck');
@@ -20,50 +20,94 @@ for (const campaign of ['core', 'classic'] as const) {
     await page.getByTestId('options-close').tap();
     await page.getByTestId('campaign-mode-' + campaign).tap();
     await page.getByTestId('weapon-wpn_spread').tap();
-    await expect(page.getByTestId('weapon-wpn_spread')).toHaveAttribute('aria-pressed','true');
+    await expect(page.getByTestId('weapon-wpn_spread')).toHaveAttribute('aria-pressed', 'true');
     await page.getByTestId('launch-sortie').tap();
     const frame = page.getByTestId('combat-frame');
-    await expect(frame).toHaveAttribute('data-campaign',campaign);
+    await expect(frame).toHaveAttribute('data-campaign', campaign);
     await page.waitForFunction(() => (window.__FIRE_SHARKER__?.getHud().tick ?? 0) > 120);
+
     const field = page.getByTestId('playfield-mount');
     const pad = page.getByRole('group', { name: 'Eight-way movement pad' });
     const focus = page.getByRole('button', { name: 'Focus', exact: true });
+    const bombBtn = page.getByRole('button', { name: 'Bomb', exact: true });
+    const hud = page.getByTestId('touch-hud');
+
+    await expect(hud).toBeVisible();
+    await expect(hud.getByText(/LIVES/i)).toBeVisible();
+    await expect(hud.getByLabel(/shield charges/i)).toBeVisible();
+    await expect(hud.getByLabel(/Capacitor/i)).toBeVisible();
+
     const fieldBox = await bounds(field);
     const stickBox = await bounds(pad);
     expect(fieldBox.width).toBeGreaterThan(300);
     expect(fieldBox.width / fieldBox.height).toBeCloseTo(0.75, 2);
     expect(stickBox.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height - 1);
+    // Full-zone stick fills the bottom-left control deck without tiny dead margins.
+    expect(stickBox.width).toBeGreaterThanOrEqual(160);
+    expect(stickBox.height).toBeGreaterThanOrEqual(140);
 
     await focus.tap();
-    const bomb = await bounds(page.getByRole('button', { name: 'Bomb', exact: true }));
+    const bomb = await bounds(bombBtn);
     const session = await page.context().newCDPSession(page);
-    const steering = { id: 1, x: stickBox.x + stickBox.width * .78, y: stickBox.y + stickBox.height * .22 };
+    // Start in the upper-left area of the pad (formerly dead space), then slide up-right while tapping Bomb.
+    const startPt = { id: 1, x: stickBox.x + 28, y: stickBox.y + 44 };
+    const dragUpRight = { id: 1, x: startPt.x + 26, y: startPt.y - 26 };
     const bombing = { id: 2, x: bomb.x + bomb.width / 2, y: bomb.y + bomb.height / 2 };
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [steering] });
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [steering, bombing] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [startPt] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [dragUpRight] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [dragUpRight, bombing] });
     const held = INPUT_BIT.UP | INPUT_BIT.RIGHT | INPUT_BIT.FOCUS | INPUT_BIT.BOMB;
     await page.waitForFunction(bits => window.__FIRE_SHARKER__?.getWorld()?.players[0].prevInputMask === bits, held);
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
-    for (const viewport of [{ width: 740, height: 720 }, { width: 780, height: 360 }]) {
+    for (const viewport of [
+      { width: 740, height: 720 },
+      { width: 1024, height: 768 },
+      { width: 780, height: 360 },
+    ]) {
       await page.setViewportSize(viewport);
-      // Canvas sizing follows ResizeObserver, after the CSS grid has switched grips.
+      // Canvas sizing follows ResizeObserver, after the CSS grid has switched to full-height side wings.
       await expect(async () => {
         const s = await bounds(pad);
         const f = await bounds(field);
         const action = await bounds(focus);
         expect(s.x + s.width).toBeLessThanOrEqual(f.x + 1);
         expect(action.x).toBeGreaterThanOrEqual(f.x + f.width - 1);
-        expect(f.height).toBeGreaterThan(viewport.height * .74);
+        expect(f.height).toBeGreaterThan(viewport.height * 0.78);
         expect(f.y + f.height).toBeLessThanOrEqual(viewport.height);
+        expect(s.height).toBeGreaterThan(viewport.height * 0.52);
       }).toPass({ timeout: 5000 });
     }
+
+    // Verify floating + leashed steering in the upper half of the unfolded left wing (formerly dead space)
+    // and ensure the canvas fills the playfield host cleanly at exact integer DPR scales (e.g. 540x720 @ 2x).
+    await page.setViewportSize({ width: 840, height: 740 });
+    await expect(async () => {
+      const s = await bounds(pad);
+      const f = await bounds(field);
+      const c = await bounds(field.locator('canvas'));
+      expect(s.height).toBeGreaterThan(400);
+      expect(c.width).toBeGreaterThanOrEqual(f.width - 2);
+      expect(c.height).toBeGreaterThanOrEqual(f.height - 2);
+    }).toPass({ timeout: 5000 });
+    const unfoldedPad = await bounds(pad);
+    const highTouch = { id: 3, x: unfoldedPad.x + 26, y: unfoldedPad.y + 40 };
+    const dragFarRight = { id: 3, x: unfoldedPad.x + unfoldedPad.width - 16, y: highTouch.y };
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [highTouch] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [dragFarRight] });
+    await page.waitForFunction(bit => window.__FIRE_SHARKER__?.getWorld()?.players[0].prevInputMask === bit, INPUT_BIT.RIGHT);
+    // Short flick left past the leashed origin reverses to LEFT cleanly.
+    const flickLeft = { id: 3, x: dragFarRight.x - 58, y: highTouch.y };
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [flickLeft] });
+    await page.waitForFunction(bit => window.__FIRE_SHARKER__?.getWorld()?.players[0].prevInputMask === bit, INPUT_BIT.LEFT);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
     await page.waitForFunction(() => window.__FIRE_SHARKER__?.getWorld()?.players[0].prevInputMask === 0);
     await page.getByRole('button', { name: 'Pause', exact: true }).tap();
     await expect(pad).toHaveCount(0);
     await page.getByTestId('pause-resume').tap();
     await expect(pad).toBeVisible();
-    await expect(focus).toHaveAttribute('aria-pressed','false');
+    await expect(focus).toHaveAttribute('aria-pressed', 'false');
   });
 }
 

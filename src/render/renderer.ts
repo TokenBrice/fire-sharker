@@ -2611,8 +2611,14 @@ export class PixiRenderer {
       if (!entry) return;
       const dpr = window.devicePixelRatio || 1;
       const box = entry.devicePixelContentBoxSize?.[0];
-      const devW = box ? box.inlineSize : Math.round(entry.contentRect.width * dpr);
-      const devH = box ? box.blockSize : Math.round(entry.contentRect.height * dpr);
+      const expectedW = Math.round(entry.contentRect.width * dpr);
+      const expectedH = Math.round(entry.contentRect.height * dpr);
+      const useBox =
+        box !== undefined &&
+        Math.abs(box.inlineSize - expectedW) <= 2 &&
+        Math.abs(box.blockSize - expectedH) <= 2;
+      const devW = useBox ? box.inlineSize : expectedW;
+      const devH = useBox ? box.blockSize : expectedH;
       updateFromHost(devW, devH, dpr);
     });
     try {
