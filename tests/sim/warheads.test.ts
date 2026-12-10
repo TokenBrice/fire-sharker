@@ -441,9 +441,11 @@ describe('Salvage Rig', () => {
     return { world, a, b, e, cells };
   }
 
-  it("the holder's air and heavy-ground kills pay no Capacitor and drop a 1.5× shield cell", () => {
+  it("the holder's air and heavy-ground kills pay the holder no Capacitor and drop a 1.5× shield cell", () => {
     const air = killWith(['sys_tac_salvage_rig'], 'air', 4_500);
-    expect([air.a.capacitorGauge, air.b.capacitorGauge]).toEqual([0, 0]);
+    expect(air.a.capacitorGauge).toBe(0);
+    // The partner (no Rig) is still credited for the kill as usual.
+    expect(air.b.capacitorGauge).toBeGreaterThan(0);
     expect(air.cells).toHaveLength(1);
     expect(air.cells[0]!.value).toBe(scaleBps(10_000, PRM.salvageCellBps));
     const heavy = killWith(['sys_tac_salvage_rig'], 'ground', PRM.salvageHeavyGroundMinHpSub);
@@ -451,10 +453,12 @@ describe('Salvage Rig', () => {
     const light = killWith(['sys_tac_salvage_rig'], 'ground', PRM.salvageHeavyGroundMinHpSub - 1);
     expect(light.cells).toHaveLength(0);
     expect(light.a.capacitorGauge).toBe(0);
+    expect(light.b.capacitorGauge).toBe(air.b.capacitorGauge);
   });
 
   it('whoever collects the cell banks its Capacitor; the partner still earns their own kills normally', () => {
     const { world, a, b, cells } = killWith(['sys_tac_salvage_rig'], 'air', 4_500);
+    b.capacitorGauge = 0;
     const cell = cells[0]!;
     b.x = cell.x;
     b.y = cell.y;

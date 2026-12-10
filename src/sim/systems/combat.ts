@@ -1717,9 +1717,10 @@ function applyShieldedAirborneRam(world: WorldState, p: PlayerState, e: EnemySlo
 
 /**
  * Ramming Prow + Afterburner: the dash that shattered on `struck` also rams every other non-boss air craft its
- * swept segment touches this tick (the one shatter pays for the whole path).
+ * swept segment touches this tick, and on every later tick of the same dash (the one shatter pays for the whole path;
+ * `struck` is null on those later ticks).
  */
-function applyProwDashRams(world: WorldState, p: PlayerState, struck: EnemySlot): void {
+function applyProwDashRams(world: WorldState, p: PlayerState, struck: EnemySlot | null): void {
   if (p.dashTicksRemaining <= 0 || !hasSystemFlag(p, SYS_FLAG.RAM_PROW)) return;
   const hitR = pilotHitboxRadiusFx(p);
   const enemies = world.pools.enemies;
@@ -1729,6 +1730,17 @@ function applyProwDashRams(world: WorldState, p: PlayerState, struck: EnemySlot)
     if (!touchesPilot(p, e.x, e.y, hitR + e.bodyRadiusFx)) continue;
     applyShieldedAirborneRam(world, p, e);
   }
+}
+
+/**
+ * True on a later tick of an Afterburner dash that already shattered (the dash started `afterburnerDashTicks -
+ * dashTicksRemaining` ticks ago, since the counter ticks down after each collision pass): the pilot is in that
+ * shatter's i-frames, so its Ramming Prow keeps ramming along the rest of the swept path.
+ */
+function isProwDashPaid(world: WorldState, p: PlayerState): boolean {
+  if (p.dashTicksRemaining <= 0 || !hasSystemFlag(p, SYS_FLAG.RAM_PROW)) return false;
+  const dashStartTick = world.tick - (SYSTEM_MODULE_PARAMS.afterburnerDashTicks - p.dashTicksRemaining);
+  return p.lastShatterTick >= dashStartTick && p.lastShatterTick < world.tick;
 }
 
 /** Detonates a mine / heavy_rocket with `blastRadiusFx > 0`, hitting every vulnerable pilot inside the blast. */
@@ -1836,7 +1848,8 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
         if (struckEnemy !== null) {
           const outcome = resolveCoreHit(world, p, registry);
           if (outcome === 'shatter' && struckEnemy.bossPartId === null) {
-            applyShieldedAirborneRam(world, p, struckEnemy);
+            // Reactive Armor's shatter blast may already have killed the struck craft: never ram (or credit) it twice.
+            if (struckEnemy.hpSub > 0) applyShieldedAirborneRam(world, p, struckEnemy);
             applyProwDashRams(world, p, struckEnemy);
           }
           hitResolved = true;
@@ -1876,6 +1889,9 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
           hitResolved = true;
         }
       }
+    } else if (isProwDashPaid(world, p)) {
+      // Ramming Prow: the rest of a dash that already shattered rams its swept path (no extra shield or i-frames).
+      applyProwDashRams(world, p, null);
     }
 
     // S5 Cryo-zone: non-lethal debuff (never breaks sectorNoHitValid, never triggers shatter/death).
@@ -1969,19 +1985,20 @@ function beamGrazeOnCooldown(p: PlayerState, beamKey: number, tick: number): boo
 
 /**
  * Graze Battery co-op hand-off: an Alive, shieldless partner within 64 px receives `p`'s graze Capacitor credit;
- * otherwise `p` keeps it.
+ * otherwise (or while the partner cannot bank credit: i-frames or a shatter lockout) `p` keeps it.
  */
 function grazeCreditTarget(world: WorldState, p: PlayerState): PlayerState {
   if (!hasSystemFlag(p, SYS_FLAG.GRAZE_BATTERY)) return p;
   const partner = at(world.players, p.pilot === 0 ? 1 : 0);
   if (!partner.active || partner.status !== 'Alive' || partner.shieldCharges !== 0) return p;
+  if (partner.iFrames > 0 || partner.capacitorLockoutTicks > 0) return p;
   return fxWithinRadius(p.x, p.y, partner.x, partner.y, SYSTEM_MODULE_PARAMS.grazeBatteryPartnerRangeFx) ? partner : p;
 }
 
 /**
  * Step 8: every grazed bullet pays Capacitor, bomb fragments, graze momentum and Score once per pilot (beams on
  * the 16-slot ring). Knife-Edge (focused): 8 px ring, 3× Capacitor / fragments / Score. Stasis Field: a bullet inside
- * the grazer's own live bubble pays 2× on top (6× with Knife-Edge). Graze Battery: 3× Capacitor, handed to a nearby
+ * any live bubble (either pilot's: the bubble shelters a partner) pays 2× on top (6× with Knife-Edge). Graze Battery: 3× Capacitor, handed to a nearby
  * shieldless partner in co-op.
  */
 export function stepGrazeRing(world: WorldState, registry: ContentRegistry): void {
@@ -2010,8 +2027,8 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
       }
       // Grazing while out of shield charges charges the capacitor twice as fast.
       const grazeUnits = p.shieldCharges === 0 ? CAPACITOR_GRAZE_BASE * 2 : CAPACITOR_GRAZE_BASE;
-      // Stasis Field: a bullet inside the grazer's own bubble pays 2× (multiplied with Knife-Edge's 3× when both apply).
-      const stasisMult = stasisGrazeMultAt(p, b.x, b.y);
+      // Stasis Field: a bullet inside any live bubble pays 2× (multiplied with Knife-Edge's 3× when both apply).
+      const stasisMult = stasisGrazeMultAt(world, b.x, b.y);
       creditCapacitor(world, capTarget, grazeUnits * capMult * stasisMult, 'graze');
       // Direct graze bomb fragments never bypass a shatter lockout.
       if (p.capacitorLockoutTicks === 0) addBombFragments(world, p, BOMB_FRAG_GRAZE_DIRECT * payMult * stasisMult);
@@ -2612,11 +2629,15 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       cancelBeamsForSource(world, e.uid);
       if (!e.coopOnly) addScore(world, e.scoreValue, registry);
       addScore(world, e.score, registry);
-      // Ram kills (`lastHitSource === 'ram'`) credit 0 Capacitor to ANY pilot (1P or 2P). A Salvage Rig pilot's kills pay
-      // nobody directly: air and heavy ground kills drop a 1.5× shield cell for whoever reaches it.
+      // Ram kills (`lastHitSource === 'ram'`) credit 0 Capacitor to ANY pilot (1P or 2P). A Salvage Rig pilot's kills
+      // never pay the Rig pilot directly: air and heavy ground kills drop a 1.5× shield cell for whoever reaches it,
+      // and a partner without the Rig is still credited as for any kill.
       const salvager = salvageRigKiller(world, e);
       if (salvager !== null) {
-        if (e.lastHitSource !== 'ram') spawnSalvageCell(world, e);
+        if (e.lastHitSource !== 'ram') {
+          spawnSalvageCell(world, e);
+          creditKillCapacitor(world, e.capacitorValue);
+        }
       } else if (e.lastHitSource !== 'ram') {
         // Cyan Shrike `close_air_support`: the killing shooter's non-boss air kills within 64 px double the raw kill Cap.
         const casShooter = isCloseAirSupportKill(world, registry, e);
