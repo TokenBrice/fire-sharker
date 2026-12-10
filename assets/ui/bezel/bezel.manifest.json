@@ -1,0 +1,79 @@
+{
+  "schema": "fire-sharker.r2-bezel.v1",
+  "dimensions": {
+    "width": 184,
+    "height": 360
+  },
+  "maxColors": 28,
+  "maxMeanLuminance": 0.18,
+  "bezels": [
+    {
+      "id": "bezel_core_left",
+      "campaign": "core",
+      "side": "left",
+      "source": "assets/ui/bezel/sources/bezel_core_left.png",
+      "output": "assets/ui/bezel/bezel_core_left.png",
+      "width": 184,
+      "height": 360,
+      "uniqueColors": 25,
+      "semiAlphaPixels": 0,
+      "forbiddenMagenta": 0,
+      "orphans": 99,
+      "meanLuminance709": 0.1202,
+      "meanLuminance601": 0.1204,
+      "sourceSha256": "9f600d933f53f97f69b213fac5f501c306a83fd5fb24ffb09d21b676e3638188",
+      "outputSha256": "4cf745c32898baf61227711165ca870721fe54f7810d916b47e47d9213efde4f"
+    },
+    {
+      "id": "bezel_core_right",
+      "campaign": "core",
+      "side": "right",
+      "source": "assets/ui/bezel/sources/bezel_core_right.png",
+      "output": "assets/ui/bezel/bezel_core_right.png",
+      "width": 184,
+      "height": 360,
+      "uniqueColors": 21,
+      "semiAlphaPixels": 0,
+      "forbiddenMagenta": 0,
+      "orphans": 79,
+      "meanLuminance709": 0.1134,
+      "meanLuminance601": 0.1133,
+      "sourceSha256": "c9ebbd0ca7aa49aa67fa75bb86b05a2c7a0d533818062be72886508a9bbc9567",
+      "outputSha256": "b9d08123a82fdc1069f3dc42ef9c36e70108dec8ecb1cdb07d2477cd1e7c664a"
+    },
+    {
+      "id": "bezel_classic_left",
+      "campaign": "classic",
+      "side": "left",
+      "source": "assets/ui/bezel/sources/bezel_classic_left.png",
+      "output": "assets/ui/bezel/bezel_classic_left.png",
+      "width": 184,
+      "height": 360,
+      "uniqueColors": 25,
+      "semiAlphaPixels": 0,
+      "forbiddenMagenta": 0,
+      "orphans": 201,
+      "meanLuminance709": 0.1423,
+      "meanLuminance601": 0.1428,
+      "sourceSha256": "bd51d7157030cf0d82babd629733c66cc387d1d14568634a85201c88529157e1",
+      "outputSha256": "c257da12d93ca0483ccfc833c09bea98f364d96da82d3e6a9ca226fc8b469af8"
+    },
+    {
+      "id": "bezel_classic_right",
+      "campaign": "classic",
+      "side": "right",
+      "source": "assets/ui/bezel/sources/bezel_classic_right.png",
+      "output": "assets/ui/bezel/bezel_classic_right.png",
+      "width": 184,
+      "height": 360,
+      "uniqueColors": 25,
+      "semiAlphaPixels": 0,
+      "forbiddenMagenta": 0,
+      "orphans": 252,
+      "meanLuminance709": 0.1156,
+      "meanLuminance601": 0.1161,
+      "sourceSha256": "8863192343adad9a5157480287485fc2c35cf3ff53db95b61c3c85cb3e064708",
+      "outputSha256": "2f0fc45d00bbced860747bf612104861eacc444306d37b3ab2afb6c79657363c"
+    }
+  ]
+}

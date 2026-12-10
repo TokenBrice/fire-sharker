@@ -3,11 +3,62 @@
 // Pure decorative presentation (`aria-hidden="true"`, zero focusable elements) filling vertical cabinet
 // bays beneath the last telemetry panel on the exact unified `--px` pixel grid. Radar & LED animations
 // freeze static under reduced-motion / reduced-flash.
-import type { WeaponId } from '@content/types';
+import type { HudSnapshot } from '@app/hudStore';
+import { STRINGS_EN } from '@content/strings.en';
+import type { BossId, WeaponId } from '@content/types';
 import { cx } from '../kit';
 
 const WING_SPEAKER_URL = new URL('../../../assets/ui/wing-speaker.png', import.meta.url).href;
 const WING_AVIONICS_URL = new URL('../../../assets/ui/wing-avionics.png', import.meta.url).href;
+
+export type BossDossierId = BossId | 'boss_c1_heavy_tank';
+
+/** All 16 bespoke 64x40 Boss WARNING! Tactical Dossier Portraits (6 Core + 10 Classic). */
+export const BOSS_DOSSIER_URLS: Readonly<Record<BossDossierId, string>> = {
+  boss_s1_colossus: new URL('../../../assets/ui/bosses/dossier_boss_s1_colossus.png', import.meta.url).href,
+  boss_s2_dreadnought: new URL('../../../assets/ui/bosses/dossier_boss_s2_dreadnought.png', import.meta.url).href,
+  boss_s3_rail_fortress: new URL('../../../assets/ui/bosses/dossier_boss_s3_rail_fortress.png', import.meta.url).href,
+  boss_s4_twin_leviathan: new URL('../../../assets/ui/bosses/dossier_boss_s4_twin_leviathan.png', import.meta.url).href,
+  boss_s5_cryo_carrier: new URL('../../../assets/ui/bosses/dossier_boss_s5_cryo_carrier.png', import.meta.url).href,
+  boss_s6_otakebi: new URL('../../../assets/ui/bosses/dossier_boss_s6_otakebi.png', import.meta.url).href,
+  boss_c1_heavy_tank: new URL('../../../assets/ui/bosses/dossier_boss_c1_heavy_tank.png', import.meta.url).href,
+  boss_c2_gantry: new URL('../../../assets/ui/bosses/dossier_boss_c2_gantry.png', import.meta.url).href,
+  boss_c3_battleship: new URL('../../../assets/ui/bosses/dossier_boss_c3_battleship.png', import.meta.url).href,
+  boss_c4_rail_dome: new URL('../../../assets/ui/bosses/dossier_boss_c4_rail_dome.png', import.meta.url).href,
+  boss_c5_hover_tank: new URL('../../../assets/ui/bosses/dossier_boss_c5_hover_tank.png', import.meta.url).href,
+  boss_c6_super_bomber: new URL('../../../assets/ui/bosses/dossier_boss_c6_super_bomber.png', import.meta.url).href,
+  boss_c7_bomber_trio: new URL('../../../assets/ui/bosses/dossier_boss_c7_bomber_trio.png', import.meta.url).href,
+  boss_c8_carrier: new URL('../../../assets/ui/bosses/dossier_boss_c8_carrier.png', import.meta.url).href,
+  boss_c9_hovercraft_trio: new URL('../../../assets/ui/bosses/dossier_boss_c9_hovercraft_trio.png', import.meta.url).href,
+  boss_c10_mega_fortress: new URL('../../../assets/ui/bosses/dossier_boss_c10_mega_fortress.png', import.meta.url).href,
+};
+
+export interface ActiveBossDossier {
+  readonly bossId: BossDossierId;
+  readonly name: string;
+  readonly warning: boolean;
+}
+
+/** Resolves the active boss tactical dossier for left-wing presentation (zero playfield obstruction). */
+export function resolveActiveBossDossier(
+  s: Pick<HudSnapshot, 'boss' | 'banner' | 'sectorId'>,
+): ActiveBossDossier | null {
+  if ((s.boss.active || s.boss.warningBannerTicks > 0) && s.boss.bossId !== null) {
+    return {
+      bossId: s.boss.bossId,
+      name: (STRINGS_EN.bosses[s.boss.bossId]?.name ?? s.boss.bossId).toUpperCase(),
+      warning: s.boss.warningBannerTicks > 0 || s.banner?.kind === 'boss_warning',
+    };
+  }
+  if (s.banner?.kind === 'miniboss_caution' && s.sectorId === 'classic_s1') {
+    return {
+      bossId: 'boss_c1_heavy_tank',
+      name: 'HEAVY SUPER-TANK',
+      warning: true,
+    };
+  }
+  return null;
+}
 
 export const WING_PLAQUE_URLS: Readonly<Record<WeaponId, string>> = {
   wpn_flamer: new URL('../../../assets/ui/wing-plaque-wpn_flamer.png', import.meta.url).href,
@@ -25,6 +76,9 @@ export interface V8WingCabinetProps {
   readonly capacitorPct?: number;
   readonly capacitorLockout?: boolean;
   readonly shieldCharges?: number;
+  readonly bossDossierId?: BossDossierId | null;
+  readonly bossDossierName?: string | null;
+  readonly bossWarning?: boolean;
 }
 
 /** Decorative cabinet hardware bay filling spare wing space. */
@@ -36,42 +90,78 @@ export function V8WingCabinet({
   capacitorPct = 0,
   capacitorLockout = false,
   shieldCharges = 0,
+  bossDossierId = null,
+  bossDossierName = null,
+  bossWarning = false,
 }: V8WingCabinetProps) {
   if (side === 'left') {
     const capReady = !capacitorLockout && capacitorPct >= 100;
     const capCharging = !capacitorLockout && !capReady && capacitorPct >= 50;
     const shieldLit = shieldCharges > 0;
+    const showDossier = !coop && bossDossierId !== null;
+    const alertActive = bossActive || bossWarning;
     return (
       <div
-        className={cx('fs-v8-wing-cab', 'is-left', coop && 'is-coop', bossActive && 'is-boss')}
+        className={cx('fs-v8-wing-cab', 'is-left', coop && 'is-coop', alertActive && 'is-boss')}
         data-testid="v8-wing-cabinet-left"
         aria-hidden="true"
       >
         {!coop && (
           <>
-            <div className="fs-v8-radar-panel">
-              <div className="fs-v8-radar-head">
-                <span className="fs-v8-radar-title">TACTICAL SCOPE</span>
-                <span className={cx('fs-v8-radar-led', bossActive && 'is-alert')}>
-                  {bossActive ? 'CONTACT' : 'SCAN'}
-                </span>
-              </div>
-              <div className="fs-v8-radar-body">
-                <div className="fs-v8-radar-scope">
-                  <span className="fs-v8-radar-sweep" />
-                  <span className="fs-v8-radar-blip is-b1" />
-                  <span className="fs-v8-radar-blip is-b2" />
-                  {bossActive && <span className="fs-v8-radar-blip is-boss-blip" />}
+            {showDossier ? (
+              <div
+                className={cx('fs-v8-radar-panel fs-r2-boss-dossier', bossWarning && 'is-warning')}
+                data-testid="v8-boss-dossier"
+                data-boss-id={bossDossierId}
+                data-warning={bossWarning ? 'true' : 'false'}
+              >
+                <div className="fs-v8-radar-head">
+                  <span className="fs-v8-radar-title fs-r2-dossier-tag">
+                    {bossWarning ? 'WARNING // TARGET LOCKED' : 'TARGET LOCKED'}
+                  </span>
+                  <span className="fs-v8-radar-led is-alert">BOSS</span>
                 </div>
-                <div className="fs-v8-radar-meta">
-                  <span>UNIT FS-08</span>
-                  <span>GRID 270×360</span>
-                  <span className={cx('fs-v8-radar-status', bossActive && 'is-alert')}>
-                    {bossActive ? 'ALERT // BOSS' : 'AIRSPACE CLR'}
+                <div className="fs-r2-dossier-body">
+                  <div className="fs-r2-dossier-frame">
+                    <img
+                      className="fs-r2-dossier-img"
+                      src={BOSS_DOSSIER_URLS[bossDossierId]}
+                      alt=""
+                      width={64}
+                      height={40}
+                      decoding="async"
+                    />
+                  </div>
+                  <div className="fs-r2-dossier-name" data-testid="v8-boss-dossier-name">
+                    {bossDossierName ?? bossDossierId.toUpperCase()}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="fs-v8-radar-panel">
+                <div className="fs-v8-radar-head">
+                  <span className="fs-v8-radar-title">TACTICAL SCOPE</span>
+                  <span className={cx('fs-v8-radar-led', bossActive && 'is-alert')}>
+                    {bossActive ? 'CONTACT' : 'SCAN'}
                   </span>
                 </div>
+                <div className="fs-v8-radar-body">
+                  <div className="fs-v8-radar-scope">
+                    <span className="fs-v8-radar-sweep" />
+                    <span className="fs-v8-radar-blip is-b1" />
+                    <span className="fs-v8-radar-blip is-b2" />
+                    {bossActive && <span className="fs-v8-radar-blip is-boss-blip" />}
+                  </div>
+                  <div className="fs-v8-radar-meta">
+                    <span>UNIT FS-08</span>
+                    <span>GRID 270×360</span>
+                    <span className={cx('fs-v8-radar-status', bossActive && 'is-alert')}>
+                      {bossActive ? 'ALERT // BOSS' : 'AIRSPACE CLR'}
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
             <div
               className={cx(
                 'fs-v8-plaque-wrap',
