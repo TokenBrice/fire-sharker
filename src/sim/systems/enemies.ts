@@ -434,6 +434,9 @@ function stepHomingAndRicochetShots(world: WorldState): void {
 function stepPlayerShots(world: WorldState, ctx: V07ShotEmitterContext): void {
   const shots = world.pools.playerShots;
   for (const p of world.players) {
+    // The orbiter rule (below) for planted anchors: a downed, benched or eliminated pilot's anchors retire before
+    // they pulse, so nothing built on them (slag JAM, Firewall links, a Solar Flare sun) fights on alone.
+    if (!pilotFights(p)) despawnPilotAnchors(world, p.pilot);
     if (!p.active) continue;
     stepPilotOverhaulShots(ctx, p, WEAPON_BEHAVIORS[p.weaponId]);
   }
@@ -475,12 +478,25 @@ function stepPlayerShots(world: WorldState, ctx: V07ShotEmitterContext): void {
   for (const p of world.players) {
     // A downed, benched or eliminated pilot loses every orbiter: they never fight on alone. The 3-tick deathbomb
     // window keeps them, so a pilot who deathbombs out of a hit keeps their ring.
-    if (!p.active || (p.status !== 'Alive' && p.status !== 'PendingDeathbomb')) {
+    if (!pilotFights(p)) {
       despawnPilotOrbiters(world, p.pilot);
       continue;
     }
     const handler: WeaponBehaviorHandler = WEAPON_BEHAVIORS[p.weaponId];
     handler.stepOrbiters(ctx, p);
+  }
+}
+
+/** True while `p` can keep orbiters and planted anchors: active and Alive, or inside the 3-tick deathbomb window. */
+function pilotFights(p: Readonly<PlayerState>): boolean {
+  return p.active && (p.status === 'Alive' || p.status === 'PendingDeathbomb');
+}
+
+/** Retires every planted `SHOT_BEHAVIOR.ANCHOR` shot of `pilot`. */
+function despawnPilotAnchors(world: WorldState, pilot: 0 | 1): void {
+  for (const s of world.pools.playerShots) {
+    const shot = s as V07ShotSlotView;
+    if (shot.active && shot.pilot === pilot && shot.shotBehavior === SHOT_BEHAVIOR.ANCHOR && shot.anchorState === ANCHOR_STATE.PLANTED) shot.active = false;
   }
 }
 

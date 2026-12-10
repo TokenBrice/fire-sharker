@@ -671,6 +671,51 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(plantedAnchors(two)).toHaveLength(2);
     expect(two.slowFields.filter((f) => f.active)).toHaveLength(0);
   });
+
+  it('a downed Torch loses its planted anchors like its orbiters: no Firewall pulse, slow field or slag JAM fights on alone', () => {
+    const build = (): { world: WorldState; a: PlayerShotSlot; b: PlayerShotSlot } => {
+      const world = makeWorld(fam(NAPALM, 3), 6, 'wpn_spread');
+      step(world, FIRE, 0, 40);
+      step(world, FIRE | INPUT_BIT.RIGHT, 0, 12);
+      step(world, FIRE, 0, 40);
+      const [a, b] = plantedAnchors(world).sort((x, y) => x.spawnedTick - y.spawnedTick) as [PlayerShotSlot, PlayerShotSlot];
+      return { world, a, b };
+    };
+    // Air on the link and a ground unit on the newest anchor, measured over the next 20 ticks.
+    const watch = (world: WorldState, a: PlayerShotSlot, b: PlayerShotSlot, down: boolean) => {
+      const p = world.players[0];
+      if (down) {
+        p.status = 'DownedBeacon';
+        // Flames already in flight burn out; burning-ground patches are cleared so only the anchors could act.
+        step(world, 0, 0, 30);
+        for (const h of napalmPatches(world)) h.active = false;
+        expect(liveShots(world).filter((s) => s.shotBehavior === SHOT_BEHAVIOR.STANDARD)).toHaveLength(0);
+      }
+      const midX = Math.trunc((a.x + b.x) / 2) / PX;
+      const air = spawnEnemy(world, midX, a.y / PX, 'air');
+      const ground = spawnEnemy(world, b.x / PX, b.y / PX, 'ground');
+      let jammed = false;
+      for (let t = 0; t < 20; t++) {
+        step(world, 0);
+        pin(air, midX, a.y / PX);
+        pin(ground, b.x / PX, b.y / PX);
+        jammed ||= enemyJammedAt(ground, world.tick);
+      }
+      return {
+        anchors: plantedAnchors(world).length,
+        fields: world.slowFields.filter((f) => f.active && f.ownerPilot === 0).length,
+        airHit: air.maxHpSub - air.hpSub,
+        burning: air.burnTicks > 0,
+        jammed,
+      };
+    };
+    const alive = build();
+    expect(watch(alive.world, alive.a, alive.b, false)).toMatchObject({ anchors: 2, fields: 1, burning: true, jammed: true });
+    const downed = build();
+    expect(watch(downed.world, downed.a, downed.b, true)).toEqual({ anchors: 0, fields: 0, airHit: 0, burning: false, jammed: false });
+    // The partner flies on untouched.
+    expect(downed.world.players[1].status).toBe('Alive');
+  });
 });
 
 /* ------------------------------------------------------------------ */
