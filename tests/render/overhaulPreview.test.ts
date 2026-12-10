@@ -61,24 +61,39 @@ const cardBit = (id: WeaponUpgradeId): number => 1 << WEAPON_UPGRADES[id].bit;
 describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT · Capstone surges)', () => {
   // Refit v2 Wave 1 gate: the sim fires the bare tier for every card, so the preview models no card yet
   // (`src/ui/viz/overhauls/<weapon>.ts` hooks return an empty modeled mask; each weapon seat fills its own in W2).
-  it('Refit v2 W1: no card carries a preview signature and every legal mask previews the bare tier', () => {
+  // W2 Cyan Shrike: the preview models Wall-Bank's side-wall bounce (Slipstream II / III, bits 4–5) and nothing else.
+  const spreadWallBank = (w: WeaponId, mask: number): boolean => w === 'wpn_spread' && (mask & (1 << 4)) !== 0;
+  it('Refit v2: no card carries a preview signature; every legal mask previews the bare tier except Shrike Wall-Bank bounces', () => {
     expect(Object.keys(OVERHAUL_CARD_VISUALS)).toEqual([]);
     for (const w of WEAPONS) {
       const bare = patternFrameAt({ weaponId: w, level: 6 }, 90);
       for (let mask = 1; mask <= 0x1ff; mask++) {
         if (!isLegalUpgradeMask(mask)) continue;
         const spec = overhaulPreviewSpec(w, mask);
+        const bounces = spreadWallBank(w, mask) ? { familyIndex: 1, count: 1 } : null;
         expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.orbit, spec.surge, spec.extraLanes, spec.wallBounces], `${w} ${mask}`).toEqual([
-          10_000, 10_000, null, null, null, null, null, null,
+          10_000, 10_000, null, null, null, null, null, bounces,
         ]);
         expect(spec.mask).toBe(mask);
         expect(overhaulSignatures(w, mask)).toEqual([]);
         expect(previewBehaviorsForMask(w, mask)).toEqual([]);
       }
       for (const mask of [fam(0, 3), fam(1, 3) | fam(2, 1), fam(2, 3) | fam(0, 2)]) {
-        expect(patternFrameAt({ weaponId: w, level: 6, upgradeMask: mask }, 90), `${w} ${mask}`).toEqual(bare);
+        const frame = patternFrameAt({ weaponId: w, level: 6, upgradeMask: mask }, 90);
+        if (spreadWallBank(w, mask)) expect(frame, `${w} ${mask}`).not.toEqual(bare);
+        else expect(frame, `${w} ${mask}`).toEqual(bare);
       }
     }
+  });
+
+  it('Shrike preview: Choke, Breach, Kinetic Fan and Flak preview the bare tier; Wall-Bank previews from Slipstream II on', () => {
+    expect(overhaulPreviewSpec('wpn_spread', fam(1, 1)).wallBounces).toBeNull();
+    for (const mask of [fam(1, 2), fam(1, 3), fam(1, 2) | fam(0, 3), fam(1, 2) | fam(2, 2)]) {
+      expect(overhaulPreviewSpec('wpn_spread', mask).wallBounces, `${mask}`).toEqual({ familyIndex: 1, count: 1 });
+      expect(overhaulPreviewSpec('wpn_spread', mask).speedBps, `${mask}`).toBe(10_000);
+    }
+    const d = overhaulDelta('wpn_spread', fam(1, 1), fam(1, 2));
+    expect(d.addedCards.map((c) => c.id)).toEqual(['wu_spread_slipstream_2']);
   });
 
   it('family picks still read the highest owned rank per family (new Refit v2 ids) and ignore bits outside 0..8', () => {
