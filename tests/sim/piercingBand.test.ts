@@ -69,34 +69,43 @@ function bossPart(world: WorldState, yPx: number, hpSub = BIG_HP): EnemySlot {
   return e;
 }
 
-function repin(world: WorldState, parts: readonly EnemySlot[]): void {
-  for (const e of parts) {
+/** Re-pins the column and the plane; part `i` gets `hps[i]` HP back (a breakable part is refilled every tick). */
+function repin(world: WorldState, parts: readonly EnemySlot[], hps: readonly number[]): void {
+  parts.forEach((e, i) => {
     e.active = true;
     e.x = e.spawnX;
     e.y = e.spawnY;
     e.vx = 0;
     e.vy = 0;
-    e.hpSub = BIG_HP;
-  }
+    e.hpSub = hps[i]!;
+  });
   const p = world.players[0];
   p.x = p.prevX = fxFromInt(PLAYER_X);
   p.y = p.prevY = fxFromInt(PLAYER_Y);
 }
 
-/** Total boss damage over 300 measured ticks of held fire at a column of `parts` boss parts `gapPx` apart. */
-function columnBossDamage(weaponId: WeaponId, mask: number, distPx: number, parts: number, focused: boolean, gapPx = 30): number {
+/**
+ * Boss damage each part of a column of `parts` boss parts `gapPx` apart takes over 300 measured ticks of held fire.
+ * With `breakHp > 0` every part but the last is refilled to `breakHp` each tick, so a slug breaks it and carries its
+ * overkill on; a part's take is clamped at the HP it had (overkill counts once, on the part it reaches).
+ */
+function columnPartDamage(weaponId: WeaponId, mask: number, distPx: number, parts: number, focused: boolean, breakHp = 0, gapPx = 30): number[] {
   const world = makeWorld(weaponId, mask);
   const column: EnemySlot[] = [];
   for (let i = 0; i < parts; i++) column.push(bossPart(world, PLAYER_Y - distPx - i * gapPx));
-  let dealt = 0;
+  const hps = column.map((_, i) => (breakHp > 0 && i < parts - 1 ? breakHp : BIG_HP));
+  repin(world, column, hps);
+  const dealt = column.map(() => 0);
   for (let t = 0; t < 360; t++) {
     const before = column.map((e) => e.hpSub);
     stepWorld(world, focused ? FOCUS : FIRE, 0, QUIET);
-    if (t >= 60) column.forEach((e, i) => (dealt += before[i]! - e.hpSub));
-    repin(world, column);
+    if (t >= 60) column.forEach((e, i) => (dealt[i]! += before[i]! - Math.max(0, e.hpSub)));
+    repin(world, column, hps);
   }
   return dealt;
 }
+
+const sum = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 
 describe('piercing slugs vs stacked boss parts (D-032)', () => {
   const CARDS: readonly [string, WeaponId, number][] = [
@@ -104,15 +113,42 @@ describe('piercing slugs vs stacked boss parts (D-032)', () => {
     ['Rail Cannon', 'wpn_beam', RAIL_CANNON],
   ];
 
-  it.each(CARDS)('%s: total boss damage on a stacked column stays inside the 1.60× band (D-076)', (label, weaponId, mask) => {
+  it.each(CARDS)('%s: total boss damage on an unbroken stacked column stays inside the 1.60× band (D-076)', (label, weaponId, mask) => {
     for (const focused of [false, true]) {
       for (const dist of [60, 140]) {
         for (const parts of [1, 2, 3]) {
-          const bare = columnBossDamage(weaponId, 0, dist, parts, focused);
-          const ratio = columnBossDamage(weaponId, mask, dist, parts, focused) / bare;
+          const bare = sum(columnPartDamage(weaponId, 0, dist, parts, focused));
+          const ratio = sum(columnPartDamage(weaponId, mask, dist, parts, focused)) / bare;
           const tag = `${label} ${parts} part(s) @${dist}px ${focused ? 'FOCUS' : 'free'} ratio ${ratio.toFixed(3)}`;
           expect(ratio, tag).toBeGreaterThanOrEqual(0.85);
           expect(ratio, tag).toBeLessThanOrEqual(1.6);
+        }
+      }
+    }
+  }, 120_000);
+
+  // Focused within its trigger range every volley is the slug (Breach: 96 px), so breakable parts pass overkill back.
+  const SLUG_CELLS: readonly [string, WeaponId, number, readonly number[]][] = [
+    ['Breach Cannon', 'wpn_spread', BREACH_CANNON, [60]],
+    ['Rail Cannon', 'wpn_beam', RAIL_CANNON, [60, 140]],
+  ];
+
+  it.each(SLUG_CELLS)('%s: breakable front parts — every part takes carried damage, each inside the band, one budget per slug', (label, weaponId, mask, dists) => {
+    for (const dist of dists) {
+      const lone = columnPartDamage(weaponId, mask, dist, 1, true)[0]!;
+      for (const breakHp of [1_500, 3_000]) {
+        for (const parts of [2, 3]) {
+          const card = columnPartDamage(weaponId, mask, dist, parts, true, breakHp);
+          const tag = `${label} ${parts} parts @${dist}px break ${breakHp}: [${card.join(', ')}]`;
+          card.forEach((dmg, i) => {
+            // Not vacuous: the overkill really reaches every part behind a broken one.
+            expect(dmg, `${tag} part ${i} takes damage`).toBeGreaterThan(0);
+            // Each part: at most 1.60× of what the bare plane deals to that part alone at its distance.
+            const bareAlone = columnPartDamage(weaponId, 0, dist + i * 30, 1, true)[0]!;
+            expect(dmg / bareAlone, `${tag} part ${i} vs bare alone`).toBeLessThanOrEqual(1.6);
+          });
+          // One budget per slug: the whole column never takes more than the slug deals to a lone unbroken part.
+          expect(sum(card), `${tag} column vs lone part ${lone}`).toBeLessThanOrEqual(lone);
         }
       }
     }
