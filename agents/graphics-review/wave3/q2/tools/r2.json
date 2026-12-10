@@ -1,4 +1,0 @@
-[
- {"name":"film-bomber-s3b","stage":"classic_s3","scrollPx":1552,"enemy":"enemy_torpedo_bomber","box":64,"margin":20,"frames":40,"step":6},
- {"name":"film-bomber-s3c","stage":"classic_s3","scrollPx":2896,"enemy":"enemy_torpedo_bomber","box":64,"margin":20,"frames":40,"step":6}
-]

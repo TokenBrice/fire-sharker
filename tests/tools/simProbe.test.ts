@@ -1,0 +1,52 @@
+import { spawnSync } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
+
+function probe(...args: string[]) {
+  const result = spawnSync(process.execPath, ['scripts/sim-probe.mjs', '--', ...args], { encoding: 'utf8' });
+  if (result.error) throw result.error;
+  return result;
+}
+
+describe('sim probe CLI', () => {
+  it('writes byte-identical JSONL for each stage and seed', () => {
+    const args = ['--stage', 'classic_s1,classic_s2', '--seeds', '7,8', '--ticks', '300'];
+    const first = probe(...args);
+    const second = probe(...args);
+    expect(first.status, first.stderr).toBe(0);
+    expect(second.status, second.stderr).toBe(0);
+    expect(second.stdout).toBe(first.stdout);
+    const rows = first.stdout.trimEnd().split('\n').map(line => JSON.parse(line));
+    expect(rows.map(row => [row.stage, row.seed])).toEqual([
+      ['classic_s1', 7], ['classic_s1', 8], ['classic_s2', 7], ['classic_s2', 8],
+    ]);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        probeFormat: 1, simSchemaVersion: expect.any(Number), contentHash: expect.any(Number), campaign: 'classic', bot: 'baseline',
+        weapon: 'wpn_spread', outcome: 'cap', ticks: 300, maxTicks: 300, score: expect.any(Number),
+        stateHash: expect.any(Number), telemetry: { sectorId: row.stage },
+      });
+    }
+  });
+
+  it('returns human combat telemetry at the arrival par for a later stage', () => {
+    const run = probe('--stage', 'classic_s8', '--bot', 'average', '--ticks', '300');
+    expect(run.status, run.stderr).toBe(0);
+    const row = JSON.parse(run.stdout);
+    expect(row).toMatchObject({
+      seed: 7, outcome: 'cap', ticks: 300, totalDeaths: expect.any(Number),
+      telemetry: {
+        enemiesKilled: expect.any(Number), enemiesLeaked: expect.any(Number), enemyStats: expect.any(Object),
+        bossFightTicks: expect.any(Number), bossEncounterTicks: expect.any(Number),
+      },
+    });
+    expect(row.telemetry.arrivalWeaponLevel).toBeGreaterThan(1);
+  });
+
+  it('rejects a bad stage before emitting any results and lists valid ids', () => {
+    const run = probe('--stage', 'classic_s1,no-such-stage');
+    expect(run.status).toBe(2);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain('no-such-stage');
+    expect(run.stderr).toContain('classic_s10');
+  });
+});

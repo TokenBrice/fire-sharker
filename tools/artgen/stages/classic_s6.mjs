@@ -1067,7 +1067,7 @@ export function mockScenes() {
 
 /** Stage 2 reference frame: one 540x720 panel of the approved Stage 2 strip, nearest-downscaled to 270x360. */
 function stage2Frame(panel = 0) {
-  const strip = readPng(join(REPO_ROOT, 'agents/graphics-review/stage2/final/stage2-refined-start-mid-late-boss.png'));
+  const strip = readPng(join(REPO_ROOT, 'tools/reference/stage2-refined-start-mid-late-boss.png'));
   const pw = strip.width / 4;
   const out = newImg(270, 360);
   for (let y = 0; y < 360; y++) for (let x = 0; x < 270; x++) {

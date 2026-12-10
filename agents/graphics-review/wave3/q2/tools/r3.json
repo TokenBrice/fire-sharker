@@ -1,5 +1,0 @@
-[
- {"name":"frigate2-s10","stage":"classic_s10","scrollPx":592,"enemy":"enemy_sky_frigate","box":130,"margin":70,"frames":6,"step":30,"wait":30},
- {"name":"convoy-kill-s3","stage":"classic_s3","scrollPx":1008,"enemy":"enemy_sea_convoy","box":110,"margin":40,"frames":30,"step":10,"holdFire":false,"keepGoing":true,"full":true},
- {"name":"corvette2-s1","stage":"classic_s1","scrollPx":3312,"enemy":"enemy_missile_corvette","box":80,"margin":40,"frames":4,"step":40,"wait":60}
-]

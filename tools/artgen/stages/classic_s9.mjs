@@ -1218,7 +1218,7 @@ async function evidence(kit, lmList, kitSheet, lmSheet) {
   const specs = mockSpecs(lm);
   const mocks = specs.map((s) => [s.name, composeMock(kit, s)]);
   // Stage 2 reference frames: final strip is 4 frames of 540 x 720 (2x); sample to 270 x 360
-  const strip = readPng(join(REPO_ROOT, 'agents/graphics-review/stage2/final/stage2-refined-start-mid-late-boss.png'));
+  const strip = readPng(join(REPO_ROOT, 'tools/reference/stage2-refined-start-mid-late-boss.png'));
   const s2 = (k) => { const fw = strip.width / 4, o = blank(270, 360); for (let y = 0; y < 360; y++) for (let x = 0; x < 270; x++) o.data.set(strip.data.subarray(((y * 2) * strip.width + k * fw + x * 2) * 4, ((y * 2) * strip.width + k * fw + x * 2) * 4 + 4), (y * 270 + x) * 4); return o; };
   const s2land = s2(0), s2sea = s2(1);
   const withFx = mocks.map(([n, im], k) => [n, overlayFx(im, fx, k)]);

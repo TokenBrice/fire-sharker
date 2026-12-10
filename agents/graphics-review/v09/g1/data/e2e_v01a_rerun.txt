@@ -1,7 +1,0 @@
-
-Running 2 tests using 1 worker
-
-  ✓  1 [chromium] › tests/e2e/v01a.spec.ts:34:3 › v0.1a Cross-Engine Determinism, Latency & Combat Gates › v0.1a-G1: browser replay matches Node golden finalStateHash bit-identically (594ms)
-  ✓  2 [chromium] › tests/e2e/v01a.spec.ts:53:3 › v0.1a Cross-Engine Determinism, Latency & Combat Gates › v0.1a-G3 & G5: live combat smoke, latency probe <= 2 frames p95, and peak-boss capture (9.9s)
-
-  2 passed (12.4s)
