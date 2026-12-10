@@ -1,7 +1,7 @@
 # FIRE SHARKER — v1.0 Full Campaign, Unlocks, Endgame, OST & Desktop Packaging Implementation Plan
 
 > **Baseline:** `HEAD 42241af` (v0.3 "Living Hi-Bit Diorama" complete — 660/660 Vitest, 13/13 Playwright Chromium+Firefox E2E, `0` boundary violations, `0` sim drift).
-> **Specifications:** [CORE_DESIGN.md](./CORE_DESIGN.md) (v1.2), [ARCHITECTURE.md](./ARCHITECTURE.md) (v1.1).
+> **Specifications:** [CORE_DESIGN.md](../../../CORE_DESIGN.md) (v1.2), [ARCHITECTURE.md](../../../ARCHITECTURE.md) (v1.1).
 > **Scope:** Complete all four remaining v1.0 pillars — **(1) Sectors 2–6, Biomes & Multi-Part Bosses**, **(2) Unlocks, Buildcrafting & Hangar Expansion**, **(3) Campaign Modes, Safety Nets & Endgame Systems**, and **(4) Multi-Biome YM2612 FM-Rock OST, SFX & Optional Tauri v2 Desktop Packaging** — while keeping Online 2P Co-op, Mobile/Touch, and Classic Arcade Mode explicitly deferred post-v1.
 > **Status:** **v1.1 Council-Hardened Final Plan** — Built from a 4-agent deep codebase audit (`2 × Opus 5.5 High + 2 × Neon High`) and hardened by a **9-seat Heavy Review Council** (`2 × Astra 6.2 High`, `1 × Opus 5.5 XHigh`, `2 × Neon XHigh`, `4 × GLM 5.4 High`). Every P0 blocker and P1 risk verified against `HEAD 42241af` has been incorporated below.
 
