@@ -105,7 +105,6 @@ import {
   V8_SPREAD_MUZZLE_T3_IDS,
   V8_SPREAD_SIDE_IDS,
   V8_TORCH_BACKDRAFT_IDS,
-  V8_TORCH_CINDER_IDS,
   V8_TORCH_GOUT_IDS,
   V8_TORCH_LANCE_IDS,
   V8_TORCH_MUZZLE_T1_IDS,
@@ -2266,8 +2265,8 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
     expect(maxCoveredPx).toBeLessThanOrEqual(PLAYER_FIRE_MAX_COVERAGE_PX);
   });
 
-  it('v0.8 2P Lv 6 L4_PlayerFire <= 50.0% opaque-core gate across ALL 5 planes (Unfocused AND FOCUS, incl. Bulwark+Cinder Burst & Fire Shark+Hydra Sweep+crowns+bulbs)', () => {
-    const cinderBurst = overhaulBit('wu_flame_backdraft_1') | overhaulBit('wu_flame_backdraft_2');
+  it('v0.8 2P Lv 6 L4_PlayerFire <= 50.0% opaque-core gate across ALL 5 planes (Unfocused AND FOCUS, incl. Bulwark+Backdraft & Fire Shark+Hydra Sweep+crowns+bulbs)', () => {
+    const backdraft = overhaulBit('wu_flame_backdraft_1') | overhaulBit('wu_flame_backdraft_2');
     const hydraSweep = overhaulBit('wu_flamer_hydra_1');
     const cases: readonly {
       readonly label: string;
@@ -2279,8 +2278,8 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
       { label: 'wpn_spread FOCUS', weaponId: 'wpn_spread', focus: true },
       { label: 'wpn_flame Unfocused', weaponId: 'wpn_flame', focus: false },
       { label: 'wpn_flame FOCUS', weaponId: 'wpn_flame', focus: true },
-      { label: 'wpn_flame + Cinder Burst Unfocused', weaponId: 'wpn_flame', focus: false, upgradeMask: cinderBurst },
-      { label: 'wpn_flame + Cinder Burst FOCUS', weaponId: 'wpn_flame', focus: true, upgradeMask: cinderBurst },
+      { label: 'wpn_flame + Backdraft Unfocused', weaponId: 'wpn_flame', focus: false, upgradeMask: backdraft },
+      { label: 'wpn_flame + Backdraft FOCUS', weaponId: 'wpn_flame', focus: true, upgradeMask: backdraft },
       { label: 'wpn_beam Unfocused', weaponId: 'wpn_beam', focus: false },
       { label: 'wpn_beam FOCUS', weaponId: 'wpn_beam', focus: true },
       { label: 'wpn_seeker Unfocused', weaponId: 'wpn_seeker', focus: false },
@@ -2308,15 +2307,14 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
       let maxRatio = 0;
       let sawFlamerCrown = false;
       let sawFlamerBulb = false;
-      let sawCinderSpark = false;
 
       for (let t = 0; t < 110; t++) {
         world.players[0]!.x = 84 * FX_SCALE;
         world.players[0]!.y = 318 * FX_SCALE;
         world.players[1]!.x = 186 * FX_SCALE;
         world.players[1]!.y = 318 * FX_SCALE;
-        // For Cinder Burst, periodically spawn close-range non-boss targets (<= 128 px) so on-kill 6-way cinder sparks fire live!
-        if (c.label.includes('Cinder Burst') && t >= 10 && t % 10 === 0) {
+        // For Backdraft, periodically spawn close-range non-boss targets (<= 128 px) so the cards fire live.
+        if (c.label.includes('Backdraft') && t >= 10 && t % 10 === 0) {
           for (const px of [84, 186]) {
             const eIdx = allocEnemy(world);
             if (eIdx >= 0) {
@@ -2347,7 +2345,6 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
         for (const sm of samples) {
           if (sm.spriteId.startsWith('v8_shot_flamer_crown_')) sawFlamerCrown = true;
           if (sm.spriteId.startsWith('v8_fx_flamer_bulb_')) sawFlamerBulb = true;
-          if ((V8_TORCH_CINDER_IDS as readonly string[]).includes(sm.spriteId)) sawCinderSpark = true;
         }
 
         if (t >= 20) {
@@ -2366,9 +2363,6 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
         expect(sawFlamerCrown, `${c.label} renders 3-orb boiling crowns`).toBe(true);
         expect(sawFlamerBulb, `${c.label} renders wingtip ignition bulbs`).toBe(true);
       }
-      // Refit v2 Wave 1 gate: card behaviors (Cinder Burst sparks) are off, so the case only checks coverage; the flame
-      // seat restores a card-driven spark assertion in Wave 2.
-      void sawCinderSpark;
     }
     // Sanity check: all 15 v0.8 tiered muzzle families exist in L4_PlayerFire
     for (const ids of [
@@ -2453,8 +2447,8 @@ describe('v0.7 — Point-Defense Drone isInterceptor-first routing, L4 fx_arc_bo
       }
       // Sanity floor verifying the 2P Lv 6 scenario exercises heavy fire (lowered 10,000 -> 9,000 after
       // Wave 12 Core S1 seg0 softening on 2026-12-09, where faster kills put Wasp+Wasp worst at 9,467 px; lowered
-      // 9,000 -> 7,000 for the Refit v2 Wave 1 gate, where every Capstone fires the bare tier: Wasp+Wasp 7,699 px).
-      expect(rowWorst, `${label} emits a real Lv 6 footprint`).toBeGreaterThan(7_000);
+      // 9,000 -> 8,000 at Refit v2, whose Wasp Capstones put Wasp+Wasp worst at 8,458 px).
+      expect(rowWorst, `${label} emits a real Lv 6 footprint`).toBeGreaterThan(8_000);
       expect(rowWorst / (PLAYFIELD_W * PLAYFIELD_H), `${label} <= 50.0%`).toBeLessThanOrEqual(0.5);
     },
     60_000,

@@ -81,7 +81,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Interceptor Micros',
         subtitle: 'Ordnance hunter',
         summary: 'The first micro of each salvo hunts and cuts ordnance within 140 px of you or your partner.',
-        bossDpsDeltaBps: 400,
+        bossDpsDeltaBps: 500,
         primitive: 'standard',
         params: { interceptRangeFx: 35_840, cutsOrdnance: true },
       },

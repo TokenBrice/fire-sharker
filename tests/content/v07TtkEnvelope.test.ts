@@ -429,13 +429,13 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     }
   });
 
-  it('pins the locked envelope extremes (Core 33.18–68.17 s, Classic C2–C9 15.05–69.87 s, C10 finale max 105.68 s)', () => {
+  it('pins the locked envelope extremes (Core 33.45–68.17 s, Classic C2–C9 15.05–69.87 s, C10 finale max 105.68 s)', () => {
     const extremes = (campaign: Campaign, cells: readonly GateCell[] = GATE.filter((c) => !isC10Finale(c))): readonly [GateCell, GateCell] => {
       const sorted = [...cells.filter((c) => c.campaign === campaign)].sort((a, b) => a.ttkSec - b.ttkSec);
       return [sorted[0]!, sorted[sorted.length - 1]!];
     };
     const [coreMin, coreMax] = extremes('core');
-    expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(33.18, 2);
+    expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(33.45, 2); // Refit v2: Shrike peak K 1.26 (was 33.18)
     expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.17, 2);
     const [classicMin, classicMax] = extremes('classic');
     expect(classicMin.ttkSec, classicMin.label).toBeCloseTo(15.05, 2);
