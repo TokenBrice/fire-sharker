@@ -197,7 +197,13 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
   if (d === null) return null;
 
   const banner = outcomeBanner(d);
-  const endingKind: DebriefEndingKind = d.outcome === 'victory' ? 'victory' : 'gameover';
+  // Show illustrated Victory plate on clear and downed-wing plate on true Game Over (not Abort or Practice Ended)
+  const endingKind: DebriefEndingKind | null =
+    d.outcome === 'victory'
+      ? 'victory'
+      : d.outcome === 'game_over' && d.sortieSelection.kind !== 'boss_practice'
+        ? 'gameover'
+        : null;
   const stamps = debriefEarnedStamps(d);
   const modeTag = sortieModeTag(d.sortieSelection, d.campaignMode, d.arcadePure);
   const boss = bossOutcomeLabel(d);
@@ -216,20 +222,24 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
     >
       <div className="fs-modal-card fs-deck-card is-wide fs-debrief">
         <header
-          className={cx('fs-debrief-head has-ending-art', `tone-${banner.tone}`, stamps.length > 0 && 'has-stamps')}
-          data-ending-art={endingKind}
+          className={cx('fs-debrief-head', endingKind !== null && 'has-ending-art', `tone-${banner.tone}`, stamps.length > 0 && 'has-stamps')}
+          data-ending-art={endingKind ?? undefined}
         >
-          <div className="fs-r2-ending-plate" aria-hidden="true" data-testid="debrief-ending-plate" data-ending={endingKind}>
-            <img
-              className="fs-r2-ending-art"
-              src={DEBRIEF_ENDING_URLS[endingKind]}
-              alt=""
-              width={240}
-              height={68}
-              decoding="async"
-            />
-          </div>
-          <span className="fs-r2-ending-scrim" aria-hidden="true" />
+          {endingKind !== null && (
+            <>
+              <div className="fs-r2-ending-plate" aria-hidden="true" data-testid="debrief-ending-plate" data-ending={endingKind}>
+                <img
+                  className="fs-r2-ending-art"
+                  src={DEBRIEF_ENDING_URLS[endingKind]}
+                  alt=""
+                  width={240}
+                  height={68}
+                  decoding="async"
+                />
+              </div>
+              <span className="fs-r2-ending-scrim" aria-hidden="true" />
+            </>
+          )}
           <div className="fs-debrief-head-copy">
             <span className="fs-kicker">
               {STRINGS_EN.debrief.title} · SORTIE REPORT · {coop ? '2P CO-OP' : 'SOLO'}

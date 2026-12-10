@@ -815,33 +815,52 @@ function rgbDistSq(a, ao, b, bo) {
   return dr * dr + dg * dg + db * db;
 }
 
-function minCutPath(costFn, len, ov) {
+/**
+ * Closed-loop minimum-error cut through an `ov`-wide overlap of length `len`.
+ * Constrains `|path[len - 1] - path[0]| <= 1` so toroidal wrapping across the perpendicular
+ * border has zero seam jump.
+ */
+function minCutPathClosed(costFn, len, ov) {
+  let bestCost = Infinity;
+  let bestPath = null;
   const E = Array.from({ length: len }, () => new Float64Array(ov));
   const B = Array.from({ length: len }, () => new Int8Array(ov));
-  for (let x = 0; x < ov; x++) E[0][x] = costFn(x, 0);
-  for (let y = 1; y < len; y++) {
+
+  for (let startX = 0; startX < ov; startX++) {
     for (let x = 0; x < ov; x++) {
-      let best = Infinity;
-      let bd = 0;
-      for (const d of [-1, 0, 1]) {
-        const xx = x + d;
-        if (xx >= 0 && xx < ov && E[y - 1][xx] < best) {
-          best = E[y - 1][xx];
-          bd = d;
+      E[0][x] = x === startX ? costFn(x, 0) : Infinity;
+    }
+    for (let y = 1; y < len; y++) {
+      for (let x = 0; x < ov; x++) {
+        let best = Infinity;
+        let bd = 0;
+        for (const d of [-1, 0, 1]) {
+          const xx = x + d;
+          if (xx >= 0 && xx < ov && E[y - 1][xx] < best) {
+            best = E[y - 1][xx];
+            bd = d;
+          }
         }
+        E[y][x] = best + costFn(x, y);
+        B[y][x] = bd;
       }
-      E[y][x] = best + costFn(x, y);
-      B[y][x] = bd;
+    }
+    for (let d = -1; d <= 1; d++) {
+      const endX = startX + d;
+      if (endX < 0 || endX >= ov) continue;
+      if (E[len - 1][endX] < bestCost) {
+        bestCost = E[len - 1][endX];
+        const path = new Int16Array(len);
+        let x = endX;
+        for (let y = len - 1; y >= 0; y--) {
+          path[y] = x;
+          x += B[y][x];
+        }
+        bestPath = path;
+      }
     }
   }
-  const path = new Int16Array(len);
-  let x = 0;
-  for (let k = 1; k < ov; k++) if (E[len - 1][k] < E[len - 1][x]) x = k;
-  for (let y = len - 1; y >= 0; y--) {
-    path[y] = x;
-    x += B[y][x];
-  }
-  return path;
+  return bestPath ?? new Int16Array(len);
 }
 
 /**
@@ -855,7 +874,7 @@ export function quiltSeamlessTile(srcImg, targetW, targetH) {
   if (ovX < 2 || ovY < 2) {
     throw new Error(`quiltSeamlessTile requires src >= (target+2), got ${W}x${H} for ${targetW}x${targetH}`);
   }
-  const colCut = minCutPath(
+  const colCut = minCutPathClosed(
     (x, y) => rgbDistSq(src, (y * W + x) * 4, src, (y * W + x + targetW) * 4),
     H,
     ovX,
@@ -872,7 +891,7 @@ export function quiltSeamlessTile(srcImg, targetW, targetH) {
       mid[doff + 3] = 255;
     }
   }
-  const rowCut = minCutPath(
+  const rowCut = minCutPathClosed(
     (y, x) => rgbDistSq(mid, (y * targetW + x) * 4, mid, ((y + targetH) * targetW + x) * 4),
     targetW,
     ovY,
@@ -992,7 +1011,9 @@ export function snapSeamlessPalette(
       if (fixed === 0) break;
     }
   }
-  const img = { width: targetW, height: targetH, data: out };
+  const img = zeroOrphans
+    ? eliminateAllOrphans({ width: targetW, height: targetH, data: out }, { maxPasses: 8 })
+    : { width: targetW, height: targetH, data: out };
   return { img, ...auditAsset(img) };
 }
 

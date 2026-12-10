@@ -17,12 +17,14 @@
       "output": "assets/ui/bosses/dossier_boss_s1_colossus.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 23,
+      "uniqueColors": 14,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 136,
-      "sourceSha256": "3135cbdc90babc42f33bf0aa980066e96042548e4700013da2ae6fd3f4893eb7",
-      "outputSha256": "61824243c18d2dfb6c23cdf0ce8d968acdcac5be8fd9c1c27b3435e0ed6da8e3"
+      "orphans": 0,
+      "tinyCompFrac": 0.0303,
+      "tinyPxFrac": 0.0016,
+      "sourceSha256": "23b70f148bab69e1aa55eea6365fe7f8b09967730543053e5e5ba3a9f8df6f43",
+      "outputSha256": "6fed3375d50b69440d20ecc1313a6e5671ab475fdc6b3e673751c7b6aad4b68e"
     },
     {
       "bossId": "boss_s2_dreadnought",
@@ -33,12 +35,14 @@
       "output": "assets/ui/bosses/dossier_boss_s2_dreadnought.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 24,
+      "uniqueColors": 13,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 227,
-      "sourceSha256": "0c65da77f28d229f9e262ef607cb86653f43f8998ba151e668eb40191ff1084c",
-      "outputSha256": "608b6fe71d86c0acad175bb165edfcfe8c4849e5f854d95ed1ec2b9da192e37d"
+      "orphans": 0,
+      "tinyCompFrac": 0.11,
+      "tinyPxFrac": 0.009,
+      "sourceSha256": "ff77620b3fb3eb707fa07565263f9de989856b3e36c8e6aa05c9061e7e05de9e",
+      "outputSha256": "ad3fb9236a62d8bc18a6115857c8840e50d166f711a48658c8a26de0eebd1b3f"
     },
     {
       "bossId": "boss_s3_rail_fortress",
@@ -49,12 +53,14 @@
       "output": "assets/ui/bosses/dossier_boss_s3_rail_fortress.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 23,
+      "uniqueColors": 16,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 177,
-      "sourceSha256": "5927dc3bb70973c686cdfdf23d7e9b2386ca6529704a5d19898a26e5ed08ed91",
-      "outputSha256": "79cdd44047ddd459debd254062f6ea28067ce302504a6d617d6c3b4f7d9401c2"
+      "orphans": 0,
+      "tinyCompFrac": 0.1325,
+      "tinyPxFrac": 0.0105,
+      "sourceSha256": "151d921d11c2810cbce2ec8e5bb413a830688d0df48ae36897cb2f8ac36ddf36",
+      "outputSha256": "2fd23abc3dd74cc15b967c71d856f7d54e4274b70deb69b52a652527242ee881"
     },
     {
       "bossId": "boss_s4_twin_leviathan",
@@ -65,12 +71,14 @@
       "output": "assets/ui/bosses/dossier_boss_s4_twin_leviathan.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 23,
+      "uniqueColors": 14,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 105,
-      "sourceSha256": "87a0ba3e21c7ef5ccb52182c88d3293998fa08a3a137ed1c43a2a9825a6c126f",
-      "outputSha256": "9439077352e618dde0dd069c6ee8fb5cc10590246b89e9099c810bdb186f13c3"
+      "orphans": 0,
+      "tinyCompFrac": 0.1261,
+      "tinyPxFrac": 0.0133,
+      "sourceSha256": "1876b0bcb5347ab4cd532bd27df0e716043e16dd53f58e2f9a98a6256b2674d5",
+      "outputSha256": "d6c89b262e2ddcd39c9198424477d67368430e86feca72a4720ef287e807bae4"
     },
     {
       "bossId": "boss_s5_cryo_carrier",
@@ -81,12 +89,14 @@
       "output": "assets/ui/bosses/dossier_boss_s5_cryo_carrier.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 23,
+      "uniqueColors": 14,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 200,
-      "sourceSha256": "cc87652c4a8e23253a53eb83714dd45b8d9cdb4311f8bf3af841223466497dc9",
-      "outputSha256": "e91eccb5cf61922fbdcc527ad4c84a54a05836957f1f1902afe82e385c80a821"
+      "orphans": 0,
+      "tinyCompFrac": 0.0805,
+      "tinyPxFrac": 0.0066,
+      "sourceSha256": "62b173ee5e558ce6be6c7f7268192c6cd934638079aec54c2297244ab0a91f3c",
+      "outputSha256": "b8524f9a9159f84b52e51dddc71480c406d133bdb42b245805ccddf23dd06ce9"
     },
     {
       "bossId": "boss_s6_otakebi",
@@ -97,12 +107,14 @@
       "output": "assets/ui/bosses/dossier_boss_s6_otakebi.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 20,
+      "uniqueColors": 13,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 190,
-      "sourceSha256": "304f840e78f654fe627ed3cb69057b20b5988502e6fca7d31216adb4a55944c2",
-      "outputSha256": "ba213c3e85fb1a7331fd7baad2aafcd6e914485287ee6833c3cb6e9bdcf9a3ea"
+      "orphans": 0,
+      "tinyCompFrac": 0.1263,
+      "tinyPxFrac": 0.0109,
+      "sourceSha256": "3f4d080d56b160c5ddded0f69e37410ac072a67649fb155f58db711b7ab9e744",
+      "outputSha256": "f6664b7a28b07e4281c891addc9f1aeebe330fb4ef60588feb7224a56d665b14"
     },
     {
       "bossId": "boss_c1_heavy_tank",
@@ -113,12 +125,14 @@
       "output": "assets/ui/bosses/dossier_boss_c1_heavy_tank.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 23,
+      "uniqueColors": 14,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 101,
-      "sourceSha256": "a018dbe63555ce3cece737e38856fe00a14f03bfe20005597ab0c172a34d8bcb",
-      "outputSha256": "3c7ec5e2316d32f4ddc070c709a034cc0cac8538e1b2bce28c6bb3e7429a9e71"
+      "orphans": 0,
+      "tinyCompFrac": 0.0494,
+      "tinyPxFrac": 0.0031,
+      "sourceSha256": "c46b73a7127689d69958694c0f89098af270aa2d0b47720bc345a3dcf3a048f7",
+      "outputSha256": "427815b1c0086a68442fba2cc7fd510830bb3e6231018c9add6a55b3cfd331ee"
     },
     {
       "bossId": "boss_c2_gantry",
@@ -129,12 +143,14 @@
       "output": "assets/ui/bosses/dossier_boss_c2_gantry.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 23,
+      "uniqueColors": 13,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 134,
-      "sourceSha256": "9ec000e4bd0b6919997d084c6f928b884166cf5abe50a931ab5226598593672a",
-      "outputSha256": "d422b53ba3acdd4f691991bc4e25c785325deb0708345538f188f905577d52e4"
+      "orphans": 0,
+      "tinyCompFrac": 0.0729,
+      "tinyPxFrac": 0.0063,
+      "sourceSha256": "ac78910dd023edec8b36c6c8acdb24a1b8b39106e3a97fe2d726c1299c0277ee",
+      "outputSha256": "847333e8814fd1e567b24a313544eaa3564b8f0b55f9afd18e0641f0a83f63f2"
     },
     {
       "bossId": "boss_c3_battleship",
@@ -145,12 +161,14 @@
       "output": "assets/ui/bosses/dossier_boss_c3_battleship.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 22,
+      "uniqueColors": 14,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 149,
-      "sourceSha256": "a7263f05ffdbf1362b958dc87fc114b2f72db977781d9564952b84721b578f27",
-      "outputSha256": "93b04e43e5e4afe3f1e2c6958d6cbb988004636626577b01f5f7017e0754e761"
+      "orphans": 0,
+      "tinyCompFrac": 0.1915,
+      "tinyPxFrac": 0.0156,
+      "sourceSha256": "275e166bb45aa2b914032f921c0f7e95b3619e4dc71656b11e170725e9ef78e5",
+      "outputSha256": "f2632098a86d71bdf13e6c595ae6ed14a9e42f60ee643de3681fe64092865eb0"
     },
     {
       "bossId": "boss_c4_rail_dome",
@@ -161,12 +179,14 @@
       "output": "assets/ui/bosses/dossier_boss_c4_rail_dome.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 23,
+      "uniqueColors": 13,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 97,
-      "sourceSha256": "f584a3b9c6ff1346910fae41ef53ea2c0032d01cd086629c80408e74f52c5c41",
-      "outputSha256": "5a704cbb7f59bafce218759a7817a1a4162c484fae2140460a8befa211dcbcc0"
+      "orphans": 0,
+      "tinyCompFrac": 0.0658,
+      "tinyPxFrac": 0.0043,
+      "sourceSha256": "0facb70754b77482890ceb873f3638bc500955fccc7e50a0ad53dbdf152f0960",
+      "outputSha256": "63853a49f6ae7fd7b2fb59a4d574f36f51e3d0b67bf78b37ab06dec8d593ee8e"
     },
     {
       "bossId": "boss_c5_hover_tank",
@@ -177,12 +197,14 @@
       "output": "assets/ui/bosses/dossier_boss_c5_hover_tank.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 23,
+      "uniqueColors": 15,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 152,
-      "sourceSha256": "c1673729be8b619effd78bab3b66a6153fed966df4ceac6b9754b745e1eaadd8",
-      "outputSha256": "ca3d6408be73f56852f692943fb24e3f40a202e02b949b22cab8454e6b764e28"
+      "orphans": 0,
+      "tinyCompFrac": 0.0698,
+      "tinyPxFrac": 0.0051,
+      "sourceSha256": "06104b72608cb57163bbc6cbe7053d16d5f6d3ded2a6185cc10f24ef67d79e75",
+      "outputSha256": "25cdb6e09005fa3f60c35e959f81ad2ea4d60e5b3d0c757b3e985720ef220fb5"
     },
     {
       "bossId": "boss_c6_super_bomber",
@@ -193,12 +215,14 @@
       "output": "assets/ui/bosses/dossier_boss_c6_super_bomber.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 21,
+      "uniqueColors": 15,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 86,
-      "sourceSha256": "b2d0e891ebb14a77f57dcef36736b0c3a53c92b0a2ce3aba0bf228b1ead10a22",
-      "outputSha256": "38795ed57ba0a05dc2b77ce7d5449f1f94f43e2e7bef7ef0e8a876fcc6fcb167"
+      "orphans": 0,
+      "tinyCompFrac": 0.0854,
+      "tinyPxFrac": 0.0055,
+      "sourceSha256": "b7bc47f74586576b00c9f9e991b07a4a560a2fd06695f21e4cb50e60d7eaefaf",
+      "outputSha256": "62f4511de0245fa087d7fe2c863217377c45c3bca099978582fa82c7bf31451d"
     },
     {
       "bossId": "boss_c7_bomber_trio",
@@ -209,12 +233,14 @@
       "output": "assets/ui/bosses/dossier_boss_c7_bomber_trio.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 23,
+      "uniqueColors": 13,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 118,
-      "sourceSha256": "50daf95db64d16c69469e42684407f870d19eb6a9beacc8bf3fdf3033de0a0aa",
-      "outputSha256": "7185b4acf88d1e8ca0a87ddb86da0966a3780dcf10ab1c5443ced3ad6f4e2523"
+      "orphans": 0,
+      "tinyCompFrac": 0.1905,
+      "tinyPxFrac": 0.0191,
+      "sourceSha256": "297fbe14708ceee56f9e25b5f07e5acde58e46df8ee1c550cc911e7ec725b2dc",
+      "outputSha256": "f6279ee359ad0b4c6d456e53e2443d41266ee69a040c48d99c17e76745894ff4"
     },
     {
       "bossId": "boss_c8_carrier",
@@ -225,12 +251,14 @@
       "output": "assets/ui/bosses/dossier_boss_c8_carrier.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 23,
+      "uniqueColors": 14,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 116,
-      "sourceSha256": "55cd982670d3147644398e977030a8ec0dd9d81ab582fe230abbf44281a206d1",
-      "outputSha256": "e42e5d733fd87bfa2dd935cfccb25e94450b5b9cfc7a2cbf7766e2cd89805c6e"
+      "orphans": 0,
+      "tinyCompFrac": 0.2632,
+      "tinyPxFrac": 0.0172,
+      "sourceSha256": "a7fcea943624c06c23679036cbd3c6b4735f00612cb7b639ff1193a195975e93",
+      "outputSha256": "c0b5ff462d8470538b203b8b71d84305bd185331f1e91414ec30f66dc59cb53c"
     },
     {
       "bossId": "boss_c9_hovercraft_trio",
@@ -241,12 +269,14 @@
       "output": "assets/ui/bosses/dossier_boss_c9_hovercraft_trio.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 23,
+      "uniqueColors": 16,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 166,
-      "sourceSha256": "15af142196c4d1507156ea62ed3be41db1791f054b2a16eabf146d49230733a3",
-      "outputSha256": "75ff1693704627b7fbb15bcb9f9e168904668127057b973e49ce9108f8f99f32"
+      "orphans": 0,
+      "tinyCompFrac": 0.117,
+      "tinyPxFrac": 0.0086,
+      "sourceSha256": "b6c375ba11df94f0386710fd5347fdbf9ea3c73668a85aa00a09e82929d52f02",
+      "outputSha256": "c96682c5ac1b3440fb198a71d84c4ff9526ed9ab5936b5ad1de4a21b19a49b26"
     },
     {
       "bossId": "boss_c10_mega_fortress",
@@ -257,12 +287,14 @@
       "output": "assets/ui/bosses/dossier_boss_c10_mega_fortress.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 22,
+      "uniqueColors": 15,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
-      "orphans": 134,
-      "sourceSha256": "3c30b7da9a8df98779442ffa842d47160153e13e2d3e526240d7a186392be89b",
-      "outputSha256": "b34aae26950b8f3a0b4f6c3f0f2444d1dcdc3894ae8944894bd760f6367f0dee"
+      "orphans": 0,
+      "tinyCompFrac": 0.0366,
+      "tinyPxFrac": 0.0023,
+      "sourceSha256": "14c14577cae1192c261ae7eb8c021c15a30f2327ce97ce3ad240155b8d91c538",
+      "outputSha256": "b4040e3c18fe42da1b74dc9576e5f9f23cb9ad3cce1dd4658aadd34be7dca7fe"
     }
   ]
 }

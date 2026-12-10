@@ -39,7 +39,7 @@ const PLANE_SPRITE_URLS: Readonly<Record<WeaponId, { readonly p1: string; readon
   },
 };
 
-const HANGAR_PORTRAIT_URLS: Readonly<Record<WeaponId, { readonly p1: string; readonly p2: string }>> = {
+const DECK_PORTRAIT_URLS: Readonly<Record<WeaponId, { readonly p1: string; readonly p2: string }>> = {
   wpn_seeker: {
     p1: new URL('../../../assets/ui/portraits/portrait_wpn_seeker.png', import.meta.url).href,
     p2: new URL('../../../assets/ui/portraits/portrait_wpn_seeker_p2.png', import.meta.url).href,
@@ -100,9 +100,9 @@ export function v8PlaneSpriteUrl(weaponId: WeaponId, livery: 'p1' | 'p2'): strin
   return PLANE_SPRITE_URLS[weaponId][livery];
 }
 
-/** Bundled 56×38 integer-scale 3/4 Flight Deck hangar portrait URL for a weapon and pilot livery. */
-export function v8HangarPortraitUrl(weaponId: WeaponId, livery: 'p1' | 'p2'): string {
-  return HANGAR_PORTRAIT_URLS[weaponId][livery];
+/** Bundled 56×38 integer-scale 3/4 Flight Deck aircraft portrait URL for a weapon and pilot color scheme. */
+export function v8DeckPortraitUrl(weaponId: WeaponId, scheme: 'p1' | 'p2'): string {
+  return DECK_PORTRAIT_URLS[weaponId][scheme];
 }
 
 /**
@@ -258,12 +258,12 @@ export interface V8PlaneBayProps {
 }
 
 /**
- * Heroic 56×38 integer-scaled 3/4 hangar portrait bay for Flight Deck cards (replaces legacy wireframe
+ * Heroic 56×38 integer-scaled 3/4 Flight Deck portrait bay for aircraft cards (replaces legacy wireframe
  * schematic visually while preserving the DOM schematic element & testids). Shows P2 white/steel+cyan
  * when P2 selects a card, or both P1 crimson + P2 wingman when both co-op pilots select the same card.
  */
 export function V8PlaneBay({ weaponId, coop, p1Here, p2Here, active }: V8PlaneBayProps) {
-  const portraits = HANGAR_PORTRAIT_URLS[weaponId];
+  const portraits = DECK_PORTRAIT_URLS[weaponId];
   const showDual = coop && p1Here && p2Here;
   const showP2Only = coop && p2Here && !p1Here;
   const primarySrc = showP2Only ? portraits.p2 : portraits.p1;

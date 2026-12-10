@@ -469,7 +469,7 @@ describe('v0.8 art bible: prop planes pack (v7-planes-props) [p2]', () => {
     expect(sha(png), `${dir}/${manifest.image}`).toBe(P2_PINNED.image);
   });
 });
-// r2-w1a: re-pinned v7-planes-props after NB3 metallic banking repaint (20 frames)
-const P2_PINNED = { manifest: '82371e5424c33862d7f04784a19dcb3f3f45f5383bb3e5efbc6dfe17711ec055', image: 'bf51678f7c2fb8a841cf4b47ab354ac37df435c5b7e43dd13b74ed0e67cc91f0' };
+// r2-w1a: re-pinned v7-planes-props after NB3 metallic banking repaint + MK-I Fire Shark checkered cowl restoration (20 frames)
+const P2_PINNED = { manifest: '80c5d84f8bc3285072a90205b19ca6c3d7ea631537680cdb816f1d84fefce23c', image: '8c05212f23f6bd18911a164a937712a0666d8afe4abcedccc01d10ed2bc15c33' };
 // end r2-w1a
 // end p2

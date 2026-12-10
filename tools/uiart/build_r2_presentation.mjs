@@ -66,6 +66,8 @@ export const ENDING_MAX_COLORS = 36;
 export const DOSSIER_W = 64;
 export const DOSSIER_H = 40;
 export const DOSSIER_MAX_COLORS = 24;
+export const DOSSIER_MAX_TINY_COMP_FRAC = 0.35;
+export const DOSSIER_MAX_TINY_PX_FRAC = 0.08;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Palettes (strictly derived from assets/ui/title/palette.json & assets/palettes/units.json)
@@ -664,6 +666,585 @@ function snapDossierRawToSource(rawImg) {
   return snapped;
 }
 
+/**
+ * Measure 4-connected color component fragmentation on an opaque image.
+ * Used as a hard readability gate on 64x40 boss tactical recon dossiers so downsampled
+ * micro-confetti cannot regress back into noisy unreadable thumbnails.
+ */
+export function measureFragmentation(img, { maxArea = 3 } = {}) {
+  const { width: w, height: h, data } = img;
+  const vis = new Uint8Array(w * h);
+  const qx = new Int32Array(w * h);
+  const qy = new Int32Array(w * h);
+  let tinyComp = 0;
+  let totalComp = 0;
+  let tinyPx = 0;
+  let totalPx = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = y * w + x;
+      if (vis[idx]) continue;
+      const o = idx * 4;
+      if (data[o + 3] === 0) continue;
+      const r = data[o];
+      const g = data[o + 1];
+      const b = data[o + 2];
+      let head = 0;
+      let tail = 0;
+      qx[tail] = x;
+      qy[tail] = y;
+      tail++;
+      vis[idx] = 1;
+      while (head < tail) {
+        const cx = qx[head];
+        const cy = qy[head];
+        head++;
+        if (cx + 1 < w) {
+          const ni = cy * w + cx + 1;
+          const no = ni * 4;
+          if (!vis[ni] && data[no + 3] > 0 && data[no] === r && data[no + 1] === g && data[no + 2] === b) {
+            vis[ni] = 1; qx[tail] = cx + 1; qy[tail] = cy; tail++;
+          }
+        }
+        if (cx - 1 >= 0) {
+          const ni = cy * w + cx - 1;
+          const no = ni * 4;
+          if (!vis[ni] && data[no + 3] > 0 && data[no] === r && data[no + 1] === g && data[no + 2] === b) {
+            vis[ni] = 1; qx[tail] = cx - 1; qy[tail] = cy; tail++;
+          }
+        }
+        if (cy + 1 < h) {
+          const ni = (cy + 1) * w + cx;
+          const no = ni * 4;
+          if (!vis[ni] && data[no + 3] > 0 && data[no] === r && data[no + 1] === g && data[no + 2] === b) {
+            vis[ni] = 1; qx[tail] = cx; qy[tail] = cy + 1; tail++;
+          }
+        }
+        if (cy - 1 >= 0) {
+          const ni = (cy - 1) * w + cx;
+          const no = ni * 4;
+          if (!vis[ni] && data[no + 3] > 0 && data[no] === r && data[no + 1] === g && data[no + 2] === b) {
+            vis[ni] = 1; qx[tail] = cx; qy[tail] = cy - 1; tail++;
+          }
+        }
+      }
+      totalComp++;
+      totalPx += tail;
+      if (tail <= maxArea) {
+        tinyComp++;
+        tinyPx += tail;
+      }
+    }
+  }
+  return {
+    totalComp,
+    tinyComp,
+    tinyCompFrac: totalComp > 0 ? tinyComp / totalComp : 0,
+    tinyPxFrac: totalPx > 0 ? tinyPx / totalPx : 0,
+  };
+}
+
+/**
+ * Absorb tiny 4-connected interior color speckles (area <= maxArea) into their dominant
+ * 4-connected neighbor color so small 64x40 recon silhouettes read as solid 16-bit armor planes.
+ */
+function absorbTinyComponents(img, { maxArea = 3, passes = 4, protectHexes = new Set() } = {}) {
+  const { width: w, height: h } = img;
+  const out = img.data.slice();
+  const qx = new Int32Array(w * h);
+  const qy = new Int32Array(w * h);
+
+  for (let pass = 0; pass < passes; pass++) {
+    const vis = new Uint8Array(w * h);
+    let changed = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        if (vis[idx]) continue;
+        const o = idx * 4;
+        if (out[o + 3] < 128) continue;
+        const r = out[o];
+        const g = out[o + 1];
+        const b = out[o + 2];
+        const hx = rgbToHex(r, g, b);
+        let head = 0;
+        let tail = 0;
+        qx[tail] = x;
+        qy[tail] = y;
+        tail++;
+        vis[idx] = 1;
+        while (head < tail) {
+          const cx = qx[head];
+          const cy = qy[head];
+          head++;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = cx + dx;
+            const ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const ni = ny * w + nx;
+            if (vis[ni]) continue;
+            const no = ni * 4;
+            if (out[no + 3] < 128) continue;
+            if (out[no] === r && out[no + 1] === g && out[no + 2] === b) {
+              vis[ni] = 1;
+              qx[tail] = nx;
+              qy[tail] = ny;
+              tail++;
+            }
+          }
+        }
+        if (tail > maxArea || protectHexes.has(hx)) continue;
+
+        // Pick dominant non-outline opaque neighbor color (or fallback to any opaque neighbor)
+        const nbrs = new Map();
+        const allNbrs = new Map();
+        for (let k = 0; k < tail; k++) {
+          const cx = qx[k];
+          const cy = qy[k];
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = cx + dx;
+            const ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const no = (ny * w + nx) * 4;
+            if (out[no + 3] < 128) continue;
+            if (out[no] === r && out[no + 1] === g && out[no + 2] === b) continue;
+            const nh = rgbToHex(out[no], out[no + 1], out[no + 2]);
+            allNbrs.set(nh, (allNbrs.get(nh) ?? 0) + 1);
+            if (nh !== OUTLINE) nbrs.set(nh, (nbrs.get(nh) ?? 0) + 1);
+          }
+        }
+        const pool = nbrs.size > 0 ? nbrs : allNbrs;
+        if (pool.size === 0) continue;
+        let bestHex = null;
+        let bestCnt = -1;
+        for (const [nh, cnt] of pool.entries()) {
+          if (cnt > bestCnt) {
+            bestCnt = cnt;
+            bestHex = nh;
+          }
+        }
+        if (bestHex) {
+          const [nr, ng, nb] = hexToRgb(bestHex);
+          for (let k = 0; k < tail; k++) {
+            const po = (qy[k] * w + qx[k]) * 4;
+            out[po] = nr;
+            out[po + 1] = ng;
+            out[po + 2] = nb;
+          }
+          changed++;
+        }
+      }
+    }
+    if (changed === 0) break;
+  }
+  return { width: w, height: h, data: out };
+}
+
+/**
+ * Deterministic 16-boss Tactical Recon Dossier assembly from our committed Wave-C NB3
+ * in-game boss sprite sheets (`assets/sprites/*-boss/sheet.png`).
+ * Produces razor-sharp, zero-noise 64x40 reconnaissance silhouettes over a clean dark-navy
+ * radar scope backdrop that match the exact boss war machine the player is about to face.
+ */
+const BOSS_RECON_LAYOUTS = {
+  boss_s1_colossus: {
+    pack: 'core-s1-boss',
+    parts: [
+      { id: 'v8b_s1_hull', dx: 0, dy: 0 },
+      { id: 'v8b_s1_core_exposed', dx: 0, dy: 0 },
+      { id: 'v8b_s1_tfl_d08', dx: -48, dy: 28 },
+      { id: 'v8b_s1_tfr_d08', dx: 46, dy: 28 },
+      { id: 'v8b_s1_trl_d08', dx: -48, dy: -32 },
+      { id: 'v8b_s1_trr_d08', dx: 46, dy: -32 },
+    ],
+  },
+  boss_s2_dreadnought: {
+    pack: 'core-s2-boss',
+    parts: [
+      { id: 'v8b_cs2_hull', dx: 0, dy: 0 },
+      { id: 'v8b_cs2_battery_l', dx: -36, dy: -44 },
+      { id: 'v8b_cs2_battery_r', dx: 36, dy: -44 },
+      { id: 'v8b_cs2_core_exposed', dx: 0, dy: 0 },
+      { id: 'v8b_cs2_turret_d04', dx: -72, dy: 36 },
+      { id: 'v8b_cs2_turret_d04', dx: 72, dy: 36 },
+      { id: 'v8b_cs2_turret_d04', dx: -76, dy: -32 },
+      { id: 'v8b_cs2_turret_d04', dx: 76, dy: -32 },
+    ],
+  },
+  boss_s3_rail_fortress: {
+    pack: 'core-s3-boss',
+    parts: [
+      { id: 'v8b_cs3_hull', dx: 0, dy: 0 },
+      { id: 'v8b_cs3_core_exposed', dx: 0, dy: 0 },
+      { id: 'v8b_cs3_cannon_d08', dx: -56, dy: 40 },
+      { id: 'v8b_cs3_cannon_d08', dx: 56, dy: 40 },
+      { id: 'v8b_cs3_rack_d08', dx: -56, dy: -40 },
+      { id: 'v8b_cs3_rack_d08', dx: 56, dy: -40 },
+    ],
+  },
+  boss_s4_twin_leviathan: {
+    pack: 'core-s4-boss',
+    parts: [
+      { id: 'v8b_s4_bridge_intact', dx: 0, dy: 0 },
+      { id: 'v8b_s4_hull_l', dx: 0, dy: 0 },
+      { id: 'v8b_s4_hull_r', dx: 0, dy: 0 },
+      { id: 'v8b_s4_core_exposed', dx: -68, dy: 0 },
+      { id: 'v8b_s4_core_exposed', dx: 68, dy: 0 },
+      { id: 'v8b_s4_tf_d08', dx: -92, dy: 36 },
+      { id: 'v8b_s4_tf_d08', dx: 92, dy: 36 },
+      { id: 'v8b_s4_tr_d08', dx: -92, dy: -36 },
+      { id: 'v8b_s4_tr_d08', dx: 92, dy: -36 },
+    ],
+  },
+  boss_s5_cryo_carrier: {
+    pack: 'core-s5-boss',
+    parts: [
+      { id: 'v8b_s5_hull', dx: 0, dy: 0 },
+      { id: 'v8b_s5_pylon_l', dx: -36, dy: -44 },
+      { id: 'v8b_s5_pylon_r', dx: 36, dy: -44 },
+      { id: 'v8b_s5_core_exposed', dx: 0, dy: 0 },
+      { id: 'v8b_s5_gun_d08', dx: -68, dy: 36 },
+      { id: 'v8b_s5_gun_d08', dx: 68, dy: 36 },
+      { id: 'v8b_s5_mortar_d08', dx: -68, dy: -36 },
+      { id: 'v8b_s5_mortar_d08', dx: 68, dy: -36 },
+    ],
+  },
+  boss_s6_otakebi: {
+    pack: 'core-s6-boss',
+    parts: [
+      { id: 'v8b_s6_wing_l_0', dx: -86, dy: 4 },
+      { id: 'v8b_s6_wing_r_0', dx: 86, dy: 4 },
+      { id: 'v8b_s6_hull', dx: 0, dy: 0 },
+      { id: 'v8b_s6_pylon_l', dx: -52, dy: 12 },
+      { id: 'v8b_s6_pylon_r', dx: 52, dy: 12 },
+      { id: 'v8b_s6_core_exposed', dx: 0, dy: 0 },
+    ],
+  },
+  boss_c1_heavy_tank: {
+    pack: 'c1-boss',
+    rotate90: true,
+    parts: [
+      { id: 'v8b_c1_hull', dx: 0, dy: 0 },
+      { id: 'v8b_c1_turret_d00', dx: 0, dy: 2 },
+      { id: 'v8b_c1_gun_d00', dx: 0, dy: 2 },
+    ],
+  },
+  boss_c2_gantry: {
+    pack: 's2-boss',
+    parts: [
+      { id: 'v8b_c2_hull', dx: 0, dy: 0 },
+      { id: 'v8b_c2_casemate_l', dx: -72, dy: -20 },
+      { id: 'v8b_c2_casemate_r', dx: 72, dy: -20 },
+      { id: 'v8b_c2_core_exposed', dx: 0, dy: -4 },
+      { id: 'v8b_c2_turret_d08', dx: -62, dy: 28 },
+      { id: 'v8b_c2_turret_d08', dx: 62, dy: 28 },
+    ],
+  },
+  boss_c3_battleship: {
+    pack: 'c3-boss',
+    rotate90: true,
+    parts: [
+      { id: 'v8b_c3_hull', dx: 0, dy: 0 },
+      { id: 'v8b_c3_core_exposed', dx: 0, dy: 24 },
+      { id: 'v8b_c3_turret_d08', dx: -28, dy: 72 },
+      { id: 'v8b_c3_turret_d08', dx: 28, dy: 72 },
+      { id: 'v8b_c3_turret_d08', dx: -28, dy: -56 },
+      { id: 'v8b_c3_turret_d08', dx: 28, dy: -56 },
+    ],
+  },
+  boss_c4_rail_dome: {
+    pack: 'c4-boss',
+    parts: [
+      { id: 'v8b_c4_trestle', dx: 0, dy: -56 },
+      { id: 'v8b_c4_trestle', dx: 0, dy: 56 },
+      { id: 'v8b_c4_hull', dx: 0, dy: 0 },
+      { id: 'v8b_c4_crown_0', dx: 0, dy: -14 },
+      { id: 'v8b_c4_core_exposed', dx: 0, dy: -16 },
+    ],
+  },
+  boss_c5_hover_tank: {
+    pack: 'c5-boss',
+    parts: [
+      { id: 'v8b_c5_podl_d08', dx: -92, dy: 8 },
+      { id: 'v8b_c5_podr_d08', dx: 92, dy: 8 },
+      { id: 'v8b_c5_hull', dx: 0, dy: 0 },
+      { id: 'v8b_c5_core_exposed', dx: 0, dy: 4 },
+    ],
+  },
+  boss_c6_super_bomber: {
+    pack: 'c6-boss',
+    parts: [
+      { id: 'v8b_c6_hull', dx: 0, dy: 0 },
+      { id: 'v8b_c6_core_exposed', dx: 0, dy: 4 },
+      { id: 'v8b_c6_gunf_d08', dx: -82, dy: 24 },
+      { id: 'v8b_c6_gunf_d08', dx: 82, dy: 24 },
+    ],
+  },
+  boss_c7_bomber_trio: {
+    pack: 'c7-boss',
+    parts: [
+      { id: 'v8b_c7_wl_t0_b0', dx: -62, dy: -16 },
+      { id: 'v8b_c7_wr_t0_b0', dx: 62, dy: -16 },
+      { id: 'v8b_c7_lead_t0_b0', dx: 0, dy: 12 },
+      { id: 'v8b_c7_core_exposed', dx: 0, dy: 12 },
+    ],
+  },
+  boss_c8_carrier: {
+    pack: 'c8-boss',
+    rotate90: true,
+    parts: [
+      { id: 'v8b_c8_hull', dx: 0, dy: 0 },
+      { id: 'v8b_c8_core_exposed', dx: -10, dy: 10 },
+      { id: 'v8b_c8_lift_d08', dx: -26, dy: -74 },
+      { id: 'v8b_c8_lift_d08', dx: -26, dy: 76 },
+    ],
+  },
+  boss_c9_hovercraft_trio: {
+    pack: 'c9-boss',
+    parts: [
+      { id: 'v8b_c9_escort_a', dx: -84, dy: 16 },
+      { id: 'v8b_c9_escort_g', dx: 84, dy: 16 },
+      { id: 'v8b_c9_hull', dx: 0, dy: -6 },
+      { id: 'v8b_c9_core_exposed', dx: 0, dy: -6 },
+    ],
+  },
+  boss_c10_mega_fortress: {
+    pack: 'c10-boss',
+    parts: [
+      { id: 'v8b_c10_hull', dx: 0, dy: 0 },
+      { id: 'v8b_c10_core_exposed', dx: 0, dy: 68 },
+      { id: 'v8b_c10_main_d08', dx: 36, dy: -56 },
+      { id: 'v8b_c10_gun_d08', dx: -74, dy: -54 },
+      { id: 'v8b_c10_gun_d08', dx: -74, dy: 58 },
+      { id: 'v8b_c10_gun_d08', dx: 74, dy: 58 },
+    ],
+  },
+};
+
+function rotate90Ccw(img) {
+  const { width: w, height: h, data } = img;
+  const out = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const so = (y * w + x) * 4;
+      const nx = y;
+      const ny = w - 1 - x;
+      const doff = (ny * h + nx) * 4;
+      out[doff] = data[so];
+      out[doff + 1] = data[so + 1];
+      out[doff + 2] = data[so + 2];
+      out[doff + 3] = data[so + 3];
+    }
+  }
+  return { width: h, height: w, data: out };
+}
+
+function composeBossReconSource(spec) {
+  const layout = BOSS_RECON_LAYOUTS[spec.bossId];
+  if (!layout) throw new Error(`Missing BOSS_RECON_LAYOUTS entry for ${spec.bossId}`);
+
+  const packDir = join(ROOT, 'assets/sprites', layout.pack);
+  const manifest = JSON.parse(readFileSync(join(packDir, 'manifest.json'), 'utf8'));
+  const sheet = readPng(join(packDir, manifest.image));
+  const byId = new Map(manifest.sprites.map((s) => [s.id, s]));
+
+  // Compute bounding box of assembled parts around origin (0, 0)
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  const resolved = [];
+  for (const part of layout.parts) {
+    const entry = byId.get(part.id);
+    if (!entry) continue;
+    const x0 = Math.round(part.dx - entry.anchorX);
+    const y0 = Math.round(part.dy - entry.anchorY);
+    minX = Math.min(minX, x0);
+    minY = Math.min(minY, y0);
+    maxX = Math.max(maxX, x0 + entry.w);
+    maxY = Math.max(maxY, y0 + entry.h);
+    resolved.push({ entry, x0, y0 });
+  }
+  const cw = Math.max(1, maxX - minX);
+  const ch = Math.max(1, maxY - minY);
+  const comp = new Uint8Array(cw * ch * 4);
+  for (const { entry, x0, y0 } of resolved) {
+    for (let sy = 0; sy < entry.h; sy++) {
+      for (let sx = 0; sx < entry.w; sx++) {
+        const so = ((entry.y + sy) * sheet.width + entry.x + sx) * 4;
+        if (sheet.data[so + 3] < 128) continue;
+        const dx = x0 - minX + sx;
+        const dy = y0 - minY + sy;
+        const doff = (dy * cw + dx) * 4;
+        comp[doff] = sheet.data[so];
+        comp[doff + 1] = sheet.data[so + 1];
+        comp[doff + 2] = sheet.data[so + 2];
+        comp[doff + 3] = 255;
+      }
+    }
+  }
+
+  // Tight crop to opaque pixels
+  let bx0 = cw, by0 = ch, bx1 = -1, by1 = -1;
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      if (comp[(y * cw + x) * 4 + 3] >= 128) {
+        if (x < bx0) bx0 = x;
+        if (y < by0) by0 = y;
+        if (x > bx1) bx1 = x;
+        if (y > by1) by1 = y;
+      }
+    }
+  }
+  let tight = cropRect({ width: cw, height: ch, data: comp }, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1);
+  if (layout.rotate90) tight = rotate90Ccw(tight);
+
+  // Proportional fit inside inner 52x30 recon viewport (leaving clean border + corner bracket margin)
+  const maxW = 52;
+  const maxH = 30;
+  const scale = Math.min(maxW / tight.width, maxH / tight.height);
+  const tw = Math.max(12, Math.round(tight.width * scale));
+  const th = Math.max(10, Math.round(tight.height * scale));
+
+  // Alpha-aware box downsample with chroma-salient majority voting onto units.json
+  const sprData = new Uint8Array(tw * th * 4);
+  for (let ty = 0; ty < th; ty++) {
+    const sy0 = Math.floor((ty * tight.height) / th);
+    const sy1 = Math.max(sy0 + 1, Math.ceil(((ty + 1) * tight.height) / th));
+    for (let tx = 0; tx < tw; tx++) {
+      const sx0 = Math.floor((tx * tight.width) / tw);
+      const sx1 = Math.max(sx0 + 1, Math.ceil(((tx + 1) * tight.width) / tw));
+      let opaque = 0;
+      let total = 0;
+      const colScore = new Map();
+      for (let sy = sy0; sy < Math.min(tight.height, sy1); sy++) {
+        for (let sx = sx0; sx < Math.min(tight.width, sx1); sx++) {
+          total++;
+          const so = (sy * tight.width + sx) * 4;
+          if (tight.data[so + 3] < 128) continue;
+          opaque++;
+          const r = tight.data[so];
+          const g = tight.data[so + 1];
+          const b = tight.data[so + 2];
+          const hx = rgbToHex(r, g, b);
+          // Mild chroma salience boost so glowing cores, trim stripes, and highlights survive downscaling
+          const mx = Math.max(r, g, b) / 255;
+          const mn = Math.min(r, g, b) / 255;
+          const sat = mx > 0 ? (mx - mn) / mx : 0;
+          const weight = hx === OUTLINE ? 0.55 : 1 + sat * mx * 1.15;
+          colScore.set(hx, (colScore.get(hx) ?? 0) + weight);
+        }
+      }
+      if (opaque / Math.max(1, total) < 0.38) continue;
+      let bestHx = OUTLINE;
+      let bestW = -1;
+      for (const [hx, wVal] of colScore.entries()) {
+        if (wVal > bestW) {
+          bestW = wVal;
+          bestHx = hx;
+        }
+      }
+      const [pr, pg, pb] = hexToRgb(bestHx);
+      const doff = (ty * tw + tx) * 4;
+      sprData[doff] = pr;
+      sprData[doff + 1] = pg;
+      sprData[doff + 2] = pb;
+      sprData[doff + 3] = 255;
+    }
+  }
+
+  let bossSpr = { width: tw, height: th, data: sprData };
+  // Enforce strict units.json membership & crisp 10-color boss block budget before compositing
+  for (let i = 0; i < tw * th; i++) {
+    const o = i * 4;
+    if (bossSpr.data[o + 3] < 128) continue;
+    const hx = rgbToHex(bossSpr.data[o], bossSpr.data[o + 1], bossSpr.data[o + 2]);
+    if (!UNITS_SET.has(hx)) {
+      const k = nearestEntryIdx(bossSpr.data[o], bossSpr.data[o + 1], bossSpr.data[o + 2], UNITS_ENTRIES, 1.2, 1.25);
+      const [r, g, b] = UNITS_ENTRIES[k].rgb;
+      bossSpr.data[o] = r;
+      bossSpr.data[o + 1] = g;
+      bossSpr.data[o + 2] = b;
+    }
+  }
+  bossSpr = reduceColorsStrictly(bossSpr, UNITS_ENTRIES, 10, [OUTLINE]);
+  bossSpr = absorbTinyComponents(bossSpr, { maxArea: 3, passes: 5 });
+  bossSpr = eliminateAllOrphans(bossSpr, { maxPasses: 4 });
+
+  // Build crisp 64x40 dark-navy tactical radar-scope backdrop (clean solid blocks, zero confetti)
+  const bgData = new Uint8Array(DOSSIER_W * DOSSIER_H * 4);
+  const bgImg = { width: DOSSIER_W, height: DOSSIER_H, data: bgData };
+  const deepNavy = '#0b0d1a';
+  const scopeBase = '#11151e';
+  const scopeMid = '#1a2030';
+  const gridCol = '#252c39';
+  const cx = Math.floor(DOSSIER_W / 2);
+  const cy = Math.floor(DOSSIER_H / 2);
+
+  for (let y = 0; y < DOSSIER_H; y++) {
+    for (let x = 0; x < DOSSIER_W; x++) {
+      // Subtle top/bottom vignette band in solid 2-tone scope navy
+      const isVignette = y <= 5 || y >= DOSSIER_H - 6 || x <= 4 || x >= DOSSIER_W - 5;
+      let col = isVignette ? deepNavy : scopeBase;
+      // Clean solid tactical radar grid (every 12px horizontally, 10px vertically)
+      if (!isVignette && (x === cx || y === cy)) {
+        col = scopeMid;
+      } else if (!isVignette && ((x - cx) % 12 === 0 || (y - cy) % 10 === 0)) {
+        col = scopeMid;
+      }
+      // Subtle center range tick bar on edges
+      if (y === cy && (x === 3 || x === 4 || x === DOSSIER_W - 4 || x === DOSSIER_W - 5)) {
+        col = gridCol;
+      }
+      setPx(bgImg, x, y, col);
+    }
+  }
+
+  // Center the boss silhouette cleanly inside 64x40 with a crisp 1px #0b0d1a silhouette outline
+  // and subtle 1px dark-steel drop shadow offset (+1, +1) for strong figure-ground separation
+  const ox = Math.floor((DOSSIER_W - tw) / 2);
+  const oy = Math.floor((DOSSIER_H - th) / 2);
+
+  // Pass 1: 1px #0b0d1a silhouette rim around opaque boss pixels (and +2,+2 cast drop shadow)
+  for (let y = 0; y < th; y++) {
+    for (let x = 0; x < tw; x++) {
+      if (bossSpr.data[(y * tw + x) * 4 + 3] < 128) continue;
+      setPx(bgImg, ox + x + 2, oy + y + 2, deepNavy);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        setPx(bgImg, ox + x + dx, oy + y + dy, OUTLINE);
+      }
+    }
+  }
+  // Pass 2: Blit crisp boss pixels
+  for (let y = 0; y < th; y++) {
+    for (let x = 0; x < tw; x++) {
+      const so = (y * tw + x) * 4;
+      if (bossSpr.data[so + 3] < 128) continue;
+      const tx = ox + x;
+      const ty = oy + y;
+      if (tx < 2 || ty < 2 || tx >= DOSSIER_W - 2 || ty >= DOSSIER_H - 2) continue;
+      const doff = (ty * DOSSIER_W + tx) * 4;
+      bgImg.data[doff] = bossSpr.data[so];
+      bgImg.data[doff + 1] = bossSpr.data[so + 1];
+      bgImg.data[doff + 2] = bossSpr.data[so + 2];
+      bgImg.data[doff + 3] = 255;
+    }
+  }
+
+  return eliminateAllOrphans(bgImg, { maxPasses: 3 });
+}
+
+export function composeBossDossierSources() {
+  mkdirSync(BOSS_SRC_DIR, { recursive: true });
+  for (const spec of BOSS_DOSSIER_SPECS) {
+    const fileBase = `dossier_${spec.bossId}`;
+    const srcImg = composeBossReconSource(spec);
+    writePng(join(BOSS_SRC_DIR, `${fileBase}.png`), srcImg);
+    const frag = measureFragmentation(srcImg, { maxArea: 3 });
+    const audit = auditAsset(srcImg);
+    console.log(
+      `[recon] ${fileBase}: cols=${audit.uniqueColors} orph=${audit.orphans} tinyComp=${(frag.tinyCompFrac * 100).toFixed(1)}% tinyPx=${(frag.tinyPxFrac * 100).toFixed(1)}% comps=${frag.totalComp}`,
+    );
+  }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Deterministic 1x Source -> Final Framed Assets
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1163,9 +1744,17 @@ export function buildAll({ check = false, writeQa = false } = {}) {
     }
     const finalImg = buildFinalDossier(spec, srcImg);
     const audit = auditAsset(finalImg);
+    const frag = measureFragmentation(finalImg, { maxArea: 3 });
     if (audit.semiAlphaPixels !== 0) throw new Error(`${fileBase}: semiAlpha=${audit.semiAlphaPixels}`);
     if (audit.forbiddenMagenta !== 0) throw new Error(`${fileBase}: magenta=${audit.forbiddenMagenta}`);
+    if (audit.orphans !== 0) throw new Error(`${fileBase}: orphans=${audit.orphans}`);
     if (audit.uniqueColors > DOSSIER_MAX_COLORS) throw new Error(`${fileBase}: colors=${audit.uniqueColors} > ${DOSSIER_MAX_COLORS}`);
+    if (frag.tinyCompFrac > DOSSIER_MAX_TINY_COMP_FRAC) {
+      throw new Error(`${fileBase}: tinyCompFrac=${frag.tinyCompFrac.toFixed(3)} > ${DOSSIER_MAX_TINY_COMP_FRAC}`);
+    }
+    if (frag.tinyPxFrac > DOSSIER_MAX_TINY_PX_FRAC) {
+      throw new Error(`${fileBase}: tinyPxFrac=${frag.tinyPxFrac.toFixed(3)} > ${DOSSIER_MAX_TINY_PX_FRAC}`);
+    }
     assertPaletteSubset(finalImg, UNITS_SET, fileBase);
     assertBorderOutline(finalImg, fileBase);
 
@@ -1186,6 +1775,8 @@ export function buildAll({ check = false, writeQa = false } = {}) {
       semiAlphaPixels: audit.semiAlphaPixels,
       forbiddenMagenta: audit.forbiddenMagenta,
       orphans: audit.orphans,
+      tinyCompFrac: Number(frag.tinyCompFrac.toFixed(4)),
+      tinyPxFrac: Number(frag.tinyPxFrac.toFixed(4)),
       sourceSha256: sha256(srcBuf),
       outputSha256: sha256(outBuf),
     });
@@ -1227,12 +1818,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = new Set(process.argv.slice(2));
   const check = args.has('--check');
   const generate = args.has('--generate');
+  const composeBosses = args.has('--compose-bosses');
   const writeQa = args.has('--qa');
   const force = args.has('--force');
   const onlyArg = process.argv.slice(2).find((a) => a.startsWith('--only='));
   const only = onlyArg ? onlyArg.slice('--only='.length) : null;
 
-  if (generate) {
+  if (composeBosses) {
+    composeBossDossierSources();
+    buildAll({ check: false, writeQa: true });
+  } else if (generate) {
     await runGenerate({ only, force });
     if (!only) {
       buildAll({ check: false, writeQa: true });

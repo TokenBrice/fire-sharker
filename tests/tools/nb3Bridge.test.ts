@@ -173,13 +173,54 @@ describe('tools/artgen/nb3.mjs deterministic pixel-art bridge', () => {
     expect(lowFarShadowAlpha).toBe(0);
   });
 
-  it('quiltSeamlessTile + snapSeamlessPalette creates a 0-orphan opaque palette-locked seamless tile', () => {
-    const raw = makeImg(80, 80, '#38445a');
-    fillRect(raw, 10, 10, 28, 28, '#62728a');
-    fillRect(raw, 42, 36, 22, 24, '#93a4b8');
+  it('quiltSeamlessTile + snapSeamlessPalette creates a 0-orphan opaque palette-locked seamless tile with smooth toroidal wrap', () => {
+    // Non-periodic smooth 2D wave texture with distinct gradients across edges
+    const W = 60;
+    const H = 60;
+    const rawData = new Uint8Array(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const v1 = Math.sin(x * 0.19 + y * 0.11) * 0.5 + 0.5;
+        const v2 = Math.cos(x * 0.13 - y * 0.23) * 0.5 + 0.5;
+        const o = (y * W + x) * 4;
+        rawData[o] = Math.round(50 + v1 * 120);
+        rawData[o + 1] = Math.round(65 + v2 * 110);
+        rawData[o + 2] = Math.round(90 + (v1 * 0.5 + v2 * 0.5) * 100);
+        rawData[o + 3] = 255;
+      }
+    }
+    const raw: RgbaImg = { width: W, height: H, data: rawData };
     const q = quiltSeamlessTile(raw, 48, 48);
     expect(q.width).toBe(48);
     expect(q.height).toBe(48);
+
+    const diffPx = (x0: number, y0: number, x1: number, y1: number) => {
+      const a = (y0 * 48 + x0) * 4;
+      const b = (y1 * 48 + x1) * 4;
+      return Math.abs(q.data[a]! - q.data[b]!) + Math.abs(q.data[a + 1]! - q.data[b + 1]!) + Math.abs(q.data[a + 2]! - q.data[b + 2]!);
+    };
+    let interiorSum = 0, interiorN = 0, wrapSum = 0, wrapN = 0;
+    for (let y = 0; y < 48; y++) {
+      wrapSum += diffPx(0, y, 47, y);
+      wrapN++;
+      for (let x = 0; x < 47; x++) {
+        interiorSum += diffPx(x, y, x + 1, y);
+        interiorN++;
+      }
+    }
+    for (let x = 0; x < 48; x++) {
+      wrapSum += diffPx(x, 0, x, 47);
+      wrapN++;
+      for (let y = 0; y < 47; y++) {
+        interiorSum += diffPx(x, y, x, y + 1);
+        interiorN++;
+      }
+    }
+    const wrapMean = wrapSum / wrapN;
+    const interiorMean = interiorSum / interiorN;
+    // Closed-loop min-cut guarantees smooth wrap-edge continuity comparable to interior differences
+    expect(wrapMean).toBeLessThanOrEqual(interiorMean * 1.65 + 4);
+
     const snapped = snapSeamlessPalette(raw, 48, 48, PAL, { overlap: 12 });
     expect(snapped.width).toBe(48);
     expect(snapped.height).toBe(48);

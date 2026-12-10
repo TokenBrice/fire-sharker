@@ -1,5 +1,6 @@
 {
   "maxColors": 16,
+  "alphaLock": true,
   "p1p2Parity": true,
   "zeroOrphans": true
 }

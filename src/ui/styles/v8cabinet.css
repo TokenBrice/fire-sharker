@@ -2159,6 +2159,9 @@ html.fs-v8ui body,
   min-height: calc(40 * var(--px));
   gap: calc(2 * var(--px));
 }
+.fs-v8ui .fs-plane-cursors {
+  z-index: 6;
+}
 /* Keep legacy ShipSchematic mounted for DOM testids & accessibility, hide visually when v8 sprite bay is active */
 .fs-v8ui .fs-plane-visual:has(.fs-v8-plane-bay) .fs-plane-schematic {
   position: absolute;
@@ -2174,8 +2177,8 @@ html.fs-v8ui body,
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 100%;
-  min-height: 0;
+  height: calc(40 * var(--px));
+  min-height: calc(40 * var(--px));
   overflow: hidden;
   background:
     radial-gradient(circle at 50% 52%, color-mix(in srgb, var(--hue, #f2c42c) 20%, transparent) 0, transparent 70%),
@@ -2223,17 +2226,17 @@ html.fs-v8ui body,
   user-select: none;
   filter: drop-shadow(var(--px) calc(2 * var(--px)) 0 rgb(6 8 16 / 0.75));
 }
-/* In 2P co-op when both pilots highlight the same card, show P1 crimson + P2 white/steel+cyan in tight wingman offset */
+/* In 2P co-op when both pilots highlight the same card, keep total spread <= 7 art px so both 56x38 portraits fit unclipped inside the 64x40 bay on exact integer --px coordinates */
 .fs-v8ui .fs-v8-plane-bay.is-dual .fs-v8-plane-sprite.is-primary {
   position: relative;
   z-index: 2;
-  transform: translate(calc(-9 * var(--px)), calc(-1 * var(--px)));
+  transform: translate(calc(-3 * var(--px)), 0);
 }
 .fs-v8ui .fs-v8-plane-bay.is-dual .fs-v8-plane-sprite.is-wingman-p2 {
   position: absolute;
   z-index: 1;
-  transform: translate(calc(11 * var(--px)), calc(1 * var(--px)));
-  opacity: 0.94;
+  transform: translate(calc(4 * var(--px)), 0);
+  opacity: 0.92;
 }
 
 .fs-v8ui .fs-fd-frame .fs-statusbar {

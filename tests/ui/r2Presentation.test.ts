@@ -303,7 +303,15 @@ describe('R2-1C assets: bezels, debrief endings, and 16 boss dossier portraits',
     const manifest = JSON.parse(readFileSync(resolve(UI_DIR, 'bosses/dossiers.manifest.json'), 'utf8')) as {
       dimensions: { width: number; height: number };
       count: number;
-      dossiers: Array<{ bossId: string; output: string; source: string; outputSha256: string }>;
+      dossiers: Array<{
+        bossId: string;
+        output: string;
+        source: string;
+        outputSha256: string;
+        orphans: number;
+        tinyCompFrac: number;
+        tinyPxFrac: number;
+      }>;
     };
     expect(manifest.dimensions).toEqual({ width: 64, height: 40 });
     expect(manifest.count).toBe(16);
@@ -312,6 +320,9 @@ describe('R2-1C assets: bezels, debrief endings, and 16 boss dossier portraits',
 
     for (const entry of manifest.dossiers) {
       expect(existsSync(resolve(ROOT, entry.source)), `${entry.bossId} source exists`).toBe(true);
+      expect(entry.orphans, `${entry.bossId} orphans`).toBe(0);
+      expect(entry.tinyCompFrac, `${entry.bossId} tinyCompFrac <= 0.35`).toBeLessThanOrEqual(0.35);
+      expect(entry.tinyPxFrac, `${entry.bossId} tinyPxFrac <= 0.08`).toBeLessThanOrEqual(0.08);
       const info = inspectImage(resolve(ROOT, entry.output));
       expect(info.width).toBe(64);
       expect(info.height).toBe(40);
@@ -450,8 +461,35 @@ describe('R2-1C UI wiring: bezels, boss dossiers, and debrief ending plates', ()
       DEBRIEF_ENDING_URLS.gameover,
     );
 
-    // Zero-height-impact absolute backdrop CSS contract
+    // Suppress crash plate on player-chosen abort or non-victory Boss Practice
+    const abortEl = mount(createElement(DebriefOverlay, {
+      snapshot: createHudFixture({
+        screen: 'combat',
+        debrief: makeDebrief({ outcome: 'abort', bossDefeated: false, bossFullDismantled: false, sectorNoHit: false }),
+      }),
+      actions: mockActions(),
+    }));
+    expect(abortEl.querySelector('[data-testid="debrief-ending-plate"]')).toBeNull();
+
+    const practiceFailEl = mount(createElement(DebriefOverlay, {
+      snapshot: createHudFixture({
+        screen: 'combat',
+        debrief: makeDebrief({
+          outcome: 'game_over',
+          sortieSelection: { kind: 'boss_practice', bossId: 'boss_s1_colossus', phase: 1, weaponLevel: 6 },
+          bossDefeated: false,
+          bossFullDismantled: false,
+          sectorNoHit: false,
+        }),
+      }),
+      actions: mockActions(),
+    }));
+    expect(practiceFailEl.querySelector('[data-testid="debrief-ending-plate"]')).toBeNull();
+
+    // Zero-height-impact absolute backdrop + exact integer --px sizing CSS contract
     expect(R2_CSS).toMatch(/\.fs-r2-ending-plate\s*\{[^}]*position:\s*absolute/);
+    expect(R2_CSS).toContain('width: calc(240 * var(--px));');
+    expect(R2_CSS).toContain('height: calc(68 * var(--px));');
     expect(R2_CSS).toMatch(/\.fs-r2-ending-scrim\s*\{[^}]*linear-gradient/);
   });
 });

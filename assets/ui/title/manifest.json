@@ -120,16 +120,16 @@
     "planes/wpn_flamer_p1.png": {
       "width": 46,
       "height": 48,
-      "uniqueColors": 15,
+      "uniqueColors": 16,
       "forbiddenMagenta": 0,
-      "sha256": "5d6cd8cb168b4cfd2fe543382c72f727101a8b04fba6af503c38fb51cb776a8e"
+      "sha256": "94a92d516b5392d17b4d4671a8fc449c233bf86525da186522c5e7c21a0eea0e"
     },
     "planes/wpn_flamer_p2.png": {
       "width": 46,
       "height": 48,
-      "uniqueColors": 14,
+      "uniqueColors": 15,
       "forbiddenMagenta": 0,
-      "sha256": "c19423e71bae35533f6f21fc1339324e232a0c53870474f0531029593d9d970b"
+      "sha256": "ed4fc50232be6e719a3a2d65bb2cd8d63fa1652838fc9f02439ee1f88799b4f9"
     },
     "planes/wpn_flame_p1.png": {
       "width": 46,

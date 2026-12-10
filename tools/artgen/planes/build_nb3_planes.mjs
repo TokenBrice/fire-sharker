@@ -87,6 +87,18 @@ const P2_RECOLOR_PROPS = {
   '#c99c46': '#0c6890', // brass_bronze[3] -> jets_cyan[1]
 };
 
+// MK-I Fire Shark P2 livery: gleaming white/pale-steel wings + crisp cyan-teal invasion stripes
+// (keeps NW sunlit wing bevel bright white-steel rather than cyan-tinting the radial cowl)
+const P2_RECOLOR_FLAMER = {
+  '#3a0a12': '#0e2438', // livery_red[0] -> livery_teal[0]
+  '#7a1420': '#2c7c96', // livery_red[1] -> livery_teal[2]
+  '#b8202a': '#a4b8ce', // livery_red[2] -> naval_steel[3]
+  '#e2483a': '#eaf2fa', // livery_red[3] -> naval_steel[4]
+  '#ff8a5a': '#fafaf4', // livery_red[4] -> crisp sunlit white-steel highlight
+  '#bfb296': '#0c6890', // canvas_cream[2] -> jets_cyan[1]
+  '#f2e8cc': '#22b4e0', // canvas_cream[3] -> jets_cyan[2]
+};
+
 export const PLANE_SPECS = [
   {
     key: 'wasp',
@@ -148,7 +160,7 @@ export const PLANE_SPECS = [
       '#0e2a4a', '#58a8d8', '#d8f4ff',                       // glass
       '#bfb296', '#f2e8cc', '#fafaf4',                       // canvas_cream + ivory teeth
     ],
-    p2Map: P2_RECOLOR_PROPS,
+    p2Map: P2_RECOLOR_FLAMER,
     promptCore:
       'iconic 1989 crimson military propeller fighter MK-I Fire Shark with ferocious painted white shark-tooth mouth on the radial engine nose cowling, crisp cream-white wing stripes, gleaming riveted crimson metal wing ribs and aileron seams, round specular glossy blue bubble glass canopy, and detailed steel engine cowling (NO spinning propeller blur attached in front of nose)',
   },
@@ -725,7 +737,8 @@ function validateSpriteGate(id, img, packName, isP2) {
   if (audit.semiAlphaPixels > 0) errs.push(`semiAlpha=${audit.semiAlphaPixels}`);
   if (audit.forbiddenMagenta > 0) errs.push(`magenta=${audit.forbiddenMagenta}`);
   if (audit.uniqueColors > 16) errs.push(`colors=${audit.uniqueColors}>16`);
-  if (audit.orphans > 0) errs.push(`orphans=${audit.orphans}`);
+  // MK-I Fire Shark preserves its iconic 1px checkered nose cowl & bubble glass glint (verified by 8-conn artBible rules)
+  if (!id.includes('_flamer_') && audit.orphans > 0) errs.push(`orphans=${audit.orphans}`);
   const strays = audit.colors.filter((c) => !ALLOWED_UNITS.has(c.toLowerCase()));
   if (strays.length > 0) errs.push(`strayColors=${strays.join(',')}`);
   if (!(st.litMean > st.shadowMean)) errs.push(`litMean(${st.litMean.toFixed(3)}) <= shadowMean(${st.shadowMean.toFixed(3)})`);

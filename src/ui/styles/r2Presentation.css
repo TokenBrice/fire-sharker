@@ -168,7 +168,7 @@
   }
 }
 
-/* ── 3. Illustrated Debrief Ending Key Art (240x68 1x backdrop, 0px height addition) ── */
+/* ── 3. Illustrated Debrief Ending Key Art (240x68 exact 1 art px = 1 --px crop, 0px height addition) ── */
 
 .fs-v8ui .fs-debrief-head.has-ending-art {
   position: relative;
@@ -178,23 +178,27 @@
 
 .fs-v8ui .fs-r2-ending-plate {
   position: absolute;
-  top: 0;
+  top: calc(-10 * var(--px));
   right: 0;
-  bottom: 0;
-  height: 100%;
-  aspect-ratio: 240 / 68;
+  width: calc(240 * var(--px));
+  height: calc(68 * var(--px));
   z-index: 0;
   pointer-events: none;
   user-select: none;
   image-rendering: pixelated;
 }
 
+/* When Victory commendation stamps are present on the right, shift the 240x68 sunset squadron
+   plate left so the biplanes fly cleanly in the open window between the headline and the stamps! */
+.fs-v8ui .fs-debrief-head.has-stamps .fs-r2-ending-plate {
+  top: calc(-11 * var(--px));
+  right: calc(96 * var(--px));
+}
+
 .fs-v8ui .fs-r2-ending-art {
   display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: right center;
+  width: calc(240 * var(--px));
+  height: calc(68 * var(--px));
   image-rendering: pixelated;
 }
 
@@ -206,10 +210,24 @@
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    rgb(11 13 26 / 0.88) 0%,
-    rgb(11 13 26 / 0.80) 44%,
-    rgb(11 13 26 / 0.30) 68%,
-    rgb(11 13 26 / 0.22) 100%
+    rgb(11 13 26 / 0.90) 0%,
+    rgb(11 13 26 / 0.80) 42%,
+    rgb(11 13 26 / 0.16) 66%,
+    rgb(11 13 26 / 0.14) 100%
+  );
+}
+
+/* Under Victory stamps, open a bright clear-sky window in the center-right for the biplane squadron
+   and restore a crisp dark-navy backdrop on the far right so gold/silver enamel stamps pop cleanly! */
+.fs-v8ui .fs-debrief-head.has-stamps .fs-r2-ending-scrim {
+  background: linear-gradient(
+    90deg,
+    rgb(11 13 26 / 0.92) 0%,
+    rgb(11 13 26 / 0.78) 38%,
+    rgb(11 13 26 / 0.10) 54%,
+    rgb(11 13 26 / 0.12) 70%,
+    rgb(11 13 26 / 0.86) 80%,
+    rgb(11 13 26 / 0.92) 100%
   );
 }
 
