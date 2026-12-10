@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { readArtPins, readSimPins, rewritePins } from '../../scripts/freeze.mjs';
+
+const contentText = `
+// const CONTENT_HASH_V07_REFREEZE_2 = 1_234_567;
+const CONTENT_HASH_V07_REFREEZE_2 = 1_234_567; // freeze history: 1_234_567
+const SIM_SCHEMA_VERSION = 6;
+const REPLAY_FORMAT_VERSION = 4;
+`;
+const goldenText = `
+export const GOLDEN_SECTOR_SEEDS = { core_1: 0x0000000a };
+export const GOLDEN_SECTOR_HASHES: Readonly<Record<string, number>> = {
+  core_1: 0x0000000a, // previously 0x0000000a
+  core_2: 0xab_cd_ef01,
+};
+export const GOLDEN_CLASSIC_STAGE_HASHES = { classic_s1: 0X000A_BCDE } as const;
+`;
+
+describe('freeze sim pins', () => {
+  it('parses decimal and hexadecimal pins and changes only requested literals', () => {
+    const { content, sectors, classicStages } = readSimPins(contentText, goldenText);
+    expect(content.value).toBe(1_234_567);
+    expect(sectors.map(({ name, value }) => [name, value])).toEqual([['core_1', 10], ['core_2', 0xabcd_ef01]]);
+    expect(classicStages[0]?.value).toBe(0x000a_bcde);
+    expect(rewritePins(contentText, [{ pin: content, current: 4_000_001_000 }])).toBe(
+      contentText.replace('1_234_567; // freeze', '4_000_001_000; // freeze'),
+    );
+    expect(rewritePins(goldenText, [
+      { pin: classicStages[0]!, current: 0xcdef },
+      { pin: sectors[0]!, current: 10 },
+      { pin: sectors[1]!, current: 0xfedc_ba98 },
+    ])).toBe(goldenText.replace('0X000A_BCDE', '0X0000_CDEF').replace('0xab_cd_ef01', '0xfe_dc_ba98'));
+  });
+
+  it('rejects missing, duplicate, and nonliteral pins', () => {
+    expect(() => readSimPins('// const CONTENT_HASH_V07_REFREEZE_2 = 123;', goldenText)).toThrow(/initializer/);
+    expect(() => readSimPins(contentText, goldenText.replace('core_2:', 'core_1:'))).toThrow(/Duplicate/);
+    expect(() => readSimPins(contentText, goldenText.replace('0xab_cd_ef01', '0x10 + 2'))).toThrow(/literal/);
+  });
+});
+
+describe('freeze art pins', () => {
+  const digest = 'a'.repeat(64);
+  const next = 'b'.repeat(64);
+
+  it('keeps comments, quotes, and neighboring pack pins when a digest is shared', () => {
+    const source = `
+const PINNED: Record<string, { manifest: string; image: string }> = {
+  's2-small': { manifest: '${digest}', image: '${digest}' },
+  'c-small': { image: '${digest}', manifest: "${digest}" }, // ${digest}
+};
+`;
+    const [manifest, image] = readArtPins(source, 'c-small');
+    expect(manifest?.value).toBe(digest);
+    expect(rewritePins(source, [
+      { pin: manifest!, current: next },
+      { pin: image!, current: digest },
+    ])).toBe(source.replace(`"${digest}"`, `"${next}"`));
+  });
+
+  it('reads standalone immutable pin objects and rejects malformed digests', () => {
+    const source = `const PINNED = { manifest: '${digest}', image: '${next}' } as const;`;
+    expect(rewritePins(source, [{ pin: readArtPins(source, 'core-s1-boss')[1]!, current: digest }])).toBe(
+      source.replace(next, digest),
+    );
+    expect(() => readArtPins(source.replace(next, '123'), 'core-s1-boss')).toThrow(/SHA-256/);
+  });
+});
