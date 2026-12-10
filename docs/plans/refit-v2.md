@@ -209,8 +209,8 @@ Retired: Aegis Cell, Reinforced Capacitor, Aegis Ramming Prow, Cryo-Cooled Cells
 | Card | Effect |
 | --- | --- |
 | `lance_1` ★ Jet Lance | While focused, the cone narrows to 50% with +40% reach and +1 pierce |
-| `lance_2` Pressure Build | Each 60 ticks of unbroken Focus adds +50 px reach (max +100) and +1 pierce; releasing Focus resets |
-| `lance_3` Sunspear | After 60 ticks of Focus the jet becomes a full-screen piercing spear (reach cap lifted; one outer nozzle pair traded while focused) |
+| `lance_2` Heat Build | Every 30 ticks of unbroken Focus adds a heat step (max 4): +20% damage vs non-boss per step; boss damage rises with heat inside the band. Releasing Focus dumps heat; dashes and Strafe Rails keep it (owner playtest, D-075; replaced Pressure Build) |
+| `lance_3` White Heat | Heat climbs to 8 steps (+160% vs non-boss). At full heat hits ignite non-boss targets; a burning unit that dies bursts into a 32 px fireball against nearby air, which can chain. Ignite, burn and fireballs deal 0 boss damage (D-075; replaced Sunspear) |
 | `napalm_1` ★ Scorched Earth | Flames leave 180 ticks of burning ground; non-boss ground units and turrets inside are JAMmed (scale 0) |
 | `napalm_2` Slag Anchors | Holding still for 30 ticks plants a slag anchor at your flame's range end (max 4); anchors pulse fire and keep the ground jammed |
 | `napalm_3` Firewall | Anchors link into a wall of fire: air crossing it ignites and enemy bullets crossing a link slow to 65% (slow-field segments) |

@@ -104,7 +104,7 @@ The table lists the baseline hull class sizes; in v0.8 all five aircraft are dra
 | Plane | 0 FOCUS | 1 FLIGHT | 2 ROLE |
 |---|---|---|---|
 | Cyan Shrike (`wpn_spread`) | **BUCKSHOT** — Choke → Overpressure → Breach Cannon | **SLIPSTREAM** — Kinetic Fan → Wall-Bank → Slipstream Blades | **FLAK** — Flak Screen → Flak Puffs → Flak Curtain |
-| Torch Bulwark (`wpn_flame`) | **LANCE** — Jet Lance → Pressure Build → Sunspear | **NAPALM** — Scorched Earth → Slag Anchors → Firewall | **BACKDRAFT** — Ordnance Cutter → Return to Sender → Thermal Aegis Ring |
+| Torch Bulwark (`wpn_flame`) | **LANCE** — Jet Lance → Heat Build → White Heat | **NAPALM** — Scorched Earth → Slag Anchors → Firewall | **BACKDRAFT** — Ordnance Cutter → Return to Sender → Thermal Aegis Ring |
 | Prism Lancer (`wpn_beam`) | **RAILBEAM** — Collimator → Harmonic Lock → Rail Cannon | **REFRACTION** — Strafe Prism → Prism Split → Mirror Walls | **ARC** — Tesla Link → Live Nodes → Tesla Web |
 | Volt Wasp (`wpn_seeker`) | **GUIDANCE** — Laser Guidance → Long Lock → Designator Beacon | **STATIC** — Graze Lock → Counter-Battery → Lightning Rod | **ESCORT** — Interceptor Micros → Picket Line → Escort Ring |
 | Fire Shark (`wpn_flamer`) | **DRAGON** — Dragon Core → Dragon Lance → Dragon Breath | **HYDRA** — Hydra Steering → Wide Wings → Fire-Ring Whirls | **NOVA** — White-Hot → Recycler → Solar Flare |
