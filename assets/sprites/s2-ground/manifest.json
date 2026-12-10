@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen s2-ground v1",
  "image": "sheet.png",
- "imageSha256": "8b065bc5862c05b932f0a0b49431ddd2525508a88b1a1426a88699ef3a274de6",
+ "imageSha256": "ac23c4eb7642175c66a58de9a3a75eaceb6f3dd3b55c906536d0dbb397bbe880",
  "dirSets": [
   {
    "base": "v8l_light_tank_hull",
