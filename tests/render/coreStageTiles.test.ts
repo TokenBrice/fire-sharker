@@ -1390,9 +1390,9 @@ const S5_PREFIX = 'v8p_lm_cs5_';
 
 // w11: re-pinned Core S5 hashes (orphan legacy bridge sprites & floating bridgehead stubs suppressed across all Frozen Sea segments)
 const S5_PINNED_HASHES = {
-  tilesetPng: '1fbc7d92facba6642db4e05b7de7f135f0652c651c1be0b571c858774a909e90',
-  tilesetJson: '75d4d7beaeb8ac5dc83b0e3cb3fd212767eb34115f17da52f7857cf583bd0b36',
-  mapJson: 'a8950a2ffe61e64ec550e5c612f5e99c687e8fccb5203713e606ae341638f02d',
+  tilesetPng: '135af89058e41091acef70ac5439bc00d4d938da24a9d7e5117ddb0ac50c5d86',
+  tilesetJson: '77565f7f371aef62fb725c2081d716cf06a5c0490562ebe7fd2d0c7f89f60e9d',
+  mapJson: 'b506521c4ff96731d6a77a9aef3c4cbdbcd7b373626834800edd3e0fb9adb952',
   lmPng: 'b9a31a1fb19a91549f500caeaa909ccd036f703d30fe7e61ef13466dcbb57e31',
   lmManifest: '98490ad2348117c498bd61b153c6727f082bd7d8f75e09cba42030f703902a13',
 };

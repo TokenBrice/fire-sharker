@@ -22,12 +22,12 @@ import {
   S5_CREVASSE_MIN_X,
   crevasseCenterX,
 } from '../../../../src/render/terrain/sector5Arctic.ts';
-import { ORIGIN_X, seaVariant } from '../../../../src/render/terrain/stageTiles/geometry.ts';
+import { ORIGIN_X } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { readPng } from '../../../gfx/png.mjs';
 import { concreteSlab, quadUpper, seaQuay } from '../coded.mjs';
 import { hash } from '../lattice.mjs';
 import { loadNb3BiomeTexture, pickNb3Index } from '../nb3_biome_tiles.mjs';
-import { CANDIDATES, CODE, PAT, VARIANTS, distanceField, rolesFromRamp } from '../sea.mjs';
+import { CODE, PAT, distanceField, rolesFromRamp } from '../sea.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -205,17 +205,95 @@ export function define({ P }) {
     return Math.abs(x - cx) <= 6 || x <= 108 || x >= 162;
   };
 
-  // ── Dark Arctic Woven Sea Helper (nb3_arctic match to central animated sea, 560-px periodic -> compact RAM!) ──
-  const ROLE_TO_DK = { SH: DK[0], D0: DK[1], D1: DK[2], D2: DK[3], D3: DK[4], D4: DK[4], D5: DK[4] };
-  const arcticDeep = CANDIDATES.nb3_arctic.deep;
+  // ── 48x16 Toroidal Arctic Swell derived deterministically from committed nb3_sea_arctic.png ──
+  // Because core_s5's chunk loop period is 560 px (= 35 x 16) and 1680 px (= 105 x 16), a 16-row vertically
+  // periodic swell guarantees exact 0-pixel phase & role parity between the central animated sea lead and
+  // flanking static dark-sea water across EVERY band (wy 0..559, 560..1119, 1120..1679) and EVERY loop repeat!
+  const arcticSrc = readPng(join(ROOT, 'assets/tiles/sources/nb3_sea_arctic.png'));
+  const ARCTIC_ROLES = ['D0', 'D1', 'D2', 'D3', 'D4', 'D5'];
+  const arcticLevels = [];
+  for (let i = 0; i < PAT * PAT; i++) {
+    const v = arcticSrc.data[i * 4];
+    if (!arcticLevels.includes(v)) arcticLevels.push(v);
+  }
+  arcticLevels.sort((a, b) => a - b);
+  const arcticGrid48 = new Uint8Array(PAT * PAT);
+  for (let i = 0; i < PAT * PAT; i++) {
+    const idx = arcticLevels.indexOf(arcticSrc.data[i * 4]);
+    arcticGrid48[i] = idx >= 0 ? Math.min(5, idx) : 0;
+  }
+  // Closed-loop vertical min-cut fold (48x48 -> 48x16 seamless in X mod 48 & Y mod 16)
+  const H16 = 16;
+  const OV16 = 16; // seam band rows [0..15] vs [16..31] from top half of nb3_sea_arctic.png
+  const fold16 = new Uint8Array(PAT * H16);
+  {
+    const cost = (y, x) => {
+      const a = arcticGrid48[y * PAT + x];
+      const b = arcticGrid48[(y + H16) * PAT + x];
+      return (a - b) * (a - b);
+    };
+    let bestPath = null;
+    let bestTotal = Infinity;
+    const E = Array.from({ length: PAT }, () => new Float64Array(OV16));
+    const B = Array.from({ length: PAT }, () => new Int8Array(OV16));
+    for (let s0 = 0; s0 < OV16; s0++) {
+      E[0].fill(Infinity);
+      E[0][s0] = cost(s0, 0);
+      for (let x = 1; x < PAT; x++) {
+        for (let y = 0; y < OV16; y++) {
+          let best = Infinity, bd = 0;
+          for (const d of [-1, 0, 1]) {
+            const py = y + d;
+            if (py >= 0 && py < OV16 && E[x - 1][py] < best) { best = E[x - 1][py]; bd = d; }
+          }
+          E[x][y] = best + cost(y, x);
+          B[x][y] = bd;
+        }
+      }
+      for (const d of [-1, 0, 1]) {
+        const endY = s0 + d;
+        if (endY < 0 || endY >= OV16) continue;
+        if (E[PAT - 1][endY] < bestTotal) {
+          bestTotal = E[PAT - 1][endY];
+          const p = new Int16Array(PAT);
+          let cy = endY;
+          for (let x = PAT - 1; x >= 0; x--) { p[x] = cy; cy += B[x][cy]; }
+          bestPath = p;
+        }
+      }
+    }
+    for (let x = 0; x < PAT; x++) {
+      for (let y = 0; y < H16; y++) {
+        const sy = y < bestPath[x] ? y + H16 : y;
+        fold16[y * PAT + x] = arcticGrid48[sy * PAT + x];
+      }
+    }
+  }
+  const mod = (a, n) => ((a % n) + n) % n;
+  const arcticS5Role = (x, y, f) => {
+    const ux = mod(x, PAT);
+    const uy = mod(y, H16);
+    const s = [0, 1, 1, 0][f];
+    const here = fold16[uy * PAT + ux];
+    const from = fold16[mod(uy + s, H16) * PAT + mod(ux - s, PAT)];
+    if (from >= 4) return ARCTIC_ROLES[from];
+    if (here >= 4) return 'D3';
+    return ARCTIC_ROLES[here];
+  };
+  const DARKER_S5 = { D0: 'SH', D1: 'D0', D2: 'D1', D3: 'D2', D4: 'D3', D5: 'D4' };
+  const SHADE_S5 = { SH: 'SH', D0: 'SH', D1: 'SH', D2: 'D0', D3: 'D1', D4: 'D2', D5: 'D3' };
+  const arcticS5Zones = {
+    0: (x, y, f) => arcticS5Role(x, y, f),
+    1: (x, y, f) => DARKER_S5[arcticS5Role(x, y, f)] ?? 'D0',
+    3: (x, y, f) => SHADE_S5[arcticS5Role(x, y, f)] ?? 'SH',
+  };
+
+  // Exact world-coordinate match to resolveSea (sx = px, yd = -wy mod 16, frame 0):
+  // DK[1..4] match S[1..4] (D0..D3) and BI[4] (#3272be, solid) closely matches S[5] (D4 #346496) & BI[5] matches D5!
+  const ROLE_TO_DK = { SH: DK[0], D0: DK[1], D1: DK[2], D2: DK[3], D3: DK[4], D4: BI[4], D5: BI[5] };
   const sampleDarkSea = (px, wy) => {
-    const wy560 = ((Math.floor(wy) % 560) + 560) % 560;
-    const sx = px + ORIGIN_X;
-    const yd = -wy560;
-    const bx = Math.floor(sx / PAT);
-    const by = Math.floor(yd / PAT);
-    const variant = seaVariant(bx, by) % VARIANTS;
-    return ROLE_TO_DK[arcticDeep(sx - bx * PAT, yd - by * PAT, 0, variant)] ?? DK[2];
+    const role = arcticS5Role(px, -Math.floor(wy), 0);
+    return ROLE_TO_DK[role] ?? DK[2];
   };
 
   // Seamless 48x48 NB3 wind-swept snowpack & fractured glacier ice samplers (period-locked to 560 px for compact RAM!)
@@ -241,6 +319,7 @@ export function define({ P }) {
       material: SEA,
       roles: rolesFromRamp(S),
       weave: 'nb3_arctic',
+      layers: { zones: arcticS5Zones },
       beach: { isSand: isSnow, fill: SN[5], wet: [SN[4], SN[5]] },
       hardEdgeTiles: /^(sea_bunker|bunker_)/,
       coast: { shelfMin: 0, shelfSpan: 0, foamR: 0, darkT: 0.65, reefT: 0.99 },
