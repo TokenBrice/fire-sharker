@@ -39,6 +39,45 @@ Unchanged:
   - `v07Catalog` pins per-card floor and peak deltas.
 - **Primitives available:** heat/condition stamps, JAM, MARK, slow fields, FUSE, ANCHOR, ORBIT, overkill carry (`bossPartPierce`), `reflectOrdnance`, `damageSegment`, `onGraze`, `onBomb`, `onShotKill`, `onBurnKill`, `overhaulRegs[8]`, `fireOwnerX/Y`.
 
+### W8b seat contract
+
+W8a landed the rules with no card changes: every card is floor = peak = its Refit v2 delta, except Torch LANCE II/III (floor 0, peak = their share, heat as the condition). The [W2 contract](refit-v2-w2-contract.md) still holds, except that `T` is now two-state.
+
+**How a boss hit is scaled.** In `stepShotsVsEnemies` (`src/sim/systems/combat.ts`), a non-Module shot with `upgradeMask !== 0` that hits a boss part is scaled twice:
+1. `overhaulBossConditionDamageSub` runs right after `hitDamageSub` and before armor. It multiplies by `T(mask, c) / T_peak(mask)`.
+2. `overhaulBossHitScaleBps` runs after armor. It multiplies by `T_peak(mask) × E(0) / E(mask)`.
+
+The result: in either focus state, a shot at condition `c` realizes `T(mask, c)` × the bare plane. `T(c) = floor + (peak − floor) × c / 10_000`.
+
+Boss damage that never passes through a shot hit is neither calibrated nor conditioned; only the 1.75× rail caps it. This covers `ctx.damageSegment(…, BOSS_PARTS)`, procs and arcs.
+
+1. **Declare floor and peak.**
+   - In `src/content/overhauls/<w>.ts`, give each card seed `bossFloorDeltaBps` (condition unmet) and `bossPeakDeltaBps` (condition fully met). Both are signed bps. An unconditional card uses floor = peak.
+   - Helpers:
+     - `declaredBossFloorDeltaBps` / `declaredBossPeakDeltaBps(weaponId, mask)` in `src/content/weaponUpgrades.ts` (declared sums).
+     - `overhaulBossFloorTargetBps` / `overhaulBossPeakTargetBps(tables, weaponId, mask)` and `overhaulBossTargetBps(tables, weaponId, mask, conditionBps)` in `src/sim/systems/weapons/shared.ts` (live targets).
+   - Targets clamp to `[8_500, min(16_000, <W>_BOSS_TARGET_CEILING_BPS)]`.
+   - The ceiling is a per-weapon constant in your seed file. It is still the Refit v2 value: 13_150, or 12_750 for the Seeker. Raise it (≤ 16_000) to reach the §4 peaks.
+   - Keep `10_000 + Σ peak` ≤ the ceiling for every legal mask. When the ceiling clips a peak, the floor drops by the same amount, because the floor-to-peak swing is preserved.
+   - Update only your rows of `EXPECTED_BOSS_DELTAS` (`[floor, peak]` per bit) and `EXPECTED_BOSS_TARGET_CEILING` in `tests/content/v07Catalog.test.ts`.
+2. **Stamp or refine the condition.**
+   - **Stamp:** in `fire`, or in the `tag` callback you pass to `emitTierVolley`, set `shot.conditionBps` (0..10_000) on every boss-capable shot.
+     - Unstamped shots stay at 0, the floor. Pool init and `initV07ShotFields` reset the field.
+     - Split children copy their parent's stamp (`spawnSplitChildren`).
+   - **Refine at hit time:** implement the optional `bossConditionBps(ctx, p, shot, e)` on your handler (`behavior.ts`) for hit-time conditions such as distance to `e`, a MARK, or a beacon.
+     - Without the hook, or in the base handler, the stamp is used.
+     - `overhaulBossConditionBps` clamps the result.
+   - Reference implementation: `src/sim/systems/weapons/flame.ts`, in `heatConditionBps`, `tagPrimary` and `bossConditionBps`. Shots that must not drop to the floor (children, orbiters) return 10_000.
+   - Never model the condition in `bossVolleyExpectation`. Never scale boss parts by it in `hitDamageSub`.
+3. **Express a cost** (for example "unfocused fan −30%"):
+   - **Stage damage:** apply the cost to the real volley in `fire`, for example by scaling the unfocused pellets by 7_000 bps.
+   - **Model it:** make `bossVolleyExpectation(…, focused)` model that same volley, so `E` stays honest. Otherwise the calibration would multiply the cost back out on bosses.
+   - **Declare it:** make the boss feel the cost through the declaration. Shots that pay the cost carry a condition whose target includes it. In this example, unfocused pellets stamp `conditionBps = 0`, and the card's floor delta is reduced by the cost. Put the cost in the peak as well if it still applies when the condition is met.
+4. **Run the two-state band check** for your weapon. The gate forces condition 0 and 10_000 through `bossConditionBps` (`withForcedCondition`) and measures each mask in both states only when its floor target differs from its peak target.
+   - `pnpm exec vitest run tests/sim/v07Balance.test.ts -t "wpn_<w>: every legal"`: every legal mask × focused/unfocused × 60/140 px × floor/peak must land in `[0.85×, 1.60×]` of the bare plane. A cell far from its target means `E` does not match the volley.
+   - `pnpm exec vitest run tests/content/v07TtkEnvelope.test.ts`: `K_min` comes from floor sums. If a cell passes 70 s, raise that family's floor.
+   - `pnpm exec vitest run tests/content/v07Catalog.test.ts tests/sim/overhauls/<w>.test.ts`: your rows, and every end build's declared floor and peak inside the band.
+
 ## 4. Card table (approved)
 
 "+X%" is damage against stage enemies. "Boss a → b" is the build's floor → peak target; seats tune numbers inside it.
