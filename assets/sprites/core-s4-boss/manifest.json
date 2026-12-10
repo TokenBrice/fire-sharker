@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (core-s4-boss, k4 twin-hull leviathan)",
  "image": "sheet.png",
- "imageSha256": "fdd0163c1b6842ede76380757f3ac4aabe3d48fcd1856434f4ea5d9b31850d96",
+ "imageSha256": "0a0b149f75937d11330946efd21b7ba09f1bcfed7c85de91bd71f41a1f30aa16",
  "dirSets": [
   {
    "base": "v8b_s4_tf",
