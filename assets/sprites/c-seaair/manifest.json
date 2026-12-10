@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen c-seaair v1 (u3)",
  "image": "sheet.png",
- "imageSha256": "b974041ed896665f1694ed066dc98fc66522f4d5d8c5c375bc130e1cb4734cff",
+ "imageSha256": "f52889b18a8235071996a7f9e0901017d6b6d1b0a47f558036ebbbcdeb02a152",
  "dirSets": [
   {
    "base": "v8l_missile_corvette_turret",

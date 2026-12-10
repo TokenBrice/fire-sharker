@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen core-a v1 (Track L) + tools/pixelmask core-a (Track S)",
  "image": "sheet.png",
- "imageSha256": "2c6612c1a923b98762c0846a325e80a3a47515185415e69f92c1815e1603aae3",
+ "imageSha256": "378c476329a5576a97a86b6c47b41f2cc19df721db243c2fc9c9f1b6cb3a6d64",
  "sprites": [
   {
    "id": "v8l_freight_loco",

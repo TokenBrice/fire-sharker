@@ -23,8 +23,9 @@ const DIR = resolve(ROOT, 'assets/sprites/core-a');
 
 /** Update deliberately when the art changes (`node tools/spritegen/buildCoreA.ts`). */
 const PINNED = {
-  manifest: '2c4209d61e0bd4fbf37df179f1f1f47b738205bc776675c4704b4728f2f24853',
-  image: '2c6612c1a923b98762c0846a325e80a3a47515185415e69f92c1815e1603aae3',
+  // r2-w3: live Nano Banana 3 freight train + S-1 Colossus boss drone 4-frame upgrade (7 sprites)
+  manifest: 'd52ffa265c3e9318b38beb16789c8fb3d3481484beadcbd25550232aa0a93784',
+  image: '378c476329a5576a97a86b6c47b41f2cc19df721db243c2fc9c9f1b6cb3a6d64',
 };
 
 interface Entry {
