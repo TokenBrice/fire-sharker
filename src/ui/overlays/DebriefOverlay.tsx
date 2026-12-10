@@ -398,7 +398,7 @@ export function DebriefOverlay({ snapshot: s, actions }: DebriefOverlayProps) {
             <Icon name="airframe" size={14} /> RETURN TO FLIGHT DECK
           </NavButton>
           <NavButton nav={nav.getItemProps(IDX_AGAIN, { zone: 'actions' })} testId="debrief-again" onActivate={() => actions.restartSortie()}>
-            <Icon name="restart" size={14} /> RETRY
+            <Icon name="restart" size={14} /> {s.online ? 'NEW ROOM' : 'RETRY'}
           </NavButton>
         </div>
 

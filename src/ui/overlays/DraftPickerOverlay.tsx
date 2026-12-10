@@ -40,6 +40,7 @@ export interface DraftPickerOverlayProps {
   /** `[p1, null]` → 1P layout; `[p1, p2]` → 2P side-by-side panes. */
   readonly pilots: readonly [RefitPilotInput, RefitPilotInput | null];
   /** Live co-op input assignment (2P only); defaults to keyboard P1 + secondary keyboard P2. */
+  readonly localPilot?: 0 | 1;
   readonly coopInputStatus?: Pick<CoopInputBannerState, 'p1Source' | 'p2Source'>;
   readonly onDraftAction: (pilot: 0 | 1, action: DraftAction) => void;
   /** Soft error cue for blocked confirms (e.g. Reroll at `0`). */
@@ -65,8 +66,17 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
   const view = useMemo(() => buildRefitBayView(offer, pilots), [offer, pilots]);
   const coop = view.mode === 'coop';
   const bindings = useMemo<Readonly<Record<PlayerSlot, CoopNavBinding>>>(
-    () => (coop ? coopNavBindings(props.coopInputStatus ?? DEFAULT_COOP_STATUS) : { p1: SOLO_NAV_BINDING, p2: SOLO_NAV_BINDING }),
-    [coop, props.coopInputStatus],
+    () => {
+      if (props.localPilot !== undefined) {
+        const remote = { sources: [], hint: '' };
+        return {
+          p1: props.localPilot === 0 ? SOLO_NAV_BINDING : remote,
+          p2: props.localPilot === 1 ? SOLO_NAV_BINDING : remote,
+        };
+      }
+      return coop ? coopNavBindings(props.coopInputStatus ?? DEFAULT_COOP_STATUS) : { p1: SOLO_NAV_BINDING, p2: SOLO_NAV_BINDING };
+    },
+    [coop, props.coopInputStatus, props.localPilot],
   );
   const p1View = view.pilots[0]!;
   const p2View = view.pilots[1];
@@ -87,7 +97,7 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
     <div className="fs-rb-backdrop">
       <div
         ref={modalRef}
-        className={cx('fs-rb', `is-${view.mode}`, view.waiting && 'is-waiting')}
+        className={cx('fs-rb', props.localPilot !== undefined ? 'is-solo' : `is-${view.mode}`, view.waiting && 'is-waiting')}
         role="dialog"
         aria-modal="true"
         aria-label="Refit Bay"
@@ -101,12 +111,12 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
           <Stepper steps={view.steps} coop={coop} />
         </header>
         <div className="fs-rb-body">
-          {view.pilots.map((pv) => (
+          {view.pilots.filter((_, index) => props.localPilot === undefined || props.localPilot === index).map((pv) => (
             <PilotPane key={pv.slot} pv={pv} coop={coop} cursor={pv.slot === 'p1' ? nav.p1 : nav.p2} />
           ))}
         </div>
         <footer className="fs-rb-prompt" data-testid="refit-prompt">
-          {coop ? (
+          {props.localPilot !== undefined ? <span>Pilot {props.localPilot + 1} · Choose your refit</span> : coop ? (
             <>
               <span className="fs-rb-hint is-p1">P1 · {bindings.p1.hint}</span>
               <span className="fs-rb-hint is-p2">P2 · {bindings.p2.hint}</span>

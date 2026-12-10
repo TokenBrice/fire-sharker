@@ -5,8 +5,13 @@ import { CombatOverlays } from './ui/overlays/CombatOverlays';
 import { WeaponSelectOverlay } from './ui/overlays/WeaponSelectOverlay';
 import './ui/styles/arcade.css';
 import './ui/styles/touch.css';
+import './ui/styles/online.css';
+import { OnlineLobby } from './ui/overlays/OnlineLobby';
+import { roomEndpoint } from './platform/onlineRoom';
 
 export function App() {
+  const [invite] = useState(() => new URLSearchParams(location.search).get('room')?.toUpperCase() ?? '');
+  const [lobby, setLobby] = useState(!!invite);
   const [controller] = useState(() => new GameController());
   const snapshot = useSyncExternalStore(
     controller.hudStore.subscribe,
@@ -24,6 +29,7 @@ export function App() {
 
   useEffect(() => {
     if (!inCombat) return;
+    setLobby(false);
     controller.mountCanvas(canvasHostRef.current);
     return () => controller.mountCanvas(null);
   }, [controller, inCombat]);
@@ -36,8 +42,22 @@ export function App() {
         <CombatOverlays snapshot={snapshot} actions={controller.actions} />
       </CombatFrame>
     );
+  } else if (lobby || snapshot.online) {
+    body = (
+      <OnlineLobby
+        snapshot={snapshot}
+        invite={invite}
+        available={!!roomEndpoint()}
+        connect={(code, campaign) => controller.connectRoom(code, campaign)}
+        ready={(weapon) => controller.readyRoom(weapon)}
+        back={() => {
+          controller.closeRoom();
+          setLobby(false);
+        }}
+      />
+    );
   } else {
-    body = <WeaponSelectOverlay snapshot={snapshot} actions={controller.actions} />;
+    body = <WeaponSelectOverlay snapshot={snapshot} actions={controller.actions} openOnline={() => setLobby(true)} />;
   }
 
   return (

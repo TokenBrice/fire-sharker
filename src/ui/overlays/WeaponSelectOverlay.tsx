@@ -51,6 +51,7 @@ import {
 import { useTouchLayout } from '../useTouchLayout';
 
 export interface WeaponSelectOverlayProps {
+  readonly openOnline?: () => void;
   readonly snapshot: HudSnapshot;
   readonly actions: GameActions;
 }
@@ -118,7 +119,7 @@ interface ItemDef {
   readonly zone: keyof typeof TITLE_ZONES & string;
 }
 
-export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverlayProps) {
+export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: WeaponSelectOverlayProps) {
   const profile = s.profileV4;
   const settings = profile.settings;
   const coop = s.mode === 'coop';
@@ -246,6 +247,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
     items.push({ key: 'launch:discard', zone: 'launch' });
   }
   if (s.upgradeNotice !== null) items.push({ key: 'top:notice', zone: 'top' });
+  if (openOnline && !touch) items.push({ key: 'top:online', zone: 'top' });
   items.push({ key: 'top:options', zone: 'top' });
   items.push({ key: 'top:controls', zone: 'top' });
   items.push({ key: 'mode:toggle', zone: 'mode' });
@@ -300,7 +302,8 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
 
   const toggleMode = (): void => {
     cue('ui_confirm');
-    actions.setCoopMode(!coop);
+    if (touch && openOnline && !coop) openOnline();
+    else actions.setCoopMode(!coop);
   };
 
   const cycleBoss = (step: -1 | 1): void => {
@@ -549,6 +552,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
             )}
           </div>
           <div className="fs-topbar-actions">
+            {openOnline && !touch && <NavButton nav={itemNav('top:online')} onActivate={openOnline} ariaLabel="Play with a friend">Play with a friend</NavButton>}
             <NavButton nav={itemNav('top:options')} className="fs-btn-ghost" testId="open-options" ariaLabel="Options" onActivate={() => openSheet('options')}>
               <Icon name="options" size={14} /> OPTIONS
             </NavButton>
@@ -568,10 +572,10 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
               className="fs-mode-toggle"
               testId="mode-toggle"
               pressed={coop}
-              ariaLabel={coop ? 'Mode: 2P co-op. Switch to 1P solo' : 'Mode: 1P solo. Switch to 2P co-op'}
+              ariaLabel={coop ? 'Mode: 2P co-op. Switch to 1P solo' : touch && openOnline ? 'Play with a friend' : 'Mode: 1P solo. Switch to 2P co-op'}
             >
               <span className={cx('fs-seg', !coop && 'on')}>1P SOLO</span>
-              <span className={cx('fs-seg is-p2', coop && 'on')}>2P CO-OP</span>
+              <span className={cx('fs-seg is-p2', coop && 'on')}>{touch && openOnline && !coop ? '2P ONLINE' : '2P CO-OP'}</span>
             </NavButton>
             <span className="fs-kicker fs-sortie-kicker">SORTIE</span>
             <div className="fs-sortie-seg" role="group" aria-label="Sortie type">

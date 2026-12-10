@@ -1,3 +1,4 @@
+import { attachRooms } from './server/rooms.mjs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -20,7 +21,11 @@ export default defineConfig({
   // Tauri-safe: keep the CLI output readable and expose the CLI's TAURI_ENV_* hints.
   clearScreen: false,
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'online-coop-rooms',
+    configureServer(vite) { if (vite.httpServer) attachRooms(vite.httpServer); },
+    configurePreviewServer(vite) { attachRooms(vite.httpServer); },
+  }],
   resolve: { alias: pathAliases },
   css: {
     modules: { localsConvention: 'camelCaseOnly' },

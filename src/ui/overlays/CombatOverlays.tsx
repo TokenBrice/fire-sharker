@@ -36,6 +36,7 @@ function RefitBay({ snapshot, actions }: { readonly snapshot: HudSnapshot; reado
   );
   return (
     <DraftPickerOverlay
+      {...(snapshot.online ? { localPilot: snapshot.online.pilot } : {})}
       offer={snapshot.refitOffer}
       pilots={pilots}
       coopInputStatus={snapshot.coopInputStatus}
@@ -45,7 +46,37 @@ function RefitBay({ snapshot, actions }: { readonly snapshot: HudSnapshot; reado
   );
 }
 
-export function CombatOverlays({ snapshot, actions }: { readonly snapshot: HudSnapshot; readonly actions: GameActions }) {
+export function CombatOverlays({
+  snapshot,
+  actions,
+}: {
+  readonly snapshot: HudSnapshot;
+  readonly actions: GameActions;
+}) {
+  const room = snapshot.online;
+  if (room && snapshot.paused && !snapshot.debrief) {
+    const mine = room.held[room.pilot];
+    return (
+      <div className="fs-modal" role="dialog" aria-modal="true" aria-label="Room paused">
+        <div className="fs-room-card fs-deck-card">
+          <h2>Room paused</h2>
+          <p role="status">
+            {room.message || (mine ? 'Resume when you are ready.' : 'Waiting for your wingmate to resume.')}
+          </p>
+          {mine && (
+            <button
+              className="fs-btn-cta"
+              disabled={!room.connected.every(Boolean) || room.status !== 'playing'}
+              onClick={() => actions.setPaused(false)}
+            >
+              Resume flight
+            </button>
+          )}
+          <button onClick={() => actions.abortToFlightDeck()}>Leave room</button>
+        </div>
+      </div>
+    );
+  }
   switch (activeOverlay(snapshot)) {
     case 'debrief':
       return <DebriefOverlay snapshot={snapshot} actions={actions} />;

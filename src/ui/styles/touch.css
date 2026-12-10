@@ -1,6 +1,6 @@
 /* The pad and action buttons own their contacts. Menus keep native scrolling. */
 @media (pointer: coarse) {
-  .fs-v8ui .fs-cabinet.is-solo {
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) {
     height: 100dvh;
     padding: max(4px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right))
       max(8px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
@@ -9,7 +9,7 @@
     gap: 6px;
     overflow: hidden;
   }
-  .fs-v8ui .fs-cabinet.is-solo .fs-stage { height: auto; }
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) .fs-stage { height: auto; }
   .fs-touch-hud, .fs-touch-actions { display: flex; align-items: center; gap: 6px; }
   .fs-touch-hud {
     grid-area: hud; flex-wrap: wrap;
@@ -130,7 +130,7 @@
 
 /* Reserve two grips only when the browser window can fit them around the field. */
 @media (pointer: coarse) and (min-width: 540px) and (min-aspect-ratio: 9/10) {
-  .fs-v8ui .fs-cabinet.is-solo {
+  .fs-v8ui .fs-cabinet:is(.is-solo,.is-online) {
     grid-template: "hud hud hud" auto "stick stage actions" minmax(0,1fr) /
       minmax(86px,1fr) minmax(0, min(75dvh, calc(100% - 186px))) minmax(86px,1fr);
   }

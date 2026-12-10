@@ -266,6 +266,7 @@ export interface SectorLoadErrorHud {
 }
 
 export interface HudSnapshot {
+  readonly online?: import('@platform/onlineRoom').OnlineView | null;
   readonly screen: AppScreen;
   readonly phase: RunPhase;
   /** Alias of `phase` for the Refit Bay routing (`'RefitOffer'`). */
