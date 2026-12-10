@@ -22,12 +22,12 @@ import {
   S5_CREVASSE_MIN_X,
   crevasseCenterX,
 } from '../../../../src/render/terrain/sector5Arctic.ts';
-import { ORIGIN_X } from '../../../../src/render/terrain/stageTiles/geometry.ts';
+import { ORIGIN_X, seaVariant } from '../../../../src/render/terrain/stageTiles/geometry.ts';
 import { readPng } from '../../../gfx/png.mjs';
 import { concreteSlab, quadUpper, seaQuay } from '../coded.mjs';
 import { hash } from '../lattice.mjs';
 import { loadNb3BiomeTexture, pickNb3Index } from '../nb3_biome_tiles.mjs';
-import { CODE, distanceField, rolesFromRamp, weaveA } from '../sea.mjs';
+import { CANDIDATES, CODE, PAT, VARIANTS, distanceField, rolesFromRamp } from '../sea.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -205,11 +205,17 @@ export function define({ P }) {
     return Math.abs(x - cx) <= 6 || x <= 108 || x >= 162;
   };
 
-  // ── Dark Arctic Woven Sea Helper (EXACT weaveA match to central animated sea, 560-px periodic -> compact RAM!) ──
-  const ROLE_TO_DK = { D0: DK[1], D1: DK[2], D2: DK[3], D3: DK[4], D4: DK[4], D5: DK[4] };
+  // ── Dark Arctic Woven Sea Helper (nb3_arctic match to central animated sea, 560-px periodic -> compact RAM!) ──
+  const ROLE_TO_DK = { SH: DK[0], D0: DK[1], D1: DK[2], D2: DK[3], D3: DK[4], D4: DK[4], D5: DK[4] };
+  const arcticDeep = CANDIDATES.nb3_arctic.deep;
   const sampleDarkSea = (px, wy) => {
     const wy560 = ((Math.floor(wy) % 560) + 560) % 560;
-    return ROLE_TO_DK[weaveA(px + ORIGIN_X, -wy560, 0, -1)] ?? DK[2];
+    const sx = px + ORIGIN_X;
+    const yd = -wy560;
+    const bx = Math.floor(sx / PAT);
+    const by = Math.floor(yd / PAT);
+    const variant = seaVariant(bx, by) % VARIANTS;
+    return ROLE_TO_DK[arcticDeep(sx - bx * PAT, yd - by * PAT, 0, variant)] ?? DK[2];
   };
 
   // Seamless 48x48 NB3 wind-swept snowpack & fractured glacier ice samplers (period-locked to 560 px for compact RAM!)

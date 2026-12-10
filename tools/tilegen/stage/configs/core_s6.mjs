@@ -277,7 +277,7 @@ export function define({ P, root }) {
           for (let px = 0; px < W; px++) {
             const p = rowR * W + px;
             const c = r[p];
-            if (c < C2 || c > C5) continue;
+            if (c < C3 || c > C5) continue;
             const rk = nb3CloudsHi.sampleRank(px, wy); // 0..4
             if (c === C5) {
               r[p] = rk === 0 ? C4 : C5;
@@ -285,8 +285,6 @@ export function define({ P, root }) {
               r[p] = rk === 0 ? C3 : rk === 4 ? C5 : C4;
             } else if (c === C3) {
               r[p] = rk === 0 ? C2 : rk === 4 ? C4 : C3;
-            } else if (c === C2) {
-              r[p] = rk === 0 ? C1 : rk === 4 ? C3 : C2;
             }
           }
         }

@@ -1390,9 +1390,9 @@ const S5_PREFIX = 'v8p_lm_cs5_';
 
 // w11: re-pinned Core S5 hashes (orphan legacy bridge sprites & floating bridgehead stubs suppressed across all Frozen Sea segments)
 const S5_PINNED_HASHES = {
-  tilesetPng: '48a04c37bd3043c769b56bf8af6d596f46bba1d70362c04d68404649f987a3ac',
-  tilesetJson: '5ade18cc1e6fb0cb7b77e4b9a26ec41ed50dbb8438b0deef2b3d647b5108115c',
-  mapJson: '2171f76e054e14672f89dc51492c22588253e469dce3ff5d18736e98e7b95184',
+  tilesetPng: '1fbc7d92facba6642db4e05b7de7f135f0652c651c1be0b571c858774a909e90',
+  tilesetJson: '75d4d7beaeb8ac5dc83b0e3cb3fd212767eb34115f17da52f7857cf583bd0b36',
+  mapJson: 'a8950a2ffe61e64ec550e5c612f5e99c687e8fccb5203713e606ae341638f02d',
   lmPng: 'b9a31a1fb19a91549f500caeaa909ccd036f703d30fe7e61ef13466dcbb57e31',
   lmManifest: '98490ad2348117c498bd61b153c6727f082bd7d8f75e09cba42030f703902a13',
 };
@@ -1722,9 +1722,9 @@ const S6_PREFIX = 'v8p_lm_cs6_';
 
 // q4: re-pinned Core S6 hashes (cool clouds, tethered barges, asymmetric deck, E-W bridges, deep deck shadow)
 const S6_PINNED_HASHES = {
-  tilesetPng: 'ef2be4f33d62cebca27b34048215537623bdf8a35463c0e11b6bfb1433814e8b',
-  tilesetJson: 'cde5c29e506bf063752aa94aa7d054f12b2ea02674099b624fa0d4aafc9ab269',
-  mapJson: 'beb5a4e323d4bb0bb83b71d089b74e188bae1c634cbd123b56721d660b290717',
+  tilesetPng: 'acacd6259adc295381233703bf0beb5761c76e669176bb7e94d737439e21d3df',
+  tilesetJson: '4dc79b880fbe45e3f9ffcc85a852761ef71e4cd6f4f4da8d42e2762cfe00fe7a',
+  mapJson: 'e1d42317a3bc6d9a3df2afab2ccf658c86823f82b02ef57b1c211bec6179dbd2',
   lmPng: '89d01a95c556b0fc7b74f7a74be36f5a454876b49dff9be39782d2103aca94a4',
   lmManifest: 'aebb29d6ed42caf199ac7ef8907b63b91817ae25fd3f22fefd0ad87b1f33dc0b',
 };
