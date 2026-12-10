@@ -487,7 +487,7 @@ const FAMILY_KINDS = ['focus', 'flight', 'role'] as const;
 const EXPECTED_BOSS_DELTAS: Record<WeaponId, readonly (readonly [floor: number, peak: number])[]> = {
   wpn_spread: [[600, 600], [600, 600], [1_000, 1_000], [400, 400], [500, 500], [700, 700], [400, 400], [500, 500], [700, 700]],
   wpn_flame: [[600, 600], [0, 600], [0, 1_000], [400, 400], [500, 500], [800, 800], [500, 500], [600, 600], [800, 800]],
-  wpn_beam: [[700, 700], [700, 700], [900, 900], [500, 500], [500, 500], [700, 700], [500, 500], [500, 500], [700, 700]],
+  wpn_beam: [[500, 1_000], [500, 1_000], [450, 2_700], [500, 800], [500, 500], [450, 650], [500, 500], [500, 800], [450, 450]],
   wpn_seeker: [[500, 500], [600, 600], [900, 900], [500, 500], [600, 600], [800, 800], [500, 500], [500, 500], [600, 600]],
   wpn_flamer: [[600, 600], [600, 600], [1_000, 1_000], [400, 400], [500, 500], [800, 800], [500, 500], [600, 600], [800, 800]],
 };
@@ -496,7 +496,7 @@ const EXPECTED_BOSS_DELTAS: Record<WeaponId, readonly (readonly [floor: number, 
 const EXPECTED_BOSS_TARGET_CEILING: Record<WeaponId, number> = {
   wpn_spread: 13_150,
   wpn_flame: 13_150,
-  wpn_beam: 13_150,
+  wpn_beam: 16_000,
   wpn_seeker: 12_750,
   wpn_flamer: 13_150,
 };
