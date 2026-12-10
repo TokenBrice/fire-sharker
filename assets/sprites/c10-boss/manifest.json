@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (c10-boss, b10 citadel)",
  "image": "sheet.png",
- "imageSha256": "43adb9cfe7d238426ea2de660c96e37f9c7b0e8eb623708117f9b97319376b6c",
+ "imageSha256": "ef869623117c9f2066a61a2696518ffc74cb1b6ef4a20a50517e61aa3e472047",
  "dirSets": [
   {
    "base": "v8b_c10_gun",

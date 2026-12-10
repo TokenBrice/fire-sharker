@@ -42,8 +42,8 @@ const PACK_DIR = resolve(ROOT, 'assets/sprites/c7-boss');
 
 /** Pinned SHA-256 hashes of the committed c7-boss pack (update deliberately when the art changes). */
 const PINNED = {
-  manifest: '5d4a846237a9d162fda8dabfa663775e7a6642865683fbecfdb650f2cca1a70a',
-  image: 'f16e98fed7969a4822b2c31ac7db1516980a9255d45996e4aad5d046459e3568',
+  manifest: '9d521ba9f7daa77cdd1c92a7c68c20368e17b19ada2ef21c042e2bd45952eb35',
+  image: '75c35afa24b2ca2b0e7f3612da98ec4e96bdb652f59e5923326ab85f26da81a2',
 } as const;
 
 interface Entry {
