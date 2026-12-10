@@ -573,7 +573,7 @@ function eraseBulletsInBlast(world: WorldState, p: PlayerState, cx: number, cy: 
  * Spends up to `budget` of the shared bomb boss-damage budget on the boss parts inside the blast and returns what is
  * left. Pass 1 hits open hardpoints in reserved-slot (declaration) order, Demolition Charges dealing
  * `demolitionHardpointMult` per budget unit and refunding half a bomb (one half-charge under Split Charges) when one
- * breaks; pass 2 hits surviving cores under each one's tick-start `armorGroup` armor. Closed shutters are immune.
+ * breaks (once per detonation); pass 2 hits surviving cores under each one's tick-start `armorGroup` armor. Closed shutters are immune.
  */
 function spendBombBossBudget(
   world: WorldState,
@@ -609,7 +609,9 @@ function spendBombBossBudget(
       setPendingKillWeaponLevel(world, e.uid, 0);
     }
   }
-  if (demolition && hardpointBroken) {
+  // At most one refund per detonation: a Carpet Run spends its budget over several blasts (`demolitionRefunded`).
+  if (demolition && hardpointBroken && !p.demolitionRefunded) {
+    p.demolitionRefunded = true;
     if (usesHalfCharges(p)) addBombStockUnit(p);
     else addBombFragments(world, p, GAUGE_FULL >> 1);
   }
@@ -699,9 +701,24 @@ function spawnBlastHazard(world: WorldState, p: PlayerState, x: number, y: numbe
   h.maxTicks = ticks;
 }
 
+/** True when a live, damageable boss part (a core, or a hardpoint with its shutter open) lies inside the blast. */
+function bossPartInBlast(world: WorldState, cx: number, cy: number, radiusFx: number): boolean {
+  const enemies = world.pools.enemies;
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const e = at(enemies, i);
+    if (!e.active || e.hpSub <= 0 || e.bossPartId === null) continue;
+    if (!e.shutterOpen && !isBossCoreUid(world.boss, e.uid)) continue;
+    if (inBlast(cx, cy, radiusFx, e.x, e.y, e.radiusFx)) return true;
+  }
+  return false;
+}
+
 /**
  * One Carpet Run blast (28 px) at the run's current centre: erases bullets, hits non-boss enemies flat and spends the
- * run's remaining boss budget on the parts inside. Then the centre climbs one step and the next blast waits 8t.
+ * run's remaining boss budget on the parts inside. The run claims the shared boss bomb window (D-055) at its first
+ * blast that reaches a boss part: inside another bomb's or ram's 240t window it clinks and deals 0 boss damage for
+ * the rest of the run; otherwise it takes the bomb's capped budget (half under Split Charges) and its later blasts
+ * spend what is left. Then the centre climbs one step and the next blast waits 8t.
  */
 function landCarpetBlast(world: WorldState, p: PlayerState, registry: ContentRegistry): void {
   const prm = SYSTEM_MODULE_PARAMS;
@@ -716,6 +733,15 @@ function landCarpetBlast(world: WorldState, p: PlayerState, registry: ContentReg
     ev.value = divTrunc(prm.carpetRadiusFx, FX_SCALE);
   }
   eraseBulletsInBlast(world, p, x, y, prm.carpetRadiusFx);
+  if (p.carpetBudgetSub < 0 && bossPartInBlast(world, x, y, prm.carpetRadiusFx)) {
+    const boss = world.boss;
+    if (boss.active && world.tick - boss.lastBombDamageTick < BOSS_BOMB_DAMAGE_COOLDOWN_TICKS) {
+      p.carpetBudgetSub = 0;
+      emitBombCooldownClink(world, p);
+    } else {
+      p.carpetBudgetSub = usesHalfCharges(p) ? boss.bombDamageCapSub >> 1 : boss.bombDamageCapSub;
+    }
+  }
   if (p.carpetBudgetSub > 0) p.carpetBudgetSub = spendBombBossBudget(world, p, registry, p.carpetBudgetSub, x, y, prm.carpetRadiusFx);
   hitNonBossInBlast(world, p, x, y, prm.carpetRadiusFx);
   p.carpetBlastsLeft -= 1;
@@ -737,7 +763,8 @@ function stepCarpetRun(world: WorldState, p: PlayerState, registry: ContentRegis
  * 240t boss bomb cooldown). Warheads reshape the blast:
  *   Split Charges — a half-charge covers 90 px around the centre with half the boss budget.
  *   Carpet Run    — no full-screen wipe: the budget rides a run of 28 px blasts walking from the plane to the top of
- *                   the screen (`landCarpetBlast`, first one now), 6 of them (3 with Split Charges).
+ *                   the screen (`landCarpetBlast`, first one now), 6 of them (3 with Split Charges). The run claims
+ *                   the boss window when a blast first reaches a boss part, not at the trigger.
  * Weapon `onBomb` hooks run exactly once per detonation.
  */
 function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentRegistry, holdTicks: number): void {
@@ -758,6 +785,7 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     ev.yFx = blastY;
   }
   WEAPON_BEHAVIORS[p.weaponId].onBomb(getLiveOverhaulContext(world, registry), p, p.x, blastY);
+  p.demolitionRefunded = false;
 
   // Boss bomb anti-cheese: inside the 240t window after the last bomb damaged a boss part, later bombs keep the
   // bullet wipe & i-frames (and still hit non-boss adds) but deal 0 boss damage.
@@ -765,7 +793,6 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
   const bombCooldownActive = boss.active && world.tick - boss.lastBombDamageTick < BOSS_BOMB_DAMAGE_COOLDOWN_TICKS;
   const fullBudget = bombCooldownActive ? 0 : boss.bombDamageCapSub;
   const budget = split ? fullBudget >> 1 : fullBudget;
-  if (bombCooldownActive) emitBombCooldownClink(world, p);
 
   if (carpet) {
     const blasts = split ? prm.carpetBlasts >> 1 : prm.carpetBlasts;
@@ -774,10 +801,11 @@ function detonateSmartBomb(world: WorldState, p: PlayerState, registry: ContentR
     p.carpetX = p.x;
     p.carpetY = p.y;
     p.carpetStepFx = divTrunc(maxInt(0, p.y - prm.carpetRadiusFx), blasts - 1);
-    p.carpetBudgetSub = budget;
+    p.carpetBudgetSub = -1;
     landCarpetBlast(world, p, registry);
     return;
   }
+  if (bombCooldownActive) emitBombCooldownClink(world, p);
 
   // Full bomb: erase every bullet and ordnance round on screen; a half-charge only inside its 90 px blast.
   const radiusFx = split ? prm.splitBlastRadiusFx : 0;
@@ -828,7 +856,15 @@ export function stepBombsAndDeathbombs(
 
     if (p.status !== 'Alive') continue;
     // Victory Dance Sim Contract: lock out new bomb launches during boss victory grace.
-    if (!inBossVictoryGrace && (pressed[p.pilot] & INPUT_BIT.BOMB) !== 0 && !p.bombHolding && p.bombs > 0) {
+    // A press while the pilot's own Carpet Run is still walking does nothing and spends nothing (it would cut the run
+    // short). The run always ends inside the bomb's post-blast i-frames, so the deathbomb path never needs this guard.
+    if (
+      !inBossVictoryGrace &&
+      (pressed[p.pilot] & INPUT_BIT.BOMB) !== 0 &&
+      !p.bombHolding &&
+      p.bombs > 0 &&
+      p.carpetBlastsLeft <= 0
+    ) {
       p.bombs -= 1;
       p.bombHolding = true;
       p.bombHoldTicks = 0;

@@ -209,8 +209,13 @@ export interface PlayerState {
   carpetX: number;
   carpetY: number;
   carpetStepFx: number;
-  /** Boss-part damage budget left for the run's remaining blasts (the bomb's capped budget at trigger time). */
+  /**
+   * Boss-part damage budget left for the run's remaining blasts. `-1` = not yet claimed: the run claims the shared
+   * boss bomb window (D-055) at its first blast that reaches a boss part (0 when another bomb or ram holds it).
+   */
   carpetBudgetSub: number;
+  /** Demolition Charges already refunded for the current detonation (at most one refund per bomb, Carpet Run included). */
+  demolitionRefunded: boolean;
 }
 
 export interface BossMotionState {
@@ -695,6 +700,7 @@ const PLAYER: SchemaNode = schemaObj<PlayerState>({
   carpetY: NUM,
   carpetStepFx: NUM,
   carpetBudgetSub: NUM,
+  demolitionRefunded: { k: 'bool', d: false },
 });
 const BOSS_MOTION_STATE: SchemaNode = schemaObj<BossMotionState>({
   waypointIndex: NUM,
@@ -1190,6 +1196,7 @@ function createPlayer(
     carpetY: 0,
     carpetStepFx: 0,
     carpetBudgetSub: 0,
+    demolitionRefunded: false,
   };
 }
 
@@ -1219,6 +1226,7 @@ export function resetPilotOverhaulSectorState(p: PlayerState): void {
   p.carpetBlastsLeft = 0;
   p.carpetTimer = 0;
   p.carpetBudgetSub = 0;
+  p.demolitionRefunded = false;
 }
 
 function idleFormationSlot(): FormationSlot {

@@ -23,6 +23,7 @@ import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '
 import { spawnBoss } from '@sim/systems/boss';
 import { addBombFragments } from '@sim/systems/capacitor';
 import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepPlayerDamageAndKills } from '@sim/systems/combat';
+import { stepWorld } from '@sim/step';
 import { spawnPickup, stepPickupsAndEconomy } from '@sim/systems/economy';
 import { installPilotModules } from '@sim/systems/refitOffer';
 import { createV07WorldInit } from './bots/campaignBots';
@@ -109,6 +110,19 @@ function tapBomb(world: WorldState): SimEvent[] {
   ] as const) {
     world.events.count = 0;
     stepBombsAndDeathbombs(world, [pressed, 0], [held, 0], REGISTRY);
+    out.push(...getEvents(world.events).map((e) => ({ ...e })));
+    world.tick += 1;
+  }
+  return out;
+}
+
+/** Tap BOMB for `pilot` only (press, then release next tick); returns the events of both ticks. */
+function tapBombFor(world: WorldState, pilot: 0 | 1): SimEvent[] {
+  const out: SimEvent[] = [];
+  for (const bits of [INPUT_BIT.BOMB, 0]) {
+    const mask: [number, number] = pilot === 0 ? [bits, 0] : [0, bits];
+    world.events.count = 0;
+    stepBombsAndDeathbombs(world, mask, mask, REGISTRY);
     out.push(...getEvents(world.events).map((e) => ({ ...e })));
     world.tick += 1;
   }
@@ -220,6 +234,83 @@ describe('Carpet Run', () => {
     idle(world, 60);
     expect(hp0 - bossHp(parts)).toBeLessThanOrEqual(standard.dealt);
   });
+
+  it('claims the boss bomb window at its first blast that reaches a boss part, never at the trigger (D-055)', () => {
+    /** P1 starts a run below the boss; P2 (plain) bombs 2 ticks later. Returns the boss HP lost and P1's clinks. */
+    const race = (p1Bombs: boolean) => {
+      const world = makeWorld(['sys_warhead_carpet_run'], { mode: 'coop' });
+      const [a, b] = world.players;
+      a.bombs = 1;
+      b.bombs = 1;
+      b.x = a.x + 80 * PX;
+      // Every part sits on the run's column, three blasts up: the run's first blasts reach nothing.
+      const step = Math.trunc((a.y - PRM.carpetRadiusFx) / (PRM.carpetBlasts - 1));
+      const parts = bossAt(world, a.x, a.y - 3 * step);
+      const hp0 = bossHp(parts);
+      const events: SimEvent[] = [];
+      if (p1Bombs) events.push(...tapBombFor(world, 0));
+      events.push(...tapBombFor(world, 1));
+      events.push(...idle(world, 60));
+      const clinks = events.filter((e) => e.type === 'enemy_hit' && e.armored === true && e.pilot === 0);
+      return { dealt: hp0 - bossHp(parts), clinks: clinks.length, a };
+    };
+    const p2Only = race(false);
+    expect(p2Only.dealt).toBeGreaterThan(0);
+    const both = race(true);
+    expect(both.a.carpetBlastsLeft).toBe(0);
+    expect(both.dealt).toBe(p2Only.dealt); // P1's run spends nothing inside P2's window
+    expect(both.clinks).toBeGreaterThan(0); // ...and rings off the boss when it gets there
+
+    // The run claims first when it reaches the boss first: a later bomb inside that window deals 0.
+    const world = makeWorld(['sys_warhead_carpet_run'], { mode: 'coop' });
+    const [a, b] = world.players;
+    a.bombs = 1;
+    b.bombs = 1;
+    b.x = a.x + 80 * PX;
+    const parts = bossAt(world, a.x, a.y - 10 * PX);
+    const hp0 = bossHp(parts);
+    tapBombFor(world, 0);
+    const afterRun = bossHp(parts);
+    expect(afterRun).toBeLessThan(hp0);
+    tapBombFor(world, 1);
+    idle(world, 60);
+    expect(bossHp(parts)).toBe(afterRun);
+  });
+
+  it('a press while the run is still walking does nothing and spends nothing; the run is always inside its i-frames', () => {
+    const world = makeWorld(['sys_warhead_carpet_run']);
+    const p = p1(world);
+    p.bombs = 2;
+    const events = [...tapBomb(world), ...idle(world, 8)];
+    expect(p.carpetBlastsLeft).toBeGreaterThan(0);
+    events.push(...tapBomb(world), ...idle(world, 60));
+    expect(p.bombs).toBe(1);
+    expect(p.stats.bombsUsed).toBe(1);
+    expect(events.filter((e) => e.type === 'bomb_detonated')).toHaveLength(1);
+    expect(events.filter((e) => e.type === 'aoe_pulse' && e.kind === 'carpet_blast')).toHaveLength(PRM.carpetBlasts);
+    // Once the run has landed, the next press bombs normally.
+    tapBomb(world);
+    expect(p.bombs).toBe(0);
+
+    // Live tick order: the pilot holds post-blast i-frames on every tick of the run (full bomb and half-charge), so
+    // the guard can never withhold a bomb the pilot needs (no hit, so no deathbomb window, while a run walks).
+    for (const modules of [['sys_warhead_carpet_run'], ['sys_warhead_carpet_run', 'sys_warhead_split_charges']] as const) {
+      const w = makeWorld(modules);
+      const q = p1(w);
+      q.bombs = 2;
+      q.iFrames = 0;
+      stepWorld(w, INPUT_BIT.BOMB, 0, REGISTRY);
+      stepWorld(w, 0, 0, REGISTRY);
+      expect(q.carpetBlastsLeft, modules.join('+')).toBeGreaterThan(0);
+      let ticks = 0;
+      while (q.carpetBlastsLeft > 0) {
+        expect(q.iFrames, `${modules.join('+')} run tick ${ticks}`).toBeGreaterThan(0);
+        stepWorld(w, 0, 0, REGISTRY);
+        ticks += 1;
+      }
+      expect(q.iFrames, modules.join('+')).toBeGreaterThan(0); // still covered when the last blast lands
+    }
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -287,6 +378,26 @@ describe('Split Charges', () => {
     expect(hardpoint.hpSub).toBeLessThanOrEqual(0);
     expect(p.bombs).toBe(1); // spent one half, refunded one half
     expect(p.bombFragmentGauge).toBe(0);
+
+    // Carpet Run: one refund per bomb even when its blasts break hardpoints on different ticks.
+    const run = makeWorld(['sys_warhead_carpet_run', 'sys_warhead_demolition']);
+    const r = p1(run);
+    r.bombs = 1;
+    r.bombFragmentGauge = 0;
+    const runParts = bossAt(run, r.x, r.y);
+    const step = Math.trunc((r.y - PRM.carpetRadiusFx) / (PRM.carpetBlasts - 1));
+    const hardpoints = runParts.filter((e) => !run.boss.coreUids.includes(e.uid) && e.shutterOpen);
+    expect(hardpoints.length).toBeGreaterThanOrEqual(2);
+    for (const e of runParts) e.x = r.x + 200 * PX; // everything off the column...
+    hardpoints.slice(0, 2).forEach((e, i) => {
+      e.x = r.x; // ...but two hardpoints, one and three blasts up
+      e.y = r.y - (1 + 2 * i) * step;
+      e.hpSub = 100;
+    });
+    tapBomb(run);
+    idle(run, 60);
+    expect(hardpoints.slice(0, 2).every((e) => e.hpSub <= 0)).toBe(true);
+    expect([r.bombs, r.bombFragmentGauge]).toEqual([0, GAUGE_FULL >> 1]);
 
     const carpet = makeWorld(['sys_warhead_split_charges', 'sys_warhead_carpet_run']);
     const c = p1(carpet);
