@@ -109,6 +109,7 @@ import {
   applyOverhaulBossBudget,
   bossBudgetSubPerWindow,
   isShotActivated,
+  overhaulBossConditionDamageSub,
   overhaulBossHitScaleBps,
   damageSegmentWith,
   findEnemyNearIn,
@@ -2184,7 +2185,11 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       const wasAlive = e.hpSub > 0;
       // Module shots (Hijack wingman) hit flat and never run the weapon's card hooks.
       let dmg = shot.moduleShot ? shot.damageSub : applyFalloff(shot.damageSub, shot, registry);
-      if (!shot.moduleShot) dmg = handler.hitDamageSub(ctx, shooter, shot, e, dmg);
+      if (!shot.moduleShot) {
+        dmg = handler.hitDamageSub(ctx, shooter, shot, e, dmg);
+        // Overhaul boss condition (D-076): the hit's condition level moves the build target from its floor to its peak.
+        if (e.bossPartId !== null && shot.upgradeMask !== 0) dmg = overhaulBossConditionDamageSub(ctx, handler, shooter, shot, e, dmg);
+      }
 
       let armored = false;
       // Rail Cannon slug (D-072): an armored core takes the full hit and the slug keeps piercing.

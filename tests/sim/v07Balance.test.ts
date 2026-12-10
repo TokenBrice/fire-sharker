@@ -11,8 +11,11 @@
  *      Doctrine Kit at tick 0 (0 tick-0 modals) and clear cleanly with 0 timeouts.
  *   3. Empirical 60-Build Boss-DPS Gate: all 60 legal 5-pick end builds (5 planes × 12) fire at a live boss
  *      part for 300 ticks at canonical standoff distances; every build's realized single-target boss DPS
- *      ratio sits strictly inside `[1.00×, 1.35×]` of the bare `mask === 0` plane. Refit v2: the gate also sweeps every
+ *      ratio sits inside `[0.85×, 1.60×]` of the bare `mask === 0` plane (D-076). Refit v2: the gate also sweeps every
  *      legal partial mask, once unfocused and once with FOCUS held (each against the bare plane in the same state).
+ *      Overhauls v3: each mask is checked with every card condition unmet (condition 0, the floor) and fully met
+ *      (condition 10_000, the peak), forced through the handler's `bossConditionBps` hook. A mask whose floor target
+ *      equals its peak target realizes the same damage in both states, so it is measured once.
  */
 import { describe, expect, it } from 'vitest';
 import { CLASSIC_PAR_BUILD_BY_STAGE, CLASSIC_SECTORS, CLASSIC_SECTOR_ORDER } from '@content/classic';
@@ -28,7 +31,14 @@ import {
   type WeaponId,
   type WeaponLevel,
 } from '@content/types';
-import { UPGRADE_MASK_ALL, capstoneCount, isLegalUpgradeMask, nextUpgradeInFamily } from '@content/weaponUpgrades';
+import {
+  OVERHAUL_BOSS_BAND_MAX_BPS,
+  OVERHAUL_BOSS_BAND_MIN_BPS,
+  UPGRADE_MASK_ALL,
+  capstoneCount,
+  isLegalUpgradeMask,
+  nextUpgradeInFamily,
+} from '@content/weaponUpgrades';
 import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
 import { BOSS_DEATH_HITSTOP_TICKS, DEFAULT_BOSS_HP_MULT_BPS } from '@sim/constants';
 import { fxFromInt, scaleBps } from '@sim/math/fixed';
@@ -36,6 +46,8 @@ import { stepWorld } from '@sim/step';
 import { allocEnemy, type EnemySlot } from '@sim/state/pools';
 import { INPUT_BIT, createWorldState } from '@sim/state/world';
 import { spawnBoss } from '@sim/systems/boss';
+import { WEAPON_BEHAVIORS, type WeaponBehaviorHandler } from '@sim/systems/weapons/index';
+import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
 import { createV07WorldInit, createWorldFromV07Init, runCampaignBot } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
 
@@ -359,8 +371,14 @@ const PLAYER_Y_PX = 346;
 /** Canonical standoff distances (px, pilot → part centre) on a 20 px boss turret hardpoint. */
 const CANONICAL_DISTANCES_PX = [60, 140] as const;
 const BOSS_PART_RADIUS_PX = 20;
-const DPS_RATIO_MIN = 1.0;
-const DPS_RATIO_MAX = 1.35;
+/** D-076 boss band per legal build, both condition states, both focus states. */
+const DPS_RATIO_MIN = OVERHAUL_BOSS_BAND_MIN_BPS / 10_000;
+const DPS_RATIO_MAX = OVERHAUL_BOSS_BAND_MAX_BPS / 10_000;
+/** Forced Overhaul condition levels: 0 = floor (every condition unmet), 10_000 = peak (fully met). */
+const CONDITION_STATES = [
+  ['floor', 0],
+  ['peak', 10_000],
+] as const;
 
 /** Every legal 5-pick end build (<= 1 Capstone) reachable through the deterministic Refit offers. */
 function legalEndBuilds(weaponId: WeaponId): readonly number[] {
@@ -389,10 +407,31 @@ function legalMasks(): readonly number[] {
 }
 
 /**
- * Realized boss-part damage (SubHp) over `DPS_MEASURE_TICKS` of held FIRE (plus FOCUS when `focused`) against a
- * pinned, armor-free boss turret.
+ * Runs `measure` with every boss hit of `weaponId` forced to Overhaul condition `conditionBps` (the handler's
+ * `bossConditionBps` hook is swapped for the call and restored after it).
  */
-function measureBossPartDamage(weaponId: WeaponId, mask: number, distPx: number, focused = false): number {
+function withForcedCondition<T>(weaponId: WeaponId, conditionBps: number, measure: () => T): T {
+  const handler = WEAPON_BEHAVIORS[weaponId] as WeaponBehaviorHandler;
+  const own = Object.prototype.hasOwnProperty.call(handler, 'bossConditionBps');
+  const previous = handler.bossConditionBps;
+  handler.bossConditionBps = () => conditionBps;
+  try {
+    return measure();
+  } finally {
+    if (own && previous !== undefined) handler.bossConditionBps = previous;
+    else delete handler.bossConditionBps;
+  }
+}
+
+/**
+ * Realized boss-part damage (SubHp) over `DPS_MEASURE_TICKS` of held FIRE (plus FOCUS when `focused`) against a
+ * pinned, armor-free boss turret, with every boss hit at Overhaul condition `conditionBps` (default: the peak).
+ */
+function measureBossPartDamage(weaponId: WeaponId, mask: number, distPx: number, focused = false, conditionBps = 10_000): number {
+  return withForcedCondition(weaponId, conditionBps, () => measureBossPartDamageLive(weaponId, mask, distPx, focused));
+}
+
+function measureBossPartDamageLive(weaponId: WeaponId, mask: number, distPx: number, focused: boolean): number {
   const init = createV07WorldInit({ seed: 42, sectorId: 'sec_1_emerald_foothills', weapons: [weaponId, null], startWeaponLevel: DPS_LEVEL, registry: QUIET_REGISTRY });
   const world = createWorldState({ ...init, registry: QUIET_REGISTRY });
   world.timeline.takeoffTicksRemaining = 0;
@@ -441,7 +480,7 @@ function measureBossPartDamage(weaponId: WeaponId, mask: number, distPx: number,
 
 const dpsRatios: { readonly label: string; readonly ratio: number }[] = [];
 
-describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in [1.00×, 1.35×] of bare mask 0)', () => {
+describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in [0.85×, 1.60×] of bare mask 0, floor and peak)', () => {
   it('enumerates exactly 12 legal 5-pick end builds per plane (60 total)', () => {
     let total = 0;
     for (const weaponId of ALL_5_PLANES) {
@@ -458,25 +497,48 @@ describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in 
 
   // Refit v2: every legal mask (not just the 12 end builds) in both FOCUS states, each against the bare plane in
   // the same state (cards may change focused fire only, so the calibration models each state separately).
-  it.each(ALL_5_PLANES)('%s: every legal Lv 6 mask realizes [1.00×, 1.35×] of bare boss DPS at every canonical distance, focused and unfocused', (weaponId) => {
+  // Overhauls v3: in both condition states (floor and peak); a mask whose floor equals its peak is measured once.
+  it.each(ALL_5_PLANES)('%s: every legal Lv 6 mask realizes [0.85×, 1.60×] of bare boss DPS at every canonical distance, focused and unfocused, floor and peak', (weaponId) => {
     for (const focused of [false, true]) {
       for (const distPx of CANONICAL_DISTANCES_PX) {
         const bare = measureBossPartDamage(weaponId, 0, distPx, focused);
         expect(bare, `${weaponId} @${distPx}px bare damage (focused=${focused})`).toBeGreaterThan(0);
         for (const mask of legalMasks()) {
-          const ratio = measureBossPartDamage(weaponId, mask, distPx, focused) / bare;
-          const label = `${weaponId} 0b${mask.toString(2).padStart(9, '0')} @${distPx}px ${focused ? 'FOCUS' : 'free'}`;
-          dpsRatios.push({ label, ratio });
-          expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeGreaterThanOrEqual(DPS_RATIO_MIN);
-          expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeLessThanOrEqual(DPS_RATIO_MAX);
+          const twoState = overhaulBossFloorTargetBps(CONTENT_REGISTRY, weaponId, mask) !== overhaulBossPeakTargetBps(CONTENT_REGISTRY, weaponId, mask);
+          for (const [state, conditionBps] of CONDITION_STATES) {
+            if (!twoState && state === 'floor') continue;
+            const ratio = measureBossPartDamage(weaponId, mask, distPx, focused, conditionBps) / bare;
+            const label = `${weaponId} 0b${mask.toString(2).padStart(9, '0')} @${distPx}px ${focused ? 'FOCUS' : 'free'} ${twoState ? state : 'floor=peak'}`;
+            dpsRatios.push({ label, ratio });
+            expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeGreaterThanOrEqual(DPS_RATIO_MIN);
+            expect(ratio, `${label} ratio ${ratio.toFixed(3)}`).toBeLessThanOrEqual(DPS_RATIO_MAX);
+          }
         }
       }
     }
-  }, 180_000);
+  }, 240_000);
 
-  it('measured every legal mask at every canonical distance in both FOCUS states', () => {
+  it('measured every legal mask at every canonical distance in both FOCUS states and both condition states', () => {
     expect(legalMasks().length).toBeGreaterThan(legalEndBuilds('wpn_spread').length);
-    expect(dpsRatios).toHaveLength(ALL_5_PLANES.length * legalMasks().length * CANONICAL_DISTANCES_PX.length * 2);
+    let cells = 0;
+    for (const weaponId of ALL_5_PLANES) {
+      for (const mask of legalMasks()) {
+        const twoState = overhaulBossFloorTargetBps(CONTENT_REGISTRY, weaponId, mask) !== overhaulBossPeakTargetBps(CONTENT_REGISTRY, weaponId, mask);
+        cells += (twoState ? 2 : 1) * CANONICAL_DISTANCES_PX.length * 2;
+      }
+    }
+    expect(dpsRatios).toHaveLength(cells);
+    // Torch LANCE II / III (heat ramp) are two-state today; every other card is unconditional (W8a migration).
+    const floors = dpsRatios.filter((r) => r.label.endsWith(' floor'));
+    expect(floors.length).toBeGreaterThan(0);
+    // The forced condition really moves the damage: wherever the volley lands, the floor realizes less than the peak.
+    const peakOf = new Map(dpsRatios.filter((r) => r.label.endsWith(' peak')).map((r) => [r.label.slice(0, -' peak'.length), r.ratio]));
+    for (const f of floors) {
+      const cell = f.label.slice(0, -' floor'.length);
+      const peak = peakOf.get(cell);
+      expect(peak, cell).toBeDefined();
+      if (peak! > 0) expect(f.ratio, cell).toBeLessThan(peak!);
+    }
   });
 });
 

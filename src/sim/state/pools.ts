@@ -185,10 +185,12 @@ export interface PlayerShotSlot {
   fireOwnerX: number;
   fireOwnerY: number;
   /**
-   * Held-Focus heat steps stamped at fire time (Torch Bulwark Heat Build / White Heat): a shot in flight keeps the
-   * heat it left with. `0` = no heat (every other weapon, unfocused fire).
+   * Overhaul condition level (bps, `0..10_000`, D-076) stamped by the weapon handler at fire time: `0` = every card
+   * condition unmet (the build's boss floor), `10_000` = fully met (its peak). A shot in flight keeps the level it
+   * left with; the handler's `bossConditionBps` hook may refine it at hit time. Torch Bulwark LANCE stamps its heat
+   * here (`heat / maxHeat`). `0` = unstamped.
    */
-  heatSteps: number;
+  conditionBps: number;
 }
 
 export interface EnemySlot {
@@ -437,7 +439,7 @@ export const PLAYER_SHOT_DEFAULTS = {
   moduleShot: false,
   fireOwnerX: -1,
   fireOwnerY: -1,
-  heatSteps: 0,
+  conditionBps: 0,
 } as const satisfies Record<keyof PlayerShotSlot, unknown>;
 
 export const ENEMY_DEFAULTS = {

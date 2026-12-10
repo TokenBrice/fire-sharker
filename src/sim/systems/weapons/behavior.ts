@@ -496,10 +496,20 @@ export interface WeaponBehaviorHandler {
    */
   hitDamageSub(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, e: EnemySlot, dmgSub: number): number;
   /**
+   * Overhauls v3 (D-076) boss condition hook: the condition level (bps, `0..10_000`) of `shot` striking boss part `e`,
+   * read right after `hitDamageSub`. The Overhaul boss target interpolates from the build's floor (`0`) to its peak
+   * (`10_000`); `overhaulBossConditionBps` clamps the result. Optional: without it (and in the base handler) the level
+   * is the fire-time stamp `shot.conditionBps`. Refine it here for hit-time conditions (point-blank distance, a
+   * marked or beaconed target). Never model the condition in `bossVolleyExpectation` as well.
+   */
+  bossConditionBps?(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, e: EnemySlot): number;
+  /**
    * Analytic expected boss-part SubHp per base volley interval (SubHp × bps, cadence-weighted) that `mask`'s
    * volley geometry lands on the static target in `geo` (`mask = 0` = the bare tier). Every boss-capable
    * projectile of the plan is modeled (cones, nozzle trades, sweeps, slugs, orbs, ramps); the Overhaul boss
-   * calibration (`overhaulBossHitScaleBps`) scales each Overhaul boss hit by `T(mask) × E(0) / E(mask)`.
+   * calibration (`overhaulBossHitScaleBps`) scales each Overhaul boss hit by `T(mask) × E(0) / E(mask)`, with `T`
+   * interpolated between the build's floor and peak by the hit's condition level. `E` models geometry and cadence
+   * only: a condition-dependent damage swing belongs to the floor / peak declaration, never to `E`.
    * `focused` selects the volley the pilot fires in that FOCUS state (cards may change focused fire only);
    * `mask = 0` must not depend on it.
    */
@@ -572,7 +582,17 @@ export function cardParams(
   return tables.weaponUpgrades[upgradeId(weaponId, familyIndex, rank)].params;
 }
 
-/** Declared net single-target boss ΔDPS (bps) of a card; bonus projectiles are normalized to this share. */
-export function cardBossDpsDeltaBps(tables: V07WeaponTables, weaponId: WeaponId, familyIndex: number, rank: number): number {
-  return tables.weaponUpgrades[upgradeId(weaponId, familyIndex, rank)].bossDpsDeltaBps;
+/** Declared net single-target boss ΔDPS (bps, signed) of a card with its condition unmet (condition 0). */
+export function cardBossFloorDeltaBps(tables: V07WeaponTables, weaponId: WeaponId, familyIndex: number, rank: number): number {
+  return tables.weaponUpgrades[upgradeId(weaponId, familyIndex, rank)].bossFloorDeltaBps;
+}
+
+/** Declared net single-target boss ΔDPS (bps, signed) of a card with its condition fully met (condition 10_000). */
+export function cardBossPeakDeltaBps(tables: V07WeaponTables, weaponId: WeaponId, familyIndex: number, rank: number): number {
+  return tables.weaponUpgrades[upgradeId(weaponId, familyIndex, rank)].bossPeakDeltaBps;
+}
+
+/** Weapon-wide ceiling (bps) on the build's boss calibration target (identical on every card of the weapon). */
+export function weaponBossTargetCeilingBps(tables: V07WeaponTables, weaponId: WeaponId): number {
+  return tables.weaponUpgrades[upgradeId(weaponId, FAMILY_FOCUS, 1)].bossTargetCeilingBps;
 }

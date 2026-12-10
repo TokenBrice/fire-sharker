@@ -32,8 +32,14 @@ import {
 } from '@content/v07SimTypes';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
 import {
+  OVERHAUL_BOSS_BAND_MAX_BPS,
+  OVERHAUL_BOSS_BAND_MIN_BPS,
   OVERHAUL_BOSS_BUDGET_BPS as CONTENT_OVERHAUL_BOSS_BUDGET_BPS,
   UPGRADE_MASK_ALL,
+  declaredBossFloorDeltaBps,
+  declaredBossPeakDeltaBps,
+  type WeaponUpgradeDef,
+  type WeaponUpgradeId,
   WEAPON_UPGRADES,
   WEAPON_UPGRADES_BY_WEAPON,
   isLegalUpgradeMask,
@@ -52,6 +58,8 @@ import {
   MAX_ORBITERS_PER_PILOT,
   ORBITER_HARD_CEILING,
   OVERHAUL_BOSS_BUDGET_BPS,
+  OVERHAUL_BOSS_TARGET_MAX_BPS,
+  OVERHAUL_BOSS_TARGET_MIN_BPS,
   SHARD_DAMAGE_BPS,
   SHARD_MAX_AGE_TICKS,
   SHOT_BEHAVIOR,
@@ -64,10 +72,16 @@ import {
   clampAnchorY,
   countPilotAnchors,
   countPilotOrbiters,
+  createBaseWeaponBehavior,
   ensureOrbiters,
   getOverhaulContext,
   initV07ShotFields,
   isShotActivated,
+  overhaulBossConditionBps,
+  overhaulBossConditionDamageSub,
+  overhaulBossFloorTargetBps,
+  overhaulBossPeakTargetBps,
+  overhaulBossTargetBps,
   plantOrRefreshAnchor,
   pushHitUidRing,
   resetOverhaulVolley,
@@ -438,7 +452,7 @@ describe('1B — mirrored code tables match @content/v07SimTypes and @content/we
     expect(V07_MAX_FUSE_GEN_DEPTH).toBe(1);
     expect(ANCHOR_MERGE_RADIUS_FX_ORACLE).toBe(V07_ANCHOR_MERGE_RADIUS_FX);
     expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(CONTENT_OVERHAUL_BOSS_BUDGET_BPS);
-    expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(14_500);
+    expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(17_500);
     expect(BOSS_DPS_WINDOW_TICKS).toBe(TICK_HZ);
   });
 
@@ -967,7 +981,7 @@ describe('1B boss DPS safety rail — exact 60-tick window (no 61-tick off-by-on
     const budget = bossBudgetSubPerWindow(TABLES, p);
     const base = baseWeaponDpsSub(TABLES.weapons.wpn_beam, 6);
     expect(base).toBe(98_000);
-    expect(budget).toBe(Math.trunc((98_000 * 14_500) / 10_000));
+    expect(budget).toBe(Math.trunc((98_000 * 17_500) / 10_000));
     const boss = spawnBossPart(world, p.x, p.y - 10_000);
     for (let tick = 0; tick < 200; tick++) {
       world.tick = tick;
@@ -1089,7 +1103,7 @@ describe('1B smoke — 45 Overhauls across Lv 1..6 emit finite integer shots', (
     }
   });
 
-  it('every weapon × Lv 1..6: baseline + all 12 legal end builds keep single-target boss DPS finite, non-collapsing and inside the 1.45× rail', { timeout: 120_000 }, () => {
+  it('every weapon × Lv 1..6: baseline + all 12 legal end builds keep single-target boss DPS finite, non-collapsing and inside the 1.75× rail', { timeout: 120_000 }, () => {
     const builds = legalEndBuilds();
     for (const weaponId of WEAPON_IDS) {
       for (const level of LEVELS) {
@@ -1108,6 +1122,126 @@ describe('1B smoke — 45 Overhauls across Lv 1..6 emit finite integer shots', (
           expect(overhauled.dpsSub, `${weaponId} Lv${level} mask ${mask}`).toBeGreaterThanOrEqual(baseline.dpsSub * 0.9);
         }
       }
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Overhauls v3 W8a — two-state boss target and condition level        */
+/* ------------------------------------------------------------------ */
+
+describe('W8a — two-state boss target (floor → peak by condition, D-076)', () => {
+  /** `TABLES` with some card fields overridden (synthetic floor / peak / ceiling probes). */
+  const withCards = (patch: Partial<Record<WeaponUpgradeId, Partial<WeaponUpgradeDef>>>): V07WeaponTables => ({
+    ...TABLES,
+    weaponUpgrades: Object.fromEntries(
+      Object.entries(WEAPON_UPGRADES).map(([id, def]) => [id, { ...def, ...(patch[id as WeaponUpgradeId] ?? {}) }]),
+    ) as V07WeaponTables['weaponUpgrades'],
+  });
+  const fam = (family: number, rank: number): number => {
+    let m = 0;
+    for (let r = 1; r <= rank; r++) m |= 1 << upgradeBit(family, r);
+    return m;
+  };
+  const probeShot = (weaponId: WeaponId, mask: number, conditionBps: number): V07ShotSlotView =>
+    ({ weaponId, upgradeMask: mask, conditionBps, genDepth: 0, shotBehavior: SHOT_BEHAVIOR.STANDARD }) as unknown as V07ShotSlotView;
+
+  it('the sim band clamps are the value twins of the content band [0.85×, 1.60×]', () => {
+    expect(OVERHAUL_BOSS_TARGET_MIN_BPS).toBe(OVERHAUL_BOSS_BAND_MIN_BPS);
+    expect(OVERHAUL_BOSS_TARGET_MAX_BPS).toBe(OVERHAUL_BOSS_BAND_MAX_BPS);
+    expect([OVERHAUL_BOSS_TARGET_MIN_BPS, OVERHAUL_BOSS_TARGET_MAX_BPS]).toEqual([8_500, 16_000]);
+  });
+
+  it('mask 0 is exactly BPS_ONE in every state; unclipped masks hit BPS_ONE + Σ floor / Σ peak', () => {
+    for (const weaponId of WEAPON_IDS) {
+      expect(overhaulBossFloorTargetBps(TABLES, weaponId, 0)).toBe(BPS_ONE);
+      expect(overhaulBossPeakTargetBps(TABLES, weaponId, 0)).toBe(BPS_ONE);
+      for (const c of [0, 5_000, BPS_ONE]) expect(overhaulBossTargetBps(TABLES, weaponId, 0, c)).toBe(BPS_ONE);
+      for (let mask = 1; mask <= UPGRADE_MASK_ALL; mask++) {
+        if (!isLegalUpgradeMask(mask)) continue;
+        const peak = overhaulBossPeakTargetBps(TABLES, weaponId, mask);
+        const floor = overhaulBossFloorTargetBps(TABLES, weaponId, mask);
+        expect(overhaulBossTargetBps(TABLES, weaponId, mask, 0)).toBe(floor);
+        expect(overhaulBossTargetBps(TABLES, weaponId, mask, BPS_ONE)).toBe(peak);
+        if (BPS_ONE + declaredBossPeakDeltaBps(weaponId, mask) <= WEAPON_UPGRADES[upgradeId(weaponId, 0, 1)].bossTargetCeilingBps) {
+          expect(peak, `${weaponId} ${mask}`).toBe(BPS_ONE + declaredBossPeakDeltaBps(weaponId, mask));
+          expect(floor, `${weaponId} ${mask}`).toBe(BPS_ONE + declaredBossFloorDeltaBps(weaponId, mask));
+        }
+      }
+    }
+  });
+
+  it('interpolates linearly from floor to peak, clamps the condition to 0..10_000 and keeps the swing under a clipped peak', () => {
+    // Torch LANCE III: floor = the Jet Lance share (1.06×), peak = 1.22×.
+    const lance = fam(0, 3);
+    expect(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', lance)).toBe(10_600);
+    expect(overhaulBossPeakTargetBps(TABLES, 'wpn_flame', lance)).toBe(12_200);
+    expect(overhaulBossTargetBps(TABLES, 'wpn_flame', lance, 2_500)).toBe(11_000);
+    expect(overhaulBossTargetBps(TABLES, 'wpn_flame', lance, -40)).toBe(10_600);
+    expect(overhaulBossTargetBps(TABLES, 'wpn_flame', lance, 99_999)).toBe(12_200);
+    // LANCE III + BACKDRAFT II declares Σ peak 3_300 over the 13_150 ceiling: the floor keeps its 1_600 distance.
+    const clipped = lance | fam(2, 2);
+    expect(overhaulBossPeakTargetBps(TABLES, 'wpn_flame', clipped)).toBe(13_150);
+    expect(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', clipped)).toBe(11_550);
+    // Signed deltas: a cost may take the floor under 1.00×, never under the 0.85× band floor; peaks stop at 1.60×.
+    const tables = withCards({
+      ...Object.fromEntries(WEAPON_UPGRADES_BY_WEAPON.wpn_spread.map((id) => [id, { bossTargetCeilingBps: 16_000 }])),
+      wu_spread_buckshot_3: { bossFloorDeltaBps: -2_500, bossPeakDeltaBps: 4_000, bossTargetCeilingBps: 16_000 },
+    });
+    const buckshot = fam(0, 3);
+    expect(overhaulBossFloorTargetBps(tables, 'wpn_spread', buckshot)).toBe(BPS_ONE + 600 + 600 - 2_500);
+    expect(overhaulBossPeakTargetBps(tables, 'wpn_spread', buckshot)).toBe(BPS_ONE + 600 + 600 + 4_000);
+    expect(overhaulBossTargetBps(tables, 'wpn_spread', buckshot, 5_000)).toBe(BPS_ONE + 1_200 + 750);
+    const deep = withCards({
+      ...Object.fromEntries(WEAPON_UPGRADES_BY_WEAPON.wpn_spread.map((id) => [id, { bossTargetCeilingBps: 20_000 }])),
+      wu_spread_buckshot_3: { bossFloorDeltaBps: -9_000, bossPeakDeltaBps: 9_000, bossTargetCeilingBps: 20_000 },
+    });
+    expect(overhaulBossPeakTargetBps(deep, 'wpn_spread', buckshot)).toBe(16_000);
+    expect(overhaulBossFloorTargetBps(deep, 'wpn_spread', buckshot)).toBe(8_500);
+  });
+
+  it('condition level: the base handler returns the stamp, a handler without the hook falls back to it, and both clamp', () => {
+    const { ctx, p, world } = makeWorld('wpn_spread', 6, 0);
+    const part = world.pools.enemies[allocBossEnemy(world)]! as EnemySlot;
+    part.bossPartId = BOSS_PART_ID;
+    const base = createBaseWeaponBehavior(() => 1);
+    expect(typeof base.bossConditionBps).toBe('function');
+    const { bossConditionBps: _omit, ...bare } = base;
+    const hookless = bare as WeaponBehaviorHandler;
+    expect(hookless.bossConditionBps).toBeUndefined();
+    for (const [stamp, expected] of [[0, 0], [3_700, 3_700], [BPS_ONE, BPS_ONE], [-5, 0], [12_000, BPS_ONE]] as const) {
+      const shot = probeShot('wpn_spread', fam(0, 1), stamp);
+      expect(overhaulBossConditionBps(ctx, base, p, shot, part)).toBe(expected);
+      expect(overhaulBossConditionBps(ctx, hookless, p, shot, part)).toBe(expected);
+    }
+    const refined: WeaponBehaviorHandler = { ...base, bossConditionBps: () => 6_000 };
+    expect(overhaulBossConditionBps(ctx, refined, p, probeShot('wpn_spread', fam(0, 1), 0), part)).toBe(6_000);
+  });
+
+  it('condition damage factor: unchanged at the peak or when floor == peak, else dmg × T(condition) / T(peak)', () => {
+    const { ctx, p, world } = makeWorld('wpn_flame', 6, 0);
+    const part = world.pools.enemies[allocBossEnemy(world)]! as EnemySlot;
+    part.bossPartId = BOSS_PART_ID;
+    const base = createBaseWeaponBehavior(() => 1);
+    // Every unconditional card (floor == peak): no change at any condition.
+    for (const c of [0, 5_000, BPS_ONE]) {
+      expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', fam(1, 3), c), part, 12_345)).toBe(12_345);
+      expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', 0, c), part, 12_345)).toBe(12_345);
+    }
+    const lance = fam(0, 3);
+    expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', lance, BPS_ONE), part, 12_200)).toBe(12_200);
+    expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', lance, 0), part, 12_200)).toBe(10_600);
+    expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', lance, 5_000), part, 12_200)).toBe(11_400);
+  });
+
+  it('every live handler resolves a condition in 0..10_000 (the base default or its own hook)', () => {
+    const { ctx, p, world } = makeWorld('wpn_flame', 6, 0);
+    const part = world.pools.enemies[allocBossEnemy(world)]! as EnemySlot;
+    part.bossPartId = BOSS_PART_ID;
+    for (const weaponId of WEAPON_IDS) {
+      const c = overhaulBossConditionBps(ctx, WEAPON_BEHAVIORS[weaponId], p, probeShot(weaponId, fam(0, 1), 4_000), part);
+      expect(c, weaponId).toBeGreaterThanOrEqual(0);
+      expect(c, weaponId).toBeLessThanOrEqual(BPS_ONE);
     }
   });
 });

@@ -145,7 +145,8 @@ describe('drawFlameOverhauls', () => {
     shot.x = shot.prevX = 135 * FX_SCALE;
     shot.y = shot.prevY = 200 * FX_SCALE;
     const whiteAlpha = (heat: number): number => {
-      shot.heatSteps = heat;
+      // Heat Build (max 4 steps): the sim stamps heat as the condition level `heat × 10_000 / 4`.
+      shot.conditionBps = heat * 2_500;
       const rec = recorder();
       drawFlameOverhauls(frame(world, rec, 0));
       if (heat === 0) {

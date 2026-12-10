@@ -39,7 +39,7 @@ import {
   type V07ShotSlotView,
   type V07WeaponTables,
 } from '@sim/systems/weapons/index';
-import { overhaulBossTargetBps } from '@sim/systems/weapons/shared';
+import { overhaulBossConditionDamageSub, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
 import { createV07WorldInit } from '../bots/campaignBots';
 import { createTestRegistry } from '../helpers/testRegistry';
 
@@ -57,6 +57,15 @@ const QUIET_SECTOR_1: SectorDef = {
 };
 const QUIET: ContentRegistry = createTestRegistry({ sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 } });
 const TABLES: V07WeaponTables = QUIET;
+
+/** LANCE heat steps a shot carries: the sim stamps heat as its condition level (`heat × 10_000 / maxHeat`). */
+function heatOf(shot: PlayerShotSlot, maxHeat: number): number {
+  return Math.ceil((shot.conditionBps * maxHeat) / BPS_ONE);
+}
+/** Stamps `steps` heat (of `maxHeat`) on `shot` exactly as the LANCE fire path does. */
+function setHeat(shot: PlayerShotSlot, steps: number, maxHeat: number): void {
+  shot.conditionBps = maxHeat === 0 ? 0 : Math.trunc((steps * BPS_ONE) / maxHeat);
+}
 
 /** Cumulative family ranks I..`rank` of family `fi` (0 LANCE, 1 NAPALM, 2 BACKDRAFT). */
 const fam = (fi: number, rank: number): number => ((1 << rank) - 1) << (fi * 3);
@@ -184,18 +193,18 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     const world = makeWorld(fam(LANCE, 2));
     step(world, FOCUS, 0, 200);
     const hot = volleyAt(world, FOCUS);
-    expect(hot[0]!.heatSteps).toBe(4);
+    expect(heatOf(hot[0]!, 4)).toBe(4);
     expect(sig(hot)).toEqual(sig(jet));
     const capstone = makeWorld(fam(LANCE, 3));
     step(capstone, FOCUS, 0, 300);
     const white = volleyAt(capstone, FOCUS);
-    expect(white[0]!.heatSteps).toBe(8);
+    expect(heatOf(white[0]!, 8)).toBe(8);
     expect(sig(white)).toEqual(sig(jet));
   });
 
   it('Heat Build: every 30 t of unbroken Focus stamps one more heat step on the jet (max 4); releasing FOCUS dumps it', () => {
     const world = makeWorld(fam(LANCE, 2));
-    const heat = (shots: PlayerShotSlot[]) => [...new Set(shots.map((s) => s.heatSteps))];
+    const heat = (shots: PlayerShotSlot[]) => [...new Set(shots.map((s) => heatOf(s, 4)))];
     expect(heat(volleyAt(world, FOCUS))).toEqual([0]);
     step(world, FOCUS, 0, 28);
     expect(heat(volleyAt(world, FOCUS))).toEqual([1]);
@@ -221,7 +230,7 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     expect(world.players[0].focusHeldTicks).toBe(0);
     for (const s of hot) {
       expect(s.active).toBe(true);
-      expect(s.heatSteps).toBe(4);
+      expect(heatOf(s, 4)).toBe(4);
     }
   });
 
@@ -233,7 +242,7 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     const shot = volleyAt(world, FOCUS)[0]! as V07ShotSlotView;
     const air = spawnEnemy(world, 10, 10, 'air');
     for (const steps of [0, 1, 2, 3, 4]) {
-      shot.heatSteps = steps;
+      setHeat(shot, steps, 4);
       expect(handler.hitDamageSub(ctx, p, shot, air, 1_000)).toBe(1_000 + 200 * steps);
     }
     // Children / anchors / orbiters never carry heat.
@@ -270,7 +279,7 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
       const dashed = p.dashTicksRemaining > 0;
       for (let t = 0; t < 10; t++) step(world, dashInput | INPUT_BIT.LEFT);
       expect(p.x).toBeLessThan(x0);
-      return { dashed, heat: volleyAt(world, FOCUS)[0]!.heatSteps };
+      return { dashed, heat: heatOf(volleyAt(world, FOCUS)[0]!, 8) };
     };
     expect(run(FOCUS)).toEqual({ dashed: true, heat: 8 });
     expect(run(FIRE)).toEqual({ dashed: true, heat: 0 });
@@ -288,7 +297,7 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
       expect(p.x - x0).toBe(p.combatStats.moveSpeedFx);
       expect(p.focused).toBe(true);
     }
-    expect(volleyAt(world, FOCUS | INPUT_BIT.LEFT)[0]!.heatSteps).toBe(4);
+    expect(heatOf(volleyAt(world, FOCUS | INPUT_BIT.LEFT)[0]!, 4)).toBe(4);
   });
 });
 
@@ -311,10 +320,11 @@ describe('wpn_flame LANCE III — White Heat', () => {
   it('heat climbs to 8 steps (+160% vs non-boss) over 4 s of unbroken Focus', () => {
     const world = makeWorld(fam(LANCE, 3));
     step(world, FOCUS, 0, 120);
-    expect(volleyAt(world, FOCUS)[0]!.heatSteps).toBe(4);
+    expect(heatOf(volleyAt(world, FOCUS)[0]!, 8)).toBe(4);
     step(world, FOCUS, 0, 120);
     const full = volleyAt(world, FOCUS)[0]! as V07ShotSlotView;
-    expect(full.heatSteps).toBe(8);
+    expect(heatOf(full, 8)).toBe(8);
+    expect(full.conditionBps).toBe(BPS_ONE);
     const ctx = { world, tables: TABLES } as unknown as V07ShotEmitterContext;
     const air = spawnEnemy(world, 10, 10, 'air');
     expect(WEAPON_BEHAVIORS.wpn_flame.hitDamageSub(ctx, world.players[0] as unknown as V07PilotWeaponView, full, air, 1_000)).toBe(2_600);
@@ -733,7 +743,7 @@ describe('wpn_flame boss band and calibration model', () => {
     }
   });
 
-  it('boss parts: the Heat Build / White Heat share ramps linearly with the shot heat up to exactly T(mask) at full heat', () => {
+  it('boss parts: the Heat Build / White Heat share ramps linearly with the shot heat up to exactly T(mask) at full heat (byte-identical to the D-075 ramp)', () => {
     const world = makeWorld(0);
     const handler = WEAPON_BEHAVIORS.wpn_flame;
     const ctx = { world, tables: TABLES } as unknown as V07ShotEmitterContext;
@@ -748,19 +758,29 @@ describe('wpn_flame boss band and calibration model', () => {
       [fam(LANCE, 2), 600, 4],
       [fam(LANCE, 3) | fam(NAPALM, 1), 1_600, 8],
       [fam(LANCE, 2) | fam(BACKDRAFT, 3), 600, 4],
+      // Ceiling-clipped peak (Σ peak 3_300 > 3_150): the floor keeps its 1_600 distance below the clipped peak.
+      [fam(LANCE, 3) | fam(BACKDRAFT, 2), 1_600, 8],
     ];
     for (const [mask, ramp, maxHeat] of cases) {
       shot.upgradeMask = mask;
-      const target = overhaulBossTargetBps(TABLES, 'wpn_flame', mask);
+      const target = overhaulBossPeakTargetBps(TABLES, 'wpn_flame', mask);
       for (let heat = 0; heat <= Math.max(1, maxHeat); heat++) {
-        shot.heatSteps = heat;
+        setHeat(shot, heat, maxHeat);
+        // The Refit v2 (D-075) heat ramp, unchanged by the two-state calibration.
         const level = maxHeat === 0 ? target : target - ramp + Math.trunc((ramp * Math.min(heat, maxHeat)) / maxHeat);
         expect(level, `${mask} heat ${heat}`).toBeGreaterThanOrEqual(BPS_ONE + 600);
-        expect(handler.hitDamageSub(ctx, p, shot, part, 12_200), `${mask} heat ${heat}`).toBe(Math.trunc((12_200 * level) / target));
+        // Heat never touches boss damage in `hitDamageSub`; the shared condition step applies it.
+        expect(handler.hitDamageSub(ctx, p, shot, part, 12_200), `${mask} heat ${heat}`).toBe(12_200);
+        expect(overhaulBossConditionDamageSub(ctx, handler, p, shot, part, 12_200), `${mask} heat ${heat}`).toBe(Math.trunc((12_200 * level) / target));
       }
       // Full heat (and anything past it) is exactly the calibrated share: dmg × T / T.
-      shot.heatSteps = maxHeat + 3;
-      expect(handler.hitDamageSub(ctx, p, shot, part, 12_200)).toBe(12_200);
+      shot.conditionBps = BPS_ONE + 3_000;
+      expect(overhaulBossConditionDamageSub(ctx, handler, p, shot, part, 12_200)).toBe(12_200);
+      // Children never carry heat: they sit at the peak.
+      shot.conditionBps = 0;
+      shot.genDepth = 1;
+      expect(overhaulBossConditionDamageSub(ctx, handler, p, shot, part, 12_200)).toBe(12_200);
+      shot.genDepth = 0;
     }
   });
 
@@ -780,12 +800,12 @@ describe('wpn_flame boss band and calibration model', () => {
     ['White Heat + Napalm II', fam(LANCE, 3) | fam(NAPALM, 2)],
     ['Heat Build + Firewall', fam(LANCE, 2) | fam(NAPALM, 3)],
     ['Aegis + Heat Build', fam(BACKDRAFT, 3) | fam(LANCE, 2)],
-  ])('%s realizes [1.00×, 1.35×] of the bare boss DPS in both FOCUS states', (_label, mask) => {
+  ])('%s realizes [0.85×, 1.60×] (D-076) of the bare boss DPS in both FOCUS states', (_label, mask) => {
     for (const focused of [false, true]) {
       for (const dist of [60, 140]) {
         const ratio = bossDamage(mask, dist, focused) / bossDamage(0, dist, focused);
-        expect(ratio, `focused=${focused} @${dist}px`).toBeGreaterThanOrEqual(1);
-        expect(ratio, `focused=${focused} @${dist}px`).toBeLessThanOrEqual(1.35);
+        expect(ratio, `focused=${focused} @${dist}px`).toBeGreaterThanOrEqual(0.85);
+        expect(ratio, `focused=${focused} @${dist}px`).toBeLessThanOrEqual(1.6);
       }
     }
   }, 60_000);

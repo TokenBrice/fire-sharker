@@ -4,9 +4,9 @@
  * Upgrades the Phase 0A characterization into the locked balance gate on `v07/p4-balance`:
  *   - 240 Core Refit cells (S1–S6 × 5 weapons × solo/2P × T0/T5 × min/peak) + 60 Core Arcade Pure T5 cells,
  *   - 360 Classic Refit cells (C2–C10 × 5 weapons × solo/2P × T0/T5 × min/peak) + 180 Classic Arcade Pure T5 cells,
- *   every one strictly inside `(15, 70) s` (v0.9 c1/g1: the 60 Classic C10 finale cells inside `(15, 110) s`, owner call)
- *   with the frozen §2.4 formula, the authored `bossHpMultBps`, the
- *   recast Threat Ranks, and stage-exact `K_min` / `K_peak` from the real 45-card `bossDpsDeltaBps` sums.
+ *   every one strictly inside `(12, 70) s` (D-076; v0.9 c1/g1: the 60 Classic C10 finale cells inside `(12, 110) s`, owner
+ *   call) with the frozen §2.4 formula, the authored `bossHpMultBps`, the recast Threat Ranks, and stage-exact `K_min`
+ *   from the real 45-card `bossFloorDeltaBps` sums and `K_peak` from the `bossPeakDeltaBps` sums (Overhauls v3).
  *
  * Cell definitions (Phase 4A / 4B balance contract):
  *   - Core Refit min  = par P-level (`PAR_BUILD_BY_SECTOR`) × `K_min` (weakest legal `parOverhaulCount` pick).
@@ -23,10 +23,17 @@ import { CLASSIC_BOSSES } from '@content/classic/classicBosses';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { getThreatRankDef, MAX_THREAT_RANK, THREAT_RANKS } from '@content/threatRanks';
 import { ARCADE_PURE_BOSS_HP_BPS, PAR_BUILD_BY_SECTOR, type ParBuild } from '@content/draftSchedule';
-import { capstoneCount, declaredBossDpsDeltaBps, nextUpgradeInFamily } from '@content/weaponUpgrades';
+import {
+  OVERHAUL_BOSS_BAND_MAX_BPS,
+  OVERHAUL_BOSS_BAND_MIN_BPS,
+  capstoneCount,
+  declaredBossFloorDeltaBps,
+  declaredBossPeakDeltaBps,
+  nextUpgradeInFamily,
+} from '@content/weaponUpgrades';
 import type { WeaponId, WeaponLevel } from '@content/types';
 import { BPS_ONE, BOSS_CORE_ARMOR_MULT_BPS, DMG_SCALE } from '@sim/constants';
-import { overhaulBossTargetBps } from '@sim/systems/weapons/shared';
+import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
 import {
   ALL_5_WEAPON_IDS,
   ALL_6_LEVELS,
@@ -38,6 +45,7 @@ import {
   CORE_SECTOR_IDS,
   EXPECTED_V06_DPS,
   K_OVERHAUL_MIN,
+  K_OVERHAUL_NONE,
   K_OVERHAUL_PEAK,
   OVERHAUL_BOSS_BUDGET_BPS,
   PEAK_BOMB_CEILING_FRACTION,
@@ -107,15 +115,16 @@ describe('v0.7 Phase 4D — TTK envelope catalogue (6 Core + 9 Classic bosses)',
     expect([...ALL_V07_BOSS_IDS].sort()).toEqual(Object.keys(BOSSES).sort());
   });
 
-  it('freezes the §2.4 constants: u_w 0.44 / 0.31, C_coop 1.0 / 0.9, K_peak 1.45, 4 × 3.5 % bomb ceiling, band [15, 70] s', () => {
+  it('freezes the §2.4 constants: u_w 0.44 / 0.31, C_coop 1.0 / 0.9, K band [0.85, 1.60], 4 × 3.5 % bomb ceiling, band [12, 70] s', () => {
     expect(WEAPON_UPTIME_FACTOR).toEqual({ wpn_seeker: 0.44, wpn_spread: 0.31, wpn_flame: 0.31, wpn_beam: 0.31, wpn_flamer: 0.31 });
-    expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(14_500);
-    expect(K_OVERHAUL_MIN).toBe(1);
-    expect(K_OVERHAUL_PEAK).toBe(1.45);
+    expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(17_500);
+    expect(K_OVERHAUL_NONE).toBe(1);
+    expect(K_OVERHAUL_MIN).toBe(0.85);
+    expect(K_OVERHAUL_PEAK).toBe(1.6);
     expect(overhaulFactorFromBps(10_000)).toBe(1);
     expect(PEAK_BOMB_CEILING_FRACTION).toBeCloseTo(0.14, 12);
     expect(ttkWithPeakBombCeiling(100)).toBeCloseTo(86, 12);
-    expect(V07_TTK_BAND_SEC).toEqual({ min: 15, max: 70 });
+    expect(V07_TTK_BAND_SEC).toEqual({ min: 12, max: 70 });
     expect(BOSS_CORE_ARMOR_MULT_BPS).toBe(2_500);
     for (const bossId of ALL_V07_BOSS_IDS) expect(coreArmorHpMultiplier(CONTENT_REGISTRY.bosses[bossId])).toBe(4);
   });
@@ -227,7 +236,8 @@ describe('v0.7 Phase 4D — frozen analytic TTK formula over the raw 3_600-cell 
         expect(solo).toBeCloseTo(bossSoloEffectiveHp(bossId) / (emittedDpsHpPerSec(weaponId, 6) * WEAPON_UPTIME_FACTOR[weaponId]), 9);
         expect(ttkSeconds({ ...base, pilots: 'coop2p' }) / solo).toBeCloseTo(0.9, 12);
         expect(ttkSeconds({ ...base, threatRank: MAX_THREAT_RANK }) / solo).toBeCloseTo(getThreatRankDef(MAX_THREAT_RANK).bossHpBps / BPS_ONE, 12);
-        expect(ttkSeconds({ ...base, overhaulK: K_OVERHAUL_PEAK }) / solo).toBeCloseTo(1 / 1.45, 12);
+        expect(ttkSeconds({ ...base, overhaulK: K_OVERHAUL_PEAK }) / solo).toBeCloseTo(1 / 1.6, 12);
+        expect(ttkSeconds({ ...base, overhaulK: K_OVERHAUL_MIN }) / solo).toBeCloseTo(1 / 0.85, 12);
         expect(ttkSeconds({ ...base, overhaulK: 2 }) / solo).toBeCloseTo(0.5, 12);
         expect(ttkSeconds({ ...base, stageHpMultBps: 8_500 }) / solo).toBeCloseTo(0.85, 12);
         expect(ttkSeconds({ ...base, arcadePure: true }) / solo).toBeCloseTo(0.85, 12);
@@ -277,24 +287,35 @@ function reachableMasks(weaponId: WeaponId, picks: number): readonly number[] {
   return [...out];
 }
 
+/** Overhauls v3 (D-076) condition state: `floor` = every card condition unmet, `peak` = fully met. */
+type ConditionState = 'floor' | 'peak';
+
 /**
- * Refit v2 §4.3: boss multiplier `K` of `mask` in one FOCUS state. The calibration scales each state's Overhaul boss
- * hits to `T(mask)` × the bare tier (`E(mask, focused)` per state; the bare tier never depends on FOCUS), so both
- * states realize the declared `K` today. A W2 card whose realized multiplier differs by state extends this model.
+ * Refit v2 §4.3 / Overhauls v3: boss multiplier `K` of `mask` in one FOCUS state and one condition state. The
+ * calibration scales each state's Overhaul boss hits to `T(mask, condition)` × the bare tier (`E(mask, focused)` per
+ * focus state; the bare tier never depends on FOCUS), so both focus states realize the declared floor / peak `K` today.
+ * A W8b card whose realized multiplier differs by focus state extends this model.
  */
-function focusStateK(weaponId: WeaponId, mask: number, _focused: boolean): number {
-  return overhaulFactorFromBps(BPS_ONE + declaredBossDpsDeltaBps(weaponId, mask));
+function focusStateK(weaponId: WeaponId, mask: number, _focused: boolean, state: ConditionState): number {
+  const sum = state === 'floor' ? declaredBossFloorDeltaBps(weaponId, mask) : declaredBossPeakDeltaBps(weaponId, mask);
+  return overhaulFactorFromBps(BPS_ONE + sum);
 }
 
 /** The envelope models the slower of the two FOCUS states (Refit v2 §4.3). */
-function slowerStateK(weaponId: WeaponId, mask: number): number {
-  return Math.min(focusStateK(weaponId, mask, false), focusStateK(weaponId, mask, true));
+function slowerStateK(weaponId: WeaponId, mask: number, state: ConditionState): number {
+  return Math.min(focusStateK(weaponId, mask, false, state), focusStateK(weaponId, mask, true, state));
 }
 
-/** Stage-exact `K_min` / `K_peak` from the declared 45-card `bossDpsDeltaBps` sums of every legal `picks`-card build. */
+/**
+ * Stage-exact `K_min` (from the declared floor sums) / `K_peak` (from the declared peak sums) of every legal
+ * `picks`-card build.
+ */
 function stageK(weaponId: WeaponId, picks: number): { readonly kMin: number; readonly kPeak: number } {
-  const ks = reachableMasks(weaponId, picks).map((mask) => slowerStateK(weaponId, mask));
-  return { kMin: Math.min(...ks), kPeak: Math.max(...ks) };
+  const masks = reachableMasks(weaponId, picks);
+  return {
+    kMin: Math.min(...masks.map((mask) => slowerStateK(weaponId, mask, 'floor'))),
+    kPeak: Math.max(...masks.map((mask) => slowerStateK(weaponId, mask, 'peak'))),
+  };
 }
 
 type Campaign = 'core' | 'classic';
@@ -345,11 +366,11 @@ function gateCells(): GateCell[] {
 const GATE: readonly GateCell[] = gateCells();
 const strictlyInBand = (ttkSec: number): boolean => ttkSec > V07_TTK_BAND_SEC.min && ttkSec < V07_TTK_BAND_SEC.max;
 /**
- * v0.9 c1 (owner call): the 3-phase Classic C10 Mega Fortress finale is sized by live fight length (`average` human-bot
+ * v0.9 c1 (owner call; D-076 floor 15 → 12 s): the 3-phase Classic C10 Mega Fortress finale is sized by live fight length (`average` human-bot
  * Fire Shark ~65 s), not by the analytic band, so its 60 cells get their own ceiling. v0.9 g1: the quad turret moved off the
  * core's column (live fights ×0.84 for Fire Shark, ×0.42 for Lancer at equal HP), so HP rose 22_300 → 26_700 and the ceiling
- * 90 → 110 s: strictly inside (15, 110) s (measured max 105.68 s, classic_s10 Wasp solo T5 Arcade Pure; was 88.27 s).
- * The analytic model has no geometry, so it cannot see the quad move. Every other cell keeps the (15, 70) s band.
+ * 90 → 110 s: strictly inside (12, 110) s (measured max 105.68 s, classic_s10 Wasp solo T5 Arcade Pure; was 88.27 s).
+ * The analytic model has no geometry, so it cannot see the quad move. Every other cell keeps the (12, 70) s band.
  */
 const C10_FINALE_ANALYTIC_MAX_SEC = 110;
 const isC10Finale = (cell: GateCell): boolean => cell.label.startsWith('classic_s10 ');
@@ -358,25 +379,35 @@ const cellInBand = (cell: GateCell): boolean =>
 const select = (campaign: Campaign, kinds: readonly GateKind[]): readonly GateCell[] => GATE.filter((c) => c.campaign === campaign && kinds.includes(c.kind));
 const effectiveRefitHp = (stage: SectorBossCell): number => (bossSoloEffectiveHp(stage.bossId) * stage.bossHpMultBps) / BPS_ONE;
 
-describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade Pure 0.85x, Overhaul rail 1.45x)', () => {
-  it('Threat 5 bossHpBps <= 11_500, ARCADE_PURE_BOSS_HP_BPS === 8_500, OVERHAUL_BOSS_BUDGET_BPS === 14_500', () => {
+describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade Pure 0.85x, Overhaul rail 1.75x)', () => {
+  it('Threat 5 bossHpBps <= 11_500, ARCADE_PURE_BOSS_HP_BPS === 8_500, OVERHAUL_BOSS_BUDGET_BPS === 17_500', () => {
     expect(getThreatRankDef(MAX_THREAT_RANK).bossHpBps).toBeLessThanOrEqual(11_500);
     expect(THREAT_RANKS.map((r) => r.bossHpBps)).toEqual([10_000, 10_300, 10_600, 10_900, 11_200, 11_500]);
     expect(ARCADE_PURE_BOSS_HP_BPS).toBe(8_500);
-    expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(14_500);
+    expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(17_500);
+    expect([OVERHAUL_BOSS_BAND_MIN_BPS, OVERHAUL_BOSS_BAND_MAX_BPS]).toEqual([8_500, 16_000]);
   });
 
-  it('every legal 5-pick end build (5 planes × 12) declares K <= 1.45 and the live honest boss multiplier never exceeds it', () => {
+  it('every legal 5-pick end build (5 planes × 12) declares floor and peak K inside [0.85, 1.60] and the live targets never exceed them', () => {
     for (const weaponId of ALL_5_WEAPON_IDS) {
       const masks = reachableMasks(weaponId, 5);
       expect(masks, weaponId).toHaveLength(12);
       for (const mask of masks) {
-        const declared = BPS_ONE + declaredBossDpsDeltaBps(weaponId, mask);
-        expect(declared, `${weaponId} 0b${mask.toString(2)}`).toBeLessThanOrEqual(OVERHAUL_BOSS_BUDGET_BPS);
-        expect(declared, `${weaponId} 0b${mask.toString(2)}`).toBeGreaterThan(BPS_ONE);
-        const live = overhaulBossTargetBps(CONTENT_REGISTRY, weaponId, mask);
-        expect(live, `${weaponId} 0b${mask.toString(2)} live`).toBeLessThanOrEqual(declared);
-        expect(live, `${weaponId} 0b${mask.toString(2)} live`).toBeGreaterThan(BPS_ONE);
+        const tag = `${weaponId} 0b${mask.toString(2)}`;
+        const floor = BPS_ONE + declaredBossFloorDeltaBps(weaponId, mask);
+        const peak = BPS_ONE + declaredBossPeakDeltaBps(weaponId, mask);
+        for (const declared of [floor, peak]) {
+          expect(declared, tag).toBeGreaterThanOrEqual(OVERHAUL_BOSS_BAND_MIN_BPS);
+          expect(declared, tag).toBeLessThanOrEqual(OVERHAUL_BOSS_BAND_MAX_BPS);
+        }
+        const liveFloor = overhaulBossFloorTargetBps(CONTENT_REGISTRY, weaponId, mask);
+        const livePeak = overhaulBossPeakTargetBps(CONTENT_REGISTRY, weaponId, mask);
+        expect(livePeak, `${tag} live peak`).toBeLessThanOrEqual(peak);
+        expect(liveFloor, `${tag} live floor`).toBeLessThanOrEqual(floor);
+        expect(liveFloor, `${tag} live floor`).toBeLessThanOrEqual(livePeak);
+        expect(liveFloor, `${tag} live floor`).toBeGreaterThanOrEqual(OVERHAUL_BOSS_BAND_MIN_BPS);
+        // The runtime rail always leaves headroom over the declared peak.
+        expect(livePeak, `${tag} live peak`).toBeLessThan(OVERHAUL_BOSS_BUDGET_BPS);
       }
     }
   });
@@ -404,7 +435,7 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
   });
 });
 
-describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside (15, 70) s (Classic C10 finale: (15, 110) s, v0.9 g1)', () => {
+describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside (12, 70) s (Classic C10 finale: (12, 110) s, D-076)', () => {
   it('covers 240 Core Refit + 60 Core Arcade Pure T5 + 360 Classic Refit + 180 Classic Arcade Pure T5 = 840 cells', () => {
     expect(select('core', ['refit_min', 'refit_peak'])).toHaveLength(240);
     expect(select('core', ['pure_par', 'pure_lv6'])).toHaveLength(60);
@@ -420,7 +451,7 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     ['Core Arcade Pure T5 (60)', 'core', ['pure_par']],
     ['Classic Refit (360)', 'classic', ['refit_min', 'refit_peak']],
     ['Classic Arcade Pure T5 (180)', 'classic', ['pure_par', 'pure_lv6']],
-  ] as const)('%s: every cell strictly inside (15, 70) s (C10 finale (15, 110) s)', (_label, campaign, kinds) => {
+  ] as const)('%s: every cell strictly inside (12, 70) s (C10 finale (12, 110) s)', (_label, campaign, kinds) => {
     const cells = select(campaign, kinds);
     expect(cells.length).toBeGreaterThan(0);
     for (const cell of cells) {

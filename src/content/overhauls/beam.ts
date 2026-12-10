@@ -3,6 +3,13 @@
 // Owned by the W2 Prism Lancer seat; integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024).
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
+/**
+ * Ceiling (bps) on this weapon's build boss target (`T` of the Overhaul boss calibration): a declared floor or peak sum
+ * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). This is the Refit v2 value, kept so live boss
+ * damage is unchanged until the weapon seat retunes it.
+ */
+export const BEAM_BOSS_TARGET_CEILING_BPS = 13_150;
+
 export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
   {
     key: 'rail',
@@ -13,7 +20,8 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Collimator',
         subtitle: 'Focused rail',
         summary: 'While focused, every prism lane fuses into one double-width rail (same total damage).',
-        bossDpsDeltaBps: 700,
+        bossFloorDeltaBps: 700,
+        bossPeakDeltaBps: 700,
         primitive: 'standard',
         params: {},
       },
@@ -21,7 +29,8 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Harmonic Lock',
         subtitle: 'Held-target jam',
         summary: 'A target held under the focused rail for 1 s fires at half rate while it stays held.',
-        bossDpsDeltaBps: 700,
+        bossFloorDeltaBps: 700,
+        bossPeakDeltaBps: 700,
         primitive: 'standard',
         params: { focusHoldTicks: 60, jamTicks: 12, jamScaleBps: 5_000 },
       },
@@ -29,7 +38,8 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Rail Cannon',
         subtitle: 'Capstone — core slug',
         summary: 'After 1.5 s of unbroken focused fire, a slug hits the core at full rate through live hardpoints; boss damage a part cannot absorb carries down the line.',
-        bossDpsDeltaBps: 900,
+        bossFloorDeltaBps: 900,
+        bossPeakDeltaBps: 900,
         primitive: 'standard',
         params: { focusHoldTicks: 90, projectileSpeedFx: 7_168, pierceBonus: 99, bypassHardpointShield: true },
       },
@@ -44,7 +54,8 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Strafe Prism',
         subtitle: 'Bending beam',
         summary: 'Unfocused, the beam bends up to ±14° toward your strafe and straightens as you stop.',
-        bossDpsDeltaBps: 500,
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { steerMaxAng: 40 },
       },
@@ -52,7 +63,8 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Prism Split',
         subtitle: 'Split rays',
         summary: 'Beam hits split into two ±18° rays that hit non-boss targets (max 16 live).',
-        bossDpsDeltaBps: 500,
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'fuse',
         params: { childCount: 2, childSpreadAng: 102, subShotCap: 16 },
       },
@@ -60,7 +72,8 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Mirror Walls',
         subtitle: 'Capstone — wall bounce',
         summary: 'Beams and rays bounce once off the side walls; a beam through your partner refracts into a 3-ray fan.',
-        bossDpsDeltaBps: 700,
+        bossFloorDeltaBps: 700,
+        bossPeakDeltaBps: 700,
         primitive: 'fuse',
         params: { wallBounces: 1, partnerFanCount: 3, childSpreadAng: 102 },
       },
@@ -75,7 +88,8 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Tesla Link',
         subtitle: 'Damaging arc',
         summary: 'An arc joins you to your partner within 140 px; solo, to nodes your core drops on kills (max 3). It hits air and cuts missiles.',
-        bossDpsDeltaBps: 500,
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'anchor',
         params: { partnerRangeFx: 35_840, arcRangeFx: 51_200, anchorTicks: 180, anchorCap: 3, anchorPulseTicks: 6, linkWidthFx: 1_024, cutsOrdnance: true },
       },
@@ -83,7 +97,8 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Live Nodes',
         subtitle: 'Arc kills drop nodes',
         summary: 'Kills along the arc drop fresh nodes; the arc also hits ground units.',
-        bossDpsDeltaBps: 500,
+        bossFloorDeltaBps: 500,
+        bossPeakDeltaBps: 500,
         primitive: 'anchor',
         params: { partnerRangeFx: 35_840, arcRangeFx: 51_200, anchorTicks: 180, anchorCap: 3, anchorPulseTicks: 6, linkWidthFx: 1_024, cutsOrdnance: true, hitsGround: true },
       },
@@ -91,7 +106,8 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Tesla Web',
         subtitle: 'Capstone — node web',
         summary: 'Nodes last 5 s (max 4), drop on every core kill and link to each other and to both pilots.',
-        bossDpsDeltaBps: 700,
+        bossFloorDeltaBps: 700,
+        bossPeakDeltaBps: 700,
         primitive: 'anchor',
         params: { partnerRangeFx: 35_840, arcRangeFx: 51_200, anchorTicks: 300, anchorCap: 4, anchorPulseTicks: 6, linkWidthFx: 1_024, cutsOrdnance: true, hitsGround: true },
       },

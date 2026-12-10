@@ -488,7 +488,7 @@ function bossDamage(mask: number, distPx: number, focused: boolean): number {
 }
 
 describe('Volt Wasp — boss band, calibration and determinism', () => {
-  it('representative builds realize [1.00×, 1.35×] of the bare Wasp in both FOCUS states', () => {
+  it('representative builds realize [0.85×, 1.60×] (D-076) of the bare Wasp in both FOCUS states', () => {
     const builds = [G1 | G2 | G3 | S1 | S2, S1 | S2 | S3 | E1 | E2, E1 | E2 | E3 | G1 | G2, G1 | S1 | E1, E1 | E2];
     for (const focused of [false, true]) {
       for (const distPx of [60, 140]) {
@@ -496,8 +496,8 @@ describe('Volt Wasp — boss band, calibration and determinism', () => {
         for (const mask of builds) {
           const ratio = bossDamage(mask, distPx, focused) / bare;
           const label = `0b${mask.toString(2).padStart(9, '0')} @${distPx}px focused=${focused} ratio ${ratio.toFixed(3)}`;
-          expect(ratio, label).toBeGreaterThanOrEqual(1);
-          expect(ratio, label).toBeLessThanOrEqual(1.35);
+          expect(ratio, label).toBeGreaterThanOrEqual(0.85);
+          expect(ratio, label).toBeLessThanOrEqual(1.6);
         }
       }
     }
