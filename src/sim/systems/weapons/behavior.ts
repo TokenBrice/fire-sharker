@@ -466,6 +466,11 @@ export interface WeaponBehaviorHandler {
   onShotHit(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, enemy: EnemySlot, dealtDmgSub: number): void;
   /** First-lethal-hit kill attribution (non-boss targets; dispatched once per kill). */
   onShotKill(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, killed: EnemySlot, dealtDmgSub: number): void;
+  /**
+   * Optional burn-kill hook: a burn DoT owned by pilot `p` just dropped non-boss `killed` to 0 HP (`stepHazardsAndBurn`,
+   * before `settleKills` frees the slot). Dispatched on the burner's current weapon.
+   */
+  onBurnKill?(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, killed: EnemySlot): void;
   /** N1 fuse fired: spawn the payload. Returns `true` when the primary keeps flying (FLAK boss continuation). */
   onFuseTrigger(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView): boolean;
   /** N2 anchor pulse tick (hit ring cleared before the call). */
