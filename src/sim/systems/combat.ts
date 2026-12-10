@@ -103,6 +103,8 @@ import { isPilotFocused } from './movement';
 import { recordFormationKill } from './timeline';
 import { threatRankDef } from './threat';
 import {
+  ANCHOR_STATE,
+  SHOT_BEHAVIOR,
   WEAPON_BEHAVIORS,
   applyOverhaulBossBudget,
   bossBudgetSubPerWindow,
@@ -2051,10 +2053,19 @@ function shotHitsCircle(s: PlayerShotSlot, cx: number, cy: number, radiusFx: num
   return fxSegmentHitsCircle(s.prevX, s.prevY, s.x, s.y, cx, cy, r);
 }
 
+/**
+ * Planted N2 anchors and N3 orbiters own their hits (`stepPlantedAnchor` pulses, `syncOrStepPilotOrbiters`): the
+ * generic shot passes skip them, so a contact can never spend their pierce and free them early.
+ */
+function isSelfHittingPrimitive(s: PlayerShotSlot): boolean {
+  if (s.shotBehavior === SHOT_BEHAVIOR.ORBIT) return true;
+  return s.shotBehavior === SHOT_BEHAVIOR.ANCHOR && s.anchorState === ANCHOR_STATE.PLANTED;
+}
+
 function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): void {
   const bullets = world.pools.enemyBullets;
   for (const s of world.pools.playerShots) {
-    if (!s.active || !s.ordnanceBreaker) continue;
+    if (!s.active || !s.ordnanceBreaker || isSelfHittingPrimitive(s)) continue;
     for (let i = 0; i < bullets.length; i++) {
       const b = at(bullets, i);
       if (!b.active || b.ordnanceKind === 'none' || s.hitUids.includes(b.uid)) continue;
@@ -2115,7 +2126,7 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
   for (const s of world.pools.playerShots) {
     const shot = s as V07ShotSlotView;
     // Ordnance-only interceptors (Point-Defense Drone) never damage or get consumed by hulls or boss parts.
-    if (!shot.active || shot.isInterceptor) continue;
+    if (!shot.active || shot.isInterceptor || isSelfHittingPrimitive(shot)) continue;
     // Same-tick child isolation: `genDepth === 1` children activate strictly the tick after their spawn.
     if (!isShotActivated(shot, world.tick)) continue;
     const shooter = at(world.players, shot.pilot);
