@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen c-fort v1",
  "image": "sheet.png",
- "imageSha256": "66b888291ebbf07329fd9805216812452b9184805fe5d3d5cf7f97052f520cc9",
+ "imageSha256": "6328877623a855bab782eadfcdab485932c2f9ba51438131b9bfae62f2d24645",
  "dirSets": [
   {
    "base": "v8l_coastal_battery_gun",

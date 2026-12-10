@@ -16,8 +16,8 @@ const DIR = resolve(ROOT, 'assets/sprites/c-fort');
 
 /** Update deliberately when the art changes (`node tools/spritegen/buildCFort.ts`). */
 const PINNED = {
-  manifest: '388e5d7d33ccba80908d56499f86cc0dc921f7125cc7241928320a97cbeb21c7',
-  image: '66b888291ebbf07329fd9805216812452b9184805fe5d3d5cf7f97052f520cc9',
+  manifest: 'ea17a0b226e253f869b3a701d4f6a8bf3450b0c48509ab5b7825b102411dcca4',
+  image: '6328877623a855bab782eadfcdab485932c2f9ba51438131b9bfae62f2d24645',
 };
 
 interface Entry {
