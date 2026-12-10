@@ -11,6 +11,7 @@
 //   STATIC III     graze heat (≈ one graze per second = full)     +1_500
 // Peaks: GUIDANCE III build 1.25× → 1.57× (with STATIC I–II), STATIC III build 1.25× → 1.55× (with GUIDANCE I–II).
 // ESCORT costs (missiles −15%, main salvo −30%) apply to stage enemies only; on bosses the family keeps the +500 floor.
+// Stage-only too (W8d): the partner's Designator Beacon +40%, Long Lock shred and Lightning Rod's free micros.
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 /**
@@ -39,7 +40,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Long Lock',
         subtitle: 'Armor shred',
-        summary: 'Held Focus pushes the reticle to 240 px. Guided hits strip turret armor, stacking to 50%.',
+        summary: 'Held Focus pushes the reticle to 240 px. Guided hits strip stage foes’ armor, stacking to 50%.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 1_000,
         primitive: 'standard',
@@ -48,7 +49,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Designator Beacon',
         subtitle: 'Beacon +40%',
-        summary: 'Hold the reticle on a foe 0.75 s: a 6 s beacon takes +40% from you and your partner.',
+        summary: 'Hold the reticle on a foe 0.75 s: a 6 s beacon takes +40% from you. Partner +40% vs stage foes.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 2_200,
         primitive: 'standard',
@@ -88,7 +89,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Lightning Rod',
         subtitle: 'Graze fires',
-        summary: 'Every graze fires a free micro at the shooter (6/s max). Missiles home only on marked foes.',
+        summary: 'Grazing a stage foe’s shot fires a free micro back (6/s max). Missiles home only on marked foes.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 2_000,
         primitive: 'standard',
@@ -104,7 +105,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Interceptor Micros',
         subtitle: 'Shot hunters',
-        summary: '2 micros per salvo hunt ordnance in 160 px of you or your partner. Missiles −15% off bosses.',
+        summary: '2 micros per salvo hunt ordnance in 160 px of you or your partner. Missiles −15% vs stage foes.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
@@ -129,7 +130,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Escort Ring',
         subtitle: 'Jam drones',
-        summary: '6 drones cut ordnance and jam foes they touch; 3 guard a partner in 96 px. Salvo −30% off bosses.',
+        summary: '6 drones cut ordnance and jam foes they touch; 3 guard a partner in 96 px. Salvo −30% vs stage foes.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'orbit',

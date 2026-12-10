@@ -258,10 +258,10 @@ describe('Volt Wasp GUIDANCE — Laser Guidance · Long Lock · Designator Beaco
     expect(rig.p.overhaulRegs[WASP_REG.RETICLE_DIST]).toBe(30_720);
   });
 
-  it('Long Lock: guided hits stack armor penetration on their target up to 50% (never a core); homing hits do not', () => {
+  it('Long Lock: guided hits stack armor penetration on the stage target they strike up to 50% (never a boss part); homing hits do not', () => {
     const run = (mask: number, input: number, opts: { core?: boolean; bossPart?: boolean } = {}) => {
       const rig = makeRig(mask);
-      const foe = rig.pin(spawnEnemy(rig.world, 135, 246, { bossPart: opts.bossPart ?? true, armorBps: 6_000, radiusPx: 20 }));
+      const foe = rig.pin(spawnEnemy(rig.world, 135, 246, { bossPart: opts.bossPart ?? false, armorBps: 6_000, radiusPx: 20 }));
       if (opts.core === true) rig.world.boss.coreUids.push(foe.uid);
       let late = 0;
       for (let t = 0; t < 120; t++) {
@@ -272,14 +272,16 @@ describe('Volt Wasp GUIDANCE — Laser Guidance · Long Lock · Designator Beaco
     };
     const shred = run(G1 | G2, FOCUS);
     expect(shred.packed).toBe((shred.uid + 1) * 16 + 5);
-    // The part's own armor is untouched: the penetration rides on the guided shots.
+    // The target's own armor is untouched: the penetration rides on the guided shots.
     expect(shred.armor).toBe(6_000);
     expect(run(G1, FOCUS).packed).toBe(0);
     expect(run(G1 | G2, FIRE).packed).toBe(0);
-    expect(run(G1 | G2, FOCUS, { core: true }).packed).toBe(0);
+    // Boss parts (cores included) take Long Lock through the calibrated share only (W8d).
+    expect(run(G1 | G2, FOCUS, { bossPart: true }).packed).toBe(0);
+    expect(run(G1 | G2, FOCUS, { bossPart: true, core: true }).packed).toBe(0);
     // On an armored stage turret, 50% penetration turns 60% armor into 30%: 0.7 / 0.4 = 1.75× the damage.
-    const pierced = run(G1 | G2, FOCUS, { bossPart: false }).late;
-    const plain = run(G1, FOCUS, { bossPart: false }).late;
+    const pierced = run(G1 | G2, FOCUS).late;
+    const plain = run(G1, FOCUS).late;
     expect(pierced / plain).toBeCloseTo(1.75, 1);
   });
 
@@ -343,6 +345,45 @@ describe('Volt Wasp GUIDANCE — Laser Guidance · Long Lock · Designator Beaco
     rig.p.overhaulRegs[WASP_REG.BEACON_UID] = e.uid + 1;
     rig.p.overhaulRegs[WASP_REG.BEACON_UNTIL] = 1_000_000;
     expect(SEEKER_BEHAVIOR.partnerHitDamageSub!(getLiveOverhaulContext(rig.world, REG), rig.p, probeShot(rig, WASP_ROLE.HOMING), e, 1_000)).toBe(1_000);
+  });
+
+  it('Designator Beacon: the partner +40% is stage-only and needs the Wasp Alive (W8d finding 1)', () => {
+    // Live: the partner's fire on a beaconed boss part deals exactly what it deals on an unbeaconed one.
+    const partnerOnPart = (beaconOn: boolean): number => {
+      const rig = makeRig(G1 | G2 | G3, { coop: true, x: 40, partnerX: 175 });
+      const part = rig.pin(spawnEnemy(rig.world, 175, 280, { bossPart: true, radiusPx: 20 }));
+      if (beaconOn) {
+        rig.p.overhaulRegs[WASP_REG.BEACON_UID] = part.uid + 1;
+        rig.p.overhaulRegs[WASP_REG.BEACON_UNTIL] = 1_000_000;
+      }
+      let dealt = 0;
+      for (let t = 0; t < 60; t++) {
+        const before = part.hpSub;
+        rig.step(0, FIRE);
+        dealt += before - part.hpSub;
+        part.hpSub = before;
+      }
+      return dealt;
+    };
+    const bare = partnerOnPart(false);
+    expect(bare).toBeGreaterThan(0);
+    expect(partnerOnPart(true)).toBe(bare);
+    // Hook: a stage beacon takes +40% only while the Wasp is Alive; never a boss part.
+    const rig = makeRig(G1 | G2 | G3, { coop: true });
+    const ctx = getLiveOverhaulContext(rig.world, REG);
+    const foe = spawnEnemy(rig.world, 175, 280);
+    const part = spawnEnemy(rig.world, 120, 200, { bossPart: true, radiusPx: 20 });
+    const shot = probeShot(rig, WASP_ROLE.HOMING, 0);
+    const hook = SEEKER_BEHAVIOR.partnerHitDamageSub!;
+    rig.p.overhaulRegs[WASP_REG.BEACON_UNTIL] = 1_000_000;
+    rig.p.overhaulRegs[WASP_REG.BEACON_UID] = part.uid + 1;
+    expect(hook(ctx, rig.p, shot, part, 1_000)).toBe(1_000);
+    rig.p.overhaulRegs[WASP_REG.BEACON_UID] = foe.uid + 1;
+    expect(hook(ctx, rig.p, shot, foe, 1_000)).toBe(1_400);
+    for (const status of ['DownedBeacon', 'SittingOut', 'Eliminated', 'PendingDeathbomb'] as const) {
+      rig.p.status = status;
+      expect(hook(ctx, rig.p, shot, foe, 1_000), status).toBe(1_000);
+    }
   });
 
   it('boss condition: guided shots meet GUIDANCE I/II, a hit on your beacon meets GUIDANCE III (swing-weighted)', () => {
@@ -433,7 +474,8 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
     const micro = launched[launched.length - 1]!;
     expect(micro.homingTargetUid).toBe(shooter.uid);
     expect(micro.turnRateAng).toBeGreaterThan(0);
-    expect(micro.isShrapnel).toBe(false);
+    // Non-boss (W8d): the free micro never locks or damages a boss part.
+    expect(micro.isShrapnel).toBe(true);
     expect(regs[WASP_REG.GRAZE_HEAT]).toBe(2_500);
     // A second graze inside the 10-tick gate only heats up.
     rig.world.tick += 5;
@@ -477,6 +519,59 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
     expect(locksOn(S1 | S2 | S3, false, true).locked).toBeGreaterThan(0);
     // Without the Capstone the swarm locks the unmarked foe as usual.
     expect(locksOn(S1 | S2, false, false).locked).toBeGreaterThan(0);
+  });
+
+  it('homing eligibility applies at acquisition: no missile ever steers toward a foe the cards forbid (W8d finding 4)', () => {
+    // Lightning Rod, no marks, no boss part: every missile flies its launch heading for life (no one-tick wrong turn).
+    {
+      const rig = makeRig(S1 | S2 | S3);
+      rig.pin(spawnEnemy(rig.world, 220, 150));
+      const heading = new Map<PlayerShotSlot, { tick: number; ang: number }>();
+      let checked = 0;
+      for (let t = 0; t < 60; t++) {
+        rig.step(FIRE);
+        for (const s of waspShots(rig.world)) {
+          const seen = heading.get(s);
+          if (seen === undefined || seen.tick !== s.spawnedTick) {
+            heading.set(s, { tick: s.spawnedTick, ang: s.angleAng });
+            continue;
+          }
+          expect(s.angleAng, `missile spawned t${s.spawnedTick} age ${s.ageTicks}`).toBe(seen.ang);
+          checked += 1;
+        }
+      }
+      expect(checked).toBeGreaterThan(100);
+    }
+    // Designator Beacon: a fresh missile's first turn is toward the beacon, never toward the nearer unmarked foe.
+    {
+      const rig = makeRig(G1 | G2 | G3);
+      const beacon = rig.pin(spawnEnemy(rig.world, 135, 220));
+      const other = rig.pin(spawnEnemy(rig.world, 40, 300));
+      for (let t = 0; t < 46; t++) rig.step(FOCUS);
+      expect(rig.p.overhaulRegs[WASP_REG.BEACON_UID]).toBe(beacon.uid + 1);
+      const prevAng = new Map<PlayerShotSlot, { tick: number; ang: number }>();
+      let firstTurns = 0;
+      for (let t = 0; t < 40; t++) {
+        rig.step(FIRE);
+        for (const s of waspShots(rig.world)) {
+          expect(s.homingTargetUid).not.toBe(other.uid);
+          const seen = prevAng.get(s);
+          if (seen === undefined || seen.tick !== s.spawnedTick) {
+            prevAng.set(s, { tick: s.spawnedTick, ang: s.angleAng });
+            continue;
+          }
+          if (seen.ang === s.angleAng || seen.ang < 0) continue;
+          // First turn of this missile: it steered from (prevX, prevY) toward the beacon.
+          const desired = fxAtan2(beacon.y - s.prevY, beacon.x - s.prevX) & 1023;
+          const signed = (a: number): number => (a >= 512 ? a - 1024 : a);
+          const step = signed((s.angleAng - seen.ang) & 1023);
+          expect(Math.sign(step), `missile t${s.spawnedTick}`).toBe(Math.sign(signed((desired - seen.ang) & 1023)));
+          seen.ang = -1;
+          firstTurns += 1;
+        }
+      }
+      expect(firstTurns).toBeGreaterThan(10);
+    }
   });
 
   it('Lightning Rod boss condition: graze heat moves the build from its floor to its peak', () => {
@@ -670,6 +765,20 @@ function bossDamage(mask: number, distPx: number, focused: boolean, conditionBps
 const peakOf = (mask: number): number => overhaulBossPeakTargetBps(TABLES, 'wpn_seeker', mask) / 10_000;
 const floorOf = (mask: number): number => overhaulBossFloorTargetBps(TABLES, 'wpn_seeker', mask) / 10_000;
 
+/** `bossDamage` with a weapon level, an armored part and optional heavy grazing (a graze from the part every tick). */
+function bossDamageWith(mask: number, opts: { distPx?: number; focused?: boolean; level?: WeaponLevel; armorBps?: number; radiusPx?: number; grazing?: boolean }): number {
+  const rig = makeRig(mask, { level: opts.level ?? 6 });
+  const ctx = getLiveOverhaulContext(rig.world, REG);
+  const part = rig.pin(spawnEnemy(rig.world, 135, PLANE_Y - (opts.distPx ?? 140), { bossPart: true, radiusPx: opts.radiusPx ?? 20, armorBps: opts.armorBps ?? 0 }));
+  let measured = 0;
+  for (let t = 0; t < 360; t++) {
+    if (opts.grazing === true) graze(ctx, rig, 135 + ((t % 5) - 2) * 4, part.uid);
+    const dealt = rig.stepDamage(part, opts.focused === true ? FOCUS : FIRE);
+    if (t >= 60) measured += dealt;
+  }
+  return measured;
+}
+
 describe('Volt Wasp — boss band, calibration and determinism', () => {
   it('declares the Overhauls v3 targets: every card floors at +500 (TTK lift); Designator 1.25× → 1.57×, Lightning Rod → 1.55×', () => {
     const G = G1 | G2 | G3;
@@ -712,6 +821,56 @@ describe('Volt Wasp — boss band, calibration and determinism', () => {
     expect(focusedRatio).toBeLessThanOrEqual(1.6);
     const free = bossDamage(mask, 140, false) / bossDamage(0, 140, false);
     expect(free).toBeCloseTo(floorOf(mask), 1);
+  });
+
+  it('Lightning Rod under heavy grazing stays inside the band at Lv 1–6: its free micros are stage-only (W8d finding 2)', () => {
+    const mask = S1 | S2 | S3 | G1 | G2;
+    for (const level of [1, 2, 3, 4, 5, 6] as const) {
+      for (const focused of [true, false]) {
+        const bare = bossDamageWith(0, { level, focused });
+        const ratio = bossDamageWith(mask, { level, focused, grazing: true }) / bare;
+        const label = `Lv ${level} focused=${focused} ratio ${ratio.toFixed(3)}`;
+        expect(ratio, label).toBeLessThanOrEqual(1.6);
+        expect(ratio, label).toBeGreaterThanOrEqual(0.85);
+      }
+    }
+    // A graze on a boss part's bullet heats the Rod but launches no micro; a stage shooter still gets one.
+    const rig = makeRig(S1 | S2 | S3);
+    const ctx = getLiveOverhaulContext(rig.world, REG);
+    const part = rig.pin(spawnEnemy(rig.world, 135, 150, { bossPart: true, radiusPx: 20 }));
+    const before = waspShots(rig.world).length;
+    graze(ctx, rig, 140, part.uid);
+    expect(waspShots(rig.world)).toHaveLength(before);
+    expect(rig.p.overhaulRegs[WASP_REG.GRAZE_HEAT]).toBe(2_500);
+    const foe = rig.pin(spawnEnemy(rig.world, 200, 150));
+    rig.world.tick += 20;
+    graze(ctx, rig, 140, foe.uid);
+    const micros = waspShots(rig.world);
+    expect(micros).toHaveLength(before + 1);
+    // …and that micro never damages a boss part it flies through.
+    expect(micros[micros.length - 1]!.isShrapnel).toBe(true);
+  });
+
+  it('Long Lock shred never lifts an armored boss part past the band (Classic S10 bastion stats, W8d finding 3)', () => {
+    const mask = G1 | G2 | G3 | S1 | E1;
+    const ratioAt = (armorBps: number): number =>
+      bossDamageWith(mask, { focused: true, armorBps, radiusPx: 12 }) / bossDamageWith(0, { focused: true, armorBps, radiusPx: 12 });
+    const bare = ratioAt(0);
+    const armored = ratioAt(500);
+    expect(armored).toBeLessThanOrEqual(1.6);
+    expect(armored).toBeCloseTo(bare, 2);
+    // Stage targets still take the stacked shred.
+    const rig = makeRig(G1 | G2);
+    const foe = spawnEnemy(rig.world, 135, 200, { armorBps: 5_000 });
+    rig.p.overhaulRegs[WASP_REG.SHRED] = (foe.uid + 1) * 16 + 5;
+    const guided = probeShot(rig, WASP_ROLE.GUIDED);
+    hitDmg(rig, guided, foe);
+    expect(guided.armorPenBps).toBe(5_000);
+    const part = spawnEnemy(rig.world, 135, 200, { bossPart: true, armorBps: 5_000 });
+    rig.p.overhaulRegs[WASP_REG.SHRED] = (part.uid + 1) * 16 + 5;
+    const onPart = probeShot(rig, WASP_ROLE.GUIDED);
+    hitDmg(rig, onPart, part);
+    expect(onPart.armorPenBps).toBe(0);
   });
 
   it('the calibration model: mask 0 ignores FOCUS; GUIDANCE changes only the focused volley', () => {

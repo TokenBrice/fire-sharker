@@ -131,7 +131,7 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Flak Curtain',
         subtitle: 'Flak line',
-        summary: 'Pellets burst at 192 px into a 2 s line: cuts ordnance, slows bullets 40%, partner shots +30%.',
+        summary: 'Pellets burst at 192 px into a 2 s line: cuts ordnance, slows bullets 40%. Partner +30% vs stage foes.',
         // Pellets stop at 192 px: boss 1.10× on parts within 128 px, 0.92× beyond (FLAK I–III; the table's 0.85× floor
         // rises to 0.92× to keep Core S6 / Classic C6 / C9 under the 70 s TTK ceiling).
         bossFloorDeltaBps: -1_300,
