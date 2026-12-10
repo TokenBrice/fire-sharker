@@ -43,6 +43,7 @@ export function createHudFixture(patch: Partial<HudSnapshot> = {}): HudSnapshot 
     tick: 0,
     score: 0,
     medalChainBps: 0,
+    medalChainMaxBps: 25_000,
     sortieMultiplierBps: 10_000,
     rawMedals: 0,
     extendsAwarded: 0,

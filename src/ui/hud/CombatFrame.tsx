@@ -12,7 +12,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } fro
 import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { RENDER_H, RENDER_W, type DisplayScaleMode } from '@content/display';
 import { STRINGS_EN } from '@content/strings.en';
-import { MEDAL_CHAIN_MAX_BPS, pIconsRequiredForNextTier } from '@sim/constants';
+import { pIconsRequiredForNextTier } from '@sim/constants';
 import type { WeaponId } from '@content/types';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';
@@ -250,7 +250,7 @@ function modeBadgeFor(s: HudSnapshot): { readonly text: string; readonly tone: '
 }
 
 function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all' | 'score' | 'sector' }) {
-  const chainPct = ratioPercent(s.medalChainBps, MEDAL_CHAIN_MAX_BPS);
+  const chainPct = ratioPercent(s.medalChainBps, s.medalChainMaxBps);
   const sectorName = resolveSectorName(s);
   const modeBadge = modeBadgeFor(s);
   const classic = s.campaignMode === 'classic';

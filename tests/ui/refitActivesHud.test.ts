@@ -6,8 +6,8 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { GameActions, PilotHudSnapshot } from '@app/hudStore';
-import { INPUT_BIT } from '@sim/constants';
+import { fittedActiveCooldownTicks, type GameActions, type PilotHudSnapshot } from '@app/hudStore';
+import { INPUT_BIT, SYS_FLAG } from '@sim/constants';
 import { CombatFrame, showActiveRow } from '@ui/hud/CombatFrame';
 import { TouchControls } from '@ui/hud/TouchControls';
 import { fittedActiveModule, formatBombStock } from '@ui/hud/activeModule';
@@ -129,5 +129,16 @@ describe('Refit v2 W2 touch ACTIVE button', () => {
       btn!.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
     });
     expect((setMask.mock.lastCall?.[0] ?? 0) & INPUT_BIT.ACTIVE).toBe(0);
+  });
+});
+
+describe('Refit v2 W5 — fitted Active cooldown', () => {
+  it('shows only the fitted Active’s timer, never one left over from a swapped-out Active', () => {
+    const timers = { activeCooldownTicks: 30, echoCooldownTicks: 420, hijackCooldownTicks: 200 };
+    expect(fittedActiveCooldownTicks(SYS_FLAG.AFTERBURNER_DASH, timers)).toBe(30);
+    expect(fittedActiveCooldownTicks(SYS_FLAG.PHANTOM_ECHO, timers)).toBe(420);
+    expect(fittedActiveCooldownTicks(SYS_FLAG.HIJACK_TETHER, timers)).toBe(200);
+    expect(fittedActiveCooldownTicks(SYS_FLAG.STASIS_FIELD, timers)).toBe(0);
+    expect(fittedActiveCooldownTicks(0, timers)).toBe(0);
   });
 });

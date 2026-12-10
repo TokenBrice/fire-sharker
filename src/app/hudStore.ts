@@ -22,7 +22,7 @@ import type {
 } from '@content/v07SimTypes';
 import type { WeaponUpgradeId } from '@content/weaponUpgrades';
 import type { PilotStatus, RunPhase } from '@sim/state/world';
-import { BPS_ONE, GAUGE_FULL, MAX_WEAPON_LEVEL, pIconsRequiredForNextTier } from '@sim/constants';
+import { BPS_ONE, GAUGE_FULL, MAX_WEAPON_LEVEL, SYS_FLAG, pIconsRequiredForNextTier } from '@sim/constants';
 
 export type { UiCueType } from '@content/types';
 
@@ -292,6 +292,8 @@ export interface HudSnapshot {
   readonly tick: number;
   readonly score: number;
   readonly medalChainBps: number;
+  /** Live medal chain ceiling (`MEDAL_CHAIN_MAX_BPS`, raised while Gold Rush is live). */
+  readonly medalChainMaxBps: number;
   readonly sortieMultiplierBps: number;
   readonly rawMedals: number;
   readonly extendsAwarded: number;
@@ -470,6 +472,17 @@ export function computeGaugePercent(gauge: number): number {
 export function computeBombFragmentPercent(gauge: number, maxBombs: number): number {
   if (maxBombs <= 0) return 0;
   return computeGaugePercent(gauge);
+}
+
+/** The fitted Active's own cooldown (a swapped-out Active's timer never shows; Stasis runs on its gauge instead). */
+export function fittedActiveCooldownTicks(
+  systemFlags: number,
+  p: { readonly activeCooldownTicks: number; readonly echoCooldownTicks: number; readonly hijackCooldownTicks: number },
+): number {
+  if ((systemFlags & SYS_FLAG.AFTERBURNER_DASH) !== 0) return p.activeCooldownTicks;
+  if ((systemFlags & SYS_FLAG.PHANTOM_ECHO) !== 0) return p.echoCooldownTicks;
+  if ((systemFlags & SYS_FLAG.HIJACK_TETHER) !== 0) return p.hijackCooldownTicks;
+  return 0;
 }
 
 export function computeSortieMultiplierBps(

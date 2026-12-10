@@ -57,7 +57,7 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 
 ### 3.4 Score, Grazing & Anti-Stall
 * **Grazing:** Each enemy bullet can be grazed once per pilot inside the plane's graze ring (16–20 px; *Knife-Edge* shrinks it to 8 px while focused and pays those grazes 3×). Continuous beams graze at most once per 30 ticks per logical beam (16-slot zero-GC ring; overflow suppresses credit instead of evicting). Grazing feeds Capacitor, Bomb Fragments and the Sortie Multiplier.
-* **Medal chain:** Consecutive medal pickups step the chain by `×0.25` up to `×2.5`; a miss decays it one step (*Gold Rush* raises the cap to `×4.0`, but a miss resets the chain to `×1`).
+* **Medal chain:** Consecutive medal pickups step the chain by `×0.25` up to `×2.5`; a miss decays it one step (*Gold Rush* raises the cap to `×4.0` and lifts the sortie-multiplier cap by the same `+1.5`, but a miss resets the chain to `×1`).
 * **Sortie Multiplier:** Medal chain + graze/no-hit momentum, capped at `×3.0` at Threat 0 (the cap rises with Threat Rank).
 * **Surplus `P` at Lv 6:** pays `1,000` Score + `+5%` Capacitor to the collecting pilot (routed through the normal i-frame/lockout gates). There is no hidden sub-tier and no random overcharge.
 * **Boss dismantle:** While any destructible hardpoint lives, the boss core takes **75% reduced damage** (piercing does not bypass it). Every hardpoint pays score; destroying all of them before the core is a **Full Dismantle**, which also pays **+1 Module reroll** to every eligible pilot (cap 3).

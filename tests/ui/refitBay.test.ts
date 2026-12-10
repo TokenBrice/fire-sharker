@@ -407,6 +407,22 @@ describe('inline 2×3 SWAP drawer', () => {
     expect(pane.bays[bay]!.clampWarning).toBeNull();
   });
 
+  it('counts held bombs in half-charges under Split Charges, like the sim rebase + clamp', () => {
+    const mods: SystemModuleId[] = ['sys_warhead_split_charges', 'sys_active_afterburner', 'sys_hull_heavy_plating', 'sys_focus_tractor', 'sys_tac_point_defense', 'sys_hull_ram_prow'];
+    const halves = previewPilotStats('wpn_flamer', mods).maxBombs * 2;
+    const view = (bombs: number) => {
+      const pane = buildRefitBayView(offerOf(swapStep()), [pilotInput('wpn_flamer', mods, { bombs }), null]).pilots[0]!.pane;
+      if (pane.kind !== 'swap') throw new Error('expected swap pane');
+      return pane.bays;
+    };
+    // A full half-charge stock survives every swap that keeps Split Charges, and halves back to whole bombs on removal.
+    expect(view(halves).every((b) => b.clampWarning === null)).toBe(true);
+    // An odd half-charge is floored away when Split Charges itself is swapped out.
+    const odd = view(halves - 1);
+    expect(odd[0]!.clampWarning).toBe('DROPS 1 HELD HALF-CHARGE');
+    expect(odd.slice(1).every((b) => b.clampWarning === null)).toBe(true);
+  });
+
   it('pure grid navigation walks the 2×3 drawer and the Cancel/Skip row', () => {
     const m = buildSwapPaneNav(6, 'k');
     expect(layoutRows(m)).toEqual([[0, 1, 2], [3, 4, 5], [6, 7]]);

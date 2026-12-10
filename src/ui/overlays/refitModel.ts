@@ -25,6 +25,7 @@ import {
   MIN_CHARGE_RECHARGE_TICKS_V4,
   MIN_SHATTER_LOCKOUT_TICKS,
   SYSTEM_MODULES,
+  SYS_FLAG,
   isActiveModule,
   type SystemModuleCategory,
   type SystemModuleId,
@@ -411,15 +412,25 @@ export function swapBayHeadline(deltas: readonly StatDeltaView[]): StatDeltaView
   return pick === undefined ? [] : [pick];
 }
 
-/** Held shields / bombs above the post-SWAP cap are clamped away (sim `clampPilotInventory`). */
+/**
+ * Held shields / bombs above the post-SWAP cap are clamped away. Mirrors the sim's `rebaseModuleResources` +
+ * `clampPilotResourcesToStats`: `bombs` counts half-charges while Split Charges is fitted, so the loss is counted in
+ * half-charges whenever Split Charges is fitted before or after the swap.
+ */
 export function swapClampWarning(pilot: RefitPilotInput, after: Readonly<PilotStatBlock>): string | null {
   const shields = pilot.shieldCharges ?? 0;
-  const bombs = pilot.bombs ?? 0;
   const lostShield = Math.max(0, shields - after.maxShieldCharges);
-  const lostBombs = Math.max(0, bombs - after.maxBombs);
-  if (lostShield > 0 && lostBombs > 0) return `DROPS ${lostShield} SHIELD + ${lostBombs} BOMB`;
+  const hadSplit = (pilot.combatStats.systemFlags & SYS_FLAG.SPLIT_CHARGES) !== 0;
+  const hasSplit = (after.systemFlags & SYS_FLAG.SPLIT_CHARGES) !== 0;
+  const held = pilot.bombs ?? 0;
+  const rebased = hasSplit && !hadSplit ? held * 2 : hadSplit && !hasSplit ? held >> 1 : held;
+  const kept = Math.min(rebased, hasSplit ? after.maxBombs * 2 : after.maxBombs);
+  const halves = hadSplit || hasSplit;
+  const lostBombs = halves ? (hadSplit ? held : held * 2) - (hasSplit ? kept : kept * 2) : held - kept;
+  const unit = halves ? 'HALF-CHARGE' : 'BOMB';
+  if (lostShield > 0 && lostBombs > 0) return `DROPS ${lostShield} SHIELD + ${lostBombs} ${unit}`;
   if (lostShield > 0) return `DROPS ${lostShield} HELD SHIELD`;
-  if (lostBombs > 0) return `DROPS ${lostBombs} HELD BOMB${lostBombs > 1 ? 'S' : ''}`;
+  if (lostBombs > 0) return `DROPS ${lostBombs} HELD ${unit}${lostBombs > 1 ? 'S' : ''}`;
   return null;
 }
 

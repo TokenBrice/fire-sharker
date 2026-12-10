@@ -66,9 +66,10 @@ const MAGNET_PULL_SPEED_FX = 6_400;
 /** Gold Rush: medals caught above this line (top third of the playfield) advance the chain twice. */
 const GOLD_RUSH_TOP_Y_FX = divTrunc(PLAYFIELD_H_FX, 3);
 
+/** Gold Rush lifts the sortie-multiplier cap by as much as it lifts the medal chain, so the longer chain pays. */
 export function computeSortieMultiplierBps(world: WorldState, registry: ContentRegistry): number {
   const threatCapBps = threatRankDef(registry, world.rules.threatRank).sortieMultCapBps;
-  const capBps = maxInt(world.rules.sortieMultCapBps, threatCapBps);
+  const capBps = maxInt(world.rules.sortieMultCapBps, threatCapBps) + medalChainMaxBps(world) - MEDAL_CHAIN_MAX_BPS;
   return clampInt(
     BPS_ONE + world.economy.medalChainBps + world.economy.grazeMomentumBps - world.economy.shatterDebtBps,
     BPS_ONE,

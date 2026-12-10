@@ -33,6 +33,7 @@ import {
   copyRefitOffer,
   createEmptyPilotHud,
   createEmptyRefitOfferHud,
+  fittedActiveCooldownTicks,
 } from '@app/hudStore';
 import {
   emptyRenderDiagnostics,
@@ -89,6 +90,7 @@ import { upgradeForBit } from '@content/weaponUpgrades';
 import type { WeaponUpgradeId } from '@content/weaponUpgrades';
 import {
   MAX_WEAPON_LEVEL,
+  MEDAL_CHAIN_MAX_BPS,
   SECTOR1_BOSS_TIMEOUT_TICKS,
   SIM_SCHEMA_VERSION,
   SYS_FLAG,
@@ -106,6 +108,7 @@ import {
 import { getEvents, type SimEvent } from '@sim/state/events';
 import { stepWorld } from '@sim/step';
 import { applyDraftCommandToWorld } from '@sim/systems/progression';
+import { medalChainMaxBps } from '@sim/systems/economy';
 import { settleBossOutcome, spawnBoss } from '@sim/systems/boss';
 import type { ReplayFileV4 } from '@sim/replay';
 import {
@@ -2910,7 +2913,7 @@ export class GameController implements GameActions {
       capacitorLockoutTicks: p.capacitorLockoutTicks,
       chargeMintCooldownTicks: p.chargeMintCooldownTicks,
       minChargeRechargeTicks: stats.minRechargeTicks,
-      activeCooldownTicks: Math.max(p.activeCooldownTicks, p.echoCooldownTicks, p.hijackCooldownTicks),
+      activeCooldownTicks: fittedActiveCooldownTicks(stats.systemFlags, p),
       stasisPercent:
         (stats.systemFlags & SYS_FLAG.STASIS_FIELD) !== 0
           ? Math.min(100, Math.floor((p.stasisGauge * 100) / SYSTEM_MODULE_PARAMS.stasisGaugeMax))
@@ -3056,6 +3059,7 @@ export class GameController implements GameActions {
       tick: world?.tick ?? 0,
       score: world?.economy.score ?? 0,
       medalChainBps: world?.economy.medalChainBps ?? 0,
+      medalChainMaxBps: world === null ? MEDAL_CHAIN_MAX_BPS : medalChainMaxBps(world),
       sortieMultiplierBps:
         world === null
           ? 10_000
@@ -3063,7 +3067,9 @@ export class GameController implements GameActions {
               world.economy.medalChainBps,
               world.economy.grazeMomentumBps,
               world.economy.shatterDebtBps,
-              Math.max(world.rules.sortieMultCapBps, getThreatRankDef(world.rules.threatRank).sortieMultCapBps),
+              Math.max(world.rules.sortieMultCapBps, getThreatRankDef(world.rules.threatRank).sortieMultCapBps) +
+                medalChainMaxBps(world) -
+                MEDAL_CHAIN_MAX_BPS,
             ),
       rawMedals: world?.economy.rawMedalsCollected ?? 0,
       extendsAwarded: world?.economy.extendsAwarded ?? 0,
