@@ -119,11 +119,11 @@ describe('piercing slugs vs stacked boss parts (D-032)', () => {
   }, 120_000);
 
   it('Breach Cannon: only the overkill a broken part could not absorb carries into the part behind it', () => {
-    /** Fires one fused volley, then lets the lone slug fly out; returns the HP each part lost. */
+    /** Fires one fused volley, then lets the lone slug fly out (it fizzles at 120 px, so the back part sits 106 px ahead); returns the HP each part lost. */
     const oneSlug = (frontHp: number, withBack: boolean): { front: number; back: number } => {
       const world = makeWorld('wpn_spread', BREACH_CANNON);
       const front = bossPart(world, 270, frontHp);
-      const back = withBack ? bossPart(world, 200) : null;
+      const back = withBack ? bossPart(world, 240) : null;
       stepWorld(world, FOCUS, 0, QUIET);
       const slugs = (world.pools.playerShots as V07ShotSlotView[]).filter((s) => s.active && s.bossPartPierce > 0);
       expect(slugs).toHaveLength(1);

@@ -1118,8 +1118,10 @@ describe('1B smoke — 45 Overhauls across Lv 1..6 emit finite integer shots', (
           expect(Number.isInteger(overhauled.dpsSub)).toBe(true);
           // Hard rail: total boss damage never exceeds base emitted DPS × OVERHAUL_BOSS_BUDGET_BPS.
           expect(overhauled.dpsSub, `${weaponId} Lv${level} mask ${mask}`).toBeLessThanOrEqual(overhauled.budgetSub);
-          // Sanity: no legal build collapses single-target boss DPS below 90 % of baseline.
-          expect(overhauled.dpsSub, `${weaponId} Lv${level} mask ${mask}`).toBeGreaterThanOrEqual(baseline.dpsSub * 0.9);
+          // Sanity: no legal build collapses single-target boss DPS. This harness fires raw volleys without the boss
+          // calibration, so Overhauls v3 costs show here at full strength (Torch unfocused Heat × Aegis Ring = 0.8 × 0.75
+          // = 0.60×); the calibrated [0.85×, 1.60×] band is `tests/sim/v07Balance.test.ts`'s job (D-076).
+          expect(overhauled.dpsSub, `${weaponId} Lv${level} mask ${mask}`).toBeGreaterThanOrEqual(baseline.dpsSub * 0.5);
         }
       }
     }
@@ -1145,6 +1147,18 @@ describe('W8a — two-state boss target (floor → peak by condition, D-076)', (
   };
   const probeShot = (weaponId: WeaponId, mask: number, conditionBps: number): V07ShotSlotView =>
     ({ weaponId, upgradeMask: mask, conditionBps, genDepth: 0, shotBehavior: SHOT_BEHAVIOR.STANDARD }) as unknown as V07ShotSlotView;
+  /** Torch cards pinned at their W8a values (LANCE II/III 0 → share, the rest unconditional, 13_150 ceiling) so the
+   *  arithmetic below does not follow the live seeds. */
+  const W8A_TORCH: Partial<Record<WeaponUpgradeId, readonly [floor: number, peak: number]>> = {
+    wu_flame_lance_1: [600, 600], wu_flame_lance_2: [0, 600], wu_flame_lance_3: [0, 1_000],
+    wu_flame_napalm_1: [400, 400], wu_flame_napalm_2: [500, 500], wu_flame_napalm_3: [800, 800],
+    wu_flame_backdraft_1: [500, 500], wu_flame_backdraft_2: [600, 600], wu_flame_backdraft_3: [800, 800],
+  };
+  const torch = withCards(
+    Object.fromEntries(
+      Object.entries(W8A_TORCH).map(([id, [floor, peak]]) => [id, { bossFloorDeltaBps: floor, bossPeakDeltaBps: peak, bossTargetCeilingBps: 13_150 }]),
+    ),
+  );
 
   it('the sim band clamps are the value twins of the content band [0.85×, 1.60×]', () => {
     expect(OVERHAUL_BOSS_TARGET_MIN_BPS).toBe(OVERHAUL_BOSS_BAND_MIN_BPS);
@@ -1172,17 +1186,17 @@ describe('W8a — two-state boss target (floor → peak by condition, D-076)', (
   });
 
   it('interpolates linearly from floor to peak, clamps the condition to 0..10_000 and keeps the swing under a clipped peak', () => {
-    // Torch LANCE III: floor = the Jet Lance share (1.06×), peak = 1.22×.
+    // Torch LANCE III (pinned W8a values): floor = the Jet Lance share (1.06×), peak = 1.22×.
     const lance = fam(0, 3);
-    expect(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', lance)).toBe(10_600);
-    expect(overhaulBossPeakTargetBps(TABLES, 'wpn_flame', lance)).toBe(12_200);
-    expect(overhaulBossTargetBps(TABLES, 'wpn_flame', lance, 2_500)).toBe(11_000);
-    expect(overhaulBossTargetBps(TABLES, 'wpn_flame', lance, -40)).toBe(10_600);
-    expect(overhaulBossTargetBps(TABLES, 'wpn_flame', lance, 99_999)).toBe(12_200);
+    expect(overhaulBossFloorTargetBps(torch, 'wpn_flame', lance)).toBe(10_600);
+    expect(overhaulBossPeakTargetBps(torch, 'wpn_flame', lance)).toBe(12_200);
+    expect(overhaulBossTargetBps(torch, 'wpn_flame', lance, 2_500)).toBe(11_000);
+    expect(overhaulBossTargetBps(torch, 'wpn_flame', lance, -40)).toBe(10_600);
+    expect(overhaulBossTargetBps(torch, 'wpn_flame', lance, 99_999)).toBe(12_200);
     // LANCE III + BACKDRAFT II declares Σ peak 3_300 over the 13_150 ceiling: the floor keeps its 1_600 distance.
     const clipped = lance | fam(2, 2);
-    expect(overhaulBossPeakTargetBps(TABLES, 'wpn_flame', clipped)).toBe(13_150);
-    expect(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', clipped)).toBe(11_550);
+    expect(overhaulBossPeakTargetBps(torch, 'wpn_flame', clipped)).toBe(13_150);
+    expect(overhaulBossFloorTargetBps(torch, 'wpn_flame', clipped)).toBe(11_550);
     // Signed deltas: a cost may take the floor under 1.00×, never under the 0.85× band floor; peaks stop at 1.60×.
     const tables = withCards({
       ...Object.fromEntries(WEAPON_UPGRADES_BY_WEAPON.wpn_spread.map((id) => [id, { bossTargetCeilingBps: 16_000 }])),
@@ -1222,11 +1236,12 @@ describe('W8a — two-state boss target (floor → peak by condition, D-076)', (
   });
 
   it('condition damage factor: unchanged at the peak or when floor == peak, else dmg × T(condition) / T(peak)', () => {
-    const { ctx, p, world } = makeWorld('wpn_flame', 6, 0);
+    const { p, world } = makeWorld('wpn_flame', 6, 0);
+    const ctx = getOverhaulContext(world, torch);
     const part = world.pools.enemies[allocBossEnemy(world)]! as EnemySlot;
     part.bossPartId = BOSS_PART_ID;
     const base = createBaseWeaponBehavior(() => 1);
-    // Every unconditional card (floor == peak): no change at any condition.
+    // Every unconditional card (floor == peak, pinned W8a Torch values): no change at any condition.
     for (const c of [0, 5_000, BPS_ONE]) {
       expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', fam(1, 3), c), part, 12_345)).toBe(12_345);
       expect(overhaulBossConditionDamageSub(ctx, base, p, probeShot('wpn_flame', 0, c), part, 12_345)).toBe(12_345);

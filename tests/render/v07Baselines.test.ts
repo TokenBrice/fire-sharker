@@ -257,7 +257,9 @@ function measure2pLv6Coverage(p1Weapon: WeaponId, p2Weapon: WeaponId, p1Mask = 0
  * builds with 2 escort micros per salvo and up to 10 picket micros: Wasp 8,458 -> 8,971 px = 9.23%, base unchanged;
  * Fire Shark: no unfocused, unbombed card widens a lane and Hydra's wider sweep leaves the playfield sooner, so every
  * Fire Shark build sits at or below base: Fire Shark 32,926 -> 32,421, Bulwark+Fire Shark 24,339 -> 23,694, both now
- * the base pin; the mirror stays the headline, 16.64 pp under the ceiling).
+ * the base pin; Torch Bulwark: the −15% Scorched Earth reach and −25% Aegis Ring cone leave every Capstone build at or
+ * under the plain Lv 6 footprint, Bulwark 16,003 -> 14,605 = base; the Fire Shark mirror stays the headline, 16.64 pp
+ * under the ceiling).
  */
 const COVERAGE_ROWS: readonly (readonly [
   label: string,
@@ -267,7 +269,7 @@ const COVERAGE_ROWS: readonly (readonly [
   rowMaxPx: number,
 ])[] = [
   ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_083],
-  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 16_003],
+  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 14_605],
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_332, 22_671],
   ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_971],
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 32_421, 32_421],
