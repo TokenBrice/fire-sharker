@@ -19,15 +19,15 @@ Unchanged: 3 families × 3 ranks per plane, 5 Overhaul picks, ≤ 1 Capstone, de
 
 | Wave | Seat | Branch | Model | Port | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| W1 | **F1a — Modules & economy** | `refit-v2/w1-modules` | Opus 5.5 high | 47411 | plan commit |
-| W1 | **F1b — Overhaul core & sim state** | `refit-v2/w1-overhaul-core` | Opus 5.5 high | 47412 | plan commit |
+| W1 | **F1a — Modules & economy** | `refit-v2-w1-modules` | Opus 5.5 high | 47411 | plan commit |
+| W1 | **F1b — Overhaul core & sim state** | `refit-v2-w1-overhaul-core` | Opus 5.5 high | 47412 | plan commit |
 | W1→ | Integrator merges F1b then F1a, resolves conflicts, re-freezes, records SHA | `refit-v2` | — | — | F1a, F1b |
-| W2 | **M2 — Actives, Warheads, Salvage** | `refit-v2/w2-actives` | Opus 5.5 high | 47421 | W1 merge |
-| W2 | **WS — Cyan Shrike Overhauls** | `refit-v2/w2-spread` | Opus 5.5 high | 47422 | W1 merge |
-| W2 | **WF — Torch Bulwark Overhauls** | `refit-v2/w2-flame` | Opus 5.5 high | 47423 | W1 merge |
-| W2 | **WB — Prism Lancer Overhauls** | `refit-v2/w2-beam` | Opus 5.5 high | 47424 | W1 merge |
-| W2 | **WW — Volt Wasp Overhauls** | `refit-v2/w2-seeker` | Opus 5.5 high | 47425 | W1 merge |
-| W2 | **WK — Fire Shark Overhauls** | `refit-v2/w2-flamer` | Opus 5.5 high | 47426 | W1 merge |
+| W2 | **M2 — Actives, Warheads, Salvage** | `refit-v2-w2-actives` | Opus 5.5 high | 47421 | W1 merge |
+| W2 | **WS — Cyan Shrike Overhauls** | `refit-v2-w2-spread` | Opus 5.5 high | 47422 | W1 merge |
+| W2 | **WF — Torch Bulwark Overhauls** | `refit-v2-w2-flame` | Opus 5.5 high | 47423 | W1 merge |
+| W2 | **WB — Prism Lancer Overhauls** | `refit-v2-w2-beam` | Opus 5.5 high | 47424 | W1 merge |
+| W2 | **WW — Volt Wasp Overhauls** | `refit-v2-w2-seeker` | Opus 5.5 high | 47425 | W1 merge |
+| W2 | **WK — Fire Shark Overhauls** | `refit-v2-w2-flamer` | Opus 5.5 high | 47426 | W1 merge |
 | W3 | Integrator: merge W2, calibrate, re-freeze, docs (`CORE_DESIGN.md`, ledger), `verify:v1` | `refit-v2` | — | — | all W2 |
 | W4 | Council review (read-only, 5 seats) → integrator fixes → `verify:v1` | `refit-v2` | council | — | W3 |
 
