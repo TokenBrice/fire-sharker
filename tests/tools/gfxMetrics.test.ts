@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { checkFrame, computeMetrics, frameTag, type RgbaImage } from '../../tools/gfx/metrics.mjs';
 import { decodePng, encodePng, resampleNearest } from '../../tools/gfx/png.mjs';
 
@@ -91,6 +95,20 @@ describe('gfx --assert checks (plan §3.3 tests 1-4)', () => {
     expect(frameTag('classic-s2-mid').type).toBe('open-sea');
     expect(frameTag('classic-s2-boss').type).toBe('skip');
     expect(frameTag('unknown-frame').type).toBe('skip');
+  });
+
+  it.each([
+    { names: [], status: 1 },
+    { names: ['unknown-canvas', 'classic-s2-boss-canvas'], status: 1 },
+    { names: ['classic-s2-boss-canvas', 'classic-s3-start-canvas'], status: 0 },
+  ])('returns exit status $status for $names', ({ names, status }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'gfx-metrics-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const red = encodePng(image(1, 1, () => [255, 0, 0]));
+    for (const name of names) writeFileSync(join(dir, `${name}.png`), red);
+    const result = spawnSync(process.execPath, ['tools/gfx/metrics.mjs', dir, '--assert'], { encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(status);
+    if (status === 1) expect(result.stderr).toContain('no applicable tagged frames found');
   });
 
   it('passes a Fire-Shark-like land frame and fails the grey-clamped baseline look', () => {

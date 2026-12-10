@@ -13,6 +13,11 @@ Flags: `--out dir`, `--port 4195` (own `vite preview`; 4173 refused), `--seed 7`
 (legacy 10x scroll, piles enemies up), `--query ...` (optional page query, e.g. `crt=off` or `graphics=high`; the legacy `?v8art=0` opt-out was removed in Phase 6), `--weapon wpn_flamer` (P1 plane = weapon; default MK-I Fire Shark). Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s6`.
 Files: `<stage>-<cp>-canvas.png` (playfield), `-page.png` (whole page), `-film-NN-canvas.png`, `manifest.json` (tick, segment, scroll).
 
+Capture requires a free preview port and a build at least as recent as every file in `src/` and `assets/`.
+Run `pnpm build` to refresh it, or pass `--allow-stale` to inspect an older build deliberately.
+Capture continues after a checkpoint error and records errors in the manifest's `failures` array.
+It exits 1 if any checkpoint fails, any requested canvas, page, or filmstrip PNG is missing, or the selection has no applicable checkpoints (Classic S1 has no boss capture).
+
 The page clock is frozen and stepped by hand (Playwright fake timers), so the same seed and checkpoint give byte-identical PNGs.
 Mid/late on Classic stages teleport the scroll cursor instead of fast-forwarding (no wave pile-up; waves in the skipped span do not spawn).
 The pilot is invulnerable and auto-picks the first card of any Refit Bay draft. Driven through the v0.7 debug bridge `window.__FIRE_SHARKER__` (`src/app/debugBridge.ts`).
@@ -25,6 +30,7 @@ pnpm gfx:metrics -- <dir> --assert        # plan §3.3 tests 1-4 per tagged fram
 Per frame on the playfield resampled to 270x360 (refs: 240x210 native crop): S mean/p90, V p05/p95, %V>0.6, colours for 95% (3-bit),
 unique colours, macro/micro σV and ratio, macro chroma σ. `--match` selects files (default `canvas`). Frame tags for `--assert`
 (mixed-land / open-sea / industrial / bright) live in `STAGE_TAGS` and `OPEN_SEA` in `metrics.mjs`; boss frames are skipped.
+`--assert` exits 1 if no matching, tagged non-boss frame is available to check.
 `computeMetrics(img, { mask })` has a marked sprite-mask hook (per-pixel stats only); masks are not generated yet.
 Test 4's "≤ 48 authored colours per stage" is content-level, not frame-measurable, and is not checked here.
 

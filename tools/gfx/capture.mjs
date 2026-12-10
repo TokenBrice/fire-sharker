@@ -6,6 +6,7 @@
 //     [--checkpoints start,mid,late,boss] [--viewport 1920x1080] [--port 4195] [--seed 7]
 //     [--filmstrip N --step TICKS --filmstrip-at mid]   N consecutive frames TICKS sim ticks apart (deterministic clock)
 //     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
+//     [--allow-stale]    use an existing build even if src/ or assets/ has newer files
 //     [--query crt=off]  optional URL query string passed to the page (e.g. crt=off, graphics=high)
 //     [--hold-fire]      pilot does not shoot (judge unit art without hit-flash and kills)
 //     [--weapon wpn_flamer]  P1 plane (= weapon, v0.7 weapon-bound planes). Default wpn_flamer (MK-I Fire Shark,
@@ -14,10 +15,10 @@
 //                        every pilot (debug-bridge world write: `players[i].upgradeMask`; card bits from content/weaponUpgrades).
 // Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).
 import { chromium } from '@playwright/test';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { preview } from 'vite';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CANVAS = '[data-testid="playfield-mount"] canvas';
@@ -28,9 +29,12 @@ const RUNUP_TICKS = 120; // natural play after a scroll teleport so waves are in
 
 /** Checkpoint -> launch recipe. Classic stages are one long scroll_map (segment 0, then boss = segment 1); Core stages are 8 segments (boss = 7). */
 function recipe(short, cp) {
+  if (!CLASSIC.includes(short) && !CORE_SHORT.includes(short)) throw new Error(`unknown stage: ${short}`);
+  const customScroll = short.startsWith('classic') && /^at\d+(\.\d+)?$/.test(cp);
+  if (!customScroll && !['start', 'mid', 'late', 'boss'].includes(cp)) throw new Error(`unknown checkpoint: ${cp}`);
   if (short.startsWith('classic')) {
     if (cp === 'boss') return short === 'classic-s1' ? null : { seg: 1, scrollPx: 0, wait: 360 };
-    if (cp.startsWith('at')) return { seg: 0, scrollPx: Number(cp.slice(2)), wait: RUNUP_TICKS }; // e.g. at1750: custom scroll px
+    if (customScroll) return { seg: 0, scrollPx: Number(cp.slice(2)), wait: RUNUP_TICKS }; // e.g. at1750: custom scroll px
     return { seg: 0, scrollPx: { start: 0, mid: 1600, late: 3200 }[cp], wait: cp === 'start' ? 150 : RUNUP_TICKS };
   }
   // Core stages: give mid (seg 3) and late (seg 5) distinct natural world-scroll offsets (1500 px and 3900 px)
@@ -48,7 +52,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith('--')) continue;
     const k = argv[i].slice(2);
-    o[k] = k === 'fast-forward' || k === 'hold-fire' ? true : argv[++i];
+    o[k] = ['fast-forward', 'hold-fire', 'allow-stale'].includes(k) ? true : argv[++i];
   }
   o.port = Number(o.port); o.seed = Number(o.seed); o.step = Number(o.step); o.filmstrip = Number(o.filmstrip ?? 0);
   if (o.port === 4173) throw new Error('port 4173 is reserved for the dev/test server; pick another (default 4195)');
@@ -59,23 +63,33 @@ function parseArgs(argv) {
   return o;
 }
 
-async function startPreview(port) {
-  if (!existsSync(join(ROOT, 'dist/index.html'))) throw new Error('dist/ missing: run `pnpm build` first');
-  const proc = spawn(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), 'preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { cwd: ROOT, stdio: 'ignore' });
-  for (let i = 0; i < 100; i++) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/`)).ok) return proc; } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 100));
+function checkBuild(allowStale) {
+  const build = statSync(join(ROOT, 'dist/index.html'), { throwIfNoEntry: false });
+  if (!build?.isFile()) throw new Error('dist/ missing: run `pnpm build` first');
+  if (allowStale) return;
+  for (const dir of ['src', 'assets']) {
+    for (const file of readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })) {
+      if (file.isFile() && statSync(join(file.parentPath, file.name)).mtimeMs > build.mtimeMs) {
+        throw new Error(`dist/ older than ${file.name}: run \`pnpm build\` first`);
+      }
+    }
   }
-  proc.kill();
-  throw new Error(`vite preview did not come up on port ${port} (busy?)`);
 }
 
 const o = parseArgs(process.argv.slice(2).filter((a) => a !== '--'));
+checkBuild(o['allow-stale']);
 mkdirSync(o.out, { recursive: true });
-const server = await startPreview(o.port);
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
-const manifest = { label: o.label, viewport: o.viewport, seed: o.seed, weapon: o.weapon, query: o.query, mode: o['fast-forward'] ? 'fast-forward' : 'teleport', frames: [] };
+const server = await preview({ root: ROOT, preview: { host: '127.0.0.1', port: o.port, strictPort: true } });
+const manifest = { label: o.label, viewport: o.viewport, seed: o.seed, weapon: o.weapon, query: o.query, mode: o['fast-forward'] ? 'fast-forward' : 'teleport', frames: [], failures: [] };
+const expectedFiles = [];
+function fail(message) {
+  manifest.failures.push(message);
+  console.error('FAIL', message);
+  process.exitCode = 1;
+}
+let browser;
 try {
+  browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
   // The page clock is frozen (Playwright fake timers) and advanced by hand, so every run of a (stage, checkpoint, seed) lands on
   // the same sim tick and the same frame regardless of machine speed. The loop is driven at 16 ms/frame, ~0.96 sim ticks/frame.
   const page = await browser.newPage({ viewport: { width: o.vw, height: o.vh } });
@@ -139,6 +153,13 @@ try {
       try {
         const r = recipe(short, cp);
         if (!r) continue;
+        const name = `${short}-${cp}`;
+        expectedFiles.push(`${name}-canvas.png`, `${name}-page.png`);
+        const filmstrip = [];
+        if (cp === o['filmstrip-at']) {
+          for (let f = 0; f < o.filmstrip; f++) filmstrip.push(`${name}-film-${String(f).padStart(2, '0')}-canvas.png`);
+          expectedFiles.push(...filmstrip);
+        }
         if (r.corePreScrollPx) {
           // Launch seg 0, advance totalScrollPxFx to the natural arrival distance, step 2 frames so the terrain field
           // records seg 0 at that worldY, then switch to r.seg so transitionWorldY = corePreScrollPx + 360.
@@ -162,21 +183,27 @@ try {
         }
         await tickTo((await worldTick()) + (o.wait ? Number(o.wait) : r.wait)); // --wait <ticks> overrides the recipe
         await page.clock.runFor(16); // let the last render land
-        const name = `${short}-${cp}`;
         await shot(name);
-        if (o.filmstrip > 0 && cp === o['filmstrip-at']) {
+        if (filmstrip.length) {
           // Frames are `step` sim ticks apart, on the same frozen clock.
-          for (let f = 0; f < o.filmstrip; f++) {
+          for (const file of filmstrip) {
             await tickTo((await worldTick()) + o.step);
-            await page.locator(CANVAS).screenshot({ path: join(o.out, `${name}-film-${String(f).padStart(2, '0')}-canvas.png`) });
+            await page.locator(CANVAS).screenshot({ path: join(o.out, file) });
           }
           console.log(`${name}: ${o.filmstrip} filmstrip frames, ${o.step} ticks apart`, JSON.stringify(await info()));
         }
-      } catch (e) { console.log('FAIL', short, cp, String(e.message).split('\n')[0]); }
+      } catch (e) { fail(`${short} ${cp}: ${e.message}`); }
     }
   }
-} finally {
+  if (!expectedFiles.length && !manifest.failures.length) fail('no applicable capture checkpoints');
+  for (const file of expectedFiles) {
+    if (!statSync(join(o.out, file), { throwIfNoEntry: false })?.isFile()) fail(`missing ${file}`);
+  }
+} catch (e) {
+  fail(e.message);
+}
+try {
   writeFileSync(join(o.out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-  await browser.close();
-  server.kill();
+} finally {
+  await Promise.all([browser?.close(), server.close()]);
 }

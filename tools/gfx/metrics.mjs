@@ -170,10 +170,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (opt.md) writeFileSync(opt.md, `${md}\n`);
   if (opt.json) writeFileSync(opt.json, `${JSON.stringify(rows, null, 2)}\n`);
   if (opt.assert) {
-    let bad = 0;
+    let checked = 0, bad = 0;
     for (const r of ours) {
-      const fails = checkFrame(r.metrics, frameTag(r.name));
+      const tag = frameTag(r.name);
+      if (tag.type === 'skip') continue;
+      checked++;
+      const fails = checkFrame(r.metrics, tag);
       if (fails.length) { bad++; console.error(`FAIL ${r.name}: ${fails.join('; ')}`); }
+    }
+    if (checked === 0) {
+      console.error('no applicable tagged frames found');
+      process.exit(1);
     }
     console.error(bad ? `${bad} frame(s) failed plan §3.3 tests 1-4` : 'all tagged frames pass plan §3.3 tests 1-4');
     process.exit(bad ? 1 : 0);
