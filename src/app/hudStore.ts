@@ -333,6 +333,7 @@ export interface GameActions {
   abortToFlightDeck(): void;
   /** Return to the Flight Deck (post-Debrief). */
   openTitle(): void;
+  setTouchMask(mask: number | null): void;
   setPaused(paused: boolean): void;
   /** Refit Bay command → `applyDraftCommandToWorld` (replay-recorded). */
   submitDraftCommand(pilot: 0 | 1, action: DraftAction): void;

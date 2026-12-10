@@ -15,7 +15,8 @@
  * `mapKeyToIntent`, `dualCursorReducer`) so it is fully unit-testable.
  */
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type RefObject } from 'react';
-import { ensureModalityListeners, noteNavIntent, notePointerMove } from './inputModality';
+import { prefersTouchLayout } from '../useTouchLayout';
+import { getModality, ensureModalityListeners, noteNavIntent, notePointerMove } from './inputModality';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types & constants
@@ -994,6 +995,8 @@ export function useFocusNav(options: FocusNavOptions): FocusNavResult {
     const el = els.current.get(focusedIndex);
     if (!el || typeof document === 'undefined') return;
     if (document.activeElement !== el) el.focus({ preventScroll: true });
+    // Preserve the reader's scroll position when a touch menu opens or its cards expand.
+    if (prefersTouchLayout() && getModality() === 'pointer') return;
     if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [enabled, manageFocus, focusedIndex]);
 

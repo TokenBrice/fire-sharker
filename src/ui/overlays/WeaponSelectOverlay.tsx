@@ -48,6 +48,7 @@ import {
   markV8AttractDismissed,
   shouldStartV8Attract,
 } from './V8TitleStage'; // g9 + q1
+import { useTouchLayout } from '../useTouchLayout';
 
 export interface WeaponSelectOverlayProps {
   readonly snapshot: HudSnapshot;
@@ -143,6 +144,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
   const [practicePhase, setPracticePhase] = useState<1 | 2 | 3>(1);
   const [useLastBuild, setUseLastBuild] = useState(false);
   const [kitSel, setKitSel] = useState<KitSel>({ p1: {}, p2: {} });
+  const touch = useTouchLayout();
   const [soloPick, setSoloPick] = useState<number>(() => Math.max(0, WEAPON_PLANE_ORDER.indexOf(profile.lastP1Weapon)));
   const [p1InDeck, setP1InDeck] = useState(() => !hasCheckpoint);
   const [hover, setHover] = useState<number | null>(null);
@@ -450,7 +452,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
     const weaponId = WEAPON_PLANE_ORDER[i] as WeaponId;
     if (!coop) {
       setSoloPick(i);
-      launch(weaponId);
+      if (!touch) launch(weaponId);
       return;
     }
     // Pointer / P1 confirm on a card: move P1 there (unless locked) and toggle READY.
@@ -821,6 +823,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions }: WeaponSelectOverla
             return (
               <PlaneCard
                 key={id}
+                touch={touch && !coop}
                 weaponId={id}
                 index={i}
                 coop={coop}
@@ -966,6 +969,7 @@ export interface PlaneLoadoutLine {
 }
 
 function PlaneCard(p: {
+  readonly touch: boolean;
   readonly weaponId: WeaponId;
   readonly index: number;
   readonly coop: boolean;
@@ -1017,6 +1021,13 @@ function PlaneCard(p: {
       onPointerEnter={() => p.onHover(true)}
       onPointerLeave={() => p.onHover(false)}
     >
+      {p.touch && (
+        <NavButton nav={p.nav} testId={`weapon-${id}`} className="fs-touch-plane"
+          pressed={p.p1Here} onActivate={p.onActivate} ariaLabel={`Select ${plane.displayName}`}>
+          <span>{plane.callsign.toUpperCase()}</span>
+          <span>{p.p1Here ? 'SELECTED' : plane.pillarLabel}</span>
+        </NavButton>
+      )}
       <header className="fs-wcard-head">
         <span className="fs-wcard-idx">{String(p.index + 1).padStart(2, '0')}</span>
         <span className="fs-wcard-titles">
@@ -1107,7 +1118,7 @@ function PlaneCard(p: {
           )}
         </div>
       )}
-      <NavButton
+      {!p.touch && <NavButton
         nav={p.nav}
         disabled={p.blocked}
         onActivate={p.onActivate}
@@ -1128,7 +1139,7 @@ function PlaneCard(p: {
             <Icon name="play" size={12} /> LAUNCH
           </>
         )}
-      </NavButton>
+      </NavButton>}
     </article>
   );
 }

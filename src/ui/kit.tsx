@@ -266,7 +266,10 @@ export function NavButton(p: NavButtonProps) {
       ref={ref}
       tabIndex={tabIndex}
       onFocus={onFocus}
-      onPointerMove={onPointerMove}
+      onPointerMove={(e) => {
+        // Swiping through a touch menu must not change the selected aircraft or setting.
+        if (e.pointerType !== 'touch') onPointerMove(e);
+      }}
       data-nav-index={p.nav['data-nav-index']}
       data-focused={p.nav['data-focused']}
       data-nav-zone={p.nav['data-nav-zone']}

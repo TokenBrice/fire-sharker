@@ -34,6 +34,7 @@ function mockActions(): GameActions {
     retrySectorLoad: vi.fn(noop),
     continueWithDegradedAssets: vi.fn(noop),
     openTitle: vi.fn(noop),
+    setTouchMask: vi.fn(),
     setPaused: vi.fn(noop),
     submitDraftCommand: vi.fn(noop),
     setCoopMode: vi.fn(noop),

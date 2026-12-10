@@ -4,6 +4,7 @@ import { CombatFrame } from './ui/hud/CombatFrame';
 import { CombatOverlays } from './ui/overlays/CombatOverlays';
 import { WeaponSelectOverlay } from './ui/overlays/WeaponSelectOverlay';
 import './ui/styles/arcade.css';
+import './ui/styles/touch.css';
 
 export function App() {
   const [controller] = useState(() => new GameController());

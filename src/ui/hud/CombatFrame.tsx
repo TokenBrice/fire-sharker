@@ -40,6 +40,8 @@ import { BezelBadges } from './BezelBadges';
 import { V8WingCabinet, resolveActiveBossDossier } from './V8WingCabinet'; // p6 (#18) + R2-1C
 import { activeOverlay } from '../overlays/visibility';
 import '../styles/r2Presentation.css';
+import { TouchControls } from './TouchControls';
+import { useTouchLayout } from '../useTouchLayout';
 
 export interface CombatFrameProps {
   readonly snapshot: HudSnapshot;
@@ -750,6 +752,7 @@ function DevReadout({ s }: { readonly s: HudSnapshot }) {
 
 export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: CombatFrameProps) {
   const wellRef = useRef<HTMLDivElement | null>(null);
+  const touch = useTouchLayout();
   const settings = s.profileV4.settings;
   const displayFit = usePlayfieldDisplay(wellRef, settings.displayScaleMode);
   const coop = s.mode === 'coop';
@@ -769,7 +772,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
       data-reduced-flash={settings.reducedFlash ? 'on' : 'off'}
       data-cvd={settings.colorBlindMode}
     >
-      <aside className="fs-wing fs-wing-left" aria-label={coop ? 'Player 1 wing' : 'Score wing'}>
+      {(!touch || coop) && <aside className="fs-wing fs-wing-left" aria-label={coop ? 'Player 1 wing' : 'Score wing'}>
         <header className="fs-wing-cap">
           <span className="fs-marquee-logo" aria-label="Fire Sharker">
             FIRE<em>SHARKER</em>
@@ -818,7 +821,21 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
           ) : null}
           <BezelBadges snapshot={s} actions={actions} />
         </div>
-      </aside>
+      </aside>}
+
+      {touch && !coop && (
+        <>
+          <header className="fs-touch-hud">
+            <span>Lives <b>{p1.lives}</b></span>
+            <span>Bombs <b>{p1.bombs}</b></span>
+            <span className="fs-touch-score" aria-label={`Score ${s.score}`}>{formatCount(s.score)}</span>
+            <button type="button" disabled={modalOpen} onClick={() => actions.setPaused(true)}>Pause</button>
+            {wingCaption && <span className="fs-touch-caption" role="status">{wingCaption}</span>}
+            <BezelBadges snapshot={s} actions={actions} />
+          </header>
+          {!modalOpen && <TouchControls pilot={p1} setMask={actions.setTouchMask} />}
+        </>
+      )}
 
       <main className="fs-stage">
         <div className="fs-well" ref={wellRef}>
@@ -836,7 +853,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
         </div>
       </main>
 
-      <aside className="fs-wing fs-wing-right" aria-label={coop ? 'Player 2 wing' : 'Player 1 wing'}>
+      {(!touch || coop) && <aside className="fs-wing fs-wing-right" aria-label={coop ? 'Player 2 wing' : 'Player 1 wing'}>
         <header className="fs-wing-cap is-right">
           <button
             type="button"
@@ -875,7 +892,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
           coop={coop}
           bossActive={s.boss.active}
         />
-      </aside>
+      </aside>}
 
       <div className="fs-overlay-slot">{children}</div>
     </div>
