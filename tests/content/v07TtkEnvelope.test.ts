@@ -460,21 +460,23 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     }
   });
 
-  it('pins the locked envelope extremes (Core 33.45–68.17 s, Classic C2–C9 15.05–69.87 s, C10 finale max 105.68 s)', () => {
+  it('pins the locked envelope extremes (Core 28.67–68.93 s, Classic C2–C9 15.05–69.87 s, C10 finale max 106.86 s)', () => {
     const extremes = (campaign: Campaign, cells: readonly GateCell[] = GATE.filter((c) => !isC10Finale(c))): readonly [GateCell, GateCell] => {
       const sorted = [...cells.filter((c) => c.campaign === campaign)].sort((a, b) => a.ttkSec - b.ttkSec);
       return [sorted[0]!, sorted[sorted.length - 1]!];
     };
     const [coreMin, coreMax] = extremes('core');
-    expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(33.45, 2); // Refit v2: Shrike peak K 1.26 (was 33.18)
-    expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.17, 2);
+    // Overhauls v3 W8b Fire Shark: peak K 1.53 at S5 (was 33.45, Shrike peak K 1.26); floor K 0.955 at S6 (was 68.17).
+    expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(28.67, 2);
+    expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.93, 2);
     const [classicMin, classicMax] = extremes('classic');
     expect(classicMin.ttkSec, classicMin.label).toBeCloseTo(15.05, 2);
     expect(classicMax.ttkSec, classicMax.label).toBeCloseTo(69.87, 2);
     const finale = GATE.filter(isC10Finale);
     expect(finale).toHaveLength(60);
     const [, finaleMax] = extremes('classic', finale);
-    expect(finaleMax.ttkSec, finaleMax.label).toBeCloseTo(105.68, 2); // v0.9 g1: was 88.27 (HP 22_300)
+    // Overhauls v3 W8b: Fire Shark solo T5 floor K 0.955 (was 105.68, Wasp Arcade Pure; v0.9 g1: was 88.27 at HP 22_300).
+    expect(finaleMax.ttkSec, finaleMax.label).toBeCloseTo(106.86, 2);
   });
 
   it('band ordering: K_peak never slower than K_min, 2P never slower than solo, T5 never faster than T0', () => {
