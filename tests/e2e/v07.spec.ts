@@ -3,14 +3,14 @@
 //   v07-E1  V1 / V2 / V3 → V4 IndexedDB upgrade (non-destructive, settings + boss progress preserved)
 //   v07-E2  1P & 2P Flight Deck at 1280×720 (≤ 696 px frame, zero scroll, 6 zones, SWAP P1/P2 INPUTS)
 //   v07-E3  5 weapon-bound aircraft (hitbox, chassis rule, live combat launch per plane)
-//   v07-E4  2P Combined Refit Bay (Overhaul → Module → Crate, ≤ 572 px, per-pilot reroll, 8-bay 2×4 SWAP)
+//   v07-E4  2P Combined Refit Bay (Overhaul → Module → Crate, ≤ 572 px, per-pilot reroll, 6-bay 2×3 SWAP)
 //   v07-E5  Drop-In Doctrine Kit + Boss Practice "My Last Build" (0 tick-0 modals)
 //   v07-E6  Arcade Pure suppresses every Refit (crate + post-boss bay)
 //   v07-E7  Classic 10-Stage boots Stage 1 AIRBASE ASSAULT takeoff (9 Refit pauses)
 import { test, expect, type Page } from '@playwright/test';
 import type { WeaponId } from '../../src/content/types';
 import { WEAPON_PLANE_ORDER, WEAPON_PLANES } from '../../src/content/weaponPlanes';
-import { SYSTEM_MODULE_ORDER, SYSTEM_MODULES, moduleMaskBit, type SystemModuleId } from '../../src/content/systemModules';
+import { MAX_SYSTEM_MODULES, SYSTEM_MODULE_ORDER, SYSTEM_MODULES, isActiveModule, moduleMaskBit, type SystemModuleId } from '../../src/content/systemModules';
 import { DOCTRINE_KIT_ORDER, DOCTRINE_KITS, type DoctrineKitId } from '../../src/content/doctrineKits';
 import { CLASSIC_REFIT_PAUSES, CLASSIC_REFIT_SCHEDULE } from '../../src/content/draftSchedule';
 
@@ -649,16 +649,16 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
   /* v07-E4 — 2P Combined Refit Bay                                      */
   /* ------------------------------------------------------------------ */
 
-  test('v07-E4: 2P Combined Refit Bay (Overhaul -> Module -> Crate) <= 572 px, Overhaul hides Reroll, per-pilot Module reroll, 8-bay inline 2x4 SWAP <= 572 px', async ({
+  test('v07-E4: 2P Combined Refit Bay (Overhaul -> Module -> Crate) <= 572 px, Overhaul hides Reroll, per-pilot Module reroll, 6-bay inline 2x3 SWAP <= 572 px', async ({
     page,
   }) => {
     test.setTimeout(120_000);
     const collectors = attachStrictCollectors(page);
     await bootFlightDeck(page);
 
-    // P1 = MK-I Fire Shark with all 8 bays pre-filled (chassis-legal `any` modules); P2 = PL-7 Prism Lancer, empty bays.
-    const fullBays = SYSTEM_MODULE_ORDER.filter((id) => SYSTEM_MODULES[id].eligibility === 'any').slice(0, 8);
-    expect(fullBays).toHaveLength(8);
+    // P1 = MK-I Fire Shark with all 6 bays pre-filled (chassis-legal `any` Passives, no Active); P2 = PL-7 Prism Lancer, empty bays.
+    const fullBays = SYSTEM_MODULE_ORDER.filter((id) => SYSTEM_MODULES[id].eligibility === 'any' && !isActiveModule(id)).slice(0, MAX_SYSTEM_MODULES);
+    expect(fullBays).toHaveLength(MAX_SYSTEM_MODULES);
     const fullMask = fullBays.reduce((m, id) => (m | moduleMaskBit(id)) >>> 0, 0);
 
     await page.evaluate((segmentIndex) => {
@@ -778,13 +778,13 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
     await dispatch(1, 'pick_0');
     await page.waitForFunction(() => window.__FIRE_SHARKER__!.getHud().refitOffer.pilots[1].slotIndex === 2);
 
-    // ── 8 bays full: P1's pick opens the inline 2×4 SWAP drawer ──
+    // ── 6 bays full: P1's pick opens the inline 2×3 SWAP drawer ──
     const incoming = afterP1.p1[0]!;
     await dispatch(0, 'pick_0');
     await expect(page.getByTestId('refit-pane-p1')).toHaveAttribute('data-pane', 'swap');
     await expect(page.getByTestId('refit-swap-p1')).toBeVisible();
     const bayButtons = page.locator('[data-testid^="refit-bay-p1-"]');
-    await expect(bayButtons).toHaveCount(8);
+    await expect(bayButtons).toHaveCount(MAX_SYSTEM_MODULES);
     const grid = await bayButtons.evaluateAll((els) =>
       els.map((el) => {
         const r = el.getBoundingClientRect();
@@ -792,15 +792,15 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
       }),
     );
     expect(new Set(grid.map((g) => g.top)).size, 'SWAP drawer has 2 rows').toBe(2);
-    expect(new Set(grid.map((g) => g.left)).size, 'SWAP drawer has 4 columns').toBe(4);
+    expect(new Set(grid.map((g) => g.left)).size, 'SWAP drawer has 3 columns').toBe(3);
     await expect(page.getByTestId('refit-swap-skip-p1')).toBeVisible();
     await expect(page.getByTestId('refit-swap-cancel-p1')).toBeVisible();
-    await assertBayFits('8-bay SWAP drawer');
+    await assertBayFits('6-bay SWAP drawer');
 
     await dispatch(0, 'swap_0');
     await page.waitForFunction(() => window.__FIRE_SHARKER__!.getHud().refitOffer.pilots[0].slotIndex === 2);
     const swapped = await page.evaluate(() => [...window.__FIRE_SHARKER__!.getHud().pilots[0].modules]);
-    expect(swapped).toHaveLength(8);
+    expect(swapped).toHaveLength(MAX_SYSTEM_MODULES);
     expect(swapped[0]).toBe(incoming);
     expect(swapped.slice(1)).toEqual(fullBays.slice(1));
 
@@ -813,7 +813,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
     await expect(page.getByTestId('refit-pane-p1')).toHaveAttribute('data-pane', 'cards');
     await dispatch(0, 'pick_0');
     await expect(page.getByTestId('refit-pane-p1')).toHaveAttribute('data-pane', 'swap');
-    await assertBayFits('8-bay SWAP drawer (crate)');
+    await assertBayFits('6-bay SWAP drawer (crate)');
     await dispatch(0, 'swap_skip');
     await expect(refitBay).toBeHidden({ timeout: 5_000 });
 
@@ -826,7 +826,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
         p2Modules: snap.pilots[1].modules.length,
       };
     });
-    expect(post).toEqual({ phase: 'Playing', sectorId: 'sec_2_azure_armada', p1Modules: 8, p2Modules: 2 });
+    expect(post).toEqual({ phase: 'Playing', sectorId: 'sec_2_azure_armada', p1Modules: MAX_SYSTEM_MODULES, p2Modules: 2 });
 
     collectors.assertClean();
   });

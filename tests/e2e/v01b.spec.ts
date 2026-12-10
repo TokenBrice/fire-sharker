@@ -1,8 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
-import { upgradeBit } from '../../src/content/weaponUpgrades';
+import { WEAPON_UPGRADES, WEAPON_UPGRADES_BY_WEAPON } from '../../src/content/weaponUpgrades';
 
-/** Shark Fire Backdraft family (index 1) rank I Overhaul bit — the ordnance-cutter family. */
-const BACKDRAFT_RANK1_MASK = 1 << upgradeBit(1, 1);
+/** Torch Bulwark rank I ordnance-cutter Overhaul bit (BACKDRAFT), looked up so a family reorder can't stale it. */
+const BACKDRAFT_RANK1 = WEAPON_UPGRADES_BY_WEAPON.wpn_flame
+  .map((id) => WEAPON_UPGRADES[id])
+  .find((card) => card.rank === 1 && card.params.cutsOrdnance === true);
+if (!BACKDRAFT_RANK1) throw new Error('wpn_flame has no rank I ordnance-cutter Overhaul');
+const BACKDRAFT_RANK1_MASK = 1 << BACKDRAFT_RANK1.bit;
 
 function attachStrictCollectors(page: Page) {
   const pageErrors: string[] = [];
