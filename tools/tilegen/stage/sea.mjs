@@ -246,6 +246,125 @@ function shelfMolten(x, y, f, variant) {
 }
 // end t3
 
+// ── Painterly NB3 Ocean Weaves ('nb3_ocean', 'nb3_harbor', 'nb3_tropical', 'nb3_arctic') ──────────────────────────
+// Reads committed 48x48 toroidal 6-level value-role PNGs from `assets/tiles/sources/nb3_sea_<kind>.png` (cached in
+// memory, 100% offline deterministic). Guarantees:
+//   - Border invariance: x in [0..2, 45..47] and y in [0..2, 45..47] are identical across all 4 variants & 4 frames
+//     so adjacent 48x48 world blocks stitch with ZERO seam and ZERO edge shimmer.
+//   - Organic interior modulation across variants 0..3 so open seas never look stamped on a 48 px grid.
+//   - Calm 4-frame ping-pong crest drift ([0, 1, 2, 1]) + soft D3 swell undulation staying <= 5% pixel diff/frame.
+const NB3_SEA_SOURCES = resolve(dirname(fileURLToPath(import.meta.url)), '../../../assets/tiles/sources');
+const NB3_SEA_LEVELS = [24, 64, 108, 152, 200, 244];
+const NB3_SWELL_DIR = {
+  ocean: [-1, 1],
+  harbor: [1, 0],
+  tropical: [1, 0],
+  arctic: [-1, 1],
+};
+const nb3SeaCache = new Map();
+
+function loadNb3SeaRoles(kind) {
+  let cached = nb3SeaCache.get(kind);
+  if (cached) return cached;
+  const filePath = join(NB3_SEA_SOURCES, `nb3_sea_${kind}.png`);
+  if (!existsSync(filePath)) {
+    throw new Error(`NB3 ocean weave '${kind}' missing committed source ${filePath} (run tools/tilegen/stage/nb3_sea_build.mjs)`);
+  }
+  const img = readPng(filePath);
+  if (img.width !== PAT || img.height !== PAT) {
+    throw new Error(`NB3 ocean weave '${kind}' expected ${PAT}x${PAT}, got ${img.width}x${img.height}`);
+  }
+  const roles = new Array(PAT * PAT);
+  for (let i = 0; i < PAT * PAT; i++) {
+    const v = img.data[i * 4];
+    let best = 0;
+    let bestD = Infinity;
+    for (let k = 0; k < NB3_SEA_LEVELS.length; k++) {
+      const d = Math.abs(v - NB3_SEA_LEVELS[k]);
+      if (d < bestD) { bestD = d; best = k; }
+    }
+    roles[i] = ROLES_BY_VALUE[best];
+  }
+  nb3SeaCache.set(kind, roles);
+  return roles;
+}
+
+function makeNb3Weave(kind) {
+  const [dx, dy] = NB3_SWELL_DIR[kind] ?? [1, 0];
+  const isCrest = (r) => r === 'D4' || r === 'D5';
+
+  const baseAt = (t, x, y, variant) => {
+    const wx = mod(x, PAT);
+    const wy = mod(y, PAT);
+    let r = t[wy * PAT + wx];
+    // Strict 3 px border invariance across all 4 variants -> zero 48 px block seams!
+    // Demote any border D5 glint to D4 so bright glints vary organically inside blocks without a 48 px rhythm.
+    if (wx < 3 || wx >= PAT - 3 || wy < 3 || wy >= PAT - 3) return r === 'D5' ? 'D4' : r;
+    const cx = wx >> 2;
+    const cy = wy >> 2;
+    if (r === 'D5') {
+      // Vary interior glint placement per variant so bright D5 flecks never repeat on a 48 px grid
+      const keepThresh = variant === 0 ? 0.36 : 0.32;
+      if (hash(cx, cy, 191 + variant * 7) > keepThresh) return 'D4';
+    } else if (r === 'D4') {
+      if (variant > 0 && hash(cx, cy, 173 + variant * 11) < 0.28) return 'D3';
+      if (variant > 0 && hash(cx, cy, 211 + variant * 13) < 0.06) {
+        const adj = t[wy * PAT + mod(wx + 1, PAT)] === 'D4' || t[wy * PAT + mod(wx - 1, PAT)] === 'D4';
+        if (adj && hash(wx, wy, 223 + variant) < 0.35) return 'D5';
+      }
+    } else if (variant > 0 && (r === 'D1' || r === 'D2')) {
+      const mx = wx >> 3;
+      const my = wy >> 3;
+      if (hash(mx, my, 157 + variant * 5) < 0.14) {
+        if (r === 'D2' && (variant & 1) === 1) return 'D1';
+        if (r === 'D1' && (variant & 1) === 0) return 'D2';
+      }
+    }
+    return r;
+  };
+
+  const deep = (x, y, f, variant) => {
+    const t = loadNb3SeaRoles(kind);
+    const wx = mod(x, PAT);
+    const wy = mod(y, PAT);
+    const here = baseAt(t, wx, wy, variant);
+    // Keep 3 px border frame-steady so adjacent blocks and coast lines never shimmer
+    if (wx < 3 || wx >= PAT - 3 || wy < 3 || wy >= PAT - 3) return here;
+
+    const step = [0, 1, 2, 1][f & 3];
+    const animCell = (ax, ay) => ax >= 4 && ax < PAT - 4 && ay >= 4 && ay < PAT - 4 && hash(ax >> 2, ay >> 2, 233) < 0.38;
+
+    if (step > 0) {
+      const sx = wx - step * dx;
+      const sy = wy - step * dy;
+      if (sx >= 4 && sx < PAT - 4 && sy >= 4 && sy < PAT - 4 && animCell(sx, sy)) {
+        const from = baseAt(t, sx, sy, variant);
+        if (isCrest(from)) return from;
+      }
+      if (isCrest(here) && animCell(wx, wy)) return 'D3';
+    }
+
+    // Gentle soft D3 swell shoulder breathing on frames 1..2 (~1% pixel change, calm rolling feel)
+    if ((f === 1 || f === 2) && here === 'D2' && wx >= 4 && wx < PAT - 4 && wy >= 4 && wy < PAT - 4) {
+      if (hash(wx >> 3, wy >> 3, 251) < 0.16 && baseAt(t, wx - dx, wy - dy, variant) === 'D3') {
+        return 'D3';
+      }
+    }
+    return here;
+  };
+
+  const shelf = (x, y, f, variant) => {
+    const c = deep(x, y, f, variant);
+    const wx = mod(x, PAT);
+    const wy = mod(y, PAT);
+    const border = wx < 3 || wx >= PAT - 3 || wy < 3 || wy >= PAT - 3;
+    if (c === 'D4' || c === 'D5') return hash(wx >> 3, wy >> 3, 43 + (border ? 0 : variant)) < 0.5 ? 'H2' : 'H1';
+    return { D0: 'D3', D1: 'H0', D2: 'H0', D3: 'H1' }[c];
+  };
+
+  return { deep, shelf };
+}
+
 export const CANDIDATES = {
   A: { deep: weaveA, shelf: shelfA },
   B: { deep: weaveB, shelf: shelfOf(weaveB) },
@@ -253,6 +372,10 @@ export const CANDIDATES = {
   // t3: option-gated molten slag flow candidate
   molten: { deep: weaveMolten, shelf: shelfMolten },
   // end t3
+  nb3_ocean: makeNb3Weave('ocean'),
+  nb3_harbor: makeNb3Weave('harbor'),
+  nb3_tropical: makeNb3Weave('tropical'),
+  nb3_arctic: makeNb3Weave('arctic'),
 };
 
 /**
