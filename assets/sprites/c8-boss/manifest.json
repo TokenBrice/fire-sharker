@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (c8-boss, b8 fleet carrier)",
  "image": "sheet.png",
- "imageSha256": "91a25264554a40cf827defab50695022ede0eb806601b449794f583172c3749d",
+ "imageSha256": "8221771b94aeb1fb2906e43199829f5b0c7cb642233ff7418b5778c469950cbc",
  "dirSets": [
   {
    "base": "v8b_c8_lift",
