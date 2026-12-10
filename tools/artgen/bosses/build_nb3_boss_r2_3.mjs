@@ -10,9 +10,9 @@
 // Enforces:
 //   - 0-pixel binary alpha-mask drift against baseline `6da8569` Track L silhouettes
 //   - Strict `assets/palettes/units.json` membership (`<= 16` colors on parts, `<= 24` on hulks)
-//   - Whole-pack machine color cap strictly `<= 32` (`c4-boss` & `c6-boss` add 0 new machine colors; `c5-boss` adds 2 glacial cyan core colors -> 32/32)
+//   - Whole-pack machine color cap strictly `<= 32` (all 4 packs add 0 new machine colors: c3=30, c4=32, c5=30, c6=32)
 //   - 0 4-connected & 8-connected orphans, 0 semi-alpha, 0 forbidden magenta
-//   - Per-boss art-bible gates (`c5` zero olive, `c6` zero sand tones + dV >= 0.50, `darkEdgeFrac`, `litDelta`, hulk darkness vs live hull, core progression)
+//   - Per-boss art-bible gates (`c5` zero olive & zero cyan/aqua per MAPPING.md:63, `c6` zero sand tones + dV >= 0.50, `darkEdgeFrac`, `litDelta`, hulk darkness vs live hull, core progression)
 //
 // Usage:
 //   GEMINI_API_KEY_FILE=... node tools/artgen/bosses/build_nb3_boss_r2_3.mjs --generate [--only <id>] [--force]
@@ -148,7 +148,8 @@ const PAL_C4_WRECK = [
   '#380e08', '#73200c', '#b84410', '#e0821c',
 ];
 
-// c5-boss: existing 30 machine colors + 2 glacial cyan colors (#22b4e0, #b8f6ff from jets_cyan) = 32/32! ZERO olive, ZERO magenta!
+// c5-boss: ALL machine palettes strictly subset of c5-boss's existing 30 machine colors (0 new machine colors -> 30/32)!
+// ZERO olive, ZERO magenta, ZERO cyan/aqua (MAPPING.md:63: amber core rather than cyan so weak point contrasts with aqua shots).
 const PAL_C5_POD_WRECK = [
   '#0b0d1a', '#0e1016', '#22262e', '#3c424e', '#5a6270', '#38445a', '#62728a', '#93a4b8',
   '#4a4236', '#827660', '#bfb296', '#380e08', '#73200c', '#b84410',
@@ -159,11 +160,11 @@ const PAL_C5_CORE_LOCKED = [
 ];
 const PAL_C5_CORE_BAY = [
   '#0b0d1a', '#0e1016', '#1a2030', '#22262e', '#38445a', '#5a6270', '#62728a', '#93a4b8', '#d0dce8',
-  '#4a4236', '#827660', '#bfb296', '#882a16', '#cc581a', '#f89828', '#22b4e0',
+  '#4a4236', '#827660', '#bfb296', '#882a16', '#cc581a', '#f89828',
 ];
 const PAL_C5_CORE_EXPOSED = [
   '#0b0d1a', '#0e1016', '#1a2030', '#22262e', '#38445a', '#5a6270', '#62728a', '#93a4b8', '#d0dce8',
-  '#4a4236', '#827660', '#bfb296', '#cc581a', '#f89828', '#22b4e0', '#b8f6ff',
+  '#4a4236', '#827660', '#bfb296', '#cc581a', '#e0821c', '#f89828', '#fff0a8',
 ];
 const PAL_C5_SHUTTER = [
   '#0b0d1a', '#1a2030', '#38445a', '#62728a', '#93a4b8', '#d0dce8',
@@ -536,13 +537,13 @@ export const BOSS_SPECS = [
     refScale: 6,
     heroId: 'v8b_c5_core_locked',
     palette: PAL_C5_CORE_BAY,
-    accentHex: ['#22b4e0', '#f89828', '#d0dce8'],
+    accentHex: ['#f89828', '#cc581a', '#d0dce8'],
     nwFallback: '#d0dce8',
     kind: 'core_bay',
     c5ChassisLock: true,
     promptCore:
       'top-down heavy armored hover-tank central twin-barrel turret (matching Image 2 exact steel/sand turret chassis and twin downward gun barrels), ' +
-      'with the central roof blast hatch OPEN revealing a DEEP DARK recessed circular mechanical reactor socket pit with heavy steel containment rings, orange warning collar, and a faint dim glacial-cyan sensor ring inside the dark shadow (clearly dark recessed bay, NOT fully lit). Strictly NO magenta/pink, NO olive/green',
+      'with the central roof blast hatch OPEN revealing a DEEP DARK recessed circular mechanical reactor socket pit with heavy steel containment rings, burnt-orange warning collar, and deep dark shadow well (clearly dark recessed bay, NOT fully lit). Strictly NO cyan/aqua, NO magenta/pink, NO olive/green',
   },
   {
     pack: 'c5-boss',
@@ -550,15 +551,15 @@ export const BOSS_SPECS = [
     refScale: 6,
     heroId: 'v8b_c5_core_locked',
     palette: PAL_C5_CORE_EXPOSED,
-    accentHex: ['#b8f6ff', '#22b4e0', '#d0dce8', '#f89828'],
+    accentHex: ['#fff0a8', '#f89828', '#e0821c', '#cc581a'],
     nwFallback: '#d0dce8',
     kind: 'core_exposed',
     c5ChassisLock: true,
     toneBoost: { contrast: 1.08, lift: 4 },
     promptCore:
       'top-down heavy armored hover-tank central twin-barrel turret (matching Image 2 exact steel/sand turret chassis and twin downward gun barrels): ' +
-      'inside the open central circular roof bay glows a VIVID, LUMINOUS, JEWEL-LIKE GLACIAL CYAN-WHITE plasma reactor crystal sphere radiating crisp electric ice-blue and brilliant white-cyan core energy with glowing cyan reflections on the inner steel containment ring! ' +
-      'Strictly ZERO magenta, ZERO pink, ZERO purple, ZERO olive/green',
+      'inside the open central circular roof bay glows a VIVID, LUMINOUS, JEWEL-LIKE INCANDESCENT GOLDEN-AMBER plasma reactor core sphere (white-gold core highlight grading to molten solar amber and deep orange rim) matching the amber core light! ' +
+      'Strictly ZERO cyan, ZERO aqua, ZERO blue glow, ZERO magenta/pink, ZERO olive/green',
   },
   {
     pack: 'c5-boss',
@@ -746,6 +747,12 @@ function hsv(r, g, b) {
     else h = 60 * ((r - g) / d) + 240;
   }
   return [h, s, v];
+}
+
+function isCyanAquaRgb(r, g, b) {
+  const [h, s, v] = hsv(r, g, b);
+  // Matches player aqua shot / jets_cyan band (#08e8dc, #8efcf4, #22b4e0, #b8f6ff) without flagging neutral blue-slate armor (#62728a at h=216, v=0.54)
+  return h >= 165 && h <= 205 && s > 0.22 && v > 0.65;
 }
 
 function isOliveRgb(r, g, b) {
@@ -1561,8 +1568,19 @@ export function checkAll() {
     if (strays.length > 0) failures.push(`${spec.pack}/${spec.id}: colors outside units.json: ${strays.join(',')}`);
 
     // Pack-specific art-bible rules
-    if (spec.pack === 'c5-boss' && (spec.kind === 'hulk' || spec.kind === 'wreck_part')) {
-      if (st.olivePx > 0) failures.push(`${spec.pack}/${spec.id}: ${st.olivePx} olive pixels`);
+    if (spec.pack === 'c5-boss') {
+      if ((spec.kind === 'hulk' || spec.kind === 'wreck_part') && st.olivePx > 0) {
+        failures.push(`${spec.pack}/${spec.id}: ${st.olivePx} olive pixels`);
+      }
+      // MAPPING.md:63: c5 core light is amber rather than cyan so it never blends with pilot's aqua shots
+      let cyanPx = 0;
+      for (let i = 0; i < img.width * img.height; i++) {
+        if (img.data[i * 4 + 3] < 128) continue;
+        if (isCyanAquaRgb(img.data[i * 4], img.data[i * 4 + 1], img.data[i * 4 + 2])) cyanPx++;
+      }
+      if (cyanPx > 0) {
+        failures.push(`${spec.pack}/${spec.id}: ${cyanPx} forbidden cyan/aqua pixels (MAPPING.md:63 requires amber core)`);
+      }
     }
     if (spec.pack === 'c6-boss' && spec.kind === 'hulk') {
       const sandy = [...st.colors].filter((c) => C6_SANDY_HEX.has(c.toLowerCase()));

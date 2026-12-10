@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v1 (c5-boss, b5 hover fortress)",
  "image": "sheet.png",
- "imageSha256": "360dd649146c7a18c899b9a48e40e903725785e0c4e111e476bd47d4aeeec381",
+ "imageSha256": "88e1c677f51668bc71f551197d050c44d69fb3b27ffe9406b2fd743c98ac3e78",
  "dirSets": [
   {
    "base": "v8b_c5_podl",

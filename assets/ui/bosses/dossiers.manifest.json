@@ -203,8 +203,8 @@
       "orphans": 0,
       "tinyCompFrac": 0.0723,
       "tinyPxFrac": 0.0051,
-      "sourceSha256": "f4cf2493307695f48a471889ff7a1b30ab1ff21806f32bf7aa46e20d41c18adf",
-      "outputSha256": "53cb5d7ed22a3e9c2818855dd3d699fe670167858a346108e4a551da0dd88b97"
+      "sourceSha256": "778fc66a5be90a7c76b44b8c5e650a8ca755a3ed697c0da1bae93b992f079677",
+      "outputSha256": "ad188fbeb72b0098ebf7da2052b1e662385721c433767c1bf0f8376a57170f46"
     },
     {
       "bossId": "boss_c6_super_bomber",
