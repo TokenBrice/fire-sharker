@@ -1,0 +1,131 @@
+// Fire Sharker Refit v2 — FS-2 Cyan Shrike (`wpn_spread`) Overhaul seeds (docs/plans/refit-v2.md §6).
+// Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
+// Owned by the W2 Cyan Shrike seat; first-pass integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024).
+import type { OverhaulFamilySeeds } from '../weaponUpgrades';
+
+export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
+  {
+    key: 'buckshot',
+    name: 'BUCKSHOT',
+    summary: 'Focus chokes the fan into a point-blank blast.',
+    cards: [
+      {
+        title: 'Choke',
+        subtitle: 'Focused fan',
+        summary: 'While focused, the fan collapses to 15°; pellets deal +20% within 72 px and −20% beyond 160 px.',
+        bossDpsDeltaBps: 600,
+        primitive: 'standard',
+        params: { coneAng: 43, nearRangeFx: 18_432, nearDamageBps: 12_000, farRangeFx: 40_960, farDamageBps: 8_000 },
+      },
+      {
+        title: 'Overpressure',
+        subtitle: 'Point-blank jam',
+        summary: 'Choked hits within 64 px jam the target for 40 ticks (boss turrets: reduced).',
+        bossDpsDeltaBps: 600,
+        primitive: 'standard',
+        params: {
+          coneAng: 43,
+          nearRangeFx: 18_432,
+          nearDamageBps: 12_000,
+          farRangeFx: 40_960,
+          farDamageBps: 8_000,
+          closeRangeFx: 16_384,
+          jamTicks: 40,
+          jamScaleBps: 0,
+        },
+      },
+      {
+        title: 'Breach Cannon',
+        subtitle: 'Capstone — breaching slug',
+        summary: 'Choked volleys within 96 px fuse into one armor-ignoring slug that passes through a boss part into the next.',
+        bossDpsDeltaBps: 1_000,
+        primitive: 'standard',
+        params: {
+          coneAng: 43,
+          nearRangeFx: 18_432,
+          nearDamageBps: 12_000,
+          farRangeFx: 40_960,
+          farDamageBps: 8_000,
+          closeRangeFx: 24_576,
+          jamTicks: 40,
+          jamScaleBps: 0,
+          armorPenBps: 10_000,
+          pierceBonus: 1,
+        },
+      },
+    ],
+  },
+  {
+    key: 'slipstream',
+    name: 'SLIPSTREAM',
+    summary: 'The fan leans into your flight line.',
+    cards: [
+      {
+        title: 'Kinetic Fan',
+        subtitle: 'Strafe skew',
+        summary: 'Unfocused, the fan skews up to 20° toward your strafe; flying forward adds 25% pellet speed and reach.',
+        bossDpsDeltaBps: 400,
+        primitive: 'standard',
+        params: { steerMaxAng: 57, speedBps: 12_500, reachBps: 12_500 },
+      },
+      {
+        title: 'Wall-Bank',
+        subtitle: 'Side-wall bounce',
+        summary: 'Pellets bounce once off the side walls and deal +30% after a bounce.',
+        bossDpsDeltaBps: 500,
+        primitive: 'standard',
+        params: { steerMaxAng: 57, speedBps: 12_500, reachBps: 12_500, wallBounces: 1, bounceDamageBps: 13_000 },
+      },
+      {
+        title: 'Slipstream Blades',
+        subtitle: 'Capstone — speed blades',
+        summary: 'Up to 6 blades orbit you, cutting ordnance and air; the ring widens from 22 px to 48 px with speed.',
+        bossDpsDeltaBps: 700,
+        primitive: 'orbit',
+        params: {
+          steerMaxAng: 57,
+          speedBps: 12_500,
+          reachBps: 12_500,
+          wallBounces: 1,
+          bounceDamageBps: 13_000,
+          orbitRadiusFx: 5_632,
+          orbitRadiusMaxFx: 12_288,
+          orbitCap: 6,
+          orbitAngVelAng: 12,
+          cutsOrdnance: true,
+        },
+      },
+    ],
+  },
+  {
+    key: 'flak',
+    name: 'FLAK',
+    summary: 'Pellets burst against enemy ordnance.',
+    cards: [
+      {
+        title: 'Flak Screen',
+        subtitle: 'Ordnance airburst',
+        summary: 'Pellets airburst within 18 px of enemy ordnance and cut it.',
+        bossDpsDeltaBps: 400,
+        primitive: 'fuse',
+        params: { fuseTriggerRadiusFx: 4_608, cutsOrdnance: true },
+      },
+      {
+        title: 'Flak Puffs',
+        subtitle: 'Lingering puffs',
+        summary: 'Airbursts leave 16 px puffs for 40 ticks that cut ordnance and damage air passing through.',
+        bossDpsDeltaBps: 500,
+        primitive: 'anchor',
+        params: { fuseTriggerRadiusFx: 4_608, cutsOrdnance: true, anchorTicks: 40, anchorRadiusFx: 4_096, anchorCap: 4 },
+      },
+      {
+        title: 'Flak Curtain',
+        subtitle: 'Capstone — flak line',
+        summary: 'Pellets reaching full range burst into a flak line across your fire width for 1 s.',
+        bossDpsDeltaBps: 700,
+        primitive: 'anchor',
+        params: { fuseTriggerRadiusFx: 4_608, cutsOrdnance: true, anchorTicks: 40, anchorRadiusFx: 4_096, anchorCap: 4, durationTicks: 60 },
+      },
+    ],
+  },
+];

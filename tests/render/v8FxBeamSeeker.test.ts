@@ -30,7 +30,7 @@ import {
   bakeV8FxSprites1x,
 } from '@render/sprites/bakery/v8Fx';
 import { bakeCoreSprites, type RawBakedSprite, type SpriteId } from '@render/sprites/proceduralBakery';
-import { overhaulBit } from '@render/overhaulVisuals';
+import { OVERHAUL_BITS, overhaulBit } from '@render/overhaulVisuals';
 import { isV8DirectionalSprite, v8Dir16FromVelocity, v8SeekerTrailSpriteId } from '@render/v8BeamSeeker';
 import {
   VfxSystem,
@@ -303,7 +303,7 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     expect(headings.size).toBe(16);
     const thr = new Set([0, 2].map((age) => playerShotSpriteId(shot({ weaponId: 'wpn_seeker', shotClass: 0, ageTicks: age }), undefined, true)));
     expect(thr.size).toBe(2);
-    const breach = overhaulBit('wu_seeker_breach_1');
+    const breach = OVERHAUL_BITS.seekerBreach; // Refit v2: the breach sprite keys off the renderer's remapped bit
     const kind = (o: Partial<PlayerShotSlot>) => playerShotSpriteId(shot({ weaponId: 'wpn_seeker', ...o }), undefined, true).replace(/^v8_shot_seeker_(.+)_d\d\d_\d$/, '$1');
     expect(kind({ weaponLevel: 1, shotClass: 0 })).toBe('micro_s');
     expect(kind({ weaponLevel: 6, shotClass: 0 })).toBe('micro_l');
@@ -484,8 +484,8 @@ describe('v0.8 x1 — PL-7 Prism Lancer beam & VX-5 Volt Wasp seeker art', () =>
     const overhauls: readonly [WeaponId, string, number][] = [
       ['wpn_beam', 'Rail III', overhaulBit('wu_beam_rail_1') | overhaulBit('wu_beam_rail_2') | overhaulBit('wu_beam_rail_3')],
       ['wpn_beam', 'Kaleidoscope III', overhaulBit('wu_beam_refr_1') | overhaulBit('wu_beam_refr_2') | overhaulBit('wu_beam_refr_3')],
-      ['wpn_seeker', 'MIRV III', overhaulBit('wu_seeker_macross_1') | overhaulBit('wu_seeker_macross_2') | overhaulBit('wu_seeker_macross_3')],
-      ['wpn_seeker', 'Wasp Escort III', overhaulBit('wu_seeker_salvo_1') | overhaulBit('wu_seeker_salvo_2') | overhaulBit('wu_seeker_salvo_3')],
+      ['wpn_seeker', 'Static III', overhaulBit('wu_seeker_static_1') | overhaulBit('wu_seeker_static_2') | overhaulBit('wu_seeker_static_3')],
+      ['wpn_seeker', 'Escort III', overhaulBit('wu_seeker_escort_1') | overhaulBit('wu_seeker_escort_2') | overhaulBit('wu_seeker_escort_3')],
     ];
     for (const [weapon, name, mask] of overhauls) {
       const before = measure(weapon, 6, true, false, mask);

@@ -237,6 +237,11 @@ export const RUNTIME_COLORS = {
   resonanceGold: { color: POWER.gold, layer: 'L5_ExplosionsPickups' },
   lockBracket: { color: WEAPON.seeker.bright, layer: 'L5_ExplosionsPickups' },
   lockBracketGold: { color: POWER.gold, layer: 'L5_ExplosionsPickups' },
+  // Refit v2 shared status cues (JAM sparks, MARK reticle, slowed-bullet underlay).
+  jamSpark: { color: WEAPON.seeker.bright, layer: 'L5_ExplosionsPickups' },
+  jamSparkHot: { color: FX.flashCream, layer: 'L5_ExplosionsPickups' },
+  markReticle: { color: WEAPON.seeker.core, layer: 'L5_ExplosionsPickups' },
+  slowedBulletUnderlay: { color: V04_PRESENTATION.cryoRing, layer: 'L5_ExplosionsPickups' },
   focusBracket: { color: HUD.graze, layer: 'L7_PlayerHitboxes' },
   bannerBg: { color: V04_PRESENTATION.bannerBg, layer: 'L8_InWorldHUD' },
   bannerBorder: { color: V04_PRESENTATION.bannerBorder, layer: 'L8_InWorldHUD' },

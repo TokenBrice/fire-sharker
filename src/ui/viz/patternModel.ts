@@ -33,6 +33,7 @@ import {
   SHARK_FIRE_MAX_EDGE_FX,
 } from '@sim/constants';
 import { ANGLE_UP, divTrunc, fanOffset, fxCos, fxMul, fxSin } from '@sim/math/fixed';
+import { previewModeledMask } from './overhauls/index';
 
 /**
  * Deterministic integer remap of a Fire Shark Flamer sweep tick across a period change (e.g. Lv 3
@@ -73,27 +74,8 @@ interface CardVisual {
  * a dedicated surge (Sunspear lance, Rail Cannon slug, Dragon Breath wall, Breach Cannon cone, MIRV circus).
  */
 export const OVERHAUL_CARD_VISUALS: Readonly<Partial<Record<WeaponUpgradeId, CardVisual>>> = {
-  wu_spread_flak_1: { fuse: 'flak_burst' },
-  wu_spread_flak_2: { fuse: 'airburst' },
-  wu_spread_flak_3: { fuse: 'cluster' },
-  wu_spread_buckshot_3: { surge: 'breach_cannon' },
-  wu_spread_ricochet_3: { orbit: 'blades' },
-  wu_flame_napalm_2: { anchor: 'slag' },
-  wu_flame_napalm_3: { anchor: 'slag' },
-  wu_flame_backdraft_3: { orbit: 'aegis' },
-  wu_flame_lance_2: { fuse: 'plasma_bolt' },
-  wu_flame_lance_3: { fuse: 'plasma_bolt', surge: 'sunspear' },
-  wu_beam_rail_3: { surge: 'rail_cannon' },
-  wu_beam_arc_3: { anchor: 'tesla' },
-  wu_beam_refr_2: { fuse: 'prism_split' },
-  wu_beam_refr_3: { fuse: 'prism_split' },
-  wu_seeker_macross_3: { fuse: 'mirv', surge: 'mirv_circus' },
-  wu_seeker_breach_3: { anchor: 'beacon' },
-  wu_seeker_salvo_3: { orbit: 'escort' },
-  wu_flamer_hydra_3: { orbit: 'whirls' },
-  wu_flamer_nova_2: { fuse: 'supernova' },
-  wu_flamer_nova_3: { fuse: 'supernova', anchor: 'flare' },
-  wu_flamer_dragon_3: { surge: 'dragon_breath' },
+  // Refit v2 Wave 1: empty — the pre-v2 signatures belonged to retired cards. Each weapon seat adds its cards'
+  // signatures here together with its `src/ui/viz/overhauls/<weapon>.ts` preview hook.
 };
 
 /** The 3 bits (`ranks I..III`) of Overhaul family `familyIndex` inside a `u16` `upgradeMask`. */
@@ -137,7 +119,7 @@ export type PreviewBehavior =
  */
 export function previewBehaviorsForMask(weaponId: WeaponId, upgradeMask: number): readonly PreviewBehavior[] {
   const out: PreviewBehavior[] = [];
-  for (const { card } of overhaulFamilyPicks(weaponId, upgradeMask)) {
+  for (const { card } of overhaulFamilyPicks(weaponId, previewModeledMask(weaponId, upgradeMask))) {
     const prm = card.params;
     if ((prm.pierceBonus ?? 0) > 0) out.push({ kind: 'pierce', extraTargets: prm.pierceBonus ?? 0 });
     if ((prm.burnDpsSub ?? 0) > 0) out.push({ kind: 'burn' });
@@ -213,6 +195,8 @@ const pxOfFx = (v: number): number => v / FX_SCALE;
 /** Resolve the preview-only Overhaul geometry for `weaponId` + `upgradeMask` (mask `0` = identity). */
 export function overhaulPreviewSpec(weaponId: WeaponId, upgradeMask: number): OverhaulPreviewSpec {
   const picks = overhaulFamilyPicks(weaponId, upgradeMask);
+  // Refit v2: geometry comes from the cards the weapon's preview hook models (Wave 1: none → the bare tier).
+  const modeledPicks = overhaulFamilyPicks(weaponId, previewModeledMask(weaponId, upgradeMask));
   let coneBps = BPS;
   let speedBps = BPS;
   let reshapeFamily = -1;
@@ -222,7 +206,7 @@ export function overhaulPreviewSpec(weaponId: WeaponId, upgradeMask: number): Ov
   let anchor: AnchorSpec | null = null;
   let orbit: OrbitSpec | null = null;
   let surge: SurgeSpec | null = null;
-  for (const { familyIndex, card } of picks) {
+  for (const { familyIndex, card } of modeledPicks) {
     const prm = card.params;
     const vis = OVERHAUL_CARD_VISUALS[card.id];
     if (prm.coneBps !== undefined && prm.coneBps !== BPS) {

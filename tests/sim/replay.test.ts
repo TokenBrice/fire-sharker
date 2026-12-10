@@ -1,7 +1,7 @@
 /**
  * Fire Sharker v0.7 — `ReplayFileV4` schema verification, JSON + `FSHK` binary codecs and verifier.
  *
- *  - `formatVersion: 4` + `simSchemaVersion: 6` are the only accepted pair (legacy 1–3 explicitly rejected
+ *  - `formatVersion: 4` + `simSchemaVersion: 7` are the only accepted pair (legacy 1–3 explicitly rejected
  *    by both decoders, stale schema rejected before any world is created).
  *  - `LaunchRunSpecV4` round-trips every v0.7 launch field (weapon-bound `weapons`, Core & Classic
  *    `CampaignSectorId`, Doctrine Kits, Boss Practice snapshots, Threat Rank, Arcade Pure) through JSON + FSHK.
@@ -153,14 +153,14 @@ function tickCountOffset(replay: ReplayFileV4): number {
 }
 
 describe('sim/replay V4 schema verification & codecs', () => {
-  it('pins formatVersion 4 + simSchemaVersion 6 on every recorded replay and rejects a stale simSchemaVersion before creating or stepping the world', () => {
+  it('pins formatVersion 4 + simSchemaVersion 7 on every recorded replay and rejects a stale simSchemaVersion before creating or stepping the world', () => {
     const valid = recordShortReplay(8);
     const formatType: 4 = valid.formatVersion;
-    const schemaType: 6 = valid.simSchemaVersion;
+    const schemaType: 7 = valid.simSchemaVersion;
     expect(formatType).toBe(REPLAY_FORMAT_VERSION);
     expect(schemaType).toBe(SIM_SCHEMA_VERSION);
 
-    const staleSchema: ReplayFileV4 = { ...valid, simSchemaVersion: (SIM_SCHEMA_VERSION - 1) as 6 };
+    const staleSchema: ReplayFileV4 = { ...valid, simSchemaVersion: (SIM_SCHEMA_VERSION - 1) as 7 };
     const createWorldFn = vi.fn(() => {
       throw new Error('createWorldFn must not be called on schema mismatch');
     });

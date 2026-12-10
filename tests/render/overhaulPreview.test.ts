@@ -2,9 +2,8 @@
 /**
  * Fire Sharker v0.7 Phase 5A — Overhaul ghost previews, ShipSchematic / StatBar craftsmanship & render polish.
  *
- *  1. `patternModel` Overhaul preview layer: card → N1 `FUSE` / N2 `ANCHOR` / N3 `ORBIT` / Capstone surge
- *     table parity with the 45-card catalog, highest-rank family picks, signatures, feature-level
- *     before/after deltas, and live `PatternSim` entities for every signature (deterministic, capped).
+ *  1. `patternModel` Overhaul preview layer. Refit v2 Wave 1 gate: no card is modeled yet (every legal mask
+ *     previews the bare tier); highest-rank family picks and card-level before/after deltas still hold.
  *  2. `ShotPatternPreview` before/after ghost (`baseUpgradeMask` → `previewUpgradeMask`): DOM chip + data
  *     attributes, fillRect-only drawing, and zero change for legacy callers.
  *  3. `ShipSchematic` variants (full / deck / compact) keep the exact viewBox + DOM contract; `StatBar`
@@ -35,14 +34,9 @@ import { effectiveGrazeRadiusFx } from '@sim/state/pilotStats';
 import { PixiRenderer } from '@render/renderer';
 import { dashTrailNozzles } from '@render/vfx';
 import {
-  BREACH_SURGE_PX,
-  DRAGON_BREATH_FIRST_TICK,
   OVERHAUL_CARD_VISUALS,
   OVERHAUL_FEATURE,
-  PREVIEW_PLAYER_X,
-  PREVIEW_PLAYER_Y,
   PatternSim,
-  RAIL_CANNON_FIRST_TICK,
   overhaulDelta,
   overhaulFamilyPicks,
   overhaulPreviewSpec,
@@ -65,86 +59,43 @@ const cardBit = (id: WeaponUpgradeId): number => 1 << WEAPON_UPGRADES[id].bit;
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT · Capstone surges)', () => {
-  it('maps every fuse / anchor / orbit card of the 45-card catalog to its matching signature', () => {
-    let cards = 0;
+  // Refit v2 Wave 1 gate: the sim fires the bare tier for every card, so the preview models no card yet
+  // (`src/ui/viz/overhauls/<weapon>.ts` hooks return an empty modeled mask; each weapon seat fills its own in W2).
+  it('Refit v2 W1: no card carries a preview signature and every legal mask previews the bare tier', () => {
+    expect(Object.keys(OVERHAUL_CARD_VISUALS)).toEqual([]);
     for (const w of WEAPONS) {
-      for (const id of WEAPON_UPGRADES_BY_WEAPON[w]) {
-        cards++;
-        const def = WEAPON_UPGRADES[id];
-        const vis = OVERHAUL_CARD_VISUALS[id];
-        if (def.primitive === 'fuse') expect(vis?.fuse, id).toBeDefined();
-        if (def.primitive === 'anchor') expect(vis?.anchor, id).toBeDefined();
-        if (def.primitive === 'orbit') expect(vis?.orbit, id).toBeDefined();
-        if (def.primitive === 'standard') {
-          expect(vis?.anchor, id).toBeUndefined();
-          expect(vis?.orbit, id).toBeUndefined();
-        }
-        if (vis?.surge !== undefined) expect(def.isCapstone, `${id} surge must be a Capstone`).toBe(true);
-      }
-    }
-    expect(cards).toBe(45);
-    const surges = Object.entries(OVERHAUL_CARD_VISUALS)
-      .filter(([, v]) => v?.surge !== undefined)
-      .map(([id, v]) => [id, v!.surge]);
-    expect(Object.fromEntries(surges)).toEqual({
-      wu_spread_buckshot_3: 'breach_cannon',
-      wu_flame_lance_3: 'sunspear',
-      wu_beam_rail_3: 'rail_cannon',
-      wu_seeker_macross_3: 'mirv_circus',
-      wu_flamer_dragon_3: 'dragon_breath',
-    });
-  });
-
-  it('reads the highest owned rank per family (params are cumulative) and ignores bits outside 0..8', () => {
-    const picks = overhaulFamilyPicks('wpn_spread', fam(0, 2) | fam(2, 3) | (1 << 12));
-    expect(picks.map((p) => p.card.id)).toEqual(['wu_spread_flak_2', 'wu_spread_ricochet_3']);
-    expect(overhaulFamilyPicks('wpn_beam', 0)).toEqual([]);
-    // Pierce is no longer double-counted across cumulative ranks.
-    const pierce = previewBehaviorsForMask('wpn_spread', fam(1, 2)).filter((b) => b.kind === 'pierce');
-    expect(pierce).toEqual([{ kind: 'pierce', extraTargets: 1 }]);
-    // Fuse families draw their own children: no generic shrapnel for FLAK.
-    expect(previewBehaviorsForMask('wpn_spread', fam(0, 1)).some((b) => b.kind === 'shrapnel')).toBe(false);
-    // Non-fuse kill bursts (Cinder Burst) keep the generic shrapnel flourish.
-    expect(previewBehaviorsForMask('wpn_flame', fam(1, 2)).some((b) => b.kind === 'shrapnel')).toBe(true);
-  });
-
-  it('labels signatures N1 → N2 → N3 → CAPSTONE with ≤ 17-char compact chips', () => {
-    const sigs = overhaulSignatures('wpn_flamer', fam(0, 3) | fam(1, 3));
-    expect(sigs.map((s) => s.tag)).toEqual(['N1_FUSE', 'N2_ANCHOR', 'N3_ORBIT']);
-    expect(sigs.map((s) => s.label)).toEqual(['N1 FUSE · SUPERNOVA', 'N2 ANCHOR · FLARE', 'N3 ORBIT · WHIRLS']);
-    for (const w of WEAPONS) {
-      for (let mask = 0; mask <= 0x1ff; mask++) {
+      const bare = patternFrameAt({ weaponId: w, level: 6 }, 90);
+      for (let mask = 1; mask <= 0x1ff; mask++) {
         if (!isLegalUpgradeMask(mask)) continue;
-        for (const s of overhaulSignatures(w, mask)) expect(s.short.length, `${w} ${s.short}`).toBeLessThanOrEqual(17);
+        const spec = overhaulPreviewSpec(w, mask);
+        expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.orbit, spec.surge, spec.extraLanes, spec.wallBounces], `${w} ${mask}`).toEqual([
+          10_000, 10_000, null, null, null, null, null, null,
+        ]);
+        expect(spec.mask).toBe(mask);
+        expect(overhaulSignatures(w, mask)).toEqual([]);
+        expect(previewBehaviorsForMask(w, mask)).toEqual([]);
+      }
+      for (const mask of [fam(0, 3), fam(1, 3) | fam(2, 1), fam(2, 3) | fam(0, 2)]) {
+        expect(patternFrameAt({ weaponId: w, level: 6, upgradeMask: mask }, 90), `${w} ${mask}`).toEqual(bare);
       }
     }
-    expect(overhaulSignatures('wpn_beam', fam(0, 3)).map((s) => s.short)).toEqual(['CAP RAIL CANNON']);
   });
 
-  it('before/after deltas are feature-level: a rank step only highlights what actually changes', () => {
-    // FLAK I → II: fuse variant burst → airburst.
-    const flak = overhaulDelta('wpn_spread', fam(0, 1), fam(0, 2));
-    expect(flak.changedFamilies).toBe(0b001);
-    expect(flak.addedMask).toBe(cardBit('wu_spread_flak_2'));
-    expect(flak.newFeatures).toBe(OVERHAUL_FEATURE.fuse);
-    expect(flak.addedSignatures.map((s) => s.label)).toEqual(['N1 FUSE · AIRBURST']);
-    // RICOCHET II → III: orbit blades + 2nd wall bounce; the +2 outer darts are unchanged (not re-highlighted).
-    const blades = overhaulDelta('wpn_spread', fam(2, 2), fam(2, 3));
-    expect(blades.newFeatures & OVERHAUL_FEATURE.orbit).not.toBe(0);
-    expect(blades.newFeatures & OVERHAUL_FEATURE.lanes).not.toBe(0);
-    expect(blades.newFeatures & OVERHAUL_FEATURE.extra).toBe(0);
-    // Standard card with no visual signature: family changes, chip falls back to the card title.
-    const ramp = overhaulDelta('wpn_beam', fam(0, 1), fam(0, 2));
-    expect(ramp.changedFamilies).toBe(0b001);
-    expect(ramp.addedSignatures).toEqual([]);
-    expect(ramp.addedCards.map((c) => c.id)).toEqual(['wu_beam_rail_2']);
-    // Identity
-    const none = overhaulDelta('wpn_seeker', fam(1, 2), fam(1, 2));
-    expect([none.changedFamilies, none.newFeatures, none.addedMask]).toEqual([0, 0, 0]);
-    // Capstone surge
-    const sun = overhaulDelta('wpn_flame', fam(2, 2), fam(2, 3));
-    expect(sun.newFeatures & OVERHAUL_FEATURE.surge).not.toBe(0);
-    expect(sun.addedSignatures.map((s) => s.tag)).toEqual(['CAPSTONE']);
+  it('family picks still read the highest owned rank per family (new Refit v2 ids) and ignore bits outside 0..8', () => {
+    const picks = overhaulFamilyPicks('wpn_spread', fam(0, 2) | fam(2, 3) | (1 << 12));
+    expect(picks.map((p) => p.card.id)).toEqual(['wu_spread_buckshot_2', 'wu_spread_flak_3']);
+    expect(overhaulFamilyPicks('wpn_beam', 0)).toEqual([]);
+    for (const w of WEAPONS) expect(overhaulFamilyPicks(w, 0x1ff).map((p) => p.card.id)).toEqual(WEAPON_UPGRADES_BY_WEAPON[w].filter((_, bit) => bit % 3 === 2));
+  });
+
+  it('before/after deltas still name the added cards but highlight no preview feature while cards are gated', () => {
+    const d = overhaulDelta('wpn_spread', fam(0, 1), fam(0, 2));
+    expect(d.changedFamilies).toBe(0b001);
+    expect(d.addedMask).toBe(cardBit('wu_spread_buckshot_2'));
+    expect(d.addedCards.map((c) => c.id)).toEqual(['wu_spread_buckshot_2']);
+    expect(d.newFeatures).toBe(0);
+    expect(d.addedSignatures).toEqual([]);
+    expect(UPGRADE_CAPSTONE_MASK & d.addedMask).toBe(0);
   });
 
   it('mask 0 is the exact identity of the legacy emitter (no Overhaul entities, base-lane features only)', () => {
@@ -164,152 +115,6 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
     }
   });
 
-  /** Run a sim, returning every shot kind / spark kind seen and the peak anchor & orbiter counts. */
-  const observe = (weaponId: WeaponId, upgradeMask: number, ticks = 240) => {
-    const sim = new PatternSim({ weaponId, level: 6, upgradeMask });
-    const shotKinds = new Set<string>();
-    const sparkKinds = new Set<string>();
-    let maxAnchors = 0;
-    let maxOrbiters = 0;
-    let maxChildren = 0;
-    for (let t = 0; t < ticks; t++) {
-      sim.step();
-      for (const s of sim.shots) shotKinds.add(s.kind);
-      for (const sp of sim.sparks) sparkKinds.add(sp.kind);
-      maxAnchors = Math.max(maxAnchors, sim.anchors.length);
-      maxOrbiters = Math.max(maxOrbiters, sim.orbiters().length);
-      maxChildren = Math.max(maxChildren, sim.shots.filter((s) => s.kind === 'fuse_child').length);
-    }
-    return { sim, shotKinds, sparkKinds, maxAnchors, maxOrbiters, maxChildren };
-  };
-
-  it('N1 FUSE: burst / airburst / cluster nodes, plume & split fans, MIRV and supernova all spawn capped children', () => {
-    const cases: readonly (readonly [WeaponId, number, string])[] = [
-      ['wpn_spread', fam(0, 1), 'fuse_pop'],
-      ['wpn_spread', fam(0, 2), 'fuse_pop'],
-      ['wpn_spread', fam(0, 3), 'cluster_blast'],
-      ['wpn_flame', fam(2, 2), 'plume'],
-      ['wpn_beam', fam(2, 2), 'fuse_pop'],
-      ['wpn_seeker', fam(0, 3), 'fuse_pop'],
-      ['wpn_flamer', fam(1, 2), 'fuse_pop'],
-    ];
-    for (const [w, mask, spark] of cases) {
-      const o = observe(w, mask);
-      const tag = `${w} ${mask.toString(2)}`;
-      expect(o.sparkKinds.has(spark), tag).toBe(true);
-      expect(o.shotKinds.has('fuse_child'), tag).toBe(true);
-      const cap = overhaulPreviewSpec(w, mask).fuse!.card.params.subShotCap ?? 24;
-      expect(o.maxChildren, tag).toBeLessThanOrEqual(cap);
-      // Children never re-fuse (genDepth = 1).
-      for (const s of o.sim.shots) if (s.kind === 'fuse_child') expect(s.fused).toBe(true);
-    }
-    // Plasma Bolt / Supernova fire a dedicated fuse orb on their everyNth volley.
-    expect(observe('wpn_flame', fam(2, 2)).shotKinds.has('fuse_orb')).toBe(true);
-    expect(observe('wpn_flamer', fam(1, 2)).shotKinds.has('fuse_orb')).toBe(true);
-  });
-
-  it('N2 ANCHOR: slag / tesla / beacon / flare zones plant, pulse and respect the 4-anchor cap', () => {
-    const cases: readonly (readonly [WeaponId, number, string])[] = [
-      ['wpn_flame', fam(0, 2), 'slag'],
-      ['wpn_flame', fam(0, 3), 'slag'],
-      ['wpn_beam', fam(1, 3), 'tesla'],
-      ['wpn_seeker', fam(1, 3), 'beacon'],
-      ['wpn_flamer', fam(1, 3), 'flare'],
-    ];
-    for (const [w, mask, variant] of cases) {
-      const o = observe(w, mask, 360);
-      const spec = overhaulPreviewSpec(w, mask).anchor!;
-      expect(spec.variant).toBe(variant);
-      expect(o.maxAnchors, `${w} ${variant}`).toBeGreaterThan(0);
-      expect(o.maxAnchors, `${w} ${variant}`).toBeLessThanOrEqual(spec.cap);
-      expect(o.sparkKinds.has('anchor_plant'), `${w} ${variant}`).toBe(true);
-    }
-    expect(observe('wpn_beam', fam(1, 3), 360).sparkKinds.has('tesla')).toBe(true);
-    // Wildfire Furnace grows the slag zone 20 → 24 px and adds a 44 px burn leap.
-    expect(overhaulPreviewSpec('wpn_flame', fam(0, 2)).anchor!.radiusPx).toBe(20);
-    expect(overhaulPreviewSpec('wpn_flame', fam(0, 3)).anchor).toMatchObject({ radiusPx: 24, leapPx: 44 });
-  });
-
-  it('N3 ORBIT: orbiters spin up to the 6-pip cap on the exact orbit radius around the ship', () => {
-    const cases: readonly (readonly [WeaponId, number, string, number])[] = [
-      ['wpn_spread', fam(2, 3), 'blades', 22],
-      ['wpn_flame', fam(1, 3), 'aegis', 24],
-      ['wpn_seeker', fam(2, 3), 'escort', 24],
-      ['wpn_flamer', fam(0, 3), 'whirls', 28],
-    ];
-    for (const [w, mask, variant, rPx] of cases) {
-      const o = observe(w, mask, 120);
-      expect(o.sim.spec.orbit).toMatchObject({ variant, radiusPx: rPx, cap: 6 });
-      expect(o.maxOrbiters).toBe(6);
-      for (const orb of o.sim.orbiters()) {
-        expect(Math.hypot(orb.x - PREVIEW_PLAYER_X, orb.y - PREVIEW_PLAYER_Y)).toBeCloseTo(rPx, 0);
-      }
-    }
-  });
-
-  it('Capstone surges: Sunspear lance, Rail Cannon slug, Dragon Breath wall, Breach Cannon cone', () => {
-    // Sunspear trades the widest outer nozzle pair.
-    const lance2 = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(2, 2) }).advance(1);
-    const sun = new PatternSim({ weaponId: 'wpn_flame', level: 6, upgradeMask: fam(2, 3) }).advance(1);
-    expect(sun.sunspear).toBe(true);
-    expect(lance2.shots.filter((s) => s.kind === 'flame').length - sun.shots.filter((s) => s.kind === 'flame').length).toBe(2);
-
-    // Rail Cannon: 28 px/tick slug from RAIL_CANNON_FIRST_TICK, every 90 ticks, with a charge glint before.
-    const rail = new PatternSim({ weaponId: 'wpn_beam', level: 6, upgradeMask: fam(0, 3) });
-    rail.advance(RAIL_CANNON_FIRST_TICK - 6);
-    expect(rail.railCharge).toBeGreaterThan(0);
-    rail.advance(7);
-    const slug = rail.shots.find((s) => s.kind === 'rail_slug');
-    expect(slug?.vy).toBe(-28);
-    expect(slug?.feature).toBe(OVERHAUL_FEATURE.surge);
-
-    // Dragon Breath: locked-forward tendrils during [48, 120) mod 300.
-    const dragon = new PatternSim({ weaponId: 'wpn_flamer', level: 6, upgradeMask: fam(2, 3) });
-    dragon.advance(DRAGON_BREATH_FIRST_TICK - 1);
-    expect(dragon.surgeActive).toBe(false);
-    dragon.advance(2);
-    expect(dragon.surgeActive).toBe(true);
-    dragon.advance(20);
-    const locked = dragon.shots.filter((s) => s.kind === 'flamer_sweep' && s.age < 10);
-    expect(locked.length).toBeGreaterThan(0);
-    for (const s of locked) {
-      expect(s.feature).toBe(OVERHAUL_FEATURE.surge);
-      expect(Math.abs(s.vx / s.vy)).toBeLessThan(0.07);
-    }
-    dragon.advance(72);
-    expect(dragon.surgeActive).toBe(false);
-
-    // Breach Cannon: cone tightens to 78% (outermost lane slope shrinks) and lanes are tagged reshaped.
-    const slope = (mask: number) => {
-      const sim = new PatternSim({ weaponId: 'wpn_spread', level: 6, upgradeMask: mask }).advance(1);
-      return Math.max(...sim.shots.map((s) => Math.abs(s.vx / s.vy)));
-    };
-    expect(slope(fam(1, 3))).toBeLessThan(slope(fam(1, 2)) * 0.85);
-    expect(BREACH_SURGE_PX).toBe(96);
-  });
-
-  it('extra lanes, wall bounces & determinism', () => {
-    const base = new PatternSim({ weaponId: 'wpn_beam', level: 6 }).advance(1).shots.length;
-    const refr = new PatternSim({ weaponId: 'wpn_beam', level: 6, upgradeMask: fam(2, 1) }).advance(1);
-    expect(refr.shots.length).toBe(base + 2);
-    expect(refr.shots.filter((s) => s.feature === OVERHAUL_FEATURE.extra)).toHaveLength(2);
-    const bounce = new PatternSim({ weaponId: 'wpn_spread', level: 6, upgradeMask: fam(2, 1) });
-    let banked = false;
-    for (let t = 0; t < 90 && !banked; t++) {
-      bounce.step();
-      banked = bounce.shots.some((s) => s.bounces === 0 && s.lane < 98 && s.vx !== 0 && s.feature === OVERHAUL_FEATURE.lanes);
-    }
-    expect(banked).toBe(true);
-    for (const w of WEAPONS) {
-      const legal = [0x1ff & ~UPGRADE_CAPSTONE_MASK, fam(0, 3) | fam(1, 2), fam(2, 3) | fam(0, 2)];
-      for (const mask of legal) {
-        const a = new PatternSim({ weaponId: w, level: 6, upgradeMask: mask }).advance(200);
-        const b = new PatternSim({ weaponId: w, level: 6, upgradeMask: mask }).advance(200);
-        expect(a.shots.map((s) => [s.x, s.y, s.kind])).toEqual(b.shots.map((s) => [s.x, s.y, s.kind]));
-        expect(a.anchors).toEqual(b.anchors);
-      }
-    }
-  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -333,21 +138,19 @@ describe('ShotPatternPreview before/after Overhaul ghost', () => {
     expect(legacy).not.toContain('data-overhaul');
     expect(legacy).not.toContain('fs-spp-ovh');
 
+    // Refit v2 Wave 1: cards preview the bare tier (no signature), so the chip falls back to the added card's title.
     const ba = renderToStaticMarkup(
       createElement(ShotPatternPreview, { weaponId: 'wpn_spread', level: 6, upgradeMask: fam(0, 1), previewUpgradeMask: fam(0, 2), testId: 'ba' }),
     );
     expect(ba).toContain('data-overhaul="before-after"');
-    expect(ba).toContain('data-overhaul-new="N1_FUSE"');
+    expect(ba).toContain('data-overhaul-new="STANDARD"');
     expect(ba).toContain('data-testid="ba-ovh"');
-    expect(ba).toContain('>+ N1 AIRBURST</i>');
-    expect(ba).toContain('overhaul preview adds N1 FUSE · AIRBURST');
-
-    // baseUpgradeMask wins over upgradeMask; capstones render a CAPSTONE chip.
+    expect(ba).toContain(WEAPON_UPGRADES.wu_spread_buckshot_2.title.toUpperCase());
     const cap = renderToStaticMarkup(
       createElement(ShotPatternPreview, { weaponId: 'wpn_flamer', level: 6, upgradeMask: 0, baseUpgradeMask: fam(2, 2), previewUpgradeMask: fam(2, 3) }),
     );
-    expect(cap).toContain('data-tag="CAPSTONE"');
-    expect(cap).toContain('CAP DRAGON BREATH');
+    expect(cap).toContain('data-overhaul-new="STANDARD"');
+    expect(cap).not.toContain('data-tag="CAPSTONE"');
 
     // Identity preview: before-after mode but no chip.
     const same = renderToStaticMarkup(createElement(ShotPatternPreview, { weaponId: 'wpn_beam', level: 6, baseUpgradeMask: 0b011, previewUpgradeMask: 0b011 }));

@@ -1,80 +1,90 @@
-// Fire Sharker v0.7 — Build-Defining Weapon Overhauls (IMPLEMENTATION_PLAN_V0.7 §2.2).
+// Fire Sharker Refit v2 — Build-Defining Weapon Overhauls (docs/plans/refit-v2.md §4.1, §6).
 //
-// 45 cards = 5 weapons × 3 firing families × 3 ranks (I → II → III Capstone), stored per pilot in a
+// 45 cards = 5 weapons × 3 families × 3 ranks (I → II → III Capstone), stored per pilot in a
 // `u16` local bitmask: `bit = familyIndex * 3 + (rank - 1)` (`0..8`). Offers are deterministic (0 RNG):
 // the next rank of every unexhausted family. 5 picks with ≤ 1 Capstone → 12 distinct end builds/plane.
+// Family order is the grammar: 0 = FOCUS (owns focused fire), 1 = FLIGHT (unfocused fire / movement),
+// 2 = ROLE (side system, co-op angle). Each weapon's card seeds live in `./overhauls/<weapon>.ts`; this
+// module keeps the types, helpers and catalog assembly.
 //
-// `bossDpsDeltaBps` is each card's declared NET single-target boss ΔDPS (verified empirically in 4C/4D
-// across all 60 legal builds); `params` carries every structured integer tuning value 1B consumes.
+// `bossDpsDeltaBps` is each card's declared NET single-target boss ΔDPS (the Overhaul boss calibration
+// target); `params` carries every structured integer tuning value the weapon behaviors consume.
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
+import { BEAM_OVERHAUL_SEEDS } from './overhauls/beam';
+import { FLAME_OVERHAUL_SEEDS } from './overhauls/flame';
+import { FLAMER_OVERHAUL_SEEDS } from './overhauls/flamer';
+import { SEEKER_OVERHAUL_SEEDS } from './overhauls/seeker';
+import { SPREAD_OVERHAUL_SEEDS } from './overhauls/spread';
 import type { WeaponId } from './types';
 
 export type UpgradeRank = 1 | 2 | 3;
 export type UpgradeFamilyIndex = 0 | 1 | 2;
+/** Family grammar by index: 0 FOCUS, 1 FLIGHT, 2 ROLE. */
+export type UpgradeFamilyKind = 'focus' | 'flight' | 'role';
 
 export type WeaponUpgradeFamilyId =
-  | 'spread_flak'
   | 'spread_buckshot'
-  | 'spread_ricochet'
+  | 'spread_slipstream'
+  | 'spread_flak'
+  | 'flame_lance'
   | 'flame_napalm'
   | 'flame_backdraft'
-  | 'flame_lance'
   | 'beam_rail'
-  | 'beam_arc'
   | 'beam_refr'
-  | 'seeker_macross'
-  | 'seeker_breach'
-  | 'seeker_salvo'
+  | 'beam_arc'
+  | 'seeker_guidance'
+  | 'seeker_static'
+  | 'seeker_escort'
+  | 'flamer_dragon'
   | 'flamer_hydra'
-  | 'flamer_nova'
-  | 'flamer_dragon';
+  | 'flamer_nova';;
 
 export type WeaponUpgradeId =
-  | 'wu_spread_flak_1'
-  | 'wu_spread_flak_2'
-  | 'wu_spread_flak_3'
   | 'wu_spread_buckshot_1'
   | 'wu_spread_buckshot_2'
   | 'wu_spread_buckshot_3'
-  | 'wu_spread_ricochet_1'
-  | 'wu_spread_ricochet_2'
-  | 'wu_spread_ricochet_3'
+  | 'wu_spread_slipstream_1'
+  | 'wu_spread_slipstream_2'
+  | 'wu_spread_slipstream_3'
+  | 'wu_spread_flak_1'
+  | 'wu_spread_flak_2'
+  | 'wu_spread_flak_3'
+  | 'wu_flame_lance_1'
+  | 'wu_flame_lance_2'
+  | 'wu_flame_lance_3'
   | 'wu_flame_napalm_1'
   | 'wu_flame_napalm_2'
   | 'wu_flame_napalm_3'
   | 'wu_flame_backdraft_1'
   | 'wu_flame_backdraft_2'
   | 'wu_flame_backdraft_3'
-  | 'wu_flame_lance_1'
-  | 'wu_flame_lance_2'
-  | 'wu_flame_lance_3'
   | 'wu_beam_rail_1'
   | 'wu_beam_rail_2'
   | 'wu_beam_rail_3'
-  | 'wu_beam_arc_1'
-  | 'wu_beam_arc_2'
-  | 'wu_beam_arc_3'
   | 'wu_beam_refr_1'
   | 'wu_beam_refr_2'
   | 'wu_beam_refr_3'
-  | 'wu_seeker_macross_1'
-  | 'wu_seeker_macross_2'
-  | 'wu_seeker_macross_3'
-  | 'wu_seeker_breach_1'
-  | 'wu_seeker_breach_2'
-  | 'wu_seeker_breach_3'
-  | 'wu_seeker_salvo_1'
-  | 'wu_seeker_salvo_2'
-  | 'wu_seeker_salvo_3'
+  | 'wu_beam_arc_1'
+  | 'wu_beam_arc_2'
+  | 'wu_beam_arc_3'
+  | 'wu_seeker_guidance_1'
+  | 'wu_seeker_guidance_2'
+  | 'wu_seeker_guidance_3'
+  | 'wu_seeker_static_1'
+  | 'wu_seeker_static_2'
+  | 'wu_seeker_static_3'
+  | 'wu_seeker_escort_1'
+  | 'wu_seeker_escort_2'
+  | 'wu_seeker_escort_3'
+  | 'wu_flamer_dragon_1'
+  | 'wu_flamer_dragon_2'
+  | 'wu_flamer_dragon_3'
   | 'wu_flamer_hydra_1'
   | 'wu_flamer_hydra_2'
   | 'wu_flamer_hydra_3'
   | 'wu_flamer_nova_1'
   | 'wu_flamer_nova_2'
-  | 'wu_flamer_nova_3'
-  | 'wu_flamer_dragon_1'
-  | 'wu_flamer_dragon_2'
-  | 'wu_flamer_dragon_3';
+  | 'wu_flamer_nova_3';;
 
 /** Shot primitive a card introduces (mirrors `SHOT_BEHAVIOR` in `v07SimTypes.ts`: 0/1/2/3). */
 export type OverhaulPrimitive = 'standard' | 'fuse' | 'anchor' | 'orbit';
@@ -173,12 +183,68 @@ export interface OverhaulParams {
   readonly procsPerTick?: number;
   /** Signed change to outer nozzle pairs (Sunspear trades −1 pair for L4 budget). */
   readonly nozzlePairDelta?: number;
+  /* ---- Refit v2 superset (W1; W2 seats reuse these before asking for new fields) ---- */
+  /** Absolute fan width while the card's mode is active (Choke 15° = 43). */
+  readonly coneAng?: number;
+  /** Max lean of a steered fan / beam / sweep driven by `steerBps` (Angle1024). */
+  readonly steerMaxAng?: number;
+  /** Reach multiplier (range / lane life). */
+  readonly reachBps?: number;
+  /** Flat reach bonus per step and its ceiling. */
+  readonly reachBonusFx?: number;
+  readonly reachBonusMaxFx?: number;
+  /** Distance-banded damage: `nearDamageBps` inside `nearRangeFx`, `farDamageBps` beyond `farRangeFx` (from the shot origin). */
+  readonly nearRangeFx?: number;
+  readonly nearDamageBps?: number;
+  readonly farRangeFx?: number;
+  readonly farDamageBps?: number;
+  /** Damage multiplier after a wall bounce. */
+  readonly bounceDamageBps?: number;
+  /** Unbroken Focus (`focusHoldTicks`) / standing-still (`stillHoldTicks`) thresholds. */
+  readonly focusHoldTicks?: number;
+  readonly stillHoldTicks?: number;
+  /** JAM duration and fire-rate scale (0 = no fire, 5_000 = half rate); boss parts follow the §4.3 rule. */
+  readonly jamTicks?: number;
+  readonly jamScaleBps?: number;
+  /** MARK / beacon duration. */
+  readonly markTicks?: number;
+  /** Guidance reticle distance ahead of the pilot and its held-Focus ceiling. */
+  readonly reticleRangeFx?: number;
+  readonly reticleMaxRangeFx?: number;
+  /** Ordnance-intercept radius around either pilot. */
+  readonly interceptRangeFx?: number;
+  /** Loiter offset ahead of the pilot (Picket Line). */
+  readonly loiterOffsetFx?: number;
+  /** Partner proximity gate (co-op cards). */
+  readonly partnerRangeFx?: number;
+  /** Orbiters handed to the partner while inside `partnerRangeFx`. */
+  readonly partnerOrbitCount?: number;
+  /** Ray count of a co-op refraction fan. */
+  readonly partnerFanCount?: number;
+  /** Orbit radius ceiling (speed-scaled or partner-widened rings). */
+  readonly orbitRadiusMaxFx?: number;
+  /** Slow-field scale on enemy bullets (floored at 4_000 by the sim). */
+  readonly slowScaleBps?: number;
+  /** Half-width of a damaging link / wall segment. */
+  readonly linkWidthFx?: number;
+  /** Pickup pull radius (Solar Flare). */
+  readonly pullRadiusFx?: number;
+  /** Bomb-fragment gain multiplier (Recycler). */
+  readonly fragmentBps?: number;
+  /** Hits ground units too (arcs / links). */
+  readonly hitsGround?: boolean;
+  /** Cut missiles / rockets fly back at their launcher (`reflectOrdnance`). */
+  readonly reflectsOrdnance?: boolean;
+  /** The only card allowed to hit the core through live hardpoints (Rail Cannon, §4.4). */
+  readonly bypassHardpointShield?: boolean;
 }
 
 export interface WeaponUpgradeFamilyDef {
   readonly id: WeaponUpgradeFamilyId;
   readonly weaponId: WeaponId;
   readonly familyIndex: UpgradeFamilyIndex;
+  /** Family grammar (index 0 FOCUS, 1 FLIGHT, 2 ROLE). */
+  readonly kind: UpgradeFamilyKind;
   /** Upper-case family badge, e.g. `FLAK`. */
   readonly name: string;
   readonly summary: string;
@@ -218,659 +284,37 @@ export const UPGRADE_MASK_ALL = 0x1ff;
 /** Capstone bits (rank III of each family): 2, 5, 8. */
 export const UPGRADE_CAPSTONE_MASK = 0b100_100_100;
 
-/* FUSE_MODE bit literals (kept local so content stays dependency-free; mirrored in `v07SimTypes.ts`). */
-const PROXY = 1;
-const TIMER = 2;
-const RANGE_END = 4;
-const ON_HIT = 8;
-
-type FamilySeed = {
-  readonly key: string;
-  readonly name: string;
-  readonly summary: string;
-  readonly cards: readonly [CardSeed, CardSeed, CardSeed];
-};
-type CardSeed = {
+/** One card seed (`./overhauls/<weapon>.ts`); ids, bits and ranks are derived by the assembly. */
+export interface OverhaulCardSeed {
   readonly title: string;
   readonly subtitle: string;
   readonly summary: string;
   readonly bossDpsDeltaBps: number;
   readonly primitive: OverhaulPrimitive;
   readonly params: OverhaulParams;
+}
+
+/** One family seed: `key` builds `<weapon>_<key>` and the card ids. */
+export interface OverhaulFamilySeed {
+  readonly key: string;
+  readonly name: string;
+  readonly summary: string;
+  readonly cards: readonly [OverhaulCardSeed, OverhaulCardSeed, OverhaulCardSeed];
+}
+
+/** Per-weapon seeds in grammar order: [FOCUS, FLIGHT, ROLE]. */
+export type OverhaulFamilySeeds = readonly [OverhaulFamilySeed, OverhaulFamilySeed, OverhaulFamilySeed];
+
+const FAMILY_SEEDS: Readonly<Record<WeaponId, OverhaulFamilySeeds>> = {
+  wpn_spread: SPREAD_OVERHAUL_SEEDS,
+  wpn_flame: FLAME_OVERHAUL_SEEDS,
+  wpn_beam: BEAM_OVERHAUL_SEEDS,
+  wpn_seeker: SEEKER_OVERHAUL_SEEDS,
+  wpn_flamer: FLAMER_OVERHAUL_SEEDS,
 };
 
-const FAMILY_SEEDS: Readonly<Record<WeaponId, readonly [FamilySeed, FamilySeed, FamilySeed]>> = {
-  wpn_spread: [
-    {
-      key: 'flak',
-      name: 'FLAK',
-      summary: 'Pellets burst into non-boss flak shards.',
-      cards: [
-        {
-          title: 'Flak Burst',
-          subtitle: 'Impact shards',
-          summary: 'Pellet impacts burst into 3 non-boss flak shards.',
-          bossDpsDeltaBps: 500,
-          primitive: 'fuse',
-          params: { fuseMode: ON_HIT, childCount: 3, childSpreadAng: 24 },
-        },
-        {
-          title: 'Airburst Fuse',
-          subtitle: 'Proximity flak',
-          summary: 'Pellets airburst within 18 px of non-boss foes into 3 shards; the pellet still flies on to hit bosses.',
-          bossDpsDeltaBps: 500,
-          primitive: 'fuse',
-          params: {
-            fuseMode: PROXY | ON_HIT,
-            fuseTriggerRadiusFx: 4_608,
-            childCount: 3,
-            childSpreadAng: 24,
-            primaryContinuesToBoss: true,
-          },
-        },
-        {
-          title: 'Cluster Barrage',
-          subtitle: 'Timed cluster blasts',
-          summary: 'Pellets also detonate after 26 ticks (182–234 px) in a 16 px non-boss blast.',
-          bossDpsDeltaBps: 800,
-          primitive: 'fuse',
-          params: {
-            fuseMode: PROXY | TIMER | ON_HIT,
-            fuseTriggerRadiusFx: 4_608,
-            fuseTicks: 26,
-            rangeMinFx: 46_592,
-            rangeMaxFx: 59_904,
-            splashRadiusFx: 4_096,
-            childCount: 3,
-            childSpreadAng: 24,
-            primaryContinuesToBoss: true,
-          },
-        },
-      ],
-    },
-    {
-      key: 'buckshot',
-      name: 'BUCKSHOT',
-      summary: 'Brutal close-range spread.',
-      cards: [
-        {
-          title: 'Point-Blank Buckshot',
-          subtitle: 'Close splash',
-          summary: 'Pellets within 72 px add a 16 px non-boss splash.',
-          bossDpsDeltaBps: 600,
-          primitive: 'standard',
-          params: { closeRangeFx: 18_432, splashRadiusFx: 4_096 },
-        },
-        {
-          title: 'Overpressure Core',
-          subtitle: 'Inner-lane pierce',
-          summary: 'Inner pellet lanes gain +1 non-boss pierce.',
-          bossDpsDeltaBps: 600,
-          primitive: 'standard',
-          params: { closeRangeFx: 18_432, splashRadiusFx: 4_096, pierceBonus: 1 },
-        },
-        {
-          title: 'Breach Cannon',
-          subtitle: 'Tight close surge',
-          summary: 'Cone tightens to 78%; pellets surge within 96 px.',
-          bossDpsDeltaBps: 1_000,
-          primitive: 'standard',
-          params: { closeRangeFx: 24_576, splashRadiusFx: 4_096, pierceBonus: 1, coneBps: 7_800 },
-        },
-      ],
-    },
-    {
-      key: 'ricochet',
-      name: 'RICOCHET',
-      summary: 'Pellets bank off the playfield walls.',
-      cards: [
-        {
-          title: 'Wall-Bank Fan',
-          subtitle: 'Side-wall bounce',
-          summary: 'Pellets bounce once off the side walls.',
-          bossDpsDeltaBps: 400,
-          primitive: 'standard',
-          params: { wallBounces: 1 },
-        },
-        {
-          title: 'Wide Sweep',
-          subtitle: 'Outer darts',
-          summary: '+2 outer darts; no far-range falloff.',
-          bossDpsDeltaBps: 600,
-          primitive: 'standard',
-          params: { wallBounces: 1, extraProjectiles: 2, farFalloffBps: 0 },
-        },
-        {
-          title: 'Blade Escort',
-          subtitle: 'Orbit blades',
-          summary: '2 wall bounces + up to 6 orbiting 22 px blades that cut ordnance and non-boss foes.',
-          bossDpsDeltaBps: 700,
-          primitive: 'orbit',
-          params: {
-            wallBounces: 2,
-            extraProjectiles: 2,
-            farFalloffBps: 0,
-            orbitRadiusFx: 5_632,
-            orbitCap: 6,
-            orbitAngVelAng: 12,
-          },
-        },
-      ],
-    },
-  ],
-  wpn_flame: [
-    {
-      key: 'napalm',
-      name: 'NAPALM',
-      summary: 'Lingering fire pools and anchored slag.',
-      cards: [
-        {
-          title: 'Napalm Carpet',
-          subtitle: 'Burn pools',
-          summary: 'Flames ignite non-boss foes and leave 16 px air+ground burn pools.',
-          bossDpsDeltaBps: 400,
-          primitive: 'standard',
-          params: { splashRadiusFx: 4_096, burnDpsSub: 2_400, burnTicks: 90 },
-        },
-        {
-          title: 'Anchored Slag',
-          subtitle: 'Range-end anchors',
-          summary: 'Flames plant a 20 px slag anchor for 90 ticks at range end (max 4, 16 px merge-refresh).',
-          bossDpsDeltaBps: 500,
-          primitive: 'anchor',
-          params: {
-            fuseMode: RANGE_END,
-            splashRadiusFx: 4_096,
-            burnDpsSub: 2_400,
-            burnTicks: 90,
-            anchorTicks: 90,
-            anchorRadiusFx: 5_120,
-            anchorCap: 4,
-            anchorPulseTicks: 15,
-            mergeRadiusFx: 4_096,
-          },
-        },
-        {
-          title: 'Wildfire Furnace',
-          subtitle: 'Leaping wildfire',
-          summary: 'Anchors grow to 24 px and leap burns to foes within 44 px.',
-          bossDpsDeltaBps: 900,
-          primitive: 'anchor',
-          params: {
-            fuseMode: RANGE_END,
-            splashRadiusFx: 4_096,
-            burnDpsSub: 2_400,
-            burnTicks: 90,
-            anchorTicks: 90,
-            anchorRadiusFx: 6_144,
-            anchorCap: 4,
-            anchorPulseTicks: 15,
-            mergeRadiusFx: 4_096,
-            secondaryRadiusFx: 11_264,
-          },
-        },
-      ],
-    },
-    {
-      key: 'backdraft',
-      name: 'BACKDRAFT',
-      summary: 'Flames cut enemy ordnance out of the sky.',
-      cards: [
-        {
-          title: 'Ordnance Cutter',
-          subtitle: 'Cuts ordnance',
-          summary: 'Flames destroy missiles, mines and rockets (never standard bullets).',
-          bossDpsDeltaBps: 500,
-          primitive: 'standard',
-          params: { cutsOrdnance: true },
-        },
-        {
-          title: 'Cinder Burst',
-          subtitle: 'Kill shard ring',
-          summary: 'Kills within 128 px and cut ordnance burst into a 6-shard ring.',
-          bossDpsDeltaBps: 600,
-          primitive: 'standard',
-          params: { cutsOrdnance: true, closeRangeFx: 32_768, childCount: 6 },
-        },
-        {
-          title: 'Thermal Aegis Ring',
-          subtitle: 'Orbiting cutters',
-          summary: 'Up to 6 orbiting 24 px flame cutters destroy ordnance and burn non-boss foes.',
-          bossDpsDeltaBps: 800,
-          primitive: 'orbit',
-          params: {
-            cutsOrdnance: true,
-            closeRangeFx: 32_768,
-            childCount: 6,
-            orbitRadiusFx: 6_144,
-            orbitCap: 6,
-            orbitAngVelAng: 10,
-          },
-        },
-      ],
-    },
-    {
-      key: 'lance',
-      name: 'LANCE',
-      summary: 'Focused, piercing flame jets.',
-      cards: [
-        {
-          title: 'Jet Lance',
-          subtitle: 'Focused jet',
-          summary: 'Cone narrows to 50%, flames fly 1.25× faster with +1 pierce.',
-          bossDpsDeltaBps: 600,
-          primitive: 'standard',
-          params: { coneBps: 5_000, speedBps: 12_500, pierceBonus: 1 },
-        },
-        {
-          title: 'Plasma Bolt',
-          subtitle: 'Plume orb',
-          summary: 'Every 4th volley fires a long orb that bursts at 290 px into a 7-plume ring.',
-          bossDpsDeltaBps: 600,
-          primitive: 'fuse',
-          params: {
-            coneBps: 5_000,
-            speedBps: 12_500,
-            pierceBonus: 1,
-            everyNth: 4,
-            fuseMode: RANGE_END | ON_HIT,
-            rangeFx: 74_240,
-            childCount: 7,
-          },
-        },
-        {
-          title: 'Sunspear',
-          subtitle: 'Capstone — full-screen jet',
-          summary: 'The center jet extends into a full-screen piercing spear; trades one outer nozzle pair.',
-          bossDpsDeltaBps: 1_000,
-          primitive: 'fuse',
-          params: {
-            coneBps: 5_000,
-            speedBps: 12_500,
-            pierceBonus: 1,
-            everyNth: 4,
-            fuseMode: RANGE_END | ON_HIT,
-            rangeFx: 74_240,
-            childCount: 7,
-            nozzlePairDelta: -1,
-          },
-        },
-      ],
-    },
-  ],
-  wpn_beam: [
-    {
-      key: 'rail',
-      name: 'RAILBEAM',
-      summary: 'Heavier, piercing rail core.',
-      cards: [
-        {
-          title: 'Shock-Rail',
-          subtitle: 'Wider piercing core',
-          summary: '+2 px core width, +2 rail pierce, and a 14 px non-boss shock-wake.',
-          bossDpsDeltaBps: 600,
-          primitive: 'standard',
-          params: { coreWidthBonusFx: 512, pierceBonus: 2, splashRadiusFx: 3_584 },
-        },
-        {
-          title: 'Harmonic Lock',
-          subtitle: 'Sustained ramp',
-          summary: 'Holding one target ramps damage (+8% max); every 20 lock hits fires a wave pulse.',
-          bossDpsDeltaBps: 800,
-          primitive: 'standard',
-          params: { coreWidthBonusFx: 512, pierceBonus: 2, splashRadiusFx: 3_584, rampMaxBps: 800, everyNth: 20 },
-        },
-        {
-          title: 'Rail Cannon',
-          subtitle: 'Capstone — lance slug',
-          summary: 'Every 90 ticks fires a supersonic 28 px/tick heavy lance slug.',
-          bossDpsDeltaBps: 800,
-          primitive: 'standard',
-          params: {
-            coreWidthBonusFx: 512,
-            pierceBonus: 2,
-            splashRadiusFx: 3_584,
-            rampMaxBps: 800,
-            everyNth: 20,
-            periodTicks: 90,
-            projectileSpeedFx: 7_168,
-          },
-        },
-      ],
-    },
-    {
-      key: 'arc',
-      name: 'ARC',
-      summary: 'Chain lightning between targets.',
-      cards: [
-        {
-          title: 'Arc-Chain Laser',
-          subtitle: 'Chain hops',
-          summary: 'Hits chain 2 hops within 56 px (≤ 1 boss hop at 12%).',
-          bossDpsDeltaBps: 500,
-          primitive: 'standard',
-          params: { arcHops: 2, arcRangeFx: 14_336, arcBossHopsMax: 1, arcBossHopBps: 1_200 },
-        },
-        {
-          title: 'Prism Nova',
-          subtitle: 'Kill sparks',
-          summary: '+1 non-boss hop; kills throw 4-way sparks.',
-          bossDpsDeltaBps: 500,
-          primitive: 'standard',
-          params: { arcHops: 3, arcRangeFx: 14_336, arcBossHopsMax: 1, arcBossHopBps: 1_200, childCount: 4 },
-        },
-        {
-          title: 'Tesla Pylon',
-          subtitle: 'Capstone — arc pylons',
-          summary: 'Every 10th hit plants a 48 px Tesla pylon for 75 ticks (max 4, 4 bolts/tick).',
-          bossDpsDeltaBps: 800,
-          primitive: 'anchor',
-          params: {
-            arcHops: 3,
-            arcRangeFx: 14_336,
-            arcBossHopsMax: 1,
-            arcBossHopBps: 1_200,
-            childCount: 4,
-            everyNth: 10,
-            anchorTicks: 75,
-            anchorRadiusFx: 12_288,
-            anchorCap: 4,
-            anchorPulseTicks: 15,
-            mergeRadiusFx: 4_096,
-            arcBoltsPerTick: 4,
-          },
-        },
-      ],
-    },
-    {
-      key: 'refr',
-      name: 'REFRACTION',
-      summary: 'Split the beam into flanking prisms.',
-      cards: [
-        {
-          title: 'Refraction Prism',
-          subtitle: 'Flank beams',
-          summary: 'Adds ±7° flank beams (damage-normalized).',
-          bossDpsDeltaBps: 500,
-          primitive: 'standard',
-          params: { flankAng: 20, extraProjectiles: 2 },
-        },
-        {
-          title: 'Prism Split',
-          subtitle: 'On-hit split',
-          summary: 'Beam hits split 2 ways at ±18° into non-boss rays (max 16).',
-          bossDpsDeltaBps: 600,
-          primitive: 'fuse',
-          params: { flankAng: 20, extraProjectiles: 2, fuseMode: ON_HIT, childCount: 2, childSpreadAng: 51, subShotCap: 16 },
-        },
-        {
-          title: 'Kaleidoscope Array',
-          subtitle: 'Capstone — wide flanks',
-          summary: 'Flanks widen to ±14° (non-boss) and split rays pierce.',
-          bossDpsDeltaBps: 800,
-          primitive: 'fuse',
-          params: {
-            flankAng: 40,
-            extraProjectiles: 2,
-            fuseMode: ON_HIT,
-            childCount: 2,
-            childSpreadAng: 51,
-            subShotCap: 16,
-            pierceBonus: 1,
-          },
-        },
-      ],
-    },
-  ],
-  wpn_seeker: [
-    {
-      key: 'macross',
-      name: 'MACROSS',
-      summary: 'Swarm the sky with micro-missiles.',
-      cards: [
-        {
-          title: 'Overlock Swarm',
-          subtitle: 'Extra micros',
-          summary: '+2 micro-missiles (damage-normalized); instant relock on kill.',
-          bossDpsDeltaBps: 500,
-          primitive: 'standard',
-          params: { extraProjectiles: 2 },
-        },
-        {
-          title: 'Swarm Echo',
-          subtitle: 'Rebound seekers',
-          summary: 'Kills launch a free rebound seeker.',
-          bossDpsDeltaBps: 500,
-          primitive: 'standard',
-          params: { extraProjectiles: 2, childCount: 1 },
-        },
-        {
-          title: 'MIRV Circus',
-          subtitle: 'Capstone — proximity MIRV',
-          summary: 'Cruise missiles (every 4th micro at Lv 1–2) split 3 ways within 32 px (max 32).',
-          bossDpsDeltaBps: 900,
-          primitive: 'fuse',
-          params: {
-            extraProjectiles: 2,
-            fuseMode: PROXY,
-            fuseTriggerRadiusFx: 8_192,
-            childCount: 3,
-            childSpreadAng: 40,
-            subShotCap: 32,
-            everyNth: 4,
-          },
-        },
-      ],
-    },
-    {
-      key: 'breach',
-      name: 'BREACH',
-      summary: 'Armor-shredding warheads.',
-      cards: [
-        {
-          title: 'Hunter-Killer Breach',
-          subtitle: 'Armor shred',
-          summary: 'Cruise missiles (every 4th micro at Lv 1–2) shred 25% armor with an 18 px non-boss splash.',
-          bossDpsDeltaBps: 600,
-          primitive: 'standard',
-          params: { armorPenBps: 2_500, splashRadiusFx: 4_608, everyNth: 4 },
-        },
-        {
-          title: 'Detonator Payload',
-          subtitle: 'Heavier warheads',
-          summary: '+20% missile speed; micros gain a 14 px splash, Cruise a 26 px heavy blast.',
-          bossDpsDeltaBps: 600,
-          primitive: 'standard',
-          params: { armorPenBps: 2_500, splashRadiusFx: 3_584, secondaryRadiusFx: 6_656, everyNth: 4, speedBps: 12_000 },
-        },
-        {
-          title: 'Breach Beacon',
-          subtitle: 'Capstone — strike beacons',
-          summary: 'Breach impacts plant a 24 px beacon for 45 ticks (max 4, 16 px merge-refresh).',
-          bossDpsDeltaBps: 1_000,
-          primitive: 'anchor',
-          params: {
-            armorPenBps: 2_500,
-            splashRadiusFx: 3_584,
-            secondaryRadiusFx: 6_656,
-            everyNth: 4,
-            speedBps: 12_000,
-            fuseMode: ON_HIT,
-            anchorTicks: 45,
-            anchorRadiusFx: 6_144,
-            anchorCap: 4,
-            anchorPulseTicks: 15,
-            mergeRadiusFx: 4_096,
-          },
-        },
-      ],
-    },
-    {
-      key: 'salvo',
-      name: 'SALVO',
-      summary: 'Faster, tighter launch cadence.',
-      cards: [
-        {
-          title: 'High-Agility Salvo',
-          subtitle: 'Staggered burst',
-          summary: 'Staggered bursts turn +8 Ang/tick sharper with a 5-tick launch coast.',
-          bossDpsDeltaBps: 500,
-          primitive: 'standard',
-          params: { turnRateBonusAng: 8, coastTicks: 5 },
-        },
-        {
-          title: 'Ripple Overclock',
-          subtitle: 'Ripple fire',
-          summary: 'Alternating left/right micro ripple: +6% cadence.',
-          bossDpsDeltaBps: 600,
-          primitive: 'standard',
-          params: { turnRateBonusAng: 8, coastTicks: 5, cadenceBonusBps: 600 },
-        },
-        {
-          title: 'Wasp Escort Ring',
-          subtitle: 'Capstone — orbit drones',
-          summary: '+12% total cadence and up to 6 orbiting 24 px escort drones.',
-          bossDpsDeltaBps: 600,
-          primitive: 'orbit',
-          params: {
-            turnRateBonusAng: 8,
-            coastTicks: 5,
-            cadenceBonusBps: 1_200,
-            orbitRadiusFx: 6_144,
-            orbitCap: 6,
-            orbitAngVelAng: 12,
-          },
-        },
-      ],
-    },
-  ],
-  wpn_flamer: [
-    {
-      key: 'hydra',
-      name: 'HYDRA',
-      summary: 'Sweeping flank tendrils.',
-      cards: [
-        {
-          title: 'Hydra Sweep',
-          subtitle: 'Faster sweep',
-          summary: 'Flanks sweep in 60 ticks (base 90) with a +10° wider arc; ember darts every 3rd volley.',
-          bossDpsDeltaBps: 400,
-          primitive: 'standard',
-          params: { periodTicks: 60, sweepArcBonusAng: 28, extraProjectiles: 2 },
-        },
-        {
-          title: 'Scorch Trail',
-          subtitle: 'Igniting flanks',
-          summary: 'Sweeping flanks and darts ignite non-boss foes for 24 HP/s.',
-          bossDpsDeltaBps: 500,
-          primitive: 'standard',
-          params: { periodTicks: 60, sweepArcBonusAng: 28, extraProjectiles: 2, burnDpsSub: 2_400, burnTicks: 90 },
-        },
-        {
-          title: 'Fire-Ring Whirls',
-          subtitle: 'Capstone — orbit fireballs',
-          summary: 'Flanks gain +1 pierce; up to 6 orbiting 28 px fireballs.',
-          bossDpsDeltaBps: 800,
-          primitive: 'orbit',
-          params: {
-            periodTicks: 60,
-            sweepArcBonusAng: 28,
-            extraProjectiles: 2,
-            burnDpsSub: 2_400,
-            burnTicks: 90,
-            pierceBonus: 1,
-            orbitRadiusFx: 7_168,
-            orbitCap: 6,
-            orbitAngVelAng: 10,
-          },
-        },
-      ],
-    },
-    {
-      key: 'nova',
-      name: 'NOVA',
-      summary: 'Explosive crown cores.',
-      cards: [
-        {
-          title: 'Crown Nova',
-          subtitle: 'Core splash',
-          summary: 'Core hits add a 26 px non-boss splash (1/tick).',
-          bossDpsDeltaBps: 500,
-          primitive: 'standard',
-          params: { splashRadiusFx: 6_656, procsPerTick: 1 },
-        },
-        {
-          title: 'Supernova Crown',
-          subtitle: 'Splitting orb',
-          summary: 'Every 8th volley fires an oversized orb that splits 4 ways after 22 ticks or on impact.',
-          bossDpsDeltaBps: 600,
-          primitive: 'fuse',
-          params: {
-            splashRadiusFx: 6_656,
-            procsPerTick: 1,
-            everyNth: 8,
-            fuseMode: TIMER | ON_HIT,
-            fuseTicks: 22,
-            childCount: 4,
-            childSpreadAng: 256,
-          },
-        },
-        {
-          title: 'Solar Flare Anchor',
-          subtitle: 'Capstone — solar anchors',
-          summary: 'Every 6th volley plants a 26 px solar anchor for 60 ticks (max 4, 16 px merge-refresh).',
-          bossDpsDeltaBps: 800,
-          primitive: 'anchor',
-          params: {
-            splashRadiusFx: 6_656,
-            procsPerTick: 1,
-            everyNth: 6,
-            fuseMode: TIMER | ON_HIT,
-            fuseTicks: 22,
-            childCount: 4,
-            childSpreadAng: 256,
-            anchorTicks: 60,
-            anchorRadiusFx: 6_656,
-            anchorCap: 4,
-            anchorPulseTicks: 15,
-            mergeRadiusFx: 4_096,
-          },
-        },
-      ],
-    },
-    {
-      key: 'dragon',
-      name: 'DRAGON',
-      summary: 'Fused white-hot dragon core.',
-      cards: [
-        {
-          title: 'Dragon Core',
-          subtitle: 'Armor-piercing core',
-          summary: 'Core gains +1 pierce and 20% armor penetration.',
-          bossDpsDeltaBps: 600,
-          primitive: 'standard',
-          params: { pierceBonus: 1, armorPenBps: 2_000 },
-        },
-        {
-          title: 'Dragon Lance',
-          subtitle: 'Fused beam',
-          summary: 'Twin cores fuse into a wide white-hot beam with a ≤ 120 px bonus.',
-          bossDpsDeltaBps: 600,
-          primitive: 'standard',
-          params: { pierceBonus: 1, armorPenBps: 2_000, closeRangeFx: 30_720 },
-        },
-        {
-          title: 'Dragon Breath',
-          subtitle: 'Capstone — furnace wall',
-          summary: 'Every 5 s all tendrils lock forward for 1.2 s into a surging furnace wall.',
-          bossDpsDeltaBps: 1_000,
-          primitive: 'standard',
-          params: { pierceBonus: 1, armorPenBps: 2_000, closeRangeFx: 30_720, periodTicks: 300, durationTicks: 72 },
-        },
-      ],
-    },
-  ],
-};
+/** Family grammar by index. */
+export const UPGRADE_FAMILY_KINDS: readonly [UpgradeFamilyKind, UpgradeFamilyKind, UpgradeFamilyKind] = ['focus', 'flight', 'role'];
 
 const WEAPON_KEY: Readonly<Record<WeaponId, string>> = {
   wpn_spread: 'spread',
@@ -904,7 +348,7 @@ function buildCatalog(): {
       const familyId = `${wKey}_${fam.key}` as WeaponUpgradeFamilyId;
       const cardIds: WeaponUpgradeId[] = [];
       for (const rank of RANKS) {
-        const seed = fam.cards[rank - 1] as CardSeed;
+        const seed = fam.cards[rank - 1] as OverhaulCardSeed;
         const id = `wu_${familyId}_${rank}` as WeaponUpgradeId;
         const bit = upgradeBit(familyIndex, rank);
         upgrades[id] = {
@@ -929,6 +373,7 @@ function buildCatalog(): {
         id: familyId,
         weaponId,
         familyIndex,
+        kind: UPGRADE_FAMILY_KINDS[familyIndex],
         name: fam.name,
         summary: fam.summary,
         cards: [cardIds[0] as WeaponUpgradeId, cardIds[1] as WeaponUpgradeId, cardIds[2] as WeaponUpgradeId],

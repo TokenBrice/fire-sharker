@@ -277,9 +277,23 @@ function reachableMasks(weaponId: WeaponId, picks: number): readonly number[] {
   return [...out];
 }
 
+/**
+ * Refit v2 §4.3: boss multiplier `K` of `mask` in one FOCUS state. The calibration scales each state's Overhaul boss
+ * hits to `T(mask)` × the bare tier (`E(mask, focused)` per state; the bare tier never depends on FOCUS), so both
+ * states realize the declared `K` today. A W2 card whose realized multiplier differs by state extends this model.
+ */
+function focusStateK(weaponId: WeaponId, mask: number, _focused: boolean): number {
+  return overhaulFactorFromBps(BPS_ONE + declaredBossDpsDeltaBps(weaponId, mask));
+}
+
+/** The envelope models the slower of the two FOCUS states (Refit v2 §4.3). */
+function slowerStateK(weaponId: WeaponId, mask: number): number {
+  return Math.min(focusStateK(weaponId, mask, false), focusStateK(weaponId, mask, true));
+}
+
 /** Stage-exact `K_min` / `K_peak` from the declared 45-card `bossDpsDeltaBps` sums of every legal `picks`-card build. */
 function stageK(weaponId: WeaponId, picks: number): { readonly kMin: number; readonly kPeak: number } {
-  const ks = reachableMasks(weaponId, picks).map((mask) => overhaulFactorFromBps(BPS_ONE + declaredBossDpsDeltaBps(weaponId, mask)));
+  const ks = reachableMasks(weaponId, picks).map((mask) => slowerStateK(weaponId, mask));
   return { kMin: Math.min(...ks), kPeak: Math.max(...ks) };
 }
 

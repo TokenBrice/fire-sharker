@@ -543,7 +543,7 @@ describe('Pause (2-column command modal)', () => {
       ...base.pilots[0],
       weaponId: 'wpn_spread',
       weaponLevel: 4,
-      upgradeMask: 0b000_001_001, // FLAK I · BUCKSHOT I
+      upgradeMask: 0b001_000_001, // BUCKSHOT I · FLAK I (Refit v2 order: Buckshot / Slipstream / Flak)
       modules: ['sys_cap_graze_radar', 'sys_thruster_afterburner'],
       moduleRerollsRemaining: 2,
     };
@@ -554,7 +554,7 @@ describe('Pause (2-column command modal)', () => {
     expect(byId(c, 'pause-weapons-p1').textContent).toContain('LV 4');
     expect(byId(c, 'pause-overhauls-p1').textContent).toContain('FLAK I');
     expect(byId(c, 'pause-overhauls-p1').textContent).toContain('BUCKSHOT I');
-    expect(byId(c, 'pause-overhauls-p1').textContent).toContain('RICOCHET —');
+    expect(byId(c, 'pause-overhauls-p1').textContent).toContain('SLIPSTREAM —');
     expect(byId(c, 'pause-modules-p1').textContent).toContain('MODULES 2/8');
     expect(byId(c, 'pause-modules-p1').textContent).toContain('GRAZE RADAR');
     expect(byId(c, 'pause-weapons-p2').textContent).toContain('FIRE SHARK');

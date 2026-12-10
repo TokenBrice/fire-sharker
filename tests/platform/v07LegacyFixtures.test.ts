@@ -312,8 +312,8 @@ describe('v07 legacy fixtures — deterministic, JSON-clean, schema-authentic', 
     }
   });
 
-  it('is coupled to the HEAD v0.7 sim schema 6 so the live/stale checkpoint distinction is real', () => {
-    expect(SIM_SCHEMA_VERSION).toBe(6);
+  it('is coupled to the HEAD sim schema 7 (Refit v2) so the live/stale checkpoint distinction is real', () => {
+    expect(SIM_SCHEMA_VERSION).toBe(7);
     expect(SIM_SCHEMA_VERSION).toBe(V07_SIM_SCHEMA_VERSION);
     expect(LEGACY_SIM_SCHEMA_V04).toBeLessThan(SIM_SCHEMA_VERSION);
     expect(PROFILE_SAVE_SCHEMA_VERSION).toBe(4);

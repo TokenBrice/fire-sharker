@@ -226,7 +226,7 @@ describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld 
     expect(queues(world)).toEqual([['overhaul', 'module', 'crate_module'], []]); // solo: P2 benched with an empty queue
     const st = world.refitOffer.pilots[0];
     expect([st.slotIndex, st.overhaulOptions, st.moduleOptions]).toEqual([0, buildOverhaulOffer('wpn_spread', 0, REG), []]);
-    expect(st.overhaulOptions).toEqual(['wu_spread_flak_1', 'wu_spread_buckshot_1', 'wu_spread_ricochet_1']);
+    expect(st.overhaulOptions).toEqual(['wu_spread_buckshot_1', 'wu_spread_slipstream_1', 'wu_spread_flak_1']);
     expect(world.refitOffer.pilots[1].slotIndex).toBe(0);
 
     // Overhaul cards hide reroll; SWAP outside a SWAP and pick_1 / pick_2 past the offer are rejected with zero mutation.
@@ -241,7 +241,7 @@ describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld 
     const simRng = world.simRng.state;
     const lootRng = world.lootRng.state;
     expect(pick(world, 0, 'pick_0')).toBe(true);
-    expect(p.upgradeMask).toBe(1 << WEAPON_UPGRADES.wu_spread_flak_1.bit);
+    expect(p.upgradeMask).toBe(1 << WEAPON_UPGRADES.wu_spread_buckshot_1.bit);
     expect([world.simRng.state, world.lootRng.state]).toEqual([simRng, lootRng]);
     expect([st.slotIndex, st.overhaulOptions, st.moduleOptions.length, world.refitOffer.active]).toEqual([1, [], 3, true]);
     expect(world.phase).toBe('RefitOffer');
@@ -666,7 +666,7 @@ function bossPartAbove(world: WorldState, x: number, y: number): EnemySlot {
 }
 
 describe('Live Overhauls & System Modules across all 5 planes', () => {
-  it.each(ALL_WEAPONS)('%s: Overhaul family 0 Capstone fires live through stepWorld with bounded N1 / N2 / N3 primitives', (weaponId) => {
+  it.each(ALL_WEAPONS)('%s: Overhaul family 0 Capstone fires live through stepWorld (W1 gate: bare tier, no primitives)', (weaponId) => {
     const world = liveWorld({ weapons: [weaponId, null], startWeaponLevel: 6 });
     const p = world.players[0];
     p.upgradeMask = FAMILY0_MASK;
@@ -682,15 +682,9 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
     expect(seen.maxAnchors).toBeLessThanOrEqual(4);
     expect(seen.maxOrbiters).toBeLessThanOrEqual(6);
     expect(bossPart.hpSub, `${weaponId} boss damage`).toBeLessThan(bossPart.maxHpSub);
-    // The Capstone of each plane's family 0 is an N1 / N2 / N3 card: the matching primitive must appear live.
-    const expected: Record<WeaponId, 'children' | 'anchors' | 'orbiters'> = {
-      wpn_spread: 'children', // Cluster Barrage (PROXY | TIMER fuse)
-      wpn_flame: 'anchors', // Wildfire Furnace (N2 anchors)
-      wpn_beam: 'children', // Rail Cannon slug is a primary; the Beam family 0 spawns no child — asserted below via shots only
-      wpn_seeker: 'children', // MIRV Circus (N1 proxy split)
-      wpn_flamer: 'orbiters', // Fire-Ring Whirls (N3 orbit fireballs)
-    };
-    if (weaponId !== 'wpn_beam') expect(seen[expected[weaponId]], `${weaponId} ${expected[weaponId]}`).toBe(true);
+    // Refit v2 Wave 1 gate: every mask fires the bare tier until the W2 weapon seats land their cards, so the
+    // family-0 Capstone spawns no Overhaul primitive (N1 children / N2 anchors / N3 orbiters) yet.
+    expect([seen.children, seen.anchors, seen.orbiters], weaponId).toEqual([false, false, false]);
     expect(p.volleyCounter).toBeGreaterThan(0);
     expect(Number.isInteger(p.cadenceAccumBps)).toBe(true);
     // Every spawned shot carried the owner's Overhaul mask (hit-time card lookups stay consistent).

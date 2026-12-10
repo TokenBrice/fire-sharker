@@ -720,16 +720,16 @@ describe('weapon level copy & v0.6 COMBAT_CONTROLS', () => {
 describe('build readouts (Overhaul pills & Module bays)', () => {
   it('derives family pills from the u16 upgradeMask with Roman ranks and capstones', () => {
     const empty = overhaulFamilyPills('wpn_spread', 0);
-    expect(empty.map((p) => overhaulPillLabel(p))).toEqual(['FLAK —', 'BUCKSHOT —', 'RICOCHET —']);
+    expect(empty.map((p) => overhaulPillLabel(p))).toEqual(['BUCKSHOT —', 'SLIPSTREAM —', 'FLAK —']);
     expect(empty.every((p) => p.rank === 0 && !p.isCapstone)).toBe(true);
-    // bits 0..2 = FLAK I → III (capstone), bit 3 = BUCKSHOT I.
+    // Refit v2 order (Focus / Flight / Role): bits 0..2 = BUCKSHOT I → III (capstone), bit 3 = SLIPSTREAM I.
     const pills = overhaulFamilyPills('wpn_spread', 0b1111);
-    expect(pills.map((p) => overhaulPillLabel(p))).toEqual(['FLAK III', 'BUCKSHOT I', 'RICOCHET —']);
+    expect(pills.map((p) => overhaulPillLabel(p))).toEqual(['BUCKSHOT III', 'SLIPSTREAM I', 'FLAK —']);
     expect(pills[0]!.isCapstone).toBe(true);
     expect(pills[1]!.isCapstone).toBe(false);
     expect(pills.map((p) => p.familyIndex)).toEqual([0, 1, 2]);
     // Every plane exposes its own 3 family names.
-    expect(overhaulFamilyPills('wpn_flamer', 1 << 6).map((p) => p.name)).toEqual(['HYDRA', 'NOVA', 'DRAGON']);
+    expect(overhaulFamilyPills('wpn_flamer', 1 << 6).map((p) => p.name)).toEqual(['DRAGON', 'HYDRA', 'NOVA']);
   });
 
   it('module bay label counts equipped modules against the 8-bay cap', () => {

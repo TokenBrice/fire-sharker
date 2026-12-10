@@ -167,7 +167,13 @@ function detonateBomb(world: WorldState): void {
 /** State hash with the raw input echo normalized (the Precision Dodge hold is a legitimate input bit, nothing else may differ). */
 function stateHashIgnoringDodgeHold(world: WorldState): number {
   const clone = cloneWorldState(world);
-  for (const p of clone.players) p.prevInputMask &= ~INPUT_BIT.FOCUS;
+  for (const p of clone.players) {
+    p.prevInputMask &= ~INPUT_BIT.FOCUS;
+    // Refit v2 Focus bookkeeping records the held FOCUS bit (no weapon effect while Overhauls are gated).
+    p.focused = false;
+    p.focusHeldTicks = 0;
+  }
+  for (const s of clone.pools.playerShots) s.firedFocused = false;
   return computeStateHash(clone);
 }
 

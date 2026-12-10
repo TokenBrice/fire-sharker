@@ -337,7 +337,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     await internal.handleSortieEnd('abort');
     const d = dbg().getSnapshot().debrief!;
     expect(d).toMatchObject({ kills: 12, grazes: 34, maxMedalChainBps: 3_500, peakWeaponLevel: 4, tick: 1, mode: 'solo', campaignMode: 'core' });
-    expect(d.builds[0]).toEqual({ pilot: 0, weaponId: 'wpn_flamer', weaponLevel: 4, upgradeMask: 0b001, overhauls: ['wu_flamer_hydra_1'], modules: ['sys_util_medal_tractor'] });
+    expect(d.builds[0]).toEqual({ pilot: 0, weaponId: 'wpn_flamer', weaponLevel: 4, upgradeMask: 0b001, overhauls: ['wu_flamer_dragon_1'], modules: ['sys_util_medal_tractor'] });
     expect(d.sectorClearTicks).toEqual([]);
     expect(d.finalStateHash).toBeGreaterThan(0);
     expect(d.hasReplay).toBe(true);

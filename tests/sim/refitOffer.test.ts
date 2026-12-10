@@ -302,7 +302,7 @@ describe('Refit Bay — deterministic Overhaul offers (0 RNG)', () => {
     expect(p1.upgradeMask).toBe(0b111);
     openSyntheticSlot(world, 0, ['overhaul']);
     const st = world.refitOffer.pilots[0];
-    expect(st.overhaulOptions).toEqual(['wu_beam_arc_1', 'wu_beam_refr_1']);
+    expect(st.overhaulOptions).toEqual(['wu_beam_refr_1', 'wu_beam_arc_1']);
     expectRejected(world, cmd(0, 'pick_2'));
     expectRejected(world, cmd(0, 'reroll'));
     expect(applyDraftCommand(world, cmd(0, 'pick_1'), 0, TABLES)).toBe(true);

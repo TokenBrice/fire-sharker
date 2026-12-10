@@ -520,7 +520,7 @@ function expectReplayVerifies(flight: CampaignFlight, label: string): void {
   const replay = flight.replay;
   if (replay === null) throw new Error(`${label}: flight was not recorded`);
   expect(replay.formatVersion, `${label} formatVersion`).toBe(4);
-  expect(replay.simSchemaVersion, `${label} simSchemaVersion`).toBe(6);
+  expect(replay.simSchemaVersion, `${label} simSchemaVersion`).toBe(7);
   expect(replay.launchSpec.campaignMode, `${label} campaignMode`).toBe('classic');
   expect(replay.launchSpec.startSectorId, `${label} startSectorId`).toBe(flight.stages[0]!.sectorId);
   expect(replay.launchSpec.weapons, `${label} weapons`).toEqual([flight.world.players[0].weaponId, null]);

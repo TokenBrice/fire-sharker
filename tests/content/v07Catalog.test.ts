@@ -464,6 +464,7 @@ describe('v0.7 Catalog — §2.1 plane hulls (unhashed render SSoT)', () => {
 /* §2.2 Overhauls                                                      */
 /* ------------------------------------------------------------------ */
 
+/** Pre-Refit v2 family keys (still used by the Doctrine Kit block until the kit ids move with Refit v2). */
 const FAMILY_KEYS: Record<WeaponId, readonly [string, string, string]> = {
   wpn_spread: ['flak', 'buckshot', 'ricochet'],
   wpn_flame: ['napalm', 'backdraft', 'lance'],
@@ -472,13 +473,23 @@ const FAMILY_KEYS: Record<WeaponId, readonly [string, string, string]> = {
   wpn_flamer: ['hydra', 'nova', 'dragon'],
 };
 
-/** Declared §2.2 boss ΔDPS (bps) by weapon, ordered by bit 0..8. */
+/** Refit v2 Overhaul family keys in grammar order: 0 Focus, 1 Flight, 2 Role (docs/plans/refit-v2.md §6). */
+const OVERHAUL_FAMILY_KEYS: Record<WeaponId, readonly [string, string, string]> = {
+  wpn_spread: ['buckshot', 'slipstream', 'flak'],
+  wpn_flame: ['lance', 'napalm', 'backdraft'],
+  wpn_beam: ['rail', 'refr', 'arc'],
+  wpn_seeker: ['guidance', 'static', 'escort'],
+  wpn_flamer: ['dragon', 'hydra', 'nova'],
+};
+const FAMILY_KINDS = ['focus', 'flight', 'role'] as const;
+
+/** Declared Refit v2 boss ΔDPS (bps) by weapon, ordered by bit 0..8. */
 const EXPECTED_BOSS_DPS: Record<WeaponId, readonly number[]> = {
-  wpn_spread: [500, 500, 800, 600, 600, 1_000, 400, 600, 700],
-  wpn_flame: [400, 500, 900, 500, 600, 800, 600, 600, 1_000],
-  wpn_beam: [600, 800, 800, 500, 500, 800, 500, 600, 800],
-  wpn_seeker: [500, 500, 900, 600, 600, 1_000, 500, 600, 600],
-  wpn_flamer: [400, 500, 800, 500, 600, 800, 600, 600, 1_000],
+  wpn_spread: [600, 600, 1_000, 400, 500, 700, 400, 500, 700],
+  wpn_flame: [600, 600, 1_000, 400, 500, 800, 500, 600, 800],
+  wpn_beam: [600, 700, 900, 500, 500, 700, 400, 500, 700],
+  wpn_seeker: [500, 600, 900, 500, 600, 800, 400, 500, 600],
+  wpn_flamer: [600, 600, 1_000, 400, 500, 800, 500, 600, 800],
 };
 
 /** Simulate deterministic Refit offers (next rank of every unexhausted family) and collect end masks. */
@@ -518,7 +529,7 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
         expect(def.familyIndex).toBe(Math.floor(bit / 3));
         expect(def.rank).toBe((bit % 3) + 1);
         expect(def.isCapstone).toBe(def.rank === 3);
-        expect(def.familyId).toBe(`${WEAPON_PLANES[weaponId].shortKey}_${FAMILY_KEYS[weaponId][def.familyIndex]}`);
+        expect(def.familyId).toBe(`${WEAPON_PLANES[weaponId].shortKey}_${OVERHAUL_FAMILY_KEYS[weaponId][def.familyIndex]}`);
         expect(id).toBe(`wu_${def.familyId}_${def.rank}`);
         expect(def.bossDpsDeltaBps).toBe(EXPECTED_BOSS_DPS[weaponId][bit]);
         expect(def.title.length && def.subtitle.length && def.summary.length).toBeGreaterThan(0);
@@ -527,6 +538,7 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
       expect(fams).toHaveLength(3);
       fams.forEach((fam, fi) => {
         expect(fam.familyIndex).toBe(fi);
+        expect(fam.kind).toBe(FAMILY_KINDS[fi]);
         expect(fam.weaponId).toBe(weaponId);
         expect(fam.cards).toEqual(list.slice(fi * 3, fi * 3 + 3));
       });
@@ -1014,6 +1026,11 @@ describe('v0.7 Catalog — integer purity of Wave 1.1 content modules', () => {
     'src/content/weaponPlanes.ts',
     'src/content/planeHulls.ts',
     'src/content/weaponUpgrades.ts',
+    'src/content/overhauls/spread.ts',
+    'src/content/overhauls/flame.ts',
+    'src/content/overhauls/beam.ts',
+    'src/content/overhauls/seeker.ts',
+    'src/content/overhauls/flamer.ts',
     'src/content/systemModules.ts',
     'src/content/draftSchedule.ts',
     'src/content/doctrineKits.ts',

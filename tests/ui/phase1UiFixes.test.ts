@@ -243,7 +243,7 @@ describe('combat pilot panel shows the ACTIVE weapon-bound plane', () => {
     expect(panel?.dataset['upgradeMask']).toBe(String(0b011));
     expect(q(c, 'hud-weapon-p1')?.textContent).toBe('ARMOR / BRAWLER');
     expect(c.textContent).not.toContain('PRISM LANCER'); // the profile's last plane never leaks in
-    expect(q(c, 'hud-overhauls-p1')?.textContent).toContain('NAPALM II');
+    expect(q(c, 'hud-overhauls-p1')?.textContent).toContain('LANCE II'); // Refit v2: family 0 of the Torch is Lance
     expect(q(c, 'hud-modules-p1')?.textContent).toContain('MODULES 1/8');
     expect(q(c, 'hud-modules-p1')?.textContent).toContain('REROLL 2');
   });
@@ -325,7 +325,7 @@ describe('HUD weapon tier telemetry', () => {
       weaponLevel: 6,
       maxWeaponLevel: 6,
       pIconsInTier: 0,
-      upgradeMask: 0b100_001_100, // HYDRA III · NOVA I · DRAGON II
+      upgradeMask: 0b001_100_010, // DRAGON II · HYDRA III · NOVA I (Refit v2 order: Dragon / Hydra / Nova)
       modules: ['sys_util_medal_tractor'],
       chilled: true,
       chillTicks: 90,

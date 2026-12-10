@@ -87,7 +87,7 @@ import {
 /* Shared constants & helpers                                          */
 /* ------------------------------------------------------------------ */
 
-/** v0.7 live checkpoint expectation (`RunCheckpointV4.simSchemaVersion === 6`). */
+/** v0.7 live checkpoint expectation (`RunCheckpointV4.simSchemaVersion === 7`, Refit v2). */
 const LIVE = { simSchemaVersion: V07_SIM_SCHEMA_VERSION, contentHash: FIXTURE_CONTENT_HASH } as const;
 /** Legacy checkpoints are built with the v0.4 seed so they are stale on every HEAD-era decoder too. */
 const STALE = { simSchemaVersion: LEGACY_SIM_SCHEMA_V04, contentHash: FIXTURE_CONTENT_HASH } as const;
@@ -1305,8 +1305,8 @@ describe.each<Backend>(['indexeddb', 'tauri'])('StorageV4 transactional contract
     expect(await ctx.storage.loadCheckpoint(LIVE)).toBeNull();
     expect((await readPersisted(ctx))[RUN_CHECKPOINT_KEY]).toBeUndefined();
 
-    // (e) a newer build's checkpoint (sim 7) is never touched or overwritten.
-    const newerCp = { ...makeCheckpointV4('future_run'), schemaVersion: 4, simSchemaVersion: 7 };
+    // (e) a newer build's checkpoint (sim HEAD + 1) is never touched or overwritten.
+    const newerCp = { ...makeCheckpointV4('future_run'), schemaVersion: 4, simSchemaVersion: V07_SIM_SCHEMA_VERSION + 1 };
     await seedRawCheckpoint(ctx, newerCp);
     expect(await ctx.storage.peekCheckpoint()).toBeNull();
     expect(await ctx.storage.loadCheckpoint(LIVE)).toBeNull();

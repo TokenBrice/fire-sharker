@@ -6,18 +6,18 @@ import type { SystemModuleId } from '@content/systemModules';
 import type { WeaponUpgradeId } from '@content/weaponUpgrades';
 import { stageWord } from '../format';
 
-/** All 45 bespoke 28x28 Weapon Overhaul icons (5 planes x 3 firing families x 3 ranks). */
+/** All 45 28x28 Weapon Overhaul icons (5 planes x 3 families x 3 ranks; Refit v2 IDs mapped onto the closest existing art). */
 export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
-  // Cyan Shrike (wpn_spread)
+  // Cyan Shrike (wpn_spread). Refit v2: Slipstream reuses the Ricochet art (Wall-Bank bounce); Buckshot / Flak keep theirs.
   wu_spread_flak_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_flak_1.png', import.meta.url).href,
   wu_spread_flak_2: new URL('../../../assets/ui/refit/overhaul_wu_spread_flak_2.png', import.meta.url).href,
   wu_spread_flak_3: new URL('../../../assets/ui/refit/overhaul_wu_spread_flak_3.png', import.meta.url).href,
   wu_spread_buckshot_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_1.png', import.meta.url).href,
   wu_spread_buckshot_2: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_2.png', import.meta.url).href,
   wu_spread_buckshot_3: new URL('../../../assets/ui/refit/overhaul_wu_spread_buckshot_3.png', import.meta.url).href,
-  wu_spread_ricochet_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_1.png', import.meta.url).href,
-  wu_spread_ricochet_2: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_2.png', import.meta.url).href,
-  wu_spread_ricochet_3: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_3.png', import.meta.url).href,
+  wu_spread_slipstream_1: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_1.png', import.meta.url).href,
+  wu_spread_slipstream_2: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_2.png', import.meta.url).href,
+  wu_spread_slipstream_3: new URL('../../../assets/ui/refit/overhaul_wu_spread_ricochet_3.png', import.meta.url).href,
   // Torch Bulwark (wpn_flame)
   wu_flame_napalm_1: new URL('../../../assets/ui/refit/overhaul_wu_flame_napalm_1.png', import.meta.url).href,
   wu_flame_napalm_2: new URL('../../../assets/ui/refit/overhaul_wu_flame_napalm_2.png', import.meta.url).href,
@@ -38,16 +38,19 @@ export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
   wu_beam_refr_1: new URL('../../../assets/ui/refit/overhaul_wu_beam_refr_1.png', import.meta.url).href,
   wu_beam_refr_2: new URL('../../../assets/ui/refit/overhaul_wu_beam_refr_2.png', import.meta.url).href,
   wu_beam_refr_3: new URL('../../../assets/ui/refit/overhaul_wu_beam_refr_3.png', import.meta.url).href,
-  // Volt Wasp (wpn_seeker)
-  wu_seeker_macross_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_1.png', import.meta.url).href,
-  wu_seeker_macross_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_2.png', import.meta.url).href,
-  wu_seeker_macross_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_3.png', import.meta.url).href,
-  wu_seeker_breach_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_1.png', import.meta.url).href,
-  wu_seeker_breach_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_2.png', import.meta.url).href,
-  wu_seeker_breach_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_3.png', import.meta.url).href,
-  wu_seeker_salvo_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_1.png', import.meta.url).href,
-  wu_seeker_salvo_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_2.png', import.meta.url).href,
-  wu_seeker_salvo_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_3.png', import.meta.url).href,
+  // Volt Wasp (wpn_seeker). Refit v2 closest-art remap until bespoke icons land:
+  //   Guidance (Laser Guidance / Long Lock / Designator Beacon) -> old Breach art (beacon at rank 3);
+  //   Static (Graze Lock / Counter-Battery / Lightning Rod) -> old Macross art (lock-on volley);
+  //   Escort (Interceptor Micros / Picket Line / Escort Ring) -> old Salvo art (micro swarm).
+  wu_seeker_guidance_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_1.png', import.meta.url).href,
+  wu_seeker_guidance_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_2.png', import.meta.url).href,
+  wu_seeker_guidance_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_breach_3.png', import.meta.url).href,
+  wu_seeker_static_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_1.png', import.meta.url).href,
+  wu_seeker_static_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_2.png', import.meta.url).href,
+  wu_seeker_static_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_macross_3.png', import.meta.url).href,
+  wu_seeker_escort_1: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_1.png', import.meta.url).href,
+  wu_seeker_escort_2: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_2.png', import.meta.url).href,
+  wu_seeker_escort_3: new URL('../../../assets/ui/refit/overhaul_wu_seeker_salvo_3.png', import.meta.url).href,
   // MK-I Fire Shark (wpn_flamer)
   wu_flamer_hydra_1: new URL('../../../assets/ui/refit/overhaul_wu_flamer_hydra_1.png', import.meta.url).href,
   wu_flamer_hydra_2: new URL('../../../assets/ui/refit/overhaul_wu_flamer_hydra_2.png', import.meta.url).href,

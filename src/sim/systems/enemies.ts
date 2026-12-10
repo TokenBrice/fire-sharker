@@ -24,6 +24,7 @@ import {
   fxAimVelocity,
   fxAtan2,
   fxCos,
+  fxDistSq,
   fxMul,
   fxSin,
   fxWithinRadius,
@@ -32,8 +33,9 @@ import {
   scaleBps,
 } from '@sim/math/fixed';
 import { pushEvent } from '../state/events';
-import { allocEnemyBullet, freeSlot, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '../state/pools';
+import { allocEnemyBullet, freeSlot, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '../state/pools';
 import type { PlayerState, WorldState } from '../state/world';
+import { clearSlowFields, jamTimerAdvances } from './overhaulCore';
 import { applySplineStep, recordFormationEscape, resolveSplinePath, splineBaseSpeedFx } from './timeline';
 import { ACE_AMBUSH_DASH_MULT_FX, ACE_AMBUSH_EXIT_MIN_FX, ACE_LOOP_MIN_SPEED_FX } from './spawnLeadIn';
 import { threatRankDef } from './threat';
@@ -267,6 +269,28 @@ function nearestAlivePilot(world: WorldState, x: number, y: number): PlayerState
   return best;
 }
 
+/**
+ * Refit v2 decoy seam: aim point for a non-boss, non-boss-add `'aimed'` volley. Starts at `target` and switches to
+ * the nearest live echo decoy (`echoTicks > 0` on an Alive pilot) when one is closer to the muzzle than `target`.
+ * Inert in Wave 1 (no card plants an echo yet). Writes `DECOY_AIM` (module scratch: zero allocation).
+ */
+const DECOY_AIM = { x: 0, y: 0 };
+function resolveAimPoint(world: WorldState, originX: number, originY: number, target: PlayerState, decoyEligible: boolean): void {
+  DECOY_AIM.x = target.x;
+  DECOY_AIM.y = target.y;
+  if (!decoyEligible) return;
+  let bestDistSq = fxDistSq(target.x - originX, target.y - originY);
+  for (const p of world.players) {
+    if (!p.active || p.status !== 'Alive' || p.echoTicks <= 0) continue;
+    const distSq = fxDistSq(p.echoX - originX, p.echoY - originY);
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      DECOY_AIM.x = p.echoX;
+      DECOY_AIM.y = p.echoY;
+    }
+  }
+}
+
 /** Player pilot steering a seeker: on-screen acquisition + Angle1024 homing with launch coast, terminal snap and MACROSS instant relock. */
 function isCoreArmoredForSeeker(world: WorldState, e: EnemySlot): boolean {
   return e.bossPartId !== null && world.boss.coreUids.includes(e.uid) && e.coreArmoredAtTickStart;
@@ -441,6 +465,11 @@ function stepPlayerShots(world: WorldState, ctx: V07ShotEmitterContext): void {
     ) {
       freeSlot(shots, i);
     }
+  }
+  // Refit v2 per-tick card hook (slow fields, Focus charges, nodes) before orbiters, enemy motion and bullets.
+  for (const p of world.players) {
+    if (!p.active) continue;
+    WEAPON_BEHAVIORS[p.weaponId].stepPilot(ctx, p);
   }
   for (const p of world.players) {
     const handler: WeaponBehaviorHandler = WEAPON_BEHAVIORS[p.weaponId];
@@ -720,6 +749,8 @@ function stepEnemyAttacks(
   const onScreen = e.x >= 0 && e.x <= PLAYFIELD_W_FX && e.y >= 0 && e.y <= PLAYFIELD_H_FX;
   // Spline legs authored `fireActive: false` park every timer at 1 so the volley fires on the first live-leg tick.
   const fireGated = e.path === 'spline' && !e.splineFireActive;
+  // Refit v2 JAM: a jammed hull's attack clock runs at `jamScaleBps` (0 = frozen); beams already firing finish.
+  if (!jamTimerAdvances(world, e)) return;
   for (let i = 0; i < attacks.length; i++) {
     const timer = e.attackTimers[i];
     if (timer === undefined) continue;
@@ -909,7 +940,10 @@ export function spawnEnemyAttack(
   const target = nearestAlivePilot(world, originX, originY);
   if (target === null || !fxWithinRadius(originX, originY, target.x, target.y, attack.rangeFx)) return;
   const pattern = attack.pattern as ExtendedEnemyAttackPattern;
-  let baseAng = fxAtan2(target.y - originY, target.x - originX);
+  resolveAimPoint(world, originX, originY, target, pattern === 'aimed' && !isBoss && !isBossAdd);
+  const aimX = DECOY_AIM.x;
+  const aimY = DECOY_AIM.y;
+  let baseAng = fxAtan2(aimY - originY, aimX - originX);
   if (pattern === 'curtain' || pattern === 'rail_line') baseAng = ANGLE_DOWN;
   else if (pattern === 'spiral') {
     const spiralTick = isBoss || isBossAdd ? world.boss.elapsedTicks : world.tick;
@@ -930,7 +964,7 @@ export function spawnEnemyAttack(
   const speedFx = threatSpeedBps === BPS_ONE ? baseSpeedFx : scaleBps(baseSpeedFx, threatSpeedBps);
   // A single aimed shot uses the exact normalized velocity instead of the 10-bit angle table.
   const exact = pattern === 'aimed' && attack.bulletCount === 1 && speedFx > 0
-    ? fxAimVelocity(target.x - originX, target.y - originY, speedFx)
+    ? fxAimVelocity(aimX - originX, aimY - originY, speedFx)
     : null;
   let spawnedBeam = false;
   let spawnedTelegraphBeam = false;
@@ -1068,8 +1102,15 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number): voi
       if (absInt(b.vx) <= 4) b.vx = 0;
       if (absInt(b.vy) <= 4) b.vy = 0;
     }
-    b.x += b.vx;
-    b.y += b.vy;
+    // Refit v2 slow fields scale standard + ordnance bullet travel (never beams; graze is unaffected).
+    const slowBps = b.isBeam ? BPS_ONE : slowFieldScaleAt(world.slowFields, b.x, b.y);
+    if (slowBps === BPS_ONE) {
+      b.x += b.vx;
+      b.y += b.vy;
+    } else {
+      b.x += scaleBps(b.vx, slowBps);
+      b.y += scaleBps(b.vy, slowBps);
+    }
     b.ageTicks += 1;
     if (b.ageTicks > b.maxAgeTicks || isBulletOffscreen(b)) {
       freeSlot(bullets, i);
@@ -1129,6 +1170,8 @@ function stepHazards(world: WorldState): void {
 }
 
 export function stepMotionAndEnemyAI(world: WorldState, registry: ContentRegistry, ctx: V07ShotEmitterContext): void {
+  // Slow fields are rebuilt every tick by the cards' `stepPilot` hooks.
+  clearSlowFields(world);
   stepPlayerShots(world, ctx);
   const uidBeforeEnemies = world.nextUid;
   stepEnemies(world, registry);

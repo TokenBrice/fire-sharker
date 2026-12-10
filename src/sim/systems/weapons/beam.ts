@@ -47,6 +47,7 @@ import {
   syncOrStepPilotOrbiters,
   tagFuse,
   triggerFusePayload,
+  createBaseWeaponBehavior,
 } from './shared';
 
 const FAMILY_RAIL = 0;
@@ -153,7 +154,16 @@ function spawnWavePulse(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot:
   ctx.emitProc(p, 'harmonic_pulse', enemyX, enemyY);
 }
 
-export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
+/* ------------------------------------------------------------------ */
+/* LEGACY (pre-Refit v2) card logic — UNREACHABLE, W2 reference only.   */
+/* Not registered in `WEAPON_BEHAVIORS`. It reads the OLD family order  */
+/* (see the file header) through the NEW catalog keys, so its card      */
+/* lookups are meaningless now: read it for primitive usage patterns    */
+/* only, and delete it when the beam seat lands its cards.               */
+/* ------------------------------------------------------------------ */
+
+/** @deprecated Pre-Refit v2 `beam` card logic (unreachable; W2 reference). */
+export const LEGACY_BEAM_BEHAVIOR: WeaponBehaviorHandler = {
   planVolley(tables, p, tierDef, volley) {
     resetOverhaulVolley(volley, tierDef, volley.volleyOrdinal);
     const mask = p.upgradeMask;
@@ -167,7 +177,7 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
   fire(ctx, p, tierDef, params, volley) {
     p.volleyCounter += 1;
     volley.volleyOrdinal = p.volleyCounter;
-    BEAM_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
+    LEGACY_BEAM_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
     emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
     if ((volley.flags & VOLLEY_FLAG.SPECIAL) !== 0 && volley.rank0 >= 3) spawnRailSlug(ctx, p, tierDef.cooldownTicks, volley);
 
@@ -238,7 +248,7 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
       }
     }
 
-    if (shot.fusePayloadKind === FUSE_PAYLOAD.SPLIT && (shot.fuseMode & FUSE_MODE.ON_HIT) !== 0 && triggerFusePayload(ctx, p, shot, BEAM_BEHAVIOR)) {
+    if (shot.fusePayloadKind === FUSE_PAYLOAD.SPLIT && (shot.fuseMode & FUSE_MODE.ON_HIT) !== 0 && triggerFusePayload(ctx, p, shot, LEGACY_BEAM_BEHAVIOR)) {
       shot.active = false;
     }
   },
@@ -281,6 +291,14 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
     syncOrStepPilotOrbiters(ctx, p, null);
   },
 
+  stepPilot() {
+    // Legacy cards had no per-tick hook.
+  },
+
+  hitDamageSub(_ctx, _p, _shot, _e, dmgSub) {
+    return dmgSub;
+  },
+
   bossVolleyExpectation(tables, tierDef, _level, mask, geo: BossHitGeometry) {
     // ARC hops (other parts only), Prism Split rays, wave pulses and Kaleidoscope flanks are non-boss on the
     // struck part; boss geometry = the vertical lanes (Shock-Rail core width), Refraction flanks (ranks I–II),
@@ -313,3 +331,11 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
     return rankRail >= 2 ? scaleBps(e, BPS_ONE + harmonicRampMaxBps(tables, rankRail)) : e;
   },
 };
+
+/**
+ * Live `beam` handler (Refit v2 Wave 1 gate): fires the bare tier volley for every mask; the boss calibration models
+ * every mask as the bare tier (so Overhaul boss hits scale by `T(mask)` alone). Replaced by the beam seat in Wave 2.
+ */
+export const BEAM_BEHAVIOR: WeaponBehaviorHandler = createBaseWeaponBehavior((tables, tierDef, level, geo) =>
+  LEGACY_BEAM_BEHAVIOR.bossVolleyExpectation(tables, tierDef, level, 0, geo, false),
+);
