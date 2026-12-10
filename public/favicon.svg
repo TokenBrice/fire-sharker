@@ -1,19 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Fire Sharker">
   <defs>
-    <!-- Deep midnight-navy arcade ocean-steel interior -->
-    <radialGradient id="bg" cx="46%" cy="46%" r="58%">
-      <stop offset="0%" stop-color="#143654"/>
-      <stop offset="48%" stop-color="#0a1f33"/>
-      <stop offset="86%" stop-color="#06121e"/>
+    <!-- Deep midnight-navy ocean-steel interior -->
+    <radialGradient id="bg" cx="46%" cy="44%" r="62%">
+      <stop offset="0%" stop-color="#174166"/>
+      <stop offset="44%" stop-color="#0a2136"/>
+      <stop offset="84%" stop-color="#06121e"/>
       <stop offset="100%" stop-color="#040b13"/>
     </radialGradient>
-    <!-- Warm fire ambient backlight behind the fin -->
-    <radialGradient id="emberGlow" cx="56%" cy="54%" r="42%">
-      <stop offset="0%" stop-color="#ffaa38" stop-opacity="0.52"/>
-      <stop offset="42%" stop-color="#d45614" stop-opacity="0.22"/>
-      <stop offset="100%" stop-color="#071523" stop-opacity="0"/>
+    <!-- Blazing molten fire backlight behind diagonal climbing fighter -->
+    <radialGradient id="fireHalo" cx="34%" cy="70%" r="54%">
+      <stop offset="0%" stop-color="#ffc44c" stop-opacity="0.78"/>
+      <stop offset="36%" stop-color="#eb5e16" stop-opacity="0.42"/>
+      <stop offset="74%" stop-color="#9e2410" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#06121e" stop-opacity="0"/>
     </radialGradient>
-    <!-- Outer gunmetal steel bezel -->
+    <!-- Cool sky-steel upper-right atmospheric sheen -->
+    <radialGradient id="topGlint" cx="72%" cy="22%" r="40%">
+      <stop offset="0%" stop-color="#60ccf8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0a2136" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Layered gunmetal + molten-gold industrial bevel border -->
     <linearGradient id="steelOuter" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#8b9db2"/>
       <stop offset="22%" stop-color="#3c4b5e"/>
@@ -21,13 +28,11 @@
       <stop offset="78%" stop-color="#273242"/>
       <stop offset="100%" stop-color="#607288"/>
     </linearGradient>
-    <!-- Inner gunmetal steel bezel -->
     <linearGradient id="steelInner" x1="100%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#6d8096"/>
       <stop offset="45%" stop-color="#283444"/>
       <stop offset="100%" stop-color="#5a6c82"/>
     </linearGradient>
-    <!-- Glowing molten-gold inset channel -->
     <linearGradient id="goldTube" x1="8%" y1="0%" x2="92%" y2="100%">
       <stop offset="0%" stop-color="#fff4b0"/>
       <stop offset="18%" stop-color="#f5c838"/>
@@ -36,73 +41,256 @@
       <stop offset="84%" stop-color="#d96214"/>
       <stop offset="100%" stop-color="#f6b932"/>
     </linearGradient>
-    <!-- Crimson metallic fin primary surface -->
-    <linearGradient id="finRed" x1="16%" y1="90%" x2="82%" y2="12%">
-      <stop offset="0%" stop-color="#c42428"/>
-      <stop offset="35%" stop-color="#e84a34"/>
-      <stop offset="68%" stop-color="#bd1f29"/>
-      <stop offset="100%" stop-color="#7f121e"/>
+
+    <!-- Directional key-lit crimson metallic fuselage -->
+    <linearGradient id="hullRed" x1="8%" y1="12%" x2="94%" y2="78%">
+      <stop offset="0%" stop-color="#ff825a"/>
+      <stop offset="24%" stop-color="#ea4130"/>
+      <stop offset="54%" stop-color="#c21e28"/>
+      <stop offset="82%" stop-color="#88121d"/>
+      <stop offset="100%" stop-color="#5a0a14"/>
     </linearGradient>
-    <!-- Crimson fin deep bevel rib -->
-    <linearGradient id="finDeep" x1="22%" y1="84%" x2="78%" y2="18%">
-      <stop offset="0%" stop-color="#8c1520"/>
-      <stop offset="52%" stop-color="#ad1e27"/>
-      <stop offset="100%" stop-color="#5d0c16"/>
+    <!-- Port wing (catches bright upper-left metallic key light) -->
+    <linearGradient id="wingPort" x1="14%" y1="0%" x2="72%" y2="100%">
+      <stop offset="0%" stop-color="#ff845c"/>
+      <stop offset="22%" stop-color="#eb4332"/>
+      <stop offset="66%" stop-color="#bf1f29"/>
+      <stop offset="100%" stop-color="#7d111d"/>
     </linearGradient>
-    <!-- Warm fire bounce light along fin rear edge -->
-    <linearGradient id="finBounce" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#ff9a3c" stop-opacity="0.72"/>
-      <stop offset="100%" stop-color="#f2c42c" stop-opacity="0.92"/>
+    <!-- Starboard wing (rich deep shadowed crimson metallic) -->
+    <linearGradient id="wingStbd" x1="10%" y1="0%" x2="88%" y2="100%">
+      <stop offset="0%" stop-color="#e53c30"/>
+      <stop offset="28%" stop-color="#be1d28"/>
+      <stop offset="72%" stop-color="#8a121d"/>
+      <stop offset="100%" stop-color="#590a14"/>
     </linearGradient>
-    <!-- Gleaming silver-chrome curved leading edge -->
-    <linearGradient id="chrome" x1="18%" y1="92%" x2="82%" y2="10%">
-      <stop offset="0%" stop-color="#7488a0"/>
-      <stop offset="26%" stop-color="#bcccd9"/>
-      <stop offset="50%" stop-color="#ffffff"/>
-      <stop offset="72%" stop-color="#a8bacd"/>
-      <stop offset="100%" stop-color="#e8f1f8"/>
+    <!-- Tailplane crimson -->
+    <linearGradient id="tailRed" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#ed4c35"/>
+      <stop offset="50%" stop-color="#b51c27"/>
+      <stop offset="100%" stop-color="#690c16"/>
     </linearGradient>
-    <!-- Chrome bevel dark facet -->
-    <linearGradient id="chromeDark" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#56687e"/>
-      <stop offset="55%" stop-color="#8fa3b8"/>
-      <stop offset="100%" stop-color="#cad7e4"/>
+    <!-- Cream-ivory warbird racing stripes -->
+    <linearGradient id="ivoryLit" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fffff8"/>
+      <stop offset="38%" stop-color="#f6ecd2"/>
+      <stop offset="84%" stop-color="#d8c8a4"/>
+      <stop offset="100%" stop-color="#aa9978"/>
     </linearGradient>
-    <!-- Outer fierce orange-crimson flames -->
-    <linearGradient id="flameOuter" x1="12%" y1="84%" x2="94%" y2="20%">
-      <stop offset="0%" stop-color="#f59824"/>
-      <stop offset="44%" stop-color="#eb5e18"/>
-      <stop offset="100%" stop-color="#cc3612"/>
+    <linearGradient id="ivoryShade" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f3e8ca"/>
+      <stop offset="48%" stop-color="#d5c4a0"/>
+      <stop offset="100%" stop-color="#9a8a6a"/>
     </linearGradient>
-    <!-- Mid molten gold flames -->
-    <linearGradient id="flameMid" x1="14%" y1="84%" x2="88%" y2="26%">
-      <stop offset="0%" stop-color="#fff09c"/>
-      <stop offset="48%" stop-color="#f8c82e"/>
-      <stop offset="100%" stop-color="#f2841c"/>
+    <!-- Gleaming silver-chrome steel -->
+    <linearGradient id="chrome" x1="0%" y1="0%" x2="100%" y2="18%">
+      <stop offset="0%" stop-color="#dbe9f5"/>
+      <stop offset="28%" stop-color="#ffffff"/>
+      <stop offset="56%" stop-color="#9fb2c6"/>
+      <stop offset="86%" stop-color="#586a80"/>
+      <stop offset="100%" stop-color="#8ca0b6"/>
     </linearGradient>
-    <!-- Incandescent white-gold heart -->
-    <radialGradient id="flameCore" cx="44%" cy="54%" r="54%">
+    <!-- High-speed spinning propeller arc blur -->
+    <linearGradient id="propArc" x1="0%" y1="50%" x2="100%" y2="50%">
+      <stop offset="0%" stop-color="#f5c838" stop-opacity="0"/>
+      <stop offset="10%" stop-color="#ffe47a" stop-opacity="0.94"/>
+      <stop offset="28%" stop-color="#e0eef8" stop-opacity="0.90"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.98"/>
+      <stop offset="72%" stop-color="#c6d8ea" stop-opacity="0.88"/>
+      <stop offset="90%" stop-color="#f5c838" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#f5c838" stop-opacity="0"/>
+    </linearGradient>
+    <!-- Faceted jewel sapphire-cyan glass canopy -->
+    <linearGradient id="canopyGlass" x1="16%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#edfcff"/>
+      <stop offset="24%" stop-color="#62ccf8"/>
+      <stop offset="58%" stop-color="#1c69a6"/>
+      <stop offset="100%" stop-color="#081f3b"/>
+    </linearGradient>
+    <!-- Soft fading wingtip contrails -->
+    <linearGradient id="contrail" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#b8e4ff" stop-opacity="0.46"/>
+      <stop offset="45%" stop-color="#68b4e0" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0a2136" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Multi-layer roaring molten flames -->
+    <linearGradient id="flameOuter" x1="44%" y1="0%" x2="56%" y2="100%">
+      <stop offset="0%" stop-color="#ffb434"/>
+      <stop offset="38%" stop-color="#ed5b16"/>
+      <stop offset="100%" stop-color="#b82210"/>
+    </linearGradient>
+    <linearGradient id="flameMid" x1="46%" y1="0%" x2="54%" y2="100%">
+      <stop offset="0%" stop-color="#fff8c6"/>
+      <stop offset="44%" stop-color="#f8ca2e"/>
+      <stop offset="100%" stop-color="#f07818"/>
+    </linearGradient>
+    <radialGradient id="flameCore" cx="50%" cy="20%" r="64%">
       <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="48%" stop-color="#fff4ad"/>
-      <stop offset="82%" stop-color="#f8b62a" stop-opacity="0.65"/>
-      <stop offset="100%" stop-color="#f2841c" stop-opacity="0"/>
+      <stop offset="46%" stop-color="#fff4ad"/>
+      <stop offset="78%" stop-color="#f8b228" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#eb5e18" stop-opacity="0"/>
     </radialGradient>
-    <!-- Warm chrome blade lens flare -->
+    <!-- Metallic glint halo -->
     <radialGradient id="glintHalo" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.95"/>
-      <stop offset="28%" stop-color="#ffda8c" stop-opacity="0.52"/>
-      <stop offset="68%" stop-color="#f28820" stop-opacity="0.16"/>
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="32%" stop-color="#ffdc8a" stop-opacity="0.50"/>
       <stop offset="100%" stop-color="#f28820" stop-opacity="0"/>
     </radialGradient>
+
     <clipPath id="badgeClip">
       <rect x="8" y="8" width="496" height="496" rx="92"/>
     </clipPath>
+    <clipPath id="innerClip">
+      <rect x="37" y="37" width="438" height="438" rx="63"/>
+    </clipPath>
   </defs>
 
-  <!-- Deep midnight-navy badge interior + ambient fire glow -->
+  <!-- Midnight-navy badge interior + ambient fire & sky lighting -->
   <g clip-path="url(#badgeClip)">
     <rect x="8" y="8" width="496" height="496" rx="92" fill="url(#bg)"/>
-    <circle cx="294" cy="268" r="224" fill="url(#emberGlow)"/>
+    <ellipse cx="332" cy="112" rx="224" ry="156" fill="url(#topGlint)"/>
+    <circle cx="178" cy="356" r="244" fill="url(#fireHalo)"/>
+  </g>
+
+  <!-- Hero MK-I Fire Shark fighter climbing aggressively up-right with roaring molten fire wake -->
+  <g clip-path="url(#innerClip)">
+    <g transform="translate(262 256) rotate(35) scale(0.95) translate(-256 -240)">
+      <!-- Subtle fading wingtip slipstream contrails -->
+      <path d="M84 268 L94 270 L82 430 L76 430 Z" fill="url(#contrail)"/>
+      <path d="M428 268 L418 270 L430 430 L436 430 Z" fill="url(#contrail)"/>
+
+      <!-- Roaring organic S-curved molten flame plume streaming out behind the climbing warbird -->
+      <path
+        d="M170 272
+           C154 294, 140 310, 124 328
+           C140 326, 146 334, 134 360
+           C122 388, 120 420, 134 454
+           C152 422, 166 414, 176 442
+           C184 468, 198 484, 220 500
+           C224 466, 234 460, 246 498
+           C254 478, 260 484, 268 524
+           C280 482, 288 468, 302 496
+           C316 474, 326 452, 332 426
+           C346 444, 360 450, 376 462
+           C384 422, 378 384, 366 356
+           C378 352, 386 346, 394 334
+           C374 326, 358 304, 342 272 Z"
+        fill="url(#flameOuter)"
+      />
+      <!-- Floating dynamic fire embers -->
+      <path d="M106 396 C112 378, 124 368, 130 374 C126 390, 116 400, 106 396 Z" fill="#f0721c"/>
+      <path d="M402 388 C396 370, 384 362, 378 368 C382 382, 392 392, 402 388 Z" fill="#f0721c"/>
+      <path d="M166 474 C172 460, 182 454, 188 460 C182 474, 174 480, 166 474 Z" fill="#f59624"/>
+      <path d="M344 466 C338 454, 330 450, 324 456 C330 468, 338 472, 344 466 Z" fill="#f59624"/>
+
+      <!-- Mid molten-gold roaring flame tongues -->
+      <path
+        d="M190 298
+           C168 338, 158 386, 174 436
+           C190 414, 204 418, 214 452
+           C226 430, 234 436, 244 468
+           C252 450, 256 454, 262 488
+           C270 454, 278 444, 290 466
+           C298 436, 310 422, 328 438
+           C342 396, 336 348, 318 300 Z"
+        fill="url(#flameMid)"
+      />
+      <!-- White-hot incandescent thruster heart -->
+      <path
+        d="M218 328
+           C204 364, 206 402, 224 428
+           C236 416, 244 424, 256 458
+           C268 424, 276 416, 288 428
+           C306 402, 308 364, 294 328 Z"
+        fill="url(#flameCore)"
+      />
+
+      <!-- Soft directional cast shadow behind the airframe -->
+      <g fill="#060912" opacity="0.74" transform="translate(9, 11)">
+        <path d="M256 50 C268 54, 276 72, 280 92 L294 104 L300 164 L434 192 C448 196, 454 206, 452 220 L446 250 C444 262, 432 270, 418 272 L296 288 L282 326 L344 338 C352 340, 356 346, 354 354 L350 368 C348 374, 340 378, 330 378 L274 378 L264 398 L248 398 L238 378 L182 378 C172 378, 164 374, 162 368 L158 354 C156 346, 160 340, 168 338 L230 326 L216 288 L94 272 C80 270, 68 262, 66 250 L60 220 C58 206, 64 196, 78 192 L212 164 L218 104 L232 92 C236 72, 244 54, 256 50 Z"/>
+      </g>
+
+      <!-- High-speed spinning propeller blur disc & curved tip glints -->
+      <ellipse cx="256" cy="80" rx="90" ry="11" fill="#080c16" fill-opacity="0.52"/>
+      <ellipse cx="256" cy="78" rx="86" ry="8" fill="url(#propArc)"/>
+      <path d="M174 78 Q256 72 338 78" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.92"/>
+
+      <!-- Twin wing-mounted dark steel autocannons -->
+      <rect x="156" y="134" width="16" height="52" rx="4" fill="#090d18"/>
+      <rect x="159" y="137" width="10" height="46" rx="2" fill="url(#chrome)"/>
+      <rect x="160" y="137" width="8" height="7" rx="1.5" fill="#182230"/>
+      <rect x="340" y="134" width="16" height="52" rx="4" fill="#090d18"/>
+      <rect x="343" y="137" width="10" height="46" rx="2" fill="url(#chrome)"/>
+      <rect x="344" y="137" width="8" height="7" rx="1.5" fill="#182230"/>
+
+      <!-- Tapered Crimson Monoplane Warbird Wings -->
+      <path d="M220 160 L80 190 C66 194, 60 204, 62 218 L68 250 C70 262, 82 270, 96 272 L220 288 Z" fill="url(#wingPort)" stroke="#090d18" stroke-width="8" stroke-linejoin="round"/>
+      <path d="M292 160 L432 190 C446 194, 452 204, 450 218 L444 250 C442 262, 430 270, 416 272 L292 288 Z" fill="url(#wingStbd)" stroke="#090d18" stroke-width="8" stroke-linejoin="round"/>
+
+      <!-- Bold Cream-Ivory Twin Racing Stripes (high-contrast even at 16px!) -->
+      <polygon points="100,189 122,185 122,271 100,268" fill="url(#ivoryLit)"/>
+      <polygon points="132,183 150,179 150,275 132,273" fill="url(#ivoryLit)"/>
+      <polygon points="390,185 412,189 412,268 390,271" fill="url(#ivoryShade)"/>
+      <polygon points="362,179 380,183 380,273 362,275" fill="url(#ivoryShade)"/>
+
+      <!-- Metallic specular streaks, wing root gloss, panel seams & warm fire bounce -->
+      <path d="M82 199 L212 170" stroke="#ffb288" stroke-width="6.5" stroke-linecap="round" stroke-opacity="0.86"/>
+      <path d="M300 170 L430 199" stroke="#ff8258" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.52"/>
+      <path d="M168 176 L204 170 L194 278 L160 274 Z" fill="#ff9066" fill-opacity="0.22"/>
+      <path d="M100 189 L100 268 M122 185 L122 271 M132 183 L132 273 M150 179 L150 275" stroke="#090d18" stroke-width="2.5" stroke-opacity="0.65"/>
+      <path d="M390 185 L390 271 M412 189 L412 268 M362 179 L362 275 M380 183 L380 273" stroke="#090d18" stroke-width="2.5" stroke-opacity="0.65"/>
+      <path d="M76 248 L214 266 M298 266 L436 248" stroke="#450711" stroke-width="3.5" stroke-linecap="round"/>
+      <path d="M96 266 L212 282 M300 282 L416 266" stroke="#ffba38" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.78"/>
+
+      <!-- Swept Horizontal Tail Stabilizers -->
+      <path d="M168 334 L232 320 L280 320 L344 334 C352 336, 356 342, 354 350 L350 364 C348 370, 340 374, 330 374 L276 374 L236 374 L182 374 C172 374, 164 370, 162 364 L158 350 C156 342, 160 336, 168 334 Z" fill="url(#tailRed)" stroke="#090d18" stroke-width="7.5" stroke-linejoin="round"/>
+      <path d="M172 340 L228 328" stroke="#ffa87c" stroke-width="4" stroke-linecap="round" stroke-opacity="0.78"/>
+      <path d="M176 368 L230 368 M282 368 L336 368" stroke="#ffd04c" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.86"/>
+
+      <!-- Sleek Tapered Crimson Warbird Fuselage -->
+      <path d="M224 94 C234 86, 278 86, 288 94 C298 102, 303 124, 301 164 L295 288 C292 312, 284 336, 274 374 L266 394 L246 394 L238 374 C228 336, 220 312, 217 288 L211 164 C209 124, 214 102, 224 94 Z" fill="url(#hullRed)" stroke="#090d18" stroke-width="8" stroke-linejoin="round"/>
+      <path d="M224 110 L222 158 M224 274 L236 360" stroke="#ffa478" stroke-width="5" stroke-linecap="round" stroke-opacity="0.62"/>
+      <!-- Cream-ivory rear fuselage warbird band -->
+      <path d="M222 294 L290 294 L286 314 L226 314 Z" fill="url(#ivoryLit)"/>
+      <line x1="222" y1="294" x2="290" y2="294" stroke="#090d18" stroke-width="3"/>
+      <line x1="226" y1="314" x2="286" y2="314" stroke="#090d18" stroke-width="3"/>
+
+      <!-- Authentic MK-I Fire Shark Cowling: Chrome Ring + Side-Swept Shark Teeth + Armored Hood Vents -->
+      <path d="M222 100 Q256 91 290 100 Q256 109 222 100 Z" fill="#111824"/>
+      <path d="M219 109 Q256 101 293 109" fill="none" stroke="#f2e8cc" stroke-width="5" stroke-linecap="round"/>
+      <!-- Port & Starboard painted shark-mouth teeth sweeping down cowling cheeks -->
+      <path d="M214 115 C225 117, 232 128, 233 144 C232 153, 224 159, 215 159 C212 144, 212 128, 214 115 Z" fill="#090d18"/>
+      <path d="M215 118 L227 125 L218 131 L229 138 L219 144 L228 151 L216 156 Z" fill="#fffdf5"/>
+      <path d="M298 115 C287 117, 280 128, 279 144 C280 153, 288 159, 297 159 C300 144, 300 128, 298 115 Z" fill="#090d18"/>
+      <path d="M297 118 L285 125 L294 131 L283 138 L293 144 L284 151 L296 156 Z" fill="#e8e2d0"/>
+      <!-- Armored central engine hood ridge + subtle louvered vents -->
+      <path d="M256 105 L256 172" stroke="#580a14" stroke-width="3.5" stroke-linecap="round"/>
+      <path d="M252 107 L252 170" stroke="#ff986c" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.68"/>
+      <path d="M242 124 L249 124 M242 132 L249 132 M242 140 L249 140 M263 124 L270 124 M263 132 L270 132 M263 140 L270 140" stroke="#2c0810" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M214 166 Q256 174 298 166" fill="none" stroke="#090d18" stroke-width="4"/>
+
+      <!-- Gleaming Chrome-Steel Pointed Nose Spinner -->
+      <path d="M256 48 C269 52, 277 72, 279 93 Q256 100 233 93 C235 72, 243 52, 256 48 Z" fill="url(#chrome)" stroke="#090d18" stroke-width="6.5" stroke-linejoin="round"/>
+      <path d="M248 58 C244 70, 242 81, 242 90" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-opacity="0.95"/>
+
+      <!-- Faceted Jewel Sapphire-Cyan Dome Glass Cockpit Canopy -->
+      <path d="M256 176 C276 176, 287 197, 287 228 C287 257, 274 275, 256 280 C238 275, 225 257, 225 228 C225 197, 236 176, 256 176 Z" fill="url(#canopyGlass)" stroke="#09101c" stroke-width="7"/>
+      <path d="M229 211 Q256 202 283 211" fill="none" stroke="#132236" stroke-width="4.5"/>
+      <path d="M230 245 Q256 254 282 245" fill="none" stroke="#132236" stroke-width="4"/>
+      <line x1="256" y1="180" x2="256" y2="276" stroke="#162a42" stroke-width="3" stroke-opacity="0.72"/>
+      <!-- Sparkling white-cyan glass reflection -->
+      <path d="M238 192 C244 185, 250 184, 253 189 C247 204, 242 220, 241 238 C234 227, 233 205, 238 192 Z" fill="#ffffff" fill-opacity="0.92"/>
+      <ellipse cx="269" cy="230" rx="5" ry="13" fill="#8ce4ff" fill-opacity="0.52"/>
+
+      <!-- Gleaming Chrome-Edged Dorsal Shark-Fin Rudder -->
+      <path d="M256 320 L264 344 L263 394 L256 406 L249 394 L248 344 Z" fill="url(#chrome)" stroke="#090d18" stroke-width="5.5" stroke-linejoin="round"/>
+      <line x1="254" y1="328" x2="254" y2="396" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-opacity="0.92"/>
+
+      <!-- Crisp metallic star glint on chrome spinner -->
+      <circle cx="246" cy="68" r="28" fill="url(#glintHalo)"/>
+      <path d="M246 50 L248.8 65.2 L264 68 L248.8 70.8 L246 86 L243.2 70.8 L228 68 L243.2 65.2 Z" fill="#ffffff" fill-opacity="0.90"/>
+    </g>
   </g>
 
   <!-- Layered gunmetal + molten-gold industrial bevel border -->
@@ -112,176 +300,4 @@
   <rect x="25" y="25" width="462" height="462" rx="75" fill="none" stroke="url(#goldTube)" stroke-width="6.5"/>
   <rect x="31" y="31" width="450" height="450" rx="69" fill="none" stroke="#0b121c" stroke-width="4.5"/>
   <rect x="35" y="35" width="442" height="442" rx="65" fill="none" stroke="url(#steelInner)" stroke-width="4"/>
-
-  <!-- Roaring trailing flames behind the shark fin (multi-tongue S-curves) -->
-  <path
-    d="M276 236
-       C290 206, 306 184, 336 174
-       C322 194, 324 206, 338 206
-       C356 186, 380 176, 408 176
-       C388 192, 386 204, 402 206
-       C422 194, 444 186, 464 188
-       C438 204, 434 224, 412 240
-       C428 236, 442 232, 452 230
-       C428 256, 396 276, 362 292
-       C384 290, 406 284, 424 278
-       C388 314, 342 342, 286 356
-       L244 330 Z"
-    fill="url(#flameOuter)"
-  />
-  <!-- Floating dynamic flame embers -->
-  <path d="M366 174 C378 156, 394 148, 404 144 C398 160, 386 172, 366 174 Z" fill="#eb5c16"/>
-  <path d="M418 166 C428 156, 438 152, 446 152 C438 162, 428 168, 418 166 Z" fill="#f0721c"/>
-  <path d="M408 256 C420 250, 430 246, 436 244 C428 256, 418 260, 408 256 Z" fill="#f27a1e"/>
-
-  <!-- Mid molten-gold trailing flame tongues -->
-  <path
-    d="M284 244
-       C300 218, 318 200, 344 192
-       C336 208, 342 218, 358 214
-       C376 198, 400 192, 424 196
-       C400 212, 392 230, 372 246
-       C388 246, 404 242, 416 240
-       C390 270, 356 294, 318 316
-       L272 308 Z"
-    fill="url(#flameMid)"
-  />
-  <!-- White-hot incandescent fire pocket tucked against the fin crook -->
-  <ellipse cx="326" cy="260" rx="48" ry="38" fill="url(#flameCore)"/>
-
-  <!-- Bold dark navy ink silhouette behind the fin -->
-  <path
-    d="M66 410
-       C104 276, 198 136, 368 88
-       C322 158, 294 220, 304 268
-       C310 294, 328 308, 348 314
-       C268 354, 168 386, 66 410 Z"
-    fill="#090d18"
-  />
-
-  <!-- Crimson metallic shark dorsal fin body -->
-  <path
-    d="M114 394
-       C152 272, 232 158, 354 102
-       C312 164, 286 224, 296 270
-       C302 296, 316 308, 332 314
-       C256 350, 182 376, 114 394 Z"
-    fill="url(#finRed)"
-  />
-
-  <!-- Inner stepped armor plate (rich crimson depth) -->
-  <path
-    d="M188 364
-       C212 284, 258 208, 326 150
-       C300 202, 284 246, 294 282
-       C298 298, 308 308, 320 314
-       C276 336, 232 352, 188 364 Z"
-    fill="url(#finDeep)"
-  />
-  <!-- Highlight plate strip between primary & secondary ribs -->
-  <path
-    d="M196 356
-       C218 282, 260 212, 322 158
-       C302 198, 264 268, 240 340 Z"
-    fill="#e64a32"
-    fill-opacity="0.72"
-  />
-  <!-- Specular crimson ridge highlight behind chrome blade -->
-  <path
-    d="M134 358
-       C164 268, 222 182, 314 128
-       C256 184, 204 264, 172 346 Z"
-    fill="#ff8a5a"
-    fill-opacity="0.46"
-  />
-  <!-- Warm fire bounce light along fin concave trailing edge -->
-  <path
-    d="M342 114 C306 168, 284 224, 294 270 C298 288, 308 302, 322 310"
-    fill="none"
-    stroke="url(#finBounce)"
-    stroke-width="4"
-    stroke-linecap="round"
-  />
-  <!-- Crisp dark armor panel seams & battle notches -->
-  <path d="M192 358 C214 284, 256 212, 322 156" fill="none" stroke="#0c101d" stroke-width="5.5" stroke-linecap="round"/>
-  <path d="M238 338 C256 284, 274 242, 302 206" fill="none" stroke="#0c101d" stroke-width="5" stroke-linecap="round"/>
-  <path d="M150 312 L176 300" stroke="#0c101d" stroke-width="4.5" stroke-linecap="round"/>
-  <path d="M276 168 L294 162" stroke="#0c101d" stroke-width="4" stroke-linecap="round"/>
-
-  <!-- Gleaming silver-chrome curved leading blade edge -->
-  <path
-    d="M76 402
-       C116 274, 204 144, 352 100
-       C242 162, 160 272, 114 392 Z"
-    fill="url(#chrome)"
-  />
-  <!-- Lower metallic bevel facet on chrome edge -->
-  <path
-    d="M84 398
-       C120 282, 198 164, 336 108
-       C232 168, 154 276, 112 390 Z"
-    fill="url(#chromeDark)"
-    fill-opacity="0.38"
-  />
-  <!-- Razor-bright specular edge along chrome curve -->
-  <path
-    d="M90 392 C128 274, 208 158, 336 110"
-    fill="none"
-    stroke="#ffffff"
-    stroke-width="4.5"
-    stroke-linecap="round"
-    stroke-opacity="0.82"
-  />
-  <!-- Crisp dark line separating chrome blade from crimson fin -->
-  <path
-    d="M114 392 C156 272, 234 162, 350 102"
-    fill="none"
-    stroke="#0b0e1a"
-    stroke-width="6"
-    stroke-linecap="round"
-  />
-
-  <!-- Foreground roaring fire ribbon sweeping up across the fin base -->
-  <path
-    d="M82 406
-       C122 384, 146 364, 160 344
-       C158 360, 168 362, 188 342
-       C208 322, 214 316, 212 338
-       C236 322, 256 302, 272 284
-       C266 308, 276 314, 304 294
-       C322 280, 336 274, 344 276
-       C334 294, 346 296, 382 280
-       C402 272, 420 266, 434 268
-       C394 302, 348 334, 294 360
-       C234 388, 160 402, 82 406 Z"
-    fill="url(#flameOuter)"
-  />
-  <path
-    d="M100 400
-       C140 378, 166 360, 184 348
-       C182 360, 194 360, 218 342
-       C242 324, 262 308, 282 296
-       C276 314, 288 318, 322 298
-       C346 286, 366 280, 384 282
-       C352 312, 308 342, 256 366
-       C204 388, 150 398, 100 400 Z"
-    fill="url(#flameMid)"
-  />
-  <path
-    d="M120 394
-       C168 374, 212 356, 258 334
-       C284 320, 306 308, 326 296
-       C304 322, 266 348, 220 368
-       C182 384, 148 392, 120 394 Z"
-    fill="#fff6bc"
-    fill-opacity="0.92"
-  />
-  <!-- Twin sleek speed-flame streaks below the fin -->
-  <path d="M138 408 C222 390, 302 364, 396 316 C332 364, 246 396, 138 408 Z" fill="#f59624"/>
-  <path d="M276 362 C336 334, 390 302, 436 272 C394 312, 342 342, 276 362 Z" fill="#ea5e18" fill-opacity="0.85"/>
-
-  <!-- Soft metallic lens flare + diagonal glint on chrome blade -->
-  <circle cx="190" cy="208" r="56" fill="url(#glintHalo)"/>
-  <path d="M150 176 L232 240" stroke="#ffd88c" stroke-width="3" stroke-linecap="round" stroke-opacity="0.52"/>
-  <path d="M190 176 L194 204 L222 208 L194 212 L190 240 L186 212 L158 208 L186 204 Z" fill="#ffffff" fill-opacity="0.88"/>
 </svg>
