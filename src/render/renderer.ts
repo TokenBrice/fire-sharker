@@ -167,6 +167,8 @@ import {
   V8_WATER_SPLASH_SM_IDS,
 } from './sprites/bakery/v8Fx';
 import {
+  ORDNANCE_OUTLINE_ALPHA,
+  ORDNANCE_OUTLINE_OFFSETS,
   RUNTIME_COLORS,
   V8_WRECK_BURN_TICKS,
   VfxSystem,
@@ -5908,14 +5910,23 @@ export class PixiRenderer {
     }
 
     // Destructible Ordnance (above player fire, ice-white warhead, never magenta/amber).
+    // A dark 1 px silhouette outline (the sprite tinted dark at 4 cardinal offsets) goes down first so the light
+    // gunmetal round reads over dark sea by its body and over pale ground by its contour (ordnanceContrast.test.ts).
     for (const b of world.pools.enemyBullets) {
       if (!b.active || b.ordnanceKind === 'none') continue;
       const id: SpriteId = V8_ORDNANCE_IDS[b.ordnanceKind];
       const x = fx(b.x - b.vx * (1 - alpha));
       const y = fx(b.y - b.vy * (1 - alpha));
-      const s = this.place(pool, atlas, id, x, y);
       const moving = b.vx !== 0 || b.vy !== 0;
-      if (b.ordnanceKind !== 'mine' && moving) s.rotation = quantize16(faceVelocity(b.vx, b.vy));
+      const rot = b.ordnanceKind !== 'mine' && moving ? quantize16(faceVelocity(b.vx, b.vy)) : 0;
+      for (const [ox, oy] of ORDNANCE_OUTLINE_OFFSETS) {
+        const o = this.place(pool, atlas, id, x + ox, y + oy);
+        o.rotation = rot;
+        o.tint = RUNTIME_COLORS.ordnanceOutline.color;
+        o.alpha = ORDNANCE_OUTLINE_ALPHA;
+      }
+      const s = this.place(pool, atlas, id, x, y);
+      s.rotation = rot;
       // Pulsing warhead highlight at the nose (forward = sprite +y rotated); normalize height by pixelScale.
       const e = this.safeAtlasEntry(atlas, id);
       const logicalH = e ? e.height / this.spritePixelScale(atlas.has(id) ? id : MISSING_SPRITE_PLACEHOLDER_ID) : 16;
@@ -5931,7 +5942,7 @@ export class PixiRenderer {
       w.width = 2 * RENDER_SCALE;
       w.height = 2 * RENDER_SCALE;
       w.tint = pulse > 0.75 ? RUNTIME_COLORS.warheadFlash.color : RUNTIME_COLORS.warheadPulse.color;
-      w.alpha = 0.35 + 0.65 * pulse;
+      w.alpha = 0.5 + 0.5 * pulse;
     }
 
     for (const r of this.vfx.rings) {
