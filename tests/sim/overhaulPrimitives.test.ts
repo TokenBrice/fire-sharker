@@ -339,6 +339,7 @@ function stepHarness(world: WorldState, ctx: V07ShotEmitterContext, p: TestPilot
     }
   }
 
+  handler.stepPilot(ctx, p);
   handler.stepOrbiters(ctx, p);
 
   for (const s of world.pools.playerShots) {
@@ -1000,7 +1001,7 @@ describe('1B boss DPS safety rail — exact 60-tick window (no 61-tick off-by-on
 /* ------------------------------------------------------------------ */
 
 /** Weapons whose W2 seat has landed its cards (covered by `tests/sim/overhauls/<weapon>.test.ts` instead of this gate). */
-const W2_LANDED: readonly WeaponId[] = ['wpn_spread', 'wpn_flame'];
+const W2_LANDED: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_seeker'];
 const GATED_WEAPON_IDS: readonly WeaponId[] = WEAPON_IDS.filter((w) => !W2_LANDED.includes(w));
 
 describe('Refit v2 Wave 1 gate — every live handler fires the bare tier for any mask', () => {

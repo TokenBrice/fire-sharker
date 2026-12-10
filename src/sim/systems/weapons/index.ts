@@ -130,5 +130,5 @@ export {
 export { BEAM_BEHAVIOR } from './beam';
 export { FLAME_BEHAVIOR } from './flame';
 export { FLAMER_BEHAVIOR, LEGACY_FLAMER_BEHAVIOR } from './flamer';
-export { LEGACY_SEEKER_BEHAVIOR, SEEKER_BEHAVIOR, legacySeekerInstantRelock, seekerInstantRelock, seekerSteerSpeedFx, seekerTerminalSnapAng } from './seeker';
+export { SEEKER_BEHAVIOR, WASP_REG, WASP_ROLE, seekerInstantRelock, seekerSteerSpeedFx, seekerTerminalSnapAng } from './seeker';
 export { BREACH_SLUG_CLASS, SPREAD_BEHAVIOR, SPREAD_REG } from './spread';

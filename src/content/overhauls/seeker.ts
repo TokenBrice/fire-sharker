@@ -20,7 +20,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Long Lock',
         subtitle: 'Reticle push',
-        summary: 'Holding Focus pushes the reticle to 220 px over 1 s; guided Cruise missiles shred 25% boss-part armor.',
+        summary: 'Holding Focus pushes the reticle to 220 px over 1 s; guided hits shred 25% turret and hardpoint armor.',
         bossDpsDeltaBps: 600,
         primitive: 'standard',
         params: { reticleRangeFx: 30_720, reticleMaxRangeFx: 56_320, focusHoldTicks: 60, armorPenBps: 2_500 },
@@ -65,7 +65,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Lightning Rod',
         subtitle: 'Capstone — graze launch',
-        summary: 'Each graze launches one micro from your next salvo at that bullet’s source.',
+        summary: 'Each graze launches a micro at the shooter now; your next salvo fires one micro fewer.',
         bossDpsDeltaBps: 800,
         primitive: 'standard',
         params: { markTicks: 180, jamTicks: 20, jamScaleBps: 0, procsPerTick: 1 },
@@ -80,7 +80,7 @@ export const SEEKER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Interceptor Micros',
         subtitle: 'Ordnance hunter',
-        summary: 'One micro per salvo hunts enemy ordnance within 140 px of you or your partner.',
+        summary: 'The first micro of each salvo hunts and cuts ordnance within 140 px of you or your partner.',
         bossDpsDeltaBps: 400,
         primitive: 'standard',
         params: { interceptRangeFx: 35_840, cutsOrdnance: true },
