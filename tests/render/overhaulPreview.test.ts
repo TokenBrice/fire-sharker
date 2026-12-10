@@ -63,7 +63,7 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
   // (`src/ui/viz/overhauls/<weapon>.ts` hooks return an empty modeled mask; each weapon seat fills its own in W2).
   it('Refit v2 W1: no card carries a preview signature and every legal mask previews the bare tier', () => {
     expect(Object.keys(OVERHAUL_CARD_VISUALS)).toEqual([]);
-    for (const w of WEAPONS) {
+    for (const w of WEAPONS.filter((id) => id !== 'wpn_flamer')) {
       const bare = patternFrameAt({ weaponId: w, level: 6 }, 90);
       for (let mask = 1; mask <= 0x1ff; mask++) {
         if (!isLegalUpgradeMask(mask)) continue;
@@ -78,6 +78,25 @@ describe('patternModel Overhaul preview layer (N1 FUSE · N2 ANCHOR · N3 ORBIT 
       for (const mask of [fam(0, 3), fam(1, 3) | fam(2, 1), fam(2, 3) | fam(0, 2)]) {
         expect(patternFrameAt({ weaponId: w, level: 6, upgradeMask: mask }, 90), `${w} ${mask}`).toEqual(bare);
       }
+    }
+  });
+
+  // Refit v2 W2: the preview flies a still, unfocused plane with no bomb, so only Wide Wings / Fire-Ring Whirls (burning
+  // trail / fireballs) are modeled; Dragon, Hydra Steering and Nova preview the bare tier.
+  it('Fire Shark models only Wide Wings and Fire-Ring Whirls (burn flourish) and keeps the bare lane geometry', () => {
+    const wideWings = cardBit('wu_flamer_hydra_2') | cardBit('wu_flamer_hydra_3');
+    const bare = patternFrameAt({ weaponId: 'wpn_flamer', level: 6 }, 90);
+    for (let mask = 1; mask <= 0x1ff; mask++) {
+      if (!isLegalUpgradeMask(mask)) continue;
+      const spec = overhaulPreviewSpec('wpn_flamer', mask);
+      expect([spec.coneBps, spec.speedBps, spec.fuse, spec.anchor, spec.orbit, spec.surge, spec.extraLanes, spec.wallBounces], `${mask}`).toEqual([
+        10_000, 10_000, null, null, null, null, null, null,
+      ]);
+      expect(overhaulSignatures('wpn_flamer', mask)).toEqual([]);
+      expect(previewBehaviorsForMask('wpn_flamer', mask), `${mask}`).toEqual((mask & wideWings) !== 0 ? [{ kind: 'burn' }] : []);
+    }
+    for (const mask of [fam(0, 3), fam(2, 3) | fam(0, 2), fam(1, 1) | fam(2, 2)]) {
+      expect(patternFrameAt({ weaponId: 'wpn_flamer', level: 6, upgradeMask: mask }, 90), `${mask}`).toEqual(bare);
     }
   });
 

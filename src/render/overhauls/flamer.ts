@@ -1,7 +1,215 @@
-// Refit v2 — `wpn_flamer` (Fire Shark) Overhaul visuals. Wave 1 stub: no card draws anything yet (the sim fires the bare
-// tier for every mask). The flamer seat fills this in Wave 2 (see docs/plans/refit-v2-w2-contract.md).
-import type { OverhaulRenderFrame } from './types';
+// Refit v2 — `wpn_flamer` (MK-I Fire Shark) Overhaul visuals on L4d (allocation-free: hoisted style objects).
+//   DRAGON: fused-core chevron while focused; Dragon Breath charge / recharge arc (local) and the furnace wall.
+//   HYDRA:  Wide Wings burning trail ribbons (register ring); Fire-Ring Whirls fireball tails.
+//   NOVA:   White-Hot halo, countdown arc (local) and flame glints; Solar Flare pull ring, rays and ignited partner shots.
+// Planted anchors and orbiters themselves are drawn by the renderer's generic N2 / N3 layers.
+import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
+import type { PlayerShotSlot } from '@sim/state/pools';
+import type { PlayerState } from '@sim/state/world';
+import { overhaulBit } from '../overhaulVisuals';
+import { pilotFlies, type OverhaulRenderFrame } from './types';
 
-export function drawFlamerOverhauls(_frame: OverhaulRenderFrame): void {
-  // Wave 1: no-op.
+const BIT_DRAGON_CORE = overhaulBit('wu_flamer_dragon_1');
+const BIT_DRAGON_BREATH = overhaulBit('wu_flamer_dragon_3');
+const BIT_WIDE_WINGS = overhaulBit('wu_flamer_hydra_2');
+const BIT_WHIRLS = overhaulBit('wu_flamer_hydra_3');
+const BIT_WHITE_HOT = overhaulBit('wu_flamer_nova_1');
+const BIT_SOLAR = overhaulBit('wu_flamer_nova_3');
+
+const BREATH = WEAPON_UPGRADES.wu_flamer_dragon_3.params;
+const BREATH_HOLD = BREATH.focusHoldTicks ?? 90;
+const BREATH_WALL = BREATH.durationTicks ?? 72;
+const BREATH_PERIOD = Math.max(1, BREATH.periodTicks ?? 180);
+const WHITE_HOT_TICKS = WEAPON_UPGRADES.wu_flamer_nova_1.params.durationTicks ?? 360;
+const SOLAR_PULL_PX = (WEAPON_UPGRADES.wu_flamer_nova_3.params.pullRadiusFx ?? 24_576) / 256;
+
+// Mirrors of the sim register map (`src/sim/systems/weapons/flamer.ts`): render may not value-import sim systems.
+const REG_WHITE_HOT_UNTIL = 3;
+const TRAIL_REG0 = 5;
+const TRAIL_SLOTS = 3;
+const TRAIL_SAMPLE_TICKS = 20;
+const TRAIL_PACK_OFFSET_PX = 64;
+const TRAIL_PACK_SPAN = 512;
+/** Furnace wall: 48 px ahead, ±56 px (sim `BREATH_WALL_AHEAD_FX` / `BREATH_WALL_HALF_SPAN_FX`). */
+const WALL_AHEAD_PX = 48;
+const WALL_HALF_SPAN_PX = 56;
+const FLANK_ROOT_PX = 8;
+const SHOT_STANDARD = 0;
+const SHOT_ANCHOR = 2;
+const SHOT_ORBIT = 3;
+const ANCHOR_PLANTED = 1;
+const TAU = Math.PI * 2;
+
+const STROKE = { width: 1, color: 0, alpha: 1 };
+const FILL = { color: 0, alpha: 1 };
+
+function stroke(frame: OverhaulRenderFrame, key: string, width: number, alpha: number): typeof STROKE {
+  STROKE.width = width * frame.scale;
+  STROKE.color = frame.colors[key]!.color;
+  STROKE.alpha = alpha;
+  return STROKE;
+}
+
+function fill(frame: OverhaulRenderFrame, key: string, alpha: number): typeof FILL {
+  FILL.color = frame.colors[key]!.color;
+  FILL.alpha = alpha;
+  return FILL;
+}
+
+function lerpPx(prev: number, cur: number, alpha: number): number {
+  return (prev + (cur - prev) * alpha) / 256;
+}
+
+/** Progress arc around the plane (local-only cue): `frac` of a full turn from 12 o'clock. */
+function drawArc(frame: OverhaulRenderFrame, cx: number, cy: number, radiusPx: number, frac: number, key: string, alpha: number): void {
+  if (frac <= 0) return;
+  const s = frame.scale;
+  const a0 = -Math.PI / 2;
+  frame.g.moveTo(cx + Math.cos(a0) * radiusPx * s, cy + Math.sin(a0) * radiusPx * s).arc(cx, cy, radiusPx * s, a0, a0 + TAU * Math.min(1, frac));
+  frame.g.stroke(stroke(frame, key, 1, alpha));
+}
+
+function drawDragon(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: number, cy: number, local: boolean): void {
+  if (!p.focused) return;
+  const g = frame.g;
+  const s = frame.scale;
+  // Fused core: the flank roots bend into the core lanes.
+  g.moveTo(cx - FLANK_ROOT_PX * s, cy).lineTo(cx - 5 * s, cy - 10 * s);
+  g.moveTo(cx + FLANK_ROOT_PX * s, cy).lineTo(cx + 5 * s, cy - 10 * s);
+  g.stroke(stroke(frame, 'flameEmberHot', 1, 0.7));
+  if ((p.upgradeMask & BIT_DRAGON_BREATH) === 0) return;
+  if (p.focusHeldTicks < BREATH_HOLD) {
+    if (local) drawArc(frame, cx, cy, 14, p.focusHeldTicks / BREATH_HOLD, 'flamerRing', 0.65);
+    return;
+  }
+  const phase = (p.focusHeldTicks - BREATH_HOLD) % BREATH_PERIOD;
+  if (phase >= BREATH_WALL) {
+    if (local) drawArc(frame, cx, cy, 14, (phase - BREATH_WALL) / (BREATH_PERIOD - BREATH_WALL), 'flamerRing', 0.35);
+    return;
+  }
+  // Furnace wall: a burning band at the flame front with licking tongues.
+  const wy = cy - WALL_AHEAD_PX * s;
+  const x0 = cx - WALL_HALF_SPAN_PX * s;
+  const w = WALL_HALF_SPAN_PX * 2 * s;
+  const fade = Math.min(1, (BREATH_WALL - phase) / 8);
+  g.rect(x0, wy - 3 * s, w, 6 * s).fill(fill(frame, 'wildfireOuter', 0.32 * fade));
+  g.rect(x0, wy - s, w, 2 * s).fill(fill(frame, 'wildfireCore', 0.55 * fade));
+  const tick = frame.reducedMotion ? 0 : frame.vfxTick;
+  for (let k = 0; k < 8; k++) {
+    const h = (3 + ((tick + k * 7) % 5)) * s;
+    const tx = x0 + (k + 0.5) * (w / 8);
+    g.moveTo(tx - 2 * s, wy - 2 * s).lineTo(tx, wy - 2 * s - h).lineTo(tx + 2 * s, wy - 2 * s);
+  }
+  g.fill(fill(frame, 'flameEmber', (frame.reducedFlash ? 0.4 : 0.55) * fade));
+}
+
+function drawTrail(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: number, cy: number): void {
+  const g = frame.g;
+  const s = frame.scale;
+  const regs = p.overhaulRegs;
+  const newest = Math.floor(Math.max(0, frame.world.tick - 1) / TRAIL_SAMPLE_TICKS) % TRAIL_SLOTS;
+  let ax = cx;
+  let ay = cy;
+  for (let k = 0; k < TRAIL_SLOTS; k++) {
+    const packed = regs[TRAIL_REG0 + ((newest - k + TRAIL_SLOTS) % TRAIL_SLOTS)]!;
+    if (packed === 0) break;
+    const bx = ((((packed - 1) % TRAIL_PACK_SPAN) - TRAIL_PACK_OFFSET_PX) + 0.5) * s;
+    const by = ((Math.floor((packed - 1) / TRAIL_PACK_SPAN) - TRAIL_PACK_OFFSET_PX) + 0.5) * s;
+    const a = 0.42 - k * 0.12;
+    const root = FLANK_ROOT_PX * s;
+    g.moveTo(ax - root, ay).lineTo(bx - root, by);
+    g.moveTo(ax + root, ay).lineTo(bx + root, by);
+    g.stroke(stroke(frame, 'burnEmber', 3, a));
+    g.circle(bx, by, 1.5 * s).fill(fill(frame, 'burnEmberHot', a));
+    ax = bx;
+    ay = by;
+  }
+}
+
+function drawWhiteHot(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: number, cy: number, local: boolean): boolean {
+  const left = p.overhaulRegs[REG_WHITE_HOT_UNTIL]! - frame.world.tick;
+  if (left <= 0) return false;
+  const pulse = frame.reducedFlash ? 0.45 : 0.35 + 0.15 * (((frame.vfxTick >> 2) & 1) === 0 ? 1 : 0);
+  frame.g.circle(cx, cy, 11 * frame.scale).stroke(stroke(frame, 'sparkHot', 1, pulse));
+  if (local) drawArc(frame, cx, cy, 17, left / WHITE_HOT_TICKS, 'bombFlash', 0.5);
+  return true;
+}
+
+function findSolarAnchor(shots: readonly PlayerShotSlot[], pilot: number): PlayerShotSlot | null {
+  for (const s of shots) {
+    if (s.active && s.pilot === pilot && s.weaponId === 'wpn_flamer' && s.shotBehavior === SHOT_ANCHOR && s.anchorState === ANCHOR_PLANTED) return s;
+  }
+  return null;
+}
+
+function drawSolar(frame: OverhaulRenderFrame, anchor: PlayerShotSlot): void {
+  const g = frame.g;
+  const s = frame.scale;
+  const ax = (anchor.x / 256) * s;
+  const ay = (anchor.y / 256) * s;
+  g.circle(ax, ay, SOLAR_PULL_PX * s).stroke(stroke(frame, 'powerRing', 1, 0.16));
+  const r0 = (anchor.anchorRadiusFx / 256 + 2) * s;
+  const r1 = r0 + 6 * s;
+  const rot = frame.reducedMotion ? 0 : (frame.vfxTick * 0.03) % TAU;
+  for (let k = 0; k < 8; k++) {
+    const a = rot + (k * TAU) / 8;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    g.moveTo(ax + c * r0, ay + sn * r0).lineTo(ax + c * r1, ay + sn * r1);
+  }
+  g.stroke(stroke(frame, 'powerRingHi', 1, 0.5));
+}
+
+/** Partner shot chord (origin → now) crossed the anchor disc: mirrors the sim's ignite test. */
+function passedAnchor(shot: PlayerShotSlot, anchor: PlayerShotSlot): boolean {
+  const ax = shot.originX >> 8;
+  const ay = shot.originY >> 8;
+  const dx = (shot.x >> 8) - ax;
+  const dy = (shot.y >> 8) - ay;
+  const fx = (anchor.x >> 8) - ax;
+  const fy = (anchor.y >> 8) - ay;
+  const r = (anchor.anchorRadiusFx + shot.radiusFx) >> 8;
+  const l2 = dx * dx + dy * dy;
+  const t = fx * dx + fy * dy;
+  if (l2 === 0 || t <= 0) return fx * fx + fy * fy <= r * r;
+  if (t >= l2) return (fx - dx) * (fx - dx) + (fy - dy) * (fy - dy) <= r * r;
+  const cross = fx * dy - fy * dx;
+  return cross * cross <= r * r * l2;
+}
+
+export function drawFlamerOverhauls(frame: OverhaulRenderFrame): void {
+  const world = frame.world;
+  const shots = world.pools.playerShots;
+  const s = frame.scale;
+  for (const p of world.players) {
+    const mask = p.upgradeMask;
+    if (mask === 0 || !pilotFlies(p, 'wpn_flamer')) continue;
+    const cx = lerpPx(p.prevX, p.x, frame.alpha) * s;
+    const cy = lerpPx(p.prevY, p.y, frame.alpha) * s;
+    const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
+    if ((mask & BIT_WIDE_WINGS) !== 0) drawTrail(frame, p, cx, cy);
+    if ((mask & BIT_DRAGON_CORE) !== 0) drawDragon(frame, p, cx, cy, local);
+    const whiteHot = (mask & BIT_WHITE_HOT) !== 0 && drawWhiteHot(frame, p, cx, cy, local);
+    const anchor = (mask & BIT_SOLAR) !== 0 ? findSolarAnchor(shots, p.pilot) : null;
+    if (anchor !== null) drawSolar(frame, anchor);
+    const whirls = (mask & BIT_WHIRLS) !== 0;
+    if (!whiteHot && !whirls && anchor === null) continue;
+    for (const shot of shots) {
+      if (!shot.active) continue;
+      const x = lerpPx(shot.prevX, shot.x, frame.alpha) * s;
+      const y = lerpPx(shot.prevY, shot.y, frame.alpha) * s;
+      if (shot.pilot === p.pilot) {
+        if (whirls && shot.shotBehavior === SHOT_ORBIT) {
+          // Fireball tail: a short ember streak back along the last step.
+          frame.g.moveTo(x, y).lineTo((shot.prevX / 256) * s * 2 - x, (shot.prevY / 256) * s * 2 - y);
+          frame.g.stroke(stroke(frame, 'flameEmber', 2, 0.45));
+        } else if (whiteHot && shot.shotBehavior === SHOT_STANDARD && shot.genDepth === 0 && (shot.uid & 1) === 0) {
+          frame.g.rect(x - s, y - s, 2 * s, 2 * s).fill(fill(frame, 'sparkHot', 0.5));
+        }
+      } else if (anchor !== null && shot.shotBehavior === SHOT_STANDARD && passedAnchor(shot, anchor)) {
+        // Solar Flare: partner shots that crossed the anchor carry an ember.
+        frame.g.circle(x, y, 1.5 * s).fill(fill(frame, 'flameEmberHot', 0.75));
+      }
+    }
+  }
 }
