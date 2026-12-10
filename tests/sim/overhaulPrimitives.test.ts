@@ -339,6 +339,7 @@ function stepHarness(world: WorldState, ctx: V07ShotEmitterContext, p: TestPilot
     }
   }
 
+  handler.stepPilot(ctx, p);
   handler.stepOrbiters(ctx, p);
 
   for (const s of world.pools.playerShots) {
@@ -1011,7 +1012,8 @@ describe('Refit v2 Wave 1 gate — every live handler fires the bare tier for an
   it('every legal mask (all partial + end builds) emits exactly the mask-0 volley at every level', () => {
     const masks = new Set<number>();
     for (let m = 1; m <= UPGRADE_MASK_ALL; m++) if (isLegalUpgradeMask(m)) masks.add(m);
-    for (const weaponId of WEAPON_IDS) {
+    // Wave 2: the Volt Wasp cards are live (tests/sim/overhauls/seeker.test.ts).
+    for (const weaponId of WEAPON_IDS.filter((w) => w !== 'wpn_seeker')) {
       for (const level of LEVELS) {
         const bare = volleySignature(weaponId, level, 0);
         expect(bare.length, `${weaponId} Lv${level}`).toBeGreaterThan(0);
