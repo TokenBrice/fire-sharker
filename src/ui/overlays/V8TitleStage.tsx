@@ -41,24 +41,24 @@ const PLANE_SPRITE_URLS: Readonly<Record<WeaponId, { readonly p1: string; readon
 
 const HANGAR_PORTRAIT_URLS: Readonly<Record<WeaponId, { readonly p1: string; readonly p2: string }>> = {
   wpn_seeker: {
-    p1: new URL('../../../assets/ui/hangar/portrait_wpn_seeker.png', import.meta.url).href,
-    p2: new URL('../../../assets/ui/hangar/portrait_wpn_seeker_p2.png', import.meta.url).href,
+    p1: new URL('../../../assets/ui/portraits/portrait_wpn_seeker.png', import.meta.url).href,
+    p2: new URL('../../../assets/ui/portraits/portrait_wpn_seeker_p2.png', import.meta.url).href,
   },
   wpn_beam: {
-    p1: new URL('../../../assets/ui/hangar/portrait_wpn_beam.png', import.meta.url).href,
-    p2: new URL('../../../assets/ui/hangar/portrait_wpn_beam_p2.png', import.meta.url).href,
+    p1: new URL('../../../assets/ui/portraits/portrait_wpn_beam.png', import.meta.url).href,
+    p2: new URL('../../../assets/ui/portraits/portrait_wpn_beam_p2.png', import.meta.url).href,
   },
   wpn_spread: {
-    p1: new URL('../../../assets/ui/hangar/portrait_wpn_spread.png', import.meta.url).href,
-    p2: new URL('../../../assets/ui/hangar/portrait_wpn_spread_p2.png', import.meta.url).href,
+    p1: new URL('../../../assets/ui/portraits/portrait_wpn_spread.png', import.meta.url).href,
+    p2: new URL('../../../assets/ui/portraits/portrait_wpn_spread_p2.png', import.meta.url).href,
   },
   wpn_flamer: {
-    p1: new URL('../../../assets/ui/hangar/portrait_wpn_flamer.png', import.meta.url).href,
-    p2: new URL('../../../assets/ui/hangar/portrait_wpn_flamer_p2.png', import.meta.url).href,
+    p1: new URL('../../../assets/ui/portraits/portrait_wpn_flamer.png', import.meta.url).href,
+    p2: new URL('../../../assets/ui/portraits/portrait_wpn_flamer_p2.png', import.meta.url).href,
   },
   wpn_flame: {
-    p1: new URL('../../../assets/ui/hangar/portrait_wpn_flame.png', import.meta.url).href,
-    p2: new URL('../../../assets/ui/hangar/portrait_wpn_flame_p2.png', import.meta.url).href,
+    p1: new URL('../../../assets/ui/portraits/portrait_wpn_flame.png', import.meta.url).href,
+    p2: new URL('../../../assets/ui/portraits/portrait_wpn_flame_p2.png', import.meta.url).href,
   },
 };
 
@@ -277,7 +277,7 @@ export function V8PlaneBay({ weaponId, coop, p1Here, p2Here, active }: V8PlaneBa
     >
       {showDual && (
         <img
-          className="fs-v8-plane-sprite is-hangar-portrait is-wingman-p2"
+          className="fs-v8-plane-sprite is-deck-portrait is-wingman-p2"
           src={portraits.p2}
           alt=""
           width={56}
@@ -286,7 +286,7 @@ export function V8PlaneBay({ weaponId, coop, p1Here, p2Here, active }: V8PlaneBa
         />
       )}
       <img
-        className="fs-v8-plane-sprite is-hangar-portrait is-primary"
+        className="fs-v8-plane-sprite is-deck-portrait is-primary"
         src={primarySrc}
         alt=""
         width={56}

@@ -46,9 +46,9 @@ export const PORTRAIT_W = 56;
 export const PORTRAIT_H = 38;
 export const MAX_PORTRAIT_COLORS = 32;
 
-const HANGAR_DIR = join(REPO_ROOT, 'assets/ui/hangar');
-const SOURCES_DIR = join(HANGAR_DIR, 'sources');
-const MANIFEST_PATH = join(HANGAR_DIR, 'hangar.manifest.json');
+const PORTRAITS_DIR = join(REPO_ROOT, 'assets/ui/portraits');
+const SOURCES_DIR = join(PORTRAITS_DIR, 'sources');
+const MANIFEST_PATH = join(PORTRAITS_DIR, 'portraits.manifest.json');
 const RAW_DIR = join(NB3_RAW_ROOT, 'r2-w1-planes');
 const HANGAR_RAW_DIR = join(RAW_DIR, 'hangar-raw');
 
@@ -626,7 +626,7 @@ function renderHangarQaBoard(entries, outPath) {
 }
 
 export function buildFromSources({ checkOnly = false } = {}) {
-  if (!checkOnly) mkdirSync(HANGAR_DIR, { recursive: true });
+  if (!checkOnly) mkdirSync(PORTRAITS_DIR, { recursive: true });
   const manifestPortraits = [];
   const qaEntries = [];
 
@@ -651,8 +651,8 @@ export function buildFromSources({ checkOnly = false } = {}) {
 
     const p1Buf = encodePng(p1);
     const p2Buf = encodePng(p2);
-    const p1Path = join(HANGAR_DIR, `${spec.fileBase}.png`);
-    const p2Path = join(HANGAR_DIR, `${spec.fileBase}_p2.png`);
+    const p1Path = join(PORTRAITS_DIR, `${spec.fileBase}.png`);
+    const p2Path = join(PORTRAITS_DIR, `${spec.fileBase}_p2.png`);
 
     if (checkOnly) {
       if (!existsSync(p1Path) || Buffer.compare(readFileSync(p1Path), p1Buf) !== 0) {
@@ -688,7 +688,7 @@ export function buildFromSources({ checkOnly = false } = {}) {
 
   const manifest = {
     version: 1,
-    generator: 'tools/uiart/build_hangar_portraits.mjs',
+    generator: 'tools/uiart/build_plane_portraits.mjs',
     dimensions: { width: PORTRAIT_W, height: PORTRAIT_H },
     maxColors: MAX_PORTRAIT_COLORS,
     portraits: manifestPortraits,
@@ -699,7 +699,7 @@ export function buildFromSources({ checkOnly = false } = {}) {
     if (!existsSync(MANIFEST_PATH) || readFileSync(MANIFEST_PATH, 'utf8') !== manText) {
       throw new Error(`Hangar manifest out of date: ${MANIFEST_PATH}`);
     }
-    console.log(`[CHECK OK] All ${manifestPortraits.length * 2} hangar portraits + hangar.manifest.json verified byte-for-byte.`);
+    console.log(`[CHECK OK] All ${manifestPortraits.length * 2} aircraft portraits + portraits.manifest.json verified byte-for-byte.`);
     return manifest;
   }
 
@@ -707,7 +707,7 @@ export function buildFromSources({ checkOnly = false } = {}) {
   mkdirSync(RAW_DIR, { recursive: true });
   const qaPath = join(RAW_DIR, 'qa_hangar_portraits.png');
   renderHangarQaBoard(qaEntries, qaPath);
-  console.log(`[BUILT] ${manifestPortraits.length * 2} hangar portraits + hangar.manifest.json | QA -> ${qaPath}`);
+  console.log(`[BUILT] ${manifestPortraits.length * 2} aircraft portraits + portraits.manifest.json | QA -> ${qaPath}`);
   return manifest;
 }
 

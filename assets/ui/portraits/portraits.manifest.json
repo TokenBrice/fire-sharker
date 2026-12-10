@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generator": "tools/uiart/build_hangar_portraits.mjs",
+  "generator": "tools/uiart/build_plane_portraits.mjs",
   "dimensions": {
     "width": 56,
     "height": 38

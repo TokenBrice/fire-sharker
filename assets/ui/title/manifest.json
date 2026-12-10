@@ -78,72 +78,72 @@
     "planes/wpn_seeker_p1.png": {
       "width": 46,
       "height": 48,
-      "uniqueColors": 16,
+      "uniqueColors": 13,
       "forbiddenMagenta": 0,
-      "sha256": "ef85d9b05a7b5e3d049f46942cb86cef8013c790596ddd16b1afadcf661022d5"
+      "sha256": "11acb1566ece53a3ac1e73972f576ebf76a0cb39ebe5c39ddb440614f9662040"
     },
     "planes/wpn_seeker_p2.png": {
       "width": 46,
       "height": 48,
-      "uniqueColors": 16,
+      "uniqueColors": 13,
       "forbiddenMagenta": 0,
-      "sha256": "e90a37fd9a3b357538e76a700b9f70a5e8320b9b05722873101b4a865b1d7916"
+      "sha256": "5b96cd12da2c4c9fed1e92b801caef0cbe708a2dce99d119507d5aee4d8815e1"
     },
     "planes/wpn_beam_p1.png": {
       "width": 46,
       "height": 48,
-      "uniqueColors": 16,
+      "uniqueColors": 15,
       "forbiddenMagenta": 0,
-      "sha256": "97fb2878c528304235d0843d1c1c0e63b268314bd453af1ba6d5e678cf4cb7b7"
+      "sha256": "5a40b4984df1aa15824160efa2085f6886a11f2d1a90056ebd6f2152992e65c1"
     },
     "planes/wpn_beam_p2.png": {
       "width": 46,
       "height": 48,
-      "uniqueColors": 16,
+      "uniqueColors": 15,
       "forbiddenMagenta": 0,
-      "sha256": "25a9df46b1f1e868c2e4d6533654339515dfcc9203bd2b6127d87d7afaf40553"
+      "sha256": "14d81f3bfc9e4329fcd72192fe53f46c5ac05ac0158d70c38ac7074bacdb6c21"
     },
     "planes/wpn_spread_p1.png": {
       "width": 46,
       "height": 48,
       "uniqueColors": 15,
       "forbiddenMagenta": 0,
-      "sha256": "6b4910d0fc63ed9b12aee51b2e092993bfb039e6e053d5906b8e8bf7cbfef544"
+      "sha256": "cc7f0d3c3754aa2103a275de65981da25b8bcefcff04ba186dd8c010293ffbd0"
     },
     "planes/wpn_spread_p2.png": {
       "width": 46,
       "height": 48,
       "uniqueColors": 14,
       "forbiddenMagenta": 0,
-      "sha256": "f02c700bb4cdefd7db9f800e18f912f4f10c8ffb851ed65c455b54f3e983716f"
+      "sha256": "30d4294ac319a42fb533a580bf81241b3552ecd39d30315d1778b77598c38106"
     },
     "planes/wpn_flamer_p1.png": {
       "width": 46,
       "height": 48,
-      "uniqueColors": 16,
+      "uniqueColors": 15,
       "forbiddenMagenta": 0,
-      "sha256": "148d91b33b53b04cdab5f9cde9e536bc4fcdf113bafeec8fc3b627e8ef427075"
+      "sha256": "5d6cd8cb168b4cfd2fe543382c72f727101a8b04fba6af503c38fb51cb776a8e"
     },
     "planes/wpn_flamer_p2.png": {
       "width": 46,
       "height": 48,
-      "uniqueColors": 15,
+      "uniqueColors": 14,
       "forbiddenMagenta": 0,
-      "sha256": "7ed2da6161498628617f3dea5a8bcfed510f52c7c0b841c40a14c95696bfd13f"
+      "sha256": "c19423e71bae35533f6f21fc1339324e232a0c53870474f0531029593d9d970b"
     },
     "planes/wpn_flame_p1.png": {
       "width": 46,
       "height": 48,
       "uniqueColors": 16,
       "forbiddenMagenta": 0,
-      "sha256": "c6f753bf1c7607ac434569d81fe42aeeb26a5cd23cc32f803998e7edc2191c94"
+      "sha256": "dc6f5e57dd2f3283067c4da3b783b5162d8fb7f4f5f4e3131c4288c2de6080b4"
     },
     "planes/wpn_flame_p2.png": {
       "width": 46,
       "height": 48,
       "uniqueColors": 15,
       "forbiddenMagenta": 0,
-      "sha256": "7b913a3c18dffeff6cc9fca7322a351ebd29c288169d6bc27c46ec03325de101"
+      "sha256": "f4379230b7e5ed3c0f0d4e7cee6241ce8bbcfda21f40164312809c2c71e61d49"
     }
   }
 }

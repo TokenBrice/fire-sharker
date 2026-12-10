@@ -304,8 +304,8 @@ describe('v0.8 UI polish assets (task p6)', () => {
     const allowedHex = new Set<string>([(units.shared as { outline: string }).outline.toLowerCase()]);
     for (const v of Object.values(units)) if (Array.isArray(v)) for (const c of v as string[]) allowedHex.add(c.toLowerCase());
 
-    const hangarDir = resolve(UI_ASSETS, 'hangar');
-    const manifest = JSON.parse(readFileSync(resolve(hangarDir, 'hangar.manifest.json'), 'utf8')) as {
+    const portraitsDir = resolve(UI_ASSETS, 'portraits');
+    const manifest = JSON.parse(readFileSync(resolve(portraitsDir, 'portraits.manifest.json'), 'utf8')) as {
       dimensions: { width: number; height: number };
       maxColors: number;
       portraits: Array<{
@@ -329,8 +329,8 @@ describe('v0.8 UI polish assets (task p6)', () => {
     for (const weaponId of WEAPON_PLANE_ORDER) {
       const entry = manifest.portraits.find((p) => p.weaponId === weaponId)!;
       expect(entry).toBeDefined();
-      const im1 = decodePng(resolve(hangarDir, entry.p1));
-      const im2 = decodePng(resolve(hangarDir, entry.p2));
+      const im1 = decodePng(resolve(portraitsDir, entry.p1));
+      const im2 = decodePng(resolve(portraitsDir, entry.p2));
       expect([im1.width, im1.height]).toEqual([56, 38]);
       expect([im2.width, im2.height]).toEqual([56, 38]);
 
@@ -396,7 +396,7 @@ describe('v0.8 UI polish (task p6)', () => {
       const rch = fd.querySelector(`[data-testid="plane-reach-${id}"]`);
       expect(rch?.textContent).toMatch(/^REACH \d+%$/);
       const bay = fd.querySelector(`[data-testid="plane-sprite-${id}"]`);
-      const portraitImg = bay?.querySelector('img.is-hangar-portrait.is-primary') as HTMLImageElement | null;
+      const portraitImg = bay?.querySelector('img.is-deck-portrait.is-primary') as HTMLImageElement | null;
       expect(portraitImg?.getAttribute('src')).toContain(`portrait_${id}.png`);
       expect(portraitImg?.getAttribute('width')).toBe('56');
       expect(portraitImg?.getAttribute('height')).toBe('38');
