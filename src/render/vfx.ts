@@ -29,6 +29,7 @@ import {
   HUD,
   ORDNANCE,
   PICKUP,
+  PLAYER,
   PLAYER_FIRE_CORE_MIN_ALPHA,
   PLAYER_FIRE_MAX_COVERAGE,
   PLAYER_FIRE_MAX_COVERAGE_PX,
@@ -242,6 +243,14 @@ export const RUNTIME_COLORS = {
   jamSparkHot: { color: FX.flashCream, layer: 'L5_ExplosionsPickups' },
   markReticle: { color: WEAPON.seeker.core, layer: 'L5_ExplosionsPickups' },
   slowedBulletUnderlay: { color: V04_PRESENTATION.cryoRing, layer: 'L5_ExplosionsPickups' },
+  // Refit v2 Active / Tactical Module cues (`moduleFx.ts`).
+  echoHologram: { color: V04_PRESENTATION.cryoRing, layer: 'L3_AirUnits' },
+  echoTether: { color: HUD.graze, layer: 'L5_ExplosionsPickups' },
+  stasisRing: { color: V04_PRESENTATION.cryoRing, layer: 'L5_ExplosionsPickups' },
+  hijackTether: { color: HUD.graze, layer: 'L5_ExplosionsPickups' },
+  wingmanLiveryP1: { color: PLAYER.p1.hi, layer: 'L3_AirUnits' },
+  wingmanLiveryP2: { color: PLAYER.p2.hi, layer: 'L3_AirUnits' },
+  salvageCell: { color: PICKUP.fragmentLight, layer: 'L5_ExplosionsPickups' },
   focusBracket: { color: HUD.graze, layer: 'L7_PlayerHitboxes' },
   bannerBg: { color: V04_PRESENTATION.bannerBg, layer: 'L8_InWorldHUD' },
   bannerBorder: { color: V04_PRESENTATION.bannerBorder, layer: 'L8_InWorldHUD' },
@@ -3316,6 +3325,8 @@ export class VfxSystem implements LivingWorldVfxSink {
     this.banners.ingestEvent(e, world);
     switch (e.type) {
       case 'player_shot_fired': {
+        // Phantom Echo volleys leave from the hologram, so the plane's nozzles stay dark.
+        if (e.kind === 'echo') break;
         const level = e.value > 0 ? e.value : (world?.players[e.pilot]?.weaponLevel ?? 1);
         const pProgress = world?.players[e.pilot]?.pIconsInTier ?? 0;
         this.triggerMuzzle(e.pilot, e.weapon, level, pProgress);
@@ -3541,7 +3552,8 @@ export class VfxSystem implements LivingWorldVfxSink {
         break;
       case 'bomb_detonated':
       case 'deathbomb_save': {
-        // Legacy v0.7 bomb kinds (`score_emp` / `napalm_barrage`): their Modules retired in Refit v2, so the sim only emits `standard`.
+        // Legacy v0.7 bomb kinds (`score_emp` / `napalm_barrage`) retired in Refit v2; the sim emits `standard`, `split`
+        // (a half-charge) or `carpet` (a Carpet Run, whose blasts arrive as `aoe_pulse` `carpet_blast`).
         const isEmp = e.kind === 'score_emp';
         const isNapalmBarrage = e.kind === 'napalm_barrage';
         if (isEmp) {
@@ -3642,6 +3654,13 @@ export class VfxSystem implements LivingWorldVfxSink {
           sparkColor = RUNTIME_COLORS.sparkSpread.color;
           sparkHot = RUNTIME_COLORS.spark.color;
           sparkCount = 4;
+        } else if (e.kind === 'carpet_blast') {
+          // Carpet Run blast: one bomb-ring pop per step of the run (the run's first blast also rings the bomb).
+          ringColor = RUNTIME_COLORS.bombRing.color;
+          sparkColor = RUNTIME_COLORS.bombRingWarm.color;
+          sparkHot = RUNTIME_COLORS.sparkHot.color;
+          sparkCount = 6;
+          this.addShake(0.12);
         }
         this.spawnAoePulseRing(x, y, radiusPx, ringColor);
         this.spawnSparks(x, y, sparkCount, 2.0, 10, false, sparkColor, sparkHot);

@@ -147,6 +147,7 @@ import {
   type BankIdx,
 } from './sprites/bakery/weaponPlanes';
 import { OVERHAUL_BITS, isLiveFuse, isOrbiter, isPlantedAnchor } from './overhaulVisuals';
+import { drawModuleFx, type ModuleFxFrame } from './moduleFx';
 import { x2V8AnchorSpriteId } from './v8OverhaulFx'; // x2
 import {
   V8_AFTERBURNER_IDS, // p1
@@ -394,7 +395,7 @@ const PICKUP_SPRITES: Readonly<Record<PickupKind, SpriteId>> = {
   bomb: 'pickup_bomb',
   retrofit_crate: 'pickup_blueprint',
   medal_cache: 'pickup_medal',
-  // Refit v2 Aegis shield cell: placeholder art until its bespoke pickup sprite lands.
+  // Refit v2 Salvage Rig cell: the P icon frame, tinted cyan and shrunk at draw time, until its bespoke sprite lands.
   shield_cell: 'pickup_p',
 };
 
@@ -1486,6 +1487,12 @@ export class PixiRenderer {
   /** Refit v2 per-weapon Overhaul draw hooks (L4d, above the player-fire composite). */
   private readonly overhaulFxGraphics = new Graphics({ label: 'L4d_OverhaulFx' });
   private overhaulFrame: OverhaulRenderFrame | null = null;
+  /** Refit v2 Module cues (Stasis bubble, Echo tether, Hijack beam) on L5, above every other L5 child. */
+  private readonly moduleFxGraphics = new Graphics({ label: 'L5_moduleFx' });
+  /** Echo holograms and Hijack wingmen: first child of L3b_AirUnits (under live enemies, under the planes). */
+  private readonly moduleSpritePool: SpritePool;
+  private moduleFrame: ModuleFxFrame | null = null;
+  private moduleAtlas: SpriteAtlas | null = null;
   private localPilotMask = 0b11;
   // L5
   private readonly flakGraphics = new Graphics({ label: 'L5_flak' });
@@ -1666,6 +1673,9 @@ export class PixiRenderer {
     const l3Contrails = addSub(layers.L3_AirUnits, 'L3a_Contrails');
     l3Contrails.addChild(this.contrailGraphics);
     const l3AirUnits = addSub(layers.L3_AirUnits, 'L3b_AirUnits');
+    const l3ModuleSprites = new Container({ label: 'moduleSprites' });
+    l3AirUnits.addChild(l3ModuleSprites);
+    this.moduleSpritePool = new SpritePool(l3ModuleSprites);
     const l3AirFlash = addSub(layers.L3_AirUnits, 'L3c_AirFlash');
     const l3Players = addSub(layers.L3_AirUnits, 'L3d_Players');
     l3Players.sortableChildren = true;
@@ -1709,6 +1719,7 @@ export class PixiRenderer {
     this.bombFlash.visible = false;
     // Above explosions/pickups, below enemy bullets and hitboxes: never washes out L6/L7.
     layers.L5_ExplosionsPickups.addChild(this.bombFlash);
+    layers.L5_ExplosionsPickups.addChild(this.moduleFxGraphics);
 
     // L6_EnemyBullets: L6a_Telegraphs, L6b_EnemyBeams, bullets (UNFILTERED, UNLIT)
     layers.L6_EnemyBullets.addChild(this.telegraphGraphics, this.enemyBeamGraphics);
@@ -3239,6 +3250,7 @@ export class PixiRenderer {
 
     this.drawPlayerFire(world, alpha, atlas, app);
     this.drawOverhaulHooks(world, alpha);
+    this.drawModuleHooks(world, alpha, atlas);
     this.drawLivingWaterAndDebris(atlas);
     this.drawFxAndPickups(world, alpha, atlas);
     this.drawEnemyBullets(world, alpha, atlas);
@@ -5861,7 +5873,12 @@ export class PixiRenderer {
         const rf = ((this.vfx.vfxTick >> 3) + pk.uid) & 3;
         this.place(pool, atlas, `v8_fx_pickup_ring_${rf}` as SpriteId, px, py + bob);
       }
-      this.place(pool, atlas, pid, px, py + bob);
+      const icon = this.place(pool, atlas, pid, px, py + bob);
+      if (pk.kind === 'shield_cell') {
+        // Salvage Rig cell: the P icon frame tinted cyan and shrunk until its bespoke sprite lands.
+        icon.tint = RUNTIME_COLORS.salvageCell.color;
+        icon.scale.set(icon.scale.x * 0.75, icon.scale.y * 0.75);
+      }
     }
 
     // Rescue Beacons: pulsing aura + countdown ring.
@@ -6173,6 +6190,43 @@ export class PixiRenderer {
     f.reducedMotion = this.settings.screenShake === 'off';
     f.localPilotMask = this.localPilotMask;
     drawWeaponOverhauls(f);
+  }
+
+  private drawModuleHooks(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
+    const g = this.moduleFxGraphics;
+    g.clear();
+    this.moduleSpritePool.begin();
+    this.moduleAtlas = atlas;
+    let f = this.moduleFrame;
+    if (f === null) {
+      f = {
+        world,
+        alpha,
+        vfxTick: 0,
+        g,
+        scale: RENDER_SCALE,
+        reducedFlash: false,
+        reducedMotion: false,
+        placePlane: (p, x, y) => {
+          const a = this.moduleAtlas;
+          return a ? this.place(this.moduleSpritePool, a, planeSpriteId(p.weaponId, p.pilot, 0), x, y) : null;
+        },
+        placeEnemy: (enemyId, x, y, rotation) => {
+          const a = this.moduleAtlas;
+          if (!a) return null;
+          const id = resolveAvailableEnemySprite(a, ENEMY_SPRITES[enemyId] ?? 'enemy_tank_light');
+          return this.placeDir(this.moduleSpritePool, a, id, x, y, rotation).s;
+        },
+      };
+      this.moduleFrame = f;
+    }
+    f.world = world;
+    f.alpha = alpha;
+    f.vfxTick = this.vfx.vfxTick;
+    f.reducedFlash = this.settings.reducedFlash;
+    f.reducedMotion = this.settings.screenShake === 'off';
+    drawModuleFx(f);
+    this.moduleSpritePool.end();
   }
 
   private drawEnemyStatusAndLockFx(world: Readonly<WorldState>, alpha: number, atlas?: SpriteAtlas): void {

@@ -98,8 +98,11 @@ export interface PilotHudSnapshot {
   /** Resolved per-pilot combat stats (chassis + modules). */
   readonly combatStats: Readonly<PilotStatBlock>;
   readonly lives: number;
+  /** Bomb stock; counts half-charges while `halfCharges` (Split Charges), so it runs to `2 × maxBombs`. */
   readonly bombs: number;
   readonly maxBombs: number;
+  /** Split Charges fitted: `bombs` counts half-charges. */
+  readonly halfCharges: boolean;
   readonly shieldCharges: number;
   readonly maxShieldCharges: number;
   /** 0..100 integer percent */
@@ -110,8 +113,12 @@ export interface PilotHudSnapshot {
   readonly chargeMintCooldownTicks: number;
   /** Effective shield-mint recharge floor in ticks (`combatStats.minRechargeTicks`). */
   readonly minChargeRechargeTicks: number;
-  /** ACTIVE module cooldown (Afterburner dash). */
+  /** ACTIVE Module cooldown: the longest of the Afterburner, Phantom Echo and Hijack Tether timers. */
   readonly activeCooldownTicks: number;
+  /** Stasis Field gauge 0..100 integer percent (`0` without the Module). */
+  readonly stasisPercent: number;
+  /** Stasis bubble live this tick. */
+  readonly stasisActive: boolean;
   readonly autofireEnabled: boolean;
   /** Live Precision Dodge flag. */
   readonly focusHeld: boolean;
@@ -390,6 +397,7 @@ export function createEmptyPilotHud(pilot: 0 | 1, weaponId: WeaponId = 'wpn_flam
     lives: 3,
     bombs: 0,
     maxBombs: 0,
+    halfCharges: false,
     shieldCharges: 1,
     maxShieldCharges: 1,
     capacitorPercent: 0,
@@ -398,6 +406,8 @@ export function createEmptyPilotHud(pilot: 0 | 1, weaponId: WeaponId = 'wpn_flam
     chargeMintCooldownTicks: 0,
     minChargeRechargeTicks: 2_400,
     activeCooldownTicks: 0,
+    stasisPercent: 0,
+    stasisActive: false,
     autofireEnabled: false,
     focusHeld: false,
     chilled: false,

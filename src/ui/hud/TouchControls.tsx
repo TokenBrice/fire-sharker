@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'rea
 import type { PilotHudSnapshot } from '@app/hudStore';
 import { INPUT_BIT as BIT } from '@sim/constants';
 import { formatSeconds } from '../format';
+import { fittedActiveModule, formatBombStock } from './activeModule';
 import {
   clampVisualRingCenter,
   moveTouchStick,
@@ -191,7 +192,9 @@ export function TouchControls({ pilot, setMask }: Props) {
 
   const hasBomb = pilot.maxBombs > 0;
   const hasFire = !pilot.autofireEnabled;
-  const hasBoost = pilot.modules.includes('sys_active_afterburner');
+  // Any fitted Active gets the ACTIVE button; it reports press-and-hold (Stasis Field holds its bubble open).
+  const activeModule = fittedActiveModule(pilot.modules);
+  const hasBoost = activeModule !== null;
   const buttonCount = 1 + (hasBomb ? 1 : 0) + (hasFire ? 1 : 0) + (hasBoost ? 1 : 0);
 
   return (
@@ -239,17 +242,21 @@ export function TouchControls({ pilot, setMask }: Props) {
           <span className="fs-touch-btn-sub" aria-hidden="true">{focused ? 'ON' : 'OFF'}</span>
         </button>
         {hasBomb &&
-          actionButton('Bomb', BIT.BOMB, 'bomb', `×${pilot.bombs}`, {
+          actionButton('Bomb', BIT.BOMB, 'bomb', `×${formatBombStock(pilot)}`, {
             empty: pilot.bombs <= 0,
           })}
         {hasFire && actionButton('Fire', BIT.FIRE, 'fire', 'HOLD')}
         {hasBoost &&
           actionButton(
-            'Boost',
+            activeModule.button,
             BIT.ACTIVE,
             'boost',
-            pilot.activeCooldownTicks > 0 ? formatSeconds(pilot.activeCooldownTicks) : 'RDY',
-            { cooldown: pilot.activeCooldownTicks > 0 },
+            activeModule.hold
+              ? `${pilot.stasisPercent}%`
+              : pilot.activeCooldownTicks > 0
+                ? formatSeconds(pilot.activeCooldownTicks)
+                : 'RDY',
+            { cooldown: activeModule.hold ? pilot.stasisPercent < 25 : pilot.activeCooldownTicks > 0 },
           )}
       </div>
     </>

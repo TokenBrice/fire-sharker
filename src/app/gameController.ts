@@ -87,7 +87,14 @@ import type {
 import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import { upgradeForBit } from '@content/weaponUpgrades';
 import type { WeaponUpgradeId } from '@content/weaponUpgrades';
-import { MAX_WEAPON_LEVEL, SECTOR1_BOSS_TIMEOUT_TICKS, SIM_SCHEMA_VERSION, pIconsRequiredForNextTier } from '@sim/constants';
+import {
+  MAX_WEAPON_LEVEL,
+  SECTOR1_BOSS_TIMEOUT_TICKS,
+  SIM_SCHEMA_VERSION,
+  SYS_FLAG,
+  SYSTEM_MODULE_PARAMS,
+  pIconsRequiredForNextTier,
+} from '@sim/constants';
 import type { WorldState } from '@sim/state/world';
 import {
   INPUT_BIT,
@@ -2895,6 +2902,7 @@ export class GameController implements GameActions {
       lives: p.lives,
       bombs: p.bombs,
       maxBombs: stats.maxBombs,
+      halfCharges: (stats.systemFlags & SYS_FLAG.SPLIT_CHARGES) !== 0,
       shieldCharges: p.shieldCharges,
       maxShieldCharges: stats.maxShieldCharges,
       capacitorPercent: computeGaugePercent(p.capacitorGauge),
@@ -2902,7 +2910,12 @@ export class GameController implements GameActions {
       capacitorLockoutTicks: p.capacitorLockoutTicks,
       chargeMintCooldownTicks: p.chargeMintCooldownTicks,
       minChargeRechargeTicks: stats.minRechargeTicks,
-      activeCooldownTicks: p.activeCooldownTicks,
+      activeCooldownTicks: Math.max(p.activeCooldownTicks, p.echoCooldownTicks, p.hijackCooldownTicks),
+      stasisPercent:
+        (stats.systemFlags & SYS_FLAG.STASIS_FIELD) !== 0
+          ? Math.min(100, Math.floor((p.stasisGauge * 100) / SYSTEM_MODULE_PARAMS.stasisGaugeMax))
+          : 0,
+      stasisActive: p.stasisActive,
       autofireEnabled: p.autofireEnabled,
       focusHeld:
         !this.paused && !this.preparingSector && world.phase === 'Playing' && (p.prevInputMask & INPUT_BIT.FOCUS) !== 0,

@@ -1014,6 +1014,8 @@ export function aoePulseSfxForKind(kind: string | undefined): SfxId {
   if (k.includes('volt')) return 'aoe_volt_blast';
   if (k.includes('breach')) return 'aoe_breach_blast';
   if (k.includes('buckshot')) return 'aoe_buckshot_blast';
+  // Refit v2 Carpet Run: each walking blast reuses the breach thump (no new sample).
+  if (k.includes('carpet')) return 'aoe_breach_blast';
   return 'aoe_inferno_blast';
 }
 
@@ -1040,11 +1042,16 @@ export function bossCueSfxForKind(kind: string | undefined): SfxId {
 export function avionicsSfxForKind(kind: string | undefined): SfxId {
   const k = kind ?? '';
   if (k.includes('afterburner')) return 'avio_afterburner_dash';
+  // Refit v2 Actives reuse existing cues: the Hijack ram rides the dash whoosh, the capture tether the PD zap,
+  // the Stasis bubble the drone-focus hum; Phantom Echo keeps the generic avionics chirp.
+  if (k.includes('hijack_ram')) return 'avio_afterburner_dash';
+  if (k.includes('hijack')) return 'wingman_pd_zap';
+  if (k.includes('stasis')) return 'avio_drone_focus';
   if (k.includes('drone') || k.includes('focus')) return 'avio_drone_focus';
   return 'avionics';
 }
 
-/** `bomb_detonated.kind` (`'score_emp' | 'napalm_barrage' | 'standard'`) → layered smart-bomb SFX. */
+/** `bomb_detonated.kind` (`'score_emp' | 'napalm_barrage' | 'carpet' | 'split' | 'standard'`) → layered smart-bomb SFX (Carpet Run and Split Charges keep the standard bomb cue). */
 export function bombSfxForKind(kind: string | undefined): SfxId {
   const k = kind ?? '';
   if (k.includes('emp')) return 'bomb_score_emp';
@@ -1144,6 +1151,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
         case 'bomb':
           return { id: 'pickup_bomb', pitch: 0, gain: 1 };
         case 'shield':
+        case 'shield_cell':
           return { id: 'pickup_shield', pitch: 0, gain: 1 };
         default:
           return { id: 'pickup_generic', pitch: 0, gain: 1 };
@@ -1208,7 +1216,8 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'sector_start':
       return { id: 'sector_start', pitch: 0, gain: 1 };
     case 'aoe_pulse':
-      return { id: aoePulseSfxForKind(e.kind), pitch: 0, gain: 1 };
+      // Carpet Run walks six blasts on top of the bomb cue: keep each one under it.
+      return { id: aoePulseSfxForKind(e.kind), pitch: 0, gain: e.kind === 'carpet_blast' ? 0.7 : 1 };
     case 'beam_cancelled':
       return null;
     case 'ui_nav':
