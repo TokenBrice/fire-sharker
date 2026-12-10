@@ -135,7 +135,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Solar Flare',
         subtitle: 'Solar anchor',
-        summary: 'Bombs leave a 4 s sun: pulls pickups, partner shots through it +50%. White-Hot lasts 8 s.',
+        summary: 'Bombs leave a 4 s sun: pulls pickups, partner shots through it +50% vs stage foes. White-Hot 8 s.',
         bossFloorDeltaBps: -150,
         bossPeakDeltaBps: 3_400,
         primitive: 'anchor',
