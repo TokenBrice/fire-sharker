@@ -521,6 +521,8 @@ export interface WeaponBehaviorHandler {
    * `mask = 0` must not depend on it. `shotClass` is the striking shot's class when the calibration models a real hit
    * (omitted for a purely geometric query): a handler whose volley shape is chosen at fire time by something other
    * than this part (e.g. a slug triggered by another target) may read it to model the volley that really flew.
+   * `leanAng` is the striking shot's volley lean stamp (`orbitAngleAng` of a non-ORBIT shot, signed Ang, 0 = none; same
+   * real-hit-only rule): a handler whose fire-time lean reshapes the volley stamps it there and models it here.
    */
   bossVolleyExpectation(
     tables: V07WeaponTables,
@@ -530,6 +532,7 @@ export interface WeaponBehaviorHandler {
     geo: BossHitGeometry,
     focused: boolean,
     shotClass?: number,
+    leanAng?: number,
   ): number;
 }
 

@@ -14,6 +14,7 @@ import {
   capstoneCount,
   declaredBossFloorDeltaBps,
   declaredBossPeakDeltaBps,
+  isLegalUpgradeMask,
   nextUpgradeInFamily,
   type WeaponUpgradeId,
 } from '@content/weaponUpgrades';
@@ -390,28 +391,50 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
 /* ------------------------------------------------------------------ */
 
 describe('SLIPSTREAM — Kinetic Fan / Wall-Bank / Slipstream Blades', () => {
-  it('Kinetic Fan: an unfocused strafe leans the fan up to 35° (100 Ang) toward the strafe; focus straightens it', () => {
-    const lean = (input: number): number => {
-      const world = makeWorld(bit('wu_spread_slipstream_1'), { xPx: 40 });
+  it('Kinetic Fan: an unfocused strafe leans the outer strafe-side wing up to 35° (100 Ang); the centre and trailing wing stay', () => {
+    const volley = (input: number, xPx: number, dir: number): number[] => {
+      const world = makeWorld(bit('wu_spread_slipstream_1'), { xPx });
       for (let t = 0; t < 16; t++) {
-        stepWorld(world, input | INPUT_BIT.RIGHT, 0, QUIET);
-        world.players[0].x = fxFromInt(40);
+        stepWorld(world, input | dir, 0, QUIET);
+        world.players[0].x = fxFromInt(xPx);
       }
       for (const s of world.pools.playerShots) s.active = false;
       world.players[0].fireCooldownTicks = 0;
-      stepWorld(world, input | INPUT_BIT.RIGHT, 0, QUIET);
-      const centre = ownPellets(world).find((s) => s.shotClass === 1)!;
-      return offsetAng(centre);
+      stepWorld(world, input | dir, 0, QUIET);
+      return ownPellets(world)
+        .map(offsetAng)
+        .sort((a, b) => a - b);
     };
-    expect(lean(FIRE)).toBe(100);
-    expect(lean(FOCUS)).toBe(0);
-    const world = makeWorld(bit('wu_spread_slipstream_1'), { xPx: 230 });
-    for (let t = 0; t < 16; t++) {
-      stepWorld(world, FIRE | INPUT_BIT.LEFT, 0, QUIET);
-      world.players[0].x = fxFromInt(230);
-    }
-    const newest = ownPellets(world).filter((s) => s.shotClass === 1).sort((a, b) => b.spawnedTick - a.spawnedTick)[0]!;
-    expect(offsetAng(newest)).toBe(-100);
+    const plain = firstVolley(makeWorld(0), FIRE)
+      .map(offsetAng)
+      .sort((a, b) => a - b);
+    expect(plain).toEqual([-81, -70, -58, -46, -17, -15, -12, 0, 0, 0, 12, 15, 17, 46, 58, 70, 81]);
+    // Right strafe: the 4 outer right lanes lean 25 / 50 / 75 / 100 Ang; the spears, chevrons and left wing keep their lanes.
+    expect(volley(FIRE, 40, INPUT_BIT.RIGHT)).toEqual([-81, -70, -58, -46, -17, -15, -12, 0, 0, 0, 12, 15, 17, 71, 108, 145, 181]);
+    expect(volley(FIRE, 230, INPUT_BIT.LEFT)).toEqual([-181, -145, -108, -71, -17, -15, -12, 0, 0, 0, 12, 15, 17, 46, 58, 70, 81]);
+    expect(volley(FOCUS, 40, INPUT_BIT.RIGHT), 'focus never leans (the Choke cone)').toEqual(volley(FOCUS, 40, 0));
+  });
+
+  it('Kinetic Fan: the boss model follows the volley lean stamp (the lanes that flew), so the calibration stays exact', () => {
+    const shots = (() => {
+      const world = makeWorld(bit('wu_spread_slipstream_1'), { xPx: 40 });
+      for (let t = 0; t < 16; t++) {
+        stepWorld(world, FIRE | INPUT_BIT.RIGHT, 0, QUIET);
+        world.players[0].x = fxFromInt(40);
+      }
+      return ownPellets(world).filter((s) => s.spawnedTick === world.tick);
+    })();
+    expect(shots.every((s) => s.orbitAngleAng === 100)).toBe(true);
+    const mask = bit('wu_spread_slipstream_1');
+    // A part 100 px ahead and 100 px right (45°): past the plain fan's 28° wing, inside the leaned one.
+    const geo = { cx: fxFromInt(135), cy: fxFromInt(346), tx: fxFromInt(235), ty: fxFromInt(246), tr: fxFromInt(20) };
+    const straight = SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, mask, geo, false);
+    const leaned = SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, mask, geo, false, 0, 100);
+    expect(straight).toBe(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, 0, geo, false));
+    expect(straight).toBe(0);
+    expect(leaned).toBeGreaterThan(0);
+    expect(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, mask, geo, true, 0, 100), 'focused volleys never lean').toBe(straight);
+    expect(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, 0, geo, false, 0, 100), 'the bare fan never leans').toBe(straight);
   });
 
   it('Kinetic Fan: climbing volleys fly 60% faster and reach 60% farther; level flight and focus do not', () => {
@@ -737,40 +760,97 @@ describe('FLAK — Flak Screen / Flak Puffs / Flak Curtain', () => {
     expect(downed.slowFields.some((f) => f.active && f.ownerPilot === 0)).toBe(false);
   });
 
-  it('Flak Curtain: partner shots crossing the line get +30% once, only outside boss fights', () => {
-    for (const bossActive of [false, true]) {
+  /** A partner (pilot 1) standard shot at (`xPx`, `yPx`) that moved up 6 px this tick. */
+  const partnerShot = (world: WorldState, xPx: number, yPx: number): V07ShotSlotView => {
+    const shot = world.pools.playerShots[allocPlayerShot(world)]! as V07ShotSlotView;
+    shot.active = true;
+    shot.pilot = 1;
+    shot.weaponId = 'wpn_spread';
+    shot.weaponLevel = 6;
+    shot.shotBehavior = SHOT_BEHAVIOR.STANDARD;
+    shot.damageSub = 1_000;
+    shot.radiusFx = fxFromInt(2);
+    shot.maxAgeTicks = 100;
+    shot.rangeFx = fxFromInt(400);
+    shot.x = shot.prevX = shot.originX = fxFromInt(xPx);
+    shot.originY = fxFromInt(yPx + 6);
+    shot.prevY = fxFromInt(yPx + 6);
+    shot.y = fxFromInt(yPx);
+    return shot;
+  };
+  const plantCurtain = (world: WorldState): void => {
+    const regs = world.players[0].overhaulRegs;
+    regs[SPREAD_REG.CURTAIN] = (100 << 18) | (150 << 9) | 100;
+    regs[SPREAD_REG.CURTAIN_X1] = 170;
+  };
+
+  it('Flak Curtain: a partner shot crossing the line is marked once (never its damage); the mark pays +30% on stage foes only', () => {
+    const world = makeWorld(fam(2, 3), { coop: true });
+    const ctx = getOverhaulContext(world, TABLES);
+    plantCurtain(world);
+    const stage = spawnEnemy(world, 130, 100);
+    const part = spawnEnemy(world, 130, 100, { bossPart: true });
+    const shot = partnerShot(world, 130, 147);
+    const owner = world.players[0];
+    expect(SPREAD_BEHAVIOR.partnerHitDamageSub!(ctx, owner, shot, stage, 1_000), 'not crossed yet').toBe(1_000);
+    SPREAD_BEHAVIOR.stepPilot(ctx, owner);
+    expect(shot.damageSub, 'the crossing never touches the shot damage').toBe(1_000);
+    expect(SPREAD_BEHAVIOR.partnerHitDamageSub!(ctx, owner, shot, stage, 1_000)).toBe(1_300);
+    expect(SPREAD_BEHAVIOR.partnerHitDamageSub!(ctx, owner, shot, part, 1_000), 'boss parts: never').toBe(1_000);
+    // A looping (homing) shot that dives back under the line and crosses it upward again still holds one bonus.
+    for (let loop = 0; loop < 3; loop++) {
+      shot.prevY = shot.y;
+      shot.y = fxFromInt(156);
+      SPREAD_BEHAVIOR.stepPilot(ctx, owner);
+      shot.prevY = shot.y;
+      shot.y = fxFromInt(146);
+      SPREAD_BEHAVIOR.stepPilot(ctx, owner);
+      expect(SPREAD_BEHAVIOR.partnerHitDamageSub!(ctx, owner, shot, stage, 1_000), `loop ${loop}`).toBe(1_300);
+    }
+    // The Shrike's own pellets never take its partner bonus.
+    const own = makePellet(world, 130, 147);
+    own.prevY = fxFromInt(153);
+    SPREAD_BEHAVIOR.stepPilot(ctx, owner);
+    expect(own.orbitCenterPilot).not.toBe(-2);
+  });
+
+  it('Flak Curtain (W10d council): a shot marked before a boss spawns hits a boss turret for its plain damage', () => {
+    const hit = (bossActive: boolean): number => {
       const world = makeWorld(fam(2, 3), { coop: true });
       const ctx = getOverhaulContext(world, TABLES);
-      const regs = world.players[0].overhaulRegs;
-      regs[SPREAD_REG.CURTAIN] = (100 << 18) | (150 << 9) | 100;
-      regs[SPREAD_REG.CURTAIN_X1] = 170;
+      plantCurtain(world);
+      const shot = partnerShot(world, 130, 147);
+      // The shot crosses the line with no boss on screen…
+      SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
+      // …then a boss spawns and its turret (or a stage ground unit, clear of the line's air burn) sits on its path.
       world.boss.active = bossActive;
-      const shot = world.pools.playerShots[allocPlayerShot(world)]! as V07ShotSlotView;
-      shot.active = true;
-      shot.pilot = 1;
-      shot.weaponId = 'wpn_spread';
-      shot.shotBehavior = SHOT_BEHAVIOR.STANDARD;
-      shot.damageSub = 1_000;
-      shot.x = shot.prevX = fxFromInt(130);
-      shot.prevY = fxFromInt(153);
-      shot.y = fxFromInt(147);
-      SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
-      expect(shot.damageSub, `boss ${bossActive}`).toBe(bossActive ? 1_000 : 1_300);
-      // Already above the line: no second bonus.
+      const target = spawnEnemy(world, 130, 141, { bossPart: bossActive, layer: 'ground' });
+      shot.vx = 0;
+      shot.vy = -6 * PX;
       shot.prevY = shot.y;
-      shot.y -= 6 * PX;
-      SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
-      expect(shot.damageSub).toBe(bossActive ? 1_000 : 1_300);
-      // A looping (homing) shot that dives back under the line and crosses it upward again still holds one bonus.
-      for (let loop = 0; loop < 3; loop++) {
-        shot.prevY = shot.y;
-        shot.y = fxFromInt(156);
-        SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
-        shot.prevY = shot.y;
-        shot.y = fxFromInt(146);
-        SPREAD_BEHAVIOR.stepPilot(ctx, world.players[0]);
-        expect(shot.damageSub, `loop ${loop}`).toBe(bossActive ? 1_000 : 1_300);
-      }
+      stepWorld(world, 0, 0, QUIET);
+      return 2_000_000_000 - target.hpSub;
+    };
+    const stage = hit(false);
+    expect(stage, 'the partner shot landed').toBeGreaterThan(0);
+    const turret = hit(true);
+    expect(turret * 13_000, 'stage foes take +30%').toBe(stage * 10_000);
+  });
+
+  it('Flak Curtain (W10d council): only an Alive Shrike marks or pays the bonus (PendingDeathbomb grants nothing)', () => {
+    for (const status of ['PendingDeathbomb', 'Alive'] as const) {
+      const world = makeWorld(fam(2, 3), { coop: true });
+      const ctx = getOverhaulContext(world, TABLES);
+      plantCurtain(world);
+      const owner = world.players[0];
+      const stage = spawnEnemy(world, 130, 100);
+      owner.status = status;
+      const shot = partnerShot(world, 130, 147);
+      SPREAD_BEHAVIOR.stepPilot(ctx, owner);
+      expect(SPREAD_BEHAVIOR.partnerHitDamageSub!(ctx, owner, shot, stage, 1_000), status).toBe(status === 'Alive' ? 1_300 : 1_000);
+      // A shot marked while the Shrike was Alive pays nothing once it is pending a deathbomb.
+      owner.status = 'PendingDeathbomb';
+      expect(SPREAD_BEHAVIOR.partnerHitDamageSub!(ctx, owner, shot, stage, 1_000)).toBe(1_000);
     }
   });
 
@@ -926,6 +1006,53 @@ function bossDamage(mask: number, distPx: number, focused: boolean, dxPx = 0, ad
   }
   return measured;
 }
+
+/**
+ * Realized boss-part damage of an unfocused pilot in motion (council W10d): `weave` flies ±80 px across a 20 px part
+ * `distPx` straight ahead, 1 s each way (real input at the plane's 165 px/s); `strafe` holds one strafe while pinned
+ * on the part's axis. 60 warm-up ticks, then 360 measured ticks (three weave periods).
+ */
+function bossDamageInMotion(mask: number, distPx: number, motion: 'weave' | 'strafe'): number {
+  if (motion === 'strafe') return bossDamage(mask, distPx, false, 0, undefined, INPUT_BIT.RIGHT);
+  const world = makeWorld(mask, { yPx: 346 });
+  const p = world.players[0];
+  const py = p.y;
+  const part = spawnEnemy(world, 135, 346 - distPx, { radiusPx: 20, bossPart: true });
+  const ex = part.x;
+  const ey = part.y;
+  let measured = 0;
+  for (let t = 0; t < 420; t++) {
+    // On the axis heading right: 30 ticks out to +80 px, then 60 ticks each way.
+    const dir = (t + 30) % 120 < 60 ? INPUT_BIT.RIGHT : INPUT_BIT.LEFT;
+    const before = part.hpSub;
+    stepWorld(world, FIRE | dir, 0, QUIET);
+    if (t >= 60) measured += before - part.hpSub;
+    pin([part], [ex], [ey]);
+    part.active = true;
+    part.hpSub = 2_000_000_000;
+    p.y = py;
+  }
+  return measured;
+}
+
+/** Every legal mask owning Kinetic Fan (SLIPSTREAM I). */
+const KINETIC_MASKS: readonly number[] = Array.from({ length: 512 }, (_, m) => m).filter(
+  (m) => isLegalUpgradeMask(m) && (m & bit('wu_spread_slipstream_1')) !== 0,
+);
+
+describe('Kinetic Fan in motion (W10d council): the lean never drops a strafing pilot under the plain Shrike', () => {
+  it.each([60, 140])('weave ±80 px and a held strafe at %i px: every Kinetic Fan mask realizes [1.00×, 1.60×] of the bare Shrike', (dist) => {
+    const outside: string[] = [];
+    for (const motion of ['weave', 'strafe'] as const) {
+      const bare = bossDamageInMotion(0, dist, motion);
+      for (const mask of KINETIC_MASKS) {
+        const ratio = bossDamageInMotion(mask, dist, motion) / bare;
+        if (ratio < 1 || ratio > 1.6) outside.push(`mask 0b${mask.toString(2)} ${motion} @${dist}px ${ratio.toFixed(3)}×`);
+      }
+    }
+    expect(outside).toEqual([]);
+  }, 240_000);
+});
 
 describe('realized boss band (D-076) and determinism', () => {
   const CASES: readonly [string, number][] = [

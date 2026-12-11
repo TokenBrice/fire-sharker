@@ -422,6 +422,7 @@ interface BossScaleCacheEntry {
   mask: number;
   focused: boolean;
   shotClass: number;
+  leanAng: number;
   cx: number;
   cy: number;
   tx: number;
@@ -431,8 +432,8 @@ interface BossScaleCacheEntry {
 }
 
 const BOSS_SCALE_CACHE: [BossScaleCacheEntry, BossScaleCacheEntry] = [
-  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
-  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, leanAng: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, leanAng: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
 ];
 
 /** `|shotOrigin - off - owner|` snap: returns the candidate lane offset that best explains the shot's origin. */
@@ -489,6 +490,8 @@ export function overhaulBossHitScaleBps(
   const ownerY = shot.fireOwnerY >= 0 ? shot.fireOwnerY : p.y;
   const cx = volleyCenterX(tierDef, shot.weaponId, shot.originX, ownerX);
   const cy = volleyCenterY(shot.weaponId, shot.originY, ownerY);
+  // Volley lean stamp (`bossVolleyExpectation`'s `leanAng`): ORBIT shots use the field for their orbit angle.
+  const leanAng = shot.shotBehavior === SHOT_BEHAVIOR.ORBIT ? 0 : shot.orbitAngleAng;
   const entry = BOSS_SCALE_CACHE[p.pilot];
   if (
     entry.valid &&
@@ -498,6 +501,7 @@ export function overhaulBossHitScaleBps(
     entry.mask === mask &&
     entry.focused === focused &&
     entry.shotClass === shot.shotClass &&
+    entry.leanAng === leanAng &&
     entry.cx === cx &&
     entry.cy === cy &&
     entry.tx === e.x &&
@@ -513,13 +517,13 @@ export function overhaulBossHitScaleBps(
   BOSS_GEO.tr = e.radiusFx;
   const target = overhaulBossPeakTargetBps(tables, shot.weaponId, mask);
   let e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-  let e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass);
+  let e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, leanAng);
   // The bare tier's analytic near-miss at the fringe of reach: widen the hull until both volleys land.
   const fringe = e0 <= 0;
   for (let step = 1; fringe && step <= BOSS_FRINGE_PAD_STEPS && (e0 <= 0 || e1 <= 0); step++) {
     BOSS_GEO.tr = e.radiusFx + step * BOSS_FRINGE_PAD_FX;
     e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-    e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass);
+    e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, leanAng);
   }
   // Still a miss for either volley (far outside the bare tier's analytic reach): the honest multiplier applies as-is.
   const scale = e0 <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * e0, e1), target * BOSS_HIT_SCALE_MAX_T_MULT);
@@ -530,6 +534,7 @@ export function overhaulBossHitScaleBps(
   entry.mask = mask;
   entry.focused = focused;
   entry.shotClass = shot.shotClass;
+  entry.leanAng = leanAng;
   entry.cx = cx;
   entry.cy = cy;
   entry.tx = e.x;
