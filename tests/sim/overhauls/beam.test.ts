@@ -1,7 +1,9 @@
 /**
- * Overhauls v3 W8b — PL-7 Prism Lancer (`wpn_beam`) Overhaul cards (docs/plans/overhauls-v3.md §4): one test per card
- * for its bonus and its cost, the per-card boss condition (stamp or hit-time refinement), the co-op partner effects,
- * the declared and realized floor / peak boss band of the end builds, and a two-run determinism check.
+ * Overhauls v3 W8b / v4 W10a — PL-7 Prism Lancer (`wpn_beam`) Overhaul cards (docs/plans/overhauls-v4.md §3,
+ * overhauls-v3.md §4): one test per card for its bonus, the removed v3 costs (stage and boss), the Rail Cannon's
+ * paused charge (and its downed-pilot reset), the per-card boss condition (stamp or hit-time refinement), the co-op
+ * partner effects, the declared and realized floor / peak boss band of the end builds ([1.00×, 1.60×]), and a two-run
+ * determinism check.
  */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
@@ -192,7 +194,7 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     expect(beamShots(bare.world)).toHaveLength(tier6.emitters.length);
   });
 
-  it('Collimator cost: one lane, no coverage — an off-axis unit the outer wings hit unfocused is untouched while focused', () => {
+  it('Collimator Focus form: one lane while focused — an off-axis unit the outer wings hit unfocused is untouched while focused', () => {
     for (const [input, hit] of [[FIRE, true], [FOCUS_FIRE, false]] as const) {
       const r = rig(RAIL_1);
       const side = foe(r.world, { xPx: 160, yPx: 200, radiusPx: 3, hpSub: 1_000_000 });
@@ -264,13 +266,13 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     expect(enemyJammedAt(underPlane, r.world.tick)).toBe(false);
   });
 
-  it('Rail Cannon: 60 ticks of unbroken Focus discharge a ×4 core-bypass slug; the charging rail runs at −30%', () => {
+  it('Rail Cannon: 60 ticks of Focus discharge a ×4 core-bypass slug; the charging rail keeps full power (v3 −30% removed)', () => {
     const r = rig(RAIL_3);
     const slugs = (): V07ShotSlotView[] => beamShots(r.world).filter((s) => s.coreArmorBypass);
     run(r, 55, FOCUS_FIRE);
     expect(slugs()).toHaveLength(0);
-    // Cost: every focused rail volley while charging.
-    expect(freshPrimary(r.world).damageSub).toBe(scaleBps(RAIL_FULL, 7_000));
+    // No charging cost: every focused rail volley is the full Collimator rail, as without Rail Cannon.
+    expect(freshPrimary(r.world).damageSub).toBe(RAIL_FULL);
     run(r, 8, FOCUS_FIRE);
     expect(slugs()).toHaveLength(1);
     const slug = slugs()[0]!;
@@ -280,13 +282,9 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     expect(slug.isShrapnel).toBe(false);
     expect(Math.abs(slug.vy)).toBeGreaterThan(tier6.emitters[0]!.speedFx);
     expect(r.p.overhaulRegs[REG_CHARGE]).toBeLessThan(10);
-
-    // Releasing FOCUS breaks the streak: 40 + 40 focused ticks around a release never discharge.
-    const broken = rig(RAIL_3);
-    run(broken, 40, FOCUS_FIRE);
-    run(broken, 5, FIRE);
-    run(broken, 40, FOCUS_FIRE);
-    expect(beamShots(broken.world).filter((s) => s.coreArmorBypass)).toHaveLength(0);
+    // Stage targets take the full rail too (no hit-time cost).
+    const rail = beamShots(r.world).find((s) => s.shotClass === 1 && !s.coreArmorBypass)!;
+    expect(stageDamage(r, rail, foe(r.world, { xPx: 30, yPx: 40 }), 10_000)).toBe(10_000);
     // Unfocused fire never charges.
     const free = rig(RAIL_3);
     run(free, 200, FIRE);
@@ -294,20 +292,68 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     expect(free.p.overhaulRegs[REG_CHARGE]).toBe(0);
   });
 
-  it('Rail Cannon condition: rails stamp the Focus streak (0 → 10_000 over 60 t), the slug always lands at the peak', () => {
+  it('Rail Cannon: releasing Focus pauses the charge — 40 + 25 focused ticks around a release discharge; the slug waits for Focus', () => {
     const r = rig(RAIL_3);
-    run(r, 31, FOCUS_FIRE);
+    const slugs = (): number => beamShots(r.world).filter((s) => s.coreArmorBypass).length;
+    run(r, 40, FOCUS_FIRE);
+    const charged = r.p.overhaulRegs[REG_CHARGE]!;
+    expect(charged).toBeGreaterThanOrEqual(38);
+    // Unfocused (firing or not) holds the charge exactly.
+    run(r, 30, FIRE);
+    expect(r.p.overhaulRegs[REG_CHARGE]).toBe(charged);
+    run(r, 10, 0);
+    expect(r.p.overhaulRegs[REG_CHARGE]).toBe(charged);
+    expect(slugs()).toBe(0);
+    // Focus resumes the charge: 60 cumulative ticks discharge.
+    run(r, 60 - charged + 4, FOCUS_FIRE);
+    expect(slugs()).toBe(1);
+
+    // A full charge released before its volley waits, held, and fires on the first focused volley.
+    const held = rig(RAIL_3);
+    held.p.overhaulRegs[REG_CHARGE] = 60;
+    run(held, 30, FIRE);
+    expect(beamShots(held.world).filter((s) => s.coreArmorBypass)).toHaveLength(0);
+    expect(held.p.overhaulRegs[REG_CHARGE]).toBe(60);
+    run(held, 3, FOCUS_FIRE);
+    expect(beamShots(held.world).filter((s) => s.coreArmorBypass)).toHaveLength(1);
+  });
+
+  it('Rail Cannon: a downed pilot drops the charge (and a build without the card never holds one)', () => {
+    const r = rig(RAIL_3);
+    run(r, 40, FOCUS_FIRE);
+    expect(r.p.overhaulRegs[REG_CHARGE]).toBeGreaterThan(30);
+    r.p.status = 'DownedBeacon';
+    run(r, 1, 0);
+    expect(r.p.overhaulRegs[REG_CHARGE]).toBe(0);
+    // The 3-tick deathbomb window keeps it (the orbiter rule).
+    const bomb = rig(RAIL_3);
+    run(bomb, 40, FOCUS_FIRE);
+    const charge = bomb.p.overhaulRegs[REG_CHARGE]!;
+    bomb.p.status = 'PendingDeathbomb';
+    bomb.p.focused = false;
+    WEAPON_BEHAVIORS.wpn_beam.stepPilot(getOverhaulContext(bomb.world, CONTENT_REGISTRY), bomb.p);
+    expect(bomb.p.overhaulRegs[REG_CHARGE]).toBe(charge);
+    const none = rig(RAIL_2);
+    none.p.overhaulRegs[REG_CHARGE] = 30;
+    run(none, 1, FOCUS_FIRE);
+    expect(none.p.overhaulRegs[REG_CHARGE]).toBe(0);
+  });
+
+  it('Rail Cannon condition: every focused rail and slug lands at the peak from its first volley; unfocused lanes at the floor', () => {
+    const r = rig(RAIL_3);
+    run(r, 1, FOCUS_FIRE);
     const early = freshPrimary(r.world);
-    expect(early.conditionBps).toBeGreaterThan(4_000);
-    expect(early.conditionBps).toBeLessThan(6_000);
-    run(r, 35, FOCUS_FIRE);
-    expect(freshPrimary(r.world).conditionBps).toBe(BPS_ONE);
+    expect(early.conditionBps).toBe(BPS_ONE);
+    run(r, 65, FOCUS_FIRE);
     const slug = beamShots(r.world).find((s) => s.coreArmorBypass)!;
     expect(slug.conditionBps).toBe(BPS_ONE);
-    // Blend: Collimator (300) met, Harmonic Lock (500) unmet on a fresh part, Rail Cannon (2_250) at the stamp.
+    // Blend: Collimator (300) and Rail Cannon (2_250) met by any focused shot, Harmonic Lock (500) unmet on a fresh part.
     const part = foe(r.world, { xPx: 30, yPx: 100, bossPart: true, radiusPx: 10 });
-    expect(condition(r, early, part)).toBe(Math.trunc((300 * BPS_ONE + 2_250 * early.conditionBps) / 3_050));
-    expect(condition(r, slug, part)).toBe(Math.trunc(((300 + 2_250) * BPS_ONE) / 3_050));
+    const met = Math.trunc(((300 + 2_250) * BPS_ONE) / 3_050);
+    expect(condition(r, early, part)).toBe(met);
+    expect(condition(r, slug, part)).toBe(met);
+    run(r, 4, FIRE);
+    expect(condition(r, freshPrimary(r.world), part)).toBe(0);
   });
 });
 
@@ -344,16 +390,16 @@ describe('PL-7 REFRACTION (FLIGHT)', () => {
     for (const s of beamShots(bare.world)) expect(s.vx).toBe(0);
   });
 
-  it('Strafe Prism cost: a still, unfocused lane deals −20% to stage enemies and stamps the floor; moving lanes do not', () => {
+  it('Strafe Prism: a still, unfocused lane keeps full damage (v3 −20% removed) and only selects the boss floor', () => {
     const r = rig(REFR_1);
     const e = foe(r.world, { xPx: 30, yPx: 60 });
     const part = foe(r.world, { xPx: 240, yPx: 60, bossPart: true });
     run(r, 20, FIRE, 0, [e, part]);
     const still = freshPrimary(r.world);
     expect(still.conditionBps).toBe(0);
-    expect(stageDamage(r, still, e, 1_000)).toBe(800);
-    // Boss parts take the cost through the floor, never as raw damage.
+    expect(stageDamage(r, still, e, 1_000)).toBe(1_000);
     expect(stageDamage(r, still, part, 1_000)).toBe(1_000);
+    // On bosses the still beam sits on the floor (≥ 0: never below the plain weapon); moving reaches the peak.
     expect(condition(r, still, part)).toBe(0);
     run(r, 3, FIRE | INPUT_BIT.RIGHT, 0, [e, part]);
     const moving = freshPrimary(r.world);
@@ -463,30 +509,33 @@ describe('PL-7 ARC (ROLE)', () => {
     expect(out.hpSub).toBe(1_000_000);
   });
 
-  it('Tesla Link cost: the main beam hits non-boss targets at −20% (Tesla Web: −35%); rays inherit it, boss parts do not', () => {
-    for (const [mask, bps] of [[0, 10_000], [ARC_1, 8_000], [ARC_2, 8_000], [ARC_3, 6_500]] as const) {
+  it('ARC keeps the full main beam (v3 Tesla Link −20% / Tesla Web −35% removed): lanes, rail and split rays', () => {
+    for (const mask of [0, ARC_1, ARC_2, ARC_3]) {
       const r = rig(mask);
       run(r, 1, FIRE);
       const core = beamShots(r.world).find((s) => s.shotClass === 1)!;
-      // Shots leave at bare-tier damage; the cost lands at hit time on stage targets only.
       expect(core.damageSub, `${mask}`).toBe(tier6.emitters[0]!.damageSub);
       const air = foe(r.world, { xPx: 30, yPx: 40 });
       const part = foe(r.world, { xPx: 240, yPx: 40, radiusPx: 20, bossPart: true });
-      expect(stageDamage(r, core, air, 10_000), `${mask}`).toBe(scaleBps(10_000, bps));
+      expect(stageDamage(r, core, air, 10_000), `${mask}`).toBe(10_000);
       expect(stageDamage(r, core, part, 10_000), `${mask}`).toBe(10_000);
     }
-    const rail = rig(RAIL_1 | ARC_1);
+    const rail = rig(RAIL_1 | ARC_3);
     run(rail, 1, FOCUS_FIRE);
     const railShot = freshPrimary(rail.world);
     expect(railShot.damageSub).toBe(RAIL_FULL);
-    expect(stageDamage(rail, railShot, foe(rail.world, { xPx: 30, yPx: 40 }), RAIL_FULL)).toBe(scaleBps(RAIL_FULL, 8_000));
-    // Prism rays split from a primary carry half of the costed lane.
-    const split = rig(REFR_2 | ARC_1);
+    expect(stageDamage(rail, railShot, foe(rail.world, { xPx: 30, yPx: 40 }), RAIL_FULL)).toBe(RAIL_FULL);
+    // Prism rays split from a primary carry half of the full lane.
+    const split = rig(REFR_2 | ARC_3);
     foe(split.world, { xPx: 135, yPx: 230, radiusPx: 6 });
     run(split, 12, FIRE);
     const first = beamShots(split.world).filter((s) => s.genDepth === 1 && s.tendrilIdx === 0);
     expect(first.length).toBeGreaterThan(0);
-    expect(first.some((s) => s.damageSub === scaleBps(scaleBps(tier6.emitters[0]!.damageSub, 8_000), 5_000))).toBe(true);
+    expect(first.some((s) => s.damageSub === scaleBps(tier6.emitters[0]!.damageSub, 5_000))).toBe(true);
+    // No ARC card carries a main-beam damage param any more.
+    for (const id of ['wu_beam_arc_1', 'wu_beam_arc_2', 'wu_beam_arc_3', 'wu_beam_rail_3', 'wu_beam_refr_1'] as const) {
+      expect(WEAPON_UPGRADES[id].params.farDamageBps, id).toBeUndefined();
+    }
   });
 
   it('Tesla Link solo: a core kill drops a node; the plane arcs to it and the node expires after 180 ticks', () => {
@@ -604,6 +653,8 @@ function bossDamage(mask: number, distPx: number, focused: boolean, forced: numb
   }
 }
 
+const ownsRailCannon = (mask: number): boolean => (mask & RAIL_3) === RAIL_3;
+
 /** The 12 legal 5-pick end builds, by family ranks. */
 const END_BUILDS: readonly (readonly [string, number])[] = [
   ['Rail Cannon + REFR II', RAIL_3 | REFR_2],
@@ -621,12 +672,16 @@ const END_BUILDS: readonly (readonly [string, number])[] = [
 ];
 
 describe('PL-7 boss band and calibration', () => {
-  it('declares floor / peak targets inside [0.85×, 1.60×]: Rail Cannon peaks at 1.60×, every floor clears the 70 s TTK ceiling', () => {
+  it('declares floor / peak targets inside [1.00×, 1.60×]: every card floor ≥ 0, Rail Cannon peaks at 1.60×, every floor clears the 70 s TTK ceiling', () => {
+    for (const id of Object.keys(WEAPON_UPGRADES) as WeaponUpgradeId[]) {
+      if (!id.startsWith('wu_beam_')) continue;
+      expect(declaredBossFloorDeltaBps('wpn_beam', 1 << WEAPON_UPGRADES[id].bit), id).toBeGreaterThanOrEqual(0);
+    }
     const peaks: Record<string, number> = {};
     for (const [label, mask] of END_BUILDS) {
       const floor = BPS_ONE + declaredBossFloorDeltaBps('wpn_beam', mask);
       const peak = BPS_ONE + declaredBossPeakDeltaBps('wpn_beam', mask);
-      expect(floor, label).toBeGreaterThanOrEqual(8_500);
+      expect(floor, label).toBeGreaterThanOrEqual(BPS_ONE);
       expect(peak, label).toBeLessThanOrEqual(16_000);
       expect(peak, label).toBeGreaterThanOrEqual(floor);
       // The live targets are never clipped by the 16_000 ceiling.
@@ -644,10 +699,12 @@ describe('PL-7 boss band and calibration', () => {
 
   it('the condition blend lands each hit on floor + Σ swing × condition exactly', () => {
     const mask = RAIL_3 | REFR_2;
-    // Focused rail at a 50% streak on an unlocked part: Collimator (300) and Strafe Prism (300) met, Rail Cannon (2_250) half.
-    const blended = Math.trunc(((300 + 300) * BPS_ONE + 2_250 * 5_000) / 3_350);
-    const target = overhaulBossTargetBps(CONTENT_REGISTRY, 'wpn_beam', mask, blended);
-    expect(Math.abs(target - (BPS_ONE + 2_650 + 300 + 300 + 1_125))).toBeLessThanOrEqual(1);
+    // A moving, unfocused lane: Strafe Prism (300) met; Collimator (300), Harmonic Lock (500), Rail Cannon (2_250) unmet.
+    const moving = Math.trunc((300 * BPS_ONE) / 3_350);
+    expect(Math.abs(overhaulBossTargetBps(CONTENT_REGISTRY, 'wpn_beam', mask, moving) - (BPS_ONE + 2_650 + 300))).toBeLessThanOrEqual(1);
+    // A focused rail on an unlocked part: everything but Harmonic Lock (500) met.
+    const rail = Math.trunc(((300 + 300 + 2_250) * BPS_ONE) / 3_350);
+    expect(Math.abs(overhaulBossTargetBps(CONTENT_REGISTRY, 'wpn_beam', mask, rail) - (BPS_ONE + 2_650 + 2_850))).toBeLessThanOrEqual(1);
   });
 
   it('end builds realize their declared floor and peak (±3%) in both FOCUS states at 60 px', () => {
@@ -658,7 +715,7 @@ describe('PL-7 boss band and calibration', () => {
           const declared = (BPS_ONE + (state === 'floor' ? declaredBossFloorDeltaBps('wpn_beam', mask) : declaredBossPeakDeltaBps('wpn_beam', mask))) / BPS_ONE;
           const ratio = bossDamage(mask, 60, focused, c) / bare;
           const tag = `${label} focused=${focused} ${state} ${ratio.toFixed(3)} vs ${declared}`;
-          expect(ratio, tag).toBeGreaterThanOrEqual(Math.max(0.85, declared - 0.03));
+          expect(ratio, tag).toBeGreaterThanOrEqual(Math.max(1, declared - 0.03));
           expect(ratio, tag).toBeLessThanOrEqual(Math.min(1.6, declared + 0.03));
         }
       }
@@ -679,7 +736,39 @@ describe('PL-7 boss band and calibration', () => {
     }
   }, 60_000);
 
-  it('the boss expectation models the bare lanes (the ARC cost is stage-only), the +40% rail, the −30% charging rail and the averaged slug', () => {
+  it('a broken Focus rhythm (40 t focused, 20 t free) keeps the paused-charge slugs: live Rail Cannon builds stay in [1.00×, 1.60×]', () => {
+    const rhythm = (t: number): number => (t % 60 < 40 ? FOCUS_FIRE : FIRE);
+    const dealt = (mask: number): { dmg: number; slugs: number } => {
+      const r = rig(mask);
+      const part = foe(r.world, { xPx: 135, yPx: 240, radiusPx: 20, bossPart: true });
+      let dmg = 0;
+      let slugs = 0;
+      for (let t = 0; t < 600; t++) {
+        const before = part.hpSub;
+        const was = r.p.overhaulRegs[REG_CHARGE]!;
+        stepWorld(r.world, rhythm(t), 0, QUIET);
+        if (mask !== 0 && r.p.overhaulRegs[REG_CHARGE]! < was) slugs += 1;
+        if (t >= 60) dmg += before - part.hpSub;
+        part.x = part.spawnX;
+        part.y = part.spawnY;
+        part.active = true;
+        part.hpSub = 2_000_000_000;
+        place(r.p, 135, 300);
+      }
+      return { dmg, slugs };
+    };
+    const bare = dealt(0).dmg;
+    for (const [label, mask] of END_BUILDS.filter(([, m]) => ownsRailCannon(m))) {
+      const live = dealt(mask);
+      // 400 focused ticks over 600: the paused charge fires 6 slugs (a resetting charge would fire none).
+      expect(live.slugs, label).toBeGreaterThanOrEqual(6);
+      const ratio = live.dmg / bare;
+      expect(ratio, `${label} ${ratio.toFixed(3)}`).toBeGreaterThanOrEqual(1);
+      expect(ratio, `${label} ${ratio.toFixed(3)}`).toBeLessThanOrEqual(1.6);
+    }
+  }, 60_000);
+
+  it('the boss expectation models the bare lanes, the +40% rail, the full-power charging rail and the averaged slug', () => {
     const geo = { cx: fxFromInt(135), cy: fxFromInt(300), tx: fxFromInt(135), ty: fxFromInt(200), tr: fxFromInt(20) };
     const bare = HANDLER.bossVolleyExpectation(CONTENT_REGISTRY, tier6, 6, 0, geo, false);
     expect(HANDLER.bossVolleyExpectation(CONTENT_REGISTRY, tier6, 6, 0, geo, true)).toBe(bare);
@@ -691,7 +780,7 @@ describe('PL-7 boss band and calibration', () => {
     expect(HANDLER.bossVolleyExpectation(CONTENT_REGISTRY, tier6, 6, RAIL_1, geo, true)).toBe(RAIL_FULL * BPS_ONE);
     expect(HANDLER.bossVolleyExpectation(CONTENT_REGISTRY, tier6, 6, RAIL_1 | ARC_3, geo, true)).toBe(RAIL_FULL * BPS_ONE);
     expect(HANDLER.bossVolleyExpectation(CONTENT_REGISTRY, tier6, 6, RAIL_3, geo, true)).toBe(
-      scaleBps(RAIL_FULL, 7_000) * BPS_ONE + Math.trunc((RAIL_FULL * 4 * BPS_ONE) / 20),
+      RAIL_FULL * BPS_ONE + Math.trunc((RAIL_FULL * 4 * BPS_ONE) / 20),
     );
   });
 });

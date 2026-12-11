@@ -1,8 +1,8 @@
-// Overhauls v3 — `wpn_beam` (PL-7 Prism Lancer) Overhaul visuals (allocation-free: hoisted style objects, no closures).
+// Overhauls v3/v4 — `wpn_beam` (PL-7 Prism Lancer) Overhaul visuals (allocation-free: hoisted style objects, no closures).
 //   Collimator:    faint double-width rail glow over the fused focused rail.
 //   Harmonic Lock: corner brackets close in on the held target as the hold builds, then lock bright once it is jammed
 //                  (the shared JAM sparks still draw under it).
-//   Rail Cannon:   charge ring around the plane that fills over the unbroken Focus streak.
+//   Rail Cannon:   charge ring around the plane that fills with Focus; unfocused it stays, dimmed, at the paused charge.
 //   Mirror Walls:  faint mirror strips down both side walls.
 //   Tesla arcs:    jagged arcs plane ↔ partner / nodes (and node ↔ node, partner ↔ node with Tesla Web) + node pips;
 //                  Live Nodes adds a node's 24 px slow ring, Tesla Web a translucent slow halo along a link — each only
@@ -16,6 +16,8 @@ import { pilotFlies, type OverhaulRenderFrame } from './types';
 const FX = 256;
 const RAIL_STROKE = { width: 1, color: 0, alpha: 0.16 };
 const CHARGE_STROKE = { width: 1, color: 0, alpha: 0.85 };
+/** Rail Cannon: the paused (unfocused) charge ring stays visible at low alpha. */
+const PAUSED_CHARGE_ALPHA = 0.3;
 const LOCK_STROKE = { width: 1, color: 0, alpha: 0.9 };
 const MIRROR_STROKE = { width: 1, color: 0, alpha: 0.18 };
 const ARC_OUTER = { width: 3, color: 0, alpha: 0.32 };
@@ -250,16 +252,18 @@ function drawRail(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, rank: nu
     .lineTo(px * s, 0)
     .stroke(RAIL_STROKE);
   if (rank >= 2) drawLock(frame, p);
-  if (rank >= 3) {
-    const charge = Math.min(1, (p.overhaulRegs[REG_CHARGE_TICKS] ?? 0) / CHARGE_TICKS);
-    if (charge > 0) {
-      const r = 15 * s;
-      const start = -Math.PI / 2;
-      CHARGE_STROKE.width = 2 * s;
-      CHARGE_STROKE.alpha = frame.reducedFlash || charge < 0.9 ? 0.75 : 0.6 + 0.35 * ((frame.vfxTick >> 2) & 1);
-      g.arc(px * s, py * s, r, start, start + charge * Math.PI * 2).stroke(CHARGE_STROKE);
-    }
-  }
+}
+
+/** Rail Cannon: the charge ring (bright while Focus charges it, dim while the charge is paused unfocused). */
+function drawCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, px: number, py: number): void {
+  const charge = Math.min(1, (p.overhaulRegs[REG_CHARGE_TICKS] ?? 0) / CHARGE_TICKS);
+  if (charge <= 0) return;
+  const s = frame.scale;
+  const start = -Math.PI / 2;
+  CHARGE_STROKE.width = 2 * s;
+  if (!p.focused) CHARGE_STROKE.alpha = PAUSED_CHARGE_ALPHA;
+  else CHARGE_STROKE.alpha = frame.reducedFlash || charge < 0.9 ? 0.75 : 0.6 + 0.35 * ((frame.vfxTick >> 2) & 1);
+  frame.g.arc(px * s, py * s, 15 * s, start, start + charge * Math.PI * 2).stroke(CHARGE_STROKE);
 }
 
 /** Mirror Walls: one faint mirror strip down each side wall (drawn once per frame). */
@@ -293,6 +297,7 @@ export function drawBeamOverhauls(frame: OverhaulRenderFrame): void {
     const py = lerpPx(p.prevY, p.y, frame.alpha);
     const rail = rankOf(p.upgradeMask, 0);
     if (rail >= 1 && p.focused) drawRail(frame, p, rail, px, py);
+    if (rail >= 3) drawCharge(frame, p, px, py);
     if (rankOf(p.upgradeMask, 1) >= 3) mirrors = true;
     const arc = rankOf(p.upgradeMask, 2);
     if (arc >= 1) drawTesla(frame, p, arc, px, py);

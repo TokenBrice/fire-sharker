@@ -117,14 +117,23 @@ describe('PL-7 Overhaul visuals', () => {
     expect(r.calls).toEqual({});
   });
 
-  it('Collimator sheath and Rail Cannon charge ring draw only while focused', () => {
+  it('Collimator sheath draws only while focused; the Rail Cannon charge ring stays, dimmed, while the charge is paused', () => {
     const w = world(['wpn_beam', null]);
     const p = w.players[0];
     p.upgradeMask = bit('wu_beam_rail_1') | bit('wu_beam_rail_2') | bit('wu_beam_rail_3');
     p.overhaulRegs[1] = 45;
+    // v4: releasing Focus pauses the charge, so the ring holds at 45 / 60 (no sheath, one dim arc).
     const free = recorder();
     drawBeamOverhauls(frame(w, free.g));
-    expect(free.calls).toEqual({});
+    expect(free.calls.arc).toBe(1);
+    expect(free.calls.stroke).toBe(1);
+    expect(Math.max(...free.alphas)).toBeLessThan(0.5);
+    // An empty charge draws nothing unfocused.
+    p.overhaulRegs[1] = 0;
+    const empty = recorder();
+    drawBeamOverhauls(frame(w, empty.g));
+    expect(empty.calls).toEqual({});
+    p.overhaulRegs[1] = 45;
     p.focused = true;
     const focused = recorder();
     drawBeamOverhauls(frame(w, focused.g));
