@@ -675,6 +675,15 @@ describe('Volt Wasp STATIC — Graze Lock · Counter-Battery · Lightning Rod', 
 /* ESCORT (Role)                                                       */
 /* ------------------------------------------------------------------ */
 
+function escortDrones(world: WorldState): PlayerShotSlot[] {
+  return waspShots(world).filter((s) => s.shotBehavior === SHOT_BEHAVIOR.ORBIT);
+}
+
+function ringGaps(drones: PlayerShotSlot[]): number[] {
+  const angles = drones.map((d) => d.orbitAngleAng).sort((a, b) => a - b);
+  return angles.map((a, i) => (angles[(i + 1) % angles.length]! - a) & 1023).sort((a, b) => a - b);
+}
+
 describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring', () => {
   it('Interceptor Micros: 2 micros per salvo hunt and cut ordnance near the PARTNER (co-op), not just near you', () => {
     const rig = makeRig(E1, { coop: true, x: 40, partnerX: 230 });
@@ -765,7 +774,7 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
   it('Escort Ring: 6 ordnance-cutting drones JAM the stage enemies they touch; 3 guard the partner within 96 px', () => {
     const rig = makeRig(E1 | E2 | E3, { coop: true, x: 120, partnerX: 180 });
     for (let t = 0; t < 10; t++) rig.step(FIRE);
-    const drones = () => rig.world.pools.playerShots.filter((s) => s.active && s.pilot === 0 && s.shotBehavior === SHOT_BEHAVIOR.ORBIT);
+    const drones = () => escortDrones(rig.world);
     expect(drones()).toHaveLength(6);
     for (const d of drones()) {
       expect(d.ordnanceBreaker).toBe(true);
@@ -784,12 +793,81 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
     // Partner beyond 96 px: the whole ring returns to you.
     const apart = makeRig(E1 | E2 | E3, { coop: true, x: 40, partnerX: 230 });
     for (let t = 0; t < 10; t++) apart.step(FIRE);
-    expect(apart.world.pools.playerShots.filter((s) => s.active && s.pilot === 0 && s.shotBehavior === SHOT_BEHAVIOR.ORBIT && s.orbitCenterPilot === 1)).toHaveLength(0);
+    expect(escortDrones(apart.world).filter((s) => s.orbitCenterPilot === 1)).toHaveLength(0);
 
     // Partner down: no drone orbits them.
     rig.partner.status = 'DownedBeacon';
     rig.step(FIRE);
     expect(drones().filter((d) => d.orbitCenterPilot === 1)).toHaveLength(0);
+  });
+
+  it.each([false, true])('Escort Ring: each slot keeps rotating through two full refreshes (coop=%s)', (coop) => {
+    const rig = makeRig(E1 | E2 | E3, { coop });
+    // The first salvo leaves holes earlier in the shot pool for the replacement drones.
+    const slots = new Map<number, [number, number]>();
+    for (let t = 1; t <= 1_210; t++) {
+      rig.step(t === 1 ? FIRE : 0);
+      const drones = escortDrones(rig.world);
+      expect(drones, `tick ${t}`).toHaveLength(Math.min(t, 6));
+      for (const d of drones) {
+        const slot: [number, number] = [(d.orbitAngleAng - t * 12) & 1023, d.orbitCenterPilot];
+        if (!slots.has(d.uid)) slots.set(d.uid, slot);
+        expect(slot, `drone ${d.uid} tick ${t}`).toEqual(slots.get(d.uid));
+      }
+      if (t < 6) continue;
+      expect(ringGaps(drones), `tick ${t}`).toEqual([170, 170, 171, 171, 171, 171]);
+      if (coop) {
+        for (const center of [-1, 1]) {
+          expect(ringGaps(drones.filter((d) => d.orbitCenterPilot === center)), `pilot ${center} tick ${t}`).toEqual([341, 341, 342]);
+        }
+      }
+    }
+    expect(slots.size).toBe(18);
+  });
+
+  it('Escort Ring: a lost guard is replaced in its moving slot even when the pool reuses an earlier entry', () => {
+    const rig = makeRig(E1 | E2 | E3, { coop: true });
+    rig.step(FIRE);
+    for (let t = 0; t < 100; t++) rig.step(0);
+    const before = escortDrones(rig.world);
+    const lost = before.filter((d) => d.orbitCenterPilot === 1)[1]!;
+    const { uid, x, y, orbitAngleAng } = lost;
+    lost.active = false;
+    rig.step(0);
+    const after = escortDrones(rig.world);
+    expect(after).toHaveLength(6);
+    const replacement = after[0]!;
+    expect(replacement.uid).toBeGreaterThan(uid);
+    expect(replacement.orbitCenterPilot).toBe(1);
+    expect(replacement.orbitAngleAng).toBe((orbitAngleAng + 12) & 1023);
+    expect([replacement.prevX, replacement.prevY]).toEqual([x, y]);
+    expect(ringGaps(after)).toEqual([170, 170, 171, 171, 171, 171]);
+  });
+
+  it('Escort Ring: the same three guard slots split off after separation, partner revival and hit-stop', () => {
+    const rig = makeRig(E1 | E2 | E3, { coop: true, x: 80, partnerX: 176 });
+    for (let t = 0; t < 6; t++) rig.step(0);
+    const drones = escortDrones(rig.world);
+    const guards = () => drones.filter((d) => d.orbitCenterPilot === 1).map((d) => d.uid);
+    const original = guards();
+    expect(original).toHaveLength(3);
+    const angles = drones.map((d) => d.orbitAngleAng);
+    rig.partner.x += 1; // One Fx beyond 96 px. The rig restores the exact boundary after this step.
+    rig.step(0);
+    expect(guards()).toEqual([]);
+    expect(ringGaps(drones)).toEqual([170, 170, 171, 171, 171, 171]);
+    rig.step(0);
+    expect(guards()).toEqual(original);
+    rig.partner.status = 'DownedBeacon';
+    rig.partner.beacon.remainingTicks = 100;
+    rig.step(0);
+    expect(guards()).toEqual([]);
+    rig.world.hitStopTicks = 3;
+    for (let t = 0; t < 3; t++) rig.step(0);
+    rig.partner.status = 'Alive';
+    rig.step(0);
+    expect(guards()).toEqual(original);
+    expect(drones.map((d) => d.orbitAngleAng)).toEqual(angles.map((a) => (a + 4 * 12) & 1023));
   });
 
   it('Escort Ring v4: the main salvo −30% cost is gone (stage and boss); the ring comes on top of the full salvo', () => {
@@ -814,7 +892,7 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
     for (const status of ['DownedBeacon', 'SittingOut', 'Eliminated'] as const) {
       const rig = makeRig(E1 | E2 | E3, { coop: true, x: 120, partnerX: 180 });
       for (let t = 0; t < 10; t++) rig.step(FIRE);
-      const drones = () => rig.world.pools.playerShots.filter((s) => s.active && s.pilot === 0 && s.shotBehavior === SHOT_BEHAVIOR.ORBIT);
+      const drones = () => escortDrones(rig.world);
       expect(drones()).toHaveLength(6);
       rig.p.status = status;
       rig.p.beacon.remainingTicks = 10_000;
@@ -823,6 +901,10 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
       const dealt = rig.stepDamage(foe, 0);
       expect(drones(), status).toHaveLength(0);
       expect(dealt, status).toBe(0);
+      rig.p.status = 'Alive';
+      for (let t = 0; t < 6; t++) rig.step(0);
+      expect(ringGaps(drones())).toEqual([170, 170, 171, 171, 171, 171]);
+      expect(ringGaps(drones().filter((d) => d.orbitCenterPilot === 1))).toEqual([341, 341, 342]);
     }
   });
 
@@ -832,7 +914,7 @@ describe('Volt Wasp ESCORT — Interceptor Micros · Picket Line · Escort Ring'
     rig.p.status = 'PendingDeathbomb';
     rig.p.deathbombWindowTicks = 10_000;
     rig.step(FIRE);
-    expect(rig.world.pools.playerShots.filter((s) => s.active && s.pilot === 0 && s.shotBehavior === SHOT_BEHAVIOR.ORBIT)).toHaveLength(6);
+    expect(ringGaps(escortDrones(rig.world))).toEqual([170, 170, 171, 171, 171, 171]);
   });
 });
 
