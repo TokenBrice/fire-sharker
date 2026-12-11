@@ -52,11 +52,38 @@ export interface AudioEngineOptions {
   readonly volumes?: Partial<AudioVolumes>;
   /** Maximum decoded streaming AudioBuffers retained in RAM (defaults to `MAX_DECODED_STREAM_CACHE`). */
   readonly maxDecodedCache?: number;
+  /** Optional hard ceiling on cached float PCM. Active Web Audio sources own their buffers independently. */
+  readonly maxDecodedBytes?: number;
+  /** Warm the clear cue and following Classic theme once the current stage starts. */
+  readonly prewarmClassic?: boolean;
 }
 
 export const DEFAULT_VOLUMES: AudioVolumes = { master: 0.8, music: 0.7, sfx: 0.9, muted: false };
 /** Maximum decoded streaming AudioBuffers retained in RAM (LRU-2 eviction). */
 export const MAX_DECODED_STREAM_CACHE = 2;
+// C5 → C6 is the largest pair. With the clear cue, 234.7 s of stereo float PCM is ~86 MiB at 48 kHz.
+export const CLASSIC_MUSIC_CACHE = {
+  maxDecodedCache: 3,
+  maxDecodedBytes: 88 * 1024 * 1024,
+  prewarmClassic: true,
+} as const;
+
+const NEXT_CLASSIC_THEME: Partial<Record<TrackId, TrackId>> = {
+  bgm_classic_s1: 'bgm_classic_s2',
+  bgm_classic_s2: 'bgm_classic_s3',
+  bgm_classic_s3: 'bgm_classic_s4',
+  bgm_classic_s4: 'bgm_classic_s5',
+  bgm_classic_s5: 'bgm_classic_s1',
+};
+
+function decodedBytes(buffer: AudioBuffer): number {
+  return (buffer.length ?? 0) * (buffer.numberOfChannels ?? 0) * Float32Array.BYTES_PER_ELEMENT;
+}
+
+function matchesUrl(override: BaseOggTrackOverride | null, url: string): boolean {
+  return override?.url === url || !!override?.fallbackUrls?.includes(url);
+}
+
 /** Click-free fade-out duration when stopping an active streaming track (20 ms). */
 export const STREAM_FADE_S = 0.02;
 
@@ -118,6 +145,8 @@ export class AudioEngine {
   private streamPausedOffset = 0;
   private userMusicPaused = false;
   private readonly maxDecodedCache: number;
+  private readonly maxDecodedBytes: number;
+  private nextClassicTheme: TrackId | null = null;
   private readonly decoded = new Map<string, AudioBuffer>();
   private readonly inflightDecode = new Map<string, Promise<AudioBuffer>>();
 
@@ -127,6 +156,10 @@ export class AudioEngine {
       options.maxDecodedCache !== undefined && Number.isFinite(options.maxDecodedCache)
         ? Math.max(1, Math.trunc(options.maxDecodedCache))
         : MAX_DECODED_STREAM_CACHE;
+    this.maxDecodedBytes =
+      options.maxDecodedBytes !== undefined && Number.isFinite(options.maxDecodedBytes)
+        ? Math.max(0, Math.trunc(options.maxDecodedBytes))
+        : Infinity;
     this.volumes = { ...DEFAULT_VOLUMES, ...options.volumes };
     const sink: SequencerSink = {
       noteOn: (channel, patch, note, velocity, pan, time) => {
@@ -180,6 +213,12 @@ export class AudioEngine {
 
   get decodedCacheSize(): number {
     return this.decoded.size;
+  }
+
+  get decodedCacheBytes(): number {
+    let bytes = 0;
+    for (const buffer of this.decoded.values()) bytes += decodedBytes(buffer);
+    return bytes;
   }
 
   get decodedCacheKeys(): readonly string[] {
@@ -401,6 +440,7 @@ export class AudioEngine {
     this.clearStreamState();
     this.stopStream(true, true);
     this.decoded.clear();
+    this.nextClassicTheme = null;
     this.inflightDecode.clear();
     this.node?.disconnect();
     this.node = null;
@@ -527,8 +567,9 @@ export class AudioEngine {
     const override = this.sequencer.getOggOverride(id) as OggTrackOverride | null;
     if (!override) return false;
     try {
-      await this.decodeWithFallbacks(ctx, override);
-      return true;
+      if (this.getCachedOverrideBuffer(override)) return true;
+      const buffer = await this.decodeWithFallbacks(ctx, override);
+      return this.ctx === ctx && this.getCachedOverrideBuffer(override) === buffer;
     } catch {
       return false;
     }
@@ -624,14 +665,48 @@ export class AudioEngine {
     return existing;
   }
 
+  // Preserve LRU order within each priority, including when a stale decode finishes last.
+  private cachePriority(url: string): number {
+    if (!this.options.prewarmClassic && this.maxDecodedBytes === Infinity) return 0;
+    if (matchesUrl(this.streamOverride, url)) return 3;
+    if (!this.options.prewarmClassic) return 0;
+    if (matchesUrl(this.sequencer.getOggOverride('bgm_classic_clear'), url)) return 2;
+    if (this.nextClassicTheme && matchesUrl(this.sequencer.getOggOverride(this.nextClassicTheme), url)) return 1;
+    return 0;
+  }
+
   private putCachedBuffer(url: string, buffer: AudioBuffer): void {
-    if (this.decoded.has(url)) this.decoded.delete(url);
+    if (decodedBytes(buffer) > this.maxDecodedBytes) return;
+    this.decoded.delete(url);
     this.decoded.set(url, buffer);
-    while (this.decoded.size > this.maxDecodedCache) {
-      const oldest = this.decoded.keys().next().value;
-      if (oldest === undefined) break;
-      this.decoded.delete(oldest);
+    let bytes = this.decodedCacheBytes;
+    if (this.decoded.size <= this.maxDecodedCache && bytes <= this.maxDecodedBytes) return;
+    const oldestFirst = [...this.decoded].sort(([a], [b]) => this.cachePriority(a) - this.cachePriority(b));
+    // Plan the eviction first. A prewarm that cannot fit alongside playback should
+    // leave the previously warm buffers intact.
+    let count = 0;
+    for (const [key, victim] of oldestFirst) {
+      if (this.decoded.size - count <= this.maxDecodedCache && bytes <= this.maxDecodedBytes) break;
+      if (key === url) {
+        this.decoded.delete(url);
+        return;
+      }
+      bytes -= decodedBytes(victim);
+      count++;
     }
+    for (const [key] of oldestFirst.slice(0, count)) this.decoded.delete(key);
+  }
+
+  private warmClassicTransition(id: TrackId): void {
+    if (!this.options.prewarmClassic) return;
+    if (id !== 'bgm_classic_clear') this.nextClassicTheme = NEXT_CLASSIC_THEME[id] ?? null;
+    if (!this.nextClassicTheme) return;
+    // Release the previous stage before allocating the next decoded buffer.
+    for (const url of this.decoded.keys()) {
+      if (this.cachePriority(url) === 0) this.decoded.delete(url);
+    }
+    if (id !== 'bgm_classic_clear') void this.prewarmTrack('bgm_classic_clear');
+    void this.prewarmTrack(this.nextClassicTheme);
   }
 
   private getCachedOverrideBuffer(override: OggTrackOverride): AudioBuffer | undefined {
@@ -759,12 +834,14 @@ export class AudioEngine {
     this.streamLoopEnd = loopEnd;
     this.streamPaused = false;
     this.streamPausedOffset = startOffset;
+    this.warmClassicTransition(id);
   }
 
   private async startStream(id: TrackId, override: OggTrackOverride, offsetSec = 0): Promise<void> {
     const ctx = this.ctx;
     const bus = this.musicBus;
     if (!ctx || !bus) return;
+    const retained = this.streamTrackId === id && this.streamOverride === override ? this.streamBuffer : null;
     this.streamTrackId = id;
     this.streamOverride = override;
     this.streamPaused = false;
@@ -772,7 +849,7 @@ export class AudioEngine {
     const token = ++this.streamToken;
 
     // Fast path: already-decoded buffer (e.g. Stage 6 reusing Stage 1, or instant resume from pause).
-    const cached = this.getCachedOverrideBuffer(override);
+    const cached = this.getCachedOverrideBuffer(override) ?? retained;
     if (cached) {
       if (
         token !== this.streamToken ||
