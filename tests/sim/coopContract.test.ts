@@ -23,6 +23,8 @@ import {
   BOMB_OVERFLOW_RATE_BPS,
   BOSS_RESERVED_SLOTS,
   CAPACITOR_GRAZE_BASE,
+  CAPACITOR_MEDAL_BASE,
+  CAPACITOR_TRICKLE_PER_TICK,
   COOP_BOSS_HP_SCALE_BPS,
   EXTEND_RAW_MEDAL_MILESTONES,
   MAX_CAPACITOR_BONUS_BPS,
@@ -818,35 +820,29 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     }
     const killCapacitor = ENEMIES.enemy_scout_fighter.capacitorValue;
 
-    const killAndMeasure = (): [number, number] => {
+    const checkKill = (partnerEligible: boolean): void => {
       const enemy = spawnStationaryEnemy(world, 0, 12, 1, 'enemy_scout_fighter');
       const before: [number, number] = [credit(p1), credit(p2)];
+      const startTick = world.tick;
       for (let t = 0; t < 10 && enemy.active; t++) step(world, QUIET_REGISTRY, INPUT_BIT.FIRE, 0);
       expect(enemy.active, 'P1 shot the dummy down').toBe(false);
-      return [credit(p1) - before[0], credit(p2) - before[1]];
+      const expected = killCapacitor + (world.tick - startTick) * CAPACITOR_TRICKLE_PER_TICK;
+      expect(credit(p1) - before[0]).toBe(expected);
+      expect(credit(p2) - before[1]).toBe(partnerEligible ? expected : 0);
     };
 
-    // Both eligible: identical credit (kill + equal trickle).
-    // NOTE (reported for Wave 3.3): in 2P `settleKills` calls the team-wide `creditKillCapacitor` once per
-    // eligible pilot, so every non-boss kill currently credits EACH pilot twice the archetype value
-    // (`v07-base` credited it once). Only the lower bound / equality is pinned here.
-    let [d1, d2] = killAndMeasure();
-    expect(d1).toBe(d2);
-    expect(d1).toBeGreaterThanOrEqual(killCapacitor);
+    // Both eligible: one ground kill each plus the trickle while waiting for the shot.
+    checkKill(true);
     expect(p1.stats.kills).toBe(1);
 
     // P2 under i-frames: only P1 is credited (trickle is gated too).
     p2.iFrames = 30;
-    [d1, d2] = killAndMeasure();
-    expect(d1).toBeGreaterThanOrEqual(killCapacitor);
-    expect(d2).toBe(0);
+    checkKill(false);
 
     // P2 under capacitor lockout: only P1 is credited.
     p2.iFrames = 0;
     p2.capacitorLockoutTicks = 30;
-    [d1, d2] = killAndMeasure();
-    expect(d1).toBeGreaterThanOrEqual(killCapacitor);
-    expect(d2).toBe(0);
+    checkKill(false);
     expect(p2.stats.kills).toBe(0); // the shooter owns the kill, the Squadron shares the charge
 
     // Medals charge both pilots' capacitors equally.
@@ -856,7 +852,7 @@ describe('v0.1b-G3 Co-op Gate — shared P, shared capacitor, individual graze',
     step(world, QUIET_REGISTRY);
     const [m1, m2] = [credit(p1) - before[0], credit(p2) - before[1]];
     expect(m1).toBe(m2);
-    expect(m1).toBeGreaterThanOrEqual(12_000);
+    expect(m1).toBe(CAPACITOR_MEDAL_BASE + CAPACITOR_TRICKLE_PER_TICK);
     expect(world.economy.rawMedalsCollected).toBe(1);
   });
 

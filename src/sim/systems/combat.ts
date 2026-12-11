@@ -160,7 +160,6 @@ const REVENGE_BULLET_DAMAGE_SUB = 100;
 const REVENGE_BULLET_MAX_AGE_TICKS = 600;
 /** Cyan Shrike `close_air_support`: non-boss air kills within 64 px of the killing shooter. */
 const SHRIKE_CLOSE_AIR_RADIUS_FX = 16_384;
-const SHRIKE_CLOSE_AIR_KILL_CAP_MULT = 2;
 /** Arc boss-part hop ceiling (<= 12% per hop, <= 1 boss hop per chain) matching the v0.6 contract. */
 const ARC_BOSS_PART_MAX_BPS = 1_200;
 const ARC_SEEN_MAX = 16;
@@ -2127,15 +2126,6 @@ function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentReg
   return scaleBps(damageSub, BPS_ONE - divTrunc((BPS_ONE - falloff.farBps) * past, span));
 }
 
-/** True when the striking pilot flies the Cyan Shrike and the non-boss air kill landed within 64 px of them. */
-function isCloseAirSupportKill(world: WorldState, registry: ContentRegistry, e: EnemySlot): PlayerState | null {
-  if (e.bossPartId !== null || e.layer !== 'air' || e.lastHitPilot < 0) return null;
-  const shooter = at(world.players, e.lastHitPilot);
-  if (registry.weaponPlanes[shooter.weaponId].chassisRule !== 'close_air_support') return null;
-  if (!fxWithinRadius(shooter.x, shooter.y, e.x, e.y, SHRIKE_CLOSE_AIR_RADIUS_FX)) return null;
-  return shooter;
-}
-
 /** Resolves the live `OVERHAUL_BOSS_BUDGET_BPS` rail for `shooter` on boss-part damage. */
 function applyBossBudget(world: WorldState, registry: ContentRegistry, shooter: PlayerState, dmg: number): number {
   return applyOverhaulBossBudget(shooter, world.tick, bossBudgetSubPerWindow(registry, shooter), dmg);
@@ -2496,19 +2486,24 @@ function cascadeDestroyLinkedTurrets(world: WorldState, parent: EnemySlot, regis
   }
 }
 
-/** The Salvage Rig pilot credited with `e`'s kill, or null. */
-function salvageRigKiller(world: WorldState, e: EnemySlot): PlayerState | null {
-  if (e.lastHitPilot < 0) return null;
-  const killer = at(world.players, e.lastHitPilot);
-  return hasSystemFlag(killer, SYS_FLAG.SALVAGE_RIG) ? killer : null;
-}
-
 /** Salvage Rig drop: air kills and ground kills with max HP ≥ 200 leave a shield cell worth 1.5× `capacitorValue`. */
 function spawnSalvageCell(world: WorldState, e: EnemySlot): void {
   const prm = SYSTEM_MODULE_PARAMS;
-  if (e.capacitorValue <= 0) return;
   if (e.layer !== 'air' && e.maxHpSub < prm.salvageHeavyGroundMinHpSub) return;
   spawnPickup(world, 'shield_cell', e.x, e.y, scaleBps(e.capacitorValue, prm.salvageCellBps));
+}
+
+/** Ordinary kills share one payout. Only the killer can trigger a cell drop or close air support. */
+function settleKillCapacitor(world: WorldState, registry: ContentRegistry, e: EnemySlot): void {
+  if (e.lastHitSource === 'ram' || e.capacitorValue <= 0) return;
+  const killer = e.lastHitPilot < 0 ? null : at(world.players, e.lastHitPilot);
+  if (killer !== null && hasSystemFlag(killer, SYS_FLAG.SALVAGE_RIG)) spawnSalvageCell(world, e);
+  const closeAirSupport =
+    killer !== null &&
+    e.layer === 'air' &&
+    registry.weaponPlanes[killer.weaponId].chassisRule === 'close_air_support' &&
+    fxWithinRadius(killer.x, killer.y, e.x, e.y, SHRIKE_CLOSE_AIR_RADIUS_FX);
+  creditKillCapacitor(world, e.capacitorValue, closeAirSupport ? killer : null);
 }
 
 function settleKills(world: WorldState, registry: ContentRegistry): void {
@@ -2645,27 +2640,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       cancelBeamsForSource(world, e.uid);
       if (!e.coopOnly) addScore(world, e.scoreValue, registry);
       addScore(world, e.score, registry);
-      // Ram kills (`lastHitSource === 'ram'`) credit 0 Capacitor to ANY pilot (1P or 2P). A Salvage Rig pilot's kills
-      // never pay the Rig pilot directly: air and heavy ground kills drop a 1.5× shield cell for whoever reaches it,
-      // and a partner without the Rig is still credited as for any kill.
-      const salvager = salvageRigKiller(world, e);
-      if (salvager !== null) {
-        if (e.lastHitSource !== 'ram') {
-          spawnSalvageCell(world, e);
-          creditKillCapacitor(world, e.capacitorValue);
-        }
-      } else if (e.lastHitSource !== 'ram') {
-        // Cyan Shrike `close_air_support`: the killing shooter's non-boss air kills within 64 px double the raw kill Cap.
-        const casShooter = isCloseAirSupportKill(world, registry, e);
-        for (const pl of world.players) {
-          if (!pl.active || pl.status === 'SittingOut' || pl.status === 'Eliminated') continue;
-          if (casShooter === pl) {
-            creditCapacitor(world, pl, e.capacitorValue * SHRIKE_CLOSE_AIR_KILL_CAP_MULT, 'close_kill');
-          } else {
-            creditKillCapacitor(world, e.capacitorValue);
-          }
-        }
-      }
+      settleKillCapacitor(world, registry, e);
       if (revengeEnabled && revengeSpawnedThisTick < REVENGE_MAX_PER_TICK) {
         if (trySpawnRevengeBullet(world, e)) revengeSpawnedThisTick += 1;
       }
