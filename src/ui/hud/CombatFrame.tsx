@@ -641,9 +641,11 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
     const part = boss.parts.find(candidate => candidate.id === core.id);
     // HP rounds down to 0% even while the last sliver of a core is alive.
     const destroyed = part?.state === 'destroyed';
-    return { ...core, destroyed, armored: !destroyed && core.armorActive, group: part?.armorGroup };
+    const dormant = part?.state === 'dormant';
+    return { ...core, destroyed, dormant, armored: !destroyed && !dormant && core.armorActive, group: part?.armorGroup };
   });
   const split = cores.length > 1;
+  const dormant = cores[0]?.dormant;
   const armored = cores[0]?.armored ?? boss.armorActive;
   const remaining = Math.max(0, boss.timeoutTicks - boss.elapsedTicks);
   const urgent = remaining <= 15 * 60;
@@ -698,7 +700,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
               percent={core.hpPct}
               tone={core.armored ? 'amber' : 'crimson'}
               segments={15}
-              label={`Boss core ${idx + 1} HP (${core.destroyed ? 'destroyed' : core.armored ? 'armored' : 'exposed'})`}
+              label={`Boss core ${idx + 1} HP (${core.destroyed ? 'destroyed' : core.dormant ? 'sealed' : core.armored ? 'armored' : 'exposed'})`}
               className={cx('fs-boss-hp', core.armored ? 'is-armored' : 'is-exposed')}
               testId={idx === 0 ? 'boss-core-hp' : `boss-core-hp-${idx}`}
               data-armor={core.armored ? 'active' : 'broken'}
@@ -706,13 +708,13 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
           ))
         ) : (
           <Gauge
-            percent={cores[0]?.hpPct ?? hpPct}
-            tone={armored ? 'amber' : 'crimson'}
+            percent={dormant ? hpPct : (cores[0]?.hpPct ?? hpPct)}
+            tone={dormant ? 'off' : armored ? 'amber' : 'crimson'}
             segments={30}
-            label={`Boss core HP (${armored ? 'armored' : 'exposed'})`}
-            className={cx('fs-boss-hp', armored ? 'is-armored' : 'is-exposed')}
+            label={`Boss core HP (${dormant ? 'sealed' : armored ? 'armored' : 'exposed'})`}
+            className={cx('fs-boss-hp', dormant ? 'is-dormant' : armored ? 'is-armored' : 'is-exposed')}
             testId="boss-core-hp"
-            data-armor={armored ? 'active' : 'broken'}
+            data-armor={dormant ? 'sealed' : armored ? 'active' : 'broken'}
           />
         )}
         <span className={cx('fs-boss-timer', urgent && 'is-urgent')} data-testid="boss-timer">
@@ -723,7 +725,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
         <span className="fs-hardpoints" role="list" aria-label="Hardpoints" data-testid="boss-hardpoints" data-alive={boss.aliveHardpoints}>
           {nonCoreParts.map(part => {
             const phTag = part.state === 'dormant' ? `PH${(part.activeFromPhase ?? 1) + 1}` : null;
-            const guard = cores.findIndex(core => core.armored && core.group === part.armorGroup);
+            const guard = cores.findIndex(core => (core.armored || core.dormant) && core.group === part.armorGroup);
             const optional = part.state === 'alive' && guard < 0;
             const status = part.state === 'destroyed' ? 'destroyed' : phTag ? `dormant until ${phTag}`
               : optional ? 'does not guard a core, destroy for Full Dismantle' : `guards core ${guard + 1}`;
@@ -745,10 +747,12 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
           <span className="fs-core-states" data-testid="boss-armor">
             {cores.map((core, index) => (
               <Badge key={core.id} tone={core.destroyed ? 'off' : core.armored ? 'amber' : 'emerald'}>
-                {index + 1} {core.destroyed ? 'DOWN' : core.armored ? 'ARMOR' : 'OPEN'}
+                {index + 1} {core.destroyed ? 'DOWN' : core.dormant ? 'SEALED' : core.armored ? 'ARMOR' : 'OPEN'}
               </Badge>
             ))}
           </span>
+        ) : dormant ? (
+          <Badge tone="amber" testId="boss-armor">CORE SEALED</Badge>
         ) : armored ? (
           <Badge tone="amber" testId="boss-armor">ARMOR ACTIVE</Badge>
         ) : (

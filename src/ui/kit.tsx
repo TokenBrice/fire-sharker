@@ -313,7 +313,7 @@ export function Gauge(p: {
   readonly label?: string;
   readonly testId?: string;
   readonly className?: string;
-  readonly 'data-armor'?: 'active' | 'broken';
+  readonly 'data-armor'?: 'active' | 'broken' | 'sealed';
 }) {
   const pct = Math.max(0, Math.min(100, Math.round(p.percent)));
   return (

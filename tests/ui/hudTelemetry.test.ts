@@ -56,6 +56,23 @@ describe('Combat telemetry', () => {
     expect(root.querySelector('[aria-label="FL guards core 1"]') !== null).toBe(guarded);
   });
 
+  it('Otakebi’s early wing batteries gate the dormant core and cannot be skipped', () => {
+    const root = frame({
+      boss: {
+        ...createHudFixture().boss,
+        active: true, bossId: 'boss_s6_otakebi', coreHpSub: 1000, coreMaxHpSub: 1000,
+        cores: [{ id: 'boss_s6_otakebi_core', hpPct: 0, armorActive: false }],
+        parts: [
+          { id: 'boss_s6_otakebi_core', role: 'core', label: 'CORE', armorGroup: 0, state: 'dormant', hpPct: 0, activeFromPhase: 2 },
+          { id: 'boss_s6_otakebi_wing_fl', role: 'turret', label: 'FL', armorGroup: 0, state: 'alive', hpPct: 100 },
+        ],
+      },
+    });
+    expect(root.querySelector('.is-optional')).toBeNull();
+    expect(root.querySelector('[data-testid="boss-armor"]')?.textContent).toBe('CORE SEALED');
+    expect(root.querySelector('[data-armor="sealed"]')?.getAttribute('aria-valuenow')).toBe('100');
+  });
+
   it('distinguishes a destroyed twin from an open core even with a surviving mount', () => {
     const root = frame({
       boss: {
