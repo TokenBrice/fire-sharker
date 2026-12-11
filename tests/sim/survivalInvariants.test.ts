@@ -923,11 +923,14 @@ describe('Precision Dodge', () => {
     }
   });
 
-  it('speed modules keep Focus at exactly 50% (Heavy Plating −10 %; cap 864 Fx)', () => {
+  it('speed modules keep Focus at exactly 50% (Heavy Plating −10 %, Vector Thrusters +10 %; cap 864 Fx)', () => {
     expect(MAX_MOVE_SPEED_FX).toBe(864);
     const cases: readonly (readonly [string, readonly SystemModuleId[]])[] = [
       ['plating', ['sys_hull_heavy_plating']],
       ['plating + rails', ['sys_hull_heavy_plating', 'sys_focus_strafe_rails']],
+      ['vector thrusters', ['sys_hull_vector_thrusters']],
+      ['vector thrusters + plating', ['sys_hull_vector_thrusters', 'sys_hull_heavy_plating']],
+      ['vector thrusters + rails', ['sys_hull_vector_thrusters', 'sys_focus_strafe_rails']],
     ];
     for (const weaponId of WEAPON_PLANE_ORDER) {
       for (const [label, modules] of cases) {
@@ -936,7 +939,14 @@ describe('Precision Dodge', () => {
         expect(p.combatStats.focusSpeedFx, `${weaponId} ${label}`).toBe(p.combatStats.moveSpeedFx >> 1);
         expect(p.combatStats.moveSpeedFx, `${weaponId} ${label}`).toBeLessThanOrEqual(MAX_MOVE_SPEED_FX);
       }
+      // The fastest legal stack stays under the cap: the chassis plus the thrusters' +10 %.
+      const boosted = p1(makeWorld({ weaponId, modules: ['sys_hull_vector_thrusters'] })).combatStats.moveSpeedFx;
+      expect(boosted, weaponId).toBeGreaterThan(p1(makeWorld({ weaponId })).combatStats.moveSpeedFx);
     }
+    // Worked example: Shrike 736 + 10 % = 809 → 808 / 404.
+    const shrikeThrusters = p1(makeWorld({ weaponId: 'wpn_spread', modules: ['sys_hull_vector_thrusters'] }));
+    expect(shrikeThrusters.combatStats.moveSpeedFx).toBe(808);
+    expect(shrikeThrusters.combatStats.focusSpeedFx).toBe(404);
     // Worked example: Shrike 736 − 10 % = 662 / 331.
     const shrikePlated = p1(makeWorld({ weaponId: 'wpn_spread', modules: ['sys_hull_heavy_plating'] }));
     expect(shrikePlated.combatStats.moveSpeedFx).toBe(662);

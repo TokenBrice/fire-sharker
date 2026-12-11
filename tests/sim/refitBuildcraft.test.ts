@@ -877,7 +877,7 @@ describe('Live Overhauls & System Modules across all 5 planes', () => {
       expect(buildModuleOffer(world.runSeed, i, 0, 0, 0, 'wpn_seeker', 0, 3, REG).some((id) => id.startsWith('sys_warhead_'))).toBe(false);
       expect(buildModuleOffer(world.runSeed, i, 0, 0, 0, 'wpn_flame', 0, 3, REG).includes('sys_hull_heavy_plating')).toBe(false);
     }
-    expect(SYSTEM_MODULE_ORDER).toHaveLength(17);
+    expect(SYSTEM_MODULE_ORDER).toHaveLength(18);
   });
 
   it('per-pilot Module reroll isolation (E1) and the Full Dismantle +1 team credit capped at 3 (0 in Arcade Pure)', () => {

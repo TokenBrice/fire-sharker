@@ -298,6 +298,7 @@ const HUMAN_MODULE_SCORE: Readonly<Record<SystemModuleId, number>> = {
   sys_warhead_demolition: 72,
   sys_tac_gold_rush: 68,
   sys_tac_salvage_rig: 62,
+  sys_hull_vector_thrusters: 60,
   sys_warhead_split_charges: 58,
   sys_warhead_carpet_run: 54,
   sys_hull_graze_battery: 50,

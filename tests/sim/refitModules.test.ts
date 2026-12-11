@@ -1,14 +1,15 @@
 /**
  * Refit v2 (docs/plans/refit-v2.md §5) — one focused deterministic sim test per live Module mechanic:
- * Afterburner dispatch, Strafe Rails, Knife-Edge, Tractor Focus, Heavy Plating, Reactive Armor, Ramming Prow
- * (incl. the dash sweep), Graze Battery (incl. the co-op hand-off), Point-Defense partner cover, Gold Rush and
- * Demolition Charges. Echo / Stasis / Hijack / Carpet Run / Split Charges / Salvage Rig (W2) live in
- * `actives.test.ts` and `warheads.test.ts`.
+ * Afterburner dispatch, Strafe Rails, Knife-Edge, Tractor Focus, Heavy Plating, Vector Thrusters (balance-v5),
+ * Reactive Armor, Ramming Prow (incl. the dash sweep), Graze Battery (incl. the co-op hand-off), Point-Defense
+ * partner cover, Gold Rush and Demolition Charges. Echo / Stasis / Hijack / Carpet Run / Split Charges / Salvage
+ * Rig (W2) live in `actives.test.ts` and `warheads.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { SystemModuleId } from '@content/systemModules';
 import { BGM_BOSS_SECTOR, type ContentRegistry, type SectorDef, type WeaponId } from '@content/types';
+import { WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
 import {
   BOMB_FRAG_GRAZE_DIRECT,
   CAPACITOR_GRAZE_BASE,
@@ -21,7 +22,7 @@ import {
 } from '@sim/constants';
 import { scaleBps } from '@sim/math/fixed';
 import { allocEnemy, allocEnemyBullet, type EnemyBulletSlot, type EnemySlot } from '@sim/state/pools';
-import { hasSystemFlag } from '@sim/state/pilotStats';
+import { MAX_MOVE_SPEED_FX, MAX_SHIELD_CHARGES_V4, hasSystemFlag } from '@sim/state/pilotStats';
 import { INPUT_BIT, createWorldState, type PlayerState, type WorldState } from '@sim/state/world';
 import { snapshotBossArmorAtTickStart, spawnBoss } from '@sim/systems/boss';
 import { creditCapacitor } from '@sim/systems/capacitor';
@@ -242,6 +243,65 @@ describe('Refit v2 — Heavy Plating', () => {
     expect(plated.shieldCharges).toBe(base.maxShieldCharges); // the new slot installs empty
     expect(plated.combatStats.moveSpeedFx).toBe(662); // Shrike 736 − 10 %
     expect(plated.combatStats.focusSpeedFx).toBe(331);
+  });
+});
+
+describe('Refit v2 — Vector Thrusters', () => {
+  it('+10 % move speed on every plane with Focus at exactly 50 %; stat-only; cancels Heavy Plating\'s −10 %', () => {
+    for (const weaponId of WEAPON_PLANE_ORDER) {
+      const base = p1(makeWorld({ weaponId })).combatStats;
+      const thrusters = p1(makeWorld({ weaponId, modules: ['sys_hull_vector_thrusters'] })).combatStats;
+      const both = p1(makeWorld({ weaponId, modules: ['sys_hull_vector_thrusters', 'sys_hull_heavy_plating'] })).combatStats;
+      const boosted = (base.moveSpeedFx + scaleBps(base.moveSpeedFx, 1_000)) & ~1;
+      expect(thrusters.moveSpeedFx, weaponId).toBe(boosted);
+      expect(thrusters.focusSpeedFx, weaponId).toBe(boosted >> 1);
+      expect(thrusters.moveSpeedFx, weaponId).toBeGreaterThan(base.moveSpeedFx);
+      expect(thrusters.moveSpeedFx, weaponId).toBeLessThanOrEqual(MAX_MOVE_SPEED_FX);
+      expect(thrusters.systemFlags).toBe(0);
+      expect([thrusters.maxShieldCharges, thrusters.shatterLockoutTicks, thrusters.tractorRadiusFx], weaponId).toEqual([
+        base.maxShieldCharges,
+        base.shatterLockoutTicks,
+        base.tractorRadiusFx,
+      ]);
+      // The two Hull speed terms cancel to the bare chassis.
+      expect([both.moveSpeedFx, both.focusSpeedFx], weaponId).toEqual([base.moveSpeedFx, base.focusSpeedFx]);
+      // Plating keeps its +1 shield slot (the Bulwark already sits at the 2-charge ceiling and is never offered it).
+      expect(both.maxShieldCharges, weaponId).toBe(Math.min(base.maxShieldCharges + 1, MAX_SHIELD_CHARGES_V4));
+    }
+    // Worked example: Shrike 736 + 10 % = 809, even-quantized to 808 / 404.
+    const shrike = p1(makeWorld({ modules: ['sys_hull_vector_thrusters'] })).combatStats;
+    expect([shrike.moveSpeedFx, shrike.focusSpeedFx]).toEqual([808, 404]);
+  });
+
+  it('a tick of flight covers the boosted distance and FOCUS exactly half of it; the Afterburner dash scales with it', () => {
+    const thrusters = makeWorld({ modules: ['sys_hull_vector_thrusters'] });
+    const p = p1(thrusters);
+    const x0 = p.x;
+    stepPlayerMovement(thrusters, [INPUT_BIT.RIGHT, 0]);
+    expect(p.x - x0).toBe(p.combatStats.moveSpeedFx);
+    const x1 = p.x;
+    stepPlayerMovement(thrusters, [INPUT_BIT.FOCUS | INPUT_BIT.RIGHT, 0]);
+    expect(p.x - x1).toBe(p.combatStats.focusSpeedFx);
+    expect((p.x - x1) * 2).toBe(p.combatStats.moveSpeedFx);
+    // The bare Shrike chassis covers 736 over the same tick.
+    const plain = makeWorld();
+    const xPlain = p1(plain).x;
+    stepPlayerMovement(plain, [INPUT_BIT.RIGHT, 0]);
+    expect(p1(plain).x - xPlain).toBe(736);
+
+    // The dash is 2.6× the derived (boosted) speed: 808 → 2_100, where the bare chassis dashes at 1_913.
+    const dash = makeWorld({ modules: ['sys_active_afterburner', 'sys_hull_vector_thrusters'] });
+    const q = p1(dash);
+    q.activeCooldownTicks = 0;
+    q.iFrames = 0;
+    stepInputAndTimers(dash, INPUT_BIT.ACTIVE | INPUT_BIT.UP, 0);
+    expect([q.dashTicksRemaining, q.dashVx, q.dashVy]).toEqual([
+      SYSTEM_MODULE_PARAMS.afterburnerDashTicks,
+      0,
+      -scaleBps(q.combatStats.moveSpeedFx, SYSTEM_MODULE_PARAMS.afterburnerDashSpeedBps),
+    ]);
+    expect(q.combatStats.moveSpeedFx).toBe(808);
+    expect(q.dashVy).toBe(-2_100);
   });
 });
 

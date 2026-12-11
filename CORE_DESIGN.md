@@ -112,10 +112,10 @@ The table lists the baseline hull class sizes; in v0.8 all five aircraft are dra
 
 Per-card tuning lives in [src/content/overhauls/](src/content/overhauls); [weaponUpgrades.ts](src/content/weaponUpgrades.ts) assembles the catalog. [docs/plans/overhauls-v3.md](docs/plans/overhauls-v3.md) §4 records each card's bonus and [docs/plans/overhauls-v4.md](docs/plans/overhauls-v4.md) §3 what v4 changed (costs removed, soft conditions, boss floor → peak); [docs/plans/refit-v2.md](docs/plans/refit-v2.md) §6 the earlier intent. Card text must fit the Refit Bay in solo and 2P (`tests/content/refitCardText.test.ts`).
 
-### 4.4 System Modules (17 single-rank — "Build Rules")
-* **17 Modules** in 5 categories (Active, Focus, Hull, Warhead, Tactical). Each one changes a rule of play rather than a percentage. Every Module has **0 weapon damage**, a single rank, no rarity and no rank ladder (D-067).
+### 4.4 System Modules (18 single-rank — "Build Rules")
+* **18 Modules** in 5 categories (Active, Focus, Hull, Warhead, Tactical). Each one changes a rule of play rather than a percentage; the one exception is *Vector Thrusters* (+10% move speed, Focus still exactly half, back by balance-v5). Every Module has **0 weapon damage**, a single rank, no rarity and no rank ladder (D-067, amended 2026-12-11).
 * **6 Module Bays, at most 1 Active.** A 7th pick opens the **inline SWAP drawer** (2×3 bay grid): replace a bay, or skip and keep the current 6. Picking an Active while holding one replaces the held Active. SWAP clamps held shields/bombs to the new ceilings and preserves running cooldowns. Each bay tile shows what replacing it costs.
-* **Chassis eligibility:** the 3 Warhead Modules are hidden on the Volt Wasp (no bomb bay); *Heavy Plating* is hidden on the Torch Bulwark (already at the 2-shield ceiling). Pools: Wasp 14, Bulwark 16, every other plane 17.
+* **Chassis eligibility:** the 3 Warhead Modules are hidden on the Volt Wasp (no bomb bay); *Heavy Plating* is hidden on the Torch Bulwark (already at the 2-shield ceiling). Pools: Wasp 15, Bulwark 17, every other plane 18.
 * **Module boss damage** (the Hijack ram, Demolition Charges) goes through the bomb's boss-damage cap and cooldown (D-073).
 * **Per-pilot rerolls:** each pilot starts with **1** reroll (**0** in Arcade Pure), earns **+1 per boss Full Dismantle**, capped at **3**. Rerolls draw from an independent per-pilot RNG sub-stream, so one pilot's rerolls never change the other pilot's offers.
 
@@ -123,7 +123,7 @@ Per-card tuning lives in [src/content/overhauls/](src/content/overhauls); [weapo
 |---|---|
 | **Active** *(max 1)* | Afterburner Thrusters · Phantom Echo · Stasis Field · Hijack Tether |
 | **Focus** | Strafe Rails · Knife-Edge · Tractor Focus |
-| **Hull** | Heavy Plating · Reactive Armor · Ramming Prow · Graze Battery |
+| **Hull** | Heavy Plating · Reactive Armor · Ramming Prow · Graze Battery · Vector Thrusters |
 | **Warhead** *(hidden on Wasp)* | Carpet Run · Split Charges · Demolition Charges |
 | **Tactical** | Point-Defense Drone · Salvage Rig · Gold Rush |
 

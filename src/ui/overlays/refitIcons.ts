@@ -1,4 +1,4 @@
-// Fire Sharker — Static Vite-bundled pixel-art icon maps for Refit Bay (45 Overhauls + 17 Modules)
+// Fire Sharker — Static Vite-bundled pixel-art icon maps for Refit Bay (45 Overhauls + 18 Modules)
 // and Debrief Award Stamps (4 commendation seals), built deterministically via Nano Banana 3 +
 // tools/uiart/build_overhaul_icons.mjs and tools/uiart/build_module_icons.mjs.
 import type { DebriefSummarySnapshot } from '@app/hudStore';
@@ -66,11 +66,12 @@ export const REFIT_OVERHAUL_ICONS: Readonly<Record<WeaponUpgradeId, string>> = {
 /**
  * Refit v2 Module icons reuse the v0.7 art (no new art yet; bespoke icons are a follow-up). Each new id points at
  * the closest existing `assets/ui/refit/mod_<legacy id>.png` / `mod_mini_<legacy id>.png` (the URL tables below
- * must stay static literals for Vite). `mod_sys_ord_score_emp.png` is unused.
+ * must stay static literals for Vite). All 18 legacy icons are used, one per Module: Vector Thrusters keeps its own
+ * v0.7 art (`sys_thruster_overdrive`), so Phantom Echo took the `sys_ord_score_emp` art that Refit v2 had left unused.
  */
 export const REFIT_MODULE_ICON_LEGACY_ID: Readonly<Record<SystemModuleId, string>> = {
   sys_active_afterburner: 'sys_thruster_afterburner',
-  sys_active_echo: 'sys_thruster_overdrive',
+  sys_active_echo: 'sys_ord_score_emp',
   sys_active_stasis: 'sys_aegis_quick_mint',
   sys_active_hijack: 'sys_cap_kill_surge',
   sys_focus_strafe_rails: 'sys_thruster_stabilizers',
@@ -86,12 +87,13 @@ export const REFIT_MODULE_ICON_LEGACY_ID: Readonly<Record<SystemModuleId, string
   sys_tac_point_defense: 'sys_util_point_defense',
   sys_tac_salvage_rig: 'sys_cap_emergency_bulwark',
   sys_tac_gold_rush: 'sys_util_ace_telemetry',
+  sys_hull_vector_thrusters: 'sys_thruster_overdrive',
 };
 
-/** 17 System Module icons (28x28, 5 riveted category bezels), remapped from the legacy art above. */
+/** 18 System Module icons (28x28, 5 riveted category bezels), remapped from the legacy art above. */
 export const REFIT_MODULE_ICONS: Readonly<Record<SystemModuleId, string>> = {
   sys_active_afterburner: new URL('../../../assets/ui/refit/mod_sys_thruster_afterburner.png', import.meta.url).href,
-  sys_active_echo: new URL('../../../assets/ui/refit/mod_sys_thruster_overdrive.png', import.meta.url).href,
+  sys_active_echo: new URL('../../../assets/ui/refit/mod_sys_ord_score_emp.png', import.meta.url).href,
   sys_active_stasis: new URL('../../../assets/ui/refit/mod_sys_aegis_quick_mint.png', import.meta.url).href,
   sys_active_hijack: new URL('../../../assets/ui/refit/mod_sys_cap_kill_surge.png', import.meta.url).href,
   sys_focus_strafe_rails: new URL('../../../assets/ui/refit/mod_sys_thruster_stabilizers.png', import.meta.url).href,
@@ -107,12 +109,13 @@ export const REFIT_MODULE_ICONS: Readonly<Record<SystemModuleId, string>> = {
   sys_tac_point_defense: new URL('../../../assets/ui/refit/mod_sys_util_point_defense.png', import.meta.url).href,
   sys_tac_salvage_rig: new URL('../../../assets/ui/refit/mod_sys_cap_emergency_bulwark.png', import.meta.url).href,
   sys_tac_gold_rush: new URL('../../../assets/ui/refit/mod_sys_util_ace_telemetry.png', import.meta.url).href,
+  sys_hull_vector_thrusters: new URL('../../../assets/ui/refit/mod_sys_thruster_overdrive.png', import.meta.url).href,
 };
 
-/** 17 System Module mini icons (16x16) for the SWAP drawer (exact 2x/3x/4x integer scale at 720p/1080p/1440p). */
+/** 18 System Module mini icons (16x16) for the SWAP drawer (exact 2x/3x/4x integer scale at 720p/1080p/1440p). */
 export const REFIT_MODULE_MINI_ICONS: Readonly<Record<SystemModuleId, string>> = {
   sys_active_afterburner: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_afterburner.png', import.meta.url).href,
-  sys_active_echo: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_overdrive.png', import.meta.url).href,
+  sys_active_echo: new URL('../../../assets/ui/refit/mod_mini_sys_ord_score_emp.png', import.meta.url).href,
   sys_active_stasis: new URL('../../../assets/ui/refit/mod_mini_sys_aegis_quick_mint.png', import.meta.url).href,
   sys_active_hijack: new URL('../../../assets/ui/refit/mod_mini_sys_cap_kill_surge.png', import.meta.url).href,
   sys_focus_strafe_rails: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_stabilizers.png', import.meta.url).href,
@@ -128,6 +131,7 @@ export const REFIT_MODULE_MINI_ICONS: Readonly<Record<SystemModuleId, string>> =
   sys_tac_point_defense: new URL('../../../assets/ui/refit/mod_mini_sys_util_point_defense.png', import.meta.url).href,
   sys_tac_salvage_rig: new URL('../../../assets/ui/refit/mod_mini_sys_cap_emergency_bulwark.png', import.meta.url).href,
   sys_tac_gold_rush: new URL('../../../assets/ui/refit/mod_mini_sys_util_ace_telemetry.png', import.meta.url).href,
+  sys_hull_vector_thrusters: new URL('../../../assets/ui/refit/mod_mini_sys_thruster_overdrive.png', import.meta.url).href,
 };
 
 export type DebriefStampKind = 'victory' | 'full_dismantle' | 'no_hit' | 'threat';
