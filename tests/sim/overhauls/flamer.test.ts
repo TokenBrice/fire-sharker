@@ -1037,29 +1037,26 @@ const OFF_AXIS = [
 ] as const;
 
 describe('Fire Shark W10d council cells (realized boss damage vs the plain plane under the same inputs)', () => {
-  it('Hydra Steering: off-axis parts realize [1.00×, 1.60×] — E samples the live angle lattice of the bare and the wider sweep', () => {
-    // Council (70d7d09): Lv 6 140↑+60 0.911×, Lv 1 200↑+80 0.869×, 220↑±60 0.88×, 70↑±90 up to 1.62×.
-    expectBand(stillCells(OFF_AXIS, false), owning(fam(HYDRA, 1)));
+  // Keep the full calibration matrix, with independently reported positions
+  // and firing modes so a slow run or failure identifies the exact scenario.
+  const onAxis = [{ aheadPx: 60, offPx: 0 }, { aheadPx: 140, offPx: 0 }];
+  it.each(OFF_AXIS)('Hydra Steering: $aheadPx ahead, $offPx off axis', position => {
+    expectBand(stillCells([position], false), owning(fam(HYDRA, 1)));
   }, 120_000);
 
-  it('White-Hot / Solar Flare: a live White-Hot volley carries its full sweep and wider flanks into E (bomb-open cells)', () => {
-    // Council (70d7d09): bomb fired, Lv 6 140↑+40 0.755× (target 1.05×), Lv 1 0.664×, the gate's own 60 px cell 0.968×.
-    const onAxis = [
-      { aheadPx: 60, offPx: 0 },
-      { aheadPx: 140, offPx: 0 },
-    ];
-    expectBand(stillCells([...onAxis, ...OFF_AXIS], true), owning(fam(NOVA, 1)));
+  it.each([...onAxis, ...OFF_AXIS])('White-Hot / Solar Flare: $aheadPx ahead, $offPx off axis', position => {
+    expectBand(stillCells([position], true), owning(fam(NOVA, 1)));
   }, 180_000);
 
-  it('Wide Wings / Hydra lean: a strafing plane (speed arc and lean stamped per volley) stays in [1.00×, 1.60×] of the plain plane strafing the same way', () => {
-    const cells: LiveCell[] = [];
-    for (const strafe of [RIGHT, LEFT] as const) {
-      for (const bomb of [false, true]) {
-        for (const c of [{ aheadPx: 60, offPx: 0 }, { aheadPx: 140, offPx: 0 }, { aheadPx: 140, offPx: 40 }, { aheadPx: 200, offPx: -80 }]) {
+  for (const strafe of [RIGHT, LEFT] as const) {
+    for (const bomb of [false, true]) {
+      it(`Wide Wings / Hydra lean: strafe ${strafe === RIGHT ? 'right' : 'left'}, bomb ${bomb}`, () => {
+        const cells: LiveCell[] = [];
+        for (const c of [...onAxis, { aheadPx: 140, offPx: 40 }, { aheadPx: 200, offPx: -80 }]) {
           for (const level of [1, 6] as const) cells.push({ ...c, level, bomb, strafe, focused: false });
         }
-      }
+        expectBand(cells, owning(fam(HYDRA, 1)));
+      }, 180_000);
     }
-    expectBand(cells, owning(fam(HYDRA, 1)));
-  }, 180_000);
+  }
 });

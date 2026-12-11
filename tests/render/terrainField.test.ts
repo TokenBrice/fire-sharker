@@ -944,7 +944,7 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
     expect(s4.sampleSurfaceAtWorld(oasisCenterX(1650), 1638)).toBe('bridge');
   });
 
-  it('P0-5 / WT4-Rem P0-3 & P1-3 Real-Sim S2–S6 Zero-Spawn-Surface-Mismatch & S5 Cryo-Carrier Tread Gate: 0 ground/sea/rail/slag/oasis/crevasse/deck mismatches across live stepped runs', () => {
+  describe('P0-5 / WT4-Rem P0-3 & P1-3 Real-Sim S2–S6 Zero-Spawn-Surface-Mismatch & S5 Cryo-Carrier Tread Gate: 0 ground/sea/rail/slag/oasis/crevasse/deck mismatches across live stepped runs', () => {
     const S2_SEA_VESSELS = new Set([
       'enemy_gunboat',
       'enemy_destroyer',
@@ -975,7 +975,7 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
       { sectorId: 'sec_6_sky_citadel', seed: 6060, style: 'mastered' },
     ];
 
-    for (const run of runs) {
+    it.each(runs)('$sectorId $style seed $seed', (run) => {
       const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(run.sectorId);
       const world = createCampaignWorld({
         style: run.style,
@@ -1084,7 +1084,7 @@ describe('Wave 3 WT3B — Dedicated S2–S4 BiomeTerrainFields, Zero-Spawn-Surfa
         expect(checkedTreadSamples, `S5 (${run.style}) Cryo-Carrier tread samples`).toBeGreaterThan(5_000);
         expect(treadWaterSamples, `S5 (${run.style}) Cryo-Carrier tread water samples`).toEqual([]);
       }
-    }
+    });
   });
 });
 

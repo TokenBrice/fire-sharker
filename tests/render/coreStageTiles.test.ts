@@ -1603,20 +1603,18 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
   });
 
   describe('100% drawn water/solid agreement with sampleSurface across seeds, ground spawns & Cryo-Carrier treads', () => {
-    it('agrees 100% at every live ground enemy & Cryo-Carrier tread point across multiple seeds and play styles', async () => {
-      const data = (await loadStageTiles(S5_SECTOR_ID))!;
-      const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S5_SECTOR_ID);
-
-      const runs: readonly { readonly seed: number; readonly style: 'baseline' | 'mastered' }[] = [
-        { seed: 7, style: 'baseline' },
-        { seed: 20260301, style: 'baseline' },
-        { seed: 9091, style: 'mastered' },
-        { seed: 5050, style: 'mastered' },
-      ];
-
-      let totalChecked = 0;
-      let totalTreads = 0;
-      for (const run of runs) {
+    const runs: readonly { readonly seed: number; readonly style: 'baseline' | 'mastered' }[] = [
+      { seed: 7, style: 'baseline' },
+      { seed: 20260301, style: 'baseline' },
+      { seed: 9091, style: 'mastered' },
+      { seed: 5050, style: 'mastered' },
+    ];
+    for (const run of runs) {
+      it(`agrees 100% at every live ground enemy & Cryo-Carrier tread point · ${run.style}, seed ${run.seed}`, async () => {
+        const data = (await loadStageTiles(S5_SECTOR_ID))!;
+        const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S5_SECTOR_ID);
+        let totalChecked = 0;
+        let totalTreads = 0;
         const world = createCampaignWorld({
           style: run.style,
           seed: run.seed,
@@ -1677,10 +1675,10 @@ describe('Core Sector 5 ("Frostbound Perimeter") stage tile kit (t5)', () => {
           }
         }
         expect(mismatches, `seed=${run.seed} style=${run.style}`).toEqual([]);
-      }
-      expect(totalChecked).toBeGreaterThan(2_000);
-      expect(totalTreads).toBeGreaterThan(500);
-    });
+        expect(totalChecked).toBeGreaterThan(500);
+        expect(totalTreads).toBeGreaterThan(125);
+      });
+    }
 
     it('agrees 100% across synthetic segment-length combinations on central sea spine & ground spawn corridors', async () => {
       const data = (await loadStageTiles(S5_SECTOR_ID))!;
@@ -1918,19 +1916,17 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
   });
 
   describe('100% drawn deck vs cloud_abyss agreement across seeds & segment lengths', () => {
-    it('agrees 100% at every live ground enemy spawn & path point across multiple seeds and play styles', async () => {
-      const data = (await loadStageTiles(S6_SECTOR_ID))!;
-      const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S6_SECTOR_ID);
-
-      const runs: readonly { readonly seed: number; readonly style: 'baseline' | 'mastered' }[] = [
-        { seed: 7, style: 'baseline' },
-        { seed: 20260301, style: 'baseline' },
-        { seed: 9091, style: 'mastered' },
-        { seed: 4242, style: 'mastered' },
-      ];
-
-      let totalChecked = 0;
-      for (const run of runs) {
+    const runs: readonly { readonly seed: number; readonly style: 'baseline' | 'mastered' }[] = [
+      { seed: 7, style: 'baseline' },
+      { seed: 20260301, style: 'baseline' },
+      { seed: 9091, style: 'mastered' },
+      { seed: 4242, style: 'mastered' },
+    ];
+    for (const run of runs) {
+      it(`agrees 100% at every live ground enemy spawn & path point · ${run.style}, seed ${run.seed}`, async () => {
+        const data = (await loadStageTiles(S6_SECTOR_ID))!;
+        const startSectorIndex = CONTENT_REGISTRY.sectorOrder.indexOf(S6_SECTOR_ID);
+        let totalChecked = 0;
         const world = createCampaignWorld({
           style: run.style,
           seed: run.seed,
@@ -1975,9 +1971,9 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
           }
         }
         expect(mismatches, `seed=${run.seed} style=${run.style}`).toEqual([]);
-      }
-      expect(totalChecked).toBeGreaterThan(2_000);
-    });
+        expect(totalChecked).toBeGreaterThan(500);
+      });
+    }
 
     it('agrees 100% across synthetic segment-length combinations on deck & cloud_abyss corridors', async () => {
       const data = (await loadStageTiles(S6_SECTOR_ID))!;

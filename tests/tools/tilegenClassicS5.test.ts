@@ -1,19 +1,7 @@
 // g5: Classic Stage 5 regenerates its committed tileset and visual map byte for byte,
 // and reference stages (classic_s2, classic_s3) stay byte-identical.
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { assembleStage, type StageConfigModule } from '../../tools/tilegen/stage/assemble.mjs';
-
-const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-
-async function check(stage: string): Promise<void> {
-  const mod = (await import(`../../tools/tilegen/stage/configs/${stage}.mjs`)) as StageConfigModule;
-  const { files } = assembleStage(ROOT, mod);
-  for (const [rel, bytes] of Object.entries(files)) {
-    expect(Buffer.compare(readFileSync(`${ROOT}${rel}`), bytes), rel).toBe(0);
-  }
-}
+import { describe, it } from 'vitest';
+import { check } from './checkClassicStage';
 
 describe('tilegen stage classic_s5 regeneration (g5)', () => {
   it('classic_s2 remains byte-identical', () => check('classic_s2'), 60_000);

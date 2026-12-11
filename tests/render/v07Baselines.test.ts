@@ -274,12 +274,14 @@ const COVERAGE_ROWS: readonly (readonly [
 ])[] = [
   ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_083],
   ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 16_045],
-  ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_332, 22_584], // balance-v5: Lancer move 736 shifts the worst Capstone frame
+  // The taller Lancer muzzle clips the beam at the actual nose (17 px), removing hull overlap.
+  ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_288],
   // Overhauls v4: worst build (Escort Ring + GUIDANCE I–II) 8,971 → 8,826 px. Guided missiles now home on past the
   // reticle and Lightning Rod's marked-only homing is gone, so more of the swarm converges instead of flying on.
   // Overhauls v4 W10d: 8,826 → 8,804 px. A missile released at the reticle turns straight onto its target instead of
   // circling it, and the escort micros (interceptors, pickets) fly on top of the full salvo as extra non-boss micros.
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_804],
+  // Escort Ring now spreads drones evenly from spawn, reducing overlap in the worst build.
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_882],
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 32_421, 32_421],
   ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_694, 23_703],
 ];
