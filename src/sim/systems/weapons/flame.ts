@@ -1,33 +1,37 @@
 /**
- * Fire Sharker Overhauls v3 — `wpn_flame` (HG-9 Torch Bulwark) Overhaul behaviors (docs/plans/overhauls-v3.md §4).
+ * Fire Sharker Overhauls v4 — `wpn_flame` (HG-9 Torch Bulwark) Overhaul behaviors (docs/plans/overhauls-v4.md §3,
+ * on the v3 cards of docs/plans/overhauls-v3.md §4). No card takes anything away from the plain Torch.
  *
- *   LANCE     (FOCUS)  I Jet Lance (focused: 50% cone, +40% reach, +1 pierce) → II Heat Build (each 30 t of
- *                      unbroken Focus adds a heat step, max 4: +25% non-boss damage per step; releasing FOCUS dumps
- *                      it; cost: every unfocused jet −20%) → III White Heat (heat climbs to 8 steps, +200%; full-heat
- *                      LANCE hits ignite non-boss targets and burning units burst into 32 px fireballs against non-boss
- *                      air on death, chaining up to a per-pilot per-tick cap; same −20% unfocused cost).
- *   NAPALM    (FLIGHT) I Scorched Earth (240 t, 28 px burning-ground patches: burn + JAM ground units inside; cost:
- *                      every jet's reach −15%) → II Slag Anchors (20 t standing still plants an anchor where the centre
- *                      jet lands — the first unit in its path, else the flame tip — cap 4, pulses ×2) → III Firewall
- *                      (consecutive anchors link: air crossing ignites, enemy bullets slow to 50%).
+ *   LANCE     (FOCUS)  I Jet Lance (focused: 50% cone, +40% reach, +1 pierce) → II Heat Build (each 30 t of held
+ *                      Focus adds a heat step, max 4: +25% non-boss damage per step; each 30 t unfocused cools one step,
+ *                      so a short release costs nothing; Afterburner dashes and Strafe Rails keep Focus, so they keep
+ *                      heat) → III White Heat (heat climbs to 8 steps, +200%; full-heat LANCE hits ignite non-boss
+ *                      targets and burning units burst into 32 px fireballs against non-boss air on death, chaining up
+ *                      to a per-pilot per-tick cap). Every jet carries the pilot's current heat, focused or not.
+ *   NAPALM    (FLIGHT) I Scorched Earth (240 t, 28 px burning-ground patches: burn + JAM ground units inside) → II Slag
+ *                      Anchors (20 t holding still or holding Focus plants an anchor where the centre jet lands — the
+ *                      first unit in its path, else the flame tip — cap 4, pulses ×2; a slow focused strafe plants a
+ *                      trail) → III Firewall (consecutive anchors link: air crossing ignites, enemy bullets slow to 50%).
  *   BACKDRAFT (ROLE)   I Ordnance Cutter (a touch cuts ordnance; every cut round bursts 24 px against air) → II Return
  *                      to Sender (cut missiles / rockets reflect at their launcher for a full volley, cut mines burst)
  *                      → III Thermal Aegis Ring (6 cutters at 40 px that JAM stage enemies 40 t; partner within 96 px:
- *                      the ring circles the pilots' midpoint, wider; cost: every jet −25%).
+ *                      the ring circles the pilots' midpoint, wider).
  *
  * Boss share: only the primary fan reaches boss parts. Patches, anchors, links, cut bursts, reflected rounds,
- * cutters, burns and fireballs are non-boss, so `bossVolleyExpectation` models the fan alone: its cone, its reach
- * (Jet Lance ×1.4 focused, Scorched Earth ×0.85) and its damage costs (unfocused Heat Build ×0.8, Aegis ×0.75), so the
- * calibration never multiplies a cost back out. Each cost is declared in the card's boss floor (and peak when it
- * persists). The condition (D-076) combines one level per conditional family, weighted by that family's declared
- * floor-to-peak swing so the boss target is exactly additive:
+ * cutters, burns and fireballs are non-boss, so `bossVolleyExpectation` models the fan alone: its cone and its reach
+ * (Jet Lance ×1.4 focused). No card scales the fan's damage or cuts its reach (v4). The condition (D-076) combines
+ * one level per conditional family, weighted by that family's declared floor-to-peak swing so the boss target is
+ * exactly additive:
  *   LANCE II/III  heat, stamped on each primary at fire time (`conditionBps = heat × 10_000 / maxHeat`);
  *   NAPALM III    hit time: a Firewall link across the part 10_000, one of the pilot's anchors on it 5_000;
  *   BACKDRAFT III hit time: the Aegis ring reaching the part 10_000 (point blank).
  * `bossConditionBps` resolves the blend; every non-primary shot sits at the peak.
  *
- * regs: 0 = next tick a Scorched Earth patch may drop at the flame tip, 1 = `stillTicks` at which the next slag anchor
- * plants (or refreshes).
+ * regs: 0 = next tick a Scorched Earth patch may drop at the flame tip, 1 = plant-hold count at which the next slag
+ * anchor plants (or refreshes), 2 = heat steps, 3 = heat phase (ticks toward the next step: > 0 building while
+ * focused, < 0 cooling while not), 4 = plant-hold ticks (consecutive ticks still or focused), 5 = `tick + 1` of the
+ * last per-tick heat / plant-hold advance (`syncPilotTick`, run by `fire` and `stepPilot`, at most once per tick).
+ * A pilot that is not Alive or in the deathbomb window drops its heat and plant hold (the orbiter rule).
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponLevel, type WeaponTierDef } from '@content/types';
 import { BPS_ONE } from '@sim/constants';
@@ -71,15 +75,15 @@ const FAMILY_NAPALM = 1;
 const FAMILY_BACKDRAFT = 2;
 
 const R_PATCH_NEXT_TICK = 0;
-const R_ANCHOR_NEXT_STILL = 1;
+const R_ANCHOR_NEXT_HOLD = 1;
+const R_HEAT_STEPS = 2;
+const R_HEAT_PHASE = 3;
+const R_PLANT_HOLD = 4;
+const R_SYNC_TICK = 5;
 
 const ANGLE_UP = 768;
 /** Heat Build / White Heat: +25% non-boss damage per heat step (`rampMaxBps / HEAT_STEP_DAMAGE_BPS` steps max). */
 const HEAT_STEP_DAMAGE_BPS = 2_500;
-/** Heat Build / White Heat cost: every unfocused jet deals 80% (declared in the LANCE II/III boss floor). */
-const LANCE_UNFOCUSED_DAMAGE_BPS = 8_000;
-/** Thermal Aegis Ring cost: every forward jet deals 75% (declared in the BACKDRAFT III floor and peak). */
-const AEGIS_CONE_DAMAGE_BPS = 7_500;
 /** Slag Anchors: the anchor pulse deals ×2 the shared anchor pulse (non-boss). */
 const SLAG_PULSE_DAMAGE_BPS = ANCHOR_PULSE_DAMAGE_BPS * 2;
 /** Slag Anchors: half-width of the centre-jet column searched for the unit the slag sticks to. */
@@ -123,11 +127,57 @@ function heatMaxSteps(tables: V07WeaponTables, rank: number): number {
   return maxInt(1, divTrunc(flameParams(tables, FAMILY_LANCE, rank).rampMaxBps ?? HEAT_STEP_DAMAGE_BPS, HEAT_STEP_DAMAGE_BPS));
 }
 
-/** Heat steps reached after `focusHeldTicks` of unbroken Focus (0 below rank II; FOCUS release resets the count). */
-function heatSteps(tables: V07WeaponTables, rank: number, focusHeldTicks: number): number {
-  if (rank < 2) return 0;
-  const hold = maxInt(1, flameParams(tables, FAMILY_LANCE, rank).focusHoldTicks ?? 30);
-  return minInt(heatMaxSteps(tables, rank), divTrunc(focusHeldTicks, hold));
+/** Ticks per heat step at LANCE rank `rank` (both ways: building while focused, cooling while not). */
+function heatHoldTicks(tables: V07WeaponTables, rank: number): number {
+  return maxInt(1, flameParams(tables, FAMILY_LANCE, rank).focusHoldTicks ?? 30);
+}
+
+/** True while the pilot can keep heat and planted systems: active and Alive, or inside the deathbomb window. */
+function pilotFights(ctx: V07ShotEmitterContext, pilot: 0 | 1): boolean {
+  const plane = ctx.world.players[pilot];
+  return plane.active && (plane.status === 'Alive' || plane.status === 'PendingDeathbomb');
+}
+
+/**
+ * Advances the pilot's heat and plant hold by this tick, at most once per tick (`fire` runs it before reading them,
+ * `stepPilot` on every tick the pilot does not fire). Heat: a focused tick moves the phase up, an unfocused one down;
+ * a direction change restarts the phase, and every `hold` ticks one way moves one step (clamped to `0..max`), so heat
+ * builds and cools at the same rate and a short release costs nothing. Plant hold counts consecutive ticks the pilot
+ * held still or held Focus (0 below NAPALM II). A pilot that does not fight drops both to 0.
+ */
+function syncPilotTick(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
+  const regs = p.overhaulRegs;
+  const stamp = ctx.world.tick + 1;
+  if (regs[R_SYNC_TICK] === stamp) return;
+  regs[R_SYNC_TICK] = stamp;
+  const fights = pilotFights(ctx, p.pilot);
+  const lance = ownedRank(p.upgradeMask, FAMILY_LANCE);
+  if (!fights || lance < 2) {
+    regs[R_HEAT_STEPS] = 0;
+    regs[R_HEAT_PHASE] = 0;
+  } else {
+    const hold = heatHoldTicks(ctx.tables, lance);
+    const max = heatMaxSteps(ctx.tables, lance);
+    let steps = minInt(regs[R_HEAT_STEPS]!, max);
+    let phase = regs[R_HEAT_PHASE]!;
+    if (p.focused) {
+      phase = phase < 0 ? 1 : phase + 1;
+      if (phase >= hold) {
+        steps = minInt(max, steps + 1);
+        phase = 0;
+      }
+    } else {
+      phase = phase > 0 ? -1 : phase - 1;
+      if (phase <= -hold) {
+        steps = maxInt(0, steps - 1);
+        phase = 0;
+      }
+    }
+    regs[R_HEAT_STEPS] = steps;
+    regs[R_HEAT_PHASE] = phase;
+  }
+  const holding = fights && ownedRank(p.upgradeMask, FAMILY_NAPALM) >= 2 && (p.focused || p.stillTicks > 0);
+  regs[R_PLANT_HOLD] = holding ? regs[R_PLANT_HOLD]! + 1 : 0;
 }
 
 /** Heat condition stamp (bps) of `steps` heat at LANCE rank `rank`: `steps × 10_000 / maxSteps` (0 below rank II). */
@@ -154,33 +204,18 @@ function isFullHeatShot(shot: V07ShotSlotView): boolean {
   return ownedRank(shot.upgradeMask, FAMILY_LANCE) >= 3;
 }
 
-/** Reach of a lane or cap under the volley's `reachBps` (Jet Lance ×1.4 focused, Scorched Earth ×0.85). */
+/** Reach of a lane or cap under the volley's `reachBps` (Jet Lance ×1.4 focused). */
 function scaledReach(baseFx: number, reachBps: number): number {
   return reachBps === BPS_ONE ? baseFx : scaleBps(baseFx, reachBps);
 }
 
-/** Per-volley primary plan of a mask in one FOCUS state: lane reach and the damage costs (both bps). */
-interface PrimaryPlan {
-  reachBps: number;
-  damageBps: number;
-}
-
 /**
- * Reach and damage scale of every primary jet `mask` fires in FOCUS state `focused`: Jet Lance +40% reach (focused),
- * Scorched Earth −15% reach (always), Heat Build / White Heat −20% damage (unfocused), Thermal Aegis −25% (always).
- * The fire path and `bossVolleyExpectation` both read it, so `E` models exactly the volley the sim fires.
+ * Reach scale (bps) of every primary jet `mask` fires in FOCUS state `focused`: Jet Lance +40% focused, else the
+ * plain reach. The fire path and `bossVolleyExpectation` both read it, so `E` models exactly the volley the sim fires.
  */
-function primaryPlan(tables: V07WeaponTables, mask: number, focused: boolean, out: PrimaryPlan): PrimaryPlan {
+function primaryReachBps(tables: V07WeaponTables, mask: number, focused: boolean): number {
   const lance = ownedRank(mask, FAMILY_LANCE);
-  let reach = BPS_ONE;
-  let damage = BPS_ONE;
-  if (lance >= 1 && focused) reach = flameParams(tables, FAMILY_LANCE, lance).reachBps ?? BPS_ONE;
-  if (ownedRank(mask, FAMILY_NAPALM) >= 1) reach = scaleBps(reach, flameParams(tables, FAMILY_NAPALM, 1).reachBps ?? BPS_ONE);
-  if (lance >= 2 && !focused) damage = LANCE_UNFOCUSED_DAMAGE_BPS;
-  if (ownedRank(mask, FAMILY_BACKDRAFT) >= 3) damage = scaleBps(damage, AEGIS_CONE_DAMAGE_BPS);
-  out.reachBps = reach;
-  out.damageBps = damage;
-  return out;
+  return lance >= 1 && focused ? flameParams(tables, FAMILY_LANCE, lance).reachBps ?? BPS_ONE : BPS_ONE;
 }
 
 /** Σ `damageSub × count` of the pilot's current tier (normalization base outside `fire`). */
@@ -405,13 +440,11 @@ function whiteHeatBurst(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, xFx: 
 }
 
 /* ------------------------------------------------------------------ */
-/* Primary tagging (reach, damage costs, heat stamp)                   */
+/* Primary tagging (reach, heat stamp)                                 */
 /* ------------------------------------------------------------------ */
 
 /** Per-volley plan read by `tagPrimary` (module scratch; set by `fire` right before the emit). `heat` is bps. */
-const FIRE_PLAN = { reachBps: BPS_ONE, damageBps: BPS_ONE, heat: 0 };
-/** Scratch for `primaryPlan` outside `fire` (expectation). */
-const PLAN_SCRATCH: PrimaryPlan = { reachBps: BPS_ONE, damageBps: BPS_ONE };
+const FIRE_PLAN = { reachBps: BPS_ONE, heat: 0 };
 
 function tagPrimary(
   _ctx: V07ShotEmitterContext,
@@ -421,10 +454,9 @@ function tagPrimary(
   emitter: ProjectileEmitterDef,
   volley: OverhaulVolleyState,
 ): void {
-  // Heat is stamped at fire time as the LANCE condition level: a jet in flight keeps the heat it left with (0
-  // unfocused / below rank II).
+  // Heat is stamped at fire time as the LANCE condition level: a jet in flight keeps the heat it left with (0 below
+  // rank II), focused or not.
   shot.conditionBps = FIRE_PLAN.heat;
-  if (FIRE_PLAN.damageBps !== BPS_ONE) shot.damageSub = scaleBps(shot.damageSub, FIRE_PLAN.damageBps);
   if (FIRE_PLAN.reachBps === BPS_ONE) return;
   shot.rangeFx = scaledReach(shot.rangeFx, FIRE_PLAN.reachBps);
   if (shot.hardRangeCapFx > 0) shot.hardRangeCapFx = scaledReach(shot.hardRangeCapFx, FIRE_PLAN.reachBps);
@@ -526,23 +558,21 @@ function aegisLinkRadiusFx(tables: V07WeaponTables, world: V07ShotEmitterContext
 /* ------------------------------------------------------------------ */
 
 /**
- * Expected boss-part SubHp × bps per volley: the nozzle fan straight up under the plan of `mask` in that FOCUS state —
- * the focused LANCE cone, the lane reach (`primaryPlan.reachBps`) and the per-jet damage costs (`damageBps`, truncated
- * per jet exactly like the fire path). `mask = 0` is the bare tier. Heat is a damage ramp, not geometry: it is the
- * shot's condition level (`bossConditionBps`, resolved per hit by the shared calibration) and never enters this model.
+ * Expected boss-part SubHp × bps per volley: the nozzle fan straight up under `mask` in that FOCUS state — the focused
+ * LANCE cone and lane reach (`primaryReachBps`). `mask = 0` is the bare tier. Heat is a damage ramp, not geometry: it is
+ * the shot's condition level (`bossConditionBps`, resolved per hit by the shared calibration) and never enters this
+ * model.
  */
 function flameFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mask: number, focused: boolean, geo: BossHitGeometry): number {
   const cap = tierDef.hardRangeCapFx ?? tables.weapons.wpn_flame.hardRangeCapFx ?? 0;
   const lanceRank = focused ? ownedRank(mask, FAMILY_LANCE) : 0;
   const cone = lanceRank >= 1 ? flameParams(tables, FAMILY_LANCE, lanceRank).coneBps ?? BPS_ONE : BPS_ONE;
-  const plan = mask === 0 ? null : primaryPlan(tables, mask, focused, PLAN_SCRATCH);
-  const reachBps = plan === null ? BPS_ONE : plan.reachBps;
-  const damageBps = plan === null ? BPS_ONE : plan.damageBps;
+  const reachBps = mask === 0 ? BPS_ONE : primaryReachBps(tables, mask, focused);
   let e = 0;
   for (const em of tierDef.emitters) {
     const spreadAng = scaleBps(em.spreadAng, cone);
     const reach = laneCenterReachFx(scaledReach(em.rangeFx, reachBps), em.speedFx, cap > 0 ? scaledReach(cap, reachBps) : 0, em.hitboxRadiusFx);
-    const dmg = damageBps === BPS_ONE ? em.damageSub : scaleBps(em.damageSub, damageBps);
+    const dmg = em.damageSub;
     const x0 = geo.cx + (em.offsetXFx ?? 0);
     for (let i = 0; i < em.count; i++) {
       const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & 1023;
@@ -573,12 +603,11 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
     volley.volleyOrdinal = p.volleyCounter;
     FLAME_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
     const tables = ctx.tables;
-    primaryPlan(tables, p.upgradeMask, p.focused, PLAN_SCRATCH);
-    FIRE_PLAN.reachBps = PLAN_SCRATCH.reachBps;
-    FIRE_PLAN.damageBps = PLAN_SCRATCH.damageBps;
-    FIRE_PLAN.heat = volley.rank0 >= 2 && p.focused ? heatConditionBps(tables, volley.rank0, heatSteps(tables, volley.rank0, p.focusHeldTicks)) : 0;
-    emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
     const regs = p.overhaulRegs;
+    syncPilotTick(ctx, p);
+    FIRE_PLAN.reachBps = primaryReachBps(tables, p.upgradeMask, p.focused);
+    FIRE_PLAN.heat = volley.rank0 >= 2 ? heatConditionBps(tables, volley.rank0, regs[R_HEAT_STEPS]!) : 0;
+    emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
     if (volley.rank1 >= 1) {
       // The flame tip: where the center jet's range ends (from the fire origin, so Phantom Echo patches follow the echo).
       const tipReach = scaledReach(params.hardRangeCapFx, FIRE_PLAN.reachBps);
@@ -590,11 +619,13 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
       if (volley.rank1 >= 2) {
         const prm = flameParams(tables, FAMILY_NAPALM, volley.rank1);
         const hold = maxInt(1, prm.stillHoldTicks ?? 20);
-        if (p.stillTicks < hold) {
-          regs[R_ANCHOR_NEXT_STILL] = hold;
-        } else if (p.stillTicks >= regs[R_ANCHOR_NEXT_STILL]!) {
-          // Standing still plants a slag anchor where the centre jet lands (the first unit in its path, boss parts
-          // included, else the flame tip); staying put keeps refreshing the same anchor.
+        const held = regs[R_PLANT_HOLD]!;
+        if (held < hold) {
+          regs[R_ANCHOR_NEXT_HOLD] = hold;
+        } else if (held >= regs[R_ANCHOR_NEXT_HOLD]!) {
+          // Holding still or holding Focus plants a slag anchor where the centre jet lands (the first unit in its
+          // path, boss parts included, else the flame tip); staying put keeps refreshing the same anchor, and a slow
+          // focused strafe lays a fresh one every `hold` ticks.
           const anchor = plantOrRefreshAnchor(
             ctx,
             p,
@@ -614,7 +645,7 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
             anchor.pierceRemaining = ANCHOR_CONTACT_PIERCE;
             ctx.emitProc(p, 'slag_anchor', anchor.x, anchor.y);
           }
-          regs[R_ANCHOR_NEXT_STILL] = p.stillTicks + hold;
+          regs[R_ANCHOR_NEXT_HOLD] = held + hold;
         }
       }
     }
@@ -686,6 +717,8 @@ export const FLAME_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   stepPilot(ctx, p) {
+    // Heat and plant hold advance every tick, fired or not (a no-op on a tick `fire` already synced).
+    syncPilotTick(ctx, p);
     const mask = p.upgradeMask;
     const rankNapalm = ownedRank(mask, FAMILY_NAPALM);
     if (rankNapalm >= 1) {

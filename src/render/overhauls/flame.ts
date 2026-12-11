@@ -1,12 +1,13 @@
-// Overhauls v3 — `wpn_flame` (HG-9 Torch Bulwark) Overhaul visuals (docs/plans/overhauls-v3.md §4). D-041 flame ramps only.
+// Overhauls v4 — `wpn_flame` (HG-9 Torch Bulwark) Overhaul visuals (docs/plans/overhauls-v4.md §3). D-041 flame ramps only.
 //
 //   NAPALM    Scorched Earth patches: ember rim over the (terrain-gated) scorch decal, glued to the scroll.
-//             Slag Anchors: a charge arc at the (−15% reach) flame tip while the local pilot holds still (the anchor
+//             Slag Anchors: a charge arc at the flame tip while the local pilot holds still or holds Focus (the anchor
 //             sprite is L5).
 //             Firewall: a flickering fire line along every link between consecutive anchors; a boss part the wall
 //             crosses (the boss condition) glows with a molten bite ring, a part with only slag on it a dimmer one.
 //   LANCE     Heat Build / White Heat: every heated jet carries a core that whitens step by step with its stamped heat
-//             (4 / 8 readable steps); a nose heat gauge fills with held Focus (local pilots), full White Heat = hot ring;
+//             (4 / 8 readable steps); a nose heat gauge (local pilots) fills with held Focus and stays up while the heat
+//             cools off unfocused (dimmer), full White Heat = hot ring;
 //             units a White Heat pilot set burning flicker white-hot. Fireball bursts are the sim's `plasma_burst`
 //             proc (the VFX layer's flame-tinted fireball pop). Everything here is translucent L4d vector work, so the
 //             opaque player-fire core coverage never moves.
@@ -28,7 +29,6 @@ const WEAPON_ID = 'wpn_flame' as const;
 const LANCE_1 = WEAPON_UPGRADES.wu_flame_lance_1.params;
 const LANCE_2 = WEAPON_UPGRADES.wu_flame_lance_2.params;
 const LANCE_3 = WEAPON_UPGRADES.wu_flame_lance_3.params;
-const NAPALM_1 = WEAPON_UPGRADES.wu_flame_napalm_1.params;
 const NAPALM_2 = WEAPON_UPGRADES.wu_flame_napalm_2.params;
 const NAPALM_3 = WEAPON_UPGRADES.wu_flame_napalm_3.params;
 const AEGIS = WEAPON_UPGRADES.wu_flame_backdraft_3.params;
@@ -45,9 +45,10 @@ const BIT = {
 const HEAT_STEP_DAMAGE_BPS = 2_500;
 const HEAT_MAX_2 = Math.max(1, Math.floor((LANCE_2.rampMaxBps ?? 10_000) / HEAT_STEP_DAMAGE_BPS));
 const HEAT_MAX_3 = Math.max(1, Math.floor((LANCE_3.rampMaxBps ?? 20_000) / HEAT_STEP_DAMAGE_BPS));
-const HEAT_HOLD_2 = Math.max(1, LANCE_2.focusHoldTicks ?? 30);
-const HEAT_HOLD_3 = Math.max(1, LANCE_3.focusHoldTicks ?? 30);
 const STILL_HOLD_TICKS = NAPALM_2.stillHoldTicks ?? 20;
+/** Sim flame registers (`p.overhaulRegs`): heat steps and plant-hold ticks (still or focused). */
+const REG_HEAT_STEPS = 2;
+const REG_PLANT_HOLD = 4;
 const LINK_HALF_WIDTH_PX = (NAPALM_3.linkWidthFx ?? 2_048) / FX_SCALE;
 /** Aegis cutter hit radius (the sim's shared orbiter radius, 3 px). */
 const AEGIS_CUTTER_RADIUS_PX = 3;
@@ -168,7 +169,6 @@ function tipReachPx(p: Readonly<PlayerState>): number {
   const cap = getWeaponTier(WEAPONS.wpn_flame, p.weaponLevel).hardRangeCapFx ?? WEAPONS.wpn_flame.hardRangeCapFx ?? 0;
   let reach = 10_000;
   if (p.focused && (p.upgradeMask & BIT.lance1) !== 0) reach = LANCE_1.reachBps ?? 10_000;
-  if ((p.upgradeMask & BIT.napalm1) !== 0) reach = Math.trunc((reach * (NAPALM_1.reachBps ?? 10_000)) / 10_000);
   return px(Math.trunc((cap * reach) / 10_000));
 }
 
@@ -199,14 +199,15 @@ function drawBossBite(frame: OverhaulRenderFrame, e: Readonly<{ x: number; y: nu
 }
 
 function drawStillCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
-  if (p.stillTicks <= 0 || p.stillTicks >= STILL_HOLD_TICKS) return;
+  const held = p.overhaulRegs[REG_PLANT_HOLD] ?? 0;
+  if (held <= 0 || held >= STILL_HOLD_TICKS) return;
   const { g, scale, colors, alpha } = frame;
   const rx = interpX(p, alpha) * scale;
   const ry = (interpY(p, alpha) - tipReachPx(p)) * scale;
   CORE.width = 1.5 * scale;
   CORE.color = colors.slagMid!.color;
   CORE.alpha = 0.7;
-  const sweep = (p.stillTicks / STILL_HOLD_TICKS) * TWO_PI;
+  const sweep = (held / STILL_HOLD_TICKS) * TWO_PI;
   g.moveTo(rx, ry - 6 * scale).arc(rx, ry, 6 * scale, -Math.PI / 2, -Math.PI / 2 + sweep).stroke(CORE);
 }
 
@@ -216,17 +217,20 @@ function heatMax(mask: number): number {
   return (mask & BIT.lance2) !== 0 ? HEAT_MAX_2 : 0;
 }
 
-/** Live heat of a focused pilot (mirrors the sim's fire-time stamp). */
+/** Live heat of the pilot (the sim's heat register, which the next volley stamps). */
 function pilotHeat(p: Readonly<PlayerState>, max: number): number {
-  if (!p.focused || max === 0) return 0;
-  const hold = (p.upgradeMask & BIT.lance3) !== 0 ? HEAT_HOLD_3 : HEAT_HOLD_2;
-  return Math.min(max, Math.floor(p.focusHeldTicks / hold));
+  if (max === 0) return 0;
+  return Math.max(0, Math.min(max, p.overhaulRegs[REG_HEAT_STEPS] ?? 0));
 }
 
-/** Nose heat gauge (local pilots): one pip per heat step, ember → white-hot; full White Heat adds a hot ring. */
+/**
+ * Nose heat gauge (local pilots): one pip per heat step, ember → white-hot; full White Heat adds a hot ring. It shows
+ * while Focus is held and, dimmer, while unfocused heat is cooling off (one step per `focusHoldTicks`).
+ */
 function drawHeatGauge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, max: number): void {
-  if (!p.focused) return;
   const heat = pilotHeat(p, max);
+  if (!p.focused && heat === 0) return;
+  const dim = p.focused ? 1 : 0.6;
   const { g, scale, colors, alpha } = frame;
   const rx = interpX(p, alpha) * scale;
   const ry = (interpY(p, alpha) - 14) * scale;
@@ -235,13 +239,13 @@ function drawHeatGauge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, max
   for (let k = 0; k < max; k++) {
     const lit = k < heat;
     FILL.color = lit && heat === max ? colors.sparkHot!.color : lit ? colors.torchEmberHot!.color : colors.torchEmber!.color;
-    FILL.alpha = lit ? 0.85 : 0.25;
+    FILL.alpha = (lit ? 0.85 : 0.25) * dim;
     g.rect(x0 + k * pitch * scale, ry, 2 * scale, 2 * scale).fill(FILL);
   }
   if (heat === max && (p.upgradeMask & BIT.lance3) !== 0) {
     CORE.width = scale;
     CORE.color = colors.sparkHot!.color;
-    CORE.alpha = frame.reducedFlash ? 0.5 : 0.4 + 0.2 * ((frame.vfxTick >> 2) & 1);
+    CORE.alpha = (frame.reducedFlash ? 0.5 : 0.4 + 0.2 * ((frame.vfxTick >> 2) & 1)) * dim;
     g.circle(rx, ry - 4 * scale, 4 * scale).stroke(CORE);
   }
 }

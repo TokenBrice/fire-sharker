@@ -1,17 +1,18 @@
 /**
- * Overhauls v3 — HG-9 Torch Bulwark (`wpn_flame`) Overhauls (docs/plans/overhauls-v3.md §4), driven through the real
- * `stepWorld` on a quiet Core S1 (no stage events):
+ * Overhauls v4 — HG-9 Torch Bulwark (`wpn_flame`) Overhauls (docs/plans/overhauls-v4.md §3 on the v3 cards of
+ * docs/plans/overhauls-v3.md §4), driven through the real `stepWorld` on a quiet Core S1 (no stage events):
  *
- *   LANCE     Jet Lance (focused cone / reach / pierce; unfocused = bare) · Heat Build +25% ramp, dump on release, kept
- *             through Afterburner dashes and Strafe Rails, cost: unfocused jets −20% · White Heat +200%, ignition,
- *             fireball bursts and their chain cap · heat is the boss condition (floor → peak).
- *   NAPALM    Scorched Earth 240 t / 28 px patches JAM ground (never air, never a boss core), cost: reach −15% · Slag
- *             Anchors (20 t still, sticks to the first unit in the jet, ×2 pulse) · Firewall links (50% slow field, air
- *             ignition) and the walled-boss condition.
+ *   LANCE     Jet Lance (focused cone / reach / pierce; unfocused = bare) · Heat Build +25% ramp that cools one step per
+ *             30 t unfocused (a short release costs nothing), kept through Afterburner dashes and Strafe Rails, no
+ *             unfocused cost · White Heat +200%, ignition, fireball bursts and their chain cap · heat is the boss
+ *             condition (floor → peak).
+ *   NAPALM    Scorched Earth 240 t / 28 px patches JAM ground (never air, never a boss core), full reach · Slag
+ *             Anchors (20 t still or focused, sticks to the first unit in the jet, ×2 pulse; a slow focused strafe lays
+ *             a trail) · Firewall links (50% slow field, air ignition) and the walled-boss condition.
  *   BACKDRAFT Ordnance Cutter (cut on touch + 24 px air burst) · Return to Sender (full-volley reflect + mine burst) ·
- *             Thermal Aegis Ring (40 px, JAM on touch, partner midpoint, ring-on-boss condition), cost: jets −25%.
- *   Floor / peak boss band of every end build in both FOCUS states, `bossVolleyExpectation` cost model, condition
- *   blend, two-run determinism.
+ *             Thermal Aegis Ring (40 px, JAM on touch, partner midpoint, ring-on-boss condition), full cone.
+ *   Floor / peak boss band of every end build in both FOCUS states (floor ≥ 1.00×), `bossVolleyExpectation` (no cost
+ *   left to model), condition blend, a downed pilot's heat / plant hold reset, two-run determinism.
  */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
@@ -81,6 +82,10 @@ const PLAYER_X_PX = 135;
 const PLAYER_Y_PX = 346;
 const FIRE = INPUT_BIT.FIRE;
 const FOCUS = INPUT_BIT.FIRE | INPUT_BIT.FOCUS;
+/** Torch registers (`src/sim/systems/weapons/flame.ts`): heat steps, heat phase, plant-hold ticks. */
+const REG_HEAT = 2;
+const REG_HEAT_PHASE = 3;
+const REG_PLANT_HOLD = 4;
 
 function makeWorld(mask: number, level: WeaponLevel = 6, partner: WeaponId | null = null, partnerMask = 0): WorldState {
   const init = createV07WorldInit({ seed: 7, sectorId: 'sec_1_emerald_foothills', weapons: ['wpn_flame', partner], startWeaponLevel: level, registry: QUIET });
@@ -206,7 +211,7 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     expect(sig(white)).toEqual(sig(jet));
   });
 
-  it('Heat Build: every 30 t of unbroken Focus stamps one more heat step on the jet (max 4); releasing FOCUS dumps it', () => {
+  it('Heat Build: every 30 t of held Focus stamps one more heat step on the jet (max 4); each 30 t unfocused cools one', () => {
     const world = makeWorld(fam(LANCE, 2));
     const heat = (shots: PlayerShotSlot[]) => [...new Set(shots.map((s) => heatOf(s, 4)))];
     expect(heat(volleyAt(world, FOCUS))).toEqual([0]);
@@ -217,9 +222,20 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     expect(heat(volleyAt(world, FOCUS))).toEqual([2]);
     step(world, FOCUS, 0, 200);
     expect(heat(volleyAt(world, FOCUS))).toEqual([4]);
-    // Unfocused fire carries no heat, and the release dumps it: Focus starts again from 0.
+    // Releasing FOCUS no longer dumps heat: unfocused jets carry it, and it cools one step per 30 t unfocused.
+    expect(heat(volleyAt(world, FIRE))).toEqual([4]);
+    step(world, FIRE, 0, 28);
+    expect(heat(volleyAt(world, FIRE))).toEqual([3]);
+    step(world, 0, 0, 29);
+    expect(heat(volleyAt(world, FIRE))).toEqual([2]);
+    // Focus again: the cooling phase restarts and heat climbs from where it was.
+    expect(heat(volleyAt(world, FOCUS))).toEqual([2]);
+    step(world, FOCUS, 0, 28);
+    expect(heat(volleyAt(world, FOCUS))).toEqual([3]);
+    // A long release cools all the way to 0 and stays there.
+    step(world, FIRE, 0, 400);
     expect(heat(volleyAt(world, FIRE))).toEqual([0]);
-    expect(heat(volleyAt(world, FOCUS))).toEqual([0]);
+    expect(world.players[0].overhaulRegs[REG_HEAT]).toBe(0);
     // Jet Lance alone never builds heat.
     const jet = makeWorld(fam(LANCE, 1));
     step(jet, FOCUS, 0, 200);
@@ -272,20 +288,21 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     expect(ratio).toBeLessThan(2.05);
   });
 
-  it('Heat Build cost: every unfocused jet deals 80% (stage damage); focused jets and Jet Lance unfocused stay whole', () => {
+  it('no unfocused cost: Heat Build / White Heat jets fired without Focus deal the bare damage, and leftover heat adds to them', () => {
     const dmg = (shots: PlayerShotSlot[]) => shots.map((s) => s.damageSub).sort((a, b) => a - b);
     const bare = volleyAt(makeWorld(0), FIRE);
-    expect(dmg(volleyAt(makeWorld(fam(LANCE, 1)), FIRE))).toEqual(dmg(bare));
-    for (const mask of [fam(LANCE, 2), fam(LANCE, 3)]) {
-      expect(dmg(volleyAt(makeWorld(mask), FIRE)), `${mask}`).toEqual(dmg(bare).map((d) => Math.trunc((d * 8_000) / BPS_ONE)));
+    for (const mask of [fam(LANCE, 1), fam(LANCE, 2), fam(LANCE, 3)]) {
+      expect(dmg(volleyAt(makeWorld(mask), FIRE)), `${mask}`).toEqual(dmg(bare));
       expect(dmg(volleyAt(makeWorld(mask), FOCUS)), `${mask}`).toEqual(dmg(bare));
     }
-    // Live: the unfocused Heat Build cone lands ~80% of the bare cone on a stage target.
-    const dealt = (mask: number): number => {
+    // Live: the never-focused Heat Build cone lands exactly the bare cone on a stage target; with heat built first
+    // and Focus released, the unfocused cone still burns hotter than bare while the heat cools.
+    const dealt = (mask: number, preFocusTicks: number): number => {
       const world = makeWorld(mask);
+      step(world, FOCUS, 0, preFocusTicks);
       const target = spawnEnemy(world, PLAYER_X_PX, PLAYER_Y_PX - 80, 'air', 2_000_000_000, 10);
       let measured = 0;
-      for (let t = 0; t < 120; t++) {
+      for (let t = 0; t < 60; t++) {
         const before = target.hpSub;
         step(world, FIRE);
         measured += before - target.hpSub;
@@ -293,10 +310,11 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
       }
       return measured;
     };
-    expect(dealt(fam(LANCE, 2)) / dealt(0)).toBeCloseTo(0.8, 2);
+    expect(dealt(fam(LANCE, 2), 0) / dealt(0, 0)).toBeCloseTo(1, 3);
+    expect(dealt(fam(LANCE, 2), 200) / dealt(0, 200)).toBeGreaterThan(1.5);
   });
 
-  it('Afterburner: a dash with FOCUS held keeps the heat; a dash without FOCUS dumps it', () => {
+  it('Afterburner: a dash with FOCUS held keeps the heat; a short dash without FOCUS costs nothing (under 30 t)', () => {
     const run = (dashInput: number): { dashed: boolean; heat: number } => {
       const world = makeWorld(fam(LANCE, 3));
       const p = world.players[0];
@@ -310,7 +328,19 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
       return { dashed, heat: heatOf(volleyAt(world, FOCUS)[0]!, 8) };
     };
     expect(run(FOCUS)).toEqual({ dashed: true, heat: 8 });
-    expect(run(FIRE)).toEqual({ dashed: true, heat: 0 });
+    expect(run(FIRE)).toEqual({ dashed: true, heat: 8 });
+  });
+
+  it('White Heat: a 1 s unfocused dodge costs 2 of 8 heat steps; the same time focused builds them back', () => {
+    const world = makeWorld(fam(LANCE, 3));
+    const p = world.players[0];
+    step(world, FOCUS, 0, 260);
+    expect(p.overhaulRegs[REG_HEAT]).toBe(8);
+    step(world, FIRE | INPUT_BIT.LEFT, 0, 60);
+    expect(p.overhaulRegs[REG_HEAT]).toBe(6);
+    expect(heatOf(volleyAt(world, FIRE)[0]!, 8)).toBe(6);
+    step(world, FOCUS, 0, 60);
+    expect(p.overhaulRegs[REG_HEAT]).toBe(8);
   });
 
   it('Strafe Rails: a focused full-speed strafe keeps the heat', () => {
@@ -510,7 +540,7 @@ describe('wpn_flame LANCE III — White Heat', () => {
 describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => {
   it('Scorched Earth: flames leave 240 t, 28 px burning-ground patches that JAM ground units inside, never air', () => {
     const world = makeWorld(fam(NAPALM, 1));
-    const cap = Math.trunc((getWeaponTier(QUIET.weapons.wpn_flame, 6).hardRangeCapFx! * 8_500) / BPS_ONE);
+    const cap = getWeaponTier(QUIET.weapons.wpn_flame, 6).hardRangeCapFx!;
     step(world, FIRE);
     const p = world.players[0];
     const tipYPx = (p.y - cap) / PX;
@@ -561,15 +591,14 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(enemyJammedAt(core, coreWorld.tick)).toBe(false);
   });
 
-  it('Scorched Earth cost: every jet reaches 15% less, focused and unfocused (Jet Lance ×1.4 then ×0.85)', () => {
+  it('Scorched Earth keeps the full reach, focused and unfocused (Jet Lance ×1.4 only)', () => {
     const cap = getWeaponTier(QUIET.weapons.wpn_flame, 6).hardRangeCapFx!;
     const caps = (shots: PlayerShotSlot[]) => [...new Set(shots.map((s) => s.hardRangeCapFx))];
     expect(caps(volleyAt(makeWorld(0), FIRE))).toEqual([cap]);
-    expect(caps(volleyAt(makeWorld(fam(NAPALM, 1)), FIRE))).toEqual([Math.trunc((cap * 8_500) / BPS_ONE)]);
-    expect(caps(volleyAt(makeWorld(fam(NAPALM, 1)), FOCUS))).toEqual([Math.trunc((cap * 8_500) / BPS_ONE)]);
-    const jetScorch = Math.trunc((cap * Math.trunc((14_000 * 8_500) / BPS_ONE)) / BPS_ONE);
-    expect(caps(volleyAt(makeWorld(fam(LANCE, 1) | fam(NAPALM, 1)), FOCUS))).toEqual([jetScorch]);
-    // A unit just past the shortened reach is safe from the Scorched Earth jet; the plain Torch burns it.
+    expect(caps(volleyAt(makeWorld(fam(NAPALM, 1)), FIRE))).toEqual([cap]);
+    expect(caps(volleyAt(makeWorld(fam(NAPALM, 3)), FOCUS))).toEqual([cap]);
+    expect(caps(volleyAt(makeWorld(fam(LANCE, 1) | fam(NAPALM, 1)), FOCUS))).toEqual([Math.trunc((cap * 14_000) / BPS_ONE)]);
+    // A unit near the end of the plain reach burns under Scorched Earth exactly as under the plain Torch.
     const reachTest = (mask: number): number => {
       const world = makeWorld(mask);
       const target = spawnEnemy(world, PLAYER_X_PX, PLAYER_Y_PX - 238, 'air', 2_000_000_000, 4);
@@ -580,7 +609,7 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
       return target.maxHpSub - target.hpSub;
     };
     expect(reachTest(0)).toBeGreaterThan(0);
-    expect(reachTest(fam(NAPALM, 1))).toBe(0);
+    expect(reachTest(fam(NAPALM, 1))).toBe(reachTest(0));
   });
 
   it('Slag Anchors: 20 t standing still plants one ×2-pulse anchor at the flame tip (refreshed while still); moving does not', () => {
@@ -592,7 +621,7 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(anchors).toHaveLength(1);
     // The slag pulse is ×2 the shared anchor pulse (15% → 30% of the tier volley).
     expect(anchors[0]!.damageSub).toBe(Math.trunc((tierTotal(6) * 3_000) / BPS_ONE));
-    const cap = Math.trunc((getWeaponTier(QUIET.weapons.wpn_flame, 6).hardRangeCapFx! * 8_500) / BPS_ONE);
+    const cap = getWeaponTier(QUIET.weapons.wpn_flame, 6).hardRangeCapFx!;
     expect(anchors[0]!.x).toBe(world.players[0].x);
     expect(anchors[0]!.y).toBe(world.players[0].y - cap);
     expect(anchors[0]!.isShrapnel).toBe(true);
@@ -601,10 +630,38 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     step(world, FIRE, 0, 120);
     expect(plantedAnchors(world)).toHaveLength(1);
     expect(enemyJammedAt(ground, world.tick)).toBe(true);
-    // Strafing never plants.
+    // Unfocused strafing never plants.
     const mover = makeWorld(fam(NAPALM, 2));
     for (let t = 0; t < 90; t++) step(mover, FIRE | ((t >> 3) & 1 ? INPUT_BIT.LEFT : INPUT_BIT.RIGHT));
     expect(plantedAnchors(mover)).toHaveLength(0);
+  });
+
+  it('Slag Anchors: holding Focus plants too, so a slow focused strafe lays a trail (cap 4); a moving release restarts the count', () => {
+    const world = makeWorld(fam(NAPALM, 2));
+    const p = world.players[0];
+    // Start on the right so ~110 t of focused strafing left never reaches the wall.
+    p.x = p.prevX = fxFromInt(250);
+    step(world, FOCUS | INPUT_BIT.LEFT, 0, 18);
+    expect(plantedAnchors(world)).toHaveLength(0);
+    expect(p.stillTicks).toBe(0);
+    step(world, FOCUS | INPUT_BIT.LEFT, 0, 10);
+    expect(plantedAnchors(world)).toHaveLength(1);
+    // Keep strafing focused: a fresh anchor every 20 t, each where the jet lands at that moment.
+    step(world, FOCUS | INPUT_BIT.LEFT, 0, 40);
+    const trail = plantedAnchors(world).sort((a, b) => a.spawnedTick - b.spawnedTick);
+    expect(trail).toHaveLength(3);
+    for (let i = 1; i < trail.length; i++) expect(trail[i]!.x).toBeLessThan(trail[i - 1]!.x);
+    step(world, FOCUS | INPUT_BIT.LEFT, 0, 40);
+    expect(plantedAnchors(world)).toHaveLength(4);
+    expect(p.x).toBeGreaterThan(fxFromInt(60));
+    // Moving without Focus drops the hold at once.
+    step(world, FIRE | INPUT_BIT.LEFT);
+    expect(p.overhaulRegs[REG_PLANT_HOLD]).toBe(0);
+    // Firewall links the focused trail: one slow-field segment per pair of consecutive anchors.
+    const wall = makeWorld(fam(NAPALM, 3));
+    step(wall, FOCUS | INPUT_BIT.RIGHT, 0, 70);
+    expect(plantedAnchors(wall)).toHaveLength(3);
+    expect(wall.slowFields.filter((f) => f.active && f.ownerPilot === 0)).toHaveLength(2);
   });
 
   it('Slag Anchors: the slag sticks to the first unit in the centre jet (boss parts included), not past it', () => {
@@ -715,6 +772,23 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(watch(downed.world, downed.a, downed.b, true)).toEqual({ anchors: 0, fields: 0, airHit: 0, burning: false, jammed: false });
     // The partner flies on untouched.
     expect(downed.world.players[1].status).toBe('Alive');
+  });
+
+  it('a downed Torch drops its heat and plant hold; back Alive, both build again from 0', () => {
+    const world = makeWorld(fam(LANCE, 3) | fam(NAPALM, 2), 6, 'wpn_spread');
+    const p = world.players[0];
+    step(world, FOCUS, 0, 250);
+    expect(p.overhaulRegs[REG_HEAT]).toBe(8);
+    expect(p.overhaulRegs[REG_PLANT_HOLD]).toBe(250);
+    p.status = 'DownedBeacon';
+    p.beacon.remainingTicks = 10_000;
+    step(world, FOCUS);
+    expect([p.overhaulRegs[REG_HEAT], p.overhaulRegs[REG_HEAT_PHASE], p.overhaulRegs[REG_PLANT_HOLD]]).toEqual([0, 0, 0]);
+    step(world, FOCUS, 0, 40);
+    expect([p.overhaulRegs[REG_HEAT], p.overhaulRegs[REG_PLANT_HOLD]]).toEqual([0, 0]);
+    p.status = 'Alive';
+    step(world, FOCUS, 0, 30);
+    expect([p.overhaulRegs[REG_HEAT], p.overhaulRegs[REG_PLANT_HOLD]]).toEqual([1, 30]);
   });
 });
 
@@ -837,16 +911,26 @@ describe('wpn_flame BACKDRAFT — Ordnance Cutter / Return to Sender / Thermal A
     expect(gun.jamUntilTick - jammedAt).toBeLessThanOrEqual(40);
   });
 
-  it('Thermal Aegis cost: every forward jet deals 75%, focused and unfocused', () => {
+  it('Thermal Aegis keeps the full forward cone: every jet deals the bare damage, focused and unfocused', () => {
     const dmg = (shots: PlayerShotSlot[]) => shots.map((s) => s.damageSub).sort((a, b) => a - b);
     const bare = dmg(volleyAt(makeWorld(0), FIRE));
-    const cut = bare.map((d) => Math.trunc((d * 7_500) / BPS_ONE));
-    expect(dmg(volleyAt(makeWorld(fam(BACKDRAFT, 3)), FIRE))).toEqual(cut);
-    expect(dmg(volleyAt(makeWorld(fam(BACKDRAFT, 3)), FOCUS))).toEqual(cut);
-    expect(dmg(volleyAt(makeWorld(fam(BACKDRAFT, 2)), FIRE))).toEqual(bare);
-    // Stacked with the Heat Build cost unfocused: 0.8 × 0.75.
-    const both = bare.map((d) => Math.trunc((d * 6_000) / BPS_ONE));
-    expect(dmg(volleyAt(makeWorld(fam(BACKDRAFT, 3) | fam(LANCE, 2)), FIRE))).toEqual(both);
+    expect(dmg(volleyAt(makeWorld(fam(BACKDRAFT, 3)), FIRE))).toEqual(bare);
+    expect(dmg(volleyAt(makeWorld(fam(BACKDRAFT, 3)), FOCUS))).toEqual(bare);
+    expect(dmg(volleyAt(makeWorld(fam(BACKDRAFT, 3) | fam(LANCE, 2)), FIRE))).toEqual(bare);
+    // Live: the Aegis Torch's forward cone lands exactly the bare cone on a stage target out of the ring's reach.
+    const dealt = (mask: number): number => {
+      const world = makeWorld(mask);
+      const target = spawnEnemy(world, PLAYER_X_PX, PLAYER_Y_PX - 120, 'air', 2_000_000_000, 10);
+      let measured = 0;
+      for (let t = 0; t < 90; t++) {
+        const before = target.hpSub;
+        step(world, FIRE);
+        measured += before - target.hpSub;
+        pin(target, PLAYER_X_PX, PLAYER_Y_PX - 120);
+      }
+      return measured;
+    };
+    expect(dealt(fam(BACKDRAFT, 3))).toBe(dealt(0));
   });
 });
 
@@ -928,7 +1012,7 @@ describe('wpn_flame boss band and calibration model', () => {
   const geo = { cx: fxFromInt(135), cy: fxFromInt(346), tx: fxFromInt(135), ty: fxFromInt(206), tr: fxFromInt(20) };
   const handler = WEAPON_BEHAVIORS.wpn_flame;
 
-  it('bossVolleyExpectation: mask 0 is the bare fan in both FOCUS states; costs and the focused jet are modeled, nothing else', () => {
+  it('bossVolleyExpectation: mask 0 is the bare fan in both FOCUS states; only the focused jet is modeled (no costs left)', () => {
     // A wide part at 60 px that every lane of every tier reaches (so the model is the plain per-lane damage sum).
     const wide = { ...geo, ty: fxFromInt(286), tr: fxFromInt(120) };
     for (const level of [1, 2, 3, 4, 5, 6] as const) {
@@ -943,16 +1027,18 @@ describe('wpn_flame boss band and calibration model', () => {
         return e;
       };
       expect(bare).toBe(costed(BPS_ONE));
+      // A part at the edge of the plain reach (Scorched Earth no longer shortens it) and a near one.
+      const far = { ...geo, ty: fxFromInt(346 - 230), tr: fxFromInt(12) };
       for (let mask = 1; mask <= UPGRADE_MASK_ALL; mask++) {
         if (!isLegalUpgradeMask(mask)) continue;
-        // Unfocused: Heat Build ×0.8 and Aegis ×0.75 (Scorched Earth's −15% reach still reaches a 140 px part).
-        let bps = BPS_ONE;
-        if ((mask & fam(LANCE, 2)) === fam(LANCE, 2)) bps = 8_000;
-        if ((mask & fam(BACKDRAFT, 3)) === fam(BACKDRAFT, 3)) bps = Math.trunc((bps * 7_500) / BPS_ONE);
-        expect(handler.bossVolleyExpectation(TABLES, tier, level, mask, wide, false), `${mask} Lv${level}`).toBe(costed(bps));
+        // Unfocused, every card fires the bare fan: no damage scale, no reach cut.
+        expect(handler.bossVolleyExpectation(TABLES, tier, level, mask, wide, false), `${mask} Lv${level}`).toBe(costed(BPS_ONE));
+        for (const g of [geo, far]) {
+          expect(handler.bossVolleyExpectation(TABLES, tier, level, mask, g, false), `${mask} Lv${level}`).toBe(handler.bossVolleyExpectation(TABLES, tier, level, 0, g, false));
+        }
         if ((mask & fam(LANCE, 1)) === 0) {
-          const focusBps = (mask & fam(BACKDRAFT, 3)) === fam(BACKDRAFT, 3) ? 7_500 : BPS_ONE;
-          expect(handler.bossVolleyExpectation(TABLES, tier, level, mask, wide, true), `${mask} Lv${level}`).toBe(costed(focusBps));
+          expect(handler.bossVolleyExpectation(TABLES, tier, level, mask, wide, true), `${mask} Lv${level}`).toBe(costed(BPS_ONE));
+          expect(handler.bossVolleyExpectation(TABLES, tier, level, mask, far, true), `${mask} Lv${level}`).toBe(handler.bossVolleyExpectation(TABLES, tier, level, 0, far, true));
         }
       }
       // Heat is a damage ramp, not geometry: every LANCE rank models the same focused jet.
@@ -963,12 +1049,17 @@ describe('wpn_flame boss band and calibration model', () => {
     }
   });
 
-  it('every legal mask declares floor and peak in [0.945×, 1.58×] (the TTK-safe floor); every end build sits in [0.85×, 1.60×]', () => {
+  it('every card floors at >= 0; every legal mask declares floor and peak in [1.00×, 1.58×] (v4: never under the plain Torch)', () => {
+    for (const card of Object.values(WEAPON_UPGRADES)) {
+      if (card.weaponId !== 'wpn_flame') continue;
+      expect(card.bossFloorDeltaBps, card.id).toBeGreaterThanOrEqual(0);
+      expect(card.bossPeakDeltaBps, card.id).toBeGreaterThanOrEqual(card.bossFloorDeltaBps);
+    }
     for (let mask = 1; mask <= UPGRADE_MASK_ALL; mask++) {
       if (!isLegalUpgradeMask(mask)) continue;
       const floor = BPS_ONE + declaredBossFloorDeltaBps('wpn_flame', mask);
       const peak = BPS_ONE + declaredBossPeakDeltaBps('wpn_flame', mask);
-      expect(floor, `${mask} floor`).toBeGreaterThanOrEqual(9_450);
+      expect(floor, `${mask} floor`).toBeGreaterThanOrEqual(BPS_ONE);
       expect(peak, `${mask} peak`).toBeLessThanOrEqual(15_800);
       expect(floor, `${mask}`).toBeLessThanOrEqual(peak);
       expect(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', mask), `${mask} live floor`).toBe(floor);
@@ -978,10 +1069,11 @@ describe('wpn_flame boss band and calibration model', () => {
     const range = (masks: number[], f: (m: number) => number) => [Math.min(...masks.map(f)), Math.max(...masks.map(f))];
     const fl = (m: number) => BPS_ONE + declaredBossFloorDeltaBps('wpn_flame', m);
     const pk = (m: number) => BPS_ONE + declaredBossPeakDeltaBps('wpn_flame', m);
-    // §4: White Heat 0.95× → 1.55×, Firewall 0.90× → 1.45× (floor raised for the TTK ceiling), Aegis 0.85× → 1.00× (same).
-    expect([range(capstones(LANCE), fl), range(capstones(LANCE), pk)]).toEqual([[9_500, 9_700], [15_300, 15_500]]);
-    expect([range(capstones(NAPALM), fl), range(capstones(NAPALM), pk)]).toEqual([[9_450, 9_950], [14_200, 15_800]]);
-    expect([range(capstones(BACKDRAFT), fl), range(capstones(BACKDRAFT), pk)]).toEqual([[9_450, 9_950], [10_300, 11_900]]);
+    // v4 §3: White Heat 1.00× → 1.55×, Firewall 1.00× → 1.45×, Aegis 1.00× → ~1.05× (each plus the other families'
+    // unconditional shares: Jet Lance +5%, Slag Anchors / Return to Sender +2%; Heat Build's peak tops the range).
+    expect([range(capstones(LANCE), fl), range(capstones(LANCE), pk)]).toEqual([[10_500, 10_700], [15_300, 15_500]]);
+    expect([range(capstones(NAPALM), fl), range(capstones(NAPALM), pk)]).toEqual([[10_400, 10_700], [14_200, 15_800]]);
+    expect([range(capstones(BACKDRAFT), fl), range(capstones(BACKDRAFT), pk)]).toEqual([[10_400, 10_700], [11_050, 12_650]]);
   });
 
   it('LANCE condition: heat is stamped at fire time and the boss ramp runs floor → peak with it (no hit-time refinement)', () => {
@@ -1068,8 +1160,8 @@ describe('wpn_flame boss band and calibration model', () => {
     const p = world.players[0] as unknown as V07PilotWeaponView;
     const shot = volleyAt(world, FIRE)[0]! as V07ShotSlotView;
     const part = bossPart(world, 30, 40);
-    const swingLance = 1_800;
-    const swingNapalm = 4_550;
+    const swingLance = 1_300;
+    const swingNapalm = 3_800;
     for (const heat of [0, 2, 4]) {
       setHeat(shot, heat, 4);
       const c = handler.bossConditionBps!(ctx, p, shot, part);
@@ -1080,14 +1172,33 @@ describe('wpn_flame boss band and calibration model', () => {
     }
   });
 
-  it('live boss ramp: unfocused (heat 0) LANCE II / III land their floor; held Focus climbs to the peak', () => {
+  it('live boss ramp: never-focused (heat 0) LANCE II / III land their floor (>= 1.00×, no cost); held Focus climbs to the peak', () => {
     for (const mask of [fam(LANCE, 2), fam(LANCE, 3)]) {
       const free = bossDamage(mask, 140, false) / bossDamage(0, 140, false);
+      expect(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', mask)).toBe(10_500);
       expect(free, `${mask}`).toBeCloseTo(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', mask) / BPS_ONE, 2);
     }
     const jet = bossDamage(fam(LANCE, 1), 140, true);
     expect(bossDamage(fam(LANCE, 3), 140, true)).toBeGreaterThan(jet * 1.15);
   }, 30_000);
+
+  it('boss: an unfocused jet fired while heat cools carries that heat to the boss ramp (the release is not a reset)', () => {
+    const mask = fam(LANCE, 3);
+    const world = makeWorld(mask);
+    const ctx = { world, tables: TABLES } as unknown as V07ShotEmitterContext;
+    const p = world.players[0] as unknown as V07PilotWeaponView;
+    const part = bossPart(world, 300, 20);
+    step(world, FOCUS, 0, 260);
+    const hot = volleyAt(world, FIRE)[0]! as V07ShotSlotView;
+    expect(hot.conditionBps).toBe(BPS_ONE);
+    expect(overhaulBossConditionDamageSub(ctx, handler, p, hot, part, 12_200)).toBe(12_200);
+    step(world, FIRE, 0, 60);
+    const cooler = volleyAt(world, FIRE)[0]! as V07ShotSlotView;
+    expect(heatOf(cooler, 8)).toBe(6);
+    const level = overhaulBossTargetBps(TABLES, 'wpn_flame', mask, cooler.conditionBps);
+    expect(level).toBeGreaterThan(overhaulBossFloorTargetBps(TABLES, 'wpn_flame', mask));
+    expect(overhaulBossConditionDamageSub(ctx, handler, p, cooler, part, 12_200)).toBe(Math.trunc((12_200 * level) / overhaulBossPeakTargetBps(TABLES, 'wpn_flame', mask)));
+  });
 
   it.each([
     ['White Heat + Napalm II', fam(LANCE, 3) | fam(NAPALM, 2)],
@@ -1096,7 +1207,8 @@ describe('wpn_flame boss band and calibration model', () => {
     ['Firewall + Backdraft II', fam(NAPALM, 3) | fam(BACKDRAFT, 2)],
     ['Aegis + Heat Build', fam(BACKDRAFT, 3) | fam(LANCE, 2)],
     ['Aegis + Napalm II', fam(BACKDRAFT, 3) | fam(NAPALM, 2)],
-  ])('%s realizes its declared floor and peak (±3%%, inside [0.85×, 1.60×]) in both FOCUS states', (_label, mask) => {
+    ['Scorched Earth + Ordnance Cutter', fam(NAPALM, 1) | fam(BACKDRAFT, 1)],
+  ])('%s realizes its declared floor and peak (±3%%, inside [1.00×, 1.60×]) in both FOCUS states', (_label, mask) => {
     for (const [state, condition] of [
       ['floor', 0],
       ['peak', BPS_ONE],
@@ -1106,7 +1218,7 @@ describe('wpn_flame boss band and calibration model', () => {
         for (const dist of [60, 140]) {
           const ratio = withCondition(condition, () => bossDamage(mask, dist, focused) / bossDamage(0, dist, focused));
           const tag = `${state} focused=${focused} @${dist}px`;
-          expect(ratio, tag).toBeGreaterThanOrEqual(0.85);
+          expect(ratio, tag).toBeGreaterThanOrEqual(1);
           expect(ratio, tag).toBeLessThanOrEqual(1.6);
           expect(Math.abs(ratio - target), `${tag} ratio ${ratio.toFixed(3)} vs ${target}`).toBeLessThan(0.03);
         }
