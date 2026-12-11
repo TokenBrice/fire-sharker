@@ -74,7 +74,7 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Strafe Prism',
         subtitle: 'Bending beam',
-        summary: 'Unfocused, the beam bends up to 30° into your strafe and sweeps the screen.',
+        summary: 'Unfocused, side beams bend up to 30° into your strafe and sweep; the core beam stays straight.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 800,
         primitive: 'standard',

@@ -10,7 +10,7 @@
  *                  discharges a ×4 slug (4 full rail volleys) from the next focused volley; the slug pierces every boss
  *                  part in line and hits the core through live hardpoints (`coreArmorBypass`, D-072). A downed pilot's
  *                  charge drops to 0.
- *   REFR  (FLIGHT) I Strafe Prism: unfocused lanes bend up to ±30° with `steerBps` →
+ *   REFR  (FLIGHT) I Strafe Prism: unfocused side lanes bend up to ±30° with `steerBps` (the core lane stays straight) →
  *                  II Prism Split: a lane's first hit splits into two ±25° non-boss rays that split once more (≤ 24) →
  *                  III Mirror Walls: lanes and rays bounce twice off the side walls, +50% after a bounce; co-op, a lane
  *                  entering the partner's plane fans into 5 non-boss rays from the partner.
@@ -32,10 +32,15 @@
  * Fire-time stamp (`conditionBps`): focused shots carry 10_000, unfocused lanes carry 10_000 when the plane was moving
  * (0 when still for `stillHoldTicks`; the still state only selects the REFR boss floor, it never lowers damage).
  *
+ * Strafe Prism lean (W10d): the core lane never leans, so a leaned volley still lands the plain beam on the part ahead;
+ * the shared `E` models straight lanes, so `hitDamageSub` scales a leaned volley's boss hits by `E(straight) / E(leaned)`
+ * on the hit geometry (`leanBossFactorBps`) and the volley realizes `T × bare` wherever its core lands.
+ *
  * regs: 0 = Harmonic Lock held target (`(uid + 1) × HELD_PACK + held ticks`, 0 = none), 1 = Rail Cannon charge ticks
  *       (paused while unfocused), 2 = tick of the last focused rail volley + 1 (0 = none), 3..7 = Tesla nodes
  *       (`packNode`, 0 = empty).
- * Prism rays use `tendrilIdx` as their split generation (`RAY_SPLITS` splits once more, `RAY_FINAL` never does).
+ * Prism rays use `tendrilIdx` as their split generation (`RAY_SPLITS` splits once more, `RAY_FINAL` never does); primary
+ * lanes of a leaned volley carry `LEAN_TAG + lean` there (straight lanes keep the spawn default −1).
  */
 import { getWeaponTier, type WeaponTierDef } from '@content/types';
 import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
@@ -117,6 +122,11 @@ const NODE_MERGE_RADIUS_FX = 4_096;
 const LINK_SLOW_HALF_WIDTH_FX = 2_048;
 /** At most this many slow fields per pilot per tick (the world holds 8, shared with the partner). */
 const PILOT_SLOW_FIELD_CAP = 4;
+/** Strafe Prism: a leaned volley's lanes carry `LEAN_TAG + lean` in `tendrilIdx` (|lean| < `LEAN_TAG_SPAN`). */
+const LEAN_TAG = 4_096;
+const LEAN_TAG_SPAN = 1_024;
+/** Strafe Prism boss factor cap (mirrors the shared calibration's 4 × T per-hit cap). */
+const LEAN_FACTOR_MAX_BPS = 40_000;
 
 /* ------------------------------------------------------------------ */
 /* Tesla node packing (render mirrors it in src/render/overhauls/beam) */
@@ -369,26 +379,44 @@ function stepHarmonicLock(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): vo
 
 /**
  * Every unfocused primary lane: the moving / still condition stamp and, with Strafe Prism, the strafe lean
- * (`steerBps` × `steerMaxAng`).
+ * (`steerBps` × `steerMaxAng`) on every side lane; the core lane(s) stay straight on the part ahead. Every lane of a
+ * leaned volley carries the lean (`LEAN_TAG + lean` in `tendrilIdx`) for the boss calibration (`leanBossFactorBps`).
  */
 function tagPrimary(
   ctx: V07ShotEmitterContext,
   p: V07PilotWeaponView,
   shot: V07ShotSlotView,
   _emitterIndex: number,
-  emitter: { readonly speedFx: number },
+  emitter: { readonly speedFx: number; readonly shotClass?: number },
   volley: OverhaulVolleyState,
 ): void {
   const tables = ctx.tables;
   shot.conditionBps = planeStill(tables, p) ? 0 : BPS_ONE;
-  if (volley.rank1 < 1 || p.steerBps === 0) return;
-  const lean = scaleBps(beamParams(tables, FAMILY_FLIGHT, 1).steerMaxAng ?? 85, p.steerBps);
+  const lean = strafeLean(tables, p, volley);
   if (lean === 0) return;
+  shot.tendrilIdx = LEAN_TAG + lean;
+  if (isCoreLane(emitter.shotClass)) return;
   const ang = (ANGLE_UP + lean) & ANGLE_MASK;
   const speed = scaleBps(emitter.speedFx, volley.speedBps);
   shot.angleAng = ang;
   shot.vx = fxMul(fxCos(ang), speed);
   shot.vy = fxMul(fxSin(ang), speed);
+}
+
+/** Strafe Prism lean (Angle1024, signed) of an unfocused volley: `steerBps` × `steerMaxAng`, 0 without the card. */
+function strafeLean(tables: V07WeaponTables, p: V07PilotWeaponView, volley: OverhaulVolleyState): number {
+  if (volley.rank1 < 1 || p.focused || p.steerBps === 0) return 0;
+  return scaleBps(beamParams(tables, FAMILY_FLIGHT, 1).steerMaxAng ?? 85, p.steerBps);
+}
+
+/** The core lane(s) (`shotClass 1`, and untagged emitters) never lean: the plain beam stays on the part ahead. */
+function isCoreLane(shotClass: number | undefined): boolean {
+  return shotClass === undefined || shotClass <= 1;
+}
+
+/** The fire-time Strafe Prism lean a primary lane carries (0 = a straight volley). */
+function laneLean(shot: V07ShotSlotView): number {
+  return shot.genDepth === 0 && shot.tendrilIdx >= LEAN_TAG - LEAN_TAG_SPAN ? shot.tendrilIdx - LEAN_TAG : 0;
 }
 
 /** Mirror Walls co-op: a lane entering the partner's plane fans into rays from the partner (≤ 1 fan per tick). */
@@ -594,17 +622,45 @@ function partShocked(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, e: Enemy
 /* Boss expectation                                                    */
 /* ------------------------------------------------------------------ */
 
-/** Every vertical tier lane landing on the static part, each at `beamBps` (`mask = 0`: the bare tier, 10_000). */
-function laneExpectation(tierDef: WeaponTierDef, geo: BossHitGeometry, beamBps: number): number {
+/**
+ * Every tier lane landing on the static part, each at `beamBps` (`mask = 0`: the bare tier, 10_000). `lean` bends the
+ * side lanes as Strafe Prism fired them (0 = the straight tier).
+ */
+function laneExpectation(tierDef: WeaponTierDef, geo: BossHitGeometry, beamBps: number, lean = 0): number {
   let e = 0;
   for (const em of tierDef.emitters) {
+    const bend = isCoreLane(em.shotClass) ? 0 : lean;
     for (let i = 0; i < em.count; i++) {
-      const ang = (ANGLE_UP + fanOffset(em.spreadAng, em.count, i)) & ANGLE_MASK;
+      const ang = (ANGLE_UP + bend + fanOffset(em.spreadAng, em.count, i)) & ANGLE_MASK;
       const reach = laneCenterReachFx(em.rangeFx, em.speedFx, 0, em.hitboxRadiusFx);
       if (laneHitsTarget(geo.cx + (em.offsetXFx ?? 0), geo.cy - em.muzzleOffsetFx, ang, em.hitboxRadiusFx, reach, geo)) e += scaleBps(em.damageSub, beamBps) * BPS_ONE;
     }
   }
   return e;
+}
+
+const LEAN_GEO: BossHitGeometry = { cx: 0, cy: 0, tx: 0, ty: 0, tr: 0 };
+
+/**
+ * Strafe Prism boss factor (bps) for a lane of a leaned volley striking boss part `e`: `E(straight) / E(leaned)` on
+ * the same geometry. The shared calibration's `E` models the straight tier (it cannot see the fire-time lean), so
+ * this folds the bend in: the leaned volley lands on `T × bare` wherever its straight core does, exactly as a straight
+ * volley would. 10_000 when the volley was straight, or when either model misses the part (the calibration's own
+ * fringe rule then applies); capped at 4×.
+ */
+function leanBossFactorBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot: V07ShotSlotView, e: EnemySlot): number {
+  const lean = laneLean(shot);
+  if (lean === 0) return BPS_ONE;
+  const tierDef = getWeaponTier(ctx.tables.weapons.wpn_beam, shot.weaponLevel);
+  LEAN_GEO.cx = shot.fireOwnerX >= 0 ? shot.fireOwnerX : p.x;
+  LEAN_GEO.cy = shot.originY;
+  LEAN_GEO.tx = e.x;
+  LEAN_GEO.ty = e.y;
+  LEAN_GEO.tr = e.radiusFx;
+  const straight = laneExpectation(tierDef, LEAN_GEO, BPS_ONE);
+  const leaned = laneExpectation(tierDef, LEAN_GEO, BPS_ONE, lean);
+  if (straight <= 0 || leaned <= 0) return BPS_ONE;
+  return minInt(divTrunc(straight * BPS_ONE, leaned), LEAN_FACTOR_MAX_BPS);
 }
 
 /* ------------------------------------------------------------------ */
@@ -707,8 +763,12 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   hitDamageSub(ctx, p, shot, e, dmgSub) {
-    // Stage-only shaping; on boss parts these effects live in the floor / peak declaration (`bossConditionBps`).
-    if (e.bossPartId !== null) return dmgSub;
+    // Stage-only shaping; on boss parts these effects live in the floor / peak declaration (`bossConditionBps`). A
+    // boss part only sees the Strafe Prism lean geometry (`leanBossFactorBps`).
+    if (e.bossPartId !== null) {
+      const factor = leanBossFactorBps(ctx, p, shot, e);
+      return factor === BPS_ONE ? dmgSub : divTrunc(dmgSub * factor, BPS_ONE);
+    }
     const tables = ctx.tables;
     let dmg = dmgSub;
     // Mirror Walls: a reflected segment.
@@ -736,8 +796,9 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused) {
-    // Unfocused (and every mask without Collimator) fires the tier's straight lanes at bare damage: Strafe Prism
-    // leans only while strafing, rays and arcs never hit bosses. Focused Collimator lands one full rail plus, with
+    // Unfocused (and every mask without Collimator) fires the tier's straight lanes at bare damage: a Strafe Prism
+    // lean is folded in per hit (`leanBossFactorBps`, the fire-time lean is not visible here), rays and arcs never
+    // hit bosses. Focused Collimator lands one full rail plus, with
     // Rail Cannon, the slug averaged over its charge period.
     if (mask === 0) return laneExpectation(tierDef, geo, BPS_ONE);
     const rankRail = ownedRank(mask, FAMILY_FOCUS);
