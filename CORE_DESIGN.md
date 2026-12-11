@@ -84,6 +84,7 @@ The table lists the baseline hull class sizes; in v0.8 all five aircraft are dra
 * `P` icons come from Red Carrier Blimps and elites. The ramp `P_ICONS_FOR_NEXT_TIER = [1, 2, 3, 4, 5]` reaches **Lv 6 (MAX) after 15 `P`**.
 * In 2P co-op, every `P` pickup advances both pilots.
 * The current Lv 1–6 damage tables live in [weapons.ts](src/content/weapons.ts). [budgets.test.ts](tests/content/budgets.test.ts) pins emitted DPS and [v07Freeze.test.ts](tests/sim/v07Freeze.test.ts) pins the content hash.
+* **Plane parity and stage HP (D-078):** Threat 0 stage enemies carry 0.50–1.25× HP in Core (S1→S6) and 0.50–1.55× in Classic (C1→C10); bosses keep their own tuning. The planes are balanced for parity with the Torch Bulwark by a live sweep (`pnpm balance:sweep`, [verification](docs/verification.md)); the Volt Wasp may lead and the Prism Lancer may beat the others on bosses.
 
 ### 4.3 Weapon Overhauls (45 cards — "Form")
 * **5 weapons × 3 firing families × 3 ranks** (`I → II → III Capstone`) = 45 cards, stored per pilot as a 9-bit mask (`bit = family × 3 + rank − 1`).
