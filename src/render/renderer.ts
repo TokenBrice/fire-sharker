@@ -2996,7 +2996,9 @@ export class PixiRenderer {
     for (const id of RENDER_LAYERS) {
       if (id !== 'L0_Terrain') this.layers[id].visible = !enabled;
     }
-    this.requestPaint?.();
+    // The capture clock is frozen. Reuse the current scene graph and uniforms,
+    // including fractional/CRT presentation, without advancing any VFX.
+    if (this.app && !this.disposed) this.presentScene(this.app);
   }
 
   /** F3 live coverage readout. */
@@ -3290,7 +3292,10 @@ export class PixiRenderer {
     this.drawHud(frame);
 
     this.updateShaders(world, alpha, shakeXPx, shakeYPx);
+    this.presentScene(app);
+  }
 
+  private presentScene(app: Application): void {
     if (this.presentPassActive && this.sceneRT && this.sharpBilinearFilter) {
       this.sceneRenderOpts.target = this.sceneRT;
       app.renderer.render(
