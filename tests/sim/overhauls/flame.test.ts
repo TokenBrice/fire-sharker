@@ -228,7 +228,7 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     expect(heat(volleyAt(world, FIRE))).toEqual([3]);
     step(world, 0, 0, 29);
     expect(heat(volleyAt(world, FIRE))).toEqual([2]);
-    // Focus again: the cooling phase restarts and heat climbs from where it was.
+    // Focus again: the net counter (cooling progress −29 → 0 after the cool) climbs from where heat was.
     expect(heat(volleyAt(world, FOCUS))).toEqual([2]);
     step(world, FOCUS, 0, 28);
     expect(heat(volleyAt(world, FOCUS))).toEqual([3]);
@@ -339,8 +339,60 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     step(world, FIRE | INPUT_BIT.LEFT, 0, 60);
     expect(p.overhaulRegs[REG_HEAT]).toBe(6);
     expect(heatOf(volleyAt(world, FIRE)[0]!, 8)).toBe(6);
+    // That volley's tick was one more unfocused tick (net −1), so 61 focused ticks build both steps back.
     step(world, FOCUS, 0, 60);
+    expect(p.overhaulRegs[REG_HEAT]).toBe(7);
+    step(world, FOCUS);
     expect(p.overhaulRegs[REG_HEAT]).toBe(8);
+  });
+
+  it('a Focus tap every 30 t cannot stop the cooling: full White Heat still cools ~1 step per 32 t to 0 and stays there', () => {
+    const world = makeWorld(fam(LANCE, 3));
+    const regs = world.players[0].overhaulRegs;
+    step(world, FOCUS, 0, 260);
+    expect(regs[REG_HEAT]).toBe(8);
+    const drops: number[] = [];
+    let min = 8;
+    let maxLate = 0;
+    for (let t = 0; t < 1_200; t++) {
+      const before = regs[REG_HEAT]!;
+      step(world, t % 30 === 29 ? FOCUS : FIRE);
+      if (regs[REG_HEAT]! < before) drops.push(t + 1);
+      min = Math.min(min, regs[REG_HEAT]!);
+      if (t >= 300) maxLate = Math.max(maxLate, regs[REG_HEAT]!);
+    }
+    // The restart counter held 8/8 forever here (min 8); the net counter loses 28 of every 30 ticks.
+    expect(min).toBe(0);
+    expect(maxLate).toBe(0);
+    expect(drops).toHaveLength(8);
+    for (let i = 1; i < drops.length; i++) {
+      expect(drops[i]! - drops[i - 1]!).toBeGreaterThanOrEqual(31);
+      expect(drops[i]! - drops[i - 1]!).toBeLessThanOrEqual(33);
+    }
+    expect(drops[7]).toBeLessThanOrEqual(8 * 33);
+    // No banking: 0 heat unfocused never stores cooling credit, so one Focus tick is one tick toward the next step.
+    expect(Math.abs(regs[REG_HEAT_PHASE]!)).toBeLessThanOrEqual(1);
+  });
+
+  it('a 1-tick Focus release costs about 1 tick of build progress, not the whole phase', () => {
+    const world = makeWorld(fam(LANCE, 2));
+    const regs = world.players[0].overhaulRegs;
+    step(world, FOCUS, 0, 15);
+    expect([regs[REG_HEAT], regs[REG_HEAT_PHASE]]).toEqual([0, 15]);
+    step(world, FIRE);
+    expect(regs[REG_HEAT_PHASE]).toBe(14);
+    let ticks = 0;
+    while (regs[REG_HEAT] === 0) {
+      step(world, FOCUS);
+      ticks += 1;
+    }
+    // 16 more focused ticks (2 ticks over an unbroken 30 t hold); the restart counter needed a fresh 30.
+    expect(ticks).toBe(16);
+    // No banking at full heat: held Focus past the cap stores nothing, so a release starts cooling at once.
+    step(world, FOCUS, 0, 200);
+    expect([regs[REG_HEAT], regs[REG_HEAT_PHASE]]).toEqual([4, 0]);
+    step(world, FIRE, 0, 30);
+    expect(regs[REG_HEAT]).toBe(3);
   });
 
   it('Strafe Rails: a focused full-speed strafe keeps the heat', () => {

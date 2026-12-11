@@ -4,7 +4,8 @@
  *
  *   LANCE     (FOCUS)  I Jet Lance (focused: 50% cone, +40% reach, +1 pierce) → II Heat Build (each 30 t of held
  *                      Focus adds a heat step, max 4: +25% non-boss damage per step; each 30 t unfocused cools one step,
- *                      so a short release costs nothing; Afterburner dashes and Strafe Rails keep Focus, so they keep
+ *                      on one net counter, so a short release costs only its own ticks and a Focus tap barely slows the
+ *                      cooling; Afterburner dashes and Strafe Rails keep Focus, so they keep
  *                      heat) → III White Heat (heat climbs to 8 steps, +200%; full-heat LANCE hits ignite non-boss
  *                      targets and burning units burst into 32 px fireballs against non-boss air on death, chaining up
  *                      to a per-pilot per-tick cap). Every jet carries the pilot's current heat, focused or not.
@@ -28,8 +29,8 @@
  * `bossConditionBps` resolves the blend; every non-primary shot sits at the peak.
  *
  * regs: 0 = next tick a Scorched Earth patch may drop at the flame tip, 1 = plant-hold count at which the next slag
- * anchor plants (or refreshes), 2 = heat steps, 3 = heat phase (ticks toward the next step: > 0 building while
- * focused, < 0 cooling while not), 4 = plant-hold ticks (consecutive ticks still or focused), 5 = `tick + 1` of the
+ * anchor plants (or refreshes; 0 after a broken hold), 2 = heat steps, 3 = heat phase (net focused − unfocused
+ * ticks toward the next step: > 0 building, < 0 cooling), 4 = plant-hold ticks (consecutive ticks still or focused), 5 = `tick + 1` of the
  * last per-tick heat / plant-hold advance (`syncPilotTick`, run by `fire` and `stepPilot`, at most once per tick).
  * A pilot that is not Alive or in the deathbomb window drops its heat and plant hold (the orbiter rule).
  */
@@ -140,10 +141,12 @@ function pilotFights(ctx: V07ShotEmitterContext, pilot: 0 | 1): boolean {
 
 /**
  * Advances the pilot's heat and plant hold by this tick, at most once per tick (`fire` runs it before reading them,
- * `stepPilot` on every tick the pilot does not fire). Heat: a focused tick moves the phase up, an unfocused one down;
- * a direction change restarts the phase, and every `hold` ticks one way moves one step (clamped to `0..max`), so heat
- * builds and cools at the same rate and a short release costs nothing. Plant hold counts consecutive ticks the pilot
- * held still or held Focus (0 below NAPALM II). A pilot that does not fight drops both to 0.
+ * `stepPilot` on every tick the pilot does not fire). Heat: one net counter — a focused tick adds 1, an unfocused one
+ * takes 1 (no restart on a direction change); at `+hold` heat steps up, at `−hold` it steps down (clamped to
+ * `0..max`, with no progress banked past full heat while focused or past 0 heat while not), so heat builds and cools
+ * at the same rate, a short release costs only its own ticks, and a Focus tap slows the cooling by just that tick.
+ * Plant hold counts consecutive ticks the pilot held still or held Focus (0 below NAPALM II); a broken hold also
+ * clears the plant deadline. A pilot that does not fight drops both to 0.
  */
 function syncPilotTick(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
   const regs = p.overhaulRegs;
@@ -159,19 +162,23 @@ function syncPilotTick(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void 
     const hold = heatHoldTicks(ctx.tables, lance);
     const max = heatMaxSteps(ctx.tables, lance);
     let steps = minInt(regs[R_HEAT_STEPS]!, max);
-    let phase = regs[R_HEAT_PHASE]!;
-    if (p.focused) {
-      phase = phase < 0 ? 1 : phase + 1;
-      if (phase >= hold) {
-        steps = minInt(max, steps + 1);
-        phase = 0;
-      }
-    } else {
-      phase = phase > 0 ? -1 : phase - 1;
-      if (phase <= -hold) {
-        steps = maxInt(0, steps - 1);
-        phase = 0;
-      }
+    // One net counter: a focused tick adds 1, an unfocused tick takes 1, and a direction change never restarts it, so
+    // a Focus tap can't stall the cooling and a short release costs only its own ticks. No banking: at full heat while
+    // focused (or at 0 heat while not) the progress never runs past 0.
+    let phase = regs[R_HEAT_PHASE]! + (p.focused ? 1 : -1);
+    if (phase >= hold) {
+      steps += 1;
+      phase = 0;
+    } else if (phase <= -hold) {
+      steps -= 1;
+      phase = 0;
+    }
+    if (steps >= max) {
+      steps = max;
+      phase = minInt(phase, 0);
+    } else if (steps <= 0) {
+      steps = 0;
+      phase = maxInt(phase, 0);
     }
     regs[R_HEAT_STEPS] = steps;
     regs[R_HEAT_PHASE] = phase;
