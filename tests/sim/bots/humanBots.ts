@@ -1275,6 +1275,8 @@ export class HumanBotController {
 
 export interface HumanRunOptions {
   readonly preset: HumanSkillPreset;
+  /** Add held FIRE after the controller has made all its decisions, including its usual pause rolls. */
+  readonly firePolicy?: 'ordinary' | 'continuous';
   readonly paramsOverride?: Partial<HumanBotParams> | undefined;
   readonly seed: number;
   readonly startSectorId: CampaignSectorId;
