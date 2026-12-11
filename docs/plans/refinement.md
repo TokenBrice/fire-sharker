@@ -51,3 +51,22 @@ The dispatch commit was `55755ec`. Steering also owned the touch-mask callback p
 - Simulation integration `642737c` changed content from 3,280,231,424 to 3,224,206,178. The inspect command exited 1 on expected drift. All 16 normalized golden end states matched within their recording windows. The approved write at `f9e804f` regenerated pins once for the changes above. Prior replays are rejected and mismatched checkpoints retired by Storage V4. The profile remains valid. Sim schema 7 and replay format 4 are unchanged.
 - Flight Deck bootstrap measurement on the same code before and after splitting pack modules went from 3,347,777 to 2,814,680 initial JS bytes, or 888,912 to 825,371 gzip. Chromium observed zero pack modules on the deck. All four asset-failure and sector race scenarios passed before integrating the additional retry work.
 - `pnpm verify:fast` initially reported an unhandled React callback after jsdom teardown despite 669 passing assertions. The suite now unmounts each deck and drains callbacks. The repeat on `d713074` passed 669 tests, the production build and Chromium smoke.
+- Presentation branches merged in roster order through `16cd062`. One merge conflict in the UI polish tests had two equivalent cleanup fixes. Integration retained the HUD seat's async unmount. The lead wired sprite fetch/decode deadlines, bank-aware dash nozzles, the Classic music budget, synchronous terrain capture and the build probe in `da92d25`. The required manual acceptance still includes a physical thumb trial and speaker audition.
+- All 26 combined touch, Refit, recovery and late-loading Chromium cases passed. Both online campaigns, the desktop stage and aircraft checks and v08 passed. One desktop 2P crate fixture picked two Actives, which correctly replaced each other. It now picks a passive crate card explicitly and verifies both resulting module IDs. The targeted rerun passed.
+- `verify:fast` passed 711 tests, build and smoke on the presentation integration. `23f2a8d` additionally distinguishes the sealed Otakebi core from an exposed one. The two targeted HUD suites passed 56 tests.
+- Core S2 captures were reviewed before carrying the lighting to Classic C2/C3/C5/C8 using their own palettes. A first C5 test exceeded 2 MiB by 58,050 bytes. Horizontal light samples are now shared in pairs on Classic while the weave, shore and foam stay full resolution. All 16 sea-light tests passed. The production capture covered 31 checkpoints and their terrain companions with no missing frames. The optional legacy RGB and contrast assertions still flagged 16 composite and 14 terrain views at mid-stage. Keep those findings separate from the passing five-mode bullet separation tests.
+- The first full gate exposed two intentional coverage changes. Lancer's taller nose now clips its own beam at 17 px, moving base/worst from 21,332/22,584 to 21,052/22,288. Escort drones occupy distinct slots and Wasp's worst moves from 8,804 to 8,882. Both measurements repeated. The absolute 48,600 px ceiling and 32,421 px worst-case Fire Shark mirror remain unchanged. Under CPU contention 14 other cases exceeded wall-clock deadlines. Large grids now report per scenario instead of as a single invocation, with all inputs retained. The Classic checks use the generator's own byte comparison in Node and require all three identical outputs.
+
+### Live parity
+
+Integrated runtime `642737c`, average bot, Threat 0, 48 seeds for each aircraft and campaign. The subsequent instrumentation preserves the original firing policy by default. No boss timeout occurred in the 480 runs.
+
+| Plane | Core clears | Core mean boss win | Classic clears | Classic mean boss win |
+| --- | ---: | ---: | ---: | ---: |
+| Torch | 41 | 54.9 s | 48 | 39.8 s |
+| Fire Shark | 40 | 57.2 s | 48 | 39.6 s |
+| Lancer | 44 | 46.2 s | 46 | 33.1 s |
+| Shrike | 42 | 67.1 s | 43 | 56.1 s |
+| Wasp | 48 | 36.6 s | 48 | 31.1 s |
+
+The non-Wasp clear spreads were 8.3 points in Core and 10.4 in Classic, inside the 12-point target. Shrike's Classic boss time still exceeds the 25% margin over Torch. Keep D-078 and D-077. The five Classic Shrike losses were all on stage 10 before the boss. The 1,440-case build probe completed across all 60 end builds with no timeouts or tick caps. With held fire, the closer Shrike set improved from 36.7 s to 36.2 s on average, with all 72 victories and 22 lives spent. Its ordinary-fire counterpart won 68 of 72, up from 67, with 64 lives spent. These are diagnostic bot outcomes, not human win-rate estimates.
