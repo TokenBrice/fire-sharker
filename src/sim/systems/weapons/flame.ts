@@ -36,7 +36,7 @@
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponLevel, type WeaponTierDef } from '@content/types';
 import { BPS_ONE } from '@sim/constants';
-import { absInt, divTrunc, fanOffset, fxSegmentHitsCircle, fxWithinRadius, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { absInt, divTrunc, fanOffset, fxCos, fxMul, fxSegmentHitsCircle, fxSin, fxWithinRadius, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { allocHazard, freeSlot, SLOW_FIELD_KIND, type EnemySlot, type HazardSlot } from '@sim/state/pools';
 import { pushSlowField } from '../overhaulCore';
 import {
@@ -63,8 +63,6 @@ import {
   ORBIT_CENTER,
   emitTierVolley,
   ensureOrbiters,
-  laneCenterReachFx,
-  laneHitsTarget,
   normalizedBonusDamageSub,
   plantOrRefreshAnchor,
   pushHitUidRing,
@@ -183,10 +181,10 @@ function syncPilotTick(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void 
     regs[R_HEAT_STEPS] = steps;
     regs[R_HEAT_PHASE] = phase;
   }
-  // A broken hold also drops the previous hold's plant deadline (fire may not have run on the tick it broke).
-  if (!holding) regs[R_ANCHOR_NEXT_HOLD] = 0;
   const holding = fights && ownedRank(p.upgradeMask, FAMILY_NAPALM) >= 2 && (p.focused || p.stillTicks > 0);
   regs[R_PLANT_HOLD] = holding ? regs[R_PLANT_HOLD]! + 1 : 0;
+  // A broken hold also drops the previous hold's plant deadline (fire may not have run on the tick it broke).
+  if (!holding) regs[R_ANCHOR_NEXT_HOLD] = 0;
 }
 
 /** Heat condition stamp (bps) of `steps` heat at LANCE rank `rank`: `steps × 10_000 / maxSteps` (0 below rank II). */
@@ -566,26 +564,74 @@ function aegisLinkRadiusFx(tables: V07WeaponTables, world: V07ShotEmitterContext
 /* Boss expectation                                                    */
 /* ------------------------------------------------------------------ */
 
+/** Lane damage after the weapon's vertical range falloff at `dyFx` from the muzzle (mirrors `applyFalloff`). */
+function falloffDamageSub(tables: V07WeaponTables, damageSub: number, dyFx: number): number {
+  const falloff = tables.weapons.wpn_flame.falloff;
+  const span = falloff.farFx - falloff.nearFx;
+  if (dyFx <= falloff.nearFx || span <= 0) return damageSub;
+  const past = minInt(dyFx, falloff.farFx) - falloff.nearFx;
+  return scaleBps(damageSub, BPS_ONE - divTrunc((BPS_ONE - falloff.farBps) * past, span));
+}
+
+/**
+ * Falloff-weighted damage one straight jet lands on the static part `geo`, flown tick by tick exactly as the sim
+ * flies it: LUT velocity, `maxAgeTicks` collision passes, the hard range cap pinning the plume's leading edge by
+ * vertical distance (`stepPlayerShots`), the swept segment test (`shotHitsCircle`) and the falloff at the hit point.
+ * 0 when the lane misses. An analytic reach test would cap angled lanes short and ignore falloff, so the fringe of the
+ * wide bare cone (and far hits) would read wrong against the long focused jet.
+ */
+function laneFalloffDamageSub(
+  tables: V07WeaponTables,
+  x0: number,
+  y0: number,
+  ang: number,
+  speedFx: number,
+  radiusFx: number,
+  maxAgeTicks: number,
+  capFx: number,
+  damageSub: number,
+  geo: BossHitGeometry,
+): number {
+  const vx = fxMul(fxCos(ang), speedFx);
+  const vy = fxMul(fxSin(ang), speedFx);
+  const r = radiusFx + geo.tr;
+  const minY = capFx > 0 ? y0 - capFx + radiusFx : 0;
+  let x = x0;
+  let y = y0;
+  for (let age = 1; age <= maxAgeTicks; age++) {
+    const px = x;
+    const py = y;
+    x += vx;
+    y += vy;
+    const pinned = capFx > 0 && y <= minY;
+    if (pinned) y = minY;
+    const inBox = geo.tx + r >= minInt(px, x) && geo.tx - r <= maxInt(px, x) && geo.ty + r >= minInt(py, y) && geo.ty - r <= maxInt(py, y);
+    if (inBox && fxSegmentHitsCircle(px, py, x, y, geo.tx, geo.ty, r)) return falloffDamageSub(tables, damageSub, absInt(y0 - y));
+    if (pinned) break;
+  }
+  return 0;
+}
+
 /**
  * Expected boss-part SubHp × bps per volley: the nozzle fan straight up under `mask` in that FOCUS state — the focused
- * LANCE cone and lane reach (`primaryReachBps`). `mask = 0` is the bare tier. Heat is a damage ramp, not geometry: it is
- * the shot's condition level (`bossConditionBps`, resolved per hit by the shared calibration) and never enters this
- * model.
+ * LANCE cone and lane reach (`primaryReachBps`), each lane flown and fallen off as the sim does it
+ * (`laneFalloffDamageSub`). `mask = 0` is the bare tier. Heat is a damage ramp, not geometry: it is the shot's
+ * condition level (`bossConditionBps`, resolved per hit by the shared calibration) and never enters this model.
  */
 function flameFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mask: number, focused: boolean, geo: BossHitGeometry): number {
   const cap = tierDef.hardRangeCapFx ?? tables.weapons.wpn_flame.hardRangeCapFx ?? 0;
   const lanceRank = focused ? ownedRank(mask, FAMILY_LANCE) : 0;
   const cone = lanceRank >= 1 ? flameParams(tables, FAMILY_LANCE, lanceRank).coneBps ?? BPS_ONE : BPS_ONE;
   const reachBps = mask === 0 ? BPS_ONE : primaryReachBps(tables, mask, focused);
+  const capFx = cap > 0 ? scaledReach(cap, reachBps) : 0;
   let e = 0;
   for (const em of tierDef.emitters) {
     const spreadAng = scaleBps(em.spreadAng, cone);
-    const reach = laneCenterReachFx(scaledReach(em.rangeFx, reachBps), em.speedFx, cap > 0 ? scaledReach(cap, reachBps) : 0, em.hitboxRadiusFx);
-    const dmg = em.damageSub;
+    const maxAge = maxInt(1, divTrunc(scaledReach(em.rangeFx, reachBps), maxInt(1, em.speedFx)));
     const x0 = geo.cx + (em.offsetXFx ?? 0);
     for (let i = 0; i < em.count; i++) {
       const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & 1023;
-      if (laneHitsTarget(x0, geo.cy, ang, em.hitboxRadiusFx, reach, geo)) e += dmg * BPS_ONE;
+      e += laneFalloffDamageSub(tables, x0, geo.cy, ang, em.speedFx, em.hitboxRadiusFx, maxAge, capFx, em.damageSub, geo) * BPS_ONE;
     }
   }
   return e;
