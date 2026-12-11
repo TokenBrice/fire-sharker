@@ -444,17 +444,72 @@
   .fs-v8ui .fs-modal .fs-debrief-body {
     display: flex; flex-direction: column; gap: 8px; overflow: visible;
   }
-  .fs-v8ui .fs-rb-backdrop { pointer-events: auto; }
-  .fs-v8ui .fs-rb .fs-rb-body { flex: none; }
-  .fs-v8ui .fs-rb .fs-rb-head, .fs-v8ui .fs-rb .fs-rb-stepper { flex-wrap: wrap; height: auto; gap: 4px; }
-  .fs-v8ui .fs-rb .fs-rb-head { padding-block: 6px; }
   .fs-v8ui .fs-modal .fs-debrief-build-head .fs-readout-label { white-space: normal; }
 
-  .fs-v8ui .fs-rb .fs-rb-body, .fs-v8ui .fs-rb .fs-rb-pane { overflow: visible; }
-  .fs-v8ui .fs-rb.is-solo .fs-rb-cards { height: auto; flex-direction: column; }
-  .fs-v8ui .fs-rb.is-solo .fs-rb-cards > .fs-rb-card { flex: none; height: auto; min-height: 88px; }
-  .fs-v8ui .fs-rb.is-solo .fs-rb-swap { height: auto; }
-  .fs-v8ui .fs-rb.is-solo .fs-rb-swap-grid { height: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: var(--rb-swap-tile); }
+  /* Refit scrolls as a single sheet. A touch card has no fixed height to distribute
+     between the cabinet's flex rows, so let its art and copy size the rows directly. */
+  .fs-v8ui .fs-rb-backdrop .fs-rb {
+    padding: 10px; transform: none; overflow-wrap: anywhere;
+    --rb-card-gap: 6px;
+  }
+  .fs-v8ui .fs-rb .fs-rb-body { flex: none; grid-template-columns: minmax(0, 1fr); }
+  .fs-v8ui .fs-rb .fs-rb-head, .fs-v8ui .fs-rb .fs-rb-stepper { flex-wrap: wrap; height: auto; gap: 4px; }
+  .fs-v8ui .fs-rb .fs-rb-head { padding: 2px 4px 12px; justify-content: space-between; }
+  .fs-v8ui .fs-rb .fs-rb-step { gap: 3px; }
+  .fs-v8ui .fs-rb .fs-rb-step-chip { padding: 4px; }
+  .fs-v8ui .fs-rb .fs-rb-pane-head {
+    flex-wrap: wrap; gap: 4px 8px; height: auto; padding: 6px;
+  }
+  .fs-v8ui .fs-rb .fs-rb-progress { display: none; }
+  .fs-v8ui .fs-rb .fs-rb-bays { margin-left: auto; }
+  .fs-v8ui .fs-rb :is(.fs-rb-body, .fs-rb-pane, .fs-rb-pane-head, .fs-rb-plane, .fs-rb-card-top,
+    .fs-rb-card-title, .fs-rb-card-replaces, .fs-v8-rb-copy, .fs-rb-swap, .fs-rb-swap-in,
+    .fs-rb-swap-name, .fs-rb-swap-warn, .fs-rb-bay, .fs-rb-bay-meta, .fs-rb-bay-loss) {
+    height: auto; overflow: visible; white-space: normal;
+  }
+  .fs-v8ui .fs-rb.is-solo .fs-rb-cards { height: auto; flex-direction: column; gap: var(--rb-card-gap); }
+  .fs-v8ui .fs-rb .fs-rb-cards > .fs-rb-card {
+    flex: none; height: auto; min-width: 0; overflow: clip; gap: 6px 10px;
+    padding: 8px 10px; touch-action: manipulation;
+  }
+  .fs-v8ui .fs-rb.is-solo .fs-rb-card {
+    display: grid; grid-template-columns: 56px minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+  }
+  .fs-v8ui .fs-rb.is-solo :is(.fs-rb-card-body, .fs-v8-rb-main) { display: contents; overflow: visible; }
+  .fs-v8ui .fs-rb.is-solo .fs-v8-rb-icon { grid-area: 1 / 1 / 3 / 2; align-self: center; }
+  .fs-v8ui .fs-rb.is-solo :is(.fs-v8-rb-copy, .fs-rb-next, .fs-rb-stats, .fs-rb-card-replaces, .fs-rb-pair-warning) {
+    grid-column: 1 / -1;
+  }
+  .fs-v8ui .fs-rb .fs-rb-card-top { flex-wrap: wrap; align-self: end; }
+  .fs-v8ui .fs-rb .fs-rb-card-title { align-self: start; }
+  .fs-v8ui .fs-rb .fs-rb-card-sub { display: none; }
+  .fs-v8ui .fs-rb .fs-rb-badge { height: auto; padding-block: 2px; }
+  .fs-v8ui .fs-rb .fs-rb-card :is(.fs-rb-card-title, .fs-rb-card-sum, .fs-rb-card-replaces,
+    .fs-rb-next, .fs-rb-pair-warning), .fs-v8ui .fs-rb .fs-rb-swap :is(.fs-rb-bay-name,
+    .fs-rb-swap-name, .fs-rb-swap-warn, .fs-rb-bay-warn) {
+    font: 400 max(16px, 1rem)/1.125 var(--font-compact);
+  }
+  .fs-v8ui .fs-rb .fs-rb-card :is(.fs-rb-card-sum, .fs-rb-card-replaces),
+  .fs-v8ui .fs-rb .fs-rb-swap .fs-rb-bay-name {
+    display: block; height: auto; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset;
+  }
+  .fs-v8ui .fs-rb .fs-rb-card-sum { color: var(--rb-ink-0); }
+  .fs-v8ui .fs-rb .fs-rb-next { color: var(--rb-ink-1); }
+  .fs-v8ui .fs-rb .fs-rb-reroll, .fs-v8ui .fs-rb .fs-rb-swap-btn { height: auto; min-height: 44px; }
+  .fs-v8ui .fs-rb .fs-rb-swap-in { padding: 6px; flex-wrap: wrap; gap: 4px 8px; }
+  .fs-v8ui .fs-rb .fs-rb-swap-hint { margin-left: 0; }
+  .fs-v8ui .fs-rb .fs-rb-swap-grid {
+    height: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none;
+  }
+  .fs-v8ui .fs-rb .fs-rb-bay { min-width: 0; gap: 6px; padding: 8px; }
+  .fs-v8ui .fs-rb .fs-rb-bay-head { height: auto; flex-wrap: wrap; }
+  .fs-v8ui .fs-rb .fs-rb-bay-meta { flex: 1 1 auto; }
+  .fs-v8ui .fs-rb .fs-rb-bay-meta .fs-rb-badge { height: auto; white-space: normal; overflow: visible; }
+  .fs-v8ui .fs-rb .fs-rb-bay-warn { position: static; }
+  .fs-v8ui .fs-rb .fs-rb-bay-detail { display: inline; }
+  .fs-v8ui .fs-rb .fs-rb-swap-actions { height: auto; flex-wrap: wrap; }
+  .fs-v8ui .fs-rb .fs-rb-swap-btn { flex: 1 1 auto; }
   .fs-v8ui .fs-rb .fs-rb-prompt, .fs-v8ui .fs-pause .fs-prompt-bar { display: none; }
   .fs-v8ui .fs-modal .fs-row, .fs-v8ui .fs-debrief-actions { flex-wrap: wrap; }
 
@@ -626,6 +681,8 @@
   .fs-v8ui .fs-rb.is-solo .fs-rb-cards > .fs-rb-card {
     flex: 1 1 0;
   }
+  /* Three narrow columns still show rank through the pips and the icon frame. */
+  .fs-v8ui .fs-rb.is-solo .fs-rb-rank { display: none; }
   .fs-v8ui .fs-rb.is-solo .fs-rb-swap-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
