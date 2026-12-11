@@ -1,14 +1,19 @@
-// Fire Sharker Overhauls v3 — MK-I Fire Shark (`wpn_flamer`) Overhaul seeds (docs/plans/overhauls-v3.md §4).
+// Fire Sharker Overhauls v4 — MK-I Fire Shark (`wpn_flamer`) Overhaul seeds (docs/plans/overhauls-v4.md §3; the bonuses
+// of overhauls-v3.md §4).
 // Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Stage damage multipliers that have no params key live
 // next to the handler (`src/sim/systems/weapons/flamer.ts`).
 //
-// Boss declaration (D-076): every card is two-state. The condition of each family is
+// Boss declaration (D-076, amended by D-077): every card is two-state. The condition of each family is
 //   DRAGON — I: fired focused; II: fired focused and hitting within 120 px; III: fired inside a Dragon Breath surge,
 //   HYDRA  — the plane's speed (0 = still, 10_000 = full unfocused speed),
 //   NOVA   — fired inside the White-Hot window.
-// Floors are raised above the §4 table (0.90 / 0.85 / 0.90 builds) by the hard 70 s TTK ceiling: Classic C7–C9 solo T5
-// at par need every 3–4 pick floor ≥ ~0.95×, so the Fire Shark's worst legal floor is 0.955× (see the W8b handoff).
+// v4 removed every cost (Breath's idle core, Steering's still flanks, the Whirls' forward core, NOVA's cold flames), so
+// no floor delta is negative: a build whose conditions are unmet plays at least the plain weapon on bosses (≥ 1.00×).
+// Fire-Ring Whirls' peak rose by the removed core cost (−150 → +100). Each family's rank I floor carries the measured
+// geometry / rounding shortfall of the calibration (v07Balance, every legal mask at 60 / 140 px): Hydra's wider arc
+// realizes 0.983× of a 1.00× target at 60 px (Hydra Steering +200), the fused Dragon lanes 0.989× focused at 60 px
+// (Dragon Core +150), NOVA's rounding 0.999× (White-Hot +50); the worst legal floor is then 1.003×.
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 /**
@@ -27,8 +32,8 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Dragon Core',
         subtitle: 'Fused core',
-        summary: 'Focus fuses the flanks into the core: +40% damage, +1 pierce. Cost: no flank cover.',
-        bossFloorDeltaBps: 0,
+        summary: 'Focus fuses the flanks into the core: +40% damage, +1 pierce. Release Focus to sweep again.',
+        bossFloorDeltaBps: 150,
         bossPeakDeltaBps: 900,
         primitive: 'standard',
         params: { pierceBonus: 1 },
@@ -45,8 +50,8 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Dragon Breath',
         subtitle: 'Furnace wall',
-        summary: 'After 1 s of Focus, flames surge 1.5 s: ×3 damage, cut ordnance. Cost: core −20% between.',
-        bossFloorDeltaBps: -250,
+        summary: 'After 1 s of Focus, flames surge 1.5 s: ×3 damage, cut ordnance. Release pauses the charge.',
+        bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 3_300,
         primitive: 'standard',
         params: {
@@ -70,11 +75,11 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Hydra Steering',
         subtitle: 'Counter-sweep',
-        summary: 'Flanks sweep against your strafe over a 50% wider arc. Cost: flanks −20% when still.',
-        bossFloorDeltaBps: -100,
+        summary: 'Flanks sweep against your strafe over a 50% wider arc.',
+        bossFloorDeltaBps: 200,
         bossPeakDeltaBps: 400,
         primitive: 'standard',
-        params: { steerMaxAng: 57, sweepArcBonusAng: 47, stillHoldTicks: 12 },
+        params: { steerMaxAng: 57, sweepArcBonusAng: 47 },
       },
       {
         title: 'Wide Wings',
@@ -83,19 +88,18 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 300,
         primitive: 'standard',
-        params: { steerMaxAng: 57, sweepArcBonusAng: 47, stillHoldTicks: 12, flankAng: 57, durationTicks: 90, burnDpsSub: 12_000, burnTicks: 90, hitsGround: true },
+        params: { steerMaxAng: 57, sweepArcBonusAng: 47, flankAng: 57, durationTicks: 90, burnDpsSub: 12_000, burnTicks: 90, hitsGround: true },
       },
       {
         title: 'Fire-Ring Whirls',
         subtitle: 'Orbit fireballs',
-        summary: '6 fireballs orbit you and cut ordnance; moving drags them into a heavy wake. Cost: core −30%.',
-        bossFloorDeltaBps: -250,
-        bossPeakDeltaBps: -150,
+        summary: '6 fireballs orbit you and cut ordnance; moving drags them into a heavy burning wake.',
+        bossFloorDeltaBps: 0,
+        bossPeakDeltaBps: 100,
         primitive: 'orbit',
         params: {
           steerMaxAng: 57,
           sweepArcBonusAng: 47,
-          stillHoldTicks: 12,
           flankAng: 57,
           durationTicks: 90,
           burnDpsSub: 12_000,
@@ -117,8 +121,8 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'White-Hot',
         subtitle: 'Post-bomb surge',
-        summary: '6 s after a bomb: full sweep, +50% damage, +1 pierce, cut ordnance. Cost: −10% otherwise.',
-        bossFloorDeltaBps: -100,
+        summary: '6 s after a bomb: full sweep, +50% damage, +1 pierce, cut ordnance.',
+        bossFloorDeltaBps: 50,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { durationTicks: 360, pierceBonus: 1, cutsOrdnance: true, sweepArcBonusAng: 47 },
@@ -136,7 +140,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'Solar Flare',
         subtitle: 'Solar anchor',
         summary: 'Bombs leave a 4 s sun: pulls pickups, partner shots through it +50% vs stage foes. White-Hot 8 s.',
-        bossFloorDeltaBps: -150,
+        bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 3_400,
         primitive: 'anchor',
         params: {

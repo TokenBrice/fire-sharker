@@ -1,19 +1,21 @@
 /**
- * Fire Sharker Overhauls v3 — `wpn_flamer` (MK-I Fire Shark) Overhaul behaviors (docs/plans/overhauls-v3.md §4).
+ * Fire Sharker Overhauls v4 — `wpn_flamer` (MK-I Fire Shark) Overhaul behaviors (docs/plans/overhauls-v4.md §3; the
+ * bonuses of overhauls-v3.md §4). No card lowers the plain weapon (v4 §2).
  *
  *   DRAGON (Focus) I Dragon Core: focused, the flank tendrils stop sweeping and fuse forward into the core lanes (+1
- *         pierce, +40% stage damage); no flank coverage while focused → II Dragon Lance: the fused lanes pierce 40% of
- *         armor and hit +40% within 120 px of the muzzle → III Dragon Breath: from 60 ticks of unbroken Focus, a
- *         90-tick surge (every tendril ×3, wider, cutting ordnance, plus a burning furnace wall at the flame front),
- *         repeating every 150 ticks while Focus is held; between surges the core runs −20%.
- *   HYDRA (Flight) I Hydra Steering: the flanks sweep a 50% wider arc and lean against the strafe (`steerBps`); flanks
- *         −20% while the plane stands still → II Wide Wings: the sweep widens up to +20° with speed and the flank roots
- *         leave a 90-tick fire trail that burns air and ground → III Fire-Ring Whirls: 6 orbiting fireballs that cut
- *         ordnance and stream behind the moving plane as a heavy wake (double hits); the forward core runs −30%.
+ *         pierce, +40% stage damage); a Focus form, so releasing Focus gives the sweep back on the next volley → II
+ *         Dragon Lance: the fused lanes pierce 40% of armor and hit +40% within 120 px of the muzzle → III Dragon
+ *         Breath: after 60 ticks of Focus (cumulative: releasing Focus pauses the charge and the surge cycle, it never
+ *         resets them), a 90-tick surge (every tendril ×3, wider, cutting ordnance, plus a burning furnace wall at the
+ *         flame front), repeating every 150 focused ticks.
+ *   HYDRA (Flight) I Hydra Steering: the flanks sweep a 50% wider arc and lean against the strafe (`steerBps`) → II
+ *         Wide Wings: the sweep widens up to +20° with speed and the flank roots leave a 90-tick fire trail that burns
+ *         air and ground → III Fire-Ring Whirls: 6 orbiting fireballs that cut ordnance and stream behind the moving
+ *         plane as a heavy wake (double hits).
  *   NOVA (Role) I White-Hot: 360 ticks after a bomb the flames sweep 50% wider, run +50%, +1 pierce and cut
- *         ordnance; outside it they run −10% → II Recycler: White-Hot primary kills refill bomb fragments 3× (one bomb
- *         back per window at most) → III Solar Flare: White-Hot lasts 480 ticks and each bomb plants a 240-tick solar
- *         anchor that pulses fire, pulls pickups and lends the partner's shots that cross it +50% on stage enemies.
+ *         ordnance → II Recycler: White-Hot primary kills refill bomb fragments 3× (one bomb back per window at most)
+ *         → III Solar Flare: White-Hot lasts 480 ticks and each bomb plants a 240-tick solar anchor that pulses fire,
+ *         pulls pickups and lends the partner's shots that cross it +50% on stage enemies.
  *
  * Stage damage: every card multiplier above lands in `hitDamageSub` on non-boss targets only (hit time). Boss parts
  * take their Overhaul damage only through the two-state calibration (D-076): each primary is stamped at fire time
@@ -25,7 +27,8 @@
  *
  * regs: 0 = plane x last tick (Fx), 1 = plane y last tick (Fx; 0/0 = unset), 2 = eased plane velocity (packed
  *       `vx + 4096 + (vy + 4096) × 8192`, Fx/tick), 3 = White-Hot expiry tick (0 = never), 4 = Recycler fragments paid
- *       this White-Hot window, 5..7 = Wide Wings trail ring (packed px points, 0 = empty; slot `(tick / 30) % 3`).
+ *       this White-Hot window + the Dragon Breath charge (packed, see `REG_RECYCLED`), 5..7 = Wide Wings trail ring
+ *       (packed px points, 0 = empty; slot `(tick / 30) % 3`).
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponTierDef } from '@content/types';
 import type { OverhaulParams, WeaponUpgradeId } from '@content/weaponUpgrades';
@@ -87,22 +90,17 @@ const FLAG_BREATH = 32;
 const FLAG_WHITE_HOT = 64;
 const FLAG_STEER = 128;
 
-/** Shot classes of the Fire Shark tier data: 1 = static core lane, 2 = sweeping flank. */
-const SHOT_CLASS_CORE = 1;
-const SHOT_CLASS_FLANK = 2;
-
 /** Dragon Core: fused lanes hit stage enemies +40%. */
 const DRAGON_CORE_DAMAGE_BPS = 14_000;
 /** Dragon Lance close band and armor pen defaults. */
 const DRAGON_NEAR_RANGE_FX = 30_720;
 const DRAGON_NEAR_DAMAGE_BPS = 14_000;
 const DRAGON_LANCE_ARMOR_PEN_BPS = 4_000;
-/** Dragon Breath: 1 s hold, 1.5 s surge, 2.5 s cycle; surged tendrils ×3 on stage enemies; the core −20% between. */
+/** Dragon Breath: 1 s of Focus to charge, 1.5 s surge, 2.5 s cycle; surged tendrils ×3 on stage enemies. */
 const BREATH_HOLD_TICKS = 60;
 const BREATH_WALL_TICKS = 90;
 const BREATH_PERIOD_TICKS = 150;
 const BREATH_DAMAGE_BPS = 30_000;
-const BREATH_IDLE_CORE_BPS = 8_000;
 /** Surged tendrils are 4 px wider during the furnace wall. */
 const BREATH_SURGE_WIDTH_FX = 1_024;
 /** Furnace wall: 48 px ahead of the plane, ±56 px wide, 8 px half-thickness; burns every 6 ticks for 25% of a volley. */
@@ -111,11 +109,9 @@ const BREATH_WALL_HALF_SPAN_FX = 14_336;
 const BREATH_WALL_HALF_WIDTH_FX = 2_048;
 const BREATH_WALL_BURN_EVERY = 6;
 const BREATH_WALL_DAMAGE_BPS = 2_500;
-/** Hydra defaults: steer lean (20°), +50% sweep arc, still threshold, Wide Wings +20° at full speed. */
+/** Hydra defaults: steer lean (20°), +50% sweep arc, Wide Wings +20° at full speed. */
 const HYDRA_STEER_MAX_ANG = 57;
 const HYDRA_ARC_BONUS_ANG = 47;
-const HYDRA_STILL_TICKS = 12;
-const HYDRA_STILL_FLANK_BPS = 8_000;
 const WIDE_WINGS_SPEED_ARC_ANG = 57;
 /** Trail sampling: 3 points every 30 ticks = a 90-tick trail. */
 const TRAIL_SAMPLE_TICKS = 30;
@@ -144,14 +140,11 @@ const FIRE_RING_SLOTS = 6;
 const FIRE_RING_SLOT_TOLERANCE_ANG = 64;
 /** A fireball hit deals 40% of the tier volley; in the moving wake it hits twice. */
 const FIRE_RING_HIT_DAMAGE_BPS = 4_000;
-/** Fire-Ring Whirls: the forward core lanes (and flanks fused into them) run −30% on stage enemies. */
-const FIRE_RING_CORE_BPS = 7_000;
 /** Below 15% speed the ring stays centred (and the wake does not burn heavy). */
 const FIRE_RING_WAKE_MIN_BPS = 1_500;
-/** White-Hot: 6 s (Solar Flare 8 s); +50% on stage enemies; flank tendrils 2 px wider. Outside it: −10%. */
+/** White-Hot: 6 s (Solar Flare 8 s); +50% on stage enemies; flank tendrils 2 px wider. */
 const WHITE_HOT_TICKS = 360;
 const WHITE_HOT_DAMAGE_BPS = 15_000;
-const WHITE_HOT_COLD_BPS = 9_000;
 const WHITE_HOT_WIDTH_FX = 512;
 /** Recycler: 2.5% of a bomb per primary kill before the card's `fragmentBps` (3×). */
 const RECYCLER_KILL_FRAGMENTS = 15_000;
@@ -164,7 +157,17 @@ const REG_PREV_X = 0;
 const REG_PREV_Y = 1;
 const REG_VEL = 2;
 const REG_WHITE_HOT_UNTIL = 3;
+/**
+ * Reg 4 packs three small counters: `recycled + RECYCLED_SPAN × (breathBank + BREATH_SPAN × breathCharge)`.
+ *   recycled     — Recycler fragments paid this White-Hot window (≤ `GAUGE_FULL` < `RECYCLED_SPAN`);
+ *   breathCharge — Dragon Breath charge (focused ticks, cumulative) as of the pilot's last focused tick;
+ *   breathBank   — the charge banked before the current Focus streak (folded from `breathCharge` on unfocused ticks).
+ * Both breath values are normalized into `[0, hold + period)` (`< BREATH_SPAN`); the live charge is a pure function of
+ * them and `focusHeldTicks` (`dragonBreathCharge`), so fire, the per-tick systems and hit time agree within a tick.
+ */
 const REG_RECYCLED = 4;
+const RECYCLED_SPAN = 1_048_576;
+const BREATH_SPAN = 1_024;
 
 function prm(tables: V07WeaponTables, family: number, rank: number): OverhaulParams {
   return tables.weaponUpgrades[CARD_IDS[family * 3 + rank - 1]!].params;
@@ -212,15 +215,64 @@ function planeSpeedBps(tables: V07WeaponTables, p: V07PilotWeaponView): number {
   return minInt(BPS_ONE, divTrunc(speed * BPS_ONE, maxInt(1, tables.weaponPlanes[p.weaponId].moveSpeedFx)));
 }
 
+/* Reg 4 accessors (`REG_RECYCLED`). */
+
+function recycledPaid(regs: readonly number[]): number {
+  return regs[REG_RECYCLED]! % RECYCLED_SPAN;
+}
+
+function breathBank(regs: readonly number[]): number {
+  return divTrunc(regs[REG_RECYCLED]!, RECYCLED_SPAN) % BREATH_SPAN;
+}
+
+function breathStored(regs: readonly number[]): number {
+  return divTrunc(regs[REG_RECYCLED]!, RECYCLED_SPAN * BREATH_SPAN);
+}
+
+function writeReg4(regs: number[], recycled: number, bank: number, charge: number): void {
+  regs[REG_RECYCLED] = recycled + RECYCLED_SPAN * (bank + BREATH_SPAN * charge);
+}
+
+/** Folds a Dragon Breath charge (focused ticks) into `[0, hold + period)`: past the hold only the cycle phase counts. */
+function normalizeBreathCharge(tables: V07WeaponTables, ticks: number): number {
+  const card = prm(tables, FAMILY_FOCUS, 3);
+  const hold = card.focusHoldTicks ?? BREATH_HOLD_TICKS;
+  return ticks < hold ? ticks : hold + ((ticks - hold) % maxInt(1, card.periodTicks ?? BREATH_PERIOD_TICKS));
+}
+
+/**
+ * Dragon Breath charge (focused ticks, cumulative and normalized): the banked charge plus the current Focus streak while
+ * focused, else the charge the last focused tick reached (releasing Focus pauses it). Pure in the registers and
+ * `focusHeldTicks`, so every reader in a tick sees the same value.
+ */
+function dragonBreathCharge(tables: V07WeaponTables, p: V07PilotWeaponView): number {
+  const regs = p.overhaulRegs;
+  return p.focused ? normalizeBreathCharge(tables, breathBank(regs) + p.focusHeldTicks) : breathStored(regs);
+}
+
+/**
+ * Per tick (`stepPilot`): a focused tick records the live charge; an unfocused tick banks it for the next streak. A
+ * pilot that isn't Alive or PendingDeathbomb loses the charge (the orbiter rule).
+ */
+function stepBreathCharge(tables: V07WeaponTables, p: V07PilotWeaponView, fights: boolean): void {
+  const regs = p.overhaulRegs;
+  const recycled = recycledPaid(regs);
+  if (!fights) writeReg4(regs, recycled, 0, 0);
+  else if (p.focused) writeReg4(regs, recycled, breathBank(regs), dragonBreathCharge(tables, p));
+  else writeReg4(regs, recycled, breathStored(regs), breathStored(regs));
+}
+
 /**
  * Dragon Breath phase of a focused pilot: `-1` = no surge, else the tick inside the current surge (0 = it just rose).
- * Pure in the pilot's unbroken Focus counter.
+ * The surge clock is the cumulative Focus charge, so a release pauses a surge and the next Focus resumes it.
  */
 function dragonBreathPhase(tables: V07WeaponTables, p: V07PilotWeaponView): number {
   const card = prm(tables, FAMILY_FOCUS, 3);
   const hold = card.focusHoldTicks ?? BREATH_HOLD_TICKS;
-  if (!p.focused || p.focusHeldTicks < hold) return -1;
-  const phase = (p.focusHeldTicks - hold) % maxInt(1, card.periodTicks ?? BREATH_PERIOD_TICKS);
+  if (!p.focused) return -1;
+  const charge = dragonBreathCharge(tables, p);
+  if (charge < hold) return -1;
+  const phase = (charge - hold) % maxInt(1, card.periodTicks ?? BREATH_PERIOD_TICKS);
   return phase < (card.durationTicks ?? BREATH_WALL_TICKS) ? phase : -1;
 }
 
@@ -574,26 +626,16 @@ function stageDamageBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot:
   const tables = ctx.tables;
   const mask = shot.upgradeMask;
   const rankDragon = ownedRank(mask, FAMILY_FOCUS);
-  const rankHydra = ownedRank(mask, FAMILY_FLIGHT);
   const rankNova = ownedRank(mask, FAMILY_ROLE);
   const fused = shot.firedFocused && rankDragon >= 1;
-  const isCore = shot.shotClass === SHOT_CLASS_CORE;
-  const isFlank = shot.shotClass === SHOT_CLASS_FLANK;
+  // Bonuses only (v4): no card scales a lane below the plain weapon.
   let bps = BPS_ONE;
   if (fused) {
     bps = scaleBps(bps, DRAGON_CORE_DAMAGE_BPS);
     if (rankDragon >= 2 && lanceNear(tables, shot)) bps = scaleBps(bps, prm(tables, FAMILY_FOCUS, 2).nearDamageBps ?? DRAGON_NEAR_DAMAGE_BPS);
+    if (rankDragon >= 3 && dragonBreathPhase(tables, p) >= 0) bps = scaleBps(bps, BREATH_DAMAGE_BPS);
   }
-  if (rankDragon >= 3) {
-    if (fused && dragonBreathPhase(tables, p) >= 0) bps = scaleBps(bps, BREATH_DAMAGE_BPS);
-    else if (isCore || fused) bps = scaleBps(bps, BREATH_IDLE_CORE_BPS);
-  }
-  if (rankHydra >= 1 && !fused && isFlank && p.stillTicks >= (prm(tables, FAMILY_FLIGHT, 1).stillHoldTicks ?? HYDRA_STILL_TICKS)) {
-    bps = scaleBps(bps, HYDRA_STILL_FLANK_BPS);
-  }
-  // Fire-Ring Whirls taxes the forward core, which a Dragon Core volley fuses the flanks into.
-  if (rankHydra >= 3 && (isCore || fused)) bps = scaleBps(bps, FIRE_RING_CORE_BPS);
-  if (rankNova >= 1) bps = scaleBps(bps, whiteHotActive(p, ctx.world.tick) ? WHITE_HOT_DAMAGE_BPS : WHITE_HOT_COLD_BPS);
+  if (rankNova >= 1 && whiteHotActive(p, ctx.world.tick)) bps = scaleBps(bps, WHITE_HOT_DAMAGE_BPS);
   return bps;
 }
 
@@ -667,10 +709,10 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     // Recycler: primary kills during White-Hot refill bomb fragments, one bomb at most per window.
     if (ownedRank(shot.upgradeMask, FAMILY_ROLE) < 2 || !whiteHotActive(p, ctx.world.tick)) return;
     const regs = p.overhaulRegs;
-    const paid = regs[REG_RECYCLED]!;
+    const paid = recycledPaid(regs);
     const frag = minInt(scaleBps(RECYCLER_KILL_FRAGMENTS, prm(ctx.tables, FAMILY_ROLE, 2).fragmentBps ?? RECYCLER_FRAGMENT_BPS), GAUGE_FULL - paid);
     if (frag <= 0) return;
-    regs[REG_RECYCLED] = paid + frag;
+    writeReg4(regs, paid + frag, breathBank(regs), breathStored(regs));
     addBombFragments(ctx.world, ctx.world.players[p.pilot], frag);
   },
 
@@ -713,7 +755,9 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     trackPlaneMotion(p);
     const mask = p.upgradeMask;
     if (mask === 0) return;
-    const alive = ctx.world.players[p.pilot].status === 'Alive';
+    const status = ctx.world.players[p.pilot].status;
+    const alive = status === 'Alive';
+    if (ownedRank(mask, FAMILY_FOCUS) >= 3) stepBreathCharge(ctx.tables, p, alive || status === 'PendingDeathbomb');
     const rankFlight = ownedRank(mask, FAMILY_FLIGHT);
     if (alive && rankFlight >= 2) stepHydraTrail(ctx, p);
     if (alive && rankFlight >= 3 && ctx.world.tick % FIRE_RING_SPAWN_EVERY === 0) {
@@ -747,7 +791,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     if (rankRole < 1) return;
     // White-Hot: a fresh window (and a fresh Recycler allowance) from every bomb; Solar Flare stretches it to 8 s.
     p.overhaulRegs[REG_WHITE_HOT_UNTIL] = ctx.world.tick + (prm(ctx.tables, FAMILY_ROLE, rankRole).durationTicks ?? WHITE_HOT_TICKS);
-    p.overhaulRegs[REG_RECYCLED] = 0;
+    writeReg4(p.overhaulRegs, 0, breathBank(p.overhaulRegs), breathStored(p.overhaulRegs));
     ctx.emitProc(p, 'crown_nova', p.x, p.y);
     if (rankRole < 3) return;
     const solar = prm(ctx.tables, FAMILY_ROLE, 3);

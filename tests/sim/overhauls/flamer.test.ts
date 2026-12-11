@@ -1,8 +1,9 @@
 /**
- * Overhauls v3 — MK-I Fire Shark (`wpn_flamer`) Overhaul cards (docs/plans/overhauls-v3.md §4), run through the live
- * `stepWorld` pipeline: per card its bonus, its cost and its boss condition stamp; the co-op Solar Flare partner
- * bonus; the D-076 two-state boss band (every legal end build at floor and peak, focused and unfocused, plus the
- * natural conditions of a live hold) and a two-run determinism check.
+ * Overhauls v4 — MK-I Fire Shark (`wpn_flamer`) Overhaul cards (docs/plans/overhauls-v4.md §3; the bonuses of
+ * overhauls-v3.md §4), run through the live `stepWorld` pipeline: per card its bonus, the removed v3 cost (no card
+ * lowers the plain weapon) and its boss condition stamp; Dragon Breath's paused charge (and its downed-pilot reset);
+ * the co-op Solar Flare partner bonus; the two-state boss band (every legal end build at floor and peak, focused and
+ * unfocused, inside [1.00×, 1.60×], plus the natural conditions of a live hold) and a two-run determinism check.
  */
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
@@ -14,7 +15,7 @@ import { stepWorld } from '@sim/step';
 import { allocEnemy, allocEnemyBullet, allocPickup, allocPlayerShot, type EnemyBulletSlot, type EnemySlot, type PickupSlot } from '@sim/state/pools';
 import { INPUT_BIT, cloneWorldState, computeStateHash, createWorldState, restoreWorldState, type WorldState } from '@sim/state/world';
 import { getLiveOverhaulContext } from '@sim/systems/combat';
-import { SHOT_BEHAVIOR, resetOverhaulVolley, type OverhaulVolleyState, type V07ShotSlotView } from '@sim/systems/weapons/behavior';
+import { SHOT_BEHAVIOR, cardBossFloorDeltaBps, resetOverhaulVolley, type OverhaulVolleyState, type V07ShotSlotView } from '@sim/systems/weapons/behavior';
 import { FLAMER_BEHAVIOR } from '@sim/systems/weapons/flamer';
 import { overhaulBossFloorTargetBps, overhaulBossPeakTargetBps } from '@sim/systems/weapons/shared';
 import { createV07WorldInit } from '../bots/campaignBots';
@@ -177,7 +178,7 @@ describe('DRAGON — Focus fuses the tendrils', () => {
     expect(flanks(nextVolley(bare, FIRE | FOCUS)).some((s) => s.vx !== 0)).toBe(true);
   });
 
-  it('Dragon Core: fused lanes hit stage enemies +40% (boss parts untouched); the cost is the lost flank coverage', () => {
+  it('Dragon Core: fused lanes hit stage enemies +40% (boss parts untouched); the Focus form gives up flank coverage', () => {
     const world = makeWorld(fam(DRAGON, 1));
     const fused = nextVolley(world, FIRE | FOCUS);
     for (const s of fused) expect(stageAndBoss(world, s)).toEqual({ stage: 1_400, boss: 1_000 });
@@ -186,9 +187,9 @@ describe('DRAGON — Focus fuses the tendrils', () => {
     for (const s of nextVolley(world, FIRE)) expect(stageAndBoss(world, s).stage).toBe(1_000);
   });
 
-  it('Dragon Core: the boss condition is Focus (floor 1.00× unfocused, peak 1.09× focused)', () => {
+  it('Dragon Core: the boss condition is Focus (floor 1.015× unfocused, peak 1.09× focused)', () => {
     const mask = fam(DRAGON, 1);
-    expect([floorOf(mask), peakOf(mask)]).toEqual([10_000, 10_900]);
+    expect([floorOf(mask), peakOf(mask)]).toEqual([10_150, 10_900]);
     const world = makeWorld(mask);
     expect(nextVolley(world, FIRE | FOCUS).every((s) => s.conditionBps === 10_000)).toBe(true);
     expect(nextVolley(world, FIRE).every((s) => s.conditionBps === 0)).toBe(true);
@@ -202,18 +203,18 @@ describe('DRAGON — Focus fuses the tendrils', () => {
     const shot = volley[0]!;
     shot.y = shot.originY - 100 * PX;
     expect(stageAndBoss(world, shot)).toEqual({ stage: 1_960, boss: 1_000 });
-    // Core 900 + Lance 600 swing: the stamp carries Core's share, the hook adds Lance's inside 120 px.
-    expect(shot.conditionBps).toBe(6_000);
+    // Core 750 + Lance 600 swing: the stamp carries Core's share, the hook adds Lance's inside 120 px.
+    expect(shot.conditionBps).toBe(5_556);
     expect(condition(world, shot)).toBe(10_000);
     shot.y = shot.originY - 130 * PX;
     expect(stageAndBoss(world, shot).stage).toBe(1_400);
-    expect(condition(world, shot)).toBe(6_000);
+    expect(condition(world, shot)).toBe(5_556);
     const freeShot = nextVolley(world, FIRE)[0]!;
     expect(freeShot.armorPenBps).toBe(0);
     freeShot.y = freeShot.originY - 60 * PX;
     expect(stageAndBoss(world, freeShot).stage).toBe(1_000);
     expect(condition(world, freeShot)).toBe(0);
-    expect([floorOf(mask), peakOf(mask)]).toEqual([10_000, 11_500]);
+    expect([floorOf(mask), peakOf(mask)]).toEqual([10_150, 11_500]);
   });
 
   it('Dragon Breath: after 60 focused ticks a 90-tick surge widens the tendrils and cuts ordnance, repeating every 150 ticks', () => {
@@ -256,7 +257,7 @@ describe('DRAGON — Focus fuses the tendrils', () => {
     expect(m3.active).toBe(true);
   });
 
-  it('Dragon Breath: surged lanes hit ×3 (×5.88 close with Core + Lance); between surges and unfocused the core runs −20%', () => {
+  it('Dragon Breath: surged lanes hit ×3 (×5.88 close with Core + Lance); between surges and unfocused the lanes keep full damage (v4: no −20%)', () => {
     const mask = fam(DRAGON, 3);
     const world = makeWorld(mask);
     const p = world.players[0];
@@ -267,24 +268,61 @@ describe('DRAGON — Focus fuses the tendrils', () => {
     while (p.focusHeldTicks < 155) step(world, FIRE | FOCUS);
     const between = nextVolley(world, FIRE | FOCUS)[0]!;
     between.y = between.originY - 130 * PX;
-    expect(stageAndBoss(world, between).stage, 'fused core between surges').toBe(1_120);
+    expect(stageAndBoss(world, between).stage, 'fused core between surges: Dragon Core +40% only').toBe(1_400);
     const free = nextVolley(world, FIRE);
-    expect(cores(free).map((s) => stageAndBoss(world, s).stage)).toEqual([800, 800]);
-    expect(flanks(free).every((s) => stageAndBoss(world, s).stage === 1_000)).toBe(true);
+    expect(free.map((s) => stageAndBoss(world, s).stage).every((d) => d === 1_000)).toBe(true);
   });
 
-  it('Dragon Breath: the boss condition is the surge (floor 0.975×, peak 1.48× close; a hold averages between)', () => {
+  it('Dragon Breath: releasing Focus pauses the charge (cumulative 60 focused ticks), it never resets it', () => {
+    const world = makeWorld(fam(DRAGON, 3));
+    const p = world.players[0];
+    const surging = (): boolean => flanks(nextVolley(world, FIRE | FOCUS)).every((s) => s.radiusFx === FLANK_BASE_RADIUS + 1_024);
+    // 40 focused ticks, a 30-tick release, then the surge rises after the 20 focused ticks still owed (not 60).
+    step(world, FIRE | FOCUS, 0, 40);
+    step(world, FIRE, 0, 30);
+    expect(p.focusHeldTicks).toBe(0);
+    while (!surging()) expect(p.focusHeldTicks, 'the breath charge survived the release').toBeLessThan(20);
+    expect(p.focusHeldTicks).toBeGreaterThanOrEqual(20);
+    expect(p.focusHeldTicks).toBeLessThan(30);
+    // Mid-surge: a release pauses the surge clock, and the next Focus resumes the same surge at once.
+    step(world, FIRE | FOCUS, 0, 10);
+    const m = placeMissile(world, 135 + 40, 300 - 48);
+    step(world, FIRE, 0, 45);
+    expect(m.active, 'no wall while unfocused').toBe(true);
+    expect(surging(), 'the surge resumes on the first focused volley').toBe(true);
+    step(world, FIRE | FOCUS, 0, 3);
+    expect(m.active, 'the resumed furnace wall cuts the missile').toBe(false);
+  });
+
+  it('Dragon Breath: a downed pilot loses the paused charge (the orbiter rule)', () => {
+    const world = makeWorld(fam(DRAGON, 3));
+    const p = world.players[0];
+    step(world, FIRE | FOCUS, 0, 50);
+    step(world, FIRE, 0, 5);
+    expect(p.overhaulRegs[4]).toBeGreaterThan(0);
+    p.status = 'DownedBeacon';
+    step(world, 0);
+    expect(p.overhaulRegs[4], 'charge and bank cleared').toBe(0);
+    p.status = 'Alive';
+    // A fresh pilot needs the full 60 focused ticks again.
+    step(world, FIRE | FOCUS, 0, 30);
+    const v = flanks(nextVolley(world, FIRE | FOCUS));
+    expect(v.length).toBeGreaterThan(0);
+    expect(v.some((s) => s.ordnanceBreaker), 'no surge 30 ticks into the fresh charge').toBe(false);
+  });
+
+  it('Dragon Breath: the boss condition is the surge (floor 1.015×, peak 1.48× close; a hold averages between)', () => {
     const mask = fam(DRAGON, 3);
-    expect([floorOf(mask), peakOf(mask)]).toEqual([9_750, 14_800]);
+    expect([floorOf(mask), peakOf(mask)]).toEqual([10_150, 14_800]);
     const world = makeWorld(mask);
     const p = world.players[0];
     expect(nextVolley(world, FIRE)[0]!.conditionBps).toBe(0);
     const early = nextVolley(world, FIRE | FOCUS)[0]!;
-    // Core only (900 of 5_050 swing).
-    expect(early.conditionBps).toBe(1_782);
+    // Core only (750 of 4_650 swing).
+    expect(early.conditionBps).toBe(1_613);
     step(world, FIRE | FOCUS, 0, 70);
     const surge = nextVolley(world, FIRE | FOCUS)[0]!;
-    expect(surge.conditionBps).toBe(8_812);
+    expect(surge.conditionBps).toBe(8_710);
     surge.y = surge.originY - 60 * PX;
     expect(condition(world, surge)).toBe(10_000);
     expect(p.focusHeldTicks).toBeGreaterThan(60);
@@ -328,14 +366,14 @@ describe('HYDRA — the flanks fly against your movement', () => {
     expect(volley.sweepArcBonusAng).toBe(0);
   });
 
-  it('Hydra Steering: flanks run −20% on stage enemies while the plane stands still; the boss condition is speed', () => {
+  it('Hydra Steering: a still plane keeps full flank damage (v4: no −20%); the boss condition is speed', () => {
     const mask = fam(HYDRA, 1);
-    expect([floorOf(mask), peakOf(mask)]).toEqual([9_900, 10_400]);
+    expect([floorOf(mask), peakOf(mask)]).toEqual([10_200, 10_400]);
     const world = makeWorld(mask);
     step(world, FIRE, 0, 20);
+    expect(world.players[0].stillTicks).toBeGreaterThan(12);
     const still = nextVolley(world, FIRE);
-    expect(flanks(still).map((s) => stageAndBoss(world, s))).toEqual(flanks(still).map(() => ({ stage: 800, boss: 1_000 })));
-    expect(cores(still).every((s) => stageAndBoss(world, s).stage === 1_000)).toBe(true);
+    expect(still.map((s) => stageAndBoss(world, s))).toEqual(still.map(() => ({ stage: 1_000, boss: 1_000 })));
     expect(still.every((s) => s.conditionBps === 0)).toBe(true);
     step(world, FIRE | RIGHT, 0, 20);
     const moving = nextVolley(world, FIRE | RIGHT);
@@ -407,7 +445,7 @@ describe('HYDRA — the flanks fly against your movement', () => {
     expect(m.active).toBe(false);
   });
 
-  it('Fire-Ring Whirls: in the moving wake every fireball contact hits twice (heavy wake); the forward core runs −30%', () => {
+  it('Fire-Ring Whirls: in the moving wake every fireball contact hits twice (heavy wake); the forward core keeps full damage (v4)', () => {
     const contact = (moving: boolean): number => {
       const world = makeWorld(fam(HYDRA, 3));
       const p = world.players[0];
@@ -424,14 +462,15 @@ describe('HYDRA — the flanks fly against your movement', () => {
     step(world, FIRE | RIGHT, 0, 20);
     const v = nextVolley(world, FIRE | RIGHT);
     expect(cores(v).map((s) => stageAndBoss(world, s))).toEqual([
-      { stage: 700, boss: 1_000 },
-      { stage: 700, boss: 1_000 },
+      { stage: 1_000, boss: 1_000 },
+      { stage: 1_000, boss: 1_000 },
     ]);
+    // Peak rose by the removed core cost (−150 → +100): Steering 200 → 400, Wings 0 → 300, Whirls 0 → 100.
     const mask = fam(HYDRA, 3);
-    expect([floorOf(mask), peakOf(mask)]).toEqual([9_650, 10_550]);
+    expect([floorOf(mask), peakOf(mask)]).toEqual([10_200, 10_800]);
   });
 
-  it('Fire-Ring Whirls: the −30% core cost also lands on flanks a focused Dragon Core fuses forward (stage only)', () => {
+  it('Fire-Ring Whirls: flanks a focused Dragon Core fuses forward keep their full +40% (v4: no −30% on fused lanes)', () => {
     // Lv 6 volley stage damage weighted by each lane's real `damageSub`, relative to the same fused volley without the ring.
     const volleyStage = (mask: number): number => {
       const world = makeWorld(mask);
@@ -442,8 +481,8 @@ describe('HYDRA — the flanks fly against your movement', () => {
     };
     const ring = fam(DRAGON, 1) | fam(HYDRA, 3);
     const world = makeWorld(ring);
-    for (const s of nextVolley(world, FIRE | FOCUS)) expect(stageAndBoss(world, s).stage).toBe(980);
-    expect(volleyStage(ring) / volleyStage(fam(DRAGON, 1))).toBeCloseTo(0.7, 6);
+    for (const s of nextVolley(world, FIRE | FOCUS)) expect(stageAndBoss(world, s).stage).toBe(1_400);
+    expect(volleyStage(ring) / volleyStage(fam(DRAGON, 1))).toBeCloseTo(1, 6);
   });
 });
 
@@ -481,13 +520,13 @@ describe('NOVA — bombs stoke the flames', () => {
     expect(plain.players[0].overhaulRegs[3]).toBe(0);
   });
 
-  it('White-Hot: +50% on stage enemies inside the window, −10% outside it; the boss condition is the window', () => {
+  it('White-Hot: +50% on stage enemies inside the window, full damage outside it (v4: no −10%); the boss condition is the window', () => {
     const mask = fam(NOVA, 1);
-    expect([floorOf(mask), peakOf(mask)]).toEqual([9_900, 10_500]);
+    expect([floorOf(mask), peakOf(mask)]).toEqual([10_050, 10_500]);
     const world = makeWorld(mask);
     const cold = nextVolley(world, FIRE);
     expect(cold.every((s) => s.conditionBps === 0)).toBe(true);
-    expect(stageAndBoss(world, cold[0]!)).toEqual({ stage: 900, boss: 1_000 });
+    expect(cold.map((s) => stageAndBoss(world, s))).toEqual(cold.map(() => ({ stage: 1_000, boss: 1_000 })));
     bombNow(world);
     const hot = nextVolley(world, FIRE);
     expect(hot.every((s) => s.conditionBps === 10_000)).toBe(true);
@@ -636,9 +675,12 @@ describe('NOVA — bombs stoke the flames', () => {
     expect(touch([[150, 215, 150, 205], [150, 108, 150, 100]], [150, 330])).toBe(0);
   });
 
-  it('Solar Flare: the boss condition is White-Hot (floor 0.975×, peak 1.42× for the family)', () => {
+  it('Solar Flare: the boss condition is White-Hot (floor 1.005×, peak 1.42× for the family); outside White-Hot the flames keep full damage', () => {
     const mask = fam(NOVA, 3);
-    expect([floorOf(mask), peakOf(mask)]).toEqual([9_750, 14_200]);
+    expect([floorOf(mask), peakOf(mask)]).toEqual([10_050, 14_200]);
+    const world = makeWorld(mask);
+    const cold = nextVolley(world, FIRE);
+    expect(cold.map((s) => stageAndBoss(world, s).stage).every((d) => d === 1_000)).toBe(true);
   });
 });
 
@@ -716,23 +758,40 @@ describe('Fire Shark boss band (D-076) and determinism', () => {
     expect(e(fam(DRAGON, 2) | fam(HYDRA, 2), true)).toBe(fused);
   });
 
-  it('declares every legal end build inside [0.85×, 1.60×] at floor and peak; floors hold ≥ 0.955× for the 70 s TTK ceiling', () => {
+  it('declares every legal end build inside [1.00×, 1.60×] at floor and peak (v4: no card weaker than the plain weapon)', () => {
     const builds = legalEndBuilds();
     expect(builds).toHaveLength(12);
     const floors = builds.map(floorOf);
     const peaks = builds.map(peakOf);
     for (const v of [...floors, ...peaks]) {
-      expect(v).toBeGreaterThanOrEqual(OVERHAUL_BOSS_BAND_MIN_BPS);
+      expect(v).toBeGreaterThanOrEqual(Math.max(10_000, OVERHAUL_BOSS_BAND_MIN_BPS));
       expect(v).toBeLessThanOrEqual(OVERHAUL_BOSS_BAND_MAX_BPS);
     }
-    expect(Math.min(...floors)).toBe(9_550);
+    // Every card declares a non-negative floor.
+    for (let family = 0; family < 3; family++) {
+      for (let rank = 1; rank <= 3; rank++) expect(cardBossFloorDeltaBps(REG, 'wpn_flamer', family, rank), `${family}/${rank}`).toBeGreaterThanOrEqual(0);
+    }
+    expect(Math.min(...floors)).toBe(10_200);
     expect(Math.max(...peaks)).toBe(15_700);
-    // Capstone peaks: Dragon Breath builds 1.55–1.57×, Solar Flare 1.50–1.57×, Fire-Ring Whirls 1.14–1.21×.
+    // Capstone peaks: Dragon Breath builds 1.55–1.57×, Solar Flare 1.49–1.57×, Fire-Ring Whirls 1.16–1.23×.
     const capPeaks = (family: number): number[] => builds.filter((m) => (m & (1 << (family * 3 + 2))) !== 0).map(peakOf);
     expect([Math.min(...capPeaks(DRAGON)), Math.max(...capPeaks(DRAGON))]).toEqual([15_500, 15_700]);
     expect([Math.min(...capPeaks(NOVA)), Math.max(...capPeaks(NOVA))]).toEqual([14_900, 15_700]);
-    expect([Math.min(...capPeaks(HYDRA)), Math.max(...capPeaks(HYDRA))]).toEqual([11_350, 12_050]);
+    expect([Math.min(...capPeaks(HYDRA)), Math.max(...capPeaks(HYDRA))]).toEqual([11_600, 12_300]);
   });
+
+  it('no card lowers the plain weapon on stage enemies: every primary of every legal end build hits ≥ 1.00×, still or moving, focused or not', () => {
+    for (const mask of legalEndBuilds()) {
+      for (const input of [FIRE, FIRE | RIGHT, FIRE | FOCUS, FIRE | FOCUS | LEFT]) {
+        const world = makeWorld(mask);
+        step(world, input, 0, 20);
+        for (const s of nextVolley(world, input)) {
+          s.y = s.originY - 130 * PX;
+          expect(stageAndBoss(world, s).stage, `0b${mask.toString(2)} input ${input}`).toBeGreaterThanOrEqual(1_000);
+        }
+      }
+    }
+  }, 30_000);
 
   it('every legal end build realizes ≈ its target of bare boss DPS at floor and peak, focused and unfocused, at 60 / 140 px', () => {
     for (const focused of [false, true]) {
@@ -745,7 +804,7 @@ describe('Fire Shark boss band (D-076) and determinism', () => {
           ] as const) {
             const ratio = bossDamage(mask, dist, focused, c) / bare;
             const label = `0b${mask.toString(2).padStart(9, '0')} ${focused ? 'FOCUS' : 'free'} @${dist}px ${state}`;
-            expect(ratio, label).toBeGreaterThanOrEqual(0.85);
+            expect(ratio, label).toBeGreaterThanOrEqual(1);
             expect(ratio, label).toBeLessThanOrEqual(1.6);
             expect(Math.abs(ratio - target / 10_000), `${label} ${ratio.toFixed(4)} vs ${target}`).toBeLessThan(0.03);
           }
@@ -761,7 +820,7 @@ describe('Fire Shark boss band (D-076) and determinism', () => {
       const ratio = bossDamage(dragon, dist, true, null) / bare;
       // Focused, still: Core always, Lance (a 20 px part 140 px out is struck ~115 px from the muzzle), the surge 60%
       // of the window, Hydra at rest.
-      const expected = (10_000 - 250 - 100 + 900 + 600 + 0.6 * 3_550) / 10_000;
+      const expected = (10_000 + 150 + 200 + 750 + 600 + 0.6 * 3_300) / 10_000;
       expect(Math.abs(ratio - expected), `@${dist}px ${ratio.toFixed(4)} vs ${expected}`).toBeLessThan(0.03);
     }
     const hydra = fam(HYDRA, 3) | fam(NOVA, 2);
