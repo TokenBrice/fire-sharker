@@ -140,12 +140,15 @@ import {
   type StorageV4Service,
 } from '@platform/storageV4';
 import type { RenderAccessibilitySettings } from '@render/filters';
-import { PixiRenderer, type CoverageReadout, type SectorLoadError } from '@render/renderer';
+import { PixiRenderer, type CoverageReadout } from '@render/renderer';
 import { AudioEngine } from '@audio/engine';
 import { trackForSector } from '@audio/tracks/registry';
 
 export type { DirectCombatOptions, ReplayVerifyReport } from '@app/debugBridge';
 
+// Allow all three six-second asset attempts plus backoff and GPU setup before retiring a renderer.
+const RENDERER_TIMEOUT_MS = 25_000;
+const CANVAS_MOUNT_TIMEOUT_MS = 5_000;
 const LATENCY_SAMPLE_MAX = 240;
 const HUD_PUSH_TICK_INTERVAL = 2;
 const CHECKPOINT_TICK_INTERVAL = 300;
@@ -510,6 +513,8 @@ export class GameController implements GameActions {
   private renderer: PixiRenderer | null = null;
   private rendererInitPending = false;
   private rendererGeneration = 0;
+  private canvasHost: HTMLElement | null = null;
+  private rendererDeadline: ReturnType<typeof setTimeout> | undefined;
   /** Monotonic sequence guard against stale async `prepareSector` / launch / restart completions. */
   private transitionSeq = 0;
   private preparingSector = false;
@@ -946,25 +951,73 @@ export class GameController implements GameActions {
     return null;
   }
 
-  private raiseSectorLoadError(sectorId: CampaignSectorId, loadErr?: SectorLoadError | null): void {
+  private clearRendererDeadline(): void {
+    clearTimeout(this.rendererDeadline);
+    this.rendererDeadline = undefined;
+  }
+
+  private releaseRenderer(): void {
+    this.clearRendererDeadline();
+    this.rendererGeneration++;
+    const previous = this.renderer;
+    this.renderer = null;
+    this.rendererInitPending = false;
+    this.preparedSectorId = null;
+    previous?.dispose();
+  }
+
+  private watchRenderer(seq: number, timeoutMs = RENDERER_TIMEOUT_MS): void {
+    this.clearRendererDeadline();
+    const generation = this.rendererGeneration;
+    this.rendererDeadline = setTimeout(() => {
+      if (generation !== this.rendererGeneration || seq !== this.transitionSeq) return;
+      this.failRenderer('The game display took too long to start.');
+    }, timeoutMs);
+  }
+
+  private failRenderer(message = 'The game display could not start. Check that WebGL is available.'): void {
+    this.releaseRenderer();
+    if (this.screen !== 'combat' || !this.world) return;
+    const { sectorId, totalScrollPxFx } = this.world.timeline;
+    this.pendingSectorRetry ??= { sectorId, initialScrollPx: Math.floor(totalScrollPxFx / 256) };
+    this.raiseSectorLoadError({ sectorId, kind: 'renderer', message, failedPacks: [], tileKitFailed: false });
+  }
+
+  private raiseSectorLoadError(error: SectorLoadErrorHud): void {
+    this.clearRendererDeadline();
     this.preparedSectorId = null;
     this.preparingSector = true;
     this.sectorLoadErrorBanner = 'SECTOR LOAD FAILED';
-    this.sectorLoadError = {
-      sectorId,
-      message: loadErr?.message ?? 'Stage assets failed to load after retrying.',
-      failedPacks: loadErr?.failedPacks ? [...loadErr.failedPacks] : [],
-      tileKitFailed: loadErr?.tileKitFailed ?? false,
-    };
+    this.sectorLoadError = error;
     this.syncLoopRunState();
     this.syncInputCapture();
     this.pushSnapshot();
   }
 
-  /**
-   * Pauses `FixedLoop`, runs `renderer.prepareSector(sectorId, initialScrollPx)` (sync or
-   * Promise-returning test doubles) and unpauses only if `transitionSeq` is still current.
-   */
+  private finishSectorPrewarm(sectorId: CampaignSectorId): void {
+    this.clearRendererDeadline();
+    const onPrepared = this.pendingSectorRetry?.onPrepared;
+    this.preparedSectorId = sectorId;
+    this.preparingSector = false;
+    this.sectorLoadErrorBanner = null;
+    this.sectorLoadError = null;
+    this.pendingSectorRetry = null;
+    onPrepared?.();
+    this.syncLoopRunState();
+    this.syncInputCapture();
+    this.pushSnapshot();
+  }
+
+  private checkPreparedSector(renderer: PixiRenderer, sectorId: CampaignSectorId): void {
+    const loadErr = renderer.getLastSectorLoadError?.();
+    if (loadErr) {
+      this.raiseSectorLoadError({ ...loadErr, sectorId, kind: 'assets', failedPacks: [...loadErr.failedPacks] });
+      return;
+    }
+    this.finishSectorPrewarm(sectorId);
+  }
+
+  /** Pause until the current renderer has prepared this transition, including its first sim tick. */
   private runSectorPrewarm(
     sectorId: CampaignSectorId,
     initialScrollPx: number,
@@ -972,6 +1025,7 @@ export class GameController implements GameActions {
     onPrepared?: () => void,
     preserveErrorWhileRetrying = false,
   ): void {
+    if (seq !== this.transitionSeq) return;
     this.preparingSector = true;
     this.preparedSectorId = null;
     if (!preserveErrorWhileRetrying) {
@@ -982,7 +1036,6 @@ export class GameController implements GameActions {
     this.syncLoopRunState();
 
     if (this.disableRenderer) {
-      if (seq !== this.transitionSeq) return;
       this.preparedSectorId = sectorId;
       this.preparingSector = false;
       this.pendingSectorRetry = null;
@@ -991,39 +1044,33 @@ export class GameController implements GameActions {
       return;
     }
 
-    if (!this.isRendererReady()) return; // `mountCanvas()` prepares once ready.
-
-    let result: unknown = undefined;
-    let syncFailed = false;
-    try {
-      result = this.renderer!.prepareSector(sectorId, initialScrollPx);
-    } catch {
-      syncFailed = true;
+    const renderer = this.renderer;
+    if (!renderer || this.rendererInitPending) {
+      // React mounts the combat host after the first snapshot. Retry reuses the existing host.
+      if (this.canvasHost) this.mountCanvas(this.canvasHost);
+      else this.watchRenderer(seq, CANVAS_MOUNT_TIMEOUT_MS);
+      return;
     }
+
+    const generation = this.rendererGeneration;
+    const current = (): boolean => seq === this.transitionSeq && generation === this.rendererGeneration;
     const finish = (): void => {
-      if (seq !== this.transitionSeq) return;
-      const loadErr = this.renderer?.getLastSectorLoadError?.() ?? null;
-      if (loadErr !== null) {
-        this.raiseSectorLoadError(sectorId, loadErr);
-        return;
-      }
-      this.preparedSectorId = sectorId;
-      this.preparingSector = false;
-      this.sectorLoadErrorBanner = null;
-      this.sectorLoadError = null;
-      this.pendingSectorRetry = null;
-      onPrepared?.();
-      this.syncLoopRunState();
-      this.syncInputCapture();
-      this.pushSnapshot();
+      if (current()) this.checkPreparedSector(renderer, sectorId);
     };
     const fail = (): void => {
-      if (seq !== this.transitionSeq) return;
-      this.raiseSectorLoadError(sectorId, this.renderer?.getLastSectorLoadError?.() ?? null);
+      if (current()) this.failRenderer('The game display could not prepare this stage.');
     };
-    if (syncFailed) fail();
-    else if (isPromiseLike(result)) void Promise.resolve(result).then(finish, fail);
-    else finish();
+    let result: void | Promise<void>;
+    try {
+      result = renderer.prepareSector(sectorId, initialScrollPx);
+    } catch {
+      fail();
+      return;
+    }
+    if (isPromiseLike(result)) {
+      this.watchRenderer(seq);
+      void Promise.resolve(result).then(finish, fail);
+    } else finish();
   }
 
   /* ------------------------------------------------------------------ */
@@ -1155,14 +1202,16 @@ export class GameController implements GameActions {
   }
 
   mountCanvas(host: HTMLElement | null): void {
-    const generation = ++this.rendererGeneration;
-    const previous = this.renderer;
-    this.renderer = null;
-    this.rendererInitPending = false;
-    this.preparedSectorId = null;
-    previous?.dispose();
+    this.canvasHost = host;
+    this.releaseRenderer();
+    this.syncLoopRunState();
+    const seq = this.transitionSeq;
+    const generation = this.rendererGeneration;
+    const world = this.world;
     if (host === null) {
-      this.syncLoopRunState();
+      if (this.initialized && world && !this.disableRenderer && this.screen === 'combat') {
+        this.watchRenderer(seq, CANVAS_MOUNT_TIMEOUT_MS);
+      }
       return;
     }
 
@@ -1172,98 +1221,45 @@ export class GameController implements GameActions {
       latencyMarker: this.latencyMarkerEnabled,
       runSeed: this.currentSeed,
     };
-    const renderer =
-      this.createRenderer !== undefined ? this.createRenderer(rendererOpts) : new PixiRenderer(rendererOpts);
-    renderer.setCoverageOverlay(this.showF3Overlay);
-    this.syncClassicTilemapsToRenderer(renderer);
-    this.renderer = renderer;
-    this.rendererInitPending = true;
-
-    const mountWorld = this.world;
-    const initialSectorId: CampaignSectorId | null = mountWorld !== null ? mountWorld.timeline.sectorId : null;
-    const initialScrollPx = mountWorld !== null ? Math.floor(mountWorld.timeline.totalScrollPxFx / 256) : 0;
-    let prewarmResult: unknown = undefined;
-    let prewarmSyncFailed = false;
-    if (initialSectorId !== null) {
-      this.preparingSector = true;
-      this.sectorLoadErrorBanner = null;
-      this.sectorLoadError = null;
-      this.pendingSectorRetry = { sectorId: initialSectorId, initialScrollPx };
-      this.syncLoopRunState();
-      // Queue the target sector BEFORE init() so the runtime bakes the right sector once on boot.
-      try {
-        prewarmResult = renderer.prepareSector(initialSectorId, initialScrollPx);
-      } catch {
-        prewarmSyncFailed = true;
+    const current = (): boolean => generation === this.rendererGeneration && seq === this.transitionSeq;
+    const fail = (): void => {
+      if (current()) this.failRenderer();
+    };
+    const sectorId = world?.timeline.sectorId;
+    let renderer: PixiRenderer;
+    let ready: Promise<unknown>;
+    try {
+      renderer = this.createRenderer ? this.createRenderer(rendererOpts) : new PixiRenderer(rendererOpts);
+      this.renderer = renderer;
+      this.rendererInitPending = true;
+      renderer.setCoverageOverlay(this.showF3Overlay);
+      this.syncClassicTilemapsToRenderer(renderer);
+      // Queue the target before init so the runtime bakes the right sector exactly once.
+      let prewarm: void | Promise<void> = undefined;
+      if (world && sectorId) {
+        this.preparingSector = true;
+        const initialScrollPx = Math.floor(world.timeline.totalScrollPxFx / 256);
+        this.pendingSectorRetry ??= { sectorId, initialScrollPx };
+        prewarm = renderer.prepareSector(sectorId, initialScrollPx);
       }
-    } else {
-      this.syncLoopRunState();
+      // Observe prewarm even if init throws synchronously. A false init must fail immediately
+      // without waiting for a possibly stalled asset load.
+      const init = async (): Promise<void> => {
+        if (!(await renderer.init())) throw new Error('Renderer unavailable');
+      };
+      ready = prewarm ? Promise.all([init(), prewarm]) : init();
+    } catch {
+      fail();
+      return;
     }
-
-    const seqAtMount = this.transitionSeq;
-    const prewarmPromise: Promise<boolean> = prewarmSyncFailed
-      ? Promise.resolve(false)
-      : initialSectorId !== null && isPromiseLike(prewarmResult)
-        ? Promise.resolve(prewarmResult).then(
-            () => true,
-            () => false,
-          )
-        : Promise.resolve(true);
-
-    void Promise.all([Promise.resolve(renderer.init()), prewarmPromise]).then(
-      ([ok, prewarmOk]) => {
-        if (generation !== this.rendererGeneration) {
-          renderer.dispose();
-          return;
-        }
-        this.rendererInitPending = false;
-        if (!ok) {
-          this.renderer = null;
-          this.preparingSector = false;
-          this.preparedSectorId = null;
-          this.syncLoopRunState();
-          return;
-        }
-        const currentWorld = this.world;
-        if (currentWorld === null || this.screen !== 'combat') {
-          this.preparingSector = false;
-          this.preparedSectorId = prewarmOk ? initialSectorId : null;
-          this.syncLoopRunState();
-          return;
-        }
-        const neededSectorId = currentWorld.timeline.sectorId;
-        if (seqAtMount === this.transitionSeq && initialSectorId === neededSectorId) {
-          const loadErr = renderer.getLastSectorLoadError?.() ?? null;
-          if (!prewarmOk || loadErr !== null) {
-            this.raiseSectorLoadError(neededSectorId, loadErr);
-            return;
-          }
-          this.preparedSectorId = neededSectorId;
-          this.preparingSector = false;
-          this.sectorLoadErrorBanner = null;
-          this.sectorLoadError = null;
-          this.pendingSectorRetry = null;
-          this.syncLoopRunState();
-          this.syncInputCapture();
-          this.pushSnapshot();
-        } else {
-          renderer.resetVfx(this.currentSeed);
-          const seq = ++this.transitionSeq;
-          this.runSectorPrewarm(neededSectorId, Math.floor(currentWorld.timeline.totalScrollPxFx / 256), seq);
-        }
-      },
-      () => {
-        if (generation !== this.rendererGeneration) {
-          renderer.dispose();
-          return;
-        }
-        this.renderer = null;
-        this.rendererInitPending = false;
-        this.preparingSector = false;
-        this.preparedSectorId = null;
-        this.syncLoopRunState();
-      },
-    );
+    this.watchRenderer(seq);
+    void ready.then(() => {
+      if (!current()) return;
+      this.clearRendererDeadline();
+      this.rendererInitPending = false;
+      if (sectorId && this.screen === 'combat') this.checkPreparedSector(renderer, sectorId);
+      else this.syncLoopRunState();
+    }, fail);
   }
 
   /* ------------------------------------------------------------------ */
@@ -2325,29 +2321,21 @@ export class GameController implements GameActions {
   }
 
   retrySectorLoad(): void {
-    const world = this.world;
-    if (this.screen !== 'combat' || world === null) return;
-    const retry = this.pendingSectorRetry ?? {
-      sectorId: world.timeline.sectorId,
-      initialScrollPx: Math.floor(world.timeline.totalScrollPxFx / 256),
-    };
+    const retry = this.pendingSectorRetry;
+    const error = this.sectorLoadError;
+    if (this.screen !== 'combat' || !this.world || !retry || !error || error.retrying) return;
+    this.sectorLoadError = { ...error, retrying: true };
+    this.pushSnapshot();
     const seq = ++this.transitionSeq;
     this.runSectorPrewarm(retry.sectorId, retry.initialScrollPx, seq, retry.onPrepared, true);
   }
 
   continueWithDegradedAssets(): void {
     const world = this.world;
-    if (this.screen !== 'combat' || world === null || this.sectorLoadError === null) return;
-    const onPrepared = this.pendingSectorRetry?.onPrepared;
-    this.sectorLoadError = null;
-    this.sectorLoadErrorBanner = null;
-    this.pendingSectorRetry = null;
-    this.preparedSectorId = world.timeline.sectorId;
-    this.preparingSector = false;
-    onPrepared?.();
-    this.syncLoopRunState();
-    this.syncInputCapture();
-    this.pushSnapshot();
+    const error = this.sectorLoadError;
+    if (this.screen !== 'combat' || !world || !this.isRendererReady()) return;
+    if (error?.kind !== 'assets' || error.retrying || error.sectorId !== world.timeline.sectorId) return;
+    this.finishSectorPrewarm(error.sectorId);
   }
 
   openTitle(): void {

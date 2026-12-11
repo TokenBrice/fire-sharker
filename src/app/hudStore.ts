@@ -266,6 +266,9 @@ export interface RunCheckpointHud {
 }
 
 export interface SectorLoadErrorHud {
+  /** A renderer failure requires a fresh canvas. Only a completed asset load can offer fallback. */
+  readonly kind?: 'renderer' | 'assets';
+  readonly retrying?: boolean;
   readonly sectorId: CampaignSectorId;
   readonly message: string;
   readonly failedPacks: readonly string[];

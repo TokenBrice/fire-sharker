@@ -1,9 +1,4 @@
-// Fire Sharker v0.8 — blocking stage asset load-failure modal (sprite pack / tile kit load error).
-//
-// Reuses the Pause / Flight Deck `fs-modal` alertdialog pattern with focus-nav, offering:
-//  1. RETRY STAGE LOAD (re-attempts uncached pack & tile-kit loads)
-//  2. CONTINUE WITH FALLBACK (plays with hazard-striped placeholders / neutral mid-tone ground)
-//  3. RETURN TO TITLE (leaves combat cleanly to the Flight Deck)
+// Retry and return stay available for display failures. Only prepared stages can use fallback art.
 import type { GameActions, HudSnapshot } from '@app/hudStore';
 import { Icon, NavButton, PromptBar, useClickOnConfirm } from '../kit';
 import { useFocusNav, useModalFocusTrap } from '../nav/useFocusNav';
@@ -15,6 +10,8 @@ export interface SectorLoadErrorOverlayProps {
 
 export function SectorLoadErrorOverlay({ snapshot: s, actions }: SectorLoadErrorOverlayProps) {
   const err = s.sectorLoadError;
+  const rendererFailed = err?.kind === 'renderer';
+  const retrying = err?.retrying === true;
   const { containerRef, onConfirm } = useClickOnConfirm();
   useModalFocusTrap(containerRef, true);
 
@@ -25,7 +22,7 @@ export function SectorLoadErrorOverlay({ snapshot: s, actions }: SectorLoadError
   };
 
   const nav = useFocusNav({
-    itemCount: 3,
+    itemCount: rendererFailed ? 2 : 3,
     initialIndex: 0,
     ignoreEscapeCancel: true,
     cancelOnRelease: true,
@@ -49,54 +46,60 @@ export function SectorLoadErrorOverlay({ snapshot: s, actions }: SectorLoadError
       <div className="fs-modal-card fs-deck-card is-narrow">
         <header className="fs-modal-head">
           <span className="fs-kicker">
-            STAGE ASSET ERROR · {s.sectorName.toUpperCase()}
+            {rendererFailed ? 'DISPLAY ERROR' : 'STAGE ASSET ERROR'} · {s.sectorName.toUpperCase()}
           </span>
           <h2 id="sector-load-error-title" className="fs-modal-title tone-amber">
-            <Icon name="warning" size={22} /> STAGE LOAD FAILED
+            <Icon name="warning" size={22} /> {rendererFailed ? 'DISPLAY UNAVAILABLE' : 'STAGE LOAD FAILED'}
           </h2>
         </header>
 
         <div className="fs-banner tone-amber" role="status" data-testid="sector-load-error-detail">
           <strong>
-            <Icon name="warning" size={12} /> ASSETS
+            <Icon name="warning" size={12} /> {rendererFailed ? 'DISPLAY' : 'ASSETS'}
           </strong>{' '}
-          {err.message}
+          {retrying ? 'Retrying…' : err.message}
         </div>
 
         <p className="fs-modal-note">
-          RETRY LOADING STAGE ASSETS OR RETURN TO THE FLIGHT DECK. CONTINUING USES FALLBACK PLACEHOLDERS AND NEUTRAL GROUND.
+          {rendererFailed
+            ? 'RETRY THE DISPLAY OR RETURN TO THE FLIGHT DECK.'
+            : 'CONTINUE WITH PLACEHOLDERS AND NEUTRAL GROUND, OR RETRY FOR FULL STAGE ART.'}
         </p>
 
         <div className="fs-menu">
           <NavButton
-            nav={nav.getItemProps(0)}
+            nav={nav.getItemProps(0, { disabled: retrying })}
             className="fs-btn-wide fs-btn-cta"
             testId="sector-load-retry"
+            disabled={retrying}
             onActivate={() => {
               actions.playUiCue('ui_confirm');
               actions.retrySectorLoad();
             }}
           >
-            <Icon name="restart" size={14} /> RETRY STAGE LOAD
+            <Icon name="restart" size={14} /> {retrying ? 'RETRYING…' : rendererFailed ? 'RETRY DISPLAY' : 'RETRY STAGE LOAD'}
           </NavButton>
+          {!rendererFailed && (
+            <NavButton
+              nav={nav.getItemProps(1, { disabled: retrying })}
+              className="fs-btn-wide"
+              testId="sector-load-continue"
+              disabled={retrying}
+              onActivate={() => {
+                actions.playUiCue('ui_confirm');
+                actions.continueWithDegradedAssets();
+              }}
+            >
+              <Icon name="play" size={14} /> CONTINUE WITH FALLBACK
+            </NavButton>
+          )}
           <NavButton
-            nav={nav.getItemProps(1)}
-            className="fs-btn-wide"
-            testId="sector-load-continue"
-            onActivate={() => {
-              actions.playUiCue('ui_confirm');
-              actions.continueWithDegradedAssets();
-            }}
-          >
-            <Icon name="play" size={14} /> CONTINUE WITH FALLBACK
-          </NavButton>
-          <NavButton
-            nav={nav.getItemProps(2)}
+            nav={nav.getItemProps(rendererFailed ? 1 : 2)}
             className="fs-btn-wide fs-btn-danger"
             testId="sector-load-title"
             onActivate={returnToTitle}
           >
-            <Icon name="abort" size={14} /> RETURN TO TITLE
+            <Icon name="abort" size={14} /> {s.tick > 0 ? 'ABORT SORTIE' : 'RETURN TO TITLE'}
           </NavButton>
         </div>
 

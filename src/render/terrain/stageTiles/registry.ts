@@ -13,6 +13,7 @@
  */
 import type { SectorTilemapDef } from '@content/types';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
+import { fetchAsset, withLoadTimeout } from '../../loadTimeout';
 import { GLINT_CELL, GLINT_CHANCE, TILE, type SeaFx } from './geometry';
 
 /** Committed `assets/tiles/<stage>/tileset.json` (fields the runtime reads). */
@@ -160,9 +161,7 @@ export async function fetchJsonAsset<T>(url: string): Promise<T> {
     const text = meta.includes(';base64') ? atob(body) : decodeURIComponent(body);
     return JSON.parse(text) as T;
   }
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  return (await res.json()) as T;
+  return fetchAsset(url, (response) => response.json() as Promise<T>);
 }
 
 /** Loader for `assets/tiles/<stage>/tileset.json` + `assets/maps/<stage>.json` given their URLs. */
@@ -614,7 +613,7 @@ export function loadStageTiles(sectorId: string): Promise<StageTileData | null> 
           if (KITS.get(sectorId) !== kit) return null;
         }
         try {
-          const src = await kit.def.load();
+          const src = await withLoadTimeout(() => kit.def.load());
           if (KITS.get(sectorId) !== kit) return null;
           const data = decodeStageTiles(kit, src);
           // Only commit to the module-global decoded slot for the latest requested stage so an older, slower
