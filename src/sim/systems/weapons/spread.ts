@@ -36,7 +36,8 @@
  *
  * Per-shot marks: a pellet that has airbursted carries `fuseTicksRemaining = FLAK_BURST_SPENT` (see below); every
  * pellet of a Kinetic Fan volley carries the volley's signed lean (Ang, 0 = none) in `orbitAngleAng` (a field only ORBIT
- * shots read), which the boss calibration hands back to `bossVolleyExpectation` as `leanAng`.
+ * shots read); `bossVolleyVariant` hands it to the boss calibration, which passes it back to `bossVolleyExpectation`
+ * as its `variant` (read here as `leanAng`).
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponTierDef } from '@content/types';
 import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
@@ -820,6 +821,11 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     if (sw0 > 0) level += sw0 * buckshotConditionBps(tables, shot, e);
     if (sw2 > 0) level += sw2 * flakConditionBps(tables, shot, e);
     return divTrunc(level, total);
+  },
+
+  bossVolleyVariant(shot) {
+    // The Kinetic Fan lean stamp (signed Ang, 0 = none); ORBIT blades use `orbitAngleAng` for their orbit angle.
+    return shot.shotBehavior === SHOT_BEHAVIOR.ORBIT ? 0 : shot.orbitAngleAng;
   },
 
   bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, shotClass, leanAng) {

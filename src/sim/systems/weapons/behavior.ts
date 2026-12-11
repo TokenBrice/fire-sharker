@@ -521,8 +521,8 @@ export interface WeaponBehaviorHandler {
    * `mask = 0` must not depend on it. `shotClass` is the striking shot's class when the calibration models a real hit
    * (omitted for a purely geometric query): a handler whose volley shape is chosen at fire time by something other
    * than this part (e.g. a slug triggered by another target) may read it to model the volley that really flew.
-   * `leanAng` is the striking shot's volley lean stamp (`orbitAngleAng` of a non-ORBIT shot, signed Ang, 0 = none; same
-   * real-hit-only rule): a handler whose fire-time lean reshapes the volley stamps it there and models it here.
+   * `variant` is the striking shot's `bossVolleyVariant` key (omitted for a geometric query or without the hook): e.g.
+   * the Fire Shark's stamped sweep shape or the Shrike's Kinetic Fan lean (signed Ang).
    */
   bossVolleyExpectation(
     tables: V07WeaponTables,
@@ -532,8 +532,20 @@ export interface WeaponBehaviorHandler {
     geo: BossHitGeometry,
     focused: boolean,
     shotClass?: number,
-    leanAng?: number,
+    variant?: number,
   ): number;
+  /**
+   * Optional fire-time volley-shape key of a boss-capable `shot` (`0` = the handler's default volley): for a volley
+   * whose geometry hangs on state the struck part cannot see (a post-bomb arc, a speed-widened sweep, a lean). The
+   * boss calibration keys its cache on it and hands it to `bossVolleyExpectation` as `variant`, so `E(mask)` models
+   * the volley that really flew.
+   */
+  bossVolleyVariant?(shot: V07ShotSlotView): number;
+  /**
+   * Optional per-hit calibration cap (× `T`, default 4) for a handler whose `bossVolleyExpectation` is exact against
+   * the live volley, so a build that lands far fewer hits than the bare tier (a widened sweep) can still be made whole.
+   */
+  readonly bossHitScaleMaxTMult?: number;
 }
 
 /* ------------------------------------------------------------------ */

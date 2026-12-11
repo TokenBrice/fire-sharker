@@ -22,8 +22,10 @@
  * with its condition level (`conditionStamp`: the swing-weighted mean of the owned cards' conditions — focused for
  * Dragon Core, inside a surge for Dragon Breath, plane speed for HYDRA, White-Hot for NOVA), and `bossConditionBps`
  * adds Dragon Lance's share at hit time when a focused lane strikes within 120 px. `bossVolleyExpectation` models the
- * geometry only (fused lanes, surge width, Hydra's wider arc), so no condition is modelled twice. Trails, fireballs,
- * anchors, the furnace wall and the Solar partner bonus never touch boss parts.
+ * geometry only (fused lanes, surge width, the flank sweep on its live angle lattice), so no condition is modelled
+ * twice; each primary also carries its volley's shape (`volleyStamp`: the sweep arc Hydra, Wide Wings' speed and
+ * White-Hot widened, Hydra's lean, White-Hot's wider flanks) so `E` models the volley that really flew. Trails,
+ * fireballs, anchors, the furnace wall and the Solar partner bonus never touch boss parts.
  *
  * regs: 0 = plane x last tick (Fx), 1 = plane y last tick (Fx; 0/0 = unset), 2 = eased plane velocity (packed
  *       `vx + 4096 + (vy + 4096) × 8192`, Fx/tick), 3 = White-Hot expiry tick (0 = never), 4 = Recycler fragments paid
@@ -173,8 +175,32 @@ function prm(tables: V07WeaponTables, family: number, rank: number): OverhaulPar
   return tables.weaponUpgrades[CARD_IDS[family * 3 + rank - 1]!].params;
 }
 
+/**
+ * Fire-time volley stamp on every Fire Shark primary. It reuses `anchorPulseInterval`, which only planted `ANCHOR`
+ * shots read (`stepPlantedAnchor`), so a `STANDARD` lane never pulses. `0` = unstamped (a geometric query).
+ *   shape = 1 + arc + STAMP_ARC_SPAN × (lean + STAMP_LEAN_OFFSET): the sweep's arc bonus (Hydra Steering, Wide Wings'
+ *           speed arc, White-Hot's full sweep) and Hydra's strafe lean, both Angle1024 — the volley `E` models;
+ *   + STAMP_WHITE_HOT: fired inside White-Hot (the flanks fly 2 px wider);
+ *   + STAMP_BREATH:    fired inside a Dragon Breath surge (its stage ×3 rides the lane after Focus is released).
+ * `bossVolleyVariant` hands the boss calibration everything below `STAMP_BREATH` (shape + White-Hot).
+ */
+const STAMP_ARC_SPAN = 512;
+const STAMP_LEAN_OFFSET = 512;
+const STAMP_WHITE_HOT = 1 << 20;
+const STAMP_BREATH = 1 << 21;
+
+function volleyStamp(arcBonusAng: number, leanAng: number, whiteHot: boolean, breath: boolean): number {
+  const shape = 1 + clampInt(arcBonusAng, 0, STAMP_ARC_SPAN - 1) + STAMP_ARC_SPAN * (clampInt(leanAng, 1 - STAMP_LEAN_OFFSET, STAMP_LEAN_OFFSET - 1) + STAMP_LEAN_OFFSET);
+  return shape + (whiteHot ? STAMP_WHITE_HOT : 0) + (breath ? STAMP_BREATH : 0);
+}
+
+/** The lane left inside a Dragon Breath surge (stamped at launch). */
+function firedInBreath(shot: V07ShotSlotView): boolean {
+  return shot.anchorPulseInterval >= STAMP_BREATH;
+}
+
 /** Per-volley scratch handed from `fire` to `tagPrimary` (module-level: zero allocation). */
-const TAG: { leanAng: number; tier: WeaponTierDef | null; condition: number } = { leanAng: 0, tier: null, condition: 0 };
+const TAG: { leanAng: number; tier: WeaponTierDef | null; condition: number; stamp: number } = { leanAng: 0, tier: null, condition: 0, stamp: 0 };
 
 /* ------------------------------------------------------------------ */
 /* Register helpers                                                    */
@@ -398,6 +424,7 @@ function tagPrimary(
   volley: OverhaulVolleyState,
 ): void {
   shot.conditionBps = TAG.condition;
+  shot.anchorPulseInterval = TAG.stamp;
   const isFlank = (emitter.sweepSide ?? 0) !== 0;
   const flags = volley.flags;
   if ((flags & FLAG_FUSED) !== 0) {
@@ -633,7 +660,8 @@ function stageDamageBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot:
   if (fused) {
     bps = scaleBps(bps, DRAGON_CORE_DAMAGE_BPS);
     if (rankDragon >= 2 && lanceNear(tables, shot)) bps = scaleBps(bps, prm(tables, FAMILY_FOCUS, 2).nearDamageBps ?? DRAGON_NEAR_DAMAGE_BPS);
-    if (rankDragon >= 3 && dragonBreathPhase(tables, p) >= 0) bps = scaleBps(bps, BREATH_DAMAGE_BPS);
+    // Stamped at launch, like the surge's width and ordnance cutting: releasing Focus never strips a surge in the air.
+    if (rankDragon >= 3 && firedInBreath(shot)) bps = scaleBps(bps, BREATH_DAMAGE_BPS);
   }
   if (rankNova >= 1 && whiteHotActive(p, ctx.world.tick)) bps = scaleBps(bps, WHITE_HOT_DAMAGE_BPS);
   return bps;
@@ -643,28 +671,34 @@ function stageDamageBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot:
 /* Boss expectation                                                    */
 /* ------------------------------------------------------------------ */
 
-/** Unfused volley: static core lanes + the triangle-wave flank sweeps over `a0 .. a1 + arcBonusAng`. */
-function sweepExpectation(tierDef: WeaponTierDef, arcBonusAng: number, geo: BossHitGeometry): number {
+/**
+ * Unfused volley: static core lanes + the triangle-wave flank sweeps over `a0 .. a1 + arcBonusAng`, sampled on the
+ * live angle lattice and turned by `leanAng`; flanks `flankWidthFx` wider (White-Hot).
+ */
+function sweepExpectation(tierDef: WeaponTierDef, arcBonusAng: number, leanAng: number, flankWidthFx: number, geo: BossHitGeometry): number {
   let e = 0;
   for (const em of tierDef.emitters) {
     const side = em.sweepSide ?? 0;
     const x0 = geo.cx + (em.offsetXFx ?? 0);
-    const reach = laneCenterReachFx(em.rangeFx, em.speedFx, 0, em.hitboxRadiusFx);
     if (side === 0) {
+      const reach = laneCenterReachFx(em.rangeFx, em.speedFx, 0, em.hitboxRadiusFx);
       if (laneHitsTarget(x0, geo.cy, ANGLE_UP, em.hitboxRadiusFx, reach, geo)) e += em.damageSub * em.count * BPS_ONE;
     } else {
-      e += em.damageSub * sweepLaneHitBps(x0, geo.cy, side, em.sweepStartAng ?? 22, (em.sweepEndAng ?? 171) + arcBonusAng, em.hitboxRadiusFx, reach, geo);
+      e += em.damageSub * em.count * sweepLaneHitBps(tierDef, em, x0, geo.cy, arcBonusAng, leanAng, em.hitboxRadiusFx + flankWidthFx, geo);
     }
   }
   return e;
 }
 
-/** Dragon Core fused volley: every tendril straight up from its core lane, `widthFx` wider (Dragon Breath surge). */
-function fusedExpectation(tierDef: WeaponTierDef, widthFx: number, geo: BossHitGeometry): number {
+/**
+ * Dragon Core fused volley: every tendril straight up from its core lane, `widthFx` wider (Dragon Breath surge), the
+ * fused flanks `flankWidthFx` wider again (White-Hot).
+ */
+function fusedExpectation(tierDef: WeaponTierDef, widthFx: number, flankWidthFx: number, geo: BossHitGeometry): number {
   let e = 0;
   for (const em of tierDef.emitters) {
     const x0 = geo.cx + fusedOffsetFx(tierDef, em);
-    const radius = em.hitboxRadiusFx + widthFx;
+    const radius = em.hitboxRadiusFx + widthFx + ((em.sweepSide ?? 0) !== 0 ? flankWidthFx : 0);
     if (laneHitsTarget(x0, geo.cy, ANGLE_UP, radius, laneCenterReachFx(em.rangeFx, em.speedFx, 0, radius), geo)) e += em.damageSub * em.count * BPS_ONE;
   }
   return e;
@@ -694,8 +728,9 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
       TAG.leanAng = -divTrunc(p.steerBps * (prm(tables, FAMILY_FLIGHT, 1).steerMaxAng ?? HYDRA_STEER_MAX_ANG), BPS_ONE);
     }
     const mask = p.upgradeMask;
-    TAG.condition =
-      mask === 0 ? 0 : conditionStamp(tables, mask, p.focused, (volley.flags & FLAG_BREATH) !== 0, volley.rank1 >= 1 ? planeSpeedBps(tables, p) : 0, whiteHot);
+    const breath = (volley.flags & FLAG_BREATH) !== 0;
+    TAG.condition = mask === 0 ? 0 : conditionStamp(tables, mask, p.focused, breath, volley.rank1 >= 1 ? planeSpeedBps(tables, p) : 0, whiteHot);
+    TAG.stamp = mask === 0 ? 0 : volleyStamp(volley.sweepArcBonusAng, TAG.leanAng, whiteHot, breath);
     TAG.tier = tierDef;
     emitTierVolley(ctx, p, tierDef, params, volley, tagPrimary);
     TAG.tier = null;
@@ -824,21 +859,38 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
     return lanceNear(ctx.tables, shot) ? shot.conditionBps + lanceShareBps(ctx.tables, shot.upgradeMask) : shot.conditionBps;
   },
 
-  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused) {
-    // Geometry only (every card's boss damage is the declared condition target). A still pilot's boss-capable volley:
-    // focused Dragon fuses the lanes (Dragon Breath's surge widens them for its share of the cycle); otherwise the
-    // flanks sweep, Hydra Steering's arc 50% wider. Wide Wings' speed arc and Hydra's lean follow movement (0 at
-    // rest), White-Hot is a post-bomb window, and trails / fireballs / anchors / the furnace wall never hit bosses.
+  // The sweep expectation is the live angle lattice and lane path of the volley that flew (`volleyStamp`), so it has no
+  // analytic near-miss to guard: a leaned, widened sweep that lands 1/5 of the bare's hits on a part (strafing away
+  // from it) is scaled back up to its target instead of stopping at the shared 4×.
+  bossHitScaleMaxTMult: 8,
+
+  bossVolleyVariant(shot) {
+    // The volley's shape (sweep arc, lean, White-Hot), stamped at launch; the Breath bit is a stage-damage stamp.
+    return isPrimary(shot) ? shot.anchorPulseInterval % STAMP_BREATH : 0;
+  },
+
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, _shotClass, variant) {
+    // Geometry only (every card's boss damage is the declared condition target). Focused Dragon fuses the lanes
+    // (Dragon Breath's surge widens them for its share of the cycle); otherwise the flanks sweep on the live angle
+    // lattice. A struck primary's `variant` is the shape its volley flew (Hydra's wider arc, Wide Wings' speed arc,
+    // White-Hot's full sweep and wider flanks, Hydra's lean); a geometric query (no variant) models a still pilot
+    // outside White-Hot (Hydra Steering's arc only). Trails / fireballs / anchors / the furnace wall never hit bosses.
+    const stamp = variant ?? 0;
+    const shape = mask === 0 ? 0 : stamp % STAMP_WHITE_HOT;
+    const flankWidthFx = mask !== 0 && stamp >= STAMP_WHITE_HOT ? WHITE_HOT_WIDTH_FX : 0;
     const rankDragon = ownedRank(mask, FAMILY_FOCUS);
     if (focused && rankDragon >= 1) {
-      const fused = fusedExpectation(tierDef, 0, geo);
+      const fused = fusedExpectation(tierDef, 0, flankWidthFx, geo);
       if (rankDragon < 3) return fused;
       // Dragon Breath steady state: the surged lanes are live `durationTicks / periodTicks` of a long hold.
       const breath = prm(tables, FAMILY_FOCUS, 3);
       const wallBps = divTrunc((breath.durationTicks ?? BREATH_WALL_TICKS) * BPS_ONE, maxInt(1, breath.periodTicks ?? BREATH_PERIOD_TICKS));
-      const surged = fusedExpectation(tierDef, BREATH_SURGE_WIDTH_FX, geo);
+      const surged = fusedExpectation(tierDef, BREATH_SURGE_WIDTH_FX, flankWidthFx, geo);
       return divTrunc(fused * (BPS_ONE - wallBps) + surged * wallBps, BPS_ONE);
     }
-    return sweepExpectation(tierDef, hydraArcBonusAng(tables, ownedRank(mask, FAMILY_FLIGHT)), geo);
+    if (shape <= 0) return sweepExpectation(tierDef, hydraArcBonusAng(tables, ownedRank(mask, FAMILY_FLIGHT)), 0, 0, geo);
+    const arc = (shape - 1) % STAMP_ARC_SPAN;
+    const lean = divTrunc(shape - 1, STAMP_ARC_SPAN) - STAMP_LEAN_OFFSET;
+    return sweepExpectation(tierDef, arc, lean, flankWidthFx, geo);
   },
 };
