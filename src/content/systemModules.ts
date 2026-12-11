@@ -1,9 +1,12 @@
 // Fire Sharker — System Modules (Refit v2 §5, D-067).
 //
-// 17 single-rank Modules in 5 categories (`active` / `focus` / `hull` / `warhead` / `tactical`), 6 Module Bays
+// 18 single-rank Modules in 5 categories (`active` / `focus` / `hull` / `warhead` / `tactical`), 6 Module Bays
 // max (a pick with every bay full opens the inline SWAP), at most 1 Active (bound to `INPUT_BIT.ACTIVE`).
 // Every module carries compile-time safety literals (`weaponDamageBps: 0`, never grants shield charges / lives,
 // never bypasses the Capacitor floor, never erases standard bullets). Heavy Plating's +1 max charge installs empty.
+// Ordinals are a persisted contract (`moduleMask` is serialized in checkpoints and hashed into replay state): a new
+// Module appends at the end of `SYSTEM_MODULE_ORDER` (Vector Thrusters is 17, balance-v5) and never renumbers an
+// existing one.
 // Stored per pilot as `PlayerState.modules` (`length ≤ 6`) + `PlayerState.moduleMask` (`u32`, `1 << ordinal`).
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
 import type { WeaponId } from './types';
@@ -21,6 +24,7 @@ export type SystemModuleId =
   | 'sys_hull_reactive_armor'
   | 'sys_hull_ram_prow'
   | 'sys_hull_graze_battery'
+  | 'sys_hull_vector_thrusters'
   | 'sys_warhead_carpet_run'
   | 'sys_warhead_split_charges'
   | 'sys_warhead_demolition'
@@ -35,7 +39,10 @@ export const SYSTEM_MODULE_CATEGORIES: readonly SystemModuleCategory[] = ['activ
 
 export type SystemModuleEligibility = 'any' | 'requires_bomb_bay' | 'requires_shield_room';
 
-/** Behavior flags OR-ed into `PilotStatBlock.systemFlags` (one per Module mechanic; Heavy Plating is stat-only). */
+/**
+ * Behavior flags OR-ed into `PilotStatBlock.systemFlags` (one per Module mechanic; Heavy Plating and Vector
+ * Thrusters are stat-only).
+ */
 export const SYS_FLAG = {
   AFTERBURNER_DASH: 1 << 0,
   PHANTOM_ECHO: 1 << 1,
@@ -159,7 +166,7 @@ export const SYSTEM_MODULE_PARAMS = {
 
 export interface SystemModuleDef {
   readonly id: SystemModuleId;
-  /** `0..16`; `moduleMask` bit index. */
+  /** `0..17`; `moduleMask` bit index. */
   readonly ordinal: number;
   readonly category: SystemModuleCategory;
   readonly name: string;
@@ -224,6 +231,7 @@ export const SYSTEM_MODULE_ORDER: readonly SystemModuleId[] = [
   'sys_tac_point_defense',
   'sys_tac_salvage_rig',
   'sys_tac_gold_rush',
+  'sys_hull_vector_thrusters',
 ];
 
 export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> = {
@@ -382,6 +390,15 @@ export const SYSTEM_MODULES: Readonly<Record<SystemModuleId, SystemModuleDef>> =
     summary: 'Medal chain caps at ×4.0, but a miss resets it. Medals caught high up count twice.',
     eligibility: 'any',
     flags: SYS_FLAG.GOLD_RUSH,
+  }),
+  sys_hull_vector_thrusters: mod({
+    id: 'sys_hull_vector_thrusters',
+    ordinal: 17,
+    category: 'hull',
+    name: 'Vector Thrusters',
+    summary: '+10% move speed (Focus stays exactly half).',
+    eligibility: 'any',
+    moveSpeedBonusBps: 1_000,
   }),
 };
 

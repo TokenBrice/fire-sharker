@@ -643,7 +643,7 @@ const MODULE_ID_PREFIX: Readonly<Record<string, string>> = {
 };
 
 describe('Refit v2 Catalog — §5 System Modules', () => {
-  it('defines 17 single-rank modules with ordinals 0..16 in 5 categories', () => {
+  it('defines 18 single-rank modules with ordinals 0..17 in 5 categories (Vector Thrusters appended last)', () => {
     expect(SYSTEM_MODULE_ORDER).toEqual([
       'sys_active_afterburner',
       'sys_active_echo',
@@ -662,6 +662,7 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
       'sys_tac_point_defense',
       'sys_tac_salvage_rig',
       'sys_tac_gold_rush',
+      'sys_hull_vector_thrusters',
     ]);
     expect(Object.keys(SYSTEM_MODULES).sort()).toEqual([...SYSTEM_MODULE_ORDER].sort());
     SYSTEM_MODULE_ORDER.forEach((id, ord) => {
@@ -676,11 +677,11 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     });
     const counts: Record<string, number> = {};
     for (const id of SYSTEM_MODULE_ORDER) counts[SYSTEM_MODULES[id].category] = (counts[SYSTEM_MODULES[id].category] ?? 0) + 1;
-    expect(counts).toEqual({ active: 4, focus: 3, hull: 4, warhead: 3, tactical: 3 });
+    expect(counts).toEqual({ active: 4, focus: 3, hull: 5, warhead: 3, tactical: 3 });
     expect(SYSTEM_MODULE_CATEGORIES).toEqual(['active', 'focus', 'hull', 'warhead', 'tactical']);
     expect(MAX_SYSTEM_MODULES).toBe(6);
     expect(MAX_ACTIVE_MODULES).toBe(1);
-    expect(moduleMaskOf(SYSTEM_MODULE_ORDER)).toBe((1 << 17) - 1);
+    expect(moduleMaskOf(SYSTEM_MODULE_ORDER)).toBe((1 << 18) - 1);
   });
 
   it('every module carries the compile-time safety literals (0 weapon DPS) and integer effects', () => {
@@ -701,6 +702,10 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     const m = SYSTEM_MODULES;
     expect(m.sys_active_afterburner.flags).toBe(SYS_FLAG.AFTERBURNER_DASH);
     expect([m.sys_hull_heavy_plating.maxShieldChargesDelta, m.sys_hull_heavy_plating.moveSpeedBonusBps, m.sys_hull_heavy_plating.flags]).toEqual([1, -1_000, 0]);
+    // balance-v5: Vector Thrusters is the +10% mirror of Heavy Plating's speed term — stat-only, any chassis.
+    expect([m.sys_hull_vector_thrusters.moveSpeedBonusBps, m.sys_hull_vector_thrusters.flags, m.sys_hull_vector_thrusters.eligibility]).toEqual([1_000, 0, 'any']);
+    expect(m.sys_hull_vector_thrusters.name).toBe('Vector Thrusters');
+    expect(m.sys_hull_vector_thrusters.ordinal).toBe(17);
     expect([m.sys_hull_reactive_armor.shatterLockoutDeltaTicks, m.sys_hull_reactive_armor.flags]).toEqual([-60, SYS_FLAG.REACTIVE_ARMOR]);
     expect([m.sys_focus_tractor.tractorRadiusFx, m.sys_focus_tractor.flags]).toEqual([24_576, SYS_FLAG.TRACTOR_FOCUS]);
     expect(m.sys_tac_point_defense.flags).toBe(SYS_FLAG.POINT_DEFENSE_DRONE);
@@ -718,7 +723,7 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     expect(SIM_SYSTEM_MODULE_PARAMS).toEqual(SYSTEM_MODULE_PARAMS);
   });
 
-  it('SYS_FLAG holds 16 distinct single bits, each owned by exactly one module (Heavy Plating is stat-only)', () => {
+  it('SYS_FLAG holds 16 distinct single bits, each owned by exactly one module (Heavy Plating and Vector Thrusters are stat-only)', () => {
     const bits = Object.values(SYS_FLAG);
     expect(bits).toHaveLength(16);
     expect(new Set(bits).size).toBe(16);
@@ -726,10 +731,10 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
       expect(b & (b - 1)).toBe(0);
       expect(SYSTEM_MODULE_ORDER.filter((id) => (SYSTEM_MODULES[id].flags & b) !== 0)).toHaveLength(1);
     }
-    expect(SYSTEM_MODULE_ORDER.filter((id) => SYSTEM_MODULES[id].flags === 0)).toEqual(['sys_hull_heavy_plating']);
+    expect(SYSTEM_MODULE_ORDER.filter((id) => SYSTEM_MODULES[id].flags === 0)).toEqual(['sys_hull_heavy_plating', 'sys_hull_vector_thrusters']);
   });
 
-  it('chassis eligibility: Wasp hides the 3 Warheads (pool 14), Bulwark hides Heavy Plating (pool 16), others see all 17', () => {
+  it('chassis eligibility: Wasp hides the 3 Warheads (pool 15), Bulwark hides Heavy Plating (pool 17), others see all 18', () => {
     const hidden = (w: WeaponId): SystemModuleId[] => SYSTEM_MODULE_ORDER.filter((id) => !isModuleEligibleForPlane(id, w));
     expect(hidden('wpn_seeker')).toEqual(['sys_warhead_carpet_run', 'sys_warhead_split_charges', 'sys_warhead_demolition']);
     expect(hidden('wpn_flame')).toEqual(['sys_hull_heavy_plating']);
@@ -738,11 +743,11 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
     expect(hidden('wpn_flamer')).toEqual([]);
     const pool = (w: WeaponId): number => SYSTEM_MODULE_ORDER.length - hidden(w).length;
     expect(ALL_WEAPONS.map((w) => [w, pool(w)])).toEqual([
-      ['wpn_seeker', 14],
-      ['wpn_beam', 17],
-      ['wpn_spread', 17],
-      ['wpn_flamer', 17],
-      ['wpn_flame', 16],
+      ['wpn_seeker', 15],
+      ['wpn_beam', 18],
+      ['wpn_spread', 18],
+      ['wpn_flamer', 18],
+      ['wpn_flame', 17],
     ]);
   });
 
@@ -985,11 +990,11 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
     expect(out.systemFlags).toBe(0);
   });
 
-  it('enforces every cap across all 5 planes × all 2^17 module masks (even move, exact 50% focus)', () => {
+  it('enforces every cap across all 5 planes × all 2^18 module masks (even move, exact 50% focus)', () => {
     const out = freshBlock();
     for (const id of ALL_WEAPONS) {
       const plane = WEAPON_PLANES[id];
-      for (let mask = 0; mask < 1 << 17; mask++) {
+      for (let mask = 0; mask < 1 << 18; mask++) {
         derive(out, id, mask);
         if (
           out.hitboxRadiusFx !== plane.hitboxRadiusFx ||
@@ -1029,6 +1034,20 @@ describe('v0.7 Catalog — derivePilotStats & resource clamping', () => {
     derive(out, 'wpn_flame', b(['sys_hull_heavy_plating']));
     expect(out.maxShieldCharges).toBe(2);
     expect(out.capacitorRateBonusBps).toBe(-1_500);
+
+    // balance-v5: Vector Thrusters +10% (even-quantized, Focus exactly half) on every chassis, under the 864 cap.
+    for (const id of ALL_WEAPONS) {
+      const base = WEAPON_PLANES[id].moveSpeedFx;
+      const boosted = (base + Math.trunc(base / 10)) & ~1;
+      derive(out, id, b(['sys_hull_vector_thrusters']));
+      expect([out.moveSpeedFx, out.focusSpeedFx], id).toEqual([boosted, boosted >> 1]);
+      expect(boosted, id).toBeLessThanOrEqual(MAX_MOVE_SPEED_FX);
+      // With Heavy Plating the two bps terms cancel to the bare chassis.
+      derive(out, id, b(['sys_hull_vector_thrusters', 'sys_hull_heavy_plating']));
+      expect([out.moveSpeedFx, out.focusSpeedFx], id).toEqual([base, base >> 1]);
+    }
+    derive(out, 'wpn_spread', b(['sys_hull_vector_thrusters']));
+    expect([out.moveSpeedFx, out.focusSpeedFx, out.maxShieldCharges, out.systemFlags]).toEqual([808, 404, 1, 0]);
 
     derive(out, 'wpn_beam', b(['sys_hull_reactive_armor', 'sys_focus_tractor', 'sys_tac_point_defense']));
     expect([out.shatterLockoutTicks, out.tractorRadiusFx, out.pickupCollectRadiusFx]).toEqual([120, 24_576, 3_072]);

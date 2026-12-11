@@ -332,6 +332,50 @@ describe('Refit Bay steps, cards & reroll', () => {
     expect(pane.cards[0]!.stats.find((s) => s.key === 'shield')).toBeUndefined();
   });
 
+  it('Vector Thrusters card previews +10% SPEED on every plane (Focus stays exactly half) with its legacy icon', () => {
+    const weapons: WeaponId[] = ['wpn_seeker', 'wpn_beam', 'wpn_spread', 'wpn_flamer', 'wpn_flame'];
+    for (const w of weapons) {
+      const pane = buildRefitBayView(offerOf(moduleStep(['sys_hull_vector_thrusters'])), [pilotInput(w, []), null]).pilots[0]!.pane;
+      if (pane.kind !== 'cards' || pane.cards[0]!.kind !== 'module') throw new Error('expected module card');
+      const card = pane.cards[0]!;
+      expect([card.categoryBadge, card.title, card.summary]).toEqual(['HULL', 'Vector Thrusters', '+10% move speed (Focus stays exactly half).']);
+      expect(card.stats.map((s) => [s.key, s.deltaText, s.sign])).toEqual([['speed', '+10%', 1]]);
+      // The 5-segment bar (0..864 Fx) is coarse: +10 % never lowers it and steps up only where a segment is crossed.
+      expect(card.stats[0]!.preview).toBeGreaterThanOrEqual(card.stats[0]!.value);
+      const preview = previewPilotStats(w, ['sys_hull_vector_thrusters']);
+      expect(preview.focusSpeedFx * 2).toBe(preview.moveSpeedFx);
+      expect(preview.moveSpeedFx).toBeLessThanOrEqual(864);
+    }
+    // Shrike 736 → 808 crosses a segment: 4/5 → 5/5.
+    const shrike = buildRefitBayView(offerOf(moduleStep(['sys_hull_vector_thrusters'])), [pilotInput('wpn_spread', []), null]).pilots[0]!.pane;
+    if (shrike.kind !== 'cards' || shrike.cards[0]!.kind !== 'module') throw new Error('expected module card');
+    expect([shrike.cards[0]!.stats[0]!.value, shrike.cards[0]!.stats[0]!.preview]).toEqual([4, 5]);
+    const { c } = mount(offerOf(moduleStep(['sys_hull_vector_thrusters', 'sys_active_afterburner', 'sys_focus_knife_edge'])), [pilotInput('wpn_spread', []), null]);
+    const cell = q(c, 'refit-card-p1-0')!;
+    expect(cell.querySelector('.fs-rb-badge.cat-hull')!.textContent).toBe('HULL');
+    expect(cell.querySelector('.fs-rb-card-title')!.textContent).toBe('Vector Thrusters');
+    expect(cell.querySelector('.fs-rb-card-sum')!.textContent).toBe('+10% move speed (Focus stays exactly half).');
+    const speed = [...cell.querySelectorAll('[role="meter"]')].find((m) => m.getAttribute('aria-label') === 'SPEED')!;
+    expect(speed.textContent).toContain('+10%');
+    const icon = cell.querySelector('.fs-v8-rb-icon > img')!;
+    expect(icon.getAttribute('data-icon-id')).toBe('sys_hull_vector_thrusters');
+    expect(icon.getAttribute('src')).toContain('mod_sys_thruster_overdrive.png');
+
+    // SWAP drawer: the Heavy Plating tile leads with its SHIELD loss; a stat-less bay shows the shared speed gain.
+    const paneOf = (modules: readonly SystemModuleId[]) => {
+      const pane = buildRefitBayView(offerOf(swapStep('sys_hull_vector_thrusters')), [pilotInput('wpn_spread', modules, { shieldCharges: 2 }), null]).pilots[0]!.pane;
+      if (pane.kind !== 'swap') throw new Error('expected swap pane');
+      return pane;
+    };
+    const plated = paneOf(SHRIKE_FULL);
+    expect(plated.incoming.id).toBe('sys_hull_vector_thrusters');
+    expect(plated.bays[0]!.stats[0]).toMatchObject({ key: 'shield', sign: -1, deltaText: '-1' });
+    expect(plated.bays[0]!.clampWarning).toBe('DROPS 1 HELD SHIELD');
+    const unplated: SystemModuleId[] = ['sys_active_afterburner', 'sys_focus_strafe_rails', 'sys_focus_knife_edge', 'sys_focus_tractor', 'sys_hull_reactive_armor', 'sys_tac_gold_rush'];
+    const bare = paneOf(unplated);
+    expect(bare.bays[unplated.indexOf('sys_tac_gold_rush')]!.stats[0]).toMatchObject({ key: 'speed', sign: 1, deltaText: '+10%' });
+  });
+
   it('Threat 5 2-card Module offer renders exactly 2 cards with no dead 3rd slot', () => {
     const offer = offerOf(moduleStep(MODS3.slice(0, 2)), moduleStep(MODS3.slice(0, 2)));
     const { c } = mount(offer, [pilotInput('wpn_spread', []), pilotInput('wpn_flamer', [])], { p1Source: 'gamepad:0', p2Source: 'gamepad:1' });

@@ -219,17 +219,22 @@ describe('Wave B Refit Bay & Debrief NB3 assets', () => {
     expect(artIds.size).toBe(45);
   });
 
-  it('maps the 17 Refit v2 Modules onto 17 distinct legacy 28x28 + 16x16 icons matching manifest SHA-256, binary alpha, and 0 forbidden magenta', () => {
+  it('maps the 18 Refit v2 Modules onto 18 distinct legacy 28x28 + 16x16 icons matching manifest SHA-256, binary alpha, and 0 forbidden magenta', () => {
     const manifest = JSON.parse(readFileSync(resolve(ROOT, 'assets/ui/refit/modules.manifest.json'), 'utf8')) as {
       modules: Array<{ id: string; output: string; width: number; height: number; outputSha256: string; miniOutput: string; miniWidth: number; miniHeight: number; miniSha256: string }>;
     };
-    // The manifest still describes the 18 v0.7 icons; Refit v2 reuses 17 of them until bespoke art lands.
+    // The manifest describes the 18 v0.7 icons; Refit v2 reuses all 18 of them, one per Module, until bespoke art lands.
     expect(manifest.modules.length).toBe(18);
-    expect(SYSTEM_MODULE_ORDER).toHaveLength(17);
+    expect(SYSTEM_MODULE_ORDER).toHaveLength(18);
     expect(Object.keys(REFIT_MODULE_ICON_LEGACY_ID).sort()).toEqual([...SYSTEM_MODULE_ORDER].sort());
-    expect(new Set(Object.values(REFIT_MODULE_ICON_LEGACY_ID)).size).toBe(17);
-    expect(new Set(Object.values(REFIT_MODULE_ICONS)).size).toBe(17);
-    expect(new Set(Object.values(REFIT_MODULE_MINI_ICONS)).size).toBe(17);
+    expect(new Set(Object.values(REFIT_MODULE_ICON_LEGACY_ID)).size).toBe(18);
+    expect(new Set(Object.values(REFIT_MODULE_ICONS)).size).toBe(18);
+    expect(new Set(Object.values(REFIT_MODULE_MINI_ICONS)).size).toBe(18);
+    expect([...new Set(Object.values(REFIT_MODULE_ICON_LEGACY_ID))].sort()).toEqual(manifest.modules.map((x) => x.id).sort());
+    // balance-v5: Vector Thrusters keeps its own v0.7 art on both the card and the SWAP drawer mini.
+    expect(REFIT_MODULE_ICON_LEGACY_ID.sys_hull_vector_thrusters).toBe('sys_thruster_overdrive');
+    expect(REFIT_MODULE_ICONS.sys_hull_vector_thrusters).toContain('mod_sys_thruster_overdrive.png');
+    expect(REFIT_MODULE_MINI_ICONS.sys_hull_vector_thrusters).toContain('mod_mini_sys_thruster_overdrive.png');
 
     for (const id of SYSTEM_MODULE_ORDER) {
       const legacy = REFIT_MODULE_ICON_LEGACY_ID[id];

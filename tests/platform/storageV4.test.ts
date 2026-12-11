@@ -639,6 +639,8 @@ describe('extractProfileV4FromLegacy — pure V1/V2/V3/V4 → ProfileSaveV4', ()
     ]);
     expect(sanitizeSavedModulesV4('not a list')).toEqual([]);
     expect(sanitizeSavedModulesV4([42, null, 'sys_hull_graze_battery'])).toEqual(['sys_hull_graze_battery']);
+    // balance-v5: the appended 18th Module is a known saved id; the retired v0.7 thruster id it took its art from still drops.
+    expect(sanitizeSavedModulesV4(['sys_hull_vector_thrusters', 'sys_thruster_overdrive'])).toEqual(['sys_hull_vector_thrusters']);
 
     // Through the full profile loader as well.
     const res = extractProfileV4FromLegacy({
