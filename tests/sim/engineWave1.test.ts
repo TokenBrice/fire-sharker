@@ -986,6 +986,9 @@ describe('WT1A shielded airborne ramming', () => {
 /* 4. Campaign Transitions, Economy, D1–D4 & Zero-Leak Boss Practice   */
 /* ------------------------------------------------------------------ */
 
+/** Deterministic bot draws (card 0) after the S1 bay for this fixture: 18-Module pool (balance-v5 Vector Thrusters). */
+const S1_BAY_MODULES = [['sys_active_afterburner'], ['sys_active_hijack', 'sys_warhead_demolition']];
+
 describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
   it('shared Extend cap (D1): same-tick boss extendOnDefeat + 30th medal with 1 Extend left awards strictly 1 Extend', () => {
     const bossDef = makeTwinCoreBoss({ extendOnDefeat: true });
@@ -1079,9 +1082,11 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect([world.phase, world.refitOffer.active]).toEqual(['Playing', false]);
     for (const p of world.players) {
       expect(p.upgradeMask).not.toBe(0);
-      expect(p.modules).toHaveLength(2);
       expect(p.moduleRerollsRemaining).toBe(1);
     }
+    // Module + Crate per pilot. Pilot 0's crate offer also leads with an Active, and a card-0 Active pick replaces the
+    // held Active in place (Refit v2 §5), so pilot 0 holds one Module (draws re-pinned for the 18-Module pool, balance-v5).
+    expect(world.players.map((p) => p.modules)).toEqual(S1_BAY_MODULES);
     expect(world.refitOffer.pilots.map((st) => st.moduleRerollCount)).toEqual([0, 0]);
 
     // S2 -> S3: no crate deferred this time, so the bay offers exactly Overhaul → Module (4 picks).
@@ -1094,11 +1099,11 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     ]);
     expect(pickRefitOfferForBot(world, registry)).toHaveLength(4);
     expect(world.phase).toBe('Playing');
-    // Overhaul + Module per pilot on top of the S1 bay (Overhaul + Module + Crate): 3 Modules each.
-    for (const p of world.players) {
-      expect(p.modules).toHaveLength(3);
-      expect(new Set(p.modules).size).toBe(3);
-    }
+    // Overhaul + Module per pilot on top of the S1 bay: one more distinct Module each.
+    expect(world.players.map((p) => p.modules)).toEqual([
+      [...S1_BAY_MODULES[0]!, 'sys_focus_tractor'],
+      [...S1_BAY_MODULES[1]!, 'sys_hull_ram_prow'],
+    ]);
 
     // S3 is the final stage of this order: the hand-off goes straight to Victory with zero modals. The fixture
     // stages carry no end boss (`bossId: null`), so the stage clears cleanly and banks the Full-Clear Bonus.

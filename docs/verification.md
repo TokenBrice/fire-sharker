@@ -36,5 +36,6 @@ Use the paths below with `pnpm exec vitest run`.
 ## Probes, visuals and freezes
 
 - Use `pnpm sim:probe -- <args>` for headless stage metrics.
+- **Balance changes (D-078):** any change to weapon tables, chassis speed or shields, Overhaul or Module values, enemy HP, or waves must run `pnpm balance:sweep` (both campaigns, `average` bot, 48 seeds; about 15 minutes on 16 cores) and the opt-in human gates (`HUMAN_BALANCE_GATES=1 pnpm exec vitest run tests/sim/humanBalance.test.ts tests/sim/humanBalanceCore.test.ts`). Record the parity table in the plan or handoff. The analytic gates (`v07Balance`, `v07TtkEnvelope`) assume idealized aim and cannot see standoff geometry, so they never sign off a balance change alone.
 - Run `pnpm build` then `pnpm gfx:capture` for player-visible evidence. The visual harness also has `pnpm gfx:metrics`, `pnpm gfx:sheet` and `pnpm gfx:compare`. See the [gfx README](../tools/gfx/README.md).
 - For intentional changes to frozen values, inspect `pnpm freeze:sim` or `pnpm freeze:art -- --pack <id>` before applying `--write`. Re-run owning guards after applying the freeze. For wave integration, follow the [wave protocol](wave-protocol.md).

@@ -1923,10 +1923,10 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect([world.refitOffer.pickIndex, world.refitOffer.active]).toEqual([9, false]);
     // 5 Overhaul picks (odd stages): family 0 ranks I→III (one Capstone), then family 1 ranks I→II → bits 0..4.
     expect(world.players[0].upgradeMask).toBe(0b11111);
-    // 4 Module picks (even stages): the first offer leads with an Active, and a later card-0 Active pick
-    // replaces the held Active in place (Refit v2 §5), so the bot ends with 3 distinct Modules and 1 Active.
-    expect(world.players[0].modules).toHaveLength(3);
-    expect(new Set(world.players[0].modules).size).toBe(3);
+    // 4 Module picks (even stages): the first offer leads with an Active, and later card-0 Active picks replace the
+    // held Active in place (Refit v2 §5). With the 18-Module pool (balance-v5) three of the four picks are Actives, so the
+    // bot ends with 2 distinct Modules and 1 Active.
+    expect(world.players[0].modules).toEqual(['sys_active_hijack', 'sys_hull_reactive_armor']);
     expect(world.players[0].modules.filter((id) => id.startsWith('sys_active_'))).toHaveLength(1);
     expect(world.timeline.sectorIndex).toBe(9);
     expect([world.economy.trueClear, world.economy.bankedRewards.trueClear]).toEqual([true, true]);
