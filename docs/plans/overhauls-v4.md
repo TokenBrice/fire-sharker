@@ -116,6 +116,11 @@ The v3 seat contract ([overhauls-v3.md §3](overhauls-v3.md#w8b-seat-contract)) 
 | --- | --- | --- | --- |
 | W10a | WS / WF / WB / WW / WK | `refit-v2-w10-<weapon>` | the weapon's `src/content/overhauls/<w>.ts`, `src/sim/systems/weapons/<w>.ts`, `src/render/overhauls/<w>.ts` (only where a removed cost or soft rule was drawn), `tests/sim/overhauls/<w>.test.ts`, its `v07Catalog` rows |
 | W10b | Integrator | `refit-v2` | merge; raise `OVERHAUL_BOSS_BAND_MIN_BPS` to 10_000 and the matching `v07Catalog` / `v07TtkEnvelope` / `ttkEnvelope` pins; TTK extremes; re-freeze; D-077 in `docs/decisions.md`; `CORE_DESIGN.md` §4.3 and principle 3; `ARCHITECTURE.md`; `verify:v1`; full Chromium E2E; the opt-in bot gates; council review; fixes; fast-forward local `main` |
+| W10d | **FS** Shrike | `refit-v2-w10d-spread` | Kinetic Fan lean keeps a strafing pilot ≥ 1.00× of the plain Shrike in the same motion; Flak Curtain +30% applied at hit time, stage-only, Shrike `Alive` only, "vs stage foes" back on the card |
+| W10d | **FW** Torch | `refit-v2-w10d-flame` | heat as one net counter (a Focus tap no longer stops cooling); the Slag plant deadline resets when the hold breaks; Jet Lance off-axis cell |
+| W10d | **FB** Lancer | `refit-v2-w10d-beam` | Strafe Prism lean keeps a strafing pilot ≥ 1.00×; the Rail charge fills per focused volley fired, so intermittent fire cannot bank slugs past the band |
+| W10d | **FWW** Wasp | `refit-v2-w10d-seeker` | missiles released from the reticle actually reach an offset part (council blocker, 0.13×) and `E` matches; beacon locks drop when the beacon leaves reach; Interceptor micros truly on top of the salvo; parked micros out of `E` |
+| W10d | **FK** Fire Shark | `refit-v2-w10d-flamer` | Hydra sweep `E` sampled on the live angle lattice (off-axis floors); White-Hot / Solar / Wide Wings arcs in `E` with stamped volleys and bomb-open cells; Dragon Breath surge damage stamped at launch |
 
 ## 6. Integration log
 
