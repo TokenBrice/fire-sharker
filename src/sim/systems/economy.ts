@@ -275,12 +275,15 @@ export function medalChainMaxBps(world: WorldState): number {
   return isGoldRushActive(world) ? SYSTEM_MODULE_PARAMS.goldRushChainMaxBps : MEDAL_CHAIN_MAX_BPS;
 }
 
-/** Credits a kill's Capacitor to every pilot still in the sortie (Salvage Rig pilots take none: kills pay them in cells). */
-export function creditKillCapacitor(world: WorldState, capacitorValue: number): void {
+const SHRIKE_CLOSE_AIR_KILL_CAP_MULT = 2;
+
+/** Pay each pilot once. Close air support doubles only the shooter's raw share, before chassis scaling. */
+export function creditKillCapacitor(world: WorldState, capacitorValue: number, closeAirShooter: PlayerState | null = null): void {
   for (const pl of world.players) {
-    if (!pl.active || pl.status === 'SittingOut' || pl.status === 'Eliminated') continue;
     if (hasSystemFlag(pl, SYS_FLAG.SALVAGE_RIG)) continue;
-    creditCapacitor(world, pl, capacitorValue, 'kill');
+    const close = pl === closeAirShooter;
+    const raw = close ? capacitorValue * SHRIKE_CLOSE_AIR_KILL_CAP_MULT : capacitorValue;
+    creditCapacitor(world, pl, raw, close ? 'close_kill' : 'kill');
   }
 }
 
