@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { ContentRegistry, SectorDef, WeaponId, WeaponLevel } from '@content/types';
-import { WEAPON_UPGRADES, declaredBossFloorDeltaBps, declaredBossPeakDeltaBps, type WeaponUpgradeId } from '@content/weaponUpgrades';
+import { WEAPON_UPGRADES, declaredBossFloorDeltaBps, declaredBossPeakDeltaBps, isLegalUpgradeMask, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import { BPS_ONE } from '@sim/constants';
 import { fxFromInt, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
@@ -266,7 +266,7 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     expect(enemyJammedAt(underPlane, r.world.tick)).toBe(false);
   });
 
-  it('Rail Cannon: 60 ticks of Focus discharge a ×4 core-bypass slug; the charging rail keeps full power (v3 −30% removed)', () => {
+  it('Rail Cannon: 20 focused volleys (60 t of focused fire) discharge a ×4 core-bypass slug; the charging rail keeps full power (v3 −30% removed)', () => {
     const r = rig(RAIL_3);
     const slugs = (): V07ShotSlotView[] => beamShots(r.world).filter((s) => s.coreArmorBypass);
     run(r, 55, FOCUS_FIRE);
@@ -292,7 +292,7 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     expect(free.p.overhaulRegs[REG_CHARGE]).toBe(0);
   });
 
-  it('Rail Cannon: releasing Focus pauses the charge — 40 + 25 focused ticks around a release discharge; the slug waits for Focus', () => {
+  it('Rail Cannon: releasing Focus pauses the charge — 40 + 25 focused-fire ticks around a release discharge; the slug waits for Focus', () => {
     const r = rig(RAIL_3);
     const slugs = (): number => beamShots(r.world).filter((s) => s.coreArmorBypass).length;
     run(r, 40, FOCUS_FIRE);
@@ -304,7 +304,7 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     run(r, 10, 0);
     expect(r.p.overhaulRegs[REG_CHARGE]).toBe(charged);
     expect(slugs()).toBe(0);
-    // Focus resumes the charge: 60 cumulative ticks discharge.
+    // Focused fire resumes the charge: 60 cumulative ticks (20 volleys) discharge.
     run(r, 60 - charged + 4, FOCUS_FIRE);
     expect(slugs()).toBe(1);
 
@@ -362,21 +362,34 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
 /* ------------------------------------------------------------------ */
 
 describe('PL-7 REFRACTION (FLIGHT)', () => {
-  it('Strafe Prism: strafing unfocused bends every lane up to 30° into the strafe; standing still or FOCUS keeps it straight', () => {
+  it('Strafe Prism: strafing unfocused bends every side lane up to 30° into the strafe (the core lane stays straight); standing still or FOCUS keeps it straight', () => {
     const r = rig(REFR_1);
     run(r, 20, FIRE | INPUT_BIT.RIGHT);
     expect(r.p.steerBps).toBe(10_000);
     const fresh = beamShots(r.world).filter((s) => s.ageTicks <= 3);
-    expect(fresh.length).toBeGreaterThan(0);
+    expect(fresh.filter((s) => s.shotClass === 1).length).toBeGreaterThan(0);
+    expect(fresh.filter((s) => s.shotClass !== 1).length).toBeGreaterThan(0);
     for (const s of fresh) {
-      expect(s.angleAng).toBe(768 + 85);
-      expect(s.vx).toBeGreaterThan(0);
+      if (s.shotClass === 1) {
+        expect(s.angleAng).toBe(768);
+        expect(s.vx).toBe(0);
+      } else {
+        expect(s.angleAng).toBe(768 + 85);
+        expect(s.vx).toBeGreaterThan(0);
+      }
     }
     const left = rig(REFR_1);
     run(left, 20, FIRE | INPUT_BIT.LEFT);
     const freshLeft = beamShots(left.world).filter((x) => x.ageTicks <= 3);
     expect(freshLeft.length).toBeGreaterThan(0);
-    for (const s of freshLeft) expect(s.angleAng).toBe(768 - 85);
+    for (const s of freshLeft) expect(s.angleAng).toBe(s.shotClass === 1 ? 768 : 768 - 85);
+    // Focus pressed mid-strafe straightens the very next volley (the lean eases out, but focused fire never leans).
+    const pressed = rig(REFR_1);
+    run(pressed, 20, FIRE | INPUT_BIT.RIGHT);
+    run(pressed, 3, FOCUS_FIRE | INPUT_BIT.RIGHT);
+    expect(pressed.p.steerBps).toBeGreaterThan(0);
+    expect(freshPrimary(pressed.world).firedFocused).toBe(true);
+    for (const s of beamShots(pressed.world).filter((x) => x.firedFocused)) expect(s.vx).toBe(0);
 
     const still = rig(REFR_1);
     run(still, 20, FIRE);
@@ -782,6 +795,138 @@ describe('PL-7 boss band and calibration', () => {
     expect(HANDLER.bossVolleyExpectation(CONTENT_REGISTRY, tier6, 6, RAIL_3, geo, true)).toBe(
       RAIL_FULL * BPS_ONE + Math.trunc((RAIL_FULL * 4 * BPS_ONE) / 20),
     );
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Council W10d: motion and Fire-rhythm band cells                     */
+/* ------------------------------------------------------------------ */
+
+/** Every legal mask that owns `card` (the band covers partial builds as well as end builds). */
+function legalMasksOwning(card: number): number[] {
+  const out: number[] = [];
+  for (let m = 1; m < 1 << 9; m++) if ((m & card) === card && isLegalUpgradeMask(m)) out.push(m);
+  return out;
+}
+
+/**
+ * Runs `measure` with every PL-7 boss hit forced to condition `forced` (`null` = the live conditions); the handler's
+ * hook is restored after the call.
+ */
+function withCondition<T>(forced: number | null, measure: () => T): T {
+  const own = Object.prototype.hasOwnProperty.call(HANDLER, 'bossConditionBps');
+  const previous = HANDLER.bossConditionBps;
+  if (forced !== null) HANDLER.bossConditionBps = () => forced;
+  try {
+    return measure();
+  } finally {
+    if (own && previous !== undefined) HANDLER.bossConditionBps = previous;
+    else delete HANDLER.bossConditionBps;
+  }
+}
+
+/** Boss-part damage over `ticks` (after `warmup`) on a pinned 20 px turret, with `input(t)` held and `after(r)` each tick. */
+function partDamage(mask: number, partYPx: number, ticks: number, warmup: number, input: (t: number) => number, after: (r: Rig) => void): number {
+  const r = rig(mask);
+  place(r.p, 135, 300);
+  const part = foe(r.world, { xPx: 135, yPx: partYPx, radiusPx: 20, bossPart: true });
+  let dealt = 0;
+  for (let t = 0; t < warmup + ticks; t++) {
+    const before = part.hpSub;
+    stepWorld(r.world, input(t), 0, QUIET);
+    if (t >= warmup) dealt += before - part.hpSub;
+    part.x = part.spawnX;
+    part.y = part.spawnY;
+    part.active = true;
+    part.hpSub = 2_000_000_000;
+    after(r);
+  }
+  return dealt;
+}
+
+type Motion = 'weave' | 'hold';
+const WEAVE_HALF_TICKS = 60;
+
+/**
+ * Unfocused boss damage with the 20 px part `distPx` straight above the plane's start. `weave`: the plane flies right
+ * 30 t, then alternates 60 t left / 60 t right (about ±80 px, 1 s each way); `hold`: RIGHT held on a plane pinned under
+ * the part (full lean, the gate's pinned pilot).
+ */
+function motionDamage(mask: number, distPx: number, motion: Motion): number {
+  const input = (t: number): number => {
+    if (motion === 'hold') return FIRE | INPUT_BIT.RIGHT;
+    return FIRE | ((t + WEAVE_HALF_TICKS / 2) % (2 * WEAVE_HALF_TICKS) < WEAVE_HALF_TICKS ? INPUT_BIT.RIGHT : INPUT_BIT.LEFT);
+  };
+  const after = (r: Rig): void => {
+    if (motion === 'hold') place(r.p, 135, 300);
+    else r.p.y = fxFromInt(300);
+  };
+  return partDamage(mask, 300 - distPx, 480, 30, input, after);
+}
+
+describe('PL-7 council W10d band cells', () => {
+  it('Strafe Prism lean keeps the plain beam on the part ahead: weave and held-strafe cells at 60 / 140 / 250 px realize [1.00×, 1.60×] for every legal mask that owns it', () => {
+    const masks = legalMasksOwning(REFR_1);
+    expect(masks.length).toBeGreaterThan(20);
+    let lo = Infinity;
+    let hi = 0;
+    for (const motion of ['weave', 'hold'] as const) {
+      for (const dist of [60, 140, 250]) {
+        const bare = motionDamage(0, dist, motion);
+        expect(bare, `${motion} @${dist}`).toBeGreaterThan(0);
+        for (const mask of masks) {
+          for (const [state, forced] of [['floor', 0], ['peak', BPS_ONE], ['live', null]] as const) {
+            const ratio = withCondition(forced, () => motionDamage(mask, dist, motion)) / bare;
+            const tag = `0b${mask.toString(2)} ${motion} @${dist} ${state} ${ratio.toFixed(3)}`;
+            expect(ratio, tag).toBeGreaterThanOrEqual(1);
+            expect(ratio, tag).toBeLessThanOrEqual(1.6);
+            lo = Math.min(lo, ratio);
+            hi = Math.max(hi, ratio);
+          }
+        }
+      }
+    }
+    // The council cells (70d7d09) read 0.15–0.67× weaving and 0–0.24× on a held strafe; the lean now costs at most a
+    // fringe volley or two per pass.
+    expect(lo).toBeGreaterThan(1.0);
+    expect(hi).toBeLessThanOrEqual(1.6);
+  }, 300_000);
+
+  it('Rail Cannon charges per focused volley fired: Focus held with Fire 30 t on / 30 t off, and 40 t / 20 t Focus with Fire held, stay in [1.00×, 1.60×] for every legal mask that owns it', () => {
+    const rhythms: readonly (readonly [string, (t: number) => number])[] = [
+      ['fire 30/30 under held Focus', (t) => (t % 60 < 30 ? FOCUS_FIRE : INPUT_BIT.FOCUS)],
+      ['focus 40/20 under held Fire', (t) => (t % 60 < 40 ? FOCUS_FIRE : FIRE)],
+    ];
+    const masks = legalMasksOwning(RAIL_3);
+    expect(masks.length).toBeGreaterThan(5);
+    for (const [label, input] of rhythms) {
+      const pin = (r: Rig): void => place(r.p, 135, 300);
+      const bare = partDamage(0, 240, 600, 60, input, pin);
+      for (const mask of masks) {
+        for (const [state, forced] of [['floor', 0], ['peak', BPS_ONE], ['live', null]] as const) {
+          const ratio = withCondition(forced, () => partDamage(mask, 240, 600, 60, input, pin)) / bare;
+          const tag = `0b${mask.toString(2)} ${label} ${state} ${ratio.toFixed(3)}`;
+          expect(ratio, tag).toBeGreaterThanOrEqual(1);
+          expect(ratio, tag).toBeLessThanOrEqual(1.6);
+        }
+      }
+    }
+  }, 120_000);
+
+  it('Rail Cannon: a held Focus without Fire banks nothing; each focused volley adds the tier cooldown (20 volleys per slug)', () => {
+    const r = rig(RAIL_3);
+    run(r, 120, INPUT_BIT.FOCUS);
+    expect(r.p.overhaulRegs[REG_CHARGE]).toBe(0);
+    expect(beamShots(r.world).filter((s) => s.coreArmorBypass)).toHaveLength(0);
+    // Fire 30 t on / 30 t off under a held Focus: 10 rail volleys per window, so two windows fill one slug.
+    const slugs = (): number => beamShots(r.world).filter((s) => s.coreArmorBypass).length;
+    run(r, 30, FOCUS_FIRE);
+    expect(r.p.overhaulRegs[REG_CHARGE]).toBe(10 * tier6.cooldownTicks);
+    run(r, 30, INPUT_BIT.FOCUS);
+    expect(r.p.overhaulRegs[REG_CHARGE]).toBe(10 * tier6.cooldownTicks);
+    expect(slugs()).toBe(0);
+    run(r, 30, FOCUS_FIRE);
+    expect(slugs()).toBe(1);
   });
 });
 
