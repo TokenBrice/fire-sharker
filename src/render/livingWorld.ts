@@ -24,6 +24,7 @@ import { BIOME_THEMES, biomeForSector } from './biomes';
 import { BOSS_S1_CHAIN_BLAST_POINTS, getBossVisualSpec, type BossVisualSpec } from './bossVisuals';
 import { FX, PLAYFIELD_H, PLAYFIELD_W, V03_LIVING } from './palette';
 import { bankSideScale, type BankIdx } from './sprites/bakery/weaponPlanes';
+import { v8JetAttachments } from './sprites/v8PlaneRigs';
 import type {
   SurfaceKind,
   TerrainBridgeAnchor,
@@ -393,6 +394,7 @@ export const BRIDGE_COLLAPSE_PAD_PX = 34;
 export const CANOPY_CHAR_RADIUS_PX = 24;
 export const OFFSCREEN_PRUNE_MARGIN_PX = 120;
 export const CONTRAIL_NODES = 14;
+export const CONTRAIL_DRIFT_PX = 1.15;
 export const BANK_HYSTERESIS = 0.15;
 export const BANK_SMOOTH_ALPHA = 0.35;
 export const BOSS_SHUTTER_ANIM_TICKS = 24;
@@ -714,7 +716,7 @@ function stepContrailRibbon(ribbon: ContrailRibbon): void {
   for (const n of ribbon.nodes) {
     if (!n.active) continue;
     n.ageTicks++;
-    n.y += 1.15;
+    n.y += CONTRAIL_DRIFT_PX;
     if (n.ageTicks >= n.maxTicks) {
       n.active = false;
       n.alpha = 0;
@@ -1641,13 +1643,18 @@ export class LivingWorldSystem {
         if (hardBank || dashing) {
           const px = p.x / FX_SCALE;
           const py = p.y / FX_SCALE;
-          // Per-plane wingtip anchors foreshortened by the current bank (`bankSideScale * halfSpanPx`).
           const bank = this.bankIdx[i]! as BankIdx;
-          const halfSpanPx = PLANE_HULLS[p.weaponId].halfSpanPx;
+          const tips = v8JetAttachments(p.weaponId, bank);
           const nodeAlpha = dashing ? 0.52 : 0.36;
           const pair = this.contrails[i as 0 | 1];
-          pushContrailNode(pair[0], px - bankSideScale(-1, bank) * halfSpanPx, py + 4, nodeAlpha);
-          pushContrailNode(pair[1], px + bankSideScale(1, bank) * halfSpanPx, py + 4, nodeAlpha);
+          if (tips) {
+            pushContrailNode(pair[0], px + tips.left[0], py + tips.left[1], nodeAlpha);
+            pushContrailNode(pair[1], px + tips.right[0], py + tips.right[1], nodeAlpha);
+          } else {
+            const halfSpanPx = PLANE_HULLS[p.weaponId].halfSpanPx;
+            pushContrailNode(pair[0], px - bankSideScale(-1, bank) * halfSpanPx, py + 4, nodeAlpha);
+            pushContrailNode(pair[1], px + bankSideScale(1, bank) * halfSpanPx, py + 4, nodeAlpha);
+          }
         }
       }
     }

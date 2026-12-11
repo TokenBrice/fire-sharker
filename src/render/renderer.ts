@@ -68,7 +68,7 @@ import {
   type AccessibilityFilterController,
   type RenderAccessibilitySettings,
 } from './filters';
-import { shutterBunkerPose } from './livingWorld';
+import { CONTRAIL_DRIFT_PX, shutterBunkerPose } from './livingWorld';
 import { rasterizeText } from './pixelFont';
 import {
   ENEMY_BULLET,
@@ -118,6 +118,7 @@ import {
   V8_UNIT_RIGS,
   type V8LoadedPackBundle,
   type V8SpritePack,
+  type V8UnitRig,
 } from './sprites/v8Packs';
 import { v8PlaneRig } from './sprites/v8PlaneRigs'; // p2: v0.8 plane attach points (props, sockets)
 import { V7_JET_EXHAUST, v7JetExhaustFrame } from './sprites/v7PlanesJets'; // p1 (v7-planes-jets)
@@ -801,17 +802,89 @@ export function interpScrollPx(timeline: Readonly<Pick<WorldState['timeline'], '
   return fx(timeline.totalScrollPxFx - timeline.scrollSpeedFx * (1 - alpha));
 }
 
-/**
- * Interpolated enemy position (px). `scroll_ground` units advance by the timeline's
- * `scrollSpeedFx` every tick on top of their own `vy` (which is 0 for them), so their
- * y interpolation includes the scroll delta and stays locked to the scrolled terrain.
- */
-export function interpEnemyX(en: Readonly<Pick<EnemySlot, 'x' | 'vx'>>, alpha: number): number {
-  return fx(en.x - en.vx * (1 - alpha));
+type EnemyBank = -1 | 0 | 1;
+
+interface EnemyMotion {
+  uid: number;
+  tick: number;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  bank: EnemyBank;
 }
 
-export function interpEnemyY(en: Readonly<Pick<EnemySlot, 'y' | 'vy' | 'path'>>, scrollSpeedFx: number, alpha: number): number {
-  const dy = en.path === 'scroll_ground' ? en.vy + scrollSpeedFx : en.vy;
+/** Enter at the authored threshold (24 fx/tick), release below two thirds (16 fx/tick). */
+function enemyBank(vx: number, minVx: number, previous: EnemyBank): EnemyBank {
+  if (Math.abs(vx) >= minVx) return vx > 0 ? 1 : -1;
+  return vx * previous * 3 >= minVx * 2 ? previous : 0;
+}
+
+/**
+ * One reusable sample per pool slot. Ships drift independently of vx, and both rail and sea
+ * mini-bosses can brake or hold despite a nonzero scroll speed. Observe settled positions once
+ * per sim tick so high-refresh draws and secondary passes all see the same displacement and bank.
+ */
+export class EnemyMotionHistory {
+  private readonly slots = new WeakMap<Readonly<EnemySlot>, EnemyMotion>();
+
+  observe(world: Readonly<WorldState>): void {
+    for (const en of world.pools.enemies) {
+      if (!en.active || en.enemyId === null || en.bossPartId !== null) continue;
+      const bank = V8_UNIT_RIGS[en.enemyId]?.bank;
+      if (!bank && en.layer !== 'ground') continue;
+      let m = this.slots.get(en);
+      if (!m) {
+        m = { uid: -1, tick: -1, x: 0, y: 0, dx: 0, dy: 0, bank: 0 };
+        this.slots.set(en, m);
+      }
+      if (m.uid === en.uid && m.tick === world.tick) continue;
+      const consecutive = m.uid === en.uid && m.tick + 1 === world.tick;
+      m.dx = consecutive ? en.x - m.x : 0;
+      m.dy = consecutive ? en.y - m.y : 0;
+      m.bank = bank ? enemyBank(en.vx, bank.minVx, consecutive ? m.bank : 0) : 0;
+      m.x = en.x;
+      m.y = en.y;
+      m.tick = world.tick;
+      m.uid = en.uid;
+    }
+  }
+
+  sample(en: Readonly<EnemySlot>, tick: number): Readonly<EnemyMotion> | undefined {
+    const m = this.slots.get(en);
+    return m?.uid === en.uid && m.tick === tick ? m : undefined;
+  }
+}
+
+/** A direction frame is already canonical. A plain hull may still be its legacy atlas alias. */
+export function enemyHullFrame(
+  id: SpriteId, aliases: ReadonlyMap<string, string>, rig: V8UnitRig, bank: EnemyBank, atlas: Pick<SpriteAtlas, 'has'>,
+): SpriteId {
+  const frame = aliases.get(id) ?? id;
+  if (rig.bank && frame === rig.bank.from && bank !== 0) {
+    const rolled = `${rig.bank.base}${bank > 0 ? 'bp1' : 'bm1'}`;
+    if (atlas.has(rolled)) return rolled;
+  }
+  return frame;
+}
+
+export function enemyPropFrame(id: SpriteId, props: NonNullable<V8UnitRig['props']>, tick: number, uid: number): SpriteId | null {
+  if (!id.startsWith(props.base)) return null;
+  return `${props.overlay}${id.slice(props.base.length)}_${((tick >> props.shift) + uid) % props.count}`;
+}
+
+/** Interpolate in fixed-point space, falling back to normal path motion before the first observation. */
+export function interpEnemyX(en: Readonly<Pick<EnemySlot, 'x' | 'vx'>>, alpha: number, motion?: Readonly<EnemyMotion>): number {
+  return fx(en.x - (motion?.dx ?? en.vx) * (1 - alpha));
+}
+
+export function interpEnemyY(
+  en: Readonly<Pick<EnemySlot, 'y' | 'vy' | 'path'>>, scrollSpeedFx: number, alpha: number, motion?: Readonly<EnemyMotion>,
+): number {
+  const dy = motion?.dy ?? (en.path === 'scroll_ground' ? scrollSpeedFx
+    : en.path === 'rail' ? scrollSpeedFx + en.vy
+    : en.path === 'sea_drift' ? scrollSpeedFx + Math.trunc(en.vy / 2)
+    : en.vy);
   return fx(en.y - dy * (1 - alpha));
 }
 
@@ -1552,6 +1625,7 @@ export class PixiRenderer {
   };
   private prevActualScrollPx = 0;
   private currActualScrollPx = 0;
+  private enemyMotion = new EnemyMotionHistory();
   private lastScrollTick = -1;
   private hasScrollSample = false;
   private scrollPxScratch = 0;
@@ -1561,6 +1635,7 @@ export class PixiRenderer {
   private readonly shipX: [number, number] = [0, 0];
   private readonly shipY: [number, number] = [0, 0];
   private readonly shipDrawn: [boolean, boolean] = [false, false];
+  private readonly jetMuzzles = [{ active: false, x: 0, y: 0 }, { active: false, x: 0, y: 0 }];
 
   private readonly requestPaint: (() => void) | undefined;
 
@@ -3154,8 +3229,10 @@ export class PixiRenderer {
     }
     this.lastScrollTick = world.tick;
     if (world.timeline.sectorId !== this.activeSectorId) {
+      this.enemyMotion = new EnemyMotionHistory();
       this.prepareSector(world.timeline.sectorId, actualScrollPx, fx(world.timeline.sectorStartScrollPxFx));
     }
+    this.enemyMotion.observe(world);
     this.terrainField.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, actualScrollPx);
     this.syncAuthoredTerrainScrollOrigin(world);
     if (world.boss.active && world.boss.bossId === 'boss_s2_dreadnought') {
@@ -3215,6 +3292,7 @@ export class PixiRenderer {
     }
     this.prevActualScrollPx = 0;
     this.currActualScrollPx = 0;
+    this.enemyMotion = new EnemyMotionHistory();
     this.lastScrollTick = -1;
     this.hasScrollSample = false;
   }
@@ -3414,16 +3492,19 @@ export class PixiRenderer {
     y: number,
     rotation: number,
     hullRotation = 0,
+    rig?: V8UnitRig,
+    bank: EnemyBank = 0,
   ): { s: Sprite; id: SpriteId } {
     const set = this.v8Pack?.dirSets.get(id);
     if (set) {
       const frame = `${set.base}_d${v8Frame(v8DirIndex(set.count, set.count === 9 ? rotation - hullRotation : rotation))}`;
       if (atlas.has(frame)) {
-        const s = this.place(pool, atlas, frame, x, y);
-        s.rotation = set.count === 9 ? hullRotation : 0;
-        return { s, id: frame };
+        id = frame;
+        rotation = set.count === 9 ? hullRotation : 0;
       }
     }
+    // Select the canonical hull once, before placement, shadow, flash and prop overlay.
+    if (rig?.bank && this.v8Pack) id = enemyHullFrame(id, this.v8Pack.aliases, rig, bank, atlas);
     const s = this.place(pool, atlas, id, x, y);
     s.rotation = rotation;
     return { s, id };
@@ -3831,8 +3912,9 @@ export class PixiRenderer {
     const hasSplitTurret = splitTurret !== undefined && atlas.has(splitTurret.id);
     // b1: v0.8 C1 mini-boss (assets/sprites/c1-boss): its gun recoils in the overlay, so the hull itself does not jolt.
     const v8C1 = this.v8Pack !== null && enemyIdStr === V8_C1_ENEMY_ID && atlas.has('v8b_c1_turret_d08');
-    const baseX = interpEnemyX(en, alpha) + (ground && !hasSplitTurret && !v8C1 ? recoil.x : 0);
-    const baseY = interpEnemyY(en, scrollSpeedFx, alpha) + (ground && !hasSplitTurret && !v8C1 ? recoil.y : 0);
+    const motion = this.enemyMotion.sample(en, world.tick);
+    const baseX = interpEnemyX(en, alpha, motion) + (ground && !hasSplitTurret && !v8C1 ? recoil.x : 0);
+    const baseY = interpEnemyY(en, scrollSpeedFx, alpha, motion) + (ground && !hasSplitTurret && !v8C1 ? recoil.y : 0);
     const rotation =
       enemyIdStr === 'enemy_heavy_turret'
         ? this.nearestPlayer(world, baseX, baseY)
@@ -3924,19 +4006,10 @@ export class PixiRenderer {
     // b1: v0.8 C1 mini-boss render-only overlay (dust under the hull).
     const c1Overlay = v8C1 ? this.collectV8C1Overlay(world, en, alpha, baseX, baseY) : null;
     if (c1Overlay) this.drawV8C1Layer(c1Overlay, 'under', pool, flashPool, atlas, baseX, baseY, en.uid);
-    const hull = this.placeDir(pool, atlas, id, baseX, baseY, rotation);
+    const bank = motion?.bank ?? (rig?.bank ? enemyBank(en.vx, rig.bank.minVx, 0) : 0);
+    const hull = this.placeDir(pool, atlas, id, baseX, baseY, rotation, 0, rig, bank);
     const s = hull.s;
     id = hull.id;
-    // q2: v0.8 bank frame from lateral speed (rig.bank), before the shadow and flash take the frame's silhouette.
-    if (rig?.bank && id === rig.bank.from && Math.abs(en.vx) >= rig.bank.minVx) {
-      const bankId = `${rig.bank.base}${en.vx > 0 ? 'bp1' : 'bm1'}`;
-      if (atlas.has(bankId)) {
-        const e = atlas.entry(bankId);
-        s.texture = e.texture;
-        s.anchor.set(e.anchorX, e.anchorY);
-        id = bankId;
-      }
-    }
     const shadowX = rig?.shadow?.[0] ?? CONTACT_SHADOW_OFFSET_X;
     const shadowY = rig?.shadow?.[1] ?? CONTACT_SHADOW_OFFSET_Y;
     const shadowAlpha = rig?.shadowAlpha ?? 0.85;
@@ -3947,11 +4020,9 @@ export class PixiRenderer {
       this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, 1);
     }
     this.overlayFlash(flashPool, id, s, en.uid);
-    // q2: v0.8 spinning prop overlay matched to the drawn frame (`<overlay><frame suffix>_<n>`), staggered per uid.
-    if (rig?.props && id.startsWith(rig.props.base)) {
-      const n = ((world.tick >> rig.props.shift) + en.uid) % rig.props.count;
-      const propId = `${rig.props.overlay}${id.slice(rig.props.base.length)}_${n}`;
-      if (atlas.has(propId)) this.place(pool, atlas, propId, baseX, baseY);
+    if (rig?.props) {
+      const propId = enemyPropFrame(id, rig.props, world.tick, en.uid);
+      if (propId && atlas.has(propId)) this.place(pool, atlas, propId, baseX, baseY);
     }
     // b1: v0.8 C1 mini-boss overlay: treads, damage, turret shadow, then gun, turret and FX.
     if (c1Overlay) {
@@ -4011,8 +4082,9 @@ export class PixiRenderer {
       if (Math.hypot(c[0] - mx, c[1] - my) < Math.hypot(socket[0] - mx, socket[1] - my)) socket = c;
     }
     const recoil = this.vfx.living.getRecoilOffset(en.uid);
-    const tx = interpEnemyX(parent, alpha) + socket[0] + recoil.x;
-    const ty = interpEnemyY(parent, scrollSpeedFx, alpha) + socket[1] + recoil.y;
+    const motion = this.enemyMotion.sample(parent, world.tick);
+    const tx = interpEnemyX(parent, alpha, motion) + socket[0] + recoil.x;
+    const ty = interpEnemyY(parent, scrollSpeedFx, alpha, motion) + socket[1] + recoil.y;
     const aim = this.nearestPlayer(world, tx, ty) ? quantize16(faceVelocity(this.aimX - tx, this.aimY - ty)) : 0;
     const turretId = rig.linkedTurret !== undefined && atlas.has(rig.linkedTurret) ? rig.linkedTurret : id;
     const turret = this.placeDir(pool, atlas, turretId, tx, ty, aim);
@@ -4821,14 +4893,21 @@ export class PixiRenderer {
       const color = golden ? RUNTIME_COLORS.victoryGold.color : V03_LIVING.contrail;
       const maxAlpha = golden ? 0.72 : 0.28;
       const pair = this.vfx.living.wingtipContrails(pilot as 0 | 1);
+      const p = world.players[pilot]!;
+      const rewind = golden ? 0 : 1 - alpha;
+      const dx = fx(p.x - p.prevX) * rewind;
+      const dy = fx(p.y - p.prevY) * rewind;
       for (let side = 0; side < 2; side++) {
         const ribbon = pair[side]!;
         if (ribbon.activeCount === 0) continue;
         for (const node of ribbon.nodes) {
           if (!node.active || node.alpha <= 0.01) continue;
           const life = 1 - node.ageTicks / Math.max(1, node.maxTicks);
-          const rx = Math.round(node.x * RENDER_SCALE);
-          const ry = Math.round(node.y * RENDER_SCALE);
+          // The tick has already advanced the new node once. Keep its root on the interpolated
+          // wingtip during a dash, then let the detached trail drift independently.
+          const fresh = node.ageTicks === 1;
+          const rx = Math.round((node.x - (fresh ? dx : 0)) * RENDER_SCALE);
+          const ry = Math.round((node.y - (fresh ? dy : 0) - CONTRAIL_DRIFT_PX * rewind) * RENDER_SCALE);
           const r = Math.max(1.5, life * (golden ? 3.5 : 2.5));
           const a = Math.min(maxAlpha, node.alpha * (golden ? 1.8 : 1));
           g.circle(rx, ry, r).fill({ color, alpha: a });
@@ -5320,14 +5399,20 @@ export class PixiRenderer {
       this.shipDrawn[p.pilot] = true;
       const bank5: BankIdx = pose.overrideActive ? pose.bankIdx : this.vfx.living.pilotBankIndex(p.pilot);
       const weaponId = p.weaponId;
-      // v0.7 weapon-bound plane (`plane_<shortKey>_p{1|2}_<bank>`, fixed P1 Crimson / P2 Amber). p2: under
-      // A pack frame that `replaces` it is drawn through the atlas aliases (one source of truth), and
-      // the plane's v0.8 rig (src/render/sprites/v8PlaneRigs.ts) moves the props and sockets onto that art.
+      // Both liveries share the same attach points on their respective bank frames.
       const id: SpriteId = planeSpriteId(weaponId, p.pilot, bank5);
-      const v8Rig = this.v8Pack?.aliases.has(id) ? v8PlaneRig(weaponId) : undefined; // p2
-      const socketScale = v8Rig?.socketScale ?? 1; // p2
+      const rig = this.v8Pack?.aliases.has(id) ? v8PlaneRig(weaponId) : undefined;
+      const propRig = rig && 'props' in rig ? rig : undefined;
+      const socketScale = propRig?.socketScale ?? 1;
       const inTakeoff = !pose.overrideActive && takeoff.inTakeoff;
       const unitScale = inTakeoff ? takeoff.playerScale : 1;
+      const nose = rig && 'banks' in rig ? rig.banks[bank5].nose : undefined;
+      const muzzle = this.jetMuzzles[p.pilot]!;
+      muzzle.active = !!nose;
+      if (nose) {
+        muzzle.x = x + nose[0] * pose.scaleX * unitScale;
+        muzzle.y = y + nose[1] * unitScale;
+      }
       const isInvuln = !pose.overrideActive && !inTakeoff && p.iFrames > 0;
       const blink = isInvuln && !this.settings.reducedFlash && ((world.tick >> 2) & 1) === 1;
       // Under `reducedFlash`, invulnerable pilots use steady readable opacity (0.65) instead of rapid blinking!
@@ -5382,7 +5467,8 @@ export class PixiRenderer {
       const prop = PLANE_PROPULSION[weaponId];
       // Afterburner dash (`sys_active_afterburner`): every nozzle flares hot for the dash window
       const abScale = !pose.overrideActive && p.dashTicksRemaining > 0 ? Math.max(1.6, pose.afterburnerScale) : pose.afterburnerScale;
-      if ((prop.kind === 'jet' || abScale > 1.2) && !(this.v8Pack && V7_JET_EXHAUST[weaponId])) { // p1: v8 jets draw their own plume below
+      const v7Jet = nose ? V7_JET_EXHAUST[weaponId] : undefined;
+      if ((prop.kind === 'jet' || abScale > 1.2) && !v7Jet) {
         const jetId: SpriteId = V8_AFTERBURNER_IDS[propFrame]!;
         const jetEntry = this.safeAtlasEntry(atlas, jetId);
         if (!jetEntry) continue;
@@ -5414,7 +5500,6 @@ export class PixiRenderer {
       // p1 (v7-planes-jets): the jets' 1× hulls (pack `replaces`) get their own afterburner flicker
       // at the nozzles of the bank frame drawn; drawn before the hull so the plume starts under the nozzle. The v0.7
       // plume above sits inside the larger hull and stays hidden.
-      const v7Jet = this.v8Pack ? V7_JET_EXHAUST[weaponId] : undefined;
       if (v7Jet && atlas.has(`${v7Jet.base}0`)) {
         const exId = v7JetExhaustFrame(v7Jet, this.vfx.vfxTick, p.pilot) as SpriteId;
         const exScaleY = (inTakeoff ? takeoff.afterburnerScale : 1) * abScale;
@@ -5460,10 +5545,10 @@ export class PixiRenderer {
       }
 
       // Propeller discs render over the nose / nacelle spinners (foreshortened horizontally on banks)
-      const rigPropId = v8Rig ? `${v8Rig.propBase}${(this.vfx.vfxTick >> 1) % v8Rig.propFrames}` : null;
-      if (prop.kind === 'prop' && v8Rig && rigPropId && atlas.has(rigPropId)) {
+      const rigPropId = propRig ? `${propRig.propBase}${(this.vfx.vfxTick >> 1) % propRig.propFrames}` : null;
+      if (prop.kind === 'prop' && propRig && rigPropId && atlas.has(rigPropId)) {
         const discScaleX = (bankSideScale(-1, bank5) + bankSideScale(1, bank5)) * 0.5;
-        for (const [ox, oy] of v8Rig.props[bank5]) {
+        for (const [ox, oy] of propRig.props[bank5]) {
           const disc = this.place(pool, atlas, rigPropId, x + ox * pose.scaleX * unitScale, y + oy * unitScale);
           disc.scale.set(disc.scale.x * discScaleX * pose.scaleX * unitScale, disc.scale.y * unitScale);
           if (unitAlpha < 1) disc.alpha = unitAlpha;
@@ -5478,7 +5563,7 @@ export class PixiRenderer {
         s.position.x,
         s.position.y,
         unitAlpha,
-        pose.scaleX * unitScale * (v8Rig?.pipScale ?? socketScale), // p2
+        pose.scaleX * unitScale * (propRig?.pipScale ?? socketScale), // p2
         unitScale,
       );
 
@@ -5696,8 +5781,10 @@ export class PixiRenderer {
       const ps = this.spritePixelScale(atlas.has(ms.spriteId) ? ms.spriteId : MISSING_SPRITE_PLACEHOLDER_ID);
       const width = Math.max(1, Math.round((e.width / ps) * ms.scaleX));
       const height = Math.max(1, Math.round((e.height / ps) * ms.scaleY));
-      const rx = Math.round((ms.x - e.anchorX * width) * RENDER_SCALE);
-      const ry = Math.round((ms.y - e.anchorY * height) * RENDER_SCALE);
+      const nose = this.jetMuzzles[ms.pilot]!;
+      const atNose = this.shipDrawn[ms.pilot] && nose.active;
+      const rx = Math.round(((atNose ? nose.x : ms.x) - e.anchorX * width) * RENDER_SCALE);
+      const ry = Math.round(((atNose ? nose.y : ms.y) - e.anchorY * height) * RENDER_SCALE);
       const sx = (width * RENDER_SCALE) / e.width;
       const sy = (height * RENDER_SCALE) / e.height;
       const ma = ms.alpha ?? 1; // p1
@@ -6325,8 +6412,9 @@ export class PixiRenderer {
         if (!en.active || en.hpSub <= 0) continue;
         if (enemyDamageTier(en.hpSub, en.maxHpSub) < 2) continue;
         if (en.enemyId === V8_C1_ENEMY_ID && this.v8Pack && atlas.has('v8b_c1_turret_d08')) continue; // b1: burns in its own overlay
-        const ex = interpEnemyX(en, alpha);
-        const ey = interpEnemyY(en, scrollSpeedFx, alpha);
+        const motion = this.enemyMotion.sample(en, world.tick);
+        const ex = interpEnemyX(en, alpha, motion);
+        const ey = interpEnemyY(en, scrollSpeedFx, alpha, motion);
         if (ex < -24 || ex > PLAYFIELD_W + 24 || ey < -24 || ey > PLAYFIELD_H + 24) continue;
         const fireId = V8_FIRE_IDS[(fireFrameBase + en.uid) & 3]!;
         const f = this.place(pool, atlas, fireId, ex, ey);
@@ -6348,8 +6436,9 @@ export class PixiRenderer {
     //    batched via `fxPool.next(Texture.WHITE)` BEFORE pickups/callouts (zero style objects, zero circle tessellation).
     for (const en of world.pools.enemies) {
       if (!en.active || en.hpSub <= 0 || en.burnTicks <= 0) continue;
-      const ex = interpEnemyX(en, alpha);
-      const ey = interpEnemyY(en, scrollSpeedFx, alpha);
+      const motion = this.enemyMotion.sample(en, world.tick);
+      const ex = interpEnemyX(en, alpha, motion);
+      const ey = interpEnemyY(en, scrollSpeedFx, alpha, motion);
       if (ex < -24 || ex > PLAYFIELD_W + 24 || ey < -24 || ey > PLAYFIELD_H + 24) continue;
       const r = Math.max(6, Math.min(20, fx(en.radiusFx)));
       for (let k = 0; k < 4; k++) {
@@ -6378,8 +6467,9 @@ export class PixiRenderer {
       const marked =
         ((localMask & 1) !== 0 && enemyMarkedByAt(en, 0, markTick)) || ((localMask & 2) !== 0 && enemyMarkedByAt(en, 1, markTick));
       if (!jammed && !marked) continue;
-      const ex = interpEnemyX(en, alpha);
-      const ey = interpEnemyY(en, scrollSpeedFx, alpha);
+      const motion = this.enemyMotion.sample(en, world.tick);
+      const ex = interpEnemyX(en, alpha, motion);
+      const ey = interpEnemyY(en, scrollSpeedFx, alpha, motion);
       if (ex < -24 || ex > PLAYFIELD_W + 24 || ey < -24 || ey > PLAYFIELD_H + 24) continue;
       const rx = Math.round(ex * RENDER_SCALE);
       const ry = Math.round(ey * RENDER_SCALE);
@@ -6407,8 +6497,9 @@ export class PixiRenderer {
             }
           }
           if (target !== null) {
-            const ex = interpEnemyX(target, alpha);
-            const ey = interpEnemyY(target, scrollSpeedFx, alpha);
+            const motion = this.enemyMotion.sample(target, world.tick);
+            const ex = interpEnemyX(target, alpha, motion);
+            const ey = interpEnemyY(target, scrollSpeedFx, alpha, motion);
             const rx = Math.round(ex * RENDER_SCALE);
             const ry = Math.round(ey * RENDER_SCALE);
             const stacks = Math.min(6, Math.floor(hits / 20));
@@ -6446,8 +6537,9 @@ export class PixiRenderer {
       if (activeWeaponId === 'wpn_seeker' && (p.upgradeMask & OVERHAUL_BITS.seekerSalvo) !== 0) {
         const best = resolveSeekerFocusLockTarget(world, p);
         if (best !== null) {
-          const ex = interpEnemyX(best, alpha);
-          const ey = interpEnemyY(best, scrollSpeedFx, alpha);
+          const motion = this.enemyMotion.sample(best, world.tick);
+          const ex = interpEnemyX(best, alpha, motion);
+          const ey = interpEnemyY(best, scrollSpeedFx, alpha, motion);
           const rx = Math.round(ex * RENDER_SCALE);
           const ry = Math.round(ey * RENDER_SCALE);
           const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin((tick * 2 * Math.PI) / 14);
@@ -6738,8 +6830,9 @@ export class PixiRenderer {
       if (!en.active || en.bossPartId !== null || en.enemyId === null) continue;
       const def = ENEMIES[en.enemyId];
       if (!def || def.attacks.length === 0) continue;
-      const ex = interpEnemyX(en, alpha);
-      const ey = interpEnemyY(en, scrollSpeedFx, alpha);
+      const motion = this.enemyMotion.sample(en, world.tick);
+      const ex = interpEnemyX(en, alpha, motion);
+      const ey = interpEnemyY(en, scrollSpeedFx, alpha, motion);
       if (ex < -8 || ex > PLAYFIELD_W + 8 || ey < -8 || ey > PLAYFIELD_H + 8) continue;
       let soonest = TELEGRAPH_WINDOW_TICKS + 1;
       for (let i = 0; i < def.attacks.length; i++) {

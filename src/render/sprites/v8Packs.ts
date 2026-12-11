@@ -530,8 +530,16 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
   enemy_supply_convoy_truck: { shadow: [4, 5] },
   // end a1
   // s2 (re-freeze R2): baked-hull muzzle sockets for s2-air large units (assets/sprites/s2-air/MAPPING.md).
-  enemy_super_bomber: { muzzleSockets: [[0, 34], [0, -1]] },
+  enemy_super_bomber: {
+    bank: { from: 'v8l_super_bomber_b0', base: 'v8l_super_bomber_', minVx: 24 },
+    // Only the level hull has a matching overlay. The entire id is the prefix, leaving no direction suffix.
+    props: { base: 'v8l_super_bomber_b0', overlay: 'v8l_super_bomber_prop', count: 4, shift: 1 },
+    muzzleSockets: [[0, 34], [0, -1]],
+  },
   enemy_retrofit_zeppelin: { muzzleSockets: [[-20, 32], [20, 32], [0, 12]] },
-  enemy_heavy_gunship: { muzzleSockets: [[0, -5], [-19, 11], [19, 11], [0, 22]] },
+  enemy_heavy_gunship: {
+    bank: { from: 'v8l_heavy_gunship_b0', base: 'v8l_heavy_gunship_', minVx: 24 },
+    muzzleSockets: [[0, -5], [-19, 11], [19, 11], [0, 22]],
+  },
   // end s2
 };
