@@ -91,10 +91,10 @@ export const BOSS_DPS_WINDOW_TICKS = 60;
 /** Runtime safety rail on total Overhaul boss-DPS scaling (`1.75×`, D-076; value-level twin of `@content/weaponUpgrades`). */
 export const OVERHAUL_BOSS_BUDGET_BPS = 17_500;
 /**
- * D-076 boss band `[0.85×, 1.60×]` (value-level twins of `@content/weaponUpgrades`): every build boss target is clamped
+ * D-077 boss band `[1.00×, 1.60×]` (value-level twins of `@content/weaponUpgrades`): every build boss target is clamped
  * inside it before the weapon's own `bossTargetCeilingBps` applies.
  */
-export const OVERHAUL_BOSS_TARGET_MIN_BPS = 8_500;
+export const OVERHAUL_BOSS_TARGET_MIN_BPS = 10_000;
 export const OVERHAUL_BOSS_TARGET_MAX_BPS = 16_000;
 
 /** Non-boss potency of Overhaul area effects, as a fraction of the triggering hit / volley SubHp. */

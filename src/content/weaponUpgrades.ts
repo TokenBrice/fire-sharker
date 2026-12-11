@@ -284,8 +284,11 @@ export interface WeaponUpgradeDef {
 
 /** Runtime safety rail on total Overhaul boss-DPS scaling (`1.75×`, D-076). */
 export const OVERHAUL_BOSS_BUDGET_BPS = 17_500;
-/** D-076 boss band per legal build, both condition states and both focus states: `[0.85×, 1.60×]` of the bare plane. */
-export const OVERHAUL_BOSS_BAND_MIN_BPS = 8_500;
+/**
+ * D-077 boss band per legal build, both condition states and both focus states: `[1.00×, 1.60×]` of the bare plane. No
+ * card makes the plane weaker than the plain weapon, so every card's floor delta is ≥ 0 (Overhauls v4).
+ */
+export const OVERHAUL_BOSS_BAND_MIN_BPS = 10_000;
 export const OVERHAUL_BOSS_BAND_MAX_BPS = 16_000;
 /** Overhaul picks per full run (Core S1–S5 / Classic odd stages 1/3/5/7/9). */
 export const MAX_OVERHAUL_PICKS = 5;

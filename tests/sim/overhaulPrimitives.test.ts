@@ -1163,7 +1163,7 @@ describe('W8a — two-state boss target (floor → peak by condition, D-076)', (
   it('the sim band clamps are the value twins of the content band [0.85×, 1.60×]', () => {
     expect(OVERHAUL_BOSS_TARGET_MIN_BPS).toBe(OVERHAUL_BOSS_BAND_MIN_BPS);
     expect(OVERHAUL_BOSS_TARGET_MAX_BPS).toBe(OVERHAUL_BOSS_BAND_MAX_BPS);
-    expect([OVERHAUL_BOSS_TARGET_MIN_BPS, OVERHAUL_BOSS_TARGET_MAX_BPS]).toEqual([8_500, 16_000]);
+    expect([OVERHAUL_BOSS_TARGET_MIN_BPS, OVERHAUL_BOSS_TARGET_MAX_BPS]).toEqual([10_000, 16_000]);
   });
 
   it('mask 0 is exactly BPS_ONE in every state; unclipped masks hit BPS_ONE + Σ floor / Σ peak', () => {
@@ -1197,7 +1197,8 @@ describe('W8a — two-state boss target (floor → peak by condition, D-076)', (
     const clipped = lance | fam(2, 2);
     expect(overhaulBossPeakTargetBps(torch, 'wpn_flame', clipped)).toBe(13_150);
     expect(overhaulBossFloorTargetBps(torch, 'wpn_flame', clipped)).toBe(11_550);
-    // Signed deltas: a cost may take the floor under 1.00×, never under the 0.85× band floor; peaks stop at 1.60×.
+    // Signed deltas: a negative declared floor never takes the target under the D-077 1.00× band floor (no live card
+    // declares one since Overhauls v4); peaks stop at 1.60×.
     const tables = withCards({
       ...Object.fromEntries(WEAPON_UPGRADES_BY_WEAPON.wpn_spread.map((id) => [id, { bossTargetCeilingBps: 16_000 }])),
       // Pinned here so the arithmetic below does not follow the live Shrike seeds.
@@ -1206,15 +1207,15 @@ describe('W8a — two-state boss target (floor → peak by condition, D-076)', (
       wu_spread_buckshot_3: { bossFloorDeltaBps: -2_500, bossPeakDeltaBps: 4_000, bossTargetCeilingBps: 16_000 },
     });
     const buckshot = fam(0, 3);
-    expect(overhaulBossFloorTargetBps(tables, 'wpn_spread', buckshot)).toBe(BPS_ONE + 600 + 600 - 2_500);
+    expect(overhaulBossFloorTargetBps(tables, 'wpn_spread', buckshot)).toBe(BPS_ONE);
     expect(overhaulBossPeakTargetBps(tables, 'wpn_spread', buckshot)).toBe(BPS_ONE + 600 + 600 + 4_000);
-    expect(overhaulBossTargetBps(tables, 'wpn_spread', buckshot, 5_000)).toBe(BPS_ONE + 1_200 + 750);
+    expect(overhaulBossTargetBps(tables, 'wpn_spread', buckshot, 5_000)).toBe(BPS_ONE + 2_600);
     const deep = withCards({
       ...Object.fromEntries(WEAPON_UPGRADES_BY_WEAPON.wpn_spread.map((id) => [id, { bossTargetCeilingBps: 20_000 }])),
       wu_spread_buckshot_3: { bossFloorDeltaBps: -9_000, bossPeakDeltaBps: 9_000, bossTargetCeilingBps: 20_000 },
     });
     expect(overhaulBossPeakTargetBps(deep, 'wpn_spread', buckshot)).toBe(16_000);
-    expect(overhaulBossFloorTargetBps(deep, 'wpn_spread', buckshot)).toBe(8_500);
+    expect(overhaulBossFloorTargetBps(deep, 'wpn_spread', buckshot)).toBe(BPS_ONE);
   });
 
   it('condition level: the base handler returns the stamp, a handler without the hook falls back to it, and both clamp', () => {

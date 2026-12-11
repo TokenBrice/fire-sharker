@@ -61,7 +61,7 @@ export const OVERHAUL_BOSS_BUDGET_BPS = 17_500;
 /** No Overhauls (`K = 1.0`): the default of `ttkSeconds`. */
 export const K_OVERHAUL_NONE = 1.0;
 /**
- * D-076 boss band per legal build: `[0.85×, 1.60×]` in both condition states. The locked gate replaces these with
+ * D-077 boss band per legal build: `[1.00×, 1.60×]` in both condition states. The locked gate replaces these with
  * stage-exact `K_min` (floor sums) / `K_peak` (peak sums) of the 45-card catalog.
  */
 export const K_OVERHAUL_MIN = overhaulFactorFromBps(OVERHAUL_BOSS_BAND_MIN_BPS);

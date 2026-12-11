@@ -115,11 +115,11 @@ describe('v0.7 Phase 4D — TTK envelope catalogue (6 Core + 9 Classic bosses)',
     expect([...ALL_V07_BOSS_IDS].sort()).toEqual(Object.keys(BOSSES).sort());
   });
 
-  it('freezes the §2.4 constants: u_w 0.44 / 0.31, C_coop 1.0 / 0.9, K band [0.85, 1.60], 4 × 3.5 % bomb ceiling, band [12, 70] s', () => {
+  it('freezes the §2.4 constants: u_w 0.44 / 0.31, C_coop 1.0 / 0.9, K band [1.00, 1.60], 4 × 3.5 % bomb ceiling, band [12, 70] s', () => {
     expect(WEAPON_UPTIME_FACTOR).toEqual({ wpn_seeker: 0.44, wpn_spread: 0.31, wpn_flame: 0.31, wpn_beam: 0.31, wpn_flamer: 0.31 });
     expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(17_500);
     expect(K_OVERHAUL_NONE).toBe(1);
-    expect(K_OVERHAUL_MIN).toBe(0.85);
+    expect(K_OVERHAUL_MIN).toBe(1);
     expect(K_OVERHAUL_PEAK).toBe(1.6);
     expect(overhaulFactorFromBps(10_000)).toBe(1);
     expect(PEAK_BOMB_CEILING_FRACTION).toBeCloseTo(0.14, 12);
@@ -237,7 +237,7 @@ describe('v0.7 Phase 4D — frozen analytic TTK formula over the raw 3_600-cell 
         expect(ttkSeconds({ ...base, pilots: 'coop2p' }) / solo).toBeCloseTo(0.9, 12);
         expect(ttkSeconds({ ...base, threatRank: MAX_THREAT_RANK }) / solo).toBeCloseTo(getThreatRankDef(MAX_THREAT_RANK).bossHpBps / BPS_ONE, 12);
         expect(ttkSeconds({ ...base, overhaulK: K_OVERHAUL_PEAK }) / solo).toBeCloseTo(1 / 1.6, 12);
-        expect(ttkSeconds({ ...base, overhaulK: K_OVERHAUL_MIN }) / solo).toBeCloseTo(1 / 0.85, 12);
+        expect(ttkSeconds({ ...base, overhaulK: K_OVERHAUL_MIN }) / solo).toBeCloseTo(1, 12);
         expect(ttkSeconds({ ...base, overhaulK: 2 }) / solo).toBeCloseTo(0.5, 12);
         expect(ttkSeconds({ ...base, stageHpMultBps: 8_500 }) / solo).toBeCloseTo(0.85, 12);
         expect(ttkSeconds({ ...base, arcadePure: true }) / solo).toBeCloseTo(0.85, 12);
@@ -385,7 +385,7 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
     expect(THREAT_RANKS.map((r) => r.bossHpBps)).toEqual([10_000, 10_300, 10_600, 10_900, 11_200, 11_500]);
     expect(ARCADE_PURE_BOSS_HP_BPS).toBe(8_500);
     expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(17_500);
-    expect([OVERHAUL_BOSS_BAND_MIN_BPS, OVERHAUL_BOSS_BAND_MAX_BPS]).toEqual([8_500, 16_000]);
+    expect([OVERHAUL_BOSS_BAND_MIN_BPS, OVERHAUL_BOSS_BAND_MAX_BPS]).toEqual([10_000, 16_000]);
   });
 
   it('every legal 5-pick end build (5 planes × 12) declares floor and peak K inside [0.85, 1.60] and the live targets never exceed them', () => {
@@ -460,15 +460,16 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     }
   });
 
-  it('pins the locked envelope extremes (Core 27.01–68.96 s, Classic C2–C9 13.87–69.87 s, C10 finale max 106.91 s)', () => {
+  it('pins the locked envelope extremes (Core 27.01–68.17 s, Classic C2–C9 13.87–69.87 s, C10 finale max 105.68 s)', () => {
     const extremes = (campaign: Campaign, cells: readonly GateCell[] = GATE.filter((c) => !isC10Finale(c))): readonly [GateCell, GateCell] => {
       const sorted = [...cells.filter((c) => c.campaign === campaign)].sort((a, b) => a.ttkSec - b.ttkSec);
       return [sorted[0]!, sorted[sorted.length - 1]!];
     };
     const [coreMin, coreMax] = extremes('core');
     // Overhauls v3 W8b: Shrike 2P peak K 1.56 at S5 (was 33.45, Shrike peak K 1.26); Torch solo T5 floor K 0.94 at S6 (was 68.17).
+    // Overhauls v4 W10: no floor under 1.00×, so the max is the Wasp Arcade Pure cell again (Torch was 68.96).
     expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(27.01, 2);
-    expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.96, 2);
+    expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.17, 2);
     const [classicMin, classicMax] = extremes('classic');
     // Overhauls v3 W8b: Shrike 2P peak K 1.15 at C2 (was 15.05); the max stays the Wasp at C7 (its floors sit at K 1.15).
     expect(classicMin.ttkSec, classicMin.label).toBeCloseTo(13.87, 2);
@@ -477,7 +478,8 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     expect(finale).toHaveLength(60);
     const [, finaleMax] = extremes('classic', finale);
     // Overhauls v3 W8b: Torch solo T5 floor K 0.94 (was 105.68, Wasp Arcade Pure; v0.9 g1: was 88.27 at HP 22_300).
-    expect(finaleMax.ttkSec, finaleMax.label).toBeCloseTo(106.91, 2);
+    // Overhauls v4 W10: Torch floors rise to ≥ 1.00×, so the max is the Wasp Arcade Pure cell again (was 106.91).
+    expect(finaleMax.ttkSec, finaleMax.label).toBeCloseTo(105.68, 2);
   });
 
   it('band ordering: K_peak never slower than K_min, 2P never slower than solo, T5 never faster than T0', () => {

@@ -586,6 +586,14 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
     }
   });
 
+  it('D-077: no card lowers boss damage below the plain weapon (every floor delta ≥ 0, peak ≥ floor)', () => {
+    for (const id of ids) {
+      const def = WEAPON_UPGRADES[id];
+      expect(def.bossFloorDeltaBps, `${id} floor`).toBeGreaterThanOrEqual(0);
+      expect(def.bossPeakDeltaBps, `${id} peak`).toBeGreaterThanOrEqual(def.bossFloorDeltaBps);
+    }
+  });
+
   it('reaches exactly 12 distinct legal 5-pick end builds per plane (60 total), each ≤ 1 Capstone', () => {
     let total = 0;
     for (const weaponId of ALL_WEAPONS) {
@@ -595,7 +603,7 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
         expect(isLegalUpgradeMask(mask)).toBe(true);
         expect(upgradeCount(mask)).toBe(5);
         expect(capstoneCount(mask)).toBeLessThanOrEqual(1);
-        // D-076: both declared states of every end build sit inside the [0.85×, 1.60×] band.
+        // D-077: both declared states of every end build sit inside the [1.00×, 1.60×] band.
         for (const declared of [declaredBossFloorDeltaBps(weaponId, mask), declaredBossPeakDeltaBps(weaponId, mask)]) {
           expect(BPS_ONE + declared, `${weaponId} 0b${mask.toString(2)}`).toBeGreaterThanOrEqual(OVERHAUL_BOSS_BAND_MIN_BPS);
           expect(BPS_ONE + declared, `${weaponId} 0b${mask.toString(2)}`).toBeLessThanOrEqual(OVERHAUL_BOSS_BAND_MAX_BPS);
@@ -605,7 +613,7 @@ describe('v0.7 Catalog — §2.2 Weapon Overhauls', () => {
     }
     expect(total).toBe(60);
     expect(OVERHAUL_BOSS_BUDGET_BPS).toBe(17_500);
-    expect([OVERHAUL_BOSS_BAND_MIN_BPS, OVERHAUL_BOSS_BAND_MAX_BPS]).toEqual([8_500, 16_000]);
+    expect([OVERHAUL_BOSS_BAND_MIN_BPS, OVERHAUL_BOSS_BAND_MAX_BPS]).toEqual([10_000, 16_000]);
     // Each weapon's target ceiling stays inside the band and is shared by all 9 of its cards.
     for (const weaponId of ALL_WEAPONS) {
       expect(OVERHAUL_BOSS_TARGET_CEILING_BPS[weaponId], weaponId).toBeGreaterThanOrEqual(BPS_ONE);

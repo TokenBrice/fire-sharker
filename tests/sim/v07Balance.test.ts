@@ -11,7 +11,7 @@
  *      Doctrine Kit at tick 0 (0 tick-0 modals) and clear cleanly with 0 timeouts.
  *   3. Empirical 60-Build Boss-DPS Gate: all 60 legal 5-pick end builds (5 planes × 12) fire at a live boss
  *      part for 300 ticks at canonical standoff distances; every build's realized single-target boss DPS
- *      ratio sits inside `[0.85×, 1.60×]` of the bare `mask === 0` plane (D-076). Refit v2: the gate also sweeps every
+ *      ratio sits inside `[1.00×, 1.60×]` of the bare `mask === 0` plane (D-077). Refit v2: the gate also sweeps every
  *      legal partial mask, once unfocused and once with FOCUS held (each against the bare plane in the same state).
  *      Overhauls v3: each mask is checked with every card condition unmet (condition 0, the floor) and fully met
  *      (condition 10_000, the peak), forced through the handler's `bossConditionBps` hook. A mask whose floor target
@@ -480,7 +480,7 @@ function measureBossPartDamageLive(weaponId: WeaponId, mask: number, distPx: num
 
 const dpsRatios: { readonly label: string; readonly ratio: number }[] = [];
 
-describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in [0.85×, 1.60×] of bare mask 0, floor and peak)', () => {
+describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in [1.00×, 1.60×] of bare mask 0, floor and peak)', () => {
   it('enumerates exactly 12 legal 5-pick end builds per plane (60 total)', () => {
     let total = 0;
     for (const weaponId of ALL_5_PLANES) {
@@ -498,7 +498,7 @@ describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in 
   // Refit v2: every legal mask (not just the 12 end builds) in both FOCUS states, each against the bare plane in
   // the same state (cards may change focused fire only, so the calibration models each state separately).
   // Overhauls v3: in both condition states (floor and peak); a mask whose floor equals its peak is measured once.
-  it.each(ALL_5_PLANES)('%s: every legal Lv 6 mask realizes [0.85×, 1.60×] of bare boss DPS at every canonical distance, focused and unfocused, floor and peak', (weaponId) => {
+  it.each(ALL_5_PLANES)('%s: every legal Lv 6 mask realizes [1.00×, 1.60×] of bare boss DPS at every canonical distance, focused and unfocused, floor and peak', (weaponId) => {
     for (const focused of [false, true]) {
       for (const distPx of CANONICAL_DISTANCES_PX) {
         const bare = measureBossPartDamage(weaponId, 0, distPx, focused);
@@ -544,7 +544,7 @@ describe('v0.7 Phase 4D — Empirical 60-Build Boss-DPS Gate (realized ratio in 
 
 describe('Overhaul boss calibration at the fringe of reach (D-076: E(0) = 0 must not drop fire-time cost normalisation)', () => {
   // The analytic lane test calls the bare volley a miss while the real volley grazes the part at the edge of its reach:
-  // the build must still realize [0.85×, 1.60×] of the bare plane there, floor and peak.
+  // the build must still realize [1.00×, 1.60×] of the bare plane there, floor and peak.
   const FRINGE_CELLS: readonly { readonly label: string; readonly weaponId: WeaponId; readonly mask: number; readonly distPx: number; readonly dxPx: number }[] = [
     { label: 'Torch LANCE I–III', weaponId: 'wpn_flame', mask: 0b000_000_111, distPx: 260, dxPx: 100 },
     { label: 'Torch LANCE I–III + BACKDRAFT I–II', weaponId: 'wpn_flame', mask: 0b011_000_111, distPx: 260, dxPx: 100 },
