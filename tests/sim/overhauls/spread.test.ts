@@ -349,9 +349,48 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(firstVolley(behind, FOCUS)).toHaveLength(LV6_PELLETS);
   });
 
-  it('Breach Cannon: a unit just behind the plane never hides a target ahead within breach range', () => {
+  it('Breach Cannon: the slug grazes a 12 px hull at 18 px offset and keeps the choked fan just outside that lane', () => {
+    function volley(rank: number, dx: number) {
+      const world = makeWorld(fam(0, rank));
+      // Ground keeps the hull stationary even between pellets landing in the same tick (no Overpressure shove).
+      const e = spawnEnemy(world, 135 + dx, 250, { radiusPx: 12, layer: 'ground' });
+      const geo = { cx: world.players[0].x, cy: world.players[0].y, tx: e.x, ty: e.y, tr: e.radiusFx };
+      const model = SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, fam(0, rank), geo, true);
+      const shots = firstVolley(world, FOCUS).length;
+      for (let t = 1; t < 20; t++) {
+        pin([e], [geo.tx], [geo.ty]);
+        stepWorld(world, INPUT_BIT.FOCUS, 0, QUIET);
+      }
+      return { shots, model, damage: e.maxHpSub - e.hpSub };
+    }
+    for (const dx of [0, -18, 18]) {
+      expect(volley(3, dx), `dx ${dx}`).toEqual({ shots: 1, model: 3 * LV6_VOLLEY_SUB * BPS_ONE, damage: 3 * LV6_VOLLEY_SUB });
+    }
+    for (const dx of [-23, -22, -21, -20, -19, 19, 20, 21, 22, 23]) {
+      const choked = volley(2, dx);
+      expect(choked.shots).toBe(LV6_PELLETS);
+      if (dx === 20) expect(choked.damage).toBe(4_223);
+      expect(choked.damage, `dx ${dx}`).toBeGreaterThan(0);
+      expect(choked.model, `dx ${dx}`).toBeGreaterThan(0);
+      expect(volley(3, dx), `dx ${dx}`).toEqual(choked);
+    }
+  });
+
+  it('Breach Cannon: the 96 px trigger includes the hull edge but excludes the next pixel within slug reach', () => {
+    for (const distance of [108, 109]) {
+      const world = makeWorld(fam(0, 3));
+      const e = spawnEnemy(world, 135, 330 - distance, { radiusPx: 12 });
+      const geo = { cx: world.players[0].x, cy: world.players[0].y, tx: e.x, ty: e.y, tr: e.radiusFx };
+      const model = SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, fam(0, 3), geo, true);
+      expect(model).toBe((distance === 108 ? 3 : 1) * LV6_VOLLEY_SUB * BPS_ONE);
+      expect(firstVolley(world, FOCUS)).toHaveLength(distance === 108 ? 1 : LV6_PELLETS);
+    }
+  });
+
+  it('Breach Cannon: a nearer off-axis unit or a unit behind the plane never hides an aligned target', () => {
     const world = makeWorld(fam(0, 3));
     spawnEnemy(world, 135, 360, { radiusPx: 10 });
+    spawnEnemy(world, 155, 300, { radiusPx: 10 });
     spawnEnemy(world, 135, 270, { radiusPx: 10 });
     const volley = firstVolley(world, FOCUS);
     expect(volley).toHaveLength(1);
@@ -1080,6 +1119,7 @@ describe('realized boss band (D-076) and determinism', () => {
       for (const [dist, dx] of [
         [60, 0],
         [100, 25],
+        [100, 27], // Just outside the 6 px slug + 20 px part corridor, still inside the choked fan.
         [140, 0],
         [180, -30],
       ] as const) {
@@ -1087,10 +1127,9 @@ describe('realized boss band (D-076) and determinism', () => {
         const dmg = bossDamage(mask, dist, focused, dx);
         const ratio = dmg / bare;
         const label = `mask 0b${mask.toString(2)} @${dist}px dx${dx} ${focused ? 'FOCUS' : 'free'} ratio ${ratio.toFixed(3)}`;
-        // A focused Choke pellet fizzles at 120 px (the focus form): past it a focused build deals nothing; everywhere
-        // it lands, and every unfocused cell (no FLAK card cuts reach in v4), it sits inside the band.
-        if (dmg === 0) {
-          expect(focused, label).toBe(true);
+        // Only the 180 px fixture is beyond the focused fan's reach, including the part and pellet radii.
+        if (focused && dist === 180) {
+          expect(dmg, label).toBe(0);
           continue;
         }
         expect(ratio, label).toBeGreaterThanOrEqual(1);
@@ -1134,11 +1173,11 @@ describe('realized boss band (D-076) and determinism', () => {
     expect(SPREAD_BEHAVIOR.bossVolleyExpectation(TABLES, LV6, 6, fam(0, 3), geo, true)).toBe(LV6_VOLLEY_SUB * BPS_ONE);
   });
 
-  it('Breach slug fired at a stage add within 96 px but striking a boss part beyond it stays inside the band (slug model)', () => {
-    // The add (off the centre lane, so the bare fan still reaches the part) triggers the slug; the part sits past the
-    // 96 px trigger, so the hit must be calibrated as the slug, not as the choked fan the part alone would have drawn.
+  it('Breach stays inside the boss band beyond the trigger with an aligned add (slug) or off-axis add (fan)', () => {
+    // The part alone would draw a choked fan. Only an aligned add can trigger a piercing slug here.
     for (const mask of [fam(0, 3), fam(0, 3) | fam(1, 1), fam(0, 3) | fam(1, 2)]) {
       for (const [addDist, addDx, partDist] of [
+        [50, 0, 120],
         [50, 30, 120],
         [60, -30, 130],
         [70, 30, 140],
@@ -1147,7 +1186,8 @@ describe('realized boss band (D-076) and determinism', () => {
         const add = { dxPx: addDx, distPx: addDist };
         // Held still (the floor side) and strafing (SLIPSTREAM moving: the peak side; the plane is re-pinned each tick).
         for (const extra of [0, INPUT_BIT.RIGHT]) {
-          const bare = bossDamage(0, partDist, true, 0, add, extra);
+          // The aligned add intercepts the bare pellets, so measure the unobstructed baseline for the piercing slug.
+          const bare = bossDamage(0, partDist, true, 0, addDx === 0 ? undefined : add, extra);
           const dmg = bossDamage(mask, partDist, true, 0, add, extra);
           const ratio = dmg / bare;
           const label = `mask 0b${mask.toString(2)} add @${addDist}px dx${addDx}, part @${partDist}px ${extra === 0 ? 'still' : 'moving'} ratio ${ratio.toFixed(3)}`;

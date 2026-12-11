@@ -1,8 +1,7 @@
 // Overhauls v4 — `wpn_spread` (Cyan Shrike) Overhaul visuals (L4d, allocation-free; colours from `frame.colors` only).
 // Everything is a translucent stroke or a faint fill (player-fire opaque coverage stays untouched).
 //   Choke         — local pilot, focused: the 10° cone edges out to the +60% band (64 px) with a band tick, and a
-//                   dashed fizzle tick at 120 px. Overpressure adds a pressure arc on the band; Breach Cannon a
-//                   96 px breach arc.
+//                   dashed fizzle tick at 120 px. Overpressure and Breach Cannon share one 96 px arc.
 //   Breach Cannon — heavy slug streak, ring and trailing halo on every live slug.
 //   Kinetic Fan   — twin slipstream streaks behind the wings while a climbing volley is boosted (v4: no still cost,
 //                   so no stall ring).
@@ -11,6 +10,7 @@
 //   Flak Puffs    — 24 px smoke puffs fading over their 90 ticks; Flak Curtain — the 2 s flak band with burst pips
 //                   (planted where pellets cross 192 px; the pellets fly on and draw as plain pellets).
 // Register layout mirrors `src/sim/systems/weapons/spread.ts` (`SPREAD_REG`, pixel-packed `ticks << 18 | y << 9 | x`).
+import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
 import type { PlayerShotSlot } from '@sim/state/pools';
 import type { PlayerState } from '@sim/state/world';
 import { FX_SCALE } from '@sim/constants';
@@ -32,22 +32,22 @@ const REG_PUFF0 = 2;
 const PUFF_COUNT = 4;
 const REG_CURTAIN = 6;
 const REG_CURTAIN_X1 = 7;
-const PUFF_LIFE_TICKS = 90;
-const PUFF_RADIUS_PX = 24;
-const CURTAIN_LIFE_TICKS = 120;
+const PUFF_LIFE_TICKS = WEAPON_UPGRADES.wu_spread_flak_2.params.anchorTicks!;
+const PUFF_RADIUS_PX = WEAPON_UPGRADES.wu_spread_flak_2.params.anchorRadiusFx! / FX_SCALE;
+const CURTAIN_LIFE_TICKS = WEAPON_UPGRADES.wu_spread_flak_3.params.durationTicks!;
 const CURTAIN_PAD_PX = 8;
-/** Matches the Flak Curtain `linkWidthFx` (4_096 = 16 px half-width) in `src/content/overhauls/spread.ts`. */
-const CURTAIN_HALF_PX = 16;
-/** Wall-Bank bounces granted per pellet (`wallBounces`). */
-const WALL_BANK_BOUNCES = 2;
+const CURTAIN_HALF_PX = WEAPON_UPGRADES.wu_spread_flak_3.params.linkWidthFx! / FX_SCALE;
+const WALL_BANK_BOUNCES = WEAPON_UPGRADES.wu_spread_slipstream_2.params.wallBounces!;
 /** `BREACH_SLUG_CLASS` in the sim handler. */
 const SLUG_CLASS = 4;
-const CHOKE_HALF_ANGLE = (5 * Math.PI) / 180;
-const CHOKE_NEAR_PX = 64;
-const CHOKE_FIZZLE_PX = 120;
-const BREACH_RANGE_PX = 96;
-const BLADE_MIN_PX = 22;
-const BLADE_MAX_PX = 64;
+const CHOKE = WEAPON_UPGRADES.wu_spread_buckshot_1.params;
+const CHOKE_HALF_ANGLE = (CHOKE.coneAng! * Math.PI) / 1024;
+const CHOKE_NEAR_PX = CHOKE.nearRangeFx! / FX_SCALE;
+const CHOKE_FIZZLE_PX = CHOKE.rangeFx! / FX_SCALE;
+const OVERPRESSURE_RANGE_PX = WEAPON_UPGRADES.wu_spread_buckshot_2.params.closeRangeFx! / FX_SCALE;
+const BREACH_RANGE_PX = WEAPON_UPGRADES.wu_spread_buckshot_3.params.closeRangeFx! / FX_SCALE;
+const BLADE_MIN_PX = WEAPON_UPGRADES.wu_spread_slipstream_3.params.orbitRadiusFx! / FX_SCALE;
+const BLADE_MAX_PX = WEAPON_UPGRADES.wu_spread_slipstream_3.params.orbitRadiusMaxFx! / FX_SCALE;
 
 const LINE = { width: 1, color: 0, alpha: 1 };
 const FILL = { color: 0, alpha: 1 };
@@ -74,24 +74,26 @@ function drawChoke(frame: OverhaulRenderFrame, px: number, py: number, mask: num
   const { g, scale, colors } = frame;
   const s = Math.sin(CHOKE_HALF_ANGLE);
   const c = Math.cos(CHOKE_HALF_ANGLE);
+  // Start the strokes at the nose, but measure ranges from the volley origin at the pilot's centre.
   const ny = py - 6;
   const dx = s * CHOKE_NEAR_PX;
-  const dy = c * CHOKE_NEAR_PX;
-  g.moveTo((px - 2) * scale, ny * scale).lineTo((px - dx) * scale, (ny - dy) * scale);
-  g.moveTo((px + 2) * scale, ny * scale).lineTo((px + dx) * scale, (ny - dy) * scale);
-  g.moveTo((px - dx - 4) * scale, (ny - dy) * scale).lineTo((px + dx + 4) * scale, (ny - dy) * scale);
+  const bandY = py - c * CHOKE_NEAR_PX;
+  g.moveTo((px - 2) * scale, ny * scale).lineTo((px - dx) * scale, bandY * scale);
+  g.moveTo((px + 2) * scale, ny * scale).lineTo((px + dx) * scale, bandY * scale);
+  g.moveTo((px - dx - 4) * scale, bandY * scale).lineTo((px + dx + 4) * scale, bandY * scale);
   g.stroke(strokeStyle(colors.sparkSpread!.color, scale, 0.4));
   // Fizzle: two short dashes where the focused pellets die.
   const fx = s * CHOKE_FIZZLE_PX;
-  const fy = ny - c * CHOKE_FIZZLE_PX;
+  const fy = py - c * CHOKE_FIZZLE_PX;
   g.moveTo((px - fx - 3) * scale, fy * scale).lineTo((px - fx + 1) * scale, fy * scale);
   g.moveTo((px + fx - 1) * scale, fy * scale).lineTo((px + fx + 3) * scale, fy * scale);
   g.stroke(strokeStyle(colors.empRing!.color, scale, 0.3));
-  if ((mask & BIT_OVERPRESSURE) !== 0) {
-    g.arc(px * scale, ny * scale, CHOKE_NEAR_PX * scale, -Math.PI / 2 - 0.35, -Math.PI / 2 + 0.35).stroke(strokeStyle(colors.sparkHot!.color, scale, 0.32));
+  const breach = (mask & BIT_BREACH) !== 0;
+  if ((mask & BIT_OVERPRESSURE) !== 0 && (!breach || OVERPRESSURE_RANGE_PX !== BREACH_RANGE_PX)) {
+    g.arc(px * scale, py * scale, OVERPRESSURE_RANGE_PX * scale, -Math.PI / 2 - 0.35, -Math.PI / 2 + 0.35).stroke(strokeStyle(colors.sparkHot!.color, scale, 0.32));
   }
-  if ((mask & BIT_BREACH) !== 0) {
-    g.arc(px * scale, ny * scale, BREACH_RANGE_PX * scale, -Math.PI / 2 - 0.3, -Math.PI / 2 + 0.3).stroke(strokeStyle(colors.empRingCore!.color, 2 * scale, 0.3));
+  if (breach) {
+    g.arc(px * scale, py * scale, BREACH_RANGE_PX * scale, -Math.PI / 2 - 0.3, -Math.PI / 2 + 0.3).stroke(strokeStyle(colors.empRingCore!.color, 2 * scale, 0.3));
   }
 }
 
