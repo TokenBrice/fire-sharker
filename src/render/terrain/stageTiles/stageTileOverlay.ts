@@ -11,6 +11,7 @@ import { PLAYFIELD_H } from '../../palette';
 import type { SpriteAtlas } from '../../sprites/atlas';
 import { MAP_COLS, ORIGIN_X, SEA_ZONE, SPECIAL_BASE, TILE, forEachGlint, resolveSea } from './geometry';
 import type { StageLandmark, StageTileData, StageTileKit } from './registry';
+import { AZURE_LIGHT, SeaLight } from './seaLight';
 import type { StageTileTerrain } from './stageTileField'; // b1: accept both Classic StageTileField and CoreStageTileField
 
 const PAD = 8; // logical rows above/below the field (screen shake)
@@ -45,6 +46,7 @@ export class StageTileOverlay {
   private readonly data: StageTileData;
   private readonly kit: StageTileKit;
   private readonly seaPx = new Uint32Array(BUF_W * BUF_H);
+  private readonly light: SeaLight | null;
   private readonly seaSource: BufferImageSource;
   private readonly seaSprite: Sprite;
   private readonly landmarkSprites: Sprite[] = [];
@@ -64,6 +66,7 @@ export class StageTileOverlay {
     this.field = field;
     const data = (this.data = field.data);
     this.kit = field.kit;
+    this.light = data.sectorId === 'sec_2_azure_armada' ? new SeaLight(AZURE_LIGHT) : null;
     this.seaSource = new BufferImageSource({
       resource: new Uint8Array(this.seaPx.buffer),
       width: BUF_W,
@@ -98,6 +101,10 @@ export class StageTileOverlay {
       const wy = top + PLAYFIELD_H - 1 - (y - PAD);
       const line = this.field.rowCodesAt(wy);
       const dst = y * BUF_W;
+      if (this.light) {
+        this.light.paintRow(data.sea, pal, line, wy, frame, px, dst);
+        continue;
+      }
       for (let x = 0; x < BUF_W; x++) {
         const code = line[x]!;
         px[dst + x] = code >= SPECIAL_BASE ? pal[resolveSea(data.sea, code, x, wy, frame)]! : 0;
