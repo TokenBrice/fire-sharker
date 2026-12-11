@@ -83,6 +83,7 @@ export interface DebugHost {
   getLatencyStats(): LatencyProbeSnapshot;
   getCoverageStats(): DebugCoverageStats;
   getRenderDiagnostics(): DebugRenderDiagnostics;
+  setTerrainOnlyForCapture(enabled: boolean): void;
   setLegacyLookupTracking(enabled: boolean): void;
   getLegacyLookups(): Record<string, DebugLegacyLookupRecord>;
   resetLegacyLookups(): void;
@@ -113,6 +114,7 @@ export interface FireSharkerDebugApi {
   getLatencyStats(): LatencyProbeSnapshot;
   getCoverageStats(): DebugCoverageStats;
   getRenderDiagnostics(): DebugRenderDiagnostics;
+  setTerrainOnlyForCapture(enabled: boolean): void;
   setLegacyLookupTracking(enabled: boolean): void;
   getLegacyLookups(): Record<string, DebugLegacyLookupRecord>;
   resetLegacyLookups(): void;
@@ -172,6 +174,7 @@ export function mountDebugBridge(host: DebugHost, target: Window = window): () =
     getLatencyStats: () => host.getLatencyStats(),
     getCoverageStats: () => host.getCoverageStats(),
     getRenderDiagnostics: () => host.getRenderDiagnostics(),
+    setTerrainOnlyForCapture: (enabled) => host.setTerrainOnlyForCapture(enabled),
     setLegacyLookupTracking: (enabled) => host.setLegacyLookupTracking(enabled),
     getLegacyLookups: () => host.getLegacyLookups(),
     resetLegacyLookups: () => host.resetLegacyLookups(),

@@ -2882,6 +2882,7 @@ export class GameController implements GameActions {
       getLatencyStats: () => this.hudStore.getSnapshot().latency,
       getCoverageStats: () => this.renderer?.getLastCoverageStats() ?? EMPTY_COVERAGE,
       getRenderDiagnostics: () => this.renderDiagnostics(),
+      setTerrainOnlyForCapture: (enabled) => this.renderer?.setTerrainOnlyForCapture(enabled),
       setLegacyLookupTracking: (enabled) => this.renderer?.setLegacyLookupTracking(enabled),
       getLegacyLookups: () => this.renderer?.getLegacyLookups() ?? {},
       resetLegacyLookups: () => this.renderer?.resetLegacyLookups(),

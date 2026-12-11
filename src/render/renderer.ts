@@ -15,6 +15,7 @@
  */
 import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture, TexturePool, type Filter } from 'pixi.js';
 import { BOSSES } from '@content/bosses';
+import { DreadnoughtWake } from './bossVisualsCore/dreadnoughtWake';
 import {
   RENDER_H,
   RENDER_SCALE,
@@ -1143,6 +1144,7 @@ class SpritePool {
     s.alpha = 1;
     s.tint = 0xffffff;
     s.rotation = 0;
+    if (s.skew.x !== 0) s.skew.x = 0;
     s.scale.set(1, 1);
     s.anchor.set(0.5, 0.5);
     s.blendMode = 'normal';
@@ -1462,6 +1464,7 @@ export class PixiRenderer {
   private readonly trainPool: SpritePool;
   private readonly groundUnitPool: SpritePool;
   private readonly bossPool: SpritePool;
+  private readonly dreadnoughtWake = new DreadnoughtWake();
   private readonly bossDamageGraphics = new Graphics({ label: 'L2a_BossDamage' });
   private readonly groundFlashPool: SpritePool;
   private readonly airShadowPool: SpritePool;
@@ -2532,6 +2535,7 @@ export class PixiRenderer {
 
   /** Destroy & null all dynamic boss sub-textures (PixiJS v8 teardown step b — NEVER destroys shared atlas sources). */
   private destroyBossDynamicTextures(): void {
+    this.dreadnoughtWake.dispose();
     this.bossHulkLeftTex?.destroy(false);
     this.bossHulkLeftTex = null;
     this.bossHulkRightTex?.destroy(false);
@@ -2556,6 +2560,7 @@ export class PixiRenderer {
     this.destroyBossDynamicTextures();
     if (!spec) return;
     this.dynamicTexBossId = spec.bossId;
+    if (spec.bossId === 'boss_s2_dreadnought') this.dreadnoughtWake.mount(atlas);
 
     // v0.8 b3: `hulkWhole` specs draw their hulk unsplit (no left/right halves), see the split-hulk pass in drawBoss.
     if (atlas.has(spec.splitHulkSpriteId) && !spec.hulkWhole) {
@@ -2983,6 +2988,14 @@ export class PixiRenderer {
     }
   }
 
+  /** Capture the composed L0 terrain without measuring actors or additive fire as terrain colors. */
+  setTerrainOnlyForCapture(enabled: boolean): void {
+    for (const id of RENDER_LAYERS) {
+      if (id !== 'L0_Terrain') this.layers[id].visible = !enabled;
+    }
+    this.requestPaint?.();
+  }
+
   /** F3 live coverage readout. */
   setCoverageOverlay(enabled: boolean): void {
     this.requestPaint?.();
@@ -3140,6 +3153,9 @@ export class PixiRenderer {
     }
     this.terrainField.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, actualScrollPx);
     this.syncAuthoredTerrainScrollOrigin(world);
+    if (world.boss.active && world.boss.bossId === 'boss_s2_dreadnought') {
+      this.dreadnoughtWake.sample(world.tick, fx(world.boss.x));
+    }
     this.vfx.ingestEvents(world.events, world);
     this.handleSquadronWipedEvents(world);
     this.vfx.observeWorld(world);
@@ -3175,6 +3191,7 @@ export class PixiRenderer {
 
   resetVfx(runSeed: number, sectorId?: BiomeSectorId | (string & {})): void {
     this.vfx.reset(runSeed);
+    this.dreadnoughtWake.reset();
     this.napalmHazardScroll.clear();
     this.takeoffOverpassGraphics.visible = false;
     this.shotSamples.length = 0;
@@ -4075,7 +4092,7 @@ export class PixiRenderer {
   }
 
   private drawBossOverlay(
-    list: readonly BossOverlaySprite[], layer: BossOverlayLayer, pool: SpritePool, shadowPool: SpritePool, atlas: SpriteAtlas, bx: number, by: number,
+    list: readonly BossOverlaySprite[], layer: BossOverlayLayer, pool: SpritePool, shadowPool: SpritePool, atlas: SpriteAtlas, bx: number, by: number, alpha = 1,
   ): void {
     for (let i = 0; i < list.length; i++) {
       const o = list[i]!;
@@ -4093,6 +4110,7 @@ export class PixiRenderer {
         sh.alpha = AIR_SHADOW_ALPHA * o.alpha;
         continue;
       }
+      if (layer === 'under' && this.dreadnoughtWake.draw(o.id, pool, bx, by, o.alpha, alpha)) continue;
       const s = this.place(pool, atlas, o.id, bx + o.x, by + o.y);
       s.alpha = o.alpha;
       s.tint = o.tint;
@@ -4150,7 +4168,7 @@ export class PixiRenderer {
         const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, boss.phaseIndex, livingBoss.scarTier, boss.entryRemainingTicks, -1, bx, by);
         this.b7Boss.live = false; // b7
         this.drawBossOverlay(overlay, 'shadow', pool, shadowPool, atlas, bx, by);
-        this.drawBossOverlay(overlay, 'under', pool, shadowPool, atlas, bx, by);
+        this.drawBossOverlay(overlay, 'under', pool, shadowPool, atlas, bx, by, alpha);
 
         // 1. Under-hull animated layers (e.g. tight-cropped mirrored L/R treads, wakes, or S6 jet-mode thrusters)
         for (let i = 0; i < spec.animatedLayers.length; i++) {
