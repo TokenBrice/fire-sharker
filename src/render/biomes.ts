@@ -1017,3 +1017,38 @@ export function biomeForSector(sectorId: BiomeSectorId | (string & {})): BiomeTh
     'emerald_foothills';
   return BIOME_THEMES[biomeId];
 }
+
+/** Mid-air accents are independent of the terrain material. Port cities and island
+ * approaches share spray, while the rail chasm and citadel carry drifting embers. */
+export type AirAccent = 'spray' | 'ember' | 'dust' | 'snow' | 'cirrus' | 'wisp';
+export const AIR_ACCENT: Readonly<Record<BiomeId, AirAccent>> = {
+  emerald_foothills: 'wisp',
+  ocean_fleet: 'spray',
+  iron_rail: 'ember',
+  sun_canyon: 'dust',
+  arctic_citadel: 'snow',
+  sky_armada: 'cirrus',
+  classic_airbase: 'dust',
+  classic_swamp_harbor: 'spray',
+  classic_archipelago: 'spray',
+  classic_chasm_rail: 'ember',
+  classic_olive_complex: 'wisp',
+  classic_dunes_maze: 'dust',
+  classic_metropolis: 'wisp',
+  classic_reef_armada: 'spray',
+  classic_glacier_pipe: 'snow',
+  classic_citadel: 'ember',
+};
+
+/** Keep the boss hull at full contrast against steel runway panels and sunlit
+ * clouds. Only the L0 terrace recedes, over the last second of the entrance. */
+export function bossBackdropTint(biome: BiomeId, entryTicksLeft: number): number {
+  const t = 1 - Math.min(60, Math.max(0, entryTicksLeft)) / 60;
+  if (biome === 'arctic_citadel') {
+    return ((255 - Math.round(64 * t)) << 16) | ((255 - Math.round(46 * t)) << 8) | (255 - Math.round(28 * t));
+  }
+  if (biome === 'sky_armada') {
+    return ((255 - Math.round(35 * t)) << 16) | ((255 - Math.round(22 * t)) << 8) | 255;
+  }
+  return 0xffffff;
+}

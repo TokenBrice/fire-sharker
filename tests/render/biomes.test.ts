@@ -236,3 +236,23 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Weapon-bound plane hul
     }
   });
 });
+
+describe('flight atmosphere', () => {
+  it('uses regional Classic accents and keeps every stage on a known pass', async () => {
+    const { AIR_ACCENT, ALL_BIOME_IDS, biomeForSector } = await import('@render/biomes');
+    expect(Object.keys(AIR_ACCENT).sort()).toEqual([...ALL_BIOME_IDS].sort());
+    expect(AIR_ACCENT[biomeForSector('classic_s6').id]).toBe('dust');
+    expect(AIR_ACCENT[biomeForSector('classic_s8').id]).toBe('spray');
+    expect(AIR_ACCENT[biomeForSector('classic_s9').id]).toBe('snow');
+  });
+
+  it('eases the S5 deck and S6 cloud backgrounds down only during the boss entrance', async () => {
+    const { bossBackdropTint } = await import('@render/biomes');
+    for (const id of ['arctic_citadel', 'sky_armada'] as const) {
+      expect(bossBackdropTint(id, 90)).toBe(0xffffff);
+      expect(bossBackdropTint(id, 30)).toBeGreaterThan(bossBackdropTint(id, 0));
+      expect(bossBackdropTint(id, 0)).toBeGreaterThanOrEqual(0xbfbfbf);
+    }
+    expect(bossBackdropTint('ocean_fleet', 0)).toBe(0xffffff);
+  });
+});

@@ -49,7 +49,7 @@ import { enemyJammedAt, enemyMarkedByAt, slowFieldScaleAt, type EnemyBulletSlot,
 import { drawJamSparks, drawMarkReticle, drawSlowedBulletUnderlay, drawWeaponOverhauls, type OverhaulRenderFrame } from './overhauls/index';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { hasActiveEnemyBullets, type ActiveBannerView } from './arcadeBanners';
-import { biomeForSector, type BiomeSectorId } from './biomes';
+import { AIR_ACCENT, biomeForSector, bossBackdropTint, type BiomeSectorId } from './biomes';
 import {
   getBossVisualSpec,
   getBossVisualSpecForSector,
@@ -3351,7 +3351,8 @@ export class PixiRenderer {
     ls.hazeTintHex = biome.palette.hazeTint;
     // v0.8 §4: atmospheric haze is off by default (it only washed contrast out of the top of the field).
     ls.hazeAlpha = 0;
-    ls.scrollPx = (((this.scrollPxScratch * RENDER_SCALE * 1.35) % 2048) + 2048) % 2048;
+    const cloudDrift = biome.id === 'sky_armada' ? (world.tick + alpha) * 0.62 : 0;
+    ls.scrollPx = (((this.scrollPxScratch * RENDER_SCALE * 1.35 + cloudDrift) % 2048) + 2048) % 2048;
     ls.time = simTime;
     ls.cloudShadowAlpha = this.l0ShaderActive ? biome.cloudShadowAlpha : 0;
     // v0.8 §4: no terrain value cap; only `high_contrast` keeps 0.85.
@@ -3361,10 +3362,10 @@ export class PixiRenderer {
     ls.shakeYPx = shakeYPx;
 
     if (this.l0LightFilter) {
-      // v0.8 stage tiles carry their own light: no sun gradient or cloud shadows over them (dynamic lights stay).
+      // The tiles carry their own light. Only the Sky Citadel has cloud banks above the flying deck.
       if (isStageTileTerrain(this.terrainField)) {
         ls.sunStrength = 0;
-        ls.cloudShadowAlpha = 0;
+        ls.cloudShadowAlpha = biome.id === 'sky_armada' && !reducedFlash ? 0.14 : 0;
         this.l0LightFilter.update(ls);
         ls.sunStrength = biome.sunStrength;
         ls.cloudShadowAlpha = this.l0ShaderActive ? biome.cloudShadowAlpha : 0;
@@ -3526,6 +3527,9 @@ export class PixiRenderer {
   // L0 + L2c clouds ──────────────────────────────────────────────────
   private drawTerrain(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const scrollPx = this.scrollPxScratch;
+    const biome = biomeForSector(world.timeline.sectorId);
+    const accent = AIR_ACCENT[biome.id];
+    this.l0Terrace.tint = world.boss.bossId !== null ? bossBackdropTint(biome.id, world.boss.entryRemainingTicks) : 0xffffff;
     if (this.terrainHook) {
       this.terrainHook.update(world, scrollPx, alpha, atlas);
     } else {
@@ -3558,36 +3562,38 @@ export class PixiRenderer {
     const span = PLAYFIELD_H + 96;
     if (!this.l0ShaderActive) {
       for (let i = 0; i < 2; i++) {
-        const cy = ((scrollPx * 1.5 + i * 230) % span) - 48;
+        const sky = accent === 'cirrus' && !this.settings.reducedFlash;
+        const margin = sky ? 100 : 48;
+        const cy = ((scrollPx * 1.5 + (sky ? world.tick * 0.31 : 0) + i * 230) % (PLAYFIELD_H + 2 * margin)) - margin;
         const s = this.place(clouds, atlas, 'cloud_shadow_0', 50 + i * 150, cy);
+        if (sky) s.scale.set(s.scale.x * 3.5, s.scale.y * 3.5);
         s.alpha = Math.min(CLOUD_SHADOW_MAX_ALPHA, 0.18);
       }
     }
 
-    const biome = biomeForSector(world.timeline.sectorId);
     const tick = world.tick + alpha;
-    if (biome.id === 'ocean_fleet' && atlas.has('fx_l2c_sea_spray')) {
+    if (accent === 'spray' && atlas.has('fx_l2c_sea_spray')) {
       for (let i = 0; i < 3; i++) {
         const sx = ((42 + i * 88 + Math.sin(tick * 0.03 + i * 2.1) * 18) % (PLAYFIELD_W - 24)) + 12;
         const sy = ((scrollPx * 1.9 + i * 145) % span) - 36;
         const sp = this.place(clouds, atlas, 'fx_l2c_sea_spray', sx, sy);
         sp.alpha = 0.18;
       }
-    } else if (biome.id === 'iron_rail' && atlas.has('fx_l2c_ember')) {
+    } else if (accent === 'ember' && atlas.has('fx_l2c_ember')) {
       for (let i = 0; i < 6; i++) {
         const sx = 24 + ((i * 47 + Math.round(Math.sin(tick * 0.06 + i * 1.7) * 14)) % (PLAYFIELD_W - 48));
         const sy = PLAYFIELD_H - (((tick * (1.2 + (i & 1) * 0.4) + i * 68) % (PLAYFIELD_H + 32)) - 16);
         const sp = this.place(clouds, atlas, 'fx_l2c_ember', sx, sy);
         sp.alpha = this.settings.reducedFlash ? 0.16 : 0.14 + 0.04 * Math.sin(tick * 0.25 + i);
       }
-    } else if (biome.id === 'sun_canyon' && atlas.has('fx_l2c_dust_streak')) {
+    } else if (accent === 'dust' && atlas.has('fx_l2c_dust_streak')) {
       for (let i = 0; i < 3; i++) {
         const sx = ((tick * 1.4 + i * 96) % (PLAYFIELD_W + 64)) - 32;
         const sy = ((scrollPx * 1.7 + i * 138) % span) - 32;
         const sp = this.place(clouds, atlas, 'fx_l2c_dust_streak', sx, sy);
         sp.alpha = 0.18;
       }
-    } else if (biome.id === 'arctic_citadel' && atlas.has('fx_l2c_snow_mote')) {
+    } else if (accent === 'snow' && atlas.has('fx_l2c_snow_mote')) {
       const hasWind =
         world.boss.active &&
         (world.boss.windTelegraphTicks > 0 || world.boss.windActiveTicks > 0 || world.boss.windForceFx !== 0);
@@ -3602,7 +3608,7 @@ export class PixiRenderer {
         const sp = this.place(clouds, atlas, 'fx_l2c_snow_mote', sx, sy);
         sp.alpha = 0.18;
       }
-    } else if (biome.id === 'sky_armada' && atlas.has('fx_l2c_mach_cirrus')) {
+    } else if (accent === 'cirrus' && atlas.has('fx_l2c_mach_cirrus')) {
       for (let i = 0; i < 4; i++) {
         const sx = 34 + ((i * 68) % (PLAYFIELD_W - 68));
         const sy = ((scrollPx * 3.6 + i * 112) % span) - 48;
