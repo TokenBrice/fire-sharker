@@ -8,8 +8,11 @@
 //             tethers to the round they hunt. Escort Ring drones use the generic orbiter track; their jams the JAM sparks.
 // Strokes only, all translucent (player-fire opaque coverage untouched). Allocation-free per frame: hoisted style
 // objects, pool scans only.
+import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
+import { SHOT_BEHAVIOR } from '@content/v07SimTypes';
 import { FX_SCALE } from '@sim/constants';
 import type { PlayerState, WorldState } from '@sim/state/world';
+import { drawResponse } from './response';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
 
 /** Mirrors `WASP_REG` / `WASP_ROLE` in `src/sim/systems/weapons/seeker.ts` (render may not value-import sim systems). */
@@ -19,7 +22,10 @@ const REG_LOCK_TICKS = 2;
 const REG_BEACON_UID = 3;
 const REG_BEACON_UNTIL = 4;
 const REG_GRAZE_HEAT = 5;
+const REG_ROD_READY = 6;
 const REG_SHRED = 7;
+const ROD_PERIOD = WEAPON_UPGRADES.wu_seeker_static_3.params.periodTicks ?? 10;
+const ROLE_HOMING = -1;
 const SHRED_UID_SCALE = 16;
 const SHRED_STACK_MASK = 15;
 const ROLE_INTERCEPT = 2;
@@ -92,15 +98,17 @@ function drawGuidance(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): voi
     SIGHT_STROKE.color = colors.lockBracket!.color;
     SIGHT_STROKE.width = scale;
     g.moveTo(x, y0 - 10 * scale).lineTo(x, y + 7 * scale).stroke(SIGHT_STROKE);
-    RETICLE_STROKE.color = colors.lockBracket!.color;
-    RETICLE_STROKE.width = scale;
     const r = 6 * scale;
-    g.circle(x, y, r)
-      .moveTo(x - r - 3 * scale, y).lineTo(x - r + 2 * scale, y)
-      .moveTo(x + r - 2 * scale, y).lineTo(x + r + 3 * scale, y)
-      .moveTo(x, y - r - 3 * scale).lineTo(x, y - r + 2 * scale)
-      .moveTo(x, y + r - 2 * scale).lineTo(x, y + r + 3 * scale)
-      .stroke(RETICLE_STROKE);
+    for (let pass = 0; pass < 2; pass++) {
+      RETICLE_STROKE.color = pass === 0 ? colors.ordnanceOutline!.color : colors.lockBracket!.color;
+      RETICLE_STROKE.width = (pass === 0 ? 3 : 1.5) * scale;
+      g.circle(x, y, r)
+        .moveTo(x - r - 3 * scale, y).lineTo(x - r + 2 * scale, y)
+        .moveTo(x + r - 2 * scale, y).lineTo(x + r + 3 * scale, y)
+        .moveTo(x, y - r - 3 * scale).lineTo(x, y - r + 2 * scale)
+        .moveTo(x, y + r - 2 * scale).lineTo(x, y + r + 3 * scale)
+        .stroke(RETICLE_STROKE);
+    }
     // Designator lock-on: a filling arc around the target under the reticle.
     const lock = designator && regs[REG_LOCK_UID]! > 0 ? findEnemy(world, regs[REG_LOCK_UID]! - 1) : null;
     if (lock !== null && regs[REG_BEACON_UID] !== regs[REG_LOCK_UID]) {
@@ -156,6 +164,16 @@ function drawShred(frame: OverhaulRenderFrame, packed: number): void {
 
 /** Lightning Rod: graze heat as a charge arc around the plane (local pilots; the track shows from the first graze). */
 function drawGrazeHeat(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
+  // The ready tick identifies the latest graze launch. Escort micros also carry isShrapnel.
+  const ready = p.overhaulRegs[REG_ROD_READY]!;
+  if (ready > frame.world.tick) {
+    for (const shot of frame.world.pools.playerShots) {
+      if (!shot.active || shot.pilot !== p.pilot || shot.weaponId !== 'wpn_seeker' || shot.spawnedTick !== ready - ROD_PERIOD) continue;
+      if (shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD || shot.tendrilIdx !== ROLE_HOMING || !shot.isShrapnel || shot.moduleShot || shot.isBombShrapnel) continue;
+      drawResponse(frame, shot, true);
+      break;
+    }
+  }
   const heat = p.overhaulRegs[REG_GRAZE_HEAT]!;
   if (heat <= 0 || (frame.localPilotMask & (1 << p.pilot)) === 0) return;
   const { g, scale, colors } = frame;

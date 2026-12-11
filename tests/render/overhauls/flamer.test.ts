@@ -135,6 +135,8 @@ describe('drawFlamerOverhauls (L4d)', () => {
     const steer = recorder();
     drawFlamerOverhauls(frameFor(world, steer.g));
     expect(steer.rec.calls.moveTo).toBe(2);
+    expect(steer.rec.colors.has(RUNTIME_COLORS.flameEmberHot.color)).toBe(true);
+    expect(steer.rec.widths.slice().sort()).toEqual([2, 4]);
     expect(steer.rec.colors.has(RUNTIME_COLORS.flameEmber.color)).toBe(true);
     for (let t = 0; t < 30; t++) stepWorld(world, INPUT_BIT.FIRE, 0, CONTENT_REGISTRY);
     const rest = recorder();
@@ -152,8 +154,27 @@ describe('drawFlamerOverhauls (L4d)', () => {
     drawFlamerOverhauls(frameFor(world, moving.g));
     // At rest the six tails are 2 px ember streaks; moving they burn 3 px thick (scale 2; the trail ribbons stay 3 px).
     expect(still.rec.widths.filter((w) => w === 4)).toHaveLength(6);
-    expect(moving.rec.widths.filter((w) => w === 4)).toHaveLength(0);
+    expect(moving.rec.widths.filter((w) => w === 4)).toHaveLength(1); // Only the sweeping Hydra chevron stays 2 px.
     expect(moving.rec.widths.filter((w) => w === 6).length).toBeGreaterThanOrEqual(still.rec.widths.filter((w) => w === 6).length + 6);
+  });
+
+  it('shows the local Recycler refund inside White-Hot, independent of packed Dragon charge', () => {
+    const world = world2p(fam(2, 2), 'wpn_spread', 0);
+    const regs = world.players[0].overhaulRegs;
+    regs[3] = world.tick + 90;
+    regs[4] = 3 * 1_048_576;
+    const read = (mask: number) => {
+      const { g, rec } = recorder();
+      drawFlamerOverhauls({ ...frameFor(world, g, mask), reducedFlash: true });
+      return rec;
+    };
+    expect(read(1).calls.rect).toBe(1);
+    regs[4] += 45_000;
+    expect(read(1).calls.rect).toBe(2);
+    expect(read(1).arcs).toEqual([0.25]);
+    expect(read(2).calls.rect).toBeUndefined();
+    regs[3] = world.tick;
+    expect(read(1).calls.rect).toBeUndefined();
   });
 
   it('the White-Hot countdown arc runs over 6 s, or Solar Flare’s 8 s', () => {

@@ -23,6 +23,7 @@ import { FX_SCALE } from '@sim/constants';
 import { ANCHOR_STATE, SHOT_BEHAVIOR } from '@content/v07SimTypes';
 import type { PlayerShotSlot } from '@sim/state/pools';
 import type { PlayerState, WorldState } from '@sim/state/world';
+import { drawResponse } from './response';
 import { pilotFlies, type OverhaulRenderFrame } from './types';
 
 const WEAPON_ID = 'wpn_flame' as const;
@@ -39,6 +40,7 @@ const BIT = {
   napalm1: 1 << WEAPON_UPGRADES.wu_flame_napalm_1.bit,
   napalm2: 1 << WEAPON_UPGRADES.wu_flame_napalm_2.bit,
   napalm3: 1 << WEAPON_UPGRADES.wu_flame_napalm_3.bit,
+  backdraft2: 1 << WEAPON_UPGRADES.wu_flame_backdraft_2.bit,
   backdraft3: 1 << WEAPON_UPGRADES.wu_flame_backdraft_3.bit,
 } as const;
 // Mirrors of the sim heat model (`src/sim/systems/weapons/flame.ts`): render may not value-import sim systems.
@@ -204,11 +206,16 @@ function drawStillCharge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): 
   const { g, scale, colors, alpha } = frame;
   const rx = interpX(p, alpha) * scale;
   const ry = (interpY(p, alpha) - tipReachPx(p)) * scale;
-  CORE.width = 1.5 * scale;
-  CORE.color = colors.slagMid!.color;
-  CORE.alpha = 0.7;
+  // A dark socket preserves the gold planting sweep on snow and on the hot jet itself.
+  GLOW.width = 4 * scale;
+  GLOW.color = colors.slagBase!.color;
+  GLOW.alpha = 0.8;
+  g.circle(rx, ry, 7 * scale).stroke(GLOW);
+  CORE.width = 2 * scale;
+  CORE.color = colors.sparkTorchCrest!.color;
+  CORE.alpha = 0.95;
   const sweep = (held / STILL_HOLD_TICKS) * TWO_PI;
-  g.moveTo(rx, ry - 6 * scale).arc(rx, ry, 6 * scale, -Math.PI / 2, -Math.PI / 2 + sweep).stroke(CORE);
+  g.moveTo(rx, ry - 7 * scale).arc(rx, ry, 7 * scale, -Math.PI / 2, -Math.PI / 2 + sweep).stroke(CORE);
 }
 
 /** Heat-step ceiling of the pilot's LANCE build (0 below Heat Build). */
@@ -240,7 +247,7 @@ function drawHeatGauge(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, max
     const lit = k < heat;
     FILL.color = lit && heat === max ? colors.sparkHot!.color : lit ? colors.torchEmberHot!.color : colors.torchEmber!.color;
     FILL.alpha = (lit ? 0.85 : 0.25) * dim;
-    g.rect(x0 + k * pitch * scale, ry, 2 * scale, 2 * scale).fill(FILL);
+    g.rect(x0 + k * pitch * scale, ry - (lit ? scale : 0), 2 * scale, (lit ? 3 : 2) * scale).fill(FILL);
   }
   if (heat === max && (p.upgradeMask & BIT.lance3) !== 0) {
     CORE.width = scale;
@@ -280,7 +287,7 @@ function drawWhiteHeatBurns(frame: OverhaulRenderFrame, pilot: number): void {
     const x = px(e.x) * scale;
     const y = px(e.y) * scale;
     const r = (px(e.radiusFx) + 2) * scale;
-    const phase = (frame.vfxTick + e.uid * 5) & 7;
+    const phase = frame.reducedFlash ? 0 : (frame.vfxTick + e.uid * 5) & 7;
     CORE.width = scale;
     CORE.color = (phase & 2) === 0 ? colors.sparkHot!.color : colors.torchEmberHot!.color;
     CORE.alpha = frame.reducedFlash ? 0.35 : 0.2 + 0.05 * phase;
@@ -342,6 +349,14 @@ export function drawFlameOverhauls(frame: OverhaulRenderFrame): void {
     const local = (frame.localPilotMask & (1 << p.pilot)) !== 0;
     if ((mask & BIT.napalm1) !== 0) drawPatches(frame, p.pilot);
     if ((mask & BIT.napalm3) !== 0) drawFirewall(frame, p.pilot);
+    if ((mask & BIT.backdraft2) !== 0) {
+      for (const shot of frame.world.pools.playerShots) {
+        if (shot.active && shot.pilot === p.pilot && shot.weaponId === WEAPON_ID && shot.genDepth > 0 &&
+          shot.shotBehavior === SHOT_BEHAVIOR.STANDARD && shot.isShrapnel && !shot.isBombShrapnel) {
+          drawResponse(frame, shot, false);
+        }
+      }
+    }
     if ((mask & BIT.backdraft3) !== 0) drawAegisRing(frame, p);
     const max = heatMax(mask);
     if (max > 0) drawHeatedJets(frame, p.pilot);

@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
 import { WEAPON_UPGRADES, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import { fxFromInt } from '@sim/math/fixed';
-import { allocEnemy, slowFieldScaleAt } from '@sim/state/pools';
+import { pushEvent } from '@sim/state/events';
+import { allocEnemy, allocPlayerShot, slowFieldScaleAt } from '@sim/state/pools';
 import { createWorldState, type WorldState } from '@sim/state/world';
 import { getLiveOverhaulContext } from '@sim/systems/combat';
 import { clearSlowFields } from '@sim/systems/overhaulCore';
@@ -163,6 +164,43 @@ describe('PL-7 Overhaul visuals', () => {
     drawBeamOverhauls(frame(w, locked.g));
     expect(locked.calls.stroke).toBe(2);
     expect(Math.max(...locked.alphas)).toBeGreaterThan(0.9);
+  });
+
+  it('marks a slug crossing an armored target only with a matching hit, even after releasing Focus', () => {
+    const w = world(['wpn_beam', null]);
+    w.players[0].upgradeMask = bit('wu_beam_rail_3');
+    const e = w.pools.enemies[allocEnemy(w)]!;
+    e.coreArmoredAtTickStart = true;
+    const shot = w.pools.playerShots[allocPlayerShot(w)]!;
+    Object.assign(shot, { weaponId: 'wpn_beam', pilot: 0, coreArmorBypass: true, vy: -fxFromInt(28), x: e.x, y: e.y });
+    const read = () => {
+      const r = recorder();
+      drawBeamOverhauls(frame(w, r.g, true));
+      return r.calls;
+    };
+    expect(read()).toEqual({});
+    shot.hitUids.push(e.uid);
+    const hit = pushEvent(w.events, 'enemy_hit', w.tick, 0)!;
+    Object.assign(hit, { weapon: 'wpn_beam', value: e.uid, xFx: shot.x, yFx: shot.y, armored: true });
+    expect(read()).toEqual({});
+    hit.armored = false;
+    expect(read().lineTo).toBe(4);
+    shot.y -= fxFromInt(100);
+    expect(read()).toEqual({});
+  });
+
+  it('marks a real inward reflection at the wall without predicting a second bounce', () => {
+    const w = world(['wpn_beam', null]);
+    w.players[0].upgradeMask = bit('wu_beam_refr_3');
+    const shot = w.pools.playerShots[allocPlayerShot(w)]!;
+    Object.assign(shot, { weaponId: 'wpn_beam', pilot: 0, upgradeMask: w.players[0].upgradeMask, prevX: fxFromInt(4), vx: 256, ricochetRemaining: 1 });
+    const atWall = recorder();
+    drawBeamOverhauls(frame(w, atWall.g));
+    expect(atWall.calls.lineTo).toBe(4);
+    shot.prevX += shot.vx;
+    const away = recorder();
+    drawBeamOverhauls(frame(w, away.g));
+    expect(away.calls.lineTo).toBe(2);
   });
 
   it('Mirror Walls draws one translucent mirror strip pair per frame, even with both pilots owning it', () => {
