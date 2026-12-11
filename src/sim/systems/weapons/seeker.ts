@@ -4,35 +4,39 @@
  *
  *   GUIDANCE (Focus)  I Laser Guidance: focused volleys fly straight at a reticle 120 px ahead and strike stage enemies
  *            for +30% (the Focus form); a guided missile that reaches the empty reticle point without striking anything
- *            resumes normal homing → II Long Lock: held Focus pushes the reticle to 240 px over 45 ticks; guided hits
+ *            resumes normal homing, turned straight onto its new target (W10d: a part inside its turning circle is
+ *            reached, not circled) → II Long Lock: held Focus pushes the reticle to 240 px over 45 ticks; guided hits
  *            stack armor penetration on the stage target they strike (+10% per hit, max 50%) → III Designator Beacon:
  *            45 ticks on one target under the focused reticle plants a 360-tick beacon. Missiles prefer it: it wins
- *            homing whenever it lies within a missile's remaining flight (fuel × speed), else they home normally. Your
+ *            homing whenever it lies within a missile's remaining flight (fuel × speed), else they home normally; the
+ *            reach is re-checked every tick, and a beacon lock that falls out of reach is released at once. Your
  *            missiles deal +40% to it, and so do your partner's shots vs stage foes while you are Alive.
  *   STATIC (Flight)   I Graze Lock: grazes MARK the shooter (240 ticks); marked targets draw your homing and take +25%
  *            from your missiles → II Counter-Battery: grazing a marked shooter's bullet JAMs it (60 ticks, scale 0;
  *            boss parts by the JAM rule) → III Lightning Rod: every graze builds graze heat and fires a free non-boss
  *            micro at a stage shooter (one per 10 ticks).
- *   ESCORT (Role)     I Interceptor Micros: the first 2 micros of every salvo hunt ordnance within 160 px of either pilot
- *            and cut it → II Picket Line: idle interceptors hold a 180-tick screen 40 px ahead (max 10) that cuts
+ *   ESCORT (Role)     I Interceptor Micros: 2 extra micros on top of every salvo hunt ordnance within 160 px of either
+ *            pilot and cut it → II Picket Line: idle interceptors hold a 180-tick screen 40 px ahead (max 10) that cuts
  *            ordnance and slows enemy bullets to 60% → III Escort Ring: 6 ordnance-cutting drones JAM the stage enemies
  *            they touch (40 ticks); 3 guard the partner within 96 px.
  *
  * Boss share (D-076). Stage bonuses live in `hitDamageSub` and never touch boss parts; bosses feel the cards
  * through the declared floor / peak. The condition is the swing-weighted share of the owned conditional cards that a
  * hit meets (`waspConditionBps`): GUIDANCE I/II on guided shots (fire-time stamp `conditionBps = 10_000`), GUIDANCE III
- * on your live beacon, STATIC III by graze heat. `bossVolleyExpectation` models the geometry only: homing ghosts, guided
- * flights to the reticle (to the part once a beacon can stand) that home on from there, the picket micros that dive
- * once their screen ends. No Wasp card costs anything (v4), so nothing is priced into the volley or the model.
- * Lightning Rod's free micros are non-boss (`isShrapnel`), so they add nothing the model would have to price. Long
- * Lock shred and the partner's beacon bonus are stage-only for the same reason (W8d).
+ * on your live beacon, STATIC III by graze heat. `bossVolleyExpectation` models the geometry only, per missile: homing
+ * ghosts, guided flights to the reticle (to the part where a beacon can stand on it) that turn onto the part and home
+ * on from there. No Wasp card costs anything (v4), so nothing is priced into the volley or the model. Escort micros
+ * (interceptors, pickets) and Lightning Rod's free micros are extra non-boss micros (`isShrapnel`) on top of the full
+ * salvo, so they add nothing the model would have to price. Long Lock shred and the partner's beacon bonus are
+ * stage-only for the same reason (W8d).
  *
  * Registers (`p.overhaulRegs`): 0 = reticle distance (Fx, plane-relative, written by `stepPilot`; 0 = not placed),
  * 1 = designator candidate uid + 1, 2 = designator hold ticks, 3 = beacon uid + 1, 4 = beacon expiry tick,
  * 5 = graze heat (bps), 6 = next tick a Lightning Rod micro may launch, 7 = Long Lock shred: (uid + 1) × 16 + stacks.
  *
  * Missile roles ride in `shot.tendrilIdx` (a Flamer-only field the Wasp never uses): −1 homing, 1 guided,
- * 2 interceptor (`homingTargetUid` = ordnance uid, steered here, not by the homing step), 10..14 picket lane.
+ * 2 interceptor (`homingTargetUid` = ordnance uid, steered here, not by the homing step), 3 homing on the beacon by
+ * preference (released when the beacon leaves its reach), 10..14 picket lane.
  * A guided missile carries the age at which it reaches its aim point in `shot.fuseTicksRemaining` (a FUSE-only field;
  * Wasp missiles are `SHOT_BEHAVIOR.STANDARD`, so nothing else reads or counts it down).
  */
@@ -110,6 +114,8 @@ export const WASP_ROLE = {
   HOMING: -1,
   GUIDED: 1,
   INTERCEPT: 2,
+  /** A homing missile the Designator Beacon preference assigned to the beacon (released when it leaves its reach). */
+  BEACON: 3,
   /** Picket lanes `PICKET .. PICKET + 4` (lateral slot of the loiter screen). */
   PICKET: 10,
 } as const;
@@ -212,7 +218,9 @@ function ghostLockable(geo: BossHitGeometry): boolean {
  * Flies one homing missile through the exact live tick order (homing step → move / cull → swept-segment collision)
  * against the static target in `geo`; returns true when it lands before its fuel runs out. `coastTicks` is the
  * retarget timer it launches with: the launch coast for a homing missile, `arrival + 1` for a guided missile that
- * flies straight to its aim point and is handed to the homing step there (it locks at age `arrival`).
+ * flies straight to its aim point and is handed to the homing step there (it locks at age `arrival`). `snapAge` is
+ * that hand-off age: the released missile turns straight onto the target there (`snapHeading`), so it never circles a
+ * part that sits inside its turning circle.
  */
 function seekerGhostHits(
   x0: number,
@@ -224,6 +232,7 @@ function seekerGhostHits(
   lockable: boolean,
   geo: BossHitGeometry,
   coastTicks: number = SEEKER_LAUNCH_COAST_TICKS,
+  snapAge = -1,
 ): boolean {
   let x = x0;
   let y = y0;
@@ -238,6 +247,13 @@ function seekerGhostHits(
     if (timer <= 0) {
       timer = GHOST_RETARGET_TICKS;
       if (lockable) locked = true;
+    }
+    if (age === snapAge && lockable) {
+      // Laser Guidance hand-off: the released missile turns straight onto its new target (`snapHeading`).
+      ang = fxAtan2(geo.ty - y, geo.tx - x) & ANGLE_MASK;
+      const speed = seekerSteerSpeedFx(0, vx, vy);
+      vx = fxMul(fxCos(ang), speed);
+      vy = fxMul(fxSin(ang), speed);
     }
     if (locked) {
       const desired = fxAtan2(geo.ty - y, geo.tx - x) & ANGLE_MASK;
@@ -278,49 +294,50 @@ export function guidedArrivalAgeTicks(x0: number, y0: number, ax: number, ay: nu
   return maxInt(1, divTrunc(intSqrt(dx * dx + dy * dy) + speed - 1, speed));
 }
 
-/** Escort micros per salvo (Interceptor Micros: the first `subShotCap` micros). */
+/** Escort micros per salvo (Interceptor Micros: `subShotCap` extra micros on top of the salvo). */
 function interceptorsPerSalvo(tables: V07WeaponTables, rankEscort: number): number {
   return rankEscort >= 1 ? (cardParams(tables, 'wpn_seeker', FAMILY_ROLE, rankEscort).subShotCap ?? INTERCEPTORS_PER_SALVO) : 0;
 }
 
 /**
+ * Designator Beacon geometry: a part the focused sight line covers (`sightTarget` from the volley centre with the
+ * steady reticle distance) is where a held Focus plants the beacon, so guided missiles fly at the part itself there.
+ */
+function beaconStands(geo: BossHitGeometry, aimDistFx: number): boolean {
+  const r = geo.tr + SIGHT_HALF_WIDTH_FX;
+  return geo.tx >= geo.cx - r && geo.tx <= geo.cx + r && geo.ty <= geo.cy + geo.tr && geo.ty >= geo.cy - aimDistFx - geo.tr;
+}
+
+/**
  * Σ `damageSub × BPS_ONE` of every boss-capable missile of the volley `mask` fires in that FOCUS state that lands on
- * `geo`: homing missiles fly the live ghost; guided missiles (focused GUIDANCE) fly straight at the reticle point (at the
- * part itself with a Designator Beacon) and, once there without a hit, home like any missile (Laser Guidance v4);
- * Picket Line micros loiter and then dive, so they land whenever the part is lockable. Interceptors need ordnance and Lightning Rod launches need grazes (both fire the plain volley
- * otherwise); Escort drones are non-boss.
+ * `geo`, flown per missile: homing missiles fly the live ghost; guided missiles (focused GUIDANCE) fly straight at the
+ * reticle point (at the part itself where a Designator Beacon can stand on it) and, once there without a hit, turn
+ * onto the part and home like any missile (Laser Guidance v4 hand-off). Escort micros (interceptors, pickets) and
+ * Lightning Rod launches are extra non-boss micros on top of the salvo, and Escort drones are non-boss: none of them
+ * is ever a boss hit, so the salvo is the whole model.
  */
 function waspVolleyExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mask: number, geo: BossHitGeometry, focused: boolean): number {
   const rankGuidance = ownedRank(mask, FAMILY_FOCUS);
   const guided = focused && rankGuidance >= 1;
-  const rankEscort = ownedRank(mask, FAMILY_ROLE);
-  const pickets = rankEscort >= 2 ? interceptorsPerSalvo(tables, rankEscort) : 0;
-  const aimAtTarget = rankGuidance >= 3;
   const aimDist = guided ? steadyReticleFx(tables, rankGuidance) : 0;
   const lockable = ghostLockable(geo);
-  let micro = 0;
+  const aimAtTarget = guided && rankGuidance >= 3 && lockable && beaconStands(geo, aimDist);
   let e = 0;
   for (const em of tierDef.emitters) {
     const maxAgeTicks = maxInt(1, divTrunc(em.rangeFx, maxInt(1, em.speedFx)));
-    const isMicro = em.shotClass !== CRUISE_SHOT_CLASS;
     const half = em.count >> 1;
     for (let i = 0; i < em.count; i++) {
-      const microOrdinal = isMicro ? micro++ : -1;
+      const x0 = em.count >= 2 ? geo.cx + (i < half ? -SEEKER_WING_POD_OFFSET_X_FX : SEEKER_WING_POD_OFFSET_X_FX) : geo.cx + (em.offsetXFx ?? 0);
+      const y0 = geo.cy - em.muzzleOffsetFx;
       let hits: boolean;
-      if (microOrdinal >= 0 && microOrdinal < pickets) {
-        hits = lockable;
+      if (guided) {
+        const ax = aimAtTarget ? geo.tx : geo.cx;
+        const ay = aimAtTarget ? geo.ty : geo.cy - aimDist;
+        const arrival = guidedArrivalAgeTicks(x0, y0, ax, ay, em.speedFx);
+        hits = seekerGhostHits(x0, y0, fxAtan2(ay - y0, ax - x0) & ANGLE_MASK, em.speedFx, em.hitboxRadiusFx, maxAgeTicks, lockable, geo, arrival + 1, arrival);
       } else {
-        const x0 = em.count >= 2 ? geo.cx + (i < half ? -SEEKER_WING_POD_OFFSET_X_FX : SEEKER_WING_POD_OFFSET_X_FX) : geo.cx + (em.offsetXFx ?? 0);
-        const y0 = geo.cy - em.muzzleOffsetFx;
-        if (guided) {
-          const ax = aimAtTarget ? geo.tx : geo.cx;
-          const ay = aimAtTarget ? geo.ty : geo.cy - aimDist;
-          const arrival = guidedArrivalAgeTicks(x0, y0, ax, ay, em.speedFx);
-          hits = seekerGhostHits(x0, y0, fxAtan2(ay - y0, ax - x0) & ANGLE_MASK, em.speedFx, em.hitboxRadiusFx, maxAgeTicks, lockable, geo, arrival + 1);
-        } else {
-          const ang = (ANGLE_UP + fanOffset(em.spreadAng, em.count, i)) & ANGLE_MASK;
-          hits = seekerGhostHits(x0, y0, ang, em.speedFx, em.hitboxRadiusFx, maxAgeTicks, lockable, geo);
-        }
+        const ang = (ANGLE_UP + fanOffset(em.spreadAng, em.count, i)) & ANGLE_MASK;
+        hits = seekerGhostHits(x0, y0, ang, em.speedFx, em.hitboxRadiusFx, maxAgeTicks, lockable, geo);
       }
       if (hits) e += em.damageSub * BPS_ONE;
     }
@@ -390,12 +407,12 @@ function findOrdnanceByUid(world: WorldState, uid: number): EnemyBulletSlot | nu
   return null;
 }
 
-/** Nearest acquirable target to (`x`, `y`). */
-function nearestWaspTarget(world: WorldState, x: number, y: number): EnemySlot | null {
+/** Nearest acquirable target to (`x`, `y`), skipping uid `skipUid`; a non-boss shot (`noBoss`) skips boss parts. */
+function nearestWaspTarget(world: WorldState, x: number, y: number, skipUid = -1, noBoss = false): EnemySlot | null {
   let best: EnemySlot | null = null;
   let bestDistSq = 0;
   for (const e of world.pools.enemies) {
-    if (!isWaspTarget(world, e)) continue;
+    if (e.uid === skipUid || (noBoss && e.bossPartId !== null) || !isWaspTarget(world, e)) continue;
     const d = fxDistSq(e.x - x, e.y - y);
     if (best === null || d < bestDistSq) {
       best = e;
@@ -462,6 +479,12 @@ function beaconInReach(shot: V07ShotSlotView, beacon: EnemySlot, fallbackSpeedFx
   return fxWithinRadius(shot.x, shot.y, beacon.x, beacon.y, fuel * speed);
 }
 
+/** True while a `BEACON`-role missile's lock is still the live beacon and the beacon is still in its reach. */
+function keepsBeaconLock(shot: V07ShotSlotView): boolean {
+  const beacon = PREF.beacon;
+  return beacon !== null && shot.homingTargetUid === beacon.uid && beaconInReach(shot, beacon, PREF.speedFx);
+}
+
 /** Per-tick homing preferences of one pilot (module-level scratch: zero allocation). */
 const PREF = {
   beacon: null as EnemySlot | null,
@@ -494,16 +517,38 @@ function aimShot(shot: V07ShotSlotView, x: number, y: number, speedFx: number): 
   shot.vy = fxMul(fxSin(ang), speedFx);
 }
 
+/** Locks a homing missile on `target` (or unlocks it); a lock the beacon preference wins is tagged `BEACON`. */
+function lockOn(shot: V07ShotSlotView, target: EnemySlot | null): void {
+  shot.homingTargetUid = target === null ? -1 : target.uid;
+  shot.tendrilIdx = target !== null && target === PREF.beacon ? WASP_ROLE.BEACON : WASP_ROLE.HOMING;
+}
+
+/** Turns a missile's heading straight onto (`x`, `y`) at its current speed (the homing step steers on from there). */
+function snapHeading(shot: V07ShotSlotView, x: number, y: number, speedFx: number): void {
+  const steer = seekerSteerSpeedFx(0, shot.vx, shot.vy);
+  aimShot(shot, x, y, steer > 0 ? steer : speedFx);
+}
+
 /** Hands a guided / picket / interceptor missile back to the live homing step, locked on `target` when given. */
 function releaseToHoming(shot: V07ShotSlotView, target: EnemySlot | null, speedFx: number): void {
-  shot.tendrilIdx = WASP_ROLE.HOMING;
+  lockOn(shot, target);
   shot.turnRateAng = SEEKER_BASE_TURN_ANG;
-  shot.homingTargetUid = target === null ? -1 : target.uid;
   shot.retargetTimerTicks = 0;
   if (shot.vx === 0 && shot.vy === 0) {
     shot.angleAng = ANGLE_UP;
     shot.vy = -speedFx;
   }
+}
+
+/**
+ * Laser Guidance hand-off: a guided missile at its aim point (or a picket whose screen ended) picks its target (the
+ * preferred one, else the nearest) and turns straight onto it, so it reaches a target inside its turning circle
+ * instead of circling it ("if they miss, they home on").
+ */
+function releaseOntoTarget(world: WorldState, shot: V07ShotSlotView, speedFx: number): void {
+  const target = preferredTarget(shot) ?? nearestWaspTarget(world, shot.x, shot.y, -1, shot.isShrapnel);
+  releaseToHoming(shot, target, speedFx);
+  if (target !== null) snapHeading(shot, target.x, target.y, speedFx);
 }
 
 function makeInterceptor(shot: V07ShotSlotView, b: EnemyBulletSlot, speedFx: number): void {
@@ -571,7 +616,7 @@ function stepPicket(
     return false;
   }
   if (shot.ageTicks >= picketTicks) {
-    releaseToHoming(shot, preferredTarget(shot) ?? nearestWaspTarget(ctx.world, shot.x, shot.y), speedFx);
+    releaseToHoming(shot, preferredTarget(shot) ?? nearestWaspTarget(ctx.world, shot.x, shot.y, -1, shot.isShrapnel), speedFx);
     return false;
   }
   const tx = p.x + PICKET_LANE_OFFSETS_FX[shot.tendrilIdx - WASP_ROLE.PICKET]!;
@@ -635,38 +680,17 @@ const FIRE = {
   lane: 0,
 };
 
-/** Primary tag: the guidance stamp, guided lanes, and the escort micros (interceptors or pickets). */
+/** Primary tag: the guidance stamp and the guided lanes (the whole salvo; escort micros come on top of it). */
 function tagWaspMissile(
-  ctx: V07ShotEmitterContext,
+  _ctx: V07ShotEmitterContext,
   _p: V07PilotWeaponView,
   shot: V07ShotSlotView,
   _emitterIndex: number,
   emitter: ProjectileEmitterDef,
-  volley: OverhaulVolleyState,
+  _volley: OverhaulVolleyState,
 ): void {
   // Condition stamp (D-076): guided missiles meet GUIDANCE I/II; everything else starts at the floor.
   shot.conditionBps = FIRE.guided ? BPS_ONE : 0;
-  if (emitter.shotClass !== CRUISE_SHOT_CLASS) {
-    const ordinal = volley.microCounter;
-    volley.microCounter += 1;
-    if (ordinal < FIRE.escorts) {
-      const round = ordinal === 0 ? FIRE.intercept0 : (FIRE.intercept1 ?? FIRE.intercept0);
-      if (round !== null || FIRE.picket) {
-        shot.conditionBps = 0;
-        // Picket Line: an escort micro may loiter (as a picket, or once its round is gone), so it gets the extra life.
-        if (volley.rank2 >= 2) shot.maxAgeTicks += cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, volley.rank2).durationTicks ?? PICKET_TICKS;
-        if (round !== null) {
-          makeInterceptor(shot, round, emitter.speedFx);
-        } else {
-          shot.tendrilIdx = WASP_ROLE.PICKET + ((FIRE.lane + ordinal) % PICKET_LANE_COUNT);
-          shot.turnRateAng = 0;
-          shot.homingTargetUid = -1;
-          shot.retargetTimerTicks = 0;
-        }
-        return;
-      }
-    }
-  }
   if (!FIRE.guided) return;
   shot.tendrilIdx = WASP_ROLE.GUIDED;
   shot.turnRateAng = 0;
@@ -674,6 +698,34 @@ function tagWaspMissile(
   // Laser Guidance v4: the age it reaches the aim point, where an unspent missile resumes normal homing.
   shot.fuseTicksRemaining = guidedArrivalAgeTicks(shot.x, shot.y, FIRE.aimX, FIRE.aimY, emitter.speedFx);
   aimShot(shot, FIRE.aimX, FIRE.aimY, emitter.speedFx);
+}
+
+/**
+ * Interceptor Micros / Picket Line: escort micro `k` of this salvo, an extra micro on top of the full salvo. It hunts
+ * its round (`FIRE.intercept0` / `intercept1`) or, with no ordnance near, holds a Picket Line lane. Non-boss
+ * (`isShrapnel`): it never locks or damages a boss part, so the boss calibration never sees it.
+ */
+function spawnEscortMicro(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef, rankEscort: number, k: number): void {
+  const micro = microEmitter(tierDef);
+  const y0 = p.y - micro.muzzleOffsetFx;
+  const x0 = p.x + (k === 0 ? -SEEKER_WING_POD_OFFSET_X_FX : SEEKER_WING_POD_OFFSET_X_FX);
+  let maxAgeTicks = maxInt(1, divTrunc(micro.rangeFx, maxInt(1, micro.speedFx)));
+  // Picket Line: an escort micro may loiter (as a picket, or once its round is gone), so it gets the extra life.
+  if (rankEscort >= 2) maxAgeTicks += cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, rankEscort).durationTicks ?? PICKET_TICKS;
+  const shot = spawnShotAt(ctx, p, x0, y0, ANGLE_UP, micro.speedFx, micro.hitboxRadiusFx, micro.damageSub, micro.pierce, maxAgeTicks, micro.rangeFx);
+  if (shot === null) return;
+  shot.shotClass = micro.shotClass ?? 0;
+  shot.conditionBps = 0;
+  shot.isShrapnel = true;
+  const round = k === 0 ? FIRE.intercept0 : (FIRE.intercept1 ?? FIRE.intercept0);
+  if (round !== null) {
+    makeInterceptor(shot, round, micro.speedFx);
+    return;
+  }
+  shot.tendrilIdx = WASP_ROLE.PICKET + ((FIRE.lane + k) % PICKET_LANE_COUNT);
+  shot.turnRateAng = 0;
+  shot.homingTargetUid = -1;
+  shot.retargetTimerTicks = 0;
 }
 
 /** Escort Ring orbiter touch: JAM the stage enemy (drones never hit boss parts). */
@@ -731,6 +783,9 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
     FIRE.picket = volley.rank2 >= 2 && FIRE.intercept0 === null && countPickets(ctx.world, p.pilot) + FIRE.escorts <= PICKET_CAP;
     FIRE.lane = volley.volleyOrdinal % PICKET_LANE_COUNT;
     emitTierVolley(ctx, p, tierDef, params, volley, tagWaspMissile);
+    if (FIRE.intercept0 !== null || FIRE.picket) {
+      for (let k = 0; k < FIRE.escorts; k++) spawnEscortMicro(ctx, p, tierDef, volley.rank2, k);
+    }
     FIRE.intercept0 = null;
     FIRE.intercept1 = null;
   },
@@ -815,9 +870,9 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
       if (!isWaspMissile(shot, p.pilot)) continue;
       if (shot.tendrilIdx === WASP_ROLE.GUIDED) {
         // Laser Guidance v4: a guided missile that reaches its aim point unspent resumes normal homing (as a plain
-        // missile: no guided +30%, condition back to the floor). The homing step right after this hook acquires.
+        // missile: no guided +30%, condition back to the floor), turned straight onto its new target.
         if (shot.ageTicks < shot.fuseTicksRemaining || shot.hitUids.length > 0) continue;
-        releaseToHoming(shot, preferredTarget(shot), speedFx);
+        releaseOntoTarget(world, shot, speedFx);
         shot.conditionBps = 0;
         continue;
       }
@@ -826,6 +881,16 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
         stepInterceptor(ctx, p, shot, rankEscort, picketTicks, nearestOrd, speedFx);
       } else if (role >= WASP_ROLE.PICKET) {
         if (stepPicket(ctx, p, shot, picketTicks, loiterOffsetFx, nearestOrd, speedFx)) onStation += 1;
+      } else if (role === WASP_ROLE.BEACON && shot.turnRateAng > 0 && !keepsBeaconLock(shot)) {
+        // Designator Beacon v4: the preference holds only while the beacon is in reach. Out of reach, the lock is
+        // released and the missile reacquires at once (a marked target, else the nearest other target); a beacon that
+        // expired or moved on leaves a plain lock.
+        if (PREF.beacon !== null && shot.homingTargetUid === PREF.beacon.uid) {
+          lockOn(shot, preferredTarget(shot) ?? nearestWaspTarget(world, shot.x, shot.y, PREF.beacon.uid, shot.isShrapnel));
+          shot.retargetTimerTicks = 0;
+        } else {
+          shot.tendrilIdx = WASP_ROLE.HOMING;
+        }
       } else if (role === WASP_ROLE.HOMING && shot.turnRateAng > 0) {
         const preferred = preferredTarget(shot);
         // The homing step (next tick, before this hook runs again) acquires for an unlocked missile whose timer is
@@ -833,7 +898,9 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
         // target wins the acquisition; locked missiles switch; a coasting one only as its coast ends (D-057 holds).
         const acquiresNext = shot.homingTargetUid < 0 && shot.retargetTimerTicks <= 1;
         if (preferred !== null && (shot.homingTargetUid >= 0 || acquiresNext) && shot.homingTargetUid !== preferred.uid) {
-          shot.homingTargetUid = preferred.uid;
+          lockOn(shot, preferred);
+        } else if (preferred !== null && preferred === PREF.beacon && shot.homingTargetUid === preferred.uid) {
+          shot.tendrilIdx = WASP_ROLE.BEACON;
         }
       }
     }

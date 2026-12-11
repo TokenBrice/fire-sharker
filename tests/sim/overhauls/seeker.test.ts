@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { getWeaponTier, type ContentRegistry, type SectorDef, type WeaponId, type WeaponLevel } from '@content/types';
-import { WEAPON_UPGRADES, type WeaponUpgradeId } from '@content/weaponUpgrades';
+import { UPGRADE_MASK_ALL, WEAPON_UPGRADES, isLegalUpgradeMask, type WeaponUpgradeId } from '@content/weaponUpgrades';
 import { fxAtan2, fxFromInt } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { SLOW_FIELD_KIND, allocEnemy, allocEnemyBullet, enemyJammedAt, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
@@ -1046,5 +1046,202 @@ describe('Volt Wasp — boss band, calibration and determinism', () => {
     };
     const a = run();
     expect(run()).toEqual(a);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* W10d council fixes (Overhauls v4 review)                            */
+/* ------------------------------------------------------------------ */
+
+interface BossCell {
+  readonly dxPx: number;
+  readonly distPx: number;
+  readonly radiusPx: number;
+  readonly level: WeaponLevel;
+  readonly focused: boolean;
+  /** Forced Overhaul condition (bps); `null` = the live condition hook. */
+  readonly conditionBps: number | null;
+  readonly warmTicks: number;
+  readonly measureTicks: number;
+}
+
+/** Realized boss-part damage of `mask` on a pinned part `dxPx` off the sight line and `distPx` ahead of a still pilot. */
+function bossCellDamage(mask: number, cell: BossCell): number {
+  const handler = SEEKER_BEHAVIOR as WeaponBehaviorHandler;
+  const own = handler.bossConditionBps;
+  const forced = cell.conditionBps;
+  if (forced !== null) handler.bossConditionBps = () => forced;
+  try {
+    const rig = makeRig(mask, { level: cell.level });
+    const part = rig.pin(spawnEnemy(rig.world, 135 + cell.dxPx, PLANE_Y - cell.distPx, { bossPart: true, radiusPx: cell.radiusPx }));
+    let measured = 0;
+    for (let t = 0; t < cell.warmTicks + cell.measureTicks; t++) {
+      const dealt = rig.stepDamage(part, cell.focused ? FOCUS : FIRE);
+      if (t >= cell.warmTicks) measured += dealt;
+    }
+    return measured;
+  } finally {
+    handler.bossConditionBps = own!;
+  }
+}
+
+/** Realized boss damage of `mask` over the bare plane (mask 0) under the same inputs (same part, motion and level). */
+function bossCellRatio(mask: number, cell: BossCell): number {
+  return bossCellDamage(mask, cell) / bossCellDamage(0, { ...cell, conditionBps: null });
+}
+
+describe('Volt Wasp — W10d council fixes', () => {
+  it('finding 1: missiles released from the reticle reach an off-axis part (Lv 6, 12 px turret 30 px aside, 120 px ahead)', () => {
+    // Council scenario: GUIDANCE I + STATIC I–II + ESCORT I–II, Focus held. Guided missiles miss the part by 30 px at
+    // the reticle; before W10d they circled it (turn radius 36 px > hit radius 14.5 px): 0.128× (floor 1.25×).
+    const mask = G1 | S1 | S2 | E1 | E2;
+    const cell: BossCell = { dxPx: 30, distPx: 120, radiusPx: 12, level: 6, focused: true, conditionBps: null, warmTicks: 60, measureTicks: 300 };
+    const ratio = bossCellRatio(mask, cell);
+    // Released missiles hit at the floor (they are no longer guided); the window is the v07Balance one.
+    expect(ratio, `ratio ${ratio.toFixed(3)}`).toBeGreaterThanOrEqual(floorOf(mask) * 0.97);
+    expect(ratio, `ratio ${ratio.toFixed(3)}`).toBeLessThanOrEqual(1.6);
+  });
+
+  it('finding 1: GUIDANCE I–III with no beacon (part 250 px ahead, 30 px off the sight line) lands its swarm, and E knows it', () => {
+    // Council scenario: 14 of 16 micros missed the reticle and orbited the part at 26–29 px while E counted all 16
+    // (it assumed a beacon on the part): 0.41× against a 1.15× floor.
+    const mask = G1 | G2 | G3;
+    for (const radiusPx of [12, 20]) {
+      const cell: BossCell = { dxPx: 30, distPx: 250, radiusPx, level: 6, focused: true, conditionBps: null, warmTicks: 120, measureTicks: 320 };
+      const ratio = bossCellRatio(mask, cell);
+      expect(ratio, `r${radiusPx} ratio ${ratio.toFixed(3)}`).toBeGreaterThanOrEqual(floorOf(mask) * 0.97);
+      expect(ratio, `r${radiusPx} ratio ${ratio.toFixed(3)}`).toBeLessThanOrEqual(1.6);
+    }
+    // No beacon can stand there (30 px > 12 + 8 px of sight line), so E flies the reticle hand-off like GUIDANCE I–II.
+    const tierDef = getWeaponTier(REG.weapons.wpn_seeker, 6);
+    const cx = fxFromInt(135);
+    const cy = fxFromInt(PLANE_Y);
+    const off = { cx, cy, tx: cx + 30 * PX, ty: cy - 250 * PX, tr: 12 * PX };
+    expect(SEEKER_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, mask, off, true)).toBe(SEEKER_BEHAVIOR.bossVolleyExpectation(TABLES, tierDef, 6, G1 | G2, off, true));
+    // A released missile turns straight onto the part at the hand-off.
+    const rig = makeRig(mask);
+    const part = rig.pin(spawnEnemy(rig.world, 165, PLANE_Y - 250, { bossPart: true, radiusPx: 12 }));
+    // Hold Focus until Long Lock has pushed the reticle out to 240 px (10 px short of the part, 30 px aside).
+    for (let t = 0; t < 60; t++) rig.step(FOCUS);
+    rig.step(FOCUS);
+    while (firedThisTick(rig.world).length === 0) rig.step(FOCUS);
+    const missile = firedThisTick(rig.world)[5]!;
+    while (missile.active && missile.tendrilIdx === WASP_ROLE.GUIDED) rig.step(FOCUS);
+    expect(missile.active).toBe(true);
+    expect(rig.p.overhaulRegs[WASP_REG.BEACON_UID]).toBe(0);
+    expect(missile.homingTargetUid).toBe(part.uid);
+    expect(missile.angleAng).toBe(fxAtan2(part.y - missile.y, part.x - missile.x) & 1023);
+    for (let t = 0; t < 12 && missile.active; t++) rig.step(FOCUS);
+    expect(missile.active, 'the released missile lands within 12 ticks').toBe(false);
+  });
+
+  it('finding 1: every legal GUIDANCE mask realizes [1.00×, 1.60×] off-axis (30/60 px aside, 120/250 px ahead, 12/20 px parts, Lv 1/6)', () => {
+    // Every legal mask owning GUIDANCE I, focused and unfocused, floor and peak, against the bare plane under the same
+    // inputs. The window is 320 ticks (40 salvos of the Wasp's 8-tick cadence): a 300-tick window holds 37.5 salvos, so
+    // a 2-missile Lv 1 salvo landing on either side of the window edge moves the reading by ±2.7% (the 1.57× Designator
+    // peak reads 1.611× at Lv 1, 120 px, 30 px aside); an aligned window reads every cell within 0.3% of its target.
+    const masks: number[] = [];
+    for (let m = 1; m <= UPGRADE_MASK_ALL; m++) if ((m & G1) !== 0 && isLegalUpgradeMask(m)) masks.push(m);
+    expect(masks.length).toBeGreaterThan(20);
+    let cells = 0;
+    for (const level of [1, 6] as const) {
+      for (const radiusPx of [12, 20]) {
+        for (const distPx of [120, 250]) {
+          for (const dxPx of [30, 60]) {
+            for (const focused of [true, false]) {
+              const cell: BossCell = { dxPx, distPx, radiusPx, level, focused, conditionBps: null, warmTicks: 120, measureTicks: 320 };
+              const bare = bossCellDamage(0, cell);
+              expect(bare).toBeGreaterThan(0);
+              for (const mask of masks) {
+                const twoState = floorOf(mask) !== peakOf(mask);
+                for (const conditionBps of twoState ? [0, 10_000] : [10_000]) {
+                  const ratio = bossCellDamage(mask, { ...cell, conditionBps }) / bare;
+                  const label = `Lv ${level} r${radiusPx} @${distPx}px dx${dxPx} ${focused ? 'FOCUS' : 'free'} 0b${mask.toString(2).padStart(9, '0')} c${conditionBps} ratio ${ratio.toFixed(3)}`;
+                  expect(ratio, label).toBeGreaterThanOrEqual(1.0);
+                  expect(ratio, label).toBeLessThanOrEqual(1.6);
+                  cells += 1;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(cells).toBeGreaterThan(1_000);
+  }, 300_000);
+
+  it('finding 2: a beacon lock is released the moment the beacon leaves the missile’s reach, and the missile reacquires', () => {
+    const rig = makeRig(G1 | G2 | G3);
+    const beacon = rig.pin(spawnEnemy(rig.world, 135, 200));
+    const other = rig.pin(spawnEnemy(rig.world, 230, 290));
+    rig.p.overhaulRegs[WASP_REG.BEACON_UID] = beacon.uid + 1;
+    rig.p.overhaulRegs[WASP_REG.BEACON_UNTIL] = rig.world.tick + 300;
+    const missile = probeShot(rig, WASP_ROLE.HOMING);
+    missile.x = fxFromInt(220);
+    missile.y = fxFromInt(310);
+    missile.turnRateAng = SEEKER_BASE_TURN_ANG;
+    missile.homingTargetUid = other.uid;
+    // In reach: the preference switches the lock to the beacon.
+    rig.step(0);
+    expect(missile.homingTargetUid).toBe(beacon.uid);
+    const roleOnBeacon = missile.tendrilIdx;
+    // Fuel nearly spent (5 ticks ≈ 37 px of flight left): the beacon, ~130 px away, is out of reach.
+    missile.ageTicks = missile.maxAgeTicks - 6;
+    rig.step(0);
+    expect(missile.homingTargetUid).toBe(other.uid);
+    expect([roleOnBeacon, missile.tendrilIdx]).toEqual([WASP_ROLE.BEACON, WASP_ROLE.HOMING]);
+    // A beacon that expires leaves a plain lock (no forced release).
+    const rig2 = makeRig(G1 | G2 | G3);
+    const b2 = rig2.pin(spawnEnemy(rig2.world, 135, 200));
+    rig2.pin(spawnEnemy(rig2.world, 230, 290));
+    rig2.p.overhaulRegs[WASP_REG.BEACON_UID] = b2.uid + 1;
+    rig2.p.overhaulRegs[WASP_REG.BEACON_UNTIL] = rig2.world.tick + 1;
+    const m2 = probeShot(rig2, WASP_ROLE.HOMING);
+    m2.turnRateAng = SEEKER_BASE_TURN_ANG;
+    m2.homingTargetUid = b2.uid;
+    rig2.step(0);
+    rig2.step(0);
+    rig2.step(0);
+    expect(m2.homingTargetUid).toBe(b2.uid);
+    expect(m2.tendrilIdx).toBe(WASP_ROLE.HOMING);
+  });
+
+  it('finding 3: Interceptor Micros are 2 extra non-boss micros on top of the full salvo; ordnance never costs boss damage', () => {
+    const volleyBossDamage = (withRocket: boolean): { dealt: number; fired: number; interceptors: PlayerShotSlot[] } => {
+      const rig = makeRig(E1, { coop: true, x: 135, partnerX: 200 });
+      const part = rig.pin(spawnEnemy(rig.world, 135, PLANE_Y - 140, { bossPart: true, radiusPx: 20 }));
+      if (withRocket) spawnBullet(rig.world, 200, PLANE_Y - 30, -1, 'missile');
+      let dealt = rig.stepDamage(part, FIRE);
+      const fired = firedThisTick(rig.world);
+      const interceptors = fired.filter((s) => s.tendrilIdx === WASP_ROLE.INTERCEPT);
+      for (let t = 0; t < 90; t++) dealt += rig.stepDamage(part, 0);
+      return { dealt, fired: fired.length, interceptors };
+    };
+    const plain = volleyBossDamage(false);
+    const hunted = volleyBossDamage(true);
+    expect(plain.fired).toBe(LV6_VOLLEY);
+    expect(hunted.fired).toBe(LV6_VOLLEY + 2);
+    expect(hunted.interceptors).toHaveLength(2);
+    for (const s of hunted.interceptors) expect(s.isShrapnel).toBe(true);
+    expect(plain.dealt).toBeGreaterThan(0);
+    expect(hunted.dealt).toBe(plain.dealt);
+  });
+
+  it('finding 4: ESCORT pickets are extra micros, so a fresh part sees the full salvo from the first volley (Lv 1, first 4 s)', () => {
+    const mask = E1 | E2 | E3;
+    for (const distPx of [60, 140]) {
+      const cell: BossCell = { dxPx: 0, distPx, radiusPx: 20, level: 1, focused: false, conditionBps: null, warmTicks: 0, measureTicks: 240 };
+      const ratio = bossCellRatio(mask, cell);
+      expect(ratio, `@${distPx}px ratio ${ratio.toFixed(3)}`).toBeGreaterThanOrEqual(floorOf(mask) * 0.97);
+      expect(ratio, `@${distPx}px ratio ${ratio.toFixed(3)}`).toBeLessThanOrEqual(1.6);
+    }
+    // The two pickets of a salvo come on top of it and never touch a boss part.
+    const rig = makeRig(mask, { level: 1 });
+    rig.step(FIRE);
+    const fired = firedThisTick(rig.world);
+    expect(fired).toHaveLength(4);
+    const pickets = fired.filter((s) => s.tendrilIdx >= WASP_ROLE.PICKET);
+    expect(pickets).toHaveLength(2);
+    for (const s of pickets) expect(s.isShrapnel).toBe(true);
   });
 });
