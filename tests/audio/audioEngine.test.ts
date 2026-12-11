@@ -3390,9 +3390,11 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     expect(rClear.route([], 55).triggers).toEqual([]);
   });
 
-  it('WT1-Rem AudioEngine.clearPendingDelayed() prevents delayed sector_clear fanfare from leaking after sortie abort', async () => {
+  type PostedMsg = { type: string; sfx?: string; pitch?: number; messages?: readonly PostedMsg[] };
+  async function withWorklet(check: (
+    engine: AudioEngine, posted: PostedMsg[], fakeCtx: { currentTime: number }, gains: { value: number }[],
+  ) => Promise<void>): Promise<void> {
     const origNode = globalThis.AudioWorkletNode;
-    type PostedMsg = { type: string; sfx?: string; messages?: readonly PostedMsg[] };
     const posted: PostedMsg[] = [];
     globalThis.AudioWorkletNode = class {
       port = { postMessage: (msg: PostedMsg) => posted.push(msg) };
@@ -3410,6 +3412,7 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
       connect() {},
       disconnect() {},
     };
+    const gains: { value: number }[] = [];
     const fakeCtx = {
       state: 'suspended' as AudioContextState,
       currentTime: 10,
@@ -3417,7 +3420,11 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
       addEventListener() {},
       createDynamicsCompressor: () => node,
       audioWorklet: { addModule: async () => {} },
-      createGain: () => node,
+      createGain: () => {
+        const gain = { ...node.gain, setTargetAtTime(value: number) { this.value = value; } };
+        gains.push(gain);
+        return { ...node, gain };
+      },
       resume: async () => {
         fakeCtx.state = 'running';
       },
@@ -3437,6 +3444,38 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
       });
       await engine.unlock();
 
+      try {
+        await check(engine, posted, fakeCtx, gains);
+      } finally {
+        await engine.dispose();
+      }
+    } finally {
+      globalThis.AudioWorkletNode = origNode;
+    }
+  }
+
+  it('keeps proc variants on the normal muted and reduced SFX path and ignores blurred events', async () => {
+    await withWorklet(async (engine, posted, _ctx, gains) => {
+      const [master, , , sfx] = gains;
+      const event = ev('evolution_proc', { kind: 'breach_beacon' });
+      engine.setMuted(true);
+      engine.handleEvents([event]);
+      expect(master?.value).toBe(0);
+      engine.setVolumes({ muted: false, sfx: 0.25 });
+      engine.handleEvents([event]);
+      expect(master?.value).toBeGreaterThan(0);
+      expect(sfx?.value).toBe(0.25);
+      const cues = posted.flatMap(m => m.messages ?? [m]).filter(m => m.type === 'sfxTrigger');
+      expect(cues).toMatchObject([{ sfx: 'sector_start', pitch: -5 }, { sfx: 'sector_start', pitch: -5 }]);
+      await engine.suspendForBlur();
+      posted.length = 0;
+      engine.handleEvents([ev('boss_attack_cue', { kind: 'charge_lunge' })]);
+      expect(posted).toEqual([]);
+    });
+  });
+
+  it('WT1-Rem AudioEngine.clearPendingDelayed() prevents delayed sector_clear fanfare from leaking after sortie abort', async () => {
+    await withWorklet(async (engine, posted, fakeCtx) => {
       // Queue delayed sector_clear via boss_defeated + sector_cleared.
       engine.handleEvents([ev('boss_defeated'), ev('sector_cleared')]);
       const msgsBefore = posted.flatMap((m) => (m.type === 'batch' ? (m.messages ?? []) : [m]));
@@ -3453,10 +3492,7 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
       const msgsAfter = posted.flatMap((m) => (m.type === 'batch' ? (m.messages ?? []) : [m]));
       expect(msgsAfter.some((m) => m.type === 'sfxTrigger' && m.sfx === 'sector_clear')).toBe(false);
       expect(msgsAfter.some((m) => m.type === 'sfxTrigger' && m.sfx === 'ui_nav')).toBe(true);
-      await engine.dispose();
-    } finally {
-      globalThis.AudioWorkletNode = origNode;
-    }
+    });
   });
 
   it('WT1-Rem sector_start SFX routes cleanly once per eligible sector start (campaign & drop-in seg 0 tick 1, never boss practice)', () => {
