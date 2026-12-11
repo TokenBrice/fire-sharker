@@ -61,7 +61,7 @@ Threat ranks keep their current scaling. Adding enemy density or speed at higher
 
 | Plane | Change | Why |
 | --- | --- | --- |
-| FS-2 Cyan Shrike `wpn_spread` | Every emitter's `damageSub` **×1.25**, Lv 1–6 | It was the weakest on stages and bosses. ×1.2 and ×1.3 both measured at parity. ×1.3 breaks the 12 s analytic floor at Classic C2 (11.86 s); ×1.25 computes 12.3 s |
+| FS-2 Cyan Shrike `wpn_spread` | Every emitter's `damageSub` **×1.15**, Lv 1–6 | It was the weakest on stages and bosses. ×1.2 and ×1.3 both measured at parity, but with the Lancer change and the HP cut the 12 s analytic floor (D-076) binds first: ×1.25 computes 11.10 s at the Classic C2 co-op peak, ×1.15 computes 12.07 s. See §5.3 for the measured-uptime finding that would allow more |
 | Fire Shark `wpn_flamer` | Every emitter's `damageSub` **×1.15** | Closes the boss-time gap (Core 65 → 57 s). Stage play was already fine |
 | PL-7 Prism Lancer `wpn_beam` | `moveSpeedFx` **672 → 736** (Focus 336 → 368), tying the Shrike as fastest; every emitter's `damageSub` **×1.10** | Its gap is coverage by travel and survival, so speed carries the fix. The owner accepts the Lancer outperforming on bosses (the most focused weapon); ×1.10 with +10% speed measured 22/24 Core, 23/24 Classic, 46 s bosses (24 seeds) |
 
@@ -99,7 +99,10 @@ Measured effect: neutral to slightly positive (Shrike alone at ×1.0: 20/48, the
    - the four non-Wasp planes within a **12 pp** band;
    - per-plane mean boss fight within **±25% of the Torch's**.
 2. Add the parity sweep to [docs/verification.md](../verification.md) as **mandatory for any change** to weapons, chassis, Overhaul values, enemy HP or waves, with the exact command. A 15-way parallel run takes about 15 minutes. The research harness is kept in `agents/balance-v5/`; the plan is to promote it to `scripts/balance-sweep.mjs`.
-3. Optional follow-up: replace the flat 0.31 Shrike uptime in `ttkEnvelope.ts` with a factor derived from the fan geometry at 180 px, so the analytic gate sees standoff geometry too.
+3. **Measured uptime (owner decision pending).** `WEAPON_UPTIME_FACTOR` in `tests/sim/helpers/ttkEnvelope.ts` assumes 0.31 for every ballistic plane and 0.44 for the Wasp. The realized boss uptimes of bare Lv 6 builds with the `average` bot (about 175 fights each) are: beam 0.353, flame 0.248, flamer 0.274, **spread 0.197** (median 0.207), seeker 0.611.
+   - Recalibrating every plane to these values breaks the hard 70 s ceiling at T5: Torch S2 70.7 s, Shrike C2 73.1 s.
+   - Recalibrating only the Shrike (to 0.21) breaks its own S6 (71.1 s) and C6 (73.5 s) cells. The Shrike's legal uptime window under the current envelope is u ∈ [0.221, 0.287].
+   - So the analytic model and the live game disagree on the Shrike. It keeps ×1.15 here. Lifting it further needs either a per-plane measured uptime plus an amended D-076 envelope, or a narrower envelope at T5. That is the owner's call.
 
 ## 6. Wave plan
 
