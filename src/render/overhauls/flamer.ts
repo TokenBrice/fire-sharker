@@ -1,6 +1,7 @@
-// Overhauls v3 — `wpn_flamer` (MK-I Fire Shark) Overhaul visuals on L4d (allocation-free: hoisted style objects).
+// Overhauls v4 — `wpn_flamer` (MK-I Fire Shark) Overhaul visuals on L4d (allocation-free: hoisted style objects).
 //   DRAGON: fused-core chevron while focused; Dragon Lance 120 px close-band brackets; Dragon Breath charge / recharge
-//           arc (local) and the furnace wall.
+//           arc (local; unfocused it stays as a dim paused arc, since releasing Focus pauses the charge) and the
+//           furnace wall.
 //   HYDRA:  counter-sweep chevrons that lean with the strafe; Wide Wings burning trail ribbons (register ring); Fire-Ring
 //           Whirls fireball tails that thicken into a heavy wake while the plane moves.
 //   NOVA:   White-Hot halo, countdown arc (local, 6 s or Solar Flare's 8 s) and flame glints; Solar Flare pull ring, rays
@@ -34,6 +35,10 @@ const SOLAR_PULL_PX = (WEAPON_UPGRADES.wu_flamer_nova_3.params.pullRadiusFx ?? 2
 // Mirrors of the sim register map (`src/sim/systems/weapons/flamer.ts`): render may not value-import sim systems.
 const REG_VEL = 2;
 const REG_WHITE_HOT_UNTIL = 3;
+/** Reg 4 packs `recycled + 1_048_576 × (breathBank + 1_024 × breathCharge)` (sim `REG_RECYCLED`). */
+const REG_PACKED = 4;
+const RECYCLED_SPAN = 1_048_576;
+const BREATH_SPAN = 1_024;
 const TRAIL_REG0 = 5;
 const TRAIL_SLOTS = 3;
 const TRAIL_SAMPLE_TICKS = 30;
@@ -78,8 +83,30 @@ function drawArc(frame: OverhaulRenderFrame, cx: number, cy: number, radiusPx: n
   frame.g.stroke(stroke(frame, key, 1, alpha));
 }
 
+/** Dragon Breath charge (focused ticks, normalized): mirrors the sim's `dragonBreathCharge`. */
+function breathCharge(p: Readonly<PlayerState>): number {
+  const breath = Math.floor(p.overhaulRegs[REG_PACKED]! / RECYCLED_SPAN);
+  if (!p.focused) return Math.floor(breath / BREATH_SPAN);
+  const ticks = (breath % BREATH_SPAN) + p.focusHeldTicks;
+  return ticks < BREATH_HOLD ? ticks : BREATH_HOLD + ((ticks - BREATH_HOLD) % BREATH_PERIOD);
+}
+
+/** Charge (to the first surge) or recharge (to the next) fraction of a Dragon Breath charge; `-1` inside a surge. */
+function breathArc(charge: number): number {
+  if (charge < BREATH_HOLD) return charge / BREATH_HOLD;
+  const phase = (charge - BREATH_HOLD) % BREATH_PERIOD;
+  return phase < BREATH_WALL ? -1 : (phase - BREATH_WALL) / (BREATH_PERIOD - BREATH_WALL);
+}
+
 function drawDragon(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: number, cy: number, local: boolean): void {
-  if (!p.focused) return;
+  if (!p.focused) {
+    // Released Focus pauses the breath: the charge it kept waits as a dim arc (a paused surge reads as full).
+    if (local && (p.upgradeMask & BIT_DRAGON_BREATH) !== 0) {
+      const arc = breathArc(breathCharge(p));
+      drawArc(frame, cx, cy, 14, arc < 0 ? 1 : arc, 'flamerRing', 0.22);
+    }
+    return;
+  }
   const g = frame.g;
   const s = frame.scale;
   // Fused core: the flank roots bend into the core lanes.
@@ -94,11 +121,12 @@ function drawDragon(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: nu
     g.stroke(stroke(frame, 'flameEmberHot', 1, local ? 0.5 : 0.3));
   }
   if ((p.upgradeMask & BIT_DRAGON_BREATH) === 0) return;
-  if (p.focusHeldTicks < BREATH_HOLD) {
-    if (local) drawArc(frame, cx, cy, 14, p.focusHeldTicks / BREATH_HOLD, 'flamerRing', 0.65);
+  const charge = breathCharge(p);
+  if (charge < BREATH_HOLD) {
+    if (local) drawArc(frame, cx, cy, 14, charge / BREATH_HOLD, 'flamerRing', 0.65);
     return;
   }
-  const phase = (p.focusHeldTicks - BREATH_HOLD) % BREATH_PERIOD;
+  const phase = (charge - BREATH_HOLD) % BREATH_PERIOD;
   if (phase >= BREATH_WALL) {
     if (local) drawArc(frame, cx, cy, 14, (phase - BREATH_WALL) / (BREATH_PERIOD - BREATH_WALL), 'flamerRing', 0.35);
     return;
