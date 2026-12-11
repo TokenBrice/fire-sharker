@@ -1,18 +1,17 @@
-// p2 (wave 4): render-only rigs for the v0.8 player plane packs.
-//
-// The planes themselves need no mapping code: each pack frame carries `"replaces": "plane_<key>_p{1|2}_<bank>"`,
-// so `planeSpriteId()` resolves to the v0.8 art through the atlas aliases (one source of truth; the interim
-// P1-only `v8s_player_*` stand-in for the MK-I Fire Shark is retired). The larger v0.8 hulls do need their own
-// attach points: propeller discs per bank, wing-pod spread, muzzle-flash lift and the flamer ribbon nose clip.
-// All values are logical px from the hull anchor (= hitbox centre), +y aft. They are RENDER-ONLY: the sim keeps
-// its frozen v0.7 offsets (`PLANE_HULLS` / `noseOffsetFx`); mismatches are listed for the sim re-freeze in
-// agents/graphics-review/wave4/p2/critique-log.md. Sources: tools/pixelmask/v7-planes-props/attach.json and the
-// pack's MAPPING.md (assets/sprites/v7-planes-props/).
+// Render-only sockets for the 1× player packs. All offsets are logical pixels from the hull
+// anchor (hitbox centre), +y aft. The manifests map each bank and livery via `replaces`.
+// Prop disc sources: tools/pixelmask/v7-planes-props/attach.json and the pack's MAPPING.md.
 
 import type { WeaponId } from '@content/types';
 import type { BankIdx } from './bakery/weaponPlanes';
 
-export interface V8PlaneRig {
+interface NoseRig {
+  /** Muzzle flash and vertical fire clip lifts above the hitbox, shared with the VFX sampler. */
+  readonly muzzleDy: number;
+  readonly nozzleDy: number;
+}
+
+interface PropPlaneRig extends NoseRig {
   /** Prop disc frames are `${propBase}${n}`, `n` in `0 .. propFrames - 1` (replace the legacy `fx_prop_blur_*`). */
   readonly propBase: string;
   readonly propFrames: number;
@@ -22,14 +21,10 @@ export interface V8PlaneRig {
   readonly socketScale: number;
   /** Wingtip-pip spread relative to the v0.7 half span (pips must stay on the wingtips). */
   readonly pipScale: number;
-  /** Muzzle-flash lift above the hitbox. */
-  readonly muzzleDy: number;
-  /** Flamer ribbons never draw below this lift (the nozzle mouths), instead of `muzzleNoseDyPx`. */
-  readonly nozzleDy: number;
 }
 
 /** p2: MK-I Fire Shark (`wpn_flamer`) and HG-9 Torch Bulwark (`wpn_flame`), pack `v7-planes-props`. */
-const PROP_PLANE_RIGS: Partial<Record<WeaponId, V8PlaneRig>> = {
+const PROP_PLANE_RIGS: Partial<Record<WeaponId, PropPlaneRig>> = {
   wpn_flamer: {
     propBase: 'v8s_plane_flamer_prop_',
     propFrames: 4,
@@ -56,7 +51,60 @@ const PROP_PLANE_RIGS: Partial<Record<WeaponId, V8PlaneRig>> = {
   },
 };
 
-/** Rig of the v0.8 art for this plane, if one is defined (callers also check the flag / loaded pack). */
+type Point = readonly [number, number];
+
+export interface JetAttachments {
+  readonly nose: Point;
+  readonly left: Point;
+  readonly right: Point;
+}
+
+interface JetPlaneRig extends NoseRig {
+  readonly banks: Readonly<Record<BankIdx, JetAttachments>>;
+}
+
+export type V8PlaneRig = PropPlaneRig | JetPlaneRig;
+
+// Measured on v7-planes-jets/sheet.png from the manifest anchor. Nose is the centre of the
+// leading edge, tips are the aft edges of the outermost wing pixels. Both liveries share masks.
+const JET_PLANE_RIGS: Partial<Record<WeaponId, JetPlaneRig>> = {
+  wpn_beam: {
+    muzzleDy: 17, nozzleDy: 17,
+    banks: {
+      [-2]: { nose: [-1, -17], left: [-8.5, 18], right: [9.5, 18] },
+      [-1]: { nose: [0, -17], left: [-9.5, 18], right: [10.5, 18] },
+      [0]: { nose: [0.5, -17], left: [-10.5, 18], right: [11.5, 18] },
+      [1]: { nose: [1, -17], left: [-9.5, 18], right: [10.5, 18] },
+      [2]: { nose: [2, -17], left: [-8.5, 18], right: [9.5, 18] },
+    },
+  },
+  wpn_seeker: {
+    muzzleDy: 12, nozzleDy: 12,
+    banks: {
+      [-2]: { nose: [-0.5, -12], left: [-9.5, 1], right: [12.5, -1] },
+      [-1]: { nose: [0, -13], left: [-12.5, -2], right: [14.5, -1] },
+      [0]: { nose: [0.5, -12], left: [-13.5, -1], right: [14.5, -1] },
+      [1]: { nose: [1, -13], left: [-13.5, -1], right: [13.5, -2] },
+      [2]: { nose: [1.5, -12], left: [-11.5, -1], right: [10.5, 1] },
+    },
+  },
+  wpn_spread: {
+    muzzleDy: 12, nozzleDy: 12,
+    banks: {
+      [-2]: { nose: [-1, -13], left: [-11.5, 10], right: [17.5, 9] },
+      [-1]: { nose: [0, -13], left: [-15.5, 9], right: [18.5, 10] },
+      [0]: { nose: [0.5, -12], left: [-17.5, 10], right: [18.5, 10] },
+      [1]: { nose: [1, -13], left: [-17.5, 10], right: [16.5, 9] },
+      [2]: { nose: [2, -13], left: [-16.5, 9], right: [12.5, 10] },
+    },
+  },
+};
+
+export function v8JetAttachments(weaponId: WeaponId, bank: BankIdx): JetAttachments | undefined {
+  return JET_PLANE_RIGS[weaponId]?.banks[bank];
+}
+
+/** Rig of the loaded 1× plane art. Callers check the pack alias before using it. */
 export function v8PlaneRig(weaponId: WeaponId): V8PlaneRig | undefined {
-  return PROP_PLANE_RIGS[weaponId];
+  return PROP_PLANE_RIGS[weaponId] ?? JET_PLANE_RIGS[weaponId];
 }
