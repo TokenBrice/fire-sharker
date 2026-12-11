@@ -1,6 +1,6 @@
 /**
  * Overhauls v3 W8b — `wpn_spread` Overhaul render hook (`drawSpreadOverhauls`): nothing for a bare Shrike; the local
- * focused Choke cone with the Overpressure / Breach arcs; the Breach slug; one hot ring per Wall-Bank bounce; the
+ * focused Choke cone with the shared Overpressure / Breach arc; the Breach slug; one hot ring per Wall-Bank bounce; the
  * speed-scaled blade track; 24 px puffs and the 2 s flak band. Every mark is translucent and drawn only from
  * `RUNTIME_COLORS` Shrike / ring entries.
  */
@@ -24,14 +24,24 @@ interface Recorder {
   readonly colors: number[];
   readonly strokeAlphas: number[];
   readonly fillAlphas: number[];
+  readonly arcs: [number, number, number][];
+  readonly lineEnds: [number, number][];
   strokes: number;
   fills: number;
 }
 
 function recorder(): Recorder {
-  const rec = { colors: [] as number[], strokeAlphas: [] as number[], fillAlphas: [] as number[], strokes: 0, fills: 0 } as Recorder & { g: unknown };
   const g: Record<string, unknown> = {};
-  for (const m of ['circle', 'moveTo', 'lineTo', 'arc', 'rect']) g[m] = () => g;
+  const rec: Recorder = { g: g as unknown as Graphics, colors: [], strokeAlphas: [], fillAlphas: [], arcs: [], lineEnds: [], strokes: 0, fills: 0 };
+  for (const m of ['circle', 'moveTo', 'rect']) g[m] = () => g;
+  g.arc = (x: number, y: number, radius: number) => {
+    rec.arcs.push([x, y, radius]);
+    return g;
+  };
+  g.lineTo = (x: number, y: number) => {
+    rec.lineEnds.push([x, y]);
+    return g;
+  };
   g.stroke = (s: { color: number; alpha: number }) => {
     rec.strokes += 1;
     rec.colors.push(s.color);
@@ -44,7 +54,6 @@ function recorder(): Recorder {
     rec.fillAlphas.push(s.alpha);
     return g;
   };
-  (rec as { g: unknown }).g = g;
   return rec;
 }
 
@@ -105,19 +114,29 @@ describe('drawSpreadOverhauls', () => {
     }
   });
 
-  it('Choke cone (local and focused only) gains the Overpressure arc at II and the Breach arc at III', () => {
-    const count = (mask: number, local: number): number => {
-      const world = makeWorld(mask);
-      world.players[0].focused = true;
+  it('measures the local Choke markers from the pilot and draws a single shared Overpressure / Breach arc', () => {
+    const draw = (rank: number, local = 0b11, focused = true): Recorder => {
+      const world = makeWorld(fam(0, rank));
+      world.players[0].focused = focused;
       const rec = recorder();
       drawSpreadOverhauls(frame(world, rec, local));
       expectTranslucent(rec);
-      return rec.strokes;
+      return rec;
     };
-    expect(count(fam(0, 1), 0b11)).toBe(2);
-    expect(count(fam(0, 2), 0b11)).toBe(3);
-    expect(count(fam(0, 3), 0b11)).toBe(4);
-    expect(count(fam(0, 3), 0b10)).toBe(0);
+    const choke = draw(1);
+    expect(choke.arcs).toEqual([]);
+    const params = WEAPON_UPGRADES.wu_spread_buckshot_1.params;
+    const halfAngle = (params.coneAng! * Math.PI) / 1024;
+    expect(choke.lineEnds[0]![1] / 2).toBeCloseTo(300 - Math.cos(halfAngle) * params.nearRangeFx! / FX_SCALE);
+    expect(choke.lineEnds.at(-1)![1] / 2).toBeCloseTo(300 - Math.cos(halfAngle) * params.rangeFx! / FX_SCALE);
+    const pressure = draw(2);
+    const breach = draw(3);
+    expect(pressure.arcs).toEqual([[270, 600, 2 * WEAPON_UPGRADES.wu_spread_buckshot_2.params.closeRangeFx! / FX_SCALE]]);
+    expect(breach.arcs).toEqual([[270, 600, 2 * WEAPON_UPGRADES.wu_spread_buckshot_3.params.closeRangeFx! / FX_SCALE]]);
+    expect(pressure.colors.at(-1)).toBe(RUNTIME_COLORS.sparkHot.color);
+    expect(breach.colors.at(-1)).toBe(RUNTIME_COLORS.empRingCore.color);
+    expect(draw(3, 0b10).strokes).toBe(0);
+    expect(draw(3, 0b11, false).strokes).toBe(0);
   });
 
   it('the Breach slug draws a streak and two rings; banked pellets draw one hot ring per bounce', () => {

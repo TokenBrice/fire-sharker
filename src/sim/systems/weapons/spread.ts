@@ -3,9 +3,9 @@
  * (docs/plans/overhauls-v3.md §4; v3 costs removed by docs/plans/overhauls-v4.md §3).
  *
  *   BUCKSHOT   (FOCUS)  I Choke (focus form: focus chokes the fan to 10°, +60% within 64 px of the target's hull;
- *                       choked pellets fizzle past 120 px) → II Overpressure (focused hits within 64 px, the Breach
+ *                       choked pellets fizzle past 120 px) → II Overpressure (focused hits within 96 px, the Breach
  *                       slug included, JAM for 90 t and shove air back, 12 px per full volley) → III Breach Cannon
- *                       (focused with a target ahead within 96 px: one ×3 armor-breaking slug whose overkill carries
+ *                       (focused with an aligned target within 96 px: one ×3 armor-breaking slug whose overkill carries
  *                       into the next part; the unfocused fan is the plain fan).
  *   SLIPSTREAM (FLIGHT) I Kinetic Fan (the outer half of the unfocused fan's strafe-side wing leans into the strafe,
  *                       graded out to 35° on the outermost pellet; the spears, the inner pellets and the trailing wing
@@ -59,7 +59,6 @@ import {
   scaleBps,
 } from '@sim/math/fixed';
 import { SLOW_FIELD_KIND, type EnemySlot } from '@sim/state/pools';
-import type { WorldState } from '@sim/state/world';
 import { pushSlowField } from '../overhaulCore';
 import {
   FAMILY_FLIGHT,
@@ -239,26 +238,31 @@ function breachSlugDamageBps(tables: V07WeaponTables): number {
   return spreadParams(tables, FAMILY_FOCUS, 3).nearDamageBps ?? BPS_ONE;
 }
 
-/**
- * Breach Cannon target: the nearest live on-screen enemy (boss parts included) strictly ahead of (`xFx`, `yFx`)
- * within `radiusFx` — the `findEnemyNear` filter restricted to `e.y < yFx`, so a unit behind the plane never
- * hides a target ahead of it.
- */
-function breachTargetAhead(world: WorldState, xFx: number, yFx: number, radiusFx: number): EnemySlot | null {
-  let best: EnemySlot | null = null;
-  let bestDistSq = 0;
-  for (const e of world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || e.y >= yFx) continue;
+/** Fuse only if the target is in the trigger circle and the straight slug can actually hit its hull. */
+function canBreach(tables: V07WeaponTables, tierDef: WeaponTierDef, geo: BossHitGeometry): boolean {
+  if (geo.ty >= geo.cy || absInt(geo.tx - geo.cx) > BREACH_SLUG_RADIUS_FX + geo.tr) return false;
+  if (!fxWithinRadius(geo.cx, geo.cy, geo.tx, geo.ty, breachRangeFx(tables) + geo.tr)) return false;
+  const centre = tierDef.emitters[0]!;
+  const reach = laneCenterReachFx(breachSlugRangeFx(tables, centre), centre.speedFx, 0, BREACH_SLUG_RADIUS_FX);
+  return laneHitsTarget(geo.cx, geo.cy - centre.muzzleOffsetFx, ANGLE_UP, BREACH_SLUG_RADIUS_FX, reach, geo);
+}
+
+const BREACH_GEO: BossHitGeometry = { cx: 0, cy: 0, tx: 0, ty: 0, tr: 0 };
+
+/** Any eligible hull can trigger fusion. A nearer off-axis enemy must not hide an aligned one. */
+function hasBreachTarget(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tierDef: WeaponTierDef): boolean {
+  BREACH_GEO.cx = p.x;
+  BREACH_GEO.cy = p.y;
+  for (const e of ctx.world.pools.enemies) {
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) continue;
     if (e.bossPartId === null && !e.shutterOpen) continue;
     if (e.y < 0 || e.y > PLAYFIELD_H_FX || e.x < 0 || e.x > PLAYFIELD_W_FX) continue;
-    if (radiusFx > 0 && !fxWithinRadius(xFx, yFx, e.x, e.y, radiusFx + e.radiusFx)) continue;
-    const distSq = fxDistSq(e.x - xFx, e.y - yFx);
-    if (best === null || distSq < bestDistSq) {
-      best = e;
-      bestDistSq = distSq;
-    }
+    BREACH_GEO.tx = e.x;
+    BREACH_GEO.ty = e.y;
+    BREACH_GEO.tr = e.radiusFx;
+    if (canBreach(ctx.tables, tierDef, BREACH_GEO)) return true;
   }
-  return best;
+  return false;
 }
 
 /** Σ `damageSub × count` of the tier volley (the Breach slug and the normalized side effects). */
@@ -636,18 +640,6 @@ function breachSlugVolleySub(tables: V07WeaponTables, tierDef: WeaponTierDef): n
   return scaleBps(tierTotalSub(tierDef), breachSlugDamageBps(tables)) * BPS_ONE;
 }
 
-/**
- * Geometric Breach slug expectation (−1 when the slug would not fire at this part alone): the ×3 slug on the
- * straight-ahead lane in breach range. A real slug hit never comes here (see `bossVolleyExpectation`).
- */
-function breachSlugExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, geo: BossHitGeometry): number {
-  if (geo.ty >= geo.cy || !fxWithinRadius(geo.cx, geo.cy, geo.tx, geo.ty, breachRangeFx(tables) + geo.tr)) return -1;
-  const centre = tierDef.emitters[0]!;
-  const reach = laneCenterReachFx(breachSlugRangeFx(tables, centre), centre.speedFx, 0, BREACH_SLUG_RADIUS_FX);
-  if (!laneHitsTarget(geo.cx, geo.cy - centre.muzzleOffsetFx, ANGLE_UP, BREACH_SLUG_RADIUS_FX, reach, geo)) return 0;
-  return breachSlugVolleySub(tables, tierDef);
-}
-
 /** Declared condition swing (`Σ peak − Σ floor`, bps) of the owned ranks of `family`. */
 function familySwingBps(tables: V07WeaponTables, mask: number, family: number): number {
   let swing = 0;
@@ -700,11 +692,9 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     volley.volleyOrdinal = p.volleyCounter;
     SPREAD_BEHAVIOR.planVolley(ctx.tables, p, tierDef, volley);
     FIRE_MODS.moving = p.stillTicks === 0 ? BPS_ONE : 0;
-    if (p.focused && volley.rank0 >= 3) {
-      if (breachTargetAhead(ctx.world, p.x, p.y, breachRangeFx(ctx.tables)) !== null) {
-        fireBreachSlug(ctx, p, tierDef, params.dmgBps, params.extraPierce, params.ordnanceBreaker);
-        return;
-      }
+    if (p.focused && volley.rank0 >= 3 && hasBreachTarget(ctx, p, tierDef)) {
+      fireBreachSlug(ctx, p, tierDef, params.dmgBps, params.extraPierce, params.ordnanceBreaker);
+      return;
     }
     FIRE_MODS.tables = ctx.tables;
     FIRE_MODS.tier = tierDef;
@@ -723,7 +713,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
   },
 
   onShotHit(ctx, p, shot, enemy) {
-    // Overpressure: focused hits (choked pellets and the Breach slug) within 64 px of the target's hull JAM it (boss
+    // Overpressure: focused hits (choked pellets and the Breach slug) within 96 px of the target's hull JAM it (boss
     // parts by the JAM rule; cores never) and shove stage air along the flight, 12 px per full volley (a slug is one).
     if (!shot.firedFocused || !isPrimary(shot)) return;
     if (ownedRank(shot.upgradeMask, FAMILY_FOCUS) < 2) return;
@@ -843,12 +833,10 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
   bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, shotClass, leanAng) {
     if (mask === 0) return fanVolleyExpectation(tierDef, BPS_ONE, BPS_ONE, 0, geo);
     if (focused && ownedRank(mask, FAMILY_FOCUS) >= 3) {
-      // A real hit models the volley that flew: whatever triggered it (this part or a stage add within 96 px), a slug
-      // hit is the whole ×3 slug and a pellet hit is the choked fan. Geometric queries pick by this part's range.
-      if (shotClass === BREACH_SLUG_CLASS) return breachSlugVolleySub(tables, tierDef);
-      if (shotClass === undefined) {
-        const slug = breachSlugExpectation(tables, tierDef, geo);
-        if (slug >= 0) return slug;
+      // A real hit models the volley that flew, even when another enemy triggered the slug.
+      // Geometric queries use the same fusion test as live fire against this part alone.
+      if (shotClass === BREACH_SLUG_CLASS || (shotClass === undefined && canBreach(tables, tierDef, geo))) {
+        return breachSlugVolleySub(tables, tierDef);
       }
     }
     return cardFanExpectation(tables, tierDef, mask, focused, geo, leanAng ?? 0);
