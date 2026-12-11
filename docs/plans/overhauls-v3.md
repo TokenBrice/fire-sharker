@@ -1,6 +1,6 @@
 # Overhauls v3 — Harder Bonuses, Real Costs
 
-Status: owner-approved 2026-12-10 (card table approved as written; costs "alright"; boss floor 0.85×). Branch: `refit-v2`. Builds on [refit-v2.md](refit-v2.md) and supersedes its §6 card table. Owner feedback: Modules land, Overhauls still feel minor — go harder on bonuses and tradeoffs so upgrades are gameplay-defining.
+Status: owner-approved 2026-12-10 (card table approved as written; costs "alright"; boss floor 0.85×). **Costs and floors superseded by [Overhauls v4](overhauls-v4.md) (D-077, 2026-12-11)**; the bonuses, families and two-state calibration below still apply. Branch: `refit-v2`. Builds on [refit-v2.md](refit-v2.md) and supersedes its §6 card table. Owner feedback: Modules land, Overhauls still feel minor — go harder on bonuses and tradeoffs so upgrades are gameplay-defining.
 
 ## 1. Rules (D-076 supersedes D-032)
 

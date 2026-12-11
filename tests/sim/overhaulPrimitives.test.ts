@@ -1120,7 +1120,7 @@ describe('1B smoke — 45 Overhauls across Lv 1..6 emit finite integer shots', (
           expect(overhauled.dpsSub, `${weaponId} Lv${level} mask ${mask}`).toBeLessThanOrEqual(overhauled.budgetSub);
           // Sanity: no legal build collapses single-target boss DPS. This harness fires raw volleys without the boss
           // calibration, so Overhauls v3 costs show here at full strength (Torch unfocused Heat × Aegis Ring = 0.8 × 0.75
-          // = 0.60×); the calibrated [0.85×, 1.60×] band is `tests/sim/v07Balance.test.ts`'s job (D-076).
+          // = 0.60×); the calibrated [1.00×, 1.60×] band is `tests/sim/v07Balance.test.ts`'s job (D-077).
           expect(overhauled.dpsSub, `${weaponId} Lv${level} mask ${mask}`).toBeGreaterThanOrEqual(baseline.dpsSub * 0.5);
         }
       }
@@ -1160,7 +1160,7 @@ describe('W8a — two-state boss target (floor → peak by condition, D-076)', (
     ),
   );
 
-  it('the sim band clamps are the value twins of the content band [0.85×, 1.60×]', () => {
+  it('the sim band clamps are the value twins of the content band [1.00×, 1.60×]', () => {
     expect(OVERHAUL_BOSS_TARGET_MIN_BPS).toBe(OVERHAUL_BOSS_BAND_MIN_BPS);
     expect(OVERHAUL_BOSS_TARGET_MAX_BPS).toBe(OVERHAUL_BOSS_BAND_MAX_BPS);
     expect([OVERHAUL_BOSS_TARGET_MIN_BPS, OVERHAUL_BOSS_TARGET_MAX_BPS]).toEqual([10_000, 16_000]);

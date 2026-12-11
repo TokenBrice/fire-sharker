@@ -240,7 +240,7 @@ export interface TtkInput {
   readonly arcadePure?: boolean;
   readonly threatRank?: number;
   readonly pilots?: TtkPilotMode;
-  /** `1 + Σ bossFloorDeltaBps` (or `Σ bossPeakDeltaBps`) of the picked Overhauls (`K_OVERHAUL_NONE` = 1.0 = no Overhauls; band `[0.85, 1.60]`). */
+  /** `1 + Σ bossFloorDeltaBps` (or `Σ bossPeakDeltaBps`) of the picked Overhauls (`K_OVERHAUL_NONE` = 1.0 = no Overhauls; band `[1.00, 1.60]`). */
   readonly overhaulK?: number;
   readonly coreArmor?: CoreArmorMode;
 }

@@ -388,7 +388,7 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
     expect([OVERHAUL_BOSS_BAND_MIN_BPS, OVERHAUL_BOSS_BAND_MAX_BPS]).toEqual([10_000, 16_000]);
   });
 
-  it('every legal 5-pick end build (5 planes × 12) declares floor and peak K inside [0.85, 1.60] and the live targets never exceed them', () => {
+  it('every legal 5-pick end build (5 planes × 12) declares floor and peak K inside [1.00, 1.60] and the live targets never exceed them', () => {
     for (const weaponId of ALL_5_WEAPON_IDS) {
       const masks = reachableMasks(weaponId, 5);
       expect(masks, weaponId).toHaveLength(12);
