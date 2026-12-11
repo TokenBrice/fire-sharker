@@ -87,7 +87,6 @@ import {
   ORBIT_HIT_DAMAGE_BPS,
   SEEKER_BASE_TURN_ANG,
   SEEKER_WING_POD_OFFSET_X_FX,
-  countPilotOrbiters,
   emitTierVolley,
   spawnOrbiter,
   spawnShotAt,
@@ -166,7 +165,6 @@ const INTERCEPT_TURN_ANG = 48;
 const ROD_PROC_KEY = 3;
 /** Escort Ring drones persist 10 s; one is topped up per tick while the ring is short. */
 const ESCORT_DRONE_LIFETIME_TICKS = 600;
-const ESCORT_DRONE_KIND = 0;
 const CRUISE_SHOT_CLASS = 3;
 const SHRED_STACK_MASK = 15;
 const SHRED_UID_SCALE = 16;
@@ -728,6 +726,59 @@ function spawnEscortMicro(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, tie
   shot.retargetTimerTicks = 0;
 }
 
+/** Distribute the partner's share around the ring (three of six takes every other slot). */
+function escortCenter(slot: number, cap: number, partnerCount: number, partner: number): number {
+  return (slot * partnerCount) % cap < partnerCount ? partner : ORBIT_CENTER.OWNER;
+}
+
+/** The ORBIT kind (shotClass) is the drone's permanent slot. Only the centre changes on a split or rejoin. */
+function stepEscortRing(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
+  const world = ctx.world;
+  const prm = cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, 3);
+  const cap = prm.orbitCap ?? 6;
+  const owner = world.players[p.pilot];
+  const partner = world.players[p.pilot === 0 ? 1 : 0];
+  const guard =
+    owner.status === 'Alive' &&
+    partner.active &&
+    partner.status === 'Alive' &&
+    fxWithinRadius(owner.x, owner.y, partner.x, partner.y, prm.partnerRangeFx ?? 24_576);
+  const partnerCount = guard ? (prm.partnerOrbitCount ?? 3) : 0;
+
+  let occupied = 0;
+  let phase = 0;
+  for (const drone of world.pools.playerShots) {
+    if (!drone.active || drone.pilot !== p.pilot || drone.shotBehavior !== SHOT_BEHAVIOR.ORBIT) continue;
+    const slot = drone.shotClass;
+    // The shared orbit step would retire this drone before moving it. Free the slot in time for this tick's refill.
+    if (drone.ageTicks >= drone.maxAgeTicks) {
+      drone.active = false;
+      continue;
+    }
+    // Any survivor gives the same pre-step phase, including after hit-stop when world.tick kept advancing.
+    if (occupied === 0) phase = drone.orbitAngleAng - divTrunc(1024 * slot, cap);
+    occupied |= 1 << slot;
+    drone.orbitCenterPilot = escortCenter(slot, cap, partnerCount, partner.pilot);
+  }
+
+  if (owner.status !== 'Alive' || occupied === (1 << cap) - 1) return;
+  let slot = 0;
+  while ((occupied & (1 << slot)) !== 0) slot += 1;
+  let tierTotal = 0;
+  for (const em of getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel).emitters) tierTotal += em.damageSub * em.count;
+  const drone = spawnOrbiter(
+    ctx, p, prm.orbitRadiusFx ?? 6_144, prm.orbitAngVelAng ?? 12,
+    scaleBps(tierTotal, ORBIT_HIT_DAMAGE_BPS), ESCORT_DRONE_LIFETIME_TICKS, true, slot,
+  );
+  if (drone === null) return;
+  drone.orbitAngleAng = (phase + divTrunc(1024 * slot, cap)) & ANGLE_MASK;
+  drone.orbitCenterPilot = escortCenter(slot, cap, partnerCount, partner.pilot);
+  // Start interpolation at this slot's previous position, including when replacing a partner guard.
+  const center = drone.orbitCenterPilot === ORBIT_CENTER.OWNER ? owner : partner;
+  drone.x = center.prevX + fxMul(fxCos(drone.orbitAngleAng), drone.orbitRadiusFx);
+  drone.y = center.prevY + fxMul(fxSin(drone.orbitAngleAng), drone.orbitRadiusFx);
+}
+
 /** Escort Ring orbiter touch: JAM the stage enemy (drones never hit boss parts). */
 function ringJam(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, _shot: V07ShotSlotView, e: EnemySlot): void {
   if (e.bossPartId !== null || ownedRank(p.upgradeMask, FAMILY_ROLE) < 3) return;
@@ -912,30 +963,7 @@ export const SEEKER_BEHAVIOR: WeaponBehaviorHandler = {
       pushSlowField(world, SLOW_FIELD_KIND.SEGMENT, p.x - PICKET_SCREEN_HALF_FX, y, p.x + PICKET_SCREEN_HALF_FX, y, PICKET_SCREEN_RADIUS_FX, escort?.slowScaleBps ?? PICKET_SLOW_BPS, p.pilot);
     }
 
-    if (rankEscort >= 3) {
-      // Escort Ring: top the ring up one drone per tick (around the plane, never a Phantom Echo); 3 guard the partner.
-      const prm = cardParams(ctx.tables, 'wpn_seeker', FAMILY_ROLE, 3);
-      const cap = prm.orbitCap ?? 6;
-      if (world.players[p.pilot].status === 'Alive' && countPilotOrbiters(ctx, p.pilot) < cap) {
-        let tierTotal = 0;
-        for (const em of getWeaponTier(ctx.tables.weapons[p.weaponId], p.weaponLevel).emitters) tierTotal += em.damageSub * em.count;
-        spawnOrbiter(ctx, p, prm.orbitRadiusFx ?? 6_144, prm.orbitAngVelAng ?? 12, scaleBps(tierTotal, ORBIT_HIT_DAMAGE_BPS), ESCORT_DRONE_LIFETIME_TICKS, true, ESCORT_DRONE_KIND);
-      }
-      const partner = world.players[p.pilot === 0 ? 1 : 0];
-      const guard =
-        world.players[p.pilot].status === 'Alive' &&
-        partner.active &&
-        partner.status === 'Alive' &&
-        fxWithinRadius(p.x, p.y, partner.x, partner.y, prm.partnerRangeFx ?? 24_576);
-      let k = 0;
-      const partnerCount = prm.partnerOrbitCount ?? 3;
-      for (const s of world.pools.playerShots) {
-        const orbiter = s as V07ShotSlotView;
-        if (!orbiter.active || orbiter.pilot !== p.pilot || orbiter.shotBehavior !== SHOT_BEHAVIOR.ORBIT) continue;
-        orbiter.orbitCenterPilot = guard && k < partnerCount ? partner.pilot : ORBIT_CENTER.OWNER;
-        k += 1;
-      }
-    }
+    if (rankEscort >= 3) stepEscortRing(ctx, p);
   },
 
   onGraze(ctx, p, b) {
