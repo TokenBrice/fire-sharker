@@ -1,0 +1,124 @@
+# Overhauls v4 — Big Bonuses, No Lock-In
+
+Status: owner-approved 2026-12-11 (rules and card changes approved; Focus forms kept; peak stays 1.60×). Branch: `refit-v2`. Supersedes the costs and boss floors of [overhauls-v3.md](overhauls-v3.md) §1, §2 and §4. The bonuses, the families and the two-state calibration from v3 stay.
+
+Owner feedback on v3: "we went too hard on the downsides. Let's try the other way around, with softer, lower or no downsides, so that the weapon choices enable a new playstyle but don't lock the player into one."
+
+## 1. Rules (D-077 amends D-076)
+
+| Rule | v3 (D-076) | v4 |
+| --- | --- | --- |
+| Boss band per legal end build | `[0.85×, 1.60×]`, floor and peak | `[1.00×, 1.60×]`, floor and peak. **No card makes the plane weaker than the plain weapon**, whether its condition is met or not |
+| Per-card boss floor delta | may be negative (the cost) | **≥ 0**. A card whose condition is unmet adds nothing or its unconditional share |
+| Per-card boss peak delta | as tuned | unchanged, except that peaks held down by a removed cost rise by that cost |
+| Runtime rail `OVERHAUL_BOSS_BUDGET_BPS` | 17_500 | unchanged |
+| TTK envelope | `(12, 70)` s, Classic S10 `(12, 110)` s | unchanged. Floors ≥ 1.00× can only shorten the slowest cells |
+| Stage damage | uncapped | uncapped |
+
+Unchanged:
+- no standard-bullet erasure outside bombs, slow ≥ 40% (D-070)
+- no JAM on boss cores (D-071)
+- Rail Cannon is the only core-armor bypass (D-072)
+- no shield, life or i-frame effects from Overhauls
+- Focus speed exactly 50%
+- player-fire opaque coverage ≤ 50%
+- determinism and `STATE_SCHEMA` coverage for all new state
+
+## 2. Design rules
+
+1. **Each rank adds a verb.** Rank I alone still changes how the plane plays (unchanged from v3).
+2. **Nothing is taken away.** No card lowers the other fire mode, the main weapon, its reach, or damage while standing still, unfocused or outside a window. Orbiters, nodes, anchors and drones come on top of the full main weapon.
+3. **Focus forms are toggles, not costs.** A few Focus verbs reshape the *focused* shot (Choke, Collimator, Dragon Core, Laser Guidance). Focus is a free hold, so releasing it gives the plain weapon back on the next volley.
+4. **Conditions ramp, never reset.** Effects charged by Focus (Heat, the Rail slug, Dragon Breath) cool or pause when you let go; they never drop to zero on one release. Targeting effects (Beacon, marks) are preferences, never exclusive.
+5. **Conditions raise the ceiling, never lower the floor.** A player who ignores a card's condition plays the plain weapon plus that card's unconditional bonus (boss ≥ 1.00×). A player who plays to it reaches the v3 peaks (up to 1.60×).
+6. Stage bonuses stay big (+50% to +200%, multi-second JAMs, screen-wide effects). Family grammar kept (D-069): 0 FOCUS · 1 FLIGHT · 2 ROLE. No new buttons.
+
+The choice between cards is now about which new playstyle you want, with no penalty attached. Stage-control capstones (orbiters, webs, walls) add little boss damage; damage capstones add the big conditional peaks.
+
+## 3. What changes, card by card
+
+"Bonus" is unchanged from v3 unless noted. Boss figures are the Capstone build's floor → peak target, measured over the legal end builds; seats tune inside them.
+
+### FS-2 Cyan Shrike (`wpn_spread`)
+
+| Card | v3 cost or lock-in | v4 |
+| --- | --- | --- |
+| BUCKSHOT I · Choke | Focused pellets fizzle past 120 px | Focus form, kept |
+| BUCKSHOT III · Breach Cannon | Unfocused fan −30% | **Removed.** Boss 0.95 → 1.60 becomes **1.00 → 1.60** |
+| SLIPSTREAM I · Kinetic Fan | Standing still: pellets −25% | **Removed** |
+| SLIPSTREAM III · Slipstream Blades | Main fan −35%; blades never hit bosses | **Fan cost removed**; blades stay stage-only. Boss 0.85 → 1.05 becomes **1.00 → ~1.10** |
+| FLAK I · Flak Screen | A pellet that airbursts on ordnance is spent | **A pellet airbursts once and flies on**, so ordnance no longer eats boss damage |
+| FLAK II · Flak Puffs | Pellet reach −20% | **Removed** |
+| FLAK III · Flak Curtain | Pellets stop at 192 px to form the line; boss 0.85 → 1.10 | **Pellets keep full reach**; the line plants where they cross 192 px. Boss **1.00 → ~1.15** |
+
+### HG-9 Torch Bulwark (`wpn_flame`)
+
+| Card | v3 cost or lock-in | v4 |
+| --- | --- | --- |
+| LANCE II · Heat Build | Releasing Focus dumps all heat; unfocused cone −20% | **Heat cools 1 step per 0.5 s unfocused** (the same rate it builds). **Cone cost removed.** Dashes and Strafe Rails still keep heat |
+| LANCE III · White Heat | Same as II | Same as II: a 1 s dodge costs 2 of 8 steps. Boss 0.95 → 1.55 becomes **1.00 → 1.55** |
+| NAPALM I · Scorched Earth | Flame reach −15% | **Removed** |
+| NAPALM II · Slag Anchors | Hold still 20 t to plant | **Hold still or hold Focus 20 t to plant**, so you can plant while strafing slowly |
+| NAPALM III · Firewall | Only plants while still (turret play) | Plants as II. Boss 0.90 → 1.45 becomes **1.00 → 1.45** |
+| BACKDRAFT III · Thermal Aegis Ring | Forward cone −25% | **Removed.** Boss 0.85 → 1.00 becomes **1.00 → ~1.05** |
+
+### PL-7 Prism Lancer (`wpn_beam`)
+
+| Card | v3 cost or lock-in | v4 |
+| --- | --- | --- |
+| RAILBEAM I · Collimator | One lane while focused | Focus form, kept |
+| RAILBEAM III · Rail Cannon | Rail −30% while charging; charge resets when Focus breaks | **Charging cost removed. Releasing Focus pauses the charge** (the slug still needs 60 t of Focus). Boss **floor ≥ 1.00 → 1.60** |
+| REFRACTION I · Strafe Prism | Still and unfocused: beam −20% | **Removed** |
+| ARC I · Tesla Link | Main beam −20% | **Removed** |
+| ARC III · Tesla Web | Main beam −35% | **Removed** |
+
+The Lancer's boss floors are already 1.245–1.265× (the TTK ceiling forced them up in v3), so its v3 costs only touched stage enemies. Its boss numbers barely move.
+
+### VX-5 Volt Wasp (`wpn_seeker`)
+
+| Card | v3 cost or lock-in | v4 |
+| --- | --- | --- |
+| GUIDANCE I · Laser Guidance | Focused missiles don't home | Focus form, kept, **but a missile that reaches an empty reticle homes normally** |
+| GUIDANCE III · Designator Beacon | While a beacon lives, missiles ignore everything else | **Missiles prefer the beacon**: it wins homing whenever it is in reach, and they home normally otherwise |
+| STATIC III · Lightning Rod | Missiles home only onto marked targets | **Removed.** Marks still draw homing (STATIC I) |
+| ESCORT I · Interceptor Micros | Missiles −15% | **Removed** |
+| ESCORT III · Escort Ring | Main salvo −30% | **Removed.** Boss **floor ≥ 1.00 → ~1.05** |
+
+The Wasp's floors are already ≥ 1.05× (every card +500 in v3), so its v3 costs only touched stage enemies.
+
+### MK-I Fire Shark (`wpn_flamer`)
+
+| Card | v3 cost or lock-in | v4 |
+| --- | --- | --- |
+| DRAGON I · Dragon Core | No flank coverage while focused | Focus form, kept |
+| DRAGON III · Dragon Breath | Core −20% between breaths; the 1 s charge resets on release | **Cost removed. Releasing Focus pauses the breath charge.** Boss 0.90 → 1.55 becomes **1.00 → 1.55** |
+| HYDRA I · Hydra Steering | Still: flanks −20% | **Removed** |
+| HYDRA III · Fire-Ring Whirls | Forward core −30% | **Removed.** Boss 0.85 → 1.05 becomes **1.00 → ~1.10** |
+| NOVA I · White-Hot | Flames −10% outside White-Hot | **Removed** |
+| NOVA III · Solar Flare | Same −10% | **Removed.** Boss 0.90 → 1.45 becomes **1.00 → 1.45** |
+
+Cards not listed keep their v3 text and numbers.
+
+## 4. Contract for the weapon seats
+
+The v3 seat contract ([overhauls-v3.md §3](overhauls-v3.md#w8b-seat-contract)) still holds. In addition:
+
+1. **Remove each cost everywhere it lives.** That means the real volley in `fire`, the `bossVolleyExpectation` model of that volley, and the condition stamp that carried it to the floor. A cost left in the volley but dropped from `E` doubles back on bosses through calibration.
+2. **Declare `bossFloorDeltaBps ≥ 0` on every card.** Keep `bossPeakDeltaBps`, except that a peak held down by a removed cost rises by that cost. Keep `10_000 + Σ peak ≤` the weapon ceiling. Update your rows of `EXPECTED_BOSS_DELTAS` in `tests/content/v07Catalog.test.ts`.
+3. **Measured floors must reach 1.00×.** Run `pnpm exec vitest run tests/sim/v07Balance.test.ts -t "wpn_<w>: every legal"` and read the minimum ratio for your weapon. The gate still allows 0.85× until the integrator raises it, so check the number yourself. Where geometry leaves a cell under 1.00× (fringe parts, two-target cells), raise that family's floor by the shortfall instead of letting it sit under the plain weapon.
+4. **Soft conditions** (heat cooling, paused charges, beacon preference, still-or-Focus planting) are new state only where a register is not already there. Cover any new field in `STATE_SCHEMA`, reset it on pool init and on a downed pilot, and keep determinism.
+5. **Rewrite the card text** to drop the cost and describe the soft rule. Stay inside the [card text limits](overhauls-v3.md#card-text-limits) (`title · subtitle` ≤ 34 characters, summary ≤ 95) and run `tests/content/refitCardText.test.ts`.
+6. Do not touch `OVERHAUL_BOSS_BAND_MIN_BPS`, the TTK helpers or another weapon's files. The integrator raises the band after every seat lands.
+
+## 5. Waves
+
+| Wave | Seat | Branch | Owns |
+| --- | --- | --- | --- |
+| W10a | WS / WF / WB / WW / WK | `refit-v2-w10-<weapon>` | the weapon's `src/content/overhauls/<w>.ts`, `src/sim/systems/weapons/<w>.ts`, `src/render/overhauls/<w>.ts` (only where a removed cost or soft rule was drawn), `tests/sim/overhauls/<w>.test.ts`, its `v07Catalog` rows |
+| W10b | Integrator | `refit-v2` | merge; raise `OVERHAUL_BOSS_BAND_MIN_BPS` to 10_000 and the matching `v07Catalog` / `v07TtkEnvelope` / `ttkEnvelope` pins; TTK extremes; re-freeze; D-077 in `docs/decisions.md`; `CORE_DESIGN.md` §4.3 and principle 3; `ARCHITECTURE.md`; `verify:v1`; full Chromium E2E; the opt-in bot gates; council review; fixes; fast-forward local `main` |
+
+## 6. Integration log
+
+| Step | SHA | Notes |
+| --- | --- | --- |
+| Plan | this commit | Approved: floor 1.00×, no costs, soft conditions, Focus forms kept, peak 1.60× |
