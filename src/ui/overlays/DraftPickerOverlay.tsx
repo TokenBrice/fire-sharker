@@ -4,7 +4,7 @@
 // Reroll on Module / Crate steps only, an inline 306 px 2×3 SWAP drawer when a 7th module arrives, a
 // `READY — WAITING` pane when one co-op pilot finishes early and a `BENCHED` pane for `SittingOut` /
 // `Eliminated` pilots (zero dispatch). Geometry is pinned by `refitModel.REFIT_LAYOUT_PX` (2P ≤ 512 px).
-import { useMemo, useRef, type CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import type { CoopInputBannerState } from '@app/hudStore';
 import { SYSTEM_MODULES } from '@content/systemModules';
 import type { DraftAction, RefitOfferState } from '@content/v07SimTypes';
@@ -63,7 +63,7 @@ function layoutVars(view: RefitBayView): CSSProperties {
 
 export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
   const { offer, pilots, onDraftAction, onBlocked, enabled = true } = props;
-  const view = useMemo(() => buildRefitBayView(offer, pilots), [offer, pilots]);
+  const view = useMemo(() => buildRefitBayView(offer, pilots, props.localPilot), [offer, pilots, props.localPilot]);
   const coop = view.mode === 'coop';
   const bindings = useMemo<Readonly<Record<PlayerSlot, CoopNavBinding>>>(
     () => {
@@ -90,6 +90,10 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
   });
   const modalRef = useRef<HTMLDivElement | null>(null);
   useModalFocusTrap(modalRef, enabled && offer.active);
+  const localStep = view.layout === 'solo' ? view.pilots[props.localPilot ?? 0]?.nav.key : undefined;
+  useLayoutEffect(() => {
+    if (modalRef.current) modalRef.current.scrollTop = 0;
+  }, [localStep]);
 
   if (!offer.active) return null;
 
@@ -97,7 +101,7 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
     <div className="fs-rb-backdrop">
       <div
         ref={modalRef}
-        className={cx('fs-rb', props.localPilot !== undefined ? 'is-solo' : `is-${view.mode}`, view.waiting && 'is-waiting')}
+        className={cx('fs-rb', `is-${view.layout}`, view.waiting && 'is-waiting')}
         role="dialog"
         aria-modal="true"
         aria-label="Refit Bay"
@@ -112,7 +116,7 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
         </header>
         <div className="fs-rb-body">
           {view.pilots.filter((_, index) => props.localPilot === undefined || props.localPilot === index).map((pv) => (
-            <PilotPane key={pv.slot} pv={pv} coop={coop} cursor={pv.slot === 'p1' ? nav.p1 : nav.p2} />
+            <PilotPane key={pv.slot} pv={pv} coop={coop} stacked={view.layout === 'coop'} cursor={pv.slot === 'p1' ? nav.p1 : nav.p2} />
           ))}
         </div>
         <footer className="fs-rb-prompt" data-testid="refit-prompt">
@@ -153,7 +157,12 @@ function Stepper({ steps, coop }: { readonly steps: readonly StepperStepView[]; 
   );
 }
 
-function PilotPane({ pv, coop, cursor }: { readonly pv: RefitPilotView; readonly coop: boolean; readonly cursor: PilotPaneCursor }) {
+function PilotPane({ pv, coop, stacked, cursor }: {
+  readonly pv: RefitPilotView;
+  readonly coop: boolean;
+  readonly stacked: boolean;
+  readonly cursor: PilotPaneCursor;
+}) {
   const pane = pv.pane;
   return (
     <section
@@ -186,7 +195,7 @@ function PilotPane({ pv, coop, cursor }: { readonly pv: RefitPilotView; readonly
                 data-testid={`refit-card-${pv.slot}-${i}`}
                 onClick={() => cursor.activate(i)}
               >
-                {card.kind === 'overhaul' ? <OverhaulCard card={card} coop={coop} /> : <ModuleCard card={card} coop={coop} />}
+                {card.kind === 'overhaul' ? <OverhaulCard card={card} stacked={stacked} /> : <ModuleCard card={card} stacked={stacked} />}
               </button>
             ))}
           </div>
@@ -206,7 +215,7 @@ function PilotPane({ pv, coop, cursor }: { readonly pv: RefitPilotView; readonly
           )}
         </>
       )}
-      {pane.kind === 'swap' && <SwapDrawer slot={pv.slot} incoming={pane.incoming} bays={pane.bays} cursor={cursor} coop={coop} />}
+      {pane.kind === 'swap' && <SwapDrawer slot={pv.slot} incoming={pane.incoming} bays={pane.bays} cursor={cursor} />}
       {pane.kind === 'ready' && (
         <div className="fs-rb-banner is-ready" data-testid={`refit-ready-${pv.slot}`}>
           {coop ? 'READY — WAITING' : 'READY'}
@@ -226,8 +235,13 @@ function cursorClass(slot: 'p1' | 'p2', cursor: PilotPaneCursor, i: number): str
   return cursor.active && cursor.index === i && `has-cursor cursor-${slot}`;
 }
 
-function OverhaulCard({ card, coop }: { readonly card: OverhaulCardView; readonly coop: boolean }) {
+function OverhaulCard({ card, stacked }: { readonly card: OverhaulCardView; readonly stacked: boolean }) {
   const iconSrc = REFIT_OVERHAUL_ICONS[card.id];
+  const nextRank = card.nextRank && (
+    <span className={cx('fs-rb-next', !stacked && 'fs-v8-rb-delta')}>
+      <span>NEXT → </span>{card.nextRank}
+    </span>
+  );
   const titleEl = (
     <span className="fs-rb-card-title">
       {card.title}
@@ -245,29 +259,19 @@ function OverhaulCard({ card, coop }: { readonly card: OverhaulCardView; readonl
         </span>
         <span className="fs-rb-rank">RANK {card.rankNumeral}</span>
         {card.isCapstone && <span className="fs-rb-badge is-capstone">CAPSTONE</span>}
-        <span className="fs-rb-prim">{card.primitiveLabel}</span>
+        {stacked && nextRank}
       </span>
-      {!coop && titleEl}
+      {!stacked && titleEl}
       <span className="fs-v8-rb-main">
         <span className={cx('fs-v8-rb-icon', card.isCapstone && 'is-capstone')} aria-hidden="true">
           <img src={iconSrc} alt="" width={28} height={28} decoding="async" data-icon-id={card.id} />
         </span>
         <span className="fs-v8-rb-copy">
-          {coop && titleEl}
+          {stacked && titleEl}
           <span className="fs-rb-card-sum">{card.summary}</span>
         </span>
       </span>
-      <span className="fs-v8-rb-delta" aria-hidden="true">
-        <StatBar
-          compact
-          label="FAMILY"
-          segments={3}
-          value={card.rank - 1}
-          preview={card.rank}
-          valueText={card.isCapstone ? 'MAX' : `+1 RK`}
-          tone="emerald"
-        />
-      </span>
+      {!stacked && nextRank}
     </>
   );
 }
@@ -292,28 +296,31 @@ function StatRows({ stats }: { readonly stats: readonly StatDeltaView[] }) {
   );
 }
 
-function ModuleCard({ card, coop }: { readonly card: ModuleCardView; readonly coop: boolean }) {
+function ModuleCard({ card, stacked }: { readonly card: ModuleCardView; readonly stacked: boolean }) {
+  const replaces = card.replaces !== null && (
+    <span className="fs-rb-card-replaces" data-testid={`refit-replaces-${card.id}`}>
+      REPLACES {card.replaces.toUpperCase()}
+    </span>
+  );
   return (
     <>
       <span className="fs-rb-card-top">
         <span className={cx('fs-rb-badge', 'is-category', `cat-${card.category}`)}>{card.categoryBadge}</span>
       </span>
-      {!coop && <span className="fs-rb-card-title">{card.title}</span>}
-      <span className={cx('fs-rb-card-body', coop && 'is-row')}>
+      {!stacked && <span className="fs-rb-card-title">{card.title}</span>}
+      <span className={cx('fs-rb-card-body', stacked && 'is-row')}>
         <span className="fs-v8-rb-main">
           <span className={cx('fs-v8-rb-icon', `cat-${card.category}`)} aria-hidden="true">
             <img src={REFIT_MODULE_ICONS[card.id]} alt="" width={28} height={28} decoding="async" data-icon-id={card.id} />
           </span>
           <span className="fs-v8-rb-copy">
-            {coop && <span className="fs-rb-card-title">{card.title}</span>}
+            {stacked && <span className="fs-rb-card-title">{card.title}</span>}
             <span className="fs-rb-card-sum">{card.summary}</span>
-            {card.replaces !== null && (
-              <span className="fs-rb-card-replaces" data-testid={`refit-replaces-${card.id}`}>
-                REPLACES {card.replaces.toUpperCase()}
-              </span>
-            )}
+            {stacked && replaces}
           </span>
         </span>
+        {!stacked && replaces}
+        {card.pairingWarning && <span className="fs-rb-pair-warning">⚠ {card.pairingWarning}</span>}
         <StatRows stats={card.stats} />
       </span>
     </>
@@ -325,11 +332,10 @@ function SwapDrawer(p: {
   readonly incoming: ModuleCardView;
   readonly bays: readonly SwapBayView[];
   readonly cursor: PilotPaneCursor;
-  readonly coop: boolean;
 }) {
   const { slot, incoming, bays, cursor } = p;
   const focusedBay = cursor.index < bays.length ? bays[cursor.index] : undefined;
-  const warning = focusedBay?.clampWarning ?? null;
+  const warning = [focusedBay?.clampWarning, incoming.pairingWarning].filter(Boolean).join(' · ');
   return (
     <div className="fs-rb-swap" data-testid={`refit-swap-${slot}`}>
       <div className="fs-rb-swap-in">
@@ -378,12 +384,14 @@ function SwapDrawer(p: {
                 {b.stats[0].label} {b.stats[0].deltaText}
               </span>
             )}
-            {b.clampWarning !== null && <span className="fs-rb-bay-warn">⚠</span>}
+            {b.clampWarning !== null && (
+              <span className="fs-rb-bay-warn">⚠<span className="fs-rb-bay-detail"> {b.clampWarning}</span></span>
+            )}
           </button>
         ))}
       </div>
-      <div className={cx('fs-rb-swap-warn', warning !== null && 'is-on')} data-testid={`refit-swap-warn-${slot}`} role="status">
-        {warning ?? 'STATS SHOWN = CHANGE AFTER SWAP'}
+      <div className={cx('fs-rb-swap-warn', warning && 'is-on')} data-testid={`refit-swap-warn-${slot}`} role="status">
+        {warning || 'STATS SHOWN = CHANGE AFTER SWAP'}
       </div>
       <div className="fs-rb-swap-actions">
         <button

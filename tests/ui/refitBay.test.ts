@@ -25,6 +25,7 @@ import {
   stepPaneCursor,
 } from '@ui/nav/coopNav';
 import { DraftPickerOverlay } from '@ui/overlays/DraftPickerOverlay';
+import { missingGlyphs, textWidthPx } from '../content/refitCardTextFit';
 import {
   REFIT_BUDGET_HARD_PX,
   REFIT_BUDGET_STANDARD_PX,
@@ -33,6 +34,7 @@ import {
   SWAP_DRAWER_PX,
   buildRefitBayView,
   computeRefitBayHeightPx,
+  overhaulCardView,
   previewPilotStats,
   swapDrawerHeightPx,
   type RefitLayoutInput,
@@ -117,12 +119,15 @@ function mount(
   offer: RefitOfferState,
   pilots: readonly [RefitPilotInput, RefitPilotInput | null],
   coopInputStatus: { p1Source: string; p2Source: string | null } = { p1Source: 'keyboard', p2Source: null },
+  localPilot?: 0 | 1,
 ) {
   const onDraftAction = vi.fn<(pilot: 0 | 1, action: DraftAction) => void>();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
-  act(() => root!.render(createElement(DraftPickerOverlay, { offer, pilots, coopInputStatus, onDraftAction })));
+  act(() => root!.render(createElement(DraftPickerOverlay, {
+    offer, pilots, coopInputStatus, onDraftAction, ...(localPilot === undefined ? {} : { localPilot }),
+  })));
   return { c: host, onDraftAction };
 }
 
@@ -293,6 +298,61 @@ describe('Refit Bay steps, cards & reroll', () => {
     expect(cards[2]!.classList.contains('is-capstone')).toBe(true);
     expect(cards[2]!.textContent).toContain('CAPSTONE');
     expect(cards[0]!.querySelector('.fs-rb-badge.is-family')!.textContent).toBe(WEAPON_FAMILIES_BY_WEAPON.wpn_beam[0].name);
+  });
+
+  it('explains how to use Choke and previews the next action until the last pick or Capstone', () => {
+    const { c } = mount(offerOf(overhaulStep('wpn_spread')), [pilotInput('wpn_spread', []), null]);
+    const card = q(c, 'refit-card-p1-0')!;
+    expect(card.textContent).toMatch(/Focus narrows the fan.*Pellets stop at 120 px.*Release Focus for full reach/);
+    expect(card.querySelector('.fs-rb-next')!.textContent).toContain('Jam foes up close');
+    expect(c.textContent).not.toMatch(/TUNE|FUSE|\+1 RK|FAMILY/);
+    for (const families of Object.values(WEAPON_FAMILIES_BY_WEAPON)) {
+      for (const { cards } of families) {
+        for (const id of [cards[0], cards[1]]) {
+          const cue = overhaulCardView(id).nextRank!;
+          expect(cue).toBeTruthy();
+          expect(missingGlyphs(cue)).toEqual([]);
+          expect(textWidthPx('NEXT → ' + cue)).toBeLessThanOrEqual(280);
+        }
+        expect(overhaulCardView(cards[2]).nextRank).toBeNull();
+      }
+    }
+    expect(overhaulCardView('wu_spread_buckshot_2', 0b000_111_001).nextRank).toBeNull();
+  });
+
+  it.each([
+    ['sys_tac_salvage_rig', 'sys_hull_graze_battery'],
+    ['sys_hull_graze_battery', 'sys_tac_salvage_rig'],
+  ] as const)('warns before adding %s alongside %s in solo without blocking installation', (incoming, held) => {
+    const { c, onDraftAction } = mount(offerOf(moduleStep([incoming, 'sys_active_echo'])), [pilotInput('wpn_spread', [held]), null]);
+    const card = q(c, 'refit-card-p1-0')!;
+    expect(card.textContent).toContain('Graze Battery blocks charge from Salvage Rig cells.');
+    expect(c.querySelectorAll('.fs-rb-pair-warning')).toHaveLength(1);
+    click(card);
+    expect(onDraftAction).toHaveBeenCalledExactlyOnceWith(0, 'pick_0');
+  });
+
+  it('keeps both cell and resource warnings visible during a full swap', () => {
+    const modules = [...SHRIKE_FULL.slice(0, 5), 'sys_tac_salvage_rig'] as const;
+    const { c } = mount(offerOf(swapStep('sys_hull_graze_battery')), [pilotInput('wpn_spread', modules, { shieldCharges: 2 }), null]);
+    expect(q(c, 'refit-swap-warn-p1')!.textContent).toMatch(/DROPS 1 HELD SHIELD.*Graze Battery blocks charge/);
+    expect(q(c, 'refit-bay-p1-0')!.textContent).toContain('DROPS 1 HELD SHIELD');
+  });
+
+  it.each([0, 1] as const)('online pilot %i gets the full solo card width and nav, with co-op sharing intact', (localPilot) => {
+    const offer = offerOf(moduleStep(), moduleStep());
+    offer.pilots[localPilot].moduleOptions = ['sys_hull_graze_battery', 'sys_active_echo', 'sys_hull_heavy_plating'];
+    const pilot = pilotInput('wpn_spread', ['sys_tac_salvage_rig', 'sys_active_afterburner']);
+    const { c, onDraftAction } = mount(offer, [pilot, pilot], undefined, localPilot);
+    expect(q(c, 'refit-bay')!.dataset.heightPx).toBe('350');
+    expect(c.querySelectorAll('.fs-rb-pane')).toHaveLength(1);
+    expect(c.querySelectorAll('.fs-rb-card > .fs-rb-card-title')).toHaveLength(3);
+    expect(c.querySelector('.fs-rb-card-body.is-row')).toBeNull();
+    expect(c.querySelector('.fs-rb-pair-warning')).toBeNull();
+    expect(q(c, 'refit-replaces-sys_active_echo')!.textContent).toBe('REPLACES AFTERBURNER THRUSTERS');
+    tap('ArrowRight');
+    tap('Enter');
+    expect(onDraftAction).toHaveBeenCalledExactlyOnceWith(localPilot, 'pick_1');
   });
 
   it('Module step shows per-pilot Reroll with exact remaining count and disables at 0', () => {

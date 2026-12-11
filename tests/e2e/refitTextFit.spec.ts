@@ -67,8 +67,8 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
-async function openBay(page: Page, mode: Mode): Promise<void> {
-  await page.setViewportSize(VIEWPORT);
+async function openBay(page: Page, mode: Mode, viewport: { width: number; height: number } = VIEWPORT): Promise<void> {
+  await page.setViewportSize(viewport);
   await page.goto('/');
   await page.waitForFunction(() => Boolean(window.__FIRE_SHARKER__));
   await expect(page.getByTestId('flight-deck')).toBeVisible();
@@ -76,7 +76,7 @@ async function openBay(page: Page, mode: Mode): Promise<void> {
     ({ m, seg }) => {
       window.__FIRE_SHARKER__!.startDirectCombat({
         mode: m,
-        weapon: 'wpn_flame',
+        weapon: 'wpn_spread',
         ...(m === 'coop' ? { p2Weapon: 'wpn_beam' as const } : {}),
         startWeaponLevel: 3,
         seed: 0x7e47,
@@ -126,6 +126,7 @@ async function inject(
       st.moduleOptions = [...(s.mods ?? [])] as typeof st.moduleOptions;
       st.pendingSwapModuleId = (s.swap ?? null) as typeof st.pendingSwapModuleId;
       p.modules = [...(s.held ?? [])] as typeof p.modules;
+      p.shieldCharges = p.modules.includes('sys_hull_heavy_plating') ? 2 : 1;
       p.moduleRerollsRemaining = 0;
     });
     // Rejected on purpose: `swap_0` outside a SWAP / `reroll` inside one. Zero mutation, fresh snapshot.
@@ -229,6 +230,7 @@ async function measure(page: Page, mode: Mode): Promise<Measured> {
       const ctx = kind === 'module' ? `stats=${stats} replaces=${replaces}` : '';
       line(`${kind}.top`, id, card.querySelector('.fs-rb-card-top'), false, ctx);
       line(`${kind}.title`, id, card.querySelector('.fs-rb-card-title'), false, ctx);
+      line(`${kind}.next`, id, card.querySelector('.fs-rb-next'), false, ctx);
       line(`${kind}.replaces`, id, card.querySelector('.fs-rb-card-replaces'), false, ctx);
       block(`${kind}.summary`, id, card.querySelector('.fs-rb-card-sum'), card, ctx);
     }
@@ -308,3 +310,138 @@ for (const mode of ['solo', 'coop'] as const) {
     for (const id of [...OVERHAUL_IDS, ...SYSTEM_MODULE_ORDER]) expect(seen.has(id), `${mode}: ${id} rendered`).toBe(true);
   });
 }
+
+const TOUCH_SIZES = [
+  { width: 344, height: 720 },
+  { width: 390, height: 844 },
+  { width: 430, height: 932 },
+  { width: 780, height: 360 },
+  { width: 840, height: 740 },
+] as const;
+
+// Measure the actual content, including icons. Only the bay can scroll vertically. A tall
+// summary inside a 2 px flex row can pass both a button visibility check and a line count.
+async function checkTouchFit(page: Page) {
+  const problems = await page.getByTestId('refit-bay').evaluate(async (bay) => {
+    const issues: string[] = [];
+    const rect = bay.getBoundingClientRect();
+    if (rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth ||
+        bay.scrollWidth > bay.clientWidth + 1 || document.documentElement.scrollHeight > innerHeight) {
+      issues.push(`Bay ${rect.width}×${rect.height} at ${rect.x},${rect.y} with ${bay.scrollWidth - bay.clientWidth}px overflow`);
+    }
+    const icons = [...bay.querySelectorAll<HTMLImageElement>('img[data-icon-id]')];
+    await Promise.all(icons.map((img) => img.decode()));
+    const slots = bay.querySelectorAll<HTMLElement>([
+      'img[data-icon-id]', '.fs-rb-card-title', '.fs-rb-card-sum', '.fs-rb-card-replaces', '.fs-rb-next',
+      '.fs-rb-badge', '.fs-rb-pair-warning', '.fs-rb-swap-name', '.fs-rb-swap-hint', '.fs-rb-swap-warn',
+      '.fs-rb-bay-name', '.fs-rb-bay-loss', '.fs-rb-bay-warn', '.fs-rb-swap-btn', '.fs-rb-reroll',
+      '.fs-statbar-label', '.fs-statbar-value',
+    ].join(','));
+    for (const el of slots) {
+      const r = el.getBoundingClientRect();
+      const name = el.dataset.iconId ?? el.textContent;
+      if (r.width < 1 || r.height < 1 || el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) {
+        issues.push(`${name} missing or truncated in ${el.className}`);
+      }
+      if (r.left < rect.left || r.right > rect.right || r.top < rect.top - bay.scrollTop ||
+          r.bottom > rect.top + bay.scrollHeight - bay.scrollTop + bay.clientTop) {
+        issues.push(`${name} outside the scrollable area`);
+      }
+      for (let a = el.parentElement; a && a !== bay; a = a.parentElement) {
+        const style = getComputedStyle(a);
+        if (style.display === 'contents') continue; // No box to clip descendants.
+        const bounds = a.getBoundingClientRect();
+        const clippedX = style.overflowX !== 'visible' && (r.left < bounds.left - 1 || r.right > bounds.right + 1);
+        const clippedY = style.overflowY !== 'visible' && (r.top < bounds.top - 1 || r.bottom > bounds.bottom + 1);
+        if (clippedX || clippedY) issues.push(`${name} clipped by ${a.className}`);
+      }
+      const button = el.closest('button');
+      if (button) {
+        const b = button.getBoundingClientRect();
+        if (r.top < b.top || r.bottom > b.bottom || r.left < b.left || r.right > b.right) issues.push(`${name} outside button`);
+      }
+    }
+    if (icons.length !== bay.querySelectorAll('.fs-rb-card, .fs-rb-swap-in, .fs-rb-bay').length) issues.push('missing icon');
+    return issues;
+  });
+  expect(problems, JSON.stringify(page.viewportSize())).toEqual([]);
+}
+
+async function pickFirstOffer(page: Page, touch: boolean) {
+  const bay = page.getByTestId('refit-bay');
+  const card = page.getByTestId('refit-card-p1-0');
+  await expect(card).toContainText('Pellets stop at 120 px');
+  const choose = async () => {
+    await card.scrollIntoViewIfNeeded();
+    expect(await card.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button') === el;
+    })).toBe(true);
+    if (touch) await card.tap();
+    else await card.click();
+  };
+  await choose();
+  await expect(page.getByTestId('refit-reroll-p1')).toBeVisible();
+  expect(await page.evaluate(() => window.__FIRE_SHARKER__!.getWorld()!.players[0].upgradeMask)).toBe(1);
+  const moduleId = await card.locator('img').getAttribute('data-icon-id');
+  await choose();
+  await expect(bay).toHaveCount(0);
+  expect(await page.evaluate(() => window.__FIRE_SHARKER__!.getWorld()!.players[0].modules)).toEqual([moduleId]);
+  await expect(page.locator('.fs-overlay-slot')).toHaveCSS('pointer-events', 'none');
+}
+
+test('desktop card centers accept a mouse click and install both picks', async ({ page }) => {
+  await openBay(page, 'solo');
+  await pickFirstOffer(page, false);
+});
+
+test.describe('touch Refit', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('one tap installs each pick', async ({ page }) => {
+    await openBay(page, 'solo', TOUCH_SIZES[0]);
+    await checkTouchFit(page);
+    await pickFirstOffer(page, true);
+  });
+
+  test('all ranks, modules, replacements and full bays fit on phones and foldables', async ({ page }) => {
+    test.setTimeout(180_000);
+    await openBay(page, 'solo', TOUCH_SIZES[0]);
+    const held = ['sys_active_afterburner', 'sys_tac_salvage_rig', 'sys_hull_heavy_plating',
+      'sys_focus_strafe_rails', 'sys_focus_tractor', 'sys_tac_point_defense'];
+    const incoming = 'sys_hull_graze_battery';
+    const dump = process.env.REFIT_TEXT_DUMP;
+    for (const size of TOUCH_SIZES) {
+      await page.setViewportSize(size);
+      if (dump) {
+        await inject(page, { overhauls: ['wu_spread_buckshot_1', 'wu_spread_slipstream_1', 'wu_spread_flak_1'] });
+        await page.getByTestId('refit-bay').screenshot({ path: `${dump}/touch-${size.width}.png` });
+      }
+      for (const ids of chunk(OVERHAUL_IDS, 3)) {
+        await inject(page, { overhauls: ids });
+        await checkTouchFit(page);
+      }
+      for (const mods of chunk(SYSTEM_MODULE_ORDER, 3)) {
+        await inject(page, { mods, held: [ACTIVE_IDS.find((id) => !mods.includes(id))!] });
+        await checkTouchFit(page);
+      }
+      await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+      await inject(page, { overhauls: ['wu_spread_buckshot_1', 'wu_spread_slipstream_1', 'wu_spread_flak_1'] });
+      await expect(page.locator('.fs-rb-card-sum').first()).toHaveCSS('font-size', '24px');
+      await checkTouchFit(page);
+      await inject(page, { mods: [incoming, 'sys_active_hijack', 'sys_warhead_split_charges'], held });
+      await expect(page.locator('.fs-rb-pair-warning')).toBeVisible();
+      await checkTouchFit(page);
+      await page.getByTestId('refit-card-p1-0').tap();
+      await expect(page.locator('.fs-rb-bay')).toHaveCount(MAX_SYSTEM_MODULES);
+      await expect(page.getByTestId('refit-bay-p1-2')).toContainText('DROPS 1 HELD SHIELD');
+      await checkTouchFit(page);
+      await page.evaluate(() => { document.documentElement.style.removeProperty('font-size'); });
+      await checkTouchFit(page);
+      if (dump) await page.getByTestId('refit-bay').screenshot({ path: `${dump}/swap-${size.width}.png` });
+    }
+    await page.getByTestId('refit-bay-p1-1').tap();
+    await expect(page.getByTestId('refit-bay')).toHaveCount(0);
+    expect(await page.evaluate(() => window.__FIRE_SHARKER__!.getWorld()!.players[0].modules[1])).toBe(incoming);
+  });
+});

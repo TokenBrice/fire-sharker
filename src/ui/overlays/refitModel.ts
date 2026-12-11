@@ -10,7 +10,10 @@ import type { PilotStatus } from '@sim/state/world';
 import type { WeaponId } from '@content/types';
 import type { PilotStatBlock, RefitOfferState, RefitSlotKind, PilotRefitState } from '@content/v07SimTypes';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
-import { WEAPON_FAMILIES_BY_WEAPON, WEAPON_UPGRADES, type OverhaulPrimitive, type UpgradeRank, type WeaponUpgradeId } from '@content/weaponUpgrades';
+import {
+  MAX_OVERHAUL_PICKS, WEAPON_FAMILIES_BY_WEAPON, WEAPON_UPGRADES, upgradeCount,
+  type OverhaulPrimitive, type UpgradeRank, type WeaponUpgradeFamilyId, type WeaponUpgradeId,
+} from '@content/weaponUpgrades';
 import {
   BASE_PICKUP_COLLECT_RADIUS_FX,
   BASE_SHATTER_LOCKOUT_TICKS,
@@ -124,6 +127,7 @@ export interface OverhaulCardView {
   readonly subtitle: string;
   /** Firing transformation summary. */
   readonly summary: string;
+  readonly nextRank: string | null;
   readonly primitiveLabel: string;
 }
 
@@ -138,6 +142,7 @@ export interface ModuleCardView {
   readonly stats: readonly StatDeltaView[];
   /** Name of the held Active this card replaces in place (Active cards only; `null` otherwise). */
   readonly replaces: string | null;
+  readonly pairingWarning: string | null;
 }
 
 export type RefitCardView = OverhaulCardView | ModuleCardView;
@@ -189,6 +194,7 @@ export interface RefitPilotView {
 }
 
 export interface RefitBayView {
+  readonly layout: RefitMode;
   readonly mode: RefitMode;
   readonly title: string;
   readonly steps: readonly StepperStepView[];
@@ -331,7 +337,61 @@ export function statDeltas(from: Readonly<PilotStatBlock>, to: Readonly<PilotSta
 /* Card builders                                                       */
 /* ------------------------------------------------------------------ */
 
-export function overhaulCardView(id: WeaponUpgradeId): OverhaulCardView {
+// Pilot instructions for cards whose catalog text leads with a stat, a technical term or an
+// ambiguous trigger. The simulation catalog and the other surfaces that use it stay unchanged.
+const OVERHAUL_ACTIONS: Partial<Record<WeaponUpgradeId, string>> = {
+  wu_spread_buckshot_1: 'Focus narrows the fan (+80% up close). Pellets stop at 120 px. Release Focus for full reach.',
+  wu_spread_buckshot_2: 'Land focused hits within 96 px to jam foes for 1.5 s and shove air 12 px. Boss jams are shorter.',
+  wu_spread_buckshot_3: 'Focus on a foe straight ahead within 96 px to fuse the fan into one ×3 armor-breaking slug.',
+  wu_spread_slipstream_1: 'Strafe without Focus to tilt the fan 35°. Fly forward for +60% pellet speed and reach.',
+  wu_spread_slipstream_3: 'Fly faster to widen the orbit of 6 blades (22–64 px). They cut ordnance and hit air for ×2 at top speed.',
+  wu_spread_flak_1: 'Fire past ordnance. Pellets burst once within 24 px, cut it, hit nearby aircraft and fly on.',
+  wu_flame_lance_1: 'Focus to halve the cone width, reach 40% farther and pierce one more foe.',
+  wu_flame_lance_2: 'Hold Focus for +25% damage every 0.5 s, up to +100%. Release to cool at the same rate.',
+  wu_flame_lance_3: 'Hold Focus to reach +200% damage and ignite foes. Burning kills burst into fireballs.',
+  wu_flame_napalm_1: 'Sweep the ground to leave 28 px fires for 4 s. They jam ground units and turrets.',
+  wu_flame_backdraft_1: 'Burn missiles, mines and rockets on contact. Each explodes in a 24 px blast against aircraft.',
+  wu_beam_rail_1: 'Focus to merge all lanes into one double-width rail (+40%). Release to cover the flanks.',
+  wu_beam_rail_3: 'Hold Focus for 1 s of fire to send a ×4 slug through parts and core armor. Release pauses charging.',
+  wu_beam_refr_1: 'Strafe without Focus to bend side beams up to 30° into the turn. The core beam stays straight.',
+  wu_seeker_guidance_1: 'Focus to aim missiles 120 px ahead for +30% damage. Misses keep homing.',
+  wu_seeker_guidance_2: 'Hold Focus to aim up to 240 px ahead. Guided hits strip up to 50% armor from stage foes.',
+  wu_seeker_static_1: 'Graze to mark the shooter for 4 s. Homing shots favor marked foes and hit them for +25%.',
+  wu_seeker_escort_1: 'Fire a full salvo plus 2 micros that hunt ordnance within 160 px of you or your partner.',
+  wu_flamer_hydra_1: 'Strafe to sweep the flanks the other way in a 50% wider arc.',
+  wu_flamer_nova_1: 'Bomb for 6 s of full sweep, +50% damage and +1 pierce. Flames also cut ordnance.',
+};
+
+// The next action in each family, indexed by the offered rank (I → II, II → III).
+const NEXT_ACTION: Record<WeaponUpgradeFamilyId, readonly [string, string]> = {
+  spread_buckshot: ['Jam foes up close', 'Fuse a breaching slug'],
+  spread_slipstream: ['Bank shots off walls', 'Orbit cutting blades'],
+  spread_flak: ['Slow bullets in flak', 'Lay a flak curtain'],
+  flame_lance: ['Hold Focus to heat up', 'Ignite at full heat'],
+  flame_napalm: ['Plant burning slag', 'Link slag into walls'],
+  flame_backdraft: ['Send missiles back', 'Orbit six cutters'],
+  beam_rail: ['Jam a held target', 'Pierce core armor'],
+  beam_refr: ['Split hits into rays', 'Bounce off walls'],
+  beam_arc: ['Drop nodes on kills', 'Link nodes into a web'],
+  seeker_guidance: ['Strip armor on hit', 'Mark a target for 6 s'],
+  seeker_static: ['Jam marked shooters', 'Fire back on a graze'],
+  seeker_escort: ['Slow incoming shots', 'Orbit six jam drones'],
+  flamer_dragon: ['Pierce armor up close', 'Charge a flame surge'],
+  flamer_hydra: ['Leave a fire trail', 'Orbit six fireballs'],
+  flamer_nova: ['Refill bombs on kills', 'Plant a sun with bombs'],
+};
+
+const MODULE_ACTIONS: Partial<Record<SystemModuleId, string>> = {
+  sys_active_afterburner: 'Press Active to dash for 0.2 s. You can still take hits. Recharges in 2 s.',
+  sys_active_echo: 'Press Active to drop a decoy for 3 s. It fires your weapon and draws aim. Recharges in 8 s.',
+  sys_active_stasis: 'Hold Active to slow bullets to 40% within 56 px. Grazes inside pay double.',
+  sys_active_hijack: 'Press Active to capture light air within 80 px. It fights for 6 s, then rams. Recharges in 7 s.',
+  sys_focus_strafe_rails: 'Focus to lock altitude and strafe at full speed.',
+  sys_focus_knife_edge: 'Focus to shrink your graze ring to 8 px. Each graze pays triple.',
+  sys_tac_salvage_rig: 'Kill aircraft or heavies to drop cells (×1.5 charge) for anyone. Kills give no direct charge.',
+};
+
+export function overhaulCardView(id: WeaponUpgradeId, upgradeMask = 0): OverhaulCardView {
   const def = WEAPON_UPGRADES[id];
   const family = familyBadgeOf(def.weaponId, def.familyIndex);
   return {
@@ -344,7 +404,10 @@ export function overhaulCardView(id: WeaponUpgradeId): OverhaulCardView {
     isCapstone: def.isCapstone,
     title: def.title,
     subtitle: def.subtitle,
-    summary: def.summary,
+    summary: OVERHAUL_ACTIONS[id] ?? def.summary,
+    nextRank: def.rank === 3 || upgradeCount(upgradeMask) + 1 >= MAX_OVERHAUL_PICKS
+      ? null
+      : NEXT_ACTION[def.familyId][def.rank - 1]!,
     primitiveLabel: PRIMITIVE_LABEL[def.primitive],
   };
 }
@@ -353,7 +416,7 @@ function familyBadgeOf(weaponId: WeaponId, familyIndex: number): string {
   return WEAPON_FAMILIES_BY_WEAPON[weaponId][familyIndex]?.name ?? '';
 }
 
-export function moduleCardView(id: SystemModuleId, pilot: RefitPilotInput): ModuleCardView {
+export function moduleCardView(id: SystemModuleId, pilot: RefitPilotInput, mode: RefitMode = 'solo'): ModuleCardView {
   const def = SYSTEM_MODULES[id];
   const base = pilot.combatStats;
   // An Active card replaces the held Active in place (no SWAP); any other card fills a bay or enters the SWAP.
@@ -364,15 +427,22 @@ export function moduleCardView(id: SystemModuleId, pilot: RefitPilotInput): Modu
   const after = full ? previewPilotStats(pilot.weaponId, [id]) : previewPilotStats(pilot.weaponId, next);
   const before = full ? previewPilotStats(pilot.weaponId, []) : base;
   const replaced = heldActive >= 0 ? pilot.modules[heldActive] : undefined;
+  const blocksCells = mode === 'solo' && (
+    (id === 'sys_hull_graze_battery' && pilot.modules.includes('sys_tac_salvage_rig')) ||
+    (id === 'sys_tac_salvage_rig' && pilot.modules.includes('sys_hull_graze_battery'))
+  );
   return {
     kind: 'module',
     id,
     category: def.category,
     categoryBadge: MODULE_CATEGORY_LABEL[def.category],
     title: def.name,
-    summary: def.summary,
+    summary: mode === 'solo' && id === 'sys_hull_graze_battery'
+      ? 'Graze for triple charge. Only grazes fill your Capacitor.'
+      : MODULE_ACTIONS[id] ?? def.summary,
     stats: statDeltas(before, after),
     replaces: replaced === undefined ? null : SYSTEM_MODULES[replaced].name,
+    pairingWarning: blocksCells ? 'Graze Battery blocks charge from Salvage Rig cells.' : null,
   };
 }
 
@@ -449,21 +519,23 @@ export function isPilotDone(r: PilotRefitState): boolean {
 export function buildPilotPane(
   r: PilotRefitState,
   pilot: RefitPilotInput,
+  mode: RefitMode = 'solo',
 ): RefitPaneView {
   if (isBenchedStatus(pilot.status)) return { kind: 'benched', status: pilot.status };
   if (isPilotDone(r)) return { kind: 'ready' };
   const step = r.slotQueue[r.slotIndex]!;
   if (step !== 'overhaul' && r.pendingSwapModuleId !== null) {
-    return { kind: 'swap', step, incoming: moduleCardView(r.pendingSwapModuleId, pilot), bays: swapBayViews(pilot, r.pendingSwapModuleId) };
+    return { kind: 'swap', step, incoming: moduleCardView(r.pendingSwapModuleId, pilot, mode), bays: swapBayViews(pilot, r.pendingSwapModuleId) };
   }
   if (step === 'overhaul') {
-    return { kind: 'cards', step, cards: r.overhaulOptions.slice(0, MAX_REFIT_CARDS).map(overhaulCardView), reroll: null };
+    const cards = r.overhaulOptions.slice(0, MAX_REFIT_CARDS).map((id) => overhaulCardView(id, pilot.upgradeMask));
+    return { kind: 'cards', step, cards, reroll: null };
   }
   const remaining = Math.max(0, pilot.moduleRerollsRemaining);
   return {
     kind: 'cards',
     step,
-    cards: r.moduleOptions.slice(0, MAX_REFIT_CARDS).map((id) => moduleCardView(id, pilot)),
+    cards: r.moduleOptions.slice(0, MAX_REFIT_CARDS).map((id) => moduleCardView(id, pilot, mode)),
     reroll: { remaining, enabled: remaining > 0, label: `REROLL ×${remaining}` },
   };
 }
@@ -500,14 +572,20 @@ function stepperFor(offer: RefitOfferState, pilots: readonly (RefitPilotInput | 
 }
 
 /** Build the full Refit Bay view. `pilots[1] === null` → 1P layout. */
-export function buildRefitBayView(offer: RefitOfferState, pilots: readonly [RefitPilotInput, RefitPilotInput | null]): RefitBayView {
+export function buildRefitBayView(
+  offer: RefitOfferState,
+  pilots: readonly [RefitPilotInput, RefitPilotInput | null],
+  localPilot?: 0 | 1,
+): RefitBayView {
   const mode: RefitMode = pilots[1] === null ? 'solo' : 'coop';
+  // Online uses co-op rules and assignments but only the local pilot occupies the dialog.
+  const layout = localPilot === undefined ? mode : 'solo';
   const views: RefitPilotView[] = [];
   pilots.forEach((p, i) => {
     if (p === null) return;
     const pilot = i as 0 | 1;
     const r = offer.pilots[pilot];
-    const pane = buildPilotPane(r, p);
+    const pane = buildPilotPane(r, p, mode);
     const plane = WEAPON_PLANES[p.weaponId];
     views.push({
       pilot,
@@ -517,18 +595,22 @@ export function buildRefitBayView(offer: RefitOfferState, pilots: readonly [Refi
       progress: pane.kind === 'benched' || r.slotQueue.length === 0 ? null : `STEP ${Math.min(r.slotIndex + 1, r.slotQueue.length)}/${r.slotQueue.length}`,
       bays: `BAYS ${Math.min(p.modules.length, MAX_SYSTEM_MODULES)}/${MAX_SYSTEM_MODULES}`,
       pane,
-      nav: paneNavModel(pane, mode, paneNavKey(offer, r, pane.kind), p.modules.length),
+      nav: paneNavModel(pane, layout, paneNavKey(offer, r, pane.kind), p.modules.length),
     });
   });
   const kinds = views.map((v) => v.pane.kind);
   const waiting = mode === 'coop' && kinds.includes('ready') && kinds.some((k) => k === 'cards' || k === 'swap');
   return {
     mode,
+    layout,
     title: 'REFIT BAY',
     steps: stepperFor(offer, pilots),
     pilots: views,
     waiting,
-    heightPx: computeRefitBayHeightPx({ mode, panes: views.map((v) => paneLayoutOf(v.pane)) }),
+    heightPx: computeRefitBayHeightPx({
+      mode: layout,
+      panes: views.filter((v) => localPilot === undefined || v.pilot === localPilot).map((v) => paneLayoutOf(v.pane)),
+    }),
   };
 }
 
