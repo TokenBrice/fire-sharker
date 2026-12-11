@@ -1,15 +1,16 @@
-// Fire Sharker Overhauls v3 — FS-2 Cyan Shrike (`wpn_spread`, skirmisher) Overhaul seeds (docs/plans/overhauls-v3.md §4).
+// Fire Sharker Overhauls v4 — FS-2 Cyan Shrike (`wpn_spread`, skirmisher) Overhaul seeds (docs/plans/overhauls-v3.md §4,
+// costs removed by docs/plans/overhauls-v4.md §3: no card lowers the fan, its reach or its damage).
 // Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Card bonuses scale stage damage only; boss damage is the
-// declared floor → peak (D-076). Conditions (`SPREAD_BEHAVIOR.bossConditionBps`): BUCKSHOT = a focused hit within
+// declared floor → peak (D-076, every floor ≥ 0 under D-077). Conditions (`SPREAD_BEHAVIOR.bossConditionBps`): BUCKSHOT = a focused hit within
 // point-blank range (64 px, the Breach slug 96 px), SLIPSTREAM = the plane was moving when it fired, FLAK = the part
 // sits within 128 px of the muzzle.
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 /**
  * Ceiling (bps) on this weapon's build boss target (`T` of the Overhaul boss calibration): a declared floor or peak sum
- * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). Overhauls v3: 15_900, the Breach Cannon +
- * Wall-Bank peak (the highest legal end build), so no legal mask is clipped.
+ * above it is clipped. At most `OVERHAUL_BOSS_BAND_MAX_BPS` (16_000). 15_900, the Breach Cannon + Wall-Bank peak (the
+ * highest legal end build), so no legal mask is clipped.
  */
 export const SPREAD_BOSS_TARGET_CEILING_BPS = 15_900;
 
@@ -22,9 +23,10 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Choke',
         subtitle: '10° slug cluster',
-        summary: 'Focus chokes the fan to 10°: +60% within 64 px. Cost: focused pellets fizzle past 120 px.',
-        // Boss: the bare plane until a focused hit lands within 64 px, then +15%.
-        bossFloorDeltaBps: 0,
+        summary: 'Focus chokes the fan to 10°: +60% within 64 px. Choked pellets fizzle past 120 px.',
+        // Boss: +1% until a focused hit lands within 64 px, then +15%. The +1% floor lifts the measured floor of the
+        // BUCKSHOT builds (0.996–1.000× at a 0 floor: calibration rounding) to at least the plain weapon.
+        bossFloorDeltaBps: 100,
         bossPeakDeltaBps: 1_500,
         primitive: 'standard',
         // `rangeFx`: focused pellet reach (the fizzle).
@@ -42,13 +44,13 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Breach Cannon',
         subtitle: '×3 armor-breaker',
-        summary: 'Focused within 96 px, the volley fuses into one ×3 armor-breaking slug. Cost: free fan −30%.',
-        // Boss 0.95× (free fan, or the part out of reach) → 1.59× point-blank (BUCKSHOT I–III + Kinetic Fan + Wall-Bank).
-        bossFloorDeltaBps: -800,
+        summary: 'Focused within 96 px, the volley fuses into one ×3 armor-breaking slug.',
+        // Boss 1.05× (free fan, or the part out of reach) → 1.59× point-blank (BUCKSHOT I–III + Kinetic Fan + Wall-Bank).
+        bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 2_600,
         primitive: 'standard',
-        // `nearDamageBps`: slug damage (× the whole tier volley); `farDamageBps`: the unfocused fan's stage damage.
-        params: { closeRangeFx: 24_576, nearDamageBps: 30_000, farDamageBps: 7_000, armorPenBps: 10_000, pierceBonus: 2, rangeFx: 30_720 },
+        // `nearDamageBps`: slug damage (× the whole tier volley).
+        params: { closeRangeFx: 24_576, nearDamageBps: 30_000, armorPenBps: 10_000, pierceBonus: 2, rangeFx: 30_720 },
       },
     ],
   },
@@ -60,14 +62,12 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Kinetic Fan',
         subtitle: 'Strafe lean',
-        summary: 'Free fan leans 35° into strafes; flying forward: +60% speed and reach. Cost: still, −25%.',
-        // Boss: +5% while moving. The −25% still cost hits stage targets only: a boss floor below the bare plane here
-        // would push the 0.92× Blades / Flak floors past the 70 s TTK ceiling.
-        bossFloorDeltaBps: 0,
+        summary: 'Free fan leans 35° into strafes; flying forward: +60% speed and reach.',
+        // Boss: +1% standing still (lifts the 0.998× measured floor, as Choke), +5% while moving.
+        bossFloorDeltaBps: 100,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
-        // `farDamageBps`: pellets fired standing still.
-        params: { steerMaxAng: 100, reachBps: 16_000, farDamageBps: 7_500 },
+        params: { steerMaxAng: 100, reachBps: 16_000 },
       },
       {
         title: 'Wall-Bank',
@@ -82,13 +82,12 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Slipstream Blades',
         subtitle: 'Speed blades',
-        summary: '6 blades orbit 22–64 px with speed, cut ordnance and air, ×2 at full speed. Cost: fan −35%.',
-        // Blades never touch bosses; the main fan pays −35%. Boss 0.92× still → 1.05× moving (SLIPSTREAM I–III; the
-        // table's 0.85× floor rises to 0.92× to keep Core S6 / Classic C6 / C9 under the 70 s TTK ceiling).
-        bossFloorDeltaBps: -1_100,
-        bossPeakDeltaBps: -300,
+        summary: '6 blades orbit 22–64 px with speed, cut ordnance and air, ×2 at full speed. The fan fires on.',
+        // Blades never touch bosses (stage-only); the full fan does. Boss 1.04× still → 1.10× moving (SLIPSTREAM I–III).
+        bossFloorDeltaBps: 0,
+        bossPeakDeltaBps: 200,
         primitive: 'orbit',
-        // `farDamageBps`: main fan stage damage. `wallBounces` / `bounceDamageBps` mirror Wall-Bank for the preview.
+        // `wallBounces` / `bounceDamageBps` mirror Wall-Bank for the preview.
         params: {
           orbitRadiusFx: 5_632,
           orbitRadiusMaxFx: 16_384,
@@ -96,7 +95,6 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           orbitAngVelAng: 12,
           cutsOrdnance: true,
           nearDamageBps: 5_000,
-          farDamageBps: 6_500,
           wallBounces: 2,
           bounceDamageBps: 15_000,
         },
@@ -111,7 +109,7 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Flak Screen',
         subtitle: 'Ordnance airburst',
-        summary: 'Pellets airburst within 24 px of enemy ordnance: they cut it and blast air around it.',
+        summary: 'Pellets airburst once within 24 px of enemy ordnance, cut it, blast air around it and fly on.',
         bossFloorDeltaBps: 300,
         bossPeakDeltaBps: 300,
         primitive: 'fuse',
@@ -121,24 +119,23 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Flak Puffs',
         subtitle: 'Slowing puffs',
-        summary: 'Airbursts leave 90-tick puffs that slow enemy bullets to 50% and burn air. Cost: reach −20%.',
+        summary: 'Airbursts leave 90-tick puffs that slow enemy bullets to 50% and burn air.',
         bossFloorDeltaBps: 200,
         bossPeakDeltaBps: 200,
         primitive: 'anchor',
         // `nearDamageBps`: burn DPS (× the tier volley per second) on air inside a puff.
-        params: { anchorTicks: 90, anchorRadiusFx: 6_144, anchorCap: 4, slowScaleBps: 5_000, reachBps: 8_000, nearDamageBps: 10_000, burnTicks: 60 },
+        params: { anchorTicks: 90, anchorRadiusFx: 6_144, anchorCap: 4, slowScaleBps: 5_000, nearDamageBps: 10_000, burnTicks: 60 },
       },
       {
         title: 'Flak Curtain',
         subtitle: 'Flak line',
-        summary: 'Pellets burst at 192 px into a 2 s line: cuts ordnance, slows bullets 40%. Partner +30% vs stage foes.',
-        // Pellets stop at 192 px: boss 1.10× on parts within 128 px, 0.92× beyond (FLAK I–III; the table's 0.85× floor
-        // rises to 0.92× to keep Core S6 / Classic C6 / C9 under the 70 s TTK ceiling).
-        bossFloorDeltaBps: -1_300,
-        bossPeakDeltaBps: 500,
+        summary: 'Pellets plant a 2 s line at 192 px and fly on: cuts ordnance, slows bullets 40%. Partner +30%.',
+        // Pellets keep their full reach: boss 1.05× on far parts → 1.15× on parts within 128 px (FLAK I–III).
+        bossFloorDeltaBps: 0,
+        bossPeakDeltaBps: 1_000,
         primitive: 'anchor',
-        // `rangeFx`: pellet burst range. `linkWidthFx`: line half-width. `nearDamageBps`: partner bonus. `nearRangeFx`:
-        // the boss condition distance (muzzle → part hull).
+        // `rangeFx`: travel distance at which a pellet plants the line (it flies on). `linkWidthFx`: line half-width.
+        // `nearDamageBps`: partner bonus. `nearRangeFx`: the boss condition distance (muzzle → part hull).
         params: {
           rangeFx: 49_152,
           durationTicks: 120,
