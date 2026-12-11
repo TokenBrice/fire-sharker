@@ -1,14 +1,15 @@
-// Overhauls v3 — `wpn_spread` (Cyan Shrike) Overhaul visuals (L4d, allocation-free; colours from `frame.colors` only).
+// Overhauls v4 — `wpn_spread` (Cyan Shrike) Overhaul visuals (L4d, allocation-free; colours from `frame.colors` only).
 // Everything is a translucent stroke or a faint fill (player-fire opaque coverage stays untouched).
 //   Choke         — local pilot, focused: the 10° cone edges out to the +60% band (64 px) with a band tick, and a
 //                   dashed fizzle tick at 120 px. Overpressure adds a pressure arc on the band; Breach Cannon a
 //                   96 px breach arc.
 //   Breach Cannon — heavy slug streak, ring and trailing halo on every live slug.
-//   Kinetic Fan   — twin slipstream streaks behind the wings while a climbing volley is boosted; a faint stall ring
-//                   under a local plane holding still (its pellets pay −25%).
+//   Kinetic Fan   — twin slipstream streaks behind the wings while a climbing volley is boosted (v4: no still cost,
+//                   so no stall ring).
 //   Wall-Bank     — a hot ring per bounce on banked pellets (+50% each).
 //   Blades        — the ring track at the live (speed-scaled) orbit radius, brighter with speed.
-//   Flak Puffs    — 24 px smoke puffs fading over their 90 ticks; Flak Curtain — the 2 s flak band with burst pips.
+//   Flak Puffs    — 24 px smoke puffs fading over their 90 ticks; Flak Curtain — the 2 s flak band with burst pips
+//                   (planted where pellets cross 192 px; the pellets fly on and draw as plain pellets).
 // Register layout mirrors `src/sim/systems/weapons/spread.ts` (`SPREAD_REG`, pixel-packed `ticks << 18 | y << 9 | x`).
 import type { PlayerShotSlot } from '@sim/state/pools';
 import type { PlayerState } from '@sim/state/world';
@@ -104,16 +105,12 @@ function drawPilot(frame: OverhaulRenderFrame, p: Readonly<PlayerState>): void {
 
   if ((mask & BIT_CHOKE) !== 0 && p.focused && local) drawChoke(frame, px, py, mask);
 
-  if ((mask & BIT_KINETIC) !== 0) {
-    if (regs[REG_CLIMBING] === 1 && !p.focused) {
-      for (let side = -1; side <= 1; side += 2) {
-        const wx = px + side * 7;
-        g.moveTo(wx * scale, (py + 4) * scale).lineTo(wx * scale, (py + 18) * scale);
-      }
-      g.stroke(strokeStyle(colors.empRing!.color, scale, reducedFlash ? 0.35 : 0.55));
-    } else if (local && p.stillTicks > 0) {
-      g.circle(px * scale, py * scale, 13 * scale).stroke(strokeStyle(colors.empRing!.color, scale, 0.16));
+  if ((mask & BIT_KINETIC) !== 0 && regs[REG_CLIMBING] === 1 && !p.focused) {
+    for (let side = -1; side <= 1; side += 2) {
+      const wx = px + side * 7;
+      g.moveTo(wx * scale, (py + 4) * scale).lineTo(wx * scale, (py + 18) * scale);
     }
+    g.stroke(strokeStyle(colors.empRing!.color, scale, reducedFlash ? 0.35 : 0.55));
   }
 
   if ((mask & BIT_BLADES) !== 0 && (regs[REG_BLADE_RADIUS] ?? 0) > 0) {
