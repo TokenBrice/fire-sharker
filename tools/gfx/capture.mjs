@@ -108,9 +108,10 @@ try {
   await page.addInitScript(() => Object.defineProperty(navigator, 'getGamepads', { value: () => [], configurable: true }));
   page.on('pageerror', (e) => console.log('pageerror', e.message));
   await page.clock.install({ time: 0 });
+  // Freeze before navigation so a slow startup cannot overrun the pause target.
+  await page.clock.pauseAt(new Date(10000));
   const qs = o.query ? (o.query.startsWith('?') ? o.query : `?${o.query}`) : '';
   await page.goto(`http://127.0.0.1:${o.port}/${qs}`);
-  await page.clock.pauseAt(1000);
   /** Advance the frozen clock one frame at a time until `pred(arg)` holds in the page. */
   async function until(pred, arg, maxFrames = 3000) {
     for (let i = 0; i < maxFrames; i++) { if (await page.evaluate(pred, arg)) return; await page.clock.runFor(16); }
