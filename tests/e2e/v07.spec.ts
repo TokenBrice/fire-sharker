@@ -705,7 +705,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
       await assertNoDocumentOverflow(page, label);
       await assertNoForbiddenText(page, label);
     };
-    const readOffer = (): Promise<{ p1: string[]; p2: string[]; p1Slot: number; p2Slot: number; queue: string[] }> =>
+    const readOffer = (): Promise<{ p1: SystemModuleId[]; p2: SystemModuleId[]; p1Slot: number; p2Slot: number; queue: string[] }> =>
       page.evaluate(() => {
         const o = window.__FIRE_SHARKER__!.getHud().refitOffer;
         return {
@@ -808,10 +808,20 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
     await expect(steps.nth(2)).toHaveAttribute('data-state', 'active');
     await expect(page.getByTestId('refit-reroll-p1')).toBeVisible();
     await assertBayFits('Crate step');
-    await dispatch(1, 'pick_0');
+    // Two Actives replace each other. Choose passives to exercise a second
+    // occupied bay for P2 and the full swap drawer for P1 on every seed.
+    const crate = await readOffer();
+    const p1Crate = crate.p1.findIndex(id => !isActiveModule(id));
+    const p2Crate = crate.p2.findIndex(id => !isActiveModule(id));
+    expect(p1Crate).toBeGreaterThanOrEqual(0);
+    expect(p2Crate).toBeGreaterThanOrEqual(0);
+    await dispatch(1, `pick_${p2Crate}`);
     await expect(page.getByTestId('refit-ready-p2')).toBeVisible();
+    expect(await page.evaluate(() => [...window.__FIRE_SHARKER__!.getHud().pilots[1].modules])).toEqual([
+      afterP2.p2[0], crate.p2[p2Crate],
+    ]);
     await expect(page.getByTestId('refit-pane-p1')).toHaveAttribute('data-pane', 'cards');
-    await dispatch(0, 'pick_0');
+    await dispatch(0, `pick_${p1Crate}`);
     await expect(page.getByTestId('refit-pane-p1')).toHaveAttribute('data-pane', 'swap');
     await assertBayFits('6-bay SWAP drawer (crate)');
     await dispatch(0, 'swap_skip');
