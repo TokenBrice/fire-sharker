@@ -16,8 +16,8 @@
  *                       within 24 px takes 30% of a volley and the pellet flies on) → II Flak Puffs (airbursts leave
  *                       90 t, 24 px puffs that slow enemy bullets to 50% and burn air) → III Flak Curtain (pellets keep
  *                       their full reach; where they cross 192 px of flight they plant a 120 t flak line across the
- *                       fire width that cuts ordnance, slows bullets to 40%, burns air and gives partner shots
- *                       crossing it +30% outside boss fights).
+ *                       fire width that cuts ordnance, slows bullets to 40%, burns air and marks partner shots
+ *                       crossing it: +30% on stage foes at hit time, while the Shrike is Alive).
  *
  * Card damage bonuses scale stage damage only (`hitDamageSub` skips boss parts). Bosses take the declared
  * two-state target (D-076) through the shared calibration; `bossConditionBps` folds the three family conditions into
@@ -123,8 +123,9 @@ const CURTAIN_FORM_TICKS = 8;
 const CURTAIN_ROW_SNAP_FX = 6_144;
 const CURTAIN_PAD_FX = 2_048;
 /**
- * Flak Curtain: a partner shot that already took its +30% carries this mark in `orbitCenterPilot` (a field only ORBIT
- * shots read; the bonus only goes to STANDARD shots), so a looping homing shot never stacks it.
+ * Flak Curtain: a partner shot that crossed the line carries this mark in `orbitCenterPilot` (a field only ORBIT shots
+ * read; only STANDARD shots are marked). `partnerHitDamageSub` grants the +30% to a marked shot at hit time, on stage
+ * foes only and while the Shrike is Alive; a looping homing shot that crosses again is marked once, never stacked.
  */
 const CURTAIN_BOOSTED_MARK = -2;
 /**
@@ -539,8 +540,9 @@ function curtainSpan(regs: readonly number[]): void {
 }
 
 /**
- * Flak Curtain: count down; the line cuts ordnance, slows enemy bullets to 40% and burns air along it, and (outside
- * boss fights, so boss damage stays exactly declared) gives every partner shot crossing it upward +30% once.
+ * Flak Curtain: count down; the line cuts ordnance, slows enemy bullets to 40% and burns air along it, and (while the
+ * Shrike is Alive) marks every partner shot crossing it upward. The mark only pays out on stage foes, at hit time
+ * (`partnerHitDamageSub`): the partner's boss damage stays its own calibrated share, even after a boss spawns.
  */
 function stepCurtain(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, volleySub: number): void {
   const regs = p.overhaulRegs;
@@ -555,14 +557,12 @@ function stepCurtain(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, volleySu
   pushSlowField(ctx.world, SLOW_FIELD_KIND.SEGMENT, x0, y, x1, y, half, prm.slowScaleBps ?? BPS_ONE, p.pilot);
   const puffs = spreadParams(ctx.tables, FAMILY_ROLE, 2);
   burnAirInSpan(ctx, p, x0, x1, y, half, scaleBps(volleySub, puffs.nearDamageBps ?? 0), prm.burnTicks ?? 60);
-  if (ctx.world.boss.active) return;
-  const bonus = prm.nearDamageBps ?? BPS_ONE;
+  if (ctx.world.players[p.pilot].status !== 'Alive') return;
   for (const s of ctx.world.pools.playerShots) {
     const shot = s as V07ShotSlotView;
     if (!shot.active || shot.pilot === p.pilot || shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD || shot.isInterceptor) continue;
     if (shot.orbitCenterPilot === CURTAIN_BOOSTED_MARK) continue;
     if (shot.prevY <= y || shot.y > y || shot.x < x0 || shot.x > x1) continue;
-    shot.damageSub = scaleBps(shot.damageSub, bonus);
     shot.orbitCenterPilot = CURTAIN_BOOSTED_MARK;
   }
 }
@@ -796,6 +796,14 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
       if (banked > 0) dmg = scaleBps(dmg, BPS_ONE + banked * ((prm.bounceDamageBps ?? BPS_ONE) - BPS_ONE));
     }
     return dmg;
+  },
+
+  partnerHitDamageSub(ctx, owner, shot, e, dmgSub) {
+    // Flak Curtain: a partner shot that crossed your line deals +30% — to stage foes only (every partner bonus is: the
+    // partner's boss damage is its own calibrated share), and only while you are Alive to hold the line.
+    if (e.bossPartId !== null || shot.orbitCenterPilot !== CURTAIN_BOOSTED_MARK || shot.shotBehavior !== SHOT_BEHAVIOR.STANDARD) return dmgSub;
+    if (ctx.world.players[owner.pilot].status !== 'Alive' || ownedRank(owner.upgradeMask, FAMILY_ROLE) < 3) return dmgSub;
+    return scaleBps(dmgSub, spreadParams(ctx.tables, FAMILY_ROLE, 3).nearDamageBps ?? BPS_ONE);
   },
 
   bossConditionBps(ctx, _p, shot, e) {

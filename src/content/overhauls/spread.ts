@@ -129,13 +129,13 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Flak Curtain',
         subtitle: 'Flak line',
-        summary: 'Pellets plant a 2 s line at 192 px and fly on: cuts ordnance, slows bullets 40%. Partner +30%.',
+        summary: 'Pellets lay a 2 s line at 192 px: cuts ordnance, slows bullets 40%. Partner +30% vs stage foes.',
         // Pellets keep their full reach: boss 1.05× on far parts → 1.15× on parts within 128 px (FLAK I–III).
         bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 1_000,
         primitive: 'anchor',
         // `rangeFx`: travel distance at which a pellet plants the line (it flies on). `linkWidthFx`: line half-width.
-        // `nearDamageBps`: partner bonus. `nearRangeFx`: the boss condition distance (muzzle → part hull).
+        // `nearDamageBps`: partner bonus (stage foes only, while the Shrike is Alive; applied at hit time). `nearRangeFx`: the boss condition distance (muzzle → part hull).
         params: {
           rangeFx: 49_152,
           durationTicks: 120,
