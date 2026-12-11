@@ -8,7 +8,7 @@ export type { WeaponLevel } from '@content/types';
 import { WEAPONS } from '@content/weapons';
 import type { PilotStatus } from '@sim/state/world';
 import type { V07CampaignMode } from '@content/v07SimTypes';
-import { BPS_ONE, MAX_WEAPON_LEVEL, TICK_HZ, pIconsRequiredForNextTier } from '@sim/constants';
+import { BPS_ONE, EXTEND_RAW_MEDAL_MILESTONES, MAX_EXTENDS_PER_SORTIE, MAX_WEAPON_LEVEL, TICK_HZ, pIconsRequiredForNextTier } from '@sim/constants';
 export { pIconsRequiredForNextTier };
 
 /** Short cabinet labels (the string table carries the long marketing names). */
@@ -330,10 +330,16 @@ export function fitPlayfieldDisplay(
 // v0.6 Precision Dodge controls & 5-weapon / airframe tactical copy
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Canonical v0.6 Precision Dodge control label & descriptor (50% dodge speed + hitbox overlay, zero weapon narrowing). */
+/** A boss grant spends a slot without advancing the raw medal count. */
+export function medalProgress(rawMedals: number, extendsAwarded: number): string {
+  if (extendsAwarded >= MAX_EXTENDS_PER_SORTIE) return 'MAX';
+  const next = EXTEND_RAW_MEDAL_MILESTONES.find(target => target > rawMedals);
+  return next === undefined ? 'MAX' : `${rawMedals}/${next}`;
+}
+
 export const PRECISION_DODGE_LABEL = 'PRECISION DODGE';
 export const PRECISION_DODGE_KEYS = 'SHIFT · LB / LT / RB';
-export const PRECISION_DODGE_DESC = '50% dodge speed + hitbox overlay (zero weapon narrowing).';
+export const PRECISION_DODGE_DESC = 'Hold on keyboard or gamepad. Tap Focus to toggle on touch. Focus halves base speed and shows your core. Refits can change your fire.';
 
 /** Canonical v0.7 combat control labels (replaces legacy weapon-narrowing FOCUS label). */
 export const COMBAT_CONTROL_LABELS = {

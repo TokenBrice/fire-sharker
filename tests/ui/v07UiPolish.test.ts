@@ -48,22 +48,19 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
 function unmount(): void {
-  const r = root;
-  if (r) act(() => r.unmount());
+  root?.unmount();
   host?.remove();
   root = null;
   host = null;
 }
 
 afterEach(async () => {
-  unmount();
-  // Drain passive callbacks while jsdom still owns window.
-  await act(async () => {});
+  await act(async () => unmount());
   vi.restoreAllMocks();
 });
 
 function mount(node: ReturnType<typeof createElement>): HTMLDivElement {
-  unmount();
+  if (root) act(unmount);
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -291,7 +288,7 @@ describe('zero retired vocabulary in rendered markup (copy, classes, ids, icons)
           const snap = combatSnap({ mode, campaignMode, arcadePure, paused: true, sectorIndex: 2, sectorId: campaignMode === 'classic' ? 'classic_s3' : 'sec_3_foundry_rail' });
           const c = mount(createElement(CombatFrame, { snapshot: snap, actions, canvasMountRef: { current: null } }, createElement(PauseOverlay, { snapshot: snap, actions })));
           expect(c.innerHTML, `${mode} ${campaignMode} pure=${arcadePure}`).not.toMatch(RETIRED);
-          unmount();
+          act(unmount);
         }
       }
     }
