@@ -138,7 +138,7 @@ describe('drawSpreadOverhauls', () => {
     expect([rings(2), rings(1), rings(0)]).toEqual([0, 1, 2]);
   });
 
-  it('Kinetic Fan: wing streaks while a climb is boosted, a stall ring under a local still plane', () => {
+  it('Kinetic Fan: wing streaks while a climb is boosted; no stall ring when still (Overhauls v4: no still cost)', () => {
     const world = makeWorld(bit('wu_spread_slipstream_1'));
     world.players[0].overhaulRegs[SPREAD_REG.CLIMBING] = 1;
     const climb = recorder();
@@ -148,7 +148,7 @@ describe('drawSpreadOverhauls', () => {
     world.players[0].stillTicks = 5;
     const still = recorder();
     drawSpreadOverhauls(frame(world, still));
-    expect(still.strokes).toBe(1);
+    expect(still.strokes).toBe(0);
     const remote = recorder();
     drawSpreadOverhauls(frame(world, remote, 0b10));
     expect(remote.strokes).toBe(0);

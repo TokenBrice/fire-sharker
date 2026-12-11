@@ -115,7 +115,8 @@ describe('drawFlameOverhauls', () => {
 
     plantAnchor(world, 100, 60, 10);
     plantAnchor(world, 170, 60, 50);
-    world.players[0].stillTicks = 12;
+    // Sim flame register 4 (`R_PLANT_HOLD`): 12 t held still or focused, so the plant charge arc is mid-sweep.
+    world.players[0].overhaulRegs[4] = 12;
     const all = recorder();
     drawFlameOverhauls(frame(world, all));
     expect(all.strokes).toBeGreaterThan(patchOnly.strokes + 2);
@@ -209,26 +210,33 @@ describe('drawFlameOverhauls', () => {
     for (let k = 1; k < steps.length; k++) expect(steps[k]!).toBeGreaterThan(steps[k - 1]!);
   });
 
-  it('the heat gauge (local pilots only) lights one pip per step: 4 for Heat Build, 8 plus a hot ring at full White Heat', () => {
+  it('the heat gauge (local pilots only) lights one pip per step: 4 for Heat Build, 8 plus a hot ring at full White Heat; it dims while heat cools', () => {
     const lit = (rec: Recorder): number => rec.alphas.filter((a) => a > 0.5).length;
     const build = makeWorld(bit('wu_flame_lance_1') | bit('wu_flame_lance_2'));
     const p = build.players[0];
     p.focused = true;
-    p.focusHeldTicks = 65;
+    // Sim flame register 2 (`R_HEAT_STEPS`): the live heat the next volley stamps.
+    p.overhaulRegs[2] = 2;
     const two = recorder();
     drawFlameOverhauls(frame(build, two));
     expect([two.fills, two.strokes, lit(two)]).toEqual([4, 0, 2]);
     const remote = recorder();
     drawFlameOverhauls(frame(build, remote, 0b10));
     expect(remote.fills + remote.strokes).toBe(0);
+    // Overhauls v4: released Focus keeps the gauge up, dimmer, while the heat cools; it hides once the heat is gone.
     p.focused = false;
     const released = recorder();
     drawFlameOverhauls(frame(build, released));
-    expect(released.fills + released.strokes).toBe(0);
+    expect([released.fills, released.strokes]).toEqual([4, 0]);
+    expect(Math.max(...released.alphas)).toBeLessThan(Math.max(...two.alphas));
+    p.overhaulRegs[2] = 0;
+    const cold = recorder();
+    drawFlameOverhauls(frame(build, cold));
+    expect(cold.fills + cold.strokes).toBe(0);
 
     const white = makeWorld(bit('wu_flame_lance_1') | bit('wu_flame_lance_2') | bit('wu_flame_lance_3'));
     white.players[0].focused = true;
-    white.players[0].focusHeldTicks = 240;
+    white.players[0].overhaulRegs[2] = 8;
     const full = recorder();
     drawFlameOverhauls(frame(white, full));
     expect([full.fills, full.strokes]).toEqual([8, 1]);
