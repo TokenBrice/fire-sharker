@@ -259,7 +259,9 @@ function measure2pLv6Coverage(p1Weapon: WeaponId, p2Weapon: WeaponId, p1Mask = 0
  * Fire Shark build sits at or below base: Fire Shark 32,926 -> 32,421, Bulwark+Fire Shark 24,339 -> 23,694, both now
  * the base pin; Torch Bulwark: the −15% Scorched Earth reach and −25% Aegis Ring cone leave every Capstone build at or
  * under the plain Lv 6 footprint, Bulwark 16,003 -> 14,605 = base; the Fire Shark mirror stays the headline, 16.64 pp
- * under the ceiling).
+ * under the ceiling), and at Overhauls v4 W10a (Torch Bulwark: Scorched Earth's −15% reach and the Aegis Ring's −25%
+ * cone are gone, so Napalm / Aegis builds reach full length again: worst Bulwark build 14,605 -> 16,045 (16.5%), worst
+ * Bulwark+Fire Shark build 23,694 -> 23,703; bases unchanged; the Fire Shark mirror stays the headline).
  */
 const COVERAGE_ROWS: readonly (readonly [
   label: string,
@@ -269,11 +271,11 @@ const COVERAGE_ROWS: readonly (readonly [
   rowMaxPx: number,
 ])[] = [
   ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_083],
-  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 14_605],
+  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 16_045],
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_332, 22_671],
   ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_971],
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 32_421, 32_421],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_694, 23_694],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_694, 23_703],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();
