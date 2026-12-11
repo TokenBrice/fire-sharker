@@ -8,6 +8,10 @@ Press Enter at the title screen, then select a plane to launch. Move with the ar
 
 On a touchscreen, tap the title, choose a plane, and tap Launch. Slide anywhere in the left pad to fly and tap Focus to toggle precision movement. Touch flight supports solo and online co-op in both the Core and Classic campaigns on phones, foldables, and tablets.
 
+The floating stick stays active until you return to center or lift your finger. To try relative steering, add `?touch=relative` to the game URL. Drag across the pad for a short movement and lift to stop. Both modes respect each aircraft’s speed and Focus.
+
+Focus also changes your shot with some weapon upgrades. With Cyan Shrike’s Choke, release Focus for long-range fire. During boss fights, brass corners mark the parts guarding a core you just hit. Parts marked **OPT** count toward Full Dismantle even after the core opens.
+
 ## Run locally
 
 With Node.js 26 and pnpm 10 installed, run `pnpm install --frozen-lockfile` and `pnpm dev`. Use `pnpm build` to produce the static site in `dist/`.

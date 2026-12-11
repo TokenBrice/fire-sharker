@@ -283,6 +283,9 @@ The v0.8 visual pipeline and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `:root.fs
 ---
 
 ## 5. Audio (`src/audio/`)
+
+Classic streaming uses an 88 MiB decoded PCM cache with up to three entries. Protect current playback first, then the short clear cue and the next stage. A live source and in-flight decodes can use additional memory. Current Overhaul events select distinct synth cues, subject to the shared two-per-100-ms effect budget. The controller tags retreats only in the Core audio copy, keeping replay events and Classic music intact.
+
 * `AudioEngine` consumes `SimEvent[]` and UI cues, unlocks on the first gesture, and drives a same-origin `AudioWorklet` 4-operator FM synth with PSG-style noise.
 * [tracks/registry.ts](src/audio/tracks/registry.ts) defines the 13 Core and 8 Classic track IDs, including the Classic stage-clear cue and the shared Debrief theme.
 * SFX voice limits and retrigger cooldowns keep heavy danmaku clean; Carpet Run and Split Charges bombs keep the standard bomb cue.
@@ -294,6 +297,9 @@ The v0.8 visual pipeline and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `:root.fs
 ### 6.1 Input & Loop
 
 The 60 Hz loop polls input on every animation frame, even while paused. A pause paints one final scene. Resize, accessibility, diagnostics or renderer readiness changes call `invalidateRender` to coalesce redraws. A simulation step can pause the loop synchronously when a Refit opens. Its accumulator must remain zero until resume.
+
+On touch, the stick origin follows the contact even when the indicator must stop at an edge. The optional `?touch=relative` pad hands the input poller a bounded direction reader. It is sampled once per local input tick, and only the existing eight-way input mask enters the simulation and replay.
+
 `inputPoller.ts` produces per-pilot `u16` masks (8-way, `FIRE`, `FOCUS`, `BOMB`, `SWAP` bit 7 kept for compatibility, `ACTIVE` bit 8 = Afterburner, `PAUSE`) from keyboard and the Gamepad API; one keyboard for two players is refused. `loop.ts` runs the fixed 60 Hz accumulator and auto-pauses on tab blur.
 
 ### 6.2 Storage V4 (`platform/storageV4.ts`, re-exported by `storage.ts`)
