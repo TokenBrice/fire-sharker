@@ -7,8 +7,9 @@
  *                       slug included, JAM for 90 t and shove air back, 12 px per full volley) → III Breach Cannon
  *                       (focused with a target ahead within 96 px: one ×3 armor-breaking slug whose overkill carries
  *                       into the next part; the unfocused fan is the plain fan).
- *   SLIPSTREAM (FLIGHT) I Kinetic Fan (the unfocused fan leans up to 35° into the strafe; climbing volleys fly +60%
- *                       faster and farther) → II Wall-Bank (two side-wall bounces, +50% per bounce) → III Slipstream
+ *   SLIPSTREAM (FLIGHT) I Kinetic Fan (the outer half of the unfocused fan's strafe-side wing leans into the strafe,
+ *                       graded out to 35° on the outermost pellet; the spears, the inner pellets and the trailing wing
+ *                       stay on the plain fan's lanes; climbing volleys fly +60% faster and farther) → II Wall-Bank (two side-wall bounces, +50% per bounce) → III Slipstream
  *                       Blades (6 orbiting blades, 22 px still → 64 px at full speed, cut ordnance and hit stage air
  *                       for 50% → 100% of a volley, on top of the full fan).
  *   FLAK       (ROLE)   I Flak Screen (a pellet airbursts once within 24 px of enemy ordnance: the round is cut, air
@@ -25,14 +26,17 @@
  *   SLIPSTREAM the plane was moving when the volley left (the fire-time stamp `conditionBps`, 0 / 10_000);
  *   FLAK       the part's hull within 128 px of the shot origin.
  * `bossVolleyExpectation` models the real volley geometry only: the choked cone, the Choke fizzle (the only reach cut),
- * the Breach slug (×3 of the tier volley on the centre lane) and the Wall-Bank return lanes. Blades, airbursts, puffs
- * and the curtain never touch boss parts, and an airburst no longer spends its pellet.
+ * the Kinetic Fan lean (the volley's lean stamp, below), the Breach slug (×3 of the tier volley on the centre lane) and
+ * the Wall-Bank return lanes. Blades, airbursts, puffs and the curtain never touch boss parts, and an airburst no
+ * longer spends its pellet.
  *
  * regs: 0 = climbing this tick (0/1, read by the next volley), 1 = blade orbit radius (Fx),
  *       2..5 = Flak Puffs `ticks << 18 | yPx << 9 | xPx` (0 = empty),
  *       6 = Flak Curtain `ticks << 18 | yPx << 9 | x0Px`, 7 = curtain x1 (px).
  *
- * Per-shot mark: a pellet that has airbursted carries `fuseTicksRemaining = FLAK_BURST_SPENT` (see below).
+ * Per-shot marks: a pellet that has airbursted carries `fuseTicksRemaining = FLAK_BURST_SPENT` (see below); every
+ * pellet of a Kinetic Fan volley carries the volley's signed lean (Ang, 0 = none) in `orbitAngleAng` (a field only ORBIT
+ * shots read), which the boss calibration hands back to `bossVolleyExpectation` as `leanAng`.
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponTierDef } from '@content/types';
 import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
@@ -181,6 +185,31 @@ function chokeConeBps(tables: V07WeaponTables, tierDef: WeaponTierDef): number {
 }
 
 /**
+ * Kinetic Fan lean (Ang) of the lane at fan offset `offsetAng` in a volley leaning `skewAng` (signed, ±`steerMaxAng`):
+ * only strafe-side lanes in the outer half of the wing lean, graded `skewAng × k / n` from the innermost leaning lane
+ * (`k = 1`) to the outermost (`k = n`, the full lean). The spears, the inner half of the wing and the trailing wing keep
+ * the plain fan's lanes, so the part ahead keeps the plain fan's centre and the lean only adds strafe-side coverage.
+ * `fire` and `bossVolleyExpectation` both read it, so `E` models exactly the volley that flew.
+ */
+function kineticLeanAng(tierDef: WeaponTierDef, offsetAng: number, skewAng: number): number {
+  if (skewAng === 0 || offsetAng === 0 || offsetAng > 0 !== skewAng > 0) return 0;
+  const mag = absInt(offsetAng);
+  let wing = 0;
+  let outer = 0;
+  for (const em of tierDef.emitters) {
+    for (let i = 0; i < em.count; i++) {
+      const off = fanOffset(em.spreadAng, em.count, i);
+      if (off <= 0) continue;
+      wing += 1;
+      if (off > mag) outer += 1;
+    }
+  }
+  const leaning = (wing + 1) >> 1;
+  if (outer >= leaning) return 0;
+  return divTrunc(skewAng * (leaning - outer), leaning);
+}
+
+/**
  * Pellet reach: only the Choke focus form cuts it (focused pellets fizzle at an absolute `rangeFx`, 120 px). No FLAK
  * card shortens it (v4). `rangeFx` is the emitter (or climb-stretched) reach.
  */
@@ -254,11 +283,19 @@ function isStageAir(e: EnemySlot): boolean {
 /* ------------------------------------------------------------------ */
 
 /** Per-volley plan for `tagPellet` (module scratch: set by `fire` right before emitting). */
-const FIRE_MODS = { skewAng: 0, reachBps: BPS_ONE, moving: 0, focused: false, mask: 0, tables: null as V07WeaponTables | null };
+const FIRE_MODS = {
+  skewAng: 0,
+  reachBps: BPS_ONE,
+  moving: 0,
+  focused: false,
+  mask: 0,
+  tables: null as V07WeaponTables | null,
+  tier: null as WeaponTierDef | null,
+};
 
 /**
- * Stamps the SLIPSTREAM condition (moving at fire time), applies the Kinetic Fan lean and climb stretch (unfocused
- * volleys only) and the Choke fizzle.
+ * Stamps the SLIPSTREAM condition (moving at fire time) and the volley lean, applies the Kinetic Fan lean and climb
+ * stretch (unfocused volleys only) and the Choke fizzle.
  */
 function tagPellet(
   _ctx: V07ShotEmitterContext,
@@ -271,9 +308,15 @@ function tagPellet(
   shot.conditionBps = FIRE_MODS.moving;
   const speedFx = scaleBps(emitter.speedFx, volley.speedBps);
   if (FIRE_MODS.skewAng !== 0) {
-    shot.angleAng = (shot.angleAng + FIRE_MODS.skewAng) & ANGLE_MASK;
-    shot.vx = fxMul(fxCos(shot.angleAng), speedFx);
-    shot.vy = fxMul(fxSin(shot.angleAng), speedFx);
+    shot.orbitAngleAng = FIRE_MODS.skewAng;
+    let offset = (shot.angleAng - ANGLE_UP) & ANGLE_MASK;
+    if (offset >= 512) offset -= 1024;
+    const lean = kineticLeanAng(FIRE_MODS.tier!, offset, FIRE_MODS.skewAng);
+    if (lean !== 0) {
+      shot.angleAng = (shot.angleAng + lean) & ANGLE_MASK;
+      shot.vx = fxMul(fxCos(shot.angleAng), speedFx);
+      shot.vy = fxMul(fxSin(shot.angleAng), speedFx);
+    }
   }
   const stretched = FIRE_MODS.reachBps === BPS_ONE ? shot.rangeFx : scaleBps(shot.rangeFx, FIRE_MODS.reachBps);
   const range = cappedPelletRangeFx(FIRE_MODS.tables!, FIRE_MODS.mask, FIRE_MODS.focused, stretched);
@@ -557,9 +600,13 @@ function bounceLaneHits(x0: number, y0: number, angleAng: number, em: Projectile
   return false;
 }
 
-/** Fan expectation: the (choked) cone with the Choke fizzle, plus the Wall-Bank return lanes. */
-function cardFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mask: number, focused: boolean, geo: BossHitGeometry): number {
+/**
+ * Fan expectation: the (choked) cone with the Choke fizzle, the Kinetic Fan lean of an unfocused volley (`leanAng`, the
+ * volley's stamp) and the Wall-Bank return lanes.
+ */
+function cardFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mask: number, focused: boolean, geo: BossHitGeometry, leanAng: number): number {
   const choked = focused && ownedRank(mask, FAMILY_FOCUS) >= 1;
+  const skew = focused || ownedRank(mask, FAMILY_FLIGHT) < 1 ? 0 : leanAng;
   const coneBps = choked ? chokeConeBps(tables, tierDef) : BPS_ONE;
   const bounces = ownedRank(mask, FAMILY_FLIGHT) >= 2 ? (spreadParams(tables, FAMILY_FLIGHT, 2).wallBounces ?? 0) : 0;
   let e = 0;
@@ -571,7 +618,8 @@ function cardFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mas
     const x0 = geo.cx + (em.offsetXFx ?? 0);
     const y0 = geo.cy - em.muzzleOffsetFx;
     for (let i = 0; i < em.count; i++) {
-      const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & ANGLE_MASK;
+      const offset = fanOffset(spreadAng, em.count, i);
+      const ang = (ANGLE_UP + offset + kineticLeanAng(tierDef, offset, skew)) & ANGLE_MASK;
       if (laneHitsTarget(x0, y0, ang, em.hitboxRadiusFx, reach, geo)) e += em.damageSub * BPS_ONE;
       else if (bounces > 0 && bounceLaneHits(x0, y0, ang, em, lifeTicks, bounces, geo)) e += em.damageSub * BPS_ONE;
     }
@@ -645,6 +693,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
       }
     }
     FIRE_MODS.tables = ctx.tables;
+    FIRE_MODS.tier = tierDef;
     FIRE_MODS.mask = p.upgradeMask;
     FIRE_MODS.focused = p.focused;
     FIRE_MODS.skewAng = 0;
@@ -656,6 +705,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     FIRE_MODS.skewAng = 0;
     FIRE_MODS.reachBps = BPS_ONE;
     FIRE_MODS.tables = null;
+    FIRE_MODS.tier = null;
   },
 
   onShotHit(ctx, p, shot, enemy) {
@@ -764,7 +814,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     return divTrunc(level, total);
   },
 
-  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, shotClass) {
+  bossVolleyExpectation(tables, tierDef, _level, mask, geo, focused, shotClass, leanAng) {
     if (mask === 0) return fanVolleyExpectation(tierDef, BPS_ONE, BPS_ONE, 0, geo);
     if (focused && ownedRank(mask, FAMILY_FOCUS) >= 3) {
       // A real hit models the volley that flew: whatever triggered it (this part or a stage add within 96 px), a slug
@@ -775,6 +825,6 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
         if (slug >= 0) return slug;
       }
     }
-    return cardFanExpectation(tables, tierDef, mask, focused, geo);
+    return cardFanExpectation(tables, tierDef, mask, focused, geo, leanAng ?? 0);
   },
 };
