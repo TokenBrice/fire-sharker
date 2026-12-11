@@ -1,34 +1,43 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
-import type { PilotHudSnapshot } from '@app/hudStore';
+import type { GameActions, PilotHudSnapshot } from '@app/hudStore';
+import { SYSTEM_MODULE_PARAMS } from '@content/systemModules';
 import { INPUT_BIT as BIT } from '@sim/constants';
 import { formatSeconds } from '../format';
 import { fittedActiveModule, formatBombStock } from './activeModule';
 import {
+  RelativeTravel,
   clampVisualRingCenter,
   moveTouchStick,
   startTouchStick,
   touchStickConfigForRing,
   type TouchStickState,
 } from './touchStickMath';
+import './touchSteering.css';
 
 type Props = {
   pilot: PilotHudSnapshot;
-  setMask: (mask: number | null) => void;
+  setMask: GameActions['setTouchMask'];
 };
 
+const STASIS_START = Math.ceil(100 * SYSTEM_MODULE_PARAMS.stasisGaugeStart / SYSTEM_MODULE_PARAMS.stasisGaugeMax);
 const COMPASS_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315] as const;
 
 export function TouchControls({ pilot, setMask }: Props) {
+  const [relative] = useState(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('touch') === 'relative',
+  );
+  const travel = useRef<RelativeTravel | null>(null);
   const fingers = useRef(new Map<number, number>());
   const stickPointer = useRef<number | null>(null);
   const stickState = useRef<TouchStickState | null>(null);
   const focus = useRef(false);
   const [focused, setFocused] = useState(false);
   const [heldButtons, setHeldButtons] = useState(0);
-  const zoneRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef<HTMLDivElement>(null);
 
-  const publish = useCallback(() => {
+  const readDirection = useCallback(() => travel.current?.consume() ?? 0, []);
+
+  const publish = useCallback((tap = 0) => {
     let mask = focus.current ? BIT.FOCUS : 0;
     let actionBits = 0;
     for (const [id, held] of fingers.current.entries()) {
@@ -36,8 +45,11 @@ export function TouchControls({ pilot, setMask }: Props) {
       if (id !== stickPointer.current) actionBits |= held;
     }
     setHeldButtons(actionBits);
-    setMask(mask);
-  }, [setMask]);
+    const read = travel.current ? readDirection : undefined;
+    // Assistive click-only activation needs a rising edge and an immediate release.
+    if (tap) setMask(mask | tap, read);
+    setMask(mask, read);
+  }, [readDirection, setMask]);
 
   const resetStickVisual = useCallback(() => {
     const ring = stickRef.current;
@@ -74,6 +86,7 @@ export function TouchControls({ pilot, setMask }: Props) {
     fingers.current.clear();
     stickPointer.current = null;
     stickState.current = null;
+    travel.current = null;
     focus.current = false;
     setFocused(false);
     setHeldButtons(0);
@@ -99,13 +112,14 @@ export function TouchControls({ pilot, setMask }: Props) {
     if (wasStick) {
       stickPointer.current = null;
       stickState.current = null;
+      travel.current = null;
       resetStickVisual();
     }
     if (deleted || wasStick) publish();
   }
 
   function handleStickDown(e: PointerEvent<HTMLDivElement>) {
-    if (stickPointer.current !== null) return;
+    if (stickPointer.current !== null || e.button !== 0) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     const box = e.currentTarget.getBoundingClientRect();
@@ -113,6 +127,7 @@ export function TouchControls({ pilot, setMask }: Props) {
       width: box.width,
       height: box.height,
     });
+    if (relative) travel.current = new RelativeTravel(e.clientX, e.clientY);
     stickPointer.current = e.pointerId;
     stickState.current = next;
     fingers.current.set(e.pointerId, next.directionMask);
@@ -123,6 +138,13 @@ export function TouchControls({ pilot, setMask }: Props) {
   function handleStickMove(e: PointerEvent<HTMLDivElement>) {
     if (stickPointer.current !== e.pointerId || stickState.current === null) return;
     const box = e.currentTarget.getBoundingClientRect();
+    if (travel.current) {
+      travel.current.move(e.clientX, e.clientY);
+      // A relative pad follows the contact without suggesting a sustained heading.
+      const cursor = startTouchStick(e.clientX - box.left, e.clientY - box.top, box);
+      applyStickVisual(cursor, box.width, box.height);
+      return;
+    }
     const diameter = stickRef.current?.offsetWidth || 132;
     const config = touchStickConfigForRing(diameter);
     const next = moveTouchStick(
@@ -148,32 +170,48 @@ export function TouchControls({ pilot, setMask }: Props) {
     label: string,
     bit: number,
     variant: 'bomb' | 'fire' | 'boost',
-    sublabel?: string,
-    opts?: { readonly empty?: boolean; readonly cooldown?: boolean },
+    sublabel: string,
+    description: string,
+    opts: { hold?: boolean; empty?: boolean; cooldown?: boolean } = {},
   ) {
     const pressed = (heldButtons & bit) !== 0;
+    const unavailable = opts.empty || opts.cooldown;
+    // Keep receiving pointerup/keyup when a press spends the last charge.
+    const blocked = unavailable && !pressed;
     return (
       <button
         type="button"
         className={`fs-touch-btn is-${variant}`}
         aria-label={label}
+        aria-description={description}
+        aria-disabled={blocked || undefined}
+        aria-pressed={opts.hold ? pressed : undefined}
         data-pressed={pressed ? 'true' : undefined}
-        data-empty={opts?.empty ? 'true' : undefined}
-        data-cooldown={opts?.cooldown ? 'true' : undefined}
+        data-empty={opts.empty ? 'true' : undefined}
+        data-cooldown={opts.cooldown ? 'true' : undefined}
         onKeyDown={(e) => {
           if (e.key !== ' ' && e.key !== 'Enter') return;
           e.preventDefault();
+          e.stopPropagation();
+          if (blocked || e.repeat) return;
           fingers.current.set(-bit, bit);
           publish();
         }}
-        onKeyUp={() => {
+        onKeyUp={(e) => {
+          if (e.key !== ' ' && e.key !== 'Enter') return;
+          e.preventDefault();
           if (fingers.current.delete(-bit)) publish();
         }}
         onBlur={() => {
           if (fingers.current.delete(-bit)) publish();
         }}
+        onClick={(e) => {
+          // Real pointer presses already published on down. Fire and Stasis require a hold.
+          if (e.detail === 0 && !opts.hold && !blocked) publish(bit);
+        }}
         onPointerDown={(e) => {
           e.preventDefault();
+          if (blocked || e.button !== 0) return;
           e.currentTarget.setPointerCapture(e.pointerId);
           fingers.current.set(e.pointerId, bit);
           publish();
@@ -183,25 +221,27 @@ export function TouchControls({ pilot, setMask }: Props) {
         onLostPointerCapture={release}
       >
         <span className="fs-touch-btn-label" aria-hidden="true">{label}</span>
-        {sublabel !== undefined && (
-          <span className="fs-touch-btn-sub" aria-hidden="true">{sublabel}</span>
+        <span className="fs-touch-btn-sub" aria-hidden="true">{sublabel}</span>
+        {opts.hold && bit === BIT.ACTIVE && (
+          <span className="fs-touch-btn-sub" aria-hidden="true">{pilot.stasisActive ? 'ON' : opts.cooldown && pressed ? 'LIFT' : 'HOLD'}</span>
         )}
       </button>
     );
   }
 
-  const hasBomb = pilot.maxBombs > 0;
-  const hasFire = !pilot.autofireEnabled;
-  // Any fitted Active gets the ACTIVE button; it reports press-and-hold (Stasis Field holds its bubble open).
-  const activeModule = fittedActiveModule(pilot.modules);
-  const hasBoost = activeModule !== null;
-  const buttonCount = 1 + (hasBomb ? 1 : 0) + (hasFire ? 1 : 0) + (hasBoost ? 1 : 0);
+  // A physical autofire toggle can arrive mid-hold. Keep the capture target until its release.
+  const showFire = !pilot.autofireEnabled || (heldButtons & BIT.FIRE) !== 0;
+  const stock = formatBombStock(pilot);
+  const active = fittedActiveModule(pilot.modules);
+  const recharging = !pilot.stasisActive && pilot.stasisPercent < STASIS_START;
+  const cooldown = pilot.activeCooldownTicks > 0 ? formatSeconds(pilot.activeCooldownTicks) : null;
 
   return (
     <>
       <div
         className="fs-touch-stick-zone"
-        ref={zoneRef}
+        data-steering={relative ? 'relative' : 'stick'}
+        aria-description={relative ? 'Drag to move. Lift to stop.' : 'Drag and hold to steer. Lift to stop.'}
         role="group"
         aria-label="Eight-way movement pad"
         data-testid="touch-stick-zone"
@@ -224,15 +264,21 @@ export function TouchControls({ pilot, setMask }: Props) {
         </div>
       </div>
 
-      <div className="fs-touch-actions" role="group" aria-label="Flight controls" data-count={buttonCount}>
+      <div className="fs-touch-actions" role="group" aria-label="Flight controls">
         <button
           type="button"
           className="fs-touch-btn is-focus"
           aria-label="Focus"
           aria-pressed={focused}
+          aria-description="Tap to toggle Precision Dodge."
+          onKeyDown={(e) => {
+            if (e.key !== ' ' && e.key !== 'Enter') return;
+            e.stopPropagation();
+            if (e.repeat) e.preventDefault();
+          }}
           onPointerDown={(e) => {
             e.preventDefault();
-            toggleFocus();
+            if (e.button === 0) toggleFocus();
           }}
           onClick={(e) => {
             if (e.detail === 0) toggleFocus();
@@ -241,23 +287,23 @@ export function TouchControls({ pilot, setMask }: Props) {
           <span className="fs-touch-btn-label" aria-hidden="true">Focus</span>
           <span className="fs-touch-btn-sub" aria-hidden="true">{focused ? 'ON' : 'OFF'}</span>
         </button>
-        {hasBomb &&
-          actionButton('Bomb', BIT.BOMB, 'bomb', `×${formatBombStock(pilot)}`, {
-            empty: pilot.bombs <= 0,
-          })}
-        {hasFire && actionButton('Fire', BIT.FIRE, 'fire', 'HOLD')}
-        {hasBoost &&
-          actionButton(
-            activeModule.button,
-            BIT.ACTIVE,
-            'boost',
-            activeModule.hold
-              ? `${pilot.stasisPercent}%`
-              : pilot.activeCooldownTicks > 0
-                ? formatSeconds(pilot.activeCooldownTicks)
-                : 'RDY',
-            { cooldown: activeModule.hold ? pilot.stasisPercent < 25 : pilot.activeCooldownTicks > 0 },
-          )}
+        {pilot.maxBombs > 0 && actionButton(
+          'Bomb', BIT.BOMB, 'bomb', `×${stock}`,
+          `${stock} of ${pilot.maxBombs} bombs remaining. Hold and release to detonate.`,
+          { empty: pilot.bombs <= 0 },
+        )}
+        {showFire && actionButton('Fire', BIT.FIRE, 'fire', 'HOLD', 'Hold to fire.', { hold: true })}
+        {active && (active.hold
+          ? actionButton(
+              active.button, BIT.ACTIVE, 'boost', `${pilot.stasisPercent}%`,
+              `${pilot.stasisPercent}% charge. ${pilot.stasisActive ? 'Field active.' : recharging ? 'Recharging.' : 'Ready.'} Hold to use.`,
+              { hold: true, cooldown: recharging },
+            )
+          : actionButton(
+              active.button, BIT.ACTIVE, 'boost', cooldown ?? 'RDY',
+              cooldown ? `Cooldown ${cooldown}.` : 'Ready.',
+              { cooldown: cooldown !== null },
+            ))}
       </div>
     </>
   );

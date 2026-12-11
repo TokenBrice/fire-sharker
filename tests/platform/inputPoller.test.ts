@@ -1259,6 +1259,35 @@ describe('solo touch controls', () => {
     expect(input.consumeTickInput(0)).toBe(0);
   });
 
+  it('samples relative steering only for the local pilot and drops its reader on release or suppression', () => {
+    const input = new InputPoller();
+    input.setMode('solo');
+    const read = vi.fn((): number => RIGHT).mockReturnValueOnce(LEFT);
+    input.setTouchMask(FOCUS | BOMB, read);
+    input.setTouchMask(FOCUS, read);
+    input.update();
+    expect(input.consumeTickInput(1)).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+    expect(input.consumeTickInput()).toBe(LEFT | FOCUS | BOMB);
+    expect(input.consumeTickInput()).toBe(RIGHT | FOCUS);
+    input.setTouchMask(FOCUS);
+    expect(input.consumeTickInput()).toBe(FOCUS);
+
+    input.setTouchMask(0, read);
+    input.setTouchMask(null);
+    expect(input.consumeTickInput()).toBe(0);
+    input.setTouchMask(0, read);
+    input.setCombatCaptureEnabled(false);
+    input.setTouchMask(0, read);
+    input.setCombatCaptureEnabled(true);
+    expect(input.consumeTickInput()).toBe(0);
+    input.setTouchMask(0, read);
+    input.setMode('coop');
+    input.setMode('solo');
+    expect(input.consumeTickInput()).toBe(0);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it('clears pending input when a modal opens or source ownership changes', () => {
     const input = new InputPoller();
     input.setMode('solo');

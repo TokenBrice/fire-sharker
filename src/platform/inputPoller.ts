@@ -258,6 +258,7 @@ export class InputPoller {
   private readonly lostPads = new Map<number, PilotIndex>();
 
   private touchHeld = 0;
+  private readTouchDirection: (() => number) | undefined;
   private touchEdges = 0;
   private readonly heldCodes = new Set<string>();
   private readonly suppressedCodes = new Set<string>();
@@ -312,8 +313,9 @@ export class InputPoller {
   }
 
   /** Solo touch controls share replay bits with the physical controls. Null cancels pending taps. */
-  setTouchMask(mask: number | null): void {
+  setTouchMask(mask: number | null, readDirection?: () => number): void {
     if (mask === null || !this.combatCaptureEnabled || this.mode !== 'solo') {
+      this.readTouchDirection = undefined;
       this.touchHeld = 0;
       this.touchEdges = 0;
       return;
@@ -322,6 +324,7 @@ export class InputPoller {
     this.touchEdges |= pressed & EDGE_LATCH_MASK;
     if (pressed) this.lastInputEventMs = this.now();
     this.touchHeld = mask;
+    this.readTouchDirection = readDirection;
   }
 
   setDeadzone(deadzone: number): void {
@@ -774,6 +777,8 @@ export class InputPoller {
       if (pilot === 0) {
         mask = this.readKeyboardMask() | this.touchHeld | this.touchEdges;
         this.touchEdges = 0;
+        // Consume bounded relative travel once per local tick, even on catch-up frames.
+        if (this.readTouchDirection) mask |= this.readTouchDirection();
         for (const held of this.padHeld.values()) {
           mask |= held;
         }

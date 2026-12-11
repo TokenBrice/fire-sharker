@@ -1,0 +1,46 @@
+@media (pointer: coarse) {
+  /* Keep the two right-hand targets under the same thumb across refits.
+     Empty slots stay empty, including the Wasp's missing bomb bay. */
+  .fs-cabinet .fs-touch-actions {
+    container-type: inline-size;
+    grid-template-areas: "active focus" "fire bomb";
+    grid-template-rows: repeat(2, minmax(52px, min(46%, 88px)));
+    grid-template-columns: repeat(2, minmax(0, 96px));
+    justify-content: end;
+    gap: 6px;
+  }
+  .fs-touch-actions .is-focus { grid-area: focus; }
+  .fs-touch-actions .is-bomb { grid-area: bomb; }
+  .fs-touch-actions .is-boost { grid-area: active; }
+  .fs-touch-actions .is-fire { grid-area: fire; }
+
+  .fs-touch-actions .fs-touch-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 3px 1px;
+    gap: 3px;
+    touch-action: none;
+  }
+  .fs-touch-actions .fs-touch-btn-label {
+    font-size: clamp(12px, 11cqi, 17px);
+    letter-spacing: 0;
+  }
+  .fs-touch-actions .fs-touch-btn-sub {
+    font-size: clamp(11px, 9cqi, 14px);
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .fs-touch-actions .fs-touch-btn:focus-visible {
+    outline: 2px solid var(--v8-cream-hi);
+    outline-offset: 1px;
+  }
+  .fs-touch-actions .fs-touch-btn[aria-disabled='true'] {
+    pointer-events: none;
+  }
+
+  /* A smaller moving cursor leaves room to see relative travel in narrow wings. */
+  .fs-touch-stick-zone[data-steering='relative'] .fs-touch-stick {
+    width: min(78px, 75%);
+    border-style: dashed;
+  }
+}
