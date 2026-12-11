@@ -16,6 +16,7 @@
 // Unknown fields and entries are ignored.
 
 import { sliceManifestSprites, type AtlasBakedInput, type SpriteManifestV1 } from './atlas';
+import { fetchAsset, withLoadTimeout } from '../loadTimeout';
 import PACK_LIST from '../../../assets/sprites/packs.json';
 
 // Lazy globs: nothing is fetched or bundled into the main chunk unless the flag is on.
@@ -122,7 +123,7 @@ function dataUrlToBlob(url: string): Blob {
 
 async function decodePng(url: string): Promise<{ data: Uint8ClampedArray; width: number }> {
   // Decode inlined `data:` URIs locally so Tauri's `connect-src 'self'` CSP never blocks `fetch(data:...)`.
-  const blob = url.startsWith('data:') ? dataUrlToBlob(url) : await (await fetch(url)).blob();
+  const blob = url.startsWith('data:') ? dataUrlToBlob(url) : await fetchAsset(url, (response) => response.blob());
   const bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const canvas =
     typeof OffscreenCanvas !== 'undefined'
@@ -260,7 +261,7 @@ async function loadPackRaw(dir: string): Promise<V8LoadedPack | null> {
       await delayMs(packRetryBaseDelayMs * (1 << (attempt - 1)));
       if (epoch !== packCacheEpoch) return null;
     }
-    const pack = await loadPackRawOnce(dir);
+    const pack = await withLoadTimeout(() => loadPackRawOnce(dir)).catch(() => null);
     if (pack !== null) return pack;
   }
   return null;

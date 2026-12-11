@@ -32,6 +32,7 @@ import { allocPlayerShot } from '@sim/state/pools';
 import { INPUT_BIT, createWorldState, type WorldState } from '@sim/state/world';
 import { effectiveGrazeRadiusFx } from '@sim/state/pilotStats';
 import { PixiRenderer } from '@render/renderer';
+import { V7_JET_EXHAUST } from '@render/sprites/v7PlanesJets';
 import { dashTrailNozzles } from '@render/vfx';
 import {
   OVERHAUL_CARD_VISUALS,
@@ -520,15 +521,21 @@ describe('Render polish: L7 shield pips / graze under-track / calibration ticks,
     }
   });
 
-  it('afterburner dash trail anchors on each plane’s real nozzles (mirror-symmetric, aft of the hitbox, inside the sprite)', () => {
+  it('tracks the real exhaust in every bank and splits single-nozzle trails symmetrically', () => {
     for (const w of WEAPONS) {
-      const [a, b] = dashTrailNozzles(w);
-      const hull = PLANE_HULLS[w];
-      expect(a[0], w).toBeCloseTo(-b[0], 6);
-      expect(a[1], w).toBe(b[1]);
-      expect(a[1], w).toBeGreaterThan(0);
-      expect(Math.abs(a[0]), w).toBeLessThanOrEqual(hull.halfSpanPx);
-      expect(a[1], w).toBeLessThanOrEqual(hull.size2x[1] / 4 + 1);
+      for (const bank of [-2, -1, 0, 1, 2] as const) {
+        const [a, b] = dashTrailNozzles(w, bank);
+        const nozzles = V7_JET_EXHAUST[w]?.nozzles[bank];
+        if (nozzles?.length === 2) {
+          expect([a, b]).toEqual(nozzles);
+        } else {
+          expect((a[0] + b[0]) / 2).toBe(nozzles?.[0]?.[0] ?? 0);
+          expect(b[0] - a[0]).toBe(3);
+          expect(a[1]).toBe(nozzles?.[0]?.[1] ?? (PLANE_HULLS[w].size2x[1] >> 2) - 1);
+        }
+        expect(a[1]).toBe(b[1]);
+        expect(a[1]).toBeGreaterThan(0);
+      }
     }
   });
 });

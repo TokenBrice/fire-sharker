@@ -37,6 +37,7 @@
     "gfx:sheet": "node tools/gfx/sheet.mjs",
     "gfx:compare": "node tools/gfx/compare.mjs",
     "sim:probe": "node scripts/sim-probe.mjs",
+    "balance:probe": "node scripts/build-probe.mjs",
     "balance:sweep": "node scripts/balance-sweep.mjs",
     "freeze:sim": "node scripts/freeze.mjs sim",
     "freeze:art": "node scripts/freeze.mjs art",

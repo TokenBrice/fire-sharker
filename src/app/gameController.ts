@@ -141,7 +141,7 @@ import {
 } from '@platform/storageV4';
 import type { RenderAccessibilitySettings } from '@render/filters';
 import { PixiRenderer, type CoverageReadout } from '@render/renderer';
-import { AudioEngine } from '@audio/engine';
+import { AudioEngine, CLASSIC_MUSIC_CACHE } from '@audio/engine';
 import { trackForSector } from '@audio/tracks/registry';
 
 export type { DirectCombatOptions, ReplayVerifyReport } from '@app/debugBridge';
@@ -508,7 +508,7 @@ export class GameController implements GameActions {
   private readonly hostWindow: HostWindowAdapter;
   private readonly disableRenderer: boolean;
   private readonly createRenderer: ((opts: RendererFactoryOptions) => PixiRenderer) | undefined;
-  private readonly audio = new AudioEngine({ maxDecodedCache: CLASSIC_OST_OVERRIDES.length });
+  private readonly audio = new AudioEngine(CLASSIC_MUSIC_CACHE);
   private readonly inputPoller: InputPoller;
   private readonly loop: FixedLoop;
   private renderer: PixiRenderer | null = null;
