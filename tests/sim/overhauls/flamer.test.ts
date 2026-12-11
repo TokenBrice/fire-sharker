@@ -273,6 +273,25 @@ describe('DRAGON — Focus fuses the tendrils', () => {
     expect(free.map((s) => stageAndBoss(world, s).stage).every((d) => d === 1_000)).toBe(true);
   });
 
+  it('Dragon Breath: a surge already in the air keeps its ×3 when Focus is released (stamped at launch, like its width)', () => {
+    // W10d council: one surged volley dealt 34,922 SubHp with Focus held through impact but 11,640 when released.
+    const dealt = (holdFocus: boolean): number => {
+      const world = makeWorld(fam(DRAGON, 3));
+      step(world, FIRE | FOCUS, 0, 70);
+      const volley = nextVolley(world, FIRE | FOCUS);
+      expect(flanks(volley).every((s) => s.radiusFx === FLANK_BASE_RADIUS + 1_024), 'a surged volley').toBe(true);
+      for (const s of world.pools.playerShots) if (s.active && !volley.includes(s as V07ShotSlotView)) s.active = false;
+      const target = placeEnemy(world, 135, 200, 'air', 1_000_000, 12);
+      // Released right after firing (or held), with no further volleys.
+      step(world, holdFocus ? FOCUS : 0, 0, 60);
+      return 1_000_000 - target.hpSub;
+    };
+    const held = dealt(true);
+    const released = dealt(false);
+    expect(held).toBeGreaterThan(0);
+    expect(released, `held ${held} vs released ${released}`).toBe(held);
+  });
+
   it('Dragon Breath: releasing Focus pauses the charge (cumulative 60 focused ticks), it never resets it', () => {
     const world = makeWorld(fam(DRAGON, 3));
     const p = world.players[0];

@@ -194,6 +194,11 @@ function volleyStamp(arcBonusAng: number, leanAng: number, whiteHot: boolean, br
   return shape + (whiteHot ? STAMP_WHITE_HOT : 0) + (breath ? STAMP_BREATH : 0);
 }
 
+/** The lane left inside a Dragon Breath surge (stamped at launch). */
+function firedInBreath(shot: V07ShotSlotView): boolean {
+  return shot.anchorPulseInterval >= STAMP_BREATH;
+}
+
 /** Per-volley scratch handed from `fire` to `tagPrimary` (module-level: zero allocation). */
 const TAG: { leanAng: number; tier: WeaponTierDef | null; condition: number; stamp: number } = { leanAng: 0, tier: null, condition: 0, stamp: 0 };
 
@@ -655,7 +660,8 @@ function stageDamageBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot:
   if (fused) {
     bps = scaleBps(bps, DRAGON_CORE_DAMAGE_BPS);
     if (rankDragon >= 2 && lanceNear(tables, shot)) bps = scaleBps(bps, prm(tables, FAMILY_FOCUS, 2).nearDamageBps ?? DRAGON_NEAR_DAMAGE_BPS);
-    if (rankDragon >= 3 && dragonBreathPhase(tables, p) >= 0) bps = scaleBps(bps, BREATH_DAMAGE_BPS);
+    // Stamped at launch, like the surge's width and ordnance cutting: releasing Focus never strips a surge in the air.
+    if (rankDragon >= 3 && firedInBreath(shot)) bps = scaleBps(bps, BREATH_DAMAGE_BPS);
   }
   if (rankNova >= 1 && whiteHotActive(p, ctx.world.tick)) bps = scaleBps(bps, WHITE_HOT_DAMAGE_BPS);
   return bps;
