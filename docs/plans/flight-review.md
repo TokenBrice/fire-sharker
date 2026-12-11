@@ -1,0 +1,125 @@
+# Fire Sharker • Flight review
+
+**Recommendation for balance-v5, 11–12 December 2026**
+Reviewed at `3559a3ece0283a1a376b6b73a47f884f4baa3237`. This is a proposal. No gameplay, content, saves, art, or pins changed.
+
+## What I would ship first
+
+I would keep all five aircraft, the two campaigns, the in-run economy and the current artwork. I would spend the next release on three moments. Can I steer exactly where I meant to? Can I see what my next pick will do? Can I tell when it worked?
+
+| Order | Work | First acceptance test |
+| --- | --- | --- |
+| 1 | Fix steering, Refit text and mouse input. Correct erroneous clear credit and armor information. | A phone player can read the whole first offer and fly a straight line along every pad edge. A failed run never earns another plane's clear. |
+| 2 | Repair the Shrike and Wasp capstones. Review co-op Capacitor payouts separately. Expand the live comparison before tuning damage. | Off-axis Breach keeps connecting. Escort stays distributed through two refreshes. |
+| 3 | Show the improvement in one playable slice of Azure Armada. Bring back bank and prop frames, vary the sea, and coordinate sound and impact cues. | A blind comparison at game size favors the new treatment for target recognition and motion, with no contrast or device-performance regression. |
+| 4 | Extend only the successful treatments to the other stages. Bound mobile music memory and make failed launches recoverable. | A complete Classic run on a constrained phone has stable audio memory and no transition gaps. |
+
+The mobile controls, memory and rendering work can proceed independently of the balance experiments. Keep the [decision ledger](../decisions.md) in force, particularly D-002, D-023, D-037–040, D-044–048, D-065 and D-067–078. A change to an owner lock needs a separate decision.
+
+## 1. Mobile and input
+
+**Fix the missing explanation before redesigning the menu.** In a production Chromium build I opened the first solo Shrike Refit, measured the visible text through its clipping ancestors, then applied a temporary CSS override to the page. Each of the three Overhaul descriptions had **2 CSS px** visible. Even the icon disappears. A card with a real clickable box can still be unreadable.
+
+| Viewport | Overhaul text needed | Visible now | Module text visible now |
+| --- | ---: | ---: | ---: |
+| 344 × 720 | 48–64 px | 2 px | 6–28 px |
+| 390 × 844 | 48 px | 2 px | 6–28 px |
+| 430 × 932 | 32–48 px | 2 px | 6–28 px |
+| 780 × 360 | 80–96 px | 2 px | 6–28 px |
+| 840 × 740 | 80–96 px | 2 px | 6–28 px |
+
+- [Touch cards](../../src/ui/styles/touch.css#L454) switch to automatic height while [their inner rows](../../src/ui/styles/v8cabinet.css#L2596) retain zero flex basis and hidden overflow. Let those rows size to content, remove the touch summary clamp and scroll the containing bay. A temporary trial restored the full sampled text at all five sizes. Check every card, a replacement, a full six-bay swap, online local-pilot markup and enlarged text before landing.
+- At **1280 × 720 with a mouse** the center of a Refit card hit the canvas. Its computed pointer-events value was none. A mouse click left the same Overhaul on screen. Restore hit testing on the mounted [Refit backdrop](../../src/ui/styles/touch.css#L447) for every pointer type and keep the empty overlay transparent to input. Extend [card fit tests](../../tests/e2e/refitTextFit.spec.ts) with touch, ancestor clipping, real clicks and resulting game state.
+- Use the existing rank art. Lead with the action and consequence. For Choke, tell the player that Focus narrows the fan and stops pellets at 120 px, and releasing it restores reach. Put the next rank's verb in the card. De-emphasize internal labels like TUNE and FUSE and the repeated FAMILY / +1 RK line. Keep one-tap installation. [Options](../../src/ui/format.ts#L336) still promises zero weapon narrowing. Replace that with “Focus halves base speed and shows your core. Refits can change your fire.”
+- On the Flight Deck, show all five silhouettes in one fixed strip above one selected-plane detail area. Give each a one-line flying instruction. Keep the sticky launch control. Put locked Threat information behind a short status line until relevant. This avoids a shifting stack of expanded cards.
+
+**Fix the false diagonal.** The [touch stick](../../src/ui/hud/touchStickMath.ts#L99) clamps both logical coordinates to a visual margin as soon as the leash pulls. On a 188 × 192 pad with a 132 px ring, start at (40, 8). Move to (76, 8) and the result is right. Move one pixel farther to (77, 8) and the result becomes up-right. I reproduced this with the actual input helper. Keep pointer capture and the floating stick. Let the logical anchor travel freely along the drag vector, and clamp the rendered ring separately. Test all four edges, both directions, diagonal crossings, cancel, blur and rotation.
+
+**Keep the right thumb predictable.** The [action grid](../../src/ui/styles/touch.css#L320) changes from one to two columns as an Active is equipped. Reserve consistent coordinates for Focus and Bomb, allocate the other slots to Active and manual Fire, and keep Wasp's empty bomb position inert. Keep tap-to-toggle Focus. Show its current state both at the control and on the plane. Preserve one hand for steering, including when Stasis is held. Keep manual Fire usable with a second action. Test a hold option only if it makes this easier on hardware. For assistive activation, expose stock, toggle and cooldown state and support click-only discrete actions without double-firing.
+
+After those fixes, compare the corrected stick against relative thumb travel on the same off-field pad. Convert drag displacement into bounded, per-tick eight-way commands, stop on release, respect Focus and chassis speed, and discard any remaining travel on lift. No teleporting or new replay input. Compare reversals, unwanted diagonals, accidental bombs, and survival in the same short pattern on real iOS and Android phones. Keep the stick if the alternative has no clear advantage.
+
+## 2. Plane balance and what each path should reward
+
+The [recorded v5 sweep](balance-v5.md#9-integration-record-2026-12-11) already puts non-Wasp campaign clears inside the owner's 12-point band. Classic boss wins still take the Shrike 56 s versus the Torch's 40 s. The Wasp may lead and the Lancer may specialize in bosses. Keep those advantages. Equal finishing times would be a poor measure of whether these aircraft ask interesting things of the player.
+
+### Fresh experiment on Otakebi
+
+I ran **1,440 solo fights** against the Core S6 boss. Every combination of 5 planes, 12 legal five-pick builds, 6 seeds (101 through 606 in steps of 101), two preferred vertical positions and two firing policies. Threat 0, Lv 6, no Modules, normal starting chassis resources, independent boss starts. I used [runHumanTelemetry](../../tests/sim/bots/balanceHarness.ts) with the average controller, starting at segment 7. I checked the actual arrival level, five Overhauls and zero Modules. The continuous condition adds FIRE to the controller output every step. The [weapon system](../../src/sim/systems/weapons.ts#L182) accepts held Fire or autofire. The ordinary condition keeps the bot's pauses. Position is the preferred Y coordinate measured from the top. The bot still dodges, moves relative to the boss, and uses separate Torch range logic.
+
+| Aircraft | Ordinary bot Y272 | Ordinary bot Y190 | Continuous Y272 | Continuous Y190 | Lives lost with continuous fire, Y272 → Y190 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Cyan Shrike | 83.2 s (72) | 62.6 s (67) | 50.3 s | 36.7 s | 9 → 22 |
+| Fire Shark | 73.0 s (71) | 51.9 s (71) | 41.2 s | 29.7 s | 9 → 17 |
+| Torch Bulwark | 67.8 s (71) | 46.5 s (72) | 39.4 s | 27.0 s | 0 → 2 |
+| Prism Lancer | 45.3 s (72) | 42.4 s (72) | 25.2 s | 23.6 s | 1 → 12 |
+| Volt Wasp | 34.9 s (72) | 38.5 s (71) | 23.0 s | 24.9 s | 0 → 10 |
+
+Times are mean engaged seconds among wins. Parentheses count wins out of 72. Continuous fire won 72/72 in each cell. Lives lost count individual deaths, including respawns. The 12 builds share six seeds. The observations share seeds, so treat the differences as directional. This is one diagnostic encounter. A boss-only test misses most of the benefit of wing coverage, ordnance interception, point defense, co-op links and economy.
+
+**What changed my recommendation.** With continuous fire, every matched Shrike, Fire Shark and Torch build/seed pair beat this boss faster at the closer position. Wasp got faster in just 10 of 72 pairs. Staying back is already a distinct Wasp tactic. For the Shrike the time gain costs 13 extra lives across 72 attempts. At Y272 the controller pressed Focus for **zero of 57,461 observed active, non-frozen ticks** across the 18 continuous-fire Buckshot III cases. At Y190 it used Focus about 68% of those ticks. The long-range result largely measures an unfocused plane carrying a close-range build.
+
+As a stress test I forced the Focus bit continuously after the ordinary controller chose its inputs. At Y272 the 18 Buckshot III cases went from 18 wins to zero. Dragon III won 3/18. This overrides a controller planning some dodges at full speed, so it conflates movement and fire. It demonstrates why a hidden latch is risky, and cannot estimate human mobile win rates. An intermediate Shrike run at Y220 with ordinary bot fire won 68/72, averaging 80.4 s among wins with 70 lives lost. A universal preferred distance would be misleading.
+
+### How I would tune each plane
+
+| Aircraft | Focus | Flight | Role | What to measure |
+| --- | --- | --- | --- | --- |
+| **Shrike** | Buckshot rewards a short, aligned dive. Keep the fan when a straight Breach would miss. | Slipstream should let a bank shot clear the flank while climbing. Make the outer-wing bend unmistakable. | Flak is a moving safe lane through missiles. Distinguish a cut missile from an ordinary bullet that merely slows. | Hits lost on upgrade, close-window payoff, flank leaks and intercepted ordnance |
+| **Fire Shark** | Dragon is the deliberate switch from a sweep to a piercing burst. Use a distinct sound for a ready surge. | Hydra paints the outside lane while the pilot turns away. Show which flank is sweeping back. | Nova turns a bomb into an offensive window. Make the remaining White-Hot interval and Recycler refund legible together. | Damage while aligned, side-entry leaks, useful bomb windows and fragments recovered |
+| **Torch** | Lance rewards sustained aim. Keep the two-shield brawler as the reference. | Napalm rewards planting a wall before a wave reaches it. Bring the existing plant cue forward against snow. | Backdraft earns value from sending ordnance back. Let a returned missile visibly retrace its source. | Heat uptime, wall crossings, returns and shield demand |
+| **Lancer** | Railbeam should win the disciplined center-line duel. Mark the instant a slug penetrates armor. | Refraction is for raking side entries. Verify the promised second reflection is reachable before advertising it. | Arc should teach solo pilots where their link endpoints come from and make partner links obvious. | Time on target, wall contacts, side leaks and active link time |
+| **Wasp** | Guidance concentrates the swarm on a chosen part. Keep the reticle readable over dense machinery. | Static should make a graze and the answering shot feel like one event. | Escort should maintain a distributed screen across refreshes, including the partner split. | Retarget delay, marked-target hits, interception and spacing over time |
+
+### Two capstones to repair before adjusting damage
+
+1. **Breach Cannon.** In a quiet Lv 6 world, I fired one focused volley at a stationary 12 px radius target 80 px up and 20 px right. Rank II dealt 4,223 internal units. Rank III dealt zero. At zero horizontal offset Rank III dealt 28,452. Offsets 19–23 all changed from hits to misses. [Target selection](../../src/sim/systems/weapons/spread.ts#L247) uses proximity while the slug goes straight up. Test the actual slug corridor before replacing the fan, otherwise fire the existing choked pellets. Keep the 96 px trigger and 120 px range. Update the geometry model and the [off-axis tests](../../tests/sim/overhauls/spread.test.ts#L1086) together. The [Overpressure arc](../../src/render/overhauls/spread.ts#L95) also still uses the 64 px Choke landmark for a 96 px effect. Source cues from card parameters and combine the two 96 px indicators.
+2. **Escort Ring.** In a quiet live world I recorded the six drone angles at ticks 10, 600, 610 and 1,210. The largest center-to-center gap grew from 81.2° to 338.9° and stayed there. [One-at-a-time replenishment](../../src/sim/systems/weapons/seeker.ts#L915) gives each replacement the same [survivor-count angle](../../src/sim/systems/weapons/shared.ts#L1589). Assign persistent slots relative to the rotating formation, with three evenly spaced per pilot when split. Test beyond two lifetimes and across partner separation, rejoin and death. This is a spacing defect. Drone collision radii still cover part of each gap.
+
+### What the current sweep misses
+
+The [game defaults to autofire](../../src/platform/storageV4.ts#L373). The [test launch](../../tests/sim/bots/campaignBots.ts#L198) starts with it off. Each failed [fire roll](../../tests/sim/bots/humanBots.ts#L1258) initiates an 8–17 tick pause. The 94% boss setting is not 94% firing uptime. The [picker](../../tests/sim/bots/humanBots.ts#L358) scores peak boss damage, depth and a small seed preference. With this catalog every plane takes Focus III first. Even with all three preference outcomes it covers at most 8 of 60 end builds. It also omits stage Focus and Active use.
+
+Keep the 48-seed continuous campaign comparison under D-078 for historical continuity. Add a second held-Fire comparison, an explicit schedule for all 60 builds, and fixed scenarios for side entries, armored parts, ordnance and two-player links. Include ordinary and expert use of each path. Report deaths, timeouts, shots connecting and time spent meeting the card condition alongside winning times. A Role build can earn its place by preventing deaths or cutting escapes. Treat a path as suspect if another path wins on both offense and safety across its intended situations. Keep the no-loss rules and analytic envelopes. No extra range, raw DPS, HP reduction or Wasp nerf is justified from these runs alone.
+
+## 3. Art direction
+
+**Keep the authored machines. Give code responsibility for how they move, disturb the environment, and communicate danger.** The art that carries the game's identity is already there. The silhouette of the Gantry Crawler, the cooled blue machinery of the Cryo-Carrier, Otakebi's cloud bank and the Flight Deck portraits are worth preserving. Replacing all of them would force a new pass through every angle, shadow, damage state and attachment, including geometry used by the simulation.
+
+### First playable slice
+
+- **Azure Armada, Core S2.** The hull already has an eight-frame wash, damage overlays and fire. The surrounding sea repeats a strong diagonal everywhere. In the committed [tileset](../../assets/tiles/core_s2/tileset.json), comparing variant zero to each other variant across four frames in open-water pattern group 1 gives roughly 95–97% identical palette indices. Keep the paint as small-scale detail. Modulate it with long, world-space bands of blue and turquoise, varied crest spacing and a calmer band behind the player's travel area. Give the brightest foam to the bow. Trail the two screws through the ship's earlier lateral positions. Keep the near wake tight, let the far wake dissipate. Avoid a glow following the player.
+- **Implementation.** Bake a small repeating field of palette selections offline with periods different from the 48 px weave. Apply it only to eligible water codes in the [sea overlay](../../src/render/terrain/stageTiles/stageTileOverlay.ts#L95). Skip coast and foam codes. Reuse the [Dreadnought rig](../../src/render/bossVisualsCore/coreS2Fortress.ts#L162) for the leading wash. Sample a short history of rendered positions at fixed tick intervals for the tail, reset on seeks and stage changes. Leave HUD, pilot core, enemy bullets and shadows on their existing layers. The interactive study is an independent Canvas illustration using current sprite sheets, a current sea pattern and new math. Its projectile arrangements are illustrative. It has no Pixi performance or palette approval.
+- **Core S5 and S6 next.** Against the gray-on-gray carrier, distinguish deck seams from live edges by reducing contrast on flat panels and keeping the brightest edge on a working part. Let a broken emplacement cool to a dark pit. For the flying citadel, put broad cloud shadows at a different travel rate from the deck and keep the cloud whites below the strength of incoming shots. Keep the strong silhouettes in Classic C2. Use C6 dust, C8 spray and C9 snow sparingly at the sides. The existing [atmosphere selection](../../src/render/renderer.ts#L3539) is worth revisiting before making new art.
+- **Aircraft.** The [S2 air pack](../../assets/sprites/s2-air/MAPPING.md) contains unused Super Bomber and Heavy Gunship bank frames and a four-frame level bomber prop animation. Wire those into the [rigs](../../src/render/sprites/v8Packs.ts) and compare resolved identifiers at the [bank switch](../../src/render/renderer.ts#L3890), especially for Glacier Gunship. Use a small hysteresis band to avoid chatter. Audit the Lancer nose, Wasp wing trails, shadow, flash and emitter alignment in each bank. Keep shot origins and collision contracts intact. Check high-refresh interpolation with rail cars and ships, whose scroll contributions differ from simple velocity.
+- **Two-player fire.** The Core S5 Lv 6 capture has legible magenta rounds but both thermal weapons compete in the same central space. Keep the owner's shared hot palette. Let Fire Shark read as long swept strands and Torch as short, separated hot fronts. Spend the white highlights at the leading edge and impact. Thin trailing decoration when both streams overlap. Retain the existing group opacity, color-vision modes and coverage ceiling. The capture harness holds the pilots invulnerable, so their flashing opacity is not evidence of a normal-flight visibility defect.
+
+### Approval criteria
+
+Review matched filmstrips at pilot scale with and without firing, plus a live two-player crossing and reduced effects. Ask a viewer to locate their own core, the nearest incoming round and the next vulnerable part without pausing. Compare actual target errors and timing against the original. Retain the five vision paths, 1× art, nine layers and memory budgets. Collect median and p95 frame times on a midrange phone. Reject a prettier frame that performs worse in motion.
+
+The old [graphics checker](../../tools/gfx/metrics.mjs#L48) failed on **all 16** mid-stage frames. All exceeded 512 unique colors. It counts the composited canvas, including translucent effects. The same capture recipe with firing held back changed Core S1 from 2,875 to 216 colors, Core S2 from 3,690 to 316, and Classic C2 from 2,583 to 117. Enemies and other effects also change when fire stops. This measures scene composition and cannot isolate the authored terrain palette. Several texture-contrast checks also failed. Separate terrain-only metrics from full-frame legibility, exclude occupied blocks in the background calculation and keep the failures visible until the gates measure what they claim.
+
+## 4. Trust, pacing, sound and reliability
+
+**Clear credit.** I passed a profile with a historical Otakebi defeat and a new reward-eligible Threat 5 settlement with no cleared bosses to [settlement](../../src/platform/storageV4.ts#L907). The new plane advanced from 0 to 5. The final-boss check consults the union of runs. Check the current run's earned final boss and campaign eligibility for that plane, leaving historical unlocks intact. Test abort, game over, practice, resumed clear, replayed settlement and genuine victory. Avoid guessing which old badges to remove.
+
+**Boss intent.** C3's stern hatch, C4's train car and C10's quad turret are independent of the core armor group. The [HUD snapshot](../../src/app/gameController.ts#L3001) currently equates any live hardpoint with armor. Derive the message from each live core and retain optional objectives for Full Dismantle. When a shot strikes armor, give the guarding mount a short brass edge and a metallic response. When the core opens, match the gauge, on-hull cue and sound. Keep the slim top strip. No extra text across the dodge lane.
+
+**Pacing.** At the first Colossus phase-two transition, [two arrivals](../../src/content/bosses.ts#L140) place a power carrier and an escort only 8.1 px apart horizontally. Capture that precise moment and test moving the escort inward if it obscures recovery. Preserve the guaranteed pickup. Use the existing Extend row to show progress such as 24/30 then 54/75, respecting boss grants and the shared two-life cap. Show a neutral cue for an escape instead of pairing TARGET ESCAPED with a victory fanfare. Delay changes to wave density until stage deaths and near-misses are reviewed separately from boss results.
+
+**Co-op economy.** [Ordinary kill settlement](../../src/sim/systems/combat.ts#L2651) loops over pilots and invokes [a second team-wide loop](../../src/sim/systems/economy.ts#L279). The [co-op test](../../tests/sim/coopContract.test.ts#L830) acknowledges the double payment but pins only a lower bound. Decide the intended payout explicitly and pay each pilot once, preserving close-air support, lockouts, ram exclusions and Salvage Rig. Measure survival before taking away the extra recharge. In solo, warn when Salvage Rig is paired with Graze Battery, whose [credit rule](../../src/sim/systems/capacitor.ts#L67) rejects cells. Keep co-op sharing viable.
+
+**Sound.** Static inspection of the current weapon emitters and [routing](../../src/audio/sfx.ts#L1000) found 13 of 14 distinct effect names resolve to the same flak burst. Give Tesla nodes an electric snap, fire effects a short ignition and Beacon a lock tone. Use an explicit mapping tested against the emitted names and keep the existing two-per-100-ms budget. Also separate charge warning from charge lunge. The substring match currently restarts the rise on contact. Audition this with music and on phone speakers before setting levels.
+
+**Phone memory and startup.** The [controller](../../src/app/gameController.ts#L507) allows the [audio cache](../../src/audio/engine.ts#L627) to retain eight decoded Classic tracks. Five stage tracks plus the clear cue total about 432 seconds of stereo, around 145–158 MiB of float samples at 44.1–48 kHz if all remain cached. Device memory still needs measurement. Keep the clear cue and current music warm, limit remaining decoded bytes, and measure the C5 to C6 transition. Stop resubmitting an unchanged paused scene while preserving polling, resizing and settings updates. Give renderer-init failure and stalled fetches a bounded retry and return path, guarding late completions. Test a rejected initialization and a request that never settles.
+
+## 5. Review record and next gates
+
+Seven read-only reviewers covered plane parity, upgrade identity, mobile play, art direction, encounters, runtime and sound. The lead owned the plan and local evidence, checked the production build, reproduced the key problems and created the studies. No shared implementation work or pin changes.
+
+- Frozen install and `pnpm verify:fast` passed at the reviewed SHA, including 666 tests, the checked production build and Chromium smoke. The existing four Chromium mobile tests also passed. The extra measurements above explain how broken interactions remained untested.
+- `pnpm gfx:capture` at 1280 × 720, seed 7, produced 16 mids and 15 end bosses, a 10-frame S2 hold-fire sequence, three Lv 6 co-op bosses and three hold-fire controls. All four manifests had empty failure lists. The separate `gfx:metrics --assert` exited 1 as detailed above.
+- The isolated boss experiment used the existing simulation and controller through Vite's module loader. The local study, raw CSV, checks and captures live in the ignored `agents/flight-review/` directory. The CSV contains the main 1,440 cases. Intermediate-position and forced-Focus diagnostics are separate.
+- This review did not rerun the 48-seed campaign sweep or `verify:v1`. Nothing is being landed. It did not include physical phone, controller or listening sessions. Chromium device emulation does not establish thumb comfort, thermal behavior, audio latency or Safari performance.
+- For implementation, start with targeted regression tests. Run the [verification map](../verification.md), including D-078's 48-seed sweep, opt-in human gates, analytic limits, co-op checks and replay compatibility for gameplay changes. Re-freeze only after an agreed change. Run the full local gate on the exact integration commit before landing.
