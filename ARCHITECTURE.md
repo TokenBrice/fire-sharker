@@ -26,7 +26,7 @@
 ```text
 src/
 ├── sim/                         PURE DETERMINISTIC SIMULATION (no DOM / Pixi / React / audio / Date / Math.random)
-│   ├── constants.ts             SIM_SCHEMA_VERSION = 6, timing & economy constants, SYS_FLAG / module params
+│   ├── constants.ts             SIM_SCHEMA_VERSION = 7, timing & economy constants, SYS_FLAG / module params
 │   ├── math/{fixed,rng}.ts      Q24.8 helpers, trig LUT, Mulberry32 streams
 │   ├── state/
 │   │   ├── world.ts             WorldState, PlayerState (weaponId, combatStats, upgradeMask, modules, moduleMask, …)
@@ -106,7 +106,7 @@ tools/                           DETERMINISTIC ART GENERATORS & VERIFICATION HAR
 ### 3.1 Numbers, RNG & Schema
 * Q24.8 fixed point (`270×360 px` → `69,120 × 92,160 Fx`), integer `dx² + dy² ≤ r²` collision, LUT trig and integer `fxAtan2`.
 * Isolated PRNG streams: sim (patterns, wave variants), loot/offers, and an **independent per-pilot Module sub-stream** keyed by `(runSeed, pickIndex, slotIndex, pilot, moduleRerollCount)`; VFX randomness lives outside `WorldState`.
-* **`SIM_SCHEMA_VERSION = 6`**. `CONTENT_HASH` binds every table in `BASE_CONTENT` (`weaponPlanes`, `weapons`, `weaponUpgrades`, `systemModules`, `draftSchedule`, `doctrineKits`, `threatRanks`, `flightPaths`, `enemies` — which merges the generated `ENEMY_ART_GEOMETRY` rows — `ordnance`, `bosses`, `sectors`, `sectorOrder`, `classicSectors`, `classicSectorOrder`); `tests/content/contentHashCoverage.test.ts` traces the bindings and mutation-tests each table. The current schema, replay format and content hash are pinned in [v07Freeze.test.ts](tests/sim/v07Freeze.test.ts). [determinism.test.ts](tests/sim/determinism.test.ts) pins and checks the Core and Classic golden replay hashes.
+* **`SIM_SCHEMA_VERSION = 7`**. `CONTENT_HASH` binds every table in `BASE_CONTENT` (`weaponPlanes`, `weapons`, `weaponUpgrades`, `systemModules`, `draftSchedule`, `doctrineKits`, `threatRanks`, `flightPaths`, `enemies` — which merges the generated `ENEMY_ART_GEOMETRY` rows — `ordnance`, `bosses`, `sectors`, `sectorOrder`, `classicSectors`, `classicSectorOrder`); `tests/content/contentHashCoverage.test.ts` traces the bindings and mutation-tests each table. The current schema, replay format and content hash are pinned in [v07Freeze.test.ts](tests/sim/v07Freeze.test.ts). [determinism.test.ts](tests/sim/determinism.test.ts) pins and checks the Core and Classic golden replay hashes.
 
 ### 3.1a Determinism Boundary & v0.8 Sim Re-Freezes (R1 / R2)
 The boundary checker prevents simulation imports from `src/render/`, `assets/` and generators under `tools/`. Presentation settings stay outside the simulation. Visual-scale coupling enters the sim through checked-in integer content. R1 and R2 integrated the v0.8 geometry and impact changes while preserving schema version 6 with schema-tail defaults.
@@ -215,7 +215,11 @@ All world and UI art is committed as deterministic PNG sheets and JSON manifests
 * **Animated sea & landmarks (`stageTileOverlay.ts`):** `StageTileOverlay` (`L0c_StageTileOverlay`) owns a logical-resolution `272×376` RGBA `BufferImageSource` drawn at 2×. Only pixels with sea codes (`>= SPECIAL_BASE`) are painted across 4 weave/foam frames plus sparse deterministic sun glints (`forEachGlint`), scrolling by `copyWithin` and repainting fully only on animation/glint/ledger steps; land stays transparent so `TerrainRibbon` shows through. The same overlay pools and draws the stage's landmark pack sprites (`v8_landmark_<type>` → `<spritePrefix><type>`).
 * **Unified shadow pass:** Landmarks bake 45° SE shadows in `#0b0d1a @ 150` (`tools/artgen/landmarkShadow.mjs`). Runtime ground contact shadows render on `L1a_ContactShadows` and airborne shadows render on unfiltered `L2b_AirShadows` from `SilhouetteAtlas` (`tint = 0x000000`, `AIR_SHADOW_ALPHA = 0.62`, air offset `[22, 26]` logical px).
 
+The pack list is available at boot. Rolldown groups the dynamically imported image URLs and JSON by pack directory, so selecting the first aircraft does not fetch all 16 stages of manifests. Inspect the production preload links when changing the grouping.
+
 ### 4.6 Boss Visuals & Render-Only Overlay Hook
+
+The Core S2 wake follows a short history of hull positions. Texture views of the eight wash frames share the loaded atlas. The bow stays rigid and each successive band uses the earlier hull track. Teardown frees the views before unmounting the pack. The armor response reads armored hit events for live cores and draws a short cue at guarding emplacements in that group.
 * All 16 bosses (6 Core in `src/render/bossVisualsCore/`, 9 Classic end bosses + Classic S1 Siege Tank mini-boss in `src/render/bossVisualsClassic/`) use committed Track L sprite packs wired through `BossVisualSpec` (`src/render/bossVisuals.ts`).
 * Boss visuals may extend well beyond sim collision part footprints (up to ~200–250 px) while sim part coordinates stay frozen.
 * **Render-only overlay hook (`BossVisualSpec.overlay(state: BossOverlayState, out: BossOverlaySprite[])`):** Allows per-boss layered animation across `'shadow' | 'under' | 'over' | 'top'` sub-passes (with per-sprite alpha, tint, and additive blend) reading read-only render copies of boss time/phase/scar/entry/wreck age, live part offsets/HP (`partInfo`, `partPose`), shutter states (`partShutterOpen`), lateral velocity (`bossVx`), and nearest-pilot offset (`targetDx/targetDy`) without ever mutating sim state.
@@ -288,6 +292,8 @@ The v0.8 visual pipeline and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `:root.fs
 ## 6. Platform, Persistence & App Layer
 
 ### 6.1 Input & Loop
+
+The 60 Hz loop polls input on every animation frame, even while paused. A pause paints one final scene. Resize, accessibility, diagnostics or renderer readiness changes call `invalidateRender` to coalesce redraws. A simulation step can pause the loop synchronously when a Refit opens. Its accumulator must remain zero until resume.
 `inputPoller.ts` produces per-pilot `u16` masks (8-way, `FIRE`, `FOCUS`, `BOMB`, `SWAP` bit 7 kept for compatibility, `ACTIVE` bit 8 = Afterburner, `PAUSE`) from keyboard and the Gamepad API; one keyboard for two players is refused. `loop.ts` runs the fixed 60 Hz accumulator and auto-pauses on tab blur.
 
 ### 6.2 Storage V4 (`platform/storageV4.ts`, re-exported by `storage.ts`)

@@ -56,11 +56,12 @@ There is no persistent currency, no shop, no unlock tree that makes you stronger
 * **Death:** Spend a life; in-place respawn with `2.0 s` i-frames and 0 shield charges. Weapon level, Overhauls, Modules and bombs are kept.
 
 ### 3.4 Score, Grazing & Anti-Stall
+* **Co-op kill credit.** Each eligible pilot receives one Capacitor payout per ordinary kill. Cyan Shrike doubles only its own qualifying close-air kills. Ram kills give no credit. Salvage Rig redirects the equipped pilot's kill credit into collectible cells on qualifying kills.
 * **Grazing:** Each enemy bullet can be grazed once per pilot inside the plane's graze ring (16–20 px; *Knife-Edge* shrinks it to 8 px while focused and pays those grazes 3×). Continuous beams graze at most once per 30 ticks per logical beam (16-slot zero-GC ring; overflow suppresses credit instead of evicting). Grazing feeds Capacitor, Bomb Fragments and the Sortie Multiplier.
 * **Medal chain:** Consecutive medal pickups step the chain by `×0.25` up to `×2.5`; a miss decays it one step (*Gold Rush* raises the cap to `×4.0` and lifts the sortie-multiplier cap by the same `+1.5`, but a miss resets the chain to `×1`).
 * **Sortie Multiplier:** Medal chain + graze/no-hit momentum, capped at `×3.0` at Threat 0 (the cap rises with Threat Rank).
 * **Surplus `P` at Lv 6:** pays `1,000` Score + `+5%` Capacitor to the collecting pilot (routed through the normal i-frame/lockout gates). There is no hidden sub-tier and no random overcharge.
-* **Boss dismantle:** While any destructible hardpoint lives, the boss core takes **75% reduced damage** (piercing does not bypass it). Every hardpoint pays score; destroying all of them before the core is a **Full Dismantle**, which also pays **+1 Module reroll** to every eligible pilot (cap 3).
+* **Boss dismantle:** A live hardpoint protects cores in its own armor group. Those cores take **75% reduced damage** except from Rail Cannon's armor-bypassing slug. Optional parts in other groups still count toward Full Dismantle. Every hardpoint pays score; destroying all of them before the core is a **Full Dismantle**, which also pays **+1 Module reroll** to every eligible pilot (cap 3).
 * **Anti-stall:** Every boss has an authored timeout, after which it retreats and forfeits its remaining dismantle payouts. In S1–S5 a timeout still opens the post-boss Refit Bay (keeping any crate already collected).
 
 ---
