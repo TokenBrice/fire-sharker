@@ -54,8 +54,13 @@ export default defineConfig({
           groups: [
             { name: 'pixi', test: /node_modules[\\/]pixi\.js[\\/]/ },
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
-            // v0.8 committed art data (tile/map/sprite JSON) stays out of the entry chunk.
-            { name: 'art-assets', test: /[\\/]assets[\\/](tiles|maps|sprites)[\\/]/ },
+            // Keep packs.json in the bootstrap, but load each sheet URL and manifest together
+            // on demand. Grouping them with the static registry preloaded every boss on startup.
+            {
+              debugName: 'sprite-pack',
+              test: /[\\/]assets[\\/]sprites[\\/][^\\/]+[\\/]/,
+              name: (id) => 'pack-' + id.split(/[\\/]/).at(-2),
+            },
             { name: 'content-sectors', test: /[\\/]src[\\/]content[\\/]sectors[\\/]/ },
             { name: 'sim-content', test: /[\\/]src[\\/](sim|content)[\\/]/ },
             { name: 'audio-tracks', test: /[\\/]src[\\/]audio[\\/]tracks[\\/]/ },
