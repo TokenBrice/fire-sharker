@@ -734,17 +734,14 @@ describe('v0.7 co-op edge — Cyan Shrike close air support', () => {
     expect(a.combatStats.grazeRadiusFx).toBe(WEAPON_PLANES.wpn_spread.grazeRadiusFx);
   });
 
-  it('in 2P the partner still receives the plain team kill credit and the shooter at least the 2x raw component', () => {
+  it('in 2P the partner still receives the plain team kill credit and the shooter exactly twice the raw credit', () => {
     const world = makeWorld({ mode: 'coop', p2Weapon: 'wpn_flamer' });
     const b = world.players[1];
     expect(b.combatStats.killCapBonusBps).toBe(0);
     const closeAir = spawnAirPrey(world, 0, -20 * 256);
     const [d1, d2] = settleShotKill(world, closeAir, 0);
     expect(d2).toBe(KILL_CAP); // the partner's shared team credit is never doubled
-    // NOTE (reported for Wave 3.3): `settleKills` routes the partner's share through the team-wide
-    // `creditKillCapacitor`, which also re-credits the shooter, so the Shrike currently nets 2x + 1x team share
-    // (10_500 here) instead of a clean 2x. Only the lower bound is pinned.
-    expect(d1).toBeGreaterThanOrEqual(KILL_CAP * 2);
+    expect(d1).toBe(KILL_CAP * 2);
     // A non-Shrike partner's kill right beside the Shrike doubles nobody: both pilots only bank team credit.
     const nearShrike = spawnAirPrey(world, 0, -20 * 256);
     const [e1, e2] = settleShotKill(world, nearShrike, 1);

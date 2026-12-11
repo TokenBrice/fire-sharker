@@ -54,7 +54,7 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Breach Cannon',
         subtitle: '×3 armor-breaker',
-        summary: 'Focused within 96 px, the volley fuses into one ×3 armor-breaking slug.',
+        summary: 'Focus on an aligned target within 96 px for a ×3 armor-breaking slug. Off-axis, keep the fan.',
         // Boss 1.05× (free fan, or the part out of reach) → 1.59× point-blank (BUCKSHOT I–III + Kinetic Fan + Wall-Bank).
         bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 2_600,
