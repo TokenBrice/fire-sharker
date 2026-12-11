@@ -5,8 +5,8 @@
 // Damage params (bps, 10_000 = ×1) reuse the generic keys, one meaning per card:
 //   rail_1 `nearDamageBps`: the fused rail vs the whole tier volley (+40%).
 //   rail_2 `nearDamageBps`: damage a locked (held) target takes from all your fire (+30%).
-//   rail_3 `nearDamageBps`: the slug vs a full rail volley (×4); `focusHoldTicks`: Focus ticks per slug (cumulative,
-//          paused while unfocused).
+//   rail_3 `nearDamageBps`: the slug vs a full rail volley (×4); `focusHoldTicks`: ticks of focused fire per slug
+//          (each focused rail volley adds the tier cooldown: 20 volleys at cd 3; cumulative, paused otherwise).
 //   refr_3 `bounceDamageBps`: a reflected beam segment (+50%).
 //   arc_* `nearDamageBps`: an arc pulse vs a pulse window of tier damage.
 // v4 (D-077) removed every v3 cost: the charging rail, the still beam and the ARC main beam all fire at full power.
@@ -52,7 +52,7 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Rail Cannon',
         subtitle: 'Core slug',
-        summary: '1 s of Focus fires a ×4 slug through parts, ignoring core armor. Release pauses the charge.',
+        summary: '1 s of focused fire loads a ×4 slug that pierces parts and ignores core armor. Release pauses.',
         bossFloorDeltaBps: 450,
         bossPeakDeltaBps: 2_700,
         primitive: 'standard',

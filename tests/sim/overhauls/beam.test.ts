@@ -266,7 +266,7 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     expect(enemyJammedAt(underPlane, r.world.tick)).toBe(false);
   });
 
-  it('Rail Cannon: 60 ticks of Focus discharge a ×4 core-bypass slug; the charging rail keeps full power (v3 −30% removed)', () => {
+  it('Rail Cannon: 20 focused volleys (60 t of focused fire) discharge a ×4 core-bypass slug; the charging rail keeps full power (v3 −30% removed)', () => {
     const r = rig(RAIL_3);
     const slugs = (): V07ShotSlotView[] => beamShots(r.world).filter((s) => s.coreArmorBypass);
     run(r, 55, FOCUS_FIRE);
@@ -292,7 +292,7 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     expect(free.p.overhaulRegs[REG_CHARGE]).toBe(0);
   });
 
-  it('Rail Cannon: releasing Focus pauses the charge — 40 + 25 focused ticks around a release discharge; the slug waits for Focus', () => {
+  it('Rail Cannon: releasing Focus pauses the charge — 40 + 25 focused-fire ticks around a release discharge; the slug waits for Focus', () => {
     const r = rig(RAIL_3);
     const slugs = (): number => beamShots(r.world).filter((s) => s.coreArmorBypass).length;
     run(r, 40, FOCUS_FIRE);
@@ -304,7 +304,7 @@ describe('PL-7 RAILBEAM (FOCUS)', () => {
     run(r, 10, 0);
     expect(r.p.overhaulRegs[REG_CHARGE]).toBe(charged);
     expect(slugs()).toBe(0);
-    // Focus resumes the charge: 60 cumulative ticks discharge.
+    // Focused fire resumes the charge: 60 cumulative ticks (20 volleys) discharge.
     run(r, 60 - charged + 4, FOCUS_FIRE);
     expect(slugs()).toBe(1);
 
@@ -799,7 +799,7 @@ describe('PL-7 boss band and calibration', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* Council W10d: motion band cells                                     */
+/* Council W10d: motion and Fire-rhythm band cells                     */
 /* ------------------------------------------------------------------ */
 
 /** Every legal mask that owns `card` (the band covers partial builds as well as end builds). */
@@ -891,6 +891,43 @@ describe('PL-7 council W10d band cells', () => {
     expect(lo).toBeGreaterThan(1.0);
     expect(hi).toBeLessThanOrEqual(1.6);
   }, 300_000);
+
+  it('Rail Cannon charges per focused volley fired: Focus held with Fire 30 t on / 30 t off, and 40 t / 20 t Focus with Fire held, stay in [1.00×, 1.60×] for every legal mask that owns it', () => {
+    const rhythms: readonly (readonly [string, (t: number) => number])[] = [
+      ['fire 30/30 under held Focus', (t) => (t % 60 < 30 ? FOCUS_FIRE : INPUT_BIT.FOCUS)],
+      ['focus 40/20 under held Fire', (t) => (t % 60 < 40 ? FOCUS_FIRE : FIRE)],
+    ];
+    const masks = legalMasksOwning(RAIL_3);
+    expect(masks.length).toBeGreaterThan(5);
+    for (const [label, input] of rhythms) {
+      const pin = (r: Rig): void => place(r.p, 135, 300);
+      const bare = partDamage(0, 240, 600, 60, input, pin);
+      for (const mask of masks) {
+        for (const [state, forced] of [['floor', 0], ['peak', BPS_ONE], ['live', null]] as const) {
+          const ratio = withCondition(forced, () => partDamage(mask, 240, 600, 60, input, pin)) / bare;
+          const tag = `0b${mask.toString(2)} ${label} ${state} ${ratio.toFixed(3)}`;
+          expect(ratio, tag).toBeGreaterThanOrEqual(1);
+          expect(ratio, tag).toBeLessThanOrEqual(1.6);
+        }
+      }
+    }
+  }, 120_000);
+
+  it('Rail Cannon: a held Focus without Fire banks nothing; each focused volley adds the tier cooldown (20 volleys per slug)', () => {
+    const r = rig(RAIL_3);
+    run(r, 120, INPUT_BIT.FOCUS);
+    expect(r.p.overhaulRegs[REG_CHARGE]).toBe(0);
+    expect(beamShots(r.world).filter((s) => s.coreArmorBypass)).toHaveLength(0);
+    // Fire 30 t on / 30 t off under a held Focus: 10 rail volleys per window, so two windows fill one slug.
+    const slugs = (): number => beamShots(r.world).filter((s) => s.coreArmorBypass).length;
+    run(r, 30, FOCUS_FIRE);
+    expect(r.p.overhaulRegs[REG_CHARGE]).toBe(10 * tier6.cooldownTicks);
+    run(r, 30, INPUT_BIT.FOCUS);
+    expect(r.p.overhaulRegs[REG_CHARGE]).toBe(10 * tier6.cooldownTicks);
+    expect(slugs()).toBe(0);
+    run(r, 30, FOCUS_FIRE);
+    expect(slugs()).toBe(1);
+  });
 });
 
 /* ------------------------------------------------------------------ */

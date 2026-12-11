@@ -6,10 +6,10 @@
  *                  (a Focus form: one lane while focused, the full spread back on release) →
  *                  II Harmonic Lock: the target held under the focused rail for 45 t is fully JAMmed while held and takes
  *                  +30% from all of this pilot's fire (shots, rays, arcs) →
- *                  III Rail Cannon: every 60 t of Focus (cumulative: releasing Focus pauses the charge, it never resets)
- *                  discharges a ×4 slug (4 full rail volleys) from the next focused volley; the slug pierces every boss
- *                  part in line and hits the core through live hardpoints (`coreArmorBypass`, D-072). A downed pilot's
- *                  charge drops to 0.
+ *                  III Rail Cannon: every 60 t of focused fire (20 focused rail volleys at cd 3; cumulative: releasing
+ *                  Focus or Fire pauses the charge, it never resets) discharges a ×4 slug (4 full rail volleys) with the
+ *                  volley that fills it; the slug pierces every boss part in line and hits the core through live
+ *                  hardpoints (`coreArmorBypass`, D-072). A downed pilot's charge drops to 0.
  *   REFR  (FLIGHT) I Strafe Prism: unfocused side lanes bend up to ±30° with `steerBps` (the core lane stays straight) →
  *                  II Prism Split: a lane's first hit splits into two ±25° non-boss rays that split once more (≤ 24) →
  *                  III Mirror Walls: lanes and rays bounce twice off the side walls, +50% after a bounce; co-op, a lane
@@ -25,10 +25,10 @@
  * slug averaged over its 20-volley period); stage-only shaping (bounce bonus, locked-target bonus) is non-boss only in
  * `hitDamageSub`. Every card declares a floor (≥ 0) and a peak; `bossConditionBps` blends each owned card's own
  * condition by its declared swing, so a hit realizes `floor + Σ swing × condition` exactly:
- *   RAIL I / III the hit is from a focused volley (with a paused charge every 20 focused volleys carry one slug, so the
- *   averaged expectation holds for any Focus rhythm); RAIL II the struck part is locked by Harmonic Lock; REFR I/II the
- *   beam was moving or focused when fired (or bounced); REFR III the hit is a bounced segment; ARC the struck part
- *   touches one of the pilot's live arcs or nodes.
+ *   RAIL I / III the hit is from a focused volley (the charge fills per focused volley fired, so every 20 focused volleys
+ *   carry one slug and the averaged expectation holds for any Fire / Focus rhythm); RAIL II the struck part is locked by
+ *   Harmonic Lock; REFR I/II the beam was moving or focused when fired (or bounced); REFR III the hit is a bounced
+ *   segment; ARC the struck part touches one of the pilot's live arcs or nodes.
  * Fire-time stamp (`conditionBps`): focused shots carry 10_000, unfocused lanes carry 10_000 when the plane was moving
  * (0 when still for `stillHoldTicks`; the still state only selects the REFR boss floor, it never lowers damage).
  *
@@ -37,8 +37,8 @@
  * on the hit geometry (`leanBossFactorBps`) and the volley realizes `T × bare` wherever its core lands.
  *
  * regs: 0 = Harmonic Lock held target (`(uid + 1) × HELD_PACK + held ticks`, 0 = none), 1 = Rail Cannon charge ticks
- *       (paused while unfocused), 2 = tick of the last focused rail volley + 1 (0 = none), 3..7 = Tesla nodes
- *       (`packNode`, 0 = empty).
+ *       (+ the tier cooldown per focused rail volley, paused otherwise), 2 = tick of the last focused rail volley + 1
+ *       (0 = none), 3..7 = Tesla nodes (`packNode`, 0 = empty).
  * Prism rays use `tendrilIdx` as their split generation (`RAY_SPLITS` splits once more, `RAY_FINAL` never does); primary
  * lanes of a leaned volley carry `LEAN_TAG + lean` there (straight lanes keep the spawn default −1).
  */
@@ -169,7 +169,10 @@ function railRadiusFx(tierDef: WeaponTierDef): number {
   return tierDef.emitters[0]!.hitboxRadiusFx * RAIL_WIDTH_MULT;
 }
 
-/** Rail Cannon charge period (ticks of Focus per slug, cumulative). */
+/**
+ * Rail Cannon charge period (ticks of focused fire per slug, cumulative). Each focused rail volley adds the tier's
+ * cooldown, so one slug rides every `slugPeriodVolleys` focused volleys whatever the Fire / Focus rhythm.
+ */
 function chargeTicks(tables: V07WeaponTables): number {
   return maxInt(1, beamParams(tables, FAMILY_FOCUS, 3).focusHoldTicks ?? 60);
 }
@@ -311,7 +314,15 @@ function fireCollimatorRail(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, t
     rail.conditionBps = BPS_ONE;
   }
   p.overhaulRegs[REG_LAST_RAIL_TICK] = ctx.world.tick + 1;
-  if (volley.rank0 < 3 || p.overhaulRegs[REG_CHARGE_TICKS]! < chargeTicks(tables)) return;
+  if (volley.rank0 < 3) return;
+  // Rail Cannon: the charge fills per focused volley fired (a held Focus without Fire banks nothing), so exactly one
+  // volley in `slugPeriodVolleys` carries the slug, as `bossVolleyExpectation` averages it.
+  const period = chargeTicks(tables);
+  const charge = minInt(p.overhaulRegs[REG_CHARGE_TICKS]! + maxInt(1, tierDef.cooldownTicks), period);
+  if (charge < period) {
+    p.overhaulRegs[REG_CHARGE_TICKS] = charge;
+    return;
+  }
   p.overhaulRegs[REG_CHARGE_TICKS] = 0;
   const prm = beamParams(tables, FAMILY_FOCUS, 3);
   const slugSpeed = prm.projectileSpeedFx ?? 7_168;
@@ -743,10 +754,10 @@ export const BEAM_BEHAVIOR: WeaponBehaviorHandler = {
     const mask = p.upgradeMask;
     const regs = p.overhaulRegs;
     const rankRail = ownedRank(mask, FAMILY_FOCUS);
-    // Rail Cannon: Focus charges, release pauses; a downed pilot (or a build without the card) drops the charge.
+    // Rail Cannon: focused rail volleys charge (`fireCollimatorRail`), release pauses; a downed pilot (or a build
+    // without the card) drops the charge.
     const status = ctx.world.players[p.pilot].status;
     if (rankRail < 3 || (status !== 'Alive' && status !== 'PendingDeathbomb')) regs[REG_CHARGE_TICKS] = 0;
-    else if (p.focused) regs[REG_CHARGE_TICKS] = minInt(regs[REG_CHARGE_TICKS]! + 1, chargeTicks(ctx.tables));
     if (rankRail >= 2 && p.focused) stepHarmonicLock(ctx, p);
     else regs[REG_HELD] = 0;
     if (ownedRank(mask, FAMILY_FLIGHT) >= 3) stepPartnerRefraction(ctx, p);
