@@ -739,6 +739,24 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(plantedAnchors(world)).toHaveLength(4);
   });
 
+  it('Slag Anchors: a hold broken without firing drops the old plant deadline (a fresh 20 t Focus strafe plants)', () => {
+    const world = makeWorld(fam(NAPALM, 2));
+    const p = world.players[0];
+    p.x = p.prevX = fxFromInt(200);
+    // Plant while still: the next plant waits for the hold count to pass the old deadline (~80 t here).
+    step(world, FIRE, 0, 60);
+    expect(plantedAnchors(world)).toHaveLength(1);
+    // Move away without firing (no `fire` runs to see the hold break), then Focus-strafe 22 t and only then fire.
+    step(world, INPUT_BIT.LEFT, 0, 30);
+    expect(p.overhaulRegs[REG_PLANT_HOLD]).toBe(0);
+    step(world, INPUT_BIT.FOCUS | INPUT_BIT.LEFT, 0, 22);
+    p.fireCooldownTicks = 0;
+    step(world, FOCUS | INPUT_BIT.LEFT);
+    const anchors = plantedAnchors(world);
+    expect(anchors).toHaveLength(2);
+    expect(anchors.some((a) => a.x === p.x)).toBe(true);
+  });
+
   it('Firewall: consecutive anchors link into 50% slow-field segments that ignite crossing air', () => {
     const world = makeWorld(fam(NAPALM, 3));
     step(world, FIRE, 0, 40);

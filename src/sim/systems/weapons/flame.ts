@@ -183,6 +183,8 @@ function syncPilotTick(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void 
     regs[R_HEAT_STEPS] = steps;
     regs[R_HEAT_PHASE] = phase;
   }
+  // A broken hold also drops the previous hold's plant deadline (fire may not have run on the tick it broke).
+  if (!holding) regs[R_ANCHOR_NEXT_HOLD] = 0;
   const holding = fights && ownedRank(p.upgradeMask, FAMILY_NAPALM) >= 2 && (p.focused || p.stillTicks > 0);
   regs[R_PLANT_HOLD] = holding ? regs[R_PLANT_HOLD]! + 1 : 0;
 }
