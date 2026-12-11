@@ -228,7 +228,7 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     expect(heat(volleyAt(world, FIRE))).toEqual([3]);
     step(world, 0, 0, 29);
     expect(heat(volleyAt(world, FIRE))).toEqual([2]);
-    // Focus again: the cooling phase restarts and heat climbs from where it was.
+    // Focus again: the net counter (cooling progress −29 → 0 after the cool) climbs from where heat was.
     expect(heat(volleyAt(world, FOCUS))).toEqual([2]);
     step(world, FOCUS, 0, 28);
     expect(heat(volleyAt(world, FOCUS))).toEqual([3]);
@@ -339,8 +339,60 @@ describe('wpn_flame LANCE — Jet Lance / Heat Build', () => {
     step(world, FIRE | INPUT_BIT.LEFT, 0, 60);
     expect(p.overhaulRegs[REG_HEAT]).toBe(6);
     expect(heatOf(volleyAt(world, FIRE)[0]!, 8)).toBe(6);
+    // That volley's tick was one more unfocused tick (net −1), so 61 focused ticks build both steps back.
     step(world, FOCUS, 0, 60);
+    expect(p.overhaulRegs[REG_HEAT]).toBe(7);
+    step(world, FOCUS);
     expect(p.overhaulRegs[REG_HEAT]).toBe(8);
+  });
+
+  it('a Focus tap every 30 t cannot stop the cooling: full White Heat still cools ~1 step per 32 t to 0 and stays there', () => {
+    const world = makeWorld(fam(LANCE, 3));
+    const regs = world.players[0].overhaulRegs;
+    step(world, FOCUS, 0, 260);
+    expect(regs[REG_HEAT]).toBe(8);
+    const drops: number[] = [];
+    let min = 8;
+    let maxLate = 0;
+    for (let t = 0; t < 1_200; t++) {
+      const before = regs[REG_HEAT]!;
+      step(world, t % 30 === 29 ? FOCUS : FIRE);
+      if (regs[REG_HEAT]! < before) drops.push(t + 1);
+      min = Math.min(min, regs[REG_HEAT]!);
+      if (t >= 300) maxLate = Math.max(maxLate, regs[REG_HEAT]!);
+    }
+    // The restart counter held 8/8 forever here (min 8); the net counter loses 28 of every 30 ticks.
+    expect(min).toBe(0);
+    expect(maxLate).toBe(0);
+    expect(drops).toHaveLength(8);
+    for (let i = 1; i < drops.length; i++) {
+      expect(drops[i]! - drops[i - 1]!).toBeGreaterThanOrEqual(31);
+      expect(drops[i]! - drops[i - 1]!).toBeLessThanOrEqual(33);
+    }
+    expect(drops[7]).toBeLessThanOrEqual(8 * 33);
+    // No banking: 0 heat unfocused never stores cooling credit, so one Focus tick is one tick toward the next step.
+    expect(Math.abs(regs[REG_HEAT_PHASE]!)).toBeLessThanOrEqual(1);
+  });
+
+  it('a 1-tick Focus release costs about 1 tick of build progress, not the whole phase', () => {
+    const world = makeWorld(fam(LANCE, 2));
+    const regs = world.players[0].overhaulRegs;
+    step(world, FOCUS, 0, 15);
+    expect([regs[REG_HEAT], regs[REG_HEAT_PHASE]]).toEqual([0, 15]);
+    step(world, FIRE);
+    expect(regs[REG_HEAT_PHASE]).toBe(14);
+    let ticks = 0;
+    while (regs[REG_HEAT] === 0) {
+      step(world, FOCUS);
+      ticks += 1;
+    }
+    // 16 more focused ticks (2 ticks over an unbroken 30 t hold); the restart counter needed a fresh 30.
+    expect(ticks).toBe(16);
+    // No banking at full heat: held Focus past the cap stores nothing, so a release starts cooling at once.
+    step(world, FOCUS, 0, 200);
+    expect([regs[REG_HEAT], regs[REG_HEAT_PHASE]]).toEqual([4, 0]);
+    step(world, FIRE, 0, 30);
+    expect(regs[REG_HEAT]).toBe(3);
   });
 
   it('Strafe Rails: a focused full-speed strafe keeps the heat', () => {
@@ -687,6 +739,24 @@ describe('wpn_flame NAPALM — Scorched Earth / Slag Anchors / Firewall', () => 
     expect(plantedAnchors(world)).toHaveLength(4);
   });
 
+  it('Slag Anchors: a hold broken without firing drops the old plant deadline (a fresh 20 t Focus strafe plants)', () => {
+    const world = makeWorld(fam(NAPALM, 2));
+    const p = world.players[0];
+    p.x = p.prevX = fxFromInt(200);
+    // Plant while still: the next plant waits for the hold count to pass the old deadline (~80 t here).
+    step(world, FIRE, 0, 60);
+    expect(plantedAnchors(world)).toHaveLength(1);
+    // Move away without firing (no `fire` runs to see the hold break), then Focus-strafe 22 t and only then fire.
+    step(world, INPUT_BIT.LEFT, 0, 30);
+    expect(p.overhaulRegs[REG_PLANT_HOLD]).toBe(0);
+    step(world, INPUT_BIT.FOCUS | INPUT_BIT.LEFT, 0, 22);
+    p.fireCooldownTicks = 0;
+    step(world, FOCUS | INPUT_BIT.LEFT);
+    const anchors = plantedAnchors(world);
+    expect(anchors).toHaveLength(2);
+    expect(anchors.some((a) => a.x === p.x)).toBe(true);
+  });
+
   it('Firewall: consecutive anchors link into 50% slow-field segments that ignite crossing air', () => {
     const world = makeWorld(fam(NAPALM, 3));
     step(world, FIRE, 0, 40);
@@ -940,28 +1010,48 @@ describe('wpn_flame BACKDRAFT — Ordnance Cutter / Return to Sender / Thermal A
 
 /** Realized boss-part damage over 300 t of held FIRE (+ FOCUS) against a pinned 20 px turret (as `v07Balance`). */
 function bossDamage(mask: number, distPx: number, focused: boolean): number {
-  const world = makeWorld(mask);
+  return bossDamageAt(mask, { aheadPx: distPx, input: () => (focused ? FOCUS : FIRE) });
+}
+
+interface BossProbe {
+  level?: WeaponLevel;
+  aheadPx: number;
+  offPx?: number;
+  radiusPx?: number;
+  /** Input of tick `t` (0-based over warm-up + measure). */
+  input: (t: number) => number;
+  warmTicks?: number;
+  measureTicks?: number;
+}
+
+/**
+ * Realized boss-part damage against a pinned part `aheadPx` ahead of a still pilot and `offPx` to its right, over
+ * `measureTicks` after `warmTicks` of the same input script (`v07Balance` geometry by default: Lv 6, 20 px, on axis).
+ */
+function bossDamageAt(mask: number, probe: BossProbe): number {
+  const { level = 6, aheadPx, offPx = 0, radiusPx = 20, input, warmTicks = 60, measureTicks = 300 } = probe;
+  const world = makeWorld(mask, level);
   const p = world.players[0];
   const part = world.pools.enemies[allocEnemy(world)]! as EnemySlot;
   part.enemyId = 'enemy_scout_fighter';
   part.layer = 'air';
   part.path = 'straight';
-  part.radiusFx = fxFromInt(20);
+  part.radiusFx = fxFromInt(radiusPx);
   part.attackTimers.length = 0;
   part.bossPartId = 'boss_s1_colossus_turret_fl';
   part.shutterOpen = true;
   part.armorBps = 0;
   let measured = 0;
-  for (let t = 0; t < 360; t++) {
-    part.x = fxFromInt(PLAYER_X_PX);
-    part.y = fxFromInt(PLAYER_Y_PX - distPx);
+  for (let t = 0; t < warmTicks + measureTicks; t++) {
+    part.x = fxFromInt(PLAYER_X_PX + offPx);
+    part.y = fxFromInt(PLAYER_Y_PX - aheadPx);
     part.vx = part.vy = 0;
     part.active = true;
     part.hpSub = 2_000_000_000;
     p.x = fxFromInt(PLAYER_X_PX);
     p.y = fxFromInt(PLAYER_Y_PX);
-    step(world, focused ? FOCUS : FIRE);
-    if (t >= 60) measured += 2_000_000_000 - part.hpSub;
+    step(world, input(t));
+    if (t >= warmTicks) measured += 2_000_000_000 - part.hpSub;
   }
   return measured;
 }
@@ -1043,7 +1133,9 @@ describe('wpn_flame boss band and calibration model', () => {
       }
       // Heat is a damage ramp, not geometry: every LANCE rank models the same focused jet.
       const jet = handler.bossVolleyExpectation(TABLES, tier, level, fam(LANCE, 1), geo, true);
-      expect(jet).toBeGreaterThanOrEqual(bare);
+      // The halved cone lands every bare lane on this part; its steeper lanes touch it a hair farther out, so the
+      // falloff-weighted model may read a fraction under bare (the calibration T × E0 / E1 absorbs it).
+      expect(jet).toBeGreaterThanOrEqual(handler.bossVolleyExpectation(TABLES, tier, level, 0, geo, false) * 0.99);
       expect(handler.bossVolleyExpectation(TABLES, tier, level, fam(LANCE, 2), geo, true)).toBe(jet);
       expect(handler.bossVolleyExpectation(TABLES, tier, level, fam(LANCE, 3), geo, true)).toBe(jet);
     }
@@ -1225,6 +1317,55 @@ describe('wpn_flame boss band and calibration model', () => {
       }
     }
   }, 120_000);
+
+  it('Jet Lance off-axis (40 px part 140–240 px ahead, 40–60 px aside): every LANCE mask lands in [1.00×, 1.60×]', () => {
+    // `E` flies each lane as the sim does (vertical hard-cap pin, falloff at the hit): the plain analytic reach capped
+    // angled bare lanes short, so the bare fringe out-hit its model and Jet Lance read 0.96–0.99× at Lv 3, 240 px.
+    // Lv 1 at 170 px is the farthest cell where the bare 170 px torch still lands. Where the bare plane misses (Lv 1
+    // past 170 px) any jet hit reads unbounded; its per-hit scale is still held under the 1.75× rail by the shared
+    // calibration, so those cells are not band cells. Lv 3 at 140 px / 60 px aside is the one cell inside this range
+    // the halved focused cone misses outright (the bare cone grazes it with its two outermost lanes only).
+    const cells = [
+      { level: 1, aheadPx: 170, offPx: 40 },
+      { level: 3, aheadPx: 240, offPx: 60 },
+      { level: 3, aheadPx: 240, offPx: 50 },
+      { level: 3, aheadPx: 200, offPx: 60 },
+      { level: 6, aheadPx: 240, offPx: 60 },
+      { level: 6, aheadPx: 140, offPx: 60 },
+    ] as const;
+    const masks: number[] = [];
+    for (let mask = 1; mask <= UPGRADE_MASK_ALL; mask++) if (isLegalUpgradeMask(mask) && (mask & fam(LANCE, 1)) !== 0) masks.push(mask);
+    for (const cell of cells) {
+      for (const focused of [true, false]) {
+        const input = () => (focused ? FOCUS : FIRE);
+        const bare = bossDamageAt(0, { ...cell, radiusPx: 40, input });
+        expect(bare, `bare ${JSON.stringify(cell)}`).toBeGreaterThan(0);
+        // Unfocused, every card fires the bare fan: one representative mask suffices there.
+        for (const mask of focused ? masks : [fam(LANCE, 3)]) {
+          for (const condition of [0, BPS_ONE]) {
+            const ratio = withCondition(condition, () => bossDamageAt(mask, { ...cell, radiusPx: 40, input }) / bare);
+            const target = overhaulBossTargetBps(TABLES, 'wpn_flame', mask, condition) / BPS_ONE;
+            const tag = `${mask} Lv${cell.level} ${cell.aheadPx}/${cell.offPx} focused=${focused} c=${condition}: ${ratio.toFixed(4)}`;
+            expect(ratio, tag).toBeGreaterThanOrEqual(1);
+            expect(ratio, tag).toBeLessThanOrEqual(1.6);
+            expect(Math.abs(ratio - target), tag).toBeLessThan(0.01);
+          }
+        }
+      }
+    }
+  }, 300_000);
+
+  it('boss: a Focus tap every 30 t no longer pins White Heat on the full unfocused cone (it cools to the floor)', () => {
+    // 29 unfocused + 1 focused tick, repeated, after full heat. On the restart counter heat never left 8/8, so the
+    // ~97%-mobile pilot kept the 1.55× boss peak (and full-heat ignition) on the bare cone.
+    const tap = (t: number) => (t < 260 ? FOCUS : (t - 260) % 30 === 29 ? FOCUS : FIRE);
+    const probe = { aheadPx: 60, input: tap, warmTicks: 560, measureTicks: 600 };
+    const mask = fam(LANCE, 3);
+    const ratio = bossDamageAt(mask, probe) / bossDamageAt(0, probe);
+    const floor = overhaulBossFloorTargetBps(TABLES, 'wpn_flame', mask) / BPS_ONE;
+    expect(ratio).toBeGreaterThanOrEqual(1);
+    expect(Math.abs(ratio - floor), `tap ratio ${ratio.toFixed(4)} vs floor ${floor}`).toBeLessThan(0.01);
+  }, 30_000);
 
   it('every card id resolves to the flame weapon and grammar order', () => {
     expect(WEAPON_UPGRADES.wu_flame_lance_1.familyIndex).toBe(0);

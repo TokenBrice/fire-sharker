@@ -4,7 +4,8 @@
  *
  *   LANCE     (FOCUS)  I Jet Lance (focused: 50% cone, +40% reach, +1 pierce) → II Heat Build (each 30 t of held
  *                      Focus adds a heat step, max 4: +25% non-boss damage per step; each 30 t unfocused cools one step,
- *                      so a short release costs nothing; Afterburner dashes and Strafe Rails keep Focus, so they keep
+ *                      on one net counter, so a short release costs only its own ticks and a Focus tap barely slows the
+ *                      cooling; Afterburner dashes and Strafe Rails keep Focus, so they keep
  *                      heat) → III White Heat (heat climbs to 8 steps, +200%; full-heat LANCE hits ignite non-boss
  *                      targets and burning units burst into 32 px fireballs against non-boss air on death, chaining up
  *                      to a per-pilot per-tick cap). Every jet carries the pilot's current heat, focused or not.
@@ -28,14 +29,14 @@
  * `bossConditionBps` resolves the blend; every non-primary shot sits at the peak.
  *
  * regs: 0 = next tick a Scorched Earth patch may drop at the flame tip, 1 = plant-hold count at which the next slag
- * anchor plants (or refreshes), 2 = heat steps, 3 = heat phase (ticks toward the next step: > 0 building while
- * focused, < 0 cooling while not), 4 = plant-hold ticks (consecutive ticks still or focused), 5 = `tick + 1` of the
+ * anchor plants (or refreshes; 0 after a broken hold), 2 = heat steps, 3 = heat phase (net focused − unfocused
+ * ticks toward the next step: > 0 building, < 0 cooling), 4 = plant-hold ticks (consecutive ticks still or focused), 5 = `tick + 1` of the
  * last per-tick heat / plant-hold advance (`syncPilotTick`, run by `fire` and `stepPilot`, at most once per tick).
  * A pilot that is not Alive or in the deathbomb window drops its heat and plant hold (the orbiter rule).
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponLevel, type WeaponTierDef } from '@content/types';
 import { BPS_ONE } from '@sim/constants';
-import { absInt, divTrunc, fanOffset, fxSegmentHitsCircle, fxWithinRadius, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { absInt, divTrunc, fanOffset, fxCos, fxMul, fxSegmentHitsCircle, fxSin, fxWithinRadius, intSqrt, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import { allocHazard, freeSlot, SLOW_FIELD_KIND, type EnemySlot, type HazardSlot } from '@sim/state/pools';
 import { pushSlowField } from '../overhaulCore';
 import {
@@ -62,8 +63,6 @@ import {
   ORBIT_CENTER,
   emitTierVolley,
   ensureOrbiters,
-  laneCenterReachFx,
-  laneHitsTarget,
   normalizedBonusDamageSub,
   plantOrRefreshAnchor,
   pushHitUidRing,
@@ -140,10 +139,12 @@ function pilotFights(ctx: V07ShotEmitterContext, pilot: 0 | 1): boolean {
 
 /**
  * Advances the pilot's heat and plant hold by this tick, at most once per tick (`fire` runs it before reading them,
- * `stepPilot` on every tick the pilot does not fire). Heat: a focused tick moves the phase up, an unfocused one down;
- * a direction change restarts the phase, and every `hold` ticks one way moves one step (clamped to `0..max`), so heat
- * builds and cools at the same rate and a short release costs nothing. Plant hold counts consecutive ticks the pilot
- * held still or held Focus (0 below NAPALM II). A pilot that does not fight drops both to 0.
+ * `stepPilot` on every tick the pilot does not fire). Heat: one net counter — a focused tick adds 1, an unfocused one
+ * takes 1 (no restart on a direction change); at `+hold` heat steps up, at `−hold` it steps down (clamped to
+ * `0..max`, with no progress banked past full heat while focused or past 0 heat while not), so heat builds and cools
+ * at the same rate, a short release costs only its own ticks, and a Focus tap slows the cooling by just that tick.
+ * Plant hold counts consecutive ticks the pilot held still or held Focus (0 below NAPALM II); a broken hold also
+ * clears the plant deadline. A pilot that does not fight drops both to 0.
  */
 function syncPilotTick(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
   const regs = p.overhaulRegs;
@@ -159,25 +160,31 @@ function syncPilotTick(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void 
     const hold = heatHoldTicks(ctx.tables, lance);
     const max = heatMaxSteps(ctx.tables, lance);
     let steps = minInt(regs[R_HEAT_STEPS]!, max);
-    let phase = regs[R_HEAT_PHASE]!;
-    if (p.focused) {
-      phase = phase < 0 ? 1 : phase + 1;
-      if (phase >= hold) {
-        steps = minInt(max, steps + 1);
-        phase = 0;
-      }
-    } else {
-      phase = phase > 0 ? -1 : phase - 1;
-      if (phase <= -hold) {
-        steps = maxInt(0, steps - 1);
-        phase = 0;
-      }
+    // One net counter: a focused tick adds 1, an unfocused tick takes 1, and a direction change never restarts it, so
+    // a Focus tap can't stall the cooling and a short release costs only its own ticks. No banking: at full heat while
+    // focused (or at 0 heat while not) the progress never runs past 0.
+    let phase = regs[R_HEAT_PHASE]! + (p.focused ? 1 : -1);
+    if (phase >= hold) {
+      steps += 1;
+      phase = 0;
+    } else if (phase <= -hold) {
+      steps -= 1;
+      phase = 0;
+    }
+    if (steps >= max) {
+      steps = max;
+      phase = minInt(phase, 0);
+    } else if (steps <= 0) {
+      steps = 0;
+      phase = maxInt(phase, 0);
     }
     regs[R_HEAT_STEPS] = steps;
     regs[R_HEAT_PHASE] = phase;
   }
   const holding = fights && ownedRank(p.upgradeMask, FAMILY_NAPALM) >= 2 && (p.focused || p.stillTicks > 0);
   regs[R_PLANT_HOLD] = holding ? regs[R_PLANT_HOLD]! + 1 : 0;
+  // A broken hold also drops the previous hold's plant deadline (fire may not have run on the tick it broke).
+  if (!holding) regs[R_ANCHOR_NEXT_HOLD] = 0;
 }
 
 /** Heat condition stamp (bps) of `steps` heat at LANCE rank `rank`: `steps × 10_000 / maxSteps` (0 below rank II). */
@@ -557,26 +564,74 @@ function aegisLinkRadiusFx(tables: V07WeaponTables, world: V07ShotEmitterContext
 /* Boss expectation                                                    */
 /* ------------------------------------------------------------------ */
 
+/** Lane damage after the weapon's vertical range falloff at `dyFx` from the muzzle (mirrors `applyFalloff`). */
+function falloffDamageSub(tables: V07WeaponTables, damageSub: number, dyFx: number): number {
+  const falloff = tables.weapons.wpn_flame.falloff;
+  const span = falloff.farFx - falloff.nearFx;
+  if (dyFx <= falloff.nearFx || span <= 0) return damageSub;
+  const past = minInt(dyFx, falloff.farFx) - falloff.nearFx;
+  return scaleBps(damageSub, BPS_ONE - divTrunc((BPS_ONE - falloff.farBps) * past, span));
+}
+
+/**
+ * Falloff-weighted damage one straight jet lands on the static part `geo`, flown tick by tick exactly as the sim
+ * flies it: LUT velocity, `maxAgeTicks` collision passes, the hard range cap pinning the plume's leading edge by
+ * vertical distance (`stepPlayerShots`), the swept segment test (`shotHitsCircle`) and the falloff at the hit point.
+ * 0 when the lane misses. An analytic reach test would cap angled lanes short and ignore falloff, so the fringe of the
+ * wide bare cone (and far hits) would read wrong against the long focused jet.
+ */
+function laneFalloffDamageSub(
+  tables: V07WeaponTables,
+  x0: number,
+  y0: number,
+  ang: number,
+  speedFx: number,
+  radiusFx: number,
+  maxAgeTicks: number,
+  capFx: number,
+  damageSub: number,
+  geo: BossHitGeometry,
+): number {
+  const vx = fxMul(fxCos(ang), speedFx);
+  const vy = fxMul(fxSin(ang), speedFx);
+  const r = radiusFx + geo.tr;
+  const minY = capFx > 0 ? y0 - capFx + radiusFx : 0;
+  let x = x0;
+  let y = y0;
+  for (let age = 1; age <= maxAgeTicks; age++) {
+    const px = x;
+    const py = y;
+    x += vx;
+    y += vy;
+    const pinned = capFx > 0 && y <= minY;
+    if (pinned) y = minY;
+    const inBox = geo.tx + r >= minInt(px, x) && geo.tx - r <= maxInt(px, x) && geo.ty + r >= minInt(py, y) && geo.ty - r <= maxInt(py, y);
+    if (inBox && fxSegmentHitsCircle(px, py, x, y, geo.tx, geo.ty, r)) return falloffDamageSub(tables, damageSub, absInt(y0 - y));
+    if (pinned) break;
+  }
+  return 0;
+}
+
 /**
  * Expected boss-part SubHp × bps per volley: the nozzle fan straight up under `mask` in that FOCUS state — the focused
- * LANCE cone and lane reach (`primaryReachBps`). `mask = 0` is the bare tier. Heat is a damage ramp, not geometry: it is
- * the shot's condition level (`bossConditionBps`, resolved per hit by the shared calibration) and never enters this
- * model.
+ * LANCE cone and lane reach (`primaryReachBps`), each lane flown and fallen off as the sim does it
+ * (`laneFalloffDamageSub`). `mask = 0` is the bare tier. Heat is a damage ramp, not geometry: it is the shot's
+ * condition level (`bossConditionBps`, resolved per hit by the shared calibration) and never enters this model.
  */
 function flameFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mask: number, focused: boolean, geo: BossHitGeometry): number {
   const cap = tierDef.hardRangeCapFx ?? tables.weapons.wpn_flame.hardRangeCapFx ?? 0;
   const lanceRank = focused ? ownedRank(mask, FAMILY_LANCE) : 0;
   const cone = lanceRank >= 1 ? flameParams(tables, FAMILY_LANCE, lanceRank).coneBps ?? BPS_ONE : BPS_ONE;
   const reachBps = mask === 0 ? BPS_ONE : primaryReachBps(tables, mask, focused);
+  const capFx = cap > 0 ? scaledReach(cap, reachBps) : 0;
   let e = 0;
   for (const em of tierDef.emitters) {
     const spreadAng = scaleBps(em.spreadAng, cone);
-    const reach = laneCenterReachFx(scaledReach(em.rangeFx, reachBps), em.speedFx, cap > 0 ? scaledReach(cap, reachBps) : 0, em.hitboxRadiusFx);
-    const dmg = em.damageSub;
+    const maxAge = maxInt(1, divTrunc(scaledReach(em.rangeFx, reachBps), maxInt(1, em.speedFx)));
     const x0 = geo.cx + (em.offsetXFx ?? 0);
     for (let i = 0; i < em.count; i++) {
       const ang = (ANGLE_UP + fanOffset(spreadAng, em.count, i)) & 1023;
-      if (laneHitsTarget(x0, geo.cy, ang, em.hitboxRadiusFx, reach, geo)) e += dmg * BPS_ONE;
+      e += laneFalloffDamageSub(tables, x0, geo.cy, ang, em.speedFx, em.hitboxRadiusFx, maxAge, capFx, em.damageSub, geo) * BPS_ONE;
     }
   }
   return e;
