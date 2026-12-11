@@ -151,7 +151,7 @@ describe('FixedLoop', () => {
     loop.stop();
   });
 
-  it('pause freezes accumulator: no onStep, onRender still fires; resume has no catch-up burst', () => {
+  it('pause renders once and coalesces invalidations, resume has no catch-up burst', () => {
     const harness = createHarness();
     const { loop, onStep, onRender } = createLoop(harness);
     loop.start();
@@ -174,7 +174,12 @@ describe('FixedLoop', () => {
       harness.flush(now);
     }
     expect(onStep).not.toHaveBeenCalled();
-    expect(onRender).toHaveBeenCalledTimes(120);
+    expect(onRender).toHaveBeenCalledTimes(1);
+    loop.invalidateRender();
+    loop.invalidateRender();
+    harness.flush(now += STEP_MS);
+    harness.flush(now += STEP_MS);
+    expect(onRender).toHaveBeenCalledTimes(2);
     const alphaBefore = loop.getAlpha();
 
     loop.setPaused(false);

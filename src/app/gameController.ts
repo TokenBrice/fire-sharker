@@ -459,6 +459,7 @@ type StorageErrorScope =
   | 'resume';
 
 export interface RendererFactoryOptions {
+  readonly requestPaint: () => void;
   readonly host: HTMLElement;
   readonly accessibility: RenderAccessibilitySettings;
   readonly latencyMarker: boolean;
@@ -852,6 +853,7 @@ export class GameController implements GameActions {
       return;
     }
     const shouldPause = !this.canRunSimulation();
+    if (shouldPause) this.loop.invalidateRender();
     const wasPaused = this.loop.isPaused();
     this.loop.setPaused(shouldPause);
     if (wasPaused && !shouldPause) {
@@ -1167,6 +1169,7 @@ export class GameController implements GameActions {
     }
 
     const rendererOpts: RendererFactoryOptions = {
+      requestPaint: () => this.loop.invalidateRender(),
       host,
       accessibility: toRenderA11y(this.profile.settings),
       latencyMarker: this.latencyMarkerEnabled,
@@ -1339,6 +1342,10 @@ export class GameController implements GameActions {
         }
       }
       this.audio.handleEvents(needsFilter ? evs.filter((ev) => !CLASSIC_SUPPRESSED_AUDIO_EVENTS.has(ev.type)) : evs);
+    } else if (world.boss.timedOut && evs.some((ev) => ev.type === 'sector_cleared')) {
+      // A retreat advances the timeline too. Keep replay events unchanged and resolve the
+      // outcome only in the audio copy, where a descending signal replaces the fanfare.
+      this.audio.handleEvents(evs.map((ev) => ev.type === 'sector_cleared' ? { ...ev, kind: 'timeout' } : ev));
     } else {
       this.audio.handleEvents(evs);
     }
@@ -1486,7 +1493,8 @@ export class GameController implements GameActions {
                     : isNoEndBoss
                       ? 'SECTOR CLEAR'
                       : 'TARGET DESTROYED';
-            this.setActiveBanner('sector_clear', headline, SECTOR_CLEAR_BANNER_TICKS, '[FANFARE]', subtitle);
+            const caption = timedOut ? (isClassicSector ? undefined : '[RETREAT]') : '[FANFARE]';
+            this.setActiveBanner('sector_clear', headline, SECTOR_CLEAR_BANNER_TICKS, caption, subtitle);
             bannerChanged = true;
           }
           // Authentic 1990 Fire Shark Classic: clearing Stages 1–9 transitions to ROM Track 0x07 (Carrier Landing)
@@ -2985,7 +2993,7 @@ export class GameController implements GameActions {
     const cores: BossCoreHudEntry[] = [];
     for (const entry of parts) {
       if (entry.role !== 'core') continue;
-      cores.push({ id: entry.id, hpPct: entry.hpPct, armorActive: aliveNonCoreByGroup.has(entry.armorGroup) });
+      cores.push({ id: entry.id, hpPct: entry.hpPct, armorActive: entry.state === 'alive' && aliveNonCoreByGroup.has(entry.armorGroup) });
     }
 
     return {
@@ -2998,7 +3006,7 @@ export class GameController implements GameActions {
       hardpointsAlive,
       parts,
       cores,
-      armorActive: boss.active && aliveHardpoints > 0,
+      armorActive: cores.some((core) => core.armorActive),
       phaseIndex: boss.phaseIndex,
       elapsedTicks: boss.elapsedTicks,
       timeoutTicks: bossDef?.timeoutTicks ?? SECTOR1_BOSS_TIMEOUT_TICKS,

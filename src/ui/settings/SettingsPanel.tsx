@@ -92,7 +92,7 @@ const ROW_LABEL: Readonly<Record<SettingKey, string>> = {
 
 const ROW_TITLE: Partial<Readonly<Record<SettingKey, string>>> = {
   crt: `Scanlines or CRT look for the playfield. Needs ${CRT_MIN_LOGICAL_SCALE}× scale or more (1080p and up) and hardware graphics.`, // c1
-  hitbox: `Always show ship hitbox (also visible while holding ${PRECISION_DODGE_LABEL}: ${PRECISION_DODGE_DESC})`,
+  hitbox: 'Always show ship hitbox, even when Focus is off.',
 };
 
 const VOLUME_KEY: Partial<Record<SettingKey, 'masterVolume' | 'musicVolume' | 'sfxVolume'>> = {

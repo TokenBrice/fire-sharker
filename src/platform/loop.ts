@@ -69,6 +69,7 @@ export class FixedLoop {
   private frameId: number | null = null;
   private running = false;
   private paused = false;
+  private needsPaint = true;
 
   private lastStepTimestampMs: number | null = null;
   private lastRenderTimestampMs: number | null = null;
@@ -91,6 +92,7 @@ export class FixedLoop {
   start(): void {
     if (this.running) return;
     this.running = true;
+    this.invalidateRender();
     this.lastTimestamp = null;
     this.accumulator = 0;
     this.frameId = this.scheduleFrame((t) => this.frame(t));
@@ -119,10 +121,16 @@ export class FixedLoop {
     return this.paused;
   }
 
-  /** Freezes the accumulator; no `onStep` while paused, `onRender` still fires. */
+  /** Coalesce presentation changes into the next frame even when simulation is paused. */
+  invalidateRender(): void {
+    this.needsPaint = true;
+  }
+
+  /** Keep polling input while paused, but only redraw on entry or explicit invalidation. */
   setPaused(paused: boolean): void {
     if (this.paused === paused) return;
     this.paused = paused;
+    this.invalidateRender();
     // Reset so resuming never produces a catch-up burst.
     this.lastTimestamp = null;
     this.accumulator = 0;
@@ -177,8 +185,7 @@ export class FixedLoop {
   advanceFrame(nowMs: number = this.now()): void {
     this.onFrame?.();
     if (this.paused) {
-      // Still render cleanly while paused, but freeze the simulation.
-      this.render(nowMs);
+      if (this.needsPaint) this.render(nowMs);
       return;
     }
 
@@ -207,8 +214,9 @@ export class FixedLoop {
 
     let steps = 0;
     while (this.accumulator >= STEP_MS && steps < MAX_STEPS_PER_FRAME) {
-      this.onStep(STEP_MS);
+      // A step can open Refit Bay and synchronously reset the accumulator.
       this.accumulator -= STEP_MS;
+      this.onStep(STEP_MS);
       this.totalSteps++;
       this.lastStepTimestampMs = nowMs;
       steps++;
@@ -227,6 +235,7 @@ export class FixedLoop {
   private render(nowMs: number): void {
     this.alpha = Math.min(1, Math.max(0, this.accumulator / STEP_MS));
     this.lastRenderTimestampMs = nowMs;
+    this.needsPaint = false;
     this.onRender(this.alpha);
   }
 

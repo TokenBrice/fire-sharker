@@ -215,7 +215,10 @@ const BOSS_IDS_V4: readonly BossId[] = [
 ];
 const BOSS_ID_SET_V4: ReadonlySet<string> = new Set(BOSS_IDS_V4);
 /** Full-campaign bosses: clearing one is what a per-plane Threat clear badge is derived from. */
-const CAMPAIGN_FINAL_BOSS_IDS_V4: ReadonlySet<string> = new Set<BossId>(['boss_s6_otakebi', 'boss_c10_mega_fortress']);
+const FINAL_BOSS_BY_CAMPAIGN: Record<V07CampaignMode, BossId> = {
+  core: 'boss_s6_otakebi',
+  classic: 'boss_c10_mega_fortress',
+};
 const CORE_SECTOR_IDS_V4: readonly CampaignSectorId[] = [
   'sec_1_emerald_foothills',
   'sec_2_azure_armada',
@@ -907,7 +910,8 @@ export function settleRunIntoProfileV4(
   const cleared = unionBossIdsV4(profile.clearedBossIds, settlement.clearedBossIds);
   const reached = unionBossIdsV4(profile.reachedBossIds, settlement.reachedBossIds, settlement.clearedBossIds, cleared);
   let maxThreatClearedByPlane = profile.maxThreatClearedByPlane;
-  if (cleared.some((id) => CAMPAIGN_FINAL_BOSS_IDS_V4.has(id))) {
+  // Historical kills unlock access, but only this sortie can earn its plane a higher rank.
+  if (settlement.clearedBossIds.includes(FINAL_BOSS_BY_CAMPAIGN[settlement.campaignMode])) {
     maxThreatClearedByPlane = {
       ...maxThreatClearedByPlane,
       [p1]: Math.max(maxThreatClearedByPlane[p1], clampInt(settlement.threatRank, 0, MAX_THREAT_RANK_V4, 0)),

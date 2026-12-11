@@ -885,6 +885,11 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('sfx_bell', 86, 0.14, 0.5, 0.8, 0.15),
     ],
   },
+  sector_retreat: {
+    priority: 8,
+    category: 'alert',
+    steps: [s('sfx_blip', 69, 0, 0.10, 0.7), s('sfx_blip', 62, 0.16, 0.26, 0.6)],
+  },
   /** D minor → D major victory resolution. */
   sector_clear: {
     priority: 8,
@@ -1190,7 +1195,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'retrofit_selected':
       return { id: 'retrofit_select', pitch: 0, gain: 1 };
     case 'sector_cleared':
-      return { id: 'sector_clear', pitch: 0, gain: 1 };
+      return { id: e.kind === 'timeout' ? 'sector_retreat' : 'sector_clear', pitch: 0, gain: 1 };
     case 'evolution_proc':
       return { id: procSfxForKind(e.kind), pitch: 0, gain: 1 };
     case 'wingman_fired':

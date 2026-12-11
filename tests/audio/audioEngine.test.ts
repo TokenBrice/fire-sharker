@@ -3363,11 +3363,14 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     expect(rRev.route([], 21.24).triggers).toEqual([]);
     expect(rRev.route([], 21.25).triggers.map((t) => t.sfx)).toEqual(['sector_clear']);
 
-    // Case 3: standalone sector_cleared (no boss_defeated, e.g. boss timeout) plays immediately with 0 delay.
+    // Case 3: standalone sector_cleared (no boss_defeated, e.g. a stage with no end boss) plays immediately with 0 delay.
     const rSolo = new SfxRouter();
     const solo = rSolo.route([ev('sector_cleared')], 30);
     expect(solo.triggers.map((t) => t.sfx)).toEqual(['sector_clear']);
     expect(rSolo.pendingDelayedCount).toBe(0);
+
+    const escape = new SfxRouter().route([{ type: 'sector_cleared', kind: 'timeout' }], 30);
+    expect(escape.triggers.map((cue) => cue.sfx)).toEqual(['sector_retreat']);
 
     // Case 4: reset() and clearPendingDelayed() drop any pending delayed fanfare cleanly.
     const rReset = new SfxRouter();

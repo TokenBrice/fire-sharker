@@ -1614,6 +1614,20 @@ describe('IndexedDBStorageV4 — BroadcastChannel multi-tab checkpoint lease', (
 describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract', () => {
   const at = '2026-12-08T12:00:00.000Z';
 
+  it.each(['abort', 'game_over', 'victory'] as const)('never credits an earlier plane’s final boss on %s', (outcome) => {
+    const earned = settleRunIntoProfileV4(createDefaultProfileV4(at), makeSettlement('earlier', {
+      weapons: ['wpn_beam', null], threatRank: 3, clearedBossIds: ['boss_s6_otakebi'],
+    }), at);
+    const later = settleRunIntoProfileV4(earned, makeSettlement('later', { outcome, threatRank: 5 }), at);
+    expect(later.maxThreatClearedByPlane).toEqual(earned.maxThreatClearedByPlane);
+    expect(later.clearedBossIds).toContain('boss_s6_otakebi');
+    expect(later.maxThreatClearedByPlane.wpn_beam).toBe(3);
+    const resumed = makeSettlement('resumed', { threatRank: 5, clearedBossIds: ['boss_s6_otakebi'] });
+    const finished = settleRunIntoProfileV4(later, resumed, at);
+    expect(finished.maxThreatClearedByPlane.wpn_spread).toBe(5);
+    expect(settleRunIntoProfileV4(finished, resumed, at)).toBe(finished);
+  });
+
   it('is idempotent on settledRunIds, unions boss lists, records per-plane Threat clears on a final-boss clear, and is a no-op for Boss Practice', () => {
     let profile = createDefaultProfileV4(at);
     const cleared: RunSettlementV4 = {
@@ -1645,7 +1659,7 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
     // Classic final boss also grants the Threat clear; a higher Threat clear is kept over a lower one.
     profile = settleRunIntoProfileV4(
       profile,
-      { ...makeSettlement('classic_clear', { campaignTicks: 90_000, threatRank: 5, weapons: ['wpn_flame', null] }), clearedBossIds: ['boss_c10_mega_fortress'] },
+      { ...makeSettlement('classic_clear', { campaignMode: 'classic', campaignTicks: 90_000, threatRank: 5, weapons: ['wpn_flame', null] }), clearedBossIds: ['boss_c10_mega_fortress'] },
       at,
     );
     expect(profile.maxThreatClearedByPlane.wpn_flame).toBe(5);

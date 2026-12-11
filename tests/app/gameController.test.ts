@@ -992,6 +992,38 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
   /* Boss reach + replay                                                   */
   /* ──────────────────────────────────────────────────────────────────────── */
 
+  it('keeps an optional C3 hatch visible without reporting core armor', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    dbg().startDirectCombat({ weapon: 'wpn_spread', sectorId: 'classic_s3', segmentIndex: 1 });
+    const w = dbg().getWorldState()!;
+    const ctrl = internalsOf(c);
+    ctrl.stepWorldOnce(w, 0, 0);
+    expect(c.hudStore.getSnapshot().boss.armorActive).toBe(true);
+    for (const slot of w.pools.enemies) {
+      if (slot.active && slot.bossPartId?.includes('_flak_')) slot.hpSub = 0;
+    }
+    for (let i = 0; i < 10; i++) ctrl.stepWorldOnce(w, 0, 0);
+    const boss = c.hudStore.getSnapshot().boss;
+    expect(boss.aliveHardpoints).toBe(1);
+    expect(boss.armorActive).toBe(false);
+    expect(boss.cores[0]?.armorActive).toBe(false);
+  });
+
+  it('routes an escaped Core boss to a retreat signal without changing simulation events', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    dbg().startDirectCombat({ weapon: 'wpn_spread', segmentIndex: 7 });
+    const w = dbg().getWorldState()!;
+    const ctrl = internalsOf(c);
+    ctrl.stepWorldOnce(w, 0, 0);
+    w.boss.entryRemainingTicks = 0;
+    w.boss.elapsedTicks = CONTENT_REGISTRY.bosses.boss_s1_colossus.timeoutTicks - 1;
+    const audio = vi.spyOn(ctrl.audio, 'handleEvents');
+    ctrl.stepWorldOnce(w, 0, 0);
+    expect(w.boss.timedOut).toBe(true);
+    expect(audio).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ type: 'sector_cleared', kind: 'timeout' })]));
+    expect(c.hudStore.getSnapshot().banner?.audioCaption).toBe('[RETREAT]');
+  });
+
   it('boss_spawned records reachedBossIds on Campaign & Drop-In and skips on boss_practice (zero rank gate)', async () => {
     const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
     await dbg().setProfileV4({ reachedBossIds: ['boss_s1_colossus'] });

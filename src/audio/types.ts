@@ -281,6 +281,7 @@ export type SfxId =
   | 'retrofit_select'
   | 'boon_picked'
   | 'hammer_picked'
+  | 'sector_retreat'
   | 'sector_clear'
   | 'ui_nav'
   | 'ui_confirm'

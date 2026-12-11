@@ -1218,6 +1218,8 @@ interface NapalmHazardTrack {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export interface PixiRendererOptions {
+  /** Resize or settings changes can require a new canvas frame while paused. */
+  readonly requestPaint?: () => void;
   /** Element the canvas is mounted into (sized by the app; the canvas centers inside it). */
   readonly host?: HTMLElement | null;
   /** Pre-baked sprites (default: bake the procedural set). */
@@ -1554,7 +1556,10 @@ export class PixiRenderer {
   private readonly shipY: [number, number] = [0, 0];
   private readonly shipDrawn: [boolean, boolean] = [false, false];
 
+  private readonly requestPaint: (() => void) | undefined;
+
   constructor(options: PixiRendererOptions = {}) {
+    this.requestPaint = options.requestPaint;
     this.host = options.host ?? null;
     this.customBaked = options.baked ?? null;
     this.bakedCore = options.baked ?? bakeCoreAtlasSprites({ includeNormals: false });
@@ -2623,6 +2628,7 @@ export class PixiRenderer {
       this.lastHostDevH = devH;
       this.lastHostDpr = dpr;
       this.applyCanvasPresentation(canvas, devW, devH, dpr);
+      this.requestPaint?.();
     };
     const initDpr = window.devicePixelRatio || 1;
     const initRect = host.getBoundingClientRect();
@@ -2962,6 +2968,7 @@ export class PixiRenderer {
       this.urlGraphicsOverride = null;
     }
     if (next.crtMode !== undefined && next.crtMode !== this.settings.crtMode) this.urlCrtOverride = null; // c1
+    this.requestPaint?.();
     this.settings = { ...next };
     this.vfx.setSettings({ screenShake: next.screenShake, reducedFlash: next.reducedFlash });
     this.applyAccessibility();
@@ -2978,6 +2985,7 @@ export class PixiRenderer {
 
   /** F3 live coverage readout. */
   setCoverageOverlay(enabled: boolean): void {
+    this.requestPaint?.();
     this.coverageOverlay = enabled;
     this.coverageDirty = true;
   }
