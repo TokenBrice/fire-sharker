@@ -1,0 +1,266 @@
+/* Mounted only for the single-pilot coarse-pointer deck. Local co-op keeps its two cursors. */
+.fs-v8ui .fs-frame.fs-fd-frame.fs-touch-deck {
+  padding-top: max(6px, env(safe-area-inset-top));
+  scroll-padding-bottom: calc(68px + env(safe-area-inset-bottom));
+}
+.fs-v8ui .fs-touch-deck .fs-fd-top {
+  padding: 0;
+  align-items: center;
+}
+.fs-v8ui .fs-touch-deck .fs-fd-top .fs-marquee {
+  flex: 1 1 0;
+}
+.fs-v8ui .fs-touch-deck .fs-v8-logo-wrap {
+  width: 100%;
+}
+.fs-v8ui .fs-touch-deck .fs-fd-top .fs-v8-logo-wrap {
+  max-width: 210px;
+}
+.fs-v8ui .fs-touch-deck .fs-topbar-actions .fs-btn {
+  padding: 4px 6px;
+  gap: 4px;
+  font-size: 14px;
+}
+.fs-v8ui .fs-touch-deck .fs-fd-top .fs-fd-top-mid {
+  order: 1;
+  flex-basis: 100%;
+}
+.fs-touch-deck .fs-fd-notice .fs-fd-notice-text {
+  white-space: normal;
+}
+.fs-v8ui .fs-frame.fs-touch-deck .fs-fd-strip {
+  margin-top: auto;
+  gap: 4px;
+  padding: 6px;
+}
+.fs-v8ui .fs-touch-deck .fs-fd-strip .fs-fd-row {
+  gap: 4px;
+  border: 0;
+  padding: 0;
+}
+.fs-touch-deck .fs-fd-row .fs-kicker,
+.fs-touch-deck .fs-fd-row .fs-readout-label {
+  display: none;
+}
+.fs-v8ui .fs-touch-deck .fs-fd-strip .fs-btn {
+  flex: 1 1 auto;
+  padding: 4px;
+  gap: 4px;
+  font-size: 15px;
+  white-space: normal;
+  line-height: 1.1;
+  min-width: 44px;
+}
+.fs-v8ui .fs-touch-deck .fs-fd-row .fs-mode-toggle {
+  padding: 2px;
+  gap: 0;
+  align-items: stretch;
+}
+.fs-touch-deck .fs-mode-toggle .fs-seg {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  white-space: nowrap;
+}
+.fs-touch-deck .fs-fd-row .fs-sortie-seg,
+.fs-touch-deck .fs-fd-row .fs-sortie-sub-pills {
+  flex: 1 1 100%;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 4px;
+}
+.fs-touch-deck .fs-fd-row:first-child .fs-sortie-seg {
+  grid-template-columns: 1fr .8fr 1.4fr;
+}
+.fs-touch-deck .fs-sortie-sub .fs-sortie-sub-info,
+.fs-touch-deck .fs-sortie-sub .fs-badge,
+.fs-touch-deck .fs-fd-row .fs-fd-hint {
+  flex: 1 1 100%;
+  text-align: center;
+  white-space: normal;
+  font-size: 14px;
+  line-height: 1.2;
+}
+.fs-touch-deck .fs-sortie-sub .fs-threat-locked {
+  flex: 1 1 45%;
+  text-wrap: balance;
+}
+.fs-touch-deck .fs-threat-locked svg {
+  color: var(--v8-brass-4);
+  vertical-align: middle;
+}
+
+/* The selector never expands. Only one portrait and live pattern are mounted. */
+.fs-v8ui .fs-frame.fs-touch-deck .fs-fd-deck {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.fs-touch-deck .fs-aircraft-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+.fs-v8ui .fs-touch-deck .fs-aircraft-strip .fs-touch-plane {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 0;
+  gap: 2px;
+  font-size: 14px;
+  background: var(--v8-gun-1);
+}
+.fs-touch-deck .fs-touch-plane img {
+  object-fit: contain;
+  max-width: 100%;
+  pointer-events: none;
+}
+.fs-v8ui .fs-touch-deck .fs-aircraft-strip .fs-touch-plane[aria-pressed='true'] {
+  background: var(--v8-gun-0);
+  border-color: var(--hue);
+  color: var(--hue);
+  box-shadow: inset 0 0 0 2px var(--v8-gun-2);
+}
+.fs-v8ui .fs-touch-deck .fs-plane-card.is-primary {
+  padding: 10px;
+  gap: 6px;
+}
+.fs-v8ui .fs-touch-deck .fs-plane-card .fs-wcard-head {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+}
+.fs-touch-deck .fs-plane-card .fs-wcard-head .fs-wcard-idx {
+  display: none;
+}
+.fs-v8ui .fs-touch-deck .fs-plane-card .fs-wcard-titles {
+  grid-area: 1 / 1;
+  gap: 3px;
+}
+.fs-v8ui .fs-touch-deck .fs-plane-card .fs-wcard-full {
+  font-size: 14px;
+  white-space: normal;
+}
+.fs-v8ui .fs-touch-deck .fs-v8-reach-tag {
+  font-size: 14px;
+  padding: 4px;
+}
+.fs-touch-deck:has(.fs-threat-locked) .fs-plane-threat {
+  display: none;
+}
+.fs-touch-deck .fs-flight-tip {
+  margin: 0;
+  color: var(--v8-cream-hi);
+  font: 16px/1.25 var(--font-compact);
+}
+.fs-v8ui .fs-touch-deck .fs-plane-visual .fs-v8-plane-bay {
+  height: 100%;
+  min-height: 0;
+}
+.fs-v8ui .fs-touch-deck .fs-plane-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+}
+.fs-v8ui .fs-touch-deck .fs-plane-stats > div {
+  flex-direction: column;
+  padding: 4px 0;
+}
+.fs-v8ui .fs-touch-deck .fs-plane-stats dt {
+  font-size: 14px;
+}
+.fs-v8ui .fs-touch-deck .fs-plane-stats dd {
+  font-size: 16px;
+}
+.fs-v8ui .fs-touch-deck .fs-plane-kit {
+  white-space: normal;
+  font: 14px/1.15 var(--font-compact);
+}
+.fs-v8ui .fs-frame.fs-touch-deck > .fs-fd-launch {
+  margin-top: 0;
+}
+.fs-v8ui .fs-touch-deck .fs-fd-launch .fs-fd-go {
+  min-height: 48px;
+  font-size: 20px;
+  letter-spacing: .04em;
+}
+.fs-touch-deck .fs-fd-launch .fs-fd-checkpoint {
+  flex: 1 1 100%;
+  padding: 0;
+  border: 0;
+  justify-content: center;
+}
+.fs-touch-deck .fs-fd-checkpoint .fs-checkpoint-tag {
+  flex-basis: 100%;
+  justify-content: center;
+  white-space: normal;
+}
+
+/* Reframe the lead aircraft over the coast on tall, narrow screens. */
+@media (max-width: 679px) and (min-height: 780px) {
+  .fs-touch-deck .fs-v8-hero {
+    --art-px: 1px;
+  }
+  .fs-v8ui .fs-touch-deck .fs-v8-layer-planes {
+    top: 40px;
+    left: -120px;
+  }
+}
+
+/* In landscape the setup controls share a row with the aircraft bay. */
+@media (min-width: 680px) {
+  .fs-v8ui .fs-frame.fs-fd-frame.fs-touch-deck {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    grid-template-rows: 1fr auto auto auto;
+    align-items: end;
+  }
+  .fs-v8ui .fs-touch-deck .fs-fd-top {
+    align-self: start;
+    grid-area: 1 / 1;
+  }
+  .fs-v8ui .fs-touch-deck .fs-fd-strip {
+    grid-area: 2 / 1;
+  }
+  .fs-v8ui .fs-touch-deck .fs-fd-deck {
+    grid-area: 1 / 2 / 3;
+    min-height: min-content;
+  }
+  .fs-v8ui .fs-touch-deck > .fs-fd-launch,
+  .fs-v8ui .fs-touch-deck > .fs-statusbar {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 680px) and (max-height: 500px) {
+  .fs-v8ui .fs-frame.fs-fd-frame.fs-touch-deck,
+  .fs-v8ui .fs-frame.fs-touch-deck .fs-fd-deck,
+  .fs-v8ui .fs-touch-deck .fs-plane-card.is-primary {
+    gap: 4px;
+  }
+  .fs-v8ui .fs-touch-deck .fs-plane-card.is-primary {
+    padding: 6px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 136px;
+  }
+  .fs-touch-deck .fs-plane-card > :not(.fs-plane-visual, .fs-plane-stats) {
+    grid-column: 1 / -1;
+  }
+  .fs-touch-deck .fs-plane-visual .fs-v8-plane-sprite {
+    max-width: 100%;
+    object-fit: contain;
+  }
+  .fs-v8ui .fs-touch-deck .fs-plane-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .fs-v8ui .fs-touch-deck .fs-aircraft-strip .fs-touch-plane {
+    padding: 2px 0;
+  }
+  .fs-v8ui .fs-frame.fs-touch-deck .fs-plane-visual {
+    height: 76px;
+    min-height: 76px;
+  }
+  .fs-v8ui .fs-touch-deck .fs-plane-stats > div {
+    padding: 1px 0;
+  }
+}
