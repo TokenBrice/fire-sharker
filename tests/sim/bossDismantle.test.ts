@@ -731,6 +731,8 @@ describe('boss phase adds', () => {
     expect(blimps).toHaveLength(1);
     expect(blimps[0]!.guaranteedDrop).toBe('power');
     expect(blimps[0]!.x).toBe(scaleBps(PLAYFIELD_W_FX, 2_200));
+    // The 43 px carrier and 41 px escort share their hover row. Leave a visible gap.
+    expect(first.x - blimps[0]!.x).toBeGreaterThanOrEqual(48 * 256);
 
     // 89 more ticks: the wingman corvette is still one tick out.
     for (let i = 0; i < 89; i++) stepBossAI(world, REGISTRY);
@@ -739,7 +741,7 @@ describe('boss phase adds', () => {
     const corvettes = bossAdds(world).filter((e) => e.enemyId === 'enemy_missile_corvette');
     expect(corvettes).toHaveLength(2);
     const second = corvettes.find((e) => e !== first)!;
-    expect(second.x).not.toBe(first.x);
+    expect(second.x).toBe(scaleBps(PLAYFIELD_W_FX, 7_500));
     expect(boss.spawnCursor).toBe(3);
     expect(boss.phaseAddsPaid).toBe(false);
 

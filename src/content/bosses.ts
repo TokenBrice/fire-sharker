@@ -138,8 +138,9 @@ export const BOSSES: Readonly<Record<BossId, BossDef>> = {
           'boss_s1_colossus_turret_rr',
         ],
         spawnEvents: [
+          // Clear the recovery blimp at 22% by 48.6 px. Keep the second escort at 75%.
           { atTick: 0, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 90,
-            xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 4_096, hpScaleBps: 10_000,
+            xFracBps: 4_000, xStepBps: 3_500, entryOffsetFx: 4_096, hpScaleBps: 10_000,
             path: 'hover_then_leave' },
           // Phase-2 recovery Red Blimp spawns on phase entry on the left flank so fast clears never skip it.
           { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
