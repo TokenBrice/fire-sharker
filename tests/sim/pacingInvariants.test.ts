@@ -299,11 +299,12 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
   // seg1-carry-over exclusion is gone: S1 is uniformly 0.6x now and even with it S1 Spread measured 14.67% (> 11%).
   // maxEmptyStreak (< 180t) is unchanged.
   // balance-v5 (T0 HP cut 0.5/0.65/0.8/0.95/1.1/1.25x + Lv6 damage buffs): mastered Lv 6 kills land faster again.
-  // Measured 8-seed worst case: S1 Spread 24.05%, S2 Spread 18.17%, S3 Beam 26.94%, S4 Beam 21.73%,
-  // S5 Beam 11.13%, S6 Beam 11.16%; worst streak 141t. Caps sit ~1 pp above. Density at higher Threat is a later lever.
+  // Measured 8-seed worst case (with the Shrike Lv 4–6 hitboxes): S1 Spread 22.67%, S2 Spread 20.01%, S3 Beam 26.94%,
+  // S4 Beam 21.73%, S5 Spread 11.15%, S6 Beam 11.16%; worst streak 141t. Caps sit ~1 pp above. Density at higher Threat
+  // is a later lever.
   const MAX_DEAD_AIR_BY_SECTOR: Readonly<Record<SectorId, number>> = {
     sec_1_emerald_foothills: 0.25,
-    sec_2_azure_armada: 0.19,
+    sec_2_azure_armada: 0.21,
     sec_3_foundry_rail: 0.28,
     sec_4_scorched_dune: 0.23,
     sec_5_frostbound_perimeter: 0.12,

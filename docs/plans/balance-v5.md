@@ -139,7 +139,7 @@ Integration (Opus) merges VT, re-freezes once on the integrated SHA, runs the 48
 - Branch `balance-v5`: `209092f` content and sim, `bc706a0` merged the Vector Thrusters seat (`2a7ced9`, GLM-5.4), `f943830` re-freeze, `25840dd` Refit draw re-pins plus `balance:sweep`, D-078 and the verification mandate, `60e719d` the Shrike hitboxes plus a second re-freeze.
 - Phantom Echo's icon moved to the unused `sys_ord_score_emp` art, so Vector Thrusters gets its v0.7 thruster icon back.
 - Re-pinned because of the HP cut:
-  - pre-boss dead-air caps in `pacingInvariants`. Measured worst: S1 24.05%, S2 18.17%, S3 26.94%, S4 21.73%, S5 11.13%, S6 11.16%. No empty stretch reaches 180 t (worst 141 t);
+  - pre-boss dead-air caps in `pacingInvariants`. Measured worst: S1 22.67%, S2 20.01%, S3 26.94%, S4 21.73%, S5 11.15%, S6 11.16%. No empty stretch reaches 180 t (worst 141 t);
   - the S5/S6 baseline minimum in `campaignClear`, now 9,600 t (worst 9,883 t);
   - the Classic mini-boss par-TTK floor, 1.2 → 1.1 s (the Shrike's full point-blank fan takes the C6 tank in 1.12 s).
 - Parity sweep (`pnpm balance:sweep -- --seeds 48`, `average`): see the shipped rows in §2. The non-Wasp clear spread is 8 pp in Core (39–43) and 6 pp in Classic (45–48), inside the 12 pp target.
