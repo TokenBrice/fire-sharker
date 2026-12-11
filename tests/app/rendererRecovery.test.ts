@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { GameController, type GameControllerOptions } from '@app/gameController';
+import { MemoryStorageAdapterV4 } from '@platform/storageV4';
+import type { PixiRenderer, SectorLoadError } from '@render/renderer';
+
+function display() {
+  return {
+    init: vi.fn(async () => true),
+    prepareSector: vi.fn<() => void | Promise<void>>(),
+    getLastSectorLoadError: vi.fn<() => SectorLoadError | null>(() => null),
+    resetVfx: vi.fn(),
+    setCoverageOverlay: vi.fn(),
+    render: vi.fn(),
+    onSimTick: vi.fn(),
+    dispose: vi.fn(),
+  };
+}
+
+const host = document.createElement('div');
+let controller: GameController;
+async function launch(createRenderer: NonNullable<GameControllerOptions['createRenderer']>) {
+  controller = new GameController({ storage: new MemoryStorageAdapterV4(), createRenderer });
+  await controller.init();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  controller.actions.startSortie({ mode: 'solo', weapons: ['wpn_spread', null], seed: 7 });
+  return {
+    actions: controller.actions,
+    snapshot: controller.hudStore.getSnapshot,
+    paused: () => (controller as unknown as { loop: { isPaused(): boolean } }).loop.isPaused(),
+  };
+}
+afterEach(() => {
+  controller.dispose();
+  vi.useRealTimers();
+});
+
+describe('renderer load recovery', () => {
+  it.each(['reject', 'false', 'throw', 'constructor'])('surfaces %s immediately, then rebuilds the same sortie once', async (failure) => {
+    const first = display();
+    first.prepareSector.mockReturnValue(new Promise<void>(() => {}));
+    first.init.mockImplementation(() => {
+      if (failure === 'throw') throw new Error('context creation failed');
+      return failure === 'false' ? Promise.resolve(false) : Promise.reject(new Error('init rejected'));
+    });
+    const second = display();
+    const factory = vi.fn(() => second as unknown as PixiRenderer).mockImplementationOnce(() => {
+      if (failure === 'constructor') throw new Error('unavailable');
+      return first as unknown as PixiRenderer;
+    });
+    const { actions, snapshot, paused } = await launch(factory);
+    const world = window.__FIRE_SHARKER__!.getWorldState();
+    controller.mountCanvas(host);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snapshot().sectorLoadError?.kind).toBe('renderer');
+    expect(first.dispose).toHaveBeenCalledTimes(failure === 'constructor' ? 0 : 1);
+    actions.continueWithDegradedAssets();
+    expect(paused()).toBe(true);
+    expect(snapshot().tick).toBe(0);
+    actions.retrySectorLoad();
+    actions.retrySectorLoad();
+    actions.continueWithDegradedAssets();
+    expect(snapshot().sectorLoadError?.retrying).toBe(true);
+    expect(paused()).toBe(true);
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(factory).toHaveBeenLastCalledWith(expect.objectContaining({ host, runSeed: 7 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.prepareSector).toHaveBeenCalledWith('sec_1_emerald_foothills', 0);
+    expect(window.__FIRE_SHARKER__!.getWorldState()).toBe(world);
+    expect(snapshot().sectorLoadError).toBeNull();
+    expect(paused()).toBe(false);
+  });
+
+  it('bounds a missing host and accepts a later mount', async () => {
+    const { snapshot, paused } = await launch(() => display() as unknown as PixiRenderer);
+    expect(snapshot().sectorLoadError).toBeNull();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(snapshot().sectorLoadError?.kind).toBe('renderer');
+    expect(paused()).toBe(true);
+    controller.mountCanvas(host);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snapshot().sectorLoadError).toBeNull();
+    expect(paused()).toBe(false);
+  });
+
+  it('ignores late init after timeout, including when the replacement failed', async () => {
+    let finish!: (ok: boolean) => void;
+    const first = display();
+    first.init.mockReturnValue(new Promise<boolean>((resolve) => { finish = resolve; }));
+    const second = display();
+    second.init.mockResolvedValue(false);
+    const { snapshot, actions, paused } = await launch(vi.fn(() => second as unknown as PixiRenderer)
+      .mockReturnValueOnce(first as unknown as PixiRenderer));
+    controller.mountCanvas(host);
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(snapshot().sectorLoadError?.message).toMatch(/too long/);
+    expect(first.dispose).toHaveBeenCalledOnce();
+    actions.retrySectorLoad();
+    await vi.advanceTimersByTimeAsync(0);
+    const error = snapshot().sectorLoadError;
+    expect(error?.kind).toBe('renderer');
+    finish(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snapshot().sectorLoadError).toBe(error);
+    expect(first.dispose).toHaveBeenCalledOnce();
+    expect(paused()).toBe(true);
+  });
+
+  it('forwards the deferred sector tick once after remount and ignores the old preparation', async () => {
+    const first = display();
+    const second = display();
+    const { snapshot, paused } = await launch(vi.fn(() => second as unknown as PixiRenderer)
+      .mockReturnValueOnce(first as unknown as PixiRenderer));
+    controller.mountCanvas(host);
+    await vi.advanceTimersByTimeAsync(0);
+    let reject!: (error: Error) => void;
+    first.prepareSector.mockReturnValue(new Promise<void>((_, fail) => { reject = fail; }));
+    const world = window.__FIRE_SHARKER__!.getWorldState()!;
+    world.boss.defeated = true;
+    world.timeline.sectorClearGraceTicks = 1;
+    const internal = controller as unknown as { stepWorldOnce(state: typeof world, p1: number, p2: number): void };
+    internal.stepWorldOnce(world, 0, 0);
+    expect(world.timeline.sectorId).toBe('sec_2_azure_armada');
+    expect(first.onSimTick).not.toHaveBeenCalled();
+    controller.mountCanvas(null);
+    controller.mountCanvas(host);
+    await vi.advanceTimersByTimeAsync(0);
+    reject(new Error('stale preparation'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.prepareSector).toHaveBeenCalledWith('sec_2_azure_armada', 0);
+    expect(second.onSimTick).toHaveBeenCalledExactlyOnceWith(world);
+    expect(second.dispose).not.toHaveBeenCalled();
+    expect(snapshot().sectorLoadError).toBeNull();
+    expect(paused()).toBe(true); // Refit still owns the pause.
+  });
+
+  it('blocks fallback during retry, retires stalled preparation, and never reopens combat after return', async () => {
+    let finish!: () => void;
+    const renderer = display();
+    renderer.getLastSectorLoadError.mockReturnValueOnce({
+      sectorId: 'sec_1_emerald_foothills', failedPacks: [], tileKitFailed: true, message: 'missing terrain',
+    });
+    const { snapshot, actions, paused } = await launch(() => renderer as unknown as PixiRenderer);
+    controller.mountCanvas(host);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(snapshot().sectorLoadError?.kind).toBe('assets');
+    renderer.prepareSector.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+    actions.retrySectorLoad();
+    actions.continueWithDegradedAssets();
+    expect(paused()).toBe(true);
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(renderer.dispose).toHaveBeenCalledOnce();
+    expect(snapshot().sectorLoadError?.kind).toBe('renderer');
+    actions.openTitle();
+    controller.mountCanvas(null);
+    finish();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(snapshot()).toMatchObject({ screen: 'title', sectorLoadError: null });
+  });
+});
