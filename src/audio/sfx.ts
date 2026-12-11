@@ -484,10 +484,10 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     priority: 3,
     category: 'proc',
     steps: [
-      s('psg_whoosh', 45, 0, 0.22, 0.7),
+      s('psg_whoosh', 45, 0, 0.09, 0.7),
       s('sfx_reso_thump', 43, 0, 0.12, 0.75),
       s('sfx_crunch', 45, 0, 0.05, 0.4, -0.2),
-      s('psg_sizzle', 60, 0.05, 0.3, 0.55, 0.2),
+      s('psg_sizzle', 60, 0.035, 0.11, 0.55, 0.2),
     ],
   },
   /** Flak Burst: punchy metallic airburst pop. */
@@ -534,15 +534,15 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('psg_static', 84, 0, 0.05, 0.45, -0.2),
     ],
   },
-  /** Backdraft: explosive ignition boom — whoomp + long cascade + big debris + sizzle. */
+  /** Backdraft / Crown Nova: low ignition with a delayed, bright ring of embers. */
   evol_backdraft_burst: {
     priority: 3,
     category: 'proc',
     steps: [
-      s('psg_whoomp', 48, 0, 0.3, 0.8),
-      s('sfx_backdraft', 31, 0, 0.4, 0.9),
-      s('psg_explode_big', 60, 0.02, 0.45, 0.6, -0.25),
-      s('psg_sizzle', 62, 0.08, 0.35, 0.5, 0.25),
+      s('psg_whoomp', 48, 0, 0.09, 0.8),
+      s('sfx_backdraft', 38, 0, 0.12, 0.85),
+      s('sfx_flamer_roar', 57, 0.04, 0.08, 0.6, -0.25),
+      s('psg_sizzle', 62, 0.045, 0.12, 0.5, 0.25),
     ],
   },
 
@@ -993,19 +993,45 @@ export function hitTierGain(chain: number | undefined): number {
   return Math.pow(10, db / 20);
 }
 
-/**
- * `evolution_proc.kind` → proc SFX. All share `category: 'proc'`, so the router's
- * global 2 / 100 ms sliding window caps them together. Unknown kinds fall back to flak.
- */
+// Reuse short bank voices with a different register from sustained fire. The
+// router budgets the event itself so a borrowed shot never silences the gun.
+const PROC_CUES = new Map<string, SfxResolve>([
+  ['flak_burst', { id: 'proc_flak_burst', pitch: 0, gain: 1 }],
+  ['ordnance_cut', { id: 'wingman_pd_zap', pitch: -7, gain: 1 }],
+  ['overhaul_splash', { id: 'aoe_breach_blast', pitch: 5, gain: 1 }],
+  ['rail_slug', { id: 'evol_rail_pierce', pitch: 0, gain: 1 }],
+  ['prism_refract', { id: 'shot_beam_max', pitch: 12, gain: 0.85 }],
+  ['tesla_node', { id: 'proc_arc_chain', pitch: 0, gain: 1 }],
+  ['breach_beacon', { id: 'sector_start', pitch: -5, gain: 1 }],
+  ['swarm_echo', { id: 'shot_seeker_max', pitch: -7, gain: 1 }],
+  ['cinder_burst', { id: 'proc_wildfire_arc', pitch: 5, gain: 1 }],
+  ['plasma_burst', { id: 'shot_flame_max', pitch: 7, gain: 1 }],
+  ['slag_anchor', { id: 'proc_napalm_ignite', pitch: -3, gain: 1 }],
+  ['supernova_split', { id: 'shot_flamer_max', pitch: 12, gain: 0.9 }],
+  ['crown_nova', { id: 'evol_backdraft_burst', pitch: 0, gain: 1 }],
+  ['solar_flare', { id: 'aoe_inferno_blast', pitch: 7, gain: 1 }],
+]);
+
+function resolveProc(kind: string | undefined): SfxResolve {
+  const cue = PROC_CUES.get(kind ?? '');
+  if (cue) return cue;
+  // Pre-Refit names and unknown events.
+  let id: SfxId = 'proc_flak_burst';
+  switch (kind) {
+    case 'wildfire_arc': id = 'proc_wildfire_arc'; break;
+    case 'arc_chain': id = 'proc_arc_chain'; break;
+    case 'napalm_ignite': id = 'proc_napalm_ignite'; break;
+    case 'backdraft':
+    case 'backdraft_burst': id = 'evol_backdraft_burst'; break;
+    case 'buckshot':
+    case 'buckshot_blast': id = 'evol_buckshot_blast'; break;
+    case 'rail_pierce': id = 'evol_rail_pierce'; break;
+  }
+  return { id, pitch: 0, gain: 1 };
+}
+
 export function procSfxForKind(kind: string | undefined): SfxId {
-  const k = kind ?? '';
-  if (k.includes('wildfire')) return 'proc_wildfire_arc';
-  if (k.includes('arc')) return 'proc_arc_chain';
-  if (k.includes('napalm')) return 'proc_napalm_ignite';
-  if (k.includes('backdraft')) return 'evol_backdraft_burst';
-  if (k.includes('buckshot')) return 'evol_buckshot_blast';
-  if (k.includes('rail')) return 'evol_rail_pierce';
-  return 'proc_flak_burst';
+  return resolveProc(kind).id;
 }
 
 /** `aoe_pulse.kind` → low-priority 75 ms-throttled AoE blast pop/crackle. */
@@ -1031,6 +1057,7 @@ export function wingmanSfxForKind(kind: string | undefined): SfxId {
 /** `boss_attack_cue.kind` → boss combat cue (unknown / legacy kinds keep the generic cue). */
 export function bossCueSfxForKind(kind: string | undefined): SfxId {
   const k = kind ?? '';
+  if (k === 'charge_lunge') return 'boss_beam_fire';
   if (k.includes('charge')) return 'boss_beam_charge';
   if (k.includes('beam')) return 'boss_beam_fire';
   if (k.includes('shutter')) return 'boss_shutter_clang';
@@ -1192,7 +1219,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'sector_cleared':
       return { id: 'sector_clear', pitch: 0, gain: 1 };
     case 'evolution_proc':
-      return { id: procSfxForKind(e.kind), pitch: 0, gain: 1 };
+      return resolveProc(e.kind);
     case 'wingman_fired':
       return { id: wingmanSfxForKind(e.kind), pitch: e.pilot === 1 ? 2 : 0, gain: 0.8 };
     case 'boss_phase_shift':
@@ -1237,7 +1264,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
 
 export const GRAZE_COOLDOWN_S = 0.05;
 export const MAX_OVERLAPPING_EXPLOSIONS = 3;
-/** Global sliding window cap across ALL `'proc'` category SFX (the six `proc_*` / `evol_*` evolution cues). */
+/** Global sliding window cap across both pilots and all evolution effects. */
 export const MAX_PROCS_PER_WINDOW = 2;
 export const PROC_WINDOW_S = 0.1;
 /** Explosions at or above this priority (bombs, boss) bypass the overlap cap. */
@@ -1288,7 +1315,7 @@ export class SfxRouter {
     return this.explosionEnds.length;
   }
 
-  /** Number of `'proc'` triggers inside the current 100 ms sliding window at `now`. */
+  /** Number of evolution triggers inside the current 100 ms sliding window at `now`. */
   activeProcs(now: number): number {
     this.pruneProcs(now);
     return this.procTimes.length;
@@ -1334,13 +1361,23 @@ export class SfxRouter {
     this.pruneProcs(now);
     this.flushDelayed(now);
     let hasBossDefeated = false;
+    // Reserve this tick's free slots for larger kills without reordering the
+    // sim ring or stealing tails from explosions already playing.
+    let large = 0;
+    let medium = 0;
     for (const e of events) {
-      if (e.type === 'boss_defeated') {
-        hasBossDefeated = true;
-        break;
-      }
+      if (e.type === 'boss_defeated') hasBossDefeated = true;
+      if (e.type !== 'enemy_destroyed') continue;
+      if (e.size === 'large') large++;
+      else if (e.size === 'medium') medium++;
     }
+    const free = MAX_OVERLAPPING_EXPLOSIONS - this.explosionEnds.length;
+    let smallSlots = free - large - medium;
+    let mediumSlots = free - large;
     for (const e of events) {
+      if (e.type === 'enemy_destroyed' && e.size !== 'large') {
+        if (e.size === 'medium' ? mediumSlots-- <= 0 : smallSlots-- <= 0) continue;
+      }
       const r = sfxForEvent(e);
       if (!r) continue;
       if (e.type === 'sector_cleared' && hasBossDefeated) {
@@ -1398,12 +1435,16 @@ export class SfxRouter {
   private push(id: SfxId, gain: number, pitch: number, e: AudioSimEvent, now: number): boolean {
     const def = this.bank[id];
     if (!def) return false;
-    return this.pushResolved(id, gain, pitch, this.resolvePan(def, e), e.pilot ?? 0, now);
+    return this.pushResolved(id, gain, pitch, this.resolvePan(def, e), e.pilot ?? 0, now, e.type === 'evolution_proc');
   }
 
-  private pushResolved(id: SfxId, gain: number, pitch: number, pan: number, pilot: number, now: number): boolean {
+  private pushResolved(id: SfxId, gain: number, pitch: number, pan: number, pilot: number, now: number, proc = false): boolean {
     const def = this.bank[id];
-    if (!def || !this.admit(id, def, pilot, now)) return false;
+    if (!def) return false;
+    if (proc) {
+      if (this.procTimes.length >= MAX_PROCS_PER_WINDOW) return false;
+      this.procTimes.push(now);
+    } else if (!this.admit(id, def, pilot, now)) return false;
     const res = this.result;
     res.triggers.push({
       sfx: id,
@@ -1421,13 +1462,6 @@ export class SfxRouter {
       // Global (not per-pilot) cap: max one graze tick per 50 ms.
       if (now - this.lastGraze < GRAZE_COOLDOWN_S - 1e-9) return false;
       this.lastGraze = now;
-      return true;
-    }
-    if (def.category === 'proc') {
-      // Global sliding window cap across all evolution procs: max 2 per 100 ms.
-      this.pruneProcs(now);
-      if (this.procTimes.length >= MAX_PROCS_PER_WINDOW) return false;
-      this.procTimes.push(now);
       return true;
     }
     if (def.category === 'explosion' && def.priority < EXPLOSION_CAP_EXEMPT_PRIORITY) {
