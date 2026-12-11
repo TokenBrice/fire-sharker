@@ -1,13 +1,13 @@
-// Fire Sharker Overhauls v3 — HG-9 Torch Bulwark (`wpn_flame`) Overhaul seeds (docs/plans/overhauls-v3.md §4).
-// Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
+// Fire Sharker Overhauls v4 — HG-9 Torch Bulwark (`wpn_flame`) Overhaul seeds (docs/plans/overhauls-v4.md §3, on the
+// v3 cards of docs/plans/overhauls-v3.md §4). Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Boss deltas: [floor = condition unmet, peak = met].
 //
-//   LANCE     condition = heat (held Focus). Floor carries the unfocused −20% cone; peak is full heat.
-//   NAPALM    condition = your slag on the boss part (a Firewall link 100%, an anchor 50%). Reach −15% is real range.
-//   BACKDRAFT condition = the Aegis ring touching the boss part (point blank). The −25% cone persists at the peak.
-// Floors: every legal Torch build floors at >= 0.945× (not the 0.85× of §4). The analytic TTK envelope is hard at 70 s
-// (110 s for the Classic C10 finale) and the Torch is the slowest boss killer: at 0.85× the Classic C6–C9, Core S6 and
-// C10 solo T5 cells land at 71–119 s; 0.945× is the lowest floor that keeps all of them inside (D-076).
+//   LANCE     condition = heat (built by held Focus, cooled at the same rate unfocused). Heat 0 is the plain Torch
+//             plus Jet Lance's unconditional share; full heat is the peak.
+//   NAPALM    condition = your slag on the boss part (a Firewall link 100%, an anchor 50%). Open sky is the floor.
+//   BACKDRAFT condition = the Aegis ring touching the boss part (point blank).
+// v4 (D-077): no card costs anything, so every floor delta is >= 0 and every legal Torch build floors at >= 1.00× of
+// the plain Torch (the v3 floors sat at 0.945× only because the TTK envelope forbade the 0.85× costs).
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 /**
@@ -35,9 +35,9 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Heat Build',
         subtitle: 'Hold Focus',
-        summary: 'Each 0.5 s of held Focus: +25% damage, max +100%. Release dumps heat. Unfocused −20%.',
-        // Heat is the condition: heat 0 (and every unfocused jet, −20%) sits on the floor, 4 steps on the peak.
-        bossFloorDeltaBps: -500,
+        summary: 'Each 0.5 s of held Focus: +25% damage, max +100%. Heat cools as fast when you let go.',
+        // Heat is the condition: heat 0 sits on the floor (no cost), 4 steps on the peak.
+        bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 1_300,
         primitive: 'standard',
         params: { coneBps: 5_000, reachBps: 14_000, pierceBonus: 1, focusHoldTicks: 30, rampMaxBps: 10_000 },
@@ -45,9 +45,9 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'White Heat',
         subtitle: 'Max heat',
-        summary: 'Heat climbs to +200%. Full heat ignites; burning kills burst into fireballs. Unfocused −20%.',
-        // Boss 0.95×–0.97× (no heat) → 1.53×–1.55× at full heat for every White Heat end build.
-        bossFloorDeltaBps: -500,
+        summary: 'Heat climbs to +200%. Full heat ignites; burning kills burst into fireballs.',
+        // Boss 1.05×–1.07× (no heat) → 1.53×–1.55× at full heat for every White Heat end build.
+        bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 3_500,
         primitive: 'standard',
         params: {
@@ -72,16 +72,16 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Scorched Earth',
         subtitle: 'Burning ground',
-        summary: 'Flames leave 4 s of 28 px burning ground that jams ground units and turrets. Reach −15%.',
+        summary: 'Flames leave 4 s of 28 px burning ground that jams ground units and turrets.',
         bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 0,
         primitive: 'standard',
-        params: { durationTicks: 240, splashRadiusFx: 7_168, periodTicks: 20, burnDpsSub: 2_400, jamTicks: 20, jamScaleBps: 0, reachBps: 8_500 },
+        params: { durationTicks: 240, splashRadiusFx: 7_168, periodTicks: 20, burnDpsSub: 2_400, jamTicks: 20, jamScaleBps: 0 },
       },
       {
         title: 'Slag Anchors',
-        subtitle: 'Hold still',
-        summary: 'Hold still 1/3 s to plant slag where your flame lands (max 4): it burns ×2 and jams ground.',
+        subtitle: 'Plant slag',
+        summary: 'Hold still or Focus 1/3 s to plant slag where your flame lands (max 4): burns ×2, jams ground.',
         bossFloorDeltaBps: 200,
         bossPeakDeltaBps: 200,
         primitive: 'anchor',
@@ -93,7 +93,6 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           burnTicks: 90,
           jamTicks: 20,
           jamScaleBps: 0,
-          reachBps: 8_500,
           anchorTicks: 300,
           anchorRadiusFx: 5_120,
           anchorCap: 4,
@@ -104,9 +103,9 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Firewall',
         subtitle: 'Slag walls',
-        summary: 'Slag links into walls: air ignites, bullets slow to 50%, a walled boss burns. Plants only still.',
-        // Boss 0.945×–0.995× → 1.42×–1.58× with a link across the part (an anchor alone is half the swing).
-        bossFloorDeltaBps: -750,
+        summary: 'Slag links into walls: air that crosses ignites, bullets slow to 50%, a walled boss burns.',
+        // Boss 1.04×–1.07× (open sky) → 1.42×–1.58× with a link across the part (an anchor alone is half the swing).
+        bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 3_800,
         primitive: 'anchor',
         params: {
@@ -117,7 +116,6 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           burnTicks: 90,
           jamTicks: 20,
           jamScaleBps: 0,
-          reachBps: 8_500,
           anchorTicks: 300,
           anchorRadiusFx: 5_120,
           anchorCap: 4,
@@ -155,10 +153,11 @@ export const FLAME_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Thermal Aegis Ring',
         subtitle: 'Cutter ring',
-        summary: '6 cutters orbit at 40 px: they cut ordnance and jam foes. Co-op: rings both pilots. Cone −25%.',
-        // Forward cone −25% on every jet (floor and peak). Boss 0.945×–0.995× → 1.01×–1.19× with the ring on the part.
-        bossFloorDeltaBps: -750,
-        bossPeakDeltaBps: -100,
+        summary: '6 cutters orbit at 40 px: they cut ordnance and jam foes. Co-op: rings both pilots.',
+        // The ring on the part is the bonus (the v3 −25% cone is gone, so the peak rises by its −750). Boss 1.04×–1.07×
+        // → 1.105×–1.265× with the ring on the part (the top end is Heat Build's own peak).
+        bossFloorDeltaBps: 0,
+        bossPeakDeltaBps: 650,
         primitive: 'orbit',
         params: {
           cutsOrdnance: true,
