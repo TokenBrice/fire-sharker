@@ -8,6 +8,7 @@
 //     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
 //     [--allow-stale]    use an existing build even if src/ or assets/ has newer files
 //     [--query crt=off]  optional URL query string passed to the page (e.g. crt=off, graphics=high)
+//     [--terrain-only]   also capture a same-tick terrain-only canvas for each checkpoint and filmstrip frame
 //     [--hold-fire]      pilot does not shoot (judge unit art without hit-flash and kills)
 //     [--weapon wpn_flamer]  P1 plane (= weapon, v0.7 weapon-bound planes). Default wpn_flamer (MK-I Fire Shark,
 //                        whose v0.8 art loads via `v7-planes-props` pack `replaces` and `src/render/sprites/v8PlaneRigs.ts`).
@@ -52,7 +53,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (!argv[i].startsWith('--')) continue;
     const k = argv[i].slice(2);
-    o[k] = ['fast-forward', 'hold-fire', 'allow-stale'].includes(k) ? true : argv[++i];
+    o[k] = ['fast-forward', 'hold-fire', 'allow-stale', 'terrain-only'].includes(k) ? true : argv[++i];
   }
   o.port = Number(o.port); o.seed = Number(o.seed); o.step = Number(o.step); o.filmstrip = Number(o.filmstrip ?? 0);
   if (!Number.isInteger(o.filmstrip) || o.filmstrip < 0) throw new Error('--filmstrip must be a non-negative integer');
@@ -87,7 +88,11 @@ const o = parseArgs(process.argv.slice(2).filter((a) => a !== '--'));
 checkBuild(o['allow-stale']);
 mkdirSync(o.out, { recursive: true });
 const server = await preview({ root: ROOT, preview: { host: '127.0.0.1', port: o.port, strictPort: true } });
-const manifest = { label: o.label, viewport: o.viewport, seed: o.seed, weapon: o.weapon, query: o.query, mode: o['fast-forward'] ? 'fast-forward' : 'teleport', frames: [], failures: [] };
+const manifest = {
+  label: o.label, viewport: o.viewport, seed: o.seed, weapon: o.weapon, query: o.query,
+  mode: o['fast-forward'] ? 'fast-forward' : 'teleport', holdFire: Boolean(o['hold-fire']),
+  terrainOnlyCompanions: Boolean(o['terrain-only']), frames: [], failures: [],
+};
 const expectedFiles = [];
 function fail(message) {
   manifest.failures.push(message);
@@ -147,8 +152,27 @@ try {
     await page.evaluate(() => { const w = window.__FIRE_SHARKER__.getWorldState(); if (w) w.timeline.scrollSpeedFx = 256; });
   }
   const info = () => page.evaluate(() => { const w = window.__FIRE_SHARKER__.getWorldState(); return w ? { tick: w.tick, sector: w.timeline.sectorId, seg: w.timeline.segmentIndex, kind: w.timeline.segmentKind, scrollPx: Math.round(w.timeline.segmentScrollPxFx / 256) } : null; });
+  const terrainFile = (file) => file.replace(/-canvas\.png$/, '-terrain.png');
+  async function captureCanvas(file) {
+    const canvas = page.locator(CANVAS);
+    const tick = o['terrain-only'] ? await worldTick() : null;
+    await canvas.screenshot({ path: join(o.out, file) });
+    if (tick === null) return;
+    const toggle = (enabled) => page.evaluate((enabled) => {
+      const dbg = window.__FIRE_SHARKER__;
+      if (!dbg.setTerrainOnlyForCapture) throw new Error('--terrain-only requires setTerrainOnlyForCapture in the build');
+      dbg.setTerrainOnlyForCapture(enabled);
+    }, enabled);
+    try {
+      await toggle(true);
+      await canvas.screenshot({ path: join(o.out, terrainFile(file)) });
+    } finally {
+      await toggle(false);
+    }
+    if (await worldTick() !== tick) throw new Error(`tick changed during terrain capture for ${file}`);
+  }
   async function shot(name) {
-    await page.locator(CANVAS).screenshot({ path: join(o.out, `${name}-canvas.png`) });
+    await captureCanvas(`${name}-canvas.png`);
     await page.screenshot({ path: join(o.out, `${name}-page.png`) });
     const i = await info();
     manifest.frames.push({ name, ...i });
@@ -167,6 +191,7 @@ try {
           for (let f = 0; f < o.filmstrip; f++) filmstrip.push(`${name}-film-${String(f).padStart(2, '0')}-canvas.png`);
           expectedFiles.push(...filmstrip);
         }
+        if (o['terrain-only']) expectedFiles.push(terrainFile(`${name}-canvas.png`), ...filmstrip.map(terrainFile));
         if (r.corePreScrollPx) {
           // Launch seg 0, advance totalScrollPxFx to the natural arrival distance, step 2 frames so the terrain field
           // records seg 0 at that worldY, then switch to r.seg so transitionWorldY = corePreScrollPx + 360.
@@ -195,7 +220,7 @@ try {
           // Frames are `step` sim ticks apart, on the same frozen clock.
           for (const file of filmstrip) {
             await tickTo((await worldTick()) + o.step);
-            await page.locator(CANVAS).screenshot({ path: join(o.out, file) });
+            await captureCanvas(file);
           }
           console.log(`${name}: ${o.filmstrip} filmstrip frames, ${o.step} ticks apart`, JSON.stringify(await info()));
         }
