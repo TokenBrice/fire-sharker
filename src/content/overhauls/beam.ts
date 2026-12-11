@@ -1,18 +1,21 @@
-// Fire Sharker Overhauls v3 — PL-7 Prism Lancer (`wpn_beam`) Overhaul seeds (docs/plans/overhauls-v3.md §4).
-// Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
-// Owned by the W8b Prism Lancer seat; integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024).
+// Fire Sharker Overhauls v4 — PL-7 Prism Lancer (`wpn_beam`) Overhaul seeds (docs/plans/overhauls-v4.md §3; cards from
+// overhauls-v3.md §4). Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
+// Owned by the W10a Prism Lancer seat; integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024).
 //
 // Damage params (bps, 10_000 = ×1) reuse the generic keys, one meaning per card:
 //   rail_1 `nearDamageBps`: the fused rail vs the whole tier volley (+40%).
 //   rail_2 `nearDamageBps`: damage a locked (held) target takes from all your fire (+30%).
-//   rail_3 `farDamageBps`: the rail while the cannon charges (−30%); `nearDamageBps`: the slug vs a full rail volley (×4).
-//   refr_1 `farDamageBps`: the beam when still and unfocused (−20%).
+//   rail_3 `nearDamageBps`: the slug vs a full rail volley (×4); `focusHoldTicks`: Focus ticks per slug (cumulative,
+//          paused while unfocused).
 //   refr_3 `bounceDamageBps`: a reflected beam segment (+50%).
-//   arc_* `farDamageBps`: the main beam (cost); `nearDamageBps`: an arc pulse vs a pulse window of tier damage.
+//   arc_* `nearDamageBps`: an arc pulse vs a pulse window of tier damage.
+// v4 (D-077) removed every v3 cost: the charging rail, the still beam and the ARC main beam all fire at full power.
 //
-// Boss deltas (D-076): every card is conditioned. RAIL I the focused rail, RAIL II a held (locked) part, RAIL III the
-// unbroken Focus streak (the slug always lands at the peak); REFR I/II a moving or focused beam; REFR III a bounced
-// beam; ARC a boss part touched by one of your live arcs or nodes. See `src/sim/systems/weapons/beam.ts`.
+// Boss deltas: every card is conditioned and every floor is ≥ 0. RAIL I / III a focused volley, RAIL II a held
+// (locked) part; REFR I/II a moving or focused beam; REFR III a bounced beam; ARC a boss part touched by one of your
+// live arcs or nodes. The floors sit well above 1.00× (every end build ≥ 1.245×) because the 70 s TTK ceiling raised
+// them in v3; the v3 costs were stage-only, so the v4 boss declaration is the v3 one. See
+// `src/sim/systems/weapons/beam.ts`.
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 /**
@@ -49,7 +52,7 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Rail Cannon',
         subtitle: 'Core slug',
-        summary: 'Each 1 s of unbroken Focus fires a ×4 slug through parts that ignores core armor. Rail −30%.',
+        summary: '1 s of Focus fires a ×4 slug through parts, ignoring core armor. Release pauses the charge.',
         bossFloorDeltaBps: 450,
         bossPeakDeltaBps: 2_700,
         primitive: 'standard',
@@ -58,7 +61,6 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           projectileSpeedFx: 7_168,
           pierceBonus: 99,
           bypassHardpointShield: true,
-          farDamageBps: 7_000,
           nearDamageBps: 40_000,
         },
       },
@@ -72,11 +74,11 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Strafe Prism',
         subtitle: 'Bending beam',
-        summary: 'Unfocused, the beam bends up to 30° into your strafe and sweeps. Still and unfocused: −20%.',
+        summary: 'Unfocused, the beam bends up to 30° into your strafe and sweeps the screen.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 800,
         primitive: 'standard',
-        params: { steerMaxAng: 85, stillHoldTicks: 8, farDamageBps: 8_000 },
+        params: { steerMaxAng: 85, stillHoldTicks: 8 },
       },
       {
         title: 'Prism Split',
@@ -106,7 +108,7 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Tesla Link',
         subtitle: 'Damaging arc',
-        summary: 'Arc to your partner (180 px) or nodes: ×2 arc damage, cuts ordnance, jams air. Beam −20%.',
+        summary: 'Arc to your partner (180 px) or nodes: ×2 arc damage, cuts ordnance, jams air.',
         bossFloorDeltaBps: 500,
         bossPeakDeltaBps: 500,
         primitive: 'anchor',
@@ -121,7 +123,6 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           jamTicks: 20,
           jamScaleBps: 0,
           nearDamageBps: 10_000,
-          farDamageBps: 8_000,
         },
       },
       {
@@ -145,13 +146,12 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           jamScaleBps: 0,
           slowScaleBps: 6_000,
           nearDamageBps: 10_000,
-          farDamageBps: 8_000,
         },
       },
       {
         title: 'Tesla Web',
         subtitle: 'Node web',
-        summary: 'Nodes last 6 s (max 5) and link to each other and both pilots. Up to 4 links slow bullets to 50%. Beam −35%.',
+        summary: 'Nodes last 6 s (max 5), link to each other and both pilots. Up to 4 links slow bullets to 50%.',
         bossFloorDeltaBps: 450,
         bossPeakDeltaBps: 450,
         primitive: 'anchor',
@@ -169,7 +169,6 @@ export const BEAM_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
           jamScaleBps: 0,
           slowScaleBps: 5_000,
           nearDamageBps: 10_000,
-          farDamageBps: 6_500,
         },
       },
     ],
