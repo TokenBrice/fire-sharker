@@ -13,7 +13,8 @@
 // Fire-Ring Whirls' peak rose by the removed core cost (−150 → +100). Each family's rank I floor carries the measured
 // geometry / rounding shortfall of the calibration (v07Balance, every legal mask at 60 / 140 px): Hydra's wider arc
 // realizes 0.983× of a 1.00× target at 60 px (Hydra Steering +200), the fused Dragon lanes 0.989× focused at 60 px
-// (Dragon Core +150), NOVA's rounding 0.999× (White-Hot +50); the worst legal floor is then 1.003×.
+// (Dragon Core +150). White-Hot +100 (W10d): with its full sweep and wider flanks in the boss model, a live White-Hot
+// volley off-axis pays one more per-hit rounding step than the plain plane (0.995–0.999× of a +50 floor at Lv 1).
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
 /**
@@ -122,7 +123,7 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
         title: 'White-Hot',
         subtitle: 'Post-bomb surge',
         summary: '6 s after a bomb: full sweep, +50% damage, +1 pierce, cut ordnance.',
-        bossFloorDeltaBps: 50,
+        bossFloorDeltaBps: 100,
         bossPeakDeltaBps: 500,
         primitive: 'standard',
         params: { durationTicks: 360, pierceBonus: 1, cutsOrdnance: true, sweepArcBonusAng: 47 },

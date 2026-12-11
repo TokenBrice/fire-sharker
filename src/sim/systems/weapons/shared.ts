@@ -232,7 +232,10 @@ export function applyOverhaulBossBudget(
 
 /** Nominal Angle1024 LUT direction length (`FX_ONE`). */
 const BOSS_GEO_DIR_LEN = 256;
-/** Per-hit calibration never exceeds `4 × T` (guards analytic near-misses against wildly concentrated geometry). */
+/**
+ * Per-hit calibration never exceeds `4 × T` (guards analytic near-misses against wildly concentrated geometry); a
+ * handler with an exact expectation may raise it (`bossHitScaleMaxTMult`).
+ */
 const BOSS_HIT_SCALE_MAX_T_MULT = 4;
 /**
  * Fringe-of-reach fallback: when the analytic model calls the bare tier a miss (`E(0) = 0`) on a part the real volley
@@ -373,25 +376,46 @@ export function laneHitsTarget(x0: number, y0: number, angleAng: number, laneRad
 }
 
 /**
- * Fraction (bps) of a triangle-wave sweep lane's angular range `[a0, a1]` (offset from `ANGLE_UP` toward
- * `side`) that lands on the target — the time-average of a uniform sweep.
+ * Fraction (bps) of a triangle-wave flamer sweep lane's volleys that land on the target, sampled on the live angle
+ * lattice: one volley every `tierDef.cooldownTicks` of the `tierDef.sweepPeriodTicks` triangle, at exactly the offsets
+ * `flamerSweepOffsetAng` fires (`[a0, a1 + arcBonusAng]` from `ANGLE_UP` toward the emitter's side, turned by
+ * `leanAng`), each lattice point weighted by how often a whole cycle fires it. Each lane flies the live path from
+ * (`x0`, `y0`): `maxAgeTicks` steps of the LUT velocity at the emitter's speed, swept against the target like the
+ * collision pass (a unit-direction reach drifts ~1 px from it, which decides the edge angles at the fringe of reach).
  */
 export function sweepLaneHitBps(
+  tierDef: WeaponTierDef,
+  emitter: ProjectileEmitterDef,
   x0: number,
   y0: number,
-  side: number,
-  a0: number,
-  a1: number,
+  arcBonusAng: number,
+  leanAng: number,
   laneRadiusFx: number,
-  reachFx: number,
   geo: BossHitGeometry,
 ): number {
-  if (a1 <= a0) return laneHitsTarget(x0, y0, (ANGLE_UP + side * a0) & ANGLE_MASK, laneRadiusFx, reachFx, geo) ? BPS_ONE : 0;
-  let hits = 0;
-  for (let a = a0; a <= a1; a++) {
-    if (laneHitsTarget(x0, y0, (ANGLE_UP + side * a) & ANGLE_MASK, laneRadiusFx, reachFx, geo)) hits += 1;
+  const period = maxInt(1, tierDef.sweepPeriodTicks ?? 150);
+  const cooldown = maxInt(1, tierDef.cooldownTicks);
+  // One whole cycle: `period / gcd(cooldown, period)` volleys visit every lattice point at its live frequency.
+  let a = cooldown;
+  let b = period;
+  while (b !== 0) {
+    const r = a % b;
+    a = b;
+    b = r;
   }
-  return divTrunc(hits * BPS_ONE, a1 - a0 + 1);
+  const volleys = divTrunc(period, a);
+  const side = emitter.sweepSide ?? 0;
+  const speed = maxInt(1, emitter.speedFx);
+  const flightTicks = maxInt(1, divTrunc(emitter.rangeFx, speed));
+  const r = laneRadiusFx + geo.tr;
+  let hits = 0;
+  for (let k = 0; k < volleys; k++) {
+    const ang = (ANGLE_UP + side * flamerSweepOffsetAtAng(emitter, period, arcBonusAng, k * cooldown) + leanAng) & ANGLE_MASK;
+    const x1 = x0 + flightTicks * fxMul(fxCos(ang), speed);
+    const y1 = y0 + flightTicks * fxMul(fxSin(ang), speed);
+    if (fxSegmentHitsCircle(x0, y0, x1, y1, geo.tx, geo.ty, r)) hits += 1;
+  }
+  return divTrunc(hits * BPS_ONE, volleys);
 }
 
 /**
@@ -422,6 +446,7 @@ interface BossScaleCacheEntry {
   mask: number;
   focused: boolean;
   shotClass: number;
+  variant: number;
   cx: number;
   cy: number;
   tx: number;
@@ -431,8 +456,8 @@ interface BossScaleCacheEntry {
 }
 
 const BOSS_SCALE_CACHE: [BossScaleCacheEntry, BossScaleCacheEntry] = [
-  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
-  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, variant: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
+  { valid: false, tables: null, weaponId: 'wpn_spread', level: 0, mask: 0, focused: false, shotClass: 0, variant: 0, cx: 0, cy: 0, tx: 0, ty: 0, tr: 0, scaleBps: BPS_ONE },
 ];
 
 /** `|shotOrigin - off - owner|` snap: returns the candidate lane offset that best explains the shot's origin. */
@@ -489,6 +514,7 @@ export function overhaulBossHitScaleBps(
   const ownerY = shot.fireOwnerY >= 0 ? shot.fireOwnerY : p.y;
   const cx = volleyCenterX(tierDef, shot.weaponId, shot.originX, ownerX);
   const cy = volleyCenterY(shot.weaponId, shot.originY, ownerY);
+  const variant = handler.bossVolleyVariant === undefined ? 0 : handler.bossVolleyVariant(shot);
   const entry = BOSS_SCALE_CACHE[p.pilot];
   if (
     entry.valid &&
@@ -498,6 +524,7 @@ export function overhaulBossHitScaleBps(
     entry.mask === mask &&
     entry.focused === focused &&
     entry.shotClass === shot.shotClass &&
+    entry.variant === variant &&
     entry.cx === cx &&
     entry.cy === cy &&
     entry.tx === e.x &&
@@ -513,16 +540,16 @@ export function overhaulBossHitScaleBps(
   BOSS_GEO.tr = e.radiusFx;
   const target = overhaulBossPeakTargetBps(tables, shot.weaponId, mask);
   let e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-  let e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass);
+  let e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
   // The bare tier's analytic near-miss at the fringe of reach: widen the hull until both volleys land.
   const fringe = e0 <= 0;
   for (let step = 1; fringe && step <= BOSS_FRINGE_PAD_STEPS && (e0 <= 0 || e1 <= 0); step++) {
     BOSS_GEO.tr = e.radiusFx + step * BOSS_FRINGE_PAD_FX;
     e0 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, 0, BOSS_GEO, false);
-    e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass);
+    e1 = handler.bossVolleyExpectation(tables, tierDef, shot.weaponLevel, mask, BOSS_GEO, focused, shot.shotClass, variant);
   }
   // Still a miss for either volley (far outside the bare tier's analytic reach): the honest multiplier applies as-is.
-  const scale = e0 <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * e0, e1), target * BOSS_HIT_SCALE_MAX_T_MULT);
+  const scale = e0 <= 0 || e1 <= 0 ? target : minInt(divTrunc(target * e0, e1), target * (handler.bossHitScaleMaxTMult ?? BOSS_HIT_SCALE_MAX_T_MULT));
   entry.valid = true;
   entry.tables = tables;
   entry.weaponId = shot.weaponId;
@@ -530,6 +557,7 @@ export function overhaulBossHitScaleBps(
   entry.mask = mask;
   entry.focused = focused;
   entry.shotClass = shot.shotClass;
+  entry.variant = variant;
   entry.cx = cx;
   entry.cy = cy;
   entry.tx = e.x;
@@ -1119,18 +1147,26 @@ export function spawnSplitChildren(
 /* Base tier volley emitter (replaces v0.6 `spawnEmitterShots`)        */
 /* ------------------------------------------------------------------ */
 
-/** Triangle-wave Flamer flank sweep offset from `ANGLE_UP` for one emitter under the Overhaul plan. */
-export function flamerSweepOffsetAng(tierDef: WeaponTierDef, emitter: ProjectileEmitterDef, volley: OverhaulVolleyState): number {
-  const basePeriod = tierDef.sweepPeriodTicks ?? 150;
-  const period = volley.sweepPeriodTicks > 0 ? volley.sweepPeriodTicks : basePeriod;
-  const flamerTick = (volley.volleyOrdinal - 1) * tierDef.cooldownTicks;
+/**
+ * Triangle-wave Flamer flank sweep offset from `ANGLE_UP` of `emitter` at `flamerTick` (`(volleyOrdinal - 1) ×
+ * cooldown`) over a `period`-tick triangle `[a0, a1 + arcBonusAng]`. The one formula the live volley and the boss
+ * expectation's lattice (`sweepLaneHitBps`) both read.
+ */
+export function flamerSweepOffsetAtAng(emitter: ProjectileEmitterDef, period: number, arcBonusAng: number, flamerTick: number): number {
   const half = period >> 1;
   const phaseOffset = (emitter.sweepPhaseTicks ?? 0) > 0 ? half : 0;
   const cyc = (flamerTick + phaseOffset) % period;
   const tri = cyc < half ? cyc : period - cyc;
   const a0 = emitter.sweepStartAng ?? 22;
-  const a1 = (emitter.sweepEndAng ?? 171) + volley.sweepArcBonusAng;
+  const a1 = (emitter.sweepEndAng ?? 171) + arcBonusAng;
   return a0 + divTrunc(tri * (a1 - a0), maxInt(1, half));
+}
+
+/** Triangle-wave Flamer flank sweep offset from `ANGLE_UP` for one emitter under the Overhaul plan. */
+export function flamerSweepOffsetAng(tierDef: WeaponTierDef, emitter: ProjectileEmitterDef, volley: OverhaulVolleyState): number {
+  const basePeriod = tierDef.sweepPeriodTicks ?? 150;
+  const period = volley.sweepPeriodTicks > 0 ? volley.sweepPeriodTicks : basePeriod;
+  return flamerSweepOffsetAtAng(emitter, period, volley.sweepArcBonusAng, (volley.volleyOrdinal - 1) * tierDef.cooldownTicks);
 }
 
 /**

@@ -43,8 +43,8 @@ const MOVE_SPEED_FX = REG.weaponPlanes.wpn_flamer.moveSpeedFx;
 /** Eased-velocity register (reg 2) packing of the handler: `vx + 4096 + (vy + 4096) × 8192`. */
 const packVel = (vx: number, vy: number): number => vx + 4_096 + (vy + 4_096) * 8_192;
 
-function makeWorld(mask: number, partner: WeaponId | null = null, partnerMask = 0): WorldState {
-  const init = createV07WorldInit({ seed: 42, sectorId: 'sec_1_emerald_foothills', weapons: ['wpn_flamer', partner], startWeaponLevel: 6, registry: REG });
+function makeWorld(mask: number, partner: WeaponId | null = null, partnerMask = 0, level: 1 | 6 = 6): WorldState {
+  const init = createV07WorldInit({ seed: 42, sectorId: 'sec_1_emerald_foothills', weapons: ['wpn_flamer', partner], startWeaponLevel: level, registry: REG });
   const world = createWorldState({ ...init, registry: REG });
   world.timeline.takeoffTicksRemaining = 0;
   const p = world.players[0];
@@ -522,7 +522,7 @@ describe('NOVA — bombs stoke the flames', () => {
 
   it('White-Hot: +50% on stage enemies inside the window, full damage outside it (v4: no −10%); the boss condition is the window', () => {
     const mask = fam(NOVA, 1);
-    expect([floorOf(mask), peakOf(mask)]).toEqual([10_050, 10_500]);
+    expect([floorOf(mask), peakOf(mask)]).toEqual([10_100, 10_500]);
     const world = makeWorld(mask);
     const cold = nextVolley(world, FIRE);
     expect(cold.every((s) => s.conditionBps === 0)).toBe(true);
@@ -675,9 +675,9 @@ describe('NOVA — bombs stoke the flames', () => {
     expect(touch([[150, 215, 150, 205], [150, 108, 150, 100]], [150, 330])).toBe(0);
   });
 
-  it('Solar Flare: the boss condition is White-Hot (floor 1.005×, peak 1.42× for the family); outside White-Hot the flames keep full damage', () => {
+  it('Solar Flare: the boss condition is White-Hot (floor 1.01×, peak 1.42× for the family); outside White-Hot the flames keep full damage', () => {
     const mask = fam(NOVA, 3);
-    expect([floorOf(mask), peakOf(mask)]).toEqual([10_050, 14_200]);
+    expect([floorOf(mask), peakOf(mask)]).toEqual([10_100, 14_200]);
     const world = makeWorld(mask);
     const cold = nextVolley(world, FIRE);
     expect(cold.map((s) => stageAndBoss(world, s).stage).every((d) => d === 1_000)).toBe(true);
@@ -771,7 +771,7 @@ describe('Fire Shark boss band (D-076) and determinism', () => {
     for (let family = 0; family < 3; family++) {
       for (let rank = 1; rank <= 3; rank++) expect(cardBossFloorDeltaBps(REG, 'wpn_flamer', family, rank), `${family}/${rank}`).toBeGreaterThanOrEqual(0);
     }
-    expect(Math.min(...floors)).toBe(10_200);
+    expect(Math.min(...floors)).toBe(10_250);
     expect(Math.max(...peaks)).toBe(15_700);
     // Capstone peaks: Dragon Breath builds 1.55–1.57×, Solar Flare 1.49–1.57×, Fire-Ring Whirls 1.16–1.23×.
     const capPeaks = (family: number): number[] => builds.filter((m) => (m & (1 << (family * 3 + 2))) !== 0).map(peakOf);
@@ -865,4 +865,170 @@ describe('Fire Shark boss band (D-076) and determinism', () => {
     expect(a.hash).toBe(b.hash);
     expect(a.mid).toBe(b.mid);
   });
+});
+
+/* ------------------------------------------------------------------ */
+/* W10d council cells: off-axis parts, White-Hot sweeps, motion        */
+/* ------------------------------------------------------------------ */
+
+/** Every legal mask (contiguous ranks, ≤ 5 cards, ≤ 1 Capstone), the end builds and every prefix of them. */
+function legalMasks(): readonly number[] {
+  const out: number[] = [];
+  for (let a = 0; a <= 3; a++) {
+    for (let b = 0; b <= 3; b++) {
+      for (let c = 0; c <= 3; c++) {
+        if (a + b + c > 5 || (a === 3 ? 1 : 0) + (b === 3 ? 1 : 0) + (c === 3 ? 1 : 0) > 1) continue;
+        out.push(fam(DRAGON, a) | fam(HYDRA, b) | fam(NOVA, c));
+      }
+    }
+  }
+  return out.sort((x, y) => x - y);
+}
+
+interface LiveCell {
+  level: 1 | 6;
+  aheadPx: number;
+  offPx: number;
+  focused: boolean;
+  /** A real bomb on the first tick: White-Hot (NOVA builds) is live through the whole window. */
+  bomb: boolean;
+  /**
+   * Held strafe (`RIGHT` / `LEFT`) at one column: the plane flies its full strafe each tick and is shifted back after it
+   * (its eased velocity keeps the real delta), so Hydra's lean and Wide Wings' speed arc run at full while the part
+   * geometry stays fixed. A plane that really crosses the screen ties its column to the sweep phase: over a few
+   * thousand ticks that samples the lattice unevenly (±2–4% either way), which is noise, not the boss model.
+   */
+  strafe: 0 | typeof RIGHT | typeof LEFT;
+  /**
+   * Floor for this cell (default 1.00×). Lower only where the plain plane barely touches the part (≤ 1 volley in 15):
+   * each card hit then carries 1/11 of a lane and the integer per-hit scale truncates ~4% of it.
+   */
+  minRatio?: number;
+}
+
+/**
+ * Whole sweep cycles only (cd 3 × period 90 → 30 volleys = 90 ticks), so the plain plane and the card build sample the
+ * same angle lattice the same number of times; the window opens after the bomb blast.
+ */
+const LIVE_FROM_TICK = 60;
+const LIVE_TICKS = 270;
+
+/**
+ * Realized boss damage of a 20 px part `aheadPx` ahead and `offPx` right of x = 135 (live pipeline, Fire held). Every
+ * Fire Shark boss hit is forced to `conditionBps` (`null` = the live hook), as in the band gate.
+ */
+function liveBossDamage(mask: number, cell: LiveCell, conditionBps: number | null): number {
+  return withCondition(conditionBps, () => {
+    const world = makeWorld(mask, null, 0, cell.level);
+    const p = world.players[0];
+    const px = p.x;
+    const py = p.y;
+    const tx = 135 + cell.offPx;
+    const ty = 300 - cell.aheadPx;
+    const part = placeBossPart(world, tx, ty);
+    let dealt = 0;
+    for (let t = 0; t < LIVE_FROM_TICK + LIVE_TICKS; t++) {
+      let input = FIRE | (cell.focused ? FOCUS : 0) | cell.strafe;
+      if (cell.bomb && t === 0) input |= BOMB;
+      if (t === LIVE_FROM_TICK && cell.bomb && (mask & fam(NOVA, 1)) !== 0) expect(p.overhaulRegs[3]!, 'White-Hot live').toBeGreaterThan(world.tick + LIVE_TICKS);
+      const before = part.hpSub;
+      step(world, input);
+      if (t >= LIVE_FROM_TICK) dealt += before - part.hpSub;
+      pin(part, tx, ty);
+      part.active = true;
+      part.hpSub = 2_000_000_000;
+      // Back to the column; the motion register (reg 0 = last x) shifts with it, so the next tick reads the full strafe.
+      p.overhaulRegs[0] = p.overhaulRegs[0]! - (p.x - px);
+      p.x = px;
+      p.y = py;
+    }
+    return dealt;
+  });
+}
+
+const cellLabel = (c: LiveCell): string =>
+  `Lv${c.level} ${c.aheadPx}↑${c.offPx >= 0 ? '+' : ''}${c.offPx} ${c.focused ? 'FOCUS' : 'free'}${c.bomb ? ' bomb' : ''}${c.strafe === RIGHT ? ' strafe→' : c.strafe === LEFT ? ' strafe←' : ''}`;
+
+/**
+ * Realized floor and peak ratios (vs the plain plane under the same inputs) of every legal mask that owns `owns`, in
+ * `cell`: the failures outside [`minRatio`, 1.60×] and the extremes. Focused, a Dragon Core build fuses every tendril
+ * forward (an owner-kept Focus form that trades the sweep for the fused core), so focused cells skip DRAGON builds.
+ */
+function bandCell(cell: LiveCell, owns: (mask: number) => boolean): { fails: string[]; min: number; max: number } {
+  const bare = liveBossDamage(0, cell, null);
+  expect(bare, `${cellLabel(cell)}: the plain plane reaches the part`).toBeGreaterThan(0);
+  const fails: string[] = [];
+  let min = Infinity;
+  let max = -Infinity;
+  for (const mask of legalMasks()) {
+    if (!owns(mask) || (cell.focused && (mask & fam(DRAGON, 1)) !== 0)) continue;
+    for (const c of [0, 10_000]) {
+      const ratio = liveBossDamage(mask, cell, c) / bare;
+      min = Math.min(min, ratio);
+      max = Math.max(max, ratio);
+      if (ratio < (cell.minRatio ?? 1) || ratio > 1.6) fails.push(`${cellLabel(cell)} 0b${mask.toString(2).padStart(9, '0')} ${c === 0 ? 'floor' : 'peak'} ${ratio.toFixed(3)}`);
+    }
+  }
+  return { fails, min, max };
+}
+
+function expectBand(cells: readonly LiveCell[], owns: (mask: number) => boolean): void {
+  const fails: string[] = [];
+  for (const cell of cells) fails.push(...bandCell(cell, owns).fails);
+  expect(fails).toEqual([]);
+}
+
+const owning = (card: number) => (mask: number): boolean => (mask & card) === card;
+/** Every position at Lv 1 and Lv 6, unfocused and focused, still. */
+function stillCells(positions: readonly { aheadPx: number; offPx: number }[], bomb: boolean): LiveCell[] {
+  const cells: LiveCell[] = [];
+  for (const pos of positions) {
+    for (const level of [1, 6] as const) {
+      for (const focused of [false, true]) {
+        // Lv 1 70 px ahead ±90 px: the plain plane lands only its sweep's last lattice angle (1 volley in 30).
+        const sparse = level === 1 && pos.aheadPx === 70 && Math.abs(pos.offPx) === 90;
+        cells.push({ ...pos, level, focused, bomb, strafe: 0, ...(sparse ? { minRatio: 0.95 } : {}) });
+      }
+    }
+  }
+  return cells;
+}
+
+/** The council's off-axis parts (70–220 px ahead, 40–90 px off-axis). */
+const OFF_AXIS = [
+  { aheadPx: 140, offPx: 60 },
+  { aheadPx: 140, offPx: 40 },
+  { aheadPx: 200, offPx: 80 },
+  { aheadPx: 220, offPx: 60 },
+  { aheadPx: 220, offPx: -60 },
+  { aheadPx: 70, offPx: 90 },
+  { aheadPx: 70, offPx: -90 },
+] as const;
+
+describe('Fire Shark W10d council cells (realized boss damage vs the plain plane under the same inputs)', () => {
+  it('Hydra Steering: off-axis parts realize [1.00×, 1.60×] — E samples the live angle lattice of the bare and the wider sweep', () => {
+    // Council (70d7d09): Lv 6 140↑+60 0.911×, Lv 1 200↑+80 0.869×, 220↑±60 0.88×, 70↑±90 up to 1.62×.
+    expectBand(stillCells(OFF_AXIS, false), owning(fam(HYDRA, 1)));
+  }, 120_000);
+
+  it('White-Hot / Solar Flare: a live White-Hot volley carries its full sweep and wider flanks into E (bomb-open cells)', () => {
+    // Council (70d7d09): bomb fired, Lv 6 140↑+40 0.755× (target 1.05×), Lv 1 0.664×, the gate's own 60 px cell 0.968×.
+    const onAxis = [
+      { aheadPx: 60, offPx: 0 },
+      { aheadPx: 140, offPx: 0 },
+    ];
+    expectBand(stillCells([...onAxis, ...OFF_AXIS], true), owning(fam(NOVA, 1)));
+  }, 180_000);
+
+  it('Wide Wings / Hydra lean: a strafing plane (speed arc and lean stamped per volley) stays in [1.00×, 1.60×] of the plain plane strafing the same way', () => {
+    const cells: LiveCell[] = [];
+    for (const strafe of [RIGHT, LEFT] as const) {
+      for (const bomb of [false, true]) {
+        for (const c of [{ aheadPx: 60, offPx: 0 }, { aheadPx: 140, offPx: 0 }, { aheadPx: 140, offPx: 40 }, { aheadPx: 200, offPx: -80 }]) {
+          for (const level of [1, 6] as const) cells.push({ ...c, level, bomb, strafe, focused: false });
+        }
+      }
+    }
+    expectBand(cells, owning(fam(HYDRA, 1)));
+  }, 180_000);
 });
