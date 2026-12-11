@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { INPUT_BIT as BIT } from '@sim/constants';
 import {
+  MAX_TRAVEL_TICKS,
+  RelativeTravel,
   clampVisualRingCenter,
   moveTouchStick,
   startTouchStick,
@@ -66,6 +68,43 @@ describe('touchStickMath — floating + leashed 8-way stick', () => {
     expect(reversed.directionMask).toBe(BIT.LEFT);
   });
 
+  it('never steers off-axis at any edge, in either direction, including past pointer capture bounds', () => {
+    const pad = { width: 188, height: 192 };
+    expect(config.leashPx).toBe(36);
+    for (const horizontal of [true, false]) {
+      for (const near of [true, false]) {
+        for (const sign of [1, -1]) {
+          const edge = near ? 8 : (horizontal ? pad.height : pad.width) - 8;
+          const start = sign > 0 ? 40 : (horizontal ? pad.width : pad.height) - 40;
+          const direction = horizontal ? (sign > 0 ? BIT.RIGHT : BIT.LEFT) : (sign > 0 ? BIT.DOWN : BIT.UP);
+          let state = startTouchStick(horizontal ? start : edge, horizontal ? edge : start, pad);
+          // Includes the reported (40,8) → (76,8) → (77,8) transition.
+          for (const distance of [36, 37, 120, 256]) {
+            const pos = start + distance * sign;
+            state = moveTouchStick(state, horizontal ? pos : edge, horizontal ? edge : pos, pad, config);
+            expect(state.directionMask).toBe(direction);
+            expect(horizontal ? state.originY : state.originX).toBe(edge);
+            expect(horizontal ? state.knobY : state.knobX).toBe(0);
+            const ring = clampVisualRingCenter(state.originX, state.originY, pad, 132);
+            expect(ring.x).toBeGreaterThanOrEqual(70);
+            expect(ring.x).toBeLessThanOrEqual(pad.width - 70);
+            expect(ring.y).toBeGreaterThanOrEqual(70);
+            expect(ring.y).toBeLessThanOrEqual(pad.height - 70);
+          }
+        }
+      }
+    }
+  });
+
+  it('follows a diagonal across a corner, then reverses outside the pad', () => {
+    const start = startTouchStick(65, 65, bounds);
+    const nw = moveTouchStick(start, -80, -80, bounds, config);
+    expect(nw.directionMask).toBe(BIT.LEFT | BIT.UP);
+    expect(nw.originX).toBeCloseTo(-80 + config.leashPx / Math.SQRT2);
+    expect(nw.originY).toBeCloseTo(nw.originX);
+    expect(moveTouchStick(nw, -40, -40, bounds, config).directionMask).toBe(BIT.RIGHT | BIT.DOWN);
+  });
+
   it('clamps visual ring center safely even on tiny bounds', () => {
     const edge = clampVisualRingCenter(0, 220, bounds, 132);
     expect(edge.x).toBeGreaterThan(0);
@@ -76,5 +115,38 @@ describe('touchStickMath — floating + leashed 8-way stick', () => {
     expect(Number.isFinite(tiny.y)).toBe(true);
     expect(tiny.x).toBe(20);
     expect(tiny.y).toBe(20);
+  });
+});
+
+describe('relative steering', () => {
+  it('accumulates small drags, consumes only their distance and settles while held', () => {
+    const travel = new RelativeTravel(10, 10);
+    travel.move(10, 11);
+    expect(travel.consume()).toBe(0);
+    travel.move(10, 12);
+    expect(travel.consume()).toBe(BIT.DOWN);
+    expect(travel.consume()).toBe(0);
+    travel.move(16, 12);
+    expect(Array.from({ length: 4 }, () => travel.consume())).toEqual([BIT.RIGHT, BIT.RIGHT, BIT.RIGHT, 0]);
+  });
+
+  it('caps a large swipe in every sector and discards the backlog on reversal', () => {
+    for (const [x, y, mask] of [
+      [0, -1, BIT.UP], [0, 1, BIT.DOWN], [-1, 0, BIT.LEFT], [1, 0, BIT.RIGHT],
+      [1, 1, BIT.RIGHT | BIT.DOWN], [-1, 1, BIT.LEFT | BIT.DOWN],
+      [1, -1, BIT.RIGHT | BIT.UP], [-1, -1, BIT.LEFT | BIT.UP],
+    ] as const) {
+      const travel = new RelativeTravel(0, 0);
+      travel.move(x * 500, y * 500);
+      for (let i = 0; i < MAX_TRAVEL_TICKS; i++) expect(travel.consume()).toBe(mask);
+      expect(travel.consume()).toBe(0);
+    }
+    const travel = new RelativeTravel(0, 0);
+    travel.move(100, 0);
+    expect(travel.consume()).toBe(BIT.RIGHT);
+    travel.move(96, 0);
+    expect(travel.consume()).toBe(BIT.LEFT);
+    travel.move(96, -4);
+    expect(travel.consume()).toBe(BIT.UP);
   });
 });

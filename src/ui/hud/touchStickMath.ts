@@ -23,12 +23,10 @@ export interface TouchStickConfig {
   readonly deadzonePx: number;
   /** Maximum knob travel / leash distance (CSS px) before the floating origin slides with the thumb. */
   readonly leashPx: number;
-  /** Minimum margin (CSS px) kept between the floating origin and the zone boundary when leashing. */
-  readonly edgeMarginPx: number;
 }
 
 export interface TouchStickState {
-  /** Logical origin inside the touch zone (CSS px from top-left). */
+  /** Logical origin in pad coordinates. Captured drags can carry it outside the pad. */
   readonly originX: number;
   readonly originY: number;
   /** Visual offset of the thumb puck relative to the floating ring center (CSS px). */
@@ -47,15 +45,13 @@ function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-/** Derives responsive leash and edge-margin radii from the rendered ring diameter. */
+/** Derives a responsive leash radius from the rendered ring diameter. */
 export function touchStickConfigForRing(ringDiameterPx: number): TouchStickConfig {
   const safeRing = Number.isFinite(ringDiameterPx) && ringDiameterPx > 0 ? ringDiameterPx : 132;
   const leashPx = clamp(Math.round(safeRing * 0.27), 28, 42);
-  const edgeMarginPx = Math.round(safeRing * 0.3);
   return {
     deadzonePx: DEFAULT_TOUCH_STICK_DEADZONE_PX,
     leashPx,
-    edgeMarginPx,
   };
 }
 
@@ -77,60 +73,76 @@ export function startTouchStick(
   };
 }
 
-/**
- * Updates the floating stick on pointer move:
- * - Deadzone (< deadzonePx) holds neutral so small thumb jitter never lurches the plane.
- * - Dragging past leashPx pulls the origin along behind the thumb (clamped inside the zone),
- *   so reversing direction to dodge bullets stays instantaneous no matter how far the thumb traveled.
- */
+function sectorFor(dx: number, dy: number): number {
+  return (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
+}
+
+/** Slide the anchor along the drag vector only. Clamping either axis here changes the heading at edges. */
 export function moveTouchStick(
   prev: TouchStickState,
   localX: number,
   localY: number,
-  bounds: TouchStickBounds,
+  _bounds: TouchStickBounds,
   config: TouchStickConfig,
 ): TouchStickState {
-  let originX = prev.originX;
-  let originY = prev.originY;
-  let dx = localX - originX;
-  let dy = localY - originY;
-  let dist = Math.hypot(dx, dy);
-
-  if (dist > config.leashPx && dist > 0) {
-    const marginX = Math.min(config.edgeMarginPx, Math.max(0, bounds.width / 2 - 1));
-    const marginY = Math.min(config.edgeMarginPx, Math.max(0, bounds.height / 2 - 1));
-    const pull = (dist - config.leashPx) / dist;
-    originX = clamp(originX + dx * pull, marginX, bounds.width - marginX);
-    originY = clamp(originY + dy * pull, marginY, bounds.height - marginY);
-    dx = localX - originX;
-    dy = localY - originY;
-    dist = Math.hypot(dx, dy);
-  }
-
-  const knobScale = dist > config.leashPx && dist > 0 ? config.leashPx / dist : 1;
-  const knobX = dx * knobScale;
-  const knobY = dy * knobScale;
-
-  if (dist < config.deadzonePx) {
-    return {
-      originX,
-      originY,
-      knobX,
-      knobY,
-      sector: null,
-      directionMask: 0,
-    };
-  }
-
-  const sector = (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8;
+  const dx = localX - prev.originX;
+  const dy = localY - prev.originY;
+  const dist = Math.hypot(dx, dy);
+  const leashed = dist > config.leashPx;
+  const scale = leashed ? config.leashPx / dist : 1;
+  const knobX = dx * scale;
+  const knobY = dy * scale;
+  const sector = dist < config.deadzonePx ? null : sectorFor(dx, dy);
   return {
-    originX,
-    originY,
+    originX: leashed ? localX - knobX : prev.originX,
+    originY: leashed ? localY - knobY : prev.originY,
     knobX,
     knobY,
     sector,
-    directionMask: TOUCH_STICK_DIRECTIONS[sector]!,
+    directionMask: sector === null ? 0 : TOUCH_STICK_DIRECTIONS[sector]!,
   };
+}
+
+// Experimental relative pad. Budget commands in thumb space so the sim still controls
+// distance per tick (chassis, Precision Dodge, Strafe Rails and other modifiers).
+const TRAVEL_PER_TICK = 2; // CSS px
+export const MAX_TRAVEL_TICKS = 12;
+
+/** One instance per contact. Dropping the contact discards all unconsumed travel. */
+export class RelativeTravel {
+  private dx = 0;
+  private dy = 0;
+
+  constructor(private x: number, private y: number) {}
+
+  move(x: number, y: number): void {
+    const dx = x - this.x;
+    const dy = y - this.y;
+    // Accumulate slow motion against the last accepted point, ignoring tremor.
+    if (Math.hypot(dx, dy) < TRAVEL_PER_TICK) return;
+    this.x = x;
+    this.y = y;
+    // A reversal or a sharp turn must not fight the previous swipe's backlog.
+    if (dx * this.dx + dy * this.dy <= 0) {
+      this.dx = 0;
+      this.dy = 0;
+    }
+    this.dx += dx;
+    this.dy += dy;
+    const scale = Math.min(1, (MAX_TRAVEL_TICKS * TRAVEL_PER_TICK) / Math.hypot(this.dx, this.dy));
+    this.dx *= scale;
+    this.dy *= scale;
+  }
+
+  consume(): number {
+    const distance = Math.hypot(this.dx, this.dy);
+    if (distance < TRAVEL_PER_TICK / 2) return 0;
+    const mask = TOUCH_STICK_DIRECTIONS[sectorFor(this.dx, this.dy)]!;
+    const remaining = Math.max(0, 1 - TRAVEL_PER_TICK / distance);
+    this.dx *= remaining;
+    this.dy *= remaining;
+    return mask;
+  }
 }
 
 /** Clamps the visual ring center inside the touch zone so the graphic stays legible near screen edges. */

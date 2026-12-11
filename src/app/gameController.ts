@@ -618,7 +618,7 @@ export class GameController implements GameActions {
       continueWithDegradedAssets: () => this.continueWithDegradedAssets(),
       abortToFlightDeck: () => this.abortToFlightDeck(),
       openTitle: () => this.openTitle(),
-      setTouchMask: (mask) => this.setTouchMask(mask),
+      setTouchMask: (mask, readDirection) => this.setTouchMask(mask, readDirection),
       setPaused: (paused) => this.setPaused(paused),
       submitDraftCommand: (pilot, action) => this.submitDraftCommand(pilot, action),
       setCoopMode: (enabled) => this.setCoopMode(enabled),
@@ -2355,8 +2355,8 @@ export class GameController implements GameActions {
     this.leaveCombat();
   }
 
-  setTouchMask(mask: number | null): void {
-    this.inputPoller.setTouchMask(mask);
+  setTouchMask(mask: number | null, readDirection?: () => number): void {
+    this.inputPoller.setTouchMask(mask, readDirection);
   }
 
   setPaused(paused: boolean): void {
