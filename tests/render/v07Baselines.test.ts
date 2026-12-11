@@ -277,7 +277,9 @@ const COVERAGE_ROWS: readonly (readonly [
   ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_332, 22_638],
   // Overhauls v4: worst build (Escort Ring + GUIDANCE I–II) 8,971 → 8,826 px. Guided missiles now home on past the
   // reticle and Lightning Rod's marked-only homing is gone, so more of the swarm converges instead of flying on.
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_826],
+  // Overhauls v4 W10d: 8,826 → 8,804 px. A missile released at the reticle turns straight onto its target instead of
+  // circling it, and the escort micros (interceptors, pickets) fly on top of the full salvo as extra non-boss micros.
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_804],
   ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 32_421, 32_421],
   ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_694, 23_703],
 ];
