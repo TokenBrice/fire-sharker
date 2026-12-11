@@ -1,36 +1,38 @@
 /**
- * Fire Sharker Overhauls v3 — `wpn_spread` (FS-2 Cyan Shrike, skirmisher) Overhaul behaviors
- * (docs/plans/overhauls-v3.md §4).
+ * Fire Sharker Overhauls v4 — `wpn_spread` (FS-2 Cyan Shrike, skirmisher) Overhaul behaviors
+ * (docs/plans/overhauls-v3.md §4; v3 costs removed by docs/plans/overhauls-v4.md §3).
  *
- *   BUCKSHOT   (FOCUS)  I Choke (focus chokes the fan to 10°: +60% within 64 px of the target's hull; focused pellets
- *                       fizzle past 120 px) → II Overpressure (focused hits within 64 px, the Breach slug included,
- *                       JAM for 90 t and shove air back, 12 px per full volley) → III Breach Cannon (focused with a target ahead within 96 px:
- *                       one ×3 armor-breaking slug whose overkill carries into the next part; the unfocused fan
- *                       deals −30%).
+ *   BUCKSHOT   (FOCUS)  I Choke (focus form: focus chokes the fan to 10°, +60% within 64 px of the target's hull;
+ *                       choked pellets fizzle past 120 px) → II Overpressure (focused hits within 64 px, the Breach
+ *                       slug included, JAM for 90 t and shove air back, 12 px per full volley) → III Breach Cannon
+ *                       (focused with a target ahead within 96 px: one ×3 armor-breaking slug whose overkill carries
+ *                       into the next part; the unfocused fan is the plain fan).
  *   SLIPSTREAM (FLIGHT) I Kinetic Fan (the unfocused fan leans up to 35° into the strafe; climbing volleys fly +60%
- *                       faster and farther; pellets fired standing still deal −25%) → II Wall-Bank (two side-wall
- *                       bounces, +50% per bounce) → III Slipstream Blades (6 orbiting blades, 22 px still → 64 px at
- *                       full speed, cut ordnance and hit air for 50% → 100% of a volley; the main fan deals −35%).
- *   FLAK       (ROLE)   I Flak Screen (pellets airburst within 24 px of enemy ordnance: the round is cut and air
- *                       within 24 px takes 30% of a volley) → II Flak Puffs (airbursts leave 90 t, 24 px puffs that
- *                       slow enemy bullets to 50% and burn air; pellet reach −20%) → III Flak Curtain (pellets stop
- *                       at 192 px; pellets that fly their full range hang a 120 t flak line across the fire width
- *                       that cuts ordnance, slows bullets to 40%, burns air and gives partner shots crossing it +30%
- *                       outside boss fights).
+ *                       faster and farther) → II Wall-Bank (two side-wall bounces, +50% per bounce) → III Slipstream
+ *                       Blades (6 orbiting blades, 22 px still → 64 px at full speed, cut ordnance and hit stage air
+ *                       for 50% → 100% of a volley, on top of the full fan).
+ *   FLAK       (ROLE)   I Flak Screen (a pellet airbursts once within 24 px of enemy ordnance: the round is cut, air
+ *                       within 24 px takes 30% of a volley and the pellet flies on) → II Flak Puffs (airbursts leave
+ *                       90 t, 24 px puffs that slow enemy bullets to 50% and burn air) → III Flak Curtain (pellets keep
+ *                       their full reach; where they cross 192 px of flight they plant a 120 t flak line across the
+ *                       fire width that cuts ordnance, slows bullets to 40%, burns air and gives partner shots
+ *                       crossing it +30% outside boss fights).
  *
- * Card damage bonuses and costs scale stage damage only (`hitDamageSub` skips boss parts). Bosses take the declared
+ * Card damage bonuses scale stage damage only (`hitDamageSub` skips boss parts). Bosses take the declared
  * two-state target (D-076) through the shared calibration; `bossConditionBps` folds the three family conditions into
  * one level, each weighted by its declared swing (`peak − floor`):
  *   BUCKSHOT   a focused hit within 64 px of the part's hull (the Breach slug: 96 px), from the shot origin;
  *   SLIPSTREAM the plane was moving when the volley left (the fire-time stamp `conditionBps`, 0 / 10_000);
  *   FLAK       the part's hull within 128 px of the shot origin.
- * `bossVolleyExpectation` models the real volley geometry only: the choked cone, every reach cut (Choke fizzle, Flak
- * Puffs −20%, Flak Curtain 192 px), the Breach slug (×3 of the tier volley on the centre lane) and the Wall-Bank return
- * lanes. Blades, airbursts, puffs and the curtain never touch boss parts.
+ * `bossVolleyExpectation` models the real volley geometry only: the choked cone, the Choke fizzle (the only reach cut),
+ * the Breach slug (×3 of the tier volley on the centre lane) and the Wall-Bank return lanes. Blades, airbursts, puffs
+ * and the curtain never touch boss parts, and an airburst no longer spends its pellet.
  *
  * regs: 0 = climbing this tick (0/1, read by the next volley), 1 = blade orbit radius (Fx),
  *       2..5 = Flak Puffs `ticks << 18 | yPx << 9 | xPx` (0 = empty),
  *       6 = Flak Curtain `ticks << 18 | yPx << 9 | x0Px`, 7 = curtain x1 (px).
+ *
+ * Per-shot mark: a pellet that has airbursted carries `fuseTicksRemaining = FLAK_BURST_SPENT` (see below).
  */
 import { getWeaponTier, type ProjectileEmitterDef, type WeaponTierDef } from '@content/types';
 import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX } from '@sim/constants';
@@ -121,6 +123,13 @@ const CURTAIN_PAD_FX = 2_048;
  * shots read; the bonus only goes to STANDARD shots), so a looping homing shot never stacks it.
  */
 const CURTAIN_BOOSTED_MARK = -2;
+/**
+ * Flak Screen: a pellet that already airbursted carries this value in `fuseTicksRemaining`, so it flies on but never
+ * bursts twice. Spread pellets are `STANDARD` shots with `fuseMode === FUSE_MODE.NONE`, so the fuse stepper never reads
+ * the field (it only counts down armed fuses); `initV07ShotFields` resets it to 0 on every claimed slot. It is separate
+ * from `CURTAIN_BOOSTED_MARK` (`orbitCenterPilot`), which a partner's curtain may set on the same pellet.
+ */
+export const FLAK_BURST_SPENT = -1;
 /** Flak Curtain: boss condition distance fallback (muzzle → part hull) when no Flak III card is owned. */
 const FLAK_NEAR_FALLBACK_FX = 32_768;
 
@@ -172,14 +181,11 @@ function chokeConeBps(tables: V07WeaponTables, tierDef: WeaponTierDef): number {
 }
 
 /**
- * Pellet reach after every card cut: Flak Puffs trims −20%, Flak Curtain stops pellets at its burst range (192 px) and
- * focused Choke pellets fizzle at an absolute `rangeFx` (120 px). `rangeFx` is the emitter (or climb-stretched) reach.
+ * Pellet reach: only the Choke focus form cuts it (focused pellets fizzle at an absolute `rangeFx`, 120 px). No FLAK
+ * card shortens it (v4). `rangeFx` is the emitter (or climb-stretched) reach.
  */
 function cappedPelletRangeFx(tables: V07WeaponTables, mask: number, focused: boolean, rangeFx: number): number {
   let r = rangeFx;
-  const role = ownedRank(mask, FAMILY_ROLE);
-  if (role >= 2) r = scaleBps(r, spreadParams(tables, FAMILY_ROLE, 2).reachBps ?? BPS_ONE);
-  if (role >= 3) r = minInt(r, spreadParams(tables, FAMILY_ROLE, 3).rangeFx ?? r);
   if (focused && ownedRank(mask, FAMILY_FOCUS) >= 1) r = minInt(r, spreadParams(tables, FAMILY_FOCUS, 1).rangeFx ?? r);
   return maxInt(1, r);
 }
@@ -252,7 +258,7 @@ const FIRE_MODS = { skewAng: 0, reachBps: BPS_ONE, moving: 0, focused: false, ma
 
 /**
  * Stamps the SLIPSTREAM condition (moving at fire time), applies the Kinetic Fan lean and climb stretch (unfocused
- * volleys only) and every reach cut (Choke fizzle, Flak Puffs, Flak Curtain).
+ * volleys only) and the Choke fizzle.
  */
 function tagPellet(
   _ctx: V07ShotEmitterContext,
@@ -387,8 +393,9 @@ function plantPuff(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, x: number,
 }
 
 /**
- * Flak Screen: every enemy ordnance round with one of `p`'s pellets inside 24 px is cut; that pellet airbursts and
- * blasts stage air within 24 px (Flak Puffs: and leaves a puff). The Breach slug is not a pellet: it never airbursts.
+ * Flak Screen: every enemy ordnance round with one of `p`'s unspent pellets inside 24 px is cut; that pellet airbursts,
+ * blasts stage air within 24 px (Flak Puffs: and leaves a puff), is marked spent and flies on to its full reach. The
+ * Breach slug is not a pellet: it never airbursts.
  */
 function stepFlakScreen(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rankRole: number, volleySub: number): void {
   const prm = spreadParams(ctx.tables, FAMILY_ROLE, 1);
@@ -401,11 +408,12 @@ function stepFlakScreen(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, rankR
     for (const s of shots) {
       const pellet = s as V07ShotSlotView;
       if (!isOwnPellet(pellet, p.pilot) || pellet.shotClass === BREACH_SLUG_CLASS) continue;
+      if (pellet.fuseTicksRemaining === FLAK_BURST_SPENT) continue;
       if (!fxWithinRadius(pellet.x, pellet.y, b.x, b.y, triggerR + b.radiusFx)) continue;
       const bx = b.x;
       const by = b.y;
       if (!ctx.cutOrdnance(p, b)) break;
-      pellet.active = false;
+      pellet.fuseTicksRemaining = FLAK_BURST_SPENT;
       ctx.emitProc(p, 'flak_burst', bx, by);
       if (blast > 0) ctx.damageSegment(p, bx, by, bx, by, blastR, blast, SEGMENT_FLAG.AIR);
       if (rankRole >= 2) plantPuff(ctx, p, bx, by);
@@ -445,13 +453,25 @@ function stepPuffs(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, volleySub:
   }
 }
 
-/** Flak Curtain: own pellets on their last tick of flight (full range) plant, then for 8 ticks widen, the flak line. */
+/**
+ * Flak Curtain plant tick of a pellet: the tick its flight crosses the curtain range (`trunc(192 px / speed)`), or its
+ * last tick when it fizzles sooner (a choked pellet). The pellet keeps flying after it plants.
+ */
+function curtainPlantAge(pellet: V07ShotSlotView, curtainRangeFx: number): number {
+  const speed = maxInt(1, intSqrt(fxDistSq(pellet.vx, pellet.vy)));
+  return minInt(pellet.maxAgeTicks, maxInt(1, divTrunc(curtainRangeFx, speed)));
+}
+
+/** Flak Curtain: own pellets crossing 192 px of flight (or ending sooner) plant, then for 8 ticks widen, the flak line. */
 function seedCurtain(ctx: V07ShotEmitterContext, p: V07PilotWeaponView): void {
   const regs = p.overhaulRegs;
-  const life = spreadParams(ctx.tables, FAMILY_ROLE, 3).durationTicks ?? 120;
+  const prm = spreadParams(ctx.tables, FAMILY_ROLE, 3);
+  const life = prm.durationTicks ?? 120;
+  const range = prm.rangeFx ?? 49_152;
   for (const s of ctx.world.pools.playerShots) {
     const pellet = s as V07ShotSlotView;
-    if (!isOwnPellet(pellet, p.pilot) || pellet.shotClass === BREACH_SLUG_CLASS || pellet.ageTicks < pellet.maxAgeTicks) continue;
+    if (!isOwnPellet(pellet, p.pilot) || pellet.shotClass === BREACH_SLUG_CLASS) continue;
+    if (pellet.ageTicks !== curtainPlantAge(pellet, range)) continue;
     const v = regs[SPREAD_REG.CURTAIN]!;
     const ticks = packedTicks(v);
     if (ticks === 0) {
@@ -537,7 +557,7 @@ function bounceLaneHits(x0: number, y0: number, angleAng: number, em: Projectile
   return false;
 }
 
-/** Fan expectation: the (choked) cone with every reach cut, plus the Wall-Bank return lanes. */
+/** Fan expectation: the (choked) cone with the Choke fizzle, plus the Wall-Bank return lanes. */
 function cardFanExpectation(tables: V07WeaponTables, tierDef: WeaponTierDef, mask: number, focused: boolean, geo: BossHitGeometry): number {
   const choked = focused && ownedRank(mask, FAMILY_FOCUS) >= 1;
   const coneBps = choked ? chokeConeBps(tables, tierDef) : BPS_ONE;
@@ -720,14 +740,11 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
       const prm = spreadParams(tables, FAMILY_FOCUS, 1);
       if (fxWithinRadius(shot.originX, shot.originY, e.x, e.y, (prm.nearRangeFx ?? 0) + e.radiusFx)) dmg = scaleBps(dmg, prm.nearDamageBps ?? BPS_ONE);
     }
-    if (!shot.firedFocused && r0 >= 3) dmg = scaleBps(dmg, spreadParams(tables, FAMILY_FOCUS, 3).farDamageBps ?? BPS_ONE);
-    if (r1 >= 1 && shot.conditionBps === 0) dmg = scaleBps(dmg, spreadParams(tables, FAMILY_FLIGHT, 1).farDamageBps ?? BPS_ONE);
     if (r1 >= 2) {
       const prm = spreadParams(tables, FAMILY_FLIGHT, 2);
       const banked = (prm.wallBounces ?? 0) - shot.ricochetRemaining;
       if (banked > 0) dmg = scaleBps(dmg, BPS_ONE + banked * ((prm.bounceDamageBps ?? BPS_ONE) - BPS_ONE));
     }
-    if (r1 >= 3) dmg = scaleBps(dmg, spreadParams(tables, FAMILY_FLIGHT, 3).farDamageBps ?? BPS_ONE);
     return dmg;
   },
 
