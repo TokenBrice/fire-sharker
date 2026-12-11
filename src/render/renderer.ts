@@ -15,6 +15,7 @@
  */
 import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture, TexturePool, type Filter } from 'pixi.js';
 import { BOSSES } from '@content/bosses';
+import { ArmorResponse, ThermalCrossings } from './combatReadability';
 import { DreadnoughtWake } from './bossVisualsCore/dreadnoughtWake';
 import {
   RENDER_H,
@@ -1465,6 +1466,8 @@ export class PixiRenderer {
   private readonly groundUnitPool: SpritePool;
   private readonly bossPool: SpritePool;
   private readonly dreadnoughtWake = new DreadnoughtWake();
+  private readonly armorResponse = new ArmorResponse();
+  private readonly thermalCrossings = new ThermalCrossings();
   private readonly bossDamageGraphics = new Graphics({ label: 'L2a_BossDamage' });
   private readonly groundFlashPool: SpritePool;
   private readonly airShadowPool: SpritePool;
@@ -3156,6 +3159,7 @@ export class PixiRenderer {
     if (world.boss.active && world.boss.bossId === 'boss_s2_dreadnought') {
       this.dreadnoughtWake.sample(world.tick, fx(world.boss.x));
     }
+    this.armorResponse.observe(world);
     this.vfx.ingestEvents(world.events, world);
     this.handleSquadronWipedEvents(world);
     this.vfx.observeWorld(world);
@@ -3192,6 +3196,7 @@ export class PixiRenderer {
   resetVfx(runSeed: number, sectorId?: BiomeSectorId | (string & {})): void {
     this.vfx.reset(runSeed);
     this.dreadnoughtWake.reset();
+    this.armorResponse.reset();
     this.napalmHazardScroll.clear();
     this.takeoffOverpassGraphics.visible = false;
     this.shotSamples.length = 0;
@@ -4307,6 +4312,29 @@ export class PixiRenderer {
                 s.rotation = (world.tick + alpha) * partSpec.spinRadPerTick;
               }
               this.overlayFlash(flashPool, placed.id, s, part.uid);
+              // Small brass corners on live, hittable guards. Never point at an optional
+              // dismantle target, a dormant core's group or a closed shutter.
+              if (!isShuttered) {
+                for (const coreSpec of spec.cores) {
+                  const core = parts.get(coreSpec.corePartId);
+                  if (!core || !core.coreArmoredAtTickStart || core.stateParam !== part.stateParam) continue;
+                  const strength = this.armorResponse.intensity(core.uid);
+                  if (!strength) continue;
+                  const x = Math.round(tx * RENDER_SCALE);
+                  const y = Math.round(ty * RENDER_SCALE);
+                  const r = Math.round(Math.max(7, part.radiusFx / FX_SCALE) * RENDER_SCALE);
+                  const a = strength * (this.settings.reducedFlash ? 0.48 : 0.84);
+                  for (let sign = -1; sign <= 1; sign += 2) {
+                    const u = x + sign * r;
+                    const v = y + sign * r;
+                    dmg.moveTo(u - sign * 9, v).lineTo(u, v).lineTo(u, v - sign * 9)
+                      .stroke({ width: 4, color: V03_LIVING.huskDark, alpha: a });
+                    dmg.moveTo(u - sign * 8, v).lineTo(u, v).lineTo(u, v - sign * 8)
+                      .stroke({ width: 2, color: RUNTIME_COLORS.wingGoldHi.color, alpha: a });
+                  }
+                  break;
+                }
+              }
             }
           } else {
             const tx = bx + partSpec.offsetX;
@@ -5518,6 +5546,11 @@ export class PixiRenderer {
     const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players, true, this.isV8PlaneDrawn);
     appendV8FlamerRibbonStitches(world.pools.playerShots, world.players, shotAlpha, samples);
     appendArcBoltSamples(this.vfx, samples);
+    const thermalPair = world.mode === 'coop' && (
+      (world.players[0].weaponId === 'wpn_flame' && world.players[1].weaponId === 'wpn_flamer') ||
+      (world.players[1].weaponId === 'wpn_flame' && world.players[0].weaponId === 'wpn_flamer')
+    );
+    if (thermalPair) this.thermalCrossings.markTorch(samples);
     // Muzzle flares move out of the dimmed L4 RT onto `L4b_PlayerMuzzles` + `L4c_PlayerFireEmissive`.
     this.muzzleSamples.length = 0;
     appendMuzzleSamples(this.vfx, world, shotAlpha, this.muzzleSamples, true, this.isV8PlaneDrawn);
@@ -5548,6 +5581,9 @@ export class PixiRenderer {
       const logicalH = e.height / ps;
       const width = Math.max(1, Math.round(logicalW * sample.scaleX));
       let height = Math.max(1, Math.round(logicalH * sample.scaleY));
+      const crossed = thermalPair && this.thermalCrossings.crosses(sample);
+      const sa = (sample.alpha ?? 1) * (crossed && (sample.alpha ?? 1) < 1 ? 0.74 : 1);
+      const glowAlpha = coreAddAlpha * sa * sa * (crossed ? 0.32 : 1);
       const rot = sample.rotation ?? 0;
       if (rot !== 0) {
         const cx = Math.round(sample.x * RENDER_SCALE);
@@ -5589,7 +5625,6 @@ export class PixiRenderer {
         if (cy - halfH < minY) minY = cy - halfH;
         if (cx + halfW > maxX) maxX = cx + halfW;
         if (cy + halfH > maxY) maxY = cy + halfH;
-        const sa = sample.alpha ?? 1; // p1
         const s = pool.next(e.texture);
         s.anchor.set(0.5, 0.5);
         s.position.set(cx, cy);
@@ -5603,7 +5638,7 @@ export class PixiRenderer {
           glow.rotation = rot;
           glow.scale.set(rw / e.width, rh / e.height);
           glow.blendMode = 'add';
-          glow.alpha = coreAddAlpha * sa * sa; // p1: scale additive glow with faded tail/side alpha
+          glow.alpha = glowAlpha; // p1: scale additive glow with faded tail/side alpha
         }
         continue;
       }
@@ -5628,7 +5663,6 @@ export class PixiRenderer {
       if (ry < minY) minY = ry;
       if (rx + rw > maxX) maxX = rx + rw;
       if (ry + rh > maxY) maxY = ry + rh;
-      const sa = sample.alpha ?? 1; // p1
       const s = pool.next(e.texture);
       s.anchor.set(0, 0);
       s.position.set(rx, ry);
@@ -5640,7 +5674,7 @@ export class PixiRenderer {
         glow.position.set(rx, ry);
         glow.scale.set((r.width * RENDER_SCALE) / e.width, (r.height * RENDER_SCALE) / e.height);
         glow.blendMode = 'add';
-        glow.alpha = coreAddAlpha * sa * sa; // p1
+        glow.alpha = glowAlpha; // p1
       }
     }
 
