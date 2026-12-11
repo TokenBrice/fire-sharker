@@ -90,7 +90,7 @@ function draw(world: WorldState, localPilotMask = 0b11): Recorder {
 }
 
 const WASP_COLORS: ReadonlySet<number> = new Set<number>(
-  (['lockBracket', 'sparkSeekerHot', 'seekerVaporLime', 'grazeSpark', 'slowedBulletUnderlay'] as const).map((k) => RUNTIME_COLORS[k].color),
+  (['ordnanceOutline', 'lockBracket', 'sparkSeekerHot', 'seekerVaporLime', 'grazeSpark', 'slowedBulletUnderlay'] as const).map((k) => RUNTIME_COLORS[k].color),
 );
 
 function expectWaspStyle(rec: Recorder): void {
@@ -110,7 +110,8 @@ describe('drawSeekerOverhauls', () => {
     p.focused = true;
     p.overhaulRegs[WASP_REG.RETICLE_DIST] = 61_440;
     const local = draw(world);
-    expect(local.strokes).toBe(2);
+    expect(local.strokes).toBe(3);
+    expect(local.colors.slice(-2)).toEqual([RUNTIME_COLORS.ordnanceOutline.color, RUNTIME_COLORS.lockBracket.color]);
     expectWaspStyle(local);
     expect(draw(world, 0b10).strokes).toBe(0);
   });
@@ -140,6 +141,25 @@ describe('drawSeekerOverhauls', () => {
     // An expired beacon draws nothing.
     regs[WASP_REG.BEACON_UNTIL] = world.tick - 1;
     expect(draw(world, 0b10).strokes).toBe(0);
+  });
+
+  it('Lightning Rod traces the answering micro, excluding drones, wingman fire and the normal swarm', () => {
+    const world = makeWorld(S123);
+    world.players[0].overhaulRegs[WASP_REG.ROD_READY_TICK] = 10;
+    const shot = world.pools.playerShots[allocPlayerShot(world)]!;
+    Object.assign(shot, { tendrilIdx: WASP_ROLE.HOMING, spawnedTick: 0 });
+    Object.assign(shot, { weaponId: 'wpn_seeker', pilot: 0, y: 70 * FX_SCALE, originY: 80 * FX_SCALE, vy: -5 * FX_SCALE });
+    expect(draw(world).strokes).toBe(0);
+    shot.isShrapnel = true;
+    expect(draw(world).colors).toEqual([RUNTIME_COLORS.grazeSpark.color]);
+    shot.tendrilIdx = WASP_ROLE.PICKET;
+    expect(draw(world).strokes).toBe(0);
+    shot.tendrilIdx = WASP_ROLE.HOMING;
+    shot.moduleShot = true;
+    expect(draw(world).strokes).toBe(0);
+    shot.moduleShot = false;
+    shot.shotBehavior = SHOT_BEHAVIOR.ORBIT;
+    expect(draw(world).strokes).toBe(0);
   });
 
   it('Lightning Rod: graze heat draws a charge arc around the local plane', () => {

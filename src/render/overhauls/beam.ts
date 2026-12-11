@@ -50,6 +50,8 @@ const WALL_MARGIN_PX = 4;
 const RAIL_2 = WEAPON_UPGRADES.wu_beam_rail_2;
 const RAIL_3 = WEAPON_UPGRADES.wu_beam_rail_3;
 const ARC_1 = WEAPON_UPGRADES.wu_beam_arc_1;
+const BOUNCES = WEAPON_UPGRADES.wu_beam_refr_3.params.wallBounces ?? 2;
+const NODE_LIFE = [0, ARC_1.params.anchorTicks, WEAPON_UPGRADES.wu_beam_arc_2.params.anchorTicks, WEAPON_UPGRADES.wu_beam_arc_3.params.anchorTicks];
 const ARC_2 = WEAPON_UPGRADES.wu_beam_arc_2;
 const PARTNER_RANGE_FX = ARC_1.params.partnerRangeFx ?? 46_080;
 const NODE_RANGE_FX = ARC_1.params.arcRangeFx ?? 51_200;
@@ -125,7 +127,7 @@ function jitter(seed: number): number {
 }
 
 /** One jagged arc between two sim-px points (outer glow + bright core; a slowing Tesla Web link adds a translucent halo). */
-function drawArc(frame: OverhaulRenderFrame, x0: number, y0: number, x1: number, y1: number, seed: number, halo: boolean): void {
+function drawArc(frame: OverhaulRenderFrame, x0: number, y0: number, x1: number, y1: number, seed: number, halo: boolean, partner = false): void {
   const g = frame.g;
   const s = frame.scale;
   const dx = x1 - x0;
@@ -140,8 +142,11 @@ function drawArc(frame: OverhaulRenderFrame, x0: number, y0: number, x1: number,
   }
   const nx = -dy / len;
   const ny = dx / len;
-  // Reduced flash / motion: the bolt re-rolls its shape slowly instead of crackling every other tick.
-  const phase = frame.reducedFlash || frame.reducedMotion ? frame.vfxTick >> 4 : frame.vfxTick >> 1;
+  // A heavier spine distinguishes the direct pilot link from the web between nodes.
+  ARC_OUTER.width = (partner ? 3 : 2) * s;
+  ARC_CORE.width = (partner ? 1.5 : 0.75) * s;
+  // Keep the bolt geometry steady with either reduction enabled.
+  const phase = frame.reducedFlash || frame.reducedMotion ? 0 : frame.vfxTick >> 1;
   for (let pass = 0; pass < 2; pass++) {
     g.moveTo(x0 * s, y0 * s);
     for (let i = 1; i < ARC_SEGMENTS; i++) {
@@ -154,10 +159,13 @@ function drawArc(frame: OverhaulRenderFrame, x0: number, y0: number, x1: number,
   }
 }
 
-function drawNode(frame: OverhaulRenderFrame, x: number, y: number, ttl: number, slowRing: boolean): void {
+function drawNode(frame: OverhaulRenderFrame, x: number, y: number, ttl: number, lifetime: number, slowRing: boolean): void {
   const g = frame.g;
   const s = frame.scale;
-  const r = 3 * s;
+  // A kill leaves a diamond that settles into its socket during the first quarter second.
+  const birth = frame.reducedMotion ? 0 : Math.min(1, Math.max(0, 1 - (lifetime - ttl) / 15));
+  const r = (3 + 2 * birth) * s;
+  NODE_RING.width = s;
   NODE_FILL.alpha = ttl < 30 ? 0.3 + (0.6 * ttl) / 30 : 0.9;
   NODE_RING.alpha = NODE_FILL.alpha * 0.6;
   g.moveTo(x * s, y * s - r)
@@ -187,7 +195,7 @@ function drawTesla(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, rank: n
   const seedBase = pilot * 97;
   const web = rank >= 3;
   if (partnerLive && within(px, py, qx, qy, PARTNER_RANGE_FX)) {
-    drawArc(frame, px, py, qx, qy, seedBase, web && linkSlows(fields, pilot, p.x, p.y, partner.x, partner.y));
+    drawArc(frame, px, py, qx, qy, seedBase, web && linkSlows(fields, pilot, p.x, p.y, partner.x, partner.y), true);
   }
   const regs = p.overhaulRegs;
   for (let i = 0; i < MAX_NODES; i++) {
@@ -208,7 +216,7 @@ function drawTesla(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, rank: n
         drawArc(frame, nx, ny, nodeX(other), nodeY(other), seedBase + 13 + i * 5 + j, linkSlows(fields, pilot, nxFx, nyFx, nodeXFx(other), nodeYFx(other)));
       }
     }
-    drawNode(frame, nx, ny, nodeTtl(node), rank >= 2 && nodeSlows(fields, pilot, nxFx, nyFx));
+    drawNode(frame, nx, ny, nodeTtl(node), NODE_LIFE[rank] ?? 180, rank >= 2 && nodeSlows(fields, pilot, nxFx, nyFx));
   }
 }
 
@@ -278,6 +286,50 @@ function drawMirrors(frame: OverhaulRenderFrame): void {
     .stroke(MIRROR_STROKE);
 }
 
+const CONTACT = { width: 1, color: 0, alpha: 0.85 };
+
+/** Tiny opposing cuts at confirmed armor hits and an inward notch on the actual bank wall. */
+function drawContacts(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, mirrors: boolean): void {
+  const { world, g, scale: s } = frame;
+  CONTACT.width = 1.5 * s;
+  CONTACT.color = frame.colors.sparkBeamHot!.color;
+  let contacts = 0;
+  for (const shot of world.pools.playerShots) {
+    if (!shot.active || shot.pilot !== p.pilot || shot.weaponId !== 'wpn_beam') continue;
+    if (mirrors && shot.ricochetRemaining < BOUNCES && (shot.upgradeMask & (1 << WEAPON_UPGRADES.wu_beam_refr_3.bit)) !== 0) {
+      const side = shot.vx > 0 ? 1 : -1;
+      const wall = side > 0 ? WALL_MARGIN_PX : PLAYFIELD_W_PX - WALL_MARGIN_PX;
+      if (shot.prevX === wall * FX && shot.vx !== 0) {
+        const y = shot.prevY / FX;
+        g.moveTo(wall * s, (y - 5) * s).lineTo((wall + side * 4) * s, y * s).lineTo(wall * s, (y + 5) * s);
+        contacts++;
+      }
+    }
+    if (!shot.coreArmorBypass || !shot.hitUids.length) continue;
+    for (const e of world.pools.enemies) {
+      if (!e.active || (!e.coreArmoredAtTickStart && e.armorBps <= 0) || !shot.hitUids.includes(e.uid)) continue;
+      // Hit history also includes zero-damage clinks after the slug exhausts its boss budget.
+      let penetrated = false;
+      for (let i = 0; i < world.events.count; i++) {
+        const hit = world.events.events[i]!;
+        if (hit.type !== 'enemy_hit' || hit.armored || hit.weapon !== shot.weaponId || hit.pilot !== p.pilot) continue;
+        if (hit.value === e.uid && hit.xFx === shot.x && hit.yFx === shot.y) {
+          penetrated = true;
+          break;
+        }
+      }
+      if (!penetrated) continue;
+      const x = shot.x / FX * s;
+      const y = e.y / FX * s;
+      for (let side = -1; side <= 1; side += 2) {
+        g.moveTo(x + side * 9 * s, y - 4 * s).lineTo(x + side * 4 * s, y).lineTo(x + side * 9 * s, y + 4 * s);
+      }
+      contacts++;
+    }
+  }
+  if (contacts) g.stroke(CONTACT);
+}
+
 export function drawBeamOverhauls(frame: OverhaulRenderFrame): void {
   const c = frame.colors;
   RAIL_STROKE.color = c.sparkBeam!.color;
@@ -298,7 +350,9 @@ export function drawBeamOverhauls(frame: OverhaulRenderFrame): void {
     const rail = rankOf(p.upgradeMask, 0);
     if (rail >= 1 && p.focused) drawRail(frame, p, rail, px, py);
     if (rail >= 3) drawCharge(frame, p, px, py);
-    if (rankOf(p.upgradeMask, 1) >= 3) mirrors = true;
+    const bank = rankOf(p.upgradeMask, 1) >= 3;
+    if (bank) mirrors = true;
+    if (bank || rail >= 3) drawContacts(frame, p, bank);
     const arc = rankOf(p.upgradeMask, 2);
     if (arc >= 1) drawTesla(frame, p, arc, px, py);
   }

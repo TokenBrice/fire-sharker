@@ -87,7 +87,7 @@ function plantAnchor(world: WorldState, xPx: number, yPx: number, tick: number):
 }
 
 const FLAME_COLORS: ReadonlySet<number> = new Set<number>(
-  (['torchEmber', 'torchEmberHot', 'torchRing', 'sparkTorch', 'sparkTorchCrest', 'slagMid'] as const).map((k) => RUNTIME_COLORS[k].color),
+  (['torchEmber', 'torchEmberHot', 'torchRing', 'sparkTorch', 'sparkTorchCrest', 'slagBase'] as const).map((k) => RUNTIME_COLORS[k].color),
 );
 
 describe('drawFlameOverhauls', () => {
@@ -125,7 +125,25 @@ describe('drawFlameOverhauls', () => {
     // The stillness charge arc is local-only.
     const remote = recorder();
     drawFlameOverhauls(frame(world, remote, 0b10));
-    expect(remote.strokes).toBe(all.strokes - 1);
+    expect(remote.strokes).toBe(all.strokes - 2);
+    expect(all.colors.slice(-2)).toEqual([RUNTIME_COLORS.slagBase.color, RUNTIME_COLORS.sparkTorchCrest.color]);
+  });
+
+  it('marks only a return in flight with an ember trail and a directional crest', () => {
+    const world = makeWorld(bit('wu_flame_backdraft_2'));
+    const shot = world.pools.playerShots[allocPlayerShot(world)]!;
+    Object.assign(shot, { weaponId: 'wpn_flame', pilot: 0, genDepth: 1, isShrapnel: true, vx: 6 * FX_SCALE });
+    const start = recorder();
+    drawFlameOverhauls(frame(world, start));
+    expect(start.strokes).toBe(0);
+    shot.x = 12 * FX_SCALE;
+    const rec = recorder();
+    drawFlameOverhauls({ ...frame(world, rec), reducedFlash: true });
+    expect(rec.colors).toEqual([RUNTIME_COLORS.torchEmberHot.color, RUNTIME_COLORS.sparkTorchCrest.color]);
+    shot.genDepth = 0;
+    const primary = recorder();
+    drawFlameOverhauls(frame(world, primary));
+    expect(primary.strokes).toBe(0);
   });
 
   it('draws the Aegis ring track: faint around the pilot, brighter around both pilots while the partner is within 96 px', () => {

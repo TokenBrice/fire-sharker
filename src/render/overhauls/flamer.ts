@@ -9,6 +9,7 @@
 // Every cue is a thin stroke or a translucent fill: player-fire opaque coverage is unchanged.
 // Planted anchors and orbiters themselves are drawn by the renderer's generic N2 / N3 layers.
 import { WEAPON_UPGRADES } from '@content/weaponUpgrades';
+import { GAUGE_FULL } from '@sim/constants';
 import type { PlayerShotSlot } from '@sim/state/pools';
 import type { PlayerState } from '@sim/state/world';
 import { overhaulBit } from '../overhaulVisuals';
@@ -21,6 +22,7 @@ const BIT_DRAGON_BREATH = overhaulBit('wu_flamer_dragon_3');
 const BIT_WIDE_WINGS = overhaulBit('wu_flamer_hydra_2');
 const BIT_WHIRLS = overhaulBit('wu_flamer_hydra_3');
 const BIT_WHITE_HOT = overhaulBit('wu_flamer_nova_1');
+const BIT_RECYCLER = overhaulBit('wu_flamer_nova_2');
 const BIT_SOLAR = overhaulBit('wu_flamer_nova_3');
 
 const BREATH = WEAPON_UPGRADES.wu_flamer_dragon_3.params;
@@ -80,7 +82,7 @@ function drawArc(frame: OverhaulRenderFrame, cx: number, cy: number, radiusPx: n
   const s = frame.scale;
   const a0 = -Math.PI / 2;
   frame.g.moveTo(cx + Math.cos(a0) * radiusPx * s, cy + Math.sin(a0) * radiusPx * s).arc(cx, cy, radiusPx * s, a0, a0 + TAU * Math.min(1, frac));
-  frame.g.stroke(stroke(frame, key, 1, alpha));
+  frame.g.stroke(stroke(frame, key, 1.5, alpha));
 }
 
 /** Dragon Breath charge (focused ticks, normalized): mirrors the sim's `dragonBreathCharge`. */
@@ -112,7 +114,7 @@ function drawDragon(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: nu
   // Fused core: the flank roots bend into the core lanes.
   g.moveTo(cx - FLANK_ROOT_PX * s, cy).lineTo(cx - 5 * s, cy - 10 * s);
   g.moveTo(cx + FLANK_ROOT_PX * s, cy).lineTo(cx + 5 * s, cy - 10 * s);
-  g.stroke(stroke(frame, 'flameEmberHot', 1, 0.7));
+  g.stroke(stroke(frame, 'flameEmberHot', 2, 0.8));
   if ((p.upgradeMask & BIT_DRAGON_LANCE) !== 0) {
     // Dragon Lance: brackets the +40% edge of the close ramp (120 px ahead; the bonus fades out by 176 px).
     const ly = cy - LANCE_NEAR_PX * s;
@@ -128,7 +130,7 @@ function drawDragon(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: nu
   }
   const phase = (charge - BREATH_HOLD) % BREATH_PERIOD;
   if (phase >= BREATH_WALL) {
-    if (local) drawArc(frame, cx, cy, 14, (phase - BREATH_WALL) / (BREATH_PERIOD - BREATH_WALL), 'flamerRing', 0.35);
+    if (local) drawArc(frame, cx, cy, 14, (phase - BREATH_WALL) / (BREATH_PERIOD - BREATH_WALL), 'flamerRing', 0.65);
     return;
   }
   // Furnace wall: a burning band at the flame front with licking tongues.
@@ -155,10 +157,12 @@ function drawSteer(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: num
   // steer right (+) leans the flanks left (−).
   const lean = (-p.steerBps / 10_000) * 4 * s;
   for (let side = -1; side <= 1; side += 2) {
-    const x = cx + side * 12 * s;
-    g.moveTo(x - side * 2 * s, cy + 2 * s).lineTo(x + lean, cy - 5 * s).lineTo(x + side * 2 * s, cy + 2 * s);
+    const sweeping = side * lean > 0;
+    const x = cx + side * 13 * s;
+    const y = cy - (sweeping ? 9 : 5) * s;
+    g.moveTo(x - side * 2 * s, cy + 2 * s).lineTo(x + lean, y).lineTo(x + side * 2 * s, cy + 2 * s);
+    g.stroke(sweeping ? stroke(frame, 'flameEmberHot', 2, 0.85) : stroke(frame, 'flameEmber', 1, 0.35));
   }
-  g.stroke(stroke(frame, 'flameEmber', 1, 0.45));
 }
 
 function drawTrail(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: number, cy: number): void {
@@ -190,7 +194,18 @@ function drawWhiteHot(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: 
   const pulse = frame.reducedFlash ? 0.45 : 0.35 + 0.15 * (((frame.vfxTick >> 2) & 1) === 0 ? 1 : 0);
   frame.g.circle(cx, cy, 11 * frame.scale).stroke(stroke(frame, 'sparkHot', 1, pulse));
   const window = (p.upgradeMask & BIT_SOLAR) !== 0 ? SOLAR_WHITE_HOT_TICKS : WHITE_HOT_TICKS;
-  if (local) drawArc(frame, cx, cy, 17, left / window, 'bombFlash', 0.5);
+  if (local) {
+    drawArc(frame, cx, cy, 17, left / window, 'bombFlash', 0.8);
+    // The outer arc drains with time. A short gold bank below it fills with the actual refund.
+    if ((p.upgradeMask & BIT_RECYCLER) !== 0) {
+      const paid = p.overhaulRegs[REG_PACKED]! % RECYCLED_SPAN;
+      const s = frame.scale;
+      const x = cx - 10 * s;
+      const y = cy + 21 * s;
+      frame.g.rect(x, y, 20 * s, 2 * s).fill(fill(frame, 'burnEmber', 0.35));
+      if (paid > 0) frame.g.rect(x, y, 20 * s * paid / GAUGE_FULL, 2 * s).fill(fill(frame, 'powerRingHi', 0.9));
+    }
+  }
   return true;
 }
 
