@@ -5,7 +5,7 @@
 // next to the handler (`src/sim/systems/weapons/flamer.ts`).
 //
 // Boss declaration (D-076, amended by D-077): every card is two-state. The condition of each family is
-//   DRAGON — I: fired focused; II: fired focused and hitting within 120 px; III: fired inside a Dragon Breath surge,
+//   DRAGON — I: fired focused; II: fired focused and hitting close (full within 120 px, tapering to 0 at 176 px); III: fired inside a Dragon Breath surge,
 //   HYDRA  — the plane's speed (0 = still, 10_000 = full unfocused speed),
 //   NOVA   — fired inside the White-Hot window.
 // v4 removed every cost (Breath's idle core, Steering's still flanks, the Whirls' forward core, NOVA's cold flames), so
@@ -42,11 +42,21 @@ export const FLAMER_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Dragon Lance',
         subtitle: 'Close penetrator',
-        summary: 'The fused core pierces 40% of armor and hits +40% within 120 px.',
+        summary: 'The fused core pierces 40% of armor: up to +60% point-blank, +40% at 120 px, fading out by 176 px.',
         bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 600,
         primitive: 'standard',
-        params: { pierceBonus: 1, armorPenBps: 4_000, nearRangeFx: 30_720, nearDamageBps: 14_000 },
+        // Stage ramp (balance-v5): +60% within 48 px of flight, +40% at 120 px, ×1.00 at 176 px. Boss condition full
+        // within 120 px, tapering to 0 at 176 px.
+        params: {
+          pierceBonus: 1,
+          armorPenBps: 4_000,
+          nearInnerFx: 12_288,
+          nearPeakBps: 16_000,
+          nearRangeFx: 30_720,
+          nearDamageBps: 14_000,
+          nearOuterFx: 45_056,
+        },
       },
       {
         title: 'Dragon Breath',

@@ -1362,7 +1362,7 @@ describe('Shark Fire leading-edge cap', () => {
     stepPlayerWeapons(world, [INPUT_BIT.FIRE, 0], REGISTRY, ctx);
     stepMotionAndEnemyAI(world, REGISTRY, ctx);
     stepPlayerDamageAndKills(world, REGISTRY, ctx);
-    expect(target.hpSub).toBe(100_000 - 880);
+    expect(target.hpSub).toBe(100_000 - 968); // balance-v5 beam ×1.10
   });
 });
 

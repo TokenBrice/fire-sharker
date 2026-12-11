@@ -185,7 +185,7 @@ const LOOSE = 28;
 /* -> camo flying-wing Super-Bomber (`boss_c6_super_bomber`).          */
 /* ------------------------------------------------------------------ */
 
-const S6_HP = 13_500; // 1.35x — brisk desert arcade pacing
+const S6_HP = 11_500; // 1.15x — brisk desert arcade pacing
 
 function buildStage6Events(): ScrollSpawnEventDef[] {
   const k = stageKit(S6_HP);
@@ -305,7 +305,7 @@ function buildStage6Events(): ScrollSpawnEventDef[] {
 /* -> deep-blue canal & concrete piers -> `boss_c7_bomber_trio`.       */
 /* ------------------------------------------------------------------ */
 
-const S7_HP = 15_000; // 1.50x
+const S7_HP = 12_500; // 1.25x
 
 function buildStage7Events(): ScrollSpawnEventDef[] {
   const k = stageKit(S7_HP);
@@ -428,7 +428,7 @@ function buildStage7Events(): ScrollSpawnEventDef[] {
 /* twin-row armored gun platforms -> Supercarrier (`boss_c8_carrier`). */
 /* ------------------------------------------------------------------ */
 
-const S8_HP = 16_500; // 1.65x
+const S8_HP = 13_500; // 1.35x
 
 function buildStage8Events(): ScrollSpawnEventDef[] {
   const k = stageKit(S8_HP);
@@ -551,7 +551,7 @@ function buildStage8Events(): ScrollSpawnEventDef[] {
 /* pipelines -> Ice-Hovercraft Trio (`boss_c9_hovercraft_trio`).       */
 /* ------------------------------------------------------------------ */
 
-const S9_HP = 18_000; // 1.80x
+const S9_HP = 14_500; // 1.45x
 
 function buildStage9Events(): ScrollSpawnEventDef[] {
   const k = stageKit(S9_HP);
@@ -670,7 +670,7 @@ function buildStage9Events(): ScrollSpawnEventDef[] {
 /* steel fortress interior + canal locks -> `boss_c10_mega_fortress`.  */
 /* ------------------------------------------------------------------ */
 
-const S10_HP = 19_500; // 1.95x — crisp climax without bullet-sponge drag
+const S10_HP = 15_500; // 1.55x — crisp climax without bullet-sponge drag
 
 function buildStage10Events(): ScrollSpawnEventDef[] {
   const k = stageKit(S10_HP);

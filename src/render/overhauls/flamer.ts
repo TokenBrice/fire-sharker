@@ -114,7 +114,7 @@ function drawDragon(frame: OverhaulRenderFrame, p: Readonly<PlayerState>, cx: nu
   g.moveTo(cx + FLANK_ROOT_PX * s, cy).lineTo(cx + 5 * s, cy - 10 * s);
   g.stroke(stroke(frame, 'flameEmberHot', 1, 0.7));
   if ((p.upgradeMask & BIT_DRAGON_LANCE) !== 0) {
-    // Dragon Lance: brackets where the +40% close band ends (120 px ahead).
+    // Dragon Lance: brackets the +40% edge of the close ramp (120 px ahead; the bonus fades out by 176 px).
     const ly = cy - LANCE_NEAR_PX * s;
     g.moveTo(cx - 9 * s, ly + 3 * s).lineTo(cx - 9 * s, ly).lineTo(cx - 5 * s, ly);
     g.moveTo(cx + 9 * s, ly + 3 * s).lineTo(cx + 9 * s, ly).lineTo(cx + 5 * s, ly);

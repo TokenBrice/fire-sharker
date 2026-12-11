@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 2 "Azure Armada" stage script (Act I, 0.8x HP).
+// Fire Sharker v0.6 — Sector 2 "Azure Armada" stage script (Act I, 0.65x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - Open 'water' everywhere except transitionWorldY-anchored coastal islands on
@@ -26,7 +26,7 @@
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import type { SectorDef } from '../types';
 
-const S2_HP = 8_000; // 0.8x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
+const S2_HP = 6_500; // 0.65x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 /** Stern/bow barbette sockets of `enemy_heavy_cruiser` (v0.8 R1: `V8_UNIT_RIGS` linkedSockets (0,-47) / (0,41) px). */
 const CRUISER_TURRETS = [

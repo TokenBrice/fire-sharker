@@ -460,7 +460,7 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     }
   });
 
-  it('pins the locked envelope extremes (Core 27.01–68.17 s, Classic C2–C9 13.87–69.87 s, C10 finale max 105.68 s)', () => {
+  it('pins the locked envelope extremes (Core 23.48–68.17 s, Classic C2–C9 12.06–69.87 s, C10 finale max 105.68 s)', () => {
     const extremes = (campaign: Campaign, cells: readonly GateCell[] = GATE.filter((c) => !isC10Finale(c))): readonly [GateCell, GateCell] => {
       const sorted = [...cells.filter((c) => c.campaign === campaign)].sort((a, b) => a.ttkSec - b.ttkSec);
       return [sorted[0]!, sorted[sorted.length - 1]!];
@@ -468,11 +468,13 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     const [coreMin, coreMax] = extremes('core');
     // Overhauls v3 W8b: Shrike 2P peak K 1.56 at S5 (was 33.45, Shrike peak K 1.26); Torch solo T5 floor K 0.94 at S6 (was 68.17).
     // Overhauls v4 W10: no floor under 1.00×, so the max is the Wasp Arcade Pure cell again (Torch was 68.96).
-    expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(27.01, 2);
+    // balance-v5: Shrike ×1.15 makes its 2P peak at S5 faster (was 27.01).
+    expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(23.48, 2);
     expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.17, 2);
     const [classicMin, classicMax] = extremes('classic');
     // Overhauls v3 W8b: Shrike 2P peak K 1.15 at C2 (was 15.05); the max stays the Wasp at C7 (its floors sit at K 1.15).
-    expect(classicMin.ttkSec, classicMin.label).toBeCloseTo(13.87, 2);
+    // balance-v5: Shrike ×1.15 (was 13.87). ×1.15 is the most the 12 s floor allows here with u_w = 0.31.
+    expect(classicMin.ttkSec, classicMin.label).toBeCloseTo(12.06, 2);
     expect(classicMax.ttkSec, classicMax.label).toBeCloseTo(69.87, 2);
     const finale = GATE.filter(isC10Finale);
     expect(finale).toHaveLength(60);

@@ -74,15 +74,18 @@ export const PEAK_BOMB_CEILING_FRACTION = (PEAK_BOMB_COUNT * BOSS_BOMB_CAP_BPS) 
 
 /** v0.6 Lv 1–6 emitted DPS tables (byte-identical to `budgets.test.ts`). */
 export const EXPECTED_V06_DPS: Readonly<Record<WeaponId, readonly [number, number, number, number, number, number]>> = {
-  wpn_beam: [176, 280, 400, 550, 750, 980],
+  // balance-v5: Lancer ×1.10 (176 / 280 / 400 / 550 / 750 / 980 before).
+  wpn_beam: [193.6, 308, 440, 605, 825, 1_078.2],
   wpn_flame: [200, 320, 456, 636, 876, 1_200],
   // v0.9 f1: Shrike Lv 2 centre 680 -> 700 so Lv 2 never lands less than Lv 1 on one target; outer pair 620 -> 630
   // keeps the >= 0.90 outer/centre ratio (322 -> 326).
-  wpn_spread: [200, 326, 492, 670.8, 942.75, 1_236.75],
+  // balance-v5: Shrike ×1.15 (200 / 326 / 492 / 670.8 / 942.75 / 1_236.75 before).
+  wpn_spread: [230.1, 375.1, 565.92, 771.6, 1_084.5, 1_422.6],
   wpn_seeker: [126, 201, 288, 387, 520.5, 687],
   // v0.9 c1: Fire Shark Lv 3–6 +10% (440 / 600 / 804 / 1_080 -> 484 / 660 / 884 / 1_188) pays for the centre the
   // wide flames took (agents/graphics-review/v09/c1/REPORT.md); Lv 1–2 and the other four planes are unchanged.
-  wpn_flamer: [190, 300, 484, 660, 884, 1_188],
+  // balance-v5: Fire Shark ×1.15 (190 / 300 / 484 / 660 / 884 / 1_188 before).
+  wpn_flamer: [218.8, 345.2, 556.8, 758.8, 1_016.8, 1_366],
 };
 
 export const ALL_5_WEAPON_IDS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];

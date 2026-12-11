@@ -27,6 +27,7 @@ import {
   type WeaponLevel,
   type WeaponTierDef,
 } from '@content/types';
+import type { OverhaulParams } from '@content/weaponUpgrades';
 import { BPS_ONE, PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
 import {
   ANGLE_UP,
@@ -293,6 +294,32 @@ export function overhaulBossTargetBps(tables: V07WeaponTables, weaponId: WeaponI
   const peak = overhaulBossPeakTargetBps(tables, weaponId, mask);
   const floor = overhaulBossFloorTargetBps(tables, weaponId, mask);
   return lerpBossTargetBps(floor, peak, conditionBps);
+}
+
+/**
+ * Close-range ramp multiplier (bps) at distance `d` (balance-v5): `nearPeakBps` within `nearInnerFx`, linear to
+ * `nearDamageBps` at `nearRangeFx`, linear to ×1.00 at `nearOuterFx`, ×1.00 beyond. A card without the ramp keys keeps
+ * the plain step (`nearDamageBps` within `nearRangeFx`).
+ */
+export function closeRampDamageBps(d: number, prm: OverhaulParams): number {
+  const edge = prm.nearRangeFx ?? 0;
+  const atEdge = prm.nearDamageBps ?? BPS_ONE;
+  const inner = minInt(prm.nearInnerFx ?? edge, edge);
+  const peak = maxInt(prm.nearPeakBps ?? atEdge, atEdge);
+  const outer = maxInt(prm.nearOuterFx ?? edge, edge);
+  if (d <= inner) return peak;
+  if (d <= edge) return peak - divTrunc((peak - atEdge) * (d - inner), edge - inner);
+  if (d >= outer) return BPS_ONE;
+  return atEdge - divTrunc((atEdge - BPS_ONE) * (d - edge), outer - edge);
+}
+
+/** Boss condition level (bps) of the same ramp: full within `nearRangeFx`, linear to 0 at `nearOuterFx`. */
+export function closeRampConditionBps(d: number, prm: OverhaulParams): number {
+  const edge = prm.nearRangeFx ?? 0;
+  const outer = maxInt(prm.nearOuterFx ?? edge, edge);
+  if (d <= edge) return BPS_ONE;
+  if (d >= outer) return 0;
+  return divTrunc((outer - d) * BPS_ONE, outer - edge);
 }
 
 function lerpBossTargetBps(floor: number, peak: number, conditionBps: number): number {

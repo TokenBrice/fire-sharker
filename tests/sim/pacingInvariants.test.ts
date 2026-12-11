@@ -52,12 +52,12 @@ const EXPECTED_FIXED_TICKS: Readonly<Record<SectorId, number>> = {
 
 /** v0.9 e3 Core re-curve (owner-approved): uniform per-sector combat HP; S1 is 0.6x throughout (no seg0 special case). */
 const EXPECTED_COMBAT_HP_SCALE: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 6_000,
-  sec_2_azure_armada: 8_000,
-  sec_3_foundry_rail: 11_000,
-  sec_4_scorched_dune: 14_000,
-  sec_5_frostbound_perimeter: 17_000,
-  sec_6_sky_citadel: 19_500,
+  sec_1_emerald_foothills: 5_000,
+  sec_2_azure_armada: 6_500,
+  sec_3_foundry_rail: 8_000,
+  sec_4_scorched_dune: 9_500,
+  sec_5_frostbound_perimeter: 11_000,
+  sec_6_sky_citadel: 12_500,
 };
 
 const PAR_LEVEL_BY_SECTOR: Readonly<Record<SectorId, WeaponLevel>> = {
@@ -219,7 +219,7 @@ describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
     }
   });
 
-  it('applies exact S1–S6 combat HP scaling (0.6..1.95x) while strictly exempting Zeppelins, P-carriers & supply caches', () => {
+  it('applies exact S1–S6 combat HP scaling (0.5..1.25x, balance-v5) while strictly exempting Zeppelins, P-carriers & supply caches', () => {
     for (const sector of SECTORS) {
       const expectedScale = EXPECTED_COMBAT_HP_SCALE[sector.id];
       for (const seg of sector.segments) {
@@ -298,13 +298,16 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
   // S1 Spread 20.55%, S2 Beam 14.54%, S3 Beam 17.84%; S4–S6 keep 11% (worst 10.11%). The former S1 seg0 /
   // seg1-carry-over exclusion is gone: S1 is uniformly 0.6x now and even with it S1 Spread measured 14.67% (> 11%).
   // maxEmptyStreak (< 180t) is unchanged.
+  // balance-v5 (T0 HP cut 0.5/0.65/0.8/0.95/1.1/1.25x + Lv6 damage buffs): mastered Lv 6 kills land faster again.
+  // Measured 8-seed worst case: S1 Spread 24.05%, S2 Spread 18.17%, S3 Beam 26.94%, S4 Beam 21.73%,
+  // S5 Beam 11.13%, S6 Beam 11.16%; worst streak 141t. Caps sit ~1 pp above. Density at higher Threat is a later lever.
   const MAX_DEAD_AIR_BY_SECTOR: Readonly<Record<SectorId, number>> = {
-    sec_1_emerald_foothills: 0.22,
-    sec_2_azure_armada: 0.16,
-    sec_3_foundry_rail: 0.19,
-    sec_4_scorched_dune: 0.11,
-    sec_5_frostbound_perimeter: 0.11,
-    sec_6_sky_citadel: 0.11,
+    sec_1_emerald_foothills: 0.25,
+    sec_2_azure_armada: 0.19,
+    sec_3_foundry_rail: 0.28,
+    sec_4_scorched_dune: 0.23,
+    sec_5_frostbound_perimeter: 0.12,
+    sec_6_sky_citadel: 0.12,
   };
 
   it('mastered Lv 6 Beam & Spread suffer 0 stretches >= 180t with 0 visible enemies and pre-boss dead air under the per-sector cap across S1–S6 (8 seeds/cell)', { timeout: 180_000 }, () => {

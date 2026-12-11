@@ -201,6 +201,13 @@ export interface OverhaulParams {
   readonly nearDamageBps?: number;
   readonly farRangeFx?: number;
   readonly farDamageBps?: number;
+  /**
+   * Close-range ramp (balance-v5): `nearPeakBps` within `nearInnerFx`, falling linearly to `nearDamageBps` at
+   * `nearRangeFx`, then to ×1.00 at `nearOuterFx`. Never below the old step (`nearDamageBps` inside `nearRangeFx`).
+   */
+  readonly nearInnerFx?: number;
+  readonly nearPeakBps?: number;
+  readonly nearOuterFx?: number;
   /** Damage multiplier after a wall bounce. */
   readonly bounceDamageBps?: number;
   /** Unbroken Focus (`focusHoldTicks`) / standing-still (`stillHoldTicks`) thresholds. */

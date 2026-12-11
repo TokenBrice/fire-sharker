@@ -22,7 +22,7 @@
  * Card damage bonuses scale stage damage only (`hitDamageSub` skips boss parts). Bosses take the declared
  * two-state target (D-076) through the shared calibration; `bossConditionBps` folds the three family conditions into
  * one level, each weighted by its declared swing (`peak − floor`):
- *   BUCKSHOT   a focused hit within 64 px of the part's hull (the Breach slug: 96 px), from the shot origin;
+ *   BUCKSHOT   a focused hit full within 64 px of the part's hull, tapering to 0 at 120 px (the Breach slug: full within 96 px), from the shot origin;
  *   SLIPSTREAM the plane was moving when the volley left (the fire-time stamp `conditionBps`, 0 / 10_000);
  *   FLAK       the part's hull within 128 px of the shot origin.
  * `bossVolleyExpectation` models the real volley geometry only: the choked cone, the Choke fizzle (the only reach cut),
@@ -48,6 +48,7 @@ import {
   divTrunc,
   fanOffset,
   fxCos,
+  fxHypot,
   fxDistSq,
   fxMul,
   fxSin,
@@ -82,6 +83,8 @@ import {
 } from './behavior';
 import {
   WALL_BANK_MARGIN_FX,
+  closeRampConditionBps,
+  closeRampDamageBps,
   countPilotOrbiters,
   emitTierVolley,
   fanVolleyExpectation,
@@ -654,11 +657,21 @@ function familySwingBps(tables: V07WeaponTables, mask: number, family: number): 
   return maxInt(0, swing);
 }
 
-/** BUCKSHOT condition: a focused hit within point-blank range (Breach slug: its 96 px trigger) of the part's hull. */
+/** Distance from the shot's origin to the target's hull (0 inside it). */
+function hullDistFx(shot: V07ShotSlotView, e: EnemySlot): number {
+  return maxInt(0, fxHypot(e.x - shot.originX, e.y - shot.originY) - e.radiusFx);
+}
+
+/**
+ * BUCKSHOT condition: a focused hit near the part's hull. Pellets: full within Choke's 64 px edge, tapering to 0 at its
+ * 120 px outer edge (balance-v5 ramp). The Breach slug: full within its 96 px trigger.
+ */
 function buckshotConditionBps(tables: V07WeaponTables, shot: V07ShotSlotView, e: EnemySlot): number {
   if (!shot.firedFocused) return 0;
-  const range = shot.shotClass === BREACH_SLUG_CLASS ? breachRangeFx(tables) : (spreadParams(tables, FAMILY_FOCUS, 1).nearRangeFx ?? 0);
-  return fxWithinRadius(shot.originX, shot.originY, e.x, e.y, range + e.radiusFx) ? BPS_ONE : 0;
+  if (shot.shotClass === BREACH_SLUG_CLASS) {
+    return fxWithinRadius(shot.originX, shot.originY, e.x, e.y, breachRangeFx(tables) + e.radiusFx) ? BPS_ONE : 0;
+  }
+  return closeRampConditionBps(hullDistFx(shot, e), spreadParams(tables, FAMILY_FOCUS, 1));
 }
 
 /** FLAK condition: the part's hull within the Flak Curtain near range of the shot origin. */
@@ -788,8 +801,7 @@ export const SPREAD_BEHAVIOR: WeaponBehaviorHandler = {
     const r1 = ownedRank(mask, FAMILY_FLIGHT);
     let dmg = dmgSub;
     if (shot.firedFocused && r0 >= 1) {
-      const prm = spreadParams(tables, FAMILY_FOCUS, 1);
-      if (fxWithinRadius(shot.originX, shot.originY, e.x, e.y, (prm.nearRangeFx ?? 0) + e.radiusFx)) dmg = scaleBps(dmg, prm.nearDamageBps ?? BPS_ONE);
+      dmg = scaleBps(dmg, closeRampDamageBps(hullDistFx(shot, e), spreadParams(tables, FAMILY_FOCUS, 1)));
     }
     if (r1 >= 2) {
       const prm = spreadParams(tables, FAMILY_FLIGHT, 2);

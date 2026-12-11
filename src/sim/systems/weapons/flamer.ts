@@ -61,6 +61,8 @@ import {
 } from './behavior';
 import {
   ANCHOR_PULSE_DAMAGE_BPS,
+  closeRampConditionBps,
+  closeRampDamageBps,
   countPilotOrbiters,
   emitTierVolley,
   laneCenterReachFx,
@@ -94,9 +96,7 @@ const FLAG_STEER = 128;
 
 /** Dragon Core: fused lanes hit stage enemies +40%. */
 const DRAGON_CORE_DAMAGE_BPS = 14_000;
-/** Dragon Lance close band and armor pen defaults. */
-const DRAGON_NEAR_RANGE_FX = 30_720;
-const DRAGON_NEAR_DAMAGE_BPS = 14_000;
+/** Dragon Lance armor pen default (its close-range ramp lives on the card). */
 const DRAGON_LANCE_ARMOR_PEN_BPS = 4_000;
 /** Dragon Breath: 1 s of Focus to charge, 1.5 s surge, 2.5 s cycle; surged tendrils ×3 on stage enemies. */
 const BREATH_HOLD_TICKS = 60;
@@ -377,9 +377,14 @@ function isPrimary(shot: V07ShotSlotView): boolean {
   return shot.genDepth === 0 && shot.shotBehavior === SHOT_BEHAVIOR.STANDARD;
 }
 
-/** Dragon Lance band: the lane has flown at most `nearRangeFx` from its muzzle. */
-function lanceNear(tables: V07WeaponTables, shot: V07ShotSlotView): boolean {
-  return absInt(shot.y - shot.originY) <= (prm(tables, FAMILY_FOCUS, 2).nearRangeFx ?? DRAGON_NEAR_RANGE_FX);
+/** Dragon Lance card params (the close-range ramp keys live on the card). */
+function lanceParams(tables: V07WeaponTables): OverhaulParams {
+  return prm(tables, FAMILY_FOCUS, 2);
+}
+
+/** How far the lane has flown from its muzzle (the Dragon Lance ramp distance). */
+function laneFlownFx(shot: V07ShotSlotView): number {
+  return absInt(shot.y - shot.originY);
 }
 
 /* ------------------------------------------------------------------ */
@@ -659,7 +664,7 @@ function stageDamageBps(ctx: V07ShotEmitterContext, p: V07PilotWeaponView, shot:
   let bps = BPS_ONE;
   if (fused) {
     bps = scaleBps(bps, DRAGON_CORE_DAMAGE_BPS);
-    if (rankDragon >= 2 && lanceNear(tables, shot)) bps = scaleBps(bps, prm(tables, FAMILY_FOCUS, 2).nearDamageBps ?? DRAGON_NEAR_DAMAGE_BPS);
+    if (rankDragon >= 2) bps = scaleBps(bps, closeRampDamageBps(laneFlownFx(shot), lanceParams(tables)));
     // Stamped at launch, like the surge's width and ordnance cutting: releasing Focus never strips a surge in the air.
     if (rankDragon >= 3 && firedInBreath(shot)) bps = scaleBps(bps, BREATH_DAMAGE_BPS);
   }
@@ -856,7 +861,7 @@ export const FLAMER_BEHAVIOR: WeaponBehaviorHandler = {
   bossConditionBps(ctx, _p, shot) {
     // The fire-time stamp, plus Dragon Lance's share when a focused lane strikes within 120 px of its muzzle.
     if (!isPrimary(shot) || !shot.firedFocused || ownedRank(shot.upgradeMask, FAMILY_FOCUS) < 2) return shot.conditionBps;
-    return lanceNear(ctx.tables, shot) ? shot.conditionBps + lanceShareBps(ctx.tables, shot.upgradeMask) : shot.conditionBps;
+    return shot.conditionBps + divTrunc(lanceShareBps(ctx.tables, shot.upgradeMask) * closeRampConditionBps(laneFlownFx(shot), lanceParams(ctx.tables)), BPS_ONE);
   },
 
   // The sweep expectation is the live angle lattice and lane path of the volley that flew (`volleyStamp`), so it has no

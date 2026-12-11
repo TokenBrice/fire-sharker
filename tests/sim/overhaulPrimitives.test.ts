@@ -980,8 +980,8 @@ describe('1B boss DPS safety rail — exact 60-tick window (no 61-tick off-by-on
     const { world, p, ctx } = makeWorld('wpn_beam', 6, 0);
     const budget = bossBudgetSubPerWindow(TABLES, p);
     const base = baseWeaponDpsSub(TABLES.weapons.wpn_beam, 6);
-    expect(base).toBe(98_000);
-    expect(budget).toBe(Math.trunc((98_000 * 17_500) / 10_000));
+    expect(base).toBe(107_820);
+    expect(budget).toBe(Math.trunc((107_820 * 17_500) / 10_000));
     const boss = spawnBossPart(world, p.x, p.y - 10_000);
     for (let tick = 0; tick < 200; tick++) {
       world.tick = tick;

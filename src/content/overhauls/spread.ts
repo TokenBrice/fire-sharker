@@ -3,7 +3,7 @@
 // Family order is the grammar: 0 FOCUS, 1 FLIGHT, 2 ROLE.
 // Integer params (Fx Q24.8, ticks at 60 Hz, Ang = Angle1024). Card bonuses scale stage damage only; boss damage is the
 // declared floor → peak (D-076, every floor ≥ 0 under D-077). Conditions (`SPREAD_BEHAVIOR.bossConditionBps`): BUCKSHOT = a focused hit within
-// point-blank range (64 px, the Breach slug 96 px), SLIPSTREAM = the plane was moving when it fired, FLAK = the part
+// point-blank range (full within 64 px, tapering to 0 at 120 px; the Breach slug 96 px), SLIPSTREAM = the plane was moving when it fired, FLAK = the part
 // sits within 128 px of the muzzle.
 import type { OverhaulFamilySeeds } from '../weaponUpgrades';
 
@@ -23,23 +23,33 @@ export const SPREAD_OVERHAUL_SEEDS: OverhaulFamilySeeds = [
       {
         title: 'Choke',
         subtitle: '10° slug cluster',
-        summary: 'Focus chokes the fan to 10°: +60% within 64 px. Choked pellets fizzle past 120 px.',
-        // Boss: +1% until a focused hit lands within 64 px, then +15%. The +1% floor lifts the measured floor of the
-        // BUCKSHOT builds (0.996–1.000× at a 0 floor: calibration rounding) to at least the plain weapon.
+        summary: 'Focus chokes the fan to 10°: up to +80% point-blank, +60% at 64 px, fading out by the 120 px fizzle.',
+        // Boss: +1% until a focused hit lands within 64 px, then +15%, tapering to the floor at 120 px (balance-v5
+        // ramp). The +1% floor lifts the measured floor of the BUCKSHOT builds (0.996–1.000× at a 0 floor: calibration
+        // rounding) to at least the plain weapon.
         bossFloorDeltaBps: 100,
         bossPeakDeltaBps: 1_500,
         primitive: 'standard',
-        // `rangeFx`: focused pellet reach (the fizzle).
-        params: { coneAng: 28, nearRangeFx: 16_384, nearDamageBps: 16_000, rangeFx: 30_720 },
+        // `rangeFx`: focused pellet reach (the fizzle). Stage ramp (balance-v5): +80% within 32 px of the hull, +60% at
+        // 64 px, ×1.00 at 120 px (never below the v4 +60% step inside 64 px).
+        params: {
+          coneAng: 28,
+          nearInnerFx: 8_192,
+          nearPeakBps: 18_000,
+          nearRangeFx: 16_384,
+          nearDamageBps: 16_000,
+          nearOuterFx: 30_720,
+          rangeFx: 30_720,
+        },
       },
       {
         title: 'Overpressure',
         subtitle: 'Point-blank JAM',
-        summary: 'Focused hits within 64 px JAM foes for 90 ticks and shove air back 12 px (boss parts: JAM rule).',
+        summary: 'Focused hits within 96 px JAM foes for 90 ticks and shove air back 12 px (boss parts: JAM rule).',
         bossFloorDeltaBps: 0,
         bossPeakDeltaBps: 1_000,
         primitive: 'standard',
-        params: { closeRangeFx: 16_384, jamTicks: 90, jamScaleBps: 0 },
+        params: { closeRangeFx: 24_576, jamTicks: 90, jamScaleBps: 0 },
       },
       {
         title: 'Breach Cannon',

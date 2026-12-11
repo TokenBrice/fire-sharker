@@ -12,7 +12,7 @@
  *     `col - 1..col + 1` solid land for `enemy_heavy_landship` & `enemy_destructible_hangar`), every naval
  *     unit (`surface === 'sea'`) spawns on `isClassicWaterTile(tile)` (with `col - 1..col + 1` water for
  *     `enemy_heavy_cruiser`), and any `enemy_destructible_bridge` spawns strictly on `BRIDGE` tile (`7`).
- *  3. Budget, brisk arcade HP, economy & set-piece invariants: fair `hpScaleBps` (`13_500..19_500`, zero
+ *  3. Budget, brisk arcade HP, economy & set-piece invariants: fair `hpScaleBps` (`11_500..15_500`, balance-v5, zero
  *     bullet sponges even for Lv 3–5 Starter weapons, `10_000` exemptions on economy carriers), Stage 6
  *     `retrofit_crate` + Stage 8 `retrofit_crate` (exactly the `CLASSIC_REFIT_SCHEDULE.zeppelinAuthored`
  *     stages), socket-exact 2-turret mounts on every landship & cruiser, zero on-screen spline pop-in,
@@ -101,7 +101,7 @@ const EXPECTED: readonly StageExpectation[] = [
     bossTrackId: 'bgm_classic_s1',
     techTier: 2,
     bossId: 'boss_c6_super_bomber',
-    hpScaleBps: 13_500,
+    hpScaleBps: 11_500,
     totalScrollPx: 4_608,
     rows: 288,
     parWeaponLevel: 6,
@@ -121,7 +121,7 @@ const EXPECTED: readonly StageExpectation[] = [
     bossTrackId: 'bgm_classic_s2',
     techTier: 2,
     bossId: 'boss_c7_bomber_trio',
-    hpScaleBps: 15_000,
+    hpScaleBps: 12_500,
     totalScrollPx: 4_608,
     rows: 288,
     parWeaponLevel: 6,
@@ -141,7 +141,7 @@ const EXPECTED: readonly StageExpectation[] = [
     bossTrackId: 'bgm_classic_s3',
     techTier: 3,
     bossId: 'boss_c8_carrier',
-    hpScaleBps: 16_500,
+    hpScaleBps: 13_500,
     totalScrollPx: 4_608,
     rows: 288,
     parWeaponLevel: 6,
@@ -161,7 +161,7 @@ const EXPECTED: readonly StageExpectation[] = [
     bossTrackId: 'bgm_classic_s4',
     techTier: 3,
     bossId: 'boss_c9_hovercraft_trio',
-    hpScaleBps: 18_000,
+    hpScaleBps: 14_500,
     totalScrollPx: 4_800,
     rows: 300,
     parWeaponLevel: 6,
@@ -181,7 +181,7 @@ const EXPECTED: readonly StageExpectation[] = [
     bossTrackId: 'bgm_classic_s5',
     techTier: 3,
     bossId: 'boss_c10_mega_fortress',
-    hpScaleBps: 19_500,
+    hpScaleBps: 15_500,
     totalScrollPx: 4_800,
     rows: 300,
     parWeaponLevel: 6,
@@ -218,7 +218,7 @@ const MAX_FIRST_SPAWN_PX = 48;
 const MIN_HANGAR_SPACING_PX = 500;
 const MINI_BOSS_SCROLL_BPS: readonly [number, number] = [6_500, 7_200];
 const MAX_MINI_BOSS_TTK_SEC_LV3 = 8;
-const MIN_MINI_BOSS_TTK_SEC_PAR = 1.2;
+const MIN_MINI_BOSS_TTK_SEC_PAR = 1.1; // balance-v5: the Shrike ×1.15 fan (full point-blank hit) takes the C6 tank in 1.12 s
 
 function scrollMapOf(sector: SectorDef<ClassicSectorId>): ScrollMapSegmentDef {
   const [first] = sector.segments;

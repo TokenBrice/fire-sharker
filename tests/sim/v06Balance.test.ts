@@ -264,8 +264,8 @@ describe('v0.7 Precision Dodge — INPUT_BIT.FOCUS halves speed with ZERO weapon
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Flattened wpn_spread — min/max emitter damage >= 0.90 at every tier', () => {
-  it('outer/center ratios are 0.929 / 0.900 / 0.907 / 0.907 / 0.903 / 0.903 (>= 0.90) with a full-screen fan <= 162 Ang', () => {
-    const expectedRatio = [0.929, 0.9, 0.907, 0.907, 0.903, 0.903] as const; // v0.9 f1: Lv 2 0.912 -> 0.900 (700 / 630)
+  it('outer/center ratios are 0.929 / 0.901 / 0.908 / 0.906 / 0.904 / 0.904 (>= 0.90) with a full-screen fan <= 162 Ang', () => {
+    const expectedRatio = [0.929, 0.901, 0.908, 0.906, 0.904, 0.904] as const; // v0.9 f1: Lv 2 0.912 -> 0.900 (700 / 630); balance-v5 ×1.15 rounding
     const tiers = CONTENT_REGISTRY.weapons.wpn_spread.tiers;
     expect(tiers).toHaveLength(6);
     for (const tier of tiers) {
@@ -282,8 +282,8 @@ describe('v0.7 Flattened wpn_spread — min/max emitter damage >= 0.90 at every 
     expect(tiers[0]!.emitters[1]!.spreadAng).toBe(34);
   });
 
-  it('every pellet of every tier lands on a 16 px target at point-blank 36 px: 200 / 326 / 492 / 670.8 / 942.75 / 1,236.75 HP/s', () => {
-    const expectedSub = [200_000, 326_000, 492_000, 670_800, 942_750, 1_236_750] as const;
+  it('every pellet of every tier lands on a 16 px target at point-blank 36 px: 230.1 / 375.1 / 565.92 / 771.6 / 1,084.5 / 1,422.6 HP/s', () => {
+    const expectedSub = [230_100, 375_100, 565_920, 771_600, 1_084_500, 1_422_600] as const; // balance-v5 ×1.15
     for (let level = 1 as WeaponLevel; level <= 6; level = (level + 1) as WeaponLevel) {
       const w = makeWorld({ weaponId: 'wpn_spread', level });
       const p = w.players[0];

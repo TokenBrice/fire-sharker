@@ -167,8 +167,8 @@ const EXPECTED_PLANES: Record<WeaponId, Record<string, number | string>> = {
     halfSpanPx: 8,
     noseOffsetFx: 3_328,
     hitboxRadiusFx: 448,
-    moveSpeedFx: 672,
-    focusSpeedFx: 336,
+    moveSpeedFx: 736, // balance-v5: 672 -> 736
+    focusSpeedFx: 368,
     grazeRadiusFx: 4_096,
     startBombs: 1,
     maxBombs: 2,

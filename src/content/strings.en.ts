@@ -26,7 +26,7 @@ export const STRINGS_EN = {
   weapons: {
     wpn_beam: {
       name: 'Emerald Prism Laser',
-      desc: 'Supersonic 14 px/t hollow-rail laser (1–5 lanes, infinite non-boss core pierce, 0% falloff, 176–980 DPS). Precision Dodge (FOCUS) never narrows the lanes.',
+      desc: 'Supersonic 14 px/t hollow-rail laser (1–5 lanes, infinite non-boss core pierce, 0% falloff, 194–1,078 DPS). Precision Dodge (FOCUS) never narrows the lanes.',
     },
     wpn_flame: {
       name: 'Shark Flame Torch',
@@ -34,7 +34,7 @@ export const STRINGS_EN = {
     },
     wpn_spread: {
       name: 'Cyan Storm Fan',
-      desc: '3-class ballistic fan (3–17 shots across a 15°–57° fan, Lv 1–6, 200–1,236.75 DPS, every pellet >= 0.90x center damage). Precision Dodge (FOCUS) never chokes the fan.',
+      desc: '3-class ballistic fan (3–17 shots across a 15°–57° fan, Lv 1–6, 230–1,423 DPS, every pellet >= 0.90x center damage). Precision Dodge (FOCUS) never chokes the fan.',
     },
     wpn_seeker: {
       name: 'Volt-Seeker Swarm',
@@ -42,7 +42,7 @@ export const STRINGS_EN = {
     },
     wpn_flamer: {
       name: 'Fire Shark Flamer',
-      desc: '1989 scarlet inferno: static center flames + 120° continuous counter-sweeping flanks (1–6 streams, 190–1,080 DPS). Precision Dodge (FOCUS) never compresses the sweep.',
+      desc: '1989 scarlet inferno: static center flames + 120° continuous counter-sweeping flanks (1–6 streams, 219–1,366 DPS). Precision Dodge (FOCUS) never compresses the sweep.',
     },
   } satisfies Record<WeaponId, Entry>,
 

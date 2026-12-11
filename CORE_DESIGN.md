@@ -73,7 +73,7 @@ Picking a weapon **is** picking a plane: the five aircraft are keyed 1:1 by `Wea
 | Plane | Weapon | Pillar | Logical size | Hitbox | Move / Focus (`Fx`/tick) | Graze ring | Bombs start / max | Shields | Cap rate | Chassis rule |
 |---|---|---|---|---:|---:|---:|---|---:|---:|---|
 | **VX-5 Volt Wasp** | `wpn_seeker` Volt-Seeker Swarm | Graze / Dodger | `16×16` | **1.50 px** | `704 / 352` | 20 px | **0 / 0** | 1 | 0 | `no_bomb_bay` — bomb pickups pay +1,500 Score and +20% Capacitor (+3,000 Score if shield-full); every full gauge of shield-full overflow pays a +5,000 Score burst |
-| **PL-7 Prism Lancer** | `wpn_beam` Emerald Prism Laser | Capacitor / Sniper | `16×28` | 1.75 px | `672 / 336` | 16 px | 1 / 2 | 1 | **+25%** | `overclocked_capacitor` |
+| **PL-7 Prism Lancer** | `wpn_beam` Emerald Prism Laser | Capacitor / Sniper | `16×28` | 1.75 px | `736 / 368` | 16 px | 1 / 2 | 1 | **+25%** | `overclocked_capacitor` |
 | **FS-2 Cyan Shrike** | `wpn_spread` Cyan Storm Fan | Mobility / Skirmisher | `26×16` | 2.00 px | **`736 / 368`** | 16 px | 1 / 2 | 1 | 0 | `close_air_support` — the shooter's non-boss air kills within 64 px pay double kill Capacitor |
 | **MK-I Fire Shark** | `wpn_flamer` Fire Shark Flamer | Ordnance / Classic | `20×22` | 2.00 px | `640 / 320` | 16 px | **2 / 3** | 1 | 0 | `heavy_ordnance_bay` — the only native 3-bomb chassis |
 | **HG-9 Torch Bulwark** | `wpn_flame` Shark Plasma Torch | Armor / Brawler | `28×26` | **2.25 px** | **`608 / 304`** | 18 px | 1 / 2 | **2** (full) | **−15%** | `dual_aegis_hull` — the only native 2-shield chassis |

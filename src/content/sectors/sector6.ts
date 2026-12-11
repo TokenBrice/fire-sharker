@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 6 "Sky Citadel Otakebi" stage script (Act III, 1.95x HP).
+// Fire Sharker v0.6 — Sector 6 "Sky Citadel Otakebi" stage script (Act III, 1.25x HP).
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - seg 0..1 = parting clouds ('cloud_abyss'): ZERO ground spawns!
@@ -19,7 +19,7 @@
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import type { SectorDef } from '../types';
 
-const S6_HP = 19_500; // 1.95x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
+const S6_HP = 12_500; // 1.25x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 export const SECTOR_6: SectorDef = {
   id: 'sec_6_sky_citadel',

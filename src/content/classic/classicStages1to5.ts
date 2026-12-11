@@ -71,11 +71,11 @@ const X_STEP_LEFT = -512;
 /** Right-edge spline flocks stagger further right. */
 const X_STEP_RIGHT = 512;
 
-const H_S1 = 6_000;
-const H_S2 = 8_500;
-const H_S3 = 11_000;
-const H_S4 = 14_000;
-const H_S5 = 17_500;
+const H_S1 = 5_000;
+const H_S2 = 7_000;
+const H_S3 = 9_000;
+const H_S4 = 11_500;
+const H_S5 = 14_000;
 /** Exempt economy / cache scale shared by P-carriers, Zeppelins, depots and supply convoys. */
 const H_ECONOMY = 10_000;
 

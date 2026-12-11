@@ -65,8 +65,8 @@ import {
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const ALL_FIVE_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
 const S5_AND_S6: readonly SectorId[] = ['sec_5_frostbound_perimeter', 'sec_6_sky_citadel'];
-/** v0.9 e3 Core HP re-curve: measured worst 10,552t (S5 Flame Lv 4, seed 20260301) minus ~3% headroom. */
-const BASELINE_MIN_TICKS = 10_200;
+/** balance-v5 T0 HP cut: measured worst 9,883t (S5 Beam Lv 4, seed 20260301) minus ~3% headroom. */
+const BASELINE_MIN_TICKS = 9_600;
 const BASELINE_MAX_TICKS = 16_200;
 const MASTERED_MAX_TICKS = 14_400;
 const FULL_CAMPAIGN_MAX_TICKS = 97_200;
@@ -569,7 +569,7 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S6)', () 
 /* 2. Isolated S5 & S6 Timing Gates                                    */
 /* ------------------------------------------------------------------ */
 
-describe('WT4A Isolated S5 & S6 Timing Gates (Baseline 9,900–16,200 / Mastered <= 14,400)', () => {
+describe('WT4A Isolated S5 & S6 Timing Gates (Baseline 9,600–16,200 / Mastered <= 14,400)', () => {
   for (const sectorId of S5_AND_S6) {
     const baselineSeeds = sectorId === 'sec_6_sky_citadel' ? [SEED, 1] : [SEED];
     it(`starter MK-I baseline bot clears ${sectorId} in ${BASELINE_MIN_TICKS}..${BASELINE_MAX_TICKS} ticks across all 3 weapons (seeds ${baselineSeeds.join(', ')}) with ZERO timeouts`, { timeout: 120_000 }, () => {

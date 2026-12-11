@@ -195,19 +195,31 @@ describe('DRAGON — Focus fuses the tendrils', () => {
     expect(nextVolley(world, FIRE).every((s) => s.conditionBps === 0)).toBe(true);
   });
 
-  it('Dragon Lance: fused lanes pierce 40% armor and hit +40% within 120 px (×1.96 with Core); the boss condition adds the close band', () => {
+  it('Dragon Lance: fused lanes pierce 40% armor and ramp from +60% (≤ 48 px) to +40% at 120 px, fading out by 176 px (×1.96 at 120 px with Core); the boss condition adds the close band', () => {
     const mask = fam(DRAGON, 2);
     const world = makeWorld(mask);
     const volley = nextVolley(world, FIRE | FOCUS);
     expect(volley.every((s) => s.armorPenBps === 4_000)).toBe(true);
     const shot = volley[0]!;
+    // Lane flown (px) -> stage damage of a 1_000 hit with Core ×1.40; never below the pre-v5 +40% step inside 120 px.
+    for (const [flownPx, stage] of [
+      [30, 2_240],
+      [48, 2_240],
+      [100, 2_037],
+      [120, 1_960],
+      [176, 1_400],
+      [200, 1_400],
+    ] as const) {
+      shot.y = shot.originY - flownPx * PX;
+      expect(stageAndBoss(world, shot), `${flownPx}px`).toEqual({ stage, boss: 1_000 });
+    }
+    // Core 750 + Lance 600 swing: the stamp carries Core's share, the hook adds Lance's inside 120 px, tapering to 176 px.
     shot.y = shot.originY - 100 * PX;
-    expect(stageAndBoss(world, shot)).toEqual({ stage: 1_960, boss: 1_000 });
-    // Core 750 + Lance 600 swing: the stamp carries Core's share, the hook adds Lance's inside 120 px.
     expect(shot.conditionBps).toBe(5_556);
     expect(condition(world, shot)).toBe(10_000);
-    shot.y = shot.originY - 130 * PX;
-    expect(stageAndBoss(world, shot).stage).toBe(1_400);
+    shot.y = shot.originY - 148 * PX;
+    expect(condition(world, shot)).toBe(7_778);
+    shot.y = shot.originY - 180 * PX;
     expect(condition(world, shot)).toBe(5_556);
     const freeShot = nextVolley(world, FIRE)[0]!;
     expect(freeShot.armorPenBps).toBe(0);
@@ -257,17 +269,17 @@ describe('DRAGON — Focus fuses the tendrils', () => {
     expect(m3.active).toBe(true);
   });
 
-  it('Dragon Breath: surged lanes hit ×3 (×5.88 close with Core + Lance); between surges and unfocused the lanes keep full damage (v4: no −20%)', () => {
+  it('Dragon Breath: surged lanes hit ×3 (up to ×6.72 point-blank with Core + Lance); between surges and unfocused the lanes keep full damage (v4: no −20%)', () => {
     const mask = fam(DRAGON, 3);
     const world = makeWorld(mask);
     const p = world.players[0];
     step(world, FIRE | FOCUS, 0, 70);
     const surge = nextVolley(world, FIRE | FOCUS)[0]!;
-    surge.y = surge.originY - 60 * PX;
-    expect(stageAndBoss(world, surge)).toEqual({ stage: 5_880, boss: 1_000 });
+    surge.y = surge.originY - 40 * PX;
+    expect(stageAndBoss(world, surge)).toEqual({ stage: 6_720, boss: 1_000 });
     while (p.focusHeldTicks < 155) step(world, FIRE | FOCUS);
     const between = nextVolley(world, FIRE | FOCUS)[0]!;
-    between.y = between.originY - 130 * PX;
+    between.y = between.originY - 180 * PX;
     expect(stageAndBoss(world, between).stage, 'fused core between surges: Dragon Core +40% only').toBe(1_400);
     const free = nextVolley(world, FIRE);
     expect(free.map((s) => stageAndBoss(world, s).stage).every((d) => d === 1_000)).toBe(true);

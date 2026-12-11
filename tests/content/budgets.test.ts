@@ -192,12 +192,12 @@ function analyticDirectSub(weaponId: WeaponId, level: WeaponLevel, dmgBps: numbe
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
-  it('Lv 4 wpn_beam delivers exactly 550.00 DPS (55_000 SubHp/s) at 36 px and 260 px (no falloff)', () => {
+  it('Lv 4 wpn_beam delivers exactly 605.00 DPS (60_500 SubHp/s) at 36 px and 260 px (no falloff)', () => {
     for (const distancePx of [PB_PX, LONG_PX]) {
       const removedSub = measureDps({ weaponId: 'wpn_beam', level: 4, distancePx, radiusPx: 32 });
-      expect(removedSub).toBe(550_000);
-      expect((removedSub * TICK_HZ) / WINDOW_TICKS).toBe(55_000);
-      expect(dps(removedSub)).toBe(550);
+      expect(removedSub).toBe(605_000);
+      expect((removedSub * TICK_HZ) / WINDOW_TICKS).toBe(60_500);
+      expect(dps(removedSub)).toBe(605);
     }
   });
 
@@ -229,7 +229,7 @@ describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
     }
   });
 
-  it('wpn_beam: 176 / 280 / 400 / 550 / 750 / 980 DPS at Lv 1..6, identical at point-blank and long range (0% falloff)', () => {
+  it('wpn_beam: 193.6 / 308 / 440 / 605 / 825 / 1,078.2 DPS at Lv 1..6, identical at point-blank and long range (0% falloff)', () => {
     for (const level of ALL_6_LEVELS) {
       const pb = baseSample('wpn_beam', level, PB_PX, 32);
       const long = baseSample('wpn_beam', level, LONG_PX, 32);
@@ -258,15 +258,18 @@ describe('v0.7 Budget Gate — sim-delivered DPS at every tier', () => {
  * `tests/sim/helpers/ttkEnvelope.ts` carries the same table for the analytic TTK envelope.
  */
 const EXPECTED_V06_DPS: Readonly<Record<WeaponId, readonly [number, number, number, number, number, number]>> = {
-  wpn_beam: [176, 280, 400, 550, 750, 980],
+  // balance-v5: Lancer ×1.10 (176 / 280 / 400 / 550 / 750 / 980 before).
+  wpn_beam: [193.6, 308, 440, 605, 825, 1_078.2],
   wpn_flame: [200, 320, 456, 636, 876, 1_200],
   // v0.9 f1: Shrike Lv 2 centre 680 -> 700 so Lv 2 never lands less than Lv 1 on one target; outer pair 620 -> 630
   // keeps the >= 0.90 outer/centre ratio (322 -> 326).
-  wpn_spread: [200, 326, 492, 670.8, 942.75, 1_236.75],
+  // balance-v5: Shrike ×1.15 (200 / 326 / 492 / 670.8 / 942.75 / 1_236.75 before).
+  wpn_spread: [230.1, 375.1, 565.92, 771.6, 1_084.5, 1_422.6],
   wpn_seeker: [126, 201, 288, 387, 520.5, 687],
   // v0.9 c1: Fire Shark Lv 3–6 +10% (440 / 600 / 804 / 1_080 -> 484 / 660 / 884 / 1_188) pays for the centre the
   // wide flames took (agents/graphics-review/v09/c1/REPORT.md); Lv 1–2 and the other four planes are unchanged.
-  wpn_flamer: [190, 300, 484, 660, 884, 1_188],
+  // balance-v5: Fire Shark ×1.15 (190 / 300 / 484 / 660 / 884 / 1_188 before).
+  wpn_flamer: [218.8, 345.2, 556.8, 758.8, 1_016.8, 1_366],
 };
 
 describe('v0.7 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps & Byte-Identical Emitted DPS', () => {
@@ -345,8 +348,8 @@ describe('v0.7 W1 Exit Gate — 5 Weapons Lv 1->6, Tier Jumps & Byte-Identical E
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Budget Gate — flattened wpn_spread outer/center >= 0.90', () => {
-  it('outer/center ratios are 0.929 / 0.900 / 0.907 / 0.907 / 0.903 / 0.903 (>= 0.90) with a full-screen fan <= 162 Ang', () => {
-    const expectedRatio = [0.929, 0.9, 0.907, 0.907, 0.903, 0.903] as const; // v0.9 f1: Lv 2 0.912 -> 0.900 (700 / 630)
+  it('outer/center ratios are 0.929 / 0.901 / 0.908 / 0.906 / 0.904 / 0.904 (>= 0.90) with a full-screen fan <= 162 Ang', () => {
+    const expectedRatio = [0.929, 0.901, 0.908, 0.906, 0.904, 0.904] as const; // v0.9 f1: Lv 2 0.912 -> 0.900 (700 / 630); balance-v5 ×1.15 rounding
     const tiers = CONTENT_REGISTRY.weapons.wpn_spread.tiers;
     expect(tiers).toHaveLength(6);
     for (const tier of tiers) {

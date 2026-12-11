@@ -212,15 +212,25 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     for (const s of free) expect(s.rangeFx).toBe(92_160);
   });
 
-  it('Choke: focused pellets deal +60% to stage targets within 64 px of the hull; unfocused pellets and boss parts are untouched', () => {
+  it('Choke: focused pellets ramp from +80% point-blank to +60% at 64 px of the hull and fade out by 120 px; unfocused pellets and boss parts are untouched', () => {
     const world = makeWorld(bit('wu_spread_buckshot_1'));
     const ctx = getOverhaulContext(world, TABLES);
     const p = world.players[0];
     const shot = makePellet(world, 135, 330, { focused: true });
     const target = spawnEnemy(world, 135, 330 - 70, { radiusPx: 10 });
-    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, target, 1_000)).toBe(1_600);
-    target.y = fxFromInt(330 - 90);
-    expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, target, 1_000)).toBe(1_000);
+    // Hull distance (px) -> damage of a 1_000 hit: never below the pre-v5 +60% step inside 64 px.
+    for (const [hullPx, dmg] of [
+      [20, 1_800],
+      [32, 1_800],
+      [60, 1_625],
+      [64, 1_600],
+      [80, 1_428],
+      [120, 1_000],
+      [140, 1_000],
+    ] as const) {
+      target.y = fxFromInt(330 - 10 - hullPx);
+      expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, target, 1_000), `${hullPx}px`).toBe(dmg);
+    }
     target.y = fxFromInt(330 - 70);
     shot.firedFocused = false;
     expect(SPREAD_BEHAVIOR.hitDamageSub(ctx, p, shot, target, 1_000)).toBe(1_000);
@@ -245,7 +255,7 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     }
   });
 
-  it('Overpressure: choked hits within 64 px JAM a stage enemy for 90 ticks and shove air back; unfocused hits never jam', () => {
+  it('Overpressure: choked hits within 96 px JAM a stage enemy for 90 ticks and shove air back; unfocused hits never jam', () => {
     for (const [input, jams] of [
       [FOCUS, true],
       [FIRE, false],
@@ -287,10 +297,10 @@ describe('BUCKSHOT — Choke / Overpressure / Breach Cannon', () => {
     expect(part.jamUntilTick - part.jamImmuneUntilTick).toBe(-120);
   });
 
-  it('Breach Cannon keeps Overpressure: a slug hit within 64 px JAMs and shoves; beyond 64 px it does neither', () => {
+  it('Breach Cannon keeps Overpressure: a slug hit anywhere inside its 96 px trigger JAMs and shoves (balance-v5: Overpressure reaches 96 px)', () => {
     for (const [distPx, jams] of [
       [40, true],
-      [85, false],
+      [85, true],
     ] as const) {
       const world = makeWorld(fam(0, 3));
       const e = spawnEnemy(world, 135, 330 - distPx, { radiusPx: 8 });
@@ -909,6 +919,9 @@ describe('boss condition (D-076): fire-time stamp + hit-time refinement', () => 
     const p = world.players[0];
     const part = spawnEnemy(world, 135, 330 - 100, { radiusPx: 10, bossPart: true });
     expect(SPREAD_BEHAVIOR.bossConditionBps!(ctx, p, makePellet(world, 135, 330, { focused: true, slug: true }), part)).toBe(10_000);
+    // A plain focused pellet 90 px off the hull sits on the balance-v5 Choke ramp tail: (120 - 90) / (120 - 64).
+    expect(SPREAD_BEHAVIOR.bossConditionBps!(ctx, p, makePellet(world, 135, 330, { focused: true }), part)).toBe(5_357);
+    part.y = fxFromInt(330 - 130);
     expect(SPREAD_BEHAVIOR.bossConditionBps!(ctx, p, makePellet(world, 135, 330, { focused: true }), part)).toBe(0);
     const flak = makeWorld(fam(2, 3));
     const fctx = getOverhaulContext(flak, TABLES);

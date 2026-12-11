@@ -1,4 +1,4 @@
-// Fire Sharker v0.6 — Sector 1 "Emerald Foothills" stage script (Act I, 0.6x HP).
+// Fire Sharker v0.6 — Sector 1 "Emerald Foothills" stage script (Act I, 0.5x HP).
 //
 // Pacing proof (60 Hz):
 //   - Fixed set pieces: 1_080 + 1_080 + 1_140 + 900 = 4_200t (70.0s).
@@ -19,7 +19,7 @@
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import { BGM_BOSS_SECTOR, type SectorDef } from '../types';
 
-const S1_HP = 6_000; // 0.6x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
+const S1_HP = 5_000; // 0.5x combat HP (exempt: supply caches, P-carriers, Armored Zeppelin)
 
 export const SECTOR_1: SectorDef = {
   id: 'sec_1_emerald_foothills',
