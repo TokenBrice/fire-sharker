@@ -8,7 +8,7 @@ import { Sector2OceanField } from '@render/terrain/sector2Ocean';
 import { CoreStageTileField } from '@render/terrain/stageTiles/coreStageTileField';
 import { MAP_COLS, SEA_FRAMES, SEA_ZONE, SPECIAL_BASE, TILE, resolveSea } from '@render/terrain/stageTiles/geometry';
 import { loadStageTiles, stageTileRamBytes, STAGE_TILE_RAM_CAP } from '@render/terrain/stageTiles/registry';
-import { AZURE_LIGHT, SeaLight } from '@render/terrain/stageTiles/seaLight';
+import { AZURE_LIGHT, SeaLight, stageSeaLight } from '@render/terrain/stageTiles/seaLight';
 import { StageTileOverlay } from '@render/terrain/stageTiles/stageTileOverlay';
 
 const id = 'sec_2_azure_armada';
@@ -154,4 +154,33 @@ describe('open water palette', () => {
       }
     });
   }
+});
+
+describe('Classic maritime lighting', () => {
+  it.each(['classic_s2', 'classic_s3', 'classic_s5', 'classic_s8'])('stays inside the %s palette and preserves shore pixels', async sector => {
+    const kit = (await loadStageTiles(sector))!;
+    const ocean = stageSeaLight(sector, kit.palette32)!;
+    const palette = new Set(kit.palette32.slice(1));
+    const codes = Uint8Array.from({ length: width }, (_, i) => SPECIAL_BASE + i % 8);
+    const px = new Uint32Array(width);
+    let changed = 0;
+    for (let frame = 0; frame < SEA_FRAMES; frame++) {
+      const wy = frame * 257 - 28;
+      ocean.paintRow(kit.sea, kit.palette32, codes, wy, frame, px, 0);
+      for (let i = 0; i < width; i++) {
+        const original = kit.palette32[resolveSea(kit.sea, codes[i]!, i, wy, frame)];
+        if (codes[i]! > dark) expect(px[i]).toBe(original);
+        else if (px[i] !== original) changed++;
+        expect(palette.has(px[i]!)).toBe(true);
+      }
+    }
+    expect(changed).toBeGreaterThan(0);
+    const cpuBytes = Object.values(ocean).reduce<number>((sum, v) => sum + (ArrayBuffer.isView(v) ? v.byteLength : 0), 0);
+    expect(stageTileRamBytes(kit) + cpuBytes).toBeLessThan(STAGE_TILE_RAM_CAP);
+  });
+
+  it('leaves molten slag and arctic ice alone', () => {
+    expect(stageSeaLight('sec_3_foundry_rail', data.palette32)).toBeNull();
+    expect(stageSeaLight('classic_s9', data.palette32)).toBeNull();
+  });
 });

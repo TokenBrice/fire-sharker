@@ -165,7 +165,12 @@ try {
     }, enabled);
     try {
       await toggle(true);
-      await canvas.screenshot({ path: join(o.out, terrainFile(file)) });
+      // Locator screenshots include overlaid DOM (the boss bar is a sibling of
+      // the canvas). Only the terrain companion should exclude these elements.
+      await canvas.screenshot({
+        path: join(o.out, terrainFile(file)),
+        style: '.fs-boss-strip, .fs-overlay-slot { visibility: hidden !important; }',
+      });
     } finally {
       await toggle(false);
     }

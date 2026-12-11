@@ -11,7 +11,7 @@ import { PLAYFIELD_H } from '../../palette';
 import type { SpriteAtlas } from '../../sprites/atlas';
 import { MAP_COLS, ORIGIN_X, SEA_ZONE, SPECIAL_BASE, TILE, forEachGlint, resolveSea } from './geometry';
 import type { StageLandmark, StageTileData, StageTileKit } from './registry';
-import { AZURE_LIGHT, SeaLight } from './seaLight';
+import { stageSeaLight, type SeaLight } from './seaLight';
 import type { StageTileTerrain } from './stageTileField'; // b1: accept both Classic StageTileField and CoreStageTileField
 
 const PAD = 8; // logical rows above/below the field (screen shake)
@@ -66,7 +66,7 @@ export class StageTileOverlay {
     this.field = field;
     const data = (this.data = field.data);
     this.kit = field.kit;
-    this.light = data.sectorId === 'sec_2_azure_armada' ? new SeaLight(AZURE_LIGHT) : null;
+    this.light = stageSeaLight(data.sectorId, data.palette32);
     this.seaSource = new BufferImageSource({
       resource: new Uint8Array(this.seaPx.buffer),
       width: BUF_W,

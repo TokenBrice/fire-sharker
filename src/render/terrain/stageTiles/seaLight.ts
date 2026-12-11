@@ -53,6 +53,28 @@ const SWELL = [
   '222334678987654333',
 ];
 
+// The maritime Classic kits share the same weave codes. Reuse their own
+// midnight, deep, shelf and foam ramps, with different phases of the swell.
+// Index 0 is unused. The remaining authored zones (reef, shallows, quay,
+// coast, shadow) bypass this pass completely.
+const CLASSIC_SEAS: Readonly<Record<string, number>> = {
+  classic_s2: 96, classic_s3: 256, classic_s5: 432, classic_s8: 544,
+};
+
+export function stageSeaLight(sectorId: string, palette: Uint32Array): SeaLight | null {
+  if (sectorId === 'sec_2_azure_armada') return new SeaLight(AZURE_LIGHT);
+  const phase = CLASSIC_SEAS[sectorId];
+  if (phase === undefined) return null;
+  const rgb = (index: number) => {
+    const abgr = palette[index]!;
+    return ((abgr & 0xff) << 16) | (abgr & 0xff00) | ((abgr >>> 16) & 0xff);
+  };
+  return new SeaLight([
+    rgb(2), rgb(3), rgb(3), rgb(4), rgb(4), rgb(5),
+    rgb(6), rgb(6), rgb(7), rgb(10), rgb(11), rgb(12),
+  ], phase, 1);
+}
+
 const WIDTH = MAP_COLS * TILE;
 const HEIGHT = SWELL.length * TILE;
 const DEEP = SPECIAL_BASE + SEA_ZONE.DEEP;
@@ -71,12 +93,17 @@ function ripple(noise: Uint8Array, x: number, y: number, period: number): number
 
 /** Expand the small light map once. No extra textures or per-tick noise sampling. */
 export class SeaLight {
-  private readonly levels = new Uint8Array(WIDTH * HEIGHT);
+  private readonly levels: Uint8Array;
+  private readonly stride: number;
   private readonly drift = new Int8Array(HEIGHT);
   // Half-step light level × authored palette code (standard deep/dark ramps use 2..8).
   private readonly colours = new Uint32Array(32 * 16);
 
-  constructor(ramp: readonly number[] & { length: 12 }) {
+  constructor(ramp: readonly number[] & { length: 12 }, private readonly phaseRows = 0, private readonly xShift: 0 | 1 = 0) {
+    // Classic kits (especially C5) need the smaller light map to fit 2 MiB.
+    // Pair horizontal light samples, keeping the weave, foam and animation at 1×.
+    this.stride = WIDTH >> xShift;
+    this.levels = new Uint8Array(this.stride * HEIGHT);
     // The animated weave supplies half-steps of relief. Only lift a crest
     // through a lit swell, with the rarest ticks catching light further out.
     for (let level = 0; level < 32; level++) {
@@ -95,21 +122,21 @@ export class SeaLight {
       const a = rows[j]!, b = rows[(j + 1) % rows.length]!;
       const phase = y * Math.PI * 2 / HEIGHT;
       this.drift[y] = Math.round(8 * Math.sin(3 * phase) + 2 * Math.sin(8 * phase) + 1.5 * Math.sin(15 * phase));
-      for (let x = 0; x < WIDTH; x++) {
+      for (let x = 0; x < WIDTH; x += 1 << xShift) {
         const i = Math.floor(x / TILE), f = x / TILE - i;
         const light = lerp(lerp(a[i]!, a[i + 1]!, f), lerp(b[i]!, b[i + 1]!, f), y / TILE - j);
         const v = y + x * 0.34;
         const wave = ripple(noise, x / 13, v / 5, 128) + 0.52 * ripple(noise, x / 4, v / 2.5, 256);
         const strength = Math.min(1, Math.abs(x - WIDTH / 2) / 80);
         const level = light + wave * (1.1 + 1.4 * strength) - (1 - strength) * 0.7;
-        this.levels[y * WIDTH + x] = Math.max(0, Math.round(level * 2));
+        this.levels[y * this.stride + (x >> xShift)] = Math.max(0, Math.round(level * 2));
       }
     }
   }
 
   paintRow(sea: SeaFx, pal: Uint32Array, line: Uint8Array, wy: number, frame: number, px: Uint32Array, dst: number): void {
-    const row = ((-wy % HEIGHT) + HEIGHT) % HEIGHT;
-    const wind = this.drift[row]!, offset = row * WIDTH;
+    const row = (((this.phaseRows - wy) % HEIGHT) + HEIGHT) % HEIGHT;
+    const wind = this.drift[row]!, offset = row * this.stride;
     // Same block layout as resolveSea. The variant hash, frame and row are
     // constant across each run of open water within one weave block.
     const { size, variants, patterns } = sea;
@@ -126,7 +153,7 @@ export class SeaLight {
         const code = line[x]!;
         if (code === DEEP || code === DARK) {
           const weave = patterns[base + x + (code - DEEP) * zoneStride]!;
-          px[dst + x] = this.colours[this.levels[offset + x]! * 16 + weave]!;
+          px[dst + x] = this.colours[this.levels[offset + (x >> this.xShift)]! * 16 + weave]!;
         } else {
           px[dst + x] = code >= SPECIAL_BASE ? pal[resolveSea(sea, code, x, wy, frame)]! : 0;
         }
