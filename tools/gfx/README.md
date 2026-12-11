@@ -11,6 +11,11 @@ pnpm gfx:capture -- --stages classic-s2 --checkpoints mid --filmstrip 12 --step 
 ```
 Flags: `--out dir`, `--port 4195` (own `vite preview`; 4173 refused), `--seed 7`, `--stages all|classic|core|ids`, `--hold-fire` (pilot never shoots: unit art without hit-flash), `--fast-forward`
 (legacy 10x scroll, piles enemies up), `--query ...` (optional page query, e.g. `crt=off` or `graphics=high`; the legacy `?v8art=0` opt-out was removed in Phase 6), `--weapon wpn_flamer` (P1 plane = weapon; default MK-I Fire Shark). Needs `dist/` — it never builds. Stage ids: `classic-s1..s10`, `core-s1..s6`.
+With `--terrain-only`, capture also writes `<stage>-<cp>-terrain.png` and `-film-NN-terrain.png` beside the usual images.
+The renderer hides combat and redraws at the same frozen tick, then restores combat before the page screenshot or next step.
+The manifest records `terrainOnlyCompanions` and `holdFire`. A missing bridge method, changed tick or missing companion fails capture.
+Use a fresh label for each run and check the manifest for failures before measuring. Reusing directories can leave stale PNGs.
+
 Files: `<stage>-<cp>-canvas.png` (playfield), `-page.png` (whole page), `-film-NN-canvas.png`, `manifest.json` (tick, segment, scroll).
 
 Capture requires a free preview port and a build at least as recent as every file in `src/` and `assets/`.
@@ -31,8 +36,24 @@ Per frame on the playfield resampled to 270x360 (refs: 240x210 native crop): S m
 unique colours, macro/micro σV and ratio, macro chroma σ. `--match` selects files (default `canvas`). Frame tags for `--assert`
 (mixed-land / open-sea / industrial / bright) live in `STAGE_TAGS` and `OPEN_SEA` in `metrics.mjs`; boss frames are skipped.
 `--assert` exits 1 if no matching, tagged non-boss frame is available to check.
-`computeMetrics(img, { mask })` has a marked sprite-mask hook (per-pixel stats only); masks are not generated yet.
-Test 4's "≤ 48 authored colours per stage" is content-level, not frame-measurable, and is not checked here.
+### Separating terrain from combat
+
+```
+pnpm gfx:capture -- --label sea-test --stages core-s2 --checkpoints mid --terrain-only --filmstrip 3
+pnpm gfx:metrics -- agents/graphics-review/captures/sea-test --paired --summary --json agents/sea-test.json --assert
+pnpm gfx:metrics -- agents/graphics-review/captures/sea-test --terrain-only --assert
+```
+
+- Default metrics use the composited canvas. Holding fire changes enemies and effects too, so it cannot isolate terrain.
+- `--terrain-only` measures just the rendered terrain PNGs. Both views include any filtering applied to their layers. T4 counts rendered RGB triples. The 48-colour authored palette limit requires a separate content check.
+- `--paired` selects canvas files and requires the corresponding terrain PNG for each. Use `--match mid` to narrow the selection. Summary groups stay separate by view. With `--assert`, **both** views must pass the existing tagged checks. Failures identify the view, tag and threshold. Missing inputs fail with exit 1. Combining the two modes exits 2.
+- The paired table reports the fraction of logical pixels whose RGB changed and mean absolute change in HSV value (0–1) over those pixels. This includes shadows, effects and filtered edges. A hue-only change can have zero value contrast. JSON adds `scope` per row and `combat` diagnostics on each composite row.
+- For exposed background texture, any changed pixel excludes its entire 18×18 block. The table gives retained block count and value spread between and within clear blocks. No clear blocks or no changed pixels yields `n/a` for the corresponding statistic (`null` in JSON). The standalone `computeMetrics(img, { mask })` excludes marked pixels from colour statistics and touched blocks from all texture statistics. It rejects masks leaving no sample.
+
+For sea lighting, compare terrain macro and micro spread at the same scroll position across runs. Inspect filmstrips for repeated bands or shimmer.
+If only the composite fails T4, inspect translucent layering. If terrain also fails, inspect shading and filters before changing art.
+Use changed area and value contrast to flag scenes for review at 1×. These diagnostics have no pass threshold and cannot identify individual bullets.
+Run `tests/render/bulletContrast.test.ts` and inspect combat in all five vision modes for projectile separation.
 
 ## Contact sheets (headless bake, no browser)
 ```

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Per-frame colour/value metrics (plan §3.3), pure JS. Port of agents/graphics-review/tmp/metrics.py.
-//   node tools/gfx/metrics.mjs <dir|png>... [--ref <dir> [--ref-match demo]] [--match canvas] [--summary] [--md out.md] [--json out.json] [--assert]
+//   node tools/gfx/metrics.mjs <dir|png>... [--ref <dir> [--ref-match demo]] [--match canvas] [--summary] [--md out.md] [--json out.json] [--assert] [--paired|--terrain-only]
 // Ours: canvas PNGs are resampled (nearest) to the logical 270x360 playfield, macro block 18 px (1/15 width).
 // --ref frames are original Mega Drive captures: 4x-scaled 320x224, playfield = left 240 native cols, bottom caption
 // rows dropped -> 240x210 native, macro block 16 px (also 1/15 width), so "macro" means the same world size.
@@ -20,24 +20,30 @@ const mean = (a) => a.reduce((s, v) => s + v, 0) / (a.length || 1);
 const std = (a) => { const m = mean(a); return Math.sqrt(mean(a.map((v) => (v - m) ** 2))); };
 
 /** Population std of block means (macro) and mean in-block std (micro) of channel `ch` (Float32Array, w*h). */
-function blockStats(ch, w, h, b) {
+function blockStats(ch, w, h, b, mask) {
   const means = [], stds = [];
-  for (let by = 0; by + b <= h; by += b) for (let bx = 0; bx + b <= w; bx += b) {
-    let s = 0, s2 = 0;
-    for (let y = by; y < by + b; y++) for (let x = bx; x < bx + b; x++) { const v = ch[y * w + x]; s += v; s2 += v * v; }
-    const n = b * b, m = s / n;
-    means.push(m); stds.push(Math.sqrt(Math.max(0, s2 / n - m * m)));
+  for (let by = 0; by + b <= h; by += b) {
+    blocks: for (let bx = 0; bx + b <= w; bx += b) {
+      let s = 0, s2 = 0;
+      for (let y = by; y < by + b; y++) for (let x = bx; x < bx + b; x++) {
+        if (mask?.[y * w + x]) continue blocks;
+        const v = ch[y * w + x]; s += v; s2 += v * v;
+      }
+      const n = b * b, m = s / n;
+      means.push(m); stds.push(Math.sqrt(Math.max(0, s2 / n - m * m)));
+    }
   }
-  return { macro: std(means), micro: mean(stds) };
+  return { macro: std(means), micro: mean(stds), blocks: means.length };
 }
 
 /**
  * img: {width,height,data RGBA}. opts.block overrides the macro block size (default round(width/15)).
- * opts.mask: optional Uint8Array(w*h), 1 = pixel is a sprite and is excluded from the per-pixel statistics.
+ * opts.mask: optional Uint8Array(w*h), 1 excludes the pixel from colour stats and its entire block from texture stats.
  */
 export function computeMetrics(img, opts = {}) {
   const { width: w, height: h, data } = img, n = w * h;
   const b = opts.block ?? Math.max(1, Math.round(w / BLOCKS_ACROSS));
+  if (opts.mask && opts.mask.length !== n) throw new Error('mask must match playfield dimensions');
   const S = new Float32Array(n), V = new Float32Array(n), op1 = new Float32Array(n), op2 = new Float32Array(n);
   const bins = new Uint32Array(512), uniq = new Set(), keptS = [], keptV = [];
   let above = 0, kept = 0;
@@ -45,23 +51,49 @@ export function computeMetrics(img, opts = {}) {
     const r = data[i * 4] / 255, g = data[i * 4 + 1] / 255, bl = data[i * 4 + 2] / 255;
     const mx = Math.max(r, g, bl), mn = Math.min(r, g, bl);
     S[i] = mx > 0 ? (mx - mn) / mx : 0; V[i] = mx; op1[i] = r - g; op2[i] = bl - (r + g) / 2;
-    // SPRITE-MASK HOOK: masked (sprite) pixels are dropped from the per-pixel stats below. Block stats (macro/micro)
-    // still see the full frame; a later step should skip blocks that are mostly masked. Masks are not generated yet.
     if (opts.mask && opts.mask[i]) continue;
     kept++; keptS.push(S[i]); keptV.push(V[i]);
     if (V[i] > 0.6) above++;
     bins[Math.floor(r * 7.999) * 64 + Math.floor(g * 7.999) * 8 + Math.floor(bl * 7.999)]++;
     uniq.add((data[i * 4] << 16) | (data[i * 4 + 1] << 8) | data[i * 4 + 2]);
   }
+  if (!kept) throw new Error('no unmasked pixels');
   keptS.sort(); keptV.sort();
   const sortedBins = Array.from(bins).sort((a, c) => c - a);
   let acc = 0, c95 = 0;
   while (c95 < 512 && acc / kept < 0.95) acc += sortedBins[c95++];
-  const v = blockStats(V, w, h, b), c1 = blockStats(op1, w, h, b), c2 = blockStats(op2, w, h, b);
+  const v = blockStats(V, w, h, b, opts.mask);
+  if (opts.mask && !v.blocks) throw new Error('no unoccupied blocks');
+  const c1 = blockStats(op1, w, h, b, opts.mask), c2 = blockStats(op2, w, h, b, opts.mask);
   return {
     meanS: mean(keptS), p90S: pct(keptS, 0.9), p05V: pct(keptV, 0.05), p95V: pct(keptV, 0.95), fracV60: above / kept,
     colors95: c95, uniqueColors: uniq.size, macroV: v.macro, microV: v.micro, ratio: v.macro / Math.max(v.micro, 1e-6),
     macroChroma: Math.hypot(c1.macro, c2.macro),
+  };
+}
+
+// Changed pixels include filtered edges, shadows and translucent effects. No entity classification.
+function combatDiagnostics(combat, terrain) {
+  const mask = new Uint8Array(LOGICAL_W * LOGICAL_H);
+  const block = LOGICAL_W / BLOCKS_ACROSS;
+  const values = new Float32Array(mask.length);
+  let changed = 0, delta = 0;
+  const a = combat.data, b = terrain.data;
+  for (let i = 0; i < mask.length; i++) {
+    const j = 4 * i;
+    const value = Math.max(b[j], b[j + 1], b[j + 2]);
+    values[i] = value / 255;
+    if (a[j] === b[j] && a[j + 1] === b[j + 1] && a[j + 2] === b[j + 2]) continue;
+    mask[i] = 1;
+    changed++;
+    delta += Math.abs(Math.max(a[j], a[j + 1], a[j + 2]) - value);
+  }
+  const v = blockStats(values, LOGICAL_W, LOGICAL_H, block, mask);
+  return {
+    changedFraction: changed / mask.length,
+    meanAbsDeltaV: changed ? delta / (255 * changed) : null,
+    clearBlocks: v.blocks,
+    background: v.blocks ? { macroV: v.macro, microV: v.micro } : null,
   };
 }
 
@@ -150,14 +182,43 @@ function collect(inputs, match) {
   return out;
 }
 
-export function measureFiles(files, kind) {
-  return files.map((f) => ({ name: basename(f, '.png').replace(/-canvas$/, ''), kind, metrics: computeMetrics(loadPlayfield(f, kind)) }));
+export function measureFiles(files, kind, paired = false) {
+  return files.flatMap((file) => {
+    const name = basename(file, '.png').replace(/-(canvas|terrain)$/, '');
+    const img = loadPlayfield(file, kind);
+    const scope = kind === 'ref' ? 'reference' : file.endsWith('-terrain.png') ? 'terrain' : 'composite';
+    const row = { name, kind, scope, metrics: computeMetrics(img) };
+    if (!paired) return [row];
+    const terrain = loadPlayfield(file.replace(/-canvas\.png$/, '-terrain.png'), kind);
+    row.combat = combatDiagnostics(img, terrain);
+    return [row, { name, kind, scope: 'terrain', metrics: computeMetrics(terrain) }];
+  });
+}
+
+function report(rows, summary) {
+  const sections = [];
+  for (const scope of ['composite', 'terrain', 'reference']) {
+    const group = rows.filter((r) => r.scope === scope);
+    if (!group.length) continue;
+    sections.push(`### ${scope} — rendered RGB`, toMarkdown([...group, ...(summary ? summaryRows(group) : [])]));
+  }
+  const pairs = rows.filter((r) => r.combat);
+  if (pairs.length) {
+    sections.push('### Combat vs terrain — changed pixels and exposed background',
+      ['| frame | changed RGB | changed mean absolute ΔV | clear blocks / 300 | clear macro σV | clear micro σV |',
+        '|---|---|---|---|---|---|',
+        ...pairs.map(({ name, combat: c }) => {
+          const bg = c.background;
+          return `| ${name} | ${(c.changedFraction * 100).toFixed(2)}% | ${c.meanAbsDeltaV?.toFixed(3) ?? 'n/a'} | ${c.clearBlocks} | ${bg?.macroV.toFixed(3) ?? 'n/a'} | ${bg?.microV.toFixed(3) ?? 'n/a'} |`;
+        })].join('\n'));
+  }
+  return sections.join('\n\n');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2).filter((a) => a !== '--'), opt = {}, inputs = [];
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--assert' || args[i] === '--summary') opt[args[i].slice(2)] = true;
+    if (['--assert', '--summary', '--paired', '--terrain-only'].includes(args[i])) opt[args[i].slice(2)] = true;
     else if (args[i].startsWith('--')) {
       const value = args[i + 1];
       if (value === undefined || value.startsWith('--')) { console.error(`missing value for ${args[i]}`); process.exit(2); }
@@ -165,11 +226,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     else inputs.push(args[i]);
   }
-  const match = opt.match ?? 'canvas';
-  const ours = measureFiles(collect(inputs, match), 'ours');
+  if (opt.paired && opt['terrain-only']) { console.error('choose --paired or --terrain-only'); process.exit(2); }
+  const match = opt.match ?? (opt['terrain-only'] ? '-terrain.png' : 'canvas');
+  const suffix = opt.paired ? '-canvas.png' : opt['terrain-only'] ? '-terrain.png' : '';
+  const files = collect(inputs, match).filter((file) => file.endsWith(suffix));
+  if (suffix && !files.length) { console.error(`no ${suffix} frames found; capture with --terrain-only`); process.exit(1); }
+  const ours = measureFiles(files, 'ours', opt.paired);
   const refs = opt.ref ? measureFiles(collect([opt.ref], opt['ref-match'] ?? 'demo'), 'ref') : [];
   const rows = [...ours, ...refs];
-  const md = toMarkdown([...rows.map((r) => (r.kind === 'ref' ? { ...r, name: `REF ${r.name}` } : r)), ...(opt.summary ? summaryRows(rows) : [])]);
+  const md = report(rows, opt.summary);
   console.log(md);
   if (opt.md) writeFileSync(opt.md, `${md}\n`);
   if (opt.json) writeFileSync(opt.json, `${JSON.stringify(rows, null, 2)}\n`);
@@ -180,7 +245,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       if (tag.type === 'skip') continue;
       checked++;
       const fails = checkFrame(r.metrics, tag);
-      if (fails.length) { bad++; console.error(`FAIL ${r.name}: ${fails.join('; ')}`); }
+      if (fails.length) { bad++; console.error(`FAIL ${r.name} [${r.scope}, ${tag.type}]: ${fails.join('; ')}`); }
     }
     if (checked === 0) {
       console.error('no applicable tagged frames found');

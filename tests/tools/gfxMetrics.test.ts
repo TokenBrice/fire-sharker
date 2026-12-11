@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished } from 'vitest';
@@ -121,5 +121,70 @@ describe('gfx --assert checks (plan §3.3 tests 1-4)', () => {
   it('open sea is judged on water saturation instead of the land rules', () => {
     expect(checkFrame({ ...good, meanS: 0.84, p95V: 0.5, macroV: 0.04, ratio: 0.4 }, { type: 'open-sea' })).toEqual([]);
     expect(checkFrame({ ...good, meanS: 0.39 }, { type: 'open-sea' })).toHaveLength(1);
+  });
+});
+
+describe('terrain and combat measurement', () => {
+  it('drops a whole occupied block from value and chroma but only the masked pixel from colour counts', () => {
+    const img = image(36, 18, (x) => x < 18 ? [255, 0, 0] : BLACK);
+    const mask = new Uint8Array(36 * 18);
+    mask[17] = 1;
+    const m = computeMetrics(img, { block: 18, mask });
+    expect(m.macroV).toBe(0);
+    expect(m.macroChroma).toBe(0);
+    expect(m.fracV60).toBeCloseTo(323 / 647);
+    mask[18] = 1;
+    expect(() => computeMetrics(img, { block: 18, mask })).toThrow('no unoccupied blocks');
+    expect(() => computeMetrics(img, { mask: mask.fill(1) })).toThrow('no unmasked pixels');
+  });
+
+  function fixture() {
+    const dir = mkdtempSync(join(tmpdir(), 'gfx-paired-'));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const save = (scope: string, img: RgbaImage) => writeFileSync(join(dir, `core-s2-mid-${scope}.png`), encodePng(img));
+    const json = join(dir, 'metrics.json');
+    const run = (...flags: string[]) => spawnSync(process.execPath,
+      ['tools/gfx/metrics.mjs', dir, '--json', json, '--assert', ...flags], { encoding: 'utf8' });
+    return { save, run, rows: () => JSON.parse(readFileSync(json, 'utf8')) };
+  }
+
+  it('keeps composite failures visible and labels terrain checks separately, including fully occupied frames', () => {
+    const { save, run, rows } = fixture();
+    save('canvas', image(1, 1, () => WHITE));
+    expect(run('--paired').status).toBe(1);
+    expect(run('--terrain-only').status).toBe(1);
+    save('terrain', image(1, 1, () => [255, 0, 0]));
+    expect(run().status).toBe(1);
+    expect(rows()).toMatchObject([{ scope: 'composite' }]);
+    expect(run('--terrain-only').status).toBe(0);
+    expect(rows()).toMatchObject([{ scope: 'terrain' }]);
+    const pair = run('--paired', '--summary');
+    expect(pair.status).toBe(1);
+    expect(pair.stderr).toContain('[composite, open-sea]: T1 sea S');
+    expect(pair.stdout).toContain('clear blocks');
+    expect(rows()).toMatchObject([
+      { scope: 'composite', combat: { changedFraction: 1, meanAbsDeltaV: 0, clearBlocks: 0, background: null } },
+      { scope: 'terrain' },
+    ]);
+  });
+
+  it('still fails a composite exceeding 512 rendered colours when the terrain passes', () => {
+    const { save, run } = fixture();
+    save('terrain', image(1, 1, () => [255, 0, 0]));
+    save('canvas', image(270, 360, (x, y) => [255, x % 32, y % 32]));
+    const result = run('--paired');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('[composite, open-sea]: T4 unique colours 1024 > 512');
+    expect(result.stderr).not.toContain('[terrain,');
+  });
+
+  it('reports changed-pixel value contrast and skips even partially occluded texture blocks', () => {
+    const { save, run, rows } = fixture();
+    save('terrain', image(270, 360, () => [255, 0, 0]));
+    save('canvas', image(270, 360, (x, y) => x + y === 0 ? BLACK : [255, 0, 0]));
+    expect(run('--paired').status).toBe(0);
+    expect(rows()[0].combat).toEqual({
+      changedFraction: 1 / (270 * 360), meanAbsDeltaV: 1, clearBlocks: 299, background: { macroV: 0, microV: 0 },
+    });
   });
 });
