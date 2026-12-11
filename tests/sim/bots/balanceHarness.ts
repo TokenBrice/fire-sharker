@@ -30,7 +30,7 @@ import {
 import type { PracticeBuildSnapshot } from '@content/v07SimTypes';
 import { PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
 import { stepWorld, type StepOptions } from '@sim/step';
-import { campaignSectorIndexOf, type WorldState } from '@sim/state/world';
+import { campaignSectorIndexOf, INPUT_BIT, type WorldState } from '@sim/state/world';
 import { createV07WorldInit, createWorldFromV07Init } from './campaignBots';
 import {
   HumanBotController,
@@ -242,7 +242,10 @@ function percentileSorted(sorted: readonly number[], p: number): number {
 /* Main telemetry runner                                               */
 /* ------------------------------------------------------------------ */
 
-export function runHumanTelemetry(opts: HumanRunOptions): RunTelemetry {
+export function runHumanTelemetry(
+  opts: HumanRunOptions,
+  observeInput?: (world: Readonly<WorldState>, mask: number) => void,
+): RunTelemetry {
   const registry = opts.registry ?? CONTENT_REGISTRY;
   const params: HumanBotParams = resolveHumanParams(opts.preset, opts.paramsOverride);
   const startIdx = campaignSectorIndexOf(registry, opts.startSectorId);
@@ -451,7 +454,9 @@ export function runHumanTelemetry(opts: HumanRunOptions): RunTelemetry {
 
     const prevSectorIndex = world.timeline.sectorIndex;
     const frozenStep = world.hitStopTicks > 0;
-    const mask = bot.nextInput(world, 0, registry);
+    const input = bot.nextInput(world, 0, registry);
+    const mask = opts.firePolicy === 'continuous' ? input | INPUT_BIT.FIRE : input;
+    observeInput?.(world, mask);
     stepWorld(world, mask, 0, registry, stepOpts);
 
     if (frozenStep && bossSpawnTick >= 0) curBossHitStop += 1;
