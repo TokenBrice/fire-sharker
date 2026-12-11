@@ -1217,40 +1217,43 @@ describe('Volt Wasp — W10d council fixes', () => {
     expect(missile.active, 'the released missile lands within 12 ticks').toBe(false);
   });
 
-  it('finding 1: every legal GUIDANCE mask realizes [1.00×, 1.60×] off-axis (30/60 px aside, 120/250 px ahead, 12/20 px parts, Lv 1/6)', () => {
+  describe('finding 1: every legal GUIDANCE mask realizes [1.00×, 1.60×] off-axis', () => {
     // Every legal mask owning GUIDANCE I, focused and unfocused, floor and peak, against the bare plane under the same
     // inputs. The window is 320 ticks (40 salvos of the Wasp's 8-tick cadence): a 300-tick window holds 37.5 salvos, so
     // a 2-missile Lv 1 salvo landing on either side of the window edge moves the reading by ±2.7% (the 1.57× Designator
     // peak reads 1.611× at Lv 1, 120 px, 30 px aside); an aligned window reads every cell within 0.3% of its target.
     const masks: number[] = [];
     for (let m = 1; m <= UPGRADE_MASK_ALL; m++) if ((m & G1) !== 0 && isLegalUpgradeMask(m)) masks.push(m);
-    expect(masks.length).toBeGreaterThan(20);
-    let cells = 0;
     for (const level of [1, 6] as const) {
       for (const radiusPx of [12, 20]) {
-        for (const distPx of [120, 250]) {
-          for (const dxPx of [30, 60]) {
-            for (const focused of [true, false]) {
-              const cell: BossCell = { dxPx, distPx, radiusPx, level, focused, conditionBps: null, warmTicks: 120, measureTicks: 320 };
-              const bare = bossCellDamage(0, cell);
-              expect(bare).toBeGreaterThan(0);
-              for (const mask of masks) {
-                const twoState = floorOf(mask) !== peakOf(mask);
-                for (const conditionBps of twoState ? [0, 10_000] : [10_000]) {
-                  const ratio = bossCellDamage(mask, { ...cell, conditionBps }) / bare;
-                  const label = `Lv ${level} r${radiusPx} @${distPx}px dx${dxPx} ${focused ? 'FOCUS' : 'free'} 0b${mask.toString(2).padStart(9, '0')} c${conditionBps} ratio ${ratio.toFixed(3)}`;
-                  expect(ratio, label).toBeGreaterThanOrEqual(1.0);
-                  expect(ratio, label).toBeLessThanOrEqual(1.6);
-                  cells += 1;
+        it(`Lv ${level}, ${radiusPx} px parts, both distances, offsets and Focus states`, () => {
+          expect(masks.length).toBeGreaterThan(20);
+          let cells = 0;
+          for (const distPx of [120, 250]) {
+            for (const dxPx of [30, 60]) {
+              for (const focused of [true, false]) {
+                const cell: BossCell = { dxPx, distPx, radiusPx, level, focused, conditionBps: null, warmTicks: 120, measureTicks: 320 };
+                const bare = bossCellDamage(0, cell);
+                expect(bare).toBeGreaterThan(0);
+                for (const mask of masks) {
+                  const twoState = floorOf(mask) !== peakOf(mask);
+                  for (const conditionBps of twoState ? [0, 10_000] : [10_000]) {
+                    const ratio = bossCellDamage(mask, { ...cell, conditionBps }) / bare;
+                    const label = `Lv ${level} r${radiusPx} @${distPx}px dx${dxPx} ${focused ? 'FOCUS' : 'free'} 0b${mask.toString(2).padStart(9, '0')} c${conditionBps} ratio ${ratio.toFixed(3)}`;
+                    expect(ratio, label).toBeGreaterThanOrEqual(1.0);
+                    expect(ratio, label).toBeLessThanOrEqual(1.6);
+                    cells += 1;
+                  }
                 }
               }
             }
           }
-        }
+          // Each of the four level/radius pairs covers a quarter of the original matrix.
+          expect(cells).toBeGreaterThan(1_000 / 4);
+        }, 300_000);
       }
     }
-    expect(cells).toBeGreaterThan(1_000);
-  }, 300_000);
+  });
 
   it('finding 2: a beacon lock is released the moment the beacon leaves the missile’s reach, and the missile reacquires', () => {
     const rig = makeRig(G1 | G2 | G3);
