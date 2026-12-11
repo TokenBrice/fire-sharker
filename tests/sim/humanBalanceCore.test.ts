@@ -12,7 +12,7 @@ import { bossFightStats, clearCount, gateSeeds, runGateCampaign } from './bots/h
 
 /**
  * Core boss timeouts (7_200 t = 120 s, sized by v0.9 e3) keep >= 35% headroom over every plane's mean `average` fight.
- * v0.9 f1: Classic's ×1.4 rule does not hold on Core: the measured worst mean is Cyan Shrike S6 86.6 s (12 seeds),
+ * v0.9 f1: Classic's ×1.4 rule does not hold on Core: the measured worst mean is Cyan Shrike S6 86.6 s (12 seeds; balance-v5: 86.8 s),
  * ×1.39 under the timeout, so the rule is tightened 1.25 -> 1.35 rather than raised to 1.4.
  */
 const CORE_TIMEOUT_HEADROOM = 1.35;
@@ -34,10 +34,14 @@ describe('v0.9 b1 — Core human-bot smoke gate (skilled Fire Shark, 1 seed)', (
  * Wasp 23 / Torch 20). Floors = measured −3 seeds, mean floor ≈ measured −18 pp, spread cap = measured +2 seeds.
  */
 const CORE_GATES = {
-  /** v0.9 f1 (Wasp boss multiplier removed): Wasp measures 9/12 (20/24 on 24 seeds), so its floor is re-set 8 -> 9 − 3 = 6. */
-  averageFloor: { wpn_flamer: 7, wpn_beam: 7, wpn_spread: 4, wpn_seeker: 6, wpn_flame: 6 } as Record<string, number>,
-  averageMeanMin: 0.6,
-  averageSpreadMax: 0.5,
+  /**
+   * v0.9 f1 (Wasp boss multiplier removed): Wasp measures 9/12 (20/24 on 24 seeds), so its floor is re-set 8 -> 9 − 3 = 6.
+   * balance-v5 (D-078, T0 HP cut + plane parity): FS 9 / Lancer 12 / Shrike 9 / Wasp 12 / Torch 11 (48 seeds: 39 / 43 / 40 /
+   * 47 / 43; mean 88%, spread 25 pp). Floors = measured −3, mean floor ≈ measured −18 pp, spread cap = measured +2 seeds.
+   */
+  averageFloor: { wpn_flamer: 6, wpn_beam: 9, wpn_spread: 6, wpn_seeker: 9, wpn_flame: 8 } as Record<string, number>,
+  averageMeanMin: 0.7,
+  averageSpreadMax: 0.42,
   /** `skilled` 6 seeds per plane, measured 6/6 on every plane (12/12 at 12 seeds). */
   skilledSeeds: 6,
   skilledFloor: 5,
@@ -55,7 +59,7 @@ if (process.env.HUMAN_BALANCE_GATES === '1') {
       return runs;
     };
 
-    it('average per-plane 12-seed clear floors (now including Volt Wasp), 5-plane mean >= 60%, parity spread <= 50 pp', { timeout: 1_800_000 }, () => {
+    it('average per-plane 12-seed clear floors (now including Volt Wasp), 5-plane mean >= 70%, parity spread <= 42 pp', { timeout: 1_800_000 }, () => {
       const rates: number[] = [];
       for (const weaponId of ALL_WEAPONS) {
         const clears = clearCount(averageRuns(weaponId));

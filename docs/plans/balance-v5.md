@@ -21,6 +21,11 @@ Owner feedback: Classic was cleared only with the HG-9 Torch Bulwark after many 
 | **v5 package, Core (48 seeds)** | 38 | 41 | 38 | 41 | 47 |
 | **v5 package, Classic (48 seeds)** | 47 | 46 | 46 | 46 | 47 |
 | v5 mean boss fight, Core / Classic (s) | 55 / 40 | 57 / 40 | 50 / 36 | 62 / 52 | 37 / 31 |
+| **Shipped, Core (48 seeds, §9)** | 43 | 39 | 43 | 40 | 47 |
+| **Shipped, Classic (48 seeds, §9)** | 48 | 48 | 46 | 45 | 48 |
+| Shipped mean boss fight, Core / Classic (s) | 55 / 40 | 57 / 40 | 46 / 33 | 67 / 56 | 37 / 31 |
+
+The "v5 package" rows are the research package (Shrike ×1.3, Lancer speed only). The shipped rows are the integrated tree: Shrike ×1.15 plus Lv 4–6 pellet hitboxes ×1.5, Lancer ×1.10 damage plus speed (§3.2, §9).
 
 `main` reproduces the owner's experience. Torch leads, the Shrike is the weakest, and Core is much harder than Classic. Deaths cluster in Core S5–S6 and Classic C8/C10 **stages**, not bosses.
 
@@ -61,7 +66,7 @@ Threat ranks keep their current scaling. Adding enemy density or speed at higher
 
 | Plane | Change | Why |
 | --- | --- | --- |
-| FS-2 Cyan Shrike `wpn_spread` | Every emitter's `damageSub` **×1.15**, Lv 1–6 | It was the weakest on stages and bosses. ×1.2 and ×1.3 both measured at parity, but with the Lancer change and the HP cut the 12 s analytic floor (D-076) binds first: ×1.25 computes 11.10 s at the Classic C2 co-op peak, ×1.15 computes 12.07 s. See §5.3 for the measured-uptime finding that would allow more |
+| FS-2 Cyan Shrike `wpn_spread` | Every emitter's `damageSub` **×1.15**, Lv 1–6; Lv 4–6 chevron and crescent `hitboxRadiusFx` **×1.5** | It was the weakest on stages and bosses. ×1.2 and ×1.3 both measured at parity, but with the Lancer change and the HP cut the 12 s analytic floor (D-076) binds first: ×1.25 computes 11.10 s at the Classic C2 co-op peak, ×1.15 computes 12.07 s. See §5.3 for the measured-uptime finding that would allow more. At ×1.15 the integrated sweep measured Core 35/48, Classic 42/48, so the hitboxes carry the rest: its gap is landing hits at the boss standoff, and hitboxes are outside the analytic model. ×1.5 measured Core 40/48, Classic 45/48; ×2.0 bought nothing more (40 / 44) |
 | Fire Shark `wpn_flamer` | Every emitter's `damageSub` **×1.15** | Closes the boss-time gap (Core 65 → 57 s). Stage play was already fine |
 | PL-7 Prism Lancer `wpn_beam` | `moveSpeedFx` **672 → 736** (Focus 336 → 368), tying the Shrike as fastest; every emitter's `damageSub` **×1.10** | Its gap is coverage by travel and survival, so speed carries the fix. The owner accepts the Lancer outperforming on bosses (the most focused weapon); ×1.10 with +10% speed measured 22/24 Core, 23/24 Classic, 46 s bosses (24 seeds) |
 
@@ -94,10 +99,9 @@ Measured effect: neutral to slightly positive (Shrike alone at ×1.0: 20/48, the
 
 ## 5. Making it the last rebalance: live parity gate
 
-1. Re-baseline `humanBalance.test.ts` / `humanBalanceCore.test.ts` (`HUMAN_BALANCE_GATES=1`) on the v5 tree, with 48 seeds:
-   - per-plane clear floor = measured − 4 seeds;
+1. Re-baseline `humanBalance.test.ts` / `humanBalanceCore.test.ts` (`HUMAN_BALANCE_GATES=1`) on the v5 tree. They stay at 12 seeds (the 48-seed version would take about an hour serially), with floors = measured − 3 seeds and a tighter Core spread cap (50 → 42 pp). The 48-seed parity targets belong to the sweep:
    - the four non-Wasp planes within a **12 pp** band;
-   - per-plane mean boss fight within **±25% of the Torch's**.
+   - per-plane mean boss fight within **±25% of the Torch's** (the Lancer may be faster; the Shrike misses this, §9).
 2. Add the parity sweep to [docs/verification.md](../verification.md) as **mandatory for any change** to weapons, chassis, Overhaul values, enemy HP or waves, with the exact command. A 15-way parallel run takes about 15 minutes. The research harness is kept in `agents/balance-v5/`; the plan is to promote it to `scripts/balance-sweep.mjs`.
 3. **Measured uptime (owner decision pending).** `WEAPON_UPTIME_FACTOR` in `tests/sim/helpers/ttkEnvelope.ts` assumes 0.31 for every ballistic plane and 0.44 for the Wasp. The realized boss uptimes of bare Lv 6 builds with the `average` bot (about 175 fights each) are: beam 0.353, flame 0.248, flamer 0.274, **spread 0.197** (median 0.207), seeker 0.611.
    - Recalibrating every plane to these values breaks the hard 70 s ceiling at T5: Torch S2 70.7 s, Shrike C2 73.1 s.
@@ -129,3 +133,16 @@ The integrator re-freezes, re-runs the 48-seed parity sweep on the exact commit,
 | C — gates | Opus (integrator) | `balance-v5` | §5, after both merge |
 
 Integration (Opus) merges VT, re-freezes once on the integrated SHA, runs the 48-seed sweep, re-baselines gates and runs `pnpm verify:v1`.
+
+## 9. Integration record (2026-12-11)
+
+- Branch `balance-v5`: `209092f` content and sim, `bc706a0` merged the Vector Thrusters seat (`2a7ced9`, GLM-5.4), `f943830` re-freeze, `25840dd` Refit draw re-pins plus `balance:sweep`, D-078 and the verification mandate, `60e719d` the Shrike hitboxes plus a second re-freeze.
+- Phantom Echo's icon moved to the unused `sys_ord_score_emp` art, so Vector Thrusters gets its v0.7 thruster icon back.
+- Re-pinned because of the HP cut:
+  - pre-boss dead-air caps in `pacingInvariants`. Measured worst: S1 24.05%, S2 18.17%, S3 26.94%, S4 21.73%, S5 11.13%, S6 11.16%. No empty stretch reaches 180 t (worst 141 t);
+  - the S5/S6 baseline minimum in `campaignClear`, now 9,600 t (worst 9,883 t);
+  - the Classic mini-boss par-TTK floor, 1.2 → 1.1 s (the Shrike's full point-blank fan takes the C6 tank in 1.12 s).
+- Parity sweep (`pnpm balance:sweep -- --seeds 48`, `average`): see the shipped rows in §2. The non-Wasp clear spread is 8 pp in Core (39–43) and 6 pp in Classic (45–48), inside the 12 pp target.
+- Boss fights: the Lancer is fastest after the Wasp, as the owner allowed. The **Shrike stays slow on bosses** (Core 67 s against the Torch's 55 s, Classic 56 against 40) and so misses the ±25% target. The 12 s analytic floor caps its damage (§5.3), and that is the owner's call.
+- The human gates (`HUMAN_BALANCE_GATES=1`) were re-baselined on this tree, using the first 12 seeds of the sweep (§5.1). The Fire Shark Classic boss bands moved with its ×1.15 (C10 mean 65 → 55.6 s).
+

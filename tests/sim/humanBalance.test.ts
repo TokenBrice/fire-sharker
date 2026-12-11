@@ -10,7 +10,8 @@
  *  - v0.9 b1 gates: a default-on 2-seed Classic boss fight-length gate (~15 s), and opt-in Classic gates
  *    (`HUMAN_BALANCE_GATES=1`, ~15 min serial: clear-rate floors, parity spread, boss timeout headroom). The Core twin
  *    lives in `humanBalanceCore.test.ts` so the two opt-in halves run in parallel workers.
- *    Thresholds: re-measured on the v0.9 c1 tree (`agents/graphics-review/v09/c1/REPORT.md`) minus an explicit margin.
+ *    Thresholds: re-measured on the v0.9 c1 tree (`agents/graphics-review/v09/c1/REPORT.md`) minus an explicit margin,
+ *    then on the balance-v5 tree (`pnpm balance:sweep`, docs/plans/balance-v5.md §5).
  */
 import { describe, expect, it } from 'vitest';
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';
@@ -127,19 +128,21 @@ const TIMEOUT_HEADROOM = 1.4;
  * (stage targets >= 16 px ahead) over 96 seeds (`agents/graphics-review/v09/c1/REPORT.md` §11): 48-seed means
  * 40.3 / 50.3 / 43.8 / 40.7 / 44.3 / 44.5, single fights 28.1–61.0. Single band = measured ± ~2 s; mean band = −6 / +6 s.
  */
-const CLASSIC_FS_C4_C9_SINGLE_BAND_SEC = { min: 26, max: 63 } as const;
-const CLASSIC_FS_C4_C9_MEAN_BAND_SEC = { min: 35, max: 56 } as const;
+// balance-v5 (Fire Shark ×1.15, D-078), 48 seeds: means 39.4 / 48.0 / 37.8 / 35.7 / 38.0 / 42.6, single fights 27.9–55.1.
+const CLASSIC_FS_C4_C9_SINGLE_BAND_SEC = { min: 26, max: 58 } as const;
+const CLASSIC_FS_C4_C9_MEAN_BAND_SEC = { min: 30, max: 54 } as const;
 /**
  * v0.9 c1 (owner call): the 3-phase C10 finale is sized by fight length, target ~65 s for `average` Fire Shark. Measured
  * (corrected bot, 96 seeds) at `bossHpMultBps` 22_300: mean 65.1 s (48-seed mean 65.3 s), single fights 48.6–76.6 s.
  * v0.9 g1: quad turret moved off the core's column, HP 26_700: mean 65.1 s (96 seeds), single fights 58.7–74.1 s — the bands hold.
  * Single-fight band = measured ± ~2.5 s; mean band = measured −6 / +6 s.
  */
-const CLASSIC_FS_C10_SINGLE_BAND_SEC = { min: 46, max: 79 } as const;
-const CLASSIC_FS_C10_MEAN_BAND_SEC = { min: 60, max: 72 } as const;
+// balance-v5 (Fire Shark ×1.15 against the unchanged finale), 48 seeds: mean 55.6 s, single fights 46.0–61.3 s.
+const CLASSIC_FS_C10_SINGLE_BAND_SEC = { min: 43, max: 64 } as const;
+const CLASSIC_FS_C10_MEAN_BAND_SEC = { min: 50, max: 62 } as const;
 
 describe('v0.9 b1/c1 — Classic boss fight length gate (average Fire Shark, 2 seeds)', () => {
-  it('seeds 101 / 202 reach C10: every Classic boss dies with >= 40% timeout headroom, C4–C9 sit in [26, 63] s, C10 in [46, 79] s', { timeout: 120_000 }, () => {
+  it('seeds 101 / 202 reach C10: every Classic boss dies with >= 40% timeout headroom, C4–C9 sit in [26, 58] s, C10 in [43, 64] s', { timeout: 120_000 }, () => {
     // Seeds chosen because both runs fight all 9 bosses (c1 corrected bot: C2–C9 37–52 s, C10 61.3 / 67.6 s, 0 timeouts).
     // Overhauls v3 W8d (bot holds FOCUS in boss fights where a FOCUS-family card's focused volley reaches): 404 Victory,
     // C2–C9 24.4–55.0 s, C10 69.0 s; 505 now dies in the C10 stage (C2–C9 24.8–60.9 s). Without Focus the Dragon
@@ -184,8 +187,9 @@ const CLASSIC_GATES = {
   /**
    * `average` 12-seed clears, c1 corrected bot FS 12 / Lancer 12 / Shrike 11 / Wasp 11 / Torch 11. v0.9 f1 (Wasp boss
    * multiplier removed): FS 12 / Lancer 12 / Shrike 12 / Wasp 12 / Torch 11; the Wasp floor is re-set to 12 − 3 = 9.
+   * balance-v5 (D-078): FS 12 / Lancer 12 / Shrike 10 / Wasp 12 / Torch 12 (48 seeds: 48 / 46 / 45 / 48 / 48).
    */
-  averageFloor: { wpn_flamer: 9, wpn_beam: 9, wpn_spread: 8, wpn_seeker: 9, wpn_flame: 8 } as Record<string, number>,
+  averageFloor: { wpn_flamer: 9, wpn_beam: 9, wpn_spread: 7, wpn_seeker: 9, wpn_flame: 9 } as Record<string, number>,
   /**
    * 5-plane `average` mean. The intended cap is 0.95 (inclusive; the r1 review put it back from c1's 0.98), but the
    * f1 tree measures 59/60 (98.3%), so the cap sits at the measured value with no margin (rounded up only past float error).
@@ -233,7 +237,7 @@ if (process.env.HUMAN_BALANCE_GATES === '1') {
       expect(Math.max(...rates) - Math.min(...rates)).toBeLessThanOrEqual(CLASSIC_GATES.averageSpreadMax);
     });
 
-    it('average: 0 boss timeouts, every plane mean fight keeps >= 40% timeout headroom, Fire Shark C4–C9 means in [35, 56] s, C10 in [60, 72] s', { timeout: 1_800_000 }, () => {
+    it('average: 0 boss timeouts, every plane mean fight keeps >= 40% timeout headroom, Fire Shark C4–C9 means in [30, 54] s, C10 in [50, 62] s', { timeout: 1_800_000 }, () => {
       for (const weaponId of ALL_WEAPONS) {
         for (const st of bossFightStats(averageRuns(weaponId))) {
           const label = `${weaponId} ${st.bossId} mean ${st.meanSec.toFixed(1)} s (n ${st.fights})`;
