@@ -45,10 +45,12 @@ import {
   V8PlaneBay,
   V8TitleHeroBackdrop,
   V8TitleLogo,
+  v8PlaneSpriteUrl,
   markV8AttractDismissed,
   shouldStartV8Attract,
 } from './V8TitleStage'; // g9 + q1
 import { useTouchLayout } from '../useTouchLayout';
+import '../styles/touchDeck.css';
 
 export interface WeaponSelectOverlayProps {
   readonly openOnline?: () => void;
@@ -75,6 +77,14 @@ const SORTIE_KINDS: readonly { readonly kind: FlightDeckKind; readonly label: st
 ];
 
 export const THREAT_BADGE_TOTAL = 30;
+const TOUCH_FLIGHT_GUIDE: Record<WeaponId, { name: string; tip: string }> = {
+  wpn_seeker: { name: 'WASP', tip: 'Stay back. Let seekers track targets.' },
+  wpn_beam: { name: 'LANCER', tip: 'Line up and hold the beam on target.' },
+  wpn_spread: { name: 'SHRIKE', tip: 'Dive close to land the whole spread.' },
+  wpn_flamer: { name: 'SHARK', tip: 'Sweep flames across the formation.' },
+  wpn_flame: { name: 'TORCH', tip: 'Get close and keep the heat on.' },
+};
+
 const DECK_COUNT = WEAPON_PLANE_ORDER.length;
 const NO_SOURCES: readonly NavInputSource[] = [NO_INPUT];
 
@@ -146,6 +156,8 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
   const [useLastBuild, setUseLastBuild] = useState(false);
   const [kitSel, setKitSel] = useState<KitSel>({ p1: {}, p2: {} });
   const touch = useTouchLayout();
+  const touchDeck = touch && !coop;
+  const showThreatPicker = !touchDeck || maxThreat > 0;
   const [soloPick, setSoloPick] = useState<number>(() => Math.max(0, WEAPON_PLANE_ORDER.indexOf(profile.lastP1Weapon)));
   const [p1InDeck, setP1InDeck] = useState(() => !hasCheckpoint);
   const [hover, setHover] = useState<number | null>(null);
@@ -256,7 +268,9 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
   items.push({ key: 'campaign:classic', zone: 'campaign' });
   items.push({ key: 'sub:arcade', zone: 'submode' });
   if (kind === 'campaign') {
-    for (const def of THREAT_RANKS) items.push({ key: `sub:threat:${def.rank}`, zone: 'submode' });
+    if (showThreatPicker) {
+      for (const def of THREAT_RANKS) items.push({ key: `sub:threat:${def.rank}`, zone: 'submode' });
+    }
   } else if (kind === 'drop_in') {
     for (const def of DROP_IN_ACTS) items.push({ key: `sub:act:${def.act}`, zone: 'submode' });
   } else if (practiceBoss !== null) {
@@ -509,7 +523,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
       data-sortie-kind={kind}
       data-p1-in-deck={coop && p1InDeck ? 'true' : 'false'}
     >
-      <div className="fs-frame fs-title-frame fs-fd-frame" ref={containerRef} data-testid="flight-deck">
+      <div className={cx('fs-frame fs-title-frame fs-fd-frame', touchDeck && 'fs-touch-deck')} ref={containerRef} data-testid="flight-deck">
         <V8TitleHeroBackdrop />
         <i className="fs-frame-corner is-tl" aria-hidden="true" />
         <i className="fs-frame-corner is-tr" aria-hidden="true" />
@@ -659,7 +673,12 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
               <Icon name={arcadePure ? 'lock' : 'powerUp'} size={11} /> ARCADE PURE {arcadePure ? 'ON' : 'OFF'}
             </NavButton>
 
-            {kind === 'campaign' && (
+            {kind === 'campaign' && !showThreatPicker && (
+              <span className="fs-sortie-sub-info fs-threat-locked" data-testid="threat-rank-info">
+                <Icon name="lock" size={12} /> CLEAR CORE S6 FOR THREAT 1–5
+              </span>
+            )}
+            {kind === 'campaign' && showThreatPicker && (
               <>
                 <span className="fs-readout-label">THREAT</span>
                 <div className="fs-sortie-sub-pills">
@@ -819,7 +838,28 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
           aria-label="Aircraft"
           {...(coop ? deck.getContainerProps() : {})}
         >
+          {touchDeck && (
+            <div className="fs-aircraft-strip" role="group" aria-label="Choose aircraft" data-testid="touch-deck-strip">
+              {WEAPON_PLANE_ORDER.map((id, i) => (
+                <div key={id} className={`hue-${WEAPON_HUE[id]}`} data-testid={`plane-card-${id}`} data-weapon={id}>
+                  <NavButton
+                    nav={itemNav(`deck:${id}`)}
+                    testId={`weapon-${id}`}
+                    className="fs-touch-plane"
+                    pressed={id === p1Weapon}
+                    controls="touch-deck-detail"
+                    onActivate={() => onDeckActivate(i)}
+                    ariaLabel={`Select ${WEAPON_PLANES[id].displayName}`}
+                  >
+                    <img src={v8PlaneSpriteUrl(id, 'p1')} alt="" width={46} height={48} draggable={false} />
+                    {TOUCH_FLIGHT_GUIDE[id].name}
+                  </NavButton>
+                </div>
+              ))}
+            </div>
+          )}
           {WEAPON_PLANE_ORDER.map((id, i) => {
+            if (touchDeck && id !== p1Weapon) return null;
             const p1Here = coop ? deck.state.p1.index === i : soloPick === i;
             const p2Here = coop && deck.state.p2.index === i;
             const p1Locked = coop && deck.state.p1.confirmed && deck.state.p1.choice === i;
@@ -827,14 +867,14 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
             return (
               <PlaneCard
                 key={id}
-                touch={touch && !coop}
+                touch={touchDeck}
                 weaponId={id}
                 index={i}
                 coop={coop}
                 dualProps={coop ? deck.getItemProps(i) : null}
                 nav={itemNav(`deck:${id}`)}
                 focused={!coop && focusedIndex === i}
-                active={(!coop && focusedIndex === i) || hover === i || (coop && (p1Here || p2Here))}
+                active={touchDeck || (!coop && focusedIndex === i) || hover === i || (coop && (p1Here || p2Here))}
                 p1Here={p1Here}
                 p2Here={p2Here}
                 p1Locked={p1Locked}
@@ -1020,18 +1060,12 @@ function PlaneCard(p: {
       )}
       data-weapon={id}
       data-saved-build={p.hasSavedBuild ? 'true' : undefined}
-      data-testid={`plane-card-${id}`}
+      id={p.touch ? 'touch-deck-detail' : undefined}
+      data-testid={p.touch ? 'touch-deck-detail' : `plane-card-${id}`}
       aria-label={plane.displayName}
       onPointerEnter={() => p.onHover(true)}
       onPointerLeave={() => p.onHover(false)}
     >
-      {p.touch && (
-        <NavButton nav={p.nav} testId={`weapon-${id}`} className="fs-touch-plane"
-          pressed={p.p1Here} onActivate={p.onActivate} ariaLabel={`Select ${plane.displayName}`}>
-          <span>{plane.callsign.toUpperCase()}</span>
-          <span>{p.p1Here ? 'SELECTED' : plane.pillarLabel}</span>
-        </NavButton>
-      )}
       <header className="fs-wcard-head">
         <span className="fs-wcard-idx">{String(p.index + 1).padStart(2, '0')}</span>
         <span className="fs-wcard-titles">
@@ -1046,6 +1080,9 @@ function PlaneCard(p: {
           REACH {reachPct}%
         </span>
       </header>
+      {p.touch && (
+        <p className="fs-flight-tip" role="status" data-testid="touch-deck-tip">{TOUCH_FLIGHT_GUIDE[id].tip}</p>
+      )}
       <div className="fs-plane-visual">
         {p.coop && (p.p1Here || p.p2Here) && (
           <span className="fs-plane-cursors" aria-hidden="true">
