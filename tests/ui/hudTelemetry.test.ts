@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import type { GameActions, HudSnapshot } from '@app/hudStore';
+import { CombatFrame } from '@ui/hud/CombatFrame';
+import { PRECISION_DODGE_DESC } from '@ui/format';
+import { useTouchLayout } from '@ui/useTouchLayout';
+import { createHudFixture, createPilotHudFixture } from './hudFixture';
+
+vi.mock('@ui/useTouchLayout', () => ({ useTouchLayout: vi.fn(() => false) }));
+
+function frame(patch: Partial<HudSnapshot>) {
+  const root = document.createElement('div');
+  root.innerHTML = renderToStaticMarkup(createElement(CombatFrame, {
+    snapshot: createHudFixture({ screen: 'combat', ...patch }),
+    actions: {} as GameActions,
+    canvasMountRef: { current: null },
+  }));
+  return root;
+}
+
+describe('Combat telemetry', () => {
+  it.each([
+    [24, 0, '24/30'],
+    [24, 1, '24/30'],
+    [30, 1, '30/75'],
+    [54, 1, '54/75'],
+    [54, 2, 'MAX'],
+    [75, 2, 'MAX'],
+  ] as const)('shows %i medals with %i shared extends', (rawMedals, extendsAwarded, expected) => {
+    const pips = frame({ rawMedals, extendsAwarded }).querySelector('[data-testid="hud-extends"]');
+    expect(pips?.parentElement?.textContent).toContain('1UP · MEDALS ' + expected);
+    expect(pips?.querySelectorAll('i.on')).toHaveLength(extendsAwarded);
+  });
+
+  it.each([true, false])('keeps the C3 hatch optional with guard active = %s', guarded => {
+    const root = frame({
+      boss: {
+        ...createHudFixture().boss,
+        active: true,
+        bossId: 'boss_c3_battleship',
+        armorActive: true,
+        aliveHardpoints: guarded ? 2 : 1,
+        cores: [{ id: 'boss_c3_battleship_core', hpPct: 0, armorActive: guarded }],
+        parts: [
+          { id: 'boss_c3_battleship_core', role: 'core', label: 'CORE', armorGroup: 0, state: 'alive', hpPct: 0 },
+          { id: 'boss_c3_battleship_flak_fl', role: 'turret', label: 'FL', armorGroup: 0, state: guarded ? 'alive' : 'destroyed', hpPct: guarded ? 50 : 0 },
+          { id: 'boss_c3_battleship_hatch', role: 'hardpoint', label: 'HATCH', armorGroup: 1, state: 'alive', hpPct: 100 },
+        ],
+      },
+    });
+    expect(root.querySelector('.is-optional')?.textContent).toBe('OPT HATCH');
+    expect(root.querySelector('.fs-boss-hp')?.getAttribute('data-armor')).toBe(guarded ? 'active' : 'broken');
+    expect(root.querySelector('[data-testid="boss-armor"]')?.textContent).toBe(guarded ? 'ARMOR ACTIVE' : 'ARMOR BROKEN!');
+    expect(root.querySelector('[aria-label="FL guards core 1"]') !== null).toBe(guarded);
+  });
+
+  it('distinguishes a destroyed twin from an open core even with a surviving mount', () => {
+    const root = frame({
+      boss: {
+        ...createHudFixture().boss,
+        active: true,
+        bossId: 'boss_s4_twin_leviathan',
+        cores: [
+          { id: 'boss_s4_twin_leviathan_core_l', hpPct: 0, armorActive: true },
+          { id: 'boss_s4_twin_leviathan_core_r', hpPct: 60, armorActive: false },
+        ],
+        parts: [
+          { id: 'boss_s4_twin_leviathan_core_l', role: 'core', label: 'L', armorGroup: 0, state: 'destroyed', hpPct: 0 },
+          { id: 'boss_s4_twin_leviathan_core_r', role: 'core', label: 'R', armorGroup: 1, state: 'alive', hpPct: 60 },
+          { id: 'boss_s4_twin_leviathan_turret_rl', role: 'turret', label: 'RL', armorGroup: 0, state: 'alive', hpPct: 50 },
+        ],
+      },
+    });
+    expect(root.querySelector('.fs-core-states')?.textContent).toContain('1 DOWN');
+    expect(root.querySelector('.fs-core-states')?.textContent).toContain('2 OPEN');
+    expect(root.querySelector('.is-optional')?.textContent).toBe('OPT RL');
+  });
+
+  it('shows medal progress and the applied Focus state on touch', () => {
+    for (const focusHeld of [true, false]) {
+      vi.mocked(useTouchLayout).mockReturnValueOnce(true);
+      const root = frame({ rawMedals: 54, pilots: [createPilotHudFixture(0, { focusHeld }), createPilotHudFixture(1)] });
+      const progress = root.querySelector('.fs-touch-progress');
+      expect(progress?.textContent).toContain('1UP · MEDALS 54/75');
+      expect(progress?.textContent).toContain(focusHeld ? 'FOCUS ON' : 'TAP FOCUS');
+    }
+  });
+
+  it('explains Focus inputs, base movement, core visibility and refit effects', () => {
+    expect(PRECISION_DODGE_DESC).toMatch(/Hold on keyboard or gamepad.*Tap Focus to toggle on touch/);
+    expect(PRECISION_DODGE_DESC).toContain('Focus halves base speed and shows your core. Refits can change your fire.');
+  });
+});

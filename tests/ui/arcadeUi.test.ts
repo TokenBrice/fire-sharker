@@ -846,6 +846,8 @@ describe('viz + settings helpers', () => {
     expect(s4Html).toContain('tone-amber fs-boss-hp is-armored');
     expect(s4Html).toContain('tone-crimson fs-boss-hp is-exposed');
     expect(s4Html).toContain('data-testid="boss-armor"');
+    expect(s4Html).toContain('1 ARMOR');
+    expect(s4Html).toContain('2 OPEN');
 
     // Mode badges: Drop-In shows its Act, Arcade Pure shows its badge, a plain Threat-0 campaign shows neither.
     const coopBase = createHudFixture({

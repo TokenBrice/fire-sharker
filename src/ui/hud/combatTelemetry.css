@@ -1,0 +1,22 @@
+.fs-core-states {
+  display: inline-flex;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.fs-boss-strip .fs-hardpoint.is-up.is-optional {
+  color: #baf5ff;
+  background: #143747;
+  box-shadow: none;
+  white-space: nowrap;
+}
+
+.fs-touch-hud-stats .fs-touch-progress {
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--v8-brass-4);
+}
+
+.fs-touch-progress [data-focus='on'] {
+  color: #5be7ff;
+}

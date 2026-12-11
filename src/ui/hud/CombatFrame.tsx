@@ -12,7 +12,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } fro
 import type { BossHudSnapshot, GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { RENDER_H, RENDER_W, type DisplayScaleMode } from '@content/display';
 import { STRINGS_EN } from '@content/strings.en';
-import { pIconsRequiredForNextTier } from '@sim/constants';
+import { MAX_EXTENDS_PER_SORTIE, pIconsRequiredForNextTier } from '@sim/constants';
 import type { WeaponId } from '@content/types';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
 import { CLASSIC_SECTOR_ORDER } from '@content/classic';
@@ -26,6 +26,7 @@ import {
   formatMultiplier,
   formatScore,
   formatSeconds,
+  medalProgress,
   nextLevelHint,
   pilotStatusLabel,
   pipStates,
@@ -40,6 +41,7 @@ import { BezelBadges } from './BezelBadges';
 import { V8WingCabinet, resolveActiveBossDossier } from './V8WingCabinet'; // p6 (#18) + R2-1C
 import { activeOverlay } from '../overlays/visibility';
 import '../styles/r2Presentation.css';
+import './combatTelemetry.css';
 import { TouchControls } from './TouchControls';
 import { fittedActiveModule, formatBombStock } from './activeModule';
 import { useTouchLayout } from '../useTouchLayout';
@@ -51,7 +53,6 @@ export interface CombatFrameProps {
   readonly children?: ReactNode;
 }
 
-const MAX_EXTENDS = 2;
 /** Level-up delta badge lifetime in sim ticks (frozen while paused). */
 export const LEVEL_UP_FLASH_TICKS = 150;
 /** Fresh power-pip bloom lifetime in sim ticks (~320 ms at 60 Hz). */
@@ -59,7 +60,6 @@ export const PIP_FRESH_TICKS = 20;
 /** Level-badge punch lifetime in sim ticks (~400 ms at 60 Hz). */
 export const LEVEL_PUNCH_TICKS = 24;
 const MAX_SHIP_PIPS = 6;
-const HARDPOINT_LABELS = ['FL', 'FR', 'RL', 'RR'] as const;
 const VFX_COVERAGE_BUDGET_PCT = 35;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -297,8 +297,8 @@ function ScoreBlock({ s, part }: { readonly s: HudSnapshot; readonly part: 'all'
             </div>
           )}
           <div className="fs-readout">
-            <span className="fs-readout-label">{STRINGS_EN.hud.extend}S</span>
-            <Pips states={pipStates(s.extendsAwarded, MAX_EXTENDS)} tone="emerald" label="Extends" testId="hud-extends" />
+            <span className="fs-readout-label">1UP · MEDALS {medalProgress(s.rawMedals, s.extendsAwarded)}</span>
+            <Pips states={pipStates(s.extendsAwarded, MAX_EXTENDS_PER_SORTIE)} tone="emerald" label="Extends" testId="hud-extends" />
           </div>
         </>
       )}
@@ -637,8 +637,14 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
   }
   const hpPct = ratioPercent(boss.coreHpSub, boss.coreMaxHpSub);
   const nonCoreParts = boss.parts.filter((part) => part.role !== 'core');
-  const total = Math.max(boss.totalHardpoints, HARDPOINT_LABELS.length);
-  const fallbackAlive = boss.hardpointsAlive ?? pipStates(boss.aliveHardpoints, total);
+  const cores = boss.cores.map(core => {
+    const part = boss.parts.find(candidate => candidate.id === core.id);
+    // HP rounds down to 0% even while the last sliver of a core is alive.
+    const destroyed = part?.state === 'destroyed';
+    return { ...core, destroyed, armored: !destroyed && core.armorActive, group: part?.armorGroup };
+  });
+  const split = cores.length > 1;
+  const armored = cores[0]?.armored ?? boss.armorActive;
   const remaining = Math.max(0, boss.timeoutTicks - boss.elapsedTicks);
   const urgent = remaining <= 15 * 60;
   // a6: settle the in-playfield boss bar after entrance so it never hides large boss art (flag-gated in CSS)
@@ -685,21 +691,29 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
       <div className="fs-boss-row">
         <span className="fs-boss-name">{(STRINGS_EN.bosses[boss.bossId]?.name ?? boss.bossId).toUpperCase()}</span>
         <span className="fs-boss-phase">PH {boss.phaseIndex + 1}</span>
-        {boss.cores.length > 1 ? (
-          boss.cores.map((core, idx) => (
+        {split ? (
+          cores.map((core, idx) => (
             <Gauge
               key={core.id}
               percent={core.hpPct}
-              tone={core.armorActive ? 'amber' : 'crimson'}
+              tone={core.armored ? 'amber' : 'crimson'}
               segments={15}
-              label={`Boss core ${idx + 1} HP (${core.armorActive ? 'armored' : 'exposed'})`}
-              className={cx('fs-boss-hp', core.armorActive ? 'is-armored' : 'is-exposed')}
+              label={`Boss core ${idx + 1} HP (${core.destroyed ? 'destroyed' : core.armored ? 'armored' : 'exposed'})`}
+              className={cx('fs-boss-hp', core.armored ? 'is-armored' : 'is-exposed')}
               testId={idx === 0 ? 'boss-core-hp' : `boss-core-hp-${idx}`}
-              data-armor={core.armorActive ? 'active' : 'broken'}
+              data-armor={core.armored ? 'active' : 'broken'}
             />
           ))
         ) : (
-          <Gauge percent={hpPct} tone="crimson" segments={30} label="Boss core HP" className="fs-boss-hp" testId="boss-core-hp" />
+          <Gauge
+            percent={cores[0]?.hpPct ?? hpPct}
+            tone={armored ? 'amber' : 'crimson'}
+            segments={30}
+            label={`Boss core HP (${armored ? 'armored' : 'exposed'})`}
+            className={cx('fs-boss-hp', armored ? 'is-armored' : 'is-exposed')}
+            testId="boss-core-hp"
+            data-armor={armored ? 'active' : 'broken'}
+          />
         )}
         <span className={cx('fs-boss-timer', urgent && 'is-urgent')} data-testid="boss-timer">
           {formatCountdown(remaining)}
@@ -707,35 +721,36 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
       </div>
       <div className="fs-boss-row">
         <span className="fs-hardpoints" role="list" aria-label="Hardpoints" data-testid="boss-hardpoints" data-alive={boss.aliveHardpoints}>
-          {nonCoreParts.length > 0
-            ? nonCoreParts.map((part) => {
-                const phTag = part.state === 'dormant' ? `PH${(part.activeFromPhase ?? 1) + 1}` : null;
-                return (
-                  <span
-                    key={part.id}
-                    role="listitem"
-                    className={cx('fs-hardpoint', part.state === 'alive' ? 'is-up' : part.state === 'dormant' ? 'is-dormant' : 'is-down')}
-                    data-state={part.state}
-                    aria-label={`${part.label} ${part.state === 'alive' ? 'online' : part.state === 'dormant' ? `dormant until ${phTag}` : 'destroyed'}`}
-                  >
-                    {part.label}
-                    {phTag !== null && <span className="fs-hardpoint-ph">{phTag}</span>}
-                  </span>
-                );
-              })
-            : HARDPOINT_LABELS.map((label, i) => {
-                const up = fallbackAlive[i] === true;
-                return (
-                  <span key={label} role="listitem" className={cx('fs-hardpoint', up ? 'is-up' : 'is-down')} aria-label={`${label} ${up ? 'online' : 'destroyed'}`}>
-                    {label}
-                  </span>
-                );
-              })}
+          {nonCoreParts.map(part => {
+            const phTag = part.state === 'dormant' ? `PH${(part.activeFromPhase ?? 1) + 1}` : null;
+            const guard = cores.findIndex(core => core.armored && core.group === part.armorGroup);
+            const optional = part.state === 'alive' && guard < 0;
+            const status = part.state === 'destroyed' ? 'destroyed' : phTag ? `dormant until ${phTag}`
+              : optional ? 'does not guard a core, destroy for Full Dismantle' : `guards core ${guard + 1}`;
+            return (
+              <span
+                key={part.id}
+                role="listitem"
+                className={cx('fs-hardpoint', part.state === 'alive' ? 'is-up' : phTag ? 'is-dormant' : 'is-down', optional && 'is-optional')}
+                data-state={part.state}
+                aria-label={`${part.label} ${status}`}
+              >
+                {optional && 'OPT '}{part.label}
+                {phTag !== null && <span className="fs-hardpoint-ph">{phTag}</span>}
+              </span>
+            );
+          })}
         </span>
-        {boss.armorActive ? (
-          <Badge tone="amber" testId="boss-armor">
-            75% ARMOR ACTIVE
-          </Badge>
+        {split ? (
+          <span className="fs-core-states" data-testid="boss-armor">
+            {cores.map((core, index) => (
+              <Badge key={core.id} tone={core.destroyed ? 'off' : core.armored ? 'amber' : 'emerald'}>
+                {index + 1} {core.destroyed ? 'DOWN' : core.armored ? 'ARMOR' : 'OPEN'}
+              </Badge>
+            ))}
+          </span>
+        ) : armored ? (
+          <Badge tone="amber" testId="boss-armor">ARMOR ACTIVE</Badge>
         ) : (
           <Badge tone="emerald" pulse testId="boss-armor" className="fs-boss-armor-broken">
             ARMOR BROKEN!
@@ -840,6 +855,10 @@ function TouchHud({
           ) : (
             <span className="fs-touch-metric is-nobay">NO BAY</span>
           )}
+        </div>
+        <div className="fs-touch-stat-row fs-touch-progress">
+          <span>1UP · MEDALS {medalProgress(s.rawMedals, s.extendsAwarded)}</span>
+          <span data-focus={p1.focusHeld ? 'on' : 'off'}>{p1.focusHeld ? 'FOCUS ON' : 'TAP FOCUS'}</span>
         </div>
       </section>
 
