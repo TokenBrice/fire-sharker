@@ -800,6 +800,8 @@ describe('death refills & zero power loss', () => {
     p.bombs = 2;
     p.capacitorGauge = 456_789;
     p.iFrames = 0;
+    // Overhaul charge state (here a full Torch heat register) does not survive the death (Overhauls v4).
+    p.overhaulRegs[2] = 8;
 
     shatterHit(world);
     expect(p.shieldCharges).toBe(0);
@@ -819,6 +821,7 @@ describe('death refills & zero power loss', () => {
     expect(p.shieldCharges).toBe(0);
     expect(p.bombs).toBe(2);
     expect(p.capacitorGauge).toBe(456_789);
+    expect(p.overhaulRegs.every((v) => v === 0)).toBe(true);
   });
 
   it('zero hit/death power loss on every aircraft: weaponLevel, P icons, Overhaul mask and Modules survive a shatter and a death untouched', () => {

@@ -1097,6 +1097,9 @@ function finalizeUnshieldedDeath(world: WorldState, p: PlayerState, registry: Co
   p.deathbombWindowTicks = 0;
   p.chillTicks = 0;
   p.chillCdAccumBps = 0;
+  // A death drops the pilot's Overhaul charge state (Torch heat, Rail and Dragon Breath charges, planted anchors):
+  // a solo pilot respawns `Alive` in this same call, so the handlers' downed-pilot reset never sees it (Overhauls v4).
+  for (let i = 0; i < p.overhaulRegs.length; i++) p.overhaulRegs[i] = 0;
   // Zero Hit/Death Power Loss: weaponLevel, P icons, Overhauls, Modules, bombs & capacitor stay 100% intact.
   world.timeline.sectorNoHitValid = false;
   world.economy.medalChainBps = 0;
