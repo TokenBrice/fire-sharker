@@ -311,9 +311,10 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
     sec_6_sky_citadel: 0.12,
   };
 
-  it('mastered Lv 6 Beam & Spread suffer 0 stretches >= 180t with 0 visible enemies and pre-boss dead air under the per-sector cap across S1–S6 (8 seeds/cell)', { timeout: 180_000 }, () => {
-    for (const weaponId of ['wpn_beam', 'wpn_spread'] as const) {
-      for (const sector of SECTORS) {
+  // Report each sector independently so one slow sweep cannot mask the other eleven results.
+  for (const weaponId of ['wpn_beam', 'wpn_spread'] as const) {
+    for (const sector of SECTORS) {
+      it(`mastered Lv 6 ${weaponId} · ${sector.id} stays below the empty-streak and dead-air caps across 8 seeds`, { timeout: 180_000 }, () => {
         let worstStreak = 0;
         let worstStreakSeed = 0;
         let worstDeadAir = 0;
@@ -384,7 +385,7 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
           worstDeadAir,
           `${weaponId} ${sector.id} worst pre-boss dead air=${(worstDeadAir * 100).toFixed(1)}% on seed ${worstDeadAirSeed} < ${MAX_DEAD_AIR_BY_SECTOR[sector.id] * 100}%`,
         ).toBeLessThan(MAX_DEAD_AIR_BY_SECTOR[sector.id]);
-      }
+      });
     }
-  });
+  }
 });
