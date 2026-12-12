@@ -14,8 +14,9 @@ import type { SectorTilemapDef } from '@content/types';
 import type { BiomeSectorId, BiomeThemeDef } from '../../biomes';
 import { AuthoredTileTerrainField } from '../authoredTileField';
 import type { BiomeTerrainField, PaintTerraceRowsParams, TerrainStamp } from '../types';
-import { FIRST_TILE_ROW, MAP_COLS, ORIGIN_Y, SPECIAL_BASE, TILE, resolveSea } from './geometry';
+import { FIRST_TILE_ROW, MAP_COLS, ORIGIN_Y, SPECIAL_BASE, TILE, resolveSea, rowSouthWorldY } from './geometry';
 import type { StageLandmark, StageTileData, StageTileKit } from './registry';
+import { CLASSIC_ARENAS, EXTRA_SEA_BANDS, SEA_ARENAS, type ArenaRow } from './arenas';
 
 /** Shared runtime interface for Classic (`StageTileField`) and Core (`CoreStageTileField`) tile-blitted terrain (b1). */
 export interface StageTileTerrain extends BiomeTerrainField {
@@ -23,6 +24,8 @@ export interface StageTileTerrain extends BiomeTerrainField {
   readonly data: StageTileData;
   readonly kit: StageTileKit;
   readonly originLogicalPx: number;
+  /** When present, scanlines at or above this world Y are entirely dry. */
+  readonly dryFromY?: number;
   /** Composed 272-byte logical row of palette/sea codes at stage-local worldY `wy`. */
   rowCodesAt(wy: number): Uint8Array;
   /** Visible decorative landmarks in stage-local world coordinates overlapping `[minWy, maxWy]`. */
@@ -67,28 +70,58 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
   readonly isStageTileTerrain = true as const;
   readonly data: StageTileData;
   readonly kit: StageTileKit;
-  private readonly rowKeys = new Int32Array(ROW_CACHE).fill(-1);
+  private readonly rowKeys: Int32Array;
+  readonly dryFromY: number;
   private readonly rowBufs: Uint8Array[] = [];
   private u32Out: Uint32Array | null = null;
+  private readonly arena: ArenaRow | undefined;
+  private bossLeadIn = 0;
 
   constructor(sectorId: BiomeSectorId | (string & {}), tilemap: SectorTilemapDef, data: StageTileData, theme?: BiomeThemeDef) {
     super(sectorId, tilemap, theme);
     this.data = data;
     this.kit = data.kit;
-    for (let i = 0; i < ROW_CACHE; i++) this.rowBufs.push(new Uint8Array(ROW_W * TILE));
+    this.arena = CLASSIC_ARENAS[data.sectorId];
+    const wet = SEA_ARENAS.has(data.sectorId);
+    this.dryFromY = this.arena && !wet ? rowSouthWorldY(data.rows) : Infinity;
+    this.rowKeys = new Int32Array(ROW_CACHE + (wet ? EXTRA_SEA_BANDS : 0)).fill(-1);
+    for (let i = 0; i < this.rowKeys.length; i++) this.rowBufs.push(new Uint8Array(ROW_W * TILE));
   }
 
   /** Stage-local scroll origin snapped to whole logical px (the strip moves in whole logical px). */
   get originLogicalPx(): number {
-    return Math.round(this.getScrollOriginPx());
+    return Math.round(this.getScrollOriginPx()) - this.bossLeadIn;
+  }
+
+  /**
+   * Direct boss entry skips the scroll_map. Supply the missing approach to
+   * both visual layers, leaving the semantic terrain origin alone. During a
+   * continuous run the same distance has already scrolled. The boss segment
+   * advances exactly one logical pixel per unfrozen tick, including entry.
+   */
+  alignBossOrigin(inBoss: boolean, segmentTick: number, scrollPx: number): boolean {
+    const local = scrollPx - this.getScrollOriginPx();
+    const next = inBoss ? Math.max(0, (this.data.rows - 1) * TILE + segmentTick - Math.round(local)) : 0;
+    if (next === this.bossLeadIn) return false;
+    this.bossLeadIn = next;
+    return true;
   }
 
   /** Composed codes of map row `row` (272 × 16, north row first), from a small row cache. */
   composedRow(row: number): Uint8Array {
-    const slot = row % ROW_CACHE;
+    const slot = row % this.rowKeys.length;
     const buf = this.rowBufs[slot]!;
     if (this.rowKeys[slot] !== row) {
-      composeStageRow(this.data, row, buf);
+      const last = this.data.rows - 1;
+      composeStageRow(this.data, Math.min(row, last), buf);
+      if (row > last && this.arena) {
+        // Reuse the same tile bands as the approach. No new textures
+        // or full-height buffers, even on the longest boss fight.
+        const start = (row - this.data.rows) * TILE;
+        for (let ly = 0; ly < TILE; ly++) {
+          this.arena(buf.subarray(ly * ROW_W, (ly + 1) * ROW_W), start + TILE - 1 - ly);
+        }
+      }
       this.rowKeys[slot] = row;
     }
     return buf;
@@ -96,7 +129,7 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
 
   /** Composed 272-byte row slice at stage-local worldY `wy` (view into the row cache). */
   rowCodesAt(wy: number): Uint8Array {
-    const { row, ly } = stageRowAt(wy, this.data.rows);
+    const { row, ly } = stageRowAt(wy, this.arena ? Infinity : this.data.rows);
     const buf = this.composedRow(row);
     return buf.subarray(ly * ROW_W, (ly + 1) * ROW_W);
   }
@@ -131,10 +164,10 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
     for (let worldRow2x = minWorldRow2x; worldRow2x <= maxWorldRow2x; worldRow2x++) {
       const bufRow = toroidal ? (((-worldRow2x) % bufferHeight) + bufferHeight) % bufferHeight : maxWorldRow2x - worldRow2x;
       if (bufRow < 0 || bufRow >= bufferHeight) continue;
-      const { row, ly } = stageRowAt(Math.floor(worldRow2x / 2) - originL, this.data.rows);
+      const wy = Math.floor(worldRow2x / 2) - originL;
+      const { row, ly } = stageRowAt(wy, this.arena ? Infinity : this.data.rows);
       const line = this.composedRow(row);
       const src = ly * ROW_W + 1;
-      const wy = stageWorldY(row, ly);
       const data = this.data;
       let dst = bufRow * width;
       for (let x = 0; x < width >> 1; x++) {

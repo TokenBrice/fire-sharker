@@ -128,7 +128,7 @@ import { drawV8FloatBanner } from './v8FloatBanner'; // h1: v0.8 floating stenci
 import { resolveHitFlashStyle } from './v8HitFlash';
 import { isV8AuditQueryEnabled, type LegacyLookupRecord } from './v8LegacyAudit';
 // end a1
-import { isStageTileTerrain } from './terrain/stageTiles/stageTileField'; // b1: Classic + Core stage tile kits
+import { isStageTileTerrain, StageTileField } from './terrain/stageTiles/stageTileField'; // b1: Classic + Core stage tile kits
 import { peekStageTileData, stageTileKit, stageTileKitPending, type StageTileData } from './terrain/stageTiles/registry'; // t0
 import { V8_C1_ENEMY_ID, v8C1Overlay, type V8C1Sprite } from './bossVisualsClassic/c1MiniBoss'; // b1
 import { isNonSolidSurface, type BiomeTerrainField, type SectorTilemapDef } from './terrain/types';
@@ -2455,10 +2455,12 @@ export class PixiRenderer {
   private syncAuthoredTerrainScrollOrigin(world: Readonly<WorldState>): void {
     if (!(this.terrainField instanceof AuthoredTileTerrainField)) return;
     const originPx = fx(world.timeline.sectorStartScrollPxFx);
-    if (this.terrainField.getScrollOriginPx() !== originPx) {
-      this.terrainField.setScrollOriginPx(originPx);
-      this.terrainRibbon?.invalidate();
-    }
+    const changed = this.terrainField.getScrollOriginPx() !== originPx;
+    if (changed) this.terrainField.setScrollOriginPx(originPx);
+    const t = world.timeline;
+    const aligned = this.terrainField instanceof StageTileField &&
+      this.terrainField.alignBossOrigin(t.isBossSegment, t.segmentTick, fx(t.totalScrollPxFx));
+    if (changed || aligned) this.terrainRibbon?.invalidate();
   }
 
   private executeSectorSwap(

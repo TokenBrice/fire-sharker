@@ -14,7 +14,8 @@
 import type { SectorTilemapDef } from '@content/types';
 import { CLASSIC_TILEMAPS } from '@content/classic/classicTilemaps';
 import { fetchAsset, withLoadTimeout } from '../../loadTimeout';
-import { GLINT_CELL, GLINT_CHANCE, TILE, type SeaFx } from './geometry';
+import { GLINT_CELL, GLINT_CHANCE, MAP_COLS, TILE, type SeaFx } from './geometry';
+import { EXTRA_SEA_BANDS, SEA_ARENAS } from './arenas';
 
 /** Committed `assets/tiles/<stage>/tileset.json` (fields the runtime reads). */
 export interface StageTilesetJson {
@@ -579,7 +580,8 @@ export const STAGE_TILE_RAM_CAP = 2 * 1024 * 1024;
 export function stageTileRamBytes(data: StageTileData): number {
   let chunkBytes = 0; // b1: include decoded Core chunk cell buffers in the 2 MB active-stage cap
   if (data.core) for (const ch of data.core.chunks.values()) chunkBytes += ch.cells.byteLength;
-  return data.tileCount * TILE * TILE * 4 + data.sea.patterns.length + data.cells.byteLength + chunkBytes;
+  const arenaBytes = SEA_ARENAS.has(data.sectorId) ? EXTRA_SEA_BANDS * (MAP_COLS * TILE * TILE + 4) : 0;
+  return data.tileCount * TILE * TILE * 4 + data.sea.patterns.length + data.cells.byteLength + chunkBytes + arenaBytes;
 }
 
 

@@ -99,8 +99,12 @@ export class StageTileOverlay {
     const pal = data.palette32;
     for (let y = y0; y < y1; y++) {
       const wy = top + PLAYFIELD_H - 1 - (y - PAD);
-      const line = this.field.rowCodesAt(wy);
       const dst = y * BUF_W;
+      if (wy >= (this.field.dryFromY ?? Infinity)) {
+        px.fill(0, dst, dst + BUF_W);
+        continue;
+      }
+      const line = this.field.rowCodesAt(wy);
       if (this.light) {
         this.light.paintRow(data.sea, pal, line, wy, frame, px, dst);
         continue;
@@ -119,6 +123,7 @@ export class StageTileOverlay {
   }
 
   private readonly stampGlint = (gx: number, gwy: number, code: number): void => {
+    if (gwy >= (this.field.dryFromY ?? Infinity)) return;
     const y = this.glintTop + PLAYFIELD_H - 1 - gwy + PAD;
     if (gx < 0 || gx >= BUF_W || y < 0 || y >= BUF_H) return;
     if (!GLINT_ZONES.has(this.field.rowCodesAt(gwy)[gx]!)) return;
@@ -128,6 +133,8 @@ export class StageTileOverlay {
   /** Bring the sea buffer to (`top`, `tick`): shift on scroll, repaint fully on a frame, glint, or ledger change. */
   private updateSea(top: number, tick: number): void {
     if (!this.kit.options.animateSea) return;
+    this.seaSprite.visible = top - PAD < (this.field.dryFromY ?? Infinity);
+    if (!this.seaSprite.visible) return;
     const frame = Math.floor(tick / this.kit.options.seaTicksPerFrame) & 3;
     const glint = Math.floor(tick / this.kit.options.glintTicksPerStep);
     const ledgerRev = this.field.getLedgerRevision();
