@@ -50,7 +50,8 @@ import { enemyJammedAt, enemyMarkedByAt, slowFieldScaleAt, type EnemyBulletSlot,
 import { drawJamSparks, drawMarkReticle, drawSlowedBulletUnderlay, drawWeaponOverhauls, type OverhaulRenderFrame } from './overhauls/index';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { hasActiveEnemyBullets, type ActiveBannerView } from './arcadeBanners';
-import { AIR_ACCENT, biomeForSector, bossBackdropTint, type BiomeSectorId } from './biomes';
+import { drawRegionalAir, type AirStamp } from './regionalAir';
+import { biomeForSector, bossBackdropTint, type BiomeSectorId } from './biomes';
 import {
   getBossVisualSpec,
   getBossVisualSpecForSector,
@@ -1517,6 +1518,7 @@ export class PixiRenderer {
   private readonly l0CanopyAndBridges: Container;
   private readonly fallbackTerrainContainer: Container;
   private readonly terrainPool: SpritePool;
+  private readonly cloudPool: SpritePool;
   private terrainField: BiomeTerrainField;
   private terrainRibbon: TerrainRibbon | null = null;
   private activeSectorId: BiomeSectorId | (string & {}) = 'sec_1_emerald_foothills';
@@ -1547,7 +1549,6 @@ export class PixiRenderer {
   private readonly bossDamageGraphics = new Graphics({ label: 'L2a_BossDamage' });
   private readonly groundFlashPool: SpritePool;
   private readonly airShadowPool: SpritePool;
-  private readonly cloudPool: SpritePool;
   private readonly windGraphics = new Graphics({ label: 'L2c_FrostCrosswind' });
   // L3 — Airborne Boss (prepended first under L3_AirUnits!), Contrails, Airborne Units & Players
   private readonly airBossPool: SpritePool;
@@ -1712,12 +1713,13 @@ export class PixiRenderer {
       return c;
     };
 
-    // L0_Terrain: L0c_Terrace, L0d_CanopyAndBridges
+    // L0_Terrain: L0c_Terrace, L0d_CanopyAndBridges, L0e_RegionalAir
     this.l0Terrace = addSub(layers.L0_Terrain, 'L0c_Terrace');
     this.l0CanopyAndBridges = addSub(layers.L0_Terrain, 'L0d_CanopyAndBridges');
     this.fallbackTerrainContainer = new Container({ label: 'tiles' });
     this.l0Terrace.addChild(this.fallbackTerrainContainer);
     this.terrainPool = new SpritePool(this.fallbackTerrainContainer);
+    this.cloudPool = new SpritePool(addSub(layers.L0_Terrain, 'L0e_RegionalAir'));
 
     // L1_GroundFX: L1a_ContactShadows, L1b_GroundDecals, L1c_GroundSmoke
     const l1ContactShadows = addSub(layers.L1_GroundFX, 'L1a_ContactShadows');
@@ -1751,7 +1753,6 @@ export class PixiRenderer {
     this.airShadowPool = new SpritePool(l2AirShadows);
     const l2MidAirClouds = addSub(layers.L2_GroundUnits, 'L2c_MidAirClouds');
     this.l2MidAirClouds = l2MidAirClouds;
-    this.cloudPool = new SpritePool(l2MidAirClouds);
     l2MidAirClouds.addChild(this.windGraphics);
 
     // L3_AirUnits: L3_AirBoss + L3_AirBossFlash prepended FIRST (above L2b_AirShadows & L2c_MidAirClouds,
@@ -3470,10 +3471,10 @@ export class PixiRenderer {
     ls.shakeYPx = shakeYPx;
 
     if (this.l0LightFilter) {
-      // The tiles carry their own light. Only the Sky Citadel has cloud banks above the flying deck.
+      // The tiles carry their own light. Only the Sky Citadel uses shader clouds.
       if (isStageTileTerrain(this.terrainField)) {
         ls.sunStrength = 0;
-        ls.cloudShadowAlpha = biome.id === 'sky_armada' && !reducedFlash ? 0.14 : 0;
+        ls.cloudShadowAlpha = biome.id === 'sky_armada' && !reducedFlash && this.settings.screenShake !== 'off' ? 0.14 : 0;
         this.l0LightFilter.update(ls);
         ls.sunStrength = biome.sunStrength;
         ls.cloudShadowAlpha = this.l0ShaderActive ? biome.cloudShadowAlpha : 0;
@@ -3635,11 +3636,20 @@ export class PixiRenderer {
     this.textTextures.clear();
   }
 
-  // L0 + L2c clouds ──────────────────────────────────────────────────
+  // L0 regional air stays below ground decals, hulls and unfiltered air shadows.
+  private readonly stampAir: AirStamp = (id, x, y, w, h, alpha, tint = 0xffffff) => {
+    if (!this.atlas?.has(id)) return;
+    const s = this.cloudPool.next(this.atlas.get(id));
+    s.anchor.set(0);
+    s.position.set(Math.round(x - w / 2) * RENDER_SCALE, Math.round(y - h / 2) * RENDER_SCALE);
+    s.scale.set(w * RENDER_SCALE / s.texture.width, h * RENDER_SCALE / s.texture.height);
+    s.alpha = Math.min(CLOUD_SHADOW_MAX_ALPHA, alpha);
+    s.tint = tint;
+  };
+
   private drawTerrain(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
     const scrollPx = this.scrollPxScratch;
     const biome = biomeForSector(world.timeline.sectorId);
-    const accent = AIR_ACCENT[biome.id];
     this.l0Terrace.tint = world.boss.bossId !== null ? bossBackdropTint(biome.id, world.boss.entryRemainingTicks) : 0xffffff;
     if (this.terrainHook) {
       this.terrainHook.update(world, scrollPx, alpha, atlas);
@@ -3665,73 +3675,10 @@ export class PixiRenderer {
       pool.end();
     }
 
-    // Mid-air parallax cloud shadows & biome-specific L2c atmosphere (clamped <= 0.18 alpha).
-    // When L0 AtmosphereLightFilter is active ('balanced' or 'high'), shader cloud shadows
-    // replace sprite cloud_shadow_0 so shadows never double up.
-    const clouds = this.cloudPool;
-    clouds.begin();
-    const span = PLAYFIELD_H + 96;
-    if (!this.l0ShaderActive) {
-      for (let i = 0; i < 2; i++) {
-        const sky = accent === 'cirrus' && !this.settings.reducedFlash;
-        const margin = sky ? 100 : 48;
-        const cy = ((scrollPx * 1.5 + (sky ? world.tick * 0.31 : 0) + i * 230) % (PLAYFIELD_H + 2 * margin)) - margin;
-        const s = this.place(clouds, atlas, 'cloud_shadow_0', 50 + i * 150, cy);
-        if (sky) s.scale.set(s.scale.x * 3.5, s.scale.y * 3.5);
-        s.alpha = Math.min(CLOUD_SHADOW_MAX_ALPHA, 0.18);
-      }
-    }
-
     const tick = world.tick + alpha;
-    if (accent === 'spray' && atlas.has('fx_l2c_sea_spray')) {
-      for (let i = 0; i < 3; i++) {
-        const sx = ((42 + i * 88 + Math.sin(tick * 0.03 + i * 2.1) * 18) % (PLAYFIELD_W - 24)) + 12;
-        const sy = ((scrollPx * 1.9 + i * 145) % span) - 36;
-        const sp = this.place(clouds, atlas, 'fx_l2c_sea_spray', sx, sy);
-        sp.alpha = 0.18;
-      }
-    } else if (accent === 'ember' && atlas.has('fx_l2c_ember')) {
-      for (let i = 0; i < 6; i++) {
-        const sx = 24 + ((i * 47 + Math.round(Math.sin(tick * 0.06 + i * 1.7) * 14)) % (PLAYFIELD_W - 48));
-        const sy = PLAYFIELD_H - (((tick * (1.2 + (i & 1) * 0.4) + i * 68) % (PLAYFIELD_H + 32)) - 16);
-        const sp = this.place(clouds, atlas, 'fx_l2c_ember', sx, sy);
-        sp.alpha = this.settings.reducedFlash ? 0.16 : 0.14 + 0.04 * Math.sin(tick * 0.25 + i);
-      }
-    } else if (accent === 'dust' && atlas.has('fx_l2c_dust_streak')) {
-      for (let i = 0; i < 3; i++) {
-        const sx = ((tick * 1.4 + i * 96) % (PLAYFIELD_W + 64)) - 32;
-        const sy = ((scrollPx * 1.7 + i * 138) % span) - 32;
-        const sp = this.place(clouds, atlas, 'fx_l2c_dust_streak', sx, sy);
-        sp.alpha = 0.18;
-      }
-    } else if (accent === 'snow' && atlas.has('fx_l2c_snow_mote')) {
-      const hasWind =
-        world.boss.active &&
-        (world.boss.windTelegraphTicks > 0 || world.boss.windActiveTicks > 0 || world.boss.windForceFx !== 0);
-      const windDir = hasWind
-        ? resolveBossWindDirection(world.boss, this.vfx.living.boss.lastWindCueSign)
-        : 1;
-      const windBoost = world.boss.active && world.boss.windActiveTicks > 0 ? 3.2 : 1.1;
-      for (let i = 0; i < 6; i++) {
-        const rawX = (i * 53 + tick * windDir * windBoost) % (PLAYFIELD_W + 32);
-        const sx = ((rawX + PLAYFIELD_W + 32) % (PLAYFIELD_W + 32)) - 16;
-        const sy = ((tick * 1.8 + scrollPx * 1.2 + i * 74) % (PLAYFIELD_H + 32)) - 16;
-        const sp = this.place(clouds, atlas, 'fx_l2c_snow_mote', sx, sy);
-        sp.alpha = 0.18;
-      }
-    } else if (accent === 'cirrus' && atlas.has('fx_l2c_mach_cirrus')) {
-      for (let i = 0; i < 4; i++) {
-        const sx = 34 + ((i * 68) % (PLAYFIELD_W - 68));
-        const sy = ((scrollPx * 3.6 + i * 112) % span) - 48;
-        const sp = this.place(clouds, atlas, 'fx_l2c_mach_cirrus', sx, sy);
-        sp.alpha = 0.18;
-      }
-    } else {
-      const wy = ((scrollPx * 2.2 + 120) % span) - 48;
-      const wisp = this.place(clouds, atlas, 'cloud_wisp_0', 200, wy);
-      wisp.alpha = Math.min(CLOUD_SHADOW_MAX_ALPHA, 0.18);
-    }
-    clouds.end();
+    this.cloudPool.begin();
+    drawRegionalAir(this.stampAir, biome.id, tick, scrollPx, this.settings, this.l0ShaderActive, world.boss.active);
+    this.cloudPool.end();
 
     // S5 Frost Crosswind directional streaks on L2c_MidAirClouds
     const wg = this.windGraphics;
