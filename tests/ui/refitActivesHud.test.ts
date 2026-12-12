@@ -11,6 +11,7 @@ import { INPUT_BIT, SYS_FLAG } from '@sim/constants';
 import { CombatFrame, showActiveRow } from '@ui/hud/CombatFrame';
 import { TouchControls } from '@ui/hud/TouchControls';
 import { fittedActiveModule, formatBombStock } from '@ui/hud/activeModule';
+import { REFIT_MODULE_MINI_ICONS } from '@ui/overlays/refitIcons';
 import { createHudFixture } from './hudFixture';
 
 beforeAll(() => {
@@ -92,6 +93,22 @@ describe('Refit v2 W2 HUD helpers', () => {
 });
 
 describe('Refit v2 W2 combat HUD', () => {
+  it.each(['sys_active_afterburner', 'sys_active_echo', 'sys_active_hijack', 'sys_active_stasis'] as const)(
+    'uses the Refit mini icon for %s on the wing and touch button',
+    id => {
+      const pilot = { ...createHudFixture().pilots[0], modules: [id] };
+      const c = frameWith(pilot);
+      const checkIcon = (element: Element) => {
+        const icon = element.querySelector('img');
+        expect(icon?.src).toBe(REFIT_MODULE_MINI_ICONS[id]);
+        expect(icon?.alt).toBe('');
+      };
+      checkIcon(q(c, 'hud-active-p1')!);
+      act(() => root!.render(createElement(TouchControls, { pilot, setMask: noop })));
+      checkIcon(c.querySelector('button.is-boost')!);
+    },
+  );
+
   it('Echo / Hijack rows show their cooldown; the Stasis row shows its gauge', () => {
     const echo = frameWith({ modules: ['sys_active_echo'], activeCooldownTicks: 480 });
     expect(q(echo, 'hud-active-p1')?.textContent).toContain('PHANTOM ECHO');

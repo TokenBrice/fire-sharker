@@ -229,7 +229,10 @@ export function TouchControls({ pilot, setMask }: Props) {
         onLostPointerCapture={release}
       >
         <span className="fs-touch-btn-label" aria-hidden="true">{label}</span>
-        <span className="fs-touch-btn-sub" aria-hidden="true">{sublabel}</span>
+        <span className="fs-touch-btn-sub" aria-hidden="true">
+          {bit === BIT.ACTIVE && active && <img src={active.icon} alt="" width={16} height={16} />}
+          {sublabel}
+        </span>
         {opts.hold && bit === BIT.ACTIVE && (
           <span className="fs-touch-btn-sub" aria-hidden="true">{pilot.stasisActive ? 'ON' : opts.cooldown && pressed ? 'LIFT' : 'HOLD'}</span>
         )}
