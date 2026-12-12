@@ -197,7 +197,7 @@
   animation: fs-lock-in 0.16s steps(3, end);
 }
 @keyframes fs-lock-in {
-  from { inset: -14px; opacity: 0.2; }
+  from { inset: var(--lock-in-start, -14px); opacity: 0.2; }
   to { inset: -6px; opacity: 1; }
 }
 .fs-root [data-focused='true'][aria-disabled='true'] { outline-style: dashed; outline-color: var(--ink-faint); }

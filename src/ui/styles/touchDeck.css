@@ -99,6 +99,8 @@
   gap: 6px;
 }
 .fs-touch-deck .fs-aircraft-strip {
+  /* The outer brackets must fit the 8px deck gutter even on frame one. */
+  --lock-in-start: -8px;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
