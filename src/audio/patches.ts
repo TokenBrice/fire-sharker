@@ -424,7 +424,7 @@ export const SFX_BEAM: FmPatch = {
     op(2, 10, 0.004, 0.18, 15, 0, 0.04, 3),
     op(4, 18, 0.004, 0.14, 15, 0, 0.04, -3),
   ],
-  gain: 0.26,
+  gain: 0.3,
   vibrato: { rate: 16, cents: 35, delay: 0 },
 };
 
@@ -1054,7 +1054,7 @@ export const SFX_CLUNK: FmPatch = {
 // v0.4 SFX patches — Seeker weapon, Pom sparkle, radar, Mach & cryo
 // ---------------------------------------------------------------------------
 
-/** Volt-Seeker chirp: crisp rising 9-semitone FM micro-chirp, gentle level for low fatigue. */
+/** Volt-Seeker: let the rising FM chirp carry through the launch noise, especially at low tiers. */
 export const SFX_SEEKER: FmPatch = {
   kind: 'fm',
   name: 'sfx_seeker',
@@ -1062,11 +1062,11 @@ export const SFX_SEEKER: FmPatch = {
   fb: 3,
   ops: [
     op(2, 30, 0, 0.045, 15, 0, 0.018),
-    op(1, 6, 0, 0.055, 15, 0, 0.02),
+    op(1, 6, 0, 0.095, 15, 0, 0.02),
     op(5, 38, 0, 0.035, 15, 0, 0.015, 2),
-    op(3, 14, 0, 0.045, 15, 0, 0.018, -1),
+    op(3, 14, 0, 0.07, 15, 0, 0.018, -1),
   ],
-  gain: 0.28,
+  gain: 0.52,
   pitchSweep: { semitones: -9, time: 0.018 },
 };
 
