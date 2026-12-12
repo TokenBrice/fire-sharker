@@ -91,6 +91,7 @@ import type { WeaponUpgradeId } from '@content/weaponUpgrades';
 import {
   MAX_WEAPON_LEVEL,
   MEDAL_CHAIN_MAX_BPS,
+  SECTOR_CLEAR_GRACE_TICKS,
   SECTOR1_BOSS_TIMEOUT_TICKS,
   SIM_SCHEMA_VERSION,
   SYS_FLAG,
@@ -1327,6 +1328,11 @@ export class GameController implements GameActions {
 
     const evs = getEvents(world.events);
     const isClassicSector = isClassicSectorId(world.timeline.sectorId);
+    // Match the renderer's wreck clock even on empty ticks and through hit-stop.
+    const grace = world.timeline.sectorClearGraceTicks;
+    const wreck = world.boss.defeated && !world.boss.timedOut && grace > 0
+      ? { tick: world.tick, age: SECTOR_CLEAR_GRACE_TICKS - grace }
+      : null;
     // `bomb_detonated` (kind `'score_emp'`) routes to the `bomb_score_emp` SFX inside the engine.
     // Authentic 1990 Fire Shark Classic suppresses Core boss klaxons / -6 dB approach ducking and Core clear fanfares.
     if (isClassicSector) {
@@ -1337,13 +1343,13 @@ export class GameController implements GameActions {
           break;
         }
       }
-      this.audio.handleEvents(needsFilter ? evs.filter((ev) => !CLASSIC_SUPPRESSED_AUDIO_EVENTS.has(ev.type)) : evs);
+      this.audio.handleEvents(needsFilter ? evs.filter((ev) => !CLASSIC_SUPPRESSED_AUDIO_EVENTS.has(ev.type)) : evs, wreck);
     } else if (world.boss.timedOut && evs.some((ev) => ev.type === 'sector_cleared')) {
       // A retreat advances the timeline too. Keep replay events unchanged and resolve the
       // outcome only in the audio copy, where a descending signal replaces the fanfare.
       this.audio.handleEvents(evs.map((ev) => ev.type === 'sector_cleared' ? { ...ev, kind: 'timeout' } : ev));
     } else {
-      this.audio.handleEvents(evs);
+      this.audio.handleEvents(evs, wreck);
     }
 
     const sectorChanged =

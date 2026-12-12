@@ -14,7 +14,7 @@
  * - `.ogg` drop-ins per `TrackId` via `setTrackOverride()` (falls back to FM on failure).
  */
 import { Sequencer, type SequencerOptions, type SequencerSink, type SequencerTimers } from './sequencer';
-import { SfxRouter } from './sfx';
+import { SfxRouter, type BossWreckFrame } from './sfx';
 import { CLASSIC_FM_PATCHES } from './tracks/classic';
 import { ALL_TRACK_IDS, getTrackDef } from './tracks/registry';
 import {
@@ -463,11 +463,11 @@ export class AudioEngine {
   // ----- SFX -------------------------------------------------------------------
 
   /** Route one tick's `SimEvent[]` to SFX. Silently ignored while locked or blurred. */
-  handleEvents(events: readonly AudioSimEvent[]): void {
+  handleEvents(events: readonly AudioSimEvent[], wreck?: BossWreckFrame | null): void {
     const ctx = this.ctx;
     if (!ctx || !this.node || !this.unlocked || this.blurred || ctx.state !== 'running') return;
-    if (events.length === 0 && this.router.pendingDelayedCount === 0) return;
-    const res = this.router.route(events, ctx.currentTime);
+    if (events.length === 0 && !this.router.hasPendingWreck) return;
+    const res = this.router.route(events, ctx.currentTime, wreck);
     for (const t of res.triggers) {
       this.outbox.push({ type: 'sfxTrigger', time: 0, sfx: t.sfx, gain: t.gain, pitch: t.pitch, pan: t.pan });
     }
@@ -479,7 +479,7 @@ export class AudioEngine {
     this.handleEvents([{ type: cue }]);
   }
 
-  /** Drops any deferred triggers (e.g. delayed `sector_clear` fanfare) when aborting/exiting a sortie. */
+  /** Cancel pending wreck accents and the Core fanfare when aborting/exiting a sortie. */
   clearPendingDelayed(): void {
     this.router.clearPendingDelayed();
   }

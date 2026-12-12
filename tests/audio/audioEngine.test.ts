@@ -46,7 +46,6 @@ import {
   MAX_SHOT_BOOST_DB,
   POWER_STEP_PITCH,
   PROC_WINDOW_S,
-  SECTOR_CLEAR_BOSS_DELAY_S,
   SEEKER_SHOT_COOLDOWN_S,
   SHOT_TIER_DB,
   SFX_BANK,
@@ -470,15 +469,28 @@ describe('SfxRouter', () => {
       'bomb_launch',
       'bomb_napalm_barrage',
       'bomb_score_emp',
+      'boss_blast_1',
+      'boss_blast_2',
+      'boss_blast_3',
+      'boss_blast_4',
       'boss_defeat_chain',
+      'boss_impact',
       'boss_phase_shift',
+      'boss_reactor',
       'deathbomb_save',
       'shield_shatter',
     ]);
-    // Boss chain detonation has 5 escalating stages.
-    const booms = SFX_BANK.boss_defeat_chain.steps.filter((s) => s.patch === 'sfx_boom' && s.at < 1);
-    expect(booms).toHaveLength(5);
-    for (let i = 1; i < booms.length; i++) expect(booms[i]?.vel).toBeGreaterThan(booms[i - 1]?.vel ?? 0);
+    // The isolated preview includes the entire sequence. Every live hit is immediate.
+    const booms = SFX_BANK.boss_defeat_chain.steps.filter((s) => s.patch === 'sfx_boom');
+    expect(booms.map((s) => Math.round(s.at * 60))).toEqual([0, 20, 36, 52, 64, 76]);
+    for (let i = 1; i < booms.length; i++) {
+      expect(booms[i]!.vel).toBeGreaterThan(booms[i - 1]!.vel);
+      expect(booms[i]!.note).toBeLessThan(booms[i - 1]!.note);
+    }
+    expect(SFX_BANK.boss_impact.steps.some((s) => s.patch === 'psg_metal')).toBe(true);
+    for (const id of ['boss_impact', 'boss_blast_1', 'boss_blast_2', 'boss_blast_3', 'boss_blast_4', 'boss_reactor'] as const) {
+      expect(SFX_BANK[id].steps.every((s) => s.at === 0), id).toBe(true);
+    }
     // Shield Shatter is a dissonant tritone.
     const alarm = SFX_BANK.shield_shatter.steps.filter((s) => s.patch === 'sfx_alarm' && s.at === 0);
     expect(Math.abs((alarm[0]?.note ?? 0) - (alarm[1]?.note ?? 0))).toBe(6);
@@ -3321,73 +3333,60 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     expect(res.ducks).toEqual([{ db: -6, hold: 1.5 }]);
   });
 
-  it('delays sector_clear fanfare by +1.25 s when co-emitted with boss_defeated (order-independent, immediate when solo, cleared on reset)', () => {
-    expect(SECTOR_CLEAR_BOSS_DELAY_S).toBe(1.25);
-
-    // Case 1: boss_defeated + sector_cleared on same tick -> boss_defeat_chain immediate, sector_clear delayed +1.25 s.
-    const r = new SfxRouter();
-    const mutableClear: { type: 'sector_cleared'; xFx: number; pilot: number } = {
-      type: 'sector_cleared',
-      xFx: AUDIO_PLAYFIELD_W_FX,
-      pilot: 0,
+  it('makes the reactor the strongest attack in the destruction sequence at 48 kHz', () => {
+    const core = makeCore();
+    core.triggerSfx('boss_defeat_chain');
+    const { L, R } = renderStereo(core, SR * 84 / 60);
+    const attack = (tick: number): number => {
+      const start = tick * SR / 60;
+      const end = start + SR / 10;
+      return Math.hypot(stats(L.subarray(start, end)).rms, stats(R.subarray(start, end)).rms);
     };
-    const t0 = r.route([ev('boss_defeated'), mutableClear], 10);
-    expect(t0.triggers.map((t) => t.sfx)).toEqual(['boss_defeat_chain']);
-    expect(t0.ducks).toEqual([{ db: -6, hold: 2.6 }]);
-    expect(r.pendingDelayedCount).toBe(1);
-    expect(r.nextDelayedAt()).toBeCloseTo(11.25, 9);
+    expect(attack(76)).toBeGreaterThan(Math.max(...[0, 20, 36, 52, 64].map(attack)));
+  });
 
-    // Mutating the reused SimEvent ring slot after routing must not corrupt the queued snapshot.
-    mutableClear.xFx = 0;
+  it('holds Core clear for the large banner, independent of batch order, ring reuse and audio time', () => {
+    for (const reverse of [false, true]) {
+      const r = new SfxRouter();
+      const defeat = { type: 'boss_defeated' as const, xFx: AUDIO_PLAYFIELD_W_FX };
+      const clear = { type: 'sector_cleared' as const, pan: -0.3 };
+      const batch = reverse ? [clear, defeat] : [defeat, clear];
+      const first = r.route(batch, 10, { tick: 100, age: 0 });
+      expect(first.triggers).toMatchObject([{ sfx: 'boss_impact', pan: MAX_EVENT_PAN }]);
+      expect(first.ducks).toEqual([{ db: -6, hold: 2.6 }]);
+      defeat.xFx = 0;
+      clear.pan = 0;
+      expect(r.route(batch, 10, { tick: 100, age: 0 }).triggers).toEqual([]);
+      expect(r.route([], 90, { tick: 108, age: 0 }).triggers).toEqual([]);
+      expect(r.route([], 90, { tick: 176, age: 68 }).triggers).toMatchObject([{ sfx: 'boss_reactor', pan: MAX_EVENT_PAN }]);
+      expect(r.route([], 90, { tick: 183, age: 75 }).triggers).toEqual([]);
+      expect(r.route([], 90, { tick: 184, age: 76 }).triggers).toMatchObject([{ sfx: 'sector_clear', pan: -0.3 }]);
+      expect(r.hasPendingWreck).toBe(false);
+      expect(r.route([], 90, { tick: 185, age: 76 }).triggers).toEqual([]);
+    }
+  });
 
-    // Before +1.25 s: sector_clear has not fired yet.
-    expect(r.route([], 10.5).triggers).toEqual([]);
-    expect(r.route([], 11.24).triggers).toEqual([]);
-    expect(r.pendingDelayedCount).toBe(1);
+  it('keeps previews, no-boss clears and retreats independent of live wrecks', () => {
+    const r = new SfxRouter();
+    expect(r.route([ev('boss_defeated')], 0).triggers).toMatchObject([{ sfx: 'boss_defeat_chain' }]);
+    expect(r.route([ev('sector_cleared')], 1, null).triggers).toMatchObject([{ sfx: 'sector_clear' }]);
+    expect(r.route([ev('sector_cleared', { kind: 'timeout' })], 2).triggers).toMatchObject([{ sfx: 'sector_retreat' }]);
+    expect(r.hasPendingWreck).toBe(false);
+    expect(r.route([], 3, { tick: 100, age: 68 }).triggers).toEqual([]);
+  });
 
-    // At exactly +1.25 s (age ~75, post-implosion): sector_clear fires cleanly with its snapshotted pan!
-    const tDue = r.route([], 11.25);
-    expect(tDue.triggers.map((t) => t.sfx)).toEqual(['sector_clear']);
-    expect(tDue.triggers[0]?.pan).toBeCloseTo(MAX_EVENT_PAN, 6);
-    expect(r.pendingDelayedCount).toBe(0);
-    expect(r.nextDelayedAt()).toBeNull();
-
-    // Subsequent ticks do not re-emit.
-    expect(r.route([], 11.5).triggers).toEqual([]);
-
-    // Case 2: reverse event order [sector_cleared, boss_defeated] still delays sector_clear by +1.25 s.
-    const rRev = new SfxRouter();
-    const rev0 = rRev.route([ev('sector_cleared'), ev('boss_defeated')], 20);
-    expect(rev0.triggers.map((t) => t.sfx)).toEqual(['boss_defeat_chain']);
-    expect(rRev.nextDelayedAt()).toBeCloseTo(21.25, 9);
-    expect(rRev.route([], 21.24).triggers).toEqual([]);
-    expect(rRev.route([], 21.25).triggers.map((t) => t.sfx)).toEqual(['sector_clear']);
-
-    // Case 3: standalone sector_cleared (no boss_defeated, e.g. a stage with no end boss) plays immediately with 0 delay.
-    const rSolo = new SfxRouter();
-    const solo = rSolo.route([ev('sector_cleared')], 30);
-    expect(solo.triggers.map((t) => t.sfx)).toEqual(['sector_clear']);
-    expect(rSolo.pendingDelayedCount).toBe(0);
-
-    const escape = new SfxRouter().route([{ type: 'sector_cleared', kind: 'timeout' }], 30);
-    expect(escape.triggers.map((cue) => cue.sfx)).toEqual(['sector_retreat']);
-
-    // Case 4: reset() and clearPendingDelayed() drop any pending delayed fanfare cleanly.
-    const rReset = new SfxRouter();
-    rReset.route([ev('boss_defeated'), ev('sector_cleared')], 40);
-    expect(rReset.pendingDelayedCount).toBe(1);
-    rReset.reset();
-    expect(rReset.pendingDelayedCount).toBe(0);
-    expect(rReset.route([], 45).triggers).toEqual([]);
-
-    // Case 5: clearPendingDelayed() cancels deferred sector_clear without clearing cooldown state.
-    const rClear = new SfxRouter();
-    rClear.route([ev('boss_defeated'), ev('sector_cleared')], 50);
-    expect(rClear.pendingDelayedCount).toBe(1);
-    rClear.clearPendingDelayed();
-    expect(rClear.pendingDelayedCount).toBe(0);
-    expect(rClear.nextDelayedAt()).toBeNull();
-    expect(rClear.route([], 55).triggers).toEqual([]);
+  it('drops the remaining wreck sounds on reset, abort, or skipping out of clear grace', () => {
+    for (const action of ['reset', 'clearPendingDelayed', 'skip'] as const) {
+      const r = new SfxRouter();
+      r.route([ev('boss_defeated'), ev('sector_cleared'), ev('graze')], 0, { tick: 1, age: 0 });
+      expect(r.hasPendingWreck).toBe(true);
+      if (action === 'skip') r.route([], 0, null);
+      else r[action]();
+      expect(r.hasPendingWreck).toBe(false);
+      expect(r.route([ev('graze')], 0.01).triggers).toHaveLength(action === 'reset' ? 1 : 0);
+      expect(r.route([], 2, { tick: 77, age: 68 }).triggers).toEqual([]);
+      expect(r.route([], 3, { tick: 85, age: 76 }).triggers).toEqual([]);
+    }
   });
 
   type PostedMsg = { type: string; sfx?: string; pitch?: number; messages?: readonly PostedMsg[] };
@@ -3474,24 +3473,35 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     });
   });
 
-  it('WT1-Rem AudioEngine.clearPendingDelayed() prevents delayed sector_clear fanfare from leaking after sortie abort', async () => {
-    await withWorklet(async (engine, posted, fakeCtx) => {
-      // Queue delayed sector_clear via boss_defeated + sector_cleared.
-      engine.handleEvents([ev('boss_defeated'), ev('sector_cleared')]);
-      const msgsBefore = posted.flatMap((m) => (m.type === 'batch' ? (m.messages ?? []) : [m]));
-      expect(msgsBefore.some((m) => m.type === 'sfxTrigger' && m.sfx === 'boss_defeat_chain')).toBe(true);
-      expect(msgsBefore.some((m) => m.type === 'sfxTrigger' && m.sfx === 'sector_clear')).toBe(false);
-
-      // Abort sortie -> clearPendingDelayed() drops the queued fanfare!
-      engine.clearPendingDelayed();
-      posted.length = 0;
-
-      // Advance past +1.25 s and trigger a Hangar UI event: sector_clear must NEVER leak!
-      fakeCtx.currentTime = 12;
+  it('keeps UI and blur off the wreck clock and resumes without replaying skipped beats', async () => {
+    await withWorklet(async (engine, posted, ctx) => {
+      engine.handleEvents([ev('boss_defeated'), ev('sector_cleared')], { tick: 100, age: 0 });
+      ctx.currentTime += 20;
       engine.playUi('ui_nav');
-      const msgsAfter = posted.flatMap((m) => (m.type === 'batch' ? (m.messages ?? []) : [m]));
-      expect(msgsAfter.some((m) => m.type === 'sfxTrigger' && m.sfx === 'sector_clear')).toBe(false);
-      expect(msgsAfter.some((m) => m.type === 'sfxTrigger' && m.sfx === 'ui_nav')).toBe(true);
+      engine.handleEvents([], { tick: 120, age: 12 });
+      engine.handleEvents([], { tick: 121, age: 12 });
+      await engine.suspendForBlur();
+      engine.handleEvents([], { tick: 136, age: 28 });
+      await engine.resumeFromBlur();
+      engine.handleEvents([], { tick: 137, age: 29 });
+      engine.handleEvents([], { tick: 152, age: 44 });
+      engine.handleEvents([], { tick: 176, age: 68 });
+      engine.handleEvents([], { tick: 184, age: 76 });
+      const cues = posted.flatMap(m => m.messages ?? [m]).filter(m => m.type === 'sfxTrigger');
+      expect(cues.map(m => m.sfx)).toEqual(['boss_impact', 'ui_nav', 'boss_blast_1', 'boss_blast_3', 'boss_reactor', 'sector_clear']);
+    });
+  });
+
+  it('AudioEngine.clearPendingDelayed() cancels the reactor and fanfare on abort', async () => {
+    await withWorklet(async (engine, posted, ctx) => {
+      engine.handleEvents([ev('boss_defeated'), ev('sector_cleared')], { tick: 1, age: 0 });
+      engine.clearPendingDelayed();
+      ctx.currentTime += 2;
+      engine.playUi('ui_nav');
+      engine.handleEvents([], { tick: 77, age: 68 });
+      engine.handleEvents([], { tick: 85, age: 76 });
+      const cues = posted.flatMap(m => m.messages ?? [m]).filter(m => m.type === 'sfxTrigger');
+      expect(cues.map(m => m.sfx)).toEqual(['boss_impact', 'ui_nav']);
     });
   });
 
