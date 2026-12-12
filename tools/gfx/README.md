@@ -23,9 +23,35 @@ Run `pnpm build` to refresh it, or pass `--allow-stale` to inspect an older buil
 Capture continues after a checkpoint error and records errors in the manifest's `failures` array.
 It exits 1 if any checkpoint fails, any requested canvas, page, or filmstrip PNG is missing, or the selection has no applicable checkpoints (Classic S1 has no boss capture).
 
-The page clock is frozen and stepped by hand (Playwright fake timers), so the same seed and checkpoint give byte-identical PNGs.
+The page clock is frozen and stepped by hand (Playwright fake timers). CSS animations in the cabinet can still vary in full-page screenshots outside the arena sequence.
 Mid/late on Classic stages teleport the scroll cursor instead of fast-forwarding (no wave pile-up; waves in the skipped span do not spawn).
 The pilot is invulnerable and auto-picks the first card of any Refit Bay draft. Driven through the v0.7 debug bridge `window.__FIRE_SHARKER__` (`src/app/debugBridge.ts`).
+
+### Classic boss arrival
+
+```
+PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label c10 --stages classic-s10 --checkpoints arena,boss --terrain-only --viewport 1280x720
+PLAYWRIGHT_PORT=4850 pnpm gfx:capture -- --port 4950 --label arenas --stages classic --checkpoints arena --terrain-only --viewport 1280x720
+```
+
+`arena` runs one continuous approach and fight per Classic stage from C2 through C10. It skips Core and C1.
+The harness jumps once in segment 0, 120 px before the last full screen, then lets the simulation scroll and spawn the boss.
+`boss` still launches the boss segment directly. Include both checkpoints for a comparison.
+
+| File suffix before `-canvas.png`, `-page.png` or `-terrain.png` | Moment | C10 stage scroll |
+| --- | --- | ---: |
+| `-boss-approach` | One screen before transition | 4,440 px |
+| `-boss-arrival` | First active boss tick | 4,801 px |
+| `-boss-5s` | Boss segment tick 300 | 5,100 px |
+| `-boss-20s` | Boss segment tick 1,200 | 6,000 px |
+| `-boss-wreck` | Reactor rings at wreck age 68 | 6,001 px |
+
+Use `stageScrollPx` and `segmentTick` in the manifest to compare frames. During hit-stop both pause while `tick` advances.
+The original segment-local `scrollPx` resets to zero at entry. Arena shots disable CSS animations in the cabinet and boss bar.
+After the 20-second shot the harness zeroes live core HP and waits for the simulation to settle defeat and advance the wreck.
+An early kill, timeout or missed frame fails capture. Use `--hold-fire` if a stronger loadout kills the boss too soon.
+Add `--filmstrip-at arena --filmstrip 12 --step 30` to sample the approach. The strip must fit within 360 ticks.
+Omit `--wait` and `--fast-forward` for this sequence.
 
 ## Metrics
 ```

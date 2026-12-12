@@ -4,6 +4,7 @@
 // Prerequisite: `pnpm build` (this script only serves dist/ with its own `vite preview`; it never builds).
 //   pnpm gfx:capture -- [--label baseline] [--out dir] [--stages classic-s2,core-s1|all|classic|core]
 //     [--checkpoints start,mid,late,boss] [--viewport 1920x1080] [--port 4195] [--seed 7]
+//     --checkpoints arena   Classic 2–10: scroll through approach, arrival, 5s, 20s and defeat in one run
 //     [--filmstrip N --step TICKS --filmstrip-at mid]   N consecutive frames TICKS sim ticks apart (deterministic clock)
 //     [--fast-forward]   old 10x scroll fast-forward instead of the scroll teleport (piles enemies up)
 //     [--allow-stale]    use an existing build even if src/ or assets/ has newer files
@@ -15,11 +16,9 @@
 //     [--level 4] [--p2-weapon wpn_flame] [--upgrade-mask 0x1c0]  x2: start level, co-op P2 plane, Overhaul bits forced on
 //                        every pilot (debug-bridge world write: `players[i].upgradeMask`; card bits from content/weaponUpgrades).
 // Output: <out>/<stage>-<checkpoint>-{canvas,page}.png, <out>/manifest.json (default out: agents/graphics-review/captures/<label>/).
-import { chromium } from '@playwright/test';
-import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { preview } from 'vite';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CANVAS = '[data-testid="playfield-mount"] canvas';
@@ -29,8 +28,14 @@ const CORE_SHORT = CORE.map((_, i) => `core-s${i + 1}`);
 const RUNUP_TICKS = 120; // natural play after a scroll teleport so waves are in flight, not freshly spawned
 
 /** Checkpoint -> launch recipe. Classic stages are one long scroll_map (segment 0, then boss = segment 1); Core stages are 8 segments (boss = 7). */
-function recipe(short, cp) {
+export function recipe(short, cp) {
   if (!CLASSIC.includes(short) && !CORE_SHORT.includes(short)) throw new Error(`unknown stage: ${short}`);
+  if (cp === 'arena') {
+    if (!CLASSIC.includes(short) || short === 'classic-s1') return null;
+    // Classic visual maps include one extra tile row at j = -1 (tilegen/stage/assemble.mjs).
+    const { rows, tileSize } = JSON.parse(readFileSync(join(ROOT, 'assets/maps', sectorOf(short) + '.json'), 'utf8'));
+    return { seg: 0, endPx: (rows - 1) * tileSize };
+  }
   const customScroll = short.startsWith('classic') && /^at\d+(\.\d+)?$/.test(cp);
   if (!customScroll && !['start', 'mid', 'late', 'boss'].includes(cp)) throw new Error(`unknown checkpoint: ${cp}`);
   if (short.startsWith('classic')) {
@@ -61,6 +66,12 @@ function parseArgs(argv) {
   if (o.filmstrip > 0 && !o.checkpoints.split(',').includes(o['filmstrip-at'])) {
     throw new Error(`--filmstrip-at ${o['filmstrip-at']} is not in --checkpoints ${o.checkpoints}`);
   }
+  if (o.checkpoints.split(',').includes('arena') && (o['fast-forward'] || o.wait !== undefined)) {
+    throw new Error('arena uses fixed checkpoints at normal scroll speed; omit --fast-forward and --wait');
+  }
+  if (o['filmstrip-at'] === 'arena' && o.filmstrip * o.step > 360) {
+    throw new Error('arena approach filmstrip must fit in 360 ticks');
+  }
   if (o.port === 4173) throw new Error('port 4173 is reserved for the dev/test server; pick another (default 4195)');
   o.out = resolve(ROOT, o.out ?? `agents/graphics-review/captures/${o.label}`);
   const [vw, vh] = o.viewport.split('x').map(Number);
@@ -84,24 +95,96 @@ function checkBuild(allowStale) {
   }
 }
 
-const o = parseArgs(process.argv.slice(2).filter((a) => a !== '--'));
-checkBuild(o['allow-stale']);
-mkdirSync(o.out, { recursive: true });
-const server = await preview({ root: ROOT, preview: { host: '127.0.0.1', port: o.port, strictPort: true } });
-const manifest = {
-  label: o.label, viewport: o.viewport, seed: o.seed, weapon: o.weapon, query: o.query,
-  mode: o['fast-forward'] ? 'fast-forward' : 'teleport', holdFire: Boolean(o['hold-fire']),
-  terrainOnlyCompanions: Boolean(o['terrain-only']), frames: [], failures: [],
-};
-const expectedFiles = [];
-function fail(message) {
-  manifest.failures.push(message);
-  console.error('FAIL', message);
-  process.exitCode = 1;
+/** Drive the actual scroll_map -> boss transition. Hit-stop advances the world tick but freezes scroll. */
+export async function captureArena(page, endPx, tickTo, shot) {
+  const state = () => page.evaluate(() => {
+    const { tick, timeline: t, boss, hitStopTicks } = window.__FIRE_SHARKER__.getWorldState();
+    return {
+      tick, stageScrollPx: (t.totalScrollPxFx - t.sectorStartScrollPxFx) / 256, segmentTick: t.segmentTick,
+      kind: t.segmentKind, bossActive: boss.active, defeated: boss.defeated, timedOut: boss.timedOut,
+      grace: t.sectorClearGraceTicks, hitStopTicks,
+    };
+  });
+  await tickTo((await state()).tick + 140); // let the sector banner expire
+  await page.evaluate((px) => {
+    const t = window.__FIRE_SHARKER__.getWorldState().timeline;
+    t.segmentScrollPxFx = px * 256;
+    t.totalScrollPxFx = t.sectorStartScrollPxFx + t.segmentScrollPxFx;
+  }, endPx - 360 - RUNUP_TICKS);
+
+  for (const [label, offset] of [['approach', -360], ['arrival', 1], ['5s', 300], ['20s', 1200]]) {
+    const target = endPx + offset;
+    let s = await state();
+    // One pixel per active tick. Close any gap from combat freezes without skipping the requested frame.
+    while (s.stageScrollPx < target && !s.defeated && !s.timedOut) {
+      await tickTo(s.tick + target - s.stageScrollPx + s.hitStopTicks);
+      const next = await state();
+      if (next.stageScrollPx <= s.stageScrollPx) throw new Error(`arena scroll stalled at ${s.stageScrollPx}`);
+      s = next;
+    }
+    const onTarget = offset < 0 ? s.kind === 'scroll_map' && !s.bossActive
+      : s.kind === 'boss' && s.bossActive && s.segmentTick === offset;
+    if (s.stageScrollPx !== target || !onTarget) {
+      throw new Error(`missed arena ${label} at ${target}px: ${JSON.stringify(s)}`);
+    }
+    await shot(label, s);
+  }
+
+  // As in the E2E boss fixtures, zero every live core and let the sim handle defeat and hit-stop.
+  await page.evaluate(() => {
+    const { boss, pools } = window.__FIRE_SHARKER__.getWorldState();
+    const cores = new Set([boss.coreUid, ...boss.coreUids]);
+    for (const slot of pools.enemies) {
+      if (slot.active && slot.bossPartId !== null && cores.has(slot.uid)) slot.hpSub = 0;
+    }
+  });
+  const live = await state();
+  await tickTo(live.tick + live.hitStopTicks + 1);
+  const kill = await state();
+  if (!kill.defeated || kill.timedOut || !kill.grace) throw new Error('arena defeat did not settle');
+  await tickTo(kill.tick + kill.hitStopTicks + 68); // reactor rings at wreck age 68
+  const wreck = await state();
+  const wreckAgeTicks = kill.grace - wreck.grace;
+  if (!wreck.defeated || wreckAgeTicks !== 68) throw new Error(`missed arena wreck: ${JSON.stringify(wreck)}`);
+  await shot('wreck', { ...wreck, wreckAgeTicks });
 }
-let browser;
-try {
-  browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main(parseArgs(process.argv.slice(2).filter((a) => a !== '--')));
+}
+
+async function main(o) {
+  checkBuild(o['allow-stale']);
+  const { chromium } = await import('@playwright/test');
+  const { preview } = await import('vite');
+  mkdirSync(o.out, { recursive: true });
+  const server = await preview({ root: ROOT, preview: { host: '127.0.0.1', port: o.port, strictPort: true } });
+  const manifest = {
+    label: o.label, viewport: o.viewport, seed: o.seed, weapon: o.weapon, query: o.query,
+    mode: o['fast-forward'] ? 'fast-forward' : 'teleport', holdFire: Boolean(o['hold-fire']),
+    terrainOnlyCompanions: Boolean(o['terrain-only']), frames: [], failures: [],
+  };
+  function fail(message) {
+    manifest.failures.push(message);
+    console.error('FAIL', message);
+    process.exitCode = 1;
+  }
+  let browser;
+  try {
+    browser = await chromium.launch({ args: ['--use-gl=angle', '--enable-unsafe-swiftshader'] });
+    await capture(browser, o, manifest, fail);
+  } catch (e) {
+    fail(e.message);
+  }
+  try {
+    writeFileSync(join(o.out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  } finally {
+    await Promise.all([browser?.close(), server.close()]);
+  }
+}
+
+async function capture(browser, o, manifest, fail) {
+  const expectedFiles = [];
   // The page clock is frozen (Playwright fake timers) and advanced by hand, so every run of a (stage, checkpoint, seed) lands on
   // the same sim tick and the same frame regardless of machine speed. The loop is driven at 16 ms/frame, ~0.96 sim ticks/frame.
   const page = await browser.newPage({ viewport: { width: o.vw, height: o.vh } });
@@ -177,12 +260,27 @@ try {
     }
     if (await worldTick() !== tick) throw new Error(`tick changed during terrain capture for ${file}`);
   }
-  async function shot(name) {
+  async function shot(name, filmstripAt, arenaFrame) {
+    const filmstrip = [];
+    if (filmstripAt === o['filmstrip-at']) {
+      for (let f = 0; f < o.filmstrip; f++) filmstrip.push(`${name}-film-${String(f).padStart(2, '0')}-canvas.png`);
+    }
+    expectedFiles.push(`${name}-canvas.png`, `${name}-page.png`, ...filmstrip);
+    if (o['terrain-only']) expectedFiles.push(terrainFile(`${name}-canvas.png`), ...filmstrip.map(terrainFile));
     await captureCanvas(`${name}-canvas.png`);
     await page.screenshot({ path: join(o.out, `${name}-page.png`) });
-    const i = await info();
+    const current = await info();
+    if (arenaFrame && current?.tick !== arenaFrame.tick) throw new Error(`tick changed during ${name}`);
+    const i = { ...arenaFrame, ...current };
     manifest.frames.push({ name, ...i });
     console.log(name, JSON.stringify(i));
+    if (filmstrip.length) {
+      for (const file of filmstrip) {
+        await tickTo((await worldTick()) + o.step);
+        await captureCanvas(file);
+      }
+      console.log(`${name}: ${o.filmstrip} filmstrip frames, ${o.step} ticks apart`, JSON.stringify(await info()));
+    }
   }
 
   for (const short of o.stageList) {
@@ -190,14 +288,22 @@ try {
       try {
         const r = recipe(short, cp);
         if (!r) continue;
-        const name = `${short}-${cp}`;
-        expectedFiles.push(`${name}-canvas.png`, `${name}-page.png`);
-        const filmstrip = [];
-        if (cp === o['filmstrip-at']) {
-          for (let f = 0; f < o.filmstrip; f++) filmstrip.push(`${name}-film-${String(f).padStart(2, '0')}-canvas.png`);
-          expectedFiles.push(...filmstrip);
+        if (cp === 'arena') {
+          // Freeze CSS independently of the game clock. Keep the translucent HUD on a stable
+          // compositor layer across both screenshots and the terrain-only redraw.
+          const style = await page.addStyleTag({ content: `
+            *, *::before, *::after { animation: none !important; transition: none !important; }
+            .fs-boss-strip { will-change: transform; }
+          ` });
+          try {
+            await launch(sectorOf(short), r.seg);
+            await captureArena(page, r.endPx, tickTo, (label, details) =>
+              shot(`${short}-boss-${label}`, label === 'approach' ? cp : null, details));
+          } finally {
+            await style.evaluate((node) => node.remove());
+          }
+          continue;
         }
-        if (o['terrain-only']) expectedFiles.push(terrainFile(`${name}-canvas.png`), ...filmstrip.map(terrainFile));
         if (r.corePreScrollPx) {
           // Launch seg 0, advance totalScrollPxFx to the natural arrival distance, step 2 frames so the terrain field
           // records seg 0 at that worldY, then switch to r.seg so transitionWorldY = corePreScrollPx + 360.
@@ -221,15 +327,7 @@ try {
         }
         await tickTo((await worldTick()) + (o.wait ? Number(o.wait) : r.wait)); // --wait <ticks> overrides the recipe
         await page.clock.runFor(16); // let the last render land
-        await shot(name);
-        if (filmstrip.length) {
-          // Frames are `step` sim ticks apart, on the same frozen clock.
-          for (const file of filmstrip) {
-            await tickTo((await worldTick()) + o.step);
-            await captureCanvas(file);
-          }
-          console.log(`${name}: ${o.filmstrip} filmstrip frames, ${o.step} ticks apart`, JSON.stringify(await info()));
-        }
+        await shot(`${short}-${cp}`, cp);
       } catch (e) { fail(`${short} ${cp}: ${e.message}`); }
     }
   }
@@ -237,11 +335,4 @@ try {
   for (const file of expectedFiles) {
     if (!statSync(join(o.out, file), { throwIfNoEntry: false })?.isFile()) fail(`missing ${file}`);
   }
-} catch (e) {
-  fail(e.message);
-}
-try {
-  writeFileSync(join(o.out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
-} finally {
-  await Promise.all([browser?.close(), server.close()]);
 }
