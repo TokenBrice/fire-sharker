@@ -15,6 +15,7 @@
  */
 import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture, TexturePool, type Filter } from 'pixi.js';
 import { BOSSES } from '@content/bosses';
+import { fitActor, slimRasterHeight } from './slimProjection';
 import { ArmorResponse, ThermalCrossings } from './combatReadability';
 import { drawBeamEdges, drawDamageZone, SlagFragments } from './hazardCues';
 import { DreadnoughtWake } from './bossVisualsCore/dreadnoughtWake';
@@ -1222,7 +1223,7 @@ class SpritePool {
     s.alpha = 1;
     s.tint = 0xffffff;
     s.rotation = 0;
-    if (s.skew.x !== 0) s.skew.x = 0;
+    if (s.skew.x !== 0 || s.skew.y !== 0) s.skew.set(0, 0);
     s.scale.set(1, 1);
     s.anchor.set(0.5, 0.5);
     s.blendMode = 'normal';
@@ -1233,6 +1234,25 @@ class SpritePool {
     for (let i = this.used; i < this.sprites.length; i++) {
       const s = this.sprites[i];
       if (s) s.visible = false;
+    }
+  }
+
+  get count(): number { return this.used; }
+
+  /** Positions are submitted in simulation space each frame, so scale never accumulates. */
+  fitActors(scale: number, first = 0, anchorY?: number): void {
+    if (scale === 1) return;
+    for (let i = first; i < this.used; i++) {
+      const s = this.sprites[i]!;
+      fitActor(s, scale, anchorY ?? s.y);
+    }
+  }
+
+  /** Keep mounts and wakes attached to a free unit before fitting the whole pool. */
+  alignAttachments(scale: number, first: number, anchorY: number): void {
+    for (let i = first; i < this.used; i++) {
+      const s = this.sprites[i]!;
+      s.y = anchorY + (s.y - anchorY) / scale;
     }
   }
 
@@ -1436,6 +1456,7 @@ export class PixiRenderer {
   private l3LightFilter: AtmosphereLightFilter | null = null;
   private sharpBilinearFilter: SharpBilinearFilter | null = null;
   private sceneRT: RenderTexture | null = null;
+  private rasterH: number = RENDER_H;
   private readonly presentStage = new Container({ label: 'presentStage' });
   private readonly presentSprite = new Sprite(Texture.EMPTY);
   private readonly presentFilterArea = new Rectangle(0, 0, 4, 4);
@@ -2934,7 +2955,7 @@ export class PixiRenderer {
     }
     const crt = crtMode !== 'off' ? this.crtPresentFilter : null;
     if (crt) {
-      crt.configure(RENDER_W, RENDER_H, outDevW, outDevH, crtPresentParams(crtMode, outDevH));
+      crt.configure(RENDER_W, this.rasterH, outDevW, outDevH, crtPresentParams(crtMode, outDevH));
       if (!this.crtActive) this.presentSprite.filters = [crt];
       this.crtActive = true;
     } else {
@@ -2961,7 +2982,14 @@ export class PixiRenderer {
    */
   private applyCanvasPresentation(canvas: HTMLCanvasElement, devW: number, devH: number, dpr: number): void {
     const safeDpr = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
-    const mode = this.settings.displayScaleMode ?? 'auto';
+    const slim = this.host?.dataset?.slim === 'true';
+    const mode = slim ? 'sharp_fit' : this.settings.displayScaleMode ?? 'auto';
+    const rasterH = slim ? slimRasterHeight(devW, devH) : RENDER_H;
+    if (this.rasterH !== rasterH) {
+      this.rasterH = rasterH;
+      this.root.scale.y = rasterH / RENDER_H;
+      this.sceneRT?.resize(RENDER_W, rasterH);
+    }
     // c1: a CRT mode needs the present pass, so it overrides the integer snap paths below.
     const crtMode = this.resolveCrtPresent(devW, devH);
     // end c1
@@ -3014,7 +3042,7 @@ export class PixiRenderer {
       fracY = oy - Math.floor(oy);
     }
 
-    if (snapK >= 1 || snapLogicalK >= 1) {
+    if (!slim && (snapK >= 1 || snapLogicalK >= 1)) {
       this.presentPassActive = false;
       this.resizeBackbufferIfNeeded(RENDER_W, RENDER_H);
 
@@ -3038,14 +3066,14 @@ export class PixiRenderer {
     if (wantPresentPass) {
       this.presentPassActive = true;
       this.resizeBackbufferIfNeeded(outDevW, outDevH);
-      TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, RENDER_H, 1);
-      this.sharpBilinearFilter?.setSizes(RENDER_W, RENDER_H, outDevW, outDevH);
+      TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, this.rasterH, 1);
+      this.sharpBilinearFilter?.setSizes(RENDER_W, this.rasterH, outDevW, outDevH);
       this.bindPresentFilter(crtMode, outDevW, outDevH); // c1
     } else {
       this.bindPresentFilter('off', 0, 0); // c1
       this.presentPassActive = false;
-      this.resizeBackbufferIfNeeded(RENDER_W, RENDER_H);
-      TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, RENDER_H, 1);
+      this.resizeBackbufferIfNeeded(RENDER_W, this.rasterH);
+      TexturePool.setScreenSize(this.sceneScreenUid, RENDER_W, this.rasterH, 1);
     }
 
     canvas.style.left = `${-fracX / safeDpr}px`;
@@ -3116,7 +3144,7 @@ export class PixiRenderer {
     const terrainRibbonVramBytes = this.terrainRibbon ? this.terrainRibbon.getVramBytes() : 0;
     const renderTargetsVramBytes =
       (this.playerFireRT ? RENDER_W * RENDER_H * 4 : 0) +
-      (this.sceneRT ? RENDER_W * RENDER_H * 4 : 0);
+      (this.sceneRT ? RENDER_W * this.rasterH * 4 : 0);
 
     const l0Filters = this.layers.L0_Terrain.filters ?? [];
     const l2aFilters = this.l2GroundAndBoss.filters ?? [];
@@ -3141,7 +3169,7 @@ export class PixiRenderer {
           typeof this.l0LightFilter?.resolution === 'number' ? this.l0LightFilter.resolution : 1,
           typeof this.a11y.filter?.resolution === 'number' ? this.a11y.filter.resolution : 1,
         );
-    const playfieldBacking = TexturePool.getOptimalSize(RENDER_W, RENDER_H, playfieldRes);
+    const playfieldBacking = TexturePool.getOptimalSize(RENDER_W, this.rasterH, playfieldRes);
 
     let filterFboVramBytes = 0;
     if (hasPlayfieldFilter) {
@@ -3379,6 +3407,15 @@ export class PixiRenderer {
 
     this.drawFreightTrain(atlas);
     this.drawEnemies(world, timeAlpha, atlas);
+    // Free units keep square pixels. The large multi-part boss and its
+    // emplacements remain in world coordinates alongside the attack sockets.
+    const sy = this.root.scale.y;
+    this.groundUnitPool.fitActors(sy);
+    this.groundFlashPool.fitActors(sy);
+    this.contactShadowPool.fitActors(sy);
+    this.airUnitPool.fitActors(sy);
+    this.airFlashPool.fitActors(sy);
+    this.airShadowPool.fitActors(sy);
     this.drawBoss(world, timeAlpha, atlas);
 
     this.contactShadowPool.end();
@@ -3396,6 +3433,12 @@ export class PixiRenderer {
     this.drawEnemyBullets(world, timeAlpha, atlas);
     this.drawHitboxes(world, alpha, atlas);
     this.drawHud(frame);
+    this.bulletPool.fitActors(sy);
+    this.fxPool.fitActors(sy);
+    this.fxEmissivePool.fitActors(sy);
+    this.moduleSpritePool.fitActors(sy);
+    this.hudPool.fitActors(sy);
+    this.l5BannerPool.fitActors(sy);
 
     this.updateShaders(world, timeAlpha, shakeXPx, shakeYPx);
     this.presentScene(app);
@@ -3471,6 +3514,7 @@ export class PixiRenderer {
     ls.lightGain = 1.0;
     ls.shakeXPx = shakeXPx;
     ls.shakeYPx = shakeYPx;
+    ls.inverseCameraY = 1 / this.root.scale.y;
 
     if (this.l0LightFilter) {
       // The tiles carry their own light. Only the Sky Citadel uses shader clouds.
@@ -3941,6 +3985,8 @@ export class PixiRenderer {
       if (atlas.has(frame)) id = frame;
     }
     if (this.v8Pack && en.parentEnemyUid >= 0 && this.drawV8LinkedTurret(world, en, alpha, scrollSpeedFx, id, atlas, pool, flashPool)) return;
+    const shadows = ground ? this.contactShadowPool : this.airShadowPool;
+    const firstPart = pool.count, firstShadow = shadows.count, firstFlash = flashPool.count;
     if ((ground && SEA_WAKE_ENEMIES.has(enemyIdStr)) || rig?.wakeY !== undefined) {
       const wakeFrame = (world.tick >> 3) & 1;
       const v8Wake = atlas.has(V8_STERN_WAKE_IDS[0]);
@@ -4024,6 +4070,12 @@ export class PixiRenderer {
         this.overlayFlash(flashPool, turret.id, turret.s, en.uid);
       }
     }
+    const sy = this.root.scale.y;
+    if (sy !== 1) {
+      pool.alignAttachments(sy, firstPart, s.y);
+      shadows.alignAttachments(sy, firstShadow, s.y);
+      flashPool.alignAttachments(sy, firstFlash, s.y);
+    }
   }
 
   /**
@@ -4059,7 +4111,7 @@ export class PixiRenderer {
     const recoil = this.vfx.living.getRecoilOffset(en.uid);
     const motion = this.enemyMotion.sample(parent, world.tick);
     const tx = interpEnemyX(parent, alpha, motion) + socket[0] + recoil.x;
-    const ty = interpEnemyY(parent, scrollSpeedFx, alpha, motion) + socket[1] + recoil.y;
+    const ty = interpEnemyY(parent, scrollSpeedFx, alpha, motion) + (socket[1] + recoil.y) / this.root.scale.y;
     const aim = this.nearestPlayer(world, tx, ty) ? quantize16(faceVelocity(this.aimX - tx, this.aimY - ty)) : 0;
     const turretId = rig.linkedTurret !== undefined && atlas.has(rig.linkedTurret) ? rig.linkedTurret : id;
     const turret = this.placeDir(pool, atlas, turretId, tx, ty, aim);
@@ -5313,6 +5365,8 @@ export class PixiRenderer {
       if (pose.overrideActive && !pose.visible) continue;
       const x = pose.overrideActive ? pose.x : fx(p.prevX + (p.x - p.prevX) * alpha);
       const y = pose.overrideActive ? pose.y : fx(p.prevY + (p.y - p.prevY) * alpha);
+      const firstSprite = pool.count;
+      const firstShadow = this.airShadowPool.count;
       this.shipX[p.pilot] = x;
       this.shipY[p.pilot] = y;
       this.shipDrawn[p.pilot] = true;
@@ -5527,6 +5581,8 @@ export class PixiRenderer {
           f.alpha = fa;
         }
       }
+      pool.fitActors(this.root.scale.y, firstSprite, y * RENDER_SCALE);
+      this.airShadowPool.fitActors(this.root.scale.y, firstShadow, y * RENDER_SCALE);
     }
     pool.end();
   }
@@ -5609,6 +5665,13 @@ export class PixiRenderer {
       const logicalH = e.height / ps;
       const width = Math.max(1, Math.round(logicalW * sample.scaleX));
       let height = Math.max(1, Math.round(logicalH * sample.scaleY));
+      // Fit the near end of beams and flamer ribbons to the projected nose.
+      // Leave old segments and the far end of the shot where the sim put them.
+      let maxBottom = sample.maxBottom;
+      if (maxBottom !== null && this.root.scale.y !== 1 && this.shipDrawn[sample.pilot]) {
+        const gap = this.shipY[sample.pilot]! - maxBottom;
+        if (gap > 0 && gap <= 24) maxBottom += gap * (1 - 1 / this.root.scale.y);
+      }
       const crossed = thermalPair && this.thermalCrossings.crosses(sample);
       const sa = (sample.alpha ?? 1) * (crossed && (sample.alpha ?? 1) < 1 ? 0.74 : 1);
       const glowAlpha = coreAddAlpha * sa * sa * (crossed ? 0.32 : 1);
@@ -5634,8 +5697,8 @@ export class PixiRenderer {
             cy = Math.ceil(minTopPx + boundY);
           }
         }
-        if (sample.maxBottom !== null) {
-          const maxBotPx = sample.maxBottom * RENDER_SCALE;
+        if (maxBottom !== null) {
+          const maxBotPx = maxBottom * RENDER_SCALE;
           if (cy + boundY > maxBotPx) {
             const top = cy - boundY;
             const availH = maxBotPx - top;
@@ -5675,8 +5738,8 @@ export class PixiRenderer {
         height = Math.max(1, top + height - sample.minTop);
         top = sample.minTop;
       }
-      if (sample.maxBottom !== null && top + height > sample.maxBottom) {
-        height = sample.maxBottom - top;
+      if (maxBottom !== null && top + height > maxBottom) {
+        height = maxBottom - top;
       }
       if (width <= 0 || height <= 0) continue; // fully clipped behind the nose
       r.left = Math.round(sample.x - e.anchorX * width);
@@ -5725,6 +5788,7 @@ export class PixiRenderer {
       m.position.set(rx, ry);
       m.scale.set(sx, sy);
       m.alpha = userOpacity * ma; // p1
+      fitActor(m, this.root.scale.y, this.shipY[ms.pilot]! * RENDER_SCALE);
       if (e.emissiveTexture) {
         const glow = emissivePool.next(e.emissiveTexture);
         glow.anchor.set(0, 0);
@@ -5732,6 +5796,7 @@ export class PixiRenderer {
         glow.scale.set(sx, sy);
         glow.blendMode = 'add';
         glow.alpha = muzzleAddAlpha * ma * ma; // p1
+        fitActor(glow, this.root.scale.y, this.shipY[ms.pilot]! * RENDER_SCALE);
       }
     }
 
@@ -6630,7 +6695,7 @@ export class PixiRenderer {
       if (slowBps < 10_000) drawSlowedBulletUnderlay(this.fxGraphics, Math.round(bx * RENDER_SCALE), Math.round(by * RENDER_SCALE), fx(b.radiusFx), RENDER_SCALE);
       const s = this.place(pool, atlas, id, bx, by);
       if (b.shape === 'needle') {
-        s.rotation = b.vx !== 0 || b.vy !== 0 ? faceVelocity(b.vx, b.vy) : (b.angleAng / 1024) * Math.PI * 2 - QUARTER_TURN;
+        s.rotation = b.vx !== 0 || b.vy !== 0 ? faceVelocity(b.vx, b.vy * this.root.scale.y) : (b.angleAng / 1024) * Math.PI * 2 - QUARTER_TURN;
       }
       if (b.telegraphTicks > 0) {
         // Under `reducedFlash`, non-beam bullet telegraphs hold steady readable opacity instead of rapid blinking!

@@ -164,7 +164,8 @@ test('Wasp leaves the bomb slot inert while steering, manual Fire and Stasis can
   const fire = await box(button(page, 'Fire'));
   const active = await box(stasis);
   const area = await box(pad);
-  await page.touchscreen.tap(focus.x + focus.width / 2, fire.y + fire.height / 2);
+  // The missing bomb slot stays clear (lower-right in Slim).
+  await page.touchscreen.tap(active.x + active.width / 2, active.y + focus.y - fire.y + active.height / 2);
   await mask(page, 0);
   const session = await page.context().newCDPSession(page);
   const point = { id: 1, x: area.x + 20, y: area.y + 60 };

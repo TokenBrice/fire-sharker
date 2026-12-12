@@ -33,18 +33,18 @@ for (const campaign of ['core', 'classic'] as const) {
     const hud = page.getByTestId('touch-hud');
 
     await expect(hud).toBeVisible();
-    await expect(hud.getByText(/LIVES/i)).toBeVisible();
+    await expect(hud.getByAltText('Lives')).toBeVisible();
     await expect(hud.getByLabel(/shield charges/i)).toBeVisible();
     await expect(hud.getByLabel(/Capacitor/i)).toBeVisible();
 
     const fieldBox = await bounds(field);
     const stickBox = await bounds(pad);
     expect(fieldBox.width).toBeGreaterThan(300);
-    expect(fieldBox.width / fieldBox.height).toBeCloseTo(0.75, 2);
-    expect(stickBox.y).toBeGreaterThanOrEqual(fieldBox.y + fieldBox.height - 1);
-    // Full-zone stick fills the bottom-left control deck without tiny dead margins.
-    expect(stickBox.width).toBeGreaterThanOrEqual(160);
-    expect(stickBox.height).toBeGreaterThanOrEqual(140);
+    expect(fieldBox.width).toBe(344);
+    expect(fieldBox.height / 720).toBeCloseTo(0.96, 2);
+    expect(stickBox).toEqual(fieldBox);
+    expect(fieldBox.y + fieldBox.height).toBeCloseTo(720);
+    await expect(pad.locator('.fs-touch-stick')).toHaveCSS('visibility', 'hidden');
 
     await focus.tap();
     const bomb = await bounds(bombBtn);

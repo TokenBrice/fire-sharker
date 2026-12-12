@@ -4,6 +4,7 @@ import { SYSTEM_MODULE_PARAMS } from '@content/systemModules';
 import { INPUT_BIT as BIT } from '@sim/constants';
 import { formatSeconds } from '../format';
 import { fittedActiveModule, formatBombStock } from './activeModule';
+import { useTouchZones } from './useTouchZones';
 import {
   RelativeTravel,
   clampVisualRingCenter,
@@ -17,12 +18,14 @@ import './touchSteering.css';
 type Props = {
   pilot: PilotHudSnapshot;
   setMask: GameActions['setTouchMask'];
+  slim?: boolean;
+  watch?: GameActions['watchTouchZones'];
 };
 
 const STASIS_START = Math.ceil(100 * SYSTEM_MODULE_PARAMS.stasisGaugeStart / SYSTEM_MODULE_PARAMS.stasisGaugeMax);
 const COMPASS_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315] as const;
 
-export function TouchControls({ pilot, setMask }: Props) {
+export function TouchControls({ pilot, setMask, slim = false, watch }: Props) {
   const [relative] = useState(() =>
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('touch') === 'relative',
   );
@@ -34,6 +37,7 @@ export function TouchControls({ pilot, setMask }: Props) {
   const [focused, setFocused] = useState(false);
   const [heldButtons, setHeldButtons] = useState(0);
   const padRef = useRef<HTMLDivElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef<HTMLDivElement>(null);
 
   const readDirection = useCallback(() => travel.current?.consume() ?? 0, []);
@@ -68,7 +72,9 @@ export function TouchControls({ pilot, setMask }: Props) {
     const ring = stickRef.current;
     if (!ring) return;
     const diameter = ring.offsetWidth || 132;
-    const center = clampVisualRingCenter(state.originX, state.originY, { width: zoneW, height: zoneH }, diameter);
+    const center = slim
+      ? { x: state.originX, y: state.originY }
+      : clampVisualRingCenter(state.originX, state.originY, { width: zoneW, height: zoneH }, diameter);
     ring.dataset.active = 'true';
     ring.style.setProperty('--ring-x', `${center.x.toFixed(1)}px`);
     ring.style.setProperty('--ring-y', `${center.y.toFixed(1)}px`);
@@ -81,7 +87,7 @@ export function TouchControls({ pilot, setMask }: Props) {
       ring.dataset.sector = String(state.sector);
       ring.style.setProperty('--dir-deg', `${state.sector * 45}deg`);
     }
-  }, []);
+  }, [slim]);
 
   const reset = useCallback(() => {
     fingers.current.clear();
@@ -246,6 +252,8 @@ export function TouchControls({ pilot, setMask }: Props) {
   const active = fittedActiveModule(pilot.modules);
   const recharging = !pilot.stasisActive && pilot.stasisPercent < STASIS_START;
   const cooldown = pilot.activeCooldownTicks > 0 ? formatSeconds(pilot.activeCooldownTicks) : null;
+  useTouchZones(padRef, controlsRef, slim ? watch : undefined,
+    [showFire, active?.id, pilot.maxBombs > 0].join('/'));
 
   return (
     <>
@@ -276,7 +284,7 @@ export function TouchControls({ pilot, setMask }: Props) {
         </div>
       </div>
 
-      <div className="fs-touch-actions" role="group" aria-label="Flight controls">
+      <div ref={controlsRef} className="fs-touch-actions" role="group" aria-label="Flight controls">
         <button
           type="button"
           className="fs-touch-btn is-focus"

@@ -456,6 +456,8 @@ void main(void) {
 
     vec3 rgb = (c.a >= 0.999) ? c.rgb : (c.rgb / c.a);
     vec2 sp = vTextureCoord * uInputSize.xy + uOutputFrame.xy + uGlobalFrame.xy;
+    // Lights and clouds use the same 540 × 720 coordinates on every camera.
+    sp.y *= uCloudParams.w;
 
     // Accumulate dynamic point/reactor/weapon lights (zero-sqrt smooth cubic squared-distance falloff).
     vec3 dynLight = vec3(0.0);
@@ -650,6 +652,7 @@ export interface AtmosphereLightUpdate {
   readonly lightGain: number;
   readonly shakeXPx: number;
   readonly shakeYPx: number;
+  readonly inverseCameraY?: number;
 }
 
 export class AtmosphereLightFilter extends Filter {
@@ -675,7 +678,7 @@ export class AtmosphereLightFilter extends Filter {
     const sunDirArr = new Float32Array([-0.64, -0.77]);
     const sunTintArr = new Float32Array([0.47, 0.43, 0.34, 0.12]);
     const hazeTintArr = new Float32Array([0.14, 0.2, 0.23, 0.09]);
-    const cloudParamsArr = new Float32Array([0, 0, 0.15, 0]);
+    const cloudParamsArr = new Float32Array([0, 0, 0.15, 1]);
     const capsArr = new Float32Array([0.52, 1.0, 0, 0]);
 
     const lightUniforms = new UniformGroup({
@@ -739,6 +742,7 @@ export class AtmosphereLightFilter extends Filter {
     this.cloudParamsArr[0] = params.scrollPx;
     this.cloudParamsArr[1] = params.time;
     this.cloudParamsArr[2] = Math.min(0.18, Math.max(0, params.cloudShadowAlpha));
+    this.cloudParamsArr[3] = params.inverseCameraY ?? 1;
 
     this.capsArr[0] = params.maxTerrainV;
     this.capsArr[1] = params.lightGain;

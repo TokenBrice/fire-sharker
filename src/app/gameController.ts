@@ -13,6 +13,7 @@ import type {
   CoopInputBannerState,
   DebriefSummarySnapshot,
   GameActions,
+  TouchZone,
   HudBannerKind,
   HudBannerSnapshot,
   HudSnapshot,
@@ -68,6 +69,7 @@ import type { DoctrineKitId } from '@content/doctrineKits';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
 import { miniBossBannerSubtitle } from '@render/arcadeBanners';
 import { locateArmorBreak } from '@render/combatReadability';
+import { updateTouchZones } from './touchZones';
 import {
   BOSS_TO_CAMPAIGN_SECTOR,
   DROP_IN_ACTS,
@@ -517,6 +519,7 @@ export class GameController implements GameActions {
   private rendererInitPending = false;
   private rendererGeneration = 0;
   private canvasHost: HTMLElement | null = null;
+  private touchZones: readonly TouchZone[] | null = null;
   private rendererDeadline: ReturnType<typeof setTimeout> | undefined;
   /** Monotonic sequence guard against stale async `prepareSector` / launch / restart completions. */
   private transitionSeq = 0;
@@ -628,6 +631,10 @@ export class GameController implements GameActions {
       abortToFlightDeck: () => this.abortToFlightDeck(),
       openTitle: () => this.openTitle(),
       setTouchMask: (mask, readDirection) => this.setTouchMask(mask, readDirection),
+      watchTouchZones: zones => {
+        this.touchZones = zones;
+        return () => { if (this.touchZones === zones) this.touchZones = null; };
+      },
       setPaused: (paused) => this.setPaused(paused),
       submitDraftCommand: (pilot, action) => this.submitDraftCommand(pilot, action),
       setCoopMode: (enabled) => this.setCoopMode(enabled),
@@ -1585,6 +1592,7 @@ export class GameController implements GameActions {
     const world = this.world;
     if (world !== null && this.isRendererReady() && !this.preparingSector && this.preparedSectorId === world.timeline.sectorId) {
       this.renderer!.render({ world, alpha, inputFrame: this.pendingInputFrame });
+      if (this.touchZones) updateTouchZones(this.touchZones, world, alpha);
       this.pendingInputFrame = false;
     }
     if (this.pendingInputEventMs >= 0) {

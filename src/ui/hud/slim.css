@@ -1,0 +1,194 @@
+/* Portrait, single-grip combat. The camera inset and the rail share space
+   vertically. Never add the two heights together. */
+.fs-v8ui .fs-cabinet[data-slim] {
+  --rail: clamp(28px, min(9.63vw, 4.13dvh), 53px);
+  --cut: env(safe-area-inset-top, 0px);
+  --edge: max(var(--rail), var(--cut));
+  --key: clamp(46px, 15.4vw, 68px);
+  --pitch: calc(var(--key) + 2.6vw);
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  background: #0c1522;
+  isolation: isolate;
+  overscroll-behavior: none;
+}
+.fs-v8ui .fs-cabinet[data-slim] :is(.fs-stage, .fs-touch-stick-zone) {
+  position: absolute;
+  inset: var(--edge) 0 0;
+  height: auto;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.fs-v8ui .fs-cabinet[data-slim] .fs-stage { grid-area: auto; z-index: 0; }
+.fs-v8ui .fs-cabinet[data-slim] .fs-well { grid-template: minmax(0,1fr) / minmax(0,1fr); }
+.fs-v8ui .fs-cabinet[data-slim] .fs-playfield { border: none; box-shadow: none; }
+.fs-v8ui .fs-cabinet[data-slim] .fs-playfield-frame::before,
+.fs-v8ui .fs-cabinet[data-slim] .fs-playfield-frame::after { display: none; }
+.fs-v8ui .fs-cabinet[data-slim] .fs-boss-strip {
+  top: calc(var(--cut) + var(--rail) - var(--edge));
+  padding-inline-end: 12px;
+}
+
+.fs-slim-hud {
+  position: absolute;
+  z-index: 4;
+  inset: var(--cut) 0 auto;
+  height: var(--rail);
+  display: flex;
+  padding: 0 max(44px, 11.3vw) 0 env(safe-area-inset-left);
+  pointer-events: none;
+  color: #eef7ff;
+  background: linear-gradient(#081524ed, #081525cd);
+  box-shadow: inset 0 -1px #daa355b0;
+  font: clamp(12px, 4.25vw, 19px)/1 var(--font-compact);
+  transition: opacity 110ms linear;
+}
+.fs-slim-readouts {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.fs-slim-readouts > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 2px;
+  gap: 1vw;
+  flex: 1 0 auto;
+  box-shadow: inset -1px 0 #ffffff26;
+}
+.fs-slim-readouts img { width: clamp(13px,4.3vw,20px); image-rendering: pixelated; }
+.fs-slim-score { color: #afc6d8; font-size: clamp(11px,3.5vw,16px); }
+.fs-slim-score b { font: clamp(14px,5.1vw,23px)/1 var(--font-compact); color: #ffcf69; }
+.fs-slim-score[data-long=true] { flex-direction: column; gap: 1px; }
+.fs-slim-score[data-long=true] b { font-size: clamp(11px,3.5vw,16px); }
+.fs-slim-readouts .fs-touch-shield-pips { gap: 2px; margin: 0 2px; }
+.fs-slim-readouts .fs-touch-pip { width: 7px; height: 7px; }
+.fs-slim-readouts .fs-touch-cap-track { width: 6.7vw; flex: none; height: 6px; }
+.fs-slim-readouts .fs-touch-cap-fill { background: #7fe4f0; }
+.fs-slim-readouts [data-locked=true] { border-color: #ff7a88; }
+.fs-slim-readouts [data-locked=true] .fs-touch-cap-fill { background: #ff7a88; }
+.fs-slim-readouts .fs-slim-level { flex-direction: column; gap: 1px; color: #81e9ff; font-size: clamp(11px,3.85vw,17px); }
+.fs-slim-level span { color: #e0edfc; font-size: clamp(11px,3.45vw,15px); }
+.fs-slim-level span:empty { display: none; }
+.fs-slim-stock { color: #ffc4a9; }
+.fs-slim-medals { color: #ffdb85; }
+.fs-slim-hud .fs-slim-pause {
+  position: absolute;
+  top: 0;
+  right: 0;
+  pointer-events: auto;
+  touch-action: manipulation;
+  background: transparent;
+  border: 0;
+  color: #fff2c7;
+  width: max(44px, 11.3vw);
+  height: max(44px, var(--rail));
+  padding: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+.fs-slim-pause::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--rail) - 1px);
+  background: #1c2d40cc;
+  z-index: -1;
+}
+.fs-slim-pause > * { margin-top: calc((var(--rail) - 22px) / 2); }
+.fs-slim-pause:active::before { background: #925d29; }
+.fs-slim-alerts { position: absolute; inset: 100% 0 auto; display: grid; justify-content: center; }
+.fs-slim-alerts button { pointer-events: auto; }
+.fs-slim-hud:is([data-near=threat],[data-near=plane]) { opacity: .48; transition: none; }
+
+/* A gesture owns its pointer until lift, even after crossing a button. */
+.fs-v8ui .fs-cabinet[data-slim] .fs-touch-stick-zone { grid-area: auto; z-index: 1; overflow: hidden; }
+.fs-cabinet[data-slim] .fs-touch-stick[data-active=false] { visibility: hidden; }
+.fs-cabinet[data-slim] .fs-touch-stick[data-active=true] {
+  width: clamp(96px, 29vw, 126px);
+  border: 1.5px solid #ffe6aab0;
+  background: #02101b30;
+  box-shadow: none;
+}
+.fs-cabinet[data-slim] .fs-touch-stick-knob {
+  width: 38%;
+  border: 2px solid #ffdb90;
+  color: transparent;
+  background: #ffd67655;
+  box-shadow: none;
+}
+.fs-cabinet[data-slim] .fs-touch-stick-tick { display: none; }
+.fs-cabinet[data-slim] .fs-touch-stick-dir { opacity: .6; }
+
+.fs-v8ui .fs-cabinet[data-slim] .fs-touch-actions {
+  position: absolute;
+  z-index: 2;
+  grid-area: auto;
+  inset: auto max(3.7vw,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 2.6vw) auto;
+  height: calc(var(--pitch) + var(--key) + 3.7vw);
+  width: calc(var(--pitch) + var(--key));
+  display: block;
+  padding: 0;
+  pointer-events: none;
+}
+.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn {
+  position: absolute;
+  right: 0;
+  bottom: 3.7vw;
+  width: var(--key);
+  height: var(--key);
+  min-width: 0;
+  min-height: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  color: #fff7e6;
+  background: #071927a6;
+  box-shadow: 0 0 0 1.5px #060e1bbb, inset 0 0 0 2.5px #020f1b50, inset 0 0 0 3.5px #caeaff41;
+  text-shadow: 0 1px 2px #07101d,1px 0 1px #07101d;
+  padding: 0;
+  gap: 2px;
+  opacity: .94;
+  pointer-events: auto;
+  transition: opacity 110ms linear;
+}
+.fs-cabinet[data-slim] .fs-touch-btn-label { font: clamp(12px,3.75vw,16px)/1 var(--font-compact); }
+.fs-cabinet[data-slim] .is-boost .fs-touch-btn-label { font-size: clamp(11px,3.28vw,15px); }
+.fs-cabinet[data-slim] .fs-touch-btn-sub { color: var(--accent); font-size: clamp(11px,3.25vw,14px); }
+.fs-cabinet[data-slim] .fs-touch-btn.is-boost .fs-touch-btn-sub { gap: 1px; }
+.fs-cabinet[data-slim] .fs-touch-btn.is-boost img { width: 12px; height: 12px; }
+.fs-v8ui .fs-cabinet[data-slim] .is-bomb { --accent: #ff9979; background: #301321a6; }
+.fs-v8ui .fs-cabinet[data-slim] .is-focus { --accent: #8edbff; right: var(--pitch); bottom: 0; }
+.fs-v8ui .fs-cabinet[data-slim] .is-fire { --accent: #ffdc70; right: var(--pitch); bottom: var(--pitch); }
+.fs-v8ui .fs-cabinet[data-slim] .is-boost { --accent: #9dfba0; bottom: calc(var(--pitch) + 3.7vw); }
+.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn[aria-disabled=true] { opacity: .5; }
+.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([aria-pressed=true],[data-pressed=true],:active) {
+  background: color-mix(in srgb,var(--accent) 73%,transparent);
+  color: #081727;
+  text-shadow: none;
+}
+.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([aria-pressed=true],[data-pressed=true],:active) .fs-touch-btn-sub { color: inherit; }
+.fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn:is([data-near=plane],[data-near=threat]) {
+  transition: none;
+  background: transparent;
+  box-shadow: none;
+  text-shadow: none;
+  opacity: .27;
+}
+.fs-cabinet[data-slim] .fs-touch-btn[data-near=plane] > span { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .fs-v8ui .fs-cabinet[data-slim] .fs-touch-btn, .fs-slim-hud { transition: none; }
+}

@@ -107,8 +107,8 @@ export function ControlsLegend(p: { readonly rows?: readonly ControlRow[]; reado
   const touch = useTouchLayout();
   if (touch && !p.coop) {
     const steer = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('touch') === 'relative'
-      ? 'Slide on the left pad to move. Lift to stop immediately.'
-      : 'Drag anywhere on the left pad and hold to steer. Lift to stop.';
+      ? 'Slide to steer. Lift to stop immediately.'
+      : 'Drag and hold to steer. Start anywhere on the flight screen in portrait or on the left pad in wide layouts. Lift to stop.';
     return <p className="fs-touch-guide">{rows === MENU_CONTROLS
       ? 'Tap a plane to inspect it, then tap Launch. Swipe to scroll.'
       : `${steer} Tap Focus to toggle precision movement. Some refits change your focused shots. Tap Bomb to clear bullets. Hold Fire if autofire is off. Tap your Active or hold Stasis.`}</p>;

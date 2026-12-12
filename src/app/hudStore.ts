@@ -330,6 +330,15 @@ export interface HudSnapshot {
   readonly sectorLoadError: SectorLoadErrorHud | null;
 }
 
+/** Normalized bounds in the playfield, measured only on control/layout changes. */
+export interface TouchZone {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  showOverlap(kind: 'plane' | 'threat' | 'clear'): void;
+}
+
 /** Complete v0.7 `GameActions` contract (Flight Deck, combat overlays, Refit Bay). */
 export interface GameActions {
   startSortie(opts?: StartSortieOptions): void;
@@ -347,6 +356,7 @@ export interface GameActions {
   /** Return to the Flight Deck (post-Debrief). */
   openTitle(): void;
   setTouchMask(mask: number | null, readDirection?: () => number): void;
+  watchTouchZones?(zones: readonly TouchZone[]): () => void;
   setPaused(paused: boolean): void;
   /** Refit Bay command → `applyDraftCommandToWorld` (replay-recorded). */
   submitDraftCommand(pilot: 0 | 1, action: DraftAction): void;

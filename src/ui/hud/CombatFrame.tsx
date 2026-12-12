@@ -43,6 +43,8 @@ import { activeOverlay } from '../overlays/visibility';
 import '../styles/r2Presentation.css';
 import './combatTelemetry.css';
 import { TouchControls } from './TouchControls';
+import { SlimHud } from './SlimHud';
+import { useSlimFlight } from './useSlimFlight';
 import { fittedActiveModule, formatBombStock } from './activeModule';
 import { useTouchLayout } from '../useTouchLayout';
 
@@ -914,6 +916,9 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
   const coop = s.mode === 'coop';
   const [p1, p2] = s.pilots;
   const singleGrip = !coop || !!s.online;
+  const portraitPhone = useSlimFlight();
+  const slim = touch && singleGrip && portraitPhone;
+  const fieldSize = slim ? { width: '100%', height: '100%' } : { width: displayFit.displayW, height: displayFit.displayH };
   const localPilot = s.pilots[s.online?.pilot ?? 0];
   const modalOpen = activeOverlay(s) !== null;
   const fieldShowsBanner = s.banner !== null || s.boss.warningBannerTicks > 0;
@@ -925,6 +930,7 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
     <div
       className={cx('fs-root fs-cabinet', coop ? 'is-coop' : 'is-solo', s.online && 'is-online')}
       data-testid="combat-frame"
+      data-slim={slim || undefined}
       data-mode={s.mode}
       data-campaign={s.campaignMode}
       data-reduced-flash={settings.reducedFlash ? 'on' : 'off'}
@@ -983,21 +989,24 @@ export function CombatFrame({ snapshot: s, actions, canvasMountRef, children }: 
 
       {touch && singleGrip && (
         <>
-          <TouchHud s={s} p1={localPilot} actions={actions} modalOpen={modalOpen} wingCaption={wingCaption} />
-          {!modalOpen && <TouchControls pilot={localPilot} setMask={actions.setTouchMask} />}
+          {slim
+            ? <SlimHud s={s} pilot={localPilot} actions={actions} modalOpen={modalOpen} caption={wingCaption} />
+            : <TouchHud s={s} p1={localPilot} actions={actions} modalOpen={modalOpen} wingCaption={wingCaption} />}
+          {!modalOpen && <TouchControls pilot={localPilot} setMask={actions.setTouchMask} slim={slim} watch={actions.watchTouchZones} />}
         </>
       )}
 
       <main className="fs-stage">
         <div className="fs-well" ref={wellRef}>
-          <div className="fs-playfield-frame" style={{ width: displayFit.displayW, height: displayFit.displayH }}>
+          <div className="fs-playfield-frame" style={fieldSize}>
             <div
               className="fs-playfield"
               ref={canvasMountRef}
               data-testid="playfield-mount"
               data-scale={displayFit.logicalScale}
               data-scale-mode={settings.displayScaleMode}
-              style={{ width: displayFit.displayW, height: displayFit.displayH }}
+              data-slim={slim || undefined}
+              style={fieldSize}
             />
             <BossStrip boss={s.boss} s={s} />
           </div>

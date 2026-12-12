@@ -6,7 +6,9 @@ A vertical arcade shooter for touch, keyboard, and gamepad. Fly solo or play loc
 
 Press Enter at the title screen, then select a plane to launch. Move with the arrow keys or WASD, fire with Space or Z, drop a bomb with X, and pause with Esc.
 
-On a touchscreen, tap the title, choose a plane, and tap Launch. Slide anywhere in the left pad to fly and tap Focus to toggle precision movement. Touch flight supports solo and online co-op in both the Core and Classic campaigns on phones, foldables, and tablets.
+On a touchscreen, tap the title, choose a plane, and tap Launch. On tall phones, drag anywhere in the arena to bring up the floating stick. Use your other thumb for Focus, Bomb and any fitted actions. The buttons fade when a pilot or danger passes underneath and still respond to touch. Tap Pause to find Fullscreen on supported devices. Wider layouts have a separate steering pad on the left.
+
+Tap Focus to toggle precision movement. Touch flight supports solo and online co-op in both the Core and Classic campaigns on phones, foldables, and tablets.
 
 The floating stick stays active until you return to center or lift your finger. To try relative steering, add `?touch=relative` to the game URL. Drag across the pad for a short movement and lift to stop. Both modes respect each aircraft’s speed and Focus.
 

@@ -8,7 +8,7 @@ import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { activeOverlay } from './visibility';
 import { DebriefOverlay } from './DebriefOverlay';
 import { DraftPickerOverlay } from './DraftPickerOverlay';
-import { PauseOverlay } from './PauseOverlay';
+import { PauseOverlay, SlimFullscreen } from './PauseOverlay';
 import { SectorLoadErrorOverlay } from './SectorLoadErrorOverlay';
 import type { RefitPilotInput } from './refitModel';
 
@@ -72,6 +72,7 @@ export function CombatOverlays({
               Resume flight
             </button>
           )}
+          <SlimFullscreen actions={actions} />
           <button onClick={() => actions.abortToFlightDeck()}>Leave room</button>
         </div>
       </div>

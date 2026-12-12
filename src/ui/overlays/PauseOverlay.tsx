@@ -5,6 +5,7 @@
 // Right : live Run Summary (sector, score, multiplier, plane + Lv 1..6, Overhaul family pills and
 //         System Modules per pilot), the abort note and the controls reference.
 import { useState } from 'react';
+import { useSlimFlight } from '../hud/useSlimFlight';
 import type { GameActions, HudSnapshot, PilotHudSnapshot } from '@app/hudStore';
 import { STRINGS_EN } from '@content/strings.en';
 import { WEAPON_PLANES } from '@content/weaponPlanes';
@@ -25,6 +26,16 @@ const PAUSE_ZONES: ZoneLinks = {
   menu: { down: 'settings' },
   settings: { up: 'menu' },
 };
+
+export function SlimFullscreen({ actions }: { actions: GameActions }) {
+  const slim = useSlimFlight();
+  if (!slim || !document.fullscreenEnabled) return null;
+  return (
+    <button className="fs-btn" type="button" onClick={() => actions.toggleFullscreen()}>
+      <Icon name="fullscreen" size={16} /> Fullscreen
+    </button>
+  );
+}
 
 export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
   const settings = s.profileV4.settings;
@@ -119,6 +130,7 @@ export function PauseOverlay({ snapshot: s, actions }: PauseOverlayProps) {
           <h2 id="pause-title" className="fs-modal-title">
             <Icon name="pause" size={22} /> {STRINGS_EN.pause.title}
           </h2>
+          {!coop && <SlimFullscreen actions={actions} />}
         </header>
 
         <div className="fs-pause-cols">
