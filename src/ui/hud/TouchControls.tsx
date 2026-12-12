@@ -33,6 +33,7 @@ export function TouchControls({ pilot, setMask }: Props) {
   const focus = useRef(false);
   const [focused, setFocused] = useState(false);
   const [heldButtons, setHeldButtons] = useState(0);
+  const padRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef<HTMLDivElement>(null);
 
   const readDirection = useCallback(() => travel.current?.consume() ?? 0, []);
@@ -95,10 +96,17 @@ export function TouchControls({ pilot, setMask }: Props) {
   }, [resetStickVisual, setMask]);
 
   useEffect(() => {
+    // A swipe can outlive this element when blur opens Pause. Claim its native
+    // touch gesture up front or Chromium may swallow the next tap on Resume.
+    // Keep the listener local so menus and the rest of the page still scroll.
+    const pad = padRef.current;
+    const claimGesture = (e: TouchEvent) => { if (e.cancelable) e.preventDefault(); };
+    pad?.addEventListener('touchstart', claimGesture, { passive: false });
     window.addEventListener('blur', reset);
     window.addEventListener('resize', reset);
     document.addEventListener('visibilitychange', reset);
     return () => {
+      pad?.removeEventListener('touchstart', claimGesture);
       window.removeEventListener('blur', reset);
       window.removeEventListener('resize', reset);
       document.removeEventListener('visibilitychange', reset);
@@ -239,6 +247,7 @@ export function TouchControls({ pilot, setMask }: Props) {
   return (
     <>
       <div
+        ref={padRef}
         className="fs-touch-stick-zone"
         data-steering={relative ? 'relative' : 'stick'}
         aria-description={relative ? 'Drag to move. Lift to stop.' : 'Drag and hold to steer. Lift to stop.'}

@@ -93,3 +93,13 @@ it('keeps the manual Fire capture target through an autofire toggle until lift',
   expect(fire.isConnected).toBe(false);
   expect(input.consumeTickInput()).toBe(0);
 });
+
+it('claims native swipes only on the mounted pad so the first tap after blur can resume', () => {
+  const pad = host.querySelector<HTMLElement>('.fs-touch-stick-zone')!;
+  const touch = (el: Element) => el.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true }));
+  expect(touch(pad.firstElementChild!)).toBe(false);
+  expect(touch(host.querySelector('.fs-touch-actions')!)).toBe(true);
+  act(() => root!.unmount());
+  root = null;
+  expect(touch(pad)).toBe(true);
+});

@@ -70,3 +70,7 @@ Integrated runtime `642737c`, average bot, Threat 0, 48 seeds for each aircraft 
 | Wasp | 48 | 36.6 s | 48 | 31.1 s |
 
 The non-Wasp clear spreads were 8.3 points in Core and 10.4 in Classic, inside the 12-point target. Shrike's Classic boss time still exceeds the 25% margin over Torch. Keep D-078 and D-077. The five Classic Shrike losses were all on stage 10 before the boss. The 1,440-case build probe completed across all 60 end builds with no timeouts or tick caps. With held fire, the closer Shrike set improved from 36.7 s to 36.2 s on average, with all 72 victories and 22 lives spent. Its ordinary-fire counterpart won 68 of 72, up from 67, with 64 lives spent. These are diagnostic bot outcomes, not human win-rate estimates.
+
+### Final integration follow-up
+
+At `8be85e8`, `PLAYWRIGHT_PORT=4543 VITEST_MAX_WORKERS=6 pnpm verify:v1` passed all 3,585 tests, the production build and Chromium smoke. The opt-in human gates passed all 12 tests on the integrated simulation. A repeated combined browser run caught an intermittent suppressed Resume click following blur during a swipe. Touch events reached Resume but Chromium withheld the click. The pad now claims its own native touchstart, leaving menus scrollable. Before this change an isolated 15-cycle probe missed 14 taps even with touch-action manipulation on Resume. The final build missed zero. Added a regression for the listener's scope and teardown.
