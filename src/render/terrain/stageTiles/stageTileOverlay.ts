@@ -46,7 +46,8 @@ export class StageTileOverlay {
   private readonly data: StageTileData;
   private readonly kit: StageTileKit;
   private readonly seaPx = new Uint32Array(BUF_W * BUF_H);
-  private readonly light: SeaLight | null;
+  private light: SeaLight | null;
+  private palette: Uint32Array;
   private readonly seaSource: BufferImageSource;
   private readonly seaSprite: Sprite;
   private readonly landmarkSprites: Sprite[] = [];
@@ -66,7 +67,8 @@ export class StageTileOverlay {
     this.field = field;
     const data = (this.data = field.data);
     this.kit = field.kit;
-    this.light = stageSeaLight(data.sectorId, data.palette32);
+    this.palette = field.displayPalette ?? data.palette32;
+    this.light = stageSeaLight(data.sectorId, this.palette);
     this.seaSource = new BufferImageSource({
       resource: new Uint8Array(this.seaPx.buffer),
       width: BUF_W,
@@ -96,7 +98,7 @@ export class StageTileOverlay {
   private paintRows(top: number, frame: number, y0: number, y1: number): void {
     const data = this.data;
     const px = this.seaPx;
-    const pal = data.palette32;
+    const pal = this.palette;
     for (let y = y0; y < y1; y++) {
       const wy = top + PLAYFIELD_H - 1 - (y - PAD);
       const dst = y * BUF_W;
@@ -127,12 +129,18 @@ export class StageTileOverlay {
     const y = this.glintTop + PLAYFIELD_H - 1 - gwy + PAD;
     if (gx < 0 || gx >= BUF_W || y < 0 || y >= BUF_H) return;
     if (!GLINT_ZONES.has(this.field.rowCodesAt(gwy)[gx]!)) return;
-    this.seaPx[y * BUF_W + gx] = this.data.palette32[code]!;
+    this.seaPx[y * BUF_W + gx] = this.palette[code]!;
   };
 
   /** Bring the sea buffer to (`top`, `tick`): shift on scroll, repaint fully on a frame, glint, or ledger change. */
   private updateSea(top: number, tick: number): void {
     if (!this.kit.options.animateSea) return;
+    const palette = this.field.displayPalette ?? this.data.palette32;
+    if (palette !== this.palette) {
+      this.palette = palette;
+      this.light = stageSeaLight(this.data.sectorId, palette);
+      this.paintedTop = Number.NaN;
+    }
     this.seaSprite.visible = top - PAD < (this.field.dryFromY ?? Infinity);
     if (!this.seaSprite.visible) return;
     const frame = Math.floor(tick / this.kit.options.seaTicksPerFrame) & 3;

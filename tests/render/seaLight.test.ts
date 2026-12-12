@@ -10,6 +10,8 @@ import { MAP_COLS, SEA_FRAMES, SEA_ZONE, SPECIAL_BASE, TILE, resolveSea } from '
 import { loadStageTiles, stageTileRamBytes, STAGE_TILE_RAM_CAP } from '@render/terrain/stageTiles/registry';
 import { AZURE_LIGHT, SeaLight, stageSeaLight } from '@render/terrain/stageTiles/seaLight';
 import { StageTileOverlay } from '@render/terrain/stageTiles/stageTileOverlay';
+import { CLASSIC_ARENAS } from '@render/terrain/stageTiles/arenas';
+import { terrainPalette } from '@render/terrain/stageTiles/visibility';
 
 const id = 'sec_2_azure_armada';
 const data = (await loadStageTiles(id))!;
@@ -157,6 +159,24 @@ describe('open water palette', () => {
 });
 
 describe('Classic maritime lighting', () => {
+  it.each(Object.keys(CLASSIC_ARENAS))('separates bullets from every %s terrain swatch in all five modes', async sector => {
+    const { palette32 } = (await loadStageTiles(sector))!;
+    const source = palette32.slice();
+    for (const path of ['raw', ...COLOR_BLIND_MODES, 'high_contrast'] as const) {
+      const adjusted = terrainPalette(palette32, path === 'raw' ? 'off' : path);
+      if (path === 'raw' || path === 'high_contrast') expect(adjusted).toBe(palette32);
+      for (const c of adjusted.subarray(1)) {
+        const rgb = ((c & 255) << 16) | (c & 0xff00) | ((c >>> 16) & 255);
+        const a = perceive(rgb, path, true);
+        for (const body of [ENEMY_BULLET.outerGlow, ENEMY_BULLET.body]) {
+          const b = perceive(body, path);
+          expect(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), path + ' ' + rgb.toString(16)).toBeGreaterThanOrEqual(12);
+        }
+      }
+    }
+    expect(palette32).toEqual(source);
+  });
+
   it.each(['classic_s2', 'classic_s3', 'classic_s5', 'classic_s8'])('stays inside the %s palette and preserves shore pixels', async sector => {
     const kit = (await loadStageTiles(sector))!;
     const ocean = stageSeaLight(sector, kit.palette32)!;

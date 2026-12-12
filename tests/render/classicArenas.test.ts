@@ -7,7 +7,10 @@ import { loadStageTiles, stageTileRamBytes, STAGE_TILE_RAM_CAP } from '@render/t
 import { StageTileField, composeStageRow } from '@render/terrain/stageTiles/stageTileField';
 import { stageSeaLight } from '@render/terrain/stageTiles/seaLight';
 
-const sectors = ['classic_s3', 'classic_s8', 'classic_s10'] as const;
+const sectors = [
+  'classic_s2', 'classic_s3', 'classic_s4', 'classic_s5', 'classic_s6',
+  'classic_s7', 'classic_s8', 'classic_s9', 'classic_s10',
+] as const;
 describe.each(sectors)('%s boss arena', sector => {
   const distance = classicStageTotalScrollPx(sector);
 

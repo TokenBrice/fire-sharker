@@ -17,6 +17,8 @@ import type { BiomeTerrainField, PaintTerraceRowsParams, TerrainStamp } from '..
 import { FIRST_TILE_ROW, MAP_COLS, ORIGIN_Y, SPECIAL_BASE, TILE, resolveSea, rowSouthWorldY } from './geometry';
 import type { StageLandmark, StageTileData, StageTileKit } from './registry';
 import { CLASSIC_ARENAS, EXTRA_SEA_BANDS, SEA_ARENAS, type ArenaRow } from './arenas';
+import type { ColorBlindMode } from '../../filters';
+import { terrainPalette } from './visibility';
 
 /** Shared runtime interface for Classic (`StageTileField`) and Core (`CoreStageTileField`) tile-blitted terrain (b1). */
 export interface StageTileTerrain extends BiomeTerrainField {
@@ -26,6 +28,7 @@ export interface StageTileTerrain extends BiomeTerrainField {
   readonly originLogicalPx: number;
   /** When present, scanlines at or above this world Y are entirely dry. */
   readonly dryFromY?: number;
+  readonly displayPalette?: Uint32Array;
   /** Composed 272-byte logical row of palette/sea codes at stage-local worldY `wy`. */
   rowCodesAt(wy: number): Uint8Array;
   /** Visible decorative landmarks in stage-local world coordinates overlapping `[minWy, maxWy]`. */
@@ -76,10 +79,13 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
   private u32Out: Uint32Array | null = null;
   private readonly arena: ArenaRow | undefined;
   private bossLeadIn = 0;
+  private vision: ColorBlindMode = 'off';
+  displayPalette: Uint32Array;
 
   constructor(sectorId: BiomeSectorId | (string & {}), tilemap: SectorTilemapDef, data: StageTileData, theme?: BiomeThemeDef) {
     super(sectorId, tilemap, theme);
     this.data = data;
+    this.displayPalette = data.palette32;
     this.kit = data.kit;
     this.arena = CLASSIC_ARENAS[data.sectorId];
     const wet = SEA_ARENAS.has(data.sectorId);
@@ -91,6 +97,14 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
   /** Stage-local scroll origin snapped to whole logical px (the strip moves in whole logical px). */
   get originLogicalPx(): number {
     return Math.round(this.getScrollOriginPx()) - this.bossLeadIn;
+  }
+
+  setVision(mode: ColorBlindMode): boolean {
+    if (mode === this.vision || !this.arena) return false;
+    this.vision = mode;
+    const previous = this.displayPalette;
+    this.displayPalette = terrainPalette(this.data.palette32, mode);
+    return previous !== this.displayPalette;
   }
 
   /**
@@ -159,7 +173,7 @@ export class StageTileField extends AuthoredTileTerrainField implements StageTil
       this.u32Out = new Uint32Array(out.buffer, out.byteOffset, out.length >> 2);
     }
     const u32 = this.u32Out;
-    const pal = this.data.palette32;
+    const pal = this.displayPalette;
     const originL = this.originLogicalPx;
     for (let worldRow2x = minWorldRow2x; worldRow2x <= maxWorldRow2x; worldRow2x++) {
       const bufRow = toroidal ? (((-worldRow2x) % bufferHeight) + bufferHeight) % bufferHeight : maxWorldRow2x - worldRow2x;

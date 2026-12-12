@@ -16,6 +16,8 @@
 import { SfxRouter, type BossWreckFrame } from './sfx';
 import { Sequencer, type Arrangement, type SequencerOptions, type SequencerSink, type SequencerTimers } from './sequencer';
 import { CLASSIC_FM_PATCHES } from './tracks/classic';
+import { classicFallbackGain } from './tracks/classic/fallbackGain';
+import { CLASSIC_PSG_DEFAULT_GAIN } from './fmCore';
 import { ALL_TRACK_IDS, getTrackDef } from './tracks/registry';
 import {
   FM_PROCESSOR_NAME,
@@ -164,7 +166,8 @@ export class AudioEngine {
     this.volumes = { ...DEFAULT_VOLUMES, ...options.volumes };
     const sink: SequencerSink = {
       noteOn: (channel, patch, note, velocity, pan, time) => {
-        this.outbox.push({ type: 'noteOn', time, channel, patch, note, velocity, pan });
+        const gain = classicFallbackGain(this.sequencer.currentTrack);
+        this.outbox.push({ type: 'noteOn', time, channel, patch, note, velocity: velocity * gain, pan });
       },
       noteOff: (channel, time) => {
         this.outbox.push({ type: 'noteOff', time, channel });
@@ -172,11 +175,12 @@ export class AudioEngine {
       pitch: (channel, note, time) => {
         this.outbox.push({ type: 'pitch', time, channel, note });
       },
-      psgNoise: (att, time, divider) => {
+      psgNoise: (att, time, divider, periodic = false) => {
+        const gain = CLASSIC_PSG_DEFAULT_GAIN * classicFallbackGain(this.sequencer.currentTrack);
         this.outbox.push(
           divider === undefined
-            ? { type: 'psgNoise', time, att }
-            : { type: 'psgNoise', time, att, divider },
+            ? { type: 'psgNoise', time, att, gain, periodic }
+            : { type: 'psgNoise', time, att, divider, gain, periodic },
         );
       },
       cancelAll: () => {

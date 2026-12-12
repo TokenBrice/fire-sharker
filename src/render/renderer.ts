@@ -2464,9 +2464,11 @@ export class PixiRenderer {
     const changed = this.terrainField.getScrollOriginPx() !== originPx;
     if (changed) this.terrainField.setScrollOriginPx(originPx);
     const t = world.timeline;
-    const aligned = this.terrainField instanceof StageTileField &&
-      this.terrainField.alignBossOrigin(t.isBossSegment, t.segmentTick, fx(t.totalScrollPxFx));
-    if (changed || aligned) this.terrainRibbon?.invalidate();
+    if (this.terrainField instanceof StageTileField) {
+      const aligned = this.terrainField.alignBossOrigin(t.isBossSegment, t.segmentTick, fx(t.totalScrollPxFx));
+      const recolored = this.terrainField.setVision(this.settings.colorBlindMode);
+      if (changed || aligned || recolored) this.terrainRibbon?.invalidate();
+    } else if (changed) this.terrainRibbon?.invalidate();
   }
 
   private executeSectorSwap(
