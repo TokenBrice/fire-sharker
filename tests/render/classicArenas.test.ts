@@ -6,6 +6,30 @@ import { SPECIAL_BASE, TILE, resolveSea } from '@render/terrain/stageTiles/geome
 import { loadStageTiles, stageTileRamBytes, STAGE_TILE_RAM_CAP } from '@render/terrain/stageTiles/registry';
 import { StageTileField, composeStageRow } from '@render/terrain/stageTiles/stageTileField';
 import { stageSeaLight } from '@render/terrain/stageTiles/seaLight';
+import { StageTileOverlay } from '@render/terrain/stageTiles/stageTileOverlay';
+
+it('refreshes animated canal water and restores the exact production colors on a paused frame', async () => {
+  const id = 'classic_s7';
+  const data = (await loadStageTiles(id))!;
+  const field = new StageTileField(id, CLASSIC_TILEMAPS[id], data);
+  const overlay = new StageTileOverlay(field);
+  try {
+    const pixels = overlay.getGpuSources()[0]!.resource as Uint8Array;
+    const draw = () => {
+      overlay.update(classicStageTotalScrollPx(id), 0, null);
+      return Buffer.from(pixels);
+    };
+    const base = draw();
+    expect(field.setVision('deuteranopia')).toBe(true);
+    expect(draw().equals(base)).toBe(false);
+    expect(field.setVision('deuteranopia')).toBe(false);
+    expect(field.setVision('off')).toBe(true);
+    expect(draw().equals(base)).toBe(true);
+    expect(field.displayPalette).toBe(data.palette32);
+  } finally {
+    overlay.destroy();
+  }
+});
 
 const sectors = [
   'classic_s2', 'classic_s3', 'classic_s4', 'classic_s5', 'classic_s6',

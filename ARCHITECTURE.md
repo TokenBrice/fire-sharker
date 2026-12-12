@@ -208,6 +208,8 @@ All world and UI art is committed as deterministic PNG sheets and JSON manifests
 * **Hybrid Atlas & Hit-Flash (`atlas.ts`, `v8HitFlash.ts`):** Shelf-packed Core + lazy active Sector Pack `BufferImageSource` pages, deduplicated premultiplied-alpha white `SilhouetteAtlas` (for shadows and hit-flash), and decoupled runtime `Emissive` sheets (`512×512` Core + `256×256` Sector). Hit-flash uses a translucent warm-ivory tint (`#fff0c8`, 55% peak / 28% reduced-flash) so large sprites keep their shading and outlines.
 
 ### 4.5 Stage Tile Runtime, Animated Sea, Landmarks & Unified Shadows
+Classic C2–C10 continue beyond the last authored tile band with palette-code scanlines in [arenas](src/render/terrain/stageTiles/arenas). Both the strip and animated water read the same composed rows. The water arenas cache 18 additional bands for full overlay repaints, counted in the 2 MiB stage budget. The dry arenas skip sea work once the approach leaves the screen. Direct boss entry supplies the missing scroll distance only to the visual origin. [Visibility adjustments](src/render/terrain/stageTiles/visibility.ts) are local to the selected vision filter and never mutate the decoded kit. Core S3 varies the yard by absolute pass and retains the authored rail heads.
+
 * **Registry (`src/render/terrain/stageTiles/registry.ts`):** Registers all 16 stages (`classic_s1..s10` and `core: true` kits `sec_1..sec_6`) via lazy `stageJsonLoader`. `PixiRenderer.prepareSector()` awaits `stageTileKitPending(sectorId)`; only one decoded stage stays resident in CPU RAM (`STAGE_TILE_RAM_CAP = 2 MB`, counted conservatively as RGBA8 tiles + map cells + sea patterns).
 * **Classic vs Core fields:**
   * `StageTileField` (`stageTileField.ts`) extends `AuthoredTileTerrainField`: gameplay queries (`sampleSurface`, `queryCanopiesNear`) remain 100% on the semantic grid, while `paintTerraceRows` blits `16×16` tiles as 2×2 blocks onto `TerrainRibbon` at whole-logical-px scroll steps.
@@ -283,6 +285,10 @@ The v0.8 visual pipeline and arcade-cabinet UI skin (`src/ui/v8ui.ts`, `:root.fs
 ---
 
 ## 5. Audio (`src/audio/`)
+
+The [Core Refit arrangements](src/audio/refitScore.ts) loop two bars of selected voices from the incoming score. The controller starts its original intro once the next flight can advance. The S6 mid-flight crate keeps playing the active score. Classic uses Carrier Landing through the bay and [per-track gain](src/audio/tracks/classic/fallbackGain.ts) on synthesized fallback notes and noise only.
+
+The controller sends the current wreck age alongside events, including silent ticks. Both the visual reactor and the last blast use age 68. The Core clear fanfare starts with the large banner at age 76. Hit-stop and pauses freeze that clock. Armor breaks resolve their sound and steam from the matching live socket. Repeated hits use independent histories per pilot.
 
 Classic streaming uses an 88 MiB decoded PCM cache with up to three entries. Protect current playback first, then the short clear cue and the next stage. A live source and in-flight decodes can use additional memory. Current Overhaul events select distinct synth cues, subject to the shared two-per-100-ms effect budget. The controller tags retreats only in the Core audio copy, keeping replay events and Classic music intact.
 
