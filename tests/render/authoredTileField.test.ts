@@ -672,7 +672,7 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
         const pPriv = renderer as unknown as {
           atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>;
           airShadowPool: { begin(): void; end(): void; readonly sprites: readonly { visible: boolean; position: { x: number; y: number } }[]; readonly used: number };
-          playerPool: { readonly sprites: readonly { visible: boolean; scale: { x: number; y: number }; position: { x: number; y: number }; alpha: number }[]; readonly used: number };
+          playerPool: { readonly sprites: readonly { visible: boolean; texture: unknown; scale: { x: number; y: number }; position: { x: number; y: number }; alpha: number }[]; readonly used: number };
           takeoffOverpassGraphics: { visible: boolean; zIndex: number; position: { x: number; y: number } };
           takeoffOverpassBuilt: boolean;
           drawPlayers(w: typeof world, alpha: number, atlas: NonNullable<ReturnType<PixiRenderer['getHybridAtlas']>>): void;
@@ -691,6 +691,7 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
 
         // Player is solid opaque on tarmac (no invuln blink during takeoff!) at 0.76x scale with tight (2, 3) shadow
         const tarmacShip = pPriv.playerPool.sprites[0]!;
+        const hullTexture = tarmacShip.texture;
         const tarmacShadow = pPriv.airShadowPool.sprites[0]!;
         expect(tarmacShip.visible).toBe(true);
         expect(tarmacShip.alpha).toBe(1);
@@ -715,11 +716,15 @@ describe('Fire Sharker v0.6 Wave 2B — AuthoredTileTerrainField (2D Landmark Ti
         pPriv.drawPlayers(world, 1, pPriv.atlas);
         pPriv.airShadowPool.end();
         expect(pPriv.takeoffOverpassGraphics.visible).toBe(false);
-        expect(pPriv.playerPool.sprites[0]!.scale.y).toBeCloseTo(1, 4);
-        expect(pPriv.airShadowPool.sprites[0]!.position.x - pPriv.playerPool.sprites[0]!.position.x).toBe(
+        // After takeoff the invulnerability contour is drawn behind the hull.
+        // Pool slot zero now holds an offset silhouette, not the ship center.
+        const cruiseShip = pPriv.playerPool.sprites.find(s => s.visible && s.texture === hullTexture)!;
+        expect(cruiseShip).toBeDefined();
+        expect(cruiseShip.scale.y).toBeCloseTo(1, 4);
+        expect(pPriv.airShadowPool.sprites[0]!.position.x - cruiseShip.position.x).toBe(
           AIR_SHADOW_OFFSET_X * RENDER_SCALE,
         );
-        expect(pPriv.airShadowPool.sprites[0]!.position.y - pPriv.playerPool.sprites[0]!.position.y).toBe(
+        expect(pPriv.airShadowPool.sprites[0]!.position.y - cruiseShip.position.y).toBe(
           AIR_SHADOW_OFFSET_Y * RENDER_SCALE,
         );
       } finally {
