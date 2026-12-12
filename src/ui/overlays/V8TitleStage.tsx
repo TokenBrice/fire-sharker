@@ -244,7 +244,7 @@ export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
         <div className="fs-v8-attract-bottom">
           <V8PressStartPrompt testId="v8-attract-press-start" />
           <span className="fs-v8-attract-hint">{touch ? 'TAP TO START' : 'ENTER · SPACE · CLICK OR GAMEPAD A'}</span>
-          <span className="fs-v8-attract-meta">1P SOLO · 2P CO-OP · 6-SECTOR &amp; CLASSIC 10-STAGE</span>
+          <span className="fs-v8-attract-meta">1P SOLO · 2P CO-OP<span> · </span>6-SECTOR &amp; CLASSIC 10-STAGE</span>
         </div>
       </div>
     </div>

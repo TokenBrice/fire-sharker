@@ -1,5 +1,6 @@
 import type { PilotHudSnapshot } from '@app/hudStore';
 import type { SystemModuleId } from '@content/systemModules';
+import { REFIT_MODULE_MINI_ICONS } from '../overlays/refitIcons';
 
 /** HUD/touch labels for the fitted ACTIVE Module (one Active per bay). */
 const ACTIVE_LABELS: readonly (readonly [SystemModuleId, string, string])[] = [
@@ -11,6 +12,7 @@ const ACTIVE_LABELS: readonly (readonly [SystemModuleId, string, string])[] = [
 
 export interface ActiveModuleView {
   readonly id: SystemModuleId;
+  readonly icon: string;
   /** Readout label on the pilot panel. */
   readonly label: string;
   /** Short touch-button label. */
@@ -22,7 +24,7 @@ export interface ActiveModuleView {
 /** The pilot's fitted ACTIVE Module, or null when the bay carries none. */
 export function fittedActiveModule(modules: readonly SystemModuleId[]): ActiveModuleView | null {
   for (const [id, label, button] of ACTIVE_LABELS) {
-    if (modules.includes(id)) return { id, label, button, hold: id === 'sys_active_stasis' };
+    if (modules.includes(id)) return { id, icon: REFIT_MODULE_MINI_ICONS[id], label, button, hold: id === 'sys_active_stasis' };
   }
   return null;
 }

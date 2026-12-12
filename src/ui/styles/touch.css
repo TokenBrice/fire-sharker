@@ -356,8 +356,10 @@
     border-color: #6bc47e;
     background: linear-gradient(180deg, #1b3a29, #102319);
   }
-  .fs-touch-btn.is-boost[data-cooldown='true'] {
-    opacity: 0.65;
+  .fs-touch-btn.is-boost[aria-disabled='true'] {
+    border-color: #526956;
+    background: #15241e;
+    color: var(--ink-1);
   }
   .fs-touch-btn-label {
     font: 17px/1 var(--font-heavy, var(--font-compact));
@@ -513,12 +515,32 @@
   .fs-v8ui .fs-rb .fs-rb-prompt, .fs-v8ui .fs-pause .fs-prompt-bar { display: none; }
   .fs-v8ui .fs-modal .fs-row, .fs-v8ui .fs-debrief-actions { flex-wrap: wrap; }
 
-  .fs-v8ui .fs-v8-attract-ui { padding: max(12px, env(safe-area-inset-top)) 12px max(18px, env(safe-area-inset-bottom)); }
+  .fs-v8ui .fs-v8-attract-ui {
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+      max(18px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
   .fs-v8ui .fs-v8-attract-top .fs-v8-logo-wrap { max-width: 90vw; height: auto; aspect-ratio: 234 / 66; }
   .fs-v8ui .fs-fd-top .fs-v8-logo-wrap { height: auto; aspect-ratio: 234 / 66; }
   .fs-v8ui .fs-modal .fs-run-summary .fs-tiles, .fs-v8ui .fs-modal .fs-debrief-stats .fs-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fs-v8ui .fs-modal .fs-settings-panel .fs-step { min-width: 40px; min-height: 42px; }
   .fs-v8ui .fs-modal .fs-touch-guide { margin: 4px 0; line-height: 1.4; }
+}
+
+/* The wing group is centered on art column 448. Keep the harbor at 2x and
+   reserve the height of the 234:66 logo above the entire animated group. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 679px) {
+  .fs-v8ui .fs-v8-attract-art .fs-v8-layer-planes {
+    --art-px: 1px;
+    left: calc(50% - 448px);
+    top: max(125px, calc(max(12px, env(safe-area-inset-top)) + min(132px, 90vw * 66 / 234) + 8px));
+  }
+  .fs-v8ui .fs-v8-attract-top { justify-content: center; }
+  .fs-v8ui .fs-v8-attract-meta { display: flex; flex-direction: column; }
+  .fs-v8ui .fs-v8-attract-meta span { display: none; }
+  .fs-v8ui .fs-v8-attract-ui {
+    background: linear-gradient(transparent min(65%, 620px), #010c1f min(100%, 790px));
+    text-align: center;
+  }
 }
 
 /* Portrait phones: drop overhanging hazard pillars so the 3:4 playfield uses the full clean width. */

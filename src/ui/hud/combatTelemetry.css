@@ -1,3 +1,16 @@
+.fs-avionics .fs-readout-label,
+.fs-touch-btn.is-boost .fs-touch-btn-sub {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.fs-avionics img,
+.fs-touch-btn.is-boost img {
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
 .fs-core-states {
   display: inline-flex;
   gap: 2px;

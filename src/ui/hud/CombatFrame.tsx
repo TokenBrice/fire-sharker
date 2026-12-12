@@ -543,7 +543,10 @@ function PilotPanel({ p, s }: { readonly p: PilotHudSnapshot; readonly s: HudSna
         )}
         {showActiveRow(p) && (
           <div className="fs-avionics" data-testid={`hud-active-${slot}`}>
-            <span className="fs-readout-label">{activeModule?.label ?? 'ACTIVE'}</span>
+            <span className="fs-readout-label">
+              {activeModule && <img src={activeModule.icon} alt="" width={16} height={16} />}
+              {activeModule?.label ?? 'ACTIVE'}
+            </span>
             {activeModule?.hold ? (
               <Gauge
                 percent={p.stasisPercent}
