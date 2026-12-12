@@ -129,20 +129,20 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     cooldown: 0.09,
     steps: [s('sfx_spread', 88, 0, 0.05, 0.9), s('sfx_spread', 95, 0.012, 0.04, 0.45)],
   },
-  /** Cobalt Shark Plasma Torch (Lv 1–2): PSG roar bed + tight Alg 2 pressurized blowtorch core. */
+  /** Torch (Lv 1–2): lighter roar at 10 audible volleys/s, versus 6/s after the Lv 3 cooldown. */
   shot_flame: {
     priority: 1,
     category: 'shot',
     cooldown: FLAME_SHOT_COOLDOWN_S,
-    steps: [s('psg_flame', 60, 0, 0.048, 0.72), s('sfx_blowtorch_core', 62, 0, 0.048, 0.65)],
+    steps: [s('psg_flame', 60, 0, 0.048, 0.52), s('sfx_blowtorch_core', 62, 0, 0.048, 0.65)],
   },
-  shot_beam: { priority: 1, category: 'shot', cooldown: BEAM_SHOT_COOLDOWN_S, steps: [s('sfx_beam', 81, 0, 0.036, 0.9)] },
+  shot_beam: { priority: 1, category: 'shot', cooldown: BEAM_SHOT_COOLDOWN_S, steps: [s('sfx_beam', 81, 0, 0.036)] },
   /** Volt-Seeker Swarm (Lv 1–2): crisp FM chirp + subtle homing thruster whoosh (low fatigue). */
   shot_seeker: {
     priority: 1,
     category: 'shot',
     cooldown: SEEKER_SHOT_COOLDOWN_S,
-    steps: [s('sfx_seeker', 84, 0, 0.045, 0.85), s('psg_seeker_whoosh', 84, 0.008, 0.055, 0.55)],
+    steps: [s('sfx_seeker', 84, 0, 0.045, 0.96), s('psg_seeker_whoosh', 84, 0.008, 0.055, 0.55)],
   },
   /** 1989 Fire Shark Flamer (Lv 1–2): Alg 1 FB-7 furnace growl (F2) + 16-bit LFSR ember crackle. */
   shot_flamer: {
@@ -156,7 +156,7 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     priority: 1,
     category: 'shot',
     cooldown: 0.09,
-    steps: [s('sfx_spread', 88, 0, 0.05, 0.9), s('sfx_spread', 95, 0.012, 0.04, 0.45), s('sfx_spread', 76, 0, 0.06, 0.45)],
+    steps: [s('sfx_spread', 88, 0, 0.05, 0.9), s('sfx_spread', 95, 0.012, 0.04, 0.45), s('sfx_spread', 76, 0, 0.06, 0.57)],
   },
   /** Cobalt Blowtorch (Lv 3–4): furnace bed + pressurized sub-jet (G3) + faster div-3 LFSR hiss. */
   shot_flame_hi: {
@@ -182,9 +182,9 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     category: 'shot',
     cooldown: SEEKER_SHOT_COOLDOWN_S,
     steps: [
-      s('sfx_seeker', 84, 0, 0.045, 0.85),
+      s('sfx_seeker', 84, 0, 0.045, 0.96),
       s('psg_seeker_whoosh', 84, 0.008, 0.055, 0.55),
-      s('sfx_seeker', 72, 0.018, 0.05, 0.5),
+      s('sfx_seeker', 72, 0.018, 0.05, 0.55),
     ],
   },
   /** 1989 Fire Shark Flamer (Lv 3–4): F2 furnace body + C3 (+10 ms) fifth body + richer crackle. */
@@ -207,17 +207,18 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     steps: [
       s('sfx_shot_spread_max', 88, 0, 0.055, 0.9),
       s('sfx_spread', 76, 0, 0.06, 0.48),
-      s('psg_snare_snap', 60, 0.004, 0.028, 0.38),
+      // Both pilots start the PSG on the same noise seed, so simultaneous snaps add coherently.
+      s('psg_snare_snap', 60, 0.004, 0.028, 0.26),
     ],
   },
-  /** Cobalt Plasma Wall (Lv 5–6): pressurized G3 jet core + fast LFSR boil + turbine harmonic whine (3 voices). */
+  /** Plasma Wall (Lv 5–6): keep the low-clocked roar under the G3 jet and turbine. */
   shot_flame_max: {
     priority: 1,
     category: 'shot',
     cooldown: FLAME_SHOT_COOLDOWN_S,
     steps: [
       s('sfx_blowtorch_core', 55, 0, 0.05, 0.85),
-      s('psg_flamer_boil', 67, 0, 0.045, 0.45),
+      s('psg_flame', 60, 0, 0.054, 0.65),
       s('sfx_beam', 79, 0.004, 0.032, 0.4),
     ],
   },
@@ -227,14 +228,14 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     category: 'shot',
     cooldown: BEAM_SHOT_COOLDOWN_S,
     steps: [
-      s('sfx_beam', 81, 0, 0.036, 0.85),
-      s('sfx_beam', 69, 0, 0.036, 0.48),
-      s('sfx_beam_prism_hi', 81.12, 0.004, 0.042, 0.5),
+      s('sfx_beam', 81, 0, 0.036),
+      s('sfx_beam', 69, 0, 0.036, 0.55),
+      s('sfx_beam_prism_hi', 81.12, 0.004, 0.042, 0.55),
     ],
   },
   /**
    * Volt-Seeker Macross Swarm (Lv 5–6): 35 ms filtered LFSR ignition whoosh (frees by ~36 ms)
-   * + crisp 3-note Macross burst at low velocity 0.45 staggered so peak active voices stay <= 3.
+   * + a tapering 3-note burst staggered so peak active voices stay <= 3.
    */
   shot_seeker_max: {
     priority: 1,
@@ -242,9 +243,9 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     cooldown: SEEKER_SHOT_COOLDOWN_S,
     steps: [
       s('psg_missile_whoosh', 84, 0, 0.035, 0.65),
-      s('sfx_seeker', 72, 0, 0.026, 0.45),
-      s('sfx_seeker', 84, 0.02, 0.026, 0.45, -0.18),
-      s('sfx_seeker', 91, 0.042, 0.026, 0.45, 0.18),
+      s('sfx_seeker', 72, 0, 0.026, 0.63),
+      s('sfx_seeker', 84, 0.02, 0.026, 0.56, -0.18),
+      s('sfx_seeker', 91, 0.042, 0.026, 0.5, 0.18),
     ],
   },
   /** 1989 Fire Shark Inferno (Lv 5–6): F2 + C3 twin furnace growl + div-3 LFSR boiling fireball crowns. */
@@ -1027,19 +1028,58 @@ export function hitTierGain(chain: number | undefined): number {
   return Math.pow(10, db / 20);
 }
 
+// Carry through a Seeker volley (8 ticks) with a little scheduling slack.
+// Keep the first contact at tier gain, then vary the repeats by at most 30 cents.
+const HIT_REPEAT_S = 0.18;
+const HIT_REPEATS = [
+  { gain: 0.56, pitch: -0.24 },
+  { gain: 0.47, pitch: 0.16 },
+  { gain: 0.52, pitch: -0.11 },
+  { gain: 0.49, pitch: 0.3 },
+] as const;
+
+/** One per pilot. Snapshot only primitives from admitted hits in the reusable event ring. */
+class HitHistory {
+  private uid = 0;
+  private armored = false;
+  private at = -Infinity;
+  private next = 0;
+
+  reset(): void {
+    this.at = -Infinity;
+  }
+
+  contact(e: AudioSimEvent, now: number) {
+    const uid = e.value ?? 0; // enemy_hit.value is the target UID, chain is weapon level.
+    const armored = e.armored ?? false;
+    const repeat = uid > 0 && uid === this.uid && armored === this.armored && now - this.at < HIT_REPEAT_S;
+    this.uid = uid;
+    this.armored = armored;
+    this.at = now;
+    if (!repeat) {
+      this.next = 0;
+      return undefined;
+    }
+    const variant = HIT_REPEATS[this.next];
+    this.next = (this.next + 1) % HIT_REPEATS.length;
+    return variant;
+  }
+}
+
 // Reuse short bank voices with a different register from sustained fire. The
 // router budgets the event itself so a borrowed shot never silences the gun.
+// Match the previous proc loudness independently of the stronger top-tier shots.
 const PROC_CUES = new Map<string, SfxResolve>([
   ['flak_burst', { id: 'proc_flak_burst', pitch: 0, gain: 1 }],
   ['ordnance_cut', { id: 'wingman_pd_zap', pitch: -7, gain: 1 }],
   ['overhaul_splash', { id: 'aoe_breach_blast', pitch: 5, gain: 1 }],
   ['rail_slug', { id: 'evol_rail_pierce', pitch: 0, gain: 1 }],
-  ['prism_refract', { id: 'shot_beam_max', pitch: 12, gain: 0.85 }],
+  ['prism_refract', { id: 'shot_beam_max', pitch: 12, gain: 0.65 }],
   ['tesla_node', { id: 'proc_arc_chain', pitch: 0, gain: 1 }],
   ['breach_beacon', { id: 'sector_start', pitch: -5, gain: 1 }],
-  ['swarm_echo', { id: 'shot_seeker_max', pitch: -7, gain: 1 }],
+  ['swarm_echo', { id: 'shot_seeker_max', pitch: -7, gain: 0.68 }],
   ['cinder_burst', { id: 'proc_wildfire_arc', pitch: 5, gain: 1 }],
-  ['plasma_burst', { id: 'shot_flame_max', pitch: 7, gain: 1 }],
+  ['plasma_burst', { id: 'shot_flame_max', pitch: 7, gain: 0.54 }],
   ['slag_anchor', { id: 'proc_napalm_ignite', pitch: -3, gain: 1 }],
   ['supernova_split', { id: 'shot_flamer_max', pitch: 12, gain: 0.9 }],
   ['crown_nova', { id: 'evol_backdraft_burst', pitch: 0, gain: 1 }],
@@ -1337,6 +1377,7 @@ interface PendingWreck {
 export class SfxRouter {
   private readonly bank: Readonly<Record<SfxId, SfxDef>>;
   private readonly lastFired = new Map<string, number>();
+  private readonly hits = [new HitHistory(), new HitHistory()] as const;
   private lastGraze = -Infinity;
   private readonly explosionEnds: number[] = [];
   private readonly procTimes: number[] = [];
@@ -1370,6 +1411,7 @@ export class SfxRouter {
 
   reset(): void {
     this.lastFired.clear();
+    for (const history of this.hits) history.reset();
     this.lastGraze = -Infinity;
     this.explosionEnds.length = 0;
     this.procTimes.length = 0;
@@ -1469,16 +1511,24 @@ export class SfxRouter {
   private push(id: SfxId, gain: number, pitch: number, e: AudioSimEvent, now: number): boolean {
     const def = this.bank[id];
     if (!def) return false;
-    return this.pushResolved(id, gain, pitch, this.resolvePan(def, e), e.pilot ?? 0, now, e.type === 'evolution_proc');
+    return this.pushResolved(id, gain, pitch, this.resolvePan(def, e), e.pilot ?? 0, now, e);
   }
 
-  private pushResolved(id: SfxId, gain: number, pitch: number, pan: number, pilot: number, now: number, proc = false): boolean {
+  private pushResolved(id: SfxId, gain: number, pitch: number, pan: number, pilot: number, now: number, event?: AudioSimEvent): boolean {
     const def = this.bank[id];
     if (!def) return false;
-    if (proc) {
+    if (event?.type === 'evolution_proc') {
       if (this.procTimes.length >= MAX_PROCS_PER_WINDOW) return false;
       this.procTimes.push(now);
     } else if (!this.admit(id, def, pilot, now)) return false;
+    if (event?.type === 'enemy_hit') {
+      const repeat = this.hits[pilot]?.contact(event, now);
+      if (repeat) {
+        gain *= repeat.gain;
+        // Opposite detuning keeps synchronized co-op repeats from doubling in unison.
+        pitch += pilot === 1 ? -repeat.pitch : repeat.pitch;
+      }
+    }
     const res = this.result;
     res.triggers.push({
       sfx: id,
