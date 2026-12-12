@@ -51,19 +51,48 @@ interface SfxSpec {
   readonly steps: readonly SfxStep[];
 }
 
-/** 5-stage escalating boss chain detonation: shrinking gaps, deeper & louder each stage. */
-function bossChain(): SfxStep[] {
-  const times = [0, 0.26, 0.48, 0.66, 0.8];
-  const out: SfxStep[] = [];
-  times.forEach((t, k) => {
-    const pan = k % 2 === 0 ? -0.35 + k * 0.1 : 0.35 - k * 0.1;
-    out.push(s('sfx_boom', 40 - k * 3, t, 0.25 + k * 0.05, 0.6 + k * 0.1, pan));
-    out.push(s(k < 3 ? 'psg_explode' : 'psg_explode_big', 60, t, 0.3 + k * 0.08, 0.7 + k * 0.075, -pan));
-  });
-  // Final reactor blast + glittering debris.
-  out.push(s('sfx_boom', 24, 1.0, 1.0, 1.0));
-  out.push(s('psg_crash', 60, 1.0, 1.2, 1.0));
-  return out;
+const BOSS_IMPACT: SfxSpec = {
+  priority: 10, category: 'explosion', duck: { db: -6, hold: 2.6 },
+  steps: [s('sfx_boom', 40, 0, 0.12, 0.5), s('psg_metal', 72, 0, 0.1)],
+};
+
+/** Four alternating blasts, leaving the deepest and loudest hit for the reactor. */
+function bossBlast(k: number): SfxSpec {
+  const pan = k % 2 === 0 ? -0.35 + k * 0.1 : 0.35 - k * 0.1;
+  return {
+    priority: 10, category: 'explosion',
+    steps: [
+      s('sfx_boom', 40 - k * 3, 0, 0.25 + k * 0.05, 0.5 + k * 0.08, pan),
+      s(k < 3 ? 'psg_explode' : 'psg_explode_big', 60, 0, 0.3 + k * 0.08, 0.5 + k * 0.06, -pan),
+    ],
+  };
+}
+
+const WRECK_SFX = {
+  boss_blast_1: bossBlast(1),
+  boss_blast_2: bossBlast(2),
+  boss_blast_3: bossBlast(3),
+  boss_blast_4: bossBlast(4),
+  boss_reactor: {
+    priority: 10, category: 'explosion',
+    // Release the noise attack before the clear card's first note, eight ticks later.
+    steps: [s('sfx_boom', 24, 0, 1), s('psg_crash', 60, 0, 1.2), s('psg_explode_big', 60, 0, 0.1)],
+  },
+} satisfies Record<string, SfxSpec>;
+
+// LivingWorld wreck ages and the second phase of the ArcadeBanners clear card.
+const WRECK_BEATS = new Map<number, keyof typeof WRECK_SFX>([
+  [12, 'boss_blast_1'], [28, 'boss_blast_2'], [44, 'boss_blast_3'], [56, 'boss_blast_4'], [68, 'boss_reactor'],
+]);
+const CLEAR_BANNER_AGE = 76;
+
+/** Only isolated SFX previews run on the synth clock. Model eight frozen ticks at 60 Hz. */
+function bossChainPreview(): SfxStep[] {
+  const steps = [...BOSS_IMPACT.steps];
+  for (const [age, id] of WRECK_BEATS) {
+    for (const step of WRECK_SFX[id].steps) steps.push({ ...step, at: (8 + age) / 60 });
+  }
+  return steps;
 }
 
 /** Shot SFX retrigger windows matched to v0.5 cadences so sustained 2P release tails stay <= 6/25 voices. */
@@ -89,8 +118,6 @@ export const GLOBAL_COOLDOWN_SFX: ReadonlySet<SfxId> = new Set<SfxId>([
 export const LEVEL_UP_DUCK: DuckSpec = { db: -3, hold: 0.45 };
 /** Boss WARNING! klaxon duck: −6 dB for 1.5 s so the klaxon commands the mix during the 120t approach. */
 export const BOSS_WARNING_DUCK: DuckSpec = { db: -6, hold: 1.5 };
-/** Delay (seconds) applied to `sector_clear` when co-emitted with `boss_defeated` (~age 75, post-implosion). */
-export const SECTOR_CLEAR_BOSS_DELAY_S = 1.25;
 
 const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
   // --- Player weapons (low priority, rate-limited for low fatigue; <= 3 active voices/shot) ---
@@ -684,7 +711,9 @@ const SPECS: Readonly<Record<SfxId, SfxSpec>> = {
       s('psg_whoosh', 50, 0.12, 0.15, 0.35),
     ],
   },
-  boss_defeat_chain: { priority: 10, category: 'explosion', duck: { db: -6, hold: 2.6 }, steps: bossChain() },
+  boss_defeat_chain: { ...BOSS_IMPACT, steps: bossChainPreview() },
+  boss_impact: BOSS_IMPACT,
+  ...WRECK_SFX,
   /** Crystalline frost chime when pilot enters an S5 cryo zone. */
   player_chilled: {
     priority: 6,
@@ -1172,7 +1201,7 @@ export function sfxForEvent(e: AudioSimEvent): SfxResolve | null {
     case 'boss_armor_broken':
       return { id: 'boss_armor_break', pitch: 0, gain: 1 };
     case 'boss_defeated':
-      return { id: 'boss_defeat_chain', pitch: 0, gain: 1 };
+      return e.kind === 'timeout' ? null : { id: 'boss_defeat_chain', pitch: 0, gain: 1 };
     case 'pickup_collected': {
       switch (e.kind) {
         case 'power':
@@ -1292,13 +1321,17 @@ export interface SfxRouteResult {
 export const KILL_CRUNCH_MIN_TIER = 4;
 export const KILL_CRUNCH_MAX_TIER = 6;
 
-interface DelayedSfx {
-  readonly id: SfxId;
-  readonly gain: number;
-  readonly pitch: number;
+/** Post-step simulation tick and the renderer's grace-clock age (held during hit-stop). */
+export interface BossWreckFrame {
+  readonly tick: number;
+  readonly age: number;
+}
+
+interface PendingWreck {
+  tick: number;
+  age: number;
   readonly pan: number;
-  readonly pilot: number;
-  readonly dueAt: number;
+  readonly clearPan: number | null;
 }
 
 export class SfxRouter {
@@ -1307,7 +1340,7 @@ export class SfxRouter {
   private lastGraze = -Infinity;
   private readonly explosionEnds: number[] = [];
   private readonly procTimes: number[] = [];
-  private readonly delayed: DelayedSfx[] = [];
+  private wreck: PendingWreck | null = null;
   private readonly result: SfxRouteResult = { triggers: [], ducks: [] };
 
   constructor(bank: Readonly<Record<SfxId, SfxDef>> = SFX_BANK) {
@@ -1326,24 +1359,13 @@ export class SfxRouter {
     return this.procTimes.length;
   }
 
-  /** Number of deferred triggers (e.g. post-boss-implosion `sector_clear` fanfare) waiting to fire. */
-  get pendingDelayedCount(): number {
-    return this.delayed.length;
+  get hasPendingWreck(): boolean {
+    return this.wreck !== null;
   }
 
-  /** AudioContext timestamp (seconds) of the next deferred trigger, or `null` when none are queued. */
-  nextDelayedAt(): number | null {
-    if (this.delayed.length === 0) return null;
-    let earliest = Infinity;
-    for (const item of this.delayed) {
-      if (item.dueAt < earliest) earliest = item.dueAt;
-    }
-    return earliest;
-  }
-
-  /** Drops any deferred triggers (e.g. post-boss-implosion `sector_clear` fanfare) without resetting cooldowns. */
+  /** Cancel the rest of the destruction sequence without resetting cooldowns. */
   clearPendingDelayed(): void {
-    this.delayed.length = 0;
+    this.wreck = null;
   }
 
   reset(): void {
@@ -1351,31 +1373,37 @@ export class SfxRouter {
     this.lastGraze = -Infinity;
     this.explosionEnds.length = 0;
     this.procTimes.length = 0;
-    this.delayed.length = 0;
+    this.clearPendingDelayed();
   }
 
   /**
    * Route one tick's events at AudioContext time `now` (seconds).
+   * Pass null outside a live wreck. UI and isolated previews omit the frame entirely.
    * The returned object is reused between calls — consume it before the next call.
    */
-  route(events: readonly AudioSimEvent[], now: number): SfxRouteResult {
+  route(events: readonly AudioSimEvent[], now: number, frame?: BossWreckFrame | null): SfxRouteResult {
     const res = this.result;
     res.triggers.length = 0;
     res.ducks.length = 0;
     this.pruneExplosions(now);
     this.pruneProcs(now);
-    this.flushDelayed(now);
-    let hasBossDefeated = false;
+    let defeat: AudioSimEvent | undefined;
+    let clear: AudioSimEvent | undefined;
     // Reserve this tick's free slots for larger kills without reordering the
     // sim ring or stealing tails from explosions already playing.
     let large = 0;
     let medium = 0;
     for (const e of events) {
-      if (e.type === 'boss_defeated') hasBossDefeated = true;
+      if (e.type === 'boss_defeated') defeat = e;
+      if (e.type === 'sector_cleared') clear = e;
       if (e.type !== 'enemy_destroyed') continue;
       if (e.size === 'large') large++;
       else if (e.size === 'medium') medium++;
     }
+    const timeout = defeat?.kind === 'timeout' || clear?.kind === 'timeout';
+    if (frame === null || timeout) this.clearPendingDelayed();
+    else if (frame) this.advanceWreck(frame, defeat, clear, now);
+
     const free = MAX_OVERLAPPING_EXPLOSIONS - this.explosionEnds.length;
     let smallSlots = free - large - medium;
     let mediumSlots = free - large;
@@ -1383,23 +1411,10 @@ export class SfxRouter {
       if (e.type === 'enemy_destroyed' && e.size !== 'large') {
         if (e.size === 'medium' ? mediumSlots-- <= 0 : smallSlots-- <= 0) continue;
       }
+      if (e.type === 'boss_defeated' && (frame !== undefined || timeout)) continue;
+      if (e.type === 'sector_cleared' && frame && !timeout) continue;
       const r = sfxForEvent(e);
       if (!r) continue;
-      if (e.type === 'sector_cleared' && hasBossDefeated) {
-        const def = this.bank[r.id];
-        if (def) {
-          // Snapshot primitives now so reused zero-alloc SimEvent ring slots cannot mutate it.
-          this.delayed.push({
-            id: r.id,
-            gain: r.gain,
-            pitch: r.pitch,
-            pan: this.resolvePan(def, e),
-            pilot: e.pilot ?? 0,
-            dueAt: now + SECTOR_CLEAR_BOSS_DELAY_S,
-          });
-        }
-        continue;
-      }
       const admitted = this.push(r.id, r.gain, r.pitch, e, now);
       if (admitted && e.type === 'enemy_destroyed') {
         const killTier = e.chain ?? 0;
@@ -1422,19 +1437,33 @@ export class SfxRouter {
         : 0;
   }
 
-  private flushDelayed(now: number): void {
-    const q = this.delayed;
-    if (q.length === 0) return;
-    let w = 0;
-    for (let r = 0; r < q.length; r++) {
-      const item = q[r] as DelayedSfx;
-      if (item.dueAt <= now + 1e-9) {
-        this.pushResolved(item.id, item.gain, item.pitch, item.pan, item.pilot, now);
-      } else {
-        q[w++] = item;
-      }
+  private advanceWreck(
+    frame: BossWreckFrame, defeat: AudioSimEvent | undefined, clear: AudioSimEvent | undefined, now: number,
+  ): void {
+    const { tick, age } = frame;
+    if (age === 0 && defeat && !this.wreck) {
+      // The sim reuses event slots. Keep only the two pan values, including a centered Core clear.
+      this.wreck = {
+        tick, age,
+        pan: this.resolvePan(this.bank.boss_impact, defeat),
+        clearPan: clear ? this.resolvePan(this.bank.sector_clear, clear) : null,
+      };
+      this.pushResolved('boss_impact', 1, 0, this.wreck.pan, 0, now);
+      return;
     }
-    q.length = w;
+
+    const wreck = this.wreck;
+    if (!wreck || tick <= wreck.tick || age <= wreck.age) return;
+    wreck.tick = tick;
+    wreck.age = age;
+    // Every fixed step reaches this point, even on a slow render frame. Skip beats
+    // missed while audio was unavailable instead of playing a backlog on resume.
+    const id = WRECK_BEATS.get(age);
+    if (id) this.pushResolved(id, 1, 0, wreck.pan, 0, now);
+    if (age === CLEAR_BANNER_AGE && wreck.clearPan !== null) {
+      this.pushResolved('sector_clear', 1, 0, wreck.clearPan, 0, now);
+    }
+    if (age >= CLEAR_BANNER_AGE) this.clearPendingDelayed();
   }
 
   private push(id: SfxId, gain: number, pitch: number, e: AudioSimEvent, now: number): boolean {
