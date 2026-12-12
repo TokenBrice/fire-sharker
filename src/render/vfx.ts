@@ -20,6 +20,7 @@ import type { SimEvent, SimEventRing, SimEventSize } from '@sim/state/events';
 import type { PlayerShotSlot } from '@sim/state/pools';
 import type { PilotStatus, PlayerState, WorldState } from '@sim/state/world';
 import { ArcadeBannerSystem } from './arcadeBanners';
+import { locateArmorBreak } from './combatReadability';
 import { OVERHAUL_BITS, isCompactDroneShot, isOrbiter, isPlantedAnchor, isSupernovaCrownShot } from './overhaulVisuals';
 import { getBombFlashMaxAlpha, getShakeMultiplier, type ScreenShakeMode } from './filters';
 import { VictoryDanceController } from './victoryDance';
@@ -3326,6 +3327,7 @@ export class VfxSystem implements LivingWorldVfxSink {
   }
 
   ingestEvent(e: Readonly<SimEvent>, world?: Readonly<WorldState>): void {
+    if (world && e.type === 'boss_armor_broken') e = locateArmorBreak(e, world);
     const x = e.xFx / FX_SCALE;
     const y = e.yFx / FX_SCALE;
     const scrollPx = world ? world.timeline.totalScrollPxFx / FX_SCALE : 0;

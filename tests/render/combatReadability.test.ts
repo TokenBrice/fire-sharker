@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ArmorResponse, ThermalCrossings } from '@render/combatReadability';
+import { ArmorResponse, ThermalCrossings, locateArmorBreak } from '@render/combatReadability';
+import { SfxRouter } from '@audio/sfx';
+import { VfxSystem } from '@render/vfx';
+import { allocBossEnemy } from '@sim/state/pools';
+import { FX_SCALE } from '@sim/constants';
 import type { PlayerShotRenderSample } from '@render/vfx';
 import { clearEvents, pushEvent } from '@sim/state/events';
 import { createWorldState } from '@sim/state/world';
@@ -7,6 +11,34 @@ import { createV07WorldInit } from '../sim/bots/campaignBots';
 import { CONTENT_REGISTRY } from '@content/registry';
 
 describe('guard and thermal feedback', () => {
+  it('locates simultaneous armor blasts, steam and stereo cues on the correct moving cores', () => {
+    const w = createWorldState({
+      ...createV07WorldInit({ seed: 7, sectorId: 'sec_4_scorched_dune' }), registry: CONTENT_REGISTRY,
+    });
+    w.boss.active = true;
+    w.boss.bossId = 'boss_s4_twin_leviathan';
+    const events = [0, 1].map(group => {
+      const e = pushEvent(w.events, 'boss_armor_broken', w.tick)!;
+      e.value = group;
+      e.xFx = 135 * FX_SCALE;
+      e.yFx = 80 * FX_SCALE;
+      expect(locateArmorBreak(e, w)).toBe(e);
+      const slot = w.pools.enemies[allocBossEnemy(w)]!;
+      slot.bossPartId = group ? 'boss_s4_twin_leviathan_core_r' : 'boss_s4_twin_leviathan_core_l';
+      slot.hpSub = 100;
+      slot.x = (group ? 169 : 101) * FX_SCALE;
+      slot.y = (group ? 78 : 82) * FX_SCALE;
+      return e;
+    });
+    const vfx = new VfxSystem(w.runSeed);
+    vfx.ingestEvents(w.events, w);
+    const jets = vfx.steamArcs.filter(a => a.active && a.kind === 'steam_jet');
+    expect(jets.map(a => [a.x, a.y])).toEqual([[91, 82], [111, 82], [159, 78], [179, 78]]);
+    const routed = new SfxRouter().route(events.map(e => locateArmorBreak(e, w)), 0);
+    expect(routed.triggers.map(t => Math.sign(t.pan))).toEqual([-1, 1]);
+    expect(events.every(e => e.xFx === 135 * FX_SCALE && e.yFx === 80 * FX_SCALE)).toBe(true);
+  });
+
   it('marks only the core taking an armored hit and lets the cue decay or reset on seek', () => {
     const w = createWorldState({
       ...createV07WorldInit({ seed: 7, sectorId: 'sec_4_scorched_dune' }), registry: CONTENT_REGISTRY,

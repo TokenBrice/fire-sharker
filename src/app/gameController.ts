@@ -67,6 +67,7 @@ import { OnlineRoom, roomEndpoint } from '@platform/onlineRoom';
 import type { DoctrineKitId } from '@content/doctrineKits';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
 import { miniBossBannerSubtitle } from '@render/arcadeBanners';
+import { locateArmorBreak } from '@render/combatReadability';
 import {
   BOSS_TO_CAMPAIGN_SECTOR,
   DROP_IN_ACTS,
@@ -1325,7 +1326,10 @@ export class GameController implements GameActions {
       this.recorder?.recordCheckpoint(world.tick, computeStateHash(world));
     }
 
-    const evs = getEvents(world.events);
+    const events = getEvents(world.events);
+    const evs = events.some(e => e.type === 'boss_armor_broken')
+      ? events.map(e => e.type === 'boss_armor_broken' ? locateArmorBreak(e, world) : e)
+      : events;
     const isClassicSector = isClassicSectorId(world.timeline.sectorId);
     // `bomb_detonated` (kind `'score_emp'`) routes to the `bomb_score_emp` SFX inside the engine.
     // Authentic 1990 Fire Shark Classic suppresses Core boss klaxons / -6 dB approach ducking and Core clear fanfares.

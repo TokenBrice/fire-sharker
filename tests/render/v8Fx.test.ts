@@ -143,6 +143,20 @@ function makeFlamerShot(overrides: Partial<PlayerShotSlot> = {}): PlayerShotSlot
 describe('v0.8 Phase 1 Steps 1.4–1.5 — 1× Flamethrower, Native Explosions & Player Rings', () => {
   const v8Sprites = bakeV8FxSprites1x();
 
+  it('tapers every ribbon to a compact ignition point without a flat cutoff', () => {
+    for (const id of [...V8_FLAMER_MED_IDS, ...V8_FLAMER_WIDE_IDS, ...V8_FLAMER_MAX_IDS]) {
+      const { width, height, rgba } = v8Sprites.get(id)!;
+      const span = (y: number) => {
+        let filled = 0;
+        for (let x = 0; x < width; x++) if (rgba[(width * y + x) * 4 + 3]) filled++;
+        return filled;
+      };
+      expect(span(height - 1), id).toBeGreaterThanOrEqual(2);
+      expect(span(height - 1), id).toBeLessThanOrEqual(4);
+      expect(span(height - 6), id).toBeGreaterThan(span(height - 1));
+    }
+  });
+
   it('bakes complete 1× v8 FX manifest with exact native sizes, pixelScale 1, <= 16 colours & determinism', () => {
     expect(v8Sprites.size).toBe(V8_FX_SPRITE_IDS.length);
     const again = bakeV8FxSprites1x();

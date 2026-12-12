@@ -866,9 +866,6 @@ function paintV8FlamerRibbon1x(px: Px2x, frame: number, widthClass: 0 | 1 | 2 | 
     if (t < 0.12) {
       const u = t / 0.12;
       endEnv = (isSideThin ? 0.36 : 0.52) + (isSideThin ? 0.64 : 0.48) * Math.sqrt(Math.max(0, 2 * u - u * u));
-    } else if (t > 0.88) {
-      const u = (1 - t) / 0.12;
-      endEnv = (isSideThin ? 0.36 : 0.52) + (isSideThin ? 0.64 : 0.48) * Math.sqrt(Math.max(0, 2 * u - u * u));
     }
 
     const theta = t * Math.PI * 2 * cycles + phase;
@@ -877,8 +874,11 @@ function paintV8FlamerRibbon1x(px: Px2x, frame: number, widthClass: 0 | 1 | 2 | 
     const lobeR = 0.74 + 0.18 * Math.sin(theta + 1.45) + 0.08 * Math.sin(theta * 2 - 0.75);
     const sway = Math.sin(theta * 0.5 + 0.3) * (w * 0.045);
 
-    const hwL = Math.max(1.5, maxHalfW * endEnv * Math.min(1.0, lobeL));
-    const hwR = Math.max(1.5, maxHalfW * endEnv * Math.min(1.0, lobeR));
+    // Neck down to a three-pixel ignition point. Interior stitches overlap
+    // the taper. Only the root remains visible against the propeller gap.
+    const root = 1.5 + (h - 1 - y) * 0.72;
+    const hwL = Math.min(root, Math.max(1.5, maxHalfW * endEnv * Math.min(1.0, lobeL)));
+    const hwR = Math.min(root, Math.max(1.5, maxHalfW * endEnv * Math.min(1.0, lobeR)));
     const midX = cx + sway;
     leftEdge[y] = midX - hwL;
     rightEdge[y] = midX + hwR;
@@ -954,7 +954,14 @@ function paintV8FlamerRibbon1x(px: Px2x, frame: number, widthClass: 0 | 1 | 2 | 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const idx = y * w + x;
-      if (mask[idx] === 0) continue;
+      if (mask[idx] === 0) {
+        // Streak ellipses must stay inside the taper on both atlas pages.
+        if (y >= h - 7) {
+          px.set(x, y, 0, 0);
+          px.setEmissive(x, y, 0, 0);
+        }
+        continue;
+      }
       const nLt = x > 0 && mask[idx - 1]! > 0;
       const nRt = x + 1 < w && mask[idx + 1]! > 0;
       if (nLt && nRt) continue;

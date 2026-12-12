@@ -282,8 +282,9 @@ const COVERAGE_ROWS: readonly (readonly [
   // circling it, and the escort micros (interceptors, pickets) fly on top of the full salvo as extra non-boss micros.
   // Escort Ring now spreads drones evenly from spawn, reducing overlap in the worst build.
   ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_882],
-  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 32_421, 32_421],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_694, 23_703],
+  // Taper the baked Fire Shark ribbon at ignition, keeping the nozzle clearance and damage width.
+  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_950, 31_950],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_430, 23_430],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();
@@ -338,11 +339,11 @@ describe('v07 Wave 3.2G — 2P Lv 6 (+ Capstone) L4_PlayerFire coverage gate (v0
   );
 
   // v0.9 f1: was Lancer+Lancer at 27,239 px (28.02%) until the Fire Shark flanks were drawn at their hit diameter.
-  it('headline worst case is Fire Shark+Fire Shark (wpn_flamer mirror) at 32,421 px (33.36%) — 16.64 pp of headroom', () => {
+  it('headline worst case is Fire Shark+Fire Shark (wpn_flamer mirror) at 31,950 px (32.87%) — 17.13 pp of headroom', () => {
     const worstOf = (p1: WeaponId, p2: WeaponId): number => Math.max(...measureRow(p1, p2).map((r) => r.maxCoveredPx));
     const headline = worstOf('wpn_flamer', 'wpn_flamer');
-    expect(headline).toBe(32_421);
-    expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.3336, 3);
+    expect(headline).toBe(31_950);
+    expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.3287, 3);
     // Every other mandatory row sits strictly below the headline worst case.
     for (const [label, p1Weapon, p2Weapon] of COVERAGE_ROWS) {
       if (p1Weapon === 'wpn_flamer' && p2Weapon === 'wpn_flamer') continue;

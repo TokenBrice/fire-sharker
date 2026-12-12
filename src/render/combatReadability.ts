@@ -1,6 +1,24 @@
 import type { WorldState } from '@sim/state/world';
+import type { SimEvent } from '@sim/state/events';
+import { getBossVisualSpec } from './bossVisuals';
 import type { PlayerShotRenderSample } from './vfx';
 import { PLAYFIELD_W, PLAYFIELD_H } from './palette';
+
+/** Route sound and steam to the moving socket without editing the shared sim
+ * event. A group with several live cores has no unique source. */
+export function locateArmorBreak(event: Readonly<SimEvent>, world: Readonly<WorldState>): SimEvent {
+  const spec = getBossVisualSpec(world.boss.bossId);
+  if (!spec || !world.boss.active) return event;
+  let result: SimEvent | undefined;
+  for (const core of spec.cores) {
+    if (core.armorGroup !== event.value) continue;
+    const live = world.pools.enemies.find(e => e.active && e.hpSub > 0 && e.bossPartId === core.corePartId);
+    if (!live) continue;
+    if (result) return event;
+    result = { ...event, xFx: live.x, yFx: live.y };
+  }
+  return result ?? event;
+}
 
 /** An armored hit briefly points back to only the emplacements guarding that core.
  * Keep the cue steady through a burst and fade after release, independently per core. */
