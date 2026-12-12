@@ -16,6 +16,7 @@
 import { Application, BufferImageSource, Container, Graphics, Rectangle, RenderTexture, Sprite, Texture, TexturePool, type Filter } from 'pixi.js';
 import { BOSSES } from '@content/bosses';
 import { ArmorResponse, ThermalCrossings } from './combatReadability';
+import { drawBeamEdges, drawDamageZone, SlagFragments } from './hazardCues';
 import { DreadnoughtWake } from './bossVisualsCore/dreadnoughtWake';
 import {
   RENDER_H,
@@ -447,6 +448,8 @@ const ANCHOR_COLORS: Readonly<Record<WeaponId, readonly [number, number]>> = {
 
 /** Dash count of the L7 focus graze ring. */
 const GRAZE_RING_DASHES = 16;
+// Last, mask the overlapping mint silhouettes under a translucent hull to preserve its livery.
+const PILOT_RIM_OFFSETS = [...ORDNANCE_OUTLINE_OFFSETS, [0, 0]] as const;
 
 export interface SplitTurretSpec {
   readonly id: SpriteId;
@@ -1605,6 +1608,7 @@ export class PixiRenderer {
   private bossHulkRightShadowTex: Texture | null = null;
   private readonly coreShutterSubTex: Array<BossCoreShutterSubTex | null> = [];
   private dynamicTexBossId: string | null = null;
+  private readonly slagFragments = new SlagFragments();
   private readonly napalmHazardScroll = new Map<number, NapalmHazardTrack>();
   private napalmFrameSeq = 0;
   private readonly placedNapalmScratch: NapalmDecalPlacement[] = [];
@@ -1626,6 +1630,7 @@ export class PixiRenderer {
   private prevActualScrollPx = 0;
   private currActualScrollPx = 0;
   private enemyMotion = new EnemyMotionHistory();
+  private finalHitStopTick = -1;
   private lastScrollTick = -1;
   private hasScrollSample = false;
   private scrollPxScratch = 0;
@@ -2493,6 +2498,7 @@ export class PixiRenderer {
 
     // Step (c): Purge sector-scoped decals & living-world aftermath
     this.vfx.clearSectorAftermath();
+    this.slagFragments.clear();
     this.napalmHazardScroll.clear();
     this.takeoffOverpassGraphics.visible = false;
 
@@ -3220,6 +3226,9 @@ export class PixiRenderer {
 
   /** Call once after every sim tick: consumes the tick's events and advances VFX by one tick. */
   onSimTick(world: Readonly<WorldState>): void {
+    // stepWorld decrements before returning. The tick that reaches zero still skipped all motion.
+    if (world.hitStopTicks > 0) this.finalHitStopTick = world.tick + world.hitStopTicks;
+    else if (world.tick < this.lastScrollTick) this.finalHitStopTick = -1;
     const actualScrollPx = fx(world.timeline.totalScrollPxFx);
     if (!this.hasScrollSample || world.tick <= this.lastScrollTick || actualScrollPx < this.currActualScrollPx) {
       this.prevActualScrollPx = actualScrollPx;
@@ -3235,6 +3244,7 @@ export class PixiRenderer {
       this.prepareSector(world.timeline.sectorId, actualScrollPx, fx(world.timeline.sectorStartScrollPxFx));
     }
     this.enemyMotion.observe(world);
+    this.slagFragments.observe(world);
     this.terrainField.observeTimeline(world.timeline.sectorId, world.timeline.segmentIndex, actualScrollPx);
     this.syncAuthoredTerrainScrollOrigin(world);
     if (world.boss.active && world.boss.bossId === 'boss_s2_dreadnought') {
@@ -3278,6 +3288,7 @@ export class PixiRenderer {
     this.vfx.reset(runSeed);
     this.dreadnoughtWake.reset();
     this.armorResponse.reset();
+    this.slagFragments.clear();
     this.napalmHazardScroll.clear();
     this.takeoffOverpassGraphics.visible = false;
     this.shotSamples.length = 0;
@@ -3295,18 +3306,30 @@ export class PixiRenderer {
     this.prevActualScrollPx = 0;
     this.currActualScrollPx = 0;
     this.enemyMotion = new EnemyMotionHistory();
+    this.finalHitStopTick = -1;
     this.lastScrollTick = -1;
     this.hasScrollSample = false;
   }
 
   // ───────────────────────────── frame ─────────────────────────────
 
+  /** Settle world positions on impact, keeping the sub-tick clock for decorative animation. */
+  private positionAlpha(world: Readonly<WorldState>, alpha: number): number {
+    return world.hitStopTicks > 0 || world.tick === this.finalHitStopTick ? 1 : alpha;
+  }
+
+  private pilotPoses(world: Readonly<WorldState>, alpha: number) {
+    // Choreography samples forward from the current tick, unlike velocity interpolation.
+    return this.vfx.victoryDance.sample(world, world.tick === this.finalHitStopTick ? 0 : alpha);
+  }
+
   render(frame: RenderFrameInput): void {
     const app = this.app;
     const atlas = this.atlas;
     if (!app || !atlas || this.disposed) return;
     const { world } = frame;
-    const alpha = Math.min(1, Math.max(0, frame.alpha));
+    const timeAlpha = Math.min(1, Math.max(0, frame.alpha));
+    const alpha = this.positionAlpha(world, timeAlpha);
     this.localPilotMask = frame.localPilotMask ?? 0b11;
     if (this.textTextures.size > 96) this.flushTextTextures();
 
@@ -3342,7 +3365,7 @@ export class PixiRenderer {
       this.scrollPxScratch = interpScrollPx(world.timeline, alpha);
     }
 
-    this.drawTerrain(world, alpha, atlas);
+    this.drawTerrain(world, timeAlpha, atlas);
     this.drawGroundFx(world, alpha, atlas);
     this.drawLivingGroundAftermath(world, alpha, atlas);
 
@@ -3352,13 +3375,13 @@ export class PixiRenderer {
     this.airShadowPool.begin();
 
     this.drawFreightTrain(atlas);
-    this.drawEnemies(world, alpha, atlas);
-    this.drawBoss(world, alpha, atlas);
+    this.drawEnemies(world, timeAlpha, atlas);
+    this.drawBoss(world, timeAlpha, atlas);
 
     this.contactShadowPool.end();
     this.groundFlashPool.end();
 
-    this.drawContrails(world, alpha);
+    this.drawContrails(world, timeAlpha);
     this.drawPlayers(world, alpha, atlas);
     this.airShadowPool.end();
 
@@ -3367,11 +3390,11 @@ export class PixiRenderer {
     this.drawModuleHooks(world, alpha, atlas);
     this.drawLivingWaterAndDebris(atlas);
     this.drawFxAndPickups(world, alpha, atlas);
-    this.drawEnemyBullets(world, alpha, atlas);
+    this.drawEnemyBullets(world, timeAlpha, atlas);
     this.drawHitboxes(world, alpha, atlas);
     this.drawHud(frame);
 
-    this.updateShaders(world, alpha, shakeXPx, shakeYPx);
+    this.updateShaders(world, timeAlpha, shakeXPx, shakeYPx);
     this.presentScene(app);
   }
 
@@ -3420,7 +3443,7 @@ export class PixiRenderer {
     ps.vfxTick = this.vfx.vfxTick;
     ps.bossShutterOpenT = livingBoss.shutterAnimRemainingTicks > 0 ? livingBoss.shutterOpenT : 0;
     ps.bossCores = livingBoss.cores;
-    ps.alpha = alpha;
+    ps.alpha = this.positionAlpha(world, alpha);
     ps.shakeXPx = shakeXPx;
     ps.shakeYPx = shakeYPx;
     ps.maxLights = eff === 'high' ? MAX_DYNAMIC_LIGHTS : BALANCED_MAX_LIGHTS;
@@ -3882,7 +3905,7 @@ export class PixiRenderer {
   private drawEnemy(
     world: Readonly<WorldState>,
     en: Readonly<EnemySlot>,
-    alpha: number,
+    timeAlpha: number,
     scrollSpeedFx: number,
     atlas: SpriteAtlas,
     ground: boolean,
@@ -3915,6 +3938,7 @@ export class PixiRenderer {
     // b1: v0.8 C1 mini-boss (assets/sprites/c1-boss): its gun recoils in the overlay, so the hull itself does not jolt.
     const v8C1 = this.v8Pack !== null && enemyIdStr === V8_C1_ENEMY_ID && atlas.has('v8b_c1_turret_d08');
     const motion = this.enemyMotion.sample(en, world.tick);
+    const alpha = this.positionAlpha(world, timeAlpha);
     const baseX = interpEnemyX(en, alpha, motion) + (ground && !hasSplitTurret && !v8C1 ? recoil.x : 0);
     const baseY = interpEnemyY(en, scrollSpeedFx, alpha, motion) + (ground && !hasSplitTurret && !v8C1 ? recoil.y : 0);
     const rotation =
@@ -4006,7 +4030,7 @@ export class PixiRenderer {
       }
     }
     // b1: v0.8 C1 mini-boss render-only overlay (dust under the hull).
-    const c1Overlay = v8C1 ? this.collectV8C1Overlay(world, en, alpha, baseX, baseY) : null;
+    const c1Overlay = v8C1 ? this.collectV8C1Overlay(world, en, timeAlpha, baseX, baseY) : null;
     if (c1Overlay) this.drawV8C1Layer(c1Overlay, 'under', pool, flashPool, atlas, baseX, baseY, en.uid);
     const bank = motion?.bank ?? (rig?.bank ? enemyBank(en.vx, rig.bank.minVx, 0) : 0);
     const hull = this.placeDir(pool, atlas, id, baseX, baseY, rotation, 0, rig, bank);
@@ -4210,6 +4234,7 @@ export class PixiRenderer {
 
   // Data-driven Boss Renderer (`L2a_GroundAndBoss` for ground/sea bosses; `L3_AirBoss` + `L3_AirBossFlash` for air bosses)
   private drawBoss(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
+    const motion = this.positionAlpha(world, alpha);
     this.bossPool.begin();
     this.bossDamageGraphics.clear();
     this.airBossPool.begin();
@@ -4236,8 +4261,8 @@ export class PixiRenderer {
         const defaultShadowDx = isAir ? AIR_SHADOW_OFFSET_X : CONTACT_SHADOW_OFFSET_X;
         const defaultShadowDy = isAir ? AIR_SHADOW_OFFSET_Y : CONTACT_SHADOW_OFFSET_Y;
 
-        const bx = interpBossCoord(boss.x, boss.vx, alpha);
-        const by = interpBossCoord(boss.y, boss.vy, alpha);
+        const bx = interpBossCoord(boss.x, boss.vx, motion);
+        const by = interpBossCoord(boss.y, boss.vy, motion);
 
         // Index active boss parts up front so part-bound animated layers & shadows track live movement & hide on death.
         const parts = this.bossPartsScratch;
@@ -4719,7 +4744,7 @@ export class PixiRenderer {
     this.bossPool.end();
     this.airBossPool.end();
     this.airBossFlashPool.end();
-    this.drawThermalFlak(world, alpha);
+    this.drawThermalFlak(world, motion);
   }
 
   /** L1a tread ruts (data-driven via `BossVisualSpec.trackRuts`), L1b charred husks & L1c rising ground smoke. */
@@ -4889,7 +4914,8 @@ export class PixiRenderer {
   private drawContrails(world: Readonly<WorldState>, alpha: number): void {
     const g = this.contrailGraphics;
     g.clear();
-    const dancePoses = this.vfx.victoryDance.sample(world, alpha);
+    const dancePoses = this.pilotPoses(world, alpha);
+    const rootRewind = 1 - this.positionAlpha(world, alpha);
     for (let pilot = 0; pilot < 2; pilot++) {
       const golden = dancePoses[pilot]!.goldenContrails;
       const color = golden ? RUNTIME_COLORS.victoryGold.color : V03_LIVING.contrail;
@@ -4897,8 +4923,8 @@ export class PixiRenderer {
       const pair = this.vfx.living.wingtipContrails(pilot as 0 | 1);
       const p = world.players[pilot]!;
       const rewind = golden ? 0 : 1 - alpha;
-      const dx = fx(p.x - p.prevX) * rewind;
-      const dy = fx(p.y - p.prevY) * rewind;
+      const dx = golden ? 0 : fx(p.x - p.prevX) * rootRewind;
+      const dy = golden ? 0 : fx(p.y - p.prevY) * rootRewind;
       for (let side = 0; side < 2; side++) {
         const ribbon = pair[side]!;
         if (ribbon.activeCount === 0) continue;
@@ -5076,74 +5102,16 @@ export class PixiRenderer {
     }
 
     // 2. v0.4 Boss Hazard Renderers (`mortar_zone`, `slag_pool`, `cryo_zone`) on shaken L5 (under L6 bullets!)
+    const reducedMotion = this.settings.screenShake !== 'full';
+    this.slagFragments.draw(g, world.tick, reducedMotion);
     for (const h of world.pools.hazards) {
       if (!h.active) continue;
-      if (h.kind !== 'mortar_zone' && h.kind !== 'slag_pool' && h.kind !== 'cryo_zone') continue;
-      const hx = Math.round(fx(h.x) * RENDER_SCALE);
-      const hy = Math.round(fx(h.y) * RENDER_SCALE);
-      const rPx = Math.max(8, fx(h.radiusFx)) * RENDER_SCALE;
-
-      if (h.kind === 'mortar_zone') {
-        if (h.telegraphTicks > 0) {
-          const teleFrac = Math.max(0.12, Math.min(1, h.telegraphTicks / Math.max(1, h.maxTicks || 48)));
-          g.circle(hx, hy, rPx).fill({ color: RUNTIME_COLORS.mortarFill.color, alpha: 0.08 });
-          g.circle(hx, hy, rPx).stroke({
-            width: 1.5 * RENDER_SCALE,
-            color: RUNTIME_COLORS.mortarRing.color,
-            alpha: 0.72 + 0.2 * pulse,
-          });
-          // Shrinking countdown lock-on ring
-          g.circle(hx, hy, Math.max(3, rPx * teleFrac)).stroke({
-            width: RENDER_SCALE,
-            color: RUNTIME_COLORS.mortarCore.color,
-            alpha: 0.85,
-          });
-          g.circle(hx, hy, 2 * RENDER_SCALE).fill({ color: RUNTIME_COLORS.mortarCore.color, alpha: 0.9 });
-        } else {
-          const fade = Math.min(1, h.remainingTicks / Math.max(1, Math.min(20, h.maxTicks)));
-          g.circle(hx, hy, rPx).fill({ color: RUNTIME_COLORS.mortarFill.color, alpha: 0.22 * fade });
-          g.circle(hx, hy, rPx).stroke({
-            width: 2 * RENDER_SCALE,
-            color: RUNTIME_COLORS.mortarRing.color,
-            alpha: 0.85 * fade,
-          });
-          g.circle(hx, hy, rPx * 0.55).stroke({
-            width: RENDER_SCALE,
-            color: RUNTIME_COLORS.mortarCore.color,
-            alpha: (0.45 + 0.35 * pulse) * fade,
-          });
-        }
-      } else if (h.kind === 'slag_pool') {
-        const isRect = h.shape === 'rect' && h.halfWFx > 0 && h.halfHFx > 0;
-        const hw = (isRect ? fx(h.halfWFx) : Math.max(10, fx(h.radiusFx))) * RENDER_SCALE;
-        const hh = (isRect ? fx(h.halfHFx) : Math.max(10, fx(h.radiusFx))) * RENDER_SCALE;
-        if (h.telegraphTicks > 0) {
-          g.rect(hx - hw, hy - hh, hw * 2, hh * 2).fill({
-            color: RUNTIME_COLORS.slagWarning.color,
-            alpha: 0.09 + 0.05 * pulse,
-          });
-          g.rect(hx - hw, hy - hh, hw * 2, hh * 2).stroke({
-            width: 1.5 * RENDER_SCALE,
-            color: RUNTIME_COLORS.slagWarning.color,
-            alpha: 0.72 + 0.22 * pulse,
-          });
-        } else {
-          const fade = Math.min(1, h.remainingTicks / Math.max(1, Math.min(24, h.maxTicks)));
-          g.rect(hx - hw, hy - hh, hw * 2, hh * 2).fill({
-            color: RUNTIME_COLORS.slagGlow.color,
-            alpha: 0.24 * fade,
-          });
-          g.rect(hx - hw * 0.55, hy - hh, hw * 1.1, hh * 2).fill({
-            color: RUNTIME_COLORS.slagHot.color,
-            alpha: (0.14 + 0.08 * pulse) * fade,
-          });
-          g.rect(hx - hw, hy - hh, hw * 2, hh * 2).stroke({
-            width: 2 * RENDER_SCALE,
-            color: RUNTIME_COLORS.slagWarning.color,
-            alpha: 0.88 * fade,
-          });
-        }
+      if (h.kind === 'mortar_zone' || h.kind === 'slag_pool') {
+        drawDamageZone(g, h, pulse, reducedMotion);
       } else if (h.kind === 'cryo_zone') {
+        const hx = Math.round(fx(h.x) * RENDER_SCALE);
+        const hy = Math.round(fx(h.y) * RENDER_SCALE);
+        const rPx = Math.max(8, fx(h.radiusFx)) * RENDER_SCALE;
         // Unified 1 px frost perimeter (no inner ring, no crossing arcs over the player)
         const steps = 48;
         const stepAng = TWO_PI / steps;
@@ -5371,7 +5339,7 @@ export class PixiRenderer {
     this.shipDrawn[0] = false;
     this.shipDrawn[1] = false;
     const propFrame = (this.vfx.vfxTick >> 1) % 3;
-    const dancePoses = this.vfx.victoryDance.sample(world, alpha);
+    const dancePoses = this.pilotPoses(world, alpha);
     const takeoffIntro = resolveSectorDef(CONTENT_REGISTRY, world.timeline.sectorId).takeoffIntro;
     const totalScrollPx =
       this.hasScrollSample && world.tick === this.lastScrollTick
@@ -5416,9 +5384,8 @@ export class PixiRenderer {
         muzzle.y = y + nose[1] * unitScale;
       }
       const isInvuln = !pose.overrideActive && !inTakeoff && p.iFrames > 0;
-      const blink = isInvuln && !this.settings.reducedFlash && ((world.tick >> 2) & 1) === 1;
-      // Under `reducedFlash`, invulnerable pilots use steady readable opacity (0.65) instead of rapid blinking!
-      const unitAlpha = isInvuln ? (this.settings.reducedFlash ? 0.65 : blink ? 0.35 : 1) : 1;
+      const dim = isInvuln && (this.settings.reducedFlash || ((world.tick >> 2) & 1) === 1);
+      const unitAlpha = dim ? 0.65 : 1;
 
       // Point-Defense Drone escort pod (`sys_tac_point_defense`, 0,+16): glows while the drone is armed
       const wingmanLayouts = resolvePilotWingmanPods(p);
@@ -5515,6 +5482,22 @@ export class PixiRenderer {
       // end p1
       // 5-angle banked v0.8 1× player hull + Core Silhouette air shadow
       const drawId: SpriteId = atlas.has(id) ? id : atlas.has('plane_flamer_p1_b0') ? 'plane_flamer_p1_b0' : 'drone_flank';
+      // A steady mint contour hugs the banked hull. Keep shields, Focus and true-scale core on L7.
+      const rim = isInvuln ? this.flashTexture(drawId) : null;
+      if (rim) {
+        const e = atlas.entry(drawId);
+        const scale = RENDER_SCALE / this.spritePixelScale(drawId);
+        for (const [dx, dy] of PILOT_RIM_OFFSETS) {
+          const center = dx === 0 && dy === 0;
+          if (center && !dim) continue;
+          const edge = pool.next(rim);
+          edge.anchor.set(e.anchorX, e.anchorY);
+          edge.scale.set(scale, scale);
+          edge.position.set(Math.round((x + dx) * RENDER_SCALE), Math.round((y + dy) * RENDER_SCALE));
+          edge.tint = center ? HUD.pipOutline : RUNTIME_COLORS.wingPip.color;
+          edge.alpha = 0.78;
+        }
+      }
       const s = this.place(pool, atlas, drawId, x, y);
       s.scale.set(s.scale.x * pose.scaleX * unitScale, s.scale.y * unitScale);
       if (unitAlpha < 1) s.alpha = unitAlpha;
@@ -5638,9 +5621,7 @@ export class PixiRenderer {
   }
 
   // L4 group-composited player fire + un-dimmed muzzles + additive emissive cores ────
-  private drawPlayerFire(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas, app: Application): void {
-    // Hit-stop freezes the sim (no shot motion), so sample at alpha 1: frozen shots never wobble.
-    const shotAlpha = world.hitStopTicks > 0 ? 1 : alpha;
+  private drawPlayerFire(world: Readonly<WorldState>, shotAlpha: number, atlas: SpriteAtlas, app: Application): void {
     const samples = samplePlayerShots(world.pools.playerShots, shotAlpha, this.shotSamples, world.players, true, this.isV8PlaneDrawn);
     appendV8FlamerRibbonStitches(world.pools.playerShots, world.players, shotAlpha, samples);
     appendArcBoltSamples(this.vfx, samples);
@@ -6618,7 +6599,8 @@ export class PixiRenderer {
   }
 
   // L6 (UNFILTERED, UNLIT) ───────────────────────────────────────────
-  private drawEnemyBullets(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas): void {
+  private drawEnemyBullets(world: Readonly<WorldState>, timeAlpha: number, atlas: SpriteAtlas): void {
+    const alpha = this.positionAlpha(world, timeAlpha);
     this.drawTelegraphs(world, alpha);
     const pool = this.bulletPool;
     const beamG = this.enemyBeamGraphics;
@@ -6689,7 +6671,7 @@ export class PixiRenderer {
         }
         continue;
       }
-      const animFrame = enemyBulletAnimFrame(world.tick, alpha, this.settings.reducedFlash);
+      const animFrame = enemyBulletAnimFrame(world.tick, timeAlpha, this.settings.reducedFlash);
       const id = enemyBulletSpriteId(b.shape, b.radiusFx, hc === 1, animFrame);
       // Refit v2 slow fields: interpolate along the scaled step; a faint cool L5 underlay sits under the L6 sprite.
       const slowBps = b.telegraphTicks > 0 ? 10_000 : slowFieldScaleAt(slowFields, b.x, b.y);
@@ -6764,20 +6746,13 @@ export class PixiRenderer {
       const y1 = Math.round(geom.y1 * RENDER_SCALE);
       const pulse = this.settings.reducedFlash ? 0.72 : ((world.tick >> 1) & 1) === 0 ? 0.8 : 0.45;
       const urgent = b.telegraphTicks <= 4;
+      drawBeamEdges(g, x0, y0, x1, y1, geom.radiusPx * RENDER_SCALE);
       g.moveTo(x0, y0).lineTo(x1, y1).stroke({
-        width: (urgent ? 3 : 2) * RENDER_SCALE,
+        width: 2 * RENDER_SCALE,
         color: ENEMY_BULLET.telegraph,
         alpha: urgent ? 0.92 : pulse,
         cap: 'round',
       });
-      if (urgent) {
-        g.moveTo(x0, y0).lineTo(x1, y1).stroke({
-          width: RENDER_SCALE,
-          color: ENEMY_BULLET.core,
-          alpha: 0.95,
-          cap: 'round',
-        });
-      }
       // Pulsing emitter muzzle core + converging charge halo at (x0, y0)
       const chargeR = (4 + Math.min(10, b.telegraphTicks * 0.45) + 1.5 * chargePulse) * RENDER_SCALE;
       g.circle(x0, y0, chargeR).stroke({
@@ -6928,7 +6903,7 @@ export class PixiRenderer {
     const g = this.hitboxGraphics;
     g.clear();
     const reduced = this.settings.reducedFlash;
-    const dancePoses = this.vfx.victoryDance.sample(world, alpha);
+    const dancePoses = this.pilotPoses(world, alpha);
     for (const p of world.players) {
       if (!isDrawnPilot(p)) continue;
       const pose = dancePoses[p.pilot]!;
@@ -7163,6 +7138,7 @@ export class PixiRenderer {
     this.cloudPool.clearTextures();
     this.terrainPool.clearTextures();
     this.destroyBossDynamicTextures();
+    this.slagFragments.clear();
     this.napalmHazardScroll.clear();
     this.playerFireSprite.texture = Texture.EMPTY;
     this.playerFireCropTex?.destroy(false);
