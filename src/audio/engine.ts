@@ -13,8 +13,8 @@
  * - Tab blur / hidden: sequencer halts, queued notes are cancelled, `ctx.suspend()` awaited.
  * - `.ogg` drop-ins per `TrackId` via `setTrackOverride()` (falls back to FM on failure).
  */
-import { Sequencer, type SequencerOptions, type SequencerSink, type SequencerTimers } from './sequencer';
 import { SfxRouter, type BossWreckFrame } from './sfx';
+import { Sequencer, type Arrangement, type SequencerOptions, type SequencerSink, type SequencerTimers } from './sequencer';
 import { CLASSIC_FM_PATCHES } from './tracks/classic';
 import { ALL_TRACK_IDS, getTrackDef } from './tracks/registry';
 import {
@@ -127,6 +127,7 @@ export class AudioEngine {
   private detachGestures: (() => void) | null = null;
   private volumes: AudioVolumes;
   private desiredTrack: TrackId | null = null;
+  private desiredArrangement: Arrangement = 'full';
   private duckDepthDb = 0;
   private duckUntil = 0;
   private stream: AudioBufferSourceNode | null = null;
@@ -421,16 +422,7 @@ export class AudioEngine {
     const ctx = this.ctx;
     if (ctx && this.unlocked && ctx.state !== 'running') await ctx.resume().catch(() => undefined);
     if (this.blurred || this.userMusicPaused) return; // re-blurred while resuming or explicitly paused
-    if (this.sequencer.state === 'paused' && this.sequencer.currentTrack === this.desiredTrack) {
-      this.sequencer.resume();
-      if (this.sequencer.isStreaming) this.resumeStream();
-    } else {
-      if (this.sequencer.state === 'paused') {
-        this.clearStreamState();
-        this.sequencer.stop();
-      }
-      this.startDesiredMusic();
-    }
+    this.resumeMusic();
   }
 
   async dispose(): Promise<void> {
@@ -486,18 +478,10 @@ export class AudioEngine {
 
   // ----- Music ----------------------------------------------------------------
 
-  playMusic(id: TrackId): void {
-    const sameTrack = this.desiredTrack === id && this.sequencer.currentTrack === id;
-    this.userMusicPaused = false;
-    if (sameTrack && this.sequencer.state === 'paused') {
-      if (!this.blurred) {
-        this.sequencer.resume();
-        if (this.sequencer.isStreaming) this.resumeStream();
-      }
-      return;
-    }
+  playMusic(id: TrackId, arrangement: Arrangement = 'full'): void {
     this.desiredTrack = id;
-    this.startDesiredMusic();
+    this.desiredArrangement = arrangement;
+    this.resumeMusic();
   }
 
   /** Pause music cleanly (preserving exact FM tick or streaming `.ogg` buffer offset). */
@@ -512,7 +496,7 @@ export class AudioEngine {
   resumeMusic(): void {
     this.userMusicPaused = false;
     if (this.blurred) return;
-    if (this.sequencer.state === 'paused' && this.sequencer.currentTrack === this.desiredTrack) {
+    if (this.sequencer.state === 'paused' && this.sequencer.matches(this.desiredTrack, this.desiredArrangement)) {
       this.sequencer.resume();
       if (this.sequencer.isStreaming) this.resumeStream();
     } else {
@@ -596,8 +580,7 @@ export class AudioEngine {
     if (!id || !ctx || !this.node || !this.unlocked || this.blurred || this.userMusicPaused || ctx.state !== 'running') {
       return;
     }
-    if (this.sequencer.currentTrack === id && this.sequencer.state === 'playing') return;
-    this.sequencer.play(id);
+    this.sequencer.play(id, this.desiredArrangement);
   }
 
   private effectiveStreamRate(id: TrackId | null): number {

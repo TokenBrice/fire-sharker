@@ -522,6 +522,7 @@ export class GameController implements GameActions {
   private transitionSeq = 0;
   private preparingSector = false;
   private preparedSectorId: CampaignSectorId | null = null;
+  private coreMusicPending = false;
   private activeStingerTrack:
     | 'bgm_victory'
     | 'bgm_gameover'
@@ -863,6 +864,7 @@ export class GameController implements GameActions {
     if (shouldPause) this.loop.invalidateRender();
     const wasPaused = this.loop.isPaused();
     this.loop.setPaused(shouldPause);
+    if (!shouldPause && !this.online) this.launchCoreMusic();
     if (wasPaused && !shouldPause) {
       // Discard input timestamps captured while paused or awaiting sector pre-warm.
       this.lastSeenInputMs = Math.max(this.lastSeenInputMs, this.inputPoller.getLastInputEventMs());
@@ -1288,6 +1290,8 @@ export class GameController implements GameActions {
     if (this.online) {
       const pair = this.online.frame(world.tick, () => this.inputPoller.consumeTickInput(0));
       if (!pair) return;
+      // The loop can run while the relay is still waiting for the other pilot.
+      this.launchCoreMusic();
       this.stepWorldOnce(world, ...pair);
       if (world.tick % CHECKPOINT_TICK_INTERVAL === 0) this.online.hash(world.tick, computeStateHash(world));
       this.applyOnlineDrafts();
@@ -1531,8 +1535,7 @@ export class GameController implements GameActions {
       this.commitSectorCheckpoint(world);
       this.lastBossPhaseIndex = -1;
       this.audio.setTempoScale(1.0);
-      // Sector music resumes once the previous act's boss track has ended.
-      this.playScreenMusic();
+      this.cueSectorMusic(world);
     }
 
     if (needsSectorPrepare) {
@@ -1774,7 +1777,7 @@ export class GameController implements GameActions {
     this.syncInputCapture();
     this.coopInputStatus = this.inputPoller.validateCoopInputs();
     this.inputPoller.clearHeldUntilRelease();
-    this.playScreenMusic();
+    this.cueSectorMusic(world);
     this.runSectorPrewarm(world.timeline.sectorId, Math.floor(world.timeline.totalScrollPxFx / 256), seq);
     this.pushSnapshot();
   }
@@ -1861,6 +1864,7 @@ export class GameController implements GameActions {
     if (world === null) return Promise.resolve();
     if (this.settlePromise !== null) return this.settlePromise;
     this.transitionSeq++;
+    this.coreMusicPending = false;
     this.preparingSector = false;
     this.lastBossPhaseIndex = -1;
     this.clearActiveBanner();
@@ -2082,6 +2086,7 @@ export class GameController implements GameActions {
 
   private leaveCombat(): void {
     this.transitionSeq++;
+    this.coreMusicPending = false;
     this.preparingSector = false;
     this.preparedSectorId = null;
     this.sectorLoadErrorBanner = null;
@@ -2106,11 +2111,25 @@ export class GameController implements GameActions {
     this.pushSnapshot();
   }
 
+  /** A new sector or a restored Refit needs a fresh downbeat. The S6 mid-flight crate keeps its score. */
+  private cueSectorMusic(world: WorldState): void {
+    this.coreMusicPending = !isClassicSectorId(world.timeline.sectorId);
+    if (!this.coreMusicPending) this.playScreenMusic();
+    else if (world.phase === 'RefitOffer') this.audio.playMusic(trackForSector(world.timeline.sectorId), 'refit');
+    else this.audio.stopMusic();
+  }
+
+  private launchCoreMusic(): void {
+    if (!this.coreMusicPending) return;
+    this.coreMusicPending = false;
+    this.playScreenMusic();
+  }
+
   private playScreenMusic(): void {
     const world = this.world;
     if (this.screen === 'combat') {
-      // Never clobber a Victory / Game Over stinger (they chain to `bgm_debrief`).
-      if (this.activeStingerTrack !== null) return;
+      // A late unlock must keep the pending launch, abort music or end-of-run stinger.
+      if (this.coreMusicPending || this.settling || this.activeStingerTrack !== null) return;
       if (world !== null && (world.phase === 'Playing' || world.phase === 'RefitOffer')) {
         const sectorDef = resolveSectorDef(CONTENT_REGISTRY, world.timeline.sectorId);
         const isClassic = isClassicSectorId(world.timeline.sectorId);
@@ -2490,7 +2509,7 @@ export class GameController implements GameActions {
         this.syncLoopRunState();
       }
       this.syncInputCapture();
-      this.playScreenMusic();
+      if (isClassicSectorId(world.timeline.sectorId)) this.playScreenMusic();
     }
     this.pushSnapshot();
   }

@@ -15,6 +15,7 @@ import {
   sn76489IsWhiteNoise,
   sn76489NoiseDivider,
 } from './fmCore';
+import { refitScore } from './refitScore';
 import {
   isStreamTrack,
   type FmStreamTrackDef,
@@ -522,6 +523,7 @@ export interface SequencerOptions {
 }
 
 export type SequencerState = 'stopped' | 'playing' | 'paused';
+export type Arrangement = 'full' | 'refit';
 
 const defaultTimers: SequencerTimers = {
   setInterval: (fn, ms) => globalThis.setInterval(fn, ms),
@@ -548,6 +550,7 @@ export class Sequencer {
   private streamQueuedTicks: { linearTick: number; time: number }[] = [];
   private pausedStreamLinearTick: number | null = null;
   private trackId: TrackId | null = null;
+  private arrangement: Arrangement = 'full';
   private streaming = false;
   private step = 0;
   private nextTime = 0;
@@ -630,11 +633,18 @@ export class Sequencer {
     return this.oggOverrides.get(id) ?? null;
   }
 
-  play(id: TrackId): void {
-    if (this.trackId === id && this._state === 'playing') return;
+  matches(id: TrackId | null, arrangement: Arrangement): boolean {
+    return this.trackId === id && this.arrangement === arrangement;
+  }
+
+  play(id: TrackId, arrangement: Arrangement = 'full'): void {
+    if (this.matches(id, arrangement) && this._state === 'playing') return;
+    // Changing arrangements releases the old voices and cancels their entire
+    // lookahead, even when both use the same canonical sector track.
     this.stop();
-    const override = this.oggOverrides.get(id);
+    const override = arrangement === 'full' ? this.oggOverrides.get(id) : undefined;
     this.trackId = id;
+    this.arrangement = arrangement;
     if (override && this.sink.playStream) {
       this.streaming = true;
       this._state = 'playing';
@@ -643,7 +653,7 @@ export class Sequencer {
     }
     const track = this.tracks.get(id);
     if (track) {
-      this.track = track;
+      this.track = arrangement === 'refit' ? refitScore(track) : track;
       this.streamTrack = null;
       this.streamEventIdx = 0;
       this.step = 0;
