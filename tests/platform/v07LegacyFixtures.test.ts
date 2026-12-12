@@ -9,7 +9,7 @@
  * module without touching this suite.
  */
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROFILE_SAVE_SCHEMA_VERSION, PROFILE_WRITER_BUILD, RETIRED_LEGACY_CHECKPOINT_NOTICE_V4 } from '../../src/content/saveTypes';
 import type { ProfileSaveV4, UserSettingsSave, V4UpgradeNoticeKind } from '../../src/content/saveTypes';
 import { V07_RUN_CHECKPOINT_SCHEMA_VERSION, V07_SIM_SCHEMA_VERSION } from '../../src/content/v07SimTypes';
@@ -832,7 +832,13 @@ describe('IndexedDB golden seeds — DB v1 / v2 / v3 → v4 on the V4 adapter', 
     expect(raw.records[LEGACY_SQUADRON_BACKUP_V2_KEY]).toBeUndefined();
     expect(raw.records[RUN_CHECKPOINT_KEY]).toBeUndefined();
     expect(raw.records[PROFILE_V4_KEY]).toEqual(loaded);
-    expect(await storage.exportProfileJson(loaded!)).toBe(exportProfileJsonV4(loaded!));
+    // Both serializers stamp exportedAtIso. Compare identical instants, even at a millisecond boundary.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      expect(storage.exportProfileJson(loaded!)).toBe(exportProfileJsonV4(loaded!));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('DB v2 (V2 save + backupV1 + V2 checkpoint) → DB v4 keeping backupV1 byte-identical and archiving the raw V2 under squadron_save', async () => {
