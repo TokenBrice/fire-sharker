@@ -24,6 +24,7 @@ import type {
   TerrainTransitionRecord,
   WaterCorridorBounds2x,
 } from '../types';
+import { paintFoundryYard } from './foundryVista';
 import {
   FOAM_STEPS,
   MAP_COLS,
@@ -48,6 +49,7 @@ import type { StageTileTerrain } from './stageTileField';
 
 const ROW_W = MAP_COLS * TILE; // 272 composed px per logical row (1 px cropped each side)
 const LINE_CACHE = 32;
+const EMPTY_LINE = -0x80000000; // Int32 key outside the world. MIN_SAFE_INTEGER wraps to row 1.
 
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 
@@ -79,7 +81,7 @@ export class CoreStageTileField implements StageTileTerrain {
   readonly core: CoreStageMapData;
   readonly kit: StageTileKit;
 
-  private readonly lineKeys = new Int32Array(LINE_CACHE).fill(Number.MIN_SAFE_INTEGER);
+  private readonly lineKeys = new Int32Array(LINE_CACHE).fill(EMPTY_LINE);
   private readonly lineBufs: Uint8Array[] = [];
   private readonly overlayScratch = new Uint8Array(ROW_W);
   private u32Out: Uint32Array | null = null;
@@ -211,7 +213,7 @@ export class CoreStageTileField implements StageTileTerrain {
     const rev = this.inner.getLedgerRevision();
     if (rev === this.syncedRevision && this.baseSpans.length > 0) return;
     this.syncedRevision = rev;
-    this.lineKeys.fill(Number.MIN_SAFE_INTEGER);
+    this.lineKeys.fill(EMPTY_LINE);
     this.baseSpans.length = 0;
     this.overlaySpans.length = 0;
 
@@ -361,6 +363,9 @@ export class CoreStageTileField implements StageTileTerrain {
     }
     if (!base) base = this.baseSpans[this.baseSpans.length - 1]!;
     this.fillChunkRow(base.chunk, wyi - base.anchorWy, out);
+    if (this.data.sectorId === 'sec_3_foundry_rail' && base.chunk.id === 'act1_yard') {
+      paintFoundryYard(out, wyi - base.anchorWy, base.chunk.rows * TILE);
+    }
 
     // 2. Overlay spans (e.g. Core S2 segment-anchored islands over world-periodic ocean/piers):
     //    land always wins over water; when both are water, shallower/surf/shadow wins over plain deep sea.
