@@ -59,10 +59,11 @@ const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
  * fixes and card text; no golden window changes state), re-pinned by Core V2 Wave 0 (`2_132_011_878`: the 16th hashed
  * table `trophyBoons` — six non-DPS Boss Trophy Boons in `upgradeMask` bits 9..14, D-083; the ten Core bosses were only
  * split into per-sector modules, so no gameplay table value changed and every golden window is byte-identical in
- * gameplay state; the goldens move through `world.contentHash` and the new schema-8 state fields).
+ * gameplay state; the goldens move through `world.contentHash` and the new schema-8 state fields), re-pinned by Core V2
+ * Council 1 Wave 1f (`3_538_495_490`: `trophy_kiln_heart` base 4_000 -> 5_000 / overclock 4_000 — all six Trophy Boons now have distinct base vs Synergy Overclock values; the goldens move through `world.contentHash`).
  * Prior pins: Overhauls v4 W10d `2_538_005_392`, Overhauls v4 W10 `1_489_497_796`, Overhauls v3 W8d `1_260_309_262`, Overhauls v3 W8b `4_071_789_685`, Refit v2 W9 `2_831_321_808`, Overhauls v3 W8a `1_958_042_726`, Refit v2 W6 `378_988_144`, Refit v2 W5 `844_924_643`, Refit v2 W2 `2_525_250_172`, Refit v2 W1 `367_953_586`, v0.9 g1 `4_176_859_040`, v0.9 f1 `1_206_417_745`, v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 2_132_011_878;
+const CONTENT_HASH_V07_REFREEZE_2 = 3_538_495_490;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */

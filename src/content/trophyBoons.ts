@@ -25,7 +25,7 @@ export type TrophyBoonEffectKind =
   | 'hardpoint_capacitor'
   /** Every boss phase / form shift mints bomb fragments (bps of a full bomb). */
   | 'phase_bomb_fragments'
-  /** Enemy bullets inside the pilot's thermal / slag zones slow to the 40% floor. */
+  /** Enemy bullets inside the pilot's thermal / slag zones slow to the boon's speed floor (50% base, 40% overclock). */
   | 'thermal_slow'
   /** Movement speed while any crosswind is active (bps of the chassis speed). */
   | 'wind_speed'
@@ -86,7 +86,7 @@ export const TROPHY_BOONS: Readonly<Record<TrophyBoonId, TrophyBoonDef>> = {
     label: 'KILN-HEART',
     summary: 'Your thermal zones slow enemy bullets',
     effect: 'thermal_slow',
-    value: 4_000,
+    value: 5_000,
     overclockValue: 4_000,
     sourceBossIds: ['boss_s7_magma_behemoth'],
   },

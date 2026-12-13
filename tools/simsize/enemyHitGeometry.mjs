@@ -2,14 +2,15 @@
 // v0.8 re-freeze R1 (task s1): measures every enemy's v0.8 sprite and writes the checked-in sim table
 // `src/content/enemyHitGeometry.ts` (IMPLEMENTATION_PLAN_V0.8.md §2 D5, §8).
 //
-// Read-only inputs: `assets/sprites/packs.json`, each listed pack's `manifest.json` + sheet PNG, and the
-// `ENEMY_SPRITES` map in `src/render/renderer.ts` (sim enemy id -> legacy atlas id that the packs `replaces`).
+// Read-only inputs: `assets/sprites/packs.json`, each listed pack's `manifest.json` + sheet PNG, the `ENEMY_SPRITES` map
+// in `src/render/renderer.ts` (sim enemy id -> legacy atlas id that the packs `replaces`) and the authored
+// `hitboxRadiusFx` in `src/content/enemies.ts` + every per-sector module in `src/content/enemies/`.
 // The sim never imports render or assets: it only reads the generated integer table. `tests/content/
 // enemyHitGeometry.test.ts` re-runs `measureEnemyArt()` and fails when the table drifts from the art.
 //
 // Usage: node tools/simsize/enemyHitGeometry.mjs           (rewrite the table)
 //        node tools/simsize/enemyHitGeometry.mjs --check   (exit 1 when the table is stale)
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodePng } from '../gfx/png.mjs';
@@ -40,11 +41,33 @@ export function readEnemySpriteMap(root = ROOT) {
   return map;
 }
 
-/** Authored `hitboxRadiusFx` per enemy, parsed from `src/content/enemies.ts` (the body-contact radius). */
+/**
+ * Authored `hitboxRadiusFx` per enemy (the body-contact radius), merged from `src/content/enemies.ts` and every
+ * per-sector module `src/content/enemies/*.ts` (sorted; a later file wins an id clash). Throws when an `ENEMY_SPRITES`
+ * enemy has no authored radius: the old silent `?? 0` fallback hid missing Wave 2-3 entries.
+ */
 export function readEnemyHitboxRadii(root = ROOT) {
-  const src = readFileSync(path.join(root, 'src', 'content', 'enemies.ts'), 'utf8');
+  const sectorDir = path.join(root, 'src', 'content', 'enemies');
+  const files = [
+    path.join(root, 'src', 'content', 'enemies.ts'),
+    ...readdirSync(sectorDir)
+      .filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'))
+      .sort()
+      .map((name) => path.join(sectorDir, name)),
+  ];
   const out = {};
-  for (const m of src.matchAll(/^  (enemy_[a-z0-9_]+): \{\s*id: '\1',[^}]*?hitboxRadiusFx: ([0-9_]+)/gms)) out[m[1]] = Number(m[2].replace(/_/g, ''));
+  for (const file of files) {
+    const src = readFileSync(file, 'utf8');
+    for (const m of src.matchAll(/^[ \t]+(enemy_[a-z0-9_]+): \{\s*id: '\1',[^}]*?hitboxRadiusFx: ([0-9_]+)/gms)) {
+      out[m[1]] = Number(m[2].replace(/_/g, ''));
+    }
+  }
+  const missing = Object.keys(readEnemySpriteMap(root)).filter((id) => out[id] === undefined);
+  if (missing.length > 0) {
+    throw new Error(
+      `missing authored hitboxRadiusFx for ENEMY_SPRITES entries (searched enemies.ts + enemies/*.ts): ${missing.join(', ')}`,
+    );
+  }
   return out;
 }
 
@@ -149,7 +172,7 @@ export function measureEnemyArt(root = ROOT) {
       opaqueW,
       opaqueH,
       minDimPx: Math.min(opaqueW, opaqueH),
-      shotHitRadiusFx: shotHitRadiusFx(Math.min(opaqueW, opaqueH), hitbox[enemyId] ?? 0),
+      shotHitRadiusFx: shotHitRadiusFx(Math.min(opaqueW, opaqueH), hitbox[enemyId]),
       halfWPx: Math.max(left, right + shX),
       halfHPx: Math.max(up, down + shY),
     };
