@@ -1,11 +1,22 @@
 #!/usr/bin/env node
-// Geothermal works (Core Sector 7). The four late Core packs share this Track L sheet writer.
+// Geothermal works & Volcanic Caldera set-pieces (Core Sector 7).
+// Exports shared `writeLandmarks`, `drum`, and `Landmark` used by Core S8–S10 landmark builders.
+// Core S7 upgrades 6 hero volcanic landmarks to Nano Banana 3 (`nb3_sources/`) alongside 4 Track L
+// industrial structures (10 landmarks total), all with unified `#0b0d1a @ 150` 45-degree SE shadows.
+//
+// Usage:
+//   node tools/spritegen/buildCoreS7Landmarks.ts --ingest   # raw NB3 -> nb3_sources/ -> landmarks.png + manifest.json
+//   node tools/spritegen/buildCoreS7Landmarks.ts            # deterministic offline rebuild
+//   node tools/spritegen/buildCoreS7Landmarks.ts --check    # verify byte-identical offline rebuild
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
-import { encodePng, scaleNearest } from '../gfx/png.mjs';
+import { encodePng, readPng, scaleNearest, writePng } from '../gfx/png.mjs';
+import { isForbiddenMagenta, rgbToHsv } from '../artgen/clean.mjs';
 import { recastSilhouetteShadow } from '../artgen/landmarkShadow.mjs';
+import { auditAsset, decodeImageAny, floodKeyBackground, NB3_RAW_ROOT } from '../artgen/nb3.mjs';
+import { keyChromaGreen, snapHighResToUnit } from '../artgen/enemies/build_nb3_core_s7_units.mjs';
 import { box, ngon, prism, rect, type Mesh } from './mesh.ts';
 import { render, type Decal } from './render.ts';
 
@@ -15,6 +26,144 @@ export interface Landmark {
   mesh: Mesh;
   decals?: Decal[];
   canvas?: { w: number; h: number; ax: number; ay: number };
+}
+
+interface Nb3LandmarkSpec {
+  readonly type: string;
+  readonly raw: string;
+  readonly bg: 'green' | 'white';
+  readonly w: number;
+  readonly h: number;
+  readonly shadow: number;
+  readonly palette: readonly string[];
+  readonly accents: readonly string[];
+}
+
+const S7_LM_DIR = fileURLToPath(new URL('../../assets/sprites/core_s7-landmarks/', import.meta.url));
+const S7_NB3_DIR = join(S7_LM_DIR, 'nb3_sources');
+const S7_RAW_DIR = join(NB3_RAW_ROOT, 'core-s7/landmarks');
+
+// Curated <= 15-color volcanic landmark palettes (zero hazard yellow, zero bullet-band magenta)
+const LM_PALETTES = {
+  volcanic_vent: [
+    '#0b0d1a',
+    '#1c171a', '#2e2624', '#4f4038', '#9c7a5c', // basalt stonework
+    '#252c39', '#414a5a', '#677284', '#a2adbb', // steel collars
+    '#581d15', '#8c301e', '#bb5330', '#e5925e', // copper stacks
+    '#b84410', '#e0821c',                       // molten fumarole glow (h <= 32, zero hazard yellow!)
+  ],
+  basalt_spire: [
+    '#0b0d1a',
+    '#191724', '#2a2734', '#3b3640', '#4a4248', '#60545a', '#736563', '#927d6e', '#b8a287', // core_s7 basalt ramp
+    '#1c171a', '#2e2624', '#4f4038', '#677284', // dark basalt shadow & highlight
+  ],
+  caldera_fissure: [
+    '#0b0d1a',
+    '#191724', '#2a2734', '#3b3640', '#4a4248', '#60545a', '#736563', '#927d6e', // stepped basalt ledges
+    '#2e1e24', '#581d15', '#8c301e', '#b84410', '#e0821c',                       // deep fissure magma glow
+  ],
+  slag_foundry: [
+    '#0b0d1a',
+    '#1c171a', '#2e2624', '#4f4038', '#9c7a5c', // foundry iron & basalt basin
+    '#252c39', '#414a5a', '#677284', '#a2adbb', // riveted steel piers / boom
+    '#581d15', '#8c301e', '#bb5330', '#e5925e', // hammered copper vat / cab
+    '#b84410', '#e0821c',                       // molten slag pour
+  ],
+  coolant_teal: [
+    '#0b0d1a',
+    '#11151e', '#252c39', '#414a5a', '#677284', '#a2adbb', // riveted steel pad & bands
+    '#0f242c', '#1c4752', '#2c707a', '#4ca0a4', '#8ed4cc', // muted gunship_teal tanks
+    '#581d15', '#8c301e', '#bb5330', '#e5925e',            // copper overhead pipe
+  ],
+} as const;
+
+const S7_NB3_SPECS: readonly Nb3LandmarkSpec[] = [
+  {
+    type: 'geothermal_vent', raw: 'lm_geothermal_vent.jpg', bg: 'green', w: 46, h: 48, shadow: 7,
+    palette: LM_PALETTES.volcanic_vent, accents: ['#e0821c', '#b84410', '#e5925e'],
+  },
+  {
+    type: 'basalt_monolith', raw: 'lm_basalt_monolith.jpg', bg: 'green', w: 46, h: 52, shadow: 10,
+    palette: LM_PALETTES.basalt_spire, accents: ['#b8a287', '#927d6e'],
+  },
+  {
+    type: 'coolant_silo', raw: 'lm_coolant_silo.jpg', bg: 'white', w: 44, h: 42, shadow: 8,
+    palette: LM_PALETTES.coolant_teal, accents: ['#4ca0a4', '#8ed4cc', '#e5925e', '#bb5330'],
+  },
+  {
+    type: 'lava_crane', raw: 'lm_lava_crane.jpg', bg: 'green', w: 48, h: 50, shadow: 8,
+    palette: LM_PALETTES.slag_foundry, accents: ['#e0821c', '#e5925e', '#a2adbb'],
+  },
+  {
+    type: 'caldera_fissure', raw: 'lm_caldera_fissure.jpg', bg: 'green', w: 46, h: 42, shadow: 5,
+    palette: LM_PALETTES.caldera_fissure, accents: ['#e0821c', '#b84410', '#8c301e', '#927d6e'],
+  },
+  {
+    type: 'slag_crucible', raw: 'lm_slag_crucible.jpg', bg: 'green', w: 46, h: 44, shadow: 8,
+    palette: LM_PALETTES.slag_foundry, accents: ['#e0821c', '#b84410', '#e5925e', '#bb5330'],
+  },
+];
+
+function keyLandmarkPlate(rawPath: string, bg: 'green' | 'white') {
+  const raw = decodeImageAny(rawPath);
+  if (bg === 'white') {
+    const keyed = floodKeyBackground(raw, { tol: 26, seedRgb: [255, 255, 255] });
+    // Also clear any trapped pure-white interior gaps (e.g. under pipe catwalks)
+    const { width: w, height: h, data } = keyed;
+    for (let i = 0; i < w * h; i++) {
+      const o = i * 4;
+      if (data[o + 3]! > 0 && data[o]! > 242 && data[o + 1]! > 242 && data[o + 2]! > 242) {
+        data[o] = data[o + 1] = data[o + 2] = data[o + 3] = 0;
+      }
+    }
+    return keyed;
+  }
+  const keyed = keyChromaGreen(raw);
+  // Strip semi-translucent pale greenish steam puffs floating above green chroma backdrop
+  const { width: w, height: h, data } = keyed;
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4;
+    if (data[o + 3]! === 0) continue;
+    const r = data[o]!, g = data[o + 1]!, b = data[o + 2]!;
+    if (g > Math.max(r, b) + 12 && g > 125) {
+      data[o] = data[o + 1] = data[o + 2] = data[o + 3] = 0;
+    }
+  }
+  return keyed;
+}
+
+function validateLandmarkBody(type: string, img: { width: number; height: number; data: Uint8Array }) {
+  const colors = new Set<number>();
+  for (let p = 0; p < img.data.length; p += 4) {
+    if (img.data[p + 3]! < 255) continue;
+    const r = img.data[p]!, g = img.data[p + 1]!, b = img.data[p + 2]!;
+    colors.add((r << 16) | (g << 8) | b);
+    if (isForbiddenMagenta(r, g, b)) throw new Error(`${type}: forbidden magenta`);
+    const { h, s, v } = rgbToHsv(r, g, b);
+    if (h >= 40 && h <= 62 && s > 0.6 && v > 0.7) {
+      throw new Error(`${type}: forbidden hazard yellow rgb(${r},${g},${b})`);
+    }
+  }
+  if (colors.size > 15 || !colors.size) throw new Error(`${type} has ${colors.size} colours (must be 1..15)`);
+  return colors.size;
+}
+
+function ingestS7Nb3Landmarks() {
+  mkdirSync(S7_NB3_DIR, { recursive: true });
+  for (const spec of S7_NB3_SPECS) {
+    const rawPath = join(S7_RAW_DIR, spec.raw);
+    if (!existsSync(rawPath)) throw new Error(`Missing raw landmark plate: ${rawPath}`);
+    const keyed = keyLandmarkPlate(rawPath, spec.bg);
+    const snapped = snapHighResToUnit(keyed, spec.w, spec.h, spec.palette, {
+      accentHexes: [...spec.accents],
+      padPx: 1,
+    });
+    const audit = auditAsset(snapped);
+    if (audit.orphans > 0) throw new Error(`NB3 landmark ${spec.type} orphans=${audit.orphans}`);
+    validateLandmarkBody(spec.type, snapped);
+    writePng(join(S7_NB3_DIR, `nb3_${spec.type}.png`), snapped);
+  }
+  console.log(`[INGEST] Wrote ${S7_NB3_SPECS.length} committed 1x NB3 S7 landmark sources to ${S7_NB3_DIR}`);
 }
 
 export function writeLandmarks(n: number, landmarks: Landmark[]) {
@@ -32,13 +181,19 @@ export function writeLandmarks(n: number, landmarks: Landmark[]) {
       shadowReach: 180,
     }, decals);
     const img = recastSilhouetteShadow({ width: f.w, height: f.h, data: f.rgba }, shadow);
-    const colors = new Set<number>();
-    for (let p = 0; p < img.data.length; p += 4) {
-      if (img.data[p + 3] === 255) colors.add((img.data[p]! << 16) | (img.data[p + 1]! << 8) | img.data[p + 2]!);
-    }
-    if (colors.size > 15 || !colors.size) throw new Error(`${type} has ${colors.size} colours`);
-    return { ...img, type, colors: colors.size };
+    const colors = validateLandmarkBody(type, img);
+    return { ...img, type, colors };
   });
+  return packAndWriteLandmarks(n, dir, images, `tools/spritegen/buildCoreS${n}Landmarks.ts v2 (Track L)`);
+}
+
+function packAndWriteLandmarks(
+  n: number,
+  dir: string,
+  images: Array<{ width: number; height: number; data: Uint8Array; type: string; colors: number }>,
+  generator: string,
+  { checkOnly = false } = {},
+) {
   const width = images.reduce((w, i) => w + i.width + 2, 2);
   const height = Math.max(...images.map(i => i.height)) + 4;
   const sheet = { width, height, data: new Uint8Array(width * height * 4) };
@@ -55,14 +210,29 @@ export function writeLandmarks(n: number, landmarks: Landmark[]) {
       tags: ['landmark', 'decorative', `core_s${n}`, type],
     };
   });
-  const png = encodePng(sheet);
+  const png = Buffer.from(encodePng(sheet));
   const manifest = {
-    version: 1, generator: `tools/spritegen/buildCoreS${n}Landmarks.ts v2 (Track L)`,
+    version: 1, generator,
     image: 'landmarks.png', imageSha256: createHash('sha256').update(png).digest('hex'), sprites,
   };
+  const manBuf = Buffer.from(JSON.stringify(manifest, null, 1) + '\n', 'utf8');
+
+  if (checkOnly) {
+    const diskPng = existsSync(join(dir, manifest.image)) ? readFileSync(join(dir, manifest.image)) : null;
+    const diskMan = existsSync(join(dir, 'manifest.json')) ? readFileSync(join(dir, 'manifest.json')) : null;
+    if (!diskPng || Buffer.compare(diskPng, png) !== 0) {
+      throw new Error(`core_s${n}-landmarks/landmarks.png differs from deterministic offline rebuild`);
+    }
+    if (!diskMan || Buffer.compare(diskMan, manBuf) !== 0) {
+      throw new Error(`core_s${n}-landmarks/manifest.json differs from deterministic offline rebuild`);
+    }
+    console.log(`[CHECK OK] core_s${n}-landmarks: ${sprites.length} landmarks ${width}x${height} sha256=${manifest.imageSha256}`);
+    return;
+  }
+
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, manifest.image), png);
-  writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n');
+  writeFileSync(join(dir, 'manifest.json'), manBuf);
   const preview = process.argv.indexOf('--preview');
   if (preview > 0) {
     const path = resolve(process.argv[preview + 1]!);
@@ -79,49 +249,10 @@ export function drum(x: number, y: number, r: number, z: number, top: number, ma
 
 const dark = 'dark_metal', metal = 'steel', copper = 'crane_oxide', iron = 'foundry_iron';
 
-function vents(): Mesh {
-  const mesh: Mesh = [
-    ...prism(ngon(0, 1, 21, 18, 8, Math.PI / 8), 0, 5, { mat: iron, topScale: 0.92 }),
-    ...box(-18, -12, 18, 13, 5, 9, { mat: dark, topScale: 0.94 }),
-    ...[-15, 15].flatMap(x => box(x - 2, -10, x + 2, 10, 5, 13, { mat: metal })),
-  ];
-  for (const [x, y, h, r] of [[-9, 4, 21, 6.2], [8, 3, 27, 6.5], [-1, -7, 36, 7.2]] as const) {
-    mesh.push(
-      ...drum(x, y, r + 1.2, 9, 13, dark),
-      ...drum(x, y, r, 13, h, copper, 0.78),
-      ...drum(x, y, r * 0.92, h, h + 3, metal),
-      ...drum(x, y, r * 0.62, h + 3, h + 4.5, dark),
-      ...drum(x, y, r * 0.38, h + 4.5, h + 5.5, 'livery_red', 1, 1),
-    );
-  }
-  // Connecting thermal manifold bridge
-  mesh.push(...box(-9, 1, 8, 5, 16, 19, { mat: metal }), ...box(-3, -6, 2, 4, 21, 24, { mat: copper }));
-  return mesh;
-}
-
-function monolith(): Mesh {
-  const mesh: Mesh = [
-    // Stepped basalt scree plinth
-    ...prism(ngon(0, 2, 22, 17, 7, 0.2), 0, 5, { mat: iron, topScale: 0.88 }),
-    ...prism(ngon(4, 5, 16, 12, 6, 0.4), 5, 10, { mat: dark, topScale: 0.84 }),
-  ];
-  for (const [x, y, h, r] of [
-    [-12, 3, 24, 6.5], [9, -4, 34, 7.2], [13, 7, 17, 5.5], [-3, 9, 21, 7.0],
-    [-4, -4, 48, 8.5], [-13, -7, 19, 5.2], [4, 2, 29, 6.0],
-  ] as const) {
-    mesh.push(
-      ...prism(ngon(x, y, r, r, 6, 0.27), 4, h, { mat: iron, bias: 1, topScale: 0.82, topShift: [-2, 0] }),
-      ...prism(ngon(x - 2, y, r * 0.8, r * 0.8, 6, 0.27), h, h + 3, { mat: dark, topScale: 0.84, bias: 1 }),
-    );
-  }
-  return mesh;
-}
-
 function seismicTower(): Mesh {
   const mesh: Mesh = [
     ...box(-16, -14, 16, 14, 0, 5, { mat: iron, topScale: 0.94 }),
     ...drum(0, 0, 14, 5, 10, dark, 0.9),
-    // Armored telemetry cab at base
     ...box(-12, 3, 12, 12, 5, 14, { mat: metal, topScale: 0.92 }),
     ...box(-8, 10, 8, 13, 8, 12, { mat: 'glass', bias: 1 }),
   ];
@@ -140,47 +271,6 @@ function seismicTower(): Mesh {
   ];
 }
 
-function coolantSilo(): Mesh {
-  return [
-    ...box(-19, -15, 19, 15, 0, 5, { mat: dark, topScale: 0.96 }),
-    ...[-17, 17].flatMap(x => box(x - 2, -14, x + 2, 14, 5, 9, { mat: metal })),
-    // Primary large teal coolant tank
-    ...drum(-5, -1, 12, 5, 29, 'gunship_teal', 0.98, 1),
-    ...drum(-5, -1, 12.6, 12, 15, metal),
-    ...drum(-5, -1, 12.6, 21, 24, metal),
-    ...drum(-5, -1, 11.5, 29, 34, metal, 0.55),
-    ...drum(-5, -1, 5, 34, 37, dark),
-    // Secondary high-pressure reserve cylinder
-    ...drum(11, 3, 7.5, 5, 24, 'gunship_teal', 0.95),
-    ...drum(11, 3, 8, 14, 17, copper),
-    ...drum(11, 3, 7, 24, 27, metal, 0.6),
-    // Overhead catwalk & copper transfer pipe
-    ...box(-6, -2, 12, 4, 27, 30, { mat: copper, bias: 1 }),
-    ...box(-16, 9, 16, 13, 5, 11, { mat: iron }),
-    ...[-10, 0, 10].flatMap(x => drum(x, 11, 2, 11, 15, copper)),
-  ];
-}
-
-function lavaCrane(): Mesh {
-  return [
-    ...box(-18, -14, 18, 15, 0, 5, { mat: iron, topScale: 0.96 }),
-    ...drum(-7, 4, 11, 5, 11, dark, 0.85),
-    ...drum(-7, 4, 8, 11, 22, metal),
-    // Turret cab + counterweight
-    ...box(-19, -2, -1, 12, 21, 30, { mat: copper, bias: 1, topScale: 0.9 }),
-    ...box(-17, 8, -5, 13, 24, 28, { mat: 'glass', bias: 1 }),
-    ...box(-21, -4, -14, 9, 22, 29, { mat: dark }),
-    // Twin lattice jib boom extending north-east
-    ...prism(rect(-6, -2, -1, 4), 24, 41, { mat: metal, topShift: [20, -13] }),
-    ...prism(rect(-1, 1, 3, 6), 24, 41, { mat: metal, topShift: [20, -13] }),
-    ...box(13, -12, 18, -7, 38, 43, { mat: copper, bias: 1 }),
-    // Suspended molten crucible
-    ...box(14, -11, 16, -9, 11, 39, { mat: dark }),
-    ...drum(15, -10, 6.5, 4, 12, copper),
-    ...drum(15, -10, 4.2, 12, 14, 'livery_red', 1, 1),
-  ];
-}
-
 function pipeManifold(): Mesh {
   return [
     ...box(-20, -14, 20, 14, 0, 5, { mat: dark, topScale: 0.97 }),
@@ -188,28 +278,23 @@ function pipeManifold(): Mesh {
       ...box(-21, y - 2.4, 21, y + 2.4, 5, 11, { mat: copper, topScale: [1, 0.65] }),
       ...[-15, 0, 15].flatMap(x => box(x - 1.5, y - 3.2, x + 1.5, y + 3.2, 4.5, 12.2, { mat: metal })),
     ]),
-    // Raised central pressure header & valve house
     ...box(-9, -11, 9, 11, 11, 17, { mat: metal, topScale: 0.92 }),
     ...drum(0, -1, 7.5, 17, 23, iron),
     ...drum(0, -1, 5.2, 23, 26, 'livery_red', 1, 1),
     ...box(-1.5, -5, 1.5, 3, 26, 28, { mat: metal }),
-    // Coolant return manifold on north flank
     ...[-12, 12].flatMap(x => drum(x, -10, 3.5, 5, 16, 'gunship_teal', 0.9)),
   ];
 }
 
 function magmaSluice(): Mesh {
   return [
-    // Heavy dressed-basalt + bolted steel thermal gatehouse
     ...box(-20, -15, 20, 15, 0, 6, { mat: iron, topScale: 0.95 }),
     ...[-14, 14].flatMap(x => [
       ...box(x - 5, -13, x + 5, 13, 6, 22, { mat: metal, topScale: 0.86 }),
       ...box(x - 4, -10, x + 4, 10, 22, 27, { mat: dark, topScale: 0.82 }),
     ]),
-    // Recessed sluice channel with glowing blast louvers
     ...box(-9, -11, 9, 11, 6, 10, { mat: dark }),
     ...[-7, -2, 3, 8].flatMap(y => box(-8.5, y - 1.2, 8.5, y + 1.2, 10, 14, { mat: copper, bias: 1 })),
-    // Overhead winch bridge spanning the gate
     ...box(-18, -5, 18, 5, 21, 26, { mat: copper, topScale: 0.94 }),
     ...box(-16, -3, 16, 3, 26, 29, { mat: metal }),
     ...drum(0, 0, 4.5, 29, 34, dark),
@@ -219,16 +304,12 @@ function magmaSluice(): Mesh {
 
 function slagKiln(): Mesh {
   return [
-    // Rotary volcanic smelter furnace with arched hood & twin stacks
     ...box(-20, -15, 20, 15, 0, 5, { mat: dark, topScale: 0.96 }),
-    // Arched smelter body
     ...box(-16, -11, 10, 11, 5, 14, { mat: iron, topScale: 0.94 }),
     ...box(-15, -8, 9, 8, 14, 21, { mat: copper, topScale: 0.88 }),
     ...[-11, -3, 5].flatMap(x => box(x - 1.4, -11.5, x + 1.4, 11.5, 5, 22, { mat: metal })),
-    // Slag pouring chute on south face
     ...box(-7, 9, 3, 16, 5, 11, { mat: metal }),
     ...box(-5, 10, 1, 15, 11, 12.5, { mat: 'livery_red', bias: 1 }),
-    // Twin tall exhaust chimneys on east side
     ...drum(13, -7, 5.2, 5, 35, iron, 0.78),
     ...drum(13, -7, 4.6, 35, 38, copper),
     ...drum(13, 6, 4.8, 5, 29, iron, 0.8),
@@ -236,20 +317,69 @@ function slagKiln(): Mesh {
   ];
 }
 
-const landmarks: Landmark[] = [
-  { type: 'geothermal_vent', shadow: 7, mesh: vents() },
-  { type: 'basalt_monolith', shadow: 10, mesh: monolith() },
-  { type: 'coolant_silo', shadow: 8, mesh: coolantSilo() },
+const trackLFallbacks: Landmark[] = [
   {
     type: 'seismic_tower',
     shadow: 11,
     mesh: seismicTower(),
     decals: [{ at: [0, 4, 25], px: [[-1, 0, 'steel', 3], [0, 0, 'steel', 3], [1, 0, 'steel', 3]] }],
   },
-  { type: 'lava_crane', shadow: 8, mesh: lavaCrane() },
   { type: 'pipe_manifold', shadow: 6, mesh: pipeManifold() },
   { type: 'magma_sluice', shadow: 8, mesh: magmaSluice() },
   { type: 'slag_kiln', shadow: 9, mesh: slagKiln() },
 ];
 
-if (import.meta.url === `file://${process.argv[1]}`) writeLandmarks(7, landmarks);
+function buildS7Landmarks({ checkOnly = false } = {}) {
+  const nb3ByType = new Map(S7_NB3_SPECS.map((s) => [s.type, s]));
+  const tlByType = new Map(trackLFallbacks.map((l) => [l.type, l]));
+  // Canonical ordered list of all 10 Core S7 landmarks (6 NB3 volcanic hero set-pieces + 4 Track L structures)
+  const order = [
+    'geothermal_vent',
+    'basalt_monolith',
+    'coolant_silo',
+    'seismic_tower',
+    'lava_crane',
+    'pipe_manifold',
+    'magma_sluice',
+    'slag_kiln',
+    'caldera_fissure',
+    'slag_crucible',
+  ];
+
+  const images = order.map((type) => {
+    const nb3 = nb3ByType.get(type);
+    if (nb3) {
+      const srcPath = join(S7_NB3_DIR, `nb3_${type}.png`);
+      if (!existsSync(srcPath)) throw new Error(`Missing committed NB3 S7 landmark: ${srcPath}`);
+      const body = readPng(srcPath);
+      const bodyAudit = auditAsset(body);
+      if (bodyAudit.orphans > 0) throw new Error(`${type}: body orphans=${bodyAudit.orphans}`);
+      const img = recastSilhouetteShadow(body, nb3.shadow);
+      const colors = validateLandmarkBody(type, img);
+      return { ...img, type, colors };
+    }
+    const lm = tlByType.get(type)!;
+    const f = render(lm.mesh, {
+      w: lm.canvas?.w ?? 76,
+      h: lm.canvas?.h ?? 84,
+      ax: lm.canvas?.ax ?? 38,
+      ay: lm.canvas?.ay ?? 50,
+      castShadow: true,
+      oblique: 0.42,
+      contrast: 'punchy',
+      maxColours: 15,
+      shadowReach: 180,
+    }, lm.decals);
+    const img = recastSilhouetteShadow({ width: f.w, height: f.h, data: f.rgba }, lm.shadow);
+    const colors = validateLandmarkBody(type, img);
+    return { ...img, type, colors };
+  });
+
+  packAndWriteLandmarks(7, S7_LM_DIR, images, 'tools/spritegen/buildCoreS7Landmarks.ts v3 (NB3 + Track L)', { checkOnly });
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const args = process.argv.slice(2);
+  if (args.includes('--ingest')) ingestS7Nb3Landmarks();
+  buildS7Landmarks({ checkOnly: args.includes('--check') });
+}

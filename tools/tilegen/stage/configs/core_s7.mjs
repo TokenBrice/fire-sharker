@@ -75,25 +75,29 @@ export function bays(names, step, left, right, start = 8) {
   };
 }
 
-// Cooled dark obsidian-slag crust threaded by thin glowing magma fissures.
-// Tuned to S3 luminance discipline (outer-14% lava avgLum <= 0.17, bright <= 1.5%, hotOrange <= 14%).
-function molten(x, y, f, v) {
-  const a = 2 * Math.PI * x / PAT, b = 2 * Math.PI * y / PAT;
-  const phase = v * Math.PI / 2;
-  const pulse = f * Math.PI / 2;
-  const mix = Math.sin(a / 2) * Math.sin(b / 2);
-  const u = a + 0.52 * Math.cos(b + a) + mix * (1.4 * Math.sin(b + phase) + Math.cos(phase + a));
-  const t = b + 0.35 * Math.sin(2 * a) + mix * 0.7 * Math.cos(phase - b);
-  const cracks = Math.abs(Math.sin(1.9 * Math.sin(u + t) + 2 * u - t) +
-    0.47 * Math.cos(3 * t + u) + 0.23 * Math.sin(5 * t - u));
-  const heat = Math.sin(u - t) + 0.58 * Math.cos(3 * u + t) + 0.4 * Math.cos(t * 2 - u);
-  const line = cracks + 0.03 * Math.sin(pulse - 2 * t + u);
-  if (line < 0.045 && heat > 1.05) return 'F0';
-  if (line < 0.085 && heat > 0.45) return 'D5';
-  if (line < 0.145 && heat > -0.15) return 'D4';
-  if (line < 0.24 && heat > -0.65) return 'D3';
-  if (line < 0.36 || heat > 1.05) return 'D2';
-  return heat < -0.15 ? 'D0' : 'D1';
+// Cooled dark obsidian-slag crust threaded by thin glowing magma fissures, driven by NB3 `nb3_s7_magma_crust.png`.
+// Tuned to S3/S7 luminance discipline (outer-14% lava avgLum <= 0.16, bright(>0.65) <= 1.5%, hotOrange <= 14%).
+function makeMolten(magma) {
+  return function molten(x, y, f, v) {
+    const a = 2 * Math.PI * x / PAT, b = 2 * Math.PI * y / PAT;
+    const phase = v * Math.PI / 2;
+    const pulse = f * Math.PI / 2;
+    const mix = Math.sin(a / 2) * Math.sin(b / 2);
+    const u = a + 0.52 * Math.cos(b + a) + mix * (1.4 * Math.sin(b + phase) + Math.cos(phase + a));
+    const t = b + 0.35 * Math.sin(2 * a) + mix * 0.7 * Math.cos(phase - b);
+    // Sample seamless 48x48 NB3 cooled magma crust texture (ranks 0..4, higher = glowing ember vein)
+    const nbRank = magma.sampleRank(x + v * 16, y + v * 16);
+    const cracks = Math.abs(Math.sin(1.9 * Math.sin(u + t) + 2 * u - t) +
+      0.47 * Math.cos(3 * t + u) + 0.23 * Math.sin(5 * t - u));
+    const heat = Math.sin(u - t) + 0.58 * Math.cos(3 * u + t) + 0.4 * Math.cos(t * 2 - u);
+    const line = cracks + 0.03 * Math.sin(pulse - 2 * t + u) - (nbRank >= 3 ? 0.08 : 0);
+    if (line < 0.035 && heat > 1.05 && nbRank >= 3) return 'F0';
+    if (line < 0.075 && heat > 0.45) return 'D5';
+    if ((line < 0.13 && heat > -0.15) || (nbRank >= 4 && heat > 0.25)) return 'D4';
+    if (line < 0.22 && heat > -0.65) return 'D3';
+    if (line < 0.34 || nbRank >= 3 || heat > 1.05) return 'D2';
+    return nbRank === 0 || heat < -0.15 ? 'D0' : 'D1';
+  };
 }
 
 // Directional crater lighting across 5 shaded bands aligned to sunDir [-0.66, -0.75].
@@ -104,7 +108,9 @@ function sunBand(dx, dy, d, invert = false) {
 
 export function define({ P, root }) {
   const { K, ramps: { sea, basalt: B, steel: M } } = P;
-  const rock = textureOf(root, P, 'classic_gorge_rock', B.slice(1, 6));
+  const rock = textureOf(root, P, 's7_basalt', B.slice(1, 6));
+  const magma = textureOf(root, P, 's7_magma_crust', sea.slice(0, 5));
+  const molten = makeMolten(magma);
   const shelf = textureOf(root, P, 'classic_desert_rock', B.slice(8, 13));
   const metal = textureOf(root, P, 'core_s3_deck', [M[1], M[2], M[2], M[3], M[3], M[4]]);
   const field = new Sector7VolcanoField();
@@ -297,18 +303,18 @@ export function define({ P, root }) {
     {
       id: 'obsidian_shelf', rows: 48, loop: true, worldOriginY: 0, sample,
       craters: [[168, 130, 38], [108, 326, 32], [164, 488, 48], [116, 650, 28]],
-      landmarks: bays(['geothermal_vent', 'basalt_monolith', 'magma_sluice', 'coolant_silo', 'seismic_tower'], 144, 78, 192, 24),
+      landmarks: bays(['geothermal_vent', 'caldera_fissure', 'basalt_monolith', 'seismic_tower', 'coolant_silo'], 144, 78, 192, 24),
     },
     {
       id: 'rift', rows: 48, loop: true, worldOriginY: 0, sample,
       craters: [[158, 96, 48], [182, 210, 22], [112, 324, 38], [154, 494, 50], [102, 662, 34]],
-      landmarks: bays(['seismic_tower', 'slag_kiln', 'basalt_monolith', 'lava_crane', 'geothermal_vent'], 144, 78, 192, 24),
+      landmarks: bays(['slag_crucible', 'caldera_fissure', 'basalt_monolith', 'lava_crane', 'geothermal_vent'], 144, 78, 192, 24),
     },
     joint,
     vaultSeam,
     {
       id: 'heat_exchangers', rows: 48, loop: true, worldOriginY: 0, works: true, sample,
-      landmarks: bays(['coolant_silo', 'pipe_manifold', 'slag_kiln', 'magma_sluice', 'lava_crane'], 140, 88, 182, 36),
+      landmarks: bays(['coolant_silo', 'pipe_manifold', 'slag_crucible', 'magma_sluice', 'slag_kiln'], 140, 88, 182, 36),
     },
     { id: 'pressure_vault', rows: 24, loop: true, works: true, boss: true, sample: bossSample, landmarks: null },
   ];
