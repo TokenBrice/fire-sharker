@@ -946,20 +946,20 @@ describe('replay codec (V4)', () => {
       doctrineKits: ['kit_beam_arc', null],
     });
     const kitWorld = (threatRank: number): WorldState => createWorldFromReplay(new ReplayRecorder({ ...HEADER, launchSpec: kitSpec(threatRank) }).finalize(0));
-    const expectedMask = (1 << kit.overhaulBitOrder[0]) | (1 << kit.overhaulBitOrder[1]) | (1 << kit.overhaulBitOrder[2]);
+    const expectedMask = (1 << kit.overhaulBitOrder[0]) | (1 << kit.overhaulBitOrder[1]);
     const t0 = kitWorld(0);
     expect([t0.phase, t0.refitOffer.active, t0.players[0].upgradeMask]).toEqual(['Playing', false, expectedMask]);
-    expect(t0.players[0].modules).toEqual(kit.moduleOrder.slice(0, 4));
+    expect(t0.players[0].modules).toEqual(kit.moduleOrder.slice(0, 2));
     expect(t0.players[0].moduleRerollsRemaining).toBe(1);
     for (const threatRank of [4, 5]) {
       const clamped = kitWorld(threatRank);
       expect([clamped.phase, clamped.refitOffer.active, clamped.players[0].upgradeMask]).toEqual(['Playing', false, expectedMask]);
-      expect(clamped.players[0].modules).toEqual(kit.moduleOrder.slice(0, 3));
+      expect(clamped.players[0].modules).toEqual(kit.moduleOrder.slice(0, 1));
       expect(clamped.rules.threatRank).toBe(threatRank);
     }
   });
 
-  it('round-trips a live 7-command tick-0 co-op Drop-In Refit Bay (Overhaul → Module → reroll → Crate) through JSON + FSHK and rejects invalid commands', () => {
+  it('round-trips a live 5-command tick-0 co-op Drop-In Refit Bay (Overhaul → reroll → Crate) through JSON + FSHK and rejects invalid commands', () => {
     const dropInSpec: LaunchRunSpecV4 = {
       ...LAUNCH_SPEC,
       runKind: 'drop_in',
@@ -975,10 +975,10 @@ describe('replay codec (V4)', () => {
       expect(openSectorRefitOffer(w, CONTENT_REGISTRY, 4)).toBe(true);
       expect(w.phase).toBe('RefitOffer');
       expect(w.refitOffer.pilots.map((st) => st.slotQueue)).toEqual([
-        ['overhaul', 'module', 'crate_module'],
-        ['overhaul', 'module', 'crate_module'],
+        ['overhaul', 'crate_module'],
+        ['overhaul', 'crate_module'],
       ]);
-      // Only the active step holds cards: the Module step is populated once the Overhaul pick advances.
+      // Only the active step holds cards: the Crate Module step is populated once the Overhaul pick advances.
       expect(w.refitOffer.pilots.map((st) => st.overhaulOptions.length)).toEqual([3, 3]);
       expect(w.refitOffer.pilots.map((st) => st.moduleOptions)).toEqual([[], []]);
       return w;
@@ -993,8 +993,6 @@ describe('replay codec (V4)', () => {
     const tickZeroDrafts: readonly DraftCommand[] = [
       { atTick: 0, pilot: 0, action: 'pick_0' },
       { atTick: 0, pilot: 1, action: 'pick_0' },
-      { atTick: 0, pilot: 0, action: 'pick_0' },
-      { atTick: 0, pilot: 1, action: 'pick_0' },
       { atTick: 0, pilot: 0, action: 'reroll' },
       { atTick: 0, pilot: 0, action: 'pick_1' },
       { atTick: 0, pilot: 1, action: 'pick_2' },
@@ -1003,13 +1001,13 @@ describe('replay codec (V4)', () => {
       expect(applyDropInCmd(liveWorld, cmd), `cmd ${cmd.pilot}:${cmd.action}`).toBe(true);
       dropInRec.recordDraftCommand(cmd);
       if (i === 1) {
-        // Both pilots advanced to their Module step: 3 cards each (Threat 0) from the per-pilot sub-stream.
+        // Both pilots advanced to their Crate Module step: 3 cards each (Threat 0) from the per-pilot sub-stream.
         expect(liveWorld.refitOffer.pilots.map((st) => st.slotIndex)).toEqual([1, 1]);
         expect(liveWorld.refitOffer.pilots.map((st) => st.moduleOptions.length)).toEqual([3, 3]);
         expect(liveWorld.players[0].upgradeMask).not.toBe(0);
         expect(liveWorld.players[1].upgradeMask).not.toBe(0);
       }
-      if (i === 4) {
+      if (i === 2) {
         // The reroll regenerates only P0's cards and consumes the single launch reroll.
         expect(liveWorld.players[0].moduleRerollsRemaining).toBe(0);
         expect(liveWorld.refitOffer.pilots.map((st) => st.moduleRerollCount)).toEqual([1, 0]);
@@ -1021,8 +1019,8 @@ describe('replay codec (V4)', () => {
     expect(liveWorld.refitOffer.pilots.every((st) => st.slotIndex === st.slotQueue.length)).toBe(true);
     expect(liveWorld.players[0].moduleRerollsRemaining).toBe(0);
     expect(liveWorld.players[1].moduleRerollsRemaining).toBe(1);
-    expect(liveWorld.players[0].modules).toHaveLength(2);
-    expect(liveWorld.players[1].modules).toHaveLength(2);
+    expect(liveWorld.players[0].modules).toHaveLength(1);
+    expect(liveWorld.players[1].modules).toHaveLength(1);
     expect(liveWorld.players[0].upgradeMask).not.toBe(0);
     expect(liveWorld.players[1].upgradeMask).not.toBe(0);
     // Overhaul offers consume 0 RNG and Module offers draw from their own sub-stream: both world streams are untouched.
@@ -1047,7 +1045,7 @@ describe('replay codec (V4)', () => {
       // Rejected command (a second P0 reroll after the single launch reroll is spent) MUST fail immediately!
       const badReroll: ReplayFileV4 = {
         ...decoded,
-        draftCommands: [...tickZeroDrafts.slice(0, 6), { atTick: 0, pilot: 0, action: 'reroll' }, ...tickZeroDrafts.slice(6)],
+        draftCommands: [...tickZeroDrafts.slice(0, 3), { atTick: 0, pilot: 0, action: 'reroll' }, ...tickZeroDrafts.slice(3)],
       };
       const rejectedReroll = verifyReplay(badReroll, step, openDropInBay, applyDropInCmd);
       expect(rejectedReroll.ok).toBe(false);
@@ -1125,14 +1123,14 @@ describe('replay codec (V4)', () => {
     };
     const recorder = new ReplayRecorder({ ...HEADER, launchSpec: kitSpec });
     const world = createWorldFromReplay(recorder.finalize(0));
-    expect(world.players[0].modules).toHaveLength(4); // v0.9 g1: S4 par Modules 5 → 4
+    expect(world.players[0].modules).toHaveLength(2); // 10-sector Core S4 par: 2 Modules
     for (const [p1, p2] of INPUTS) {
       recorder.recordTick(p1, p2);
       stepWithKitBonus(world, p1, p2);
       if (world.tick === 3) recorder.recordCheckpoint(3, computeStateHash(world));
     }
     const replay = recorder.finalize(computeStateHash(world));
-    expect(world.economy.score).toBe(400); // v0.9 g1: S4 par 4 Modules (was 5)
+    expect(world.economy.score).toBe(200); // 10-sector Core S4 par: 2 Modules
 
     for (const decoded of [decodeReplayJson(encodeReplayJson(replay)), decodeReplayBinary(encodeReplayBinary(replay))]) {
       expect(decoded).toEqual(replay);

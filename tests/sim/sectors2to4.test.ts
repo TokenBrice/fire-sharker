@@ -413,13 +413,12 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
       if (i > 0) expect(s.scoreAtEnd, `${s.sectorId} monotonic score`).toBeGreaterThanOrEqual(res.sectors[i - 1]!.scoreAtEnd);
     }
 
-    // S1/S2/S3 each opened a combined post-boss Refit Bay (Overhaul -> Module -> optional crate), auto-resolved
-    // by the deterministic picker: exactly one Overhaul per bay, Modules from the Module / crate slots only.
-    expect(res.draftCommands.length, `draft commands ${JSON.stringify(res.draftCommands)}`).toBeGreaterThanOrEqual(6);
+    // 10-sector Core cadence: S1 (Overhaul + crate), S2 (Module), S3 (Overhaul) -> 4 draft commands (2 Overhauls, 2 Modules).
+    expect(res.draftCommands.length, `draft commands ${JSON.stringify(res.draftCommands)}`).toBeGreaterThanOrEqual(4);
     expect(res.draftCommands.every((cmd) => cmd.pilot === 0 && (cmd.action === 'pick_0' || cmd.action === 'swap_0'))).toBe(true);
-    expect(popcount(res.world.players[0].upgradeMask), `upgradeMask=${res.world.players[0].upgradeMask}`).toBe(3);
-    expect(res.world.players[0].modules.length).toBeGreaterThanOrEqual(3);
-    expect(res.world.players[0].modules.length).toBeLessThanOrEqual(9);
+    expect(popcount(res.world.players[0].upgradeMask), `upgradeMask=${res.world.players[0].upgradeMask}`).toBe(2);
+    expect(res.world.players[0].modules.length).toBeGreaterThanOrEqual(1);
+    expect(res.world.players[0].modules.length).toBeLessThanOrEqual(6);
     expect(res.world.players[0].weaponLevel).toBeLessThanOrEqual(6);
   });
 
@@ -548,20 +547,20 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
     expect(world.timeline.sectorIndex).toBe(2);
     expect(world.timeline.sectorNoHitValid, 'S3 starts a fresh no-hit run').toBe(true);
 
-    // The hand-over froze the world in S2's combined post-boss Refit Bay (Overhaul -> Module [+ crate]).
+    // The hand-over froze the world in S2's even-sector post-boss Refit Bay (Module [+ optional crate]).
     expect(world.phase).toBe('RefitOffer');
     expect(world.refitOffer.active).toBe(true);
     expect(world.refitOffer.sectorIndex).toBe(1);
-    expect(world.refitOffer.pilots[0].slotQueue[0]).toBe('overhaul');
+    expect(world.refitOffer.pilots[0].slotQueue[0]).toBe('module');
 
-    // The deterministic bot picker resolves the whole bay: 1 Overhaul + 1-2 Modules, then S3 resumes.
+    // The deterministic bot picker resolves the bay: 1 Module, then S3 resumes.
     const applied = pickRefitOfferForBot(world, CONTENT_REGISTRY);
-    expect(applied.length).toBeGreaterThanOrEqual(2);
+    expect(applied.length).toBeGreaterThanOrEqual(1);
     expect(applied.every((cmd) => cmd.pilot === 0 && cmd.action === 'pick_0')).toBe(true);
     expect(world.phase).toBe('Playing');
     expect(world.refitOffer.active).toBe(false);
-    expect(popcount(world.players[0].upgradeMask)).toBe(1);
-    expect(world.players[0].modules.length).toBe(applied.length - 1);
+    expect(popcount(world.players[0].upgradeMask)).toBe(0);
+    expect(world.players[0].modules.length).toBe(applied.length);
   });
 
   it('PLAYFIELD_W_PX constant matches locked corridor geometry (270 px)', () => {

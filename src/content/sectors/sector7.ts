@@ -498,6 +498,8 @@ export const SECTOR_7: SectorDef = {
               events: [
                 { atTick: 14, enemyId: 'enemy_foundry_interceptor', count: 6, spacingTicks: 14,
                   xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'sweep_right_wave' },
+                { atTick: 48, enemyId: 'enemy_mirage_ace', count: 2, spacingTicks: 22,
+                  xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'flank_entry_right' },
               ],
             },
             {
@@ -528,6 +530,8 @@ export const SECTOR_7: SectorDef = {
               events: [
                 { atTick: 14, enemyId: 'enemy_foundry_interceptor', count: 6, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 's_curve_right' },
+                { atTick: 48, enemyId: 'enemy_mirage_ace', count: 2, spacingTicks: 22,
+                  xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'ace_loop_ccw' },
               ],
             },
           ],
@@ -582,6 +586,8 @@ export const SECTOR_7: SectorDef = {
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'flank_entry_left' },
         { atTick: 95, enemyId: 'enemy_heavy_crawler', count: 2, spacingTicks: 40,
           xFracBps: 2_800, xStepBps: 4_400, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
+        { atTick: 150, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'flank_entry_right' },
         // Squadron 1: sweep wave (Squadron-Wipe -> medal cache).
         { atTick: 205, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 14,
           xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'sweep_right_wave',
