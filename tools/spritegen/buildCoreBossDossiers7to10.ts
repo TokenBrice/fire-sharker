@@ -42,9 +42,9 @@ const SAFE_Y0 = 5;
 const SAFE_Y1 = 34;
 
 const CANONICAL_NAMES: Readonly<Record<string, string>> = {
-  boss_s7_magma_behemoth: 'S-7 CALDERA BEHEMOTH',
-  boss_s8_storm_kraken: 'S-8 TEMPEST SUPERCARRIER',
-  boss_s9_aegis_monolith: 'S-9 AEGIS MONOLITH',
+  boss_s7_magma_behemoth: 'S-7 OBSIDIAN OUROBOROS',
+  boss_s8_storm_kraken: 'S-8 TEMPEST MAW',
+  boss_s9_aegis_monolith: 'S-9 THE GATEKEEPER',
   boss_s10_crimson_sovereign: 'S-10 CRIMSON SOVEREIGN',
 };
 

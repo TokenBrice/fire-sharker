@@ -13,6 +13,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GameController, type GameControllerOptions } from '@app/gameController';
+import type { BossHudSnapshot } from '@app/hudStore';
 import type { HostWindowAdapter } from '@platform/hostWindow';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
 import { CONTENT_HASH, CONTENT_REGISTRY } from '@content/registry';
@@ -47,6 +48,7 @@ interface ControllerInternals {
   readonly preparingSector: boolean;
   commitSectorCheckpoint(world: WorldState): void;
   stepWorldOnce(world: WorldState, p1Mask: number, p2Mask: number): void;
+  bossHud(world: WorldState | null): BossHudSnapshot;
   handleSortieEnd(outcome: 'victory' | 'game_over' | 'abort'): Promise<void>;
   playScreenMusic(): void;
 }
@@ -1009,6 +1011,81 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     expect(boss.aliveHardpoints).toBe(1);
     expect(boss.armorActive).toBe(false);
     expect(boss.cores[0]?.armorActive).toBe(false);
+  });
+
+  it('Council 2 P0: S7–S9 hardpoint chips are explicit unique compact labels (never colliding L/R tails or long STINGER/LANCE chips)', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    const ctrl = internalsOf(c);
+    const cases: ReadonlyArray<readonly [CampaignSectorId, string, readonly string[]]> = [
+      ['sec_7_volcanic_caldera', 'boss_s7_magma_behemoth_core', ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'TAIL']],
+      ['sec_8_tempest_trench', 'boss_s8_storm_kraken_core', ['LL', 'LR', 'GL', 'GR', 'SL', 'SR']],
+      ['sec_9_iron_bastion', 'boss_s9_aegis_monolith_core', ['SL', 'SR', 'CL', 'CR', 'GL', 'GC', 'GR']],
+    ];
+    for (const [sectorId, coreId, expected] of cases) {
+      dbg().startDirectCombat({ weapon: 'wpn_spread', sectorId, segmentIndex: 7, seed: 2_007 });
+      const hud = ctrl.bossHud(dbg().getWorldState());
+      expect(hud.active, sectorId).toBe(true);
+      expect(hud.cores.map((core) => core.id), sectorId).toEqual([coreId]);
+      const labels = hud.parts.filter((part) => part.role !== 'core').map((part) => part.label);
+      expect(labels, sectorId).toEqual(expected);
+      expect(new Set(labels).size, `${sectorId} unique labels`).toBe(labels.length);
+      for (const label of labels) expect(label.length, `${sectorId} chip ${label}`).toBeLessThanOrEqual(4);
+    }
+    // S1–S6 and Classic bosses keep the tail splitter (C3 `flak_fl` -> FL, `hatch` -> HATCH).
+    dbg().startDirectCombat({ weapon: 'wpn_spread', sectorId: 'classic_s3', segmentIndex: 1, seed: 2_007 });
+    const c3 = ctrl.bossHud(dbg().getWorldState());
+    expect(c3.parts.find((part) => part.id === 'boss_c3_battleship_flak_fl')?.label).toBe('FL');
+    expect(c3.parts.find((part) => part.id === 'boss_c3_battleship_hatch')?.label).toBe('HATCH');
+  });
+
+  it('Council 2 P0: the S10 Crimson Sovereign strip carries only the active form (flagship -> prisms -> fins) with the Wave 2 phase headlines', async () => {
+    const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
+    dbg().startDirectCombat({ weapon: 'wpn_spread', sectorId: 'sec_10_apex_overlord', segmentIndex: 7, seed: 2_010 });
+    const w = dbg().getWorldState()!;
+    const ctrl = internalsOf(c);
+    const labels = (hud: BossHudSnapshot): string[] => hud.parts.filter((part) => part.role !== 'core').map((part) => part.label);
+    const killCore = (): void => {
+      for (const slot of w.pools.enemies) {
+        if (slot.active && slot.uid === w.boss.coreUid) slot.hpSub = 0;
+      }
+    };
+    /** Kills the active form's core and steps through the part-break hit-stop until the form swaps in. */
+    const advanceToForm = (formIndex: number): void => {
+      killCore();
+      for (let t = 0; t < 16 && w.boss.formIndex !== formIndex; t++) ctrl.stepWorldOnce(w, 0, 0);
+      expect(w.boss.formIndex).toBe(formIndex);
+    };
+    ctrl.stepWorldOnce(w, 0, 0);
+    expect(w.boss.active).toBe(true);
+    expect(w.boss.formCount).toBe(3);
+
+    // Form 0: one Bridge Tower core + the 7 flagship mounts (zero dormant PH2/PH3 chips leaking in from later forms).
+    let hud = c.hudStore.getSnapshot().boss;
+    expect(w.boss.formIndex).toBe(0);
+    expect(hud.formIndex).toBe(0);
+    expect(hud.formCount).toBe(3);
+    expect(hud.cores.map((core) => core.id)).toEqual(['boss_s10_crimson_sovereign_core']);
+    expect(hud.parts).toHaveLength(8);
+    expect(labels(hud)).toEqual(['FL', 'FR', 'RL', 'RR', 'LNC', 'NL', 'NR']);
+    expect(hud.parts.some((part) => part.state === 'dormant')).toBe(false);
+
+    // Form 1: Peeling Aegis Core + the 6 Royal Prism satellites.
+    advanceToForm(1);
+    hud = c.hudStore.getSnapshot().boss;
+    expect(c.hudStore.getSnapshot().banner).toMatchObject({ kind: 'boss_phase', headline: 'PHASE 2 // AEGIS PRISM CORE' });
+    expect(hud.formIndex).toBe(1);
+    expect(hud.cores.map((core) => core.id)).toEqual(['boss_s10_aegis_core']);
+    expect(hud.parts).toHaveLength(7);
+    expect(labels(hud)).toEqual(['P1', 'P2', 'P3', 'P4', 'P5', 'P6']);
+
+    // Form 2: Sovereign Ace + the two shot-blocking wing-fins.
+    advanceToForm(2);
+    hud = c.hudStore.getSnapshot().boss;
+    expect(c.hudStore.getSnapshot().banner).toMatchObject({ kind: 'boss_phase', headline: 'PHASE 3 // SOVEREIGN DUEL' });
+    expect(hud.formIndex).toBe(2);
+    expect(hud.cores.map((core) => core.id)).toEqual(['boss_s10_sovereign_ace']);
+    expect(hud.parts).toHaveLength(3);
+    expect(labels(hud)).toEqual(['FL', 'FR']);
   });
 
   it('routes an escaped Core boss to a retreat signal without changing simulation events', async () => {

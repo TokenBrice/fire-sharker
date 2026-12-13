@@ -303,21 +303,20 @@ function bossPhaseBannerHeadline(
   if (bossId === 'boss_s3_rail_fortress' && phaseIndex >= 1) return `PHASE ${phaseIndex + 1} // BLAST SHUTTERS`;
   if (bossId === 'boss_s5_cryo_carrier' && phaseIndex >= 1) return `PHASE ${phaseIndex + 1} // CRYO GALE`;
   if (bossId === 'boss_s7_magma_behemoth') {
-    if (phaseIndex === 1) return 'PHASE 2 // CALDERA ERUPTION';
-    if (phaseIndex >= 2) return 'PHASE 3 // MELTDOWN CORE';
+    if (phaseIndex === 1) return 'PHASE 2 // TECTONIC WEAVE';
+    if (phaseIndex >= 2) return 'PHASE 3 // OUROBOROS RING';
   }
   if (bossId === 'boss_s8_storm_kraken') {
-    if (phaseIndex === 1) return 'PHASE 2 // MAELSTROM SURGE';
-    if (phaseIndex >= 2) return 'PHASE 3 // EYE OF THE STORM';
+    if (phaseIndex === 1) return 'PHASE 2 // SONAR DIVE';
+    if (phaseIndex >= 2) return 'PHASE 3 // MAELSTROM EYE';
   }
   if (bossId === 'boss_s9_aegis_monolith') {
-    if (phaseIndex === 1) return 'PHASE 2 // AEGIS ROTATION';
-    if (phaseIndex >= 2) return 'PHASE 3 // PRISM OVERCHARGE';
+    if (phaseIndex === 1) return 'PHASE 2 // PORTCULLIS BREACH';
+    if (phaseIndex >= 2) return 'PHASE 3 // VAULT OVERPRESSURE';
   }
   if (bossId === 'boss_s10_crimson_sovereign') {
-    if (phaseIndex === 1) return 'PHASE 2 // IMPERIAL CANOPY';
-    if (phaseIndex === 2) return 'PHASE 3 // SOVEREIGN LANCE';
-    if (phaseIndex >= 3) return 'FINAL PHASE // APEX OVERDRIVE';
+    if (phaseIndex === 1) return 'PHASE 2 // AEGIS PRISM CORE';
+    if (phaseIndex >= 2) return 'PHASE 3 // SOVEREIGN DUEL';
   }
   return `PHASE ${Math.max(2, phaseIndex + 1)} ENGAGED`;
 }
@@ -396,7 +395,58 @@ function emptyBossHud(): BossHudSnapshot {
   };
 }
 
+/**
+ * Wave 2 (S7–S10) hardpoint chips: explicit 2–4 char labels. The tail splitter collides on `_l` / `_r` across the
+ * three S8 tentacle pairs and the three S9 part families, and runs long on `STINGER` / `LANCE` chips that overflow
+ * the strip. S1–S6 and Classic bosses keep the tail splitter.
+ */
+const BOSS_PART_SHORT_LABELS: Readonly<Partial<Record<BossPartId, string>>> = {
+  // S-7 Obsidian Ouroboros: basalt segments S0..S7 + tail stinger.
+  boss_s7_wyrm_seg_0: 'S0',
+  boss_s7_wyrm_seg_1: 'S1',
+  boss_s7_wyrm_seg_2: 'S2',
+  boss_s7_wyrm_seg_3: 'S3',
+  boss_s7_wyrm_seg_4: 'S4',
+  boss_s7_wyrm_seg_5: 'S5',
+  boss_s7_wyrm_seg_6: 'S6',
+  boss_s7_wyrm_seg_7: 'S7',
+  boss_s7_wyrm_stinger: 'TAIL',
+  // S-8 Tempest Maw: Lasher / Grappler / Siphon, port (L) and starboard (R).
+  boss_s8_arm_lasher_l: 'LL',
+  boss_s8_arm_lasher_r: 'LR',
+  boss_s8_arm_grappler_l: 'GL',
+  boss_s8_arm_grappler_r: 'GR',
+  boss_s8_arm_siphon_l: 'SL',
+  boss_s8_arm_siphon_r: 'SR',
+  // S-9 The Gatekeeper: Spotlight / Carriage / Gate (portcullis) L, C, R.
+  boss_s9_spotlight_l: 'SL',
+  boss_s9_spotlight_r: 'SR',
+  boss_s9_carriage_l: 'CL',
+  boss_s9_carriage_r: 'CR',
+  boss_s9_portcullis_l: 'GL',
+  boss_s9_portcullis_c: 'GC',
+  boss_s9_portcullis_r: 'GR',
+  // S-10 Crimson Sovereign: Form 0 flagship mounts, Form 1 prisms P1..P6, Form 2 wing-fins.
+  boss_s10_broadside_fl: 'FL',
+  boss_s10_broadside_fr: 'FR',
+  boss_s10_broadside_rl: 'RL',
+  boss_s10_broadside_rr: 'RR',
+  boss_s10_prow_lance: 'LNC',
+  boss_s10_nacelle_l: 'NL',
+  boss_s10_nacelle_r: 'NR',
+  boss_s10_prism_0: 'P1',
+  boss_s10_prism_1: 'P2',
+  boss_s10_prism_2: 'P3',
+  boss_s10_prism_3: 'P4',
+  boss_s10_prism_4: 'P5',
+  boss_s10_prism_5: 'P6',
+  boss_s10_ace_fin_l: 'FL',
+  boss_s10_ace_fin_r: 'FR',
+};
+
 function bossPartShortLabel(partId: BossPartId): string {
+  const explicit = BOSS_PART_SHORT_LABELS[partId];
+  if (explicit !== undefined) return explicit;
   const tail = partId.slice(partId.lastIndexOf('_') + 1);
   return tail.length > 0 ? tail.toUpperCase() : partId.toUpperCase();
 }
@@ -3032,7 +3082,10 @@ export class GameController implements GameActions {
     let aliveHardpoints = 0;
 
     if (bossDef !== null && bossDef !== undefined && boss.active) {
+      // Multi-form bosses: the strip carries only the active form's parts (later forms' dormant parts never leak in).
+      const activeFormPartIds = bossDef.forms?.[boss.formIndex]?.partIds;
       for (const part of bossDef.parts) {
+        if (activeFormPartIds !== undefined && !activeFormPartIds.includes(part.id)) continue;
         const live = activeSlotsByPart.get(part.id);
         const dormant = live === undefined && (part.activeFromPhase ?? 0) > boss.phaseIndex;
         const state: BossPartHudEntry['state'] = live !== undefined ? 'alive' : dormant ? 'dormant' : 'destroyed';

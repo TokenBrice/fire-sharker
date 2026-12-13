@@ -642,6 +642,9 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
   }
   const hpPct = ratioPercent(boss.coreHpSub, boss.coreMaxHpSub);
   const nonCoreParts = boss.parts.filter((part) => part.role !== 'core');
+  // Dense strips (S7–S10) drop the `OPT ` prefix: the teal optional chip already carries the meaning, and the
+  // extra 4 characters on every unguarded chip push `ARMOR ACTIVE` off the right edge.
+  const compactChips = boss.parts.length > 5;
   const cores = boss.cores.map(core => {
     const part = boss.parts.find(candidate => candidate.id === core.id);
     // HP rounds down to 0% even while the last sliver of a core is alive.
@@ -743,7 +746,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
                 data-state={part.state}
                 aria-label={`${part.label} ${status}`}
               >
-                {optional && 'OPT '}{part.label}
+                {optional && !compactChips && 'OPT '}{part.label}
                 {phTag !== null && <span className="fs-hardpoint-ph">{phTag}</span>}
               </span>
             );
