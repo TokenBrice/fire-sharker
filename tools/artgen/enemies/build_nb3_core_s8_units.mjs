@@ -141,12 +141,12 @@ export const UNIT_SPRITES = [
   { id: 'v8u_s8_abyssal_sub',           w: 36, h: 48, layer: 'L2_GroundUnits', silhouette: true,  palette: 'abyssal_sub',           raw: 'abyssal_sub', kind: 'live',      tags: ['enemy', 's8', 'sub', 'live'] },
   { id: 'v8u_s8_abyssal_sub_submerged', w: 36, h: 48, layer: 'L2_GroundUnits', silhouette: false, palette: 'abyssal_sub_submerged', from: 'v8u_s8_abyssal_sub', kind: 'submerged', tags: ['enemy', 's8', 'sub', 'submerged'] },
   { id: 'v8u_s8_abyssal_sub_surface',   w: 36, h: 48, layer: 'L2_GroundUnits', silhouette: true,  palette: 'abyssal_sub_surface',   from: 'v8u_s8_abyssal_sub', kind: 'surface',   tags: ['enemy', 's8', 'sub', 'surface'] },
-  { id: 'v8u_s8_abyssal_sub_wreck',     w: 36, h: 48, layer: 'L2_GroundUnits', silhouette: false, palette: 's8_wreck',              from: 'v8u_s8_abyssal_sub', kind: 'wreck',     livePair: 'v8u_s8_abyssal_sub', tags: ['enemy', 's8', 'sub', 'wreck'] },
+  { id: 'v8u_s8_abyssal_sub_wreck',     w: 36, h: 48, layer: 'L2_GroundUnits', silhouette: false, palette: 's8_wreck',              from: 'v8u_s8_abyssal_sub', kind: 'wreck',     livePair: 'v8u_s8_abyssal_sub', wreckOf: 'enemy_abyssal_sub', tags: ['enemy', 's8', 'sub', 'wreck'] },
 
   // 2. Arc-Link Pylon (22x26)
   { id: 'v8u_s8_arc_link_pylon',         w: 22, h: 26, layer: 'L3_AirUnits',   silhouette: true,  palette: 'arc_link_pylon', raw: 'arc_link_pylon', kind: 'live',    tags: ['enemy', 's8', 'arc_link', 'live'] },
   { id: 'v8u_s8_arc_link_pylon_charged', w: 22, h: 26, layer: 'L3_AirUnits',   silhouette: true,  palette: 'arc_link_pylon', from: 'v8u_s8_arc_link_pylon', kind: 'charged', tags: ['enemy', 's8', 'arc_link', 'charged'] },
-  { id: 'v8u_s8_arc_link_pylon_wreck',   w: 22, h: 26, layer: 'L3_AirUnits',   silhouette: false, palette: 's8_wreck',       from: 'v8u_s8_arc_link_pylon', kind: 'wreck',   livePair: 'v8u_s8_arc_link_pylon', tags: ['enemy', 's8', 'arc_link', 'wreck'] },
+  { id: 'v8u_s8_arc_link_pylon_wreck',   w: 22, h: 26, layer: 'L3_AirUnits',   silhouette: false, palette: 's8_wreck',       from: 'v8u_s8_arc_link_pylon', kind: 'wreck',   livePair: 'v8u_s8_arc_link_pylon', wreckOf: 'enemy_arc_link_pylon', tags: ['enemy', 's8', 'arc_link', 'wreck'] },
 
   // 3. Squall Vortex Pod (30x30, 4-frame spinning teal vanes + canonical + wreck)
   { id: 'v8u_s8_squall_vortex_pod',       w: 30, h: 30, layer: 'L3_AirUnits', silhouette: true,  palette: 'squall_vortex_pod', raw: 'squall_vortex_pod', kind: 'live',     tags: ['enemy', 's8', 'vortex', 'live'] },
@@ -154,12 +154,12 @@ export const UNIT_SPRITES = [
   { id: 'v8u_s8_squall_vortex_pod_1',     w: 30, h: 30, layer: 'L3_AirUnits', silhouette: true,  palette: 'squall_vortex_pod', from: 'v8u_s8_squall_vortex_pod', kind: 'spin', frame: 1, frames: 4, tags: ['enemy', 's8', 'vortex', 'anim'] },
   { id: 'v8u_s8_squall_vortex_pod_2',     w: 30, h: 30, layer: 'L3_AirUnits', silhouette: true,  palette: 'squall_vortex_pod', from: 'v8u_s8_squall_vortex_pod', kind: 'spin', frame: 2, frames: 4, tags: ['enemy', 's8', 'vortex', 'anim'] },
   { id: 'v8u_s8_squall_vortex_pod_3',     w: 30, h: 30, layer: 'L3_AirUnits', silhouette: true,  palette: 'squall_vortex_pod', from: 'v8u_s8_squall_vortex_pod', kind: 'spin', frame: 3, frames: 4, tags: ['enemy', 's8', 'vortex', 'anim'] },
-  { id: 'v8u_s8_squall_vortex_pod_wreck', w: 30, h: 30, layer: 'L3_AirUnits', silhouette: false, palette: 's8_wreck',          from: 'v8u_s8_squall_vortex_pod', kind: 'wreck', livePair: 'v8u_s8_squall_vortex_pod', tags: ['enemy', 's8', 'vortex', 'wreck'] },
+  { id: 'v8u_s8_squall_vortex_pod_wreck', w: 30, h: 30, layer: 'L3_AirUnits', silhouette: false, palette: 's8_wreck',          from: 'v8u_s8_squall_vortex_pod', kind: 'wreck', livePair: 'v8u_s8_squall_vortex_pod', wreckOf: 'enemy_squall_vortex_pod', tags: ['enemy', 's8', 'vortex', 'wreck'] },
 
   // 4. Aegis Rig Projector (32x36)
   { id: 'v8u_s8_aegis_rig_projector',        w: 32, h: 36, layer: 'L2_GroundUnits', silhouette: true,  palette: 'aegis_rig_projector', raw: 'aegis_rig_projector', kind: 'live',   tags: ['enemy', 's8', 'projector', 'live'] },
   { id: 'v8u_s8_aegis_rig_projector_active', w: 32, h: 36, layer: 'L2_GroundUnits', silhouette: true,  palette: 'aegis_rig_projector', from: 'v8u_s8_aegis_rig_projector', kind: 'active', tags: ['enemy', 's8', 'projector', 'active'] },
-  { id: 'v8u_s8_aegis_rig_projector_wreck',  w: 32, h: 36, layer: 'L2_GroundUnits', silhouette: false, palette: 's8_wreck',            from: 'v8u_s8_aegis_rig_projector', kind: 'wreck',  livePair: 'v8u_s8_aegis_rig_projector', tags: ['enemy', 's8', 'projector', 'wreck'] },
+  { id: 'v8u_s8_aegis_rig_projector_wreck',  w: 32, h: 36, layer: 'L2_GroundUnits', silhouette: false, palette: 's8_wreck',            from: 'v8u_s8_aegis_rig_projector', kind: 'wreck',  livePair: 'v8u_s8_aegis_rig_projector', wreckOf: 'enemy_aegis_rig_projector', tags: ['enemy', 's8', 'projector', 'wreck'] },
 
   // 5. Storm Buoy (20x20, 4-frame charge pulse + canonical + wreck)
   { id: 'v8u_s8_storm_buoy',       w: 20, h: 20, layer: 'L2_GroundUnits', silhouette: true,  palette: 'storm_buoy', raw: 'storm_buoy', kind: 'live',  tags: ['enemy', 's8', 'buoy', 'live'] },
@@ -167,19 +167,19 @@ export const UNIT_SPRITES = [
   { id: 'v8u_s8_storm_buoy_1',     w: 20, h: 20, layer: 'L2_GroundUnits', silhouette: true,  palette: 'storm_buoy', from: 'v8u_s8_storm_buoy', kind: 'pulse', frame: 1, frames: 4, tags: ['enemy', 's8', 'buoy', 'anim'] },
   { id: 'v8u_s8_storm_buoy_2',     w: 20, h: 20, layer: 'L2_GroundUnits', silhouette: true,  palette: 'storm_buoy', from: 'v8u_s8_storm_buoy', kind: 'pulse', frame: 2, frames: 4, tags: ['enemy', 's8', 'buoy', 'anim'] },
   { id: 'v8u_s8_storm_buoy_3',     w: 20, h: 20, layer: 'L2_GroundUnits', silhouette: true,  palette: 'storm_buoy', from: 'v8u_s8_storm_buoy', kind: 'pulse', frame: 3, frames: 4, tags: ['enemy', 's8', 'buoy', 'anim'] },
-  { id: 'v8u_s8_storm_buoy_wreck', w: 20, h: 20, layer: 'L2_GroundUnits', silhouette: false, palette: 's8_wreck',   from: 'v8u_s8_storm_buoy', kind: 'wreck', livePair: 'v8u_s8_storm_buoy', tags: ['enemy', 's8', 'buoy', 'wreck'] },
+  { id: 'v8u_s8_storm_buoy_wreck', w: 20, h: 20, layer: 'L2_GroundUnits', silhouette: false, palette: 's8_wreck',   from: 'v8u_s8_storm_buoy', kind: 'wreck', livePair: 'v8u_s8_storm_buoy', wreckOf: 'enemy_storm_buoy', tags: ['enemy', 's8', 'buoy', 'wreck'] },
 
   // 6. Tempest Hydro-Carrier mid-boss (56x64)
   { id: 'v8u_s8_hydro_carrier',           w: 56, h: 64, layer: 'L2_GroundUnits', silhouette: true,  palette: 'hydro_carrier',         raw: 'hydro_carrier', kind: 'live',      tags: ['enemy', 's8', 'midboss', 'carrier', 'live'] },
   { id: 'v8u_s8_hydro_carrier_submerged', w: 56, h: 64, layer: 'L2_GroundUnits', silhouette: false, palette: 'abyssal_sub_submerged', from: 'v8u_s8_hydro_carrier', kind: 'submerged', tags: ['enemy', 's8', 'midboss', 'carrier', 'submerged'] },
-  { id: 'v8u_s8_hydro_carrier_wreck',     w: 56, h: 64, layer: 'L2_GroundUnits', silhouette: false, palette: 's8_wreck',              from: 'v8u_s8_hydro_carrier', kind: 'wreck',     livePair: 'v8u_s8_hydro_carrier', tags: ['enemy', 's8', 'midboss', 'carrier', 'wreck'] },
+  { id: 'v8u_s8_hydro_carrier_wreck',     w: 56, h: 64, layer: 'L2_GroundUnits', silhouette: false, palette: 's8_wreck',              from: 'v8u_s8_hydro_carrier', kind: 'wreck',     livePair: 'v8u_s8_hydro_carrier', wreckOf: 'enemy_hydro_carrier', tags: ['enemy', 's8', 'midboss', 'carrier', 'wreck'] },
 
   // 7. Storm Skiff escort (28x30, 3-bank + canonical + wreck)
   { id: 'v8u_s8_storm_skiff',       w: 28, h: 30, layer: 'L3_AirUnits', silhouette: true,  palette: 'storm_skiff', raw: 'storm_skiff', kind: 'live', tags: ['enemy', 's8', 'skiff', 'live'] },
   { id: 'v8u_s8_storm_skiff_b0',    w: 28, h: 30, layer: 'L3_AirUnits', silhouette: true,  palette: 'storm_skiff', from: 'v8u_s8_storm_skiff', kind: 'bank', bank: 0,  tags: ['enemy', 's8', 'skiff', 'bank'] },
   { id: 'v8u_s8_storm_skiff_bm1',   w: 28, h: 30, layer: 'L3_AirUnits', silhouette: true,  palette: 'storm_skiff', from: 'v8u_s8_storm_skiff', kind: 'bank', bank: -1, tags: ['enemy', 's8', 'skiff', 'bank'] },
   { id: 'v8u_s8_storm_skiff_bp1',   w: 28, h: 30, layer: 'L3_AirUnits', silhouette: true,  palette: 'storm_skiff', from: 'v8u_s8_storm_skiff', kind: 'bank', bank: 1,  tags: ['enemy', 's8', 'skiff', 'bank'] },
-  { id: 'v8u_s8_storm_skiff_wreck', w: 28, h: 30, layer: 'L3_AirUnits', silhouette: false, palette: 's8_wreck',    from: 'v8u_s8_storm_skiff', kind: 'wreck', livePair: 'v8u_s8_storm_skiff', tags: ['enemy', 's8', 'skiff', 'wreck'] },
+  { id: 'v8u_s8_storm_skiff_wreck', w: 28, h: 30, layer: 'L3_AirUnits', silhouette: false, palette: 's8_wreck',    from: 'v8u_s8_storm_skiff', kind: 'wreck', livePair: 'v8u_s8_storm_skiff', wreckOf: 'enemy_storm_skiff', tags: ['enemy', 's8', 'skiff', 'wreck'] },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -978,6 +978,7 @@ function packAtlas(entries, maxWidth = 512) {
       pixelScale: 1,
       silhouette: s.silhouette,
       tags: s.tags,
+      ...(s.wreckOf ? { wreckOf: s.wreckOf } : {}),
       ...(s.frame !== undefined ? { frame: s.frame, frames: s.frames } : {}),
       ...(s.bank !== undefined ? { bank: s.bank } : {}),
     };
@@ -1063,7 +1064,8 @@ function loadAndAuditSources() {
 function buildMappingMarkdown(manifest, entries) {
   const rows = entries.map((e) => {
     const s = e.spec;
-    return `| \`${s.id}\` | \`${s.w}×${s.h}\` | \`${s.layer}\` | ${e.audit.uniqueColors} | ${e.audit.orphans} | ${e.spec.kind} |`;
+    const role = s.wreckOf ? `wreck (\`wreckOf: ${s.wreckOf}\`)` : e.spec.kind;
+    return `| \`${s.id}\` | \`${s.w}×${s.h}\` | \`${s.layer}\` | ${e.audit.uniqueColors} | ${e.audit.orphans} | ${role} |`;
   });
   return [
     '# `assets/sprites/core-s8-units/`: Core Sector 8 Tempest Trench Bespoke Enemies (NB3)',

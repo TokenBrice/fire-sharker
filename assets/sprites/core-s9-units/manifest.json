@@ -38,7 +38,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_rail_mortar_wagon"
   },
   {
    "id": "v8u_s9_mirror_escort",
@@ -112,7 +113,8 @@
     "s9",
     "air",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_mirror_escort"
   },
   {
    "id": "v8u_s9_bastille_drone",
@@ -167,7 +169,8 @@
     "s9",
     "air",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_bastille_drone"
   },
   {
    "id": "v8u_s9_rail_hound",
@@ -222,7 +225,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_rail_hound"
   },
   {
    "id": "v8u_s9_searchlight_tower",
@@ -258,7 +262,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_searchlight_tower"
   },
   {
    "id": "v8u_s9_conduit_relay",
@@ -294,7 +299,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_conduit_relay"
   },
   {
    "id": "v8u_s9_aegis_projector_0",
@@ -385,7 +391,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_bastion_aegis_projector"
   },
   {
    "id": "v8u_s9_blast_door_l",
@@ -439,7 +446,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_blast_door_l"
   },
   {
    "id": "v8u_s9_blast_door_r_wreck",
@@ -457,7 +465,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_blast_door_r"
   },
   {
    "id": "v8u_s9_ironwake_loco",
@@ -493,7 +502,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_ironwake_loco"
   },
   {
    "id": "v8u_s9_ironwake_armor",
@@ -529,7 +539,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_ironwake_armor"
   },
   {
    "id": "v8u_s9_ironwake_flak",
@@ -565,7 +576,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_ironwake_flak"
   },
   {
    "id": "v8u_s9_ironwake_cannon",
@@ -601,7 +613,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_ironwake_cannon"
   },
   {
    "id": "v8u_s9_coupler",
@@ -637,7 +650,8 @@
     "s9",
     "ground",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_ironwake_coupler"
   }
  ]
 }

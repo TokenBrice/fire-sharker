@@ -156,54 +156,54 @@ for (const [k, list] of Object.entries(PALETTES)) {
 export const UNIT_SPECS = [
   // 4 Bespoke S9 Enemies
   { id: 'v8u_s9_rail_mortar_wagon', w: 30, h: 54, layer: 'L2_GroundUnits', tags: ['enemy', 's9', 'ground', 'rail'], palette: 'rail_gunmetal_brass' },
-  { id: 'v8u_s9_rail_mortar_wagon_wreck', w: 30, h: 54, layer: 'L2_GroundUnits', tags: ['enemy', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_rail_mortar_wagon', palette: 'wreck_s9' },
+  { id: 'v8u_s9_rail_mortar_wagon_wreck', w: 30, h: 54, layer: 'L2_GroundUnits', tags: ['enemy', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_rail_mortar_wagon', wreckOf: 'enemy_rail_mortar_wagon', palette: 'wreck_s9' },
 
   { id: 'v8u_s9_mirror_escort', w: 28, h: 26, layer: 'L3_AirUnits', tags: ['enemy', 's9', 'air', 'mirror'], palette: 'mirror_escort' },
   { id: 'v8u_s9_mirror_escort_reflect', w: 28, h: 26, layer: 'L3_AirUnits', tags: ['enemy', 's9', 'air', 'mirror', 'stance'], palette: 'mirror_escort' },
   { id: 'v8u_s9_mirror_escort_vent', w: 28, h: 26, layer: 'L3_AirUnits', tags: ['enemy', 's9', 'air', 'mirror', 'stance'], palette: 'mirror_escort' },
-  { id: 'v8u_s9_mirror_escort_wreck', w: 28, h: 26, layer: 'L3_AirUnits', tags: ['enemy', 's9', 'air', 'wreck'], isWreck: true, liveId: 'v8u_s9_mirror_escort', palette: 'wreck_s9' },
+  { id: 'v8u_s9_mirror_escort_wreck', w: 28, h: 26, layer: 'L3_AirUnits', tags: ['enemy', 's9', 'air', 'wreck'], isWreck: true, liveId: 'v8u_s9_mirror_escort', wreckOf: 'enemy_mirror_escort', palette: 'wreck_s9' },
 
   { id: 'v8u_s9_bastille_drone', w: 38, h: 20, layer: 'L3_AirUnits', tags: ['enemy', 's9', 'air', 'shield'], palette: 'bastille_drone' },
   { id: 'v8u_s9_bastille_drone_unlocked', w: 38, h: 20, layer: 'L3_AirUnits', tags: ['enemy', 's9', 'air', 'shield', 'stance'], palette: 'bastille_drone' },
-  { id: 'v8u_s9_bastille_drone_wreck', w: 38, h: 20, layer: 'L3_AirUnits', tags: ['enemy', 's9', 'air', 'wreck'], isWreck: true, liveId: 'v8u_s9_bastille_drone', palette: 'wreck_s9' },
+  { id: 'v8u_s9_bastille_drone_wreck', w: 38, h: 20, layer: 'L3_AirUnits', tags: ['enemy', 's9', 'air', 'wreck'], isWreck: true, liveId: 'v8u_s9_bastille_drone', wreckOf: 'enemy_bastille_drone', palette: 'wreck_s9' },
 
   { id: 'v8u_s9_rail_hound', w: 24, h: 30, layer: 'L2_GroundUnits', tags: ['enemy', 's9', 'ground', 'rail'], palette: 'rail_hound' },
   { id: 'v8u_s9_rail_hound_hop', w: 24, h: 30, layer: 'L2_GroundUnits', tags: ['enemy', 's9', 'ground', 'rail', 'stance'], palette: 'rail_hound' },
-  { id: 'v8u_s9_rail_hound_wreck', w: 24, h: 30, layer: 'L2_GroundUnits', tags: ['enemy', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_rail_hound', palette: 'wreck_s9' },
+  { id: 'v8u_s9_rail_hound_wreck', w: 24, h: 30, layer: 'L2_GroundUnits', tags: ['enemy', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_rail_hound', wreckOf: 'enemy_rail_hound', palette: 'wreck_s9' },
 
   // Interactive Fortress Props
   { id: 'v8u_s9_searchlight_tower', w: 28, h: 32, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'searchlight'], palette: 'searchlight' },
-  { id: 'v8u_s9_searchlight_tower_wreck', w: 28, h: 32, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_searchlight_tower', palette: 'wreck_s9' },
+  { id: 'v8u_s9_searchlight_tower_wreck', w: 28, h: 32, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_searchlight_tower', wreckOf: 'enemy_searchlight_tower', palette: 'wreck_s9' },
 
   { id: 'v8u_s9_conduit_relay', w: 24, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'relay'], palette: 'conduit_relay' },
-  { id: 'v8u_s9_conduit_relay_wreck', w: 24, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_conduit_relay', palette: 'wreck_s9' },
+  { id: 'v8u_s9_conduit_relay_wreck', w: 24, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_conduit_relay', wreckOf: 'enemy_conduit_relay', palette: 'wreck_s9' },
 
   { id: 'v8u_s9_aegis_projector_0', w: 32, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'projector'], replaces: 'v8u_s9_aegis_projector', palette: 'aegis_projector' },
   { id: 'v8u_s9_aegis_projector_1', w: 32, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'projector'], palette: 'aegis_projector' },
   { id: 'v8u_s9_aegis_projector_2', w: 32, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'projector'], palette: 'aegis_projector' },
   { id: 'v8u_s9_aegis_projector_3', w: 32, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'projector'], palette: 'aegis_projector' },
-  { id: 'v8u_s9_aegis_projector_wreck', w: 32, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_aegis_projector_0', palette: 'wreck_s9' },
+  { id: 'v8u_s9_aegis_projector_wreck', w: 32, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_aegis_projector_0', wreckOf: 'enemy_bastion_aegis_projector', palette: 'wreck_s9' },
 
   { id: 'v8u_s9_blast_door_l', w: 64, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'blast_door'], palette: 'blast_door' },
   { id: 'v8u_s9_blast_door_r', w: 64, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'blast_door'], palette: 'blast_door' },
-  { id: 'v8u_s9_blast_door_l_wreck', w: 64, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_blast_door_l', palette: 'wreck_s9' },
-  { id: 'v8u_s9_blast_door_r_wreck', w: 64, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_blast_door_r', palette: 'wreck_s9' },
+  { id: 'v8u_s9_blast_door_l_wreck', w: 64, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_blast_door_l', wreckOf: 'enemy_blast_door_l', palette: 'wreck_s9' },
+  { id: 'v8u_s9_blast_door_r_wreck', w: 64, h: 28, layer: 'L2_GroundUnits', tags: ['prop', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_blast_door_r', wreckOf: 'enemy_blast_door_r', palette: 'wreck_s9' },
 
   // Bespoke Mid-Boss 5-Car Armored Convoy "Ironwake"
   { id: 'v8u_s9_ironwake_loco', w: 40, h: 56, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'ironwake'], palette: 'ironwake_heavy' },
-  { id: 'v8u_s9_ironwake_loco_wreck', w: 40, h: 56, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_ironwake_loco', palette: 'wreck_s9' },
+  { id: 'v8u_s9_ironwake_loco_wreck', w: 40, h: 56, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_ironwake_loco', wreckOf: 'enemy_ironwake_loco', palette: 'wreck_s9' },
 
   { id: 'v8u_s9_ironwake_armor', w: 34, h: 44, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'ironwake'], palette: 'rail_gunmetal_brass' },
-  { id: 'v8u_s9_ironwake_armor_wreck', w: 34, h: 44, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_ironwake_armor', palette: 'wreck_s9' },
+  { id: 'v8u_s9_ironwake_armor_wreck', w: 34, h: 44, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_ironwake_armor', wreckOf: 'enemy_ironwake_armor', palette: 'wreck_s9' },
 
   { id: 'v8u_s9_ironwake_flak', w: 34, h: 44, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'ironwake'], palette: 'rail_gunmetal_brass' },
-  { id: 'v8u_s9_ironwake_flak_wreck', w: 34, h: 44, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_ironwake_flak', palette: 'wreck_s9' },
+  { id: 'v8u_s9_ironwake_flak_wreck', w: 34, h: 44, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_ironwake_flak', wreckOf: 'enemy_ironwake_flak', palette: 'wreck_s9' },
 
   { id: 'v8u_s9_ironwake_cannon', w: 34, h: 48, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'ironwake'], palette: 'ironwake_heavy' },
-  { id: 'v8u_s9_ironwake_cannon_wreck', w: 34, h: 48, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_ironwake_cannon', palette: 'wreck_s9' },
+  { id: 'v8u_s9_ironwake_cannon_wreck', w: 34, h: 48, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_ironwake_cannon', wreckOf: 'enemy_ironwake_cannon', palette: 'wreck_s9' },
 
   { id: 'v8u_s9_coupler', w: 14, h: 14, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'ironwake'], palette: 'rail_gunmetal_brass' },
-  { id: 'v8u_s9_coupler_wreck', w: 14, h: 14, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_coupler', palette: 'wreck_s9' },
+  { id: 'v8u_s9_coupler_wreck', w: 14, h: 14, layer: 'L2_GroundUnits', tags: ['miniboss', 's9', 'ground', 'wreck'], isWreck: true, liveId: 'v8u_s9_coupler', wreckOf: 'enemy_ironwake_coupler', palette: 'wreck_s9' },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1172,6 +1172,7 @@ export function buildPackInMemory() {
       silhouette: !it.spec.isWreck,
       tags: it.spec.tags,
       ...(it.spec.replaces ? { replaces: it.spec.replaces } : {}),
+      ...(it.spec.wreckOf ? { wreckOf: it.spec.wreckOf } : {}),
     })),
   };
   const manifestBytes = Buffer.from(`${JSON.stringify(manifestObj, null, 1)}\n`);

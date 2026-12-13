@@ -548,4 +548,29 @@ export const V8_UNIT_RIGS: Readonly<Partial<Record<string, V8UnitRig>>> = {
     muzzleSockets: [[0, -5], [-19, 11], [19, 11], [0, 22]],
   },
   // end s2
+  // ── Core V2 S7–S10 bespoke NB3 unit packs (`core-s{7..10}-units`) ──
+  enemy_pyro_cluster_pod: {
+    pulse: { base: 'v8u_s7_pyro_cluster_pod_', count: 2, shift: 3 },
+  },
+  enemy_squall_vortex_pod: {
+    pulse: { base: 'v8u_s8_squall_vortex_pod_', count: 4, shift: 2 },
+  },
+  enemy_storm_buoy: {
+    pulse: { base: 'v8u_s8_storm_buoy_', count: 4, shift: 3 },
+  },
+  enemy_storm_skiff: {
+    bank: { from: 'v8u_s8_storm_skiff_b0', base: 'v8u_s8_storm_skiff_', minVx: 24 },
+  },
+  enemy_bastion_aegis_projector: {
+    pulse: { base: 'v8u_s9_aegis_projector_', count: 4, shift: 2 },
+  },
+  enemy_sovereign_royal_guard: {
+    bank: { from: 'v8u_s10_royal_guard_b0', base: 'v8u_s10_royal_guard_', minVx: 24 },
+  },
+  enemy_sovereign_prism_relay: {
+    pulse: { base: 'v8u_s10_prism_relay_', count: 4, shift: 2 },
+  },
+  enemy_triarchy_ace: {
+    bank: { from: 'v8u_s10_triarchy_ace_b0', base: 'v8u_s10_triarchy_ace_', minVx: 24 },
+  },
 };
