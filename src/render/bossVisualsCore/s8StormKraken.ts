@@ -2,15 +2,76 @@ import type {
   BossOverlayLayer,
   BossOverlaySprite,
   BossOverlayState,
+  BossPartVisualSpec,
   BossVisualSpec,
 } from '../bossVisuals';
 import type { SpriteId } from '../sprites/proceduralBakery';
 
 const sid = (id: string): SpriteId => id as SpriteId;
 const ID = 'boss_s8_storm_kraken';
+const CORE_ID = `${ID}_core`;
 const HULK_AGE = 82;
 
-/** Damage spots [x, y, radius, tier, shape, angle] shared with tools/spritegen/units/bossS8/kraken.ts. */
+type KrakenArmKind = 'lasher' | 'grappler' | 'siphon';
+
+interface KrakenArmSpec {
+  readonly partId: string;
+  readonly kind: KrakenArmKind;
+  readonly side: -1 | 1;
+  /** Mantle shoulder socket `[x, y]` in logical px relative to boss origin. */
+  readonly shoulderX: number;
+  readonly shoulderY: number;
+  /** Default live claw tip `[x, y]` when live `partInfo` is unavailable. */
+  readonly tipX: number;
+  readonly tipY: number;
+}
+
+/** Exact locked Tempest Maw 6-tentacle articulated arm rig (shoulder sockets + tip fallbacks). */
+export const S8_TENTACLE_ARMS: readonly KrakenArmSpec[] = [
+  { partId: 'boss_s8_arm_lasher_l', kind: 'lasher', side: -1, shoulderX: -38, shoulderY: 12, tipX: -76, tipY: 56 },
+  { partId: 'boss_s8_arm_lasher_r', kind: 'lasher', side: 1, shoulderX: 38, shoulderY: 12, tipX: 76, tipY: 56 },
+  { partId: 'boss_s8_arm_grappler_l', kind: 'grappler', side: -1, shoulderX: -48, shoulderY: 28, tipX: -84, tipY: 74 },
+  { partId: 'boss_s8_arm_grappler_r', kind: 'grappler', side: 1, shoulderX: 48, shoulderY: 28, tipX: 84, tipY: 74 },
+  { partId: 'boss_s8_arm_siphon_l', kind: 'siphon', side: -1, shoulderX: -30, shoulderY: 42, tipX: -54, tipY: 88 },
+  { partId: 'boss_s8_arm_siphon_r', kind: 'siphon', side: 1, shoulderX: 30, shoulderY: 42, tipX: 54, tipY: 88 },
+];
+
+/** Exact eye-lens aperture offset `[x, y]` on `v8b_s8_kraken_mantle` (128×120, anchor 64,60). */
+const EYE_OFFSET_X = 0;
+const EYE_OFFSET_Y = 22;
+
+/** Dorsal Tesla crown anchor & brass prong glow points on `v8b_s8_kraken_mantle`. */
+const CROWN_Y = -48;
+const CROWN_PRONGS: readonly (readonly [number, number])[] = [
+  [-22, -48],
+  [0, -56],
+  [22, -48],
+];
+
+/** Mantle carapace telemetry lamps `[x, y]`. */
+const MANTLE_LAMPS: readonly (readonly [number, number])[] = [
+  [-26, -34],
+  [26, -34],
+  [-40, -10],
+  [40, -10],
+];
+
+/** Battle scar emitter anchors `[x, y, radius, tier]` aligned to `v8b_s8_dmg_1..3`. */
+export const S8_MANTLE_SCARS: readonly (readonly [number, number, number, 1 | 2 | 3])[] = [
+  [-20, -14, 6, 1],
+  [24, -10, 6, 1],
+  [-26, 12, 7, 2],
+  [26, 16, 7, 2],
+  [-16, -32, 8, 3],
+  [14, 34, 8, 3],
+  [0, -18, 8, 3],
+];
+
+/** Four spline interpolation parameters along each shoulder->tip quadratic tentacle chain. */
+const LINK_STEPS: readonly number[] = [0.16, 0.38, 0.62, 0.84];
+
+// ── Retained legacy geometry constants (imported by `tools/spritegen/units/bossS8/kraken.ts` & dossier/art-bible tools) ──
+
 export const S8_DAMAGE = [
   [-80, 6, 6, 1, 'streak', 0.45],
   [52, -50, 6, 1, 'crater', -0.5],
@@ -32,25 +93,26 @@ export const S8_MASTS = [[-79, -66], [79, -66]] as const;
 export const S8_RADAR = [0, -46] as const;
 export const S8_FRACTURE_SLOPE = 0.44;
 
-const sockets = [
-  ['turret_fl', -44, 24],
-  ['turret_fr', 44, 24],
-  ['turret_rl', -48, -18],
-  ['turret_rr', 48, -18],
-  ['catapult_l', -22, -24],
-  ['catapult_r', 22, -24],
-] as const;
+// ── BossVisualSpec parts table (exact locked Tempest Maw arm IDs, verbatim manifest sprite IDs) ──
 
-// Rear batteries (turret_rl / turret_rr) fire fixed south curtains: aimsAtPlayer = false.
-const parts = sockets.map(([name, offsetX, offsetY], i) => ({
-  partId: `${ID}_${name}`,
+function clawSpriteFor(kind: KrakenArmKind): SpriteId {
+  if (kind === 'lasher') return sid('v8b_s8_claw_lasher');
+  if (kind === 'grappler') return sid('v8b_s8_claw_grappler_open');
+  return sid('v8b_s8_claw_siphon');
+}
+
+const parts: readonly BossPartVisualSpec[] = S8_TENTACLE_ARMS.map((arm): BossPartVisualSpec => ({
+  partId: arm.partId,
   armorGroup: 0,
-  offsetX,
-  offsetY,
-  aimsAtPlayer: i < 2,
-  liveSpriteId: sid(`v8b_s8_${name.replace('catapult', 'cat')}`),
-  wreckedSpriteId: sid(`v8b_s8_${i < 4 ? 'turret' : 'cat'}_wreck_${i % 2}`),
+  offsetX: arm.tipX,
+  offsetY: arm.tipY,
+  liveSpriteId: clawSpriteFor(arm.kind),
+  wreckedSpriteId: sid('v8b_s8_stump_wreck'),
+  aimsAtPlayer: false,
+  hideWhenWrecked: true,
 }));
+
+// ── Deterministic stateless overlay helpers (zero module-level mutable state) ──
 
 function h01(n: number): number {
   let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
@@ -58,8 +120,17 @@ function h01(n: number): number {
   v = Math.imul(v, 0x165667b1);
   return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
 }
+
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+interface SpriteExtra {
+  readonly rotation?: number;
+  readonly scaleX?: number;
+  readonly scaleY?: number;
+  readonly dir16Base?: string;
+  readonly flashPartId?: string;
+}
 
 function pushSprite(
   out: BossOverlaySprite[],
@@ -70,8 +141,9 @@ function pushSprite(
   alpha = 1,
   additive = false,
   tint = 0xffffff,
+  extra?: SpriteExtra,
 ): void {
-  out.push({
+  const sprite: BossOverlaySprite = {
     id: sid(`v8b_s8_${name}`),
     x: Math.round(x),
     y: Math.round(y),
@@ -79,12 +151,20 @@ function pushSprite(
     alpha: clamp01(alpha),
     additive,
     tint,
-  });
+  };
+  if (extra !== undefined) {
+    if (extra.rotation !== undefined) sprite.rotation = extra.rotation;
+    if (extra.scaleX !== undefined) sprite.scaleX = extra.scaleX;
+    if (extra.scaleY !== undefined) sprite.scaleY = extra.scaleY;
+    if (extra.dir16Base !== undefined) sprite.dir16Base = extra.dir16Base;
+    if (extra.flashPartId !== undefined) sprite.flashPartId = extra.flashPartId;
+  }
+  out.push(sprite);
 }
 
 function emitPuffs(
   out: BossOverlaySprite[],
-  prefix: string,
+  prefix: 'smoke' | 'soot' | 'bigsoot',
   x: number,
   y: number,
   time: number,
@@ -124,9 +204,15 @@ function emitFire(
   layer: BossOverlayLayer = 'top',
   alpha = 1,
 ): void {
-  const k = (Math.floor(time / 3) + seed) & 3;
-  pushSprite(out, 'glow_amber', x, y - 4, layer, (big ? 0.45 : 0.3) * alpha, true);
-  pushSprite(out, `${big ? 'blaze' : 'fire'}_${k}`, x, y, layer, alpha);
+  const k = mod(Math.floor(time / 3) + seed, 6);
+  pushSprite(out, 'glow_amber', x, y - 4, layer, (big ? 0.48 : 0.32) * alpha, true, 0xffffff, {
+    scaleX: big ? 1.25 : 1,
+    scaleY: big ? 1.25 : 1,
+  });
+  pushSprite(out, `fire_${k}`, x, y, layer, alpha, false, 0xffffff, {
+    scaleX: big ? 1.2 : 1,
+    scaleY: big ? 1.25 : 1,
+  });
 }
 
 function emitLamp(
@@ -146,13 +232,144 @@ function emitLamp(
   pushSprite(out, glowName, x, y, 'top', 0.38 * glowScale, true);
 }
 
+/** Emit concentric expanding sonar ping rings (`v8b_s8_sonar_ring_0..2`) during diving/surfacing. */
+function emitSonarRings(
+  out: BossOverlaySprite[],
+  x: number,
+  y: number,
+  time: number,
+  warning: boolean,
+  seed: number,
+  fade: number,
+): void {
+  const ringCount = warning ? 3 : 2;
+  const period = warning ? 36 : 48;
+  for (let r = 0; r < ringCount; r++) {
+    const phaseU = mod(time + r * (period / ringCount) + seed * 9, period) / period;
+    const frame = Math.min(2, Math.floor(phaseU * 3));
+    const scale = (warning ? 0.85 : 0.72) + phaseU * (warning ? 0.75 : 0.55);
+    const alpha = (1 - phaseU * 0.65) * (warning ? 0.94 : 0.68) * fade;
+    pushSprite(out, `sonar_ring_${frame}`, x, y, 'under', alpha, true, 0xffffff, {
+      scaleX: scale,
+      scaleY: scale,
+    });
+  }
+  const pingPulse = 0.44 + 0.3 * Math.sin(time * (warning ? 0.34 : 0.2) + seed);
+  pushSprite(out, 'glow_cyan', x, y, 'under', pingPulse * fade, true, 0xffffff, {
+    scaleX: warning ? 1.4 : 1.1,
+    scaleY: warning ? 1.4 : 1.1,
+  });
+}
+
 /**
- * Bespoke living overlay for S-8 Tempest Supercarrier:
- *  - Twin hull ocean wakes + 4-frame bow spray/splash at (±53, 67)
- *  - 6-frame catapult launch steam drifting down the flight deck (y=-24..+20)
- *  - 4-frame storm arc lightning crackling between deck masts (±79, -66) from phaseIndex >= 1
- *  - 16-frame rotating radar dish (stalls & smokes at scarTier >= 3), deck warning lamps
- *  - Battle soot/bigsoot, scorch, sparks, debris & 3 sheared wreck chunks (piece_prow_l, piece_prow_r, piece_island)
+ * Draw one 4-link curved quadratic-spline articulated tentacle chain from mantle shoulder socket
+ * `(sx, sy)` to live claw tip `(tx, ty)`, with pre-lit 16-dir links (`dir16Base: 'v8b_s8_tentacle_link'`),
+ * armored brass knuckle mid-joint, bespoke claw tip, sea shadows, and per-arm hit-flash (`flashPartId`).
+ */
+function emitTentacleChain(
+  out: BossOverlaySprite[],
+  arm: KrakenArmSpec,
+  armIdx: number,
+  tx: number,
+  ty: number,
+  time: number,
+  tick: number,
+  phase: number,
+  shutterOpen: boolean,
+  fade: number,
+): void {
+  const sx = arm.shoulderX;
+  const sy = arm.shoulderY;
+  const vx = tx - sx;
+  const vy = ty - sy;
+  const dist = Math.hypot(vx, vy) || 1;
+
+  // Outward perpendicular normal bulging cleanly away from the mantle centerline.
+  let nx = -vy / dist;
+  let ny = vx / dist;
+  if (nx * arm.side < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+
+  const waveSpeed = phase >= 2 ? 0.11 : 0.068;
+  const waveAmp = phase >= 2 ? 10 : 6;
+  const baseBulge = Math.min(34, Math.max(14, dist * 0.34));
+  const bulge = baseBulge + Math.sin(time * waveSpeed + armIdx * 1.4) * waveAmp;
+
+  const p1x = (sx + tx) * 0.5 + nx * bulge;
+  const p1y = (sy + ty) * 0.5 + ny * bulge;
+
+  // 4 pre-lit 16-dir tentacle links along quadratic Bezier P0 -> P1 -> P2.
+  for (let k = 0; k < LINK_STEPS.length; k++) {
+    const u = LINK_STEPS[k]!;
+    const inv = 1 - u;
+    const lx = inv * inv * sx + 2 * inv * u * p1x + u * u * tx;
+    const ly = inv * inv * sy + 2 * inv * u * p1y + u * u * ty;
+    const dxdt = 2 * inv * (p1x - sx) + 2 * u * (tx - p1x);
+    const dydt = 2 * inv * (p1y - sy) + 2 * u * (ty - p1y);
+    const linkRot = Math.atan2(dydt, dxdt) - Math.PI / 2;
+
+    pushSprite(out, 'tentacle_link_d08', lx + 5, ly + 7, 'shadow', 0.56 * fade, false, 0xffffff, {
+      dir16Base: 'v8b_s8_tentacle_link',
+      rotation: linkRot,
+    });
+    pushSprite(out, 'tentacle_link_d08', lx, ly, 'over', fade, false, 0xffffff, {
+      dir16Base: 'v8b_s8_tentacle_link',
+      rotation: linkRot,
+      flashPartId: arm.partId,
+    });
+  }
+
+  // Armored brass elbow knuckle at quadratic midpoint u = 0.5.
+  const kx = 0.25 * sx + 0.5 * p1x + 0.25 * tx;
+  const ky = 0.25 * sy + 0.5 * p1y + 0.25 * ty;
+  pushSprite(out, 'tentacle_knuckle', kx + 5, ky + 7, 'shadow', 0.6 * fade);
+  pushSprite(out, 'tentacle_knuckle', kx, ky, 'over', fade, false, 0xffffff, {
+    flashPartId: arm.partId,
+  });
+
+  // Bespoke tip claw oriented along end tangent (P2 - P1).
+  const clawRot = Math.atan2(ty - p1y, tx - p1x) - Math.PI / 2;
+  let clawName: string;
+  if (arm.kind === 'lasher') {
+    clawName = 'claw_lasher';
+  } else if (arm.kind === 'grappler') {
+    const gripped = !shutterOpen || mod(tick + armIdx * 28, 96) < 34;
+    clawName = gripped ? 'claw_grappler_closed' : 'claw_grappler_open';
+  } else {
+    clawName = 'claw_siphon';
+  }
+
+  pushSprite(out, clawName, tx + 5, ty + 7, 'shadow', 0.62 * fade, false, 0xffffff, {
+    rotation: clawRot,
+  });
+  pushSprite(out, clawName, tx, ty, 'over', fade, false, 0xffffff, {
+    rotation: clawRot,
+    flashPartId: arm.partId,
+  });
+
+  // Subtle weapon-role atmospheric glint at active claw tips.
+  if (arm.kind === 'siphon') {
+    const siphonPulse = 0.36 + 0.24 * Math.sin(time * 0.24 + armIdx);
+    pushSprite(out, 'glow_cyan', tx, ty, 'top', siphonPulse * fade, true, 0xffffff, {
+      scaleX: phase >= 2 ? 1.35 : 1.05,
+      scaleY: phase >= 2 ? 1.35 : 1.05,
+    });
+  } else if (arm.kind === 'lasher' && phase >= 1 && ((tick + armIdx * 7) % 24) < 8) {
+    pushSprite(out, `spark_${mod(Math.floor(time / 2) + armIdx, 3)}`, tx, ty, 'top', 0.85 * fade, true);
+  }
+}
+
+/**
+ * Bespoke living 16-bit articulated overlay for S-8 Tempest Maw (`boss_s8_storm_kraken`):
+ *  - Abyssal storm bow-wake (`v8b_s8_surge_foam_0..3`) beneath hull & soft sea shadows
+ *  - Crackling dorsal Tesla crown (`v8b_s8_tesla_crown_0..3`), P3 Maelstrom storm arcs (`v8b_s8_storm_arc_0..3`),
+ *    and concentric expanding sonar rings (`v8b_s8_sonar_ring_0..2`) during diving/surfacing (`presence === 2 | 3`)
+ *  - 6 sweeping 4-link curved tentacle chains (`v8b_s8_tentacle_base`, `dir16Base: 'v8b_s8_tentacle_link'`,
+ *    `v8b_s8_tentacle_knuckle`, bespoke Lasher/Grappler/Siphon claws + `flashPartId`), plus sparking severed
+ *    stumps (`v8b_s8_stump_wreck` + sparks + soot) at the shoulder sockets when an arm is severed
+ *  - Defeat mantle breakup with tumbling `v8b_s8_piece_mantle_l/r` & `v8b_s8_piece_crown`, rising steam & fire
  */
 export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
   const t = s.time;
@@ -166,123 +383,206 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const entering = !dead && s.entryTicksLeft > 0;
   const tier = dead ? 3 : s.scarTier;
   const phase = s.phaseIndex;
+  const corePresence = dead ? 0 : (s.partPresence?.(CORE_ID) ?? 0);
+  const mantleVisible = !hulk && corePresence !== 1 && corePresence !== 3;
 
-  if (!hulk) {
-    pushSprite(out, 'shadow', 5, 6, 'shadow', 0.64 * fade);
+  // 1. Subsurface / Surfacing Sonar Dive concentric rings (`presence === 2 || 3`).
+  if (!dead && (corePresence === 2 || corePresence === 3)) {
+    emitSonarRings(out, 0, 8, t, corePresence === 2, 0, fade);
+    if (corePresence === 2) {
+      pushSprite(out, `surge_foam_${(tick >> 1) & 3}`, 0, 36, 'under', 0.84 * fade);
+    }
   }
 
-  // Twin hull wakes & 4-frame bow spray/splash at (±53, 67).
-  for (const side of [-1, 1] as const) {
-    const churn = (tick >> 2) + (side > 0 ? 2 : 0);
-    pushSprite(out, `wake_${churn & 3}`, side * 53, 67, 'under', 0.9 * fade);
-    pushSprite(out, `wake_${(churn + 1) & 3}`, side * 66, -53, 'under', 0.54 * fade);
-    if (!hulk) {
-      pushSprite(out, `spray_${(tick >> 1) & 3}`, side * 53, 67, 'over', (entering ? 0.95 : 0.82) * fade);
-    }
+  // 2. Mantle sea shadow & pulsing ocean storm bow-wake (`layer: 'under'`).
+  if (mantleVisible) {
+    pushSprite(out, 'shadow', 6, 8, 'shadow', 0.68 * fade);
+    const foamFrame = (tick >> 2) & 3;
+    const foamAlpha = (entering || phase >= 2 ? 0.94 : 0.82) * fade;
+    pushSprite(out, `surge_foam_${foamFrame}`, 0, 46, 'under', foamAlpha);
+    pushSprite(out, `surge_foam_${(foamFrame + 2) & 3}`, 0, -44, 'under', 0.44 * fade, false, 0xffffff, {
+      scaleX: 0.86,
+      scaleY: -0.72,
+    });
   }
 
   if (hulk) {
-    pushSprite(out, 'scorch_0', -46, 10, 'under', 0.72 * fade);
-    pushSprite(out, 'scorch_1', 48, -14, 'under', 0.72 * fade);
+    pushSprite(out, 'scorch_0', -36, 12, 'under', 0.74 * fade);
+    pushSprite(out, 'scorch_1', 38, -14, 'under', 0.72 * fade);
+    pushSprite(out, `surge_foam_${(tick >> 2) & 3}`, 0, 44, 'under', 0.76 * fade);
   }
 
   if (!dead) {
-    // Rotating radar dish (jams and smokes once scarTier hits 3).
-    const radarFrame = tier >= 3 ? 3 : ((tick >> 2) & 15);
-    pushSprite(out, `radar_${radarFrame}`, S8_RADAR[0], S8_RADAR[1], 'over');
-    if (tier >= 3) {
-      emitPuffs(out, 'soot', S8_RADAR[0] + 2, S8_RADAR[1] - 4, t, 2, 7, 17, 'top', 0.8, 0.34, 0.16);
+    // 3. Multi-segment sweeping tentacle chains (all 6 arms).
+    let liveArms = 0;
+    for (let i = 0; i < S8_TENTACLE_ARMS.length; i++) {
+      const arm = S8_TENTACLE_ARMS[i]!;
+      const armAlive = s.partAlive(arm.partId);
+      const armPresence = armAlive ? (s.partPresence?.(arm.partId) ?? corePresence) : corePresence;
+
+      if (mantleVisible) {
+        if (armAlive) {
+          pushSprite(out, 'tentacle_base', arm.shoulderX, arm.shoulderY, 'over', fade, false, 0xffffff, {
+            flashPartId: arm.partId,
+          });
+        } else {
+          pushSprite(out, 'stump_wreck', arm.shoulderX, arm.shoulderY, 'over', fade);
+          if (((tick + i * 7) % 14) < 6) {
+            pushSprite(out, `spark_${mod(Math.floor(t / 3) + i, 3)}`, arm.shoulderX, arm.shoulderY, 'top', 0.92 * fade, true);
+            pushSprite(out, 'glow_cyan', arm.shoulderX, arm.shoulderY, 'top', 0.45 * fade, true);
+          }
+          emitPuffs(out, 'soot', arm.shoulderX + arm.side * 2, arm.shoulderY - 5, t, 2, 7, 30 + i, 'top', 0.82 * fade, 0.34, arm.side * 0.14);
+          if ((i & 1) === 0) {
+            emitFire(out, arm.shoulderX, arm.shoulderY, t, 20 + i, false, 'top', 0.88 * fade);
+          }
+        }
+      }
+
+      if (!armAlive) continue;
+      liveArms++;
+
+      const info = s.partInfo?.(arm.partId) ?? null;
+      const sweepX = arm.tipX + Math.sin(t * 0.055 + i * 1.1) * 10 * arm.side;
+      const sweepY = arm.tipY + Math.cos(t * 0.045 + i * 0.9) * 8;
+      const tx = info !== null ? info.dx : sweepX;
+      const ty = info !== null ? info.dy : sweepY;
+
+      if (armPresence === 2 || armPresence === 3) {
+        emitSonarRings(out, tx, ty, t, armPresence === 2, i + 1, 0.82 * fade);
+        if (armPresence === 3) continue;
+      }
+      if (armPresence === 1) continue;
+
+      const shutterOpen = s.partShutterOpen?.(arm.partId) ?? true;
+      emitTentacleChain(out, arm, i, tx, ty, t, tick, phase, shutterOpen, fade);
     }
 
-    // 4-frame storm arc lightning crackling between the twin stern masts (±79, -66) from Phase 2+.
-    if (phase >= 1) {
-      const stormActive = phase >= 2 || (tick % 36) < 22;
-      if (stormActive) {
+    // 4. Mantle atmospheric FX (when surfaced / live).
+    if (corePresence === 0) {
+      // Dorsal Tesla crown crackling across brass prongs.
+      const crownFrame = (tick >> 2) & 3;
+      const crownAlpha = (phase >= 2 ? 0.98 : phase >= 1 ? 0.86 : 0.72) * fade;
+      pushSprite(out, `tesla_crown_${crownFrame}`, 0, CROWN_Y, 'over', crownAlpha, true);
+      for (let i = 0; i < CROWN_PRONGS.length; i++) {
+        const [px, py] = CROWN_PRONGS[i]!;
+        const glowA = (0.34 + 0.22 * Math.sin(t * 0.24 + i * 1.7)) * (phase >= 2 ? 1.2 : 1);
+        pushSprite(out, 'glow_cyan', px, py, 'top', glowA * fade, true);
+      }
+
+      // P3 Maelstrom storm arcs (plus intermittent P2 surges).
+      if (phase >= 2 || (phase >= 1 && (tick % 44) < 18)) {
         const ak = (tick >> 1) & 3;
-        const arcAlpha = phase >= 2 ? 0.94 : 0.78;
-        pushSprite(out, `storm_arc_${ak}`, 0, -66, 'top', arcAlpha, true);
-        for (const [mx, my] of S8_MASTS) {
-          pushSprite(out, 'glow_cyan', mx, my, 'top', 0.55, true);
+        const arcAlpha = (phase >= 2 ? 0.94 : 0.72) * fade;
+        pushSprite(out, `storm_arc_${ak}`, 0, -24, 'top', arcAlpha, true);
+        if (phase >= 2) {
+          pushSprite(out, `storm_arc_${(ak + 2) & 3}`, 0, 18, 'top', 0.84 * fade, true, 0xffffff, {
+            rotation: Math.sin(t * 0.08) * 0.22,
+          });
         }
       }
-    }
 
-    // Deck warning beacons & mast lamps.
-    for (let i = 0; i < S8_BEACONS.length; i++) {
-      const [bx, by] = S8_BEACONS[i]!;
-      const on = ((tick + (bx < 0 ? 18 : 0)) % (phase >= 1 ? 24 : 36)) < 11;
-      if (on) {
-        pushSprite(out, 'beacon', bx, by, 'over');
-        pushSprite(out, 'corona', bx, by, 'over', 0.42, true);
+      // Eye-lens abyssal core glow (brightens when arms are severed or in P3 Maelstrom).
+      const eyeIntensity = (liveArms === 0 || phase >= 2 ? 0.58 : 0.28) + 0.16 * Math.sin(t * 0.22);
+      pushSprite(out, 'glow_cyan', EYE_OFFSET_X, EYE_OFFSET_Y, 'top', eyeIntensity * fade, true, 0xffffff, {
+        scaleX: liveArms === 0 || phase >= 2 ? 1.45 : 1.1,
+        scaleY: liveArms === 0 || phase >= 2 ? 1.45 : 1.1,
+      });
+
+      // Carapace navigation & storm warning lamps.
+      for (let i = 0; i < MANTLE_LAMPS.length; i++) {
+        const [lx, ly] = MANTLE_LAMPS[i]!;
+        const period = phase >= 2 ? 18 : 34;
+        const on = ((tick + i * 9) % period) < (phase >= 2 ? 9 : 12);
+        const kind = liveArms === 0 ? 'red' : i < 2 ? 'cyan' : 'amber';
+        emitLamp(out, kind, lx, ly, on, phase >= 2 ? 1.3 : 1);
       }
-      emitLamp(out, i < 2 ? 'red' : 'cyan', bx, by, on, phase >= 2 ? 1.3 : 1);
-    }
 
-    // Hardpoints: catapult launch steam (6-frame) sweeping along deck y=-24..+20, and wreck fires.
-    for (let i = 0; i < parts.length; i++) {
-      const p = parts[i]!;
-      if (!s.partAlive(p.partId)) {
-        emitFire(out, p.offsetX, p.offsetY, t, 20 + i, i < 2, 'top');
-        emitPuffs(out, 'soot', p.offsetX + 2, p.offsetY - 6, t, 2, 7, 30 + i, 'top', 0.82, 0.36, 0.18);
-      } else if (i >= 4) {
-        // Catapult bays (-22/-24 and +22/-24): 6-frame launch steam trailing south down deck y=-24..+20.
-        const sx = p.offsetX < 0 ? -79 : 79;
-        const steamBaseY = -24 + mod(t * 0.9 + (i - 4) * 22, 44);
-        const sk = Math.min(5, Math.floor(mod(t + (i - 4) * 15, 36) / 6));
-        pushSprite(out, `steam_${sk}`, sx, steamBaseY, 'over', 0.72 * (1 - sk / 8));
-        emitPuffs(out, 'steam', p.offsetX, p.offsetY + 6, t, 2, 6, 40 + i, 'top', 0.65, -0.52, p.offsetX < 0 ? -0.1 : 0.1);
-        if (s.partShutterOpen?.(p.partId) !== false) {
-          const u = (tick + (p.offsetX < 0 ? 12 : 0)) % 24;
-          pushSprite(out, 'beacon', p.offsetX, p.offsetY + 8 - u * 0.75, 'top', 1 - u / 32, true);
+      // Progressive mantle damage smoke, soot, fires & electrical shorts.
+      for (let i = 0; i < S8_MANTLE_SCARS.length; i++) {
+        const [dx, dy, r, k] = S8_MANTLE_SCARS[i]!;
+        if (k > tier) continue;
+        if (k === 3) {
+          emitFire(out, dx, dy, t, 50 + i, r >= 8, 'over');
+          if (((tick + i * 5) % 16) < 5) {
+            pushSprite(out, `spark_${mod(Math.floor(t / 3) + i, 3)}`, dx, dy, 'top', 0.88, true);
+          }
         }
+        if (k >= 2) emitPuffs(out, 'soot', dx + 2, dy - 4, t, 2, 7, 60 + i, 'over', 0.78, 0.34, 0.16);
+        else emitPuffs(out, 'smoke', dx, dy - 2, t, 2, 6, 70 + i, 'over', 0.54, 0.36, 0.12);
       }
-    }
-
-    // Central core storm corona.
-    pushSprite(out, 'corona', 0, 4, 'top', (phase >= 2 ? 0.36 : 0.22) + 0.1 * Math.cos(t / 6), true);
-
-    // Progressive hull damage smoke / soot / fires.
-    for (let i = 0; i < S8_DAMAGE.length; i++) {
-      const [dx, dy, r, k] = S8_DAMAGE[i]!;
-      if (k > tier) continue;
-      if (k === 3) emitFire(out, dx, dy, t, 50 + i, r >= 9, 'over');
-      if (k >= 2) emitPuffs(out, 'soot', dx + 2, dy - 4, t, 2, 7, 60 + i, 'over', 0.78, 0.34, 0.18);
-      else emitPuffs(out, 'smoke', dx, dy - 2, t, 2, 6, 70 + i, 'over', 0.54, 0.36, 0.12);
     }
   } else {
-    // Defeat breakup: sheared catamaran prows + toppled bridge island drifting in the swell.
-    if (hulk) {
+    // 5. Defeat sequence: crackling mantle collapse, tumbling mantle/crown chunks, rising steam & fire!
+    if (!hulk) {
+      // Severe electrical overload crackling across the dying mantle before split breakup.
+      const ak = (tick >> 1) & 3;
+      pushSprite(out, `tesla_crown_${ak}`, 0, CROWN_Y, 'top', 0.9 * fade, true);
+      if ((tick % 8) < 5) {
+        pushSprite(out, `storm_arc_${(ak + 1) & 3}`, 0, -10, 'top', 0.88 * fade, true);
+      }
+      for (let i = 0; i < S8_TENTACLE_ARMS.length; i++) {
+        const arm = S8_TENTACLE_ARMS[i]!;
+        pushSprite(out, 'stump_wreck', arm.shoulderX, arm.shoulderY, 'over', fade);
+        if (age >= i * 6) {
+          emitPuffs(out, 'soot', arm.shoulderX, arm.shoulderY - 4, t, 1, 7, 80 + i, 'top', 0.78 * fade, 0.36, arm.side * 0.14);
+        }
+      }
+    } else {
       const u = age - HULK_AGE;
-      const drift = Math.min(36, u * 0.6);
-      pushSprite(out, 'piece_prow_l', -56 - drift * 0.82, 52 + drift * 0.52, 'under', fade);
-      pushSprite(out, 'piece_prow_r', 56 + drift * 0.78, 48 + drift * 0.45, 'under', fade);
-      pushSprite(out, 'piece_island', 8 + drift * 0.4, -38 - drift * 0.48, 'over', fade);
-      pushSprite(out, `spray_${(tick >> 1) & 3}`, -56 - drift * 0.7, 56 + drift * 0.4, 'over', 0.75 * fade);
-      pushSprite(out, `spray_${((tick >> 1) + 2) & 3}`, 56 + drift * 0.7, 52 + drift * 0.35, 'over', 0.75 * fade);
+      const drift = Math.min(38, u * 0.62);
+      const mlX = -38 - drift * 0.86;
+      const mlY = 14 + drift * 0.44;
+      const mlRot = -0.18 - u * 0.015;
+      const mrX = 38 + drift * 0.82;
+      const mrY = 10 + drift * 0.48;
+      const mrRot = 0.22 + u * 0.014;
+      const crX = drift * 0.32;
+      const crY = -44 - drift * 0.56;
+      const crRot = 0.15 + u * 0.018;
+
+      pushSprite(out, 'piece_mantle_l', mlX + 6, mlY + 8, 'shadow', 0.62 * fade, false, 0xffffff, { rotation: mlRot });
+      pushSprite(out, 'piece_mantle_r', mrX + 6, mrY + 8, 'shadow', 0.62 * fade, false, 0xffffff, { rotation: mrRot });
+      pushSprite(out, 'piece_crown', crX + 6, crY + 8, 'shadow', 0.62 * fade, false, 0xffffff, { rotation: crRot });
+
+      pushSprite(out, 'piece_mantle_l', mlX, mlY, 'under', fade, false, 0xffffff, { rotation: mlRot });
+      pushSprite(out, 'piece_mantle_r', mrX, mrY, 'under', fade, false, 0xffffff, { rotation: mrRot });
+      pushSprite(out, 'piece_crown', crX, crY, 'over', fade, false, 0xffffff, { rotation: crRot });
+
+      // Rising ocean steam & breakup fire off tumbling mantle halves.
+      emitPuffs(out, 'smoke', mlX, mlY - 6, t, 2, 6, 121, 'over', 0.68 * fade, 0.44, -0.12);
+      emitPuffs(out, 'smoke', mrX, mrY - 6, t, 2, 6, 122, 'over', 0.68 * fade, 0.44, 0.12);
+      emitFire(out, crX, crY, t, 123, false, 'top', fade);
     }
-    for (let i = 0; i < S8_DAMAGE.length; i++) {
-      const [dx, dy] = S8_DAMAGE[i]!;
+
+    for (let i = 0; i < S8_MANTLE_SCARS.length; i++) {
+      const [dx, dy] = S8_MANTLE_SCARS[i]!;
       if (age < i * 4) continue;
-      emitFire(out, dx, dy, t, 90 + i, i % 2 === 0, 'top', fade);
-      if (i % 2 === 0) emitPuffs(out, 'bigsoot', dx + 3, dy - 8, t, 2, 7, 100 + i, 'top', 0.88 * fade, 0.36, 0.22);
+      emitFire(out, dx, dy, t, 90 + i, (i & 1) === 0, 'top', fade);
+      if ((i & 1) === 0) {
+        emitPuffs(out, 'bigsoot', dx + 3, dy - 8, t, 2, 7, 100 + i, 'top', 0.86 * fade, 0.38, 0.2);
+      } else {
+        emitPuffs(out, 'smoke', dx - 2, dy - 6, t, 2, 6, 110 + i, 'over', 0.62 * fade, 0.44, -0.1);
+      }
     }
+
     const cyc = Math.floor(t / 5);
-    if (h01(cyc + 77) < 0.65) {
+    if (h01(cyc + 77) < 0.7) {
       pushSprite(
         out,
         `spark_${mod(Math.floor(t / 3), 3)}`,
-        (h01(cyc * 9) - 0.5) * 165,
-        (h01(cyc * 11) - 0.5) * 125,
+        (h01(cyc * 9) - 0.5) * 130,
+        (h01(cyc * 11) - 0.5) * 120,
         'top',
         fade,
+        true,
       );
     }
-    if (h01(cyc + 31) < 0.55) {
+    if (h01(cyc + 31) < 0.56) {
       pushSprite(
         out,
         `debris_${mod(cyc, 4)}`,
-        (h01(cyc * 3) - 0.5) * 205,
-        (h01(cyc * 5) - 0.5) * 150,
+        (h01(cyc * 3) - 0.5) * 165,
+        (h01(cyc * 5) - 0.5) * 145,
         'under',
         fade,
       );
@@ -294,39 +594,55 @@ export const BOSS_S8_VISUAL_SPEC: BossVisualSpec = {
   bossId: ID,
   sectorId: 'sec_8_tempest_trench' as BossVisualSpec['sectorId'],
   layer: 'ground',
-  hullSpriteId: sid('v8b_s8_hull'),
+  hullSpriteId: sid('v8b_s8_kraken_mantle'),
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: sid('v8b_s8_wreck'),
   animatedLayers: [],
-  scarLayers: [{ tierSprites: [sid('v8b_s8_dmg_1'), sid('v8b_s8_dmg_2'), sid('v8b_s8_dmg_3')], offsetX: 0, offsetY: 0 }],
-  cores: [{
-    corePartId: `${ID}_core`,
-    armorGroup: 0,
-    offsetX: 0,
-    offsetY: 4,
-    lockedSpriteId: sid('v8b_s8_core_locked'),
-    baySpriteId: sid('v8b_s8_core_bay'),
-    exposedSpriteId: sid('v8b_s8_core_exposed'),
-    shutter: {
-      leftSpriteId: sid('v8b_s8_shutter_l'),
-      rightSpriteId: sid('v8b_s8_shutter_r'),
-      pocketHalfWPx: 14,
-      maxVisibleH2x: 52,
-      retractFactor: 0.82,
+  scarLayers: [
+    {
+      tierSprites: [sid('v8b_s8_dmg_1'), sid('v8b_s8_dmg_2'), sid('v8b_s8_dmg_3')],
+      offsetX: 0,
+      offsetY: 0,
     },
-    coreLightRgb: [0.46, 0.90, 1],
-    coreLightRadius2x: 142,
-    coreLightIntensity: 0.58,
-    emitsTelegraph: true,
-  }],
+  ],
+  cores: [
+    {
+      corePartId: CORE_ID,
+      armorGroup: 0,
+      offsetX: EYE_OFFSET_X,
+      offsetY: EYE_OFFSET_Y,
+      lockedSpriteId: sid('v8b_s8_eye_closed'),
+      baySpriteId: sid('v8b_s8_eye_closed'),
+      exposedSpriteId: sid('v8b_s8_eye_open'),
+      coreLightRgb: [0.22, 0.88, 1.0],
+      coreLightRadius2x: 152,
+      coreLightIntensity: 0.62,
+      emitsTelegraph: true,
+    },
+  ],
   parts,
   shadowParts: [],
   trackRuts: [],
-  arcSocketOffsets: [[0, 4], ...sockets.map(([, x, y]) => [x, y] as const)],
+  arcSocketOffsets: [
+    [EYE_OFFSET_X, EYE_OFFSET_Y],
+    ...S8_TENTACLE_ARMS.map((arm) => [arm.shoulderX, arm.shoulderY] as const),
+  ],
   chainBlastPoints: [
-    [-82, -42], [-70, 25], [-54, 52], [-48, -18], [-44, 24], [-22, -24], [0, -46],
-    [22, -24], [44, 24], [48, -18], [54, 52], [70, 25], [82, -42], [0, 4],
+    [-48, 28],
+    [-38, 12],
+    [-30, 42],
+    [-26, -34],
+    [-16, -48],
+    [0, -48],
+    [16, -48],
+    [26, -34],
+    [38, 12],
+    [48, 28],
+    [30, 42],
+    [-16, 16],
+    [16, 16],
+    [EYE_OFFSET_X, EYE_OFFSET_Y],
   ],
   overlay: v8S8Overlay,
   hulkWhole: true,
