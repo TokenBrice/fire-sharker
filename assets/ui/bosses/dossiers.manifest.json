@@ -125,14 +125,14 @@
       "output": "assets/ui/bosses/dossier_boss_s7_magma_behemoth.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 16,
+      "uniqueColors": 14,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
       "orphans": 0,
-      "tinyCompFrac": 0.0776,
-      "tinyPxFrac": 0.0086,
-      "sourceSha256": "c714c76b49efe1140f65e6c3890f9165e2ec9e6ab9bd5c028e03724f62e017a2",
-      "outputSha256": "9b88cf412b29c43c788660a16afa632ca82918531801c7fa5c7f3844d60b3443"
+      "tinyCompFrac": 0.1818,
+      "tinyPxFrac": 0.018,
+      "sourceSha256": "520bff536de176db26e22ecc0437ef98460bd3a315b5b65b9252ef0411233a4b",
+      "outputSha256": "46b9312c5af24956193eca68de22e22945ea9e571e2e9ac50c079bd9f56f7012"
     },
     {
       "bossId": "boss_s8_storm_kraken",
@@ -143,14 +143,14 @@
       "output": "assets/ui/bosses/dossier_boss_s8_storm_kraken.png",
       "width": 64,
       "height": 40,
-      "uniqueColors": 16,
+      "uniqueColors": 14,
       "semiAlphaPixels": 0,
       "forbiddenMagenta": 0,
       "orphans": 0,
-      "tinyCompFrac": 0.172,
-      "tinyPxFrac": 0.0129,
-      "sourceSha256": "81cc1943180a21f80320d02f7d4ab92b3ce1f9ea2d532713801beb05ccd2cf23",
-      "outputSha256": "a238bbf7bd3c4895607485d4a375efcbfb4375d53c9edcc5f80b3b82766de5f1"
+      "tinyCompFrac": 0.1736,
+      "tinyPxFrac": 0.0191,
+      "sourceSha256": "0fa7bf5f7ee896784104bb7be5385f91d2f3fccd2a6195c53d5b27eb789a4234",
+      "outputSha256": "35d72e06a07d0e64bc1a2f730bc9c184c6ef410d8a152ccc57dc20b2ccf8923c"
     },
     {
       "bossId": "boss_s9_aegis_monolith",
