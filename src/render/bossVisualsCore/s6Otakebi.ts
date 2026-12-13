@@ -113,21 +113,46 @@ function v8Jet(legacy: BossJetOverdriveSpec | undefined): BossJetOverdriveSpec |
   };
 }
 
-// ── Overlay (render-only; a function of the frame's boss state plus the remembered phase-change time) ────────────
+// ── Overlay (render-only; pure stateless function of the frame's boss state) ───────────────────────────────────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
-  const existing = POOL[used];
-  const o: BossOverlaySprite = existing ?? { id: sid(id), x, y, layer, alpha, additive, tint };
-  if (existing) {
-    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint;
-  } else {
-    POOL.push(o);
+interface SpriteExtra {
+  readonly rotation?: number;
+  readonly scaleX?: number;
+  readonly scaleY?: number;
+  readonly flashPartId?: string;
+}
+
+const mod = (a: number, n: number): number => ((a % n) + n) % n;
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+const a01 = (v: number): number => Math.round(clamp01(v) * 1000) / 1000;
+
+function pushSprite(
+  out: BossOverlaySprite[],
+  id: string,
+  x: number,
+  y: number,
+  layer: BossOverlayLayer,
+  alpha = 1,
+  additive = false,
+  tint = 0xffffff,
+  extra?: SpriteExtra,
+): void {
+  const sprite: BossOverlaySprite = {
+    id: sid(id),
+    x: Math.round(x),
+    y: Math.round(y),
+    layer,
+    alpha: a01(alpha),
+    additive,
+    tint,
+  };
+  if (extra !== undefined) {
+    if (extra.rotation !== undefined) sprite.rotation = extra.rotation;
+    if (extra.scaleX !== undefined) sprite.scaleX = extra.scaleX;
+    if (extra.scaleY !== undefined) sprite.scaleY = extra.scaleY;
+    if (extra.flashPartId !== undefined) sprite.flashPartId = extra.flashPartId;
   }
-  used++;
-  target.push(o);
+  out.push(sprite);
 }
 
 /** Small deterministic integer hash in [0, 1). */
@@ -137,34 +162,70 @@ function h01(n: number): number {
   v = Math.imul(v, 0x165667b1);
   return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
 }
-const mod = (a: number, n: number): number => ((a % n) + n) % n;
-const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
-const a01 = (v: number): number => Math.round(clamp01(v) * 1000) / 1000;
 
 /** Smoke trail: `n` puffs streaming aft (up-screen) on the slipstream from (x, y), growing through `frames` frames. */
-function trail(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, alpha: number, speed: number, layer: BossOverlayLayer = 'over'): void {
+function trail(
+  out: BossOverlaySprite[],
+  prefix: string,
+  frames: number,
+  x: number,
+  y: number,
+  time: number,
+  n: number,
+  ticksPer: number,
+  seed: number,
+  alpha: number,
+  speed: number,
+  layer: BossOverlayLayer = 'over',
+): void {
   const life = frames * ticksPer;
   for (let i = 0; i < n; i++) {
-    const age = mod(time + (i * life) / n + seed * 7, life);
+    const raw = time + (i * life) / n + seed * 7;
+    const age = mod(raw, life);
     const k = Math.min(frames - 1, Math.floor(age / ticksPer));
-    const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + (j - 0.5) * 3 + age * 0.05), Math.round(y - age * speed), layer, a01(alpha * (k >= frames - 2 ? 0.7 : 1)));
+    const j = h01(seed * 31 + i + Math.floor(raw / life) * 13);
+    pushSprite(out, `${prefix}_${k}`, x + (j - 0.5) * 3 + age * 0.05, y - age * speed, layer, alpha * (k >= frames - 2 ? 0.7 : 1));
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
+function fire(
+  out: BossOverlaySprite[],
+  x: number,
+  y: number,
+  time: number,
+  seed: number,
+  big: boolean,
+  layer: BossOverlayLayer = 'over',
+  alpha = 1,
+): void {
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_s6_glow_amber', x, y - 6, 'top', a01(((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha), true);
-  emit(`v8b_s6_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, a01(alpha));
+  pushSprite(out, 'v8b_s6_glow_amber', x, y - 6, 'top', ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
+  pushSprite(out, `v8b_s6_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
 }
 
-function lamp(id: 'red' | 'white' | 'green', x: number, y: number, on: boolean, glow = 1, alpha = 1): void {
+function lamp(
+  out: BossOverlaySprite[],
+  id: 'red' | 'white' | 'green',
+  x: number,
+  y: number,
+  on: boolean,
+  glow = 1,
+  alpha = 1,
+): void {
   if (!on) {
-    emit('v8b_s6_lamp_off', x, y, 'top', alpha);
+    pushSprite(out, 'v8b_s6_lamp_off', x, y, 'top', alpha);
     return;
   }
-  emit(`v8b_s6_lamp_${id}_on`, x, y, 'top', alpha);
-  emit(id === 'red' ? 'v8b_s6_glow_red' : id === 'green' ? 'v8b_s6_glow_green' : 'v8b_s6_glow_lamp', x, y, 'top', a01(0.45 * glow * alpha), true);
+  pushSprite(out, `v8b_s6_lamp_${id}_on`, x, y, 'top', alpha);
+  pushSprite(
+    out,
+    id === 'red' ? 'v8b_s6_glow_red' : id === 'green' ? 'v8b_s6_glow_green' : 'v8b_s6_glow_lamp',
+    x,
+    y,
+    'top',
+    0.45 * glow * alpha,
+    true,
+  );
 }
 
 /**
@@ -185,23 +246,166 @@ export function v8S6EngineStates(phase: number, tier: number, alive: (id: string
   if (tier >= 3) { up(1, 3); up(2, 2); }
   return out;
 }
-const ENGINE_SCRATCH: number[] = [];
-
-// Remembered phase-change time (render memory only: the jet-mode sweep and the hatch slide are animations, not state).
-let seenPhase = -1;
-let phaseStart = -1e9;
-let lastTime = -1e9;
 
 /** Wing sweep frame and progress for the live ship. */
 function sweepFrame(dead: boolean, phase: number, since: number): number {
-  if (dead) return V8_S6_SWEEP_FRAMES - 1;
+  if (dead || phase >= 2) return V8_S6_SWEEP_FRAMES - 1;
   if (phase < 1) return 0;
   return Math.min(V8_S6_SWEEP_FRAMES - 1, Math.floor((since / SWEEP_TICKS) * V8_S6_SWEEP_FRAMES));
 }
 
+/** Detached wing-drone assembly (P2+): blazing thruster plumes, banking shadow & wing-separation spark arcs. */
+function emitDetachedWingDrone(
+  out: BossOverlaySprite[],
+  side: -1 | 1,
+  bx: number,
+  by: number,
+  ang1024: number,
+  sweep: number,
+  sdx: number,
+  sdy: number,
+  t: number,
+  tick: number,
+  pylonId: string,
+): void {
+  const tag = side < 0 ? 'l' : 'r';
+  const idx = side < 0 ? 0 : 1;
+  const wingRot = Math.max(-0.34, Math.min(0.34, Math.sin((ang1024 / 1024) * Math.PI * 2) * 0.24 + bx * 0.0022));
+  const flick = 0.84 + 0.16 * h01(tick * 5 + idx);
+  // Cloud-deck shadow & detached wing-drone airframe at its live `(bx, by)` coordinates
+  pushSprite(out, `v8b_s6_wing_${tag}_${sweep}`, bx + sdx, by + sdy, 'shadow', 0.92, false, 0xffffff, {
+    rotation: wingRot,
+  });
+  pushSprite(out, `v8b_s6_wing_${tag}_${sweep}`, bx, by, 'under', 1, false, 0xffffff, {
+    rotation: wingRot,
+    flashPartId: pylonId,
+  });
+  // Blazing thruster plumes & slipstream contrail trailing behind the detached wing-drone
+  pushSprite(out, `v8b_s6_trail_${(tick >> 1) & 3}`, bx + side * 8, by - 16, 'under', 0.65, false, 0xd8f4ff, {
+    rotation: wingRot,
+  });
+  pushSprite(out, `v8b_s6_flame_jet_${(tick + idx * 2) & 3}`, bx, by - 16, 'under', 0.96, false, 0xffd2a8, {
+    rotation: wingRot,
+    scaleX: 0.82,
+    scaleY: 0.9,
+  });
+  pushSprite(out, `v8b_s6_flame_pod_${(tick + idx) & 3}`, bx + side * 10, by - 14, 'under', 0.95, true, 0x72f2ff, {
+    rotation: wingRot,
+  });
+  pushSprite(out, 'v8b_s6_glow_amber', bx, by - 20, 'under', 0.56 * flick, true, 0xffae4a, {
+    scaleX: 1.1,
+    scaleY: 1.1,
+  });
+  pushSprite(out, 'v8b_s6_glow_blue', bx + side * 6, by - 16, 'top', 0.42 * flick, true, 0x6ceeff);
+  // Wing-separation spark arcs trailing between the sheared hull clamp and the detached wing-drone
+  const rootX = side * (V8_S6_PIVOT[0] - 10);
+  const rootY = V8_S6_PIVOT[1];
+  const cyc = Math.floor(t / 3);
+  pushSprite(out, `v8b_s6_spark_${mod(cyc + idx, 3)}`, rootX, rootY + Math.round((h01(cyc * 7 + idx) - 0.5) * 10), 'top', 0.9, true, 0xffd078);
+  pushSprite(out, 'v8b_s6_glow_amber', rootX, rootY, 'top', 0.34 * flick, true, 0xff9a3c);
+  for (let k = 0; k < 3; k++) {
+    const u = mod((k + 0.5) / 3 + t * 0.04, 1);
+    const sx = rootX + (bx - side * 8 - rootX) * u + Math.round((h01(cyc * 11 + k + idx * 5) - 0.5) * 6);
+    const sy = rootY + (by - rootY) * u + Math.round((h01(cyc * 13 + k + idx * 5) - 0.5) * 6);
+    pushSprite(out, `v8b_s6_spark_${mod(cyc + k + idx, 3)}`, sx, sy, 'top', 0.82 * (1 - u * 0.35), true, k === 1 ? 0x78f4ff : 0xffc864);
+  }
+  lamp(out, side < 0 ? 'red' : 'green', bx + side * 12, by + 6, true, 1.05);
+}
+
+/** P3 supersonic interceptor fold, roaring crimson-cyan afterburners & upward slipstream trails on below-overtake. */
+function emitInterceptorOverdrive(
+  out: BossOverlaySprite[],
+  t: number,
+  tick: number,
+  foldT: number,
+  belowOvertake: boolean,
+): void {
+  const pulse = 0.5 + 0.5 * Math.sin((t * Math.PI) / 8);
+  const flick = 0.86 + 0.14 * h01(tick * 7 + 19);
+  // Folded supersonic interceptor dorsal spearhead fairing compressing the silhouette smoothly
+  pushSprite(out, 'v8b_s6_piece_crown_0', 0, -20 + Math.round(14 * foldT), 'over', 0.72 * foldT, false, 0xcce8ff, {
+    scaleX: 1 - 0.24 * foldT,
+    scaleY: 1 + 0.26 * foldT,
+    flashPartId: `${ID}_core`,
+  });
+  pushSprite(out, 'v8b_s6_glow_blue', 0, 12, 'top', (0.28 + 0.22 * pulse) * foldT, true, 0x62f0ff, {
+    scaleX: 0.9,
+    scaleY: 1.85,
+  });
+  // Twin + centerline roaring crimson-cyan afterburners
+  const nozzles: readonly (readonly [number, number, number])[] = [
+    [-64, -40, 0.95],
+    [0, -48, 1.15],
+    [64, -40, 0.95],
+  ];
+  for (let i = 0; i < nozzles.length; i++) {
+    const [nx, ny, sc] = nozzles[i]!;
+    pushSprite(out, `v8b_s6_flame_jet_${(tick + i * 2) & 3}`, nx, ny, 'under', 0.94 * flick, true, 0xff5538, {
+      scaleX: sc * 1.1,
+      scaleY: sc * (1.2 + 0.2 * pulse),
+    });
+    pushSprite(out, `v8b_s6_flame_pod_${(tick + i) & 3}`, nx, ny - 2, 'under', 0.92 * flick, true, 0x62f4ff, {
+      scaleX: sc * 1.0,
+      scaleY: sc * (1.15 + 0.15 * pulse),
+    });
+    pushSprite(out, 'v8b_s6_glow_red', nx, ny - 6, 'top', 0.45 * flick, true, 0xff5840, {
+      scaleX: 1.25 * sc,
+      scaleY: 1.25 * sc,
+    });
+    pushSprite(out, 'v8b_s6_glow_blue', nx, ny - 10, 'top', 0.42 * flick, true, 0x64f2ff, {
+      scaleX: 1.05 * sc,
+      scaleY: 1.15 * sc,
+    });
+  }
+  // Below-player upward overtake (`y > 200`): downward-blasting crimson-cyan boosters & upward slipstream trails!
+  if (belowOvertake) {
+    const aftPorts: readonly (readonly [number, number, number])[] = [
+      [-52, 42, 0.95],
+      [0, 58, 1.22],
+      [52, 42, 0.95],
+    ];
+    for (let i = 0; i < aftPorts.length; i++) {
+      const [ax, ay, sc] = aftPorts[i]!;
+      pushSprite(out, `v8b_s6_flame_jet_${(tick + i) & 3}`, ax, ay, 'under', 0.96 * flick, true, 0xff5236, {
+        rotation: Math.PI,
+        scaleX: sc * 1.15,
+        scaleY: sc * (1.3 + 0.2 * pulse),
+      });
+      pushSprite(out, `v8b_s6_flame_pod_${(tick + i * 2) & 3}`, ax, ay + 2, 'under', 0.95 * flick, true, 0x68f6ff, {
+        rotation: Math.PI,
+        scaleX: sc,
+        scaleY: sc * 1.2,
+      });
+      pushSprite(out, 'v8b_s6_glow_red', ax, ay + 6, 'top', 0.52 * flick, true, 0xff5236, {
+        scaleX: 1.35 * sc,
+        scaleY: 1.35 * sc,
+      });
+      pushSprite(out, 'v8b_s6_glow_core', ax, ay + 4, 'top', 0.32 + 0.22 * pulse, true, 0x6af6ff, {
+        scaleX: 0.72 * sc,
+        scaleY: 0.72 * sc,
+      });
+    }
+    // Supersonic upward slipstream trails streaming down-screen behind the overtaking interceptor
+    for (const sx of [-72, -34, 34, 72] as const) {
+      pushSprite(out, `v8b_s6_trail_${mod((tick >> 1) + (sx > 0 ? 2 : 0), 4)}`, sx, 38, 'over', 0.82, true, 0x72f6ff, {
+        rotation: Math.PI,
+        scaleX: 1.15,
+        scaleY: 1.35,
+      });
+    }
+    // Mach vapor collar clouds peeling off the nose during the upward surge
+    for (const side of [-1, 1] as const) {
+      const phaseCloud = mod(t * 2.2 + (side > 0 ? 18 : 0), 36);
+      const cFrame = Math.min(3, Math.floor(phaseCloud / 9));
+      pushSprite(out, `v8b_s6_cloud_${cFrame}`, side * (22 + phaseCloud * 0.7), -28 + phaseCloud * 2.4, 'top', 0.44 * (1 - phaseCloud / 36), true, 0xc4f4ff, {
+        scaleX: 0.78,
+        scaleY: 0.78,
+      });
+    }
+  }
+}
+
 export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
@@ -210,14 +414,23 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const entering = !dead && s.entryTicksLeft > 0;
   const split = dead && age >= HULK_AGE;
 
-  if (t < lastTime - 1 || (!dead && s.phaseIndex < seenPhase)) { seenPhase = -1; phaseStart = -1e9; }
-  lastTime = t;
-  if (!dead && s.phaseIndex !== seenPhase) { seenPhase = s.phaseIndex; phaseStart = t; }
-  const since = dead ? 1e9 : t - phaseStart;
+  // Pure stateless phase-elapsed timing: uses sim `phaseTicks` in gameplay, deterministic cycle fallback in headless tests
+  const since = dead ? 1e9 : s.phaseTicks !== undefined ? s.phaseTicks : mod(t, 64);
   const jet = dead || s.phaseIndex >= 1;
+  const overdrive = !dead && s.phaseIndex >= 2;
+  const foldT = overdrive ? (s.phaseTicks !== undefined ? clamp01(s.phaseTicks / 24) : 1) : 0;
+  const belowOvertake = overdrive && (s.y ?? 90) > 200;
   const sweep = sweepFrame(dead, s.phaseIndex, since);
   const [podX, podY] = V8_S6_PODS[sweep]!;
   const wreckTint = dead ? (age >= 68 && age < HULK_AGE ? 0xfff0cc : 0xb8b2a8) : 0xffffff;
+
+  // Read Boss Rig v2 independent wing-drone poses (`body 1` = Port Wing-Drone, `body 2` = Starboard Wing-Drone)
+  const rawWingL = s.bodyPose?.(1);
+  const rawWingR = s.bodyPose?.(2);
+  const wingDrones = [
+    { side: -1 as const, bx: rawWingL ? rawWingL[0] : 0, by: rawWingL ? rawWingL[1] : 0, ang: rawWingL ? rawWingL[2] : 0, pylonId: PYLONS[0] },
+    { side: 1 as const, bx: rawWingR ? rawWingR[0] : 0, by: rawWingR ? rawWingR[1] : 0, ang: rawWingR ? rawWingR[2] : 0, pylonId: PYLONS[1] },
+  ] as const;
 
   // ── Altitude: on entry the shadow sweeps in from far away across the cloud deck while the ship descends; it
   //    breathes gently in flight and closes in as the burning wreck loses height.
@@ -228,60 +441,87 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const bobY = dead ? 0 : Math.round(1.8 * Math.sin(t / 64 + 1));
   const sdx = Math.round(V8_S6_FLY_SHADOW[0] * far * (1 - descend)) + bobX;
   const sdy = Math.round(V8_S6_FLY_SHADOW[1] * far * (1 - descend)) + bobY;
-  const engines = v8S6EngineStates(dead ? 2 : s.phaseIndex, tier, dead ? () => false : s.partAlive, ENGINE_SCRATCH);
+  const engines = v8S6EngineStates(dead ? 2 : s.phaseIndex, tier, dead ? () => false : s.partAlive, [0, 0, 0, 0]);
 
   if (!split) {
-    emit('v8b_s6_hull', sdx, sdy, 'shadow', 0.95);
-    for (const side of [-1, 1] as const) {
-      emit(`v8b_s6_wing_${side < 0 ? 'l' : 'r'}_${sweep}`, side * V8_S6_PIVOT[0] + sdx, V8_S6_PIVOT[1] + sdy, 'shadow', 0.95);
-    }
+    const hullShadowExtra: SpriteExtra | undefined = overdrive
+      ? { scaleX: 1 - 0.22 * foldT, scaleY: 1 + 0.12 * foldT }
+      : undefined;
+    pushSprite(out, 'v8b_s6_hull', sdx, sdy, 'shadow', 0.95, false, 0xffffff, hullShadowExtra);
 
-    // ── Under the hull: contrails off the wingtip pods, booster flames, the outer wings, the boom thrusters
-    for (const side of [-1, 1] as const) {
-      const px = side * podX, py = podY;
+    // ── Outer wings: attached (sweeping & folding in P3) OR detached wing-drones at live `(bx, by)` coordinates!
+    for (let i = 0; i < wingDrones.length; i++) {
+      const w = wingDrones[i]!;
+      const side = w.side;
+      const detached = !dead && s.phaseIndex >= 1 && (Math.abs(w.bx) > 4 || Math.abs(w.by) > 4);
+      if (detached) {
+        emitDetachedWingDrone(out, side, w.bx, w.by, w.ang, sweep, sdx, sdy, t, tick, w.pylonId);
+        continue;
+      }
+      const inward = overdrive ? Math.round(24 * foldT) : 0;
+      const wingX = side * (V8_S6_PIVOT[0] - inward);
+      const wingY = V8_S6_PIVOT[1] - (overdrive ? Math.round(8 * foldT) : 0);
+      const foldExtra: SpriteExtra | undefined = overdrive
+        ? {
+            rotation: side * (-0.18 * foldT),
+            scaleX: 1 - 0.22 * foldT,
+            scaleY: 1 + 0.14 * foldT,
+          }
+        : undefined;
+      pushSprite(out, `v8b_s6_wing_${side < 0 ? 'l' : 'r'}_${sweep}`, wingX + sdx, wingY + sdy, 'shadow', 0.95, false, 0xffffff, foldExtra);
+      // ── Under the hull: contrails off the wingtip pods, booster flames, the outer wings
+      const px = side * (podX - inward);
+      const py = podY - (overdrive ? Math.round(6 * foldT) : 0);
       const pod = engines[side < 0 ? 2 : 3]!;
-      if (!dead) emit(`v8b_s6_trail_${(tick >> 1) & 3}`, px, py + V8_S6_POD_AFT - 1, 'under', entering ? 0.7 : 0.45);
+      if (!dead) pushSprite(out, `v8b_s6_trail_${(tick >> 1) & 3}`, px, py + V8_S6_POD_AFT - 1, 'under', entering ? 0.7 : 0.45);
       if (jet && sweep === V8_S6_SWEEP_FRAMES - 1 && !dead && pod < 2) {
         const cough = pod === 1 && h01(Math.floor(t / 4) * 3 + side) < 0.45;
-        if (!cough) emit(`v8b_s6_flame_${pod ? 'sick' : 'pod'}_${(tick + (side > 0 ? 2 : 0)) & 3}`, px, py + V8_S6_POD_AFT, 'under', 0.95);
+        if (!cough) pushSprite(out, `v8b_s6_flame_${pod ? 'sick' : 'pod'}_${(tick + (side > 0 ? 2 : 0)) & 3}`, px, py + V8_S6_POD_AFT, 'under', 0.95);
       }
-      emit(`v8b_s6_wing_${side < 0 ? 'l' : 'r'}_${sweep}`, side * V8_S6_PIVOT[0], V8_S6_PIVOT[1], 'under', 1, false, wreckTint);
+      pushSprite(out, `v8b_s6_wing_${side < 0 ? 'l' : 'r'}_${sweep}`, wingX, wingY, 'under', 1, false, wreckTint, foldExtra);
     }
+
+    // ── Boom thrusters
     for (let i = 0; i < 2; i++) {
       const [x, y] = V8_S6_BOOMS[i]!;
       const st = engines[i]!;
       const flick = 0.85 + 0.15 * h01(tick * 3 + i);
       if (dead) {
         // dying engines cough a few last tongues of flame before they die
-        if (age < 40 && h01(Math.floor(t / 3) * 5 + i) < 0.5 - age / 100) emit(`v8b_s6_flame_sick_${(tick + i) & 3}`, x, y, 'under', 0.9);
+        if (age < 40 && h01(Math.floor(t / 3) * 5 + i) < 0.5 - age / 100) pushSprite(out, `v8b_s6_flame_sick_${(tick + i) & 3}`, x, y, 'under', 0.9);
         continue;
       }
       if (st >= 3) {
-        if (h01(Math.floor(t / 5) * 7 + i) < 0.18) emit(`v8b_s6_flame_sick_${(tick + i) & 3}`, x, y, 'under', 0.7);
+        if (h01(Math.floor(t / 5) * 7 + i) < 0.18) pushSprite(out, `v8b_s6_flame_sick_${(tick + i) & 3}`, x, y, 'under', 0.7);
         continue;
       }
       if (st === 2 && h01(Math.floor(t / 3) * 11 + i) < 0.4) {
-        emit(`v8b_s6_flame_sick_${(tick + i) & 3}`, x, y, 'under', 0.9);
+        pushSprite(out, `v8b_s6_flame_sick_${(tick + i) & 3}`, x, y, 'under', 0.9);
         continue;
       }
       if (jet) {
         // jet mode: long afterburners; a flare as they light during the transformation
-        const flare = since < SWEEP_TICKS + 12 ? 1 - since / (SWEEP_TICKS + 12) : 0;
-        emit(`v8b_s6_flame_jet_${(tick + i * 2) & 3}`, x, y, 'under', 0.97);
-        emit('v8b_s6_glow_amber', x, y - 6, 'under', a01((0.42 + 0.5 * flare) * flick), true);
+        const flare = s.phaseIndex === 1 && since < SWEEP_TICKS + 12 ? 1 - since / (SWEEP_TICKS + 12) : 0;
+        pushSprite(out, `v8b_s6_flame_jet_${(tick + i * 2) & 3}`, x, y, 'under', 0.97);
+        pushSprite(out, 'v8b_s6_glow_amber', x, y - 6, 'under', (0.42 + 0.5 * flare) * flick, true);
       } else {
-        emit(`v8b_s6_flame_cruise_${(tick + i * 2) & 3}`, x, y, 'under', 0.95);
-        emit('v8b_s6_glow_blue', x, y - 4, 'under', a01(0.38 * flick), true);
+        pushSprite(out, `v8b_s6_flame_cruise_${(tick + i * 2) & 3}`, x, y, 'under', 0.95);
+        pushSprite(out, 'v8b_s6_glow_blue', x, y - 4, 'under', 0.38 * flick, true);
       }
     }
 
+    // ── P3 jet-overdrive supersonic interceptor posture, crimson-cyan afterburners & below-overtake slipstreams
+    if (overdrive) {
+      emitInterceptorOverdrive(out, t, tick, foldT, belowOvertake);
+    }
+
     // ── Pylon deck hatches slide open as the pylons unfold for phase 2
-    if (!dead && s.phaseIndex >= 1 && since < HATCH_TICKS) {
+    if (!dead && s.phaseIndex === 1 && since < HATCH_TICKS) {
       const open = Math.round((since / HATCH_TICKS) * 11);
       const a = since > HATCH_TICKS - 6 ? (HATCH_TICKS - since) / 6 : 1;
       for (const [px, py] of PYLON_SOCKETS) {
-        emit('v8b_s6_hatch_l', px - open, py, 'top', a01(a));
-        emit('v8b_s6_hatch_r', px + open, py, 'top', a01(a));
+        pushSprite(out, 'v8b_s6_hatch_l', px - open, py, 'top', a);
+        pushSprite(out, 'v8b_s6_hatch_r', px + open, py, 'top', a);
       }
     }
 
@@ -291,62 +531,74 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const st = dead ? 3 : engines[i]!;
       if (st === 0) continue;
       if (st === 3) {
-        fire(x + (i ? 2 : -2), BOOM_FIRE_Y + 4, t, i, true, 'over', 1);
-        trail('v8b_s6_bigsoot', 6, x, BOOM_FIRE_Y - 6, t, 6, 5, 10 + i, 0.9, 1.4);
+        fire(out, x + (i ? 2 : -2), BOOM_FIRE_Y + 4, t, i, true, 'over', 1);
+        trail(out, 'v8b_s6_bigsoot', 6, x, BOOM_FIRE_Y - 6, t, 6, 5, 10 + i, 0.9, 1.4);
       } else if (st === 2) {
-        trail('v8b_s6_soot', 6, x + (i ? 3 : -3), BOOM_FIRE_Y, t, 5, 5, 20 + i, 0.85, 1.3);
+        trail(out, 'v8b_s6_soot', 6, x + (i ? 3 : -3), BOOM_FIRE_Y, t, 5, 5, 20 + i, 0.85, 1.3);
       } else {
-        trail('v8b_s6_smoke', 6, x + (i ? 4 : -4), BOOM_FIRE_Y, t, 4, 5, 30 + i, 0.6, 1.3);
+        trail(out, 'v8b_s6_smoke', 6, x + (i ? 4 : -4), BOOM_FIRE_Y, t, 4, 5, 30 + i, 0.6, 1.3);
       }
     }
     for (let i = 0; i < 2; i++) {
-      const side = i ? 1 : -1;
+      const w = wingDrones[i]!;
+      const side = w.side;
       if (!jet || engines[2 + i]! < 2 || dead) continue;
-      trail('v8b_s6_smoke', 6, side * podX, podY + V8_S6_POD_AFT, t, 3, 6, 40 + i, 0.6, 1.2, 'under');
+      const detached = s.phaseIndex >= 1 && (Math.abs(w.bx) > 4 || Math.abs(w.by) > 4);
+      const sx = detached ? w.bx : side * podX;
+      const sy = detached ? w.by - 14 : podY + V8_S6_POD_AFT;
+      trail(out, 'v8b_s6_smoke', 6, sx, sy, t, 3, 6, 40 + i, 0.6, 1.2, 'under');
     }
     // destroyed batteries smoulder in their torn barbettes
     if (!dead) {
       for (let i = 0; i < BATTERIES.length; i++) {
         const [id, x, y] = BATTERIES[i]!;
         if (s.partAlive(id)) continue;
-        trail('v8b_s6_soot', 6, x + 1, y - 6, t, 2, 7, 70 + i, 0.8, 1.2);
-        if (i < 2) fire(x - 2, y + 1, t, 80 + i, false);
+        trail(out, 'v8b_s6_soot', 6, x + 1, y - 6, t, 2, 7, 70 + i, 0.8, 1.2);
+        if (i < 2) fire(out, x - 2, y + 1, t, 80 + i, false);
       }
       for (let i = 0; i < 2; i++) {
         if (s.phaseIndex < 1 || s.partAlive(PYLONS[i]!)) continue;
         const [x, y] = PYLON_SOCKETS[i]!;
-        trail('v8b_s6_soot', 6, x, y - 6, t, 2, 7, 90 + i, 0.8, 1.2);
+        trail(out, 'v8b_s6_soot', 6, x, y - 6, t, 2, 7, 90 + i, 0.8, 1.2);
       }
     }
     // torn armour: tier-2 tears stream smoke, two tier-3 tears burn and the citadel fissure smokes
     for (let i = 0; i < V8_S6_DAMAGE_SPOTS.length; i++) {
       const [x, y, , k] = V8_S6_DAMAGE_SPOTS[i]!;
       if (k > tier || k < 2) continue;
-      if (k === 3 && (i === 7 || i === 9)) fire(x, y + 2, t, 40 + i, i === 7);
-      trail(k === 3 ? 'v8b_s6_soot' : 'v8b_s6_smoke', 6, x, y - 3, t, 1, 8, 50 + i, 0.7, 1.1);
+      if (k === 3 && (i === 7 || i === 9)) fire(out, x, y + 2, t, 40 + i, i === 7);
+      trail(out, k === 3 ? 'v8b_s6_soot' : 'v8b_s6_smoke', 6, x, y - 3, t, 1, 8, 50 + i, 0.7, 1.1);
     }
 
     // ── The core: hot light leaking through the shut shutters; blazing and pulsing fast in the overdrive
     if (!dead) {
-      if (s.phaseIndex >= 2) emit('v8b_s6_glow_core', 0, 0, 'top', a01(0.3 + 0.22 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 9))), true);
-      else emit('v8b_s6_glow_amber', 0, 0, 'top', a01(0.16 + 0.1 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 24))), true);
+      if (s.phaseIndex >= 2) pushSprite(out, 'v8b_s6_glow_core', 0, 0, 'top', 0.3 + 0.22 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 9)), true, 0xffffff, { flashPartId: `${ID}_core` });
+      else pushSprite(out, 'v8b_s6_glow_amber', 0, 0, 'top', 0.16 + 0.1 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 24)), true);
       // the pylon emitters charge
       if (s.phaseIndex >= 1) {
         for (let i = 0; i < 2; i++) {
           if (!s.partAlive(PYLONS[i]!)) continue;
           const [x, y] = PYLON_SOCKETS[i]!;
-          emit('v8b_s6_glow_amber', x, y - 6, 'top', a01(0.3 + 0.2 * (0.5 + 0.5 * Math.sin(t / 5 + i * 2))), true);
+          const pInfo = s.partInfo?.(PYLONS[i]!);
+          const px = pInfo ? pInfo.dx : x;
+          const py = pInfo ? pInfo.dy : y;
+          pushSprite(out, 'v8b_s6_glow_amber', px, py - 6, 'top', 0.3 + 0.2 * (0.5 + 0.5 * Math.sin(t / 5 + i * 2)), true, 0xffffff, {
+            flashPartId: PYLONS[i]!,
+          });
         }
       }
     }
 
-    // ── Lamps: red port / green starboard on the pod noses, the citadel beacon and the bow light; frantic on entry
+    // ── Lamps: red port / green starboard on the pod noses (when attached), the citadel beacon and the bow light
     if (!dead) {
       const fast = (t % 10) < 5;
-      lamp('red', -podX, podY + V8_S6_POD_FORE - 1, entering ? fast : true, entering ? 1.5 : 0.8);
-      lamp('green', podX, podY + V8_S6_POD_FORE - 1, entering ? !fast : true, entering ? 1.5 : 0.8);
-      lamp('red', V8_S6_BEACON[0], V8_S6_BEACON[1], entering ? fast : (t % 48) < 10, 1.3);
-      lamp('white', V8_S6_BOW[0], V8_S6_BOW[1], (t + 15) % 70 < 35, 0.7);
+      const inward = overdrive ? Math.round(24 * foldT) : 0;
+      const leftDetached = s.phaseIndex >= 1 && (Math.abs(wingDrones[0].bx) > 4 || Math.abs(wingDrones[0].by) > 4);
+      const rightDetached = s.phaseIndex >= 1 && (Math.abs(wingDrones[1].bx) > 4 || Math.abs(wingDrones[1].by) > 4);
+      if (!leftDetached) lamp(out, 'red', -(podX - inward), podY + V8_S6_POD_FORE - 1, entering ? fast : true, entering ? 1.5 : 0.8);
+      if (!rightDetached) lamp(out, 'green', podX - inward, podY + V8_S6_POD_FORE - 1, entering ? !fast : true, entering ? 1.5 : 0.8);
+      lamp(out, 'red', V8_S6_BEACON[0], V8_S6_BEACON[1], entering ? fast : (t % 48) < 10, 1.3);
+      lamp(out, 'white', V8_S6_BOW[0], V8_S6_BOW[1], (t + 15) % 70 < 35, 0.7);
     }
 
     // ── Entrance: it breaks down through a cloud bank, the puffs tearing apart and thinning as it emerges
@@ -357,7 +609,7 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         const spread = 1 + (1 - e) * 1.6;
         const x = Math.round(Math.cos(ang) * (34 + (i % 3) * 22) * spread);
         const y = Math.round(Math.sin(ang) * (26 + (i % 2) * 18) * spread + 10);
-        emit(`v8b_s6_cloud_${3 - (i % 3)}`, x, y, 'top', a01(a * (0.75 + 0.25 * h01(i))));
+        pushSprite(out, `v8b_s6_cloud_${3 - (i % 3)}`, x, y, 'top', a * (0.75 + 0.25 * h01(i)));
       }
     }
 
@@ -365,13 +617,13 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     if (dead) {
       const cyc = Math.floor(t / 4);
       if (age > 24) for (const side of [-1, 1] as const) {
-        if (h01(cyc * 3 + side) < 0.7) emit(`v8b_s6_spark_${mod(cyc + side, 3)}`, side * 70 + Math.round((h01(cyc * 5 + side) - 0.5) * 6), Math.round((h01(cyc * 7 + side) - 0.5) * 60), 'top');
-        if (age > 56) fire(side * 70, 10 - (side > 0 ? 10 : 0), t, 90 + side, true, 'top');
+        if (h01(cyc * 3 + side) < 0.7) pushSprite(out, `v8b_s6_spark_${mod(cyc + side, 3)}`, side * 70 + Math.round((h01(cyc * 5 + side) - 0.5) * 6), Math.round((h01(cyc * 7 + side) - 0.5) * 60), 'top');
+        if (age > 56) fire(out, side * 70, 10 - (side > 0 ? 10 : 0), t, 90 + side, true, 'top');
       }
-      if (age > 40) fire(4, -40, t, 95, true, 'top');
+      if (age > 40) fire(out, 4, -40, t, 95, true, 'top');
       for (let i = 0; i < 3; i++) {
         const u = mod(t * 2 + i * 23, 70);
-        emit(`v8b_s6_debris_${(i + cyc) & 3}`, Math.round((h01(i * 17 + Math.floor((t * 2 + i * 23) / 70)) - 0.5) * 220), Math.round(-u), 'top');
+        pushSprite(out, `v8b_s6_debris_${(i + cyc) & 3}`, Math.round((h01(i * 17 + Math.floor((t * 2 + i * 23) / 70)) - 0.5) * 220), Math.round(-u), 'top');
       }
     }
   } else {
@@ -381,7 +633,7 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const u = age - HULK_AGE;
     const fall = clamp01(u / 60);
     const hulkA = age <= 125 ? 1 : age >= 155 ? 0 : (155 - age) / 30;
-    emit('v8b_s6_wreck_sh', Math.round(sdx * (1 - fall) + 6 * fall), Math.round(sdy * (1 - fall) + 10 * fall), 'shadow', a01(0.95 * hulkA));
+    pushSprite(out, 'v8b_s6_wreck_sh', Math.round(sdx * (1 - fall) + 6 * fall), Math.round(sdy * (1 - fall) + 10 * fall), 'shadow', 0.95 * hulkA);
     for (let p = 0; p < V8_S6_PIECES.length; p++) {
       const [name, cx, cy] = V8_S6_PIECES[p]!;
       const side = name === 'booml' ? -1 : name === 'boomr' ? 1 : 0;
@@ -394,16 +646,16 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (u < sink) {
         const g = 1 - u / sink;
         const k = Math.min(3, Math.floor(u / 9));
-        emit(`v8b_s6_piece_${name}_${k}`, px + Math.round(sdx * g), py + Math.round(sdy * g), 'shadow', 0.95);
-        emit(`v8b_s6_piece_${name}_${k}`, px, py, 'under');
-        fire(px - side * 12, py + 6, t, 100 + p, true, 'under');
-        trail('v8b_s6_bigsoot', 6, px - side * 10, py - 8, t, 3, 6, 110 + p, 0.9, 1.0, 'under');
+        pushSprite(out, `v8b_s6_piece_${name}_${k}`, px + Math.round(sdx * g), py + Math.round(sdy * g), 'shadow', 0.95);
+        pushSprite(out, `v8b_s6_piece_${name}_${k}`, px, py, 'under');
+        fire(out, px - side * 12, py + 6, t, 100 + p, true, 'under');
+        trail(out, 'v8b_s6_bigsoot', 6, px - side * 10, py - 8, t, 3, 6, 110 + p, 0.9, 1.0, 'under');
       }
       // the cloud deck swallows it
       if (u > sink - 14 && u < sink + 34) {
         const w = clamp01((u - (sink - 14)) / 12) * clamp01((sink + 34 - u) / 18);
         for (let c = 0; c < 3; c++) {
-          emit(`v8b_s6_cloud_${c === 0 ? 3 : 2 - (c & 1)}`, px + (c - 1) * 14 + Math.round(h01(p * 9 + c) * 6), py + 4 + (c === 1 ? -8 : 2), 'top', a01(w));
+          pushSprite(out, `v8b_s6_cloud_${c === 0 ? 3 : 2 - (c & 1)}`, px + (c - 1) * 14 + Math.round(h01(p * 9 + c) * 6), py + 4 + (c === 1 ? -8 : 2), 'top', w);
         }
       }
     }
@@ -411,8 +663,8 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     const spots: readonly (readonly [number, number])[] = [[-30, 20], [24, -14], [0, 36], [-14, -40], [44, 18], [-50, -20]];
     for (let i = 0; i < spots.length; i++) {
       const [x, y] = spots[i]!;
-      fire(x, y, t, 120 + i, i % 2 === 0, 'top', hulkA);
-      if (i % 2 === 0) trail('v8b_s6_bigsoot', 6, x + 2, y - 8, t, 2, 7, 130 + i, 0.9 * hulkA, 1.0, 'top');
+      fire(out, x, y, t, 120 + i, i % 2 === 0, 'top', hulkA);
+      if (i % 2 === 0) trail(out, 'v8b_s6_bigsoot', 6, x + 2, y - 8, t, 2, 7, 130 + i, 0.9 * hulkA, 1.0, 'top');
     }
     // ...and sinks into the cloud deck as it fades
     if (age > 108) {
@@ -420,13 +672,12 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       for (let c = 0; c < 7; c++) {
         const x = Math.round((c - 3) * 22 + (h01(c * 13) - 0.5) * 10);
         const y = Math.round(30 + Math.abs(c - 3) * -6 + (h01(c * 7) - 0.5) * 12);
-        emit(`v8b_s6_cloud_${c % 2 ? 3 : 2}`, x, y, 'top', a01(w));
+        pushSprite(out, `v8b_s6_cloud_${c % 2 ? 3 : 2}`, x, y, 'top', w);
       }
     }
     const cyc = Math.floor(t / 5);
-    if (h01(cyc + 77) < 0.5 * hulkA) emit(`v8b_s6_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 100), Math.round((h01(cyc * 11) - 0.5) * 120), 'top', a01(hulkA));
+    if (h01(cyc + 77) < 0.5 * hulkA) pushSprite(out, `v8b_s6_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 100), Math.round((h01(cyc * 11) - 0.5) * 120), 'top', hulkA);
   }
-  target = [];
 }
 
 // ── Install: v0.8 sky-dreadnought data ─────────────────────────────────────────────────────────────────────────────
