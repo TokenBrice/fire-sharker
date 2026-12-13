@@ -71,7 +71,6 @@ export const PENDING_OVERHAUL_ALLOWLIST: ReadonlySet<BossId> = new Set<BossId>([
   'boss_s4_twin_leviathan',
   'boss_s5_cryo_carrier',
   'boss_s6_otakebi',
-  'boss_s10_crimson_sovereign',
 ]);
 
 function isCoreBossId(id: BossId): boolean {

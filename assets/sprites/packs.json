@@ -148,11 +148,9 @@
       "s2-ground",
       "s2-air",
       "c-fort",
-      "c-rail",
-      "c-seaair",
-      "c-small",
       "core-s10-boss",
-      "core_s10-landmarks"
+      "core_s10-landmarks",
+      "core-s10-units"
     ],
     "classic_s1": [
       "s2-ground",
