@@ -1,0 +1,122 @@
+{
+ "version": 1,
+ "generator": "tools/spritegen/buildCoreS10Landmarks.ts v1 (Track L)",
+ "image": "landmarks.png",
+ "imageSha256": "051b3408adda5e357882b86b98e3eed61e777f8939bc46923e1a29985f06314d",
+ "sprites": [
+  {
+   "id": "v8p_lm_cs10_command_spire",
+   "x": 2,
+   "y": 2,
+   "w": 47,
+   "h": 52,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s10",
+    "command_spire"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs10_thruster_cowling",
+   "x": 51,
+   "y": 2,
+   "w": 35,
+   "h": 38,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s10",
+    "thruster_cowling"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs10_crimson_banner_bay",
+   "x": 88,
+   "y": 2,
+   "w": 36,
+   "h": 37,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s10",
+    "crimson_banner_bay"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs10_solar_vane",
+   "x": 126,
+   "y": 2,
+   "w": 40,
+   "h": 33,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s10",
+    "solar_vane"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs10_reactor_skylight",
+   "x": 168,
+   "y": 2,
+   "w": 36,
+   "h": 38,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s10",
+    "reactor_skylight"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs10_catapult_tower",
+   "x": 206,
+   "y": 2,
+   "w": 32,
+   "h": 44,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s10",
+    "catapult_tower"
+   ]
+  }
+ ]
+}

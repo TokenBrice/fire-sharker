@@ -1,0 +1,122 @@
+{
+ "version": 1,
+ "generator": "tools/spritegen/buildCoreS9Landmarks.ts v1 (Track L)",
+ "image": "landmarks.png",
+ "imageSha256": "de6cad919594135dab3e0c5c0d199b72e4e5046dc4e87fec2ab4c39ce2d9de1f",
+ "sprites": [
+  {
+   "id": "v8p_lm_cs9_signal_gantry",
+   "x": 2,
+   "y": 2,
+   "w": 37,
+   "h": 29,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 14,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s9",
+    "signal_gantry"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs9_armored_vent",
+   "x": 41,
+   "y": 2,
+   "w": 32,
+   "h": 35,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 12,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s9",
+    "armored_vent"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs9_switch_house",
+   "x": 75,
+   "y": 2,
+   "w": 34,
+   "h": 36,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s9",
+    "switch_house"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs9_blast_pylon",
+   "x": 111,
+   "y": 2,
+   "w": 32,
+   "h": 40,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 12,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s9",
+    "blast_pylon"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs9_conduit_arch",
+   "x": 145,
+   "y": 2,
+   "w": 37,
+   "h": 31,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 14,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s9",
+    "conduit_arch"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs9_crane_hoist",
+   "x": 184,
+   "y": 2,
+   "w": 34,
+   "h": 34,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s9",
+    "crane_hoist"
+   ]
+  }
+ ]
+}

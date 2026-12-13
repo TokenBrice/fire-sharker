@@ -1,0 +1,8 @@
+{
+  "stage": "core_s10",
+  "note": "Crimson Sovereign. Indigo void through banks of sunrise cumulus. Blackened hull steel, ivory navigation inlays, gold leaf, deep oxide heraldry and hot turbine wells.",
+  "shared": { "black": "#0b0d1a" },
+  "sky": ["#080c21","#101630","#151d40","#1c2851","#273357","#313d60","#3d4465","#574e66","#755c67","#907062","#94745e","#cfa473","#dfb982","#e4ce9c","#e5dfc3"],
+  "hull": ["#131522","#202338","#2d3349","#394255","#495668","#5b686e","#787c74","#b5b498","#d1d1b5","#391522","#5e1c27","#83252b","#9c2b29","#ad3624","#bd301d"],
+  "brass": ["#322027","#503128","#785032","#956833","#b79f56","#d7a961","#e3c989","#e5dfbc","#0d303b","#17565c","#33826a","#b0e3d5","#7e2718","#b23a16","#e5b950"]
+}

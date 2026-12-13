@@ -1,0 +1,122 @@
+{
+ "version": 1,
+ "generator": "tools/spritegen/buildCoreS7Landmarks.ts v1 (Track L)",
+ "image": "landmarks.png",
+ "imageSha256": "8760fbc2fcf19b98b73e0d8080b31c0b074b42f264a2acfeecc7741ee83bce86",
+ "sprites": [
+  {
+   "id": "v8p_lm_cs7_geothermal_vent",
+   "x": 2,
+   "y": 2,
+   "w": 35,
+   "h": 42,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s7",
+    "geothermal_vent"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs7_basalt_monolith",
+   "x": 39,
+   "y": 2,
+   "w": 38,
+   "h": 48,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 7,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s7",
+    "basalt_monolith"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs7_coolant_silo",
+   "x": 79,
+   "y": 2,
+   "w": 33,
+   "h": 40,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s7",
+    "coolant_silo"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs7_seismic_tower",
+   "x": 114,
+   "y": 2,
+   "w": 32,
+   "h": 47,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 14,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s7",
+    "seismic_tower"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs7_lava_crane",
+   "x": 148,
+   "y": 2,
+   "w": 41,
+   "h": 44,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s7",
+    "lava_crane"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs7_pipe_manifold",
+   "x": 191,
+   "y": 2,
+   "w": 38,
+   "h": 30,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s7",
+    "pipe_manifold"
+   ]
+  }
+ ]
+}
