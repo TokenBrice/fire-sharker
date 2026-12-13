@@ -7,8 +7,8 @@ an armored iron-navy and brass mantle (`128×120`) with a shuttered glowing cyan
 blades, open/closed mine-grapplers, maelstrom siphons, and sparking severed stumps).
 
 - **Builder:** `node tools/spritegen/buildCoreS8Boss.ts` (`--check` verifies offline determinism)
-- **Sheet:** `sheet.png` (`83` sprites, `<= 1024×1024`, `pixelScale: 1`, `0` orphans, `0` semi-alpha, `0` forbidden magenta)
-- **SHA-256:** `47da1d6ae4b6cb59c99d94458c12cf36dd248f8ef6ad429e3247992b4b66c900`
+- **Sheet:** `sheet.png` (`89` sprites, `<= 1024×1024`, `pixelScale: 1`, `0` orphans, `0` semi-alpha, `0` forbidden magenta)
+- **SHA-256:** `8dc9dee0274f48ca97ab3376d4dceefe73e32d3389fdacd958451e76e53fa714`
 - **Dossier:** `assets/ui/bosses/dossier_boss_s8_storm_kraken.png` (`64×40`, S1–S6 radar scope + red L-brackets, `<= 16` colors)
 
 ## Pack Sprites

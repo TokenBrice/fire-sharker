@@ -41,7 +41,7 @@ import { pushActiveSlowFields } from './actives';
 import { clearSlowFields, jamTimerAdvances } from './overhaulCore';
 import { applySplineStep, recordFormationEscape, resolveSplinePath, splineBaseSpeedFx } from './timeline';
 import { ACE_AMBUSH_DASH_MULT_FX, ACE_AMBUSH_EXIT_MIN_FX, ACE_LOOP_MIN_SPEED_FX } from './spawnLeadIn';
-import { trophyThermalSlowActive, trophyThermalSlowBpsAt } from './stageMechanics';
+import { segmentHitsSolidWall, trophyThermalSlowActive, trophyThermalSlowBpsAt } from './stageMechanics';
 import { threatRankDef } from './threat';
 import {
   ANCHOR_STATE,
@@ -1187,7 +1187,15 @@ function isBulletOffscreen(b: EnemyBulletSlot): boolean {
 function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number, registry: ContentRegistry): void {
   const bullets = world.pools.enemyBullets;
   const stageWindFx = world.stageWindForceFx;
-  const thermalSlowActive = trophyThermalSlowActive(world);
+  const thermalSlowActive = trophyThermalSlowActive(world, registry);
+  // Solid blast walls are real cover; the per-bullet segment test only runs while a live one exists.
+  let coverLive = false;
+  for (const h of world.pools.hazards) {
+    if (h.active && h.kind === 'solid_wall' && h.telegraphTicks === 0) {
+      coverLive = true;
+      break;
+    }
+  }
   for (let i = 0; i < bullets.length; i++) {
     const b = bullets[i] as EnemyBulletSlot;
     if (!b.active) continue;
@@ -1222,8 +1230,10 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number, regi
       if (absInt(b.vx) <= 4) b.vx = 0;
       if (absInt(b.vy) <= 4) b.vy = 0;
     }
-    // Core V2 returning ordnance: from `returnAfterTicks` the round steers back toward its muzzle at its speed.
-    if (b.returnAfterTicks > 0 && b.ageTicks >= b.returnAfterTicks) {
+    // Core V2 returning ordnance: from `returnAfterTicks` the round steers back toward its muzzle at its speed and
+    // resolves the moment it is within one step of it (it never orbits the muzzle).
+    const returning = b.returnAfterTicks > 0 && b.ageTicks >= b.returnAfterTicks;
+    if (returning) {
       const speedFx = fxHypot(b.vx, b.vy);
       if (speedFx > 0) {
         const home = fxAimVelocity(b.spawnXFx - b.x, b.spawnYFx - b.y, speedFx);
@@ -1236,16 +1246,26 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number, regi
     let slowBps = b.isBeam ? BPS_ONE : slowFieldScaleAt(world.slowFields, b.x, b.y);
     // Kiln-Heart Trophy: bullets inside the owner's thermal zones slow to the boon's floor.
     if (!b.isBeam && thermalSlowActive) slowBps = minInt(slowBps, trophyThermalSlowBpsAt(world, registry, b.x, b.y));
-    if (slowBps === BPS_ONE) {
-      b.x += b.vx;
-      b.y += b.vy;
-    } else {
-      b.x += scaleBps(b.vx, slowBps);
-      b.y += scaleBps(b.vy, slowBps);
+    const stepX = slowBps === BPS_ONE ? b.vx : scaleBps(b.vx, slowBps);
+    const stepY = slowBps === BPS_ONE ? b.vy : scaleBps(b.vy, slowBps);
+    if (returning && fxWithinRadius(b.x, b.y, b.spawnXFx, b.spawnYFx, fxHypot(stepX, stepY))) {
+      // Arrival: the round is home and retires instead of oscillating around its muzzle.
+      freeSlot(bullets, i);
+      continue;
     }
+    const fromX = b.x;
+    const fromY = b.y;
+    b.x += stepX;
+    b.y += stepY;
     // Stage crosswind (Core V2 primitive 6) curves loose torpedoes and mines; beams and bullets are untouched.
     if (b.ordnanceKind !== 'none' && stageWindFx !== 0) b.x += stageWindFx;
     b.ageTicks += 1;
+    // A point bullet or loose round whose step crosses a live solid blast wall dies on the wall (a claw-held mine
+    // is carried, never flown; beams are clipped where they collide with the pilot).
+    if (coverLive && !b.isBeam && b.heldByEnemyUid < 0 && segmentHitsSolidWall(world, fromX, fromY, b.x, b.y)) {
+      freeSlot(bullets, i);
+      continue;
+    }
     if (b.ageTicks > b.maxAgeTicks || isBulletOffscreen(b)) {
       freeSlot(bullets, i);
     }

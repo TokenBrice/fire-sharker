@@ -38,7 +38,7 @@ function sha256(buf) {
 
 export function listNb3UnitPacks() {
   return readdirSync(SPRITES_DIR)
-    .filter((d) => !d.endsWith('-boss') && existsSync(resolve(SPRITES_DIR, d, 'nb3_sources')))
+    .filter((d) => !d.endsWith('-boss') && !d.endsWith('-landmarks') && existsSync(resolve(SPRITES_DIR, d, 'nb3_sources')))
     .sort();
 }
 

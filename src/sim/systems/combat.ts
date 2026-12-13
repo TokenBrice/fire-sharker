@@ -100,6 +100,7 @@ import {
   enemyIncomingDamageBps,
   fireEnemyVolleyAt,
   reflectorAnswers,
+  segmentHitsSolidWall,
   solidWallBlocksSegment,
   spawnSplitOnDeath,
   staggerShieldRelayRecipients,
@@ -312,6 +313,54 @@ function arcSeenPush(uid: number): void {
 function isNonBossTarget(e: EnemySlot): boolean {
   // Core V2: a submerged breach-cycle unit is untouchable until it surfaces.
   return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0 && !enemyIntangible(e);
+}
+
+/**
+ * Core V2: the boss hull is intangible while every live core part is hidden / submerged (`enemyIntangible`) — the
+ * ship neither shatters on the contact box nor is ejected from it. With no live core the box keeps its plain rule.
+ */
+function bossHullIntangible(world: WorldState): boolean {
+  const boss = world.boss;
+  const enemies = world.pools.enemies;
+  let any = false;
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = at(enemies, i);
+    if (!slot.active || slot.bossPartId === null || slot.hpSub <= 0 || !isBossCoreUid(boss, slot.uid)) continue;
+    any = true;
+    if (!enemyIntangible(slot)) return false;
+  }
+  return any;
+}
+
+/**
+ * Core V2: the pilot is in cover behind a live solid blast wall when the segment from the enemy round's origin (a
+ * beam's muzzle, a point bullet's position) to the ship crosses one — no contact, no graze.
+ */
+function bulletCoveredByWall(world: WorldState, p: PlayerState, b: EnemyBulletSlot): boolean {
+  return segmentHitsSolidWall(world, b.x, b.y, p.x, p.y);
+}
+
+/** Frees every claw-held mine `holderUid` still carries (its holder is being retired this very tick). */
+function retireHeldOrdnanceOf(world: WorldState, holderUid: number): void {
+  const bullets = world.pools.enemyBullets;
+  for (let i = 0; i < bullets.length; i++) {
+    const b = at(bullets, i);
+    if (b.active && b.heldByEnemyUid === holderUid) freeSlot(bullets, i);
+  }
+}
+
+/** Frees every claw-held mine whose holder can no longer carry it: it died, left the field, or submerged. */
+function retireOrphanedHeldOrdnance(world: WorldState): void {
+  const bullets = world.pools.enemyBullets;
+  for (let i = 0; i < bullets.length; i++) {
+    const b = at(bullets, i);
+    if (!b.active || b.heldByEnemyUid < 0) continue;
+    const holder = findEnemySlotByUid(world, b.heldByEnemyUid);
+    if (holder !== null && !enemyIntangible(holder)) continue;
+    // A submerged claw lives on: it drops the mine and may grapple a fresh one once it surfaces.
+    if (holder !== null) holder.grabHeldBulletUid = -1;
+    freeSlot(bullets, i);
+  }
 }
 
 function procAllowedFor(ctx: LiveContext, world: WorldState, pilot: 0 | 1, key: number, maxPerTick: number): boolean {
@@ -1192,7 +1241,8 @@ function detonateReactiveArmor(world: WorldState, p: PlayerState): void {
   const enemies = world.pools.enemies;
   for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
-    if (!e.active || e.hpSub <= 0 || e.bossPartId !== null || !e.shutterOpen || e.leadInTicks > 0) continue;
+    // A submerged / hidden unit is intangible to the blast exactly like a lead-in or closed-shutter unit.
+    if (!e.active || e.hpSub <= 0 || enemyIntangible(e) || e.bossPartId !== null || !e.shutterOpen || e.leadInTicks > 0) continue;
     if (!fxWithinRadius(e.x, e.y, p.x, p.y, prm.reactiveArmorRadiusFx + e.bodyRadiusFx)) continue;
     e.hpSub -= prm.reactiveArmorDamageSub;
     e.lastHitSource = 'shockwave';
@@ -1258,6 +1308,25 @@ function absorbShatter(world: WorldState, p: PlayerState, registry: ContentRegis
 
 type CoreHitOutcome = 'shatter' | 'deathbomb' | 'death' | 'guard';
 
+/**
+ * Sovereign Trophy (D-083): once (twice under Synergy Overclock) per boss fight a fatal hit is negated instead.
+ * Shared by the direct hit path and the expired deathbomb window, so a bomb held in stock never skips the guard.
+ */
+function trySovereignGuard(world: WorldState, p: PlayerState): boolean {
+  if (p.trophyGuardUses <= 0) return false;
+  p.trophyGuardUses -= 1;
+  p.status = 'Alive';
+  p.deathbombWindowTicks = 0;
+  p.iFrames = RESPAWN_IFRAMES_TICKS;
+  const guard = pushEvent(world.events, 'shield_shatter', world.tick, p.pilot);
+  if (guard !== null) {
+    guard.xFx = p.x;
+    guard.yFx = p.y;
+    guard.kind = 'sovereign_guard';
+  }
+  return true;
+}
+
 function resolveCoreHit(world: WorldState, p: PlayerState, registry: ContentRegistry): CoreHitOutcome {
   // 2-Shatter Breaker: a third shatter inside 10 s cannot be absorbed.
   const recentA = world.tick - p.shatterWindowTicks[0] < SHATTER_BREAKER_WINDOW_TICKS ? 1 : 0;
@@ -1272,18 +1341,7 @@ function resolveCoreHit(world: WorldState, p: PlayerState, registry: ContentRegi
     p.deathbombWindowTicks = DEATHBOMB_WINDOW_TICKS;
     return 'deathbomb';
   }
-  // Sovereign Trophy (D-083): once (twice under Synergy Overclock) per boss fight a fatal hit is negated instead.
-  if (p.trophyGuardUses > 0) {
-    p.trophyGuardUses -= 1;
-    p.iFrames = RESPAWN_IFRAMES_TICKS;
-    const guard = pushEvent(world.events, 'shield_shatter', world.tick, p.pilot);
-    if (guard !== null) {
-      guard.xFx = p.x;
-      guard.yFx = p.y;
-      guard.kind = 'sovereign_guard';
-    }
-    return 'guard';
-  }
+  if (trySovereignGuard(world, p)) return 'guard';
   finalizeUnshieldedDeath(world, p, registry);
   return 'death';
 }
@@ -1404,7 +1462,8 @@ function stepPendingDeathbombs(world: WorldState, registry: ContentRegistry): vo
   for (const p of world.players) {
     if (!p.active || p.status !== 'PendingDeathbomb') continue;
     p.deathbombWindowTicks -= 1;
-    if (p.deathbombWindowTicks <= 0) finalizeUnshieldedDeath(world, p, registry);
+    // The window ran out: the Sovereign guard is consulted before the death settles, exactly like on a direct hit.
+    if (p.deathbombWindowTicks <= 0 && !trySovereignGuard(world, p)) finalizeUnshieldedDeath(world, p, registry);
   }
 }
 
@@ -1783,7 +1842,7 @@ function applyProwDashRams(world: WorldState, p: PlayerState, struck: EnemySlot 
   const enemies = world.pools.enemies;
   for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
-    if (e === struck || !e.active || e.hpSub <= 0 || e.layer !== 'air' || e.bossPartId !== null || e.leadInTicks > 0) continue;
+    if (e === struck || !e.active || e.hpSub <= 0 || enemyIntangible(e) || e.layer !== 'air' || e.bossPartId !== null || e.leadInTicks > 0) continue;
     if (!touchesPilot(p, e.x, e.y, hitR + e.bodyRadiusFx)) continue;
     applyShieldedAirborneRam(world, p, e);
   }
@@ -1864,6 +1923,8 @@ function detonateOrdnanceBlast(
 
 function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry): void {
   if (world.timeline.sectorClearInvuln) return;
+  // No claw-held mine outlives a holder that died, despawned or submerged before it can touch the ship.
+  retireOrphanedHeldOrdnance(world);
 
   // Snapshot pre-collision i-frame eligibility so a living pilot who shatters on this tick
   // (from a bullet, beam, ordnance blast, hull, pod, or hazard) is always ejected out of
@@ -1888,6 +1949,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
   const boss = world.boss;
   const bossDef = boss.active && boss.bossId !== null ? registry.bosses[boss.bossId] : undefined;
   const airBossHullBox = bossDef !== undefined && bossDef.layer === 'air' ? bossDef.hullContactBox : undefined;
+  const hullIntangible = bossHullIntangible(world);
 
   for (const p of world.players) {
     if (!p.active || p.status !== 'Alive') continue;
@@ -1902,6 +1964,8 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
         const b = at(bullets, i);
         if (!b.active || b.telegraphTicks !== 0) continue;
         if (!bulletTouchesPilot(p, b, hitR + b.radiusFx, swept)) continue;
+        // Solid blast walls are real cover: a beam or bullet arriving through a live one never reaches the ship.
+        if (bulletCoveredByWall(world, p, b)) continue;
         hitBullet = b;
         hitBulletIndex = i;
         break;
@@ -1922,10 +1986,12 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
         }
       }
 
-      // Airborne boss hull contact box (independent of destructible wing/pylon pods).
+      // Airborne boss hull contact box (independent of destructible wing/pylon pods); intangible while every
+      // live core is hidden / submerged.
       if (
         !hitResolved &&
         airBossHullBox !== undefined &&
+        !hullIntangible &&
         pilotTouchesBox(p, boss.x, boss.y, airBossHullBox.halfW, airBossHullBox.halfH, hitR)
       ) {
         resolveCoreHit(world, p, registry);
@@ -2031,14 +2097,10 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
     }
 
     // Eject any living pilot who shattered a shield on this tick (including via a simultaneous
-    // bullet, beam, or ordnance blast) outside any overlapping airborne boss hull or live pod.
-    if (
-      bossDef !== undefined &&
-      bossDef.layer === 'air' &&
-      p.status === 'Alive' &&
-      hadZeroIFrames[p.pilot] &&
-      p.iFrames > 0
-    ) {
+    // bullet, beam, or ordnance blast) outside any overlapping airborne boss hull or live air-layer part. The
+    // eject runs for every boss layer: a breached ground part lifted into the air layer (`layerOverride`) is as
+    // solid as an airborne boss's pod.
+    if (bossDef !== undefined && p.status === 'Alive' && hadZeroIFrames[p.pilot] && p.iFrames > 0) {
       const enemies = world.pools.enemies;
       let overlapPart: EnemySlot | undefined;
       for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
@@ -2051,6 +2113,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
       }
       const overlapsHull =
         airBossHullBox !== undefined &&
+        !hullIntangible &&
         pilotTouchesBox(p, boss.x, boss.y, airBossHullBox.halfW, airBossHullBox.halfH, hitR);
       if (overlapPart !== undefined || overlapsHull) {
         pushPilotOutOfAirBoss(world, p, boss.x, boss.y, airBossHullBox, overlapPart);
@@ -2130,6 +2193,8 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
     for (const b of world.pools.enemyBullets) {
       if (!b.active || b.telegraphTicks !== 0 || !b.grazeEligible) continue;
       if (!bulletTouchesPilot(p, b, grazeR + b.radiusFx, b.isBeam && moved)) continue;
+      // Solid blast walls are real cover: a beam or bullet arriving through a live one pays no graze.
+      if (bulletCoveredByWall(world, p, b)) continue;
       if (b.isBeam) {
         const beamKey = b.logicalBeamId >= 0 ? b.logicalBeamId : b.uid;
         if (beamGrazeOnCooldown(p, beamKey, world.tick)) continue;
@@ -2141,8 +2206,9 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
       const grazeUnits = p.shieldCharges === 0 ? CAPACITOR_GRAZE_BASE * 2 : CAPACITOR_GRAZE_BASE;
       // Stasis Field: a bullet inside any live bubble pays 2× (multiplied with Knife-Edge's 3× when both apply).
       const stasisMult = stasisGrazeMultAt(world, b.x, b.y);
-      const gateMult = b.isBeam && beamCapBps > 0 ? scaleBps(1, beamCapBps) : 1;
-      creditCapacitor(world, capTarget, grazeUnits * capMult * stasisMult * gateMult, 'graze');
+      const baseUnits = grazeUnits * capMult * stasisMult;
+      // Gatekeeper Trophy (D-083): a beam graze pays its magnitude of the whole graze credit.
+      creditCapacitor(world, capTarget, b.isBeam && beamCapBps > 0 ? scaleBps(baseUnits, beamCapBps) : baseUnits, 'graze');
       // Direct graze bomb fragments never bypass a shatter lockout.
       if (p.capacitorLockoutTicks === 0) addBombFragments(world, p, BOMB_FRAG_GRAZE_DIRECT * payMult * stasisMult);
       world.economy.grazeMomentumBps = minInt(grazeMaxBps, world.economy.grazeMomentumBps + GRAZE_MOMENTUM_STEP_BPS);
@@ -2198,7 +2264,8 @@ function stepOrdnanceIntercepts(world: WorldState, registry: ContentRegistry): v
     if (!s.active || !s.ordnanceBreaker || isSelfHittingPrimitive(s)) continue;
     for (let i = 0; i < bullets.length; i++) {
       const b = at(bullets, i);
-      if (!b.active || b.ordnanceKind === 'none' || s.hitUids.includes(b.uid)) continue;
+      // A claw-held mine is resolved by `stepShotsVsHeldOrdnance` alone (one interception path, one detonation).
+      if (!b.active || b.ordnanceKind === 'none' || b.heldByEnemyUid >= 0 || s.hitUids.includes(b.uid)) continue;
       if (!shotHitsCircle(s, b.x, b.y, b.radiusFx)) continue;
       const ord = registry.ordnance[b.ordnanceKind];
       const minHitDamage = ord?.minHitDamageSub ?? 0;
@@ -2386,7 +2453,17 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
       if (e.bossPartId === null) {
         // Core V2 (3)(4): relay shields and open frontal stance armor scale the hit; a reflector stance answers.
         dmg = scaleBps(dmg, enemyIncomingDamageBps(world, registry, e, shot.prevX, shot.prevY));
-        const counter = reflectorAnswers(world, registry, e, shot.prevX, shot.prevY);
+        // The counter's 48 px point-blank suppression is measured from the shooter's firing origin; the shot's own
+        // approach point (one step back along its velocity) still decides the frontal arc.
+        const counter = reflectorAnswers(
+          world,
+          registry,
+          e,
+          shot.prevX,
+          shot.prevY,
+          shot.fireOwnerX >= 0 ? shot.fireOwnerX : shooter.x,
+          shot.fireOwnerY >= 0 ? shot.fireOwnerY : shooter.y,
+        );
         if (counter !== null) fireEnemyVolleyAt(world, e.uid, e.x, e.y, shooter.x, shooter.y, counter);
       } else if (world.boss.duelPunishTicks > 0) {
         // Core V2 (a): the duel punish window takes × `punishDamageMult` on every boss part.
@@ -2431,7 +2508,12 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         }
       }
 
-      if (e.bossPartId !== null) shot.bossCarrySub = maxInt(0, dmg - e.hpSub);
+      // One boss budget per slug: after its first part, a slug only carries the overkill that part could not absorb
+      // (D-032) — except a Rail Cannon slug (D-072 / D-083), which walks through a surviving shot-blocking part with
+      // its budget intact, so the core behind the plow / mirror / blast wall is hit without the blocker dying first.
+      if (e.bossPartId !== null && !(shot.coreArmorBypass && e.blocksShots && dmg < e.hpSub)) {
+        shot.bossCarrySub = maxInt(0, dmg - e.hpSub);
+      }
       e.hpSub -= dmg;
       e.lastHitSource = shot.isBombShrapnel ? 'bomb_shrapnel' : 'shot';
       e.lastHitPilot = shot.pilot;
@@ -2473,7 +2555,8 @@ function stepHazardsAndBurn(world: WorldState, ctx: V07ShotEmitterContext): void
     if (h.remainingTicks < h.maxTicks) h.y += world.timeline.scrollSpeedFx;
     const zonePilot: 0 | 1 = h.pilot === 1 ? 1 : 0;
     for (const e of enemies) {
-      if (!e.active || e.hpSub <= 0 || e.layer !== 'ground' || e.bossPartId !== null || !e.shutterOpen || e.leadInTicks > 0) continue;
+      // A submerged / hidden unit is under the surface: napalm never ignites it.
+      if (!e.active || e.hpSub <= 0 || enemyIntangible(e) || e.layer !== 'ground' || e.bossPartId !== null || !e.shutterOpen || e.leadInTicks > 0) continue;
       if (!fxWithinRadius(h.x, h.y, e.x, e.y, h.radiusFx + e.radiusFx)) continue;
       if (e.burnTicks <= 0 || h.damageSub > e.burnDpsSub) {
         e.burnDpsSub = h.damageSub;
@@ -2486,6 +2569,12 @@ function stepHazardsAndBurn(world: WorldState, ctx: V07ShotEmitterContext): void
   for (const e of enemies) {
     if (!e.active || e.hpSub <= 0 || e.burnTicks <= 0) continue;
     if (e.bossPartId !== null) {
+      e.burnTicks = 0;
+      e.burnDpsSub = 0;
+      continue;
+    }
+    // Submerged / hidden: intangible to burn damage, and going under puts the fire out.
+    if (enemyIntangible(e)) {
       e.burnTicks = 0;
       e.burnDpsSub = 0;
       continue;
@@ -2739,6 +2828,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         }
         const killWeaponLevel = takePendingKillWeaponLevel(world, e.uid);
         cancelBeamsForSource(world, e.uid);
+        retireHeldOrdnanceOf(world, e.uid);
         // v0.8 D6: a non-final core breaking off is a boss part break.
         world.hitStopTicks = maxInt(world.hitStopTicks, BOSS_PART_BREAK_HITSTOP_TICKS);
         if (e.lastHitSource !== 'ram' && e.lastHitPilot >= 0) {
@@ -2770,6 +2860,7 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       if (e.bossPartId !== null) {
         takePendingKillWeaponLevel(world, e.uid);
         cancelBeamsForSource(world, e.uid);
+        retireHeldOrdnanceOf(world, e.uid);
         const destroyedGroup = e.stateParam;
         boss.destroyedHardpoints += 1;
         world.hitStopTicks = maxInt(world.hitStopTicks, BOSS_PART_BREAK_HITSTOP_TICKS); // v0.8 D6
@@ -2897,10 +2988,13 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
 /**
  * Core V2 (f): a mine held in a boss claw is destructible by any player shot. Destroying it detonates the mine
  * for × `GRAB_ORDNANCE_SHOT_MULT` (3) of its `damageSub` on the holder, credited to the shooter outside the bomb cap.
+ * This is the single interception path for held ordnance, and a detonated mine is gone before any other (piercing)
+ * shot can reach it, so one mine always detonates exactly once.
  */
 function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): void {
   const bullets = world.pools.enemyBullets;
   const shots = world.pools.playerShots;
+  retireOrphanedHeldOrdnance(world);
   for (let i = 0; i < bullets.length; i++) {
     const b = at(bullets, i);
     if (!b.active || b.heldByEnemyUid < 0 || b.ordnanceKind === 'none') continue;
@@ -2930,7 +3024,9 @@ function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): 
         GRAB_ORDNANCE_SHOT_MULT,
         at(world.players, shot.pilot),
       );
-      if (spendPierce(shot)) break;
+      // The mine is gone: this shot pays its pierce and no other shot reaches the round again this tick.
+      spendPierce(shot);
+      break;
     }
   }
 }

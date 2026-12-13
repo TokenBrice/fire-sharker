@@ -168,13 +168,15 @@ interface RgbaImg {
 const toFrame = (img: RgbaImg): Frame => ({ w: img.width, h: img.height, rgba: img.data });
 const luma601 = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
 
-/** Strictly eliminate 100% of 4-connected orphans (breaks 2-cycle swap oscillations via in-place Gauss-Seidel). */
+/** Strictly eliminate 100% of 4-connected AND 8-connected orphans (breaks 2-cycle swap oscillations via in-place Gauss-Seidel). */
 function cleanZeroOrphans(img: RgbaImg): RgbaImg {
   let cur: RgbaImg = eliminateAllOrphans(img, { maxPasses: 16 });
   const ORTHO: readonly (readonly [number, number])[] = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-  for (let pass = 0; pass < 14 && countOrphanPixels(cur) > 0; pass++) {
+  const DIRS8: readonly (readonly [number, number])[] = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+  for (let pass = 0; pass < 16; pass++) {
     const { width: w, height: h } = cur;
     const data = cur.data.slice();
+    let changed = 0;
     const keyAt = (x: number, y: number): number => {
       if (x < 0 || y < 0 || x >= w || y >= h) return -1;
       const o = (y * w + x) * 4;
@@ -184,21 +186,30 @@ function cleanZeroOrphans(img: RgbaImg): RgbaImg {
       for (let x = 0; x < w; x++) {
         const c = keyAt(x, y);
         if (c < 0) continue;
-        let same = false;
-        const counts = new Map<number, number>();
+        let same4 = false, op4 = 0, same8 = false;
+        const counts4 = new Map<number, number>();
+        const counts8 = new Map<number, number>();
         for (const [dx, dy] of ORTHO) {
           const nc = keyAt(x + dx, y + dy);
           if (nc < 0) continue;
-          if (nc === c) { same = true; break; }
-          counts.set(nc, (counts.get(nc) ?? 0) + 1);
+          op4++;
+          if (nc === c) same4 = true;
+          counts4.set(nc, (counts4.get(nc) ?? 0) + 1);
         }
-        if (same) continue;
+        for (const [dx, dy] of DIRS8) {
+          const nc = keyAt(x + dx, y + dy);
+          if (nc < 0) continue;
+          if (nc === c) same8 = true;
+          counts8.set(nc, (counts8.get(nc) ?? 0) + 1);
+        }
+        if ((same4 || op4 === 0) && same8) continue;
         const o = (y * w + x) * 4;
-        if (counts.size === 0) {
+        const pool = counts4.size > 0 ? counts4 : counts8;
+        if (pool.size === 0) {
           data[o] = 0; data[o + 1] = 0; data[o + 2] = 0; data[o + 3] = 0;
         } else {
           let bestCol = c, bestN = -1;
-          for (const [k, n] of counts) {
+          for (const [k, n] of pool) {
             if (n > bestN || (n === bestN && k < bestCol)) { bestN = n; bestCol = k; }
           }
           data[o] = (bestCol >> 16) & 255;
@@ -206,9 +217,11 @@ function cleanZeroOrphans(img: RgbaImg): RgbaImg {
           data[o + 2] = bestCol & 255;
           data[o + 3] = 255;
         }
+        changed++;
       }
     }
     cur = { width: w, height: h, data };
+    if (changed === 0 && countOrphanPixels(cur) === 0) break;
   }
   return cur;
 }
@@ -891,6 +904,32 @@ function bossFire6(k: number): Frame {
   return finish(f);
 }
 
+/** Thicken diagonal spark rays to 2-px orthogonal pairs so zero 4-connected or 8-connected orphans occur. */
+function makeSparkYellow(k: number): Frame {
+  const src = spark(k, 'marking_yellow');
+  if (k === 0) return src;
+  const out = src.rgba.slice();
+  const cx = src.w >> 1;
+  const cy = src.h >> 1;
+  for (let y = 0; y < src.h; y++) {
+    for (let x = 0; x < src.w; x++) {
+      const o = (y * src.w + x) * 4;
+      if (src.rgba[o + 3]! < 128) continue;
+      if (x === cx && y === cy) continue;
+      const nx = x + (x < cx ? 1 : -1);
+      if (nx < 0 || nx >= src.w) continue;
+      const no = (y * src.w + nx) * 4;
+      if (out[no + 3]! < 128) {
+        out[no] = src.rgba[o]!;
+        out[no + 1] = src.rgba[o + 1]!;
+        out[no + 2] = src.rgba[o + 2]!;
+        out[no + 3] = 255;
+      }
+    }
+  }
+  return { w: src.w, h: src.h, rgba: out };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // NB3 Raw Ingestion -> Committed 1x `nb3_sources/` + Tactical 64x40 Dossier
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1179,13 +1218,14 @@ function buildS10DossierFromRaw(): void {
     }
   }
 
-  // Clean orphans in source (preserving background/grid outside SAFE box)
+  // Clean orphans + consolidate interior 4-connected islands (area <= 3) so tinyCompFrac <= 0.25
   const bgProt = new Uint8Array(DOSSIER_W * DOSSIER_H);
   for (let y = 0; y < DOSSIER_H; y++) {
     for (let x = 0; x < DOSSIER_W; x++) {
       if (x < SAFE_X0 || x > SAFE_X1 || y < SAFE_Y0 || y > SAFE_Y1) bgProt[y * DOSSIER_W + x] = 1;
     }
   }
+  consolidateS10DossierColors(colors);
   cleanDossierOrphans(colors, bgProt);
   const srcImg = dossierColorsToImg(colors);
   mkdirSync(resolve(REPO_ROOT, 'assets/ui/bosses/sources'), { recursive: true });
@@ -1194,6 +1234,74 @@ function buildS10DossierFromRaw(): void {
   // 3. Apply exact S1-S6 tactical frame (rim bevel + red corner L-brackets)
   const finalImg = frameS10Dossier(srcImg);
   writePng(DOSSIER_PATH, finalImg);
+}
+
+/** Connect 8-connected 1px #0b0d1a outline around boss & prisms and consolidate interior <=3px islands. */
+export function consolidateS10DossierColors(colors: string[]): void {
+  const SAFE_X0 = 7, SAFE_X1 = 56, SAFE_Y0 = 5, SAFE_Y1 = 34;
+  const bgSet = new Set([OUTLINE, SCOPE_BASE, GRID_COL, TICK_COL]);
+  const bossMask = new Uint8Array(DOSSIER_W * DOSSIER_H);
+  for (let y = SAFE_Y0; y <= SAFE_Y1; y++) {
+    for (let x = SAFE_X0; x <= SAFE_X1; x++) {
+      if (!bgSet.has(colors[y * DOSSIER_W + x]!)) bossMask[y * DOSSIER_W + x] = 1;
+    }
+  }
+  for (let y = SAFE_Y0 + 1; y <= SAFE_Y1 - 1; y++) {
+    for (let x = SAFE_X0 + 1; x <= SAFE_X1 - 1; x++) {
+      if (!bossMask[y * DOSSIER_W + x]) continue;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nx = x + dx, ny = y + dy;
+          if (nx >= SAFE_X0 && nx <= SAFE_X1 && ny >= SAFE_Y0 && ny <= SAFE_Y1 && !bossMask[ny * DOSSIER_W + nx]) {
+            colors[ny * DOSSIER_W + nx] = OUTLINE;
+          }
+        }
+      }
+    }
+  }
+  for (let pass = 0; pass < 4; pass++) {
+    const vis = new Uint8Array(DOSSIER_W * DOSSIER_H);
+    let changed = 0;
+    for (let start = 0; start < DOSSIER_W * DOSSIER_H; start++) {
+      if (vis[start]) continue;
+      const c = colors[start]!;
+      const comp: number[] = [start];
+      vis[start] = 1;
+      for (let h = 0; h < comp.length; h++) {
+        const i = comp[h]!;
+        const x = i % DOSSIER_W, y = (i - x) / DOSSIER_W;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= DOSSIER_W || ny >= DOSSIER_H) continue;
+          const ni = ny * DOSSIER_W + nx;
+          if (!vis[ni] && colors[ni] === c) { vis[ni] = 1; comp.push(ni); }
+        }
+      }
+      if (comp.length > 3 || bgSet.has(c)) continue;
+      const nbrs = new Map<string, number>();
+      for (const i of comp) {
+        const x = i % DOSSIER_W, y = (i - x) / DOSSIER_W;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= DOSSIER_W || ny >= DOSSIER_H) continue;
+          const nh = colors[ny * DOSSIER_W + nx]!;
+          if (nh === c || bgSet.has(nh)) continue;
+          nbrs.set(nh, (nbrs.get(nh) ?? 0) + 1);
+        }
+      }
+      if (nbrs.size === 0) continue;
+      let best = c, bestN = -1;
+      for (const [nh, cnt] of nbrs) {
+        if (cnt > bestN || (cnt === bestN && nh < best)) { best = nh; bestN = cnt; }
+      }
+      if (best !== c) {
+        for (const i of comp) colors[i] = best;
+        changed++;
+      }
+    }
+    if (changed === 0) break;
+  }
 }
 
 function cleanDossierOrphans(colors: string[], protectedMask: Uint8Array): void {
@@ -1424,7 +1532,7 @@ export function buildSovereignV2Pack() {
   }
   for (let v = 0; v < 2; v++) add(`scorch_${v}`, scorch(v), 'fx', { silhouette: false });
   for (let v = 0; v < 4; v++) add(`debris_${v}`, debris(v, livery.paint, livery.trim), 'fx', { silhouette: false });
-  for (let k = 0; k < 3; k++) add(`spark_${k}`, spark(k, 'marking_yellow'), 'fx', { silhouette: false });
+  for (let k = 0; k < 3; k++) add(`spark_${k}`, makeSparkYellow(k), 'fx', { silhouette: false });
 
   add('heat', glow(false, 15), 'fx', { silhouette: false });
   add('corona', glow(true, 15), 'fx', { silhouette: false });
@@ -1606,8 +1714,23 @@ export function writeSovereignV2Pack(opts: { ingestRaw?: boolean; check?: boolea
     ingestBossRawPlates();
   }
   const built = buildSovereignV2Pack();
-  // Offline deterministic dossier framing from committed `assets/ui/bosses/sources/dossier_boss_s10_crimson_sovereign.png`
-  const dossierSrc = readPng(DOSSIER_SRC_PATH);
+  // Offline deterministic dossier consolidation + framing from committed `sources/dossier_boss_s10_crimson_sovereign.png`
+  const dossierSrcRaw = readPng(DOSSIER_SRC_PATH);
+  const dossierSrcColors = new Array<string>(DOSSIER_W * DOSSIER_H);
+  for (let i = 0; i < dossierSrcColors.length; i++) {
+    const o = i * 4;
+    dossierSrcColors[i] = rgbToHex(dossierSrcRaw.data[o]!, dossierSrcRaw.data[o + 1]!, dossierSrcRaw.data[o + 2]!);
+  }
+  const bgProt = new Uint8Array(DOSSIER_W * DOSSIER_H);
+  for (let y = 0; y < DOSSIER_H; y++) {
+    for (let x = 0; x < DOSSIER_W; x++) {
+      if (x < 7 || x > 56 || y < 5 || y > 34) bgProt[y * DOSSIER_W + x] = 1;
+    }
+  }
+  consolidateS10DossierColors(dossierSrcColors);
+  cleanDossierOrphans(dossierSrcColors, bgProt);
+  const dossierSrc = dossierColorsToImg(dossierSrcColors);
+  const dossierSrcPng = encodePng(dossierSrc);
   const dossierFinalPng = encodePng(frameS10Dossier(dossierSrc));
 
   if (opts.check) {
@@ -1619,13 +1742,14 @@ export function writeSovereignV2Pack(opts: { ingestRaw?: boolean; check?: boolea
     const ok1 = chk(join(PACK_DIR, 'sheet.png'), built.png);
     const ok2 = chk(join(PACK_DIR, 'manifest.json'), Buffer.from(built.manifestStr, 'utf8'));
     const ok3 = chk(join(PACK_DIR, 'MAPPING.md'), Buffer.from(built.mappingMd, 'utf8'));
-    const ok4 = chk(DOSSIER_PATH, dossierFinalPng);
+    const ok4 = chk(DOSSIER_SRC_PATH, dossierSrcPng);
+    const ok5 = chk(DOSSIER_PATH, dossierFinalPng);
     const dAudit = verifyS10Dossier();
     console.log(
       `dossier audit: colors=${dAudit.uniqueColors}/16, orphans=${dAudit.orphans}, bossPx=${dAudit.bossPx}, ` +
       `goldBoss=${(dAudit.goldRatioBoss * 100).toFixed(1)}%`,
     );
-    if (!ok1 || !ok2 || !ok3 || !ok4) process.exit(1);
+    if (!ok1 || !ok2 || !ok3 || !ok4 || !ok5) process.exit(1);
     return;
   }
 
@@ -1633,6 +1757,7 @@ export function writeSovereignV2Pack(opts: { ingestRaw?: boolean; check?: boolea
   writeFileSync(join(PACK_DIR, 'sheet.png'), built.png);
   writeFileSync(join(PACK_DIR, 'manifest.json'), built.manifestStr);
   writeFileSync(join(PACK_DIR, 'MAPPING.md'), built.mappingMd);
+  writeFileSync(DOSSIER_SRC_PATH, dossierSrcPng);
   writeFileSync(DOSSIER_PATH, dossierFinalPng);
   const dAudit = verifyS10Dossier();
 

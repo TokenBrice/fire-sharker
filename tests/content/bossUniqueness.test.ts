@@ -4,18 +4,21 @@
  * Automated gate against "core + 4 turrets" boss slop across the 10 Core bosses (`S1–S10`):
  *   Law 1 — Topology          no two checked bosses share a causal rig / mechanic / consequence signature
  *   Law 2 — Consequence       every destructible part owns a sim-backed arena or state effect that dies with it
- *   Law 3 — Axis              >= 2 attack origins other than `hull_center` (declared + rig-derived)
+ *   Law 3 — Axis              >= 2 rig-backed attack origins other than `hull_center` (declared origins are verified)
  *   Law 4 — Silhouette Shift  >= 1 declared silhouette shift, each backed by real rig structure
  *   Law 5 — Identity          a unique, non-empty `signature` verb tag
+ *   Law 6 — D-084 Threat      every checked Core boss authors >= 1 Threat 3–5 mechanical escalation hook
  *
- * `validateBossAntiSlop`, `computeBossTopologyHash`, `findTopologyCollisions`, `findSignatureCollisions` and
- * `isBossAntiSlopChecked` are exported for sibling suites and the Wave 2–3 boss lanes. A Core boss is exempt only
- * while it sits in `PENDING_OVERHAUL_ALLOWLIST` AND declares no `antiSlop`; declaring `antiSlop` opts any boss
- * (Classic included) into all five Laws.
+ * `validateBossAntiSlop`, `validateBossThreatEscalation`, `computeBossTopologyHash`, `findTopologyCollisions`,
+ * `findSignatureCollisions` and `isBossAntiSlopChecked` are exported for sibling suites and the Wave 2–3 boss lanes.
+ * A Core boss is exempt only while it sits in `PENDING_OVERHAUL_ALLOWLIST` AND declares no `antiSlop`; declaring
+ * `antiSlop` opts any boss (Classic included) into Laws 1–5 (Law 6 is Core-only).
  *
- * Law 2 / Law 4 accept a declared kind only when the boss rig contains the structure the sim actually reads for it
- * (`CONSEQUENCE_BACKING` / `SILHOUETTE_BACKING` spell out every mapping). The synthetic pair below is the reference:
- * it exercises a backed example of every consequence and silhouette kind.
+ * Law 2 / Law 3 / Law 4 accept a declared kind only when the boss rig contains the structure the sim actually reads
+ * for it (`CONSEQUENCE_BACKING` / `ORIGIN_BACKING` / `SILHOUETTE_BACKING` spell out every mapping). Bare
+ * `armorGroup` gating never suffices by itself: a "core + 4 armored turrets" boss whose every consequence is a group
+ * shared with the core, or whose only silhouette shift is `shed_armor`, is still slop. The synthetic pair below is the
+ * reference: it exercises a backed example of every consequence and silhouette kind.
  */
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
@@ -110,8 +113,6 @@ interface BossRigFacts {
   readonly detachedBodies: readonly BossBodyDef[];
   /** Any part or core attack placing a telegraphed arena zone. */
   readonly hasZoneAttack: boolean;
-  /** True when `partId` is active in a phase that satisfies `holds`. */
-  readonly activeInPhaseWhere: (partId: BossPartId, holds: (phase: BossPhaseDef) => boolean) => boolean;
 }
 
 function sortedUnique(values: Iterable<string>): string[] {
@@ -185,8 +186,19 @@ function computeRigFacts(boss: BossDef): BossRigFacts {
     coreGuards,
     detachedBodies,
     hasZoneAttack,
-    activeInPhaseWhere: (partId, holds) => phases.some((phase) => phase.activePartIds.includes(partId) && holds(phase)),
   };
+}
+
+/**
+ * True when the part rides a body (`bodyIndex >= 1`) that the phase detaches while the part is active: the phase
+ * event belongs to that independent section's rig, not to a flag any active part could claim.
+ */
+function onDetachedBodyInPhase(part: BossPartDef, facts: BossRigFacts, holds: (phase: BossPhaseDef) => boolean): boolean {
+  const bodyIndex = part.bodyIndex;
+  if (bodyIndex === undefined || bodyIndex < 1) return false;
+  return facts.phases.some(
+    (phase) => phase.activePartIds.includes(part.id) && (phase.bodyDetach ?? []).includes(bodyIndex) && holds(phase),
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -258,8 +270,8 @@ const CONSEQUENCE_BACKING: Readonly<Record<BreakConsequenceKind, ConsequenceBack
     backed: (part, facts) => facts.tetherParts.has(part.id),
   },
   wind: {
-    what: 'a phase with `windEvent` while the part is active',
-    backed: (part, facts) => facts.activeInPhaseWhere(part.id, (phase) => phase.windEvent !== undefined),
+    what: 'a `windEvent` phase that detaches the body the part is mounted on (the squall is that section\'s rig, not a phase flag)',
+    backed: (part, facts) => onDetachedBodyInPhase(part, facts, (phase) => phase.windEvent !== undefined),
   },
   spotlight: {
     what: 'a part-gated summon of a `searchlight` unit, or a telegraphed lock-on `rail_line` of its own',
@@ -295,8 +307,9 @@ const CONSEQUENCE_BACKING: Readonly<Record<BreakConsequenceKind, ConsequenceBack
     backed: (part) => part.presence !== undefined && part.layerOverride !== undefined,
   },
   wall: {
-    what: 'a phase with `solidWalls` while the part is active',
-    backed: (part, facts) => facts.activeInPhaseWhere(part.id, (phase) => (phase.solidWalls?.length ?? 0) > 0),
+    what: 'a directional `guard` arc on the part, or a `solidWalls` phase that detaches the body the part is mounted on',
+    backed: (part, facts) =>
+      part.guard !== undefined || onDetachedBodyInPhase(part, facts, (phase) => (phase.solidWalls?.length ?? 0) > 0),
   },
   guard: {
     what: 'an `armorGroup` shared with a core, or a directional `guard` arc',
@@ -311,6 +324,15 @@ const CONSEQUENCE_BACKING: Readonly<Record<BreakConsequenceKind, ConsequenceBack
   },
   orbiter: { what: "`pose.kind: 'orbit'` on the part", backed: (part) => part.pose?.kind === 'orbit' },
 };
+
+/** A `guard` / `armor_shell` backed ONLY by an `armorGroup` shared with a core: armor gating, not a consequence. */
+function isBareArmorGroupConsequence(part: BossPartDef, kind: BreakConsequenceKind, facts: BossRigFacts): boolean {
+  if (kind === 'guard') return part.guard === undefined && facts.coreGuards.has(part.id);
+  if (kind === 'armor_shell') {
+    return !facts.shutterParts.has(part.id) && part.presence === undefined && facts.coreGuards.has(part.id);
+  }
+  return false;
+}
 
 function validateConsequences(boss: BossDef, antiSlop: BossAntiSlopDef, facts: BossRigFacts): string[] {
   const violations: string[] = [];
@@ -339,6 +361,12 @@ function validateConsequences(boss: BossDef, antiSlop: BossAntiSlopDef, facts: B
       violations.push(`[Law 2/Consequence] ${boss.id}: consequence key '${partId}' is not a part of this boss`);
     }
   }
+  const declared = boss.parts.flatMap((part) => (antiSlop.consequences[part.id] ?? []).map((kind) => ({ part, kind })));
+  if (declared.length > 0 && declared.every(({ part, kind }) => isBareArmorGroupConsequence(part, kind, facts))) {
+    violations.push(
+      `[Law 2/Consequence] ${boss.id}: every break consequence is bare \`armorGroup\` gating (guard / armor_shell backed only by a group shared with the core); "core + armored turrets" is slop, add a consequence that genuinely dies with a part`,
+    );
+  }
   return violations;
 }
 
@@ -349,31 +377,61 @@ function validateConsequences(boss: BossDef, antiSlop: BossAntiSlopDef, facts: B
 const LIMB_POSES: ReadonlySet<string> = new Set(['arc_limb', 'chain_follow']);
 const INDEPENDENT_PART_POSES: ReadonlySet<string> = new Set(['orbit', 'path', 'track_path']);
 
+interface OriginBacking {
+  /** The rig structure that produces the origin (used in the failure message). */
+  readonly what: string;
+  readonly backed: (boss: BossDef, facts: BossRigFacts) => boolean;
+}
+
+/** Every attack origin and the rig structure that must produce it; declared origins are never trusted on their own. */
+const ORIGIN_BACKING: Readonly<Record<AttackOriginKind, OriginBacking>> = {
+  hull_center: { what: 'the root hull', backed: () => true },
+  limb: {
+    what: "a `arc_limb` / `chain_follow` pose on a part",
+    backed: (boss) => boss.parts.some((part) => LIMB_POSES.has(part.pose?.kind ?? '')),
+  },
+  part: {
+    what: "an `orbit` / `path` / `track_path` pose on a part",
+    backed: (boss) => boss.parts.some((part) => INDEPENDENT_PART_POSES.has(part.pose?.kind ?? '')),
+  },
+  body: { what: 'a phase `bodyDetach`', backed: (_boss, facts) => facts.detachedBodies.length > 0 },
+  arena_hazard: {
+    what: 'a `windEvent` phase or a telegraphed zone attack',
+    backed: (_boss, facts) => facts.mechanicFlags.includes('wind') || facts.hasZoneAttack,
+  },
+  below_player: {
+    what: 'a part with a `presence` submerge cycle or a `layerOverride` ground-to-air strike',
+    backed: (boss) => boss.parts.some((part) => part.presence !== undefined || part.layerOverride !== undefined),
+  },
+  locked_past_position: { what: 'a `duel_ai` phase', backed: (_boss, facts) => facts.mechanicFlags.includes('duel') },
+  summon: { what: 'a phase `summons[]` entry', backed: (_boss, facts) => facts.mechanicFlags.includes('summon') },
+  tether: { what: 'a phase `tetherAttack` / `tethers[]` edge', backed: (_boss, facts) => facts.tetherParts.size > 0 },
+  wall: { what: 'a phase with `solidWalls`', backed: (_boss, facts) => facts.mechanicFlags.includes('solidWalls') },
+};
+
 /** Origins the rig produces on its own; mounted turrets on the root hull derive nothing (they are `hull_center`). */
 function deriveAttackOrigins(boss: BossDef, facts: BossRigFacts): ReadonlySet<AttackOriginKind> {
-  const origins = new Set<AttackOriginKind>();
-  if (facts.detachedBodies.length > 0) origins.add('body');
-  for (const part of boss.parts) {
-    const kind = part.pose?.kind;
-    if (kind === undefined) continue;
-    if (LIMB_POSES.has(kind)) origins.add('limb');
-    if (INDEPENDENT_PART_POSES.has(kind)) origins.add('part');
-  }
-  if (facts.tetherParts.size > 0) origins.add('tether');
-  if (facts.mechanicFlags.includes('solidWalls')) origins.add('wall');
-  if (facts.mechanicFlags.includes('summon')) origins.add('summon');
-  if (facts.mechanicFlags.includes('duel')) origins.add('locked_past_position');
-  if (facts.mechanicFlags.includes('wind') || facts.hasZoneAttack) origins.add('arena_hazard');
-  return origins;
+  return new Set<AttackOriginKind>(
+    (Object.keys(ORIGIN_BACKING) as AttackOriginKind[]).filter((origin) => ORIGIN_BACKING[origin].backed(boss, facts)),
+  );
 }
 
 function validateOrigins(boss: BossDef, antiSlop: BossAntiSlopDef, facts: BossRigFacts): string[] {
-  const origins = [...new Set<AttackOriginKind>([...antiSlop.origins, ...deriveAttackOrigins(boss, facts)])].sort();
-  const offHull = origins.filter((origin) => origin !== 'hull_center');
-  if (offHull.length >= 2) return [];
-  return [
-    `[Law 3/Axis] ${boss.id}: only ${String(offHull.length)} attack origin(s) other than hull_center [${origins.join(', ')}]; needs >= 2 (independently moving limbs/craft, arena hazards, below the player, locked past positions)`,
-  ];
+  const violations: string[] = [];
+  for (const origin of new Set(antiSlop.origins)) {
+    if (origin !== 'hull_center' && !ORIGIN_BACKING[origin].backed(boss, facts)) {
+      violations.push(
+        `[Law 3/Axis] ${boss.id}: declares '${origin}' with no rig backing: expected ${ORIGIN_BACKING[origin].what}`,
+      );
+    }
+  }
+  const offHull = [...deriveAttackOrigins(boss, facts)].filter((origin) => origin !== 'hull_center').sort();
+  if (offHull.length < 2) {
+    violations.push(
+      `[Law 3/Axis] ${boss.id}: only ${String(offHull.length)} rig-backed attack origin(s) other than hull_center [${offHull.join(', ')}]; needs >= 2 (independently moving limbs/craft, arena hazards, below the player, locked past positions)`,
+    );
+  }
+  return violations;
 }
 
 /* ------------------------------------------------------------------ */
@@ -392,6 +450,21 @@ function splitAcrossBodies(boss: BossDef): boolean {
 
 function collapsesAcrossForms(forms: NonNullable<BossDef['forms']>): boolean {
   return forms.some((form, index) => index > 0 && form.partIds.length < (forms[index - 1]?.partIds.length ?? 0));
+}
+
+/**
+ * Rig structures that physically transform the silhouette. Armor gating alone is not a transformation: a
+ * "core + 4 armored turrets" boss never changes shape, whatever `armorGroup` its turrets sit in.
+ */
+function hasStructuralTransformation(boss: BossDef, facts: BossRigFacts): boolean {
+  return (
+    facts.detachedBodies.length > 0 ||
+    facts.formCount >= 2 ||
+    facts.mechanicFlags.includes('presenceCycle') ||
+    facts.poseKinds.some((kind) => kind !== 'mount') ||
+    facts.mechanicFlags.includes('duel') ||
+    (boss.bodies ?? []).some((body) => body.turnRateAng > 0)
+  );
 }
 
 const SILHOUETTE_BACKING: Readonly<Record<SilhouetteShiftKind, SilhouetteBacking>> = {
@@ -415,8 +488,8 @@ const SILHOUETTE_BACKING: Readonly<Record<SilhouetteShiftKind, SilhouetteBacking
     backed: (boss) => boss.parts.some((part) => part.presence !== undefined && part.layerOverride !== undefined),
   },
   shed_armor: {
-    what: 'a non-core part sharing an `armorGroup` with a core',
-    backed: (_boss, facts) => facts.coreGuards.size > 0,
+    what: 'a non-core part sharing an `armorGroup` with a core AND a genuine structural transformation (`bodies[]` + `bodyDetach`, >= 2 `forms`, a `presence` cycle, a non-mount articulated pose, `duel_ai`, or a turning hull)',
+    backed: (boss, facts) => facts.coreGuards.size > 0 && hasStructuralTransformation(boss, facts),
   },
   split: { what: '>= 2 core parts mounted on distinct bodies', backed: splitAcrossBodies },
   collapse: {
@@ -444,11 +517,36 @@ function validateSilhouetteShifts(boss: BossDef, antiSlop: BossAntiSlopDef, fact
 }
 
 /* ------------------------------------------------------------------ */
-/* Laws 2–5 per boss                                                   */
+/* Law 6 — D-084: Threat 3–5 escalate through mechanical verbs        */
 /* ------------------------------------------------------------------ */
 
 /**
- * Returns every Law 2–5 violation of `boss` (empty = compliant). Law 1 is cross-boss: feed the checked bosses to
+ * Law 6 (Core bosses only): at least one Threat 3–5 mechanical escalation hook — a part-break revenge, a
+ * `minThreatRank >= 4` attack or a `threatTelegraph` tightening. Classic bosses that opt into `antiSlop` are exempt.
+ */
+export function validateBossThreatEscalation(boss: BossDef): string[] {
+  if (!isCoreBossId(boss.id) || boss.antiSlop === undefined) return [];
+  const attacks = [
+    ...boss.parts.flatMap((part) => part.attacks),
+    ...[...boss.phases, ...(boss.enragePhases ?? [])].flatMap((phase) => phase.coreAttacks),
+  ];
+  const hook =
+    boss.parts.some((part) => part.onBreakRevenge !== undefined) ||
+    attacks.some((attack) => (attack.minThreatRank ?? 0) >= 4) ||
+    attacks.some((attack) => attack.threatTelegraph !== undefined);
+  return hook
+    ? []
+    : [
+        `[Law 6/D-084] ${boss.id}: no Threat 3-5 mechanical escalation hook (onBreakRevenge on a part, a minThreatRank >= 4 attack, or threatTelegraph tightening); Threat must escalate through verbs, not HP`,
+      ];
+}
+
+/* ------------------------------------------------------------------ */
+/* Laws 2–6 per boss                                                   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Returns every Law 2–6 violation of `boss` (empty = compliant). Law 1 is cross-boss: feed the checked bosses to
  * `findTopologyCollisions`; `findSignatureCollisions` covers the cross-boss half of Law 5.
  */
 export function validateBossAntiSlop(boss: BossDef): string[] {
@@ -459,6 +557,7 @@ export function validateBossAntiSlop(boss: BossDef): string[] {
   const facts = computeRigFacts(boss);
   const violations = [...validateConsequences(boss, antiSlop, facts), ...validateOrigins(boss, antiSlop, facts)];
   violations.push(...validateSilhouetteShifts(boss, antiSlop, facts));
+  violations.push(...validateBossThreatEscalation(boss));
   if (antiSlop.signature.trim().length === 0) {
     violations.push(`[Law 5/Identity] ${boss.id}: signature must be a non-empty verb tag shown within 3 s of Phase 1`);
   }
@@ -540,12 +639,17 @@ function patchAntiSlop(boss: BossDef, patch: Partial<BossAntiSlopDef>): BossDef 
   return Object.assign({}, boss, { antiSlop: Object.assign({}, boss.antiSlop, patch) });
 }
 
+/** Test-only part id: synthetic fixtures never borrow shipped `BossPartId` literals, so part-id renames cannot break this proof. */
+function testPartId(id: string): BossPartId {
+  return id as unknown as BossPartId;
+}
+
 const WYRM = {
-  core: 'boss_s7_magma_behemoth_core',
-  seg0: 'boss_s7_magma_behemoth_turret_fl',
-  seg1: 'boss_s7_magma_behemoth_turret_fr',
-  seg2: 'boss_s7_magma_behemoth_kiln_l',
-  stinger: 'boss_s7_magma_behemoth_kiln_r',
+  core: testPartId('test_wyrm_core'),
+  seg0: testPartId('test_wyrm_seg0'),
+  seg1: testPartId('test_wyrm_seg1'),
+  seg2: testPartId('test_wyrm_seg2'),
+  stinger: testPartId('test_wyrm_stinger'),
 } as const;
 
 /** Caldera drill-wyrm: breaching head, 3 `chain_follow` basalt segments, a mine-gripping maw and a tail core on a detached orbiting body. */
@@ -572,6 +676,7 @@ function syntheticDrillWyrm(): BossDef {
       segment(WYRM.seg1, 1, 1),
       segment(WYRM.seg2, 2, 1, {
         grabOrdnance: { attack: MORTAR_ROUND, damageSub: 300, holdTicks: 180, cooldownTicks: 240 },
+        onBreakRevenge: { attack: AIMED_VOLLEY },
       }),
       synthPart(WYRM.stinger, 'core', 0, {
         maxHpSub: 720_000,
@@ -610,13 +715,13 @@ function syntheticDrillWyrm(): BossDef {
 }
 
 const PRISM = {
-  core: 'boss_s8_storm_kraken_core',
-  mirrorA: 'boss_s8_storm_kraken_turret_fl',
-  mirrorB: 'boss_s8_storm_kraken_turret_fr',
-  mirrorC: 'boss_s8_storm_kraken_turret_rl',
-  shuttle: 'boss_s8_storm_kraken_turret_rr',
-  pump: 'boss_s8_storm_kraken_catapult_l',
-  relay: 'boss_s8_storm_kraken_catapult_r',
+  core: testPartId('test_prism_core'),
+  mirrorA: testPartId('test_prism_mirror_a'),
+  mirrorB: testPartId('test_prism_mirror_b'),
+  mirrorC: testPartId('test_prism_mirror_c'),
+  shuttle: testPartId('test_prism_shuttle'),
+  pump: testPartId('test_prism_pump'),
+  relay: testPartId('test_prism_relay'),
 } as const;
 
 /** Orbiting prism cage: 3 shot-blocking mirrors regrown by a cryo pump, a folding guard relay on a detached body and a rail ammo shuttle. */
@@ -658,6 +763,7 @@ function syntheticPrismCage(): BossDef {
         bodyIndex: 1,
         pose: { kind: 'joint', parentId: PRISM.core, offsetXFx: 0, offsetYFx: -4_096, angle1024: 128 },
         guard: { kind: 'reflect', halfAngleAng: 96, cooldownTicks: 90 },
+        onBreakRevenge: { attack: AIMED_VOLLEY },
       }),
     ],
     phases: [
@@ -685,9 +791,18 @@ function syntheticPrismCage(): BossDef {
 }
 
 /** The motivating slop: one core plus plain mounted turrets, no rig mechanics. */
-function slopBoss(id: BossId, coreId: BossPartId, turretIds: readonly BossPartId[]): BossDef {
+function slopBoss(
+  id: BossId,
+  coreId: BossPartId,
+  turretIds: readonly BossPartId[],
+  turretExtras: Partial<BossPartDef> = {},
+): BossDef {
   const turrets = turretIds.map((turretId, index) =>
-    synthPart(turretId, 'turret', 0, { offsetXFx: index % 2 === 0 ? -8_704 : 8_704, offsetYFx: index < 2 ? 5_632 : -5_632 }),
+    synthPart(turretId, 'turret', 0, {
+      offsetXFx: index % 2 === 0 ? -8_704 : 8_704,
+      offsetYFx: index < 2 ? 5_632 : -5_632,
+      ...turretExtras,
+    }),
   );
   return synthBoss(id, {
     motion: { kind: 'patrol_sine', amplitudeFx: 15_360, periodTicks: 416 },
@@ -696,21 +811,54 @@ function slopBoss(id: BossId, coreId: BossPartId, turretIds: readonly BossPartId
   });
 }
 
-const SLOP_S1: BossDef = slopBoss('boss_s1_colossus', 'boss_s1_colossus_core', [
-  'boss_s1_colossus_turret_fl', 'boss_s1_colossus_turret_fr', 'boss_s1_colossus_turret_rl', 'boss_s1_colossus_turret_rr',
+const SLOP_S1_CORE: BossPartId = testPartId('test_slop_s1_core');
+const SLOP_S1_TURRET_IDS: readonly BossPartId[] = [
+  testPartId('test_slop_s1_turret_fl'),
+  testPartId('test_slop_s1_turret_fr'),
+  testPartId('test_slop_s1_turret_rl'),
+  testPartId('test_slop_s1_turret_rr'),
+];
+
+const SLOP_S1: BossDef = slopBoss('boss_s1_colossus', SLOP_S1_CORE, SLOP_S1_TURRET_IDS);
+
+const SLOP_S5: BossDef = slopBoss('boss_s5_cryo_carrier', testPartId('test_slop_s5_core'), [
+  testPartId('test_slop_s5_turret_fl'),
+  testPartId('test_slop_s5_turret_fr'),
+  testPartId('test_slop_s5_turret_rl'),
+  testPartId('test_slop_s5_turret_rr'),
 ]);
 
-const SLOP_S5: BossDef = slopBoss('boss_s5_cryo_carrier', 'boss_s5_cryo_carrier_core', [
-  'boss_s5_cryo_carrier_turret_fl', 'boss_s5_cryo_carrier_turret_fr', 'boss_s5_cryo_carrier_turret_rl', 'boss_s5_cryo_carrier_turret_rr',
-]);
-
-const SLOP_S1_TURRET_IDS: readonly BossPartId[] = SLOP_S1.parts.flatMap((part) => (part.role === 'core' ? [] : [part.id]));
-
-/** `armorGroup` 0 is shared with the core, so `guard` is the one consequence plain turrets can back. */
-function guardedTurrets(turretIds: readonly BossPartId[]): BossAntiSlopDef['consequences'] {
+/** `blocksShots: true` is the one consequence plain turrets can back without adding a rig-derived attack origin. */
+function shotBlockingTurrets(turretIds: readonly BossPartId[]): BossAntiSlopDef['consequences'] {
   const consequences: Partial<Record<BossPartId, readonly BreakConsequenceKind[]>> = {};
-  for (const id of turretIds) consequences[id] = ['guard'];
+  for (const id of turretIds) consequences[id] = ['shot_block'];
   return consequences;
+}
+
+/** Both `armorGroup`-backed kinds on every turret of the core's group: the "armored turrets" loophole. */
+function bareArmorTurrets(turretIds: readonly BossPartId[]): BossAntiSlopDef['consequences'] {
+  const consequences: Partial<Record<BossPartId, readonly BreakConsequenceKind[]>> = {};
+  for (const id of turretIds) consequences[id] = ['guard', 'armor_shell'];
+  return consequences;
+}
+
+/** A "core + 4 turrets" boss whose Laws 2, 4 and 6 are genuinely backed, so Law 3 is the only failure. */
+function hullOnlySlop(): BossDef {
+  return patchBoss(
+    slopBoss('boss_s1_colossus', SLOP_S1_CORE, SLOP_S1_TURRET_IDS, {
+      blocksShots: true,
+      pose: { kind: 'joint', parentId: SLOP_S1_CORE, offsetXFx: 0, offsetYFx: 0, angle1024: 0 },
+      onBreakRevenge: { attack: AIMED_VOLLEY },
+    }),
+    {
+      antiSlop: {
+        signature: 'plain-siege-platform',
+        silhouetteShifts: ['fold'],
+        consequences: shotBlockingTurrets(SLOP_S1_TURRET_IDS),
+        origins: ['hull_center'],
+      },
+    },
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -756,9 +904,14 @@ describe('D-079 Anti-Slop Laws — shipped boss content', () => {
     }
   });
 
-  it('Laws 2–5: every checked boss (outside the allowlist, or declaring antiSlop) is compliant', () => {
+  it('Laws 2–6: every checked boss (outside the allowlist, or declaring antiSlop) is compliant', () => {
     const violations = checkedBosses().flatMap((boss) => validateBossAntiSlop(boss));
     expect(violations).toEqual([]);
+  });
+
+  it('Law 6 / D-084: every checked Core boss outside the allowlist defines a Threat 3-5 escalation hook', () => {
+    const rewritten = checkedBosses().filter((boss) => isCoreBossId(boss.id) && !PENDING_OVERHAUL_ALLOWLIST.has(boss.id));
+    expect(rewritten.flatMap((boss) => validateBossThreatEscalation(boss))).toEqual([]);
   });
 
   it('Law 1 (Topology): no two checked bosses share a causal topology signature', () => {
@@ -848,22 +1001,43 @@ describe('D-079 Anti-Slop Laws — validator proof on synthetic Boss Rig v2 boss
   });
 
   it('Law 3 (Axis): rejects a boss whose only attack origin is hull_center', () => {
-    // Consequence and silhouette claims are backed (armorGroup 0 is the core's), so Law 3 is the only failure.
-    const hullOnly = patchBoss(SLOP_S1, {
+    // Shot-blocking turrets, a joint-pose fold and a part-break revenge keep Laws 2, 4 and 6 backed, so Law 3 is the only failure.
+    const hullOnly = hullOnlySlop();
+    expect(validateBossAntiSlop(hullOnly)).toEqual([
+      '[Law 3/Axis] boss_s1_colossus: only 0 rig-backed attack origin(s) other than hull_center []; needs >= 2 (independently moving limbs/craft, arena hazards, below the player, locked past positions)',
+    ]);
+    // A single declared off-hull origin is not enough either — and an unbacked declaration is its own violation.
+    const oneDeclared = patchAntiSlop(hullOnly, { origins: ['below_player'] });
+    expect(validateBossAntiSlop(oneDeclared)).toEqual([
+      '[Law 3/Axis] boss_s1_colossus: declares \'below_player\' with no rig backing: expected a part with a `presence` submerge cycle or a `layerOverride` ground-to-air strike',
+      '[Law 3/Axis] boss_s1_colossus: only 0 rig-backed attack origin(s) other than hull_center []; needs >= 2 (independently moving limbs/craft, arena hazards, below the player, locked past positions)',
+    ]);
+  });
+
+  it('Law 3 (Axis): never trusts unbacked origin strings — a plain hull-only boss declaring below_player + limb fails', () => {
+    const liar = patchAntiSlop(hullOnlySlop(), { origins: ['below_player', 'limb'] });
+    expect(validateBossAntiSlop(liar)).toEqual([
+      '[Law 3/Axis] boss_s1_colossus: declares \'below_player\' with no rig backing: expected a part with a `presence` submerge cycle or a `layerOverride` ground-to-air strike',
+      '[Law 3/Axis] boss_s1_colossus: declares \'limb\' with no rig backing: expected a `arc_limb` / `chain_follow` pose on a part',
+      '[Law 3/Axis] boss_s1_colossus: only 0 rig-backed attack origin(s) other than hull_center []; needs >= 2 (independently moving limbs/craft, arena hazards, below the player, locked past positions)',
+    ]);
+  });
+
+  it('Law 2 + Law 4: "core + 4 armorGroup turrets" claiming guard/armor_shell + shed_armor is still slop', () => {
+    const armored = patchBoss(SLOP_S1, {
       antiSlop: {
-        signature: 'plain-siege-platform',
+        signature: 'armored-siege-platform',
         silhouetteShifts: ['shed_armor'],
-        consequences: guardedTurrets(SLOP_S1_TURRET_IDS),
+        consequences: bareArmorTurrets(SLOP_S1_TURRET_IDS),
         origins: ['hull_center'],
       },
     });
-    expect(validateBossAntiSlop(hullOnly)).toEqual([
-      '[Law 3/Axis] boss_s1_colossus: only 0 attack origin(s) other than hull_center [hull_center]; needs >= 2 (independently moving limbs/craft, arena hazards, below the player, locked past positions)',
+    const violations = validateBossAntiSlop(armored);
+    expect(violations.filter((violation) => violation.startsWith('[Law 2'))).toEqual([
+      '[Law 2/Consequence] boss_s1_colossus: every break consequence is bare `armorGroup` gating (guard / armor_shell backed only by a group shared with the core); "core + armored turrets" is slop, add a consequence that genuinely dies with a part',
     ]);
-    // A single declared off-hull origin is not enough either.
-    const oneDeclared = patchAntiSlop(hullOnly, { origins: ['below_player'] });
-    expect(validateBossAntiSlop(oneDeclared)).toEqual([
-      '[Law 3/Axis] boss_s1_colossus: only 1 attack origin(s) other than hull_center [below_player]; needs >= 2 (independently moving limbs/craft, arena hazards, below the player, locked past positions)',
+    expect(violations.filter((violation) => violation.startsWith('[Law 4'))).toEqual([
+      "[Law 4/Silhouette] boss_s1_colossus: declares 'shed_armor' with no sim backing: expected a non-core part sharing an `armorGroup` with a core AND a genuine structural transformation (`bodies[]` + `bodyDetach`, >= 2 `forms`, a `presence` cycle, a non-mount articulated pose, `duel_ai`, or a turning hull)",
     ]);
   });
 
@@ -896,5 +1070,39 @@ describe('D-079 Anti-Slop Laws — validator proof on synthetic Boss Rig v2 boss
     expect(findSignatureCollisions([wyrm, echo])).toEqual([
       { key: 'caldera-drill-breach', bossIds: ['boss_s7_magma_behemoth', 'boss_s8_storm_kraken'] },
     ]);
+  });
+
+  it('Law 6 / D-084: requires a Threat 3-5 escalation hook on every checked Core boss', () => {
+    const wyrm = syntheticDrillWyrm();
+    expect(validateBossThreatEscalation(wyrm)).toEqual([]);
+    expect(validateBossThreatEscalation(syntheticPrismCage())).toEqual([]);
+    const stripped = patchBoss(wyrm, {
+      parts: wyrm.parts.map((part) => {
+        const { onBreakRevenge: _revenge, ...rest } = part;
+        return rest;
+      }),
+    });
+    expect(validateBossThreatEscalation(stripped)).toEqual([
+      '[Law 6/D-084] boss_s7_magma_behemoth: no Threat 3-5 mechanical escalation hook (onBreakRevenge on a part, a minThreatRank >= 4 attack, or threatTelegraph tightening); Threat must escalate through verbs, not HP',
+    ]);
+    expect(validateBossAntiSlop(stripped)).toContain(
+      '[Law 6/D-084] boss_s7_magma_behemoth: no Threat 3-5 mechanical escalation hook (onBreakRevenge on a part, a minThreatRank >= 4 attack, or threatTelegraph tightening); Threat must escalate through verbs, not HP',
+    );
+    // A T4 phase-exclusive attack or a T5 telegraph tightening each satisfies the law on their own.
+    const withT4 = patchBoss(stripped, {
+      parts: stripped.parts.map((part, index) => (index === 0 ? { ...part, attacks: [{ ...AIMED_VOLLEY, minThreatRank: 4 }] } : part)),
+    });
+    expect(validateBossThreatEscalation(withT4)).toEqual([]);
+    const withT5 = patchBoss(stripped, {
+      parts: stripped.parts.map((part, index) =>
+        index === 0 ? { ...part, attacks: [{ ...AIMED_VOLLEY, threatTelegraph: { bps: 6_000 } }] } : part,
+      ),
+    });
+    expect(validateBossThreatEscalation(withT5)).toEqual([]);
+    // Law 6 is Core-only: a Classic boss that opts into antiSlop is not forced into a Threat hook.
+    const classic = patchBoss(BOSSES.boss_c10_mega_fortress, {
+      antiSlop: { signature: 'classic-opt-in', silhouetteShifts: [], consequences: {}, origins: [] },
+    });
+    expect(validateBossThreatEscalation(classic)).toEqual([]);
   });
 });

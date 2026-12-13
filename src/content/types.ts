@@ -479,6 +479,16 @@ export interface ThreatTelegraphDef {
   readonly bps: number;
 }
 
+/**
+ * D-084 T5 telegraph tightening for tether / wind / duel telegraphs: from `fromThreatRank` (default 5, clamped
+ * to >= 3) the authored telegraph shortens by `deltaTicks`, never below `MIN_TELEGRAPH_TICKS_T5` (24 ticks).
+ * Omitted = the authored telegraph at every Threat Rank.
+ */
+export interface BossTelegraphTightenDef {
+  readonly deltaTicks: number;
+  readonly fromThreatRank?: number;
+}
+
 /** One turret muzzle of a non-boss enemy, relative to the hull centre (Q24.8). */
 export interface EnemyEmitterDef {
   readonly xFx: number;
@@ -827,54 +837,66 @@ export type BossPartRole = 'core' | 'turret' | 'hardpoint';
 
 export type BossPhaseTrigger = 'core_hp' | 'parts_destroyed';
 
-export type BossMotionDef =
-  | {
-      readonly kind: 'patrol_sine';
-      readonly amplitudeFx: number;
-      readonly periodTicks: number;
-      readonly verticalAmpFx?: number;
-    }
-  | {
-      readonly kind: 'rail_traverse';
-      readonly trackXsFx: readonly number[];
-      readonly speedFx: number;
-      readonly dwellTicks: number;
-    }
-  | {
-      readonly kind: 'twin_orbit';
-      readonly amplitudeFx: number;
-      readonly periodTicks: number;
-      readonly separationFx: number;
-    }
-  | {
-      readonly kind: 'waypoints';
-      readonly points: readonly { readonly xFx: number; readonly yFx: number; readonly dwellTicks: number }[];
-      readonly speedFx: number;
-    }
-  | {
-      readonly kind: 'charge_lunge';
-      readonly lungeYFx: number;
-      readonly chargeSpeedFx: number;
-      readonly retreatSpeedFx: number;
-      readonly warningTicks: number;
-      readonly dwellTicks: number;
-      readonly cycleTicks: number;
-      readonly amplitudeFx?: number;
-      readonly periodTicks?: number;
-    }
-  | {
-      readonly kind: 'swoop_figure8';
-      readonly amplitudeXFx: number;
-      readonly amplitudeYFx: number;
-      readonly periodTicks: number;
-    }
-  | {
-      readonly kind: 'apex_weave';
-      readonly amplitudeXFx: number;
-      readonly amplitudeYFx: number;
-      readonly periodTicks: number;
-      readonly harmonic?: number;
-    };
+/**
+ * (S2, Wave 2) Root turn: `turnAngle1024` is the root body's facing target (Angle1024; `0` = bow-on,
+ * `256` = broadside), slewed at `turnSpeedAng` per tick (0 / omitted = snap). Every part mounted on body 0
+ * rotates with it. Omitted = the root keeps facing 0 (pre-V2 behavior).
+ */
+export interface BossRootTurnDef {
+  readonly turnAngle1024?: number;
+  readonly turnSpeedAng?: number;
+}
+
+export type BossMotionDef = BossRootTurnDef &
+  (
+    | {
+        readonly kind: 'patrol_sine';
+        readonly amplitudeFx: number;
+        readonly periodTicks: number;
+        readonly verticalAmpFx?: number;
+      }
+    | {
+        readonly kind: 'rail_traverse';
+        readonly trackXsFx: readonly number[];
+        readonly speedFx: number;
+        readonly dwellTicks: number;
+      }
+    | {
+        readonly kind: 'twin_orbit';
+        readonly amplitudeFx: number;
+        readonly periodTicks: number;
+        readonly separationFx: number;
+      }
+    | {
+        readonly kind: 'waypoints';
+        readonly points: readonly { readonly xFx: number; readonly yFx: number; readonly dwellTicks: number }[];
+        readonly speedFx: number;
+      }
+    | {
+        readonly kind: 'charge_lunge';
+        readonly lungeYFx: number;
+        readonly chargeSpeedFx: number;
+        readonly retreatSpeedFx: number;
+        readonly warningTicks: number;
+        readonly dwellTicks: number;
+        readonly cycleTicks: number;
+        readonly amplitudeFx?: number;
+        readonly periodTicks?: number;
+      }
+    | {
+        readonly kind: 'swoop_figure8';
+        readonly amplitudeXFx: number;
+        readonly amplitudeYFx: number;
+        readonly periodTicks: number;
+      }
+    | {
+        readonly kind: 'apex_weave';
+        readonly amplitudeXFx: number;
+        readonly amplitudeYFx: number;
+        readonly periodTicks: number;
+        readonly harmonic?: number;
+      }
+  );
 
 export interface BossHullContactBox {
   readonly halfW: number;
@@ -976,9 +998,14 @@ export interface BossPoseDef {
   readonly keyframes?: readonly BossPoseKeyframeDef[];
   /** `track_path`: rail polyline, travel speed, starting arc-length offset, runaway speed once uncoupled. */
   readonly points?: readonly BossTrackPointDef[];
+  /** `track_path`: signed travel (Fx per tick; negative = the car runs the rail backward), default 1.5 px. */
   readonly speedFx?: number;
   readonly trackOffsetFx?: number;
   readonly runawaySpeedFx?: number;
+  /** `track_path`: ping-pong between both rail ends instead of lapping (the coupler stays attached either way). */
+  readonly oscillate?: boolean;
+  /** `track_path`: a car with an authored `parentId` snaps loose (runs away) once that parent breaks (default true). `false` keeps it coupled: the break opens a junction window instead of a derailment. */
+  readonly detachOnParentBreak?: boolean;
 }
 
 /**
@@ -997,6 +1024,9 @@ export interface BossBodyDef {
   readonly orbitRyFx?: number;
   readonly orbitPeriodTicks?: number;
   readonly orbitStartAng?: number;
+  /** (S2, Wave 2) While attached: facing relative to the root body (Angle1024), slewed at `turnSpeedAng` per tick. Omitted = faces the root. */
+  readonly turnAngle1024?: number;
+  readonly turnSpeedAng?: number;
 }
 
 /**
@@ -1086,6 +1116,8 @@ export interface DuelAiDef {
   readonly punishDamageMult: number;
   readonly crescent: EnemyAttackDef;
   readonly mirrorShots: Readonly<Partial<Record<WeaponId, EnemyAttackDef>>>;
+  /** D-084 T5: the dash telegraph shortens by `deltaTicks` from `fromThreatRank` (default 5), floored at 24 ticks. */
+  readonly threatTelegraph?: BossTelegraphTightenDef;
 }
 
 export interface BossWindEventDef {
@@ -1094,6 +1126,8 @@ export interface BossWindEventDef {
   readonly durationTicks: number;
   readonly forceFx: number;
   readonly alternating?: boolean;
+  /** D-084 T5: the crosswind telegraph shortens by `deltaTicks` from `fromThreatRank` (default 5), floored at 24 ticks. */
+  readonly threatTelegraph?: BossTelegraphTightenDef;
 }
 
 export interface BossTetherAttackDef {
@@ -1104,6 +1138,8 @@ export interface BossTetherAttackDef {
   readonly telegraphTicks: number;
   readonly durationTicks: number;
   readonly cooldownTicks: number;
+  /** D-084 T5: the tether telegraph shortens by `deltaTicks` from `fromThreatRank` (default 5), floored at 24 ticks. */
+  readonly threatTelegraph?: BossTelegraphTightenDef;
 }
 
 export interface BossPartShutterCycleDef {

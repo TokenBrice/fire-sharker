@@ -698,6 +698,7 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
       <div className="fs-boss-row">
         <span className="fs-boss-name">{(STRINGS_EN.bosses[boss.bossId]?.name ?? boss.bossId).toUpperCase()}</span>
         <span className="fs-boss-phase">PH {boss.phaseIndex + 1}</span>
+        {boss.formCount > 1 && <BossFormPips formIndex={boss.formIndex} formCount={boss.formCount} />}
         {split ? (
           cores.map((core, idx) => (
             <Gauge
@@ -767,6 +768,25 @@ function BossStrip({ boss, s }: { readonly boss: BossHudSnapshot; readonly s: Hu
         )}
       </div>
     </div>
+  );
+}
+
+/** Multi-form boss progress on row 1 beside `PH n` (D-045: zero added strip height): active gold, defeated dim, upcoming slate. */
+function BossFormPips({ formIndex, formCount }: { readonly formIndex: number; readonly formCount: number }) {
+  return (
+    <span
+      className="fs-boss-form-pips"
+      role="img"
+      aria-label={`Form ${formIndex + 1} of ${formCount}`}
+      title={`Form ${formIndex + 1} of ${formCount}`}
+      data-testid="boss-form-pips"
+      data-form-index={formIndex}
+      data-form-count={formCount}
+    >
+      {Array.from({ length: formCount }, (_, i) => (
+        <i key={i} className={i < formIndex ? 'is-done' : i === formIndex ? 'is-active' : 'is-next'} />
+      ))}
+    </span>
   );
 }
 

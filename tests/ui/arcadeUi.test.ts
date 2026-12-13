@@ -6,12 +6,16 @@
 // the pure viz / settings / format helpers and the shot-pattern preview model. Zero Hangar, zero
 // Salvage, zero Retrofit / CostTag / progressModel imports.
 import { act, createElement } from 'react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DebriefSummarySnapshot, GameActions } from '@app/hudStore';
 import type { ProfileSaveV4 } from '@content/saveTypes';
 import type { BossId } from '@content/types';
+import type { PilotRefitState } from '@content/v07SimTypes';
+import { TROPHY_BOONS, TROPHY_BOON_ORDER } from '@content/trophyBoons';
 import { DOCTRINE_KITS, DOCTRINE_KIT_ORDER } from '@content/doctrineKits';
 import { PLANE_HULLS, SCHEMATIC_UNITS_PER_LOGICAL_PX } from '@content/planeHulls';
 import { getWeaponTier } from '@content/types';
@@ -69,6 +73,8 @@ import {
   kitsForPlane,
 } from '@ui/overlays/WeaponSelectOverlay';
 import { coopWarningText } from '@ui/overlays/CoopInputWarning';
+import { BOSS_TROPHY_BADGES, DraftPickerOverlay, decodeBossTrophies } from '@ui/overlays/DraftPickerOverlay';
+import { previewPilotStats, type RefitPilotInput } from '@ui/overlays/refitModel';
 import { activeOverlay, showPause, showRefitBay } from '@ui/overlays/visibility';
 import { FX_SCALE } from '@sim/constants';
 import { createHudFixture } from './hudFixture';
@@ -1544,5 +1550,187 @@ describe('Classic HUD/Pause safety & preview modes', () => {
       expect(preview.querySelector('.fs-spp-lv')?.textContent, id).toMatch(new RegExp(`^LV ${level}`));
       expect(preview.querySelector('canvas')?.getAttribute('aria-label')).toContain(WEAPON_PLANES[id].displayName);
     }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Core V2 — multi-form boss pips (BossStrip row 1) & Refit Bay trophy strip */
+/* ------------------------------------------------------------------ */
+
+describe('Core V2 boss form pips & Refit Bay trophy strip (Council 1 P1)', () => {
+  const liveBoss = createHudFixture({
+    screen: 'combat',
+    boss: { ...createHudFixture().boss, active: true, bossId: 'boss_s1_colossus', coreHpSub: 600, coreMaxHpSub: 1000 },
+  });
+  const mountBoss = (formIndex: number, formCount: number): HTMLDivElement => {
+    if (root) {
+      act(() => root!.unmount());
+      host?.remove();
+    }
+    return mount(
+      createElement(CombatFrame, {
+        snapshot: { ...liveBoss, boss: { ...liveBoss.boss, formIndex, formCount } },
+        actions: mockActions(),
+        canvasMountRef: { current: null },
+      }),
+    );
+  };
+
+  it('renders compact form pips inside the boss bar beside `PH n` only for multi-form bosses', () => {
+    const c = mountBoss(1, 3);
+    const bar = byId(c, 'boss-bar');
+    const pips = bar.querySelector<HTMLElement>('[data-testid="boss-form-pips"]');
+    expect(pips).not.toBeNull();
+    expect(pips?.getAttribute('data-form-index')).toBe('1');
+    expect(pips?.getAttribute('data-form-count')).toBe('3');
+    expect(pips?.getAttribute('aria-label')).toBe('Form 2 of 3');
+    // Row 1, right after `PH n` and before the core HP gauge: zero added rows (D-045).
+    expect(pips?.closest('.fs-boss-row')).toBe(byId(c, 'boss-core-hp').closest('.fs-boss-row'));
+    expect(pips?.previousElementSibling?.textContent).toBe('PH 1');
+    expect([...pips!.querySelectorAll('i')].map((el) => el.className)).toEqual(['is-done', 'is-active', 'is-next']);
+    expect(bar.querySelectorAll('.fs-boss-form-pips')).toHaveLength(1);
+
+    for (const [formIndex, formCount] of [
+      [0, 1],
+      [0, 0],
+      [3, 1],
+    ] as const) {
+      const single = mountBoss(formIndex, formCount);
+      expect(single.querySelector('[data-testid="boss-form-pips"]'), `${formIndex}/${formCount}`).toBeNull();
+      expect(single.querySelector('.fs-boss-form-pips')).toBeNull();
+      expect(byId(single, 'boss-core-hp')).not.toBeNull();
+    }
+  });
+
+  it('styles the pips inside the 8 px row height (active amber) and disables their glow under reducedFlash', () => {
+    const css = readFileSync(resolve(__dirname, '../../src/ui/styles/arcade.css'), 'utf8');
+    expect(css).toMatch(/\.fs-boss-form-pips \{ display: inline-flex; flex: none; align-items: center; gap: 3px; height: 8px; \}/);
+    expect(css).toMatch(/\.fs-boss-form-pips i\.is-active \{ background: var\(--amber\); animation: fs-form-pip-glow/);
+    expect(css).toMatch(/\[data-reduced-flash='on'\] \.fs-boss-form-pips i\.is-active,/);
+    // Zero extra height on the strip itself: the pips rule never touches `.fs-boss-strip` geometry.
+    expect(css).not.toMatch(/\.fs-boss-strip[^{]*\{[^}]*fs-boss-form-pips/);
+  });
+
+  const idleRefit = (): PilotRefitState => ({
+    slotQueue: [],
+    slotIndex: 0,
+    overhaulOptions: [],
+    moduleOptions: [],
+    moduleRerollCount: 0,
+    pendingSwapModuleId: null,
+  });
+  const trophyPilot = (upgradeMask: number): RefitPilotInput => ({
+    weaponId: 'wpn_beam',
+    upgradeMask,
+    modules: [],
+    moduleMask: 0,
+    moduleRerollsRemaining: 1,
+    status: 'Alive',
+    combatStats: previewPilotStats('wpn_beam', []),
+  });
+  const mountBay = (p1UpgradeMask: number): HTMLDivElement => {
+    if (root) {
+      act(() => root!.unmount());
+      host?.remove();
+    }
+    return mount(
+      createElement(DraftPickerOverlay, {
+        offer: { active: true, deferredCrateCount: 0, sectorIndex: 2, pickIndex: 1, pilots: [idleRefit(), idleRefit()] },
+        pilots: [trophyPilot(p1UpgradeMask), trophyPilot(0)],
+        onDraftAction: vi.fn(),
+      }),
+    );
+  };
+
+  it('labels the trophy strip from the canonical TROPHY_BOONS (IRON GRIT / RAIL FEAST, never VANGUARD / CITADEL)', () => {
+    expect(BOSS_TROPHY_BADGES.map((b) => b.label)).toEqual(TROPHY_BOON_ORDER.map((id) => TROPHY_BOONS[id].label));
+    expect(BOSS_TROPHY_BADGES.map((b) => b.bit)).toEqual(TROPHY_BOON_ORDER.map((id) => TROPHY_BOONS[id].bit));
+    expect(decodeBossTrophies(0x600).map((b) => [b.bit, b.label])).toEqual([
+      [9, 'IRON GRIT'],
+      [10, 'RAIL FEAST'],
+    ]);
+    expect(decodeBossTrophies(0x7e00).map((b) => b.label)).toEqual(TROPHY_BOON_ORDER.map((id) => TROPHY_BOONS[id].label));
+    expect(decodeBossTrophies(0x1ff)).toEqual([]); // Overhaul bits 0..8 never read as trophies
+    expect(decodeBossTrophies(0)).toEqual([]);
+
+    const c = mountBay(0x600);
+    const strip = byId(c, 'refit-trophies-p1');
+    expect(strip.getAttribute('data-trophy-mask')).toBe('3');
+    expect(strip.getAttribute('aria-label')).toBe('Trophies: IRON GRIT, RAIL FEAST');
+    expect(strip.getAttribute('data-overclocked')).toBe('false');
+    expect([...strip.querySelectorAll('[data-trophy-bit]')].map((el) => [el.getAttribute('data-trophy-bit'), el.getAttribute('data-trophy-label'), el.textContent])).toEqual([
+      ['9', 'IRON GRIT', 'GRIT'],
+      ['10', 'RAIL FEAST', 'RAIL'],
+    ]);
+    expect(strip.querySelector('[data-trophy-bit="9"]')?.getAttribute('title')).toBe('IRON GRIT: Boss hardpoint kills pay +50% Capacitor');
+    expect(c.textContent).not.toContain('VANGUARD');
+    expect(c.textContent).not.toContain('CITADEL');
+    expect(q(c, 'refit-trophy-oc-p1')).toBeNull();
+    expect(q(c, 'refit-trophies-p2')).toBeNull(); // no trophies → no strip
+  });
+
+  it('badges Synergy Overclock (`★ OC`) with the overclocked magnitude in the chip tooltips when any Rank-III capstone bit is held', () => {
+    for (const capstoneBit of [2, 5, 8]) {
+      const c = mountBay(0x600 | (1 << capstoneBit));
+      const strip = byId(c, 'refit-trophies-p1');
+      expect(strip.getAttribute('data-overclocked'), `bit ${capstoneBit}`).toBe('true');
+      expect(byId(c, 'refit-trophy-oc-p1').textContent).toBe('★ OC');
+      expect(strip.contains(byId(c, 'refit-trophy-oc-p1'))).toBe(true);
+      expect(strip.getAttribute('aria-label')).toBe('Trophies: IRON GRIT, RAIL FEAST (Synergy Overclock)');
+      expect(strip.querySelector('[data-trophy-bit="9"]')?.getAttribute('title')).toBe(
+        'IRON GRIT: Boss hardpoint kills pay +50% Capacitor · OVERCLOCK: +100% Capacitor per hardpoint kill',
+      );
+      expect(strip.querySelector('[data-trophy-bit="10"]')?.getAttribute('title')).toBe(
+        'RAIL FEAST: Boss phase shifts mint 25% of a bomb · OVERCLOCK: 50% of a bomb per phase shift',
+      );
+      expect(q(c, 'refit-trophy-oc-p2')).toBeNull();
+    }
+    // Rank-I / Rank-II Overhaul bits alone never overclock; a capstone without trophies shows no strip at all.
+    const rank2 = mountBay(0x600 | 0b0_010_010);
+    expect(byId(rank2, 'refit-trophies-p1').getAttribute('data-overclocked')).toBe('false');
+    expect(q(rank2, 'refit-trophy-oc-p1')).toBeNull();
+    const capstoneOnly = mountBay(1 << 8);
+    expect(q(capstoneOnly, 'refit-trophies-p1')).toBeNull();
+    expect(q(capstoneOnly, 'refit-trophy-oc-p1')).toBeNull();
+  });
+
+  it('keeps all six trophy chips plus `★ OC` on the single 28 px pane-head row (heading yields in 2P, zero added height, zero extra controls)', () => {
+    const mountSix = (twoPlayer: boolean): HTMLDivElement => {
+      if (root) {
+        act(() => root!.unmount());
+        host?.remove();
+      }
+      return mount(
+        createElement(DraftPickerOverlay, {
+          offer: { active: true, deferredCrateCount: 0, sectorIndex: 2, pickIndex: 1, pilots: [idleRefit(), idleRefit()] },
+          pilots: twoPlayer ? [trophyPilot(0x7e00 | (1 << 2)), trophyPilot(0)] : [trophyPilot(0x7e00 | (1 << 2)), null],
+          onDraftAction: vi.fn(),
+        }),
+      );
+    };
+    // 2P (half-width panes): the heading yields its space to the chips; nothing else is dropped.
+    const two = mountSix(true);
+    expect(byId(two, 'refit-bay').getAttribute('data-mode')).toBe('coop');
+    const head = byId(two, 'refit-pane-p1').querySelector<HTMLElement>('.fs-rb-pane-head');
+    const strip = byId(two, 'refit-trophies-p1');
+    expect(strip.closest('.fs-rb-pane-head')).toBe(head);
+    expect(strip.textContent).not.toContain('TROPHIES');
+    expect([...head!.querySelectorAll('[data-trophy-bit]')].map((el) => el.textContent)).toEqual(['GRIT', 'RAIL', 'KILN', 'REEF', 'GATE', 'SOV']);
+    expect(byId(two, 'refit-trophy-oc-p1').closest('.fs-rb-pane-head')).toBe(head);
+    expect(head?.querySelectorAll('button')).toHaveLength(0); // the strip is read-only: no extra buttons / modals
+    expect(two.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(head?.querySelector('.fs-rb-bays')?.textContent).toBe('BAYS 0/6');
+    // The heading stays whenever it fits: 1P always, and 2P up to five strip items (chips + `★ OC`).
+    expect(byId(mountSix(false), 'refit-trophies-p1').textContent).toContain('TROPHIES');
+    for (const [mask, heading] of [
+      [0x7e00 ^ (1 << 14), true], // 5 chips
+      [(0x7e00 ^ (1 << 13)) | (1 << 8), false], // 5 chips + ★ OC
+      [0x600, true], // 2 chips
+      [0x600 | (1 << 8), true], // 2 chips + ★ OC
+    ] as const) {
+      expect(byId(mountBay(mask), 'refit-trophies-p1').textContent?.includes('TROPHIES'), `mask ${mask}`).toBe(heading);
+    }
+    const css = readFileSync(resolve(__dirname, '../../src/ui/styles/refitBay.css'), 'utf8');
+    expect(css).toMatch(/--rb-pane-head: 28px;/);
   });
 });

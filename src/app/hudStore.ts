@@ -160,6 +160,9 @@ export interface BossHudSnapshot {
   readonly cores: readonly BossCoreHudEntry[];
   readonly armorActive: boolean;
   readonly phaseIndex: number;
+  /** Multi-form boss (Core V2): 0-based current form and total forms (`formCount === 1` when single-form). */
+  readonly formIndex: number;
+  readonly formCount: number;
   readonly elapsedTicks: number;
   readonly timeoutTicks: number;
   readonly warningBannerTicks: number;

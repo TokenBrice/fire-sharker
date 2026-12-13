@@ -20,6 +20,7 @@ import type {
   BossTetherAttackDef,
   ContentRegistry,
   EnemyAttackDef,
+  EnemyId,
   SectorDef,
   WeaponId,
 } from '@content/types';
@@ -27,6 +28,7 @@ import { BGM_BOSS_SECTOR } from '@content/types';
 import {
   BOSS_BOMB_DAMAGE_COOLDOWN_TICKS,
   BOSS_CORE_ARMOR_MULT_BPS,
+  BOSS_HULL_SOURCE_UID,
   BOSS_PATH_MAX_STEP_FX,
   BOSS_RESERVED_SLOTS,
   BOSS_TRAIL_SAMPLES,
@@ -41,7 +43,7 @@ import {
   SOLID_WALL_CORRIDOR_FX,
   TICK_NEVER,
 } from '@sim/constants';
-import { divTrunc, fxCos, fxHypot, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
+import { divTrunc, fxAimVelocity, fxCos, fxHypot, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
 import { allocEnemyBullet, allocPlayerShot, enemyIntangible, enemyOnAirLayer, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
 import { BOSS_DUEL_STATE, cloneWorldState, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
@@ -1333,5 +1335,635 @@ describe('Boss Rig v2 — replay determinism', () => {
       stepWorld(c, input, 0, REG);
       expect(computeStateHash(a)).toBe(computeStateHash(c));
     }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Checkpoint Council 1 — P0 / P1 / P2 engine regression fixes         */
+/* ------------------------------------------------------------------ */
+
+/** (b) Chain fixture with one long straight leg (31 px -> 312 px) so every link sits on the same line. */
+const RIG_CHAIN_LINEAR = boss(
+  'boss_rig_chain_linear',
+  [
+    core(),
+    ...[0, 1, 2, 3, 4, 5].map((i) =>
+      part(`rig_link_${i}`, { pose: { kind: 'chain_follow', offsetXFx: 0, offsetYFx: 0, chainIndex: i, segmentLenFx: 2_048 } }),
+    ),
+  ],
+  [phase(10_000, [0, 1, 2, 3, 4, 5].map((i) => `rig_link_${i}`))],
+  { motion: { kind: 'waypoints', speedFx: 384, points: [{ xFx: 8_000, yFx: 23_040, dwellTicks: 1 }, { xFx: 80_000, yFx: 23_040, dwellTicks: 1_000_000 }] } },
+);
+
+/** (c) Form 1 owns phases 0–1, Form 2 phases 2–3. The bar spans both pools (500k), so Form 1 at 1 HP reads 60 %:
+ *  inside Form 2's first threshold band (<= 60 %) and outside Form 1's. */
+const RIG_FORM_LEAK = boss(
+  'boss_rig_form_leak',
+  [core('leak_core_a', { maxHpSub: 200_000 }), core('leak_core_b', { maxHpSub: 300_000 })],
+  [phase(10_000), phase(8_000), phase(6_000), phase(2_000)],
+  {
+    forms: [
+      { phaseCount: 2, partIds: [pid('leak_core_a')] },
+      { phaseCount: 2, partIds: [pid('leak_core_b')] },
+    ],
+  },
+);
+
+/** (c) `parts_destroyed` twin: Form 1's stage gate must stop at its own last phase. */
+const RIG_FORM_GATE_LEAK = boss(
+  'boss_rig_form_gate_leak',
+  [core('gate_core_a', { maxHpSub: 200_000 }), part('gate_pod_a'), core('gate_core_b', { maxHpSub: 300_000 }), part('gate_pod_b')],
+  [phase(10_000, ['gate_pod_a']), phase(10_000, ['gate_pod_b'])],
+  {
+    phaseTrigger: 'parts_destroyed',
+    forms: [
+      { phaseCount: 1, partIds: [pid('gate_core_a'), pid('gate_pod_a')] },
+      { phaseCount: 1, partIds: [pid('gate_core_b'), pid('gate_pod_b')] },
+    ],
+  },
+);
+
+/** (c) Form-swap cleanup: Form 1 owns a telegraphing hull beam, a blast wall, a mine claw and a burning thermal aura. */
+const SWAP_HULL_BEAM = atk({
+  pattern: 'beam',
+  isBeam: true,
+  bindToSource: true,
+  telegraphTicks: 900,
+  durationTicks: 900,
+  beamLengthFx: 24_576,
+  bulletRadiusFx: 512,
+  bulletSpeedFx: 0,
+  firstShotDelayTicks: 1,
+  cooldownTicks: 900,
+});
+const RIG_FORM_SWAP = boss(
+  'boss_rig_form_swap',
+  [
+    core('swap_core_a', { maxHpSub: 200_000 }),
+    part('swap_claw', {
+      offsetYFx: 5_120,
+      grabOrdnance: { attack: atk({ ordnanceKind: 'mine', bulletRadiusFx: 1_024 }), damageSub: 5_000, holdTicks: 900, cooldownTicks: 900 },
+    }),
+    core('swap_core_b', { maxHpSub: 300_000 }),
+    part('swap_turret_b'),
+  ],
+  [
+    phase(10_000, ['swap_claw'], {
+      coreAttacks: [SWAP_HULL_BEAM],
+      solidWalls: [{ id: 0, xFx: 34_560, yFx: 51_200, halfWFx: 8_192, halfHFx: 1_536, vxFx: 0 }],
+    }),
+    phase(10_000, ['swap_turret_b'], { coreAttacks: [atk({ firstShotDelayTicks: 50, cooldownTicks: 600 })] }),
+  ],
+  {
+    forms: [
+      { phaseCount: 1, partIds: [pid('swap_core_a'), pid('swap_claw')] },
+      { phaseCount: 1, partIds: [pid('swap_core_b'), pid('swap_turret_b')] },
+    ],
+    pointBlankHazard: {
+      triggerRadiusFx: 24_000,
+      warningRadiusFx: 28_000,
+      burnRadiusFx: 24_000,
+      warningTicks: 5,
+      burnTicks: 900,
+      orbCount: 4,
+      orbDamageSub: 100,
+      orbSpeedFx: 384,
+      cooldownTicks: 900,
+      grazeEligible: false,
+    },
+  },
+);
+
+/** (c) Three forms (200k / 300k / 500k) behind aggregate thresholds 100 % / 80 % / 30 %: Form 2 opens on its whole
+ *  pool and Form 3's threshold lands at 60 % of its own HP. */
+const PRACTICE_FORMS = boss(
+  'boss_rig_practice_forms',
+  [core('pf_core_a', { maxHpSub: 200_000 }), core('pf_core_b', { maxHpSub: 300_000 }), core('pf_core_c', { maxHpSub: 500_000 })],
+  [phase(10_000), phase(8_000), phase(3_000)],
+  {
+    forms: [
+      { phaseCount: 1, partIds: [pid('pf_core_a')] },
+      { phaseCount: 1, partIds: [pid('pf_core_b')] },
+      { phaseCount: 1, partIds: [pid('pf_core_c')] },
+    ],
+  },
+);
+const PRACTICE_SINGLE = boss('boss_rig_practice_single', [core('ps_core')], [phase(10_000), phase(5_000)]);
+
+function makePracticeWorld(registry: ContentRegistry, bossId: string, practicePhase: 1 | 2 | 3): WorldState {
+  const init = createV07WorldInit({
+    seed: 1,
+    sectorId: 'sec_1_emerald_foothills',
+    registry,
+    weapons: ['wpn_spread', null],
+    runKind: 'boss_practice',
+    rules: { practicePhase },
+  });
+  const world = createWorldFromV07Init(init, registry);
+  expect(world.rules.runKind).toBe('boss_practice');
+  spawnBoss(world, bossId as BossId, registry);
+  return world;
+}
+
+/** (S2) Root turn: 90° (`0 -> 256`) at 8 Ang/t, carrying a plain offset mount, a posed mount and an attached body. */
+const ROOT_TURN_MOTION = { kind: 'patrol_sine', amplitudeFx: 0, periodTicks: 360, turnAngle1024: 256, turnSpeedAng: 8 } as const;
+const RIG_ROOT_TURN = boss(
+  'boss_rig_root_turn',
+  [
+    core(),
+    part('turn_plain', { offsetXFx: -10_240, offsetYFx: 0 }),
+    part('turn_mount', { pose: { kind: 'mount', offsetXFx: 0, offsetYFx: 6_144 } }),
+    part('turn_pod', { bodyIndex: 1, offsetXFx: 0, offsetYFx: 4_096 }),
+  ],
+  [phase(10_000, ['turn_plain', 'turn_mount', 'turn_pod'])],
+  { motion: ROOT_TURN_MOTION, bodies: [{ offsetXFx: 8_192, offsetYFx: 0, turnRateAng: 16, speedFx: 512, mode: 'hunt' }] },
+);
+
+/** (a) `path` keyframes whose first anchor only opens at phase tick 6: ticks 1–5 must hold, never extrapolate. */
+const LATE_PATH_A_Y = 23_040;
+const LATE_PATH_B_Y = LATE_PATH_A_Y + 20 * BOSS_PATH_MAX_STEP_FX;
+const RIG_PATH_LATE = boss(
+  'boss_rig_path_late',
+  [
+    core(),
+    part('rig_late_charger', {
+      pose: {
+        kind: 'path',
+        offsetXFx: 0,
+        offsetYFx: 0,
+        keyframes: [
+          { atTick: 6, xFx: 34_560, yFx: LATE_PATH_A_Y },
+          { atTick: 26, xFx: 34_560, yFx: LATE_PATH_B_Y },
+        ],
+      },
+    }),
+  ],
+  [phase(10_000, ['rig_late_charger'])],
+);
+
+/** (a) Signed / oscillating rail cars and a junction-window coupler (`detachOnParentBreak: false`). */
+const TRACK_RAIL = [{ xFx: -20_480, yFx: 0 }, { xFx: 20_480, yFx: 0 }] as const;
+const RIG_TRACK_JUNCTION = boss(
+  'boss_rig_track_junction',
+  [
+    core(),
+    part('junction_coupler'),
+    part('junction_car', {
+      pose: { kind: 'track_path', offsetXFx: 0, offsetYFx: 0, parentId: pid('junction_coupler'), points: TRACK_RAIL, speedFx: 512, trackOffsetFx: 0, detachOnParentBreak: false },
+    }),
+    part('reverse_car', { pose: { kind: 'track_path', offsetXFx: 0, offsetYFx: 4_096, points: TRACK_RAIL, speedFx: -512, trackOffsetFx: 0 } }),
+    part('pingpong_car', { pose: { kind: 'track_path', offsetXFx: 0, offsetYFx: 8_192, points: TRACK_RAIL, speedFx: 512, trackOffsetFx: 0, oscillate: true } }),
+  ],
+  [phase(10_000, ['junction_coupler', 'junction_car', 'reverse_car', 'pingpong_car'])],
+);
+
+/** (f) A regrowing mirror on an orbit, with a presence cycle that is almost entirely submerged. */
+const RIG_REGROW_ORBIT = boss(
+  'boss_rig_regrow_orbit',
+  [
+    core(undefined, { offsetYFx: -6_144 }),
+    part('orbit_pump', { offsetXFx: -10_240 }),
+    part('orbit_mirror', {
+      pose: { kind: 'orbit', offsetXFx: 0, offsetYFx: 0, rxFx: 12_288, ryFx: 6_144, startAng: 0, periodTicks: 120, dir: 1 },
+      presence: { surfaceTicks: 4, warningTicks: 2, submergedTicks: 400 },
+      regrow: { parentPartId: pid('orbit_pump'), delayTicks: 60, hpBps: 5_000 },
+    }),
+  ],
+  [phase(10_000, ['orbit_pump', 'orbit_mirror'])],
+);
+
+/** A summon-only phase: no core attack, spawn event or tether, so `attackTimers` stays empty all phase. */
+const RIG_SUMMON_ONLY = boss(
+  'boss_rig_summon_only',
+  [core()],
+  [
+    phase(10_000, [], {
+      summons: [{ enemyId: 'enemy_boss_drone' as EnemyId, count: 1, path: 'straight', hpScaleBps: 10_000, intervalTicks: 600, initialDelayTicks: 30, maxAlive: 2, phaseAddScoreCap: 0 }],
+    }),
+  ],
+);
+
+/** (a) `duel_ai` with a single-sample lag ring, parked in `strafe` for the whole test. */
+const RIG_DUEL_LAG1 = boss(
+  'boss_rig_duel_lag1',
+  [core(undefined, { maxHpSub: 4_000_000 })],
+  [phase(10_000, [], { duel: { ...RIG_DUEL_D, lagTicks: 1, strafeTicks: 600 } })],
+  { motion: PATROL_MOTION },
+);
+
+/** (a) Co-op duel: the mirror volley is a single exact-velocity aimed shot so its target is unambiguous. */
+const RIG_DUEL_COOP = boss(
+  'boss_rig_duel_coop',
+  [core(undefined, { maxHpSub: 4_000_000 })],
+  [phase(10_000, [], { duel: { ...RIG_DUEL_D, mirrorShots: { wpn_spread: atk({ bulletCount: 1 }) } } })],
+  { motion: PATROL_MOTION },
+);
+
+describe('Boss Rig v2 — Council 1 P0/P1/P2 fixes', () => {
+  /* ---------------- (c) Form boundary isolation ---------------- */
+
+  it('Form 1 at 1 HP never advances into a Form 2 phase: the aggregate bar is only compared inside the active form', () => {
+    const REG = registryWith([RIG_FORM_LEAK]);
+    const world = makeWorld(REG, 'boss_rig_form_leak');
+    settleEntry(world, REG);
+    expect(world.boss.formIndex).toBe(0);
+    expect(world.boss.coreMaxHpSub).toBe(500_000);
+    // Inside Form 1 the aggregate threshold still fires: 80 % of the bar = Form 1 at 100k.
+    slotOf(world, 'leak_core_a').hpSub = 100_000;
+    tick(world, REG, 1);
+    expect(world.boss.phaseIndex).toBe(1);
+    expect(world.boss.formIndex).toBe(0);
+    // Form 1 at 1 HP reads 60 % of the bar — exactly Form 2's first threshold band — but Form 1 still stands.
+    slotOf(world, 'leak_core_a').hpSub = 1;
+    tick(world, REG, 40);
+    expect(world.boss.phaseIndex).toBe(1);
+    expect(world.boss.formIndex).toBe(0);
+    expect(hasSlot(world, 'leak_core_a')).toBe(true);
+    expect(hasSlot(world, 'leak_core_b')).toBe(false);
+    // Only the form swap crosses the boundary: Form 2 opens on its own first phase at full HP.
+    slotOf(world, 'leak_core_a').hpSub = 0;
+    tick(world, REG, 1);
+    drainHitStop(world, REG);
+    expect(world.boss.formIndex).toBe(1);
+    expect(world.boss.phaseIndex).toBe(2);
+    expect(hasSlot(world, 'leak_core_a')).toBe(false);
+    expect(slotOf(world, 'leak_core_b').hpSub).toBe(300_000);
+  });
+
+  it('a parts_destroyed stage gate stops at the active form\'s last phase; only the form swap enters Form 2', () => {
+    const REG = registryWith([RIG_FORM_GATE_LEAK]);
+    const world = makeWorld(REG, 'boss_rig_form_gate_leak');
+    settleEntry(world, REG);
+    slotOf(world, 'gate_pod_a').hpSub = 0;
+    tick(world, REG, 1);
+    drainHitStop(world, REG);
+    expect(hasSlot(world, 'gate_pod_a')).toBe(false);
+    expect(world.boss.phaseIndex).toBe(0);
+    expect(world.boss.formIndex).toBe(0);
+    expect(hasSlot(world, 'gate_core_a')).toBe(true);
+    expect(hasSlot(world, 'gate_pod_b')).toBe(false);
+    slotOf(world, 'gate_core_a').hpSub = 0;
+    tick(world, REG, 1);
+    drainHitStop(world, REG);
+    expect(world.boss.formIndex).toBe(1);
+    expect(world.boss.phaseIndex).toBe(1);
+    expect(hasSlot(world, 'gate_pod_b')).toBe(true);
+  });
+
+  it('a form swap releases every hull / old-form beam, held mine, blast wall and thermal hazard, and arms the opening phase once', () => {
+    const REG = registryWith([RIG_FORM_SWAP]);
+    // Spawn after the first step so the tick-1 stage segment sync does not sweep the phase wall away.
+    const init = createV07WorldInit({ seed: 1, sectorId: 'sec_1_emerald_foothills', registry: REG, weapons: ['wpn_spread', null] });
+    const world = createWorldFromV07Init(init, REG);
+    tick(world, REG, 1);
+    spawnBoss(world, 'boss_rig_form_swap' as BossId, REG);
+    const pilot = p1(world);
+    pilot.x = 34_560;
+    pilot.y = 33_280;
+    pilot.iFrames = 1_000;
+    const hullBeams = () => world.pools.enemyBullets.filter((b) => b.active && b.isBeam && b.sourceEnemyUid === BOSS_HULL_SOURCE_UID);
+    const heldMines = () => world.pools.enemyBullets.filter((b) => b.active && b.heldByEnemyUid >= 0);
+    const ownedHazards = () => world.pools.hazards.filter((h) => h.active && (h.kind === 'solid_wall' || h.kind === 'thermal_aura'));
+    settleEntry(world, REG);
+    expect(ownedHazards().some((h) => h.kind === 'solid_wall')).toBe(true);
+    tick(world, REG, WALL_SPAWN_TELEGRAPH_TICKS + 1);
+    expect(hullBeams()).toHaveLength(1);
+    expect(hullBeams()[0]!.bindToSource).toBe(true);
+    expect(heldMines()).toHaveLength(1);
+    expect(ownedHazards().some((h) => h.kind === 'solid_wall')).toBe(true);
+    while (world.boss.hazardState !== 'burning') {
+      pilot.iFrames = 1_000;
+      tick(world, REG, 1);
+    }
+    expect(ownedHazards().some((h) => h.kind === 'thermal_aura')).toBe(true);
+    // The swap.
+    slotOf(world, 'swap_core_a').hpSub = 0;
+    tick(world, REG, 1);
+    expect(world.boss.formIndex).toBe(1);
+    expect(world.boss.phaseIndex).toBe(1);
+    expect(hullBeams()).toHaveLength(0);
+    expect(world.pools.enemyBullets.filter((b) => b.active && b.isBeam)).toHaveLength(0);
+    expect(heldMines()).toHaveLength(0);
+    expect(ownedHazards()).toHaveLength(0);
+    expect(world.boss.hazardState).toBe('idle');
+    expect(world.boss.phaseTicks).toBe(0);
+    expect(slotOf(world, 'swap_core_b').hpSub).toBe(300_000);
+    // Armed exactly once: the 50-tick opening clock counts down instead of re-seeding.
+    expect(world.boss.attackTimers).toEqual([50]);
+    drainHitStop(world, REG);
+    tick(world, REG, 1);
+    expect(world.boss.attackTimers).toEqual([49]);
+  });
+
+  it('Boss Practice converts the aggregate phase threshold into the active form\'s own HP (future pools set aside)', () => {
+    const REG = registryWith([PRACTICE_FORMS, PRACTICE_SINGLE]);
+    // Phase 2 opens when the bar reads 80 %, which is Form 2's whole pool: its cores start at 100 %, not 80 %.
+    const p2 = makePracticeWorld(REG, 'boss_rig_practice_forms', 2);
+    expect(p2.boss.formIndex).toBe(1);
+    expect(p2.boss.phaseIndex).toBe(1);
+    expect(hasSlot(p2, 'pf_core_a')).toBe(false);
+    expect(hasSlot(p2, 'pf_core_c')).toBe(false);
+    expect(slotOf(p2, 'pf_core_b').hpSub).toBe(300_000);
+    expect(p2.boss.coreMaxHpSub).toBe(1_000_000);
+    expect(p2.boss.coreHpSub).toBe(800_000);
+    // Phase 3's 30 % bar threshold is 60 % of Form 3's own pool (the double-scaled read gave 30 %).
+    const p3 = makePracticeWorld(REG, 'boss_rig_practice_forms', 3);
+    expect(p3.boss.formIndex).toBe(2);
+    expect(p3.boss.phaseIndex).toBe(2);
+    expect(slotOf(p3, 'pf_core_c').hpSub).toBe(300_000);
+    expect(p3.boss.coreHpSub).toBe(300_000);
+    // Control: a single-form boss keeps the authored fraction verbatim.
+    const single = makePracticeWorld(REG, 'boss_rig_practice_single', 2);
+    expect(single.boss.formIndex).toBe(0);
+    expect(slotOf(single, 'ps_core').hpSub).toBe(250_000);
+  });
+
+  /* ---------------- (b) chain_follow trail ---------------- */
+
+  it('an authored 8 px gap stays 8.0 px: the trailing index subtracts the ring residual instead of adding it', () => {
+    const REG = registryWith([RIG_CHAIN_LINEAR]);
+    const world = makeWorld(REG, 'boss_rig_chain_linear');
+    settleEntry(world, REG);
+    // Every link sits on the long straight leg (the trail distance is a path length, not a straight line).
+    tick(world, REG, 110);
+    expect(world.boss.vx).toBe(384);
+    expect(slotOf(world, 'rig_link_5').x).toBeGreaterThan(8_000 + 2_048);
+    for (let t = 0; t < 50; t++) {
+      const headGap = fxHypot(slotOf(world, 'rig_link_0').x - world.boss.x, slotOf(world, 'rig_link_0').y - world.boss.y);
+      expect(Math.abs(headGap - 2_048)).toBeLessThanOrEqual(4);
+      for (let i = 1; i < 6; i++) {
+        const gap = fxHypot(slotOf(world, `rig_link_${i}`).x - slotOf(world, `rig_link_${i - 1}`).x, slotOf(world, `rig_link_${i}`).y - slotOf(world, `rig_link_${i - 1}`).y);
+        expect(Math.abs(gap - 2_048)).toBeLessThanOrEqual(4);
+      }
+      tick(world, REG, 1);
+    }
+  });
+
+  it('the trail ring is pre-seeded behind the spawn entry vector and records the entry glide, so links trail the head in', () => {
+    const REG = registryWith([RIG_CHAIN]);
+    const world = makeWorld(REG, 'boss_rig_chain');
+    // Spawn: sample k sits k × 2 px up the entry line behind the head, never collapsed onto the spawn point.
+    const head = world.boss.trailHead;
+    expect(at(world.boss.trailYFx, head)).toBe(world.boss.y);
+    expect(at(world.boss.trailXFx, head)).toBe(world.boss.x);
+    const back10 = (head - 10 + BOSS_TRAIL_SAMPLES) % BOSS_TRAIL_SAMPLES;
+    expect(at(world.boss.trailYFx, back10)).toBe(world.boss.y - 10 * BOSS_TRAIL_SAMPLE_FX);
+    expect(at(world.boss.trailXFx, back10)).toBe(world.boss.x);
+    // Mid-entry: the links trail the descending head along the entry column instead of piling up at the spawn line.
+    tick(world, REG, 30);
+    expect(world.boss.entryRemainingTicks).toBe(90);
+    expect(world.boss.y).toBeGreaterThan(-12_288);
+    for (let i = 0; i < 6; i++) {
+      const link = slotOf(world, `rig_link_${i}`);
+      expect(link.x).toBe(world.boss.x);
+      expect(Math.abs(link.y - (world.boss.y - (i + 1) * 2_048))).toBeLessThanOrEqual(4);
+      expect(link.y).toBeLessThan(world.boss.y);
+    }
+  });
+
+  /* ---------------- (S2) root turn ---------------- */
+
+  it('S2 root turn: the root facing slews 0 -> 256 and every mount on body 0 (plain, posed, attached body) rotates with it', () => {
+    const REG = registryWith([RIG_ROOT_TURN]);
+    const world = makeWorld(REG, 'boss_rig_root_turn');
+    expect(at(world.boss.bodyAng1024, 0)).toBe(0);
+    const plain = () => slotOf(world, 'turn_plain');
+    const mount = () => slotOf(world, 'turn_mount');
+    const pod = () => slotOf(world, 'turn_pod');
+    const checkPose = (ang: number) => {
+      expect(at(world.boss.bodyAng1024, 0)).toBe(ang);
+      // Plain offset mount: rotated about the root, facing the root.
+      expect(plain().x - world.boss.x).toBe(fxMul(-10_240, fxCos(ang)));
+      expect(plain().y - world.boss.y).toBe(fxMul(-10_240, fxSin(ang)));
+      expect(plain().poseAngle1024).toBe(ang);
+      // Posed mount: its offset rotates by the parent (root) facing.
+      expect(mount().x - world.boss.x).toBe(0 - fxMul(6_144, fxSin(ang)));
+      expect(mount().y - world.boss.y).toBe(fxMul(6_144, fxCos(ang)));
+      expect(mount().poseAngle1024).toBe(ang);
+      // Attached body 1 rides the turned root frame, and the pod on it inherits that facing.
+      expect(at(world.boss.bodyXFx, 1) - world.boss.x).toBe(fxMul(8_192, fxCos(ang)));
+      expect(at(world.boss.bodyYFx, 1) - world.boss.y).toBe(fxMul(8_192, fxSin(ang)));
+      expect(at(world.boss.bodyAng1024, 1)).toBe(ang);
+      expect(pod().x - at(world.boss.bodyXFx, 1)).toBe(0 - fxMul(4_096, fxSin(ang)));
+      expect(pod().y - at(world.boss.bodyYFx, 1)).toBe(fxMul(4_096, fxCos(ang)));
+      expect(pod().poseAngle1024).toBe(ang);
+    };
+    // The root faces 0 at spawn; the turn starts on the first tick (posed mounts are first solved there too).
+    expect(at(world.boss.bodyAng1024, 0)).toBe(0);
+    for (let t = 1; t <= 32; t++) {
+      tick(world, REG, 1);
+      checkPose(Math.min(8 * t, 256));
+    }
+    // Bow-on -> broadside complete: the left flank mount now sits above the root.
+    expect(fxCos(256)).toBe(0);
+    expect(plain().x).toBe(world.boss.x);
+    expect(plain().y).toBe(world.boss.y - 10_240);
+    tick(world, REG, 20);
+    checkPose(256);
+  });
+
+  it('without `turnAngle1024` the root keeps facing 0 (existing bosses unchanged)', () => {
+    const REG = registryWith([RIG_POSE]);
+    const world = makeWorld(REG, 'boss_rig_pose');
+    settleEntry(world, REG);
+    tick(world, REG, 40);
+    expect(at(world.boss.bodyAng1024, 0)).toBe(0);
+    expect(slotOf(world, 'rig_arm_base').x).toBe(world.boss.x - 8_192);
+    expect(slotOf(world, 'rig_arm_base').poseAngle1024).toBe(0);
+  });
+
+  /* ---------------- (a) path / track_path ---------------- */
+
+  it('path: before the first keyframe the anchor holds (no backward extrapolation on phase tick 1)', () => {
+    const REG = registryWith([RIG_PATH_LATE]);
+    const world = makeWorld(REG, 'boss_rig_path_late');
+    settleEntry(world, REG);
+    expect(slotOf(world, 'rig_late_charger').y).toBe(LATE_PATH_A_Y);
+    // Phase ticks 1..5 precede the first keyframe (tick 6): the charger waits on its opening anchor.
+    for (let t = 1; t <= 6; t++) {
+      tick(world, REG, 1);
+      expect(world.boss.phaseTicks).toBe(t);
+      expect(slotOf(world, 'rig_late_charger').y).toBe(LATE_PATH_A_Y);
+    }
+    // Then it interpolates toward the second keyframe at the authored 6 px per tick.
+    tick(world, REG, 1);
+    expect(slotOf(world, 'rig_late_charger').y).toBe(LATE_PATH_A_Y + BOSS_PATH_MAX_STEP_FX);
+    tick(world, REG, 18);
+    expect(slotOf(world, 'rig_late_charger').y).toBe(LATE_PATH_A_Y + 19 * BOSS_PATH_MAX_STEP_FX);
+    tick(world, REG, 1);
+    expect(slotOf(world, 'rig_late_charger').y).toBe(LATE_PATH_B_Y);
+  });
+
+  it('track_path: a negative `speedFx` runs the rail backward, re-entering at the far end', () => {
+    const REG = registryWith([RIG_TRACK_JUNCTION]);
+    const world = makeWorld(REG, 'boss_rig_track_junction');
+    settleEntry(world, REG);
+    const railHalf = 20_480;
+    const car = () => slotOf(world, 'reverse_car');
+    expect(car().x - world.boss.x).toBe(-railHalf);
+    tick(world, REG, 1);
+    expect(car().x - world.boss.x).toBe(railHalf - 512);
+    tick(world, REG, 1);
+    expect(car().x - world.boss.x).toBe(railHalf - 1_024);
+    tick(world, REG, 3);
+    expect(car().x - world.boss.x).toBe(railHalf - 2_560);
+  });
+
+  it('track_path: `oscillate` ping-pongs at the rail ends instead of lapping', () => {
+    const REG = registryWith([RIG_TRACK_JUNCTION]);
+    const world = makeWorld(REG, 'boss_rig_track_junction');
+    settleEntry(world, REG);
+    const railHalf = 20_480;
+    const car = () => slotOf(world, 'pingpong_car');
+    // Park the car one step before the far end.
+    car().trackS = 2 * railHalf - 512;
+    tick(world, REG, 1);
+    expect(car().x - world.boss.x).toBe(railHalf);
+    tick(world, REG, 1);
+    // Reflected back along the rail rather than wrapped to the left end.
+    expect(car().x - world.boss.x).toBe(railHalf - 512);
+    tick(world, REG, 10);
+    expect(car().x - world.boss.x).toBe(railHalf - 512 * 11);
+  });
+
+  it('track_path: `detachOnParentBreak: false` keeps the car coupled when its coupler breaks (junction window, no runaway)', () => {
+    const REG = registryWith([RIG_TRACK_JUNCTION]);
+    const world = makeWorld(REG, 'boss_rig_track_junction');
+    settleEntry(world, REG);
+    slotOf(world, 'junction_coupler').hpSub = 0;
+    tick(world, REG, 1);
+    expect(hasSlot(world, 'junction_coupler')).toBe(false);
+    drainHitStop(world, REG);
+    tick(world, REG, 1);
+    expect(slotOf(world, 'junction_car').trackRunaway).toBe(false);
+    const x0 = slotOf(world, 'junction_car').x - world.boss.x;
+    tick(world, REG, 1);
+    // Still cruising the rail at its coupled 2 px per tick.
+    expect(slotOf(world, 'junction_car').x - world.boss.x - x0).toBe(512);
+    tick(world, REG, 100);
+    expect(hasSlot(world, 'junction_car')).toBe(true);
+    expect(world.boss.escaped).toBe(false);
+  });
+
+  /* ---------------- (f) regrowth / summons / duel / trophies ---------------- */
+
+  it('a regrown part is posed and given its presence on the regrow tick: the mirror reappears on its orbit, already submerged', () => {
+    const REG = registryWith([RIG_REGROW_ORBIT]);
+    const world = makeWorld(REG, 'boss_rig_regrow_orbit');
+    settleEntry(world, REG);
+    // Break the mirror at solve-elapsed 300; the 60-tick regrow lands near 362, deep inside the submerged window.
+    tickToSolveElapsed(world, REG, 300);
+    slotOf(world, 'orbit_mirror').hpSub = 0;
+    tick(world, REG, 1);
+    expect(hasSlot(world, 'orbit_mirror')).toBe(false);
+    drainHitStop(world, REG);
+    for (let i = 0; i < 120 && !hasSlot(world, 'orbit_mirror'); i++) tick(world, REG, 1);
+    expect(hasSlot(world, 'orbit_mirror')).toBe(true);
+    const mirror = slotOf(world, 'orbit_mirror');
+    // The solve that spawned it read `elapsedTicks` before the settlement increment.
+    const a = divTrunc((world.boss.elapsedTicks - 1) * 1024, 120) & 1023;
+    expect(mirror.x).toBe(world.boss.x + fxMul(fxCos(a), 12_288));
+    expect(mirror.y).toBe(world.boss.y + fxMul(fxSin(a), 6_144));
+    expect(mirror.x).not.toBe(world.boss.x);
+    expect(mirror.hpSub).toBe(50_000);
+    // Presence solved at spawn: inside the submerged window the mirror is intangible from its first tick.
+    expect(mirror.bossPresence).toBe(3);
+    expect(enemyIntangible(mirror)).toBe(true);
+  });
+
+  it('a summon-only phase arms its clocks once: the countdown runs instead of being re-seeded every tick', () => {
+    const REG = registryWith([RIG_SUMMON_ONLY]);
+    const world = makeWorld(REG, 'boss_rig_summon_only');
+    settleEntry(world, REG);
+    const adds = () => world.pools.enemies.filter((e) => e.active && e.isBossAdd).length;
+    // No core attack, spawn event or tether: the attack clock stays empty, which used to re-seed the summon
+    // countdown every tick. Now it is armed on the first AI tick and then counts down.
+    tick(world, REG, 1);
+    expect(world.boss.attackTimers).toEqual([]);
+    expect(world.boss.summonTimers).toEqual([29]);
+    tick(world, REG, 9);
+    expect(world.boss.summonTimers).toEqual([20]);
+    expect(adds()).toBe(0);
+    tick(world, REG, 19);
+    expect(adds()).toBe(0);
+    expect(world.boss.summonTimers).toEqual([1]);
+    tick(world, REG, 1);
+    expect(adds()).toBe(1);
+    expect(world.boss.summonTimers).toEqual([600]);
+  });
+
+  it('duel lag: the strafe reads the oldest ring sample before this tick\'s write (lagTicks 1 = one tick ago, not zero)', () => {
+    const REG = registryWith([RIG_DUEL_LAG1]);
+    const world = makeWorld(REG, 'boss_rig_duel_lag1');
+    settleEntry(world, REG);
+    const pilot = p1(world);
+    expect(world.boss.duelState).toBe(BOSS_DUEL_STATE.STRAFE);
+    pilot.x = 8_192;
+    pilot.y = 23_040;
+    tick(world, REG, 1);
+    expect(world.boss.duelLagXFx).toEqual([8_192]);
+    // The pilot jumps far right: the strafe still steers at the left-hand sample from one tick ago.
+    pilot.x = 60_000;
+    const beforeX = world.boss.x;
+    tick(world, REG, 1);
+    expect(world.boss.duelLagXFx[0]).toBe(60_000);
+    expect(world.boss.x).toBeLessThan(beforeX);
+    expect(beforeX - world.boss.x).toBe(512);
+  });
+
+  it('co-op duel: the aimed mirror volley locks onto `duelTargetPilot`, never onto the nearer partner', () => {
+    const REG = registryWith([RIG_DUEL_COOP]);
+    const init = createV07WorldInit({ seed: 1, sectorId: 'sec_1_emerald_foothills', registry: REG, weapons: ['wpn_spread', 'wpn_spread'] });
+    const world = createWorldFromV07Init(init, REG);
+    expect(world.mode).toBe('coop');
+    const locked = at(world.players, 0);
+    const partner = at(world.players, 1);
+    // Pilot 0 is the nearest pilot when the duel arms at spawn, so it takes the lock.
+    locked.x = 34_560;
+    locked.y = 70_000;
+    partner.x = 8_192;
+    partner.y = 70_000;
+    spawnBoss(world, 'boss_rig_duel_coop' as BossId, REG);
+    expect(world.boss.duelTargetPilot).toBe(0);
+    // Then the partner closes to point-blank while pilot 0 holds the boss column.
+    partner.iFrames = 1_000;
+    settleEntry(world, REG);
+    while (world.boss.duelState !== BOSS_DUEL_STATE.CRESCENT) {
+      locked.x = world.boss.x;
+      locked.y = 70_000;
+      partner.x = world.boss.x + 6_000;
+      partner.y = world.boss.y + 6_000;
+      partner.iFrames = 1_000;
+      tick(world, REG, 1);
+    }
+    expect(world.boss.duelTargetPilot).toBe(0);
+    const volley = world.pools.enemyBullets.filter((b) => b.active && !b.isBeam && b.sourceEnemyUid === BOSS_HULL_SOURCE_UID);
+    expect(volley).toHaveLength(1);
+    // Straight down the boss column at the locked pilot; a shot aimed at the partner would carry sideways velocity.
+    expect(volley[0]!.vx).toBe(0);
+    expect(volley[0]!.vy).toBeGreaterThan(0);
+    expect(fxAimVelocity(partner.x - world.boss.x, partner.y - world.boss.y, 384).vx).not.toBe(0);
+  });
+
+  it('Sovereign guard charges are strictly per boss fight: defeat and timeout both zero every pilot\'s trophyGuardUses', () => {
+    const REG = registryWith([RIG_REGROW]);
+    const defeated = makeWorld(REG, 'boss_rig_regrow');
+    settleEntry(defeated, REG);
+    for (const p of defeated.players) p.trophyGuardUses = 2;
+    slotOf(defeated, 'rig_core').hpSub = 0;
+    slotOf(defeated, 'rig_pump').hpSub = 0;
+    slotOf(defeated, 'rig_regen').hpSub = 0;
+    tick(defeated, REG, 1);
+    expect(defeated.boss.defeated).toBe(true);
+    expect(defeated.players.every((p) => p.trophyGuardUses === 0)).toBe(true);
+
+    const timedOut = makeWorld(REG, 'boss_rig_regrow');
+    settleEntry(timedOut, REG);
+    for (const p of timedOut.players) p.trophyGuardUses = 1;
+    timedOut.boss.elapsedTicks = 7_199;
+    tick(timedOut, REG, 1);
+    expect(timedOut.boss.timedOut).toBe(true);
+    expect(timedOut.boss.defeated).toBe(false);
+    expect(timedOut.players.every((p) => p.trophyGuardUses === 0)).toBe(true);
   });
 });

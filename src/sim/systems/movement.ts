@@ -19,7 +19,7 @@ import {
   VICTORY_AUTOPILOT_LOCK_TICKS,
 } from '@sim/constants';
 import { DIR8_X, DIR8_Y, absInt, clampInt, divTrunc, fxAimVelocity, fxHypot, fxMul, maxInt, minInt, scaleBps } from '@sim/math/fixed';
-import { effectiveFocusSpeedFx, effectiveMoveSpeedFx, hasSystemFlag, trophyBoonMagnitude } from '@sim/state/pilotStats';
+import { MAX_MOVE_SPEED_FX, effectiveFocusSpeedFx, effectiveMoveSpeedFx, hasSystemFlag, trophyBoonMagnitude } from '@sim/state/pilotStats';
 import type { TrophyBoonDef, TrophyBoonId } from '@content/trophyBoons';
 import type { WeaponId } from '@content/types';
 import type { WeaponPlaneDef } from '@content/weaponPlanes';
@@ -115,9 +115,10 @@ export function stepPlayerMovement(
       const rails = focused && hasSystemFlag(p, SYS_FLAG.STRAFE_RAILS);
       const dir = input & (rails ? STRAFE_MASK : DIR_MASK);
       let speed = focused && !rails ? effectiveFocusSpeedFx(p) : effectiveMoveSpeedFx(p);
-      // Sky-Reef Trophy: the pilot rides any live crosswind (boss or stage) at a higher chassis speed.
+      // Sky-Reef Trophy: the pilot rides any live crosswind (boss or stage) at a higher chassis speed, never past
+      // the chassis ceiling (`MAX_MOVE_SPEED_FX`).
       if (cappedWind !== 0 && skyReef !== undefined) {
-        speed = scaleBps(speed, trophyBoonMagnitude(p, skyReef.bit, skyReef) || 10_000);
+        speed = minInt(MAX_MOVE_SPEED_FX, scaleBps(speed, trophyBoonMagnitude(p, skyReef.bit, skyReef) || 10_000));
       }
       const chilled = p.chillTicks > 0 ? scaleBps(speed, CHILL_SPEED_BPS) : speed;
       moveDx = fxMul(DIR8_X[dir] ?? 0, chilled);

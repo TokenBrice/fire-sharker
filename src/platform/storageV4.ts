@@ -359,6 +359,11 @@ function appendSettledRunIdV4(ids: readonly string[], runId: string | null): str
   return [...ids, runId].slice(-MAX_SETTLED_RUN_IDS_V4);
 }
 
+/** Content equality: at the 64-entry cap, append-and-truncate keeps the length, so only a member check proves a change. */
+function sameRunIdList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
 function minOrOther(a: number | undefined, b: number): number {
   return a === undefined ? b : Math.min(a, b);
 }
@@ -996,6 +1001,25 @@ export function settleRunIntoProfileV4(
   };
 }
 
+/**
+ * "My Last Build" from a live pilot build. Overhaul bits `0..8` only: Boss Trophy Boon bits
+ * (`9..14`, D-083) are stripped here so `migratePracticeSnapshotV4` never rejects the snapshot and
+ * Boss Practice never inherits trophies.
+ */
+export function practiceBuildSnapshotOf(build: {
+  readonly weaponId: WeaponId;
+  readonly weaponLevel: WeaponLevel;
+  readonly upgradeMask: number;
+  readonly modules: readonly SystemModuleId[];
+}): PracticeBuildSnapshot {
+  return {
+    weaponId: build.weaponId,
+    weaponLevel: build.weaponLevel,
+    upgradeMask: build.upgradeMask & UPGRADE_MASK_ALL,
+    modules: [...build.modules],
+  };
+}
+
 /** Stores the plane's "My Last Build" snapshot (one per plane), replacing any previous one. */
 export function recordPracticeBuildSnapshot(profile: ProfileSaveV4, snapshot: PracticeBuildSnapshot): ProfileSaveV4 {
   const clean = migratePracticeSnapshotV4(snapshot);
@@ -1607,7 +1631,7 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
         if (stored.profile !== null) {
           const ownerRunId = decoded.kind === 'retire' ? decoded.ownerRunId : decoded.checkpoint.ownerRunId;
           const next = appendSettledRunIdV4(stored.profile.settledRunIds, ownerRunId);
-          if (next.length !== stored.profile.settledRunIds.length) {
+          if (!sameRunIdList(next, stored.profile.settledRunIds)) {
             await tx.put(PROFILE_V4_KEY, { ...stored.profile, settledRunIds: next });
           }
         }

@@ -136,6 +136,7 @@ import {
   createStorageAdapterV4,
   exportProfileJsonV4,
   importProfileJsonV4,
+  practiceBuildSnapshotOf,
   recordPracticeBuildSnapshot,
   settleRunIntoProfileV4,
   type RunSettlementV4,
@@ -387,6 +388,8 @@ function emptyBossHud(): BossHudSnapshot {
     cores: [],
     armorActive: false,
     phaseIndex: 0,
+    formIndex: 0,
+    formCount: 1,
     elapsedTicks: 0,
     timeoutTicks: SECTOR1_BOSS_TIMEOUT_TICKS,
     warningBannerTicks: 0,
@@ -1961,7 +1964,7 @@ export class GameController implements GameActions {
       rewardsEnabled && !rules.arcadePure && rules.runKind !== 'boss_practice'
         ? activePilots
             .filter((p) => p.upgradeMask !== 0 || p.modules.length > 0)
-            .map((p) => ({ weaponId: p.weaponId, weaponLevel: p.weaponLevel, upgradeMask: p.upgradeMask, modules: [...p.modules] }))
+            .map((p) => practiceBuildSnapshotOf(p))
         : [];
     const builds = activePilots.map((p) => this.pilotBuild(p));
     const peakWeaponLevel = Math.max(this.peakWeaponLevel, this.computePeakWeaponLevel(world)) as WeaponLevel;
@@ -3075,6 +3078,8 @@ export class GameController implements GameActions {
       cores,
       armorActive: cores.some((core) => core.armorActive),
       phaseIndex: boss.phaseIndex,
+      formIndex: boss.formIndex,
+      formCount: boss.formCount,
       elapsedTicks: boss.elapsedTicks,
       timeoutTicks: bossDef?.timeoutTicks ?? SECTOR1_BOSS_TIMEOUT_TICKS,
       warningBannerTicks: this.bossWarningTicks,

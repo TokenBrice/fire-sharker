@@ -9,9 +9,10 @@
 //   - `"replaces": "<legacy id>"` on a sprite: the legacy id resolves to this sprite.
 //   - `"wreckOf": "<legacy husk id>"`: same, for husk/wreck sprites. `"wreckOf": "<enemy id>"` (a key of ENEMIES)
 //     gives that enemy its own wreck, also where the legacy husk is shared or absent (ships).
-//   - `"dirSets": [{ "base", "count": 16 | 9, "replaces" }]` (top level): frames `<base>_dNN` replace runtime rotation
-//     of the legacy sprite. 16 = full circle, d00 = pointing up, clockwise. 9 = lower half-circle, d00 = west,
-//     d04 = south (toward the player), d08 = east. The legacy id itself resolves to the south-facing frame.
+//   - `"dirSets": [{ "base", "count": 16 | 9 | 8, "replaces" }]` (top level): frames `<base>_dNN` replace runtime rotation
+//     of the legacy sprite. 16 = full circle, d00 = pointing up, clockwise. 8 = full circle, d00 = up, d02 = east,
+//     d04 = south, d06 = west. 9 = lower half-circle, d00 = west, d04 = south (toward the player), d08 = east.
+//     The legacy id itself resolves to the south-facing frame.
 // Later packs in `packs.json` override earlier ones; inside a pack an explicit `replaces` beats a dirSet default.
 // Unknown fields and entries are ignored.
 
@@ -26,7 +27,7 @@ const IMAGES = import.meta.glob<string>('../../../assets/sprites/*/*.png', { que
 export interface V8DirSet {
   /** Frame ids are `${base}_dNN`. */
   readonly base: string;
-  readonly count: 9 | 16;
+  readonly count: 8 | 9 | 16;
 }
 
 /** Mapping fields a manifest may carry on top of schema v1. */
@@ -74,7 +75,7 @@ export function resolveV8Mapping(manifests: readonly V8MappingManifest[], isEnem
     const ids = new Set(m.sprites.map((s) => s.id));
     for (const d of m.dirSets ?? []) {
       const { base, count, replaces } = d;
-      if (typeof base !== 'string' || typeof replaces !== 'string' || (count !== 9 && count !== 16)) continue;
+      if (typeof base !== 'string' || typeof replaces !== 'string' || (count !== 8 && count !== 9 && count !== 16)) continue;
       let complete = true;
       for (let k = 0; k < count; k++) if (!ids.has(`${base}_d${v8Frame(k)}`)) complete = false;
       if (!complete) continue;
@@ -96,12 +97,16 @@ export function resolveV8Mapping(manifests: readonly V8MappingManifest[], isEnem
 }
 
 const DIR16 = Math.PI / 8;
+const DIR8 = Math.PI / 4;
 
 /**
  * Frame index in a direction set for a sprite authored facing down and turned by Pixi `rotation` (clockwise).
- * 16: d00 up, d04 east, d08 south, d12 west. 9: d00 west, d04 south, d08 east; the upper half clamps to the ends.
+ * 16: d00 up, d04 east, d08 south, d12 west.
+ * 8: d00 up, d02 east, d04 south, d06 west.
+ * 9: d00 west, d04 south, d08 east; the upper half clamps to the ends.
  */
-export function v8DirIndex(count: 9 | 16, rotation: number): number {
+export function v8DirIndex(count: 8 | 9 | 16, rotation: number): number {
+  if (count === 8) return (((Math.round(rotation / DIR8) + 4) % 8) + 8) % 8;
   const k = Math.round(rotation / DIR16);
   if (count === 16) return (((k + 8) % 16) + 16) % 16;
   let a = rotation % (Math.PI * 2);

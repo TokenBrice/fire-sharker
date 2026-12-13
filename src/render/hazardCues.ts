@@ -190,18 +190,20 @@ export interface V8HazardZoneRead {
   readonly shape: 'circle' | 'rect';
   readonly halfWFx: number;
   readonly halfHFx: number;
-  /** Optional v8 searchlight sweep heading (`0..1023`, 0=+X, 256=+Y down). */
-  readonly coneAngle1024?: number;
-  /** Optional v8 searchlight half-angle (`0..1023`, default ~40 ≈ 14°). */
-  readonly coneHalfAngle1024?: number;
-  /** Optional v8 pilot lock build-up (`0..10_000` bps). */
-  readonly lockProgressBps?: number;
-  /** Optional v8 pilot lock counter in ticks. */
-  readonly lockTicks?: number;
-  /** Optional v8 pilot lock active flag. */
-  readonly lockActive?: boolean;
-  /** Optional v8 generic state parameter. */
-  readonly stateParam?: number;
+  /** Direction (Angle1024, `0 = +X`, `256 = +Y` down): searchlight cone centre, column / jet axis. */
+  readonly angleAng?: number;
+  /** Magnitude: vortex pull (Fx/t), searchlight cone half-angle (Angle1024). */
+  readonly forceFx?: number;
+  /** Owning enemy uid (`-1` = stage-authored). */
+  readonly ownerUid?: number;
+}
+
+/** World-space Q24.8 AABB for active live `solid_wall` hazards that clip rendered searchlight cones. */
+export interface SearchlightOccluderBox {
+  readonly x: number;
+  readonly y: number;
+  readonly halfWFx: number;
+  readonly halfHFx: number;
 }
 
 export type SubsurfaceCueState = 'submerged' | 'warning';
@@ -489,18 +491,17 @@ function drawVortexField(
   g.path(chev).stroke({ width: 1 * S, color: STAGE_HAZARD_PALETTE.vortexTeal, alpha: 0.55 * alphaScale });
 }
 
-/** Resolve searchlight cone heading in radians (default +π/2 downward). */
+/** Resolve searchlight cone heading in radians from `HazardSlot.angleAng` (Angle1024, `0 = +X`, `256 = +Y` down). */
 export function resolveSearchlightAngleRad(h: Readonly<V8HazardZoneRead>, overrideAngleRad?: number): number {
   if (overrideAngleRad !== undefined) return overrideAngleRad;
-  if (h.coneAngle1024 !== undefined) return (h.coneAngle1024 / 1024) * TWO_PI;
-  if (h.stateParam !== undefined && h.stateParam !== 0) return ((h.stateParam & 1023) / 1024) * TWO_PI;
+  if (h.angleAng !== undefined) return ((((h.angleAng % 1024) + 1024) % 1024) / 1024) * TWO_PI;
   return Math.PI / 2;
 }
 
-/** Resolve searchlight cone half-spread in radians (default ~14°). */
+/** Resolve searchlight cone half-spread in radians from `HazardSlot.forceFx` (Angle1024, default ~14°). */
 export function resolveSearchlightHalfAngleRad(h: Readonly<V8HazardZoneRead>): number {
-  if (h.coneHalfAngle1024 !== undefined && h.coneHalfAngle1024 > 0) {
-    return Math.min(Math.PI * 0.45, Math.max(0.08, (h.coneHalfAngle1024 / 1024) * TWO_PI));
+  if (h.forceFx !== undefined && h.forceFx > 0) {
+    return Math.min(Math.PI, (h.forceFx / 1024) * TWO_PI);
   }
   return 0.24;
 }
@@ -526,13 +527,64 @@ export function isPointInsideSearchlightCone(
   return Math.abs(diff) <= halfAng;
 }
 
-/** S9 `searchlight_cone`: additive pale-gold Bayer-dithered wedge under bullets; shifts amber as pilot lock builds. */
+/** Ray-AABB entry distance along `(ox, oy) + t * (dx, dy)` in `[0, maxDist]`; returns `maxDist` on miss. */
+function rayAabbDist(
+  ox: number,
+  oy: number,
+  dx: number,
+  dy: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  maxDist: number,
+): number {
+  let tmin = 0;
+  let tmax = maxDist;
+  if (Math.abs(dx) < 1e-6) {
+    if (ox < minX || ox > maxX) return maxDist;
+  } else {
+    const inv = 1 / dx;
+    let t1 = (minX - ox) * inv;
+    let t2 = (maxX - ox) * inv;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return maxDist;
+  }
+  if (Math.abs(dy) < 1e-6) {
+    if (oy < minY || oy > maxY) return maxDist;
+  } else {
+    const inv = 1 / dy;
+    let t1 = (minY - oy) * inv;
+    let t2 = (maxY - oy) * inv;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return maxDist;
+  }
+  return tmin >= 0 && tmin < maxDist ? tmin : maxDist;
+}
+
+/**
+ * S9 `searchlight_cone`: additive warm-gold Bayer-dithered wedge + cream rim under bullets (D-048);
+ * shifts amber/orange as authoritative `lockProgressBps` builds, and clips cleanly at active `solid_wall` boxes.
+ */
 export function drawSearchlightCone(
   g: Graphics,
   h: Readonly<V8HazardZoneRead>,
   tick: number,
   reducedFlash: boolean,
-  pilotLocked = false,
+  lockProgressBps = 0,
+  solidWalls: readonly SearchlightOccluderBox[] = [],
   overrideAngleRad?: number,
 ): void {
   const ox = Math.round(h.x * TO_PX);
@@ -541,38 +593,104 @@ export function drawSearchlightCone(
   const angle = resolveSearchlightAngleRad(h, overrideAngleRad);
   const halfAng = resolveSearchlightHalfAngleRad(h);
 
-  const bpsRatio = h.lockProgressBps !== undefined ? Math.max(0, Math.min(1, h.lockProgressBps / 10_000)) : 0;
-  const tickRatio = h.lockTicks !== undefined ? Math.max(0, Math.min(1, h.lockTicks / 30)) : 0;
-  const lockRatio = Math.max(bpsRatio, tickRatio, h.lockActive || pilotLocked ? 1 : 0);
+  const lockRatio = Math.max(0, Math.min(1, lockProgressBps / 10_000));
   const locked = lockRatio >= 0.25;
 
+  // Use warmer pale gold (`searchlightGoldMid`) for additive body fill + cream rim (`searchlightGold`)
+  // so overlapping additive cones never sum to pure white (D-048).
   const bodyColor = locked
     ? lockRatio >= 0.7
       ? STAGE_HAZARD_PALETTE.searchlightLock
       : STAGE_HAZARD_PALETTE.searchlightAmber
-    : STAGE_HAZARD_PALETTE.searchlightGold;
-  const rimColor = locked ? STAGE_HAZARD_PALETTE.searchlightAmber : STAGE_HAZARD_PALETTE.searchlightGoldMid;
+    : STAGE_HAZARD_PALETTE.searchlightGoldMid;
+  const rimColor = locked ? STAGE_HAZARD_PALETTE.searchlightAmber : STAGE_HAZARD_PALETTE.searchlightGold;
 
   const a0 = angle - halfAng;
   const a1 = angle + halfAng;
+  const wallBoxes: readonly (readonly [number, number, number, number])[] =
+    solidWalls.length > 0
+      ? solidWalls.map((w) => {
+          const wx = Math.round(w.x * TO_PX);
+          const wy = Math.round(w.y * TO_PX);
+          const hw = Math.max(4 * S, w.halfWFx * TO_PX);
+          const hh = Math.max(4 * S, w.halfHFx * TO_PX);
+          return [wx - hw, wy - hh, wx + hw, wy + hh] as const;
+        })
+      : [];
+
+  const castRay = (ang: number): number => {
+    if (wallBoxes.length === 0) return rangePx;
+    const dx = Math.cos(ang);
+    const dy = Math.sin(ang);
+    let best = rangePx;
+    for (let i = 0; i < wallBoxes.length; i++) {
+      const box = wallBoxes[i]!;
+      const d = rayAabbDist(ox, oy, dx, dy, box[0], box[1], box[2], box[3], best);
+      if (d < best) best = d;
+    }
+    return best;
+  };
+
   const wedge = new GraphicsPath();
-  wedge.moveTo(ox, oy).lineTo(ox + Math.cos(a0) * rangePx, oy + Math.sin(a0) * rangePx).arc(ox, oy, rangePx, a0, a1).closePath();
+  if (wallBoxes.length === 0) {
+    wedge.moveTo(ox, oy).lineTo(ox + Math.cos(a0) * rangePx, oy + Math.sin(a0) * rangePx).arc(ox, oy, rangePx, a0, a1).closePath();
+  } else {
+    const fanSteps = 16;
+    const sampleAngles: number[] = [];
+    for (let i = 0; i <= fanSteps; i++) {
+      sampleAngles.push(a0 + ((a1 - a0) * i) / fanSteps);
+    }
+    const eps = 1e-4;
+    for (let i = 0; i < wallBoxes.length; i++) {
+      const [minX, minY, maxX, maxY] = wallBoxes[i]!;
+      const corners: readonly (readonly [number, number])[] = [
+        [minX, minY],
+        [maxX, minY],
+        [minX, maxY],
+        [maxX, maxY],
+      ];
+      for (let c = 0; c < corners.length; c++) {
+        const [cx, cy] = corners[c]!;
+        let delta = (Math.atan2(cy - oy, cx - ox) - angle) % TWO_PI;
+        if (delta <= -Math.PI) delta += TWO_PI;
+        else if (delta > Math.PI) delta -= TWO_PI;
+        const relAng = angle + delta;
+        if (relAng > a0 + eps && relAng < a1 - eps) {
+          sampleAngles.push(relAng - eps, relAng, relAng + eps);
+        }
+      }
+    }
+    sampleAngles.sort((u, v) => u - v);
+    wedge.moveTo(ox, oy);
+    for (let i = 0; i < sampleAngles.length; i++) {
+      const ang = sampleAngles[i]!;
+      const dist = castRay(ang);
+      wedge.lineTo(ox + Math.cos(ang) * dist, oy + Math.sin(ang) * dist);
+    }
+    wedge.closePath();
+  }
 
   const pulse = reducedFlash ? 0.5 : 0.5 + 0.5 * Math.sin((tick * TWO_PI) / 14);
-  const fillAlpha = (reducedFlash ? 0.13 : 0.15 + 0.05 * pulse) + lockRatio * 0.07;
+  const fillAlpha = (reducedFlash ? 0.12 : 0.13 + 0.04 * pulse) + lockRatio * 0.07;
   g.path(wedge).fill({ color: bodyColor, alpha: fillAlpha });
 
-  // Crisp 4×4 Bayer-dithered stipple bands along radial rings inside the cone
+  // Crisp 4×4 Bayer-dithered stipple bands along radial rings inside the cone (clipped by active solid walls)
   const cell = 3 * S;
   const radialSteps = Math.max(4, Math.min(10, Math.floor(rangePx / (12 * S))));
   const angularSteps = 7;
   const bayerPhase = reducedFlash ? 0 : (tick >> 2) & 3;
+  const angMaxDist: number[] = [];
+  for (let ai = 0; ai < angularSteps; ai++) {
+    const t = ai / (angularSteps - 1);
+    angMaxDist.push(castRay(a0 + (a1 - a0) * t));
+  }
   for (let ri = 1; ri <= radialSteps; ri++) {
     const frac = ri / radialSteps;
     const rad = frac * rangePx;
     const density = (1 - frac * 0.65) * (0.65 + 0.25 * lockRatio);
     const threshold = Math.round(density * 15);
     for (let ai = 0; ai < angularSteps; ai++) {
+      if (rad > angMaxDist[ai]!) continue;
       const t = ai / (angularSteps - 1);
       const ang = a0 + (a1 - a0) * t;
       const bayerVal = BAYER_4X4[((ri + bayerPhase) & 3) * 4 + (ai & 3)]!;
@@ -586,13 +704,15 @@ export function drawSearchlightCone(
     }
   }
 
-  // Boundary rays + emitter lamp lens
+  // Clipped boundary rays + emitter lamp lens
+  const r0 = castRay(a0);
+  const r1 = castRay(a1);
   const edge = new GraphicsPath();
   edge
     .moveTo(ox, oy)
-    .lineTo(ox + Math.cos(a0) * rangePx, oy + Math.sin(a0) * rangePx)
+    .lineTo(ox + Math.cos(a0) * r0, oy + Math.sin(a0) * r0)
     .moveTo(ox, oy)
-    .lineTo(ox + Math.cos(a1) * rangePx, oy + Math.sin(a1) * rangePx);
+    .lineTo(ox + Math.cos(a1) * r1, oy + Math.sin(a1) * r1);
   g.path(edge).stroke({ width: 1 * S, color: rimColor, alpha: locked ? 0.68 : 0.42 });
   g.circle(ox, oy, 3 * S).fill({ color: bodyColor, alpha: 0.85 });
 }

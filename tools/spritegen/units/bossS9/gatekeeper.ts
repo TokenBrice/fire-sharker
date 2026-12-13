@@ -843,17 +843,77 @@ export function generateGatekeeperSourcesFromRaw(): void {
 // VFX Generators (Rail Sparks + 6-Frame Fire + Standard S9 Boss Living-Rig FX)
 // ─────────────────────────────────────────────────────────────────────────────
 
+function eliminateOrphans8And4(img: Img, maxPasses = 24): Img {
+  const { width: w, height: h } = img;
+  const data = img.data.slice();
+  const DIRS4 = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
+  const DIRS8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const;
+  const keyAt = (x: number, y: number) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return -1;
+    const o = (y * w + x) * 4;
+    if (data[o + 3]! < 128) return -1;
+    return (data[o]! << 16) | (data[o + 1]! << 8) | data[o + 2]!;
+  };
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let changed = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const c = keyAt(x, y);
+      if (c < 0) continue;
+      let same4 = 0, op4 = 0, same8 = 0;
+      const counts4 = new Map<number, number>();
+      const counts8 = new Map<number, number>();
+      for (const [dx, dy] of DIRS4) {
+        const nc = keyAt(x + dx, y + dy);
+        if (nc < 0) continue;
+        op4++;
+        if (nc === c) same4++;
+        counts4.set(nc, (counts4.get(nc) ?? 0) + 1);
+      }
+      for (const [dx, dy] of DIRS8) {
+        const nc = keyAt(x + dx, y + dy);
+        if (nc < 0) continue;
+        if (nc === c) same8++;
+        counts8.set(nc, (counts8.get(nc) ?? 0) + 1);
+      }
+      if ((same4 === 0 && op4 > 0) || same8 === 0) {
+        const o = (y * w + x) * 4;
+        const pool = counts4.size > 0 ? counts4 : counts8;
+        if (pool.size === 0) {
+          data[o] = data[o + 1] = data[o + 2] = data[o + 3] = 0;
+        } else {
+          let bestCol = c, bestN = -1;
+          for (const [k, n] of pool) {
+            if (n > bestN || (n === bestN && k < bestCol)) { bestN = n; bestCol = k; }
+          }
+          data[o] = (bestCol >> 16) & 255;
+          data[o + 1] = (bestCol >> 8) & 255;
+          data[o + 2] = bestCol & 255;
+          data[o + 3] = 255;
+        }
+        changed++;
+      }
+    }
+    if (changed === 0) break;
+  }
+  return { width: w, height: h, data };
+}
+
 function railSparks(k: number): Frame {
   const f = blank(23, 19);
   for (let j = 0; j < 6; j++) {
     const a = (j * Math.PI) / 3 + 0.36 * k;
+    const mat = j % 2 === 0 ? heat : ice;
+    const ox = Math.abs(Math.cos(a)) < 0.7 ? 1 : 0;
+    const oy = ox === 0 ? 1 : 0;
     for (let r = 2 + k; r <= 6 + k; r++) {
       const x = 11 + Math.round(r * Math.cos(a));
       const y = 9 + Math.round(r * Math.sin(a));
-      setPx(f, x, y, j % 2 === 0 ? heat : ice, r < 4 + k ? 3 : 2);
+      const tone = r < 4 + k ? 3 : 2;
+      setPx(f, x, y, mat, tone);
+      setPx(f, x + ox, y + oy, mat, tone);
     }
   }
-  // Connect hub so zero 4-connected orphans occur on thin rays
+  // Connect hub so zero 4-connected or 8-connected orphans occur on rays
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
     setPx(f, 11 + dx, 9 + dy, heat, 4);
   }
@@ -918,8 +978,8 @@ export function buildGatekeeperPack(): {
     });
   };
   const pushFrame = (id: string, frame: Frame, tags: string[], ax = frame.w >> 1, ay = frame.h >> 1, sil = false) => {
-    // Eliminate any 4-connected orphans on procedural VFX frames too!
-    const cleaned = eliminateOrphansSeq({ width: frame.w, height: frame.h, data: finish(frame).rgba }, 16);
+    // Eliminate any 4-connected AND 8-connected orphans on procedural VFX frames too!
+    const cleaned = eliminateOrphans8And4(eliminateOrphansSeq({ width: frame.w, height: frame.h, data: finish(frame).rgba }, 16), 24);
     items.push({
       id,
       frame: imgToFrame(cleaned),
@@ -952,9 +1012,9 @@ export function buildGatekeeperPack(): {
 
   const vault = sourceImgs.get('v8b_s9_reactor_vault')!;
   pushImg('v8b_s9_reactor_vault', vault, ['hull'], { replaces: 'v8b_s9_hull' });
-  pushImg('v8b_s9_piston_core_0', sourceImgs.get('v8b_s9_piston_core_0')!, ['core']);
-  pushImg('v8b_s9_piston_core_1', sourceImgs.get('v8b_s9_piston_core_1')!, ['core']);
-  pushImg('v8b_s9_piston_core_2', sourceImgs.get('v8b_s9_piston_core_2')!, ['core']);
+  pushImg('v8b_s9_piston_core_0', sourceImgs.get('v8b_s9_piston_core_0')!, ['core'], { replaces: 'v8b_s9_core_locked' });
+  pushImg('v8b_s9_piston_core_1', sourceImgs.get('v8b_s9_piston_core_1')!, ['core'], { replaces: 'v8b_s9_core_bay' });
+  pushImg('v8b_s9_piston_core_2', sourceImgs.get('v8b_s9_piston_core_2')!, ['core'], { replaces: 'v8b_s9_core_exposed' });
   pushImg('v8b_s9_dmg_1', sourceImgs.get('v8b_s9_dmg_1')!, ['scar'], { silhouette: false });
   pushImg('v8b_s9_dmg_2', sourceImgs.get('v8b_s9_dmg_2')!, ['scar'], { silhouette: false });
   pushImg('v8b_s9_dmg_3', sourceImgs.get('v8b_s9_dmg_3')!, ['scar'], { silhouette: false });
@@ -1138,8 +1198,8 @@ export function buildGatekeeperDossier(sourceImgs: Map<string, Img>): {
   stamp(23, 27, 2, 1, '#b8f6ff');
   stamp(39, 27, 3, 2, '#22b4e0');
   stamp(40, 27, 2, 1, '#b8f6ff');
-  for (const bx of [19, 23, 27, 35, 39, 43]) {
-    stamp(bx, 31, 2, 1, '#f0c020');
+  for (const bx of [19, 25, 35, 41]) {
+    stamp(bx, 31, 4, 1, '#f0c020');
   }
 
   const locked = new Set([OUTLINE, SCOPE_BASE, GRID_COL, TICK_COL, RIM_HI, RETICLE_RED, '#e0821c', '#fff0a8', '#22b4e0', '#f0c020']);
@@ -1189,7 +1249,58 @@ export function buildGatekeeperDossier(sourceImgs: Map<string, Img>): {
     }
   };
 
+  const consolidateIslands = (arr: string[], bgSet: Set<string>, protSet: Set<string>, maxArea = 3, passes = 4) => {
+    for (let pass = 0; pass < passes; pass++) {
+      const vis = new Uint8Array(W * H);
+      let changed = 0;
+      for (let start = 0; start < W * H; start++) {
+        if (vis[start]) continue;
+        const c = arr[start]!;
+        const comp: number[] = [start];
+        vis[start] = 1;
+        for (let h = 0; h < comp.length; h++) {
+          const i = comp[h]!;
+          const x = i % W, y = (i - x) / W;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+            const ni = ny * W + nx;
+            if (!vis[ni] && arr[ni] === c) { vis[ni] = 1; comp.push(ni); }
+          }
+        }
+        if (comp.length > maxArea || protSet.has(c)) continue;
+        const nbrs = new Map<string, number>();
+        const allNbrs = new Map<string, number>();
+        for (const i of comp) {
+          const x = i % W, y = (i - x) / W;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+            const nh = arr[ny * W + nx]!;
+            if (nh === c) continue;
+            allNbrs.set(nh, (allNbrs.get(nh) ?? 0) + 1);
+            if (!bgSet.has(nh)) nbrs.set(nh, (nbrs.get(nh) ?? 0) + 1);
+          }
+        }
+        const pool = nbrs.size > 0 ? nbrs : allNbrs;
+        if (pool.size === 0) continue;
+        let best = c, bestN = -1;
+        for (const [nh, cnt] of pool) {
+          if (cnt > bestN || (cnt === bestN && nh < best)) { best = nh; bestN = cnt; }
+        }
+        if (best !== c) {
+          for (const i of comp) arr[i] = best;
+          changed++;
+        }
+      }
+      if (changed === 0) break;
+    }
+  };
+
   capColors(colors, 14);
+  const dossierBgSet = new Set([OUTLINE, SCOPE_BASE, GRID_COL, TICK_COL]);
+  const dossierProtSet = new Set([...dossierBgSet, '#e0821c', '#fff0a8', '#22b4e0', '#b8f6ff', '#f0c020']);
+  consolidateIslands(colors, dossierBgSet, dossierProtSet, 3, 4);
   const bgProt = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     if (x < SAFE_X0 || x > SAFE_X1 || y < SAFE_Y0 || y > SAFE_Y1) bgProt[y * W + x] = 1;

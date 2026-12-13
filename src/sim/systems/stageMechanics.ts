@@ -10,7 +10,8 @@
  *   (6) Stage Vector / Vortex fields (`FixedSetPieceSegmentDef.hazardEvents` → `WorldState.stageWindForceFx` + hazards),
  *   (7) Acquisition cones, destructible `onDeathTrigger` props & lethal trench walls (`FixedSetPieceSegmentDef.trench`).
  * Solid blast walls (`BossPhaseDef.solidWalls` and stage doors) slide, keep their 48 px corridors and push the
- * pilot here; shot blocking and lethal trench contact resolve where shots and pilots collide (`combat.ts`).
+ * pilot here; shot blocking and lethal trench contact resolve where shots and pilots collide (`combat.ts`), and
+ * the same walls are real enemy cover (`segmentHitsSolidWall`: no spotlight lock, bullet or beam passes a live one).
  * This module never imports the combat / boss / enemy steppers (they call into it), so no value cycle can form.
  */
 import type {
@@ -22,16 +23,14 @@ import type {
   OnDeathTriggerKind,
   SolidWallDef,
   StageHazardEventDef,
+  WeaponId,
 } from '@content/types';
 import { resolveSectorDef } from '@content/types';
+import type { WeaponPlaneDef } from '@content/weaponPlanes';
 import {
   BPS_ONE,
   MAX_STAGE_WIND_FORCE_FX,
   MAX_VORTEX_FORCE_FX,
-  PLAYER_MAX_X_FX,
-  PLAYER_MAX_Y_FX,
-  PLAYER_MIN_X_FX,
-  PLAYER_MIN_Y_FX,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
   REFLECTOR_MIN_RANGE_FX,
@@ -63,13 +62,15 @@ import {
   allocEnemyBullet,
   allocHazard,
   enemyIntangible,
+  enemyJammedAt,
   freeSlot,
   type EnemySlot,
   type HazardSlot,
 } from '@sim/state/pools';
-import { TROPHY_MASK, pilotHitboxRadiusFx, trophyBoonMagnitude } from '@sim/state/pilotStats';
+import { hasTrophyBoon, pilotHitboxRadiusFx, trophyBoonMagnitude } from '@sim/state/pilotStats';
 import type { PlayerState, WorldState } from '@sim/state/world';
 import { spawnPickupCluster } from './economy';
+import { PLAYER_BOUNDS, resolvePlayerBounds } from './movement';
 import { jamEnemy } from './overhaulCore';
 
 /* ------------------------------------------------------------------ */
@@ -86,6 +87,11 @@ const WALL_PUSH_PAD_FX = 1_024;
 const WALL_SAMPLE_STEP_FX = 1_024;
 /** Lifetime written on walls that outlive their phase (the phase / segment transition frees them). */
 const WALL_UNTIL_PHASE_END_TICKS = 7_200_000;
+/** Reactor Trench: the narrowest corridor the walls ever close to (64 px) and the thinnest solid wall (1 px half). */
+export const TRENCH_MIN_CORRIDOR_FX = 16_384;
+const WALL_MIN_HALF_W_FX = 256;
+/** Kiln-Heart Trophy: a stage slag zone slows bullets only while its owner fights within this reach of it (96 px). */
+const KILN_STAGE_ZONE_REACH_FX = 24_576;
 /** Default fissure / column half-width (48 px) and jet contact damage. */
 const DEFAULT_COLUMN_HALF_W_FX = 12_288;
 const DEFAULT_COLUMN_DAMAGE_SUB = 150;
@@ -116,7 +122,10 @@ const BOSS_SLOT_START = 32;
 /** Lethal trench walls carry this SubHp (a shield charge absorbs one contact like any other hit). */
 const TRENCH_CONTACT_DAMAGE_SUB = 999_999;
 
-/** Stage-mechanic hazards a segment change always clears (boss-owned walls included). */
+/**
+ * Stage-mechanic hazards a segment change always clears. `solid_wall` entries are freed only while stage-owned
+ * (`ownerUid === -1`): boss-owned blast walls belong to the boss rig and leave on its phase / form / outcome clocks.
+ */
 const STAGE_HAZARD_KINDS: ReadonlySet<string> = new Set([
   'slag_jet',
   'lightning_column',
@@ -223,9 +232,15 @@ function columnHazard(world: WorldState, kind: 'slag_jet' | 'lightning_column', 
     h.radiusFx = halfW;
     h.damageSub = damageSub;
     h.telegraphTicks = telegraph;
-    h.remainingTicks = telegraph + maxInt(1, durationTicks);
+    // `remainingTicks` is the live lifetime: the hazard clock never spends it while the telegraph runs.
+    h.remainingTicks = maxInt(1, durationTicks);
     h.maxTicks = h.remainingTicks;
   });
+}
+
+/** True while `e`'s attack clock is frozen solid (relay stagger / a 0-scale JAM): nothing it owns may emit. */
+function attackClockFrozen(world: WorldState, e: Readonly<EnemySlot>): boolean {
+  return e.jamScaleBps <= 0 && enemyJammedAt(e, world.tick);
 }
 
 /* ------------------------------------------------------------------ */
@@ -257,14 +272,28 @@ export function enemyIncomingDamageBps(world: WorldState, registry: ContentRegis
   return bps;
 }
 
-/** Reflector stance: an open `reflector` stance answers a frontal hit from beyond 48 px with a counter shot (rate limited). */
-export function reflectorAnswers(world: WorldState, registry: ContentRegistry, e: EnemySlot, fromXFx: number, fromYFx: number): EnemyAttackDef | null {
+/**
+ * Reflector stance: an open `reflector` stance answers a frontal hit from beyond 48 px with a counter shot (rate limited).
+ * (`originXFx`, `originYFx`) is the shooter's firing origin — the point-blank suppression is measured from there,
+ * never from the shot's per-tick position — while (`fromXFx`, `fromYFx`), the shot's approach point, decides the
+ * frontal arc. Both default to (`fromXFx`, `fromYFx`).
+ */
+export function reflectorAnswers(
+  world: WorldState,
+  registry: ContentRegistry,
+  e: EnemySlot,
+  fromXFx: number,
+  fromYFx: number,
+  originXFx = fromXFx,
+  originYFx = fromYFx,
+): EnemyAttackDef | null {
   if (e.bossPartId !== null) return null;
+  if (attackClockFrozen(world, e)) return null;
   const armor = enemyDef(registry, e)?.directionalArmor;
   if (armor === undefined || armor.reflector !== true || armor.reflectAttack === undefined) return null;
   if (e.stanceTicks <= 0 || !stanceIsFrontal(e, armor, fromXFx, fromYFx)) return null;
-  // Counter needles are suppressed inside 48 px.
-  if (fxWithinRadius(e.x, e.y, fromXFx, fromYFx, REFLECTOR_MIN_RANGE_FX - 1)) return null;
+  // Counter needles are suppressed inside 48 px of whoever fired the shot.
+  if (fxWithinRadius(e.x, e.y, originXFx, originYFx, REFLECTOR_MIN_RANGE_FX - 1)) return null;
   const cooldown = maxInt(1, armor.stanceHoldTicks ?? 30);
   if (world.tick - e.lastReflectTick < cooldown) return null;
   e.lastReflectTick = world.tick;
@@ -273,7 +302,9 @@ export function reflectorAnswers(world: WorldState, registry: ContentRegistry, e
 
 /**
  * Emits `attack` from (`x`, `y`) at (`targetXFx`, `targetYFx`) as a standard enemy volley (reflector counters,
- * searchlight sniper rails). `isBeam` makes every round a stationary line locked on the target point.
+ * searchlight sniper rails). `isBeam` makes every round a stationary line locked on the target point (it only tracks
+ * its emitter when the attack authors `bindToSource`). Every authored ordnance / beam flag rides along, so a
+ * `friendlyFire` spotlight rail baits boss parts exactly like any other enemy beam.
  */
 export function fireEnemyVolleyAt(
   world: WorldState,
@@ -309,14 +340,25 @@ export function fireEnemyVolleyAt(
     b.sourceEnemyUid = sourceUid;
     b.secondarySourceEnemyUid = -1;
     b.isBoss = false;
+    // Core V2: returning rounds, chain-splash ordnance and friendly-fire beams carry their attack flags.
+    b.returnAfterTicks = attack.returnAfterTicks ?? 0;
+    b.chainRadiusFx = attack.chainRadiusFx ?? 0;
+    b.friendlyFire = attack.friendlyFire === true;
+    b.brakeAfterTicks = attack.brakeAfterTicks ?? 0;
     if (isBeam) {
       b.vx = 0;
       b.vy = 0;
       b.isBeam = true;
       b.logicalBeamId = b.uid;
-      b.lengthFx = minInt(PLAYFIELD_H_FX, maxInt(MIN_RAIL_LENGTH_FX, attack.rangeFx));
-      b.telegraphTicks = maxInt(0, opts.telegraphTicks ?? SEARCHLIGHT_RAIL_TELEGRAPH_TICKS);
-      b.maxAgeTicks = b.telegraphTicks + maxInt(1, opts.liveTicks ?? SEARCHLIGHT_RAIL_LIVE_TICKS);
+      b.lengthFx =
+        attack.beamLengthFx !== undefined && attack.beamLengthFx > 0
+          ? attack.beamLengthFx
+          : minInt(PLAYFIELD_H_FX, maxInt(MIN_RAIL_LENGTH_FX, attack.rangeFx));
+      b.telegraphTicks = maxInt(0, opts.telegraphTicks ?? attack.telegraphTicks ?? SEARCHLIGHT_RAIL_TELEGRAPH_TICKS);
+      // A beam's `ageTicks` only advances once it is live, so the authored duration is the live window itself.
+      b.maxAgeTicks = maxInt(1, opts.liveTicks ?? attack.durationTicks ?? SEARCHLIGHT_RAIL_LIVE_TICKS);
+      b.bindToSource = attack.bindToSource === true;
+      b.beamAngVelAng = attack.beamAngVelAng ?? 0;
     } else {
       b.vx = speedFx === 0 ? 0 : fxMul(fxCos(ang), speedFx);
       b.vy = speedFx === 0 ? 0 : fxMul(fxSin(ang), speedFx);
@@ -351,7 +393,8 @@ function stepShieldRelays(world: WorldState, registry: ContentRegistry): void {
     const relay = enemyDef(registry, projector)?.shieldRelay;
     if (relay === undefined) continue;
     const maxAllies = clampInt(relay.maxAllies, 0, SHIELD_RELAY_MAX_ALLIES);
-    // Nearest `maxAllies` non-boss allies inside the radius (distance, then the lower uid); boss parts are never shielded.
+    // Nearest `maxAllies` non-boss allies inside the radius (distance, then the lower uid); boss parts are never
+    // shielded, and neither is a unit that carries a relay of its own (zero mutual / reciprocal shielding).
     let picked = 0;
     let lastDistSq = -1;
     let lastUid = -1;
@@ -361,6 +404,7 @@ function stepShieldRelays(world: WorldState, registry: ContentRegistry): void {
       for (let j = BOSS_SLOT_START; j < enemies.length; j++) {
         const ally = at(enemies, j);
         if (!liveNonBoss(ally) || ally === projector || ally.shieldedByUid !== -1 || enemyIntangible(ally)) continue;
+        if (enemyDef(registry, ally)?.shieldRelay !== undefined) continue;
         if (!fxWithinRadius(projector.x, projector.y, ally.x, ally.y, relay.radiusFx)) continue;
         const dx = ally.x - projector.x;
         const dy = ally.y - projector.y;
@@ -506,8 +550,9 @@ function stepSearchlights(world: WorldState, registry: ContentRegistry): void {
     if (!liveNonBoss(e) || e.enemyId === null) continue;
     const light = registry.enemies[e.enemyId].searchlight;
     if (light === undefined) continue;
+    // A submerged or staggered (frozen attack clock) searchlight is dark: no cone, no acquisition, no rail.
+    if (enemyIntangible(e) || attackClockFrozen(world, e)) continue;
     e.coneAngle1024 = searchlightSweepAng(e.ageTicks, light.sweepAngVelAng, light.sweepHalfAng);
-    if (enemyIntangible(e)) continue;
     // One refreshed cone hazard per live searchlight (freed below once its owner is gone).
     const apexX = clampInt(e.x, 0, PLAYFIELD_W_FX);
     const apexY = clampInt(e.y, 0, PLAYFIELD_H_FX);
@@ -540,16 +585,18 @@ function stepSearchlights(world: WorldState, registry: ContentRegistry): void {
     for (const p of world.players) {
       if (!p.active || p.status !== 'Alive' || at(locker, p.pilot) !== null) continue;
       if (!insideCone(apexX, apexY, e.coneAngle1024, light.halfAngleAng, PLAYFIELD_H_FX, p.x, p.y, pilotHitboxRadiusFx(p))) continue;
+      // Solid blast walls are real cover: a pilot standing behind one is never spotted through it.
+      if (segmentHitsSolidWall(world, apexX, apexY, p.x, p.y)) continue;
       locker[p.pilot] = e;
       needed[p.pilot] = light.lockTicks;
     }
   }
-  // Cones whose searchlight died, left the field or submerged vanish on the same tick.
+  // Cones whose searchlight died, left the field, submerged or froze vanish on the same tick.
   for (let j = 0; j < hazards.length; j++) {
     const h = at(hazards, j);
     if (!h.active || h.kind !== 'searchlight_cone') continue;
     const owner = findEnemyByUid(world, h.ownerUid);
-    if (owner === null || enemyIntangible(owner)) freeSlot(hazards, j);
+    if (owner === null || enemyIntangible(owner) || attackClockFrozen(world, owner)) freeSlot(hazards, j);
   }
   const spot = mech.searchlightSpotTicks;
   const cooldown = mech.searchlightCooldownTicks;
@@ -587,10 +634,24 @@ function stepSearchlights(world: WorldState, registry: ContentRegistry): void {
 /* (e) Solid blast walls: slide, corridors, pilot push, shot blocking  */
 /* ------------------------------------------------------------------ */
 
-/** Spawns one sliding solid wall (`ownerUid`: a boss part / hull uid, or -1 for a stage door). */
+/**
+ * Spawns one sliding solid wall (`ownerUid`: a boss part / hull uid, or -1 for a stage door). Every wall live at
+ * once has to fit `sum(2 · halfW) + (count + 1) · corridor <= PLAYFIELD_W_FX` for the corridor solver in
+ * `stepSolidWalls` to place them, so the newcomer is narrowed to the width the others leave and refused (null)
+ * when not even the thinnest wall fits.
+ */
 export function spawnSolidWall(world: WorldState, def: SolidWallDef, ownerUid: number): HazardSlot | null {
-  const maxHalfW = maxInt(256, (PLAYFIELD_W_FX - 2 * SOLID_WALL_CORRIDOR_FX) >> 1);
-  const halfW = clampInt(def.halfWFx, 256, maxHalfW);
+  const maxHalfW = maxInt(WALL_MIN_HALF_W_FX, (PLAYFIELD_W_FX - 2 * SOLID_WALL_CORRIDOR_FX) >> 1);
+  let liveCount = 0;
+  let liveHalfW = 0;
+  for (const h of world.pools.hazards) {
+    if (!h.active || h.kind !== 'solid_wall') continue;
+    liveCount += 1;
+    liveHalfW += h.halfWFx;
+  }
+  const room = PLAYFIELD_W_FX - (liveCount + 2) * SOLID_WALL_CORRIDOR_FX - 2 * liveHalfW;
+  if (room < 2 * WALL_MIN_HALF_W_FX) return null;
+  const halfW = clampInt(minInt(def.halfWFx, divTrunc(room, 2)), WALL_MIN_HALF_W_FX, maxHalfW);
   const halfH = clampInt(def.halfHFx, 256, PLAYFIELD_H_FX);
   const lifetime = def.durationTicks !== undefined && def.durationTicks > 0 ? def.durationTicks : WALL_UNTIL_PHASE_END_TICKS;
   return spawnHazard(world, (h) => {
@@ -603,8 +664,9 @@ export function spawnSolidWall(world: WorldState, def: SolidWallDef, ownerUid: n
     h.radiusFx = halfW;
     h.vx = def.vxFx;
     h.telegraphTicks = WALL_SPAWN_TELEGRAPH_TICKS;
-    h.remainingTicks = lifetime + WALL_SPAWN_TELEGRAPH_TICKS;
-    h.maxTicks = h.remainingTicks;
+    // The lifetime starts when the wall materializes: the hazard clock never spends it during the telegraph.
+    h.remainingTicks = lifetime;
+    h.maxTicks = lifetime;
     h.ownerUid = ownerUid;
   });
 }
@@ -652,14 +714,37 @@ function pilotOverlapsAnyWall(walls: readonly HazardSlot[], x: number, y: number
   return false;
 }
 
+/** True while (`x`, `y`) with hit radius `hitR` overlaps a live lethal trench wall: a safe-push never lands a pilot in one. */
+function pilotOverlapsAnyTrench(world: WorldState, x: number, y: number, hitR: number): boolean {
+  for (const h of world.pools.hazards) {
+    if (!h.active || h.kind !== 'trench_wall' || h.damageSub <= 0) continue;
+    if (circleHitsBox(x, y, h.x, h.y, h.halfWFx, h.halfHFx, hitR)) return true;
+  }
+  return false;
+}
+
 /**
- * Nearest-of-four placement (left, right, above, below the struck wall) that lies inside the playfield and
- * clear of every other wall; the 48 px corridors guarantee one always exists.
+ * Nearest-of-four placement (left, right, above, below the struck wall) that lies inside the pushed pilot's own
+ * hull bounds on both axes and clear of every other wall and every lethal trench wall; the 48 px corridors
+ * guarantee a wall-free candidate always exists.
  */
-function pushPilotOutOfWall(p: PlayerState, walls: readonly HazardSlot[], struck: HazardSlot, hitR: number): void {
+function pushPilotOutOfWall(
+  world: WorldState,
+  p: PlayerState,
+  walls: readonly HazardSlot[],
+  struck: HazardSlot,
+  hitR: number,
+  planes?: Readonly<Record<WeaponId, WeaponPlaneDef>>,
+): void {
   const pad = hitR + WALL_PUSH_PAD_FX;
-  const cx = clampInt(p.x, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX);
-  const cy = clampInt(p.y, PLAYER_MIN_Y_FX, PLAYER_MAX_Y_FX);
+  // This pilot's own screen clamp (hull-aware per plane), both edges on both axes.
+  resolvePlayerBounds(planes?.[p.weaponId]);
+  const minX = PLAYER_BOUNDS.minXFx;
+  const maxX = PLAYER_BOUNDS.maxXFx;
+  const minY = PLAYER_BOUNDS.minYFx;
+  const maxY = PLAYER_BOUNDS.maxYFx;
+  const cx = clampInt(p.x, minX, maxX);
+  const cy = clampInt(p.y, minY, maxY);
   const candidates: readonly (readonly [number, number])[] = [
     [struck.x - struck.halfWFx - pad, cy],
     [struck.x + struck.halfWFx + pad, cy],
@@ -670,8 +755,9 @@ function pushPilotOutOfWall(p: PlayerState, walls: readonly HazardSlot[], struck
   let bestY = -1;
   let bestDist = -1;
   for (const [tx, ty] of candidates) {
-    if (tx < PLAYER_MIN_X_FX || tx > PLAYER_MAX_X_FX || ty < PLAYER_MIN_Y_FX || ty > PLAYER_MAX_Y_FX) continue;
+    if (tx < minX || tx > maxX || ty < minY || ty > maxY) continue;
     if (pilotOverlapsAnyWall(walls, tx, ty, hitR)) continue;
+    if (pilotOverlapsAnyTrench(world, tx, ty, hitR)) continue;
     const dist = absInt(tx - p.x) + absInt(ty - p.y);
     if (bestDist < 0 || dist < bestDist) {
       bestDist = dist;
@@ -690,8 +776,12 @@ function pushPilotOutOfWall(p: PlayerState, walls: readonly HazardSlot[], struck
   p.dashVy = 0;
 }
 
-/** Slides every solid wall and keeps a >= 48 px corridor between each wall, its neighbours and both field edges. */
-function stepSolidWalls(world: WorldState): void {
+/**
+ * Slides every solid wall and keeps a >= 48 px corridor between each wall, its neighbours and both field edges
+ * (`spawnSolidWall` guarantees the whole set fits), then pushes any pilot overlapping a materialized wall into
+ * the nearest safe lane.
+ */
+function stepSolidWalls(world: WorldState, planes?: Readonly<Record<WeaponId, WeaponPlaneDef>>): void {
   const walls = materializedWalls(world.pools.hazards);
   const count = walls.length;
   if (count === 0) return;
@@ -732,9 +822,41 @@ function stepSolidWalls(world: WorldState): void {
       const h = walls[i] as HazardSlot;
       if (h.telegraphTicks > 0) continue;
       if (!circleHitsBox(p.x, p.y, h.x, h.y, h.halfWFx, h.halfHFx, hitR)) continue;
-      pushPilotOutOfWall(p, walls, h, hitR);
+      pushPilotOutOfWall(world, p, walls, h, hitR, planes);
     }
   }
+}
+
+/**
+ * Exact closed-segment vs axis-aligned box test (Liang–Barsky slabs in integer arithmetic; touching counts).
+ * On each axis the admissible `t` (0..1) is the fraction interval `[lo / |d|, hi / |d|]`; two such intervals overlap
+ * iff `loX · |dy| <= hiY · |dx|` and `loY · |dx| <= hiX · |dy|` (every term is non-negative).
+ */
+function segmentHitsBox(x0: number, y0: number, x1: number, y1: number, xmin: number, ymin: number, xmax: number, ymax: number): boolean {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const adx = absInt(dx);
+  const ady = absInt(dy);
+  const loX = maxInt(0, dx > 0 ? xmin - x0 : x0 - xmax);
+  const hiX = minInt(adx, dx > 0 ? xmax - x0 : x0 - xmin);
+  const loY = maxInt(0, dy > 0 ? ymin - y0 : y0 - ymax);
+  const hiY = minInt(ady, dy > 0 ? ymax - y0 : y0 - ymin);
+  if (loX > hiX || loY > hiY) return false;
+  return loX * ady <= hiY * adx && loY * adx <= hiX * ady;
+}
+
+/**
+ * True when the segment (`x0`, `y0`) → (`x1`, `y1`) crosses a live (materialized, non-telegraphing) solid wall.
+ * Enemy cover: searchlight acquisition, enemy bullets and beams all resolve through this one helper.
+ */
+export function segmentHitsSolidWall(world: WorldState, x0: number, y0: number, x1: number, y1: number): boolean {
+  const hazards = world.pools.hazards;
+  for (let i = 0; i < hazards.length; i++) {
+    const h = at(hazards, i);
+    if (!h.active || h.kind !== 'solid_wall' || h.telegraphTicks !== 0) continue;
+    if (segmentHitsBox(x0, y0, x1, y1, h.x - h.halfWFx, h.y - h.halfHFx, h.x + h.halfWFx, h.y + h.halfHFx)) return true;
+  }
+  return false;
 }
 
 /** True when the segment (`ax`, `ay`) → (`bx`, `by`) of radius `radiusFx` crosses a materialized solid wall. */
@@ -766,7 +888,10 @@ function clearStageHazards(world: WorldState): void {
   const hazards = world.pools.hazards;
   for (let i = 0; i < hazards.length; i++) {
     const h = at(hazards, i);
-    if (h.active && STAGE_HAZARD_KINDS.has(h.kind)) freeSlot(hazards, i);
+    if (!h.active || !STAGE_HAZARD_KINDS.has(h.kind)) continue;
+    // Boss-owned blast walls are the boss rig's: only stage doors (`ownerUid === -1`) leave with the segment.
+    if (h.kind === 'solid_wall' && h.ownerUid !== -1) continue;
+    freeSlot(hazards, i);
   }
 }
 
@@ -812,8 +937,9 @@ function spawnStageHazardEvent(world: WorldState, ev: StageHazardEventDef): void
         // Signed pull: the magnitude is capped at 70 fx/t; the sign selects pull (+) or push (-).
         h.forceFx = clampInt(absInt(ev.forceFx), 0, MAX_VORTEX_FORCE_FX);
         h.telegraphTicks = telegraph;
-        h.remainingTicks = telegraph + duration;
-        h.maxTicks = h.remainingTicks;
+        // `remainingTicks` is the live lifetime; the hazard clock never spends it on the telegraph.
+        h.remainingTicks = duration;
+        h.maxTicks = duration;
       });
       break;
     }
@@ -854,13 +980,19 @@ function syncSegment(world: WorldState, registry: ContentRegistry): void {
   mech.windTelegraphTicks = 0;
   mech.windActiveTicks = 0;
   mech.windPendingFx = 0;
+  // No lock survives a boundary: both pilots start the segment un-spotted and off the re-lock cooldown.
+  mech.searchlightSpotTicks = [0, 0];
+  mech.searchlightCooldownTicks = [0, 0];
   world.stageWindForceFx = 0;
   clearStageHazards(world);
   const seg = activeSetPiece(registry, world);
   if (seg === null || seg.hazardEvents === undefined) return;
   for (const ev of seg.hazardEvents) {
-    // Spawns dispatch on the pre-increment segment tick; this step runs after it, hence the + 1.
-    mech.eventTimers.push(maxInt(1, ev.atTick + 1 - t.segmentTick));
+    // The timeline dispatches its own events on the pre-increment segment tick and has already advanced the clock
+    // by the time this step runs, so an event authored for `atTick` (the pre-increment clock) fires on the
+    // timeline step whose clock reads `atTick`: that is the `atTick + 2 - segmentTick`-th hazard step from here
+    // (an `atTick: 0` event on this very tick, never later than its own tick).
+    mech.eventTimers.push(maxInt(1, ev.atTick + 2 - t.segmentTick));
   }
 }
 
@@ -908,32 +1040,49 @@ function stepVortexFields(world: WorldState): void {
   }
 }
 
-/** True while any active pilot holds a Trophy Boon bit (the cheap gate in front of `trophyThermalSlowBpsAt`). */
-export function trophyThermalSlowActive(world: WorldState): boolean {
+/**
+ * True while any active pilot holds the Kiln-Heart Trophy (the cheap gate in front of `trophyThermalSlowBpsAt`).
+ * The boon table arrives through `registry.trophyBoons`, like every other hashed content table.
+ */
+export function trophyThermalSlowActive(world: WorldState, registry: ContentRegistry): boolean {
+  const bit = registry.trophyBoons.trophy_kiln_heart.bit;
   for (const p of world.players) {
-    if (p.active && (p.upgradeMask & TROPHY_MASK) !== 0) return true;
+    if (p.active && hasTrophyBoon(p, bit)) return true;
   }
   return false;
 }
 
-/** Kiln-Heart Trophy: enemy bullets inside the owner's live thermal (napalm) zones slow to the boon's floor. */
+/** True while (`xFx`, `yFx`) lies inside hazard `h` (rect: the box itself; circle: inclusive radius). */
+function pointInsideHazard(h: Readonly<HazardSlot>, xFx: number, yFx: number, padFx: number): boolean {
+  return h.shape === 'rect'
+    ? circleHitsBox(xFx, yFx, h.x, h.y, h.halfWFx + padFx, h.halfHFx + padFx, 0)
+    : fxWithinRadius(h.x, h.y, xFx, yFx, h.radiusFx + padFx);
+}
+
+/**
+ * Kiln-Heart Trophy: enemy bullets inside the owner's live thermal zones (napalm, shatter pulses) slow to the
+ * boon's magnitude, and so do bullets inside any live stage slag zone (`slag_pool` / `slag_jet`) the owner is
+ * fighting next to. The magnitude is read live from the boon table and floored at `SLOW_FIELD_MIN_SCALE_BPS`.
+ */
 export function trophyThermalSlowBpsAt(world: WorldState, registry: ContentRegistry, xFx: number, yFx: number): number {
   let scale = BPS_ONE;
   const def = registry.trophyBoons.trophy_kiln_heart;
   for (const p of world.players) {
-    if (!p.active || (p.upgradeMask & TROPHY_MASK) === 0) continue;
+    if (!p.active) continue;
     const magnitude = trophyBoonMagnitude(p, def.bit, def);
     if (magnitude <= 0 || magnitude >= scale) continue;
     for (const h of world.pools.hazards) {
-      if (!h.active || h.kind !== 'napalm' || h.pilot !== p.pilot || h.telegraphTicks > 0) continue;
-      const inside =
-        h.shape === 'rect'
-          ? circleHitsBox(xFx, yFx, h.x, h.y, h.halfWFx, h.halfHFx, h.radiusFx)
-          : fxWithinRadius(h.x, h.y, xFx, yFx, h.radiusFx);
-      if (inside) scale = maxInt(SLOW_FIELD_MIN_SCALE_BPS, magnitude);
+      if (!h.active || h.telegraphTicks > 0) continue;
+      const ownThermal = h.kind === 'napalm' || h.kind === 'shatter_pulse';
+      if (ownThermal ? h.pilot !== p.pilot : !isStageSlagZone(h) || !pointInsideHazard(h, p.x, p.y, KILN_STAGE_ZONE_REACH_FX)) continue;
+      if (pointInsideHazard(h, xFx, yFx, 0)) scale = maxInt(SLOW_FIELD_MIN_SCALE_BPS, magnitude);
     }
   }
   return scale;
+}
+
+function isStageSlagZone(h: Readonly<HazardSlot>): boolean {
+  return h.kind === 'slag_pool' || h.kind === 'slag_jet';
 }
 
 /* ------------------------------------------------------------------ */
@@ -943,7 +1092,8 @@ export function trophyThermalSlowBpsAt(world: WorldState, registry: ContentRegis
 /**
  * Two `trench_wall` hazards hug the field edges and narrow around the centre from `startHalfWFx` to
  * `endHalfWFx` over `rampTicks`. `budgetRemainingSub` carries the side (-1 left / +1 right); contact is lethal in
- * `combat.ts` once the telegraph grace has elapsed.
+ * `combat.ts` once the telegraph grace has elapsed. The opening is the authored `2 · halfW`, clamped only to
+ * `[TRENCH_MIN_CORRIDOR_FX, PLAYFIELD_W_FX]` (S10: 240 px → 120 px) — independent of the solid-wall corridors.
  */
 function stepTrench(world: WorldState, registry: ContentRegistry): void {
   const trench = activeSetPiece(registry, world)?.trench;
@@ -951,7 +1101,7 @@ function stepTrench(world: WorldState, registry: ContentRegistry): void {
   const ramp = maxInt(1, trench.rampTicks);
   const progress = minInt(ramp, maxInt(0, world.timeline.segmentTick));
   const halfW = trench.startHalfWFx + divTrunc((trench.endHalfWFx - trench.startHalfWFx) * progress, ramp);
-  const clampedHalf = clampInt(halfW, SOLID_WALL_CORRIDOR_FX, (PLAYFIELD_W_FX >> 1) - SOLID_WALL_CORRIDOR_FX);
+  const clampedHalf = clampInt(halfW, TRENCH_MIN_CORRIDOR_FX >> 1, PLAYFIELD_W_FX >> 1);
   const centerX = divTrunc(PLAYFIELD_W_FX, 2);
   const leftEdge = centerX - clampedHalf;
   const rightEdge = centerX + clampedHalf;
@@ -1060,7 +1210,7 @@ function stepSlagSurges(world: WorldState): void {
     if (!pilot.active) continue;
     let perTick = clampInt(h.budgetRemainingSub, SLAG_SURGE_BASE_DAMAGE_SUB, SLAG_SURGE_MAX_DAMAGE_SUB);
     for (const e of world.pools.enemies) {
-      if (!liveNonBoss(e) || e.layer !== 'ground' || !e.shutterOpen) continue;
+      if (!liveNonBoss(e) || enemyIntangible(e) || e.layer !== 'ground' || !e.shutterOpen) continue;
       if (e.x + e.radiusFx < h.x - h.halfWFx || e.x - e.radiusFx > h.x + h.halfWFx) continue;
       e.hpSub -= e.armorBps > 0 ? scaleBps(perTick, BPS_ONE - e.armorBps) : perTick;
       e.lastHitSource = 'burn';
@@ -1096,7 +1246,7 @@ export function triggerStageOnDeath(world: WorldState, kind: OnDeathTriggerKind,
         let best: EnemySlot | null = null;
         let bestDistSq = 0;
         for (const e of world.pools.enemies) {
-          if (!liveNonBoss(e) || seen.includes(e.uid) || !fxWithinRadius(fromX, fromY, e.x, e.y, ARC_DISCHARGE_RANGE_FX)) continue;
+          if (!liveNonBoss(e) || enemyIntangible(e) || seen.includes(e.uid) || !fxWithinRadius(fromX, fromY, e.x, e.y, ARC_DISCHARGE_RANGE_FX)) continue;
           const dx = e.x - fromX;
           const dy = e.y - fromY;
           const distSq = dx * dx + dy * dy;
@@ -1161,9 +1311,10 @@ export function stepStageMechanics(world: WorldState, registry: ContentRegistry)
   }
   stepStageHazardEvents(world, registry);
   stepTrench(world, registry);
-  stepSolidWalls(world);
-  stepShieldRelays(world, registry);
+  stepSolidWalls(world, registry.weaponPlanes);
+  // Breach / submerge state first: relays, fences, stances and searchlights all read it the same tick.
   stepBreachCycles(world, registry);
+  stepShieldRelays(world, registry);
   stepLinkFences(world, registry);
   stepStances(world, registry);
   stepSearchlights(world, registry);

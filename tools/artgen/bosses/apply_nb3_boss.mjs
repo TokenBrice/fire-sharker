@@ -48,6 +48,9 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
   const origSheetBuf = readFileSync(sheetPath);
   const sheet = decodePng(origSheetBuf);
   const byId = new Map(manifest.sprites.map((s) => [s.id, s]));
+  const firstId = manifest.sprites[0]?.id ?? '';
+  const prefixMatch = /^(v8b_[a-z0-9]+_)/.exec(firstId);
+  const packPrefix = prefixMatch ? prefixMatch[1] : '';
 
   const srcFiles = readdirSync(srcDir).filter((f) => f.endsWith('.png')).sort();
   if (srcFiles.length === 0) throw new Error(`No .png overlays in ${srcDir}`);
@@ -57,7 +60,7 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
 
   for (const file of srcFiles) {
     const id = file.replace(/\.png$/, '');
-    const entry = byId.get(id);
+    const entry = byId.get(id) ?? (packPrefix ? byId.get(packPrefix + id) : undefined);
     if (!entry) {
       throw new Error(`${packName}: nb3_sources/${file} has no matching sprite id '${id}' in manifest.json`);
     }
@@ -99,26 +102,44 @@ export function applyNb3BossPack(packName, { checkOnly = false, maxHullColors = 
         throw new Error(`${packName}/${id}: silhouette alpha drift (${alphaDiff} mismatched pixels vs Track L sheet)`);
       }
     } else {
-      // Scar overlays sharing hull dimensions must stay strictly inside their matching hull's opaque alpha mask
-      const hullCandidates = manifest.sprites.filter(
-        (s) => s.tags?.includes('hull') && s.w === entry.w && s.h === entry.h,
-      );
-      if (hullCandidates.length === 0) {
-        throw new Error(`${packName}/${id}: no matching hull sprite with dimensions ${entry.w}x${entry.h}`);
+      // Scar overlays must stay strictly inside their matching parent sprite's opaque alpha mask.
+      // Resolve parent sprite by explicit ID prefix first before falling back to dimension-matched `hull`-tagged sprites.
+      const base = entry.id.replace(/_dmg_\d+$/, '');
+      let hullEntry = null;
+      if (base !== entry.id) {
+        const prefixCandidates = [
+          byId.get(base),
+          byId.get(`${base}_closed`),
+          byId.get(`${base}_0`),
+          byId.get(`${base}_shell_0`),
+          byId.get(`${base}_dread_mid`),
+          manifest.sprites.find((s) => s.replaces === `${base}_hull`),
+        ].filter((s) => s && s.w === entry.w && s.h === entry.h);
+        if (prefixCandidates.length > 0) {
+          hullEntry = prefixCandidates[0];
+        }
       }
-      let hullEntry = hullCandidates[0];
-      if (hullCandidates.length > 1) {
-        // Match multi-hull suffixes (e.g. dmg_l_1 -> hull_l, dmg_r_2 -> hull_r, edmg_a_1 -> escort_a, edmg_g_3 -> escort_g)
-        const suffixMatch = /_(?:e?dmg)_([a-z0-9]+)_\d+$/.exec(entry.id);
-        if (!suffixMatch) {
-          throw new Error(`${packName}/${id}: ambiguous parent hull among [${hullCandidates.map((h) => h.id).join(', ')}]`);
+      if (!hullEntry) {
+        const hullCandidates = manifest.sprites.filter(
+          (s) => s.tags?.includes('hull') && s.w === entry.w && s.h === entry.h,
+        );
+        if (hullCandidates.length === 0) {
+          throw new Error(`${packName}/${id}: no matching hull sprite with dimensions ${entry.w}x${entry.h}`);
         }
-        const suf = `_${suffixMatch[1]}`;
-        const matched = hullCandidates.filter((s) => s.id.endsWith(suf));
-        if (matched.length !== 1) {
-          throw new Error(`${packName}/${id}: suffix '${suf}' matched ${matched.length} hull(s)`);
+        hullEntry = hullCandidates[0];
+        if (hullCandidates.length > 1) {
+          // Match multi-hull suffixes (e.g. dmg_l_1 -> hull_l, dmg_r_2 -> hull_r, edmg_a_1 -> escort_a, edmg_g_3 -> escort_g)
+          const suffixMatch = /_(?:e?dmg)_([a-z0-9]+)_\d+$/.exec(entry.id);
+          if (!suffixMatch) {
+            throw new Error(`${packName}/${id}: ambiguous parent hull among [${hullCandidates.map((h) => h.id).join(', ')}]`);
+          }
+          const suf = `_${suffixMatch[1]}`;
+          const matched = hullCandidates.filter((s) => s.id.endsWith(suf));
+          if (matched.length !== 1) {
+            throw new Error(`${packName}/${id}: suffix '${suf}' matched ${matched.length} hull(s)`);
+          }
+          hullEntry = matched[0];
         }
-        hullEntry = matched[0];
       }
       {
         let outside = 0;
