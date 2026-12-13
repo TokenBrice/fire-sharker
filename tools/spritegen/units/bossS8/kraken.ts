@@ -1,8 +1,36 @@
-import { BOSS_S8_VISUAL_SPEC, S8_BEACONS, S8_DAMAGE, S8_RADAR } from '../../../../src/render/bossVisualsCore/s8StormKraken.ts';
+import {
+  BOSS_S8_VISUAL_SPEC,
+  S8_BEACONS,
+  S8_DAMAGE,
+  S8_FISSURES,
+  S8_FRACTURE_SLOPE,
+  S8_RADAR,
+} from '../../../../src/render/bossVisualsCore/s8StormKraken.ts';
 import { box, rotZ } from '../../mesh.ts';
 import { render } from '../../render.ts';
 import { blank, setPx } from '../bossS6/lib.ts';
-import { armor, bearing, flank, gold, hash, ice, iron, line, mat, panel, patch, sbox, sides, spec, vent, type Decal, type Mesh, type Side } from '../bossS7/metalwork.ts';
+import { renderChunk, smoke } from '../bossS7/damage.ts';
+import {
+  armor,
+  bearing,
+  flank,
+  gold,
+  hash,
+  ice,
+  iron,
+  line,
+  mat,
+  panel,
+  patch,
+  sbox,
+  sides,
+  spec,
+  vent,
+  weatheredSteel,
+  type Decal,
+  type Mesh,
+  type Side,
+} from '../bossS7/metalwork.ts';
 import type { Machine } from '../bossS7/pack.ts';
 
 const navy = 'navy_hull', slate = 'gunship_slate';
@@ -10,7 +38,7 @@ const navy = 'navy_hull', slate = 'gunship_slate';
 function catapult(s: Side) {
   const m = panel(0, 0, 18, 28, 0, 5, navy, -2, 2, gold);
   for (const k of sides) {
-    m.push(...sbox(k * 5 - 1.5, -11, k * 5 + 1.5, 11, 5, 7, mat('naval_steel', 1)));
+    m.push(...sbox(k * 5 - 1.5, -11, k * 5 + 1.5, 11, 5, 7, mat(weatheredSteel, 0)));
     m.push(...sbox(k * 8 - 1, -5, k * 8 + 1, 6, 5, 6, mat(gold)));
   }
   m.push(...sbox(-2, -10, 2, 10, 5, 6, mat(ice)));
@@ -18,8 +46,7 @@ function catapult(s: Side) {
   return m;
 }
 
-// A curved bow wave that breaks into two strings of froth streaming aft.
-// Advance the crests by a quarter wavelength per frame and break up the outer edges.
+/** Curved bow wave breaking into twin froth trails streaming aft. */
 function wake(k: number) {
   const f = blank(91, 82);
   for (let j = 0; j < f.h; j++) for (let i = 0; i < f.w; i++) {
@@ -36,6 +63,47 @@ function wake(k: number) {
   return f;
 }
 
+/** 4-frame churning bow spray/splash erupting off each catamaran cutwater prow. */
+function bowSpray(k: number) {
+  const f = blank(30, 22);
+  const cx = 15, cy = 12;
+  for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
+    const dx = x - cx, dy = y - cy;
+    const wing = Math.abs(dx) - (6 + (12 - dy) * 0.52);
+    const ang = Math.atan2(dy, dx);
+    const burst = Math.sin(ang * 5 + k * 1.57) * 2.2 + (hash(x >> 1, y >> 1, 21 + k) - 0.5) * 3.0;
+    const d = Math.hypot(dx * 0.65, dy) + burst;
+    if (d > 10.5 || dy > 6 || (wing > 3 && dy < -3)) continue;
+    if (d < 4.5) setPx(f, x, y, 'ship_foam', 4);
+    else if (d < 7.5) setPx(f, x, y, 'ship_foam', 3);
+    else setPx(f, x, y, 'ship_foam', 2);
+  }
+  return f;
+}
+
+/** 4-frame storm arc lightning crackling between the twin stern masts (±79, -66). */
+function stormArc(k: number) {
+  const w = 160, h = 18;
+  const f = blank(w, h);
+  let prev = 9;
+  for (let x = 2; x < w - 2; x++) {
+    const seg = Math.floor(x / 8);
+    const frac = (x % 8) / 8;
+    const v = hash(seg, k + 31) * (1 - frac) + hash(seg + 1, k + 31) * frac;
+    const env = Math.sin(((x - 2) / (w - 4)) * Math.PI);
+    const y = Math.round(9 + (v - 0.5) * 12 * env);
+    for (let j = Math.min(prev, y) - 2; j <= Math.max(prev, y) + 2; j++) {
+      if (j < 1 || j >= h - 1) continue;
+      const dist = Math.abs(j - y);
+      if (dist === 0) setPx(f, x, j, 'livery_ivory', 4);
+      else if (dist === 1) setPx(f, x, j, ice, 3);
+      else if (dist === 2) setPx(f, x, j, ice, 1);
+    }
+    prev = y;
+  }
+  return f;
+}
+
 function antenna(k: number) {
   const m = [
     ...box(-12, -2, 12, 2, 0, 3, mat(slate, 1)),
@@ -44,6 +112,21 @@ function antenna(k: number) {
     ...box(9, -3, 12, 3, 3, 5, mat(gold, 1)),
   ];
   return render(rotZ(m, k * Math.PI / 8), spec(30, 32));
+}
+
+/** Sheared catamaran prow chunk for S8 breakup. */
+function shearedProw(s: Side): Mesh {
+  const m = armor(flank(s, [[-12, -16], [10, -16], [16, 2], [2, 22], [-6, 18], [-14, 0]]), 0, 12, navy, -1, 2.4, gold);
+  m.push(...armor(flank(s, [[-6, -8], [8, -8], [10, 4], [1, 16], [-6, 2]]), 10, 15, slate, -1, 1.5, gold));
+  return m;
+}
+
+/** Toppled navigating island superstructure chunk for S8 breakup. */
+function shearedIsland(): Mesh {
+  const m = panel(0, 0, 28, 30, 0, 12, navy, -1, 2, gold);
+  m.push(...panel(0, -4, 20, 18, 12, 20, slate, -1, 1.6));
+  m.push(...sbox(-8, 6, 8, 9, 14, 17, mat(ice, 1)));
+  return m;
 }
 
 export function kraken(): Machine {
@@ -81,7 +164,11 @@ export function kraken(): Machine {
     for (const d of [-1, 1]) {
       for (const y of [10, 13]) decals.push(line(x + d * 7, y, x, y + 3, 20, gold, 4));
     }
+    // Twin storm-conductor masts at (±79, -66).
+    hull.push(...panel(s * 79, -66, 8, 8, 20, 28, slate, 0, 1.4, gold));
+    hull.push(...sbox(s * 79 - 2, -68, s * 79 + 2, -64, 28, 31, mat(ice, 1)));
   }
+
   // Armoured truss and navigating island. Each step's glazed south face is visible at 1×.
   hull.push(...panel(0, -8, 80, 65, 5, 16, navy, -2, 3, slate));
   hull.push(...panel(0, -10, 64, 57, 16, 21, slate, -2, 2));
@@ -93,19 +180,47 @@ export function kraken(): Machine {
     for (let x = -w + 1; x < w - 1; x += 4) decals.push(patch(x, y + 1, 3, 2, 40, ice, 2));
   }
   for (const [x, y] of S8_BEACONS) hull.push(...sbox(x - 2, y - 2, x + 2, y + 2, 14, 23, mat(gold)));
+
   return {
-    stage: 8, rig: BOSS_S8_VISUAL_SPEC, damage: S8_DAMAGE, hull, decals,
-    width: 210, height: 156, mountZ: 24, coreZ: 30, fracture: 0.16,
+    stage: 8,
+    rig: BOSS_S8_VISUAL_SPEC,
+    damage: S8_DAMAGE,
+    fissures: S8_FISSURES,
+    hotMat: ice,
+    hull,
+    decals,
+    width: 210,
+    height: 156,
+    mountZ: 24,
+    coreZ: 30,
+    fracture: S8_FRACTURE_SLOPE,
     colors: { paint: navy, trim: gold, signal: ice, facets: 16 },
-    batteries: [['tfl', 'broadside'], ['tfr', 'broadside'], ['trl', 'lance'], ['trr', 'lance']], fixedPart: catapult,
+    batteries: [
+      ['tfl', 'broadside'],
+      ['tfr', 'broadside'],
+      ['trl', 'lance'],
+      ['trr', 'lance'],
+      null,
+      null,
+    ],
+    fixedPart: catapult,
     extras(add) {
-      for (let k = 0; k < 4; k++) add('wake_' + k, wake(k), 'fx', 45, 76);
+      for (let k = 0; k < 4; k++) {
+        add('wake_' + k, wake(k), 'fx', 45, 76);
+        add('spray_' + k, bowSpray(k), 'fx', 15, 12);
+        add('storm_arc_' + k, stormArc(k), 'fx', 80, 9);
+      }
+      for (let k = 0; k < 6; k++) add('steam_' + k, smoke(k, 'ship_foam', k < 2 ? 3 : 2, 20), 'fx');
       for (let k = 0; k < 16; k++) add('radar_' + k, antenna(k), 'secondary');
       const f = blank(5, 5);
       for (let y = 0; y < 5; y++) for (let x = 0; x < 5; x++) {
         if (Math.hypot(x - 2, y - 2) <= 2.25) setPx(f, x, y, ice, y < 2 ? 3 : 2);
       }
       add('beacon', f, 'fx');
+      // 3 detached wreck chunks: sheared catamaran prows + toppled bridge island.
+      add('piece_prow_l', renderChunk(shearedProw(-1), spec(44, 52), -0.22, 81, ice), 'piece');
+      add('piece_prow_r', renderChunk(shearedProw(1), spec(44, 52), 0.19, 82, ice), 'piece');
+      add('piece_island', renderChunk(shearedIsland(), spec(42, 46), 0.25, 83, ice), 'piece');
     },
   };
 }
