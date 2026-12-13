@@ -59,6 +59,8 @@ export function createHudFixture(patch: Partial<HudSnapshot> = {}): HudSnapshot 
       cores: [],
       armorActive: true,
       phaseIndex: 0,
+      formIndex: 0,
+      formCount: 1,
       elapsedTicks: 0,
       timeoutTicks: 5_400,
       warningBannerTicks: 0,

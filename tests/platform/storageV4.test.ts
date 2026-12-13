@@ -49,6 +49,7 @@ import {
   importProfileJsonV4,
   newerBuildWarningV4,
   normalizeHighScoresV4,
+  practiceBuildSnapshotOf,
   recordPracticeBuildSnapshot,
   migratePracticeSnapshotV4,
   sanitizeSavedModulesV4,
@@ -1426,6 +1427,57 @@ describe.each<Backend>(['indexeddb', 'tauri'])('StorageV4 transactional contract
     if (!res.ok) expect(res.conflict).toBe('newer_build');
     expect(noticeKinds(ctx.storage)).toContain('newer_build_detected');
     expect((await readPersisted(ctx))[RUN_CHECKPOINT_KEY]).toEqual(newerCp);
+  });
+
+  it('9c. retiring a checkpoint while settledRunIds already holds 64 entries still persists the owner tombstone (append-and-truncate)', async () => {
+    const ctx = await openBackend(backend);
+    const full = Array.from({ length: MAX_SETTLED_RUN_IDS_V4 }, (_, i) => `old_${i}`);
+    await ctx.storage.saveProfile({ ...createDefaultProfileV4('2026-12-08T00:00:00.000Z'), settledRunIds: full });
+
+    // A live checkpoint that fails this build's content hash is retired on load; at the 64-entry cap the
+    // append-and-truncate keeps the length at 64, so only a content compare proves the tombstone changed.
+    const OTHER_BUILD = { ...LIVE, contentHash: FIXTURE_CONTENT_HASH ^ 1 };
+    await seedRawCheckpoint(ctx, makeCheckpointV4('late_run'));
+    expect(await ctx.storage.loadCheckpoint(OTHER_BUILD)).toBeNull();
+    expect(await ctx.storage.peekCheckpoint()).toBeNull();
+    const expected = [...full.slice(1), 'late_run'];
+    expect(expected).toHaveLength(MAX_SETTLED_RUN_IDS_V4);
+    expect((await ctx.storage.loadProfile())?.settledRunIds).toEqual(expected);
+    expect((await readPersisted(ctx))[PROFILE_V4_KEY]).toMatchObject({ settledRunIds: expected });
+    expect((await readPersisted(ctx))[RUN_CHECKPOINT_KEY]).toBeUndefined();
+
+    // A stale record naming its owner retires it the same way; an anonymous corrupt record changes nothing.
+    await seedRawCheckpoint(ctx, { ...makeCheckpointV4('corrupt_owner'), simSchemaVersion: 'garbage' });
+    expect(await ctx.storage.loadCheckpoint(LIVE)).toBeNull();
+    const afterCorrupt = [...full.slice(2), 'late_run', 'corrupt_owner'];
+    expect((await readPersisted(ctx))[PROFILE_V4_KEY]).toMatchObject({ settledRunIds: afterCorrupt });
+    await seedRawCheckpoint(ctx, 'garbage');
+    expect(await ctx.storage.loadCheckpoint(LIVE)).toBeNull();
+    expect((await ctx.storage.loadProfile())?.settledRunIds).toEqual(afterCorrupt);
+    // The evicted `old_0` is no longer tombstoned, so a stale record for it retires (and re-tombstones) normally.
+    await seedRawCheckpoint(ctx, makeCheckpointV4('old_0'));
+    expect(await ctx.storage.loadCheckpoint(OTHER_BUILD)).toBeNull();
+    expect((await ctx.storage.loadProfile())?.settledRunIds).toEqual([...full.slice(3), 'late_run', 'corrupt_owner', 'old_0']);
+  });
+
+  it('9d. My Last Build round-trips for a pilot holding every Trophy Boon (bits 9..14 stripped, Overhaul bits 0..8 preserved)', async () => {
+    const ctx = await openBackend(backend);
+    // Live build: all six trophies (0x7e00) + Overhaul bits 0, 1, 4, 6, 8 + one module.
+    const live = { weaponId: 'wpn_beam' as const, weaponLevel: 6 as const, upgradeMask: 0x7e00 | 0b1_010_011, modules: ['sys_focus_knife_edge' as const] };
+    expect(migratePracticeSnapshotV4(live)).toBeNull(); // the save format rejects trophy bits: the build must be masked first
+    const snapshot = practiceBuildSnapshotOf(live);
+    expect(snapshot).toEqual({ weaponId: 'wpn_beam', weaponLevel: 6, upgradeMask: 0b1_010_011, modules: ['sys_focus_knife_edge'] });
+
+    const profile = recordPracticeBuildSnapshot({ ...createDefaultProfileV4('2026-12-08T00:00:00.000Z'), lastP1Weapon: 'wpn_beam' }, snapshot);
+    expect(Object.keys(profile.practiceSnapshots)).toEqual(['wpn_beam']);
+    await ctx.storage.saveProfile(profile);
+
+    const reloaded = await ctx.storage.loadProfile();
+    expect(reloaded?.practiceSnapshots.wpn_beam).toEqual({ weaponId: 'wpn_beam', weaponLevel: 6, upgradeMask: 0b1_010_011, modules: ['sys_focus_knife_edge'] });
+    expect((await readPersisted(ctx))[PROFILE_V4_KEY]).toMatchObject({ practiceSnapshots: { wpn_beam: { upgradeMask: 0b1_010_011 } } });
+    expect(importProfileJsonV4(exportProfileJsonV4(reloaded!))?.practiceSnapshots).toEqual(reloaded!.practiceSnapshots);
+    // A trophy-only pilot (no Overhauls, no modules) records an empty Overhaul build, never a trophy leak.
+    expect(practiceBuildSnapshotOf({ ...live, upgradeMask: 0x7e00, modules: [] }).upgradeMask).toBe(0);
   });
 
   it('ownerRunId arbitration: a foreign run is rejected without touching the owner checkpoint; settled runs never re-commit', async () => {

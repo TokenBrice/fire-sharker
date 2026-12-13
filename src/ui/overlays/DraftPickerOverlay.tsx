@@ -7,7 +7,9 @@
 import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import type { CoopInputBannerState } from '@app/hudStore';
 import { SYSTEM_MODULES } from '@content/systemModules';
+import { TROPHY_BOONS, TROPHY_BOON_ORDER, type TrophyBoonDef, type TrophyBoonId } from '@content/trophyBoons';
 import type { DraftAction, RefitOfferState } from '@content/v07SimTypes';
+import { trophySynergyOverclock } from '@sim/state/pilotStats';
 import { StatBar } from '../viz/StatBar';
 import { cx } from '../kit';
 import { useModalFocusTrap, type PlayerSlot } from '../nav/useFocusNav';
@@ -56,33 +58,77 @@ const BENCHED_LABEL = { SittingOut: 'SITTING OUT', Eliminated: 'ELIMINATED' } as
 export interface BossTrophyBadge {
   /** Bit position in `upgradeMask` (`9..14`). */
   readonly bit: 9 | 10 | 11 | 12 | 13 | 14;
+  /** Chip abbreviation; the label and effect always come from `TROPHY_BOONS`. */
   readonly short: string;
   readonly label: string;
+  /** `LABEL: summary`, plus the overclocked magnitude while Synergy Overclock is active. */
   readonly detail: string;
 }
 
-export const BOSS_TROPHY_BADGES: readonly BossTrophyBadge[] = [
-  { bit: 9, short: 'VNG', label: 'VANGUARD', detail: 'Act I-II Full Dismantle Trophy' },
-  { bit: 10, short: 'CTD', label: 'CITADEL', detail: 'Act III Full Dismantle Trophy' },
-  { bit: 11, short: 'KILN', label: 'KILN-HEART', detail: 'S7 Kiln-Heart — Thermal Slow Field' },
-  { bit: 12, short: 'REEF', label: 'SKY-REEF', detail: 'S8 Sky-Reef — Wind-Riding Boost' },
-  { bit: 13, short: 'GATE', label: 'GATEKEEPER', detail: 'S9 Gatekeeper — Beam-Graze Capacitor' },
-  { bit: 14, short: 'SOV', label: 'SOVEREIGN', detail: 'S10 Sovereign — Fatal-Hit Guard' },
-] as const;
+/** Chip abbreviations (presentation only — never a second copy of the labels). */
+const TROPHY_CHIP_SHORT: Readonly<Record<TrophyBoonId, string>> = {
+  trophy_iron_grit: 'GRIT',
+  trophy_rail_feast: 'RAIL',
+  trophy_kiln_heart: 'KILN',
+  trophy_sky_reef: 'REEF',
+  trophy_gatekeeper: 'GATE',
+  trophy_sovereign: 'SOV',
+};
 
-/** Extract active Boss Trophy badges from `upgradeMask` bits `9..14` (`(upgradeMask >>> 9) & 0x3f`). */
+/** The boon's magnitude in its own unit (a count for `fatal_guard`, bps otherwise). */
+function trophyMagnitudeLabel(def: TrophyBoonDef, overclocked: boolean): string {
+  const v = overclocked ? def.overclockValue : def.value;
+  switch (def.effect) {
+    case 'fatal_guard':
+      return `${v} fatal hit${v === 1 ? '' : 's'} per boss`;
+    case 'phase_bomb_fragments':
+      return `${v / 100}% of a bomb per phase shift`;
+    case 'thermal_slow':
+      return `${v / 100}% bullet speed floor`;
+    case 'wind_speed':
+      return `+${(v - 10_000) / 100}% speed in a crosswind`;
+    case 'hardpoint_capacitor':
+      return `+${(v - 10_000) / 100}% Capacitor per hardpoint kill`;
+    case 'beam_graze_capacitor':
+      return `${v / 10_000}x Capacitor per beam graze`;
+  }
+}
+
+function trophyBadgeDetail(def: TrophyBoonDef, overclocked: boolean): string {
+  const base = `${def.label}: ${def.summary}`;
+  return overclocked ? `${base} · OVERCLOCK: ${trophyMagnitudeLabel(def, true)}` : base;
+}
+
+export const BOSS_TROPHY_BADGES: readonly BossTrophyBadge[] = TROPHY_BOON_ORDER.map((id) => {
+  const def: TrophyBoonDef = TROPHY_BOONS[id];
+  return { bit: def.bit as BossTrophyBadge['bit'], short: TROPHY_CHIP_SHORT[id], label: def.label, detail: trophyBadgeDetail(def, false) };
+});
+
+const TROPHY_OVERCLOCK_TITLE = `Synergy Overclock: a Rank-III Overhaul capstone runs every Trophy at its overclocked magnitude`;
+
+/** 2P pane heads fit the heading plus this many strip items (chips + `★ OC`); beyond it the heading yields its space. */
+const COOP_TROPHY_HEADING_MAX_ITEMS = 5;
+
+/** Extract active Boss Trophy badges from `upgradeMask` bits `9..14` (`(upgradeMask >>> 9) & 0x3f`).
+ * Under Synergy Overclock (any Trophy + a Rank-III capstone bit `2`, `5` or `8`) each detail carries the
+ * overclocked magnitude.
+ */
 export function decodeBossTrophies(upgradeMask: number): readonly BossTrophyBadge[] {
   const bits = (upgradeMask >>> 9) & 0x3f;
   if (bits === 0) return [];
+  const overclocked = trophySynergyOverclock({ upgradeMask });
   const out: BossTrophyBadge[] = [];
   for (let i = 0; i < BOSS_TROPHY_BADGES.length; i++) {
-    if ((bits & (1 << i)) !== 0) out.push(BOSS_TROPHY_BADGES[i]!);
+    if ((bits & (1 << i)) === 0) continue;
+    const badge = BOSS_TROPHY_BADGES[i]!;
+    out.push(overclocked ? { ...badge, detail: trophyBadgeDetail(TROPHY_BOONS[TROPHY_BOON_ORDER[i]!], true) } : badge);
   }
   return out;
 }
 
 const TROPHY_STRIP_STYLE: CSSProperties = {
   display: 'inline-flex',
+  flexShrink: 0,
   alignItems: 'center',
   gap: '4px',
   minWidth: 0,
@@ -92,6 +138,7 @@ const TROPHY_STRIP_STYLE: CSSProperties = {
 };
 
 const TROPHY_HEADING_STYLE: CSSProperties = {
+  flexShrink: 0,
   fontFamily: 'var(--font-mono)',
   fontWeight: 700,
   fontSize: '11px',
@@ -104,7 +151,7 @@ const TROPHY_CHIP_STYLE: CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
   height: '16px',
-  padding: '0 4px',
+  padding: '0 3px',
   fontFamily: 'var(--font-mono)',
   fontWeight: 700,
   fontSize: '11px',
@@ -112,6 +159,28 @@ const TROPHY_CHIP_STYLE: CSSProperties = {
   letterSpacing: '0.04em',
   color: '#1a1000',
   background: 'var(--rb-gold)',
+  border: '1px solid #000',
+};
+
+/** Overclock highlight: hotter gold chip with a crimson rim. */
+const TROPHY_CHIP_OVERCLOCK_STYLE: CSSProperties = {
+  background: '#ffe27a',
+  boxShadow: 'inset 0 0 0 1px #ff4d5a',
+};
+
+const TROPHY_OVERCLOCK_STYLE: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  height: '16px',
+  padding: '0 3px',
+  fontFamily: 'var(--font-mono)',
+  fontWeight: 700,
+  fontSize: '11px',
+  lineHeight: 1,
+  letterSpacing: '0.04em',
+  whiteSpace: 'nowrap',
+  color: '#fff',
+  background: '#e03131',
   border: '1px solid #000',
 };
 
@@ -236,6 +305,10 @@ function PilotPane({ pv, upgradeMask, coop, stacked, cursor }: {
 }) {
   const pane = pv.pane;
   const trophies = decodeBossTrophies(upgradeMask);
+  const overclock = trophySynergyOverclock({ upgradeMask });
+  // 2P panes are half as wide: once the strip outgrows the heading budget the heading yields its
+  // space so every chip stays intact. Chips never shrink; `.fs-rb-plane` owns the designed ellipsis.
+  const showTrophyHeading = !stacked || trophies.length + (overclock ? 1 : 0) <= COOP_TROPHY_HEADING_MAX_ITEMS;
   return (
     <section
       className={cx('fs-rb-pane', `is-${pv.slot}`, `is-pane-${pane.kind}`)}
@@ -251,15 +324,28 @@ function PilotPane({ pv, upgradeMask, coop, stacked, cursor }: {
             className="fs-rb-trophies"
             data-testid={`refit-trophies-${pv.slot}`}
             data-trophy-mask={(upgradeMask >>> 9) & 0x3f}
-            aria-label={`Trophies: ${trophies.map((t) => t.label).join(', ')}`}
+            data-overclocked={overclock ? 'true' : 'false'}
+            aria-label={`Trophies: ${trophies.map((t) => t.label).join(', ')}${overclock ? ' (Synergy Overclock)' : ''}`}
             style={TROPHY_STRIP_STYLE}
           >
-            <span style={TROPHY_HEADING_STYLE}>TROPHIES</span>
+            {showTrophyHeading && <span style={TROPHY_HEADING_STYLE}>TROPHIES</span>}
             {trophies.map((t) => (
-              <span key={t.bit} title={t.detail} data-trophy-bit={t.bit} style={TROPHY_CHIP_STYLE}>
+              <span
+                key={t.bit}
+                className="fs-rb-trophy-chip"
+                title={t.detail}
+                data-trophy-bit={t.bit}
+                data-trophy-label={t.label}
+                style={overclock ? { ...TROPHY_CHIP_STYLE, ...TROPHY_CHIP_OVERCLOCK_STYLE } : TROPHY_CHIP_STYLE}
+              >
                 {t.short}
               </span>
             ))}
+            {overclock && (
+              <span className="fs-rb-trophy-oc" title={TROPHY_OVERCLOCK_TITLE} data-testid={`refit-trophy-oc-${pv.slot}`} style={TROPHY_OVERCLOCK_STYLE}>
+                ★ OC
+              </span>
+            )}
           </span>
         )}
         {pv.progress !== null && <span className="fs-rb-progress">{pv.progress}</span>}
