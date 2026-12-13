@@ -26,6 +26,7 @@ import {
   drawSubmergedRippleCue,
   isPointInsideSearchlightCone,
   isV8StageHazardKind,
+  resolveSolidWallRectPx,
   SlagFragments,
   type SearchlightOccluderBox,
   type SubsurfaceCueMode,
@@ -851,10 +852,16 @@ export interface V8EnemyPartRead {
   readonly shieldedByUid?: number;
 }
 
+const SOLID_WALL_SLAB_ID = 'v8b_s9_blast_wall_slab' as SpriteId;
+const SOLID_WALL_SHADOW_ID = 'v8b_s9_blast_wall_shadow' as SpriteId;
+const SOLID_WALL_SHADOW_OFFSET_X = 6;
+const SOLID_WALL_SHADOW_OFFSET_Y = 8;
+
 export interface V8BossRuntimeRead {
   readonly formIndex?: number;
   readonly formCount?: number;
   readonly phaseTicks?: number;
+  readonly duelState?: number;
   readonly bodyXFx?: readonly number[];
   readonly bodyYFx?: readonly number[];
   readonly bodyAng1024?: readonly number[];
@@ -1812,6 +1819,7 @@ export class PixiRenderer {
   // L5
   private readonly flakGraphics = new Graphics({ label: 'L5_flak' });
   private readonly searchlightGraphics = new Graphics({ label: 'L5_searchlight' });
+  private readonly hazardWallPool: SpritePool;
   private readonly waterDebrisGraphics = new Graphics({ label: 'L5a_WaterAndDebrisGfx' });
   private readonly waterDebrisPool: SpritePool;
   private readonly fxPool: SpritePool;
@@ -2021,10 +2029,12 @@ export class PixiRenderer {
     this.playerFireEmissivePool = new SpritePool(l4Emissive);
     layers.L4_PlayerFire.addChild(this.overhaulFxGraphics);
 
-    // L5_ExplosionsPickups: L5_flak (MUST stay child [0]), L5_searchlight (additive wedges under L6), L5a_WaterAndDebris, fx, L5_fxEmissive, L5_rings, L5_bannerBg -> L5_bannerText, bombFlash
+    // L5_ExplosionsPickups: L5_flak (MUST stay child [0]), L5_searchlight (additive wedges under L6), L5_hazardWalls, L5a_WaterAndDebris, fx, L5_fxEmissive, L5_rings, L5_bannerBg -> L5_bannerText, bombFlash
     layers.L5_ExplosionsPickups.addChild(this.flakGraphics);
     this.searchlightGraphics.blendMode = 'add';
     layers.L5_ExplosionsPickups.addChild(this.searchlightGraphics);
+    const l5HazardWalls = addSub(layers.L5_ExplosionsPickups, 'L5_hazardWalls');
+    this.hazardWallPool = new SpritePool(l5HazardWalls);
     const l5WaterAndDebris = addSub(layers.L5_ExplosionsPickups, 'L5a_WaterAndDebris');
     const l5WaterDebrisSprites = new Container({ label: 'waterDebrisSprites' });
     l5WaterAndDebris.addChild(this.waterDebrisGraphics, l5WaterDebrisSprites);
@@ -2850,6 +2860,7 @@ export class PixiRenderer {
     this.airUnitPool.clearTextures();
     this.airFlashPool.clearTextures();
     this.waterDebrisPool.clearTextures();
+    this.hazardWallPool.clearTextures();
     this.fxPool.clearTextures();
     this.fxEmissivePool.clearTextures();
     this.bossDamageGraphics.clear();
@@ -4229,7 +4240,7 @@ export class PixiRenderer {
       s.height = Math.round(boxPx * RENDER_SCALE);
       if (ground) {
         this.placeShadow(this.contactShadowPool, MISSING_SPRITE_PLACEHOLDER_ID, s, CONTACT_SHADOW_OFFSET_X, CONTACT_SHADOW_OFFSET_Y, 0.85);
-      } else {
+      } else if (baseY >= -Math.min(8, radiusPx)) {
         this.placeShadow(this.airShadowPool, MISSING_SPRITE_PLACEHOLDER_ID, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, 1);
       }
       this.overlayFlash(flashPool, MISSING_SPRITE_PLACEHOLDER_ID, s, en.uid);
@@ -4294,7 +4305,12 @@ export class PixiRenderer {
       this.placeShadow(this.contactShadowPool, id, s, shadowX, shadowY, shadowAlpha);
     } else {
       // Airborne enemy shadow on L2b_AirShadows: glides over terrain, tanks, and Boss Colossus.
-      this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, 1);
+      // Skip casting shadows while the owning air unit is still above the top playfield edge so
+      // off-screen air units never project orphan shadows into the upper playfield before entering view.
+      const enemyRadiusPx = en.radiusFx > 0 ? fx(en.radiusFx) : 8;
+      if (baseY >= -Math.min(8, enemyRadiusPx)) {
+        this.placeShadow(this.airShadowPool, id, s, AIR_SHADOW_OFFSET_X, AIR_SHADOW_OFFSET_Y, 1);
+      }
     }
     this.overlayFlash(flashPool, id, s, en.uid);
     if (rig?.props) {
@@ -4439,6 +4455,8 @@ export class PixiRenderer {
       (this.bossPartsScratch.get(id) as (Readonly<EnemySlot> & V8EnemyPartRead) | undefined)?.bossPresence ?? 0,
     formIndex: 0,
     formCount: 1,
+    phaseTicks: 0,
+    duelState: 0,
     bodyPose: (bodyIndex) => {
       const b = this.v8BossOverlayRead;
       if (!b || bodyIndex < 0 || !b.bodyXFx || !b.bodyYFx) return null;
@@ -4510,6 +4528,8 @@ export class PixiRenderer {
     st.y = y; // b9
     st.formIndex = bossV8?.formIndex ?? 0;
     st.formCount = Math.max(1, bossV8?.formCount ?? 1);
+    st.phaseTicks = bossV8?.phaseTicks ?? 0;
+    st.duelState = bossV8?.duelState ?? 0;
     this.v8BossOverlayRead = bossV8;
     spec.overlay(st, out);
     this.v8BossOverlayRead = null;
@@ -4742,29 +4762,30 @@ export class PixiRenderer {
             const partPresence = (part as Readonly<EnemySlot> & V8EnemyPartRead).bossPresence ?? 0;
             if (partPresence === 2 || partPresence === 3) {
               drewSubsurfaceCue = true;
-              drawSubmergedRippleCue(
-                this.subsurfaceGraphics,
-                tx,
-                ty,
-                Math.max(12, fx(part.radiusFx) || 16),
-                partPresence === 2 ? 'warning' : 'submerged',
-                cueMode,
-                this.vfx.vfxTick,
-                this.settings.reducedFlash,
-              );
+              if (!spec.overlayDrawsLiveParts) {
+                drawSubmergedRippleCue(
+                  this.subsurfaceGraphics,
+                  tx,
+                  ty,
+                  Math.max(12, fx(part.radiusFx) || 16),
+                  partPresence === 2 ? 'warning' : 'submerged',
+                  cueMode,
+                  this.vfx.vfxTick,
+                  this.settings.reducedFlash,
+                );
+              }
             }
             if (partPresence === 1 || partPresence === 3) continue;
-            if (atlas.has(partSpec.liveSpriteId)) {
+            const partVisual = resolveBossPartVisualState(
+              spec,
+              partSpec.partId,
+              boss.phaseIndex,
+              true,
+              part.shutterOpen,
+            );
+            const isShuttered = partVisual.state === 'shuttered' || !part.shutterOpen;
+            if (!spec.overlayDrawsLiveParts && atlas.has(partSpec.liveSpriteId) && (!isShuttered || !spec.overlayDrawsShutteredParts)) {
               const rec = this.vfx.living.getRecoilOffset(part.uid);
-              const partVisual = resolveBossPartVisualState(
-                spec,
-                partSpec.partId,
-                boss.phaseIndex,
-                true,
-                part.shutterOpen,
-              );
-              const isShuttered = partVisual.state === 'shuttered' || !part.shutterOpen;
-              if (isShuttered && spec.overlayDrawsShutteredParts) continue; // b8: the overlay draws the lowered lift
               const aims = !isShuttered && !partSpec.spinRadPerTick && partSpec.aimsAtPlayer !== false && this.nearestPlayer(world, tx, ty);
               const placed = this.placeDir(
                 pool,
@@ -4794,28 +4815,28 @@ export class PixiRenderer {
                 s.rotation = (world.tick + alpha) * partSpec.spinRadPerTick;
               }
               this.overlayFlash(flashPool, placed.id, s, part.uid);
-              // Small brass corners on live, hittable guards. Never point at an optional
-              // dismantle target, a dormant core's group or a closed shutter.
-              if (!isShuttered) {
-                for (const coreSpec of spec.cores) {
-                  const core = parts.get(coreSpec.corePartId);
-                  if (!core || !core.coreArmoredAtTickStart || core.stateParam !== part.stateParam) continue;
-                  const strength = this.armorResponse.intensity(core.uid);
-                  if (!strength) continue;
-                  const x = Math.round(tx * RENDER_SCALE);
-                  const y = Math.round(ty * RENDER_SCALE);
-                  const r = Math.round(Math.max(7, part.radiusFx / FX_SCALE) * RENDER_SCALE);
-                  const a = strength * (this.settings.reducedFlash ? 0.48 : 0.84);
-                  for (let sign = -1; sign <= 1; sign += 2) {
-                    const u = x + sign * r;
-                    const v = y + sign * r;
-                    dmg.moveTo(u - sign * 9, v).lineTo(u, v).lineTo(u, v - sign * 9)
-                      .stroke({ width: 4, color: V03_LIVING.huskDark, alpha: a });
-                    dmg.moveTo(u - sign * 8, v).lineTo(u, v).lineTo(u, v - sign * 8)
-                      .stroke({ width: 2, color: RUNTIME_COLORS.wingGoldHi.color, alpha: a });
-                  }
-                  break;
+            }
+            // Small brass corners on live, hittable guards. Never point at an optional
+            // dismantle target, a dormant core's group or a closed shutter.
+            if (!isShuttered) {
+              for (const coreSpec of spec.cores) {
+                const core = parts.get(coreSpec.corePartId);
+                if (!core || !core.coreArmoredAtTickStart || core.stateParam !== part.stateParam) continue;
+                const strength = this.armorResponse.intensity(core.uid);
+                if (!strength) continue;
+                const x = Math.round(tx * RENDER_SCALE);
+                const y = Math.round(ty * RENDER_SCALE);
+                const r = Math.round(Math.max(7, part.radiusFx / FX_SCALE) * RENDER_SCALE);
+                const a = strength * (this.settings.reducedFlash ? 0.48 : 0.84);
+                for (let sign = -1; sign <= 1; sign += 2) {
+                  const u = x + sign * r;
+                  const v = y + sign * r;
+                  dmg.moveTo(u - sign * 9, v).lineTo(u, v).lineTo(u, v - sign * 9)
+                    .stroke({ width: 4, color: V03_LIVING.huskDark, alpha: a });
+                  dmg.moveTo(u - sign * 8, v).lineTo(u, v).lineTo(u, v - sign * 8)
+                    .stroke({ width: 2, color: RUNTIME_COLORS.wingGoldHi.color, alpha: a });
                 }
+                break;
               }
             }
           } else {
@@ -4852,16 +4873,18 @@ export class PixiRenderer {
           const corePresence = (coreSlot as (Readonly<EnemySlot> & V8EnemyPartRead) | undefined)?.bossPresence ?? hullPresence;
           if (corePresence === 2 || corePresence === 3) {
             drewSubsurfaceCue = true;
-            drawSubmergedRippleCue(
-              this.subsurfaceGraphics,
-              coreX,
-              coreY,
-              Math.max(18, coreSlot ? fx(coreSlot.radiusFx) || 20 : 22),
-              corePresence === 2 ? 'warning' : 'submerged',
-              cueMode,
-              this.vfx.vfxTick,
-              this.settings.reducedFlash,
-            );
+            if (!spec.overlayDrawsLiveParts) {
+              drawSubmergedRippleCue(
+                this.subsurfaceGraphics,
+                coreX,
+                coreY,
+                Math.max(18, coreSlot ? fx(coreSlot.radiusFx) || 20 : 22),
+                corePresence === 2 ? 'warning' : 'submerged',
+                cueMode,
+                this.vfx.vfxTick,
+                this.settings.reducedFlash,
+              );
+            }
           }
           if (corePresence === 1 || corePresence === 3) continue;
           const coreExposed = liveCore ? liveCore.armorBroken : globalExposed;
@@ -4971,7 +4994,7 @@ export class PixiRenderer {
             this.overlayFlash(flashPool, coreFlashId, coreSprite, coreUid);
           }
         }
-        if (!drewSubsurfaceCue && (hullPresence === 2 || hullPresence === 3)) {
+        if (!spec.overlayDrawsLiveParts && !drewSubsurfaceCue && (hullPresence === 2 || hullPresence === 3)) {
           drawSubmergedRippleCue(
             this.subsurfaceGraphics,
             bx,
@@ -5144,7 +5167,7 @@ export class PixiRenderer {
     this.bossPool.end();
     this.airBossPool.end();
     this.airBossFlashPool.end();
-    this.drawThermalFlak(world, motion);
+    this.drawThermalFlak(world, motion, atlas);
   }
 
   /** L1a tread ruts (data-driven via `BossVisualSpec.trackRuts`), L1b charred husks & L1c rising ground smoke. */
@@ -5469,10 +5492,12 @@ export class PixiRenderer {
    * boss anchor as the hull (the sim keeps `hazardOriginX/Y` synced to the boss), and drawn
    * on shaken `L5` so screen shake can never decouple the ring from the boss.
    */
-  private drawThermalFlak(world: Readonly<WorldState>, alpha: number): void {
+  private drawThermalFlak(world: Readonly<WorldState>, alpha: number, atlas: SpriteAtlas | null = this.atlas): void {
     const g = this.flakGraphics;
     g.clear();
     this.searchlightGraphics.clear();
+    this.hazardWallPool.begin();
+    const useSolidWallSprite = atlas !== null && atlas.has(SOLID_WALL_SLAB_ID);
     const boss = world.boss;
     const pulse = this.settings.reducedFlash ? 0.5 : 0.5 + 0.5 * Math.sin((this.vfx.vfxTick * 2 * Math.PI) / 14);
 
@@ -5613,9 +5638,45 @@ export class PixiRenderer {
           this.solidWallScratch,
         );
       } else if (isV8StageHazardKind(h.kind)) {
-        drawStageHazard(g, h, world.tick, pulse, reducedMotion, this.settings.reducedFlash);
+        drawStageHazard(g, h, world.tick, pulse, reducedMotion, this.settings.reducedFlash, useSolidWallSprite);
       }
     }
+
+    // 2a. S9 Sliding Blast-Walls (`solid_wall`): composite NB3 shadow + slab sprites cleanly over L5_flak rails (strictly below L6_EnemyBullets).
+    if (useSolidWallSprite && atlas && this.solidWallScratch.length > 0) {
+      const slabEntry = atlas.entry(SOLID_WALL_SLAB_ID);
+      const hasWallShadow = atlas.has(SOLID_WALL_SHADOW_ID);
+      const shadowEntry = hasWallShadow ? atlas.entry(SOLID_WALL_SHADOW_ID) : slabEntry;
+      const shadowTex = hasWallShadow
+        ? (this.shadowTexture(SOLID_WALL_SHADOW_ID) ?? shadowEntry.texture)
+        : this.shadowTexture(SOLID_WALL_SLAB_ID);
+      if (shadowTex) {
+        const shW = Math.max(1, shadowEntry.width);
+        const shH = Math.max(1, shadowEntry.height);
+        for (let i = 0; i < this.solidWallScratch.length; i++) {
+          const rect = resolveSolidWallRectPx(this.solidWallScratch[i]!);
+          const sh = this.hazardWallPool.next(shadowTex);
+          sh.anchor.set(shadowEntry.anchorX, shadowEntry.anchorY);
+          sh.scale.set(rect.widthPx / shW, rect.heightPx / shH);
+          sh.position.set(
+            rect.cx + SOLID_WALL_SHADOW_OFFSET_X * RENDER_SCALE,
+            rect.cy + SOLID_WALL_SHADOW_OFFSET_Y * RENDER_SCALE,
+          );
+          sh.tint = 0x000000;
+          sh.alpha = AIR_SHADOW_ALPHA * 0.85;
+        }
+      }
+      const slabW = Math.max(1, slabEntry.width);
+      const slabH = Math.max(1, slabEntry.height);
+      for (let i = 0; i < this.solidWallScratch.length; i++) {
+        const rect = resolveSolidWallRectPx(this.solidWallScratch[i]!);
+        const slab = this.hazardWallPool.next(slabEntry.texture);
+        slab.anchor.set(slabEntry.anchorX, slabEntry.anchorY);
+        slab.scale.set(rect.widthPx / slabW, rect.heightPx / slabH);
+        slab.position.set(rect.cx, rect.cy);
+      }
+    }
+    this.hazardWallPool.end();
 
     // 2b. Core V2 Shield Relay links (thin cyan/gold energy tether from projector `shieldedByUid` to shielded ally + hex aura)
     const enemiesForShield = world.pools.enemies;
@@ -7610,6 +7671,7 @@ export class PixiRenderer {
     this.playerMuzzlePool.clearTextures();
     this.playerFireEmissivePool.clearTextures();
     this.waterDebrisPool.clearTextures();
+    this.hazardWallPool.clearTextures();
     this.fxPool.clearTextures();
     this.fxEmissivePool.clearTextures();
     this.l5BannerPool.clearTextures();

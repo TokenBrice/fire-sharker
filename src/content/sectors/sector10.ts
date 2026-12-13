@@ -329,15 +329,30 @@ const JETSTREAM_GUSTS: readonly StageHazardEventDef[] = [
 ];
 
 /**
+ * Flagship deck crosswinds (Act 2): the same telegraphed jetstream gusts keep a clean rhythm over the open flight
+ * deck, one every 380 t alternating port / starboard (54 t warning, 150 t live, never two live at once).
+ */
+const DECK_GUSTS_SEG2: readonly StageHazardEventDef[] = [
+  { atTick: 180, kind: 'wind', forceFx: 64, telegraphTicks: 54, durationTicks: 150, intervalTicks: 760, xFx: 0 },
+  { atTick: 560, kind: 'wind', forceFx: -64, telegraphTicks: 54, durationTicks: 150, xFx: 0 },
+];
+
+/** Golden Bridge: a gust before the Triarchy boarding run and one as the aces peel off into the reactor breach. */
+const DECK_GUSTS_SEG4: readonly StageHazardEventDef[] = [
+  { atTick: 300, kind: 'wind', forceFx: -64, telegraphTicks: 54, durationTicks: 150, xFx: 0 },
+  { atTick: 1_340, kind: 'wind', forceFx: 64, telegraphTicks: 54, durationTicks: 150, xFx: 0 },
+];
+
+/**
  * Reactor Trench plasma exhaust vents: alternating port (x = 69 px) / starboard (x = 201 px) columns on the drawn
- * conduit lips that flush the wall lanes every 300t (54t telegraph, 54t live; never two live at once). Each vent
+ * conduit lips that flush the wall lanes every 360t (54t telegraph, 54t live; never two live at once). Each vent
  * reaches only 5 px in from its lip, so the lane x in [80, 190] px that every trench flyer keeps to stays
  * vent-free — hug a conduit wall and it vents on you.
  */
 const PLASMA_VENTS: readonly StageHazardEventDef[] = [
-  { atTick: 300, kind: 'slag_jet', forceFx: 0, telegraphTicks: 54, durationTicks: 54, intervalTicks: 300,
+  { atTick: 300, kind: 'slag_jet', forceFx: 0, telegraphTicks: 54, durationTicks: 54, intervalTicks: 360,
     xFx: 17_664, halfWFx: 1_280, damageSub: 150 },
-  { atTick: 450, kind: 'slag_jet', forceFx: 0, telegraphTicks: 54, durationTicks: 54, intervalTicks: 300,
+  { atTick: 450, kind: 'slag_jet', forceFx: 0, telegraphTicks: 54, durationTicks: 54, intervalTicks: 360,
     xFx: 51_456, halfWFx: 1_280, damageSub: 150 },
 ];
 
@@ -388,7 +403,7 @@ export const SECTOR_10: SectorDef = {
         guards(540, 2, 'dive_hook_right', { coopOnly: true }),
         pods(860, 2, 'pincer_dive_right', { minThreatRank: 2 }),
         guards(900, 2, 'pincer_dive_right', { coopOnly: true }),
-        ...wardenWing(1_000, 5_000, { minThreatRank: 4 }),
+        ...wardenWing(860, 5_000, { minThreatRank: 4 }),
       ],
     },
 
@@ -422,6 +437,7 @@ export const SECTOR_10: SectorDef = {
       index: 2,
       durationTicks: 1_200,
       scrollSpeedFx: SCROLL_BASE_FX,
+      hazardEvents: DECK_GUSTS_SEG2,
       events: [
         guards(10, 5, 'custom:0', { formationId: 1, formationBonusDrop: 'medal_cache' }),
         // The first catapult silo clears the inset prow before its bay opens.
@@ -449,7 +465,8 @@ export const SECTOR_10: SectorDef = {
         guards(196, 2, 'dive_hook_right', { coopOnly: true }),
         pods(560, 2, 'pincer_dive_left', { minThreatRank: 2 }),
         guards(760, 2, 'dive_hook_left', { coopOnly: true }),
-        supercannon(860, 5_000, { minThreatRank: 4 }),
+        // T4 second dorsal turret: staggered past the 906t Aegis Warden wing so the two never stack one shutter window.
+        supercannon(1_020, 6_600, { minThreatRank: 4 }),
       ],
     },
 
@@ -483,6 +500,7 @@ export const SECTOR_10: SectorDef = {
       index: 4,
       durationTicks: 1_560,
       scrollSpeedFx: SCROLL_BASE_FX,
+      hazardEvents: DECK_GUSTS_SEG4,
       events: [
         guards(10, 3, 'custom:3'),
         ...wardenWing(60, 6_200),
@@ -534,6 +552,8 @@ export const SECTOR_10: SectorDef = {
       // Packs stream down the conduit centre and their x-stagger tightens with the walls, so nothing lures a
       // pilot outward: rotating prism chords stay up at the 80..136 px line, lone crystals replace the paired
       // fences once the conduit is closing, and the last 120 px is a cold hull drift — weave between the guards.
+      // T5 fairness: no Threat-gated reinforcement inside the lethal 240 -> 120 px conduit (D-082) and the exhaust
+      // vents flush on a 360 t clock, so a Spread or Seeker pilot at Threat 5 keeps a real lane through the trench.
       events: [
         trenchGuards(11, 5, 'custom:12', 444),
         relayTrail(80, 'custom:7', 40),
@@ -556,9 +576,8 @@ export const SECTOR_10: SectorDef = {
         trenchGuards(1_100, 5, 'custom:13', 74),
         trenchGuards(1_200, 3, 'custom:13', 74),
         trenchPods(1_240, 2, 'custom:13', 74),
-        // Pressure-only escorts (co-op) and Threat-gated reinforcements.
+        // Pressure-only escort (co-op): no Threat-gated reinforcement inside the lethal conduit.
         trenchPods(300, 2, 'custom:13', 74, { coopOnly: true }),
-        relayTrail(400, 'custom:7', 30, { minThreatRank: 2 }),
       ],
     },
 
@@ -574,9 +593,11 @@ export const SECTOR_10: SectorDef = {
         relayTrail(40, 'custom:5', 64),
         // Red Blimp #4 -> guaranteed Power pickup before the Crimson Sovereign.
         blimp(110, 5_000),
+        // The last escorts clear the field before the boss warning ends, so no stray lance or shard rain falls
+        // through the Sovereign's entry (a last-life pilot at Threat 5 gets a clean board for the finale).
         guards(130, 4, 'custom:1', { xStepBps: -2_048 }),
-        pods(180, 3, 'custom:2'),
-        guards(240, 4, 'custom:3', { xStepBps: -2_048 }),
+        pods(170, 3, 'custom:2'),
+        guards(200, 4, 'custom:3', { xStepBps: -2_048 }),
       ],
     },
 

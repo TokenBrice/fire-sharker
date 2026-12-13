@@ -152,12 +152,15 @@ export const CORE_S9_ENEMIES = {
   },
   /**
    * "Ironwake" lead locomotive (sector mini-boss). Halts with the convoy on the center rail (`custom:0`); its
-   * sweeping headlamp locks a pilot for the same 36t sniper rail the deck towers use.
+   * sweeping headlamp locks a pilot for the same 36t sniper rail the deck towers use. The riveted prow plate
+   * unfolds 26t before every flak curtain and holds 26t past it (80% frontal DR): a frontal assault during the
+   * flash is wasted, so strip the couplers and cars in the vent windows or cross the arc.
    */
   enemy_ironwake_loco: {
-    id: 'enemy_ironwake_loco', layer: 'ground', surface: 'land', maxHpSub: 140_000, armorBps: 2_500,
+    id: 'enemy_ironwake_loco', layer: 'ground', surface: 'land', maxHpSub: 308_000, armorBps: 2_500,
     hitboxRadiusFx: 5_120, moveSpeedFx: 400, contactDamageSub: 300, bonusScore: 5,
     capacitorValue: 45_000, score: 4_200, explosionSize: 'large', medalCount: 3, tags: ['armor'],
+    directionalArmor: { drBps: 8_000, halfAngleAng: 170, stanceAttackIndex: 0, stanceLeadTicks: 26, stanceHoldTicks: 26 },
     searchlight: { halfAngleAng: 64, sweepAngVelAng: 2, sweepHalfAng: 60, lockTicks: 45, railAttackIndex: 2 },
     attacks: [
       { pattern: 'curtain', cooldownTicks: 150, firstShotDelayTicks: 70, rangeFx: 92_160,

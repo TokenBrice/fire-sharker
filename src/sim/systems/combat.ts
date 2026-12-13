@@ -182,6 +182,12 @@ const SHRIKE_CLOSE_AIR_RADIUS_FX = 16_384;
 /** Arc boss-part hop ceiling (<= 12% per hop, <= 1 boss hop per chain) matching the v0.6 contract. */
 const ARC_BOSS_PART_MAX_BPS = 1_200;
 const ARC_SEEN_MAX = 16;
+/** A claw-held mine soaks player shots across the whole 16 px grappler grip (its pilot-contact radius stays 3 px). */
+const HELD_ORDNANCE_SHOT_RADIUS_FX = 4_096;
+/** Mine-Feed stagger: a mine detonating in the claw freezes its holder's attack clock for this long. */
+const HELD_ORDNANCE_DETONATE_JAM_TICKS = 45;
+/** Friendly-Fire Rail Bait: a hostile `friendlyFire` beam chews × 8 of its own damage into every boss part it crosses. */
+const FRIENDLY_FIRE_BOSS_PART_MULT_BPS = 80_000;
 
 function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
@@ -1882,6 +1888,9 @@ function detonateOrdnanceBlast(
     const holder = findEnemySlotByUid(world, holderUid);
     if (holder !== null) {
       holder.grabHeldBulletUid = -1;
+      // MINE-FEED STAGGER: the blast jars the claw's attack clock shut on top of the damage chunk.
+      holder.jamUntilTick = maxInt(holder.jamUntilTick, world.tick + HELD_ORDNANCE_DETONATE_JAM_TICKS);
+      holder.jamScaleBps = 0;
       const shooter = credited ?? nearestAlivePilotTo(world, holder.x, holder.y);
       // Credited as player damage (Overhaul budget rail applies; the Smart Bomb cap never does).
       const res = shooter === null ? null : secondaryDamage(world, holder, holderDamageSub, 'shot', registry, shooter, 0);
@@ -2987,7 +2996,9 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
 
 /**
  * Core V2 (f): a mine held in a boss claw is destructible by any player shot. Destroying it detonates the mine
- * for × `GRAB_ORDNANCE_SHOT_MULT` (3) of its `damageSub` on the holder, credited to the shooter outside the bomb cap.
+ * for × `GRAB_ORDNANCE_SHOT_MULT` (3) of its `damageSub` on the holder, credited to the shooter outside the bomb cap,
+ * and staggers the claw (`HELD_ORDNANCE_DETONATE_JAM_TICKS`). The mine soaks shots across the whole grappler grip
+ * (`HELD_ORDNANCE_SHOT_RADIUS_FX`), so every shot that would reach the holder part reaches the mine first.
  * This is the single interception path for held ordnance, and a detonated mine is gone before any other (piercing)
  * shot can reach it, so one mine always detonates exactly once.
  */
@@ -3002,7 +3013,7 @@ function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): 
       const shot = at(shots, j) as V07ShotSlotView;
       if (!shot.active || shot.isInterceptor || shot.isBombShrapnel || shot.isShrapnel || isSelfHittingPrimitive(shot)) continue;
       if (!isShotActivated(shot, world.tick) || shot.hitUids.includes(b.uid)) continue;
-      if (!shotHitsCircle(shot, b.x, b.y, b.radiusFx)) continue;
+      if (!shotHitsCircle(shot, b.x, b.y, HELD_ORDNANCE_SHOT_RADIUS_FX)) continue;
       b.hpSub -= shot.damageSub;
       pushHitUidRing(shot, b.uid);
       const hit = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
@@ -3033,8 +3044,10 @@ function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): 
 
 /**
  * Core V2 (f) Friendly-Fire Rail Bait: every live (non-telegraphing) beam authored `friendlyFire` damages each boss
- * part its capsule crosses (never its own emitter part, never through a solid blast wall). The damage is credited to
- * the nearest Alive pilot as ordinary player damage (Overhaul budget rail applies, the Smart Bomb cap never does).
+ * part its capsule crosses (never its own emitter part, never through a solid blast wall) for ×
+ * `FRIENDLY_FIRE_BOSS_PART_MULT_BPS` of its own damage, so baiting a boss rail across its own portcullis or carriage
+ * pays a real chunk. The damage is credited to the nearest Alive pilot as ordinary player damage (Overhaul budget
+ * rail applies, the Smart Bomb cap never does).
  */
 export function stepFriendlyFireBeams(world: WorldState, registry: ContentRegistry): void {
   const boss = world.boss;
@@ -3057,7 +3070,7 @@ export function stepFriendlyFireBeams(world: WorldState, registry: ContentRegist
       if (solidWallBlocksSegment(world, b.x, b.y, e.x, e.y, b.radiusFx)) continue;
       const shooter = nearestAlivePilotTo(world, e.x, e.y);
       if (shooter === null) continue;
-      const res = secondaryDamage(world, e, b.damageSub, 'shot', registry, shooter, 0);
+      const res = secondaryDamage(world, e, scaleBps(b.damageSub, FRIENDLY_FIRE_BOSS_PART_MULT_BPS), 'shot', registry, shooter, 0);
       if (!res.applied) continue;
       const hit = pushEvent(world.events, 'enemy_hit', world.tick, shooter.pilot);
       if (hit !== null) {

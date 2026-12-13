@@ -37,14 +37,14 @@ export const S9_FRACTURE_SLOPE = -0.38;
 const VAULT_STACKS = [[-18, -42], [18, -42]] as const;
 
 const CARRIAGES = [
-  { partId: 'boss_s9_carriage_l', side: -1, fallbackX: -86, fallbackY: 12 },
-  { partId: 'boss_s9_carriage_r', side: 1, fallbackX: 86, fallbackY: 12 },
+  { partId: 'boss_s9_carriage_l', side: -1, fallbackX: -74, fallbackY: 12 },
+  { partId: 'boss_s9_carriage_r', side: 1, fallbackX: 74, fallbackY: 12 },
 ] as const;
 
 const PORTCULLIS_LEAVES = [
-  { partId: 'boss_s9_portcullis_l', fallbackX: -46, fallbackY: 44 },
+  { partId: 'boss_s9_portcullis_l', fallbackX: -36, fallbackY: 44 },
   { partId: 'boss_s9_portcullis_c', fallbackX: 0, fallbackY: 46 },
-  { partId: 'boss_s9_portcullis_r', fallbackX: 46, fallbackY: 44 },
+  { partId: 'boss_s9_portcullis_r', fallbackX: 36, fallbackY: 44 },
 ] as const;
 
 const SPOTLIGHTS = [
@@ -362,8 +362,13 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         const info = s.partInfo?.(leaf.partId);
         const hpFrac = info?.hpFrac ?? 1;
         const open = s.partShutterOpen ? s.partShutterOpen(leaf.partId) : false;
-        pushSprite(out, 'portcullis_leaf_closed', px + 6, py + 8 + entryLead, 'shadow', { alpha: 0.72 });
+        // Portcullis leaf sprites are 48 px wide; `scaleX: 0.72` (~34.6 px) prevents overlap at ±36 px spacing.
+        pushSprite(out, 'portcullis_leaf_closed', px + 6, py + 8 + entryLead, 'shadow', {
+          alpha: 0.72,
+          scaleX: 0.72,
+        });
         pushSprite(out, open ? 'portcullis_leaf_open' : 'portcullis_leaf_closed', px, py, 'top', {
+          scaleX: 0.72,
           flashPartId: leaf.partId,
         });
         const blink = ((tick + i * 7) % (open ? 14 : 32)) < (open ? 7 : 10);
@@ -372,7 +377,7 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
           pushSprite(out, `spark_${mod((tick >> 1) + i, 3)}`, px + (i - 1) * 6, py, 'top', { alpha: 0.88, additive: true });
         }
       } else {
-        pushSprite(out, 'portcullis_leaf_wreck', px, py, 'over');
+        pushSprite(out, 'portcullis_leaf_wreck', px, py, 'over', { scaleX: 0.72 });
         if (((tick + i * 11) % 18) < 8) {
           pushSprite(out, `spark_${mod((tick >> 1) + i, 3)}`, px, py - 2, 'top', { alpha: 0.9, additive: true });
         }
@@ -388,10 +393,11 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const alive = s.partAlive(sp.partId);
       if (alive) {
         if (isPartHidden(s, sp.partId)) continue;
+        pushSprite(out, 'spotlight_live', px + 5, py + 6 + entryLead, 'shadow', { alpha: 0.78 });
         pushSprite(out, 'spotlight_live', px, py, 'top', { flashPartId: sp.partId });
-        const glint = 0.42 + 0.34 * (0.5 + 0.5 * Math.sin(t / 4 + i * Math.PI));
+        const glint = 0.36 + 0.22 * (0.5 + 0.5 * Math.sin(t / 4 + i * Math.PI));
         pushSprite(out, 'glow_amber', px, py, 'top', { alpha: glint, additive: true });
-        pushSprite(out, 'lamp_white_on', px, py, 'top', { alpha: 0.9 });
+        pushSprite(out, 'lamp_white_on', px, py, 'top', { alpha: 0.55 });
       } else {
         pushSprite(out, 'spotlight_wreck', px, py, 'over');
         if (((tick + i * 9) % 20) < 6) {
@@ -503,19 +509,20 @@ export const BOSS_S9_VISUAL_SPEC: BossVisualSpec = {
   trackRuts: [],
   arcSocketOffsets: [
     [0, 0],
-    [-86, 12],
-    [86, 12],
-    [-46, 44],
+    [-74, 12],
+    [74, 12],
+    [-36, 44],
     [0, 46],
-    [46, 44],
+    [36, 44],
     [-52, -26],
     [52, -26],
   ],
   chainBlastPoints: [
-    [-86, 12], [-52, -26], [-46, 44], [-34, -20], [-26, 24], [-14, -36], [0, 46],
-    [0, 0], [14, -36], [26, 24], [34, -20], [46, 44], [52, -26], [86, 12],
+    [-74, 12], [-52, -26], [-36, 44], [-34, -20], [-26, 24], [-14, -36], [0, 46],
+    [0, 0], [14, -36], [26, 24], [34, -20], [36, 44], [52, -26], [74, 12],
   ],
   overlay: v8S9Overlay,
   hulkWhole: true,
   overlayDrawsShutteredParts: true,
+  overlayDrawsLiveParts: true,
 };

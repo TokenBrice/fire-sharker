@@ -1,12 +1,19 @@
 // Fire Sharker — Sector 8 "Tempest Trench — Eye of the Hurricane" stage script (Act IV, 1.31x HP).
 //
 // Three acts over a 5,400t fixed arc (seg0 1,320 + seg2 1,320 + seg4 1,440 + seg6 1,320):
-//   Act 1  seg0        Oil-Rig Outer Perimeter — Aegis shield-relay turrets covering rig gunners, the first squall
-//                      gust and the Arc-Link pylon pairs.
+//   Act 1  seg0        Oil-Rig Outer Perimeter — the S8 signature opener (Abyssal Sub breach pack + Storm-Buoy pair on
+//                      the open channel inside the first 3 s, answered by the first squall gust), then Aegis
+//                      shield-relay projectors covering the Arc-Link pylon fences on both rig decks.
 //   Act 2  seg2 + seg4 Storm Wall & Abyssal Trench — squall bands, lightning columns, vortex pull zones, Abyssal
 //                      Sub breach packs, Storm-Buoy chain-lightning setups, Squall-Vortex pods, Retrofit Zeppelin.
 //   Act 3  seg6        The Dead-Calm Eye — no wind, sub wakes and sonar pings, then the Hydro-Carrier mid-boss with its
 //                      Storm-Skiff squadrons; the eyewall roars back into Boss `boss_s8_storm_kraken`.
+//
+// Bespoke share (Council 2 Opus P0 #2): every legacy S2 naval / air wave was folded into the S8 roster — the rig
+// batteries became Aegis projectors + Arc-Link fences, the channel gunboats / destroyers became Storm-Buoys and
+// Abyssal Subs, and the torpedo / ace waves became Storm-Skiff squadrons (the same spline legs keep their
+// medal-cache formations). Only three Torpedo-Bomber formations and one Carrier-Ace formation remain as legacy air
+// (<= 10% of solo T0 spawns); the roster-exclusive share runs ~91%.
 //
 // Elastic-Invariant Surface-Safe X-Corridors (LOCKED CONTRACT):
 //   - Open 'water' shipping channel strictly in x in [80, 190] px across ALL segments.
@@ -79,24 +86,26 @@ export const SECTOR_8: SectorDef = {
       durationTicks: 1_320,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 18, enemyId: 'enemy_torpedo_bomber', count: 4, spacingTicks: 20,
-          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP,
-          path: 'spline', splineId: 'flank_entry_right', formationId: 1, formationBonusDrop: 'medal_cache' },
-        // Port rig gunners: the Aegis projector between them covers both (65% DR). Break it to stagger them 45t.
-        { atTick: 60, enemyId: 'enemy_coastal_battery', count: 1, spacingTicks: 0,
+        // S8 signature opener (first 3 s): an Abyssal Sub breach pack crosses the open channel as wakes and sonar
+        // pings (phase-offset submerged, breaching at ~t168), bracketed by a Storm-Buoy pair — pop one to arc the pack.
+        { atTick: 12, enemyId: 'enemy_abyssal_sub', count: 3, spacingTicks: 20,
+          xFracBps: 3_600, xStepBps: 1_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        { atTick: 48, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 24,
+          xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
+        // Port rig: two Aegis projectors cover each other and the Arc-Link fence spanning their deck (65% DR).
+        // Break a projector to stagger its relay partners 45t; snap the fence by killing either pylon.
+        { atTick: 60, enemyId: 'enemy_aegis_rig_projector', count: 1, spacingTicks: 0,
           xFracBps: 1_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'scroll_ground' },
         { atTick: 96, enemyId: 'enemy_aegis_rig_projector', count: 1, spacingTicks: 0,
           xFracBps: 1_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'scroll_ground' },
-        { atTick: 126, enemyId: 'enemy_coastal_battery', count: 1, spacingTicks: 0,
-          xFracBps: 1_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'scroll_ground' },
-        // First Arc-Link pair: a 130 px electric fence on a slow `sine` descent. Snap it by killing either pylon.
-        { atTick: 160, enemyId: 'enemy_arc_link_pylon', count: 2, spacingTicks: 0,
-          xFracBps: 2_600, xStepBps: 4_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sine' },
+        // First Arc-Link pair: a 76 px electric fence straddling the port rig on a slow `sine` descent.
+        { atTick: 126, enemyId: 'enemy_arc_link_pylon', count: 2, spacingTicks: 0,
+          xFracBps: 1_200, xStepBps: 2_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sine' },
         { atTick: 175, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_left_to_right' },
         { atTick: 250, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 1_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 262, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 22,
+        { atTick: 262, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'dive_hook_left' },
         { atTick: 318, enemyId: 'enemy_squall_vortex_pod', count: 2, spacingTicks: 30,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'sweep_right_wave' },
@@ -104,31 +113,32 @@ export const SECTOR_8: SectorDef = {
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'dive_hook_right' },
         { atTick: 445, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_right_to_left' },
-        { atTick: 520, enemyId: 'enemy_gunboat', count: 2, spacingTicks: 42,
+        // Storm-Buoy pair adrift in the channel ahead of the second gust.
+        { atTick: 520, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 42,
           xFracBps: 3_800, xStepBps: 2_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         // Second Arc-Link pair while the squall gust pushes the lane starboard.
         { atTick: 590, enemyId: 'enemy_arc_link_pylon', count: 2, spacingTicks: 0,
           xFracBps: 2_600, xStepBps: 4_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sine' },
         // Starboard rig: the same relay lesson, mirrored.
-        { atTick: 610, enemyId: 'enemy_coastal_battery', count: 1, spacingTicks: 0,
+        { atTick: 610, enemyId: 'enemy_aegis_rig_projector', count: 1, spacingTicks: 0,
           xFracBps: 8_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'scroll_ground' },
         { atTick: 640, enemyId: 'enemy_aegis_rig_projector', count: 1, spacingTicks: 0,
           xFracBps: 8_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'scroll_ground' },
-        { atTick: 670, enemyId: 'enemy_coastal_battery', count: 1, spacingTicks: 0,
-          xFracBps: 8_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'scroll_ground' },
+        { atTick: 670, enemyId: 'enemy_arc_link_pylon', count: 2, spacingTicks: 0,
+          xFracBps: 6_000, xStepBps: 2_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sine' },
         // Squadron 2: sweep wave (Squadron-Wipe -> medal cache).
-        { atTick: 720, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 22,
+        { atTick: 720, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP,
           path: 'spline', splineId: 'sweep_right_wave', formationId: 2, formationBonusDrop: 'medal_cache' },
         { atTick: 780, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'dive_hook_left' },
         { atTick: 840, enemyId: 'enemy_squall_vortex_pod', count: 2, spacingTicks: 30,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'sweep_left_wave' },
-        { atTick: 875, enemyId: 'enemy_carrier_ace', count: 3, spacingTicks: 22,
-          xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_right_to_left' },
+        { atTick: 875, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
+          xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 's_curve_right' },
         { atTick: 950, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_left_to_right' },
-        // Squadron 3: port sweep wave (Squadron-Wipe -> medal cache).
+        // Squadron 3: port sweep wave (Squadron-Wipe -> medal cache) — the act's one legacy Torpedo-Bomber formation.
         { atTick: 1045, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 22,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP,
           path: 'spline', splineId: 'sweep_left_wave', formationId: 3, formationBonusDrop: 'medal_cache' },
@@ -140,7 +150,10 @@ export const SECTOR_8: SectorDef = {
           xFracBps: -1, xStepBps: 1_024, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'rear_climb_right' },
       ],
       hazardEvents: [
-        // First telegraphed squall gust: one second of warning, three seconds of starboard drift (<= 80 fx/t).
+        // Opening squall (t = 1.5 s): the signature S8 gust lands on the sub breach — one second of warning, then
+        // 2.5 s of starboard drift (<= 80 fx/t) while the pack's torpedo fans walk the channel.
+        { atTick: 90, kind: 'wind', forceFx: 56, telegraphTicks: 54, durationTicks: 150, xFx: 0 },
+        // Second telegraphed squall gust: one second of warning, three seconds of starboard drift (<= 80 fx/t).
         { atTick: 560, kind: 'wind', forceFx: 64, telegraphTicks: 60, durationTicks: 180, xFx: 0 },
       ],
     },
@@ -206,7 +219,7 @@ export const SECTOR_8: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 19, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 22,
+                { atTick: 19, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'flank_entry_right' },
               ],
             },
@@ -233,7 +246,7 @@ export const SECTOR_8: SectorDef = {
               // Red Blimp #1 -> guaranteed Power pickup.
               { atTick: 55, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 70, enemyId: 'enemy_carrier_ace', count: 2, spacingTicks: 35,
+              { atTick: 70, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'rear_climb_left', coopOnly: true },
             ],
           },
@@ -247,7 +260,7 @@ export const SECTOR_8: SectorDef = {
               // Red Blimp #1 -> guaranteed Power pickup.
               { atTick: 55, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 70, enemyId: 'enemy_carrier_ace', count: 2, spacingTicks: 35,
+              { atTick: 70, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'rear_climb_right', coopOnly: true },
             ],
           },
@@ -264,13 +277,13 @@ export const SECTOR_8: SectorDef = {
       events: [
         { atTick: 17, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 14,
           xFracBps: -1, xStepBps: 1_024, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'rear_climb_left' },
-        // Abyssal Sub breach pack #1: wakes and sonar pings on arrival, then a triple breach.
+        // Storm Wall Abyssal Sub breach pack: wakes and sonar pings on arrival, then a triple breach.
         { atTick: 70, enemyId: 'enemy_abyssal_sub', count: 3, spacingTicks: 26,
           xFracBps: 3_600, xStepBps: 1_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         // Storm-Buoy pair adrift in the channel.
         { atTick: 110, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 30,
           xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
-        { atTick: 150, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 22,
+        { atTick: 150, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_dive_left' },
         { atTick: 200, enemyId: 'enemy_bomb_depot', count: 1, spacingTicks: 0,
           xFracBps: 8_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
@@ -283,10 +296,10 @@ export const SECTOR_8: SectorDef = {
         // Red Blimp #2 -> guaranteed Power pickup.
         { atTick: 490, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-        // Chain-lightning setup: a buoy pair inside the destroyer escort. Pop one to arc the whole cluster.
+        // Chain-lightning setup: a buoy pair inside the Abyssal Sub pack. Pop one to arc the whole cluster.
         { atTick: 540, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 24,
           xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
-        { atTick: 560, enemyId: 'enemy_destroyer', count: 2, spacingTicks: 60,
+        { atTick: 560, enemyId: 'enemy_abyssal_sub', count: 2, spacingTicks: 30,
           xFracBps: 3_800, xStepBps: 2_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 660, enemyId: 'enemy_abyssal_sub', count: 3, spacingTicks: 26,
           xFracBps: 3_600, xStepBps: 1_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
@@ -296,8 +309,8 @@ export const SECTOR_8: SectorDef = {
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_right_to_left' },
         { atTick: 905, enemyId: 'enemy_sea_convoy', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'sea_drift' },
-        // Squadron 1: dive-hook torpedo sweep (Squadron-Wipe -> medal cache).
-        { atTick: 960, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 22,
+        // Squadron 1: dive-hook interceptor sweep (Squadron-Wipe -> medal cache).
+        { atTick: 960, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP,
           path: 'spline', splineId: 'dive_hook_right', formationId: 1, formationBonusDrop: 'medal_cache' },
         // Second chain-lightning setup: buoys bracketing a surfaced sub pair.
@@ -393,7 +406,7 @@ export const SECTOR_8: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 25, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 22,
+                { atTick: 25, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'uturn_right_high' },
               ],
             },
@@ -420,7 +433,7 @@ export const SECTOR_8: SectorDef = {
               // Red Blimp #3 -> guaranteed Power pickup.
               { atTick: 55, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 70, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 28,
+              { atTick: 70, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'flank_entry_right', coopOnly: true },
             ],
           },
@@ -434,7 +447,7 @@ export const SECTOR_8: SectorDef = {
               // Red Blimp #3 -> guaranteed Power pickup.
               { atTick: 55, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 70, enemyId: 'enemy_torpedo_bomber', count: 2, spacingTicks: 28,
+              { atTick: 70, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'flank_entry_left', coopOnly: true },
             ],
           },
@@ -463,7 +476,7 @@ export const SECTOR_8: SectorDef = {
         { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
           guaranteedDrop: 'retrofit_crate' },
-        { atTick: 300, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 22,
+        { atTick: 300, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'sweep_right_wave' },
         { atTick: 350, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'dive_hook_left' },
@@ -476,13 +489,13 @@ export const SECTOR_8: SectorDef = {
         // Chain-lightning setup: a buoy pair beside the flagship. Pop one to arc 9,600 into the hull.
         { atTick: 530, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 24,
           xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
-        // Squadron 1: S-curve fighter sweep (Squadron-Wipe -> medal cache).
+        // Squadron 1: S-curve fighter sweep (Squadron-Wipe -> medal cache) — the stage's one legacy Carrier-Ace formation.
         { atTick: 590, enemyId: 'enemy_carrier_ace', count: 4, spacingTicks: 20,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP,
           path: 'spline', splineId: 's_curve_right', formationId: 1, formationBonusDrop: 'medal_cache' },
         { atTick: 650, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_left_to_right' },
-        { atTick: 735, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 22,
+        { atTick: 735, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_dive_right' },
         // Second chain-lightning setup: a buoy pair stalking a sub pair. Pop them once the subs breach.
         { atTick: 830, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 0,
@@ -491,7 +504,7 @@ export const SECTOR_8: SectorDef = {
           xFracBps: 4_000, xStepBps: 2_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 940, enemyId: 'enemy_squall_vortex_pod', count: 2, spacingTicks: 30,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'sweep_right_wave' },
-        { atTick: 955, enemyId: 'enemy_carrier_ace', count: 3, spacingTicks: 22,
+        { atTick: 955, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'uturn_center_left' },
         // Squadron 2: dive-hook interceptors (Squadron-Wipe -> medal cache).
         { atTick: 1060, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
@@ -590,7 +603,7 @@ export const SECTOR_8: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 19, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 22,
+                { atTick: 19, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'flank_entry_right' },
               ],
             },
@@ -657,8 +670,9 @@ export const SECTOR_8: SectorDef = {
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 235, enemyId: 'enemy_abyssal_sub', count: 1, spacingTicks: 0,
           xFracBps: 3_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
-        // S8 Elite Mini-Boss: the Hydro-Carrier breaches at t=300 (110,000 HP, <= 12s par TTK), brakes mid-screen
-        // for 390t and dives at age 150 / re-surfaces at age 360 (60t ripple / 90t submerged / 60t sonar).
+        // S8 Elite Mini-Boss: the Hydro-Carrier breaches at t=300 (330,000 HP, ~2.9s analytic par TTK), brakes
+        // mid-screen for 390t and dives at age 150 / re-surfaces at age 360 (60t ripple / 90t submerged / 60t sonar)
+        // — sturdy enough for a mid-skill pilot to see that first full dive lap and the age-360 re-surface squadron.
         { atTick: 300, enemyId: 'enemy_hydro_carrier', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
           path: 'sea_drift', isMiniBoss: true, guaranteedDrop: 'medal_cache' },

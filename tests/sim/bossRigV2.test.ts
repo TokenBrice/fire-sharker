@@ -360,6 +360,18 @@ const RIG_DUEL = boss(
   { motion: PATROL_MOTION },
 );
 
+/** (a) Council 2: a duel rival whose core mounts a Threat-4 crescent echo volley under a T5-tightened dash telegraph. */
+const DUEL_ECHO_VOLLEY: EnemyAttackDef = atk({
+  pattern: 'beam', isBeam: true, bindToSource: false, durationTicks: 60, telegraphTicks: 6, beamLengthFx: 20_480, beamAngVelAng: -2,
+  bulletCount: 2, spreadAng: 341, cooldownTicks: 272, firstShotDelayTicks: 236, minThreatRank: 4,
+});
+const RIG_DUEL_ECHO = boss(
+  'boss_rig_duel_echo',
+  [core(undefined, { maxHpSub: 4_000_000, attacks: [DUEL_ECHO_VOLLEY] })],
+  [phase(10_000, [], { duel: { ...RIG_DUEL_D, telegraphTicks: 30, threatTelegraph: { deltaTicks: 12 } } })],
+  { motion: PATROL_MOTION },
+);
+
 function registryWith(bosses: readonly BossDef[]): ContentRegistry {
   const table: Record<string, BossDef> = { ...CONTENT_REGISTRY.bosses };
   for (const def of bosses) table[def.id] = def;
@@ -371,6 +383,7 @@ function registryWith(bosses: readonly BossDef[]): ContentRegistry {
 
 interface WorldOpts {
   readonly weapon?: WeaponId;
+  readonly threatRank?: number;
 }
 
 function makeWorld(registry: ContentRegistry, bossId: string, opts: WorldOpts = {}): WorldState {
@@ -380,6 +393,7 @@ function makeWorld(registry: ContentRegistry, bossId: string, opts: WorldOpts = 
     sectorId: 'sec_1_emerald_foothills',
     registry,
     weapons: [weapon, null],
+    threatRank: opts.threatRank,
   });
   const world = createWorldFromV07Init(init, registry);
   spawnBoss(world, bossId as BossId, registry);
@@ -1221,7 +1235,7 @@ describe('Boss Rig v2 — (f) tethers / friendly fire / grab_ordnance / regrowth
     expect(world.pools.enemyBullets.filter((b) => b.active && b.isBeam)).toHaveLength(0);
   });
 
-  it('friendly-fire beams damage the boss parts they cross (credited to the nearest pilot, outside the bomb cap) and are cut by a solid wall', () => {
+  it('friendly-fire beams damage the boss parts they cross for × 8 (credited to the nearest pilot, outside the bomb cap) and are cut by a solid wall', () => {
     const REG = registryWith([RIG_TETHERS]);
     const world = makeWorld(REG, 'boss_rig_tethers');
     settleEntry(world, REG);
@@ -1232,10 +1246,12 @@ describe('Boss Rig v2 — (f) tethers / friendly fire / grab_ordnance / regrowth
     const uid = spawnBeam(world, l.x - 4_096, l.y, 0, 60_000, 1_000, l.uid, true);
     tick(world, REG, 1);
     expect(l.hpSub).toBe(100_000);
-    // The armored core takes the beam through its core armor like any player damage (25% while hardpoints live).
-    const coreBeamDamage = scaleBps(1_000, BOSS_CORE_ARMOR_MULT_BPS);
+    // RAIL BAIT: the part pays × 8 of the beam's own damage; the armored core takes that through its core armor like
+    // any player damage (25% while hardpoints live).
+    const coreBeamDamage = scaleBps(1_000 * 8, BOSS_CORE_ARMOR_MULT_BPS);
+    expect(coreBeamDamage).toBe(2_000);
     expect(coreSlot.hpSub).toBe(500_000 - coreBeamDamage);
-    expect(r.hpSub).toBe(99_000);
+    expect(r.hpSub).toBe(100_000 - 8_000);
     expect(coreSlot.lastHitPilot).toBe(0);
     expect(world.boss.lastBombDamageTick).toBe(TICK_NEVER);
     // A blast wall between the left turret and the core shields the core (and everything behind it).
@@ -1965,5 +1981,91 @@ describe('Boss Rig v2 — Council 1 P0/P1/P2 fixes', () => {
     expect(timedOut.boss.timedOut).toBe(true);
     expect(timedOut.boss.defeated).toBe(false);
     expect(timedOut.players.every((p) => p.trophyGuardUses === 0)).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Council 2 — S8 Mine-Feed access, S9 rail bait, S10 duel echo sync   */
+/* ------------------------------------------------------------------ */
+
+describe('Boss Rig v2 — Council 2 P0/P1 fixes', () => {
+  it('a claw-held mine soaks every non-beam shot across the whole 16 px grappler grip and staggers the claw for 45 ticks', () => {
+    for (const weapon of ['wpn_spread', 'wpn_flame', 'wpn_seeker', 'wpn_flamer'] as const) {
+      const REG = registryWith([RIG_GRAB]);
+      const world = makeWorld(REG, 'boss_rig_grab', { weapon });
+      settleEntry(world, REG);
+      tick(world, REG, 1);
+      const claw = slotOf(world, 'rig_claw');
+      const held = world.pools.enemyBullets.find((b) => b.active && b.heldByEnemyUid === claw.uid)!;
+      // The pilot-contact radius stays authored (4 px here, 3 px on S8); only the shot interception widens.
+      expect(held.radiusFx, weapon).toBe(1_024);
+      // 12 px off the mine's centre: outside the old mine-radius interception, inside the 16 px claw grip, and
+      // inside the 12 px claw hull that used to absorb the shot for plain damage instead.
+      const hp = claw.hpSub;
+      spawnShot(world, claw.x + 3_072, claw.y, 0, 0, 5_000, { pierce: 0 });
+      stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+      expect(held.active, weapon).toBe(false);
+      expect(claw.hpSub, weapon).toBe(hp - 5_000 * GRAB_ORDNANCE_SHOT_MULT);
+      expect(claw.lastHitPilot, weapon).toBe(0);
+      expect(world.boss.lastBombDamageTick).toBe(TICK_NEVER);
+      // MINE-FEED STAGGER: the claw's clock freezes for 45 ticks, then its grab cooldown resumes.
+      expect(claw.jamUntilTick, weapon).toBe(world.tick + 45);
+      expect(claw.jamScaleBps, weapon).toBe(0);
+      const cooldown = claw.grabCooldownTicks;
+      tick(world, REG, 45);
+      expect(claw.grabCooldownTicks, weapon).toBe(cooldown);
+      tick(world, REG, 1);
+      expect(claw.grabCooldownTicks, weapon).toBe(cooldown - 1);
+    }
+  });
+
+  it('a baited friendly-fire rail chews × 8 of its own damage out of every boss part it crosses (a 200 × 24 t rail = 38_400)', () => {
+    const REG = registryWith([RIG_TETHERS]);
+    const world = makeWorld(REG, 'boss_rig_tethers');
+    settleEntry(world, REG);
+    const coreSlot = slotOf(world, 'rig_core');
+    const r = slotOf(world, 'rig_tether_r');
+    // Emitted by the armoured core itself (an emitter never hits its own part), crossing only the right turret.
+    spawnBeam(world, coreSlot.x, coreSlot.y, 0, 60_000, 200, coreSlot.uid, true);
+    tick(world, REG, 24);
+    expect(r.hpSub).toBe(100_000 - 200 * 8 * 24);
+    expect(r.lastHitPilot).toBe(0);
+    expect(r.lastHitSource).toBe('shot');
+    expect(world.boss.lastBombDamageTick).toBe(TICK_NEVER);
+  });
+
+  it('the T4 duel echo volley fires on every CRESCENT finisher transition, never off a drifting clock of its own', () => {
+    const run = (threatRank: number): { crescents: number[]; echoes: number[] } => {
+      const REG = registryWith([RIG_DUEL_ECHO]);
+      const world = makeWorld(REG, 'boss_rig_duel_echo', { threatRank });
+      settleEntry(world, REG);
+      const core = slotOf(world, 'rig_core');
+      const crescents: number[] = [];
+      const echoes: number[] = [];
+      const seen = new Set<number>();
+      let prev = world.boss.duelState;
+      for (let t = 0; t < 520; t++) {
+        tick(world, REG, 1);
+        if (world.boss.duelState === BOSS_DUEL_STATE.CRESCENT && prev !== BOSS_DUEL_STATE.CRESCENT) crescents.push(world.tick);
+        prev = world.boss.duelState;
+        for (const b of world.pools.enemyBullets) {
+          if (b.active && b.isBeam && b.sourceEnemyUid === core.uid && !seen.has(b.uid)) {
+            seen.add(b.uid);
+            echoes.push(world.tick);
+          }
+        }
+      }
+      return { crescents, echoes };
+    };
+    // Below Threat 4 the echo volley is never armed.
+    const t0 = run(0);
+    expect(t0.crescents.length).toBeGreaterThanOrEqual(3);
+    expect(t0.echoes).toEqual([]);
+    // Threat 5 tightens the dash telegraph (30 t -> 24 t), so a free-running 272 t echo clock (further squeezed by the
+    // Threat cooldown bps) would drift off the 132 t duel cycle; the synced echo lands its 2 blades on every single
+    // crescent transition instead.
+    const t5 = run(5);
+    expect(t5.crescents.length).toBeGreaterThanOrEqual(3);
+    expect(t5.echoes).toEqual(t5.crescents.flatMap((tick) => [tick, tick]));
   });
 });

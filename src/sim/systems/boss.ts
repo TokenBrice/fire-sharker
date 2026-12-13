@@ -1505,6 +1505,8 @@ function stepPartAttacks(
     if (!isCore && !jamTimerAdvances(world, slot)) continue;
     for (let t = 0; t < slot.attackTimers.length && t < part.attacks.length; t++) {
       const attack = at(part.attacks, t);
+      // The duel echo volley rides the crescent finisher (`fireDuelFinisher`); its clock never runs here.
+      if (isCore && isDuelEchoAttack(phase, attack)) continue;
       // D-084 T4: a phase-exclusive attack never fires (and its clock never runs) below its Threat Rank.
       if (attack.minThreatRank !== undefined && world.rules.threatRank < attack.minThreatRank) continue;
       const remaining = at(slot.attackTimers, t) - 1;
@@ -3061,6 +3063,30 @@ function advanceBossForm(world: WorldState, registry: ContentRegistry, bossDef: 
   }
 }
 
+/**
+ * D-084 T4 duel echo: a Threat-gated attack mounted on a core of a `duel_ai` phase (the intensified crescent echo)
+ * is the finisher's echo volley. It never runs a clock of its own — the Threat cooldown scaling, the T5 telegraph
+ * tightening and a duel that pauses while no pilot is alive all drift a free-running timer off the duel cycle — it
+ * fires alongside every `CRESCENT` finisher instead.
+ */
+function isDuelEchoAttack(phase: BossPhaseDef, attack: EnemyAttackDef): boolean {
+  return phase.duel !== undefined && attack.minThreatRank !== undefined;
+}
+
+/** Fires every Threat-armed duel echo volley from the live core of the active form, aimed at the locked target. */
+function fireDuelEchoes(world: WorldState, registry: ContentRegistry, bossDef: BossDef, phase: BossPhaseDef, target: PlayerState): void {
+  for (const part of bossDef.parts) {
+    if (part.role !== 'core' || partForm(bossDef, part) !== world.boss.formIndex) continue;
+    const core = findAliveBossPartSlot(world, part.id);
+    if (core === null) continue;
+    for (const echo of part.attacks) {
+      const minThreatRank = echo.minThreatRank;
+      if (minThreatRank === undefined || !isDuelEchoAttack(phase, echo) || world.rules.threatRank < minThreatRank) continue;
+      fireAttack(world, registry, bossDef, core.x, core.y, echo, core.uid, target);
+    }
+  }
+}
+
 /** Fires the 120° crescent sword-beam (a bound sweeping beam) and the `mirror_shot` keyed to the target's weapon. */
 function fireDuelFinisher(world: WorldState, registry: ContentRegistry, bossDef: BossDef, duel: DuelAiDef, target: PlayerState): void {
   const boss = world.boss;
@@ -3069,6 +3095,8 @@ function fireDuelFinisher(world: WorldState, registry: ContentRegistry, bossDef:
   const crescent: EnemyAttackDef = { ...duel.crescent, beamAngVelAng: divTrunc(DUEL_CRESCENT_SWEEP_ANG, sweepTicks) };
   emitFan(world, registry, boss.x, boss.y, crescent, BOSS_HULL_SOURCE_UID, (aim - divTrunc(DUEL_CRESCENT_SWEEP_ANG, 2)) & (ANGLE_PERIOD - 1));
   emitBossAttackCue(world, boss.x, boss.y, 'duel_crescent', aim);
+  // DUEL ECHO (Threat 4+): the intensified echo blades arm with the crescent, so the pincer always closes in step.
+  fireDuelEchoes(world, registry, bossDef, activeBossPhase(boss, bossDef), target);
   // MIRROR-SHOT: the rival answers with the LOCKED target pilot's own plane pattern (5 variants keyed by
   // weaponId). The volley aims at that pilot explicitly, never at whichever co-op partner happens to be nearer.
   const shots = duel.mirrorShots;
@@ -3228,7 +3256,8 @@ function stepGrabOrdnance(world: WorldState, registry: ContentRegistry, bossDef:
       }
     }
     if (slot.grabCooldownTicks > 0) {
-      slot.grabCooldownTicks -= 1;
+      // A claw staggered by its mine detonating (`jamScaleBps` = 0) waits out the jam before it grips again.
+      if (jamTimerAdvances(world, slot)) slot.grabCooldownTicks -= 1;
       continue;
     }
     if (enemyIntangible(slot) || slot.x < 0 || slot.x > PLAYFIELD_W_FX || slot.y < 0 || slot.y > PLAYFIELD_H_FX) continue;

@@ -11,10 +11,12 @@ import { resolve } from 'node:path';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { DebriefSummarySnapshot, GameActions } from '@app/hudStore';
+import type { BossHudSnapshot, BossPartHudEntry, DebriefSummarySnapshot, GameActions } from '@app/hudStore';
 import type { ProfileSaveV4 } from '@content/saveTypes';
-import type { BossId } from '@content/types';
+import { STRINGS_EN } from '@content/strings.en';
+import type { BossId, BossPartId, SectorId } from '@content/types';
 import type { PilotRefitState } from '@content/v07SimTypes';
+import { BOSS_BANNER_SUBTITLES } from '@render/arcadeBanners';
 import { TROPHY_BOONS, TROPHY_BOON_ORDER } from '@content/trophyBoons';
 import { DOCTRINE_KITS, DOCTRINE_KIT_ORDER } from '@content/doctrineKits';
 import { PLANE_HULLS, SCHEMATIC_UNITS_PER_LOGICAL_PX } from '@content/planeHulls';
@@ -1732,5 +1734,208 @@ describe('Core V2 boss form pips & Refit Bay trophy strip (Council 1 P1)', () =>
     }
     const css = readFileSync(resolve(__dirname, '../../src/ui/styles/refitBay.css'), 'utf8');
     expect(css).toMatch(/--rb-pane-head: 28px;/);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Council 2 — Wave 2 S7–S10 boss identities, dense hardpoint chips & single active-form bar */
+/* ------------------------------------------------------------------ */
+
+describe('Council 2 — Wave 2 S7–S10 boss identities, dense hardpoint chips & single active-form bar', () => {
+  type PartState = BossPartHudEntry['state'];
+  const hardpoint = (id: BossPartId, label: string, armorGroup: number, state: PartState = 'alive'): BossPartHudEntry => ({
+    id, label, role: 'hardpoint', armorGroup, hpPct: state === 'alive' ? 100 : 0, state,
+  });
+  const corePart = (id: BossPartId, armorGroup: number, state: PartState = 'alive'): BossPartHudEntry => ({
+    id, label: 'CORE', role: 'core', armorGroup, hpPct: state === 'alive' ? 100 : 0, state,
+  });
+  /** Mirrors `GameController.bossHud()`: a core is armored while any same-group hardpoint stands. */
+  const bossFixture = (bossId: BossId, parts: readonly BossPartHudEntry[], patch: Partial<BossHudSnapshot> = {}): BossHudSnapshot => {
+    const aliveGroups = new Set(parts.filter((part) => part.role !== 'core' && part.state === 'alive').map((part) => part.armorGroup));
+    const cores = parts.filter((part) => part.role === 'core').map((part) => ({
+      id: part.id,
+      hpPct: part.hpPct,
+      armorActive: part.state === 'alive' && aliveGroups.has(part.armorGroup),
+    }));
+    return {
+      ...createHudFixture().boss,
+      active: true,
+      bossId,
+      coreHpSub: 600,
+      coreMaxHpSub: 1000,
+      parts,
+      cores,
+      armorActive: cores.some((core) => core.armorActive),
+      ...patch,
+    };
+  };
+  const mountBoss = (boss: BossHudSnapshot): HTMLDivElement => {
+    if (root) {
+      act(() => root!.unmount());
+      host?.remove();
+    }
+    return mount(createElement(CombatFrame, { snapshot: createHudFixture({ screen: 'combat', boss }), actions: mockActions(), canvasMountRef: { current: null } }));
+  };
+  const chips = (c: HTMLElement): string[] =>
+    [...byId(c, 'boss-hardpoints').querySelectorAll<HTMLElement>('.fs-hardpoint')].map((el) => el.textContent ?? '');
+
+  const S7_OUROBOROS: readonly BossPartHudEntry[] = [
+    corePart('boss_s7_magma_behemoth_core', 0),
+    // The neck ring (seg 0) shares the head's armor group: severed, the drill head is exposed and the
+    // remaining chain links guard nothing (optional chips).
+    hardpoint('boss_s7_wyrm_seg_0', 'S0', 0, 'destroyed'),
+    hardpoint('boss_s7_wyrm_seg_1', 'S1', 1),
+    hardpoint('boss_s7_wyrm_seg_2', 'S2', 1),
+    hardpoint('boss_s7_wyrm_seg_3', 'S3', 1),
+    hardpoint('boss_s7_wyrm_seg_4', 'S4', 1),
+    hardpoint('boss_s7_wyrm_seg_5', 'S5', 1),
+    hardpoint('boss_s7_wyrm_seg_6', 'S6', 1),
+    hardpoint('boss_s7_wyrm_seg_7', 'S7', 1),
+    hardpoint('boss_s7_wyrm_stinger', 'TAIL', 1),
+  ];
+  const S8_TEMPEST_MAW: readonly BossPartHudEntry[] = [
+    corePart('boss_s8_storm_kraken_core', 0),
+    hardpoint('boss_s8_arm_lasher_l', 'LL', 0),
+    hardpoint('boss_s8_arm_lasher_r', 'LR', 0),
+    hardpoint('boss_s8_arm_grappler_l', 'GL', 0),
+    hardpoint('boss_s8_arm_grappler_r', 'GR', 0),
+    hardpoint('boss_s8_arm_siphon_l', 'SL', 0),
+    hardpoint('boss_s8_arm_siphon_r', 'SR', 0),
+  ];
+  const S9_GATEKEEPER: readonly BossPartHudEntry[] = [
+    corePart('boss_s9_aegis_monolith_core', 0),
+    hardpoint('boss_s9_spotlight_l', 'SL', 1),
+    hardpoint('boss_s9_spotlight_r', 'SR', 1),
+    hardpoint('boss_s9_carriage_l', 'CL', 1),
+    hardpoint('boss_s9_carriage_r', 'CR', 1),
+    hardpoint('boss_s9_portcullis_l', 'GL', 0),
+    hardpoint('boss_s9_portcullis_c', 'GC', 0),
+    hardpoint('boss_s9_portcullis_r', 'GR', 0),
+  ];
+  const S10_FLAGSHIP: readonly BossPartHudEntry[] = [
+    corePart('boss_s10_crimson_sovereign_core', 0),
+    hardpoint('boss_s10_broadside_fl', 'FL', 0),
+    hardpoint('boss_s10_broadside_fr', 'FR', 0),
+    hardpoint('boss_s10_broadside_rl', 'RL', 0),
+    hardpoint('boss_s10_broadside_rr', 'RR', 0),
+    hardpoint('boss_s10_prow_lance', 'LNC', 0),
+    hardpoint('boss_s10_nacelle_l', 'NL', 0),
+    hardpoint('boss_s10_nacelle_r', 'NR', 0),
+  ];
+
+  it('S7–S10 display names, sector blurbs and warning subtitles carry the Wave 2 identities on every UI surface (zero Wave 1 placeholders)', () => {
+    const cases: ReadonlyArray<readonly [BossId, string, SectorId, string]> = [
+      ['boss_s7_magma_behemoth', 'S-7 Obsidian Ouroboros', 'sec_7_volcanic_caldera', 'Volcanic Caldera'],
+      ['boss_s8_storm_kraken', 'S-8 Tempest Maw', 'sec_8_tempest_trench', 'Tempest Trench'],
+      ['boss_s9_aegis_monolith', 'S-9 The Gatekeeper', 'sec_9_iron_bastion', 'Iron Bastion'],
+      ['boss_s10_crimson_sovereign', 'S-10 Crimson Sovereign', 'sec_10_apex_overlord', 'Apex Overlord'],
+    ];
+    const stale = ['Caldera Behemoth', 'Kiln Crawler', 'Tempest Supercarrier', 'Catamaran', 'Aegis Monolith', 'Twin-Core', 'Twin-Hull', 'Dual-Core', 'Wing Batteries', 'Storm Pylons'];
+    for (const [bossId, name, sectorId, sectorName] of cases) {
+      const boss = STRINGS_EN.bosses[bossId];
+      const sector = STRINGS_EN.sectors[sectorId];
+      expect(boss.name, bossId).toBe(name);
+      expect(sector.name, sectorId).toBe(sectorName);
+      expect(sector.desc, sectorId).toContain(name);
+      expect(boss.desc.length, `${bossId} blurb`).toBeGreaterThan(40);
+      // The React warning subtitle never drifts from the floating canvas banner subtitle table.
+      expect(STRINGS_EN.bossSubtitles[bossId], bossId).toBe(BOSS_BANNER_SUBTITLES[bossId]);
+      for (const text of [boss.name, boss.desc, sector.desc, STRINGS_EN.bossSubtitles[bossId]]) {
+        for (const needle of stale) expect(text.toLowerCase(), `${bossId} still mentions "${needle}"`).not.toContain(needle.toLowerCase());
+      }
+    }
+    // Boss name row + wing dossier plaque render the full name (no ellipsized Wave 1 placeholder).
+    const c = mountBoss(bossFixture('boss_s10_crimson_sovereign', S10_FLAGSHIP, { formIndex: 0, formCount: 3 }));
+    expect(byId(c, 'boss-bar').querySelector('.fs-boss-name')?.textContent).toBe('S-10 CRIMSON SOVEREIGN');
+    expect(STRINGS_EN.threatBadges.lockedHint).toContain('S-10 Crimson Sovereign');
+
+    // Regenerating the S7–S10 dossiers keeps the manifest locked to the same canonical labels.
+    const manifest = JSON.parse(readFileSync(resolve(__dirname, '../../assets/ui/bosses/dossiers.manifest.json'), 'utf8')) as {
+      dossiers: Array<{ bossId: string; name: string }>;
+    };
+    const generator = readFileSync(resolve(__dirname, '../../tools/spritegen/buildCoreBossDossiers7to10.ts'), 'utf8');
+    for (const [bossId, name] of cases) {
+      const canonical = name.toUpperCase();
+      expect(manifest.dossiers.find((d) => d.bossId === bossId)?.name, `${bossId} manifest label`).toBe(canonical);
+      expect(generator, `${bossId} generator CANONICAL_NAMES`).toContain(`${bossId}: '${canonical}'`);
+    }
+  });
+
+  it('dense strips (S7 / S8 / S9 / S10) render unique compact chips without the `OPT ` prefix and keep the armor badge on the row', () => {
+    const cases: ReadonlyArray<readonly [string, BossHudSnapshot, readonly string[], string, number]> = [
+      ['S7 Ouroboros', bossFixture('boss_s7_magma_behemoth', S7_OUROBOROS), ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'TAIL'], 'ARMOR BROKEN!', 8],
+      ['S8 Tempest Maw', bossFixture('boss_s8_storm_kraken', S8_TEMPEST_MAW), ['LL', 'LR', 'GL', 'GR', 'SL', 'SR'], 'ARMOR ACTIVE', 0],
+      ['S9 Gatekeeper', bossFixture('boss_s9_aegis_monolith', S9_GATEKEEPER), ['SL', 'SR', 'CL', 'CR', 'GL', 'GC', 'GR'], 'ARMOR ACTIVE', 4],
+      ['S10 Form 0', bossFixture('boss_s10_crimson_sovereign', S10_FLAGSHIP, { formIndex: 0, formCount: 3 }), ['FL', 'FR', 'RL', 'RR', 'LNC', 'NL', 'NR'], 'ARMOR ACTIVE', 0],
+    ];
+    for (const [label, boss, expectedChips, armorText, optionalCount] of cases) {
+      const c = mountBoss(boss);
+      const texts = chips(c);
+      expect(texts, label).toEqual(expectedChips);
+      expect(new Set(texts).size, `${label} unique chips`).toBe(texts.length);
+      expect(texts.every((text) => text.length <= 4), `${label} compact chips`).toBe(true);
+      for (const text of texts) expect(text.startsWith('OPT '), `${label} chip "${text}"`).toBe(false);
+      expect(c.querySelectorAll('.fs-hardpoint.is-optional'), `${label} optional chips`).toHaveLength(optionalCount);
+      expect(c.querySelectorAll('.fs-hardpoint.is-optional .fs-hardpoint-ph'), `${label}`).toHaveLength(0);
+      expect(byId(c, 'boss-armor').textContent, `${label} armor badge`).toBe(armorText);
+      expect(texts.some((text) => /^PH[23]$/.test(text)), `${label} dormant later-form tag`).toBe(false);
+    }
+  });
+
+  it('the S10 strip shows ONE active-form HP bar beside the form pips (no empty bars for the later forms truncating the title)', () => {
+    const c = mountBoss(bossFixture('boss_s10_crimson_sovereign', S10_FLAGSHIP, { formIndex: 0, formCount: 3 }));
+    expect(c.querySelectorAll('[data-testid="boss-core-hp"]')).toHaveLength(1);
+    expect(c.querySelector('[data-testid="boss-core-hp-1"]')).toBeNull();
+    expect(c.querySelector('.fs-core-states')).toBeNull();
+    const pips = byId(c, 'boss-form-pips');
+    expect(pips.getAttribute('data-form-index')).toBe('0');
+    expect(pips.getAttribute('data-form-count')).toBe('3');
+    expect([...pips.querySelectorAll('i')].map((el) => el.className)).toEqual(['is-active', 'is-next', 'is-next']);
+    expect(pips.closest('.fs-boss-row')).toBe(byId(c, 'boss-core-hp').closest('.fs-boss-row'));
+    expect(chips(c)).toEqual(['FL', 'FR', 'RL', 'RR', 'LNC', 'NL', 'NR']);
+
+    // Form 1 / Form 2 snapshots swap the bar's core and the chip set seamlessly.
+    const prisms = mountBoss(
+      bossFixture(
+        'boss_s10_crimson_sovereign',
+        [corePart('boss_s10_aegis_core', 0), ...['P1', 'P2', 'P3', 'P4', 'P5', 'P6'].map((chip, i) => hardpoint(`boss_s10_prism_${i}` as BossPartId, chip, 0))],
+        { formIndex: 1, formCount: 3, phaseIndex: 1 },
+      ),
+    );
+    expect(prisms.querySelectorAll('[data-testid="boss-core-hp"]')).toHaveLength(1);
+    expect(chips(prisms)).toEqual(['P1', 'P2', 'P3', 'P4', 'P5', 'P6']);
+    expect(byId(prisms, 'boss-form-pips').getAttribute('data-form-index')).toBe('1');
+    const fins = mountBoss(
+      bossFixture(
+        'boss_s10_crimson_sovereign',
+        [corePart('boss_s10_sovereign_ace', 0), hardpoint('boss_s10_ace_fin_l', 'FL', 0), hardpoint('boss_s10_ace_fin_r', 'FR', 0)],
+        { formIndex: 2, formCount: 3, phaseIndex: 2 },
+      ),
+    );
+    expect(chips(fins)).toEqual(['FL', 'FR']);
+    expect([...byId(fins, 'boss-form-pips').querySelectorAll('i')].map((el) => el.className)).toEqual(['is-done', 'is-done', 'is-active']);
+  });
+
+  it('keeps the explicit `OPT ` prefix on sparse strips (<= 5 parts) and drops it exactly past 5 parts', () => {
+    const strip = (extra: readonly BossPartHudEntry[]): BossHudSnapshot =>
+      bossFixture(
+        'boss_s9_aegis_monolith',
+        [corePart('boss_s9_aegis_monolith_core', 0), hardpoint('boss_s9_portcullis_l', 'GL', 0), hardpoint('boss_s9_spotlight_l', 'SL', 1), ...extra],
+      );
+    // 5 parts (core + gate + 3 unguarded mounts): the optional chips keep their prefix.
+    const five = strip([hardpoint('boss_s9_spotlight_r', 'SR', 1), hardpoint('boss_s9_carriage_l', 'CL', 1)]);
+    expect(five.parts).toHaveLength(5);
+    expect(chips(mountBoss(five))).toEqual(['GL', 'OPT SL', 'OPT SR', 'OPT CL']);
+    // 6 parts: prefix dropped; the teal `is-optional` chip still marks the unguarded hardpoints.
+    const six = strip([
+      hardpoint('boss_s9_portcullis_c', 'GC', 0),
+      hardpoint('boss_s9_spotlight_r', 'SR', 1),
+      hardpoint('boss_s9_carriage_l', 'CL', 1),
+    ]);
+    expect(six.parts).toHaveLength(6);
+    const c = mountBoss(six);
+    expect(chips(c)).toEqual(['GL', 'SL', 'GC', 'SR', 'CL']);
+    expect(c.querySelectorAll('.fs-hardpoint.is-optional')).toHaveLength(3);
+    expect(byId(c, 'boss-armor').textContent).toBe('ARMOR ACTIVE');
   });
 });

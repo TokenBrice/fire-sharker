@@ -33,22 +33,26 @@ const CHAIN_PART_IDS: readonly BossPartId[] = [SEG_0, SEG_1, SEG_2, SEG_3, SEG_4
 
 /**
  * HP pool: `v07TtkEnvelope` pins S7 at 26_400 HP solo raw (core + parts = 2_640_000 SubHp) with a 3.5 % bomb cap
- * (92_400). The drill head carries two thirds so the core-HP phase bar keeps all three phases legible even when a
- * pilot strips the chain first; every segment dies in under a second of sustained fire (never a bullet sponge).
+ * (92_400). The drill head still carries the larger share so the core-HP phase bar keeps all three phases legible
+ * even when a pilot strips the chain first. The neck ring (link 0, the head's `armorGroup` guard) is the sturdiest
+ * link at 2_200 HP so the head stays armored and the coil holds into Phase 2 / 3 instead of every link melting
+ * before the ring closes; body links sit at 1_000 HP and the stinger at 1_800 HP (never a bullet sponge).
  */
-const CORE_HP_SUB = 1_740_000; // 17_400 HP
-const SEGMENT_HP_SUB = 90_000; // 900 HP per basalt segment
+const CORE_HP_SUB = 1_540_000; // 15_400 HP
+const NECK_HP_SUB = 220_000; // 2_200 HP
+const SEGMENT_HP_SUB = 100_000; // 1_000 HP per basalt body segment
 const STINGER_HP_SUB = 180_000; // 1_800 HP
 
 /** `chain_follow` arc distance between links: segments sit 28..224 px behind the head, the stinger 252 px. */
 const CHAIN_LINK_FX = 7_168; // 28 px
 
 /**
- * Shared burrow cycle (`boss.elapsedTicks`, ticking through every phase): 17 s surfaced, a 40 t lava-ripple telegraph,
- * 1.5 s intangible underground, then a 40 t surfacing sonar. The first dive lands at 17 s, after the chain strip.
+ * Shared burrow cycle (`boss.elapsedTicks`, ticking through every phase): 9 s surfaced, a 40 t lava-ripple telegraph,
+ * 1.5 s intangible underground, then a 40 t surfacing sonar (710 t per lap). The first dive lands at 9 s, inside
+ * the opening Phase 1 stretch for every build, so the burrow / air-breach signature reads before the chain strips.
  */
 const BURROW_CYCLE: BossPresenceCycleDef = {
-  surfaceTicks: 1_020,
+  surfaceTicks: 540,
   warningTicks: 40,
   submergedTicks: 90,
 };
@@ -174,7 +178,7 @@ function segment(id: BossPartId, link: number): BossPartDef {
     id,
     role: 'hardpoint',
     armorGroup: link === 0 ? 0 : 1,
-    maxHpSub: SEGMENT_HP_SUB,
+    maxHpSub: link === 0 ? NECK_HP_SUB : SEGMENT_HP_SUB,
     armorBps: 0,
     hitboxRadiusFx: 3_584, // 14 px
     offsetXFx: 0,
@@ -307,16 +311,19 @@ export const BOSS_S7_MAGMA_BEHEMOTH: BossDef = {
     },
     {
       hpThresholdBps: 3_000,
-      // The Ouroboros Ring: the head laps a wide caldera horseshoe (inside both slag troughs) so the chain closes
-      // behind it into a molten ring.
+      // The Ouroboros Ring: the head laps a 257 px octagon (42 px radius centred on the caldera, inside both slag
+      // troughs) so the 252 px chain closes tail-to-jaw into a molten ring instead of trailing across the arena.
       motion: {
         kind: 'waypoints',
         points: [
-          { xFx: 16_384, yFx: 26_624, dwellTicks: 0 },
-          { xFx: 52_224, yFx: 26_624, dwellTicks: 0 },
-          { xFx: 51_200, yFx: 40_960, dwellTicks: 0 },
-          { xFx: 34_560, yFx: 53_248, dwellTicks: 0 },
-          { xFx: 17_920, yFx: 40_960, dwellTicks: 0 },
+          { xFx: 44_493, yFx: 35_821, dwellTicks: 0 },
+          { xFx: 38_675, yFx: 30_003, dwellTicks: 0 },
+          { xFx: 30_445, yFx: 30_003, dwellTicks: 0 },
+          { xFx: 24_627, yFx: 35_821, dwellTicks: 0 },
+          { xFx: 24_627, yFx: 44_051, dwellTicks: 0 },
+          { xFx: 30_445, yFx: 49_869, dwellTicks: 0 },
+          { xFx: 38_675, yFx: 49_869, dwellTicks: 0 },
+          { xFx: 44_493, yFx: 44_051, dwellTicks: 0 },
         ],
         speedFx: 288,
       },

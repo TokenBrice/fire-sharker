@@ -930,12 +930,27 @@ const MASTERED_REAR_STANDOFF_FX = 11_500;
 const MASTERED_REAR_OUTWARD_OFFSET_FX = 1_200;
 const MASTERED_CORE_STANDOFF_FX = 10_600;
 const MASTERED_STAGE_DPS_SUB = 16_000;
+/** Form 0 re-approach: below this gap to its target the pilot cannot dive back under the mount, so it side-steps
+ *  `OUTWARD` clear of the mount and drops `BELOW` it before the normal standpoint resumes. */
+const MASTERED_CLOSE_TARGET_GAP_FX = 6_656; // 26 px
+const MASTERED_CLOSE_TARGET_OUTWARD_FX = 9_216; // 36 px
+const MASTERED_CLOSE_TARGET_BELOW_FX = 11_520; // 45 px
 
 type StageObjective = { readonly enemy: EnemySlot } | { readonly powerPickup: PickupSlot };
 
 function masteredBossStandpoint(world: WorldState, p: PlayerState, part: EnemySlot, registry: ContentRegistry): readonly [number, number] {
   const boss = world.boss;
   const shotSpeed = maxInt(1, weaponShotSpeedFx(p, registry));
+  // Opening form of a multi-form boss (the S10 dreadnought): a pilot riding within 26 px below its deck mount —
+  // shoved above it by a dodge, or ridden down on by the heaving hull — cannot dive back through the turret, so its
+  // upward lane fires into nothing. Side-step 36 px clear of the mount and drop 45 px below it first.
+  if (boss.formCount > 1 && boss.formIndex === 0 && p.y - part.y < MASTERED_CLOSE_TARGET_GAP_FX) {
+    const outward = part.x >= boss.x ? 1 : -1;
+    return [
+      clampInt(part.x + outward * MASTERED_CLOSE_TARGET_OUTWARD_FX, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX),
+      part.y + MASTERED_CLOSE_TARGET_BELOW_FX,
+    ];
+  }
   if (isBossCoreUid(boss, part.uid)) {
     const travel = divTrunc(MASTERED_CORE_STANDOFF_FX, shotSpeed);
     return [clampInt(part.x + boss.vx * travel, PLAYER_MIN_X_FX, PLAYER_MAX_X_FX), part.y + MASTERED_CORE_STANDOFF_FX];

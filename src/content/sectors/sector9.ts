@@ -13,7 +13,7 @@
 //   - Distinct rhythmic arc: 1_320 + 1_500 + 1_260 + 1_320 = 5_400t (90.0s).
 //     Act 1 seg0 Outer Searchlight Perimeter · Act 2 seg2 Blast-Door Conduit Trench + seg4 Trench Siege ·
 //     Act 3 seg6 Ironwake Convoy mid-boss -> breather -> Boss.
-//   - 252 solo Threat-0 spawns (98% bespoke S9 ids): keeps the monotonic spawn-density chain
+//   - 252 solo Threat-0 spawns (99% bespoke S9 ids — only the P-blimp and Zeppelin carriers are shared props): keeps the monotonic spawn-density chain
 //     S8 247 < S9 252 < S10 253 of the Wave 2 base while the long-lived deck structures carry the siege pacing.
 //   - 1 Elite Mini-Boss on seg6: the 5-car "Ironwake" siege train (loco `isMiniBoss`, 3 couplers, 3 cars).
 //   - Red Blimp P-carriers: seg0 + the final sub-wave of each elastic transit (4 stage P drops).
@@ -41,7 +41,7 @@ const S9_HP = 13_400;           // 1.34x combat HP (plateau-aware Act V tuning; 
 const TRAIN_X_FX = 34_560;        // 135 px
 const TRAIN_SPAWN_Y_FX = -10_240; // -40 px (every car enters fully off-screen)
 const TRAIN_TRAVEL_TICKS = 163;   // 163 x 320 fx = 52_480 fx: the loco halts with its centre at y = 164 px
-const TRAIN_HOLD_TICKS = 360;     // 6.0 s stand-up fight before the convoy rolls through
+const TRAIN_HOLD_TICKS = 600;     // 10.0 s stand-up fight (the prow-shielded loco outlives its old 2.5 s melt) before the convoy rolls through
 // Column spacing behind the loco centre (px): coupler 27.5 / armor 51.25 / coupler 78.75 / flak 102.5 / coupler 130 /
 // cannon 155. Every car runs `TRAIN_TRAVEL_TICKS - spawnDelay` travel ticks from the same spawn row, so all seven
 // halt on the same tick in formation (spawn delays 22 / 41 / 63 / 82 / 104 / 124 ticks behind the loco).
@@ -111,9 +111,6 @@ const mirrorWave = (atTick: number, count: number, splineId: string, formationId
   });
 const droneWave = (atTick: number, count: number, spacingTicks: number, splineId: string, extra: SpawnExtra = {}): SpawnEventDef =>
   spawn(atTick, 'enemy_bastille_drone', count, spacingTicks, -1, 'spline', { splineId, ...extra });
-/** Sector 3 yard shunters still run the bastion rails — a touch of legacy texture beside the bespoke roster. */
-const shunter = (atTick: number, enemyId: 'enemy_rail_flak_car' | 'enemy_rail_cannon_car', railBps: number): SpawnEventDef =>
-  spawn(atTick, enemyId, 1, 0, railBps, 'rail');
 const coopMirrors = (atTick: number, splineId: string): SpawnEventDef =>
   spawn(atTick, 'enemy_mirror_escort', 2, 24, -1, 'spline', { splineId, coopOnly: true });
 
@@ -198,7 +195,7 @@ export const SECTOR_9: SectorDef = {
         mirrorWave(100, 3, 'sweep_right_wave', 1),
         tower(136, DECK_MR_BPS),
         mortar(170, RAIL_LEFT_BPS),
-        shunter(196, 'enemy_rail_flak_car', RAIL_RIGHT_BPS),
+        mortar(196, RAIL_RIGHT_BPS),
         droneWave(224, 1, 0, 's_curve_left'),
         hounds(256, 2, 'custom:9'),
         tower(290, DECK_EDGE_L_BPS),
@@ -210,7 +207,7 @@ export const SECTOR_9: SectorDef = {
         mirrorWave(448, 2, 'uturn_right_high'),
         droneWave(480, 2, 26, 'pincer_dive_right'),
         mortar(512, RAIL_CENTER_BPS),
-        shunter(534, 'enemy_rail_cannon_car', RAIL_LEFT_BPS),
+        mortar(534, RAIL_LEFT_BPS),
         tower(556, DECK_EDGE_R_BPS),
         mirrorWave(588, 2, 'dive_hook_left'),
         hounds(620, 2, 'custom:10'),
@@ -294,7 +291,7 @@ export const SECTOR_9: SectorDef = {
         ...at(BLAST_DOOR_PAIR, 606),
         spawn(606, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground'),
         mirrorWave(650, 2, 'flank_entry_right'),
-        shunter(690, 'enemy_rail_flak_car', RAIL_LEFT_BPS),
+        mortar(690, RAIL_LEFT_BPS),
         droneWave(730, 2, 30, 'uturn_left_high'),
         // Armored Zeppelin -> medal cache (10-sector Core cadence: S1/S4/S6/S8 crates; exempt).
         spawn(810, 'enemy_retrofit_zeppelin', 1, 0, 5_000, 'hover_then_leave', {
@@ -312,7 +309,7 @@ export const SECTOR_9: SectorDef = {
         droneWave(1_138, 2, 26, 'pincer_dive_right'),
         mortar(1_174, RAIL_LEFT_BPS),
         mirrorWave(1_210, 3, 'uturn_center_left', 3),
-        shunter(1_246, 'enemy_rail_cannon_car', RAIL_RIGHT_BPS),
+        mortar(1_246, RAIL_RIGHT_BPS),
         tower(1_282, DECK_MR_BPS),
         mortar(1_318, RAIL_RIGHT_BPS),
         mirrorWave(1_354, 2, 'dive_hook_left'),
@@ -381,7 +378,7 @@ export const SECTOR_9: SectorDef = {
         mirrorWave(604, 3, 'flank_entry_left', 2),
         tower(642, DECK_MR_BPS),
         spawn(678, 'enemy_bastion_aegis_projector', 1, 0, PROJ_L_BPS, 'scroll_ground'),
-        shunter(704, 'enemy_rail_flak_car', RAIL_LEFT_BPS),
+        mortar(704, RAIL_LEFT_BPS),
         mortar(748, RAIL_CENTER_BPS),
         tower(812, DECK_EDGE_R_BPS),
         mortar(912, RAIL_LEFT_BPS),
