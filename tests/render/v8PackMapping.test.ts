@@ -36,15 +36,19 @@ const PACK_A: V8MappingManifest = {
     ...frames('v8x_tank_turret', 16),
     { id: 'v8x_tank_wreck', wreckOf: 'husk_tank_light' },
     ...frames('v8x_ship_turret', 9),
+    ...frames('v8x_ace_mech', 8),
     { id: 'v8x_ship_wreck', wreckOf: 'enemy_destroyer' },
     { id: 'v8x_battery_wreck', wreckOf: 'enemy_rocket_battery' },
     { id: 'v8x_bunker_open', replaces: 'enemy_bunker_open', unknownField: 3 } as V8MappingManifest['sprites'][number],
     ...frames('v8x_broken', 15),
+    ...frames('v8x_broken8', 7),
   ],
   dirSets: [
     { base: 'v8x_tank_turret', count: 16, replaces: 'enemy_tank_light_turret' },
     { base: 'v8x_ship_turret', count: 9, replaces: 'enemy_destroyer_turret' },
+    { base: 'v8x_ace_mech', count: 8, replaces: 'v8b_s10_ace_live' },
     { base: 'v8x_broken', count: 16, replaces: 'enemy_broken_turret' },
+    { base: 'v8x_broken8', count: 8, replaces: 'enemy_broken_ace8' },
     { base: 'v8x_bad_count', count: 12, replaces: 'enemy_whatever' },
     { count: 16, replaces: 'enemy_no_base' },
   ],
@@ -70,10 +74,12 @@ describe('v0.8 sprite pack mapping', () => {
     expect(m.aliases.get('enemy_tank_light_turret')).toBe('v8x_tank_turret_d08');
     expect(m.dirSets.get('enemy_destroyer_turret')).toEqual({ base: 'v8x_ship_turret', count: 9 });
     expect(m.aliases.get('enemy_destroyer_turret')).toBe('v8x_ship_turret_d04');
+    expect(m.dirSets.get('v8b_s10_ace_live')).toEqual({ base: 'v8x_ace_mech', count: 8 });
+    expect(m.aliases.get('v8b_s10_ace_live')).toBe('v8x_ace_mech_d04');
   });
 
   it('incomplete or malformed sets are ignored', () => {
-    for (const id of ['enemy_broken_turret', 'enemy_whatever', 'enemy_no_base']) {
+    for (const id of ['enemy_broken_turret', 'enemy_broken_ace8', 'enemy_whatever', 'enemy_no_base']) {
       expect(m.dirSets.has(id), id).toBe(false);
       expect(m.aliases.has(id), id).toBe(false);
     }
@@ -112,6 +118,26 @@ describe('v0.8 direction frame conventions', () => {
     expect(v8DirIndex(16, deg(90))).toBe(12);
     expect(v8DirIndex(16, deg(-157.5))).toBe(1);
     expect(v8DirIndex(16, deg(450))).toBe(12);
+  });
+
+  it('8 frames: d00 up, d02 east, d04 south, d06 west, clockwise (matches core-s10-boss ace mech)', () => {
+    expect(v8DirIndex(8, deg(180))).toBe(0);
+    expect(v8DirIndex(8, deg(-180))).toBe(0);
+    expect(v8DirIndex(8, deg(-135))).toBe(1);
+    expect(v8DirIndex(8, deg(-90))).toBe(2);
+    expect(v8DirIndex(8, deg(-45))).toBe(3);
+    expect(v8DirIndex(8, 0)).toBe(4);
+    expect(v8DirIndex(8, deg(45))).toBe(5);
+    expect(v8DirIndex(8, deg(90))).toBe(6);
+    expect(v8DirIndex(8, deg(135))).toBe(7);
+    expect(v8DirIndex(8, deg(450))).toBe(6);
+
+    const s10Manifest = JSON.parse(
+      readFileSync(resolve(__dirname, '../../assets/sprites/core-s10-boss/manifest.json'), 'utf8'),
+    ) as V8MappingManifest;
+    const s10Map = resolveV8Mapping([s10Manifest], () => false);
+    expect(s10Map.dirSets.get('v8b_s10_ace_live')).toEqual({ base: 'v8b_s10_ace', count: 8 });
+    expect(s10Map.aliases.get('v8b_s10_ace_live')).toBe('v8b_s10_ace_d04');
   });
 
   it('9 frames: d00 west, d04 south, d08 east; the upper half clamps to the nearer end', () => {

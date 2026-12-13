@@ -197,6 +197,12 @@ export interface BossOverlaySprite {
    */
   dir16Base?: string;
   /**
+   * Optional pre-lit 8-direction sprite base (`${dir8Base}_d${dd}` resolved via `v8DirIndex(8, rotation ?? 0)`).
+   * When present in the atlas, draws the pre-lit directional frame at `rotation = 0` to preserve NW key light;
+   * otherwise falls back to `id` with `rotation`.
+   */
+  dir8Base?: string;
+  /**
    * Optional live boss part ID: when that part has an active hit-flash, composites the warm-ivory
    * silhouette flash over this overlay sprite using its resolved sprite ID and transform.
    */
@@ -248,6 +254,11 @@ export interface BossOverlayState {
   formCount?: number;
   /** Offset (logical px from boss origin) and Angle1024 heading `[dx, dy, ang1024]` of an independent boss body, or null. */
   bodyPose?: (bodyIndex: number) => readonly [number, number, number] | null;
+  /**
+   * Fill `out` with `[dx, dy]` logical px offset from the boss origin for the `chain_follow` trail ring sample
+   * `sampleOffset` steps behind `trailHead` (`0` = newest sample). Returns `false` when unavailable or out of range.
+   */
+  trailPose?: (sampleOffset: number, out: [number, number]) => boolean;
 }
 
 /** b7: live geometry of one boss part handed to `BossOverlayState.partInfo`. */

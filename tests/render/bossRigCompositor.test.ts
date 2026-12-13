@@ -8,11 +8,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { Graphics, Sprite, type Container } from 'pixi.js';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RENDER_SCALE as S } from '@content/display';
-import type { SectorId } from '@content/types';
+import { CONTENT_REGISTRY } from '@content/registry';
+import type { ContentRegistry, EnemyId, SectorId } from '@content/types';
 import type { PilotRefitState, RefitOfferState } from '@content/v07SimTypes';
 import { FX_SCALE as F } from '@sim/constants';
 import { allocBossEnemy, allocEnemy, allocHazard } from '@sim/state/pools';
 import { createWorldState, type WorldState } from '@sim/state/world';
+import { stepStageMechanics } from '@sim/systems/stageMechanics';
 import {
   BOSS_S1_VISUAL_SPEC,
   registerBossVisualSpec,
@@ -34,6 +36,9 @@ import {
   drawStageHazard,
   drawSubmergedRippleCue,
   isPointInsideSearchlightCone,
+  resolveSearchlightAngleRad,
+  resolveSearchlightHalfAngleRad,
+  type SearchlightOccluderBox,
   type V8HazardZoneRead,
 } from '@render/hazardCues';
 import {
@@ -88,6 +93,23 @@ function collectDrawStyles(g: Graphics): DrawStyleSample[] {
     const style = (ins.data as { style?: { color?: number; alpha?: number } })?.style;
     if (style && typeof style.color === 'number') {
       out.push({ action: ins.action, color: style.color, alpha: style.alpha ?? 1 });
+    }
+  }
+  return out;
+}
+
+interface PathLike {
+  readonly instructions?: readonly { readonly action: string; readonly data: readonly unknown[] }[];
+}
+
+function collectPathLineTos(path: PathLike | undefined): [number, number][] {
+  const out: [number, number][] = [];
+  if (!path?.instructions) return out;
+  for (const cmd of path.instructions) {
+    if (cmd.action === 'lineTo') {
+      out.push([Number(cmd.data[0] ?? 0), Number(cmd.data[1] ?? 0)]);
+    } else if (cmd.action === 'addPath' || cmd.action === 'path') {
+      out.push(...collectPathLineTos(cmd.data[0] as PathLike | undefined));
     }
   }
   return out;
@@ -199,15 +221,61 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
     ).toBeNull();
   });
 
-  it('applies dir16Base, rotation, scaleX/scaleY, flashPartId and v8 BossOverlayState readers in PixiRenderer', () => {
+  it('resolves all 8 dir8Base directions with zero runtime rotation and falls back cleanly when missing', () => {
+    const base = 'v8b_s10_ace';
+    const atlasIds = new Set<string>(['fallback_ace']);
+    for (let d = 0; d < 8; d++) atlasIds.add(`${base}_d${v8Frame(d)}`);
+    const fullAtlas = { has: (id: string) => atlasIds.has(id) };
+
+    const seen = new Set<string>();
+    for (let k = 0; k < 8; k++) {
+      const rot = (k * Math.PI) / 4;
+      const expectedDir = v8DirIndex(8, rot);
+      const res = resolveBossOverlaySpriteFrame(fullAtlas, {
+        id: 'fallback_ace' as SpriteId,
+        dir8Base: base,
+        rotation: rot,
+      });
+      expect(res).toEqual({ id: `${base}_d${v8Frame(expectedDir)}`, rotation: 0 });
+      seen.add(res!.id);
+    }
+    expect(seen.size).toBe(8);
+    expect(
+      resolveBossOverlaySpriteFrame(fullAtlas, {
+        id: 'fallback_ace' as SpriteId,
+        dir8Base: base,
+        rotation: -Math.PI / 2,
+      }),
+    ).toEqual({ id: `${base}_d02`, rotation: 0 });
+
+    const partialAtlas = { has: (id: string) => id === 'fallback_ace' };
+    expect(
+      resolveBossOverlaySpriteFrame(partialAtlas, {
+        id: 'fallback_ace' as SpriteId,
+        dir8Base: base,
+        rotation: 0.5,
+      }),
+    ).toEqual({ id: 'fallback_ace', rotation: 0.5 });
+
+    expect(
+      resolveBossOverlaySpriteFrame(
+        { has: () => false },
+        { id: 'missing_ace' as SpriteId, dir8Base: base, rotation: 0.5 },
+      ),
+    ).toBeNull();
+  });
+
+  it('applies dir16Base, dir8Base, rotation, scaleX/scaleY, flashPartId, trailPose and v8 BossOverlayState readers in PixiRenderer', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const dirBase = 'v8b_rig_seg';
+    const dir8Base = 'v8b_s10_ace';
     const sprites: RawBakedSprite[] = [
       makeSprite('test_hull', 32, 32),
       makeSprite('test_fallback', 16, 16),
       makeSprite('test_shadow_piece', 16, 16),
     ];
     for (let d = 0; d < 16; d++) sprites.push(makeSprite(`${dirBase}_d${v8Frame(d)}`, 16, 16));
+    for (let d = 0; d < 8; d++) sprites.push(makeSprite(`${dir8Base}_d${v8Frame(d)}`, 16, 16));
 
     let capturedState: {
       angle: number;
@@ -216,6 +284,12 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
       formCount: number;
       body0: readonly [number, number, number] | null;
       bodyOutOfRange: readonly [number, number, number] | null;
+      trail0Ok: boolean;
+      trail0: readonly [number, number];
+      trailWrapOk: boolean;
+      trailWrap: readonly [number, number];
+      trailNegOk: boolean;
+      trailOobOk: boolean;
     } | null = null;
 
     const spec: BossVisualSpec = {
@@ -228,6 +302,13 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
       scarLayers: [],
       shadowParts: [],
       overlay(st: Readonly<BossOverlayState>, out: BossOverlaySprite[]) {
+        const t0: [number, number] = [0, 0];
+        const tWrap: [number, number] = [0, 0];
+        const tBad: [number, number] = [99, 99];
+        const trail0Ok = st.trailPose?.(0, t0) ?? false;
+        const trailWrapOk = st.trailPose?.(2, tWrap) ?? false;
+        const trailNegOk = st.trailPose?.(-1, tBad) ?? false;
+        const trailOobOk = st.trailPose?.(4, tBad) ?? false;
         capturedState = {
           angle: st.partAngle1024?.('seg_0') ?? -1,
           presence: st.partPresence?.('seg_0') ?? -1,
@@ -235,6 +316,12 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
           formCount: st.formCount ?? -1,
           body0: st.bodyPose ? st.bodyPose(0) : null,
           bodyOutOfRange: st.bodyPose ? st.bodyPose(3) : null,
+          trail0Ok,
+          trail0: [t0[0], t0[1]],
+          trailWrapOk,
+          trailWrap: [tWrap[0], tWrap[1]],
+          trailNegOk,
+          trailOobOk,
         };
         // 1. Pre-lit dir16Base sprite with scaleX/scaleY + flashPartId
         out.push({
@@ -246,10 +333,22 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
           alpha: 1,
           additive: false,
           tint: 0xffffff,
-          rotation: Math.PI / 2, // east -> d12 or d04 per v8DirIndex
+          rotation: Math.PI / 2, // west -> d12 per v8DirIndex
           scaleX: -1.5,
           scaleY: 2,
           flashPartId: 'seg_0',
+        });
+        // 1b. Pre-lit dir8Base sprite (S10 Ace Mech 8-dir)
+        out.push({
+          id: 'test_fallback' as SpriteId,
+          dir8Base,
+          x: 18,
+          y: 14,
+          layer: 'over',
+          alpha: 1,
+          additive: false,
+          tint: 0xffffff,
+          rotation: -Math.PI / 2, // east -> d02
         });
         // 2. Fallback sprite with explicit runtime rotation
         out.push({
@@ -298,6 +397,10 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
         bodyXFx: [155 * F],
         bodyYFx: [100 * F],
         bodyAng1024: [512],
+        // 4-sample trail ring with head=1: offset 0 -> idx 1 (+10, -5), offset 2 -> idx 3 (-20, +15)
+        trailXFx: [130 * F, 145 * F, 125 * F, 115 * F],
+        trailYFx: [88 * F, 85 * F, 98 * F, 105 * F],
+        trailHead: 1,
       });
 
       const segIdx = allocBossEnemy(world);
@@ -324,9 +427,16 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
         formCount: 3,
         body0: [20, 10, 512],
         bodyOutOfRange: null,
+        trail0Ok: true,
+        trail0: [10, -5],
+        trailWrapOk: true,
+        trailWrap: [-20, 15],
+        trailNegOk: false,
+        trailOobOk: false,
       });
 
       const expectedDirId = `${dirBase}_d${v8Frame(v8DirIndex(16, Math.PI / 2))}`;
+      const expectedDir8Id = `${dir8Base}_d${v8Frame(v8DirIndex(8, -Math.PI / 2))}`;
       const bossContainer = renderer.getSubContainer('L2a_GroundAndBoss')!.getChildByLabel('boss')!;
       const drawn = visibleSprites(bossContainer);
 
@@ -337,6 +447,12 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
       expect(dirSprite!.scale.y).toBeCloseTo(2 * S, 4);
       expect(dirSprite!.x).toBe((135 + 12) * S);
       expect(dirSprite!.y).toBe((90 - 8) * S);
+
+      const dir8Sprite = drawn.find((sp) => sp.texture.label === expectedDir8Id);
+      expect(dir8Sprite).toBeDefined();
+      expect(dir8Sprite!.rotation).toBe(0);
+      expect(dir8Sprite!.x).toBe((135 + 18) * S);
+      expect(dir8Sprite!.y).toBe((90 + 14) * S);
 
       const fallbackSprite = drawn.find((sp) => sp.texture.label === 'test_fallback');
       expect(fallbackSprite).toBeDefined();
@@ -489,7 +605,7 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
     }
   });
 
-  it('draws multi-form boss HP segments strictly inside the slim D-045 top bar band with zero added height', () => {
+  it('keeps pure drawBossFormPips helper valid and removes occluded canvas pip rendering from L8_InWorldHUD', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     const g = new Graphics();
     drawBossFormPips(g, 0, 1, 1, false, 0);
@@ -501,7 +617,7 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
     for (const st of styles) assertZeroForbiddenMagenta(st.color, 'multi-form boss pip');
     expect(maxDrawY(g)).toBeLessThanOrEqual(BOSS_FORM_PIP_BAND_MAX_Y_LOGICAL * S);
 
-    // Live PixiRenderer L8_InWorldHUD integration
+    // Live PixiRenderer L8_InWorldHUD must NOT draw occluded canvas form pips behind DOM .fs-boss-strip
     const sectorId: SectorId = 'sec_1_emerald_foothills';
     const renderer = createHeadlessRenderer(sectorId, [makeSprite('boss_s1_hull', 32, 32)]);
     try {
@@ -516,8 +632,7 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
       } as Partial<WorldState['boss']> & V8BossRuntimeRead);
       paint(renderer, world, 1);
       const hudGfx = renderer.getLayer('L8_InWorldHUD').getChildByLabel('L8_rings') as Graphics;
-      expect(collectDrawStyles(hudGfx).length).toBeGreaterThan(0);
-      expect(maxDrawY(hudGfx)).toBeLessThanOrEqual(BOSS_FORM_PIP_BAND_MAX_Y_LOGICAL * S);
+      expect(collectDrawStyles(hudGfx)).toHaveLength(0);
     } finally {
       renderer.dispose();
     }
@@ -559,7 +674,13 @@ describe('Core V2 Stage Hazard & Enemy Status VFX (D-002, D-048)', () => {
         for (const reducedFlash of [false, true]) {
           const g = new Graphics();
           if (kind === 'searchlight_cone') {
-            drawSearchlightCone(g, baseZone(kind, { coneAngle1024: 256, lockProgressBps: telegraphTicks > 0 ? 0 : 8000 }), 17, reducedFlash, telegraphTicks === 0);
+            drawSearchlightCone(
+              g,
+              baseZone(kind, { angleAng: 256, forceFx: 60, ownerUid: 7 }),
+              17,
+              reducedFlash,
+              telegraphTicks > 0 ? 0 : 8000,
+            );
           } else {
             drawStageHazard(g, baseZone(kind, { telegraphTicks }), 17, 0.8, false, reducedFlash);
           }
@@ -572,18 +693,103 @@ describe('Core V2 Stage Hazard & Enemy Status VFX (D-002, D-048)', () => {
       }
     }
 
-    // Searchlight cone shifts from pale gold (unlocked) to amber (pilot lock building)
+    // Searchlight cone exact Sim↔Render alignment via real WorldState + stepStageMechanics (stepSearchlights)
+    const simWorld = createWorldState(createV07WorldInit({ seed: 19, sectorId: 'sec_1_emerald_foothills', weapons: ['wpn_flamer', null] }));
+    const baseEnemyDef = CONTENT_REGISTRY.enemies.enemy_light_tank;
+    const spotterId = 'enemy_test_spotter' as EnemyId;
+    const simRegistry: ContentRegistry = {
+      ...CONTENT_REGISTRY,
+      enemies: {
+        ...CONTENT_REGISTRY.enemies,
+        [spotterId]: {
+          ...baseEnemyDef,
+          id: spotterId,
+          // At ageTicks=0: searchlightSweepAng(0, 128, 128) === 256 - 128 === 128 (45° SE off-axis!), halfAngleAng=60
+          searchlight: { halfAngleAng: 60, sweepAngVelAng: 128, sweepHalfAng: 128, lockTicks: 30, railAttackIndex: 0 },
+        },
+      },
+    };
+    const spotterIdx = allocEnemy(simWorld);
+    const spotter = simWorld.pools.enemies[spotterIdx]!;
+    Object.assign(spotter, {
+      active: true,
+      enemyId: spotterId,
+      layer: 'ground',
+      x: 60 * F,
+      y: 40 * F,
+      hpSub: 500,
+      maxHpSub: 500,
+      ageTicks: 0,
+    });
+    // Place pilot far outside the 128±60 cone first
+    simWorld.players[0]!.x = 20 * F;
+    simWorld.players[0]!.y = 200 * F;
+    stepStageMechanics(simWorld, simRegistry);
+
+    const realCone = simWorld.pools.hazards.find((h) => h.active && h.kind === 'searchlight_cone');
+    expect(realCone).toBeDefined();
+    expect(realCone!.ownerUid).toBe(spotter.uid);
+    expect(realCone!.angleAng).toBe(128);
+    expect(realCone!.forceFx).toBe(60);
+
+    const expectedHeadingRad = (128 / 1024) * Math.PI * 2;
+    const expectedHalfRad = (60 / 1024) * Math.PI * 2;
+    expect(resolveSearchlightAngleRad(realCone!)).toBeCloseTo(expectedHeadingRad, 6);
+    expect(resolveSearchlightHalfAngleRad(realCone!)).toBeCloseTo(expectedHalfRad, 6);
+    // Point along 128 (45° SE: +80, +80) is inside; point straight down (0, +100) is outside 128±60
+    expect(isPointInsideSearchlightCone(realCone!, (60 + 80) * F, (40 + 80) * F)).toBe(true);
+    expect(isPointInsideSearchlightCone(realCone!, 60 * F, 140 * F)).toBe(false);
+
     const coneUnlocked = new Graphics();
+    drawSearchlightCone(coneUnlocked, realCone!, simWorld.tick, false, 0);
+    // Extract the two boundary rays from the stroke instruction and assert exact sim heading & spread
+    const strokeIns = coneUnlocked.context.instructions.find((ins) => ins.action === 'stroke');
+    expect(strokeIns).toBeDefined();
+    const strokePath = (strokeIns!.data as { path?: PathLike })?.path;
+    const rayEndpoints = collectPathLineTos(strokePath);
+    expect(rayEndpoints).toHaveLength(2);
+    const oxPx = Math.round((realCone!.x / F) * S);
+    const oyPx = Math.round((realCone!.y / F) * S);
+    const rayAngles = rayEndpoints
+      .map(([rx, ry]) => Math.atan2(ry - oyPx, rx - oxPx))
+      .sort((a, b) => a - b);
+    expect(rayAngles[0]!).toBeCloseTo(expectedHeadingRad - expectedHalfRad, 3);
+    expect(rayAngles[1]!).toBeCloseTo(expectedHeadingRad + expectedHalfRad, 3);
+    expect((rayAngles[0]! + rayAngles[1]!) / 2).toBeCloseTo(expectedHeadingRad, 3);
+    expect((rayAngles[1]! - rayAngles[0]!) / 2).toBeCloseTo(expectedHalfRad, 3);
+
+    // D-048 additive palette: unlocked body uses warm pale gold (`searchlightGoldMid`) + cream rim (`searchlightGold`)
+    const unlockedStyles = collectDrawStyles(coneUnlocked);
+    expect(unlockedStyles[0]).toMatchObject({ action: 'fill', color: STAGE_HAZARD_PALETTE.searchlightGoldMid });
+    expect(unlockedStyles.some((st) => st.action === 'stroke' && st.color === STAGE_HAZARD_PALETTE.searchlightGold)).toBe(true);
+
+    // Authoritative lockProgressBps shifts body fill to amber / lock orange
     const coneLocked = new Graphics();
-    const cone = baseZone('searchlight_cone', { x: 135 * F, y: 40 * F, radiusFx: 140 * F, coneAngle1024: 256 });
-    expect(isPointInsideSearchlightCone(cone, 135 * F, 120 * F)).toBe(true);
-    expect(isPointInsideSearchlightCone(cone, 20 * F, 40 * F)).toBe(false);
-    drawSearchlightCone(coneUnlocked, cone, 10, false, false);
-    drawSearchlightCone(coneLocked, { ...cone, lockProgressBps: 9000 }, 10, false, true);
-    const unlockedColors = new Set(collectDrawStyles(coneUnlocked).map((s) => s.color));
-    const lockedColors = new Set(collectDrawStyles(coneLocked).map((s) => s.color));
-    expect(unlockedColors.has(STAGE_HAZARD_PALETTE.searchlightGold)).toBe(true);
-    expect(lockedColors.has(STAGE_HAZARD_PALETTE.searchlightLock) || lockedColors.has(STAGE_HAZARD_PALETTE.searchlightAmber)).toBe(true);
+    drawSearchlightCone(coneLocked, realCone!, simWorld.tick, false, 9000);
+    const lockedStyles = collectDrawStyles(coneLocked);
+    expect(lockedStyles[0]).toMatchObject({ action: 'fill', color: STAGE_HAZARD_PALETTE.searchlightLock });
+
+    // Solid-wall occlusion: a live solid_wall across the 45° SE beam clips the rendered wedge & boundary rays
+    const blockingWall: SearchlightOccluderBox = {
+      x: (60 + 80) * F,
+      y: (40 + 60) * F,
+      halfWFx: 100 * F,
+      halfHFx: 10 * F,
+    };
+    const coneClipped = new Graphics();
+    drawSearchlightCone(coneClipped, realCone!, simWorld.tick, false, 0, [blockingWall]);
+    const clippedFill = coneClipped.context.instructions.find((ins) => ins.action === 'fill');
+    const clippedFillPts = collectPathLineTos((clippedFill!.data as { path?: PathLike })?.path);
+    expect(clippedFillPts.length).toBeGreaterThanOrEqual(16);
+    const clippedStroke = coneClipped.context.instructions.find((ins) => ins.action === 'stroke');
+    const clippedPath = (clippedStroke!.data as { path?: PathLike })?.path;
+    const clippedEnds = collectPathLineTos(clippedPath);
+    expect(clippedEnds).toHaveLength(2);
+    const unclippedMaxDist = Math.max(...rayEndpoints.map(([rx, ry]) => Math.hypot(rx - oxPx, ry - oyPx)));
+    const clippedMaxDist = Math.max(...clippedEnds.map(([rx, ry]) => Math.hypot(rx - oxPx, ry - oyPx)));
+    const clippedWedgeMaxDist = Math.max(...clippedFillPts.map(([rx, ry]) => Math.hypot(rx - oxPx, ry - oyPx)));
+    expect(clippedMaxDist).toBeLessThan(unclippedMaxDist * 0.5);
+    expect(clippedWedgeMaxDist).toBeLessThan(unclippedMaxDist * 0.5);
 
     // Shield Relay link tether + hexagonal aura ring
     for (const reducedFlash of [false, true]) {
@@ -618,23 +824,28 @@ describe('Core V2 Stage Hazard & Enemy Status VFX (D-002, D-048)', () => {
       expect(searchGfx.blendMode).toBe('add');
 
       const world = createWorldState(createV07WorldInit({ seed: 9, sectorId, weapons: ['wpn_flamer', null] }));
-      // Spawn one of each new hazard kind + a Shield Relay pair
+      // Spawn one of each new hazard kind + a Shield Relay pair + authoritative searchlight spot progress
       for (const kind of V8_STAGE_HAZARD_KINDS) {
         const hIdx = allocHazard(world);
         Object.assign(world.pools.hazards[hIdx]!, {
           active: true,
           kind,
           x: 135 * F,
-          y: 120 * F,
-          radiusFx: 32 * F,
+          y: kind === 'searchlight_cone' ? 80 * F : 120 * F,
+          radiusFx: kind === 'searchlight_cone' ? 220 * F : 32 * F,
           halfWFx: 16 * F,
-          halfHFx: 40 * F,
+          halfHFx: kind === 'solid_wall' ? 8 * F : 40 * F,
+          angleAng: kind === 'searchlight_cone' ? 256 : 0,
+          forceFx: kind === 'searchlight_cone' ? 64 : 0,
           remainingTicks: 30,
           maxTicks: 60,
           telegraphTicks: 0,
           shape: 'rect',
         });
       }
+      world.players[0]!.x = 135 * F;
+      world.players[0]!.y = 200 * F;
+      world.stageMech.searchlightSpotTicks[0] = 24;
       const pIdx = allocEnemy(world);
       const tIdx = allocEnemy(world);
       const proj = world.pools.enemies[pIdx]!;
@@ -653,8 +864,10 @@ describe('Core V2 Stage Hazard & Enemy Status VFX (D-002, D-048)', () => {
       paint(renderer, world, 1);
       const flakGfx = l5.getChildByLabel('L5_flak') as Graphics;
       expect(collectDrawStyles(flakGfx).length).toBeGreaterThan(10);
-      expect(collectDrawStyles(searchGfx).length).toBeGreaterThan(2);
-      for (const st of [...collectDrawStyles(flakGfx), ...collectDrawStyles(searchGfx)]) {
+      const liveSearchStyles = collectDrawStyles(searchGfx);
+      expect(liveSearchStyles.length).toBeGreaterThan(2);
+      expect(liveSearchStyles[0]).toMatchObject({ action: 'fill', color: STAGE_HAZARD_PALETTE.searchlightLock });
+      for (const st of [...collectDrawStyles(flakGfx), ...liveSearchStyles]) {
         assertZeroForbiddenMagenta(st.color, 'live L5 stage hazard');
       }
     } finally {

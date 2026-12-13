@@ -27,8 +27,8 @@ import {
   isPointInsideSearchlightCone,
   isV8StageHazardKind,
   SlagFragments,
+  type SearchlightOccluderBox,
   type SubsurfaceCueMode,
-  type V8HazardZoneRead,
 } from './hazardCues';
 import { DreadnoughtWake } from './bossVisualsCore/dreadnoughtWake';
 import {
@@ -806,18 +806,13 @@ export interface V8EnemyPartRead {
   readonly bossPresence?: number;
   /** Articulated joint/facing angle (`0..1023`). */
   readonly poseAngle1024?: number;
-  /** Redirected damage owner UID (`-1` = self). */
-  readonly damageOwnerUid?: number;
   /** Regular enemy submerged state (`0=surface`, `1=submerged`, `2=surfacing_telegraph`). */
   readonly submergedState?: number;
   /** Shield Relay projector UID shielding this unit (`-1` = none). */
   readonly shieldedByUid?: number;
-  /** Sweeping searchlight heading (`0..1023`). */
-  readonly coneAngle1024?: number;
 }
 
 export interface V8BossRuntimeRead {
-  readonly bossPresence?: number;
   readonly formIndex?: number;
   readonly formCount?: number;
   readonly phaseTicks?: number;
@@ -833,16 +828,20 @@ export interface V8BossRuntimeRead {
 
 /**
  * Resolve an overlay sprite's atlas frame & runtime rotation (D-081):
- * when `o.dir16Base` is set, looks up pre-lit `${dir16Base}_d${dd}` via `v8DirIndex(16, rotation ?? 0)`
+ * when `o.dir16Base` or `o.dir8Base` is set, looks up pre-lit `${base}_d${dd}` via `v8DirIndex(16 | 8, rotation ?? 0)`
  * and draws at `rotation = 0` to preserve NW key light; falls back to `o.id` + `rotation` when absent.
  */
 export function resolveBossOverlaySpriteFrame(
   atlas: { has(id: string): boolean },
-  o: Readonly<Pick<BossOverlaySprite, 'id' | 'rotation' | 'dir16Base'>>,
+  o: Readonly<Pick<BossOverlaySprite, 'id' | 'rotation' | 'dir16Base' | 'dir8Base'>>,
 ): { readonly id: SpriteId; readonly rotation: number } | null {
   const rawRot = o.rotation ?? 0;
   if (o.dir16Base) {
     const dirId = `${o.dir16Base}_d${v8Frame(v8DirIndex(16, rawRot))}` as SpriteId;
+    if (atlas.has(dirId)) return { id: dirId, rotation: 0 };
+  }
+  if (o.dir8Base) {
+    const dirId = `${o.dir8Base}_d${v8Frame(v8DirIndex(8, rawRot))}` as SpriteId;
     if (atlas.has(dirId)) return { id: dirId, rotation: 0 };
   }
   if (atlas.has(o.id)) return { id: o.id, rotation: rawRot };
@@ -858,14 +857,13 @@ export function resolveSubsurfaceCueMode(sectorId: string): SubsurfaceCueMode {
 
 /**
  * Determine boss hull presence (`0=live`, `1=hidden`, `2=warning`, `3=submerged`) from optional
- * v8 runtime/part presence fields without hiding live bosses that have no v8 presence tags.
+ * v8 part presence fields without hiding live bosses that have no v8 presence tags.
  */
 export function resolveBossHullPresence(
-  boss: Readonly<WorldState['boss']> & V8BossRuntimeRead,
+  _boss: Readonly<WorldState['boss']> & V8BossRuntimeRead,
   spec: BossVisualSpec,
   parts: ReadonlyMap<string, Readonly<EnemySlot>>,
 ): number {
-  if (boss.bossPresence !== undefined && boss.bossPresence !== 0) return boss.bossPresence;
   let coreCount = 0;
   let coreHidden = 0;
   let coreSubmerged = 0;
@@ -4418,7 +4416,21 @@ export class PixiRenderer {
       }
       return [dx, dy, ang] as const;
     },
+    trailPose: (sampleOffset, out) => {
+      const b = this.v8BossOverlayRead;
+      if (!b || !b.trailXFx || !b.trailYFx) return false;
+      const n = Math.min(b.trailXFx.length, b.trailYFx.length);
+      if (n <= 0 || !Number.isFinite(sampleOffset)) return false;
+      const k = Math.trunc(sampleOffset);
+      if (k < 0 || k >= n) return false;
+      const head = (((b.trailHead ?? 0) % n) + n) % n;
+      const idx = (((head - k) % n) + n) % n;
+      out[0] = (b.trailXFx[idx]! - this.bossOverlayOriginFx[0]) / FX_SCALE;
+      out[1] = (b.trailYFx[idx]! - this.bossOverlayOriginFx[1]) / FX_SCALE;
+      return true;
+    },
   };
+  private readonly solidWallScratch: SearchlightOccluderBox[] = [];
   private readonly v8BodyPoseScratch: readonly [number, number, number][] = [
     [0, 0, 0],
     [0, 0, 0],
@@ -5454,6 +5466,12 @@ export class PixiRenderer {
     // 2. v0.4 Boss Hazard Renderers (`mortar_zone`, `slag_pool`, `cryo_zone`) on shaken L5 (under L6 bullets!)
     const reducedMotion = this.settings.screenShake !== 'full';
     this.slagFragments.draw(g, world.tick, reducedMotion);
+    this.solidWallScratch.length = 0;
+    for (const h of world.pools.hazards) {
+      if (h.active && h.kind === 'solid_wall' && h.telegraphTicks <= 0) {
+        this.solidWallScratch.push(h);
+      }
+    }
     for (const h of world.pools.hazards) {
       if (!h.active) continue;
       if (h.kind === 'mortar_zone' || h.kind === 'slag_pool') {
@@ -5526,18 +5544,37 @@ export class PixiRenderer {
           }
           g.stroke({ width: RENDER_SCALE, color: RUNTIME_COLORS.cryoRing.color, alpha: 0.62 * fade });
         }
-      } else if ((h.kind as string) === 'searchlight_cone') {
-        const hRead = h as unknown as Readonly<V8HazardZoneRead>;
-        let pilotLocked = false;
-        for (const p of world.players) {
-          if (isDrawnPilot(p) && isPointInsideSearchlightCone(hRead, p.x, p.y)) {
-            pilotLocked = true;
-            break;
+      } else if (h.kind === 'searchlight_cone') {
+        let lockTicks = 30;
+        if (h.ownerUid >= 0) {
+          for (const en of world.pools.enemies) {
+            if (en.active && en.uid === h.ownerUid) {
+              const def = en.enemyId ? CONTENT_REGISTRY.enemies[en.enemyId] : undefined;
+              if (def?.searchlight) lockTicks = Math.max(1, def.searchlight.lockTicks);
+              break;
+            }
           }
         }
-        drawSearchlightCone(this.searchlightGraphics, hRead, world.tick, this.settings.reducedFlash, pilotLocked);
+        let lockProgressBps = 0;
+        const spotTicksArr = world.stageMech.searchlightSpotTicks;
+        for (const p of world.players) {
+          if (!isDrawnPilot(p) || !isPointInsideSearchlightCone(h, p.x, p.y)) continue;
+          const spotTicks = spotTicksArr[p.pilot] ?? 0;
+          if (spotTicks > 0) {
+            const bps = Math.min(10_000, Math.round((spotTicks / lockTicks) * 10_000));
+            if (bps > lockProgressBps) lockProgressBps = bps;
+          }
+        }
+        drawSearchlightCone(
+          this.searchlightGraphics,
+          h,
+          world.tick,
+          this.settings.reducedFlash,
+          lockProgressBps,
+          this.solidWallScratch,
+        );
       } else if (isV8StageHazardKind(h.kind)) {
-        drawStageHazard(g, h as unknown as Readonly<V8HazardZoneRead>, world.tick, pulse, reducedMotion, this.settings.reducedFlash);
+        drawStageHazard(g, h, world.tick, pulse, reducedMotion, this.settings.reducedFlash);
       }
     }
 
@@ -7428,12 +7465,6 @@ export class PixiRenderer {
     const g = this.hudGraphics;
     pool.begin();
     g.clear();
-    // Multi-form boss HP segments strictly inside the existing slim D-045 top boss bar band (zero added bar height)
-    const hudBoss = frame.world.boss as Readonly<WorldState['boss']> & V8BossRuntimeRead;
-    if (hudBoss.active && !hudBoss.defeated && !hudBoss.timedOut && (hudBoss.formCount ?? 1) > 1) {
-      const hpFrac = hudBoss.coreMaxHpSub > 0 ? hudBoss.coreHpSub / hudBoss.coreMaxHpSub : 1;
-      drawBossFormPips(g, hudBoss.formIndex ?? 0, hudBoss.formCount ?? 1, hpFrac, this.settings.reducedFlash, this.vfx.vfxTick);
-    }
     for (const r of this.vfx.rings) {
       if (!r.active || r.kind !== 'shatter') continue;
       const { radius, alpha: ra } = VfxSystem.ringState(r);
