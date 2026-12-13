@@ -120,8 +120,8 @@ function debriefFixture(patch: Partial<DebriefSummarySnapshot> = {}): DebriefSum
 function unlockedProfile(patch: Partial<ProfileSaveV4> = {}): ProfileSaveV4 {
   return {
     ...createHudFixture().profileV4,
-    reachedBossIds: ['boss_s1_colossus', 'boss_s4_twin_leviathan', 'boss_s5_cryo_carrier'],
-    clearedBossIds: ['boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s4_twin_leviathan', 'boss_s6_otakebi'],
+    reachedBossIds: ['boss_s1_colossus', 'boss_s4_twin_leviathan', 'boss_s5_cryo_carrier', 'boss_s10_crimson_sovereign'],
+    clearedBossIds: ['boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s4_twin_leviathan', 'boss_s6_otakebi', 'boss_s10_crimson_sovereign'],
     ...patch,
   };
 }

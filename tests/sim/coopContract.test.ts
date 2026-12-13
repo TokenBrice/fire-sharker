@@ -1190,11 +1190,12 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
 
     const soloHp = bossPartMaxHpSum(solo);
     const coopHp = bossPartMaxHpSum(coop);
-    expect(soloHp).toBe(680_000);
-    expect(coopHp).toBe(1_224_000);
+    // Sector 1 applies `bossHpMultBps = 9_200` (0.92×): solo 680_000 → 625_600, co-op 1.8× → 1_126_080.
+    expect(soloHp).toBe(625_600);
+    expect(coopHp).toBe(1_126_080);
     expect(coopHp).toBe(scaleBps(soloHp, COOP_BOSS_HP_SCALE_BPS));
-    expect(solo.boss.coreMaxHpSub).toBe(420_000);
-    expect(coop.boss.coreMaxHpSub).toBe(756_000);
+    expect(solo.boss.coreMaxHpSub).toBe(386_400);
+    expect(coop.boss.coreMaxHpSub).toBe(695_520);
     // The smart-bomb budget is never co-op scaled (only boss HP is).
     expect(coop.boss.bombDamageCapSub).toBe(solo.boss.bombDamageCapSub);
 

@@ -1086,7 +1086,7 @@ describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
     }
   });
 
-  it('Threat 1–5 is gated behind a Sector 6 clear; Arcade Pure toggles through the action and hides nothing else', () => {
+  it('Threat 1–5 is gated behind a Sector 10 clear; Arcade Pure toggles through the action and hides nothing else', () => {
     const actions = mockActions();
     const c = mount(createElement(WeaponSelectOverlay, { snapshot: createHudFixture(), actions }));
     for (let rank = 1; rank <= 5; rank++) {
@@ -1311,7 +1311,18 @@ function bob(el: HTMLElement): string {
 /** A profile with every Core boss cleared (Threat unlocked, Drop-In Acts II/III open). */
 function unlockedProfile(opts: { readonly reached?: readonly BossId[]; readonly cleared?: readonly BossId[] } = {}): ProfileSaveV4 {
   const base = createHudFixture().profileV4;
-  const cleared = opts.cleared ?? ['boss_s1_colossus', 'boss_s2_dreadnought', 'boss_s3_rail_fortress', 'boss_s4_twin_leviathan', 'boss_s5_cryo_carrier', 'boss_s6_otakebi'];
+  const cleared = opts.cleared ?? [
+    'boss_s1_colossus',
+    'boss_s2_dreadnought',
+    'boss_s3_rail_fortress',
+    'boss_s4_twin_leviathan',
+    'boss_s5_cryo_carrier',
+    'boss_s6_otakebi',
+    'boss_s7_magma_behemoth',
+    'boss_s8_storm_kraken',
+    'boss_s9_aegis_monolith',
+    'boss_s10_crimson_sovereign',
+  ];
   return { ...base, clearedBossIds: [...cleared], reachedBossIds: [...(opts.reached ?? cleared), ...cleared] };
 }
 

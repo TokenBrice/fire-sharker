@@ -135,6 +135,13 @@ function makeWorld(opts: WorldOpts = {}): WorldState {
 function registryWithBoss(bossDef: BossDef): ContentRegistry {
   return {
     ...CONTENT_REGISTRY,
+    sectors: {
+      ...CONTENT_REGISTRY.sectors,
+      sec_1_emerald_foothills: {
+        ...CONTENT_REGISTRY.sectors.sec_1_emerald_foothills,
+        bossHpMultBps: 10_000,
+      },
+    } as ContentRegistry['sectors'],
     bosses: {
       ...CONTENT_REGISTRY.bosses,
       [bossDef.id]: bossDef,

@@ -119,6 +119,10 @@ const ALL_BOSSES = [
   'boss_s4_twin_leviathan',
   'boss_s5_cryo_carrier',
   'boss_s6_otakebi',
+  'boss_s7_magma_behemoth',
+  'boss_s8_storm_kraken',
+  'boss_s9_aegis_monolith',
+  'boss_s10_crimson_sovereign',
 ] as const;
 
 /** Every Flight Deck gate open + a saved Boss Practice build for the Fire Shark. */

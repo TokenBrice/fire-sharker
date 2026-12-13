@@ -611,7 +611,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
   it('gates open with boss clears: Threat 3, Drop-In Act III and Boss Practice launch through the public action', async () => {
     const c = await bootFresh({ disableRenderer: true, storage: memStorage() });
-    await dbg().setProfileV4({ clearedBossIds: ['boss_s4_twin_leviathan', 'boss_s6_otakebi'], reachedBossIds: ['boss_s4_twin_leviathan'] });
+    await dbg().setProfileV4({ clearedBossIds: ['boss_s4_twin_leviathan', 'boss_s6_otakebi', 'boss_s10_crimson_sovereign'], reachedBossIds: ['boss_s4_twin_leviathan'] });
     const threat = await launch(c, { mode: 'solo', weapons: ['wpn_beam', null], threatRank: 3, seed: 1 });
     expect(threat.rules.threatRank).toBe(3);
     expect(threat.rules.sortieMultCapBps).toBeGreaterThanOrEqual(30_000);
