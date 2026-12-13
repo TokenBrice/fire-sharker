@@ -310,7 +310,11 @@ describe('Trophy Boon table', () => {
     for (const id of TROPHY_BOON_ORDER) {
       const def = TROPHY_BOONS[id];
       expect(def.id, id).toBe(id);
-      expect(def.overclockValue, id).toBeGreaterThanOrEqual(def.value);
+      if (def.effect === 'thermal_slow') {
+        expect(def.overclockValue, id).toBeLessThan(def.value);
+      } else {
+        expect(def.overclockValue, id).toBeGreaterThan(def.value);
+      }
       expect(def.sourceBossIds.length, id).toBeGreaterThan(0);
     }
   });
