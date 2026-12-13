@@ -3,6 +3,8 @@
 import { useTouchLayout } from '../useTouchLayout';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import type { WeaponId } from '@content/types';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { CLASSIC_SECTOR_ORDER } from '@content/classic';
 import { cx } from '../kit';
 
 // Static string-literal `new URL(..., import.meta.url).href` calls so Vite bundles & hashes every PNG cleanly!
@@ -244,7 +246,10 @@ export function V8AttractScreen({ onDismiss }: V8AttractScreenProps) {
         <div className="fs-v8-attract-bottom">
           <V8PressStartPrompt testId="v8-attract-press-start" />
           <span className="fs-v8-attract-hint">{touch ? 'TAP TO START' : 'ENTER · SPACE · CLICK OR GAMEPAD A'}</span>
-          <span className="fs-v8-attract-meta">1P SOLO · 2P CO-OP<span> · </span>6-SECTOR &amp; CLASSIC 10-STAGE</span>
+          <span className="fs-v8-attract-meta">
+            1P SOLO · 2P CO-OP<span> · </span>
+            {CONTENT_REGISTRY.sectorOrder.length}-SECTOR &amp; CLASSIC {CLASSIC_SECTOR_ORDER.length}-STAGE
+          </span>
         </div>
       </div>
     </div>

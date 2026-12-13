@@ -2,7 +2,7 @@
 //
 //   top      : FIRE SHARKER marquee · 30-badge Threat counter · [notice ✕] [OPTIONS] [CONTROLS]
 //   mode     : [ 1P SOLO | 2P CO-OP ] · [ CAMPAIGN | DROP-IN | BOSS PRACTICE ]
-//   campaign : [ FIRE SHARKER 6 SECTORS | CLASSIC 10-STAGE ]
+//   campaign : [ FIRE SHARKER 10 SECTORS | CLASSIC 10-STAGE ]
 //   submode  : [ARCADE PURE] + Threat 0–5 (gated) | Drop-In Acts (clearedBossIds) |
 //              Boss Practice ◂boss▸ ◂phase▸ [MY LAST BUILD] — plus the Doctrine Kit selector (3 per plane)
 //   deck     : 5 aircraft cards (socket-less ShipSchematic + live pattern + hitbox/speed/shield/bombs +
@@ -16,6 +16,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { GameActions, HudSnapshot } from '@app/hudStore';
 import type { BossId, WeaponId } from '@content/types';
+import { CONTENT_REGISTRY } from '@content/registry';
+import { CLASSIC_SECTOR_ORDER } from '@content/classic';
 import { STRINGS_EN } from '@content/strings.en';
 import { THREAT_RANKS } from '@content/threatRanks';
 import { WEAPON_PLANES, WEAPON_PLANE_ORDER } from '@content/weaponPlanes';
@@ -637,24 +639,26 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
                   actions.setCampaignMode('core');
                 }}
               >
-                FIRE SHARKER · 10 SECTORS
+                FIRE SHARKER · {CONTENT_REGISTRY.sectorOrder.length} SECTORS
               </NavButton>
               <NavButton
                 nav={itemNav('campaign:classic')}
                 pressed={campaignMode === 'classic'}
                 className={cx('fs-sortie-pill fs-campaign-pill is-classic', campaignMode === 'classic' && 'is-active')}
                 testId="campaign-mode-classic"
-                ariaLabel="Classic 10-Stage Campaign"
+                ariaLabel={`Classic ${CLASSIC_SECTOR_ORDER.length}-Stage Campaign`}
                 onActivate={() => {
                   cue('ui_confirm');
                   actions.setCampaignMode('classic');
                   if (kind === 'drop_in') setKind('campaign');
                 }}
               >
-                CLASSIC · 10 STAGES
+                CLASSIC · {CLASSIC_SECTOR_ORDER.length} STAGES
               </NavButton>
             </div>
-            {kind === 'drop_in' && <span className="fs-fd-hint">DROP-IN FLIES THE 10-SECTOR CAMPAIGN</span>}
+            {kind === 'drop_in' && (
+              <span className="fs-fd-hint">DROP-IN FLIES THE {CONTENT_REGISTRY.sectorOrder.length}-SECTOR CAMPAIGN</span>
+            )}
           </div>
 
           <div className="fs-fd-row fs-sortie-sub" data-testid={`sortie-sub-${kind}`} role="group" aria-label="Sortie options">
@@ -675,7 +679,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
 
             {kind === 'campaign' && !showThreatPicker && (
               <span className="fs-sortie-sub-info fs-threat-locked" data-testid="threat-rank-info">
-                <Icon name="lock" size={12} /> CLEAR CORE S10 FOR THREAT 1–5
+                <Icon name="lock" size={12} /> CLEAR CORE S{CONTENT_REGISTRY.sectorOrder.length} FOR THREAT 1–5
               </span>
             )}
             {kind === 'campaign' && showThreatPicker && (
@@ -903,7 +907,10 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
               <span>{WEAPON_PLANES[p1Weapon].ruleTitle.toUpperCase()}</span>
               <span className="fs-v8-launch-sep">·</span>
               <span>
-                {campaignMode === 'classic' ? 'CLASSIC 10 STAGES' : '6 SECTORS'} ·{' '}
+                {campaignMode === 'classic'
+                  ? `CLASSIC ${CLASSIC_SECTOR_ORDER.length} STAGES`
+                  : `${CONTENT_REGISTRY.sectorOrder.length} SECTORS`}{' '}
+                ·{' '}
                 {arcadePure ? 'ARCADE PURE' : kind === 'campaign' ? `THREAT T${threatRank}` : kind.replace('_', ' ').toUpperCase()}
               </span>
             </span>

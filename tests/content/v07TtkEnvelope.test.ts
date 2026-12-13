@@ -420,11 +420,11 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
     }
   });
 
-  it('Core S1–S10 effective Refit boss HP climbs strictly 6_800 → 21_216', () => {
+  it('Core S1–S10 effective Refit boss HP climbs strictly 6_256 → 21_216', () => {
     const core = ALL_V07_SECTOR_BOSS_CELLS.slice(0, 10);
-    expect(core.map((s) => s.bossHpMultBps)).toEqual([10_000, 9_400, 9_100, 8_800, 8_300, 7_500, 7_400, 7_200, 7_000, 6_800]);
+    expect(core.map((s) => s.bossHpMultBps)).toEqual([9_200, 9_400, 9_100, 8_800, 8_300, 7_500, 7_400, 7_200, 7_000, 6_800]);
     const ladder = core.map(effectiveRefitHp);
-    const expected = [6_800, 9_776, 13_104, 14_256, 16_932, 18_600, 19_536, 20_160, 20_720, 21_216];
+    const expected = [6_256, 9_776, 13_104, 14_256, 16_932, 18_600, 19_536, 20_160, 20_720, 21_216];
     ladder.forEach((hp, i) => expect(hp, core[i]!.sectorId).toBeCloseTo(expected[i]!, 6));
     for (let i = 1; i < ladder.length; i++) expect(ladder[i]!).toBeGreaterThan(ladder[i - 1]!);
   });

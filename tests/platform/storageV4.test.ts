@@ -24,6 +24,7 @@ import type {
   UserSettingsSave,
   V4UpgradeNoticeKind,
 } from '../../src/content/saveTypes';
+import { isThreatRankSelectionUnlocked } from '../../src/content/profileAccess';
 import { V07_SIM_SCHEMA_VERSION } from '../../src/content/v07SimTypes';
 import type { CampaignSectorId } from '../../src/content/types';
 import { TauriStoreCommands, type TauriCoreBridge } from '../../src/platform/tauriBridge';
@@ -525,7 +526,48 @@ describe('extractProfileV4FromLegacy — pure V1/V2/V3/V4 → ProfileSaveV4', ()
     for (const key of ['mirrorRanks', 'salvage', 'unlockedLiveries', 'equippedLiveries', 'contracts', 'unlockedAirframes', 'unlockedBossPractice', 'threatRankUnlocked', 'maxThreatCleared']) {
       expect(p).not.toHaveProperty(key);
     }
-    expect(Object.keys(p).sort()).toEqual([...PROFILE_KEYS].sort());
+    expect(Object.keys(p).sort()).toEqual([...PROFILE_KEYS, 'legacyThreatUnlocked'].sort());
+    expect((p as { legacyThreatUnlocked?: boolean }).legacyThreatUnlocked).toBe(true);
+    expect(isThreatRankSelectionUnlocked(p)).toBe(true);
+  });
+
+  it('4b. Threat unlock parity: fresh S6 clear stays locked, migrated legacy S6 unlocks via persisted flag, fresh S10 unlocks', () => {
+    // Fresh profile settling Core S6 does NOT unlock Threat Ranks.
+    const freshAfterS6 = settleRunIntoProfileV4(
+      createDefaultProfileV4('2026-12-08T10:00:00.000Z'),
+      makeSettlement('fresh-s6-run', {
+        sectorReached: 6,
+        reachedBossIds: ['boss_s6_otakebi'],
+        clearedBossIds: ['boss_s6_otakebi'],
+      }),
+      '2026-12-08T10:05:00.000Z',
+    );
+    expect(freshAfterS6.clearedBossIds).toContain('boss_s6_otakebi');
+    expect((freshAfterS6 as { legacyThreatUnlocked?: boolean }).legacyThreatUnlocked).toBeUndefined();
+    expect(isThreatRankSelectionUnlocked(freshAfterS6)).toBe(false);
+
+    // Pre-expansion legacy V3 save with S6 cleared migrates with `legacyThreatUnlocked: true`,
+    // survives JSON export/import and V4 normalization, and DOES unlock Threat Ranks.
+    const migratedLegacy = extractProfileV4FromLegacy(buildV3SquadronSave()).profile;
+    expect((migratedLegacy as { legacyThreatUnlocked?: boolean }).legacyThreatUnlocked).toBe(true);
+    expect(isThreatRankSelectionUnlocked(migratedLegacy)).toBe(true);
+    const roundTripped = importProfileJsonV4(exportProfileJsonV4(migratedLegacy));
+    expect(roundTripped).not.toBeNull();
+    expect((roundTripped as { legacyThreatUnlocked?: boolean }).legacyThreatUnlocked).toBe(true);
+    expect(isThreatRankSelectionUnlocked(roundTripped!)).toBe(true);
+
+    // Fresh profile settling Core S10 DOES unlock Threat Ranks.
+    const freshAfterS10 = settleRunIntoProfileV4(
+      freshAfterS6,
+      makeSettlement('fresh-s10-run', {
+        sectorReached: 10,
+        reachedBossIds: ['boss_s10_crimson_sovereign'],
+        clearedBossIds: ['boss_s10_crimson_sovereign'],
+      }),
+      '2026-12-08T10:30:00.000Z',
+    );
+    expect(freshAfterS10.clearedBossIds).toContain('boss_s10_crimson_sovereign');
+    expect(isThreatRankSelectionUnlocked(freshAfterS10)).toBe(true);
   });
 
   it('5. v0.4 V3 variant → V4: wpn_rail loadouts map, retired mirror_dual_hardpoint is dropped without crashing, Threat 5 grandfathers', () => {

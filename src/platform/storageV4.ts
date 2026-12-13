@@ -148,6 +148,8 @@ interface LegacySquadronSaveLike {
   readonly maxThreatClearedByPlane?: unknown;
   readonly practiceSnapshots?: unknown;
   readonly highScores?: unknown;
+  /** Persisted migration flag set when a pre-expansion legacy save had cleared Core S6 (`boss_s6_otakebi`). */
+  readonly legacyThreatUnlocked?: unknown;
 }
 
 /** `PilotLoadout` / `PilotLoadoutV3` as persisted by legacy builds (could still carry `'wpn_rail'`). */
@@ -647,6 +649,7 @@ export function extractProfileV4FromLegacy(raw: unknown, nowIso: string = new Da
   let lastCampaignMode: V07CampaignMode = base.lastCampaignMode;
   let arcadePureDefault = base.arcadePureDefault;
   let bestSectorTicks: Readonly<Partial<Record<CampaignSectorId, number>>>;
+  let legacyThreatUnlocked = false;
   const stats = migrateStatsV4(rec.stats);
 
   if (version === PROFILE_SAVE_SCHEMA_VERSION) {
@@ -669,6 +672,7 @@ export function extractProfileV4FromLegacy(raw: unknown, nowIso: string = new Da
     lastCampaignMode = rec.lastCampaignMode === 'classic' ? 'classic' : 'core';
     arcadePureDefault = boolOr(rec.arcadePureDefault, base.arcadePureDefault);
     bestSectorTicks = migrateBestSectorTicksV4(rec.bestSectorTicks);
+    legacyThreatUnlocked = rec.legacyThreatUnlocked === true;
   } else {
     // Legacy V1 / V2 / V3: read only what survives the v0.7 pure-arcade reset.
     const p1 = legacyLoadoutWeapon(rec.p1Loadout);
@@ -689,6 +693,10 @@ export function extractProfileV4FromLegacy(raw: unknown, nowIso: string = new Da
     }
     maxThreatClearedByPlane = createDefaultThreatByPlane();
     const legacyThreat = clampInt(rec.maxThreatCleared, 0, MAX_THREAT_RANK_V4, 0);
+    if (cleared.includes('boss_s6_otakebi')) {
+      // Pre-expansion 6-sector saves that beat Core S6 stay grandfathered for Threat Rank selection.
+      legacyThreatUnlocked = true;
+    }
     if ((cleared.includes('boss_s10_crimson_sovereign') || cleared.includes('boss_s6_otakebi')) && legacyThreat > 0) {
       // Grandfathering rule (plan §3.3): a legacy Threat clear is attributed to the last P1 plane.
       maxThreatClearedByPlane = { ...maxThreatClearedByPlane, [lastP1Weapon]: legacyThreat };
@@ -718,7 +726,7 @@ export function extractProfileV4FromLegacy(raw: unknown, nowIso: string = new Da
   }
   const settledRunIds = Array.isArray(rec.settledRunIds) ? uniqueStrings(rec.settledRunIds).slice(-MAX_SETTLED_RUN_IDS_V4) : [];
 
-  const profile: ProfileSaveV4 = {
+  const baseProfile: ProfileSaveV4 = {
     schemaVersion: PROFILE_SAVE_SCHEMA_VERSION,
     updatedAtIso,
     writerBuild: PROFILE_WRITER_BUILD,
@@ -738,6 +746,11 @@ export function extractProfileV4FromLegacy(raw: unknown, nowIso: string = new Da
     settings: migrateSettingsV4(rec.settings, issue),
     stats,
   };
+  const profile: ProfileSaveV4 = (
+    legacyThreatUnlocked
+      ? { ...baseProfile, legacyThreatUnlocked: true }
+      : baseProfile
+  ) as ProfileSaveV4;
   if (version === PROFILE_SAVE_SCHEMA_VERSION) {
     return { profile, sourceVersion: PROFILE_SAVE_SCHEMA_VERSION, warnings };
   }
@@ -870,7 +883,10 @@ function mergeThreatByPlane(a: MaxThreatClearedByPlane, b: MaxThreatClearedByPla
 export function mergeProfilesV4(stored: ProfileSaveV4, caller: ProfileSaveV4): ProfileSaveV4 {
   const highScores = new Map<string, HighScoreEntryV4>();
   for (const e of [...stored.highScores, ...caller.highScores]) highScores.set(`${e.atIso}|${e.score}|${e.sector}|${e.weaponId}`, e);
-  return {
+  const legacyThreatUnlocked =
+    (stored as { readonly legacyThreatUnlocked?: boolean }).legacyThreatUnlocked === true ||
+    (caller as { readonly legacyThreatUnlocked?: boolean }).legacyThreatUnlocked === true;
+  const merged: ProfileSaveV4 = {
     ...stored,
     updatedAtIso: caller.updatedAtIso > stored.updatedAtIso ? caller.updatedAtIso : stored.updatedAtIso,
     lastP1Weapon: caller.lastP1Weapon,
@@ -889,6 +905,7 @@ export function mergeProfilesV4(stored: ProfileSaveV4, caller: ProfileSaveV4): P
     settings: caller.settings,
     stats: mergeStatsV4(stored.stats, caller.stats),
   };
+  return (legacyThreatUnlocked ? { ...merged, legacyThreatUnlocked: true } : merged) as ProfileSaveV4;
 }
 
 function appendSettledRunIdsV4(base: readonly string[], incoming: readonly string[]): string[] {

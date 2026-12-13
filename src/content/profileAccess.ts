@@ -6,19 +6,21 @@
 //   - Boss Practice roster   ← `reachedBossIds`, exactly `unlockRules.applyMilestoneUnlocks` (every
 //                               `storageV4` write path unions `clearedBossIds` into `reachedBossIds`,
 //                               so a Campaign clear is always reachable too).
-//   - Drop-In Acts           ← `clearedBossIds` (Campaign-only clears): S2 → Act II, S4 → Act III.
-//   - Threat Rank selection  ← `clearedBossIds ∋ boss_s6_otakebi`: ONE gate that unlocks every rank
-//                               0..5 at once — exactly `unlockRules.BOSS_MILESTONES[*].defeat.unlockThreatRanks`
-//                               (S6 only) and the live Flight Deck, which renders all `THREAT_RANKS`
-//                               once unlocked. Per-plane clears are badge telemetry, never a gate.
+//   - Drop-In Acts           ← `clearedBossIds` (Campaign-only clears): S2 → Act II, S4 → Act III,
+//                               S6 → Act IV, S8 → Act V.
+//   - Threat Rank selection  ← `clearedBossIds ∋ boss_s10_crimson_sovereign` (or an explicit
+//                               persisted `legacyThreatUnlocked: true` flag from a pre-expansion
+//                               legacy save that cleared `boss_s6_otakebi`): ONE gate that unlocks
+//                               every rank 0..5 at once. Per-plane clears are badge telemetry, never a gate.
 //   - 30-badge Threat grid   ← `maxThreatClearedByPlane` (5 planes × ranks 0..5).
 //   - "My Last Build"        ← `practiceSnapshots[weaponId]`.
 //
 // `maxThreatClearedByPlane` keeps `storageV4.ts` semantics: an integer clamped to `0..5` whose fresh
 // default (`createDefaultThreatByPlane`) is `0` — there is NO `-1` / `null` "never cleared" sentinel.
-// `storageV4` only bumps the table when a full-campaign boss (`boss_s6_otakebi` / `boss_c10_mega_fortress`)
-// is cleared and guards its legacy grandfather on the same condition, so the badge grid is derived only
-// once such a clear is on record; a plane at the `0` floor then holds the Threat 0 badge.
+// `storageV4` only bumps the table when a full-campaign boss (`boss_s10_crimson_sovereign` /
+// `boss_c10_mega_fortress`) is cleared and guards its legacy grandfather on `legacyThreatUnlocked`,
+// so the badge grid is derived only once such a clear is on record; a plane at the `0` floor then
+// holds the Threat 0 badge.
 //
 // Pure deterministic TypeScript: zero `Math.*`, zero float literals, zero raw `/`, zero DOM/PixiJS,
 // zero imports of retired V1–V3 modules.
@@ -33,7 +35,10 @@ import { WEAPON_PLANE_ORDER } from './weaponPlanes';
 /** Profile fields the access rules read (a full `ProfileSaveV4` is always assignable). */
 export type ProfileAccessProfile = Readonly<
   Pick<ProfileSaveV4, 'reachedBossIds' | 'clearedBossIds' | 'maxThreatClearedByPlane' | 'practiceSnapshots'>
->;
+> & {
+  /** Persisted migration flag stamped by `storageV4` when a pre-expansion legacy save had cleared S6. */
+  readonly legacyThreatUnlocked?: boolean;
+};
 
 /* ------------------------------------------------------------------ */
 /* Boss → sector canon                                                 */
@@ -88,7 +93,7 @@ export const BOSS_TO_CORE_SECTOR: Readonly<Record<CoreBossId, SectorId>> = {
   boss_s10_crimson_sovereign: 'sec_10_apex_overlord',
 };
 
-/** Home stage of every boss in the game: the 6 Core bosses (above) + the 9 Classic bosses (`classic_s2..classic_s10`). */
+/** Home stage of every boss in the game: the 10 Core bosses (above) + the 9 Classic bosses (`classic_s2..classic_s10`). */
 export const BOSS_TO_CAMPAIGN_SECTOR: Readonly<Record<BossId, CampaignSectorId>> = {
   ...BOSS_TO_CORE_SECTOR,
   boss_c2_gantry: 'classic_s2',
@@ -163,15 +168,15 @@ export function getUnlockedDropInActs(profile: ProfileAccessProfile): readonly D
 /* Threat Rank selection (derived from `clearedBossIds`)               */
 /* ------------------------------------------------------------------ */
 
-/** Clearing Core S10 is the canonical Threat Rank gate; prior S6 full-campaign clears stay grandfathered. */
+/** Clearing Core S10 is the canonical Threat Rank gate; legacy pre-expansion saves that cleared S6 are grandfathered via `legacyThreatUnlocked`. */
 export const THREAT_RANK_UNLOCK_BOSS_ID: CoreBossId = 'boss_s10_crimson_sovereign';
 export const LEGACY_THREAT_RANK_UNLOCK_BOSS_ID: CoreBossId = 'boss_s6_otakebi';
 
-/** True iff Core S10 (or legacy 6-sector finale Core S6) has been cleared in Campaign. */
+/** True iff Core S10 has been cleared, OR a migrated legacy save holds `legacyThreatUnlocked` with S6 cleared. */
 export function isThreatRankSelectionUnlocked(profile: ProfileAccessProfile): boolean {
   return (
     profile.clearedBossIds.includes(THREAT_RANK_UNLOCK_BOSS_ID) ||
-    profile.clearedBossIds.includes(LEGACY_THREAT_RANK_UNLOCK_BOSS_ID)
+    (profile.legacyThreatUnlocked === true && profile.clearedBossIds.includes(LEGACY_THREAT_RANK_UNLOCK_BOSS_ID))
   );
 }
 
@@ -187,10 +192,9 @@ export function getMaxSelectableThreatRank(profile: ProfileAccessProfile): 0 | t
 /* 30-badge Threat grid (derived from `clearedBossIds` + `maxThreatClearedByPlane`) */
 /* ------------------------------------------------------------------ */
 
-/** Full-campaign bosses whose clear records a per-plane Threat clear (`storageV4` settlement + legacy S6 grandfather). */
+/** Full-campaign bosses whose clear records a per-plane Threat clear (`storageV4` settlement). */
 export const CAMPAIGN_FINAL_BOSS_ORDER: readonly BossId[] = [
   'boss_s10_crimson_sovereign',
-  'boss_s6_otakebi',
   'boss_c10_mega_fortress',
 ];
 
@@ -220,7 +224,7 @@ function hasThreatClearOnRecord(profile: ProfileAccessProfile): boolean {
   for (const bossId of CAMPAIGN_FINAL_BOSS_ORDER) {
     if (profile.clearedBossIds.includes(bossId)) return true;
   }
-  return false;
+  return profile.legacyThreatUnlocked === true && profile.clearedBossIds.includes(LEGACY_THREAT_RANK_UNLOCK_BOSS_ID);
 }
 
 /**

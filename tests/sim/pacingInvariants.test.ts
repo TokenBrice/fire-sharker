@@ -62,10 +62,10 @@ const EXPECTED_COMBAT_HP_SCALE: Readonly<Record<SectorId, number>> = {
   sec_4_scorched_dune: 9_500,
   sec_5_frostbound_perimeter: 11_000,
   sec_6_sky_citadel: 12_500,
-  sec_7_volcanic_caldera: 13_200,
-  sec_8_tempest_trench: 13_800,
-  sec_9_iron_bastion: 14_400,
-  sec_10_apex_overlord: 15_000,
+  sec_7_volcanic_caldera: 12_800,
+  sec_8_tempest_trench: 13_100,
+  sec_9_iron_bastion: 13_400,
+  sec_10_apex_overlord: 13_800,
 };
 
 const PAR_LEVEL_BY_SECTOR: Readonly<Record<SectorId, WeaponLevel>> = {
@@ -265,37 +265,39 @@ describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
           if (ev.isMiniBoss === true) miniBosses.push(ev);
         }
       }
-      expect(miniBosses, `${sector.id} has exactly 1 mini-boss`).toHaveLength(1);
-      const mb = miniBosses[0]!;
-      const def = ENEMIES[mb.enemyId];
-      const hpSub = scaleBps(def.maxHpSub, mb.hpScaleBps);
+      const expectedCount = sector.id === 'sec_10_apex_overlord' ? 2 : 1;
+      expect(miniBosses, `${sector.id} has expected mini-boss count (${expectedCount})`).toHaveLength(expectedCount);
+      for (const mb of miniBosses) {
+        const def = ENEMIES[mb.enemyId];
+        const hpSub = scaleBps(def.maxHpSub, mb.hpScaleBps);
 
-      // Compute par single-target DPS for Spread at sector par level (including armor reduction).
-      const tier = getWeaponTier(baseSpread, PAR_LEVEL_BY_SECTOR[sector.id]);
-      let perVolley = 0;
-      for (const em of tier.emitters) perVolley += em.damageSub * em.count;
-      const rawDpsSub = divTrunc(perVolley * TICK_HZ, tier.cooldownTicks);
-      const effDpsSub = scaleBps(rawDpsSub, 10_000 - def.armorBps);
-      const parTtkSec = hpSub / Math.max(1, effDpsSub);
-      expect(parTtkSec, `${sector.id} mini-boss ${mb.enemyId} par TTK=${parTtkSec.toFixed(1)}s <= 12s`).toBeLessThanOrEqual(12);
+        // Compute par single-target DPS for Spread at sector par level (including armor reduction).
+        const tier = getWeaponTier(baseSpread, PAR_LEVEL_BY_SECTOR[sector.id]);
+        let perVolley = 0;
+        for (const em of tier.emitters) perVolley += em.damageSub * em.count;
+        const rawDpsSub = divTrunc(perVolley * TICK_HZ, tier.cooldownTicks);
+        const effDpsSub = scaleBps(rawDpsSub, 10_000 - def.armorBps);
+        const parTtkSec = hpSub / Math.max(1, effDpsSub);
+        expect(parTtkSec, `${sector.id} mini-boss ${mb.enemyId} par TTK=${parTtkSec.toFixed(1)}s <= 12s`).toBeLessThanOrEqual(12);
 
-      // Verify timeline spawn sets 1.25x radius, 'large' explosion, and emits 'miniboss_warning'.
-      const world = createWorldFromV07Init(
-        createV07WorldInit({
-          seed: 123,
-          sectorId: sector.id,
-          weapons: ['wpn_spread', null],
-          startWeaponLevel: PAR_LEVEL_BY_SECTOR[sector.id],
-        }),
-      );
-      spawnEnemyFromEvent(world, mb, 0, CONTENT_REGISTRY);
-      const spawned = world.pools.enemies.find((e) => e.active && e.enemyId === mb.enemyId);
-      expect(spawned).toBeDefined();
-      // v0.8 D5: 1.25x body-contact radius; the shot radius never drops below it and otherwise follows the sprite.
-      expect(spawned!.bodyRadiusFx).toBe(scaleBps(def.hitboxRadiusFx, 12_500));
-      expect(spawned!.radiusFx).toBe(Math.max(def.shotHitRadiusFx ?? def.hitboxRadiusFx, scaleBps(def.hitboxRadiusFx, 12_500)));
-      expect(spawned!.explosionSize).toBe('large');
-      expect(getEvents(world.events).some((ev) => ev.type === 'miniboss_warning' && ev.kind === mb.enemyId)).toBe(true);
+        // Verify timeline spawn sets 1.25x radius, 'large' explosion, and emits 'miniboss_warning'.
+        const world = createWorldFromV07Init(
+          createV07WorldInit({
+            seed: 123,
+            sectorId: sector.id,
+            weapons: ['wpn_spread', null],
+            startWeaponLevel: PAR_LEVEL_BY_SECTOR[sector.id],
+          }),
+        );
+        spawnEnemyFromEvent(world, mb, 0, CONTENT_REGISTRY);
+        const spawned = world.pools.enemies.find((e) => e.active && e.enemyId === mb.enemyId);
+        expect(spawned).toBeDefined();
+        // v0.8 D5: 1.25x body-contact radius; the shot radius never drops below it and otherwise follows the sprite.
+        expect(spawned!.bodyRadiusFx).toBe(scaleBps(def.hitboxRadiusFx, 12_500));
+        expect(spawned!.radiusFx).toBe(Math.max(def.shotHitRadiusFx ?? def.hitboxRadiusFx, scaleBps(def.hitboxRadiusFx, 12_500)));
+        expect(spawned!.explosionSize).toBe('large');
+        expect(getEvents(world.events).some((ev) => ev.type === 'miniboss_warning' && ev.kind === mb.enemyId)).toBe(true);
+      }
     }
   });
 });

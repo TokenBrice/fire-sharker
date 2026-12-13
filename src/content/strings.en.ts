@@ -56,7 +56,7 @@ export const STRINGS_EN = {
     sec_7_volcanic_caldera: { name: 'Volcanic Caldera', desc: 'Sector 7. Act IV. Boss: S-7 Caldera Behemoth.' },
     sec_8_tempest_trench: { name: 'Tempest Trench', desc: 'Sector 8. Act IV. Boss: S-8 Tempest Supercarrier.' },
     sec_9_iron_bastion: { name: 'Iron Bastion', desc: 'Sector 9. Act V. Boss: S-9 Aegis Monolith.' },
-    sec_10_apex_overlord: { name: 'Stratosphere Command', desc: 'Sector 10. Act V Finale. Boss: S-10 Crimson Sovereign.' },
+    sec_10_apex_overlord: { name: 'Apex Overlord', desc: 'Sector 10. Act V Finale. Boss: S-10 Crimson Sovereign.' },
   } satisfies Record<SectorId, Entry>,
 
   bosses: {
@@ -380,8 +380,8 @@ export const STRINGS_EN = {
     sec_5_frostbound_perimeter: 'GLACIER COMMAND GUNSHIP',
     sec_6_sky_citadel: 'CITADEL AEGIS WING LEADER',
     sec_7_volcanic_caldera: 'CALDERA SIEGE GUNSHIP',
-    sec_8_tempest_trench: 'TEMPEST STORM GUNSHIP',
-    sec_9_iron_bastion: 'BASTION COMMAND FRIGATE',
+    sec_8_tempest_trench: 'TEMPEST FLAGSHIP CRUISER',
+    sec_9_iron_bastion: 'BASTION ARMORED RAIL TRAIN',
     sec_10_apex_overlord: 'SOVEREIGN ESCORT FRIGATE',
   } satisfies Record<SectorId, string>,
 };

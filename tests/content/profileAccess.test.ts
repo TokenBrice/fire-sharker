@@ -252,26 +252,44 @@ describe('v0.7 Phase 2B — Boss Practice derivation from reachedBossIds', () =>
 /* Threat Rank selection                                               */
 /* ------------------------------------------------------------------ */
 
-describe('v0.7 Phase 2B — Threat Rank selection after boss_s6_otakebi', () => {
-  it('stays locked through every Core clear before S6 (max selectable 0)', () => {
-    const profile = makeProfile({ clearedBossIds: ['boss_s1_colossus', S2, 'boss_s3_rail_fortress', S4, 'boss_s5_cryo_carrier'] });
+describe('v0.7 Phase 2B — Threat Rank selection after boss_s10_crimson_sovereign (with legacy S6 grandfather flag)', () => {
+  it('stays locked through every Core clear before S10 on a fresh profile (including S6 without legacy flag)', () => {
+    const profile = makeProfile({
+      clearedBossIds: [
+        'boss_s1_colossus',
+        S2,
+        'boss_s3_rail_fortress',
+        S4,
+        'boss_s5_cryo_carrier',
+        S6,
+        'boss_s7_magma_behemoth',
+        S8,
+        'boss_s9_aegis_monolith',
+      ],
+    });
     expect(isThreatRankSelectionUnlocked(profile)).toBe(false);
     expect(getMaxSelectableThreatRank(profile)).toBe(0);
   });
 
-  it('the first Core S6 clear unlocks every rank 0..5 at once', () => {
-    const profile = makeProfile({ clearedBossIds: [S6] });
+  it('the first Core S10 clear unlocks every rank 0..5 at once', () => {
+    const profile = makeProfile({ clearedBossIds: [S10] });
     expect(isThreatRankSelectionUnlocked(profile)).toBe(true);
     expect(getMaxSelectableThreatRank(profile)).toBe(MAX_THREAT_RANK_V4);
     expect(getMaxSelectableThreatRank(profile)).toBe(5);
   });
 
-  it('S10 (and grandfathered legacy finale S6) unlock Threat Ranks; every other Core & Classic boss leaves them locked', () => {
+  it('a migrated legacy profile with legacyThreatUnlocked and S6 cleared stays grandfathered', () => {
+    const grandfathered = makeProfile({ clearedBossIds: [S6], legacyThreatUnlocked: true });
+    expect(isThreatRankSelectionUnlocked(grandfathered)).toBe(true);
+    expect(getMaxSelectableThreatRank(grandfathered)).toBe(5);
+    // The flag alone without an S6 clear never unlocks Threat Ranks.
+    expect(isThreatRankSelectionUnlocked(makeProfile({ legacyThreatUnlocked: true }))).toBe(false);
+  });
+
+  it('only S10 unlocks Threat Ranks on a fresh profile; every other Core & Classic boss leaves them locked', () => {
     expect(THREAT_RANK_UNLOCK_BOSS_ID).toBe(S10);
     for (const bossId of [...CORE_BOSS_ORDER, ...CLASSIC_BOSS_ORDER]) {
-      expect(isThreatRankSelectionUnlocked(makeProfile({ clearedBossIds: [bossId] })), bossId).toBe(
-        bossId === S10 || bossId === S6,
-      );
+      expect(isThreatRankSelectionUnlocked(makeProfile({ clearedBossIds: [bossId] })), bossId).toBe(bossId === S10);
     }
   });
 
@@ -281,15 +299,15 @@ describe('v0.7 Phase 2B — Threat Rank selection after boss_s6_otakebi', () => 
     expect(getMaxSelectableThreatRank(profile)).toBe(0);
   });
 
-  it('reaching (not clearing) S6 leaves Threat Rank selection locked', () => {
+  it('reaching (not clearing) S10 leaves Threat Rank selection locked', () => {
     const profile = makeProfile({ reachedBossIds: [...ALL_BOSS_ORDER] });
     expect(isThreatRankSelectionUnlocked(profile)).toBe(false);
   });
 
   it('per-plane clears never gate the ceiling: unlocked with every plane at 0, and a T5 plane clear does not exceed 5', () => {
-    const flat = makeProfile({ clearedBossIds: [S6] });
+    const flat = makeProfile({ clearedBossIds: [S10] });
     expect(getMaxSelectableThreatRank(flat)).toBe(5);
-    const t5 = makeProfile({ clearedBossIds: [S6], maxThreatClearedByPlane: threatByPlane({ wpn_seeker: 5 }) });
+    const t5 = makeProfile({ clearedBossIds: [S10], maxThreatClearedByPlane: threatByPlane({ wpn_seeker: 5 }) });
     expect(getMaxSelectableThreatRank(t5)).toBe(5);
     const unclearedT5 = makeProfile({ maxThreatClearedByPlane: threatByPlane({ wpn_seeker: 5 }) });
     expect(getMaxSelectableThreatRank(unclearedT5)).toBe(0);
@@ -298,7 +316,7 @@ describe('v0.7 Phase 2B — Threat Rank selection after boss_s6_otakebi', () => 
   it('the unlocked ceiling spans every live THREAT_RANKS entry (Flight Deck renders all pills once unlocked)', () => {
     expect(MAX_THREAT_RANK_V4).toBe(5);
     expect(THREAT_RANKS.map((def) => def.rank)).toEqual([0, 1, 2, 3, 4, 5]);
-    expect(getMaxSelectableThreatRank(makeProfile({ clearedBossIds: [S6] }))).toBe(THREAT_RANKS[THREAT_RANKS.length - 1]!.rank);
+    expect(getMaxSelectableThreatRank(makeProfile({ clearedBossIds: [S10] }))).toBe(THREAT_RANKS[THREAT_RANKS.length - 1]!.rank);
   });
 });
 
@@ -307,16 +325,22 @@ describe('v0.7 Phase 2B — Threat Rank selection after boss_s6_otakebi', () => 
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)', () => {
-  it('S6 clear with every plane at the 0 floor lights exactly the five Threat 0 badges', () => {
-    const profile = makeProfile({ clearedBossIds: [S6] });
-    const grid = getAllThreatClearBadges(profile);
-    for (const weaponId of PLANES) expect(grid.cleared[weaponId], weaponId).toEqual([true, false, false, false, false, false]);
-    expect(grid.totalCleared).toBe(5);
+  it('S10 clear (or grandfathered legacy S6 clear) with every plane at the 0 floor lights exactly the five Threat 0 badges', () => {
+    for (const profile of [
+      makeProfile({ clearedBossIds: [S10] }),
+      makeProfile({ clearedBossIds: [S6], legacyThreatUnlocked: true }),
+    ]) {
+      const grid = getAllThreatClearBadges(profile);
+      for (const weaponId of PLANES) expect(grid.cleared[weaponId], weaponId).toEqual([true, false, false, false, false, false]);
+      expect(grid.totalCleared).toBe(5);
+    }
+    // Fresh S6 clear without legacy flag lights 0 badges.
+    expect(getAllThreatClearBadges(makeProfile({ clearedBossIds: [S6] })).totalCleared).toBe(0);
   });
 
   it('per-plane ladder: a plane at rank k lights ranks 0..k (k + 1 badges)', () => {
     const profile = makeProfile({
-      clearedBossIds: [S6],
+      clearedBossIds: [S10],
       maxThreatClearedByPlane: threatByPlane({ wpn_seeker: 3, wpn_beam: 5 }),
     });
     const rows = getPlaneThreatBadges(profile);
@@ -333,7 +357,7 @@ describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)
 
   it('every plane at Threat 5 fills the grid to 30', () => {
     const full = threatByPlane({ wpn_seeker: 5, wpn_beam: 5, wpn_spread: 5, wpn_flamer: 5, wpn_flame: 5 });
-    const grid = getAllThreatClearBadges(makeProfile({ clearedBossIds: [S6], maxThreatClearedByPlane: full }));
+    const grid = getAllThreatClearBadges(makeProfile({ clearedBossIds: [S10], maxThreatClearedByPlane: full }));
     for (const weaponId of PLANES) expect(grid.cleared[weaponId]).toEqual([true, true, true, true, true, true]);
     expect(grid.totalCleared).toBe(30);
   });
@@ -342,11 +366,11 @@ describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)
     const grid = getAllThreatClearBadges(makeProfile({ clearedBossIds: [C10], maxThreatClearedByPlane: threatByPlane({ wpn_flamer: 2 }) }));
     expect(grid.cleared.wpn_flamer).toEqual([true, true, true, false, false, false]);
     expect(grid.totalCleared).toBe(3 + 4);
-    expect(CAMPAIGN_FINAL_BOSS_ORDER).toEqual([S10, S6, C10]);
+    expect(CAMPAIGN_FINAL_BOSS_ORDER).toEqual([S10, C10]);
   });
 
   it('without any full-campaign clear the grid stays empty even if the table carries values (storage floor is not a badge)', () => {
-    const profile = makeProfile({ clearedBossIds: ['boss_s5_cryo_carrier'], maxThreatClearedByPlane: threatByPlane({ wpn_seeker: 5 }) });
+    const profile = makeProfile({ clearedBossIds: ['boss_s5_cryo_carrier', S6], maxThreatClearedByPlane: threatByPlane({ wpn_seeker: 5 }) });
     const grid = getAllThreatClearBadges(profile);
     for (const weaponId of PLANES) expect(grid.cleared[weaponId]).toEqual(SIX_CELLS);
     expect(grid.totalCleared).toBe(0);
@@ -356,7 +380,7 @@ describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)
 
   it('every row has exactly 6 cells over the 5 planes in WEAPON_PLANE_ORDER and the total is the lit-cell sum within 0..30', () => {
     const profile = makeProfile({
-      clearedBossIds: [S6, C10],
+      clearedBossIds: [S10, C10],
       maxThreatClearedByPlane: threatByPlane({ wpn_seeker: 1, wpn_beam: 2, wpn_spread: 3, wpn_flamer: 4, wpn_flame: 5 }),
     });
     const grid = getAllThreatClearBadges(profile);
