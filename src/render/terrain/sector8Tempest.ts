@@ -3,14 +3,12 @@ import { ChunkTerrainField } from './sector7Volcano';
 import type { BiomeTerrainField, SurfaceKind } from './types';
 
 export const S8_RIG_START = 24;
-export const S8_RIG_END = 960;
+export const S8_RIG_END = 1184;
 export const S8_RIG_MIN_X = 16;
 export const S8_RIG_MAX_X = 70;
 
 /** Twin breakwaters. Each transit immediately ends the preceding rig, even on short runs. */
 export class Sector8TempestField extends ChunkTerrainField implements BiomeTerrainField {
-  override readonly supportedBridgeKinds = ['sea_causeway'] as const;
-
   constructor(sectorId: BiomeSectorId | (string & {}) = 'sec_8_tempest_trench') {
     super(sectorId);
   }

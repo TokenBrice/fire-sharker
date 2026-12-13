@@ -231,10 +231,10 @@ export const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
   boss_s4_twin_leviathan: 'TWIN-HULL LEVIATHAN',
   boss_s5_cryo_carrier: 'CRYO-CARRIER VANGUARD',
   boss_s6_otakebi: 'OTAKEBI // AERIAL CITADEL',
-  boss_s7_magma_behemoth: 'MAGMA BEHEMOTH // CALDERA WALKER',
-  boss_s8_storm_kraken: 'STORM KRAKEN // TEMPEST DREADNOUGHT',
-  boss_s9_aegis_monolith: 'AEGIS MONOLITH // SHIELD FORTRESS',
-  boss_s10_crimson_sovereign: 'CRIMSON SOVEREIGN // STRATOSPHERE COMMAND',
+  boss_s7_magma_behemoth: 'S-7 CALDERA BEHEMOTH',
+  boss_s8_storm_kraken: 'S-8 TEMPEST SUPERCARRIER',
+  boss_s9_aegis_monolith: 'S-9 AEGIS MONOLITH',
+  boss_s10_crimson_sovereign: 'S-10 CRIMSON SOVEREIGN',
   boss_c2_gantry: 'HARBOR GANTRY CRAWLER',
   boss_c3_battleship: 'EMERALD SEA BATTLESHIP',
   boss_c4_rail_dome: 'RAIL SIEGE DOME FORTRESS',
@@ -341,13 +341,14 @@ function phaseCueTitle(bossId: BossId | null, phaseIndex: number, enrageVariant:
     if (phaseIndex >= 2) return 'PHASE 3 // EYE OF THE STORM';
   }
   if (bossId === 'boss_s9_aegis_monolith') {
+    if (enrageVariant === 1) return 'BASTION LANCE SWEEP';
+    if (enrageVariant === 2) return 'MONOLITH OVERDRIVE';
     if (phaseIndex === 1) return 'PHASE 2 // AEGIS ROTATION';
     if (phaseIndex >= 2) return 'PHASE 3 // PRISM OVERCHARGE';
   }
   if (bossId === 'boss_s10_crimson_sovereign') {
-    if (phaseIndex === 1) return 'PHASE 2 // IMPERIAL CANOPY';
-    if (phaseIndex === 2) return 'PHASE 3 // SOVEREIGN LANCE';
-    if (phaseIndex >= 3) return 'FINAL PHASE // APEX OVERDRIVE';
+    if (phaseIndex === 1) return 'PHASE 2 // DELTA OVERDRIVE';
+    if (phaseIndex >= 2) return 'FINAL PHASE // SOVEREIGN LANCE';
   }
   return `PHASE ${Math.max(2, phaseIndex + 1)} ENGAGED`;
 }

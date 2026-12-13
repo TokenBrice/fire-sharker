@@ -530,7 +530,7 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
     cloudShadowAlpha: 0.17,
     hasRiverGorge: false,
     hasRailCorridor: false,
-    hasDestructibleBridges: true,
+    hasDestructibleBridges: false,
   },
   iron_bastion: {
     id: 'iron_bastion',
@@ -556,12 +556,12 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       roadMid: 0x2d3134,
       roadLight: 0x3f4448,
       roadMark: 0x7a6e54,
-      troughWater: 0x171514,
-      deepWater: 0x201b19,
-      midWater: 0x362b24,
-      shallowWater: 0x4b3b30,
-      waterLight: 0x604c3e,
-      waterFoam: 0x745e4d,
+      troughWater: 0x060a17,
+      deepWater: 0x0c1629,
+      midWater: 0x15273e,
+      shallowWater: 0x1e3e56,
+      waterLight: 0x355465,
+      waterFoam: 0x496570,
       structDark: 0x24282d,
       structMid: 0x373d44,
       structDeck: 0x4c535c,
@@ -570,11 +570,11 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
       hazeTint: 0x2a2c2e,
       sunTint: 0x766c58,
     },
-    waterPlane: 'lava_trough',
-    waterKillGeysers: false,
+    waterPlane: 'sunken_gorge',
+    waterKillGeysers: true,
     deepBackdropParallaxRatio: 0.8,
     waterParallaxRatio: 0.8,
-    waterMode: 'slag',
+    waterMode: 'ocean',
     waterCurrentSpeed: 0.75,
     causticStrength: 0.045,
     sunDir: [-0.68, -0.73],
@@ -583,7 +583,7 @@ export const BIOME_THEMES: Readonly<Record<BiomeId, BiomeThemeDef>> = {
     cloudShadowAlpha: 0.15,
     hasRiverGorge: false,
     hasRailCorridor: true,
-    hasDestructibleBridges: true,
+    hasDestructibleBridges: false,
   },
   stratosphere_apex: {
     id: 'stratosphere_apex',
@@ -1258,7 +1258,7 @@ export const AIR_ACCENT: Readonly<Record<BiomeId, AirAccent>> = {
   sky_armada: 'cirrus',
   volcanic_caldera: 'ember',
   tempest_trench: 'spray',
-  iron_bastion: 'ember',
+  iron_bastion: 'wisp',
   stratosphere_apex: 'cirrus',
   classic_airbase: 'dust',
   classic_swamp_harbor: 'spray',
@@ -1281,6 +1281,9 @@ export function bossBackdropTint(biome: BiomeId, entryTicksLeft: number): number
   }
   if (biome === 'sky_armada') {
     return ((255 - Math.round(35 * t)) << 16) | ((255 - Math.round(22 * t)) << 8) | 255;
+  }
+  if (biome === 'stratosphere_apex') {
+    return ((255 - Math.round(48 * t)) << 16) | ((255 - Math.round(38 * t)) << 8) | (255 - Math.round(16 * t));
   }
   return 0xffffff;
 }

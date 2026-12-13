@@ -1,8 +1,8 @@
 {
  "version": 1,
- "generator": "tools/artgen/stages/wave_d1_core_landmarks.mjs (Wave D1: Track L + hay-wagon shed)",
+ "generator": "tools/spritegen/buildCoreS1Landmarks.ts v1 (Track L)",
  "image": "landmarks.png",
- "imageSha256": "0743e226f18d96af53b90f6cba44d666f9afc20b048ffd4130a7b28b4cf39d4d",
+ "imageSha256": "4a2e7401a5f593e6248e7fdae6873d026d6a18ef0ad3ce9d6379f6b23d63b12a",
  "note": "Decorative Core Sector 1 (Emerald Foothills) Track L set-pieces, top-left anchored, hard cast shadow baked (#0b0d1a, alpha 150). Map anchors v8_landmark_<type> resolve to v8p_lm_cs1_<type>.",
  "sprites": [
   {
@@ -155,7 +155,26 @@
     "core_s1",
     "parked_trucks"
    ],
-   "colors": 13
+   "colors": 14
+  },
+  {
+   "id": "v8p_lm_cs1_quonset_bay",
+   "x": 2,
+   "y": 40,
+   "w": 37,
+   "h": 33,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s1",
+    "quonset_bay"
+   ],
+   "colors": 14
   }
  ]
 }

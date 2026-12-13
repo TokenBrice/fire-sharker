@@ -1,8 +1,11 @@
-// Iron Bastion. All sleepers, conductor rails and plate edges are drawn at 1x.
+// Iron Bastion. 64-row (1,024 px) asymmetric steel-and-concrete rail fortress over flooded blue-black moats.
+// Features diagonal rail crossovers, recessed grated coolant canals, stepped artillery casemates,
+// bunker blast doors, battle-scarred slabs, searchlight pads & diagonal overhead gantry shadows.
 import {
   Sector9BastionField, S9_RAIL_TRACK_CENTERS, S9_RAIL_HALF_WIDTH,
   S9_MOAT_LEFT_MAX_X, S9_MOAT_RIGHT_MIN_X,
 } from '../../../../src/render/terrain/sector9Bastion.ts';
+import { hash, valueNoise } from '../lattice.mjs';
 import { CODE, rolesFromRamp } from '../sea.mjs';
 import { bays, chunksForSegments, hardCoast, mod, textureOf } from './core_s7.mjs';
 
@@ -20,6 +23,28 @@ export function define({ P, root }) {
   const field = new Sector9BastionField();
   const sample = (x, y) => field.sampleSurfaceAtWorld(x, y) === 'water' ? 0 : 2;
 
+  // Shadow remap table for diagonal overhead gantry shadow bands across the rail yard.
+  const darken = new Map([
+    [M[9], M[6]], [M[8], M[5]], [M[7], M[4]], [M[6], M[3]], [M[5], M[2]], [M[4], M[1]], [M[3], M[0]], [M[2], M[0]], [M[1], K],
+    [M[14], M[11]], [M[13], M[10]], [M[12], M[10]], [M[11], K],
+    [C[6], C[3]], [C[5], C[2]], [C[4], C[1]], [C[3], C[0]], [C[2], C[0]],
+    [C[10], C[8]], [C[9], C[7]], [C[14], C[12]], [C[13], C[11]], [C[12], M[0]],
+  ]);
+
+  function inGantryShadow(x, y, ch) {
+    if (ch.id === 'bridge_plate' || ch.id === 'last_redoubt') return false;
+    const h = ch.rows * 16;
+    const bands = ch.id === 'marshalling' ? [210, 680] : ch.id === 'transformers' ? [340, 820] : [180, 560, 890];
+    for (const cy of bands) {
+      const d = mod(y - cy - Math.floor((x - 135) * 0.28) + h / 2, h) - h / 2;
+      if (Math.abs(d) < 12) {
+        // Truss shadow gaps let light through at intervals
+        if (Math.abs(d) > 6 || (x + y) % 14 < 10) return true;
+      }
+    }
+    return false;
+  }
+
   function rail(x, y, offset, elevated) {
     const d = Math.abs(offset);
     const tie = y % 8;
@@ -34,20 +59,38 @@ export function define({ P, root }) {
     return ballast.sampleAt(x, y);
   }
 
-  function rampart(x, y, edge) {
-    const block = y % 96;
-    const step = Math.max(0, Math.min(6, block - 18, 76 - block));
+  function rampart(x, y, edge, ch) {
+    const isWest = x < 135;
+    const sec = Math.floor(y / 128);
+    const block = y % 128;
+    const asym = (sec + (isWest ? 0 : 1) + (ch.salt ?? 0)) % 3;
+    const step = Math.max(0, Math.min(7, block - 16, 110 - block));
     const inset = edge - step;
-    if (inset < 0) return [K, M[1], M[2], M[3], M[4], M[1]][edge];
-    if (inset < 5) return x < 135 ? [M[0], M[6], M[5], M[3], M[2]][inset] : [K, M[0], M[1], M[2], M[5]][inset];
-    if (inset < 9 && block > 31 && block < 67) {
-      if (block % 8 < 2) return M[0];
+
+    // Asymmetric moat floodgate sluices & armored parapet embrasures
+    if (asym === 1 && block >= 38 && block <= 90 && edge >= 4 && edge <= 19) {
+      const sRim = Math.min(edge - 4, 19 - edge, block - 38, 90 - block);
+      if (sRim < 2) return sRim === 0 ? K : M[6];
+      if (edge >= 7 && edge <= 16) {
+        // Grated drainage channel draining into moat (strictly non-water metal/teal codes!)
+        return block % 5 < 2 ? M[3] : C[11];
+      }
+      return M[2];
+    }
+
+    if (inset < 0) return [K, M[1], M[2], M[3], M[4], M[1], M[0]][edge % 7];
+    if (inset < 5) return isWest ? [M[0], M[6], M[5], M[3], M[2]][inset] : [K, M[0], M[1], M[2], M[5]][inset];
+    if (inset < 9 && block > 28 && block < 98) {
+      if (block % 10 < 2) return M[0];
       return [K, C[12], C[13], M[2]][inset - 5];
     }
     if (edge > 17) {
       if (block % 32 < 5) return [K, M[2], M[3], M[5], M[7]][block % 32];
       return [K, C[1], C[3], C[5], C[2], K, M[4]][edge - 18];
     }
+    // Weathered bastion parapet stonework with occasional blast scarring
+    const scar = valueNoise(x, y, 14, 71 + (ch.salt ?? 0));
+    if (scar > 0.84) return M[10];
     if (block % 24 === 0 || inset === 9) return M[0];
     if (block % 24 === 23 || inset === 10) return M[5];
     return stone.sampleAt(x, y);
@@ -65,43 +108,107 @@ export function define({ P, root }) {
     return M[2];
   }
 
+  // Asymmetric architectural set-pieces inside the twin inter-track plazas (centered at x=101 and x=169).
   function plaza(x, y, ch) {
-    const dx = x - (x < 135 ? 101 : 169);
+    const isEast = x > 135;
+    const cx = isEast ? 169 : 101;
+    const dx = x - cx;
     const u = Math.abs(dx);
-    const v = y % 96;
-    const bay = Math.floor(y / 96) + (x > 135 ? 1 : 0);
-    const d = Math.min(24 - u, v, 95 - v);
+    const cellH = 128;
+    const v = y % cellH;
+    const bay = Math.floor(y / cellH);
+    const kind = (bay * 3 + (isEast ? 2 : 0) + (ch.salt ?? 0)) % 7;
+
+    // 1. Diagonal rail crossover connecting adjacent running tracks (68 <-> 135 or 135 <-> 202)
+    if ((ch.id === 'marshalling' && (bay === 1 || bay === 5)) || (ch.id === 'transformers' && bay === 3 && isEast)) {
+      const dir = (bay + (isEast ? 1 : 0)) % 2 === 0 ? 1 : -1;
+      const targetDx = dir * (v - cellH / 2) * 0.56;
+      const dist = Math.abs(dx - targetDx);
+      if (Math.abs(dist - 5) <= 1.1) return M[8]; // steel switch rails
+      if (Math.abs(dist - 7) <= 1.0) return K;
+      if (dist < 8) {
+        if ((v + Math.floor(dx * 0.5)) % 7 < 3) return M[12]; // angled hardwood sleepers
+        return ballast.sampleAt(x, y);
+      }
+    }
+
+    const d = Math.min(24 - u, v, cellH - 1 - v);
     if (d < 2) return d === 0 ? K : M[2];
-    const bevel = Math.min(d, Math.floor((d + Math.min(v, 95 - v) + 24 - u - 5) / 2));
-    if (bevel < 4) return bevel < 1 ? M[1] : dx < 0 || v > 91 ? M[5] : M[2];
-    if (u === 19 && (v === 6 || v === 89)) return M[7];
-    if (ch.id === 'transformers' && (bay & 1)) {
-      if (u > 16) return M[3];
-      if (v < 12 || v > 83) return (x + v) % 9 < 5 ? C[4] : M[1];
-      if (v % 24 < 6) return [K, M[2], M[3], u % 9 === 0 ? M[7] : M[4], M[5], K][v % 24];
+    const bevel = Math.min(d, Math.floor((d + Math.min(v, cellH - 1 - v) + 24 - u - 5) / 2));
+    if (bevel < 4) return bevel < 1 ? M[1] : dx < 0 || v > cellH - 5 ? M[5] : M[2];
+    if (u === 19 && (v === 6 || v === cellH - 7)) return M[7];
+
+    // 2. Recessed coolant canal with industrial steel grating (non-water codes!)
+    if (kind === 0 && v > 18 && v < 110 && u < 16) {
+      const rim = Math.min(15 - u, v - 19, 109 - v);
+      if (rim < 3) return [M[6], M[1], K][rim];
+      if (u % 5 === 0 || v % 8 === 0) return M[4]; // steel walkway grating bars
+      if (u % 5 === 1 || v % 8 === 1) return K;
+      return (v + u) % 6 < 2 ? C[12] : C[11]; // deep dark-teal recessed coolant below grate
+    }
+
+    // 3. Stepped octagonal artillery casemate pad
+    if (kind === 1 && v > 22 && v < 106) {
+      const h = Math.abs(v - 64);
+      const ring = Math.max(u, h, Math.floor(0.71 * (u + h)));
+      if (ring <= 21 && ring > 15) return [M[5], M[3], C[3], C[4], M[1], K][ring - 16];
+      if (ring <= 15 && ring > 9) return (dx + v) % 7 === 0 ? M[6] : M[2];
+      if (ring <= 9) return ring > 7 ? K : u < 2 || h < 2 ? M[4] : M[1];
+    }
+
+    // 4. Recessed bunker blast doors with twin bolted armored leaves & warning chevron sill
+    if (kind === 2 && v > 16 && v < 112 && u < 18) {
+      const rim = Math.min(17 - u, v - 17, 111 - v);
+      if (rim < 3) return [M[5], M[2], K][rim];
+      if (v < 24 || v > 104) return (x + v) % 8 < 4 ? C[5] : M[1]; // amber-copper threshold stripes
+      if (u <= 1) return K; // center blast-door seam
+      if (u === 2) return dx < 0 ? M[6] : M[1];
+      if (v % 18 === 0) return M[1];
+      if (v % 18 === 1) return M[5];
+      if ((u === 6 || u === 12) && v % 18 === 9) return M[7]; // recessed blast-door bolts
+      return M[3];
+    }
+
+    // 5. High-voltage copper transformer manifold trench
+    if ((kind === 3 || ch.id === 'transformers' && kind === 5) && v > 14 && v < 114 && u < 17) {
+      if (v < 22 || v > 106) return (x + v) % 9 < 5 ? C[4] : M[1];
+      if (v % 24 < 6) return [K, M[2], M[3], u % 8 === 0 ? M[7] : M[4], M[5], K][v % 24];
       return [K, C[1], C[2], C[4], C[5], C[3], C[2], C[1]][mod(dx, 8)];
     }
-    if (ch.id === 'armour' && bay % 3 === 1) {
-      // Octagonal inspection covers inset into the redoubt.
-      const h = Math.abs(v - 48);
-      const ring = Math.max(u, h, Math.floor(0.71 * (u + h)));
-      if (ring < 19 && ring > 12) return [M[2], C[3], C[4], M[4], M[1], K][ring - 13];
-      if (ring <= 12) return u < 2 ? M[1] : h < 3 ? M[5] : M[3];
+
+    // 6. Circular searchlight plinth pad with pale-teal glass reflector ring & power conduits
+    if (kind === 4 && v > 26 && v < 102) {
+      const dPad = Math.hypot(dx, v - 64);
+      if (dPad < 16) {
+        if (dPad > 13.5) return K;
+        if (dPad > 11) return dx < (v - 64) ? M[6] : M[2];
+        if (dPad > 8) return M[1];
+        if (dPad > 5) return C[12];
+        return dPad < 3 ? C[14] : C[13];
+      }
+      if (u < 3 && v >= 80 && v < 102) return u === 0 ? C[4] : M[1]; // cable conduit
     }
-    if (ch.id === 'marshalling' && bay % 4 === 2) {
-      // Two switch blades diverge from a single curved point, with a
-      // shallow service trench below. The running rails remain unbroken.
-      const blade = Math.abs(u - Math.floor(19 * (v / 96) ** 1.6));
-      if (blade < 4) return [M[7], M[4], M[1], K][blade];
-      if (v % 6 === 0) return M[2];
+
+    // 7. Battle-scarred concrete & welded armor deck plates (deterministic per full x,y so zero repeating checkerboards!)
+    const scar = valueNoise(x + (ch.salt ?? 0) * 19, y, 22, 137);
+    const craterX = cx + Math.round((hash(bay, isEast ? 7 : 3, 51 + (ch.salt ?? 0)) - 0.5) * 18);
+    const craterY = bay * cellH + 30 + Math.round(hash(bay, isEast ? 13 : 9, 63 + (ch.salt ?? 0)) * 68);
+    const cd = Math.hypot(x - craterX, y - craterY);
+    if (cd < 10.5 && ch.id !== 'last_redoubt') {
+      if (cd < 4.5) return K;
+      if (cd < 7.5) return (x - craterX) + (y - craterY) > 0 ? M[10] : M[12];
+      return hash(x, y, 89) > 0.5 ? M[11] : M[1];
     }
-    if (ch.id === 'marshalling' && v > 65 && v < 82 && u < 15) {
-      if (v === 81) return M[6];
-      return v % 4 === 0 ? M[4] : M[1];
+    if (scar > 0.72) {
+      // Bolted field-repair steel patch plate
+      const px = mod(x + bay * 5, 16), py = mod(y + bay * 7, 20);
+      if (px === 0 || py === 0) return K;
+      if (px === 1 || py === 1) return M[6];
+      if ((px === 3 || px === 13) && (py === 3 || py === 17)) return M[7];
+      return M[4];
     }
     if (u === 17 && v % 32 < 12) return ch.id === 'last_redoubt' ? M[4] : C[3];
-    if (ch.id !== 'last_redoubt' && u <= 13 && v < 18 && Math.abs(v + u * 0.55 - 16) < 1.6) return C[5];
-    if (ch.id === 'armour' && bay % 3 === 0 && u < 14 && Math.abs(v - 46) < 28) {
+    if (ch.id === 'last_redoubt' && u < 14 && Math.abs(v - 64) < 34) {
       if (u >= 10) return [M[0], C[4], C[2], K][u - 10];
       return [K, M[1], M[2], M[4], M[6], M[4], M[1]][v % 7];
     }
@@ -112,32 +219,46 @@ export function define({ P, root }) {
     const y = mod(localY, ch.rows * 16);
     const edge = Math.min(x - S9_MOAT_LEFT_MAX_X, S9_MOAT_RIGHT_MIN_X - x) - 1;
     if (!solid) {
-      // Recessed pilings descend into the trench, all in the liquid ramp.
-      const p = y % 96;
-      if (edge > -11 && p > 21 - edge && p < 75 + edge) {
-        if (p === 74 + edge || edge === -10) return sea[7];
-        return p % 12 < 3 ? sea[3] : sea[1];
+      // Recessed pilings & buttress arches descend into the flooded blue-black moat, strictly in the sea ramp.
+      const p = y % 128;
+      if (edge > -13 && p > 22 - edge && p < 102 + edge) {
+        if (p === 101 + edge || edge === -12) return sea[7];
+        if (p % 16 < 3) return sea[4];
+        return edge > -6 ? sea[2] : sea[1];
       }
-      return edge > -9 ? CODE.DEEP_SH : edge < -30 ? CODE.DARK : CODE.DEEP;
+      return edge > -10 ? CODE.DEEP_SH : edge < -28 ? CODE.DARK : CODE.DEEP;
     }
-    const joint = ch.id === 'bridge_plate' || (ch.id !== 'last_redoubt' && y % 384 >= 320 && y % 384 < 352);
+    const joint = ch.id === 'bridge_plate' || (ch.id !== 'last_redoubt' && y % 512 >= 480);
+    let c;
+    let onRail = false;
     for (const center of S9_RAIL_TRACK_CENTERS) {
-      if (Math.abs(x - center) <= S9_RAIL_HALF_WIDTH) return rail(x, y, x - center, joint);
+      if (Math.abs(x - center) <= S9_RAIL_HALF_WIDTH) {
+        c = rail(x, y, x - center, joint);
+        onRail = true;
+        break;
+      }
     }
-    if (joint) return crossBeam(x, y, edge);
-    if (edge < 25) return rampart(x, y, edge);
-    return plaza(x, y, ch);
+    if (!onRail) {
+      if (joint) c = crossBeam(x, y, edge);
+      else if (edge < 25) c = rampart(x, y, edge, ch);
+      else c = plaza(x, y, ch);
+    }
+    if (inGantryShadow(x, y, ch)) {
+      const dark = darken.get(c);
+      if (dark !== undefined) return dark;
+    }
+    return c;
   }
 
-  const yard = (id, names) => ({
-    id, rows: 48, loop: true, sample, landmarks: bays(names, 184, 101, 169, 20),
+  const yard = (id, salt, names) => ({
+    id, salt, rows: 64, loop: true, sample, landmarks: bays(names, 160, 101, 169, 28),
   });
   const chunks = [
-    yard('marshalling', ['signal_gantry', 'switch_house', 'armored_vent', 'crane_hoist']),
-    yard('transformers', ['conduit_arch', 'blast_pylon', 'crane_hoist', 'signal_gantry']),
-    yard('armour', ['blast_pylon', 'switch_house', 'armored_vent', 'conduit_arch']),
-    { id: 'bridge_plate', rows: 2, sample, southSeam: sample, northSeam: sample, landmarks: null },
-    { id: 'last_redoubt', rows: 24, loop: true, sample, landmarks: null },
+    yard('marshalling', 0, ['signal_gantry', 'switch_house', 'armored_vent', 'crane_hoist', 'searchlight_tower', 'radar_array']),
+    yard('transformers', 3, ['conduit_arch', 'blast_pylon', 'radar_array', 'crane_hoist', 'signal_gantry', 'searchlight_tower']),
+    yard('armour', 5, ['blast_pylon', 'searchlight_tower', 'switch_house', 'armored_vent', 'conduit_arch', 'radar_array']),
+    { id: 'bridge_plate', salt: 1, rows: 2, sample, southSeam: sample, northSeam: sample, landmarks: null },
+    { id: 'last_redoubt', salt: 7, rows: 32, loop: true, sample, landmarks: null },
   ];
   const segments = chunksForSegments(['marshalling', 'marshalling', 'transformers', 'transformers',
     'armour', 'armour', 'armour', 'last_redoubt'], 'bridge_plate');

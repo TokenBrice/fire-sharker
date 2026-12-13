@@ -410,13 +410,13 @@ const S1_STAGE = 'core_s1';
 const S1_LM_DIR = 'assets/sprites/core_s1-landmarks';
 const S1_PREFIX = 'v8p_lm_cs1_';
 
-// Core 10-sector expansion: re-pinned Core S1 tileset/map after adding takeoff runway opening chunk
+// Core 10-sector quality overhaul: re-pinned Core S1 after runway hash fix, touchdown streaks, stone-wall/outcrop gate & Quonset bay
 const S1_PINNED_HASHES = {
-  tilesetPng: '9d0cfcdd37d4a980effc87e8503f9162a90220ba8b1be7e044eecac4b99e1640',
-  tilesetJson: '0a82039995f8a80839c4e83ea1158efe4bebe3ac92f163659c3fe9212ce9b2bc',
-  mapJson: '4f8b2ac15ba9c17feb08971f517e85bc84258dfb7835f2f30017579006d69379',
-  lmPng: '0743e226f18d96af53b90f6cba44d666f9afc20b048ffd4130a7b28b4cf39d4d',
-  lmManifest: '85b84b80382fa71443350160b5e74656c4e572300d1e8414fbc64f8443fa69f7',
+  tilesetPng: 'edb89daeb62d0cda0ffb7a1089efdf04c9d451a82640b90f3e99b3ea61dc3e43',
+  tilesetJson: '6327b57041473fe38beab5b0505ac4e371e5d60c8e755ec2f7ce700c285093b1',
+  mapJson: 'd81604fb9dfa933dab3e592495d1f4975cb0061d6280bee614c04baa6e05d22b',
+  lmPng: '4a2e7401a5f593e6248e7fdae6873d026d6a18ef0ad3ce9d6379f6b23d63b12a',
+  lmManifest: '46b08d56c17548a1f93bc2a88ad4b124e5c455733ec2ee6c78f113cf2b7fb447',
 };
 // end q3
 
@@ -2019,11 +2019,11 @@ const S7_TO_S10_STAGE_SPECS = [
     paletteKeys: ['sea', 'basalt', 'steel'] as const,
     makeField: () => new Sector7VolcanoField('sec_7_volcanic_caldera'),
     hashes: {
-      tilesetPng: '6d10124401a84a008d78909f060ad8394cbdac5a1b743ad37de83cc772464359',
-      tilesetJson: 'd787737be3ee9f328cc27ae1ac736b346b769fec4b486466186467525f962b8b',
-      mapJson: 'cd559b585a97847e5f0e07230a7a0fdaabc647f1a7f54974923510b9ffb7c0d3',
-      lmPng: '8760fbc2fcf19b98b73e0d8080b31c0b074b42f264a2acfeecc7741ee83bce86',
-      lmManifest: '2a0b6a2381b22b0461cd7a08c3cfe34774130d3211fc753af8a636b965281ced',
+      tilesetPng: '18e7c92228c9851c330c83b7f2d5988c52d98ecf1a70d1b3bc1b0b691415de37',
+      tilesetJson: '3bd92226df2fc6e7c2ca53a8893dea7f6104c90e8c3c850ee2b367118c6fd857',
+      mapJson: 'b7274192f2cf7a49ad762fd9827a0a8b77b1bb66b0a7cc7b1a7046b87b2e3854',
+      lmPng: 'ac43fad80d2201778121bdfcfbbac8b5d5870fe5ee065f81669e289cd8ea1dbd',
+      lmManifest: '66e1026cb231ea362f374e2cf7461886b47df0a88be8e31d75b4a5577c49af74',
     },
   },
   {
@@ -2034,11 +2034,11 @@ const S7_TO_S10_STAGE_SPECS = [
     paletteKeys: ['sea', 'steel', 'rig'] as const,
     makeField: () => new Sector8TempestField('sec_8_tempest_trench'),
     hashes: {
-      tilesetPng: 'c2d5d8de5410d1431744e815adfcf77ed1eee0d762b562fa2c65f5fcc6efc2ba',
-      tilesetJson: '5bfdb77ba53f644286afb90598a6d58baacac0b32f4612e3c23cc77bb5279aa7',
-      mapJson: '918f872183777f0145cde791c6492f128830acd7423b45bbda51a2b9ae1f4ff8',
-      lmPng: 'c88f2c0fdb93b0c37d0bf858bf19d4c0562cf7d439a097a15adbb7afed674339',
-      lmManifest: 'eb6dfc903184a59200d538a2e6242a4f89eac64f2b43f637935fb94a6071de7f',
+      tilesetPng: '2f7b2a3fed85248e4e273d804b744f764074ef660545c4e29656923929e1b1ed',
+      tilesetJson: 'c9d9f790917a03a4793b76973c24d9a375bbff6534eceebbe218c245c9cd0053',
+      mapJson: 'a8375e96ae5566d0b20c70cbff416411c6dfda24c2e0baa62dca7abd278aaddf',
+      lmPng: '6847ff74716e3758b111cb5f6e72b93e9a28a2bb2499d5eec8d1451d31d156d5',
+      lmManifest: '085d296e5eecd17c4e9336e297844b2e2e6c35ce202ebf251178453c191188b1',
     },
   },
   {
@@ -2049,11 +2049,11 @@ const S7_TO_S10_STAGE_SPECS = [
     paletteKeys: ['sea', 'metal', 'copper'] as const,
     makeField: () => new Sector9BastionField('sec_9_iron_bastion'),
     hashes: {
-      tilesetPng: '6ebad57a6f63bd0d347199dfafaa08f610bb82be72d1f956e6e5bcd326aa7c69',
-      tilesetJson: 'b640f1c436e1d2280f680f31185088c6af2ffbaab36cd7685adc4535fbe60105',
-      mapJson: '86900a5f50a2bbbeb8f7e4fcceac1ad356f00788f5f9bb41fb6a68dbcd855005',
-      lmPng: 'de6cad919594135dab3e0c5c0d199b72e4e5046dc4e87fec2ab4c39ce2d9de1f',
-      lmManifest: '85bb6f0967ce92f69b3b4ffb256ec8140039fe7c54c36f7e0edae05ce86d4476',
+      tilesetPng: '7864fe62b12a19a4e8ec3ee9691e83a34f19b80648cf95af0135d7b2ad0fc842',
+      tilesetJson: '5cfcdf6aa94107e4ea9bdb2398477320fab94868e398137dc85d972b0ec65a97',
+      mapJson: '06a604648204bb02b29d7de098f0537ffba0e3a0d7bf5a41e2a907de251ec8ae',
+      lmPng: '234612d36f44342fa9a890bbbab266ba218fe6eb6fb772a636f44093e16957af',
+      lmManifest: '3e589c49b4e7efd602cd806a12008b8cbd4d7aa9e8b2e8b74aed1f3b1d22ca9d',
     },
   },
   {
@@ -2064,11 +2064,11 @@ const S7_TO_S10_STAGE_SPECS = [
     paletteKeys: ['sky', 'hull', 'brass'] as const,
     makeField: () => new Sector10ApexField('sec_10_apex_overlord'),
     hashes: {
-      tilesetPng: '3775c0366b3568003f8519a8c898c7ddfe8511734acddd317c3197afea9592ee',
-      tilesetJson: 'fcf4afe37c02b309acfbcbc24141c79a348ef58162e04f1caeea0f74fda44680',
-      mapJson: '1107d78aa74c8d37f0824d1639e62b04c223cd6346561c2ca3238d4253d946c3',
-      lmPng: '051b3408adda5e357882b86b98e3eed61e777f8939bc46923e1a29985f06314d',
-      lmManifest: 'd5761d56e996f2b73ec1efc1db11a7e3c9559b89ff2bd30b6466e4925d2ce29c',
+      tilesetPng: 'e8e073f3cf73328f8dcf1db72405811a8b00551b10f9ed633a6ace047793ae34',
+      tilesetJson: 'bfcdb10ba91cbf5ce61eb07d5adf49790e8de9a3e61346c7c021b4d03cc789c4',
+      mapJson: '8586bb109da56e95e0a784ec3d67c0e693813e4bb6200d1d40a86ed8ee49194b',
+      lmPng: '687b5e040f6facc8c5e145d0b7fa5361cd3e6ad6f36f71bc8dbf72c2cf5c9b54',
+      lmManifest: 'a4aeccb95a6dca56b3569597e535aa30432ee3377c1ea0ccede05608a8abff82',
     },
   },
 ] as const;
@@ -2093,7 +2093,37 @@ describe('Core Sectors 7–10 stage tile kits (Volcanic Caldera, Tempest Trench,
         expect(sha(`assets/maps/${spec.stage}.json`)).toBe(spec.hashes.mapJson);
         expect(sha(`${spec.lmDir}/${pack.image}`)).toBe(spec.hashes.lmPng);
         expect(sha(`${spec.lmDir}/manifest.json`)).toBe(spec.hashes.lmManifest);
-        expect(pack.sprites).toHaveLength(6);
+        expect(pack.sprites.length).toBeGreaterThanOrEqual(8);
+
+        // Verify landmark pack colour law (<= 15 opaque colours, zero forbidden bullet band or hazard yellow)
+        const img = decodePng(read(`${spec.lmDir}/${pack.image}`));
+        for (const s of pack.sprites) {
+          expect(s.id.startsWith(spec.prefix)).toBe(true);
+          expect(s.id).not.toMatch(/hangar|bunker|depot|battery/);
+          expect(s.pixelScale).toBe(1);
+          expect(s.silhouette).toBe(false);
+          const colours = new Set<number>();
+          for (let y = 0; y < s.h; y++) {
+            for (let x = 0; x < s.w; x++) {
+              const o = ((s.y + y) * img.width + s.x + x) * 4;
+              if (img.data[o + 3]! < 255) continue;
+              const [r, g, b] = [img.data[o]!, img.data[o + 1]!, img.data[o + 2]!];
+              colours.add((r << 16) | (g << 8) | b);
+              expect(isInForbiddenBulletBand(r, g, b), s.id).toBe(false);
+              const [h, sat, v] = hsv(r, g, b);
+              expect(h >= 40 && h <= 62 && sat > 0.6 && v > 0.7, `${s.id} hazard yellow`).toBe(false);
+            }
+          }
+          expect(colours.size, s.id).toBeLessThanOrEqual(15);
+        }
+        for (const ch of Object.values(coreMap.chunks)) {
+          for (const l of ch.landmarks) {
+            const sp = pack.sprites.find((s) => s.id === landmarkSpriteId(l.id, spec.prefix));
+            expect(sp, l.id).toBeDefined();
+            expect([l.w, l.h]).toEqual([sp!.w, sp!.h]);
+            expect(Number.isInteger(l.x) && Number.isInteger(l.y)).toBe(true);
+          }
+        }
       });
 
       it('stays <= 48 authored colours, avoids enemy-bullet band, stays under RAM cap, and aligns 100% with analytic sampleSurface', async () => {
@@ -2105,6 +2135,7 @@ describe('Core Sectors 7–10 stage tile kits (Volcanic Caldera, Tempest Trench,
 
         const decoded = decodeStageTiles(stageTileKit(spec.sectorId)!, { tileset, map: coreMap });
         expect(stageTileRamBytes(decoded)).toBeLessThanOrEqual(STAGE_TILE_RAM_CAP);
+        if (spec.stage === 'core_s9') expect(tileset.tileCount).toBeGreaterThanOrEqual(1_100);
 
         const field = new CoreStageTileField(spec.makeField(), decoded);
         const scrolls = [0, 540, 1_240, 2_580, 3_240, 4_680, 5_320, 6_600];
@@ -2126,4 +2157,49 @@ describe('Core Sectors 7–10 stage tile kits (Volcanic Caldera, Tempest Trench,
       });
     });
   }
+
+  it('P0 regression: S8 places every seg0 coastal defense on solid deck in BOTH standalone (scroll=0) and continuous campaign S7->S8 (scroll=54,895)', async () => {
+    const data = (await loadStageTiles('sec_8_tempest_trench'))!;
+    const seg0 = CONTENT_REGISTRY.sectors.sec_8_tempest_trench.segments[0]!;
+    expect(seg0.kind).toBe('fixed_set_piece');
+    if (seg0.kind !== 'fixed_set_piece') return;
+
+    const scrollPerTick = seg0.scrollSpeedFx / FX_SCALE;
+    const coastalEvents = seg0.events.filter((ev) => {
+      const def = CONTENT_REGISTRY.enemies[ev.enemyId];
+      return def.layer === 'ground' && ev.path === 'scroll_ground';
+    });
+    expect(coastalEvents.length).toBeGreaterThanOrEqual(4);
+
+    for (const scenario of [
+      { label: 'standalone scroll=0', origin: 0, explicitOrigin: false },
+      { label: 'campaign S7->S8 scroll=54895 (auto)', origin: 54_895, explicitOrigin: false },
+      { label: 'campaign S7->S8 scroll=54895.75 (setScrollOriginPx)', origin: 54_895.75, explicitOrigin: true },
+    ]) {
+      const raw = new Sector8TempestField('sec_8_tempest_trench');
+      const field = new CoreStageTileField(raw, data);
+      if (scenario.explicitOrigin) {
+        raw.setScrollOriginPx(scenario.origin);
+        expect(raw.getScrollOriginPx()).toBe(scenario.origin);
+      }
+      field.observeTimeline('sec_8_tempest_trench', 0, scenario.origin);
+
+      for (const ev of coastalEvents) {
+        for (let i = 0; i < ev.count; i++) {
+          const tick = ev.atTick + i * ev.spacingTicks;
+          const scrollAtSpawn = scenario.origin + tick * scrollPerTick;
+          field.observeTimeline('sec_8_tempest_trench', 0, scrollAtSpawn);
+          const sx = ((ev.xFracBps + i * ev.xStepBps) * PLAYFIELD_W) / 10_000;
+          // Check across the unit's full on-screen descent (sy = 0 top entry down to sy = 340 bottom)
+          for (const sy of [0, 80, 180, 320]) {
+            const scrollNow = scrollAtSpawn + sy;
+            const surf = field.sampleSurface(sx, sy, scrollNow);
+            const wy = screenYToWorldY(sy, scrollNow);
+            expect(surf, `${scenario.label} ${ev.enemyId} t=${tick} sy=${sy} x=${sx.toFixed(1)} wy=${wy.toFixed(1)}`).toBe('deck');
+            expect(field.isDrawnWaterAt(sx, wy), `${scenario.label} drawn solid ${ev.enemyId} t=${tick} sy=${sy}`).toBe(false);
+          }
+        }
+      }
+    }
+  });
 });
