@@ -39,7 +39,7 @@ export type ProfileAccessProfile = Readonly<
 /* Boss → sector canon                                                 */
 /* ------------------------------------------------------------------ */
 
-/** The 6 Core bosses in canonical Sector order. */
+/** The 10 Core bosses in canonical Sector order. */
 export const CORE_BOSS_ORDER = [
   'boss_s1_colossus',
   'boss_s2_dreadnought',
@@ -47,6 +47,10 @@ export const CORE_BOSS_ORDER = [
   'boss_s4_twin_leviathan',
   'boss_s5_cryo_carrier',
   'boss_s6_otakebi',
+  'boss_s7_magma_behemoth',
+  'boss_s8_storm_kraken',
+  'boss_s9_aegis_monolith',
+  'boss_s10_crimson_sovereign',
 ] as const;
 export type CoreBossId = (typeof CORE_BOSS_ORDER)[number];
 
@@ -78,6 +82,10 @@ export const BOSS_TO_CORE_SECTOR: Readonly<Record<CoreBossId, SectorId>> = {
   boss_s4_twin_leviathan: 'sec_4_scorched_dune',
   boss_s5_cryo_carrier: 'sec_5_frostbound_perimeter',
   boss_s6_otakebi: 'sec_6_sky_citadel',
+  boss_s7_magma_behemoth: 'sec_7_volcanic_caldera',
+  boss_s8_storm_kraken: 'sec_8_tempest_trench',
+  boss_s9_aegis_monolith: 'sec_9_iron_bastion',
+  boss_s10_crimson_sovereign: 'sec_10_apex_overlord',
 };
 
 /** Home stage of every boss in the game: the 6 Core bosses (above) + the 9 Classic bosses (`classic_s2..classic_s10`). */
@@ -116,25 +124,29 @@ export function getUnlockedBossPracticeIds(profile: ProfileAccessProfile): reado
 /* Drop-In Acts (derived from `clearedBossIds`)                        */
 /* ------------------------------------------------------------------ */
 
+export type DropInActNumber = 1 | 2 | 3 | 4 | 5;
+
 export interface DropInActDef {
-  readonly act: 1 | 2 | 3;
+  readonly act: DropInActNumber;
   /** Core Sector the Drop-In sortie starts from. */
   readonly sectorId: SectorId;
   /** 0-based Core sector index of `sectorId`. */
-  readonly sectorIndex: 0 | 2 | 4;
+  readonly sectorIndex: 0 | 2 | 4 | 6 | 8;
   /** Campaign boss whose clear unlocks the act (`null` = always unlocked). */
   readonly requiresBossId: CoreBossId | null;
 }
 
-/** The three Drop-In Acts in act order. Act II/III gates mirror `unlockRules` Act Ciphers (S2 → 1, S4 → 2). */
+/** The five Drop-In Acts in act order (S2 -> Act II, S4 -> Act III, S6 -> Act IV, S8 -> Act V). */
 export const DROP_IN_ACTS: readonly DropInActDef[] = [
   { act: 1, sectorId: 'sec_1_emerald_foothills', sectorIndex: 0, requiresBossId: null },
   { act: 2, sectorId: 'sec_3_foundry_rail', sectorIndex: 2, requiresBossId: 'boss_s2_dreadnought' },
   { act: 3, sectorId: 'sec_5_frostbound_perimeter', sectorIndex: 4, requiresBossId: 'boss_s4_twin_leviathan' },
+  { act: 4, sectorId: 'sec_7_volcanic_caldera', sectorIndex: 6, requiresBossId: 'boss_s6_otakebi' },
+  { act: 5, sectorId: 'sec_9_iron_bastion', sectorIndex: 8, requiresBossId: 'boss_s8_storm_kraken' },
 ];
 
 /** True iff the Act's prerequisite boss is in `clearedBossIds` (Act I has none). */
-export function isDropInActUnlocked(profile: ProfileAccessProfile, act: 1 | 2 | 3): boolean {
+export function isDropInActUnlocked(profile: ProfileAccessProfile, act: DropInActNumber): boolean {
   for (const def of DROP_IN_ACTS) {
     if (def.act !== act) continue;
     return def.requiresBossId === null || profile.clearedBossIds.includes(def.requiresBossId);
@@ -151,16 +163,20 @@ export function getUnlockedDropInActs(profile: ProfileAccessProfile): readonly D
 /* Threat Rank selection (derived from `clearedBossIds`)               */
 /* ------------------------------------------------------------------ */
 
-/** Clearing Core S6 is the single Threat Rank gate (`BOSS_MILESTONES.boss_s6_otakebi.defeat.unlockThreatRanks`). */
-export const THREAT_RANK_UNLOCK_BOSS_ID: CoreBossId = 'boss_s6_otakebi';
+/** Clearing Core S10 is the canonical Threat Rank gate; prior S6 full-campaign clears stay grandfathered. */
+export const THREAT_RANK_UNLOCK_BOSS_ID: CoreBossId = 'boss_s10_crimson_sovereign';
+export const LEGACY_THREAT_RANK_UNLOCK_BOSS_ID: CoreBossId = 'boss_s6_otakebi';
 
-/** True iff Core S6 has been cleared in Campaign — the only event that unlocks Threat Rank selection. */
+/** True iff Core S10 (or legacy 6-sector finale Core S6) has been cleared in Campaign. */
 export function isThreatRankSelectionUnlocked(profile: ProfileAccessProfile): boolean {
-  return profile.clearedBossIds.includes(THREAT_RANK_UNLOCK_BOSS_ID);
+  return (
+    profile.clearedBossIds.includes(THREAT_RANK_UNLOCK_BOSS_ID) ||
+    profile.clearedBossIds.includes(LEGACY_THREAT_RANK_UNLOCK_BOSS_ID)
+  );
 }
 
 /**
- * Highest Threat Rank the Flight Deck may select: `0` before the first Core S6 clear, every rank
+ * Highest Threat Rank the Flight Deck may select: `0` before the first Core clear, every rank
  * `0..5` after it. Per-plane clears never raise or lower this ceiling.
  */
 export function getMaxSelectableThreatRank(profile: ProfileAccessProfile): 0 | typeof MAX_THREAT_RANK_V4 {
@@ -171,8 +187,12 @@ export function getMaxSelectableThreatRank(profile: ProfileAccessProfile): 0 | t
 /* 30-badge Threat grid (derived from `clearedBossIds` + `maxThreatClearedByPlane`) */
 /* ------------------------------------------------------------------ */
 
-/** Full-campaign bosses whose clear records a per-plane Threat clear (`storageV4` settlement + grandfather guard). */
-export const CAMPAIGN_FINAL_BOSS_ORDER: readonly BossId[] = ['boss_s6_otakebi', 'boss_c10_mega_fortress'];
+/** Full-campaign bosses whose clear records a per-plane Threat clear (`storageV4` settlement + legacy S6 grandfather). */
+export const CAMPAIGN_FINAL_BOSS_ORDER: readonly BossId[] = [
+  'boss_s10_crimson_sovereign',
+  'boss_s6_otakebi',
+  'boss_c10_mega_fortress',
+];
 
 /** `cleared[plane][rank]` — one 6-cell row (Threat Ranks 0..5) per plane, in `WEAPON_PLANE_ORDER`. */
 export type ThreatBadgeRows = Readonly<Record<WeaponId, readonly boolean[]>>;

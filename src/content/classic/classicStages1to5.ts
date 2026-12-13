@@ -222,12 +222,13 @@ const SQUADRON = { formationBonusDrop: 'medal_cache' } as const;
  *       r194..255 Cracked brown desert (Dirt Flats 6) — Mini-Boss #2 @ r241 (85.5%)
  */
 const S1_EVENTS: readonly ScrollSpawnEventDef[] = [
-  // Iconic Opening Wave: 5 green scouts swooping in from top-right right as the red plane finishes liftoff.
-  flock(24, 'enemy_scout_fighter', 'dive_hook_left', 5, 16, X_STEP_LEFT, H_S1, { formationId: 1, ...SQUADRON }),
-  groundColumn(rowPx(28), 'enemy_infantry_squad', 2, 16, colX(14), -500, H_S1),
-  groundColumn(rowPx(34), 'enemy_light_tank', 2, 24, colX(6), 1_000, H_S1),
-  // Early Power Carrier #1 right after control handoff so the player powers up immediately.
-  hover(240, 'enemy_red_blimp', colX(9), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
+  // Iconic Opening Wave: 5 green scouts swooping in from top-right cleanly AFTER runway liftoff & control handoff
+  // (takeoff scrolls 110 px over ticks 70..180; 162 px gives ~0.85 s of clean airborne flight before first attack).
+  flock(162, 'enemy_scout_fighter', 'dive_hook_left', 5, 16, X_STEP_LEFT, H_S1, { formationId: 1, ...SQUADRON }),
+  groundColumn(rowPx(34), 'enemy_infantry_squad', 2, 16, colX(14), -500, H_S1),
+  groundColumn(rowPx(38), 'enemy_light_tank', 2, 24, colX(6), 1_000, H_S1),
+  // Early Power Carrier #1 right after opening wave so the player powers up immediately.
+  hover(300, 'enemy_red_blimp', colX(9), H_ECONOMY, ENTRY_BLIMP_FX, { guaranteedDrop: 'power' }),
   ground(rowPx(42), 'enemy_aa_turret', colX(13), H_S1),
   flock(368, 'enemy_scout_fighter', 'sweep_right_wave', 4, 16, X_STEP_LEFT, H_S1, { formationId: 2, ...SQUADRON }),
   groundColumn(rowPx(48), 'enemy_light_tank', 2, 24, colX(4), 1_500, H_S1),

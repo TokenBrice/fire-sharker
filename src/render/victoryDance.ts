@@ -293,7 +293,9 @@ export class VictoryDanceController {
     const p0Alive = isPilotDancing(world.players[0]);
     const p1Alive = isPilotDancing(world.players[1]);
     const twoAlive = p0Alive && p1Alive;
-    const isS6 = world.timeline.sectorId === 'sec_6_sky_citadel';
+    const isBarrelRollFinale =
+      world.timeline.sectorId === 'sec_6_sky_citadel' ||
+      world.timeline.sectorId === 'sec_10_apex_overlord';
 
     for (let i = 0; i < 2; i++) {
       const pose = this.poses[i]!;
@@ -344,7 +346,7 @@ export class VictoryDanceController {
         pose.overrideActive = true;
         pose.x = formX;
         pose.y = VICTORY_FORMATION_Y;
-        if (isS6) {
+        if (isBarrelRollFinale) {
           // 360° Aileron Barrel-Roll + Golden Contrails!
           const rollRad = t * Math.PI * 2 * mirrorSign;
           pose.barrelRollRad = rollRad;
@@ -373,7 +375,7 @@ export class VictoryDanceController {
         pose.y = VICTORY_FORMATION_Y + (VICTORY_SQUAT_Y - VICTORY_FORMATION_Y) * e;
         pose.bankIdx = 0;
         pose.afterburnerScale = 1.65;
-        pose.goldenContrails = isS6;
+        pose.goldenContrails = isBarrelRollFinale;
       } else if (phase === 'mach_climb') {
         // 148..175 (28t): Quartic Mach Climb off top border (y: 250 -> -44, shrinking air shadows)
         const t = Math.max(0, Math.min(1, (ageF - 148) / 27));
@@ -385,7 +387,7 @@ export class VictoryDanceController {
         pose.afterburnerScale = 2.0;
         pose.shadowScale = 1 - 0.75 * t;
         pose.shadowAlpha = 1 - 0.85 * t;
-        pose.goldenContrails = isS6;
+        pose.goldenContrails = isBarrelRollFinale;
       } else {
         // 176..179 (4t): Sky Breath — off top border, hidden
         pose.overrideActive = true;

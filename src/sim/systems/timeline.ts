@@ -866,6 +866,14 @@ export function stepTimeline(world: WorldState, registry: ContentRegistry): Time
         t.scrollSpeedFx = 0;
         return { shouldSpawnBoss: null, sectorFinished: false };
       }
+      // On tick-anchored `fixed_set_piece` sectors (e.g. Core S1 Emerald Foothills airbase takeoff),
+      // scroll the runway smoothly beneath the climbing plane during ticks `scrollStartTick..totalTicks-1`
+      // without advancing `seg0`'s combat spawns until takeoff control handoff completes.
+      if (seg.kind === 'fixed_set_piece') {
+        t.scrollSpeedFx = seg.scrollSpeedFx;
+        t.totalScrollPxFx += seg.scrollSpeedFx;
+        return { shouldSpawnBoss: null, sectorFinished: false };
+      }
     }
   }
   switch (seg.kind) {

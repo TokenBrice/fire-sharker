@@ -53,6 +53,10 @@ export const STRINGS_EN = {
     sec_4_scorched_dune: { name: 'Scorched Dune Bastion', desc: 'Sector 4. Act II. Boss: S-4 Twin-Hull Leviathan.' },
     sec_5_frostbound_perimeter: { name: 'Frostbound Perimeter', desc: 'Sector 5. Act III. Boss: S-5 Cryo-Carrier Vanguard.' },
     sec_6_sky_citadel: { name: 'Sky Citadel "Otakebi"', desc: 'Sector 6. Act III. Boss: S-6 Airborne Otakebi.' },
+    sec_7_volcanic_caldera: { name: 'Volcanic Caldera', desc: 'Sector 7. Act IV. Boss: S-7 Caldera Behemoth.' },
+    sec_8_tempest_trench: { name: 'Tempest Trench', desc: 'Sector 8. Act IV. Boss: S-8 Tempest Supercarrier.' },
+    sec_9_iron_bastion: { name: 'Iron Bastion', desc: 'Sector 9. Act V. Boss: S-9 Aegis Monolith.' },
+    sec_10_apex_overlord: { name: 'Stratosphere Command', desc: 'Sector 10. Act V Finale. Boss: S-10 Crimson Sovereign.' },
   } satisfies Record<SectorId, Entry>,
 
   bosses: {
@@ -78,7 +82,23 @@ export const STRINGS_EN = {
     },
     boss_s6_otakebi: {
       name: 'S-6 Airborne Otakebi',
-      desc: 'Three-stage airborne command dreadnought. Strip outer wings, then plasma pylons, then expose the core. 90 s timeout.',
+      desc: 'Three-stage airborne command dreadnought. Strip outer wings, then plasma pylons, then expose the core.',
+    },
+    boss_s7_magma_behemoth: {
+      name: 'S-7 Caldera Behemoth',
+      desc: 'Armored volcanic kiln crawler with alternating shuttered mortar furnaces, magma surges and sweeping beams.',
+    },
+    boss_s8_storm_kraken: {
+      name: 'S-8 Tempest Supercarrier',
+      desc: 'Twin-hull storm dreadnought launching carrier aces from deck catapults through gale crosswinds and sea-mines.',
+    },
+    boss_s9_aegis_monolith: {
+      name: 'S-9 Aegis Monolith',
+      desc: 'Dual-core fortified rail bastion with sliding shield pods, a high-voltage core tether and asymmetric enrage.',
+    },
+    boss_s10_crimson_sovereign: {
+      name: 'S-10 Crimson Sovereign',
+      desc: 'Three-stage stratospheric flagship dreadnought. Break its sweeping wing batteries and storm pylons to expose the Sovereign Core.',
     },
     boss_c2_gantry: {
       name: 'Harbor Gantry Crawler',
@@ -295,6 +315,10 @@ export const STRINGS_EN = {
     boss_s4_twin_leviathan: 'TWIN-HULL DREADNOUGHT',
     boss_s5_cryo_carrier: 'CRYO-DEBUFFER CARRIER',
     boss_s6_otakebi: 'AIRBORNE SKY CITADEL',
+    boss_s7_magma_behemoth: 'VOLCANIC KILN CRAWLER',
+    boss_s8_storm_kraken: 'STORM CATAMARAN CARRIER',
+    boss_s9_aegis_monolith: 'TWIN-CORE RAIL BASTION',
+    boss_s10_crimson_sovereign: 'STRATOSPHERE FLAGSHIP',
     boss_c2_gantry: 'ARMORED GANTRY CRAWLER',
     boss_c3_battleship: 'EMERALD SEA BATTLESHIP',
     boss_c4_rail_dome: 'DOMED RAIL CANNON FORTRESS',
@@ -313,6 +337,10 @@ export const STRINGS_EN = {
     sec_4_scorched_dune: 'ACT II // SECTOR 04',
     sec_5_frostbound_perimeter: 'ACT III // SECTOR 05',
     sec_6_sky_citadel: 'ACT III // SECTOR 06',
+    sec_7_volcanic_caldera: 'ACT IV // SECTOR 07',
+    sec_8_tempest_trench: 'ACT IV // SECTOR 08',
+    sec_9_iron_bastion: 'ACT V // SECTOR 09',
+    sec_10_apex_overlord: 'ACT V // SECTOR 10',
   } satisfies Record<SectorId, string>,
 
   // v0.7 Threat 30-badge grid (5 aircraft x Threat Ranks 0..5 = 30 cells; one full-campaign clear per cell).
@@ -325,7 +353,7 @@ export const STRINGS_EN = {
     empty: 'NO THREAT CLEARS ON RECORD',
     emptyHint: 'Beat the final boss on any Threat Rank to light your first badge.',
     locked: 'THREAT RANKS LOCKED',
-    lockedHint: 'Defeat S-6 Airborne Otakebi to unlock Threat Rank selection.',
+    lockedHint: 'Defeat S-10 Crimson Sovereign to unlock Threat Rank selection.',
     legend: 'Each cell is one aircraft at one Threat Rank. Clearing rank K lights ranks 0 to K.',
     highestRank: 'HIGHEST CLEARED',
     threatSelect: 'SELECT THREAT RANK',
@@ -351,5 +379,9 @@ export const STRINGS_EN = {
     sec_4_scorched_dune: 'MIRAGE COMMAND ACE',
     sec_5_frostbound_perimeter: 'GLACIER COMMAND GUNSHIP',
     sec_6_sky_citadel: 'CITADEL AEGIS WING LEADER',
+    sec_7_volcanic_caldera: 'CALDERA SIEGE GUNSHIP',
+    sec_8_tempest_trench: 'TEMPEST STORM GUNSHIP',
+    sec_9_iron_bastion: 'BASTION COMMAND FRIGATE',
+    sec_10_apex_overlord: 'SOVEREIGN ESCORT FRIGATE',
   } satisfies Record<SectorId, string>,
 };

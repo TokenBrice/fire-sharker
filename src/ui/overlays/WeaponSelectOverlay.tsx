@@ -119,7 +119,7 @@ function sectorName(id: string): string {
   return (STRINGS_EN.sectors as Readonly<Record<string, { readonly name: string }>>)[id]?.name ?? id;
 }
 
-const ACT_NUMERAL: Readonly<Record<1 | 2 | 3, string>> = { 1: 'I', 2: 'II', 3: 'III' };
+const ACT_NUMERAL: Readonly<Record<1 | 2 | 3 | 4 | 5, string>> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V' };
 
 type Sheet = 'options' | 'controls' | null;
 type KitSel = Readonly<Record<PlayerSlot, Partial<Record<WeaponId, DoctrineKitId>>>>;
@@ -147,7 +147,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
   const maxThreat = getMaxSelectableThreatRank(profile);
   const [threatPick, setThreatPick] = useState<number>(() => (s.sortieSelection.kind === 'campaign' ? s.sortieSelection.threatRank : 0));
   const threatRank = Math.min(threatPick, maxThreat);
-  const [dropInAct, setDropInAct] = useState<1 | 2 | 3>(1);
+  const [dropInAct, setDropInAct] = useState<1 | 2 | 3 | 4 | 5>(1);
   const unlockedBosses = getUnlockedBossPracticeIds(profile);
   const [bossPick, setBossPick] = useState<BossId | null>(null);
   const practiceBoss: BossId | null =
@@ -637,7 +637,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
                   actions.setCampaignMode('core');
                 }}
               >
-                FIRE SHARKER · 6 SECTORS
+                FIRE SHARKER · 10 SECTORS
               </NavButton>
               <NavButton
                 nav={itemNav('campaign:classic')}
@@ -654,7 +654,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
                 CLASSIC · 10 STAGES
               </NavButton>
             </div>
-            {kind === 'drop_in' && <span className="fs-fd-hint">DROP-IN FLIES THE 6-SECTOR CAMPAIGN</span>}
+            {kind === 'drop_in' && <span className="fs-fd-hint">DROP-IN FLIES THE 10-SECTOR CAMPAIGN</span>}
           </div>
 
           <div className="fs-fd-row fs-sortie-sub" data-testid={`sortie-sub-${kind}`} role="group" aria-label="Sortie options">
@@ -675,7 +675,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
 
             {kind === 'campaign' && !showThreatPicker && (
               <span className="fs-sortie-sub-info fs-threat-locked" data-testid="threat-rank-info">
-                <Icon name="lock" size={12} /> CLEAR CORE S6 FOR THREAT 1–5
+                <Icon name="lock" size={12} /> CLEAR CORE S10 FOR THREAT 1–5
               </span>
             )}
             {kind === 'campaign' && showThreatPicker && (
@@ -693,7 +693,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
                         pressed={selected}
                         className={cx('fs-sub-pill', selected && 'is-active', def.rank >= 2 && 'is-hot', locked && 'is-locked')}
                         testId={`threat-rank-${def.rank}`}
-                        ariaLabel={locked ? `Threat ${def.rank} (locked: clear Sector 6)` : `Threat ${def.rank}`}
+                        ariaLabel={locked ? `Threat ${def.rank} (locked: clear Sector 10)` : `Threat ${def.rank}`}
                         onDisabledActivate={() => cue('ui_error')}
                         onActivate={() => {
                           cue('ui_threat_select');
@@ -708,7 +708,7 @@ export function WeaponSelectOverlay({ snapshot: s, actions, openOnline }: Weapon
                 <span className="fs-sortie-sub-info" data-testid="threat-rank-info">
                   {maxThreat === 0 ? (
                     <>
-                      <Icon name="lock" size={11} /> CLEAR SECTOR 6 TO UNLOCK THREAT 1–5
+                      <Icon name="lock" size={11} /> CLEAR SECTOR 10 TO UNLOCK THREAT 1–5
                     </>
                   ) : (
                     <>

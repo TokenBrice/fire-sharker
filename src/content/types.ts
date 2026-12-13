@@ -88,6 +88,10 @@ export type BossId =
   | 'boss_s4_twin_leviathan'
   | 'boss_s5_cryo_carrier'
   | 'boss_s6_otakebi'
+  | 'boss_s7_magma_behemoth'
+  | 'boss_s8_storm_kraken'
+  | 'boss_s9_aegis_monolith'
+  | 'boss_s10_crimson_sovereign'
   // Unique Classic 10-Stage Campaign Bosses (Stages 2..10; Stage 1 has 2 mini-bosses & no end boss)
   | 'boss_c2_gantry'
   | 'boss_c3_battleship'
@@ -137,6 +141,31 @@ export type BossPartId =
   | 'boss_s6_otakebi_pylon_l'
   | 'boss_s6_otakebi_pylon_r'
   | 'boss_s6_otakebi_core'
+  | 'boss_s7_magma_behemoth_core'
+  | 'boss_s7_magma_behemoth_turret_fl'
+  | 'boss_s7_magma_behemoth_turret_fr'
+  | 'boss_s7_magma_behemoth_kiln_l'
+  | 'boss_s7_magma_behemoth_kiln_r'
+  | 'boss_s8_storm_kraken_core'
+  | 'boss_s8_storm_kraken_turret_fl'
+  | 'boss_s8_storm_kraken_turret_fr'
+  | 'boss_s8_storm_kraken_turret_rl'
+  | 'boss_s8_storm_kraken_turret_rr'
+  | 'boss_s8_storm_kraken_catapult_l'
+  | 'boss_s8_storm_kraken_catapult_r'
+  | 'boss_s9_aegis_monolith_core_l'
+  | 'boss_s9_aegis_monolith_core_r'
+  | 'boss_s9_aegis_monolith_pod_l'
+  | 'boss_s9_aegis_monolith_pod_r'
+  | 'boss_s9_aegis_monolith_turret_rl'
+  | 'boss_s9_aegis_monolith_turret_rr'
+  | 'boss_s10_crimson_sovereign_wing_fl'
+  | 'boss_s10_crimson_sovereign_wing_fr'
+  | 'boss_s10_crimson_sovereign_wing_rl'
+  | 'boss_s10_crimson_sovereign_wing_rr'
+  | 'boss_s10_crimson_sovereign_pylon_l'
+  | 'boss_s10_crimson_sovereign_pylon_r'
+  | 'boss_s10_crimson_sovereign_core'
   // Unique Classic Boss Parts (Stages 2..10)
   | 'boss_c2_gantry_core'
   | 'boss_c2_gantry_turret_l'
@@ -198,7 +227,11 @@ export type SectorId =
   | 'sec_3_foundry_rail'
   | 'sec_4_scorched_dune'
   | 'sec_5_frostbound_perimeter'
-  | 'sec_6_sky_citadel';
+  | 'sec_6_sky_citadel'
+  | 'sec_7_volcanic_caldera'
+  | 'sec_8_tempest_trench'
+  | 'sec_9_iron_bastion'
+  | 'sec_10_apex_overlord';
 
 export type ClassicSectorId =
   | 'classic_s1'
@@ -250,7 +283,7 @@ export interface LinkedTurretMountDef {
   readonly hpScaleBps?: number;
 }
 
-/** Canonical OST catalog (Core 13 tracks + 8 Classic Fire Shark YM2612 tracks; re-exported by `src/audio/types.ts`). */
+/** Canonical OST catalog (Core 18 tracks + 8 Classic Fire Shark YM2612 tracks; re-exported by `src/audio/types.ts`). */
 export type TrackId =
   | 'bgm_title'
   | 'bgm_debrief'
@@ -260,9 +293,14 @@ export type TrackId =
   | 'bgm_sector4'
   | 'bgm_sector5'
   | 'bgm_sector6'
+  | 'bgm_sector7'
+  | 'bgm_sector8'
+  | 'bgm_sector9'
+  | 'bgm_sector10'
   | 'bgm_boss1'
   | 'bgm_boss_act'
   | 'bgm_boss_otakebi'
+  | 'bgm_boss_sovereign'
   | 'bgm_victory'
   | 'bgm_gameover'
   | 'bgm_classic_s1'
@@ -595,10 +633,10 @@ export interface SectorTakeoffIntroDef {
 export interface SectorDef<Id extends CampaignSectorId = SectorId> {
   readonly id: Id;
   readonly index: number;
-  readonly actIndex: 1 | 2 | 3;
+  readonly actIndex: 1 | 2 | 3 | 4 | 5;
   readonly trackId: TrackId;
   readonly bossTrackId: TrackId;
-  readonly techTier: 1 | 2 | 3;
+  readonly techTier: 1 | 2 | 3 | 4 | 5;
   readonly bossId: BossId | null;
   readonly clearNoHitBonusScore: number;
   readonly clearXpReward: number;

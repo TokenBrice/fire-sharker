@@ -13,7 +13,7 @@ const WING_AVIONICS_URL = new URL('../../../assets/ui/wing-avionics.png', import
 
 export type BossDossierId = BossId | 'boss_c1_heavy_tank';
 
-/** All 16 bespoke 64x40 Boss WARNING! Tactical Dossier Portraits (6 Core + 10 Classic). */
+/** All 20 bespoke 64x40 Boss WARNING! Tactical Dossier Portraits (10 Core + 10 Classic). */
 export const BOSS_DOSSIER_URLS: Readonly<Record<BossDossierId, string>> = {
   boss_s1_colossus: new URL('../../../assets/ui/bosses/dossier_boss_s1_colossus.png', import.meta.url).href,
   boss_s2_dreadnought: new URL('../../../assets/ui/bosses/dossier_boss_s2_dreadnought.png', import.meta.url).href,
@@ -21,6 +21,10 @@ export const BOSS_DOSSIER_URLS: Readonly<Record<BossDossierId, string>> = {
   boss_s4_twin_leviathan: new URL('../../../assets/ui/bosses/dossier_boss_s4_twin_leviathan.png', import.meta.url).href,
   boss_s5_cryo_carrier: new URL('../../../assets/ui/bosses/dossier_boss_s5_cryo_carrier.png', import.meta.url).href,
   boss_s6_otakebi: new URL('../../../assets/ui/bosses/dossier_boss_s6_otakebi.png', import.meta.url).href,
+  boss_s7_magma_behemoth: new URL('../../../assets/ui/bosses/dossier_boss_s7_magma_behemoth.png', import.meta.url).href,
+  boss_s8_storm_kraken: new URL('../../../assets/ui/bosses/dossier_boss_s8_storm_kraken.png', import.meta.url).href,
+  boss_s9_aegis_monolith: new URL('../../../assets/ui/bosses/dossier_boss_s9_aegis_monolith.png', import.meta.url).href,
+  boss_s10_crimson_sovereign: new URL('../../../assets/ui/bosses/dossier_boss_s10_crimson_sovereign.png', import.meta.url).href,
   boss_c1_heavy_tank: new URL('../../../assets/ui/bosses/dossier_boss_c1_heavy_tank.png', import.meta.url).href,
   boss_c2_gantry: new URL('../../../assets/ui/bosses/dossier_boss_c2_gantry.png', import.meta.url).href,
   boss_c3_battleship: new URL('../../../assets/ui/bosses/dossier_boss_c3_battleship.png', import.meta.url).href,

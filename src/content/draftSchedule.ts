@@ -1,15 +1,11 @@
 // Fire Sharker v0.7 — Refit schedules & par builds (IMPLEMENTATION_PLAN_V0.7 §1.4–1.5, §2.4).
 //
-// Core 6-Sector cadence: S1–S5 open a combined post-boss Refit Bay (`[1 Overhaul] → [2 Module] →
-// [3 Crate Module]`); S6 has no post-boss Refit (its Zeppelin crate opens immediately on pickup and the
-// S6 boss goes straight to Victory) → 6 total modals (5 on Threat 4–5, where Zeppelin crates are disabled).
+// Core 10-Sector cadence: post-boss Refit after S1–S9 (odd sectors Overhaul, even sectors Module) with
+// deferred Armored Zeppelin crate Modules in S1 / S4 / S6 / S8 -> 5 Overhauls, 8 Modules (4 post-boss + 4 crate;
+// 6 bays + 2 late swaps), 9 short pauses; S10 has no post-boss Refit (its Zeppelin drops a medal cache and the
+// S10 boss goes straight to Victory). Threat 4–5 (crates disabled) keeps post-boss Modules only (Core 4, Classic 4).
 // Classic 10-Stage cadence: post-stage Refit after C1–C9 (odd stages Overhaul, even stages Module; C1 has no
 // end boss and opens on `stageClearedCleanly`) → 9 short pauses.
-// v0.9 g1 — exactly 8 Module acquisitions per full run on Threat 0–3 (Refit v2: 2 more than the 6
-// `MAX_MODULE_BAYS`, so the last picks are real swaps): Core = 5 post-boss Modules (S1–S5) + Zeppelin crate Modules in S2 / S4 / S6;
-// Classic = 4 post-stage Modules (C2 / C4 / C6 / C8) + crate Modules in C1 / C5 / C6 / C8. Every other
-// Armored Zeppelin (Core S1 / S3 / S5, Classic C2) still flies and drops a `medal_cache` instead of a crate.
-// Threat 4–5 (crates disabled) keeps post-boss / post-stage Modules only (Core 5, Classic 4).
 // Pure integer data — zero floats, zero `Math.*`, zero raw `/`.
 import { MAX_SYSTEM_MODULES } from './systemModules';
 import type { CampaignSectorId, ClassicSectorId, SectorId, WeaponLevel } from './types';
@@ -42,17 +38,7 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
   {
     sectorId: 'sec_1_emerald_foothills',
     sectorIndex: 0,
-    postBossSlots: ['overhaul', 'module'],
-    deferCrateToPostBoss: true,
-    refitTrigger: 'boss_defeat',
-    hasEndBoss: true,
-    zeppelinAuthored: true,
-    zeppelinCrateModule: false,
-  },
-  {
-    sectorId: 'sec_2_azure_armada',
-    sectorIndex: 1,
-    postBossSlots: ['overhaul', 'module'],
+    postBossSlots: ['overhaul'],
     deferCrateToPostBoss: true,
     refitTrigger: 'boss_defeat',
     hasEndBoss: true,
@@ -60,9 +46,19 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
     zeppelinCrateModule: true,
   },
   {
+    sectorId: 'sec_2_azure_armada',
+    sectorIndex: 1,
+    postBossSlots: ['module'],
+    deferCrateToPostBoss: true,
+    refitTrigger: 'boss_defeat',
+    hasEndBoss: true,
+    zeppelinAuthored: true,
+    zeppelinCrateModule: false,
+  },
+  {
     sectorId: 'sec_3_foundry_rail',
     sectorIndex: 2,
-    postBossSlots: ['overhaul', 'module'],
+    postBossSlots: ['overhaul'],
     deferCrateToPostBoss: true,
     refitTrigger: 'boss_defeat',
     hasEndBoss: true,
@@ -72,7 +68,7 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
   {
     sectorId: 'sec_4_scorched_dune',
     sectorIndex: 3,
-    postBossSlots: ['overhaul', 'module'],
+    postBossSlots: ['module'],
     deferCrateToPostBoss: true,
     refitTrigger: 'boss_defeat',
     hasEndBoss: true,
@@ -82,7 +78,7 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
   {
     sectorId: 'sec_5_frostbound_perimeter',
     sectorIndex: 4,
-    postBossSlots: ['overhaul', 'module'],
+    postBossSlots: ['overhaul'],
     deferCrateToPostBoss: true,
     refitTrigger: 'boss_defeat',
     hasEndBoss: true,
@@ -92,12 +88,52 @@ export const CORE_REFIT_SCHEDULE: readonly RefitScheduleEntry<SectorId>[] = [
   {
     sectorId: 'sec_6_sky_citadel',
     sectorIndex: 5,
+    postBossSlots: ['module'],
+    deferCrateToPostBoss: true,
+    refitTrigger: 'boss_defeat',
+    hasEndBoss: true,
+    zeppelinAuthored: true,
+    zeppelinCrateModule: true,
+  },
+  {
+    sectorId: 'sec_7_volcanic_caldera',
+    sectorIndex: 6,
+    postBossSlots: ['overhaul'],
+    deferCrateToPostBoss: true,
+    refitTrigger: 'boss_defeat',
+    hasEndBoss: true,
+    zeppelinAuthored: true,
+    zeppelinCrateModule: false,
+  },
+  {
+    sectorId: 'sec_8_tempest_trench',
+    sectorIndex: 7,
+    postBossSlots: ['module'],
+    deferCrateToPostBoss: true,
+    refitTrigger: 'boss_defeat',
+    hasEndBoss: true,
+    zeppelinAuthored: true,
+    zeppelinCrateModule: true,
+  },
+  {
+    sectorId: 'sec_9_iron_bastion',
+    sectorIndex: 8,
+    postBossSlots: ['overhaul'],
+    deferCrateToPostBoss: true,
+    refitTrigger: 'boss_defeat',
+    hasEndBoss: true,
+    zeppelinAuthored: true,
+    zeppelinCrateModule: false,
+  },
+  {
+    sectorId: 'sec_10_apex_overlord',
+    sectorIndex: 9,
     postBossSlots: [],
     deferCrateToPostBoss: false,
     refitTrigger: 'none',
     hasEndBoss: true,
     zeppelinAuthored: true,
-    zeppelinCrateModule: true,
+    zeppelinCrateModule: false,
   },
 ];
 
@@ -152,8 +188,8 @@ export const CLASSIC_REFIT_SCHEDULE: readonly RefitScheduleEntry<ClassicSectorId
   classicEntry(9),
 ];
 
-/** Core modal ceiling (S1–S5 post-boss Refit Bays + S6 immediate crate). */
-export const CORE_MAX_REFIT_MODALS = 6;
+/** Core modal ceiling (S1–S9 post-boss Refit Bays; S10 goes straight to Victory). */
+export const CORE_MAX_REFIT_MODALS = 9;
 /** Classic post-stage Refit pauses (C1–C9). */
 export const CLASSIC_REFIT_PAUSES = 9;
 
@@ -174,15 +210,20 @@ export interface ParBuild {
 }
 
 /**
- * Core S1–S6 par builds entering each sector (index = sectorIndex). `parModuleCount` is the Modules banked on
- * arrival under the 8-offer cadence (S1–S5 post-boss + S2 / S4 crates), capped at the 6 Module Bays (Refit v2):
- * `0, 1, 3, 4, 6, 6`; the 7th and 8th offers (S5 post-boss, S6 crate) are swaps.
+ * Core S1–S10 par builds entering each sector (index = sectorIndex). `parModuleCount` is the Modules banked on
+ * arrival under the 8-offer 10-sector cadence (post-boss on S2/S4/S6/S8 + Zeppelin crates on S1/S4/S6/S8),
+ * capped at the 6 Module Bays: `0, 1, 2, 2, 4, 4, 6, 6, 6, 6`; the 7th and 8th offers (S8 post-boss + S8 crate)
+ * are swaps. Overhauls arrive after odd sectors (S1/S3/S5/S7/S9): `0, 1, 1, 2, 2, 3, 3, 4, 4, 5`.
  */
 export const PAR_BUILD_BY_SECTOR: readonly ParBuild[] = [
   { parWeaponLevel: 3, parOverhaulCount: 0, parModuleCount: 0 },
   { parWeaponLevel: 4, parOverhaulCount: 1, parModuleCount: 1 },
-  { parWeaponLevel: 5, parOverhaulCount: 2, parModuleCount: 3 },
-  { parWeaponLevel: 5, parOverhaulCount: 3, parModuleCount: 4 },
+  { parWeaponLevel: 5, parOverhaulCount: 1, parModuleCount: 2 },
+  { parWeaponLevel: 5, parOverhaulCount: 2, parModuleCount: 2 },
+  { parWeaponLevel: 6, parOverhaulCount: 2, parModuleCount: 4 },
+  { parWeaponLevel: 6, parOverhaulCount: 3, parModuleCount: 4 },
+  { parWeaponLevel: 6, parOverhaulCount: 3, parModuleCount: 6 },
+  { parWeaponLevel: 6, parOverhaulCount: 4, parModuleCount: 6 },
   { parWeaponLevel: 6, parOverhaulCount: 4, parModuleCount: 6 },
   { parWeaponLevel: 6, parOverhaulCount: 5, parModuleCount: 6 },
 ];
@@ -193,14 +234,17 @@ export const CRATE_DISABLED_THREAT_RANK = 4;
 
 /**
  * Par Module count for Drop-In / Practice at `sectorIndex` (0-based). On Threat 4–5 (no Zeppelin crates)
- * clamp to `min(parModuleCount, sectorIndex)` — one Module per completed Refit Bay, never injecting
- * disabled crate modules.
+ * clamp to completed even-sector post-boss Module offers (`sectorIndex >> 1`: 0, 0, 1, 1, 2, 2, 3, 3, 4, 4),
+ * never injecting disabled crate modules.
  */
 export function effectiveParModuleCount(sectorIndex: number, threatRank: number): number {
   const idx = sectorIndex < 0 ? 0 : sectorIndex >= PAR_BUILD_BY_SECTOR.length ? PAR_BUILD_BY_SECTOR.length - 1 : sectorIndex;
   const raw = (PAR_BUILD_BY_SECTOR[idx] as ParBuild).parModuleCount;
   const par = raw < MAX_SYSTEM_MODULES ? raw : MAX_SYSTEM_MODULES;
-  if (threatRank >= CRATE_DISABLED_THREAT_RANK) return par < idx ? par : idx;
+  if (threatRank >= CRATE_DISABLED_THREAT_RANK) {
+    const postBossModules = idx >> 1;
+    return par < postBossModules ? par : postBossModules;
+  }
   return par;
 }
 

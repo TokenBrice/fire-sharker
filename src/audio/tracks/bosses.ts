@@ -453,3 +453,170 @@ export const BGM_BOSS_OTAKEBI: TrackData = {
   intro: [OTAKEBI_INTRO],
   loop: [OTAKEBI_A, OTAKEBI_B],
 };
+
+// ===========================================================================
+// bgm_boss_sovereign — "Crimson Sovereign" (Sector 10 Final Boss concerto)
+// ===========================================================================
+
+/** D harmonic minor pitch classes (D E F G A Bb C C#). */
+const SOVEREIGN_PC: ReadonlySet<number> = new Set([2, 4, 5, 7, 9, 10, 0, 1]);
+
+function sovereignNote(midi: number): string {
+  for (let d = 0; d < 6; d++) {
+    if (SOVEREIGN_PC.has(((midi + d) % 12 + 12) % 12)) return n(midi + d);
+    if (SOVEREIGN_PC.has(((midi - d) % 12 + 12) % 12)) return n(midi - d);
+  }
+  return n(midi);
+}
+
+/** Blistering double-time sovereign bass. */
+function sovereignChug(root: string): string {
+  const b = bassLo(root);
+  const [lo, hi, fifth, low] = [n(b), n(b + 12), sovereignNote(b + 7), sovereignNote(b - 2)];
+  return `${lo}! ${lo} ${lo} ${hi} ${lo} ${lo} ${fifth} ${lo} ${lo}! ${lo} ${hi} ${lo} ${fifth} ${low} ${lo} ${lo}`;
+}
+
+/** Sovereign cadence brake bar. */
+function sovereignBrake(root: string): string {
+  const b = bassLo(root);
+  const [lo, hi, fifth, low] = [n(b), n(b + 12), sovereignNote(b + 7), sovereignNote(b - 2)];
+  return `${lo}! . ${hi} . ${fifth} . ${low} . ${lo} ${lo} ${fifth} ${hi} ${lo} - ${lo} -`;
+}
+
+const SOVEREIGN_INTRO: TrackSection = {
+  name: 'intro_sovereign',
+  bars: 4,
+  channelPatches: { 1: 'brass_fanfare', 2: 'brass_fanfare' },
+  patterns: {
+    0: join(
+      'D2! - - - - - - - D2 - - - D2 - D2 -',
+      'Bb1! - - - - - - - C2 - - - C#2 - - -',
+      'D2! - - - F2 - - - G2 - - - Bb2 - - -',
+      'A2! - A2 - A2 - A2 - A2 - A2 - A2 - A2 -',
+    ),
+    1: join(
+      'D5! - - - - - - - A5 - - - - - - -',
+      'Bb5! - - - A5 - - - G5 - - - C#6 - - -',
+      'D6! - - - - - - - C6 - Bb5 - A5 - G5 -',
+      'A5! - - - G5 - F5 - E5 - G5 - C#6 - - -',
+    ),
+    2: join(
+      'A4! - - - - - - - F5 - - - - - - -',
+      'F5! - - - E5 - - - D5 - - - A5 - - -',
+      'A5! - - - - - - - G5 - F5 - E5 - D5 -',
+      'E5! - - - D5 - C#5 - A4 - E5 - A5 - - -',
+    ),
+    3: join(padHold('D'), padHold('Bb'), padHold('G'), padHold('A')),
+    4: join(
+      'k! . . . k . k . k! . . . k . k .',
+      'k! . k . k . k . k! . k . k . k .',
+      'k! . k . k! . k . k! . k . k . k .',
+      'k k k k k k k k k k k k k k k k',
+    ),
+    5: join(
+      'T! . . . . . t . T! . . . A! . . .',
+      'T! . . t . . t . T! . . t . . A! .',
+      'T! . t . T . t . s . s . A . A .',
+      's s s s s s s s s! s! s! s! A! A! A! A!',
+    ),
+    6: join(
+      'C . . . h . . . H . . . h . h .',
+      'H . h . h . h . H . h . h h h h',
+      'H h h h H h h h H h h h H h h h',
+      'H h h h H h h h C . . . . . . .',
+    ),
+  },
+};
+
+const SOV_A_ROOTS = ['D', 'D', 'Bb', 'C', 'D', 'G', 'Bb', 'A'] as const;
+
+const SOV_A_LEAD_1 = [
+  'D5! - F5 - A5 - D6 - C#6 - D6 - A5 - F5 -',
+  'D5 - E5 - F5 - G5 - A5 - Bb5 - A5 - G5 -',
+  'Bb5! - D6 - Bb5 - F5 - D5 - Bb4 - D5 - F5 -',
+  'C6! - E6 - C6 - G5 - E5 - C5 - E5 - G5 -',
+  'D6! - C6 - Bb5 - A5 - G5 - F5 - E5 - D5 -',
+  'G5! - Bb5 - D6 - G6 - F6 - D6 - Bb5 - G5 -',
+  'Bb5 - A5 - G5 - F5 - G5 - A5 - Bb5 - D6 -',
+  'C#6 C#6 C#6 C#6 A5 A5 A5 A5 E6 E6 E6 E6 C#6 C#6 A5 A5',
+];
+
+const SOV_A_LEAD_2 = [
+  'A4! - D5 - F5 - A5 - A5 - A5 - F5 - D5 -',
+  'A4 - C#5 - D5 - E5 - F5 - G5 - F5 - E5 -',
+  'F5! - Bb5 - F5 - D5 - Bb4 - F4 - Bb4 - D5 -',
+  'G5! - C6 - G5 - E5 - C5 - G4 - C5 - E5 -',
+  'A5! - A5 - G5 - F5 - E5 - D5 - C#5 - A4 -',
+  'D5! - G5 - Bb5 - D6 - C6 - Bb5 - G5 - D5 -',
+  'F5 - F5 - E5 - D5 - E5 - F5 - G5 - Bb5 -',
+  'A5 A5 A5 A5 E5 E5 E5 E5 C#6 C#6 C#6 C#6 A5 A5 E5 E5',
+];
+
+const SOVEREIGN_A: TrackSection = {
+  name: 'loop_A_sovereign_assault',
+  bars: 8,
+  patterns: {
+    0: join(...SOV_A_ROOTS.map((r, i) => (i === 7 ? sovereignBrake(r) : sovereignChug(r)))),
+    1: join(...SOV_A_LEAD_1),
+    2: join(...SOV_A_LEAD_2),
+    3: join(...SOV_A_ROOTS.map(stabDouble)),
+    ...otakebiKit('A'),
+  },
+};
+
+const SOV_B_ROOTS = ['Bb', 'C', 'D', 'F', 'G', 'A', 'Bb', 'A'] as const;
+
+const SOV_B_LEAD = [
+  'Bb5! - - - F5 - - - D5 - F5 - Bb5 - D6 -',
+  'C6! - - - G5 - - - E5 - G5 - C6 - E6 -',
+  'D6! - - - A5 - - - F5 - A5 - D6 - F6 -',
+  'F6! - E6 - C6 - A5 - F5 - A5 - C6 - F6 -',
+  'G6! - - - D6 - - - Bb5 - D6 - G6 - F6 -',
+  'E6! - - - C#6 - - - A5 - C#6 - E6 - A6 -',
+  'Bb5 - D6 - F6 - D6 - Bb5 - D6 - F6 - G6 -',
+  'A6! - - - G6 - E6 - C#6 - - - A5 - - -',
+];
+
+const SOV_B_BRASS = [
+  'F5! - - - . . . . D5 - - - Bb4 - - -',
+  'G5! - - - . . . . E5 - - - C5 - - -',
+  'A5! - - - . . . . F5 - - - D5 - - -',
+  'C6! - - - A5 - - - F5 - - - A5 - - -',
+  'D6! - - - Bb5 - - - G5 - - - Bb5 - - -',
+  'C#6! - - - A5 - - - E5 - - - A5 - - -',
+  'D6! - - - Bb5 - - - F5 - - - Bb5 - - -',
+  'E6! - - - C#6 - - - A5 - - - E5 - - -',
+];
+
+const SOV_B_BELLS: Readonly<Record<string, string>> = {
+  Bb: bellRun('Bb4', 'D5', 'F5', 'Bb5'),
+  C: bellRun('C5', 'E5', 'G5', 'C6'),
+  D: bellRun('D5', 'F5', 'A5', 'D6'),
+  F: bellRun('F5', 'A5', 'C6', 'F6'),
+  G: bellRun('G5', 'Bb5', 'D6', 'G6'),
+  A: bellRun('A5', 'C#6', 'E6', 'A6'),
+};
+
+const SOVEREIGN_B: TrackSection = {
+  name: 'loop_B_crimson_coronation',
+  bars: 8,
+  channelPatches: { 0: 'bass_slap', 2: 'brass_fanfare', 3: 'bell_arctic' },
+  patterns: {
+    0: join(...SOV_B_ROOTS.map((r, i) => (i === 7 ? sovereignBrake(r) : sovereignChug(r)))),
+    1: join(...SOV_B_LEAD),
+    2: join(...SOV_B_BRASS),
+    3: join(...SOV_B_ROOTS.map((r) => SOV_B_BELLS[r] as string)),
+    ...otakebiKit('B'),
+  },
+};
+
+export const BGM_BOSS_SOVEREIGN: TrackData = {
+  id: 'bgm_boss_sovereign',
+  title: 'Crimson Sovereign',
+  bpm: 172,
+  stepsPerBar: 16,
+  key: 'D harmonic minor',
+  channels: OTAKEBI_CHANNELS,
+  intro: [SOVEREIGN_INTRO],
+  loop: [SOVEREIGN_A, SOVEREIGN_B],
+};

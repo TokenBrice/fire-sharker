@@ -33,6 +33,15 @@ export const SECTOR_1: SectorDef = {
   bossHpMultBps: 10_000,
   clearNoHitBonusScore: 10,
   clearXpReward: 120,
+  // Deterministic Emerald Foothills airbase runway takeoff rollout (180t, scroll starts @ t70, climb t78..128).
+  takeoffIntro: {
+    totalTicks: 180,
+    scrollStartTick: 70,
+    liftoffStartTick: 78,
+    liftoffEndTick: 128,
+    startYFx: 356 * 256,
+    endYFx: 272 * 256,
+  },
   segments: [
     /* ---- seg0: Opening Emerald Foothills Outpost (1_080t, inward ground lanes 2_500..7_500) ---- */
     {
@@ -41,9 +50,10 @@ export const SECTOR_1: SectorDef = {
       durationTicks: 1_080,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 14, enemyId: 'enemy_infantry_squad', count: 3, spacingTicks: 18,
+        // 48t (~0.8 s) post-takeoff cruise breather before the first foothills outpost ground column enters.
+        { atTick: 48, enemyId: 'enemy_infantry_squad', count: 3, spacingTicks: 18,
           xFracBps: 2_500, xStepBps: 1_800, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 55, enemyId: 'enemy_light_tank', count: 1, spacingTicks: 0,
+        { atTick: 84, enemyId: 'enemy_light_tank', count: 1, spacingTicks: 0,
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Emerald Vanguard: left-edge wave sweep in a 14t train (Squadron-Wipe Bonus #1).
         { atTick: 110, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
@@ -397,10 +407,10 @@ export const SECTOR_1: SectorDef = {
         { atTick: 210, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
-        // Armored Zeppelin -> medal cache (v0.9 g1: Module crates fly in S2 / S4 / S6 only; exempt from HP scale).
+        // Armored Zeppelin -> Module crate (10-sector Core cadence: crates fly in S1 / S4 / S6 / S8; exempt from HP scale).
         { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
-          guaranteedDrop: 'medal_cache' },
+          guaranteedDrop: 'retrofit_crate' },
         // Depot escort: top-entry dive hooks in a 14t train.
         { atTick: 275, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'dive_hook_left' },

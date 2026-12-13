@@ -203,6 +203,10 @@ const BOSS_IDS_V4: readonly BossId[] = [
   'boss_s4_twin_leviathan',
   'boss_s5_cryo_carrier',
   'boss_s6_otakebi',
+  'boss_s7_magma_behemoth',
+  'boss_s8_storm_kraken',
+  'boss_s9_aegis_monolith',
+  'boss_s10_crimson_sovereign',
   'boss_c2_gantry',
   'boss_c3_battleship',
   'boss_c4_rail_dome',
@@ -216,7 +220,7 @@ const BOSS_IDS_V4: readonly BossId[] = [
 const BOSS_ID_SET_V4: ReadonlySet<string> = new Set(BOSS_IDS_V4);
 /** Full-campaign bosses: clearing one is what a per-plane Threat clear badge is derived from. */
 const FINAL_BOSS_BY_CAMPAIGN: Record<V07CampaignMode, BossId> = {
-  core: 'boss_s6_otakebi',
+  core: 'boss_s10_crimson_sovereign',
   classic: 'boss_c10_mega_fortress',
 };
 const CORE_SECTOR_IDS_V4: readonly CampaignSectorId[] = [
@@ -226,6 +230,10 @@ const CORE_SECTOR_IDS_V4: readonly CampaignSectorId[] = [
   'sec_4_scorched_dune',
   'sec_5_frostbound_perimeter',
   'sec_6_sky_citadel',
+  'sec_7_volcanic_caldera',
+  'sec_8_tempest_trench',
+  'sec_9_iron_bastion',
+  'sec_10_apex_overlord',
 ];
 const CLASSIC_SECTOR_IDS_V4: readonly CampaignSectorId[] = [
   'classic_s1',
@@ -681,7 +689,7 @@ export function extractProfileV4FromLegacy(raw: unknown, nowIso: string = new Da
     }
     maxThreatClearedByPlane = createDefaultThreatByPlane();
     const legacyThreat = clampInt(rec.maxThreatCleared, 0, MAX_THREAT_RANK_V4, 0);
-    if (cleared.includes('boss_s6_otakebi') && legacyThreat > 0) {
+    if ((cleared.includes('boss_s10_crimson_sovereign') || cleared.includes('boss_s6_otakebi')) && legacyThreat > 0) {
       // Grandfathering rule (plan §3.3): a legacy Threat clear is attributed to the last P1 plane.
       maxThreatClearedByPlane = { ...maxThreatClearedByPlane, [lastP1Weapon]: legacyThreat };
       warnings.push(`threat_grandfathered: legacy maxThreatCleared ${legacyThreat} attributed to ${lastP1Weapon}`);

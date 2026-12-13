@@ -152,6 +152,26 @@ export const SECTOR_BANNER_META: Readonly<Record<string, SectorBannerMeta>> = {
     title: 'SKY CITADEL "OTAKEBI"',
     clearTitle: 'SECTOR 06 CLEAR',
   },
+  sec_7_volcanic_caldera: {
+    kicker: 'ACT IV // SECTOR 07',
+    title: 'VOLCANIC CALDERA',
+    clearTitle: 'SECTOR 07 CLEAR',
+  },
+  sec_8_tempest_trench: {
+    kicker: 'ACT IV // SECTOR 08',
+    title: 'TEMPEST TRENCH',
+    clearTitle: 'SECTOR 08 CLEAR',
+  },
+  sec_9_iron_bastion: {
+    kicker: 'ACT V // SECTOR 09',
+    title: 'IRON BASTION',
+    clearTitle: 'SECTOR 09 CLEAR',
+  },
+  sec_10_apex_overlord: {
+    kicker: 'ACT V // SECTOR 10',
+    title: 'APEX OVERLORD',
+    clearTitle: 'SECTOR 10 CLEAR',
+  },
   classic_s1: {
     kicker: 'CLASSIC // STAGE 01',
     title: 'AIRBASE ASSAULT',
@@ -211,6 +231,10 @@ export const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
   boss_s4_twin_leviathan: 'TWIN-HULL LEVIATHAN',
   boss_s5_cryo_carrier: 'CRYO-CARRIER VANGUARD',
   boss_s6_otakebi: 'OTAKEBI // AERIAL CITADEL',
+  boss_s7_magma_behemoth: 'MAGMA BEHEMOTH // CALDERA WALKER',
+  boss_s8_storm_kraken: 'STORM KRAKEN // TEMPEST DREADNOUGHT',
+  boss_s9_aegis_monolith: 'AEGIS MONOLITH // SHIELD FORTRESS',
+  boss_s10_crimson_sovereign: 'CRIMSON SOVEREIGN // STRATOSPHERE COMMAND',
   boss_c2_gantry: 'HARBOR GANTRY CRAWLER',
   boss_c3_battleship: 'EMERALD SEA BATTLESHIP',
   boss_c4_rail_dome: 'RAIL SIEGE DOME FORTRESS',
@@ -229,6 +253,10 @@ export const SECTOR_MINI_BOSS_BANNER_SUBTITLE: Readonly<Partial<Record<SectorId,
   sec_4_scorched_dune: 'DUNE FORTRESS GUNSHIP',
   sec_5_frostbound_perimeter: 'PERMAFROST INTERCEPTOR',
   sec_6_sky_citadel: 'CITADEL ESCORT FRIGATE',
+  sec_7_volcanic_caldera: 'CALDERA SIEGE LANDSHIP',
+  sec_8_tempest_trench: 'TEMPEST COMMAND CRUISER',
+  sec_9_iron_bastion: 'BASTION ARMORED LOCOMOTIVE',
+  sec_10_apex_overlord: 'SOVEREIGN VANGUARD FRIGATE',
 };
 
 export const MINI_BOSS_BANNER_SUBTITLE: Readonly<Record<string, string>> = {
@@ -304,6 +332,23 @@ function phaseCueTitle(bossId: BossId | null, phaseIndex: number, enrageVariant:
   if (bossId === 'boss_s1_colossus' && phaseIndex >= 2) return 'PHASE 3 // SIEGE CHARGE';
   if (bossId === 'boss_s3_rail_fortress' && phaseIndex >= 1) return `PHASE ${phaseIndex + 1} // BLAST SHUTTERS`;
   if (bossId === 'boss_s5_cryo_carrier' && phaseIndex >= 1) return `PHASE ${phaseIndex + 1} // CRYO GALE`;
+  if (bossId === 'boss_s7_magma_behemoth') {
+    if (phaseIndex === 1) return 'PHASE 2 // CALDERA ERUPTION';
+    if (phaseIndex >= 2) return 'PHASE 3 // MELTDOWN CORE';
+  }
+  if (bossId === 'boss_s8_storm_kraken') {
+    if (phaseIndex === 1) return 'PHASE 2 // MAELSTROM SURGE';
+    if (phaseIndex >= 2) return 'PHASE 3 // EYE OF THE STORM';
+  }
+  if (bossId === 'boss_s9_aegis_monolith') {
+    if (phaseIndex === 1) return 'PHASE 2 // AEGIS ROTATION';
+    if (phaseIndex >= 2) return 'PHASE 3 // PRISM OVERCHARGE';
+  }
+  if (bossId === 'boss_s10_crimson_sovereign') {
+    if (phaseIndex === 1) return 'PHASE 2 // IMPERIAL CANOPY';
+    if (phaseIndex === 2) return 'PHASE 3 // SOVEREIGN LANCE';
+    if (phaseIndex >= 3) return 'FINAL PHASE // APEX OVERDRIVE';
+  }
   return `PHASE ${Math.max(2, phaseIndex + 1)} ENGAGED`;
 }
 

@@ -1,17 +1,14 @@
 /**
- * Fire Sharker v1.0 — 13-Track OST Catalog Registry.
+ * Fire Sharker — 18-Track Core + 8-Track Classic OST Catalog Registry.
  *
- * Maps all 6 sectors, all 6 bosses, and all 13 canonical `TrackId`s cleanly.
- * Every track is a dedicated YM2612 composition (no alias fallbacks): Act I / Act II
- * sector themes (`bgm_sector1..4`), the shared Act climax boss theme (`bgm_boss_act`),
- * the Act III pair (`bgm_sector5` / `bgm_sector6`), the final boss concerto
- * (`bgm_boss_otakebi`), the title march (`bgm_title`) and the one-shot stingers
- * (`bgm_victory` / `bgm_gameover`, both chaining into `bgm_debrief`).
+ * Maps all 10 Core sectors, all 10 Core bosses, all 10 Classic stages/bosses,
+ * and all 26 canonical `TrackId`s cleanly. Every track is a dedicated YM2612
+ * composition (no alias fallbacks).
  *
  * Pure data module (`AUDIO_WORKLET_PURE` compliant: zero DOM globals).
  */
 import type { FmTrackDef, TrackId } from '../types';
-import { BGM_BOSS_ACT, BGM_BOSS_OTAKEBI } from './bosses';
+import { BGM_BOSS_ACT, BGM_BOSS_OTAKEBI, BGM_BOSS_SOVEREIGN } from './bosses';
 import {
   BGM_CLASSIC_CLEAR,
   BGM_CLASSIC_GAMEOVER,
@@ -29,9 +26,13 @@ import { BGM_SECTOR3 } from './sector3';
 import { BGM_SECTOR4 } from './sector4';
 import { BGM_SECTOR5 } from './sector5';
 import { BGM_SECTOR6 } from './sector6';
+import { BGM_SECTOR7 } from './sector7';
+import { BGM_SECTOR8 } from './sector8';
+import { BGM_SECTOR9 } from './sector9';
+import { BGM_SECTOR10 } from './sector10';
 import { BGM_GAMEOVER, BGM_TITLE, BGM_VICTORY } from './ui';
 
-/** Core Fire Sharker 13-track YM2612 FM-rock OST. */
+/** Core Fire Sharker 18-track YM2612 FM-rock OST. */
 export const CORE_TRACK_IDS: readonly TrackId[] = [
   'bgm_title',
   'bgm_debrief',
@@ -41,9 +42,14 @@ export const CORE_TRACK_IDS: readonly TrackId[] = [
   'bgm_sector4',
   'bgm_sector5',
   'bgm_sector6',
+  'bgm_sector7',
+  'bgm_sector8',
+  'bgm_sector9',
+  'bgm_sector10',
   'bgm_boss1',
   'bgm_boss_act',
   'bgm_boss_otakebi',
+  'bgm_boss_sovereign',
   'bgm_victory',
   'bgm_gameover',
 ];
@@ -69,6 +75,10 @@ const SECTOR_TRACK_MAP: Readonly<Record<string, TrackId>> = {
   sec_4_scorched_dune: 'bgm_sector4',
   sec_5_frostbound_perimeter: 'bgm_sector5',
   sec_6_sky_citadel: 'bgm_sector6',
+  sec_7_volcanic_caldera: 'bgm_sector7',
+  sec_8_tempest_trench: 'bgm_sector8',
+  sec_9_iron_bastion: 'bgm_sector9',
+  sec_10_apex_overlord: 'bgm_sector10',
   classic_s1: 'bgm_classic_s1',
   classic_s2: 'bgm_classic_s2',
   classic_s3: 'bgm_classic_s3',
@@ -88,6 +98,10 @@ const BOSS_TRACK_MAP: Readonly<Record<string, TrackId>> = {
   boss_s4_twin_leviathan: 'bgm_boss_act',
   boss_s5_cryo_carrier: 'bgm_boss1',
   boss_s6_otakebi: 'bgm_boss_otakebi',
+  boss_s7_magma_behemoth: 'bgm_boss1',
+  boss_s8_storm_kraken: 'bgm_boss_act',
+  boss_s9_aegis_monolith: 'bgm_boss_otakebi',
+  boss_s10_crimson_sovereign: 'bgm_boss_sovereign',
   // Authentic 1990 Fire Shark Classic: bosses stay on uninterrupted stage music (no separate boss theme).
   boss_c2_gantry: 'bgm_classic_s2',
   boss_c3_battleship: 'bgm_classic_s3',
@@ -109,9 +123,14 @@ export const TRACK_REGISTRY: Readonly<Record<TrackId, FmTrackDef>> = Object.free
   bgm_sector4: BGM_SECTOR4,
   bgm_sector5: BGM_SECTOR5,
   bgm_sector6: BGM_SECTOR6,
+  bgm_sector7: BGM_SECTOR7,
+  bgm_sector8: BGM_SECTOR8,
+  bgm_sector9: BGM_SECTOR9,
+  bgm_sector10: BGM_SECTOR10,
   bgm_boss1: BGM_BOSS1,
   bgm_boss_act: BGM_BOSS_ACT,
   bgm_boss_otakebi: BGM_BOSS_OTAKEBI,
+  bgm_boss_sovereign: BGM_BOSS_SOVEREIGN,
   bgm_victory: BGM_VICTORY,
   bgm_gameover: BGM_GAMEOVER,
   bgm_classic_s1: BGM_CLASSIC_S1,

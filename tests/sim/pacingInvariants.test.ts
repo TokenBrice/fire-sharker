@@ -48,9 +48,13 @@ const EXPECTED_FIXED_TICKS: Readonly<Record<SectorId, number>> = {
   sec_4_scorched_dune: 5_040,
   sec_5_frostbound_perimeter: 5_280,
   sec_6_sky_citadel: 5_400,
+  sec_7_volcanic_caldera: 5_400,
+  sec_8_tempest_trench: 5_400,
+  sec_9_iron_bastion: 5_400,
+  sec_10_apex_overlord: 5_400,
 };
 
-/** v0.9 e3 Core re-curve (owner-approved): uniform per-sector combat HP; S1 is 0.6x throughout (no seg0 special case). */
+/** v0.9 e3 / balance-v5 Core re-curve: uniform per-sector combat HP S1..S10. */
 const EXPECTED_COMBAT_HP_SCALE: Readonly<Record<SectorId, number>> = {
   sec_1_emerald_foothills: 5_000,
   sec_2_azure_armada: 6_500,
@@ -58,6 +62,10 @@ const EXPECTED_COMBAT_HP_SCALE: Readonly<Record<SectorId, number>> = {
   sec_4_scorched_dune: 9_500,
   sec_5_frostbound_perimeter: 11_000,
   sec_6_sky_citadel: 12_500,
+  sec_7_volcanic_caldera: 13_200,
+  sec_8_tempest_trench: 13_800,
+  sec_9_iron_bastion: 14_400,
+  sec_10_apex_overlord: 15_000,
 };
 
 const PAR_LEVEL_BY_SECTOR: Readonly<Record<SectorId, WeaponLevel>> = {
@@ -67,6 +75,10 @@ const PAR_LEVEL_BY_SECTOR: Readonly<Record<SectorId, WeaponLevel>> = {
   sec_4_scorched_dune: 5,
   sec_5_frostbound_perimeter: 6,
   sec_6_sky_citadel: 6,
+  sec_7_volcanic_caldera: 6,
+  sec_8_tempest_trench: 6,
+  sec_9_iron_bastion: 6,
+  sec_10_apex_overlord: 6,
 };
 
 function isSoloT0(ev: SpawnEventDef): boolean {
@@ -309,6 +321,10 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
     sec_4_scorched_dune: 0.23,
     sec_5_frostbound_perimeter: 0.12,
     sec_6_sky_citadel: 0.12,
+    sec_7_volcanic_caldera: 0.12,
+    sec_8_tempest_trench: 0.12,
+    sec_9_iron_bastion: 0.12,
+    sec_10_apex_overlord: 0.12,
   };
 
   // Report each sector independently so one slow sweep cannot mask the other eleven results.

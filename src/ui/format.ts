@@ -464,10 +464,10 @@ export function nextLevelHint(
 }
 
 /* ------------------------------------------------------------------ */
-/* Campaign / sortie labels (Core 6 sectors vs Classic 10 stages)      */
+/* Campaign / sortie labels (Core 10 sectors vs Classic 10 stages)     */
 /* ------------------------------------------------------------------ */
 
-/** `STAGE` in the Classic 10-Stage Campaign, `SECTOR` in the Core 6-Sector Campaign. */
+/** `STAGE` in the Classic 10-Stage Campaign, `SECTOR` in the Core 10-Sector Campaign. */
 export function stageWord(campaignMode: V07CampaignMode): 'STAGE' | 'SECTOR' {
   return campaignMode === 'classic' ? 'STAGE' : 'SECTOR';
 }
@@ -475,10 +475,10 @@ export function stageWord(campaignMode: V07CampaignMode): 'STAGE' | 'SECTOR' {
 /** Sortie selection shape shared by the HUD, Pause and Debrief snapshots. */
 export type SortieTagSelection =
   | { readonly kind: 'campaign'; readonly threatRank: number }
-  | { readonly kind: 'drop_in'; readonly act: 1 | 2 | 3 }
+  | { readonly kind: 'drop_in'; readonly act: 1 | 2 | 3 | 4 | 5 }
   | { readonly kind: 'boss_practice'; readonly phase: 1 | 2 | 3; readonly weaponLevel: number };
 
-const ACT_ROMAN: Readonly<Record<1 | 2 | 3, string>> = { 1: 'I', 2: 'II', 3: 'III' };
+const ACT_ROMAN: Readonly<Record<1 | 2 | 3 | 4 | 5, string>> = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V' };
 
 /**
  * One-line sortie tag: `CORE · THREAT 2`, `CLASSIC · THREAT 0 · ARCADE PURE`, `DROP-IN ACT II`,

@@ -13,6 +13,10 @@ import { SECTOR_3 } from './sectors/sector3';
 import { SECTOR_4 } from './sectors/sector4';
 import { SECTOR_5 } from './sectors/sector5';
 import { SECTOR_6 } from './sectors/sector6';
+import { SECTOR_7 } from './sectors/sector7';
+import { SECTOR_8 } from './sectors/sector8';
+import { SECTOR_9 } from './sectors/sector9';
+import { SECTOR_10 } from './sectors/sector10';
 import { SYSTEM_MODULES } from './systemModules';
 import { THREAT_RANKS } from './threatRanks';
 import type { ContentRegistry, DraftScheduleTables, SectorId } from './types';
@@ -83,6 +87,10 @@ const SECTORS = {
   sec_4_scorched_dune: SECTOR_4,
   sec_5_frostbound_perimeter: SECTOR_5,
   sec_6_sky_citadel: SECTOR_6,
+  sec_7_volcanic_caldera: SECTOR_7,
+  sec_8_tempest_trench: SECTOR_8,
+  sec_9_iron_bastion: SECTOR_9,
+  sec_10_apex_overlord: SECTOR_10,
 } as const;
 
 const SECTOR_ORDER: readonly SectorId[] = [
@@ -92,6 +100,10 @@ const SECTOR_ORDER: readonly SectorId[] = [
   'sec_4_scorched_dune',
   'sec_5_frostbound_perimeter',
   'sec_6_sky_citadel',
+  'sec_7_volcanic_caldera',
+  'sec_8_tempest_trench',
+  'sec_9_iron_bastion',
+  'sec_10_apex_overlord',
 ] as const;
 
 /** v0.7 Refit schedules grouped into one hashed table (core cadence, classic cadence, par builds). */

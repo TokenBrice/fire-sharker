@@ -22,6 +22,7 @@ import type {
 } from '@content/v07SimTypes';
 import type { WeaponUpgradeId } from '@content/weaponUpgrades';
 import type { PilotStatus, RunPhase } from '@sim/state/world';
+import type { DropInActNumber } from '@content/profileAccess';
 import { BPS_ONE, GAUGE_FULL, MAX_WEAPON_LEVEL, SYS_FLAG, pIconsRequiredForNextTier } from '@sim/constants';
 
 export type { UiCueType } from '@content/types';
@@ -36,7 +37,7 @@ export type RunKind = V07RunKind;
 /** What the Flight Deck launched (drives HUD mode badges and Debrief copy). */
 export type SortieSelection =
   | { readonly kind: 'campaign'; readonly threatRank: 0 | 1 | 2 | 3 | 4 | 5 }
-  | { readonly kind: 'drop_in'; readonly act: 1 | 2 | 3 }
+  | { readonly kind: 'drop_in'; readonly act: DropInActNumber }
   | { readonly kind: 'boss_practice'; readonly bossId: BossId; readonly phase: 1 | 2 | 3; readonly weaponLevel: WeaponLevel };
 
 export const DEFAULT_SORTIE_SELECTION: SortieSelection = { kind: 'campaign', threatRank: 0 };
@@ -291,7 +292,7 @@ export interface HudSnapshot {
   readonly sectorId: CampaignSectorId;
   readonly sectorIndex: number;
   readonly sectorName: string;
-  readonly sectorActIndex: 1 | 2 | 3;
+  readonly sectorActIndex: 1 | 2 | 3 | 4 | 5;
   readonly tick: number;
   readonly score: number;
   readonly medalChainBps: number;

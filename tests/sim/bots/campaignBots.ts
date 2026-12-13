@@ -1230,6 +1230,10 @@ export const GOLDEN_SECTOR_SEEDS: Readonly<Record<SectorId, number>> = {
   sec_4_scorched_dune: 20261004,
   sec_5_frostbound_perimeter: 20261005,
   sec_6_sky_citadel: 20261006,
+  sec_7_volcanic_caldera: 20261007,
+  sec_8_tempest_trench: 20261008,
+  sec_9_iron_bastion: 20261009,
+  sec_10_apex_overlord: 20261010,
 };
 
 /**
@@ -1257,6 +1261,10 @@ export const GOLDEN_SECTOR_HASHES: Readonly<Record<SectorId, number>> = {
   sec_4_scorched_dune: 0x3cb795ab,
   sec_5_frostbound_perimeter: 0x064e266b,
   sec_6_sky_citadel: 0xd6ae0721,
+  sec_7_volcanic_caldera: 0x00000000,
+  sec_8_tempest_trench: 0x00000000,
+  sec_9_iron_bastion: 0x00000000,
+  sec_10_apex_overlord: 0x00000000,
 };
 
 /** Per-stage golden replay seeds for the built-in Classic 10-Stage campaign. */

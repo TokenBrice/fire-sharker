@@ -29,8 +29,8 @@ export const SECTOR_6: SectorDef = {
   bossTrackId: 'bgm_boss_otakebi',
   techTier: 3,
   bossId: 'boss_s6_otakebi',
-  /** v0.7 §2.4 locked stage boss HP multiplier → 21,080 HP effective Refit boss HP (monotonic S1 → S6). */
-  bossHpMultBps: 8_500,
+  /** 10-sector locked stage boss HP multiplier → 18,600 HP effective Refit boss HP (monotonic S1 → S10). */
+  bossHpMultBps: 7_500,
   clearNoHitBonusScore: 10,
   clearXpReward: 300,
   segments: [

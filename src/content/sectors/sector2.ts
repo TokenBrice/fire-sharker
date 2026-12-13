@@ -300,8 +300,10 @@ export const SECTOR_2: SectorDef = {
         { atTick: 150, enemyId: 'enemy_sea_convoy', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'sea_drift' },
         // Armored Zeppelin -> guaranteed module crate (exempt).
+        // Armored Zeppelin -> medal cache (10-sector Core cadence: crates fly in S1 / S4 / S6 / S8; exempt from HP scale).
         { atTick: 270, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
-          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
+          xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
+          guaranteedDrop: 'medal_cache' },
         { atTick: 350, enemyId: 'enemy_destroyer', count: 2, spacingTicks: 80,
           xFracBps: 3_800, xStepBps: 2_400, entryOffsetFx: 0, hpScaleBps: S2_HP, path: 'sea_drift' },
         { atTick: 450, enemyId: 'enemy_torpedo_bomber', count: 3, spacingTicks: 18,
