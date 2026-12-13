@@ -375,7 +375,7 @@ export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = withCoreS1V8({
   chainBlastPoints: [],
   lungeExhaust: {
     minPhaseIndex: 2,
-    warningTicks: 48,
+    warningTicks: 66,
     nozzleOffsets: [],
     glowColor: FX.fireOrange,
     coreColor: FX.fireYellow,
@@ -929,6 +929,10 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
 k6InstallS6V8(BOSS_S6_VISUAL_SPEC);
 
 
+import { BOSS_S7_VISUAL_SPEC } from './bossVisualsCore/s7MagmaBehemoth';
+import { BOSS_S8_VISUAL_SPEC } from './bossVisualsCore/s8StormKraken';
+import { BOSS_S9_VISUAL_SPEC } from './bossVisualsCore/s9AegisMonolith';
+import { BOSS_S10_VISUAL_SPEC } from './bossVisualsCore/s10CrimsonSovereign';
 import { BOSS_C2_VISUAL_SPEC } from './bossVisualsClassic/c2Gantry';
 import { BOSS_C3_VISUAL_SPEC } from './bossVisualsClassic/c3Battleship';
 import { BOSS_C4_VISUAL_SPEC } from './bossVisualsClassic/c4RailDome';
@@ -940,6 +944,10 @@ import { BOSS_C9_VISUAL_SPEC } from './bossVisualsClassic/c9HovercraftTrio';
 import { BOSS_C10_VISUAL_SPEC } from './bossVisualsClassic/c10MegaFortress';
 
 export {
+  BOSS_S7_VISUAL_SPEC,
+  BOSS_S8_VISUAL_SPEC,
+  BOSS_S9_VISUAL_SPEC,
+  BOSS_S10_VISUAL_SPEC,
   BOSS_C2_VISUAL_SPEC,
   BOSS_C3_VISUAL_SPEC,
   BOSS_C4_VISUAL_SPEC,
@@ -962,6 +970,10 @@ const BUILTIN_BOSS_VISUAL_SPECS: ReadonlyMap<string, BossVisualSpec> = new Map<s
   [BOSS_S4_VISUAL_SPEC.bossId, BOSS_S4_VISUAL_SPEC],
   [BOSS_S5_VISUAL_SPEC.bossId, BOSS_S5_VISUAL_SPEC],
   [BOSS_S6_VISUAL_SPEC.bossId, BOSS_S6_VISUAL_SPEC],
+  [BOSS_S7_VISUAL_SPEC.bossId, BOSS_S7_VISUAL_SPEC],
+  [BOSS_S8_VISUAL_SPEC.bossId, BOSS_S8_VISUAL_SPEC],
+  [BOSS_S9_VISUAL_SPEC.bossId, BOSS_S9_VISUAL_SPEC],
+  [BOSS_S10_VISUAL_SPEC.bossId, BOSS_S10_VISUAL_SPEC],
   [BOSS_C2_VISUAL_SPEC.bossId, BOSS_C2_VISUAL_SPEC],
   [BOSS_C3_VISUAL_SPEC.bossId, BOSS_C3_VISUAL_SPEC],
   [BOSS_C4_VISUAL_SPEC.bossId, BOSS_C4_VISUAL_SPEC],

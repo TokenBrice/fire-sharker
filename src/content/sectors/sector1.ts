@@ -40,7 +40,7 @@ export const SECTOR_1: SectorDef = {
     liftoffStartTick: 78,
     liftoffEndTick: 128,
     startYFx: 356 * 256,
-    endYFx: 272 * 256,
+    endYFx: 288 * 256,
   },
   segments: [
     /* ---- seg0: Opening Emerald Foothills Outpost (1_080t, inward ground lanes 2_500..7_500) ---- */

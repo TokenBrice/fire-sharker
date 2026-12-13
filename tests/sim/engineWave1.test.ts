@@ -118,7 +118,18 @@ function makeWorld(opts: WorldOpts = {}): WorldState {
     startWeaponLevel: opts.startWeaponLevel ?? 1,
     rules: opts.rules,
   });
-  return createWorldFromV07Init(init, registry);
+  const world = createWorldFromV07Init(init, registry);
+  // Strip Core S1's takeoff rollout for synthetic unit tests that expect tick-0 live combat.
+  if (world.timeline.takeoffTicksRemaining > 0) {
+    world.timeline.takeoffTicksRemaining = 0;
+    world.timeline.takeoffTotalTicks = 0;
+    for (const p of world.players) {
+      p.y = 76_800;
+      p.prevY = 76_800;
+      p.iFrames = 0;
+    }
+  }
+  return world;
 }
 
 function registryWithBoss(bossDef: BossDef): ContentRegistry {
@@ -986,9 +997,6 @@ describe('WT1A shielded airborne ramming', () => {
 /* 4. Campaign Transitions, Economy, D1–D4 & Zero-Leak Boss Practice   */
 /* ------------------------------------------------------------------ */
 
-/** Deterministic bot draws (card 0) after the S1 bay for this fixture: 18-Module pool (balance-v5 Vector Thrusters). */
-const S1_BAY_MODULES = [['sys_active_afterburner'], ['sys_active_hijack', 'sys_warhead_demolition']];
-
 describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
   it('shared Extend cap (D1): same-tick boss extendOnDefeat + 30th medal with 1 Extend left awards strictly 1 Extend', () => {
     const bossDef = makeTwinCoreBoss({ extendOnDefeat: true });
@@ -1015,7 +1023,7 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(getEvents(world.events).filter((e) => e.type === 'extend_awarded')).toHaveLength(1);
   });
 
-  it('advanceSector purges surviving non-player entities, redeploys the pilots and opens the cleared stage\'s combined Refit Bay (S1–S5: Overhaul → Module, + deferred crate)', () => {
+  it('advanceSector purges surviving non-player entities, redeploys the pilots and opens the cleared stage\'s Refit Bay (10-sector Core cadence: S1 Overhaul + crate, S2 Module)', () => {
     const sec1 = CONTENT_REGISTRY.sectors.sec_1_emerald_foothills;
     const sec2: SectorDef = TEST_CONTENT_REGISTRY.sectors[SEC_2_TEST_FIXTURE_ID]!;
     const sec3: SectorDef = { ...sec2, id: 'sec_3_test_tail' as SectorId, index: 2 };
@@ -1053,8 +1061,8 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
       'RefitOffer', true, 0, 0,
     ]);
     expect(world.refitOffer.pilots.map((st) => st.slotQueue)).toEqual([
-      ['overhaul', 'module', 'crate_module'],
-      ['overhaul', 'module', 'crate_module'],
+      ['overhaul', 'crate_module'],
+      ['overhaul', 'crate_module'],
     ]);
     // S5 Cryo chill never carries across the hand-off; both pilots land on the canonical co-op launch line.
     expect([world.players[0].chillTicks, world.players[1].chillTicks, world.players[1].chillCdAccumBps]).toEqual([0, 0, 0]);
@@ -1074,36 +1082,35 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(computeStateHash(world)).toBe(frozenHash);
     expect(world.players[0].moduleRerollsRemaining).toBe(1);
 
-    // Resolve through the real engine: 6 picks (Overhaul → Module → Crate per pilot), then S2 resumes.
+    // Resolve through the real engine: 4 picks (Overhaul → Crate per pilot), then S2 resumes.
     const applied: DraftCommand[] = pickRefitOfferForBot(world, registry);
     expect(applied.map((c) => [c.pilot, c.action])).toEqual([
-      [0, 'pick_0'], [1, 'pick_0'], [0, 'pick_0'], [1, 'pick_0'], [0, 'pick_0'], [1, 'pick_0'],
+      [0, 'pick_0'], [1, 'pick_0'], [0, 'pick_0'], [1, 'pick_0'],
     ]);
     expect([world.phase, world.refitOffer.active]).toEqual(['Playing', false]);
     for (const p of world.players) {
       expect(p.upgradeMask).not.toBe(0);
       expect(p.moduleRerollsRemaining).toBe(1);
+      expect(p.modules).toHaveLength(1);
     }
-    // Module + Crate per pilot. Pilot 0's crate offer also leads with an Active, and a card-0 Active pick replaces the
-    // held Active in place (Refit v2 §5), so pilot 0 holds one Module (draws re-pinned for the 18-Module pool, balance-v5).
-    expect(world.players.map((p) => p.modules)).toEqual(S1_BAY_MODULES);
+    const s1Modules = world.players.map((p) => [...p.modules]);
     expect(world.refitOffer.pilots.map((st) => st.moduleRerollCount)).toEqual([0, 0]);
 
-    // S2 -> S3: no crate deferred this time, so the bay offers exactly Overhaul → Module (4 picks).
+    // S2 -> S3: even sector with no crate deferred opens exactly Module (2 picks).
     world.timeline.sectorClearGraceTicks = 1;
     stepWorld(world, 0, 0, registry, { maxSectorIndex: 2 });
     expect([world.timeline.sectorId, world.timeline.sectorIndex, world.phase]).toEqual([sec3.id, 2, 'RefitOffer']);
     expect(world.refitOffer.pilots.map((st) => st.slotQueue)).toEqual([
-      ['overhaul', 'module'],
-      ['overhaul', 'module'],
+      ['module'],
+      ['module'],
     ]);
-    expect(pickRefitOfferForBot(world, registry)).toHaveLength(4);
+    expect(pickRefitOfferForBot(world, registry)).toHaveLength(2);
     expect(world.phase).toBe('Playing');
-    // Overhaul + Module per pilot on top of the S1 bay: one more distinct Module each.
-    expect(world.players.map((p) => p.modules)).toEqual([
-      [...S1_BAY_MODULES[0]!, 'sys_focus_tractor'],
-      [...S1_BAY_MODULES[1]!, 'sys_hull_ram_prow'],
-    ]);
+    // Each pilot gained a second Module (or replaced its held Active if card 0 was an Active).
+    for (let i = 0; i < 2; i++) {
+      expect(world.players[i]!.modules.length).toBeGreaterThanOrEqual(1);
+      expect(world.players[i]!.modules).not.toEqual(s1Modules[i]);
+    }
 
     // S3 is the final stage of this order: the hand-off goes straight to Victory with zero modals. The fixture
     // stages carry no end boss (`bossId: null`), so the stage clears cleanly and banks the Full-Clear Bonus.

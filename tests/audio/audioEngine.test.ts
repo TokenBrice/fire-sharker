@@ -72,7 +72,11 @@ import { BGM_SECTOR3 } from '@audio/tracks/sector3';
 import { BGM_SECTOR4 } from '@audio/tracks/sector4';
 import { BGM_SECTOR5 } from '@audio/tracks/sector5';
 import { BGM_SECTOR6 } from '@audio/tracks/sector6';
-import { BGM_BOSS_ACT, BGM_BOSS_OTAKEBI } from '@audio/tracks/bosses';
+import { BGM_SECTOR7 } from '@audio/tracks/sector7';
+import { BGM_SECTOR8 } from '@audio/tracks/sector8';
+import { BGM_SECTOR9 } from '@audio/tracks/sector9';
+import { BGM_SECTOR10 } from '@audio/tracks/sector10';
+import { BGM_BOSS_ACT, BGM_BOSS_OTAKEBI, BGM_BOSS_SOVEREIGN } from '@audio/tracks/bosses';
 import { BGM_GAMEOVER, BGM_TITLE, BGM_VICTORY } from '@audio/tracks/ui';
 import {
   isStreamTrack,
@@ -1289,14 +1293,18 @@ describe('Sequencer v2 — loopMode: once, stepsPerBar, channelPatches, tempoSca
   });
 });
 
-describe('Track Registry — 13-Track Catalog, Sector & Boss Mapping', () => {
-  it('maps all 6 sectors and all 6 bosses cleanly with safe fallbacks', () => {
+describe('Track Registry — 18-Track Core + 8-Track Classic Catalog, Sector & Boss Mapping', () => {
+  it('maps all 10 Core sectors and all 10 Core bosses cleanly with safe fallbacks', () => {
     expect(trackForSector('sec_1_emerald_foothills')).toBe('bgm_sector1');
     expect(trackForSector('sec_2_azure_armada')).toBe('bgm_sector2');
     expect(trackForSector('sec_3_foundry_rail')).toBe('bgm_sector3');
     expect(trackForSector('sec_4_scorched_dune')).toBe('bgm_sector4');
     expect(trackForSector('sec_5_frostbound_perimeter')).toBe('bgm_sector5');
     expect(trackForSector('sec_6_sky_citadel')).toBe('bgm_sector6');
+    expect(trackForSector('sec_7_volcanic_caldera')).toBe('bgm_sector7');
+    expect(trackForSector('sec_8_tempest_trench')).toBe('bgm_sector8');
+    expect(trackForSector('sec_9_iron_bastion')).toBe('bgm_sector9');
+    expect(trackForSector('sec_10_apex_overlord')).toBe('bgm_sector10');
     expect(trackForSector('unknown_sector')).toBe('bgm_sector1');
 
     expect(trackForBoss('boss_s1_colossus')).toBe('bgm_boss1');
@@ -1305,6 +1313,10 @@ describe('Track Registry — 13-Track Catalog, Sector & Boss Mapping', () => {
     expect(trackForBoss('boss_s4_twin_leviathan')).toBe('bgm_boss_act');
     expect(trackForBoss('boss_s5_cryo_carrier')).toBe('bgm_boss1');
     expect(trackForBoss('boss_s6_otakebi')).toBe('bgm_boss_otakebi');
+    expect(trackForBoss('boss_s7_magma_behemoth')).toBe('bgm_boss1');
+    expect(trackForBoss('boss_s8_storm_kraken')).toBe('bgm_boss_act');
+    expect(trackForBoss('boss_s9_aegis_monolith')).toBe('bgm_boss_otakebi');
+    expect(trackForBoss('boss_s10_crimson_sovereign')).toBe('bgm_boss_sovereign');
     expect(trackForBoss('unknown_boss')).toBe('bgm_boss1');
 
     // Authentic 1990 Fire Shark Classic: stages and bosses share uninterrupted stage themes.
@@ -1316,9 +1328,9 @@ describe('Track Registry — 13-Track Catalog, Sector & Boss Mapping', () => {
     expect(trackForBoss('boss_c10_mega_fortress')).toBe('bgm_classic_s5');
   });
 
-  it('provides a valid compilable FmTrackDef for all 21 canonical TrackIds (13 Core + 8 Classic) with zero missing patches', () => {
-    expect(CORE_TRACK_IDS).toHaveLength(13);
-    expect(ALL_TRACK_IDS).toHaveLength(21);
+  it('provides a valid compilable FmTrackDef for all 26 canonical TrackIds (18 Core + 8 Classic) with zero missing patches', () => {
+    expect(CORE_TRACK_IDS).toHaveLength(18);
+    expect(ALL_TRACK_IDS).toHaveLength(26);
     for (const id of ALL_TRACK_IDS) {
       const def = getTrackDef(id);
       expect(def.id).toBe(id);
@@ -2824,9 +2836,9 @@ function onceSink(): { sink: SequencerSink; rec: OnceRecorded } {
 }
 
 describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Stingers)', () => {
-  it('registry wires all 13 Core + 8 Classic TrackIds to dedicated, non-aliased compositions with unique signatures', () => {
-    expect(CORE_TRACK_IDS).toHaveLength(13);
-    expect(ALL_TRACK_IDS).toHaveLength(21);
+  it('registry wires all 18 Core + 8 Classic TrackIds to dedicated, non-aliased compositions with unique signatures', () => {
+    expect(CORE_TRACK_IDS).toHaveLength(18);
+    expect(ALL_TRACK_IDS).toHaveLength(26);
     for (const id of ALL_TRACK_IDS) {
       expect(getTrackDef(id).id, id).toBe(id);
       expect(TRACK_REGISTRY[id], id).toBe(getTrackDef(id));
@@ -2834,13 +2846,23 @@ describe('WT4C — Act III YM2612 FM-Rock OST (S5 / S6 / Otakebi / Title / Sting
     expect(getTrackDef('bgm_title')).toBe(BGM_TITLE);
     expect(getTrackDef('bgm_sector5')).toBe(BGM_SECTOR5);
     expect(getTrackDef('bgm_sector6')).toBe(BGM_SECTOR6);
+    expect(getTrackDef('bgm_sector7')).toBe(BGM_SECTOR7);
+    expect(getTrackDef('bgm_sector8')).toBe(BGM_SECTOR8);
+    expect(getTrackDef('bgm_sector9')).toBe(BGM_SECTOR9);
+    expect(getTrackDef('bgm_sector10')).toBe(BGM_SECTOR10);
     expect(getTrackDef('bgm_boss_otakebi')).toBe(BGM_BOSS_OTAKEBI);
+    expect(getTrackDef('bgm_boss_sovereign')).toBe(BGM_BOSS_SOVEREIGN);
     expect(getTrackDef('bgm_victory')).toBe(BGM_VICTORY);
     expect(getTrackDef('bgm_gameover')).toBe(BGM_GAMEOVER);
     expect(trackForSector('sec_5_frostbound_perimeter')).toBe('bgm_sector5');
     expect(trackForSector('sec_6_sky_citadel')).toBe('bgm_sector6');
+    expect(trackForSector('sec_7_volcanic_caldera')).toBe('bgm_sector7');
+    expect(trackForSector('sec_8_tempest_trench')).toBe('bgm_sector8');
+    expect(trackForSector('sec_9_iron_bastion')).toBe('bgm_sector9');
+    expect(trackForSector('sec_10_apex_overlord')).toBe('bgm_sector10');
     expect(trackForBoss('boss_s6_otakebi')).toBe('bgm_boss_otakebi');
-    // ZERO tracks share an identical pattern/signature hash across ALL 20 TrackIds.
+    expect(trackForBoss('boss_s10_crimson_sovereign')).toBe('bgm_boss_sovereign');
+    // ZERO tracks share an identical pattern/signature hash across ALL 26 TrackIds.
     const signatures = ALL_TRACK_IDS.map((id) => trackSignature(getTrackDef(id)));
     expect(new Set(signatures).size).toBe(ALL_TRACK_IDS.length);
   });
@@ -3535,9 +3557,9 @@ describe('v0.5 WT1C — 5-Weapon 3-Band Escalation, Fire Shark Flamer, Hades Pro
     }
     expect(core.voices.filter((v) => v.sfxId === 'shield_shatter').map((v) => v.startOrder)).toEqual(protectedOrders);
 
-    // All 21 YM2612 OST tracks (13 Core + 8 Classic) still compile and render within strict DSP bounds.
-    expect(CORE_TRACK_IDS).toHaveLength(13);
-    expect(ALL_TRACK_IDS).toHaveLength(21);
+    // All 26 YM2612 OST tracks (18 Core + 8 Classic) still compile and render within strict DSP bounds.
+    expect(CORE_TRACK_IDS).toHaveLength(18);
+    expect(ALL_TRACK_IDS).toHaveLength(26);
     for (const id of ALL_TRACK_IDS) {
       const track = getTrackDef(id);
       const r = renderThroughSequencer(track, 3);

@@ -483,13 +483,14 @@ describe('v0.7 co-op edge — Refit Bay eligibility', () => {
       const p2 = world.players[1];
       p2.status = status;
       p2.beacon.active = status === 'DownedBeacon';
+      world.refitOffer.deferredCrateCount = 1;
       expect(openRefitOffer(world, 0, 'core', 0, false, REGISTRY)).toBe(true);
       world.phase = 'RefitOffer';
       const st = world.refitOffer.pilots[1];
-      expect(st.slotQueue, status).toEqual(['overhaul', 'module']);
+      expect(st.slotQueue, status).toEqual(['overhaul', 'crate_module']);
       expect(st.slotIndex).toBe(0);
       expect(st.overhaulOptions, status).toHaveLength(3);
-      expect(world.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'module']);
+      expect(world.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'crate_module']);
       expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, REGISTRY)).toBe(true);
       expect(p2.upgradeMask, status).not.toBe(0);
       expect(world.refitOffer.pilots[1].slotIndex, status).toBe(1);
@@ -501,6 +502,7 @@ describe('v0.7 co-op edge — Refit Bay eligibility', () => {
       const world = makeWorld({ mode: 'coop' });
       world.players[1].status = status;
       world.players[1].lives = 0;
+      world.refitOffer.deferredCrateCount = 1;
       expect(openRefitOffer(world, 0, 'core', 0, false, REGISTRY)).toBe(true);
       world.phase = 'RefitOffer';
       const st = world.refitOffer.pilots[1];
@@ -525,7 +527,7 @@ describe('v0.7 co-op edge — Refit Bay eligibility', () => {
     expect(solo.players[1].active).toBe(false);
     expect(openRefitOffer(solo, 0, 'core', 0, false, REGISTRY)).toBe(true);
     expect(solo.refitOffer.pilots[1].slotQueue).toEqual([]);
-    expect(solo.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'module']);
+    expect(solo.refitOffer.pilots[0].slotQueue).toEqual(['overhaul']);
   });
 
   it('a boss defeat while P2 is downed opens the post-boss bay with P2 eligible; a SittingOut P2 forfeits with an empty queue', () => {
@@ -542,7 +544,7 @@ describe('v0.7 co-op edge — Refit Bay eligibility', () => {
     stepPlayerDamageAndKills(downed, REGISTRY, getLiveOverhaulContext(downed, REGISTRY));
     expect(openSectorRefitOffer(downed, REGISTRY, 0)).toBe(true);
     expect(downed.phase).toBe('RefitOffer');
-    expect(downed.refitOffer.pilots[1].slotQueue).toEqual(['overhaul', 'module']);
+    expect(downed.refitOffer.pilots[1].slotQueue).toEqual(['overhaul']);
     expect(d2.status).toBe('DownedBeacon');
 
     const sat = makeWorld({ mode: 'coop' });
@@ -551,7 +553,7 @@ describe('v0.7 co-op edge — Refit Bay eligibility', () => {
     expect(openSectorRefitOffer(sat, REGISTRY, 0)).toBe(true);
     expect(sat.phase).toBe('RefitOffer');
     expect(sat.refitOffer.pilots[1].slotQueue).toEqual([]);
-    expect(sat.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'module']);
+    expect(sat.refitOffer.pilots[0].slotQueue).toEqual(['overhaul']);
   });
 });
 

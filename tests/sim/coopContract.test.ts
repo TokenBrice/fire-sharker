@@ -481,12 +481,13 @@ describe('v0.1b-G3 Co-op Gate — per-player lives & rescue beacon', () => {
     forceUnshieldedHit(world, QUIET_REGISTRY, 1);
     expect(p2.status).toBe('DownedBeacon');
 
+    world.refitOffer.deferredCrateCount = 1;
     expect(openSectorRefitOffer(world, QUIET_REGISTRY, 0)).toBe(true);
     expect(world.phase).toBe('RefitOffer');
     expect(world.refitOffer.active).toBe(true);
-    expect(world.refitOffer.pilots[1].slotQueue).toEqual(['overhaul', 'module']);
+    expect(world.refitOffer.pilots[1].slotQueue).toEqual(['overhaul', 'crate_module']);
     expect(world.refitOffer.pilots[1].overhaulOptions).toHaveLength(3);
-    expect(world.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'module']);
+    expect(world.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'crate_module']);
     expect(p2.status).toBe('DownedBeacon');
     expect(p2.beacon.active).toBe(true);
     expect(p2.beacon.remainingTicks).toBe(RESCUE_BEACON_FULL_TICKS); // the bay opens on the death tick itself: untouched, not yet fast
@@ -554,13 +555,14 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(world.phase).toBe('Playing');
 
     // A Refit Bay while P2 sits out must never deadlock: P2 auto-confirms with an empty queue.
+    world.refitOffer.deferredCrateCount = 1;
     expect(openSectorRefitOffer(world, TEST_CONTENT_REGISTRY, 0)).toBe(true);
     expect(world.phase).toBe('RefitOffer');
     expect(world.refitOffer.active).toBe(true);
     expect(world.refitOffer.pilots[1].slotQueue).toEqual([]);
     expect(world.refitOffer.pilots[1].slotIndex).toBe(0);
     expect(world.refitOffer.pilots[1].overhaulOptions).toEqual([]);
-    expect(world.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'module']);
+    expect(world.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'crate_module']);
     expect(world.refitOffer.pilots[0].overhaulOptions).toHaveLength(3);
     expect(eventTypes(world)).toContain('retrofit_offer_opened');
     expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, TEST_CONTENT_REGISTRY)).toBe(true);
@@ -625,15 +627,13 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(world.phase).toBe('RefitOffer');
     expect(world.refitOffer.pilots.map((st) => st.slotQueue.length > 0 && st.slotIndex === 0)).toEqual([true, true]);
 
-    // Both pilots pick through both steps, clear the Sector 2 fixture and reach Victory on the 2-sector run.
-    for (let round = 0; round < 2; round++) {
-      expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, TEST_CONTENT_REGISTRY)).toBe(true);
-      expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, TEST_CONTENT_REGISTRY)).toBe(true);
-    }
+    // Both pilots pick through the Overhaul step, clear the Sector 2 fixture and reach Victory on the 2-sector run.
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 0, action: 'pick_0' }, TEST_CONTENT_REGISTRY)).toBe(true);
+    expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, TEST_CONTENT_REGISTRY)).toBe(true);
     expect(world.refitOffer.active).toBe(false);
     expect(world.phase).toBe('Playing');
-    expect(p1.modules).toHaveLength(2);
-    expect(p2.modules).toHaveLength(1);
+    expect(p1.modules).toHaveLength(1);
+    expect(p2.modules).toHaveLength(0);
     for (let t = 0; t < 1_000 && world.phase === 'Playing'; t++) stepProtected(world, TEST_CONTENT_REGISTRY, 1, [0, 1]);
     expect(world.phase).toBe('Victory');
     expect(world.timeline.sectorId).toBe(SEC_2_TEST_FIXTURE_ID);

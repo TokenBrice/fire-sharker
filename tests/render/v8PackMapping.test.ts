@@ -137,7 +137,7 @@ describe('v0.8 lazy per-stage pack map (Phase 6)', () => {
       ...Object.keys(CONTENT_REGISTRY.sectors),
       ...Object.keys(CONTENT_REGISTRY.classicSectors ?? {}),
     ];
-    expect(expectedSectors).toHaveLength(16);
+    expect(expectedSectors).toHaveLength(20);
     for (const sectorId of expectedSectors) {
       const dirs = stagePackDirsForSector(sectorId);
       expect(dirs, sectorId).toEqual(raw.stagePacks[sectorId]);
@@ -253,7 +253,7 @@ describe('P1-2: packs.json content sync & per-stage enemy sprite resolution guar
       ...Object.entries(CONTENT_REGISTRY.sectors),
       ...Object.entries(CONTENT_REGISTRY.classicSectors ?? {}),
     ];
-    expect(allSectors).toHaveLength(16);
+    expect(allSectors).toHaveLength(20);
 
     const failures: string[] = [];
     for (const [sectorId, sectorDef] of allSectors) {

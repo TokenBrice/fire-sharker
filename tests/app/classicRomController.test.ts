@@ -320,7 +320,7 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     expect(dropIn.timeline.sectorIndex).toBe(2);
     expect(dropIn.rules.runKind).toBe('drop_in');
     expect(dropIn.rules.campaignMode).toBe('core');
-    expect(dropIn.rules.maxSectorIndex).toBe(5);
+    expect(dropIn.rules.maxSectorIndex).toBe(9);
     expect(c.hudStore.getSnapshot().sectorName).toBe('Foundry Rail Corridor');
 
     const practice = await launchAndWait(c, {
@@ -348,7 +348,7 @@ describe('Phase C — GameController built-in Classic 10-Stage Campaign', () => 
     c.actions.setCampaignMode('core');
     const core = await launchAndWait(c, { mode: 'solo', weapons: ['wpn_spread', null] });
     expect(core.timeline.sectorId).toBe('sec_1_emerald_foothills');
-    expect(core.rules.maxSectorIndex).toBe(5);
+    expect(core.rules.maxSectorIndex).toBe(9);
     expect(c.hudStore.getSnapshot().sectorName).toBe('Emerald Foothills');
   });
 

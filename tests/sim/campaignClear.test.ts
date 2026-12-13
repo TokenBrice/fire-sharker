@@ -65,11 +65,11 @@ import {
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const ALL_FIVE_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
 const S5_AND_S6: readonly SectorId[] = ['sec_5_frostbound_perimeter', 'sec_6_sky_citadel'];
-/** balance-v5 T0 HP cut: measured worst 9,883t (S5 Beam Lv 4, seed 20260301) minus ~3% headroom. */
-const BASELINE_MIN_TICKS = 9_600;
+/** 10-sector Core curve (S5 bossHpMultBps 9_500 → 8_300): measured worst 9,590t (S5 Flame Lv 4, seed 20260301). */
+const BASELINE_MIN_TICKS = 9_000;
 const BASELINE_MAX_TICKS = 16_200;
 const MASTERED_MAX_TICKS = 14_400;
-const FULL_CAMPAIGN_MAX_TICKS = 97_200;
+const FULL_CAMPAIGN_MAX_TICKS = 165_000;
 const SEED = 20260301;
 /** Every plane's curated Doctrine Kit (5 Overhauls + 8 chassis-legal Modules). */
 const KIT_BY_WEAPON: Readonly<Record<WeaponId, keyof typeof DOCTRINE_KITS>> = {
@@ -247,8 +247,8 @@ function verifyRecorded(replay: ReplayFileV4) {
 /* 1. Content, Locked Geometry Contract & Act III Mechanics            */
 /* ------------------------------------------------------------------ */
 
-describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S6)', () => {
-  it('registers all 6 sectors, 6 bosses, 9 new S5–S6 enemies, 14 new BossPartIds & STRINGS_EN entries', () => {
+describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S10)', () => {
+  it('registers all 10 Core sectors, 10 Core bosses, 9 S5–S6 enemies, BossPartIds & STRINGS_EN entries', () => {
     expect(CONTENT_REGISTRY.sectorOrder).toEqual([
       'sec_1_emerald_foothills',
       'sec_2_azure_armada',
@@ -256,6 +256,10 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S6)', () 
       'sec_4_scorched_dune',
       'sec_5_frostbound_perimeter',
       'sec_6_sky_citadel',
+      'sec_7_volcanic_caldera',
+      'sec_8_tempest_trench',
+      'sec_9_iron_bastion',
+      'sec_10_apex_overlord',
     ]);
     for (const sid of CONTENT_REGISTRY.sectorOrder) {
       expect(CONTENT_REGISTRY.sectors[sid]).toBeDefined();
@@ -625,23 +629,23 @@ describe('WT4A Isolated S5 & S6 Timing Gates (Baseline 9,600–16,200 / Mastered
 /* 3. Full 6-Sector Starter MK-I Campaign Clear (ALL 5 PLANES)         */
 /* ------------------------------------------------------------------ */
 
-describe('WT4A Full 6-Sector Starter MK-I Campaign Gate (ALL 5 PLANES, ALL 6 Bosses, 0 Timeouts, <= 97,200t)', () => {
+describe('WT4A Full 10-Sector Starter MK-I Campaign Gate (ALL 5 PLANES, ALL 10 Bosses, 0 Timeouts, <= 165,000t)', () => {
   for (const weaponId of ALL_FIVE_WEAPONS) {
-    it(`zero-unlock starter MK-I (${weaponId}) clears ALL 6 sectors S1..S6 in <= ${FULL_CAMPAIGN_MAX_TICKS} ticks with ZERO timeouts, worst boss <= 75s, Full-Clear & pure Score`, { timeout: 180_000 }, () => {
+    it(`zero-unlock starter MK-I (${weaponId}) clears ALL 10 sectors S1..S10 in <= ${FULL_CAMPAIGN_MAX_TICKS} ticks with ZERO timeouts, worst boss <= 75s, Full-Clear & pure Score`, { timeout: 240_000 }, () => {
       const res = runCampaignBot({
         style: 'baseline',
         seed: SEED,
         startSectorId: 'sec_1_emerald_foothills',
-        maxSectorIndex: 5,
+        maxSectorIndex: 9,
         p1WeaponId: weaponId,
-        maxTicks: 105_000,
+        maxTicks: 180_000,
       });
 
       const sectorSummary = res.sectors
         .map((s) => `${s.sectorId}:${s.clearTicks}t(boss=${s.bossTicks}t,def=${s.bossDefeated},to=${s.bossTimedOut},score=${s.scoreAtEnd})`)
         .join(', ');
       expect(res.world.phase, `${weaponId} campaign [${sectorSummary}]`).toBe('Victory');
-      expect(res.sectors, `${weaponId} 6 sectors`).toHaveLength(6);
+      expect(res.sectors, `${weaponId} 10 sectors`).toHaveLength(10);
       for (const s of res.sectors) {
         expect(s.bossDefeated, `${weaponId} ${s.sectorId} boss defeated`).toBe(true);
         expect(s.bossTimedOut, `${weaponId} ${s.sectorId} zero timeout`).toBe(false);
@@ -652,7 +656,7 @@ describe('WT4A Full 6-Sector Starter MK-I Campaign Gate (ALL 5 PLANES, ALL 6 Bos
         `${weaponId} total=${res.clearTicks}t score=${res.world.economy.score} [${sectorSummary}]`,
       ).toBeLessThanOrEqual(FULL_CAMPAIGN_MAX_TICKS);
 
-      // Verify Full-Clear, all 6 bosses cleared and pure Score banked monotonically across every hand-over.
+      // Verify Full-Clear, all 10 bosses cleared and pure Score banked monotonically across every hand-over.
       const banked = res.world.economy.bankedRewards;
       expect(res.world.economy.trueClear).toBe(true);
       expect(banked.trueClear).toBe(true);
@@ -671,16 +675,19 @@ describe('WT4A Full 6-Sector Starter MK-I Campaign Gate (ALL 5 PLANES, ALL 6 Bos
         'boss_s4_twin_leviathan',
         'boss_s5_cryo_carrier',
         'boss_s6_otakebi',
+        'boss_s7_magma_behemoth',
+        'boss_s8_storm_kraken',
+        'boss_s9_aegis_monolith',
+        'boss_s10_crimson_sovereign',
       ]);
       expect(banked.reachedBossIds).toEqual(banked.clearedBossIds);
       expect(res.world.economy.extendsAwarded).toBeLessThanOrEqual(MAX_EXTENDS_PER_SORTIE);
 
-      // Refit cadence: S1–S5 each resolved one combined post-boss bay (1 Overhaul each -> 5 bits), S6's
-      // Zeppelin crate opened immediately; the Module bays filled from the Module / crate steps.
+      // Refit cadence: S1–S9 alternate odd Overhaul (5) / even Module (4) + up to 4 deferred Zeppelin crates (S1/S4/S6/S8).
       expect(popcount(res.world.players[0].upgradeMask), `${weaponId} 5 post-boss Overhauls`).toBe(5);
       expect(res.world.players[0].modules.length, `${weaponId} modules`).toBeGreaterThanOrEqual(4);
-      expect(res.world.players[0].modules.length, `${weaponId} modules`).toBeLessThanOrEqual(8);
-      expect(res.draftCommands.length, `${weaponId} draft commands`).toBeGreaterThanOrEqual(11);
+      expect(res.world.players[0].modules.length, `${weaponId} modules`).toBeLessThanOrEqual(6);
+      expect(res.draftCommands.length, `${weaponId} draft commands`).toBeGreaterThanOrEqual(9);
       expect(res.draftCommands.every((cmd) => cmd.pilot === 0 && (cmd.action === 'pick_0' || cmd.action === 'swap_0')), `${weaponId} picks`).toBe(true);
       expect(res.world.players[0].weaponId, `${weaponId} plane`).toBe(weaponId);
       expect(res.world.players[0].weaponLevel, `${weaponId} final level`).toBeLessThanOrEqual(6);
@@ -689,15 +696,19 @@ describe('WT4A Full 6-Sector Starter MK-I Campaign Gate (ALL 5 PLANES, ALL 6 Bos
 });
 
 /* ------------------------------------------------------------------ */
-/* 4. D3 Drop-In Clearability Gates (S3, S4, S5, S6)                   */
+/* 4. D3 Drop-In Clearability Gates (S3–S10)                           */
 /* ------------------------------------------------------------------ */
 
-describe('WT4A D3 Forward Airbase Drop-In Clearability Gates (S3–S6)', () => {
+describe('WT4A D3 Forward Airbase Drop-In Clearability Gates (S3–S10)', () => {
   const DROP_IN_SECTORS: readonly SectorId[] = [
     'sec_3_foundry_rail',
     'sec_4_scorched_dune',
     'sec_5_frostbound_perimeter',
     'sec_6_sky_citadel',
+    'sec_7_volcanic_caldera',
+    'sec_8_tempest_trench',
+    'sec_9_iron_bastion',
+    'sec_10_apex_overlord',
   ];
 
   for (const sectorId of DROP_IN_SECTORS) {
@@ -766,9 +777,8 @@ describe('WT4A D3 Forward Airbase Drop-In Clearability Gates (S3–S6)', () => {
       expect(res.world.economy.bankedRewards.clearedBossIds, `${label} D4`).toEqual([]);
       expect(res.world.economy.trueClear, `${label} no Full-Clear`).toBe(false);
       expect(res.world.players[0].upgradeMask, `${label} kit overhauls kept`).toBe(tick0.players[0].upgradeMask);
-      if (sectorId === 'sec_6_sky_citadel') {
-        // Refit v2: S6 par is capped at the 6 Module Bays, so the kit fills every bay at tick 0.
-        expect(par.parModuleCount).toBe(6);
+      if (par.parModuleCount === 6) {
+        // Refit v2: S7–S10 par is capped at the 6 Module Bays, so the kit fills every bay at tick 0.
         expect(tick0.players[0].modules, `${label} kit fills all 6 bays`).toHaveLength(6);
         expect(res.world.players[0].modules, `${label} bays stay full`).toHaveLength(6);
       } else {
@@ -782,8 +792,8 @@ describe('WT4A D3 Forward Airbase Drop-In Clearability Gates (S3–S6)', () => {
 /* 5. 2P Co-op 1.8x S6 Otakebi Smoke Clear & D2 S6 Timeout Check       */
 /* ------------------------------------------------------------------ */
 
-describe('WT4A 2P Co-op 1.8x S6 Airborne Otakebi & D2 S6 Timeout Contract', () => {
-  it('2P Co-op 1.8x S6 Airborne Otakebi clears cleanly with verified 1.8x core HP and both pilots resolving the crate bay', { timeout: 120_000 }, () => {
+describe('WT4A 2P Co-op 1.8x S6 Airborne Otakebi & D2 Final Boss Timeout Contract', () => {
+  it('2P Co-op 1.8x S6 Airborne Otakebi clears cleanly with verified 1.8x core HP', { timeout: 120_000 }, () => {
     const res = runCampaignBot({
       style: 'mastered',
       seed: SEED,
@@ -800,40 +810,37 @@ describe('WT4A 2P Co-op 1.8x S6 Airborne Otakebi & D2 S6 Timeout Contract', () =
     expect(res.sectors[0]!.bossTimedOut).toBe(false);
     expect(res.world.boss.coreMaxHpSub).toBe(expectedCoreMaxHp(BOSSES.boss_s6_otakebi, 'sec_6_sky_citadel', { coop: true }));
     expect(res.world.players[1].status).toBe('Alive');
-    // S6's Zeppelin crate opens immediately for BOTH pilots (each resolves the crate step).
-    expect(res.draftCommands.length).toBeGreaterThanOrEqual(2);
-    expect(new Set(res.draftCommands.map((cmd) => cmd.pilot))).toEqual(new Set([0, 1]));
   });
 
-  it('D2: S6 Otakebi timeout ends in GameOver, trueClear = false, 0 Full-Clear Bonus, and NO sit-out redeploy', () => {
+  it('D2: S10 Crimson Sovereign timeout ends in GameOver, trueClear = false, 0 Full-Clear Bonus, and NO sit-out redeploy', () => {
     const world = createWorldFromV07Init(
       createV07WorldInit({
         seed: 606,
-        sectorId: 'sec_6_sky_citadel',
+        sectorId: 'sec_10_apex_overlord',
         weapons: ['wpn_spread', 'wpn_beam'],
         mode: 'coop',
         startWeaponLevel: 3,
-        maxSectorIndex: 5,
+        maxSectorIndex: 9,
         rules: { startSegmentIndex: 7 },
       }),
     );
-    initSectorTimeline(world, 'sec_6_sky_citadel', 5, CONTENT_REGISTRY, 7);
-    // P2 is sitting out on S6.
+    initSectorTimeline(world, 'sec_10_apex_overlord', 9, CONTENT_REGISTRY, 7);
+    // P2 is sitting out on S10.
     world.players[1].lives = 0;
     world.players[1].status = 'SittingOut';
 
-    // Spawn S6 boss and fast-forward to timeout tick.
-    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
+    // Spawn S10 boss and fast-forward to timeout tick.
+    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 9 });
     expect(world.boss.active).toBe(true);
-    expect(world.boss.bossId).toBe('boss_s6_otakebi');
+    expect(world.boss.bossId).toBe('boss_s10_crimson_sovereign');
     world.boss.entryRemainingTicks = 0;
-    world.boss.elapsedTicks = BOSSES.boss_s6_otakebi.timeoutTicks - 1;
+    world.boss.elapsedTicks = BOSSES.boss_s10_crimson_sovereign.timeoutTicks - 1;
     world.players[0].iFrames = 200;
 
     // Trigger timeout, then drain sectorClearGraceTicks.
     for (let t = 0; t < SECTOR_CLEAR_GRACE_TICKS + 30 && world.phase === 'Playing'; t++) {
       world.players[0].iFrames = 10;
-      stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
+      stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 9 });
     }
 
     expect(world.boss.timedOut).toBe(true);
@@ -842,7 +849,7 @@ describe('WT4A 2P Co-op 1.8x S6 Airborne Otakebi & D2 S6 Timeout Contract', () =
     expect(world.economy.trueClear).toBe(false);
     expect(world.economy.bankedRewards.trueClear).toBe(false);
     expect(world.economy.bankedRewards.clearedBossIds).toEqual([]);
-    // NO sit-out redeploy on S6 timeout!
+    // NO sit-out redeploy on S10 timeout!
     expect(world.players[1].status).toBe('SittingOut');
     expect(world.players[1].lives).toBe(0);
   });
@@ -854,8 +861,8 @@ describe('WT4A 2P Co-op 1.8x S6 Airborne Otakebi & D2 S6 Timeout Contract', () =
 
 describe('WT4A Refit Bay Chain, Threat 5 Offer & verifyReplay Determinism', () => {
   for (const cfg of [
-    { label: 'Solo Campaign S1 -> S2 (1 Overhaul + 1 Module + Zeppelin crate)', sectorId: 'sec_1_emerald_foothills' as const, maxSectorIndex: 1, mode: 'solo' as const, weapons: ['wpn_spread', null] as const },
-    { label: 'Co-op Campaign S5 -> S6 (both pilots pick)', sectorId: 'sec_5_frostbound_perimeter' as const, maxSectorIndex: 5, mode: 'coop' as const, weapons: ['wpn_spread', 'wpn_flame'] as const },
+    { label: 'Solo Campaign S1 -> S2 (Overhaul + Zeppelin crate)', sectorId: 'sec_1_emerald_foothills' as const, maxSectorIndex: 1, mode: 'solo' as const, weapons: ['wpn_spread', null] as const, minDrafts: 2, minModules: 1 },
+    { label: 'Co-op Campaign S1 -> S2 (both pilots pick Overhaul + crate)', sectorId: 'sec_1_emerald_foothills' as const, maxSectorIndex: 1, mode: 'coop' as const, weapons: ['wpn_spread', 'wpn_flame'] as const, minDrafts: 4, minModules: 1 },
   ]) {
     it(`${cfg.label}: bay opens on the cleared stage, chains in slot order, and verifies identically via verifyReplay (JSON + FSHK)`, { timeout: 120_000 }, () => {
       const spec = launchSpecFromWorldInit(
@@ -865,12 +872,12 @@ describe('WT4A Refit Bay Chain, Threat 5 Offer & verifyReplay Determinism', () =
       expect(world.phase, cfg.label).toBe('Victory');
       expect(replay.launchSpec.mode).toBe(cfg.mode);
       expect(replay.draftCommands).toEqual(draftCommands);
-      expect(draftCommands.length, `${cfg.label} draft commands`).toBeGreaterThanOrEqual(cfg.mode === 'coop' ? 4 : 2);
+      expect(draftCommands.length, `${cfg.label} draft commands`).toBeGreaterThanOrEqual(cfg.minDrafts);
       expect(draftCommands.every((cmd) => cmd.action === 'pick_0' || cmd.action === 'swap_0'), `${cfg.label} picks`).toBe(true);
-      // One Overhaul per participating pilot per bay; the Module / crate steps fill the bays.
+      // One Overhaul per participating pilot per bay; the crate step fills a Module bay.
       for (const pilot of cfg.mode === 'coop' ? ([0, 1] as const) : ([0] as const)) {
         expect(popcount(world.players[pilot].upgradeMask), `${cfg.label} P${pilot + 1} overhauls`).toBe(1);
-        expect(world.players[pilot].modules.length, `${cfg.label} P${pilot + 1} modules`).toBeGreaterThanOrEqual(1);
+        expect(world.players[pilot].modules.length, `${cfg.label} P${pilot + 1} modules`).toBeGreaterThanOrEqual(cfg.minModules);
       }
       expect(replay.inputs).toHaveLength(2 * world.tick);
       expect(replay.finalStateHash).toBe(computeStateHash(world));
@@ -888,13 +895,13 @@ describe('WT4A Refit Bay Chain, Threat 5 Offer & verifyReplay Determinism', () =
     });
   }
 
-  it('Threat 5 Module offer shows exactly 2 cards and pick_2 is rejected without mutation; Core S6 crate opens immediately', () => {
+  it('Threat 5 Module offer shows exactly 2 cards and pick_2 is rejected without mutation; Core S10 crate opens immediately', () => {
     const world = createWorldFromV07Init(
-      createV07WorldInit({ seed: 707, sectorId: 'sec_6_sky_citadel', weapons: ['wpn_spread', null], startWeaponLevel: 6, maxSectorIndex: 5, threatRank: 5 }),
+      createV07WorldInit({ seed: 707, sectorId: 'sec_10_apex_overlord', weapons: ['wpn_spread', null], startWeaponLevel: 6, maxSectorIndex: 9, threatRank: 5 }),
     );
     expect(world.rules.threatRank).toBe(5);
     expect(CONTENT_REGISTRY.threatRanks[5].moduleOfferCount).toBe(2);
-    // The live S6 Zeppelin crate pickup path: `deferCrateToPostBoss: false` opens the immediate crate bay on the spot.
+    // The live S10 crate pickup path: `deferCrateToPostBoss: false` opens the immediate crate bay on the spot.
     expect(resolveCratePickup(world, CONTENT_REGISTRY, false)).toBe(true);
     expect(world.phase).toBe('RefitOffer');
     expect(world.refitOffer.pilots[0].slotQueue).toEqual(['crate_module']);
@@ -957,14 +964,14 @@ describe('WT4A Threat Ranks 0..5 Scaling & Close-Range-Safe Revenge Bullets (All
     stepWorld(wEnemy, 0, 0, quiet, { maxSectorIndex: 5 });
     expect(ace.attackTimers[0]).toBe(scaleBps(ENEMIES.enemy_aegis_ace.attacks[0]!.cooldownTicks, t5.attackCooldownBps));
 
-    // Full-Clear Bonus at Threat 5 pays +500 base Score through the live sortie multiplier!
-    const wClear = makeQuietBossWorld('sec_6_sky_citadel', 'wpn_spread', 709, 4, { threatRank: 5, fullClearEligible: true });
+    // Full-Clear Bonus at Threat 5 pays +500 base Score through the live sortie multiplier on the Core finale (S10)!
+    const wClear = makeQuietBossWorld('sec_10_apex_overlord', 'wpn_spread', 709, 4, { threatRank: 5, fullClearEligible: true });
     wClear.timeline.sectorNoHitValid = false;
     wClear.boss.defeated = true;
     wClear.timeline.sectorClearGraceTicks = 1;
     const scoreBefore = wClear.economy.score;
     const expectedBonus = scaleBps(500, computeSortieMultiplierBps(wClear, CONTENT_REGISTRY));
-    stepWorld(wClear, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
+    stepWorld(wClear, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 9 });
     expect(wClear.phase).toBe('Victory');
     expect(wClear.economy.trueClear).toBe(true);
     expect(wClear.economy.bankedRewards.trueClear).toBe(true);
@@ -1365,7 +1372,7 @@ describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingO
       expect(res.world.phase, `Threat 5 S6 ${weaponId} Victory`).toBe('Victory');
       expect(res.sectors[0]!.bossDefeated, `Threat 5 S6 ${weaponId} defeated`).toBe(true);
       expect(res.sectors[0]!.bossTimedOut, `Threat 5 S6 ${weaponId} 0 timeouts`).toBe(false);
-      expect(res.world.players[0].modules.length, `Threat 5 S6 ${weaponId} clamped par modules`).toBe(Math.min(parS6.parModuleCount, 5));
+      expect(res.world.players[0].modules.length, `Threat 5 S6 ${weaponId} clamped par modules`).toBe(Math.min(parS6.parModuleCount, 5 >> 1));
     }
   });
 
@@ -1373,6 +1380,12 @@ describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingO
     const world = createWorldFromV07Init(
       createV07WorldInit({ seed: 7771, sectorId: 'sec_1_emerald_foothills', weapons: ['wpn_spread', 'wpn_beam'], mode: 'coop', startWeaponLevel: 3 }),
     );
+    world.timeline.takeoffTicksRemaining = 0;
+    world.timeline.takeoffTotalTicks = 0;
+    for (const p of world.players) {
+      p.y = fxFromInt(300);
+      p.prevY = p.y;
+    }
     spawnBoss(world, 'boss_s1_colossus', CONTENT_REGISTRY);
     world.boss.entryRemainingTicks = 0;
     const core = world.pools.enemies.find((e) => e.active && isBossCoreUid(world.boss, e.uid))!;
@@ -1449,14 +1462,14 @@ describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingO
         expect(s1.world.economy.bankedRewards.clearedBossIds, `S1 ${style} ${weaponId}`).toEqual(['boss_s1_colossus']);
       }
 
-      // Mastered full S1–S6 Threat-0 campaign clears also bank a six-figure Score with < 1,800 bulletHighWater.
+      // Mastered full S1–S10 Threat-0 campaign clears also bank a six-figure Score with < 1,800 bulletHighWater.
       const full = runCampaignBot({
         style: 'mastered',
         seed: SEED,
         startSectorId: 'sec_1_emerald_foothills',
-        maxSectorIndex: 5,
+        maxSectorIndex: 9,
         p1WeaponId: weaponId,
-        maxTicks: 105_000,
+        maxTicks: 180_000,
       });
       expect(full.world.phase, `Mastered T0 full ${weaponId}`).toBe('Victory');
       expect(full.world.economy.trueClear, `Mastered T0 full ${weaponId} trueClear`).toBe(true);

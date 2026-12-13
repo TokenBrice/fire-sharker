@@ -249,6 +249,38 @@ export const BOSS_DOSSIER_SPECS = [
     refs: ['assets/sprites/core-s6-boss/nb3_sources/v8b_s6_hull.png'],
     desc: 'enormous obsidian-slate, cobalt, and gold-trimmed airborne flying-wing command dreadnought soaring above dark storm clouds, flanked by sweeping heavy armored wings, twin plasma pylons, and a radiant golden-amber central command core',
   },
+  {
+    bossId: 'boss_s7_magma_behemoth',
+    campaign: 'core',
+    code: 'CORE S-7',
+    name: 'S-7 MAGMA BEHEMOTH',
+    refs: ['assets/sprites/core-s7-boss/sheet.png'],
+    desc: 'colossal octagonal burnt-copper and basalt tracked caldera walker bristling with four heavy armored tread pods, twin rotary turret domes, dual thermal slag kilns, and a glowing molten-amber central reactor core',
+  },
+  {
+    bossId: 'boss_s8_storm_kraken',
+    campaign: 'core',
+    code: 'CORE S-8',
+    name: 'S-8 STORM KRAKEN',
+    refs: ['assets/sprites/core-s8-boss/sheet.png'],
+    desc: 'towering twin-hull storm-navy armored catamaran dreadnought carrier cutting through tempest waters, armed with four triple-barrel main turrets, dual launch catapults, rotating radar mast, and a bright cyan-white reactor core',
+  },
+  {
+    bossId: 'boss_s9_aegis_monolith',
+    campaign: 'core',
+    code: 'CORE S-9',
+    name: 'S-9 AEGIS MONOLITH',
+    refs: ['assets/sprites/core-s9-boss/sheet.png'],
+    desc: 'heavy twin-tower obsidian and gold-chevron armored bastion fortress linked by a crackling plasma bridge between dual golden-amber and cyan reactor cores, flanked by rail-mounted sliding gun pods and rear shield batteries',
+  },
+  {
+    bossId: 'boss_s10_crimson_sovereign',
+    campaign: 'core',
+    code: 'CORE S-10',
+    name: 'S-10 CRIMSON SOVEREIGN',
+    refs: ['assets/sprites/core-s10-boss/sheet.png'],
+    desc: 'supreme imperial crimson-and-gold armored airborne stratosphere command flagship with sweeping variable-geometry wing blades, four golden wing cannon blisters, twin dorsal lance pylons, and a blazing solar-amber sovereign core',
+  },
   // Classic Campaign (10: C1 Heavy Super-Tank + C2..C10 End Bosses)
   {
     bossId: 'boss_c1_heavy_tank',

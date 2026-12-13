@@ -55,6 +55,10 @@ import { Sector3FoundryField } from './sector3Foundry';
 import { Sector4DuneField } from './sector4Dune';
 import { Sector5ArcticField } from './sector5Arctic';
 import { Sector6SkyField } from './sector6Sky';
+import { Sector7VolcanoField } from './sector7Volcano';
+import { Sector8TempestField } from './sector8Tempest';
+import { Sector9BastionField } from './sector9Bastion';
+import { Sector10ApexField } from './sector10Apex';
 
 export { AuthoredTileTerrainField };
 
@@ -839,6 +843,10 @@ const BUILTIN_TERRAIN_FIELD_FACTORIES: ReadonlyMap<string, TerrainFieldFactory> 
   ['sec_5_frostbound_perimeter', (sectorId) => new Sector5ArcticField(sectorId)],
   ['sec_5_frostbound', (sectorId) => new Sector5ArcticField(sectorId)],
   ['sec_6_sky_citadel', (sectorId) => new Sector6SkyField(sectorId)],
+  ['sec_7_volcanic_caldera', (sectorId) => new Sector7VolcanoField(sectorId)],
+  ['sec_8_tempest_trench', (sectorId) => new Sector8TempestField(sectorId)],
+  ['sec_9_iron_bastion', (sectorId) => new Sector9BastionField(sectorId)],
+  ['sec_10_apex_overlord', (sectorId) => new Sector10ApexField(sectorId)],
 ]);
 
 const TERRAIN_FIELD_FACTORIES = new Map<string, TerrainFieldFactory>(BUILTIN_TERRAIN_FIELD_FACTORIES);

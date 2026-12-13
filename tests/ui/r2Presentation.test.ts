@@ -148,6 +148,10 @@ const ALL_15_BOSS_IDS: readonly BossId[] = [
   'boss_s4_twin_leviathan',
   'boss_s5_cryo_carrier',
   'boss_s6_otakebi',
+  'boss_s7_magma_behemoth',
+  'boss_s8_storm_kraken',
+  'boss_s9_aegis_monolith',
+  'boss_s10_crimson_sovereign',
   'boss_c2_gantry',
   'boss_c3_battleship',
   'boss_c4_rail_dome',
@@ -314,9 +318,9 @@ describe('R2-1C assets: bezels, debrief endings, and 16 boss dossier portraits',
       }>;
     };
     expect(manifest.dimensions).toEqual({ width: 64, height: 40 });
-    expect(manifest.count).toBe(16);
+    expect(manifest.count).toBe(20);
     expect(manifest.dossiers.map((d) => d.bossId).sort()).toEqual([...ALL_16_DOSSIER_IDS].sort());
-    expect(new Set(manifest.dossiers.map((d) => d.outputSha256)).size).toBe(16);
+    expect(new Set(manifest.dossiers.map((d) => d.outputSha256)).size).toBe(20);
 
     for (const entry of manifest.dossiers) {
       expect(existsSync(resolve(ROOT, entry.source)), `${entry.bossId} source exists`).toBe(true);

@@ -634,14 +634,15 @@ export function grantFullDismantleReroll(world: RefitWorldView): void {
 
 /**
  * Par Module count for a Drop-In / Practice launch entering `sectorIndex` (0-based Core). On Threat 4–5
- * (no Zeppelin crates) clamp to `min(parModuleCount, sectorIndex)` so disabled crate modules are never injected.
+ * (no Zeppelin crates) clamp to completed even-sector post-boss Module offers (`sectorIndex >> 1`) so
+ * disabled crate modules are never injected.
  */
 export function effectiveParModuleCountForThreat(sectorIndex: number, threatRank: number, tables: V07RefitTables): number {
   const list = tables.draftSchedule.parBuildBySector;
   if (list.length === 0) return 0;
   const idx = clampInt(sectorIndex, 0, list.length - 1);
   const par = list[idx]?.parModuleCount ?? 0;
-  return threatRank >= PAR_MODULE_CLAMP_THREAT_RANK ? minInt(par, idx) : par;
+  return threatRank >= PAR_MODULE_CLAMP_THREAT_RANK ? minInt(par, idx >> 1) : par;
 }
 
 /**

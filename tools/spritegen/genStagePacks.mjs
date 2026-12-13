@@ -36,6 +36,10 @@ export const SECTOR_BOSS_PACK = {
   sec_4_scorched_dune: 'core-s4-boss',
   sec_5_frostbound_perimeter: 'core-s5-boss',
   sec_6_sky_citadel: 'core-s6-boss',
+  sec_7_volcanic_caldera: 'core-s7-boss',
+  sec_8_tempest_trench: 'core-s8-boss',
+  sec_9_iron_bastion: 'core-s9-boss',
+  sec_10_apex_overlord: 'core-s10-boss',
 };
 
 /** Shutter-bunker poses drawn dynamically in renderer.ts based on shutter cadence. */

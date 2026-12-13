@@ -396,18 +396,18 @@ describe('Classic Stages 1–5 — strict tile-surface alignment', () => {
 /* ------------------------------------------------------------------ */
 
 describe('Classic Stages 1–5 — authentic set pieces, pacing & zero pop-in', () => {
-  it('Stage 1 opens with the iconic 5-scout V-wave (atScrollPx 18..30), early Power, bomb, retrofit crate & 2× Heavy Olive Super-Tank mini-bosses', () => {
+  it('Stage 1 opens with the iconic 5-scout V-wave after takeoff rollout (atScrollPx 150..180), early Power, bomb, retrofit crate & 2× Heavy Olive Super-Tank mini-bosses', () => {
     const seg = scrollMapOf('classic_s1');
     const events = seg.events;
     const total = seg.totalScrollPx;
 
-    // Opening iconic green scout V-wave
+    // Opening iconic green scout V-wave spawns cleanly after the 110 px runway takeoff rollout.
     const opening = events[0]!;
     expect(opening.enemyId).toBe('enemy_scout_fighter');
     expect(opening.formationId).toBe(1);
     expect(opening.count).toBe(5);
-    expect(opening.atScrollPx).toBeGreaterThanOrEqual(18);
-    expect(opening.atScrollPx).toBeLessThanOrEqual(30);
+    expect(opening.atScrollPx).toBeGreaterThanOrEqual(150);
+    expect(opening.atScrollPx).toBeLessThanOrEqual(180);
 
     // Early power carrier
     const powerDrops = events.filter((ev) => (ev.guaranteedDrop ?? ENEMIES[ev.enemyId].guaranteedDrop) === 'power');
@@ -504,7 +504,13 @@ describe('Classic Stages 1–5 — authentic set pieces, pacing & zero pop-in', 
         expect(events[i]!.atScrollPx, `${row.id} sorted @${i}`).toBeGreaterThanOrEqual(events[i - 1]!.atScrollPx);
       }
       const anchors = soloAnchors(events);
-      expect(anchors[0]!, `${row.id} first solo spawn`).toBeLessThanOrEqual(48);
+      const firstSpawnLimit = row.id === 'classic_s1' ? 180 : 48;
+      expect(anchors[0]!, `${row.id} first solo spawn`).toBeLessThanOrEqual(firstSpawnLimit);
+      if (row.id === 'classic_s1') {
+        const intro = CLASSIC_STAGES_1_TO_5.classic_s1.takeoffIntro!;
+        const rolloutPx = Math.floor(((intro.totalTicks - intro.scrollStartTick) * seg.scrollSpeedFx) / 256);
+        expect(anchors[0]!, 'classic_s1 first enemy clears runway takeoff rollout').toBeGreaterThan(rolloutPx + 30);
+      }
       for (let i = 1; i < anchors.length; i++) {
         expect(anchors[i]! - anchors[i - 1]!, `${row.id} gap ${anchors[i - 1]}->${anchors[i]}`).toBeLessThanOrEqual(160);
       }

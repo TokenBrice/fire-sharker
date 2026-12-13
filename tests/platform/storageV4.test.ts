@@ -1616,13 +1616,13 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
 
   it.each(['abort', 'game_over', 'victory'] as const)('never credits an earlier plane’s final boss on %s', (outcome) => {
     const earned = settleRunIntoProfileV4(createDefaultProfileV4(at), makeSettlement('earlier', {
-      weapons: ['wpn_beam', null], threatRank: 3, clearedBossIds: ['boss_s6_otakebi'],
+      weapons: ['wpn_beam', null], threatRank: 3, clearedBossIds: ['boss_s10_crimson_sovereign'],
     }), at);
     const later = settleRunIntoProfileV4(earned, makeSettlement('later', { outcome, threatRank: 5 }), at);
     expect(later.maxThreatClearedByPlane).toEqual(earned.maxThreatClearedByPlane);
-    expect(later.clearedBossIds).toContain('boss_s6_otakebi');
+    expect(later.clearedBossIds).toContain('boss_s10_crimson_sovereign');
     expect(later.maxThreatClearedByPlane.wpn_beam).toBe(3);
-    const resumed = makeSettlement('resumed', { threatRank: 5, clearedBossIds: ['boss_s6_otakebi'] });
+    const resumed = makeSettlement('resumed', { threatRank: 5, clearedBossIds: ['boss_s10_crimson_sovereign'] });
     const finished = settleRunIntoProfileV4(later, resumed, at);
     expect(finished.maxThreatClearedByPlane.wpn_spread).toBe(5);
     expect(settleRunIntoProfileV4(finished, resumed, at)).toBe(finished);
@@ -1632,7 +1632,7 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
     let profile = createDefaultProfileV4(at);
     const cleared: RunSettlementV4 = {
       ...makeSettlement('full_clear', { campaignTicks: 60_000, threatRank: 3, weapons: ['wpn_flame', 'wpn_seeker'], fullDismantles: 2 }),
-      clearedBossIds: ['boss_s6_otakebi', 'boss_s5_cryo_carrier'],
+      clearedBossIds: ['boss_s10_crimson_sovereign', 'boss_s5_cryo_carrier'],
       reachedBossIds: ['boss_s5_cryo_carrier'],
       sectorClears: [
         { sectorId: 'sec_1_emerald_foothills', ticks: 7_000 },
@@ -1642,8 +1642,8 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
     };
     profile = settleRunIntoProfileV4(profile, cleared, at);
     expect(profile.settledRunIds).toEqual(['full_clear']);
-    expect(profile.clearedBossIds).toEqual(['boss_s5_cryo_carrier', 'boss_s6_otakebi']);
-    expect(profile.reachedBossIds).toEqual(['boss_s5_cryo_carrier', 'boss_s6_otakebi']);
+    expect(profile.clearedBossIds).toEqual(['boss_s5_cryo_carrier', 'boss_s10_crimson_sovereign']);
+    expect(profile.reachedBossIds).toEqual(['boss_s5_cryo_carrier', 'boss_s10_crimson_sovereign']);
     expect(profile.maxThreatClearedByPlane.wpn_flame).toBe(3); // attributed to the P1 plane only
     expect(profile.maxThreatClearedByPlane.wpn_seeker).toBe(0);
     expect(profile.lastP1Weapon).toBe('wpn_flame');
@@ -1663,9 +1663,12 @@ describe('settleRunIntoProfileV4 / recordPracticeBuildSnapshot — pure contract
       at,
     );
     expect(profile.maxThreatClearedByPlane.wpn_flame).toBe(5);
-    profile = settleRunIntoProfileV4(profile, { ...makeSettlement('lower', { threatRank: 1 }), clearedBossIds: ['boss_s6_otakebi'] }, at);
+    profile = settleRunIntoProfileV4(profile, { ...makeSettlement('lower', { threatRank: 1 }), clearedBossIds: ['boss_s10_crimson_sovereign'] }, at);
     expect(profile.maxThreatClearedByPlane.wpn_flame).toBe(5); // a lower Threat clear never lowers the badge
     expect(profile.maxThreatClearedByPlane.wpn_spread).toBe(1); // ...but it is credited to ITS OWN plane (default wpn_spread)
+    expect(profile.maxThreatClearedByPlane.wpn_beam).toBe(0);
+    // Clearing mid-campaign S6 Otakebi alone does NOT grant a new Threat clear in the 10-sector Core campaign.
+    profile = settleRunIntoProfileV4(profile, { ...makeSettlement('mid_s6', { threatRank: 2, weapons: ['wpn_beam', null] }), clearedBossIds: ['boss_s6_otakebi'] }, at);
     expect(profile.maxThreatClearedByPlane.wpn_beam).toBe(0);
 
     // Best times only ever improve; a slower run never overwrites them.

@@ -719,11 +719,11 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
     const dispatch = (pilot: 0 | 1, action: string): Promise<void> =>
       page.evaluate(({ pi, a }) => window.__FIRE_SHARKER__!.dispatchDraftAction(pi as 0 | 1, a as never), { pi: pilot, a: action });
 
-    // Single modal, 3-step stepper.
+    // Single modal, 2-step stepper on Core S1 (Overhaul + deferred Zeppelin Crate Module).
     const steps = page.locator('[data-testid="refit-bay"] .fs-rb-step');
-    await expect(steps).toHaveCount(3);
-    expect(await steps.evaluateAll((els) => els.map((el) => el.getAttribute('data-step')))).toEqual(['overhaul', 'module', 'crate_module']);
-    expect((await readOffer()).queue).toEqual(['overhaul', 'module', 'crate_module']);
+    await expect(steps).toHaveCount(2);
+    expect(await steps.evaluateAll((els) => els.map((el) => el.getAttribute('data-step')))).toEqual(['overhaul', 'crate_module']);
+    expect((await readOffer()).queue).toEqual(['overhaul', 'crate_module']);
     await expect(steps.nth(0)).toHaveAttribute('data-state', 'active');
 
     // ── Step 1 OVERHAUL: cards for both pilots, NO Reroll ──
@@ -774,13 +774,16 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
     expect(afterP2.p1, 'P2 reroll leaves P1 cards untouched').toEqual(afterP1.p1);
     await assertBayFits('Module step (after rerolls)');
 
-    // P2 installs into an empty bay and moves on to the Crate step on its own.
+    // P2 installs into an empty bay and enters READY on its own while P1 still chooses.
     await dispatch(1, 'pick_0');
-    await page.waitForFunction(() => window.__FIRE_SHARKER__!.getHud().refitOffer.pilots[1].slotIndex === 2);
+    await expect(page.getByTestId('refit-ready-p2')).toBeVisible();
+    expect(await page.evaluate(() => [...window.__FIRE_SHARKER__!.getHud().pilots[1].modules])).toEqual([afterP2.p2[0]]);
 
-    // ── 6 bays full: P1's pick opens the inline 2×3 SWAP drawer ──
-    const incoming = afterP1.p1[0]!;
-    await dispatch(0, 'pick_0');
+    // ── 6 bays full: P1's non-Active pick opens the inline 2×3 SWAP drawer ──
+    const p1PassiveIdx = afterP1.p1.findIndex((id) => !isActiveModule(id));
+    expect(p1PassiveIdx).toBeGreaterThanOrEqual(0);
+    const incoming = afterP1.p1[p1PassiveIdx]!;
+    await dispatch(0, `pick_${p1PassiveIdx}`);
     await expect(page.getByTestId('refit-pane-p1')).toHaveAttribute('data-pane', 'swap');
     await expect(page.getByTestId('refit-swap-p1')).toBeVisible();
     const bayButtons = page.locator('[data-testid^="refit-bay-p1-"]');
@@ -797,35 +800,17 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
     await expect(page.getByTestId('refit-swap-cancel-p1')).toBeVisible();
     await assertBayFits('6-bay SWAP drawer');
 
+    // Cancel returns to cards without closing; re-enter and swap bay 0 to close the bay into S2.
+    await dispatch(0, 'swap_cancel');
+    await expect(page.getByTestId('refit-pane-p1')).toHaveAttribute('data-pane', 'cards');
+    await dispatch(0, `pick_${p1PassiveIdx}`);
+    await expect(page.getByTestId('refit-pane-p1')).toHaveAttribute('data-pane', 'swap');
     await dispatch(0, 'swap_0');
-    await page.waitForFunction(() => window.__FIRE_SHARKER__!.getHud().refitOffer.pilots[0].slotIndex === 2);
+    await expect(refitBay).toBeHidden({ timeout: 5_000 });
     const swapped = await page.evaluate(() => [...window.__FIRE_SHARKER__!.getHud().pilots[0].modules]);
     expect(swapped).toHaveLength(MAX_SYSTEM_MODULES);
     expect(swapped[0]).toBe(incoming);
     expect(swapped.slice(1)).toEqual(fullBays.slice(1));
-
-    // ── Step 3 CRATE ──
-    await expect(steps.nth(2)).toHaveAttribute('data-state', 'active');
-    await expect(page.getByTestId('refit-reroll-p1')).toBeVisible();
-    await assertBayFits('Crate step');
-    // Two Actives replace each other. Choose passives to exercise a second
-    // occupied bay for P2 and the full swap drawer for P1 on every seed.
-    const crate = await readOffer();
-    const p1Crate = crate.p1.findIndex(id => !isActiveModule(id));
-    const p2Crate = crate.p2.findIndex(id => !isActiveModule(id));
-    expect(p1Crate).toBeGreaterThanOrEqual(0);
-    expect(p2Crate).toBeGreaterThanOrEqual(0);
-    await dispatch(1, `pick_${p2Crate}`);
-    await expect(page.getByTestId('refit-ready-p2')).toBeVisible();
-    expect(await page.evaluate(() => [...window.__FIRE_SHARKER__!.getHud().pilots[1].modules])).toEqual([
-      afterP2.p2[0], crate.p2[p2Crate],
-    ]);
-    await expect(page.getByTestId('refit-pane-p1')).toHaveAttribute('data-pane', 'cards');
-    await dispatch(0, `pick_${p1Crate}`);
-    await expect(page.getByTestId('refit-pane-p1')).toHaveAttribute('data-pane', 'swap');
-    await assertBayFits('6-bay SWAP drawer (crate)');
-    await dispatch(0, 'swap_skip');
-    await expect(refitBay).toBeHidden({ timeout: 5_000 });
 
     const post = await page.evaluate(() => {
       const snap = window.__FIRE_SHARKER__!.getHud();
@@ -836,7 +821,7 @@ test.describe('v0.7 Release E2E — upgrade, Flight Deck, aircraft, Refit Bay & 
         p2Modules: snap.pilots[1].modules.length,
       };
     });
-    expect(post).toEqual({ phase: 'Playing', sectorId: 'sec_2_azure_armada', p1Modules: MAX_SYSTEM_MODULES, p2Modules: 2 });
+    expect(post).toEqual({ phase: 'Playing', sectorId: 'sec_2_azure_armada', p1Modules: MAX_SYSTEM_MODULES, p2Modules: 1 });
 
     collectors.assertClean();
   });

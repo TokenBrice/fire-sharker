@@ -77,7 +77,7 @@ import { createV07WorldInit, createWorldFromV07Init, pickRefitOfferForBot, runCa
 
 const REG = CONTENT_REGISTRY;
 const S1: CampaignSectorId = 'sec_1_emerald_foothills';
-const S6: CampaignSectorId = 'sec_6_sky_citadel';
+const S10: CampaignSectorId = 'sec_10_apex_overlord';
 const ALL_WEAPONS: readonly WeaponId[] = [...WEAPON_PLANE_ORDER];
 /** Overhaul family 0 ranks I–III (one Capstone) for every plane. */
 const FAMILY0_MASK: number = (1 << upgradeBit(0, 1)) | (1 << upgradeBit(0, 2)) | (1 << upgradeBit(0, 3));
@@ -120,7 +120,18 @@ function liveWorld(opts: LiveOpts = {}): WorldState {
     practiceSnapshot: opts.practiceSnapshot ?? [null, null],
     rules: opts.rules,
   });
-  return createWorldFromV07Init(init, REG);
+  const world = createWorldFromV07Init(init, REG);
+  // Strip Core S1's takeoff rollout for synthetic unit tests that expect tick-0 live combat.
+  if (world.timeline.takeoffTicksRemaining > 0) {
+    world.timeline.takeoffTicksRemaining = 0;
+    world.timeline.takeoffTotalTicks = 0;
+    for (const p of world.players) {
+      p.y = 76_800;
+      p.prevY = 76_800;
+      p.iFrames = 0;
+    }
+  }
+  return world;
 }
 
 /** The authored Core Zeppelin wave (`hover_then_leave`, guaranteed `retrofit_crate`), spawned mid-field. */
@@ -202,11 +213,11 @@ function queues(world: WorldState): string[][] {
   return world.refitOffer.pilots.map((st) => [...st.slotQueue]);
 }
 
-describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld + applyDraftCommandToWorld)', () => {
-  it('S1: a collected Zeppelin crate defers into the post-boss bay as [Overhaul → Module → Crate Module] and resolves slot by slot', () => {
+describe('Refit Bay — Core 10-sector post-boss stepper (live stepWorld + applyDraftCommandToWorld)', () => {
+  it('S1: a collected Zeppelin crate defers into the post-boss bay as [Overhaul → Crate Module] and resolves slot by slot', () => {
     const world = liveWorld({ maxSectorIndex: 1 });
     const p = world.players[0];
-    expect(CORE_REFIT_SCHEDULE[0]).toMatchObject({ postBossSlots: ['overhaul', 'module'], deferCrateToPostBoss: true });
+    expect(CORE_REFIT_SCHEDULE[0]).toMatchObject({ postBossSlots: ['overhaul'], deferCrateToPostBoss: true });
 
     // Zeppelin → crate → collected: nothing opens mid-stage, the crate only defers.
     const zeppelin = spawnZeppelin(world);
@@ -217,13 +228,13 @@ describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld 
     expect([world.phase, world.refitOffer.deferredCrateCount, world.refitOffer.active]).toEqual(['Playing', 1, false]);
     expect(getEvents(world.events).some((e) => e.type === 'pickup_collected' && e.kind === 'retrofit_crate')).toBe(true);
 
-    // Boss clear → the combined bay opens with the deferred crate appended as a third slot.
+    // Boss clear → the bay opens with the deferred crate appended as a second slot.
     forceStageEnd(world);
     expect([world.timeline.sectorId, world.timeline.sectorIndex]).toEqual(['sec_2_azure_armada', 1]);
     expect([world.phase, world.refitOffer.active, world.refitOffer.sectorIndex, world.refitOffer.deferredCrateCount, world.refitOffer.pickIndex]).toEqual([
       'RefitOffer', true, 0, 0, 1,
     ]);
-    expect(queues(world)).toEqual([['overhaul', 'module', 'crate_module'], []]); // solo: P2 benched with an empty queue
+    expect(queues(world)).toEqual([['overhaul', 'crate_module'], []]); // solo: P2 benched with an empty queue
     const st = world.refitOffer.pilots[0];
     expect([st.slotIndex, st.overhaulOptions, st.moduleOptions]).toEqual([0, buildOverhaulOffer('wpn_spread', 0, REG), []]);
     expect(st.overhaulOptions).toEqual(['wu_spread_buckshot_1', 'wu_spread_slipstream_1', 'wu_spread_flak_1']);
@@ -237,7 +248,7 @@ describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld 
     expect(pick(world, 0, 'pick_3' as DraftCommand['action'])).toBe(false);
     expect(computeStateHash(world)).toBe(before);
 
-    // 1/3 Overhaul: deterministic next rank, 0 RNG consumed.
+    // 1/2 Overhaul: deterministic next rank, 0 RNG consumed.
     const simRng = world.simRng.state;
     const lootRng = world.lootRng.state;
     expect(pick(world, 0, 'pick_0')).toBe(true);
@@ -245,27 +256,23 @@ describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld 
     expect([world.simRng.state, world.lootRng.state]).toEqual([simRng, lootRng]);
     expect([st.slotIndex, st.overhaulOptions, st.moduleOptions.length, world.refitOffer.active]).toEqual([1, [], 3, true]);
     expect(world.phase).toBe('RefitOffer');
-    // Overhaul step consumed: a second Overhaul pick on the Module step installs a Module instead.
-    const modulePick = st.moduleOptions[1]!; // captured before the pick: the step re-populates the cards for the crate slot
+
+    // 2/2 Crate Module: the deferred crate (already consumed into the slot queue at open) resolves and the bay closes back to Playing.
+    const modulePick = st.moduleOptions[1]!;
+    expect([st.slotIndex, st.slotQueue, st.moduleOptions.length, world.refitOffer.deferredCrateCount]).toEqual([1, ['overhaul', 'crate_module'], 3, 0]);
     expect(pick(world, 0, 'pick_1')).toBe(true);
     expect(p.modules).toEqual([modulePick]);
     expect(p.moduleMask).toBe(1 << REG.systemModules[modulePick].ordinal);
     expect(p.combatStats).toEqual(expect.objectContaining({ hitboxRadiusFx: WEAPON_PLANES.wpn_spread.hitboxRadiusFx }));
-
-    // 3/3 Crate Module: the deferred crate (already consumed into the slot queue at open) resolves and the bay closes back to Playing.
-    expect([st.slotIndex, st.slotQueue, st.moduleOptions.length, world.refitOffer.deferredCrateCount]).toEqual([2, ['overhaul', 'module', 'crate_module'], 3, 0]);
-    expect(pick(world, 0, 'pick_2')).toBe(true);
-    expect(p.modules).toHaveLength(2);
-    expect(new Set(p.modules).size).toBe(2);
     expect([world.refitOffer.deferredCrateCount, world.refitOffer.active, world.phase]).toEqual([0, false, 'Playing']);
-    expect(st.slotIndex).toBe(3);
+    expect(st.slotIndex).toBe(2);
     // Closed bay: every further command is rejected without mutation.
     const closed = computeStateHash(world);
     expect(pick(world, 0, 'pick_0')).toBe(false);
     expect(pick(world, 0, 'reroll')).toBe(false);
     expect(computeStateHash(world)).toBe(closed);
-    // S2 keeps the build: 1 Overhaul + 2 Modules, 1 launch reroll untouched.
-    expect([p.upgradeMask, p.modules.length, p.moduleRerollsRemaining]).toEqual([1, 2, 1]);
+    // S2 keeps the build: 1 Overhaul + 1 Module, 1 launch reroll untouched.
+    expect([p.upgradeMask, p.modules.length, p.moduleRerollsRemaining]).toEqual([1, 1, 1]);
   });
 
   it('a real mastered S1 → S2 campaign opens exactly one bay per cleared non-final stage and banks the picks replay-safely', { timeout: 60_000 }, () => {
@@ -277,8 +284,8 @@ describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld 
     ]);
     // Only S1 (non-final) opens a bay; S2 is the final stage of this run → Victory with no modal.
     expect([world.phase, world.refitOffer.pickIndex, world.refitOffer.active]).toEqual(['Victory', 1, false]);
-    // v0.9 g1 (8-Module cadence): the S1 Zeppelin drops a medal cache, not a crate, so the S1 bay is [Overhaul, Module].
-    expect(CORE_REFIT_SCHEDULE[0]!.zeppelinCrateModule).toBe(false);
+    // 10-sector Core cadence: the S1 Zeppelin drops a deferred crate, so the S1 bay is [Overhaul, Crate Module].
+    expect(CORE_REFIT_SCHEDULE[0]!.zeppelinCrateModule).toBe(true);
     expect(result.draftCommands).toEqual([
       { atTick: expect.any(Number), pilot: 0, action: 'pick_0' },
       { atTick: expect.any(Number), pilot: 0, action: 'pick_0' },
@@ -290,10 +297,10 @@ describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld 
     expect([world.economy.fullDismantles, p.moduleRerollsRemaining]).toEqual([2, MAX_MODULE_REROLLS]);
   });
 
-  it('S6: the Zeppelin crate opens its Module bay immediately on pickup (deferCrateToPostBoss: false) and the S6 boss goes straight to Victory', () => {
-    const world = liveWorld({ sectorId: S6 });
-    expect(CORE_REFIT_SCHEDULE[5]).toMatchObject({ postBossSlots: [], deferCrateToPostBoss: false });
-    expect([world.timeline.sectorIndex, world.rules.maxSectorIndex]).toEqual([5, 5]);
+  it('S10: a crate pickup opens its Module bay immediately (deferCrateToPostBoss: false) and the S10 boss goes straight to Victory', () => {
+    const world = liveWorld({ sectorId: S10 });
+    expect(CORE_REFIT_SCHEDULE[9]).toMatchObject({ postBossSlots: [], deferCrateToPostBoss: false });
+    expect([world.timeline.sectorIndex, world.rules.maxSectorIndex]).toEqual([9, 9]);
     const p = world.players[0];
     const zeppelin = spawnZeppelin(world);
     dropZeppelinCrate(world, zeppelin);
@@ -306,7 +313,7 @@ describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld 
     expect(p.moduleRerollsRemaining).toBe(0);
     expect(pick(world, 0, 'pick_0')).toBe(true);
     expect([world.phase, p.modules.length, p.upgradeMask]).toEqual(['Playing', 1, 0]);
-    // S6 boss defeat → Victory, never a post-boss modal.
+    // S10 boss defeat → Victory, never a post-boss modal.
     forceStageEnd(world);
     expect([world.phase, world.refitOffer.pickIndex, world.refitOffer.active]).toEqual(['Victory', 1, false]);
     expect(p.modules).toHaveLength(1);
@@ -333,7 +340,7 @@ describe('Refit Bay — Core S1–S5 combined post-boss stepper (live stepWorld 
         stepWorld(world, 0, 0, REG, { maxSectorIndex: 1 });
       }
       expect([world.timeline.sectorIndex, world.phase, world.refitOffer.active]).toEqual([1, 'RefitOffer', true]);
-      expect(queues(world)).toEqual([['overhaul', 'module', 'crate_module'], ['overhaul', 'module', 'crate_module']]);
+      expect(queues(world)).toEqual([['overhaul', 'crate_module'], ['overhaul', 'crate_module']]);
       expect(crateOnField(world)).toBeNull();
       expect(world.refitOffer.deferredCrateCount).toBe(0); // consumed into the slot queue
     }
@@ -385,7 +392,7 @@ describe('Refit Bay — Classic 10-stage cadence (9 short pauses)', () => {
 });
 
 describe('Refit Bay — missable Zeppelin crate (zero queue-on-escape)', () => {
-  it('an escaped Zeppelin never queues a crate: the post-boss bay offers exactly [Overhaul → Module]', () => {
+  it('an escaped Zeppelin never queues a crate: the post-boss bay offers exactly [Overhaul]', () => {
     const world = liveWorld({ maxSectorIndex: 1 });
     const zeppelin = spawnZeppelin(world, 20_000);
     // Hover (420t for supply craft) then leave the field alive.
@@ -399,7 +406,7 @@ describe('Refit Bay — missable Zeppelin crate (zero queue-on-escape)', () => {
     expect(crateOnField(world)).toBeNull();
     expect([world.refitOffer.deferredCrateCount, world.refitOffer.active, world.refitOffer.pickIndex]).toEqual([0, false, 0]);
     forceStageEnd(world);
-    expect(queues(world)).toEqual([['overhaul', 'module'], []]);
+    expect(queues(world)).toEqual([['overhaul'], []]);
     expect(world.refitOffer.deferredCrateCount).toBe(0);
   });
 
@@ -417,10 +424,10 @@ describe('Refit Bay — missable Zeppelin crate (zero queue-on-escape)', () => {
     expect(crateOnField(world)).toBeNull();
     expect([world.refitOffer.deferredCrateCount, world.refitOffer.active]).toEqual([0, false]);
     forceStageEnd(world);
-    expect(queues(world)).toEqual([['overhaul', 'module'], []]);
+    expect(queues(world)).toEqual([['overhaul'], []]);
   });
 
-  it('an S1–S5 boss timeout preserves an already-collected crate into that stage\'s bay (and still redeploys a benched co-op pilot)', () => {
+  it('an S1–S9 boss timeout preserves an already-collected crate into that stage\'s bay (and still redeploys a benched co-op pilot)', () => {
     const world = liveWorld({ maxSectorIndex: 1, weapons: ['wpn_spread', 'wpn_beam'] });
     const zeppelin = spawnZeppelin(world);
     dropZeppelinCrate(world, zeppelin);
@@ -432,10 +439,10 @@ describe('Refit Bay — missable Zeppelin crate (zero queue-on-escape)', () => {
     expect([world.timeline.sectorIndex, world.phase]).toEqual([1, 'RefitOffer']);
     // The benched P2 is redeployed before the bay opens, so it draws the full queue as well.
     expect([world.players[1].status, world.players[1].lives]).toEqual(['Alive', 1]);
-    expect(queues(world)).toEqual([['overhaul', 'module', 'crate_module'], ['overhaul', 'module', 'crate_module']]);
+    expect(queues(world)).toEqual([['overhaul', 'crate_module'], ['overhaul', 'crate_module']]);
     expect(world.refitOffer.deferredCrateCount).toBe(0);
-    expect(pickRefitOfferForBot(world, REG)).toHaveLength(6);
-    expect(world.players.map((pl) => pl.modules.length)).toEqual([2, 2]);
+    expect(pickRefitOfferForBot(world, REG)).toHaveLength(4);
+    expect(world.players.map((pl) => pl.modules.length)).toEqual([1, 1]);
   });
 
   it('Threat 4 disables Zeppelin crates: the Zeppelin drops a 5-medal cache instead and the bay has no crate slot', () => {
@@ -449,7 +456,7 @@ describe('Refit Bay — missable Zeppelin crate (zero queue-on-escape)', () => {
       expect(world.pools.pickups.filter((pk) => pk.active && pk.kind === 'medal_cache')).toHaveLength(0);
       expect(world.pools.pickups.filter((pk) => pk.active && pk.kind === 'medal')).toHaveLength(5);
       forceStageEnd(world);
-      expect(queues(world)).toEqual([['overhaul', 'module'], []]);
+      expect(queues(world)).toEqual([['overhaul'], []]);
     }
   });
 });
@@ -504,9 +511,9 @@ describe('Tick-0 Doctrine Kits & Boss Practice "My Last Build"', () => {
       const kitId = KIT_FOR[weaponId];
       const kit = DOCTRINE_KITS[kitId];
       expect(kit.weaponId).toBe(weaponId);
-      const sectorIndex = 3; // S4: par 5 / 3 / 4 (v0.9 g1: Modules 5 → 4)
+      const sectorIndex = 3; // S4: par Lv 5 / 2 Overhauls / 2 Modules (10-sector Core cadence)
       const par = PAR_BUILD_BY_SECTOR[sectorIndex]!;
-      expect(par).toEqual({ parWeaponLevel: 5, parOverhaulCount: 3, parModuleCount: 4 });
+      expect(par).toEqual({ parWeaponLevel: 5, parOverhaulCount: 2, parModuleCount: 2 });
       const world = liveWorld({
         sectorId: 'sec_4_scorched_dune',
         weapons: [weaponId, null],
@@ -533,7 +540,7 @@ describe('Tick-0 Doctrine Kits & Boss Practice "My Last Build"', () => {
         });
         const cp = clamped.players[0];
         expect([clamped.phase, clamped.refitOffer.active, cp.upgradeMask]).toEqual(['Playing', false, expectedMask]);
-        expect(cp.modules).toEqual(eligible.slice(0, Math.min(par.parModuleCount, sectorIndex)));
+        expect(cp.modules).toEqual(eligible.slice(0, Math.min(par.parModuleCount, sectorIndex >> 1)));
         expect(cp.modules.length).toBeLessThan(par.parModuleCount);
       }
       // A kit for another plane is ignored at injection: never a modal, never a crash.

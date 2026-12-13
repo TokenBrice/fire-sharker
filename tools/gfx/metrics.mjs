@@ -113,6 +113,7 @@ const STAGE_TAGS = {
   'classic-s9': {}, 'classic-s10': { industrial: true },
   'core-s1': { bright: true }, 'core-s2': {}, 'core-s3': { industrial: true }, 'core-s4': { bright: true },
   'core-s5': { bright: true }, 'core-s6': { industrial: true },
+  'core-s7': {}, 'core-s8': {}, 'core-s9': { industrial: true }, 'core-s10': { industrial: true },
 };
 // Frames that are (almost) all open water; judged by the sea rule. By-eye tags on the baseline captures.
 const OPEN_SEA = new Set(['classic-s2-mid', 'classic-s3-start', 'classic-s3-mid', 'classic-s3-late',

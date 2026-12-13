@@ -42,7 +42,15 @@
     "classic_s10-landmarks",
     "classic_s4-landmarks",
     "classic_s5-landmarks",
-    "core_s6-landmarks"
+    "core_s6-landmarks",
+    "core-s7-boss",
+    "core-s8-boss",
+    "core-s9-boss",
+    "core-s10-boss",
+    "core_s7-landmarks",
+    "core_s8-landmarks",
+    "core_s9-landmarks",
+    "core_s10-landmarks"
   ],
   "corePacks": [
     "v7-planes-jets",
@@ -104,6 +112,44 @@
       "c-small",
       "core-s6-boss",
       "core_s6-landmarks"
+    ],
+    "sec_7_volcanic_caldera": [
+      "s2-ground",
+      "s2-air",
+      "c-rail",
+      "c-seaair",
+      "c-small",
+      "core-s7-boss",
+      "core_s7-landmarks"
+    ],
+    "sec_8_tempest_trench": [
+      "s2-ground",
+      "s2-air",
+      "c-fort",
+      "c-seaair",
+      "c-small",
+      "core-s8-boss",
+      "core_s8-landmarks"
+    ],
+    "sec_9_iron_bastion": [
+      "s2-ground",
+      "s2-air",
+      "c-fort",
+      "c-rail",
+      "c-seaair",
+      "c-small",
+      "core-s9-boss",
+      "core_s9-landmarks"
+    ],
+    "sec_10_apex_overlord": [
+      "s2-ground",
+      "s2-air",
+      "c-fort",
+      "c-rail",
+      "c-seaair",
+      "c-small",
+      "core-s10-boss",
+      "core_s10-landmarks"
     ],
     "classic_s1": [
       "s2-ground",

@@ -78,6 +78,10 @@ describe('v0.7 Phase 4D — TTK envelope catalogue (6 Core + 9 Classic bosses)',
       'sec_4_scorched_dune',
       'sec_5_frostbound_perimeter',
       'sec_6_sky_citadel',
+      'sec_7_volcanic_caldera',
+      'sec_8_tempest_trench',
+      'sec_9_iron_bastion',
+      'sec_10_apex_overlord',
     ]);
     expect(CORE_BOSS_IDS).toEqual([
       'boss_s1_colossus',
@@ -86,6 +90,10 @@ describe('v0.7 Phase 4D — TTK envelope catalogue (6 Core + 9 Classic bosses)',
       'boss_s4_twin_leviathan',
       'boss_s5_cryo_carrier',
       'boss_s6_otakebi',
+      'boss_s7_magma_behemoth',
+      'boss_s8_storm_kraken',
+      'boss_s9_aegis_monolith',
+      'boss_s10_crimson_sovereign',
     ]);
     expect(CLASSIC_SECTOR_ORDER.filter((id) => CLASSIC_SECTORS[id].bossId === null)).toEqual(['classic_s1']);
     expect(CLASSIC_BOSS_SECTOR_IDS).toEqual([
@@ -111,7 +119,7 @@ describe('v0.7 Phase 4D — TTK envelope catalogue (6 Core + 9 Classic bosses)',
       'boss_c10_mega_fortress',
     ]);
     expect(CLASSIC_BOSS_IDS).toEqual(Object.keys(CLASSIC_BOSSES));
-    expect(ALL_V07_BOSS_IDS).toHaveLength(15);
+    expect(ALL_V07_BOSS_IDS).toHaveLength(19);
     expect([...ALL_V07_BOSS_IDS].sort()).toEqual(Object.keys(BOSSES).sort());
   });
 
@@ -157,8 +165,8 @@ describe('v0.7 Phase 4D — emitted DPS and boss effective HP match the budgets.
     }
   });
 
-  it('Core solo effective HP is the v0.5 par-TTK table [6800, 10400, 14400, 16200, 20400, 24800] HP, monotonic S1 → S6', () => {
-    const expected = [6_800, 10_400, 14_400, 16_200, 20_400, 24_800];
+  it('Core solo raw HP is monotonic S1 → S10 [6800..31200] HP', () => {
+    const expected = [6_800, 10_400, 14_400, 16_200, 20_400, 24_800, 26_400, 28_000, 29_600, 31_200];
     CORE_BOSS_IDS.forEach((bossId, i) => {
       expect(bossSoloEffectiveHp(bossId), bossId).toBe(expected[i]);
       if (i > 0) expect(bossSoloEffectiveHp(bossId), bossId).toBeGreaterThan(bossSoloEffectiveHp(CORE_BOSS_IDS[i - 1]!));
@@ -170,10 +178,10 @@ describe('v0.7 Phase 4D — emitted DPS and boss effective HP match the budgets.
     CLASSIC_BOSS_IDS.forEach((bossId, i) => expect(bossSoloEffectiveHp(bossId), bossId).toBe(expected[i]));
   });
 
-  it('core armor: S1–S5 cores are guarded (×4 effective HP while their parts stand), S6 Otakebi (parts_destroyed) never is; every Classic core is guarded', () => {
+  it('core armor: S1–S5 & S7–S9 cores are guarded (×4 effective HP while their parts stand), S6 Otakebi & S10 Sovereign (parts_destroyed) never are; every Classic core is guarded', () => {
     const guardable = ALL_V07_BOSS_IDS.map((bossId) => bossHpBreakdown(bossId).coreArmoredWhilePartsLive);
-    expect(guardable.slice(0, 6)).toEqual([true, true, true, true, true, false]);
-    expect(guardable.slice(6)).toEqual([true, true, true, true, true, true, true, true, true]);
+    expect(guardable.slice(0, 10)).toEqual([true, true, true, true, true, false, true, true, true, false]);
+    expect(guardable.slice(10)).toEqual([true, true, true, true, true, true, true, true, true]);
     for (const bossId of ALL_V07_BOSS_IDS) {
       const breakdown = bossHpBreakdown(bossId);
       const unarmored = bossSoloEffectiveHp(bossId, 'unarmored');
@@ -220,8 +228,8 @@ function allCells(): Cell[] {
 const CELLS: readonly Cell[] = allCells();
 
 describe('v0.7 Phase 4D — frozen analytic TTK formula over the raw 3_600-cell matrix (structural identities)', () => {
-  it('covers 15 bosses × 5 weapons × Lv 1–6 × solo/2P × T0/T5 × K_min/K_peak = 3_600 finite positive cells', () => {
-    expect(CELLS).toHaveLength(15 * 5 * 6 * 2 * 2 * 2);
+  it('covers 19 bosses × 5 weapons × Lv 1–6 × solo/2P × T0/T5 × K_min/K_peak = 4_560 finite positive cells', () => {
+    expect(CELLS).toHaveLength(19 * 5 * 6 * 2 * 2 * 2);
     for (const cell of CELLS) {
       expect(Number.isFinite(cell.ttkSec), cell.label).toBe(true);
       expect(cell.ttkSec, cell.label).toBeGreaterThan(0);
@@ -412,11 +420,11 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
     }
   });
 
-  it('Core S1–S6 effective Refit boss HP climbs strictly 6_800 → 9_776 → 13_104 → 14_256 → 17_952 → 21_080', () => {
-    const core = ALL_V07_SECTOR_BOSS_CELLS.slice(0, 6);
-    expect(core.map((s) => s.bossHpMultBps)).toEqual([10_000, 9_400, 9_100, 8_800, 8_800, 8_500]);
+  it('Core S1–S10 effective Refit boss HP climbs strictly 6_800 → 21_216', () => {
+    const core = ALL_V07_SECTOR_BOSS_CELLS.slice(0, 10);
+    expect(core.map((s) => s.bossHpMultBps)).toEqual([10_000, 9_400, 9_100, 8_800, 8_300, 7_500, 7_400, 7_200, 7_000, 6_800]);
     const ladder = core.map(effectiveRefitHp);
-    const expected = [6_800, 9_776, 13_104, 14_256, 17_952, 21_080];
+    const expected = [6_800, 9_776, 13_104, 14_256, 16_932, 18_600, 19_536, 20_160, 20_720, 21_216];
     ladder.forEach((hp, i) => expect(hp, core[i]!.sectorId).toBeCloseTo(expected[i]!, 6));
     for (let i = 1; i < ladder.length; i++) expect(ladder[i]!).toBeGreaterThan(ladder[i - 1]!);
   });
@@ -424,7 +432,7 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
   it('Classic C2–C9 effective Refit boss HP climbs strictly 7_902.72 → 21_299.2; C10 finale sized by fight length at 32_680.8 (v0.9 g1; classic_s1 has no end boss)', () => {
     expect(CLASSIC_SECTORS.classic_s1.bossId).toBeNull();
     expect(CLASSIC_SECTORS.classic_s1.bossHpMultBps).toBeUndefined();
-    const classic = ALL_V07_SECTOR_BOSS_CELLS.slice(6);
+    const classic = ALL_V07_SECTOR_BOSS_CELLS.slice(10);
     expect(classic.map((s) => s.sectorId)).toEqual(CLASSIC_BOSS_SECTOR_IDS);
     expect(classic.map((s) => s.bossHpMultBps)).toEqual([7_840, 15_700, 10_300, 20_000, 22_600, 22_000, 26_000, 12_800, 26_700]);
     const ladder = classic.map(effectiveRefitHp);
@@ -436,19 +444,18 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
 });
 
 describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside (12, 70) s (Classic C10 finale: (12, 110) s, D-076)', () => {
-  it('covers 240 Core Refit + 60 Core Arcade Pure T5 + 360 Classic Refit + 180 Classic Arcade Pure T5 = 840 cells', () => {
-    expect(select('core', ['refit_min', 'refit_peak'])).toHaveLength(240);
-    expect(select('core', ['pure_par', 'pure_lv6'])).toHaveLength(60);
+  it('covers 400 Core Refit + 100 Core Arcade Pure T5 + 360 Classic Refit + 180 Classic Arcade Pure T5 = 1040 cells', () => {
+    expect(select('core', ['refit_min', 'refit_peak'])).toHaveLength(400);
+    expect(select('core', ['pure_par', 'pure_lv6'])).toHaveLength(100);
     expect(select('classic', ['refit_min', 'refit_peak'])).toHaveLength(360);
     expect(select('classic', ['pure_par', 'pure_lv6'])).toHaveLength(180);
-    expect(GATE).toHaveLength(840);
-    // §2.4: 240 Core + 360 Classic = the 600 Refit analytic cells (plus 240 Arcade Pure T5 cells on top).
-    expect(select('core', ['refit_min', 'refit_peak']).length + select('classic', ['refit_min', 'refit_peak']).length).toBe(600);
+    expect(GATE).toHaveLength(1040);
+    expect(select('core', ['refit_min', 'refit_peak']).length + select('classic', ['refit_min', 'refit_peak']).length).toBe(760);
   });
 
   it.each([
-    ['Core Refit (240)', 'core', ['refit_min', 'refit_peak']],
-    ['Core Arcade Pure T5 (60)', 'core', ['pure_par']],
+    ['Core Refit (400)', 'core', ['refit_min', 'refit_peak']],
+    ['Core Arcade Pure T5 (100)', 'core', ['pure_par']],
     ['Classic Refit (360)', 'classic', ['refit_min', 'refit_peak']],
     ['Classic Arcade Pure T5 (180)', 'classic', ['pure_par', 'pure_lv6']],
   ] as const)('%s: every cell strictly inside (12, 70) s (C10 finale (12, 110) s)', (_label, campaign, kinds) => {
@@ -469,8 +476,8 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     // Overhauls v3 W8b: Shrike 2P peak K 1.56 at S5 (was 33.45, Shrike peak K 1.26); Torch solo T5 floor K 0.94 at S6 (was 68.17).
     // Overhauls v4 W10: no floor under 1.00×, so the max is the Wasp Arcade Pure cell again (Torch was 68.96).
     // balance-v5: Shrike ×1.15 makes its 2P peak at S5 faster (was 27.01).
-    expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(23.48, 2);
-    expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.17, 2);
+    expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(25.14, 2);
+    expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.61, 2);
     const [classicMin, classicMax] = extremes('classic');
     // Overhauls v3 W8b: Shrike 2P peak K 1.15 at C2 (was 15.05); the max stays the Wasp at C7 (its floors sit at K 1.15).
     // balance-v5: Shrike ×1.15 (was 13.87). ×1.15 is the most the 12 s floor allows here with u_w = 0.31.

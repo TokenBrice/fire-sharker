@@ -218,13 +218,15 @@ describe('v0.7 determinism gate', () => {
     // sub-stream keyed on the run seed) are identical regardless of the live sim / loot RNG states.
     const offerA = createSector1World(SEED);
     const offerB = createSector1World(SEED);
+    offerA.refitOffer.deferredCrateCount = 1;
+    offerB.refitOffer.deferredCrateCount = 1;
     offerB.simRng.state = 1;
     offerB.lootRng.state = 0xffff_ffff;
     expect(openSectorRefitOffer(offerA, CONTENT_REGISTRY, 0)).toBe(true);
     expect(openSectorRefitOffer(offerB, CONTENT_REGISTRY, 0)).toBe(true);
     expect(offerA.phase).toBe('RefitOffer');
     expect(offerA.refitOffer.sectorIndex).toBe(0);
-    expect(offerA.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'module']);
+    expect(offerA.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'crate_module']);
     expect(offerA.refitOffer.pilots[0].overhaulOptions).toHaveLength(3);
     expect(offerB.refitOffer.pilots[0].overhaulOptions).toEqual(offerA.refitOffer.pilots[0].overhaulOptions);
     expect(resolveRefitOfferForBot(offerA)?.action).toBe('pick_0');
@@ -243,9 +245,11 @@ describe('v0.7 determinism gate', () => {
 
     // A different seed rolls a different (still deterministic) Module offer: the sub-stream is seed-keyed.
     const offerC = createSector1World(SEED + 1);
+    offerC.refitOffer.deferredCrateCount = 1;
     expect(openSectorRefitOffer(offerC, CONTENT_REGISTRY, 0)).toBe(true);
     expect(resolveRefitOfferForBot(offerC)).not.toBeNull();
     const replayC = createSector1World(SEED + 1);
+    replayC.refitOffer.deferredCrateCount = 1;
     expect(openSectorRefitOffer(replayC, CONTENT_REGISTRY, 0)).toBe(true);
     expect(resolveRefitOfferForBot(replayC)).not.toBeNull();
     expect(replayC.refitOffer.pilots[0].moduleOptions).toEqual(offerC.refitOffer.pilots[0].moduleOptions);
@@ -481,7 +485,7 @@ describe('v0.7 Sector 1 timing gate', () => {
       expect(jsonA, `${sectorId} byte-exact cross-run repeatability`).toBe(jsonB);
       actual[sectorId] = decodeReplayJson(jsonA).finalStateHash;
     }
-    expect(Object.keys(actual)).toHaveLength(6);
+    expect(Object.keys(actual)).toHaveLength(10);
     expect(actual).toEqual(GOLDEN_SECTOR_HASHES);
   });
 

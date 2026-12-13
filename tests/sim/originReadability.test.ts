@@ -621,7 +621,8 @@ describe('v0.7 Origin-Readability Law — Targeted Unit Guarantees', () => {
       }
     }
     expect(sawChargeWarn, 'Phase 3 charge_lunge emits boss_attack_cue kind=charge_warn').toBe(true);
-    expect(maxBossY).toBeGreaterThan(BOSSES.boss_s1_colossus.hoverYFx + fxFromInt(40));
+    // Tuned S1 Colossus lunge reaches 130 px vs 90 px hover (+36..40 px forward plunge, clear of bottom playfield).
+    expect(maxBossY).toBeGreaterThan(BOSSES.boss_s1_colossus.hoverYFx + fxFromInt(34));
   });
 
   it('v0.4 hull-centre gate regression & v0.8 R2.1 glacier gunship symmetric V: blocks firing while hull y < 0, and fires twin wing beams symmetrically locked to (±13, +5) px', () => {

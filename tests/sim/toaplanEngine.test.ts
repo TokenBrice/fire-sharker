@@ -102,7 +102,8 @@ const T_SCROLL_MAP = 'sec_t_scroll_map' as unknown as SectorId;
 const T_TURRETS = 'sec_t_turrets' as unknown as SectorId;
 const T_ROUNDTRIP = 'sec_t_roundtrip' as unknown as SectorId;
 
-const TEMPLATE: SectorDef = CONTENT_REGISTRY.sectors.sec_1_emerald_foothills;
+// Strip Core S1's takeoffIntro from the synthetic test template so unit fixtures start straight in live combat.
+const { takeoffIntro: _omitTemplateTakeoff, ...TEMPLATE }: SectorDef = CONTENT_REGISTRY.sectors.sec_1_emerald_foothills;
 
 /** 5-leg authored path exercising every `SplineStepDef` field against an exact integer trace. */
 const ROM_PATH: SplinePathDef = {
@@ -1841,18 +1842,18 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(resolveSectorDef(SPLINE_REGISTRY, T_SPLINE)).toBe(SPLINE_SECTOR);
   });
 
-  it('paces post-stage Refit Bays: core opens [Overhaul, Module] after S1–S5 and nothing after S6; Classic alternates Overhaul (odd) / Module (even) across 9 pauses', () => {
+  it('paces post-stage Refit Bays: both 10-stage Core and Classic campaigns alternate Overhaul (odd) / Module (even) across 9 pauses', () => {
     const core = CONTENT_REGISTRY.draftSchedule.core;
-    expect(core.map((e) => e.sectorIndex)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(core.map((e) => e.sectorIndex)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(core.map((e) => e.postBossSlots)).toEqual([
-      ['overhaul', 'module'], ['overhaul', 'module'], ['overhaul', 'module'], ['overhaul', 'module'], ['overhaul', 'module'], [],
+      ['overhaul'], ['module'], ['overhaul'], ['module'], ['overhaul'], ['module'], ['overhaul'], ['module'], ['overhaul'], [],
     ]);
-    expect(core.map((e) => e.deferCrateToPostBoss)).toEqual([true, true, true, true, true, false]);
-    expect(core.slice(0, 5).every((e) => e.refitTrigger === 'boss_defeat' && e.hasEndBoss && e.zeppelinAuthored)).toBe(true);
-    expect(core[5]).toMatchObject({ sectorIndex: 5, postBossSlots: [], deferCrateToPostBoss: false, refitTrigger: 'none', hasEndBoss: true, zeppelinAuthored: true });
+    expect(core.map((e) => e.deferCrateToPostBoss)).toEqual([true, true, true, true, true, true, true, true, true, false]);
+    expect(core.slice(0, 9).every((e) => e.refitTrigger === 'boss_defeat' && e.hasEndBoss)).toBe(true);
+    expect(core[9]).toMatchObject({ sectorIndex: 9, postBossSlots: [], deferCrateToPostBoss: false, refitTrigger: 'none', hasEndBoss: true, zeppelinAuthored: true });
     // The sim's lookup resolves the same entries for every index.
     for (const e of core) expect(refitScheduleEntryFor(CONTENT_REGISTRY, 'core', e.sectorIndex)).toBe(e);
-    expect(refitScheduleEntryFor(CONTENT_REGISTRY, 'core', 6)).toBeNull();
+    expect(refitScheduleEntryFor(CONTENT_REGISTRY, 'core', 10)).toBeNull();
 
     const classic = CONTENT_REGISTRY.draftSchedule.classic;
     expect(classic.map((e) => e.postBossSlots)).toEqual([
@@ -1933,11 +1934,34 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(world.economy.bankedRewards.clearedBossIds).toEqual(['boss_s1_colossus']); // every synthetic stage fields the S1 boss
   });
 
-  it('keeps core 6-sector finality intact: sector index 5 is still the final stage for core ids', () => {
+  it('keeps core 10-sector finality intact: sector index 9 is the final stage for core ids', () => {
     // The final-stage predicate is `index >= maxSectorIndex || index + 1 >= order.length`.
-    expect(CONTENT_REGISTRY.sectorOrder).toHaveLength(6);
-    expect(resolveCampaignOrder(CONTENT_REGISTRY, 'sec_6_sky_citadel')).toHaveLength(6);
+    expect(CONTENT_REGISTRY.sectorOrder).toHaveLength(10);
+    expect(resolveCampaignOrder(CONTENT_REGISTRY, 'sec_10_apex_overlord')).toHaveLength(10);
     expect(resolveCampaignOrder(CLASSIC_REGISTRY, 'classic_s6')).toHaveLength(10);
+  });
+
+  it('Core S1 fixed_set_piece runway takeoff intro scrolls terrain, lifts the fighter off, and holds spawns until takeoff completes', () => {
+    const s1 = CONTENT_REGISTRY.sectors.sec_1_emerald_foothills;
+    expect(s1.takeoffIntro).toBeDefined();
+    const intro = s1.takeoffIntro!;
+    const world = makeWorld(CONTENT_REGISTRY, 'sec_1_emerald_foothills', { maxWeaponLevel: 6 });
+    expect(world.timeline.takeoffTicksRemaining).toBe(intro.totalTicks);
+    expect(world.players[0].y).toBe(intro.startYFx);
+    const startScroll = world.timeline.totalScrollPxFx;
+    for (let t = 0; t < intro.totalTicks; t++) {
+      stepWorld(world, INPUT_BIT.FIRE | INPUT_BIT.UP, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+      expect(world.pools.enemies.some((e) => e.active), `tick ${t}: zero enemies during runway takeoff`).toBe(false);
+      expect(world.pools.playerShots.some((s) => s.active), `tick ${t}: weapons locked during runway takeoff`).toBe(false);
+    }
+    expect(world.timeline.takeoffTicksRemaining).toBe(0);
+    expect(world.timeline.totalScrollPxFx).toBeGreaterThan(startScroll);
+    expect(world.players[0].y).toBe(intro.endYFx);
+    expect(world.timeline.segmentTick).toBe(0);
+    // First post-takeoff tick starts advancing segmentTick and allows live player fire.
+    stepWorld(world, INPUT_BIT.FIRE, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+    expect(world.timeline.segmentTick).toBe(1);
+    expect(world.pools.playerShots.some((s) => s.active)).toBe(true);
   });
 
   it('resolves the Classic Act I/II/III structure through resolveSectorDef and freezes campaignMode into the launch rules (never an act Salvage multiplier)', () => {
@@ -1946,6 +1970,7 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'classic_s8').actIndex).toBe(3);
     expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'sec_2_azure_armada').actIndex).toBe(1);
     expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'sec_6_sky_citadel').actIndex).toBe(3);
+    expect(resolveSectorDef(CLASSIC_AUTHENTIC_REGISTRY, 'sec_10_apex_overlord').actIndex).toBe(5);
     for (const [sectorId, campaignMode, sectorIndex] of [
       ['classic_s5', 'classic', 4],
       ['sec_5_frostbound_perimeter', 'core', 4],
@@ -1954,9 +1979,9 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
       expect([world.rules.campaignMode, world.rules.runKind, world.timeline.sectorId, world.timeline.sectorIndex]).toEqual([
         campaignMode, 'campaign', sectorId, sectorIndex,
       ]);
-      // The active campaign's schedule drives the bays: a Classic odd stage → Overhaul only; Core → Overhaul + Module.
+      // Both 10-stage campaigns alternate odd Overhaul / even Module: index 4 (stage 5) → Overhaul only.
       expect(refitScheduleEntryFor(CLASSIC_AUTHENTIC_REGISTRY, world.rules.campaignMode, world.timeline.sectorIndex)?.postBossSlots).toEqual(
-        campaignMode === 'classic' ? ['overhaul'] : ['overhaul', 'module'],
+        ['overhaul'],
       );
       // Pure Score: no Salvage / XP purse exists on the economy any more.
       expect(Object.keys(world.economy)).not.toContain('currentSectorSalvage');

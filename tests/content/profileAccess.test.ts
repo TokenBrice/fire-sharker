@@ -52,6 +52,8 @@ const SIX_CELLS = [false, false, false, false, false, false] as const;
 const S2: BossId = 'boss_s2_dreadnought';
 const S4: BossId = 'boss_s4_twin_leviathan';
 const S6: BossId = 'boss_s6_otakebi';
+const S8: BossId = 'boss_s8_storm_kraken';
+const S10: BossId = 'boss_s10_crimson_sovereign';
 const C10: BossId = 'boss_c10_mega_fortress';
 
 /* ------------------------------------------------------------------ */
@@ -149,11 +151,13 @@ describe('v0.7 Phase 2B — fresh profile', () => {
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Phase 2B — Drop-In Act derivation from clearedBossIds', () => {
-  it('DROP_IN_ACTS is exactly the §2.4 trio: S1 (always) / S3 after S2 / S5 after S4', () => {
+  it('DROP_IN_ACTS is the 5-Act ladder: S1 / S3 after S2 / S5 after S4 / S7 after S6 / S9 after S8', () => {
     expect(DROP_IN_ACTS).toEqual([
       { act: 1, sectorId: 'sec_1_emerald_foothills', sectorIndex: 0, requiresBossId: null },
       { act: 2, sectorId: 'sec_3_foundry_rail', sectorIndex: 2, requiresBossId: 'boss_s2_dreadnought' },
       { act: 3, sectorId: 'sec_5_frostbound_perimeter', sectorIndex: 4, requiresBossId: 'boss_s4_twin_leviathan' },
+      { act: 4, sectorId: 'sec_7_volcanic_caldera', sectorIndex: 6, requiresBossId: 'boss_s6_otakebi' },
+      { act: 5, sectorId: 'sec_9_iron_bastion', sectorIndex: 8, requiresBossId: 'boss_s8_storm_kraken' },
     ]);
     for (const def of DROP_IN_ACTS) {
       const sector = CONTENT_REGISTRY.sectors[def.sectorId];
@@ -186,10 +190,10 @@ describe('v0.7 Phase 2B — Drop-In Act derivation from clearedBossIds', () => {
     expect(isDropInActUnlocked(profile, 3)).toBe(true);
   });
 
-  it('clearing S2 + S4 unlocks all three Acts in act order', () => {
-    const profile = makeProfile({ clearedBossIds: [S4, S2, 'boss_s1_colossus'] });
+  it('clearing S2 + S4 + S6 + S8 unlocks all five Acts in act order', () => {
+    const profile = makeProfile({ clearedBossIds: [S8, S6, S4, S2, 'boss_s1_colossus'] });
     expect(getUnlockedDropInActs(profile)).toEqual(DROP_IN_ACTS);
-    for (const act of [1, 2, 3] as const) expect(isDropInActUnlocked(profile, act)).toBe(true);
+    for (const act of [1, 2, 3, 4, 5] as const) expect(isDropInActUnlocked(profile, act)).toBe(true);
   });
 
   it('derives strictly from clearedBossIds: reaches alone and Classic clears never unlock an Act', () => {
@@ -262,10 +266,12 @@ describe('v0.7 Phase 2B — Threat Rank selection after boss_s6_otakebi', () => 
     expect(getMaxSelectableThreatRank(profile)).toBe(5);
   });
 
-  it('S6 is the only boss whose clear unlocks Threat Ranks (every other Core & Classic boss leaves them locked)', () => {
-    expect(THREAT_RANK_UNLOCK_BOSS_ID).toBe('boss_s6_otakebi');
+  it('S10 (and grandfathered legacy finale S6) unlock Threat Ranks; every other Core & Classic boss leaves them locked', () => {
+    expect(THREAT_RANK_UNLOCK_BOSS_ID).toBe(S10);
     for (const bossId of [...CORE_BOSS_ORDER, ...CLASSIC_BOSS_ORDER]) {
-      expect(isThreatRankSelectionUnlocked(makeProfile({ clearedBossIds: [bossId] })), bossId).toBe(bossId === 'boss_s6_otakebi');
+      expect(isThreatRankSelectionUnlocked(makeProfile({ clearedBossIds: [bossId] })), bossId).toBe(
+        bossId === S10 || bossId === S6,
+      );
     }
   });
 
@@ -336,7 +342,7 @@ describe('v0.7 Phase 2B — 30-badge Threat grid (5 planes × Threat Ranks 0..5)
     const grid = getAllThreatClearBadges(makeProfile({ clearedBossIds: [C10], maxThreatClearedByPlane: threatByPlane({ wpn_flamer: 2 }) }));
     expect(grid.cleared.wpn_flamer).toEqual([true, true, true, false, false, false]);
     expect(grid.totalCleared).toBe(3 + 4);
-    expect(CAMPAIGN_FINAL_BOSS_ORDER).toEqual(['boss_s6_otakebi', 'boss_c10_mega_fortress']);
+    expect(CAMPAIGN_FINAL_BOSS_ORDER).toEqual([S10, S6, C10]);
   });
 
   it('without any full-campaign clear the grid stays empty even if the table carries values (storage floor is not a badge)', () => {
@@ -382,10 +388,14 @@ describe('v0.7 Phase 2B — BOSS_TO_CORE_SECTOR & BOSS_TO_CAMPAIGN_SECTOR comple
       'boss_s4_twin_leviathan',
       'boss_s5_cryo_carrier',
       'boss_s6_otakebi',
+      'boss_s7_magma_behemoth',
+      'boss_s8_storm_kraken',
+      'boss_s9_aegis_monolith',
+      'boss_s10_crimson_sovereign',
     ]);
   });
 
-  it('BOSS_TO_CORE_SECTOR covers exactly the 6 Core bosses and points at each boss\'s home Sector', () => {
+  it('BOSS_TO_CORE_SECTOR covers exactly the 10 Core bosses and points at each boss\'s home Sector', () => {
     expect(Object.keys(BOSS_TO_CORE_SECTOR).sort()).toEqual([...CORE_BOSS_ORDER].sort());
     CORE_BOSS_ORDER.forEach((bossId, i) => {
       const sectorId = BOSS_TO_CORE_SECTOR[bossId];
@@ -394,11 +404,12 @@ describe('v0.7 Phase 2B — BOSS_TO_CORE_SECTOR & BOSS_TO_CAMPAIGN_SECTOR comple
       expect(CONTENT_REGISTRY.sectorOrder[i], bossId).toBe(sectorId);
     });
     expect(BOSS_TO_CORE_SECTOR.boss_s6_otakebi).toBe('sec_6_sky_citadel');
+    expect(BOSS_TO_CORE_SECTOR.boss_s10_crimson_sovereign).toBe('sec_10_apex_overlord');
   });
 
   it('BOSS_TO_CORE_SECTOR aligns with the Core Refit schedule and par builds (Boss Practice bossHpMultBps resolution, §2.4)', () => {
-    expect(CORE_REFIT_SCHEDULE).toHaveLength(6);
-    expect(PAR_BUILD_BY_SECTOR).toHaveLength(6);
+    expect(CORE_REFIT_SCHEDULE).toHaveLength(10);
+    expect(PAR_BUILD_BY_SECTOR).toHaveLength(10);
     CORE_BOSS_ORDER.forEach((bossId, i) => {
       expect(CORE_REFIT_SCHEDULE[i]?.sectorId, bossId).toBe(BOSS_TO_CORE_SECTOR[bossId]);
       expect(CORE_REFIT_SCHEDULE[i]?.sectorIndex, bossId).toBe(i);
@@ -427,10 +438,10 @@ describe('v0.7 Phase 2B — BOSS_TO_CORE_SECTOR & BOSS_TO_CAMPAIGN_SECTOR comple
     }
   });
 
-  it('BOSS_TO_CAMPAIGN_SECTOR is the complete BossId → stage map: 6 Core + 9 Classic = 15, Core entries identical to BOSS_TO_CORE_SECTOR', () => {
+  it('BOSS_TO_CAMPAIGN_SECTOR is the complete BossId → stage map: 10 Core + 9 Classic = 19, Core entries identical to BOSS_TO_CORE_SECTOR', () => {
     expect(Object.keys(BOSS_TO_CAMPAIGN_SECTOR).sort()).toEqual(Object.keys(CONTENT_REGISTRY.bosses).sort());
-    expect(Object.keys(BOSS_TO_CAMPAIGN_SECTOR)).toHaveLength(15);
-    expect(new Set(ALL_BOSS_ORDER).size).toBe(15);
+    expect(Object.keys(BOSS_TO_CAMPAIGN_SECTOR)).toHaveLength(19);
+    expect(new Set(ALL_BOSS_ORDER).size).toBe(19);
     expect([...ALL_BOSS_ORDER]).toEqual([...CORE_BOSS_ORDER, ...CLASSIC_BOSS_ORDER]);
     for (const bossId of CORE_BOSS_ORDER) expect(BOSS_TO_CAMPAIGN_SECTOR[bossId]).toBe(BOSS_TO_CORE_SECTOR[bossId]);
     for (const bossId of ALL_BOSS_ORDER) expect(CONTENT_REGISTRY.bosses[bossId]?.id, bossId).toBe(bossId);

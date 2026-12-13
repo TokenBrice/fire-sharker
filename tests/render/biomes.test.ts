@@ -62,9 +62,13 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Weapon-bound plane hul
     expect(biomeForSector('sec_5_frostbound').id).toBe('arctic_citadel');
     expect(biomeForSector('sec_5_frostbound_perimeter').id).toBe('arctic_citadel');
     expect(biomeForSector('sec_6_sky_citadel').id).toBe('sky_armada');
-    expect(BIOME_IDS).toHaveLength(6);
+    expect(biomeForSector('sec_7_volcanic_caldera').id).toBe('volcanic_caldera');
+    expect(biomeForSector('sec_8_tempest_trench').id).toBe('tempest_trench');
+    expect(biomeForSector('sec_9_iron_bastion').id).toBe('iron_bastion');
+    expect(biomeForSector('sec_10_apex_overlord').id).toBe('stratosphere_apex');
+    expect(BIOME_IDS).toHaveLength(10);
     expect(CLASSIC_BIOME_IDS).toHaveLength(10);
-    expect(ALL_BIOME_IDS).toHaveLength(16);
+    expect(ALL_BIOME_IDS).toHaveLength(20);
 
     const expectedClassicMapping: readonly (readonly [BiomeSectorId, ClassicBiomeId])[] = [
       ['classic_s1', 'classic_airbase'],
@@ -91,6 +95,10 @@ describe('Fire Sharker v0.3 Wave 0 — Display constants, Weapon-bound plane hul
       'sec_5_frostbound',
       'sec_5_frostbound_perimeter',
       'sec_6_sky_citadel',
+      'sec_7_volcanic_caldera',
+      'sec_8_tempest_trench',
+      'sec_9_iron_bastion',
+      'sec_10_apex_overlord',
       'classic_s1',
       'classic_s2',
       'classic_s3',

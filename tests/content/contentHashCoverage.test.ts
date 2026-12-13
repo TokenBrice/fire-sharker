@@ -291,18 +291,33 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
       'enemies',
       'flightPaths',
       'sectors/sector1',
+      'sectors/sector10',
       'sectors/sector2',
       'sectors/sector3',
       'sectors/sector4',
       'sectors/sector5',
       'sectors/sector6',
+      'sectors/sector7',
+      'sectors/sector8',
+      'sectors/sector9',
       'systemModules',
       'threatRanks',
       'weaponPlanes',
       'weaponUpgrades',
       'weapons',
     ]);
-    expect(CONTENT_REGISTRY.sectorOrder).toEqual(['sec_1_emerald_foothills', 'sec_2_azure_armada', 'sec_3_foundry_rail', 'sec_4_scorched_dune', 'sec_5_frostbound_perimeter', 'sec_6_sky_citadel']);
+    expect(CONTENT_REGISTRY.sectorOrder).toEqual([
+      'sec_1_emerald_foothills',
+      'sec_2_azure_armada',
+      'sec_3_foundry_rail',
+      'sec_4_scorched_dune',
+      'sec_5_frostbound_perimeter',
+      'sec_6_sky_citadel',
+      'sec_7_volcanic_caldera',
+      'sec_8_tempest_trench',
+      'sec_9_iron_bastion',
+      'sec_10_apex_overlord',
+    ]);
     expect(CONTENT_REGISTRY.classicSectorOrder).toEqual(['classic_s1', 'classic_s2', 'classic_s3', 'classic_s4', 'classic_s5', 'classic_s6', 'classic_s7', 'classic_s8', 'classic_s9', 'classic_s10']);
     expect(CONTENT_REGISTRY.draftSchedule.core.map((e) => e.sectorId)).toEqual([...CONTENT_REGISTRY.sectorOrder]);
     expect(CONTENT_REGISTRY.draftSchedule.classic.map((e) => e.sectorId)).toEqual([...CONTENT_REGISTRY.classicSectorOrder ?? []]);

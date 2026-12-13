@@ -620,7 +620,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const dropIn = await launch(c, { mode: 'solo', runKind: 'drop_in', startSectorId: 'sec_5_frostbound_perimeter', weapons: ['wpn_spread', null], seed: 2 });
     expect(dropIn.timeline.sectorId).toBe('sec_5_frostbound_perimeter');
     expect(dropIn.rules.runKind).toBe('drop_in');
-    expect(dropIn.rules.maxSectorIndex).toBe(5);
+    expect(dropIn.rules.maxSectorIndex).toBe(9);
     expect(dropIn.players[0].weaponLevel).toBe(parOf(4).parWeaponLevel);
     c.actions.openTitle();
     const practice = await launch(c, { mode: 'solo', runKind: 'boss_practice', practiceBossId: 'boss_s4_twin_leviathan', practicePhase: 3, weapons: ['wpn_spread', null], seed: 3 });
@@ -862,15 +862,16 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 53 });
     const world = dbg().getWorldState()!;
     const internal = internalsOf(c);
+    world.refitOffer.deferredCrateCount = 1;
     expect(openSectorRefitOffer(world, CONTENT_REGISTRY, 0)).toBe(true);
     expect(world.phase).toBe('RefitOffer');
-    expect(world.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'module']);
+    expect(world.refitOffer.pilots[0].slotQueue).toEqual(['overhaul', 'crate_module']);
     internal.stepWorldOnce(world, 0, 0);
     const snap = c.hudStore.getSnapshot();
     expect(snap.phase).toBe('RefitOffer');
     expect(snap.worldPhase).toBe('RefitOffer');
     expect(snap.refitOffer.active).toBe(true);
-    expect(snap.refitOffer.pilots[0]).toMatchObject({ slotIndex: 0, slotQueue: ['overhaul', 'module'] });
+    expect(snap.refitOffer.pilots[0]).toMatchObject({ slotIndex: 0, slotQueue: ['overhaul', 'crate_module'] });
     expect(snap.refitOffer.pilots[0].overhaulOptions).toHaveLength(3);
     expect(snap.refitOffer.pilots[0].overhaulOptions).toEqual(world.refitOffer.pilots[0].overhaulOptions);
     expect(internal.loop.isPaused()).toBe(true);
@@ -961,6 +962,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     ];
     world.players[0].modules.push(...full);
     world.players[0].moduleMask = moduleMaskOf(full);
+    world.refitOffer.deferredCrateCount = 1;
     expect(openSectorRefitOffer(world, CONTENT_REGISTRY, 0)).toBe(true);
     c.actions.submitDraftCommand(0, 'pick_0'); // Overhaul
     expect(world.refitOffer.pilots[0].slotIndex).toBe(1);

@@ -27,6 +27,10 @@ import { S4_OASIS_MAX_X, S4_OASIS_MIN_X, Sector4DuneField } from '@render/terrai
 import { Sector5ArcticField } from '@render/terrain/sector5Arctic';
 // end t5
 import { Sector6SkyField } from '@render/terrain/sector6Sky'; // g6
+import { Sector7VolcanoField } from '@render/terrain/sector7Volcano';
+import { Sector8TempestField } from '@render/terrain/sector8Tempest';
+import { Sector9BastionField } from '@render/terrain/sector9Bastion';
+import { Sector10ApexField } from '@render/terrain/sector10Apex';
 import { isNonSolidSurface, screenYToWorldY, type TerrainBridgeAnchor, type TerrainStamp } from '@render/terrain/types';
 import { SEA_FRAMES, SEA_ZONES, SPECIAL_BASE, SPECIAL_COUNT, resolveSea } from '@render/terrain/stageTiles/geometry';
 import {
@@ -406,11 +410,11 @@ const S1_STAGE = 'core_s1';
 const S1_LM_DIR = 'assets/sprites/core_s1-landmarks';
 const S1_PREFIX = 'v8p_lm_cs1_';
 
-// q3 + Wave 12 (2026-12-09): re-pinned Core S1 mapJson after relocating seg0-overlapping valley_loop landmarks
+// Core 10-sector expansion: re-pinned Core S1 tileset/map after adding takeoff runway opening chunk
 const S1_PINNED_HASHES = {
-  tilesetPng: 'ecc358790db046416d95536f3a07b547816da0a245f069b9a944173300ec63a7',
-  tilesetJson: 'f0a6bdac97c7762453ea34a40fcbeee78aa00cd8586160159f823a818650c291',
-  mapJson: 'c4de4926e12ff55241a57949ff761cc153c746ae1a12dea198e2dfc7111553f0',
+  tilesetPng: '9d0cfcdd37d4a980effc87e8503f9162a90220ba8b1be7e044eecac4b99e1640',
+  tilesetJson: '0a82039995f8a80839c4e83ea1158efe4bebe3ac92f163659c3fe9212ce9b2bc',
+  mapJson: '4f8b2ac15ba9c17feb08971f517e85bc84258dfb7835f2f30017579006d69379',
   lmPng: '0743e226f18d96af53b90f6cba44d666f9afc20b048ffd4130a7b28b4cf39d4d',
   lmManifest: '85b84b80382fa71443350160b5e74656c4e572300d1e8414fbc64f8443fa69f7',
 };
@@ -2004,3 +2008,122 @@ describe('Core Sector 6 ("Sky Citadel Otakebi") stage tile kit (g6)', () => {
   });
 });
 // end g6
+
+// Core Sectors 7–10 ("Volcanic Caldera", "Tempest Trench", "Iron Bastion", "Apex Overlord") stage tile kits
+const S7_TO_S10_STAGE_SPECS = [
+  {
+    sectorId: 'sec_7_volcanic_caldera' as const,
+    stage: 'core_s7',
+    lmDir: 'assets/sprites/core_s7-landmarks',
+    prefix: 'v8p_lm_cs7_',
+    paletteKeys: ['sea', 'basalt', 'steel'] as const,
+    makeField: () => new Sector7VolcanoField('sec_7_volcanic_caldera'),
+    hashes: {
+      tilesetPng: '6d10124401a84a008d78909f060ad8394cbdac5a1b743ad37de83cc772464359',
+      tilesetJson: 'd787737be3ee9f328cc27ae1ac736b346b769fec4b486466186467525f962b8b',
+      mapJson: 'cd559b585a97847e5f0e07230a7a0fdaabc647f1a7f54974923510b9ffb7c0d3',
+      lmPng: '8760fbc2fcf19b98b73e0d8080b31c0b074b42f264a2acfeecc7741ee83bce86',
+      lmManifest: '2a0b6a2381b22b0461cd7a08c3cfe34774130d3211fc753af8a636b965281ced',
+    },
+  },
+  {
+    sectorId: 'sec_8_tempest_trench' as const,
+    stage: 'core_s8',
+    lmDir: 'assets/sprites/core_s8-landmarks',
+    prefix: 'v8p_lm_cs8_',
+    paletteKeys: ['sea', 'steel', 'rig'] as const,
+    makeField: () => new Sector8TempestField('sec_8_tempest_trench'),
+    hashes: {
+      tilesetPng: 'c2d5d8de5410d1431744e815adfcf77ed1eee0d762b562fa2c65f5fcc6efc2ba',
+      tilesetJson: '5bfdb77ba53f644286afb90598a6d58baacac0b32f4612e3c23cc77bb5279aa7',
+      mapJson: '918f872183777f0145cde791c6492f128830acd7423b45bbda51a2b9ae1f4ff8',
+      lmPng: 'c88f2c0fdb93b0c37d0bf858bf19d4c0562cf7d439a097a15adbb7afed674339',
+      lmManifest: 'eb6dfc903184a59200d538a2e6242a4f89eac64f2b43f637935fb94a6071de7f',
+    },
+  },
+  {
+    sectorId: 'sec_9_iron_bastion' as const,
+    stage: 'core_s9',
+    lmDir: 'assets/sprites/core_s9-landmarks',
+    prefix: 'v8p_lm_cs9_',
+    paletteKeys: ['sea', 'metal', 'copper'] as const,
+    makeField: () => new Sector9BastionField('sec_9_iron_bastion'),
+    hashes: {
+      tilesetPng: '6ebad57a6f63bd0d347199dfafaa08f610bb82be72d1f956e6e5bcd326aa7c69',
+      tilesetJson: 'b640f1c436e1d2280f680f31185088c6af2ffbaab36cd7685adc4535fbe60105',
+      mapJson: '86900a5f50a2bbbeb8f7e4fcceac1ad356f00788f5f9bb41fb6a68dbcd855005',
+      lmPng: 'de6cad919594135dab3e0c5c0d199b72e4e5046dc4e87fec2ab4c39ce2d9de1f',
+      lmManifest: '85bb6f0967ce92f69b3b4ffb256ec8140039fe7c54c36f7e0edae05ce86d4476',
+    },
+  },
+  {
+    sectorId: 'sec_10_apex_overlord' as const,
+    stage: 'core_s10',
+    lmDir: 'assets/sprites/core_s10-landmarks',
+    prefix: 'v8p_lm_cs10_',
+    paletteKeys: ['sky', 'hull', 'brass'] as const,
+    makeField: () => new Sector10ApexField('sec_10_apex_overlord'),
+    hashes: {
+      tilesetPng: '3775c0366b3568003f8519a8c898c7ddfe8511734acddd317c3197afea9592ee',
+      tilesetJson: 'fcf4afe37c02b309acfbcbc24141c79a348ef58162e04f1caeea0f74fda44680',
+      mapJson: '1107d78aa74c8d37f0824d1639e62b04c223cd6346561c2ca3238d4253d946c3',
+      lmPng: '051b3408adda5e357882b86b98e3eed61e777f8939bc46923e1a29985f06314d',
+      lmManifest: 'd5761d56e996f2b73ec1efc1db11a7e3c9559b89ff2bd30b6466e4925d2ce29c',
+    },
+  },
+] as const;
+
+describe('Core Sectors 7–10 stage tile kits (Volcanic Caldera, Tempest Trench, Iron Bastion, Apex Overlord)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  for (const spec of S7_TO_S10_STAGE_SPECS) {
+    describe(`${spec.stage} (${spec.sectorId})`, () => {
+      const tileset = json<TilesetFile>(`assets/tiles/${spec.stage}/tileset.json`);
+      const coreMap = json<CoreStageMapJson>(`assets/maps/${spec.stage}.json`);
+      const palette = json<Record<string, unknown>>(`assets/palettes/${spec.stage}.json`);
+      const pack = json<PackFile>(`${spec.lmDir}/manifest.json`);
+
+      it('registers as a Core stage tile kit and matches pinned sha256 hashes', () => {
+        expect(registeredCoreStageTileKits()).toContain(spec.sectorId);
+        const kit = stageTileKit(spec.sectorId);
+        expect(kit?.def.core).toBe(true);
+        expect(kit?.def.landmarks?.spritePrefix).toBe(spec.prefix);
+        expect(sha(`assets/tiles/${spec.stage}/tileset.png`)).toBe(spec.hashes.tilesetPng);
+        expect(sha(`assets/tiles/${spec.stage}/tileset.json`)).toBe(spec.hashes.tilesetJson);
+        expect(sha(`assets/maps/${spec.stage}.json`)).toBe(spec.hashes.mapJson);
+        expect(sha(`${spec.lmDir}/${pack.image}`)).toBe(spec.hashes.lmPng);
+        expect(sha(`${spec.lmDir}/manifest.json`)).toBe(spec.hashes.lmManifest);
+        expect(pack.sprites).toHaveLength(6);
+      });
+
+      it('stays <= 48 authored colours, avoids enemy-bullet band, stays under RAM cap, and aligns 100% with analytic sampleSurface', async () => {
+        const sharedBlack = (palette.shared as { black: string }).black;
+        const allowed = [sharedBlack, ...spec.paletteKeys.flatMap((k) => palette[k] as string[])].map((c) => c.toLowerCase());
+        expect(allowed.length).toBeLessThanOrEqual(48);
+        expect(tileset.colors).toEqual(allowed);
+        for (const c of allowed) expect(isInForbiddenBulletBand(...hexRgb(c)), `${spec.stage} ${c}`).toBe(false);
+
+        const decoded = decodeStageTiles(stageTileKit(spec.sectorId)!, { tileset, map: coreMap });
+        expect(stageTileRamBytes(decoded)).toBeLessThanOrEqual(STAGE_TILE_RAM_CAP);
+
+        const field = new CoreStageTileField(spec.makeField(), decoded);
+        const scrolls = [0, 540, 1_240, 2_580, 3_240, 4_680, 5_320, 6_600];
+        field.observeTimeline(spec.sectorId, 0, scrolls[0]!);
+        for (let seg = 1; seg <= 7; seg++) {
+          const scrollPx = scrolls[seg]!;
+          field.observeTimeline(spec.sectorId, seg, scrollPx);
+          const transitionWy = scrollPx + PLAYFIELD_H;
+          for (let wyOff = 0; wyOff <= 256; wyOff += 32) {
+            const wy = transitionWy + wyOff;
+            for (const x of [12, 48, 96, 135, 174, 222, 258]) {
+              const surf = field.sampleSurface(x, PLAYFIELD_H - (wy - scrollPx), scrollPx);
+              const expectedDrawnNonSolid = surf === 'bridge' ? true : isNonSolidSurface(surf);
+              expect(field.isDrawnWaterAt(x, wy), `${spec.stage} seg=${seg} x=${x} wy=${wy} surf=${surf}`).toBe(expectedDrawnNonSolid);
+            }
+          }
+        }
+        expect(getTerrainFieldForSector(spec.sectorId).currentSectorId).toBe(spec.sectorId);
+      });
+    });
+  }
+});

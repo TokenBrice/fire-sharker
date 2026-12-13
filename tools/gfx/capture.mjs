@@ -23,7 +23,18 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CANVAS = '[data-testid="playfield-mount"] canvas';
 const CLASSIC = Array.from({ length: 10 }, (_, i) => `classic-s${i + 1}`);
-const CORE = ['sec_1_emerald_foothills', 'sec_2_azure_armada', 'sec_3_foundry_rail', 'sec_4_scorched_dune', 'sec_5_frostbound_perimeter', 'sec_6_sky_citadel'];
+const CORE = [
+  'sec_1_emerald_foothills',
+  'sec_2_azure_armada',
+  'sec_3_foundry_rail',
+  'sec_4_scorched_dune',
+  'sec_5_frostbound_perimeter',
+  'sec_6_sky_citadel',
+  'sec_7_volcanic_caldera',
+  'sec_8_tempest_trench',
+  'sec_9_iron_bastion',
+  'sec_10_apex_overlord',
+];
 const CORE_SHORT = CORE.map((_, i) => `core-s${i + 1}`);
 const RUNUP_TICKS = 120; // natural play after a scroll teleport so waves are in flight, not freshly spawned
 

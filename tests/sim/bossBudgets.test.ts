@@ -192,8 +192,8 @@ describe('v0.7 boss bomb budget — stage × Arcade-Pure scaling only', () => {
     expect(bossWorld('boss_s1_colossus', { registry }).boss.bombDamageCapSub).toBe(22_372);
     expect(bossWorld('boss_c2_gantry', { registry }).boss.bombDamageCapSub).toBe(scaleBps(21_280, 9_000));
     expect(bossWorld('boss_c2_gantry', { registry }).boss.bombDamageCapSub).toBe(19_152);
-    // Untouched stages keep their authored Phase 4A multiplier (S6 Sky Citadel 8_500 bps).
-    expect(stageMultBps(registry, 'boss_s6_otakebi')).toBe(8_500);
+    // Untouched stages keep their authored multiplier (S6 Sky Citadel 7_500 bps in the 10-sector Core campaign).
+    expect(stageMultBps(registry, 'boss_s6_otakebi')).toBe(7_500);
     expect(stageMultBps(registry, 'boss_s6_otakebi')).toBe(stageMultBps(CONTENT_REGISTRY, 'boss_s6_otakebi'));
     // ... and the stage-scaled budget is what the combat bomb path enforces.
     const staged = bossWorld('boss_s1_colossus', { registry });

@@ -273,18 +273,19 @@ const COVERAGE_ROWS: readonly (readonly [
   rowMaxPx: number,
 ])[] = [
   ['Shrike+Shrike (wpn_spread mirror)', 'wpn_spread', 'wpn_spread', 13_726, 15_083],
-  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 16_045],
+  ['Bulwark+Bulwark (wpn_flame mirror)', 'wpn_flame', 'wpn_flame', 14_605, 16_053],
   // The taller Lancer muzzle clips the beam at the actual nose (17 px), removing hull overlap.
-  ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_288],
+  ['Lancer+Lancer (wpn_beam mirror)', 'wpn_beam', 'wpn_beam', 21_052, 22_279],
   // Overhauls v4: worst build (Escort Ring + GUIDANCE I–II) 8,971 → 8,826 px. Guided missiles now home on past the
   // reticle and Lightning Rod's marked-only homing is gone, so more of the swarm converges instead of flying on.
   // Overhauls v4 W10d: 8,826 → 8,804 px. A missile released at the reticle turns straight onto its target instead of
   // circling it, and the escort micros (interceptors, pickets) fly on top of the full salvo as extra non-boss micros.
   // Escort Ring now spreads drones evenly from spawn, reducing overlap in the worst build.
-  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_699, 8_882],
+  // Core S1 seg0 opener shifted to atTick=48 post-takeoff breather: Wasp worst build 8,882 → 8,843 px.
+  ['Wasp+Wasp (wpn_seeker mirror)', 'wpn_seeker', 'wpn_seeker', 7_766, 8_843],
   // Taper the baked Fire Shark ribbon at ignition, keeping the nozzle clearance and damage width.
-  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_950, 31_950],
-  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_430, 23_430],
+  ['Fire Shark+Fire Shark (wpn_flamer mirror)', 'wpn_flamer', 'wpn_flamer', 31_951, 31_951],
+  ['Bulwark+Fire Shark (wpn_flame + wpn_flamer)', 'wpn_flame', 'wpn_flamer', 23_428, 23_430],
 ];
 
 const rowCache = new Map<string, readonly CoverageResult[]>();
@@ -339,10 +340,10 @@ describe('v07 Wave 3.2G — 2P Lv 6 (+ Capstone) L4_PlayerFire coverage gate (v0
   );
 
   // v0.9 f1: was Lancer+Lancer at 27,239 px (28.02%) until the Fire Shark flanks were drawn at their hit diameter.
-  it('headline worst case is Fire Shark+Fire Shark (wpn_flamer mirror) at 31,950 px (32.87%) — 17.13 pp of headroom', () => {
+  it('headline worst case is Fire Shark+Fire Shark (wpn_flamer mirror) at 31,951 px (32.87%) — 17.13 pp of headroom', () => {
     const worstOf = (p1: WeaponId, p2: WeaponId): number => Math.max(...measureRow(p1, p2).map((r) => r.maxCoveredPx));
     const headline = worstOf('wpn_flamer', 'wpn_flamer');
-    expect(headline).toBe(31_950);
+    expect(headline).toBe(31_951);
     expect(headline / (PLAYFIELD_W * PLAYFIELD_H)).toBeCloseTo(0.3287, 3);
     // Every other mandatory row sits strictly below the headline worst case.
     for (const [label, p1Weapon, p2Weapon] of COVERAGE_ROWS) {

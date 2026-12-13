@@ -131,8 +131,8 @@ function readableShare(s: RawBakedSprite, bg: Rgb): number {
 const hex = (c: Rgb): string => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 
 describe('destructible ordnance reads over every stage background', () => {
-  it('loads all 16 stage palettes and the Core S2 sea', () => {
-    expect(stagePalettes.length).toBe(16);
+  it('loads all 20 stage palettes and the Core S2 sea', () => {
+    expect(stagePalettes.length).toBe(20);
     expect(S2_SEA.length).toBeGreaterThanOrEqual(10);
   });
 

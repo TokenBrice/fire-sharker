@@ -1094,7 +1094,7 @@ describe('Flight Deck — zones, 5 weapon-bound planes & solo launch', () => {
       expect(pill.getAttribute('aria-disabled'), `T${rank}`).toBe('true');
       expect(pill.classList.contains('is-locked'), `T${rank}`).toBe(true);
     }
-    expect(byId(c, 'threat-rank-info').textContent).toContain('CLEAR SECTOR 6 TO UNLOCK THREAT 1–5');
+    expect(byId(c, 'threat-rank-info').textContent).toContain('CLEAR SECTOR 10 TO UNLOCK THREAT 1–5');
     expect(byId(c, 'arcade-pure-toggle').textContent).toContain('ARCADE PURE OFF');
     click(c, 'arcade-pure-toggle');
     expect(actions.setArcadePureDefault).toHaveBeenCalledWith(true);

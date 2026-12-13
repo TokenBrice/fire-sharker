@@ -785,12 +785,12 @@ describe('Refit v2 Catalog — §5 System Modules', () => {
 /* ------------------------------------------------------------------ */
 
 describe('v0.7 Catalog — §2.4 Refit schedules & par builds', () => {
-  it('Core S1–S6: S1–S5 [overhaul, module] deferring crates, S6 none → 6 modals', () => {
+  it('Core S1–S10: odd sectors Overhaul, even sectors Module, S1–S9 deferring crates, S10 none → 9 modals', () => {
     expect(CORE_REFIT_SCHEDULE.map((e) => e.sectorId)).toEqual(CONTENT_REGISTRY.sectorOrder);
     CORE_REFIT_SCHEDULE.forEach((e, i) => {
       expect(e.sectorIndex).toBe(i);
-      if (i < 5) {
-        expect(e.postBossSlots).toEqual(['overhaul', 'module']);
+      if (i < 9) {
+        expect(e.postBossSlots).toEqual(i % 2 === 0 ? ['overhaul'] : ['module']);
         expect(e.deferCrateToPostBoss).toBe(true);
         expect(e.refitTrigger).toBe('boss_defeat');
       } else {
@@ -798,9 +798,9 @@ describe('v0.7 Catalog — §2.4 Refit schedules & par builds', () => {
         expect(e.deferCrateToPostBoss).toBe(false);
       }
     });
-    const modals = CORE_REFIT_SCHEDULE.filter((e) => e.postBossSlots.length > 0).length + 1; // + S6 immediate crate
+    const modals = CORE_REFIT_SCHEDULE.filter((e) => e.postBossSlots.length > 0).length;
     expect(modals).toBe(CORE_MAX_REFIT_MODALS);
-    expect(CORE_MAX_REFIT_MODALS).toBe(6);
+    expect(CORE_MAX_REFIT_MODALS).toBe(9);
   });
 
   it('Classic C1–C10: odd stages Overhaul, even stages Module, C1 opens on stageClearedCleanly, C10 none → 9 pauses', () => {
@@ -830,23 +830,28 @@ describe('v0.7 Catalog — §2.4 Refit schedules & par builds', () => {
     expect(CLASSIC_REFIT_SCHEDULE.filter((e) => e.postBossSlots[0] === 'overhaul')).toHaveLength(5);
     expect(refitScheduleFor('classic_s1')).toBe(c1);
     expect(refitScheduleFor('sec_6_sky_citadel')).toBe(CORE_REFIT_SCHEDULE[5]);
+    expect(refitScheduleFor('sec_10_apex_overlord')).toBe(CORE_REFIT_SCHEDULE[9]);
   });
 
   it('PAR_BUILD_BY_SECTOR, Threat 4–5 module clamp and Arcade Pure multiplier', () => {
     expect(PAR_BUILD_BY_SECTOR.map((p) => [p.parWeaponLevel, p.parOverhaulCount, p.parModuleCount])).toEqual([
       [3, 0, 0],
       [4, 1, 1],
-      [5, 2, 3],
-      [5, 3, 4],
+      [5, 1, 2],
+      [5, 2, 2],
+      [6, 2, 4],
+      [6, 3, 4],
+      [6, 3, 6],
+      [6, 4, 6],
       [6, 4, 6],
       [6, 5, 6],
-    ]); // Refit v2: capped at the 6 Module Bays (8-offer cadence banks 0, 1, 3, 4, 6, 7 on arrival)
+    ]);
     for (const par of PAR_BUILD_BY_SECTOR) expect(par.parModuleCount).toBeLessThanOrEqual(MAX_SYSTEM_MODULES);
-    for (let s = 0; s < 6; s++) {
+    for (let s = 0; s < 10; s++) {
       for (const t of [0, 1, 2, 3]) expect(effectiveParModuleCount(s, t)).toBe(PAR_BUILD_BY_SECTOR[s]?.parModuleCount);
-      for (const t of [4, 5]) expect(effectiveParModuleCount(s, t)).toBe(Math.min(PAR_BUILD_BY_SECTOR[s]?.parModuleCount ?? 0, s));
+      for (const t of [4, 5]) expect(effectiveParModuleCount(s, t)).toBe(Math.min(PAR_BUILD_BY_SECTOR[s]?.parModuleCount ?? 0, s >> 1));
     }
-    expect([0, 1, 2, 3, 4, 5].map((s) => effectiveParModuleCount(s, 5))).toEqual([0, 1, 2, 3, 4, 5]);
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((s) => effectiveParModuleCount(s, 5))).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
     expect(ARCADE_PURE_BOSS_HP_BPS).toBe(8_500);
   });
 });

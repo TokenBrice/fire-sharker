@@ -583,14 +583,14 @@ describe('boss timeout', () => {
 /* ------------------------------------------------------------------ */
 
 describe('anti-camp thermal flak', () => {
-  it('camping within 38 px escalates warning to burning and spawns 8 non-grazeable radial orbs', () => {
+  it('camping within 32 px escalates warning to burning and spawns 6 non-grazeable radial orbs', () => {
     const world = spawnBossWorld('solo');
     const boss = world.boss;
     const hazardDef = REGISTRY.bosses[BOSS_ID].pointBlankHazard;
     expect(hazardDef).not.toBeNull();
     if (hazardDef === null) throw new Error('expected S1 Colossus pointBlankHazard');
-    expect(hazardDef.triggerRadiusFx).toBe(38 * FX_SCALE);
-    expect(hazardDef.orbCount).toBe(8);
+    expect(hazardDef.triggerRadiusFx).toBe(32 * FX_SCALE);
+    expect(hazardDef.orbCount).toBe(6);
 
     boss.entryRemainingTicks = 0;
     stepBossAI(world, REGISTRY);
@@ -609,12 +609,12 @@ describe('anti-camp thermal flak', () => {
     expect(boss.hazardState).toBe('burning');
 
     const orbs = world.pools.enemyBullets.filter((b) => b.active);
-    expect(orbs).toHaveLength(8);
+    expect(orbs).toHaveLength(6);
     for (const orb of orbs) {
       expect(orb.grazeEligible).toBe(false);
       expect(orb.isBoss).toBe(true);
     }
-    expect(new Set(orbs.map((o) => o.angleAng)).size).toBe(8);
+    expect(new Set(orbs.map((o) => o.angleAng)).size).toBe(6);
 
     const aura = world.pools.hazards.find((h) => h.active && h.kind === 'thermal_aura');
     expect(aura?.radiusFx).toBe(hazardDef.burnRadiusFx);
@@ -734,16 +734,23 @@ describe('boss phase adds', () => {
     // The 43 px carrier and 41 px escort share their hover row. Leave a visible gap.
     expect(first.x - blimps[0]!.x).toBeGreaterThanOrEqual(48 * 256);
 
-    // 89 more ticks: the wingman corvette is still one tick out.
-    for (let i = 0; i < 89; i++) stepBossAI(world, REGISTRY);
-    expect(bossAdds(world).filter((e) => e.enemyId === 'enemy_missile_corvette')).toHaveLength(1);
+    // Phase 2's staggered drone pair (atTick=320, count=2, spacingTicks=24) enters one per spacingTicks.
+    // The phase-entry tick already ticked the 320 countdown down to 319, so 318 more ticks leaves 1 tick remaining.
+    for (let i = 0; i < 318; i++) stepBossAI(world, REGISTRY);
+    expect(bossAdds(world).filter((e) => e.enemyId === 'enemy_boss_drone')).toHaveLength(0);
     stepBossAI(world, REGISTRY);
-    const corvettes = bossAdds(world).filter((e) => e.enemyId === 'enemy_missile_corvette');
-    expect(corvettes).toHaveLength(2);
-    const second = corvettes.find((e) => e !== first)!;
-    expect(second.x).toBe(scaleBps(PLAYFIELD_W_FX, 7_500));
-    expect(boss.spawnCursor).toBe(3);
+    expect(bossAdds(world).filter((e) => e.enemyId === 'enemy_boss_drone')).toHaveLength(1);
     expect(boss.phaseAddsPaid).toBe(false);
+    const drone1 = bossAdds(world).find((e) => e.enemyId === 'enemy_boss_drone')!;
+    for (let i = 0; i < 23; i++) stepBossAI(world, REGISTRY);
+    expect(bossAdds(world).filter((e) => e.enemyId === 'enemy_boss_drone')).toHaveLength(1);
+    stepBossAI(world, REGISTRY);
+    const drones = bossAdds(world).filter((e) => e.enemyId === 'enemy_boss_drone');
+    expect(drones).toHaveLength(2);
+    const second = drones.find((e) => e !== drone1)!;
+    expect(second.x).toBe(scaleBps(PLAYFIELD_W_FX, 7_000));
+    expect(boss.spawnCursor).toBe(4);
+    expect(boss.phaseAddsPaid).toBe(true);
 
     const ctx = getLiveOverhaulContext(world, REGISTRY);
     const slideTicks = Math.max(first.leadInTicks, second.leadInTicks) + 20;
@@ -772,25 +779,25 @@ describe('boss phase adds', () => {
     expect(blimps).toHaveLength(1);
     expect(blimps[0]!.guaranteedDrop).toBe('power');
     expect(blimps[0]!.x).toBe(scaleBps(PLAYFIELD_W_FX, 2_200));
-    // Phase 3's own atTick=0 heavy gunship also spawns cleanly.
-    expect(bossAdds(world).filter((e) => e.enemyId === 'enemy_heavy_gunship')).toHaveLength(1);
+    // Tuned S1 Colossus Phase 3 keeps the arena clean of heavy gunships so the lunge stays readable.
+    expect(bossAdds(world).filter((e) => e.enemyId === 'enemy_heavy_gunship')).toHaveLength(0);
   });
 
   it('adds past the per-phase salvage cap and co-op escorts pay 0 salvage-Score and 0 Capacitor', () => {
     const bossDef = REGISTRY.bosses[BOSS_ID];
-    const corvette = REGISTRY.enemies.enemy_missile_corvette;
+    const droneDef = REGISTRY.enemies.enemy_boss_drone;
     const world = phaseOneWorld();
     const boss = world.boss;
     stepBossAI(world, REGISTRY);
     expect(bossAdds(world)).toHaveLength(2);
-    const firstCorvette = bossAdds(world).find((e) => e.enemyId === 'enemy_missile_corvette')!;
     boss.spawnCursor = bossDef.phaseAddScoreCap;
-    const eventTimer = bossDef.phases[1]!.coreAttacks.length;
-    boss.attackTimers[eventTimer] = 0; // the event fires again this tick with one corvette left
+    // Index 2 of phase 1 spawnEvents is the staggered boss-drone pair (timers occupy 2 slots per event).
+    const droneTimer = bossDef.phases[1]!.coreAttacks.length + 2 * 2;
+    boss.attackTimers[droneTimer] = 0;
     stepBossAI(world, REGISTRY);
-    const capped = bossAdds(world).find((e) => e.enemyId === 'enemy_missile_corvette' && e !== firstCorvette)!;
+    const capped = bossAdds(world).find((e) => e.enemyId === 'enemy_boss_drone')!;
     expect(capped.scoreValue).toBe(0); // 0 salvage-Score past the per-phase cap (arcade base score stays)
-    expect(capped.score).toBe(corvette.score);
+    expect(capped.score).toBe(droneDef.score);
     expect(capped.capacitorValue).toBe(0);
     expect(boss.spawnCursor).toBe(bossDef.phaseAddScoreCap + 1);
 

@@ -395,9 +395,9 @@ describe('v0.7 Tight Bomb Economy — 1/2 base, 2/3 Fire Shark, 0/0 Wasp, Ordnan
       if (fuel > 0) fuelSectors.push(sector.index);
       expect(depots, `${sectorId} bomb depots`).toBeLessThanOrEqual(1);
     }
-    expect(CONTENT_REGISTRY.sectorOrder).toHaveLength(6);
-    expect(depotSectors).toEqual([1, 3, 5]); // 3 Bomb Depots per campaign: S2, S4, S6 only
-    expect(fuelSectors).toEqual([0, 1, 2, 3, 4, 5]); // S1, S3 and S5 fuel depots replace their old bomb depots
+    expect(CONTENT_REGISTRY.sectorOrder).toHaveLength(10);
+    expect(depotSectors).toEqual([1, 3, 5, 7, 9]); // 5 Bomb Depots across the 10-sector Core campaign: even sectors S2, S4, S6, S8, S10
+    expect(fuelSectors).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]); // Fuel depots present on every Core sector
   });
 
   it('240t boss bomb-damage cooldown: spawnBoss derives boss.bombDamageCapSub (3.5% of core+parts, stage x Arcade-Pure scaled); a second bomb inside the window erases bullets & grants i-frames for 0 boss damage', () => {
@@ -520,8 +520,8 @@ describe('v0.7 Tight Bomb Economy — 1/2 base, 2/3 Fire Shark, 0/0 Wasp, Ordnan
     expect(wings).toHaveLength(4);
     expect(wings.every((e) => !isBossCoreUid(w.boss, e.uid))).toBe(true);
 
-    // The cap is stage-scaled at spawn (Phase 4A: S6 Sky Citadel `bossHpMultBps` 8_500).
-    expect(SECTOR_6.bossHpMultBps).toBe(8_500);
+    // The cap is stage-scaled at spawn (10-sector Core campaign: S6 Sky Citadel `bossHpMultBps` 7_500).
+    expect(SECTOR_6.bossHpMultBps).toBe(7_500);
     const s6CapSub = scaleBps(BOSSES.boss_s6_otakebi.bombDamageCapSub, SECTOR_6.bossHpMultBps!);
     expect(w.boss.bombDamageCapSub).toBe(s6CapSub);
     detonateBomb(w);

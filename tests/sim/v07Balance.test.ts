@@ -177,11 +177,11 @@ function runLiveBossCell(sectorId: CampaignSectorId, weaponId: WeaponId): LiveCe
 
 const liveSummary: LiveCell[] = [];
 
-describe('v0.7 Phase 4D — 75-cell Live Solo T0 Bot Gate (5 planes × Core S1–S6 + Classic C2–C10, [900, 4_200] t, 0 timeouts)', () => {
-  it('enumerates 30 Core + 45 Classic boss cells with par builds injected at tick 0 (0 modals)', () => {
-    expect(CORE_STAGES).toHaveLength(6);
+describe('v0.7 Phase 4D — 95-cell Live Solo T0 Bot Gate (5 planes × Core S1–S10 + Classic C2–C10, [900, 4_200] t, 0 timeouts)', () => {
+  it('enumerates 50 Core + 45 Classic boss cells with par builds injected at tick 0 (0 modals)', () => {
+    expect(CORE_STAGES).toHaveLength(10);
     expect(CLASSIC_BOSS_STAGES).toHaveLength(9);
-    expect((CORE_STAGES.length + CLASSIC_BOSS_STAGES.length) * ALL_5_PLANES.length).toBe(75);
+    expect((CORE_STAGES.length + CLASSIC_BOSS_STAGES.length) * ALL_5_PLANES.length).toBe(95);
     for (const sectorId of [...CORE_STAGES, ...CLASSIC_BOSS_STAGES]) {
       for (const weaponId of ALL_5_PLANES) {
         const snapshot = parSnapshot(sectorId, weaponId);
@@ -233,13 +233,13 @@ describe('v0.7 Phase 4D — 75-cell Live Solo T0 Bot Gate (5 planes × Core S1�
     }
   }
 
-  it('aggregates exactly 75 live cells: 0 timeouts, every live boss fight inside [900, 4_200] t (wall <= 4_320 t; C10 finale <= 6_600 t)', () => {
-    expect(liveSummary).toHaveLength(75);
+  it('aggregates exactly 95 live cells: 0 timeouts, every live boss fight inside [900, 4_200] t (wall <= 4_320 t; C10 finale <= 6_600 t)', () => {
+    expect(liveSummary).toHaveLength(95);
     expect(liveSummary.filter((c) => c.timedOut)).toHaveLength(0);
     const liveTicks = liveSummary.map((c) => c.bossTicks - c.hitStopTicks);
     expect(Math.min(...liveTicks)).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
     const nonFinale = liveSummary.filter((c) => c.sectorId !== 'classic_s10');
-    expect(nonFinale).toHaveLength(70);
+    expect(nonFinale).toHaveLength(90);
     expect(Math.max(...nonFinale.map((c) => c.bossTicks - c.hitStopTicks))).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
     expect(Math.max(...nonFinale.map((c) => c.bossTicks))).toBeLessThanOrEqual(LIVE_BOSS_WALL_MAX_TICKS);
     expect(Math.max(...liveTicks)).toBeLessThanOrEqual(C10_FINALE_LIVE_MAX_TICKS);

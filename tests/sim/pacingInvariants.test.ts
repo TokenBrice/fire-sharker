@@ -364,6 +364,8 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
             stepWorld(world, mask, 0, CONTENT_REGISTRY, { maxSectorIndex: sector.index });
 
             if (world.timeline.isBossSegment || world.boss.active) break;
+            // Do not count the deterministic runway takeoff rollout (e.g. Core S1's 180t takeoff) as combat dead air.
+            if (world.timeline.takeoffTicksRemaining > 0) continue;
 
             let anyVisible = false;
             for (const e of world.pools.enemies) {

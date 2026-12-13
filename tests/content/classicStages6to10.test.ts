@@ -890,7 +890,7 @@ describe('W2-ClassicStages6to10 — live baseline bot: classic_s6 -> classic_s10
     for (const id of STAGE_IDS) {
       expect(registry.classicSectors![id]).toBe(CLASSIC_STAGES_6_TO_10[id]);
     }
-    expect(registry.sectorOrder).toHaveLength(6);
+    expect(registry.sectorOrder).toHaveLength(10);
     expect(registry.contentHash).toBeGreaterThan(0);
   });
 

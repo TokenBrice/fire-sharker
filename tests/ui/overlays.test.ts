@@ -744,7 +744,7 @@ describe('Flight Deck — sortie kinds, gates and zone traversal', () => {
     click(c, 'sortie-type-drop_in');
     expect(c.querySelector('[data-testid="sortie-sub-drop_in"]')).not.toBeNull();
     expect(c.querySelector('[data-testid="sortie-sub-campaign"]')).toBeNull();
-    expect(c.querySelector('[data-testid="campaign-strip"]')?.textContent).toContain('DROP-IN FLIES THE 6-SECTOR CAMPAIGN');
+    expect(c.querySelector('[data-testid="campaign-strip"]')?.textContent).toContain('DROP-IN FLIES THE 10-SECTOR CAMPAIGN');
     click(c, 'sortie-type-boss_practice');
     expect(c.querySelector('[data-testid="sortie-sub-boss_practice"]')).not.toBeNull();
     click(c, 'sortie-type-campaign');

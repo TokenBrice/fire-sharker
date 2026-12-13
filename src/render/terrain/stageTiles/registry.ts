@@ -412,6 +412,66 @@ const BUILTIN_KITS: readonly StageTileKitDef[] = [
     options: { animateSea: false, glints: false },
   },
   // end g6
+  // Core Sector 7 "Volcanic Caldera" — obsidian plateau, molten slag channels & smelter furnace deck
+  {
+    sectorId: 'sec_7_volcanic_caldera',
+    core: true,
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/core_s7/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/core_s7.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_cs7_',
+      imageUrl: new URL('../../../../assets/sprites/core_s7-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/core_s7-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 22, glints: true, glintCell: 52, glintChance: 24, glintTicksPerStep: 20 },
+  },
+  // Core Sector 8 "Tempest Trench" — storm sea & twin armored breakwater rigs
+  {
+    sectorId: 'sec_8_tempest_trench',
+    core: true,
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/core_s8/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/core_s8.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_cs8_',
+      imageUrl: new URL('../../../../assets/sprites/core_s8-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/core_s8-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 9, glints: true, glintCell: 42, glintChance: 38 },
+  },
+  // Core Sector 9 "Iron Bastion" — tri-track rail fortress & armored perimeter moats
+  {
+    sectorId: 'sec_9_iron_bastion',
+    core: true,
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/core_s9/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/core_s9.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_cs9_',
+      imageUrl: new URL('../../../../assets/sprites/core_s9-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/core_s9-landmarks/manifest.json')),
+    },
+    options: { animateSea: true, seaTicksPerFrame: 12, glints: true, glintCell: 56, glintChance: 16 },
+  },
+  // Core Sector 10 "Apex Overlord" — twilight stratosphere clouds & Crimson Sovereign flagship deck
+  {
+    sectorId: 'sec_10_apex_overlord',
+    core: true,
+    load: stageJsonLoader(
+      new URL('../../../../assets/tiles/core_s10/tileset.json', import.meta.url).href,
+      new URL('../../../../assets/maps/core_s10.json', import.meta.url).href,
+    ),
+    landmarks: {
+      spritePrefix: 'v8p_lm_cs10_',
+      imageUrl: new URL('../../../../assets/sprites/core_s10-landmarks/landmarks.png', import.meta.url).href,
+      manifest: async () => def(await import('../../../../assets/sprites/core_s10-landmarks/manifest.json')),
+    },
+    options: { animateSea: false, glints: false },
+  },
 ];
 
 /** A registered kit with its options resolved. */
