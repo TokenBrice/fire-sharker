@@ -1,240 +1,386 @@
 /**
  * Sector 7 — "Volcanic Caldera" molten industrial FM-rock.
  *
- * `bgm_sector7` — "Caldera Drive": 150 BPM in 4/4, C Phrygian dominant (C Db E F G Ab Bb).
- *   2-bar volcanic eruption intro (anvil + timpani pulse + reed call + brass stab) → 8-bar A
- *   section: pounding overdrive magma ostinato, shredding Phrygian-dominant riff, syncopated
- *   power-chord crunch, and answering reed counter-lines over an anvil-accented driving kit →
- *   8-bar B section where `channelPatches` hand the bass to slap, the chords to fanfare brass
- *   and the reed to a shimmering heat-haze pad for a searing caldera climb.
+ * `bgm_sector7` — "Caldera Drive": 148 BPM in 4/4, G Phrygian dominant (G Ab B C D Eb F).
+ *   4-bar caldera intro (bars 1–2 double as a balanced, snare-free Refit Bay loop; bars 3–4
+ *   build with snare & brass) → 24-bar 3-section loop (38.9 s):
+ *   - A (8b): Half-time industrial stomp (snare beat 3 + anvil offbeats), syncopated dotted-8th
+ *     molten hook with breathing rests answered by `reed_phrygian`.
+ *   - B (8b): Double-time magma chug (`bass_slap` + `synth_brass_edge` punches + `pad_shimmer`).
+ *   - C (8b): Vent-breakdown pedal (`synth_brass_edge` lead + `brass_fanfare` + `bell_arctic`),
+ *     opening spaciously over deep timpani before erupting back into A.
  *
  * Pattern grammar: see `TrackSection` (one token per 16th, 16 per bar).
  */
-import { midiToName, pitchIn } from '../sequencer';
 import type { TrackChannel, TrackData, TrackSection } from '../types';
 
-const n = midiToName;
 const join = (...bars: string[]): string => bars.join(' | ');
-/** Bass register: A1..G#2. */
-const bassLo = (root: string): number => pitchIn(root, 33);
-/** Power-chord register: C2..B2. */
-const chordLo = (root: string): number => pitchIn(root, 36);
-/** Mid register for brass/pads: C3..B3. */
-const midLo = (root: string): number => pitchIn(root, 48);
 
-/** C Phrygian dominant pitch classes (C Db E F G Ab Bb). */
-const SCALE_PC: ReadonlySet<number> = new Set([0, 1, 4, 5, 7, 8, 10]);
+type CalderaRoot = 'G' | 'Ab' | 'C' | 'F';
 
-/** Snap a MIDI number to the nearest in-scale tone (prefers upward on ties). */
-function scaleNote(midi: number): string {
-  for (let d = 0; d < 6; d++) {
-    if (SCALE_PC.has(((midi + d) % 12 + 12) % 12)) return n(midi + d);
-    if (SCALE_PC.has(((midi - d) % 12 + 12) % 12)) return n(midi - d);
-  }
-  return n(midi);
+interface CalderaChord {
+  readonly bassLo: string;
+  readonly bassHi: string;
+  readonly bass5: string;
+  readonly bass3: string;
+  readonly crunch: string;
+  readonly stab: string;
+  readonly stab5: string;
+  readonly pad: string;
+  readonly bell: readonly [string, string, string, string];
 }
 
-/** Molten magma 16th ostinato: heavy root pump, octave jump, b2/5th tension. */
-function magmaBass(root: string): string {
-  const b = bassLo(root);
-  const [lo, hi, fifth, upper] = [n(b), n(b + 12), scaleNote(b + 7), scaleNote(b + 1)];
-  return `${lo}! ${lo} . ${lo} ${lo} . ${hi} . ${lo} . ${upper} ${lo} . ${fifth} ${lo} .`;
-}
-
-/** Magma brake bar: octave, fifth, b2 grind, root lock. */
-function magmaBrake(root: string): string {
-  const b = bassLo(root);
-  const [lo, hi, fifth, upper] = [n(b), n(b + 12), scaleNote(b + 7), scaleNote(b + 1)];
-  return `${lo}! . ${hi} . ${fifth} . ${upper} . ${fifth} . ${upper} . ${lo} - ${lo} -`;
-}
-
-/** 3-3-2 molten power-chord crunch. */
-const crunch332 = (root: string): string => {
-  const c = n(chordLo(root));
-  return `${c}! - . ${c}! - . ${c} - ${c}! - . ${c}! - . ${c} .`;
+/** Explicit diatonic G Phrygian dominant chord tones (zero scale-snapping clashes). */
+const CHORDS: Readonly<Record<CalderaRoot, CalderaChord>> = {
+  G: {
+    bassLo: 'G1',
+    bassHi: 'G2',
+    bass5: 'D2',
+    bass3: 'B1',
+    crunch: 'G2',
+    stab: 'G3',
+    stab5: 'D4',
+    pad: 'G3',
+    bell: ['G4', 'B4', 'D5', 'G5'],
+  },
+  Ab: {
+    bassLo: 'Ab1',
+    bassHi: 'Ab2',
+    bass5: 'Eb2',
+    bass3: 'C2',
+    crunch: 'Ab2',
+    stab: 'Ab3',
+    stab5: 'Eb4',
+    pad: 'Ab3',
+    bell: ['Ab4', 'C5', 'Eb5', 'Ab5'],
+  },
+  C: {
+    bassLo: 'C2',
+    bassHi: 'C3',
+    bass5: 'G2',
+    bass3: 'Eb2',
+    crunch: 'C2',
+    stab: 'C4',
+    stab5: 'G4',
+    pad: 'C4',
+    bell: ['C5', 'Eb5', 'G5', 'C6'],
+  },
+  F: {
+    bassLo: 'F1',
+    bassHi: 'F2',
+    bass5: 'C2',
+    bass3: 'Ab1',
+    crunch: 'F2',
+    stab: 'F3',
+    stab5: 'C4',
+    pad: 'F3',
+    bell: ['F4', 'Ab4', 'C5', 'F5'],
+  },
 };
 
-/** Syncopated brass stab: 1, "and of 3", 4-and. */
-const stab = (root: string): string => {
-  const r = n(midLo(root));
-  return `${r}! - - - . . . . . ${r} - - . ${r} - -`;
+/** Half-time industrial stomp bass: heavy syncopated root + fifth + octave grind. */
+function stompBass(root: CalderaRoot): string {
+  const c = CHORDS[root];
+  return `${c.bassLo}! - . ${c.bassLo} . . ${c.bassHi} . ${c.bassLo}! - . ${c.bass5} . ${c.bass3} ${c.bass5} .`;
+}
+
+/** Double-time magma chug bass: driving 16th pulse with octave and fifth lifts. */
+function magmaChugBass(root: CalderaRoot): string {
+  const c = CHORDS[root];
+  return `${c.bassLo}! ${c.bassLo} . ${c.bassHi} ${c.bassLo} . ${c.bass5} . ${c.bassLo}! ${c.bassLo} . ${c.bassHi} . ${c.bass5} ${c.bass3} .`;
+}
+
+/** Vent-breakdown pedal bass (spacious bars 1–4 of C). */
+function pedalBass(root: CalderaRoot): string {
+  const c = CHORDS[root];
+  return `${c.bassLo}! - - . . . ${c.bassLo} - ${c.bass5} - - . . . ${c.bassHi} .`;
+}
+
+/** Cadence brake bar locking back into G. */
+function calderaBrake(root: CalderaRoot): string {
+  const c = CHORDS[root];
+  return `${c.bassLo}! . ${c.bassHi} . ${c.bass5} . ${c.bass3} . ${c.bassLo} ${c.bassLo} ${c.bass5} ${c.bassHi} ${c.bassLo}! - - .`;
+}
+
+/** Half-time heavy industrial power-chord hits. */
+const stompCrunch = (root: CalderaRoot): string => {
+  const r = CHORDS[root].crunch;
+  return `${r}! - - . . . ${r} - . . ${r}! - . . . .`;
 };
 
-/** Whole-bar pad. */
-const padHold = (root: string): string => `${n(midLo(root))} - - - - - - - - - - - - - - -`;
+/** Syncopated synth-brass punch answering the lead in B. */
+const brassPunch = (root: CalderaRoot): string => {
+  const c = CHORDS[root];
+  return `${c.stab}! - . . . . . . . ${c.stab5} - . . ${c.stab}! - .`;
+};
+
+/** Vent fanfare declaration in C. */
+const ventBrass = (root: CalderaRoot): string => {
+  const c = CHORDS[root];
+  return `${c.stab}! - - - . . ${c.stab5} - . . . . ${c.stab} - . .`;
+};
+
+/** Whole-bar shimmer pad. */
+const padHold = (root: CalderaRoot): string => `${CHORDS[root].pad} - - - - - - - - - - - - - - -`;
+
+/** Molten crystal bell ostinato for C. */
+function ventBell(root: CalderaRoot): string {
+  const [a, b, c, d] = CHORDS[root].bell;
+  return `${a} . ${b} ${c} ${d} . ${c} ${b} ${a} . ${b} ${c} ${d} ${c} ${b} .`;
+}
 
 // ---------------------------------------------------------------------------
-// Kit
+// Kit — dedicated volcanic industrial groove (half-time stomp / magma / vent)
 // ---------------------------------------------------------------------------
 
 const DRUM_KICK = { k: { patch: 'kick_fm', note: 30, vel: 1 } };
 const DRUM_SNARE = {
-  s: { patch: 'snare_fm', note: 55, vel: 0.95 },
-  g: { patch: 'snare_fm', note: 55, vel: 0.4 },
-  T: { patch: 'timpani_sub', note: 36, vel: 1 },
-  t: { patch: 'timpani_sub', note: 48, vel: 0.7 },
-  a: { patch: 'anvil_clang', note: 67, vel: 0.65 },
-  A: { patch: 'anvil_clang', note: 72, vel: 0.9 },
+  s: { patch: 'snare_fm', note: 54, vel: 0.95 },
+  g: { patch: 'snare_fm', note: 54, vel: 0.42 },
+  T: { patch: 'timpani_sub', note: 31, vel: 1 }, // G1
+  t: { patch: 'timpani_sub', note: 43, vel: 0.72 }, // G2
+  a: { patch: 'anvil_clang', note: 62, vel: 0.62 }, // D4
+  A: { patch: 'anvil_clang', note: 67, vel: 0.85 }, // G4
 };
 const DRUM_PSG = {
   H: { patch: 'psg_hat_closed', note: 60, vel: 0.9 },
-  h: { patch: 'psg_hat_closed', note: 60, vel: 0.5 },
-  o: { patch: 'psg_hat_open', note: 60, vel: 0.75 },
-  S: { patch: 'psg_snare_snap', note: 60, vel: 0.85 },
+  h: { patch: 'psg_hat_closed', note: 60, vel: 0.48 },
+  o: { patch: 'psg_hat_open', note: 60, vel: 0.74 },
+  S: { patch: 'psg_snare_snap', note: 60, vel: 0.84 },
   C: { patch: 'psg_crash', note: 60, vel: 1 },
 };
 
 const CHANNELS: TrackChannel[] = [
-  { channel: 0, patch: 'bass_overdrive', volume: 0.88, pan: 0 },
-  { channel: 1, patch: 'lead_shred', volume: 0.86, pan: -0.1 },
-  { channel: 2, patch: 'chord_crunch', volume: 0.65, pan: 0.28 },
+  { channel: 0, patch: 'bass_overdrive', volume: 0.86, pan: 0 },
+  { channel: 1, patch: 'lead_shred', volume: 0.84, pan: -0.1 },
+  { channel: 2, patch: 'chord_crunch', volume: 0.62, pan: 0.28 },
   { channel: 3, patch: 'reed_phrygian', volume: 0.72, pan: -0.28 },
-  { channel: 4, patch: 'kick_fm', volume: 1, pan: 0, drums: DRUM_KICK },
-  { channel: 5, patch: 'snare_fm', volume: 0.9, pan: 0.05, drums: DRUM_SNARE },
-  { channel: 6, patch: 'psg_hat_closed', volume: 0.8, pan: 0.25, drums: DRUM_PSG },
+  { channel: 4, patch: 'kick_fm', volume: 0.98, pan: 0, drums: DRUM_KICK },
+  { channel: 5, patch: 'snare_fm', volume: 0.88, pan: 0.05, drums: DRUM_SNARE },
+  { channel: 6, patch: 'psg_hat_closed', volume: 0.78, pan: 0.25, drums: DRUM_PSG },
 ];
 
-const KICK_A = 'k! . k . k . . k k! . k . k . k .';
-const KICK_B = 'k! k . k . k . k k! k . k . k k .';
-const KICK_FILL = 'k k k k k k k k k k k k k k k k';
-const SNARE_A = '. . . . s . . a . . . . s . g .';
-const SNARE_B = '. . . . s . . g . . a . s . a A';
-const SNARE_FILL = '. . . . s . s . s s s s s! s! A! A!';
-const HATS_A = 'H . h . S . h . H . h . S . o h';
-const HATS_B = 'H h h h S . h h H h h h S h o h';
-const HATS_CRASH = 'C . h . S . h . H . h . S . o h';
-const HATS_FILL = 'H . h . S h h h C . . . . . . .';
+// A: Half-time industrial stomp (snare beat 3 + anvil offbeats)
+const KICK_STOMP = 'k! . . k . . k . . . k . . . k .';
+const SNARE_STOMP = '. . . a . . . . s! . . a . . . g';
+const SNARE_STOMP_B4 = '. . . a . . t . s! . . a . a . g';
+const HATS_STOMP = 'H . . h . . H . S . . h . . o .';
+const HATS_STOMP_C = 'C . . h . . H . S . . h . . o .';
 
-function calderaKit(variant: 'A' | 'B'): Pick<Record<number, string>, 4 | 5 | 6> {
+// B: Double-time magma chug
+const KICK_MAGMA = 'k! k . . k . k . k! . k . k . k k';
+const SNARE_MAGMA = '. . . . s! . . g . . a . s! . g .';
+const HATS_MAGMA = 'H h . h S . h h H h . h S h o .';
+const HATS_MAGMA_C = 'C h . h S . h h H h . h S h o .';
+
+// C: Vent-breakdown pedal (bars 1–4 spacious timpani) -> eruptive drive (bars 5–7)
+const KICK_VENT_LO = 'k! . . . . . . k . . k . . . . .';
+const SNARE_VENT_LO = 'T! . . . . . t . . . . a . . t .';
+const HATS_VENT_LO = 'H . . . h . . . H . . . h . o .';
+const KICK_VENT_HI = 'k! . k . . k k . k! . k . k . k .';
+const SNARE_VENT_HI = '. . . . s! . a . T . . . s! . a g';
+const HATS_VENT_HI = 'H . h h S . h . H . h h S . o h';
+
+const KICK_FILL = 'k! . k . k k . k k . k k k k k .';
+const SNARE_FILL = 'T . t . s . s . s s . s s! s! A! .';
+const HATS_FILL = 'H . h . S . h h C . . . . . . .';
+
+function calderaKit(variant: 'A' | 'B' | 'C'): Pick<Record<number, string>, 4 | 5 | 6> {
   const k: string[] = [];
   const s: string[] = [];
   const h: string[] = [];
   for (let b = 0; b < 8; b++) {
-    const fill = b === 7;
-    k.push(fill ? KICK_FILL : variant === 'A' ? KICK_A : KICK_B);
-    s.push(fill ? SNARE_FILL : variant === 'A' ? SNARE_A : SNARE_B);
-    h.push(fill ? HATS_FILL : b === 0 ? HATS_CRASH : variant === 'A' ? HATS_A : HATS_B);
+    if (b === 7) {
+      k.push(KICK_FILL);
+      s.push(SNARE_FILL);
+      h.push(HATS_FILL);
+      continue;
+    }
+    if (variant === 'A') {
+      k.push(KICK_STOMP);
+      s.push(b === 3 ? SNARE_STOMP_B4 : SNARE_STOMP);
+      h.push(b === 0 ? HATS_STOMP_C : HATS_STOMP);
+    } else if (variant === 'B') {
+      k.push(KICK_MAGMA);
+      s.push(SNARE_MAGMA);
+      h.push(b === 0 ? HATS_MAGMA_C : HATS_MAGMA);
+    } else {
+      const hi = b >= 4;
+      k.push(hi ? KICK_VENT_HI : KICK_VENT_LO);
+      s.push(hi ? SNARE_VENT_HI : SNARE_VENT_LO);
+      h.push(b === 0 || b === 4 ? HATS_STOMP_C : hi ? HATS_VENT_HI : HATS_VENT_LO);
+    }
   }
   return { 4: join(...k), 5: join(...s), 6: join(...h) };
 }
 
 // ---------------------------------------------------------------------------
-// Intro — caldera eruption
+// Intro — 4-bar caldera awakening (bars 1–2 double as snare-free Refit Bay loop)
 // ---------------------------------------------------------------------------
 
 const INTRO: TrackSection = {
   name: 'intro_caldera',
-  bars: 2,
-  channelPatches: { 2: 'brass_fanfare' },
+  bars: 4,
+  channelPatches: { 1: 'synth_brass_edge', 2: 'brass_fanfare' },
   patterns: {
+    // Bars 1–2: sustained breathy bass (3 hits/bar) for balanced Refit RMS; bars 3–4 ramp in.
     0: join(
-      'C2! - C2 - C2 - Db2 - C2 - C2 - Bb1 - C2 -',
-      'Db2! - Db2 - C2 - Bb1 - G1 - G1 - G1 - G1 -',
+      'G1! - - - - - . . G1 - - - D2 - - .',
+      'Ab1! - - - - - . . Ab1 - - - Eb2 - - .',
+      'C2! - - . C2 - G2 . Ab1! - - . Ab1 - Eb2 .',
+      'G1! - G1 . D2 - G2 . G1 G1 D2 . G1! - - .',
     ),
     1: join(
-      'C5! - - - Db5 - E5 - F5 - G5 - E5 - Db5 -',
-      'C5! - - - Bb4 - Ab4 - G4 - - - - - - -',
+      'G4! - - B4 - - D5 - . . . . . . . .',
+      'Ab4! - - C5 - - Eb5 - . . . . . . . .',
+      'C5! - - Eb5 - - G5 - Ab5! - - Eb5 - - C5 .',
+      'D5! - - B4 - - G4 . B4 D5 G5 . D5! - - .',
     ),
     2: join(
-      'C4! - - - . . . . Db4! - - - . . . .',
-      'C4! - - - . . . . G3! - - - G3 - G3 -',
+      'G3! - - - - - . . D4 - - - . . . .',
+      'Ab3! - - - - - . . Eb4 - - - . . . .',
+      'C4! - - - . . . . Ab3! - - - . . . .',
+      'G3! - - - . . B3 - D4! - - - . . . .',
     ),
+    // Ch3 (Refit voice): sounds on step 0, lush balanced Phrygian call in bars 1–2.
     3: join(
-      '. . . . . . . . G4 - F4 - E4 - Db4 -',
-      'C4 - Db4 - E4 - G4 - Bb4 - G4 - E4 - C4 -',
+      'D4! - - - B4 - - - G4 - - - D4 - - .',
+      'Eb4! - - - C5 - - - Ab4 - - - Eb4 - - .',
+      'G4! - - . Eb4 - C4 . Eb4! - - . C4 - Ab3 .',
+      'B4! - - . G4 - D4 . G4 - B4 - D5 - - .',
     ),
     4: join(
-      'k! . . . k . k . k! . . . k . k .',
-      'k . k . k . k . k k k k k k k k',
+      'k! . . . . . . . k . . . . . . .',
+      'k! . . . . . . . k . . . . . . .',
+      'k! . . k . . k . k! . . k . . k .',
+      'k! . k . k k . k k k k k k k k .',
     ),
+    // Bars 1–2: ZERO snare_fm! Symmetric timpani + gentle beat-4 anvil for Refit Bay.
     5: join(
-      'T! . . a . . t . T! . . a . . t .',
-      's . s . s s . s s s s s A! A! A! A!',
+      'T! . . . . . t . T . . . a . . .',
+      'T! . . . . . t . T . . . a . . .',
+      'T! . . a . . t . s! . . a . s . g',
+      's . s . s s . s s s s s s! s! A! .',
     ),
     6: join(
-      'C . h . h . h . H . h . h h h h',
-      'H h h h H h h h C . . . . . . .',
+      'C . . . h . . . H . . . h . . .',
+      'H . . . h . . . H . . . h . o .',
+      'H . h . S . h . H . h . S . o h',
+      'H h h h S h h h C . . . . . . .',
     ),
   },
 };
 
 // ---------------------------------------------------------------------------
-// A section — C Phrygian dominant magma drive
+// A section — G Phrygian dominant half-time industrial stomp (8 bars)
 // ---------------------------------------------------------------------------
 
-const A_ROOTS = ['C', 'Db', 'C', 'Bb', 'C', 'F', 'Ab', 'G'] as const;
+const A_ROOTS: readonly CalderaRoot[] = ['G', 'Ab', 'G', 'F', 'G', 'C', 'Ab', 'G'];
 
 const A_LEAD = [
-  'C5! - C5 Db5 - E5 - . G5 - F5 - E5 - Db5 -',
-  'Db5! - - - F5 - - - Ab5 - G5 - F5 - E5 -',
-  'C5 - G4 - C5 - Db5 - E5 - F5 - G5 - E5 -',
-  'Bb4! - - - Ab4 - G4 - F4 - G4 - Bb4 - C5 -',
-  'C5! - E5 - G5 - Bb5 - Ab5 - G5 - F5 - E5 -',
-  'F5! - - - Ab5 - - - C6 - Bb5 - Ab5 - F5 -',
-  'Ab5 - - - G5 - F5 - E5 - F5 - G5 - Ab5 -',
-  'G5! - - - - - - - F5 - E5 - Db5 - C5 -',
+  'G4! - - B4 - - D5 . G5! - - D5 . . . .',
+  'Ab4! - - C5 - - Eb5 . Ab5! - - Eb5 C5 . . .',
+  'G5! - - D5 - B4 G4 . B4 - D5! - . . . .',
+  'F5! - - C5 - Ab4 F4 . Ab4 - C5! - . . . .',
+  'G4! - B4 D5! - - G5 . F5 - D5 B4 - . . .',
+  'C5! - - Eb5 - - G5 . C6! - - G5 Eb5 . . .',
+  'Ab5! - - Eb5 - C5 Ab4 . C5 Eb5 Ab5 . Eb5 - . .',
+  'D5! - - B4 - G4 D4 . G4 B4 D5! - . . . .',
 ];
 
+// Reed answers during lead rests (steps 12–15) and weaves clean chord-tone counterpoint.
 const A_REED = [
-  '. . . . . . . . E4 - Db4 - C4 - Bb3 -',
-  'F4 - - - Ab4 - - - Db5 - C5 - Bb4 - Ab4 -',
-  '. . . . . . . . G4 - F4 - E4 - Db4 -',
-  'Bb4 - Ab4 - G4 - F4 - E4 - F4 - G4 - Bb4 -',
-  '. . . . . . . . C5 - Bb4 - Ab4 - G4 -',
-  'Ab4 - - - C5 - - - F5 - - - C5 - Ab4 -',
-  'C5 - - - Bb4 - Ab4 - G4 - - - C5 - - -',
-  'G4 - - - - - - - E4 - F4 - G4 - - -',
+  '. . . . . . . . . . . . B4 D5 G5 .',
+  '. . . . . . . . . . . . . Ab4 C5 Eb5',
+  'D4 - - . . . . . . . . . D5 B4 G4 .',
+  'C4 - - . . . . . . . . . C5 Ab4 F4 .',
+  '. . . . . . . . . . . . D5 B4 G4 .',
+  'Eb4 - - . . . . . . . . . . G4 C5 Eb5',
+  'Eb4 - - . . . . . . . . . . C5 Ab4 .',
+  'B4 - - . . . . . . . . . D5 B4 G4 .',
 ];
 
 const A_SECTION: TrackSection = {
-  name: 'loop_A_caldera',
+  name: 'loop_A_stomp',
   bars: 8,
   patterns: {
-    0: join(...A_ROOTS.map((r, i) => (i === 7 ? magmaBrake(r) : magmaBass(r)))),
+    0: join(...A_ROOTS.map((r, i) => (i === 7 ? calderaBrake(r) : stompBass(r)))),
     1: join(...A_LEAD),
-    2: join(...A_ROOTS.map(crunch332)),
+    2: join(...A_ROOTS.map(stompCrunch)),
     3: join(...A_REED),
     ...calderaKit('A'),
   },
 };
 
 // ---------------------------------------------------------------------------
-// B section — eruption surge
+// B section — double-time magma chug surge (8 bars)
 // ---------------------------------------------------------------------------
 
-const B_ROOTS = ['F', 'Db', 'C', 'C', 'Ab', 'Bb', 'Db', 'G'] as const;
+const B_ROOTS: readonly CalderaRoot[] = ['C', 'Ab', 'G', 'G', 'F', 'Ab', 'C', 'G'];
 
 const B_LEAD = [
-  'F5! - - - Ab5 - - - C6 - Bb5 - Ab5 - G5 -',
-  'Ab5 - - - F5 - - - Db5 - F5 - Ab5 - Bb5 -',
-  'G5! - - - E5 - - - C5 - E5 - G5 - Bb5 -',
-  'C6 - - - Bb5 - Ab5 - G5 - F5 - E5 - C5 -',
-  'Ab5! - - - C6 - - - Bb5 - Ab5 - G5 - F5 -',
-  'Bb5 - - - Ab5 - - - G5 - F5 - E5 - Db5 -',
-  'Db5 - F5 - Ab5 - C6 - Bb5 - Ab5 - F5 - Db5 -',
-  'G5! - - - - - - - Bb5 - Ab5 - G5 - E5 -',
+  'C5! - - Eb5 - G5 C6 . G5 - - Eb5 . . . .',
+  'Ab5! - - Eb5 - C5 Ab4 . C5 - Eb5 Ab5 - . . .',
+  'G5! - - D5 - - B4 . G4 B4 D5! - G5 - . .',
+  'B5! - - G5 - D5 B4 . D5 G5 B5 . G5 - . .',
+  'F5! - - C5 - Ab4 F4 . C5 - Ab5! - F5 - . .',
+  'Eb5! - - C5 - Ab4 Eb4 . Ab4 C5 Eb5! - Ab5 . . .',
+  'G5! - - Eb5 - C5 G4 . C5 Eb5 G5 C6 - . . .',
+  'D6! - - B5 - G5 D5 . B4 D5 G5! - . . . .',
 ];
 
 const B_SECTION: TrackSection = {
-  name: 'loop_B_eruption',
+  name: 'loop_B_magma',
   bars: 8,
-  channelPatches: { 0: 'bass_slap', 2: 'brass_fanfare', 3: 'pad_shimmer' },
+  channelPatches: { 0: 'bass_slap', 2: 'synth_brass_edge', 3: 'pad_shimmer' },
   patterns: {
-    0: join(...B_ROOTS.map((r, i) => (i === 7 ? magmaBrake(r) : magmaBass(r)))),
+    0: join(...B_ROOTS.map((r, i) => (i === 7 ? calderaBrake(r) : magmaChugBass(r)))),
     1: join(...B_LEAD),
-    2: join(...B_ROOTS.map(stab)),
+    2: join(...B_ROOTS.map(brassPunch)),
     3: join(...B_ROOTS.map(padHold)),
     ...calderaKit('B'),
+  },
+};
+
+// ---------------------------------------------------------------------------
+// C section — caldera vent-breakdown pedal & re-eruption (8 bars)
+// ---------------------------------------------------------------------------
+
+const C_ROOTS: readonly CalderaRoot[] = ['G', 'G', 'Ab', 'Ab', 'C', 'F', 'Ab', 'G'];
+
+const C_LEAD = [
+  'G5! - - - . . D5 - B4 - - G4 . . . .',
+  'D5! - - G5 - - B5 . G5 - D5 B4 . . . .',
+  'Ab5! - - - . . Eb5 - C5 - - Ab4 . . . .',
+  'Eb5! - - Ab5 - - C6 . Ab5 - Eb5 C5 . . . .',
+  'C5! - Eb5 G5! - - C6 . G5 - Eb5 C5 - . . .',
+  'F5! - Ab5 C6! - - F6 . C6 - Ab5 F5 . . . .',
+  'Eb5! - - C5 - Ab4 Eb5 . Ab5 - C6 Eb6 . C6 . .',
+  'D6! - - B5 - G5 D5 . G5 B5 D6! - . . . .',
+];
+
+const C_SECTION: TrackSection = {
+  name: 'loop_C_vent',
+  bars: 8,
+  channelPatches: { 1: 'synth_brass_edge', 2: 'brass_fanfare', 3: 'bell_arctic' },
+  patterns: {
+    0: join(
+      ...C_ROOTS.map((r, i) => (i < 4 ? pedalBass(r) : i === 7 ? calderaBrake(r) : magmaChugBass(r))),
+    ),
+    1: join(...C_LEAD),
+    2: join(...C_ROOTS.map(ventBrass)),
+    3: join(...C_ROOTS.map(ventBell)),
+    ...calderaKit('C'),
   },
 };
 
 export const BGM_SECTOR7: TrackData = {
   id: 'bgm_sector7',
   title: 'Caldera Drive',
-  bpm: 150,
+  bpm: 148,
   stepsPerBar: 16,
-  key: 'C Phrygian dominant',
+  key: 'G Phrygian dominant',
   channels: CHANNELS,
   intro: [INTRO],
-  loop: [A_SECTION, B_SECTION],
+  loop: [A_SECTION, B_SECTION, C_SECTION],
 };
