@@ -118,14 +118,14 @@
       "core_s6-landmarks"
     ],
     "sec_7_volcanic_caldera": [
-      "s2-ground",
       "s2-air",
       "c-fort",
       "c-rail",
       "c-seaair",
       "c-small",
       "core-s7-boss",
-      "core_s7-landmarks"
+      "core_s7-landmarks",
+      "core-s7-units"
     ],
     "sec_8_tempest_trench": [
       "s2-ground",
@@ -134,17 +134,15 @@
       "c-seaair",
       "c-small",
       "core-s8-boss",
-      "core_s8-landmarks"
+      "core_s8-landmarks",
+      "core-s8-units"
     ],
     "sec_9_iron_bastion": [
-      "s2-ground",
       "s2-air",
-      "c-fort",
       "c-rail",
-      "c-seaair",
-      "c-small",
       "core-s9-boss",
-      "core_s9-landmarks"
+      "core_s9-landmarks",
+      "core-s9-units"
     ],
     "sec_10_apex_overlord": [
       "s2-ground",

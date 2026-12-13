@@ -320,7 +320,9 @@ describe('P1-2: packs.json content sync & per-stage enemy sprite resolution guar
       for (const eid of enemyIds) {
         if (!isEnemy(eid)) continue;
         const primary = ENEMY_SPRITES[eid] ?? eid;
-        const primaryTarget = mapping.aliases.get(primary) ?? (mapping.dirSets.has(primary) ? primary : undefined);
+        const primaryTarget =
+          mapping.aliases.get(primary) ??
+          (mapping.dirSets.has(primary) || mountedIds.has(primary) ? primary : undefined);
         if (!primaryTarget || (!mountedIds.has(primaryTarget) && !mapping.dirSets.has(primary))) {
           failures.push(`${sectorId}: ${eid} primary sprite '${primary}' unmounted`);
         } else if (eagerMapping.aliases.has(primary) && mapping.aliases.get(primary) !== eagerMapping.aliases.get(primary)) {
