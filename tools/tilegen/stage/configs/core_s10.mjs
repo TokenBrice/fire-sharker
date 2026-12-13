@@ -50,34 +50,37 @@ function buildBanks() {
 
 export function define({ P, root }) {
   const { K, ramps: { sky: S, hull: H, brass: G } } = P;
-  const clouds = textureOf(root, P, 'core_s6_clouds', S.slice(7, 12));
+  const clouds = textureOf(root, P, 's10_clouds', S.slice(3, 12));
   const steel = textureOf(root, P, 'core_s6_hull', [H[1], H[2], H[2], H[3], H[3], H[4]]);
+  const trenchDeck = textureOf(root, P, 's10_reactor_trench', [H[0], H[1], H[2], H[3], H[4], H[9], H[10], G[2]]);
   const cloudRows = buildBanks();
 
   function sky(x, y) {
-    const tuft = clouds.sampleRank(x, y) - 2;
+    const tuft = clouds.sampleRank(x, y) - 4;
     // Distant dark-indigo stratosphere cloud strata & subtle curved limb haze (zero star scatter behind clouds!).
     const dxCenter = (x - 135) / 135;
     const limbCurve = dxCenter * dxCenter * 34;
     const strata = Math.sin((y + limbCurve) * Math.PI / 144) + 0.55 * Math.sin((y - limbCurve * 0.5) * Math.PI / 72 + x / 88);
     const wisp = Math.sin(y * Math.PI / 216 + x / 66) + 0.5 * Math.cos(y * Math.PI / 108 - x / 54);
+    const baseCloud = clouds.sampleRank(x, y);
     let tone = strata + wisp * 0.5 > 1.05 ? 4 : strata > 0.35 ? 3 : strata > -0.35 ? 2 : strata > -1.05 ? 1 : 0;
+    tone = Math.max(0, Math.min(5, tone + (baseCloud > 6 ? 1 : baseCloud < 2 ? -1 : 0)));
 
     let layer = -1;
     for (const p of cloudRows[y]) {
       if (Math.abs(x - p.x) > p.rx + 2) continue;
       const dx = (x - p.x) / p.rx;
       const dy = (mod(y - p.y + SKY_H / 2, SKY_H) - SKY_H / 2) / p.ry;
-      const r2 = dx * dx + dy * dy + tuft * 0.037 + 0.08 * Math.sin(9 * dx + 5 * dy);
+      const r2 = dx * dx + dy * dy + tuft * 0.022 + 0.08 * Math.sin(9 * dx + 5 * dy);
       if (r2 > 1) continue;
-      const light = 0.58 * Math.sqrt(1 - r2) + 0.46 * dy - 0.28 * dx + tuft * 0.034;
+      const light = 0.58 * Math.sqrt(1 - r2) + 0.46 * dy - 0.28 * dx + tuft * 0.022;
       // Reserve S[13..14] strictly for crisp sunlit cloud rims so full-frame bright(>0.65) stays <= 11%.
-      const q = light > 0.84 ? 8 : light > 0.72 ? 7 : light > 0.54 ? 6 : light > 0.34 ? 4 : light > 0.08 ? 2 : 0;
-      const shade = p.depth === 0 ? 3 + Math.floor(q / 3) : p.depth === 1 ? 5 + Math.floor(q / 1.45) : 6 + q;
+      const q = light > 0.88 ? 8 : light > 0.76 ? 7 : light > 0.56 ? 6 : light > 0.34 ? 4 : light > 0.08 ? 2 : 0;
+      const shade = p.depth === 0 ? 3 + Math.floor(q / 3) : p.depth === 1 ? 5 + Math.floor(q / 1.55) : 6 + q;
       // Faces coalesce within a bank. Only the near bank eclipses a far one.
       tone = layer === p.depth ? Math.max(shade, tone) : shade;
       layer = p.depth;
-      if (p.depth === 2 && r2 > 0.85 && dy - dx > 0.52) tone = 14;
+      if (p.depth === 2 && r2 > 0.88 && dy - dx > 0.58) tone = 14;
     }
     return S[tone];
   }
@@ -210,12 +213,109 @@ export function define({ P, root }) {
     return steel.sampleAt(x, y);
   }
 
+  // Reactor Trench (Act 3b): armored crimson/obsidian trench walls framing a deep NB3 reactor floor
+  // with staggered plasma exhaust vents, gilded power conduits, and glowing thermal radiator grating.
+  function reactorTrenchPixel(x, y, wallHalfW) {
+    const u = Math.abs(x - 135);
+    const side = x < 135 ? -1 : 1;
+    const bay = mod(y, 128);
+    // Raised armored reactor bulkhead walls flanking the trench canyon (u >= wallHalfW)
+    if (u >= wallHalfW) {
+      const wallDepth = u - wallHalfW;
+      // Inner canyon lip with hot crimson/amber plasma containment rail & sharp 2px shadow drop
+      if (wallDepth < 6) {
+        if (wallDepth === 0) return K;
+        if (wallDepth === 1) return side < 0 ? G[5] : H[1];
+        if (wallDepth === 2) return side < 0 ? G[6] : H[10];
+        if (wallDepth === 3) return bay % 16 < 8 ? H[12] : H[10];
+        if (wallDepth === 4) return bay % 32 < 6 ? G[14] : H[9];
+        return K;
+      }
+      // Alternating side plasma exhaust vents recessed into the armored reactor wall
+      const ventShift = side < 0 ? 0 : 64;
+      const vy = mod(y + ventShift, 128);
+      if (wallDepth >= 8 && wallDepth <= 26 && vy >= 28 && vy <= 76) {
+        const vx = wallDepth - 8;
+        const lv = vy - 28;
+        if (vx === 0 || vx === 18 || lv === 0 || lv === 48) return K;
+        if (vx === 1 || lv === 1) return G[4];
+        if (lv % 8 < 3) return vx < 6 ? G[14] : vx < 12 ? G[13] : G[12]; // glowing plasma louver slits
+        if (lv % 8 === 3) return H[12];
+        return H[0];
+      }
+      // Heavy riveted crimson/obsidian structural bulkhead ribs along the raised outer deck
+      if (bay < 10) {
+        if (bay === 0 || bay === 9) return K;
+        if (bay === 1 || bay === 2) return G[4];
+        return bay % 3 === 0 ? H[11] : H[10];
+      }
+      if (wallDepth % 16 < 2) return H[0];
+      if (wallDepth >= 30 && wallDepth <= 36) return y % 12 < 6 ? H[11] : H[9];
+      return trenchDeck.sampleAt(x, y);
+    }
+
+    // Deep recessed trench floor (u < wallHalfW): NB3 reactor plating + twin glowing plasma coolant channels
+    const distFromWall = wallHalfW - u;
+    if (distFromWall <= 4) {
+      // Cast wall shadow falling into the trench floor from the port (west) bulkhead
+      if (side < 0) return distFromWall <= 2 ? K : H[0];
+      return distFromWall === 1 ? H[1] : trenchDeck.sampleAt(x, y);
+    }
+    // Central high-energy armored reactor spine & recessed amber/crimson thermal vent grates
+    if (u <= 12) {
+      if (u === 12) return K;
+      if (u === 11) return G[4];
+      if (u === 10) return H[10];
+      if (bay >= 20 && bay <= 104 && u <= 7) {
+        if (bay % 12 < 3) return u <= 3 ? G[14] : G[13];
+        if (bay % 12 === 3) return H[12];
+        return H[0];
+      }
+      return u % 4 === 0 ? H[2] : H[1];
+    }
+    // Transverse conduit bridges crossing the trench floor every 128 px
+    if (bay < 10) {
+      if (bay === 0 || bay === 9) return K;
+      if (bay === 2 || bay === 7) return G[3];
+      return H[2];
+    }
+    return trenchDeck.sampleAt(x, y);
+  }
+
+  // Seam chunk `reactor_breach` (16 rows = 256 px): gilded hull deck fracturing into glowing crimson/amber trench walls.
+  function reactorBreach(x, y, edge) {
+    const hPx = 256;
+    const t = Math.max(0, Math.min(1, y / hPx)); // 0 (south: gilded deck) -> 1 (north: inner_reactor_trench)
+    const u = Math.abs(x - 135);
+    // Fracture opens symmetrically from a narrow molten crack at south into full 62 px trench half-width at north
+    const breachHalfW = Math.round(12 + 50 * t);
+    const jag = Math.round(Math.sin(y * 0.25) * 3 + Math.cos(x * 0.19) * 2);
+    if (t < 0.14) {
+      // South entry rim: cracked gilded deck plates with glowing fracture line down centerline
+      if (u <= 4 + Math.abs(jag)) return u <= 2 ? G[14] : G[12];
+      return deck(x, y, 'golden_bridge', edge);
+    }
+    if (u <= breachHalfW + jag) {
+      // Torn glowing crimson/amber armor lip right along the fracture boundary
+      const rimDist = Math.abs((breachHalfW + jag) - u);
+      if (rimDist <= 2) return rimDist === 0 ? K : G[14];
+      if (rimDist <= 5) return rimDist === 3 ? H[13] : G[12];
+      return reactorTrenchPixel(x, y, 62);
+    }
+    // Outer fracturing deck plating transitioning into raised reactor bulkhead
+    if (t > 0.65) return reactorTrenchPixel(x, y, 62);
+    if (y % 24 < 3) return K;
+    return trenchDeck.sampleAt(x, y);
+  }
+
   function deck(x, y, id, edge) {
     const u = Math.abs(x - 135);
     if (edge < 9) {
       if (edge === 4 && y % 16 === 3) return G[6];
       return [K, H[2], G[3], G[5], G[6], H[12], H[11], H[10], K][edge];
     }
+    if (id === 'reactor_breach') return reactorBreach(x, y, edge);
+    if (id === 'inner_reactor_trench') return reactorTrenchPixel(x, y, 62);
     if (id === 'aft_catapult_bay') return aftCatapultBay(x, y, edge);
     if (id === 'golden_bridge') {
       const bridge = throne(x, y);
@@ -304,12 +404,16 @@ export function define({ P, root }) {
         )),
       },
     },
-    body('aft_vanes', ['solar_vane', 'aegis_pylon', 'catapult_tower', 'reactor_skylight', 'thruster_cowling']),
+    {
+      id: 'reactor_breach', rows: 16, loop: false, sample: flight, southSeam: flight, northSeam: flight, landmarks: null,
+    },
+    body('inner_reactor_trench', ['aegis_pylon', 'reactor_skylight', 'thruster_cowling', 'aegis_pylon', 'reactor_skylight'], 56, 214),
   ];
-  const segments = [null, null, 'flight_line', 'aft_catapult_bay', 'golden_bridge', 'aft_vanes', null, null].map(body => ({
+  const segments = [null, null, 'flight_line', 'aft_catapult_bay', 'golden_bridge', 'inner_reactor_trench', null, null].map(body => ({
     filler: 'sunrise', fillerMode: 'world',
     ...(body ? { body, bodyMode: 'overlay', overlayLoop: true } : {}),
     ...(body === 'flight_line' ? { overlaySeam: 'prow' } : {}),
+    ...(body === 'inner_reactor_trench' ? { overlaySeam: 'reactor_breach' } : {}),
   }));
   return hardCoast({
     texture: steel, water: { roles: rolesFromRamp(S), weave: 'nb3_ocean', waterCodes: [S[0], S[14]] },
