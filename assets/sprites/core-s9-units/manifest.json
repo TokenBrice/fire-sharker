@@ -1,0 +1,643 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/enemies/build_nb3_core_s9_units.mjs (NB3 + Track L)",
+ "image": "sheet.png",
+ "imageSha256": "4160c2ac1c2af9f5b562c3f519056ddd4f3b735dedbedb86dcc8e03dec55026c",
+ "sprites": [
+  {
+   "id": "v8u_s9_rail_mortar_wagon",
+   "x": 86,
+   "y": 2,
+   "w": 30,
+   "h": 54,
+   "anchorX": 15,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s9",
+    "ground",
+    "rail"
+   ]
+  },
+  {
+   "id": "v8u_s9_rail_mortar_wagon_wreck",
+   "x": 118,
+   "y": 2,
+   "w": 30,
+   "h": 54,
+   "anchorX": 15,
+   "anchorY": 27,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_mirror_escort",
+   "x": 2,
+   "y": 90,
+   "w": 28,
+   "h": 26,
+   "anchorX": 14,
+   "anchorY": 13,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s9",
+    "air",
+    "mirror"
+   ]
+  },
+  {
+   "id": "v8u_s9_mirror_escort_reflect",
+   "x": 32,
+   "y": 90,
+   "w": 28,
+   "h": 26,
+   "anchorX": 14,
+   "anchorY": 13,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s9",
+    "air",
+    "mirror",
+    "stance"
+   ]
+  },
+  {
+   "id": "v8u_s9_mirror_escort_vent",
+   "x": 62,
+   "y": 90,
+   "w": 28,
+   "h": 26,
+   "anchorX": 14,
+   "anchorY": 13,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s9",
+    "air",
+    "mirror",
+    "stance"
+   ]
+  },
+  {
+   "id": "v8u_s9_mirror_escort_wreck",
+   "x": 92,
+   "y": 90,
+   "w": 28,
+   "h": 26,
+   "anchorX": 14,
+   "anchorY": 13,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s9",
+    "air",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_bastille_drone",
+   "x": 122,
+   "y": 90,
+   "w": 38,
+   "h": 20,
+   "anchorX": 19,
+   "anchorY": 10,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s9",
+    "air",
+    "shield"
+   ]
+  },
+  {
+   "id": "v8u_s9_bastille_drone_unlocked",
+   "x": 162,
+   "y": 90,
+   "w": 38,
+   "h": 20,
+   "anchorX": 19,
+   "anchorY": 10,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s9",
+    "air",
+    "shield",
+    "stance"
+   ]
+  },
+  {
+   "id": "v8u_s9_bastille_drone_wreck",
+   "x": 202,
+   "y": 90,
+   "w": 38,
+   "h": 20,
+   "anchorX": 19,
+   "anchorY": 10,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s9",
+    "air",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_rail_hound",
+   "x": 426,
+   "y": 2,
+   "w": 24,
+   "h": 30,
+   "anchorX": 12,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s9",
+    "ground",
+    "rail"
+   ]
+  },
+  {
+   "id": "v8u_s9_rail_hound_hop",
+   "x": 452,
+   "y": 2,
+   "w": 24,
+   "h": 30,
+   "anchorX": 12,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s9",
+    "ground",
+    "rail",
+    "stance"
+   ]
+  },
+  {
+   "id": "v8u_s9_rail_hound_wreck",
+   "x": 478,
+   "y": 2,
+   "w": 24,
+   "h": 30,
+   "anchorX": 12,
+   "anchorY": 15,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_searchlight_tower",
+   "x": 366,
+   "y": 2,
+   "w": 28,
+   "h": 32,
+   "anchorX": 14,
+   "anchorY": 16,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "searchlight"
+   ]
+  },
+  {
+   "id": "v8u_s9_searchlight_tower_wreck",
+   "x": 396,
+   "y": 2,
+   "w": 28,
+   "h": 32,
+   "anchorX": 14,
+   "anchorY": 16,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_conduit_relay",
+   "x": 2,
+   "y": 60,
+   "w": 24,
+   "h": 28,
+   "anchorX": 12,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "relay"
+   ]
+  },
+  {
+   "id": "v8u_s9_conduit_relay_wreck",
+   "x": 28,
+   "y": 60,
+   "w": 24,
+   "h": 28,
+   "anchorX": 12,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_aegis_projector_0",
+   "x": 54,
+   "y": 60,
+   "w": 32,
+   "h": 28,
+   "anchorX": 16,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "projector"
+   ],
+   "replaces": "v8u_s9_aegis_projector"
+  },
+  {
+   "id": "v8u_s9_aegis_projector_1",
+   "x": 88,
+   "y": 60,
+   "w": 32,
+   "h": 28,
+   "anchorX": 16,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "projector"
+   ]
+  },
+  {
+   "id": "v8u_s9_aegis_projector_2",
+   "x": 122,
+   "y": 60,
+   "w": 32,
+   "h": 28,
+   "anchorX": 16,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "projector"
+   ]
+  },
+  {
+   "id": "v8u_s9_aegis_projector_3",
+   "x": 156,
+   "y": 60,
+   "w": 32,
+   "h": 28,
+   "anchorX": 16,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "projector"
+   ]
+  },
+  {
+   "id": "v8u_s9_aegis_projector_wreck",
+   "x": 190,
+   "y": 60,
+   "w": 32,
+   "h": 28,
+   "anchorX": 16,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_blast_door_l",
+   "x": 224,
+   "y": 60,
+   "w": 64,
+   "h": 28,
+   "anchorX": 32,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "blast_door"
+   ]
+  },
+  {
+   "id": "v8u_s9_blast_door_r",
+   "x": 290,
+   "y": 60,
+   "w": 64,
+   "h": 28,
+   "anchorX": 32,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "blast_door"
+   ]
+  },
+  {
+   "id": "v8u_s9_blast_door_l_wreck",
+   "x": 356,
+   "y": 60,
+   "w": 64,
+   "h": 28,
+   "anchorX": 32,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_blast_door_r_wreck",
+   "x": 422,
+   "y": 60,
+   "w": 64,
+   "h": 28,
+   "anchorX": 32,
+   "anchorY": 14,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "prop",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_ironwake_loco",
+   "x": 2,
+   "y": 2,
+   "w": 40,
+   "h": 56,
+   "anchorX": 20,
+   "anchorY": 28,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "miniboss",
+    "s9",
+    "ground",
+    "ironwake"
+   ]
+  },
+  {
+   "id": "v8u_s9_ironwake_loco_wreck",
+   "x": 44,
+   "y": 2,
+   "w": 40,
+   "h": 56,
+   "anchorX": 20,
+   "anchorY": 28,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "miniboss",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_ironwake_armor",
+   "x": 222,
+   "y": 2,
+   "w": 34,
+   "h": 44,
+   "anchorX": 17,
+   "anchorY": 22,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "miniboss",
+    "s9",
+    "ground",
+    "ironwake"
+   ]
+  },
+  {
+   "id": "v8u_s9_ironwake_armor_wreck",
+   "x": 258,
+   "y": 2,
+   "w": 34,
+   "h": 44,
+   "anchorX": 17,
+   "anchorY": 22,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "miniboss",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_ironwake_flak",
+   "x": 294,
+   "y": 2,
+   "w": 34,
+   "h": 44,
+   "anchorX": 17,
+   "anchorY": 22,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "miniboss",
+    "s9",
+    "ground",
+    "ironwake"
+   ]
+  },
+  {
+   "id": "v8u_s9_ironwake_flak_wreck",
+   "x": 330,
+   "y": 2,
+   "w": 34,
+   "h": 44,
+   "anchorX": 17,
+   "anchorY": 22,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "miniboss",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_ironwake_cannon",
+   "x": 150,
+   "y": 2,
+   "w": 34,
+   "h": 48,
+   "anchorX": 17,
+   "anchorY": 24,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "miniboss",
+    "s9",
+    "ground",
+    "ironwake"
+   ]
+  },
+  {
+   "id": "v8u_s9_ironwake_cannon_wreck",
+   "x": 186,
+   "y": 2,
+   "w": 34,
+   "h": 48,
+   "anchorX": 17,
+   "anchorY": 24,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "miniboss",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s9_coupler",
+   "x": 242,
+   "y": 90,
+   "w": 14,
+   "h": 14,
+   "anchorX": 7,
+   "anchorY": 7,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "miniboss",
+    "s9",
+    "ground",
+    "ironwake"
+   ]
+  },
+  {
+   "id": "v8u_s9_coupler_wreck",
+   "x": 258,
+   "y": 90,
+   "w": 14,
+   "h": 14,
+   "anchorX": 7,
+   "anchorY": 7,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "miniboss",
+    "s9",
+    "ground",
+    "wreck"
+   ]
+  }
+ ]
+}
