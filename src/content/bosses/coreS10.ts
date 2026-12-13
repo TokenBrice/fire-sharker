@@ -1,15 +1,16 @@
 // Fire Sharker — Core Sector 10 boss table (per-sector split of the Core V2 barrel; the S10 lane owns this file in Waves 2–3).
 // Wave 2B (D-079 / D-080 / D-082 / D-084): rebuilt from scratch as the 3-FORM CRIMSON SOVEREIGN on Boss Rig v2 `forms[]`
 // (31,200 HP shared across three sequential HP pools; only the final form's core ends the fight):
-//   Form 0 (40 %) SCROLLING DREADNOUGHT FLAGSHIP — a 600 px three-section stratosphere flagship heaving bow-to-stern between
-//     a high pass (bow siege lance in reach) and a low pass (stern catapult nacelles on screen). Four shutter-cycled
-//     broadside batteries armor the Bridge Tower, the prow lance fires a T5-tightened fixed-south rail, and each nacelle
-//     catapults Royal Guards until it is shot out.
-//   Form 1 (35 %) PEELING AEGIS CORE — the carapace shatters into six orbiting Royal Prism satellites on a rotating
+//   Form 0 (36.9 %) SCROLLING DREADNOUGHT FLAGSHIP — a 600 px three-section stratosphere flagship heaving bow-to-stern between
+//     a low pass (bow siege lance in reach) and a high pass, root capped at 110 px so the bow never plunges onto the pilot's
+//     safe zone. Four broadside batteries glide fore-and-aft on articulated deck gun-tracks (never static mounts), shutter-cycle
+//     in diagonal pairs to armor the Bridge Tower and bridge two deck plasma arcs; the forward pair fences shots off the tower.
+//     The prow lance fires a T5-tightened fixed-south rail, and each nacelle catapults Royal Guards until it is shot out.
+//   Form 1 (35.3 %) PEELING AEGIS CORE — the carapace shatters into six orbiting Royal Prism satellites on a rotating
 //     hexagonal ring (60° spacing on a 73 x 28 px orbit). Adjacent prisms carry the six hex `tethers[]` edges (a rotating
 //     laser fence; breaking a prism snaps both of its edges) and ripple 2-hop refraction bursts around the ring, plus a
 //     Threat-4 extra refraction volley.
-//   Form 2 (25 %) SOVEREIGN ACE MECH — a rival ace on `duel_ai`: lagged strafe, telegraphed dashed feints, 20 t ×2 punish
+//   Form 2 (27.8 %) SOVEREIGN ACE MECH — a rival ace on `duel_ai`: lagged strafe, telegraphed dashed feints, 36 t ×3 punish
 //     windows, a 120° crescent blade sweep and bespoke MIRROR-SHOT volleys keyed to all five player planes. Two shot-blocking
 //     wing-fins orbit the ace behind a royal guard tether; break both for the clean punish windows.
 // Pure declarative integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
@@ -20,7 +21,7 @@ import {
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../../sim/constants';
-import type { BossDef, BossPartDef, BossPartId, BossTetherAttackDef, EnemyAttackDef } from '../types';
+import type { BossDef, BossPartDef, BossPartId, BossTrackPointDef, BossTetherAttackDef, EnemyAttackDef } from '../types';
 
 const FULL_FIELD_FX = 92_160;
 const FULL_COLUMN_FX = 69_120;
@@ -56,17 +57,19 @@ const FIN_IDS: readonly BossPartId[] = [FIN_L_ID, FIN_R_ID];
 
 /**
  * HP pool (`v07TtkEnvelope` pins S10 at 31_200 HP solo raw = 3_120_000 SubHp across every core and part, with a
- * 3.5 % bomb cap of 109_200): Form 0 40 % (1_248_000), Form 1 35 % (1_092_000), Form 2 25 % (780_000).
+ * 3.5 % bomb cap of 109_200): Form 0 36.9 % (1_152_000), Form 1 35.3 % (1_100_000), Form 2 27.8 % (868_000) — the
+ * finale's weight sits in the prism cage and the rival duel rather than the scrolling flagship.
  * `maxHpSub` stays the core-only pool (Σ cores) as on every Core boss.
  */
-const FLAGSHIP_CORE_HP_SUB = 540_000; // 5_400 HP
-const BROADSIDE_HP_SUB = 102_000; // 1_020 HP per battery
-const LANCE_HP_SUB = 168_000; // 1_680 HP
-const NACELLE_HP_SUB = 66_000; // 660 HP per pod
-const AEGIS_CORE_HP_SUB = 432_000; // 4_320 HP
-const PRISM_HP_SUB = 110_000; // 1_100 HP per satellite
-const ACE_CORE_HP_SUB = 570_000; // 5_700 HP
-const FIN_HP_SUB = 105_000; // 1_050 HP per wing-fin
+const FLAGSHIP_CORE_HP_SUB = 330_000; // 3_300 HP
+const LANCE_HP_SUB = 100_000; // 1_000 HP
+const FORE_BROADSIDE_HP_SUB = 110_000; // 1_100 HP per forward battery
+const AFT_BROADSIDE_HP_SUB = 120_000; // 1_200 HP per aft battery
+const NACELLE_HP_SUB = 131_000; // 1_310 HP per pod
+const AEGIS_CORE_HP_SUB = 452_000; // 4_520 HP
+const PRISM_HP_SUB = 108_000; // 1_080 HP per satellite
+const ACE_CORE_HP_SUB = 590_000; // 5_900 HP
+const FIN_HP_SUB = 139_000; // 1_390 HP per wing-fin
 
 /** D-084 T5: the prow rail telegraph tightens to 60 % from Threat 5 (never below the 24 t sim floor). */
 const T5_TELEGRAPH = { bps: 6_000 } as const;
@@ -134,25 +137,73 @@ const BREAK_SHARD_STAR: EnemyAttackDef = {
 /* Form 0 — parts                                                      */
 /* ------------------------------------------------------------------ */
 
-/** Broadside battery on a locked turret socket; the diagonal pairs shutter-cycle as armor groups A / B. */
-function broadside(id: BossPartId, offsetXFx: number, offsetYFx: number, firstShotDelayTicks: number): BossPartDef {
+/** Barbette column x (the flank gun-tracks ride the deck shoulders at ±54 px, matching the drawn barbettes). */
+const GUN_TRACK_X_FX = 13_824;
+/**
+ * Articulated deck gun-tracks (relative to the flagship root): each battery glides fore-and-aft along its own
+ * 48 px rail and ping-pongs at 0.75 px/t. The rail centres are the locked barbette sockets — fore pair y +42 px
+ * (FL / FR), aft pair y -39 px (RL / RR) — and `trackOffsetFx` parks each battery on that socket at phase start.
+ */
+const FORE_RAIL: readonly BossTrackPointDef[] = [{ xFx: -GUN_TRACK_X_FX, yFx: 4_608 }, { xFx: -GUN_TRACK_X_FX, yFx: 16_896 }];
+const AFT_RAIL: readonly BossTrackPointDef[] = [{ xFx: -GUN_TRACK_X_FX, yFx: -16_896 }, { xFx: -GUN_TRACK_X_FX, yFx: -3_072 }];
+const RAIL_SPEED_FX = 192;
+const FORE_SOCKET_OFFSET_FX = 6_144; // 18 -> 42 px
+const AFT_SOCKET_OFFSET_FX = 6_912; // -66 -> -39 px
+
+/**
+ * Broadside battery on an articulated deck rail (the port column glides fore, the starboard column aft, so the
+ * deck visibly breathes). The diagonal pairs shutter-cycle as armor groups A / B; the forward pair also fences
+ * shots off the Bridge Tower until it is broken.
+ */
+function broadside(
+  id: BossPartId,
+  offsetXFx: number,
+  offsetYFx: number,
+  firstShotDelayTicks: number,
+  rail: readonly BossTrackPointDef[],
+  trackOffsetFx: number,
+  speedFx: number,
+  maxHpSub: number,
+  blocksShots: boolean,
+): BossPartDef {
+  const starboard = offsetXFx > 0;
   return {
-    id, role: 'turret', armorGroup: 0, activeFromPhase: 0, maxHpSub: BROADSIDE_HP_SUB, armorBps: 0,
+    id, role: 'turret', armorGroup: 0, activeFromPhase: 0, maxHpSub, armorBps: 0,
     hitboxRadiusFx: 4_608, offsetXFx, offsetYFx, contactDamageSub: 200,
-    scoreReward: 3, capacitorValue: 30_000,
+    scoreReward: 3, capacitorValue: 30_000, blocksShots,
+    pose: {
+      kind: 'track_path', offsetXFx: 0, offsetYFx: 0,
+      points: starboard ? rail.map((p) => ({ xFx: -p.xFx, yFx: p.yFx })) : rail,
+      speedFx, trackOffsetFx, oscillate: true,
+    },
     attacks: [{ ...BROADSIDE_FAN, firstShotDelayTicks }],
     onBreakRevenge: { minThreatRank: 3, attack: BREAK_SHRAPNEL_RING },
   };
 }
 
+/**
+ * Nacelle socket (±76 px, -96 px): the stern pods ride the stern / mid-deck seam so both stay on screen through
+ * the whole heave (y 14 px at the low pass) instead of hanging off the top edge.
+ */
+const NACELLE_SOCKET_Y_FX = -24_576;
+
 /** Armored catapult nacelle: launches Royal Guards from the flight deck while it lives. */
 function nacelle(id: BossPartId, offsetXFx: number): BossPartDef {
   return {
     id, role: 'hardpoint', armorGroup: 0, activeFromPhase: 0, maxHpSub: NACELLE_HP_SUB, armorBps: 0,
-    hitboxRadiusFx: 4_608, offsetXFx, offsetYFx: -38_912, contactDamageSub: 200,
+    hitboxRadiusFx: 4_608, offsetXFx, offsetYFx: NACELLE_SOCKET_Y_FX, contactDamageSub: 200,
     scoreReward: 3, capacitorValue: 28_000,
     attacks: [],
     onBreakRevenge: { minThreatRank: 3, attack: BREAK_SHRAPNEL_RING },
+  };
+}
+
+/** Form 0 deck plasma arc: each broadside pair is linked across the deck while both its batteries stand (T5 tightens 48 t -> 24 t). */
+function deckArc(partAId: BossPartId, partBId: BossPartId, cooldownTicks: number): BossTetherAttackDef {
+  return {
+    partAId, partBId, damageSub: 150, widthFx: 1_280,
+    telegraphTicks: 48, durationTicks: 60, cooldownTicks,
+    threatTelegraph: { deltaTicks: 24 },
   };
 }
 
@@ -236,18 +287,18 @@ function hexEdge(partAId: BossPartId, partBId: BossPartId, cooldownTicks: number
 /* Form 2 — Sovereign Ace Mech (`duel_ai`)                             */
 /* ------------------------------------------------------------------ */
 
-/** Ace chin gun: a light 3-needle fan that always lands mid-strafe (100 t into every 272 t duel cycle). */
+/** Ace chin gun: a light 3-needle fan that always lands mid-strafe (100 t into every 288 t duel cycle). */
 const ACE_CHIN_GUN: EnemyAttackDef = {
-  pattern: 'aimed', cooldownTicks: 272, firstShotDelayTicks: 100, rangeFx: FULL_FIELD_FX,
+  pattern: 'aimed', cooldownTicks: 288, firstShotDelayTicks: 100, rangeFx: FULL_FIELD_FX,
   bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
   bulletCount: 3, spreadAng: 40, bulletRadiusFx: 384, grazeEligible: true,
 };
 
 /** Crescent reach: the claw is a sword, not a rail — it only threatens the pilot inside 100 px of the slash point. */
 const ACE_SLASH_REACH_FX = 25_600;
-/** Duel clock: STRAFE 150 t + TELEGRAPH 42 t + DASH 24 t + PUNISH 20 t = the finisher lands on tick 236, then every 272 t. */
-const DUEL_CYCLE_TICKS = 272;
-const DUEL_FINISHER_TICK = 236;
+/** Duel clock: STRAFE 150 t + TELEGRAPH 42 t + DASH 24 t + PUNISH 36 t = the finisher lands on tick 252, then every 288 t (36 t crescent hold). */
+const DUEL_CYCLE_TICKS = 288;
+const DUEL_FINISHER_TICK = 252;
 
 /**
  * DUEL CRESCENT: a triple-blade claw (3 blades 32° apart) that starts 170° counter-clockwise of the target and sweeps
@@ -359,7 +410,7 @@ function fin(id: BossPartId, offsetXFx: number, startAng: 0 | 512): BossPartDef 
 export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
   id: 'boss_s10_crimson_sovereign',
   layer: 'air',
-  maxHpSub: 1_542_000, // core-only pool: 5_400 (Bridge Tower) + 4_320 (Aegis Core) + 5_700 (Sovereign Ace)
+  maxHpSub: 1_372_000, // core-only pool: 3_300 (Bridge Tower) + 4_520 (Aegis Core) + 5_900 (Sovereign Ace)
   coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
   coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
   timeoutTicks: 7_200, // (12, 110) s TTK ceiling (D-082): 120 s hard stop
@@ -371,7 +422,7 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
   // No root hull box: every section owns its own contact circle (Bridge Tower r 17 px, Aegis Core r 13 px, Ace r 16 px),
   // so a Torch pilot holding the nacelle standoff line (root + 12 px) never scrapes an invisible center fuselage.
   entrySpeedFx: 384,
-  hoverYFx: 27_136, // 106 px entry line (Form 1 patrol line): the prism ring tops out at 78 px
+  hoverYFx: 28_160, // 110 px entry / low-pass ceiling: the bow never heaves past y 410 px into the pilot's safe zone
   contactDamageSub: 300,
   parts: [
     /* ---- Form 0: Scrolling Dreadnought Flagship ---- */
@@ -382,10 +433,10 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
       scoreReward: 12, capacitorValue: 90_000,
       attacks: [],
     },
-    broadside(BROADSIDE_FL, -13_824, 10_752, 120),
-    broadside(BROADSIDE_FR, 13_824, 10_752, 195),
-    broadside(BROADSIDE_RL, -13_824, -10_752, 157),
-    broadside(BROADSIDE_RR, 13_824, -10_752, 232),
+    broadside(BROADSIDE_FL, -13_824, 10_752, 120, FORE_RAIL, FORE_SOCKET_OFFSET_FX, RAIL_SPEED_FX, FORE_BROADSIDE_HP_SUB, true),
+    broadside(BROADSIDE_FR, 13_824, 10_752, 195, FORE_RAIL, FORE_SOCKET_OFFSET_FX, -RAIL_SPEED_FX, FORE_BROADSIDE_HP_SUB, true),
+    broadside(BROADSIDE_RL, -13_824, -9_984, 157, AFT_RAIL, AFT_SOCKET_OFFSET_FX, RAIL_SPEED_FX, AFT_BROADSIDE_HP_SUB, false),
+    broadside(BROADSIDE_RR, 13_824, -9_984, 232, AFT_RAIL, AFT_SOCKET_OFFSET_FX, -RAIL_SPEED_FX, AFT_BROADSIDE_HP_SUB, false),
     {
       // Prow Siege Lance: the bow mount at +148 px, closest to the pilot.
       id: PROW_LANCE_ID, role: 'hardpoint', armorGroup: 0, activeFromPhase: 0, maxHpSub: LANCE_HP_SUB, armorBps: 0,
@@ -423,16 +474,18 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
   ],
   phases: [
     {
-      // Form 0 (phaseStart 0): Scroll Pass — the flagship heaves between a high pass (bow lance at 236 px, in every
-      // pilot's reach) and a low pass (stern nacelles on screen at 14 px) at 1 px/t, so the deck is stripped bow-to-stern.
+      // Form 0 (phaseStart 0): Scroll Pass — the flagship heaves between a low pass (bow lance at 258 px, in every
+      // pilot's reach) and a high pass (bow lance at 204 px; the stern nacelles sit at -40 px), at 1 px/t, so the
+      // deck is stripped bow-to-stern. The root never comes down past 110 px: the 300 px bow section bottoms out
+      // at 410 px instead of plunging to 466 px over the pilot's safe zone.
       hpThresholdBps: 10_000,
       motion: {
         kind: 'waypoints',
         points: [
-          { xFx: 34_560, yFx: 42_496, dwellTicks: 150 }, // (135, 166) low pass
-          { xFx: 35_840, yFx: 22_528, dwellTicks: 180 }, // (140, 88) high pass
-          { xFx: 33_280, yFx: 42_496, dwellTicks: 150 }, // (130, 166) low pass
-          { xFx: 34_560, yFx: 22_528, dwellTicks: 180 }, // (135, 88) high pass
+          { xFx: 34_560, yFx: 28_160, dwellTicks: 150 }, // (135, 110) low pass
+          { xFx: 35_840, yFx: 14_336, dwellTicks: 180 }, // (140, 56) high pass
+          { xFx: 33_280, yFx: 28_160, dwellTicks: 150 }, // (130, 110) low pass
+          { xFx: 34_560, yFx: 14_336, dwellTicks: 180 }, // (135, 56) high pass
         ],
         speedFx: 256,
       },
@@ -441,6 +494,12 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
       coreAttacks: [BRIDGE_CURTAIN, BRIDGE_LANCE_FAN],
       activePartIds: FORM0_HARDPOINT_IDS,
       spawnEvents: [],
+      // Deck plasma arcs: each broadside pair is bridged across the deck while both batteries stand, so every
+      // broken battery snaps its arc (the forward pair is also the shot fence over the Bridge Tower).
+      tethers: [
+        deckArc(BROADSIDE_FL, BROADSIDE_FR, 300),
+        deckArc(BROADSIDE_RL, BROADSIDE_RR, 360),
+      ],
       // Flight-deck catapults: each nacelle launches a Royal Guard every 5 s until it is shot out.
       summons: [
         { enemyId: 'enemy_sovereign_royal_guard', count: 1, path: 'dive', hpScaleBps: 10_000,
@@ -474,7 +533,8 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
     },
     {
       // Form 2 (phaseStart 2): Sovereign Duel — the ace shadows the pilot's position 24 t ago, then telegraphed dashes
-      // (every 3rd a 33.75° feint), a 20 t x2 punish window, the crescent claw + mirror shot, and back to the strafe.
+      // (every 3rd a 33.75° feint), a 36 t ×3 punish window (bait the feint and the payoff is a third of a form),
+      // the crescent claw + mirror shot, and back to the strafe.
       hpThresholdBps: 3_000,
       coreAttacks: [],
       activePartIds: FIN_IDS,
@@ -490,8 +550,8 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
         dashTicks: 24, // 96 px along the locked line: the slash point lands ~90 px short of a mid-field pilot
         feintEvery: 3,
         feintAngleAng: 96,
-        punishTicks: 20,
-        punishDamageMult: 2,
+        punishTicks: 36,
+        punishDamageMult: 3,
         crescent: ACE_CRESCENT,
         mirrorShots: {
           wpn_spread: MIRROR_SPREAD,
@@ -519,10 +579,10 @@ export const BOSS_S10_CRIMSON_SOVEREIGN: BossDef = {
     signature: 'three_form_dreadnought_prism_rival_duel',
     silhouetteShifts: ['form_swap', 'shed_armor'],
     consequences: {
-      [BROADSIDE_FL]: ['armor_shell', 'guard'],
-      [BROADSIDE_FR]: ['armor_shell', 'guard'],
-      [BROADSIDE_RL]: ['armor_shell', 'guard'],
-      [BROADSIDE_RR]: ['armor_shell', 'guard'],
+      [BROADSIDE_FL]: ['armor_shell', 'guard', 'tether', 'shot_block'],
+      [BROADSIDE_FR]: ['armor_shell', 'guard', 'tether', 'shot_block'],
+      [BROADSIDE_RL]: ['armor_shell', 'guard', 'tether'],
+      [BROADSIDE_RR]: ['armor_shell', 'guard', 'tether'],
       [PROW_LANCE_ID]: ['spotlight', 'guard'],
       [NACELLE_L_ID]: ['summon', 'guard'],
       [NACELLE_R_ID]: ['summon', 'guard'],

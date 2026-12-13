@@ -37,7 +37,7 @@ export const CORE_S10_ENEMIES = {
   /**
    * Crimson elite lancer. Swoops across the stratosphere on fast dash / weave splines and throws a boomerang
    * lance: ~176 px out at medium speed, then straight home to the launch point (it retires on arrival), so the
-   * lane it left is threatened twice. T4+ adds a 5-way needle burst on a second clock.
+   * lane it left is threatened twice. T4+ adds a tight 3-way needle burst on a second clock.
    */
   enemy_sovereign_royal_guard: {
     id: 'enemy_sovereign_royal_guard', layer: 'air', maxHpSub: 11_000, armorBps: 1_000,
@@ -48,10 +48,10 @@ export const CORE_S10_ENEMIES = {
       { pattern: 'aimed', cooldownTicks: 300, firstShotDelayTicks: 24, rangeFx: 92_160,
         bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_MED_FX,
         bulletCount: 1, spreadAng: 0, bulletRadiusFx: 640, grazeEligible: true, returnAfterTicks: 84 },
-      // D-084 T4: the wing pairs add a fast 5-way burst between lances.
+      // D-084 T4: the wing pairs add a fast 3-way burst between lances (a 5-way fan overdosed the T5 flight lines).
       { pattern: 'aimed', cooldownTicks: 210, firstShotDelayTicks: 110, rangeFx: 92_160,
         bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
-        bulletCount: 5, spreadAng: 128, bulletRadiusFx: 448, grazeEligible: true, minThreatRank: 4 },
+        bulletCount: 3, spreadAng: 96, bulletRadiusFx: 448, grazeEligible: true, minThreatRank: 4 },
     ],
   },
   /**
@@ -159,7 +159,7 @@ export const CORE_S10_ENEMIES = {
   },
   /**
    * Massive dorsal battleship turret. Shutter-armored like the silo (120 t closed / 150 t open): each open
-   * window fires one telegraphed dorsal rail sweep across the deck, then an aimed 5-shell cluster. T5 tightens
+   * window fires one telegraphed dorsal rail sweep across the deck, then an aimed 4-shell cluster. T5 tightens
    * the sweep telegraph to the 24 t floor; T4+ adds a canister curtain late in the window.
    */
   enemy_deck_supercannon: {
