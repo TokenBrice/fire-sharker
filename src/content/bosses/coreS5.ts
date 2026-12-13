@@ -1,0 +1,247 @@
+// Fire Sharker — Core Sector 5 boss table (per-sector split of the Core V2 barrel; one file per sector).
+// Split verbatim from `src/content/bosses/coreS1toS6.ts` (Core V2 Wave 0, D-079/D-080) so no two lanes ever share a file.
+// Pure declarative integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
+import {
+  BOSS_CORE_ARMOR_MULT_BPS,
+  COOP_BOSS_HP_SCALE_BPS,
+  ENEMY_BULLET_MED_FX,
+  ENEMY_BULLET_SLOW_FX,
+} from '../../sim/constants';
+import type { BossDef } from '../types';
+
+/* ------------------------------------------------------------------ */
+/* Sector 5 Boss: Cryo-Carrier Vanguard (20,400 HP, Cryo & Wind)      */
+/* ------------------------------------------------------------------ */
+export const BOSS_S5_CRYO_CARRIER: BossDef = {
+  id: 'boss_s5_cryo_carrier',
+  layer: 'ground',
+  maxHpSub: 1_160_000,
+  coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
+  coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
+  timeoutTicks: 7_200,
+  bombDamageCapSub: 71_400,
+  extendOnDefeat: false,
+  motion: {
+    kind: 'waypoints',
+    // Constrain boss.x strictly inside [129, 141] px (33_024..36_096 fx) and y inside [78, 122] px
+    // (19_968..31_232 fx) so twin treads cleanly straddle S5's central glacial crevasse at ALL ticks.
+    points: [
+      { xFx: 34_560, yFx: 23_040, dwellTicks: 150 },
+      { xFx: 33_024, yFx: 20_480, dwellTicks: 150 },
+      { xFx: 34_560, yFx: 27_648, dwellTicks: 150 },
+      { xFx: 36_096, yFx: 20_480, dwellTicks: 150 },
+    ],
+    speedFx: 192,
+  },
+  phaseTrigger: 'core_hp',
+  entrySpeedFx: 384,
+  hoverYFx: 23_040,
+  contactDamageSub: 300,
+  parts: [
+    {
+      id: 'boss_s5_cryo_carrier_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 140_000, armorBps: 0,
+      hitboxRadiusFx: 2_816, offsetXFx: -8_704, offsetYFx: 4_608, contactDamageSub: 200,
+      scoreReward: 2, capacitorValue: 30_000,
+      attacks: [
+        { pattern: 'aimed', cooldownTicks: 155, firstShotDelayTicks: 140, rangeFx: 92_160,
+          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+          bulletCount: 3, spreadAng: 48, bulletRadiusFx: 448, grazeEligible: true },
+      ],
+    },
+    {
+      id: 'boss_s5_cryo_carrier_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 140_000, armorBps: 0,
+      hitboxRadiusFx: 2_816, offsetXFx: 8_704, offsetYFx: 4_608, contactDamageSub: 200,
+      scoreReward: 2, capacitorValue: 30_000,
+      attacks: [
+        { pattern: 'aimed', cooldownTicks: 165, firstShotDelayTicks: 200, rangeFx: 92_160,
+          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+          bulletCount: 3, spreadAng: 48, bulletRadiusFx: 448, grazeEligible: true },
+      ],
+    },
+    {
+      id: 'boss_s5_cryo_carrier_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 140_000, armorBps: 0,
+      hitboxRadiusFx: 2_816, offsetXFx: -8_704, offsetYFx: -4_608, contactDamageSub: 200,
+      scoreReward: 2, capacitorValue: 30_000,
+      attacks: [
+        { pattern: 'curtain', cooldownTicks: 185, firstShotDelayTicks: 260, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+          bulletCount: 4, spreadAng: 176, bulletRadiusFx: 512, grazeEligible: true },
+      ],
+    },
+    {
+      id: 'boss_s5_cryo_carrier_turret_rr', role: 'turret', armorGroup: 0, maxHpSub: 140_000, armorBps: 0,
+      hitboxRadiusFx: 2_816, offsetXFx: 8_704, offsetYFx: -4_608, contactDamageSub: 200,
+      scoreReward: 2, capacitorValue: 30_000,
+      attacks: [
+        { pattern: 'curtain', cooldownTicks: 185, firstShotDelayTicks: 320, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+          bulletCount: 4, spreadAng: 176, bulletRadiusFx: 512, grazeEligible: true },
+      ],
+    },
+    // Cryo Pylons project non-lethal telegraphed cryo_zone fields (destroying pylons drops active zones 3 -> 1).
+    {
+      id: 'boss_s5_cryo_carrier_pylon_l', role: 'hardpoint', armorGroup: 0, maxHpSub: 160_000, armorBps: 0,
+      hitboxRadiusFx: 2_304, offsetXFx: -4_608, offsetYFx: -5_632, contactDamageSub: 150,
+      scoreReward: 2, capacitorValue: 22_000,
+      attacks: [
+        { pattern: 'curtain', cooldownTicks: 210, firstShotDelayTicks: 80, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 0, bulletSpeedFx: 0,
+          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 768, grazeEligible: false,
+          zoneKind: 'cryo_zone', zoneShape: 'circle', zoneRadiusFx: 9_216,
+          zoneTelegraphTicks: 48, zoneDurationTicks: 180 },
+      ],
+    },
+    {
+      id: 'boss_s5_cryo_carrier_pylon_r', role: 'hardpoint', armorGroup: 0, maxHpSub: 160_000, armorBps: 0,
+      hitboxRadiusFx: 2_304, offsetXFx: 4_608, offsetYFx: -5_632, contactDamageSub: 150,
+      scoreReward: 2, capacitorValue: 22_000,
+      attacks: [
+        { pattern: 'curtain', cooldownTicks: 210, firstShotDelayTicks: 140, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 0, bulletSpeedFx: 0,
+          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 768, grazeEligible: false,
+          zoneKind: 'cryo_zone', zoneShape: 'circle', zoneRadiusFx: 9_216,
+          zoneTelegraphTicks: 48, zoneDurationTicks: 180 },
+      ],
+    },
+    {
+      id: 'boss_s5_cryo_carrier_core', role: 'core', armorGroup: 0, maxHpSub: 1_160_000, armorBps: 0,
+      hitboxRadiusFx: 4_096, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
+      scoreReward: 18, capacitorValue: 80_000,
+      attacks: [],
+    },
+  ],
+  phases: [
+    {
+      hpThresholdBps: 10_000,
+      coreAttacks: [
+        { pattern: 'curtain', cooldownTicks: 240, firstShotDelayTicks: 110, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 0, bulletSpeedFx: 0,
+          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 768, grazeEligible: false,
+          zoneKind: 'cryo_zone', zoneShape: 'circle', zoneRadiusFx: 9_216,
+          zoneTelegraphTicks: 48, zoneDurationTicks: 180 },
+        { pattern: 'radial', cooldownTicks: 175, firstShotDelayTicks: 135, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+          bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 512, grazeEligible: true },
+      ],
+      activePartIds: [
+        'boss_s5_cryo_carrier_turret_fl',
+        'boss_s5_cryo_carrier_turret_fr',
+        'boss_s5_cryo_carrier_turret_rl',
+        'boss_s5_cryo_carrier_turret_rr',
+        'boss_s5_cryo_carrier_pylon_l',
+        'boss_s5_cryo_carrier_pylon_r',
+      ],
+      spawnEvents: [
+        { atTick: 600, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 40,
+          xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+          path: 'ace_loop', coopOnly: true },
+      ],
+    },
+    {
+      hpThresholdBps: 6_500,
+      windEvent: {
+        intervalTicks: 300,
+        telegraphTicks: 48,
+        durationTicks: 150,
+        forceFx: 90,
+        alternating: true,
+      },
+      coreAttacks: [
+        { pattern: 'curtain', cooldownTicks: 225, firstShotDelayTicks: 80, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 0, bulletSpeedFx: 0,
+          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 768, grazeEligible: false,
+          zoneKind: 'cryo_zone', zoneShape: 'circle', zoneRadiusFx: 9_216,
+          zoneTelegraphTicks: 48, zoneDurationTicks: 180 },
+        // Launched braking Cryo-Mines (stopping near y ≈ 190 px).
+        { pattern: 'curtain', cooldownTicks: 210, firstShotDelayTicks: 100, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+          bulletCount: 3, spreadAng: 144, bulletRadiusFx: 768, grazeEligible: true,
+          ordnanceKind: 'mine', brakeAfterTicks: 58 },
+        { pattern: 'curtain', cooldownTicks: 165, firstShotDelayTicks: 65, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+          bulletCount: 7, spreadAng: 256, bulletRadiusFx: 512, grazeEligible: true },
+        { pattern: 'spiral', cooldownTicks: 58, firstShotDelayTicks: 120, rangeFx: 92_160,
+          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+          bulletCount: 4, spreadAng: 256, bulletRadiusFx: 448, grazeEligible: true },
+      ],
+      activePartIds: [
+        'boss_s5_cryo_carrier_turret_fl',
+        'boss_s5_cryo_carrier_turret_fr',
+        'boss_s5_cryo_carrier_turret_rl',
+        'boss_s5_cryo_carrier_turret_rr',
+        'boss_s5_cryo_carrier_pylon_l',
+        'boss_s5_cryo_carrier_pylon_r',
+      ],
+      spawnEvents: [
+        { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+          xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
+          path: 'hover_then_leave', guaranteedDrop: 'power' },
+        { atTick: 120, enemyId: 'enemy_cryo_mine_drone', count: 1, spacingTicks: 0,
+          xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 3_072, hpScaleBps: 10_000,
+          path: 'strafe_h' },
+        { atTick: 320, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 35,
+          xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+          path: 'ace_loop', minThreatRank: 1 },
+      ],
+    },
+    {
+      hpThresholdBps: 3_000,
+      windEvent: {
+        intervalTicks: 270,
+        telegraphTicks: 48,
+        durationTicks: 150,
+        forceFx: 90,
+        alternating: true,
+      },
+      coreAttacks: [
+        { pattern: 'curtain', cooldownTicks: 210, firstShotDelayTicks: 60, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 0, bulletSpeedFx: 0,
+          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 768, grazeEligible: false,
+          zoneKind: 'cryo_zone', zoneShape: 'circle', zoneRadiusFx: 9_216,
+          zoneTelegraphTicks: 48, zoneDurationTicks: 180 },
+        { pattern: 'curtain', cooldownTicks: 195, firstShotDelayTicks: 85, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+          bulletCount: 4, spreadAng: 176, bulletRadiusFx: 768, grazeEligible: true,
+          ordnanceKind: 'mine', brakeAfterTicks: 58 },
+        { pattern: 'radial', cooldownTicks: 150, firstShotDelayTicks: 60, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+          bulletCount: 10, spreadAng: 1_024, bulletRadiusFx: 512, grazeEligible: true },
+        { pattern: 'spiral', cooldownTicks: 48, firstShotDelayTicks: 95, rangeFx: 92_160,
+          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+          bulletCount: 5, spreadAng: 204, bulletRadiusFx: 448, grazeEligible: true },
+      ],
+      activePartIds: [
+        'boss_s5_cryo_carrier_turret_fl',
+        'boss_s5_cryo_carrier_turret_fr',
+        'boss_s5_cryo_carrier_turret_rl',
+        'boss_s5_cryo_carrier_turret_rr',
+        'boss_s5_cryo_carrier_pylon_l',
+        'boss_s5_cryo_carrier_pylon_r',
+      ],
+      spawnEvents: [
+        { atTick: 120, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 30,
+          xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+          path: 'ace_loop' },
+        { atTick: 420, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 40,
+          xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
+          path: 'ace_loop', coopOnly: true },
+      ],
+    },
+  ],
+  pointBlankHazard: {
+    triggerRadiusFx: 9_728,
+    warningRadiusFx: 9_728,
+    burnRadiusFx: 6_144,
+    warningTicks: 45,
+    burnTicks: 30,
+    orbCount: 8,
+    orbDamageSub: 100,
+    orbSpeedFx: 512,
+    cooldownTicks: 120,
+    grazeEligible: false,
+  },
+  scoreReward: 18,
+  timeoutScoreReward: 9,
+  fullDismantleBonusScore: 10,
+  phaseAddScoreCap: 6,
+};
