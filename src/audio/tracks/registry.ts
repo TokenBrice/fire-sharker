@@ -98,7 +98,7 @@ const BOSS_TRACK_MAP: Readonly<Record<string, TrackId>> = {
   boss_s4_twin_leviathan: 'bgm_boss_act',
   boss_s5_cryo_carrier: 'bgm_boss1',
   boss_s6_otakebi: 'bgm_boss_otakebi',
-  boss_s7_magma_behemoth: 'bgm_boss1',
+  boss_s7_magma_behemoth: 'bgm_boss_act',
   boss_s8_storm_kraken: 'bgm_boss_act',
   boss_s9_aegis_monolith: 'bgm_boss_otakebi',
   boss_s10_crimson_sovereign: 'bgm_boss_sovereign',

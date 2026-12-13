@@ -456,167 +456,437 @@ export const BGM_BOSS_OTAKEBI: TrackData = {
 
 // ===========================================================================
 // bgm_boss_sovereign — "Crimson Sovereign" (Sector 10 Final Boss concerto)
+//   170 BPM in 4/4, G harmonic minor (G A Bb C D Eb F#, Neapolitan Ab in Mov A).
+//   4-bar dramatic fanfare intro → 3-Movement 32-bar loop (45.2 s):
+//   - Movement A (8b Assault, Gm): chromatic thrash bass (Gm Ab Gm F#dim | Gm Cm Eb D),
+//     angular 16th shred motif with breathing rests, double-kick thrash drums.
+//   - Movement B (8b Cathedral, Eb → D): half-time gothic cathedral toll (`organ_sovereign`
+//     + `brass_fanfare` fugato counterpoint over half-time timpani/anvil + pedal bass).
+//   - Movement C (16b Coronation Shred): blistering 16th-note twin-lead neoclassical duel
+//     (`lead_shred` + `synth_brass_edge` trading 2-bar solos then uniting in 3rds/6ths
+//     bars 13–16) over double-kick blitz + tom cascades on bars 8 & 16.
 // ===========================================================================
 
-/** D harmonic minor pitch classes (D E F G A Bb C C#). */
-const SOVEREIGN_PC: ReadonlySet<number> = new Set([2, 4, 5, 7, 9, 10, 0, 1]);
+type SovereignRoot = 'G' | 'Ab' | 'F#dim' | 'C' | 'Eb' | 'D';
 
-function sovereignNote(midi: number): string {
-  for (let d = 0; d < 6; d++) {
-    if (SOVEREIGN_PC.has(((midi + d) % 12 + 12) % 12)) return n(midi + d);
-    if (SOVEREIGN_PC.has(((midi - d) % 12 + 12) % 12)) return n(midi - d);
-  }
-  return n(midi);
+interface SovereignChord {
+  readonly bassLo: string;
+  readonly bassHi: string;
+  readonly bass5: string;
+  readonly bass3: string;
+  readonly stab: string;
+  readonly stab5: string;
+  readonly pad: string;
+  readonly bell: readonly [string, string, string, string];
 }
 
-/** Blistering double-time sovereign bass. */
-function sovereignChug(root: string): string {
-  const b = bassLo(root);
-  const [lo, hi, fifth, low] = [n(b), n(b + 12), sovereignNote(b + 7), sovereignNote(b - 2)];
-  return `${lo}! ${lo} ${lo} ${hi} ${lo} ${lo} ${fifth} ${lo} ${lo}! ${lo} ${hi} ${lo} ${fifth} ${low} ${lo} ${lo}`;
+/** Explicit G harmonic minor (+ Neapolitan Ab) chord tones — zero snapping clashes. */
+const SOV_CHORDS: Readonly<Record<SovereignRoot, SovereignChord>> = {
+  G: {
+    bassLo: 'G1',
+    bassHi: 'G2',
+    bass5: 'D2',
+    bass3: 'Bb1',
+    stab: 'G3',
+    stab5: 'D4',
+    pad: 'G3',
+    bell: ['G4', 'Bb4', 'D5', 'G5'],
+  },
+  Ab: {
+    bassLo: 'Ab1',
+    bassHi: 'Ab2',
+    bass5: 'Eb2',
+    bass3: 'C2',
+    stab: 'Ab3',
+    stab5: 'Eb4',
+    pad: 'Ab3',
+    bell: ['Ab4', 'C5', 'Eb5', 'Ab5'],
+  },
+  'F#dim': {
+    bassLo: 'F#1',
+    bassHi: 'F#2',
+    bass5: 'C2',
+    bass3: 'A1',
+    stab: 'F#3',
+    stab5: 'C4',
+    pad: 'F#3',
+    bell: ['F#4', 'A4', 'C5', 'Eb5'],
+  },
+  C: {
+    bassLo: 'C2',
+    bassHi: 'C3',
+    bass5: 'G2',
+    bass3: 'Eb2',
+    stab: 'C4',
+    stab5: 'G4',
+    pad: 'C4',
+    bell: ['C5', 'Eb5', 'G5', 'C6'],
+  },
+  Eb: {
+    bassLo: 'Eb2',
+    bassHi: 'Eb3',
+    bass5: 'Bb2',
+    bass3: 'G2',
+    stab: 'Eb4',
+    stab5: 'Bb4',
+    pad: 'Eb4',
+    bell: ['Eb5', 'G5', 'Bb5', 'Eb6'],
+  },
+  D: {
+    bassLo: 'D2',
+    bassHi: 'D3',
+    bass5: 'A2',
+    bass3: 'F#2',
+    stab: 'D4',
+    stab5: 'A4',
+    pad: 'D4',
+    bell: ['D5', 'F#5', 'A5', 'D6'],
+  },
+};
+
+/** Syncopated 16th chromatic thrash bass (Movement A). */
+function sovThrashBass(root: SovereignRoot): string {
+  const c = SOV_CHORDS[root];
+  return `${c.bassLo}! ${c.bassLo} . ${c.bassHi} ${c.bassLo} . ${c.bass5} ${c.bassLo} ${c.bassLo}! . ${c.bassHi} ${c.bassLo} ${c.bass5} ${c.bass3} ${c.bassLo} .`;
+}
+
+/** Cathedral pedal bass (Movement B half-time toll). */
+function sovCathedralBass(root: SovereignRoot): string {
+  const c = SOV_CHORDS[root];
+  return `${c.bassLo}! - - - - - . . ${c.bass5} - - . ${c.bassHi} - . .`;
+}
+
+/** Coronation 16th double-time blitz bass (Movement C). */
+function sovBlitzBass(root: SovereignRoot): string {
+  const c = SOV_CHORDS[root];
+  return `${c.bassLo}! ${c.bassLo} ${c.bassLo} ${c.bassHi} ${c.bassLo} ${c.bassLo} ${c.bass5} ${c.bassLo} ${c.bassLo}! ${c.bassLo} ${c.bassHi} ${c.bassLo} ${c.bass5} ${c.bass3} ${c.bassLo} ${c.bassHi}`;
 }
 
 /** Sovereign cadence brake bar. */
-function sovereignBrake(root: string): string {
-  const b = bassLo(root);
-  const [lo, hi, fifth, low] = [n(b), n(b + 12), sovereignNote(b + 7), sovereignNote(b - 2)];
-  return `${lo}! . ${hi} . ${fifth} . ${low} . ${lo} ${lo} ${fifth} ${hi} ${lo} - ${lo} -`;
+function sovBrakeBass(root: SovereignRoot): string {
+  const c = SOV_CHORDS[root];
+  return `${c.bassLo}! . ${c.bassHi} . ${c.bass5} . ${c.bass3} . ${c.bassLo} ${c.bassLo} ${c.bass5} ${c.bassHi} ${c.bassLo}! - - .`;
 }
+
+/** Syncopated brass stab for Movement A. */
+const sovBrassStab = (root: SovereignRoot): string => {
+  const c = SOV_CHORDS[root];
+  return `${c.stab}! - . . . . . . . ${c.stab5} - . . ${c.stab}! - .`;
+};
+
+/** Whole-bar shimmer pad for Movement B. */
+const sovPad = (root: SovereignRoot): string => `${SOV_CHORDS[root].pad} - - - - - - - - - - - - - - -`;
+
+/** Neoclassical 16th crystal bell arpeggio for Movement C. */
+function sovBell(root: SovereignRoot): string {
+  const [a, b, c, d] = SOV_CHORDS[root].bell;
+  return `${a} ${b} ${c} ${d} ${c} ${b} ${a} ${b} ${c} ${d} ${c} ${b} ${a} ${b} ${c} ${d}`;
+}
+
+// --- Dedicated Sovereign channels & 3-feel drum kit (zero Otakebi reuse) ---
+
+const SOV_KICK = { k: { patch: 'kick_fm', note: 29, vel: 1 } };
+const SOV_SNARE = {
+  s: { patch: 'snare_fm', note: 54, vel: 0.96 },
+  g: { patch: 'snare_fm', note: 54, vel: 0.42 },
+  T: { patch: 'timpani_sub', note: 31, vel: 1 }, // G1 low timpani / tom
+  m: { patch: 'timpani_sub', note: 38, vel: 0.85 }, // D2 mid tom
+  t: { patch: 'timpani_sub', note: 43, vel: 0.76 }, // G2 high tom
+  a: { patch: 'anvil_clang', note: 62, vel: 0.68 }, // D4
+  A: { patch: 'anvil_clang', note: 67, vel: 0.9 }, // G4
+};
+const SOV_PSG = {
+  H: { patch: 'psg_hat_closed', note: 60, vel: 0.9 },
+  h: { patch: 'psg_hat_closed', note: 60, vel: 0.5 },
+  o: { patch: 'psg_hat_open', note: 60, vel: 0.76 },
+  S: { patch: 'psg_snare_snap', note: 60, vel: 0.86 },
+  C: { patch: 'psg_crash', note: 60, vel: 1 },
+};
+
+const SOVEREIGN_CHANNELS: TrackChannel[] = [
+  { channel: 0, patch: 'bass_overdrive', volume: 0.88, pan: 0 },
+  { channel: 1, patch: 'lead_shred', volume: 0.86, pan: -0.14 },
+  { channel: 2, patch: 'synth_brass_edge', volume: 0.82, pan: 0.14 },
+  { channel: 3, patch: 'brass_fanfare', volume: 0.64, pan: -0.3 },
+  { channel: 4, patch: 'kick_fm', volume: 0.98, pan: 0, drums: SOV_KICK },
+  { channel: 5, patch: 'snare_fm', volume: 0.9, pan: 0.05, drums: SOV_SNARE },
+  { channel: 6, patch: 'psg_hat_closed', volume: 0.8, pan: 0.26, drums: SOV_PSG },
+];
+
+// Feel 1 — Thrash Assault (double-kick thrash drums)
+const SOV_KICK_A = 'k! k . k . k k . k! k . k . k k k';
+const SOV_SNARE_A = '. . . . s! . . g . . . . s! . g .';
+const SOV_SNARE_A4 = '. . . . s! . a . . . a . s! . A .';
+const SOV_HATS_A = 'H h . h S . h h H h . h S h o h';
+const SOV_HATS_A_C = 'C h . h S . h h H h . h S h o h';
+
+// Feel 2 — Half-Time Gothic Cathedral Toll (timpani + anvil + solemn beat-3 snare)
+const SOV_KICK_B = 'k! . . . . . k . . . k . . . . .';
+const SOV_SNARE_B = 'T! . . . . . a . s! . . . A . t .';
+const SOV_SNARE_B4 = 'T! . . . m . a . s! . t . A! . m .';
+const SOV_HATS_B = 'H . . . h . . . S . . . h . o .';
+const SOV_HATS_B_C = 'C . . . h . . . S . . . h . o .';
+
+// Feel 3 — Coronation Double-Kick Blitz + Tom Cascades on bars 8 & 16
+const SOV_KICK_C = 'k! k k . k k . k k! k k . k k k .';
+const SOV_SNARE_C = '. . . . s! . g . . . s . s! . g .';
+const SOV_SNARE_C_ACC = '. . . . s! . a . T . s . s! . A .';
+const SOV_HATS_C = 'H h h h S h o h H h h h S h o h';
+const SOV_HATS_C_C = 'C h h h S h o h H h h h S h o h';
+
+// Dramatic tom cascades + fills
+const SOV_KICK_FILL = 'k! . k k . k k . k k k k k k k .';
+const SOV_TOM_CASCADE = 't t m m T T s s t m T s! s! A! A! .';
+const SOV_SNARE_FILL_B = 'T . m . t . s . s s m t s! s! A! .';
+const SOV_HATS_FILL = 'H . h . S h h h C . . . . . . .';
+
+/** Dedicated Sovereign 3-feel drum engine: A (8b thrash), B (8b cathedral), C (16b blitz). */
+function sovereignKit(movement: 'A' | 'B' | 'C'): Pick<Record<number, string>, 4 | 5 | 6> {
+  const bars = movement === 'C' ? 16 : 8;
+  const k: string[] = [];
+  const s: string[] = [];
+  const h: string[] = [];
+  for (let b = 0; b < bars; b++) {
+    const isEnd = b === bars - 1;
+    const isMidC = movement === 'C' && b === 7;
+    if (isEnd || isMidC) {
+      k.push(SOV_KICK_FILL);
+      s.push(movement === 'B' ? SOV_SNARE_FILL_B : SOV_TOM_CASCADE);
+      h.push(SOV_HATS_FILL);
+      continue;
+    }
+    if (movement === 'A') {
+      k.push(SOV_KICK_A);
+      s.push(b === 3 ? SOV_SNARE_A4 : SOV_SNARE_A);
+      h.push(b === 0 ? SOV_HATS_A_C : SOV_HATS_A);
+    } else if (movement === 'B') {
+      k.push(SOV_KICK_B);
+      s.push(b === 3 ? SOV_SNARE_B4 : SOV_SNARE_B);
+      h.push(b === 0 ? SOV_HATS_B_C : SOV_HATS_B);
+    } else {
+      k.push(SOV_KICK_C);
+      s.push(b === 3 || b === 11 ? SOV_SNARE_C_ACC : SOV_SNARE_C);
+      h.push(b === 0 || b === 8 || b === 12 ? SOV_HATS_C_C : SOV_HATS_C);
+    }
+  }
+  return { 4: join(...k), 5: join(...s), 6: join(...h) };
+}
+
+// --- Intro — 4-bar chord-matched imperial fanfare & timpani ascent ---------
 
 const SOVEREIGN_INTRO: TrackSection = {
   name: 'intro_sovereign',
   bars: 4,
-  channelPatches: { 1: 'brass_fanfare', 2: 'brass_fanfare' },
+  channelPatches: { 1: 'brass_fanfare', 3: 'pad_shimmer' },
   patterns: {
+    // Bar 1: Gm | Bar 2: Eb (0–7) -> Cm (8–15) | Bar 3: F#dim | Bar 4: D (V)
     0: join(
-      'D2! - - - - - - - D2 - - - D2 - D2 -',
-      'Bb1! - - - - - - - C2 - - - C#2 - - -',
-      'D2! - - - F2 - - - G2 - - - Bb2 - - -',
-      'A2! - A2 - A2 - A2 - A2 - A2 - A2 - A2 -',
+      'G1! - - - - - . . G1 - - - D2 - - .',
+      'Eb2! - - - - - . . C2! - - - G2 - - .',
+      'F#1! - - - C2 - - . F#1! - - - A1 - - .',
+      'D2! - D2 . A2 - D2 . D2 D2 A2 . D2! - - .',
     ),
     1: join(
-      'D5! - - - - - - - A5 - - - - - - -',
-      'Bb5! - - - A5 - - - G5 - - - C#6 - - -',
-      'D6! - - - - - - - C6 - Bb5 - A5 - G5 -',
-      'A5! - - - G5 - F5 - E5 - G5 - C#6 - - -',
+      'G4! - - Bb4 - - D5 - G5! - - - . . . .',
+      'Bb5! - - G5 - - Eb5 . G5! - - Eb5 - - C5 .',
+      'A5! - - F#5 - - Eb5 . C5! - Eb5 F#5 A5! - . .',
+      'D6! - - A5 - F#5 D5 . F#5 A5 D6! - . . . .',
     ),
     2: join(
-      'A4! - - - - - - - F5 - - - - - - -',
-      'F5! - - - E5 - - - D5 - - - A5 - - -',
-      'A5! - - - - - - - G5 - F5 - E5 - D5 -',
-      'E5! - - - D5 - C#5 - A4 - E5 - A5 - - -',
+      'D4! - - G4 - - Bb4 - D5! - - - . . . .',
+      'G5! - - Eb5 - - Bb4 . Eb5! - - C5 - - G4 .',
+      'F#5! - - C5 - - A4 . A4! - C5 Eb5 F#5! - . .',
+      'A5! - - F#5 - D5 A4 . D5 F#5 A5! - . . . .',
     ),
-    3: join(padHold('D'), padHold('Bb'), padHold('G'), padHold('A')),
+    // Pad matches every chord change cleanly (splits at step 8 in bar 2) — ZERO clashes!
+    3: join(
+      'G3 - - - - - - - - - - - - - - -',
+      'Eb3 - - - - - - - C4 - - - - - - -',
+      'F#3 - - - - - - - - - - - - - - -',
+      'D4 - - - - - - - - - - - - - - -',
+    ),
     4: join(
-      'k! . . . k . k . k! . . . k . k .',
-      'k! . k . k . k . k! . k . k . k .',
+      'k! . . . . . k . k! . . . k . . .',
+      'k! . . k . . k . k! . . k . . k .',
       'k! . k . k! . k . k! . k . k . k .',
-      'k k k k k k k k k k k k k k k k',
+      'k! . k k . k k . k k k k k k k .',
     ),
     5: join(
-      'T! . . . . . t . T! . . . A! . . .',
-      'T! . . t . . t . T! . . t . . A! .',
-      'T! . t . T . t . s . s . A . A .',
-      's s s s s s s s s! s! s! s! A! A! A! A!',
+      'T! . . . . . m . T! . . . A! . . .',
+      'T! . . m . . t . T! . . m . . A! .',
+      'T! . m . t . s . T! . m . s . A .',
+      't t m m T T s s t m T s! s! A! A! .',
     ),
     6: join(
-      'C . . . h . . . H . . . h . h .',
-      'H . h . h . h . H . h . h h h h',
-      'H h h h H h h h H h h h H h h h',
-      'H h h h H h h h C . . . . . . .',
+      'C . . . h . . . H . . . h . o .',
+      'H . h . h . h . H . h . h h o h',
+      'H h h h S h h h H h h h S h o h',
+      'H h h h S h h h C . . . . . . .',
     ),
   },
 };
 
-const SOV_A_ROOTS = ['D', 'D', 'Bb', 'C', 'D', 'G', 'Bb', 'A'] as const;
+// --- Movement A — 8-bar Gm Chromatic Thrash Assault ------------------------
 
-const SOV_A_LEAD_1 = [
-  'D5! - F5 - A5 - D6 - C#6 - D6 - A5 - F5 -',
-  'D5 - E5 - F5 - G5 - A5 - Bb5 - A5 - G5 -',
-  'Bb5! - D6 - Bb5 - F5 - D5 - Bb4 - D5 - F5 -',
-  'C6! - E6 - C6 - G5 - E5 - C5 - E5 - G5 -',
-  'D6! - C6 - Bb5 - A5 - G5 - F5 - E5 - D5 -',
-  'G5! - Bb5 - D6 - G6 - F6 - D6 - Bb5 - G5 -',
-  'Bb5 - A5 - G5 - F5 - G5 - A5 - Bb5 - D6 -',
-  'C#6 C#6 C#6 C#6 A5 A5 A5 A5 E6 E6 E6 E6 C#6 C#6 A5 A5',
+const SOV_A_ROOTS: readonly SovereignRoot[] = ['G', 'Ab', 'G', 'F#dim', 'G', 'C', 'Eb', 'D'];
+
+const SOV_A_LEAD = [
+  'G4! Bb4 D5 G5 . D5 Bb4 G4 D5! G5 Bb5 D6 . . . .',
+  'Ab4! C5 Eb5 Ab5 . Eb5 C5 Ab4 C5! Eb5 Ab5 C6 . . . .',
+  'G5! . D5 Bb4 G4! Bb4 D5 G5 Bb5! G5 D5 Bb4 . . . .',
+  'F#4! A4 C5 Eb5 . C5 A4 F#4 A4! C5 Eb5 F#5 . . . .',
+  'G5! Bb5 D6 G6 . D6 Bb5 G5 D5! G5 Bb5 D6 . . . .',
+  'C5! Eb5 G5 C6 . G5 Eb5 C5 Eb5! G5 C6 Eb6 . . . .',
+  'Eb5! G5 Bb5 Eb6 . Bb5 G5 Eb5 G5! Bb5 Eb6 . . . . .',
+  'D6! A5 F#5 D5 . A4 F#4 D4 F#4! A4 D5 F#5 A5! - . .',
 ];
 
-const SOV_A_LEAD_2 = [
-  'A4! - D5 - F5 - A5 - A5 - A5 - F5 - D5 -',
-  'A4 - C#5 - D5 - E5 - F5 - G5 - F5 - E5 -',
-  'F5! - Bb5 - F5 - D5 - Bb4 - F4 - Bb4 - D5 -',
-  'G5! - C6 - G5 - E5 - C5 - G4 - C5 - E5 -',
-  'A5! - A5 - G5 - F5 - E5 - D5 - C#5 - A4 -',
-  'D5! - G5 - Bb5 - D6 - C6 - Bb5 - G5 - D5 -',
-  'F5 - F5 - E5 - D5 - E5 - F5 - G5 - Bb5 -',
-  'A5 A5 A5 A5 E5 E5 E5 E5 C#6 C#6 C#6 C#6 A5 A5 E5 E5',
+// Ch2 (`synth_brass_edge`) answers the rests on beat 4 with biting stabs.
+const SOV_A_SYNTH = [
+  'D4! - . . . . . . . . . . Bb4 G4 D4 .',
+  'Eb4! - . . . . . . . . . . Ab4 Eb4 C4 .',
+  'Bb4! - . . . . . . . . . . G4 D4 Bb3 .',
+  'C4! - . . . . . . . . . . Eb5 C5 A4 .',
+  'Bb4! - . . . . . . . . . . G5 D5 Bb4 .',
+  'G4! - . . . . . . . . . . C5 G4 Eb4 .',
+  'Bb4! - . . . . . . . . . . Eb5 Bb4 G4 .',
+  'A4! - . . F#4 - . . D4! - . . D5! - . .',
 ];
 
 const SOVEREIGN_A: TrackSection = {
   name: 'loop_A_sovereign_assault',
   bars: 8,
   patterns: {
-    0: join(...SOV_A_ROOTS.map((r, i) => (i === 7 ? sovereignBrake(r) : sovereignChug(r)))),
-    1: join(...SOV_A_LEAD_1),
-    2: join(...SOV_A_LEAD_2),
-    3: join(...SOV_A_ROOTS.map(stabDouble)),
-    ...otakebiKit('A'),
+    0: join(...SOV_A_ROOTS.map((r, i) => (i === 7 ? sovBrakeBass(r) : sovThrashBass(r)))),
+    1: join(...SOV_A_LEAD),
+    2: join(...SOV_A_SYNTH),
+    3: join(...SOV_A_ROOTS.map(sovBrassStab)),
+    ...sovereignKit('A'),
   },
 };
 
-const SOV_B_ROOTS = ['Bb', 'C', 'D', 'F', 'G', 'A', 'Bb', 'A'] as const;
+// --- Movement B — 8-bar Half-Time Gothic Cathedral Toll (Eb → D) -----------
 
-const SOV_B_LEAD = [
-  'Bb5! - - - F5 - - - D5 - F5 - Bb5 - D6 -',
-  'C6! - - - G5 - - - E5 - G5 - C6 - E6 -',
-  'D6! - - - A5 - - - F5 - A5 - D6 - F6 -',
-  'F6! - E6 - C6 - A5 - F5 - A5 - C6 - F6 -',
-  'G6! - - - D6 - - - Bb5 - D6 - G6 - F6 -',
-  'E6! - - - C#6 - - - A5 - C#6 - E6 - A6 -',
-  'Bb5 - D6 - F6 - D6 - Bb5 - D6 - F6 - G6 -',
-  'A6! - - - G6 - E6 - C#6 - - - A5 - - -',
+const SOV_B_ROOTS: readonly SovereignRoot[] = ['Eb', 'C', 'G', 'D', 'Eb', 'F#dim', 'C', 'D'];
+
+// Ch1 (`organ_sovereign`): solemn baroque fugato spanning A3..D5 (deep gothic register!).
+const SOV_B_ORGAN = [
+  'Eb4! - - G4 - - Bb4 . G4 - Eb4 Bb3 . . . .',
+  'C4! - - Eb4 - - G4 . Eb4 - C4 G3 . . . .',
+  'Bb3! - - D4 - - G4 . Bb4 - G4 D4 . . . .',
+  'A3! - - D4 - - F#4 . A4! - F#4 D4 . . . .',
+  'G4! - Bb4 Eb5! - - Bb4 . G4 - Eb4 Bb3 . . . .',
+  'F#4! - A4 C5! - - Eb5 . C5 - A4 F#4 . . . .',
+  'G4! - C5 Eb5! - - C5 . G4 - Eb4 C4 . . . .',
+  'F#4! - A4 D5! - - A4 . F#4 - D4 A3 . . . .',
 ];
 
-const SOV_B_BRASS = [
-  'F5! - - - . . . . D5 - - - Bb4 - - -',
-  'G5! - - - . . . . E5 - - - C5 - - -',
-  'A5! - - - . . . . F5 - - - D5 - - -',
-  'C6! - - - A5 - - - F5 - - - A5 - - -',
-  'D6! - - - Bb5 - - - G5 - - - Bb5 - - -',
-  'C#6! - - - A5 - - - E5 - - - A5 - - -',
-  'D6! - - - Bb5 - - - F5 - - - Bb5 - - -',
-  'E6! - - - C#6 - - - A5 - - - E5 - - -',
+// Ch2 (`brass_fanfare`): contrapuntal fugato answer entering during organ rests.
+const SOV_B_FUGATO = [
+  '. . . . . . . . Bb4! - - G4 Eb4! G4 Bb4 .',
+  '. . . . . . . . G4! - - Eb4 C4! Eb4 G4 .',
+  '. . . . . . . . D5! - - Bb4 G4! Bb4 D5 .',
+  '. . . . . . . . D5! - - A4 F#4! A4 D5 .',
+  'Bb4! - - . . . . . . . . . Eb5 Bb4 G4 .',
+  'C5! - - . . . . . . . . . Eb5 C5 A4 .',
+  'Eb5! - - . . . . . . . . . G5 Eb5 C5 .',
+  'D5! - - . . . . . A4! - F#4 D4 A4! D5 F#5 .',
 ];
-
-const SOV_B_BELLS: Readonly<Record<string, string>> = {
-  Bb: bellRun('Bb4', 'D5', 'F5', 'Bb5'),
-  C: bellRun('C5', 'E5', 'G5', 'C6'),
-  D: bellRun('D5', 'F5', 'A5', 'D6'),
-  F: bellRun('F5', 'A5', 'C6', 'F6'),
-  G: bellRun('G5', 'Bb5', 'D6', 'G6'),
-  A: bellRun('A5', 'C#6', 'E6', 'A6'),
-};
 
 const SOVEREIGN_B: TrackSection = {
-  name: 'loop_B_crimson_coronation',
+  name: 'loop_B_cathedral_toll',
   bars: 8,
-  channelPatches: { 0: 'bass_slap', 2: 'brass_fanfare', 3: 'bell_arctic' },
+  channelPatches: { 0: 'bass_slap', 1: 'organ_sovereign', 2: 'brass_fanfare', 3: 'pad_shimmer' },
   patterns: {
-    0: join(...SOV_B_ROOTS.map((r, i) => (i === 7 ? sovereignBrake(r) : sovereignChug(r)))),
-    1: join(...SOV_B_LEAD),
-    2: join(...SOV_B_BRASS),
-    3: join(...SOV_B_ROOTS.map((r) => SOV_B_BELLS[r] as string)),
-    ...otakebiKit('B'),
+    0: join(...SOV_B_ROOTS.map((r, i) => (i === 7 ? sovBrakeBass(r) : sovCathedralBass(r)))),
+    1: join(...SOV_B_ORGAN),
+    2: join(...SOV_B_FUGATO),
+    3: join(...SOV_B_ROOTS.map(sovPad)),
+    ...sovereignKit('B'),
+  },
+};
+
+// --- Movement C — 16-bar Coronation Twin-Lead Neoclassical Shred Duel ------
+
+const SOV_C_ROOTS: readonly SovereignRoot[] = [
+  'G', 'Eb', 'C', 'D',
+  'G', 'C', 'Eb', 'D',
+  'Eb', 'D', 'G', 'C',
+  'Eb', 'F#dim', 'C', 'D',
+];
+
+// Bars 1–2: ch1 solo | 3–4: ch2 solo | 5–6: ch1 high solo | 7–8: ch2 solo + tom cascade
+// Bars 9–12: 1-bar rapid-fire trading | Bars 13–16: twin-lead united in 3rds/6ths!
+const SOV_C_LEAD_1 = [
+  // Bars 1–2: ch1 blazing neoclassical arpeggio solo
+  'G4! Bb4 D5 G5 Bb5 D6 G6 D6 Bb5 G5 D5 Bb4 G4 Bb4 D5 G5',
+  'Eb5! G5 Bb5 Eb6 G6 Eb6 Bb5 G5 Eb5 G5 Bb5 Eb6 Bb5 G5 . .',
+  // Bars 3–4: ch1 punches & rests while ch2 solos
+  'C5! - . . . . . . G5! - . . . . . .',
+  'D5! - . . . . . . F#5! - . . . . . .',
+  // Bars 5–6: ch1 high neoclassical sweep solo (reaches G6!)
+  'D5! G5 Bb5 D6 G6 D6 Bb5 G5 Bb5 D6 G6 D6 Bb5 G5 D5 Bb4',
+  'C5! Eb5 G5 C6 Eb6 C6 G5 Eb5 G5 C6 Eb6 G6 Eb6 C6 . .',
+  // Bars 7–8: ch1 rests & accents while ch2 shreds into bar-8 tom cascade
+  'Eb5! - . . . . . . Bb5! - . . . . . .',
+  'D5! - . . F#5! - . . A5! - . . D6! - . .',
+  // Bars 9–12: rapid 1-bar solo trades (ch1 on 9 & 11, ch2 on 10 & 12)
+  'Eb5! G5 Bb5 Eb6 G6 Eb6 Bb5 G5 Bb5 Eb6 G6 Eb6 Bb5 G5 Eb5 .',
+  'D5! - . . . . . . A5! - . . . . . .',
+  'G5! Bb5 D6 G6 D6 Bb5 G5 D5 G5 Bb5 D6 G6 D6 Bb5 G5 .',
+  'C5! - . . . . . . G5! - . . . . . .',
+  // Bars 13–16: UNITED in blistering 16th-note 3rds/6ths coronation finale!
+  'Eb5! G5 Bb5 Eb6 G6 Eb6 Bb5 G5 Eb5 G5 Bb5 Eb6 G6 Eb6 Bb5 G5',
+  'F#5! A5 C6 Eb6 F#6 Eb6 C6 A5 F#5 A5 C6 Eb6 F#6 Eb6 C6 A5',
+  'G5! C6 Eb6 G6 Eb6 C6 G5 Eb5 G5 C6 Eb6 G6 Eb6 C6 G5 Eb5',
+  'D5! F#5 A5 D6 F#6 D6 A5 F#5 A5 D6 F#6 A5 D6! - . .',
+];
+
+const SOV_C_LEAD_2 = [
+  // Bars 1–2: ch2 answers with crisp rhythmic stabs under ch1 solo
+  'D4! - . . . . . . Bb4! - . . . . . .',
+  'Bb4! - . . . . . . G4! - . . . . . .',
+  // Bars 3–4: ch2 blazing 2-bar neoclassical counter-solo
+  'C5! Eb5 G5 C6 Eb6 C6 G5 Eb5 C5 Eb5 G5 C6 G5 Eb5 C5 G4',
+  'D5! F#5 A5 D6 F#6 D6 A5 F#5 D5 F#5 A5 D6 A5 F#5 . .',
+  // Bars 5–6: ch2 rhythmic stabs under ch1 high solo
+  'G4! - . . . . . . D5! - . . . . . .',
+  'Eb4! - . . . . . . C5! - . . . . . .',
+  // Bars 7–8: ch2 shreds into bar-8 tom cascade
+  'Eb5! G5 Bb5 Eb6 G6 Eb6 Bb5 G5 Eb5 G5 Bb5 Eb6 Bb5 G5 Eb5 Bb4',
+  'F#5! D5 A4 F#4 D4 F#4 A4 D5 F#5 A5 D6 F#6 D6 A5 F#5 .',
+  // Bars 9–12: rapid 1-bar trades (ch2 on 10 & 12)
+  'Bb4! - . . . . . . G5! - . . . . . .',
+  'D5! F#5 A5 D6 F#6 D6 A5 F#5 A5 D6 F#6 D6 A5 F#5 D5 .',
+  'D5! - . . . . . . Bb4! - . . . . . .',
+  'C5! Eb5 G5 C6 Eb6 C6 G5 Eb5 G5 C6 Eb6 C6 G5 Eb5 C5 .',
+  // Bars 13–16: UNITED in 3rds/6ths below ch1 (zero minor-2nd clashes!)
+  'Bb4! Eb5 G5 Bb5 Eb6 Bb5 G5 Eb5 Bb4 Eb5 G5 Bb5 Eb6 Bb5 G5 Eb5',
+  'C5! F#5 A5 C6 Eb6 C6 A5 F#5 C5 F#5 A5 C6 Eb6 C6 A5 F#5',
+  'Eb5! G5 C6 Eb6 C6 G5 Eb5 C5 Eb5 G5 C6 Eb6 C6 G5 Eb5 C5',
+  'A4! D5 F#5 A5 D6 A5 F#5 D5 F#5 A5 D6 F#5 A5! - . .',
+];
+
+const SOVEREIGN_C: TrackSection = {
+  name: 'loop_C_coronation_shred',
+  bars: 16,
+  channelPatches: { 3: 'bell_arctic' },
+  patterns: {
+    0: join(...SOV_C_ROOTS.map((r, i) => (i === 7 || i === 15 ? sovBrakeBass(r) : sovBlitzBass(r)))),
+    1: join(...SOV_C_LEAD_1),
+    2: join(...SOV_C_LEAD_2),
+    3: join(...SOV_C_ROOTS.map(sovBell)),
+    ...sovereignKit('C'),
   },
 };
 
 export const BGM_BOSS_SOVEREIGN: TrackData = {
   id: 'bgm_boss_sovereign',
   title: 'Crimson Sovereign',
-  bpm: 172,
+  bpm: 170,
   stepsPerBar: 16,
-  key: 'D harmonic minor',
-  channels: OTAKEBI_CHANNELS,
+  key: 'G harmonic minor',
+  channels: SOVEREIGN_CHANNELS,
   intro: [SOVEREIGN_INTRO],
-  loop: [SOVEREIGN_A, SOVEREIGN_B],
+  loop: [SOVEREIGN_A, SOVEREIGN_B, SOVEREIGN_C],
 };

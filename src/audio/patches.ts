@@ -350,6 +350,38 @@ export const PAD_SHIMMER: FmPatch = {
   vibrato: { rate: 4, cents: 8, delay: 0.4 },
 };
 
+/** Gothic cathedral/rock FM organ: alg 7 additive pipe drawbars (×0.5 / ×1 / ×2 / ×3) with FB-4 reed bite. */
+export const ORGAN_SOVEREIGN: FmPatch = {
+  kind: 'fm',
+  name: 'organ_sovereign',
+  alg: 7,
+  fb: 4,
+  ops: [
+    op(0.5, 10, 0.008, 0.4, 2, 0, 0.14, 0),
+    op(1, 4, 0.006, 0.4, 1, 0, 0.14, -2),
+    op(2, 12, 0.006, 0.35, 2, 0, 0.12, 2),
+    op(3, 18, 0.008, 0.3, 3, 0, 0.12, -2),
+  ],
+  gain: 0.62,
+  vibrato: { rate: 5.8, cents: 14, delay: 0.18 },
+};
+
+/** Aggressive Toaplan saw-brass lead/stab: alg 4 FB-6 bright dual-pair FM brass with punchy bite. */
+export const SYNTH_BRASS_EDGE: FmPatch = {
+  kind: 'fm',
+  name: 'synth_brass_edge',
+  alg: 4,
+  fb: 6,
+  ops: [
+    op(1, 22, 0.012, 0.55, 3, 0, 0.12, 1),
+    op(1, 2, 0.008, 1.8, 2, 3, 0.14, -2),
+    op(2, 26, 0.018, 0.45, 4, 0, 0.1, -1),
+    op(1, 6, 0.01, 1.8, 2, 3, 0.14, 2),
+  ],
+  gain: 0.72,
+  vibrato: { rate: 6.0, cents: 16, delay: 0.18 },
+};
+
 // ---------------------------------------------------------------------------
 // SFX patches
 // ---------------------------------------------------------------------------
@@ -1278,6 +1310,8 @@ const ALL_PATCHES: readonly SynthPatch[] = [
   TIMPANI_SUB,
   LEAD_SHRED,
   PAD_SHIMMER,
+  ORGAN_SOVEREIGN,
+  SYNTH_BRASS_EDGE,
   SFX_ZAP,
   SFX_SPREAD,
   PSG_FLAME,
