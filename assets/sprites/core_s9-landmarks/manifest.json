@@ -1,8 +1,8 @@
 {
  "version": 1,
- "generator": "tools/spritegen/buildCoreS9Landmarks.ts v2 (Track L)",
+ "generator": "tools/spritegen/buildCoreS9Landmarks.ts v3 (NB3 + Track L)",
  "image": "landmarks.png",
- "imageSha256": "234612d36f44342fa9a890bbbab266ba218fe6eb6fb772a636f44093e16957af",
+ "imageSha256": "b4d92beb0ba64009eda80dff7bc7f7e5c75f3d8f1d98c673aaf9ecbc8b4a7594",
  "sprites": [
   {
    "id": "v8p_lm_cs9_signal_gantry",
@@ -141,7 +141,26 @@
    "id": "v8p_lm_cs9_searchlight_tower",
    "x": 325,
    "y": 2,
-   "w": 44,
+   "w": 42,
+   "h": 46,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 11,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s9",
+    "searchlight_tower"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs9_laser_gate_pylon",
+   "x": 369,
+   "y": 2,
+   "w": 41,
    "h": 47,
    "anchorX": 0,
    "anchorY": 0,
@@ -153,7 +172,26 @@
     "landmark",
     "decorative",
     "core_s9",
-    "searchlight_tower"
+    "laser_gate_pylon"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs9_armored_casemate",
+   "x": 412,
+   "y": 2,
+   "w": 44,
+   "h": 44,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 13,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s9",
+    "armored_casemate"
    ]
   }
  ]

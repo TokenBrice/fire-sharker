@@ -18,8 +18,8 @@ export const palette = { file: 'assets/palettes/core_s9.json', order: ['sea', 'm
 export function define({ P, root }) {
   const { K, ramps: { sea, metal: M, copper: C } } = P;
   const ballast = textureOf(root, P, 'core_s3_ballast', [K, M[0], M[1], M[2], M[3]]);
-  const plate = textureOf(root, P, 'core_s6_hull', [M[1], M[2], M[3], M[3], M[4], M[5]]);
-  const stone = textureOf(root, P, 'classic_citadel_stone', [M[1], M[2], M[2], M[3], M[4]]);
+  const plate = textureOf(root, P, 's9_bastion_armor', [M[1], M[2], M[3], M[3], M[4], M[5]]);
+  const stone = textureOf(root, P, 's9_moat_slate', [M[0], M[1], M[2], M[3], M[4]]);
   const field = new Sector9BastionField();
   const sample = (x, y) => field.sampleSurfaceAtWorld(x, y) === 'water' ? 0 : 2;
 
@@ -254,9 +254,9 @@ export function define({ P, root }) {
     id, salt, rows: 64, loop: true, sample, landmarks: bays(names, 160, 101, 169, 28),
   });
   const chunks = [
-    yard('marshalling', 0, ['signal_gantry', 'switch_house', 'armored_vent', 'crane_hoist', 'searchlight_tower', 'radar_array']),
-    yard('transformers', 3, ['conduit_arch', 'blast_pylon', 'radar_array', 'crane_hoist', 'signal_gantry', 'searchlight_tower']),
-    yard('armour', 5, ['blast_pylon', 'searchlight_tower', 'switch_house', 'armored_vent', 'conduit_arch', 'radar_array']),
+    yard('marshalling', 0, ['signal_gantry', 'switch_house', 'armored_casemate', 'crane_hoist', 'searchlight_tower', 'laser_gate_pylon']),
+    yard('transformers', 3, ['conduit_arch', 'laser_gate_pylon', 'radar_array', 'armored_casemate', 'signal_gantry', 'searchlight_tower']),
+    yard('armour', 5, ['blast_pylon', 'searchlight_tower', 'armored_casemate', 'armored_vent', 'laser_gate_pylon', 'radar_array']),
     { id: 'bridge_plate', salt: 1, rows: 2, sample, southSeam: sample, northSeam: sample, landmarks: null },
     { id: 'last_redoubt', salt: 7, rows: 32, loop: true, sample, landmarks: null },
   ];
