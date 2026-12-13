@@ -1,8 +1,8 @@
 {
  "version": 1,
- "generator": "tools/spritegen/buildCoreS8Landmarks.ts v2 (Track L)",
+ "generator": "tools/spritegen/buildCoreS8Landmarks.ts v3 (NB3 + Track L)",
  "image": "landmarks.png",
- "imageSha256": "6847ff74716e3758b111cb5f6e72b93e9a28a2bb2499d5eec8d1451d31d156d5",
+ "imageSha256": "2647a854617ed353473f6cbc0fc87dbd63bebf02c19ceca5f6acc4c155c0779a",
  "sprites": [
   {
    "id": "v8p_lm_cs8_oil_derrick",
@@ -154,6 +154,69 @@
     "decorative",
     "core_s8",
     "storm_silo"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs8_sinking_hulk_0",
+   "x": 360,
+   "y": 2,
+   "w": 40,
+   "h": 60,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 13,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s8",
+    "sinking_hulk_0",
+    "nb3",
+    "wreck_hulk"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs8_sinking_hulk_1",
+   "x": 402,
+   "y": 2,
+   "w": 44,
+   "h": 47,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 8,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s8",
+    "sinking_hulk_1",
+    "nb3",
+    "wreck_hulk"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs8_sinking_hulk_2",
+   "x": 448,
+   "y": 2,
+   "w": 37,
+   "h": 58,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 12,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s8",
+    "sinking_hulk_2",
+    "nb3",
+    "wreck_hulk"
    ]
   }
  ]
