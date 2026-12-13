@@ -9,67 +9,97 @@ import type { SpriteId } from '../sprites/proceduralBakery';
 
 const sid = (id: string): SpriteId => id as SpriteId;
 const ID = 'boss_s9_aegis_monolith';
+const CORE_ID = 'boss_s9_aegis_monolith_core';
 const HULK_AGE = 82;
 
-/** Damage spots [x, y, radius, tier, shape, angle] shared with tools/spritegen/units/bossS9/monolith.ts. */
+/** Vault damage spots [x, y, radius, tier, shape, angle] across the 96x92 obsidian reactor keep. */
 export const S9_DAMAGE = [
-  [-42, -52, 6, 1, 'crater', 0.35],
-  [68, 28, 6, 1, 'streak', -0.42],
-  [40, -46, 8, 2, 'breach', -0.28],
-  [-32, 48, 8, 2, 'crater', 0.65],
-  [-68, -22, 9, 3, 'breach', 0.15],
-  [36, 44, 9, 3, 'streak', -0.58],
+  [-28, -28, 6, 1, 'crater', 0.35],
+  [30, 22, 6, 1, 'streak', -0.42],
+  [26, -26, 8, 2, 'breach', -0.28],
+  [-24, 30, 8, 2, 'crater', 0.65],
+  [-36, -8, 9, 3, 'breach', 0.15],
+  [22, 32, 9, 3, 'streak', -0.58],
   [0, 22, 8, 3, 'breach', 0.0],
-  [66, -34, 8, 3, 'crater', -0.75],
+  [34, -12, 8, 3, 'crater', -0.75],
 ] as const;
 
 export const S9_FISSURES: readonly (readonly (readonly [number, number])[])[] = [
-  [[-66, -42], [-52, -32], [-38, -24], [-22, -14]],
-  [[14, 18], [26, 30], [34, 46], [42, 60]],
+  [[-38, -26], [-28, -18], [-18, -12], [-10, -6]],
+  [[10, 12], [18, 20], [26, 28], [32, 36]],
 ];
 
-export const S9_BEACONS = [[-52, -56], [52, -56], [-40, 56], [40, 56]] as const;
+/** Beveled corner hydraulic clamp beacons on the 96x92 reactor vault. */
+export const S9_BEACONS = [[-38, -36], [38, -36], [-36, 36], [36, 36]] as const;
 export const S9_FRACTURE_SLOPE = -0.38;
 
-/** Locked S9 Boss Socket Coordinates: core_l/r (±27, 0), pod_l/r (±44, +14), turret_rl/rr (±54, -18). */
-const sockets = [
-  ['pod_l', -44, 14],
-  ['pod_r', 44, 14],
-  ['turret_rl', -54, -18],
-  ['turret_rr', 54, -18],
+/** Twin upper reactor exhaust conduits on the 96x92 vault crown. */
+const VAULT_STACKS = [[-18, -42], [18, -42]] as const;
+
+const CARRIAGES = [
+  { partId: 'boss_s9_carriage_l', side: -1, fallbackX: -86, fallbackY: 12 },
+  { partId: 'boss_s9_carriage_r', side: 1, fallbackX: 86, fallbackY: 12 },
 ] as const;
 
-// Rear bastion turrets (turret_rl / turret_rr) fire fixed south rail-lines: aimsAtPlayer = false.
-const parts = sockets.map(([name, offsetX, offsetY], i) => ({
-  partId: `${ID}_${name}`,
-  armorGroup: i % 2,
-  offsetX,
-  offsetY,
-  aimsAtPlayer: i < 2,
-  liveSpriteId: sid(`v8b_s9_${name}`),
-  wreckedSpriteId: sid(`v8b_s9_${i < 2 ? 'pod' : 'turret'}_wreck_${i % 2}`),
-}));
+const PORTCULLIS_LEAVES = [
+  { partId: 'boss_s9_portcullis_l', fallbackX: -46, fallbackY: 44 },
+  { partId: 'boss_s9_portcullis_c', fallbackX: 0, fallbackY: 46 },
+  { partId: 'boss_s9_portcullis_r', fallbackX: 46, fallbackY: 44 },
+] as const;
 
-const cores: BossVisualSpec['cores'] = ([-27, 27] as const).map((offsetX, armorGroup) => ({
-  corePartId: `${ID}_core_${armorGroup ? 'r' : 'l'}`,
-  armorGroup,
-  offsetX,
-  offsetY: 0,
-  lockedSpriteId: sid('v8b_s9_core_locked'),
-  baySpriteId: sid('v8b_s9_core_bay'),
-  exposedSpriteId: sid('v8b_s9_core_exposed'),
-  shutter: {
-    leftSpriteId: sid('v8b_s9_shutter_l'),
-    rightSpriteId: sid('v8b_s9_shutter_r'),
-    pocketHalfWPx: 11,
-    maxVisibleH2x: 40,
-    retractFactor: 0.84,
+const SPOTLIGHTS = [
+  { partId: 'boss_s9_spotlight_l', side: -1, fallbackX: -52, fallbackY: -26 },
+  { partId: 'boss_s9_spotlight_r', side: 1, fallbackX: 52, fallbackY: -26 },
+] as const;
+
+const parts: BossVisualSpec['parts'] = [
+  ...SPOTLIGHTS.map((sp) => ({
+    partId: sp.partId,
+    armorGroup: 0,
+    offsetX: sp.fallbackX,
+    offsetY: sp.fallbackY,
+    aimsAtPlayer: false,
+    hideWhenWrecked: true,
+    liveSpriteId: sid('v8b_s9_spotlight_live'),
+    wreckedSpriteId: sid('v8b_s9_spotlight_wreck'),
+  })),
+  ...CARRIAGES.map((c) => ({
+    partId: c.partId,
+    armorGroup: 0,
+    offsetX: c.fallbackX,
+    offsetY: c.fallbackY,
+    aimsAtPlayer: false,
+    hideWhenWrecked: true,
+    liveSpriteId: sid('v8b_s9_rail_carriage'),
+    wreckedSpriteId: sid('v8b_s9_rail_carriage_wreck'),
+  })),
+  ...PORTCULLIS_LEAVES.map((leaf) => ({
+    partId: leaf.partId,
+    armorGroup: 0,
+    offsetX: leaf.fallbackX,
+    offsetY: leaf.fallbackY,
+    aimsAtPlayer: false,
+    hideWhenWrecked: true,
+    liveSpriteId: sid('v8b_s9_portcullis_leaf_open'),
+    wreckedSpriteId: sid('v8b_s9_portcullis_leaf_wreck'),
+  })),
+];
+
+const cores: BossVisualSpec['cores'] = [
+  {
+    corePartId: CORE_ID,
+    armorGroup: 0,
+    offsetX: 0,
+    offsetY: 0,
+    lockedSpriteId: sid('v8b_s9_piston_core_0'),
+    baySpriteId: sid('v8b_s9_piston_core_1'),
+    exposedSpriteId: sid('v8b_s9_piston_core_2'),
+    coreLightRgb: [1.0, 0.72, 0.24],
+    coreLightRadius2x: 136,
+    coreLightIntensity: 0.6,
+    emitsTelegraph: true,
   },
-  coreLightRgb: armorGroup ? [0.46, 0.92, 1] : [1, 0.72, 0.28],
-  coreLightRadius2x: 112,
-  coreLightIntensity: 0.56,
-  emitsTelegraph: true,
-}));
+];
 
 function h01(n: number): number {
   let v = Math.imul(n ^ 0x5bd1e995, 0x27d4eb2d);
@@ -77,8 +107,19 @@ function h01(n: number): number {
   v = Math.imul(v, 0x165667b1);
   return ((v ^ (v >>> 13)) >>> 0) / 4294967296;
 }
+
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+interface SpriteOpts {
+  readonly alpha?: number;
+  readonly additive?: boolean;
+  readonly tint?: number;
+  readonly rotation?: number;
+  readonly scaleX?: number;
+  readonly scaleY?: number;
+  readonly flashPartId?: string;
+}
 
 function pushSprite(
   out: BossOverlaySprite[],
@@ -86,24 +127,27 @@ function pushSprite(
   x: number,
   y: number,
   layer: BossOverlayLayer,
-  alpha = 1,
-  additive = false,
-  tint = 0xffffff,
+  opts?: SpriteOpts,
 ): void {
-  out.push({
+  const sprite: BossOverlaySprite = {
     id: sid(`v8b_s9_${name}`),
     x: Math.round(x),
     y: Math.round(y),
     layer,
-    alpha: clamp01(alpha),
-    additive,
-    tint,
-  });
+    alpha: clamp01(opts?.alpha ?? 1),
+    additive: opts?.additive ?? false,
+    tint: opts?.tint ?? 0xffffff,
+  };
+  if (opts?.rotation !== undefined) sprite.rotation = opts.rotation;
+  if (opts?.scaleX !== undefined) sprite.scaleX = opts.scaleX;
+  if (opts?.scaleY !== undefined) sprite.scaleY = opts.scaleY;
+  if (opts?.flashPartId !== undefined) sprite.flashPartId = opts.flashPartId;
+  out.push(sprite);
 }
 
 function emitPuffs(
   out: BossOverlaySprite[],
-  prefix: string,
+  prefix: 'smoke' | 'soot' | 'bigsoot',
   x: number,
   y: number,
   time: number,
@@ -128,7 +172,7 @@ function emitPuffs(
       x + age * drift + (j - 0.5) * 4,
       y - age * rise,
       layer,
-      alpha * (k >= frames - 2 ? 0.68 : 1),
+      { alpha: alpha * (k >= frames - 2 ? 0.68 : 1) },
     );
   }
 }
@@ -143,14 +187,14 @@ function emitFire(
   layer: BossOverlayLayer = 'top',
   alpha = 1,
 ): void {
-  const k = (Math.floor(time / 3) + seed) & 3;
-  pushSprite(out, 'glow_amber', x, y - 4, layer, (big ? 0.48 : 0.32) * alpha, true);
-  pushSprite(out, `${big ? 'blaze' : 'fire'}_${k}`, x, y, layer, alpha);
+  const k = big ? (Math.floor(time / 3) + seed) & 3 : mod(Math.floor(time / 3) + seed, 6);
+  pushSprite(out, 'glow_amber', x, y - 4, layer, { alpha: (big ? 0.48 : 0.34) * alpha, additive: true });
+  pushSprite(out, `${big ? 'blaze' : 'fire'}_${k}`, x, y, layer, { alpha });
 }
 
 function emitLamp(
   out: BossOverlaySprite[],
-  kind: 'red' | 'amber' | 'cyan',
+  kind: 'red' | 'amber' | 'cyan' | 'white',
   x: number,
   y: number,
   on: boolean,
@@ -162,11 +206,21 @@ function emitLamp(
   }
   pushSprite(out, `lamp_${kind}_on`, x, y, 'top');
   const glowName = kind === 'cyan' ? 'glow_cyan' : kind === 'red' ? 'glow_red' : 'glow_amber';
-  pushSprite(out, glowName, x, y, 'top', 0.38 * glowScale, true);
+  pushSprite(out, glowName, x, y, 'top', { alpha: 0.38 * glowScale, additive: true });
 }
 
-/** Resolve live or last-live part offset from ctx so sliding pod wrecks/fire never snap back. */
-function partOffset(s: Readonly<BossOverlayState>, partId: string, fallbackX: number, fallbackY: number): readonly [number, number] {
+function isPartHidden(s: Readonly<BossOverlayState>, partId: string): boolean {
+  const p = s.partPresence?.(partId) ?? 0;
+  return p === 1 || p === 3;
+}
+
+/** Resolve live or last-live part offset so moving rail carriages, leaves & spotlights never snap on death. */
+function partOffset(
+  s: Readonly<BossOverlayState>,
+  partId: string,
+  fallbackX: number,
+  fallbackY: number,
+): readonly [number, number] {
   const info = s.partInfo?.(partId);
   if (info && Number.isFinite(info.dx) && Number.isFinite(info.dy)) {
     return [info.dx, info.dy];
@@ -183,11 +237,17 @@ function partOffset(s: Readonly<BossOverlayState>, partId: string, fallbackX: nu
 }
 
 /**
- * Bespoke living overlay for S-9 Aegis Monolith:
- *  - Dedicated 54x14 6-frame plasma tether arc bridging -27..+27 when both cores live, pulsing on beam/tether windows
- *  - Sparking broken tether stub on the surviving core when one core dies
- *  - Sliding pod rail sparks & live-tracked wreck fire/soot (reads ctx partInfo so dead pod fire never snaps back)
- *  - Bastion beacon lamps, battle smoke/soot/bigsoot, scorch, debris & leaning ±6° bastion wreck chunks
+ * Pure, stateless Boss Rig v2 living overlay for S-9 "THE GATEKEEPER" (`boss_s9_aegis_monolith`):
+ *  - Recessed 96x92 obsidian-and-gold Piston Reactor Vault (`v8b_s9_reactor_vault`) with animated
+ *    3-stage pulsing piston core (`v8b_s9_piston_core_0..2`) + `v8b_s9_corona`/`v8b_s9_heat` overdrive glow
+ *  - Live-tracked Side-Trench Rail Carriages (`boss_s9_carriage_l/r`): ground shadow (`v8b_s9_carriage_shadow`),
+ *    carriage hull + HP-tiered damage scars (`v8b_s9_rail_carriage_dmg_1..2`) + animated bogie rail sparks
+ *    (`v8b_s9_rail_spark_0..3`) + hit-flash (`flashPartId`), swapping to smoking wreck at `lastPartOffset`
+ *  - 3-Leaf Armored Portcullis (`boss_s9_portcullis_l/c/r`): closed/open leaf switching via `partShutterOpen`,
+ *    hit-flash (`flashPartId`), swapping to shattered sparking wreck on break
+ *  - Parabolic Spotlight Emitters (`boss_s9_spotlight_l/r`): live lens glint (`v8b_s9_glow_amber`) + hit-flash
+ *    or sparking shattered housing (`v8b_s9_spotlight_wreck`)
+ *  - Cracking bastion collapse defeat sequence with tumbling `piece_bastion_l/r`, `piece_portcullis`, and vault fires
  */
 export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
   const t = s.time;
@@ -198,82 +258,164 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const fade = dead ? clamp01((155 - age) / 30) : 1;
   if (fade <= 0) return;
 
+  const entering = !dead && s.entryTicksLeft > 0;
   const tier = dead ? 3 : s.scarTier;
   const phase = s.phaseIndex;
+  const entryLead = entering ? Math.min(20, Math.round(s.entryTicksLeft * 0.18)) : 0;
 
-  if (!hulk) {
-    pushSprite(out, 'shadow', 13, 17, 'shadow', 0.94 * fade);
+  // Vault contact shadow (suppressed once split-hulk wreck takes over)
+  if (!hulk && !isPartHidden(s, CORE_ID)) {
+    pushSprite(out, 'shadow', 10, 12 + entryLead, 'shadow', { alpha: 0.9 * fade });
   }
   if (hulk) {
-    pushSprite(out, 'scorch_0', -34, 14, 'under', 0.85 * fade);
-    pushSprite(out, 'scorch_1', 36, -16, 'under', 0.82 * fade);
+    pushSprite(out, 'scorch_0', -28, 16, 'under', { alpha: 0.85 * fade });
+    pushSprite(out, 'scorch_1', 30, -14, 'under', { alpha: 0.82 * fade });
   }
 
   if (!dead) {
-    const leftAlive = s.partAlive(cores[0]!.corePartId);
-    const rightAlive = s.partAlive(cores[1]!.corePartId);
-    const coupled = leftAlive && rightAlive;
-    const pulse = 0.5 + 0.5 * Math.sin(t / (phase >= 2 ? 4 : 6));
-    // Tether/beam intensity surges during periodic attack windows.
-    const tetherCycle = phase >= 2 ? 190 : phase >= 1 ? 205 : 230;
-    const surge = (tick % tetherCycle) < 120 ? 1 : 0.65;
+    let leavesAlive = 0;
+    for (let i = 0; i < PORTCULLIS_LEAVES.length; i++) {
+      if (s.partAlive(PORTCULLIS_LEAVES[i]!.partId)) leavesAlive++;
+    }
+    let carriagesAlive = 0;
+    for (let i = 0; i < CARRIAGES.length; i++) {
+      if (s.partAlive(CARRIAGES[i]!.partId)) carriagesAlive++;
+    }
 
-    if (coupled) {
-      // Dedicated 54x14 6-frame plasma tether arc bridging core_l (-27, 0) <-> core_r (+27, 0).
-      const ak = Math.floor(t / 2) % 6;
-      pushSprite(out, `arc_${ak}`, 0, 0, 'over', (0.64 + 0.36 * pulse) * surge, true);
-      const travelX = mod(tick * 2, 54) - 27;
-      pushSprite(out, 'heat', travelX, 0, 'over', 0.44 * surge, true);
-      pushSprite(out, 'corona', -travelX, 0, 'over', 0.52 * surge, true);
-    } else if (leftAlive || rightAlive) {
-      // One core destroyed: render sparking broken tether stub whipping inward from the surviving core.
-      const sk = (tick >> 1) & 3;
-      if (leftAlive) {
-        pushSprite(out, `stub_l_${sk}`, -14, 0, 'over', 0.88, true);
-        pushSprite(out, `spark_${mod(tick >> 1, 3)}`, -6, Math.round(Math.sin(t / 3) * 4), 'top', 0.92, true);
+    const coreAlive = s.partAlive(CORE_ID);
+    const coreInfo = s.partInfo?.(CORE_ID);
+    const coreHpFrac = coreInfo?.hpFrac ?? 1;
+    const [cx, cy] = partOffset(s, CORE_ID, 0, 0);
+    const exposed = leavesAlive === 0 || phase >= 2 || coreHpFrac < 0.7;
+    const pulse = 0.5 + 0.5 * Math.sin(t / (exposed ? 4 : 7));
+
+    // ── Animated 3-stage Piston Reactor Core (`v8b_s9_piston_core_0..2`)
+    if (coreAlive && !isPartHidden(s, CORE_ID)) {
+      let pistonStage: 0 | 1 | 2;
+      if (exposed) {
+        const cycle = [1, 2, 2, 1] as const;
+        pistonStage = cycle[(tick >> 2) & 3]!;
+      } else if (leavesAlive < 3 || phase >= 1) {
+        const cycle = [0, 1, 2, 1] as const;
+        pistonStage = cycle[(tick >> 3) & 3]!;
       } else {
-        pushSprite(out, `stub_r_${sk}`, 14, 0, 'over', 0.88, true);
-        pushSprite(out, `spark_${mod(tick >> 1, 3)}`, 6, Math.round(Math.cos(t / 3) * 4), 'top', 0.92, true);
+        pistonStage = (tick % 72) < 20 ? 1 : 0;
+      }
+      pushSprite(out, `piston_core_${pistonStage}`, cx, cy, 'top', { flashPartId: CORE_ID });
+      if (exposed) {
+        pushSprite(out, 'corona', cx, cy, 'top', { alpha: 0.44 + 0.3 * pulse, additive: true });
+        pushSprite(out, 'heat', cx, cy, 'top', { alpha: 0.36 + 0.24 * (1 - pulse), additive: true });
+      } else if (pistonStage >= 1) {
+        pushSprite(out, 'heat', cx, cy, 'top', { alpha: 0.24 + 0.16 * pulse, additive: true });
+      }
+    } else if (!coreAlive) {
+      emitFire(out, cx, cy, t, 11, true, 'top');
+      emitPuffs(out, 'bigsoot', cx + 2, cy - 8, t, 2, 7, 13, 'top', 0.88, 0.36, 0.18);
+    }
+
+    // ── Side-Trench Rail Carriages (`boss_s9_carriage_l`, `boss_s9_carriage_r`)
+    for (let i = 0; i < CARRIAGES.length; i++) {
+      const c = CARRIAGES[i]!;
+      const [px, py] = partOffset(s, c.partId, c.fallbackX, c.fallbackY);
+      const alive = s.partAlive(c.partId);
+      if (alive) {
+        if (isPartHidden(s, c.partId)) continue;
+        const info = s.partInfo?.(c.partId);
+        const hpFrac = info?.hpFrac ?? 1;
+        pushSprite(out, 'carriage_shadow', px + 8, py + 10 + entryLead, 'shadow', { alpha: 0.84 });
+        pushSprite(out, 'rail_carriage', px, py, 'top', { flashPartId: c.partId });
+        if (hpFrac <= 0.38) {
+          pushSprite(out, 'rail_carriage_dmg_2', px, py, 'top');
+          emitPuffs(out, 'soot', px + c.side * 3, py - 8, t, 2, 7, 21 + i, 'top', 0.78, 0.32, c.side * 0.14);
+          if (((tick + i * 7) % 14) < 5) {
+            pushSprite(out, `spark_${mod((tick >> 1) + i, 3)}`, px, py + 4, 'top', { alpha: 0.9, additive: true });
+          }
+        } else if (hpFrac <= 0.72) {
+          pushSprite(out, 'rail_carriage_dmg_1', px, py, 'top');
+          emitPuffs(out, 'smoke', px + c.side * 2, py - 6, t, 1, 7, 25 + i, 'top', 0.56, 0.34, c.side * 0.1);
+        }
+        // Capacitor coil shimmer + animated wheel-rail contact sparks along both bogies
+        pushSprite(out, 'glow_cyan', px, py - 4, 'top', {
+          alpha: 0.24 + 0.18 * Math.sin(t / 5 + i * 2),
+          additive: true,
+        });
+        const sk = ((tick >> 1) + i * 2) & 3;
+        const gliding = Math.abs(py - c.fallbackY) > 1.5 || phase >= 1 || ((tick + i * 9) % 16) < 10;
+        if (gliding) {
+          pushSprite(out, `rail_spark_${sk}`, px + c.side * 15, py + 18, 'top', { alpha: 0.92, additive: true });
+          pushSprite(out, `rail_spark_${(sk + 2) & 3}`, px + c.side * 15, py - 18, 'top', { alpha: 0.78, additive: true });
+        }
+      } else {
+        pushSprite(out, 'rail_carriage_wreck', px, py, 'over');
+        emitFire(out, px, py - 2, t, 31 + i, true, 'top');
+        emitPuffs(out, 'soot', px + 2, py - 10, t, 3, 7, 35 + i, 'top', 0.84, 0.36, 0.16);
       }
     }
 
-    // Core reactor blooms or burning core craters.
-    for (let i = 0; i < cores.length; i++) {
-      const c = cores[i]!;
-      if (s.partAlive(c.corePartId)) {
-        pushSprite(out, c.armorGroup ? 'corona' : 'heat', c.offsetX, 0, 'top', (coupled ? 0.24 : 0.44) + pulse * 0.22, true);
+    // ── 3-Leaf Armored Portcullis (`boss_s9_portcullis_l/c/r`)
+    for (let i = 0; i < PORTCULLIS_LEAVES.length; i++) {
+      const leaf = PORTCULLIS_LEAVES[i]!;
+      const [px, py] = partOffset(s, leaf.partId, leaf.fallbackX, leaf.fallbackY);
+      const alive = s.partAlive(leaf.partId);
+      if (alive) {
+        if (isPartHidden(s, leaf.partId)) continue;
+        const info = s.partInfo?.(leaf.partId);
+        const hpFrac = info?.hpFrac ?? 1;
+        const open = s.partShutterOpen ? s.partShutterOpen(leaf.partId) : false;
+        pushSprite(out, 'portcullis_leaf_closed', px + 6, py + 8 + entryLead, 'shadow', { alpha: 0.72 });
+        pushSprite(out, open ? 'portcullis_leaf_open' : 'portcullis_leaf_closed', px, py, 'top', {
+          flashPartId: leaf.partId,
+        });
+        const blink = ((tick + i * 7) % (open ? 14 : 32)) < (open ? 7 : 10);
+        emitLamp(out, open ? 'cyan' : 'amber', px, py - 11, blink, open ? 1.25 : 0.9);
+        if (hpFrac <= 0.5 && ((tick + i * 5) % 12) < 4) {
+          pushSprite(out, `spark_${mod((tick >> 1) + i, 3)}`, px + (i - 1) * 6, py, 'top', { alpha: 0.88, additive: true });
+        }
       } else {
-        emitFire(out, c.offsetX, 0, t, 15 + i, true, 'top');
-        emitPuffs(out, 'bigsoot', c.offsetX + (i ? 2 : -2), -6, t, 2, 7, 25 + i, 'top', 0.85, 0.36, 0.18);
+        pushSprite(out, 'portcullis_leaf_wreck', px, py, 'over');
+        if (((tick + i * 11) % 18) < 8) {
+          pushSprite(out, `spark_${mod((tick >> 1) + i, 3)}`, px, py - 2, 'top', { alpha: 0.9, additive: true });
+        }
+        emitFire(out, px, py + 2, t, 41 + i, false, 'top', 0.9);
+        emitPuffs(out, 'soot', px + 1, py - 6, t, 2, 7, 45 + i, 'top', 0.78, 0.34, 0.14);
       }
     }
 
-    // Bastion beacon lamps (left keep amber, right keep cyan; alarm red when single-core enraged).
+    // ── Parabolic Spotlight Emitters (`boss_s9_spotlight_l`, `boss_s9_spotlight_r`)
+    for (let i = 0; i < SPOTLIGHTS.length; i++) {
+      const sp = SPOTLIGHTS[i]!;
+      const [px, py] = partOffset(s, sp.partId, sp.fallbackX, sp.fallbackY);
+      const alive = s.partAlive(sp.partId);
+      if (alive) {
+        if (isPartHidden(s, sp.partId)) continue;
+        pushSprite(out, 'spotlight_live', px, py, 'top', { flashPartId: sp.partId });
+        const glint = 0.42 + 0.34 * (0.5 + 0.5 * Math.sin(t / 4 + i * Math.PI));
+        pushSprite(out, 'glow_amber', px, py, 'top', { alpha: glint, additive: true });
+        pushSprite(out, 'lamp_white_on', px, py, 'top', { alpha: 0.9 });
+      } else {
+        pushSprite(out, 'spotlight_wreck', px, py, 'over');
+        if (((tick + i * 9) % 20) < 6) {
+          pushSprite(out, `spark_${mod((tick >> 1) + i, 3)}`, px, py, 'top', { alpha: 0.86, additive: true });
+        }
+        emitPuffs(out, 'smoke', px, py - 4, t, 1, 7, 51 + i, 'top', 0.58, 0.32, sp.side * 0.1);
+      }
+    }
+
+    // ── Vault Exhaust Conduits & Corner Bastion Warning Beacons
+    const alarm = exposed || carriagesAlive === 0;
+    for (let i = 0; i < VAULT_STACKS.length; i++) {
+      const [sx, sy] = VAULT_STACKS[i]!;
+      const plume = tier >= 2 || alarm ? 'soot' : 'smoke';
+      emitPuffs(out, plume, sx, sy, t, tier >= 2 ? 3 : 2, 7, 55 + i, 'over', tier >= 2 ? 0.78 : 0.54, 0.36, 0.14);
+    }
     for (let i = 0; i < S9_BEACONS.length; i++) {
       const [bx, by] = S9_BEACONS[i]!;
-      const enraged = !coupled && (leftAlive || rightAlive);
-      const on = ((tick + i * 9) % (enraged ? 16 : 36)) < (enraged ? 8 : 12);
-      const kind = enraged ? 'red' : bx < 0 ? 'amber' : 'cyan';
-      emitLamp(out, kind, bx, by, on, enraged ? 1.4 : 1);
+      const on = ((tick + i * 9) % (alarm ? 14 : 34)) < (alarm ? 7 : 12);
+      const kind = alarm ? 'red' : bx < 0 ? 'amber' : 'cyan';
+      emitLamp(out, kind, bx, by, on, alarm ? 1.35 : 1);
     }
 
-    // Hardpoints: read live/last-live offset from ctx so pod sparks AND pod wreck fire track the exact slide position.
-    for (let i = 0; i < parts.length; i++) {
-      const p = parts[i]!;
-      const [px, py] = partOffset(s, p.partId, p.offsetX, p.offsetY);
-      if (!s.partAlive(p.partId)) {
-        emitFire(out, px, py, t, 35 + i, i < 2, 'top');
-        emitPuffs(out, 'soot', px + 2, py - 6, t, 2, 7, 45 + i, 'top', 0.82, 0.34, 0.16);
-      } else if (i < 2) {
-        // Sliding pods (±44..±52, +14): electric rail contact sparks along the armored slide track.
-        const k = (tick + p.armorGroup * 7) % 18;
-        if (k < 8 || Math.abs(px - p.offsetX) > 1.5) {
-          pushSprite(out, `rail_spark_${(k >> 1) & 3}`, px + Math.sign(px) * 10, py + 6, 'over', 0.88, true);
-        }
-      }
-    }
-
-    // Progressive hull damage smoke / soot / fires.
+    // ── Progressive Vault Damage Smoke / Soot / Fires
     for (let i = 0; i < S9_DAMAGE.length; i++) {
       const [dx, dy, r, k] = S9_DAMAGE[i]!;
       if (k > tier) continue;
@@ -282,14 +424,39 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       else emitPuffs(out, 'smoke', dx, dy - 2, t, 2, 6, 80 + i, 'over', 0.54, 0.36, 0.12);
     }
   } else {
-    // Defeat breakup: leaning bastion halves (±6°) + sheared central transformer bridge.
+    // ── Defeat Sequence: Cracking Bastion Collapse, Tumbling Chunks & Roaring Vault Fires
     if (hulk) {
       const u = age - HULK_AGE;
-      const drift = Math.min(30, u * 0.52);
-      pushSprite(out, 'piece_bastion_l', -42 - drift * 0.72, -16 - drift * 0.28, 'under', fade);
-      pushSprite(out, 'piece_bastion_r', 42 + drift * 0.72, 12 + drift * 0.32, 'under', fade);
-      pushSprite(out, 'piece_bridge', 0, -4 + drift * 0.42, 'over', fade);
+      const drift = Math.min(34, u * 0.56);
+      const lx = -38 - drift * 0.76;
+      const ly = -14 - drift * 0.24;
+      const rx = 38 + drift * 0.76;
+      const ry = 10 + drift * 0.3;
+      const px = drift * 0.14;
+      const py = 36 + drift * 0.62;
+      const rotL = -Math.min(0.45, u * 0.012);
+      const rotR = Math.min(0.45, u * 0.012);
+      const rotP = Math.min(0.55, u * 0.016);
+
+      pushSprite(out, 'piece_bastion_l', lx + 9, ly + 11, 'shadow', { alpha: 0.78 * fade, rotation: rotL });
+      pushSprite(out, 'piece_bastion_r', rx + 9, ry + 11, 'shadow', { alpha: 0.78 * fade, rotation: rotR });
+      pushSprite(out, 'piece_portcullis', px + 7, py + 9, 'shadow', { alpha: 0.72 * fade, rotation: rotP });
+
+      pushSprite(out, 'piece_bastion_l', lx, ly, 'under', { alpha: fade, rotation: rotL });
+      pushSprite(out, 'piece_bastion_r', rx, ry, 'under', { alpha: fade, rotation: rotR });
+      pushSprite(out, 'piece_portcullis', px, py, 'over', { alpha: fade, rotation: rotP });
+
+      emitFire(out, lx + 4, ly + 4, t, 87, false, 'over', fade);
+      emitFire(out, rx - 4, ry - 4, t, 88, false, 'over', fade);
+      emitFire(out, px, py, t, 89, false, 'top', fade);
+    } else {
+      // Pre-split vault collapse: flaring unstable piston core & sparking side rails
+      const k = (tick >> 1) & 3;
+      pushSprite(out, 'corona', 0, 0, 'top', { alpha: (0.65 + 0.3 * Math.sin(t / 2)) * fade, additive: true });
+      pushSprite(out, `rail_spark_${k}`, -44, 6, 'top', { alpha: 0.9 * fade, additive: true });
+      pushSprite(out, `rail_spark_${(k + 2) & 3}`, 44, -6, 'top', { alpha: 0.9 * fade, additive: true });
     }
+
     for (let i = 0; i < S9_DAMAGE.length; i++) {
       const [dx, dy] = S9_DAMAGE[i]!;
       if (age < i * 4) continue;
@@ -297,24 +464,24 @@ export function v8S9Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       if (i % 2 === 0) emitPuffs(out, 'bigsoot', dx + 3, dy - 8, t, 2, 7, 105 + i, 'top', 0.88 * fade, 0.36, 0.2);
     }
     const cyc = Math.floor(t / 5);
-    if (h01(cyc + 77) < 0.65) {
+    if (h01(cyc + 77) < 0.7) {
       pushSprite(
         out,
         `spark_${mod(Math.floor(t / 3), 3)}`,
-        (h01(cyc * 9) - 0.5) * 155,
-        (h01(cyc * 11) - 0.5) * 125,
+        (h01(cyc * 9) - 0.5) * 145,
+        (h01(cyc * 11) - 0.5) * 115,
         'top',
-        fade,
+        { alpha: fade, additive: true },
       );
     }
-    if (h01(cyc + 31) < 0.55) {
+    if (h01(cyc + 31) < 0.6) {
       pushSprite(
         out,
         `debris_${mod(cyc, 4)}`,
-        (h01(cyc * 3) - 0.5) * 195,
-        (h01(cyc * 5) - 0.5) * 150,
+        (h01(cyc * 3) - 0.5) * 185,
+        (h01(cyc * 5) - 0.5) * 140,
         'under',
-        fade,
+        { alpha: fade },
       );
     }
   }
@@ -324,7 +491,7 @@ export const BOSS_S9_VISUAL_SPEC: BossVisualSpec = {
   bossId: ID,
   sectorId: 'sec_9_iron_bastion' as BossVisualSpec['sectorId'],
   layer: 'ground',
-  hullSpriteId: sid('v8b_s9_hull'),
+  hullSpriteId: sid('v8b_s9_reactor_vault'),
   hullOffsetX: 0,
   hullOffsetY: 0,
   splitHulkSpriteId: sid('v8b_s9_wreck'),
@@ -334,11 +501,21 @@ export const BOSS_S9_VISUAL_SPEC: BossVisualSpec = {
   parts,
   shadowParts: [],
   trackRuts: [],
-  arcSocketOffsets: [[-27, 0], [27, 0], ...sockets.map(([, x, y]) => [x, y] as const)],
+  arcSocketOffsets: [
+    [0, 0],
+    [-86, 12],
+    [86, 12],
+    [-46, 44],
+    [0, 46],
+    [46, 44],
+    [-52, -26],
+    [52, -26],
+  ],
   chainBlastPoints: [
-    [-78, 14], [-64, -18], [-54, -18], [-44, 14], [-38, -48], [-27, 0], [-24, 44],
-    [24, 44], [27, 0], [38, -48], [44, 14], [54, -18], [64, -18], [78, 14],
+    [-86, 12], [-52, -26], [-46, 44], [-34, -20], [-26, 24], [-14, -36], [0, 46],
+    [0, 0], [14, -36], [26, 24], [34, -20], [46, 44], [52, -26], [86, 12],
   ],
   overlay: v8S9Overlay,
   hulkWhole: true,
+  overlayDrawsShutteredParts: true,
 };
