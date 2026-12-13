@@ -85,21 +85,42 @@ function v8Cores(legacy: readonly BossCoreVisualSpec[]): readonly BossCoreVisual
   }));
 }
 
-// ── Overlay (render-only; pure function of the frame's boss state) ─────────────────────────────────────────────────
+// ── Overlay (render-only; pure stateless function of the frame's boss state; zero module-level mutable state) ──────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
-  const existing = POOL[used];
-  const o: BossOverlaySprite = existing ?? { id: sid(P + id), x, y, layer, alpha, additive, tint };
-  if (existing) {
-    o.id = sid(P + id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint;
-  } else {
-    POOL.push(o);
-  }
-  used++;
-  target.push(o);
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+interface SpriteOpts {
+  readonly alpha?: number;
+  readonly additive?: boolean;
+  readonly tint?: number;
+  readonly rotation?: number;
+  readonly scaleX?: number;
+  readonly scaleY?: number;
+  readonly flashPartId?: string;
+}
+
+function pushSprite(
+  out: BossOverlaySprite[],
+  id: string,
+  x: number,
+  y: number,
+  layer: BossOverlayLayer,
+  opts?: SpriteOpts,
+): void {
+  const o: BossOverlaySprite = {
+    id: sid(P + id),
+    x: Math.round(x),
+    y: Math.round(y),
+    layer,
+    alpha: clamp01(opts?.alpha ?? 1),
+    additive: opts?.additive ?? false,
+    tint: opts?.tint ?? 0xffffff,
+  };
+  if (opts?.rotation !== undefined) o.rotation = opts.rotation;
+  if (opts?.scaleX !== undefined) o.scaleX = opts.scaleX;
+  if (opts?.scaleY !== undefined) o.scaleY = opts.scaleY;
+  if (opts?.flashPartId !== undefined) o.flashPartId = opts.flashPartId;
+  out.push(o);
 }
 
 /** Small deterministic integer hash in [0, 1). */
@@ -112,30 +133,74 @@ function h01(n: number): number {
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 
 /** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks; `vy` px/tick (negative = up), `vx` drift. */
-function puffs(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, vy: number, vx: number): void {
+function puffs(
+  out: BossOverlaySprite[],
+  prefix: string,
+  frames: number,
+  x: number,
+  y: number,
+  time: number,
+  n: number,
+  ticksPer: number,
+  seed: number,
+  layer: BossOverlayLayer,
+  alpha: number,
+  vy: number,
+  vx: number,
+): void {
   const life = frames * ticksPer;
   for (let i = 0; i < n; i++) {
     const age = mod(time + (i * life) / n + seed * 7, life);
     const k = Math.min(frames - 1, Math.floor(age / ticksPer));
     const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + age * vx + (j - 0.5) * 4), Math.round(y + age * vy), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
+    pushSprite(out, `${prefix}_${k}`, x + age * vx + (j - 0.5) * 4, y + age * vy, layer, {
+      alpha: alpha * (k >= frames - 2 ? 0.7 : 1),
+    });
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over', alpha = 1): void {
+function fire(
+  out: BossOverlaySprite[],
+  x: number,
+  y: number,
+  time: number,
+  seed: number,
+  big: boolean,
+  layer: BossOverlayLayer = 'over',
+  alpha = 1,
+): void {
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('glow_amber', x, y - 4, layer, ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha, true);
-  emit(`${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, alpha);
+  pushSprite(out, 'glow_amber', x, y - 4, layer, {
+    alpha: ((big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed)) * alpha,
+    additive: true,
+  });
+  pushSprite(out, `${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer, { alpha });
 }
 
 /** Embers rising from (x, y): `n` specks drifting up-screen and east, cooling through 3 frames. */
-function embers(x: number, y: number, time: number, n: number, seed: number, spread: number, alpha = 1): void {
+function embers(
+  out: BossOverlaySprite[],
+  x: number,
+  y: number,
+  time: number,
+  n: number,
+  seed: number,
+  spread: number,
+  alpha = 1,
+): void {
   const life = 36;
   for (let i = 0; i < n; i++) {
     const age = mod(time + (i * life) / n + seed * 5, life);
     const cyc = Math.floor((time + (i * life) / n + seed * 5) / life);
     const j = h01(seed * 17 + i * 3 + cyc * 29), q = h01(seed * 13 + i * 7 + cyc * 31);
-    emit(`ember_${Math.min(2, Math.floor(age / 12))}`, Math.round(x + (j - 0.5) * spread + age * (0.15 + q * 0.2)), Math.round(y - age * (0.6 + q * 0.5)), 'top', alpha);
+    pushSprite(
+      out,
+      `ember_${Math.min(2, Math.floor(age / 12))}`,
+      x + (j - 0.5) * spread + age * (0.15 + q * 0.2),
+      y - age * (0.6 + q * 0.5),
+      'top',
+      { alpha },
+    );
   }
 }
 
@@ -145,9 +210,10 @@ function furnaceOpen(s: Readonly<BossOverlayState>): boolean {
   return true;
 }
 
+const COUPLER_SPARK_TINT = 0xffd27d;
+const BRAKE_FLARE_TINT = 0xffb454;
+
 export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
   const t = s.time;
   const dead = s.wreckAge >= 0;
   const age = dead ? s.wreckAge : 0;
@@ -157,18 +223,65 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
   const pulse = 0.5 + 0.5 * Math.sin((t * Math.PI) / 20);
   const flicker = h01(Math.floor(t / 4) * 11);
   const entering = !dead && s.entryTicksLeft > 0;
+  const vx = !dead && s.bossVx ? s.bossVx() : 0;
+
+  // Gather live 4-car articulated rail poses up front so coupler chains & reversing wheel sparks stay coherent.
+  let anyCarReversed = false;
+  const carLiveX: [number, number, number, number] = [-28, 28, -28, 28];
+  const carLiveY: [number, number, number, number] = [20, 20, -20, -20];
+  const carAng1024: [number, number, number, number] = [0, 0, 0, 0];
+  const carHpFrac: [number, number, number, number] = [1, 1, 1, 1];
+  const carHasLiveInfo: [boolean, boolean, boolean, boolean] = [false, false, false, false];
+  const carAlive: [boolean, boolean, boolean, boolean] = [false, false, false, false];
+  if (!dead) {
+    for (let i = 0; i < V8_CS3_TURRETS.length; i++) {
+      const [id, defX, defY] = V8_CS3_TURRETS[i]!;
+      const alive = s.partAlive(id);
+      carAlive[i] = alive;
+      if (!alive) continue;
+      const info = s.partInfo?.(id);
+      const ang = s.partAngle1024 ? mod(s.partAngle1024(id), 1024) : 0;
+      carAng1024[i] = ang;
+      if (info !== null && info !== undefined) {
+        carLiveX[i] = info.dx;
+        carLiveY[i] = info.dy;
+        carHpFrac[i] = info.hpFrac;
+        carHasLiveInfo[i] = true;
+      } else {
+        carLiveX[i] = defX;
+        carLiveY[i] = defY;
+      }
+      if (ang > 544 && ang < 992) anyCarReversed = true;
+    }
+  }
+  const reversing =
+    !dead &&
+    (anyCarReversed ||
+      (s.phaseIndex >= 1 && (vx < -0.15 || (s.phaseTicks !== undefined && mod(s.phaseTicks, 180) < 48))));
 
   // ── Ground: long hard shadows (hull, tall works, wheels), the slag trail cooling astern, the wheels themselves
   if (!hulk) {
-    const f = dead ? 0 : mod(Math.floor(t / V8_CS3_TICKS_PER_DRIVE_FRAME), V8_CS3_DRIVE_FRAMES);
-    emit('tall_sil', V8_CS3_TALL_SHADOW[0], V8_CS3_TALL_SHADOW[1], 'shadow', 0.7);
-    emit('hull', V8_CS3_HULL_SHADOW[0], V8_CS3_HULL_SHADOW[1], 'shadow', 0.95);
-    for (const side of [-1, 1] as const) emit(`drive_${side < 0 ? 'l' : 'r'}_${f}`, side * V8_CS3_WHEEL_X + V8_CS3_HULL_SHADOW[0] - 4, V8_CS3_HULL_SHADOW[1] - 4, 'shadow', 0.8);
-    for (const side of [-1, 1] as const) emit(`drive_${side < 0 ? 'l' : 'r'}_${f}`, side * V8_CS3_WHEEL_X, 0, 'under');
+    const wheelStep = Math.floor(t / V8_CS3_TICKS_PER_DRIVE_FRAME);
+    const f = dead ? 0 : mod(reversing ? -wheelStep : wheelStep, V8_CS3_DRIVE_FRAMES);
+    pushSprite(out, 'tall_sil', V8_CS3_TALL_SHADOW[0], V8_CS3_TALL_SHADOW[1], 'shadow', { alpha: 0.7 });
+    pushSprite(out, 'hull', V8_CS3_HULL_SHADOW[0], V8_CS3_HULL_SHADOW[1], 'shadow', { alpha: 0.95 });
+    for (const side of [-1, 1] as const) {
+      pushSprite(
+        out,
+        `drive_${side < 0 ? 'l' : 'r'}_${f}`,
+        side * V8_CS3_WHEEL_X + V8_CS3_HULL_SHADOW[0] - 4,
+        V8_CS3_HULL_SHADOW[1] - 4,
+        'shadow',
+        { alpha: 0.8 },
+      );
+    }
+    for (const side of [-1, 1] as const) {
+      pushSprite(out, `drive_${side < 0 ? 'l' : 'r'}_${f}`, side * V8_CS3_WHEEL_X, 0, 'under');
+    }
   } else {
-    emit('wreck', V8_CS3_HULL_SHADOW[0] - 4, V8_CS3_HULL_SHADOW[1] - 6, 'shadow', 0.9 * fade);
-    emit('slagpool', 6, 30, 'under', fade);
-    emit('glow_furnace', 6, 30, 'under', 0.25 * fade * (0.8 + 0.2 * pulse), true);
+    pushSprite(out, 'wreck', V8_CS3_HULL_SHADOW[0] - 4, V8_CS3_HULL_SHADOW[1] - 6, 'shadow', { alpha: 0.9 * fade });
+    pushSprite(out, 'slagpool', 6, 30, 'under', { alpha: fade });
+    pushSprite(out, 'glow_furnace', 6, 30, 'under', { alpha: 0.25 * fade * (0.8 + 0.2 * pulse), additive: true });
   }
   if (!dead) {
     // slag droplets fall off both chutes and lie on the track, scrolling astern (the ground moves 1 px/tick) and cooling
@@ -179,7 +292,14 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
         const a = t - born;
         if (a < 0 || a >= life) continue;
         const j = h01(born * 7 + ci * 101);
-        emit(`drop_${Math.min(3, Math.floor(a / 12))}`, Math.round(cx + side * (2 + j * 5)), Math.round(cy + 18 + a), 'under', a > 36 ? 0.7 : 1);
+        pushSprite(
+          out,
+          `drop_${Math.min(3, Math.floor(a / 12))}`,
+          cx + side * (2 + j * 5),
+          cy + 18 + a,
+          'under',
+          { alpha: a > 36 ? 0.7 : 1 },
+        );
       }
     }
   }
@@ -188,8 +308,11 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
   if (!hulk) {
     for (const [ci, [cx, cy, side]] of V8_CS3_CHUTES.entries()) {
       const k = (Math.floor(t / 4) + ci * 2) & 3;
-      emit(`pour_${k}`, cx + side * 2, cy + 2, 'over', dead ? 0.6 : 1);
-      emit('glow_vent', cx + side * 2, cy + 18, 'over', (0.35 + 0.2 * flicker) * (dead ? 0.5 : 1), true);
+      pushSprite(out, `pour_${k}`, cx + side * 2, cy + 2, 'over', { alpha: dead ? 0.6 : 1 });
+      pushSprite(out, 'glow_vent', cx + side * 2, cy + 18, 'over', {
+        alpha: (0.35 + 0.2 * flicker) * (dead ? 0.5 : 1),
+        additive: true,
+      });
     }
   }
 
@@ -197,28 +320,163 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
   for (let i = 0; i < V8_CS3_DAMAGE_SPOTS.length; i++) {
     const [x, y, r, k] = V8_CS3_DAMAGE_SPOTS[i]!;
     if (k > tier || hulk) continue;
-    if (k === 3 && (r >= 8 || i % 3 === 0)) fire(x, y, t, i, r >= 8);
-    if (k >= 2) puffs('soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, -0.18, 0.14);
-    else puffs('smoke', 6, x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, -0.2, 0.1);
+    if (k === 3 && (r >= 8 || i % 3 === 0)) fire(out, x, y, t, i, r >= 8);
+    if (k >= 2) puffs(out, 'soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, -0.18, 0.14);
+    else puffs(out, 'smoke', 6, x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, -0.2, 0.1);
   }
   // cracked crucibles burn and throw embers; destroyed turrets burn in their barbettes
   if (!hulk) {
     for (const [ci, [cx, cy]] of V8_CS3_CRUCIBLES.entries()) {
       if (tier < CRUCIBLE_CRACK_TIER[ci]!) continue;
-      fire(cx + 6, cy + 4, t, 50 + ci, ci === 0, 'top');
-      puffs('bigsoot', 6, cx + 6, cy - 8, t, 3, 8, 54 + ci, 'top', 0.85, -0.3, 0.18);
+      fire(out, cx + 6, cy + 4, t, 50 + ci, ci === 0, 'top');
+      puffs(out, 'bigsoot', 6, cx + 6, cy - 8, t, 3, 8, 54 + ci, 'top', 0.85, -0.3, 0.18);
     }
   }
+
+  // ── Boss Rig v2 — 4-Car Articulated Curving Siege Train: coupler-link spark rails, live slag-trough embers,
+  //    shuttered hoods tracking live `(dx, dy)`, and dramatic smoking derailed coupler wreckage at `lastPartOffset(id)`.
   if (!dead) {
+    const cyc = Math.floor(t / 3);
     for (let i = 0; i < V8_CS3_TURRETS.length; i++) {
-      const [id, x, y] = V8_CS3_TURRETS[i]!;
-      if (s.partAlive(id)) {
-        // b8 hook: a live turret whose blast shutter is shut hides under its armoured hood
-        if (s.partShutterOpen && !s.partShutterOpen(id)) emit('hood', x, y, 'top');
+      const [id, defX, defY] = V8_CS3_TURRETS[i]!;
+      if (carAlive[i]) {
+        const cx = carLiveX[i]!;
+        const cy = carLiveY[i]!;
+        const ang = carAng1024[i]!;
+        const carRot = (ang / 1024) * Math.PI * 2;
+        const hpFrac = carHpFrac[i]!;
+        const hasInfo = carHasLiveInfo[i]!;
+        const isShuttered = Boolean(s.partShutterOpen && !s.partShutterOpen(id));
+        const carMoved = hasInfo && (Math.abs(cx - defX) > 2 || Math.abs(cy - defY) > 2 || ang !== 0);
+
+        // b8 hook: a live turret whose blast shutter is shut hides under its armoured hood (tracking live car offset!)
+        if (isShuttered) {
+          pushSprite(out, 'hood', cx, cy, 'top', {
+            ...(ang !== 0 ? { rotation: carRot } : {}),
+            flashPartId: id,
+          });
+        }
+
+        if (carMoved || hasInfo) {
+          // Determine coupler parent anchor: rear cars link to front car on same side when nearby, else locomotive hitch.
+          const parentIdx = i >= 2 ? i - 2 : -1;
+          let ax = i < 2 ? (i === 0 ? -12 : 12) : (i === 2 ? -12 : 12);
+          let ay = i < 2 ? 10 : -10;
+          if (parentIdx >= 0 && carAlive[parentIdx]) {
+            const pDist = Math.hypot(cx - carLiveX[parentIdx]!, cy - carLiveY[parentIdx]!);
+            if (pDist <= 125) {
+              ax = carLiveX[parentIdx]!;
+              ay = carLiveY[parentIdx]!;
+            }
+          }
+          const ldx = cx - ax;
+          const ldy = cy - ay;
+          const linkDist = Math.hypot(ldx, ldy);
+          const linkRot = Math.atan2(ldy, ldx);
+
+          if (linkDist > 6 && linkDist <= 130) {
+            // Crisp coupler-link spark rail connecting locomotive/preceding car to this curving car
+            const nodes = 4;
+            for (let n = 1; n <= nodes; n++) {
+              const u = n / (nodes + 1);
+              const nx = ax + ldx * u;
+              const ny = ay + ldy * u;
+              pushSprite(out, 'glow_vent', nx, ny, 'over', {
+                alpha: 0.24 + 0.16 * (0.5 + 0.5 * Math.sin(t * 0.24 + n + i)),
+                additive: true,
+                rotation: linkRot,
+                scaleX: 0.72,
+                scaleY: 0.55,
+              });
+              if ((cyc + n + i) % 3 === 0) {
+                pushSprite(out, `ember_${mod(cyc + n, 3)}`, nx, ny, 'top', { alpha: 0.92 });
+              }
+            }
+            // Travelling coupler spark pulse & open-junction coupler target beacon
+            const sparkU = mod(t * 0.04 + i * 0.25, 1);
+            pushSprite(out, `spark_${mod(cyc + i, 3)}`, ax + ldx * sparkU, ay + ldy * sparkU, 'top', {
+              alpha: 0.88,
+              rotation: linkRot,
+              tint: COUPLER_SPARK_TINT,
+            });
+            if (!isShuttered && ang !== 0) {
+              const midX = ax + ldx * 0.5;
+              const midY = ay + ldy * 0.5;
+              pushSprite(out, 'glow_amber', midX, midY, 'top', {
+                alpha: 0.34 + 0.22 * pulse,
+                additive: true,
+                scaleX: 0.75,
+                scaleY: 0.75,
+              });
+              pushSprite(out, 'lamp_white_on', midX, midY, 'top', { alpha: 0.95 });
+            }
+          } else if (linkDist > 130) {
+            // Uncoupled runaway car: snapped-coupler alarm beacon + trailing fire/steam burst
+            pushSprite(out, 'lamp_red_on', cx, cy - 10, 'top');
+            pushSprite(out, 'glow_red', cx, cy - 10, 'top', { alpha: 0.5 + 0.25 * pulse, additive: true });
+            pushSprite(out, `spark_${mod(cyc + i, 3)}`, cx, cy, 'top', { alpha: 0.92, tint: COUPLER_SPARK_TINT });
+            puffs(out, 'steam', 6, cx, cy, t, 2, 5, 150 + i, 'over', 0.72, -0.3, 0.12);
+          }
+
+          // Glowing molten slag-trough embers & rail drips tracking live `(cx, cy)` along the curved track
+          pushSprite(out, 'glow_vent', cx, cy + 4, 'under', {
+            alpha: 0.28 + 0.14 * pulse,
+            additive: true,
+            rotation: carRot,
+            scaleX: 1.1,
+            scaleY: 0.9,
+          });
+          embers(out, cx, cy, t, 2, 160 + i * 7, 16, 0.88);
+          const trailDx = -Math.cos(carRot) * 14;
+          const trailDy = -Math.sin(carRot) * 14;
+          pushSprite(out, `drop_${mod(Math.floor(t / 6) + i, 4)}`, cx + trailDx, cy + trailDy, 'under', {
+            alpha: 0.8,
+            rotation: carRot,
+          });
+
+          // Wheel-spark shower under reversing or low-HP articulated car
+          const carReversed = ang > 544 && ang < 992;
+          if (carReversed || hpFrac < 0.5) {
+            if (h01(cyc * 5 + i + 13) < 0.85) {
+              pushSprite(out, `spark_${mod(cyc + i + 1, 3)}`, cx + (i & 1 ? 8 : -8), cy + 6, 'top', {
+                alpha: 0.92,
+                rotation: carRot,
+                tint: BRAKE_FLARE_TINT,
+                flashPartId: id,
+              });
+            }
+            puffs(out, 'soot', 6, cx, cy - 4, t, 2, 6, 175 + i, 'top', 0.72, -0.22, i & 1 ? 0.16 : -0.16);
+          }
+        }
         continue;
       }
-      fire(x - 1, y + 1, t, 60 + i, i < 2, 'top');
-      puffs('bigsoot', 6, x + 3, y - 6, t, 2, 8, 70 + i, 'top', 0.85, -0.26, 0.16);
+
+      // Broken / derailed rail car: dramatic smoking derailed coupler wreckage at `lastPartOffset(id)`!
+      const last = s.lastPartOffset?.(id);
+      const wx = last ? last[0] : defX;
+      const wy = last ? last[1] : defY;
+      fire(out, wx - 1, wy + 1, t, 60 + i, i < 2, 'top');
+      puffs(out, 'bigsoot', 6, wx + 3, wy - 6, t, 2, 8, 70 + i, 'top', 0.85, -0.26, 0.16);
+      if (last !== null && last !== undefined) {
+        pushSprite(out, 'glow_vent', wx, wy + 2, 'over', {
+          alpha: 0.32 + 0.18 * pulse,
+          additive: true,
+          scaleX: 1.15,
+          scaleY: 1.15,
+        });
+        embers(out, wx, wy, t, 3, 190 + i * 5, 18, 0.92);
+        puffs(out, 'steam', 6, wx - 4, wy - 2, t, 2, 6, 210 + i, 'over', 0.65, -0.32, i & 1 ? 0.14 : -0.14);
+        if (h01(cyc * 7 + i + 31) < 0.78) {
+          pushSprite(
+            out,
+            `spark_${mod(cyc + i, 3)}`,
+            wx + (h01(cyc * 11 + i) - 0.5) * 18,
+            wy + (h01(cyc * 13 + i) - 0.5) * 14,
+            'top',
+            { alpha: 0.9, tint: COUPLER_SPARK_TINT },
+          );
+        }
+      }
     }
   }
 
@@ -227,17 +485,32 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
     const heat = dead ? 0.6 : 1;
     for (let i = 0; i < VENTS.length; i++) {
       const [x, y] = VENTS[i]!;
-      emit('glow_vent', x, y, 'top', (0.22 + 0.22 * pulse + 0.08 * h01(Math.floor(t / 3) + i)) * heat, true);
+      pushSprite(out, 'glow_vent', x, y, 'top', {
+        alpha: (0.22 + 0.22 * pulse + 0.08 * h01(Math.floor(t / 3) + i)) * heat,
+        additive: true,
+      });
     }
-    for (const [cx, cy] of V8_CS3_CRUCIBLES) emit('glow_amber', cx, cy, 'top', (0.28 + 0.14 * pulse) * heat, true);
-    emit('glow_vent', 0, 74, 'top', (0.4 + 0.2 * pulse) * heat, true);
-    for (const [x, y] of LAMPS) emit('glow_eye', x, y - 2, 'top', (entering ? 0.75 : 0.45 + 0.1 * flicker) * heat, true);
+    for (const [cx, cy] of V8_CS3_CRUCIBLES) {
+      pushSprite(out, 'glow_amber', cx, cy, 'top', { alpha: (0.28 + 0.14 * pulse) * heat, additive: true });
+    }
+    pushSprite(out, 'glow_vent', 0, 74, 'top', { alpha: (0.4 + 0.2 * pulse) * heat, additive: true });
+    for (const [x, y] of LAMPS) {
+      pushSprite(out, 'glow_eye', x, y - 2, 'top', {
+        alpha: (entering ? 0.75 : 0.45 + 0.1 * flicker) * heat,
+        additive: true,
+      });
+    }
     // the hatch seam glows brighter as the furnace heats up phase by phase (the core sprite carries the hatch)
-    if (!dead && !furnaceOpen(s)) emit('glow_vent', 0, 0, 'top', 0.12 + 0.08 * s.phaseIndex + 0.08 * pulse, true);
+    if (!dead && !furnaceOpen(s)) {
+      pushSprite(out, 'glow_vent', 0, 0, 'top', {
+        alpha: 0.12 + 0.08 * s.phaseIndex + 0.08 * pulse,
+        additive: true,
+      });
+    }
     if (!dead) {
-      embers(V8_CS3_CRUCIBLES[0]![0], V8_CS3_CRUCIBLES[0]![1] - 4, t, 3, 1, 14);
-      embers(V8_CS3_CRUCIBLES[1]![0], V8_CS3_CRUCIBLES[1]![1] - 4, t, 2, 2, 10);
-      if (furnaceOpen(s)) embers(0, -6, t, 5, 3, 22);
+      embers(out, V8_CS3_CRUCIBLES[0]![0], V8_CS3_CRUCIBLES[0]![1] - 4, t, 3, 1, 14);
+      embers(out, V8_CS3_CRUCIBLES[1]![0], V8_CS3_CRUCIBLES[1]![1] - 4, t, 2, 2, 10);
+      if (furnaceOpen(s)) embers(out, 0, -6, t, 5, 3, 22);
     }
   }
 
@@ -247,18 +520,66 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
     const heavy = tier >= 2;
     for (let i = 0; i < V8_CS3_STACKS.length; i++) {
       const [x, y] = V8_CS3_STACKS[i]!;
-      puffs(heavy ? 'bigsoot' : 'bigsmoke', 6, x, y - 2, t, heavy ? 5 : 4, heavy ? 8 : 9, 1 + i, 'top', heavy ? 0.92 : 0.85, -0.12, 0.22);
-      embers(x, y - 4, t, heavy ? 3 : 2, 9 + i, 6, 0.9);
+      puffs(
+        out,
+        heavy ? 'bigsoot' : 'bigsmoke',
+        6,
+        x,
+        y - 2,
+        t,
+        heavy ? 5 : 4,
+        heavy ? 8 : 9,
+        1 + i,
+        'top',
+        heavy ? 0.92 : 0.85,
+        -0.12,
+        0.22,
+      );
+      embers(out, x, y - 4, t, heavy ? 3 : 2, 9 + i, 6, 0.9);
     }
     if (s.phaseIndex >= 1) {
       const stroke = mod(Math.floor(t / V8_CS3_TICKS_PER_DRIVE_FRAME), 4) === 0;
-      for (const [i, [x, y]] of CYLINDERS.entries()) if (stroke || (Math.floor(t / 40) + i) % 3 === 0) puffs('steam', 6, x + (x < 0 ? -6 : 6), y + 8, t, 2, 4, 9 + i, 'over', 0.7, 0.35, x < 0 ? -0.25 : 0.25);
+      for (const [i, [x, y]] of CYLINDERS.entries()) {
+        if (stroke || (Math.floor(t / 40) + i) % 3 === 0) {
+          puffs(out, 'steam', 6, x + (x < 0 ? -6 : 6), y + 8, t, 2, 4, 9 + i, 'over', 0.7, 0.35, x < 0 ? -0.25 : 0.25);
+        }
+      }
     }
-    // rail sparks under the wheels while the engine slides across to another track
-    const vx = s.bossVx ? s.bossVx() : 0;
+    // Rail sparks under the wheels while sliding across tracks — plus dramatic brake-spark/fire/soot showers when reversing!
     if (Math.abs(vx) > 0.2) {
       const cyc = Math.floor(t / 3);
-      for (const side of [-1, 1] as const) if (h01(cyc * 3 + side + 7) < 0.8) emit(`spark_${mod(cyc + side, 3)}`, side * V8_CS3_WHEEL_X + (vx > 0 ? -4 : 4), -36 + Math.round(h01(cyc + side * 5) * 60), 'top');
+      for (const side of [-1, 1] as const) {
+        if (h01(cyc * 3 + side + 7) < 0.8) {
+          pushSprite(
+            out,
+            `spark_${mod(cyc + side, 3)}`,
+            side * V8_CS3_WHEEL_X + (vx > 0 ? -4 : 4),
+            -36 + h01(cyc + side * 5) * 60,
+            'top',
+          );
+        }
+      }
+    }
+    if (reversing) {
+      const cyc = Math.floor(t / 2);
+      for (const side of [-1, 1] as const) {
+        const bx = side * V8_CS3_WHEEL_X;
+        for (let k = 0; k < 2; k++) {
+          const sy = (k === 0 ? -26 : 24) + (h01(cyc * 7 + side * 3 + k * 19) - 0.5) * 18;
+          pushSprite(out, `spark_${mod(cyc + k + (side > 0 ? 1 : 0), 3)}`, bx + side * 4, sy, 'top', {
+            alpha: 0.95,
+            tint: BRAKE_FLARE_TINT,
+          });
+        }
+        pushSprite(out, `fire_${(Math.floor(t / 3) + (side > 0 ? 2 : 0)) & 3}`, bx + side * 3, 28, 'over', {
+          alpha: 0.78,
+        });
+        pushSprite(out, 'glow_amber', bx + side * 3, 24, 'over', {
+          alpha: 0.42 + 0.16 * pulse,
+          additive: true,
+        });
+        puffs(out, 'soot', 6, bx + side * 5, 18, t, 2, 6, 230 + (side > 0 ? 1 : 0), 'top', 0.78, 0.28, side * 0.2);
+      }
     }
   }
 
@@ -269,17 +590,25 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
       : [[2, 44], [-24, -54], [28, -58], [-30, 24], [36, 30]];
     for (let i = 0; i < spots.length; i++) {
       const [x, y] = spots[i]!;
-      fire(x, y, t, 90 + i, i % 2 === 0, 'top', fade);
-      if (i % 2 === 0) puffs('bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, -0.3, 0.18);
+      fire(out, x, y, t, 90 + i, i % 2 === 0, 'top', fade);
+      if (i % 2 === 0) puffs(out, 'bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, -0.3, 0.18);
     }
-    if (hulk) puffs('steam', 6, 4, 38, t, 3, 5, 120, 'top', 0.75 * fade, -0.45, 0.1); // the burst boiler vents
-    embers(0, 30, t, 6, 130, 60, fade);
+    if (hulk) puffs(out, 'steam', 6, 4, 38, t, 3, 5, 120, 'top', 0.75 * fade, -0.45, 0.1); // the burst boiler vents
+    embers(out, 0, 30, t, 6, 130, 60, fade);
     if (!hulk) {
       const cyc = Math.floor(t / 6);
-      if (h01(cyc + 77) < 0.7) emit(`spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 130), Math.round((h01(cyc * 11) - 0.5) * 170), 'top', fade);
+      if (h01(cyc + 77) < 0.7) {
+        pushSprite(
+          out,
+          `spark_${mod(Math.floor(t / 3), 3)}`,
+          (h01(cyc * 9) - 0.5) * 130,
+          (h01(cyc * 11) - 0.5) * 170,
+          'top',
+          { alpha: fade },
+        );
+      }
     }
   }
-  target = [];
 }
 
 // ── Install: v0.8 foundry war-engine data ──────────────────────────────────────────────────────────────────────────

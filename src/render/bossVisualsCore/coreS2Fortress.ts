@@ -82,21 +82,42 @@ function v8Parts(legacy: readonly BossPartVisualSpec[]): readonly BossPartVisual
     : p));
 }
 
-// ── Overlay (render-only; pure function of the frame's boss state) ──────────────────────────────────────────────
+// ── Overlay (render-only; pure stateless function of the frame's boss state; zero module-level mutable state) ─────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
-  const existing = POOL[used];
-  const o: BossOverlaySprite = existing ?? { id: sid(P + id), x, y, layer, alpha, additive, tint };
-  if (existing) {
-    o.id = sid(P + id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint;
-  } else {
-    POOL.push(o);
-  }
-  used++;
-  target.push(o);
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+interface SpriteOpts {
+  readonly alpha?: number;
+  readonly additive?: boolean;
+  readonly tint?: number;
+  readonly rotation?: number;
+  readonly scaleX?: number;
+  readonly scaleY?: number;
+  readonly flashPartId?: string;
+}
+
+function pushSprite(
+  out: BossOverlaySprite[],
+  id: string,
+  x: number,
+  y: number,
+  layer: BossOverlayLayer,
+  opts?: SpriteOpts,
+): void {
+  const o: BossOverlaySprite = {
+    id: sid(P + id),
+    x: Math.round(x),
+    y: Math.round(y),
+    layer,
+    alpha: clamp01(opts?.alpha ?? 1),
+    additive: opts?.additive ?? false,
+    tint: opts?.tint ?? 0xffffff,
+  };
+  if (opts?.rotation !== undefined) o.rotation = opts.rotation;
+  if (opts?.scaleX !== undefined) o.scaleX = opts.scaleX;
+  if (opts?.scaleY !== undefined) o.scaleY = opts.scaleY;
+  if (opts?.flashPartId !== undefined) o.flashPartId = opts.flashPartId;
+  out.push(o);
 }
 
 /** Small deterministic integer hash in [0, 1). */
@@ -109,29 +130,65 @@ function h01(n: number): number {
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 
 /** Puff column: `n` puffs cycling through `frames` frames of `ticksPer` ticks, rising and blown aft (down-right). */
-function puffs(prefix: string, frames: number, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
+function puffs(
+  out: BossOverlaySprite[],
+  prefix: string,
+  frames: number,
+  x: number,
+  y: number,
+  time: number,
+  n: number,
+  ticksPer: number,
+  seed: number,
+  layer: BossOverlayLayer,
+  alpha: number,
+  rise: number,
+  drift: number,
+  tint = 0xffffff,
+): void {
   const life = frames * ticksPer;
   for (let i = 0; i < n; i++) {
     const age = mod(time + (i * life) / n + seed * 7, life);
     const k = Math.min(frames - 1, Math.floor(age / ticksPer));
     const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise + age * 0.55), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
+    pushSprite(out, `${prefix}_${k}`, x + age * drift + (j - 0.5) * 4, y - age * rise + age * 0.55, layer, {
+      alpha: alpha * (k >= frames - 2 ? 0.7 : 1),
+      tint,
+    });
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'over'): void {
+function fire(
+  out: BossOverlaySprite[],
+  x: number,
+  y: number,
+  time: number,
+  seed: number,
+  big: boolean,
+  layer: BossOverlayLayer = 'over',
+): void {
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('glow_amber', x, y - 4, layer, (big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed), true);
-  emit(`${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer);
+  pushSprite(out, 'glow_amber', x, y - 4, layer, {
+    alpha: (big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed),
+    additive: true,
+  });
+  pushSprite(out, `${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer);
 }
 
-function lamp(id: 'red' | 'white' | 'green', x: number, y: number, on: boolean, glow = 1): void {
+function lamp(
+  out: BossOverlaySprite[],
+  id: 'red' | 'white' | 'green',
+  x: number,
+  y: number,
+  on: boolean,
+  glow = 1,
+): void {
   if (!on) {
-    emit('lamp_off', x, y, 'top');
+    pushSprite(out, 'lamp_off', x, y, 'top');
     return;
   }
-  emit(`lamp_${id}_on`, x, y, 'top');
-  emit(id === 'red' ? 'glow_red' : 'glow_lamp', x, y, 'top', 0.4 * glow, true);
+  pushSprite(out, `lamp_${id}_on`, x, y, 'top');
+  pushSprite(out, id === 'red' ? 'glow_red' : 'glow_lamp', x, y, 'top', { alpha: 0.4 * glow, additive: true });
 }
 
 /** Direction frame (0 west .. 4 south .. 8 east) for a slow render-only sweep over one beam. */
@@ -148,9 +205,11 @@ export function v8Cs2DoorState(t: number, i: number): 0 | 1 | 2 {
   return 2;
 }
 
+const FOAM_TURQUOISE_TINT = 0x7ce8e4;
+const FOAM_SEA_TINT = 0xb8f4f2;
+const BROADSIDE_MUZZLE_TINT = 0xffe09a;
+
 export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
@@ -158,25 +217,115 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
   const tier = dead ? 3 : s.scarTier;
   const entering = !dead && s.entryTicksLeft > 0;
 
-  // ── Water: wash while she holds station, oil and flotsam trailing aft by damage tier, a spreading slick once dead
-  if (!dead) emit(`wash_${(tick >> 1) % V8_CS2_WASH_FRAMES}`, 0, 0, 'under');
-  else if (age < 40) emit(`wash_${(tick >> 2) % V8_CS2_WASH_FRAMES}`, 0, 0, 'under', 1 - age / 40);
+  // ── Boss Rig v2 — Rotating Keel Pose (`bodyPose(0)`: 0° bow-on ↔ 90° broadside)
+  const body0 = s.bodyPose?.(0);
+  const ang1024 = body0 ? mod(body0[2], 1024) : 0;
+  const isTurned = ang1024 !== 0;
+  const rotRad = isTurned ? (ang1024 / 1024) * Math.PI * 2 : 0;
+  const cosR = isTurned ? Math.cos(rotRad) : 1;
+  const sinR = isTurned ? Math.sin(rotRad) : 0;
+  const broadsideAmt = isTurned ? Math.abs(sinR) : 0;
+  const rx = (lx: number, ly: number): number => (isTurned ? lx * cosR - ly * sinR : lx);
+  const ry = (lx: number, ly: number): number => (isTurned ? lx * sinR + ly * cosR : ly);
+  const optRot = isTurned ? { rotation: rotRad } : undefined;
+
+  // ── Rotated water shadow when turning toward broadside (keeps NW light shadow vector while rotating hull silhouette)
+  if (!dead && isTurned) {
+    pushSprite(out, 'hull', V8_CS2_HULL_SHADOW[0], V8_CS2_HULL_SHADOW[1], 'shadow', {
+      alpha: 0.72,
+      rotation: rotRad,
+    });
+  }
+
+  // ── Water: wash while she holds station (rotates cleanly with keel on broadside turns), turquoise turning foam,
+  //    oil and flotsam trailing aft by damage tier, a spreading slick once dead
+  if (!dead) {
+    pushSprite(out, `wash_${(tick >> 1) % V8_CS2_WASH_FRAMES}`, 0, 0, 'under', optRot);
+  } else if (age < 40) {
+    pushSprite(out, `wash_${(tick >> 2) % V8_CS2_WASH_FRAMES}`, 0, 0, 'under', {
+      alpha: 1 - age / 40,
+      ...(isTurned ? { rotation: rotRad } : {}),
+    });
+  }
+
+  if (!dead && isTurned) {
+    // Foaming turquoise bow, stern, pontoon-bow and broadside keel-shear wakes rotating with the hull
+    const spFrame = mod(Math.floor(t / 3), 4);
+    const wakeAnchors: readonly (readonly [number, number, number])[] = [
+      [0, -64, 1.35],
+      [0, STERN_Y + 8, 1.25],
+      [-PONTOON_X, PONTOON_BOW_Y - 8, 1.05],
+      [PONTOON_X, PONTOON_BOW_Y - 8, 1.05],
+    ];
+    for (let i = 0; i < wakeAnchors.length; i++) {
+      const [wx, wy, sc] = wakeAnchors[i]!;
+      pushSprite(out, `splash_${mod(spFrame + i, 4)}`, rx(wx, wy), ry(wx, wy), 'under', {
+        alpha: 0.56 + 0.32 * broadsideAmt,
+        rotation: rotRad,
+        scaleX: sc + 0.25 * broadsideAmt,
+        scaleY: sc,
+        tint: FOAM_TURQUOISE_TINT,
+      });
+    }
+    if (broadsideAmt > 0.12) {
+      const beamXs = [-68, -34, 0, 34, 68] as const;
+      for (let i = 0; i < beamXs.length; i++) {
+        const bxLocal = beamXs[i]!;
+        const f = mod(spFrame + i, 4);
+        // Windward & leeward broadside keel-shear foaming wakes
+        pushSprite(out, `splash_${f}`, rx(bxLocal, 44), ry(bxLocal, 44), 'under', {
+          alpha: 0.42 + 0.42 * broadsideAmt,
+          rotation: rotRad,
+          scaleX: 1.15,
+          scaleY: 0.95,
+          tint: FOAM_TURQUOISE_TINT,
+        });
+        pushSprite(out, `splash_${mod(f + 2, 4)}`, rx(bxLocal, -44), ry(bxLocal, -44), 'under', {
+          alpha: 0.34 + 0.34 * broadsideAmt,
+          rotation: rotRad,
+          scaleX: 1.05,
+          scaleY: 0.9,
+          tint: FOAM_SEA_TINT,
+        });
+      }
+      // Broadside sea-spray foam trail shearing across the water
+      puffs(
+        out,
+        'smoke',
+        6,
+        rx(0, 48),
+        ry(0, 48),
+        t,
+        3,
+        6,
+        131,
+        'under',
+        0.34 * broadsideAmt,
+        -0.15,
+        sinR >= 0 ? -0.32 : 0.32,
+        FOAM_SEA_TINT,
+      );
+    }
+  }
+
   if (tier >= 2 || dead) {
     const n = dead ? 6 : tier >= 3 ? 5 : 3;
     for (let i = 0; i < n; i++) {
       const span = 200;
       const u = mod(t + i * (span / n) + i * 17, span);
-      const x = Math.round((h01(i * 7 + Math.floor((t + i * (span / n) + i * 17) / span) * 3) - 0.5) * 120);
+      const lx = (h01(i * 7 + Math.floor((t + i * (span / n) + i * 17) / span) * 3) - 0.5) * 120;
       const a = Math.min(1, (span - u) / 60) * (dead ? 0.9 : 0.8);
-      emit(`oil_${i % 3}`, x, STERN_Y - 8 + Math.round(u), 'under', a * 0.62);
-      emit(`debris_${i & 3}`, x + ((i & 1) ? 9 : -8), STERN_Y - 2 + Math.round(u), 'under', a);
+      const ox = rx(lx, STERN_Y - 8);
+      const oy = ry(lx, STERN_Y - 8) + u;
+      pushSprite(out, `oil_${i % 3}`, ox, oy, 'under', { alpha: a * 0.62 });
+      pushSprite(out, `debris_${i & 3}`, ox + ((i & 1) ? 9 : -8), oy + 6, 'under', { alpha: a });
     }
   }
   if (dead) {
     const g = Math.min(1, age / 90);
     for (const [i, [x, y]] of ([[-60, -10], [50, 22], [-20, 40], [30, -40], [0, 70], [-84, 30], [80, -20]] as const).entries()) {
       if (g * 7 < i) continue;
-      emit(`oil_${i % 3}`, x, y, 'under', 0.62);
+      pushSprite(out, `oil_${i % 3}`, rx(x, y), ry(x, y), 'under', { alpha: 0.62 });
     }
   }
 
@@ -185,73 +334,157 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
     for (let i = 0; i < V8_CS2_SECONDARIES.length; i++) {
       const [x, y, side] = V8_CS2_SECONDARIES[i]!;
       const d = tier >= 3 && i < 2 ? (side < 0 ? 1 : 7) : sweepDir(t, i, side);
-      emit(`sec_d0${d}`, x, y, 'over');
+      pushSprite(out, `sec_d0${d}`, rx(x, y), ry(x, y), 'over', optRot);
     }
   }
   // progressive damage: smoke from tier-1 hits, soot pouring from tier-2 holes, open fires in tier-3 pits
   for (let i = 0; i < V8_CS2_DAMAGE_SPOTS.length; i++) {
     const [x, y, r, k] = V8_CS2_DAMAGE_SPOTS[i]!;
     if (k > tier) continue;
+    const dx = rx(x, y);
+    const dy = ry(x, y);
     // a few big flames, not a rash of them: only the largest tier-3 holes burn, the rest pour soot
-    if (k === 3 && r >= 8) fire(x, y, t, i, x < 0);
-    if (k >= 2) puffs('soot', 6, x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
-    else puffs('smoke', 6, x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
+    if (k === 3 && r >= 8) fire(out, dx, dy, t, i, x < 0);
+    if (k >= 2) puffs(out, 'soot', 6, dx + 2, dy - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
+    else puffs(out, 'smoke', 6, dx, dy - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
   }
   if (!dead) {
-    // destroyed turrets burn in their open pits, the magazine fire throwing black smoke
+    const pulse = 0.5 + 0.5 * Math.sin((t * Math.PI) / 20);
+    // Turrets: destroyed ones burn in their open pits; live ones flash broadside salvos when hull turns 90°
     for (let i = 0; i < TURRETS.length; i++) {
       const [id, x, y] = TURRETS[i]!;
-      if (s.partAlive(id)) continue;
-      fire(x - 1, y + 1, t, 60 + i, false, 'top');
-      puffs('bigsoot', 6, x + 3, y - 6, t, 2, 8, 70 + i, 'top', 0.9, 0.3, 0.18);
+      if (!s.partAlive(id)) {
+        const last = s.lastPartOffset?.(id);
+        const px = last ? last[0] : rx(x, y);
+        const py = last ? last[1] : ry(x, y);
+        fire(out, px - 1, py + 1, t, 60 + i, false, 'top');
+        puffs(out, 'bigsoot', 6, px + 3, py - 6, t, 2, 8, 70 + i, 'top', 0.9, 0.3, 0.18);
+        continue;
+      }
+      if (isTurned && broadsideAmt > 0.25) {
+        const info = s.partInfo?.(id);
+        const tx = info ? info.dx : rx(x, y);
+        const ty = info ? info.dy : ry(x, y);
+        const muzzleCycle = mod(Math.floor(t) + i * 19, 76);
+        if (muzzleCycle < 14) {
+          const flashFade = 1 - muzzleCycle / 14;
+          const outDirX = sinR >= 0 ? -1 : 1;
+          const mx = tx + outDirX * 14;
+          const my = ty + 8;
+          pushSprite(out, 'glow_amber', mx, my, 'top', {
+            alpha: (0.45 + 0.35 * flashFade) * broadsideAmt,
+            additive: true,
+            rotation: rotRad,
+            scaleX: 1.15,
+            scaleY: 1.15,
+            tint: BROADSIDE_MUZZLE_TINT,
+            flashPartId: id,
+          });
+          pushSprite(out, `spark_${mod(Math.floor(t / 2) + i, 3)}`, mx + outDirX * 4, my + 3, 'top', {
+            alpha: flashFade * broadsideAmt,
+            rotation: rotRad,
+            tint: BROADSIDE_MUZZLE_TINT,
+          });
+          if (muzzleCycle < 6) {
+            pushSprite(out, `fire_${(Math.floor(t / 2) + i) & 3}`, mx, my, 'top', {
+              alpha: 0.85 * broadsideAmt,
+              rotation: rotRad,
+            });
+          }
+        }
+      }
     }
     // missile batteries: hatch doors cycle open (noses up, a yellow warning lamp) while alive; gutted ones burn
     for (let i = 0; i < V8_CS2_BATTERIES.length; i++) {
       const [id, x, y] = V8_CS2_BATTERIES[i]!;
       if (!s.partAlive(id)) {
-        puffs('soot', 6, x + 2, y - 5, t, 2, 7, 85 + i, 'top', 0.85, 0.3, 0.16);
+        const last = s.lastPartOffset?.(id);
+        const bx = last ? last[0] : rx(x, y);
+        const by = last ? last[1] : ry(x, y);
+        puffs(out, 'soot', 6, bx + 2, by - 5, t, 2, 7, 85 + i, 'top', 0.85, 0.3, 0.16);
         continue;
       }
+      const info = s.partInfo?.(id);
+      const bx = info ? info.dx : rx(x, y);
+      const by = info ? info.dy : ry(x, y);
       const st = entering ? 0 : v8Cs2DoorState(t, i);
       if (st > 0) {
-        emit(`doors_${st}`, x, y, 'top');
-        if (st === 2) lamp('red', x + (i ? 11 : -11), y - 9, (t % 12) < 6, 1.2);
+        pushSprite(out, `doors_${st}`, bx, by, 'top', {
+          ...(isTurned ? { rotation: rotRad } : {}),
+          flashPartId: id,
+        });
+        if (st === 2) {
+          const lx = bx + rx(i ? 11 : -11, -9);
+          const ly = by + ry(i ? 11 : -11, -9);
+          lamp(out, 'red', lx, ly, (t % 12) < 6, 1.2);
+        }
       }
     }
-    // the sealed reactor glows through its slits until the armour group is gone
+    // the sealed reactor glows through its slits until the armour group is gone (and pulses hotter when broadside exposes magazine)
     let armour = false;
     for (const [id] of [...TURRETS, ...V8_CS2_BATTERIES]) if (s.partAlive(id)) armour = true;
-    if (armour) emit('glow_core', 0, 0, 'top', 0.1 + 0.12 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 20)), true);
+    if (armour || broadsideAmt > 0.25) {
+      pushSprite(out, 'glow_core', 0, 0, 'top', {
+        alpha: (armour ? 0.1 + 0.12 * pulse : 0) + 0.24 * broadsideAmt * (0.65 + 0.35 * pulse),
+        additive: true,
+        ...(isTurned ? { rotation: rotRad } : {}),
+      });
+    }
   }
 
   // ── High machinery: mast radar, uptake smoke (grey idle, black and heavy with damage)
   if (!dead) {
-    emit(`radar_${(tick >> 2) & 7}`, V8_CS2_RADAR[0], V8_CS2_RADAR[1], 'top');
+    pushSprite(out, `radar_${(tick >> 2) & 7}`, rx(V8_CS2_RADAR[0], V8_CS2_RADAR[1]), ry(V8_CS2_RADAR[0], V8_CS2_RADAR[1]), 'top', optRot);
     const heavy = tier >= 2;
     for (let i = 0; i < V8_CS2_STACKS.length; i++) {
       const [x, y] = V8_CS2_STACKS[i]!;
-      puffs(heavy ? 'bigsoot' : 'smoke', 6, x, y - 3, t, heavy ? 3 : 2, heavy ? 8 : 9, 1 + i, 'top', heavy ? 0.85 : 0.6, -0.2, 0.2);
+      puffs(
+        out,
+        heavy ? 'bigsoot' : 'smoke',
+        6,
+        rx(x, y),
+        ry(x, y) - 3,
+        t,
+        heavy ? 3 : 2,
+        heavy ? 8 : 9,
+        1 + i,
+        'top',
+        heavy ? 0.85 : 0.6,
+        -0.2,
+        0.2,
+      );
     }
   }
 
   // ── Lamps: red masthead beacon; port red / starboard green running lights on the pontoon bows; during the
   //    entrance the pontoon lamps flash white (she signals as she bears down on the player)
   if (!dead) {
-    lamp('red', V8_CS2_RADAR[0], V8_CS2_RADAR[1] - 6, (t % 60) < 14);
+    lamp(out, 'red', rx(V8_CS2_RADAR[0], V8_CS2_RADAR[1] - 6), ry(V8_CS2_RADAR[0], V8_CS2_RADAR[1] - 6), (t % 60) < 14);
+    const portX = rx(-PONTOON_X, PONTOON_BOW_Y);
+    const portY = ry(-PONTOON_X, PONTOON_BOW_Y);
+    const stbdX = rx(PONTOON_X, PONTOON_BOW_Y);
+    const stbdY = ry(PONTOON_X, PONTOON_BOW_Y);
     if (entering) {
       const fast = (t % 10) < 5;
-      lamp('white', -PONTOON_X, PONTOON_BOW_Y, fast, 1.6);
-      lamp('white', PONTOON_X, PONTOON_BOW_Y, !fast, 1.6);
+      lamp(out, 'white', portX, portY, fast, 1.6);
+      lamp(out, 'white', stbdX, stbdY, !fast, 1.6);
     } else {
-      lamp('red', -PONTOON_X, PONTOON_BOW_Y, (t % 90) < 60, 0.8);
-      lamp('green', PONTOON_X, PONTOON_BOW_Y, ((t + 45) % 90) < 60, 0.8);
+      lamp(out, 'red', portX, portY, (t % 90) < 60, 0.8);
+      lamp(out, 'green', stbdX, stbdY, ((t + 45) % 90) < 60, 0.8);
     }
-    lamp('white', 0, STERN_Y - 1, (t + 15) % 90 < 50, 0.7);
+    lamp(out, 'white', rx(0, STERN_Y - 1), ry(0, STERN_Y - 1), (t + 15) % 90 < 50, 0.7);
   }
   // tier 3: she is flooding by the stern quarter; water slops over the after deck
   if (!dead && tier >= 3) {
     const cyc = Math.floor(t / 9);
-    if (h01(cyc * 3 + 5) < 0.55) emit(`splash_${mod(Math.floor(t / 3), 4)}`, Math.round(-56 + h01(cyc) * 60), 44 + Math.round(h01(cyc * 7) * 6), 'over', 0.85);
+    if (h01(cyc * 3 + 5) < 0.55) {
+      const lx = -56 + h01(cyc) * 60;
+      const ly = 44 + h01(cyc * 7) * 6;
+      pushSprite(out, `splash_${mod(Math.floor(t / 3), 4)}`, rx(lx, ly), ry(lx, ly), 'over', {
+        alpha: 0.85,
+        ...(isTurned ? { rotation: rotRad } : {}),
+      });
+    }
   }
 
   // ── Defeat: fires across the burning raft, black columns, splashes from secondary blasts; once the hulk shows
@@ -264,18 +497,23 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
         : [[-14, -14], [30, -34], [-44, -30]];
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
-        fire(x, y, t, 90 + i, i % 2 === 0, 'top');
-        if (i % 2 === 0) puffs('bigsoot', 6, x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
+        const dx = rx(x, y);
+        const dy = ry(x, y);
+        fire(out, dx, dy, t, 90 + i, i % 2 === 0, 'top');
+        if (i % 2 === 0) puffs(out, 'bigsoot', 6, dx + 4, dy - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
       }
       const cyc = Math.floor(t / 6);
       if (h01(cyc) < 0.6) {
         const k = mod(Math.floor(t / 3), 4);
-        emit(`splash_${k}`, Math.round((h01(cyc * 3) - 0.5) * 220), Math.round((h01(cyc * 5) - 0.5) * 120), 'under', fade);
+        pushSprite(out, `splash_${k}`, (h01(cyc * 3) - 0.5) * 220, (h01(cyc * 5) - 0.5) * 120, 'under', { alpha: fade });
       }
-      if (h01(cyc + 77) < 0.5) emit(`spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 140), Math.round((h01(cyc * 11) - 0.5) * 80), 'top', fade);
+      if (h01(cyc + 77) < 0.5) {
+        pushSprite(out, `spark_${mod(Math.floor(t / 3), 3)}`, (h01(cyc * 9) - 0.5) * 140, (h01(cyc * 11) - 0.5) * 80, 'top', {
+          alpha: fade,
+        });
+      }
     }
   }
-  target = [];
 }
 
 // ── Spec builder: v0.8 sea-fortress data ───────────────────────────────────────────────────────────────────────────

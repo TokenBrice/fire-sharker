@@ -91,21 +91,42 @@ function v8Parts(legacy: readonly BossPartVisualSpec[]): readonly BossPartVisual
   return legacy.map((p) => ({ ...p, aimsAtPlayer: true }));
 }
 
-// ── Overlay ────────────────────────────────────────────────────────────────────────────────────────────────────────
+// ── Overlay (pure stateless function of the frame's boss state; zero module-level mutable state) ──────────────────
 
-const POOL: BossOverlaySprite[] = [];
-let used = 0;
-let target: BossOverlaySprite[] = [];
-function emit(id: string, x: number, y: number, layer: BossOverlayLayer, alpha = 1, additive = false, tint = 0xffffff): void {
-  const existing = POOL[used];
-  const o: BossOverlaySprite = existing ?? { id: sid(id), x, y, layer, alpha, additive, tint };
-  if (existing) {
-    o.id = sid(id); o.x = x; o.y = y; o.layer = layer; o.alpha = alpha; o.additive = additive; o.tint = tint;
-  } else {
-    POOL.push(o);
-  }
-  used++;
-  target.push(o);
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+interface SpriteOpts {
+  readonly alpha?: number;
+  readonly additive?: boolean;
+  readonly tint?: number;
+  readonly rotation?: number;
+  readonly scaleX?: number;
+  readonly scaleY?: number;
+  readonly flashPartId?: string;
+}
+
+function pushSprite(
+  out: BossOverlaySprite[],
+  id: string,
+  x: number,
+  y: number,
+  layer: BossOverlayLayer,
+  opts?: SpriteOpts,
+): void {
+  const o: BossOverlaySprite = {
+    id: sid(id),
+    x: Math.round(x),
+    y: Math.round(y),
+    layer,
+    alpha: clamp01(opts?.alpha ?? 1),
+    additive: opts?.additive ?? false,
+    tint: opts?.tint ?? 0xffffff,
+  };
+  if (opts?.rotation !== undefined) o.rotation = opts.rotation;
+  if (opts?.scaleX !== undefined) o.scaleX = opts.scaleX;
+  if (opts?.scaleY !== undefined) o.scaleY = opts.scaleY;
+  if (opts?.flashPartId !== undefined) o.flashPartId = opts.flashPartId;
+  out.push(o);
 }
 
 /** Small deterministic integer hash in [0, 1). */
@@ -118,30 +139,72 @@ function h01(n: number): number {
 const mod = (a: number, n: number): number => ((a % n) + n) % n;
 
 /** Puff column: `n` puffs cycling through 6 frames of `ticksPer` ticks, rising (-y) and drifting right. */
-function puffs(prefix: string, x: number, y: number, time: number, n: number, ticksPer: number, seed: number, layer: BossOverlayLayer, alpha: number, rise: number, drift: number): void {
+function puffs(
+  out: BossOverlaySprite[],
+  prefix: string,
+  x: number,
+  y: number,
+  time: number,
+  n: number,
+  ticksPer: number,
+  seed: number,
+  layer: BossOverlayLayer,
+  alpha: number,
+  rise: number,
+  drift: number,
+  tint = 0xffffff,
+): void {
   const frames = 6;
   const life = frames * ticksPer;
   for (let i = 0; i < n; i++) {
     const age = mod(time + (i * life) / n + seed * 7, life);
     const k = Math.min(frames - 1, Math.floor(age / ticksPer));
     const j = h01(seed * 31 + i + Math.floor((time + (i * life) / n + seed * 7) / life) * 13);
-    emit(`${prefix}_${k}`, Math.round(x + age * drift + (j - 0.5) * 4), Math.round(y - age * rise), layer, alpha * (k >= frames - 2 ? 0.7 : 1));
+    pushSprite(out, `${prefix}_${k}`, x + age * drift + (j - 0.5) * 4, y - age * rise, layer, {
+      alpha: alpha * (k >= frames - 2 ? 0.7 : 1),
+      tint,
+    });
   }
 }
 
-function fire(x: number, y: number, time: number, seed: number, big: boolean, layer: BossOverlayLayer = 'top'): void {
+function fire(
+  out: BossOverlaySprite[],
+  x: number,
+  y: number,
+  time: number,
+  seed: number,
+  big: boolean,
+  layer: BossOverlayLayer = 'top',
+): void {
   const k = (Math.floor(time / 3) + seed) & 3;
-  emit('v8b_s1_glow_amber', x, y - 4, layer, (big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed), true);
-  emit(`v8b_s1_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer);
+  pushSprite(out, 'v8b_s1_glow_amber', x, y - 4, layer, {
+    alpha: (big ? 0.5 : 0.34) + 0.12 * h01(Math.floor(time / 3) * 7 + seed),
+    additive: true,
+  });
+  pushSprite(out, `v8b_s1_${big ? 'bigfire' : 'fire'}_${k}`, x, y, layer);
 }
 
-function lamp(id: 'red' | 'white' | 'amber', x: number, y: number, on: boolean, glow = 1): void {
+function lamp(
+  out: BossOverlaySprite[],
+  id: 'red' | 'white' | 'amber',
+  x: number,
+  y: number,
+  on: boolean,
+  glow = 1,
+): void {
   if (!on) {
-    emit('v8b_s1_lamp_off', x, y, 'top');
+    pushSprite(out, 'v8b_s1_lamp_off', x, y, 'top');
     return;
   }
-  emit(`v8b_s1_lamp_${id}_on`, x, y, 'top');
-  emit(id === 'red' ? 'v8b_s1_glow_red' : id === 'amber' ? 'v8b_s1_glow_amber' : 'v8b_s1_glow_lamp', x, y, 'top', (id === 'amber' ? 0.22 : 0.4) * glow, true);
+  pushSprite(out, `v8b_s1_lamp_${id}_on`, x, y, 'top');
+  pushSprite(
+    out,
+    id === 'red' ? 'v8b_s1_glow_red' : id === 'amber' ? 'v8b_s1_glow_amber' : 'v8b_s1_glow_lamp',
+    x,
+    y,
+    'top',
+    { alpha: (id === 'amber' ? 0.22 : 0.4) * glow, additive: true },
+  );
 }
 
 /** AA mount direction (16 frames): a slow scan across the northern sky arc, with pauses. */
@@ -150,9 +213,16 @@ function aaDir(t: number): number {
   return mod(Math.round(a * 3.2), 16);
 }
 
+const FRONT_PLOWS: readonly (readonly [string, number, number, -1 | 1])[] = [
+  ['boss_s1_colossus_turret_fl', -24, 14, -1],
+  ['boss_s1_colossus_turret_fr', 23, 14, 1],
+];
+
+const BRASS_PLOW_TINT = 0xffd27d;
+const STEEL_RAM_TINT = 0xd6e6f2;
+const TOW_LINK_TINT = 0xe8c47a;
+
 export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
-  used = 0;
-  target = out;
   const t = s.time;
   const tick = s.tick;
   const dead = s.wreckAge >= 0;
@@ -161,6 +231,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const tier = dead ? 3 : s.scarTier;
   const entering = !dead && s.entryTicksLeft > 0;
   const charge = !dead && s.phaseIndex >= 2;
+  const pulse = 0.5 + 0.5 * Math.sin((t * Math.PI) / 16);
   let turretsUp = 0;
   if (!dead) for (let i = 0; i < V8_S1_TURRETS.length; i++) if (s.partAlive(V8_S1_TURRETS[i]!)) turretsUp++;
 
@@ -168,7 +239,9 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   //    hull down the road) and settles under the machine.
   if (!hulk) {
     const lead = entering ? Math.min(34, Math.round(s.entryTicksLeft * 0.3)) : 0;
-    emit('v8b_s1_shadow', V8_S1_GROUND_SHADOW[0], V8_S1_GROUND_SHADOW[1] + lead, 'shadow', entering ? 0.92 : 0.85);
+    pushSprite(out, 'v8b_s1_shadow', V8_S1_GROUND_SHADOW[0], V8_S1_GROUND_SHADOW[1] + lead, 'shadow', {
+      alpha: entering ? 0.92 : 0.85,
+    });
   }
 
   // ── Track dust kicked up off the south ends of the four units (thick on the entrance and in the charge phase)
@@ -177,30 +250,288 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     for (let i = 0; i < V8_S1_TRACKS.length; i++) {
       const [x, y] = V8_S1_TRACKS[i]!;
       if (!heavy && i >= 2) continue; // only the leading units throw dust while cruising
-      puffs('v8b_s1_dust', x + (i & 1 ? 3 : -3), y + V8_S1_TRACK_L / 2 + 2, t, heavy ? 3 : 2, heavy ? 5 : 7, 3 + i, 'under', heavy ? 0.55 : 0.3, -0.5, i & 1 ? 0.14 : -0.14);
+      puffs(
+        out,
+        'v8b_s1_dust',
+        x + (i & 1 ? 3 : -3),
+        y + V8_S1_TRACK_L / 2 + 2,
+        t,
+        heavy ? 3 : 2,
+        heavy ? 5 : 7,
+        3 + i,
+        'under',
+        heavy ? 0.55 : 0.3,
+        -0.5,
+        i & 1 ? 0.14 : -0.14,
+      );
     }
   } else if (age < 70) {
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2 + 0.4;
-      emit(`v8b_s1_bigdust_${mod(Math.floor(age / 10) + i, 6)}`, Math.round(Math.cos(a) * (96 + age * 0.4)), Math.round(Math.sin(a) * (80 + age * 0.3)), 'under', 0.6 * (1 - age / 70));
+      pushSprite(
+        out,
+        `v8b_s1_bigdust_${mod(Math.floor(age / 10) + i, 6)}`,
+        Math.cos(a) * (96 + age * 0.4),
+        Math.sin(a) * (80 + age * 0.3),
+        'under',
+        { alpha: 0.6 * (1 - age / 70) },
+      );
     }
   }
   if (hulk) {
-    emit('v8b_s1_scorch_1', -36, 24, 'under', 0.85);
-    emit('v8b_s1_scorch_0', 44, -24, 'under', 0.85);
+    pushSprite(out, 'v8b_s1_scorch_1', -36, 24, 'under', { alpha: 0.85 });
+    pushSprite(out, 'v8b_s1_scorch_0', 44, -24, 'under', { alpha: 0.85 });
+  }
+
+  // ── Boss Rig v2 — Body 1: Peeking / Detaching Rear Ammo Tender
+  if (!dead) {
+    const body1 = s.bodyPose?.(1);
+    if (body1 !== null && body1 !== undefined) {
+      const [b1x, b1y, b1Ang1024] = body1;
+      if (Math.abs(b1x) > 2 || Math.abs(b1y) > 2) {
+        const dist = Math.hypot(b1x, b1y);
+        const normAng = mod(b1Ang1024, 1024);
+        const b1Rot = (normAng / 1024) * Math.PI * 2;
+        const detached = dist > 64 || normAng !== 0 || (charge && dist > 38);
+        const trackFrame = mod(tick >> V8_S1_TREAD_SHIFT, 4);
+        const tenderFlashPart = s.partAlive('boss_s1_colossus_turret_rl')
+          ? 'boss_s1_colossus_turret_rl'
+          : s.partAlive('boss_s1_colossus_turret_rr')
+            ? 'boss_s1_colossus_turret_rr'
+            : undefined;
+
+        // Compact undercarriage tracks & ground shadow riding live at (b1x, b1y)
+        const cosB = Math.cos(b1Rot);
+        const sinB = Math.sin(b1Rot);
+        for (const side of [-1, 1] as const) {
+          const lx = side * 16;
+          const tx = b1x + lx * cosB;
+          const ty = b1y + lx * sinB;
+          pushSprite(out, `v8b_s1_track_${trackFrame}`, tx + 5, ty + 7, 'shadow', {
+            alpha: detached ? 0.68 : 0.52,
+            rotation: b1Rot,
+            scaleX: 0.6,
+            scaleY: 0.48,
+          });
+          pushSprite(out, `v8b_s1_track_${trackFrame}`, tx, ty, 'under', {
+            alpha: detached ? 0.94 : 0.84,
+            rotation: b1Rot,
+            scaleX: 0.6,
+            scaleY: 0.48,
+            tint: TOW_LINK_TINT,
+            ...(tenderFlashPart ? { flashPartId: tenderFlashPart } : {}),
+          });
+        }
+
+        if (!detached) {
+          // Coupled ammo tender: taut armored tow-cable & feed-belt spark glow from Body 0 stern to Body 1
+          const hitchX = Math.max(-24, Math.min(24, b1x * 0.25));
+          const hitchY = -44;
+          const cdx = b1x - hitchX;
+          const cdy = b1y - hitchY;
+          const cableRot = Math.atan2(cdy, cdx);
+          const links = 5;
+          for (let i = 1; i <= links; i++) {
+            const u = i / (links + 1);
+            const lx = hitchX + cdx * u;
+            const ly = hitchY + cdy * u;
+            pushSprite(out, `v8b_s1_debris_${i & 1}`, lx, ly, 'under', {
+              alpha: 0.92,
+              rotation: cableRot,
+              scaleX: 1.05,
+              scaleY: 0.6,
+              tint: TOW_LINK_TINT,
+            });
+            pushSprite(out, 'v8b_s1_glow_amber', lx, ly, 'over', {
+              alpha: 0.16 + 0.14 * (0.5 + 0.5 * Math.sin(t * 0.22 + i * 1.1)),
+              additive: true,
+              scaleX: 0.65,
+              scaleY: 0.65,
+            });
+          }
+          // Travelling feed-spark pulsing along the tow cable from tender to crawler
+          const sparkU = 1 - mod(t * 0.032, 1);
+          pushSprite(out, `v8b_s1_spark_${mod(Math.floor(t / 3), 3)}`, hitchX + cdx * sparkU, hitchY + cdy * sparkU, 'top', {
+            alpha: 0.88,
+            tint: BRASS_PLOW_TINT,
+          });
+          // Soft amber ammo-hopper peeking glow & side dust
+          pushSprite(out, 'v8b_s1_glow_amber', b1x, b1y, 'top', {
+            alpha: 0.28 + 0.16 * pulse,
+            additive: true,
+          });
+          puffs(out, 'v8b_s1_dust', b1x, b1y + 14, t, 2, 7, 141, 'under', 0.36, -0.35, b1x >= 0 ? 0.14 : -0.14);
+          lamp(out, 'amber', b1x, b1y - 10, t % 24 < 12, 1.25);
+        } else {
+          // Detached ammo tender: dramatic thruster flares, heavy tread dust & bright ammo-hopper glow at (b1x, b1y)
+          const exFrame = mod(tick >> 1, 3);
+          const rearX = b1x + sinB * 18;
+          const rearY = b1y - cosB * 18;
+          pushSprite(out, `v8b_s1_exhaust_${exFrame}`, rearX - cosB * 8, rearY - sinB * 8, 'under', {
+            alpha: 0.94,
+            rotation: b1Rot,
+            scaleX: 1.1,
+            scaleY: 1.25,
+          });
+          pushSprite(out, `v8b_s1_exhaust_${mod(exFrame + 1, 3)}`, rearX + cosB * 8, rearY + sinB * 8, 'under', {
+            alpha: 0.94,
+            rotation: b1Rot,
+            scaleX: 1.1,
+            scaleY: 1.25,
+          });
+          puffs(out, 'v8b_s1_dust', b1x - 10, b1y + 16, t, 3, 5, 151, 'under', 0.58, -0.45, -0.16);
+          puffs(out, 'v8b_s1_dust', b1x + 10, b1y + 16, t, 3, 5, 152, 'under', 0.58, -0.45, 0.16);
+          pushSprite(out, `v8b_s1_bigdust_${mod(Math.floor(t / 6), 6)}`, rearX, rearY + 6, 'under', {
+            alpha: 0.46,
+            scaleX: 0.85,
+            scaleY: 0.85,
+          });
+          // Snapped-hitch spark bursts on Body 0 stern & Body 1 nose
+          const cyc = Math.floor(t / 4);
+          if (h01(cyc + 17) < 0.72) {
+            pushSprite(out, `v8b_s1_spark_${mod(cyc, 3)}`, 0, -52, 'over', { alpha: 0.82, tint: BRASS_PLOW_TINT });
+          }
+          if (h01(cyc + 29) < 0.78) {
+            pushSprite(out, `v8b_s1_spark_${mod(cyc + 1, 3)}`, b1x - sinB * 12, b1y + cosB * 12, 'top', {
+              alpha: 0.88,
+              tint: BRASS_PLOW_TINT,
+            });
+          }
+          // Bright ammo-hopper furnace glow & high-tempo beacon
+          pushSprite(out, 'v8b_s1_glow_core', b1x, b1y, 'top', {
+            alpha: 0.34 + 0.24 * pulse,
+            additive: true,
+          });
+          pushSprite(out, 'v8b_s1_glow_amber', b1x, b1y, 'top', {
+            alpha: 0.38 + 0.18 * pulse,
+            additive: true,
+          });
+          lamp(out, 'red', b1x, b1y - 11, t % 12 < 6, 1.5);
+        }
+      }
+    }
+
+    // ── Boss Rig v2 — Asymmetric Shot-Blocking Siege Plows (FL brass dozer vs FR spiked steel ram)
+    for (let i = 0; i < FRONT_PLOWS.length; i++) {
+      const [partId, defX, defY, side] = FRONT_PLOWS[i]!;
+      if (!s.partAlive(partId)) continue;
+      const info = s.partInfo?.(partId);
+      const px = info ? info.dx : defX;
+      const py = info ? info.dy : defY;
+      const hpFrac = info ? info.hpFrac : 1;
+      const pAng = s.partAngle1024 ? (mod(s.partAngle1024(partId), 1024) / 1024) * Math.PI * 2 : 0;
+      const moved = info !== null && info !== undefined && Math.hypot(px - defX, py - defY) > 2;
+      const advancing = moved || charge || entering;
+      const cyc = Math.floor(t / 4);
+
+      if (side < 0) {
+        // Left wide brass dozer plow: dual warm-brass edge reinforcement lamps + grinding sparks
+        pushSprite(out, 'v8b_s1_glow_amber', px - 12, py + 11, 'top', {
+          alpha: (advancing ? 0.36 : 0.22) + 0.12 * pulse,
+          additive: true,
+          scaleX: 0.85,
+          scaleY: 0.7,
+          tint: BRASS_PLOW_TINT,
+          rotation: pAng,
+        });
+        pushSprite(out, 'v8b_s1_glow_amber', px + 10, py + 11, 'top', {
+          alpha: (advancing ? 0.34 : 0.2) + 0.12 * pulse,
+          additive: true,
+          scaleX: 0.85,
+          scaleY: 0.7,
+          tint: BRASS_PLOW_TINT,
+          rotation: pAng,
+        });
+        pushSprite(out, 'v8b_s1_lamp_amber_on', px - 13, py + 11, 'top', { alpha: 0.92 });
+        pushSprite(out, 'v8b_s1_lamp_amber_on', px + 11, py + 11, 'top', { alpha: 0.92 });
+        if (h01(cyc * 5 + 11) < (advancing ? 0.78 : 0.42)) {
+          pushSprite(
+            out,
+            `v8b_s1_spark_${mod(cyc, 3)}`,
+            px + (h01(cyc * 13 + 3) - 0.5) * 24,
+            py + 13,
+            'top',
+            { alpha: advancing ? 0.92 : 0.7, tint: BRASS_PLOW_TINT, flashPartId: partId },
+          );
+        }
+      } else {
+        // Right spiked steel ram plow: piercing steel spearhead glint + twin flank bevel sparks
+        pushSprite(out, 'v8b_s1_glow_head', px, py + 14, 'top', {
+          alpha: (advancing ? 0.48 : 0.3) + 0.14 * pulse,
+          additive: true,
+          scaleX: 0.85,
+          scaleY: 0.95,
+          tint: STEEL_RAM_TINT,
+          rotation: pAng,
+        });
+        pushSprite(out, 'v8b_s1_lamp_white_on', px, py + 14, 'top', { alpha: 0.95, tint: STEEL_RAM_TINT });
+        if (h01(cyc * 7 + 19) < (advancing ? 0.82 : 0.46)) {
+          pushSprite(
+            out,
+            `v8b_s1_spark_${mod(cyc + 1, 3)}`,
+            px + (h01(cyc * 17 + 7) - 0.5) * 16,
+            py + 15,
+            'top',
+            { alpha: advancing ? 0.94 : 0.74, tint: STEEL_RAM_TINT, flashPartId: partId },
+          );
+        }
+      }
+
+      // Forward-advancing plow earth-gouge trail (dust, ground-scrape sparks & debris)
+      if (advancing) {
+        puffs(out, 'v8b_s1_dust', px, py + 17, t, 2, 5, 160 + i, 'under', 0.48, -0.55, side * 0.22);
+        if (h01(cyc * 3 + i + 41) < 0.65) {
+          pushSprite(out, `v8b_s1_debris_${mod(cyc + i, 4)}`, px + side * 8, py + 16, 'under', {
+            alpha: 0.78,
+            tint: side < 0 ? BRASS_PLOW_TINT : STEEL_RAM_TINT,
+          });
+        }
+        if (charge) {
+          pushSprite(out, 'v8b_s1_scorch_0', px, py + 18, 'under', {
+            alpha: 0.32,
+            scaleX: 0.6,
+            scaleY: 0.55,
+          });
+        }
+      }
+
+      // Strained armor feedback when a shot-blocking plow drops below 50% HP
+      if (hpFrac < 0.5) {
+        puffs(out, 'v8b_s1_smoke', px, py, t, 2, 6, 170 + i, 'over', 0.6, 0.35, side * 0.14);
+        if (h01(cyc * 9 + i + 5) < 0.75) {
+          pushSprite(out, `v8b_s1_spark_${mod(cyc + 2, 3)}`, px, py + 4, 'top', {
+            alpha: 0.9,
+            tint: BRASS_PLOW_TINT,
+          });
+        }
+      }
+    }
   }
 
   if (!dead) {
     // ── Stack exhaust: grey smoke cruising, black and heavy (with flame flicker) in the charge phase
     for (let i = 0; i < V8_S1_MACHINE.stacks.length; i++) {
       const [x, y] = V8_S1_MACHINE.stacks[i]!;
-      if (charge || entering) emit(`v8b_s1_exhaust_${mod((tick >> 1) + i, 3)}`, x, y + 1, 'over', 0.9);
-      puffs(charge || tier >= 2 ? 'v8b_s1_bigsoot' : 'v8b_s1_soot', x + 1, y - 4, t, charge ? 4 : 3, charge ? 5 : 7, 11 + i, 'over', 0.85, 0.42, 0.22);
+      if (charge || entering) pushSprite(out, `v8b_s1_exhaust_${mod((tick >> 1) + i, 3)}`, x, y + 1, 'over', { alpha: 0.9 });
+      puffs(
+        out,
+        charge || tier >= 2 ? 'v8b_s1_bigsoot' : 'v8b_s1_soot',
+        x + 1,
+        y - 4,
+        t,
+        charge ? 4 : 3,
+        charge ? 5 : 7,
+        11 + i,
+        'over',
+        0.85,
+        0.42,
+        0.22,
+      );
     }
     // ── AA mount scans the sky (knocked out at tier 3: stuck, smoking)
     const [ax, ay] = V8_S1_MACHINE.aa;
-    emit(`v8b_s1_aa_d${String(tier >= 3 ? 6 : aaDir(t)).padStart(2, '0')}`, ax, ay, 'over');
-    if (tier >= 3) puffs('v8b_s1_soot', ax + 2, ay - 4, t, 2, 7, 31, 'top', 0.8, 0.3, 0.16);
+    pushSprite(out, `v8b_s1_aa_d${String(tier >= 3 ? 6 : aaDir(t)).padStart(2, '0')}`, ax, ay, 'over');
+    if (tier >= 3) puffs(out, 'v8b_s1_soot', ax + 2, ay - 4, t, 2, 7, 31, 'top', 0.8, 0.3, 0.16);
   }
 
   // ── Progressive damage: smoulder (tier 1), soot (tier 2), open fires (tier 3); destroyed turrets burn in their
@@ -209,39 +540,46 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     for (let i = 0; i < V8_S1_DAMAGE_SPOTS.length; i++) {
       const [x, y, r, k] = V8_S1_DAMAGE_SPOTS[i]!;
       if (k > tier) continue;
-      if (k === 3) fire(x, y, t, i, r >= 7);
-      if (k >= 2) puffs('v8b_s1_soot', x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
-      else puffs('v8b_s1_smoke', x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
+      if (k === 3) fire(out, x, y, t, i, r >= 7);
+      if (k >= 2) puffs(out, 'v8b_s1_soot', x + 2, y - 4, t, 2, 7, 20 + i, 'top', 0.8, 0.3, 0.16);
+      else puffs(out, 'v8b_s1_smoke', x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
     }
     for (let i = 0; i < V8_S1_TURRETS.length; i++) {
-      if (s.partAlive(V8_S1_TURRETS[i]!)) continue;
-      const [x, y] = TURRET_XY[i]!;
+      const partId = V8_S1_TURRETS[i]!;
+      if (s.partAlive(partId)) continue;
+      const last = s.lastPartOffset?.(partId);
+      const [x, y] = last ?? TURRET_XY[i]!;
       // two barbettes burn, the other two smoke (the wreck sprites already glow in their pits)
-      if (i === 0 || i === 3) fire(x - 1, y + 1, t, 60 + i, i === 3);
-      puffs(i === 0 || i === 3 ? 'v8b_s1_bigsoot' : 'v8b_s1_soot', x + 3, y - 8, t, 2, 7, 70 + i, 'top', 0.85, 0.32, 0.18);
+      if (i === 0 || i === 3) fire(out, x - 1, y + 1, t, 60 + i, i === 3);
+      puffs(out, i === 0 || i === 3 ? 'v8b_s1_bigsoot' : 'v8b_s1_soot', x + 3, y - 8, t, 2, 7, 70 + i, 'top', 0.85, 0.32, 0.18);
     }
-    if (turretsUp > 0) emit('v8b_s1_glow_core', 0, 0, 'top', 0.08 + 0.1 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 22)), true);
+    if (turretsUp > 0) {
+      pushSprite(out, 'v8b_s1_glow_core', 0, 0, 'top', {
+        alpha: 0.08 + 0.1 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 22)),
+        additive: true,
+      });
+    }
   }
 
   // ── Lamps: red mast beacon, amber bow blinkers (fast on the entrance and the charge), headlights on the entrance,
   //    red alarm beacons once every turret is down (the core is exposed)
   if (!dead) {
     const [mx, my] = V8_S1_MACHINE.mast;
-    lamp('red', mx, my, t % 60 < 14);
+    lamp(out, 'red', mx, my, t % 60 < 14);
     const fast = entering || charge;
     const blink = fast ? t % 12 < 6 : t % 44 < 8;
-    lamp('amber', V8_S1_MACHINE.blinkers[0][0], V8_S1_MACHINE.blinkers[0][1], blink, fast ? 1.5 : 1);
-    lamp('amber', V8_S1_MACHINE.blinkers[1][0], V8_S1_MACHINE.blinkers[1][1], fast ? !blink : (t + 22) % 44 < 8, fast ? 1.5 : 1);
+    lamp(out, 'amber', V8_S1_MACHINE.blinkers[0][0], V8_S1_MACHINE.blinkers[0][1], blink, fast ? 1.5 : 1);
+    lamp(out, 'amber', V8_S1_MACHINE.blinkers[1][0], V8_S1_MACHINE.blinkers[1][1], fast ? !blink : (t + 22) % 44 < 8, fast ? 1.5 : 1);
     if (entering) {
       for (const [x, y] of V8_S1_MACHINE.headlights) {
-        emit('v8b_s1_lamp_white_on', x, y, 'top');
-        emit('v8b_s1_glow_head', x, y + 3, 'top', 0.45, true);
+        pushSprite(out, 'v8b_s1_lamp_white_on', x, y, 'top');
+        pushSprite(out, 'v8b_s1_glow_head', x, y + 3, 'top', { alpha: 0.45, additive: true });
       }
     }
     if (turretsUp === 0) {
       for (let i = 0; i < V8_S1_MACHINE.alarms.length; i++) {
         const [x, y] = V8_S1_MACHINE.alarms[i]!;
-        lamp('red', x, y, (t + i * 10) % 20 < 10, 1.4);
+        lamp(out, 'red', x, y, (t + i * 10) % 20 < 10, 1.4);
       }
     }
   }
@@ -255,15 +593,22 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         : [[-6, 12], [28, 2], [-40, 26], [44, -16], [-24, -18], [0, -60]];
       for (let i = 0; i < spots.length; i++) {
         const [x, y] = spots[i]!;
-        fire(x, y, t, 90 + i, i % 2 === 0);
-        if (i % 2 === 0) puffs('v8b_s1_bigsoot', x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
+        fire(out, x, y, t, 90 + i, i % 2 === 0);
+        if (i % 2 === 0) puffs(out, 'v8b_s1_bigsoot', x + 4, y - 10, t, 2, 7, 100 + i, 'top', 0.9 * fade, 0.3, 0.2);
       }
       const cyc = Math.floor(t / 6);
-      if (h01(cyc + 77) < 0.55) emit(`v8b_s1_spark_${mod(Math.floor(t / 3), 3)}`, Math.round((h01(cyc * 9) - 0.5) * 160), Math.round((h01(cyc * 11) - 0.5) * 130), 'top', fade);
-      if (h01(cyc + 31) < 0.4) emit(`v8b_s1_debris_${mod(cyc, 4)}`, Math.round((h01(cyc * 3) - 0.5) * 220), Math.round((h01(cyc * 5) - 0.5) * 180), 'under', fade);
+      if (h01(cyc + 77) < 0.55) {
+        pushSprite(out, `v8b_s1_spark_${mod(Math.floor(t / 3), 3)}`, (h01(cyc * 9) - 0.5) * 160, (h01(cyc * 11) - 0.5) * 130, 'top', {
+          alpha: fade,
+        });
+      }
+      if (h01(cyc + 31) < 0.4) {
+        pushSprite(out, `v8b_s1_debris_${mod(cyc, 4)}`, (h01(cyc * 3) - 0.5) * 220, (h01(cyc * 5) - 0.5) * 180, 'under', {
+          alpha: fade,
+        });
+      }
     }
   }
-  target = [];
 }
 
 // ── Spec builder: v0.8 land-battleship data ────────────────────────────────────────────────────────────────────────
