@@ -45,7 +45,7 @@ import {
   TICK_NEVER,
   VORTEX_MEDAL_MULT,
 } from '@sim/constants';
-import { divTrunc, fxAtan2, fxHypot, fxWithinRadius, scaleBps } from '@sim/math/fixed';
+import { divTrunc, fxAtan2, fxHypot, fxWithinRadius, minInt, scaleBps } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
 import {
   allocEnemyBullet,
@@ -75,6 +75,7 @@ import {
   WALL_SPAWN_TELEGRAPH_TICKS,
 } from '@sim/systems/stageMechanics';
 import { spawnEnemyFromEvent } from '@sim/systems/timeline';
+import { bossBudgetSubPerWindow } from '@sim/systems/weapons/index';
 import { createV07WorldInit, createWorldFromV07Init } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
 
@@ -1354,9 +1355,10 @@ describe('Council 1 — blast walls are real enemy cover (P0-1)', () => {
     expect(rail.telegraphTicks).toBe(2);
     expect(rail.maxAgeTicks).toBe(3);
     expect(core.hpSub).toBe(hp0);
-    // Telegraph (3t), then live (3t): each live tick the rail crossing the core pays its damage as P1 player damage.
+    // Telegraph (3t), then live (3t): each live tick the rail crossing the core pays × 8 of its own damage as P1
+    // player damage, inside P1's Overhaul budget rail (which bites a level-1 spread on a 2_000 SubHp rail).
     tickUntil(world, REG, () => activeBullets(world).every((b) => b.uid !== rail.uid), 10);
-    expect(hp0 - core.hpSub).toBe(3 * 2_000);
+    expect(hp0 - core.hpSub).toBe(minInt(3 * 2_000 * 8, bossBudgetSubPerWindow(REG, pilotOf(world))));
     expect(core.lastHitPilot).toBe(0);
     expect(core.lastHitSource).toBe('shot');
     expect(world.boss.lastBombDamageTick).toBe(TICK_NEVER);

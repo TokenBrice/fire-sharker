@@ -106,7 +106,7 @@ async function probe(flags) {
         } else {
           const run = runCampaignBot({ ...options, style: bot });
           console.log(JSON.stringify({
-            ...row, outcome: outcome(run.world.phase, run.bossTimedOut), ticks: run.clearTicks, score: run.world.economy.score,
+            ...row, outcome: outcome(run.world.phase, run.sectors.some((s) => s.bossTimedOut)), ticks: run.clearTicks, score: run.world.economy.score,
             stateHash: run.stateHash, telemetry: run.sectors[0],
           }));
         }
