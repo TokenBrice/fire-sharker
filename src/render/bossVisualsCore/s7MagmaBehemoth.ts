@@ -309,20 +309,48 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   }
   const mawOpen = !dead && headPresence === 0 && (phase >= 2 || aliveSpineCount === 0);
 
-  // 1. Ground magma ember wake sampled along the 256x2 px `trailPose` ring buffer.
+  // Derive subtle drill-head heading yaw & spine tangent from `trailPose(0)` vs `trailPose(6)`.
+  let headDirX = 0;
+  let headDirY = 1;
+  let headYaw = 0;
+  if (s.trailPose !== undefined) {
+    const p0: [number, number] = [0, 0];
+    const p6: [number, number] = [0, 0];
+    if (s.trailPose(0, p0) && s.trailPose(6, p6)) {
+      const tdx = p0[0] - p6[0];
+      const tdy = p0[1] - p6[1];
+      const tLen = Math.hypot(tdx, tdy);
+      if (tLen > 1.5) {
+        headDirX = tdx / tLen;
+        headDirY = tdy / tLen;
+        // Subtle heading yaw clamped to ±0.16 rad (~±9°) so south-authored nose leans gently into turns.
+        headYaw = Math.max(-0.16, Math.min(0.16, -headDirX * 0.16));
+      }
+    }
+  }
+  const headCos = Math.cos(headYaw);
+  const headSin = Math.sin(headYaw);
+
+  // 1. Ground magma ember wake & seared scorch decals sampled past the tail (`k = 6..180`).
   const trailPt: [number, number] = [0, 0];
   let hasTrail = false;
   if (s.trailPose !== undefined) {
-    const sampleStep = headPresence === 3 ? 8 : 12;
-    const maxSamples = headPresence === 3 ? 112 : 96;
+    const sampleStep = headPresence === 3 ? 6 : 12;
+    const maxSamples = 180;
+    const baseHeatAlpha = headPresence === 3 ? 0.52 : phase >= 1 ? 0.48 : 0.42;
     for (let k = 6; k <= maxSamples; k += sampleStep) {
       if (!s.trailPose(k, trailPt)) break;
       hasTrail = true;
-      const distFade = 1 - k / (maxSamples + 24);
-      const wakeAlpha = (headPresence === 3 ? 0.44 : phase >= 1 ? 0.30 : 0.20) * distFade * fade;
+      const distFade = clamp01(1 - (k - 6) / 220);
+      // Stamp subtle seared-ground scorch decals behind the tail (`k >= 102`) beneath the magma glow.
+      if (k >= 102 && (k - 102) % 24 === 0) {
+        const scorchIdx = Math.floor((k - 102) / 24) & 1;
+        pushSprite(out, `scorch_${scorchIdx}`, trailPt[0], trailPt[1], 'under', 0.36 * distFade * fade);
+      }
+      const wakeAlpha = baseHeatAlpha * distFade * fade;
       pushSprite(out, 'heat', trailPt[0], trailPt[1], 'under', wakeAlpha, true, 0xffffff, {
-        scaleX: headPresence === 3 ? 1.05 : 0.8,
-        scaleY: headPresence === 3 ? 1.05 : 0.8,
+        scaleX: headPresence === 3 ? 1.15 : 0.95,
+        scaleY: headPresence === 3 ? 1.15 : 0.95,
       });
       const eAge = mod(t + k * 2.3, 26);
       pushSprite(
@@ -341,11 +369,17 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   }
   if (!hasTrail && !hulk) {
     // Graceful wake fallback when trail ring is absent.
-    const wakeAmp = phase >= 1 ? 0.26 : 0.18;
-    for (let i = 1; i <= 4; i++) {
-      const wy = -i * 34;
+    const wakeAmp = phase >= 1 ? 0.48 : 0.42;
+    for (let i = 1; i <= 6; i++) {
+      const wy = -i * 36;
       const wx = Math.sin(t * 0.045 + i * 0.7) * 8;
-      pushSprite(out, 'heat', wx, wy, 'under', wakeAmp * (1 - i * 0.16) * fade, true, 0xffffff, { scaleX: 0.75, scaleY: 0.75 });
+      if (i >= 5) {
+        pushSprite(out, `scorch_${i & 1}`, wx, wy, 'under', 0.28 * (1 - (i - 4) * 0.2) * fade);
+      }
+      pushSprite(out, 'heat', wx, wy, 'under', wakeAmp * (1 - i * 0.11) * fade, true, 0xffffff, {
+        scaleX: 0.92,
+        scaleY: 0.92,
+      });
       const eAge = mod(t + i * 11, 24);
       pushSprite(out, 'ember', wx + Math.sin(eAge * 0.35 + i) * 5, wy - eAge * 0.45, 'under', (1 - eAge / 24) * 0.8 * fade, true);
     }
@@ -445,8 +479,9 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     for (let i = S7_WYRM_SEGMENTS.length - 1; i >= 0; i--) {
       const id = S7_WYRM_SEGMENTS[i]!;
       const alive = !dead && s.partAlive(id);
-      const dx = segX[i]!;
-      const dy = segY[i]!;
+      // Pull `seg_0` render offset back by 3 px along the head tangent so the neck never bunches under the jaw at low speed.
+      const dx = i === 0 ? segX[0]! - headDirX * 3 : segX[i]!;
+      const dy = i === 0 ? segY[0]! - headDirY * 3 : segY[i]!;
       const aheadX = i === 0 ? 0 : segX[i - 1]!;
       const aheadY = i === 0 ? 0 : segY[i - 1]!;
       const rot =
@@ -542,6 +577,9 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         8 + entryLead,
         'shadow',
         0.86 * fade,
+        false,
+        0xffffff,
+        { rotation: headYaw },
       );
     }
 
@@ -553,38 +591,53 @@ export function v8S7Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       // Switch to gaping furnace maw in P3 or once all spine segments are stripped.
       if (mawOpen) {
         pushSprite(out, 'wyrm_head_maw', 0, 0, 'top', 1, false, 0xffffff, {
+          rotation: headYaw,
           flashPartId: CORE_ID,
         });
         const mawPulse = 0.56 + 0.24 * Math.sin(t * 0.24);
-        pushSprite(out, 'heat', 0, 10, 'top', mawPulse, true, 0xffffff, { scaleX: 1.25, scaleY: 1.25 });
-        pushSprite(out, 'glow_amber', 0, 12, 'top', 0.72 * mawPulse, true, 0xffffff, { scaleX: 1.35, scaleY: 1.35 });
-        pushSprite(out, `fire_${mod(Math.floor(t / 3), 6)}`, 0, 14, 'top', 0.92);
+        const m10x = -10 * headSin;
+        const m10y = 10 * headCos;
+        const m12x = -12 * headSin;
+        const m12y = 12 * headCos;
+        const m14x = -14 * headSin;
+        const m14y = 14 * headCos;
+        pushSprite(out, 'heat', m10x, m10y, 'top', mawPulse, true, 0xffffff, { scaleX: 1.25, scaleY: 1.25 });
+        pushSprite(out, 'glow_amber', m12x, m12y, 'top', 0.72 * mawPulse, true, 0xffffff, { scaleX: 1.35, scaleY: 1.35 });
+        pushSprite(out, `fire_${mod(Math.floor(t / 3), 6)}`, m14x, m14y, 'top', 0.92);
       }
 
       // Re-composite surgical NB3 diff-scar craters on `'top'` so they stay sharp above the core/maw.
       if (tier >= 1) {
         const scarTier = Math.min(3, tier);
-        pushSprite(out, `wyrm_head_dmg_${scarTier}`, 0, 0, 'top', 1);
+        pushSprite(out, `wyrm_head_dmg_${scarTier}`, 0, 0, 'top', 1, false, 0xffffff, {
+          rotation: mawOpen ? headYaw : 0,
+        });
       }
 
-      // Brow thermal lamps (amber cruising, rapid red alarm when maw open or entering).
+      // Brow thermal lamps (amber cruising, rapid red alarm when maw open or entering), yawed with drill head.
       const fast = entering || mawOpen;
       const blink = fast ? (tick % 12) < 6 : (tick % 38) < 12;
-      emitLamp(out, mawOpen ? 'red' : 'amber', HEAD_LAMPS[0]![0], HEAD_LAMPS[0]![1], blink, fast ? 1.35 : 1);
+      const l0x = HEAD_LAMPS[0]![0] * headCos - HEAD_LAMPS[0]![1] * headSin;
+      const l0y = HEAD_LAMPS[0]![0] * headSin + HEAD_LAMPS[0]![1] * headCos;
+      const l1x = HEAD_LAMPS[1]![0] * headCos - HEAD_LAMPS[1]![1] * headSin;
+      const l1y = HEAD_LAMPS[1]![0] * headSin + HEAD_LAMPS[1]![1] * headCos;
+      emitLamp(out, mawOpen ? 'red' : 'amber', l0x, l0y, blink, fast ? 1.35 : 1);
       emitLamp(
         out,
         mawOpen ? 'red' : 'amber',
-        HEAD_LAMPS[1]![0],
-        HEAD_LAMPS[1]![1],
+        l1x,
+        l1y,
         fast ? !blink : ((tick + 19) % 38) < 12,
         fast ? 1.35 : 1,
       );
 
       // Conical drill nose volcanic ash & slag spray during entry glide or P2/P3 aggression.
       if (entering || phase >= 1) {
-        emitPuffs(out, 'ash', 0, 36, t, entering ? 3 : 2, 6, 17, 'over', entering ? 0.62 : 0.42, -0.42, 0);
+        const noseX = -36 * headSin;
+        const noseY = 36 * headCos;
+        emitPuffs(out, 'ash', noseX, noseY, t, entering ? 3 : 2, 6, 17, 'over', entering ? 0.62 : 0.42, -0.42, 0);
         const noseEmberAge = mod(t + 7, 20);
-        pushSprite(out, 'ember', Math.sin(noseEmberAge * 0.5) * 8, 36 - noseEmberAge * 0.5, 'top', 1 - noseEmberAge / 20, true);
+        pushSprite(out, 'ember', noseX + Math.sin(noseEmberAge * 0.5) * 8, noseY - noseEmberAge * 0.5, 'top', 1 - noseEmberAge / 20, true);
       }
 
       // Progressive drill-head battle damage smoke, soot, and open volcanic fires.
@@ -696,7 +749,7 @@ export const BOSS_S7_VISUAL_SPEC: BossVisualSpec = {
       armorGroup: 0,
       offsetX: 0,
       offsetY: 0,
-      lockedSpriteId: sid('v8b_s7_wyrm_head_closed'),
+      lockedSpriteId: '' as SpriteId,
       baySpriteId: sid('v8b_s7_wyrm_head_maw'),
       exposedSpriteId: sid('v8b_s7_wyrm_head_maw'),
       coreLightRgb: [1, 0.52, 0.14],
@@ -708,6 +761,7 @@ export const BOSS_S7_VISUAL_SPEC: BossVisualSpec = {
   parts,
   shadowParts: [],
   overlayDrawsShutteredParts: true,
+  overlayDrawsLiveParts: true,
   trackRuts: [],
   arcSocketOffsets: [
     [0, 10],

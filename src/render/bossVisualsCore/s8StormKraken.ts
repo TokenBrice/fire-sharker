@@ -300,7 +300,8 @@ function emitTentacleChain(
   const p1x = (sx + tx) * 0.5 + nx * bulge;
   const p1y = (sy + ty) * 0.5 + ny * bulge;
 
-  // 4 pre-lit 16-dir tentacle links along quadratic Bezier P0 -> P1 -> P2.
+  // 4 pre-lit 16-dir tentacle links along quadratic Bezier P0 -> P1 -> P2:
+  // inner 2 links tuck beneath the armored mantle rim (`'under'`); outer 2 rise cleanly onto `'over'`.
   for (let k = 0; k < LINK_STEPS.length; k++) {
     const u = LINK_STEPS[k]!;
     const inv = 1 - u;
@@ -309,12 +310,13 @@ function emitTentacleChain(
     const dxdt = 2 * inv * (p1x - sx) + 2 * u * (tx - p1x);
     const dydt = 2 * inv * (p1y - sy) + 2 * u * (ty - p1y);
     const linkRot = Math.atan2(dydt, dxdt) - Math.PI / 2;
+    const linkLayer: BossOverlayLayer = k < 2 ? 'under' : 'over';
 
     pushSprite(out, 'tentacle_link_d08', lx + 5, ly + 7, 'shadow', 0.56 * fade, false, 0xffffff, {
       dir16Base: 'v8b_s8_tentacle_link',
       rotation: linkRot,
     });
-    pushSprite(out, 'tentacle_link_d08', lx, ly, 'over', fade, false, 0xffffff, {
+    pushSprite(out, 'tentacle_link_d08', lx, ly, linkLayer, fade, false, 0xffffff, {
       dir16Base: 'v8b_s8_tentacle_link',
       rotation: linkRot,
       flashPartId: arm.partId,
@@ -422,7 +424,7 @@ export function v8S8Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
 
       if (mantleVisible) {
         if (armAlive) {
-          pushSprite(out, 'tentacle_base', arm.shoulderX, arm.shoulderY, 'over', fade, false, 0xffffff, {
+          pushSprite(out, 'tentacle_base', arm.shoulderX, arm.shoulderY, 'under', fade, false, 0xffffff, {
             flashPartId: arm.partId,
           });
         } else {
@@ -646,4 +648,5 @@ export const BOSS_S8_VISUAL_SPEC: BossVisualSpec = {
   ],
   overlay: v8S8Overlay,
   hulkWhole: true,
+  overlayDrawsLiveParts: true,
 };

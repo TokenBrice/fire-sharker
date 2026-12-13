@@ -19,8 +19,8 @@ const F0_PROW_LANCE_ID = 'boss_s10_prow_lance';
 const F0_BROADSIDES = [
   { partId: 'boss_s10_broadside_fl', fallbackX: -54, fallbackY: 42 },
   { partId: 'boss_s10_broadside_fr', fallbackX: 54, fallbackY: 42 },
-  { partId: 'boss_s10_broadside_rl', fallbackX: -54, fallbackY: -42 },
-  { partId: 'boss_s10_broadside_rr', fallbackX: 54, fallbackY: -42 },
+  { partId: 'boss_s10_broadside_rl', fallbackX: -54, fallbackY: -39 },
+  { partId: 'boss_s10_broadside_rr', fallbackX: 54, fallbackY: -39 },
 ] as const;
 const F0_NACELLES = [
   { partId: 'boss_s10_nacelle_l', side: -1, fallbackX: -76, fallbackY: -152 },
@@ -321,9 +321,12 @@ function resolveFormIndex(s: Readonly<BossOverlayState>): 0 | 1 | 2 {
   return 0;
 }
 
-/** Convert Q24.8/1024 rig angle (`0 = south/unrotated`, clockwise) to Pixi radians. */
+/**
+ * Convert sim `Angle1024` (`0 = East`, `256 = South`, `512 = West`, `768 = North`)
+ * into Pixi clockwise radians for south-authored sprites (`0 = South`).
+ */
 function angle1024ToRad(ang1024: number): number {
-  return (((ang1024 & 1023) / 1024) * Math.PI * 2);
+  return ((ang1024 & 1023) / 1024) * Math.PI * 2 - Math.PI / 2;
 }
 
 /** Form 0: 600 px 3-Section Stratosphere Dreadnought Flagship (`dread_stern` + `dread_mid` + `dread_bow`). */
@@ -341,10 +344,10 @@ function renderForm0Dreadnought(
   const entering = s.entryTicksLeft > 0;
   const boost = entering || phase >= 1;
 
-  // Full 600 px cloud-deck shadow
-  pushSprite(out, 'dread_stern', sdx, -200 + sdy, 'shadow', { alpha: 0.78 });
+  // Full 600 px cloud-deck shadow (2 px section overlap matches seamless deck seam)
+  pushSprite(out, 'dread_stern', sdx, -198 + sdy, 'shadow', { alpha: 0.78 });
   pushSprite(out, 'shadow', sdx, sdy, 'shadow', { alpha: 0.88 });
-  pushSprite(out, 'dread_bow', sdx, 200 + sdy, 'shadow', { alpha: 0.78 });
+  pushSprite(out, 'dread_bow', sdx, 198 + sdy, 'shadow', { alpha: 0.78 });
 
   // Stern engine exhausts, afterburners, slipstream contrails & stratospheric cloud wisps
   for (let i = 0; i < STERN_NOZZLES.length; i++) {
@@ -369,10 +372,10 @@ function renderForm0Dreadnought(
     pushSprite(out, `cloud_${ck}`, side * 78, -120 - puffAge * 0.9, 'under', { alpha: 0.34 * (1 - puffAge / 48) });
   }
 
-  // Seamless 3-piece flagship deck (stern above mid, bow below mid = 600 px)
-  pushSprite(out, 'dread_stern', 0, -200, 'under');
+  // Seamless 3-piece flagship deck (2 px overlap at ±198 eliminates any 1 px gap seam)
+  pushSprite(out, 'dread_stern', 0, -198, 'under');
   pushSprite(out, 'dread_mid', 0, 0, 'under');
-  pushSprite(out, 'dread_bow', 0, 200, 'under');
+  pushSprite(out, 'dread_bow', 0, 198, 'under');
 
   // Progressive flagship damage scars & overdrive heat veins
   if (tier >= 1) {
@@ -404,25 +407,27 @@ function renderForm0Dreadnought(
     }
   }
 
-  // 4x 16-direction crimson broadside turrets (`boss_s10_broadside_fl/fr/rl/rr`)
+  // 4x 16-direction crimson broadside turrets (`boss_s10_broadside_fl/fr/rl/rr`), nudged +2 px Y to sit flush in barbettes
   for (let i = 0; i < F0_BROADSIDES.length; i++) {
     const b = F0_BROADSIDES[i]!;
     const [px, py] = partOffset(s, b.partId, b.fallbackX, b.fallbackY);
+    const drawY = py + 2;
     if (s.partAlive(b.partId)) {
       if (isPartHidden(s, b.partId)) continue;
-      let aimRot = angle1024ToRad(s.partAngle1024?.(b.partId) ?? 0);
+      const rawAng = s.partAngle1024?.(b.partId) ?? 0;
+      let aimRot = rawAng !== 0 ? angle1024ToRad(rawAng) : 0;
       if (s.targetDx !== undefined && s.targetDy !== undefined) {
-        aimRot = Math.atan2(s.targetDy - py, s.targetDx - px) - Math.PI / 2;
+        aimRot = Math.atan2(s.targetDy - drawY, s.targetDx - px) - Math.PI / 2;
       }
-      pushSprite(out, 'broadside_turret_d08', px, py, 'top', {
+      pushSprite(out, 'broadside_turret_d08', px, drawY, 'top', {
         dir16Base: 'v8b_s10_broadside_turret',
         rotation: aimRot,
         flashPartId: b.partId,
       });
     } else {
-      pushSprite(out, 'broadside_turret_wreck', px, py, 'over');
-      emitFire(out, px, py, t, 20 + i, i < 2, 'top');
-      emitTrail(out, 'soot', px + 1, py - 6, t, 2, 7, 30 + i, 0.82, 1.1, 'top');
+      pushSprite(out, 'broadside_turret_wreck', px, drawY, 'over');
+      emitFire(out, px, drawY, t, 20 + i, i < 2, 'top');
+      emitTrail(out, 'soot', px + 1, drawY - 6, t, 2, 7, 30 + i, 0.82, 1.1, 'top');
     }
   }
 
@@ -508,10 +513,9 @@ function renderForm1AegisCore(
 ): void {
   const t = s.time;
   const tick = s.tick;
-  const tier = s.scarTier;
   const coreAlive = s.partAlive(F1_CORE_ID);
   const coreInfo = s.partInfo?.(F1_CORE_ID);
-  const hpFrac = coreInfo?.hpFrac ?? clamp01(1 - tier * 0.3);
+  const hpFrac = coreInfo?.hpFrac ?? 1;
   const [cx, cy] = partOffset(s, F1_CORE_ID, 0, 0);
 
   let prismsAlive = 0;
@@ -519,10 +523,10 @@ function renderForm1AegisCore(
     if (s.partAlive(F1_PRISM_IDS[k]!)) prismsAlive++;
   }
 
-  // Determine peel stage (0 -> 1 -> 2) from remaining core HP & broken prisms
+  // Determine peel stage (0 -> 1 -> 2) & damage tier strictly from Form 1's own HP & prisms (zero Form 0 scar bleed)
   const shellStage: 0 | 1 | 2 =
-    hpFrac <= 0.38 || prismsAlive === 0 || tier >= 3 ? 2 : hpFrac <= 0.72 || prismsAlive <= 3 || tier >= 1 ? 1 : 0;
-  const dmgTier = hpFrac <= 0.32 ? 3 : hpFrac <= 0.62 ? 2 : hpFrac <= 0.88 || tier >= 1 ? 1 : 0;
+    hpFrac <= 0.38 || prismsAlive === 0 ? 2 : hpFrac <= 0.72 || prismsAlive <= 3 ? 1 : 0;
+  const dmgTier = hpFrac <= 0.32 ? 3 : hpFrac <= 0.62 ? 2 : hpFrac <= 0.88 ? 1 : 0;
   const pulse = 0.5 + 0.5 * Math.sin(t / (shellStage >= 2 ? 4 : 6));
 
   // Stratospheric clouds drifting below the Aegis Core
@@ -534,10 +538,10 @@ function renderForm1AegisCore(
     });
   }
 
-  // Shedding flagship carapace plates (`piece_shell_0..3`) peeling outward on transition / damage pulses
-  const shedAge = mod(tick, 72);
-  if (shedAge < 44 && (shellStage >= 1 || tick < 120)) {
-    const shedAlpha = clamp01(1 - shedAge / 44) * 0.88;
+  // Shedding flagship carapace plates (`piece_shell_0..3`) burst outward ONCE on Form 1 entry (`phaseTicks < 56`)
+  const shedAge = s.phaseTicks;
+  if (shedAge !== undefined && shedAge >= 0 && shedAge < 56) {
+    const shedAlpha = clamp01(1 - shedAge / 56) * 0.92;
     for (let k = 0; k < 4; k++) {
       const ang = (k / 4) * Math.PI * 2 + Math.PI / 4 + shedAge * 0.015;
       const dist = 34 + shedAge * 1.45;
@@ -642,22 +646,49 @@ function renderForm2AceMech(
   const hpFrac = aceInfo?.hpFrac ?? 1;
   const [ax, ay] = partOffset(s, F2_CORE_ID, 0, 0);
 
-  // Measure live lateral + trail velocity to trigger high-velocity dash silhouette & crescent slash flare
+  // Measure live lateral + trail velocity for dash silhouette & razor-sharp 33.75° feint dash orientation
   const vx = s.bossVx ? s.bossVx() : 0;
+  let trailDx = 0;
+  let trailDy = 0;
+  let hasTrailVec = false;
   let speed = Math.abs(vx);
   if (s.trailPose) {
+    const cur: [number, number] = [0, 0];
     const prev: [number, number] = [0, 0];
-    if (s.trailPose(1, prev)) {
-      const dist = Math.hypot(prev[0], prev[1]);
-      if (dist > speed) speed = dist;
+    if (s.trailPose(0, cur) && (s.trailPose(2, prev) || s.trailPose(1, prev))) {
+      trailDx = cur[0] - prev[0];
+      trailDy = cur[1] - prev[1];
+      if (Math.hypot(trailDx, trailDy) > 0.5) {
+        hasTrailVec = true;
+      }
+      if (s.trailPose(1, prev)) {
+        const stepDist = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
+        if (stepDist > speed) speed = stepDist;
+      }
     }
   }
-  const isDashing = Math.abs(vx) >= 3.0 || speed >= 3.5;
+  const isDashing = s.duelState !== undefined ? s.duelState === 3 : (Math.abs(vx) >= 3.0 || speed >= 3.5);
 
-  // Facing rotation driven by `partAngle1024('boss_s10_sovereign_ace')` (fallback to player bearing when unrotated)
+  // Facing rotation: during `DASH` (`duelState === 3`), align strictly along the dash movement vector
+  // (`trailPose` tangent or `bossVx` 4 px/tick dash vector) so 33.75° feint dashes look razor-sharp;
+  // otherwise follow `partAngle1024` (with `Angle1024 - PI/2`) or player bearing.
   const rawAng = s.partAngle1024?.(F2_CORE_ID) ?? 0;
-  let aceRot = angle1024ToRad(rawAng);
-  if (rawAng === 0 && s.targetDx !== undefined && s.targetDy !== undefined) {
+  let aceRot = 0;
+  if (isDashing) {
+    if (hasTrailVec) {
+      aceRot = Math.atan2(trailDy, trailDx) - Math.PI / 2;
+    } else if (Math.abs(vx) > 0.25) {
+      const vySign = s.targetDy !== undefined && s.targetDy - ay < 0 ? -1 : 1;
+      const vyEst = vySign * Math.sqrt(Math.max(0.25, 16 - vx * vx));
+      aceRot = Math.atan2(vyEst, vx) - Math.PI / 2;
+    } else if (rawAng !== 0) {
+      aceRot = angle1024ToRad(rawAng);
+    } else if (s.targetDx !== undefined && s.targetDy !== undefined) {
+      aceRot = Math.atan2(s.targetDy - ay, s.targetDx - ax) - Math.PI / 2;
+    }
+  } else if (rawAng !== 0) {
+    aceRot = angle1024ToRad(rawAng);
+  } else if (s.targetDx !== undefined && s.targetDy !== undefined) {
     aceRot = Math.atan2(s.targetDy - ay, s.targetDx - ax) - Math.PI / 2;
   }
 
@@ -738,12 +769,13 @@ function renderForm2AceMech(
       });
     }
 
-    // 120° Crescent Plasma Wing-Blade Sweep (`v8b_s10_ace_slash_0..2`)
-    const slashPhase = mod(tick, 42);
-    if (isDashing || slashPhase < 9) {
-      const sk = isDashing ? mod(tick >> 1, 3) : Math.min(2, Math.floor(slashPhase / 3));
+    // 120° Crescent Plasma Wing-Blade Sweep (`v8b_s10_ace_slash_0..2`):
+    // Strictly gated on `BOSS_DUEL_STATE.CRESCENT` (`duelState === 5`) whenever `duelState` is provided.
+    const slashActive = s.duelState !== undefined ? s.duelState === 5 : mod(tick, 42) < 9;
+    if (slashActive) {
+      const sk = s.duelState !== undefined ? mod(tick >> 1, 3) : Math.min(2, Math.floor(mod(tick, 42) / 3));
       pushSprite(out, `ace_slash_${sk}`, ax + fwdX * 14, ay + fwdY * 14, 'top', {
-        alpha: isDashing ? 0.86 : 0.95,
+        alpha: 0.95,
         additive: true,
         rotation: aceRot,
       });
@@ -964,8 +996,8 @@ export const BOSS_S10_VISUAL_SPEC: BossVisualSpec = {
     [0, 0],
     [-54, 42],
     [54, 42],
-    [-54, -42],
-    [54, -42],
+    [-54, -39],
+    [54, -39],
     [0, 148],
     [-76, -152],
     [76, -152],
