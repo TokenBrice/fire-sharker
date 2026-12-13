@@ -1,0 +1,8 @@
+{
+  "stage": "core_s8",
+  "note": "Tempest Trench. Cold navy swells with turquoise backwash, white spray, wet concrete revetments and red oxide riveted outriggers.",
+  "shared": { "black": "#0b0d1a" },
+  "sea": ["#071322","#0b2135","#0d3347","#104659","#165768","#20727b","#9cd9d4","#134351","#195b64","#2b777a","#a4dcd3","#d9e5df"],
+  "steel": ["#101927","#192939","#283b4b","#344858","#495e68","#5a7075","#768779","#b7c2b3","#d7dfcd","#322d36","#464348","#615e5b","#797a6e","#b7b9a0","#d2cfb3"],
+  "rig": ["#311824","#612527","#87302a","#9a3526","#aa3f2c","#e5ac72","#392b25","#674730","#95693b","#c9a761","#e1c793","#0e3a42","#1d5f61","#3a866d","#c1e3d8"]
+}

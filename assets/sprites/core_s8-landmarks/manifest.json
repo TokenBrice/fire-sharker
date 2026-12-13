@@ -1,0 +1,122 @@
+{
+ "version": 1,
+ "generator": "tools/spritegen/buildCoreS8Landmarks.ts v1 (Track L)",
+ "image": "landmarks.png",
+ "imageSha256": "c88f2c0fdb93b0c37d0bf858bf19d4c0562cf7d439a097a15adbb7afed674339",
+ "sprites": [
+  {
+   "id": "v8p_lm_cs8_oil_derrick",
+   "x": 2,
+   "y": 2,
+   "w": 35,
+   "h": 44,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s8",
+    "oil_derrick"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs8_radar_mast",
+   "x": 39,
+   "y": 2,
+   "w": 39,
+   "h": 42,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s8",
+    "radar_mast"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs8_breakwater_crane",
+   "x": 80,
+   "y": 2,
+   "w": 39,
+   "h": 34,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s8",
+    "breakwater_crane"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs8_storm_lighthouse",
+   "x": 121,
+   "y": 2,
+   "w": 36,
+   "h": 49,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 14,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s8",
+    "storm_lighthouse"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs8_helipad_deck",
+   "x": 159,
+   "y": 2,
+   "w": 37,
+   "h": 39,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s8",
+    "helipad_deck"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs8_mooring_buoy",
+   "x": 198,
+   "y": 2,
+   "w": 18,
+   "h": 21,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 14,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s8",
+    "mooring_buoy"
+   ]
+  }
+ ]
+}

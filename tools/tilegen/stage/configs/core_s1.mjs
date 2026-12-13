@@ -1,5 +1,5 @@
 // Core Sector 1 ("Emerald Foothills", sec_1_emerald_foothills) stage tile config (plan §5.3, task t1).
-// Rasterises the live `Sector1TerrainField` geometry into 5 stitched chunks sharing one v3 tileset:
+// Rasterises the live `Sector1TerrainField` geometry into 6 stitched chunks sharing one v3 tileset:
 //   - Organic terrain materials from cleaned PixelLab kit `assets/tiles/core_s1/kit.{png,json}`
 //     (sunlit emerald meadow, dark blue-green alpine pine 3x3 macro + Wang set, rugged highland granite rock
 //      3x3 macro + Wang set, golden riverbank gravel & dirt Wang sets — all exact palette-locked to core_s1.json).
@@ -331,6 +331,18 @@ function makeValleySampler(hasRail) {
     if (inValleyPineGrove(x, wy, hasRail)) return K_PINE;
     return K_TURF;
   };
+}
+
+// The opening is non-periodic. Sample the exact river under the live bridge
+// instead of approximating it with the long valley loop's periodic spline.
+const RUNWAY_ROWS = 30;
+const valleyGround = makeValleySampler(false);
+function runwaySampler(x, wy) {
+  x = Math.floor(x);
+  const { leftEdge, rightEdge } = riverEnvelope(wy);
+  if (x >= leftEdge && x <= rightEdge) return K_WATER;
+  const ground = valleyGround(x, wy);
+  return ground === K_WATER ? K_TURF : ground;
 }
 
 function approachSampler(x, localWy) {
@@ -765,6 +777,86 @@ function paintGoldenHighway(r, W, H, worldYOfR, E, F, K, isSeaCode, isGrass, min
       } else if (dx > ROAD_SHOULDER_HALF_WIDTH && dx <= ROAD_SHOULDER_HALF_WIDTH + 2.5 && isGrass(r[p])) {
         r[p] = F[6];
       }
+    }
+  }
+}
+
+// Keep foam, shallows and bank gravel inside the requested cross-section.
+// Repeating the small foam pattern on tile boundaries saves decoded tiles.
+function shapeRiver(r, row, y, left, right, E, isSea, earth) {
+  for (let x = 0; x < 39; x++) {
+    const p = row + x;
+    const bank = Math.floor(Math.min(x - left, right - x));
+    if (bank < 0) {
+      if (isSea(r[p])) r[p] = earth ? earth.sampleAt(x, y) : E[2 + Math.floor(hash(x, y % 16, 72) * 3)];
+    } else if (bank < 2) {
+      r[p] = CODE.FOAM + bank + Math.floor(hash(x, (y % 16) >> 1, 85) * 3);
+    } else if (bank < 4) {
+      r[p] = x < (left + right) / 2 ? CODE.SHELF_SH : CODE.SHELF;
+    } else r[p] = CODE.DEEP;
+  }
+}
+
+/** Allied airfield. World Y increases up the runway, from the deflector at the bottom of the view. */
+function paintAirbase(r, W, pad, E, K, isSea) {
+  for (let y = 0; y < RUNWAY_ROWS * T; y++) {
+    const row = (pad + y) * W - ORIGIN_X;
+    const env = riverEnvelope(y);
+    shapeRiver(r, row, y, env.leftEdge, env.rightEdge, E, isSea, null);
+
+    // The apron necks east into the dirt highway. Leave its wheel ruts and
+    // shoulders visible through the last few broken rows of concrete.
+    const exit = Math.max(0, Math.min(1, (y - 372) / 78));
+    const center = 135 + (valleyRoadCenterX(y) - 135) * exit;
+    const west = Math.round(center - (1 - exit) * 56 - exit * ROAD_SHOULDER_HALF_WIDTH);
+    const east = Math.round(center + (1 - exit) * (y < 340 ? 103 : 103 - (y - 340) / 2) + exit * ROAD_SHOULDER_HALF_WIDTH);
+    if (y >= 450) continue;
+    for (let x = west; x <= east; x++) {
+      const d = x - 135;
+      const u = Math.abs(d);
+      const edge = Math.min(x - west, east - x);
+      const a = (x + 1) % 16, b = y % 32;
+      const wear = hash(a >> 1, b, 37);
+      if (y >= 434 && y - 434 > 16 * hash(x >> 2, y >> 2, 41)) continue;
+      let c = hash(Math.floor((x + 1) / 16), Math.floor(y / 32), 12) > 0.90 ? E[9] : E[10];
+      if (!a || !b) c = E[8];
+      else if (a === 1 || b === 31) c = E[11];
+      else if (wear < 0.035) c = E[9];
+      if (edge < 3) c = edge === 0 ? E[7] : edge === 1 ? E[11] : E[8];
+
+      // Parallel taxi strip with two curved lead-ins and a row of parking bays.
+      if (y < 372 && x >= 179) {
+        if (x === 196 || x === 197 || (x > 197 && x < 224 && y % 64 === 36)) c = E[4];
+        if (x >= 207 && x <= 226 && (y % 64 === 10 || y % 64 === 62)) c = E[12];
+        if (x === 224 && Math.abs(y % 64 - 36) < 9) c = E[12];
+        if ([82, 242].some(cy => Math.abs(Math.hypot(x - 179, y - cy) - 18) < 1)) c = E[4];
+      }
+      if (y < 372 && u <= 43) {
+        const joint = y % 32 === 0 || u === 21;
+        c = joint || wear < 0.025 ? E[7] : E[8];
+        if (u === 43) c = E[6];
+        if (u === 42) c = E[9];
+        if (u === 40 || u === 39) c = E[12];
+        if (u > 7 && u < 12 && y < 170 && wear < 0.43) c = E[7];
+        // Northbound runway designation, worn through at the slab joints.
+        if (y >= 82 && y < 96 && u >= 2 && u <= 11) {
+          const line = Math.floor((95 - y) / 2);
+          const stencil = d < 0 ? [31, 1, 1, 15, 1, 1, 31] : [31, 16, 16, 31, 17, 17, 31];
+          if (stencil[line] & (16 >> Math.floor((d < 0 ? d + 11 : d - 2) / 2))) c = E[12];
+        }
+        if (y >= 98 && y < 328 && u <= 1 && (y - 98) % 32 < 18) c = E[12];
+        if ((y >= 50 && y < 76 || y >= 336 && y < 363) && u >= 6 && u < 36 && (u - 6) % 8 < 5) c = wear < 0.08 ? E[11] : E[12];
+        if (y === 46 || y === 47 || y === 366 || y === 367) c = E[12];
+        if (u >= 25 && u <= 31 && (y >= 122 && y < 148 || y >= 260 && y < 286)) c = E[11];
+        if (y >= 12 && y <= 36 && u <= 30) {
+          const rim = Math.min(30 - u, y - 12, 36 - y);
+          c = rim === 0 ? K : rim === 1 ? E[10] : rim < 5 ? ((x + y) % 8 < 4 ? E[4] : E[7])
+            : u % 13 === 0 ? E[6] : [E[7], E[8], E[10], E[6]][y % 4];
+        }
+      }
+      if (y < 372 && (u === 46 || u === 47) && y % 32 < 4) c = y % 32 === 0 ? K : E[5];
+      if (y >= 372 && Math.abs(x - center) < 1.3 && y % 20 < 12) c = E[4];
+      r[row + x] = c;
     }
   }
 }
@@ -1719,6 +1811,24 @@ export function define({ P, root }) {
         paintEastWestStoneViaduct(r, W, H, vY, rCenter, E, F, K, isSea, isGrass);
       }
 
+      if (chunk.id === 'airbase_runway') {
+        paintAirbase(r, W, padRows * T, E, K, isSea);
+      } else {
+        // The old Wang bank could put a water pixel at x=38. Keep it inside
+        // the analytic gorge and taper the wide loop into the runway join.
+        const join = RUNWAY_ROWS * T;
+        for (let y = 0; y < VALLEY_H; y++) {
+          const row = (padRows * T + y) * W - ORIGIN_X;
+          if (isSea(r[row + 38])) r[row + 38] = E[2];
+          const distance = Math.abs(y - join);
+          if (hasRail || distance >= 40) continue;
+          const env = riverEnvelope(y);
+          const t = (distance / 40) ** 1.8;
+          const left = Math.round(env.leftEdge * (1 - t) + 7 * t);
+          const right = Math.floor(env.rightEdge * (1 - t) + 37 * t);
+          shapeRiver(r, row, y, left, right, E, isSea, nb3Earth);
+        }
+      }
       return { ...cm, hasRail };
     },
 
@@ -1750,6 +1860,21 @@ export function define({ P, root }) {
 
     core: {
       chunks: [
+        {
+          id: 'airbase_runway',
+          rows: RUNWAY_ROWS,
+          sample: runwaySampler,
+          southSeam: (x) => runwaySampler(x, 0),
+          northSeam: (x) => valleyGround(x, RUNWAY_ROWS * T),
+          lockPixel: () => true,
+          landmarks: {
+            window: 160,
+            start: 22,
+            rules: { parked_trucks: { on: [MEADOW, DIRT, PINE], y: [55, 150] }, radio_hut: { on: [MEADOW, DIRT, PINE], y: [216, 330] } },
+            xScore: (cx) => Math.abs(cx - 217),
+            avoidBands: SEG0_GROUND_AVOID_BANDS,
+          },
+        },
         {
           id: 'valley_loop',
           rows: VALLEY_ROWS,
@@ -1853,7 +1978,7 @@ export function define({ P, root }) {
         },
       ],
       segments: [
-        { filler: 'valley_loop', fillerMode: 'world' },
+        { filler: 'valley_loop', fillerMode: 'world', body: 'airbase_runway', bodyMode: 'replace' },
         { filler: 'valley_loop', fillerMode: 'world' },
         { filler: 'valley_loop', fillerMode: 'world' },
         { filler: 'valley_loop', fillerMode: 'world' },
