@@ -13,6 +13,8 @@ import type {
   BossPartId,
   BossPhaseDef,
   BossPoseDef,
+  BossPresenceCycleDef,
+  BossTelegraphTightenDef,
   BossTetherAttackDef,
   BossTrackPointDef,
   ContentRegistry,
@@ -312,8 +314,15 @@ function activeBossMotion(boss: BossRuntimeState, bossDef: BossDef): BossMotionD
 }
 
 function partPosition(boss: BossRuntimeState, bossDef: BossDef, part: BossPartDef): { x: number; y: number } {
+  // (S2) A turned root body carries its plain offsets with it (bow-on <-> broadside rotates the whole mount).
+  const rootAng = boss.bodyAng1024.length > 0 ? at(boss.bodyAng1024, 0) : 0;
   let x = boss.x + part.offsetXFx;
   let y = boss.y + part.offsetYFx;
+  if (rootAng !== 0) {
+    const r = rotateFx(part.offsetXFx, part.offsetYFx, rootAng);
+    x = boss.x + r.x;
+    y = boss.y + r.y;
+  }
   if (
     part.slidePeriodTicks !== undefined &&
     part.slidePeriodTicks > 0 &&
@@ -456,10 +465,6 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
     isPractice && world.rules.practicePhase > 1 && bossDef.phases.length > 0
       ? clampInt(world.rules.practicePhase - 1, 0, bossDef.phases.length - 1)
       : 0;
-  const initialCoreHpBps =
-    bossDef.phaseTrigger === 'core_hp' && initialPhaseIndex > 0
-      ? at(bossDef.phases, initialPhaseIndex).hpThresholdBps
-      : BPS_ONE;
   boss.active = true;
   boss.bossId = bossId;
   boss.x = divTrunc(PLAYFIELD_W_FX, 2);
@@ -501,11 +506,33 @@ export function spawnBoss(world: WorldState, bossId: BossId, registry: ContentRe
   // Shared Smart Bomb budget: stage + Arcade-Pure scaled only (never Threat / co-op scaled).
   boss.bombDamageCapSub = scaleBps(bossDef.bombDamageCapSub, stageAndPureHpMultBps(world, bossDef, registry));
   initBossRig(world, registry, bossDef, initialPhaseIndex);
+  seedBossEntryTrail(world, bossDef);
 
   let totalCoreMaxHpSub = 0;
+  let currentFormCoreHpSub = 0;
+  let futureFormCoreHpSub = 0;
   const initialPhaseDef = bossDef.phases[initialPhaseIndex];
   for (const part of bossDef.parts) {
-    if (part.role === 'core') totalCoreMaxHpSub += scaleBps(part.maxHpSub, hpScaleBps);
+    if (part.role !== 'core') continue;
+    const scaledHp = scaleBps(part.maxHpSub, hpScaleBps);
+    totalCoreMaxHpSub += scaledHp;
+    const form = partForm(bossDef, part);
+    if (form > boss.formIndex) futureFormCoreHpSub += scaledHp;
+    else if (form === boss.formIndex) currentFormCoreHpSub += scaledHp;
+  }
+  // Boss Practice: a phase's `hpThresholdBps` is a fraction of the whole multi-form bar, so the active form's
+  // cores start at that share minus the future forms' full pools (never the aggregate fraction applied twice).
+  // A form-less boss owns the whole bar, so its threshold is already its own HP fraction.
+  let initialCoreHpBps = BPS_ONE;
+  if (bossDef.phaseTrigger === 'core_hp' && initialPhaseIndex > 0) {
+    const thresholdBps = at(bossDef.phases, initialPhaseIndex).hpThresholdBps;
+    const thresholdHpSub = scaleBps(totalCoreMaxHpSub, thresholdBps);
+    initialCoreHpBps =
+      boss.formCount <= 1 || currentFormCoreHpSub <= 0
+        ? thresholdBps
+        : clampInt(divTrunc((thresholdHpSub - futureFormCoreHpSub) * BPS_ONE, currentFormCoreHpSub), 0, BPS_ONE);
+  }
+  for (const part of bossDef.parts) {
     const activationPhase = part.activeFromPhase ?? 0;
     if (activationPhase > initialPhaseIndex) continue;
     if (partForm(bossDef, part) !== boss.formIndex) continue;
@@ -696,10 +723,13 @@ export function stepBossAI(world: WorldState, registry: ContentRegistry): void {
   const bossDef = registry.bosses[bossId];
 
   if (boss.entryRemainingTicks > 0) {
+    const prevY = boss.y;
     boss.y = minInt(bossDef.hoverYFx, boss.y + bossDef.entrySpeedFx);
     boss.entryRemainingTicks -= 1;
     // Hold position once the hover line is reached so the sprite stops extrapolating downward.
     if (boss.y >= bossDef.hoverYFx) boss.vy = 0;
+    // The entry glide feeds the trail ring too, so chain links trail the head in from off-screen.
+    recordBossTrail(world, bossDef, 0, boss.y - prevY);
     stepRigBodies(world, bossDef);
     syncBossParts(world, bossDef);
     return;
@@ -710,7 +740,7 @@ export function stepBossAI(world: WorldState, registry: ContentRegistry): void {
   if (!stepDuelAi(world, registry, bossDef)) stepBossMotion(world, bossDef);
   // Bodies are re-anchored after the root moves, so attached bodies and mounts track it with no one-tick lag.
   stepRigBodies(world, bossDef);
-  recordBossTrail(world, bossDef);
+  recordBossTrail(world, bossDef, boss.vx, boss.vy);
   stepTrackPaths(world, bossDef);
 
   syncBossParts(world, bossDef);
@@ -941,10 +971,17 @@ function stepBossMotion(world: WorldState, bossDef: BossDef): void {
   boss.vy = boss.y - prevY;
 }
 
+/** Wraps an arc length into `[0, total)` (negative travel leaves the far end and re-enters at this one). */
+function wrapTrackS(s: number, total: number): number {
+  if (total <= 0) return s;
+  return ((s % total) + total) % total;
+}
+
 /**
  * (a) `track_path` rail cars advance exactly once per AI tick (the pose solve itself stays pure, so the
  * post-phase re-sync never double-steps a car). A car with an authored parent runs away once that parent breaks
- * and escapes off the end of its rail with no payout, forfeiting Full Dismantle.
+ * and escapes off the end of its rail with no payout, forfeiting Full Dismantle. Travel is signed (`speedFx < 0`
+ * runs the rail backward) and either laps or ping-pongs (`oscillate`) between the rail ends.
  */
 function stepTrackPaths(world: WorldState, bossDef: BossDef): void {
   const boss = world.boss;
@@ -955,25 +992,37 @@ function stepTrackPaths(world: WorldState, bossDef: BossDef): void {
     const slot = findAliveBossPartSlot(world, part.id);
     if (slot === null) continue;
     const total = at(trackLengths(pose), pose.points.length - 1) as number;
-    // Junction coupler: a car with an authored parent runs away once that parent breaks. Its arc length is
-    // re-based onto the current lap, so the runaway always covers the rail that is actually left.
-    if (!slot.trackRunaway && pose.parentId !== undefined && pose.parentId !== null) {
+    // Junction coupler: a car with an authored parent runs away once that parent breaks (unless the break only
+    // opens a junction window, `detachOnParentBreak: false`). Its arc length is re-based onto the current lap, so
+    // the runaway always covers the rail that is actually left.
+    if (!slot.trackRunaway && pose.parentId !== undefined && pose.parentId !== null && pose.detachOnParentBreak !== false) {
       if (findAliveBossPartSlot(world, pose.parentId) === null) {
         slot.trackRunaway = true;
-        if (total > 0) slot.trackS %= total;
+        if (total > 0) slot.trackS = wrapTrackS(slot.trackS, total);
         emitBossAttackCue(world, slot.x, slot.y, 'coupler_snap');
       }
     }
-    let speed = maxInt(0, pose.speedFx ?? MAX_BOSS_SLEW_FX);
-    if (slot.trackRunaway) speed = pose.runawaySpeedFx ?? speed * TRACK_RUNAWAY_SPEED_MULT;
-    slot.trackS += minInt(BOSS_PATH_MAX_STEP_FX, speed);
-    if (slot.trackRunaway && total > 0 && slot.trackS >= total) {
+    let speed = pose.speedFx ?? MAX_BOSS_SLEW_FX;
+    if (slot.trackRunaway) speed = pose.runawaySpeedFx ?? absInt(speed) * TRACK_RUNAWAY_SPEED_MULT;
+    slot.trackS += clampInt(speed, -BOSS_PATH_MAX_STEP_FX, BOSS_PATH_MAX_STEP_FX);
+    if (slot.trackRunaway) {
       // Runaway escape: the car leaves the rail with no payout and forfeits Full Dismantle.
-      if (part.escapeForfeitsDismantle !== false) boss.escaped = true;
-      cancelBeamsForSource(world, slot.uid);
-      emitBossAttackCue(world, slot.x, slot.y, 'runaway_escape');
-      const poolIndex = world.pools.enemies.indexOf(slot);
-      if (poolIndex >= 0) freeSlot(world.pools.enemies, poolIndex);
+      if (total > 0 && slot.trackS >= total) {
+        if (part.escapeForfeitsDismantle !== false) boss.escaped = true;
+        cancelBeamsForSource(world, slot.uid);
+        emitBossAttackCue(world, slot.x, slot.y, 'runaway_escape');
+        const poolIndex = world.pools.enemies.indexOf(slot);
+        if (poolIndex >= 0) freeSlot(world.pools.enemies, poolIndex);
+      }
+      continue;
+    }
+    if (total <= 0) continue;
+    if (pose.oscillate === true) {
+      // Ping-pong: the arc length keeps integrating forward and the pose folds it back at either rail end.
+      const span = 2 * total;
+      slot.trackS = ((slot.trackS % span) + span) % span;
+    } else {
+      slot.trackS = wrapTrackS(slot.trackS, total);
     }
   }
 }
@@ -1112,9 +1161,34 @@ function applyPhaseTransitionReset(
 }
 
 /**
+ * Arms a phase's attack / tether / spawn clocks exactly once (the spawn tick and every later tick of a phase
+ * whose clocks are still un-armed). An empty `attackTimers` marks "not armed yet"; a phase with no core attacks,
+ * spawn events or tethers (e.g. a summon-only phase) leaves it empty for its whole run, so its summon countdowns
+ * are only seeded while they are still un-sized and never re-initialized tick after tick.
+ */
+function armPhaseTimersOnce(boss: BossRuntimeState, phase: BossPhaseDef): void {
+  if (boss.attackTimers.length !== 0) return;
+  boss.attackTimers = initPhaseTimers(phase);
+  if (boss.summonTimers.length !== (phase.summons?.length ?? 0)) boss.summonTimers = initSummonTimers(phase);
+}
+
+/**
+ * `[phaseStart, phaseEnd]`: the active form's contiguous slice of the concatenated `phases` table. Only
+ * `advanceBossForm` crosses from one form's slice into the next.
+ */
+function activeFormPhaseRange(bossDef: BossDef, formIndex: number): { start: number; end: number } {
+  const starts = formPhaseStarts(bossDef);
+  const start = at(starts, clampInt(formIndex, 0, starts.length - 1)) as number;
+  const end = formIndex + 1 < starts.length ? (at(starts, formIndex + 1) as number) - 1 : bossDef.phases.length - 1;
+  return { start, end };
+}
+
+/**
  * Advances `boss.phaseIndex` monotonically via `core_hp` thresholds or `parts_destroyed`
  * stage gates, activating `activeFromPhase` staged parts strictly once per phase transition,
  * and handles S4 Twin-Hull Leviathan asymmetric surviving-core enrage transitions.
+ * Advancement never leaves the active form's phase range: a later form's thresholds only apply once
+ * `advanceBossForm` has swapped it in.
  */
 function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: BossDef): BossPhaseDef {
   const boss = world.boss;
@@ -1124,10 +1198,7 @@ function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: Boss
   // S4 asymmetric survivor enrage check: if already enraged, stay on that enrage phase.
   if (boss.enrageVariant > 0 && bossDef.enragePhases !== undefined) {
     const activeEnrage = activeBossPhase(boss, bossDef);
-    if (boss.attackTimers.length === 0) {
-      boss.attackTimers = initPhaseTimers(activeEnrage);
-      boss.summonTimers = initSummonTimers(activeEnrage);
-    }
+    armPhaseTimersOnce(boss, activeEnrage);
     return activeEnrage;
   }
 
@@ -1165,13 +1236,11 @@ function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: Boss
     }
   }
 
+  const formRange = activeFormPhaseRange(bossDef, boss.formIndex);
   if (bossDef.phaseTrigger === 'parts_destroyed') {
-    if (boss.attackTimers.length === 0) {
-      const cur = at(bossDef.phases, boss.phaseIndex);
-      boss.attackTimers = initPhaseTimers(cur);
-      boss.summonTimers = initSummonTimers(cur);
-    }
-    while (boss.phaseIndex < bossDef.phases.length - 1) {
+    armPhaseTimersOnce(boss, at(bossDef.phases, boss.phaseIndex));
+    // The stage gate stops at the active form's last phase; only the form swap crosses into the next slice.
+    while (boss.phaseIndex < formRange.end) {
       if (countAliveRequiredPartsForPhase(world, bossDef, boss.phaseIndex) > 0) break;
       const prevPhaseIndex = boss.phaseIndex;
       const prevPhase = at(bossDef.phases, prevPhaseIndex);
@@ -1192,35 +1261,34 @@ function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: Boss
   }
 
   const coreHpPctBps = divTrunc(boss.coreHpSub * BPS_ONE, maxInt(1, boss.coreMaxHpSub));
-  let computedPhaseIndex = 0;
-  for (let i = 0; i < bossDef.phases.length; i++) {
+  // Only the active form's thresholds are consulted: the aggregate bar still carries the later forms' full
+  // pools, so a later form's (lower) thresholds must not fire while this form still has HP.
+  let computedPhaseIndex = formRange.start;
+  for (let i = formRange.start; i <= formRange.end; i++) {
     if (at(bossDef.phases, i).hpThresholdBps >= coreHpPctBps) computedPhaseIndex = i;
   }
   const phaseIndex = maxInt(boss.phaseIndex, computedPhaseIndex);
-  if (phaseIndex !== boss.phaseIndex || boss.attackTimers.length === 0) {
+  if (phaseIndex !== boss.phaseIndex) {
     const prevPhaseIndex = boss.phaseIndex;
     const prevPhase = at(bossDef.phases, prevPhaseIndex);
     const nextPhase = at(bossDef.phases, phaseIndex);
-    if (phaseIndex > prevPhaseIndex) {
-      spawnSkippedPhasePowerBlimps(world, registry, bossDef, prevPhaseIndex, phaseIndex);
-      activateStagedParts(world, bossDef, prevPhaseIndex, phaseIndex, hpScaleBps);
-      // The phase-entry hook (duel re-arm, body detach, blast walls, Trophy payouts) must read the phase being entered.
-      boss.phaseIndex = phaseIndex;
-      applyPhaseTransitionReset(world, registry, bossDef, prevPhase, nextPhase);
-      const shift = pushEvent(world.events, 'boss_phase_shift', world.tick);
-      if (shift !== null) {
-        shift.xFx = boss.x;
-        shift.yFx = boss.y;
-        shift.value = phaseIndex;
-      }
-    } else {
-      boss.spawnCursor = 0;
-      boss.phaseAddsPaid = false;
-      boss.attackTimers = initPhaseTimers(nextPhase);
-      boss.summonTimers = initSummonTimers(nextPhase);
-    }
+    spawnSkippedPhasePowerBlimps(world, registry, bossDef, prevPhaseIndex, phaseIndex);
+    activateStagedParts(world, bossDef, prevPhaseIndex, phaseIndex, hpScaleBps);
+    // The phase-entry hook (duel re-arm, body detach, blast walls, Trophy payouts) must read the phase being entered.
     boss.phaseIndex = phaseIndex;
+    applyPhaseTransitionReset(world, registry, bossDef, prevPhase, nextPhase);
+    const shift = pushEvent(world.events, 'boss_phase_shift', world.tick);
+    if (shift !== null) {
+      shift.xFx = boss.x;
+      shift.yFx = boss.y;
+      shift.value = phaseIndex;
+    }
     boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, hpScaleBps);
+  } else if (boss.attackTimers.length === 0) {
+    // First AI tick of a phase (spawn, or a timer-less phase): arm its clocks once.
+    boss.spawnCursor = 0;
+    boss.phaseAddsPaid = false;
+    armPhaseTimersOnce(boss, at(bossDef.phases, phaseIndex));
   }
   return at(bossDef.phases, phaseIndex);
 }
@@ -1303,14 +1371,15 @@ function stepBossWind(world: WorldState, phase: BossPhaseDef): void {
     boss.windCycleTick = 0;
     return;
   }
-  const cycle = maxInt(we.telegraphTicks + we.durationTicks + 1, we.intervalTicks);
+  const telegraphTicks = resolveT5TelegraphTicks(world, we.telegraphTicks, we.threatTelegraph);
+  const cycle = maxInt(telegraphTicks + we.durationTicks + 1, we.intervalTicks);
   const phaseTick = boss.windCycleTick;
   const cycleIdx = divTrunc(phaseTick, cycle);
   const cycleTick = phaseTick % cycle;
   const sign = we.alternating === false ? 1 : (cycleIdx & 1) === 0 ? 1 : -1;
   const forceFx = clampInt(absInt(we.forceFx), 0, MAX_WIND_FORCE_FX) * sign;
   const activeStart = maxInt(0, cycle - we.durationTicks);
-  const teleStart = maxInt(0, activeStart - we.telegraphTicks);
+  const teleStart = maxInt(0, activeStart - telegraphTicks);
 
   if (cycleTick < teleStart) {
     boss.windTelegraphTicks = 0;
@@ -1387,7 +1456,7 @@ function stepBossTether(world: WorldState, registry: ContentRegistry, _bossDef: 
       bullet.sourceEnemyUid = slotA.uid;
       bullet.secondarySourceEnemyUid = slotB.uid;
       bullet.logicalBeamId = bullet.uid;
-      bullet.telegraphTicks = tether.telegraphTicks;
+      bullet.telegraphTicks = resolveT5TelegraphTicks(world, tether.telegraphTicks, tether.threatTelegraph);
       bullet.beamAngVelAng = 0;
       bullet.maxAgeTicks = maxInt(1, tether.durationTicks);
       emitBossAttackCue(world, slotA.x, slotA.y, 'beam_charge');
@@ -1783,6 +1852,8 @@ function fireAttack(
   y: number,
   attack: EnemyAttackDef,
   sourceUid: number,
+  /** Aim target for aimed / beam volleys; omit to pick the nearest alive pilot. */
+  lockedTarget: PlayerState | null = null,
 ): void {
   if (attack.zoneKind !== undefined) {
     emitBossZoneAttack(world, bossDef, x, y, attack, sourceUid);
@@ -1794,7 +1865,7 @@ function fireAttack(
   const uidBefore = world.nextUid;
   switch (pattern) {
     case 'aimed': {
-      const target = nearestAlivePilot(world, x, y);
+      const target = lockedTarget ?? nearestAlivePilot(world, x, y);
       const ordnance = attack.ordnanceKind === undefined ? undefined : registry.ordnance[attack.ordnanceKind];
       const aimedBrake = attack.brakeAfterTicks !== undefined && attack.brakeAfterTicks > 0;
       const aimedSpeedBps =
@@ -1835,7 +1906,7 @@ function fireAttack(
       break;
     }
     case 'beam': {
-      const target = nearestAlivePilot(world, x, y);
+      const target = lockedTarget ?? nearestAlivePilot(world, x, y);
       const baseAngle = target !== null ? fxAtan2(target.y - y, target.x - x) : ANGLE_DOWN;
       emitFan(world, registry, x, y, attack, sourceUid, baseAngle);
       break;
@@ -2074,6 +2145,20 @@ function releaseThermalAura(world: WorldState): void {
   }
 }
 
+/** Sovereign Trophy guard charges are strictly per boss fight: none carry past the fight's outcome. */
+function clearTrophyGuardUses(world: WorldState): void {
+  for (const p of world.players) p.trophyGuardUses = 0;
+}
+
+/** Frees every mine a boss claw was holding (a hull swap never leaves a live mine behind with a dead holder). */
+function releaseHeldMines(world: WorldState, holderUid: number): void {
+  const bullets = world.pools.enemyBullets;
+  for (let i = 0; i < bullets.length; i++) {
+    const b = at(bullets, i);
+    if (b.active && b.heldByEnemyUid === holderUid) freeSlot(bullets, i);
+  }
+}
+
 /** Full boss-outcome arena cleanup: beams, boss adds, boss hazards, wind, and Cryo chill. */
 function cleanupBossEncounterArena(world: WorldState): void {
   const bullets = world.pools.enemyBullets;
@@ -2184,6 +2269,7 @@ export function settleBossOutcome(world: WorldState, registry: ContentRegistry):
     boss.active = false;
     world.hitStopTicks = maxInt(world.hitStopTicks, BOSS_DEATH_HITSTOP_TICKS); // v0.8 D6
     cleanupBossEncounterArena(world);
+    clearTrophyGuardUses(world);
     for (const pilot of world.players) {
       if (pilot.status === 'PendingDeathbomb') {
         pilot.status = 'Alive';
@@ -2238,6 +2324,7 @@ export function settleBossOutcome(world: WorldState, registry: ContentRegistry):
       boss.defeated = false;
       boss.active = false;
       cleanupBossEncounterArena(world);
+      clearTrophyGuardUses(world);
       addScore(world, bossDef.timeoutScoreReward, registry);
       world.timeline.sectorClearInvuln = true;
       world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS;
@@ -2265,6 +2352,13 @@ function angleDiff(a: number, b: number): number {
   let d = (a - b) & (ANGLE_PERIOD - 1);
   if (d >= ANGLE_PERIOD >> 1) d -= ANGLE_PERIOD;
   return d;
+}
+
+/** Slews `ang` toward `target` by at most `turn` Angle1024 per tick (a zero slew snaps). */
+function slewAngleToward(ang: number, target: number, turn: number): number {
+  if (ang === target) return ang;
+  if (turn <= 0) return target;
+  return (ang + clampInt(angleDiff(target, ang), -turn, turn)) & (ANGLE_PERIOD - 1);
 }
 
 /** Rotates (`xFx`, `yFx`) by `ang` (Q24.8 × Q8 sine table). */
@@ -2388,7 +2482,8 @@ function trackPointAt(pose: BossPoseDef, cum: readonly number[], s: number): voi
 /** (b) Root travel sample at `distanceFx` behind the head, interpolated between 2 px ring samples. */
 function trailPointAt(boss: BossRuntimeState, distanceFx: number): void {
   const n = BOSS_TRAIL_SAMPLES;
-  const r = boss.trailResidualFx + maxInt(0, distanceFx);
+  // The newest ring sample already sits `trailResidualFx` behind the head, so the index counts from there.
+  const r = maxInt(0, maxInt(0, distanceFx) - boss.trailResidualFx);
   let k = divTrunc(r, BOSS_TRAIL_SAMPLE_FX);
   let rem = r - k * BOSS_TRAIL_SAMPLE_FX;
   if (k > n - 1) {
@@ -2416,11 +2511,9 @@ function hasChainFollow(bossDef: BossDef): boolean {
 }
 
 /** (b) Records root travel into the 256 × 2 px trail ring; a stationary head never collapses the tail. */
-function recordBossTrail(world: WorldState, bossDef: BossDef): void {
+function recordBossTrail(world: WorldState, bossDef: BossDef, dx: number, dy: number): void {
   if (!hasChainFollow(bossDef)) return;
   const boss = world.boss;
-  const dx = boss.vx;
-  const dy = boss.vy;
   const dist = fxHypot(dx, dy);
   if (dist <= 0) return;
   boss.trailResidualFx += dist;
@@ -2433,6 +2526,21 @@ function recordBossTrail(world: WorldState, bossDef: BossDef): void {
     boss.trailXFx[boss.trailHead] = sampleX;
     boss.trailYFx[boss.trailHead] = sampleY;
     boss.trailResidualFx -= BOSS_TRAIL_SAMPLE_FX;
+  }
+}
+
+/**
+ * (b) Pre-seeds the trail ring behind the spawn entry vector (one 2 px sample per slot, receding above the
+ * spawn point) so articulated wyrm segments trail the drill head into the arena instead of collapsing at the
+ * spawn line until the first samples arrive.
+ */
+function seedBossEntryTrail(world: WorldState, bossDef: BossDef): void {
+  if (!hasChainFollow(bossDef)) return;
+  const boss = world.boss;
+  for (let k = 0; k < BOSS_TRAIL_SAMPLES; k++) {
+    const index = (boss.trailHead - k + BOSS_TRAIL_SAMPLES) % BOSS_TRAIL_SAMPLES;
+    boss.trailXFx[index] = boss.x;
+    boss.trailYFx[index] = boss.y - k * BOSS_TRAIL_SAMPLE_FX;
   }
 }
 
@@ -2489,7 +2597,8 @@ function solvePartPose(world: WorldState, bossDef: BossDef, partIndex: number, p
       const pos = partPosition(boss, bossDef, part);
       x = pos.x;
       y = pos.y;
-      ang = 0;
+      // (S2) A plain root mount faces the root body (0 until the root turns).
+      ang = boss.bodyAng1024.length > 0 ? at(boss.bodyAng1024, 0) : 0;
     } else {
       const bodyAng = at(boss.bodyAng1024, bodyIndex);
       const r = rotateFx(part.offsetXFx, part.offsetYFx, bodyAng);
@@ -2560,7 +2669,18 @@ function solvePartPose(world: WorldState, bossDef: BossDef, partIndex: number, p
         const cum = trackLengths(pose);
         const total = at(cum, cum.length - 1) as number;
         // Pure placement from the car's arc length; `stepTrackPaths` advances it exactly once per tick.
-        trackPointAt(pose, cum, total > 0 && !slot.trackRunaway ? slot.trackS % total : slot.trackS);
+        let trackS = slot.trackS;
+        if (total > 0 && !slot.trackRunaway) {
+          if (pose.oscillate === true) {
+            // Triangle wave: the second half of the span walks back from the far end to the near one.
+            const span = 2 * total;
+            trackS = ((trackS % span) + span) % span;
+            if (trackS > total) trackS = span - trackS;
+          } else {
+            trackS = wrapTrackS(trackS, total);
+          }
+        }
+        trackPointAt(pose, cum, trackS);
         x = clampInt(at(boss.bodyXFx, 0) + TRAIL_PT.x, 0, PLAYFIELD_W_FX);
         y = at(boss.bodyYFx, 0) + TRAIL_PT.y;
         ang = TRAIL_PT.ang;
@@ -2586,7 +2706,8 @@ function solvePartPose(world: WorldState, bossDef: BossDef, partIndex: number, p
           const span = b.atTick - a.atTick;
           if (t < b.atTick) {
             // Exact to 1 fx between keyframes (a 256-step parameter would quantize a 20-tick leg to 0.4 px).
-            const legFx = t - a.atTick;
+            // Before the first keyframe the anchor holds (never extrapolates back past the leg it opens).
+            const legFx = maxInt(0, t - a.atTick);
             targetX = a.xFx + divTrunc((b.xFx - a.xFx) * legFx, span);
             targetY = a.yFx + divTrunc((b.yFx - a.yFx) * legFx, span);
             break;
@@ -2633,16 +2754,31 @@ function stepRigBodies(world: WorldState, bossDef: BossDef): void {
   const boss = world.boss;
   boss.bodyXFx[0] = boss.x;
   boss.bodyYFx[0] = boss.y;
-  boss.bodyAng1024[0] = 0;
+  // (S2) Root turn: the active motion's facing target slews the root (bow-on <-> broadside) and every mount
+  // on body 0 rotates with it. Omitted = the root keeps facing 0.
+  const motion = activeBossMotion(boss, bossDef);
+  const rootAng = slewAngleToward(at(boss.bodyAng1024, 0), (motion.turnAngle1024 ?? 0) & (ANGLE_PERIOD - 1), motion.turnSpeedAng ?? 0);
+  boss.bodyAng1024[0] = rootAng;
   const bodies = bossDef.bodies;
   if (bodies === undefined) return;
   const count = minInt(minInt(bodies.length, BOSS_MAX_BODIES - 1), boss.bodyXFx.length - 1);
   for (let i = 1; i <= count; i++) {
     const def = at(bodies, i - 1);
     if ((boss.bodyDetachedMask & (1 << i)) === 0) {
-      boss.bodyXFx[i] = boss.x + def.offsetXFx;
-      boss.bodyYFx[i] = boss.y + def.offsetYFx;
-      boss.bodyAng1024[i] = 0;
+      // Attached: the offset rides the root frame, so a turned root carries the body around with it.
+      if (rootAng === 0) {
+        boss.bodyXFx[i] = boss.x + def.offsetXFx;
+        boss.bodyYFx[i] = boss.y + def.offsetYFx;
+      } else {
+        const r = rotateFx(def.offsetXFx, def.offsetYFx, rootAng);
+        boss.bodyXFx[i] = boss.x + r.x;
+        boss.bodyYFx[i] = boss.y + r.y;
+      }
+      boss.bodyAng1024[i] = slewAngleToward(
+        at(boss.bodyAng1024, i),
+        (rootAng + (def.turnAngle1024 ?? 0)) & (ANGLE_PERIOD - 1),
+        def.turnSpeedAng ?? 0,
+      );
       continue;
     }
     const bodyX = at(boss.bodyXFx, i);
@@ -2676,6 +2812,19 @@ function stepRigBodies(world: WorldState, bossDef: BossDef): void {
   }
 }
 
+/** (d) Presence phase of a `presence` cycle at `elapsedTicks`: live, warning ripple / sonar, or submerged. */
+function partPresenceAt(elapsedTicks: number, cycle: BossPresenceCycleDef): { presence: 0 | 2 | 3; submerged: 0 | 1 | 2 } {
+  const warning = maxInt(0, cycle.warningTicks);
+  const total = maxInt(1, cycle.surfaceTicks + warning + cycle.submergedTicks + warning);
+  let t = elapsedTicks % total;
+  if (t < 0) t += total;
+  if (t < cycle.surfaceTicks) return { presence: 0, submerged: 0 };
+  t -= cycle.surfaceTicks;
+  if (t < warning) return { presence: 2, submerged: 2 }; // dive ripple
+  if (t - warning < cycle.submergedTicks) return { presence: 3, submerged: 1 }; // submerged
+  return { presence: 2, submerged: 2 }; // surfacing sonar
+}
+
 /** (d) Submerge cycle of every part authored with `presence` → `bossPresence` / `submergedState`. */
 function stepBossPresence(world: WorldState, bossDef: BossDef): void {
   const boss = world.boss;
@@ -2686,17 +2835,7 @@ function stepBossPresence(world: WorldState, bossDef: BossDef): void {
     const part = findPart(bossDef, slot.bossPartId);
     const cycle = part?.presence;
     if (cycle === undefined) continue;
-    const warning = maxInt(0, cycle.warningTicks);
-    const total = maxInt(1, cycle.surfaceTicks + warning + cycle.submergedTicks + warning);
-    let t = boss.elapsedTicks % total;
-    if (t < 0) t += total;
-    let presence: 0 | 2 | 3 = 0;
-    if (t >= cycle.surfaceTicks) {
-      t -= cycle.surfaceTicks;
-      if (t < warning) presence = 2; // dive ripple
-      else if (t - warning < cycle.submergedTicks) presence = 3; // submerged
-      else presence = 2; // surfacing sonar
-    }
+    const presence = partPresenceAt(boss.elapsedTicks, cycle).presence;
     if (presence !== slot.bossPresence) {
       // A diving part drops its beams; nothing stale re-appears when it surfaces.
       if (presence === 3 || slot.bossPresence === 3) cancelBeamsForSource(world, slot.uid);
@@ -2725,6 +2864,16 @@ function resolveZoneTelegraphTicks(world: WorldState, attack: EnemyAttackDef): n
   const authored = attack.zoneTelegraphTicks ?? 48;
   if (tighten === undefined || world.rules.threatRank < (tighten.fromThreatRank ?? 5)) return maxInt(48, authored);
   return maxInt(MIN_TELEGRAPH_TICKS_T5, scaleBps(maxInt(0, authored), tighten.bps));
+}
+
+/**
+ * D-084 T5 tightening for tether / crosswind / duel telegraphs: from `fromThreatRank` (default 5, never below
+ * 3) the authored telegraph shortens by `deltaTicks`, floored at `MIN_TELEGRAPH_TICKS_T5` (24). An untagged
+ * telegraph (or any rank below the gate) keeps its authored length.
+ */
+function resolveT5TelegraphTicks(world: WorldState, authoredTicks: number, tighten: BossTelegraphTightenDef | undefined): number {
+  if (tighten === undefined || world.rules.threatRank < maxInt(3, tighten.fromThreatRank ?? 5)) return maxInt(0, authoredTicks);
+  return maxInt(MIN_TELEGRAPH_TICKS_T5, authoredTicks - maxInt(0, tighten.deltaTicks));
 }
 
 /**
@@ -2842,17 +2991,21 @@ function onPhaseEntered(world: WorldState, registry: ContentRegistry, bossDef: B
 
 /**
  * (c) Form swap: the spent form's parts leave with it (a live hardpoint forfeits Full Dismantle), the next form's
- * parts spawn at full HP and its first phase begins.
+ * parts spawn at full HP and its first phase begins. Every hull-bound and old-form beam, held mine, blast wall
+ * and thermal hazard goes with the spent form, and the new form's opening phase is armed exactly once.
  */
 function advanceBossForm(world: WorldState, registry: ContentRegistry, bossDef: BossDef): void {
   const boss = world.boss;
   const enemies = world.pools.enemies;
+  cancelBeamsForSource(world, BOSS_HULL_SOURCE_UID);
+  releaseThermalAura(world);
   for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
     const slot = at(enemies, i);
     if (!slot.active || slot.bossPartId === null) continue;
     const live = slot.hpSub > 0;
     if (live && !isBossCoreUid(boss, slot.uid)) boss.escaped = true;
     cancelBeamsForSource(world, slot.uid);
+    if (slot.grabHeldBulletUid >= 0) releaseHeldMines(world, slot.uid);
     if (live) {
       const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
       if (ev !== null) {
@@ -2882,6 +3035,7 @@ function advanceBossForm(world: WorldState, registry: ContentRegistry, bossDef: 
   boss.windCycleTick = 0;
   boss.hazardState = 'idle';
   boss.hazardTicks = 0;
+  boss.hazardDwellTicks = 0;
   boss.motionState = { waypointIndex: 0, dwellTicks: 0, phaseAng: 0 };
   boss.duelPunishTicks = 0;
   boss.duelPunishMultBps = BPS_ONE;
@@ -2891,6 +3045,7 @@ function advanceBossForm(world: WorldState, registry: ContentRegistry, bossDef: 
     if ((part.activeFromPhase ?? 0) > boss.phaseIndex) continue;
     spawnBossPart(world, bossDef, part, hpScaleBps, BPS_ONE);
   }
+  // The opening phase is armed here; `updatePhase` never re-seeds a clock that is already running.
   boss.attackTimers = initPhaseTimers(at(bossDef.phases, boss.phaseIndex));
   boss.summonTimers = initSummonTimers(at(bossDef.phases, boss.phaseIndex));
   boss.coreHpSub = computeTotalCoreHpSub(world, bossDef, hpScaleBps);
@@ -2914,11 +3069,12 @@ function fireDuelFinisher(world: WorldState, registry: ContentRegistry, bossDef:
   const crescent: EnemyAttackDef = { ...duel.crescent, beamAngVelAng: divTrunc(DUEL_CRESCENT_SWEEP_ANG, sweepTicks) };
   emitFan(world, registry, boss.x, boss.y, crescent, BOSS_HULL_SOURCE_UID, (aim - divTrunc(DUEL_CRESCENT_SWEEP_ANG, 2)) & (ANGLE_PERIOD - 1));
   emitBossAttackCue(world, boss.x, boss.y, 'duel_crescent', aim);
-  // MIRROR-SHOT: the rival answers with the target pilot's own plane pattern (5 variants keyed by weaponId).
+  // MIRROR-SHOT: the rival answers with the LOCKED target pilot's own plane pattern (5 variants keyed by
+  // weaponId). The volley aims at that pilot explicitly, never at whichever co-op partner happens to be nearer.
   const shots = duel.mirrorShots;
   const mirror = shots[target.weaponId] ?? shots.wpn_spread ?? shots.wpn_beam ?? shots.wpn_flame ?? shots.wpn_flamer ?? shots.wpn_seeker;
   if (mirror !== undefined) {
-    fireAttack(world, registry, bossDef, boss.x, boss.y, mirror, BOSS_HULL_SOURCE_UID);
+    fireAttack(world, registry, bossDef, boss.x, boss.y, mirror, BOSS_HULL_SOURCE_UID, target);
     const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
     if (cue !== null) {
       cue.kind = 'duel_mirror';
@@ -2951,10 +3107,13 @@ function stepDuelAi(world: WorldState, registry: ContentRegistry, bossDef: BossD
     boss.vy = 0;
     return true;
   }
-  // Lagged strafe ring: the oldest sample is the pilot's position `lagTicks` ago.
+  // Lagged strafe ring: read the oldest sample (the pilot's position `lagTicks` ago) BEFORE this tick's write
+  // advances the head over it, then push the newest sample.
+  let laggedX = target.x;
   const lag = boss.duelLagXFx;
   const lagCount = lag.length;
   if (lagCount > 0) {
+    laggedX = at(lag, (boss.duelLagHead + 1) % lagCount) as number;
     boss.duelLagHead = (boss.duelLagHead + 1) % lagCount;
     lag[boss.duelLagHead] = target.x;
   }
@@ -2963,7 +3122,7 @@ function stepDuelAi(world: WorldState, registry: ContentRegistry, bossDef: BossD
   const feint = duel.feintEvery > 0 && boss.duelCombo > 0 && boss.duelCombo % duel.feintEvery === 0;
   switch (boss.duelState) {
     case BOSS_DUEL_STATE.STRAFE: {
-      const laggedX = clampInt(lagCount > 0 ? (at(lag, (boss.duelLagHead + 1) % lagCount) as number) : target.x, 0, PLAYFIELD_W_FX);
+      laggedX = clampInt(laggedX, 0, PLAYFIELD_W_FX);
       const hoverY = clampInt(duel.hoverYFx, 0, PLAYFIELD_H_FX);
       const step = minInt(BOSS_PATH_MAX_STEP_FX, maxInt(1, duel.strafeSpeedFx));
       if (fxWithinRadius(boss.x, boss.y, laggedX, hoverY, step)) {
@@ -2984,7 +3143,7 @@ function stepDuelAi(world: WorldState, registry: ContentRegistry, bossDef: BossD
         boss.duelLockXFx = target.x;
         boss.duelLockYFx = target.y;
         boss.duelState = BOSS_DUEL_STATE.TELEGRAPH;
-        boss.duelTimer = maxInt(1, duel.telegraphTicks);
+        boss.duelTimer = maxInt(1, resolveT5TelegraphTicks(world, duel.telegraphTicks, duel.threatTelegraph));
         emitBossAttackCue(world, boss.x, boss.y, 'duel_telegraph', boss.duelLockAng);
       }
       break;
@@ -3145,7 +3304,14 @@ function stepPartRegrowth(world: WorldState, registry: ContentRegistry, bossDef:
     const slot = findAliveBossPartSlot(world, part.id);
     if (slot !== null) {
       slot.hpSub = maxInt(1, scaleBps(slot.maxHpSub, clampInt(regrow.hpBps, 0, BPS_ONE)));
-      slot.poseAngle1024 = at(boss.poseAngle1024, i);
+      // Solve the pose and presence on the regrow tick itself: an orbiter reappears on its orbit (never at the
+      // legacy spawn offset for a tick) and a regrown part that lands inside its submerged window is already intangible.
+      solvePartPose(world, bossDef, i, part, slot);
+      if (part.presence !== undefined) {
+        const state = partPresenceAt(boss.elapsedTicks, part.presence);
+        slot.bossPresence = state.presence;
+        slot.submergedState = state.submerged;
+      }
       emitBossAttackCue(world, slot.x, slot.y, 'part_regrow');
     }
   }
@@ -3175,7 +3341,8 @@ export function fireBossPartBreakRevenge(
   if (revenge === undefined || world.rules.threatRank < (revenge.minThreatRank ?? 3)) return;
   const bossId = world.boss.bossId;
   if (bossId === null) return;
-  fireAttack(world, registry, registry.bosses[bossId], x, y, revenge.attack, BOSS_HULL_SOURCE_UID);
+  // The volley belongs to the break point: a beam must not bind to the hull source and snap back to the hull centre.
+  fireAttack(world, registry, registry.bosses[bossId], x, y, { ...revenge.attack, bindToSource: false }, BOSS_HULL_SOURCE_UID);
 }
 
 /** True while `part` owns a T3+ break-revenge volley that fires at the active Threat Rank. */

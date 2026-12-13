@@ -16,7 +16,10 @@ import type {
   BossPartDef,
   BossPartId,
   BossPhaseDef,
+  BossTetherAttackDef,
+  BossWindEventDef,
   ContentRegistry,
+  DuelAiDef,
   EnemyAttackDef,
   EnemyDef,
   EnemyId,
@@ -34,7 +37,7 @@ import {
 } from '@sim/constants';
 import { ANGLE_DOWN, divTrunc } from '@sim/math/fixed';
 import type { EnemyBulletSlot, EnemySlot, HazardSlot } from '@sim/state/pools';
-import { computeStateHash, type WorldState } from '@sim/state/world';
+import { BOSS_DUEL_STATE, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { bossPartBreaksAtThreat, spawnBoss } from '@sim/systems/boss';
 import { resolveAttackTelegraphTicks, spawnEnemyAttack } from '@sim/systems/enemies';
@@ -110,7 +113,7 @@ function phase(hpThresholdBps: number, activePartIds: readonly string[] = [], ex
   return { hpThresholdBps, coreAttacks: [], activePartIds: activePartIds.map(pid), spawnEvents: [], ...extra };
 }
 
-function boss(id: string, parts: readonly BossPartDef[], phases: readonly BossPhaseDef[]): BossDef {
+function boss(id: string, parts: readonly BossPartDef[], phases: readonly BossPhaseDef[], extra: Partial<BossDef> = {}): BossDef {
   return {
     id: id as BossId,
     layer: 'ground',
@@ -132,6 +135,7 @@ function boss(id: string, parts: readonly BossPartDef[], phases: readonly BossPh
     timeoutScoreReward: 50,
     fullDismantleBonusScore: 10,
     phaseAddScoreCap: 0,
+    ...extra,
   };
 }
 
@@ -306,6 +310,66 @@ const KITCHEN_SINK_NO_INERT_HOOKS = kitchenSink({ revenge: false, gate: true, ti
 
 const T4_ENEMY = enemy('enemy_threat_gate', [T4_ENEMY_ATK]);
 
+/* ---- Council 1: tether / crosswind / duel telegraph tightening & unbound revenge beams ---- */
+
+/** T5 tether: 60 t authored; 20 t shorter from Threat 5 (40 t), or floored at 24 t by an oversized delta. */
+const T5_TETHER_BASE: BossTetherAttackDef = { partAId: pid('threat_tether_l'), partBId: pid('threat_tether_r'), cooldownTicks: 60, damageSub: 150, widthFx: 512, telegraphTicks: 60, durationTicks: 45 };
+const T5_TETHER: BossTetherAttackDef = { ...T5_TETHER_BASE, threatTelegraph: { deltaTicks: 20 } };
+const T5_TETHER_FLOOR: BossTetherAttackDef = { ...T5_TETHER_BASE, threatTelegraph: { deltaTicks: 400 } };
+const T5_TETHER_EARLY: BossTetherAttackDef = { ...T5_TETHER_BASE, threatTelegraph: { deltaTicks: 20, fromThreatRank: 3 } };
+/** `fromThreatRank: 1` is clamped up to 3, so Threat 1–2 keep the authored telegraph. */
+const T5_TETHER_RANK1: BossTetherAttackDef = { ...T5_TETHER_BASE, threatTelegraph: { deltaTicks: 20, fromThreatRank: 1 } };
+
+function tetherBoss(id: string, tether: BossTetherAttackDef): BossDef {
+  return boss(
+    id,
+    [core(undefined, { offsetYFx: -6_144 }), part('threat_tether_l', { offsetXFx: -8_192 }), part('threat_tether_r', { offsetXFx: 8_192 })],
+    [phase(10_000, ['threat_tether_l', 'threat_tether_r'], { tetherAttack: tether })],
+  );
+}
+
+/** T5 crosswind: a 60 t telegraph ahead of a 40 t gust, every 400 t. */
+const T5_WIND_BASE: BossWindEventDef = { intervalTicks: 400, telegraphTicks: 60, durationTicks: 40, forceFx: 512 };
+const T5_WIND: BossWindEventDef = { ...T5_WIND_BASE, threatTelegraph: { deltaTicks: 20 } };
+const T5_WIND_FLOOR: BossWindEventDef = { ...T5_WIND_BASE, threatTelegraph: { deltaTicks: 400 } };
+
+function windBoss(id: string, windEvent: BossWindEventDef): BossDef {
+  return boss(id, [core()], [phase(10_000, [], { windEvent })]);
+}
+
+/** T5 duel: a 40 t dash telegraph; 10 t shorter from Threat 5 (30 t), or floored at 24 t. */
+const T5_DUEL_BASE: DuelAiDef = {
+  strafeSpeedFx: 512,
+  lagTicks: 30,
+  hoverYFx: 23_040,
+  strafeTicks: 40,
+  telegraphTicks: 40,
+  dashSpeedFx: 1_024,
+  dashTicks: 12,
+  feintEvery: 2,
+  feintAngleAng: 128,
+  punishTicks: 20,
+  punishDamageMult: 2,
+  crescent: atk({ pattern: 'beam', isBeam: true, bindToSource: true, durationTicks: 30, telegraphTicks: 8, beamLengthFx: 24_576, bulletRadiusFx: 512 }),
+  mirrorShots: {},
+};
+const T5_DUEL: DuelAiDef = { ...T5_DUEL_BASE, threatTelegraph: { deltaTicks: 10 } };
+const T5_DUEL_FLOOR: DuelAiDef = { ...T5_DUEL_BASE, threatTelegraph: { deltaTicks: 400 } };
+
+function duelBoss(id: string, duel: DuelAiDef): BossDef {
+  return boss(id, [core(undefined, { maxHpSub: 4_000_000 })], [phase(10_000, [], { duel })]);
+}
+
+/** T3 revenge beam (authored bound to its source): the volley must stay where the part broke. */
+const REVENGE_BEAM: EnemyAttackDef = atk({ pattern: 'beam', isBeam: true, bindToSource: true, telegraphTicks: 60, durationTicks: 120, beamLengthFx: 16_384, bulletRadiusFx: 512, bulletSpeedFx: 0, bulletDamageSub: 160, bulletShape: 'needle' });
+const PATROLLING_MOTION = { kind: 'patrol_sine', amplitudeFx: 20_480, periodTicks: 360 } as const;
+const REVENGE_BEAM_BOSS = boss(
+  'boss_threat_revenge_beam',
+  [core(undefined, { offsetYFx: -6_144 }), part('threat_vengeful', { offsetXFx: -10_240, onBreakRevenge: { attack: REVENGE_BEAM } })],
+  [phase(10_000, ['threat_vengeful'])],
+  { motion: PATROLLING_MOTION },
+);
+
 /* ---- Registry & world helpers ---- */
 
 function registryWith(bosses: readonly BossDef[] = [], enemies: readonly EnemyDef[] = []): ContentRegistry {
@@ -471,6 +535,33 @@ describe('D-084 Threat 3 — part-break revenge (`onBreakRevenge`)', () => {
         const spawned = breakPart(world, REG, 'threat_vengeful');
         expect(spawned.bullets.length, `${def.id} T${rank} revenge bullets`).toBe(rank >= from ? 8 : 0);
       }
+    }
+  });
+
+  it('a beam revenge fires unbound from the break point: it never snaps back to the (moving) hull centre', () => {
+    const REG = registryWith([REVENGE_BEAM_BOSS]);
+    for (const rank of [0, 3, 5]) {
+      const world = makeWorld(REG, REVENGE_BEAM_BOSS.id, rank);
+      settleEntry(world, REG);
+      const part = slotOf(world, 'threat_vengeful');
+      const breakX = part.x;
+      const breakY = part.y;
+      const spawned = breakPart(world, REG, 'threat_vengeful');
+      const beams = spawned.bullets.filter((b) => b.isBeam);
+      expect(beams.length, `T${rank} revenge beam`).toBe(rank >= 3 ? 1 : 0);
+      if (rank < 3) continue;
+      const beam = beams[0]!;
+      expect(beam.sourceEnemyUid).toBe(BOSS_HULL_SOURCE_UID);
+      expect(beam.bindToSource).toBe(false);
+      expect(beam.x).toBe(breakX);
+      expect(beam.y).toBe(breakY);
+      expect(beam.telegraphTicks).toBe(REVENGE_BEAM.telegraphTicks);
+      // The hull patrols on; the telegraphing beam stays where the part broke instead of following it.
+      for (let t = 0; t < 10; t++) stepOnce(world, REG);
+      expect(beam.active).toBe(true);
+      expect(world.boss.x).not.toBe(breakX + 10_240);
+      expect(beam.x).toBe(breakX);
+      expect(beam.y).toBe(breakY);
     }
   });
 });
@@ -657,6 +748,85 @@ describe('D-084 Threat 5 — telegraph tightening (`threatTelegraph`)', () => {
       expect(beam, `T${rank} beam spawned`).toBeDefined();
       expect(beam!.telegraphTicks, `T${rank} telegraph`).toBe(rank >= 5 ? 30 : 60);
       expect(beam!.sourceEnemyUid).toBe(unit.uid);
+    }
+  });
+
+  it('tether telegraphs tighten by `deltaTicks` from `fromThreatRank` (default 5, clamped to >= 3), floored at 24 ticks', () => {
+    const REG = registryWith([
+      tetherBoss('boss_threat_tether', T5_TETHER),
+      tetherBoss('boss_threat_tether_floor', T5_TETHER_FLOOR),
+      tetherBoss('boss_threat_tether_early', T5_TETHER_EARLY),
+      tetherBoss('boss_threat_tether_rank1', T5_TETHER_RANK1),
+    ]);
+    // [below the gate, at / above the gate]
+    const cases: readonly { readonly bossId: string; readonly from: number; readonly expected: readonly [number, number] }[] = [
+      { bossId: 'boss_threat_tether', from: 5, expected: [60, 40] },
+      { bossId: 'boss_threat_tether_floor', from: 5, expected: [60, 24] },
+      { bossId: 'boss_threat_tether_early', from: 3, expected: [60, 40] },
+      { bossId: 'boss_threat_tether_rank1', from: 3, expected: [60, 40] },
+    ];
+    for (const { bossId, from, expected } of cases) {
+      for (const rank of RANKS) {
+        const world = makeWorld(REG, bossId, rank);
+        settleEntry(world, REG);
+        let beam: EnemyBulletSlot | undefined;
+        for (let t = 0; t < 60 && beam === undefined; t++) {
+          beam = stepOnce(world, REG).bullets.find((b) => b.isBeam && b.secondarySourceEnemyUid >= 0);
+        }
+        expect(beam, `${bossId} T${rank} tether spawned`).toBeDefined();
+        expect(beam!.telegraphTicks, `${bossId} T${rank} tether telegraph`).toBe(rank >= from ? expected[1] : expected[0]);
+        expect(beam!.maxAgeTicks).toBe(T5_TETHER_BASE.durationTicks);
+      }
+    }
+  });
+
+  it('crosswind telegraphs tighten by `deltaTicks` from Threat 5 (the gust itself keeps its authored length)', () => {
+    const REG = registryWith([windBoss('boss_threat_wind', T5_WIND), windBoss('boss_threat_wind_floor', T5_WIND_FLOOR)]);
+    const cases: readonly { readonly bossId: string; readonly tightened: number }[] = [
+      { bossId: 'boss_threat_wind', tightened: 40 },
+      { bossId: 'boss_threat_wind_floor', tightened: MIN_TELEGRAPH_TICKS_T5 },
+    ];
+    for (const { bossId, tightened } of cases) {
+      for (const rank of [4, 5]) {
+        const world = makeWorld(REG, bossId, rank);
+        settleEntry(world, REG);
+        let telegraphPeak = 0;
+        let activePeak = 0;
+        for (let t = 0; t < 400; t++) {
+          stepOnce(world, REG);
+          telegraphPeak = Math.max(telegraphPeak, world.boss.windTelegraphTicks);
+          activePeak = Math.max(activePeak, world.boss.windActiveTicks);
+        }
+        expect(telegraphPeak, `${bossId} T${rank} crosswind telegraph`).toBe(rank >= 5 ? tightened : T5_WIND_BASE.telegraphTicks);
+        expect(activePeak, `${bossId} T${rank} gust length`).toBe(T5_WIND_BASE.durationTicks);
+      }
+    }
+  });
+
+  it('duel dash telegraphs tighten by `deltaTicks` from Threat 5, floored at 24 ticks', () => {
+    const REG = registryWith([duelBoss('boss_threat_duel', T5_DUEL), duelBoss('boss_threat_duel_floor', T5_DUEL_FLOOR)]);
+    const cases: readonly { readonly bossId: string; readonly tightened: number }[] = [
+      { bossId: 'boss_threat_duel', tightened: 30 },
+      { bossId: 'boss_threat_duel_floor', tightened: MIN_TELEGRAPH_TICKS_T5 },
+    ];
+    for (const { bossId, tightened } of cases) {
+      for (const rank of [4, 5]) {
+        const world = makeWorld(REG, bossId, rank);
+        settleEntry(world, REG);
+        let telegraphTicks = 0;
+        let telegraphEntries = 0;
+        let previous = world.boss.duelState;
+        for (let t = 0; t < 400; t++) {
+          stepOnce(world, REG);
+          if (world.boss.duelState === BOSS_DUEL_STATE.TELEGRAPH) {
+            telegraphTicks += 1;
+            if (previous !== BOSS_DUEL_STATE.TELEGRAPH) telegraphEntries += 1;
+          }
+          previous = world.boss.duelState;
+        }
+        expect(telegraphEntries, `${bossId} T${rank} telegraph windows`).toBeGreaterThan(1);
+        expect(telegraphTicks / telegraphEntries, `${bossId} T${rank} telegraph length`).toBe(rank >= 5 ? tightened : T5_DUEL_BASE.telegraphTicks);
+      }
     }
   });
 });
