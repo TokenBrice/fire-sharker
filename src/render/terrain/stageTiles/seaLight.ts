@@ -7,6 +7,12 @@ export const AZURE_LIGHT = [
   0x0c5085, 0x0c5e87, 0x0d6b87, 0x0e7581, 0x108078, 0x8cdbd6,
 ] as const;
 
+// Tempest Trench (Core S8). Storm-slate navy swells with turquoise backwash and cold seafoam crests.
+export const TEMPEST_LIGHT = [
+  0x050e1c, 0x071526, 0x091d31, 0x0b263d, 0x0d3048, 0x103c54,
+  0x13485e, 0x165467, 0x1a6170, 0x206f78, 0x2a7a7c, 0x9cd9d4,
+] as const;
+
 // Baked light levels (hex), one sample per tile corner, north to south. The long
 // broken sun lane crosses the map edges and wraps vertically over 640 px, out of
 // phase with the 48 px weave. Keep a quiet channel between the two lit shoulders.
@@ -63,6 +69,7 @@ const CLASSIC_SEAS: Readonly<Record<string, number>> = {
 
 export function stageSeaLight(sectorId: string, palette: Uint32Array): SeaLight | null {
   if (sectorId === 'sec_2_azure_armada') return new SeaLight(AZURE_LIGHT);
+  if (sectorId === 'sec_8_tempest_trench') return new SeaLight(TEMPEST_LIGHT, 192, 1);
   const phase = CLASSIC_SEAS[sectorId];
   if (phase === undefined) return null;
   const rgb = (index: number) => {

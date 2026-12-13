@@ -1,15 +1,15 @@
 {
  "version": 1,
- "generator": "tools/spritegen/buildCoreS10Landmarks.ts v1 (Track L)",
+ "generator": "tools/spritegen/buildCoreS10Landmarks.ts v2 (Track L)",
  "image": "landmarks.png",
- "imageSha256": "051b3408adda5e357882b86b98e3eed61e777f8939bc46923e1a29985f06314d",
+ "imageSha256": "687b5e040f6facc8c5e145d0b7fa5361cd3e6ad6f36f71bc8dbf72c2cf5c9b54",
  "sprites": [
   {
    "id": "v8p_lm_cs10_command_spire",
    "x": 2,
    "y": 2,
-   "w": 47,
-   "h": 52,
+   "w": 53,
+   "h": 57,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -25,10 +25,10 @@
   },
   {
    "id": "v8p_lm_cs10_thruster_cowling",
-   "x": 51,
+   "x": 57,
    "y": 2,
-   "w": 35,
-   "h": 38,
+   "w": 48,
+   "h": 46,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -44,10 +44,10 @@
   },
   {
    "id": "v8p_lm_cs10_crimson_banner_bay",
-   "x": 88,
+   "x": 107,
    "y": 2,
-   "w": 36,
-   "h": 37,
+   "w": 47,
+   "h": 47,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -63,10 +63,10 @@
   },
   {
    "id": "v8p_lm_cs10_solar_vane",
-   "x": 126,
+   "x": 156,
    "y": 2,
-   "w": 40,
-   "h": 33,
+   "w": 51,
+   "h": 44,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -82,10 +82,10 @@
   },
   {
    "id": "v8p_lm_cs10_reactor_skylight",
-   "x": 168,
+   "x": 209,
    "y": 2,
-   "w": 36,
-   "h": 38,
+   "w": 45,
+   "h": 46,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -101,10 +101,10 @@
   },
   {
    "id": "v8p_lm_cs10_catapult_tower",
-   "x": 206,
+   "x": 256,
    "y": 2,
-   "w": 32,
-   "h": 44,
+   "w": 43,
+   "h": 55,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -116,6 +116,44 @@
     "decorative",
     "core_s10",
     "catapult_tower"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs10_aegis_pylon",
+   "x": 301,
+   "y": 2,
+   "w": 46,
+   "h": 54,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s10",
+    "aegis_pylon"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs10_launch_deflector",
+   "x": 349,
+   "y": 2,
+   "w": 50,
+   "h": 42,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s10",
+    "launch_deflector"
    ]
   }
  ]

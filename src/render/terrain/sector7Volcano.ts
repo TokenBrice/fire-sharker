@@ -1,7 +1,7 @@
 import type { BiomeSectorId } from '../biomes';
 import { PLAYFIELD_H } from '../palette';
 import {
-  BRIDGE_OFFSET_Y, BRIDGE_SPACING_Y, BRIDGE_SPAN_H, BRIDGE_SPAN_W,
+  BRIDGE_SPAN_H, BRIDGE_SPAN_W,
   SCROLL_REWIND_TOLERANCE_PX, screenYToWorldY,
   type BiomeTerrainField, type BridgeKind, type SurfaceKind, type TerrainBridgeAnchor,
   type TerrainStamp, type TerrainTransitionRecord,
@@ -23,6 +23,8 @@ export abstract class ChunkTerrainField implements BiomeTerrainField {
   private generation = 0;
   private jump = false;
   private scroll = -Infinity;
+  private scrollOriginPx = 0;
+  private hasExplicitScrollOrigin = false;
   private sectorId: SectorId;
   protected destroyed: ReadonlySet<number> | null = null;
 
@@ -37,10 +39,37 @@ export abstract class ChunkTerrainField implements BiomeTerrainField {
   getTransitions(): readonly TerrainTransitionRecord[] { return this.transitions; }
   waterCorridorBounds2x(): null { return null; }
 
+  /** Set the cumulative scroll offset (`world.timeline.sectorStartScrollPxFx`) where segment 0 begins. */
+  setScrollOriginPx(originPx: number): void {
+    const normalized = Number.isFinite(originPx) ? originPx : 0;
+    const rounded = Math.round(normalized);
+    const sameOrigin = this.hasExplicitScrollOrigin && this.scrollOriginPx === normalized;
+    this.scrollOriginPx = normalized;
+    this.hasExplicitScrollOrigin = true;
+    const first = this.transitions[0];
+    if (first && first.segmentIndex === 0 && first.transitionWorldY !== rounded) {
+      this.transitions[0] = { segmentIndex: 0, transitionWorldY: rounded };
+      this.jump = true;
+      this.revision++;
+      return;
+    }
+    if (!sameOrigin) {
+      this.jump = true;
+      this.revision++;
+    }
+  }
+
+  /** Active sector-start scroll origin (logical px) used to anchor segment 0 in campaign play. */
+  getScrollOriginPx(): number {
+    return this.scrollOriginPx;
+  }
+
   reset(sectorId: SectorId = this.sectorId): void {
     this.sectorId = sectorId;
     this.transitions.length = 0;
     this.scroll = -Infinity;
+    this.scrollOriginPx = 0;
+    this.hasExplicitScrollOrigin = false;
     this.jump = true;
     this.destroyed = null;
     this.generation++;
@@ -61,7 +90,11 @@ export abstract class ChunkTerrainField implements BiomeTerrainField {
     // fictitious set pieces for any skipped segments.
     const contiguous = previous && segmentIndex === previous.segmentIndex + 1;
     this.jump = !contiguous && (segmentIndex !== 0 || this.generation > 0);
-    const y = contiguous ? this.scroll + PLAYFIELD_H : segmentIndex === 0 ? Math.min(0, this.scroll) : this.scroll;
+    const y = contiguous
+      ? this.scroll + PLAYFIELD_H
+      : segmentIndex === 0
+        ? (this.hasExplicitScrollOrigin ? this.scrollOriginPx : this.scroll)
+        : this.scroll;
     this.transitions.push({ segmentIndex, transitionWorldY: Math.round(y) });
     this.revision++;
   }
@@ -104,9 +137,13 @@ export abstract class ChunkTerrainField implements BiomeTerrainField {
 
 export const S7_SLAG_LEFT_MAX_X = 38;
 export const S7_SLAG_RIGHT_MIN_X = 232;
+/** World-Y gantry cadence aligned to the 48-row (768 px = 2×384 px) world-anchored volcanic chunks. */
+export const S7_GANTRY_OFFSET_Y = 192;
+export const S7_GANTRY_SPACING_Y = 384;
+
 const gantry = (slot: number): TerrainBridgeAnchor => ({
   id: slot + 1,
-  worldY: BRIDGE_OFFSET_Y + slot * BRIDGE_SPACING_Y,
+  worldY: S7_GANTRY_OFFSET_Y + slot * S7_GANTRY_SPACING_Y,
   centerX: slot % 2 === 0 ? 19 : 251,
   spanW: BRIDGE_SPAN_W,
   spanH: BRIDGE_SPAN_H,
@@ -121,9 +158,12 @@ export class Sector7VolcanoField extends ChunkTerrainField implements BiomeTerra
   }
 
   // Tile truth is the unbroken magma underneath the separately drawn gantries.
+  // Segment 7 (boss pressure vault) spans full width so Caldera Behemoth treads always sit over solid rock/deck.
   sampleSurfaceAtWorld(x: number, worldY: number): SurfaceKind {
+    const seg = this.transitionAt(worldY).segmentIndex;
+    if (seg >= 7) return 'deck';
     if (x <= S7_SLAG_LEFT_MAX_X || x >= S7_SLAG_RIGHT_MIN_X) return 'slag';
-    return this.transitionAt(worldY).segmentIndex < 5 ? 'concrete' : 'deck';
+    return seg < 5 ? 'concrete' : 'deck';
   }
 
   override sampleSurface(x: number, y: number, scrollPx: number): SurfaceKind {
@@ -138,17 +178,23 @@ export class Sector7VolcanoField extends ChunkTerrainField implements BiomeTerra
 
   override findBridgeNear(x: number, y: number, scrollPx: number, pad = 0): TerrainBridgeAnchor | null {
     const wy = screenYToWorldY(y, scrollPx);
-    const slot = Math.round((wy - BRIDGE_OFFSET_Y) / BRIDGE_SPACING_Y);
-    if (slot < 0 || Math.abs(wy - BRIDGE_OFFSET_Y - slot * BRIDGE_SPACING_Y) > BRIDGE_SPAN_H / 2 + pad) return null;
+    if (this.transitionAt(wy).segmentIndex >= 7) return null;
+    const slot = Math.round((wy - S7_GANTRY_OFFSET_Y) / S7_GANTRY_SPACING_Y);
+    if (slot < 0 || Math.abs(wy - S7_GANTRY_OFFSET_Y - slot * S7_GANTRY_SPACING_Y) > BRIDGE_SPAN_H / 2 + pad) return null;
     const b = gantry(slot);
+    if (this.transitionAt(b.worldY).segmentIndex >= 7) return null;
     return Math.abs(x - b.centerX) <= b.spanW / 2 + pad ? b : null;
   }
 
   override queryBridgesInWorldYRange(min: number, max: number, out: TerrainBridgeAnchor[]): number {
     out.length = 0;
-    const start = Math.max(0, Math.ceil((min - BRIDGE_SPAN_H / 2 - BRIDGE_OFFSET_Y) / BRIDGE_SPACING_Y));
-    const end = Math.floor((max + BRIDGE_SPAN_H / 2 - BRIDGE_OFFSET_Y) / BRIDGE_SPACING_Y);
-    for (let i = start; i <= end; i++) out.push(gantry(i));
+    const start = Math.max(0, Math.ceil((min - BRIDGE_SPAN_H / 2 - S7_GANTRY_OFFSET_Y) / S7_GANTRY_SPACING_Y));
+    const end = Math.floor((max + BRIDGE_SPAN_H / 2 - S7_GANTRY_OFFSET_Y) / S7_GANTRY_SPACING_Y);
+    for (let i = start; i <= end; i++) {
+      const b = gantry(i);
+      if (this.transitionAt(b.worldY).segmentIndex >= 7) continue;
+      out.push(b);
+    }
     return out.length;
   }
 }

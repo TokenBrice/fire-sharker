@@ -1,15 +1,15 @@
 {
  "version": 1,
- "generator": "tools/spritegen/buildCoreS7Landmarks.ts v1 (Track L)",
+ "generator": "tools/spritegen/buildCoreS7Landmarks.ts v2 (Track L)",
  "image": "landmarks.png",
- "imageSha256": "8760fbc2fcf19b98b73e0d8080b31c0b074b42f264a2acfeecc7741ee83bce86",
+ "imageSha256": "ac43fad80d2201778121bdfcfbbac8b5d5870fe5ee065f81669e289cd8ea1dbd",
  "sprites": [
   {
    "id": "v8p_lm_cs7_geothermal_vent",
    "x": 2,
    "y": 2,
-   "w": 35,
-   "h": 42,
+   "w": 48,
+   "h": 56,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -25,16 +25,16 @@
   },
   {
    "id": "v8p_lm_cs7_basalt_monolith",
-   "x": 39,
+   "x": 52,
    "y": 2,
-   "w": 38,
-   "h": 48,
+   "w": 53,
+   "h": 60,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
    "pixelScale": 1,
    "silhouette": false,
-   "colors": 7,
+   "colors": 10,
    "tags": [
     "landmark",
     "decorative",
@@ -44,10 +44,10 @@
   },
   {
    "id": "v8p_lm_cs7_coolant_silo",
-   "x": 79,
+   "x": 107,
    "y": 2,
-   "w": 33,
-   "h": 40,
+   "w": 47,
+   "h": 49,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -63,16 +63,16 @@
   },
   {
    "id": "v8p_lm_cs7_seismic_tower",
-   "x": 114,
+   "x": 156,
    "y": 2,
-   "w": 32,
-   "h": 47,
+   "w": 44,
+   "h": 54,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
    "pixelScale": 1,
    "silhouette": false,
-   "colors": 14,
+   "colors": 15,
    "tags": [
     "landmark",
     "decorative",
@@ -82,10 +82,10 @@
   },
   {
    "id": "v8p_lm_cs7_lava_crane",
-   "x": 148,
+   "x": 202,
    "y": 2,
-   "w": 41,
-   "h": 44,
+   "w": 53,
+   "h": 56,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -101,10 +101,10 @@
   },
   {
    "id": "v8p_lm_cs7_pipe_manifold",
-   "x": 191,
+   "x": 257,
    "y": 2,
-   "w": 38,
-   "h": 30,
+   "w": 49,
+   "h": 41,
    "anchorX": 0,
    "anchorY": 0,
    "layer": "L0_Terrain",
@@ -116,6 +116,44 @@
     "decorative",
     "core_s7",
     "pipe_manifold"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs7_magma_sluice",
+   "x": 308,
+   "y": 2,
+   "w": 49,
+   "h": 45,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s7",
+    "magma_sluice"
+   ]
+  },
+  {
+   "id": "v8p_lm_cs7_slag_kiln",
+   "x": 359,
+   "y": 2,
+   "w": 50,
+   "h": 53,
+   "anchorX": 0,
+   "anchorY": 0,
+   "layer": "L0_Terrain",
+   "pixelScale": 1,
+   "silhouette": false,
+   "colors": 15,
+   "tags": [
+    "landmark",
+    "decorative",
+    "core_s7",
+    "slag_kiln"
    ]
   }
  ]

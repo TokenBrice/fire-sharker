@@ -1,8 +1,8 @@
 {
   "stage": "core_s7",
-  "note": "Volcanic Caldera. Ember seams break through a bed of cooled clinker. Violet-grey pillar rock, burnt ochre shelves, blue steel and copper heat exchangers.",
+  "note": "Volcanic Caldera. Dark cooled-crust lava troughs with thin ember fissures (matching S3 luminance discipline), stepped violet-grey basalt strata, muted volcanic tuff shelves, blue steel and copper heat exchangers.",
   "shared": { "black": "#0b0d1a" },
-  "sea": ["#190e18","#32171b","#562219","#832916","#aa3417","#b63f16","#e5bb45","#692018","#ab401e","#ac4a14","#e5bb3b","#e5cc7c"],
-  "basalt": ["#191724","#2a2734","#3b3640","#4a4248","#60545a","#736563","#927d6e","#c3ac8b","#351d23","#5e3024","#834127","#994b2b","#a35027","#d6aa67","#e3bc82"],
+  "sea": ["#120b12","#1f1116","#341618","#541a14","#7d2214","#a63414","#cc6d1e","#5e1b14","#8f2814","#b84316","#d47d24","#d9ab4c"],
+  "basalt": ["#191724","#2a2734","#3b3640","#4a4248","#60545a","#736563","#927d6e","#b8a287","#2e1e24","#472c2a","#5f3b33","#73483b","#855543","#a88164","#bfa082"],
   "steel": ["#131c2a","#233040","#344357","#455667","#596877","#788476","#b8c6b2","#d6deca","#401e1d","#713126","#995032","#a4502f","#deaa68","#17504e","#4b856f"]
 }

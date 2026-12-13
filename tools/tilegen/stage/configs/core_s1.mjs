@@ -341,6 +341,10 @@ function runwaySampler(x, wy) {
   x = Math.floor(x);
   const { leftEdge, rightEdge } = riverEnvelope(wy);
   if (x >= leftEdge && x <= rightEdge) return K_WATER;
+  // Gate out lower-right rock outcrop (cx=236, wy=170) on the airfield apron so no rock pokes out of tarmac.
+  if (x >= 195 && wy >= 115 && wy <= 225) {
+    return inValleyPineGrove(x, wy, false) ? K_PINE : K_TURF;
+  }
   const ground = valleyGround(x, wy);
   return ground === K_WATER ? K_TURF : ground;
 }
@@ -816,7 +820,7 @@ function paintAirbase(r, W, pad, E, K, isSea) {
       const u = Math.abs(d);
       const edge = Math.min(x - west, east - x);
       const a = (x + 1) % 16, b = y % 32;
-      const wear = hash(a >> 1, b, 37);
+      const wear = hash(x >> 1, b, 37);
       if (y >= 434 && y - 434 > 16 * hash(x >> 2, y >> 2, 41)) continue;
       let c = hash(Math.floor((x + 1) / 16), Math.floor(y / 32), 12) > 0.90 ? E[9] : E[10];
       if (!a || !b) c = E[8];
@@ -824,8 +828,17 @@ function paintAirbase(r, W, pad, E, K, isSea) {
       else if (wear < 0.035) c = E[9];
       if (edge < 3) c = edge === 0 ? E[7] : edge === 1 ? E[11] : E[8];
 
-      // Parallel taxi strip with two curved lead-ins and a row of parking bays.
+      // Parallel taxi strip with two curved lead-ins, parking bays & subtle oil stains.
       if (y < 372 && x >= 179) {
+        if (x >= 200 && x <= 226) {
+          const bayY = (y % 64) - 34;
+          const bayD = Math.hypot((x - 213) * 0.75, bayY);
+          if (bayD < 7.5 && hash(x >> 1, (y % 64) >> 1, 79) < 0.55) c = bayD < 4 ? E[7] : E[8];
+        }
+        // Circular windsock / tie-down pad painted on the east apron at (230, 200).
+        const windD = Math.hypot(x - 230, y - 200);
+        if (windD >= 5.5 && windD <= 7.2) c = E[12];
+        else if (windD < 5.5) c = windD < 2 ? E[4] : E[8];
         if (x === 196 || x === 197 || (x > 197 && x < 224 && y % 64 === 36)) c = E[4];
         if (x >= 207 && x <= 226 && (y % 64 === 10 || y % 64 === 62)) c = E[12];
         if (x === 224 && Math.abs(y % 64 - 36) < 9) c = E[12];
@@ -837,7 +850,12 @@ function paintAirbase(r, W, pad, E, K, isSea) {
         if (u === 43) c = E[6];
         if (u === 42) c = E[9];
         if (u === 40 || u === 39) c = E[12];
-        if (u > 7 && u < 12 && y < 170 && wear < 0.43) c = E[7];
+        // Subtle tire-rubber touchdown streaks along u in [5..14], y in [48..220].
+        if (u >= 5 && u <= 14 && y >= 48 && y <= 220) {
+          const streakLane = (u >= 6 && u <= 9) || (u >= 11 && u <= 13);
+          const intensity = y >= 68 && y <= 168 ? 0.58 : 0.30;
+          if (streakLane && hash(x, b >> 2, 67) < intensity) c = hash(x, b, 71) < 0.32 ? E[6] : E[7];
+        }
         // Northbound runway designation, worn through at the slab joints.
         if (y >= 82 && y < 96 && u >= 2 && u <= 11) {
           const line = Math.floor((95 - y) / 2);
@@ -1743,12 +1761,14 @@ export function define({ P, root }) {
         }
       }
 
-      // E-W Cross Feature 1: Dry-stone field walls & sculpted hedgerows (wy 216 & wy 1432, tile-row aligned!)
-      for (const wallY of [216, 1432]) {
-        const rCenter = padRows * T + wallY;
-        paintEastWestStoneWall(r, W, H, wallY, rCenter, E, F, K, isSea, isGrass, hasRail);
-        if (wallY > VALLEY_H - padRows * T - 64) paintEastWestStoneWall(r, W, H, wallY, rCenter - VALLEY_H, E, F, K, isSea, isGrass, hasRail);
-        if (wallY < padRows * T + 64) paintEastWestStoneWall(r, W, H, wallY, rCenter + VALLEY_H, E, F, K, isSea, isGrass, hasRail);
+      // E-W Cross Feature 1: Dry-stone field walls & sculpted hedgerows (gated off airbase_runway so zero stubs poke from tarmac!)
+      if (chunk.id !== 'airbase_runway') {
+        for (const wallY of [216, 1432]) {
+          const rCenter = padRows * T + wallY;
+          paintEastWestStoneWall(r, W, H, wallY, rCenter, E, F, K, isSea, isGrass, hasRail);
+          if (wallY > VALLEY_H - padRows * T - 64) paintEastWestStoneWall(r, W, H, wallY, rCenter - VALLEY_H, E, F, K, isSea, isGrass, hasRail);
+          if (wallY < padRows * T + 64) paintEastWestStoneWall(r, W, H, wallY, rCenter + VALLEY_H, E, F, K, isSea, isGrass, hasRail);
+        }
       }
 
       // Golden dirt highway + stone kerbs + elevated stone viaduct stretch
@@ -1868,10 +1888,14 @@ export function define({ P, root }) {
           northSeam: (x) => valleyGround(x, RUNWAY_ROWS * T),
           lockPixel: () => true,
           landmarks: {
-            window: 160,
+            window: 96,
             start: 22,
-            rules: { parked_trucks: { on: [MEADOW, DIRT, PINE], y: [55, 150] }, radio_hut: { on: [MEADOW, DIRT, PINE], y: [216, 330] } },
-            xScore: (cx) => Math.abs(cx - 217),
+            rules: {
+              parked_trucks: { on: [MEADOW, DIRT, PINE], y: [45, 118] },
+              quonset_bay: { on: [MEADOW, DIRT, PINE], y: [142, 224] },
+              radio_hut: { on: [MEADOW, DIRT, PINE], y: [248, 336] },
+            },
+            xScore: (cx, type) => Math.abs(cx - (type === 'quonset_bay' ? 215 : 217)),
             avoidBands: SEG0_GROUND_AVOID_BANDS,
           },
         },

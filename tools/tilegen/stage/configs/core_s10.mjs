@@ -1,5 +1,5 @@
-// Crimson Sovereign. The cloudscape is continuous under four segment-anchored
-// deck spans. Cast shadows travel with the ship without flattening the clouds.
+// Crimson Sovereign. Deep stratosphere dusk cumulus under four asymmetric segment-anchored deck spans.
+// Cast shadows travel with the flagship without flattening the clouds.
 import {
   Sector10ApexField, S10_DECK_MIN_X, S10_DECK_MAX_X, S10_PROW_LENGTH, prowInset,
 } from '../../../../src/render/terrain/sector10Apex.ts';
@@ -24,8 +24,8 @@ const SKY_H = SKY_ROWS * 16;
 const flight = sampler(3);
 const openSky = sampler(0);
 
-// A long, broken diagonal wall of cumulus. Each bank carries a row of distant
-// lobes, a middle body and forward curls. Higher layers reveal a lit gold rim.
+// A long, broken diagonal wall of dusk cumulus. Each bank carries a row of distant
+// lobes, a middle body and forward curls. Higher layers reveal a cool-dusk mauve-gold rim.
 function buildBanks() {
   const puffs = [];
   for (const [cx, cy, size, depth] of [
@@ -53,11 +53,16 @@ export function define({ P, root }) {
   const clouds = textureOf(root, P, 'core_s6_clouds', S.slice(7, 12));
   const steel = textureOf(root, P, 'core_s6_hull', [H[1], H[2], H[2], H[3], H[3], H[4]]);
   const cloudRows = buildBanks();
+
   function sky(x, y) {
     const tuft = clouds.sampleRank(x, y) - 2;
-    const wave = Math.sin(y * Math.PI / 216 + x / 66) + Math.sin(y * Math.PI / 144 - x / 42);
-    let tone = wave > 0.8 ? 3 : wave > -0.6 ? 2 : wave > -1.6 ? 1 : 0;
-    if (hash(x, y, 42) > 0.998) tone = 7;
+    // Distant dark-indigo stratosphere cloud strata & subtle curved limb haze (zero star scatter behind clouds!).
+    const dxCenter = (x - 135) / 135;
+    const limbCurve = dxCenter * dxCenter * 34;
+    const strata = Math.sin((y + limbCurve) * Math.PI / 144) + 0.55 * Math.sin((y - limbCurve * 0.5) * Math.PI / 72 + x / 88);
+    const wisp = Math.sin(y * Math.PI / 216 + x / 66) + 0.5 * Math.cos(y * Math.PI / 108 - x / 54);
+    let tone = strata + wisp * 0.5 > 1.05 ? 4 : strata > 0.35 ? 3 : strata > -0.35 ? 2 : strata > -1.05 ? 1 : 0;
+
     let layer = -1;
     for (const p of cloudRows[y]) {
       if (Math.abs(x - p.x) > p.rx + 2) continue;
@@ -65,20 +70,21 @@ export function define({ P, root }) {
       const dy = (mod(y - p.y + SKY_H / 2, SKY_H) - SKY_H / 2) / p.ry;
       const r2 = dx * dx + dy * dy + tuft * 0.037 + 0.08 * Math.sin(9 * dx + 5 * dy);
       if (r2 > 1) continue;
-      const light = 0.6 * Math.sqrt(1 - r2) + 0.48 * dy - 0.29 * dx + tuft * 0.036;
-      const q = light > 0.77 ? 8 : light > 0.68 ? 7 : light > 0.50 ? 6 : light > 0.30 ? 4 : light > 0.03 ? 2 : 0;
-      const shade = p.depth === 0 ? 3 + Math.floor(q / 3) : p.depth === 1 ? 5 + Math.floor(q / 1.35) : 6 + q;
+      const light = 0.58 * Math.sqrt(1 - r2) + 0.46 * dy - 0.28 * dx + tuft * 0.034;
+      // Reserve S[13..14] strictly for crisp sunlit cloud rims so full-frame bright(>0.65) stays <= 11%.
+      const q = light > 0.84 ? 8 : light > 0.72 ? 7 : light > 0.54 ? 6 : light > 0.34 ? 4 : light > 0.08 ? 2 : 0;
+      const shade = p.depth === 0 ? 3 + Math.floor(q / 3) : p.depth === 1 ? 5 + Math.floor(q / 1.45) : 6 + q;
       // Faces coalesce within a bank. Only the near bank eclipses a far one.
       tone = layer === p.depth ? Math.max(shade, tone) : shade;
       layer = p.depth;
-      if (p.depth === 2 && r2 > 0.83 && dy - dx > 0.4) tone = 14;
+      if (p.depth === 2 && r2 > 0.85 && dy - dx > 0.52) tone = 14;
     }
     return S[tone];
   }
 
-  function turbines(x, y, dx) {
+  function turbines(x, y, dx, phaseShift = 0) {
     // Three inset compressor fans in a split crimson nacelle with gold hoops.
-    const slot = mod(y, 192);
+    const slot = mod(y + phaseShift, 192);
     if (slot < 28 || slot > 160) return null;
     const radius = Math.min(17, 4 + Math.floor(Math.min(slot - 28, 160 - slot) / 2));
     const u = Math.abs(dx);
@@ -115,12 +121,102 @@ export function define({ P, root }) {
     return H[3];
   }
 
+  // Asymmetric 48-row (768 px) aft catapult bay:
+  //  - Port (x < 135): recessed fighter launch well, angled blast deflectors & armored deck ribs
+  //  - Starboard (x > 135): staggered twin turbine nacelle deck & gilded cooling gangways
+  //  - Stern 96 px (y >= 672): tapered armored stern bulkhead chevron & hot thruster exhaust wash wells
+  function aftCatapultBay(x, y, edge) {
+    const u = Math.abs(x - 135);
+    const joint = mod(y, 192);
+
+    // Tapered 96 px stern section (y in [672..767]) painted onto the solid hull deck
+    if (y >= 672) {
+      const sy = y - 672; // 0..95
+      const sternInset = Math.floor(sy * 0.55);
+      const innerEdge = edge - sternInset;
+      if (innerEdge < 0) {
+        // Hot dark thruster exhaust wash & blackened aft stabilizer fins outside the tapered stern hull
+        const plume = mod(x * 3 + y, 11);
+        const core = Math.abs(innerEdge);
+        if (core < 6) return sy % 4 < 2 ? G[13] : G[12];
+        if (core < 14 && (x % 7 < 4)) return plume < 3 ? G[12] : H[9];
+        return (x + y) % 8 < 2 ? H[1] : H[0];
+      }
+      if (innerEdge < 7) return [K, H[2], G[3], G[5], G[6], H[12], K][innerEdge];
+      if (sy % 16 < 3 && u < 62) return sy % 16 === 0 ? K : G[4];
+      if (u < 20 && sy > 24 && sy < 78) {
+        // Recessed aft stern reactor vent grill
+        return sy % 6 < 2 ? G[13] : H[1];
+      }
+      return steel.sampleAt(x, y);
+    }
+
+    if (joint < 12) {
+      if (joint > 3 && joint < 9 && x % 16 < 3) return H[6];
+      return [K, H[0], H[1], G[2], H[4], H[3], H[3], H[2], H[4], G[4], G[6], K][joint];
+    }
+
+    // Port side (x < 135): recessed fighter launch well & staggered blast deflectors
+    if (x < 135) {
+      if (x >= 44 && x <= 106) {
+        const wellX = x - 44; // 0..62
+        const bayY = mod(y, 224);
+        if (wellX < 3 || wellX > 59) return wellX === 0 || wellX === 62 ? K : G[4];
+        if (wellX === 3 || wellX === 59) return H[5];
+        // Recessed launch rail track down the center of the port well
+        if (Math.abs(wellX - 31) <= 6) {
+          const rw = Math.abs(wellX - 31);
+          if (rw === 6) return G[5];
+          if (rw === 5) return K;
+          if (rw <= 2) return y % 8 < 2 ? H[0] : H[2];
+          return y % 24 < 10 ? H[7] : H[1];
+        }
+        // Angled armored jet-blast deflectors at bayY in [42..68] & [154..180]
+        if ((bayY >= 42 && bayY <= 68) || (bayY >= 154 && bayY <= 180)) {
+          const localB = bayY >= 154 ? bayY - 154 : bayY - 42;
+          if (localB < 3 || localB > 23) return K;
+          if (localB < 6) return G[5];
+          return localB % 4 === 0 ? H[12] : H[10];
+        }
+        // Heavy armored transverse deck ribs across the launch bay floor
+        if (bayY % 28 < 4) return [K, H[2], H[4], H[1]][bayY % 28];
+        return H[1];
+      }
+      // Port outer structural armor ribs (x in [28..43])
+      if (y % 32 < 6) return [K, H[3], G[4], H[5], H[2], K][y % 32];
+      return steel.sampleAt(x, y);
+    }
+
+    // Starboard side (x > 135): staggered twin turbine nacelle deck + maintenance gangways
+    if (x >= 166) {
+      const cowlingOuter = turbines(x, y, x - 210, 0);
+      if (cowlingOuter !== null) return cowlingOuter;
+      const cowlingInner = turbines(x, y, x - 178, 96);
+      if (cowlingInner !== null) return cowlingInner;
+      // Armored deck ribs & gilded cooling louvers between staggered nacelles
+      if (y % 24 < 5) return [K, H[1], H[4], G[4], H[2]][y % 24];
+      if (x >= 190 && x <= 198 && y % 12 < 6) return G[9];
+      return steel.sampleAt(x, y);
+    }
+
+    // Asymmetric offset central armored spine (x in [107..165])
+    if (u < 22) {
+      if (u > 17) return [H[10], G[5], G[3], H[1], K][u - 18];
+      if (y % 48 < 8) return [K, H[2], G[4], G[6], H[11], H[10], H[2], K][y % 48];
+      if (u === 14 && y % 16 < 8) return H[13];
+      return u > 12 ? H[10] : H[3];
+    }
+    if (y % 36 === 0) return H[1];
+    return steel.sampleAt(x, y);
+  }
+
   function deck(x, y, id, edge) {
     const u = Math.abs(x - 135);
     if (edge < 9) {
       if (edge === 4 && y % 16 === 3) return G[6];
       return [K, H[2], G[3], G[5], G[6], H[12], H[11], H[10], K][edge];
     }
+    if (id === 'aft_catapult_bay') return aftCatapultBay(x, y, edge);
     if (id === 'golden_bridge') {
       const bridge = throne(x, y);
       if (bridge !== null) return bridge;
@@ -137,7 +233,7 @@ export function define({ P, root }) {
       return [K, H[0], H[1], G[2], H[4], H[3], H[3], H[2], H[4], G[4], G[6], K][joint];
     }
     if (u >= 61) {
-      if (id === 'engine_farm' || (id === 'flight_line' && (x > 135) === (Math.floor(y / 192) % 2 === 0))) {
+      if (id === 'flight_line' && (x > 135) === (Math.floor(y / 192) % 2 === 0)) {
         const cowling = turbines(x, y, u - 79);
         if (cowling !== null) return cowling;
       }
@@ -182,27 +278,35 @@ export function define({ P, root }) {
     return CODE.DEEP;
   }
 
-  const body = (id, props) => ({ id, rows: 48, loop: true, sample: flight, landmarks: bays(props, 192, 56, 214) });
+  const body = (id, props, left = 62, right = 208) => ({
+    id, rows: 48, loop: true, sample: flight, landmarks: bays(props, 144, left, right, 24),
+  });
   const chunks = [
     { id: 'sunrise', rows: SKY_ROWS, loop: true, sample: openSky, landmarks: null },
     { id: 'prow', rows: S10_PROW_LENGTH / 16 + 1, sample: sampler(2), southSeam: openSky, northSeam: flight, landmarks: null },
-    body('flight_line', ['catapult_tower', 'crimson_banner_bay', 'thruster_cowling', 'solar_vane']),
-    { id: 'engine_farm', rows: 24, loop: true, sample: flight, landmarks: null },
+    body('flight_line', ['catapult_tower', 'crimson_banner_bay', 'thruster_cowling', 'solar_vane', 'launch_deflector']),
+    body('aft_catapult_bay', ['launch_deflector', 'thruster_cowling', 'aegis_pylon', 'catapult_tower', 'reactor_skylight'], 74, 202),
     {
       id: 'golden_bridge', rows: 48, loop: true, sample: flight,
       landmarks: {
-        start: 64, window: 256,
+        start: 40, window: 168,
         rules: {
-          command_spire: { on: [1], y: [210, 225] },
-          reactor_skylight: { on: [1], y: [376, 440] },
-          crimson_banner_bay: { on: [1], y: [640, 720] },
+          aegis_pylon: { on: [1], y: [40, 148] },
+          command_spire: { on: [1], y: [188, 280] },
+          reactor_skylight: { on: [1], y: [368, 456] },
+          crimson_banner_bay: { on: [1], y: [560, 680] },
         },
-        xScore: (cx, type) => Math.abs(cx - (type === 'command_spire' ? 141 : type === 'reactor_skylight' ? 59 : 214)),
+        xScore: (cx, type) => Math.abs(cx - (
+          type === 'command_spire' ? 140
+            : type === 'reactor_skylight' ? 64
+              : type === 'aegis_pylon' ? 68
+                : 206
+        )),
       },
     },
-    body('aft_vanes', ['solar_vane', 'catapult_tower', 'reactor_skylight', 'thruster_cowling']),
+    body('aft_vanes', ['solar_vane', 'aegis_pylon', 'catapult_tower', 'reactor_skylight', 'thruster_cowling']),
   ];
-  const segments = [null, null, 'flight_line', 'engine_farm', 'golden_bridge', 'aft_vanes', null, null].map(body => ({
+  const segments = [null, null, 'flight_line', 'aft_catapult_bay', 'golden_bridge', 'aft_vanes', null, null].map(body => ({
     filler: 'sunrise', fillerMode: 'world',
     ...(body ? { body, bodyMode: 'overlay', overlayLoop: true } : {}),
     ...(body === 'flight_line' ? { overlaySeam: 'prow' } : {}),

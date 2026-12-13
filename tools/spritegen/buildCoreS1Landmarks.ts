@@ -254,6 +254,36 @@ function buildParkedTrucks(): { mesh: Mesh; decals: Decal[] } {
   return { mesh, decals: [] };
 }
 
+/** 9. Corrugated-steel airfield Quonset shelter bay with concrete apron & windsock mast (no guns/turrets). */
+function buildQuonsetBay(): { mesh: Mesh; decals: Decal[] } {
+  const mesh: Mesh = [
+    // Concrete apron pad with bevel edge
+    ...box(-14, -11, 14, 11, 0, 2, { mat: 'concrete', topScale: 0.98 }),
+    // Corrugated olive-steel arched Quonset shelter (layered barrel vault along X)
+    ...box(-12, -8, 6, 8, 2, 7.5, { mat: 'gantry_olive', topScale: 0.96 }),
+    ...box(-12, -6.5, 6, 6.5, 7.5, 11.5, { mat: 'gantry_olive', topScale: 0.94 }),
+    ...box(-12, -4.0, 6, 4.0, 11.5, 14.0, { mat: 'steel', topScale: 0.88 }),
+    // Ribbed corrugated steel arches across the Quonset vault
+    ...[-9.5, -5.5, -1.5, 2.5].flatMap((x) => [
+      ...box(x - 0.7, -7.8, x + 0.7, 7.8, 2.5, 8.2, { mat: 'steel' }),
+      ...box(x - 0.7, -5.2, x + 0.7, 5.2, 8.2, 13.8, { mat: 'steel' }),
+    ]),
+    // Front arched recessed bay doors (dark shadow doorway on south face)
+    ...box(-8.5, 6.8, 2.5, 9.0, 2, 8.5, { mat: 'dark_metal' }),
+    ...box(-7.8, 7.2, 1.8, 8.6, 8.5, 9.6, { mat: 'steel' }),
+    // Supply crates & fuel drums tucked along east wall
+    ...box(7.0, 2.5, 11.8, 8.5, 2, 5.8, { mat: 'teak', topScale: 0.92 }),
+    ...prism(ngon(9.4, -1.5, 2.2, 2.2, 8), 2, 6.2, { mat: 'rust' }),
+    // Airfield windsock mast on north-east corner of apron
+    ...prism(ngon(10.0, -7.5, 2.6, 2.6, 8), 2, 4.0, { mat: 'concrete' }),
+    ...prism(ngon(10.0, -7.5, 0.9, 0.9, 6), 4.0, 18.5, { mat: 'livery_ivory' }),
+    // Orange-and-ivory windsock cone streaming south-east
+    ...prism(rect(10.0, -8.3, 13.8, -6.7), 16.5, 18.8, { mat: 'rust', topScale: 0.75 }),
+    ...prism(rect(13.2, -8.0, 15.8, -7.0), 16.0, 17.8, { mat: 'livery_ivory', topScale: 0.65 }),
+  ];
+  return { mesh, decals: [] };
+}
+
 const LANDMARKS: readonly LandmarkDef[] = [
   {
     type: 'farmhouse',
@@ -302,6 +332,12 @@ const LANDMARKS: readonly LandmarkDef[] = [
     spec: { w: 34, h: 32, ax: 16, ay: 17, oblique: 0.28, contrast: 'punchy', castShadow: true, maxColours: 14 },
     shadowDx: 4, shadowDy: 4,
     build: buildParkedTrucks,
+  },
+  {
+    type: 'quonset_bay',
+    spec: { w: 38, h: 36, ax: 18, ay: 20, oblique: 0.34, contrast: 'punchy', castShadow: true, maxColours: 14 },
+    shadowDx: 6, shadowDy: 6,
+    build: buildQuonsetBay,
   },
 ];
 

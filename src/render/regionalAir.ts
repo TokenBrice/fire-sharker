@@ -11,14 +11,15 @@ type AirSettings = Pick<RenderAccessibilitySettings, 'reducedFlash' | 'screenSha
 // Uneven banks cross opposite shoulders of the reef. The leading fringe and
 // heavier body use different dither masks. At full strength the overlap is
 // 1 - (1 - .18 * 84/255) * (1 - .18 * 120/255) < .14, even at the darkest point.
-function squall(stamp: AirStamp, drift: number, settings: AirSettings): void {
+function squall(stamp: AirStamp, drift: number, settings: AirSettings, maxAlpha = 0.18): void {
   // A deep shadow on pale foam or rust approaches the bullet body under these matrices.
   const light = settings.colorBlindMode === 'deuteranopia' || settings.colorBlindMode === 'tritanopia';
+  const alpha = light ? Math.min(0.045, maxAlpha) : maxAlpha;
   for (let i = 0; i < 3; i++) {
     const y = (drift + 186 + i * 200) % (H + 240) - 120;
     const x = (i === 0 ? 45 : i === 1 ? 222 : 130) + (y - H / 2) * 0.18;
-    stamp('cloud_shadow_0', x, y, 256, 192, light ? 0.045 : 0.18, 0x1018ff);
-    if (!light && i !== 2) stamp('cloud_wisp_0', x + (i ? -44 : 48), y + 19, 256, 192, 0.18, 0x020820);
+    stamp('cloud_shadow_0', x, y, 256, 192, alpha, 0x1018ff);
+    if (!light && i !== 2) stamp('cloud_wisp_0', x + (i ? -44 : 48), y + 19, 256, 192, alpha, 0x020820);
   }
 }
 
@@ -42,9 +43,24 @@ export function drawRegionalAir(
     scroll *= 0.5;
   }
 
+  if (biome === 'tempest_trench') {
+    // Rolling squall cloud shadows + diagonal gale rain/spray streaks (suppressed under reducedFlash).
+    squall(stamp, scroll * 0.22 + tick * 0.18, settings, 0.16);
+    if (!settings.reducedFlash) {
+      const count = quiet ? 5 : 10;
+      for (let i = 0; i < count; i++) {
+        const phase = (tick * (3.1 + (i % 3) * 0.55) + scroll * 1.15 + i * 79) % (H + 96);
+        const y = phase - 48;
+        const x = ((i * 53 + 24 - phase * 0.42) % (W + 64) + (W + 64)) % (W + 64) - 32;
+        stamp('fx_l2c_mach_cirrus', x, y, 28, 3, 0.15, 0x8cb8cc);
+      }
+    }
+    return;
+  }
+
   if (accent === 'ember') {
-    // Updrafts peel ash off the outer slag trenches. Keep the rail bed clear.
-    const foundry = biome === 'iron_rail';
+    // Updrafts peel ash and smoke plumes off the outer slag/magma trenches. Keep the center clear.
+    const foundry = biome === 'iron_rail' || biome === 'volcanic_caldera';
     const count = quiet ? 4 : foundry ? 10 : 6;
     for (let i = 0; i < count; i++) {
       const rise = (tick * (0.55 + (i % 3) * 0.23) + i * 113) % (H + 80);
@@ -102,6 +118,17 @@ export function drawRegionalAir(
     for (let i = 0; i < (quiet ? 2 : 4); i++) {
       const y = (scroll * 3.6 + tick * 0.55 + i * 112) % (H + 96) - 48;
       stamp('fx_l2c_mach_cirrus', 34 + i * 68, y, 36, 10, 0.18);
+    }
+  } else if (biome === 'iron_bastion') {
+    // Sweeping pale-cyan searchlight beams (alpha <= 0.10) + dark industrial moat steam wisps.
+    for (let i = 0; i < 2; i++) {
+      const sweep = Math.sin(tick * 0.015 + i * Math.PI);
+      const x = (i === 0 ? 78 : 192) + sweep * 38;
+      const y = (scroll * 0.85 + i * 190 + tick * 0.14) % (H + 120) - 60;
+      if (!settings.reducedFlash) {
+        stamp('cloud_wisp_0', x, y, 92, 46, quiet ? 0.06 : 0.10, 0x8ad4e6);
+      }
+      stamp('cloud_wisp_0', i ? 236 : 34, (scroll * 1.2 + tick * 0.32 + i * 176) % (H + 96) - 48, 86, 54, 0.13, 0x162230);
     }
   } else {
     const city = biome === 'classic_metropolis';
