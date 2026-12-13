@@ -252,6 +252,10 @@ export interface BossOverlayState {
   formIndex?: number;
   /** Total form count (`1` for single-form bosses, `> 1` for transforming bosses like S10). */
   formCount?: number;
+  /** Ticks elapsed in the current phase/form (`world.boss.phaseTicks`). */
+  phaseTicks?: number;
+  /** Active `duel_ai` state ordinal (`BOSS_DUEL_STATE`, `0` when inactive). */
+  duelState?: number;
   /** Offset (logical px from boss origin) and Angle1024 heading `[dx, dy, ang1024]` of an independent boss body, or null. */
   bodyPose?: (bodyIndex: number) => readonly [number, number, number] | null;
   /**
@@ -326,6 +330,11 @@ export interface BossVisualSpec {
    * them instead (the Stage 8 carrier lowers its elevators into the hangar).
    */
   readonly overlayDrawsShutteredParts?: boolean | undefined;
+  /**
+   * Core V2: live non-core parts are rendered exclusively by `overlay` (e.g. articulated 16-dir segments, claws,
+   * sliding carriages) while the renderer still draws armor-guard corner reticles cleanly without duplicating sprites.
+   */
+  readonly overlayDrawsLiveParts?: boolean | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
