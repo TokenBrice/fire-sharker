@@ -106,6 +106,8 @@ import { CRT_PRESENT_FRAG, CrtPresentFilter, crtLogicalScale, crtPresentParams, 
 import type { CrtMode } from '@content/display';
 // end c1
 import { AuthoredTileTerrainField, createTerrainFieldForSector, worldYToScreenY } from './terrain/sectorTerrainField';
+import { ChunkTerrainField } from './terrain/sector7Volcano';
+import { CoreStageTileField } from './terrain/stageTiles/coreStageTileField';
 import { TerrainRibbon } from './terrain/terrainRibbon';
 import {
   corePackDirs,
@@ -2479,9 +2481,26 @@ export class PixiRenderer {
     }
   }
 
+  private resolveChunkTerrainField(): ChunkTerrainField | null {
+    if (this.terrainField instanceof ChunkTerrainField) return this.terrainField;
+    if (this.terrainField instanceof CoreStageTileField && this.terrainField.inner instanceof ChunkTerrainField) {
+      return this.terrainField.inner;
+    }
+    return null;
+  }
+
   private syncAuthoredTerrainScrollOrigin(world: Readonly<WorldState>): void {
-    if (!(this.terrainField instanceof AuthoredTileTerrainField)) return;
     const originPx = fx(world.timeline.sectorStartScrollPxFx);
+    const chunkField = this.resolveChunkTerrainField();
+    if (chunkField) {
+      const changed = chunkField.getScrollOriginPx() !== originPx;
+      if (changed) {
+        chunkField.setScrollOriginPx(originPx);
+        this.terrainRibbon?.invalidate();
+      }
+      return;
+    }
+    if (!(this.terrainField instanceof AuthoredTileTerrainField)) return;
     const changed = this.terrainField.getScrollOriginPx() !== originPx;
     if (changed) this.terrainField.setScrollOriginPx(originPx);
     const t = world.timeline;
@@ -2575,6 +2594,8 @@ export class PixiRenderer {
     this.terrainField = this.buildTerrainField(sectorId, tileData);
     if (this.terrainField instanceof AuthoredTileTerrainField) {
       this.terrainField.setScrollOriginPx(sectorOriginScrollPx);
+    } else {
+      this.resolveChunkTerrainField()?.setScrollOriginPx(sectorOriginScrollPx);
     }
     this.vfx.setTerrainSampler(this.terrainField);
     if (this.terrainRibbon) {
@@ -2646,6 +2667,8 @@ export class PixiRenderer {
   /** Destroy & null all dynamic boss sub-textures (PixiJS v8 teardown step b — NEVER destroys shared atlas sources). */
   private destroyBossDynamicTextures(): void {
     this.dreadnoughtWake.dispose();
+    this.lastBossPartOffsets.clear();
+    this.lastBossPartBossId = null;
     this.bossHulkLeftTex?.destroy(false);
     this.bossHulkLeftTex = null;
     this.bossHulkRightTex?.destroy(false);
@@ -3318,6 +3341,8 @@ export class PixiRenderer {
   resetVfx(runSeed: number, sectorId?: BiomeSectorId | (string & {})): void {
     this.vfx.reset(runSeed);
     this.dreadnoughtWake.reset();
+    this.lastBossPartOffsets.clear();
+    this.lastBossPartBossId = null;
     this.armorResponse.reset();
     this.slagFragments.clear();
     this.napalmHazardScroll.clear();
@@ -3505,7 +3530,12 @@ export class PixiRenderer {
     ls.hazeTintHex = biome.palette.hazeTint;
     // v0.8 §4: atmospheric haze is off by default (it only washed contrast out of the top of the field).
     ls.hazeAlpha = 0;
-    const cloudDrift = biome.id === 'sky_armada' ? (world.tick + alpha) * 0.62 : 0;
+    const cloudDrift =
+      biome.id === 'sky_armada'
+        ? (world.tick + alpha) * 0.62
+        : biome.id === 'stratosphere_apex'
+          ? (world.tick + alpha) * 0.75
+          : 0;
     ls.scrollPx = (((this.scrollPxScratch * RENDER_SCALE * 1.35 + cloudDrift) % 2048) + 2048) % 2048;
     ls.time = simTime;
     ls.cloudShadowAlpha = this.l0ShaderActive ? biome.cloudShadowAlpha : 0;
@@ -3517,10 +3547,11 @@ export class PixiRenderer {
     ls.inverseCameraY = 1 / this.root.scale.y;
 
     if (this.l0LightFilter) {
-      // The tiles carry their own light. Only the Sky Citadel uses shader clouds.
+      // The tiles carry their own light. Only the Sky Citadel and Stratosphere Apex use shader clouds.
       if (isStageTileTerrain(this.terrainField)) {
         ls.sunStrength = 0;
-        ls.cloudShadowAlpha = biome.id === 'sky_armada' && !reducedFlash && this.settings.screenShake !== 'off' ? 0.14 : 0;
+        const usesShaderClouds = biome.id === 'sky_armada' || biome.id === 'stratosphere_apex';
+        ls.cloudShadowAlpha = usesShaderClouds && !reducedFlash && this.settings.screenShake !== 'off' ? 0.14 : 0;
         this.l0LightFilter.update(ls);
         ls.sunStrength = biome.sunStrength;
         ls.cloudShadowAlpha = this.l0ShaderActive ? biome.cloudShadowAlpha : 0;
@@ -4173,7 +4204,13 @@ export class PixiRenderer {
       out.hpSub = en.hpSub;
       return true;
     },
+    lastPartOffset: (id) => {
+      const cached = this.lastBossPartOffsets.get(id);
+      return cached ? [cached.dx, cached.dy] : null;
+    },
   };
+  private readonly lastBossPartOffsets = new Map<string, { dx: number; dy: number }>();
+  private lastBossPartBossId: string | null = null;
   // b7: boss fixed-point position / velocity behind `BossOverlayState.partInfo` and `bossVx` (live overlay call only)
   private readonly b7Boss = { x: 0, y: 0, vx: 0, live: false };
   private readonly b7PartScratch: BossOverlayPartInfo = { dx: 0, dy: 0, hpFrac: 1 };
@@ -4266,10 +4303,20 @@ export class PixiRenderer {
         const by = interpBossCoord(boss.y, boss.vy, motion);
 
         // Index active boss parts up front so part-bound animated layers & shadows track live movement & hide on death.
+        if (this.lastBossPartBossId !== boss.bossId) {
+          this.lastBossPartOffsets.clear();
+          this.lastBossPartBossId = boss.bossId;
+        }
         const parts = this.bossPartsScratch;
         parts.clear();
         for (const en of world.pools.enemies) {
-          if (en.active && en.bossPartId !== null) parts.set(en.bossPartId, en);
+          if (en.active && en.bossPartId !== null) {
+            parts.set(en.bossPartId, en);
+            this.lastBossPartOffsets.set(en.bossPartId, {
+              dx: (en.x - boss.x) / FX_SCALE,
+              dy: (en.y - boss.y) / FX_SCALE,
+            });
+          }
         }
         // v0.8 b10: nearest-pilot offset for overlays that track the player (C10 searchlights); only overlay hooks read it
         if (spec.overlay) {
@@ -4373,7 +4420,6 @@ export class PixiRenderer {
         // 6. Variable-length hardpoints / turrets
         const contentBossDef = boss.bossId in BOSSES ? BOSSES[boss.bossId] : undefined;
         let hardpointsAlive = 0;
-        const hasTarget = this.nearestPlayer(world, bx, by);
         for (let i = 0; i < spec.parts.length; i++) {
           const partSpec = spec.parts[i]!;
           const part = parts.get(partSpec.partId);
@@ -4394,7 +4440,7 @@ export class PixiRenderer {
               );
               const isShuttered = partVisual.state === 'shuttered' || !part.shutterOpen;
               if (isShuttered && spec.overlayDrawsShutteredParts) continue; // b8: the overlay draws the lowered lift
-              const aims = !isShuttered && !partSpec.spinRadPerTick && partSpec.aimsAtPlayer !== false && hasTarget;
+              const aims = !isShuttered && !partSpec.spinRadPerTick && partSpec.aimsAtPlayer !== false && this.nearestPlayer(world, tx, ty);
               const placed = this.placeDir(
                 pool,
                 atlas,
@@ -4448,8 +4494,9 @@ export class PixiRenderer {
               }
             }
           } else {
-            const tx = bx + partSpec.offsetX;
-            const ty = by + partSpec.offsetY;
+            const last = this.lastBossPartOffsets.get(partSpec.partId);
+            const tx = bx + (last ? last.dx : partSpec.offsetX);
+            const ty = by + (last ? last.dy : partSpec.offsetY);
             let activationPhase = partSpec.activeFromPhase;
             if (activationPhase === undefined && contentBossDef !== undefined) {
               for (let j = 0; j < contentBossDef.parts.length; j++) {

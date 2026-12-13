@@ -175,6 +175,10 @@ function partOffset(s: Readonly<BossOverlayState>, partId: string, fallbackX: nu
     const pose: BossPartPose = { dx: fallbackX, dy: fallbackY, hpSub: 0 };
     if (s.partPose(partId, pose)) return [pose.dx, pose.dy];
   }
+  const last = s.lastPartOffset?.(partId);
+  if (last && Number.isFinite(last[0]) && Number.isFinite(last[1])) {
+    return last;
+  }
   return [fallbackX, fallbackY];
 }
 

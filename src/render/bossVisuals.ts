@@ -213,6 +213,8 @@ export interface BossOverlayState {
   y?: number;
   /** Fill `out` with a live part's offset from the boss origin (logical px) and its HP; false when not alive (b9). */
   partPose?: (partId: string, out: BossPartPose) => boolean;
+  /** Last observed live offset (logical px from boss origin) for parts that slide before death (e.g. S9 pods). */
+  lastPartOffset?: (partId: string) => readonly [number, number] | null;
   // v0.8 b10: offset (logical px) from the boss origin to the nearest drawn pilot while the boss is live (undefined
   // when there is none; not refreshed during the defeat sequence, so overlays ignore it once `wreckAge >= 0`). The C10
   // searchlights find the player with it.
