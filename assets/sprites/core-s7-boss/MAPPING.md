@@ -1,38 +1,44 @@
-# `assets/sprites/core-s7-boss/`: Core Sector 7 boss `boss_s7_magma_behemoth` (Track L)
+# `assets/sprites/core-s7-boss/`: Core Sector 7 Boss — OBSIDIAN OUROBOROS (Nano Banana 3 + Retained Compat)
 
-**S-7 CALDERA BEHEMOTH** (Volcanic Caldera): a heavy hexagonal basalt-and-oxide caldera walker on four wide splayed
-armored tread units, armed with twin copper/oxide-housed rotary mortar turrets forward, dual shuttered slag kilns
-amidships, and a molten central caldera reactor core. Footprint `216×160` (`24,342` opaque px). Built by
-`node tools/spritegen/buildCoreS7Boss.ts` from `tools/spritegen/units/bossS7/`:
+**S-7 OBSIDIAN OUROBOROS** (Volcanic Caldera — *Caldera Drill-Wyrm*, Core V2 Overhaul `D-081`): an articulated volcanic drill-wyrm
+comprising a `76×84` armored molten drill-head (closed prow + gaping furnace maw + surgical NB3 diff-scar tiers `dmg_1..3` + skull wreck),
+16-direction pre-lit `48×44` articulated basalt-and-copper vertebra segments (`seg_armor`, `seg_vent_warn`, `seg_vent_open`, `seg_wreck`)
+that preserve NW 45° key lighting as the wyrm coils, a `38×56` volcanic mortar tail stinger (`tail_stinger` + `_wreck`), and volcanic
+breach/fire/smoke/soot/fissure VFX.
+
+Built offline and deterministically by `node tools/spritegen/buildCoreS7Boss.ts` (`--check` verifies byte-identical output; `--ingest`
+re-snaps from gitignored raw NB3 plates into committed 1× PNGs under `nb3_sources/`).
 
 | Source | Contents |
-|---|---|
-| `behemoth.ts` | Enlarged hexagonal furnace hull, splayed armored legs, 8-frame slag-skid treads, kiln pour animation, Phase-3 magma fissures, tread ash, and 3 detached wreck chunks |
-| `metalwork.ts` | Shared Track L armor, bearings, vents, livery-matched turret batteries (`mortar` in `crane_oxide` + `crane_gunmetal`), shutters, and reactor core |
-| `damage.ts` | Multi-shape structural damage overlays (`crater`, `breach`, `streak` + contour-breaking fissures), livery-preserving split wreck (`slope = -0.58`), 6-frame smoke/soot/bigsoot, scorch, debris, sparks, lamps |
-| `pack.ts` | Deterministic sprite sheet packer, manifest emitter, and silhouette generator |
+| --- | --- |
+| `tools/spritegen/units/bossS7/ouroboros.ts` | Nano Banana 3 Obsidian Ouroboros ingestor, strict 16-color S7 volcanic palette lock, surgical diff-scar tiers (`dmg_1..3`), 16-dir pre-lit segment sets, `lava_breach_0..3` & 6-frame `fire_4..5` VFX. |
+| `assets/sprites/core-s7-boss/nb3_sources/` | 72 committed 1× palette-locked PNG sources (`wyrm_head_*`, `seg_*_d00..d15`, `tail_stinger*`). |
+| `tools/spritegen/units/bossS7/behemoth.ts` | Retained legacy S7 hull/turret/kiln/core/tread plates inside the `1024×797` sheet so existing S7 tests stay green until Wave 2 rewires `s7MagmaBehemoth.ts`. |
 
-Pack-wide properties:
-- `pixelScale: 1`, layer `L2_GroundUnits`, key light top-left, hard cast shadows lower-right, selective `#0b0d1a` outline.
-- Ramps (`assets/palettes/units.json`): `crane_oxide` (hull/turret copper armor), `foundry_iron` (lower deck & treads),
-  `aegis_obsidian` (splayed legs & armor skirts), `crane_gunmetal` (twin mortar barrels), `citadel_iron` (barbettes & torn
-  metal lips), `core_amber` (furnace grates, kiln pours, magma fissures, core). Machine palette `30` colors (cap `32`).
-- Turret-to-hull mean luminance ratio `1.43` (gate `[1.25, 1.60]`), brightest-10% turret luminance `174` (gate `≤ 215`).
+## Pack-Wide Properties
 
-Sim sockets (`src/content/bosses.ts`): core `(0, 0)`; front mortar turrets `(±34, +22)` (`aimsAtPlayer: true`); midship
-kilns `(±44, -14)` (`aimsAtPlayer: false`).
+- **Sheet Size:** `1024×797` (`195` sprites, well within `1024×1024` VRAM budget), `pixelScale: 1`, `L2_GroundUnits`.
+- **Palette Law:** Combined machine palette `30` unique colors (`<= 32` cap), strictly inside `assets/palettes/units.json` (`crane_oxide`, `foundry_iron`, `aegis_obsidian`, `crane_gunmetal`, `citadel_iron`, `core_amber`, `#0b0d1a`). Every Obsidian Ouroboros sprite uses `<= 16` colors, `0` semi-alpha, `0` forbidden magenta, and `0` 4-connected orphans.
+- **Lighting:** Unified NW 45° key light with selective `#0b0d1a` SE shadow outline across all 16 segment directions.
 
-## Pack Sprites
+## Obsidian Ouroboros Sprites (78 New Articulated & VFX Sprites)
 
-| Sprite(s) | Role | Notes |
-|---|---|---|
-| `v8b_s7_hull`, `v8b_s7_shadow` | Hull & ground shadow | `216×160` caldera walker hull + combined track footprint shadow. |
-| `v8b_s7_dmg_1..3` | Cumulative damage scars | Radial plate-tear craters, petalled ribbed breaches, kinetic scorch streaks, and tier-3 contour fissures. |
-| `v8b_s7_tfl_d00..d15`, `v8b_s7_tfr_d00..d15` | Front mortar turrets | 16-direction `dirSets` replacing `v8b_s7_turret_fl` / `v8b_s7_turret_fr` (`d08` south). |
-| `v8b_s7_kiln_l`, `v8b_s7_kiln_r`, `v8b_s7_cover` | Shuttered slag kilns | Fixed midship kiln pits + armored blast-shutter cover. |
-| `v8b_s7_turret_wreck_0..1` | Destroyed hardpoint sockets | Torn smoking barbettes with glowing slag pits. |
-| `v8b_s7_core_locked` / `_bay` / `_exposed`, `v8b_s7_shutter_l` / `_r` | Central caldera core | Armored octagonal shutters + molten core states. |
-| `v8b_s7_tread_0..7` | Animated tread belts | 8-frame staggered steel cleat tread layers (`under_hull`). |
-| `v8b_s7_wreck`, `v8b_s7_piece_pod_l`, `_pod_r`, `_kiln` | Breakup hulk & chunks | Livery-preserving `-0.58` diagonal split (`52.8%` livery retained) + 3 detached chunks. |
-| `v8b_s7_pour_0..3`, `v8b_s7_fissure_0..2`, `v8b_s7_ash_0..5` | Phase-reactive living FX | Phase 2 kiln magma pours, Phase 3 hull magma-crack fissures, tread ash plumes. |
-| `v8b_s7_smoke_0..5`, `_soot_0..5`, `_bigsoot_0..5`, `_fire_0..3`, `_blaze_0..3`, `_scorch_0..1`, `_debris_0..3`, `_spark_0..2`, `_lamp_*`, `_glow_*`, `_heat`, `_ember` | Overlay FX (`v8S7Overlay`) | Stack soot scaling with `scarTier`, grate amber blinkers, corner pod red beacons, battle fires & debris. |
+| Sprite(s) | Size | Role | Notes |
+| --- | --- | --- | --- |
+| `v8b_s7_wyrm_head_closed`, `v8b_s7_wyrm_head_maw` | `76×84` | Drill-wyrm head | Clamped conical rotary drill prow (`closed`) & splayed gaping furnace maw (`maw`), `silhouette: true`. |
+| `v8b_s7_wyrm_head_dmg_1..3` | `76×84` | NB3 diff-scar overlays | Cumulative surgical battle-damage overlays (`518`, `890`, `1,007` px), `0` orphans, `silhouette: false`. |
+| `v8b_s7_wyrm_head_wreck` | `76×84` | Destroyed drill-head hulk | Shattered soot-blackened skull hulk with hollowed interior, `silhouette: true`. |
+| `v8b_s7_seg_armor_d00..d15` | `48×44` | Armored vertebra (16-dir) | `dirSets` replaces `v8b_s7_seg_armor` (`d08` south), pre-lit NW shading at all 16 headings. |
+| `v8b_s7_seg_vent_warn_d00..d15` | `48×44` | Vent warning vertebra (16-dir) | `dirSets` replaces `v8b_s7_seg_vent_warn`, dorsal louvers cracking with amber glow. |
+| `v8b_s7_seg_vent_open_d00..d15` | `48×44` | Open furnace vertebra (16-dir) | `dirSets` replaces `v8b_s7_seg_vent_open`, blazing molten dorsal vent core. |
+| `v8b_s7_seg_wreck_d00..d15` | `48×44` | Severed vertebra wreck (16-dir) | `dirSets` replaces `v8b_s7_seg_wreck`, blackened hollow basalt ring. |
+| `v8b_s7_tail_stinger`, `v8b_s7_tail_stinger_wreck` | `38×56` | Volcanic mortar tail | Tapered armored stinger nozzle with copper stabilizer fins + charred wreck, `silhouette: true`. |
+| `v8b_s7_lava_breach_0..3` | `48×48` | Phase-2 breach eruption VFX | 4-frame expanding molten caldera ring & basalt shard ejecta (`0` orphans). |
+| `v8b_s7_fire_0..5`, `smoke_0..5`, `soot_0..5`, `fissure_0..2` | varies | Living-rig FX | Extended `fire_0..5` (6 frames) + retained 6-frame `smoke`/`soot`/`bigsoot` and 3-frame `fissure`. |
+
+## Retained Legacy Compatibility Sprites
+
+Legacy `v8b_s7_hull`, `v8b_s7_shadow`, `v8b_s7_dmg_1..3`, `v8b_s7_tfl_d00..d15`, `v8b_s7_tfr_d00..d15`, `v8b_s7_kiln_l/r`,
+`v8b_s7_cover`, `v8b_s7_turret_wreck_0..1`, `v8b_s7_core_locked/_bay/_exposed`, `v8b_s7_shutter_l/r`, `v8b_s7_tread_0..7`,
+`v8b_s7_wreck`, `v8b_s7_piece_*`, `v8b_s7_pour_0..3`, `v8b_s7_ash_0..5`, and auxiliary FX remain packed in the sheet for
+zero-breakage transition until Wave 2 switches `s7MagmaBehemoth.ts` over to the Obsidian Ouroboros articulated rig.
