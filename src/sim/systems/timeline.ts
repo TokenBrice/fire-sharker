@@ -374,6 +374,8 @@ function initEnemyStats(e: EnemySlot, def: EnemyDef, hpScaleBps: number): void {
   e.explosionSize = def.explosionSize;
   e.guaranteedDrop = def.guaranteedDrop ?? null;
   e.medalCount = def.medalCount ?? 0;
+  // Core V2: an authored altitude override lets a ground unit strike on the air layer while surfaced.
+  e.layerOverride = def.layerOverride ?? null;
   e.attackTimers.length = 0;
   for (const attack of def.attacks) e.attackTimers.push(attack.firstShotDelayTicks);
   initEnemyShutter(e, def);

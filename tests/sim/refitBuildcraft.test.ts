@@ -18,6 +18,7 @@
  *     inline SWAP, per-pilot rerolls and the Full Dismantle `+1` reroll capped at 3
  */
 import { describe, expect, it } from 'vitest';
+import { OVERHAUL_MASK } from '@sim/state/pilotStats';
 import { DOCTRINE_KIT_ORDER, DOCTRINE_KITS, type DoctrineKitId } from '@content/doctrineKits';
 import { CLASSIC_REFIT_SCHEDULE, CORE_REFIT_SCHEDULE, PAR_BUILD_BY_SECTOR } from '@content/draftSchedule';
 import { CONTENT_REGISTRY } from '@content/registry';
@@ -291,7 +292,8 @@ describe('Refit Bay — Core 10-sector post-boss stepper (live stepWorld + apply
       { atTick: expect.any(Number), pilot: 0, action: 'pick_0' },
     ]);
     const p = world.players[0];
-    expect(p.upgradeMask).toBe(1);
+    // Bits 9..14 are Trophy Boons (D-083); the single Overhaul pick is bit 0.
+    expect(p.upgradeMask & OVERHAUL_MASK).toBe(1);
     expect(p.modules).toHaveLength(1);
     // 2 Full Dismantles → the launch reroll (1) grew by +1 each, capped at 3.
     expect([world.economy.fullDismantles, p.moduleRerollsRemaining]).toEqual([2, MAX_MODULE_REROLLS]);
@@ -363,7 +365,7 @@ describe('Refit Bay — Classic 10-stage cadence (9 short pauses)', () => {
     expect(result.draftCommands.length).toBeLessThanOrEqual(4);
     expect(result.draftCommands.every((c) => c.pilot === 0)).toBe(true);
     const p = world.players[0];
-    expect(p.upgradeMask).toBe(1); // exactly one Overhaul pause (C1)
+    expect(p.upgradeMask & OVERHAUL_MASK).toBe(1); // exactly one Overhaul pause (C1)
     expect(p.modules.length).toBe(result.draftCommands.length - 1);
     expect(world.refitOffer.active).toBe(false);
   });
@@ -481,7 +483,9 @@ describe('Refit Bay — Threat 5 scarcity & Arcade Pure', () => {
     const world = result.world;
     expect([world.rules.arcadePure, world.phase, world.refitOffer.pickIndex, world.refitOffer.active]).toEqual([true, 'Victory', 0, false]);
     expect(result.draftCommands).toEqual([]);
-    expect(world.players[0]).toMatchObject({ upgradeMask: 0, modules: [], moduleMask: 0, moduleRerollsRemaining: 0 });
+    // Arcade Pure still banks Trophy Boons on a Full Dismantle (D-083); it never banks an Overhaul.
+    expect(world.players[0].upgradeMask & OVERHAUL_MASK).toBe(0);
+    expect(world.players[0]).toMatchObject({ modules: [], moduleMask: 0, moduleRerollsRemaining: 0 });
     expect(world.economy.fullDismantles).toBeGreaterThanOrEqual(1); // Full Dismantles still happen; they just pay no reroll in Pure
 
     const pure = liveWorld({ arcadePure: true, maxSectorIndex: 1 });

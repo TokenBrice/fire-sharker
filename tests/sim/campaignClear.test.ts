@@ -7,6 +7,7 @@
  * Salvage / blueprint / Hades / Pom assertions).
  */
 import { describe, expect, it } from 'vitest';
+import { OVERHAUL_MASK } from '@sim/state/pilotStats';
 import { BOSSES } from '@content/bosses';
 import { DOCTRINE_KITS } from '@content/doctrineKits';
 import { getThreatRankDef } from '@content/threatRanks';
@@ -684,7 +685,8 @@ describe('WT4A Full 10-Sector Starter MK-I Campaign Gate (ALL 5 PLANES, ALL 10 B
       expect(res.world.economy.extendsAwarded).toBeLessThanOrEqual(MAX_EXTENDS_PER_SORTIE);
 
       // Refit cadence: S1–S9 alternate odd Overhaul (5) / even Module (4) + up to 4 deferred Zeppelin crates (S1/S4/S6/S8).
-      expect(popcount(res.world.players[0].upgradeMask), `${weaponId} 5 post-boss Overhauls`).toBe(5);
+      // Trophy Boons live in `upgradeMask` bits 9..14 (D-083): only bits 0..8 are Overhauls.
+      expect(popcount(res.world.players[0].upgradeMask & OVERHAUL_MASK), `${weaponId} 5 post-boss Overhauls`).toBe(5);
       expect(res.world.players[0].modules.length, `${weaponId} modules`).toBeGreaterThanOrEqual(4);
       expect(res.world.players[0].modules.length, `${weaponId} modules`).toBeLessThanOrEqual(6);
       expect(res.draftCommands.length, `${weaponId} draft commands`).toBeGreaterThanOrEqual(9);
@@ -776,7 +778,7 @@ describe('WT4A D3 Forward Airbase Drop-In Clearability Gates (S3–S10)', () => 
       expect(res.sectors[0]!.bossTimedOut, `${label} zero timeout`).toBe(false);
       expect(res.world.economy.bankedRewards.clearedBossIds, `${label} D4`).toEqual([]);
       expect(res.world.economy.trueClear, `${label} no Full-Clear`).toBe(false);
-      expect(res.world.players[0].upgradeMask, `${label} kit overhauls kept`).toBe(tick0.players[0].upgradeMask);
+      expect(res.world.players[0].upgradeMask & OVERHAUL_MASK, `${label} kit overhauls kept`).toBe(tick0.players[0].upgradeMask & OVERHAUL_MASK);
       if (par.parModuleCount === 6) {
         // Refit v2: S7–S10 par is capped at the 6 Module Bays, so the kit fills every bay at tick 0.
         expect(tick0.players[0].modules, `${label} kit fills all 6 bays`).toHaveLength(6);
@@ -876,7 +878,7 @@ describe('WT4A Refit Bay Chain, Threat 5 Offer & verifyReplay Determinism', () =
       expect(draftCommands.every((cmd) => cmd.action === 'pick_0' || cmd.action === 'swap_0'), `${cfg.label} picks`).toBe(true);
       // One Overhaul per participating pilot per bay; the crate step fills a Module bay.
       for (const pilot of cfg.mode === 'coop' ? ([0, 1] as const) : ([0] as const)) {
-        expect(popcount(world.players[pilot].upgradeMask), `${cfg.label} P${pilot + 1} overhauls`).toBe(1);
+        expect(popcount(world.players[pilot].upgradeMask & OVERHAUL_MASK), `${cfg.label} P${pilot + 1} overhauls`).toBe(1);
         expect(world.players[pilot].modules.length, `${cfg.label} P${pilot + 1} modules`).toBeGreaterThanOrEqual(cfg.minModules);
       }
       expect(replay.inputs).toHaveLength(2 * world.tick);
@@ -1216,7 +1218,7 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
       expect(pw.economy.trueClear, `Practice Ph${phase} no Full-Clear`).toBe(false);
       expect(pw.economy.bankedRewards, `Practice Ph${phase} zero reward diff`).toEqual(zeroRewards);
     }
-    expect(SIM_SCHEMA_VERSION).toBe(7);
+    expect(SIM_SCHEMA_VERSION).toBe(8);
   });
 });
 
@@ -1312,7 +1314,7 @@ describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingO
     expect(dropInS4.world.phase, 'PAR S4 Drop-In Victory').toBe('Victory');
     expect(dropInS4.sectors[0]!.bossDefeated).toBe(true);
     expect(dropInS4.sectors[0]!.bossTimedOut).toBe(false);
-    expect(popcount(dropInS4.world.players[0].upgradeMask), 'PAR S4 kit overhauls').toBe(parS4.parOverhaulCount);
+    expect(popcount(dropInS4.world.players[0].upgradeMask & OVERHAUL_MASK), 'PAR S4 kit overhauls').toBe(parS4.parOverhaulCount);
     expect(dropInS4.world.players[0].modules.length, 'PAR S4 kit modules').toBe(parS4.parModuleCount);
 
     // Boss Practice S6 using PAR_BUILD_BY_SECTOR[5]

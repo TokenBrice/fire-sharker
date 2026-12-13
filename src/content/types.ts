@@ -13,6 +13,7 @@ import type { ParBuild, RefitScheduleEntry } from './draftSchedule';
 import type { BUILTIN_FLIGHT_PATHS } from './flightPaths';
 import type { SystemModuleDef, SystemModuleId } from './systemModules';
 import type { THREAT_RANKS } from './threatRanks';
+import type { TrophyBoonDef, TrophyBoonId } from './trophyBoons';
 import type { WeaponPlaneDef } from './weaponPlanes';
 import type { WeaponUpgradeDef, WeaponUpgradeId } from './weaponUpgrades';
 
@@ -457,6 +458,25 @@ export interface EnemyAttackDef {
    * hull centre (Origin-Readability Law). Omitted = the hull centre.
    */
   readonly emitters?: readonly EnemyEmitterDef[];
+  /* ---- Core V2 (D-083 / D-084): Threat 3–5 hooks & stage-mechanic ordnance ---- */
+  /** Phase-exclusive attack: never fires (and its clock never runs) below this Threat Rank (T4+, D-084). */
+  readonly minThreatRank?: number;
+  /** D-084 T5: from `fromThreatRank` (default 5) the telegraph is scaled by `bps`, floored at 24 ticks. */
+  readonly threatTelegraph?: ThreatTelegraphDef;
+  /** Linked Fence: the volley spans a dual-source beam from this hull to its live fence partner instead of firing at a pilot. */
+  readonly linkFence?: boolean;
+  /** Friendly fire: an active (non-telegraphing) beam damages every boss part it crosses (S9 rail bait, D-083). */
+  readonly friendlyFire?: boolean;
+  /** Returning ordnance: the round flies back toward its muzzle once `ageTicks` reaches this (boomerang blade). */
+  readonly returnAfterTicks?: number;
+  /** Chain-detonation splash radius (Q24.8; 0 = none): detonating this round also detonates ordnance inside it. */
+  readonly chainRadiusFx?: number;
+}
+
+/** D-084 T5 telegraph tightening: authored telegraph × `bps` from `fromThreatRank` (default 5), never below 24 ticks. */
+export interface ThreatTelegraphDef {
+  readonly fromThreatRank?: number;
+  readonly bps: number;
 }
 
 /** One turret muzzle of a non-boss enemy, relative to the hull centre (Q24.8). */
@@ -496,6 +516,23 @@ export interface EnemyDef {
   readonly shutter?: EnemyShutterDef;
   readonly tags: readonly EnemyTag[];
   readonly attacks: readonly EnemyAttackDef[];
+  /* ---- Core V2 stage & enemy primitives (all optional: omitted = pre-V2 behavior) ---- */
+  /** Per-part altitude override: `'air'` lets a ground unit collide with the ship while it is surfaced. */
+  readonly layerOverride?: AltitudeLayer;
+  /** (1) Breach / Submerged cycle (`EnemySlot.submergedState`). */
+  readonly submerge?: EnemySubmergeDef;
+  /** (2) Linked Fence partner search radius for this hull's `linkFence` attack. */
+  readonly linkFence?: EnemyLinkFenceDef;
+  /** (3) Shield Relay projector. */
+  readonly shieldRelay?: ShieldRelayDef;
+  /** (4) Directional Armor / Reflector Stance. */
+  readonly directionalArmor?: DirectionalArmorDef;
+  /** (5) Split-on-Death cluster bomblets. */
+  readonly splitOnDeath?: SplitOnDeathDef;
+  /** (7) Destructible prop: fires this trigger where it dies. */
+  readonly onDeathTrigger?: OnDeathTriggerKind;
+  /** (7) Sweeping acquisition cone (`searchlight_cone`) → sniper lock. */
+  readonly searchlight?: SearchlightDef;
 }
 
 export interface DestructibleOrdnanceDef {
@@ -507,6 +544,83 @@ export interface DestructibleOrdnanceDef {
   readonly contactDamageSub: number;
   readonly blastRadiusFx: number;
   readonly bonusScore: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Core V2 stage & enemy primitives (D-083; `src/sim/systems/stageMechanics.ts`) */
+/* ------------------------------------------------------------------ */
+
+/**
+ * (1) Breach / Submerged cycle, derived from `EnemySlot.ageTicks` (+ `phaseOffsetTicks`): `surfaceTicks` live, then
+ * `telegraphTicks` of ripple warning, `submergedTicks` intangible, then `telegraphTicks` of surfacing sonar.
+ */
+export interface EnemySubmergeDef {
+  readonly surfaceTicks: number;
+  readonly telegraphTicks: number;
+  readonly submergedTicks: number;
+  readonly phaseOffsetTicks?: number;
+}
+
+/** (2) Linked Fence: the hull spans its `linkFence` attack beam to the nearest live unit of the same id inside this range. */
+export interface EnemyLinkFenceDef {
+  readonly maxRangeFx: number;
+}
+
+/**
+ * (3) Shield Relay projector: grants `drBps` damage reduction (`6_500..8_000`) to the `maxAllies` (`<= 2`) nearest
+ * non-boss allies inside `radiusFx` (distance, then uid). Boss parts are never shielded. Losing the projector staggers
+ * every recipient for `staggerTicks`.
+ */
+export interface ShieldRelayDef {
+  readonly drBps: number;
+  readonly radiusFx: number;
+  readonly maxAllies: number;
+  readonly staggerTicks: number;
+}
+
+/**
+ * (4) Directional Armor / Reflector Stance: `drBps` reduction against shots arriving inside the frontal
+ * `± halfAngleAng` arc, unfolding `stanceLeadTicks` before `stanceAttackIndex` fires and holding `stanceHoldTicks`.
+ * A `reflector` stance instead answers each frontal hit with `reflectAttack`, suppressed closer than
+ * `reflectorMinRangeFx` (48 px).
+ */
+export interface DirectionalArmorDef {
+  readonly drBps: number;
+  readonly halfAngleAng: number;
+  readonly stanceAttackIndex: number;
+  readonly stanceLeadTicks: number;
+  readonly stanceHoldTicks?: number;
+  readonly reflector?: boolean;
+  readonly reflectorMinRangeFx?: number;
+  readonly reflectAttack?: EnemyAttackDef;
+}
+
+/** (5) Split-on-Death: braking cluster bomblets released when the unit dies, chain-detonating inside `chainRadiusFx`. */
+export interface SplitOnDeathDef {
+  readonly count: number;
+  readonly spreadAng: number;
+  readonly speedFx: number;
+  readonly brakeAfterTicks: number;
+  readonly chainRadiusFx: number;
+  readonly damageSub: number;
+  readonly radiusFx: number;
+  readonly maxAgeTicks: number;
+}
+
+/** (7) Destructible prop trigger, fired where the prop died. */
+export type OnDeathTriggerKind = 'slag_surge' | 'arc_discharge' | 'shatter_door';
+
+/**
+ * (7) Acquisition cone: a `searchlight_cone` sweeps from the hull; a pilot staying inside it for `lockTicks` is
+ * sniped by attack `railAttackIndex` at the locked position.
+ */
+export interface SearchlightDef {
+  readonly halfAngleAng: number;
+  /** Sweep speed (Angle1024 per tick); the cone reverses at ±`sweepHalfAng` around the down vector. */
+  readonly sweepAngVelAng: number;
+  readonly sweepHalfAng: number;
+  readonly lockTicks: number;
+  readonly railAttackIndex: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -593,6 +707,52 @@ export interface FixedSetPieceSegmentDef {
   readonly scrollSpeedFx: number;
   readonly events: readonly SpawnEventDef[];
   readonly isBreatherTail?: boolean;
+  /** (6) Stage Vector / Vortex / Fissure / Lightning events on the segment clock (`StageMechanicsState.eventTimers`). */
+  readonly hazardEvents?: readonly StageHazardEventDef[];
+  /** (7) Lethal narrowing trench walls (`trench_wall`, D-083); omitted = open field. */
+  readonly trench?: TrenchDef;
+}
+
+/* ------------------------------------------------------------------ */
+/* Core V2 stage hazards (6)(7)                                        */
+/* ------------------------------------------------------------------ */
+
+export type StageHazardEventKind = 'wind' | 'slag_jet' | 'lightning_column' | 'vortex_field' | 'solid_wall';
+
+/**
+ * Segment-clock stage hazard (pure integer, zero RNG). `forceFx` is a signed crosswind for `wind`
+ * (`|v| <= MAX_STAGE_WIND_FORCE_FX`), a radial pull toward (`xFx`, `yFx`) for `vortex_field`
+ * (`|v| <= MAX_VORTEX_FORCE_FX`; loose medals inside are pulled and overcharged ×2), and the slide
+ * velocity of a `solid_wall` door (`radiusFx` = half-width, `halfWFx` = half-height).
+ */
+export interface StageHazardEventDef {
+  readonly atTick: number;
+  readonly kind: StageHazardEventKind;
+  readonly forceFx: number;
+  readonly telegraphTicks: number;
+  readonly durationTicks: number;
+  /** Repeats every this many ticks after `atTick` (omitted / 0 = once per segment). */
+  readonly intervalTicks?: number;
+  /** Fissure / column x, or the vortex centre x (Q24.8). */
+  readonly xFx: number;
+  /** Vortex centre y (Q24.8; defaults to the playfield middle). */
+  readonly yFx?: number;
+  /** Vortex radius (Q24.8); fissure / column half-width otherwise. */
+  readonly radiusFx?: number;
+  /** `slag_jet` / `lightning_column` contact damage (SubHp). */
+  readonly damageSub?: number;
+  /** Fissure / column half-width (Q24.8). */
+  readonly halfWFx?: number;
+}
+
+/** Lethal Reactor Trench (D-083): two `trench_wall` hazards narrow from `startHalfWFx` to `endHalfWFx` around the field centre. */
+export interface TrenchDef {
+  readonly startHalfWFx: number;
+  readonly endHalfWFx: number;
+  /** Ticks taken to narrow from the start to the end half-width (0 = static). */
+  readonly rampTicks: number;
+  /** Grace ticks before the walls turn lethal (they telegraph first). */
+  readonly telegraphTicks?: number;
 }
 
 export interface ElasticTransitSegmentDef {
@@ -741,6 +901,191 @@ export interface BossPartDef {
   readonly scoreReward: number;
   readonly capacitorValue: number;
   readonly attacks: readonly EnemyAttackDef[];
+  /* ---- Boss Rig v2 (D-080); every field optional so pre-V2 bosses run byte-identically ---- */
+  /** Body this part is mounted on (default 0 = the root body). */
+  readonly bodyIndex?: number;
+  /** Declarative pose (`mount` / `joint` / `arc_limb` / `orbit` / `chain_follow` / `track_path` / `path`). */
+  readonly pose?: BossPoseDef;
+  /** (d) Submerge cycle (`EnemySlot.bossPresence`); omitted = always live. */
+  readonly presence?: BossPresenceCycleDef;
+  /** (d) Strike on the air layer while surfaced (a ground part collides with the ship). */
+  readonly layerOverride?: AltitudeLayer;
+  /** (e) Stops every non-Rail-Cannon player shot here, even one carrying `bossPartPierce`. */
+  readonly blocksShots?: boolean;
+  /** (e) Directional frontal guard arc. */
+  readonly guard?: BossGuardDef;
+  /** (f) Holds a mine at this claw; shooting it detonates it for `damageSub` × 3 on the holder. */
+  readonly grabOrdnance?: BossGrabOrdnanceDef;
+  /** (f) Regrows `delayTicks` after breaking while the `parentPartId` pump lives. */
+  readonly regrow?: BossRegrowDef;
+  /** A part that leaves the field alive (runaway rail car) forfeits Full Dismantle (default true). */
+  readonly escapeForfeitsDismantle?: boolean;
+  /** D-084 T3+: fires `attack` where the part breaks at Threat >= `minThreatRank` (default 3). */
+  readonly onBreakRevenge?: OnBreakRevengeDef;
+}
+
+/* ------------------------------------------------------------------ */
+/* Boss Rig v2 (D-080): declarative poses, bodies, forms & wall/guard   */
+/* ------------------------------------------------------------------ */
+
+export type BossPoseKind = 'mount' | 'joint' | 'arc_limb' | 'orbit' | 'chain_follow' | 'track_path' | 'path';
+
+/** `path` keyframe: world-space anchor at `atTick` ticks into the current phase. */
+export interface BossPoseKeyframeDef {
+  readonly atTick: number;
+  readonly xFx: number;
+  readonly yFx: number;
+}
+
+/** Rail polyline vertex of a `track_path` pose, relative to the body root (Q24.8). */
+export interface BossTrackPointDef {
+  readonly xFx: number;
+  readonly yFx: number;
+}
+
+/**
+ * Declarative part pose, solved parent-first every tick in pure Q24.8 (`BossRuntimeState.poseXFx` /
+ * `poseYFx` / `poseAngle1024` keep the virtual parent transform once a parent breaks).
+ */
+export interface BossPoseDef {
+  readonly kind: BossPoseKind;
+  /** Articulated parent part id (omitted / `null` = the body root). */
+  readonly parentId?: BossPartId | null;
+  /** Anchor offset from the parent transform (Q24.8), rotated by the parent facing. */
+  readonly offsetXFx: number;
+  readonly offsetYFx: number;
+  /** Rest angle relative to the parent facing (Angle1024). */
+  readonly angle1024?: number;
+  /** `orbit`: ellipse radii about the parent, start angle, period, direction. */
+  readonly rxFx?: number;
+  readonly ryFx?: number;
+  readonly startAng?: number;
+  readonly periodTicks?: number;
+  readonly dir?: 1 | -1;
+  /** `orbit` breathing radius: sine amplitude (Q24.8) and its period. */
+  readonly radiusAmpFx?: number;
+  readonly radiusPeriodTicks?: number;
+  /** `arc_limb`: travelling sine bulge (Angle1024 amplitude, period, phase step per chain link). */
+  readonly bulgeAng?: number;
+  readonly bulgePeriodTicks?: number;
+  readonly bulgePhaseStepAng?: number;
+  /** `chain_follow`: link order behind the head (0 = nearest) and the arc distance between links (default 2 px). */
+  readonly chainIndex?: number;
+  readonly segmentLenFx?: number;
+  /** `path`: phase-relative world-space keyframes (per-tick travel capped at `BOSS_PATH_MAX_STEP_FX`). */
+  readonly keyframes?: readonly BossPoseKeyframeDef[];
+  /** `track_path`: rail polyline, travel speed, starting arc-length offset, runaway speed once uncoupled. */
+  readonly points?: readonly BossTrackPointDef[];
+  readonly speedFx?: number;
+  readonly trackOffsetFx?: number;
+  readonly runawaySpeedFx?: number;
+}
+
+/**
+ * Independent boss body (up to 4 incl. the root). While attached it rides body 0 at its offset; a phase's
+ * `bodyDetach` switches it to independent motion: a slew-limited turn toward its target at `speedFx`.
+ */
+export interface BossBodyDef {
+  readonly offsetXFx: number;
+  readonly offsetYFx: number;
+  /** Turn slew (Angle1024 per tick) while independent. */
+  readonly turnRateAng: number;
+  readonly speedFx: number;
+  /** `orbit_root`: steers toward a point circling body 0; `hunt`: toward the lagged nearest pilot. */
+  readonly mode: 'orbit_root' | 'hunt';
+  readonly orbitRxFx?: number;
+  readonly orbitRyFx?: number;
+  readonly orbitPeriodTicks?: number;
+  readonly orbitStartAng?: number;
+}
+
+/**
+ * (c) Sequential form: owns `phaseCount` consecutive `BossDef.phases` entries and spawns `partIds` on entry
+ * (every live part of the previous form is swapped out). The boss falls only with its final form's cores.
+ */
+export interface BossFormDef {
+  readonly phaseCount: number;
+  readonly partIds: readonly BossPartId[];
+  readonly label?: string;
+}
+
+/** (d) `surfaceTicks` live → `warningTicks` ripple → `submergedTicks` intangible → `warningTicks` sonar → live. */
+export interface BossPresenceCycleDef {
+  readonly surfaceTicks: number;
+  readonly warningTicks: number;
+  readonly submergedTicks: number;
+}
+
+/** (e) Directional frontal guard arc (`± halfAngleAng` about the part's `poseAngle1024`). */
+export interface BossGuardDef {
+  readonly kind: 'absorb' | 'reflect';
+  readonly halfAngleAng: number;
+  /** `reflect`: minimum ticks between counter shots (rate limited). */
+  readonly cooldownTicks?: number;
+  /** `reflect`: the counter shot (a single bullet; aimed at the shooter). */
+  readonly counterAttack?: EnemyAttackDef;
+}
+
+/** (f) Mine-grappling claw: holds a destructible mine; a player shot that destroys it deals `damageSub` × 3 to the holder. */
+export interface BossGrabOrdnanceDef {
+  readonly attack: EnemyAttackDef;
+  readonly damageSub: number;
+  readonly holdTicks: number;
+  readonly cooldownTicks: number;
+}
+
+/** (f) Part regrowth while the `parentPartId` pump lives. */
+export interface BossRegrowDef {
+  readonly parentPartId: BossPartId;
+  readonly delayTicks: number;
+  /** Respawn HP as a fraction (bps) of the scaled maximum. */
+  readonly hpBps: number;
+}
+
+/** D-084 T3 part-break revenge. */
+export interface OnBreakRevengeDef {
+  readonly minThreatRank?: number;
+  readonly attack: EnemyAttackDef;
+}
+
+/**
+ * (e) Sliding solid blast wall: real bullet cover (non-Rail-Cannon player shots stop; friendly-fire beams are
+ * cut) and a non-lethal push with a guaranteed `SOLID_WALL_CORRIDOR_FX` (48 px) corridor between every wall and
+ * the field edges. Slides at `vxFx` and reverses at its corridor-safe bounds.
+ */
+export interface SolidWallDef {
+  /** Stable left-to-right order key. */
+  readonly id: number;
+  readonly xFx: number;
+  readonly yFx: number;
+  readonly halfWFx: number;
+  readonly halfHFx: number;
+  /** Slide velocity (Fx per tick, signed). */
+  readonly vxFx: number;
+  /** Lifetime in ticks (omitted / 0 = until the phase ends). */
+  readonly durationTicks?: number;
+}
+
+/**
+ * (a) `duel_ai`: deterministic player-reactive rival. `strafe` follows the pilot's position `lagTicks` ago, then
+ * a telegraphed `dash` at the locked line (every `feintEvery`-th dash veers by `feintAngleAng` instead), a
+ * `punishTicks` window taking × `punishDamageMult` damage, then the `crescent` sweep and a `mirrorShots` volley
+ * keyed to the target pilot's `weaponId`.
+ */
+export interface DuelAiDef {
+  readonly strafeSpeedFx: number;
+  readonly lagTicks: number;
+  readonly hoverYFx: number;
+  readonly strafeTicks: number;
+  readonly telegraphTicks: number;
+  readonly dashSpeedFx: number;
+  readonly dashTicks: number;
+  readonly feintEvery: number;
+  readonly feintAngleAng: number;
+  readonly punishTicks: number;
+  readonly punishDamageMult: number;
+  readonly crescent: EnemyAttackDef;
+  readonly mirrorShots: Readonly<Partial<Record<WeaponId, EnemyAttackDef>>>;
 }
 
 export interface BossWindEventDef {
@@ -789,8 +1134,17 @@ export interface BossPhaseDef {
   readonly motion?: BossMotionDef;
   readonly windEvent?: BossWindEventDef;
   readonly tetherAttack?: BossTetherAttackDef;
+  /** (f) Multi-edge tethers, stepped after the legacy single `tetherAttack` (timer index = legacy index + i). */
+  readonly tethers?: readonly BossTetherAttackDef[];
   readonly partShutterCycle?: BossPartShutterCycleDef;
   readonly summons?: readonly BossSummonDef[];
+  /* ---- Boss Rig v2 ---- */
+  /** (a) `duel_ai` drives the root body while this phase is active (`motion` is ignored). */
+  readonly duel?: DuelAiDef;
+  /** (a) Body indices that switch from attached to independent motion on entering this phase. */
+  readonly bodyDetach?: readonly number[];
+  /** (e) Solid blast walls spawned on phase entry. */
+  readonly solidWalls?: readonly SolidWallDef[];
 }
 
 export interface BossEnragePhaseDef extends BossPhaseDef {
@@ -835,6 +1189,63 @@ export interface BossDef {
   readonly timeoutScoreReward: number;
   readonly fullDismantleBonusScore: number;
   readonly phaseAddScoreCap: number;
+  /* ---- Boss Rig v2 (D-080) ---- */
+  /** (a) Bodies `1..3` (body 0 is the root); up to 4 bodies in total. */
+  readonly bodies?: readonly BossBodyDef[];
+  /** (c) Sequential forms; `phases` stay the single concatenated phase table. */
+  readonly forms?: readonly BossFormDef[];
+  /** D-079 Anti-Slop Laws metadata (Topology / Consequence / Axis / Silhouette Shift / 3-Second Identity). */
+  readonly antiSlop?: BossAntiSlopDef;
+}
+
+/* ------------------------------------------------------------------ */
+/* Anti-Slop Laws metadata (D-079; enforced by tests/content/bossUniqueness) */
+/* ------------------------------------------------------------------ */
+
+/** Arena or state effect a destructible part owns (Consequence Law), removed or inverted when it breaks. */
+export type BreakConsequenceKind =
+  | 'shot_block'
+  | 'tether'
+  | 'wind'
+  | 'spotlight'
+  | 'summon'
+  | 'mine_grab'
+  | 'armor_shell'
+  | 'limb_sweep'
+  | 'prism_link'
+  | 'rail_carriage'
+  | 'regrow_pump'
+  | 'breach'
+  | 'wall'
+  | 'guard'
+  | 'chain'
+  | 'ammo_tender'
+  | 'orbiter';
+
+/** How a boss physically transforms its silhouette (Silhouette Shift Law). */
+export type SilhouetteShiftKind = 'detach' | 'turn' | 'burrow' | 'breach' | 'shed_armor' | 'split' | 'collapse' | 'form_swap' | 'fold';
+
+/** Where a boss attacks from (Axis Law): every boss needs >= 2 origins other than `hull_center`. */
+export type AttackOriginKind =
+  | 'hull_center'
+  | 'limb'
+  | 'part'
+  | 'body'
+  | 'arena_hazard'
+  | 'below_player'
+  | 'locked_past_position'
+  | 'summon'
+  | 'tether'
+  | 'wall';
+
+export interface BossAntiSlopDef {
+  /** Unique signature verb tag (Three-Second Identity Law), demonstrated within 3 s of Phase 1. */
+  readonly signature: string;
+  readonly silhouetteShifts: readonly SilhouetteShiftKind[];
+  /** Consequence Law: every destructible part id → the effect(s) it owns. */
+  readonly consequences: Readonly<Partial<Record<BossPartId, readonly BreakConsequenceKind[]>>>;
+  /** Axis Law: declared attack origins (the rig-derived ones are added automatically). */
+  readonly origins: readonly AttackOriginKind[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -880,6 +1291,8 @@ export interface ContentRegistry {
   /** Built-in Classic 10-Stage Arcade Campaign sectors & stage progression order. */
   readonly classicSectors?: Readonly<Record<ClassicSectorId, SectorDef<ClassicSectorId>>>;
   readonly classicSectorOrder?: readonly ClassicSectorId[];
+  /** Boss Trophy Boons (D-083): auto-granted on Full Dismantle into `upgradeMask` bits 9–14. */
+  readonly trophyBoons: Readonly<Record<TrophyBoonId, TrophyBoonDef>>;
 }
 
 export function isClassicSectorId(id: string): id is ClassicSectorId {

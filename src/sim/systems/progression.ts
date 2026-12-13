@@ -4,7 +4,7 @@
  * immediate Core S6 crate offer, Zeppelin crate deferral / vacuum, and the replay-safe
  * `DraftCommand` application. Zero meta-progression.
  */
-import type { ContentRegistry } from '@content/types';
+import type { BossId, ContentRegistry } from '@content/types';
 import type { DraftCommand, RefitSlotKind } from '@content/v07SimTypes';
 import { pushEvent } from '@sim/state/events';
 import type { WorldState } from '@sim/state/world';
@@ -13,6 +13,24 @@ import {
   openImmediateCrateOffer,
   openRefitOffer,
 } from './refitOffer';
+
+/**
+ * Core V2 (D-083): a Full Dismantle auto-grants the boss's Trophy Boon to every pilot still in the sortie — one
+ * `upgradeMask` bit (9..14), no Refit action, no pause and no change to shot damage. Returns the granted bit
+ * (0 when the boss grants none, e.g. a Classic boss).
+ */
+export function grantFullDismantleTrophies(world: WorldState, registry: ContentRegistry, bossId: BossId): number {
+  let granted = 0;
+  for (const def of Object.values(registry.trophyBoons)) {
+    if (!def.sourceBossIds.includes(bossId)) continue;
+    for (const p of world.players) {
+      if (!p.active || p.status === 'SittingOut' || p.status === 'Eliminated') continue;
+      p.upgradeMask |= 1 << def.bit;
+    }
+    granted = def.bit;
+  }
+  return granted;
+}
 
 /** Active campaign's Refit schedule entry for `sectorIndex` (Core 6 / Classic 10), or `null` when none is authored. */
 export function refitScheduleEntryFor(

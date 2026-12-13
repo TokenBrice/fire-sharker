@@ -57,6 +57,7 @@ import {
 import { divTrunc, fxCos, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
 import { stepWorld } from '@sim/step';
 import { clearEvents, getEvents, type SimEvent } from '@sim/state/events';
+import { OVERHAUL_MASK, TROPHY_MASK } from '@sim/state/pilotStats';
 import { ENEMY_DEFAULTS, allocEnemyBullet, allocPlayerShot, freeSlot, type EnemySlot } from '@sim/state/pools';
 import {
   INPUT_BIT,
@@ -1559,6 +1560,25 @@ const NEW_ENEMY_FIELDS = [
 const R1_ENEMY_FIELDS = ['bodyRadiusFx', 'leadInTicks', 'leadInDxFx', 'leadInDyFx', 'emitterFlipMask'] as const;
 /** Refit v2 (schema 7) JAM / MARK fields, appended after the R1 fields. */
 const REFIT_V2_ENEMY_FIELDS = ['jamUntilTick', 'jamScaleBps', 'jamImmuneUntilTick', 'markMask', 'markUntilTick0', 'markUntilTick1'] as const;
+/** Core V2 (schema 8) Boss Rig v2 / stage-mechanic fields, appended after the Refit v2 fields. */
+const CORE_V2_ENEMY_FIELDS = [
+  'bossPresence',
+  'poseAngle1024',
+  'damageOwnerUid',
+  'submergedState',
+  'shieldedByUid',
+  'coneAngle1024',
+  'linkPartnerEnemyUid',
+  'layerOverride',
+  'blocksShots',
+  'trackS',
+  'trackRunaway',
+  'stanceTicks',
+  'lastReflectTick',
+  'grabCooldownTicks',
+  'grabHeldBulletUid',
+] as const;
+const APPENDED_ENEMY_FIELDS = [...NEW_ENEMY_FIELDS, ...R1_ENEMY_FIELDS, ...REFIT_V2_ENEMY_FIELDS, ...CORE_V2_ENEMY_FIELDS];
 
 const ROUNDTRIP_SECTOR = sector(T_ROUNDTRIP, [
   {
@@ -1592,16 +1612,16 @@ function populatedWorld(): WorldState {
 }
 
 describe('Toaplan Level Engine — schema round-trip', () => {
-  it('keeps SIM_SCHEMA_VERSION at 7 (Refit v2) with every Wave 2A field defaulted and registered in the schema', () => {
-    expect(SIM_SCHEMA_VERSION).toBe(7);
+  it('keeps SIM_SCHEMA_VERSION at 8 (Core V2) with every Wave 2A field defaulted and registered in the schema', () => {
+    expect(SIM_SCHEMA_VERSION).toBe(8);
     for (const field of NEW_ENEMY_FIELDS) {
       expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
     }
     for (const field of R1_ENEMY_FIELDS) expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
-    const tail = NEW_ENEMY_FIELDS.length + R1_ENEMY_FIELDS.length + REFIT_V2_ENEMY_FIELDS.length;
-    expect(Object.keys(ENEMY_DEFAULTS).slice(-tail)).toEqual([...NEW_ENEMY_FIELDS, ...R1_ENEMY_FIELDS, ...REFIT_V2_ENEMY_FIELDS]);
+    for (const field of CORE_V2_ENEMY_FIELDS) expect(Object.prototype.hasOwnProperty.call(ENEMY_DEFAULTS, field)).toBe(true);
+    expect(Object.keys(ENEMY_DEFAULTS).slice(-APPENDED_ENEMY_FIELDS.length)).toEqual(APPENDED_ENEMY_FIELDS);
     const world = makeWorld(ROUNDTRIP_REGISTRY, T_ROUNDTRIP);
-    expect(world.schemaVersion).toBe(7);
+    expect(world.schemaVersion).toBe(8);
     expect([world.timeline.segmentScrollPxFx, world.timeline.scrollSpawnCursor]).toEqual([0, 0]);
     expect(world.timeline.formations).toHaveLength(MAX_ACTIVE_FORMATIONS);
     expect(world.timeline.formations.every((slot) => slot.id === 0)).toBe(true);
@@ -1697,7 +1717,7 @@ describe('Toaplan Level Engine — schema round-trip', () => {
     expect(enemyRows.length).toBeGreaterThan(0);
     for (const row of enemyRows) {
       expect(row[1]!.length).toBe(Object.keys(ENEMY_DEFAULTS).length);
-      row[1] = row[1]!.slice(0, row[1]!.length - NEW_ENEMY_FIELDS.length - R1_ENEMY_FIELDS.length - REFIT_V2_ENEMY_FIELDS.length);
+      row[1] = row[1]!.slice(0, row[1]!.length - APPENDED_ENEMY_FIELDS.length);
     }
     const restored = deserializeWorldState(snapshot);
     expect([restored.timeline.segmentScrollPxFx, restored.timeline.scrollSpawnCursor]).toEqual([0, 0]);
@@ -1923,7 +1943,9 @@ describe('Toaplan Level Engine — Classic 10-stage campaign advancement', () =>
     expect(applied.every((c) => c.pilot === 0 && c.action === 'pick_0')).toBe(true);
     expect([world.refitOffer.pickIndex, world.refitOffer.active]).toEqual([9, false]);
     // 5 Overhaul picks (odd stages): family 0 ranks I→III (one Capstone), then family 1 ranks I→II → bits 0..4.
-    expect(world.players[0].upgradeMask).toBe(0b11111);
+    // Every synthetic stage fields the S1 boss, so its Full Dismantle also auto-grants the IRON GRIT Trophy (bit 9).
+    expect(world.players[0].upgradeMask & OVERHAUL_MASK).toBe(0b11111);
+    expect(world.players[0].upgradeMask & TROPHY_MASK).toBe(1 << 9);
     // 4 Module picks (even stages): the first offer leads with an Active, and later card-0 Active picks replace the
     // held Active in place (Refit v2 §5). With the 18-Module pool (balance-v5) three of the four picks are Actives, so the
     // bot ends with 2 distinct Modules and 1 Active.

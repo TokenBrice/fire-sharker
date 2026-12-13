@@ -617,7 +617,8 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     expect(p1.weaponLevel).toBe(3);
     expect(p1.shieldCharges).toBe(p1.combatStats.maxShieldCharges);
     expect(p1.bombs).toBe(p1.combatStats.maxBombs);
-    expect(p1.upgradeMask).toBe(p1UpgradeMask);
+    // Core V2 (D-083): the Full Dismantle above auto-granted the S1 Trophy Boon (Iron Grit, `upgradeMask` bit 9).
+    expect(p1.upgradeMask).toBe(p1UpgradeMask | (1 << 9));
     expect(p1.modules).toEqual(p1Modules);
     // Pure Score is never banked / converted at a hand-off; the clear is recorded for the profile.
     expect(world.economy.score).toBe(scoreBeforeDefeat + expectedScore);

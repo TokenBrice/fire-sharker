@@ -19,6 +19,7 @@ import { SECTOR_9 } from './sectors/sector9';
 import { SECTOR_10 } from './sectors/sector10';
 import { SYSTEM_MODULES } from './systemModules';
 import { THREAT_RANKS } from './threatRanks';
+import { TROPHY_BOONS } from './trophyBoons';
 import type { ContentRegistry, DraftScheduleTables, SectorId } from './types';
 import { WEAPONS } from './weapons';
 import { WEAPON_PLANES } from './weaponPlanes';
@@ -133,6 +134,7 @@ const BASE_CONTENT: Omit<ContentRegistry, 'contentHash'> = {
   sectorOrder: SECTOR_ORDER,
   classicSectors: CLASSIC_SECTORS,
   classicSectorOrder: CLASSIC_SECTOR_ORDER,
+  trophyBoons: TROPHY_BOONS,
 };
 
 export const CONTENT_HASH: number = computeContentHash(BASE_CONTENT);

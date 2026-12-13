@@ -23,6 +23,7 @@ import {
   MAX_HAZARDS,
   MAX_PICKUPS,
   MAX_PLAYER_SHOTS,
+  TICK_NEVER,
 } from '@sim/constants';
 import { fxSegmentHitsCircle, fxWithinRadius, maxInt, minInt } from '@sim/math/fixed';
 
@@ -36,7 +37,14 @@ export type HazardKind =
   | 'swap_shockwave'
   | 'cryo_zone'
   | 'slag_pool'
-  | 'mortar_zone';
+  | 'mortar_zone'
+  /* ---- Core V2 stage mechanics (schema 8) ---- */
+  | 'slag_jet'
+  | 'lightning_column'
+  | 'vortex_field'
+  | 'searchlight_cone'
+  | 'solid_wall'
+  | 'trench_wall';
 export type ExplosionSize = 'small' | 'medium' | 'large';
 export type HitSource =
   | 'none'
@@ -87,6 +95,20 @@ export interface EnemyBulletSlot {
   /** v0.8 R2: emitter offset from `sourceEnemyUid` preserved by `syncBoundBossBeams` (Q24.8, 0 = hull centre). */
   bindOffsetXFx: number;
   bindOffsetYFx: number;
+  /* ---- Core V2 stage mechanics & Boss Rig v2 (schema 8) ---- */
+  /** Muzzle the round left from (Q24.8); a returning round flies back to it. */
+  spawnXFx: number;
+  spawnYFx: number;
+  /** Returning ordnance: flies back toward its muzzle from this age (0 = never). */
+  returnAfterTicks: number;
+  /** Chain-detonation splash radius (Q24.8; 0 = none). */
+  chainRadiusFx: number;
+  /** Friendly fire: an active beam damages every boss part it crosses (credited to the nearest pilot). */
+  friendlyFire: boolean;
+  /** Boss part holding this round in a claw (-1 = none). */
+  heldByEnemyUid: number;
+  /** SubHp dealt to the holder when the held round detonates. */
+  grabDamageSub: number;
 }
 
 export interface PlayerShotSlot {
@@ -277,6 +299,37 @@ export interface EnemySlot {
   markMask: number;
   markUntilTick0: number;
   markUntilTick1: number;
+  /* ---- Core V2 cross-lane contract (schema 8) ---- */
+  /** `bossPresence`: 0 = live, 1 = hidden, 2 = warning (ripple / sonar telegraph), 3 = submerged. */
+  bossPresence: 0 | 1 | 2 | 3;
+  /** Facing / joint angle (Angle1024, 0..1023) for articulated parts and bodies. */
+  poseAngle1024: number;
+  /** `damageOwnerUid`: -1 = self. */
+  damageOwnerUid: number;
+  /** Breach cycle: 0 = surfaced, 1 = submerged, 2 = surfacing telegraph. */
+  submergedState: 0 | 1 | 2;
+  /** Shield Relay projector uid (-1 = none). */
+  shieldedByUid: number;
+  /** Searchlight sweep angle (Angle1024, measured from straight down). */
+  coneAngle1024: number;
+  /* ---- Core V2 sim-private rig / mechanic state ---- */
+  /** Linked Fence partner uid (-1 = none; re-resolved every tick). */
+  linkPartnerEnemyUid: number;
+  /** Altitude override (`null` = use `layer`). */
+  layerOverride: AltitudeLayer | null;
+  /** Stops every non-Rail-Cannon player shot here. */
+  blocksShots: boolean;
+  /** `track_path` arc length along the rail polyline (Q24.8). */
+  trackS: number;
+  /** `track_path` car uncoupled from a broken parent: it runs away and escapes the field. */
+  trackRunaway: boolean;
+  /** Directional stance ticks remaining (0 = closed). */
+  stanceTicks: number;
+  /** Tick of the last reflector / guard counter shot. */
+  lastReflectTick: number;
+  /** Grab-ordnance claw: cooldown ticks remaining, and the uid of the round it holds (-1 = none). */
+  grabCooldownTicks: number;
+  grabHeldBulletUid: number;
 }
 
 export interface PickupSlot {
@@ -311,6 +364,15 @@ export interface HazardSlot {
   shape: HazardShape;
   halfWFx: number;
   halfHFx: number;
+  /* ---- Core V2 stage hazards (schema 8) ---- */
+  /** Direction (Angle1024): searchlight cone centre, column / jet axis. */
+  angleAng: number;
+  /** Magnitude: vortex pull (Fx/t), searchlight sweep rate (Angle1024/t). */
+  forceFx: number;
+  /** `solid_wall' slide velocity (Fx per tick, signed; reversed at the corridor-safe bounds). */
+  vx: number;
+  /** Owning enemy uid (-1 = stage-authored). */
+  ownerUid: number;
 }
 
 /**
@@ -379,6 +441,13 @@ export const ENEMY_BULLET_DEFAULTS = {
   secondarySourceEnemyUid: -1,
   bindOffsetXFx: 0,
   bindOffsetYFx: 0,
+  spawnXFx: 0,
+  spawnYFx: 0,
+  returnAfterTicks: 0,
+  chainRadiusFx: 0,
+  friendlyFire: false,
+  heldByEnemyUid: -1,
+  grabDamageSub: 0,
 } as const satisfies Record<keyof EnemyBulletSlot, unknown>;
 
 export const PLAYER_SHOT_DEFAULTS = {
@@ -499,6 +568,21 @@ export const ENEMY_DEFAULTS = {
   markMask: 0,
   markUntilTick0: 0,
   markUntilTick1: 0,
+  bossPresence: 0,
+  poseAngle1024: 0,
+  damageOwnerUid: -1,
+  submergedState: 0,
+  shieldedByUid: -1,
+  coneAngle1024: 256,
+  linkPartnerEnemyUid: -1,
+  layerOverride: null,
+  blocksShots: false,
+  trackS: 0,
+  trackRunaway: false,
+  stanceTicks: 0,
+  lastReflectTick: TICK_NEVER,
+  grabCooldownTicks: 0,
+  grabHeldBulletUid: -1,
 } as const satisfies Record<keyof EnemySlot, unknown>;
 
 export const PICKUP_DEFAULTS = {
@@ -531,6 +615,10 @@ export const HAZARD_DEFAULTS = {
   shape: 'circle',
   halfWFx: 0,
   halfHFx: 0,
+  angleAng: 256,
+  forceFx: 0,
+  vx: 0,
+  ownerUid: -1,
 } as const satisfies Record<keyof HazardSlot, unknown>;
 
 export interface SimPools {
@@ -639,6 +727,20 @@ export function claimSlowField(fields: readonly SlowFieldSlot[]): SlowFieldSlot 
   const slot = at(fields, index);
   resetSlot(slot, SLOW_FIELD_TABLE);
   return slot;
+}
+
+/* ------------------------------------------------------------------ */
+/* Core V2 read-only predicates (render-safe)                          */
+/* ------------------------------------------------------------------ */
+
+/** Intangible: hidden or submerged boss parts and submerged (breach-cycle) units never collide, absorb shots or fire. */
+export function enemyIntangible(e: Readonly<EnemySlot>): boolean {
+  return e.bossPresence === 1 || e.bossPresence === 3 || e.submergedState === 1;
+}
+
+/** Altitude the unit currently fights on (`layerOverride` wins; a submerged unit is on none). */
+export function enemyOnAirLayer(e: Readonly<EnemySlot>): boolean {
+  return !enemyIntangible(e) && (e.layerOverride ?? e.layer) === 'air';
 }
 
 /* ------------------------------------------------------------------ */

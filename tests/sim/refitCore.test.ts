@@ -519,12 +519,12 @@ describe.each(CONTEXTS)('Refit v2 context helpers (%s context)', (_label, makeCt
 /* Schema v7                                                           */
 /* ------------------------------------------------------------------ */
 
-describe('Refit v2 sim schema v7', () => {
-  it('bumps both schema versions to 7 with inert defaults', () => {
-    expect(SIM_SCHEMA_VERSION).toBe(7);
-    expect(V07_SIM_SCHEMA_VERSION).toBe(7);
+describe('Refit v2 sim schema v8 (Core V2)', () => {
+  it('bumps both schema versions to 8 with inert defaults', () => {
+    expect(SIM_SCHEMA_VERSION).toBe(8);
+    expect(V07_SIM_SCHEMA_VERSION).toBe(8);
     const world = makeWorld();
-    expect(world.schemaVersion).toBe(7);
+    expect(world.schemaVersion).toBe(8);
     const p = world.players[0];
     expect(p.overhaulRegs).toEqual(new Array(OVERHAUL_REG_COUNT).fill(0));
     expect([p.echoTicks, p.stasisGauge, p.stasisActive, p.wingmanActive, p.wingmanEnemyId, p.hijackCooldownTicks]).toEqual([0, 0, false, false, '', 0]);
