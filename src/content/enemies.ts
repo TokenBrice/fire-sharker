@@ -2,12 +2,21 @@
 //
 // `armorBps` is the fraction of incoming damage absorbed (2_000 = 20%).
 // Every enemy bullet travels at one of the three canonical enemy bullet speeds.
+//
+// Core V2 Wave 0: per-sector Core enemy tables live in `enemies/coreS7.ts` … `enemies/coreS10.ts` and are spread into
+// `BASE_ENEMIES` below in sector order, so the Wave 2–3 sector lanes never share a file. The pre-v0.8 entries stay in
+// THIS file on purpose: `tools/simsize/enemyHitGeometry.mjs` regex-scrapes every entry's `hitboxRadiusFx` from the
+// `enemies.ts` text (2-space key indent, `id:` first) and 17 `ENEMY_ART_GEOMETRY` rows depend on those authored radii.
 import {
   ENEMY_BULLET_FAST_FX,
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../sim/constants';
 import { ENEMY_ART_GEOMETRY } from './enemyHitGeometry';
+import { CORE_S7_ENEMIES } from './enemies/coreS7';
+import { CORE_S8_ENEMIES } from './enemies/coreS8';
+import { CORE_S9_ENEMIES } from './enemies/coreS9';
+import { CORE_S10_ENEMIES } from './enemies/coreS10';
 import type { DestructibleOrdnanceDef, EnemyDef, EnemyId, OrdnanceKind } from './types';
 
 /** Pre-v0.8 authored stats; `hitboxRadiusFx` is the body-contact radius (v0.8 D5). See `ENEMIES` below. */
@@ -602,6 +611,12 @@ const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
         bulletCount: 2, spreadAng: 48, bulletRadiusFx: 384, grazeEligible: true },
     ],
   },
+
+  /* --------------- Core V2 per-sector tables (S7–S10; the Wave 2 lanes fill these) --------------- */
+  ...CORE_S7_ENEMIES,
+  ...CORE_S8_ENEMIES,
+  ...CORE_S9_ENEMIES,
+  ...CORE_S10_ENEMIES,
 };
 
 /**

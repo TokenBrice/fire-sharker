@@ -12,18 +12,16 @@
 //   S9 Aegis Monolith:    29,600 HP (2 x 8,800 cores + 4 x 3,000)         -> bomb cap 103,600 SubHp
 //
 // Core V2 Wave 0 (D-079/D-080): the ten Core bosses live in per-sector modules so the Wave 2–3 sector lanes
-// never share a file — `bosses/coreS1toS6.ts` (S1–S6) and `bosses/coreS7.ts` … `bosses/coreS10.ts`. This barrel is
+// never share a file — `bosses/coreS1.ts` … `bosses/coreS10.ts`, one per sector. This barrel is
 // the single `BASE_CONTENT.bosses` binding (key order and values are identical to the pre-split table).
 import type { BossDef, BossId } from './types';
 import { CLASSIC_BOSSES } from './classic/classicBosses';
-import {
-  BOSS_S1_COLOSSUS,
-  BOSS_S2_DREADNOUGHT,
-  BOSS_S3_RAIL_FORTRESS,
-  BOSS_S4_TWIN_LEVIATHAN,
-  BOSS_S5_CRYO_CARRIER,
-  BOSS_S6_OTAKEBI,
-} from './bosses/coreS1toS6';
+import { BOSS_S1_COLOSSUS } from './bosses/coreS1';
+import { BOSS_S2_DREADNOUGHT } from './bosses/coreS2';
+import { BOSS_S3_RAIL_FORTRESS } from './bosses/coreS3';
+import { BOSS_S4_TWIN_LEVIATHAN } from './bosses/coreS4';
+import { BOSS_S5_CRYO_CARRIER } from './bosses/coreS5';
+import { BOSS_S6_OTAKEBI } from './bosses/coreS6';
 import { BOSS_S7_MAGMA_BEHEMOTH } from './bosses/coreS7';
 import { BOSS_S8_STORM_KRAKEN } from './bosses/coreS8';
 import { BOSS_S9_AEGIS_MONOLITH } from './bosses/coreS9';
