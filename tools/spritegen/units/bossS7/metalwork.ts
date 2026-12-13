@@ -13,6 +13,7 @@ export type Side = typeof sides[number];
 export const flank = (s: Side, p: P2[]) => s < 0 ? mirrorX(p) : p;
 export const mat = (mat: string, bias = 0) => ({ mat, bias });
 export const iron = 'citadel_iron', gold = 'brass_bronze', heat = 'core_amber', ice = 'jets_cyan';
+export const gunmetal = 'crane_gunmetal', weatheredSteel = 'navy_grey', crimsonOxide = 'livery_red';
 export const spec = (w: number, h: number, ax = w >> 1, ay = h >> 1): RenderSpec => ({
   w, h, ax, ay, oblique: O, coverage: 6, contrast: 'punchy', edgeStep: 0.95, maxColours: 16,
   noCrease: [heat, ice],
@@ -52,46 +53,138 @@ export interface Livery {
   signal: string;
   facets: number;
 }
-export type Battery = 'mortar' | 'broadside' | 'lance' | 'shield' | 'twin' | 'trident' | 'sceptre';
 
+export type Battery = 'mortar' | 'broadside' | 'lance' | 'shield' | 'twin' | 'sovereign_twin' | 'sovereign_lance';
+
+/**
+ * Livery-matched boss turret batteries for Core S7–S10:
+ *  - S7 `mortar`: oxide/copper octagonal turret housing + dark gunmetal twin mortar barrels
+ *  - S8 `broadside` / `lance`: storm-navy turret housing + weathered steel barrels + brass muzzle rings
+ *  - S9 `shield` / `twin`: crane-gunmetal bastion housing + ochre armored cap + weathered steel barrels
+ *  - S10 `sovereign_twin` / `sovereign_lance`: angular octagonal crimson-oxide body + pointed pentagon
+ *    armored cowl along the aim vector, 1 px gold rim & muzzle rings, and dark crane-gunmetal barrels
+ *    (twin r=2.4 with >=2 px dark gap forward; single r=3.6 with 4x6 muzzle brake aft).
+ */
 export function battery(kind: Battery, side: Side, colors: Livery): Mesh {
-  const { paint, trim, signal } = colors;
+  const { trim, signal } = colors;
+  const isS10 = kind === 'sovereign_twin' || kind === 'sovereign_lance';
+  const isS9 = kind === 'shield' || kind === 'twin';
+  const isS8 = kind === 'broadside' || kind === 'lance';
+
+  if (isS10) {
+    const m: Mesh = [];
+    // Low iron barbette ring under the angular octagonal crimson-oxide turret body.
+    m.push(...prism(ngon(0, 0, 11.5, 11.5, 8, Math.PI / 8), 0, 2.2, { mat: iron, bias: -1, topScale: 0.92 }));
+    // Angular octagonal crimson-oxide body with 1 px gold rim along its beveled side skirt.
+    m.push(...prism(ngon(0, -1, 11.2, 10.6, 8, Math.PI / 8), 2.2, 7.2, {
+      mat: crimsonOxide, bias: 0, topScale: [0.84, 0.80], sideMat: mat(gold, 0),
+    }));
+    // Pointed pentagon armored cowl oriented along the +Y aim vector (south at d=08).
+    const cowl: P2[] = [[0, 14.5], [7.8, 5.5], [6.4, -6.5], [-6.4, -6.5], [-7.8, 5.5]];
+    m.push(...prism(cowl, 6.2, 9.2, {
+      mat: crimsonOxide, bias: 0, topScale: [0.80, 0.82], sideMat: mat(iron, -1),
+    }));
+    // Thin 1 px gold dorsal trim rib & side sensor boss (restrained gold trim only).
+    m.push(...box(-5.2, -5.2, 5.2, -3.6, 9.2, 9.8, mat(gold, 0)));
+    m.push(...box(side * 4.5 - 1.5, -2.5, side * 4.5 + 1.5, 1.5, 9.2, 10.2, mat(gunmetal, 1)));
+
+    if (kind === 'sovereign_twin') {
+      // Twin heavy dark crane-gunmetal barrels: radius 2.4, centers at ±4.4 => 4.0 px dark gap (> 2 px at all angles).
+      m.push(...box(-1.6, 5, 1.6, 15, 2.5, 5.0, mat(iron, -2)));
+      for (const bx of [-4.4, 4.4]) {
+        const tip = 29;
+        m.push(...lathe([[7, 2.9], [12, 2.8], [13.5, 2.4], [tip, 2.4]], 12, {
+          mat: gunmetal, cx: bx, cz: 5.2, rz: 0.88, bias: 1,
+        }));
+        // 1 px gold muzzle ring near barrel tip.
+        m.push(...lathe([[tip - 3.6, 2.85], [tip - 1.4, 2.85], [tip - 0.6, 2.4]], 10, {
+          mat: gold, cx: bx, cz: 5.2, bias: 0,
+        }));
+      }
+    } else {
+      // Single heavy lance barrel (radius 3.6) with a 4x6 muzzle brake and 1 px gold muzzle ring.
+      const tip = 30;
+      m.push(...lathe([[6, 4.1], [12, 4.0], [14, 3.6], [tip - 5, 3.6]], 14, {
+        mat: gunmetal, cx: 0, cz: 5.4, rz: 0.88, bias: 1,
+      }));
+      // Recessed warm energy rail strip down barrel center.
+      m.push(...box(-1.0, 12, 1.0, tip - 6, 8.6, 9.2, mat(heat, 1)));
+      // 1 px gold collar ring before the muzzle brake.
+      m.push(...lathe([[tip - 6.5, 4.1], [tip - 4.8, 4.1]], 12, {
+        mat: gold, cx: 0, cz: 5.4, bias: 0,
+      }));
+      // 4x6 armored muzzle brake (two heavy side cheeks + top/bottom baffle plates).
+      m.push(...box(-4.4, tip - 5, 4.4, tip + 1, 2.6, 8.2, { mat: gunmetal, bias: 1, topScale: 0.88 }));
+      m.push(...box(-2.0, tip - 4, 2.0, tip + 1.2, 8.0, 8.7, mat(iron, -2)));
+      m.push(...box(-4.4, tip - 1.4, 4.4, tip + 0.6, 8.0, 8.6, mat(gold, 0)));
+    }
+    return m;
+  }
+
+  // S7, S8, S9 livery-matched batteries (zero bleached naval_steel!).
   const wide = kind === 'shield' || kind === 'mortar';
-  const r = wide ? 12 : 10.5;
-  const m = prism(ngon(0, 0, r, r, 20), 0, 2, { mat: iron, topScale: 0.9 });
-  const plate = kind === 'trident' || kind === 'sceptre' ? gold : 'naval_steel';
-  const shape = kind === 'shield' ? ngon(0, 0, 12, 11, 8, Math.PI / 8)
-    : kind === 'sceptre' ? [[0, -12], [9, -5], [7, 8], [-7, 8], [-9, -5]] as P2[]
-    : octo(1 - r, -10, r - 1, 8, kind === 'broadside' ? 2 : 4);
-  m.push(...prism(shape, 2, 7, { mat: plate, topScale: [0.82, 0.77], sideMat: mat(trim) }));
-  m.push(...box(-6, -6, 6, -3.5, 7, 7.5, mat(paint)));
-  m.push(...box(4 * side - 2, -3, 4 * side + 2, 1, 7, 8.5, mat(trim, 1)));
+  const r = wide ? 12.0 : 10.8;
+  const m = prism(ngon(0, 0, r, r, 16), 0, 2.2, { mat: iron, bias: -1, topScale: 0.92 });
+
+  // Housing & barrel materials matched to each boss's livery (and keeping machine color counts <= 32).
+  const housingMat = isS8 ? 'navy_hull' : isS9 ? gunmetal : 'crane_oxide';
+  const housingBias = isS8 ? 1 : isS9 ? 0 : 1;
+  const capMat = isS9 ? 'livery_ochre' : isS8 ? weatheredSteel : 'crane_oxide';
+  const capBias = isS9 ? 0 : isS8 ? 0 : 1;
+  const barrelMat = isS8 ? weatheredSteel : gunmetal;
+  const barrelBias = isS8 ? 0 : 1;
+  const muzzleMat = isS8 ? gold : isS9 ? 'livery_ochre' : 'crane_oxide';
+  const muzzleBias = isS8 ? 0 : isS9 ? 0 : 1;
+
+  const shape = kind === 'shield'
+    ? ngon(0, 0, 12.2, 11.2, 8, Math.PI / 8)
+    : kind === 'mortar'
+      ? ngon(0, -0.5, 12.0, 11.0, 8, Math.PI / 8)
+      : octo(1 - r, -10.5, r - 1, 8.5, kind === 'broadside' ? 2.5 : 4.0);
+
+  m.push(...prism(shape, 2.2, 7.2, {
+    mat: housingMat, bias: housingBias, topScale: [0.84, 0.78], sideMat: mat(iron, -1),
+  }));
+  // Raised armored glacis cap & rangefinder boss.
+  m.push(...box(-6.2, -6.2, 6.2, 2.4, 7.2, 8.5, { mat: capMat, bias: capBias, topScale: 0.84 }));
+  m.push(...box(side * 4.2 - 2.0, -3.5, side * 4.2 + 2.0, 0.8, 8.2, 9.4, mat(trim, 0)));
+
   if (kind === 'shield') {
-    // Bright shield vanes remain visible outside the armoured fairing.
-    m.push(...box(-6, -6, 6, -3, 7.5, 8, mat(ice, 1)));
-    for (const s of sides) m.push(...prism(octo(s * 11 - 3, -7, s * 11 + 3, 9, 2), 1, 8,
-      { mat: trim, topScale: [0.68, 0.75] }), ...box(s * 11 - 1.5, -5, s * 11 + 1.5, 6, 8, 8.4, mat(ice)));
+    // S9 sliding pod side emitter vanes (ochre armored cheeks + cyan shield coils).
+    m.push(...box(-5.5, -5.8, 5.5, -3.2, 8.5, 9.1, mat(ice, 0)));
+    for (const s of sides) {
+      m.push(...prism(octo(s * 11 - 3, -7, s * 11 + 3, 9, 2), 1.5, 8.2, {
+        mat: 'livery_ochre', bias: 0, topScale: [0.70, 0.76], sideMat: mat(iron, -1),
+      }));
+      m.push(...box(s * 11 - 1.4, -5, s * 11 + 1.4, 6, 8.2, 8.7, mat(ice, 0)));
+    }
   }
-  const barrels = kind === 'trident' || kind === 'broadside' ? [-4.8, 0, 4.8]
-    : kind === 'twin' || kind === 'shield' || kind === 'mortar' ? [-3.6, 3.6] : [0];
-  const radius = barrels.length === 1 ? 3.6 : kind === 'mortar' ? 2.8 : barrels.length === 3 ? 1.65 : 2.15;
+
+  const barrels = kind === 'broadside' ? [-4.8, 0, 4.8]
+    : kind === 'twin' || kind === 'shield' || kind === 'mortar' ? [-3.8, 3.8] : [0];
+  const radius = barrels.length === 1 ? 3.5 : kind === 'mortar' ? 2.75 : barrels.length === 3 ? 1.7 : 2.25;
   for (const bx of barrels) {
-    const tip = (kind === 'trident' && bx === 0) || kind === 'sceptre' ? 30 : kind === 'mortar' ? 25 : 27;
-    m.push(...lathe([[5, radius * 1.2], [10, radius * 1.2], [12, radius], [tip, radius]], 12,
-      { mat: plate, cx: bx, cz: 5, rz: 0.86, bias: 1 }));
-    m.push(...lathe([[tip - 4, radius * 1.25], [tip - 1, radius * 1.25], [tip, radius]], 10,
-      { mat: trim, cx: bx, cz: 5, bias: 1 }));
-    if (barrels.length === 1) m.push(...box(-1, 8, 1, tip - 4, 8, 9, mat(signal, 1)));
+    const tip = kind === 'lance' ? 29 : kind === 'mortar' ? 26 : 27.5;
+    m.push(...lathe([[5.5, radius * 1.2], [10.5, radius * 1.18], [12.5, radius], [tip, radius]], 12, {
+      mat: barrelMat, cx: bx, cz: 5.2, rz: 0.86, bias: barrelBias,
+    }));
+    m.push(...lathe([[tip - 3.8, radius * 1.24], [tip - 1.2, radius * 1.24], [tip, radius]], 10, {
+      mat: muzzleMat, cx: bx, cz: 5.2, bias: muzzleBias,
+    }));
+    if (barrels.length === 1) {
+      m.push(...box(-1.0, 9, 1.0, tip - 5, 8.2, 9.0, mat(signal, 0)));
+    }
   }
-  m.push(...box(-6, 2, 6, 7, 6, 8, { mat: plate, bias: 1, topScale: 0.8 }));
+  // Armored mantlet fairing over barrel roots.
+  m.push(...box(-6.4, 2.5, 6.4, 7.6, 6.2, 8.6, { mat: capMat, bias: capBias, topScale: 0.82 }));
   return m;
 }
 
-export const gunSpec = { ...spec(68, 68, 34, 36), noCrease: [heat, ice, 'naval_steel', gold] };
+export const gunSpec: RenderSpec = { ...spec(68, 68, 34, 36), noCrease: [heat, ice] };
+
 export function direction(mesh: Mesh, d: number) {
   const f = render(rotZ(mesh, (d - 8) * Math.PI / 8), gunSpec);
-  // When the barrels are parallel to the key, the raster outline wraps both long
-  // edges of each diagonal. Carry a one-pixel reflected highlight down the west rail.
+  // Preserve diagonal barrel edges parallel to the key light without breaking the shadow-side outline.
   if (d === 6 || d === 14) {
     const { w, h, rgba } = f;
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 2; x++) {
@@ -99,7 +192,7 @@ export function direction(mesh: Mesh, d: number) {
       const i = (y * w + x) * 4;
       if (Math.max(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!) > 76) continue;
       for (let j = i + 4; j <= i + 12 && rgba[j + 3]; j += 4) {
-        if (Math.max(rgba[j]!, rgba[j + 1]!, rgba[j + 2]!) < 120) continue;
+        if (Math.max(rgba[j]!, rgba[j + 1]!, rgba[j + 2]!) < 110) continue;
         rgba.copyWithin(i, j, j + 4);
         break;
       }
