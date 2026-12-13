@@ -4568,7 +4568,7 @@ export class PixiRenderer {
         sh.alpha = AIR_SHADOW_ALPHA * o.alpha;
         continue;
       }
-      if (layer === 'under' && this.dreadnoughtWake.draw(resolved.id, pool, bx, by, o.alpha, alpha)) continue;
+      if (layer === 'under' && Math.abs(resolved.rotation) < 1e-4 && this.dreadnoughtWake.draw(resolved.id, pool, bx, by, o.alpha, alpha)) continue;
       const s = this.place(pool, atlas, resolved.id, bx + o.x, by + o.y);
       if (sx !== 1 || sy !== 1) s.scale.set(s.scale.x * sx, s.scale.y * sy);
       s.rotation = resolved.rotation;
@@ -4674,9 +4674,26 @@ export class PixiRenderer {
           if (anim.mirrorX) s.scale.x = -s.scale.x;
         }
 
+        const rootAng1024 = bossV8.bodyAng1024?.[0] ?? 0;
+        const rootRot = rootAng1024 !== 0 ? (rootAng1024 / 1024) * Math.PI * 2 : 0;
+        const cosRoot = rootRot !== 0 ? Math.cos(rootRot) : 1;
+        const sinRoot = rootRot !== 0 ? Math.sin(rootRot) : 0;
+        let hasOverlayShadow = false;
+        if (rootRot !== 0) {
+          for (let i = 0; i < overlay.length; i++) {
+            if (overlay[i]!.layer === 'shadow') {
+              hasOverlayShadow = true;
+              break;
+            }
+          }
+        }
+
         // 2. Main hull (skipped when hidden/submerged via `bossPresence === 1 | 3`)
         if (!hullHiddenOrSubmerged && atlas.has(spec.hullSpriteId)) {
-          this.place(pool, atlas, spec.hullSpriteId, bx + spec.hullOffsetX, by + spec.hullOffsetY);
+          const hx = rootRot !== 0 ? spec.hullOffsetX * cosRoot - spec.hullOffsetY * sinRoot : spec.hullOffsetX;
+          const hy = rootRot !== 0 ? spec.hullOffsetX * sinRoot + spec.hullOffsetY * cosRoot : spec.hullOffsetY;
+          const hullSpr = this.place(pool, atlas, spec.hullSpriteId, bx + hx, by + hy);
+          if (rootRot !== 0) hullSpr.rotation = rootRot;
         }
 
         // 3. Non-overlapping shadow silhouette pieces (ground -> L1 contactShadowPool; air -> L2b_AirShadows)
@@ -4684,6 +4701,7 @@ export class PixiRenderer {
           const sp = spec.shadowParts[i]!;
           let sx = bx + sp.offsetX;
           let sy = by + sp.offsetY;
+          let rotateShadow = false;
           if (sp.partId !== undefined) {
             const boundPart = parts.get(sp.partId);
             if (!boundPart) continue;
@@ -4691,8 +4709,14 @@ export class PixiRenderer {
             if (bp === 1 || bp === 3) continue;
             sx = bx + (boundPart.x - boss.x) / FX_SCALE;
             sy = by + (boundPart.y - boss.y) / FX_SCALE;
-          } else if (hullHiddenOrSubmerged) {
-            continue;
+          } else {
+            if (hullHiddenOrSubmerged) continue;
+            if (rootRot !== 0) {
+              if (hasOverlayShadow) continue;
+              sx = bx + (sp.offsetX * cosRoot - sp.offsetY * sinRoot);
+              sy = by + (sp.offsetX * sinRoot + sp.offsetY * cosRoot);
+              rotateShadow = true;
+            }
           }
           const t = this.shadowTexture(sp.spriteId);
           if (!t) continue;
@@ -4701,6 +4725,7 @@ export class PixiRenderer {
           const entry = atlas.has(sp.spriteId) ? atlas.entry(sp.spriteId) : null;
           sh.anchor.set(entry?.anchorX ?? 0.5, entry?.anchorY ?? 0.5);
           sh.scale.set(sp.mirrorX ? -sc : sc, sc);
+          if (rotateShadow) sh.rotation = rootRot;
           const dx = sp.shadowDx ?? defaultShadowDx;
           const dy = sp.shadowDy ?? defaultShadowDy;
           sh.position.set(
@@ -4741,8 +4766,11 @@ export class PixiRenderer {
             const scar = spec.scarLayers[i]!;
             const scarId = scar.tierSprites[tierIdx];
             if (!atlas.has(scarId)) continue;
-            const s = this.place(pool, atlas, scarId, bx + scar.offsetX, by + scar.offsetY);
+            const scx = rootRot !== 0 ? scar.offsetX * cosRoot - scar.offsetY * sinRoot : scar.offsetX;
+            const scy = rootRot !== 0 ? scar.offsetX * sinRoot + scar.offsetY * cosRoot : scar.offsetY;
+            const s = this.place(pool, atlas, scarId, bx + scx, by + scy);
             if (scar.mirrorX) s.scale.x = -s.scale.x;
+            if (rootRot !== 0) s.rotation = rootRot;
           }
         }
         this.drawBossOverlay(overlay, 'over', pool, shadowPool, atlas, bx, by, 1, flashPool);
@@ -4793,7 +4821,7 @@ export class PixiRenderer {
                 partSpec.liveSpriteId,
                 tx + rec.x,
                 ty + rec.y,
-                aims ? turretBarrelRotation(this.aimX - tx, this.aimY - ty) : 0,
+                aims ? turretBarrelRotation(this.aimX - tx, this.aimY - ty) : rootRot,
               );
               const s = placed.s;
               if (isShuttered) {
@@ -4841,8 +4869,14 @@ export class PixiRenderer {
             }
           } else {
             const last = this.lastBossPartOffsets.get(partSpec.partId);
-            const tx = bx + (last ? last.dx : partSpec.offsetX);
-            const ty = by + (last ? last.dy : partSpec.offsetY);
+            const wx = rootRot !== 0
+              ? partSpec.offsetX * cosRoot - partSpec.offsetY * sinRoot
+              : (last ? last.dx : partSpec.offsetX);
+            const wy = rootRot !== 0
+              ? partSpec.offsetX * sinRoot + partSpec.offsetY * cosRoot
+              : (last ? last.dy : partSpec.offsetY);
+            const tx = bx + wx;
+            const ty = by + wy;
             let activationPhase = partSpec.activeFromPhase;
             if (activationPhase === undefined && contentBossDef !== undefined) {
               for (let j = 0; j < contentBossDef.parts.length; j++) {
@@ -4854,7 +4888,8 @@ export class PixiRenderer {
               }
             }
             if (!partSpec.hideWhenWrecked && (activationPhase ?? 0) <= boss.phaseIndex && atlas.has(partSpec.wreckedSpriteId)) {
-              this.place(pool, atlas, partSpec.wreckedSpriteId, tx, ty);
+              const wr = this.place(pool, atlas, partSpec.wreckedSpriteId, tx, ty);
+              if (rootRot !== 0) wr.rotation = rootRot;
             }
           }
         }
@@ -4907,11 +4942,13 @@ export class PixiRenderer {
             coreFlashId = coreSpec.lockedSpriteId;
             if (atlas.has(coreFlashId)) {
               coreSprite = this.place(pool, atlas, coreFlashId, coreX, coreY);
+              if (rootRot !== 0) coreSprite.rotation = rootRot;
             }
           } else if (openT < 0.99) {
             coreFlashId = coreSpec.baySpriteId;
             if (atlas.has(coreFlashId)) {
               coreSprite = this.place(pool, atlas, coreFlashId, coreX, coreY);
+              if (rootRot !== 0) coreSprite.rotation = rootRot;
               if (coreAlive) {
                 const coreEntry = atlas.entry(coreFlashId);
                 const glow = pool.next(coreEntry.emissiveTexture ?? coreEntry.texture);
@@ -4919,6 +4956,7 @@ export class PixiRenderer {
                 glow.anchor.set(coreEntry.anchorX, coreEntry.anchorY);
                 glow.scale.set(coreSc, coreSc);
                 glow.position.copyFrom(coreSprite.position);
+                if (rootRot !== 0) glow.rotation = rootRot;
                 glow.blendMode = 'add';
                 glow.alpha = (0.22 + 0.34 * pulse) * Math.min(1, openT * 1.4);
               }
@@ -4951,10 +4989,12 @@ export class PixiRenderer {
               const leftDoor = pool.next(leftSub);
               leftDoor.anchor.set(0.5, 0.5);
               leftDoor.scale.set(leftScale, leftScale);
+              const leftLocalDx = -shutterSpec.pocketHalfWPx + (leftVisibleW * leftScale) / (2 * RENDER_SCALE);
               leftDoor.position.set(
-                Math.round((coreX - shutterSpec.pocketHalfWPx) * RENDER_SCALE + (leftVisibleW * leftScale) / 2),
-                Math.round(coreY * RENDER_SCALE),
+                Math.round((coreX + leftLocalDx * cosRoot) * RENDER_SCALE),
+                Math.round((coreY + leftLocalDx * sinRoot) * RENDER_SCALE),
               );
+              if (rootRot !== 0) leftDoor.rotation = rootRot;
 
               const rightFrame = rightEntry.texture.frame;
               const rightScale = RENDER_SCALE / this.spritePixelScale(shutterSpec.rightSpriteId);
@@ -4969,21 +5009,25 @@ export class PixiRenderer {
               const rightDoor = pool.next(rightSub);
               rightDoor.anchor.set(0.5, 0.5);
               rightDoor.scale.set(rightScale, rightScale);
+              const rightLocalDx = shutterSpec.pocketHalfWPx - (rightVisibleW * rightScale) / (2 * RENDER_SCALE);
               rightDoor.position.set(
-                Math.round((coreX + shutterSpec.pocketHalfWPx) * RENDER_SCALE - (rightVisibleW * rightScale) / 2),
-                Math.round(coreY * RENDER_SCALE),
+                Math.round((coreX + rightLocalDx * cosRoot) * RENDER_SCALE),
+                Math.round((coreY + rightLocalDx * sinRoot) * RENDER_SCALE),
               );
+              if (rootRot !== 0) rightDoor.rotation = rootRot;
             }
           } else if (coreAlive) {
             coreFlashId = coreSpec.exposedSpriteId;
             if (atlas.has(coreFlashId)) {
               coreSprite = this.place(pool, atlas, coreFlashId, coreX, coreY);
+              if (rootRot !== 0) coreSprite.rotation = rootRot;
               const coreEntry = atlas.entry(coreFlashId);
               const glow = pool.next(coreEntry.emissiveTexture ?? coreEntry.texture);
               const coreSc = RENDER_SCALE / this.spritePixelScale(coreFlashId);
               glow.anchor.set(coreEntry.anchorX, coreEntry.anchorY);
               glow.scale.set(coreSc, coreSc);
               glow.position.copyFrom(coreSprite.position);
+              if (rootRot !== 0) glow.rotation = rootRot;
               glow.blendMode = 'add';
               glow.alpha = 0.25 + 0.35 * pulse;
             }
