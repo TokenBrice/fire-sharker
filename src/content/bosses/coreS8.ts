@@ -4,8 +4,8 @@
 //     storm mines (shoot a gripped mine: x3 detonation on the holder), siphons arc a telegraphed storm tether.
 //   P2 (65–30%)  Sonar Dive — presenceCycle dives with 48t sonar warnings, storm-skiff escorts gated on the
 //     siphons, T4 twin cross-mantle lightning (minThreatRank 4).
-//   P3 (30–0%)   Maelstrom Eye — alternating hurricane windEvent (<= 80 fx/t, >= 48t telegraph), spiral torrents
-//     from the exposed mantle eye and T5-tightened tether / wind telegraphs (24t floor).
+//   P3 (30–0%)   Maelstrom Eye — alternating hurricane windEvent every 200t (<= 80 fx/t, >= 48t telegraph), spiral
+//     torrents from the exposed mantle eye and T5-tightened tether / wind telegraphs (24t floor).
 // Pure declarative integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
 import {
   BOSS_CORE_ARMOR_MULT_BPS,
@@ -19,6 +19,14 @@ import type { BossDef } from '../types';
 /* ------------------------------------------------------------------ */
 /* Sector 8 Boss: TEMPEST MAW (28,000 HP, Abyssal Mechanical Kraken)  */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Shared Sonar Dive presence cycle (`boss.elapsedTicks`, every part dives together): 5.5 s surfaced, a 48 t dive
+ * ripple, 1.5 s intangible beneath the swell, then a 48 t surfacing sonar (516 t per lap). Only the 90 t submerged
+ * span is invulnerable (17.4 % of the lap), so a Spread pilot never stares at an empty trench for 4 s.
+ */
+const SONAR_DIVE_CYCLE = { surfaceTicks: 330, warningTicks: 48, submergedTicks: 90 } as const;
+
 export const BOSS_S8_STORM_KRAKEN: BossDef = {
   id: 'boss_s8_storm_kraken',
   layer: 'ground',
@@ -40,7 +48,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
       hitboxRadiusFx: 4_608, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
       scoreReward: 20, capacitorValue: 95_000,
       attacks: [],
-      presence: { surfaceTicks: 240, warningTicks: 48, submergedTicks: 240 },
+      presence: SONAR_DIVE_CYCLE,
     },
     // Outer lashers: breach into the air layer while surfaced, sweeping whip-tips hurling curved brine needles.
     {
@@ -61,7 +69,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
         offsetXFx: -17_408, offsetYFx: 6_144, angle1024: 384,
         bulgeAng: 80, bulgePeriodTicks: 180, bulgePhaseStepAng: 64,
       },
-      presence: { surfaceTicks: 240, warningTicks: 48, submergedTicks: 240 },
+      presence: SONAR_DIVE_CYCLE,
       layerOverride: 'air',
       onBreakRevenge: { minThreatRank: 3, attack: { pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
@@ -85,7 +93,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
         offsetXFx: 17_408, offsetYFx: 6_144, angle1024: 128,
         bulgeAng: 80, bulgePeriodTicks: 180, bulgePhaseStepAng: 64,
       },
-      presence: { surfaceTicks: 240, warningTicks: 48, submergedTicks: 240 },
+      presence: SONAR_DIVE_CYCLE,
       layerOverride: 'air',
       onBreakRevenge: { minThreatRank: 3, attack: { pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
@@ -102,7 +110,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
         offsetXFx: -11_264, offsetYFx: 9_216, angle1024: 352,
         bulgeAng: 56, bulgePeriodTicks: 210, bulgePhaseStepAng: 48,
       },
-      presence: { surfaceTicks: 240, warningTicks: 48, submergedTicks: 240 },
+      presence: SONAR_DIVE_CYCLE,
       grabOrdnance: {
         attack: { pattern: 'curtain', cooldownTicks: 150, firstShotDelayTicks: 0, rangeFx: 92_160,
           bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
@@ -123,7 +131,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
         offsetXFx: 11_264, offsetYFx: 9_216, angle1024: 160,
         bulgeAng: 56, bulgePeriodTicks: 210, bulgePhaseStepAng: 48,
       },
-      presence: { surfaceTicks: 240, warningTicks: 48, submergedTicks: 240 },
+      presence: SONAR_DIVE_CYCLE,
       grabOrdnance: {
         attack: { pattern: 'curtain', cooldownTicks: 150, firstShotDelayTicks: 0, rangeFx: 92_160,
           bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
@@ -145,7 +153,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
         offsetXFx: -16_384, offsetYFx: 15_360, angle1024: 320,
         bulgeAng: 48, bulgePeriodTicks: 240, bulgePhaseStepAng: 40,
       },
-      presence: { surfaceTicks: 240, warningTicks: 48, submergedTicks: 240 },
+      presence: SONAR_DIVE_CYCLE,
       onBreakRevenge: { minThreatRank: 3, attack: { pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
         bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 384, grazeEligible: true } },
@@ -160,7 +168,7 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
         offsetXFx: 16_384, offsetYFx: 15_360, angle1024: 192,
         bulgeAng: 48, bulgePeriodTicks: 240, bulgePhaseStepAng: 40,
       },
-      presence: { surfaceTicks: 240, warningTicks: 48, submergedTicks: 240 },
+      presence: SONAR_DIVE_CYCLE,
       onBreakRevenge: { minThreatRank: 3, attack: { pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
         bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 384, grazeEligible: true } },
@@ -241,11 +249,11 @@ export const BOSS_S8_STORM_KRAKEN: BossDef = {
       ],
     },
     {
-      // Phase 3 — Maelstrom Eye (30%–0%): alternating hurricane, spiral torrents, mine-feed frenzy.
+      // Phase 3 — Maelstrom Eye (30%–0%): alternating hurricane every 200 t (first cue 6 t in), spiral torrents, mine-feed frenzy.
       hpThresholdBps: 3_000,
       motion: { kind: 'patrol_sine', amplitudeFx: 15_360, periodTicks: 360 },
       windEvent: {
-        intervalTicks: 300,
+        intervalTicks: 200,
         telegraphTicks: 54,
         durationTicks: 140,
         forceFx: 78,

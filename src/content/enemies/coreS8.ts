@@ -97,10 +97,12 @@ export const CORE_S8_ENEMIES = {
   /**
    * S8 mid-boss "Hydro-Carrier": a diving carrier (360 t cycle: 150 t surfaced → 60 t dive ripple → 90 t
    * intangible → 60 t sonar). `sea_drift` + `isMiniBoss` brakes it mid-screen for a 390 t kill window; the stage
-   * script launches a Storm-Skiff squadron from the trench at each surfacing.
+   * script launches a Storm-Skiff squadron from the trench at each surfacing. 330,000 SubHp (2.9 s analytic par
+   * TTK at Spread Lv 6, well inside the 12 s mini-boss ceiling) lets a mid-skill pilot see the full submerge →
+   * resurface lap before it dies, so the age-360 re-surface squadron launches instead of being cancelled by death.
    */
   enemy_hydro_carrier: {
-    id: 'enemy_hydro_carrier', layer: 'ground', surface: 'sea', maxHpSub: 110_000, armorBps: 2_000,
+    id: 'enemy_hydro_carrier', layer: 'ground', surface: 'sea', maxHpSub: 330_000, armorBps: 2_000,
     hitboxRadiusFx: 6_144, moveSpeedFx: 64, contactDamageSub: 300, bonusScore: 5,
     capacitorValue: 45_000, score: 4_000, explosionSize: 'large', medalCount: 4,
     submerge: { surfaceTicks: 150, telegraphTicks: 60, submergedTicks: 90 }, tags: ['armor'],
