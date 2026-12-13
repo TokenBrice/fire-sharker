@@ -1,0 +1,571 @@
+{
+ "version": 1,
+ "generator": "tools/artgen/enemies/build_nb3_core_s8_units.mjs v1 (NB3)",
+ "image": "sheet.png",
+ "imageSha256": "b2adba9a3b5c5c52a932228921e9684d892f0da2bae86309d599de54b088615b",
+ "dirSets": [],
+ "sprites": [
+  {
+   "id": "v8u_s8_abyssal_sub",
+   "x": 171,
+   "y": 0,
+   "w": 36,
+   "h": 48,
+   "anchorX": 18,
+   "anchorY": 24,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "sub",
+    "live"
+   ]
+  },
+  {
+   "id": "v8u_s8_abyssal_sub_submerged",
+   "x": 208,
+   "y": 0,
+   "w": 36,
+   "h": 48,
+   "anchorX": 18,
+   "anchorY": 24,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s8",
+    "sub",
+    "submerged"
+   ]
+  },
+  {
+   "id": "v8u_s8_abyssal_sub_surface",
+   "x": 245,
+   "y": 0,
+   "w": 36,
+   "h": 48,
+   "anchorX": 18,
+   "anchorY": 24,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "sub",
+    "surface"
+   ]
+  },
+  {
+   "id": "v8u_s8_abyssal_sub_wreck",
+   "x": 282,
+   "y": 0,
+   "w": 36,
+   "h": 48,
+   "anchorX": 18,
+   "anchorY": 24,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s8",
+    "sub",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s8_arc_link_pylon",
+   "x": 238,
+   "y": 65,
+   "w": 22,
+   "h": 26,
+   "anchorX": 11,
+   "anchorY": 13,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "arc_link",
+    "live"
+   ]
+  },
+  {
+   "id": "v8u_s8_arc_link_pylon_charged",
+   "x": 261,
+   "y": 65,
+   "w": 22,
+   "h": 26,
+   "anchorX": 11,
+   "anchorY": 13,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "arc_link",
+    "charged"
+   ]
+  },
+  {
+   "id": "v8u_s8_arc_link_pylon_wreck",
+   "x": 284,
+   "y": 65,
+   "w": 22,
+   "h": 26,
+   "anchorX": 11,
+   "anchorY": 13,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s8",
+    "arc_link",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s8_squall_vortex_pod",
+   "x": 418,
+   "y": 0,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "vortex",
+    "live"
+   ]
+  },
+  {
+   "id": "v8u_s8_squall_vortex_pod_0",
+   "x": 449,
+   "y": 0,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "vortex",
+    "anim"
+   ],
+   "frame": 0,
+   "frames": 4
+  },
+  {
+   "id": "v8u_s8_squall_vortex_pod_1",
+   "x": 480,
+   "y": 0,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "vortex",
+    "anim"
+   ],
+   "frame": 1,
+   "frames": 4
+  },
+  {
+   "id": "v8u_s8_squall_vortex_pod_2",
+   "x": 0,
+   "y": 65,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "vortex",
+    "anim"
+   ],
+   "frame": 2,
+   "frames": 4
+  },
+  {
+   "id": "v8u_s8_squall_vortex_pod_3",
+   "x": 31,
+   "y": 65,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "vortex",
+    "anim"
+   ],
+   "frame": 3,
+   "frames": 4
+  },
+  {
+   "id": "v8u_s8_squall_vortex_pod_wreck",
+   "x": 62,
+   "y": 65,
+   "w": 30,
+   "h": 30,
+   "anchorX": 15,
+   "anchorY": 15,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s8",
+    "vortex",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s8_aegis_rig_projector",
+   "x": 319,
+   "y": 0,
+   "w": 32,
+   "h": 36,
+   "anchorX": 16,
+   "anchorY": 18,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "projector",
+    "live"
+   ]
+  },
+  {
+   "id": "v8u_s8_aegis_rig_projector_active",
+   "x": 352,
+   "y": 0,
+   "w": 32,
+   "h": 36,
+   "anchorX": 16,
+   "anchorY": 18,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "projector",
+    "active"
+   ]
+  },
+  {
+   "id": "v8u_s8_aegis_rig_projector_wreck",
+   "x": 385,
+   "y": 0,
+   "w": 32,
+   "h": 36,
+   "anchorX": 16,
+   "anchorY": 18,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s8",
+    "projector",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s8_storm_buoy",
+   "x": 307,
+   "y": 65,
+   "w": 20,
+   "h": 20,
+   "anchorX": 10,
+   "anchorY": 10,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "buoy",
+    "live"
+   ]
+  },
+  {
+   "id": "v8u_s8_storm_buoy_0",
+   "x": 328,
+   "y": 65,
+   "w": 20,
+   "h": 20,
+   "anchorX": 10,
+   "anchorY": 10,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "buoy",
+    "anim"
+   ],
+   "frame": 0,
+   "frames": 4
+  },
+  {
+   "id": "v8u_s8_storm_buoy_1",
+   "x": 349,
+   "y": 65,
+   "w": 20,
+   "h": 20,
+   "anchorX": 10,
+   "anchorY": 10,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "buoy",
+    "anim"
+   ],
+   "frame": 1,
+   "frames": 4
+  },
+  {
+   "id": "v8u_s8_storm_buoy_2",
+   "x": 370,
+   "y": 65,
+   "w": 20,
+   "h": 20,
+   "anchorX": 10,
+   "anchorY": 10,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "buoy",
+    "anim"
+   ],
+   "frame": 2,
+   "frames": 4
+  },
+  {
+   "id": "v8u_s8_storm_buoy_3",
+   "x": 391,
+   "y": 65,
+   "w": 20,
+   "h": 20,
+   "anchorX": 10,
+   "anchorY": 10,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "buoy",
+    "anim"
+   ],
+   "frame": 3,
+   "frames": 4
+  },
+  {
+   "id": "v8u_s8_storm_buoy_wreck",
+   "x": 412,
+   "y": 65,
+   "w": 20,
+   "h": 20,
+   "anchorX": 10,
+   "anchorY": 10,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s8",
+    "buoy",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s8_hydro_carrier",
+   "x": 0,
+   "y": 0,
+   "w": 56,
+   "h": 64,
+   "anchorX": 28,
+   "anchorY": 32,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "midboss",
+    "carrier",
+    "live"
+   ]
+  },
+  {
+   "id": "v8u_s8_hydro_carrier_submerged",
+   "x": 57,
+   "y": 0,
+   "w": 56,
+   "h": 64,
+   "anchorX": 28,
+   "anchorY": 32,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s8",
+    "midboss",
+    "carrier",
+    "submerged"
+   ]
+  },
+  {
+   "id": "v8u_s8_hydro_carrier_wreck",
+   "x": 114,
+   "y": 0,
+   "w": 56,
+   "h": 64,
+   "anchorX": 28,
+   "anchorY": 32,
+   "layer": "L2_GroundUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s8",
+    "midboss",
+    "carrier",
+    "wreck"
+   ]
+  },
+  {
+   "id": "v8u_s8_storm_skiff",
+   "x": 93,
+   "y": 65,
+   "w": 28,
+   "h": 30,
+   "anchorX": 14,
+   "anchorY": 15,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "skiff",
+    "live"
+   ]
+  },
+  {
+   "id": "v8u_s8_storm_skiff_b0",
+   "x": 122,
+   "y": 65,
+   "w": 28,
+   "h": 30,
+   "anchorX": 14,
+   "anchorY": 15,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "skiff",
+    "bank"
+   ],
+   "bank": 0
+  },
+  {
+   "id": "v8u_s8_storm_skiff_bm1",
+   "x": 151,
+   "y": 65,
+   "w": 28,
+   "h": 30,
+   "anchorX": 14,
+   "anchorY": 15,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "skiff",
+    "bank"
+   ],
+   "bank": -1
+  },
+  {
+   "id": "v8u_s8_storm_skiff_bp1",
+   "x": 180,
+   "y": 65,
+   "w": 28,
+   "h": 30,
+   "anchorX": 14,
+   "anchorY": 15,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": true,
+   "tags": [
+    "enemy",
+    "s8",
+    "skiff",
+    "bank"
+   ],
+   "bank": 1
+  },
+  {
+   "id": "v8u_s8_storm_skiff_wreck",
+   "x": 209,
+   "y": 65,
+   "w": 28,
+   "h": 30,
+   "anchorX": 14,
+   "anchorY": 15,
+   "layer": "L3_AirUnits",
+   "pixelScale": 1,
+   "silhouette": false,
+   "tags": [
+    "enemy",
+    "s8",
+    "skiff",
+    "wreck"
+   ]
+  }
+ ]
+}

@@ -1,37 +1,27 @@
-# `assets/sprites/core-s8-boss/`: Core Sector 8 boss `boss_s8_storm_kraken` (Track L)
+# `assets/sprites/core-s8-boss/`: Core Sector 8 Boss — **TEMPEST MAW** (NB3 + Track L)
 
-**S-8 TEMPEST SUPERCARRIER** (Tempest Trench): a twin-hull storm-navy armored catamaran carrier cutting through heavy
-seas, with dual flight decks, twin forward triple-barrel broadside batteries, twin fixed south-facing rear rail lances,
-dual aircraft launch catapults, a 16-frame rotating radar mast, and twin stern storm-conductor masts. Built by
-`node tools/spritegen/buildCoreS8Boss.ts` from `tools/spritegen/units/bossS8/kraken.ts` + `bossS7/{metalwork,damage,pack}.ts`.
+**S-8 TEMPEST MAW** (Tempest Trench): an abyssal biomechanical mechanical kraken — ZERO catamaran box — featuring
+an armored iron-navy and brass mantle (`128×120`) with a shuttered glowing cyan eye-lens (`eye_closed`/`eye_open`),
+4-frame dorsal Tesla crown arcs (`tesla_crown_0..3`), NB3 diff-scar battle damage (`dmg_1..3`), split breakup wreck
+& detached chunks, and articulated components for 6 `arc_limb` tentacle arms (16-dir pre-lit links, knuckles, lasher
+blades, open/closed mine-grapplers, maelstrom siphons, and sparking severed stumps).
 
-| Source | Contents |
-|---|---|
-| `kraken.ts` | Twin-hull catamaran deck (`210×156`), bow wakes, 4-frame bow spray, 6-frame catapult launch steam, 4-frame stern mast storm arcs, 16-frame radar dish, and 3 detached wreck chunks |
-| `../bossS7/metalwork.ts` | `navy_hull` + weathered `navy_grey` triple broadside & fixed south lance turrets, brass muzzle rings, shutters, and cyan reactor core |
-| `../bossS7/damage.ts` | Multi-shape structural scars + contour fissures, livery-preserving split wreck (`slope = +0.44`), 6-frame smoke/soot/bigsoot, scorch, debris, sparks, lamps |
-
-Pack-wide properties:
-- `pixelScale: 1`, layer `L2_GroundUnits`, key light top-left, hard cast shadows lower-right, selective `#0b0d1a` outline.
-- Ramps (`assets/palettes/units.json`): `navy_hull` (catamaran hull & turret armor), `gunship_slate` (superstructure &
-  flight deck), `navy_grey` (weathered steel gun barrels), `brass_bronze` (cutwaters, trims, muzzle rings), `jets_cyan`
-  & `ship_foam` (wakes, bow spray, storm arcs, core). Machine palette `31` colors (cap `32`).
-- Turret-to-hull mean luminance ratio `1.44` (gate `[1.25, 1.60]`), brightest-10% turret luminance `211.6` (gate `≤ 215`).
-
-Sim sockets (`src/content/bosses.ts`): core `(0, +4)`; front broadsides `(±44, +24)` (`aimsAtPlayer: true`); rear lances
-`(±48, -18)` (`aimsAtPlayer: false`, fixed south); catapults `(±22, -24)` (`aimsAtPlayer: false`).
+- **Builder:** `node tools/spritegen/buildCoreS8Boss.ts` (`--check` verifies offline determinism)
+- **Sheet:** `sheet.png` (`83` sprites, `<= 1024×1024`, `pixelScale: 1`, `0` orphans, `0` semi-alpha, `0` forbidden magenta)
+- **SHA-256:** `47da1d6ae4b6cb59c99d94458c12cf36dd248f8ef6ad429e3247992b4b66c900`
+- **Dossier:** `assets/ui/bosses/dossier_boss_s8_storm_kraken.png` (`64×40`, S1–S6 radar scope + red L-brackets, `<= 16` colors)
 
 ## Pack Sprites
 
-| Sprite(s) | Role | Notes |
-|---|---|---|
-| `v8b_s8_hull`, `v8b_s8_shadow` | Hull & sea shadow | `210×156` twin-hull catamaran carrier with flight strips `08` and twin stern storm masts. |
-| `v8b_s8_dmg_1..3` | Cumulative damage scars | Craters, ribbed cyan-lit shell breaches, kinetic scorch streaks, and tier-3 flight-deck fissures. |
-| `v8b_s8_tfl_d00..d15`, `v8b_s8_tfr_d00..d15` | Front broadside turrets | 16-direction `dirSets` replacing `v8b_s8_turret_fl` / `v8b_s8_turret_fr` (`d08` south). |
-| `v8b_s8_turret_rl`, `v8b_s8_turret_rr` | Fixed south rear lances | Direct south-facing (`d08`) heavy weathered-steel rail lances (`aimsAtPlayer: false`). |
-| `v8b_s8_cat_l`, `v8b_s8_cat_r` | Deck catapults | Twin midship fighter launch rails. |
-| `v8b_s8_turret_wreck_0..1`, `v8b_s8_cat_wreck_0..1` | Destroyed hardpoints | Torn barbettes & wrecked catapult trenches. |
-| `v8b_s8_core_locked` / `_bay` / `_exposed`, `v8b_s8_shutter_l` / `_r` | Central storm core | Armored sliding shutters + cyan reactor states. |
-| `v8b_s8_wreck`, `v8b_s8_piece_prow_l`, `_prow_r`, `_island` | Breakup hulk & chunks | Livery-preserving `+0.44` diagonal split (`68.5%` livery retained) + sheared prows & toppled island. |
-| `v8b_s8_wake_0..3`, `_spray_0..3`, `_steam_0..5`, `_storm_arc_0..3`, `_radar_0..15`, `_beacon` | Bespoke carrier FX | Bow spray at `(±53, 67)`, catapult launch steam along `y=-24..+20`, Phase 2+ storm arcs between `(±79, -66)`, rotating radar. |
-| `v8b_s8_smoke_0..5`, `_soot_0..5`, `_bigsoot_0..5`, `_fire_0..3`, `_blaze_0..3`, `_scorch_0..1`, `_debris_0..3`, `_spark_0..2`, `_lamp_*`, `_glow_*`, `_heat`, `_corona` | Overlay FX (`v8S8Overlay`) | Deck warning beacons, progressive battle soot, scorch, debris & sparks. |
+| Sprite(s) | Size | Role |
+| --- | --- | --- |
+| `v8b_s8_kraken_mantle`, `v8b_s8_shadow` | `128×120` | Armored abyssal biomechanical kraken mantle & sea shadow |
+| `v8b_s8_eye_closed`, `v8b_s8_eye_open` | `36×36` | Shuttered armored iris & open glowing electric-cyan eye-lens |
+| `v8b_s8_tesla_crown_0..3` | `84×32` | 4-frame crackling Tesla arcs across dorsal brass prongs |
+| `v8b_s8_dmg_1..3` | `128×120` | Progressive NB3 diff-scar battle damage overlays |
+| `v8b_s8_wreck`, `v8b_s8_piece_mantle_l/r`, `v8b_s8_piece_crown` | `144×136` / chunks | Split kraken mantle wreck + 3 detached breakup chunks |
+| `v8b_s8_tentacle_base`, `v8b_s8_tentacle_knuckle`, `v8b_s8_stump_wreck` | `32×32`, `26×26`, `28×28` | Tentacle shoulder sockets, armored knuckles, severed sparking stumps |
+| `v8b_s8_tentacle_link_d00..d15` | `24×24` | 16-dir pre-lit NW-shaded articulated tentacle links (`dirSets`) |
+| `v8b_s8_claw_lasher`, `_grappler_open/_closed`, `_siphon` | `30×34`, `32×36`, `28×32` | Specialized claws for Lasher, Mine-Grappler, and Maelstrom Siphon arms |
+| `v8b_s8_surge_foam_0..3`, `sonar_ring_0..2`, `storm_arc_0..3` | `96×44`, `48×48`, `96×20` | Breach foam, Phase 2 sonar ping rings, storm lightning arcs |
+| `v8b_s8_smoke_0..5`, `soot_0..5`, `fire_0..5`, `scorch_*`, `debris_*`, `spark_*`, `glow_*`, `lamp_*` | various | 6-frame battle smoke/soot/fire & living-rig FX |
