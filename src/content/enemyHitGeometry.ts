@@ -26,16 +26,27 @@ export const SHOT_HIT_FACTOR_BPS = 4_200;
 
 export const ENEMY_ART_GEOMETRY: Readonly<Record<EnemyId, EnemyArtGeometry | null>> = {
   enemy_aa_turret: { sprite: 'v8l_aa_base', minDimFx: 8_960, shotHitRadiusFx: 3_763, visHalfWFx: 6_656, visHalfHFx: 6_912 }, // s2-ground 35x35 ground
+  enemy_abyssal_sub: { sprite: 'v8u_s8_abyssal_sub', minDimFx: 6_400, shotHitRadiusFx: 4_096, visHalfWFx: 5_120, visHalfHFx: 8_192 }, // core-s8-units 25x46 ground
   enemy_aegis_ace: { sprite: 'v8s_aegis_ace_d08', minDimFx: 5_888, shotHitRadiusFx: 2_816, visHalfWFx: 9_216, visHalfHFx: 10_240 }, // c-small 26x23 air
+  enemy_aegis_rig_projector: { sprite: 'v8u_s8_aegis_rig_projector', minDimFx: 7_168, shotHitRadiusFx: 3_584, visHalfWFx: 5_888, visHalfHFx: 5_888 }, // core-s8-units 30x28 ground
+  enemy_arc_link_pylon: { sprite: 'v8u_s8_arc_link_pylon', minDimFx: 4_864, shotHitRadiusFx: 2_560, visHalfWFx: 7_936, visHalfHFx: 9_728 }, // core-s8-units 19x24 air
+  enemy_bastille_drone: { sprite: 'v8u_s9_bastille_drone', minDimFx: 5_120, shotHitRadiusFx: 3_328, visHalfWFx: 10_496, visHalfHFx: 9_216 }, // core-s9-units 38x20 air
+  enemy_bastion_aegis_projector: { sprite: 'v8u_s9_aegis_projector_0', minDimFx: 7_168, shotHitRadiusFx: 3_328, visHalfWFx: 6_144, visHalfHFx: 5_888 }, // core-s9-units 32x28 ground
+  enemy_blast_door_l: { sprite: 'v8u_s9_blast_door_l', minDimFx: 7_168, shotHitRadiusFx: 5_120, visHalfWFx: 10_240, visHalfHFx: 5_888 }, // core-s9-units 64x28 ground
+  enemy_blast_door_r: { sprite: 'v8u_s9_blast_door_r', minDimFx: 7_168, shotHitRadiusFx: 5_120, visHalfWFx: 10_240, visHalfHFx: 5_888 }, // core-s9-units 64x28 ground
   enemy_bomb_depot: { sprite: 'v8l_bomb_depot', minDimFx: 9_984, shotHitRadiusFx: 4_193, visHalfWFx: 7_680, visHalfHFx: 7_424 }, // c-fort 41x39 ground
   enemy_boss_drone: { sprite: 'v8s_boss_drone_0', minDimFx: 6_144, shotHitRadiusFx: 2_580, visHalfWFx: 8_704, visHalfHFx: 9_728 }, // core-a 24x24 air
+  enemy_caldera_phalanx: { sprite: 'v8u_s7_caldera_phalanx', minDimFx: 8_448, shotHitRadiusFx: 4_096, visHalfWFx: 7_168, visHalfHFx: 6_656 }, // core-s7-units 39x33 ground
   enemy_carrier_ace: { sprite: 'v8s_carrier_ace_d08', minDimFx: 6_912, shotHitRadiusFx: 2_903, visHalfWFx: 9_216, visHalfHFx: 10_240 }, // c-small 28x27 air
+  enemy_cinder_kamikaze: { sprite: 'v8u_s7_cinder_kamikaze_d08', minDimFx: 5_632, shotHitRadiusFx: 2_560, visHalfWFx: 8_960, visHalfHFx: 9_984 }, // core-s7-units 22x24 air
   enemy_citadel_flak_turret: { sprite: 'v8l_citadel_flak_base', minDimFx: 8_960, shotHitRadiusFx: 3_763, visHalfWFx: 6_656, visHalfHFx: 7_168 }, // c-fort 35x36 ground
   enemy_citadel_rail_drone: { sprite: 'v8l_citadel_rail_drone', minDimFx: 7_936, shotHitRadiusFx: 3_333, visHalfWFx: 9_728, visHalfHFx: 11_520 }, // c-rail 31x32 air
   enemy_classic_heavy_tank: { sprite: 'v8b_c1_hull', minDimFx: 19_712, shotHitRadiusFx: 8_279, visHalfWFx: 12_032, visHalfHFx: 13_824 }, // c1-boss 77x94 ground
   enemy_coastal_battery: { sprite: 'v8l_coastal_battery_base', minDimFx: 11_520, shotHitRadiusFx: 4_838, visHalfWFx: 7_936, visHalfHFx: 8_192 }, // c-fort 45x46 ground
+  enemy_conduit_relay: { sprite: 'v8u_s9_conduit_relay', minDimFx: 6_144, shotHitRadiusFx: 2_816, visHalfWFx: 5_120, visHalfHFx: 5_888 }, // core-s9-units 24x28 ground
   enemy_cryo_interceptor: { sprite: 'v8s_cryo_interceptor_d08', minDimFx: 6_656, shotHitRadiusFx: 2_795, visHalfWFx: 9_216, visHalfHFx: 10_240 }, // c-small 26x26 air
   enemy_cryo_mine_drone: { sprite: 'v8s_cryo_mine_drone_0', minDimFx: 5_120, shotHitRadiusFx: 3_328, visHalfWFx: 8_192, visHalfHFx: 9_216 }, // c-small 20x20 air
+  enemy_deck_supercannon: { sprite: 'v8u_s10_deck_supercannon_closed', minDimFx: 8_960, shotHitRadiusFx: 5_120, visHalfWFx: 7_168, visHalfHFx: 6_144 }, // core-s10-units 40x35 ground
   enemy_desert_convoy: { sprite: 'v8l_convoy_truck_d08', minDimFx: 6_912, shotHitRadiusFx: 4_096, visHalfWFx: 8_192, visHalfHFx: 8_448 }, // s2-ground 27x43 ground
   enemy_desert_shutter_bunker: { sprite: 'v8l_shutter_bunker_closed', minDimFx: 9_984, shotHitRadiusFx: 4_193, visHalfWFx: 7_168, visHalfHFx: 7_424 }, // s2-ground 39x39 ground
   enemy_destroyer: { sprite: 'v8l_destroyer_hull', minDimFx: 9_984, shotHitRadiusFx: 4_608, visHalfWFx: 7_168, visHalfHFx: 15_104 }, // s2-ground 39x98 ground
@@ -53,24 +64,48 @@ export const ENEMY_ART_GEOMETRY: Readonly<Record<EnemyId, EnemyArtGeometry | nul
   enemy_heavy_landship: { sprite: 'v8l_heavy_landship_hull', minDimFx: 14_080, shotHitRadiusFx: 5_913, visHalfWFx: 9_216, visHalfHFx: 10_496 }, // s2-ground 55x64 ground
   enemy_heavy_tank: { sprite: 'v8l_heavy_tank_hull_d08', minDimFx: 9_472, shotHitRadiusFx: 4_096, visHalfWFx: 9_216, visHalfHFx: 9_472 }, // s2-ground 37x44 ground
   enemy_heavy_turret: { sprite: 'v8l_heavy_landship_turret_d08', minDimFx: 3_328, shotHitRadiusFx: 2_560, visHalfWFx: 6_400, visHalfHFx: 6_656 }, // s2-ground 13x23 ground
+  enemy_hydro_carrier: { sprite: 'v8u_s8_hydro_carrier', minDimFx: 13_824, shotHitRadiusFx: 6_144, visHalfWFx: 8_960, visHalfHFx: 9_984 }, // core-s8-units 54x60 ground
+  enemy_ignis_drill_head: { sprite: 'v8u_s7_ignis_drill_head', minDimFx: 9_728, shotHitRadiusFx: 5_120, visHalfWFx: 6_912, visHalfHFx: 8_448 }, // core-s7-units 38x47 ground
+  enemy_ignis_drill_seg: { sprite: 'v8u_s7_ignis_drill_seg', minDimFx: 7_680, shotHitRadiusFx: 3_840, visHalfWFx: 5_888, visHalfHFx: 6_656 }, // core-s7-units 30x33 ground
   enemy_infantry_squad: { sprite: 'v8s_infantry_0', minDimFx: 1_536, shotHitRadiusFx: 2_560, visHalfWFx: 2_816, visHalfHFx: 3_328 }, // s2-small 6x8 ground
+  enemy_ironwake_armor: { sprite: 'v8u_s9_ironwake_armor', minDimFx: 8_704, shotHitRadiusFx: 4_096, visHalfWFx: 6_400, visHalfHFx: 7_936 }, // core-s9-units 34x44 ground
+  enemy_ironwake_cannon: { sprite: 'v8u_s9_ironwake_cannon', minDimFx: 8_704, shotHitRadiusFx: 4_352, visHalfWFx: 6_400, visHalfHFx: 8_448 }, // core-s9-units 34x48 ground
+  enemy_ironwake_coupler: { sprite: 'v8u_s9_coupler', minDimFx: 3_328, shotHitRadiusFx: 2_048, visHalfWFx: 3_840, visHalfHFx: 4_096 }, // core-s9-units 13x13 ground
+  enemy_ironwake_flak: { sprite: 'v8u_s9_ironwake_flak', minDimFx: 8_448, shotHitRadiusFx: 4_096, visHalfWFx: 6_400, visHalfHFx: 7_680 }, // core-s9-units 33x41 ground
+  enemy_ironwake_loco: { sprite: 'v8u_s9_ironwake_loco', minDimFx: 9_984, shotHitRadiusFx: 5_120, visHalfWFx: 7_168, visHalfHFx: 9_472 }, // core-s9-units 39x52 ground
   enemy_light_tank: { sprite: 'v8l_light_tank_hull_d08', minDimFx: 6_912, shotHitRadiusFx: 3_072, visHalfWFx: 7_424, visHalfHFx: 7_680 }, // s2-ground 27x31 ground
   enemy_mirage_ace: { sprite: 'v8s_mirage_ace_d08', minDimFx: 6_400, shotHitRadiusFx: 2_816, visHalfWFx: 9_216, visHalfHFx: 10_240 }, // s2-small 28x25 air
+  enemy_mirror_escort: { sprite: 'v8u_s9_mirror_escort', minDimFx: 6_656, shotHitRadiusFx: 2_816, visHalfWFx: 9_216, visHalfHFx: 9_984 }, // core-s9-units 28x26 air
   enemy_missile_corvette: { sprite: 'v8l_missile_corvette_hull', minDimFx: 10_496, shotHitRadiusFx: 4_408, visHalfWFx: 11_008, visHalfHFx: 13_056 }, // c-seaair 41x50 air
+  enemy_pyro_cluster_pod: { sprite: 'v8u_s7_pyro_cluster_pod_0', minDimFx: 6_912, shotHitRadiusFx: 3_072, visHalfWFx: 9_216, visHalfHFx: 10_240 }, // core-s7-units 27x27 air
   enemy_radar_spire: { sprite: 'v8l_radar_spire', minDimFx: 9_472, shotHitRadiusFx: 3_978, visHalfWFx: 6_656, visHalfHFx: 9_216 }, // c-fort 37x54 ground
   enemy_rail_cannon_car: { sprite: 'v8l_rail_cannon_car', minDimFx: 8_960, shotHitRadiusFx: 3_763, visHalfWFx: 6_656, visHalfHFx: 9_472 }, // c-rail 35x59 ground
   enemy_rail_flak_car: { sprite: 'v8l_rail_flak_car', minDimFx: 7_424, shotHitRadiusFx: 3_584, visHalfWFx: 5_888, visHalfHFx: 9_216 }, // c-rail 29x53 ground
+  enemy_rail_hound: { sprite: 'v8u_s9_rail_hound', minDimFx: 5_888, shotHitRadiusFx: 2_816, visHalfWFx: 5_120, visHalfHFx: 5_888 }, // core-s9-units 23x26 ground
   enemy_rail_locomotive: { sprite: 'v8l_rail_locomotive', minDimFx: 7_424, shotHitRadiusFx: 4_096, visHalfWFx: 5_888, visHalfHFx: 13_568 }, // c-rail 29x71 ground
+  enemy_rail_mortar_wagon: { sprite: 'v8u_s9_rail_mortar_wagon', minDimFx: 7_680, shotHitRadiusFx: 3_840, visHalfWFx: 5_888, visHalfHFx: 9_216 }, // core-s9-units 30x54 ground
   enemy_red_blimp: { sprite: 'v8l_blimp_red_carrier', minDimFx: 11_008, shotHitRadiusFx: 5_120, visHalfWFx: 11_264, visHalfHFx: 14_080 }, // s2-air 43x54 air
   enemy_retrofit_zeppelin: { sprite: 'v8l_zeppelin_retrofit', minDimFx: 15_104, shotHitRadiusFx: 6_343, visHalfWFx: 13_312, visHalfHFx: 19_200 }, // s2-air 59x97 air
   enemy_rocket_battery: { sprite: 'v8l_rocket_battery_base', minDimFx: 9_984, shotHitRadiusFx: 4_193, visHalfWFx: 7_168, visHalfHFx: 7_424 }, // s2-ground 39x39 ground
   enemy_scout_fighter: { sprite: 'v8s_scout_fighter_d08', minDimFx: 6_144, shotHitRadiusFx: 2_580, visHalfWFx: 8_960, visHalfHFx: 9_984 }, // s2-small 26x24 air
   enemy_sea_convoy: { sprite: 'v8l_sea_convoy_hull', minDimFx: 7_936, shotHitRadiusFx: 4_608, visHalfWFx: 6_144, visHalfHFx: 11_776 }, // c-seaair 31x75 ground
+  enemy_searchlight_tower: { sprite: 'v8u_s9_searchlight_tower', minDimFx: 7_168, shotHitRadiusFx: 3_328, visHalfWFx: 5_632, visHalfHFx: 6_400 }, // core-s9-units 28x32 ground
   enemy_shutter_bunker: { sprite: 'v8l_fort_bunker_closed', minDimFx: 9_984, shotHitRadiusFx: 4_193, visHalfWFx: 7_680, visHalfHFx: 7_424 }, // c-fort 43x39 ground
   enemy_sky_frigate: { sprite: 'v8l_sky_frigate_hull', minDimFx: 19_200, shotHitRadiusFx: 8_064, visHalfWFx: 15_360, visHalfHFx: 20_480 }, // c-seaair 75x110 air
+  enemy_slag_burrower: { sprite: 'v8u_s7_slag_burrower', minDimFx: 3_584, shotHitRadiusFx: 3_584, visHalfWFx: 3_840, visHalfHFx: 7_168 }, // core-s7-units 14x37 ground
   enemy_slag_minelayer: { sprite: 'v8l_slag_minelayer', minDimFx: 9_216, shotHitRadiusFx: 3_870, visHalfWFx: 12_544, visHalfHFx: 11_008 }, // c-seaair 53x36 air
+  enemy_slag_valve: { sprite: 'v8u_s7_slag_valve', minDimFx: 7_936, shotHitRadiusFx: 3_584, visHalfWFx: 6_144, visHalfHFx: 6_400 }, // core-s7-units 31x31 ground
+  enemy_sovereign_aegis_warden: { sprite: 'v8u_s10_aegis_warden', minDimFx: 9_728, shotHitRadiusFx: 4_608, visHalfWFx: 11_008, visHalfHFx: 11_520 }, // core-s10-units 42x38 air
+  enemy_sovereign_catapult_silo: { sprite: 'v8u_s10_catapult_silo_closed', minDimFx: 8_704, shotHitRadiusFx: 4_352, visHalfWFx: 6_656, visHalfHFx: 6_656 }, // core-s10-units 36x34 ground
+  enemy_sovereign_prism_relay: { sprite: 'v8u_s10_prism_relay_0', minDimFx: 6_144, shotHitRadiusFx: 2_816, visHalfWFx: 8_704, visHalfHFx: 9_728 }, // core-s10-units 24x24 air
+  enemy_sovereign_royal_guard: { sprite: 'v8u_s10_royal_guard_b0', minDimFx: 6_656, shotHitRadiusFx: 3_328, visHalfWFx: 9_472, visHalfHFx: 9_984 }, // core-s10-units 30x26 air
+  enemy_sovereign_warden_shield: { sprite: 'v8u_s10_warden_shield', minDimFx: 4_096, shotHitRadiusFx: 2_304, visHalfWFx: 7_680, visHalfHFx: 9_216 }, // core-s10-units 16x21 air
+  enemy_squall_vortex_pod: { sprite: 'v8u_s8_squall_vortex_pod_0', minDimFx: 7_168, shotHitRadiusFx: 3_072, visHalfWFx: 9_216, visHalfHFx: 10_240 }, // core-s8-units 28x28 air
+  enemy_storm_buoy: { sprite: 'v8u_s8_storm_buoy_0', minDimFx: 4_608, shotHitRadiusFx: 2_304, visHalfWFx: 4_352, visHalfHFx: 4_608 }, // core-s8-units 18x18 ground
+  enemy_storm_skiff: { sprite: 'v8u_s8_storm_skiff_b0', minDimFx: 6_656, shotHitRadiusFx: 3_072, visHalfWFx: 8_960, visHalfHFx: 10_240 }, // core-s8-units 26x28 air
   enemy_super_bomber: { sprite: 'v8l_super_bomber_b0', minDimFx: 18_432, shotHitRadiusFx: 7_741, visHalfWFx: 17_920, visHalfHFx: 15_872 }, // s2-air 96x72 air
   enemy_supply_convoy_truck: { sprite: 'v8l_supply_truck_d08', minDimFx: 6_912, shotHitRadiusFx: 4_096, visHalfWFx: 8_704, visHalfHFx: 8_960 }, // c-rail 27x47 ground
   enemy_torpedo_bomber: { sprite: 'v8l_torpedo_bomber_d08', minDimFx: 8_960, shotHitRadiusFx: 3_763, visHalfWFx: 11_264, visHalfHFx: 12_288 }, // c-seaair 43x35 air
+  enemy_triarchy_ace: { sprite: 'v8u_s10_triarchy_ace_b0', minDimFx: 8_192, shotHitRadiusFx: 3_840, visHalfWFx: 9_984, visHalfHFx: 10_752 }, // core-s10-units 34x32 air
   enemy_turret_grid_node: { sprite: 'v8l_grid_node_base', minDimFx: 9_472, shotHitRadiusFx: 3_978, visHalfWFx: 7_168, visHalfHFx: 6_912 }, // c-fort 39x37 ground
 };

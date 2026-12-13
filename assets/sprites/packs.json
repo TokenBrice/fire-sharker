@@ -50,7 +50,11 @@
     "core_s7-landmarks",
     "core_s8-landmarks",
     "core_s9-landmarks",
-    "core_s10-landmarks"
+    "core_s10-landmarks",
+    "core-s7-units",
+    "core-s8-units",
+    "core-s9-units",
+    "core-s10-units"
   ],
   "corePacks": [
     "v7-planes-jets",

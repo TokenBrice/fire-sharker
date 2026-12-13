@@ -143,7 +143,16 @@ export function measureEnemyArt(root = ROOT) {
   const { sprites, resolved } = loadPackFrames(root);
   const out = {};
   for (const enemyId of Object.keys(spriteMap).sort()) {
-    const entry = resolved.get(spriteMap[enemyId]);
+    const spriteId = spriteMap[enemyId];
+    let entry = resolved.get(spriteId);
+    if (!entry && sprites.has(spriteId)) {
+      const bankBase = spriteId.endsWith('_b0') ? spriteId.slice(0, -2) : null;
+      const frames =
+        bankBase === null
+          ? [spriteId]
+          : [...sprites.keys()].filter((id) => id.startsWith(bankBase) && /^b(m|p)?\d$/.test(id.slice(bankBase.length)));
+      entry = { main: spriteId, frames };
+    }
     const main = entry && sprites.get(entry.main);
     if (!entry || !main) {
       out[enemyId] = null;
