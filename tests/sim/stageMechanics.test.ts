@@ -10,6 +10,10 @@ import { describe, expect, it } from 'vitest';
 import { CONTENT_REGISTRY } from '@content/registry';
 import { BGM_BOSS_SECTOR } from '@content/types';
 import type {
+  BossDef,
+  BossId,
+  BossPartDef,
+  BossPartId,
   ContentRegistry,
   EnemyAttackDef,
   EnemyDef,
@@ -21,7 +25,10 @@ import type {
 } from '@content/types';
 import {
   BPS_ONE,
+  BOSS_CORE_ARMOR_MULT_BPS,
   BOSS_RESERVED_SLOTS,
+  COOP_BOSS_HP_SCALE_BPS,
+  GRAB_ORDNANCE_SHOT_MULT,
   INPUT_BIT,
   MAX_STAGE_WIND_FORCE_FX,
   MAX_VORTEX_FORCE_FX,
@@ -34,27 +41,37 @@ import {
   SHIELD_RELAY_MAX_ALLIES,
   SOLID_WALL_CORRIDOR_FX,
   SPLIT_CHAIN_RADIUS_FX,
+  SYS_FLAG,
+  TICK_NEVER,
   VORTEX_MEDAL_MULT,
 } from '@sim/constants';
-import { divTrunc, fxAtan2, fxHypot } from '@sim/math/fixed';
+import { divTrunc, fxAtan2, fxHypot, fxWithinRadius, scaleBps } from '@sim/math/fixed';
 import { getEvents } from '@sim/state/events';
 import {
+  allocEnemyBullet,
+  allocHazard,
+  allocPlayerShot,
   enemyIntangible,
   enemyJammedAt,
   type EnemySlot,
+  type HazardSlot,
 } from '@sim/state/pools';
 import { computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
 import { spawnBoss } from '@sim/systems/boss';
-import { getLiveOverhaulContext, stepPlayerDamageAndKills } from '@sim/systems/combat';
+import { getLiveOverhaulContext, stepCollisionsShatterAndBeacons, stepGrazeRing, stepPlayerDamageAndKills } from '@sim/systems/combat';
 import { spawnPickup } from '@sim/systems/economy';
 import { spawnEnemyAttack } from '@sim/systems/enemies';
 import {
+  clearSolidWalls,
   enemyIncomingDamageBps,
   reflectorAnswers,
   searchlightSweepAng,
+  segmentHitsSolidWall,
   spawnSolidWall,
+  stepStageMechanics,
   triggerStageOnDeath,
+  TRENCH_MIN_CORRIDOR_FX,
   WALL_SPAWN_TELEGRAPH_TICKS,
 } from '@sim/systems/stageMechanics';
 import { spawnEnemyFromEvent } from '@sim/systems/timeline';
@@ -135,21 +152,33 @@ const FENCE_ATTACK: EnemyAttackDef = atk({
   bulletRadiusFx: 256,
 });
 
-function registryWith(defs: readonly EnemyDef[], sec: SectorDef): ContentRegistry {
+function registryWith(defs: readonly EnemyDef[], sec: SectorDef, bosses: readonly BossDef[] = []): ContentRegistry {
   const enemies: Record<string, EnemyDef> = { ...CONTENT_REGISTRY.enemies };
   for (const def of defs) enemies[def.id] = def;
-  return createTestRegistry({ enemies: enemies as unknown as ContentRegistry['enemies'], sectors: { ...CONTENT_REGISTRY.sectors, [SECTOR_ID]: sec } });
+  const bossTable: Record<string, BossDef> = { ...CONTENT_REGISTRY.bosses };
+  for (const def of bosses) bossTable[def.id] = def;
+  return createTestRegistry({
+    enemies: enemies as unknown as ContentRegistry['enemies'],
+    bosses: bossTable as unknown as ContentRegistry['bosses'],
+    sectors: { ...CONTENT_REGISTRY.sectors, [SECTOR_ID]: sec },
+  });
 }
 
-function makeWorld(registry: ContentRegistry, rules: { readonly threatRank?: number } = {}): WorldState {
+function makeWorld(registry: ContentRegistry, rules: { readonly threatRank?: number; readonly mode?: 'solo' | 'coop' } = {}): WorldState {
+  const mode = rules.mode ?? 'solo';
   const init = createV07WorldInit({
     seed: 1,
     sectorId: SECTOR_ID,
     registry,
-    weapons: ['wpn_spread', null],
+    weapons: ['wpn_spread', mode === 'coop' ? 'wpn_spread' : null],
+    mode,
     ...(rules.threatRank === undefined ? {} : { rules: { threatRank: rules.threatRank } }),
   });
   return createWorldFromV07Init(init, registry);
+}
+
+function at<T>(arr: readonly T[], index: number): T {
+  return arr[index] as T;
 }
 
 function tick(world: WorldState, registry: ContentRegistry, ticks: number, input = 0): void {
@@ -265,6 +294,189 @@ function runs<T>(values: readonly T[]): { readonly value: T; readonly length: nu
     else out.push({ value, length: 1 });
   }
   return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Test-only boss rigs (the shipped S1–S10 bosses stay untouched)      */
+/* ------------------------------------------------------------------ */
+
+const pid = (id: string): BossPartId => id as BossPartId;
+/** Parked at the spawn point for the whole test (single waypoint with an endless dwell). */
+const STATIC_MOTION = { kind: 'waypoints', speedFx: 384, points: [{ xFx: 34_560, yFx: 23_040, dwellTicks: 1_000_000 }] } as const;
+
+function bossPart(id: string, extra: Partial<BossPartDef> = {}): BossPartDef {
+  return {
+    id: pid(id),
+    role: 'turret',
+    armorGroup: 0,
+    maxHpSub: 100_000,
+    armorBps: 0,
+    hitboxRadiusFx: 3_072,
+    offsetXFx: 0,
+    offsetYFx: 0,
+    contactDamageSub: 200,
+    scoreReward: 4,
+    capacitorValue: 30_000,
+    attacks: [],
+    ...extra,
+  };
+}
+
+function bossCore(id = 'sm_core', extra: Partial<BossPartDef> = {}): BossPartDef {
+  return bossPart(id, { role: 'core', maxHpSub: 500_000, hitboxRadiusFx: 5_120, scoreReward: 100, capacitorValue: 60_000, ...extra });
+}
+
+function rigBoss(id: string, parts: readonly BossPartDef[], activePartIds: readonly string[], extra: Partial<BossDef> = {}): BossDef {
+  return {
+    id: id as BossId,
+    layer: 'ground',
+    maxHpSub: 1_000_000,
+    coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
+    coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
+    timeoutTicks: 7_200,
+    bombDamageCapSub: 40_000,
+    extendOnDefeat: false,
+    motion: STATIC_MOTION,
+    phaseTrigger: 'core_hp',
+    entrySpeedFx: 384,
+    hoverYFx: 23_040,
+    contactDamageSub: 300,
+    parts,
+    phases: [{ hpThresholdBps: 10_000, coreAttacks: [], activePartIds: activePartIds.map(pid), spawnEvents: [] }],
+    pointBlankHazard: null,
+    scoreReward: 100,
+    timeoutScoreReward: 50,
+    fullDismantleBonusScore: 10,
+    phaseAddScoreCap: 0,
+    ...extra,
+  };
+}
+
+/** A thick shot-blocking plow below the core, stacked along the pilot's upward shot lane. */
+const PLOW_HP = 50_000;
+const CORE_HP = 500_000;
+const RIG_PLOW = rigBoss('boss_sm_plow', [bossCore(undefined, { offsetYFx: -4_096 }), bossPart('sm_plow', { offsetYFx: 6_144, maxHpSub: PLOW_HP, blocksShots: true })], ['sm_plow']);
+
+/** A mine-grappling claw under the core. */
+const RIG_CLAW = rigBoss(
+  'boss_sm_claw',
+  [bossCore(undefined, { offsetYFx: -6_144 }), bossPart('sm_claw', { offsetYFx: 5_120, grabOrdnance: { attack: atk({ ordnanceKind: 'mine', bulletRadiusFx: 1_024 }), damageSub: 5_000, holdTicks: 120, cooldownTicks: 30 } })],
+  ['sm_claw'],
+);
+
+/** An airborne hull with a wide contact box and a core that dives on a short cycle (parked at 180 px). */
+const RIG_DIVING_HULL = rigBoss(
+  'boss_sm_diving_hull',
+  [bossCore(undefined, { offsetXFx: -30_720, presence: { surfaceTicks: 30, warningTicks: 4, submergedTicks: 60 } })],
+  [],
+  {
+    layer: 'air',
+    hoverYFx: 46_080,
+    hullContactBox: { halfW: 9_216, halfH: 4_096 },
+    motion: { kind: 'waypoints', speedFx: 384, points: [{ xFx: 34_560, yFx: 46_080, dwellTicks: 1_000_000 }] },
+  },
+);
+
+/** A grounded boss whose breached lance strikes on the air layer (`layerOverride`). */
+const RIG_GROUND_LANCE = rigBoss(
+  'boss_sm_ground_lance',
+  [bossCore(undefined, { offsetYFx: -6_144 }), bossPart('sm_lance', { offsetXFx: 0, offsetYFx: 5_120, hitboxRadiusFx: 3_072, layerOverride: 'air' })],
+  ['sm_lance'],
+);
+
+function bossSlot(world: WorldState, partId: string): EnemySlot {
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = at(world.pools.enemies, i) as EnemySlot;
+    if (slot.active && slot.bossPartId === partId) return slot;
+  }
+  throw new Error(`live boss part ${partId} missing`);
+}
+
+function hasBossSlot(world: WorldState, partId: string): boolean {
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = at(world.pools.enemies, i) as EnemySlot;
+    if (slot.active && slot.bossPartId === partId) return true;
+  }
+  return false;
+}
+
+/** Runs the boss entry (120 ticks) out so the rig tests start from the hover line. */
+function settleEntry(world: WorldState, registry: ContentRegistry): void {
+  while (world.boss.entryRemainingTicks > 0) tick(world, registry, 1);
+}
+
+interface ShotOpts {
+  readonly pierce?: number;
+  readonly bossPartPierce?: number;
+  readonly coreArmorBypass?: boolean;
+  readonly radiusFx?: number;
+  readonly maxAgeTicks?: number;
+  readonly vx?: number;
+  readonly vy?: number;
+  readonly fireOwnerX?: number;
+  readonly fireOwnerY?: number;
+}
+
+/** A fresh (default-reset) player shot of P1 at (`x`, `y`). */
+function spawnShot(world: WorldState, x: number, y: number, damageSub: number, opts: ShotOpts = {}): ShotSlot {
+  const index = allocPlayerShot(world);
+  expect(index).not.toBe(-1);
+  const s = at(world.pools.playerShots, index) as ShotSlot;
+  s.pilot = 0;
+  s.weaponId = pilotOf(world).weaponId;
+  s.weaponLevel = pilotOf(world).weaponLevel;
+  s.x = x;
+  s.y = y;
+  s.prevX = x;
+  s.prevY = y;
+  s.originX = x;
+  s.originY = y;
+  s.vx = opts.vx ?? 0;
+  s.vy = opts.vy ?? 0;
+  s.radiusFx = opts.radiusFx ?? 256;
+  s.damageSub = damageSub;
+  s.pierceRemaining = opts.pierce ?? 0;
+  s.maxAgeTicks = opts.maxAgeTicks ?? 2;
+  s.rangeFx = 65_536;
+  s.spawnedTick = world.tick;
+  s.bossPartPierce = opts.bossPartPierce ?? 0;
+  s.coreArmorBypass = opts.coreArmorBypass ?? false;
+  if (opts.fireOwnerX !== undefined) s.fireOwnerX = opts.fireOwnerX;
+  if (opts.fireOwnerY !== undefined) s.fireOwnerY = opts.fireOwnerY;
+  return s;
+}
+
+function activeHazards(world: WorldState): HazardSlot[] {
+  return world.pools.hazards.filter((h) => h.active) as HazardSlot[];
+}
+
+function solidWalls(world: WorldState): HazardSlot[] {
+  return activeHazards(world)
+    .filter((h) => h.kind === 'solid_wall')
+    .sort((a, b) => a.x - b.x);
+}
+
+/** One stationary live enemy capsule beam from (`x`, `y`) along `angleAng`. */
+function spawnBeam(world: WorldState, x: number, y: number, angleAng: number, lengthFx: number, damageSub: number): BulletSlot {
+  const index = allocEnemyBullet(world);
+  expect(index).not.toBe(-1);
+  const b = at(world.pools.enemyBullets, index) as BulletSlot;
+  b.x = x;
+  b.y = y;
+  b.spawnXFx = x;
+  b.spawnYFx = y;
+  b.angleAng = angleAng;
+  b.lengthFx = lengthFx;
+  b.radiusFx = 256;
+  b.damageSub = damageSub;
+  b.shape = 'needle';
+  b.grazeEligible = true;
+  b.isBeam = true;
+  b.logicalBeamId = b.uid;
+  b.telegraphTicks = 0;
+  b.maxAgeTicks = 600;
+  b.ageTicks = 1;
+  return b;
 }
 
 /* ------------------------------------------------------------------ */
@@ -794,7 +1006,7 @@ describe('Stage mechanics — (6) Stage Vector / Vortex fields', () => {
       if (live.length > lastCount) for (const h of live) seen.add(h.uid);
       lastCount = live.length;
     }
-    // The repeating column fired three times (ticks 6, 31, 56) alongside the single-shot column.
+    // The repeating column fired three times on its authored clock (ticks 5, 30, 55) alongside the single-shot column.
     expect(seen.size).toBe(4);
     expect(hazardsOfKind(world, 'vortex_field').length + hazardsOfKind(world, 'solid_wall').length).toBeGreaterThan(0);
     world.timeline.segmentIndex = 1;
@@ -863,11 +1075,11 @@ describe('Stage mechanics — (7) Searchlights, death triggers & the Reactor Tre
     expect(cone?.forceFx).toBe(64);
     // 29 ticks in the cone: spotted, not yet locked.
     tick(world, REG, 28);
-    expect(world.stageMech.searchlightSpotTicks[0]).toBe(29);
+    expect(at(world.stageMech.searchlightSpotTicks, 0)).toBe(29);
     expect(activeBullets(world)).toHaveLength(0);
     tick(world, REG, 1);
-    expect(world.stageMech.searchlightSpotTicks[0]).toBe(0);
-    expect(world.stageMech.searchlightCooldownTicks[0]).toBe(150);
+    expect(at(world.stageMech.searchlightSpotTicks, 0)).toBe(0);
+    expect(at(world.stageMech.searchlightCooldownTicks, 0)).toBe(150);
     expect(getEvents(world.events).some((e) => e.kind === 'sniper_lock')).toBe(true);
     const rail = activeBullets(world)[0];
     expect(rail?.isBeam).toBe(true);
@@ -881,10 +1093,10 @@ describe('Stage mechanics — (7) Searchlights, death triggers & the Reactor Tre
     // Still standing in the beam: no second lock until the re-lock cooldown has run out (the spot clock keeps
     // counting while the pilot stays in the cone; only the lock is gated).
     tick(world, REG, 120);
-    expect(world.stageMech.searchlightCooldownTicks[0]).toBe(30);
+    expect(at(world.stageMech.searchlightCooldownTicks, 0)).toBe(30);
     expect(activeBullets(world).filter((b) => b.isBeam)).toHaveLength(0);
     tickUntil(world, REG, () => activeBullets(world).some((b) => b.isBeam), 80);
-    expect(world.stageMech.searchlightCooldownTicks[0]).toBe(150);
+    expect(at(world.stageMech.searchlightCooldownTicks, 0)).toBe(150);
     // A pilot outside the cone is never spotted, and the cone dies with its searchlight.
     const OUT = registryWith([SPOTTER], sector([segment()]));
     const outWorld = makeWorld(OUT);
@@ -946,8 +1158,8 @@ describe('Stage mechanics — (7) Searchlights, death triggers & the Reactor Tre
     expect(hazardsOfKind(world, 'solid_wall')).toHaveLength(0);
   });
 
-  it('the Reactor Trench narrows to its end width, telegraphs before turning lethal, keeps a ≥ 96 px corridor and kills on contact', () => {
-    const TRENCH: TrenchDef = { startHalfWFx: 34_560, endHalfWFx: 16_384, rampTicks: 60, telegraphTicks: 20 };
+  it('the Reactor Trench opens smoothly from 240 px to its 120 px end width (≤ field width, ≥ 64 px corridor), telegraphs before turning lethal and kills on contact', () => {
+    const TRENCH: TrenchDef = { startHalfWFx: 30_720, endHalfWFx: 15_360, rampTicks: 60, telegraphTicks: 20 };
     const REG = registryWith([], sector([segment([], { trench: TRENCH })]));
     const world = makeWorld(REG);
     tick(world, REG, 1);
@@ -955,12 +1167,13 @@ describe('Stage mechanics — (7) Searchlights, death triggers & the Reactor Tre
     expect(walls).toHaveLength(2);
     const [left, right] = walls as [typeof walls[number], typeof walls[number]];
     const corridor = (): number => right.x - right.halfWFx - (left.x + left.halfWFx);
-    // Open at the start of the ramp (clamped to field/2 − 48 px so both walls keep a body), then narrows to
-    // the authored end width.
-    expect(corridor()).toBe(2 * (divTrunc(PLAYFIELD_W_FX, 2) - SOLID_WALL_CORRIDOR_FX));
+    // One ramp tick in: the authored 240 px opening, narrowing tick by tick (never the old 174 px solid-wall cap).
+    expect(corridor()).toBe(2 * (30_720 + divTrunc((15_360 - 30_720) * 1, 60)));
     tickUntil(world, REG, () => world.timeline.segmentTick >= 60, 70);
-    expect(corridor()).toBe(2 * 16_384);
-    expect(corridor()).toBeGreaterThanOrEqual(2 * SOLID_WALL_CORRIDOR_FX);
+    expect(corridor()).toBe(2 * 15_360);
+    expect(corridor()).toBeGreaterThanOrEqual(TRENCH_MIN_CORRIDOR_FX);
+    expect(corridor()).toBeLessThanOrEqual(PLAYFIELD_W_FX);
+    expect(TRENCH_MIN_CORRIDOR_FX).toBe(16_384);
     expect(left.damageSub).toBe(999_999);
     // Grace: the walls telegraph for 20 ticks before contact means anything.
     const GRACE = registryWith([], sector([segment([], { trench: { ...TRENCH, rampTicks: 1, telegraphTicks: 20 } })]));
@@ -997,14 +1210,709 @@ describe('Stage mechanics — (7) Searchlights, death triggers & the Reactor Tre
     placePilot(deathWorld, 5_120, 60_000);
     tick(deathWorld, death, 2);
     expect(p.status === 'Eliminated' || deathWorld.phase === 'GameOver').toBe(true);
-    // The corridor never closes below 2 × 48 px, even with an over-narrow authored end width.
+    // The corridor never closes below 64 px, even with an over-narrow authored end width, and never opens past
+    // the field width, even with an over-wide authored start.
     const NARROW = registryWith([], sector([segment([], { trench: { startHalfWFx: 34_560, endHalfWFx: 1_000, rampTicks: 30, telegraphTicks: 0 } })]));
     const narrowWorld = makeWorld(NARROW);
     tick(narrowWorld, NARROW, 40);
     const [narrowLeft, narrowRight] = hazardsOfKind(narrowWorld, 'trench_wall') as [typeof walls[number], typeof walls[number]];
-    expect(narrowRight.x - narrowRight.halfWFx - (narrowLeft.x + narrowLeft.halfWFx)).toBe(2 * SOLID_WALL_CORRIDOR_FX);
+    expect(narrowRight.x - narrowRight.halfWFx - (narrowLeft.x + narrowLeft.halfWFx)).toBe(TRENCH_MIN_CORRIDOR_FX);
+    const WIDE = registryWith([], sector([segment([], { trench: { startHalfWFx: 40_000, endHalfWFx: 40_000, rampTicks: 60, telegraphTicks: 0 } })]));
+    const wideWorld = makeWorld(WIDE);
+    tick(wideWorld, WIDE, 5);
+    const [wideLeft, wideRight] = hazardsOfKind(wideWorld, 'trench_wall') as [typeof walls[number], typeof walls[number]];
+    expect(wideRight.x - wideRight.halfWFx - (wideLeft.x + wideLeft.halfWFx)).toBe(PLAYFIELD_W_FX);
     // Boss-owned blast walls are a different owner than the stage doors and trench.
     spawnSolidWall(world, { id: 9, xFx: 34_560, yFx: 46_080, halfWFx: 2_048, halfHFx: 1_024, vxFx: 0 }, -2);
     expect(hazardsOfKind(world, 'solid_wall')[0]?.ownerUid).toBe(-2);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Checkpoint Council 1 — P0/P1 runtime fixes (D-082 / D-083)          */
+/* ------------------------------------------------------------------ */
+
+describe('Council 1 — blast walls are real enemy cover (P0-1)', () => {
+  const RIG_BAIT = rigBoss('boss_sm_bait', [bossCore('sm_bait_core', { offsetYFx: 7_680 })], []);
+  const spotterWith = (id: string, friendlyFire: boolean, lockTicks = 30): EnemyDef =>
+    enemy(id, {
+      searchlight: { halfAngleAng: 32, sweepAngVelAng: 4, sweepHalfAng: 16, lockTicks, railAttackIndex: 0 },
+      attacks: [
+        atk({
+          pattern: 'beam',
+          isBeam: true,
+          bindToSource: true,
+          friendlyFire,
+          telegraphTicks: 3,
+          durationTicks: 3,
+          beamLengthFx: 92_160,
+          bulletRadiusFx: 256,
+          bulletDamageSub: 2_000,
+          firstShotDelayTicks: 9_999,
+          cooldownTicks: 9_999,
+        }),
+      ],
+    });
+
+  it('a live blast wall between a searchlight and a pilot is cover: no spot build-up and no lock until the wall is gone', () => {
+    const REG = registryWith([spotterWith('sm_spot_cover', false)], sector([segment()]));
+    const world = makeWorld(REG);
+    const spotter = spawnUnit(world, REG, 'sm_spot_cover' as EnemyId, 34_560, 20_480);
+    placePilot(world, 34_560, 20_480 + 40_960);
+    pilotOf(world).iFrames = 9_999;
+    tick(world, REG, 1);
+    const wall = spawnSolidWall(world, { id: 0, xFx: 34_560, yFx: 20_480 + 20_480, halfWFx: 8_192, halfHFx: 2_048, vxFx: 0, durationTicks: 600 }, -1);
+    expect(wall).not.toBeNull();
+    // While the door telegraphs (24t) the pilot is spotted, but 24 < lockTicks: no lock. Once it materializes
+    // the spot resets and stays at zero.
+    tick(world, REG, WALL_SPAWN_TELEGRAPH_TICKS + 34);
+    expect(wall?.telegraphTicks).toBe(0);
+    expect(at(world.stageMech.searchlightSpotTicks, 0)).toBe(0);
+    expect(at(world.stageMech.searchlightCooldownTicks, 0)).toBe(0);
+    expect(activeBullets(world)).toHaveLength(0);
+    // The searchlight itself keeps sweeping its cone; only the pilot behind the wall is unspottable.
+    expect(hazardsOfKind(world, 'searchlight_cone')).toHaveLength(1);
+    expect(segmentHitsSolidWall(world, spotter.x, spotter.y, pilotOf(world).x, pilotOf(world).y)).toBe(true);
+    // Shatter the door: the very same standing pilot locks after the authored 30 ticks.
+    triggerStageOnDeath(world, 'shatter_door', 0, 0, 0);
+    expect(segmentHitsSolidWall(world, spotter.x, spotter.y, pilotOf(world).x, pilotOf(world).y)).toBe(false);
+    tickUntil(world, REG, () => at(world.stageMech.searchlightCooldownTicks, 0) > 0, 40);
+    expect(at(world.stageMech.searchlightCooldownTicks, 0)).toBe(150);
+    expect(activeBullets(world).some((b) => b.isBeam && b.sourceEnemyUid === spotter.uid)).toBe(true);
+  });
+
+  it('enemy point bullets die on a live blast wall; a beam through one neither hits nor grazes the pilot', () => {
+    const REG = registryWith([], sector([segment()]));
+    const y = 46_080;
+    const fire = (w: WorldState): BulletSlot => {
+      const orb = at(w.pools.enemyBullets, allocEnemyBullet(w)) as BulletSlot;
+      orb.x = 20_480;
+      orb.y = y;
+      orb.vx = 1_024;
+      orb.vy = 0;
+      orb.radiusFx = 384;
+      orb.maxAgeTicks = 600;
+      return orb;
+    };
+    // Control: with no wall the bullet reaches the pilot.
+    const open = makeWorld(REG);
+    placePilot(open, 40_960, y);
+    pilotOf(open).iFrames = 0;
+    const openShields = pilotOf(open).shieldCharges;
+    const openOrb = fire(open);
+    tickUntil(open, REG, () => !openOrb.active, 30);
+    expect(pilotOf(open).shieldCharges).toBe(openShields - 1);
+
+    const world = makeWorld(REG);
+    const p = pilotOf(world);
+    placePilot(world, 40_960, y);
+    tick(world, REG, 1);
+    spawnSolidWall(world, { id: 0, xFx: 30_720, yFx: y, halfWFx: 2_048, halfHFx: 8_192, vxFx: 0, durationTicks: 900 }, -1);
+    tick(world, REG, WALL_SPAWN_TELEGRAPH_TICKS + 1);
+    const shields = p.shieldCharges;
+    // The bullet dies exactly on the wall's left face (x = 28_672), never past it, and the pilot never sees it.
+    const orb = fire(world);
+    tickUntil(world, REG, () => !orb.active, 30);
+    expect(orb.x).toBe(28_672);
+    expect(p.shieldCharges).toBe(shields);
+    expect(p.status).toBe('Alive');
+    // A live hostile beam from the left through the wall: no contact and no graze credit.
+    p.iFrames = 0;
+    const grazes = p.stats.grazes;
+    const beam = spawnBeam(world, 20_480, y, 0, 30_720, 100);
+    stepCollisionsShatterAndBeacons(world, REG);
+    stepGrazeRing(world, REG);
+    expect(p.shieldCharges).toBe(shields);
+    expect(p.stats.grazes).toBe(grazes);
+    expect(segmentHitsSolidWall(world, beam.x, beam.y, p.x, p.y)).toBe(true);
+    // The same beam once the wall is gone: a shatter, then (past the shatter i-frames) a graze.
+    clearSolidWalls(world, -1);
+    p.iFrames = 0;
+    stepCollisionsShatterAndBeacons(world, REG);
+    expect(p.shieldCharges).toBe(shields - 1);
+    p.iFrames = 0;
+    stepGrazeRing(world, REG);
+    expect(p.stats.grazes).toBe(grazes + 1);
+  });
+
+  it('a `friendlyFire` spotlight rail baits boss parts: the searchlight emitter propagates every authored beam flag', () => {
+    const REG = registryWith([spotterWith('sm_bait_spotter', true, 5)], sector([segment()]), [RIG_BAIT]);
+    const world = makeWorld(REG);
+    spawnBoss(world, 'boss_sm_bait' as BossId, REG);
+    settleEntry(world, REG);
+    const core = bossSlot(world, 'sm_bait_core');
+    const spotter = spawnUnit(world, REG, 'sm_bait_spotter' as EnemyId, 34_560, 8_192);
+    placePilot(world, 34_560, 61_440);
+    pilotOf(world).iFrames = 9_999;
+    const hp0 = core.hpSub;
+    tickUntil(world, REG, () => activeBullets(world).some((b) => b.isBeam), 12);
+    const rail = activeBullets(world).find((b) => b.isBeam)!;
+    expect(rail.sourceEnemyUid).toBe(spotter.uid);
+    expect(rail.friendlyFire).toBe(true);
+    expect(rail.bindToSource).toBe(true);
+    // The spawn tick already spent one telegraph tick (3 authored), and the live window is exactly 3 ticks.
+    expect(rail.telegraphTicks).toBe(2);
+    expect(rail.maxAgeTicks).toBe(3);
+    expect(core.hpSub).toBe(hp0);
+    // Telegraph (3t), then live (3t): each live tick the rail crossing the core pays its damage as P1 player damage.
+    tickUntil(world, REG, () => activeBullets(world).every((b) => b.uid !== rail.uid), 10);
+    expect(hp0 - core.hpSub).toBe(3 * 2_000);
+    expect(core.lastHitPilot).toBe(0);
+    expect(core.lastHitSource).toBe('shot');
+    expect(world.boss.lastBombDamageTick).toBe(TICK_NEVER);
+    // Control: the same rail without `friendlyFire` never touches the boss.
+    const PLAIN = registryWith([spotterWith('sm_bait_plain', false, 5)], sector([segment()]), [RIG_BAIT]);
+    const control = makeWorld(PLAIN);
+    spawnBoss(control, 'boss_sm_bait' as BossId, PLAIN);
+    settleEntry(control, PLAIN);
+    const controlCore = bossSlot(control, 'sm_bait_core');
+    spawnUnit(control, PLAIN, 'sm_bait_plain' as EnemyId, 34_560, 8_192);
+    placePilot(control, 34_560, 61_440);
+    pilotOf(control).iFrames = 9_999;
+    const controlHp = controlCore.hpSub;
+    tickUntil(control, PLAIN, () => at(control.stageMech.searchlightCooldownTicks, 0) > 0, 12);
+    tick(control, PLAIN, 8);
+    expect(controlCore.hpSub).toBe(controlHp);
+  });
+});
+
+describe('Council 1 — blast-wall spacing, safe-push and trench geometry (P0-4, D-082)', () => {
+  it('simultaneous walls always fit sum(2·halfW) + (count + 1)·corridor <= field width: a newcomer is narrowed to the room left, or refused', () => {
+    const REG = registryWith([], sector([segment()]));
+    const world = makeWorld(REG);
+    const def = (id: number, xFx: number, vxFx: number) => ({ id, xFx, yFx: 30_720, halfWFx: 4_096, halfHFx: 2_048, vxFx, durationTicks: 900 });
+    const a = spawnSolidWall(world, def(0, 16_384, 384), -2);
+    const b = spawnSolidWall(world, def(1, 34_560, -512), -2);
+    const c = spawnSolidWall(world, def(2, 53_248, 640), -2);
+    // 2·4_096 + 2·4_096 + 2·4_096 walls + 4 corridors exceed the field: the third wall is narrowed to the 3_584
+    // the first two leave, which makes the whole set fit exactly.
+    expect([a?.halfWFx, b?.halfWFx, c?.halfWFx]).toEqual([4_096, 4_096, 1_792]);
+    const fits = (): boolean => {
+      const ws = solidWalls(world);
+      return ws.reduce((sum, w) => sum + 2 * w.halfWFx, 0) + (ws.length + 1) * SOLID_WALL_CORRIDOR_FX <= PLAYFIELD_W_FX;
+    };
+    expect(fits()).toBe(true);
+    expect(solidWalls(world).reduce((sum, w) => sum + 2 * w.halfWFx, 0) + 4 * SOLID_WALL_CORRIDOR_FX).toBe(PLAYFIELD_W_FX);
+    // Nothing is left for a fourth wall, however thin: it is refused outright.
+    expect(spawnSolidWall(world, { id: 3, xFx: 34_560, yFx: 30_720, halfWFx: 256, halfHFx: 2_048, vxFx: 0 }, -2)).toBeNull();
+    expect(solidWalls(world)).toHaveLength(3);
+    // The three walls slide and bounce off each other without ever breaking the invariant or overlapping a pilot.
+    tick(world, REG, WALL_SPAWN_TELEGRAPH_TICKS + 1);
+    for (let t = 0; t < 300; t++) {
+      tick(world, REG, 1);
+      const ws = solidWalls(world);
+      expect(ws).toHaveLength(3);
+      for (let i = 0; i < ws.length; i++) {
+        const w = ws[i]!;
+        expect(w.x - w.halfWFx).toBeGreaterThanOrEqual(SOLID_WALL_CORRIDOR_FX);
+        expect(PLAYFIELD_W_FX - (w.x + w.halfWFx)).toBeGreaterThanOrEqual(SOLID_WALL_CORRIDOR_FX);
+        if (i > 0) expect(w.x - w.halfWFx - (ws[i - 1]!.x + ws[i - 1]!.halfWFx)).toBeGreaterThanOrEqual(SOLID_WALL_CORRIDOR_FX);
+      }
+    }
+  });
+
+  it('safe-push checks every pilot against both playfield edges and the live trench: a blast wall never shoves P1 or P2 into lethal terrain', () => {
+    const TRENCH: TrenchDef = { startHalfWFx: 20_480, endHalfWFx: 20_480, rampTicks: 1, telegraphTicks: 0 };
+    const REG = registryWith([], sector([segment([], { trench: TRENCH })]));
+    const world = makeWorld(REG, { mode: 'coop' });
+    const p1 = at(world.players, 0);
+    const p2 = at(world.players, 1);
+    expect([p1.active, p2.active]).toEqual([true, true]);
+    const y = 46_080;
+    // Lethal from tick 1: the open corridor spans x 14_080..55_040.
+    tick(world, REG, 1);
+    const [trenchL, trenchR] = hazardsOfKind(world, 'trench_wall') as [HazardSlot, HazardSlot];
+    const corridorL = trenchL.x + trenchL.halfWFx;
+    const corridorR = trenchR.x - trenchR.halfWFx;
+    expect([corridorL, corridorR]).toEqual([14_080, 55_040]);
+    // Each pilot hugs the face of a wall whose nearest exit (P1 left, P2 right) lies inside a trench wall.
+    const wallL = spawnSolidWall(world, { id: 0, xFx: 17_048, yFx: y, halfWFx: 2_048, halfHFx: 2_048, vxFx: 0, durationTicks: 900 }, -2)!;
+    spawnSolidWall(world, { id: 1, xFx: 52_072, yFx: y, halfWFx: 2_048, halfHFx: 2_048, vxFx: 0, durationTicks: 900 }, -2);
+    placePilot(world, 15_100, y);
+    p2.x = 54_020;
+    p2.y = y;
+    p2.prevX = p2.x;
+    p2.prevY = p2.y;
+    const shields = [p1.shieldCharges, p2.shieldCharges];
+    expect(p1.x - p1.combatStats.hitboxRadiusFx).toBeGreaterThanOrEqual(corridorL);
+    expect(p2.x + p2.combatStats.hitboxRadiusFx).toBeLessThanOrEqual(corridorR);
+    // The walls materialize and push: both trench-side candidates are refused and both pilots go up instead.
+    tickUntil(world, REG, () => wallL.telegraphTicks === 0, WALL_SPAWN_TELEGRAPH_TICKS + 2);
+    tick(world, REG, 1);
+    const lift = 2_048 + p1.combatStats.hitboxRadiusFx + 1_024;
+    expect([p1.x, p1.y]).toEqual([15_100, y - lift]);
+    expect([p2.x, p2.y]).toEqual([54_020, y - lift]);
+    expect([p1.shieldCharges, p2.shieldCharges]).toEqual(shields);
+    expect([p1.status, p2.status]).toEqual(['Alive', 'Alive']);
+    for (const p of [p1, p2]) {
+      const r = p.combatStats.hitboxRadiusFx;
+      expect(p.x - r).toBeGreaterThanOrEqual(corridorL);
+      expect(p.x + r).toBeLessThanOrEqual(corridorR);
+      expect(p.x).toBeGreaterThanOrEqual(2_048);
+      expect(p.x).toBeLessThanOrEqual(67_072);
+    }
+  });
+});
+
+describe('Council 1 — stage events, lifetimes and cleanup', () => {
+  const TIMED: readonly StageHazardEventDef[] = [
+    { atTick: 0, kind: 'vortex_field', forceFx: 300, xFx: 50_000, yFx: 20_000, radiusFx: 4_096, telegraphTicks: 0, durationTicks: 6 },
+    { atTick: 5, kind: 'lightning_column', forceFx: 0, xFx: 20_480, halfWFx: 2_560, damageSub: 100, telegraphTicks: 3, durationTicks: 4 },
+    { atTick: 12, kind: 'solid_wall', forceFx: 0, xFx: 34_560, yFx: 61_440, radiusFx: 2_048, halfWFx: 1_024, telegraphTicks: 0, durationTicks: 5 },
+  ];
+
+  it('events fire on their authored pre-increment tick (atTick 5 fires on tick 5) and hazards live exactly their duration after the telegraph', () => {
+    const REG = registryWith([], sector([segment(TIMED)]));
+    const world = makeWorld(REG);
+    // atTick 0 already fires on the very first tick, the tick the timeline's own atTick-0 dispatch runs on.
+    tick(world, REG, 1);
+    expect(world.timeline.segmentTick).toBe(1);
+    expect(hazardsOfKind(world, 'vortex_field')).toHaveLength(1);
+    expect(hazardsOfKind(world, 'lightning_column')).toHaveLength(0);
+    // Ticks 1..4 of the pre-increment clock: nothing. Tick 5: the column spawns.
+    tick(world, REG, 4);
+    expect(world.timeline.segmentTick).toBe(5);
+    expect(hazardsOfKind(world, 'lightning_column')).toHaveLength(0);
+    tick(world, REG, 1);
+    expect(world.timeline.segmentTick).toBe(6);
+    const bolt = hazardsOfKind(world, 'lightning_column')[0]!;
+    // 3t warn + 4t live = 4 live ticks (never 7): count the ticks the column is live for collisions.
+    let liveTicks = 0;
+    let warnTicks = 0;
+    for (let i = 0; i < 12 && hazardsOfKind(world, 'lightning_column').length > 0; i++) {
+      if (bolt.telegraphTicks > 0) warnTicks += 1;
+      else liveTicks += 1;
+      tick(world, REG, 1);
+    }
+    expect([warnTicks, liveTicks]).toEqual([2, 4]);
+    // The wall (atTick 12) materializes after its 24t spawn telegraph and then runs down exactly its 5-tick
+    // lifetime (the materialization tick plus four more before the hazard clock frees it).
+    tickUntil(world, REG, () => hazardsOfKind(world, 'solid_wall').length === 1, 20);
+    expect(world.timeline.segmentTick).toBe(13);
+    const door = hazardsOfKind(world, 'solid_wall')[0]!;
+    expect(door.remainingTicks).toBe(5);
+    expect(door.maxTicks).toBe(5);
+    tickUntil(world, REG, () => door.telegraphTicks === 0, WALL_SPAWN_TELEGRAPH_TICKS + 2);
+    let wallLiveTicks = 0;
+    for (let i = 0; i < 10 && door.active; i++) {
+      tick(world, REG, 1);
+      if (door.active && door.telegraphTicks === 0) wallLiveTicks += 1;
+    }
+    expect(door.active).toBe(false);
+    expect(wallLiveTicks).toBe(4);
+  });
+
+  it('a segment change clears only stage-owned walls (boss walls live on) and resets both pilots’ searchlight lock state', () => {
+    const REG = registryWith(
+      [enemy('sm_spot_cleanup', {
+        searchlight: { halfAngleAng: 64, sweepAngVelAng: 4, sweepHalfAng: 16, lockTicks: 30, railAttackIndex: 0 },
+        attacks: [atk({ pattern: 'beam', isBeam: true, bindToSource: true, telegraphTicks: 24, durationTicks: 18, beamLengthFx: 92_160, bulletRadiusFx: 256, firstShotDelayTicks: 9_999, cooldownTicks: 9_999 })],
+      })],
+      sector([segment(), segment()]),
+    );
+    const world = makeWorld(REG);
+    spawnUnit(world, REG, 'sm_spot_cleanup' as EnemyId, 34_560, 20_480);
+    placePilot(world, 34_560, 61_440);
+    pilotOf(world).iFrames = 9_999;
+    tick(world, REG, 1);
+    spawnSolidWall(world, { id: 0, xFx: 10_240, yFx: 30_720, halfWFx: 2_048, halfHFx: 2_048, vxFx: 0, durationTicks: 900 }, -1);
+    spawnSolidWall(world, { id: 1, xFx: 56_000, yFx: 30_720, halfWFx: 2_048, halfHFx: 2_048, vxFx: 0, durationTicks: 900 }, 77);
+    tickUntil(world, REG, () => at(world.stageMech.searchlightCooldownTicks, 0) > 0, 40);
+    expect(at(world.stageMech.searchlightCooldownTicks, 0)).toBe(150);
+    // Still standing in the cone: the spot clock keeps counting behind the re-lock cooldown.
+    tick(world, REG, 3);
+    expect(at(world.stageMech.searchlightSpotTicks, 0)).toBe(3);
+    expect(solidWalls(world)).toHaveLength(2);
+    world.timeline.segmentIndex = 1;
+    world.timeline.segmentTick = 0;
+    tick(world, REG, 1);
+    expect(solidWalls(world).map((h) => h.ownerUid)).toEqual([77]);
+    expect(world.stageMech.searchlightCooldownTicks).toEqual([0, 0]);
+    // The same tick's acquisition starts the spot clock fresh from 1 instead of continuing the old count.
+    expect(world.stageMech.searchlightSpotTicks).toEqual([1, 0]);
+  });
+});
+
+describe('Council 1 — reflector point-blank suppression reads the firing origin', () => {
+  const PRISM = enemy('sm_c1_prism', {
+    directionalArmor: {
+      drBps: 0,
+      halfAngleAng: 128,
+      stanceAttackIndex: 0,
+      stanceLeadTicks: 10,
+      stanceHoldTicks: 40,
+      reflector: true,
+      reflectAttack: atk({ firstShotDelayTicks: 1, cooldownTicks: 30 }),
+    },
+    attacks: [atk({ firstShotDelayTicks: 40, cooldownTicks: 600 })],
+  });
+
+  function openStance(): { readonly REG: ContentRegistry; readonly world: WorldState; readonly unit: EnemySlot } {
+    const REG = registryWith([PRISM], sector([segment()]));
+    const world = makeWorld(REG);
+    const unit = spawnUnit(world, REG, 'sm_c1_prism' as EnemyId, 34_560, 25_600);
+    placePilot(world, 34_560, 76_800);
+    tickUntil(world, REG, () => unit.stanceTicks > 0, 80);
+    return { REG, world, unit };
+  }
+
+  it('a shot arriving point-blank from a distant shooter is countered; a point-blank shooter is not; the frontal arc still reads the approach', () => {
+    const armor = (REG: ContentRegistry): EnemyAttackDef | null => (REG.enemies['sm_c1_prism' as EnemyId] as EnemyDef).directionalArmor?.reflectAttack ?? null;
+    // Direct: the approach sits 4 px under the reflector, the firing origin 160 px away.
+    const far = openStance();
+    expect(reflectorAnswers(far.world, far.REG, far.unit, far.unit.x, far.unit.y + 1_024, far.unit.x, far.unit.y + 40_960)).toEqual(armor(far.REG));
+    // The same approach with the shooter inside 48 px: suppressed.
+    const near = openStance();
+    expect(reflectorAnswers(near.world, near.REG, near.unit, near.unit.x, near.unit.y + 1_024, near.unit.x, near.unit.y + REFLECTOR_MIN_RANGE_FX - 1)).toBeNull();
+    // Through the combat pass: a shot parked on the reflector whose owner fired from afar draws a counter…
+    const viaCombat = openStance();
+    spawnShot(viaCombat.world, viaCombat.unit.x, viaCombat.unit.y + 1_024, 1_000, { fireOwnerX: viaCombat.unit.x, fireOwnerY: viaCombat.unit.y + 40_960 });
+    stepPlayerDamageAndKills(viaCombat.world, viaCombat.REG, getLiveOverhaulContext(viaCombat.world, viaCombat.REG));
+    const counters = activeBullets(viaCombat.world).filter((b) => b.sourceEnemyUid === viaCombat.unit.uid);
+    expect(counters).toHaveLength(1);
+    expect(counters[0]!.vy).toBeGreaterThan(0);
+    // …while the same shot from a point-blank shooter draws none.
+    const pointBlank = openStance();
+    spawnShot(pointBlank.world, pointBlank.unit.x, pointBlank.unit.y + 1_024, 1_000, { fireOwnerX: pointBlank.unit.x, fireOwnerY: pointBlank.unit.y + 2_048 });
+    stepPlayerDamageAndKills(pointBlank.world, pointBlank.REG, getLiveOverhaulContext(pointBlank.world, pointBlank.REG));
+    expect(activeBullets(pointBlank.world).filter((b) => b.sourceEnemyUid === pointBlank.unit.uid)).toHaveLength(0);
+    // No recorded origin: the pilot's own position (200 px away) is the fallback, so the counter fires.
+    const fallback = openStance();
+    spawnShot(fallback.world, fallback.unit.x, fallback.unit.y + 1_024, 1_000);
+    stepPlayerDamageAndKills(fallback.world, fallback.REG, getLiveOverhaulContext(fallback.world, fallback.REG));
+    expect(activeBullets(fallback.world).filter((b) => b.sourceEnemyUid === fallback.unit.uid)).toHaveLength(1);
+  });
+});
+
+describe('Council 1 — returning ordnance resolves its arrival', () => {
+  it('a returning round retires the moment one step reaches its muzzle instead of orbiting it', () => {
+    const REG = registryWith([enemy('sm_ace')], sector([segment()]));
+    const world = makeWorld(REG);
+    const unit = spawnUnit(world, REG, 'sm_ace' as EnemyId, 10_240, 10_240);
+    placePilot(world, 60_000, 85_000);
+    spawnEnemyAttack(
+      world,
+      unit.uid,
+      unit.x,
+      unit.y,
+      atk({ firstShotDelayTicks: 0, cooldownTicks: 1, bulletSpeedFx: 512, returnAfterTicks: 20, rangeFx: 200_000 }),
+      false,
+      REG,
+    );
+    const round = activeBullets(world)[0] as BulletSlot;
+    expect(round).toBeDefined();
+    const muzzleX = round.x;
+    const muzzleY = round.y;
+    let lastDist = Number.MAX_SAFE_INTEGER;
+    let ticks = 0;
+    while (round.active && ticks < 120) {
+      tick(world, REG, 1);
+      ticks += 1;
+      if (round.active) lastDist = fxHypot(round.x - muzzleX, round.y - muzzleY);
+    }
+    expect(round.active).toBe(false);
+    // Out for 20 ticks (40 px) and straight back: it never lingers circling the muzzle.
+    expect(ticks).toBeLessThan(50);
+    expect(lastDist).toBeLessThanOrEqual(512);
+  });
+});
+
+describe('Council 1 — shield relays never shield a relay, read breach state first, and stagger silences every emitter', () => {
+  const RELAY = enemy('sm_c1_relay', { shieldRelay: { drBps: 7_000, radiusFx: 60_000, maxAllies: 2, staggerTicks: 45 } });
+  const SINGLE = enemy('sm_c1_single_relay', { shieldRelay: { drBps: 7_000, radiusFx: 60_000, maxAllies: 1, staggerTicks: 45 } });
+  const ALLY = enemy('sm_c1_ally');
+  const DIVE = { surfaceTicks: 5, telegraphTicks: 0, submergedTicks: 200 };
+  const DIVING_RELAY = enemy('sm_c1_diving_relay', { shieldRelay: { drBps: 7_000, radiusFx: 60_000, maxAllies: 1, staggerTicks: 45 }, submerge: DIVE });
+  const DIVING_ALLY = enemy('sm_c1_diving_ally', { submerge: DIVE });
+
+  it('a relay is never shielded by another relay', () => {
+    const REG = registryWith([RELAY, ALLY], sector([segment()]));
+    const world = makeWorld(REG);
+    const a = spawnUnit(world, REG, 'sm_c1_relay' as EnemyId, 30_720, 25_600);
+    const b = spawnUnit(world, REG, 'sm_c1_relay' as EnemyId, 38_400, 25_600);
+    const ally = spawnUnit(world, REG, 'sm_c1_ally' as EnemyId, 34_560, 25_600);
+    tick(world, REG, 1);
+    expect([a.shieldedByUid, b.shieldedByUid]).toEqual([-1, -1]);
+    expect(ally.shieldedByUid).toBe(a.uid);
+    expect(enemyIncomingDamageBps(world, REG, b, b.x, b.y + 5_120)).toBe(BPS_ONE);
+  });
+
+  it('breach / submerge state is resolved before relay targets are picked', () => {
+    const REG = registryWith([SINGLE, DIVING_RELAY, DIVING_ALLY, ALLY], sector([segment()]));
+    // A projector that goes under on this tick hands out no shield on that tick.
+    const diving = makeWorld(REG);
+    const projector = spawnUnit(diving, REG, 'sm_c1_diving_relay' as EnemyId, 34_560, 25_600);
+    const nearAlly = spawnUnit(diving, REG, 'sm_c1_ally' as EnemyId, 36_000, 25_600);
+    tickUntil(diving, REG, () => projector.submergedState === 1, 12);
+    expect(nearAlly.shieldedByUid).toBe(-1);
+    // A relay still up never wastes its only slot on an ally that submerged this same tick.
+    const steady = makeWorld(REG);
+    const projectorUp = spawnUnit(steady, REG, 'sm_c1_single_relay' as EnemyId, 34_560, 25_600);
+    const divingAlly = spawnUnit(steady, REG, 'sm_c1_diving_ally' as EnemyId, 35_600, 25_600);
+    const farAlly = spawnUnit(steady, REG, 'sm_c1_ally' as EnemyId, 40_000, 25_600);
+    tickUntil(steady, REG, () => divingAlly.submergedState === 1, 12);
+    expect(divingAlly.shieldedByUid).toBe(-1);
+    expect(farAlly.shieldedByUid).toBe(projectorUp.uid);
+  });
+
+  it('a relay stagger freezes every emitter its recipients own: volleys, linked fences and searchlights stay silent until it ends', () => {
+    const EMITTER = enemy('sm_c1_emitter', {
+      linkFence: { maxRangeFx: 60_000 },
+      searchlight: { halfAngleAng: 64, sweepAngVelAng: 4, sweepHalfAng: 16, lockTicks: 3, railAttackIndex: 2 },
+      attacks: [
+        atk({ firstShotDelayTicks: 20, cooldownTicks: 20 }),
+        atk({ pattern: 'beam', isBeam: true, bindToSource: true, linkFence: true, durationTicks: 600, telegraphTicks: 6, firstShotDelayTicks: 6, cooldownTicks: 600, beamLengthFx: 8_192, bulletRadiusFx: 256 }),
+        atk({ pattern: 'beam', isBeam: true, bindToSource: true, telegraphTicks: 4, durationTicks: 4, beamLengthFx: 92_160, bulletRadiusFx: 256, firstShotDelayTicks: 9_999, cooldownTicks: 9_999 }),
+      ],
+    });
+    const REG = registryWith([EMITTER, RELAY], sector([segment()]));
+    const world = makeWorld(REG);
+    const projector = spawnUnit(world, REG, 'sm_c1_relay' as EnemyId, 34_560, 20_480);
+    const x = spawnUnit(world, REG, 'sm_c1_emitter' as EnemyId, 30_720, 25_600);
+    const y = spawnUnit(world, REG, 'sm_c1_emitter' as EnemyId, 38_400, 25_600);
+    placePilot(world, 34_560, 76_800);
+    pilotOf(world).iFrames = 9_999;
+    tick(world, REG, 1);
+    expect([x.shieldedByUid, y.shieldedByUid]).toEqual([projector.uid, projector.uid]);
+    expect(hazardsOfKind(world, 'searchlight_cone')).toHaveLength(2);
+    // Shot down: both recipients stagger with a frozen attack clock.
+    fireShotAt(world, REG, projector.x, projector.y, 50_000);
+    expect(projector.active).toBe(false);
+    expect([enemyJammedAt(x, world.tick), enemyJammedAt(y, world.tick)]).toEqual([true, true]);
+    const bulletsBefore = activeBullets(world).length;
+    for (let i = 0; i < 44; i++) {
+      tick(world, REG, 1);
+      expect(hazardsOfKind(world, 'searchlight_cone'), `t${i}`).toHaveLength(0);
+      expect(at(world.stageMech.searchlightSpotTicks, 0), `t${i}`).toBe(0);
+      expect(activeBullets(world), `t${i}`).toHaveLength(bulletsBefore);
+    }
+    // The stagger ends: the cones return and the parked emitters resume.
+    tickUntil(world, REG, () => hazardsOfKind(world, 'searchlight_cone').length === 2, 4);
+    tickUntil(world, REG, () => activeBullets(world).length > bulletsBefore, 40);
+  });
+});
+
+describe('Council 1 — claw-held mines detonate once and retire with their holder', () => {
+  function grabbed(): { readonly world: WorldState; readonly REG: ContentRegistry; readonly claw: EnemySlot; readonly mine: BulletSlot } {
+    const REG = registryWith([], sector([segment()]), [RIG_CLAW]);
+    const world = makeWorld(REG);
+    spawnBoss(world, 'boss_sm_claw' as BossId, REG);
+    settleEntry(world, REG);
+    const claw = bossSlot(world, 'sm_claw');
+    let mine: BulletSlot | undefined;
+    for (let i = 0; i < 10 && mine === undefined; i++) {
+      tick(world, REG, 1);
+      mine = world.pools.enemyBullets.find((b) => b.active && b.heldByEnemyUid === claw.uid) as BulletSlot | undefined;
+    }
+    if (mine === undefined) throw new Error('claw never grabbed a mine');
+    return { world, REG, claw, mine };
+  }
+  const ordnanceBlasts = (world: WorldState): number =>
+    getEvents(world.events).filter((e) => e.type === 'enemy_destroyed' && e.kind === 'ordnance').length;
+
+  it('two piercing shots crossing one held mine on the same tick detonate it exactly once (× 3 on the holder)', () => {
+    const { world, REG, claw } = grabbed();
+    const hp = claw.hpSub;
+    expect(claw.grabHeldBulletUid).toBeGreaterThanOrEqual(0);
+    spawnShot(world, claw.x, claw.y, 5_000, { pierce: 3, radiusFx: 1_024 });
+    spawnShot(world, claw.x, claw.y, 5_000, { pierce: 3, radiusFx: 1_024 });
+    stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+    // One detonation event, one × 3 holder hit; the rest of the drop is the two shots' own direct hits.
+    expect(ordnanceBlasts(world)).toBe(1);
+    expect(getEvents(world.events).filter((e) => e.type === 'enemy_hit' && e.chain === GRAB_ORDNANCE_SHOT_MULT)).toHaveLength(1);
+    expect(hp - claw.hpSub).toBe(5_000 * GRAB_ORDNANCE_SHOT_MULT + 2 * 5_000);
+    expect(claw.grabHeldBulletUid).toBe(-1);
+    expect(world.pools.enemyBullets.filter((b) => b.active && b.heldByEnemyUid === claw.uid)).toHaveLength(0);
+  });
+
+  it('a held mine is retired without a blast when its holder dies, despawns or submerges', () => {
+    // Dies: the kill settlement retires the mine in the very same pass (the pilot parked on it is untouched).
+    const dead = grabbed();
+    placePilot(dead.world, dead.mine.x, dead.mine.y);
+    pilotOf(dead.world).iFrames = 0;
+    const deadShields = pilotOf(dead.world).shieldCharges;
+    dead.claw.hpSub = 0;
+    stepPlayerDamageAndKills(dead.world, dead.REG, getLiveOverhaulContext(dead.world, dead.REG));
+    expect(hasBossSlot(dead.world, 'sm_claw')).toBe(false);
+    expect(dead.mine.active).toBe(false);
+    expect(ordnanceBlasts(dead.world)).toBe(0);
+    expect(pilotOf(dead.world).shieldCharges).toBe(deadShields);
+    expect(pilotOf(dead.world).status).toBe('Alive');
+    // Submerges: the claw drops the mine before it can touch the ship, and may grapple a fresh one later.
+    const diving = grabbed();
+    placePilot(diving.world, diving.mine.x, diving.mine.y);
+    pilotOf(diving.world).iFrames = 0;
+    const divingShields = pilotOf(diving.world).shieldCharges;
+    diving.claw.bossPresence = 3;
+    stepCollisionsShatterAndBeacons(diving.world, diving.REG);
+    expect(diving.mine.active).toBe(false);
+    expect(diving.claw.grabHeldBulletUid).toBe(-1);
+    expect(hasBossSlot(diving.world, 'sm_claw')).toBe(true);
+    expect(ordnanceBlasts(diving.world)).toBe(0);
+    expect(pilotOf(diving.world).shieldCharges).toBe(divingShields);
+    // Despawns (form swap / field exit): the orphaned mine goes with it.
+    const gone = grabbed();
+    placePilot(gone.world, gone.mine.x, gone.mine.y);
+    pilotOf(gone.world).iFrames = 0;
+    for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+      const slot = at(gone.world.pools.enemies, i);
+      if (slot.active && slot.bossPartId === gone.claw.bossPartId) slot.active = false;
+    }
+    stepCollisionsShatterAndBeacons(gone.world, gone.REG);
+    expect(gone.mine.active).toBe(false);
+    expect(ordnanceBlasts(gone.world)).toBe(0);
+    expect(pilotOf(gone.world).status).toBe('Alive');
+    expect(pilotOf(gone.world).shieldCharges).toBeGreaterThan(0);
+  });
+});
+
+describe('Council 1 — Rail Cannon slug pierces a surviving shot-blocking part (D-072 / D-083)', () => {
+  it('the slug damages the core behind a living plow at full budget (bypassing core armor); an ordinary piercing shot still stops at the plow', () => {
+    const REG = registryWith([], sector([segment()]), [RIG_PLOW]);
+    const world = makeWorld(REG);
+    spawnBoss(world, 'boss_sm_plow' as BossId, REG);
+    settleEntry(world, REG);
+    const plow = () => bossSlot(world, 'sm_plow');
+    const core = () => bossSlot(world, 'sm_core');
+    // D-032 one budget for everyone else: a piercing non-bypass shot dies on the surviving plow.
+    const plain = spawnShot(world, plow().x, plow().y + 2_560, 1_000, { pierce: 3, maxAgeTicks: 10, vx: 0, vy: -1_024 });
+    stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+    expect(plow().hpSub).toBe(PLOW_HP - 1_000);
+    expect(plain.active).toBe(false);
+    tick(world, REG, 60); // a fresh boss-damage window for the slug
+    const coreHp = core().hpSub;
+    expect(coreHp).toBe(CORE_HP);
+    // Rail Cannon slug: the plow survives the hit, the slug walks on, and the core takes the full hit.
+    const slug = spawnShot(world, plow().x, plow().y + 2_560, 10_000, { pierce: 1, bossPartPierce: 16, coreArmorBypass: true, maxAgeTicks: 10, vx: 0, vy: -1_024 });
+    stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+    expect(plow().hpSub).toBe(PLOW_HP - 1_000 - 10_000);
+    expect(plow().active).toBe(true);
+    expect(slug.active).toBe(true);
+    expect(core().hpSub).toBe(coreHp);
+    tickUntil(world, REG, () => core().hpSub < coreHp, 8);
+    expect(core().hpSub).toBe(coreHp - 10_000);
+    expect(core().lastHitPilot).toBe(0);
+    expect(plow().hpSub).toBe(PLOW_HP - 11_000);
+    // The same core armor that shrinks an ordinary hit to 25% never applies to the slug.
+    expect(CORE_HP - core().hpSub).toBe(10_000);
+    expect(scaleBps(10_000, BOSS_CORE_ARMOR_MULT_BPS)).toBe(2_500);
+  });
+});
+
+describe('Council 1 — submerged intangibility on every damage path, and breached ground parts eject', () => {
+  const DIVER = enemy('sm_thermal_diver', { layer: 'ground', maxHpSub: 50_000, submerge: { surfaceTicks: 0, telegraphTicks: 0, submergedTicks: 1_000_000 } });
+  const GRUNT = enemy('sm_thermal_grunt', { layer: 'ground', maxHpSub: 50_000 });
+
+  it('napalm, burn, slag surges, arc discharge and Reactive Armor never touch a submerged unit', () => {
+    const REG = registryWith([DIVER, GRUNT], sector([segment()]));
+    const world = makeWorld(REG);
+    placePilot(world, 34_560, 85_000);
+    const diver = spawnUnit(world, REG, 'sm_thermal_diver' as EnemyId, 30_720, 40_000);
+    const grunt = spawnUnit(world, REG, 'sm_thermal_grunt' as EnemyId, 38_400, 40_000);
+    tick(world, REG, 1);
+    expect([enemyIntangible(diver), enemyIntangible(grunt)]).toEqual([true, false]);
+    const damage = (): void => stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+    // Napalm: the surfaced grunt ignites, the diver beside it never does.
+    const napalm = at(world.pools.hazards, allocHazard(world)) as HazardSlot;
+    napalm.kind = 'napalm';
+    napalm.pilot = 0;
+    napalm.x = 34_560;
+    napalm.y = 40_000;
+    napalm.radiusFx = 20_480;
+    napalm.damageSub = 3_000;
+    napalm.remainingTicks = 240;
+    napalm.maxTicks = 240;
+    damage();
+    expect(diver.burnTicks).toBe(0);
+    expect(grunt.burnTicks).toBeGreaterThan(0);
+    // Burn ticks on the grunt only.
+    const gruntHp = grunt.hpSub;
+    const diverHp = diver.hpSub;
+    damage();
+    expect(grunt.hpSub).toBe(gruntHp - divTrunc(3_000, 60));
+    expect(diver.hpSub).toBe(diverHp);
+    // A unit that surfaces inside the patch catches fire; diving again puts it out without a single tick of damage.
+    diver.submergedState = 0;
+    damage();
+    expect(diver.burnTicks).toBeGreaterThan(0);
+    diver.submergedState = 1;
+    const diverHpLit = diver.hpSub;
+    damage();
+    expect(diver.hpSub).toBe(diverHpLit);
+    expect(diver.burnTicks).toBe(0);
+    // Reactive Armor: the shatter blast hits the grunt and skips the diver.
+    const p = pilotOf(world);
+    p.combatStats.systemFlags |= SYS_FLAG.REACTIVE_ARMOR;
+    placePilot(world, 34_560, 40_000);
+    p.shieldCharges = 2;
+    p.iFrames = 0;
+    diver.submergedState = 1;
+    const dHp = diver.hpSub;
+    const gHp = grunt.hpSub;
+    const bullet = at(world.pools.enemyBullets, allocEnemyBullet(world)) as BulletSlot;
+    bullet.x = p.x;
+    bullet.y = p.y;
+    bullet.radiusFx = 256;
+    bullet.maxAgeTicks = 600;
+    stepCollisionsShatterAndBeacons(world, REG);
+    expect(p.shieldCharges).toBe(1);
+    expect(diver.hpSub).toBe(dHp);
+    expect(grunt.hpSub).toBe(gHp - 4_000);
+    // Slag surge: the live jet wipes the surfaced grunt in its column, never the diver in the same column.
+    triggerStageOnDeath(world, 'slag_surge', 34_560, 40_000, 0);
+    const surge = hazardsOfKind(world, 'slag_jet')[0]!;
+    surge.telegraphTicks = 0;
+    const dHp2 = diver.hpSub;
+    const gHp2 = grunt.hpSub;
+    stepStageMechanics(world, REG);
+    expect(grunt.hpSub).toBe(gHp2 - 2_000);
+    expect(diver.hpSub).toBe(dHp2);
+    // Arc discharge from the diver's own position hops past it to the surfaced grunt.
+    triggerStageOnDeath(world, 'arc_discharge', diver.x, diver.y, 0);
+    expect(diver.hpSub).toBe(dHp2);
+    expect(grunt.hpSub).toBe(gHp2 - 2_000 - 12_000);
+  });
+
+  it('the boss hull is intangible while every core is submerged; a breached air-layer ground part still ejects a pilot who shatters on it', () => {
+    const REG = registryWith([], sector([segment()]), [RIG_DIVING_HULL, RIG_GROUND_LANCE]);
+    const world = makeWorld(REG);
+    spawnBoss(world, 'boss_sm_diving_hull' as BossId, REG);
+    settleEntry(world, REG);
+    const p = pilotOf(world);
+    const core = bossSlot(world, 'sm_core');
+    tickUntil(world, REG, () => core.bossPresence === 3, 200);
+    expect(core.bossPresence).toBe(3);
+    // Parked in the middle of the 72 × 32 px hull contact box while the only core is under: no contact at all.
+    const shields = p.shieldCharges;
+    for (let i = 0; i < 10 && core.bossPresence === 3; i++) {
+      p.iFrames = 0;
+      p.x = world.boss.x;
+      p.y = world.boss.y;
+      p.prevX = p.x;
+      p.prevY = p.y;
+      tick(world, REG, 1);
+      expect(p.shieldCharges).toBe(shields);
+    }
+    // Surfaced: the very same position is ordinary hull contact.
+    tickUntil(world, REG, () => core.bossPresence === 0, 200);
+    p.iFrames = 0;
+    p.x = world.boss.x;
+    p.y = world.boss.y;
+    p.prevX = p.x;
+    p.prevY = p.y;
+    tick(world, REG, 1);
+    expect(p.shieldCharges).toBe(shields - 1);
+    // A grounded boss whose lance strikes on the air layer: the pilot shatters on it and is ejected clear.
+    const lance = makeWorld(REG);
+    spawnBoss(lance, 'boss_sm_ground_lance' as BossId, REG);
+    settleEntry(lance, REG);
+    const part = bossSlot(lance, 'sm_lance');
+    const q = pilotOf(lance);
+    placePilot(lance, part.x, part.y);
+    const qShields = q.shieldCharges;
+    tick(lance, REG, 1);
+    expect(q.shieldCharges).toBe(qShields - 1);
+    expect(q.status).toBe('Alive');
+    expect(fxWithinRadius(q.x, q.y, part.x, part.y, q.combatStats.hitboxRadiusFx + part.bodyRadiusFx)).toBe(false);
   });
 });

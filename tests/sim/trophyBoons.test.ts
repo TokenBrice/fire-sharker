@@ -23,12 +23,13 @@ import {
   BOSS_RESERVED_SLOTS,
   BPS_ONE,
   CAPACITOR_GRAZE_BASE,
+  DEATHBOMB_WINDOW_TICKS,
   GAUGE_FULL,
   INPUT_BIT,
   PLAYFIELD_W_FX,
   RESPAWN_IFRAMES_TICKS,
 } from '@sim/constants';
-import { divTrunc, scaleBps } from '@sim/math/fixed';
+import { divTrunc, maxInt, minInt, scaleBps } from '@sim/math/fixed';
 import {
   SLOW_FIELD_MIN_SCALE_BPS,
   allocEnemy,
@@ -42,6 +43,7 @@ import {
 } from '@sim/state/pools';
 import {
   CAPSTONE_III_MASK,
+  MAX_MOVE_SPEED_FX,
   OVERHAUL_MASK,
   TROPHY_BOON_COUNT,
   TROPHY_MASK,
@@ -73,7 +75,7 @@ import {
 import { stepMotionAndEnemyAI } from '@sim/systems/enemies';
 import { stepPlayerMovement } from '@sim/systems/movement';
 import { grantFullDismantleTrophies } from '@sim/systems/progression';
-import { trophyThermalSlowBpsAt } from '@sim/systems/stageMechanics';
+import { trophyThermalSlowActive, trophyThermalSlowBpsAt } from '@sim/systems/stageMechanics';
 import { stepPlayerWeapons } from '@sim/systems/weapons';
 import { createV07WorldInit, createWorldFromV07Init, launchSpecFromWorldInit } from './bots/campaignBots';
 import { createTestRegistry } from './helpers/testRegistry';
@@ -604,6 +606,10 @@ describe('trophy_rail_feast — boss phase bomb fragments', () => {
 /* ------------------------------------------------------------------ */
 
 describe('trophy_kiln_heart — thermal-zone bullet slow', () => {
+  const kiln = TROPHY_BOONS.trophy_kiln_heart;
+  /** The live slow scale a pilot holding `mask` grants: the boon magnitude read from the table, floored at the slow-field floor. */
+  const kilnScale = (mask: number): number => maxInt(SLOW_FIELD_MIN_SCALE_BPS, trophyBoonMagnitude({ upgradeMask: mask }, kiln.bit, kiln));
+
   function bulletTravelAfterOneTick(mask: number, setup: (world: WorldState, b: EnemyBulletSlot) => void): number {
     const world = makeWorld();
     const p = p1(world);
@@ -621,11 +627,27 @@ describe('trophy_kiln_heart — thermal-zone bullet slow', () => {
     return b.x - startX;
   }
 
-  it('slows non-beam enemy bullets inside a live napalm patch of the owner to the 40% floor (base === Synergy Overclock)', () => {
-    const kiln = TROPHY_BOONS.trophy_kiln_heart;
-    expect(kiln.value).toBe(4_000);
-    expect(kiln.overclockValue).toBe(4_000);
-    expect(SLOW_FIELD_MIN_SCALE_BPS).toBe(4_000);
+  /** A live stage slag zone (full-height rect column) centred on (`x`, `y`). */
+  function stageSlag(world: WorldState, kind: 'slag_pool' | 'slag_jet', x: number, y: number, halfWFx: number): HazardSlot {
+    const h = at(world.pools.hazards, allocHazard(world));
+    h.kind = kind;
+    h.shape = 'rect';
+    h.pilot = -1;
+    h.x = x;
+    h.y = y;
+    h.halfWFx = halfWFx;
+    h.halfHFx = 46_080;
+    h.radiusFx = halfWFx;
+    h.remainingTicks = 240;
+    h.maxTicks = 240;
+    return h;
+  }
+
+  it('slows non-beam enemy bullets inside a live napalm patch of the owner to the boon magnitude (read live from the table)', () => {
+    // The magnitude is table-driven (base and Synergy Overclock may differ) and never drops below the slow-field floor.
+    expect(kilnScale(1 << kiln.bit)).toBeGreaterThanOrEqual(SLOW_FIELD_MIN_SCALE_BPS);
+    expect(kilnScale((1 << kiln.bit) | CAPSTONE_III)).toBeGreaterThanOrEqual(SLOW_FIELD_MIN_SCALE_BPS);
+    expect(kilnScale(1 << kiln.bit)).toBeLessThan(BPS_ONE);
     const ownPatch = (world: WorldState, b: EnemyBulletSlot): void => {
       const p = p1(world);
       dropNapalm(world, 0, p.x, p.y);
@@ -633,20 +655,57 @@ describe('trophy_kiln_heart — thermal-zone bullet slow', () => {
     };
     expect(bulletTravelAfterOneTick(0, ownPatch)).toBe(1_000);
     expect(bulletTravelAfterOneTick(1 << 9, ownPatch)).toBe(1_000);
-    expect(bulletTravelAfterOneTick(1 << 11, ownPatch)).toBe(scaleBps(1_000, 4_000));
-    expect(bulletTravelAfterOneTick((1 << 11) | CAPSTONE_III, ownPatch)).toBe(scaleBps(1_000, 4_000));
+    expect(bulletTravelAfterOneTick(1 << kiln.bit, ownPatch)).toBe(scaleBps(1_000, kilnScale(1 << kiln.bit)));
+    expect(bulletTravelAfterOneTick((1 << kiln.bit) | CAPSTONE_III, ownPatch)).toBe(scaleBps(1_000, kilnScale((1 << kiln.bit) | CAPSTONE_III)));
+  });
+
+  it('a live shatter pulse of the owner slows bullets exactly like a napalm patch; a partner-owned one does not', () => {
+    const pulse = (world: WorldState, pilot: 0 | 1): HazardSlot => {
+      const p = p1(world);
+      const h = at(world.pools.hazards, allocHazard(world));
+      h.kind = 'shatter_pulse';
+      h.pilot = pilot;
+      h.x = p.x;
+      h.y = p.y;
+      h.radiusFx = 12_288;
+      h.remainingTicks = 12;
+      h.maxTicks = 12;
+      return h;
+    };
+    expect(bulletTravelAfterOneTick(1 << kiln.bit, (w) => void pulse(w, 0))).toBe(scaleBps(1_000, kilnScale(1 << kiln.bit)));
+    expect(bulletTravelAfterOneTick(0, (w) => void pulse(w, 0))).toBe(1_000);
+    expect(bulletTravelAfterOneTick(1 << kiln.bit, (w) => void pulse(w, 1))).toBe(1_000);
+  });
+
+  it('active stage slag pools and slag jets near the owner slow bullets too; a telegraphing zone does not', () => {
+    const inColumn = (world: WorldState): void => {
+      const p = p1(world);
+      stageSlag(world, 'slag_jet', p.x, p.y, 12_288);
+    };
+    expect(bulletTravelAfterOneTick(1 << kiln.bit, inColumn)).toBe(scaleBps(1_000, kilnScale(1 << kiln.bit)));
+    expect(bulletTravelAfterOneTick(0, inColumn)).toBe(1_000);
+    const inPool = (world: WorldState): void => {
+      const p = p1(world);
+      stageSlag(world, 'slag_pool', p.x + 2_560, p.y, 12_288);
+    };
+    expect(bulletTravelAfterOneTick(1 << kiln.bit, inPool)).toBe(scaleBps(1_000, kilnScale(1 << kiln.bit)));
+    const telegraphing = (world: WorldState): void => {
+      const p = p1(world);
+      stageSlag(world, 'slag_jet', p.x, p.y, 12_288).telegraphTicks = 30;
+    };
+    expect(bulletTravelAfterOneTick(1 << kiln.bit, telegraphing)).toBe(1_000);
   });
 
   it('never slows outside the patch, under a telegraphing or a partner-owned patch, without the boon, or against beams', () => {
     const outside = (world: WorldState): void => {
       dropNapalm(world, 0, p1(world).x + 20_480, p1(world).y);
     };
-    expect(bulletTravelAfterOneTick(1 << 11, outside)).toBe(1_000);
+    expect(bulletTravelAfterOneTick(1 << kiln.bit, outside)).toBe(1_000);
 
     const telegraph = (world: WorldState): void => {
       dropNapalm(world, 0, p1(world).x, p1(world).y).telegraphTicks = 30;
     };
-    expect(bulletTravelAfterOneTick(1 << 11, telegraph)).toBe(1_000);
+    expect(bulletTravelAfterOneTick(1 << kiln.bit, telegraph)).toBe(1_000);
 
     const foreign = makeWorld({ mode: 'coop' });
     hold(p1(foreign), 'trophy_kiln_heart');
@@ -658,17 +717,53 @@ describe('trophy_kiln_heart — thermal-zone bullet slow', () => {
       dropNapalm(world, 0, p1(world).x, p1(world).y);
       b.isBeam = true;
     };
-    expect(bulletTravelAfterOneTick(1 << 11, beam)).toBe(1_000);
+    expect(bulletTravelAfterOneTick(1 << kiln.bit, beam)).toBe(1_000);
   });
 
-  it('trophyThermalSlowBpsAt reports the 40% floor inside a live patch of the owner', () => {
+  it('trophyThermalSlowBpsAt reports the owner’s magnitude inside a live patch of the owner, inside the inclusive radius', () => {
     const world = makeWorld({ mode: 'coop' });
     hold(p1(world), 'trophy_kiln_heart');
     hold(p2(world), 'trophy_kiln_heart', true);
     dropNapalm(world, 0, 10_000, 10_000);
-    expect(trophyThermalSlowBpsAt(world, REGISTRY, 10_000, 10_000)).toBe(4_000);
-    expect(trophyThermalSlowBpsAt(world, REGISTRY, 10_000 + 7_168, 10_000)).toBe(4_000);
+    // The patch belongs to P1 (base magnitude); P2's overclocked boon never leaks into it.
+    const ownerScale = maxInt(SLOW_FIELD_MIN_SCALE_BPS, kiln.value);
+    expect(trophyThermalSlowBpsAt(world, REGISTRY, 10_000, 10_000)).toBe(ownerScale);
+    expect(trophyThermalSlowBpsAt(world, REGISTRY, 10_000 + 7_168, 10_000)).toBe(ownerScale);
     expect(trophyThermalSlowBpsAt(world, REGISTRY, 10_000 + 7_169, 10_000)).toBe(10_000);
+  });
+
+  it('a stage slag zone slows only while its owner fights within reach of it, and only bullets inside the zone', () => {
+    const world = makeWorld();
+    hold(p1(world), 'trophy_kiln_heart');
+    const p = p1(world);
+    p.x = 20_000;
+    p.y = 10_000;
+    const zone = stageSlag(world, 'slag_jet', 40_000, 46_080, 4_096);
+    expect(zone.telegraphTicks).toBe(0);
+    // Owner inside 96 px of the column, bullet inside it: slowed.
+    expect(trophyThermalSlowBpsAt(world, REGISTRY, 40_000, 20_000)).toBe(kilnScale(1 << kiln.bit));
+    // Same bullet, owner 160 px away from the column: full speed.
+    p.x = 2_048;
+    expect(trophyThermalSlowBpsAt(world, REGISTRY, 40_000, 20_000)).toBe(BPS_ONE);
+    // Owner next to the column but the bullet outside it: full speed.
+    p.x = 36_000;
+    expect(trophyThermalSlowBpsAt(world, REGISTRY, 50_000, 20_000)).toBe(BPS_ONE);
+    // A telegraphing column is not molten yet.
+    p.x = 40_000;
+    zone.telegraphTicks = 10;
+    expect(trophyThermalSlowBpsAt(world, REGISTRY, 40_000, 20_000)).toBe(BPS_ONE);
+  });
+
+  it('trophyThermalSlowActive gates on the Kiln-Heart bit alone: no other trophy bit switches the slow on', () => {
+    const world = makeWorld();
+    expect(trophyThermalSlowActive(world, REGISTRY)).toBe(false);
+    p1(world).upgradeMask = TROPHY_MASK & ~(1 << kiln.bit);
+    expect(trophyThermalSlowActive(world, REGISTRY)).toBe(false);
+    dropNapalm(world, 0, p1(world).x, p1(world).y);
+    expect(trophyThermalSlowBpsAt(world, REGISTRY, p1(world).x, p1(world).y)).toBe(BPS_ONE);
+    hold(p1(world), 'trophy_kiln_heart');
+    expect(trophyThermalSlowActive(world, REGISTRY)).toBe(true);
+    expect(trophyThermalSlowBpsAt(world, REGISTRY, p1(world).x, p1(world).y)).toBe(kilnScale(TROPHY_MASK));
   });
 });
 
@@ -691,9 +786,13 @@ describe('trophy_sky_reef — crosswind speed', () => {
     return { dx: p.x - p.prevX, base };
   }
 
-  it('rides any live crosswind at +15% (base) / +30% (Synergy Overclock) chassis speed; calm air is unaffected', () => {
+  /** The boosted chassis speed: the boon magnitude of the base speed, capped at the chassis ceiling `MAX_MOVE_SPEED_FX`. */
+  const boosted = (speedFx: number, bps: number): number => minInt(MAX_MOVE_SPEED_FX, scaleBps(speedFx, bps));
+
+  it('rides any live crosswind at +15% (base) / +30% (Synergy Overclock) chassis speed, never past the chassis ceiling; calm air is unaffected', () => {
     expect(TROPHY_BOONS.trophy_sky_reef.value).toBe(11_500);
     expect(TROPHY_BOONS.trophy_sky_reef.overclockValue).toBe(13_000);
+    expect(MAX_MOVE_SPEED_FX).toBe(864);
     const right = INPUT_BIT.RIGHT;
     const calm = dxWithWind((1 << 12) | CAPSTONE_III, 0, right);
     expect(calm.dx).toBe(calm.base);
@@ -702,12 +801,15 @@ describe('trophy_sky_reef — crosswind speed', () => {
     const none = dxWithWind(1 << 9, 40, right);
     expect(none.dx).toBe(none.base + 40);
     const base = dxWithWind(1 << 12, 40, right);
-    expect(base.dx).toBe(scaleBps(base.base, 11_500) + 40);
+    expect(base.dx).toBe(boosted(base.base, 11_500) + 40);
+    // +30% of the 736 fx/t spread chassis is 956: the boost is clamped to the 864 fx/t chassis ceiling.
     const overclock = dxWithWind((1 << 12) | CAPSTONE_III, 40, right);
-    expect(overclock.dx).toBe(scaleBps(overclock.base, 13_000) + 40);
+    expect(overclock.base).toBe(effectiveMoveSpeedFx(p1(makeWorld())));
+    expect(scaleBps(overclock.base, 13_000)).toBeGreaterThan(MAX_MOVE_SPEED_FX);
+    expect(overclock.dx).toBe(MAX_MOVE_SPEED_FX + 40);
     const focus = dxWithWind((1 << 12), 40, right | INPUT_BIT.FOCUS);
     expect(focus.base).toBe(effectiveMoveSpeedFx(p1(makeWorld())) >> 1);
-    expect(focus.dx).toBe(scaleBps(focus.base, 11_500) + 40);
+    expect(focus.dx).toBe(boosted(focus.base, 11_500) + 40);
   });
 
   it('needs the registry table, and a live boss crosswind outranks the stage wind (a spent or defeated boss wind falls back)', () => {
@@ -727,20 +829,20 @@ describe('trophy_sky_reef — crosswind speed', () => {
     world.boss.windActiveTicks = 5;
     world.boss.windForceFx = -10;
     stepPlayerMovement(world, [right, 0], REGISTRY.weaponPlanes, REGISTRY.trophyBoons);
-    expect(p.x - p.prevX).toBe(scaleBps(effectiveMoveSpeedFx(p), 13_000) - 10);
+    expect(p.x - p.prevX).toBe(boosted(effectiveMoveSpeedFx(p), 13_000) - 10);
 
     // A spent boss wind falls back to the stage wind; a defeated boss never blows.
     p.x = divTrunc(PLAYFIELD_W_FX, 2);
     p.prevX = p.x;
     world.boss.windActiveTicks = 0;
     stepPlayerMovement(world, [right, 0], REGISTRY.weaponPlanes, REGISTRY.trophyBoons);
-    expect(p.x - p.prevX).toBe(scaleBps(effectiveMoveSpeedFx(p), 13_000) + 40);
+    expect(p.x - p.prevX).toBe(boosted(effectiveMoveSpeedFx(p), 13_000) + 40);
     p.x = divTrunc(PLAYFIELD_W_FX, 2);
     p.prevX = p.x;
     world.boss.windActiveTicks = 5;
     world.boss.defeated = true;
     stepPlayerMovement(world, [right, 0], REGISTRY.weaponPlanes, REGISTRY.trophyBoons);
-    expect(p.x - p.prevX).toBe(scaleBps(effectiveMoveSpeedFx(p), 13_000) + 40);
+    expect(p.x - p.prevX).toBe(boosted(effectiveMoveSpeedFx(p), 13_000) + 40);
   });
 });
 
@@ -816,6 +918,30 @@ describe('trophy_gatekeeper — beam-graze Capacitor', () => {
     stepGrazeRing(world, REGISTRY);
     expect(p.capacitorGauge).toBe(8 * CAPACITOR_GRAZE_BASE);
     expect(p.stats.grazes).toBe(2);
+  });
+
+  it('scales the whole graze credit by the boon magnitude (a non-integer multiple pays its exact fraction)', () => {
+    const base = TROPHY_BOONS.trophy_gatekeeper;
+    const HALF_AGAIN: ContentRegistry = createTestRegistry({
+      trophyBoons: { ...TROPHY_BOONS, trophy_gatekeeper: { ...base, value: 15_000, overclockValue: 15_000 } },
+    });
+    const world = createWorldFromV07Init(
+      createV07WorldInit({ seed: 1, sectorId: 'sec_1_emerald_foothills', registry: HALF_AGAIN, weapons: ['wpn_spread', null] }),
+      HALF_AGAIN,
+    );
+    world.timeline.takeoffTicksRemaining = 0;
+    world.timeline.takeoffTotalTicks = 0;
+    const p = p1(world);
+    p.iFrames = 0;
+    hold(p, 'trophy_gatekeeper');
+    p.shieldCharges = 0;
+    p.capacitorGauge = 0;
+    // A shieldless graze banks `2 x CAPACITOR_GRAZE_BASE`; at ×1.5 the whole credit is scaled (never `scaleBps(1, …)`).
+    beamThroughPilot(world, p);
+    stepGrazeRing(world, HALF_AGAIN);
+    expect(p.stats.grazes).toBe(1);
+    expect(p.capacitorGauge).toBe(scaleBps(2 * CAPACITOR_GRAZE_BASE, 15_000));
+    expect(p.capacitorGauge).toBe(3 * CAPACITOR_GRAZE_BASE);
   });
 });
 
@@ -902,6 +1028,39 @@ describe('trophy_sovereign — fatal-hit negation per boss fight', () => {
     expect(p.status).toBe('PendingDeathbomb');
     expect(p.trophyGuardUses).toBe(1);
     expect(eventsOf(world, 'shield_shatter').map((e) => e.kind)).toEqual(['']);
+  });
+
+  it('a bomb held in stock never skips the guard: an un-bombed deathbomb window is negated by Sovereign instead of dying', () => {
+    expect(DEATHBOMB_WINDOW_TICKS).toBe(3);
+    const world = armedWorld(1 << 14);
+    const p = p1(world);
+    const lives = p.lives;
+    p.bombs = 1;
+    // With a bomb in stock the hit opens the deathbomb window (the bomb still outranks the guard).
+    hitPilot(world, p);
+    expect(p.status).toBe('PendingDeathbomb');
+    expect(p.trophyGuardUses).toBe(1);
+    // The window runs out with the bomb still held: the guard negates the fatal hit, the bomb is not spent.
+    for (let i = 0; i < DEATHBOMB_WINDOW_TICKS; i++) stepCollisionsShatterAndBeacons(world, REGISTRY);
+    expect(p.status).toBe('Alive');
+    expect(p.deathbombWindowTicks).toBe(0);
+    expect(p.trophyGuardUses).toBe(0);
+    expect(p.bombs).toBe(1);
+    expect(p.stats.bombsUsed).toBe(0);
+    expect(p.stats.deaths).toBe(0);
+    expect(p.lives).toBe(lives);
+    expect(p.iFrames).toBe(RESPAWN_IFRAMES_TICKS);
+    expect(eventsOf(world, 'shield_shatter')).toEqual([{ kind: 'sovereign_guard', pilot: 0 }]);
+    expect(eventsOf(world, 'player_death')).toEqual([]);
+    // The guard is spent: the next un-bombed window settles as a death.
+    p.iFrames = 0;
+    hitPilot(world, p);
+    expect(p.status).toBe('PendingDeathbomb');
+    for (let i = 0; i < DEATHBOMB_WINDOW_TICKS; i++) stepCollisionsShatterAndBeacons(world, REGISTRY);
+    expect(p.stats.deaths).toBe(1);
+    expect(p.lives).toBe(lives - 1);
+    expect(eventsOf(world, 'shield_shatter')).toHaveLength(1);
+    expect(eventsOf(world, 'player_death')).toEqual([{ kind: '', pilot: 0 }]);
   });
 
   it('the guard refills at every spawnBoss (once per boss fight), for active pilots only', () => {
