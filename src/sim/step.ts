@@ -4,16 +4,19 @@
  * game-over phases freeze the world (no tick advancement) until resolved.
  */
 import { resolveCampaignOrder, resolveSectorDef, type ContentRegistry } from '@content/types';
-import { CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS, TICK_NEVER } from '@sim/constants';
+import {
+  BPS_ONE, CAPACITOR_TRICKLE_PER_TICK, PLAYFIELD_W_FX, RESPAWN_IFRAMES_TICKS, TICK_NEVER } from '@sim/constants';
 import { divTrunc } from '@sim/math/fixed';
 import { clearEvents } from '@sim/state/events';
 import { freeSlot } from '@sim/state/pools';
-import { resetPilotOverhaulSectorState, type PlayerState, type WorldState } from '@sim/state/world';
+import {
+  BOSS_DUEL_STATE, resetPilotOverhaulSectorState, type PlayerState, type WorldState } from '@sim/state/world';
 import { settleBossOutcome, snapshotBossArmorAtTickStart, spawnBoss, stepBossAI, syncBoundBossBeams } from './systems/boss';
 import { creditCapacitor } from './systems/capacitor';
 import {
   getLiveOverhaulContext,
   stepBombsAndDeathbombs,
+  stepFriendlyFireBeams,
   stepCollisionsShatterAndBeacons,
   stepGrazeRing,
   stepHijackWingmen,
@@ -23,6 +26,7 @@ import { addScore, stepPickupsAndEconomy } from './systems/economy';
 import { stepMotionAndEnemyAI } from './systems/enemies';
 import { latchHitStopInputs, stepInputAndTimers } from './systems/input';
 import { stepPlayerMovement, tickDashCounters } from './systems/movement';
+import { stepStageMechanics, stepStagePickupFields } from './systems/stageMechanics';
 import { stepFocusBookkeeping } from './systems/overhaulCore';
 import { deferCrateToRefit, openSectorRefitOffer, resolveCratePickup } from './systems/progression';
 import { initSectorTimeline, stepTimeline, type TimelineStepResult } from './systems/timeline';
@@ -88,6 +92,36 @@ function resetBossState(world: WorldState): void {
   boss.shutterCycleTick = 0;
   boss.lastBombDamageTick = TICK_NEVER;
   boss.bombDamageCapSub = 0;
+  // Core V2 Boss Rig v2 (D-080).
+  boss.formIndex = 0;
+  boss.formCount = 1;
+  boss.phaseTicks = 0;
+  boss.bodyXFx = [0];
+  boss.bodyYFx = [0];
+  boss.bodyAng1024 = [0];
+  boss.bodyDetachedMask = 0;
+  for (let i = 0; i < boss.trailXFx.length; i++) {
+    boss.trailXFx[i] = 0;
+    boss.trailYFx[i] = 0;
+  }
+  boss.trailHead = 0;
+  boss.trailResidualFx = 0;
+  boss.poseXFx = [];
+  boss.poseYFx = [];
+  boss.poseAngle1024 = [];
+  boss.escaped = false;
+  boss.regrowTimers = [];
+  boss.duelState = BOSS_DUEL_STATE.IDLE;
+  boss.duelTimer = 0;
+  boss.duelCombo = 0;
+  boss.duelTargetPilot = -1;
+  boss.duelLockXFx = 0;
+  boss.duelLockYFx = 0;
+  boss.duelLockAng = 0;
+  boss.duelPunishTicks = 0;
+  boss.duelPunishMultBps = BPS_ONE;
+  boss.duelLagXFx = [];
+  boss.duelLagHead = 0;
 }
 
 /** Purges all surviving non-player sector entities cleanly before mounting the next sector. */
@@ -225,12 +259,15 @@ export function stepWorld(
   // 1. Input edges & pilot timers (takeoff masking lives in `stepInputAndTimers` so `prevInputMask` tracks held buttons).
   const { pressed, held } = stepInputAndTimers(world, p1Input, p2Input);
   // 2. Player movement.
-  stepPlayerMovement(world, held, registry.weaponPlanes);
+  stepPlayerMovement(world, held, registry.weaponPlanes, registry.trophyBoons);
   // 2b. Refit v2 Focus / stillness / steer bookkeeping (read by the weapon behaviors this tick).
   stepFocusBookkeeping(world, held);
   // 3. Timeline & spawns (boss trickle credit applies from the spawn tick on).
   const timelineRes: TimelineStepResult = stepTimeline(world, registry);
   if (timelineRes.shouldSpawnBoss !== null) spawnBoss(world, timelineRes.shouldSpawnBoss, registry);
+  // 3b. Core V2 stage mechanics: hazard events / wind, trench & blast walls, shield relays, breach cycles,
+  //     linked fences, stances and searchlight cones (pure integer, zero RNG; nothing here moves a shot).
+  stepStageMechanics(world, registry);
   for (const p of world.players) creditCapacitor(world, p, CAPACITOR_TRICKLE_PER_TICK, 'trickle');
   // 4. Weapons (Overhaul behaviors) & the Point-Defense Drone.
   stepPlayerWeapons(world, held, registry, ctx);
@@ -238,6 +275,8 @@ export function stepWorld(
   stepMotionAndEnemyAI(world, registry, ctx);
   stepBossAI(world, registry);
   syncBoundBossBeams(world);
+  // 5a. Core V2 friendly-fire beams: a live `friendlyFire` beam damages the boss parts it crosses.
+  stepFriendlyFireBeams(world, registry);
   // 5b. Hijack Tether wingmen: escort volleys, then the ram (boss parts through the bomb cap).
   stepHijackWingmen(world, registry);
   // 6. Boss armor snapshot, then bombs & deathbombs.
@@ -252,7 +291,9 @@ export function stepWorld(
   // 9. Player damage & kills, then boss outcome (passes 2 & 3; Full Dismantle pays the Module reroll).
   stepPlayerDamageAndKills(world, registry, ctx);
   settleBossOutcome(world, registry);
-  // 10. Pickups & economy (a collected Zeppelin crate defers into the post-boss bay or opens Core S6's bay).
+  // 10. Vortex fields pull & overcharge loose medals, then pickups & economy (a collected Zeppelin crate defers
+  //     into the post-boss bay or opens Core S6's bay).
+  stepStagePickupFields(world);
   const econRes = stepPickupsAndEconomy(world, registry);
 
   // 11. Transitions & state advancement.

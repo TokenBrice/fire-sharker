@@ -131,3 +131,49 @@ export function hasSystemModule(p: PilotStatsView, modId: SystemModuleId, tables
 export function hasSystemFlag(p: PilotStatsView, flag: number): boolean {
   return (p.combatStats.systemFlags & flag) !== 0;
 }
+
+/* ------------------------------------------------------------------ */
+/* Core V2 Boss Trophy Boons (D-083): `upgradeMask` bits 9..14         */
+/* ------------------------------------------------------------------ */
+
+/** First `upgradeMask` bit owned by a Trophy Boon (bits 0..8 stay the three Overhaul families). */
+export const TROPHY_MASK_SHIFT = 9;
+/** Number of canonical Trophy Boons (bits `TROPHY_MASK_SHIFT .. TROPHY_MASK_SHIFT + 5`). */
+export const TROPHY_BOON_COUNT = 6;
+/** The three Overhaul families (`bit = family * 3 + rank - 1`). */
+export const OVERHAUL_MASK = 0x1ff;
+/** The six Trophy Boon bits. */
+export const TROPHY_MASK = ((1 << TROPHY_BOON_COUNT) - 1) << TROPHY_MASK_SHIFT;
+/** Rank-III capstones of the three Overhaul families (bit `family * 3 + 2`). */
+export const CAPSTONE_III_MASK = (1 << 2) | (1 << 5) | (1 << 8);
+
+/** Minimal structural view of a pilot carrying an Overhaul / Trophy mask. */
+export interface TrophyPilotView {
+  readonly upgradeMask: number;
+}
+
+export function trophyBoonMask(upgradeMask: number): number {
+  return upgradeMask & TROPHY_MASK;
+}
+
+/** True while `p` owns the Trophy Boon stored at `upgradeMask` bit `bit` (9..14). */
+export function hasTrophyBoon(p: TrophyPilotView, bit: number): boolean {
+  if (bit < TROPHY_MASK_SHIFT || bit >= TROPHY_MASK_SHIFT + TROPHY_BOON_COUNT) return false;
+  return (p.upgradeMask & (1 << bit)) !== 0;
+}
+
+/** Synergy Overclock (derived, never stored): a Trophy Boon held together with any Rank-III Overhaul capstone. */
+export function trophySynergyOverclock(p: TrophyPilotView): boolean {
+  return (p.upgradeMask & TROPHY_MASK) !== 0 && (p.upgradeMask & CAPSTONE_III_MASK) !== 0;
+}
+
+export interface TrophyBoonValueView {
+  readonly value: number;
+  readonly overclockValue: number;
+}
+
+/** Magnitude of the boon at `bit` under the pilot's current Overclock (0 when the boon is not owned). */
+export function trophyBoonMagnitude(p: TrophyPilotView, bit: number, def: TrophyBoonValueView): number {
+  if (!hasTrophyBoon(p, bit)) return 0;
+  return trophySynergyOverclock(p) ? def.overclockValue : def.value;
+}

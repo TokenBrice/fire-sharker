@@ -90,7 +90,7 @@ import {
 /* Shared constants & helpers                                          */
 /* ------------------------------------------------------------------ */
 
-/** v0.7 live checkpoint expectation (`RunCheckpointV4.simSchemaVersion === 7`, Refit v2). */
+/** v0.7 live checkpoint expectation (`RunCheckpointV4.simSchemaVersion === 8`, Core V2). */
 const LIVE = { simSchemaVersion: V07_SIM_SCHEMA_VERSION, contentHash: FIXTURE_CONTENT_HASH } as const;
 /** Legacy checkpoints are built with the v0.4 seed so they are stale on every HEAD-era decoder too. */
 const STALE = { simSchemaVersion: LEGACY_SIM_SCHEMA_V04, contentHash: FIXTURE_CONTENT_HASH } as const;
@@ -1385,17 +1385,28 @@ describe.each<Backend>(['indexeddb', 'tauri'])('StorageV4 transactional contract
     expect(await ctx.storage.loadCheckpoint(LIVE)).toBeNull();
     expect(await ctx.storage.loadProfile()).toMatchObject({ settledRunIds: ['stale_sim'] });
     expect((await readPersisted(ctx))[RUN_CHECKPOINT_KEY]).toBeUndefined();
+    expect(noticeKinds(ctx.storage)).not.toContain('retired_legacy_checkpoint');
+
+    // (a′) Core V2 (schema 8): a Refit v2 mid-run checkpoint (simSchemaVersion 7) is retired and tombstoned
+    // with an upgrade notice — profiles, scores and settings are untouched, the run must be restarted.
+    await seedRawCheckpoint(ctx, { ...makeCheckpointV4('refit_v2_run'), simSchemaVersion: V07_SIM_SCHEMA_VERSION - 1 });
+    expect(await ctx.storage.loadCheckpoint(LIVE)).toBeNull();
+    expect(await ctx.storage.loadProfile()).toMatchObject({ settledRunIds: ['stale_sim', 'refit_v2_run'] });
+    expect((await readPersisted(ctx))[RUN_CHECKPOINT_KEY]).toBeUndefined();
+    expect(noticeKinds(ctx.storage)).toContain('retired_legacy_checkpoint');
+    expect(ctx.storage.retiredCheckpointNotice).toBeNull();
+    expect(ctx.storage.upgradeNotices.map((n) => n.detail).some((d) => d.includes(`simSchemaVersion ${V07_SIM_SCHEMA_VERSION - 1} retired`))).toBe(true);
 
     // (b) schema 4 with ownerRunId !== runId fails the ownership check → retired, the claimed owner tombstoned.
     await seedRawCheckpoint(ctx, { ...makeCheckpointV4('owned_run'), ownerRunId: 'someone_else' });
     expect(await ctx.storage.peekCheckpoint()).toBeNull();
     expect(await ctx.storage.loadCheckpoint(LIVE)).toBeNull();
-    expect(await ctx.storage.loadProfile()).toMatchObject({ settledRunIds: ['stale_sim', 'someone_else'] });
+    expect(await ctx.storage.loadProfile()).toMatchObject({ settledRunIds: ['stale_sim', 'refit_v2_run', 'someone_else'] });
 
     // (c) live checkpoint with a mismatching content hash → retired + tombstoned.
     await seedRawCheckpoint(ctx, makeCheckpointV4('old_content'));
     expect(await ctx.storage.loadCheckpoint({ simSchemaVersion: V07_SIM_SCHEMA_VERSION, contentHash: FIXTURE_CONTENT_HASH ^ 1 })).toBeNull();
-    expect(await ctx.storage.loadProfile()).toMatchObject({ settledRunIds: ['stale_sim', 'someone_else', 'old_content'] });
+    expect(await ctx.storage.loadProfile()).toMatchObject({ settledRunIds: ['stale_sim', 'refit_v2_run', 'someone_else', 'old_content'] });
 
     // (d) legacy / corrupt records → retired (legacy with notice).
     await seedRawCheckpoint(ctx, buildV3RunCheckpoint(LIVE));

@@ -10,6 +10,7 @@ import {
   BPS_ONE,
   ENEMY_BULLET_SLOW_FX,
   FX_SCALE,
+  MIN_TELEGRAPH_TICKS_T5,
   PLAYFIELD_H_FX,
   PLAYFIELD_H_PX,
   PLAYFIELD_W_FX,
@@ -25,6 +26,7 @@ import {
   fxAtan2,
   fxCos,
   fxDistSq,
+  fxHypot,
   fxMul,
   fxSin,
   fxWithinRadius,
@@ -33,12 +35,13 @@ import {
   scaleBps,
 } from '@sim/math/fixed';
 import { pushEvent } from '../state/events';
-import { allocEnemyBullet, freeSlot, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '../state/pools';
+import { allocEnemyBullet, enemyIntangible, freeSlot, slowFieldScaleAt, type EnemyBulletSlot, type EnemySlot, type HazardSlot } from '../state/pools';
 import type { PlayerState, WorldState } from '../state/world';
 import { pushActiveSlowFields } from './actives';
 import { clearSlowFields, jamTimerAdvances } from './overhaulCore';
 import { applySplineStep, recordFormationEscape, resolveSplinePath, splineBaseSpeedFx } from './timeline';
 import { ACE_AMBUSH_DASH_MULT_FX, ACE_AMBUSH_EXIT_MIN_FX, ACE_LOOP_MIN_SPEED_FX } from './spawnLeadIn';
+import { trophyThermalSlowActive, trophyThermalSlowBpsAt } from './stageMechanics';
 import { threatRankDef } from './threat';
 import {
   ANCHOR_STATE,
@@ -217,8 +220,28 @@ function estimateEnemyExitTick(world: WorldState, e: EnemySlot): number {
   }
 }
 
-/** Populates `isBeam`, `lengthFx`, `telegraphTicks` and `logicalBeamId` for beam / rail_line attacks. */
-export function populateBeamFields(b: EnemyBulletSlot, attack: EnemyAttackDef): boolean {
+/** Authored beam telegraph, or the rail / beam default. */
+export function attackBaseTelegraphTicks(attack: EnemyAttackDef): number {
+  const ext = attack as ExtendedEnemyAttackDef;
+  if (ext.telegraphTicks !== undefined && ext.telegraphTicks >= 0) return ext.telegraphTicks;
+  return ext.pattern === 'rail_line' ? DEFAULT_RAIL_TELEGRAPH_TICKS : DEFAULT_BEAM_TELEGRAPH_TICKS;
+}
+
+/**
+ * D-084 T5: from `attack.threatTelegraph.fromThreatRank` (default 5) the telegraph tightens by `bps`, never
+ * below `MIN_TELEGRAPH_TICKS_T5` (24). Attacks without `threatTelegraph` keep their authored telegraph.
+ */
+export function resolveAttackTelegraphTicks(world: WorldState, attack: EnemyAttackDef, baseTicks: number): number {
+  const tighten = attack.threatTelegraph;
+  if (tighten === undefined || world.rules.threatRank < (tighten.fromThreatRank ?? 5)) return baseTicks;
+  return maxInt(MIN_TELEGRAPH_TICKS_T5, scaleBps(maxInt(0, baseTicks), tighten.bps));
+}
+
+/**
+ * Populates `isBeam`, `lengthFx`, `telegraphTicks` and `logicalBeamId` for beam / rail_line attacks.
+ * `telegraphTicks` defaults to the authored / default telegraph (callers pass the Threat-resolved value).
+ */
+export function populateBeamFields(b: EnemyBulletSlot, attack: EnemyAttackDef, telegraphTicks?: number): boolean {
   const ext = attack as ExtendedEnemyAttackDef;
   const isRail = ext.pattern === 'rail_line';
   const isBeam = isRail || ext.pattern === 'beam' || attack.isBeam === true;
@@ -231,6 +254,7 @@ export function populateBeamFields(b: EnemyBulletSlot, attack: EnemyAttackDef): 
   }
   b.isBeam = true;
   b.logicalBeamId = b.uid;
+  if (telegraphTicks === undefined) telegraphTicks = attackBaseTelegraphTicks(attack);
   if (ext.beamLengthFx !== undefined && ext.beamLengthFx > 0) {
     b.lengthFx = ext.beamLengthFx;
   } else if (isRail) {
@@ -238,11 +262,7 @@ export function populateBeamFields(b: EnemyBulletSlot, attack: EnemyAttackDef): 
   } else {
     b.lengthFx = attack.rangeFx > 0 ? minInt(attack.rangeFx, DEFAULT_BEAM_LENGTH_FX) : DEFAULT_BEAM_LENGTH_FX;
   }
-  if (ext.telegraphTicks !== undefined && ext.telegraphTicks >= 0) {
-    b.telegraphTicks = ext.telegraphTicks;
-  } else {
-    b.telegraphTicks = isRail ? DEFAULT_RAIL_TELEGRAPH_TICKS : DEFAULT_BEAM_TELEGRAPH_TICKS;
-  }
+  b.telegraphTicks = telegraphTicks;
   return true;
 }
 
@@ -299,7 +319,8 @@ function isCoreArmoredForSeeker(world: WorldState, e: EnemySlot): boolean {
 
 /** On-screen acquisition only: never spawn-camp foes still above the top edge or hugging the playfield border. */
 function isEligibleSeekerTarget(world: WorldState, e: EnemySlot, allowBoss: boolean): boolean {
-  if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) return false;
+  // Core V2: a hidden / submerged part or unit cannot be locked.
+  if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) return false;
   if (
     e.y < SEEKER_MIN_ACQUIRE_Y_FX ||
     e.x < SEEKER_ACQUIRE_MARGIN_FX ||
@@ -785,12 +806,25 @@ function stepEnemyAttacks(
   for (let i = 0; i < attacks.length; i++) {
     const timer = e.attackTimers[i];
     if (timer === undefined) continue;
+    const attack = attacks[i]!;
+    // D-084 T4: a phase-exclusive attack never fires (and its clock never runs) below its Threat Rank.
+    if (attack.minThreatRank !== undefined && world.rules.threatRank < attack.minThreatRank) continue;
     const next = timer - 1;
     if (next > 0) {
       e.attackTimers[i] = next;
       continue;
     }
-    const attack = attacks[i]!;
+    // Core V2 Linked Fence: the volley spans a dual-source beam to the live partner instead of firing at a pilot.
+    if (attack.linkFence === true) {
+      const partner = e.linkPartnerEnemyUid >= 0 ? findLivingParent(world, e.linkPartnerEnemyUid) : null;
+      if (partner === null || !onScreen || partner.x < 0 || partner.x > PLAYFIELD_W_FX || partner.y < 0 || partner.y > PLAYFIELD_H_FX) {
+        e.attackTimers[i] = 1;
+        continue;
+      }
+      spawnLinkFenceBeam(world, e, partner, attack);
+      e.attackTimers[i] = enemyAttackCooldownTicks(world, registry, e, attack.cooldownTicks, radarBoostActive);
+      continue;
+    }
     // Origin-Readability Law: block ALL non-boss attacks outside [0, PLAYFIELD_W_FX] x [0, PLAYFIELD_H_FX].
     if (!onScreen || fireGated) {
       e.attackTimers[i] = 1;
@@ -808,12 +842,7 @@ function stepEnemyAttacks(
       }
       const ext = attack as ExtendedEnemyAttackDef;
       const isRail = ext.pattern === 'rail_line';
-      const telegraph =
-        ext.telegraphTicks !== undefined && ext.telegraphTicks >= 0
-          ? ext.telegraphTicks
-          : isRail
-            ? DEFAULT_RAIL_TELEGRAPH_TICKS
-            : DEFAULT_BEAM_TELEGRAPH_TICKS;
+      const telegraph = resolveAttackTelegraphTicks(world, attack, attackBaseTelegraphTicks(attack));
       const lengthFx =
         ext.beamLengthFx !== undefined && ext.beamLengthFx > 0
           ? ext.beamLengthFx
@@ -899,7 +928,8 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     if (def !== undefined) {
       stepEnemyShutter(world, e, def);
       // A unit already killed this tick (Step-5 arcs, fields, puffs, orbiters) moves but never fires; Step 9 settles it.
-      if (e.shutterOpen && e.hpSub > 0) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
+      // Core V2: a submerged (breach-cycle) unit never fires while intangible.
+      if (e.shutterOpen && e.hpSub > 0 && !enemyIntangible(e)) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
     }
   }
   // Pass 2 — linked mounts: welded to the hull's post-motion position with zero lag (whatever the pool slot order),
@@ -927,10 +957,55 @@ function stepEnemies(world: WorldState, registry: ContentRegistry): void {
     if (def !== undefined) {
       stepEnemyShutter(world, e, def);
       // A unit already killed this tick (Step-5 arcs, fields, puffs, orbiters) moves but never fires; Step 9 settles it.
-      if (e.shutterOpen && e.hpSub > 0) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
+      if (e.shutterOpen && e.hpSub > 0 && !enemyIntangible(e)) stepEnemyAttacks(world, e, def.attacks, registry, radarBoostActive);
     }
   }
 }
+
+/**
+ * Core V2 Linked Fence beam: a dual-source capsule from `e` to its live `partner`. `syncBoundBossBeams` keeps it
+ * tracking both endpoints and `cancelBeamsForSource` snaps it the tick either endpoint dies.
+ */
+function spawnLinkFenceBeam(world: WorldState, e: EnemySlot, partner: EnemySlot, attack: EnemyAttackDef): void {
+  const index = allocEnemyBullet(world);
+  if (index === -1) return;
+  const b = world.pools.enemyBullets[index] as EnemyBulletSlot;
+  const dx = partner.x - e.x;
+  const dy = partner.y - e.y;
+  b.x = e.x;
+  b.y = e.y;
+  b.spawnXFx = e.x;
+  b.spawnYFx = e.y;
+  b.vx = 0;
+  b.vy = 0;
+  b.radiusFx = attack.bulletRadiusFx;
+  b.lengthFx = maxInt(256, fxHypot(dx, dy));
+  b.angleAng = fxAtan2(dy, dx) & ANGLE_MASK;
+  b.damageSub = attack.bulletDamageSub;
+  b.shape = attack.bulletShape;
+  b.grazeEligible = attack.grazeEligible;
+  b.ordnanceKind = 'none';
+  b.sourceEnemyUid = e.uid;
+  b.secondarySourceEnemyUid = partner.uid;
+  b.isBoss = false;
+  b.isBeam = true;
+  b.logicalBeamId = b.uid;
+  b.telegraphTicks = resolveAttackTelegraphTicks(world, attack, attackBaseTelegraphTicks(attack));
+  b.bindToSource = true;
+  b.bindOffsetXFx = 0;
+  b.bindOffsetYFx = 0;
+  b.beamAngVelAng = 0;
+  b.brakeAfterTicks = 0;
+  b.friendlyFire = attack.friendlyFire === true;
+  b.maxAgeTicks = b.telegraphTicks + computeBeamMaxAgeTicks(attack, 0, b.lengthFx);
+  const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
+  if (cue !== null) {
+    cue.kind = 'beam_charge';
+    cue.xFx = e.x;
+    cue.yFx = e.y;
+  }
+}
+
 
 function patternOffset(attack: EnemyAttackDef, i: number): number {
   const count = attack.bulletCount;
@@ -1038,12 +1113,22 @@ export function spawnEnemyAttack(
     b.sourceEnemyUid = sourceUid;
     b.secondarySourceEnemyUid = -1;
     b.isBoss = isBoss;
-    const isBeamBullet = populateBeamFields(b, attack);
+    const isBeamBullet = populateBeamFields(
+      b,
+      attack,
+      resolveAttackTelegraphTicks(world, attack, attackBaseTelegraphTicks(attack)),
+    );
     b.bindToSource = isBeamBullet ? attack.bindToSource !== false : false;
     b.bindOffsetXFx = b.bindToSource ? bBindX : 0;
     b.bindOffsetYFx = b.bindToSource ? bBindY : 0;
     b.beamAngVelAng = attack.beamAngVelAng ?? 0;
     b.brakeAfterTicks = attack.brakeAfterTicks ?? 0;
+    // Core V2: returning rounds, chain-splash ordnance and friendly-fire beams carry their attack flags.
+    b.spawnXFx = bx;
+    b.spawnYFx = by;
+    b.returnAfterTicks = attack.returnAfterTicks ?? 0;
+    b.chainRadiusFx = attack.chainRadiusFx ?? 0;
+    b.friendlyFire = attack.friendlyFire === true;
     if (isBeamBullet) {
       b.vx = 0;
       b.vy = 0;
@@ -1099,8 +1184,10 @@ function isBulletOffscreen(b: EnemyBulletSlot): boolean {
   );
 }
 
-function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number): void {
+function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number, registry: ContentRegistry): void {
   const bullets = world.pools.enemyBullets;
+  const stageWindFx = world.stageWindForceFx;
+  const thermalSlowActive = trophyThermalSlowActive(world);
   for (let i = 0; i < bullets.length; i++) {
     const b = bullets[i] as EnemyBulletSlot;
     if (!b.active) continue;
@@ -1135,8 +1222,20 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number): voi
       if (absInt(b.vx) <= 4) b.vx = 0;
       if (absInt(b.vy) <= 4) b.vy = 0;
     }
+    // Core V2 returning ordnance: from `returnAfterTicks` the round steers back toward its muzzle at its speed.
+    if (b.returnAfterTicks > 0 && b.ageTicks >= b.returnAfterTicks) {
+      const speedFx = fxHypot(b.vx, b.vy);
+      if (speedFx > 0) {
+        const home = fxAimVelocity(b.spawnXFx - b.x, b.spawnYFx - b.y, speedFx);
+        b.vx = home.vx;
+        b.vy = home.vy;
+        b.angleAng = fxAtan2(b.vy, b.vx) & ANGLE_MASK;
+      }
+    }
     // Refit v2 slow fields scale standard + ordnance bullet travel (never beams; graze is unaffected).
-    const slowBps = b.isBeam ? BPS_ONE : slowFieldScaleAt(world.slowFields, b.x, b.y);
+    let slowBps = b.isBeam ? BPS_ONE : slowFieldScaleAt(world.slowFields, b.x, b.y);
+    // Kiln-Heart Trophy: bullets inside the owner's thermal zones slow to the boon's floor.
+    if (!b.isBeam && thermalSlowActive) slowBps = minInt(slowBps, trophyThermalSlowBpsAt(world, registry, b.x, b.y));
     if (slowBps === BPS_ONE) {
       b.x += b.vx;
       b.y += b.vy;
@@ -1144,6 +1243,8 @@ function stepEnemyBullets(world: WorldState, deferTelegraphFromUid: number): voi
       b.x += scaleBps(b.vx, slowBps);
       b.y += scaleBps(b.vy, slowBps);
     }
+    // Stage crosswind (Core V2 primitive 6) curves loose torpedoes and mines; beams and bullets are untouched.
+    if (b.ordnanceKind !== 'none' && stageWindFx !== 0) b.x += stageWindFx;
     b.ageTicks += 1;
     if (b.ageTicks > b.maxAgeTicks || isBulletOffscreen(b)) {
       freeSlot(bullets, i);
@@ -1209,6 +1310,6 @@ export function stepMotionAndEnemyAI(world: WorldState, registry: ContentRegistr
   stepPlayerShots(world, ctx);
   const uidBeforeEnemies = world.nextUid;
   stepEnemies(world, registry);
-  stepEnemyBullets(world, uidBeforeEnemies);
+  stepEnemyBullets(world, uidBeforeEnemies, registry);
   stepHazards(world);
 }

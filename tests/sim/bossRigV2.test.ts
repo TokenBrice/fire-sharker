@@ -1,0 +1,1337 @@
+/**
+ * Core V2 Wave 0 — Boss Rig v2 (D-080): unit & anti-slop coverage for the six rig primitives.
+ *   (a) multi-body + declarative pose (mount / joint / arc_limb / orbit / track_path / path / duel_ai),
+ *   (b) `chain_follow` 256 × 2 px trail ring with recompaction,
+ *   (c) `forms[]` sequential HP pools with hull swap,
+ *   (d) `bossPresence` + per-part `layerOverride`,
+ *   (e) `blocksShots` / `solid_wall` / `guard` (Rail Cannon pierces),
+ *   (f) `tethers[]`, friendly-fire beams, `grab_ordnance` (3× mine feed), `escaped`, `partRegrowth`,
+ * plus replay determinism of a rig fight. Every fixture lives in a test-only registry; the shipped
+ * S1–S10 bosses stay byte-identical.
+ */
+import { describe, expect, it } from 'vitest';
+import { CONTENT_REGISTRY } from '@content/registry';
+import type {
+  BossDef,
+  BossId,
+  BossPartDef,
+  BossPartId,
+  BossPhaseDef,
+  BossTetherAttackDef,
+  ContentRegistry,
+  EnemyAttackDef,
+  SectorDef,
+  WeaponId,
+} from '@content/types';
+import { BGM_BOSS_SECTOR } from '@content/types';
+import {
+  BOSS_BOMB_DAMAGE_COOLDOWN_TICKS,
+  BOSS_CORE_ARMOR_MULT_BPS,
+  BOSS_PATH_MAX_STEP_FX,
+  BOSS_RESERVED_SLOTS,
+  BOSS_TRAIL_SAMPLES,
+  BOSS_TRAIL_SAMPLE_FX,
+  BPS_ONE,
+  COOP_BOSS_HP_SCALE_BPS,
+  GRAB_ORDNANCE_SHOT_MULT,
+  INPUT_BIT,
+  PLAYER_MAX_Y_FX,
+  PLAYER_MIN_X_FX,
+  PLAYFIELD_W_FX,
+  SOLID_WALL_CORRIDOR_FX,
+  TICK_NEVER,
+} from '@sim/constants';
+import { divTrunc, fxCos, fxHypot, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
+import { allocEnemyBullet, allocPlayerShot, enemyIntangible, enemyOnAirLayer, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
+import { BOSS_DUEL_STATE, cloneWorldState, computeStateHash, type WorldState } from '@sim/state/world';
+import { stepWorld } from '@sim/step';
+import { spawnBoss } from '@sim/systems/boss';
+import { getLiveOverhaulContext, stepBombsAndDeathbombs, stepPlayerDamageAndKills } from '@sim/systems/combat';
+import { spawnSolidWall, WALL_SPAWN_TELEGRAPH_TICKS } from '@sim/systems/stageMechanics';
+import { createV07WorldInit, createWorldFromV07Init } from './bots/campaignBots';
+import { createTestRegistry } from './helpers/testRegistry';
+
+/* ------------------------------------------------------------------ */
+/* Fixtures                                                            */
+/* ------------------------------------------------------------------ */
+
+const QUIET_SECTOR_1: SectorDef = {
+  id: 'sec_1_emerald_foothills',
+  index: 0,
+  actIndex: 1,
+  trackId: 'bgm_sector1',
+  bossTrackId: BGM_BOSS_SECTOR,
+  techTier: 1,
+  bossId: null,
+  clearNoHitBonusScore: 0,
+  clearXpReward: 0,
+  segments: [{ kind: 'fixed_set_piece', index: 0, durationTicks: 1_000_000, scrollSpeedFx: 0, events: [] }],
+};
+
+/** Parked at the spawn point for the whole test (single waypoint with an endless dwell). */
+const STATIC_MOTION = { kind: 'waypoints', speedFx: 384, points: [{ xFx: 34_560, yFx: 23_040, dwellTicks: 1_000_000 }] } as const;
+const PATROL_MOTION = { kind: 'patrol_sine', amplitudeFx: 20_480, periodTicks: 360 } as const;
+/** Cruises 20 px left of centre, then 112 px right and parks there forever. */
+const CRUISE_THEN_PARK_MOTION = {
+  kind: 'waypoints',
+  speedFx: 384,
+  points: [
+    { xFx: 20_480, yFx: 23_040, dwellTicks: 1 },
+    { xFx: 49_152, yFx: 23_040, dwellTicks: 1_000_000 },
+  ],
+} as const;
+
+const pid = (id: string): BossPartId => id as BossPartId;
+
+function part(id: string, extra: Partial<BossPartDef> = {}): BossPartDef {
+  return {
+    id: pid(id),
+    role: 'turret',
+    armorGroup: 0,
+    maxHpSub: 100_000,
+    armorBps: 0,
+    hitboxRadiusFx: 3_072,
+    offsetXFx: 0,
+    offsetYFx: 0,
+    contactDamageSub: 200,
+    scoreReward: 4,
+    capacitorValue: 30_000,
+    attacks: [],
+    ...extra,
+  };
+}
+
+function core(id = 'rig_core', extra: Partial<BossPartDef> = {}): BossPartDef {
+  return part(id, { role: 'core', maxHpSub: 500_000, hitboxRadiusFx: 5_120, scoreReward: 100, capacitorValue: 60_000, ...extra });
+}
+
+function atk(extra: Partial<EnemyAttackDef> = {}): EnemyAttackDef {
+  return {
+    pattern: 'aimed',
+    cooldownTicks: 120,
+    firstShotDelayTicks: 60,
+    rangeFx: 92_160,
+    bulletShape: 'orb',
+    bulletDamageSub: 100,
+    bulletSpeedFx: 384,
+    bulletCount: 1,
+    spreadAng: 0,
+    bulletRadiusFx: 384,
+    grazeEligible: true,
+    ...extra,
+  };
+}
+
+function phase(hpThresholdBps: number, activePartIds: readonly string[] = [], extra: Partial<BossPhaseDef> = {}): BossPhaseDef {
+  return { hpThresholdBps, coreAttacks: [], activePartIds: activePartIds.map(pid), spawnEvents: [], ...extra };
+}
+
+function boss(id: string, parts: readonly BossPartDef[], phases: readonly BossPhaseDef[], extra: Partial<BossDef> = {}): BossDef {
+  return {
+    id: id as BossId,
+    layer: 'ground',
+    maxHpSub: 1_000_000,
+    coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
+    coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
+    timeoutTicks: 7_200,
+    bombDamageCapSub: 40_000,
+    extendOnDefeat: false,
+    motion: STATIC_MOTION,
+    phaseTrigger: 'core_hp',
+    entrySpeedFx: 384,
+    hoverYFx: 23_040,
+    contactDamageSub: 300,
+    parts,
+    phases,
+    pointBlankHazard: null,
+    scoreReward: 100,
+    timeoutScoreReward: 50,
+    fullDismantleBonusScore: 10,
+    phaseAddScoreCap: 0,
+    ...extra,
+  };
+}
+
+/** (a) Articulated arm, two breathing orbiters and (d) a breaching diver with an air-layer override.
+ *  The diver is declared first among the hardpoints so a Smart Bomb's budget would reach it before any other. */
+const RIG_POSE_IDS = ['rig_arm_base', 'rig_arm_mid', 'rig_arm_tip', 'rig_orbit_a', 'rig_orbit_b', 'rig_diver'];
+const RIG_POSE = boss(
+  'boss_rig_pose',
+  [
+    core(),
+    part('rig_diver', {
+      pose: { kind: 'mount', offsetXFx: -34_560, offsetYFx: 38_400 },
+      presence: { surfaceTicks: 60, warningTicks: 20, submergedTicks: 90 },
+      layerOverride: 'air',
+    }),
+    part('rig_arm_base', { pose: { kind: 'mount', offsetXFx: -8_192, offsetYFx: 2_048 } }),
+    part('rig_arm_mid', { pose: { kind: 'joint', parentId: pid('rig_arm_base'), offsetXFx: 4_096, offsetYFx: 0, angle1024: 64 } }),
+    part('rig_arm_tip', {
+      pose: { kind: 'arc_limb', parentId: pid('rig_arm_mid'), offsetXFx: 4_096, offsetYFx: 0, bulgeAng: 96, bulgePeriodTicks: 60, bulgePhaseStepAng: 85 },
+    }),
+    part('rig_orbit_a', {
+      pose: { kind: 'orbit', offsetXFx: 0, offsetYFx: 0, rxFx: 10_240, ryFx: 6_144, startAng: 0, periodTicks: 120, dir: 1, radiusAmpFx: 2_048, radiusPeriodTicks: 240 },
+    }),
+    part('rig_orbit_b', { pose: { kind: 'orbit', offsetXFx: 0, offsetYFx: 0, rxFx: 10_240, ryFx: 6_144, startAng: 512, periodTicks: 120, dir: -1 } }),
+  ],
+  [phase(10_000, RIG_POSE_IDS)],
+  { motion: PATROL_MOTION },
+);
+
+/** (a) Two independent bodies (hunt / orbit) that detach on Phase 2; `rig_pod` rides body 1. */
+const RIG_BODIES = boss(
+  'boss_rig_bodies',
+  [core(), part('rig_pod', { bodyIndex: 1, offsetXFx: 0, offsetYFx: 4_096 })],
+  [phase(10_000), phase(5_000, [], { bodyDetach: [1, 2] })],
+  {
+    motion: PATROL_MOTION,
+    bodies: [
+      { offsetXFx: 8_192, offsetYFx: 0, turnRateAng: 16, speedFx: 512, mode: 'hunt' },
+      { offsetXFx: -8_192, offsetYFx: 0, turnRateAng: 16, speedFx: 384, mode: 'orbit_root', orbitRxFx: 20_480, orbitRyFx: 8_192, orbitPeriodTicks: 240, orbitStartAng: 0 },
+    ],
+  },
+);
+
+/** (a) `path` charger (6 px per tick keyframes) and a `track_path` rail car behind a coupler.
+ *  Keyframes: hold for one tick, dive 20 px/t for 20 ticks (demands 6 px/t), then demand 12 px/t for 10 ticks. */
+const PATH_A_Y = 23_040;
+const PATH_B_Y = PATH_A_Y + 20 * BOSS_PATH_MAX_STEP_FX;
+const PATH_C_Y = PATH_B_Y + 10 * 3_072;
+const RIG_PATH = boss(
+  'boss_rig_path',
+  [
+    core(),
+    part('rig_charger', {
+      pose: {
+        kind: 'path',
+        offsetXFx: 0,
+        offsetYFx: 0,
+        keyframes: [
+          { atTick: 0, xFx: 34_560, yFx: PATH_A_Y },
+          { atTick: 1, xFx: 34_560, yFx: PATH_A_Y },
+          { atTick: 21, xFx: 34_560, yFx: PATH_B_Y },
+          { atTick: 31, xFx: 34_560, yFx: PATH_C_Y },
+        ],
+      },
+    }),
+    part('rig_coupler'),
+    part('rig_car', {
+      pose: {
+        kind: 'track_path',
+        offsetXFx: 0,
+        offsetYFx: 0,
+        parentId: pid('rig_coupler'),
+        points: [
+          { xFx: -20_480, yFx: 0 },
+          { xFx: 20_480, yFx: 0 },
+        ],
+        speedFx: 512,
+        trackOffsetFx: 0,
+        runawaySpeedFx: 1_024,
+      },
+    }),
+  ],
+  [phase(10_000, ['rig_charger', 'rig_coupler', 'rig_car'])],
+);
+
+/** (b) Six `chain_follow` basalt links, 8 px apart, dragged behind a root that cruises and then parks. */
+const RIG_CHAIN = boss(
+  'boss_rig_chain',
+  [
+    core(),
+    ...[0, 1, 2, 3, 4, 5].map((i) =>
+      part(`rig_link_${i}`, { pose: { kind: 'chain_follow', offsetXFx: 0, offsetYFx: 0, chainIndex: i, segmentLenFx: 2_048 } }),
+    ),
+  ],
+  [phase(10_000, [0, 1, 2, 3, 4, 5].map((i) => `rig_link_${i}`))],
+  { motion: CRUISE_THEN_PARK_MOTION },
+);
+
+/** (c) Two sequential forms with a hull swap. */
+const RIG_FORMS = boss(
+  'boss_rig_forms',
+  [
+    core('rig_core_a', { maxHpSub: 200_000 }),
+    part('rig_turret_a', { offsetXFx: -10_240 }),
+    core('rig_core_b', { maxHpSub: 300_000 }),
+    part('rig_turret_b', { offsetXFx: 10_240 }),
+    part('rig_turret_b2', { offsetXFx: 0, offsetYFx: 6_144 }),
+  ],
+  [phase(10_000, ['rig_turret_a']), phase(5_000, ['rig_turret_b', 'rig_turret_b2'])],
+  {
+    forms: [
+      { phaseCount: 1, partIds: [pid('rig_core_a'), pid('rig_turret_a')] },
+      { phaseCount: 1, partIds: [pid('rig_core_b'), pid('rig_turret_b'), pid('rig_turret_b2')] },
+    ],
+  },
+);
+
+/** (e) A thin shot-blocking plow below the core, stacked along the pilot's upward shot lane. */
+const PLOW_HP = 2_000;
+const RIG_GUARD = boss(
+  'boss_rig_guard',
+  [core(undefined, { offsetYFx: -4_096 }), part('rig_plow', { offsetYFx: 6_144, maxHpSub: PLOW_HP, blocksShots: true })],
+  [phase(10_000, ['rig_plow'])],
+);
+
+const RIG_GUARD_ARCS = boss(
+  'boss_rig_guard_arcs',
+  [
+    core(undefined, { offsetYFx: -6_144 }),
+    part('rig_aegis', { pose: { kind: 'mount', offsetXFx: 0, offsetYFx: 5_120, angle1024: 256 }, guard: { kind: 'absorb', halfAngleAng: 128 } }),
+  ],
+  [phase(10_000, ['rig_aegis'])],
+);
+
+const RIG_REFLECT = boss(
+  'boss_rig_reflect',
+  [
+    core(undefined, { offsetYFx: -6_144 }),
+    part('rig_mirror', {
+      pose: { kind: 'mount', offsetXFx: 0, offsetYFx: 5_120, angle1024: 256 },
+      blocksShots: true,
+      guard: { kind: 'reflect', halfAngleAng: 128, cooldownTicks: 60, counterAttack: atk({ bulletSpeedFx: 512, bulletRadiusFx: 256 }) },
+    }),
+  ],
+  [phase(10_000, ['rig_mirror'])],
+);
+
+/** (f) Two tether edges, a mine-grappling claw and a regrowing mirror behind its pump. */
+const TETHER_A: BossTetherAttackDef = { partAId: pid('rig_tether_l'), partBId: pid('rig_tether_r'), cooldownTicks: 60, damageSub: 150, widthFx: 512, telegraphTicks: 30, durationTicks: 45 };
+const TETHER_B: BossTetherAttackDef = { partAId: pid('rig_tether_l'), partBId: pid('rig_core'), cooldownTicks: 45, damageSub: 150, widthFx: 512, telegraphTicks: 30, durationTicks: 45 };
+const RIG_TETHERS = boss(
+  'boss_rig_tethers',
+  [core(), part('rig_tether_l', { offsetXFx: -8_192 }), part('rig_tether_r', { offsetXFx: 8_192 })],
+  [phase(10_000, ['rig_tether_l', 'rig_tether_r'], { tetherAttack: TETHER_A, tethers: [TETHER_B] })],
+);
+
+const RIG_GRAB = boss(
+  'boss_rig_grab',
+  [
+    core(undefined, { offsetYFx: -6_144 }),
+    part('rig_claw', {
+      offsetYFx: 5_120,
+      grabOrdnance: { attack: atk({ ordnanceKind: 'mine', bulletRadiusFx: 1_024 }), damageSub: 5_000, holdTicks: 120, cooldownTicks: 30 },
+    }),
+  ],
+  [phase(10_000, ['rig_claw'])],
+  { motion: PATROL_MOTION },
+);
+
+const RIG_REGROW = boss(
+  'boss_rig_regrow',
+  [
+    core(undefined, { offsetYFx: -6_144 }),
+    part('rig_pump', { offsetXFx: -10_240 }),
+    part('rig_regen', { offsetXFx: 10_240, regrow: { parentPartId: pid('rig_pump'), delayTicks: 60, hpBps: 5_000 }, blocksShots: true }),
+  ],
+  [phase(10_000, ['rig_pump', 'rig_regen'])],
+);
+
+/** (a) `duel_ai` rival. */
+const MIRROR_SHOTS: Readonly<Partial<Record<WeaponId, EnemyAttackDef>>> = {
+  wpn_spread: atk({ bulletCount: 5, spreadAng: 128 }),
+  wpn_flame: atk({ bulletCount: 2, spreadAng: 64 }),
+  wpn_beam: atk({ bulletCount: 1, bulletShape: 'needle' }),
+  wpn_seeker: atk({ bulletCount: 4, spreadAng: 256 }),
+  wpn_flamer: atk({ bulletCount: 3, spreadAng: 96 }),
+};
+const RIG_DUEL_D = {
+  strafeSpeedFx: 512,
+  lagTicks: 30,
+  hoverYFx: 23_040,
+  strafeTicks: 40,
+  telegraphTicks: 20,
+  dashSpeedFx: 1_024,
+  dashTicks: 12,
+  feintEvery: 2,
+  feintAngleAng: 128,
+  punishTicks: 20,
+  punishDamageMult: 2,
+  crescent: atk({ pattern: 'beam', isBeam: true, bindToSource: true, durationTicks: 30, telegraphTicks: 8, beamLengthFx: 24_576, bulletRadiusFx: 512 }),
+  mirrorShots: MIRROR_SHOTS,
+} as const;
+const RIG_DUEL = boss(
+  'boss_rig_duel',
+  [core(undefined, { maxHpSub: 4_000_000 })],
+  [phase(10_000, [], { duel: RIG_DUEL_D })],
+  { motion: PATROL_MOTION },
+);
+
+function registryWith(bosses: readonly BossDef[]): ContentRegistry {
+  const table: Record<string, BossDef> = { ...CONTENT_REGISTRY.bosses };
+  for (const def of bosses) table[def.id] = def;
+  return createTestRegistry({
+    bosses: table as unknown as ContentRegistry['bosses'],
+    sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 },
+  });
+}
+
+interface WorldOpts {
+  readonly weapon?: WeaponId;
+}
+
+function makeWorld(registry: ContentRegistry, bossId: string, opts: WorldOpts = {}): WorldState {
+  const weapon = opts.weapon ?? 'wpn_spread';
+  const init = createV07WorldInit({
+    seed: 1,
+    sectorId: 'sec_1_emerald_foothills',
+    registry,
+    weapons: [weapon, null],
+  });
+  const world = createWorldFromV07Init(init, registry);
+  spawnBoss(world, bossId as BossId, registry);
+  return world;
+}
+
+function tick(world: WorldState, registry: ContentRegistry, ticks: number, input = 0): void {
+  for (let i = 0; i < ticks; i++) stepWorld(world, input, 0, registry);
+}
+
+/** Runs the boss entry (120 ticks) out so the rig tests start from the hover line. */
+function settleEntry(world: WorldState, registry: ContentRegistry): void {
+  while (world.boss.entryRemainingTicks > 0) tick(world, registry, 1);
+}
+
+/** A hardpoint break freezes the world for a few hit-stop ticks; run them out before counting rig ticks. */
+function drainHitStop(world: WorldState, registry: ContentRegistry): void {
+  while (world.hitStopTicks > 0) tick(world, registry, 1);
+}
+
+/** `boss.elapsedTicks` advances after the pose solve, so the latest solve used `elapsedTicks - 1`. */
+function tickToSolveElapsed(world: WorldState, registry: ContentRegistry, solveElapsed: number): void {
+  while (world.boss.elapsedTicks !== solveElapsed + 1) tick(world, registry, 1);
+}
+
+function at<T>(arr: readonly T[], index: number): T {
+  return arr[index] as T;
+}
+
+function bossSlots(world: WorldState): EnemySlot[] {
+  const out: EnemySlot[] = [];
+  for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+    const slot = at(world.pools.enemies, i);
+    if (slot.active && slot.bossPartId !== null) out.push(slot);
+  }
+  return out;
+}
+
+function slotOf(world: WorldState, partId: string): EnemySlot {
+  for (const slot of bossSlots(world)) {
+    if (slot.bossPartId === partId) return slot;
+  }
+  throw new Error(`live boss part ${partId} missing`);
+}
+
+function hasSlot(world: WorldState, partId: string): boolean {
+  return bossSlots(world).some((slot) => slot.bossPartId === partId);
+}
+
+function p1(world: WorldState): WorldState['players'][0] {
+  return at(world.players, 0);
+}
+
+interface ShotOpts {
+  readonly pierce?: number;
+  readonly bossPartPierce?: number;
+  readonly coreArmorBypass?: boolean;
+  readonly radiusFx?: number;
+  readonly maxAgeTicks?: number;
+}
+
+function spawnShot(world: WorldState, x: number, y: number, vx: number, vy: number, damageSub: number, opts: ShotOpts = {}): PlayerShotSlot {
+  const index = allocPlayerShot(world);
+  expect(index).not.toBe(-1);
+  const s = at(world.pools.playerShots, index);
+  s.pilot = 0;
+  s.weaponId = p1(world).weaponId;
+  s.x = x;
+  s.y = y;
+  s.prevX = x;
+  s.prevY = y;
+  s.originX = x;
+  s.originY = y;
+  s.vx = vx;
+  s.vy = vy;
+  s.radiusFx = opts.radiusFx ?? 256;
+  s.damageSub = damageSub;
+  s.pierceRemaining = opts.pierce ?? 1;
+  s.maxAgeTicks = opts.maxAgeTicks ?? 2;
+  s.rangeFx = 65_536;
+  s.spawnedTick = world.tick;
+  s.bossPartPierce = opts.bossPartPierce ?? 0;
+  s.coreArmorBypass = opts.coreArmorBypass ?? false;
+  return s;
+}
+
+function spawnBeam(world: WorldState, x: number, y: number, angleAng: number, lengthFx: number, damageSub: number, sourceUid: number, friendlyFire: boolean): number {
+  const index = allocEnemyBullet(world);
+  expect(index).not.toBe(-1);
+  const b = at(world.pools.enemyBullets, index);
+  b.x = x;
+  b.y = y;
+  b.spawnXFx = x;
+  b.spawnYFx = y;
+  b.angleAng = angleAng;
+  b.lengthFx = lengthFx;
+  b.radiusFx = 384;
+  b.damageSub = damageSub;
+  b.shape = 'needle';
+  b.grazeEligible = true;
+  b.ordnanceKind = 'none';
+  b.sourceEnemyUid = sourceUid;
+  b.secondarySourceEnemyUid = -1;
+  b.isBoss = true;
+  b.isBeam = true;
+  b.logicalBeamId = b.uid;
+  b.telegraphTicks = 0;
+  b.maxAgeTicks = 600;
+  b.ageTicks = 1;
+  b.friendlyFire = friendlyFire;
+  return b.uid;
+}
+
+function liveBeamsBetween(world: WorldState, uidA: number, uidB: number): number {
+  let count = 0;
+  for (const b of world.pools.enemyBullets) {
+    if (!b.active || !b.isBeam) continue;
+    const pair = [b.sourceEnemyUid, b.secondarySourceEnemyUid];
+    if (pair.includes(uidA) && pair.includes(uidB)) count += 1;
+  }
+  return count;
+}
+
+/* ------------------------------------------------------------------ */
+/* (a) Multi-body & declarative pose                                   */
+/* ------------------------------------------------------------------ */
+
+describe('Boss Rig v2 — (a) multi-body & declarative pose', () => {
+  it('mount / joint / arc_limb solve parent-first: every link keeps its authored offset and accumulates the parent facing', () => {
+    const REG = registryWith([RIG_POSE]);
+    const world = makeWorld(REG, 'boss_rig_pose');
+    settleEntry(world, REG);
+    for (let sample = 0; sample < 30; sample++) {
+      const root = world.boss;
+      const base = slotOf(world, 'rig_arm_base');
+      const mid = slotOf(world, 'rig_arm_mid');
+      const tip = slotOf(world, 'rig_arm_tip');
+      // mount: the static offset from the root body (facing 0).
+      expect(base.x).toBe(root.x - 8_192);
+      expect(base.y).toBe(root.y + 2_048);
+      expect(base.poseAngle1024).toBe(0);
+      // joint: its offset rides the parent frame (the base faces 0), and it accumulates its own 64-unit bend
+      // (22.5°) into the facing its children inherit.
+      expect(mid.x).toBe(base.x + 4_096);
+      expect(mid.y).toBe(base.y);
+      expect(mid.poseAngle1024).toBe(64);
+      // arc_limb: the same 16 px link, laid down the mid's facing, with its own bulge swing on top.
+      expect(tip.x).toBe(mid.x + fxMul(4_096, fxCos(64)));
+      expect(tip.y).toBe(mid.y + fxMul(4_096, fxSin(64)));
+      const deviation = ((tip.poseAngle1024 - 64 + 512) & 1023) - 512;
+      expect(deviation).toBeGreaterThanOrEqual(-96);
+      expect(deviation).toBeLessThanOrEqual(96);
+      tick(world, REG, 7);
+    }
+  });
+
+  it('arc_limb bulge is a travelling integer sine: the tip sweeps its full ± bulge amplitude over one period', () => {
+    const REG = registryWith([RIG_POSE]);
+    const world = makeWorld(REG, 'boss_rig_pose');
+    settleEntry(world, REG);
+    let min = 512;
+    let max = -512;
+    for (let t = 0; t < 120; t++) {
+      const deviation = ((slotOf(world, 'rig_arm_tip').poseAngle1024 - 64 + 512) & 1023) - 512;
+      min = Math.min(min, deviation);
+      max = Math.max(max, deviation);
+      tick(world, REG, 1);
+    }
+    // Peak-to-peak swing is exactly 2 × 96 (± LUT rounding).
+    expect(max).toBeGreaterThanOrEqual(94);
+    expect(min).toBeLessThanOrEqual(-94);
+    expect(max - min).toBeGreaterThanOrEqual(188);
+    expect(max - min).toBeLessThanOrEqual(192);
+  });
+
+  it('a broken link becomes a virtual parent: its children freeze on the last parent transform while the root keeps moving', () => {
+    const REG = registryWith([RIG_POSE]);
+    const world = makeWorld(REG, 'boss_rig_pose');
+    settleEntry(world, REG);
+    const rootBefore = world.boss.x;
+    tick(world, REG, 5);
+    expect(world.boss.x).not.toBe(rootBefore);
+    // The live chain tracks the moving root.
+    const tipBefore = slotOf(world, 'rig_arm_tip').x;
+    tick(world, REG, 5);
+    expect(slotOf(world, 'rig_arm_tip').x).not.toBe(tipBefore);
+    slotOf(world, 'rig_arm_mid').hpSub = 0;
+    tick(world, REG, 1);
+    expect(hasSlot(world, 'rig_arm_mid')).toBe(false);
+    expect(hasSlot(world, 'rig_arm_tip')).toBe(true);
+    const frozenX = slotOf(world, 'rig_arm_tip').x;
+    const frozenY = slotOf(world, 'rig_arm_tip').y;
+    const rootAtBreak = world.boss.x;
+    tick(world, REG, 40);
+    // Root still patrols, base still follows it, the orphaned tip stays put.
+    expect(world.boss.x).not.toBe(rootAtBreak);
+    expect(slotOf(world, 'rig_arm_base').x).toBe(world.boss.x - 8_192);
+    expect(slotOf(world, 'rig_arm_tip').x).toBe(frozenX);
+    expect(slotOf(world, 'rig_arm_tip').y).toBe(frozenY);
+  });
+
+  it('orbit: ellipse radii, direction and breathing radius come from fxSin / fxCos on the encounter clock', () => {
+    const REG = registryWith([RIG_POSE]);
+    const world = makeWorld(REG, 'boss_rig_pose');
+    settleEntry(world, REG);
+    const a = () => slotOf(world, 'rig_orbit_a');
+    const b = () => slotOf(world, 'rig_orbit_b');
+    // Solve tick 120 (one full lap): the forward orbiter sits on +X at rx, the counter-rotating twin on −X.
+    tickToSolveElapsed(world, REG, 120);
+    expect(a().x - world.boss.x).toBe(10_240);
+    expect(a().y - world.boss.y).toBe(0);
+    expect(b().x - world.boss.x).toBe(-10_240);
+    expect(b().y - world.boss.y).toBe(0);
+    // A quarter period on: +Y at ry for the forward orbiter (the radius sine still reads zero at +X).
+    tickToSolveElapsed(world, REG, 150);
+    expect(a().x - world.boss.x).toBe(0);
+    expect(a().y - world.boss.y).toBe(6_144);
+    // Solve tick 180 (−X): the radius sine is at its trough, rx − 2_048.
+    tickToSolveElapsed(world, REG, 180);
+    expect(a().x - world.boss.x).toBe(-(10_240 - 2_048));
+    expect(a().y - world.boss.y).toBe(0);
+    // Solve tick 300 (−X again, one radius period later): the sine peaks, rx + 2_048.
+    tickToSolveElapsed(world, REG, 300);
+    expect(a().x - world.boss.x).toBe(-(10_240 + 2_048));
+    expect(a().y - world.boss.y).toBe(0);
+    // The twin counter-rotates: at solve tick 390 it is on +Y (the forward orbiter is back on +X there).
+    tickToSolveElapsed(world, REG, 390);
+    expect(b().x - world.boss.x).toBe(0);
+    expect(b().y - world.boss.y).toBe(6_144);
+  });
+
+  it('bodies ride the root while attached, then detach with a slew-limited turn (<= turnRate per tick, <= speed per tick)', () => {
+    const REG = registryWith([RIG_BODIES]);
+    const world = makeWorld(REG, 'boss_rig_bodies');
+    settleEntry(world, REG);
+    expect(world.boss.formCount).toBe(1);
+    expect(world.boss.bodyXFx).toHaveLength(3);
+    expect(world.boss.bodyDetachedMask).toBe(0);
+    for (let i = 0; i < 10; i++) {
+      expect(at(world.boss.bodyXFx, 1)).toBe(world.boss.x + 8_192);
+      expect(at(world.boss.bodyYFx, 1)).toBe(world.boss.y);
+      // The pod is mounted on body 1 and follows it exactly.
+      const pod = slotOf(world, 'rig_pod');
+      expect(pod.x).toBe(at(world.boss.bodyXFx, 1));
+      expect(pod.y).toBe(at(world.boss.bodyYFx, 1) + 4_096);
+      tick(world, REG, 1);
+    }
+    // Phase 2 detaches both bodies.
+    const coreSlot = slotOf(world, 'rig_core');
+    coreSlot.hpSub = scaleBps(coreSlot.maxHpSub, 4_000);
+    tick(world, REG, 1);
+    expect(world.boss.phaseIndex).toBe(1);
+    expect(world.boss.bodyDetachedMask).toBe(0b110);
+    const pilot = p1(world);
+    let lastDist = fxHypot(at(world.boss.bodyXFx, 1) - pilot.x, at(world.boss.bodyYFx, 1) - pilot.y);
+    for (let i = 0; i < 90; i++) {
+      const x0 = at(world.boss.bodyXFx, 1);
+      const y0 = at(world.boss.bodyYFx, 1);
+      const ang0 = at(world.boss.bodyAng1024, 1);
+      const orbitX0 = at(world.boss.bodyXFx, 2);
+      const orbitY0 = at(world.boss.bodyYFx, 2);
+      tick(world, REG, 1);
+      const x1 = at(world.boss.bodyXFx, 1);
+      const y1 = at(world.boss.bodyYFx, 1);
+      // Slew-limited turn and a capped cruise step.
+      const turn = ((at(world.boss.bodyAng1024, 1) - ang0 + 512) & 1023) - 512;
+      expect(turn).toBeGreaterThanOrEqual(-16);
+      expect(turn).toBeLessThanOrEqual(16);
+      expect(fxHypot(x1 - x0, y1 - y0)).toBeLessThanOrEqual(512 + 2); // Q8 sine-table rounding
+      expect(x1).toBeGreaterThanOrEqual(0);
+      expect(x1).toBeLessThanOrEqual(PLAYFIELD_W_FX);
+      // Body 2 circles the root on its authored ellipse.
+      const dx = at(world.boss.bodyXFx, 2) - at(world.boss.bodyXFx, 0);
+      const dy = at(world.boss.bodyYFx, 2) - at(world.boss.bodyYFx, 0);
+      expect(fxHypot(dx, dy)).toBeGreaterThanOrEqual(8_192 - 16);
+      expect(fxHypot(dx, dy)).toBeLessThanOrEqual(20_480 + 16);
+      expect(at(world.boss.bodyXFx, 2) !== orbitX0 || at(world.boss.bodyYFx, 2) !== orbitY0).toBe(true);
+      lastDist = fxHypot(x1 - pilot.x, y1 - pilot.y);
+    }
+    // The hunting body closed in on the pilot.
+    expect(lastDist).toBeLessThan(60_000);
+  });
+
+  it('path: phase-relative keyframes travel at the authored 6 px per tick (the 1.5 px slew cap no longer applies) and clamp there', () => {
+    const REG = registryWith([RIG_PATH]);
+    const world = makeWorld(REG, 'boss_rig_path');
+    settleEntry(world, REG);
+    expect(slotOf(world, 'rig_charger').y).toBe(PATH_A_Y);
+    // First AI tick (phase tick 1): the charger snaps onto the keyframe it already sits on.
+    tick(world, REG, 1);
+    expect(slotOf(world, 'rig_charger').y).toBe(PATH_A_Y);
+    let previousY = PATH_A_Y;
+    for (let i = 0; i < 20; i++) {
+      tick(world, REG, 1);
+      const y = slotOf(world, 'rig_charger').y;
+      expect(y - previousY).toBe(BOSS_PATH_MAX_STEP_FX);
+      previousY = y;
+    }
+    expect(previousY).toBe(PATH_B_Y);
+    // The third keyframe demands 12 px/t: the solver clamps the step to 6 px/t and only lands on it afterwards.
+    tick(world, REG, 1);
+    expect(slotOf(world, 'rig_charger').y - previousY).toBe(BOSS_PATH_MAX_STEP_FX);
+    tick(world, REG, 30);
+    expect(slotOf(world, 'rig_charger').y).toBe(PATH_C_Y);
+  });
+
+  it('track_path: a coupled car rides the rail behind its coupler, then runs away and escapes once the coupler breaks (forfeiting Full Dismantle)', () => {
+    const REG = registryWith([RIG_PATH]);
+    const world = makeWorld(REG, 'boss_rig_path');
+    const railHalf = 20_480;
+    const railLength = 2 * railHalf;
+    // The car waits for the entry and then rolls the 160 px rail at 2 px per tick (80 ticks per lap).
+    settleEntry(world, REG);
+    const car = slotOf(world, 'rig_car');
+    expect(car.trackRunaway).toBe(false);
+    expect(car.x - world.boss.x).toBe(-railHalf);
+    const lapsLeft = divTrunc(railLength - car.trackS, 512);
+    tick(world, REG, lapsLeft - 1);
+    expect(slotOf(world, 'rig_car').x - world.boss.x).toBe(railHalf - 512);
+    tick(world, REG, 1);
+    // Wrap: the car is back at the left end of the rail.
+    expect(slotOf(world, 'rig_car').x - world.boss.x).toBe(-railHalf);
+    tick(world, REG, 1);
+    expect(slotOf(world, 'rig_car').x - world.boss.x).toBe(-railHalf + 512);
+    expect(world.boss.escaped).toBe(false);
+    // Break the coupler: the car outspeeds its cruise and leaves the rail for good.
+    slotOf(world, 'rig_coupler').hpSub = 0;
+    tick(world, REG, 1);
+    expect(hasSlot(world, 'rig_coupler')).toBe(false);
+    drainHitStop(world, REG);
+    tick(world, REG, 1);
+    expect(slotOf(world, 'rig_car').trackRunaway).toBe(true);
+    const runawayX = slotOf(world, 'rig_car').x - world.boss.x;
+    tick(world, REG, 1);
+    expect(slotOf(world, 'rig_car').x - world.boss.x - runawayX).toBe(1_024);
+    for (let i = 0; i < 60 && hasSlot(world, 'rig_car'); i++) tick(world, REG, 1);
+    expect(hasSlot(world, 'rig_car')).toBe(false);
+    expect(world.boss.escaped).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* (a) duel_ai                                                         */
+/* ------------------------------------------------------------------ */
+
+describe('Boss Rig v2 — (a) duel_ai', () => {
+  it('cycles strafe → telegraph → dash → punish → crescent → strafe; the dash outruns the 1.5 px slew cap', () => {
+    const REG = registryWith([RIG_DUEL]);
+    const world = makeWorld(REG, 'boss_rig_duel');
+    settleEntry(world, REG);
+    expect(world.boss.duelState).toBe(BOSS_DUEL_STATE.STRAFE);
+    const visited: number[] = [world.boss.duelState];
+    const dashSteps: number[] = [];
+    let punishTicks = 0;
+    for (let t = 0; t < 300; t++) {
+      const state = world.boss.duelState;
+      const x0 = world.boss.x;
+      const y0 = world.boss.y;
+      tick(world, REG, 1);
+      if (world.boss.duelState !== state) visited.push(world.boss.duelState);
+      if (state === BOSS_DUEL_STATE.DASH) dashSteps.push(fxHypot(world.boss.x - x0, world.boss.y - y0));
+      if (world.boss.duelPunishTicks > 0) punishTicks += 1;
+    }
+    expect(visited.slice(0, 6)).toEqual([
+      BOSS_DUEL_STATE.STRAFE,
+      BOSS_DUEL_STATE.TELEGRAPH,
+      BOSS_DUEL_STATE.DASH,
+      BOSS_DUEL_STATE.PUNISH,
+      BOSS_DUEL_STATE.CRESCENT,
+      BOSS_DUEL_STATE.STRAFE,
+    ]);
+    // 4 px/t dashes (the legacy slew is capped at 384 fx/t); the closing dash tick may land short on a field edge.
+    expect(Math.max(...dashSteps)).toBe(1_024);
+    expect(dashSteps.every((step) => step <= 1_024)).toBe(true);
+    // Two full cycles observed: the 20-tick punish window opens each time.
+    expect(punishTicks).toBe(40);
+    // Outside the window the multiplier rests at × 1.
+    expect(world.boss.duelPunishMultBps).toBe(BPS_ONE);
+  });
+
+  it('lagged strafe: the ring holds the last `lagTicks` pilot positions and the oldest sample feeds the strafe target', () => {
+    const REG = registryWith([RIG_DUEL]);
+    const world = makeWorld(REG, 'boss_rig_duel');
+    settleEntry(world, REG);
+    const lag = world.boss.duelLagXFx;
+    expect(lag).toHaveLength(30);
+    const pilot = p1(world);
+    // The ring starts filled with the pilot's spawn column; real samples push it out after `lagTicks` ticks.
+    const spawnX = pilot.x;
+    const history: number[] = [];
+    for (let t = 0; t < 45; t++) {
+      pilot.x = 8_192 + t * 1_024;
+      history.push(pilot.x);
+      tick(world, REG, 1);
+      const head = world.boss.duelLagHead;
+      // Newest sample = this tick's pilot x; the oldest = the sample 30 ticks ago (the spawn fill until then).
+      expect(at(lag, head)).toBe(pilot.x);
+      const oldest = at(lag, (head + 1) % lag.length);
+      const expected = history.length >= 30 ? at(history, history.length - 30) : spawnX;
+      expect(oldest).toBe(expected);
+    }
+  });
+
+  it('dashed feint: every `feintEvery`-th dash locks a line offset by `feintAngleAng` from the true line', () => {
+    const REG = registryWith([RIG_DUEL]);
+    const world = makeWorld(REG, 'boss_rig_duel');
+    settleEntry(world, REG);
+    const pilot = p1(world);
+    const locks: { combo: number; ang: number; trueAng: number }[] = [];
+    for (let t = 0; t < 700 && locks.length < 4; t++) {
+      pilot.x = 30_000 + t * 96;
+      const before = world.boss.duelState;
+      tick(world, REG, 1);
+      if (before === BOSS_DUEL_STATE.STRAFE && world.boss.duelState === BOSS_DUEL_STATE.TELEGRAPH) {
+        const trueAng = Math.round(Math.atan2(pilot.y - world.boss.y, pilot.x - world.boss.x) * 1024 / (2 * Math.PI)) & 1023;
+        locks.push({ combo: world.boss.duelCombo, ang: world.boss.duelLockAng, trueAng });
+      }
+    }
+    expect(locks).toHaveLength(4);
+    for (const lock of locks) {
+      const diff = ((lock.ang - lock.trueAng + 512) & 1023) - 512;
+      const feint = lock.combo % 2 === 0;
+      // Solid dashes lock the pilot's line; feints veer by exactly +128 units (± the 10-bit atan table).
+      expect(Math.abs(diff - (feint ? 128 : 0)), `combo ${lock.combo}`).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('punish window: boss parts take × 2 damage for the 20 ticks after a dash', () => {
+    const REG = registryWith([RIG_DUEL]);
+    const world = makeWorld(REG, 'boss_rig_duel');
+    settleEntry(world, REG);
+    const coreHp = () => slotOf(world, 'rig_core').hpSub;
+    const hitFor = (): number => {
+      const before = coreHp();
+      spawnShot(world, world.boss.x, world.boss.y + 4_096, 0, 0, 10_000, { pierce: 0 });
+      stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+      return before - coreHp();
+    };
+    expect(world.boss.duelPunishTicks).toBe(0);
+    expect(world.boss.duelPunishMultBps).toBe(BPS_ONE);
+    expect(hitFor()).toBe(10_000);
+    while (world.boss.duelPunishTicks <= 0) tick(world, REG, 1);
+    expect(world.boss.duelPunishMultBps).toBe(20_000);
+    expect(hitFor()).toBe(20_000);
+  });
+
+  it('crescent + MIRROR-SHOT: a 120° sweeping bound beam, then a volley keyed to the target pilot plane (5 variants)', () => {
+    const REG = registryWith([RIG_DUEL]);
+    const world = makeWorld(REG, 'boss_rig_duel', { weapon: 'wpn_flamer' });
+    settleEntry(world, REG);
+    while (world.boss.duelState !== BOSS_DUEL_STATE.CRESCENT) tick(world, REG, 1);
+    const beams = world.pools.enemyBullets.filter((b) => b.active && b.isBeam && b.sourceEnemyUid === -2);
+    expect(beams).toHaveLength(1);
+    const crescent = beams[0]!;
+    expect(crescent.beamAngVelAng).toBe(Math.trunc(341 / 30));
+    expect(crescent.lengthFx).toBe(24_576);
+    expect(crescent.bindToSource).toBe(true);
+    expect(crescent.telegraphTicks).toBeGreaterThan(0);
+    const ang0 = crescent.angleAng;
+    tick(world, REG, 12);
+    // Live and sweeping along its 120° arc.
+    expect(crescent.active).toBe(true);
+    expect(crescent.telegraphTicks).toBe(0);
+    expect(crescent.angleAng).toBe((ang0 + 4 * Math.trunc(341 / 30)) & 1023);
+    // MIRROR-SHOT: wpn_flamer's authored variant is a 3-way fan (never the 5-way spread default).
+    const volley = world.pools.enemyBullets.filter((b) => b.active && !b.isBeam && b.sourceEnemyUid === -2);
+    expect(volley).toHaveLength(3);
+    expect(new Set(volley.map((b) => b.angleAng)).size).toBe(3);
+  });
+
+  it('every one of the 5 weapons gets its own mirror variant', () => {
+    const weapons: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
+    const counts = weapons.map((weapon) => (MIRROR_SHOTS[weapon] as EnemyAttackDef).bulletCount);
+    expect(new Set(counts).size).toBe(5);
+    for (const weapon of weapons) expect(MIRROR_SHOTS[weapon], weapon).toBeDefined();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* (b) chain_follow                                                    */
+/* ------------------------------------------------------------------ */
+
+describe('Boss Rig v2 — (b) chain_follow trail ring', () => {
+  it('256 × 2 px samples: links sit one segment apart behind the moving root, recompact when a link dies and never collapse while parked', () => {
+    const REG = registryWith([RIG_CHAIN]);
+    const world = makeWorld(REG, 'boss_rig_chain');
+    settleEntry(world, REG);
+    expect(world.boss.trailXFx).toHaveLength(BOSS_TRAIL_SAMPLES);
+    expect(BOSS_TRAIL_SAMPLES * BOSS_TRAIL_SAMPLE_FX).toBe(131_072);
+    const link = (i: number) => slotOf(world, `rig_link_${i}`);
+    // Mid-cruise: link 0 trails 8 px behind the head, every further link another 8 px back along the trail.
+    tick(world, REG, 100);
+    expect(world.boss.vx).toBe(384);
+    for (let i = 0; i < 6; i++) {
+      const prev = i === 0 ? { x: world.boss.x, y: world.boss.y } : link(i - 1);
+      const gap = fxHypot(link(i).x - prev.x, link(i).y - prev.y);
+      expect(gap).toBeGreaterThanOrEqual(2_048 - 8);
+      expect(gap).toBeLessThanOrEqual(2_048 + 8);
+    }
+    // The ring really is 256 samples of 2 px: the 510 px reach is the furthest any link can sit from the head.
+    expect(BOSS_TRAIL_SAMPLE_FX * (BOSS_TRAIL_SAMPLES - 1)).toBe(130_560);
+    // Recompaction: killing link 2 pulls link 3 forward by one segment while the tail shortens by a link.
+    const l3x = link(3).x;
+    link(2).hpSub = 0;
+    tick(world, REG, 1);
+    expect(hasSlot(world, 'rig_link_2')).toBe(false);
+    const moved = Math.abs(link(3).x - l3x);
+    // The root moved 384 fx this tick; the re-indexed link 3 jumped ~one 2_048 segment toward the head.
+    expect(moved).toBeGreaterThanOrEqual(2_048 - 384 - 8);
+    expect(moved).toBeLessThanOrEqual(2_048 + 384 + 8);
+    // Parked root: no new samples are recorded, so the tail keeps its shape instead of collapsing.
+    tick(world, REG, 120);
+    expect(world.boss.vx).toBe(0);
+    expect(world.boss.vy).toBe(0);
+    const parked = [0, 1, 3, 4, 5].map((i) => ({ x: link(i).x, y: link(i).y }));
+    tick(world, REG, 30);
+    [0, 1, 3, 4, 5].forEach((i, k) => {
+      expect(link(i).x).toBe(parked[k]!.x);
+      expect(link(i).y).toBe(parked[k]!.y);
+    });
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* (c) forms[]                                                         */
+/* ------------------------------------------------------------------ */
+
+describe('Boss Rig v2 — (c) sequential forms', () => {
+  it('form pools swap hulls on core death; only the final form ends the fight and the bar spans every form', () => {
+    const REG = registryWith([RIG_FORMS]);
+    const world = makeWorld(REG, 'boss_rig_forms');
+    settleEntry(world, REG);
+    expect(world.boss.formIndex).toBe(0);
+    expect(world.boss.formCount).toBe(2);
+    expect(hasSlot(world, 'rig_core_a')).toBe(true);
+    expect(hasSlot(world, 'rig_turret_a')).toBe(true);
+    expect(hasSlot(world, 'rig_core_b')).toBe(false);
+    expect(hasSlot(world, 'rig_turret_b')).toBe(false);
+    // The slim bar spans both forms: form 0 cores + form 1 cores at full HP.
+    const full = 200_000 + 300_000;
+    expect(world.boss.coreMaxHpSub).toBe(full);
+    expect(world.boss.coreHpSub).toBe(full);
+    // Kill both form-0 parts (no hardpoint escapes).
+    slotOf(world, 'rig_core_a').hpSub = 0;
+    slotOf(world, 'rig_turret_a').hpSub = 0;
+    tick(world, REG, 1);
+    expect(world.boss.defeated).toBe(false);
+    drainHitStop(world, REG);
+    expect(world.boss.defeated).toBe(false);
+    expect(world.boss.active).toBe(true);
+    expect(world.boss.formIndex).toBe(1);
+    expect(world.boss.phaseIndex).toBe(1);
+    expect(hasSlot(world, 'rig_core_a')).toBe(false);
+    expect(hasSlot(world, 'rig_turret_a')).toBe(false);
+    expect(slotOf(world, 'rig_core_b').hpSub).toBe(300_000);
+    expect(slotOf(world, 'rig_turret_b').hpSub).toBe(100_000);
+    // Form 0's share of the bar is spent; form 1's cores stand at full HP.
+    expect(world.boss.coreHpSub).toBe(300_000);
+    expect(world.boss.escaped).toBe(false);
+    // Final form: cores down ends the fight.
+    slotOf(world, 'rig_core_b').hpSub = 0;
+    slotOf(world, 'rig_turret_b').hpSub = 0;
+    slotOf(world, 'rig_turret_b2').hpSub = 0;
+    tick(world, REG, 1);
+    expect(world.boss.defeated).toBe(true);
+    expect(world.boss.fullDismantled).toBe(true);
+  });
+
+  it('a hull swap that carries a live hardpoint off the field forfeits Full Dismantle (`escaped`)', () => {
+    const REG = registryWith([RIG_FORMS]);
+    const world = makeWorld(REG, 'boss_rig_forms');
+    settleEntry(world, REG);
+    slotOf(world, 'rig_core_a').hpSub = 0;
+    tick(world, REG, 1);
+    expect(world.boss.formIndex).toBe(1);
+    expect(world.boss.escaped).toBe(true);
+    expect(hasSlot(world, 'rig_turret_a')).toBe(false);
+    slotOf(world, 'rig_core_b').hpSub = 0;
+    slotOf(world, 'rig_turret_b').hpSub = 0;
+    slotOf(world, 'rig_turret_b2').hpSub = 0;
+    tick(world, REG, 1);
+    expect(world.boss.defeated).toBe(true);
+    expect(world.boss.fullDismantled).toBe(false);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* (d) bossPresence + layerOverride                                    */
+/* ------------------------------------------------------------------ */
+
+describe('Boss Rig v2 — (d) bossPresence & layerOverride', () => {
+  it('cycles live → warning → submerged → warning on the encounter clock', () => {
+    const REG = registryWith([RIG_POSE]);
+    const world = makeWorld(REG, 'boss_rig_pose');
+    const seen: number[] = [0];
+    let last = 0;
+    while (world.boss.elapsedTicks < 300) {
+      const presence = hasSlot(world, 'rig_diver') ? slotOf(world, 'rig_diver').bossPresence : -1;
+      if (presence !== last) {
+        seen.push(presence);
+        last = presence;
+      }
+      tick(world, REG, 1);
+    }
+    // elapsed 0..59 live, 60..79 warning, 80..169 submerged, 170..189 warning, 190..249 live …
+    expect(seen.slice(0, 7)).toEqual([0, 2, 3, 2, 0, 2, 3]);
+  });
+
+  it('a submerged part never absorbs shots, never collides on the air layer and wastes 0 bomb cap', () => {
+    const REG = registryWith([RIG_POSE]);
+    const world = makeWorld(REG, 'boss_rig_pose');
+    settleEntry(world, REG);
+    const pilot = p1(world);
+    const diver = () => slotOf(world, 'rig_diver');
+    const arm = () => slotOf(world, 'rig_arm_base');
+    // Park the pilot in the bottom-left corner: inside a 180 px blast of the diver, far from every other part.
+    pilot.x = PLAYER_MIN_X_FX;
+    pilot.y = PLAYER_MAX_Y_FX;
+    while (!enemyIntangible(diver())) tick(world, REG, 1);
+    const diveHp = diver().hpSub;
+    expect(diver().bossPresence).toBe(3);
+    expect(enemyOnAirLayer(diver())).toBe(false);
+    expect(fxHypot(diver().x - pilot.x, diver().y - pilot.y)).toBeLessThan(46_080);
+    // Shots pass straight through.
+    for (let i = 0; i < 6; i++) {
+      spawnShot(world, diver().x, diver().y, 0, 0, 5_000, { pierce: 0 });
+      stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+      tick(world, REG, 1);
+      expect(enemyIntangible(diver())).toBe(true);
+    }
+    expect(diver().hpSub).toBe(diveHp);
+    // A bomb spends none of its budget on the submerged diver even though it is declared first among the
+    // hardpoints: the whole cap goes to the next tangible hardpoint instead.
+    const armHp = arm().hpSub;
+    pilot.bombs = 1;
+    pilot.iFrames = 0;
+    stepBombsAndDeathbombs(world, [INPUT_BIT.BOMB, 0], [0, 0], REG);
+    stepBombsAndDeathbombs(world, [0, 0], [0, 0], REG);
+    expect(pilot.bombs).toBe(0);
+    expect(pilot.stats.bombsUsed).toBe(1);
+    expect(diver().hpSub).toBe(diveHp);
+    expect(arm().hpSub).toBe(armHp - world.boss.bombDamageCapSub);
+    expect(world.boss.lastBombDamageTick).toBe(world.tick);
+    // Surfaced (and past the shared boss bomb cooldown): the same bomb now lands on the diver, and the
+    // air-layer override makes the part collide on the pilot's layer.
+    while (diver().bossPresence !== 0 || world.tick - world.boss.lastBombDamageTick < BOSS_BOMB_DAMAGE_COOLDOWN_TICKS) tick(world, REG, 1);
+    expect(enemyOnAirLayer(diver())).toBe(true);
+    const armAfterFirstBomb = arm().hpSub;
+    pilot.x = PLAYER_MIN_X_FX;
+    pilot.y = PLAYER_MAX_Y_FX;
+    pilot.bombs = 1;
+    pilot.iFrames = 0;
+    stepBombsAndDeathbombs(world, [INPUT_BIT.BOMB, 0], [0, 0], REG);
+    stepBombsAndDeathbombs(world, [0, 0], [0, 0], REG);
+    expect(pilot.bombs).toBe(0);
+    expect(world.boss.lastBombDamageTick).toBe(world.tick);
+    expect(diver().hpSub).toBe(diveHp - world.boss.bombDamageCapSub);
+    expect(arm().hpSub).toBe(armAfterFirstBomb);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* (e) blocksShots / solid_wall / guard                                */
+/* ------------------------------------------------------------------ */
+
+describe('Boss Rig v2 — (e) blocksShots / solid_wall / guard', () => {
+  it('a shot-blocking plow stops even a bossPartPierce slug; the Rail Cannon slug pierces the plow and the part behind it', () => {
+    const REG = registryWith([RIG_GUARD]);
+    const world = makeWorld(REG, 'boss_rig_guard');
+    settleEntry(world, REG);
+    const plow = () => slotOf(world, 'rig_plow');
+    const coreSlot = () => slotOf(world, 'rig_core');
+    // Lane: pilot below → plow → core, all on the boss column.
+    const fireUp = (opts: ShotOpts, damageSub = 10_000) =>
+      spawnShot(world, plow().x, plow().y + 2_560, 0, -1_024, damageSub, { maxAgeTicks: 40, ...opts });
+
+    // Breach-style slug (bossPartPierce 1): the plow consumes it before the core.
+    let shot = fireUp({ pierce: 3, bossPartPierce: 1 }, 1_000);
+    tick(world, REG, 6);
+    expect(plow().hpSub).toBe(PLOW_HP - 1_000);
+    expect(shot.active).toBe(false);
+    expect(coreSlot().hpSub).toBe(500_000);
+
+    // Rail Cannon slug (`wu_beam_rail_3`: `coreArmorBypass`, 16 `bossPartPierce`): the blocker does not stop it.
+    // Its one budget breaks the plow and the overkill lands on the armored core at full damage.
+    shot = fireUp({ pierce: 1, bossPartPierce: 16, coreArmorBypass: true });
+    tick(world, REG, 16);
+    expect(hasSlot(world, 'rig_plow')).toBe(false);
+    expect(shot.active).toBe(false);
+    expect(coreSlot().hpSub).toBe(500_000 - (10_000 - (PLOW_HP - 1_000)));
+  });
+
+  it('a materialized solid blast wall stops ordinary shots; the Rail Cannon slug walks through it', () => {
+    const REG = registryWith([RIG_GUARD]);
+    const world = makeWorld(REG, 'boss_rig_guard');
+    settleEntry(world, REG);
+    const coreSlot = slotOf(world, 'rig_core');
+    const plow = () => slotOf(world, 'rig_plow');
+    const wallY = coreSlot.y + 6_144 + 12_288;
+    spawnSolidWall(world, { id: 0, xFx: coreSlot.x, yFx: wallY, halfWFx: 8_192, halfHFx: 1_536, vxFx: 0, durationTicks: 600 }, -2);
+    tick(world, REG, 30);
+    // Ordinary shot fired from below the wall straight up at the plow above it.
+    let shot = spawnShot(world, coreSlot.x, wallY + 6_144, 0, -1_024, 10_000, { pierce: 0, maxAgeTicks: 40 });
+    tick(world, REG, 12);
+    expect(shot.active).toBe(false);
+    expect(plow().hpSub).toBe(PLOW_HP);
+    // Rail slug through the same wall (the Rail Cannon's 16 `bossPartPierce` carries it on through the plow).
+    shot = spawnShot(world, coreSlot.x, wallY + 6_144, 0, -1_024, 10_000, { pierce: 2, bossPartPierce: 16, coreArmorBypass: true, maxAgeTicks: 40 });
+    tick(world, REG, 12);
+    expect(hasSlot(world, 'rig_plow')).toBe(false);
+  });
+
+  it('sliding walls always keep a >= 48 px corridor, reverse at their bounds and push the pilot out without ever hurting them', () => {
+    const REG = registryWith([RIG_GUARD]);
+    const world = makeWorld(REG, 'boss_rig_guard');
+    settleEntry(world, REG);
+    const y = 51_200;
+    spawnSolidWall(world, { id: 0, xFx: 13_824, yFx: y, halfWFx: 1_280, halfHFx: 20_480, vxFx: 384 }, -2);
+    spawnSolidWall(world, { id: 1, xFx: 34_560, yFx: y, halfWFx: 1_280, halfHFx: 20_480, vxFx: -512 }, -2);
+    spawnSolidWall(world, { id: 2, xFx: 55_296, yFx: y, halfWFx: 1_280, halfHFx: 20_480, vxFx: 640 }, -2);
+    const pilot = p1(world);
+    pilot.shieldCharges = 3;
+    pilot.lives = 3;
+    // Walls only solidify once their 24-tick spawn telegraph has run out.
+    tick(world, REG, WALL_SPAWN_TELEGRAPH_TICKS + 1);
+    let minCorridor = Number.MAX_SAFE_INTEGER;
+    let reversed = false;
+    let lastVx: number[] = [];
+    for (let t = 0; t < 600; t++) {
+      // Park the pilot inside the middle wall's lane every tick.
+      pilot.x = 34_560;
+      pilot.y = y;
+      pilot.prevX = pilot.x;
+      pilot.prevY = pilot.y;
+      pilot.iFrames = 0;
+      tick(world, REG, 1);
+      const walls = world.pools.hazards.filter((h) => h.active && h.kind === 'solid_wall').sort((a, b) => a.x - b.x);
+      expect(walls).toHaveLength(3);
+      let leftEdge = 0;
+      walls.forEach((wall, i) => {
+        minCorridor = Math.min(minCorridor, wall.x - wall.halfWFx - leftEdge);
+        leftEdge = wall.x + wall.halfWFx;
+        const previous = lastVx[i];
+        if (previous !== undefined && previous !== 0 && wall.vx === -previous) reversed = true;
+        // Inside the wall body (its 160 px half-height covers the lane)? The pilot's own hitbox radius decides.
+        const inside =
+          Math.abs(pilot.x - wall.x) < wall.halfWFx + pilot.combatStats.hitboxRadiusFx &&
+          Math.abs(pilot.y - wall.y) < wall.halfHFx + pilot.combatStats.hitboxRadiusFx;
+        expect(inside, `t${t}`).toBe(false);
+      });
+      minCorridor = Math.min(minCorridor, PLAYFIELD_W_FX - leftEdge);
+      lastVx = walls.map((wall) => wall.vx);
+      // Never crushed, never lethal: shield charges and lives intact, inside the playfield.
+      expect(pilot.status).toBe('Alive');
+      expect(pilot.shieldCharges).toBe(3);
+      expect(pilot.lives).toBe(3);
+      expect(pilot.x).toBeGreaterThanOrEqual(PLAYER_MIN_X_FX);
+    }
+    expect(minCorridor).toBeGreaterThanOrEqual(SOLID_WALL_CORRIDOR_FX);
+    expect(reversed).toBe(true);
+  });
+
+  it('guard `absorb`: frontal hits clink for 0 damage, flanking hits land in full', () => {
+    const REG = registryWith([RIG_GUARD_ARCS]);
+    const world = makeWorld(REG, 'boss_rig_guard_arcs');
+    settleEntry(world, REG);
+    const ctx = () => getLiveOverhaulContext(world, REG);
+    const aegis = () => slotOf(world, 'rig_aegis');
+    // The aegis faces the pilot's lane through its mount angle: 256 = +Y.
+    expect(aegis().poseAngle1024).toBe(256);
+    spawnShot(world, aegis().x, aegis().y + 2_560, 0, 0, 10_000, { pierce: 0 });
+    stepPlayerDamageAndKills(world, REG, ctx());
+    expect(aegis().hpSub).toBe(100_000);
+    // From behind (above): outside the ±128-unit frontal arc.
+    spawnShot(world, aegis().x, aegis().y - 2_560, 0, 0, 10_000, { pierce: 0 });
+    stepPlayerDamageAndKills(world, REG, ctx());
+    expect(aegis().hpSub).toBe(90_000);
+  });
+
+  it('guard `reflect`: a rate-limited counter shot answers each frontal volley', () => {
+    const REG = registryWith([RIG_REFLECT]);
+    const world = makeWorld(REG, 'boss_rig_reflect');
+    settleEntry(world, REG);
+    const mirror = () => slotOf(world, 'rig_mirror');
+    const counters = (excludeUid: number) =>
+      world.pools.enemyBullets.filter((b) => b.active && b.sourceEnemyUid === mirror().uid && b.uid !== excludeUid);
+    expect(mirror().poseAngle1024).toBe(256);
+    spawnShot(world, mirror().x, mirror().y + 2_560, 0, 0, 10_000, { pierce: 0 });
+    stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+    expect(mirror().hpSub).toBe(100_000);
+    expect(counters(-1)).toHaveLength(1);
+    const first = counters(-1)[0]!;
+    // The counter flies back down the lane toward the shooter.
+    expect(first.vy).toBeGreaterThan(0);
+    // Inside the 60-tick rate limit a second frontal hit is eaten without another counter.
+    spawnShot(world, mirror().x, mirror().y + 2_560, 0, 0, 10_000, { pierce: 0 });
+    stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+    expect(counters(first.uid)).toHaveLength(0);
+    expect(mirror().hpSub).toBe(100_000);
+    tick(world, REG, 61);
+    spawnShot(world, mirror().x, mirror().y + 2_560, 0, 0, 10_000, { pierce: 0 });
+    stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+    expect(counters(first.uid)).toHaveLength(1);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* (f) tethers, friendly fire, grab_ordnance, regrowth                 */
+/* ------------------------------------------------------------------ */
+
+describe('Boss Rig v2 — (f) tethers / friendly fire / grab_ordnance / regrowth', () => {
+  it('tethers[]: every edge spans its own live dual-source beam between its two parts', () => {
+    const REG = registryWith([RIG_TETHERS]);
+    const world = makeWorld(REG, 'boss_rig_tethers');
+    settleEntry(world, REG);
+    const lUid = () => slotOf(world, 'rig_tether_l').uid;
+    const rUid = () => slotOf(world, 'rig_tether_r').uid;
+    const coreUid = () => slotOf(world, 'rig_core').uid;
+    // Every edge keeps its own clock: the 45-tick edge fires first (⌊45 / 3⌋ = 15 ticks), the 60-tick
+    // legacy edge five ticks later (⌊60 / 3⌋ = 20 ticks) — neither waits on the other.
+    tick(world, REG, 14);
+    expect(liveBeamsBetween(world, lUid(), rUid())).toBe(0);
+    expect(liveBeamsBetween(world, lUid(), coreUid())).toBe(0);
+    tick(world, REG, 1);
+    expect(liveBeamsBetween(world, lUid(), rUid())).toBe(0);
+    expect(liveBeamsBetween(world, lUid(), coreUid())).toBe(1);
+    tick(world, REG, 5);
+    expect(liveBeamsBetween(world, lUid(), rUid())).toBe(1);
+    expect(liveBeamsBetween(world, lUid(), coreUid())).toBe(1);
+    const beams = world.pools.enemyBullets.filter((b) => b.active && b.isBeam);
+    expect(beams).toHaveLength(2);
+    for (const beam of beams) {
+      expect(beam.telegraphTicks).toBeGreaterThan(0);
+      expect(beam.bindToSource).toBe(true);
+    }
+    // Losing an endpoint snaps both edges that touched it (never an orphaned beam).
+    slotOf(world, 'rig_tether_l').hpSub = 0;
+    tick(world, REG, 1);
+    expect(world.pools.enemyBullets.filter((b) => b.active && b.isBeam)).toHaveLength(0);
+  });
+
+  it('friendly-fire beams damage the boss parts they cross (credited to the nearest pilot, outside the bomb cap) and are cut by a solid wall', () => {
+    const REG = registryWith([RIG_TETHERS]);
+    const world = makeWorld(REG, 'boss_rig_tethers');
+    settleEntry(world, REG);
+    const l = slotOf(world, 'rig_tether_l');
+    const coreSlot = slotOf(world, 'rig_core');
+    const r = slotOf(world, 'rig_tether_r');
+    // A hostile rail crossing all three parts, emitted by the left turret.
+    const uid = spawnBeam(world, l.x - 4_096, l.y, 0, 60_000, 1_000, l.uid, true);
+    tick(world, REG, 1);
+    expect(l.hpSub).toBe(100_000);
+    // The armored core takes the beam through its core armor like any player damage (25% while hardpoints live).
+    const coreBeamDamage = scaleBps(1_000, BOSS_CORE_ARMOR_MULT_BPS);
+    expect(coreSlot.hpSub).toBe(500_000 - coreBeamDamage);
+    expect(r.hpSub).toBe(99_000);
+    expect(coreSlot.lastHitPilot).toBe(0);
+    expect(world.boss.lastBombDamageTick).toBe(TICK_NEVER);
+    // A blast wall between the left turret and the core shields the core (and everything behind it).
+    spawnSolidWall(world, { id: 0, xFx: l.x + 8_192, yFx: l.y, halfWFx: 2_048, halfHFx: 6_144, vxFx: 0 }, -2);
+    tick(world, REG, 30);
+    for (const b of world.pools.enemyBullets) if (b.active && b.uid === uid) b.active = false;
+    const coreHp = coreSlot.hpSub;
+    const rHp = r.hpSub;
+    spawnBeam(world, l.x - 4_096, l.y, 0, 60_000, 1_000, l.uid, true);
+    tick(world, REG, 1);
+    expect(coreSlot.hpSub).toBe(coreHp);
+    expect(r.hpSub).toBe(rHp);
+    // The same beam without the friendly-fire flag is inert against the boss.
+    spawnBeam(world, l.x - 4_096, l.y, 0, 4_096, 1_000, l.uid, false);
+    tick(world, REG, 1);
+    expect(l.hpSub).toBe(100_000);
+  });
+
+  it('grab_ordnance: the claw carries its mine; shooting it deals 3× damage to the holder outside the bomb cap, a fuse detonation deals 1×', () => {
+    const REG = registryWith([RIG_GRAB]);
+    const world = makeWorld(REG, 'boss_rig_grab');
+    settleEntry(world, REG);
+    tick(world, REG, 1);
+    const claw = () => slotOf(world, 'rig_claw');
+    const held = () => world.pools.enemyBullets.find((b) => b.active && b.heldByEnemyUid === claw().uid);
+    expect(held()).toBeDefined();
+    expect(held()!.hpSub).toBe(2_500);
+    // The mine rides the patrolling claw.
+    tick(world, REG, 20);
+    expect(held()!.x).toBe(claw().x);
+    expect(held()!.y).toBe(claw().y);
+    // Shot in the claw: 5_000 × 3, credited to the shooter, never through the bomb cap.
+    const hp = claw().hpSub;
+    spawnShot(world, claw().x, claw().y, 0, 0, 5_000, { pierce: 0, radiusFx: 1_024 });
+    stepPlayerDamageAndKills(world, REG, getLiveOverhaulContext(world, REG));
+    expect(claw().hpSub).toBe(hp - 5_000 * GRAB_ORDNANCE_SHOT_MULT);
+    expect(claw().lastHitPilot).toBe(0);
+    expect(world.boss.lastBombDamageTick).toBe(TICK_NEVER);
+    expect(held()).toBeUndefined();
+    expect(claw().grabHeldBulletUid).toBe(-1);
+    // A fresh mine is left to its 120-tick fuse: that detonation costs the holder only 1×.
+    tick(world, REG, 200);
+    expect(held()).toBeDefined();
+    const fuseHp = claw().hpSub;
+    for (let i = 0; i < 130 && held() !== undefined; i++) tick(world, REG, 1);
+    expect(claw().hpSub).toBe(fuseHp - 5_000);
+  });
+
+  it('partRegrowth: a broken mirror returns at half HP while its pump lives, and never after the pump dies', () => {
+    const REG = registryWith([RIG_REGROW]);
+    const world = makeWorld(REG, 'boss_rig_regrow');
+    settleEntry(world, REG);
+    slotOf(world, 'rig_regen').hpSub = 0;
+    tick(world, REG, 1);
+    expect(hasSlot(world, 'rig_regen')).toBe(false);
+    expect(at(world.boss.regrowTimers, 2)).toBe(60);
+    drainHitStop(world, REG);
+    for (let i = 0; i < 58; i++) tick(world, REG, 1);
+    expect(hasSlot(world, 'rig_regen')).toBe(false);
+    tick(world, REG, 3);
+    expect(hasSlot(world, 'rig_regen')).toBe(true);
+    expect(slotOf(world, 'rig_regen').hpSub).toBe(50_000);
+    expect(slotOf(world, 'rig_regen').maxHpSub).toBe(100_000);
+    expect(slotOf(world, 'rig_regen').blocksShots).toBe(true);
+    // Pump first: no second life.
+    slotOf(world, 'rig_pump').hpSub = 0;
+    slotOf(world, 'rig_regen').hpSub = 0;
+    tick(world, REG, 1);
+    tick(world, REG, 200);
+    expect(hasSlot(world, 'rig_regen')).toBe(false);
+    expect(at(world.boss.regrowTimers, 2)).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Replay determinism                                                  */
+/* ------------------------------------------------------------------ */
+
+describe('Boss Rig v2 — replay determinism', () => {
+  it('two identical rig fights hash identically every tick, and a cloned world stays bit-identical', () => {
+    const REG = registryWith([RIG_DUEL]);
+    const a = makeWorld(REG, 'boss_rig_duel');
+    const b = makeWorld(REG, 'boss_rig_duel');
+    for (let t = 0; t < 400; t++) {
+      const input = t % 37 < 12 ? INPUT_BIT.FIRE | (t % 2 === 0 ? INPUT_BIT.RIGHT : INPUT_BIT.LEFT) : t % 53 < 9 ? INPUT_BIT.UP : 0;
+      stepWorld(a, input, 0, REG);
+      stepWorld(b, input, 0, REG);
+      expect(computeStateHash(a)).toBe(computeStateHash(b));
+    }
+    // Mid-fight snapshot (cloned through the schema round trip): the copy and the original stay bit-identical.
+    expect(a.boss.active).toBe(true);
+    const c = cloneWorldState(a);
+    expect(computeStateHash(c)).toBe(computeStateHash(a));
+    for (let t = 0; t < 60; t++) {
+      const input = t % 11 < 5 ? INPUT_BIT.FIRE | INPUT_BIT.LEFT : t % 13 < 4 ? INPUT_BIT.DOWN : INPUT_BIT.FIRE;
+      stepWorld(a, input, 0, REG);
+      stepWorld(c, input, 0, REG);
+      expect(computeStateHash(a)).toBe(computeStateHash(c));
+    }
+  });
+});

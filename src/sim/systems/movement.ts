@@ -2,7 +2,8 @@
  * Player movement: 8-way fixed-point steering at the resolved chassis speed, exact 50%
  * Precision Dodge on FOCUS (`focusSpeedFx = moveSpeedFx >> 1`; Strafe Rails instead locks the
  * altitude and strafes at full speed), Cryo chill 70% slow, capped S5 boss crosswind (never <50%
- * upwind speed, Alive pilots only), victory autopilot lock, or afterburner dash velocity, clamped
+ * upwind speed, Alive pilots only) or the Core V2 stage crosswind, vortex-field pulls, the
+ * Sky-Reef Trophy wind-riding speed, victory autopilot lock, or afterburner dash velocity, clamped
  * to the playfield. Only `Alive` pilots move.
  */
 import {
@@ -17,8 +18,9 @@ import {
   SYS_FLAG,
   VICTORY_AUTOPILOT_LOCK_TICKS,
 } from '@sim/constants';
-import { DIR8_X, DIR8_Y, absInt, clampInt, divTrunc, fxMul, maxInt, minInt, scaleBps } from '@sim/math/fixed';
-import { effectiveFocusSpeedFx, effectiveMoveSpeedFx, hasSystemFlag } from '@sim/state/pilotStats';
+import { DIR8_X, DIR8_Y, absInt, clampInt, divTrunc, fxAimVelocity, fxHypot, fxMul, maxInt, minInt, scaleBps } from '@sim/math/fixed';
+import { effectiveFocusSpeedFx, effectiveMoveSpeedFx, hasSystemFlag, trophyBoonMagnitude } from '@sim/state/pilotStats';
+import type { TrophyBoonDef, TrophyBoonId } from '@content/trophyBoons';
 import type { WeaponId } from '@content/types';
 import type { WeaponPlaneDef } from '@content/weaponPlanes';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
@@ -68,12 +70,13 @@ export function resolvePlayerBounds(plane: Readonly<WeaponPlaneDef> | undefined)
 
 /**
  * `planes` (the registry's `weaponPlanes`) sizes each pilot's screen clamp to its drawn hull (v0.8 R1); without
- * it every pilot keeps the v0.7 clamp.
+ * it every pilot keeps the v0.7 clamp. `trophyBoons` (the registry's table) enables the Sky-Reef Trophy.
  */
 export function stepPlayerMovement(
   world: WorldState,
   held: readonly [number, number],
   planes?: Readonly<Record<WeaponId, WeaponPlaneDef>>,
+  trophyBoons?: Readonly<Record<TrophyBoonId, TrophyBoonDef>>,
 ): void {
   const inTakeoff = world.timeline.takeoffTicksRemaining > 0;
   const inBossVictoryGrace =
@@ -82,14 +85,17 @@ export function stepPlayerMovement(
     (world.boss.defeated || world.boss.bossId === null);
   const victorySteeringLocked =
     inBossVictoryGrace && world.timeline.sectorClearGraceTicks <= VICTORY_AUTOPILOT_LOCK_TICKS;
-  const rawWind =
+  // A live boss crosswind outranks the stage crosswind (`WorldState.stageWindForceFx`, Core V2 primitive 6).
+  const bossWind =
     world.boss.active &&
     !world.boss.defeated &&
     !world.boss.timedOut &&
     world.boss.windActiveTicks > 0
       ? world.boss.windForceFx
-      : 0;
-  const cappedWind = clampInt(rawWind, -MAX_WIND_FORCE_FX, MAX_WIND_FORCE_FX);
+      : world.stageWindForceFx;
+  const cappedWind = clampInt(bossWind, -MAX_WIND_FORCE_FX, MAX_WIND_FORCE_FX);
+  const skyReef = trophyBoons?.trophy_sky_reef;
+  const hazards = world.pools.hazards;
 
   for (const p of world.players) {
     p.prevX = p.x;
@@ -108,7 +114,11 @@ export function stepPlayerMovement(
       // Strafe Rails: focused flight ignores vertical input and strafes at the unfocused speed.
       const rails = focused && hasSystemFlag(p, SYS_FLAG.STRAFE_RAILS);
       const dir = input & (rails ? STRAFE_MASK : DIR_MASK);
-      const speed = focused && !rails ? effectiveFocusSpeedFx(p) : effectiveMoveSpeedFx(p);
+      let speed = focused && !rails ? effectiveFocusSpeedFx(p) : effectiveMoveSpeedFx(p);
+      // Sky-Reef Trophy: the pilot rides any live crosswind (boss or stage) at a higher chassis speed.
+      if (cappedWind !== 0 && skyReef !== undefined) {
+        speed = scaleBps(speed, trophyBoonMagnitude(p, skyReef.bit, skyReef) || 10_000);
+      }
       const chilled = p.chillTicks > 0 ? scaleBps(speed, CHILL_SPEED_BPS) : speed;
       moveDx = fxMul(DIR8_X[dir] ?? 0, chilled);
       p.x += moveDx;
@@ -124,6 +134,19 @@ export function stepPlayerMovement(
         appliedWind = clampInt(appliedWind, -maxOpposing, maxOpposing);
       }
       p.x += appliedWind;
+    }
+
+    // Vortex fields (Core V2 primitive 6): a radial pull of at most 70 fx/t toward each live field's centre.
+    for (let i = 0; i < hazards.length; i++) {
+      const h = hazards[i];
+      if (h === undefined || !h.active || h.kind !== 'vortex_field' || h.telegraphTicks > 0 || h.forceFx === 0) continue;
+      const dx = h.x - p.x;
+      const dy = h.y - p.y;
+      const dist = fxHypot(dx, dy);
+      if (dist > h.radiusFx) continue;
+      const pull = fxAimVelocity(dx, dy, minInt(h.forceFx, dist));
+      p.x += pull.vx;
+      p.y += pull.vy;
     }
 
     resolvePlayerBounds(planes?.[p.weaponId]);

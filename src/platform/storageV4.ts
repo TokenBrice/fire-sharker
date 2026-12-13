@@ -265,6 +265,19 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/** Core V2 (D-080): a `RunCheckpointV4` stamped by the previous sim schema (the retired Refit v2 state, 7). */
+function isPriorSimCheckpoint(raw: unknown): raw is Record<string, unknown> {
+  return isRecord(raw) && raw.schemaVersion === V07_RUN_CHECKPOINT_SCHEMA_VERSION && raw.simSchemaVersion === V07_SIM_SCHEMA_VERSION - 1;
+}
+
+/** Upgrade notice shown when the previous build's mid-run checkpoint is retired on the sim schema bump. */
+function priorSimCheckpointRetireNotice(raw: Record<string, unknown>): V4UpgradeNotice {
+  return {
+    kind: 'retired_legacy_checkpoint',
+    detail: `run_checkpoint simSchemaVersion ${String(raw.simSchemaVersion)} retired on the sim schema ${V07_SIM_SCHEMA_VERSION} upgrade — your profile, settings and best times were preserved; the in-progress run must be restarted.`,
+  };
+}
+
 function isIntIn(v: unknown, min: number, max: number): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 }
@@ -1100,9 +1113,9 @@ function decodeLaunchSpecV4(
 
 /**
  * Validates a raw `run_checkpoint`. A record is `valid` only when it is a `RunCheckpointV4`
- * (`schemaVersion === 4`), carries the live `simSchemaVersion` (6) and its durable owner is the
+ * (`schemaVersion === 4`), carries the live `simSchemaVersion` (8) and its durable owner is the
  * run itself (`ownerRunId === runId`). V1/V2/V3 records are `legacy`; anything else unusable is
- * retired as `stale` or `corrupt`.
+ * retired as `stale` or `corrupt` (a record of the previous sim schema is stale, retired with a notice).
  */
 export function decodeCheckpointV4(raw: unknown): DecodedCheckpointV4 {
   if (!isRecord(raw)) return { kind: 'retire', reason: 'corrupt', schemaVersion: undefined, ownerRunId: null };
@@ -1487,6 +1500,11 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     });
   }
 
+  /** Core V2 (D-080): the previous sim schema's mid-run checkpoint is retired with a notice (no v0.7 banner). */
+  protected noteRetiredPriorSimCheckpoint(raw: Record<string, unknown>): void {
+    this.upgradeNotices.push(priorSimCheckpointRetireNotice(raw));
+  }
+
   protected noteNewerBuild(detail: string): void {
     this.upgradeNotices.push(newerBuildNotice(detail));
   }
@@ -1582,6 +1600,8 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
           }
         } else if (decoded.reason === 'legacy') {
           this.noteRetiredLegacyCheckpoint(decoded.schemaVersion);
+        } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(raw)) {
+          this.noteRetiredPriorSimCheckpoint(raw);
         }
         // Stale, incompatible, corrupt or already settled: retire it and tombstone its owner atomically.
         if (stored.profile !== null) {
@@ -1634,6 +1654,8 @@ abstract class BaseStorageAdapterV4 implements StorageV4Service {
     }
     if (decoded !== null && decoded.kind === 'retire' && decoded.reason === 'legacy') {
       this.noteRetiredLegacyCheckpoint(decoded.schemaVersion);
+    } else if (decoded !== null && decoded.kind === 'retire' && decoded.reason === 'stale' && isPriorSimCheckpoint(raw)) {
+      this.noteRetiredPriorSimCheckpoint(raw);
     }
 
     // Settled runs never write again.
@@ -1903,6 +1925,8 @@ function openDatabaseV4(options?: StorageV4AdapterOptions): Promise<OpenDatabase
                     kind: 'retired_legacy_checkpoint',
                     detail: `run_checkpoint schemaVersion ${String(decoded.schemaVersion)} retired on the v0.7 upgrade`,
                   });
+                } else if (decoded.reason === 'stale' && isPriorSimCheckpoint(rawCp)) {
+                  notices.push(priorSimCheckpointRetireNotice(rawCp));
                 }
               }
               // 'valid' and 'future' checkpoints are left exactly as found.

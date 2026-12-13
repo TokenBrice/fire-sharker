@@ -5,7 +5,7 @@
  * `V07ShotEmitterContext` the weapon behaviors drive (`secondaryDamage`, non-boss splash,
  * burn, armor shred, arc chain, ordnance cutting) with the `OVERHAUL_BOSS_BUDGET_BPS` rail.
  */
-import type { ContentRegistry, GuaranteedDropKind } from '@content/types';
+import type { BossGuardDef, BossPartDef, ContentRegistry, GuaranteedDropKind } from '@content/types';
 import {
   BEAM_GRAZE_COOLDOWN_TICKS,
   BEAM_GRAZE_RING_SLOTS,
@@ -24,6 +24,7 @@ import {
   DEATH_CLEAR_RADIUS_FX,
   FX_SCALE,
   GAUGE_FULL,
+  GRAB_ORDNANCE_SHOT_MULT,
   HEAVY_KILL_HITSTOP_TICKS,
   PLAYFIELD_H_FX,
   PLAYFIELD_W_FX,
@@ -66,6 +67,8 @@ import {
   allocEnemyBullet,
   allocHazard,
   allocPlayerShot,
+  enemyIntangible,
+  enemyOnAirLayer,
   freeSlot,
   type EnemyBulletSlot,
   type EnemySlot,
@@ -79,14 +82,29 @@ import {
   effectiveShatterLockoutTicks,
   hasSystemFlag,
   pilotHitboxRadiusFx,
+  trophyBoonMagnitude,
   usesHalfCharges,
 } from '@sim/state/pilotStats';
 import { INPUT_BIT, type PlayerState, type WorldState } from '@sim/state/world';
 import { stasisGrazeMultAt } from './actives';
 import { addBombFragments, addBombStockUnit, creditCapacitor } from './capacitor';
-import { isBossCoreUid, rescaleCoopBossForSoloSurvivor } from './boss';
+import {
+  armBossPartRegrowth,
+  fireBossPartBreakRevenge,
+  isBossCoreUid,
+  rescaleCoopBossForSoloSurvivor,
+} from './boss';
 import { isMarkedBy, jamEnemy, markEnemy } from './overhaulCore';
 import { cancelBeamsForSource } from './enemies';
+import {
+  enemyIncomingDamageBps,
+  fireEnemyVolleyAt,
+  reflectorAnswers,
+  solidWallBlocksSegment,
+  spawnSplitOnDeath,
+  staggerShieldRelayRecipients,
+  triggerStageOnDeath,
+} from './stageMechanics';
 import {
   LEVEL_UP_HITSTOP_TICKS,
   MAX_LEVEL_HITSTOP_TICKS,
@@ -235,7 +253,7 @@ function secondaryDamage(
   weaponLevel = 0,
 ): { readonly applied: boolean; readonly armored: boolean; readonly dealt: number } {
   const none = { applied: false, armored: false, dealt: 0 } as const;
-  if (damageSub <= 0 || !e.active || e.hpSub <= 0) return none;
+  if (damageSub <= 0 || !e.active || e.hpSub <= 0 || enemyIntangible(e)) return none;
   if (!isBossCoreUid(world.boss, e.uid) && !e.shutterOpen) return none;
   const coreArmored = armoredCoreDamage(world, e, damageSub, registry);
   let dmg = coreArmored ?? damageSub;
@@ -292,7 +310,8 @@ function arcSeenPush(uid: number): void {
 
 /** v0.8 R1: a unit still sliding in on its spawn lead-in is intangible until its authored spawn tick. */
 function isNonBossTarget(e: EnemySlot): boolean {
-  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0;
+  // Core V2: a submerged breach-cycle unit is untouchable until it surfaces.
+  return e.active && e.hpSub > 0 && e.bossPartId === null && e.shutterOpen && e.leadInTicks === 0 && !enemyIntangible(e);
 }
 
 function procAllowedFor(ctx: LiveContext, world: WorldState, pilot: 0 | 1, key: number, maxPerTick: number): boolean {
@@ -390,7 +409,7 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
       return hits;
     },
     applyBurn(e, pilot, dpsSub, durationTicks) {
-      if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0 || e.leadInTicks > 0) return;
+      if (e.bossPartId !== null || !e.shutterOpen || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) return;
       const wasBurning = e.burnTicks > 0;
       e.burnTicks = maxInt(e.burnTicks, durationTicks);
       if (!wasBurning || dpsSub >= e.burnDpsSub) {
@@ -456,7 +475,7 @@ function createLiveContext(world: WorldState, registry: ContentRegistry): LiveCo
         let best: EnemySlot | null = null;
         let bestDistSq = 0;
         for (const e of world.pools.enemies) {
-          if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || arcSeenHas(e.uid) || excludeUids.includes(e.uid)) continue;
+          if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e) || arcSeenHas(e.uid) || excludeUids.includes(e.uid)) continue;
           if (e.bossPartId !== null ? bossHops >= bossHopsMax : !e.shutterOpen) continue;
           if (!fxWithinRadius(fromX, fromY, e.x, e.y, rangeFx)) continue;
           const dx = e.x - fromX;
@@ -550,6 +569,29 @@ function emitArmoredClink(world: WorldState, pilot: 0 | 1, x: number, y: number,
   return true;
 }
 
+function findEnemySlotByUid(world: WorldState, uid: number): EnemySlot | null {
+  for (const e of world.pools.enemies) {
+    if (e.active && e.uid === uid && e.hpSub > 0) return e;
+  }
+  return null;
+}
+
+function nearestAlivePilotTo(world: WorldState, x: number, y: number): PlayerState | null {
+  let best: PlayerState | null = null;
+  let bestDistSq = 0;
+  for (const p of world.players) {
+    if (!p.active || p.status !== 'Alive') continue;
+    const dx = p.x - x;
+    const dy = p.y - y;
+    const distSq = dx * dx + dy * dy;
+    if (best === null || distSq < bestDistSq) {
+      best = p;
+      bestDistSq = distSq;
+    }
+  }
+  return best;
+}
+
 /** True when `e` lies inside a blast of `radiusFx` at (`cx`, `cy`); `radiusFx = 0` is a full-screen blast. */
 function inBlast(cx: number, cy: number, radiusFx: number, x: number, y: number, bodyRadiusFx: number): boolean {
   return radiusFx === 0 || fxWithinRadius(cx, cy, x, y, radiusFx + bodyRadiusFx);
@@ -596,7 +638,7 @@ function spendBombBossBudget(
   let hardpointBroken = false;
   for (let i = 0; i < BOSS_RESERVED_SLOTS && bossBudget > 0; i++) {
     const e = at(enemies, i);
-    if (!e.active || e.hpSub <= 0 || e.bossPartId === null || isBossCoreUid(boss, e.uid) || !e.shutterOpen) continue;
+    if (!e.active || e.hpSub <= 0 || e.bossPartId === null || isBossCoreUid(boss, e.uid) || !e.shutterOpen || enemyIntangible(e)) continue;
     if (!inBlast(cx, cy, radiusFx, e.x, e.y, e.radiusFx)) continue;
     const dealt = minInt(bossBudget * hardpointMult, e.hpSub);
     const spent = minInt(bossBudget, divTrunc(dealt + hardpointMult - 1, hardpointMult));
@@ -619,7 +661,7 @@ function spendBombBossBudget(
   }
   for (let i = 0; i < BOSS_RESERVED_SLOTS && bossBudget > 0; i++) {
     const e = at(enemies, i);
-    if (!e.active || e.hpSub <= 0 || e.bossPartId === null || !isBossCoreUid(boss, e.uid)) continue;
+    if (!e.active || e.hpSub <= 0 || e.bossPartId === null || !isBossCoreUid(boss, e.uid) || enemyIntangible(e)) continue;
     if (!inBlast(cx, cy, radiusFx, e.x, e.y, e.radiusFx)) continue;
     const armored = isCoreArmoredAtTickStart(world, e);
     const maxDealt = armored ? scaleBps(bossBudget, coreArmorMult) : bossBudget;
@@ -677,7 +719,7 @@ function hitNonBossInBlast(world: WorldState, p: PlayerState, cx: number, cy: nu
   const enemies = world.pools.enemies;
   for (let i = BOSS_RESERVED_SLOTS; i < enemies.length; i++) {
     const e = at(enemies, i);
-    if (!e.active || e.hpSub <= 0 || !e.shutterOpen || e.leadInTicks > 0) continue;
+    if (!e.active || e.hpSub <= 0 || !e.shutterOpen || e.leadInTicks > 0 || enemyIntangible(e)) continue;
     if (!inBlast(cx, cy, radiusFx, e.x, e.y, e.radiusFx)) continue;
     e.hpSub -= BOMB_ENEMY_DAMAGE_SUB;
     e.lastHitSource = 'bomb';
@@ -708,7 +750,7 @@ function bossPartInBlast(world: WorldState, cx: number, cy: number, radiusFx: nu
   const enemies = world.pools.enemies;
   for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
     const e = at(enemies, i);
-    if (!e.active || e.hpSub <= 0 || e.bossPartId === null) continue;
+    if (!e.active || e.hpSub <= 0 || e.bossPartId === null || enemyIntangible(e)) continue;
     if (!e.shutterOpen && !isBossCoreUid(world.boss, e.uid)) continue;
     if (inBlast(cx, cy, radiusFx, e.x, e.y, e.radiusFx)) return true;
   }
@@ -995,7 +1037,7 @@ function fireEscortVolley(world: WorldState, p: PlayerState): boolean {
 function findRamContact(world: WorldState, x0: number, y0: number, x1: number, y1: number): EnemySlot | null {
   const r = SYSTEM_MODULE_PARAMS.hijackRamRadiusFx;
   for (const e of world.pools.enemies) {
-    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0) continue;
+    if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e)) continue;
     if (e.bossPartId === null && e.layer !== 'air') continue;
     if (fxSegmentHitsCircle(x0, y0, x1, y1, e.x, e.y, r + e.radiusFx)) return e;
   }
@@ -1214,7 +1256,7 @@ function absorbShatter(world: WorldState, p: PlayerState, registry: ContentRegis
   emitAt(world, 'shield_shatter', p);
 }
 
-type CoreHitOutcome = 'shatter' | 'deathbomb' | 'death';
+type CoreHitOutcome = 'shatter' | 'deathbomb' | 'death' | 'guard';
 
 function resolveCoreHit(world: WorldState, p: PlayerState, registry: ContentRegistry): CoreHitOutcome {
   // 2-Shatter Breaker: a third shatter inside 10 s cannot be absorbed.
@@ -1229,6 +1271,18 @@ function resolveCoreHit(world: WorldState, p: PlayerState, registry: ContentRegi
     p.status = 'PendingDeathbomb';
     p.deathbombWindowTicks = DEATHBOMB_WINDOW_TICKS;
     return 'deathbomb';
+  }
+  // Sovereign Trophy (D-083): once (twice under Synergy Overclock) per boss fight a fatal hit is negated instead.
+  if (p.trophyGuardUses > 0) {
+    p.trophyGuardUses -= 1;
+    p.iFrames = RESPAWN_IFRAMES_TICKS;
+    const guard = pushEvent(world.events, 'shield_shatter', world.tick, p.pilot);
+    if (guard !== null) {
+      guard.xFx = p.x;
+      guard.yFx = p.y;
+      guard.kind = 'sovereign_guard';
+    }
+    return 'guard';
   }
   finalizeUnshieldedDeath(world, p, registry);
   return 'death';
@@ -1520,7 +1574,7 @@ function isClearOfAirBossObstacles(
   const enemies = world.pools.enemies;
   for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
     const slot = at(enemies, i);
-    if (!slot.active || slot.hpSub <= 0 || slot.bossPartId === null || slot.layer !== 'air') continue;
+    if (!slot.active || slot.hpSub <= 0 || slot.bossPartId === null || !enemyOnAirLayer(slot)) continue;
     if (fxWithinRadius(x, y, slot.x, slot.y, slot.bodyRadiusFx + hitR)) return false;
   }
   return true;
@@ -1647,7 +1701,7 @@ function pushPilotOutOfAirBoss(
     const enemies = world.pools.enemies;
     for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
       const slot = at(enemies, i);
-      if (!slot.active || slot.hpSub <= 0 || slot.bossPartId === null || slot.layer !== 'air') continue;
+      if (!slot.active || slot.hpSub <= 0 || slot.bossPartId === null || !enemyOnAirLayer(slot)) continue;
       minX = minInt(minX, slot.x - slot.bodyRadiusFx);
       maxX = maxInt(maxX, slot.x + slot.bodyRadiusFx);
       minY = minInt(minY, slot.y - slot.bodyRadiusFx);
@@ -1746,11 +1800,53 @@ function isProwDashPaid(world: WorldState, p: PlayerState): boolean {
   return p.lastShatterTick >= dashStartTick && p.lastShatterTick < world.tick;
 }
 
-/** Detonates a mine / heavy_rocket with `blastRadiusFx > 0`, hitting every vulnerable pilot inside the blast. */
-function detonateOrdnanceBlast(world: WorldState, b: EnemyBulletSlot, blastRadiusFx: number, registry: ContentRegistry): void {
+/**
+ * Detonates a mine / heavy_rocket, hitting every vulnerable pilot inside its blast. Core V2: a round held in a
+ * boss claw (`heldByEnemyUid`) also deals `grabDamageSub` × `heldDamageMult` (× 3 when shot) to its holder outside
+ * the bomb cap, and a cluster round chain-detonates every other loose round inside `chainRadiusFx`.
+ */
+function detonateOrdnanceBlast(
+  world: WorldState,
+  b: EnemyBulletSlot,
+  blastRadiusFx: number,
+  registry: ContentRegistry,
+  heldDamageMult = 1,
+  credited: PlayerState | null = null,
+): void {
   const bx = b.x;
   const by = b.y;
+  const chainRadiusFx = b.chainRadiusFx;
+  const holderUid = b.heldByEnemyUid;
+  const holderDamageSub = b.grabDamageSub * maxInt(1, heldDamageMult);
   b.active = false;
+  if (holderUid >= 0) {
+    const holder = findEnemySlotByUid(world, holderUid);
+    if (holder !== null) {
+      holder.grabHeldBulletUid = -1;
+      const shooter = credited ?? nearestAlivePilotTo(world, holder.x, holder.y);
+      // Credited as player damage (Overhaul budget rail applies; the Smart Bomb cap never does).
+      const res = shooter === null ? null : secondaryDamage(world, holder, holderDamageSub, 'shot', registry, shooter, 0);
+      if (res !== null && res.applied) {
+        const hit = pushEvent(world.events, 'enemy_hit', world.tick, shooter?.pilot ?? 0);
+        if (hit !== null) {
+          hit.armored = res.armored;
+          hit.xFx = holder.x;
+          hit.yFx = holder.y;
+          hit.value = holder.uid;
+          hit.chain = heldDamageMult;
+        }
+      }
+    }
+  }
+  if (chainRadiusFx > 0) {
+    const others = world.pools.enemyBullets;
+    for (let i = 0; i < others.length; i++) {
+      const other = at(others, i);
+      if (!other.active || other === b || other.ordnanceKind === 'none' || other.heldByEnemyUid >= 0) continue;
+      if (!fxWithinRadius(bx, by, other.x, other.y, chainRadiusFx)) continue;
+      detonateOrdnanceBlast(world, other, registry.ordnance[other.ordnanceKind]?.blastRadiusFx ?? 0, registry);
+    }
+  }
   const ev = pushEvent(world.events, 'enemy_destroyed', world.tick);
   if (ev !== null) {
     ev.xFx = bx;
@@ -1843,7 +1939,8 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
         let struckEnemy: EnemySlot | null = null;
         for (let i = 0; i < enemies.length; i++) {
           const e = at(enemies, i);
-          if (!e.active || e.hpSub <= 0 || e.layer !== 'air' || e.leadInTicks > 0) continue;
+          // Core V2: only the air layer collides with the ship (`layerOverride` lifts a surfaced ground part into it).
+          if (!e.active || e.hpSub <= 0 || !enemyOnAirLayer(e) || e.leadInTicks > 0) continue;
           if (!touchesPilot(p, e.x, e.y, hitR + e.bodyRadiusFx)) continue;
           struckEnemy = e;
           break;
@@ -1864,6 +1961,15 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
         for (const h of world.pools.hazards) {
           if (!h.active || h.telegraphTicks > 0) continue;
           if (h.kind === 'thermal_aura' && touchesPilot(p, h.x, h.y, hitR + h.radiusFx)) {
+            hitHazard = true;
+            break;
+          }
+          // Core V2: lethal trench walls (D-083) and live stage slag / lightning columns are rect contacts.
+          if (
+            (h.kind === 'trench_wall' || ((h.kind === 'slag_jet' || h.kind === 'lightning_column') && h.damageSub > 0)) &&
+            h.shape === 'rect' &&
+            pilotTouchesBox(p, h.x, h.y, h.halfWFx, h.halfHFx, hitR)
+          ) {
             hitHazard = true;
             break;
           }
@@ -1937,7 +2043,7 @@ function stepCoreHitboxCollisions(world: WorldState, registry: ContentRegistry):
       let overlapPart: EnemySlot | undefined;
       for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
         const e = at(enemies, i);
-        if (!e.active || e.hpSub <= 0 || e.layer !== 'air' || e.bossPartId === null) continue;
+        if (!e.active || e.hpSub <= 0 || !enemyOnAirLayer(e) || e.bossPartId === null) continue;
         if (touchesPilot(p, e.x, e.y, hitR + e.bodyRadiusFx)) {
           overlapPart = e;
           break;
@@ -2014,6 +2120,9 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
     const grazeR = knifeEdge ? prm.knifeEdgeGrazeRadiusFx : effectiveGrazeRadiusFx(p);
     const payMult = knifeEdge ? prm.knifeEdgeGrazeMult : 1;
     const capMult = payMult * (hasSystemFlag(p, SYS_FLAG.GRAZE_BATTERY) ? prm.grazeBatteryMult : 1);
+    // Gatekeeper Trophy (D-083): beam grazes pay its magnitude of the Capacitor credit.
+    const gatekeeper = registry.trophyBoons.trophy_gatekeeper;
+    const beamCapBps = trophyBoonMagnitude(p, gatekeeper.bit, gatekeeper);
     const capTarget = grazeCreditTarget(world, p);
     const pilotBit = 1 << p.pilot;
     const grazeMaxBps = maxInt(world.rules.grazeMomentumMaxBps, threatRankDef(registry, world.rules.threatRank).grazeMomentumMaxBps);
@@ -2032,7 +2141,8 @@ export function stepGrazeRing(world: WorldState, registry: ContentRegistry): voi
       const grazeUnits = p.shieldCharges === 0 ? CAPACITOR_GRAZE_BASE * 2 : CAPACITOR_GRAZE_BASE;
       // Stasis Field: a bullet inside any live bubble pays 2× (multiplied with Knife-Edge's 3× when both apply).
       const stasisMult = stasisGrazeMultAt(world, b.x, b.y);
-      creditCapacitor(world, capTarget, grazeUnits * capMult * stasisMult, 'graze');
+      const gateMult = b.isBeam && beamCapBps > 0 ? scaleBps(1, beamCapBps) : 1;
+      creditCapacitor(world, capTarget, grazeUnits * capMult * stasisMult * gateMult, 'graze');
       // Direct graze bomb fragments never bypass a shatter lockout.
       if (p.capacitorLockoutTicks === 0) addBombFragments(world, p, BOMB_FRAG_GRAZE_DIRECT * payMult * stasisMult);
       world.economy.grazeMomentumBps = minInt(grazeMaxBps, world.economy.grazeMomentumBps + GRAZE_MOMENTUM_STEP_BPS);
@@ -2126,6 +2236,39 @@ function applyFalloff(damageSub: number, s: PlayerShotSlot, registry: ContentReg
   return scaleBps(damageSub, BPS_ONE - divTrunc((BPS_ONE - falloff.farBps) * past, span));
 }
 
+/** Core V2 (e): the frontal guard arc of live boss part `partId`, when it owns one. */
+function bossPartGuard(world: WorldState, registry: ContentRegistry, partId: string): BossGuardDef | null {
+  const bossId = world.boss.bossId;
+  if (bossId === null) return null;
+  for (const part of registry.bosses[bossId].parts) {
+    if (part.id === partId) return part.guard ?? null;
+  }
+  return null;
+}
+
+/** Core V2 (e): a hit arriving from (`fromXFx`, `fromYFx`) lies inside the part's `± halfAngleAng` guard arc. */
+function guardHitsFromFront(e: EnemySlot, guard: BossGuardDef, fromXFx: number, fromYFx: number): boolean {
+  let diff = (fxAtan2(fromYFx - e.y, fromXFx - e.x) - e.poseAngle1024) & 1023;
+  if (diff >= 512) diff -= 1024;
+  return absInt(diff) <= guard.halfAngleAng;
+}
+
+/** Iron Grit Trophy: boss hardpoint kills pay this bps of the part's Capacitor value. */
+function ironGritCapacitorBps(registry: ContentRegistry, killer: PlayerState | null): number {
+  if (killer === null) return BPS_ONE;
+  const grit = registry.trophyBoons.trophy_iron_grit;
+  return trophyBoonMagnitude(killer, grit.bit, grit) || BPS_ONE;
+}
+
+function bossHardpointDef(world: WorldState, registry: ContentRegistry, partId: string): BossPartDef | null {
+  const bossId = world.boss.bossId;
+  if (bossId === null) return null;
+  for (const part of registry.bosses[bossId].parts) {
+    if (part.id === partId) return part;
+  }
+  return null;
+}
+
 /** Resolves the live `OVERHAUL_BOSS_BUDGET_BPS` rail for `shooter` on boss-part damage. */
 function applyBossBudget(world: WorldState, registry: ContentRegistry, shooter: PlayerState, dmg: number): number {
   return applyOverhaulBossBudget(shooter, world.tick, bossBudgetSubPerWindow(registry, shooter), dmg);
@@ -2143,11 +2286,23 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
     const shooter = at(world.players, shot.pilot);
     const handler = WEAPON_BEHAVIORS[shooter.weaponId];
     const weaponDef = registry.weapons[shooter.weaponId];
+    // Core V2 (e): a materialized solid blast wall stops every shot except the Rail Cannon slug (D-083).
+    if (!shot.coreArmorBypass && solidWallBlocksSegment(world, shot.prevX, shot.prevY, shot.x, shot.y, shot.radiusFx)) {
+      shot.active = false;
+      const block = pushEvent(world.events, 'boss_attack_cue', world.tick, shot.pilot);
+      if (block !== null) {
+        block.kind = 'wall_block';
+        block.xFx = shot.x;
+        block.yFx = shot.y;
+      }
+      continue;
+    }
 
     for (let i = 0; i < enemies.length; i++) {
       const e = at(enemies, i);
       // v0.8 R1: spawn lead-in units are intangible until their authored spawn tick.
-      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || shot.hitUids.includes(e.uid)) continue;
+      // Core V2 (d): hidden / submerged parts and breach-cycle units never absorb shots (the shot flies on).
+      if (!e.active || e.hpSub <= 0 || e.leadInTicks > 0 || enemyIntangible(e) || shot.hitUids.includes(e.uid)) continue;
       // Bomb shrapnel and Overhaul shards / orbiters deal strictly 0 damage to boss parts.
       if ((shot.isBombShrapnel || shot.isShrapnel) && e.bossPartId !== null) continue;
       if (!shotHitsCircle(shot, e.x, e.y, e.radiusFx)) continue;
@@ -2188,6 +2343,54 @@ function stepShotsVsEnemies(world: WorldState, registry: ContentRegistry, ctx: V
         }
         // Overhaul boss condition (D-076): the hit's condition level moves the build target from its floor to its peak.
         if (e.bossPartId !== null && shot.upgradeMask !== 0) dmg = overhaulBossConditionDamageSub(ctx, handler, shooter, shot, e, dmg);
+      }
+
+      // Core V2 (e): a shot-blocking part stops even a `bossPartPierce` slug; the Rail Cannon slug walks through it.
+      if (e.blocksShots && !shot.coreArmorBypass && !shot.moduleShot) shot.pierceRemaining = 0;
+      // Core V2 (e): directional frontal guard arc. `absorb` eats the hit; `reflect` also answers with a
+      // rate-limited counter shot. Rail Cannon slugs ignore guards and keep their full damage.
+      if (e.bossPartId !== null && !shot.coreArmorBypass && !shot.moduleShot) {
+        const guard = bossPartGuard(world, registry, e.bossPartId);
+        if (guard !== null && guardHitsFromFront(e, guard, shot.prevX, shot.prevY)) {
+          if (guard.kind === 'reflect') {
+            const cooldown = maxInt(1, guard.cooldownTicks ?? 60);
+            if (world.tick - e.lastReflectTick >= cooldown) {
+              e.lastReflectTick = world.tick;
+              if (guard.counterAttack !== undefined) {
+                fireEnemyVolleyAt(world, e.uid, e.x, e.y, shooter.x, shooter.y, guard.counterAttack);
+              }
+              const cue = pushEvent(world.events, 'boss_attack_cue', world.tick);
+              if (cue !== null) {
+                cue.kind = 'guard_reflect';
+                cue.xFx = e.x;
+                cue.yFx = e.y;
+                cue.value = e.uid;
+              }
+            }
+          }
+          shot.pierceRemaining = 0;
+          pushHitUidRing(shot, e.uid);
+          const clink = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
+          if (clink !== null) {
+            clink.armored = true;
+            clink.weapon = weaponDef.id;
+            clink.xFx = shot.x;
+            clink.yFx = shot.y;
+            clink.chain = shot.weaponLevel;
+            clink.value = e.uid;
+          }
+          if (spendPierce(shot)) break;
+          continue;
+        }
+      }
+      if (e.bossPartId === null) {
+        // Core V2 (3)(4): relay shields and open frontal stance armor scale the hit; a reflector stance answers.
+        dmg = scaleBps(dmg, enemyIncomingDamageBps(world, registry, e, shot.prevX, shot.prevY));
+        const counter = reflectorAnswers(world, registry, e, shot.prevX, shot.prevY);
+        if (counter !== null) fireEnemyVolleyAt(world, e.uid, e.x, e.y, shooter.x, shooter.y, counter);
+      } else if (world.boss.duelPunishTicks > 0) {
+        // Core V2 (a): the duel punish window takes × `punishDamageMult` on every boss part.
+        dmg = scaleBps(dmg, world.boss.duelPunishMultBps);
       }
 
       let armored = false;
@@ -2571,8 +2774,13 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
         boss.destroyedHardpoints += 1;
         world.hitStopTicks = maxInt(world.hitStopTicks, BOSS_PART_BREAK_HITSTOP_TICKS); // v0.8 D6
         addScore(world, BOSS_HARDPOINT_SCORE + e.scoreValue, registry);
+        // Core V2 (f): regrowth arms while its pump lives; D-084 T3+ fires the break-revenge volley here.
+        armBossPartRegrowth(world, registry, e.bossPartId);
+        const brokenPart = bossHardpointDef(world, registry, e.bossPartId);
+        if (brokenPart !== null) fireBossPartBreakRevenge(world, registry, brokenPart, e.x, e.y);
         if (e.lastHitSource !== 'ram' && e.lastHitPilot >= 0) {
-          creditKillCapacitor(world, e.capacitorValue);
+          // Iron Grit Trophy: the killer's hardpoint kills pay extra Capacitor.
+          creditKillCapacitor(world, scaleBps(e.capacitorValue, ironGritCapacitorBps(registry, at(world.players, e.lastHitPilot))));
         }
         const ev = pushEvent(world.events, 'boss_hardpoint_destroyed', world.tick);
         if (ev !== null) {
@@ -2638,6 +2846,15 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
       }
 
       cancelBeamsForSource(world, e.uid);
+      // Core V2 death payloads: relay stagger (3), split-on-death ordnance (5) and destructible prop triggers (7).
+      if (e.enemyId !== null) {
+        staggerShieldRelayRecipients(world, registry, e);
+        spawnSplitOnDeath(world, registry, e);
+        const trigger = registry.enemies[e.enemyId].onDeathTrigger;
+        if (trigger !== undefined) {
+          triggerStageOnDeath(world, trigger, e.x, e.y, e.lastHitPilot === 1 ? 1 : 0);
+        }
+      }
       if (!e.coopOnly) addScore(world, e.scoreValue, registry);
       addScore(world, e.score, registry);
       settleKillCapacitor(world, registry, e);
@@ -2677,8 +2894,90 @@ function settleKills(world: WorldState, registry: ContentRegistry): void {
   }
 }
 
+/**
+ * Core V2 (f): a mine held in a boss claw is destructible by any player shot. Destroying it detonates the mine
+ * for × `GRAB_ORDNANCE_SHOT_MULT` (3) of its `damageSub` on the holder, credited to the shooter outside the bomb cap.
+ */
+function stepShotsVsHeldOrdnance(world: WorldState, registry: ContentRegistry): void {
+  const bullets = world.pools.enemyBullets;
+  const shots = world.pools.playerShots;
+  for (let i = 0; i < bullets.length; i++) {
+    const b = at(bullets, i);
+    if (!b.active || b.heldByEnemyUid < 0 || b.ordnanceKind === 'none') continue;
+    for (let j = 0; j < shots.length; j++) {
+      const shot = at(shots, j) as V07ShotSlotView;
+      if (!shot.active || shot.isInterceptor || shot.isBombShrapnel || shot.isShrapnel || isSelfHittingPrimitive(shot)) continue;
+      if (!isShotActivated(shot, world.tick) || shot.hitUids.includes(b.uid)) continue;
+      if (!shotHitsCircle(shot, b.x, b.y, b.radiusFx)) continue;
+      b.hpSub -= shot.damageSub;
+      pushHitUidRing(shot, b.uid);
+      const hit = pushEvent(world.events, 'enemy_hit', world.tick, shot.pilot);
+      if (hit !== null) {
+        hit.xFx = b.x;
+        hit.yFx = b.y;
+        hit.value = b.uid;
+      }
+      if (b.hpSub > 0) {
+        // The mine soaks the shot like any ordnance: it never carries through into the claw on the same hit.
+        if (spendPierce(shot)) break;
+        continue;
+      }
+      detonateOrdnanceBlast(
+        world,
+        b,
+        registry.ordnance[b.ordnanceKind]?.blastRadiusFx ?? 0,
+        registry,
+        GRAB_ORDNANCE_SHOT_MULT,
+        at(world.players, shot.pilot),
+      );
+      if (spendPierce(shot)) break;
+    }
+  }
+}
+
+/**
+ * Core V2 (f) Friendly-Fire Rail Bait: every live (non-telegraphing) beam authored `friendlyFire` damages each boss
+ * part its capsule crosses (never its own emitter part, never through a solid blast wall). The damage is credited to
+ * the nearest Alive pilot as ordinary player damage (Overhaul budget rail applies, the Smart Bomb cap never does).
+ */
+export function stepFriendlyFireBeams(world: WorldState, registry: ContentRegistry): void {
+  const boss = world.boss;
+  if (!boss.active || boss.bossId === null) return;
+  const bullets = world.pools.enemyBullets;
+  const enemies = world.pools.enemies;
+  for (let i = 0; i < bullets.length; i++) {
+    const b = at(bullets, i);
+    if (!b.active || !b.isBeam || !b.friendlyFire || b.telegraphTicks > 0 || b.ageTicks <= 0) continue;
+    const endX = b.x + fxMul(fxCos(b.angleAng), b.lengthFx);
+    const endY = b.y + fxMul(fxSin(b.angleAng), b.lengthFx);
+    for (let j = 0; j < BOSS_RESERVED_SLOTS; j++) {
+      const e = at(enemies, j);
+      if (!e.active || e.hpSub <= 0 || e.bossPartId === null || enemyIntangible(e)) continue;
+      // The emitting part is never hit by its own beam.
+      if (e.uid === b.sourceEnemyUid || e.uid === b.secondarySourceEnemyUid) continue;
+      if (fxWithinRadius(b.x, b.y, e.x, e.y, e.radiusFx)) continue;
+      if (!fxSegmentHitsCircle(b.x, b.y, endX, endY, e.x, e.y, b.radiusFx + e.radiusFx)) continue;
+      // Solid blast walls cut friendly-fire beams before they reach the part.
+      if (solidWallBlocksSegment(world, b.x, b.y, e.x, e.y, b.radiusFx)) continue;
+      const shooter = nearestAlivePilotTo(world, e.x, e.y);
+      if (shooter === null) continue;
+      const res = secondaryDamage(world, e, b.damageSub, 'shot', registry, shooter, 0);
+      if (!res.applied) continue;
+      const hit = pushEvent(world.events, 'enemy_hit', world.tick, shooter.pilot);
+      if (hit !== null) {
+        hit.armored = res.armored;
+        hit.xFx = e.x;
+        hit.yFx = e.y;
+        hit.value = e.uid;
+        hit.kind = 'friendly_fire';
+      }
+    }
+  }
+}
+
 export function stepPlayerDamageAndKills(world: WorldState, registry: ContentRegistry, ctx: V07ShotEmitterContext): void {
   stepOrdnanceIntercepts(world, registry);
+  stepShotsVsHeldOrdnance(world, registry);
   stepShotsVsEnemies(world, registry, ctx);
   stepHazardsAndBurn(world, ctx);
   settleKills(world, registry);

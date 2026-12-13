@@ -6,6 +6,7 @@
  * tables (`weaponPlanes`, `weaponUpgrades`, `systemModules`, `draftSchedule`, `doctrineKits`,
  * `threatRanks`, `flightPaths`); Wave 3.2B un-quarantined the strict gate so every runtime content
  * import of `src/sim/**` is a hashed table and render-only `planeHulls.ts` stays outside the hash.
+ * Core V2 Wave 0 (D-083) adds the 16th table, `trophyBoons` (Boss Trophy Boons, `upgradeMask` bits 9..14).
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -225,7 +226,7 @@ function registryImportedModules(): Set<string> {
 describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
   const ast = registryAst();
 
-  it('BASE_CONTENT binds exactly the 15 live §2 tables by identifier, in registry key order (Wave 3.3 contracted the 5 legacy tables)', () => {
+  it('BASE_CONTENT binds exactly the 16 live §2 tables by identifier, in registry key order (Wave 3.3 contracted the 5 legacy tables)', () => {
     expect(ast.keys).toEqual([
       'weaponPlanes',
       'weapons',
@@ -242,6 +243,7 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
       'sectorOrder',
       'classicSectors',
       'classicSectorOrder',
+      'trophyBoons',
     ]);
     expect(Object.keys(CONTENT_REGISTRY).filter((k) => k !== 'contentHash')).toEqual(ast.keys);
     expect(ast.bindings.map((b) => b.localIdentifier)).toEqual([
@@ -260,6 +262,7 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
       'SECTOR_ORDER',
       'CLASSIC_SECTORS',
       'CLASSIC_SECTOR_ORDER',
+      'TROPHY_BOONS',
     ]);
     expect(ast.bindings.filter((b) => b.module === null).map((b) => b.key).sort()).toEqual(['draftSchedule', 'sectorOrder', 'sectors']);
     for (const binding of ast.bindings) {
@@ -302,6 +305,7 @@ describe('v0.7 BASE_CONTENT binding-level AST coverage', () => {
       'sectors/sector9',
       'systemModules',
       'threatRanks',
+      'trophyBoons',
       'weaponPlanes',
       'weaponUpgrades',
       'weapons',
@@ -395,6 +399,7 @@ describe('v0.7 strict CONTENT_HASH gate', () => {
       expect(ast.keys.includes(module), `${module} key`).toBe(true);
     }
     for (const table of WAVE_3_0_NEW_TABLES) expect(ast.keys.includes(table), `${table} key`).toBe(true);
+    expect(ast.keys.includes('trophyBoons'), 'trophyBoons key').toBe(true);
     // Live sanity: the hashed registry reproduces CONTENT_HASH from its own tables.
     const { contentHash: _omitted, ...base } = CONTENT_REGISTRY;
     expect(computeContentHash(base)).toBe(CONTENT_HASH);

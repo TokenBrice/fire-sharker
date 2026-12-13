@@ -14,6 +14,7 @@
  *     S3 rail_line beam, S3 heavy_crawler Lv 1 Spread clearability, and S4 shutter bunker.
  */
 import { describe, expect, it } from 'vitest';
+import { OVERHAUL_MASK } from '@sim/state/pilotStats';
 import { BOSSES } from '@content/bosses';
 import { ENEMIES } from '@content/enemies';
 import { CONTENT_REGISTRY } from '@content/registry';
@@ -416,7 +417,7 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
     // 10-sector Core cadence: S1 (Overhaul + crate), S2 (Module), S3 (Overhaul) -> 4 draft commands (2 Overhauls, 2 Modules).
     expect(res.draftCommands.length, `draft commands ${JSON.stringify(res.draftCommands)}`).toBeGreaterThanOrEqual(4);
     expect(res.draftCommands.every((cmd) => cmd.pilot === 0 && (cmd.action === 'pick_0' || cmd.action === 'swap_0'))).toBe(true);
-    expect(popcount(res.world.players[0].upgradeMask), `upgradeMask=${res.world.players[0].upgradeMask}`).toBe(2);
+    expect(popcount(res.world.players[0].upgradeMask & OVERHAUL_MASK), `upgradeMask=${res.world.players[0].upgradeMask}`).toBe(2);
     expect(res.world.players[0].modules.length).toBeGreaterThanOrEqual(1);
     expect(res.world.players[0].modules.length).toBeLessThanOrEqual(6);
     expect(res.world.players[0].weaponLevel).toBeLessThanOrEqual(6);
@@ -559,7 +560,7 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
     expect(applied.every((cmd) => cmd.pilot === 0 && cmd.action === 'pick_0')).toBe(true);
     expect(world.phase).toBe('Playing');
     expect(world.refitOffer.active).toBe(false);
-    expect(popcount(world.players[0].upgradeMask)).toBe(0);
+    expect(popcount(world.players[0].upgradeMask & OVERHAUL_MASK)).toBe(0);
     expect(world.players[0].modules.length).toBe(applied.length);
   });
 

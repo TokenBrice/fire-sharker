@@ -4,7 +4,7 @@
  *
  * Pins the exact contracted v0.7 invariants so every later wave changes them deliberately:
  *   - `CONTENT_HASH` literal (re-derived from the live contracted `BASE_CONTENT` tables at the re-freeze commit),
- *   - `SIM_SCHEMA_VERSION === 7` (Refit v2 state, docs/plans/refit-v2.md §4.2), `REPLAY_FORMAT_VERSION === 4` / `ReplayFileV4.formatVersion === 4`
+ *   - `SIM_SCHEMA_VERSION === 8` (Core V2 Boss Rig v2 / stage mechanics / Trophy Boons, D-080; 7 = Refit v2 state), `REPLAY_FORMAT_VERSION === 4` / `ReplayFileV4.formatVersion === 4`
  *     (type literal + recorder + runtime codecs),
  *   - every skip / todo / fixme in `tests/` is title-keyed in `tests/QUARANTINE.md`, zero `.only` modifiers,
  *     and the ledger holds ZERO rows from Golden Re-Freeze #1 onward.
@@ -56,10 +56,13 @@ const LEDGER_PATH = path.join(TESTS_DIR, 'QUARANTINE.md');
  * drift in gameplay), re-pinned by Overhauls v3 W8d (`1_260_309_262`: council fixes; card summaries only change inside
  * the golden windows), re-pinned by Overhauls v4 W10 (`1_489_497_796`: every v3 cost removed, soft conditions, boss
  * floors ≥ 1.00×, D-077; no golden window changes state), re-pinned by Overhauls v4 W10d (`2_538_005_392`: council
- * fixes and card text; no golden window changes state).
- * Prior pins: Overhauls v4 W10 `1_489_497_796`, Overhauls v3 W8d `1_260_309_262`, Overhauls v3 W8b `4_071_789_685`, Refit v2 W9 `2_831_321_808`, Overhauls v3 W8a `1_958_042_726`, Refit v2 W6 `378_988_144`, Refit v2 W5 `844_924_643`, Refit v2 W2 `2_525_250_172`, Refit v2 W1 `367_953_586`, v0.9 g1 `4_176_859_040`, v0.9 f1 `1_206_417_745`, v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
+ * fixes and card text; no golden window changes state), re-pinned by Core V2 Wave 0 (`2_132_011_878`: the 16th hashed
+ * table `trophyBoons` — six non-DPS Boss Trophy Boons in `upgradeMask` bits 9..14, D-083; the ten Core bosses were only
+ * split into per-sector modules, so no gameplay table value changed and every golden window is byte-identical in
+ * gameplay state; the goldens move through `world.contentHash` and the new schema-8 state fields).
+ * Prior pins: Overhauls v4 W10d `2_538_005_392`, Overhauls v4 W10 `1_489_497_796`, Overhauls v3 W8d `1_260_309_262`, Overhauls v3 W8b `4_071_789_685`, Refit v2 W9 `2_831_321_808`, Overhauls v3 W8a `1_958_042_726`, Refit v2 W6 `378_988_144`, Refit v2 W5 `844_924_643`, Refit v2 W2 `2_525_250_172`, Refit v2 W1 `367_953_586`, v0.9 g1 `4_176_859_040`, v0.9 f1 `1_206_417_745`, v0.9 c1 `3_844_398_744`, v0.9 b1 `111_645_795`, Wave 12 `533_349_437`, R2.1 `530_493_003`, R2 `375_220_176`, R1 `65_240_384`, Re-Freeze #2 `1_956_325_531`, Re-Freeze #1 `3_719_429_459`, pre-merge #2 `1_256_488_682`.
  */
-const CONTENT_HASH_V07_REFREEZE_2 = 3_050_326_554;
+const CONTENT_HASH_V07_REFREEZE_2 = 2_132_011_878;
 
 /* ------------------------------------------------------------------ */
 /* G-golden-frozen                                                     */
@@ -79,11 +82,11 @@ describe('v0.7 Freeze — Golden Re-Freeze #2 invariants (G-golden-frozen)', () 
     }
   });
 
-  it('pins SIM_SCHEMA_VERSION === 7 at the type level and on a freshly created world', () => {
-    const schemaType: 7 = SIM_SCHEMA_VERSION;
-    expect(schemaType).toBe(7);
+  it('pins SIM_SCHEMA_VERSION === 8 at the type level and on a freshly created world', () => {
+    const schemaType: 8 = SIM_SCHEMA_VERSION;
+    expect(schemaType).toBe(8);
     const world = createWorldState(createV07WorldInit({ seed: 1, sectorId: 'sec_1_emerald_foothills' }));
-    expect(world.schemaVersion).toBe(7);
+    expect(world.schemaVersion).toBe(8);
   });
 
   it('pins ReplayFileV4.formatVersion === 4 (type literal, recorder, binary + JSON codecs reject everything else)', () => {
@@ -93,7 +96,7 @@ describe('v0.7 Freeze — Golden Re-Freeze #2 invariants (G-golden-frozen)', () 
     expect(constType).toBe(4);
     const replay = recordReplay();
     expect(replay.formatVersion).toBe(4);
-    expect(replay.simSchemaVersion).toBe(7);
+    expect(replay.simSchemaVersion).toBe(8);
     expect(replay.contentHash).toBe(CONTENT_HASH);
 
     const bytes = encodeReplayBinary(replay);

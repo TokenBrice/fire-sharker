@@ -21,6 +21,7 @@ import { stepWorld } from '@sim/step';
 import { cloneWorldState, computeStateHash, restoreWorldState, type WorldState } from '@sim/state/world';
 import { openSectorRefitOffer } from '@sim/systems/progression';
 import { describe, expect, it } from 'vitest';
+import { OVERHAUL_MASK } from '@sim/state/pilotStats';
 import { GOLDEN_CLASSIC_STAGE_HASHES, GOLDEN_SECTOR_HASHES, generateSectorGoldenReplayJson } from './bots/campaignBots';
 import {
   GOLDEN_REPLAY_SEED,
@@ -88,7 +89,7 @@ function expectRegularCheckpoints(result: Sector1BotResult): void {
   expect(result.replay.finalStateHash).toBe(result.stateHash);
   expect(result.stateHash).toBe(computeStateHash(result.world));
   expect(result.replay.formatVersion).toBe(4);
-  expect(result.replay.simSchemaVersion).toBe(7);
+  expect(result.replay.simSchemaVersion).toBe(8);
   expect(result.replay.launchSpec.startSectorId).toBe('sec_1_emerald_foothills');
   expect(result.replay.launchSpec.campaignMode).toBe('core');
 }
@@ -261,7 +262,7 @@ describe('v0.7 determinism gate', () => {
     expect(json.length).toBeLessThan(120_000);
     const replay = decodeReplayJson(json);
     expect(replay.formatVersion).toBe(4);
-    expect(replay.simSchemaVersion).toBe(7);
+    expect(replay.simSchemaVersion).toBe(8);
     expect(replay.runSeed).toBe(GOLDEN_REPLAY_SEED);
     expect(replay.launchSpec.mode).toBe('solo');
     expect(replay.launchSpec.startSectorId).toBe('sec_1_emerald_foothills');
@@ -297,7 +298,7 @@ describe('v0.7 Sector 1 timing gate', () => {
         expect(world.economy.bankedRewards.reachedBossIds).toEqual(['boss_s1_colossus']);
         expect(world.economy.trueClear, `${weaponId} seed ${seed} single-sector run is not a Full-Clear`).toBe(false);
         expect(result.replay.draftCommands, `${weaponId} seed ${seed}`).toHaveLength(0);
-        expect(world.players[0].upgradeMask, `${weaponId} seed ${seed}`).toBe(0);
+        expect(world.players[0].upgradeMask & OVERHAUL_MASK, `${weaponId} seed ${seed}`).toBe(0);
         expect(world.players[0].modules, `${weaponId} seed ${seed}`).toEqual([]);
         expect(world.players[0].stats.deaths, `${weaponId} seed ${seed}`).toBe(0);
         expect(world.players[0].weaponLevel, `${weaponId} seed ${seed}`).toBeGreaterThanOrEqual(2);
@@ -340,7 +341,7 @@ describe('v0.7 Sector 1 timing gate', () => {
         expect(world.players[0].combatStats.hitboxRadiusFx, `${weaponId} seed ${seed} chassis hitbox`).toBe(
           CONTENT_REGISTRY.weaponPlanes[weaponId].hitboxRadiusFx,
         );
-        expect(world.players[0].upgradeMask, `${weaponId} seed ${seed}`).toBe(0);
+        expect(world.players[0].upgradeMask & OVERHAUL_MASK, `${weaponId} seed ${seed}`).toBe(0);
         expect(world.players[0].modules, `${weaponId} seed ${seed}`).toEqual([]);
         expectRegularCheckpoints(result);
 

@@ -11,7 +11,7 @@
 
 import type { WeaponLevel } from '@content/types';
 
-export const SIM_SCHEMA_VERSION = 7 as const;
+export const SIM_SCHEMA_VERSION = 8 as const;
 export const REPLAY_FORMAT_VERSION = 4 as const;
 export const TICK_HZ = 60;
 export const FX_SHIFT = 8;
@@ -125,6 +125,40 @@ export const DEATH_CLEAR_RADIUS_FX = 12_288;
 export const SQUADRON_WIPE_BONUS_SCORE = 1_500;
 /** v0.6 Fixed-capacity formation tracker size on `TimelineState` (one slot per tracked squadron). */
 export const MAX_ACTIVE_FORMATIONS = 16;
+
+/* ------------------------------------------------------------------ */
+/* Core V2 caps (schema 8): Boss Rig v2, stage mechanics & Trophy Boons */
+/* ------------------------------------------------------------------ */
+
+/** Boss Rig v2: bodies incl. the root. */
+export const BOSS_MAX_BODIES = 4;
+/** Authored `path` / `duel_ai` per-tick travel cap (6 px/t; the generic boss slew stays at 1.5 px/t). */
+export const BOSS_PATH_MAX_STEP_FX = 1_536;
+/** `chain_follow` trail ring: one root sample every 2 px of travel, 256 samples = a 510 px articulated chain. */
+export const BOSS_TRAIL_SAMPLES = 256;
+export const BOSS_TRAIL_SAMPLE_FX = 512;
+export const BOSS_TRAIL_MAX_REACH_FX = BOSS_TRAIL_SAMPLE_FX * (BOSS_TRAIL_SAMPLES - 1);
+/** A held mine shot in the claw deals this multiple of its `damageSub` to the holder (a fuse detonation deals ×1). */
+export const GRAB_ORDNANCE_SHOT_MULT = 3;
+/** Solid blast walls always leave at least this corridor (48 px) between walls and the field edges. */
+export const SOLID_WALL_CORRIDOR_FX = 12_288;
+/** D-084 T5: a tightened telegraph never drops below this many ticks. */
+export const MIN_TELEGRAPH_TICKS_T5 = 24;
+/** Reflector counter shots are suppressed inside this range of the shooter (48 px). */
+export const REFLECTOR_MIN_RANGE_FX = 12_288;
+/** Split-on-Death cluster bomblets chain-detonate inside this radius (44 px). */
+export const SPLIT_CHAIN_RADIUS_FX = 11_264;
+/** Shield Relay: damage reduction window (65–80%) and recipient cap. */
+export const SHIELD_RELAY_DR_MIN_BPS = 6_500;
+export const SHIELD_RELAY_DR_MAX_BPS = 8_000;
+export const SHIELD_RELAY_MAX_ALLIES = 2;
+/** Stage Vector / Vortex caps (Fx per tick). */
+export const MAX_STAGE_WIND_FORCE_FX = 80;
+export const MAX_VORTEX_FORCE_FX = 70;
+/** Vortex fields overcharge loose medals pulled inside them by this multiple. */
+export const VORTEX_MEDAL_MULT = 2;
+/** `duel_ai` lagged-strafe ring cap (samples of the target pilot's position). */
+export const DUEL_LAG_MAX_TICKS = 64;
 
 /* ------------------------------------------------------------------ */
 /* v0.7 value-level twins of declarative content constants              */
