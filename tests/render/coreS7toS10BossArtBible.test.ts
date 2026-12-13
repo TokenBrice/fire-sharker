@@ -1,7 +1,7 @@
-// Art-bible + asset-hash + living-rig + dossier QA gate for Core Sectors 7–10 Track L boss packs:
-//   - core-s7-boss  (`boss_s7_magma_behemoth`    — S-7 CALDERA BEHEMOTH)
-//   - core-s8-boss  (`boss_s8_storm_kraken`      — S-8 TEMPEST SUPERCARRIER)
-//   - core-s9-boss  (`boss_s9_aegis_monolith`    — S-9 AEGIS MONOLITH)
+// Art-bible + asset-hash + Wave 2A living-rig + dossier QA gate for Core Sectors 7–10 NB3 boss packs:
+//   - core-s7-boss  (`boss_s7_magma_behemoth`    — S-7 OBSIDIAN OUROBOROS)
+//   - core-s8-boss  (`boss_s8_storm_kraken`      — S-8 TEMPEST MAW)
+//   - core-s9-boss  (`boss_s9_aegis_monolith`    — S-9 THE GATEKEEPER)
 //   - core-s10-boss (`boss_s10_crimson_sovereign` — S-10 CRIMSON SOVEREIGN)
 
 import { createHash } from 'node:crypto';
@@ -10,7 +10,6 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import type { BossId } from '@content/types';
-import { FX_SCALE } from '@sim/constants';
 import {
   BOSS_S7_VISUAL_SPEC,
   BOSS_S8_VISUAL_SPEC,
@@ -24,7 +23,7 @@ import {
 import { S7_FRACTURE_SLOPE } from '@render/bossVisualsCore/s7MagmaBehemoth';
 import { S8_FRACTURE_SLOPE } from '@render/bossVisualsCore/s8StormKraken';
 import { S9_FRACTURE_SLOPE } from '@render/bossVisualsCore/s9AegisMonolith';
-import { S10_FRACTURE_SLOPE, S10_PIVOT, v8S10Overlay } from '@render/bossVisualsCore/s10CrimsonSovereign';
+import { S10_FRACTURE_SLOPE, v8S10Overlay } from '@render/bossVisualsCore/s10CrimsonSovereign';
 import { HIGH_CONTRAST_MATRIX } from '@render/filters';
 import {
   COLOR_BLIND_MATRICES,
@@ -75,7 +74,7 @@ interface Manifest {
   generator: string;
   image: string;
   imageSha256: string;
-  dirSets: { base: string; count: 9 | 16; replaces: string }[];
+  dirSets: { base: string; count: 8 | 9 | 16; replaces: string }[];
   sprites: Entry[];
 }
 
@@ -88,10 +87,13 @@ interface BossPackCase {
   readonly spec: BossVisualSpec;
   readonly manifestSha: string;
   readonly imageSha: string;
+  readonly minSpriteCount: number;
+  readonly primaryHullSpriteId: string;
+  readonly dmgPrefix: string;
   readonly fractureSlope: number;
-  readonly liveryRamps: readonly string[];
-  readonly fixedSouthParts: readonly string[];
   readonly minHullOpaquePx: number;
+  readonly liveWreckPairs: readonly (readonly [string, string])[];
+  readonly expectedDirSets: readonly { readonly base: string; readonly count: 8 | 9 | 16; readonly replaces: string }[];
   readonly requiredOverlayFamilies: readonly string[];
 }
 
@@ -101,18 +103,31 @@ const CASES: readonly BossPackCase[] = [
     dir: 'core-s7-boss',
     prefix: 'v8b_s7_',
     bossId: 'boss_s7_magma_behemoth',
-    canonicalName: 'S-7 CALDERA BEHEMOTH',
+    canonicalName: 'S-7 OBSIDIAN OUROBOROS',
     spec: BOSS_S7_VISUAL_SPEC,
-    manifestSha: '3ed723f8b14dec1f1307fda571e418922f57111cb6e33ca247097fd74dd3c321',
-    imageSha: 'd54fce6e04a405c73de8e04b07e423a70e1336cffccb6ebddefaa186041ed0cd',
+    manifestSha: 'ed45e8c14f9aaa3d28c9b292968fe57a38da5a60d33aebd0de335d990aa9adfa',
+    imageSha: 'a13539233d87b316c06ab5427fc1d1550008312af4eb400bb84202fa320bd3ee',
+    minSpriteCount: 180,
+    primaryHullSpriteId: 'v8b_s7_wyrm_head_closed',
+    dmgPrefix: 'v8b_s7_wyrm_head_dmg_',
     fractureSlope: S7_FRACTURE_SLOPE,
-    liveryRamps: ['crane_oxide', 'aegis_obsidian', 'foundry_iron'],
-    fixedSouthParts: [],
-    minHullOpaquePx: 22_000,
+    minHullOpaquePx: 3_000,
+    liveWreckPairs: [
+      ['v8b_s7_wyrm_head_closed', 'v8b_s7_wyrm_head_wreck'],
+      ['v8b_s7_seg_armor_d08', 'v8b_s7_seg_wreck_d08'],
+      ['v8b_s7_tail_stinger', 'v8b_s7_tail_stinger_wreck'],
+    ],
+    expectedDirSets: [
+      { base: 'v8b_s7_seg_armor', count: 16, replaces: 'v8b_s7_seg_armor' },
+      { base: 'v8b_s7_seg_vent_warn', count: 16, replaces: 'v8b_s7_seg_vent_warn' },
+      { base: 'v8b_s7_seg_vent_open', count: 16, replaces: 'v8b_s7_seg_vent_open' },
+      { base: 'v8b_s7_seg_wreck', count: 16, replaces: 'v8b_s7_seg_wreck' },
+    ],
     requiredOverlayFamilies: [
-      'v8b_s7_pour', 'v8b_s7_fissure', 'v8b_s7_ash', 'v8b_s7_lamp_amber_on', 'v8b_s7_lamp_red_on',
-      'v8b_s7_smoke', 'v8b_s7_soot', 'v8b_s7_bigsoot', 'v8b_s7_scorch', 'v8b_s7_debris', 'v8b_s7_spark',
-      'v8b_s7_piece_pod_l', 'v8b_s7_piece_pod_r', 'v8b_s7_piece_kiln',
+      'v8b_s7_wyrm_head_maw', 'v8b_s7_wyrm_head_wreck',
+      'v8b_s7_seg_armor_d08', 'v8b_s7_seg_vent_warn_d08', 'v8b_s7_seg_vent_open_d08', 'v8b_s7_seg_wreck_d08',
+      'v8b_s7_tail_stinger', 'v8b_s7_tail_stinger_wreck', 'v8b_s7_lava_breach',
+      'v8b_s7_ash', 'v8b_s7_smoke', 'v8b_s7_soot', 'v8b_s7_bigsoot', 'v8b_s7_scorch', 'v8b_s7_debris', 'v8b_s7_spark',
     ],
   },
   {
@@ -120,18 +135,28 @@ const CASES: readonly BossPackCase[] = [
     dir: 'core-s8-boss',
     prefix: 'v8b_s8_',
     bossId: 'boss_s8_storm_kraken',
-    canonicalName: 'S-8 TEMPEST SUPERCARRIER',
+    canonicalName: 'S-8 TEMPEST MAW',
     spec: BOSS_S8_VISUAL_SPEC,
-    manifestSha: 'e29e8fdff36b15b4f5adaa3e0f8dc1c5c52b7aeb89641536b667351cdaf0dfae',
-    imageSha: '4f09837b1332539c4e5885f32d54630262e046476601d126eafa402e860064b7',
+    manifestSha: 'f71caba035a2f9f0092ebd8f8aae07e819bd06e3058cd640d5cdb5268d9904f3',
+    imageSha: '8dc9dee0274f48ca97ab3376d4dceefe73e32d3389fdacd958451e76e53fa714',
+    minSpriteCount: 80,
+    primaryHullSpriteId: 'v8b_s8_kraken_mantle',
+    dmgPrefix: 'v8b_s8_dmg_',
     fractureSlope: S8_FRACTURE_SLOPE,
-    liveryRamps: ['navy_hull', 'gunship_slate', 'brass_bronze'],
-    fixedSouthParts: ['boss_s8_storm_kraken_turret_rl', 'boss_s8_storm_kraken_turret_rr'],
-    minHullOpaquePx: 18_000,
+    minHullOpaquePx: 7_000,
+    liveWreckPairs: [
+      ['v8b_s8_kraken_mantle', 'v8b_s8_wreck'],
+      ['v8b_s8_claw_lasher', 'v8b_s8_stump_wreck'],
+    ],
+    expectedDirSets: [
+      { base: 'v8b_s8_tentacle_link', count: 16, replaces: 'v8b_s8_tentacle_link' },
+    ],
     requiredOverlayFamilies: [
-      'v8b_s8_wake', 'v8b_s8_spray', 'v8b_s8_steam', 'v8b_s8_storm_arc', 'v8b_s8_radar',
-      'v8b_s8_smoke', 'v8b_s8_soot', 'v8b_s8_bigsoot', 'v8b_s8_scorch', 'v8b_s8_debris', 'v8b_s8_spark',
-      'v8b_s8_piece_prow_l', 'v8b_s8_piece_prow_r', 'v8b_s8_piece_island',
+      'v8b_s8_tentacle_link_d08', 'v8b_s8_tentacle_knuckle',
+      'v8b_s8_claw_lasher', 'v8b_s8_claw_grappler_open', 'v8b_s8_claw_grappler_closed', 'v8b_s8_claw_siphon',
+      'v8b_s8_stump_wreck', 'v8b_s8_tesla_crown', 'v8b_s8_storm_arc', 'v8b_s8_sonar_ring', 'v8b_s8_surge_foam',
+      'v8b_s8_smoke', 'v8b_s8_soot', 'v8b_s8_bigsoot', 'v8b_s8_debris', 'v8b_s8_spark',
+      'v8b_s8_piece_mantle_l', 'v8b_s8_piece_mantle_r', 'v8b_s8_piece_crown',
     ],
   },
   {
@@ -139,18 +164,27 @@ const CASES: readonly BossPackCase[] = [
     dir: 'core-s9-boss',
     prefix: 'v8b_s9_',
     bossId: 'boss_s9_aegis_monolith',
-    canonicalName: 'S-9 AEGIS MONOLITH',
+    canonicalName: 'S-9 THE GATEKEEPER',
     spec: BOSS_S9_VISUAL_SPEC,
-    manifestSha: 'c9d4081f828a143010f24f92b6f1f9757e40a2161c2b1e30cad4a6e82869cd42',
-    imageSha: 'e75c94efd59d8608fc062a29d3ad24a7be7fa8916ceee3e1211124e6c7256818',
+    manifestSha: 'bb1564b94bff8966de7c6ac805623710ad6ba6d15aa093ccc2a12e43402928b5',
+    imageSha: '994c7f6bcad295a2290aca5b1b29ecd0700d0bdcb90781767218f260dbe05a2e',
+    minSpriteCount: 70,
+    primaryHullSpriteId: 'v8b_s9_reactor_vault',
+    dmgPrefix: 'v8b_s9_dmg_',
     fractureSlope: S9_FRACTURE_SLOPE,
-    liveryRamps: ['crane_gunmetal', 'livery_ochre', 'brass_bronze'],
-    fixedSouthParts: ['boss_s9_aegis_monolith_turret_rl', 'boss_s9_aegis_monolith_turret_rr'],
-    minHullOpaquePx: 18_000,
+    minHullOpaquePx: 7_000,
+    liveWreckPairs: [
+      ['v8b_s9_reactor_vault', 'v8b_s9_wreck'],
+      ['v8b_s9_rail_carriage', 'v8b_s9_rail_carriage_wreck'],
+      ['v8b_s9_portcullis_leaf_closed', 'v8b_s9_portcullis_leaf_wreck'],
+    ],
+    expectedDirSets: [],
     requiredOverlayFamilies: [
-      'v8b_s9_arc', 'v8b_s9_stub_l', 'v8b_s9_stub_r', 'v8b_s9_rail_spark',
+      'v8b_s9_piston_core', 'v8b_s9_rail_carriage', 'v8b_s9_rail_carriage_wreck', 'v8b_s9_rail_carriage_dmg',
+      'v8b_s9_portcullis_leaf_closed', 'v8b_s9_portcullis_leaf_open', 'v8b_s9_portcullis_leaf_wreck',
+      'v8b_s9_spotlight_live', 'v8b_s9_spotlight_wreck', 'v8b_s9_rail_spark',
       'v8b_s9_smoke', 'v8b_s9_soot', 'v8b_s9_bigsoot', 'v8b_s9_scorch', 'v8b_s9_debris', 'v8b_s9_spark',
-      'v8b_s9_piece_bastion_l', 'v8b_s9_piece_bastion_r', 'v8b_s9_piece_bridge',
+      'v8b_s9_piece_bastion_l', 'v8b_s9_piece_bastion_r', 'v8b_s9_piece_portcullis',
     ],
   },
   {
@@ -160,30 +194,56 @@ const CASES: readonly BossPackCase[] = [
     bossId: 'boss_s10_crimson_sovereign',
     canonicalName: 'S-10 CRIMSON SOVEREIGN',
     spec: BOSS_S10_VISUAL_SPEC,
-    manifestSha: '041fc7cb1eb12add8a733ad39a35edcaff91ceb3244febed9a3e6c5a27955c27',
-    imageSha: 'af2e8a82d43bc919beeafc743e1e4d1d478ff04529abe2fd24cee37bd3649406',
+    manifestSha: '2c504a2aa8c64b4fd471137cb35861d805e4cfd18dde08f72414e248e6a84881',
+    imageSha: '69926db6c73e5bb34a4d64fd5747a2c438983ce82997e886b36371ffd6d90f12',
+    minSpriteCount: 130,
+    primaryHullSpriteId: 'v8b_s10_dread_mid',
+    dmgPrefix: 'v8b_s10_dmg_',
     fractureSlope: S10_FRACTURE_SLOPE,
-    liveryRamps: ['livery_red', 'aegis_obsidian', 'brass_bronze'],
-    fixedSouthParts: ['boss_s10_crimson_sovereign_wing_rl', 'boss_s10_crimson_sovereign_wing_rr'],
-    minHullOpaquePx: 26_000,
+    minHullOpaquePx: 35_000,
+    liveWreckPairs: [
+      ['v8b_s10_dread_mid', 'v8b_s10_dread_wreck'],
+      ['v8b_s10_aegis_core_shell_0', 'v8b_s10_aegis_core_wreck'],
+      ['v8b_s10_ace_d04', 'v8b_s10_ace_wreck'],
+    ],
+    expectedDirSets: [
+      { base: 'v8b_s10_broadside_turret', count: 16, replaces: 'v8b_s10_broadside_turret_live' },
+      { base: 'v8b_s10_ace', count: 8, replaces: 'v8b_s10_ace_live' },
+    ],
     requiredOverlayFamilies: [
-      'v8b_s10_wing_l', 'v8b_s10_wing_r', 'v8b_s10_thruster', 'v8b_s10_afterburner', 'v8b_s10_trail',
-      'v8b_s10_pylon_unfold', 'v8b_s10_cloud', 'v8b_s10_heatvein',
-      'v8b_s10_smoke', 'v8b_s10_soot', 'v8b_s10_bigsoot', 'v8b_s10_scorch', 'v8b_s10_debris', 'v8b_s10_spark',
-      'v8b_s10_piece_crown', 'v8b_s10_piece_fin_l', 'v8b_s10_piece_fin_r',
+      'v8b_s10_dread_stern', 'v8b_s10_dread_mid', 'v8b_s10_dread_bow',
+      'v8b_s10_thruster', 'v8b_s10_afterburner', 'v8b_s10_trail', 'v8b_s10_cloud', 'v8b_s10_overdrive_veins',
+      'v8b_s10_broadside_turret_d08', 'v8b_s10_dmg',
+      'v8b_s10_aegis_core_shell', 'v8b_s10_prism_sat', 'v8b_s10_piece_shell',
+      'v8b_s10_ace_d04', 'v8b_s10_ace_slash', 'v8b_s10_ace_wreck',
+      'v8b_s10_piece_crown', 'v8b_s10_bigsoot', 'v8b_s10_scorch', 'v8b_s10_debris', 'v8b_s10_spark',
     ],
   },
 ];
 
-/** Locked cross-track S9 socket coordinates (Track A bosses.ts <-> Track C spritegen/bossVisualsCore). */
-const LOCKED_S9_OFFSETS: Readonly<Record<string, readonly [number, number]>> = {
-  boss_s9_aegis_monolith_core_l: [-27, 0],
-  boss_s9_aegis_monolith_core_r: [27, 0],
-  boss_s9_aegis_monolith_pod_l: [-44, 14],
-  boss_s9_aegis_monolith_pod_r: [44, 14],
-  boss_s9_aegis_monolith_turret_rl: [-54, -18],
-  boss_s9_aegis_monolith_turret_rr: [54, -18],
-};
+const LOCKED_S10_NON_CORE_PARTS: readonly string[] = [
+  'boss_s10_ace_fin_l',
+  'boss_s10_ace_fin_r',
+  'boss_s10_broadside_fl',
+  'boss_s10_broadside_fr',
+  'boss_s10_broadside_rl',
+  'boss_s10_broadside_rr',
+  'boss_s10_nacelle_l',
+  'boss_s10_nacelle_r',
+  'boss_s10_prism_0',
+  'boss_s10_prism_1',
+  'boss_s10_prism_2',
+  'boss_s10_prism_3',
+  'boss_s10_prism_4',
+  'boss_s10_prism_5',
+  'boss_s10_prow_lance',
+];
+
+const LOCKED_S10_FORM_CORES: readonly string[] = [
+  'boss_s10_aegis_core',
+  'boss_s10_crimson_sovereign_core',
+  'boss_s10_sovereign_ace',
+];
 
 const hex = (r: number, g: number, b: number) => `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 const luma601 = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
@@ -258,16 +318,16 @@ function inspectSprite(sheet: { width: number; data: Uint8Array }, e: Entry) {
   };
 }
 
-describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, luminance/wreck/damage gates & dossiers', () => {
+describe('Core Sectors 7–10 Wave 2A NB3 Boss Packs — art-bible parity, dirSets (8/9/16), living rigs & dossiers', () => {
   const dmgCountsByTier: Record<1 | 2 | 3, Set<number>> = { 1: new Set(), 2: new Set(), 3: new Set() };
 
   for (const c of CASES) {
-    describe(`${c.dir} (${c.bossId})`, () => {
+    describe(`${c.dir} (${c.bossId} — ${c.canonicalName})`, () => {
       const { packDir, manifestRaw, manifest, pngRaw, sheet, byId } = loadPack(c.dir);
       const mapping = resolveV8Mapping([manifest], () => false);
       const hasResolvedSprite = (id: string): boolean => byId.has(id) || byId.has(mapping.aliases.get(id) ?? '');
 
-      it('matches pinned SHA-256 hashes, valid v1 manifest schema, and ships MAPPING.md', () => {
+      it('matches pinned NB3 SHA-256 hashes, valid v1 manifest schema, dirSets (8|9|16) & MAPPING.md', () => {
         expect(existsSync(resolve(packDir, 'MAPPING.md')), `${c.dir}/MAPPING.md exists`).toBe(true);
         expect(createHash('sha256').update(manifestRaw).digest('hex')).toBe(c.manifestSha);
         expect(createHash('sha256').update(pngRaw).digest('hex')).toBe(c.imageSha);
@@ -275,7 +335,7 @@ describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, lumi
         expect(manifest.version).toBe(1);
         expect(sheet.width).toBeLessThanOrEqual(1024);
         expect(sheet.height).toBeLessThanOrEqual(1024);
-        expect(manifest.sprites.length).toBeGreaterThan(100);
+        expect(manifest.sprites.length).toBeGreaterThanOrEqual(c.minSpriteCount);
 
         const ids = new Set<string>();
         for (const e of manifest.sprites) {
@@ -290,12 +350,20 @@ describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, lumi
           expect(e.x + e.w).toBeLessThanOrEqual(sheet.width);
           expect(e.y + e.h).toBeLessThanOrEqual(sheet.height);
         }
+
         for (const ds of manifest.dirSets) {
+          expect([8, 9, 16]).toContain(ds.count);
           expect(mapping.dirSets.get(ds.replaces), `dirSet replaces ${ds.replaces}`).toEqual({ base: ds.base, count: ds.count });
           expect(hasResolvedSprite(ds.replaces), `dirSet alias ${ds.replaces}`).toBe(true);
           for (let i = 0; i < ds.count; i++) {
             expect(byId.has(`${ds.base}_d${String(i).padStart(2, '0')}`), `${ds.base} frame ${i}`).toBe(true);
           }
+        }
+        for (const exp of c.expectedDirSets) {
+          expect(mapping.dirSets.get(exp.replaces), `${c.dir} expected dirSet ${exp.replaces}`).toEqual({
+            base: exp.base,
+            count: exp.count,
+          });
         }
       });
 
@@ -329,82 +397,52 @@ describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, lumi
         expect(machine.size, `${c.dir} machine colour count`).toBeLessThanOrEqual(32);
       });
 
-      it('meets value structure, top-left lighting, turret luminance ratio [1.25, 1.60] & brightest-10% <= 215', () => {
-        const hullEntry = byId.get(c.spec.hullSpriteId)!;
+      it('meets primary hull value structure, NW top-left lighting & darker charred wrecks', () => {
+        const hullEntry = byId.get(c.primaryHullSpriteId)!;
+        expect(hullEntry, `${c.dir} has primary hull ${c.primaryHullSpriteId}`).toBeDefined();
         const hull = inspectSprite(sheet, hullEntry);
+        expect(hull.opaque, `${c.dir} hull opaque px >= ${c.minHullOpaquePx}`).toBeGreaterThanOrEqual(c.minHullOpaquePx);
         expect(hull.medianV, `${c.dir} hull median V`).toBeLessThanOrEqual(0.42);
         expect(hull.vSpan, `${c.dir} hull V span`).toBeGreaterThanOrEqual(0.55);
         expect(hull.litDelta, `${c.dir} hull top-left light`).toBeGreaterThan(0.05);
         expect(hull.darkEdgeFrac, `${c.dir} hull dark edge`).toBeGreaterThanOrEqual(0.45);
         expect(hull.darkEdgeFrac, `${c.dir} hull dark edge`).toBeLessThanOrEqual(0.75);
 
-        const guns = manifest.sprites.filter((e) => e.tags.includes('turret'));
-        expect(guns.length, `${c.dir} has turret sprites`).toBeGreaterThan(0);
-        let gunLumaSum = 0;
-        for (const g of guns) {
-          const st = inspectSprite(sheet, g);
-          gunLumaSum += st.meanLuma;
-          expect(st.brightest10Luma, `${g.id} brightest-10% luma <= 215`).toBeLessThanOrEqual(215);
-          expect(st.vSpan, `${g.id} V span`).toBeGreaterThanOrEqual(0.55);
-          expect(st.litDelta, `${g.id} top-left light`).toBeGreaterThan(0.05);
-          expect(Math.max(st.bbox[0], st.bbox[1]), `${g.id} barrel reach`).toBeGreaterThanOrEqual(30);
+        for (const [liveId, wreckId] of c.liveWreckPairs) {
+          const live = inspectSprite(sheet, byId.get(liveId)!);
+          const wreck = inspectSprite(sheet, byId.get(wreckId)!);
+          expect(wreck.meanLuma, `${wreckId} darker than ${liveId}`).toBeLessThan(live.meanLuma);
         }
-        const turretToHullRatio = (gunLumaSum / guns.length) / hull.meanLuma;
-        expect(turretToHullRatio, `${c.dir} turret/hull mean luma ratio`).toBeGreaterThanOrEqual(1.25);
-        expect(turretToHullRatio, `${c.dir} turret/hull mean luma ratio`).toBeLessThanOrEqual(1.60);
       });
 
-      it('enforces hull scale, livery-preserving wreck (>=35%), multi-shape damage (dmg_3 >= 450 px), 6-frame smoke/soot & detached chunks', () => {
-        const hullEntry = byId.get(c.spec.hullSpriteId)!;
-        const hull = inspectSprite(sheet, hullEntry);
-        expect(hull.opaque, `${c.dir} hull opaque px >= ${c.minHullOpaquePx}`).toBeGreaterThanOrEqual(c.minHullOpaquePx);
-        if (c.stage === 10) {
-          expect([hullEntry.w, hullEntry.h]).toEqual([234, 172]);
-          const span = (k: number) => {
-            const e = byId.get(`v8b_s10_wing_r_${k}`)!;
-            return 2 * (S10_PIVOT[0] + inspectSprite(sheet, e).box[2] - e.anchorX);
-          };
-          expect(span(0)).toBeGreaterThanOrEqual(240);
-          expect(span(0)).toBeLessThanOrEqual(256);
-          expect(span(3)).toBeLessThan(span(0) - 16);
-        }
-        if (c.stage === 7) {
-          expect(c.spec.animatedLayers[0]?.frames.length, 'S7 8-frame tread animation').toBe(8);
-        }
-        if (c.stage === 9) {
-          for (let k = 0; k < 6; k++) {
-            const arc = byId.get(`v8b_s9_arc_${k}`)!;
-            expect([arc.w, arc.h], `v8b_s9_arc_${k} 54x14 plasma tether`).toEqual([54, 14]);
-          }
-        }
-
-        // Wreck livery retention >= 35% + distinct steep fracture slope (|slope| >= 0.35).
+      it('enforces multi-shape damage scars (dmg_3 >= 450 px), 6-frame smoke/soot, detached chunks & 3-form S10 kit', () => {
         expect(Math.abs(c.fractureSlope), `${c.dir} |fractureSlope| >= 0.35`).toBeGreaterThanOrEqual(0.35);
-        const wreckEntry = byId.get(c.spec.splitHulkSpriteId)!;
-        const livery = rampSet(c.liveryRamps);
-        let wreckOpaque = 0, wreckLivery = 0;
-        for (let y = 0; y < wreckEntry.h; y++) for (let x = 0; x < wreckEntry.w; x++) {
-          const i = ((wreckEntry.y + y) * sheet.width + wreckEntry.x + x) * 4;
-          if (!sheet.data[i + 3]) continue;
-          wreckOpaque++;
-          if (livery.has(hex(sheet.data[i]!, sheet.data[i + 1]!, sheet.data[i + 2]!))) wreckLivery++;
-        }
-        expect(wreckLivery / wreckOpaque, `${c.dir} wreck livery retention >= 35%`).toBeGreaterThanOrEqual(0.35);
 
         // Detached wreck chunks (>= 3 pieces per boss).
         const pieces = manifest.sprites.filter((e) => e.tags.includes('piece'));
         expect(pieces.length, `${c.dir} detached wreck chunks`).toBeGreaterThanOrEqual(3);
         if (c.stage === 10) {
-          for (let k = 0; k < 4; k++) {
-            const crown = byId.get(`v8b_s10_piece_crown_${k}`);
-            expect(crown?.silhouette, `v8b_s10_piece_crown_${k} silhouette`).toBe(true);
+          // 600 px 3-section Form 0 dreadnought + Form 1 peeling Aegis Core + Form 2 8-dir Ace Mech + 4-frame crown.
+          for (const sec of ['v8b_s10_dread_stern', 'v8b_s10_dread_mid', 'v8b_s10_dread_bow']) {
+            const e = byId.get(sec)!;
+            expect([e.w, e.h], `${sec} 220x200 section`).toEqual([220, 200]);
           }
+          for (let k = 0; k < 4; k++) {
+            expect(byId.get(`v8b_s10_piece_crown_${k}`)?.silhouette, `piece_crown_${k} silhouette`).toBe(true);
+            expect(byId.get(`v8b_s10_piece_shell_${k}`)?.silhouette, `piece_shell_${k} silhouette`).toBe(true);
+          }
+          const c1 = inspectSprite(sheet, byId.get('v8b_s10_aegis_core_dmg_1')!).opaque;
+          const c2 = inspectSprite(sheet, byId.get('v8b_s10_aegis_core_dmg_2')!).opaque;
+          const c3 = inspectSprite(sheet, byId.get('v8b_s10_aegis_core_dmg_3')!).opaque;
+          expect(c1).toBeGreaterThan(200);
+          expect(c2).toBeGreaterThan(c1);
+          expect(c3).toBeGreaterThan(c2);
         }
 
-        // Damage tiers: cumulative growth, dmg_3 >= 450 px opening, unique per boss.
-        const d1 = inspectSprite(sheet, byId.get(`${c.prefix}dmg_1`)!).opaque;
-        const d2 = inspectSprite(sheet, byId.get(`${c.prefix}dmg_2`)!).opaque;
-        const d3 = inspectSprite(sheet, byId.get(`${c.prefix}dmg_3`)!).opaque;
+        // Progressive damage tiers: cumulative growth, dmg_3 >= 450 px opening, unique per boss.
+        const d1 = inspectSprite(sheet, byId.get(`${c.dmgPrefix}1`)!).opaque;
+        const d2 = inspectSprite(sheet, byId.get(`${c.dmgPrefix}2`)!).opaque;
+        const d3 = inspectSprite(sheet, byId.get(`${c.dmgPrefix}3`)!).opaque;
         expect(d1).toBeGreaterThan(200);
         expect(d2).toBeGreaterThan(d1);
         expect(d3).toBeGreaterThan(d2);
@@ -413,7 +451,7 @@ describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, lumi
         dmgCountsByTier[2].add(d2);
         dmgCountsByTier[3].add(d3);
 
-        // 6-frame smoke, soot, bigsoot + scorch + debris + sparks + lamps.
+        // 6-frame smoke, soot, bigsoot + scorch + debris + sparks.
         for (let k = 0; k < 6; k++) {
           expect(byId.has(`${c.prefix}smoke_${k}`), `smoke_${k}`).toBe(true);
           expect(byId.has(`${c.prefix}soot_${k}`), `soot_${k}`).toBe(true);
@@ -424,77 +462,79 @@ describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, lumi
         for (let k = 0; k < 3; k++) expect(byId.has(`${c.prefix}spark_${k}`), `spark_${k}`).toBe(true);
       });
 
-      it('wires getBossVisualSpec with socket alignment, aimsAtPlayer=false on fixed south mounts, and bespoke living overlay', () => {
+      it('wires getBossVisualSpec with 100% manifest sprite resolution and exercises living overlay across all states', () => {
         expect(getBossVisualSpec(c.bossId)).toBe(c.spec);
         const def = BOSSES[c.bossId];
         expect(c.spec.layer).toBe(def.layer);
-        expect(byId.has(c.spec.hullSpriteId), `hull ${c.spec.hullSpriteId}`).toBe(true);
+        if (c.spec.hullSpriteId !== '') {
+          expect(byId.has(c.spec.hullSpriteId), `hull ${c.spec.hullSpriteId}`).toBe(true);
+        }
         expect(byId.has(c.spec.splitHulkSpriteId), `split ${c.spec.splitHulkSpriteId}`).toBe(true);
+
+        for (const scar of c.spec.scarLayers) {
+          for (const sid of scar.tierSprites) {
+            expect(byId.has(sid), `scar ${sid}`).toBe(true);
+          }
+        }
+        for (const sp of c.spec.parts) {
+          if (sp.liveSpriteId !== '') expect(hasResolvedSprite(sp.liveSpriteId), `${sp.partId} liveSpriteId`).toBe(true);
+          if (sp.wreckedSpriteId !== '') expect(hasResolvedSprite(sp.wreckedSpriteId), `${sp.partId} wreckedSpriteId`).toBe(true);
+        }
+        for (const sc of c.spec.cores) {
+          if (sc.lockedSpriteId !== '') expect(byId.has(sc.lockedSpriteId), `${sc.corePartId} locked`).toBe(true);
+          if (sc.baySpriteId !== '') expect(byId.has(sc.baySpriteId), `${sc.corePartId} bay`).toBe(true);
+          if (sc.exposedSpriteId !== '') expect(byId.has(sc.exposedSpriteId), `${sc.corePartId} exposed`).toBe(true);
+        }
 
         const simParts = def.parts.filter((p) => p.role !== 'core');
         const simCores = def.parts.filter((p) => p.role === 'core');
-        expect(c.spec.parts.map((p) => p.partId).sort()).toEqual(simParts.map((p) => p.id).sort());
-        expect(c.spec.cores.map((p) => p.corePartId).sort()).toEqual(simCores.map((p) => p.id).sort());
-
-        const hullEntry = byId.get(c.spec.hullSpriteId)!;
-        const hullOpaqueAt = (ox: number, oy: number) =>
-          sheet.data[((hullEntry.y + hullEntry.anchorY + oy) * sheet.width + hullEntry.x + hullEntry.anchorX + ox) * 4 + 3] === 255;
-
-        // Check if Track A has already updated S9 sim offsets in bosses.ts (if pre-merge, pin against LOCKED_S9_OFFSETS).
-        const s9SimUpdated = c.stage !== 9 || simCores.find((p) => p.id === 'boss_s9_aegis_monolith_core_l')?.offsetXFx === -6_912;
-
-        for (const sp of c.spec.parts) {
-          const simP = simParts.find((p) => p.id === sp.partId)!;
-          if (c.stage === 9) {
-            expect([sp.offsetX, sp.offsetY], `${sp.partId} locked S9 socket`).toEqual(LOCKED_S9_OFFSETS[sp.partId]);
-            if (s9SimUpdated) {
-              expect(sp.offsetX, `${sp.partId} sim offsetX`).toBe(simP.offsetXFx / FX_SCALE);
-              expect(sp.offsetY, `${sp.partId} sim offsetY`).toBe(simP.offsetYFx / FX_SCALE);
-            }
-          } else {
-            expect(sp.offsetX, `${sp.partId} offsetX`).toBe(simP.offsetXFx / FX_SCALE);
-            expect(sp.offsetY, `${sp.partId} offsetY`).toBe(simP.offsetYFx / FX_SCALE);
+        if (c.stage === 10) {
+          // Visual spec always locks all 3 forms (15 parts + 3 cores); cross-check sim once Wave 2B S10 forms land.
+          expect(c.spec.parts.map((p) => p.partId).sort()).toEqual(LOCKED_S10_NON_CORE_PARTS);
+          expect(c.spec.cores.map((p) => p.corePartId).sort()).toEqual(LOCKED_S10_FORM_CORES);
+          if (def.forms && def.forms.length >= 3) {
+            expect(c.spec.parts.map((p) => p.partId).sort()).toEqual(simParts.map((p) => p.id).sort());
+            expect(c.spec.cores.map((p) => p.corePartId).sort()).toEqual(simCores.map((p) => p.id).sort());
           }
-          expect(hullOpaqueAt(sp.offsetX, sp.offsetY), `${sp.partId} baked onto opaque hull bearing`).toBe(true);
-          expect(hasResolvedSprite(sp.liveSpriteId), `${sp.partId} liveSpriteId`).toBe(true);
-          expect(hasResolvedSprite(sp.wreckedSpriteId), `${sp.partId} wreckedSpriteId`).toBe(true);
-          if (c.fixedSouthParts.includes(sp.partId)) {
-            expect(sp.aimsAtPlayer, `${sp.partId} fixed south aimsAtPlayer === false`).toBe(false);
-          }
-        }
-        for (const sc of c.spec.cores) {
-          const simC = simCores.find((p) => p.id === sc.corePartId)!;
-          if (c.stage === 9) {
-            expect([sc.offsetX, sc.offsetY], `${sc.corePartId} locked S9 socket`).toEqual(LOCKED_S9_OFFSETS[sc.corePartId]);
-            if (s9SimUpdated) {
-              expect(sc.offsetX, `${sc.corePartId} sim offsetX`).toBe(simC.offsetXFx / FX_SCALE);
-              expect(sc.offsetY, `${sc.corePartId} sim offsetY`).toBe(simC.offsetYFx / FX_SCALE);
-            }
-          } else {
-            expect(sc.offsetX, `${sc.corePartId} offsetX`).toBe(simC.offsetXFx / FX_SCALE);
-            expect(sc.offsetY, `${sc.corePartId} offsetY`).toBe(simC.offsetYFx / FX_SCALE);
-          }
-          expect(hullOpaqueAt(sc.offsetX, sc.offsetY), `${sc.corePartId} baked onto opaque hull bearing`).toBe(true);
-          expect(byId.has(sc.lockedSpriteId), `${sc.corePartId} locked`).toBe(true);
-          expect(byId.has(sc.baySpriteId), `${sc.corePartId} bay`).toBe(true);
-          expect(byId.has(sc.exposedSpriteId), `${sc.corePartId} exposed`).toBe(true);
+        } else {
+          expect(c.spec.parts.map((p) => p.partId).sort()).toEqual(simParts.map((p) => p.id).sort());
+          expect(c.spec.cores.map((p) => p.corePartId).sort()).toEqual(simCores.map((p) => p.id).sort());
         }
 
-        // Exercise bespoke living overlay across entry, phases 0..2, scars 0..3, partial wrecks, and breakup.
+        // Exercise bespoke living overlay across entry, phases 0..2, forms 0..2, presence states (0..3), scars, partial wrecks, and breakup.
         expect(c.spec.overlay).toBeTypeOf('function');
         const seenFamilies = new Set<string>();
-        const liveAll = new Set<string>(def.parts.map((p) => p.id));
-        const scenarios: readonly { phase: number; tier: number; entry: number; wreckAge: number; alive: Set<string>; shutterOpen: boolean }[] = [
-          { phase: 0, tier: 0, entry: 96, wreckAge: -1, alive: liveAll, shutterOpen: true },
-          { phase: 0, tier: 1, entry: 0, wreckAge: -1, alive: liveAll, shutterOpen: false },
-          { phase: 1, tier: 2, entry: 0, wreckAge: -1, alive: liveAll, shutterOpen: true },
-          { phase: 2, tier: 3, entry: 0, wreckAge: -1, alive: new Set(simCores.map((x) => x.id)), shutterOpen: true },
-          { phase: 1, tier: 2, entry: 0, wreckAge: -1, alive: new Set([simCores[0]!.id]), shutterOpen: true },
-          { phase: 1, tier: 2, entry: 0, wreckAge: -1, alive: new Set([simCores.at(-1)!.id]), shutterOpen: true },
-          { phase: 2, tier: 3, entry: 0, wreckAge: 24, alive: new Set(), shutterOpen: false },
-          { phase: 2, tier: 3, entry: 0, wreckAge: 96, alive: new Set(), shutterOpen: false },
-          { phase: 2, tier: 3, entry: 0, wreckAge: 126, alive: new Set(), shutterOpen: false },
+        const allVisualPartIds = [
+          ...c.spec.parts.map((p) => p.partId),
+          ...c.spec.cores.map((p) => p.corePartId),
         ];
+        const liveAll = new Set<string>(allVisualPartIds);
+        const coreOnly = new Set<string>(c.spec.cores.map((x) => x.corePartId));
+        const halfOpen = new Set<string>(c.spec.parts.filter((_, idx) => idx % 2 === 0).map((p) => p.partId));
+
+        interface OverlayScenario {
+          readonly phase: number;
+          readonly form: number;
+          readonly tier: number;
+          readonly entry: number;
+          readonly wreckAge: number;
+          readonly alive: Set<string>;
+          readonly openSet: Set<string>;
+          readonly presence: 0 | 1 | 2 | 3;
+          readonly hpFrac: number;
+        }
+        const scenarios: readonly OverlayScenario[] = [
+          { phase: 0, form: 0, tier: 0, entry: 96, wreckAge: -1, alive: liveAll, openSet: halfOpen, presence: 0, hpFrac: 1 },
+          { phase: 0, form: 0, tier: 1, entry: 0, wreckAge: -1, alive: liveAll, openSet: new Set(), presence: 0, hpFrac: 0.6 },
+          { phase: 1, form: 1, tier: 2, entry: 0, wreckAge: -1, alive: liveAll, openSet: liveAll, presence: 2, hpFrac: 0.3 },
+          { phase: 1, form: 1, tier: 2, entry: 0, wreckAge: -1, alive: liveAll, openSet: halfOpen, presence: 3, hpFrac: 0.5 },
+          { phase: 2, form: 2, tier: 3, entry: 0, wreckAge: -1, alive: coreOnly, openSet: liveAll, presence: 0, hpFrac: 0.25 },
+          { phase: 2, form: 2, tier: 3, entry: 0, wreckAge: -1, alive: liveAll, openSet: liveAll, presence: 0, hpFrac: 0.2 },
+          { phase: 2, form: 2, tier: 3, entry: 0, wreckAge: 24, alive: new Set(), openSet: new Set(), presence: 0, hpFrac: 0 },
+          { phase: 2, form: 2, tier: 3, entry: 0, wreckAge: 96, alive: new Set(), openSet: new Set(), presence: 0, hpFrac: 0 },
+          { phase: 2, form: 2, tier: 3, entry: 0, wreckAge: 126, alive: new Set(), openSet: new Set(), presence: 0, hpFrac: 0 },
+        ];
+
         for (let sIdx = 0; sIdx < scenarios.length; sIdx++) {
           const sc = scenarios[sIdx]!;
           for (let step = 0; step < 36; step++) {
@@ -503,14 +543,25 @@ describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, lumi
               time: tick + 0.25,
               tick,
               phaseIndex: sc.phase,
+              formIndex: sc.form,
               scarTier: sc.tier,
               entryTicksLeft: sc.entry,
               wreckAge: sc.wreckAge,
               x: 135,
               y: 96,
               partAlive: (partId: string) => sc.wreckAge < 0 && sc.alive.has(partId),
-              partShutterOpen: (partId: string) => sc.wreckAge < 0 && sc.shutterOpen && sc.alive.has(partId),
-              partInfo: (partId: string) => (partId.endsWith('_pod_l') ? { dx: -52, dy: 14, hpFrac: 0.5 } : null),
+              partShutterOpen: (partId: string) => sc.wreckAge < 0 && sc.openSet.has(partId),
+              partPresence: () => sc.presence,
+              partAngle1024: () => (tick * 17) & 1023,
+              partInfo: (partId: string) => {
+                const sp = c.spec.parts.find((p) => p.partId === partId);
+                return sp ? { dx: sp.offsetX, dy: sp.offsetY, hpFrac: sc.hpFrac } : { dx: 0, dy: 0, hpFrac: sc.hpFrac };
+              },
+              trailPose: (idx, outPt) => {
+                outPt[0] = Math.sin(idx * 0.15) * 18;
+                outPt[1] = -idx * 2;
+                return true;
+              },
               targetDx: 16,
               targetDy: 120,
             };
@@ -521,7 +572,17 @@ describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, lumi
               expect(hasResolvedSprite(o.id), `${c.bossId} overlay sprite ${o.id}`).toBe(true);
               expect(Number.isFinite(o.x) && Number.isFinite(o.y) && o.alpha >= 0 && o.alpha <= 1, o.id).toBe(true);
               if (o.layer === 'shadow') {
-                expect(byId.get(o.id)!.silhouette, `${o.id} shadow requires silhouette`).toBe(true);
+                expect(byId.get(o.id)?.silhouette, `${o.id} shadow requires silhouette`).toBe(true);
+              }
+              if (o.dir16Base) {
+                for (let d = 0; d < 16; d++) {
+                  expect(byId.has(`${o.dir16Base}_d${String(d).padStart(2, '0')}`), `${o.dir16Base} d${d}`).toBe(true);
+                }
+              }
+              if (o.dir8Base) {
+                for (let d = 0; d < 8; d++) {
+                  expect(byId.has(`${o.dir8Base}_d${String(d).padStart(2, '0')}`), `${o.dir8Base} d${d}`).toBe(true);
+                }
               }
               seenFamilies.add(o.id.replace(/_\d+$/, ''));
             }
@@ -534,13 +595,13 @@ describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, lumi
     });
   }
 
-  it('cross-boss gates: distinct fracture slopes, unique damage stamp pixel counts, S9 pod-wreck tracking & stateless S10 overlay', () => {
+  it('cross-boss gates: distinct fracture slopes, unique damage counts, S9 carriage-wreck tracking & S10 3-form isolation + stateless purity', () => {
     expect(new Set(CASES.map((c) => c.fractureSlope)).size).toBe(4);
     expect(dmgCountsByTier[1].size, 'unique dmg_1 px counts across S7-S10').toBe(4);
     expect(dmgCountsByTier[2].size, 'unique dmg_2 px counts across S7-S10').toBe(4);
     expect(dmgCountsByTier[3].size, 'unique dmg_3 px counts across S7-S10').toBe(4);
 
-    // S9 sliding pod wreck fire tracks last-live pod X from ctx.partInfo (never snaps back from -52 to -44).
+    // S9 Gatekeeper side-trench carriage wreck tracks last-live offset from lastPartOffset (never snaps back to fallback).
     const s9Out: BossOverlaySprite[] = [];
     BOSS_S9_VISUAL_SPEC.overlay!({
       time: 40,
@@ -551,12 +612,29 @@ describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, lumi
       wreckAge: -1,
       x: 135,
       y: 96,
-      partAlive: (id) => id !== 'boss_s9_aegis_monolith_pod_l',
-      partInfo: (id) => (id === 'boss_s9_aegis_monolith_pod_l' ? { dx: -52, dy: 14, hpFrac: 0 } : null),
+      partAlive: (id) => id !== 'boss_s9_carriage_l',
+      lastPartOffset: (id) => (id === 'boss_s9_carriage_l' ? [-86, 48] : null),
     }, s9Out);
-    expect(s9Out.some((o) => o.id.startsWith('v8b_s9_blaze_') && o.x === -52 && o.y === 14)).toBe(true);
+    expect(s9Out.some((o) => o.id === 'v8b_s9_rail_carriage_wreck' && o.x === -86 && o.y === 48)).toBe(true);
 
-    // Zero generic machineOverlay references across all 4 boss rig files, and zero module-level mutable state in S10.
+    // S10 3-form isolation: Form 1 emits zero Form 0 dreadnought / Form 2 ace sprites; Form 2 emits zero Form 0/1 hull sprites.
+    const f1Out: BossOverlaySprite[] = [];
+    v8S10Overlay({
+      time: 120.5, tick: 120, phaseIndex: 1, formIndex: 1, scarTier: 1, entryTicksLeft: 0, wreckAge: -1, x: 135,
+      partAlive: (id) => id === 'boss_s10_aegis_core' || id.startsWith('boss_s10_prism_'),
+    }, f1Out);
+    expect(f1Out.some((o) => o.id.startsWith('v8b_s10_aegis_core_shell_'))).toBe(true);
+    expect(f1Out.some((o) => o.id.startsWith('v8b_s10_dread_') || o.id.startsWith('v8b_s10_ace_'))).toBe(false);
+
+    const f2Out: BossOverlaySprite[] = [];
+    v8S10Overlay({
+      time: 240.5, tick: 240, phaseIndex: 2, formIndex: 2, scarTier: 2, entryTicksLeft: 0, wreckAge: -1, x: 135,
+      partAlive: (id) => id === 'boss_s10_sovereign_ace' || id.startsWith('boss_s10_ace_fin_'),
+    }, f2Out);
+    expect(f2Out.some((o) => o.id.startsWith('v8b_s10_ace_d'))).toBe(true);
+    expect(f2Out.some((o) => o.id.startsWith('v8b_s10_dread_') || o.id.startsWith('v8b_s10_aegis_core_'))).toBe(false);
+
+    // Zero generic machineOverlay references and zero module-level mutable state across all 4 boss rig files.
     for (const file of ['s7MagmaBehemoth.ts', 's8StormKraken.ts', 's9AegisMonolith.ts', 's10CrimsonSovereign.ts']) {
       const src = readFileSync(resolve(ROOT, 'src/render/bossVisualsCore', file), 'utf8');
       expect(src, `${file} must not use generic machineOverlay`).not.toContain('machineOverlay');
@@ -565,10 +643,10 @@ describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, lumi
 
     // Interleaved multi-instance determinism test for v8S10Overlay (stateless purity check).
     const stateA: BossOverlayState = {
-      time: 120.5, tick: 120, phaseIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135, partAlive: () => true,
+      time: 120.5, tick: 120, phaseIndex: 0, formIndex: 0, scarTier: 0, entryTicksLeft: 0, wreckAge: -1, x: 135, partAlive: () => true,
     };
     const stateB: BossOverlayState = {
-      time: 540.5, tick: 540, phaseIndex: 2, scarTier: 3, entryTicksLeft: 0, wreckAge: -1, x: 135, partAlive: () => true,
+      time: 540.5, tick: 540, phaseIndex: 2, formIndex: 2, scarTier: 3, entryTicksLeft: 0, wreckAge: -1, x: 135, partAlive: () => true,
     };
     const a1: BossOverlaySprite[] = [], a2: BossOverlaySprite[] = [], b1: BossOverlaySprite[] = [];
     v8S10Overlay(stateA, a1);
@@ -577,7 +655,7 @@ describe('Core Sectors 7–10 Track L Boss Packs — full art-bible parity, lumi
     expect(a2).toEqual(a1);
   });
 
-  it('S7-S10 tactical dossiers match exact S1-S6 frame palette, inset margins, <=16 colors, S10 gold <=20% & canonical labels', () => {
+  it('S7-S10 tactical dossiers match exact S1-S6 frame palette, inset margins, <=16 colors, S10 gold <=20% & canonical Wave 2 labels', () => {
     const manifest = JSON.parse(readFileSync(resolve(ROOT, 'assets/ui/bosses/dossiers.manifest.json'), 'utf8')) as {
       dossiers: Array<{ bossId: string; name: string; uniqueColors: number; orphans: number }>;
     };

@@ -1,29 +1,40 @@
 /**
- * Fire Sharker v0.7 — Pacing, Density, HP Scaling & Elite Mini-Boss Invariants (S1–S6).
+ * Fire Sharker v0.7 — Pacing, Density, HP Scaling & Elite Mini-Boss Invariants (S1–S10).
  *
  * Verifies:
- *  1. Fixed segment durations: S1 = 4,200t (70s), S2–S4 = 5,040t (84s), S5 = 5,280t (88s), S6 = 5,400t (90s).
+ *  1. Fixed segment durations: S1 = 4,200t (70s), S2–S4 = 5,040t (84s), S5 = 5,280t (88s), S6–S10 = 5,400t (90s).
  *  2. Elastic transits upgraded to 3 fillerSubWaves + 1 finalSubWave (all air-only).
  *  3. Zero empty tails: Solo T0 inter-spawn gap <= 120t, tail <= 120t (<= 135t if isBreatherTail),
  *     and first fixed spawn after every elastic transit <= 45t.
- *  4. Monotonic stage enemy density S1 < S2 < S3 < S4 < S5 < S6 (~185 -> ~225).
- *  5. Combat HP scaling 0.6 / 0.8 / 1.1 / 1.4 / 1.7 / 1.95x (v0.9 e3 re-curve) with strict 10_000 exemption on
- *     enemy_retrofit_zeppelin, P-carriers, and supply caches.
+ *  4. Monotonic stage enemy density S1 < S2 < ... < S10 (~189 -> ~253).
+ *  5. Combat HP scaling 0.5 / 0.65 / 0.8 / 0.95 / 1.1 / 1.25x (balance-v5) + the plateau-aware Core V2 steps
+ *     1.28 / 1.31 / 1.34 / 1.38x on S7–S10, with strict 10_000 exemption on enemy_retrofit_zeppelin, P-carriers,
+ *     and supply caches.
  *  6. 4–6 P drops per sector (stage + boss Ph2 recovery; S1/S2 carry 6 so the par Lv 4 / Lv 5 arrival is reachable).
- *  7. 6 Elite Mini-Bosses (1/sector, isMiniBoss: true, emits miniboss_warning, 1.25x radius,
+ *  7. Elite Mini-Bosses (1 per sector, 2 on the S10 finale; isMiniBoss: true, emits miniboss_warning, 1.25x radius,
  *     'large' explosion, par TTK <= 12s).
  *  8. Live mastered Lv 6 Beam & Spread check: 0 stretches >= 180t with 0 visible enemies
- *     and pre-boss dead air under the per-sector cap (11% on S4–S6; S1–S3 re-based for the v0.9 e3 HP re-curve).
+ *     and pre-boss dead air under the per-sector cap (12% on S5–S10; S1–S4 re-based for the balance-v5 HP re-curve).
+ *  9. Core V2 (D-079 / D-082) S7–S9 bespoke stage identities: exclusive NB3 rosters (>= 65% of solo T0 spawns, never
+ *     recycled into another S1–S9 stage), signature stage hazards and death triggers never shared between sectors,
+ *     a bespoke mid-boss each, zero Aegis Ace filler, and clean 5,400t arcs with distinct rhythms.
  */
 import { describe, expect, it } from 'vitest';
 import { BOSSES } from '@content/bosses';
 import { ENEMIES } from '@content/enemies';
+import { CORE_S7_ENEMIES } from '@content/enemies/coreS7';
+import { CORE_S8_ENEMIES } from '@content/enemies/coreS8';
+import { CORE_S9_ENEMIES } from '@content/enemies/coreS9';
 import { CONTENT_REGISTRY } from '@content/registry';
 import {
   getWeaponTier,
+  type BossId,
+  type EnemyId,
+  type OnDeathTriggerKind,
   type SectorDef,
   type SectorId,
   type SpawnEventDef,
+  type StageHazardEventKind,
   type WeaponLevel,
 } from '@content/types';
 import { PLAYFIELD_H_FX, PLAYFIELD_W_FX, TICK_HZ } from '@sim/constants';
@@ -162,7 +173,7 @@ function countStageAndBossPowerDrops(sector: SectorDef): { stage: number; total:
   return { stage, total: stage + bossP };
 }
 
-describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S6)', () => {
+describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S10)', () => {
   it('enforces +40% fixed durations, 3 elastic filler waves, zero empty tails (<= 120t / <= 135t breather) and post-elastic start <= 45t', () => {
     for (const sector of SECTORS) {
       let fixedSum = 0;
@@ -211,7 +222,7 @@ describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
     }
   });
 
-  it('enforces monotonic stage enemy density S1 < S2 < S3 < S4 < S5 < S6 (~185 -> ~225) and 4–6 P drops per sector', () => {
+  it('enforces monotonic stage enemy density S1 < S2 < ... < S10 (~189 -> ~253) and 4–6 P drops per sector', () => {
     const counts = SECTORS.map((s) => expectedSoloT0StageEnemies(s));
     expect(counts[0]!, `S1 count=${counts[0]}`).toBeGreaterThanOrEqual(170);
     expect(counts[0]!, `S1 count=${counts[0]}`).toBeLessThanOrEqual(200);
@@ -231,7 +242,7 @@ describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
     }
   });
 
-  it('applies exact S1–S6 combat HP scaling (0.5..1.25x, balance-v5) while strictly exempting Zeppelins, P-carriers & supply caches', () => {
+  it('applies exact S1–S10 combat HP scaling (0.5..1.38x, balance-v5 + the Core V2 Act IV–V steps) while strictly exempting Zeppelins, P-carriers & supply caches', () => {
     for (const sector of SECTORS) {
       const expectedScale = EXPECTED_COMBAT_HP_SCALE[sector.id];
       for (const seg of sector.segments) {
@@ -302,7 +313,166 @@ describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
   });
 });
 
-describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches (S1–S6)', () => {
+/* ------------------------------------------------------------------ */
+/* Core V2 (D-079 / D-082): S7–S9 bespoke stage identities             */
+/* ------------------------------------------------------------------ */
+
+const CORE_V2_SECTOR_IDS = ['sec_7_volcanic_caldera', 'sec_8_tempest_trench', 'sec_9_iron_bastion'] as const;
+type CoreV2SectorId = (typeof CORE_V2_SECTOR_IDS)[number];
+
+/**
+ * Lower bound of D-079 / Core V2 §1 (`65–75%` exclusive spawns). Only the floor is gated: the shipped S7 / S9 stages
+ * run ~96% bespoke.
+ */
+const CORE_V2_MIN_EXCLUSIVE_SPAWN_SHARE = 0.65;
+
+/**
+ * The bespoke NB3 roster each Wave 2 sector authored (`src/content/enemies/coreS{7,8,9}.ts`). Every id must spawn in its
+ * own stage and in no other S1–S9 stage: S7–S9 are mechanically distinct stages, not recycled S1–S6 clocks.
+ */
+const CORE_V2_BESPOKE_ROSTERS: Readonly<Record<CoreV2SectorId, readonly EnemyId[]>> = {
+  sec_7_volcanic_caldera: Object.values(CORE_S7_ENEMIES).map((def) => def.id),
+  sec_8_tempest_trench: Object.values(CORE_S8_ENEMIES).map((def) => def.id),
+  sec_9_iron_bastion: Object.values(CORE_S9_ENEMIES).map((def) => def.id),
+};
+
+/** The signature interactive hazard of each stage (Core V2 §5: Magma Fissures / Squall Bands + Dead-Calm Eye / Blast-Doors). */
+const CORE_V2_SIGNATURE_HAZARDS: Readonly<Record<CoreV2SectorId, readonly StageHazardEventKind[]>> = {
+  sec_7_volcanic_caldera: ['slag_jet'],
+  sec_8_tempest_trench: ['wind', 'vortex_field'],
+  sec_9_iron_bastion: ['solid_wall'],
+};
+
+/** Every enemy id a sector's stage can spawn: fixed sets plus every elastic variant, at any Threat / co-op gate. */
+function stageEnemyIds(sector: SectorDef): ReadonlySet<EnemyId> {
+  const ids = new Set<EnemyId>();
+  for (const seg of sector.segments) {
+    if (seg.kind === 'fixed_set_piece') {
+      for (const ev of seg.events) ids.add(ev.enemyId);
+    } else if (seg.kind === 'elastic_transit') {
+      for (const sw of [...seg.fillerSubWaves, seg.finalSubWave]) {
+        for (const v of sw.variants) for (const ev of v.events) ids.add(ev.enemyId);
+      }
+    }
+  }
+  return ids;
+}
+
+/** Enemy ids a boss spawns across its phases and enrage phases. */
+function bossSpawnEnemyIds(bossId: BossId | null): readonly EnemyId[] {
+  if (bossId === null) return [];
+  return [...BOSSES[bossId].phases, ...(BOSSES[bossId].enragePhases ?? [])].flatMap((phase) => phase.spawnEvents.map((ev) => ev.enemyId));
+}
+
+/** Expected solo Threat-0 spawn count per enemy id (elastic variants weighed by `weight`): the density denominator. */
+function expectedSoloT0SpawnsById(sector: SectorDef): ReadonlyMap<EnemyId, number> {
+  const byId = new Map<EnemyId, number>();
+  const add = (ev: SpawnEventDef, n: number): void => {
+    byId.set(ev.enemyId, (byId.get(ev.enemyId) ?? 0) + n);
+  };
+  for (const seg of sector.segments) {
+    if (seg.kind === 'fixed_set_piece') {
+      for (const ev of seg.events) if (isSoloT0(ev)) add(ev, ev.count);
+    } else if (seg.kind === 'elastic_transit') {
+      for (const sw of [...seg.fillerSubWaves, seg.finalSubWave]) {
+        const wSum = sw.variants.reduce((sum, v) => sum + v.weight, 0);
+        if (wSum === 0) continue;
+        for (const v of sw.variants) for (const ev of v.events) if (isSoloT0(ev)) add(ev, (ev.count * v.weight) / wSum);
+      }
+    }
+  }
+  return byId;
+}
+
+/** Stage hazard kinds the sector's fixed segments schedule (`hazardEvents`). */
+function stageHazardKinds(sector: SectorDef): ReadonlySet<StageHazardEventKind> {
+  return new Set(
+    sector.segments.flatMap((seg) => (seg.kind === 'fixed_set_piece' ? (seg.hazardEvents ?? []).map((hazard) => hazard.kind) : [])),
+  );
+}
+
+/** `onDeathTrigger` kinds of the destructible set-pieces the sector's stage spawns. */
+function stageDeathTriggerKinds(sector: SectorDef): ReadonlySet<OnDeathTriggerKind> {
+  const kinds = new Set<OnDeathTriggerKind>();
+  for (const id of stageEnemyIds(sector)) {
+    const trigger = ENEMIES[id].onDeathTrigger;
+    if (trigger !== undefined) kinds.add(trigger);
+  }
+  return kinds;
+}
+
+/** Every kind two different sets share (empty = pairwise disjoint). */
+function sharedKinds(sets: readonly (ReadonlySet<string>)[]): string[] {
+  return sets.flatMap((a, i) => sets.flatMap((b, j) => (j <= i ? [] : [...a].filter((kind) => b.has(kind)))));
+}
+
+describe('Core V2 (D-079 / D-082) — S7–S9 bespoke stage identities', () => {
+  // S10's stage script is rebuilt in Wave 2B, so it never gates S7–S9 exclusivity (neither the stub nor the incoming script).
+  const peers: readonly (readonly [SectorDef, ReadonlySet<EnemyId>])[] = SECTORS.filter((sector) => sector.id !== 'sec_10_apex_overlord').map(
+    (sector) => [sector, stageEnemyIds(sector)] as const,
+  );
+
+  it('keeps every bespoke roster exclusive to its own stage (never recycled into another S1–S9 stage) and >= 65% of its solo T0 spawns', () => {
+    for (const sectorId of CORE_V2_SECTOR_IDS) {
+      const roster = CORE_V2_BESPOKE_ROSTERS[sectorId];
+      const spawned = stageEnemyIds(CONTENT_REGISTRY.sectors[sectorId]);
+      let total = 0;
+      let bespoke = 0;
+      for (const [id, n] of expectedSoloT0SpawnsById(CONTENT_REGISTRY.sectors[sectorId])) {
+        total += n;
+        if (roster.includes(id)) bespoke += n;
+      }
+      for (const id of roster) {
+        expect(spawned.has(id), `${sectorId} must field its bespoke ${id}`).toBe(true);
+        for (const [peer, peerIds] of peers) {
+          if (peer.id === sectorId) continue;
+          expect(peerIds.has(id), `${id} is exclusive to ${sectorId} but ${peer.id} spawns it`).toBe(false);
+        }
+      }
+      expect(bespoke / total, `${sectorId} bespoke share of its solo T0 spawns`).toBeGreaterThanOrEqual(CORE_V2_MIN_EXCLUSIVE_SPAWN_SHARE);
+    }
+  });
+
+  it('gives S7–S9 distinct stage mechanics: each authors its signature hazard and its own death trigger, and no kind is shared', () => {
+    const hazardKinds = CORE_V2_SECTOR_IDS.map((sectorId) => stageHazardKinds(CONTENT_REGISTRY.sectors[sectorId]));
+    const triggerKinds = CORE_V2_SECTOR_IDS.map((sectorId) => stageDeathTriggerKinds(CONTENT_REGISTRY.sectors[sectorId]));
+    CORE_V2_SECTOR_IDS.forEach((sectorId, i) => {
+      for (const kind of CORE_V2_SIGNATURE_HAZARDS[sectorId]) {
+        expect(hazardKinds[i]!.has(kind), `${sectorId} authors its signature ${kind} hazard`).toBe(true);
+      }
+      expect(triggerKinds[i]!.size, `${sectorId} destructible onDeathTrigger set-pieces`).toBeGreaterThan(0);
+    });
+    expect(sharedKinds(hazardKinds), 'S7–S9 stage hazard kinds').toEqual([]);
+    expect(sharedKinds(triggerKinds), 'S7–S9 onDeathTrigger kinds').toEqual([]);
+  });
+
+  it('fields one bespoke mid-boss per sector and zero `enemy_aegis_ace` filler across the S7–S9 stages and boss phases', () => {
+    for (const sectorId of CORE_V2_SECTOR_IDS) {
+      const sector = CONTENT_REGISTRY.sectors[sectorId];
+      const miniBosses = sector.segments.flatMap((seg) =>
+        seg.kind === 'fixed_set_piece' ? seg.events.filter((ev) => ev.isMiniBoss === true).map((ev) => ev.enemyId) : [],
+      );
+      expect(miniBosses, `${sectorId} bespoke mid-boss`).toHaveLength(1);
+      expect(CORE_V2_BESPOKE_ROSTERS[sectorId].includes(miniBosses[0]!), `${sectorId} mid-boss ${miniBosses[0]} is bespoke`).toBe(true);
+
+      const aces = [...stageEnemyIds(sector), ...bossSpawnEnemyIds(sector.bossId)].filter((id) => id === 'enemy_aegis_ace');
+      expect(aces, `${sectorId} recycles no Aegis Ace filler`).toEqual([]);
+    }
+  });
+
+  it('keeps the S7–S9 durations clean: four fixed acts totalling 5,400t (90 s) each, with pairwise-distinct rhythmic arcs', () => {
+    const arcs = CORE_V2_SECTOR_IDS.map((sectorId) =>
+      CONTENT_REGISTRY.sectors[sectorId].segments.flatMap((seg) => (seg.kind === 'fixed_set_piece' ? [seg.durationTicks] : [])),
+    );
+    arcs.forEach((arc, i) => {
+      expect(arc, `${CORE_V2_SECTOR_IDS[i]} fixed acts`).toHaveLength(4);
+      expect(arc.reduce((sum, ticks) => sum + ticks, 0), `${CORE_V2_SECTOR_IDS[i]} fixed total`).toBe(5_400);
+    });
+    expect(new Set(arcs.map((arc) => arc.join('+'))).size, 'S7–S9 rhythmic arcs').toBe(CORE_V2_SECTOR_IDS.length);
+  });
+});
+
+describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches (S1–S10)', () => {
   // v0.8 R2.1 (SIM_R2_AUDIT P1-1): gate the worst case across 8 fixed seeds per (weapon, sector) cell
   // so elastic variant rolls cannot hide dead-air regressions behind a single seed. Bounds stay unchanged.
   const PACING_SEED_OFFSETS = [0, 1, 2, 3, 4, 5, 6, 7] as const;
@@ -356,7 +526,7 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
 
           for (let t = 0; t < 12_000; t++) {
             if (world.phase === 'RefitOffer' && world.refitOffer.active) {
-              // S1–S6 single-sector sorties never open a bay before the boss; guard anyway.
+              // S1–S10 single-sector sorties never open a bay before the boss; guard anyway.
               if (pickRefitOfferForBot(world, CONTENT_REGISTRY).length === 0) break;
               continue;
             }

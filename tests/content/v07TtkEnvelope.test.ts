@@ -2,10 +2,11 @@
  * Fire Sharker v0.7 — Phase 4D LOCKED Analytic TTK Gate (IMPLEMENTATION_PLAN_V0.7.md §2.4, §5.11).
  *
  * Upgrades the Phase 0A characterization into the locked balance gate on `v07/p4-balance`:
- *   - 240 Core Refit cells (S1–S6 × 5 weapons × solo/2P × T0/T5 × min/peak) + 60 Core Arcade Pure T5 cells,
+ *   - 400 Core Refit cells (S1–S10 × 5 weapons × solo/2P × T0/T5 × min/peak) + 100 Core Arcade Pure T5 cells,
  *   - 360 Classic Refit cells (C2–C10 × 5 weapons × solo/2P × T0/T5 × min/peak) + 180 Classic Arcade Pure T5 cells,
  *   every one strictly inside `(12, 70) s` (D-076; v0.9 c1/g1: the 60 Classic C10 finale cells inside `(12, 110) s`, owner
- *   call) with the frozen §2.4 formula, the authored `bossHpMultBps`, the recast Threat Ranks, and stage-exact `K_min`
+ *   call; Core V2 D-082: the 50 Core S10 3-Form Crimson Sovereign finale cells share that `(12, 110) s` ceiling) with the
+ *   frozen §2.4 formula, the authored `bossHpMultBps`, the recast Threat Ranks, and stage-exact `K_min`
  *   from the real 45-card `bossFloorDeltaBps` sums and `K_peak` from the `bossPeakDeltaBps` sums (Overhauls v3).
  *
  * Cell definitions (Phase 4A / 4B balance contract):
@@ -378,12 +379,16 @@ const strictlyInBand = (ttkSec: number): boolean => ttkSec > V07_TTK_BAND_SEC.mi
  * Fire Shark ~65 s), not by the analytic band, so its 60 cells get their own ceiling. v0.9 g1: the quad turret moved off the
  * core's column (live fights ×0.84 for Fire Shark, ×0.42 for Lancer at equal HP), so HP rose 22_300 → 26_700 and the ceiling
  * 90 → 110 s: strictly inside (12, 110) s (measured max 105.68 s, classic_s10 Wasp solo T5 Arcade Pure; was 88.27 s).
- * The analytic model has no geometry, so it cannot see the quad move. Every other cell keeps the (12, 70) s band.
+ * The analytic model has no geometry, so it cannot see the quad move.
+ * Core V2 D-082: Core S10's 3-Form Crimson Sovereign finale shares that `(12, 110) s` ceiling (owner call: sized by live fight
+ * length like Classic S10), so its 50 cells keep the 12 s floor and get the 110 s ceiling. Every other cell keeps the (12, 70) s band.
  */
-const C10_FINALE_ANALYTIC_MAX_SEC = 110;
+const FINALE_ANALYTIC_MAX_SEC = 110;
 const isC10Finale = (cell: GateCell): boolean => cell.label.startsWith('classic_s10 ');
+const isCoreS10Finale = (cell: GateCell): boolean => cell.label.startsWith('sec_10_apex_overlord ');
+const isFinale = (cell: GateCell): boolean => isC10Finale(cell) || isCoreS10Finale(cell);
 const cellInBand = (cell: GateCell): boolean =>
-  isC10Finale(cell) ? cell.ttkSec > V07_TTK_BAND_SEC.min && cell.ttkSec < C10_FINALE_ANALYTIC_MAX_SEC : strictlyInBand(cell.ttkSec);
+  isFinale(cell) ? cell.ttkSec > V07_TTK_BAND_SEC.min && cell.ttkSec < FINALE_ANALYTIC_MAX_SEC : strictlyInBand(cell.ttkSec);
 const select = (campaign: Campaign, kinds: readonly GateKind[]): readonly GateCell[] => GATE.filter((c) => c.campaign === campaign && kinds.includes(c.kind));
 const effectiveRefitHp = (stage: SectorBossCell): number => (bossSoloEffectiveHp(stage.bossId) * stage.bossHpMultBps) / BPS_ONE;
 
@@ -443,7 +448,7 @@ describe('v0.7 Phase 4D — LOCKED balance constants (Threat 5 <= 1.15x, Arcade 
   });
 });
 
-describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside (12, 70) s (Classic C10 finale: (12, 110) s, D-076)', () => {
+describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside (12, 70) s (Classic C10 & Core S10 finales: (12, 110) s, D-076 / D-082)', () => {
   it('covers 400 Core Refit + 100 Core Arcade Pure T5 + 360 Classic Refit + 180 Classic Arcade Pure T5 = 1040 cells', () => {
     expect(select('core', ['refit_min', 'refit_peak'])).toHaveLength(400);
     expect(select('core', ['pure_par', 'pure_lv6'])).toHaveLength(100);
@@ -458,7 +463,7 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     ['Core Arcade Pure T5 (100)', 'core', ['pure_par']],
     ['Classic Refit (360)', 'classic', ['refit_min', 'refit_peak']],
     ['Classic Arcade Pure T5 (180)', 'classic', ['pure_par', 'pure_lv6']],
-  ] as const)('%s: every cell strictly inside (12, 70) s (C10 finale (12, 110) s)', (_label, campaign, kinds) => {
+  ] as const)('%s: every cell strictly inside (12, 70) s (Classic C10 & Core S10 finales (12, 110) s)', (_label, campaign, kinds) => {
     const cells = select(campaign, kinds);
     expect(cells.length).toBeGreaterThan(0);
     for (const cell of cells) {
@@ -467,8 +472,8 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     }
   });
 
-  it('pins the locked envelope extremes (Core 23.48–68.17 s, Classic C2–C9 12.06–69.87 s, C10 finale max 105.68 s)', () => {
-    const extremes = (campaign: Campaign, cells: readonly GateCell[] = GATE.filter((c) => !isC10Finale(c))): readonly [GateCell, GateCell] => {
+  it('pins the locked envelope extremes (Core S1–S9 25.14–67.00 s, Classic C2–C9 12.06–69.87 s, C10 finale max 105.68 s; Core S10 finale band-only)', () => {
+    const extremes = (campaign: Campaign, cells: readonly GateCell[] = GATE.filter((c) => !isFinale(c))): readonly [GateCell, GateCell] => {
       const sorted = [...cells.filter((c) => c.campaign === campaign)].sort((a, b) => a.ttkSec - b.ttkSec);
       return [sorted[0]!, sorted[sorted.length - 1]!];
     };
@@ -476,8 +481,9 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     // Overhauls v3 W8b: Shrike 2P peak K 1.56 at S5 (was 33.45, Shrike peak K 1.26); Torch solo T5 floor K 0.94 at S6 (was 68.17).
     // Overhauls v4 W10: no floor under 1.00×, so the max is the Wasp Arcade Pure cell again (Torch was 68.96).
     // balance-v5: Shrike ×1.15 makes its 2P peak at S5 faster (was 27.01).
+    // Core V2 D-082: Core S10 moved to the finale band, so the S1–S9 max is the S9 Wasp Arcade Pure cell (was 68.61 at S10).
     expect(coreMin.ttkSec, coreMin.label).toBeCloseTo(25.14, 2);
-    expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(68.61, 2);
+    expect(coreMax.ttkSec, coreMax.label).toBeCloseTo(67.0, 2);
     const [classicMin, classicMax] = extremes('classic');
     // Overhauls v3 W8b: Shrike 2P peak K 1.15 at C2 (was 15.05); the max stays the Wasp at C7 (its floors sit at K 1.15).
     // balance-v5: Shrike ×1.15 (was 13.87). ×1.15 is the most the 12 s floor allows here with u_w = 0.31.
@@ -489,6 +495,11 @@ describe('v0.7 Phase 4D — LOCKED analytic TTK gate: every cell strictly inside
     // Overhauls v3 W8b: Torch solo T5 floor K 0.94 (was 105.68, Wasp Arcade Pure; v0.9 g1: was 88.27 at HP 22_300).
     // Overhauls v4 W10: Torch floors rise to ≥ 1.00×, so the max is the Wasp Arcade Pure cell again (was 106.91).
     expect(finaleMax.ttkSec, finaleMax.label).toBeCloseTo(105.68, 2);
+    // Core S10 finale: only the D-082 band is pinned. Its 3-form rebuild (Wave 2B) may re-pool the HP, and the ceiling is sized
+    // by live fight length, which this analytic model cannot see.
+    const coreFinale = GATE.filter(isCoreS10Finale);
+    expect(coreFinale).toHaveLength(50);
+    for (const cell of coreFinale) expect(cellInBand(cell), `${cell.label} = ${cell.ttkSec.toFixed(2)} s`).toBe(true);
   });
 
   it('band ordering: K_peak never slower than K_min, 2P never slower than solo, T5 never faster than T0', () => {

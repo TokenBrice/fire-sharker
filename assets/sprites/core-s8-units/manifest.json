@@ -75,7 +75,8 @@
     "s8",
     "sub",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_abyssal_sub"
   },
   {
    "id": "v8u_s8_arc_link_pylon",
@@ -129,7 +130,8 @@
     "s8",
     "arc_link",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_arc_link_pylon"
   },
   {
    "id": "v8u_s8_squall_vortex_pod",
@@ -245,7 +247,8 @@
     "s8",
     "vortex",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_squall_vortex_pod"
   },
   {
    "id": "v8u_s8_aegis_rig_projector",
@@ -299,7 +302,8 @@
     "s8",
     "projector",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_aegis_rig_projector"
   },
   {
    "id": "v8u_s8_storm_buoy",
@@ -415,7 +419,8 @@
     "s8",
     "buoy",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_storm_buoy"
   },
   {
    "id": "v8u_s8_hydro_carrier",
@@ -472,7 +477,8 @@
     "midboss",
     "carrier",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_hydro_carrier"
   },
   {
    "id": "v8u_s8_storm_skiff",
@@ -565,7 +571,8 @@
     "s8",
     "skiff",
     "wreck"
-   ]
+   ],
+   "wreckOf": "enemy_storm_skiff"
   }
  ]
 }

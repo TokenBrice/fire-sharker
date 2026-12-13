@@ -669,37 +669,37 @@ const SPRITE_DEFS = [
   { id: 'v8u_s10_royal_guard_bm1', w: 32, h: 30, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'royal_guard', 'bank'], extra: { bank: -1 } },
   { id: 'v8u_s10_royal_guard_bp1', w: 32, h: 30, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'royal_guard', 'bank'], extra: { bank: 1 } },
   { id: 'v8u_s10_royal_guard_dash', w: 32, h: 30, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'royal_guard', 'dash'] },
-  { id: 'v8u_s10_royal_guard_wreck', w: 32, h: 30, layer: 'L3_AirUnits', silhouette: false, tags: ['s10', 'air', 'royal_guard', 'wreck'] },
+  { id: 'v8u_s10_royal_guard_wreck', w: 32, h: 30, layer: 'L3_AirUnits', silhouette: false, wreckOf: 'enemy_sovereign_royal_guard', tags: ['s10', 'air', 'royal_guard', 'wreck'] },
 
   // 2. Prism Relay (26x26, 4-frame crystal spin + wreck)
   { id: 'v8u_s10_prism_relay_0', w: 26, h: 26, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'prism_relay'], extra: { frame: 0, frames: 4 } },
   { id: 'v8u_s10_prism_relay_1', w: 26, h: 26, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'prism_relay'], extra: { frame: 1, frames: 4 } },
   { id: 'v8u_s10_prism_relay_2', w: 26, h: 26, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'prism_relay'], extra: { frame: 2, frames: 4 } },
   { id: 'v8u_s10_prism_relay_3', w: 26, h: 26, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'prism_relay'], extra: { frame: 3, frames: 4 } },
-  { id: 'v8u_s10_prism_relay_wreck', w: 26, h: 26, layer: 'L3_AirUnits', silhouette: false, tags: ['s10', 'air', 'prism_relay', 'wreck'] },
+  { id: 'v8u_s10_prism_relay_wreck', w: 26, h: 26, layer: 'L3_AirUnits', silhouette: false, wreckOf: 'enemy_sovereign_prism_relay', tags: ['s10', 'air', 'prism_relay', 'wreck'] },
 
   // 3. Catapult Silo (42x36, closed / open / wreck)
   { id: 'v8u_s10_catapult_silo_closed', w: 42, h: 36, layer: 'L2_GroundUnits', silhouette: true, tags: ['s10', 'ground', 'catapult_silo', 'closed'] },
   { id: 'v8u_s10_catapult_silo_open', w: 42, h: 36, layer: 'L2_GroundUnits', silhouette: true, tags: ['s10', 'ground', 'catapult_silo', 'open'] },
-  { id: 'v8u_s10_catapult_silo_wreck', w: 42, h: 36, layer: 'L2_GroundUnits', silhouette: false, tags: ['s10', 'ground', 'catapult_silo', 'wreck'] },
+  { id: 'v8u_s10_catapult_silo_wreck', w: 42, h: 36, layer: 'L2_GroundUnits', silhouette: false, wreckOf: 'enemy_sovereign_catapult_silo', tags: ['s10', 'ground', 'catapult_silo', 'wreck'] },
 
   // 4. Aegis Warden + detached Warden Orbital Shield (46x40 & 18x24 + wrecks)
   { id: 'v8u_s10_aegis_warden', w: 46, h: 40, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'aegis_warden'] },
-  { id: 'v8u_s10_aegis_warden_wreck', w: 46, h: 40, layer: 'L3_AirUnits', silhouette: false, tags: ['s10', 'air', 'aegis_warden', 'wreck'] },
+  { id: 'v8u_s10_aegis_warden_wreck', w: 46, h: 40, layer: 'L3_AirUnits', silhouette: false, wreckOf: 'enemy_sovereign_aegis_warden', tags: ['s10', 'air', 'aegis_warden', 'wreck'] },
   { id: 'v8u_s10_warden_shield', w: 18, h: 24, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'warden_shield'] },
-  { id: 'v8u_s10_warden_shield_wreck', w: 18, h: 24, layer: 'L3_AirUnits', silhouette: false, tags: ['s10', 'air', 'warden_shield', 'wreck'] },
+  { id: 'v8u_s10_warden_shield_wreck', w: 18, h: 24, layer: 'L3_AirUnits', silhouette: false, wreckOf: 'enemy_sovereign_warden_shield', tags: ['s10', 'air', 'warden_shield', 'wreck'] },
 
   // 5. Mid-Boss: The Crimson Triarchy (36x34, 3-bank + binder crest + wreck)
   { id: 'v8u_s10_triarchy_ace_b0', w: 36, h: 34, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'midboss', 'triarchy_ace', 'bank'], extra: { bank: 0 } },
   { id: 'v8u_s10_triarchy_ace_bm1', w: 36, h: 34, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'midboss', 'triarchy_ace', 'bank'], extra: { bank: -1 } },
   { id: 'v8u_s10_triarchy_ace_bp1', w: 36, h: 34, layer: 'L3_AirUnits', silhouette: true, tags: ['s10', 'air', 'midboss', 'triarchy_ace', 'bank'], extra: { bank: 1 } },
   { id: 'v8u_s10_triarchy_ace_binder_crest', w: 36, h: 34, layer: 'L3_AirUnits', silhouette: false, tags: ['s10', 'air', 'midboss', 'triarchy_ace', 'fx'] },
-  { id: 'v8u_s10_triarchy_ace_wreck', w: 36, h: 34, layer: 'L3_AirUnits', silhouette: false, tags: ['s10', 'air', 'midboss', 'triarchy_ace', 'wreck'] },
+  { id: 'v8u_s10_triarchy_ace_wreck', w: 36, h: 34, layer: 'L3_AirUnits', silhouette: false, wreckOf: 'enemy_triarchy_ace', tags: ['s10', 'air', 'midboss', 'triarchy_ace', 'wreck'] },
 
   // 6. Mid-Boss / Deck Hardware: Deck Supercannon (52x42, closed / open / wreck)
   { id: 'v8u_s10_deck_supercannon_closed', w: 52, h: 42, layer: 'L2_GroundUnits', silhouette: true, tags: ['s10', 'ground', 'deck_supercannon', 'closed'] },
   { id: 'v8u_s10_deck_supercannon_open', w: 52, h: 42, layer: 'L2_GroundUnits', silhouette: true, tags: ['s10', 'ground', 'deck_supercannon', 'open'] },
-  { id: 'v8u_s10_deck_supercannon_wreck', w: 52, h: 42, layer: 'L2_GroundUnits', silhouette: false, tags: ['s10', 'ground', 'deck_supercannon', 'wreck'] },
+  { id: 'v8u_s10_deck_supercannon_wreck', w: 52, h: 42, layer: 'L2_GroundUnits', silhouette: false, wreckOf: 'enemy_deck_supercannon', tags: ['s10', 'ground', 'deck_supercannon', 'wreck'] },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -882,6 +882,7 @@ function buildPackFromSources() {
       pixelScale: 1,
       silhouette: it.def.silhouette,
       tags: it.def.tags,
+      ...(it.def.wreckOf ? { wreckOf: it.def.wreckOf } : {}),
       ...(it.def.extra ?? {}),
     })),
   };
@@ -911,7 +912,8 @@ function buildMappingMarkdown(manifest, audits) {
   ];
   for (const s of manifest.sprites) {
     const a = byId.get(s.id);
-    lines.push(`| \`${s.id}\` | ${s.w}×${s.h} | ${s.layer} | ${a.uniqueColors} | ${a.opaquePixels} | ${s.tags.join(', ')} |`);
+    const role = s.wreckOf ? `${s.tags.join(', ')} (\`wreckOf: ${s.wreckOf}\`)` : s.tags.join(', ');
+    lines.push(`| \`${s.id}\` | ${s.w}×${s.h} | ${s.layer} | ${a.uniqueColors} | ${a.opaquePixels} | ${role} |`);
   }
   lines.push('');
   return lines.join('\n');
