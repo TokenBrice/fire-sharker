@@ -1,123 +1,273 @@
 // Fire Sharker — Core Sector 7 boss table (per-sector split of the Core V2 barrel; the S7 lane owns this file in Waves 2–3).
-// Split verbatim from `src/content/bosses.ts` in Core V2 Wave 0 (D-079/D-080) so Waves 2–3 own one file per sector.
+// Wave 2 (D-079 / D-080 / D-084): rebuilt as the OBSIDIAN OUROBOROS — a 10-part articulated burrowing & air-breaching
+// caldera drill-wyrm on Boss Rig v2. One drill head, eight `chain_follow` basalt segments and a tail stinger trail the head's
+// exact wake along the 256-sample trail ring; every part shares one `presence` burrow cycle (the head breaches into the air
+// layer through `layerOverride`), and the vents alternate through an even/odd `partShutterCycle`.
 // Pure declarative integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
 import {
   BOSS_CORE_ARMOR_MULT_BPS,
   COOP_BOSS_HP_SCALE_BPS,
+  ENEMY_BULLET_FAST_FX,
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../../sim/constants';
-import type { BossDef } from '../types';
+import type { BossDef, BossPartDef, BossPartId, BossPresenceCycleDef, EnemyAttackDef } from '../types';
 
 /* ------------------------------------------------------------------ */
-/* Sector 7 Boss: Caldera Behemoth (26,400 HP, Kiln Shutters & Slag)  */
+/* Part ids (locked: `BossPartId` and the S7 Ouroboros render rig)      */
 /* ------------------------------------------------------------------ */
+
+const CORE_ID: BossPartId = 'boss_s7_magma_behemoth_core';
+const STINGER_ID: BossPartId = 'boss_s7_wyrm_stinger';
+const SEG_0: BossPartId = 'boss_s7_wyrm_seg_0';
+const SEG_1: BossPartId = 'boss_s7_wyrm_seg_1';
+const SEG_2: BossPartId = 'boss_s7_wyrm_seg_2';
+const SEG_3: BossPartId = 'boss_s7_wyrm_seg_3';
+const SEG_4: BossPartId = 'boss_s7_wyrm_seg_4';
+const SEG_5: BossPartId = 'boss_s7_wyrm_seg_5';
+const SEG_6: BossPartId = 'boss_s7_wyrm_seg_6';
+const SEG_7: BossPartId = 'boss_s7_wyrm_seg_7';
+const EVEN_SEGMENT_IDS: readonly BossPartId[] = [SEG_0, SEG_2, SEG_4, SEG_6];
+const ODD_SEGMENT_IDS: readonly BossPartId[] = [SEG_1, SEG_3, SEG_5, SEG_7];
+const CHAIN_PART_IDS: readonly BossPartId[] = [SEG_0, SEG_1, SEG_2, SEG_3, SEG_4, SEG_5, SEG_6, SEG_7, STINGER_ID];
+
+/**
+ * HP pool: `v07TtkEnvelope` pins S7 at 26_400 HP solo raw (core + parts = 2_640_000 SubHp) with a 3.5 % bomb cap
+ * (92_400). The drill head carries two thirds so the core-HP phase bar keeps all three phases legible even when a
+ * pilot strips the chain first; every segment dies in under a second of sustained fire (never a bullet sponge).
+ */
+const CORE_HP_SUB = 1_740_000; // 17_400 HP
+const SEGMENT_HP_SUB = 90_000; // 900 HP per basalt segment
+const STINGER_HP_SUB = 180_000; // 1_800 HP
+
+/** `chain_follow` arc distance between links: segments sit 28..224 px behind the head, the stinger 252 px. */
+const CHAIN_LINK_FX = 7_168; // 28 px
+
+/**
+ * Shared burrow cycle (`boss.elapsedTicks`, ticking through every phase): 17 s surfaced, a 40 t lava-ripple telegraph,
+ * 1.5 s intangible underground, then a 40 t surfacing sonar. The first dive lands at 17 s, after the chain strip.
+ */
+const BURROW_CYCLE: BossPresenceCycleDef = {
+  surfaceTicks: 1_020,
+  warningTicks: 40,
+  submergedTicks: 90,
+};
+
+/** D-084 T5: beam / breach telegraphs tighten to 60 % from Threat 5 (floored at the 24 t sim floor). */
+const T5_TELEGRAPH = { bps: 6_000 } as const;
+
+/* ------------------------------------------------------------------ */
+/* Attacks                                                             */
+/* ------------------------------------------------------------------ */
+
+/** Basalt segment magma vent: a 6-way radial ember fan rippling down the coil (staggered per link). */
+function segmentVent(link: number): EnemyAttackDef {
+  return {
+    pattern: 'radial', cooldownTicks: 240, firstShotDelayTicks: 96 + link * 16, rangeFx: 92_160,
+    bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+    bulletCount: 6, spreadAng: 1_024, bulletRadiusFx: 448, grazeEligible: true,
+  };
+}
+
+/** Tail stinger molten lance: a destructible heavy rocket swept at the nearest pilot from the far end of the chain. */
+const STINGER_LANCE: EnemyAttackDef = {
+  pattern: 'aimed', cooldownTicks: 150, firstShotDelayTicks: 120, rangeFx: 92_160,
+  bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+  bulletCount: 1, spreadAng: 0, bulletRadiusFx: 512, grazeEligible: true,
+  ordnanceKind: 'heavy_rocket',
+};
+
+/** D-084 T4: phase-exclusive cross-coil lance volley from the stinger (never fires below Threat 4). */
+const STINGER_CROSS_VOLLEY: EnemyAttackDef = {
+  pattern: 'aimed', cooldownTicks: 240, firstShotDelayTicks: 200, rangeFx: 92_160,
+  bulletShape: 'needle', bulletDamageSub: 120, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+  bulletCount: 3, spreadAng: 96, bulletRadiusFx: 448, grazeEligible: true,
+  minThreatRank: 4,
+};
+
+/** D-084 T3: molten shard burst fired where a segment or the stinger cracks. */
+const BREAK_SHARD_BURST: EnemyAttackDef = {
+  pattern: 'radial', cooldownTicks: 0, firstShotDelayTicks: 0, rangeFx: 92_160,
+  bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+  bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 448, grazeEligible: true,
+};
+
+/** Phase 1 maw spit: a 3-way aimed ember fan from the drill head. */
+const MAW_SPIT: EnemyAttackDef = {
+  pattern: 'aimed', cooldownTicks: 150, firstShotDelayTicks: 130, rangeFx: 92_160,
+  bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+  bulletCount: 3, spreadAng: 52, bulletRadiusFx: 448, grazeEligible: true,
+};
+
+/** Phase 1 slow cinder curtain poured straight down from the maw. */
+const CINDER_CURTAIN: EnemyAttackDef = {
+  pattern: 'curtain', cooldownTicks: 220, firstShotDelayTicks: 200, rangeFx: 92_160,
+  bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+  bulletCount: 5, spreadAng: 160, bulletRadiusFx: 640, grazeEligible: true,
+};
+
+/** Phase 2 lava breach: a telegraphed eruption ring lands under the nearest pilot and bursts into 8 orbs. */
+const BREACH_ERUPTION: EnemyAttackDef = {
+  pattern: 'curtain', cooldownTicks: 240, firstShotDelayTicks: 60, rangeFx: 92_160,
+  bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: 0,
+  bulletCount: 1, spreadAng: 0, bulletRadiusFx: 640, grazeEligible: false,
+  zoneKind: 'mortar_zone', zoneShape: 'circle', zoneRadiusFx: 5_120,
+  zoneTelegraphTicks: 60, zoneDurationTicks: 12,
+  threatTelegraph: T5_TELEGRAPH,
+};
+
+/** Phase 2 magma lanes: molten slag pools flood the caldera troughs left / right of the plateau. */
+const SLAG_LANES: EnemyAttackDef = {
+  pattern: 'curtain', cooldownTicks: 300, firstShotDelayTicks: 150, rangeFx: 92_160,
+  bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: 0,
+  bulletCount: 1, spreadAng: 0, bulletRadiusFx: 640, grazeEligible: false,
+  zoneKind: 'slag_pool', zoneShape: 'rect', zoneHalfWFx: 6_144, zoneHalfHFx: 28_672,
+  zoneTelegraphTicks: 52, zoneDurationTicks: 90,
+};
+
+/** Phase 2 breach beam: the surfaced maw fires a fixed rail straight down the player's column. */
+const BREACH_RAIL: EnemyAttackDef = {
+  pattern: 'rail_line', cooldownTicks: 300, firstShotDelayTicks: 120, rangeFx: 92_160,
+  bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
+  bulletCount: 1, spreadAng: 0, bulletRadiusFx: 1_152, grazeEligible: true,
+  isBeam: true, bindToSource: true, beamLengthFx: 69_120, telegraphTicks: 48, durationTicks: 30,
+  threatTelegraph: T5_TELEGRAPH,
+};
+
+/** Phase 3 open-maw spiral: a rotating 4-arm ember spiral from the coiled head. */
+const MAW_SPIRAL: EnemyAttackDef = {
+  pattern: 'spiral', cooldownTicks: 60, firstShotDelayTicks: 100, rangeFx: 92_160,
+  bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+  bulletCount: 4, spreadAng: 256, bulletRadiusFx: 512, grazeEligible: true,
+  spiralAngPerTick: 11, spiralDir: 1,
+};
+
+/** Phase 3 twin sweep: two slowly rotating maw beams that criss-cross the ring. */
+const MAW_SWEEP: EnemyAttackDef = {
+  pattern: 'beam', cooldownTicks: 240, firstShotDelayTicks: 80, rangeFx: 92_160,
+  bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
+  bulletCount: 2, spreadAng: 112, bulletRadiusFx: 1_024, grazeEligible: true,
+  isBeam: true, bindToSource: true, beamAngVelAng: 2,
+  beamLengthFx: 69_120, telegraphTicks: 50, durationTicks: 30,
+  threatTelegraph: T5_TELEGRAPH,
+};
+
+/** D-084 T4: Phase 3 cross-coil lance volley from the open maw (never fires below Threat 4). */
+const MAW_CROSS_VOLLEY: EnemyAttackDef = {
+  pattern: 'aimed', cooldownTicks: 200, firstShotDelayTicks: 140, rangeFx: 92_160,
+  bulletShape: 'needle', bulletDamageSub: 120, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+  bulletCount: 5, spreadAng: 96, bulletRadiusFx: 448, grazeEligible: true,
+  minThreatRank: 4,
+};
+
+/* ------------------------------------------------------------------ */
+/* Parts                                                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Basalt segment: a chain link with a magma vent. Even / odd links sit in opposite shutter groups, so the coil always
+ * shows an alternating wave of open vents while the closed ones deflect shots. The neck ring (link 0) shares the
+ * head's `armorGroup`: the drill head stays armored until the neck is severed.
+ */
+function segment(id: BossPartId, link: number): BossPartDef {
+  return {
+    id,
+    role: 'hardpoint',
+    armorGroup: link === 0 ? 0 : 1,
+    maxHpSub: SEGMENT_HP_SUB,
+    armorBps: 0,
+    hitboxRadiusFx: 3_584, // 14 px
+    offsetXFx: 0,
+    offsetYFx: 0,
+    contactDamageSub: 200,
+    scoreReward: 2,
+    capacitorValue: 14_000,
+    attacks: [segmentVent(link)],
+    pose: { kind: 'chain_follow', offsetXFx: 0, offsetYFx: 0, chainIndex: link, segmentLenFx: CHAIN_LINK_FX },
+    presence: BURROW_CYCLE,
+    onBreakRevenge: { attack: BREAK_SHARD_BURST },
+  };
+}
+
+const STINGER: BossPartDef = {
+  id: STINGER_ID,
+  role: 'hardpoint',
+  armorGroup: 1,
+  maxHpSub: STINGER_HP_SUB,
+  armorBps: 0,
+  hitboxRadiusFx: 3_072, // 12 px
+  offsetXFx: 0,
+  offsetYFx: 0,
+  contactDamageSub: 250,
+  scoreReward: 5,
+  capacitorValue: 28_000,
+  attacks: [STINGER_LANCE, STINGER_CROSS_VOLLEY],
+  pose: { kind: 'chain_follow', offsetXFx: 0, offsetYFx: 0, chainIndex: 8, segmentLenFx: CHAIN_LINK_FX },
+  presence: BURROW_CYCLE,
+  onBreakRevenge: { attack: BREAK_SHARD_BURST },
+};
+
+const CORE: BossPartDef = {
+  id: CORE_ID,
+  role: 'core',
+  armorGroup: 0,
+  maxHpSub: CORE_HP_SUB,
+  armorBps: 0,
+  hitboxRadiusFx: 4_864, // 19 px drill head (the legacy S7 core's shot footprint)
+  offsetXFx: 0,
+  offsetYFx: 0,
+  contactDamageSub: 300,
+  scoreReward: 20,
+  capacitorValue: 90_000,
+  attacks: [],
+  presence: BURROW_CYCLE,
+  // Air breach: a surfaced head fights on the air layer, so a pilot that drifts into the drill head is rammed.
+  layerOverride: 'air',
+};
+
+/* ------------------------------------------------------------------ */
+/* Sector 7 Boss: Obsidian Ouroboros (26,400 HP, Burrow & Breach Wyrm) */
+/* ------------------------------------------------------------------ */
+
 export const BOSS_S7_MAGMA_BEHEMOTH: BossDef = {
   id: 'boss_s7_magma_behemoth',
   layer: 'ground',
-  maxHpSub: 1_440_000,
+  maxHpSub: CORE_HP_SUB,
   coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
   coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
-  timeoutTicks: 7_200,
+  timeoutTicks: 6_600,
   bombDamageCapSub: 92_400, // 3.5% of 26,400 HP
   extendOnDefeat: false,
+  // Phase 1: the head slithers across the caldera on a sweeping figure-8 while the chain ripples along its wake.
   motion: {
-    kind: 'waypoints',
-    points: [
-      { xFx: 34_560, yFx: 23_040, dwellTicks: 140 },
-      { xFx: 23_040, yFx: 21_504, dwellTicks: 130 },
-      { xFx: 34_560, yFx: 25_600, dwellTicks: 140 },
-      { xFx: 46_080, yFx: 21_504, dwellTicks: 130 },
-    ],
-    speedFx: 224,
+    kind: 'swoop_figure8',
+    amplitudeXFx: 24_576, // 96 px
+    amplitudeYFx: 6_144, // 24 px
+    periodTicks: 560,
   },
   phaseTrigger: 'core_hp',
   entrySpeedFx: 384,
-  hoverYFx: 23_040,
+  hoverYFx: 26_624, // 104 px
   contactDamageSub: 300,
   parts: [
-    {
-      id: 'boss_s7_magma_behemoth_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 300_000, armorBps: 0,
-      hitboxRadiusFx: 3_072, offsetXFx: -8_704, offsetYFx: 5_632, contactDamageSub: 200,
-      scoreReward: 2, capacitorValue: 34_000,
-      attacks: [
-        { pattern: 'aimed', cooldownTicks: 150, firstShotDelayTicks: 130, rangeFx: 92_160,
-          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-          bulletCount: 3, spreadAng: 52, bulletRadiusFx: 448, grazeEligible: true },
-        { pattern: 'aimed', cooldownTicks: 245, firstShotDelayTicks: 210, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 512, grazeEligible: true,
-          ordnanceKind: 'heavy_rocket' },
-      ],
-    },
-    {
-      id: 'boss_s7_magma_behemoth_turret_fr', role: 'turret', armorGroup: 0, maxHpSub: 300_000, armorBps: 0,
-      hitboxRadiusFx: 3_072, offsetXFx: 8_704, offsetYFx: 5_632, contactDamageSub: 200,
-      scoreReward: 2, capacitorValue: 34_000,
-      attacks: [
-        { pattern: 'aimed', cooldownTicks: 155, firstShotDelayTicks: 195, rangeFx: 92_160,
-          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-          bulletCount: 3, spreadAng: 52, bulletRadiusFx: 448, grazeEligible: true },
-        { pattern: 'aimed', cooldownTicks: 245, firstShotDelayTicks: 330, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 512, grazeEligible: true,
-          ordnanceKind: 'heavy_rocket' },
-      ],
-    },
-    {
-      id: 'boss_s7_magma_behemoth_kiln_l', role: 'hardpoint', armorGroup: 0, maxHpSub: 300_000, armorBps: 0,
-      hitboxRadiusFx: 3_072, offsetXFx: -11_264, offsetYFx: -3_584, contactDamageSub: 200,
-      scoreReward: 3, capacitorValue: 36_000,
-      attacks: [
-        { pattern: 'curtain', cooldownTicks: 215, firstShotDelayTicks: 140, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
-          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 640, grazeEligible: false,
-          zoneKind: 'mortar_zone', zoneShape: 'circle', zoneRadiusFx: 5_120,
-          zoneTelegraphTicks: 54, zoneDurationTicks: 12 },
-      ],
-    },
-    {
-      id: 'boss_s7_magma_behemoth_kiln_r', role: 'hardpoint', armorGroup: 0, maxHpSub: 300_000, armorBps: 0,
-      hitboxRadiusFx: 3_072, offsetXFx: 11_264, offsetYFx: -3_584, contactDamageSub: 200,
-      scoreReward: 3, capacitorValue: 36_000,
-      attacks: [
-        { pattern: 'curtain', cooldownTicks: 215, firstShotDelayTicks: 250, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
-          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 640, grazeEligible: false,
-          zoneKind: 'mortar_zone', zoneShape: 'circle', zoneRadiusFx: 5_120,
-          zoneTelegraphTicks: 54, zoneDurationTicks: 12 },
-      ],
-    },
-    {
-      id: 'boss_s7_magma_behemoth_core', role: 'core', armorGroup: 0, maxHpSub: 1_440_000, armorBps: 0,
-      hitboxRadiusFx: 4_864, offsetXFx: 0, offsetYFx: 0, contactDamageSub: 300,
-      scoreReward: 20, capacitorValue: 90_000,
-      attacks: [],
-    },
+    CORE,
+    segment(SEG_0, 0),
+    segment(SEG_1, 1),
+    segment(SEG_2, 2),
+    segment(SEG_3, 3),
+    segment(SEG_4, 4),
+    segment(SEG_5, 5),
+    segment(SEG_6, 6),
+    segment(SEG_7, 7),
+    STINGER,
   ],
   phases: [
     {
       hpThresholdBps: 10_000,
-      partShutterCycle: {
-        groupA: ['boss_s7_magma_behemoth_turret_fl', 'boss_s7_magma_behemoth_kiln_l'],
-        groupB: ['boss_s7_magma_behemoth_turret_fr', 'boss_s7_magma_behemoth_kiln_r'],
-        periodTicks: 120,
-      },
-      coreAttacks: [
-        { pattern: 'curtain', cooldownTicks: 175, firstShotDelayTicks: 130, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-          bulletCount: 7, spreadAng: 256, bulletRadiusFx: 640, grazeEligible: true },
-        { pattern: 'rail_line', cooldownTicks: 225, firstShotDelayTicks: 175, rangeFx: 92_160,
-          bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
-          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 1_152, grazeEligible: true,
-          isBeam: true, bindToSource: true, beamLengthFx: 69_120, telegraphTicks: 50, durationTicks: 34 },
-      ],
-      activePartIds: [
-        'boss_s7_magma_behemoth_turret_fl',
-        'boss_s7_magma_behemoth_turret_fr',
-        'boss_s7_magma_behemoth_kiln_l',
-        'boss_s7_magma_behemoth_kiln_r',
-      ],
+      // Peristalsis: even and odd vents alternate, so the ember fans ripple down the coil.
+      partShutterCycle: { groupA: EVEN_SEGMENT_IDS, groupB: ODD_SEGMENT_IDS, periodTicks: 150 },
+      coreAttacks: [MAW_SPIT, CINDER_CURTAIN],
+      activePartIds: CHAIN_PART_IDS,
       spawnEvents: [
         { atTick: 600, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 40,
           xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
@@ -126,41 +276,22 @@ export const BOSS_S7_MAGMA_BEHEMOTH: BossDef = {
     },
     {
       hpThresholdBps: 6_500,
-      // Signature creeping furnace advance paired with flanking molten slag pools.
+      // Tectonic weave: a deeper figure-8 between the slag troughs while the whole wyrm burrows and breaches on the
+      // shared presence cycle.
       motion: {
-        kind: 'charge_lunge',
-        lungeYFx: 25_600,
-        chargeSpeedFx: 144,
-        retreatSpeedFx: 128,
-        warningTicks: 54,
-        dwellTicks: 220,
-        cycleTicks: 420,
-        amplitudeFx: 10_240,
-        periodTicks: 460,
+        kind: 'swoop_figure8',
+        amplitudeXFx: 15_360, // 60 px (x 75..195 px: the pilot chasing it stays clear of both slag troughs)
+        amplitudeYFx: 12_288, // 48 px
+        periodTicks: 500,
       },
-      partShutterCycle: {
-        groupA: ['boss_s7_magma_behemoth_turret_fl', 'boss_s7_magma_behemoth_kiln_l'],
-        groupB: ['boss_s7_magma_behemoth_turret_fr', 'boss_s7_magma_behemoth_kiln_r'],
-        periodTicks: 120,
-      },
-      coreAttacks: [
-        { pattern: 'curtain', cooldownTicks: 225, firstShotDelayTicks: 65, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: 0,
-          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 640, grazeEligible: false,
-          zoneKind: 'slag_pool', zoneShape: 'rect', zoneHalfWFx: 6_144, zoneHalfHFx: 28_672,
-          zoneTelegraphTicks: 52, zoneDurationTicks: 90 },
-        { pattern: 'aimed', cooldownTicks: 150, firstShotDelayTicks: 85, rangeFx: 92_160,
-          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-          bulletCount: 5, spreadAng: 96, bulletRadiusFx: 448, grazeEligible: true },
-        { pattern: 'spiral', cooldownTicks: 56, firstShotDelayTicks: 115, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-          bulletCount: 4, spreadAng: 256, bulletRadiusFx: 512, grazeEligible: true },
-      ],
-      activePartIds: [
-        'boss_s7_magma_behemoth_turret_fl',
-        'boss_s7_magma_behemoth_turret_fr',
-        'boss_s7_magma_behemoth_kiln_l',
-        'boss_s7_magma_behemoth_kiln_r',
+      partShutterCycle: { groupA: EVEN_SEGMENT_IDS, groupB: ODD_SEGMENT_IDS, periodTicks: 150 },
+      coreAttacks: [BREACH_ERUPTION, SLAG_LANES, BREACH_RAIL],
+      activePartIds: CHAIN_PART_IDS,
+      // The stinger's venom sacs keep burrowers seeping out of the tail until it is severed.
+      summons: [
+        { enemyId: 'enemy_slag_burrower', count: 2, path: 'scroll_ground', hpScaleBps: 10_000,
+          intervalTicks: 420, initialDelayTicks: 240, maxAlive: 2, phaseAddScoreCap: 6,
+          requiresPartId: STINGER_ID, spawnFromPart: true },
       ],
       spawnEvents: [
         { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
@@ -176,44 +307,22 @@ export const BOSS_S7_MAGMA_BEHEMOTH: BossDef = {
     },
     {
       hpThresholdBps: 3_000,
+      // The Ouroboros Ring: the head laps a wide caldera horseshoe (inside both slag troughs) so the chain closes
+      // behind it into a molten ring.
       motion: {
-        kind: 'charge_lunge',
-        lungeYFx: 25_600,
-        chargeSpeedFx: 176,
-        retreatSpeedFx: 144,
-        warningTicks: 50,
-        dwellTicks: 220,
-        cycleTicks: 390,
-        amplitudeFx: 11_264,
-        periodTicks: 420,
+        kind: 'waypoints',
+        points: [
+          { xFx: 16_384, yFx: 26_624, dwellTicks: 0 },
+          { xFx: 52_224, yFx: 26_624, dwellTicks: 0 },
+          { xFx: 51_200, yFx: 40_960, dwellTicks: 0 },
+          { xFx: 34_560, yFx: 53_248, dwellTicks: 0 },
+          { xFx: 17_920, yFx: 40_960, dwellTicks: 0 },
+        ],
+        speedFx: 288,
       },
-      partShutterCycle: {
-        groupA: ['boss_s7_magma_behemoth_turret_fl', 'boss_s7_magma_behemoth_kiln_l'],
-        groupB: ['boss_s7_magma_behemoth_turret_fr', 'boss_s7_magma_behemoth_kiln_r'],
-        periodTicks: 120,
-      },
-      coreAttacks: [
-        { pattern: 'curtain', cooldownTicks: 210, firstShotDelayTicks: 50, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: 0,
-          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 640, grazeEligible: false,
-          zoneKind: 'slag_pool', zoneShape: 'rect', zoneHalfWFx: 6_144, zoneHalfHFx: 28_672,
-          zoneTelegraphTicks: 48, zoneDurationTicks: 90 },
-        { pattern: 'beam', cooldownTicks: 215, firstShotDelayTicks: 85, rangeFx: 92_160,
-          bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
-          bulletCount: 2, spreadAng: 112, bulletRadiusFx: 1_024, grazeEligible: true,
-          isBeam: true, bindToSource: true, beamAngVelAng: 2,
-          beamLengthFx: 69_120, telegraphTicks: 50, durationTicks: 30 },
-        { pattern: 'spiral', cooldownTicks: 50, firstShotDelayTicks: 95, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-          bulletCount: 5, spreadAng: 204, bulletRadiusFx: 512, grazeEligible: true,
-          spiralAngPerTick: 11, spiralDir: 1 },
-      ],
-      activePartIds: [
-        'boss_s7_magma_behemoth_turret_fl',
-        'boss_s7_magma_behemoth_turret_fr',
-        'boss_s7_magma_behemoth_kiln_l',
-        'boss_s7_magma_behemoth_kiln_r',
-      ],
+      partShutterCycle: { groupA: EVEN_SEGMENT_IDS, groupB: ODD_SEGMENT_IDS, periodTicks: 120 },
+      coreAttacks: [MAW_SPIRAL, MAW_SWEEP, MAW_CROSS_VOLLEY],
+      activePartIds: CHAIN_PART_IDS,
       spawnEvents: [
         { atTick: 150, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 30,
           xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
@@ -240,4 +349,20 @@ export const BOSS_S7_MAGMA_BEHEMOTH: BossDef = {
   timeoutScoreReward: 10,
   fullDismantleBonusScore: 10,
   phaseAddScoreCap: 6,
+  antiSlop: {
+    signature: 'burrowing_chain_wyrm',
+    silhouetteShifts: ['burrow', 'breach'],
+    consequences: {
+      [SEG_0]: ['chain', 'armor_shell', 'guard'],
+      [SEG_1]: ['chain', 'armor_shell'],
+      [SEG_2]: ['chain', 'armor_shell'],
+      [SEG_3]: ['chain', 'armor_shell'],
+      [SEG_4]: ['chain', 'armor_shell'],
+      [SEG_5]: ['chain', 'armor_shell'],
+      [SEG_6]: ['chain', 'armor_shell'],
+      [SEG_7]: ['chain', 'armor_shell'],
+      [STINGER_ID]: ['chain', 'summon', 'ammo_tender'],
+    },
+    origins: ['hull_center', 'limb', 'below_player', 'arena_hazard', 'summon'],
+  },
 };
