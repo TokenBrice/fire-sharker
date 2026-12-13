@@ -184,6 +184,23 @@ export interface BossOverlaySprite {
   alpha: number;
   additive: boolean;
   tint: number;
+  /** Optional clockwise rotation in radians (D-081 articulated rigs). */
+  rotation?: number;
+  /** Optional crisp pixel horizontal scale multiplier (default `1`, negative mirrors). */
+  scaleX?: number;
+  /** Optional crisp pixel vertical scale multiplier (default `1`, negative mirrors). */
+  scaleY?: number;
+  /**
+   * Optional pre-lit 16-direction sprite base (`${dir16Base}_d${dd}` resolved via `v8DirIndex(16, rotation ?? 0)`).
+   * When present in the atlas, draws the pre-lit directional frame at `rotation = 0` to preserve NW key light;
+   * otherwise falls back to `id` with `rotation`.
+   */
+  dir16Base?: string;
+  /**
+   * Optional live boss part ID: when that part has an active hit-flash, composites the warm-ivory
+   * silhouette flash over this overlay sprite using its resolved sprite ID and transform.
+   */
+  flashPartId?: string;
 }
 
 /** Read-only boss state handed to `BossVisualSpec.overlay` (render-side values only; never written back to the sim). */
@@ -220,6 +237,17 @@ export interface BossOverlayState {
   // searchlights find the player with it.
   targetDx?: number | undefined;
   targetDy?: number | undefined;
+  // v8 Boss Rig v2 (D-080 / D-081): optional articulated rig pose, presence, multi-form & independent body readers.
+  /** Live part joint/facing angle (`0..1023`, 0 when absent). */
+  partAngle1024?: (partId: string) => number;
+  /** Live part presence (`0=live`, `1=hidden`, `2=warning`, `3=submerged`; 0 when absent). */
+  partPresence?: (partId: string) => number;
+  /** Current 0-based multi-form index (`0` for single-form bosses). */
+  formIndex?: number;
+  /** Total form count (`1` for single-form bosses, `> 1` for transforming bosses like S10). */
+  formCount?: number;
+  /** Offset (logical px from boss origin) and Angle1024 heading `[dx, dy, ang1024]` of an independent boss body, or null. */
+  bodyPose?: (bodyIndex: number) => readonly [number, number, number] | null;
 }
 
 /** b7: live geometry of one boss part handed to `BossOverlayState.partInfo`. */

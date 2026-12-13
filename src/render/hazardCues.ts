@@ -3,7 +3,7 @@ import { RENDER_SCALE as S } from '@content/display';
 import { FX_SCALE } from '@sim/constants';
 import type { HazardSlot } from '@sim/state/pools';
 import type { WorldState } from '@sim/state/world';
-import { ENEMY_BULLET, V04_PRESENTATION as COLORS } from './palette';
+import { ENEMY, ENEMY_BULLET, FX, PLAYER, V03_LIVING, V04_PRESENTATION as COLORS } from './palette';
 
 // All paths are in backbuffer pixels. Trace the same path twice so the dark keyline
 // separates the hot edges from bright decks, Torch waves and Fire Shark ribbons.
@@ -144,5 +144,791 @@ export class SlagFragments {
       }
       g.stroke({ width: S, color: COLORS.slagHot, alpha: 0.65 * (1 - t) });
     }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Core V2 Stage Mechanics & Enemy Status Hazard VFX (D-002, D-048, D-083)
+// Strictly rendered below L6_EnemyBullets; zero forbidden magenta across all 5 vision modes.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type V8StageHazardKind =
+  | 'slag_jet'
+  | 'lightning_column'
+  | 'vortex_field'
+  | 'searchlight_cone'
+  | 'solid_wall'
+  | 'trench_wall';
+
+export const V8_STAGE_HAZARD_KINDS: readonly V8StageHazardKind[] = [
+  'slag_jet',
+  'lightning_column',
+  'vortex_field',
+  'searchlight_cone',
+  'solid_wall',
+  'trench_wall',
+] as const;
+
+const V8_STAGE_HAZARD_KIND_SET: ReadonlySet<string> = new Set(V8_STAGE_HAZARD_KINDS);
+
+export function isV8StageHazardKind(kind: string): kind is V8StageHazardKind {
+  return V8_STAGE_HAZARD_KIND_SET.has(kind);
+}
+
+/** Narrow structural reader for v7/v8 HazardSlot + Lane 0A StageMechanics fields. */
+export interface V8HazardZoneRead {
+  readonly active: boolean;
+  readonly uid: number;
+  readonly kind: string;
+  readonly x: number;
+  readonly y: number;
+  readonly radiusFx: number;
+  readonly remainingTicks: number;
+  readonly maxTicks: number;
+  readonly tickInterval: number;
+  readonly telegraphTicks: number;
+  readonly shape: 'circle' | 'rect';
+  readonly halfWFx: number;
+  readonly halfHFx: number;
+  /** Optional v8 searchlight sweep heading (`0..1023`, 0=+X, 256=+Y down). */
+  readonly coneAngle1024?: number;
+  /** Optional v8 searchlight half-angle (`0..1023`, default ~40 ≈ 14°). */
+  readonly coneHalfAngle1024?: number;
+  /** Optional v8 pilot lock build-up (`0..10_000` bps). */
+  readonly lockProgressBps?: number;
+  /** Optional v8 pilot lock counter in ticks. */
+  readonly lockTicks?: number;
+  /** Optional v8 pilot lock active flag. */
+  readonly lockActive?: boolean;
+  /** Optional v8 generic state parameter. */
+  readonly stateParam?: number;
+}
+
+export type SubsurfaceCueState = 'submerged' | 'warning';
+export type SubsurfaceCueMode = 'water' | 'lava';
+
+/** Audited zero-magenta palette tokens for all Core V2 stage hazards & status cues (D-048). */
+export const STAGE_HAZARD_PALETTE = {
+  slagDark: V03_LIVING.huskDark,
+  slagBase: COLORS.mortarFill,
+  slagGlow: COLORS.slagGlow,
+  slagWarning: COLORS.slagWarning,
+  slagHot: COLORS.slagHot,
+  lightningOutline: ENEMY.outline,
+  lightningOuter: V03_LIVING.arcOuter,
+  lightningCore: V03_LIVING.arcCore,
+  lightningFoam: V03_LIVING.geyserFoam,
+  vortexFill: COLORS.cryoFill,
+  vortexSlate: V03_LIVING.geyserMid,
+  vortexTeal: V03_LIVING.geyserFoam,
+  vortexRim: COLORS.cryoRing,
+  searchlightGold: FX.flashCream,
+  searchlightGoldMid: COLORS.clearGold,
+  searchlightAmber: COLORS.phaseAmber,
+  searchlightLock: COLORS.mortarRing,
+  wallOutline: ENEMY.outline,
+  wallDeep: ENEMY.steelDeep,
+  wallDark: ENEMY.steelDark,
+  wallMid: ENEMY.steel,
+  wallHi: ENEMY.steelHi,
+  wallRivet: ENEMY.rivet,
+  wallRail: V03_LIVING.railSteel,
+  wallHazardYellow: COLORS.cautionAmber,
+  wallHazardDark: COLORS.cautionDark,
+  trenchDeep: V03_LIVING.huskDark,
+  trenchPlate: ENEMY.steelDeep,
+  trenchRib: ENEMY.steelDark,
+  trenchCrimsonDark: PLAYER.p1.dark,
+  trenchCrimson: PLAYER.p1.main,
+  trenchVermilion: COLORS.warningVermilion,
+  trenchHot: COLORS.phaseAmber,
+  relayOutline: V03_LIVING.huskDark,
+  relayCyan: V03_LIVING.arcOuter,
+  relayCyanHi: COLORS.sectorCyan,
+  relayFill: COLORS.cryoFill,
+  relayGold: COLORS.sectorGold,
+  rippleDark: V03_LIVING.geyserBase,
+  rippleMid: V03_LIVING.geyserMid,
+  rippleFoam: V03_LIVING.geyserFoam,
+  sonarCyan: COLORS.cryoRing,
+  sonarHi: COLORS.cryoFrost,
+} as const;
+
+const TWO_PI = Math.PI * 2;
+const BAYER_4X4: readonly number[] = [
+  0, 8, 2, 10,
+  12, 4, 14, 6,
+  3, 11, 1, 9,
+  15, 7, 13, 5,
+];
+
+function zoneHalfExtents(h: Readonly<V8HazardZoneRead>, defaultHalfW: number, defaultHalfH: number): readonly [number, number] {
+  const r = h.radiusFx * TO_PX;
+  const hw = h.halfWFx > 0 ? h.halfWFx * TO_PX : r > 0 ? r : defaultHalfW;
+  const hh = h.halfHFx > 0 ? h.halfHFx * TO_PX : r > 0 ? r : defaultHalfH;
+  return [Math.max(4 * S, hw), Math.max(4 * S, hh)];
+}
+
+/** Deterministic jagged horizontal offset for cracks and lightning bolts (zero Math.random). */
+function zigOffset(seed: number, step: number, ampPx: number): number {
+  const v = Math.imul((seed + step * 37) ^ 0x45d9f3b, 0x119de1f3);
+  const norm = (((v ^ (v >>> 15)) >>> 0) & 0xff) / 127.5 - 1;
+  return Math.round(norm * ampPx);
+}
+
+/** S7 `slag_jet`: tectonic fissure crack telegraph → bubbling lava column. */
+function drawSlagJet(
+  g: Graphics,
+  h: Readonly<V8HazardZoneRead>,
+  tick: number,
+  pulse: number,
+  reducedMotion: boolean,
+  reducedFlash: boolean,
+): void {
+  const x = Math.round(h.x * TO_PX);
+  const y = Math.round(h.y * TO_PX);
+  const [hw, hh] = zoneHalfExtents(h, 14 * S, 64 * S);
+  const warning = h.telegraphTicks > 0;
+  const edge = new GraphicsPath();
+  const top = y - hh;
+  const bot = y + hh;
+
+  if (warning) {
+    // Tectonic basalt fissure floor + pulsing jagged magma crack telegraph
+    g.rect(x - hw, top, hw * 2, hh * 2).fill({
+      color: STAGE_HAZARD_PALETTE.slagDark,
+      alpha: 0.24,
+    });
+    const crack = new GraphicsPath();
+    const segs = Math.max(4, Math.min(12, Math.round((hh * 2) / (18 * S))));
+    const seed = h.uid * 13 + (reducedFlash ? 0 : (tick >> 3) & 3);
+    crack.moveTo(x, top + 2 * S);
+    for (let i = 1; i < segs; i++) {
+      const py = top + ((hh * 2 - 4 * S) * i) / segs;
+      const px = x + zigOffset(seed, i, Math.min(hw * 0.6, 5 * S));
+      crack.lineTo(px, py);
+    }
+    crack.lineTo(x, bot - 2 * S);
+    const glowAlpha = reducedFlash ? 0.65 : 0.55 + 0.35 * pulse;
+    g.path(crack).stroke({ width: 3 * S, color: STAGE_HAZARD_PALETTE.slagDark, alpha: 0.9, cap: 'round' });
+    g.path(crack).stroke({ width: 1.5 * S, color: STAGE_HAZARD_PALETTE.slagGlow, alpha: glowAlpha, cap: 'round' });
+    g.path(crack).stroke({ width: 0.75 * S, color: STAGE_HAZARD_PALETTE.slagWarning, alpha: glowAlpha });
+
+    brokenSide(edge, x - hw, top, hw * 2, 0);
+    brokenSide(edge, x - hw, bot, hw * 2, 0);
+    brokenSide(edge, x - hw, top, 0, hh * 2);
+    brokenSide(edge, x + hw, top, 0, hh * 2);
+    outlined(g, edge, 1, STAGE_HAZARD_PALETTE.slagWarning, COLORS.cautionDark);
+    return;
+  }
+
+  // Active bubbling molten lava column
+  const fade = Math.min(1, h.remainingTicks / Math.max(1, Math.min(16, h.maxTicks)));
+  const heatPulse = reducedFlash ? 0.5 : pulse;
+  g.rect(x - hw, top, hw * 2, hh * 2).fill({
+    color: STAGE_HAZARD_PALETTE.slagBase,
+    alpha: (0.42 + 0.1 * heatPulse) * fade,
+  });
+  g.rect(x - hw * 0.68, top, hw * 1.36, hh * 2).fill({
+    color: STAGE_HAZARD_PALETTE.slagGlow,
+    alpha: (0.34 + 0.14 * heatPulse) * fade,
+  });
+  g.rect(x - hw * 0.3, top, hw * 0.6, hh * 2).fill({
+    color: STAGE_HAZARD_PALETTE.slagHot,
+    alpha: (0.3 + 0.16 * heatPulse) * fade,
+  });
+
+  // Deterministic rising lava bubbles inside the column
+  const bubbleCount = Math.max(3, Math.min(8, Math.round((hh * 2) / (20 * S))));
+  const animShift = reducedMotion ? 0 : tick * 1.6 * S;
+  const span = Math.max(8 * S, hh * 2 - 6 * S);
+  for (let i = 0; i < bubbleCount; i++) {
+    const phase = ((i * span) / bubbleCount + animShift + h.uid * 11) % span;
+    const by = bot - 3 * S - phase;
+    const bx = x + zigOffset(h.uid + 7, i, Math.max(2 * S, hw * 0.55));
+    const br = ((i & 1) === 0 ? 2.5 : 1.75) * S;
+    g.circle(bx, by, br).fill({ color: STAGE_HAZARD_PALETTE.slagHot, alpha: 0.72 * fade });
+    g.circle(bx, by, br).stroke({ width: 0.75 * S, color: STAGE_HAZARD_PALETTE.slagDark, alpha: 0.75 * fade });
+  }
+  edge.rect(x - hw, top, hw * 2, hh * 2);
+  outlined(g, edge, 1.5, STAGE_HAZARD_PALETTE.slagWarning, COLORS.cautionDark);
+}
+
+/** S8 `lightning_column`: crackling cyan/white warning column → sharp vertical bolt + sea arc splash. */
+function drawLightningColumn(
+  g: Graphics,
+  h: Readonly<V8HazardZoneRead>,
+  tick: number,
+  pulse: number,
+  reducedMotion: boolean,
+  reducedFlash: boolean,
+): void {
+  const x = Math.round(h.x * TO_PX);
+  const y = Math.round(h.y * TO_PX);
+  const [hw, hh] = zoneHalfExtents(h, 10 * S, 160 * S);
+  const top = y - hh;
+  const bot = y + hh;
+  const warning = h.telegraphTicks > 0;
+  const segs = Math.max(6, Math.min(16, Math.round((hh * 2) / (20 * S))));
+
+  if (warning) {
+    const washAlpha = reducedFlash ? 0.11 : 0.08 + 0.08 * pulse;
+    g.rect(x - hw, top, hw * 2, hh * 2).fill({ color: STAGE_HAZARD_PALETTE.lightningOuter, alpha: washAlpha });
+    const edge = new GraphicsPath();
+    brokenSide(edge, x - hw, top, 0, hh * 2);
+    brokenSide(edge, x + hw, top, 0, hh * 2);
+    outlined(g, edge, 1, STAGE_HAZARD_PALETTE.lightningOuter, STAGE_HAZARD_PALETTE.lightningOutline);
+
+    // Crackling preview arcs
+    const crackle = new GraphicsPath();
+    const jitterSeed = h.uid * 19 + (reducedMotion || reducedFlash ? 0 : (tick >> 1) & 7);
+    crackle.moveTo(x, top);
+    for (let i = 1; i < segs; i++) {
+      const py = top + ((hh * 2) * i) / segs;
+      crackle.lineTo(x + zigOffset(jitterSeed, i, hw * 0.72), py);
+    }
+    crackle.lineTo(x, bot);
+    g.path(crackle).stroke({
+      width: 1 * S,
+      color: STAGE_HAZARD_PALETTE.lightningCore,
+      alpha: reducedFlash ? 0.55 : 0.45 + 0.35 * pulse,
+    });
+    return;
+  }
+
+  // Active sharp vertical bolt + sea arc splash
+  const fade = Math.min(1, h.remainingTicks / Math.max(1, Math.min(12, h.maxTicks)));
+  const boltSeed = h.uid * 29 + (reducedMotion || reducedFlash ? 0 : tick & 7);
+  const bolt = new GraphicsPath();
+  bolt.moveTo(x, top);
+  for (let i = 1; i < segs; i++) {
+    const py = top + ((hh * 2) * i) / segs;
+    bolt.lineTo(x + zigOffset(boltSeed, i, Math.min(hw * 0.85, 8 * S)), py);
+  }
+  bolt.lineTo(x, bot);
+
+  const coreAlpha = (reducedFlash ? 0.78 : 0.94) * fade;
+  g.rect(x - hw * 0.7, top, hw * 1.4, hh * 2).fill({
+    color: STAGE_HAZARD_PALETTE.lightningOuter,
+    alpha: (reducedFlash ? 0.14 : 0.22) * fade,
+  });
+  g.path(bolt).stroke({ width: 5 * S, color: STAGE_HAZARD_PALETTE.lightningOutline, alpha: 0.82 * fade, cap: 'round' });
+  g.path(bolt).stroke({ width: 3 * S, color: STAGE_HAZARD_PALETTE.lightningOuter, alpha: 0.92 * fade, cap: 'round' });
+  g.path(bolt).stroke({ width: 1.4 * S, color: STAGE_HAZARD_PALETTE.lightningCore, alpha: coreAlpha, cap: 'round' });
+
+  // Sea arc splash at impact base (or center for localized discharges)
+  const splashY = Math.min(bot, y + hh * 0.82);
+  const splashR = Math.max(10 * S, hw * 1.45);
+  const splash = new GraphicsPath();
+  splash.moveTo(x - splashR, splashY).arc(x, splashY, splashR, Math.PI, TWO_PI);
+  splash.moveTo(x - splashR * 0.58, splashY).arc(x, splashY, splashR * 0.58, Math.PI, TWO_PI);
+  g.path(splash).stroke({ width: 1.5 * S, color: STAGE_HAZARD_PALETTE.lightningFoam, alpha: 0.72 * fade });
+  for (let k = -1; k <= 1; k += 2) {
+    const fx = x + k * splashR * 0.9;
+    const fy = splashY - splashR * 0.55;
+    g.moveTo(x + k * 2 * S, splashY - 2 * S)
+      .lineTo(x + k * splashR * 0.45, splashY - splashR * 0.35)
+      .lineTo(fx, fy)
+      .stroke({ width: 1 * S, color: STAGE_HAZARD_PALETTE.lightningCore, alpha: 0.8 * fade });
+  }
+}
+
+/** S8 `vortex_field`: subtle rotating concentric teal/slate current arcs showing pull radius. */
+function drawVortexField(
+  g: Graphics,
+  h: Readonly<V8HazardZoneRead>,
+  tick: number,
+  reducedMotion: boolean,
+  reducedFlash: boolean,
+): void {
+  const x = Math.round(h.x * TO_PX);
+  const y = Math.round(h.y * TO_PX);
+  const r = Math.max(14 * S, h.radiusFx * TO_PX);
+  const warning = h.telegraphTicks > 0;
+  const alphaScale = warning ? 0.55 : 1;
+
+  g.circle(x, y, r).fill({
+    color: STAGE_HAZARD_PALETTE.vortexFill,
+    alpha: (reducedFlash ? 0.05 : 0.07) * alphaScale,
+  });
+
+  const spin = reducedMotion ? 0 : ((tick * 0.035) % TWO_PI);
+  const rings: readonly (readonly [number, number, number, number])[] = [
+    [r, 1.0, STAGE_HAZARD_PALETTE.vortexRim, 0.52],
+    [r * 0.68, -1.4, STAGE_HAZARD_PALETTE.vortexTeal, 0.44],
+    [r * 0.36, 1.9, STAGE_HAZARD_PALETTE.vortexSlate, 0.4],
+  ];
+  for (let ri = 0; ri < rings.length; ri++) {
+    const [rad, speed, color, baseAlpha] = rings[ri]!;
+    const p = new GraphicsPath();
+    const arcCount = 4;
+    const step = TWO_PI / arcCount;
+    for (let k = 0; k < arcCount; k++) {
+      const a0 = spin * speed + k * step + ri * 0.4;
+      const a1 = a0 + step * 0.58;
+      p.moveTo(x + Math.cos(a0) * rad, y + Math.sin(a0) * rad).arc(x, y, rad, a0, a1);
+    }
+    g.path(p).stroke({ width: (ri === 0 ? 1.25 : 1) * S, color, alpha: baseAlpha * alphaScale });
+  }
+
+  // Four subtle inward chevrons on the outer rim showing pull direction
+  const chev = new GraphicsPath();
+  for (let k = 0; k < 4; k++) {
+    const a = spin * 0.5 + k * (Math.PI / 2);
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const tipR = r - 4 * S;
+    const wingR = r + 1.5 * S;
+    const perpX = -sa * 3 * S;
+    const perpY = ca * 3 * S;
+    chev
+      .moveTo(x + ca * wingR + perpX, y + sa * wingR + perpY)
+      .lineTo(x + ca * tipR, y + sa * tipR)
+      .lineTo(x + ca * wingR - perpX, y + sa * wingR - perpY);
+  }
+  g.path(chev).stroke({ width: 1 * S, color: STAGE_HAZARD_PALETTE.vortexTeal, alpha: 0.55 * alphaScale });
+}
+
+/** Resolve searchlight cone heading in radians (default +π/2 downward). */
+export function resolveSearchlightAngleRad(h: Readonly<V8HazardZoneRead>, overrideAngleRad?: number): number {
+  if (overrideAngleRad !== undefined) return overrideAngleRad;
+  if (h.coneAngle1024 !== undefined) return (h.coneAngle1024 / 1024) * TWO_PI;
+  if (h.stateParam !== undefined && h.stateParam !== 0) return ((h.stateParam & 1023) / 1024) * TWO_PI;
+  return Math.PI / 2;
+}
+
+/** Resolve searchlight cone half-spread in radians (default ~14°). */
+export function resolveSearchlightHalfAngleRad(h: Readonly<V8HazardZoneRead>): number {
+  if (h.coneHalfAngle1024 !== undefined && h.coneHalfAngle1024 > 0) {
+    return Math.min(Math.PI * 0.45, Math.max(0.08, (h.coneHalfAngle1024 / 1024) * TWO_PI));
+  }
+  return 0.24;
+}
+
+/** Pure geometric check for whether a world Q24.8 point lies inside a `searchlight_cone` wedge. */
+export function isPointInsideSearchlightCone(
+  h: Readonly<V8HazardZoneRead>,
+  pxFx: number,
+  pyFx: number,
+  overrideAngleRad?: number,
+): boolean {
+  const dx = pxFx - h.x;
+  const dy = pyFx - h.y;
+  const rangeFx = h.radiusFx > 0 ? h.radiusFx : h.halfHFx > 0 ? h.halfHFx : 110 * FX_SCALE;
+  const distSq = dx * dx + dy * dy;
+  if (distSq > rangeFx * rangeFx) return false;
+  if (distSq < 1) return true;
+  const center = resolveSearchlightAngleRad(h, overrideAngleRad);
+  const halfAng = resolveSearchlightHalfAngleRad(h);
+  let diff = (Math.atan2(dy, dx) - center) % TWO_PI;
+  if (diff <= -Math.PI) diff += TWO_PI;
+  else if (diff > Math.PI) diff -= TWO_PI;
+  return Math.abs(diff) <= halfAng;
+}
+
+/** S9 `searchlight_cone`: additive pale-gold Bayer-dithered wedge under bullets; shifts amber as pilot lock builds. */
+export function drawSearchlightCone(
+  g: Graphics,
+  h: Readonly<V8HazardZoneRead>,
+  tick: number,
+  reducedFlash: boolean,
+  pilotLocked = false,
+  overrideAngleRad?: number,
+): void {
+  const ox = Math.round(h.x * TO_PX);
+  const oy = Math.round(h.y * TO_PX);
+  const rangePx = Math.max(40 * S, (h.radiusFx > 0 ? h.radiusFx : h.halfHFx > 0 ? h.halfHFx : 110 * FX_SCALE) * TO_PX);
+  const angle = resolveSearchlightAngleRad(h, overrideAngleRad);
+  const halfAng = resolveSearchlightHalfAngleRad(h);
+
+  const bpsRatio = h.lockProgressBps !== undefined ? Math.max(0, Math.min(1, h.lockProgressBps / 10_000)) : 0;
+  const tickRatio = h.lockTicks !== undefined ? Math.max(0, Math.min(1, h.lockTicks / 30)) : 0;
+  const lockRatio = Math.max(bpsRatio, tickRatio, h.lockActive || pilotLocked ? 1 : 0);
+  const locked = lockRatio >= 0.25;
+
+  const bodyColor = locked
+    ? lockRatio >= 0.7
+      ? STAGE_HAZARD_PALETTE.searchlightLock
+      : STAGE_HAZARD_PALETTE.searchlightAmber
+    : STAGE_HAZARD_PALETTE.searchlightGold;
+  const rimColor = locked ? STAGE_HAZARD_PALETTE.searchlightAmber : STAGE_HAZARD_PALETTE.searchlightGoldMid;
+
+  const a0 = angle - halfAng;
+  const a1 = angle + halfAng;
+  const wedge = new GraphicsPath();
+  wedge.moveTo(ox, oy).lineTo(ox + Math.cos(a0) * rangePx, oy + Math.sin(a0) * rangePx).arc(ox, oy, rangePx, a0, a1).closePath();
+
+  const pulse = reducedFlash ? 0.5 : 0.5 + 0.5 * Math.sin((tick * TWO_PI) / 14);
+  const fillAlpha = (reducedFlash ? 0.13 : 0.15 + 0.05 * pulse) + lockRatio * 0.07;
+  g.path(wedge).fill({ color: bodyColor, alpha: fillAlpha });
+
+  // Crisp 4×4 Bayer-dithered stipple bands along radial rings inside the cone
+  const cell = 3 * S;
+  const radialSteps = Math.max(4, Math.min(10, Math.floor(rangePx / (12 * S))));
+  const angularSteps = 7;
+  const bayerPhase = reducedFlash ? 0 : (tick >> 2) & 3;
+  for (let ri = 1; ri <= radialSteps; ri++) {
+    const frac = ri / radialSteps;
+    const rad = frac * rangePx;
+    const density = (1 - frac * 0.65) * (0.65 + 0.25 * lockRatio);
+    const threshold = Math.round(density * 15);
+    for (let ai = 0; ai < angularSteps; ai++) {
+      const t = ai / (angularSteps - 1);
+      const ang = a0 + (a1 - a0) * t;
+      const bayerVal = BAYER_4X4[((ri + bayerPhase) & 3) * 4 + (ai & 3)]!;
+      if (bayerVal > threshold) continue;
+      const px = Math.round(ox + Math.cos(ang) * rad);
+      const py = Math.round(oy + Math.sin(ang) * rad);
+      g.rect(px - (cell >> 1), py - (cell >> 1), cell, cell).fill({
+        color: rimColor,
+        alpha: (0.2 + 0.12 * (1 - frac)) * (reducedFlash ? 0.8 : 1),
+      });
+    }
+  }
+
+  // Boundary rays + emitter lamp lens
+  const edge = new GraphicsPath();
+  edge
+    .moveTo(ox, oy)
+    .lineTo(ox + Math.cos(a0) * rangePx, oy + Math.sin(a0) * rangePx)
+    .moveTo(ox, oy)
+    .lineTo(ox + Math.cos(a1) * rangePx, oy + Math.sin(a1) * rangePx);
+  g.path(edge).stroke({ width: 1 * S, color: rimColor, alpha: locked ? 0.68 : 0.42 });
+  g.circle(ox, oy, 3 * S).fill({ color: bodyColor, alpha: 0.85 });
+}
+
+/** S9 `solid_wall`: beveled gunmetal blast-wall slab w/ yellow/black hazard trim and sliding rail edges (non-lethal cover). */
+function drawSolidWall(
+  g: Graphics,
+  h: Readonly<V8HazardZoneRead>,
+  reducedFlash: boolean,
+): void {
+  const x = Math.round(h.x * TO_PX);
+  const y = Math.round(h.y * TO_PX);
+  const [hw, hh] = zoneHalfExtents(h, 24 * S, 8 * S);
+  const left = x - hw;
+  const top = y - hh;
+  const w = hw * 2;
+  const height = hh * 2;
+  const warning = h.telegraphTicks > 0;
+
+  // Sliding rail tracks extending slightly beyond both horizontal ends
+  const railExt = 8 * S;
+  const railH = Math.max(2 * S, Math.min(4 * S, hh * 0.45));
+  g.rect(left - railExt, y - railH, w + railExt * 2, railH * 2).fill({
+    color: STAGE_HAZARD_PALETTE.wallOutline,
+    alpha: warning ? 0.4 : 0.72,
+  });
+  g.moveTo(left - railExt, y)
+    .lineTo(left + w + railExt, y)
+    .stroke({ width: 1.5 * S, color: STAGE_HAZARD_PALETTE.wallRail, alpha: warning ? 0.55 : 0.85 });
+
+  if (warning) {
+    g.rect(left, top, w, height).fill({ color: STAGE_HAZARD_PALETTE.wallDark, alpha: 0.25 });
+    const edge = new GraphicsPath();
+    brokenSide(edge, left, top, w, 0);
+    brokenSide(edge, left, top + height, w, 0);
+    brokenSide(edge, left, top, 0, height);
+    brokenSide(edge, left + w, top, 0, height);
+    outlined(g, edge, 1, STAGE_HAZARD_PALETTE.wallHazardYellow, STAGE_HAZARD_PALETTE.wallHazardDark);
+    return;
+  }
+
+  // Beveled gunmetal armor slab (NW key light -> SE shadow)
+  g.rect(left, top, w, height).fill({ color: STAGE_HAZARD_PALETTE.wallDeep, alpha: 0.96 });
+  const bevel = Math.min(3 * S, hw * 0.25, hh * 0.35);
+  g.rect(left + bevel, top + bevel, Math.max(2 * S, w - bevel * 2), Math.max(2 * S, height - bevel * 2)).fill({
+    color: STAGE_HAZARD_PALETTE.wallMid,
+    alpha: 0.96,
+  });
+
+  // Top & left NW bright bevel highlight; bottom & right SE dark bevel
+  g.moveTo(left + 1, top + height - 1)
+    .lineTo(left + 1, top + 1)
+    .lineTo(left + w - 1, top + 1)
+    .stroke({ width: 1.5 * S, color: STAGE_HAZARD_PALETTE.wallHi, alpha: 0.92 });
+  g.moveTo(left + w - 1, top + 1)
+    .lineTo(left + w - 1, top + height - 1)
+    .lineTo(left + 1, top + height - 1)
+    .stroke({ width: 1.5 * S, color: STAGE_HAZARD_PALETTE.wallOutline, alpha: 0.95 });
+
+  // Yellow/black hazard trim band along the lower edge (and upper edge on tall slabs)
+  const trimH = Math.max(2 * S, Math.min(4 * S, height * 0.28));
+  const stripeW = 5 * S;
+  const stripeCount = Math.max(2, Math.floor(w / stripeW));
+  const drawHazardStrip = (stripY: number): void => {
+    for (let i = 0; i < stripeCount; i++) {
+      const sx = left + i * stripeW;
+      const sw = Math.min(stripeW, left + w - sx);
+      if (sw <= 0) break;
+      g.rect(sx, stripY, sw, trimH).fill({
+        color: (i & 1) === 0 ? STAGE_HAZARD_PALETTE.wallHazardYellow : STAGE_HAZARD_PALETTE.wallHazardDark,
+        alpha: reducedFlash ? 0.82 : 0.95,
+      });
+    }
+  };
+  drawHazardStrip(top + height - trimH - S);
+  if (height >= 14 * S) drawHazardStrip(top + S);
+
+  // Corner armor rivets
+  const inset = Math.max(3 * S, bevel + S);
+  const rivet = 1.5 * S;
+  for (const rx of [left + inset, left + w - inset]) {
+    g.rect(rx - rivet * 0.5, y - rivet * 0.5, rivet, rivet).fill({ color: STAGE_HAZARD_PALETTE.wallRivet, alpha: 0.9 });
+  }
+  g.rect(left, top, w, height).stroke({ width: 1 * S, color: STAGE_HAZARD_PALETTE.wallOutline, alpha: 0.96 });
+}
+
+/** S10 `trench_wall`: glowing crimson-ribbed inner reactor armored wall edges (lethal terrain contact). */
+function drawTrenchWall(
+  g: Graphics,
+  h: Readonly<V8HazardZoneRead>,
+  pulse: number,
+  reducedFlash: boolean,
+): void {
+  const x = Math.round(h.x * TO_PX);
+  const y = Math.round(h.y * TO_PX);
+  const [hw, hh] = zoneHalfExtents(h, 24 * S, 180 * S);
+  const left = x - hw;
+  const top = y - hh;
+  const w = hw * 2;
+  const height = hh * 2;
+  const warning = h.telegraphTicks > 0;
+  // Determine which vertical edge faces the playfield center (270 * S / 2 = 135 * S)
+  const centerX = 135 * S;
+  const innerEdgeX = x < centerX ? left + w : left;
+  const inwardDir = x < centerX ? -1 : 1;
+
+  if (warning) {
+    g.rect(left, top, w, height).fill({ color: STAGE_HAZARD_PALETTE.trenchCrimsonDark, alpha: 0.16 });
+    const warnEdge = new GraphicsPath();
+    brokenSide(warnEdge, innerEdgeX, top, 0, height);
+    outlined(g, warnEdge, 1.5, STAGE_HAZARD_PALETTE.trenchVermilion, STAGE_HAZARD_PALETTE.trenchDeep);
+    return;
+  }
+
+  // Heavy dark reactor wall body
+  g.rect(left, top, w, height).fill({ color: STAGE_HAZARD_PALETTE.trenchDeep, alpha: 0.94 });
+  g.rect(left + 2 * S, top, Math.max(2 * S, w - 4 * S), height).fill({
+    color: STAGE_HAZARD_PALETTE.trenchPlate,
+    alpha: 0.92,
+  });
+
+  // Glowing crimson reactor ribs spaced vertically along the armored wall
+  const ribPitch = 14 * S;
+  const ribCount = Math.max(2, Math.floor(height / ribPitch));
+  const ribPulse = reducedFlash ? 0.72 : 0.65 + 0.35 * pulse;
+  for (let i = 0; i < ribCount; i++) {
+    const ry = top + (i + 0.5) * (height / ribCount);
+    g.rect(left + 2 * S, ry - 2.5 * S, Math.max(2 * S, w - 4 * S), 5 * S).fill({
+      color: STAGE_HAZARD_PALETTE.trenchRib,
+      alpha: 0.9,
+    });
+    const glowW = Math.min(w - 3 * S, 10 * S);
+    const gx = inwardDir < 0 ? innerEdgeX - glowW - S : innerEdgeX + S;
+    g.rect(gx, ry - 1.5 * S, Math.max(2 * S, glowW), 3 * S).fill({
+      color: STAGE_HAZARD_PALETTE.trenchCrimson,
+      alpha: 0.78 * ribPulse,
+    });
+    g.rect(gx + (inwardDir < 0 ? glowW * 0.5 : 0), ry - 0.75 * S, Math.max(1.5 * S, glowW * 0.5), 1.5 * S).fill({
+      color: STAGE_HAZARD_PALETTE.trenchHot,
+      alpha: 0.75 * ribPulse,
+    });
+  }
+
+  // Crisp lethal inner corridor edge (keylined dark + crimson + hot core seam)
+  g.moveTo(innerEdgeX, top)
+    .lineTo(innerEdgeX, top + height)
+    .stroke({ width: 4 * S, color: STAGE_HAZARD_PALETTE.trenchDeep, alpha: 0.95 });
+  g.moveTo(innerEdgeX, top)
+    .lineTo(innerEdgeX, top + height)
+    .stroke({ width: 2.2 * S, color: STAGE_HAZARD_PALETTE.trenchVermilion, alpha: 0.95 });
+  g.moveTo(innerEdgeX, top)
+    .lineTo(innerEdgeX, top + height)
+    .stroke({ width: 1 * S, color: STAGE_HAZARD_PALETTE.trenchHot, alpha: ribPulse });
+}
+
+/**
+ * Draw any non-additive Core V2 stage hazard (`slag_jet`, `lightning_column`, `vortex_field`,
+ * `solid_wall`, `trench_wall`) onto `L5_flak` (strictly below `L6_EnemyBullets`).
+ * `searchlight_cone` renders via `drawSearchlightCone` onto the additive `L5_searchlight` pass.
+ */
+export function drawStageHazard(
+  g: Graphics,
+  h: Readonly<V8HazardZoneRead>,
+  tick: number,
+  pulse: number,
+  reducedMotion: boolean,
+  reducedFlash: boolean,
+): void {
+  switch (h.kind) {
+    case 'slag_jet':
+      drawSlagJet(g, h, tick, pulse, reducedMotion, reducedFlash);
+      break;
+    case 'lightning_column':
+      drawLightningColumn(g, h, tick, pulse, reducedMotion, reducedFlash);
+      break;
+    case 'vortex_field':
+      drawVortexField(g, h, tick, reducedMotion, reducedFlash);
+      break;
+    case 'solid_wall':
+      drawSolidWall(g, h, reducedFlash);
+      break;
+    case 'trench_wall':
+      drawTrenchWall(g, h, pulse, reducedFlash);
+      break;
+    default:
+      break;
+  }
+}
+
+/**
+ * Shield Relay energy link tether (from projector `shieldedByUid` to shielded ally)
+ * + hexagonal aura ring around the shielded enemy. Drawn on L5 strictly below L6 enemy bullets.
+ */
+export function drawShieldRelayLink(
+  g: Graphics,
+  projXLogical: number,
+  projYLogical: number,
+  targetXLogical: number,
+  targetYLogical: number,
+  targetRadiusLogical: number,
+  tick: number,
+  reducedFlash: boolean,
+  drawTether = true,
+): void {
+  const tx = Math.round(targetXLogical * S);
+  const ty = Math.round(targetYLogical * S);
+  const pulse = reducedFlash ? 0.5 : 0.5 + 0.5 * Math.sin((tick * TWO_PI) / 16);
+
+  if (drawTether) {
+    const px = Math.round(projXLogical * S);
+    const py = Math.round(projYLogical * S);
+    const dx = tx - px;
+    const dy = ty - py;
+    const len = Math.hypot(dx, dy);
+    if (len > 1) {
+      // Dark keyline + thin pulsing cyan energy beam
+      g.moveTo(px, py).lineTo(tx, ty).stroke({
+        width: 3 * S,
+        color: STAGE_HAZARD_PALETTE.relayOutline,
+        alpha: 0.72,
+        cap: 'round',
+      });
+      g.moveTo(px, py).lineTo(tx, ty).stroke({
+        width: 1.5 * S,
+        color: STAGE_HAZARD_PALETTE.relayCyan,
+        alpha: 0.65 + 0.25 * pulse,
+        cap: 'round',
+      });
+      // Gold energy pulse pips marching from projector toward shielded ally
+      const pipCount = Math.max(2, Math.min(6, Math.floor(len / (16 * S))));
+      const travel = reducedFlash ? 0.5 : (tick % 24) / 24;
+      for (let i = 0; i < pipCount; i++) {
+        const u = ((i + travel) / pipCount) % 1;
+        const gx = px + dx * u;
+        const gy = py + dy * u;
+        g.circle(gx, gy, 1.5 * S).fill({
+          color: STAGE_HAZARD_PALETTE.relayGold,
+          alpha: 0.85,
+        });
+      }
+    }
+  }
+
+  // Hexagonal aura ring around the shielded ally
+  const hexR = Math.max(9, targetRadiusLogical + 5) * S;
+  const hex = new GraphicsPath();
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    const vx = tx + Math.cos(a) * hexR;
+    const vy = ty + Math.sin(a) * hexR;
+    if (i === 0) hex.moveTo(vx, vy);
+    else hex.lineTo(vx, vy);
+  }
+  hex.closePath();
+  g.path(hex).fill({ color: STAGE_HAZARD_PALETTE.relayFill, alpha: 0.1 + 0.05 * pulse });
+  g.path(hex).stroke({ width: 2.2 * S, color: STAGE_HAZARD_PALETTE.relayOutline, alpha: 0.78 });
+  g.path(hex).stroke({ width: 1.1 * S, color: STAGE_HAZARD_PALETTE.relayCyanHi, alpha: 0.78 + 0.18 * pulse });
+  // Gold vertex nodes on alternating hex corners
+  for (let i = 0; i < 6; i += 2) {
+    const a = (i * Math.PI) / 3;
+    g.rect(tx + Math.cos(a) * hexR - S, ty + Math.sin(a) * hexR - S, 2 * S, 2 * S).fill({
+      color: STAGE_HAZARD_PALETTE.relayGold,
+      alpha: 0.9,
+    });
+  }
+}
+
+/**
+ * Submerged/warning ground-layer cue (`submergedState === 1 | 2` or `bossPresence === 2 | 3`):
+ * draws crisp expanding water-ripple/sonar rings OR volcanic lava crack glow on the under layer.
+ */
+export function drawSubmergedRippleCue(
+  g: Graphics,
+  xLogical: number,
+  yLogical: number,
+  radiusLogical: number,
+  state: SubsurfaceCueState,
+  mode: SubsurfaceCueMode,
+  tick: number,
+  reducedFlash: boolean,
+): void {
+  const x = Math.round(xLogical * S);
+  const y = Math.round(yLogical * S);
+  const baseR = Math.max(8, radiusLogical) * S;
+  const warning = state === 'warning';
+  const phase = reducedFlash ? 0.35 : (tick % 36) / 36;
+  const phase2 = (phase + 0.5) % 1;
+
+  if (mode === 'lava') {
+    // Cracked magma crust glow for volcanic caldera bosses/burrowers
+    const crustAlpha = warning ? 0.32 : 0.2;
+    g.circle(x, y, baseR * (warning ? 1.1 : 0.92)).fill({
+      color: STAGE_HAZARD_PALETTE.slagDark,
+      alpha: crustAlpha,
+    });
+    const crackColor = warning ? STAGE_HAZARD_PALETTE.slagHot : STAGE_HAZARD_PALETTE.slagGlow;
+    const crackAlpha = warning ? (reducedFlash ? 0.75 : 0.65 + 0.3 * Math.sin(phase * TWO_PI)) : 0.58;
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3 + 0.25;
+      const midR = baseR * 0.55;
+      const tipR = baseR * (warning ? 1.15 : 0.95);
+      const bend = ((k & 1) === 0 ? 1 : -1) * 0.16;
+      g.moveTo(x, y)
+        .lineTo(x + Math.cos(a + bend) * midR, y + Math.sin(a + bend) * midR)
+        .lineTo(x + Math.cos(a) * tipR, y + Math.sin(a) * tipR)
+        .stroke({ width: (warning ? 2 : 1.25) * S, color: crackColor, alpha: crackAlpha, cap: 'round' });
+    }
+    g.circle(x, y, baseR * (0.45 + 0.55 * phase)).stroke({
+      width: 1.25 * S,
+      color: STAGE_HAZARD_PALETTE.slagWarning,
+      alpha: (1 - phase) * (warning ? 0.85 : 0.52),
+    });
+    return;
+  }
+
+  // Water ripple / sonar rings
+  const ringCol = warning ? STAGE_HAZARD_PALETTE.sonarCyan : STAGE_HAZARD_PALETTE.rippleFoam;
+  const ringCoreCol = warning ? STAGE_HAZARD_PALETTE.sonarHi : STAGE_HAZARD_PALETTE.rippleMid;
+  g.circle(x, y, baseR * 0.78).fill({
+    color: STAGE_HAZARD_PALETTE.rippleDark,
+    alpha: warning ? 0.2 : 0.16,
+  });
+  for (const p of [phase, phase2]) {
+    const rad = baseR * (0.45 + 0.85 * p);
+    const a = (1 - p) * (warning ? 0.82 : 0.55);
+    g.circle(x, y, rad).stroke({ width: (warning ? 1.5 : 1) * S, color: ringCol, alpha: a });
+  }
+  if (warning) {
+    // Crisp sonar ping crosshairs signaling imminent breach/surfacing
+    const inner = baseR * 0.35;
+    const outer = baseR * 0.85;
+    const tickAlpha = reducedFlash ? 0.72 : 0.65 + 0.3 * Math.sin(phase * TWO_PI);
+    g.moveTo(x - outer, y).lineTo(x - inner, y)
+      .moveTo(x + inner, y).lineTo(x + outer, y)
+      .moveTo(x, y - outer).lineTo(x, y - inner)
+      .moveTo(x, y + inner).lineTo(x, y + outer)
+      .stroke({ width: 1 * S, color: ringCoreCol, alpha: tickAlpha });
   }
 }

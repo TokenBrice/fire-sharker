@@ -52,6 +52,69 @@ const DEFAULT_COOP_STATUS: Pick<CoopInputBannerState, 'p1Source' | 'p2Source'> =
 
 const BENCHED_LABEL = { SittingOut: 'SITTING OUT', Eliminated: 'ELIMINATED' } as const;
 
+/** Read-only Core V2 Boss Trophy badges decoded from `PlayerState.upgradeMask` bits `9..14` (D-083). */
+export interface BossTrophyBadge {
+  /** Bit position in `upgradeMask` (`9..14`). */
+  readonly bit: 9 | 10 | 11 | 12 | 13 | 14;
+  readonly short: string;
+  readonly label: string;
+  readonly detail: string;
+}
+
+export const BOSS_TROPHY_BADGES: readonly BossTrophyBadge[] = [
+  { bit: 9, short: 'VNG', label: 'VANGUARD', detail: 'Act I-II Full Dismantle Trophy' },
+  { bit: 10, short: 'CTD', label: 'CITADEL', detail: 'Act III Full Dismantle Trophy' },
+  { bit: 11, short: 'KILN', label: 'KILN-HEART', detail: 'S7 Kiln-Heart — Thermal Slow Field' },
+  { bit: 12, short: 'REEF', label: 'SKY-REEF', detail: 'S8 Sky-Reef — Wind-Riding Boost' },
+  { bit: 13, short: 'GATE', label: 'GATEKEEPER', detail: 'S9 Gatekeeper — Beam-Graze Capacitor' },
+  { bit: 14, short: 'SOV', label: 'SOVEREIGN', detail: 'S10 Sovereign — Fatal-Hit Guard' },
+] as const;
+
+/** Extract active Boss Trophy badges from `upgradeMask` bits `9..14` (`(upgradeMask >>> 9) & 0x3f`). */
+export function decodeBossTrophies(upgradeMask: number): readonly BossTrophyBadge[] {
+  const bits = (upgradeMask >>> 9) & 0x3f;
+  if (bits === 0) return [];
+  const out: BossTrophyBadge[] = [];
+  for (let i = 0; i < BOSS_TROPHY_BADGES.length; i++) {
+    if ((bits & (1 << i)) !== 0) out.push(BOSS_TROPHY_BADGES[i]!);
+  }
+  return out;
+}
+
+const TROPHY_STRIP_STYLE: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: '4px',
+  minWidth: 0,
+  overflow: 'hidden',
+  fontSize: '11px',
+  lineHeight: 1,
+};
+
+const TROPHY_HEADING_STYLE: CSSProperties = {
+  fontFamily: 'var(--font-mono)',
+  fontWeight: 700,
+  fontSize: '11px',
+  lineHeight: 1,
+  letterSpacing: '0.06em',
+  color: 'var(--rb-gold)',
+};
+
+const TROPHY_CHIP_STYLE: CSSProperties = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  height: '16px',
+  padding: '0 4px',
+  fontFamily: 'var(--font-mono)',
+  fontWeight: 700,
+  fontSize: '11px',
+  lineHeight: 1,
+  letterSpacing: '0.04em',
+  color: '#1a1000',
+  background: 'var(--rb-gold)',
+  border: '1px solid #000',
+};
+
 function layoutVars(view: RefitBayView): CSSProperties {
   const L = REFIT_LAYOUT_PX;
   return {
@@ -116,7 +179,14 @@ export function DraftPickerOverlay(props: DraftPickerOverlayProps) {
         </header>
         <div className="fs-rb-body">
           {view.pilots.filter((_, index) => props.localPilot === undefined || props.localPilot === index).map((pv) => (
-            <PilotPane key={pv.slot} pv={pv} coop={coop} stacked={view.layout === 'coop'} cursor={pv.slot === 'p1' ? nav.p1 : nav.p2} />
+            <PilotPane
+              key={pv.slot}
+              pv={pv}
+              upgradeMask={pilots[pv.pilot]?.upgradeMask ?? 0}
+              coop={coop}
+              stacked={view.layout === 'coop'}
+              cursor={pv.slot === 'p1' ? nav.p1 : nav.p2}
+            />
           ))}
         </div>
         <footer className="fs-rb-prompt" data-testid="refit-prompt">
@@ -157,13 +227,15 @@ function Stepper({ steps, coop }: { readonly steps: readonly StepperStepView[]; 
   );
 }
 
-function PilotPane({ pv, coop, stacked, cursor }: {
+function PilotPane({ pv, upgradeMask, coop, stacked, cursor }: {
   readonly pv: RefitPilotView;
+  readonly upgradeMask: number;
   readonly coop: boolean;
   readonly stacked: boolean;
   readonly cursor: PilotPaneCursor;
 }) {
   const pane = pv.pane;
+  const trophies = decodeBossTrophies(upgradeMask);
   return (
     <section
       className={cx('fs-rb-pane', `is-${pv.slot}`, `is-pane-${pane.kind}`)}
@@ -174,6 +246,22 @@ function PilotPane({ pv, coop, stacked, cursor }: {
       <div className="fs-rb-pane-head">
         <span className={cx('fs-rb-tag', `is-${pv.slot}`)}>{pv.tag}</span>
         <span className="fs-rb-plane">{pv.planeName}</span>
+        {trophies.length > 0 && (
+          <span
+            className="fs-rb-trophies"
+            data-testid={`refit-trophies-${pv.slot}`}
+            data-trophy-mask={(upgradeMask >>> 9) & 0x3f}
+            aria-label={`Trophies: ${trophies.map((t) => t.label).join(', ')}`}
+            style={TROPHY_STRIP_STYLE}
+          >
+            <span style={TROPHY_HEADING_STYLE}>TROPHIES</span>
+            {trophies.map((t) => (
+              <span key={t.bit} title={t.detail} data-trophy-bit={t.bit} style={TROPHY_CHIP_STYLE}>
+                {t.short}
+              </span>
+            ))}
+          </span>
+        )}
         {pv.progress !== null && <span className="fs-rb-progress">{pv.progress}</span>}
         <span className="fs-rb-bays">{pv.bays}</span>
       </div>
