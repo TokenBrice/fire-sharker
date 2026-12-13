@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen/buildCoreS9Boss.ts v2 (boss_s9_aegis_monolith — The Gatekeeper NB3)",
  "image": "sheet.png",
- "imageSha256": "7fb9fe2da70b36c082c53801f9c9c6176c518472bbe3592c40c77893a360603c",
+ "imageSha256": "994c7f6bcad295a2290aca5b1b29ecd0700d0bdcb90781767218f260dbe05a2e",
  "dirSets": [],
  "sprites": [
   {
@@ -284,7 +284,8 @@
     "boss_s9",
     "gatekeeper",
     "core"
-   ]
+   ],
+   "replaces": "v8b_s9_core_locked"
   },
   {
    "id": "v8b_s9_piston_core_1",
@@ -302,7 +303,8 @@
     "boss_s9",
     "gatekeeper",
     "core"
-   ]
+   ],
+   "replaces": "v8b_s9_core_bay"
   },
   {
    "id": "v8b_s9_piston_core_2",
@@ -320,7 +322,8 @@
     "boss_s9",
     "gatekeeper",
     "core"
-   ]
+   ],
+   "replaces": "v8b_s9_core_exposed"
   },
   {
    "id": "v8b_s9_dmg_1",

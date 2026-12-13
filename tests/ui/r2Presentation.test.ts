@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Fire Sharker (Round 2 Shard R2-1C) — Tests for M2-style 16:9 cabinet bezel murals,
 // illustrated Victory / Game Over debrief ending plates, and all 16 Boss WARNING! tactical dossiers.
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
@@ -18,6 +19,10 @@ const ROOT = resolve(process.cwd());
 const UI_DIR = resolve(ROOT, 'assets/ui');
 const R2_CSS = readFileSync(resolve(ROOT, 'src/ui/styles/r2Presentation.css'), 'utf8');
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function sha256File(filePath: string): string {
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex');
+}
 
 function decodePng(filePath: string): { width: number; height: number; data: Uint8Array } {
   const buf = readFileSync(filePath);
@@ -302,7 +307,7 @@ describe('R2-1C assets: bezels, debrief endings, and 16 boss dossier portraits',
     }
   });
 
-  it('ships all 16 bespoke 64x40 boss tactical dossier portraits locked strictly to units.json (<= 24 colors, #0b0d1a border)', () => {
+  it('ships all 20 bespoke 64x40 boss tactical dossier portraits locked strictly to units.json (<= 24 colors, #0b0d1a border)', () => {
     const unitsPalette = loadUnitsPalette();
     const manifest = JSON.parse(readFileSync(resolve(UI_DIR, 'bosses/dossiers.manifest.json'), 'utf8')) as {
       dimensions: { width: number; height: number };
@@ -311,6 +316,7 @@ describe('R2-1C assets: bezels, debrief endings, and 16 boss dossier portraits',
         bossId: string;
         output: string;
         source: string;
+        sourceSha256: string;
         outputSha256: string;
         orphans: number;
         tinyCompFrac: number;
@@ -323,11 +329,15 @@ describe('R2-1C assets: bezels, debrief endings, and 16 boss dossier portraits',
     expect(new Set(manifest.dossiers.map((d) => d.outputSha256)).size).toBe(20);
 
     for (const entry of manifest.dossiers) {
-      expect(existsSync(resolve(ROOT, entry.source)), `${entry.bossId} source exists`).toBe(true);
+      const sourcePath = resolve(ROOT, entry.source);
+      const outputPath = resolve(ROOT, entry.output);
+      expect(existsSync(sourcePath), `${entry.bossId} source exists`).toBe(true);
+      expect(sha256File(sourcePath), `${entry.bossId} sourceSha256 matches disk`).toBe(entry.sourceSha256);
+      expect(sha256File(outputPath), `${entry.bossId} outputSha256 matches disk`).toBe(entry.outputSha256);
       expect(entry.orphans, `${entry.bossId} orphans`).toBe(0);
       expect(entry.tinyCompFrac, `${entry.bossId} tinyCompFrac <= 0.35`).toBeLessThanOrEqual(0.35);
       expect(entry.tinyPxFrac, `${entry.bossId} tinyPxFrac <= 0.08`).toBeLessThanOrEqual(0.08);
-      const info = inspectImage(resolve(ROOT, entry.output));
+      const info = inspectImage(outputPath);
       expect(info.width).toBe(64);
       expect(info.height).toBe(40);
       expect(info.semiAlpha).toBe(0);

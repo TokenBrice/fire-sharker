@@ -856,6 +856,32 @@ function makeFire6(k: number): RgbaImg {
   return forceZeroOrphans(fromFrame(f));
 }
 
+function makeSparkCyan(k: number): RgbaImg {
+  const src = fromFrame(spark(k, 'jets_cyan'));
+  if (k === 0) return forceZeroOrphans(src);
+  const { width: w, height: h, data } = src;
+  const out = data.slice();
+  const cx = w >> 1;
+  // Thicken 1-px diagonal rays to 2-px orthogonal pairs before forceZeroOrphans so sparks survive crisp & non-empty.
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      if (data[o + 3]! < 128) continue;
+      if (x === cx && y === (h >> 1)) continue;
+      const nx = x + (x < cx ? 1 : -1);
+      if (nx < 0 || nx >= w) continue;
+      const no = (y * w + nx) * 4;
+      if (out[no + 3]! < 128) {
+        out[no] = data[o]!;
+        out[no + 1] = data[o + 1]!;
+        out[no + 2] = data[o + 2]!;
+        out[no + 3] = 255;
+      }
+    }
+  }
+  return forceZeroOrphans({ width: w, height: h, data: out });
+}
+
 function makeSilhouette(img: RgbaImg): RgbaImg {
   const out = new Uint8Array(img.width * img.height * 4);
   for (let i = 0; i < img.width * img.height; i++) {
@@ -893,6 +919,79 @@ function blitSprite(dst: RgbaImg, src: RgbaImg, cx: number, cy: number, flipX = 
       dst.data[doff + 3] = 255;
     }
   }
+}
+
+function consolidateDossierIslands(
+  img: RgbaImg,
+  { maxArea = 3, passes = 4, bgHexes, protectHexes }: { maxArea?: number; passes?: number; bgHexes: Set<string>; protectHexes: Set<string> },
+): RgbaImg {
+  const { width: w, height: h } = img;
+  const out = img.data.slice();
+  const qx = new Int32Array(w * h);
+  const qy = new Int32Array(w * h);
+  for (let pass = 0; pass < passes; pass++) {
+    const vis = new Uint8Array(w * h);
+    let changed = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        if (vis[idx]) continue;
+        const o = idx * 4;
+        if (out[o + 3]! < 128) continue;
+        const r = out[o]!, g = out[o + 1]!, b = out[o + 2]!;
+        const hx = rgbToHex(r, g, b);
+        let head = 0, tail = 0;
+        qx[tail] = x; qy[tail] = y; tail++;
+        vis[idx] = 1;
+        while (head < tail) {
+          const cx = qx[head]!, cy = qy[head]!; head++;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const nx = cx + dx, ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const ni = ny * w + nx;
+            if (vis[ni]) continue;
+            const no = ni * 4;
+            if (out[no + 3]! < 128) continue;
+            if (out[no] === r && out[no + 1] === g && out[no + 2] === b) {
+              vis[ni] = 1; qx[tail] = nx; qy[tail] = ny; tail++;
+            }
+          }
+        }
+        if (tail > maxArea || protectHexes.has(hx)) continue;
+        const nbrs = new Map<string, number>();
+        const allNbrs = new Map<string, number>();
+        for (let k = 0; k < tail; k++) {
+          const cx = qx[k]!, cy = qy[k]!;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const nx = cx + dx, ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const no = (ny * w + nx) * 4;
+            if (out[no + 3]! < 128) continue;
+            if (out[no] === r && out[no + 1] === g && out[no + 2] === b) continue;
+            const nh = rgbToHex(out[no]!, out[no + 1]!, out[no + 2]!);
+            allNbrs.set(nh, (allNbrs.get(nh) ?? 0) + 1);
+            if (!bgHexes.has(nh)) nbrs.set(nh, (nbrs.get(nh) ?? 0) + 1);
+          }
+        }
+        const pool = nbrs.size > 0 ? nbrs : allNbrs;
+        if (pool.size === 0) continue;
+        let bestHex: string | null = null, bestCnt = -1;
+        for (const [nh, cnt] of pool.entries()) {
+          if (cnt > bestCnt) { bestCnt = cnt; bestHex = nh; }
+        }
+        if (bestHex) {
+          const [nr, ng, nb] = hexToRgb(bestHex);
+          for (let k = 0; k < tail; k++) {
+            const po = (qy[k]! * w + qx[k]!) * 4;
+            out[po] = nr!; out[po + 1] = ng!; out[po + 2] = nb!;
+          }
+          changed++;
+        }
+      }
+    }
+    if (changed === 0) break;
+  }
+  return { width: w, height: h, data: out };
 }
 
 export function buildTempestMawDossier(spritesById: Map<string, RgbaImg>): { source: RgbaImg; final: RgbaImg } {
@@ -1026,7 +1125,13 @@ export function buildTempestMawDossier(spritesById: Map<string, RgbaImg>): { sou
       bg.data[doff + 3] = 255;
     }
   }
-  const source = forceZeroOrphans(bg);
+  const bgHexes = new Set([deepNavy, scopeBase, scopeMid, gridCol]);
+  const source = consolidateDossierIslands(forceZeroOrphans(bg), {
+    maxArea: 3,
+    passes: 4,
+    bgHexes,
+    protectHexes: new Set([...bgHexes, '#22b4e0', '#b8f6ff']),
+  });
 
   // Exact S1-S6 outer border + gunmetal bevel + red #e2483a L-brackets
   const fin: RgbaImg = { width: W, height: H, data: source.data.slice() };
@@ -1097,12 +1202,13 @@ export interface BossSpriteSpec {
   silhouette: boolean;
   maxColors: number;
   dir?: number;
+  replaces?: string;
 }
 
 const NB3_SOURCE_SPECS: BossSpriteSpec[] = [
-  { id: 'v8b_s8_kraken_mantle',        tag: 'hull',     w: 128, h: 120, silhouette: true,  maxColors: 24 },
-  { id: 'v8b_s8_eye_closed',           tag: 'core',     w: 36,  h: 36,  silhouette: true,  maxColors: 16 },
-  { id: 'v8b_s8_eye_open',             tag: 'core',     w: 36,  h: 36,  silhouette: true,  maxColors: 16 },
+  { id: 'v8b_s8_kraken_mantle',        tag: 'hull',     w: 128, h: 120, silhouette: true,  maxColors: 24, replaces: 'v8b_s8_hull' },
+  { id: 'v8b_s8_eye_closed',           tag: 'core',     w: 36,  h: 36,  silhouette: true,  maxColors: 16, replaces: 'v8b_s8_core_locked' },
+  { id: 'v8b_s8_eye_open',             tag: 'core',     w: 36,  h: 36,  silhouette: true,  maxColors: 16, replaces: 'v8b_s8_core_exposed' },
   { id: 'v8b_s8_dmg_1',                tag: 'scar',     w: 128, h: 120, silhouette: false, maxColors: 16 },
   { id: 'v8b_s8_dmg_2',                tag: 'scar',     w: 128, h: 120, silhouette: false, maxColors: 16 },
   { id: 'v8b_s8_dmg_3',                tag: 'scar',     w: 128, h: 120, silhouette: false, maxColors: 16 },
@@ -1225,8 +1331,10 @@ export function buildTempestMawItems(): {
     ax = img.width >> 1,
     ay = img.height >> 1,
     dir?: number,
+    replaces?: string,
   ) => {
     const a = auditStrict(id, img, maxColors);
+    if (a.opaquePixels === 0) throw new Error(`${id}: empty sprite (0 opaque pixels)`);
     spritesById.set(id, img);
     audits.set(id, a);
     items.push({
@@ -1237,6 +1345,7 @@ export function buildTempestMawItems(): {
       layer: 'L2_GroundUnits',
       silhouette,
       tags: ['boss', 'boss_s8', tag, ...(dir === undefined ? [] : ['direction'])],
+      ...(replaces ? { replaces } : {}),
       ...(dir === undefined ? {} : { extra: { dir, dirs: 16 } }),
     });
   };
@@ -1249,7 +1358,7 @@ export function buildTempestMawItems(): {
     if (img.width !== spec.w || img.height !== spec.h) {
       throw new Error(`${spec.id}: expected ${spec.w}x${spec.h}, got ${img.width}x${img.height}`);
     }
-    push(spec.id, img, spec.tag, spec.silhouette, spec.maxColors, spec.anchorX ?? (img.width >> 1), spec.anchorY ?? (img.height >> 1), spec.dir);
+    push(spec.id, img, spec.tag, spec.silhouette, spec.maxColors, spec.anchorX ?? (img.width >> 1), spec.anchorY ?? (img.height >> 1), spec.dir, spec.replaces);
   }
 
   // Mantle footprint shadow
@@ -1268,13 +1377,14 @@ export function buildTempestMawItems(): {
   for (let k = 0; k < 6; k++) {
     push(`v8b_s8_smoke_${k}`, forceZeroOrphans(fromFrame(smoke(k))), 'fx', false, 16);
     push(`v8b_s8_soot_${k}`, forceZeroOrphans(fromFrame(soot(k, false))), 'fx', false, 16);
+    push(`v8b_s8_bigsoot_${k}`, forceZeroOrphans(fromFrame(soot(k, true))), 'fx', false, 16);
     push(`v8b_s8_fire_${k}`, makeFire6(k), 'fx', false, 16, 7, 16);
   }
 
   // Standard living-rig helpers
   for (let v = 0; v < 2; v++) push(`v8b_s8_scorch_${v}`, forceZeroOrphans(fromFrame(scorch(v))), 'fx', false, 16);
   for (let v = 0; v < 4; v++) push(`v8b_s8_debris_${v}`, forceZeroOrphans(fromFrame(debris(v, 'navy_hull', 'brass_bronze'))), 'fx', false, 16);
-  for (let k = 0; k < 3; k++) push(`v8b_s8_spark_${k}`, forceZeroOrphans(fromFrame(spark(k, 'jets_cyan'))), 'fx', false, 16);
+  for (let k = 0; k < 3; k++) push(`v8b_s8_spark_${k}`, makeSparkCyan(k), 'fx', false, 16);
   push('v8b_s8_glow_cyan', forceZeroOrphans(fromFrame(colorGlow('jets_cyan', 7))), 'fx', false, 16);
   push('v8b_s8_glow_amber', forceZeroOrphans(fromFrame(colorGlow('core_amber', 8))), 'fx', false, 16);
   push('v8b_s8_glow_red', forceZeroOrphans(fromFrame(colorGlow('livery_red', 6))), 'fx', false, 16);
@@ -1350,6 +1460,7 @@ export function writeTempestMawPack({ checkOnly = false } = {}): void {
       pixelScale: 1,
       silhouette: it.silhouette,
       tags: it.tags,
+      ...(it.replaces ? { replaces: it.replaces } : {}),
       ...it.extra,
     })),
   };

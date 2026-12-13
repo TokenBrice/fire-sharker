@@ -242,12 +242,12 @@ describe('tools/artgen/nb3.mjs deterministic pixel-art bridge', () => {
     expect(auditAsset(p2).colors.sort()).toEqual(['#08e8dc', '#93a4b8']);
   });
 
-  it('all 16 NB3 boss packs pass deterministic apply_nb3_boss --check byte-for-byte', () => {
+  it('all 20 NB3 boss packs pass deterministic apply_nb3_boss --check byte-for-byte', () => {
     const spritesDir = resolve(__dirname, '../../assets/sprites');
     const nb3BossPacks = readdirSync(spritesDir)
       .filter((d) => d.endsWith('-boss') && existsSync(resolve(spritesDir, d, 'nb3_sources')))
       .sort();
-    expect(nb3BossPacks.length).toBe(16);
+    expect(nb3BossPacks.length).toBe(20);
     for (const pack of nb3BossPacks) {
       const res = applyNb3BossPack(pack, { checkOnly: true });
       expect(res.applied.length, `${pack} overlays`).toBeGreaterThanOrEqual(4);

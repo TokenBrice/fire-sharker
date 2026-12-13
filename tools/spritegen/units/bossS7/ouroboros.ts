@@ -175,7 +175,51 @@ function placePlateLikeHead(croppedDmg: RgbaImg, targetW: number, targetH: numbe
   return { width: cw, height: ch, data: out };
 }
 
-/** Mask a full diff-scar overlay progressively into tiers 1, 2, 3 (cumulative growth, zero orphans). */
+/** Keep only the top `maxClusters` largest 8-connected breach craters so battle damage reads as crisp surgical craters. */
+export function clusterScarCraters(img: RgbaImg, maxClusters: number): RgbaImg {
+  const { width: w, height: h, data } = img;
+  const vis = new Uint8Array(w * h);
+  const comps: number[][] = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const start = y * w + x;
+      if (vis[start] || data[start * 4 + 3]! < 128) continue;
+      const q: number[] = [start];
+      vis[start] = 1;
+      for (let hi = 0; hi < q.length; hi++) {
+        const cur = q[hi]!;
+        const cx = cur % w, cy = (cur - cx) / w;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            const nx = cx + dx, ny = cy + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const ni = ny * w + nx;
+            if (!vis[ni] && data[ni * 4 + 3]! >= 128) {
+              vis[ni] = 1;
+              q.push(ni);
+            }
+          }
+        }
+      }
+      comps.push(q);
+    }
+  }
+  comps.sort((a, b) => b.length - a.length || a[0]! - b[0]!);
+  const out = new Uint8Array(w * h * 4);
+  for (const comp of comps.slice(0, maxClusters)) {
+    for (const idx of comp) {
+      const o = idx * 4;
+      out[o] = data[o]!;
+      out[o + 1] = data[o + 1]!;
+      out[o + 2] = data[o + 2]!;
+      out[o + 3] = 255;
+    }
+  }
+  return eliminateOrphansStrict(eliminateAllOrphans({ width: w, height: h, data: out }, { maxPasses: 12 }), 32);
+}
+
+/** Mask a full diff-scar overlay progressively into tiers 1, 2, 3 (cumulative growth, clustered craters, zero orphans). */
 function tierScarOverlay(fullScar: RgbaImg, tier: 1 | 2 | 3): RgbaImg {
   const { width: w, height: h, data } = fullScar;
   const out = new Uint8Array(w * h * 4);
@@ -193,7 +237,11 @@ function tierScarOverlay(fullScar: RgbaImg, tier: 1 | 2 | 3): RgbaImg {
       out[o + 3] = 255;
     }
   }
-  return eliminateOrphansStrict(eliminateAllOrphans({ width: w, height: h, data: out }, { maxPasses: 12 }), 32);
+  const maxClusters = tier === 1 ? 2 : tier === 2 ? 4 : 7;
+  return clusterScarCraters(
+    eliminateOrphansStrict(eliminateAllOrphans({ width: w, height: h, data: out }, { maxPasses: 12 }), 32),
+    maxClusters,
+  );
 }
 
 /**

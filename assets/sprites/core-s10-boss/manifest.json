@@ -2,7 +2,7 @@
  "version": 1,
  "generator": "tools/spritegen v2 (boss_s10_crimson_sovereign NB3 3-Form Finale)",
  "image": "sheet.png",
- "imageSha256": "f27e574d812edc64c91650ba9e6ee5f62d22e46760b79b78bb5e01bcaf5212be",
+ "imageSha256": "69926db6c73e5bb34a4d64fd5747a2c438983ce82997e886b36371ffd6d90f12",
  "dirSets": [
   {
    "base": "v8b_s10_broadside_turret",
