@@ -12,6 +12,7 @@ import { CONTENT_REGISTRY } from '@content/registry';
 import type { ContentRegistry, EnemyId, SectorId } from '@content/types';
 import type { PilotRefitState, RefitOfferState } from '@content/v07SimTypes';
 import { FX_SCALE as F } from '@sim/constants';
+import { pushEvent } from '@sim/state/events';
 import { allocBossEnemy, allocEnemy, allocHazard } from '@sim/state/pools';
 import { createWorldState, type WorldState } from '@sim/state/world';
 import { stepStageMechanics } from '@sim/systems/stageMechanics';
@@ -38,6 +39,7 @@ import {
   isPointInsideSearchlightCone,
   resolveSearchlightAngleRad,
   resolveSearchlightHalfAngleRad,
+  resolveSolidWallRectPx,
   type SearchlightOccluderBox,
   type V8HazardZoneRead,
 } from '@render/hazardCues';
@@ -48,6 +50,7 @@ import {
   isInForbiddenBulletBand,
 } from '@render/palette';
 import {
+  AIR_SHADOW_ALPHA,
   BOSS_FORM_PIP_BAND_MAX_Y_LOGICAL,
   PixiRenderer,
   drawBossFormPips,
@@ -637,6 +640,221 @@ describe('Core V2 Boss Rig Compositor (D-081)', () => {
       renderer.dispose();
     }
   });
+
+  it('honors overlayDrawsLiveParts: skips static live-part sprites & procedural submerged cues while preserving armor-guard reticles', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const sectorId: SectorId = 'sec_2_azure_armada';
+    const spec: BossVisualSpec = {
+      ...BOSS_S1_VISUAL_SPEC,
+      bossId: 'boss_test_compositor',
+      sectorId,
+      hullSpriteId: 'ov_hull' as SpriteId,
+      overlayDrawsLiveParts: true,
+      cores: [
+        {
+          corePartId: 'ov_core',
+          armorGroup: 0,
+          offsetX: 0,
+          offsetY: 0,
+          lockedSpriteId: 'ov_core_locked' as SpriteId,
+          baySpriteId: 'ov_core_bay' as SpriteId,
+          exposedSpriteId: 'ov_core_exposed' as SpriteId,
+          coreLightRgb: [0.35, 0.88, 1.0],
+          coreLightRadius2x: 96,
+          coreLightIntensity: 0.4,
+          emitsTelegraph: true,
+        },
+      ],
+      parts: [
+        {
+          partId: 'ov_claw',
+          armorGroup: 0,
+          offsetX: -24,
+          offsetY: 16,
+          liveSpriteId: 'ov_claw_static' as SpriteId,
+          wreckedSpriteId: 'ov_claw_wreck' as SpriteId,
+        },
+      ],
+      animatedLayers: [],
+      scarLayers: [],
+      shadowParts: [],
+      overlay(_st, out) {
+        out.push({
+          id: 'ov_claw_art' as SpriteId,
+          x: -24,
+          y: 16,
+          layer: 'over',
+          alpha: 1,
+          additive: false,
+          tint: 0xffffff,
+          rotation: 0.35,
+        });
+      },
+    };
+    registerBossVisualSpec(spec);
+
+    const renderer = createHeadlessRenderer(sectorId, [
+      makeSprite('ov_hull', 32, 32),
+      makeSprite('ov_core_locked', 16, 16),
+      makeSprite('ov_core_bay', 16, 16),
+      makeSprite('ov_core_exposed', 16, 16),
+      makeSprite('ov_claw_static', 16, 16),
+      makeSprite('ov_claw_wreck', 16, 16),
+      makeSprite('ov_claw_art', 16, 16),
+    ]);
+    try {
+      const world = createWorldState(createV07WorldInit({ seed: 21, sectorId, weapons: ['wpn_flamer', null] }));
+      world.tick = 10;
+      const coreIdx = allocBossEnemy(world);
+      const core = world.pools.enemies[coreIdx]!;
+      Object.assign(core, {
+        active: true,
+        bossPartId: 'ov_core',
+        x: 135 * F,
+        y: 80 * F,
+        hpSub: 1000,
+        maxHpSub: 1000,
+        stateParam: 0,
+        coreArmoredAtTickStart: true,
+      });
+      const clawIdx = allocBossEnemy(world);
+      const claw = world.pools.enemies[clawIdx]!;
+      Object.assign(claw, {
+        active: true,
+        bossPartId: 'ov_claw',
+        x: 111 * F,
+        y: 96 * F,
+        radiusFx: 12 * F,
+        hpSub: 500,
+        maxHpSub: 500,
+        stateParam: 0,
+        shutterOpen: true,
+      });
+      Object.assign(world.boss, {
+        active: true,
+        bossId: 'boss_test_compositor',
+        x: 135 * F,
+        y: 80 * F,
+        vx: 0,
+        vy: 0,
+        coreUid: core.uid,
+        coreUids: [core.uid],
+      });
+
+      // Trigger ArmorResponse via an armored hit event on the boss core so armor-guard reticles activate.
+      const hitEv = pushEvent(world.events, 'enemy_hit', world.tick);
+      expect(hitEv).not.toBeNull();
+      hitEv!.armored = true;
+      hitEv!.value = core.uid;
+      renderer.onSimTick(world);
+
+      paint(renderer, world, 1);
+
+      const bossContainer = renderer.getSubContainer('L2a_GroundAndBoss')!.getChildByLabel('boss')!;
+      const drawnLabels = visibleSprites(bossContainer).map((s) => s.texture.label);
+      // Overlay owns live part art; static partSpec.liveSpriteId MUST be skipped!
+      expect(drawnLabels).toContain('ov_claw_art');
+      expect(drawnLabels).not.toContain('ov_claw_static');
+
+      // Decoupled brass armor-guard corner reticles MUST still draw on L2a_BossDamage!
+      const dmgGfx = renderer.getSubContainer('L2a_GroundAndBoss')!.getChildByLabel('L2a_BossDamage') as Graphics;
+      const reticleStyles = collectDrawStyles(dmgGfx);
+      expect(reticleStyles.length).toBeGreaterThanOrEqual(4);
+
+      // Submerged / warning boss with overlayDrawsLiveParts MUST skip redundant procedural drawSubmergedRippleCue.
+      Object.assign(core, { bossPresence: 3 });
+      Object.assign(claw, { bossPresence: 3 });
+      paint(renderer, world, 1);
+      const subGfx = renderer.getSubContainer('L2a_GroundAndBoss')!.getChildByLabel('L2a_SubsurfaceCues') as Graphics;
+      expect(collectDrawStyles(subGfx)).toHaveLength(0);
+
+      Object.assign(core, { bossPresence: 2 });
+      Object.assign(claw, { bossPresence: 2 });
+      paint(renderer, world, 1);
+      expect(collectDrawStyles(subGfx)).toHaveLength(0);
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it('populates phaseTicks and duelState cleanly on BossOverlayState from world.boss', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    let captured: { phaseTicks: number | undefined; duelState: number | undefined } | null = null;
+    const spec: BossVisualSpec = {
+      ...BOSS_S1_VISUAL_SPEC,
+      bossId: 'boss_test_compositor',
+      hullSpriteId: 's10_hull' as SpriteId,
+      cores: [],
+      parts: [],
+      animatedLayers: [],
+      scarLayers: [],
+      shadowParts: [],
+      overlay(st) {
+        captured = { phaseTicks: st.phaseTicks, duelState: st.duelState };
+      },
+    };
+    registerBossVisualSpec(spec);
+
+    const sectorId: SectorId = 'sec_1_emerald_foothills';
+    const renderer = createHeadlessRenderer(sectorId, [makeSprite('s10_hull', 32, 32)]);
+    try {
+      const world = createWorldState(createV07WorldInit({ seed: 22, sectorId, weapons: ['wpn_flamer', null] }));
+      Object.assign(world.boss, {
+        active: true,
+        bossId: 'boss_test_compositor',
+        x: 135 * F,
+        y: 80 * F,
+        formIndex: 1,
+        formCount: 3,
+        phaseTicks: 147,
+        duelState: 3,
+      });
+
+      paint(renderer, world, 1);
+      expect(captured).toEqual({ phaseTicks: 147, duelState: 3 });
+
+      world.boss.phaseTicks = 289;
+      world.boss.duelState = 5;
+      paint(renderer, world, 1);
+      expect(captured).toEqual({ phaseTicks: 289, duelState: 5 });
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it('guards off-screen air-unit shadows on L2b_AirShadows until the owning enemy enters top view', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const sectorId: SectorId = 'sec_1_emerald_foothills';
+    const renderer = createHeadlessRenderer(sectorId, [makeSprite('v8u_s8_arc_link_pylon', 20, 24, 'L3_AirUnits')]);
+    try {
+      const world = createWorldState(createV07WorldInit({ seed: 23, sectorId, weapons: ['wpn_flamer', null] }));
+      // Keep players hidden/inactive so only the air enemy can cast onto L2b_AirShadows
+      for (const p of world.players) p.status = 'Eliminated';
+      const idx = allocEnemy(world);
+      const pylon = world.pools.enemies[idx]!;
+      Object.assign(pylon, {
+        active: true,
+        enemyId: 'enemy_arc_link_pylon',
+        layer: 'air',
+        x: 120 * F,
+        y: -12 * F,
+        radiusFx: 10 * F,
+        hpSub: 400,
+        maxHpSub: 400,
+      });
+
+      // Above the top playfield edge (`ey = -12 < -8`): zero floating shadow cast onto L2b_AirShadows
+      paint(renderer, world, 1);
+      expect(visibleSprites(renderer.getSubContainer('L2b_AirShadows'))).toHaveLength(0);
+
+      // Once entering view (`ey = 4 >= -8`): casts its normal air shadow onto L2b_AirShadows
+      pylon.y = 4 * F;
+      paint(renderer, world, 1);
+      expect(visibleSprites(renderer.getSubContainer('L2b_AirShadows')).length).toBeGreaterThanOrEqual(1);
+    } finally {
+      renderer.dispose();
+    }
+  });
 });
 
 describe('Core V2 Stage Hazard & Enemy Status VFX (D-002, D-048)', () => {
@@ -872,6 +1090,102 @@ describe('Core V2 Stage Hazard & Enemy Status VFX (D-002, D-048)', () => {
       }
     } finally {
       renderer.dispose();
+    }
+  });
+
+  it('composites S9 solid_wall with NB3 slab + SE shadow sprites at exact (2*halfW)x(2*halfH) and falls back cleanly when unmounted', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const sectorId: SectorId = 'sec_1_emerald_foothills';
+
+    // Pure geometry check: resolveSolidWallRectPx returns pixel-snapped center & (2 * halfW) x (2 * halfH)
+    const rect = resolveSolidWallRectPx({ x: 135 * F, y: 128 * F, halfWFx: 28 * F, halfHFx: 10 * F });
+    expect(rect).toEqual({ cx: 135 * S, cy: 128 * S, widthPx: 56 * S, heightPx: 20 * S });
+
+    // 1. Mounted NB3 sprites: keeps floor rail track on L5_flak + composites shadow & slab on L5_hazardWalls
+    const mountedRenderer = createHeadlessRenderer(sectorId, [
+      makeSprite('v8b_s9_blast_wall_slab', 76, 36),
+      makeSprite('v8b_s9_blast_wall_shadow', 76, 36),
+    ]);
+    try {
+      const l5 = mountedRenderer.getLayer('L5_ExplosionsPickups');
+      const l5Labels = l5.children.map((c) => c.label);
+      expect(l5Labels[0]).toBe('L5_flak');
+      expect(l5Labels[1]).toBe('L5_searchlight');
+      expect(l5Labels.indexOf('L5_hazardWalls')).toBeGreaterThan(l5Labels.indexOf('L5_flak'));
+      expect(RENDER_LAYERS.indexOf('L5_ExplosionsPickups')).toBeLessThan(RENDER_LAYERS.indexOf('L6_EnemyBullets'));
+
+      const world = createWorldState(createV07WorldInit({ seed: 24, sectorId, weapons: ['wpn_flamer', null] }));
+      const hIdx = allocHazard(world);
+      const wall = world.pools.hazards[hIdx]!;
+      Object.assign(wall, {
+        active: true,
+        kind: 'solid_wall',
+        x: 135 * F,
+        y: 128 * F,
+        radiusFx: 28 * F,
+        halfWFx: 28 * F,
+        halfHFx: 10 * F,
+        remainingTicks: 120,
+        maxTicks: 120,
+        telegraphTicks: 0,
+        shape: 'rect',
+      });
+
+      paint(mountedRenderer, world, 1);
+      const flakGfx = l5.getChildByLabel('L5_flak') as Graphics;
+      const wallSprites = visibleSprites(mountedRenderer.getSubContainer('L5_hazardWalls'));
+      // Rail track only (1 fill + 1 stroke = 2 styles) on L5_flak — procedural armor slab is skipped
+      expect(collectDrawStyles(flakGfx)).toHaveLength(2);
+      // Shadow + Slab composited on L5_hazardWalls
+      expect(wallSprites).toHaveLength(2);
+      const [shadowSp, slabSp] = wallSprites as [Sprite, Sprite];
+      expect(shadowSp.x).toBe(135 * S + 6 * S);
+      expect(shadowSp.y).toBe(128 * S + 8 * S);
+      expect(shadowSp.tint).toBe(0x000000);
+      expect(shadowSp.alpha).toBeCloseTo(AIR_SHADOW_ALPHA * 0.85, 5);
+      expect(shadowSp.scale.x * 76).toBeCloseTo(56 * S, 4);
+      expect(shadowSp.scale.y * 36).toBeCloseTo(20 * S, 4);
+
+      expect(slabSp.texture.label).toBe('v8b_s9_blast_wall_slab');
+      expect(slabSp.x).toBe(135 * S);
+      expect(slabSp.y).toBe(128 * S);
+      expect(slabSp.scale.x * 76).toBeCloseTo(56 * S, 4);
+      expect(slabSp.scale.y * 36).toBeCloseTo(20 * S, 4);
+
+      // Telegraphing solid_wall (telegraphTicks > 0): keeps crisp dashed telegraph outline, zero slab sprites
+      wall.telegraphTicks = 18;
+      paint(mountedRenderer, world, 1);
+      expect(visibleSprites(mountedRenderer.getSubContainer('L5_hazardWalls'))).toHaveLength(0);
+      expect(collectDrawStyles(flakGfx).length).toBeGreaterThan(2);
+    } finally {
+      mountedRenderer.dispose();
+    }
+
+    // 2. Unmounted fallback: procedural armor slab renders on L5_flak with zero slab sprites
+    const fallbackRenderer = createHeadlessRenderer(sectorId, []);
+    try {
+      const world = createWorldState(createV07WorldInit({ seed: 25, sectorId, weapons: ['wpn_flamer', null] }));
+      const hIdx = allocHazard(world);
+      Object.assign(world.pools.hazards[hIdx]!, {
+        active: true,
+        kind: 'solid_wall',
+        x: 135 * F,
+        y: 128 * F,
+        radiusFx: 28 * F,
+        halfWFx: 28 * F,
+        halfHFx: 10 * F,
+        remainingTicks: 120,
+        maxTicks: 120,
+        telegraphTicks: 0,
+        shape: 'rect',
+      });
+
+      paint(fallbackRenderer, world, 1);
+      const flakGfx = fallbackRenderer.getLayer('L5_ExplosionsPickups').getChildByLabel('L5_flak') as Graphics;
+      expect(visibleSprites(fallbackRenderer.getSubContainer('L5_hazardWalls'))).toHaveLength(0);
+      expect(collectDrawStyles(flakGfx).length).toBeGreaterThan(6);
+    } finally {
+      fallbackRenderer.dispose();
     }
   });
 });

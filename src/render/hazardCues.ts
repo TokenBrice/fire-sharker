@@ -717,19 +717,38 @@ export function drawSearchlightCone(
   g.circle(ox, oy, 3 * S).fill({ color: bodyColor, alpha: 0.85 });
 }
 
+/** Backbuffer pixel center and `(2 * halfW) × (2 * halfH)` dimensions for a `solid_wall` hazard. */
+export interface SolidWallRectPx {
+  readonly cx: number;
+  readonly cy: number;
+  readonly widthPx: number;
+  readonly heightPx: number;
+}
+
+/** Resolve pixel-snapped center and `(2 * halfW) × (2 * halfH)` dimensions for a `solid_wall` hazard. */
+export function resolveSolidWallRectPx(
+  h: Readonly<Pick<V8HazardZoneRead, 'x' | 'y' | 'halfWFx' | 'halfHFx'> & { readonly radiusFx?: number }>,
+): SolidWallRectPx {
+  const cx = Math.round(h.x * TO_PX);
+  const cy = Math.round(h.y * TO_PX);
+  const r = (h.radiusFx ?? 0) * TO_PX;
+  const hw = Math.max(4 * S, h.halfWFx > 0 ? h.halfWFx * TO_PX : r > 0 ? r : 24 * S);
+  const hh = Math.max(4 * S, h.halfHFx > 0 ? h.halfHFx * TO_PX : r > 0 ? r : 8 * S);
+  return { cx, cy, widthPx: hw * 2, heightPx: hh * 2 };
+}
+
 /** S9 `solid_wall`: beveled gunmetal blast-wall slab w/ yellow/black hazard trim and sliding rail edges (non-lethal cover). */
 function drawSolidWall(
   g: Graphics,
   h: Readonly<V8HazardZoneRead>,
   reducedFlash: boolean,
+  railOnly = false,
 ): void {
-  const x = Math.round(h.x * TO_PX);
-  const y = Math.round(h.y * TO_PX);
-  const [hw, hh] = zoneHalfExtents(h, 24 * S, 8 * S);
+  const { cx: x, cy: y, widthPx: w, heightPx: height } = resolveSolidWallRectPx(h);
+  const hw = w * 0.5;
+  const hh = height * 0.5;
   const left = x - hw;
   const top = y - hh;
-  const w = hw * 2;
-  const height = hh * 2;
   const warning = h.telegraphTicks > 0;
 
   // Sliding rail tracks extending slightly beyond both horizontal ends
@@ -753,6 +772,9 @@ function drawSolidWall(
     outlined(g, edge, 1, STAGE_HAZARD_PALETTE.wallHazardYellow, STAGE_HAZARD_PALETTE.wallHazardDark);
     return;
   }
+
+  // When the NB3 `v8b_s9_blast_wall_slab` sprite is mounted, keep only the recessed rail track underneath.
+  if (railOnly) return;
 
   // Beveled gunmetal armor slab (NW key light -> SE shadow)
   g.rect(left, top, w, height).fill({ color: STAGE_HAZARD_PALETTE.wallDeep, alpha: 0.96 });
@@ -880,6 +902,7 @@ export function drawStageHazard(
   pulse: number,
   reducedMotion: boolean,
   reducedFlash: boolean,
+  solidWallRailOnly = false,
 ): void {
   switch (h.kind) {
     case 'slag_jet':
@@ -892,7 +915,7 @@ export function drawStageHazard(
       drawVortexField(g, h, tick, reducedMotion, reducedFlash);
       break;
     case 'solid_wall':
-      drawSolidWall(g, h, reducedFlash);
+      drawSolidWall(g, h, reducedFlash, solidWallRailOnly);
       break;
     case 'trench_wall':
       drawTrenchWall(g, h, pulse, reducedFlash);
