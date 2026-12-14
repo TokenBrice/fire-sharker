@@ -232,9 +232,95 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
   // ── Rotated water shadow when turning toward broadside (keeps NW light shadow vector while rotating hull silhouette)
   if (!dead && isTurned) {
     pushSprite(out, 'hull', V8_CS2_HULL_SHADOW[0], V8_CS2_HULL_SHADOW[1], 'shadow', {
-      alpha: 0.72,
+      alpha: 0.92,
       rotation: rotRad,
     });
+  }
+
+  // ── Boss Rig v2 — Body 1: P3 Detached Burning Stern / Pontoon Assembly
+  const body1 = s.bodyPose?.(1);
+  const b1x = body1 ? body1[0] : 0;
+  const b1y = body1 ? body1[1] : 0;
+  const b1Ang1024 = body1 ? mod(body1[2], 1024) : 0;
+  const sternDetached = !dead && body1 !== null && body1 !== undefined && (Math.abs(b1x) > 4 || Math.abs(b1y) > 4);
+  const b1Rot = sternDetached && b1Ang1024 !== 0 ? (b1Ang1024 / 1024) * Math.PI * 2 : 0;
+  const cosB1 = b1Rot !== 0 ? Math.cos(b1Rot) : 1;
+  const sinB1 = b1Rot !== 0 ? Math.sin(b1Rot) : 0;
+  const b1rx = (lx: number, ly: number): number => (b1Rot !== 0 ? lx * cosB1 - ly * sinB1 : lx);
+  const b1ry = (lx: number, ly: number): number => (b1Rot !== 0 ? lx * sinB1 + ly * cosB1 : ly);
+  if (sternDetached) {
+    const spFrame = mod(Math.floor(t / 3), 4);
+    const sternFlashPart = s.partAlive(V8_CS2_BATTERIES[0]![0])
+      ? V8_CS2_BATTERIES[0]![0]
+      : s.partAlive(V8_CS2_BATTERIES[1]![0])
+        ? V8_CS2_BATTERIES[1]![0]
+        : undefined;
+    // Water shadow for the detached burning stern pontoon
+    pushSprite(
+      out,
+      'wreck',
+      b1x + Math.round(V8_CS2_HULL_SHADOW[0] * 0.65),
+      b1y + Math.round(V8_CS2_HULL_SHADOW[1] * 0.65),
+      'shadow',
+      {
+        alpha: 0.85,
+        rotation: b1Rot,
+        scaleX: 0.48,
+        scaleY: 0.44,
+      },
+    );
+    // Oil slick & foaming turquoise wake under the detached stern assembly
+    pushSprite(out, 'oil_1', b1x, b1y + 10, 'under', {
+      alpha: 0.56,
+      rotation: b1Rot,
+    });
+    const sternWakes: readonly (readonly [number, number, number])[] = [
+      [0, -34, 1.05],
+      [-38, 6, 0.95],
+      [38, 6, 0.95],
+    ];
+    for (let i = 0; i < sternWakes.length; i++) {
+      const [wx, wy, sc] = sternWakes[i]!;
+      pushSprite(out, `splash_${mod(spFrame + i, 4)}`, b1x + b1rx(wx, wy), b1y + b1ry(wx, wy), 'under', {
+        alpha: 0.72,
+        rotation: b1Rot,
+        scaleX: sc,
+        scaleY: sc,
+        tint: FOAM_TURQUOISE_TINT,
+      });
+    }
+    // Armored stern pontoon raft & sheared bulkhead deck sitting cleanly beneath the detached catapults
+    pushSprite(out, 'wreck', b1x, b1y, 'under', {
+      alpha: 0.96,
+      rotation: b1Rot,
+      scaleX: 0.48,
+      scaleY: 0.44,
+      tint: 0xdce4ee,
+      ...(sternFlashPart ? { flashPartId: sternFlashPart } : {}),
+    });
+    pushSprite(out, 'turret_wreck_0', b1x + b1rx(0, 12), b1y + b1ry(0, 12), 'under', {
+      alpha: 0.92,
+      rotation: b1Rot,
+      scaleX: 0.9,
+      scaleY: 0.72,
+    });
+    // Hull fires, rising soot/smoke & sheared-seam sparks on the detached stern
+    fire(out, b1x + b1rx(-14, 6), b1y + b1ry(-14, 6), t, 141, true, 'over');
+    fire(out, b1x + b1rx(14, -4), b1y + b1ry(14, -4), t, 142, false, 'over');
+    puffs(out, 'bigsoot', 6, b1x + b1rx(-10, 4), b1y + b1ry(-10, 4) - 4, t, 2, 7, 145, 'top', 0.82, 0.28, 0.16);
+    puffs(out, 'smoke', 6, b1x + b1rx(12, -2), b1y + b1ry(12, -2) - 2, t, 2, 6, 146, 'over', 0.58, 0.32, 0.12);
+    const cyc = Math.floor(t / 4);
+    if (h01(cyc * 7 + 19) < 0.72) {
+      pushSprite(
+        out,
+        `spark_${mod(cyc, 3)}`,
+        b1x + b1rx((h01(cyc * 11) - 0.5) * 32, 14),
+        b1y + b1ry((h01(cyc * 11) - 0.5) * 32, 14),
+        'top',
+        { alpha: 0.88, tint: BROADSIDE_MUZZLE_TINT },
+      );
+    }
+    lamp(out, 'red', b1x + b1rx(0, 14), b1y + b1ry(0, 14), (t % 16) < 8, 1.3);
   }
 
   // ── Water: wash while she holds station (rotates cleanly with keel on broadside turns), turquoise turning foam,
@@ -310,13 +396,14 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
 
   if (tier >= 2 || dead) {
     const n = dead ? 6 : tier >= 3 ? 5 : 3;
+    const spanX = 120 * Math.abs(cosR) + 86 * Math.abs(sinR);
+    const startY = (STERN_Y - 8) * Math.abs(cosR) + 44 * Math.abs(sinR);
     for (let i = 0; i < n; i++) {
       const span = 200;
       const u = mod(t + i * (span / n) + i * 17, span);
-      const lx = (h01(i * 7 + Math.floor((t + i * (span / n) + i * 17) / span) * 3) - 0.5) * 120;
+      const ox = (h01(i * 7 + Math.floor((t + i * (span / n) + i * 17) / span) * 3) - 0.5) * spanX;
       const a = Math.min(1, (span - u) / 60) * (dead ? 0.9 : 0.8);
-      const ox = rx(lx, STERN_Y - 8);
-      const oy = ry(lx, STERN_Y - 8) + u;
+      const oy = startY + u;
       pushSprite(out, `oil_${i % 3}`, ox, oy, 'under', { alpha: a * 0.62 });
       pushSprite(out, `debris_${i & 3}`, ox + ((i & 1) ? 9 : -8), oy + 6, 'under', { alpha: a });
     }
@@ -409,13 +496,14 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
       const by = info ? info.dy : ry(x, y);
       const st = entering ? 0 : v8Cs2DoorState(t, i);
       if (st > 0) {
+        const doorRot = sternDetached ? b1Rot : rotRad;
         pushSprite(out, `doors_${st}`, bx, by, 'top', {
-          ...(isTurned ? { rotation: rotRad } : {}),
+          ...(doorRot !== 0 ? { rotation: doorRot } : {}),
           flashPartId: id,
         });
         if (st === 2) {
-          const lx = bx + rx(i ? 11 : -11, -9);
-          const ly = by + ry(i ? 11 : -11, -9);
+          const lx = bx + (sternDetached ? b1rx(i ? 11 : -11, -9) : rx(i ? 11 : -11, -9));
+          const ly = by + (sternDetached ? b1ry(i ? 11 : -11, -9) : ry(i ? 11 : -11, -9));
           lamp(out, 'red', lx, ly, (t % 12) < 6, 1.2);
         }
       }

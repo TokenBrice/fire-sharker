@@ -292,7 +292,7 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         const dist = Math.hypot(b1x, b1y);
         const normAng = mod(b1Ang1024, 1024);
         const b1Rot = (normAng / 1024) * Math.PI * 2;
-        const detached = dist > 64 || normAng !== 0 || (charge && dist > 38);
+        const detached = s.phaseIndex >= 1 || dist > 64 || normAng !== 0 || (charge && dist > 38);
         const trackFrame = mod(tick >> V8_S1_TREAD_SHIFT, 4);
         const tenderFlashPart = s.partAlive('boss_s1_colossus_turret_rl')
           ? 'boss_s1_colossus_turret_rl'

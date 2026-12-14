@@ -2,9 +2,11 @@
 // Split verbatim from `src/content/bosses/coreS1toS6.ts` (Core V2 Wave 0, D-079/D-080) so no two lanes ever share a file.
 // Wave 3 (D-079 / D-080 / D-084): rebuilt as the S-1 IRON COLOSSUS, a 2-body siege engine on Boss Rig v2 —
 // an armoured plow tractor (body 0) with two asymmetric shot-blocking plows that thrust forward on short rails,
-// towing a peeking ammo tender (body 1) whose hopper and fuel drum swing out past the plows on a lateral orbit.
-// Phase 2 uncouples the tender onto an independent sweep around the tractor while its supply tether (core -> drum)
-// lashes around the hull and the tractor charges in telegraphed lanes; Phase 3 is the deeper legacy charge kit.
+// towing a peeking ammo tender (body 1). The tender's hopper and fuel drum are STAGED to Phase 2 (`activeFromPhase: 1`,
+// Wave 3F): Phase 1 is the dual asymmetric plow siege, and crossing 60% HP uncouples the tender (`bodyDetach: [1]`)
+// with both tender parts deploying LIVE on a wide 64 px orbit past the plows.
+// Phase 2 sweeps the tender around the tractor while its supply tether (core -> drum) lashes down toward the pilot's
+// lane and the tractor charges in telegraphed lanes; Phase 3 is the deeper legacy charge kit.
 // Every legacy pin is preserved: the five part ids, their mount offsets (render sockets), the 420_000 + 4 x 65_000
 // HP pool, bomb cap, Score, thermal flak and the three add waves.
 // Pure declarative integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
@@ -48,10 +50,11 @@ const PLOW_FR_RAIL: readonly { readonly xFx: number; readonly yFx: number }[] = 
 const PLOW_FR_RAIL_LEN_FX = 6_144; // 24 px: starting arc length = far end, so the right plow retracts first
 
 /**
- * Peeking ammo tender: each tender part orbits the tender on a flat ellipse, swinging out to 48 px past the plows'
- * flank (snipe window) and tucking back behind the core. The hopper starts on the left, the drum on the right,
- * half a period apart. The tender rides the core's line (never more than 8 px above it): the close-range pilot
- * bots park 45 px below a rear part, so a tender 40 px further back would lure them inside the 32 px thermal ring.
+ * Peeking ammo tender (Phase 2+): each tender part orbits the tender body on a flat ellipse, swinging out to 48 px
+ * past the plows' flank (snipe window) and tucking back behind the core. The hopper starts on the left, the drum on
+ * the right, half a period apart. The tender body itself rides a 56 x 64 px orbit around the root once uncoupled
+ * (`bodies[0]`), so the drum sweeps from above the boiler row down toward the pilot's lane; the close-range pilot
+ * bots hold at least 45 px below the boss row (`boss.y + 53 px` floor), clear of the 32 px thermal ring.
  */
 const TENDER_PEEK_RX_FX = 12_288; // 48 px
 const TENDER_PEEK_RY_FX = 512; // 2 px
@@ -66,25 +69,25 @@ const T5_TETHER_TIGHTEN = { deltaTicks: 18 } as const;
 /* Attacks                                                             */
 /* ------------------------------------------------------------------ */
 
-/** Left plow exhaust flak: a slow aimed 2-shot diamond pair. */
+/** Left plow exhaust flak: an aimed 2-shot diamond pair on a longer clock (Wave 3F: 210t -> 240t). */
 const PLOW_FL_FAN: EnemyAttackDef = {
-  pattern: 'aimed', cooldownTicks: 210, firstShotDelayTicks: 140, rangeFx: 92_160,
+  pattern: 'aimed', cooldownTicks: 240, firstShotDelayTicks: 140, rangeFx: 92_160,
   bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
   bulletCount: 2, spreadAng: 44, bulletRadiusFx: 448, grazeEligible: true,
 };
 
 /** Right plow flak mortar: a 64 t telegraphed landing ring under the pilot (8-orb burst on impact). */
 const PLOW_FR_MORTAR: EnemyAttackDef = {
-  pattern: 'curtain', cooldownTicks: 300, firstShotDelayTicks: 200, rangeFx: 92_160,
+  pattern: 'curtain', cooldownTicks: 330, firstShotDelayTicks: 200, rangeFx: 92_160,
   bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
   bulletCount: 1, spreadAng: 0, bulletRadiusFx: 640, grazeEligible: false,
-  zoneKind: 'mortar_zone', zoneShape: 'circle', zoneRadiusFx: 4_096,
+  zoneKind: 'mortar_zone', zoneShape: 'circle', zoneRadiusFx: 3_584,
   zoneTelegraphTicks: 64, zoneDurationTicks: 12,
 };
 
 /** Ammo hopper feed: a single slow, destructible heavy rocket lobbed at the nearest pilot. */
 const HOPPER_ROCKET: EnemyAttackDef = {
-  pattern: 'aimed', cooldownTicks: 300, firstShotDelayTicks: 120, rangeFx: 92_160,
+  pattern: 'aimed', cooldownTicks: 330, firstShotDelayTicks: 120, rangeFx: 92_160,
   bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
   bulletCount: 1, spreadAng: 0, bulletRadiusFx: 512, grazeEligible: true,
   ordnanceKind: 'heavy_rocket',
@@ -97,11 +100,11 @@ const EMBER_FLAK_BURST: EnemyAttackDef = {
   bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 448, grazeEligible: true,
 };
 
-/** Phase 1 boiler curtain: a slow 5-orb fan poured straight down. */
+/** Phase 1 boiler curtain: a slow 4-orb fan poured straight down (Wave 3F: 5 orbs / 195t -> 4 orbs / 240t). */
 const CORE_CURTAIN_SLOW: EnemyAttackDef = {
-  pattern: 'curtain', cooldownTicks: 195, firstShotDelayTicks: 150, rangeFx: 92_160,
+  pattern: 'curtain', cooldownTicks: 240, firstShotDelayTicks: 150, rangeFx: 92_160,
   bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-  bulletCount: 5, spreadAng: 224, bulletRadiusFx: 640, grazeEligible: true,
+  bulletCount: 4, spreadAng: 224, bulletRadiusFx: 640, grazeEligible: true,
 };
 
 /** Phase 2+ hull mortar: telegraphed landing ring under the pilot, tightening from Threat 5. */
@@ -110,15 +113,15 @@ function hullMortar(cooldownTicks: number, firstShotDelayTicks: number): EnemyAt
     pattern: 'curtain', cooldownTicks, firstShotDelayTicks, rangeFx: 92_160,
     bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
     bulletCount: 1, spreadAng: 0, bulletRadiusFx: 640, grazeEligible: false,
-    zoneKind: 'mortar_zone', zoneShape: 'circle', zoneRadiusFx: 5_120,
+    zoneKind: 'mortar_zone', zoneShape: 'circle', zoneRadiusFx: 3_584,
     zoneTelegraphTicks: 64, zoneDurationTicks: 12,
     threatTelegraph: T5_ZONE_TELEGRAPH,
   };
 }
 
-/** Phase 2 aimed boiler vent: a slow 3-shot diamond fan. */
+/** Phase 2 aimed boiler vent: a 3-shot diamond fan on a longer clock (Wave 3F: 180t -> 220t). */
 const CORE_VENT_FAN: EnemyAttackDef = {
-  pattern: 'aimed', cooldownTicks: 180, firstShotDelayTicks: 110, rangeFx: 92_160,
+  pattern: 'aimed', cooldownTicks: 220, firstShotDelayTicks: 110, rangeFx: 92_160,
   bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
   bulletCount: 3, spreadAng: 64, bulletRadiusFx: 448, grazeEligible: true,
 };
@@ -204,11 +207,16 @@ const PLOW_FR: BossPartDef = {
   onBreakRevenge: { minThreatRank: 3, attack: EMBER_FLAK_BURST },
 };
 
-/** Left ammo hopper (tender body 1): swings out past the left plow while feeding heavy rockets to the core. */
+/**
+ * Left ammo hopper (tender body 1): swings out past the left plow while feeding heavy rockets to the core.
+ * Staged to Phase 2 (`activeFromPhase: 1`): it spawns LIVE the moment the tender uncouples (`bodyDetach: [1]`), so
+ * the rear ammo tender never dies in Phase 1 and guards the boiler's armorGroup 0 for the whole uncoupled sweep.
+ */
 const HOPPER_RL: BossPartDef = {
   id: HOPPER_RL_ID,
   role: 'turret',
-  armorGroup: 1,
+  armorGroup: 0,
+  activeFromPhase: 1,
   maxHpSub: PART_HP_SUB,
   armorBps: 0,
   hitboxRadiusFx: 3_072,
@@ -230,7 +238,8 @@ const HOPPER_RL: BossPartDef = {
 const DRUM_RR: BossPartDef = {
   id: DRUM_RR_ID,
   role: 'turret',
-  armorGroup: 1,
+  armorGroup: 0,
+  activeFromPhase: 1,
   maxHpSub: PART_HP_SUB,
   armorBps: 0,
   hitboxRadiusFx: 3_072,
@@ -277,22 +286,20 @@ export const BOSS_S1_COLOSSUS: BossDef = {
   hoverYFx: 23_040,
   contactDamageSub: 300,
   parts: [PLOW_FL, PLOW_FR, HOPPER_RL, DRUM_RR, CORE],
-  // Ammo tender (body 1): coupled 4 px behind the core line until Phase 2 uncouples it onto an
-  // independent 56 x 6 px flanking rail sweep through the root (facing its direction of travel).
+  // Ammo tender (body 1): coupled 4 px behind the core line through Phase 1 (its hopper and drum are staged to
+  // Phase 2), then Phase 2 uncouples it onto an independent 56 x 64 px sweep around the root (facing its direction
+  // of travel). The 64 px vertical reach drops the fuel drum to ~190 px below the boss row at the Phase 3 lunge, so
+  // the core -> drum supply tether lashes down toward the pilot's lane instead of hugging the boss row (24..196 px y).
   bodies: [
     { offsetXFx: 0, offsetYFx: -1_024, turnRateAng: 4, speedFx: 160, mode: 'orbit_root',
-      orbitRxFx: 14_336, orbitRyFx: 1_536, orbitPeriodTicks: 600, orbitStartAng: 768 },
+      orbitRxFx: 14_336, orbitRyFx: 16_384, orbitPeriodTicks: 600, orbitStartAng: 768 },
   ],
   phases: [
     {
       hpThresholdBps: 10_000,
       coreAttacks: [CORE_CURTAIN_SLOW],
       activePartIds: ALL_HARDPOINT_IDS,
-      // Supply tether: a telegraphed plasma cable from the boiler to the fuel drum.
-      tetherAttack: {
-        partAId: CORE_ID, partBId: DRUM_RR_ID, damageSub: 150, widthFx: 1_024,
-        telegraphTicks: 60, durationTicks: 45, cooldownTicks: 360, threatTelegraph: T5_TETHER_TIGHTEN,
-      },
+      // No supply tether yet: the fuel drum is still coupled inside the tender and only deploys in Phase 2.
       spawnEvents: [COOP_ESCORTS],
     },
     {
@@ -310,7 +317,7 @@ export const BOSS_S1_COLOSSUS: BossDef = {
         amplitudeFx: 5_120,
         periodTicks: 560,
       },
-      coreAttacks: [hullMortar(230, 90), CORE_VENT_FAN, T4_TWIN_MORTAR_SALVO],
+      coreAttacks: [hullMortar(300, 90), CORE_VENT_FAN, T4_TWIN_MORTAR_SALVO],
       activePartIds: ALL_HARDPOINT_IDS,
       tetherAttack: {
         partAId: CORE_ID, partBId: DRUM_RR_ID, damageSub: 150, widthFx: 1_024,

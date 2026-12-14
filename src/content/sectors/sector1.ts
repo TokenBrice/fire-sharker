@@ -1,12 +1,15 @@
 // Fire Sharker v0.6 — Sector 1 "Emerald Foothills" stage script (Act I, 0.5x HP).
 //
-// Pacing proof (60 Hz, D-082 Wave 3B compression):
-//   - Fixed set pieces: 840 + 720 + 780 + 660 = 3_000t (50.0s); seg0 keeps the un-rushed runway takeoff opening
-//     (180t intro + 48t breather + first outpost column + Vanguard wave at their authored ticks).
-//   - 3 elastic transits (1 fillerSubWave + 1 finalSubWave each), air-only.
+// Pacing proof (60 Hz, D-082 Wave 3F Contract #2):
+//   - Fixed set pieces: 840 + 660 + 720 + 600 = 2_820t (47.0s); seg0 keeps the un-rushed runway takeoff opening
+//     byte-identical through t=352 (180t intro + 48t breather + first outpost column + Vanguard wave at their
+//     authored ticks).
+//   - 3 elastic transits (1 fillerSubWave + 1 finalSubWave each), air-only: short 240..260t exit paths with the
+//     Red Blimp arriving early; hover corvettes / the depot gunship moved into the fixed acts so transits clear
+//     ~4-6s faster without cutting density or P drops.
 //   - Solo T0 inter-spawn gaps <= 120t, zero empty tails, post-elastic start <= 45t.
 //   - 5 stage P drops (+ 1 Boss Ph2 Recovery Blimp = 6 P total -> Lv 4 on arrival at Sector 2).
-//   - 1 Elite Mini-Boss on seg 4 (Iron Vanguard Gunship, isMiniBoss: true, <= 12s par TTK, atTick 400).
+//   - 1 Elite Mini-Boss on seg 4 (Iron Vanguard Gunship, isMiniBoss: true, <= 12s par TTK, atTick 369).
 //
 // Wave 3A Toaplan Level Engine overhaul:
 //   - Air fighter / interceptor waves fly built-in piecewise splines (`BUILTIN_FLIGHT_PATHS`) in tight
@@ -109,7 +112,7 @@ export const SECTOR_1: SectorDef = {
               weight: 1,
               events: [
                 // River Reapers: right-edge wave sweep (Squadron-Wipe Bonus #2).
-                { atTick: 11, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
+                { atTick: 9, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 12,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP,
                   path: 'spline', splineId: 'sweep_left_wave', formationId: 2, formationBonusDrop: 'medal_cache' },
               ],
@@ -117,10 +120,8 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 15, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
-                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 's_curve_right' },
-                { atTick: 45, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
-                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
+                { atTick: 9, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 15,
+                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_right_wave' },
               ],
             },
           ],
@@ -133,86 +134,85 @@ export const SECTOR_1: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #2 -> guaranteed Power pickup.
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 12, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
-                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 's_curve_left' },
-              { atTick: 60, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
-                xFracBps: 6_500, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
-              { atTick: 65, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 40,
+              { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 14,
+                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'pincer_left_to_right' },
+              { atTick: 50, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
-                path: 'spline', splineId: 'rear_climb_right', coopOnly: true },
+                path: 'spline', splineId: 'uturn_center_right', coopOnly: true },
             ],
           },
           {
             weight: 1,
             events: [
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 65,
-                xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
-              { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 18,
-                xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'pincer_left_to_right' },
-              { atTick: 75, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 40,
+              { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 15,
+                xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_left_wave' },
+              { atTick: 60, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
-                path: 'spline', splineId: 'pincer_dive_right', coopOnly: true },
+                path: 'spline', splineId: 'uturn_center_right', coopOnly: true },
             ],
           },
         ],
       },
     },
 
-    /* ---- seg2: Bunker, Airfield Ridge & Convoy (720t) ---- */
+    /* ---- seg2: Bunker, Airfield Ridge & Convoy (660t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 2,
-      durationTicks: 720,
+      durationTicks: 660,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 20, enemyId: 'enemy_shutter_bunker', count: 1, spacingTicks: 0,
+        { atTick: 18, enemyId: 'enemy_shutter_bunker', count: 1, spacingTicks: 0,
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 40, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
+        { atTick: 37, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Foothills airfield: destructible hangar on the east bank (hull centre x = 205.2 px, dry turf).
-        { atTick: 70, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
+        { atTick: 64, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
           xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 120, enemyId: 'enemy_light_tank', count: 1, spacingTicks: 0,
+        // Airfield patrol: a missile corvette pair holding the ridge approach.
+        { atTick: 100, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 65,
+          xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
+        { atTick: 110, enemyId: 'enemy_light_tank', count: 1, spacingTicks: 0,
           xFracBps: 8_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Supply Convoy Truck -> Medal Cache + 3 Medals.
-        { atTick: 145, enemyId: 'enemy_supply_convoy_truck', count: 1, spacingTicks: 0,
+        { atTick: 133, enemyId: 'enemy_supply_convoy_truck', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 180, enemyId: 'enemy_shutter_bunker', count: 1, spacingTicks: 0,
+        { atTick: 165, enemyId: 'enemy_shutter_bunker', count: 1, spacingTicks: 0,
           xFracBps: 6_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 210, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
+        { atTick: 192, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
           xFracBps: 2_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Red Blimp (mid-sector) -> guaranteed Power pickup (v0.9 e3: 6th S1 P icon so the Lv 4 S2 par is reachable).
-        { atTick: 220, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+        { atTick: 202, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-        { atTick: 232, enemyId: 'enemy_fuel_depot', count: 2, spacingTicks: 40,
+        { atTick: 213, enemyId: 'enemy_fuel_depot', count: 2, spacingTicks: 40,
           xFracBps: 1_500, xStepBps: 6_950, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         // Airfield Patrol: left-edge wave sweep in a 14t train (Squadron-Wipe Bonus #3).
-        { atTick: 258, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
+        { atTick: 237, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP,
           path: 'spline', splineId: 'sweep_right_wave', formationId: 3, formationBonusDrop: 'medal_cache' },
-        { atTick: 300, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 30,
+        { atTick: 275, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 30,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
           path: 'spline', splineId: 'pincer_dive_right', coopOnly: true },
         // Fuel Depot (v0.6: Bomb Depots only in Sectors 2, 4, 6).
-        { atTick: 330, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+        { atTick: 303, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 365, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
+        { atTick: 334, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 395, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 40,
+        { atTick: 362, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 40,
           xFracBps: 2_000, xStepBps: 5_500, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
-        { atTick: 480, enemyId: 'enemy_infantry_squad', count: 1, spacingTicks: 0,
+        { atTick: 440, enemyId: 'enemy_infantry_squad', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 560, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
+        { atTick: 513, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Ridge rearguard: S-curve scouts, then a rear-climb ambush trailing the airfield.
-        { atTick: 620, enemyId: 'enemy_scout_fighter', count: 2, spacingTicks: 16,
+        { atTick: 568, enemyId: 'enemy_scout_fighter', count: 2, spacingTicks: 16,
           xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 's_curve_right' },
-        { atTick: 664, enemyId: 'enemy_flank_interceptor', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'rear_climb_left' },
+        { atTick: 609, enemyId: 'enemy_flank_interceptor', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'uturn_center_left' },
       ],
     },
 
@@ -231,17 +231,15 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 15, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
-                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 's_curve_right' },
+                { atTick: 9, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 12,
+                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_right_wave' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 15, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 18,
-                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 's_curve_left' },
-                { atTick: 45, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
-                  xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
+                { atTick: 9, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 15,
+                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_left_wave' },
               ],
             },
           ],
@@ -254,86 +252,88 @@ export const SECTOR_1: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #3 -> guaranteed Power pickup.
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 12, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
-                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'uturn_center_left' },
-              { atTick: 60, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
-                xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S1_HP, path: 'hover_then_leave' },
-              { atTick: 75, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 40,
+              { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 14,
+                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_right_wave' },
+              { atTick: 50, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
-                path: 'spline', splineId: 'rear_climb_right', coopOnly: true },
+                path: 'spline', splineId: 'uturn_center_right', coopOnly: true },
             ],
           },
           {
             weight: 1,
             events: [
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 18,
-                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'pincer_dive_right' },
-              { atTick: 55, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 25,
-                xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
-              { atTick: 85, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 40,
+              { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 15,
+                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'pincer_right_to_left' },
+              { atTick: 60, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
-                path: 'spline', splineId: 'flank_entry_right', coopOnly: true },
+                path: 'spline', splineId: 'sweep_left_wave', coopOnly: true },
             ],
           },
         ],
       },
     },
 
-    /* ---- seg4: Armored Depot, Landship Set Piece & Iron Vanguard Mini-Boss (780t) ---- */
+    /* ---- seg4: Armored Depot, Landship Set Piece & Iron Vanguard Mini-Boss (720t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 4,
-      durationTicks: 780,
+      durationTicks: 720,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 30, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
+        { atTick: 28, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 40, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+        { atTick: 37, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 75, enemyId: 'enemy_infantry_squad', count: 1, spacingTicks: 0,
+        { atTick: 69, enemyId: 'enemy_infantry_squad', count: 1, spacingTicks: 0,
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 105, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 60,
+        // Depot approach: a missile corvette pair holding the road in.
+        { atTick: 80, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 70,
+          xFracBps: 7_000, xStepBps: -4_500, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
+        { atTick: 97, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 60,
           xFracBps: 6_500, xStepBps: -3_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
+        // Depot escort gunship holding over the armored column.
+        { atTick: 120, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
+          xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S1_HP, path: 'hover_then_leave' },
         // Depot approach set piece: twin-tread siege landship with two socket-exact barbette turrets,
         // on the dry west bank (hull centre x = 59.4 px, east of the river's 37.5 px right edge).
-        { atTick: 175, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
+        { atTick: 162, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
         // Armored Zeppelin -> Module crate (10-sector Core cadence: crates fly in S1 / S4 / S6 / S8; exempt from HP scale).
-        { atTick: 200, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
+        { atTick: 185, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
           guaranteedDrop: 'retrofit_crate' },
         // Depot escort: top-entry dive hooks in a 14t train.
-        { atTick: 230, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 14,
+        { atTick: 212, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'dive_hook_left' },
-        { atTick: 262, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
+        { atTick: 242, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
         // Depot-screen escort: a co-op pincer screen ahead of the gunship.
-        { atTick: 350, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 30,
+        { atTick: 323, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 30,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
           path: 'spline', splineId: 'pincer_dive_left', coopOnly: true },
-        { atTick: 375, enemyId: 'enemy_aa_turret', count: 2, spacingTicks: 30,
+        { atTick: 346, enemyId: 'enemy_aa_turret', count: 2, spacingTicks: 30,
           xFracBps: 1_500, xStepBps: 5_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // S1 Elite Mini-Boss: Iron Vanguard Gunship (800 HP, <= 12s par TTK, overlapping escorts).
-        { atTick: 400, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
+        { atTick: 369, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 25_000,
           path: 'hover_then_leave', isMiniBoss: true, guaranteedDrop: 'medal_cache' },
         // Mini-boss escort: right-to-left pincer in a 16t train (Squadron-Wipe Bonus #4).
-        { atTick: 460, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
+        { atTick: 425, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP,
           path: 'spline', splineId: 'pincer_right_to_left', formationId: 4, formationBonusDrop: 'medal_cache' },
-        { atTick: 510, enemyId: 'enemy_light_tank', count: 2, spacingTicks: 26,
+        { atTick: 471, enemyId: 'enemy_light_tank', count: 2, spacingTicks: 26,
           xFracBps: 1_500, xStepBps: 5_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Post-mini-boss rearguard: scouts climb from behind in a 14t train and arch back out the bottom.
-        { atTick: 560, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
+        { atTick: 517, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'rear_climb_left' },
-        { atTick: 640, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
+        { atTick: 591, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 690, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
+        { atTick: 637, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
       ],
     },
@@ -353,14 +353,14 @@ export const SECTOR_1: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 14,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'pincer_dive_right' },
+                { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 4, spacingTicks: 12,
+                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'pincer_right_to_left' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 15, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 14,
+                { atTick: 9, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 12,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'uturn_left_high' },
               ],
             },
@@ -374,79 +374,75 @@ export const SECTOR_1: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #4 -> guaranteed Power pickup (Lv 3 pre-Boss-1 on clean run).
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 12, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 16,
-                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'rear_climb_right' },
-              { atTick: 60, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
-                xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
-              { atTick: 65, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 40,
+              { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 3, spacingTicks: 14,
+                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_right_wave' },
+              { atTick: 55, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
-                path: 'spline', splineId: 'pincer_dive_left', coopOnly: true },
+                path: 'spline', splineId: 'uturn_center_left', coopOnly: true },
             ],
           },
           {
             weight: 1,
             events: [
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 12, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 18,
-                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'uturn_center_right' },
-              { atTick: 55, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 25,
-                xFracBps: 2_500, xStepBps: 5_000, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
-              { atTick: 85, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 40,
+              { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 15,
+                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'pincer_right_to_left' },
+              { atTick: 60, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
-                path: 'spline', splineId: 'rear_climb_left', coopOnly: true },
+                path: 'spline', splineId: 'sweep_left_wave', coopOnly: true },
             ],
           },
         ],
       },
     },
 
-    /* ---- seg6: Fortress Approach (660t, breather tail into Colossus) ---- */
+    /* ---- seg6: Fortress Approach (600t, breather tail into Colossus) ---- */
     {
       kind: 'fixed_set_piece',
       index: 6,
-      durationTicks: 660,
+      durationTicks: 600,
       scrollSpeedFx: SCROLL_BASE_FX,
       isBreatherTail: true,
       events: [
-        { atTick: 30, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 30,
+        { atTick: 27, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 30,
           xFracBps: 1_500, xStepBps: 5_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 45, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
+        { atTick: 41, enemyId: 'enemy_aa_turret', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 70, enemyId: 'enemy_infantry_squad', count: 1, spacingTicks: 0,
+        { atTick: 64, enemyId: 'enemy_infantry_squad', count: 1, spacingTicks: 0,
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Fortress forward airfield: destructible hangar on the west bank (hull centre x = 64.8 px, dry turf).
-        { atTick: 85, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
+        { atTick: 77, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
           xFracBps: 2_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 130, enemyId: 'enemy_fuel_depot', count: 2, spacingTicks: 21,
+        { atTick: 118, enemyId: 'enemy_fuel_depot', count: 2, spacingTicks: 21,
           xFracBps: 1_000, xStepBps: 7_500, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 150, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
+        { atTick: 136, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Fortress Fly-off: right-edge wave sweep in a 12t train (Squadron-Wipe Bonus #6).
-        { atTick: 195, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 12,
+        { atTick: 177, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP,
           path: 'spline', splineId: 'sweep_left_wave', formationId: 6, formationBonusDrop: 'medal_cache' },
-        { atTick: 255, enemyId: 'enemy_aa_turret', count: 2, spacingTicks: 30,
+        { atTick: 232, enemyId: 'enemy_aa_turret', count: 2, spacingTicks: 30,
           xFracBps: 8_500, xStepBps: -5_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 300, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 30,
+        { atTick: 273, enemyId: 'enemy_heavy_tank', count: 2, spacingTicks: 30,
           xFracBps: 1_500, xStepBps: 5_500, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
         // Aerial Super Bomber: left-edge cruise sweep across the fortress skyline (authored off-screen entry).
-        { atTick: 310, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
+        { atTick: 282, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-        { atTick: 355, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 30,
+        { atTick: 323, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 30,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
           path: 'spline', splineId: 'pincer_dive_left', coopOnly: true },
-        { atTick: 380, enemyId: 'enemy_infantry_squad', count: 1, spacingTicks: 0,
+        { atTick: 345, enemyId: 'enemy_infantry_squad', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 420, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 30,
+        { atTick: 382, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 30,
           xFracBps: 1_500, xStepBps: 5_500, entryOffsetFx: 4_096, hpScaleBps: S1_HP, path: 'hover_then_leave' },
-        { atTick: 475, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 12,
+        { atTick: 432, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'dive_hook_right' },
-        { atTick: 510, enemyId: 'enemy_shutter_bunker', count: 1, spacingTicks: 0,
+        { atTick: 464, enemyId: 'enemy_shutter_bunker', count: 1, spacingTicks: 0,
           xFracBps: 1_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
-        { atTick: 565, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
+        { atTick: 514, enemyId: 'enemy_heavy_tank', count: 1, spacingTicks: 0,
           xFracBps: 8_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'scroll_ground' },
       ],
     },

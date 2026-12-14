@@ -7,15 +7,25 @@
 //     x in [48, 222] px (xFracBps 1_800..8_200), with atTick >= 60 on seg 2 and moveSpeedFx: 0.
 //     Heavy landships & hangars stay inside the armored deck band x in [65, 205] px (xFracBps 2_400..7_600).
 //   - seg 6..7 = 'cloud_abyss': ZERO ground spawns!
-//   - Fixed total: 870 + 870 + 930 + 810 = 3_480t (58.0s; D-082 Wave 3B pacing).
+//   - Fixed total (D-082 Wave 3F Contract #2): 810 + 810 + 870 + 750 = 3_240t (54.0s).
 //   - 1 Elite Mini-Boss on seg 4 (Otakebi Dread-Frigate, isMiniBoss: true, <= 12s par TTK).
 //   - 4 stage P drops (+ 1 Boss Ph2 Recovery Blimp = 5 P total).
 //
 // Wave 3B Toaplan Level Engine choreography:
 //   - Every air wave flies a built-in piecewise spline (`path: 'spline'`, `xFracBps: -1` -> authored entry).
 //   - Squadron-Wipe Bonuses: per-segment formationId 1..3 (mirror pincers / loops share one id) -> medal_cache.
-//   - Heavy set pieces: 2 destructible hangars (seg 2 / seg 4 deck), 2 twin-turret landships (seg 2 / seg 4 deck),
-//     2 super bombers (parting-clouds cruise sweep seg 0, pause broadside seg 6 final gauntlet).
+//   - Heavy set pieces: 5 destructible hangars + 2 twin-turret landships (seg 2 / seg 4 deck), 2 super bombers
+//     (parting-clouds cruise sweep seg 0, pause broadside seg 6 final gauntlet), Sky Citadel frigate squadrons
+//     cruising the cloud breaks (seg 0 / seg 6) and deck fuel caches along the aft armor bands.
+//
+// Wave 3F needle-attrition audit (Checkpoint Council 3 P0 — 65 average deaths, 55/65 from needles):
+//   - Aegis Ace trains are capped at 5 ships on 15t spacing (never 7-wide needle walls) and no more than ~8 aces
+//     ever fire together: a mirror pincer, a rail-drone pair and an ace train never open fire in the same beat.
+//   - Needle squads fly the high arcs (sweeps, hairpins, side pincers); low flank / rear-climb / dive-hook
+//     ambushes are reserved for one deck pincer at a time. Rail drones patrol on hairpins above the flight line.
+//   - Slow capital ships (super bombers, sky frigates) launch in the first half of each fixed act so their long
+//     cruise arcs are done before the next elastic transit; every elastic filler / final flies a short 240..330t
+//     exit path with its Red Blimp arriving early, so transits clear ~4-6s faster without cutting density.
 import { SCROLL_BASE_FX, SCROLL_ELASTIC_MAX_FX, TERRAIN_TILE_FX } from '../../sim/constants';
 import type { SectorDef } from '../types';
 
@@ -34,57 +44,55 @@ export const SECTOR_6: SectorDef = {
   clearNoHitBonusScore: 10,
   clearXpReward: 300,
   segments: [
-    /* ---- seg0: Parting Clouds Ascent (870t, 'cloud_abyss', ZERO ground spawns) ---- */
+    /* ---- seg0: Parting Clouds Ascent (810t, 'cloud_abyss', ZERO ground spawns) ---- */
     {
       kind: 'fixed_set_piece',
       index: 0,
-      durationTicks: 870,
+      durationTicks: 810,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         // Squadron 1: left-edge sweep flock (Squadron-Wipe -> medal cache).
-        { atTick: 25, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 20,
+        { atTick: 23, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 20,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave',
           formationId: 1, formationBonusDrop: 'medal_cache' },
-        // Rear-ambush rail drones climbing in from behind the player.
-        { atTick: 75, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'rear_climb_left' },
-        { atTick: 105, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 35,
+        // Citadel carrier launch through the parting clouds: three frigates in a flat left-edge cruise.
+        { atTick: 40, enemyId: 'enemy_sky_frigate', count: 3, spacingTicks: 30,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
+        // Rail drone pair on a high hairpin patrol above the cloud break.
+        { atTick: 70, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
+          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_left' },
+        { atTick: 98, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 35,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_left_wave',
           coopOnly: true },
-        // Citadel carrier launch through the parting clouds (flat left-edge cruise).
-        { atTick: 140, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'carrier_launch_left' },
-        // Red Blimp #1 -> guaranteed Power pickup (clear left flank away from Frigate).
-        { atTick: 205, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+        // Aerial Super Bomber gauntlet: left-edge five-leg cruise sweep through the cloud break (launched early
+        // so its long arc has left the field before the Cloud Sea Break transit).
+        { atTick: 110, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
+        // Red Blimp #1 -> guaranteed Power pickup (clear left flank away from the frigates).
+        { atTick: 190, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
           xFracBps: 3_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
+        // Starboard frigate cruising the opposite cloud break.
+        { atTick: 215, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
         // Squadron 2: counter-clockwise barrel-loop aces (Squadron-Wipe -> medal cache).
-        { atTick: 260, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
+        { atTick: 242, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
           xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'ace_loop_ccw',
           formationId: 2, formationBonusDrop: 'medal_cache' },
-        { atTick: 330, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_right' },
-        // Aerial Super Bomber gauntlet: left-edge five-leg cruise sweep through the cloud break.
-        { atTick: 360, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-        { atTick: 395, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-        { atTick: 450, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
+        { atTick: 307, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
+          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_right' },
+        { atTick: 450, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 18,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_dive_left' },
-        { atTick: 520, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'rear_climb_right' },
-        { atTick: 585, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'carrier_launch_right' },
-        // Squadron 3: deep hairpin U-turn aces (Squadron-Wipe -> medal cache).
-        { atTick: 650, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
-          xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_right',
+        // Squadron 3: high hairpin U-turn aces (Squadron-Wipe -> medal cache), with a rail pair on the opposite hairpin.
+        { atTick: 560, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 18,
+          xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_right_high',
           formationId: 3, formationBonusDrop: 'medal_cache' },
-        { atTick: 720, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_left' },
-        // Mirror dive-hook aces breaking off both bottom corners.
-        { atTick: 795, enemyId: 'enemy_aegis_ace', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'dive_hook_left' },
-        { atTick: 815, enemyId: 'enemy_aegis_ace', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'dive_hook_right' },
+        { atTick: 560, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 30,
+          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_left' },
+        // Mirror breakaway pincers peeling off both flanks.
+        { atTick: 750, enemyId: 'enemy_aegis_ace', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_left_to_right' },
+        { atTick: 750, enemyId: 'enemy_aegis_ace', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_right_to_left' },
       ],
     },
 
@@ -103,17 +111,18 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 88, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-                { atTick: 9, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
-                  xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_dive_right' },
+                // Citadel ace pincer off the starboard wave tops, with a high hairpin rail drone trailing.
+                { atTick: 9, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 12,
+                  xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_right_to_left' },
+                { atTick: 30, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
+                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_right_high' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 10, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
-                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_left_wave' },
+                { atTick: 9, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 12,
+                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_left_to_right' },
               ],
             },
           ],
@@ -126,91 +135,101 @@ export const SECTOR_6: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #2 -> guaranteed Power pickup.
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 12, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
-                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_left' },
-              { atTick: 50, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 35,
+              { atTick: 9, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 12,
+                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_left_to_right' },
+              { atTick: 45, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP,
-                path: 'spline', splineId: 'rear_climb_right', coopOnly: true },
+                path: 'spline', splineId: 'uturn_center_right', coopOnly: true },
             ],
           },
           {
             weight: 1,
             events: [
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              // Rail drone on a figure-8 patrol (rail beams sweep both lobes).
-              { atTick: 27, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
-                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'figure8_patrol_right' },
-              { atTick: 9, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 20,
-                xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_dive_left' },
-              { atTick: 65, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 35,
+              // Rail drone on a high hairpin patrol above the starboard lobe.
+              { atTick: 9, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
+                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_right_high' },
+              { atTick: 9, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 15,
+                xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave' },
+              { atTick: 55, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP,
-                path: 'spline', splineId: 'flank_entry_left', coopOnly: true },
+                path: 'spline', splineId: 'sweep_left_wave', coopOnly: true },
             ],
           },
         ],
       },
     },
 
-    /* ---- seg2: Sky Citadel Outer Deck (870t, air <= 45t, ground >= 60t & x in [48, 222] px) ---- */
+    /* ---- seg2: Sky Citadel Outer Deck (810t, air <= 45t, ground >= 60t & x in [48, 222] px) ---- */
     {
       kind: 'fixed_set_piece',
       index: 2,
-      durationTicks: 870,
+      durationTicks: 810,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        // Air vanguard atTick 20 satisfies post-elastic <= 45t while all ground deck turrets start >= 60t!
-        { atTick: 20, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 20,
+        // Air vanguard atTick 19 satisfies post-elastic <= 45t while all ground deck turrets start >= 60t!
+        { atTick: 19, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 20,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave' },
         { atTick: 60, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
           xFracBps: 2_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
-        { atTick: 80, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
+        { atTick: 74, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
-        { atTick: 100, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+        { atTick: 93, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000,
           path: 'hover_then_leave', guaranteedDrop: 'medal_cache' },
-        { atTick: 140, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+        // Citadel frigate cruising the outer deck early, so its long arc clears before the Superstructure transit.
+        { atTick: 110, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
+        { atTick: 130, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 185, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_left' },
-        // Squadron 1: sine-wave S-curve flock (Squadron-Wipe -> medal cache).
-        { atTick: 215, enemyId: 'enemy_aegis_ace', count: 7, spacingTicks: 10,
-          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_right',
+        { atTick: 172, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
+          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_left' },
+        // Squadron 1: left-edge sweep flock in a 5-ship / 15t train (Squadron-Wipe -> medal cache).
+        { atTick: 200, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
+          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave',
           formationId: 1, formationBonusDrop: 'medal_cache' },
-        { atTick: 245, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
+        { atTick: 228, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
-        { atTick: 285, enemyId: 'enemy_bomb_depot', count: 1, spacingTicks: 0,
+        { atTick: 265, enemyId: 'enemy_bomb_depot', count: 1, spacingTicks: 0,
           xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 320, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+        { atTick: 298, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 2_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         // Citadel Deck heavy landship (twin linked turrets on the painted sockets, port armor band).
-        { atTick: 350, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
+        { atTick: 326, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
-        { atTick: 360, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 25,
+        { atTick: 335, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 25,
           xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP,
-          path: 'spline', splineId: 'rear_climb_right', minThreatRank: 1 },
-        { atTick: 375, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
-          xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_dive_left' },
-        { atTick: 445, enemyId: 'enemy_citadel_flak_turret', count: 2, spacingTicks: 50,
+          path: 'spline', splineId: 'uturn_center_right', minThreatRank: 1 },
+        { atTick: 360, enemyId: 'enemy_fuel_depot', count: 2, spacingTicks: 60,
+          xFracBps: 6_800, xStepBps: -2_200, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
+        { atTick: 414, enemyId: 'enemy_citadel_flak_turret', count: 2, spacingTicks: 50,
           xFracBps: 2_400, xStepBps: 5_200, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
-        { atTick: 510, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-        { atTick: 565, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'rear_climb_right' },
-        { atTick: 630, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
+        // Citadel Deck destructible hangar (starboard armor band).
+        { atTick: 460, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
+          xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
+        // Deck pincer dive after the sweep flock has left (never two ace squads firing together).
+        { atTick: 520, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 18,
+          xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_dive_left' },
+        { atTick: 540, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
+          xFracBps: 2_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
+        { atTick: 587, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
           xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
+        // Starboard deck fuel depot pair (supply caches on the aft deck).
+        { atTick: 610, enemyId: 'enemy_fuel_depot', count: 2, spacingTicks: 60,
+          xFracBps: 7_200, xStepBps: -4_000, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         // Squadron 2: high hairpin U-turn aces (Squadron-Wipe -> medal cache).
-        { atTick: 685, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
+        { atTick: 638, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_left_high',
           formationId: 2, formationBonusDrop: 'medal_cache' },
         // Citadel Deck destructible hangar (port armor band).
-        { atTick: 755, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
+        { atTick: 703, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
           xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
-        { atTick: 800, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 18,
-          xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_left_low' },
+        { atTick: 745, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 15,
+          xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_right_high' },
       ],
     },
 
@@ -229,19 +248,17 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 18, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-                  xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_right' },
-                { atTick: 9, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 18,
-                  xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_dive_left' },
+                { atTick: 9, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
+                  xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_right_high' },
+                { atTick: 9, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 12,
+                  xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_right_to_left' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 88, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-                { atTick: 12, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 16,
-                  xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_right' },
+                { atTick: 9, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 12,
+                  xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_left_to_right' },
               ],
             },
           ],
@@ -254,97 +271,115 @@ export const SECTOR_6: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #3 -> guaranteed Power pickup.
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 20, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
-                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_right' },
-              { atTick: 12, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
-                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_low' },
-              { atTick: 50, enemyId: 'enemy_aegis_ace', count: 1, spacingTicks: 0,
+              { atTick: 9, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
+                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_right_high' },
+              { atTick: 9, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 12,
+                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_right_to_left' },
+              { atTick: 45, enemyId: 'enemy_aegis_ace', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP,
                 path: 'spline', splineId: 'uturn_center_left', minThreatRank: 2 },
-              { atTick: 65, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 35,
+              { atTick: 55, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP,
-                path: 'spline', splineId: 'rear_climb_left', coopOnly: true },
+                path: 'spline', splineId: 'uturn_center_left', coopOnly: true },
             ],
           },
           {
             weight: 1,
             events: [
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 12, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
-                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_right' },
-              { atTick: 45, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
+              { atTick: 9, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 12,
+                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_left_to_right' },
+              { atTick: 40, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP,
-                path: 'spline', splineId: 'rear_climb_left', minThreatRank: 2 },
-              { atTick: 70, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 35,
+                path: 'spline', splineId: 'uturn_center_left', minThreatRank: 2 },
+              { atTick: 55, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP,
-                path: 'spline', splineId: 'flank_entry_right', coopOnly: true },
+                path: 'spline', splineId: 'sweep_left_wave', coopOnly: true },
             ],
           },
         ],
       },
     },
 
-    /* ---- seg4: Citadel Command Deck & Otakebi Dread-Frigate Mini-Boss (930t) ---- */
+    /* ---- seg4: Citadel Command Deck & Otakebi Dread-Frigate Mini-Boss (870t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 4,
-      durationTicks: 930,
+      durationTicks: 870,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 25, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
+        { atTick: 23, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
           xFracBps: 2_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
         // Citadel Deck destructible hangar (starboard armor band).
-        { atTick: 50, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
+        { atTick: 47, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
           xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
-        { atTick: 95, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+        { atTick: 89, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
           path: 'scroll_ground', guaranteedDrop: 'medal_cache' },
         // High-Altitude Armored Zeppelin -> guaranteed module crate (exempt).
-        { atTick: 155, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
+        { atTick: 120, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave' },
-        { atTick: 220, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
-          xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 260, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
-          xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
-        // Squadron 1: sine-wave S-curve flock (Squadron-Wipe -> medal cache).
-        { atTick: 310, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
-          xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_right',
+        // Squadron 1: left-edge sweep flock (Squadron-Wipe -> medal cache).
+        { atTick: 190, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
+          xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave',
           formationId: 1, formationBonusDrop: 'medal_cache' },
+        { atTick: 206, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: 2_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
+        { atTick: 243, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
+          xFracBps: 7_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
+        { atTick: 260, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
+          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_right' },
+        { atTick: 330, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: 6_800, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
+        // Citadel Deck flak battery pair screening the command deck approach.
+        { atTick: 330, enemyId: 'enemy_citadel_flak_turret', count: 2, spacingTicks: 50,
+          xFracBps: 2_400, xStepBps: 5_200, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
+        // Mirror hairpin loops ahead of the mini-boss: one pair left, one pair right (short 100t firing pass).
+        { atTick: 350, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
+          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_left' },
+        { atTick: 350, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
+          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_right' },
         // Citadel Deck heavy landship (twin linked turrets on the painted sockets, port armor band).
-        { atTick: 380, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
+        { atTick: 355, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground',
           linkedTurrets: [{ offsetXFx: 0, offsetYFx: -3_840 }, { offsetXFx: 0, offsetYFx: 2_816 }] },
         // S6 Elite Mini-Boss: Otakebi Dread-Frigate (2,380 HP, <= 12s par TTK).
-        { atTick: 450, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+        { atTick: 421, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 85_000,
           path: 'hover_then_leave', isMiniBoss: true, guaranteedDrop: 'medal_cache' },
-        { atTick: 495, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_right' },
-        // Squadron 2: mirror dive-hook aces (one formationId -> medal cache).
-        { atTick: 560, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'dive_hook_left',
+        { atTick: 470, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: 6_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
+        // Squadron 2: mirror breakaway pincers off both flanks (one formationId -> medal cache).
+        { atTick: 470, enemyId: 'enemy_aegis_ace', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_left_to_right',
           formationId: 2, formationBonusDrop: 'medal_cache' },
-        { atTick: 560, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
-          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'dive_hook_right',
+        { atTick: 470, enemyId: 'enemy_aegis_ace', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_right_to_left',
           formationId: 2, formationBonusDrop: 'medal_cache' },
-        // Squadron 3: left-edge sweep flock (Squadron-Wipe -> medal cache).
-        { atTick: 595, enemyId: 'enemy_aegis_ace', count: 7, spacingTicks: 10,
-          xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave',
-          formationId: 3, formationBonusDrop: 'medal_cache' },
-        { atTick: 635, enemyId: 'enemy_citadel_flak_turret', count: 2, spacingTicks: 50,
-          xFracBps: 2_400, xStepBps: 5_200, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
-        { atTick: 705, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'rear_climb_left' },
-        // Mirror barrel loops: one pair clockwise, one pair counter-clockwise.
-        { atTick: 775, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'ace_loop_cw' },
-        { atTick: 775, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
-          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'ace_loop_ccw' },
-        { atTick: 850, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
+        { atTick: 540, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
+        { atTick: 560, enemyId: 'enemy_citadel_flak_turret', count: 1, spacingTicks: 0,
+          xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
+        // Squadron 3: left-edge pincer run in a 5-ship / 15t train (Squadron-Wipe -> medal cache).
+        { atTick: 580, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
+          xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_left_to_right',
+          formationId: 3, formationBonusDrop: 'medal_cache' },
+        // Citadel Deck destructible hangar (port armor band, aft bay).
+        { atTick: 610, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
+          xFracBps: 2_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
+        { atTick: 620, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: 3_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
+        // Citadel Deck destructible hangar (starboard armor band, aft bay).
+        { atTick: 650, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
+          xFracBps: 7_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'scroll_ground' },
+        // Starboard deck fuel depot (supply cache on the aft command deck).
+        { atTick: 700, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+          xFracBps: 7_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
+        { atTick: 780, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 18,
+          xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_left_high' },
       ],
     },
 
@@ -363,17 +398,17 @@ export const SECTOR_6: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 88, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-                { atTick: 18, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-                  xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_left' },
+                { atTick: 9, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
+                  xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_left_high' },
+                { atTick: 9, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 12,
+                  xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_left_to_right' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 12, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 14,
-                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_right' },
+                { atTick: 9, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 12,
+                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_right_to_left' },
               ],
             },
           ],
@@ -386,90 +421,86 @@ export const SECTOR_6: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #4 -> guaranteed Power pickup before Airborne Otakebi.
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 10, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
-                xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave' },
-              { atTick: 45, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
+              { atTick: 9, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 12,
+                xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_right_to_left' },
+              { atTick: 40, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP,
-                path: 'spline', splineId: 'flank_entry_right', minThreatRank: 1 },
-              { atTick: 65, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 35,
+                path: 'spline', splineId: 'uturn_right_high', minThreatRank: 1 },
+              { atTick: 55, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP,
-                path: 'spline', splineId: 'rear_climb_left', coopOnly: true },
+                path: 'spline', splineId: 'uturn_center_right', coopOnly: true },
             ],
           },
           {
             weight: 1,
             events: [
-              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              // Rail drone on a figure-8 patrol (rail beams sweep both lobes).
-              { atTick: 27, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
-                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'figure8_patrol_left' },
-              { atTick: 12, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 20,
-                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_left' },
-              { atTick: 70, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 35,
+              // Rail drone on a high hairpin patrol above the port lobe.
+              { atTick: 9, enemyId: 'enemy_citadel_rail_drone', count: 1, spacingTicks: 0,
+                xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_left_high' },
+              { atTick: 9, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 12,
+                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_left_to_right' },
+              { atTick: 55, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP,
-                path: 'spline', splineId: 'rear_climb_right', coopOnly: true },
+                path: 'spline', splineId: 'uturn_center_left', coopOnly: true },
             ],
           },
         ],
       },
     },
 
-    /* ---- seg6: Open Cloud Abyss Approach (810t, 'cloud_abyss', ZERO ground spawns, breather tail) ---- */
+    /* ---- seg6: Open Cloud Abyss Approach (750t, 'cloud_abyss', ZERO ground spawns, breather tail) ---- */
     {
       kind: 'fixed_set_piece',
       index: 6,
-      durationTicks: 810,
+      durationTicks: 750,
       scrollSpeedFx: SCROLL_BASE_FX,
       isBreatherTail: true,
       events: [
-        // v0.8 R2: rail drones open at tick 25 (<= 45t post-elastic gate), sky frigate follows at 90 (>= 88t lead-in).
-        { atTick: 25, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 35,
-          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_left' },
-        { atTick: 90, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+        // Rail drones open at tick 23 (<= 45t post-elastic gate) on a high hairpin, the lead frigate follows at 83.
+        { atTick: 23, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 35,
+          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_left' },
+        { atTick: 83, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
         // Squadron 1: left-edge sweep flock (Squadron-Wipe -> medal cache).
-        { atTick: 135, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
+        { atTick: 110, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_right_wave',
           formationId: 1, formationBonusDrop: 'medal_cache' },
         // Aerial Super Bomber gauntlet: top-entry cruise that parks for a 2 s broadside before Otakebi.
-        { atTick: 165, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
+        { atTick: 153, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_pause_broadside' },
-        { atTick: 205, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP,
-          path: 'spline', splineId: 'bomber_cruise_sweep', guaranteedDrop: 'medal_cache' },
-        { atTick: 240, enemyId: 'enemy_aegis_ace', count: 7, spacingTicks: 10,
-          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 's_curve_left' },
+        { atTick: 230, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
+        // Left-edge sweep ace train in a 5-ship / 15t train, breaking after the first flock has left.
+        { atTick: 310, enemyId: 'enemy_aegis_ace', count: 5, spacingTicks: 15,
+          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_left_wave' },
+        { atTick: 380, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
+        { atTick: 420, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
+          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_right' },
+        { atTick: 450, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
         // Squadron 2: dual mirror pincers (one formationId across both flanks -> medal cache).
-        { atTick: 270, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
+        { atTick: 500, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
           xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_left_to_right',
           formationId: 2, formationBonusDrop: 'medal_cache' },
-        { atTick: 270, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
+        { atTick: 500, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
           xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'pincer_right_to_left',
           formationId: 2, formationBonusDrop: 'medal_cache' },
-        { atTick: 340, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'rear_climb_right' },
-        { atTick: 410, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
+        { atTick: 560, enemyId: 'enemy_sky_frigate', count: 3, spacingTicks: 50,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-        // Squadron 3: mirror barrel loops, cw + ccw (one formationId -> medal cache).
-        { atTick: 475, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'ace_loop_cw',
+        // Squadron 3: mirror hairpin loops off both flanks (one formationId -> medal cache).
+        { atTick: 640, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 15,
+          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_left',
           formationId: 3, formationBonusDrop: 'medal_cache' },
-        { atTick: 475, enemyId: 'enemy_aegis_ace', count: 2, spacingTicks: 18,
-          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'ace_loop_ccw',
+        { atTick: 640, enemyId: 'enemy_aegis_ace', count: 3, spacingTicks: 15,
+          xFracBps: -1, xStepBps: -3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_right',
           formationId: 3, formationBonusDrop: 'medal_cache' },
-        { atTick: 545, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'flank_entry_right' },
-        { atTick: 580, enemyId: 'enemy_aegis_ace', count: 7, spacingTicks: 10,
-          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'sweep_left_wave' },
-        { atTick: 615, enemyId: 'enemy_sky_frigate', count: 1, spacingTicks: 0,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-        { atTick: 680, enemyId: 'enemy_aegis_ace', count: 4, spacingTicks: 18,
-          xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_right' },
-        { atTick: 740, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 35,
-          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'rear_climb_left' },
+        { atTick: 690, enemyId: 'enemy_citadel_rail_drone', count: 2, spacingTicks: 30,
+          xFracBps: -1, xStepBps: 3_072, entryOffsetFx: 0, hpScaleBps: S6_HP, path: 'spline', splineId: 'uturn_center_left' },
       ],
     },
 

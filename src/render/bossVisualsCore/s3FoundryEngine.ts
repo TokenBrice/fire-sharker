@@ -212,6 +212,7 @@ function furnaceOpen(s: Readonly<BossOverlayState>): boolean {
 
 const COUPLER_SPARK_TINT = 0xffd27d;
 const BRAKE_FLARE_TINT = 0xffb454;
+const MAX_COUPLER_LINK_PX = 96;
 
 export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprite[]): void {
   const t = s.time;
@@ -362,19 +363,24 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
           const parentIdx = i >= 2 ? i - 2 : -1;
           let ax = i < 2 ? (i === 0 ? -12 : 12) : (i === 2 ? -12 : 12);
           let ay = i < 2 ? 10 : -10;
+          let parentUncoupled = false;
           if (parentIdx >= 0 && carAlive[parentIdx]) {
             const pDist = Math.hypot(cx - carLiveX[parentIdx]!, cy - carLiveY[parentIdx]!);
-            if (pDist <= 125) {
+            if (pDist <= MAX_COUPLER_LINK_PX) {
               ax = carLiveX[parentIdx]!;
               ay = carLiveY[parentIdx]!;
+            } else {
+              parentUncoupled = true;
             }
           }
           const ldx = cx - ax;
           const ldy = cy - ay;
           const linkDist = Math.hypot(ldx, ldy);
           const linkRot = Math.atan2(ldy, ldx);
+          const crossesBoiler = (cx < -16 && ax > 16) || (cx > 16 && ax < -16);
+          const uncoupled = parentUncoupled || linkDist > MAX_COUPLER_LINK_PX || crossesBoiler;
 
-          if (linkDist > 6 && linkDist <= 130) {
+          if (!uncoupled && linkDist > 6) {
             // Crisp coupler-link spark rail connecting locomotive/preceding car to this curving car
             const nodes = 4;
             for (let n = 1; n <= nodes; n++) {
@@ -410,7 +416,7 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
               });
               pushSprite(out, 'lamp_white_on', midX, midY, 'top', { alpha: 0.95 });
             }
-          } else if (linkDist > 130) {
+          } else if (uncoupled) {
             // Uncoupled runaway car: snapped-coupler alarm beacon + trailing fire/steam burst
             pushSprite(out, 'lamp_red_on', cx, cy - 10, 'top');
             pushSprite(out, 'glow_red', cx, cy - 10, 'top', { alpha: 0.5 + 0.25 * pulse, additive: true });

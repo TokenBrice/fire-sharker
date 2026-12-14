@@ -55,7 +55,7 @@ const SPOTLIGHTS = [
 const parts: BossVisualSpec['parts'] = [
   ...SPOTLIGHTS.map((sp) => ({
     partId: sp.partId,
-    armorGroup: 0,
+    armorGroup: 1,
     offsetX: sp.fallbackX,
     offsetY: sp.fallbackY,
     aimsAtPlayer: false,
@@ -65,7 +65,7 @@ const parts: BossVisualSpec['parts'] = [
   })),
   ...CARRIAGES.map((c) => ({
     partId: c.partId,
-    armorGroup: 0,
+    armorGroup: 1,
     offsetX: c.fallbackX,
     offsetY: c.fallbackY,
     aimsAtPlayer: false,

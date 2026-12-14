@@ -4495,6 +4495,11 @@ export class PixiRenderer {
     [0, 0, 0],
   ];
   private v8BossOverlayRead: V8BossRuntimeRead | null = null;
+  private readonly wreckBossV8Scratch: {
+    bodyXFx: [number];
+    bodyYFx: [number];
+    bodyAng1024: [number];
+  } = { bodyXFx: [0], bodyYFx: [0], bodyAng1024: [0] };
   private readonly lastBossPartOffsets = new Map<string, { dx: number; dy: number }>();
   private lastBossPartBossId: string | null = null;
   // b7: boss fixed-point position / velocity behind `BossOverlayState.partInfo` and `bossVx` (live overlay call only)
@@ -5072,9 +5077,30 @@ export class PixiRenderer {
 
         const wx = wreck.x;
         const wy = wreck.y;
+        const wreckAng1024 = wreck.rootAng1024;
+        const wreckRot = wreckAng1024 !== 0 ? (wreckAng1024 / 1024) * Math.PI * 2 : 0;
+        const cosWreck = wreckRot !== 0 ? Math.cos(wreckRot) : 1;
+        const sinWreck = wreckRot !== 0 ? Math.sin(wreckRot) : 0;
+        const wxFx = Math.round(wx * FX_SCALE);
+        const wyFx = Math.round(wy * FX_SCALE);
+        this.bossOverlayOriginFx[0] = wxFx;
+        this.bossOverlayOriginFx[1] = wyFx;
+        const wreckV8 = this.wreckBossV8Scratch;
+        wreckV8.bodyXFx[0] = wxFx;
+        wreckV8.bodyYFx[0] = wyFx;
+        wreckV8.bodyAng1024[0] = wreckAng1024;
         if (!wreck.showSplitHulk) {
           const wreckTint = wreck.phase === 'implosion' ? 0xfff0cc : 0xb8b2a8;
-          const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, 0, 3, 0, wreck.ageTicks, wx, wy); // b9: + wy
+          const overlay = this.collectBossOverlay(spec, world.tick, world.tick + alpha, 0, 3, 0, wreck.ageTicks, wx, wy, wreckV8); // b9: + wy
+          let hasWreckOverlayShadow = false;
+          if (wreckRot !== 0) {
+            for (let i = 0; i < overlay.length; i++) {
+              if (overlay[i]!.layer === 'shadow') {
+                hasWreckOverlayShadow = true;
+                break;
+              }
+            }
+          }
           this.drawBossOverlay(overlay, 'shadow', pool, shadowPool, atlas, wx, wy);
           this.drawBossOverlay(overlay, 'under', pool, shadowPool, atlas, wx, wy);
           for (let i = 0; i < spec.animatedLayers.length; i++) {
@@ -5083,26 +5109,33 @@ export class PixiRenderer {
             if (anim.partId && (wreck.ageTicks >= 18 || wreck.wreckedPartIds.has(anim.partId))) continue;
             const frameId = anim.frames[0]!;
             if (!atlas.has(frameId)) continue;
-            let baseX = wx;
-            let baseY = wy;
+            let localX = anim.offsetX;
+            let localY = anim.offsetY;
             if (anim.partId) {
               const boundSpec = spec.parts.find((p) => p.partId === anim.partId);
               if (boundSpec) {
-                baseX += boundSpec.offsetX;
-                baseY += boundSpec.offsetY;
+                localX += boundSpec.offsetX;
+                localY += boundSpec.offsetY;
               }
             }
-            const s = this.place(pool, atlas, frameId, baseX + anim.offsetX, baseY + anim.offsetY);
+            const ax = wreckRot !== 0 ? localX * cosWreck - localY * sinWreck : localX;
+            const ay = wreckRot !== 0 ? localX * sinWreck + localY * cosWreck : localY;
+            const s = this.place(pool, atlas, frameId, wx + ax, wy + ay);
             if (anim.mirrorX) s.scale.x = -s.scale.x;
+            if (wreckRot !== 0) s.rotation = wreckRot;
             s.tint = wreckTint;
           }
           if (atlas.has(spec.hullSpriteId)) {
-            const hull = this.place(pool, atlas, spec.hullSpriteId, wx + spec.hullOffsetX, wy + spec.hullOffsetY);
+            const hx = wreckRot !== 0 ? spec.hullOffsetX * cosWreck - spec.hullOffsetY * sinWreck : spec.hullOffsetX;
+            const hy = wreckRot !== 0 ? spec.hullOffsetX * sinWreck + spec.hullOffsetY * cosWreck : spec.hullOffsetY;
+            const hull = this.place(pool, atlas, spec.hullSpriteId, wx + hx, wy + hy);
+            if (wreckRot !== 0) hull.rotation = wreckRot;
             hull.tint = wreckTint;
           }
           for (let i = 0; i < spec.shadowParts.length; i++) {
             const sp = spec.shadowParts[i]!;
             if (sp.partId && (wreck.ageTicks >= 18 || wreck.wreckedPartIds.has(sp.partId))) continue;
+            if (!sp.partId && wreckRot !== 0 && hasWreckOverlayShadow) continue;
             const t = this.shadowTexture(sp.spriteId);
             if (!t) continue;
             const sh = shadowPool.next(t);
@@ -5110,19 +5143,25 @@ export class PixiRenderer {
             const entry = atlas.has(sp.spriteId) ? atlas.entry(sp.spriteId) : null;
             sh.anchor.set(entry?.anchorX ?? 0.5, entry?.anchorY ?? 0.5);
             sh.scale.set(sp.mirrorX ? -sc : sc, sc);
+            const ox = wreckRot !== 0 ? sp.offsetX * cosWreck - sp.offsetY * sinWreck : sp.offsetX;
+            const oy = wreckRot !== 0 ? sp.offsetX * sinWreck + sp.offsetY * cosWreck : sp.offsetY;
+            if (wreckRot !== 0) sh.rotation = wreckRot;
             sh.position.set(
-              Math.round((wx + sp.offsetX + (sp.shadowDx ?? shadowDx)) * RENDER_SCALE),
-              Math.round((wy + sp.offsetY + (sp.shadowDy ?? shadowDy)) * RENDER_SCALE),
+              Math.round((wx + ox + (sp.shadowDx ?? shadowDx)) * RENDER_SCALE),
+              Math.round((wy + oy + (sp.shadowDy ?? shadowDy)) * RENDER_SCALE),
             );
             sh.tint = 0x000000;
-            sh.alpha = AIR_SHADOW_ALPHA * 0.8;
+            sh.alpha = AIR_SHADOW_ALPHA * (sp.alphaScale ?? 0.8);
           }
           for (let i = 0; i < spec.scarLayers.length; i++) {
             const scar = spec.scarLayers[i]!;
             const scarId = scar.tierSprites[2];
             if (!atlas.has(scarId)) continue;
-            const s = this.place(pool, atlas, scarId, wx + scar.offsetX, wy + scar.offsetY);
+            const scx = wreckRot !== 0 ? scar.offsetX * cosWreck - scar.offsetY * sinWreck : scar.offsetX;
+            const scy = wreckRot !== 0 ? scar.offsetX * sinWreck + scar.offsetY * cosWreck : scar.offsetY;
+            const s = this.place(pool, atlas, scarId, wx + scx, wy + scy);
             if (scar.mirrorX) s.scale.x = -s.scale.x;
+            if (wreckRot !== 0) s.rotation = wreckRot;
             s.tint = wreckTint;
           }
           this.drawBossOverlay(overlay, 'over', pool, shadowPool, atlas, wx, wy);
@@ -5132,13 +5171,19 @@ export class PixiRenderer {
             if (isWrecked && partSpec.hideWhenWrecked) continue;
             const partSpriteId = isWrecked ? partSpec.wreckedSpriteId : partSpec.liveSpriteId;
             if (!atlas.has(partSpriteId)) continue;
-            const partSprite = this.place(pool, atlas, partSpriteId, wx + partSpec.offsetX, wy + partSpec.offsetY);
+            const px = wreckRot !== 0 ? partSpec.offsetX * cosWreck - partSpec.offsetY * sinWreck : partSpec.offsetX;
+            const py = wreckRot !== 0 ? partSpec.offsetX * sinWreck + partSpec.offsetY * cosWreck : partSpec.offsetY;
+            const partSprite = this.place(pool, atlas, partSpriteId, wx + px, wy + py);
+            if (wreckRot !== 0) partSprite.rotation = wreckRot;
             partSprite.tint = wreckTint;
           }
           for (let c = 0; c < spec.cores.length; c++) {
             const coreSpec = spec.cores[c]!;
             if (!atlas.has(coreSpec.exposedSpriteId)) continue;
-            const core = this.place(pool, atlas, coreSpec.exposedSpriteId, wx + coreSpec.offsetX, wy + coreSpec.offsetY);
+            const cx = wreckRot !== 0 ? coreSpec.offsetX * cosWreck - coreSpec.offsetY * sinWreck : coreSpec.offsetX;
+            const cy = wreckRot !== 0 ? coreSpec.offsetX * sinWreck + coreSpec.offsetY * cosWreck : coreSpec.offsetY;
+            const core = this.place(pool, atlas, coreSpec.exposedSpriteId, wx + cx, wy + cy);
+            if (wreckRot !== 0) core.rotation = wreckRot;
             core.tint = wreckTint;
             core.alpha = 0.9;
           }
@@ -5147,7 +5192,7 @@ export class PixiRenderer {
           // Baked 2× split blackened hulk drifting downward & splitting apart across ticks 82..154 (fading to 0 by age 155)
           const hulkAlpha = Math.max(0, Math.min(1, wreck.splitHulkAlpha));
           // v0.8 b3: `hulkWhole` specs keep their render-only overlay through the sinking pass (oil, fires, foam).
-          const hulkOverlay = spec.hulkWhole ? this.collectBossOverlay(spec, world.tick, world.tick + alpha, 0, 3, 0, wreck.ageTicks, wx, wy) : null; // b9: + wy
+          const hulkOverlay = spec.hulkWhole ? this.collectBossOverlay(spec, world.tick, world.tick + alpha, 0, 3, 0, wreck.ageTicks, wx, wy, wreckV8) : null; // b9: + wy
           if (hulkOverlay) {
             this.drawBossOverlay(hulkOverlay, 'shadow', pool, shadowPool, atlas, wx, wy);
             this.drawBossOverlay(hulkOverlay, 'under', pool, shadowPool, atlas, wx, wy);
@@ -5161,16 +5206,23 @@ export class PixiRenderer {
             const shadowOffX = Math.round(shadowDx * RENDER_SCALE);
             const shadowOffY = Math.round(shadowDy * RENDER_SCALE);
             if (this.bossHulkLeftTex && this.bossHulkRightTex) {
+              const ldx = leftX - wx;
+              const rdx = rightX - wx;
               const leftHalf = pool.next(this.bossHulkLeftTex);
               leftHalf.anchor.set(0.5, 0.5);
               leftHalf.scale.set(hulkScale, hulkScale);
-              leftHalf.position.set(Math.round(leftX * RENDER_SCALE), ry);
+              leftHalf.position.set(
+                Math.round((wx + ldx * cosWreck) * RENDER_SCALE),
+                Math.round((wy + ldx * sinWreck) * RENDER_SCALE),
+              );
+              if (wreckRot !== 0) leftHalf.rotation = wreckRot;
               leftHalf.alpha = hulkAlpha;
               if (this.bossHulkLeftShadowTex) {
                 const leftSh = shadowPool.next(this.bossHulkLeftShadowTex);
                 leftSh.anchor.set(0.5, 0.5);
                 leftSh.scale.set(hulkScale, hulkScale);
                 leftSh.position.set(leftHalf.position.x + shadowOffX, leftHalf.position.y + shadowOffY);
+                if (wreckRot !== 0) leftSh.rotation = wreckRot;
                 leftSh.tint = 0x000000;
                 leftSh.alpha = AIR_SHADOW_ALPHA * 0.78 * hulkAlpha;
               }
@@ -5178,18 +5230,24 @@ export class PixiRenderer {
               const rightHalf = pool.next(this.bossHulkRightTex);
               rightHalf.anchor.set(0.5, 0.5);
               rightHalf.scale.set(hulkScale, hulkScale);
-              rightHalf.position.set(Math.round(rightX * RENDER_SCALE), ry);
+              rightHalf.position.set(
+                Math.round((wx + rdx * cosWreck) * RENDER_SCALE),
+                Math.round((wy + rdx * sinWreck) * RENDER_SCALE),
+              );
+              if (wreckRot !== 0) rightHalf.rotation = wreckRot;
               rightHalf.alpha = hulkAlpha;
               if (this.bossHulkRightShadowTex) {
                 const rightSh = shadowPool.next(this.bossHulkRightShadowTex);
                 rightSh.anchor.set(0.5, 0.5);
                 rightSh.scale.set(hulkScale, hulkScale);
                 rightSh.position.set(rightHalf.position.x + shadowOffX, rightHalf.position.y + shadowOffY);
+                if (wreckRot !== 0) rightSh.rotation = wreckRot;
                 rightSh.tint = 0x000000;
                 rightSh.alpha = AIR_SHADOW_ALPHA * 0.78 * hulkAlpha;
               }
             } else {
               const hulk = this.place(pool, atlas, spec.splitHulkSpriteId, wx, wy);
+              if (wreckRot !== 0) hulk.rotation = wreckRot;
               hulk.alpha = hulkAlpha;
               this.placeShadow(shadowPool, spec.splitHulkSpriteId, hulk, shadowDx, shadowDy, 0.78 * hulkAlpha);
             }
@@ -6626,11 +6684,14 @@ export class PixiRenderer {
       const frac = VfxSystem.beaconFraction(b.remainingTicks);
       if (frac > 0) {
         const start = -QUARTER_TURN;
-        g.arc(bx, by, 14 * RENDER_SCALE, start, start + frac * Math.PI * 2).stroke({
-          width: 2 * RENDER_SCALE,
-          color: RUNTIME_COLORS.beaconRing.color,
-          alpha: 0.9,
-        });
+        const arcR = 14 * RENDER_SCALE;
+        g.moveTo(bx + Math.cos(start) * arcR, by + Math.sin(start) * arcR)
+          .arc(bx, by, arcR, start, start + frac * Math.PI * 2)
+          .stroke({
+            width: 2 * RENDER_SCALE,
+            color: RUNTIME_COLORS.beaconRing.color,
+            alpha: 0.9,
+          });
       }
       this.place(pool, atlas, ((this.vfx.vfxTick >> 3) & 1) === 0 ? 'rescue_beacon_0' : 'rescue_beacon_1', bxLogical, byLogical);
     }
@@ -7362,11 +7423,13 @@ export class PixiRenderer {
         const arcR = Math.min(54, Math.max(22, Math.hypot(geom.x1 - geom.x0, geom.y1 - geom.y0) * 0.35)) * RENDER_SCALE;
         const startA = sweepDir > 0 ? baseRad : endRad;
         const endA = sweepDir > 0 ? endRad : baseRad;
-        g.arc(x0, y0, arcR, startA, endA).stroke({
-          width: 1.5 * RENDER_SCALE,
-          color: ENEMY_BULLET.telegraph,
-          alpha: 0.78,
-        });
+        g.moveTo(x0 + Math.cos(startA) * arcR, y0 + Math.sin(startA) * arcR)
+          .arc(x0, y0, arcR, startA, endA)
+          .stroke({
+            width: 1.5 * RENDER_SCALE,
+            color: ENEMY_BULLET.telegraph,
+            alpha: 0.78,
+          });
         // Directional arrow tip at sweep end
         const tipX = x0 + Math.cos(endRad) * arcR;
         const tipY = y0 + Math.sin(endRad) * arcR;

@@ -1,8 +1,8 @@
 // Fire Sharker — Sector 10 "Apex Overlord — Stratosphere Ascent, Flagship Deck & Inner Reactor Trench" stage
 // script (Act V Finale, 1.38x HP).
 //
-// Three-act finale over a 3_720t fixed arc (D-082 pacing compression; seg0 780 + seg2 840 + seg4 1_020 + seg5 840 +
-// seg6 240):
+// Three-act finale over a 3_420t fixed arc (D-082 tempo trim; seg0 720 + seg2 780 + seg4 930 + seg5 780 +
+// seg6 210):
 //   Act 1  seg0        Stratosphere Climb — telegraphed jetstream crosswinds (<= 80 fx/t, >= 48t warnings, so the
 //                      S8 Sky-Reef Trophy rides them), Crimson Royal Guard swoops and the first prism fences.
 //   Act 2  seg2 + seg4 Flagship Exterior Deck — catapult silos and dorsal supercannons on the flight line, Aegis
@@ -24,7 +24,7 @@
 //     still wider than 220 px and tighten to [131, 139] px as the walls close, so nothing lures a pilot toward
 //     the lethal conduit walls and every unit clears the 120 px end corridor (x in [75, 195]). Rotating prism
 //     chords stay up at the 80..136 px line; no fence ever spans the pilot's hold lane inside the trench.
-//   - ~230 solo Threat-0 spawns (100% bespoke S10 combat ids): keeps the monotonic spawn-density chain
+//   - ~225 solo Threat-0 spawns (100% bespoke S10 combat ids): keeps the monotonic spawn-density chain
 //     S8 < S9 < S10 of the Wave 2 base while the long-lived deck emplacements carry the pacing.
 //   - 2 Elite Mini-Boss events on seg4: the Crimson Triarchy's flagged Lancer + Vesper aces (the Binder flies as
 //     their unflagged wingman: same hull, no 1.25x elite body).
@@ -201,7 +201,7 @@ const acePath = (id: string, startXPx: number, steps: readonly SplineStep[]): Sp
  * Every block hands the next its entry line (61 px) and a closed position loop, so each role order stays on the
  * field: the Lancer dives first, the Vesper spirals first, the Binder strafes the crossfire lane first.
  * One role cycle is 655t (entry 39 + dive 128 + spiral 288 + crossfire 120 + roll-out 80), so an ace launched at
- * t=356 has flown its full cycle and started its dive out by t=1011, inside the 1_020t segment.
+ * t=260 has flown its full cycle and started its dive out by t=915, inside the 930t segment.
  */
 const TRIARCHY_LANCER_PATH: readonly SplineStep[] = [ACE_ENTRY, ...ACE_DIVE, ...aceSpiral(824), ...ACE_CROSSFIRE, ACE_EXIT];
 const TRIARCHY_VESPER_PATH: readonly SplineStep[] = [ACE_ENTRY, ...aceSpiral(288), ...ACE_CROSSFIRE, ...ACE_DIVE, ACE_EXIT];
@@ -324,13 +324,13 @@ const blimp = (atTick: number, xFracBps: number): SpawnEventDef => ({
 /**
  * Act 1 stratosphere jetstream: telegraphed crosswind gusts (<= 80 fx/t, >= 48t warning). Each gust telegraphs and
  * expires before the next begins (the stage wind is a single pending/active channel); the live windows are scaled
- * with the 780t act so all four gusts keep full telegraph + active room inside the segment.
+ * with the 720t act so all four gusts keep full telegraph + active room inside the segment.
  */
 const JETSTREAM_GUSTS: readonly StageHazardEventDef[] = [
-  { atTick: 50, kind: 'wind', forceFx: 72, telegraphTicks: 54, durationTicks: 108, xFx: 0 },
-  { atTick: 240, kind: 'wind', forceFx: -72, telegraphTicks: 54, durationTicks: 108, xFx: 0 },
-  { atTick: 420, kind: 'wind', forceFx: 80, telegraphTicks: 48, durationTicks: 130, xFx: 0 },
-  { atTick: 620, kind: 'wind', forceFx: -64, telegraphTicks: 48, durationTicks: 86, xFx: 0 },
+  { atTick: 46, kind: 'wind', forceFx: 72, telegraphTicks: 54, durationTicks: 108, xFx: 0 },
+  { atTick: 222, kind: 'wind', forceFx: -72, telegraphTicks: 54, durationTicks: 108, xFx: 0 },
+  { atTick: 388, kind: 'wind', forceFx: 80, telegraphTicks: 48, durationTicks: 130, xFx: 0 },
+  { atTick: 572, kind: 'wind', forceFx: -64, telegraphTicks: 48, durationTicks: 86, xFx: 0 },
 ];
 
 /**
@@ -338,15 +338,15 @@ const JETSTREAM_GUSTS: readonly StageHazardEventDef[] = [
  * deck, alternating port / starboard every ~240 t (54 t warning, 105 t live, never two live at once).
  */
 const DECK_GUSTS_SEG2: readonly StageHazardEventDef[] = [
-  { atTick: 90, kind: 'wind', forceFx: 64, telegraphTicks: 54, durationTicks: 105, xFx: 0 },
-  { atTick: 330, kind: 'wind', forceFx: -64, telegraphTicks: 54, durationTicks: 105, xFx: 0 },
-  { atTick: 570, kind: 'wind', forceFx: 64, telegraphTicks: 54, durationTicks: 105, xFx: 0 },
+  { atTick: 84, kind: 'wind', forceFx: 64, telegraphTicks: 54, durationTicks: 105, xFx: 0 },
+  { atTick: 306, kind: 'wind', forceFx: -64, telegraphTicks: 54, durationTicks: 105, xFx: 0 },
+  { atTick: 529, kind: 'wind', forceFx: 64, telegraphTicks: 54, durationTicks: 105, xFx: 0 },
 ];
 
 /** Golden Bridge: a gust before the Triarchy boarding run and one as the aces peel off into the reactor breach. */
 const DECK_GUSTS_SEG4: readonly StageHazardEventDef[] = [
-  { atTick: 200, kind: 'wind', forceFx: -64, telegraphTicks: 54, durationTicks: 105, xFx: 0 },
-  { atTick: 800, kind: 'wind', forceFx: 64, telegraphTicks: 54, durationTicks: 105, xFx: 0 },
+  { atTick: 182, kind: 'wind', forceFx: -64, telegraphTicks: 54, durationTicks: 105, xFx: 0 },
+  { atTick: 729, kind: 'wind', forceFx: 64, telegraphTicks: 54, durationTicks: 105, xFx: 0 },
 ];
 
 /**
@@ -356,9 +356,9 @@ const DECK_GUSTS_SEG4: readonly StageHazardEventDef[] = [
  * vent-free — hug a conduit wall and it vents on you.
  */
 const PLASMA_VENTS: readonly StageHazardEventDef[] = [
-  { atTick: 240, kind: 'slag_jet', forceFx: 0, telegraphTicks: 54, durationTicks: 54, intervalTicks: 360,
+  { atTick: 222, kind: 'slag_jet', forceFx: 0, telegraphTicks: 54, durationTicks: 54, intervalTicks: 360,
     xFx: 17_664, halfWFx: 1_280, damageSub: 150 },
-  { atTick: 360, kind: 'slag_jet', forceFx: 0, telegraphTicks: 54, durationTicks: 54, intervalTicks: 360,
+  { atTick: 306, kind: 'slag_jet', forceFx: 0, telegraphTicks: 54, durationTicks: 54, intervalTicks: 360,
     xFx: 51_456, halfWFx: 1_280, damageSub: 150 },
 ];
 
@@ -376,36 +376,36 @@ export const SECTOR_10: SectorDef = {
   clearXpReward: 400,
   customFlightPaths: S10_FLIGHT_PATHS,
   segments: [
-    /* ---- seg0: Act 1 — Stratosphere Climb (780t, 'cloud_abyss', ZERO ground spawns) ---- */
+    /* ---- seg0: Act 1 — Stratosphere Climb (720t, 'cloud_abyss', ZERO ground spawns) ---- */
     {
       kind: 'fixed_set_piece',
       index: 0,
-      durationTicks: 780,
+      durationTicks: 720,
       scrollSpeedFx: SCROLL_BASE_FX,
       hazardEvents: JETSTREAM_GUSTS,
       events: [
         // Vanguard swoop meets the first gust telegraph (Squadron-Wipe -> medal cache).
-        guards(8, 5, 'custom:0', { formationId: 1, formationBonusDrop: 'medal_cache' }),
-        relayPair(80, 2_600, 4_800),
-        guards(126, 5, 'custom:1', { formationId: 2, formationBonusDrop: 'medal_cache' }),
-        relayTrail(184, 'custom:4', 64),
-        guards(230, 5, 'dive_hook_right'),
+        guards(7, 5, 'custom:0', { formationId: 1, formationBonusDrop: 'medal_cache' }),
+        relayPair(74, 2_600, 4_800),
+        guards(116, 5, 'custom:1', { formationId: 2, formationBonusDrop: 'medal_cache' }),
+        relayTrail(170, 'custom:4', 64),
+        guards(212, 5, 'dive_hook_right'),
         // Red Blimp #1 -> guaranteed Power pickup.
-        blimp(346, 5_000),
-        pods(378, 3, 'dive_hook_left'),
-        guards(408, 5, 's_curve_left', { formationId: 3, formationBonusDrop: 'medal_cache' }),
-        relayTrail(470, 'custom:6', 64),
-        pods(520, 3, 's_curve_right'),
-        guards(556, 5, 'custom:0'),
-        guards(646, 5, 'dive_hook_left'),
-        relayTrail(700, 'custom:5', 64),
+        blimp(319, 5_000),
+        pods(349, 3, 'dive_hook_left'),
+        guards(377, 5, 's_curve_left', { formationId: 3, formationBonusDrop: 'medal_cache' }),
+        relayTrail(434, 'custom:6', 64),
+        pods(480, 3, 's_curve_right'),
+        guards(513, 5, 'custom:0'),
+        guards(596, 5, 'dive_hook_left'),
+        relayTrail(620, 'custom:5', 64),
         // Pressure-only escorts (co-op) and Threat-gated reinforcements.
-        guards(100, 2, 'dive_hook_left', { coopOnly: true }),
-        relayPair(300, 2_600, 4_800, { minThreatRank: 2 }),
-        guards(420, 2, 'dive_hook_right', { coopOnly: true }),
-        pods(600, 2, 'pincer_dive_right', { minThreatRank: 2 }),
-        guards(650, 2, 'pincer_dive_right', { coopOnly: true }),
-        ...wardenWing(610, 5_000, { minThreatRank: 4 }),
+        guards(92, 2, 'dive_hook_left', { coopOnly: true }),
+        relayPair(277, 2_600, 4_800, { minThreatRank: 2 }),
+        guards(388, 2, 'dive_hook_right', { coopOnly: true }),
+        pods(554, 2, 'pincer_dive_right', { minThreatRank: 2 }),
+        guards(600, 2, 'pincer_dive_right', { coopOnly: true }),
+        ...wardenWing(563, 5_000, { minThreatRank: 4 }),
       ],
     },
 
@@ -414,50 +414,50 @@ export const SECTOR_10: SectorDef = {
       1,
       [
         [
-          either(guards(10, 4, 'custom:0', { xStepBps: 2_048 }), relayTrail(50, 'custom:4', 64), pods(86, 2, 's_curve_left')),
-          either(guards(10, 4, 'custom:1', { xStepBps: -2_048 }), relayGate(58, 2_600, 4_800), pods(86, 2, 's_curve_right')),
+          either(guards(6, 4, 'custom:0', { xStepBps: 2_048 }), pods(36, 2, 'custom:1')),
+          either(guards(6, 4, 'custom:1', { xStepBps: -2_048 }), relayGate(10, 2_600, 4_800), pods(36, 2, 'custom:1')),
         ],
       ],
       [
         // Red Blimp #2 -> guaranteed Power pickup.
-        either(blimp(54, 3_000), guards(10, 4, 'custom:3', { xStepBps: 2_048 }), relayTrail(54, 'custom:4', 64)),
-        either(blimp(54, 7_000), pods(16, 2, 'custom:12'), relayTrail(36, 'custom:5', 64), guards(60, 3, 'custom:0')),
+        either(blimp(30, 3_000), guards(6, 4, 'custom:3', { xStepBps: 2_048 }), relayGate(24, 2_600, 4_800)),
+        either(blimp(30, 7_000), pods(6, 2, 'custom:1'), relayGate(36, 2_600, 4_800), guards(50, 3, 'custom:0')),
       ],
     ),
 
-    /* ---- seg2: Act 2 — Sovereign Flight Line (840t; ground >= 65t inside x in [64, 206] px) ---- */
+    /* ---- seg2: Act 2 — Sovereign Flight Line (780t; ground >= 65t inside x in [64, 206] px) ---- */
     {
       kind: 'fixed_set_piece',
       index: 2,
-      durationTicks: 840,
+      durationTicks: 780,
       scrollSpeedFx: SCROLL_BASE_FX,
       hazardEvents: DECK_GUSTS_SEG2,
       events: [
-        guards(8, 5, 'custom:0', { formationId: 1, formationBonusDrop: 'medal_cache' }),
+        guards(7, 5, 'custom:0', { formationId: 1, formationBonusDrop: 'medal_cache' }),
         // The first catapult silo clears the inset prow before its bay opens.
-        silo(72, 3_200),
-        relayTrail(112, 'custom:5', 64),
-        supercannon(160, 6_800),
-        pods(205, 3, 'dive_hook_left'),
+        silo(67, 3_200),
+        relayTrail(104, 'custom:5', 64),
+        supercannon(149, 6_800),
+        pods(190, 3, 'dive_hook_left'),
         // Bomb Depot on the flagship deck (even sector).
-        spawn(250, 'enemy_bomb_depot', 1, 0, 7_400, 'scroll_ground', { hpScaleBps: 10_000 }),
-        guards(288, 5, 'custom:1', { formationId: 2, formationBonusDrop: 'medal_cache' }),
-        ...wardenWing(330, 5_000),
-        guards(372, 3, 'custom:3'),
-        silo(396, 6_600),
-        relayPair(430, 2_600, 4_800),
-        guards(470, 5, 'dive_hook_right'),
-        spawn(510, 'enemy_fuel_depot', 1, 0, 2_400, 'scroll_ground', { hpScaleBps: 10_000 }),
-        supercannon(548, 3_400),
-        ...wardenWing(636, 3_400),
-        guards(676, 5, 's_curve_left', { formationId: 3, formationBonusDrop: 'medal_cache' }),
-        silo(790, 5_000),
+        spawn(232, 'enemy_bomb_depot', 1, 0, 7_400, 'scroll_ground', { hpScaleBps: 10_000 }),
+        guards(267, 5, 'custom:1', { formationId: 2, formationBonusDrop: 'medal_cache' }),
+        ...wardenWing(306, 5_000),
+        guards(345, 3, 'custom:3'),
+        silo(368, 6_600),
+        relayPair(399, 2_600, 4_800),
+        guards(436, 5, 'dive_hook_right'),
+        spawn(474, 'enemy_fuel_depot', 1, 0, 2_400, 'scroll_ground', { hpScaleBps: 10_000 }),
+        supercannon(509, 3_400),
+        ...wardenWing(591, 3_400),
+        guards(628, 5, 's_curve_left', { formationId: 3, formationBonusDrop: 'medal_cache' }),
+        silo(734, 5_000),
         // Pressure-only escorts (co-op) and Threat-gated reinforcements.
-        guards(140, 2, 'dive_hook_right', { coopOnly: true }),
-        pods(420, 2, 'pincer_dive_left', { minThreatRank: 2 }),
-        guards(540, 2, 'dive_hook_left', { coopOnly: true }),
+        guards(130, 2, 'dive_hook_right', { coopOnly: true }),
+        pods(390, 2, 'pincer_dive_left', { minThreatRank: 2 }),
+        guards(501, 2, 'dive_hook_left', { coopOnly: true }),
         // T4 second dorsal turret: staggered past the 636t Aegis Warden wing so the two never stack one shutter window.
-        supercannon(760, 6_600, { minThreatRank: 4 }),
+        supercannon(706, 6_600, { minThreatRank: 4 }),
       ],
     },
 
@@ -466,71 +466,71 @@ export const SECTOR_10: SectorDef = {
       3,
       [
         [
-          either(pods(14, 2, 'custom:0'), ...wardenWing(46, 5_000), relayGate(82, 2_600, 4_800)),
-          either(guards(10, 4, 'custom:1', { xStepBps: -2_048 }), relayTrail(54, 'custom:6', 64), pods(86, 2, 's_curve_right')),
+          either(pods(6, 2, 'custom:0'), relayGate(30, 2_600, 4_800)),
+          either(guards(6, 4, 'custom:1', { xStepBps: -2_048 }), relayGate(40, 2_600, 4_800), pods(60, 2, 'custom:1')),
         ],
       ],
       [
         // Red Blimp #3 -> guaranteed Power pickup.
-        either(blimp(54, 3_000), guards(10, 4, 'custom:1', { xStepBps: -2_048 }), relayTrail(58, 'custom:5', 64)),
-        either(blimp(54, 7_000), pods(16, 2, 'custom:12'), ...wardenWing(48, 5_000), relayTrail(112, 'custom:4', 64)),
+        either(blimp(30, 3_000), guards(6, 4, 'custom:1', { xStepBps: -2_048 }), relayGate(40, 2_600, 4_800)),
+        either(blimp(30, 7_000), pods(6, 2, 'custom:1'), ...wardenWing(40, 5_000), relayGate(60, 2_600, 4_800)),
       ],
     ),
 
-    /* ---- seg4: Act 2 — Golden Bridge & The Crimson Triarchy (1_020t) ---- */
+    /* ---- seg4: Act 2 — Golden Bridge & The Crimson Triarchy (930t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 4,
-      durationTicks: 1_020,
+      durationTicks: 930,
       scrollSpeedFx: SCROLL_BASE_FX,
       hazardEvents: DECK_GUSTS_SEG4,
       events: [
-        guards(8, 3, 'custom:3'),
-        ...wardenWing(44, 6_200),
-        guards(84, 5, 'custom:1', { formationId: 1, formationBonusDrop: 'medal_cache' }),
-        supercannon(124, 2_600),
-        relayTrail(164, 'custom:6', 64),
+        guards(7, 3, 'custom:3'),
+        ...wardenWing(40, 6_200),
+        guards(77, 5, 'custom:1', { formationId: 1, formationBonusDrop: 'medal_cache' }),
+        supercannon(113, 2_600),
+        relayTrail(150, 'custom:6', 64),
         // Armored Zeppelin -> medal cache (final stage: no Refit interruption; exempt).
-        spawn(200, 'enemy_retrofit_zeppelin', 1, 0, 5_000, 'hover_then_leave', {
+        spawn(182, 'enemy_retrofit_zeppelin', 1, 0, 5_000, 'hover_then_leave', {
           entryOffsetFx: 6_144, hpScaleBps: 10_000, guaranteedDrop: 'medal_cache',
         }),
-        guards(236, 3, 'custom:3'),
-        silo(250, 7_200),
-        supercannon(280, 7_400),
-        pods(300, 3, 'dive_hook_right'),
+        guards(200, 3, 'custom:3'),
+        silo(212, 7_200),
+        supercannon(224, 7_400),
         // S10 Elite Mid-Boss: The Crimson Triarchy. The Lancer dives first, the Vesper spirals in 18t later,
         // and the Binder strafes the crossfire lane on their wing (one shared hull, three role splines).
-        ace(320, 'custom:9', { isMiniBoss: true, guaranteedDrop: 'medal_cache' }),
-        ace(338, 'custom:10', { isMiniBoss: true, guaranteedDrop: 'medal_cache' }),
-        ace(356, 'custom:11', { guaranteedDrop: 'medal_cache' }),
-        relayTrail(400, 'custom:5', 64),
-        guards(440, 3, 's_curve_left'),
-        pods(490, 3, 'custom:2'),
-        relayPair(540, 2_600, 4_800),
-        guards(600, 3, 'dive_hook_right'),
-        ...wardenWing(650, 3_800),
+        ace(224, 'custom:9', { isMiniBoss: true, guaranteedDrop: 'medal_cache' }),
+        ace(242, 'custom:10', { isMiniBoss: true, guaranteedDrop: 'medal_cache' }),
+        ace(260, 'custom:11', { guaranteedDrop: 'medal_cache' }),
+        pods(270, 3, 'dive_hook_right'),
+        relayTrail(290, 'custom:5', 64),
+        guards(320, 3, 's_curve_left'),
+        pods(370, 3, 'custom:2'),
+        relayPair(410, 2_600, 4_800),
+        guards(460, 3, 'dive_hook_right'),
+        ...wardenWing(520, 3_800),
         // The flight departs into the reactor breach: a last prism fence, the aft dorsal turret and a final escort weave.
-        relayTrail(690, 'custom:5', 64),
-        supercannon(770, 5_000),
-        guards(790, 3, 'custom:0'),
-        supercannon(910, 6_600),
+        relayTrail(580, 'custom:5', 64),
+        supercannon(660, 5_000),
+        guards(720, 3, 'custom:0'),
+        supercannon(830, 6_600),
         // Pressure-only escorts (co-op) and Threat-gated reinforcements.
-        guards(150, 2, 'dive_hook_right', { coopOnly: true }),
-        relayPair(470, 3_400, 4_200, { minThreatRank: 2 }),
-        pods(700, 2, 'pincer_dive_left', { coopOnly: true }),
-        silo(840, 3_400, { minThreatRank: 4 }),
+        guards(137, 2, 'dive_hook_right', { coopOnly: true }),
+        relayPair(429, 3_400, 4_200, { minThreatRank: 2 }),
+        pods(638, 2, 'pincer_dive_left', { coopOnly: true }),
+        silo(766, 3_400, { minThreatRank: 4 }),
       ],
     },
 
-    /* ---- seg5: Act 3 — Inner Reactor Trench (840t; lethal narrowing conduit) ---- */
+    /* ---- seg5: Act 3 — Inner Reactor Trench (780t; lethal narrowing conduit) ---- */
     {
       kind: 'fixed_set_piece',
       index: 5,
-      durationTicks: 840,
+      durationTicks: 780,
       scrollSpeedFx: SCROLL_BASE_FX,
       // Two lethal `trench_wall` conduits (D-083): 240 px wide at the breach, lethal once the 240t breach-entry
-      // grace (the `reactor_breach` seam scrolling in) has elapsed, narrowing to 120 px across the full 840t.
-      trench: { startHalfWFx: 30_720, endHalfWFx: 15_360, rampTicks: 840, telegraphTicks: 240 },
+      // grace (the `reactor_breach` seam scrolling in) has elapsed, narrowing to 120 px across the full 780t.
+      trench: { startHalfWFx: 30_720, endHalfWFx: 15_360, rampTicks: 780, telegraphTicks: 240 },
       hazardEvents: PLASMA_VENTS,
       // Packs stream down the conduit centre and their x-stagger tightens with the walls, so nothing lures a
       // pilot outward: rotating prism chords stay up at the 80..136 px line, lone crystals replace the paired
@@ -538,44 +538,44 @@ export const SECTOR_10: SectorDef = {
       // T5 fairness: no Threat-gated reinforcement inside the lethal 240 -> 120 px conduit (D-082) and the exhaust
       // vents flush on a 360 t clock, so a Spread or Seeker pilot at Threat 5 keeps a real lane through the trench.
       events: [
-        trenchGuards(8, 5, 'custom:12', 444),
-        relayTrail(60, 'custom:7', 40),
-        trenchGuards(112, 4, 'custom:2', 296),
-        trenchPods(164, 3, 'custom:12', 296),
-        trenchGuards(216, 4, 'custom:12', 148),
-        relayTrail(268, 'custom:7', 30),
-        relaySolo(316, 'custom:8'),
-        trenchPods(356, 3, 'custom:2', 148),
-        trenchGuards(400, 4, 'custom:12', 148),
-        trenchGuards(452, 4, 'custom:2', 74),
-        relaySolo(500, 'custom:8'),
-        trenchGuards(548, 4, 'custom:13', 74),
-        relayTrail(596, 'custom:7', 30),
-        trenchPods(644, 3, 'custom:13', 74),
-        relaySolo(692, 'custom:8'),
-        trenchGuards(736, 3, 'custom:13', 74),
-        trenchPods(780, 2, 'custom:13', 74),
+        trenchGuards(7, 5, 'custom:12', 444),
+        relayTrail(56, 'custom:7', 40),
+        trenchGuards(104, 4, 'custom:2', 296),
+        trenchPods(152, 3, 'custom:12', 296),
+        trenchGuards(201, 4, 'custom:12', 148),
+        relayTrail(249, 'custom:7', 30),
+        relaySolo(293, 'custom:8'),
+        trenchPods(331, 3, 'custom:2', 148),
+        trenchGuards(371, 4, 'custom:12', 148),
+        trenchGuards(420, 4, 'custom:2', 74),
+        relaySolo(464, 'custom:8'),
+        trenchGuards(509, 4, 'custom:13', 74),
+        relayTrail(553, 'custom:7', 30),
+        trenchPods(598, 3, 'custom:13', 74),
+        relaySolo(643, 'custom:8'),
+        trenchGuards(683, 3, 'custom:13', 74),
+        trenchPods(724, 2, 'custom:13', 74),
         // Pressure-only escort (co-op): no Threat-gated reinforcement inside the lethal conduit.
-        trenchPods(300, 2, 'custom:13', 74, { coopOnly: true }),
+        trenchPods(279, 2, 'custom:13', 74, { coopOnly: true }),
       ],
     },
 
-    /* ---- seg6: Breather — Reactor Core Approach (240t, 'cloud_abyss', ZERO ground spawns) ---- */
+    /* ---- seg6: Breather — Reactor Core Approach (210t, 'cloud_abyss', ZERO ground spawns) ---- */
     {
       kind: 'fixed_set_piece',
       index: 6,
-      durationTicks: 240,
+      durationTicks: 210,
       scrollSpeedFx: SCROLL_BASE_FX,
       isBreatherTail: true,
       events: [
         guards(8, 4, 'custom:0', { xStepBps: 2_048 }),
-        relayTrail(36, 'custom:5', 64),
+        relayTrail(30, 'custom:5', 64),
         // Red Blimp #4 -> guaranteed Power pickup before the Crimson Sovereign.
-        blimp(92, 5_000),
+        blimp(56, 5_000),
         // The last escorts clear the field before the boss warning ends, so no stray lance or shard rain falls
         // through the Sovereign's entry (a last-life pilot at Threat 5 gets a clean board for the finale).
-        guards(124, 4, 'custom:1', { xStepBps: -2_048 }),
-        pods(136, 3, 'custom:2'),
+        pods(78, 3, 'custom:2'),
+        guards(96, 4, 'custom:1', { xStepBps: -2_048 }),
       ],
     },
 

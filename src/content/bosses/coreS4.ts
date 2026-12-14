@@ -8,11 +8,12 @@
 //   Body 1 — THE HARPOON (right, armorGroup 1, `bodyIndex: 1`): agile flanker that never dives. The core snipes
 //     harpoon lances, the harpoon turret throws `returnAfterTicks` boomerang harpoons and the catapult summons
 //     dune skimmers (`requiresPartId`) while anchoring the dune-lance tethers.
-//   P1 (100–55%)  Hammer dives & breaches while the Harpoon flanks; a surfaced Hammer ignites the core-to-core
-//                 desert plasma tether.
-//   P2 (55–0%)    `bodyDetach: [1]`: the Harpoon breaks formation into orbit cross-sweeps that drag the twin
-//                 dune-lances (vent<->catapult, prow<->harpoon gun) across the arena while the Hammer's breach
-//                 cadence accelerates.
+//   P1 (100–55%)  Hammer dives & breaches behind its shot-blocking prow while the Harpoon flanks with its gun; a
+//                 surfaced Hammer ignites the core-to-core desert plasma tether and the prow<->gun upper dune-lance.
+//                 The mortar vent and the catapult are staged (`activeFromPhase: 1`): they spawn live with Phase 2.
+//   P2 (55–0%)    `bodyDetach: [1]`: the vent and catapult break out onto their hulls and the Harpoon breaks
+//                 formation into orbit cross-sweeps that drag the twin dune-lances (vent<->catapult,
+//                 prow<->harpoon gun) across the arena while the Hammer's breach cadence accelerates.
 //   Surviving-twin enrage (Ornstein & Smough): Harpoon Overdrive (boomerang crossfire + flanking dashes) when the
 //     Hammer dies first, Hammer Rampage (rapid seismic breaches + sandstorm curtains) when the Harpoon dies first.
 // Pure declarative integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
@@ -62,12 +63,13 @@ const HARPOON_CATAPULT_HP_SUB = 50_000; // 500 HP
 
 /**
  * Hammer sand-dive cycle (`boss.elapsedTicks`, shared by the Hammer core, prow and vent so the whole shark dives):
- * 5.7 s surfaced, a 42 t dive ripple, 1 s intangible beneath the dunes, then a 42 t surfacing sonar (484 t per lap).
- * Only the 60 t submerged span is untouchable (12.4 % of the lap; D-082 Wave 3B tempo: the dive stays a dramatic
- * beat, never a damage stall); the Harpoon never dives, so the fight always has a live target. While the Hammer is
- * under, its plasma tether and dune-lances stay dark (both endpoints must be surfaced).
+ * 5.7 s surfaced, a 42 t dive ripple, 0.67 s intangible beneath the dunes, then a 42 t surfacing sonar (464 t per lap).
+ * Only the 40 t submerged span is untouchable (8.6 % of the lap; D-082 Wave 3B tempo kept the dive a dramatic beat,
+ * and Wave 3F trimmed 60 t -> 40 t so the T5 Spread mean TTK keeps a strict margin under the 82 s line); the Harpoon
+ * never dives, so the fight always has a live target. While the Hammer is under, its plasma tether and dune-lances
+ * stay dark (both endpoints must be surfaced).
  */
-const HAMMER_DIVE_CYCLE: BossPresenceCycleDef = { surfaceTicks: 340, warningTicks: 42, submergedTicks: 60 };
+const HAMMER_DIVE_CYCLE: BossPresenceCycleDef = { surfaceTicks: 340, warningTicks: 42, submergedTicks: 40 };
 
 /** D-084 T5: tether / lance telegraphs tighten to half length from Threat 5 (never below the 24 t sim floor). */
 const T5_TELEGRAPH = { bps: 5_000 } as const;
@@ -156,14 +158,14 @@ const PLASMA_TETHER: BossTetherAttackDef = {
   threatTelegraph: { deltaTicks: 24 },
 };
 
-/** Lower dune-lance: Hammer vent <-> Harpoon catapult; the orbiting Harpoon drags it across the arena. */
+/** Lower dune-lance (Phase 2): Hammer vent <-> Harpoon catapult, both staged to spawn live with the phase; the orbiting Harpoon drags it across the arena. */
 const DUNE_LANCE_LOWER: BossTetherAttackDef = {
   partAId: HAMMER_VENT_ID, partBId: HARPOON_CATAPULT_ID,
   damageSub: 150, widthFx: 1_792, telegraphTicks: 48, durationTicks: 60, cooldownTicks: 220,
   threatTelegraph: { deltaTicks: 24 },
 };
 
-/** Upper dune-lance: Hammer prow <-> Harpoon gun; breaking the shot-blocking prow or the gun snaps it. */
+/** Upper dune-lance (both phases): Hammer prow <-> Harpoon gun; breaking the shot-blocking prow or the gun snaps it. */
 const DUNE_LANCE_UPPER: BossTetherAttackDef = {
   partAId: HAMMER_PROW_ID, partBId: HARPOON_GUN_ID,
   damageSub: 150, widthFx: 1_408, telegraphTicks: 44, durationTicks: 54, cooldownTicks: 290,
@@ -202,7 +204,7 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
     // Hammer (armorGroup 0): dives as one shark.
     {
       // Armored prow jaw: stops every non-Rail shot from the lower-left flank while the Hammer is surfaced.
-      id: HAMMER_PROW_ID, role: 'turret', armorGroup: 0, maxHpSub: HAMMER_PROW_HP_SUB, armorBps: 0,
+      id: HAMMER_PROW_ID, role: 'turret', armorGroup: 0, activeFromPhase: 0, maxHpSub: HAMMER_PROW_HP_SUB, armorBps: 0,
       hitboxRadiusFx: 2_816, offsetXFx: -11_776, offsetYFx: 4_608, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000,
       attacks: [],
@@ -211,8 +213,9 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
       onBreakRevenge: { minThreatRank: 3, attack: SAND_SHARD_BURST },
     },
     {
-      // Seismic dune-mortar vent: breaches into the air layer, stamps sandshock rings, anchors the lower dune-lance.
-      id: HAMMER_VENT_ID, role: 'turret', armorGroup: 0, maxHpSub: HAMMER_VENT_HP_SUB, armorBps: 0,
+      // Seismic dune-mortar vent: staged to Phase 2 (Wave 3F), where it spawns live beside the catapult so the
+      // lower dune-lance always has both anchors. It breaches into the air layer and stamps sandshock rings.
+      id: HAMMER_VENT_ID, role: 'turret', armorGroup: 0, activeFromPhase: 1, maxHpSub: HAMMER_VENT_HP_SUB, armorBps: 0,
       hitboxRadiusFx: 2_816, offsetXFx: -11_776, offsetYFx: -4_608, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000,
       attacks: [VENT_SANDSHOCK],
@@ -223,7 +226,7 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
     // Harpoon (armorGroup 1, body 1): never dives.
     {
       // Harpoon gun: boomerang harpoons fly 147 px out, then home back on the muzzle and retire.
-      id: HARPOON_GUN_ID, role: 'turret', armorGroup: 1, maxHpSub: HARPOON_GUN_HP_SUB, armorBps: 0,
+      id: HARPOON_GUN_ID, role: 'turret', armorGroup: 1, activeFromPhase: 0, maxHpSub: HARPOON_GUN_HP_SUB, armorBps: 0,
       hitboxRadiusFx: 2_816, offsetXFx: 11_776, offsetYFx: 4_608, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000,
       attacks: [
@@ -235,8 +238,9 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
       onBreakRevenge: { minThreatRank: 3, attack: SAND_SHARD_BURST },
     },
     {
-      // Desert escort catapult: lobs sand orbs, launches dune-skimmer wings and anchors the lower dune-lance.
-      id: HARPOON_CATAPULT_ID, role: 'turret', armorGroup: 1, maxHpSub: HARPOON_CATAPULT_HP_SUB, armorBps: 0,
+      // Desert escort catapult: staged to Phase 2 (Wave 3F) beside the vent, so it always spawns live to lob sand
+      // orbs, launch dune-skimmer wings and anchor the lower dune-lance.
+      id: HARPOON_CATAPULT_ID, role: 'turret', armorGroup: 1, activeFromPhase: 1, maxHpSub: HARPOON_CATAPULT_HP_SUB, armorBps: 0,
       hitboxRadiusFx: 2_816, offsetXFx: 11_776, offsetYFx: -4_608, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000,
       attacks: [
@@ -275,28 +279,34 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
     },
   ],
   // Body 1 — THE HARPOON: rides the formation on the root frame (its parts keep their locked hull sockets) until a
-  // phase detaches it. Independent, it circles the Hammer on a 64 x 16 px ellipse every 800 t (about 0.4 px/t)
+  // phase detaches it. Independent, it circles the Hammer on a 64 x 72 px ellipse every 800 t (about 0.4 px/t)
   // facing its travel direction, so the whole right-hand shark sweeps the arena perimeter nose-first. D-082 Wave 3B
   // tempo: the orbit stays a legible cross-sweep a pilot can track and punish (the former 96 x 20 px / 320 t lap
-  // outran every lagging sight-line, so the detached shark became a chase instead of a target).
+  // outran every lagging sight-line, so the detached shark became a chase instead of a target). Wave 3F: the
+  // vertical radius grows 16 px -> 72 px (18_432 fx) so the detached shark actually crosses the pilot's lane
+  // instead of skimming the hover line (it bottoms out 72 px under the root, still inside the field).
   bodies: [
     { offsetXFx: 0, offsetYFx: 0, turnRateAng: 6, speedFx: 256, mode: 'orbit_root',
-      orbitRxFx: 16_384, orbitRyFx: 4_096, orbitPeriodTicks: 800, orbitStartAng: 0 },
+      orbitRxFx: 16_384, orbitRyFx: 18_432, orbitPeriodTicks: 800, orbitStartAng: 0 },
   ],
   phases: [
     {
-      // Phase 1 — Hammer & Harpoon (100%–55%): sand-dive breaches against a surfaced boomerang flank.
+      // Phase 1 — Hammer & Harpoon (100%–55%): the prow and the gun are the only live turrets; the core-to-core
+      // plasma tether and the prow<->gun upper dune-lance both ignite while the Hammer is surfaced. The vent and
+      // catapult are dormant until Phase 2, so the catapult's dune-skimmer wing launches in Phase 2 only.
       hpThresholdBps: 10_000,
       coreAttacks: [],
       tetherAttack: PLASMA_TETHER,
-      activePartIds: [HAMMER_PROW_ID, HAMMER_VENT_ID, HARPOON_GUN_ID, HARPOON_CATAPULT_ID],
-      summons: [duneSkimmerWing(420, 180)],
+      tethers: [DUNE_LANCE_UPPER],
+      activePartIds: [HAMMER_PROW_ID, HARPOON_GUN_ID],
+      summons: [],
       spawnEvents: [],
     },
     {
-      // Phase 2 — Broken Formation (55%–0%): the Harpoon detaches into orbit cross-sweeps dragging both
-      // dune-lances; the Hammer's wake joins the vent's sandshock cadence and the T4 cross-dune lance appears.
-      // D-082 Wave 3B tempo: the 48 px sweep runs a 600 t lap (about 0.5 px/t) so straight shots still track it.
+      // Phase 2 — Broken Formation (55%–0%): the vent and catapult spawn live, the Harpoon detaches into orbit
+      // cross-sweeps dragging both dune-lances; the Hammer's wake joins the vent's sandshock cadence and the T4
+      // cross-dune lance appears. D-082 Wave 3B tempo: the 48 px sweep runs a 600 t lap (about 0.5 px/t) so
+      // straight shots still track it.
       hpThresholdBps: 5_500,
       motion: { kind: 'twin_orbit', amplitudeFx: 12_288, periodTicks: 600, separationFx: 0 },
       bodyDetach: [1],

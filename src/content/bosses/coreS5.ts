@@ -3,10 +3,11 @@
 // ringed by three orbiting shot-blocking Frost Mirrors, a Cryo-Pump that regrows them, a Blizzard Turbine and a Window
 // Counter-Lance Emitter that answers every open firing window ("the window shoots back"):
 //   P1 (100–65%) Frost-Mirror Ring — one revolution every 205 t; each mirror flashes a refracted glint as it sweeps the
-//     bottom window, the emitter rides the widest gap with a telegraphed frost lance and cryo_zone chill patches, and every
-//     shattered mirror regrows 6 s later while the Cryo-Pump (pylon_l) lives.
-//   P2 (65–30%)  Cryo Gale — alternating arctic crosswinds (<= 80 fx/t, 54 t telegraph) push the turbine's drifting
-//     cryo-mine drones across the lane, the pump <-> turbine plasma tether ignites across the spire and the T4 crossfire arms.
+//     bottom window, the inner Counter-Lance ring turns AGAINST the mirrors and answers with a telegraphed frost lance and
+//     cryo_zone chill patches, and every shattered mirror regrows 9 s later while the Cryo-Pump (pylon_l) lives.
+//   P2 (65–30%)  Cryo Gale — the Blizzard Turbine (pylon_r) spawns LIVE with the phase; alternating arctic crosswinds
+//     (<= 80 fx/t, 54 t telegraph) push its drifting cryo-mine drones across the lane, the turbine <-> counter-lance
+//     tether sweeps the right flank and the T4 crossfire arms.
 //   P3 (30–0%)   Blizzard Overdrive — faster alternating gusts, radial frost-burst spirals and the triple T4 crossfire while
 //     the stripped spire melts down.
 // Pure declarative integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
@@ -16,7 +17,15 @@ import {
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../../sim/constants';
-import type { BossDef, BossPartDef, BossPartId, BossTetherAttackDef, BossWindEventDef, EnemyAttackDef } from '../types';
+import type {
+  BossDef,
+  BossPartDef,
+  BossPartId,
+  BossTetherAttackDef,
+  BossTrackPointDef,
+  BossWindEventDef,
+  EnemyAttackDef,
+} from '../types';
 
 /* ------------------------------------------------------------------ */
 /* Part ids (locked: `BossPartId` and the S5 render rig)                */
@@ -30,6 +39,8 @@ const COUNTER_LANCE_ID: BossPartId = 'boss_s5_cryo_carrier_turret_rr';
 const PUMP_ID: BossPartId = 'boss_s5_cryo_carrier_pylon_l';
 const TURBINE_ID: BossPartId = 'boss_s5_cryo_carrier_pylon_r';
 const ALL_HARDPOINT_IDS: readonly BossPartId[] = [MIRROR_FL, MIRROR_FR, MIRROR_RL, COUNTER_LANCE_ID, PUMP_ID, TURBINE_ID];
+/** Phase 1 live parts: the ring and the Cryo-Pump (the Blizzard Turbine is staged to Phase 2). */
+const P1_HARDPOINT_IDS: readonly BossPartId[] = [MIRROR_FL, MIRROR_FR, MIRROR_RL, COUNTER_LANCE_ID, PUMP_ID];
 
 /**
  * HP pool (the v0.7 TTK envelope pins S5 at 20_400 HP solo raw = 2_040_000 SubHp with a 3.5 % bomb cap of 71_400):
@@ -46,8 +57,9 @@ const TURBINE_HP_SUB = 190_000; // 1_900 HP
 /**
  * Frost-mirror ring: 56 px about the spire, one revolution every 205 t (≈ 5 Angle1024 per tick). The three mirrors sit a
  * third of a ring apart, so the firing windows rotate: a mirror covers the spire column only while it sweeps the bottom arc.
- * The Counter-Lance Emitter rides the middle of the widest gap (start angle 170) on a tighter 44 px ring at the same
- * angular speed, so it always hangs in an open window and crosses the spire column just before its lance lands.
+ * The Counter-Lance Emitter rides the inner 44 px ring (start angle 170) at the same angular speed but the OPPOSITE
+ * direction (Wave 3F), so it meets every mirror head-on twice per lap: the window it defends alternates instead of
+ * riding one fixed gap, and the inner ring visibly counter-rotates against the mirrors.
  * Mirrors and emitter share the reactor's armor group: the spire is x4 armored until the whole ring is down, and a
  * mirror the Cryo-Pump regrows re-armors it — so the pump, not the mirrors, is the real key to the core.
  */
@@ -57,21 +69,32 @@ const EMITTER_RADIUS_FX = 11_264; // 44 px
 const EMITTER_START_ANG = 170;
 
 /**
- * Ring-clock alignment. The orbit reads `elapsedTicks` (one behind the AI tick), so an orbiter starting at `startAng`
- * first reaches the bottom of its ring (Angle1024 256) on AI tick 52 / 189 / 121 (start angles 0 / 341 / 682) and the
- * emitter on tick 18. Every ring attack re-arms on the 205 t period, so each volley stays locked to the bottom pass
- * (the Threat cooldown scaling only quickens the cadence from there).
+ * Ring-clock alignment. The orbit reads `elapsedTicks` (one behind the AI tick), so a mirror starting at `startAng`
+ * first reaches the bottom of its ring (Angle1024 256) on AI tick 52 / 189 / 121 (start angles 0 / 341 / 682).
+ * Every ring attack re-arms on the 205 t period, so each volley stays locked to the bottom pass (the Threat cooldown
+ * scaling only quickens the cadence from there).
  */
 const GLINT_TICK_FL = 52;
 const GLINT_TICK_FR = 189;
 const GLINT_TICK_RL = 121;
-/** The emitter opens its lance telegraph 54 t (its authored warning) before the bottom pass, so the lance goes live in the window. */
+/** The emitter opens its lance telegraph 54 t (its authored warning) before its bottom pass, so the lance goes live in the window. */
 const LANCE_TELEGRAPH_TICKS = 54;
-const LANCE_FIRST_SHOT_TICK = 169;
+/**
+ * Counter-rotating from 170 (≈ 5 Angle1024 per tick backward), the emitter first reaches the bottom (256) on AI tick
+ * 188, then every 205 t. Its lance telegraph opens 54 t earlier (tick 134), while the emitter is still on the left
+ * flank, and the live lance lands exactly on the bottom pass (188, 393, 598, ...) — the same lock the co-rotating
+ * ring had on tick 223, re-derived for the reversed direction.
+ */
+const LANCE_FIRST_SHOT_TICK = 134;
 
-/** Wing pylons hang off two `joint` shoulders 68 px out and 20 px below the spire axis, canted 22.5° up and outward. */
+/** Wing pylons hang off two fold-rail shoulders 68 px out and 20 px below the spire axis, canted 22.5° up and outward. */
 const WING_X_FX = 17_408; // 68 px
 const WING_Y_FX = 5_120; // 20 px
+/** Folded (swept aft / down) end of each wing rail: 58 px out, 31 px down, still clear of the 56 px mirror ring. */
+const WING_FOLD_X_FX = 14_848; // 58 px
+const WING_FOLD_Y_FX = 7_936; // 31 px
+/** Wing fold actuation: 30 fx per tick along the rail (about 127 t per leg, a 4.2 s fold / unfold cycle). */
+const WING_FOLD_SPEED_FX = 30;
 
 /** D-084 T5: beam / zone telegraphs tighten to 60 % from Threat 5 (never below the 24 t sim floor). */
 const T5_TELEGRAPH = { bps: 6_000 } as const;
@@ -205,8 +228,10 @@ const SOCKET_RL: LegacySocket = { xFx: -8_704, yFx: -4_608 }; // (-34, -18)
 const SOCKET_RR: LegacySocket = { xFx: 8_704, yFx: -4_608 }; // (34, -18)
 
 /**
- * Frost mirror: a shot-blocking orbiter that regrows from the Cryo-Pump 6 s after shattering. It stops every player shot
- * that reaches it — only the Prism Lancer Rail Cannon slug walks straight through with its budget intact (D-072 / D-083).
+ * Frost mirror: a shot-blocking orbiter that regrows from the Cryo-Pump 9 s after shattering (Wave 3F: 360 t -> 540 t,
+ * which cut the T4 Flamer regrowth tail from 94.6 s to 69.0 s and the T0 tail from 57.4 s to 42.7 s in the Council 3
+ * probe). It stops every player shot that reaches it — only the Prism Lancer Rail Cannon slug walks straight through
+ * with its budget intact (D-072 / D-083).
  */
 function frostMirror(id: BossPartId, socket: LegacySocket, startAng: number, glintTick: number): BossPartDef {
   return {
@@ -219,45 +244,56 @@ function frostMirror(id: BossPartId, socket: LegacySocket, startAng: number, gli
       kind: 'orbit', parentId: CORE_ID, offsetXFx: 0, offsetYFx: 0,
       rxFx: RING_RADIUS_FX, ryFx: RING_RADIUS_FX, startAng, periodTicks: RING_PERIOD_TICKS, dir: 1,
     },
-    regrow: { parentPartId: PUMP_ID, delayTicks: 360, hpBps: 6_500 },
+    regrow: { parentPartId: PUMP_ID, delayTicks: 540, hpBps: 6_500 },
     onBreakRevenge: { minThreatRank: 3, attack: FROST_SHARD_BURST },
   };
 }
 
 /**
- * Window Counter-Lance Emitter: rides the widest mirror gap on the inner ring and answers with a frost lance
- * straight down the open window plus a cryo_zone chill patch.
+ * Window Counter-Lance Emitter: the inner ring turning AGAINST the mirrors (`dir: -1`) on the same 205 t clock, so it
+ * crosses every mirror head-on and answers with a frost lance down the window plus a cryo_zone chill patch.
  */
 const COUNTER_LANCE: BossPartDef = {
-  id: COUNTER_LANCE_ID, role: 'hardpoint', armorGroup: 0, maxHpSub: COUNTER_LANCE_HP_SUB, armorBps: 0,
+  id: COUNTER_LANCE_ID, role: 'hardpoint', armorGroup: 0, activeFromPhase: 0, maxHpSub: COUNTER_LANCE_HP_SUB, armorBps: 0,
   hitboxRadiusFx: 3_072, offsetXFx: SOCKET_RR.xFx, offsetYFx: SOCKET_RR.yFx, contactDamageSub: 200,
   scoreReward: 2, capacitorValue: 30_000,
   attacks: [WINDOW_LANCE, CHILL_PATCH],
   pose: {
     kind: 'orbit', parentId: CORE_ID, offsetXFx: 0, offsetYFx: 0,
     rxFx: EMITTER_RADIUS_FX, ryFx: EMITTER_RADIUS_FX,
-    startAng: EMITTER_START_ANG, periodTicks: RING_PERIOD_TICKS, dir: 1,
+    startAng: EMITTER_START_ANG, periodTicks: RING_PERIOD_TICKS, dir: -1,
   },
   onBreakRevenge: { minThreatRank: 3, attack: FROST_SHARD_BURST },
 };
 
 /**
- * Wing pylons hang off `joint` shoulders clear of the 56 px ring, so the Cryo-Pump stays cleanly targetable at the left
- * flank: snipe it first and the frost mirrors stop regrowing for a clean Full Dismantle sweep. Both sit outside the
- * reactor's armor group — they are the wings, not the shield — so once the ring is down the exposed spire takes damage
- * and Phase 2 / 3 arrive while the pump and turbine still trade plasma and launch cryo-mine drones.
+ * Wing pylons ride hull-relative fold rails (`track_path`, ping-pong) instead of a static `joint`, so each wing really
+ * sweeps between its spread shoulder (68 px out) and its folded stop (58 px out, 11 px lower) every ~4 s — the
+ * wing fold is a live actuation, not a pose flag (Wave 3F). The rails stay clear of the 56 px mirror ring, so the
+ * Cryo-Pump stays cleanly targetable at the left flank: snipe it first and the frost mirrors stop regrowing for
+ * a clean Full Dismantle sweep. The Cryo-Pump sits outside the reactor's armor group (it is the wing, not the shield);
+ * the Blizzard Turbine shares the reactor's group and spawns LIVE with Phase 2 (Wave 3F), so once the ring is down
+ * the exposed spire takes damage and Phase 2 / 3 arrive while the pump still regrows mirrors and the turbine, now a
+ * second armor key, launches cryo-mine drones.
  */
-function wingPylon(id: BossPartId, side: -1 | 1, maxHpSub: number, attacks: readonly EnemyAttackDef[]): BossPartDef {
+function wingPylon(
+  id: BossPartId,
+  side: -1 | 1,
+  armorGroup: number,
+  activeFromPhase: number,
+  maxHpSub: number,
+  attacks: readonly EnemyAttackDef[],
+): BossPartDef {
+  const rail: readonly BossTrackPointDef[] = [
+    { xFx: side * WING_X_FX, yFx: WING_Y_FX },
+    { xFx: side * WING_FOLD_X_FX, yFx: WING_FOLD_Y_FX },
+  ];
   return {
-    id, role: 'hardpoint', armorGroup: 1, maxHpSub, armorBps: 0,
+    id, role: 'hardpoint', armorGroup, activeFromPhase, maxHpSub, armorBps: 0,
     hitboxRadiusFx: 2_304, offsetXFx: side * 4_608, offsetYFx: -5_632, contactDamageSub: 150,
     scoreReward: 2, capacitorValue: 22_000,
     attacks,
-    pose: {
-      kind: 'joint', parentId: CORE_ID,
-      offsetXFx: side * WING_X_FX, offsetYFx: WING_Y_FX,
-      angle1024: side < 0 ? 576 : 960,
-    },
+    pose: { kind: 'track_path', offsetXFx: 0, offsetYFx: 0, points: rail, speedFx: WING_FOLD_SPEED_FX, oscillate: true },
     onBreakRevenge: { minThreatRank: 3, attack: FROST_SHARD_BURST },
   };
 }
@@ -297,10 +333,15 @@ const BLIZZARD_GALE: BossWindEventDef = {
   threatTelegraph: { deltaTicks: 30 },
 };
 
-/** Freezing plasma tether stretched across the spire between the Cryo-Pump and the Blizzard Turbine while both stand. */
-function pumpTether(cooldownTicks: number, telegraphTicks: number): BossTetherAttackDef {
+/**
+ * Freezing plasma tether (Phase 2 / 3): anchored on the live Blizzard Turbine and the orbiting Window Counter-Lance,
+ * so the beam sweeps the right flank and the lower window like a windmill while both stand (Wave 3F: the former
+ * pump <-> turbine strut went dark whenever the turbine had been stripped in Phase 1; the turbine now spawns live with
+ * Phase 2, and breaking the counter-lance is what silences this edge).
+ */
+function turbineTether(cooldownTicks: number, telegraphTicks: number): BossTetherAttackDef {
   return {
-    partAId: PUMP_ID, partBId: TURBINE_ID, damageSub: 150, widthFx: 1_024,
+    partAId: TURBINE_ID, partBId: COUNTER_LANCE_ID, damageSub: 150, widthFx: 1_024,
     telegraphTicks, durationTicks: 90, cooldownTicks,
     threatTelegraph: { deltaTicks: 24 },
   };
@@ -348,18 +389,21 @@ export const BOSS_S5_CRYO_CARRIER: BossDef = {
     frostMirror(MIRROR_FR, SOCKET_FR, 341, GLINT_TICK_FR),
     frostMirror(MIRROR_RL, SOCKET_RL, 682, GLINT_TICK_RL),
     COUNTER_LANCE,
-    // CRYO-PUMP (left wing): owns `regrow` for all three frost mirrors — the softest hardpoint, so snipe it first.
-    wingPylon(PUMP_ID, -1, PUMP_HP_SUB, [PUMP_VENT]),
-    // BLIZZARD TURBINE (right wing): powers the cryo-mine drone launches (`CRYO_MINE_LAUNCH`).
-    wingPylon(TURBINE_ID, 1, TURBINE_HP_SUB, [TURBINE_BURST]),
+    // CRYO-PUMP (left wing, armorGroup 1, live from Phase 1): owns `regrow` for all three frost mirrors — the
+    // softest hardpoint, so snipe it first.
+    wingPylon(PUMP_ID, -1, 1, 0, PUMP_HP_SUB, [PUMP_VENT]),
+    // BLIZZARD TURBINE (right wing, armorGroup 0, live from Phase 2): spawns with the Cryo Gale, guards the reactor
+    // with the ring and powers the cryo-mine drone launches (`CRYO_MINE_LAUNCH`).
+    wingPylon(TURBINE_ID, 1, 0, 1, TURBINE_HP_SUB, [TURBINE_BURST]),
     CORE,
   ],
   phases: [
     {
-      // Phase 1 (100%–65%): Frost-Mirror Ring — slow rotating ring, Cryo-Pump active, rhythmic window lances and chill patches.
+      // Phase 1 (100%–65%): Frost-Mirror Ring — slow rotating ring, Cryo-Pump active, rhythmic window lances and chill
+      // patches. The Blizzard Turbine is dormant until Phase 2 (it would otherwise be a static P1 wing target).
       hpThresholdBps: 10_000,
       coreAttacks: [REACTOR_PULSE],
-      activePartIds: ALL_HARDPOINT_IDS,
+      activePartIds: P1_HARDPOINT_IDS,
       spawnEvents: [
         { atTick: 600, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 40,
           xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
@@ -367,14 +411,14 @@ export const BOSS_S5_CRYO_CARRIER: BossDef = {
       ],
     },
     {
-      // Phase 2 (65%–30%): Cryo Gale — alternating crosswinds, the ring sweeps faster, the pump tether ignites,
-      // the turbine launches cryo-mine drones and the T4 crossfire arms.
+      // Phase 2 (65%–30%): Cryo Gale — alternating crosswinds, the ring sweeps faster, the Blizzard Turbine spawns live
+      // and casts the turbine <-> counter-lance tether, it launches cryo-mine drones and the T4 crossfire arms.
       hpThresholdBps: 6_500,
       motion: { kind: 'patrol_sine', amplitudeFx: 1_536, periodTicks: 300 },
       windEvent: ARCTIC_GALE,
       coreAttacks: [CRYO_SPIRAL, BRAKING_CRYO_MINES, T4_CROSSFIRE_LANCES],
       activePartIds: ALL_HARDPOINT_IDS,
-      tethers: [pumpTether(300, 54)],
+      tethers: [turbineTether(300, 54)],
       summons: [CRYO_MINE_LAUNCH],
       spawnEvents: [
         { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
@@ -393,7 +437,7 @@ export const BOSS_S5_CRYO_CARRIER: BossDef = {
       windEvent: BLIZZARD_GALE,
       coreAttacks: [FROST_BURST_SPIRAL, RADIAL_FROST_BURST, T4_TRIPLE_CROSSFIRE],
       activePartIds: ALL_HARDPOINT_IDS,
-      tethers: [pumpTether(240, 48)],
+      tethers: [turbineTether(240, 48)],
       summons: [CRYO_MINE_LAUNCH],
       spawnEvents: [
         { atTick: 120, enemyId: 'enemy_cryo_interceptor', count: 2, spacingTicks: 30,
@@ -423,13 +467,16 @@ export const BOSS_S5_CRYO_CARRIER: BossDef = {
   phaseAddScoreCap: 6,
   antiSlop: {
     signature: 'orbiting_frost_mirrors_and_cryo_pump',
-    silhouetteShifts: ['shed_armor', 'fold'],
+    // The wings fold along live `track_path` rails and the inner ring counter-rotates; the silhouette law backs `fold`
+    // only with a `joint` / `path` pose (the sim `joint` is static and `path` is world-space), so the fold is not
+    // declared here — `shed_armor` is the backed, declared shift.
+    silhouetteShifts: ['shed_armor'],
     consequences: {
       [MIRROR_FL]: ['shot_block', 'orbiter'],
       [MIRROR_FR]: ['shot_block', 'orbiter'],
       [MIRROR_RL]: ['shot_block', 'orbiter'],
-      [COUNTER_LANCE_ID]: ['orbiter', 'guard'],
-      [PUMP_ID]: ['regrow_pump', 'tether'],
+      [COUNTER_LANCE_ID]: ['orbiter', 'guard', 'tether'],
+      [PUMP_ID]: ['regrow_pump'],
       [TURBINE_ID]: ['summon', 'tether'],
     },
     origins: ['hull_center', 'part', 'arena_hazard', 'summon', 'tether'],

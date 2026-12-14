@@ -10,7 +10,7 @@
 //   - The Ironwake train rides `custom:0..6` straight down the center rail column (x = 135 px).
 //   - Rail hounds ride `custom:7..11`: they sprint a rail column and hop across to the next one (x in [66, 204]).
 //   - Elastic transit segments (1, 3, 5) are strictly air-only (1 filler + 1 final each).
-//   - Distinct rhythmic arc (D-082 pacing compression): 900 + 960 + 840 + 900 = 3_600t (60.0s).
+//   - Distinct rhythmic arc (D-082 tempo trim): 810 + 900 + 780 + 810 = 3_300t (55.0s).
 //     Act 1 seg0 Outer Searchlight Perimeter · Act 2 seg2 Blast-Door Conduit Trench + seg4 Trench Siege ·
 //     Act 3 seg6 Ironwake Convoy mid-boss -> breather -> Boss.
 //   - ~215 solo Threat-0 spawns (98% bespoke S9 ids — only the P-blimp and Zeppelin carriers are shared props): keeps
@@ -43,7 +43,7 @@ const S9_HP = 13_400;           // 1.34x combat HP (plateau-aware Act V tuning; 
 const TRAIN_X_FX = 34_560;        // 135 px
 const TRAIN_SPAWN_Y_FX = -10_240; // -40 px (every car enters fully off-screen)
 const TRAIN_TRAVEL_TICKS = 163;   // 163 x 320 fx = 52_480 fx: the loco halts with its centre at y = 164 px
-const TRAIN_HOLD_TICKS = 500;     // 8.3 s stand-up fight before the convoy rolls through
+const TRAIN_HOLD_TICKS = 400;     // 6.7 s stand-up fight before the convoy rolls through
 const TRAIN_EXIT_TICKS = 200;     // 200 x 480 fx = 96_000 fx: every car clears the 360 px field inside seg6
 // Column spacing behind the loco centre (px): coupler 27.5 / armor 51.25 / coupler 78.75 / flak 102.5 / coupler 130 /
 // cannon 155. Every car runs `TRAIN_TRAVEL_TICKS - spawnDelay` travel ticks from the same spawn row, so all seven
@@ -162,12 +162,12 @@ const GATE_HALF_H_FX = 7_680;   // 30 px half-height
 // Gate pair: a port leaf parked at its 48 px edge corridor (x = 76 px) and a starboard leaf at x = 194 px, so the
 // center lane spans x in [104, 166] — both lane relays (146 / 158 px) sit inside it. Thread the lane to pop them.
 const LASER_GATES: readonly StageHazardEventDef[] = [
-  { atTick: 147, kind: 'solid_wall', forceFx: 0, telegraphTicks: 24, durationTicks: 450, xFx: 19_456, yFx: GATE_Y_FX, radiusFx: 7_168, halfWFx: GATE_HALF_H_FX },
-  { atTick: 147, kind: 'solid_wall', forceFx: 0, telegraphTicks: 24, durationTicks: 450, xFx: 49_664, yFx: GATE_Y_FX, radiusFx: 7_168, halfWFx: GATE_HALF_H_FX },
+  { atTick: 138, kind: 'solid_wall', forceFx: 0, telegraphTicks: 24, durationTicks: 450, xFx: 19_456, yFx: GATE_Y_FX, radiusFx: 7_168, halfWFx: GATE_HALF_H_FX },
+  { atTick: 138, kind: 'solid_wall', forceFx: 0, telegraphTicks: 24, durationTicks: 450, xFx: 49_664, yFx: GATE_Y_FX, radiusFx: 7_168, halfWFx: GATE_HALF_H_FX },
 ];
 // Portcullis: one 100 px slab sliding between x = 98 and 172 px — the flank lanes widen and narrow with it.
 const PORTCULLIS: StageHazardEventDef = {
-  atTick: 500, kind: 'solid_wall', forceFx: -140, telegraphTicks: 24, durationTicks: 420,
+  atTick: 450, kind: 'solid_wall', forceFx: -140, telegraphTicks: 24, durationTicks: 420,
   xFx: 34_560, yFx: GATE_Y_FX, radiusFx: 12_800, halfWFx: GATE_HALF_H_FX,
 };
 
@@ -185,50 +185,50 @@ export const SECTOR_9: SectorDef = {
   clearXpReward: 360,
   customFlightPaths: S9_FLIGHT_PATHS,
   segments: [
-    /* ---- seg0: Act 1 — Outer Searchlight Perimeter (900t) ---- */
+    /* ---- seg0: Act 1 — Outer Searchlight Perimeter (810t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 0,
-      durationTicks: 900,
+      durationTicks: 810,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         // The perimeter opens on a sweeping lens: dodge the cone or pop the tower.
-        tower(20, DECK_ML_BPS),
-        hounds(36, 2, 'custom:7'),
-        mirrorWave(68, 3, 'sweep_right_wave', 1),
-        tower(94, DECK_MR_BPS),
-        mortar(116, RAIL_LEFT_BPS),
-        mortar(134, RAIL_RIGHT_BPS),
-        droneWave(154, 1, 0, 's_curve_left'),
-        hounds(176, 2, 'custom:9'),
-        tower(198, DECK_EDGE_L_BPS),
+        tower(18, DECK_ML_BPS),
+        hounds(32, 2, 'custom:7'),
+        mirrorWave(61, 3, 'sweep_right_wave', 1),
+        tower(85, DECK_MR_BPS),
+        mortar(104, RAIL_LEFT_BPS),
+        mortar(121, RAIL_RIGHT_BPS),
+        droneWave(139, 1, 0, 's_curve_left'),
+        hounds(158, 2, 'custom:9'),
+        tower(178, DECK_EDGE_L_BPS),
         // Red Blimp #1 -> guaranteed Power pickup.
-        blimp(218, 5_000),
-        hounds(260, 2, 'custom:8'),
-        tower(282, DECK_ML_BPS),
-        mirrorWave(306, 2, 'uturn_right_high'),
-        droneWave(328, 2, 26, 'pincer_dive_right'),
-        tower(380, DECK_EDGE_R_BPS),
-        mirrorWave(402, 2, 'dive_hook_left'),
-        hounds(424, 2, 'custom:10'),
-        mortar(466, RAIL_LEFT_BPS),
-        mirrorWave(510, 3, 'sweep_right_wave', 2),
-        hounds(532, 2, 'custom:9'),
-        tower(554, DECK_ML_BPS),
-        droneWave(597, 2, 26, 's_curve_right'),
-        mirrorWave(619, 3, 'pincer_left_to_right', 3),
-        hounds(641, 2, 'custom:11'),
-        mortar(685, RAIL_CENTER_BPS),
-        mirrorWave(707, 2, 'dive_hook_right'),
-        tower(750, DECK_ML_BPS),
-        hounds(772, 2, 'custom:7'),
-        mirrorWave(794, 2, 'uturn_center_right'),
-        droneWave(837, 2, 26, 'pincer_dive_left'),
-        mirrorWave(840, 3, 'sweep_left_wave', 4, 20),
+        blimp(196, 5_000),
+        hounds(234, 2, 'custom:8'),
+        tower(254, DECK_ML_BPS),
+        mirrorWave(275, 2, 'uturn_right_high'),
+        droneWave(295, 2, 26, 'pincer_dive_right'),
+        tower(342, DECK_EDGE_R_BPS),
+        mirrorWave(362, 2, 'dive_hook_left'),
+        hounds(382, 2, 'custom:10'),
+        mortar(419, RAIL_LEFT_BPS),
+        mirrorWave(459, 3, 'sweep_right_wave', 2),
+        hounds(479, 2, 'custom:9'),
+        tower(499, DECK_ML_BPS),
+        droneWave(537, 2, 26, 's_curve_right'),
+        mirrorWave(557, 3, 'pincer_left_to_right', 3),
+        hounds(577, 2, 'custom:11'),
+        mortar(617, RAIL_CENTER_BPS),
+        mirrorWave(636, 2, 'dive_hook_right'),
+        tower(675, DECK_ML_BPS),
+        hounds(695, 2, 'custom:7'),
+        mirrorWave(715, 2, 'uturn_center_right'),
+        droneWave(753, 2, 26, 'pincer_dive_left'),
+        mirrorWave(756, 3, 'sweep_left_wave', 4, 20),
         // Pressure-only escorts (co-op) and Threat-gated reinforcements (never part of the solo T0 count).
-        coopMirrors(102, 'pincer_right_to_left'),
-        hounds(409, 2, 'custom:9', { spacingTicks: 24, minThreatRank: 2 }),
-        tower(682, DECK_EDGE_R_BPS, { minThreatRank: 4 }),
+        coopMirrors(92, 'pincer_right_to_left'),
+        hounds(368, 2, 'custom:9', { spacingTicks: 24, minThreatRank: 2 }),
+        tower(614, DECK_EDGE_R_BPS, { minThreatRank: 4 }),
       ],
     },
 
@@ -237,70 +237,70 @@ export const SECTOR_9: SectorDef = {
       1,
       [
         [
-          either(escortPack(16, 3, 's_curve_right'), coopMirrors(40, 'pincer_right_to_left')),
-          either(droneWave(20, 1, 0, 'sweep_right_low'), escortPack(32, 2, 'dive_hook_left')),
+          either(escortPack(6, 3, 's_curve_right'), coopMirrors(30, 'pincer_right_to_left')),
+          either(droneWave(6, 1, 0, 'sweep_right_low'), escortPack(22, 2, 'dive_hook_left')),
         ],
       ],
       [
         // Red Blimp #2 -> guaranteed Power pickup.
-        either(blimp(54, 3_000), escortPack(32, 2, 'uturn_center_right'), droneWave(30, 1, 0, 's_curve_right')),
-        either(blimp(54, 7_000), escortPack(32, 2, 's_curve_left'), droneWave(30, 1, 0, 'uturn_left_high')),
+        either(blimp(30, 3_000), escortPack(14, 2, 'uturn_right_high'), droneWave(22, 1, 0, 's_curve_right')),
+        either(blimp(30, 7_000), escortPack(14, 2, 'uturn_left_high'), droneWave(22, 1, 0, 'uturn_left_high')),
       ],
     ),
-    /* ---- seg2: Act 2 — Blast-Door Conduit Trench (960t) ---- */
+    /* ---- seg2: Act 2 — Blast-Door Conduit Trench (900t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 2,
-      durationTicks: 960,
+      durationTicks: 900,
       scrollSpeedFx: SCROLL_BASE_FX,
-      // Laser gates at t=147 (shot cover + three lanes) and the sliding portcullis at t=500. Each carries a relay:
+      // Laser gates at t=138 (shot cover + three lanes) and the sliding portcullis at t=450. Each carries a relay:
       // blow it to shatter the gates and scoop the hidden Medal Caches.
       hazardEvents: [...LASER_GATES, PORTCULLIS],
       events: [
         // A hound sprint (zero spawn lead-in) meets the seam the moment the transit hands over.
         hounds(2, 2, 'custom:10'),
-        mortar(19, RAIL_LEFT_BPS),
-        tower(63, DECK_ML_BPS),
-        mirrorWave(86, 2, 's_curve_right'),
-        droneWave(132, 1, 0, 'pincer_dive_left'),
+        mortar(18, RAIL_LEFT_BPS),
+        tower(59, DECK_ML_BPS),
+        mirrorWave(81, 2, 's_curve_right'),
+        droneWave(124, 1, 0, 'pincer_dive_left'),
         // Lane relays: both sit in the laser gates' center lane (x in [104, 166]) — thread it to reach them.
-        spawn(150, 'enemy_conduit_relay', 1, 0, RELAY_LANE_A_BPS, 'scroll_ground'),
-        tower(154, DECK_MR_BPS),
-        spawn(170, 'enemy_conduit_relay', 1, 0, RELAY_LANE_B_BPS, 'scroll_ground'),
-        hounds(198, 3, 'custom:9'),
-        tower(224, DECK_EDGE_L_BPS),
-        mirrorWave(250, 3, 'dive_hook_right', 1),
-        droneWave(301, 2, 28, 's_curve_left'),
-        hounds(326, 2, 'custom:11'),
+        spawn(141, 'enemy_conduit_relay', 1, 0, RELAY_LANE_A_BPS, 'scroll_ground'),
+        tower(144, DECK_MR_BPS),
+        spawn(159, 'enemy_conduit_relay', 1, 0, RELAY_LANE_B_BPS, 'scroll_ground'),
+        hounds(186, 3, 'custom:9'),
+        tower(210, DECK_EDGE_L_BPS),
+        mirrorWave(234, 3, 'dive_hook_right', 1),
+        droneWave(282, 2, 28, 's_curve_left'),
+        hounds(306, 2, 'custom:11'),
         // Blast doors: laser fences below each leaf, powered by the relay between them — snap it (both leaves
         // stagger and lose their relay plate) or brute-force a leaf; either trip also shatters the live gates.
         ...at(BLAST_DOOR_PAIR, 388),
-        spawn(388, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground'),
-        mirrorWave(416, 2, 'flank_entry_right'),
-        droneWave(467, 2, 30, 'uturn_left_high'),
+        spawn(364, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground'),
+        mirrorWave(390, 2, 'flank_entry_right'),
+        droneWave(438, 2, 30, 'uturn_left_high'),
         // Portcullis relay: it sits in the starboard flank lane (x = 221 px), which the sliding slab narrows.
-        spawn(508, 'enemy_conduit_relay', 1, 0, DECK_EDGE_R_BPS, 'scroll_ground'),
+        spawn(476, 'enemy_conduit_relay', 1, 0, DECK_EDGE_R_BPS, 'scroll_ground'),
         // Armored Zeppelin -> medal cache (10-sector Core cadence: S1/S4/S6/S8 crates; exempt).
-        spawn(518, 'enemy_retrofit_zeppelin', 1, 0, 5_000, 'hover_then_leave', {
+        spawn(486, 'enemy_retrofit_zeppelin', 1, 0, 5_000, 'hover_then_leave', {
           entryOffsetFx: 6_144, hpScaleBps: 10_000, guaranteedDrop: 'medal_cache',
         }),
-        tower(541, DECK_ML_BPS),
-        mirrorWave(564, 3, 'pincer_left_to_right', 2),
-        hounds(588, 2, 'custom:9'),
-        tower(636, DECK_MR_BPS),
-        mirrorWave(682, 2, 'sweep_left_wave'),
-        hounds(705, 2, 'custom:8'),
-        droneWave(728, 2, 26, 'pincer_dive_right'),
-        mirrorWave(774, 3, 'uturn_center_left', 3),
-        tower(820, DECK_MR_BPS),
-        mirrorWave(867, 2, 'dive_hook_left'),
-        droneWave(890, 2, 30, 's_curve_right'),
-        tower(905, DECK_ML_BPS),
+        tower(507, DECK_ML_BPS),
+        mirrorWave(529, 3, 'pincer_left_to_right', 2),
+        hounds(551, 2, 'custom:9'),
+        tower(596, DECK_MR_BPS),
+        mirrorWave(639, 2, 'sweep_left_wave'),
+        hounds(661, 2, 'custom:8'),
+        droneWave(683, 2, 26, 'pincer_dive_right'),
+        mirrorWave(726, 3, 'uturn_center_left', 3),
+        tower(769, DECK_MR_BPS),
+        mirrorWave(813, 2, 'dive_hook_left'),
+        droneWave(834, 2, 30, 's_curve_right'),
+        tower(848, DECK_ML_BPS),
         // Pressure-only escorts (co-op) and a Threat 3+ second gate pair.
-        coopMirrors(333, 'pincer_right_to_left'),
+        coopMirrors(312, 'pincer_right_to_left'),
         ...at(BLAST_DOOR_PAIR, 429, { minThreatRank: 3 }),
-        spawn(429, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground', { minThreatRank: 3 }),
-        tower(928, DECK_EDGE_L_BPS, { minThreatRank: 4 }),
+        spawn(402, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground', { minThreatRank: 3 }),
+        tower(870, DECK_EDGE_L_BPS, { minThreatRank: 4 }),
       ],
     },
 
@@ -309,65 +309,65 @@ export const SECTOR_9: SectorDef = {
       3,
       [
         [
-          either(escortPack(16, 3, 'uturn_center_right'), droneWave(30, 1, 0, 's_curve_right', { minThreatRank: 2 })),
-          either(escortPack(16, 2, 'sweep_left_wave'), droneWave(32, 1, 0, 'pincer_dive_right')),
+          either(escortPack(6, 3, 'uturn_right_high'), droneWave(24, 1, 0, 's_curve_right', { minThreatRank: 2 })),
+          either(escortPack(6, 2, 'sweep_left_wave'), droneWave(22, 1, 0, 'pincer_dive_right')),
         ],
       ],
       [
         // Red Blimp #3 -> guaranteed Power pickup.
-        either(blimp(54, 3_000), escortPack(32, 2, 'uturn_center_left'), droneWave(30, 1, 0, 's_curve_left')),
-        either(blimp(54, 7_000), droneWave(20, 1, 0, 'sweep_right_low'), escortPack(32, 2, 's_curve_left')),
+        either(blimp(30, 3_000), escortPack(14, 2, 'uturn_left_high'), droneWave(22, 1, 0, 's_curve_left')),
+        either(blimp(30, 7_000), droneWave(6, 1, 0, 'sweep_right_low'), escortPack(20, 2, 's_curve_left')),
       ],
     ),
-    /* ---- seg4: Act 2 — Trench Siege (840t) ---- */
+    /* ---- seg4: Act 2 — Trench Siege (780t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 4,
-      durationTicks: 840,
+      durationTicks: 780,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         // A hound sprint meets the seam, then twin rail artillery opens the siege.
         hounds(2, 2, 'custom:9'),
-        mortar(20, RAIL_LEFT_BPS),
-        mortar(20, RAIL_RIGHT_BPS),
-        tower(31, DECK_ML_BPS),
+        mortar(19, RAIL_LEFT_BPS),
+        mortar(19, RAIL_RIGHT_BPS),
+        tower(29, DECK_ML_BPS),
         // Aegis projector: 65% DR on its 2 nearest defenders — break the dish first.
-        spawn(65, 'enemy_bastion_aegis_projector', 1, 0, PROJ_L_BPS, 'scroll_ground'),
-        mirrorWave(91, 3, 's_curve_right'),
-        tower(116, DECK_MR_BPS),
+        spawn(60, 'enemy_bastion_aegis_projector', 1, 0, PROJ_L_BPS, 'scroll_ground'),
+        mirrorWave(85, 3, 's_curve_right'),
+        tower(108, DECK_MR_BPS),
         // Fortress fuel reserve on the moat-side deck strip: seg4 schedules no solid-wall hazard, so no laser gate
         // or sliding portcullis corridor ever crosses this band.
-        spawn(140, 'enemy_fuel_depot', 1, 0, DECK_EDGE_L_BPS, 'scroll_ground', { hpScaleBps: 10_000 }),
-        hounds(148, 2, 'custom:8'),
-        droneWave(167, 2, 26, 'pincer_dive_left'),
-        mortar(192, RAIL_CENTER_BPS),
-        mirrorWave(218, 3, 'dive_hook_left', 1),
-        spawn(243, 'enemy_bastion_aegis_projector', 1, 0, PROJ_R_BPS, 'scroll_ground'),
+        spawn(130, 'enemy_fuel_depot', 1, 0, DECK_EDGE_L_BPS, 'scroll_ground', { hpScaleBps: 10_000 }),
+        hounds(137, 2, 'custom:8'),
+        droneWave(155, 2, 26, 'pincer_dive_left'),
+        mortar(178, RAIL_CENTER_BPS),
+        mirrorWave(202, 3, 'dive_hook_left', 1),
+        spawn(226, 'enemy_bastion_aegis_projector', 1, 0, PROJ_R_BPS, 'scroll_ground'),
         // Second blast-door pair, powered by the relay riding between the leaves.
         ...at(BLAST_DOOR_PAIR, 276),
-        spawn(276, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground'),
-        mirrorWave(302, 2, 'uturn_right_high'),
-        droneWave(327, 2, 30, 's_curve_right'),
-        hounds(352, 2, 'custom:8'),
-        mortar(378, RAIL_RIGHT_BPS),
-        mirrorWave(403, 3, 'flank_entry_left', 2),
-        tower(428, DECK_MR_BPS),
-        spawn(452, 'enemy_bastion_aegis_projector', 1, 0, PROJ_L_BPS, 'scroll_ground'),
-        mortar(470, RAIL_LEFT_BPS),
-        mortar(499, RAIL_CENTER_BPS),
-        tower(542, DECK_EDGE_R_BPS),
-        mortar(608, RAIL_LEFT_BPS),
-        mirrorWave(634, 3, 'sweep_left_wave', 3),
-        tower(656, DECK_ML_BPS),
-        mirrorWave(679, 2, 'pincer_right_to_left'),
-        mortar(702, RAIL_CENTER_BPS),
-        mortar(728, RAIL_LEFT_BPS),
-        mirrorWave(809, 2, 'sweep_right_low', undefined, 20),
+        spawn(256, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground'),
+        mirrorWave(280, 2, 'uturn_right_high'),
+        droneWave(304, 2, 30, 's_curve_right'),
+        hounds(327, 2, 'custom:8'),
+        mortar(351, RAIL_RIGHT_BPS),
+        mirrorWave(374, 3, 'flank_entry_left', 2),
+        tower(397, DECK_MR_BPS),
+        spawn(420, 'enemy_bastion_aegis_projector', 1, 0, PROJ_L_BPS, 'scroll_ground'),
+        mortar(436, RAIL_LEFT_BPS),
+        mortar(463, RAIL_CENTER_BPS),
+        tower(503, DECK_EDGE_R_BPS),
+        mortar(565, RAIL_LEFT_BPS),
+        mirrorWave(589, 3, 'sweep_left_wave', 3),
+        tower(609, DECK_ML_BPS),
+        mirrorWave(631, 2, 'pincer_right_to_left'),
+        mortar(652, RAIL_CENTER_BPS),
+        mortar(676, RAIL_LEFT_BPS),
+        mirrorWave(751, 2, 'sweep_right_low', undefined, 20),
         // Pressure-only escorts (co-op) and Threat-gated reinforcements.
-        droneWave(373, 1, 0, 'uturn_right_high', { coopOnly: true }),
+        droneWave(346, 1, 0, 'uturn_right_high', { coopOnly: true }),
         ...at(BLAST_DOOR_PAIR, 600, { minThreatRank: 3 }),
-        spawn(600, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground', { minThreatRank: 3 }),
-        tower(794, DECK_EDGE_L_BPS, { minThreatRank: 4 }),
+        spawn(557, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground', { minThreatRank: 3 }),
+        tower(737, DECK_EDGE_L_BPS, { minThreatRank: 4 }),
       ],
     },
 
@@ -376,27 +376,27 @@ export const SECTOR_9: SectorDef = {
       5,
       [
         [
-          either(droneWave(20, 2, 12, 'pincer_dive_right')),
-          either(escortPack(16, 3, 'sweep_right_low')),
+          either(droneWave(6, 2, 10, 'pincer_dive_right')),
+          either(escortPack(6, 3, 'sweep_right_low')),
         ],
       ],
       [
         // Red Blimp #4 -> guaranteed Power pickup before the Ironwake convoy.
-        either(blimp(54, 5_000), escortPack(32, 2, 'uturn_center_right'), droneWave(30, 1, 0, 's_curve_right')),
-        either(blimp(54, 5_000), droneWave(20, 1, 0, 'sweep_right_low'), escortPack(32, 2, 's_curve_left')),
+        either(blimp(30, 5_000), escortPack(14, 2, 'uturn_right_high'), droneWave(22, 1, 0, 's_curve_right')),
+        either(blimp(30, 5_000), droneWave(6, 1, 0, 'sweep_right_low'), escortPack(20, 2, 's_curve_left')),
       ],
     ),
-    /* ---- seg6: Act 3 — Ironwake Convoy & Monolith Fortress Approach (900t, breather tail) ---- */
+    /* ---- seg6: Act 3 — Ironwake Convoy & Monolith Fortress Approach (810t, breather tail) ---- */
     {
       kind: 'fixed_set_piece',
       index: 6,
-      durationTicks: 900,
+      durationTicks: 810,
       scrollSpeedFx: SCROLL_BASE_FX,
       isBreatherTail: true,
       events: [
         hounds(2, 3, 'custom:9', { spacingTicks: 12 }),
         // S9 Elite Mini-Boss: the 5-car "Ironwake" siege train rolls down the center rail and halts in formation
-        // (t=187), stands for 8.3 s and rolls out fully inside the segment (last car off the field at t=887).
+        // (t=187), stands for 6.7 s and rolls out fully inside the segment (last car off the field at t=796).
         spawn(24, 'enemy_ironwake_loco', 1, 0, -1, 'spline', {
           splineId: 'custom:0', hpScaleBps: 10_000, isMiniBoss: true, guaranteedDrop: 'medal_cache',
         }),
@@ -407,27 +407,27 @@ export const SECTOR_9: SectorDef = {
         spawn(128, 'enemy_ironwake_coupler', 1, 0, -1, 'spline', { splineId: 'custom:5' }),
         spawn(148, 'enemy_ironwake_cannon', 1, 0, -1, 'spline', { splineId: 'custom:6' }),
         // The fortress answers: deck lenses sweep the convoy's flanks while it holds.
-        tower(124, DECK_MR_BPS),
-        mirrorWave(173, 2, 's_curve_right'),
-        droneWave(198, 2, 26, 'pincer_dive_left'),
-        tower(247, DECK_EDGE_L_BPS),
-        mirrorWave(271, 2, 'dive_hook_right'),
-        mirrorWave(302, 2, 'uturn_right_high'),
-        mortar(370, RAIL_RIGHT_BPS),
-        mirrorWave(408, 2, 'flank_entry_right'),
-        mortar(443, RAIL_CENTER_BPS),
-        mirrorWave(517, 3, 'uturn_center_left', 1),
-        hounds(563, 2, 'custom:9'),
+        tower(112, DECK_MR_BPS),
+        mirrorWave(156, 2, 's_curve_right'),
+        droneWave(178, 2, 26, 'pincer_dive_left'),
+        tower(222, DECK_EDGE_L_BPS),
+        mirrorWave(244, 2, 'dive_hook_right'),
+        mirrorWave(272, 2, 'uturn_right_high'),
+        mortar(333, RAIL_RIGHT_BPS),
+        mirrorWave(367, 2, 'flank_entry_right'),
+        mortar(399, RAIL_CENTER_BPS),
+        mirrorWave(465, 3, 'uturn_center_left', 1),
+        hounds(507, 2, 'custom:9'),
         // Brief breather before the Aegis Monolith: its last blast gate, then light escort sweeps only.
         ...at(BLAST_DOOR_PAIR, 648),
-        spawn(648, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground'),
-        hounds(730, 3, 'custom:9', { spacingTicks: 20 }),
-        mirrorWave(771, 2, 'uturn_center_right'),
-        mirrorWave(812, 2, 'sweep_left_wave'),
+        spawn(583, 'enemy_conduit_relay', 1, 0, RELAY_DOOR_BPS, 'scroll_ground'),
+        hounds(657, 3, 'custom:9', { spacingTicks: 20 }),
+        mirrorWave(694, 2, 'uturn_center_right'),
+        mirrorWave(731, 2, 'sweep_left_wave'),
         // Pressure-only escorts (co-op) and Threat-gated reinforcements.
-        coopMirrors(273, 'pincer_left_to_right'),
-        droneWave(518, 1, 0, 'uturn_right_high', { minThreatRank: 2 }),
-        tower(682, DECK_MR_BPS, { minThreatRank: 4 }),
+        coopMirrors(246, 'pincer_left_to_right'),
+        droneWave(466, 1, 0, 'uturn_right_high', { minThreatRank: 2 }),
+        tower(614, DECK_MR_BPS, { minThreatRank: 4 }),
       ],
     },
 
