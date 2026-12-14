@@ -228,11 +228,11 @@ const SECTOR_BANNER_META: Readonly<Record<string, SectorBannerMeta>> = {
 
 const BOSS_BANNER_SUBTITLES: Readonly<Record<BossId, string>> = {
   boss_s1_colossus: 'COLOSSUS // SIEGE CHARGER',
-  boss_s2_dreadnought: 'AZURE DREADNOUGHT // CARRIER',
-  boss_s3_rail_fortress: 'RAIL-FORTRESS // SIEGE TRAIN',
-  boss_s4_twin_leviathan: 'TWIN-HULL LEVIATHAN',
-  boss_s5_cryo_carrier: 'CRYO-CARRIER VANGUARD',
-  boss_s6_otakebi: 'OTAKEBI // AERIAL CITADEL',
+  boss_s2_dreadnought: 'AZURE DREADNOUGHT // BROADSIDE FLAGSHIP',
+  boss_s3_rail_fortress: 'RAIL-FORTRESS // 4-CAR SIEGE TRAIN',
+  boss_s4_twin_leviathan: 'TWIN-HULL LEVIATHAN // HAMMER & HARPOON',
+  boss_s5_cryo_carrier: 'CRYO-CARRIER // FROST-MIRROR SPIRE',
+  boss_s6_otakebi: 'OTAKEBI // TRANSFORMING SKY-FORTRESS',
   boss_s7_magma_behemoth: 'OBSIDIAN OUROBOROS // CALDERA DRILL-WYRM',
   boss_s8_storm_kraken: 'TEMPEST MAW // ABYSSAL KRAKEN',
   boss_s9_aegis_monolith: 'THE GATEKEEPER // IRON BASTION',
@@ -289,19 +289,35 @@ function bossPhaseBannerHeadline(
   enrageVariant: number,
   kind: string,
 ): string {
-  if (kind === 'solar_lance' || (bossId === 'boss_s4_twin_leviathan' && enrageVariant === 1)) {
-    return 'SOLAR LANCE OVERCLOCK';
+  if (kind === 'harpoon_overdrive' || kind === 'solar_lance' || (bossId === 'boss_s4_twin_leviathan' && enrageVariant === 1)) {
+    return 'HARPOON OVERDRIVE';
   }
-  if (kind === 'sandstorm' || (bossId === 'boss_s4_twin_leviathan' && enrageVariant === 2)) {
-    return 'SANDSTORM BARRAGE';
+  if (kind === 'hammer_rampage' || kind === 'sandstorm' || (bossId === 'boss_s4_twin_leviathan' && enrageVariant === 2)) {
+    return 'HAMMER RAMPAGE';
+  }
+  if (bossId === 'boss_s1_colossus') {
+    if (phaseIndex === 1) return 'PHASE 2 // TENDER DETACH';
+    if (phaseIndex >= 2) return 'PHASE 3 // SIEGE CHARGE';
+  }
+  if (bossId === 'boss_s2_dreadnought') {
+    if (phaseIndex === 1) return 'PHASE 2 // 90° STARBOARD BROADSIDE';
+    if (phaseIndex >= 2) return 'PHASE 3 // PORT COUNTER-TURN';
+  }
+  if (bossId === 'boss_s3_rail_fortress') {
+    if (phaseIndex === 1) return 'PHASE 2 // SWITCHBACK REVERSAL';
+    if (phaseIndex >= 2) return 'PHASE 3 // RUNAWAY BOILER';
+  }
+  if (bossId === 'boss_s4_twin_leviathan' && phaseIndex >= 1) {
+    return 'PHASE 2 // HARPOON BREAKAWAY';
+  }
+  if (bossId === 'boss_s5_cryo_carrier') {
+    if (phaseIndex === 1) return 'PHASE 2 // ARCTIC GALE';
+    if (phaseIndex >= 2) return 'PHASE 3 // BLIZZARD OVERDRIVE';
   }
   if (bossId === 'boss_s6_otakebi') {
-    if (phaseIndex === 1) return 'PHASE 2 // JET-MODE ENGAGED';
-    if (phaseIndex >= 2) return 'PHASE 3 // CORE OVERDRIVE';
+    if (phaseIndex === 1) return 'PHASE 2 // WING-DRONE SEPARATION';
+    if (phaseIndex >= 2) return 'PHASE 3 // BELOW OVERTAKE';
   }
-  if (bossId === 'boss_s1_colossus' && phaseIndex >= 2) return 'PHASE 3 // SIEGE CHARGE';
-  if (bossId === 'boss_s3_rail_fortress' && phaseIndex >= 1) return `PHASE ${phaseIndex + 1} // BLAST SHUTTERS`;
-  if (bossId === 'boss_s5_cryo_carrier' && phaseIndex >= 1) return `PHASE ${phaseIndex + 1} // CRYO GALE`;
   if (bossId === 'boss_s7_magma_behemoth') {
     if (phaseIndex === 1) return 'PHASE 2 // TECTONIC WEAVE';
     if (phaseIndex >= 2) return 'PHASE 3 // OUROBOROS RING';
@@ -396,11 +412,47 @@ function emptyBossHud(): BossHudSnapshot {
 }
 
 /**
- * Wave 2 (S7–S10) hardpoint chips: explicit 2–4 char labels. The tail splitter collides on `_l` / `_r` across the
- * three S8 tentacle pairs and the three S9 part families, and runs long on `STINGER` / `LANCE` chips that overflow
- * the strip. S1–S6 and Classic bosses keep the tail splitter.
+ * Core V2 (S1–S10) hardpoint chips: explicit 2–4 char mechanical role labels that fit cleanly inside both
+ * portrait (344 px) and desktop (540 px) `BossStrip` rows without overflowing or colliding on `_l` / `_r` tails.
+ * Classic bosses keep the tail splitter.
  */
 const BOSS_PART_SHORT_LABELS: Readonly<Partial<Record<BossPartId, string>>> = {
+  // S-1 Iron Colossus: shot-blocking plows L/R + tender ammo hopper & fuel drum.
+  boss_s1_colossus_turret_fl: 'PLWL',
+  boss_s1_colossus_turret_fr: 'PLWR',
+  boss_s1_colossus_turret_rl: 'HOP',
+  boss_s1_colossus_turret_rr: 'DRUM',
+  // S-2 Azure Dreadnought: bow glacis turrets, aft torpedo batteries, flight-deck catapults.
+  boss_s2_dreadnought_turret_fl: 'BWL',
+  boss_s2_dreadnought_turret_fr: 'BWR',
+  boss_s2_dreadnought_turret_rl: 'AFL',
+  boss_s2_dreadnought_turret_rr: 'AFR',
+  boss_s2_dreadnought_aa_l: 'CTL',
+  boss_s2_dreadnought_aa_r: 'CTR',
+  // S-3 Rail-Fortress: 4-car consist — lead flak prow, slag wagon, railgun car, caboose coupler.
+  boss_s3_rail_fortress_turret_fl: 'PROW',
+  boss_s3_rail_fortress_turret_fr: 'SLAG',
+  boss_s3_rail_fortress_turret_rl: 'RAIL',
+  boss_s3_rail_fortress_turret_rr: 'CAB',
+  // S-4 Twin-Hull Leviathan: Hammer (jaw, vent) & Harpoon (boomerang harpoon, skimmer catapult).
+  boss_s4_twin_leviathan_turret_fl: 'JAW',
+  boss_s4_twin_leviathan_turret_rl: 'VENT',
+  boss_s4_twin_leviathan_turret_fr: 'HARP',
+  boss_s4_twin_leviathan_turret_rr: 'CAT',
+  // S-5 Cryo-Carrier: orbiting frost mirrors M1..M3, counter-lance emitter, Cryo-Pump, Blizzard Turbine.
+  boss_s5_cryo_carrier_turret_fl: 'M1',
+  boss_s5_cryo_carrier_turret_fr: 'M2',
+  boss_s5_cryo_carrier_turret_rl: 'M3',
+  boss_s5_cryo_carrier_turret_rr: 'LNC',
+  boss_s5_cryo_carrier_pylon_l: 'PUMP',
+  boss_s5_cryo_carrier_pylon_r: 'TURB',
+  // S-6 Airborne Otakebi: detaching wing-drone shields (WFL/WFR), cannons (WRL/WRR) & dock pylons (PYL/PYR).
+  boss_s6_otakebi_wing_fl: 'WFL',
+  boss_s6_otakebi_wing_fr: 'WFR',
+  boss_s6_otakebi_wing_rl: 'WRL',
+  boss_s6_otakebi_wing_rr: 'WRR',
+  boss_s6_otakebi_pylon_l: 'PYL',
+  boss_s6_otakebi_pylon_r: 'PYR',
   // S-7 Obsidian Ouroboros: basalt segments S0..S7 + tail stinger.
   boss_s7_wyrm_seg_0: 'S0',
   boss_s7_wyrm_seg_1: 'S1',

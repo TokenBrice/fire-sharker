@@ -62,27 +62,27 @@ export const STRINGS_EN = {
   bosses: {
     boss_s1_colossus: {
       name: 'S-1 Colossus',
-      desc: 'Four-turret land dreadnought. Strip the turrets, then the exposed core. 90 s timeout.',
+      desc: 'Dual-body siege tractor: counter-phased shot-blocking plows guard the boiler while a peeking rear ammo tender feeds rockets and detaches onto an independent flanking rail sweep in Phase 2.',
     },
     boss_s2_dreadnought: {
       name: 'S-2 Dreadnought',
-      desc: 'Six-hardpoint ocean battleship. Clear deck turrets and AA batteries to crack the citadel. 90 s timeout.',
+      desc: 'Turning naval flagship: opens bow-on behind shot-blocking glacis turrets and deck catapults, then pivots 90° into starboard and port broadsides with linked arc tethers and braking torpedoes.',
     },
     boss_s3_rail_fortress: {
       name: 'S-3 Rail-Fortress',
-      desc: 'Three-track armored juggernaut with longitudinal railgun beams. Dismantle all 4 rail turrets. 85 s timeout.',
+      desc: 'Articulated four-car curving siege train: a shot-blocking lead prow, slag crucible wagon, blast-shuttered railgun car and caboose coupler race twin switch rails powering cross-track arc tethers.',
     },
     boss_s4_twin_leviathan: {
       name: 'S-4 Twin-Hull Leviathan',
-      desc: 'Dual-core desert dreadnought with independent hull armor groups and crossfire beams. 90 s timeout.',
+      desc: 'Asymmetric Hammer and Harpoon desert sand-sharks: a burrowing prow-jaw bruiser paired with a flanking boomerang-harpoon sniper that breaks formation in Phase 2 and enrages on partner death.',
     },
     boss_s5_cryo_carrier: {
       name: 'S-5 Cryo-Carrier',
-      desc: 'Glacial fortress carrier deploying stationary crystal-mine lattices and radial curtains. 85 s timeout.',
+      desc: 'Grounded cryo spire ringed by three orbiting shot-blocking frost mirrors that regrow while the Cryo-Pump stands, a counter-lance emitter firing down open windows and a blizzard turbine.',
     },
     boss_s6_otakebi: {
       name: 'S-6 Airborne Otakebi',
-      desc: 'Three-stage airborne command dreadnought. Strip outer wings, then plasma pylons, then expose the core.',
+      desc: 'Three-body transforming sky-fortress: twin wing-drones detach into flanking pincer orbits in Phase 2 before the central fuselage folds into a supersonic interceptor overtaking from below in Phase 3.',
     },
     boss_s7_magma_behemoth: {
       name: 'S-7 Obsidian Ouroboros',
@@ -309,12 +309,12 @@ export const STRINGS_EN = {
   ) as Record<DoctrineKitId, Entry>,
 
   bossSubtitles: {
-    boss_s1_colossus: 'IRONCLAD SIEGE CHARGER',
-    boss_s2_dreadnought: 'NAVAL FLEET SUMMONER',
-    boss_s3_rail_fortress: 'TRACK-SWITCH RAIL FORTRESS',
-    boss_s4_twin_leviathan: 'TWIN-HULL DREADNOUGHT',
-    boss_s5_cryo_carrier: 'CRYO-DEBUFFER CARRIER',
-    boss_s6_otakebi: 'AIRBORNE SKY CITADEL',
+    boss_s1_colossus: 'SIEGE TRACTOR & AMMO TENDER',
+    boss_s2_dreadnought: 'BROADSIDE NAVAL FLAGSHIP',
+    boss_s3_rail_fortress: 'ARTICULATED 4-CAR SIEGE TRAIN',
+    boss_s4_twin_leviathan: 'HAMMER & HARPOON SAND-SHARKS',
+    boss_s5_cryo_carrier: 'FROST-MIRROR CRYO SPIRE',
+    boss_s6_otakebi: 'TRANSFORMING SKY-FORTRESS',
     boss_s7_magma_behemoth: 'S-7 OBSIDIAN OUROBOROS',
     boss_s8_storm_kraken: 'S-8 TEMPEST MAW',
     boss_s9_aegis_monolith: 'S-9 THE GATEKEEPER',
