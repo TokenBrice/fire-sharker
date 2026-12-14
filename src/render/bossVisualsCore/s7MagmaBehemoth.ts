@@ -76,7 +76,7 @@ export const S7_FRACTURE_SLOPE = -0.58;
 const parts: readonly BossPartVisualSpec[] = [
   ...S7_WYRM_SEGMENTS.map((partId, i): BossPartVisualSpec => ({
     partId,
-    armorGroup: 0,
+    armorGroup: i === 0 ? 0 : 1,
     offsetX: 0,
     offsetY: -(i + 1) * SEG_SPACING_PX - 12,
     liveSpriteId: sid('v8b_s7_seg_vent_open_d08'),
@@ -86,7 +86,7 @@ const parts: readonly BossPartVisualSpec[] = [
   })),
   {
     partId: S7_WYRM_STINGER,
-    armorGroup: 0,
+    armorGroup: 1,
     offsetX: 0,
     offsetY: -9 * SEG_SPACING_PX - 16,
     liveSpriteId: sid('v8b_s7_tail_stinger'),

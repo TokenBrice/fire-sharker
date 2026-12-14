@@ -58,6 +58,8 @@ export interface BossCoreVisualSpec {
   readonly corePartId: string;
   /** Armor group guarding this core (`0` default; S4 has groups `0` & `1`). */
   readonly armorGroup: number;
+  /** Optional 0-based `BossPartDef.activeFromPhase` (dormant until `boss.phaseIndex >= activeFromPhase`). */
+  readonly activeFromPhase?: number;
   /** Logical X/Y offset from boss center `(bx, by)`. */
   readonly offsetX: number;
   readonly offsetY: number;
@@ -385,6 +387,7 @@ export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = withCoreS1V8({
     {
       partId: 'boss_s1_colossus_turret_fl',
       armorGroup: 0,
+      activeFromPhase: 0,
       offsetX: -24,
       offsetY: 14,
       liveSpriteId: 'boss_s1_turret_fl',
@@ -394,6 +397,7 @@ export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = withCoreS1V8({
     {
       partId: 'boss_s1_colossus_turret_fr',
       armorGroup: 0,
+      activeFromPhase: 0,
       offsetX: 23,
       offsetY: 14,
       liveSpriteId: 'boss_s1_turret_fr',
@@ -403,6 +407,7 @@ export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = withCoreS1V8({
     {
       partId: 'boss_s1_colossus_turret_rl',
       armorGroup: 0,
+      activeFromPhase: 1,
       offsetX: -24,
       offsetY: -16,
       liveSpriteId: 'boss_s1_turret_rl',
@@ -412,6 +417,7 @@ export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = withCoreS1V8({
     {
       partId: 'boss_s1_colossus_turret_rr',
       armorGroup: 0,
+      activeFromPhase: 1,
       offsetX: 23,
       offsetY: -16,
       liveSpriteId: 'boss_s1_turret_rr',
@@ -424,7 +430,7 @@ export const BOSS_S1_VISUAL_SPEC: BossVisualSpec = withCoreS1V8({
   arcSocketOffsets: [],
   chainBlastPoints: [],
   lungeExhaust: {
-    minPhaseIndex: 2,
+    minPhaseIndex: 1,
     warningTicks: 66,
     nozzleOffsets: [],
     glowColor: FX.fireOrange,
@@ -474,6 +480,7 @@ export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({
     {
       partId: 'boss_s2_dreadnought_turret_fl',
       armorGroup: 0,
+      activeFromPhase: 0,
       offsetX: -36,
       offsetY: 18,
       liveSpriteId: 'boss_s2_turret_fl',
@@ -483,6 +490,7 @@ export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({
     {
       partId: 'boss_s2_dreadnought_turret_fr',
       armorGroup: 0,
+      activeFromPhase: 0,
       offsetX: 36,
       offsetY: 18,
       liveSpriteId: 'boss_s2_turret_fr',
@@ -492,6 +500,7 @@ export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({
     {
       partId: 'boss_s2_dreadnought_turret_rl',
       armorGroup: 0,
+      activeFromPhase: 1,
       offsetX: -38,
       offsetY: -16,
       liveSpriteId: 'boss_s2_turret_rl',
@@ -501,6 +510,7 @@ export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({
     {
       partId: 'boss_s2_dreadnought_turret_rr',
       armorGroup: 0,
+      activeFromPhase: 1,
       offsetX: 38,
       offsetY: -16,
       liveSpriteId: 'boss_s2_turret_rr',
@@ -510,6 +520,7 @@ export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({
     {
       partId: 'boss_s2_dreadnought_aa_l',
       armorGroup: 0,
+      activeFromPhase: 2,
       offsetX: -18,
       offsetY: -22,
       liveSpriteId: 'boss_s2_aa_l',
@@ -519,6 +530,7 @@ export const BOSS_S2_VISUAL_SPEC: BossVisualSpec = withCoreS2V8({
     {
       partId: 'boss_s2_dreadnought_aa_r',
       armorGroup: 0,
+      activeFromPhase: 2,
       offsetX: 18,
       offsetY: -22,
       liveSpriteId: 'boss_s2_aa_r',
@@ -579,6 +591,7 @@ export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_s3_rail_fortress_turret_fl',
       armorGroup: 0,
+      activeFromPhase: 0,
       offsetX: -28,
       offsetY: 20,
       liveSpriteId: 'boss_s3_turret_fl',
@@ -588,6 +601,7 @@ export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_s3_rail_fortress_turret_fr',
       armorGroup: 0,
+      activeFromPhase: 1,
       offsetX: 28,
       offsetY: 20,
       liveSpriteId: 'boss_s3_turret_fr',
@@ -597,6 +611,7 @@ export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_s3_rail_fortress_turret_rl',
       armorGroup: 0,
+      activeFromPhase: 1,
       offsetX: -28,
       offsetY: -20,
       liveSpriteId: 'boss_s3_turret_rl',
@@ -606,6 +621,7 @@ export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_s3_rail_fortress_turret_rr',
       armorGroup: 0,
+      activeFromPhase: 0,
       offsetX: 28,
       offsetY: -20,
       liveSpriteId: 'boss_s3_turret_rr',
@@ -623,7 +639,7 @@ export const BOSS_S3_VISUAL_SPEC: BossVisualSpec = {
   ],
   chainBlastPoints: [],
   turretShutterCue: {
-    minPhaseIndex: 1,
+    minPhaseIndex: 0,
     closedTint: 0x6f757c,
     ventColor: V03_LIVING.steamMid,
     steamJetLengthPx: 18,
@@ -691,6 +707,7 @@ export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = withV8CoreS4({
     {
       partId: 'boss_s4_twin_leviathan_turret_fl',
       armorGroup: 0,
+      activeFromPhase: 0,
       offsetX: -46,
       offsetY: 18,
       liveSpriteId: 'boss_s4_turret_fl',
@@ -700,6 +717,7 @@ export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = withV8CoreS4({
     {
       partId: 'boss_s4_twin_leviathan_turret_rl',
       armorGroup: 0,
+      activeFromPhase: 1,
       offsetX: -46,
       offsetY: -18,
       liveSpriteId: 'boss_s4_turret_rl',
@@ -709,6 +727,7 @@ export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = withV8CoreS4({
     {
       partId: 'boss_s4_twin_leviathan_turret_fr',
       armorGroup: 1,
+      activeFromPhase: 0,
       offsetX: 46,
       offsetY: 18,
       liveSpriteId: 'boss_s4_turret_fr',
@@ -718,6 +737,7 @@ export const BOSS_S4_VISUAL_SPEC: BossVisualSpec = withV8CoreS4({
     {
       partId: 'boss_s4_twin_leviathan_turret_rr',
       armorGroup: 1,
+      activeFromPhase: 1,
       offsetX: 46,
       offsetY: -18,
       liveSpriteId: 'boss_s4_turret_rr',
@@ -783,6 +803,7 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({
     {
       partId: 'boss_s5_cryo_carrier_turret_fl',
       armorGroup: 0,
+      activeFromPhase: 0,
       offsetX: -34,
       offsetY: 18,
       liveSpriteId: 'boss_s5_turret_fl',
@@ -792,6 +813,7 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({
     {
       partId: 'boss_s5_cryo_carrier_turret_fr',
       armorGroup: 0,
+      activeFromPhase: 0,
       offsetX: 34,
       offsetY: 18,
       liveSpriteId: 'boss_s5_turret_fr',
@@ -801,6 +823,7 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({
     {
       partId: 'boss_s5_cryo_carrier_turret_rl',
       armorGroup: 0,
+      activeFromPhase: 0,
       offsetX: -34,
       offsetY: -18,
       liveSpriteId: 'boss_s5_turret_rl',
@@ -810,6 +833,7 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({
     {
       partId: 'boss_s5_cryo_carrier_turret_rr',
       armorGroup: 0,
+      activeFromPhase: 0,
       offsetX: 34,
       offsetY: -18,
       liveSpriteId: 'boss_s5_turret_rr',
@@ -818,7 +842,8 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({
     },
     {
       partId: 'boss_s5_cryo_carrier_pylon_l',
-      armorGroup: 0,
+      armorGroup: 1,
+      activeFromPhase: 0,
       offsetX: -18,
       offsetY: -22,
       liveSpriteId: 'boss_s5_pylon_l',
@@ -828,6 +853,7 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({
     {
       partId: 'boss_s5_cryo_carrier_pylon_r',
       armorGroup: 0,
+      activeFromPhase: 1,
       offsetX: 18,
       offsetY: -22,
       liveSpriteId: 'boss_s5_pylon_r',
@@ -871,6 +897,7 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
     {
       corePartId: 'boss_s6_otakebi_core',
       armorGroup: 0,
+      activeFromPhase: 2,
       offsetX: 0,
       offsetY: 0,
       lockedSpriteId: 'boss_s6_core_locked',
@@ -890,11 +917,11 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
     },
   ],
   parts: [
-    // Phase 1 (`activeFromPhase: 0`): 4 outer wing batteries
+    // Phase 2 (`activeFromPhase: 1`): 4 detached wing-drone batteries
     {
       partId: 'boss_s6_otakebi_wing_fl',
       armorGroup: 0,
-      activeFromPhase: 0,
+      activeFromPhase: 1,
       offsetX: -52,
       offsetY: 16,
       liveSpriteId: 'boss_s6_wing_fl',
@@ -904,7 +931,7 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_s6_otakebi_wing_fr',
       armorGroup: 0,
-      activeFromPhase: 0,
+      activeFromPhase: 1,
       offsetX: 52,
       offsetY: 16,
       liveSpriteId: 'boss_s6_wing_fr',
@@ -914,7 +941,7 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_s6_otakebi_wing_rl',
       armorGroup: 0,
-      activeFromPhase: 0,
+      activeFromPhase: 1,
       offsetX: -50,
       offsetY: -18,
       liveSpriteId: 'boss_s6_wing_rl',
@@ -924,18 +951,18 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_s6_otakebi_wing_rr',
       armorGroup: 0,
-      activeFromPhase: 0,
+      activeFromPhase: 1,
       offsetX: 50,
       offsetY: -18,
       liveSpriteId: 'boss_s6_wing_rr',
       wreckedSpriteId: 'boss_s6_turret_wreck',
       aimsAtPlayer: true,
     },
-    // Phase 2 (`activeFromPhase: 1`): 2 inner unfolding plasma pylons
+    // Phase 1 (`activeFromPhase: 0`): 2 inner Sky-Fortress dock clamp pylons
     {
       partId: 'boss_s6_otakebi_pylon_l',
       armorGroup: 0,
-      activeFromPhase: 1,
+      activeFromPhase: 0,
       offsetX: -26,
       offsetY: 6,
       liveSpriteId: 'boss_s6_pylon_l',
@@ -945,7 +972,7 @@ export const BOSS_S6_VISUAL_SPEC: BossVisualSpec = {
     {
       partId: 'boss_s6_otakebi_pylon_r',
       armorGroup: 0,
-      activeFromPhase: 1,
+      activeFromPhase: 0,
       offsetX: 26,
       offsetY: 6,
       liveSpriteId: 'boss_s6_pylon_r',
