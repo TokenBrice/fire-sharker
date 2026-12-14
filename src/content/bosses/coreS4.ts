@@ -1,5 +1,20 @@
 // Fire Sharker — Core Sector 4 boss table (per-sector split of the Core V2 barrel; one file per sector).
 // Split verbatim from `src/content/bosses/coreS1toS6.ts` (Core V2 Wave 0, D-079/D-080) so no two lanes ever share a file.
+// Wave 3 (D-079 / D-080 / D-084): rebuilt on Boss Rig v2 as the ASYMMETRIC HAMMER & HARPOON SAND-SHARKS — two
+// independent bodies with contrasting predator roles, never mirrored twins:
+//   Body 0 — THE HAMMER (left, armorGroup 0): heavy subterranean bruiser. Core, shot-blocking prow jaw and seismic
+//     dune-mortar vent share one sand-dive `presence` cycle; the head and vent breach into the air layer, every
+//     breach throws a sand-shock ring and the vent stamps sandshock `mortar_zone` landing rings.
+//   Body 1 — THE HARPOON (right, armorGroup 1, `bodyIndex: 1`): agile flanker that never dives. The core snipes
+//     harpoon lances, the harpoon turret throws `returnAfterTicks` boomerang harpoons and the catapult summons
+//     dune skimmers (`requiresPartId`) while anchoring the dune-lance tethers.
+//   P1 (100–55%)  Hammer dives & breaches while the Harpoon flanks; a surfaced Hammer ignites the core-to-core
+//                 desert plasma tether.
+//   P2 (55–0%)    `bodyDetach: [1]`: the Harpoon breaks formation into orbit cross-sweeps that drag the twin
+//                 dune-lances (vent<->catapult, prow<->harpoon gun) across the arena while the Hammer's breach
+//                 cadence accelerates.
+//   Surviving-twin enrage (Ornstein & Smough): Harpoon Overdrive (boomerang crossfire + flanking dashes) when the
+//     Hammer dies first, Hammer Rampage (rapid seismic breaches + sandstorm curtains) when the Harpoon dies first.
 // Pure declarative integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
 import {
   BOSS_CORE_ARMOR_MULT_BPS,
@@ -8,260 +23,324 @@ import {
   ENEMY_BULLET_MED_FX,
   ENEMY_BULLET_SLOW_FX,
 } from '../../sim/constants';
-import type { BossDef } from '../types';
+import type {
+  BossDef,
+  BossPartId,
+  BossPresenceCycleDef,
+  BossSummonDef,
+  BossTetherAttackDef,
+  EnemyAttackDef,
+} from '../types';
 
 /* ------------------------------------------------------------------ */
-/* Sector 4 Boss: Twin-Hull Leviathan (16,200 HP, Tether & Enrage)    */
+/* Part ids (locked: `BossPartId`, the S4 render rig sockets and the   */
+/* `sectors2to4` / `originReadability` armorGroup + surviving-core pins) */
+/* ------------------------------------------------------------------ */
+
+const HAMMER_CORE_ID: BossPartId = 'boss_s4_twin_leviathan_core_l';
+const HAMMER_PROW_ID: BossPartId = 'boss_s4_twin_leviathan_turret_fl';
+const HAMMER_VENT_ID: BossPartId = 'boss_s4_twin_leviathan_turret_rl';
+const HARPOON_CORE_ID: BossPartId = 'boss_s4_twin_leviathan_core_r';
+const HARPOON_GUN_ID: BossPartId = 'boss_s4_twin_leviathan_turret_fr';
+const HARPOON_CATAPULT_ID: BossPartId = 'boss_s4_twin_leviathan_turret_rr';
+
+/**
+ * HP pool: `v07TtkEnvelope` pins S4 at 16_200 HP solo raw (core + parts = 1_620_000 SubHp), `sectors2to4` pins both
+ * cores at 5_100 HP and the smart-bomb cap at 3.5 % of the pool (56_700). The 6_000 HP of turrets is split
+ * asymmetrically: the Hammer's prow jaw and mortar vent are the sturdier pair, the Harpoon's gun and catapult the
+ * frailer pair, so stripping the Heavy side always takes longer than the Agile side.
+ */
+const CORE_HP_SUB = 510_000; // 5_100 HP per core
+const HAMMER_PROW_HP_SUB = 170_000; // 1_700 HP
+const HAMMER_VENT_HP_SUB = 160_000; // 1_600 HP
+const HARPOON_GUN_HP_SUB = 130_000; // 1_300 HP
+const HARPOON_CATAPULT_HP_SUB = 140_000; // 1_400 HP
+
+/**
+ * Hammer sand-dive cycle (`boss.elapsedTicks`, shared by the Hammer core, prow and vent so the whole shark dives):
+ * 5 s surfaced, a 48 t dive ripple, 1.6 s intangible beneath the dunes, then a 48 t surfacing sonar (492 t per lap).
+ * Only the 96 t submerged span is untouchable (19.5 % of the lap); the Harpoon never dives, so the fight always has
+ * a live target. While the Hammer is under, its plasma tether and dune-lances stay dark (both endpoints must be surfaced).
+ */
+const HAMMER_DIVE_CYCLE: BossPresenceCycleDef = { surfaceTicks: 300, warningTicks: 48, submergedTicks: 96 };
+
+/** D-084 T5: tether / lance telegraphs tighten to half length from Threat 5 (never below the 24 t sim floor). */
+const T5_TELEGRAPH = { bps: 5_000 } as const;
+
+/* ------------------------------------------------------------------ */
+/* Hammer attacks                                                      */
+/* ------------------------------------------------------------------ */
+
+/** D-084 T3 sand-shard burst: every fin / turret break answers with an 8-way shard ring at Threat 3+. */
+const SAND_SHARD_BURST: EnemyAttackDef = {
+  pattern: 'radial', cooldownTicks: 1, firstShotDelayTicks: 0, rangeFx: 92_160,
+  bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+  bulletCount: 8, spreadAng: 1_024, bulletRadiusFx: 384, grazeEligible: true,
+};
+
+/** Seismic sandshock: a telegraphed 16 px landing ring under the pilot -> detonation blast + 8-orb radial burst (T5: 84 t -> 42 t). */
+function sandshockRing(cooldownTicks: number, firstShotDelayTicks: number): EnemyAttackDef {
+  return {
+    pattern: 'curtain', cooldownTicks, firstShotDelayTicks, rangeFx: 92_160,
+    bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: 0,
+    bulletCount: 1, spreadAng: 0, bulletRadiusFx: 640, grazeEligible: false,
+    ordnanceKind: 'heavy_rocket', zoneKind: 'mortar_zone', zoneShape: 'circle', zoneRadiusFx: 4_096,
+    zoneTelegraphTicks: 84, zoneDurationTicks: 12, threatTelegraph: T5_TELEGRAPH,
+  };
+}
+
+/** Hammer vent: one landing ring under the pilot every 6 s while the shark is surfaced. */
+const VENT_SANDSHOCK: EnemyAttackDef = sandshockRing(360, 150);
+/** P2 hull breach: the dunes under the pilot erupt from the Hammer's wake, submerged or not. */
+const SEISMIC_BREACH_RING: EnemyAttackDef = sandshockRing(480, 110);
+/** Hammer Rampage breach: the wake stamps a ring every 380 t on top of the vent's. */
+const RAMPAGE_BREACH_RING: EnemyAttackDef = sandshockRing(380, 60);
+
+/* ------------------------------------------------------------------ */
+/* Harpoon attacks                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Harpoon lance: a telegraphed aimed beam from the sniper core (T5: 50 t -> 25 t). */
+const HARPOON_LANCE: EnemyAttackDef = {
+  pattern: 'beam', cooldownTicks: 230, firstShotDelayTicks: 170, rangeFx: 92_160,
+  bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
+  bulletCount: 1, spreadAng: 0, bulletRadiusFx: 1_024, grazeEligible: true,
+  isBeam: true, bindToSource: true, beamLengthFx: 69_120, telegraphTicks: 50, durationTicks: 26,
+  threatTelegraph: T5_TELEGRAPH,
+};
+
+/** D-084 T4 cross-dune harpoon lance: a twin aimed lance that only exists from Threat 4 (P2 / enrage). */
+const T4_CROSS_DUNE_LANCE: EnemyAttackDef = {
+  pattern: 'beam', cooldownTicks: 250, firstShotDelayTicks: 80, rangeFx: 92_160,
+  bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
+  bulletCount: 2, spreadAng: 72, bulletRadiusFx: 1_024, grazeEligible: true,
+  isBeam: true, bindToSource: true, beamLengthFx: 69_120, telegraphTicks: 48, durationTicks: 30,
+  minThreatRank: 4, threatTelegraph: T5_TELEGRAPH,
+};
+
+/** Harpoon Overdrive crossfire: a fast 5-shot fan that homes back on its launch point after 168 px. */
+const OVERDRIVE_CROSSFIRE: EnemyAttackDef = {
+  pattern: 'aimed', cooldownTicks: 105, firstShotDelayTicks: 60, rangeFx: 92_160,
+  bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+  bulletCount: 5, spreadAng: 84, bulletRadiusFx: 448, grazeEligible: true, returnAfterTicks: 56,
+};
+
+/** Hammer Rampage sandstorm: counter-rotating slow torrents from the roaring wake. */
+const RAMPAGE_SANDSTORM_ORBS: EnemyAttackDef = {
+  pattern: 'spiral', cooldownTicks: 46, firstShotDelayTicks: 45, rangeFx: 92_160,
+  bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+  bulletCount: 4, spreadAng: 256, bulletRadiusFx: 512, grazeEligible: true,
+  spiralAngPerTick: 11, spiralDir: 1,
+};
+
+const RAMPAGE_SANDSTORM_NEEDLES: EnemyAttackDef = {
+  pattern: 'spiral', cooldownTicks: 54, firstShotDelayTicks: 70, rangeFx: 92_160,
+  bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+  bulletCount: 4, spreadAng: 256, bulletRadiusFx: 448, grazeEligible: true,
+  spiralAngPerTick: 11, spiralDir: -1,
+};
+
+/* ------------------------------------------------------------------ */
+/* Tethers & summons                                                   */
+/* ------------------------------------------------------------------ */
+
+/** P1 desert plasma tether: core to core; it can only ignite while the Hammer is surfaced (T5: 48 t -> 24 t). */
+const PLASMA_TETHER: BossTetherAttackDef = {
+  partAId: HAMMER_CORE_ID, partBId: HARPOON_CORE_ID,
+  damageSub: 150, widthFx: 1_792, telegraphTicks: 48, durationTicks: 72, cooldownTicks: 240,
+  threatTelegraph: { deltaTicks: 24 },
+};
+
+/** Lower dune-lance: Hammer vent <-> Harpoon catapult; the orbiting Harpoon drags it across the arena. */
+const DUNE_LANCE_LOWER: BossTetherAttackDef = {
+  partAId: HAMMER_VENT_ID, partBId: HARPOON_CATAPULT_ID,
+  damageSub: 150, widthFx: 1_792, telegraphTicks: 48, durationTicks: 60, cooldownTicks: 220,
+  threatTelegraph: { deltaTicks: 24 },
+};
+
+/** Upper dune-lance: Hammer prow <-> Harpoon gun; breaking the shot-blocking prow or the gun snaps it. */
+const DUNE_LANCE_UPPER: BossTetherAttackDef = {
+  partAId: HAMMER_PROW_ID, partBId: HARPOON_GUN_ID,
+  damageSub: 150, widthFx: 1_408, telegraphTicks: 44, durationTicks: 54, cooldownTicks: 290,
+  threatTelegraph: { deltaTicks: 20 },
+};
+
+/** Desert escort catapult: launches a dune-skimmer wing from the live catapult, so breaking it ends the escorts. */
+function duneSkimmerWing(intervalTicks: number, initialDelayTicks: number): BossSummonDef {
+  return {
+    enemyId: 'enemy_dune_skimmer', count: 2, path: 'strafe_h', hpScaleBps: 10_000,
+    intervalTicks, initialDelayTicks, maxAlive: 2, phaseAddScoreCap: 6,
+    requiresPartId: HARPOON_CATAPULT_ID, spawnFromPart: true,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Sector 4 Boss: Hammer & Harpoon Sand-Sharks (16,200 HP,             */
+/* Sand-Dive, Dune-Lances & Surviving-Twin Enrage)                     */
 /* ------------------------------------------------------------------ */
 export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
   id: 'boss_s4_twin_leviathan',
   layer: 'ground',
-  maxHpSub: 1_020_000,
+  maxHpSub: 2 * CORE_HP_SUB,
   coopHpScaleBps: COOP_BOSS_HP_SCALE_BPS,
   coreArmorMultBps: BOSS_CORE_ARMOR_MULT_BPS,
   timeoutTicks: 7_200,
-  bombDamageCapSub: 56_700,
+  bombDamageCapSub: 56_700, // 3.5% of 16,200 HP
   extendOnDefeat: true,
+  // Root body = THE HAMMER: the formation's 32 px sweep (locked by `sectors2to4` / `originReadability`).
   motion: { kind: 'twin_orbit', amplitudeFx: 8_192, periodTicks: 512, separationFx: 0 },
   phaseTrigger: 'core_hp',
   entrySpeedFx: 384,
   hoverYFx: 23_040,
   contactDamageSub: 300,
   parts: [
-    // Left Hull (armorGroup 0)
+    // Hammer (armorGroup 0): dives as one shark.
     {
-      id: 'boss_s4_twin_leviathan_turret_fl', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
+      // Armored prow jaw: stops every non-Rail shot from the lower-left flank while the Hammer is surfaced.
+      id: HAMMER_PROW_ID, role: 'turret', armorGroup: 0, maxHpSub: HAMMER_PROW_HP_SUB, armorBps: 0,
       hitboxRadiusFx: 2_816, offsetXFx: -11_776, offsetYFx: 4_608, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000,
-      attacks: [
-        { pattern: 'aimed', cooldownTicks: 155, firstShotDelayTicks: 140, rangeFx: 92_160,
-          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-          bulletCount: 3, spreadAng: 48, bulletRadiusFx: 448, grazeEligible: true },
-      ],
+      attacks: [],
+      presence: HAMMER_DIVE_CYCLE,
+      blocksShots: true,
+      onBreakRevenge: { minThreatRank: 3, attack: SAND_SHARD_BURST },
     },
     {
-      id: 'boss_s4_twin_leviathan_turret_rl', role: 'turret', armorGroup: 0, maxHpSub: 150_000, armorBps: 0,
+      // Seismic dune-mortar vent: breaches into the air layer, stamps sandshock rings, anchors the lower dune-lance.
+      id: HAMMER_VENT_ID, role: 'turret', armorGroup: 0, maxHpSub: HAMMER_VENT_HP_SUB, armorBps: 0,
       hitboxRadiusFx: 2_816, offsetXFx: -11_776, offsetYFx: -4_608, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000,
-      attacks: [
-        { pattern: 'curtain', cooldownTicks: 185, firstShotDelayTicks: 230, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-          bulletCount: 4, spreadAng: 160, bulletRadiusFx: 512, grazeEligible: true },
-      ],
+      attacks: [VENT_SANDSHOCK],
+      presence: HAMMER_DIVE_CYCLE,
+      layerOverride: 'air',
+      onBreakRevenge: { minThreatRank: 3, attack: SAND_SHARD_BURST },
     },
-    // Right Hull (armorGroup 1)
+    // Harpoon (armorGroup 1, body 1): never dives.
     {
-      id: 'boss_s4_twin_leviathan_turret_fr', role: 'turret', armorGroup: 1, maxHpSub: 150_000, armorBps: 0,
+      // Harpoon gun: boomerang harpoons fly 147 px out, then home back on the muzzle and retire.
+      id: HARPOON_GUN_ID, role: 'turret', armorGroup: 1, maxHpSub: HARPOON_GUN_HP_SUB, armorBps: 0,
       hitboxRadiusFx: 2_816, offsetXFx: 11_776, offsetYFx: 4_608, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000,
       attacks: [
-        { pattern: 'aimed', cooldownTicks: 165, firstShotDelayTicks: 195, rangeFx: 92_160,
-          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-          bulletCount: 3, spreadAng: 48, bulletRadiusFx: 448, grazeEligible: true },
+        { pattern: 'aimed', cooldownTicks: 165, firstShotDelayTicks: 95, rangeFx: 92_160,
+          bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+          bulletCount: 3, spreadAng: 48, bulletRadiusFx: 448, grazeEligible: true, returnAfterTicks: 70 },
       ],
+      bodyIndex: 1,
+      onBreakRevenge: { minThreatRank: 3, attack: SAND_SHARD_BURST },
     },
     {
-      id: 'boss_s4_twin_leviathan_turret_rr', role: 'turret', armorGroup: 1, maxHpSub: 150_000, armorBps: 0,
+      // Desert escort catapult: lobs sand orbs, launches dune-skimmer wings and anchors the lower dune-lance.
+      id: HARPOON_CATAPULT_ID, role: 'turret', armorGroup: 1, maxHpSub: HARPOON_CATAPULT_HP_SUB, armorBps: 0,
       hitboxRadiusFx: 2_816, offsetXFx: 11_776, offsetYFx: -4_608, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000,
       attacks: [
-        { pattern: 'curtain', cooldownTicks: 185, firstShotDelayTicks: 290, rangeFx: 92_160,
+        { pattern: 'curtain', cooldownTicks: 200, firstShotDelayTicks: 240, rangeFx: 92_160,
           bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-          bulletCount: 4, spreadAng: 160, bulletRadiusFx: 512, grazeEligible: true },
+          bulletCount: 3, spreadAng: 96, bulletRadiusFx: 512, grazeEligible: true },
       ],
+      bodyIndex: 1,
+      onBreakRevenge: { minThreatRank: 3, attack: SAND_SHARD_BURST },
     },
-    // Dual Independent Cores (armorGroup 0 & armorGroup 1) with alternating converging X-beams.
     {
-      id: 'boss_s4_twin_leviathan_core_l', role: 'core', armorGroup: 0, maxHpSub: 510_000, armorBps: 0,
+      // Hammer core: sand-dives with its turrets and breaches into the air layer with a 12-way sand-shock ring.
+      id: HAMMER_CORE_ID, role: 'core', armorGroup: 0, maxHpSub: CORE_HP_SUB, armorBps: 0,
       hitboxRadiusFx: 2_816, offsetXFx: -8_704, offsetYFx: 0, contactDamageSub: 300,
       scoreReward: 9, capacitorValue: 45_000,
       attacks: [
-        { pattern: 'beam', cooldownTicks: 250, firstShotDelayTicks: 150, rangeFx: 92_160,
-          bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
-          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 1_024, grazeEligible: true,
-          isBeam: true, bindToSource: true, beamLengthFx: 69_120, telegraphTicks: 50, durationTicks: 28 },
+        { pattern: 'radial', cooldownTicks: 300, firstShotDelayTicks: 90, rangeFx: 92_160,
+          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
+          bulletCount: 12, spreadAng: 1_024, bulletRadiusFx: 512, grazeEligible: true },
       ],
+      presence: HAMMER_DIVE_CYCLE,
+      layerOverride: 'air',
     },
     {
-      id: 'boss_s4_twin_leviathan_core_r', role: 'core', armorGroup: 1, maxHpSub: 510_000, armorBps: 0,
+      // Harpoon core: the sniper twin; snipes harpoon lances and needle fans, and anchors the plasma tether.
+      id: HARPOON_CORE_ID, role: 'core', armorGroup: 1, maxHpSub: CORE_HP_SUB, armorBps: 0,
       hitboxRadiusFx: 2_816, offsetXFx: 8_704, offsetYFx: 0, contactDamageSub: 300,
       scoreReward: 9, capacitorValue: 45_000,
       attacks: [
-        { pattern: 'beam', cooldownTicks: 250, firstShotDelayTicks: 275, rangeFx: 92_160,
-          bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
-          bulletCount: 1, spreadAng: 0, bulletRadiusFx: 1_024, grazeEligible: true,
-          isBeam: true, bindToSource: true, beamLengthFx: 69_120, telegraphTicks: 50, durationTicks: 28 },
+        HARPOON_LANCE,
+        { pattern: 'aimed', cooldownTicks: 180, firstShotDelayTicks: 120, rangeFx: 92_160,
+          bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
+          bulletCount: 3, spreadAng: 36, bulletRadiusFx: 448, grazeEligible: true },
       ],
+      bodyIndex: 1,
     },
+  ],
+  // Body 1 — THE HARPOON: rides the formation on the root frame (its parts keep their locked hull sockets) until a
+  // phase detaches it. Independent, it circles the Hammer on a 96 x 20 px ellipse every 320 t (about 1.4 px/t)
+  // facing its travel direction, so the whole right-hand shark sweeps the arena perimeter nose-first.
+  bodies: [
+    { offsetXFx: 0, offsetYFx: 0, turnRateAng: 6, speedFx: 256, mode: 'orbit_root',
+      orbitRxFx: 24_576, orbitRyFx: 5_120, orbitPeriodTicks: 320, orbitStartAng: 0 },
   ],
   phases: [
     {
+      // Phase 1 — Hammer & Harpoon (100%–55%): sand-dive breaches against a surfaced boomerang flank.
       hpThresholdBps: 10_000,
-      tetherAttack: {
-        partAId: 'boss_s4_twin_leviathan_core_l',
-        partBId: 'boss_s4_twin_leviathan_core_r',
-        damageSub: 150,
-        widthFx: 1_792,
-        telegraphTicks: 48,
-        durationTicks: 72,
-        cooldownTicks: 240,
-      },
-      coreAttacks: [
-        { pattern: 'curtain', cooldownTicks: 180, firstShotDelayTicks: 150, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-          bulletCount: 7, spreadAng: 256, bulletRadiusFx: 640, grazeEligible: true },
-      ],
-      activePartIds: [
-        'boss_s4_twin_leviathan_turret_fl',
-        'boss_s4_twin_leviathan_turret_rl',
-        'boss_s4_twin_leviathan_turret_fr',
-        'boss_s4_twin_leviathan_turret_rr',
-      ],
-      spawnEvents: [
-        { atTick: 600, enemyId: 'enemy_dune_skimmer', count: 2, spacingTicks: 40,
-          xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
-          path: 'strafe_h', coopOnly: true },
-      ],
+      coreAttacks: [],
+      tetherAttack: PLASMA_TETHER,
+      activePartIds: [HAMMER_PROW_ID, HAMMER_VENT_ID, HARPOON_GUN_ID, HARPOON_CATAPULT_ID],
+      summons: [duneSkimmerWing(420, 180)],
+      spawnEvents: [],
     },
     {
-      hpThresholdBps: 6_500,
-      tetherAttack: {
-        partAId: 'boss_s4_twin_leviathan_core_l',
-        partBId: 'boss_s4_twin_leviathan_core_r',
-        damageSub: 150,
-        widthFx: 1_792,
-        telegraphTicks: 48,
-        durationTicks: 84,
-        cooldownTicks: 210,
-      },
-      coreAttacks: [
-        { pattern: 'aimed', cooldownTicks: 155, firstShotDelayTicks: 65, rangeFx: 92_160,
-          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-          bulletCount: 5, spreadAng: 96, bulletRadiusFx: 448, grazeEligible: true },
-        { pattern: 'spiral', cooldownTicks: 58, firstShotDelayTicks: 120, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-          bulletCount: 4, spreadAng: 256, bulletRadiusFx: 640, grazeEligible: true },
-      ],
-      activePartIds: [
-        'boss_s4_twin_leviathan_turret_fl',
-        'boss_s4_twin_leviathan_turret_rl',
-        'boss_s4_twin_leviathan_turret_fr',
-        'boss_s4_twin_leviathan_turret_rr',
-      ],
+      // Phase 2 — Broken Formation (55%–0%): the Harpoon detaches into orbit cross-sweeps dragging both
+      // dune-lances; the Hammer's wake joins the vent's sandshock cadence and the T4 cross-dune lance appears.
+      hpThresholdBps: 5_500,
+      motion: { kind: 'twin_orbit', amplitudeFx: 12_288, periodTicks: 320, separationFx: 0 },
+      bodyDetach: [1],
+      coreAttacks: [SEISMIC_BREACH_RING, T4_CROSS_DUNE_LANCE],
+      tetherAttack: DUNE_LANCE_LOWER,
+      tethers: [DUNE_LANCE_UPPER],
+      activePartIds: [HAMMER_PROW_ID, HAMMER_VENT_ID, HARPOON_GUN_ID, HARPOON_CATAPULT_ID],
+      summons: [duneSkimmerWing(360, 120)],
       spawnEvents: [
         { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000,
           path: 'hover_then_leave', guaranteedDrop: 'power' },
-        { atTick: 120, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
-          xFracBps: 7_800, xStepBps: 0, entryOffsetFx: 2_560, hpScaleBps: 10_000,
-          path: 'ace_ambush' },
-        { atTick: 320, enemyId: 'enemy_dune_skimmer', count: 2, spacingTicks: 35,
-          xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
-          path: 'strafe_h', minThreatRank: 1 },
-      ],
-    },
-    {
-      hpThresholdBps: 3_000,
-      tetherAttack: {
-        partAId: 'boss_s4_twin_leviathan_core_l',
-        partBId: 'boss_s4_twin_leviathan_core_r',
-        damageSub: 150,
-        widthFx: 1_792,
-        telegraphTicks: 48,
-        durationTicks: 84,
-        cooldownTicks: 195,
-      },
-      coreAttacks: [
-        { pattern: 'beam', cooldownTicks: 185, firstShotDelayTicks: 70, rangeFx: 92_160,
-          bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
-          bulletCount: 2, spreadAng: 112, bulletRadiusFx: 1_152, grazeEligible: true,
-          isBeam: true, bindToSource: true, beamLengthFx: 69_120, telegraphTicks: 48, durationTicks: 36 },
-        { pattern: 'spiral', cooldownTicks: 48, firstShotDelayTicks: 105, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-          bulletCount: 5, spreadAng: 204, bulletRadiusFx: 640, grazeEligible: true },
-      ],
-      activePartIds: [
-        'boss_s4_twin_leviathan_turret_fl',
-        'boss_s4_twin_leviathan_turret_rl',
-        'boss_s4_twin_leviathan_turret_fr',
-        'boss_s4_twin_leviathan_turret_rr',
-      ],
-      spawnEvents: [
-        { atTick: 120, enemyId: 'enemy_dune_skimmer', count: 2, spacingTicks: 30,
-          xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
-          path: 'strafe_h' },
-        { atTick: 420, enemyId: 'enemy_mirage_ace', count: 2, spacingTicks: 40,
-          xFracBps: 1_500, xStepBps: 7_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
-          path: 'ace_ambush', coopOnly: true },
       ],
     },
   ],
   enragePhases: [
-    // Right Core survives -> Solar Lance Overclock (snap-dash waypoints + rotating sweep beams).
+    // Hammer dies first -> HARPOON OVERDRIVE (variant 1): the survivor breaks formation and dashes between
+    // waypoints while its orbit drags the harpoon gun through relentless boomerang crossfire.
     {
-      survivingPartId: 'boss_s4_twin_leviathan_core_r',
+      survivingPartId: HARPOON_CORE_ID,
       variantIndex: 1,
-      label: 'solar_lance_overclock',
+      label: 'harpoon_overdrive',
       hpThresholdBps: 10_000,
       motion: {
         kind: 'waypoints',
         points: [
-          { xFx: 18_432, yFx: 21_504, dwellTicks: 85 },
-          { xFx: 50_688, yFx: 21_504, dwellTicks: 85 },
-          { xFx: 34_560, yFx: 25_600, dwellTicks: 95 },
+          { xFx: 20_480, yFx: 21_504, dwellTicks: 70 },
+          { xFx: 48_640, yFx: 21_504, dwellTicks: 70 },
+          { xFx: 34_560, yFx: 26_624, dwellTicks: 60 },
         ],
         speedFx: 320,
       },
-      coreAttacks: [
-        { pattern: 'beam', cooldownTicks: 165, firstShotDelayTicks: 55, rangeFx: 92_160,
-          bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
-          bulletCount: 2, spreadAng: 144, bulletRadiusFx: 1_024, grazeEligible: true,
-          isBeam: true, bindToSource: true, beamAngVelAng: 2,
-          beamLengthFx: 69_120, telegraphTicks: 48, durationTicks: 48 },
-        { pattern: 'aimed', cooldownTicks: 120, firstShotDelayTicks: 80, rangeFx: 92_160,
-          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
-          bulletCount: 5, spreadAng: 84, bulletRadiusFx: 448, grazeEligible: true },
-      ],
-      activePartIds: [
-        'boss_s4_twin_leviathan_turret_fr',
-        'boss_s4_twin_leviathan_turret_rr',
-      ],
+      bodyDetach: [1],
+      coreAttacks: [OVERDRIVE_CROSSFIRE, T4_CROSS_DUNE_LANCE],
+      activePartIds: [HARPOON_GUN_ID, HARPOON_CATAPULT_ID],
+      summons: [duneSkimmerWing(300, 90)],
       spawnEvents: [
         { atTick: 120, enemyId: 'enemy_dune_skimmer', count: 2, spacingTicks: 35,
           xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 2_560, hpScaleBps: 10_000,
           path: 'strafe_h' },
       ],
     },
-    // Left Core survives -> Sandstorm Barrage (figure-8 + counter-rotating spirals + heavy rockets).
+    // Harpoon dies first -> HAMMER RAMPAGE (variant 2): the survivor swoops on a figure-8, its wake stamps
+    // sandshock rings on top of the vent's (a ring every ~3.4 s) and both sandstorm torrents roar from the breach.
     {
-      survivingPartId: 'boss_s4_twin_leviathan_core_l',
+      survivingPartId: HAMMER_CORE_ID,
       variantIndex: 2,
-      label: 'sandstorm_barrage',
+      label: 'hammer_rampage',
       hpThresholdBps: 10_000,
-      motion: {
-        kind: 'swoop_figure8',
-        amplitudeXFx: 15_360,
-        amplitudeYFx: 2_560,
-        periodTicks: 384,
-      },
-      coreAttacks: [
-        { pattern: 'spiral', cooldownTicks: 46, firstShotDelayTicks: 45, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-          bulletCount: 4, spreadAng: 256, bulletRadiusFx: 512, grazeEligible: true,
-          spiralAngPerTick: 11, spiralDir: 1 },
-        { pattern: 'spiral', cooldownTicks: 54, firstShotDelayTicks: 70, rangeFx: 92_160,
-          bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-          bulletCount: 4, spreadAng: 256, bulletRadiusFx: 448, grazeEligible: true,
-          spiralAngPerTick: 11, spiralDir: -1 },
-        { pattern: 'aimed', cooldownTicks: 165, firstShotDelayTicks: 90, rangeFx: 92_160,
-          bulletShape: 'orb', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
-          bulletCount: 2, spreadAng: 64, bulletRadiusFx: 512, grazeEligible: true,
-          ordnanceKind: 'heavy_rocket' },
-      ],
-      activePartIds: [
-        'boss_s4_twin_leviathan_turret_fl',
-        'boss_s4_twin_leviathan_turret_rl',
-      ],
+      motion: { kind: 'swoop_figure8', amplitudeXFx: 15_360, amplitudeYFx: 2_560, periodTicks: 300 },
+      coreAttacks: [RAMPAGE_SANDSTORM_ORBS, RAMPAGE_SANDSTORM_NEEDLES, RAMPAGE_BREACH_RING, T4_CROSS_DUNE_LANCE],
+      activePartIds: [HAMMER_PROW_ID, HAMMER_VENT_ID],
       spawnEvents: [
         { atTick: 120, enemyId: 'enemy_mirage_ace', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 2_560, hpScaleBps: 10_000,
@@ -285,4 +364,15 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
   timeoutScoreReward: 9,
   fullDismantleBonusScore: 10,
   phaseAddScoreCap: 6,
+  antiSlop: {
+    signature: 'asymmetric_hammer_and_harpoon_sandsharks',
+    silhouetteShifts: ['burrow', 'breach', 'detach'],
+    consequences: {
+      [HAMMER_PROW_ID]: ['shot_block', 'tether'],
+      [HAMMER_VENT_ID]: ['tether', 'breach'],
+      [HARPOON_GUN_ID]: ['tether'],
+      [HARPOON_CATAPULT_ID]: ['tether', 'summon'],
+    },
+    origins: ['hull_center', 'below_player', 'body', 'tether', 'summon', 'arena_hazard'],
+  },
 };
