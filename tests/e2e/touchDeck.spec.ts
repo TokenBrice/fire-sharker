@@ -49,7 +49,7 @@ for (const [width, height] of [[344, 720], [390, 844], [430, 932], [780, 360], [
 
 test('touch setup explains locked modes and exposes earned Threat ranks and practice settings', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('threat-rank-info')).toContainText('CLEAR CORE S6');
+  await expect(page.getByTestId('threat-rank-info')).toContainText('CLEAR CORE S10');
   await expect(page.getByTestId('threat-rank-1')).toBeHidden();
   await page.getByTestId('sortie-type-boss_practice').tap();
   await expect(page.getByTestId('sortie-lock-reason')).toContainText('REACH ANY BOSS');
@@ -61,8 +61,8 @@ test('touch setup explains locked modes and exposes earned Threat ranks and prac
   await expect(page.getByTestId('launch-sortie')).toBeEnabled();
   await page.getByTestId('sortie-type-campaign').tap();
   await page.evaluate(() => window.__FIRE_SHARKER__!.setProfileV4({
-    clearedBossIds: ['boss_s6_otakebi'],
-    reachedBossIds: ['boss_s6_otakebi'],
+    clearedBossIds: ['boss_s10_crimson_sovereign'],
+    reachedBossIds: ['boss_s10_crimson_sovereign'],
   }));
   await page.getByTestId('threat-rank-3').tap();
   await expect(page.getByTestId('threat-rank-info')).toContainText('REVENGE BULLETS');

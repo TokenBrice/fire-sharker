@@ -437,11 +437,11 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
     const afterResume = await page.evaluate(() => window.__FIRE_SHARKER__!.getHud().paused);
     expect(afterResume).toBe(false);
 
-    // Sector 6 opens its Zeppelin crate on pickup: inject a retrofit_crate directly on P1 to open a
+    // Final sector (Sector 10) opens its Zeppelin crate on pickup: inject a retrofit_crate directly on P1 to open a
     // live crate-module Refit Bay (System Module cards).
     await page.evaluate(() => {
       const dbg = window.__FIRE_SHARKER__!;
-      dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 2, sectorId: 'sec_6_sky_citadel', seed: 20260404 });
+      dbg.startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 2, sectorId: 'sec_10_apex_overlord', seed: 20260404 });
     });
     await page.waitForSelector(COMBAT_CANVAS, { timeout: 10_000 });
     await page.waitForFunction(() => (window.__FIRE_SHARKER__?.getHud().tick ?? 0) >= 5, undefined, { timeout: 5_000 });
@@ -667,9 +667,11 @@ test.describe('v0.2 Multi-Resolution Visual, UX, Navigation & 5-Plane Combat Gat
             weapon,
             p2Weapon: weapon,
             startWeaponLevel: 6,
+            segmentIndex: 7,
             seed,
           });
           const world = dbg.getWorld()!;
+          world.timeline.takeoffTicksRemaining = 0;
           world.timeline.segmentIndex = 7;
           world.timeline.segmentTick = 0;
           world.timeline.segmentKind = 'boss';

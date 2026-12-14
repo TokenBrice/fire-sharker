@@ -149,7 +149,8 @@ test.describe('v0.1a Cross-Engine Determinism, Latency & Combat Gates', () => {
       };
     });
     expect(bossSnapshot.bossActive).toBe(true);
-    expect(bossSnapshot.aliveHardpoints).toBe(4);
+    // S1 Colossus fields 2 active front plows in Phase 1 (2 rear tender turrets are staged to Phase 2).
+    expect(bossSnapshot.aliveHardpoints).toBe(2);
     expect(bossSnapshot.liveBullets).toBeGreaterThanOrEqual(5);
     await page.screenshot({ path: 'test-results/v01a-peak-boss.png' });
     collectors.assertClean();

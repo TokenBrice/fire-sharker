@@ -82,7 +82,7 @@ for (const campaign of ['core', 'classic'] as const) {
           ...(await Promise.all(pages.map((p) => p.evaluate(() => window.__FIRE_SHARKER__!.getWorld()!.tick)))),
         ) + 90;
       await Promise.all(pages.map((p) => installStageShortcut(p, next)));
-      const stages = campaign === 'core' ? 6 : 10;
+      const stages = 10;
       for (let stage = 1; stage < stages; stage++) {
         await Promise.all(
           pages.map(async (p, pilot) => {

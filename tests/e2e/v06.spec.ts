@@ -4,7 +4,7 @@
  * the VRAM budget, and Reload / Sortie-Again / mid & late Classic stage stability through the debug bridge.
  *
  * v0.7 Flight Deck (`WeaponSelectOverlay`) Classic Campaign DOM contract:
- *   - `campaign-strip` holds `campaign-mode-core` (`FIRE SHARKER · 6 SECTORS`) and `campaign-mode-classic`
+ *   - `campaign-strip` holds `campaign-mode-core` (`FIRE SHARKER · 10 SECTORS`) and `campaign-mode-classic`
  *     (`CLASSIC · 10 STAGES`); BOTH pills are always unlocked right on boot (no `.is-locked`, no `classic-rom-*`
  *     controls, no ROM error banner). The active pill carries `.is-active` + `aria-pressed="true"`.
  *   - Enter on either pill switches `campaignMode` (`'core' <-> 'classic'`) without launching a sortie.
@@ -208,7 +208,7 @@ async function assertClassicAlwaysUnlocked(page: Page): Promise<void> {
   await expect(classicPill).not.toHaveAttribute('aria-label', /ROM/i);
   const corePill = page.getByTestId(CORE_PILL);
   await expect(corePill).toBeVisible();
-  await expect(corePill).toContainText('FIRE SHARKER · 6 SECTORS');
+  await expect(corePill).toContainText('FIRE SHARKER · 10 SECTORS');
   await expect(corePill).not.toHaveClass(/is-locked/);
   for (const testId of ROM_CONTROL_TEST_IDS) {
     await expect(page.getByTestId(testId), `${testId} must be gone from the Flight Deck`).toHaveCount(0);

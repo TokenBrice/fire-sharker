@@ -97,6 +97,7 @@ async function openBay(page: Page, mode: Mode, viewport: { width: number; height
   );
   await page.evaluate(() => {
     const w = window.__FIRE_SHARKER__!.getWorld()!;
+    w.refitOffer.deferredCrateCount = 1;
     for (const p of w.players) if (p.active) p.iFrames = 20_000;
     const cores = new Set<number>([w.boss.coreUid, ...w.boss.coreUids]);
     for (const slot of w.pools.enemies) if (slot.active && cores.has(slot.uid)) slot.hpSub = 0;

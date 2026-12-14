@@ -608,6 +608,7 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
     // then force Shield Shatter AND Hull Death!
     const buildMask = await page.evaluate(() => {
       const w = window.__FIRE_SHARKER__!.getWorld()!;
+      w.timeline.takeoffTicksRemaining = 0;
       const p1 = w.players[0];
       p1.weaponLevel = 4;
       p1.pIconsInTier = 2;
@@ -707,7 +708,7 @@ test.describe('v0.4 Playtest Overhaul — v0.7 Pure-Arcade E2E Pillars (Chromium
         weapon: 'wpn_flamer',
         p2Weapon: 'wpn_beam',
         startWeaponLevel: 3,
-        sectorId: 'sec_6_sky_citadel',
+        sectorId: 'sec_10_apex_overlord',
         seed: 0x4042,
       });
     });

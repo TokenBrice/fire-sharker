@@ -444,8 +444,8 @@ const BOSS_PART_SHORT_LABELS: Readonly<Partial<Record<BossPartId, string>>> = {
   boss_s5_cryo_carrier_turret_fr: 'M2',
   boss_s5_cryo_carrier_turret_rl: 'M3',
   boss_s5_cryo_carrier_turret_rr: 'LNC',
-  boss_s5_cryo_carrier_pylon_l: 'PUMP',
-  boss_s5_cryo_carrier_pylon_r: 'TURB',
+  boss_s5_cryo_carrier_pylon_l: 'PMP',
+  boss_s5_cryo_carrier_pylon_r: 'TRB',
   // S-6 Airborne Otakebi: detaching wing-drone shields (WFL/WFR), cannons (WRL/WRR) & dock pylons (PYL/PYR).
   boss_s6_otakebi_wing_fl: 'WFL',
   boss_s6_otakebi_wing_fr: 'WFR',

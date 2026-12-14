@@ -117,9 +117,10 @@ test.describe('v0.1b Fresh-Profile Reload, Flight Deck Plane Pick, Backdraft Ove
     expect(afterKeyC).toBe('wpn_flame');
 
     // Grant the Backdraft I Overhaul (ordnance-cutter family) & inject a live Destructible Ordnance
-    // missile directly ahead of P1, then fire Shark Fire to shred it!
+    // missile directly ahead of P1 (past the S1 runway takeoff roll so weapons are live), then fire Shark Fire to shred it!
     await page.evaluate((backdraftMask) => {
       const world = window.__FIRE_SHARKER__!.getWorld()!;
+      world.timeline.takeoffTicksRemaining = 0;
       const p1 = world.players[0];
       p1.upgradeMask |= backdraftMask;
       p1.iFrames = 600;

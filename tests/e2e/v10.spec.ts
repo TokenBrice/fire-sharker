@@ -24,6 +24,10 @@ const CORE_BOSS_IDS = [
   'boss_s4_twin_leviathan',
   'boss_s5_cryo_carrier',
   'boss_s6_otakebi',
+  'boss_s7_magma_behemoth',
+  'boss_s8_storm_kraken',
+  'boss_s9_aegis_monolith',
+  'boss_s10_crimson_sovereign',
 ] as const;
 
 function hex32(value: number): string {
@@ -830,7 +834,7 @@ test.describe('v1.0 Full Campaign, 6-Biome WebGL2, Flight Deck, Drop-In & Boss P
     await assertBossBarInField('S6');
 
     const dormantPills = page.locator('[data-testid="boss-hardpoints"] .fs-hardpoint.is-dormant');
-    await expect(dormantPills).toHaveCount(2);
+    await expect(dormantPills).toHaveCount(4);
     await expect(dormantPills.nth(0)).toHaveAttribute('data-state', 'dormant');
     await expect(dormantPills.nth(0)).toContainText('PH2');
     await expect(dormantPills.nth(1)).toHaveAttribute('data-state', 'dormant');

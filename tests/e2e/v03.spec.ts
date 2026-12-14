@@ -520,7 +520,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
     await page.setViewportSize({ width: 1280, height: 720 });
     await waitForLayoutFrames(page, 3);
 
-    const dismantleStartTick = await page.evaluate(() => {
+    await page.evaluate(() => {
       const dbg = window.__FIRE_SHARKER__!;
       dbg.dispatchTestKey('KeyZ', false);
       const w = dbg.getWorld()!;
@@ -539,6 +539,27 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
       p1.prevX = p1.x;
       p1.prevY = p1.y;
       p1.iFrames = 240;
+    });
+
+    // S1's rear tender turrets unfold at Phase 2 (`activeFromPhase: 1`): wait for them to spawn, then break them.
+    await page.waitForFunction(
+      () => {
+        const w = window.__FIRE_SHARKER__?.getWorld();
+        return Boolean(w && w.boss.active && w.boss.phaseIndex >= 1);
+      },
+      undefined,
+      { timeout: 10_000 },
+    );
+
+    const dismantleStartTick = await page.evaluate(() => {
+      const dbg = window.__FIRE_SHARKER__!;
+      const w = dbg.getWorld()!;
+      const boss = w.boss;
+      for (const slot of w.pools.enemies) {
+        if (!slot.active || slot.bossPartId === null || slot.uid === boss.coreUid) continue;
+        slot.hpSub = 0;
+      }
+      w.players[0].iFrames = 240;
       return w.tick;
     });
 
@@ -664,6 +685,7 @@ test.describe('v0.3 Visual, Shader, Weapon-Bound Plane, CVD & Persistence Gates'
       await page.evaluate(
         ({ pinX, pinY, fxScale }) => {
           const w = window.__FIRE_SHARKER__!.getWorld()!;
+          w.timeline.takeoffTicksRemaining = 0;
           const p1 = w.players[0];
           p1.x = p1.prevX = pinX * fxScale;
           p1.y = p1.prevY = pinY * fxScale;

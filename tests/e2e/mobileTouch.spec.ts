@@ -130,9 +130,10 @@ test('cover screen supports manual fire and refit picks', async ({ page }) => {
   await session.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
   await page.waitForFunction(() => window.__FIRE_SHARKER__?.getWorld()?.players[0].prevInputMask === 0);
 
-  // Jump to the boss outcome, then take both upgrades through the real touch UI.
+  // Jump to the boss outcome with a deferred Zeppelin crate so Sector 1's bay offers Overhaul + Crate Module.
   await page.evaluate(() => {
     const world = window.__FIRE_SHARKER__!.getWorld()!;
+    world.refitOffer.deferredCrateCount = 1;
     for (const enemy of world.pools.enemies) {
       if (enemy.active && enemy.bossPartId !== null) enemy.hpSub = 0;
     }
