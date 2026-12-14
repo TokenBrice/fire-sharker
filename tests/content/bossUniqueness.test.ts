@@ -60,18 +60,10 @@ export const CORE_BOSS_IDS: readonly BossId[] = [
 ];
 
 /**
- * Wave 0: no Core boss is rewritten yet, so all 10 wait here. Wave 2 (S7–S10) and Wave 3 (S1–S6) remove their boss
- * from this set in the same change that lands `antiSlop` on it. Wave 2A removed S7–S9 (Obsidian Ouroboros, Tempest Maw,
- * The Gatekeeper); S10 leaves with its 3-form rebuild. Never add an id back without an owner decision.
+ * Wave 0: all 10 Core bosses started pending. Wave 2 removed S7–S10 and Wave 3A removed S1–S6.
+ * All 10 Core bosses are now rebuilt on Boss Rig v2 and held strictly to Laws 1–6 — this set MUST stay empty!
  */
-export const PENDING_OVERHAUL_ALLOWLIST: ReadonlySet<BossId> = new Set<BossId>([
-  'boss_s1_colossus',
-  'boss_s2_dreadnought',
-  'boss_s3_rail_fortress',
-  'boss_s4_twin_leviathan',
-  'boss_s5_cryo_carrier',
-  'boss_s6_otakebi',
-]);
+export const PENDING_OVERHAUL_ALLOWLIST: ReadonlySet<BossId> = new Set<BossId>([]);
 
 function isCoreBossId(id: BossId): boolean {
   return CORE_BOSS_IDS.includes(id);
@@ -868,15 +860,12 @@ describe('D-079 Anti-Slop Laws — shipped boss content', () => {
 
   it('scopes the pending allowlist to existing Core boss ids only and keeps the Wave 2A bosses (S7–S9) out', () => {
     expect(CORE_BOSS_IDS).toHaveLength(10);
-    // Subset, not equality: Wave 2 (S7–S10) and Wave 3 (S1–S6) shrink the allowlist without touching this gate.
-    for (const id of PENDING_OVERHAUL_ALLOWLIST) {
-      expect(isCoreBossId(id), `${id} must be a Core boss`).toBe(true);
+    // Wave 2 (S7–S10) and Wave 3A (S1–S6) completed the full Core overhaul: ZERO bosses remain allowlisted.
+    expect(PENDING_OVERHAUL_ALLOWLIST.size).toBe(0);
+    for (const id of CORE_BOSS_IDS) {
       expect(BOSSES[id].id, `${id} must exist in BOSSES`).toBe(id);
-    }
-    // Wave 2A removed S7–S9: their shipped rigs are held to Laws 1–6 from here on.
-    for (const id of ['boss_s7_magma_behemoth', 'boss_s8_storm_kraken', 'boss_s9_aegis_monolith'] as const) {
-      expect(PENDING_OVERHAUL_ALLOWLIST.has(id), `${id} left the allowlist in Wave 2A`).toBe(false);
-      expect(isBossAntiSlopChecked(BOSSES[id])).toBe(true);
+      expect(PENDING_OVERHAUL_ALLOWLIST.has(id), `${id} must not be allowlisted`).toBe(false);
+      expect(isBossAntiSlopChecked(BOSSES[id]), `${id} must be held to Laws 1–6`).toBe(true);
     }
   });
 
@@ -932,11 +921,12 @@ describe('D-079 Anti-Slop Laws — shipped boss content', () => {
 describe('D-079 Anti-Slop Laws — validator proof on synthetic Boss Rig v2 bosses', () => {
   it('checks a Core boss once it leaves the allowlist or declares antiSlop; Classic bosses opt in via antiSlop', () => {
     const minimal: BossAntiSlopDef = { signature: 'opt-in', silhouetteShifts: [], consequences: {}, origins: [] };
-    // A still-pending Core boss (allowlisted, no `antiSlop` yet); S7–S9 left the allowlist in Wave 2A.
-    const core = BOSSES.boss_s1_colossus;
-    expect(isBossAntiSlopChecked(core)).toBe(false);
-    expect(isBossAntiSlopChecked(core, new Set())).toBe(true);
-    expect(isBossAntiSlopChecked(patchBoss(core, { antiSlop: minimal }))).toBe(true);
+    // Synthetic un-annotated Core boss tests allowlist exemption vs active enforcement.
+    const { antiSlop: _omit, ...unannotatedCore } = BOSSES.boss_s1_colossus;
+    const syntheticAllowlist = new Set<BossId>(['boss_s1_colossus']);
+    expect(isBossAntiSlopChecked(unannotatedCore, syntheticAllowlist)).toBe(false);
+    expect(isBossAntiSlopChecked(unannotatedCore, new Set())).toBe(true);
+    expect(isBossAntiSlopChecked(patchBoss(unannotatedCore, { antiSlop: minimal }), syntheticAllowlist)).toBe(true);
     const classic = BOSSES.boss_c10_mega_fortress;
     expect(isBossAntiSlopChecked(classic)).toBe(false);
     expect(isBossAntiSlopChecked(classic, new Set())).toBe(false);
