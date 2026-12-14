@@ -118,6 +118,7 @@
       "core_s6-landmarks"
     ],
     "sec_7_volcanic_caldera": [
+      "s2-ground",
       "s2-air",
       "c-fort",
       "c-rail",
@@ -138,6 +139,7 @@
       "core-s8-units"
     ],
     "sec_9_iron_bastion": [
+      "s2-ground",
       "s2-air",
       "core-s9-boss",
       "core_s9-landmarks",
