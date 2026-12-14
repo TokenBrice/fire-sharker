@@ -6,8 +6,8 @@
 //   - ALL path:'rail' units spawn strictly at x in {68, 135, 202} px.
 //   - ALL non-rail 'land' units (crawlers, fuel depots, siege landships, destructible hangars) spawn strictly in
 //     x in [44, 226] px (xFracBps 1_700..8_300) with moveSpeedFx: 0 hulls never drifting into the slag.
-//   - Fixed total: 1_260 + 1_260 + 1_320 + 1_200 = 5_040t (84.0s).
-//   - 1 Elite Mini-Boss on seg 4 (Foundry Siege Locomotive, isMiniBoss: true, <= 12s par TTK).
+//   - Fixed total (D-082 Wave 3B): 810 + 810 + 840 + 780 = 3_240t (54.0s).
+//   - 1 Elite Mini-Boss on seg 4 (Foundry Siege Locomotive, isMiniBoss: true, <= 12s par TTK, atTick 460).
 //   - 4 stage P drops (+ 1 Boss Ph2 Recovery Blimp = 5 P total).
 //
 // Wave 3A Toaplan Level Engine overhaul:
@@ -47,11 +47,11 @@ export const SECTOR_3: SectorDef = {
   clearNoHitBonusScore: 10,
   clearXpReward: 180,
   segments: [
-    /* ---- seg0: Foundry Yard Entry (1_260t) ---- */
+    /* ---- seg0: Foundry Yard Entry (810t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 0,
-      durationTicks: 1_260,
+      durationTicks: 810,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         { atTick: 45, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
@@ -78,36 +78,31 @@ export const SECTOR_3: SectorDef = {
         { atTick: 340, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
         // Slag Skimmers: minelayers drop into a low sweep, sowing mines along the fire-gated legs.
-        { atTick: 410, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 18,
+        { atTick: 400, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 18,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-        { atTick: 455, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
+        { atTick: 440, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_dive_right' },
         { atTick: 500, enemyId: 'enemy_rail_flak_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_RIGHT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
         { atTick: 545, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_RIGHT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 610, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 16,
+        { atTick: 590, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 16,
           xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 's_curve_left' },
-        { atTick: 720, enemyId: 'enemy_heavy_crawler', count: 2, spacingTicks: 75,
+        { atTick: 640, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 12,
+          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'dive_hook_left' },
+        { atTick: 660, enemyId: 'enemy_heavy_crawler', count: 2, spacingTicks: 75,
           xFracBps: 3_700, xStepBps: 2_600, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground' },
         // Slag Skimmers: minelayers run a flat carrier-style patrol across the troughs.
-        { atTick: 830, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 50,
+        { atTick: 700, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 50,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'carrier_launch_left' },
-        { atTick: 880, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 12,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'dive_hook_left' },
-        { atTick: 930, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
+        { atTick: 760, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
           xFracBps: RAIL_CENTER_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 975, enemyId: 'enemy_rail_flak_car', count: 1, spacingTicks: 0,
+        { atTick: 790, enemyId: 'enemy_rail_flak_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_CENTER_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        // Yard rearguard: interceptors climb in from the starboard flank in a 14t train.
-        { atTick: 1_050, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
-          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'flank_entry_right' },
-        { atTick: 1_160, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
-          xFracBps: RAIL_LEFT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
       ],
     },
 
-    /* ---- seg1: elastic transit I (3 filler + 1 final, air only) ---- */
+    /* ---- seg1: elastic transit I (1 filler + 1 final, air only) ---- */
     {
       kind: 'elastic_transit',
       index: 1,
@@ -133,50 +128,6 @@ export const SECTOR_3: SectorDef = {
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_low' },
                 { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_dive_right' },
-              ],
-            },
-          ],
-        },
-        {
-          required: false,
-          variants: [
-            {
-              weight: 1,
-              events: [
-                { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 16,
-                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 's_curve_left' },
-              ],
-            },
-            {
-              weight: 1,
-              events: [
-                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_left_to_right' },
-              ],
-            },
-          ],
-        },
-        {
-          required: false,
-          variants: [
-            {
-              weight: 1,
-              events: [
-                { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 60,
-                  xFracBps: 3_000, xStepBps: 4_000, entryOffsetFx: 4_096, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 11, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'dive_hook_right' },
-              ],
-            },
-            {
-              weight: 1,
-              events: [
-                { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
-                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'rear_climb_left' },
               ],
             },
           ],
@@ -219,11 +170,11 @@ export const SECTOR_3: SectorDef = {
       },
     },
 
-    /* ---- seg2: Triple-Track Rail Convoy (1_260t) ---- */
+    /* ---- seg2: Triple-Track Rail Convoy (810t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 2,
-      durationTicks: 1_260,
+      durationTicks: 810,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         // Armored Supply Locomotive on center track -> Medal Cache (exempt from HP scale).
@@ -241,45 +192,37 @@ export const SECTOR_3: SectorDef = {
           xFracBps: 2_000, xStepBps: 6_000, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         // Convoy escort set piece: twin-tread siege landship with two socket-exact barbette turrets on the
         // dry west bank (hull centre x = 59.4 px, clear of the west slag trough).
-        { atTick: 300, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
+        { atTick: 290, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground',
           linkedTurrets: LANDSHIP_TURRETS },
-        { atTick: 310, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 50,
+        { atTick: 300, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 50,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
         // Convoy Raiders: port-entry curling dive in a 12t train (Squadron-Wipe #2).
-        { atTick: 350, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
+        { atTick: 340, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
           path: 'spline', splineId: 'pincer_dive_left', formationId: 2, formationBonusDrop: 'medal_cache' },
         { atTick: 390, enemyId: 'enemy_heavy_crawler', count: 1, spacingTicks: 0,
           xFracBps: 6_300, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground' },
         // Fuel Depot (supply exempt; v0.6: Bomb Depots only in Sectors 2, 4, 6).
-        { atTick: 450, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+        { atTick: 440, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 3_700, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 500, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
+        { atTick: 490, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
           xFracBps: RAIL_LEFT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 545, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
+        { atTick: 530, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_RIGHT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 610, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
+        { atTick: 580, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_wave' },
-        { atTick: 710, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 25,
+        { atTick: 640, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 25,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S3_HP,
           path: 'spline', splineId: 'uturn_center_left', minThreatRank: 1 },
-        { atTick: 720, enemyId: 'enemy_heavy_crawler', count: 2, spacingTicks: 75,
+        { atTick: 650, enemyId: 'enemy_heavy_crawler', count: 2, spacingTicks: 75,
           xFracBps: 3_700, xStepBps: 2_600, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground' },
-        { atTick: 830, enemyId: 'enemy_rail_flak_car', count: 2, spacingTicks: 50,
+        { atTick: 690, enemyId: 'enemy_rail_flak_car', count: 2, spacingTicks: 50,
           xFracBps: RAIL_LEFT_BPS, xStepBps: 4_962, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 930, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 50,
-          xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_low' },
-        { atTick: 985, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
-          xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'dive_hook_right' },
-        { atTick: 1_040, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
-          xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 's_curve_right' },
-        { atTick: 1_150, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
-          xFracBps: RAIL_CENTER_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
       ],
     },
 
-    /* ---- seg3: elastic transit II (3 filler + 1 final, air only) ---- */
+    /* ---- seg3: elastic transit II (1 filler + 1 final, air only) ---- */
     {
       kind: 'elastic_transit',
       index: 3,
@@ -288,50 +231,6 @@ export const SECTOR_3: SectorDef = {
       scrollRampFxPerTick: 16,
       seamTileHeightFx: TERRAIN_TILE_FX,
       fillerSubWaves: [
-        {
-          required: false,
-          variants: [
-            {
-              weight: 1,
-              events: [
-                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_wave' },
-              ],
-            },
-            {
-              weight: 1,
-              events: [
-                { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 40,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 16,
-                  xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_dive_left' },
-              ],
-            },
-          ],
-        },
-        {
-          required: false,
-          variants: [
-            {
-              weight: 1,
-              events: [
-                { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
-                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
-                  xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'flank_entry_left' },
-              ],
-            },
-            {
-              weight: 1,
-              events: [
-                { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 60,
-                  xFracBps: 3_000, xStepBps: 4_000, entryOffsetFx: 4_096, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 16,
-                  xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_wave' },
-              ],
-            },
-          ],
-        },
         {
           required: false,
           variants: [
@@ -347,10 +246,10 @@ export const SECTOR_3: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
-                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S3_HP, path: 'hover_then_leave' },
                 { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 40,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_low' },
+                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
+                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 16,
+                  xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_dive_left' },
               ],
             },
           ],
@@ -396,11 +295,11 @@ export const SECTOR_3: SectorDef = {
       },
     },
 
-    /* ---- seg4: Slag-Forge Depot & Siege Locomotive Mini-Boss (1_320t) ---- */
+    /* ---- seg4: Slag-Forge Depot & Siege Locomotive Mini-Boss (840t) ---- */
     {
       kind: 'fixed_set_piece',
       index: 4,
-      durationTicks: 1_320,
+      durationTicks: 840,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         { atTick: 45, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
@@ -411,51 +310,49 @@ export const SECTOR_3: SectorDef = {
         { atTick: 130, enemyId: 'enemy_heavy_crawler', count: 2, spacingTicks: 80,
           xFracBps: 3_700, xStepBps: 2_600, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground' },
         // Forge shed: destructible hangar on the dry east bank (hull centre x = 202.5 px).
-        { atTick: 240, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
+        { atTick: 200, enemyId: 'enemy_destructible_hangar', count: 1, spacingTicks: 0,
           xFracBps: 7_500, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground' },
         // Armored Zeppelin -> medal cache (v0.9 g1: Module crates fly in S2 / S4 / S6 only; exempt from HP scale).
-        { atTick: 240, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
+        { atTick: 200, enemyId: 'enemy_retrofit_zeppelin', count: 1, spacingTicks: 0,
           xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: 10_000, path: 'hover_then_leave',
           guaranteedDrop: 'medal_cache' },
         // Forge Raiders: starboard-entry curling dive in a 12t train (Squadron-Wipe #5).
-        { atTick: 285, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
+        { atTick: 240, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
           path: 'spline', splineId: 'pincer_dive_right', formationId: 5, formationBonusDrop: 'medal_cache' },
-        { atTick: 330, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
+        { atTick: 300, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
           xFracBps: RAIL_LEFT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 375, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
+        { atTick: 340, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_LEFT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 450, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
+        { atTick: 375, enemyId: 'enemy_fuel_depot', count: 1, spacingTicks: 0,
           xFracBps: 6_300, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
-        { atTick: 510, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
+        { atTick: 405, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_wave' },
         // S3 Elite Mini-Boss: Foundry Siege Locomotive (1,350 HP, <= 12s par TTK, center track).
-        { atTick: 640, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
+        { atTick: 460, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
           xFracBps: RAIL_CENTER_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 45_000,
           path: 'rail', isMiniBoss: true, guaranteedDrop: 'medal_cache' },
-        { atTick: 710, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 45,
+        { atTick: 520, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 45,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-        { atTick: 810, enemyId: 'enemy_heavy_crawler', count: 2, spacingTicks: 75,
+        { atTick: 600, enemyId: 'enemy_heavy_crawler', count: 2, spacingTicks: 75,
           xFracBps: 3_700, xStepBps: 2_600, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground' },
+        { atTick: 600, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
+          xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 's_curve_right' },
         // Split mirror pincer: port & starboard dive hooks share one squadron (Squadron-Wipe #3).
-        { atTick: 865, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
+        { atTick: 690, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
           path: 'spline', splineId: 'dive_hook_left', formationId: 3, formationBonusDrop: 'medal_cache' },
-        { atTick: 865, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 12,
+        { atTick: 690, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
           path: 'spline', splineId: 'dive_hook_right', formationId: 3, formationBonusDrop: 'medal_cache' },
-        { atTick: 920, enemyId: 'enemy_rail_flak_car', count: 1, spacingTicks: 0,
+        { atTick: 745, enemyId: 'enemy_rail_flak_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_LEFT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 965, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
+        { atTick: 785, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_RIGHT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 1_050, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
-          xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 's_curve_right' },
-        { atTick: 1_160, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 40,
-          xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_low' },
       ],
     },
 
-    /* ---- seg5: elastic transit III (3 filler + 1 final, air only) ---- */
+    /* ---- seg5: elastic transit III (1 filler + 1 final, air only) ---- */
     {
       kind: 'elastic_transit',
       index: 5,
@@ -481,50 +378,6 @@ export const SECTOR_3: SectorDef = {
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
                 { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_dive_right' },
-              ],
-            },
-          ],
-        },
-        {
-          required: false,
-          variants: [
-            {
-              weight: 1,
-              events: [
-                { atTick: 10, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_left_to_right' },
-              ],
-            },
-            {
-              weight: 1,
-              events: [
-                { atTick: 36, enemyId: 'enemy_missile_corvette', count: 1, spacingTicks: 0,
-                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 16,
-                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 's_curve_left' },
-              ],
-            },
-          ],
-        },
-        {
-          required: false,
-          variants: [
-            {
-              weight: 1,
-              events: [
-                { atTick: 36, enemyId: 'enemy_missile_corvette', count: 2, spacingTicks: 55,
-                  xFracBps: 3_000, xStepBps: 4_000, entryOffsetFx: 4_096, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 11, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'dive_hook_left' },
-              ],
-            },
-            {
-              weight: 1,
-              events: [
-                { atTick: 35, enemyId: 'enemy_heavy_gunship', count: 1, spacingTicks: 0,
-                  xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 6_144, hpScaleBps: S3_HP, path: 'hover_then_leave' },
-                { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 40,
-                  xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_low' },
               ],
             },
           ],
@@ -569,11 +422,11 @@ export const SECTOR_3: SectorDef = {
       },
     },
 
-    /* ---- seg6: Rail-Fortress Approach (1_200t, breather tail) ---- */
+    /* ---- seg6: Rail-Fortress Approach (780t, breather tail) ---- */
     {
       kind: 'fixed_set_piece',
       index: 6,
-      durationTicks: 1_200,
+      durationTicks: 780,
       scrollSpeedFx: SCROLL_BASE_FX,
       isBreatherTail: true,
       events: [
@@ -593,34 +446,25 @@ export const SECTOR_3: SectorDef = {
           xFracBps: 2_000, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000, path: 'scroll_ground' },
         { atTick: 340, enemyId: 'enemy_rail_flak_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_CENTER_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 410, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 50,
+        { atTick: 380, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 50,
           xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
         // Fortress escort set piece: twin-tread siege landship with two socket-exact barbette turrets on the
         // dry west bank (hull centre x = 59.4 px, clear of the west slag trough).
-        { atTick: 420, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
+        { atTick: 390, enemyId: 'enemy_heavy_landship', count: 1, spacingTicks: 0,
           xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground',
           linkedTurrets: LANDSHIP_TURRETS },
-        { atTick: 500, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
+        { atTick: 450, enemyId: 'enemy_super_bomber', count: 1, spacingTicks: 0,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'bomber_cruise_sweep' },
-        { atTick: 510, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
+        { atTick: 460, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_wave' },
-        { atTick: 620, enemyId: 'enemy_heavy_crawler', count: 2, spacingTicks: 75,
+        { atTick: 540, enemyId: 'enemy_heavy_crawler', count: 2, spacingTicks: 75,
           xFracBps: 3_700, xStepBps: 2_600, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'scroll_ground' },
-        { atTick: 675, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
+        { atTick: 640, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'dive_hook_right' },
-        { atTick: 730, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
+        { atTick: 700, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
           xFracBps: RAIL_LEFT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 775, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
+        { atTick: 740, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_RIGHT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        { atTick: 860, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 14,
-          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 's_curve_left' },
-        { atTick: 970, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 50,
-          xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_low' },
-        { atTick: 1_080, enemyId: 'enemy_rail_flak_car', count: 1, spacingTicks: 0,
-          xFracBps: RAIL_CENTER_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
-        // Fortress rearguard: interceptors climb in from the port flank in a 14t train.
-        { atTick: 1_110, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 14,
-          xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'flank_entry_left' },
       ],
     },
 
