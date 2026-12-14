@@ -865,7 +865,7 @@ export class HumanBotController {
     // Ground/boss lethal hazards
     for (const h of world.pools.hazards) {
       if (!h.active) continue;
-      if (h.kind === 'thermal_aura' || h.kind === 'slag_pool' || h.kind === 'mortar_zone') {
+      if (h.kind === 'thermal_aura' || h.kind === 'slag_pool' || h.kind === 'mortar_zone' || h.kind === 'trench_wall') {
         if (h.telegraphTicks > 18) continue;
         hazards.push({
           x: h.x,

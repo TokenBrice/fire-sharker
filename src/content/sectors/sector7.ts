@@ -209,7 +209,7 @@ export const SECTOR_7: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
+                { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'rear_climb_left' },
                 { atTick: 24, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'custom:2' },
@@ -218,7 +218,7 @@ export const SECTOR_7: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
+                { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'rear_climb_right' },
                 { atTick: 24, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'custom:1' },
@@ -234,9 +234,9 @@ export const SECTOR_7: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #2 -> guaranteed Power pickup.
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: X_MID, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
+              { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'rear_climb_left' },
               { atTick: 22, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'custom:1' },
@@ -248,9 +248,9 @@ export const SECTOR_7: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: X_R2, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
+              { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'custom:2' },
               { atTick: 22, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'uturn_right_high' },
@@ -285,9 +285,9 @@ export const SECTOR_7: SectorDef = {
         // would lure a pilot through the live left margin.
         { atTick: 13, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 's_curve_right' },
-        { atTick: 24, enemyId: 'enemy_caldera_phalanx', count: 1, spacingTicks: 0,
+        { atTick: 27, enemyId: 'enemy_caldera_phalanx', count: 1, spacingTicks: 0,
           xFracBps: X_L1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'scroll_ground' },
-        { atTick: 48, enemyId: 'enemy_pyro_cluster_pod', count: 1, spacingTicks: 0,
+        { atTick: 54, enemyId: 'enemy_pyro_cluster_pod', count: 1, spacingTicks: 0,
           xFracBps: X_L1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'hover_then_leave' },
         { atTick: 79, enemyId: 'enemy_cinder_kamikaze', count: 4, spacingTicks: 12,
           xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'pincer_dive_right' },
@@ -369,7 +369,7 @@ export const SECTOR_7: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
+                { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'rear_climb_right' },
                 { atTick: 24, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'custom:1' },
@@ -378,7 +378,7 @@ export const SECTOR_7: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
+                { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'custom:2' },
                 { atTick: 24, enemyId: 'enemy_cinder_kamikaze', count: 2, spacingTicks: 30,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'rear_climb_right' },
@@ -394,9 +394,9 @@ export const SECTOR_7: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #3 -> guaranteed Power pickup.
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: X_L2, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
+              { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'rear_climb_right' },
               { atTick: 22, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'custom:2' },
@@ -408,9 +408,9 @@ export const SECTOR_7: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: X_R3, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 4, spacingTicks: 14,
+              { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 4, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'pincer_left_to_right' },
               { atTick: 30, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'rear_climb_left' },
@@ -522,14 +522,14 @@ export const SECTOR_7: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
+                { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'rear_climb_left' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
+                { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'custom:2' },
                 { atTick: 36, enemyId: 'enemy_cinder_kamikaze', count: 2, spacingTicks: 30,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'custom:1' },
@@ -545,9 +545,9 @@ export const SECTOR_7: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #4 -> guaranteed Power pickup before the Caldera Behemoth.
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: X_MID, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
+              { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'rear_climb_left' },
               { atTick: 22, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'sweep_right_wave' },
@@ -561,9 +561,9 @@ export const SECTOR_7: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: X_MID, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 6, enemyId: 'enemy_cinder_kamikaze', count: 4, spacingTicks: 14,
+              { atTick: 12, enemyId: 'enemy_cinder_kamikaze', count: 4, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'pincer_left_to_right' },
               { atTick: 30, enemyId: 'enemy_cinder_kamikaze', count: 3, spacingTicks: 14,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S7_HP, path: 'spline', splineId: 'custom:2' },

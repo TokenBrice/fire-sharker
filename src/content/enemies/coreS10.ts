@@ -107,7 +107,7 @@ export const CORE_S10_ENEMIES = {
       { pattern: 'curtain', cooldownTicks: 190, firstShotDelayTicks: 60, rangeFx: 92_160,
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
         bulletCount: 7, spreadAng: 200, bulletRadiusFx: 512, grazeEligible: true },
-      { pattern: 'curtain', cooldownTicks: 165, firstShotDelayTicks: 125, rangeFx: 92_160,
+      { pattern: 'curtain', cooldownTicks: 195, firstShotDelayTicks: 125, rangeFx: 92_160,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
         bulletCount: 5, spreadAng: 120, bulletRadiusFx: 384, grazeEligible: true },
       // D-084 T4: a 10-way ring while the shield is up.
@@ -145,8 +145,8 @@ export const CORE_S10_ENEMIES = {
     capacitorValue: 32_000, score: 3_000, explosionSize: 'large', medalCount: 3, tags: ['aerial'],
     attacks: [
       // Twin ace lances: ~120 px out at lance speed, then home to the launch point.
-      { pattern: 'aimed', cooldownTicks: 180, firstShotDelayTicks: 30, rangeFx: 92_160,
-        bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+      { pattern: 'aimed', cooldownTicks: 210, firstShotDelayTicks: 45, rangeFx: 92_160,
+        bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: ENEMY_BULLET_MED_FX,
         bulletCount: 2, spreadAng: 36, bulletRadiusFx: 512, grazeEligible: true, returnAfterTicks: 40 },
       { pattern: 'curtain', cooldownTicks: 210, firstShotDelayTicks: 70, rangeFx: 92_160,
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,

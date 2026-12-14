@@ -111,8 +111,8 @@ export const CORE_S8_ENEMIES = {
         bulletShape: 'orb', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_SLOW_FX,
         bulletCount: 5, spreadAng: 128, bulletRadiusFx: 512, grazeEligible: true,
         ordnanceKind: 'heavy_rocket' },
-      { pattern: 'aimed', cooldownTicks: 95, firstShotDelayTicks: 30, rangeFx: 81_920,
-        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+      { pattern: 'aimed', cooldownTicks: 135, firstShotDelayTicks: 42, rangeFx: 81_920,
+        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
         bulletCount: 3, spreadAng: 36, bulletRadiusFx: 384, grazeEligible: true },
       // D-084 T4: a 12-way depth-charge ring while surfaced.
       { pattern: 'radial', cooldownTicks: 300, firstShotDelayTicks: 120, rangeFx: 76_800,
@@ -127,8 +127,8 @@ export const CORE_S8_ENEMIES = {
     hitboxRadiusFx: 3_072, moveSpeedFx: 384, contactDamageSub: 150, bonusScore: 1,
     capacitorValue: 8_000, score: 400, explosionSize: 'small', tags: ['aerial'],
     attacks: [
-      { pattern: 'aimed', cooldownTicks: 110, firstShotDelayTicks: 30, rangeFx: 76_800,
-        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+      { pattern: 'aimed', cooldownTicks: 145, firstShotDelayTicks: 42, rangeFx: 76_800,
+        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
         bulletCount: 2, spreadAng: 24, bulletRadiusFx: 384, grazeEligible: true },
     ],
   },

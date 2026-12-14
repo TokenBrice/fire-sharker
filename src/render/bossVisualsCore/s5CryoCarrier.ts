@@ -367,7 +367,8 @@ export function v8S5Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
         pushSprite(out, 'v8b_s5_glow_pylon', px, py - 8, 'top', 0.22 + 0.2 * (0.5 + 0.5 * Math.sin((t * Math.PI) / 24 + i * 1.7)), true, 0xffffff, {
           flashPartId: fullId,
         });
-      } else {
+      } else if (i === 0 || s.phaseIndex >= 1) {
+        // Blizzard Turbine (`pylon_r`, i === 1) is staged to Phase 2 (`activeFromPhase: 1`); never smoke while dormant!
         puffs(out, 'v8b_s5_soot', x + 1, y - 2, t, 2, 7, 40 + i, 'top', 0.8, 0.3, 0.16);
       }
     }

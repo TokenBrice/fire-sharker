@@ -577,15 +577,23 @@ describe('v0.1b-G3 Co-op Gate — 0-life sit-out and Sector 2 emergency redeploy
     const p1Modules = [...p1.modules];
     expect(applyDraftCommandToWorld(world, { atTick: world.tick, pilot: 1, action: 'pick_0' }, TEST_CONTENT_REGISTRY)).toBe(false); // benched: zero dispatch
 
-    // P1 clears Sector 1 by fully dismantling the Colossus.
+    // P1 clears Sector 1 by fully dismantling the Colossus (staged: Phase 1 plows -> Phase 2 tender -> kill).
     p1.weaponLevel = 3;
     p1.shieldCharges = p1.combatStats.maxShieldCharges;
     p1.bombs = p1.combatStats.maxBombs;
+    const scoreBeforeDefeat = world.economy.score;
+    for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+      const slot = world.pools.enemies[i]!;
+      if (!slot.active || slot.bossPartId === null) continue;
+      if (slot.uid === world.boss.coreUid) slot.hpSub = Math.floor(slot.maxHpSub * 0.5);
+      else slot.hpSub = 0;
+    }
+    stepProtected(world, TEST_CONTENT_REGISTRY, 1, [0]);
+    world.hitStopTicks = 0; // clear Phase-1 part-break hit-stop before finishing Phase-2 tender + core
     for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
       const slot = world.pools.enemies[i]!;
       if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
     }
-    const scoreBeforeDefeat = world.economy.score;
     stepProtected(world, TEST_CONTENT_REGISTRY, 1, [0]);
     expect(world.boss.defeated).toBe(true);
     expect(world.boss.fullDismantled).toBe(true);
@@ -1191,9 +1199,10 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
 
     const soloHp = bossPartMaxHpSum(solo);
     const coopHp = bossPartMaxHpSum(coop);
-    // Sector 1 applies `bossHpMultBps = 9_200` (0.92×): solo 680_000 → 625_600, co-op 1.8× → 1_126_080.
-    expect(soloHp).toBe(625_600);
-    expect(coopHp).toBe(1_126_080);
+    // Sector 1 applies `bossHpMultBps = 9_200` (0.92×): at Phase 0 (core + 2 front plows; rear tender staged to Phase 2),
+    // solo = 386_400 + 2×59_800 = 506_000 SubHp, co-op 1.8× -> 910_800 SubHp.
+    expect(soloHp).toBe(506_000);
+    expect(coopHp).toBe(910_800);
     expect(coopHp).toBe(scaleBps(soloHp, COOP_BOSS_HP_SCALE_BPS));
     expect(solo.boss.coreMaxHpSub).toBe(386_400);
     expect(coop.boss.coreMaxHpSub).toBe(695_520);
@@ -1376,14 +1385,27 @@ describe('v0.1b-G3 Co-op Gate — Sector 1 Colossus in co-op', () => {
     stepProtected(solo, TEST_CONTENT_REGISTRY, 130, [0]);
     stepProtected(coop, TEST_CONTENT_REGISTRY, 130, [0, 1]);
 
+    const soloScoreBefore = solo.economy.score;
+    const coopScoreBefore = coop.economy.score;
+    // Stage Phase 0 -> Phase 1 so S1's rear tender turrets unfold before finishing Full Dismantle.
+    for (const world of [solo, coop]) {
+      for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+        const slot = world.pools.enemies[i]!;
+        if (!slot.active || slot.bossPartId === null) continue;
+        if (slot.uid === world.boss.coreUid) slot.hpSub = Math.floor(slot.maxHpSub * 0.5);
+        else slot.hpSub = 0;
+      }
+    }
+    stepProtected(solo, TEST_CONTENT_REGISTRY, 1, [0]);
+    stepProtected(coop, TEST_CONTENT_REGISTRY, 1, [0, 1]);
+    solo.hitStopTicks = 0; // clear Phase-1 part-break hit-stop before finishing Phase-2 tender + core
+    coop.hitStopTicks = 0;
     for (const world of [solo, coop]) {
       for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
         const slot = world.pools.enemies[i]!;
         if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
       }
     }
-    const soloScoreBefore = solo.economy.score;
-    const coopScoreBefore = coop.economy.score;
     stepProtected(solo, TEST_CONTENT_REGISTRY, 1, [0]);
     stepProtected(coop, TEST_CONTENT_REGISTRY, 1, [0, 1]);
     expect(solo.boss.defeated).toBe(true);

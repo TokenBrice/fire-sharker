@@ -84,7 +84,7 @@ export const CORE_S9_ENEMIES = {
     hitboxRadiusFx: 2_816, moveSpeedFx: 384, contactDamageSub: 150, bonusScore: 1,
     capacitorValue: 9_500, score: 450, explosionSize: 'small', tags: ['armor'],
     attacks: [
-      { pattern: 'aimed', cooldownTicks: 165, firstShotDelayTicks: 30, rangeFx: 81_920,
+      { pattern: 'aimed', cooldownTicks: 195, firstShotDelayTicks: 48, rangeFx: 81_920,
         bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
         bulletCount: 2, spreadAng: 24, bulletRadiusFx: 384, grazeEligible: true },
     ],

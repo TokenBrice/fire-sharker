@@ -199,6 +199,7 @@ export class Sector2OceanField implements BiomeTerrainField {
   private pendingResetJump = false;
   private lastTransitionWasJump = false;
   private destroyedBridgeIds: ReadonlySet<number> | null = null;
+  private bossSeaStartY: number | null = null;
 
   constructor(sectorId: BiomeSectorId | (string & {}) = 'sec_2_azure_armada') {
     this.sectorId = sectorId;
@@ -252,6 +253,7 @@ export class Sector2OceanField implements BiomeTerrainField {
     this.pendingResetJump = true;
     this.lastTransitionWasJump = true;
     this.destroyedBridgeIds = null;
+    this.bossSeaStartY = null;
     this.ledgerRevision += 1;
   }
 
@@ -302,6 +304,11 @@ export class Sector2OceanField implements BiomeTerrainField {
   }
 
   sampleSurfaceAtWorld(x: number, worldY: number): SurfaceKind {
+    // 0. Open boss ocean (seg 7 `boss_sea`, strictly past the transition seam so sy=0 never pops)
+    if (this.bossSeaStartY !== null && worldY > this.bossSeaStartY) {
+      return 'water';
+    }
+
     // 1. Check `transitionWorldY`-anchored coastal islands on segments 1, 3, 5
     const island = this.findIslandAtWorldY(worldY);
     if (island !== null) {
@@ -438,6 +445,9 @@ export class Sector2OceanField implements BiomeTerrainField {
 
   private recordTransition(segmentIndex: number, transitionWorldY: number, isJump: boolean): void {
     this.transitions.push({ segmentIndex, transitionWorldY });
+    if (segmentIndex >= 7 && this.bossSeaStartY === null) {
+      this.bossSeaStartY = transitionWorldY;
+    }
     if (S2_ISLAND_SEGMENTS.has(segmentIndex)) {
       const startY = transitionWorldY + S2_ISLAND_OFFSET_START_Y;
       const endY = transitionWorldY + S2_ISLAND_OFFSET_END_Y;

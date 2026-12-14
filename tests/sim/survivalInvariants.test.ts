@@ -1468,12 +1468,17 @@ describe('v0.8 R2 sim invariants', () => {
       expect(add.hpSub, `${add.enemyId} intangible during lead-in`).toBe(hpBefore);
     }
 
-    // 2. S2 Dreadnought catapult summons have spawnFromPart: true -> spawn directly on the catapult with leadInTicks === 0.
+    // 2. S2 Dreadnought Phase 3 catapult summons have spawnFromPart: true -> spawn directly on the catapult with leadInTicks === 0.
     const s2 = makeWorld({ weaponId: 'wpn_spread' });
     spawnBoss(s2, 'boss_s2_dreadnought', CONTENT_REGISTRY);
     s2.boss.entryRemainingTicks = 0;
     s2.boss.y = CONTENT_REGISTRY.bosses.boss_s2_dreadnought.hoverYFx;
-    stepWorld(s2, 0, 0, CONTENT_REGISTRY); // initialise phase 0 summonTimers
+    const s2Core = s2.pools.enemies.find((e) => e.active && e.uid === s2.boss.coreUid)!;
+    s2Core.hpSub = Math.floor(s2Core.maxHpSub * 0.25); // enter Phase 3 (<= 30% HP) where AA_L/AA_R catapults unfold
+    stepWorld(s2, 0, 0, CONTENT_REGISTRY);
+    expect(s2.boss.phaseIndex).toBe(2);
+    // Clear the Phase-1 Red Blimp phase add so only Phase-2 catapult summons are measured below.
+    for (const e of s2.pools.enemies) if (e.active && e.isBossAdd) e.active = false;
     s2.boss.summonTimers = [1, 1];
     stepWorld(s2, 0, 0, CONTENT_REGISTRY);
     const partSummons = s2.pools.enemies.filter((e) => e.active && e.isBossAdd);
@@ -1487,7 +1492,7 @@ describe('v0.8 R2 sim invariants', () => {
     const topBossDef = {
       ...CONTENT_REGISTRY.bosses.boss_s2_dreadnought,
       phases: CONTENT_REGISTRY.bosses.boss_s2_dreadnought.phases.map((ph, idx) =>
-        idx === 0 && ph.summons !== undefined
+        idx === 2 && ph.summons !== undefined
           ? {
               ...ph,
               summons: ph.summons.map((sm) => ({ ...sm, spawnFromPart: false })),
@@ -1503,7 +1508,11 @@ describe('v0.8 R2 sim invariants', () => {
     spawnBoss(s2Top, 'boss_s2_dreadnought', topReg);
     s2Top.boss.entryRemainingTicks = 0;
     s2Top.boss.y = topBossDef.hoverYFx;
+    const s2TopCore = s2Top.pools.enemies.find((e) => e.active && e.uid === s2Top.boss.coreUid)!;
+    s2TopCore.hpSub = Math.floor(s2TopCore.maxHpSub * 0.25);
     stepWorld(s2Top, 0, 0, topReg);
+    expect(s2Top.boss.phaseIndex).toBe(2);
+    for (const e of s2Top.pools.enemies) if (e.active && e.isBossAdd) e.active = false;
     s2Top.boss.summonTimers = [1, 1];
     stepWorld(s2Top, 0, 0, topReg);
     const topSummons = s2Top.pools.enemies.filter((e) => e.active && e.isBossAdd);

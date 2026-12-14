@@ -390,6 +390,20 @@ function airBossWorld(weaponId: WeaponId): WorldState {
   return world;
 }
 
+/** Airborne S6 Otakebi in Phase 2 (Wing-Drone Separation) so all 4 wing pods are live & clear of the hull. */
+function airBossWingPhaseWorld(weaponId: WeaponId): WorldState {
+  const world = airBossWorld(weaponId);
+  for (const e of world.pools.enemies) {
+    if (e.active && e.bossPartId !== null && (e.bossPartId === 'boss_s6_otakebi_pylon_l' || e.bossPartId === 'boss_s6_otakebi_pylon_r')) {
+      e.hpSub = 0;
+      e.active = false;
+    }
+  }
+  stepBossAI(world, QUIET_REGISTRY);
+  expect(world.boss.phaseIndex).toBe(1);
+  return world;
+}
+
 function wingSlot(world: WorldState): EnemySlot {
   const wing = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s6_otakebi_wing_fl');
   if (wing === undefined) throw new Error('S6 front-left wing missing');
@@ -432,7 +446,7 @@ describe('v0.7 Wave 3.2A — airborne boss hull box & pod clearance use the plan
     if (box === undefined) return;
     for (const weaponId of WEAPON_PLANE_ORDER) {
       const r = PLANES[weaponId].hitboxFx;
-      const world = airBossWorld(weaponId);
+      const world = airBossWingPhaseWorld(weaponId);
       const p = world.players[0];
       const wing = wingSlot(world);
       p.x = wing.x;
@@ -465,8 +479,8 @@ describe('v0.7 Wave 3.2A — airborne boss hull box & pod clearance use the plan
   });
 
   it('the push-out scales with the plane: Bulwark lands 192 Fx (0.75 px) farther from the wing than the Wasp', () => {
-    const wasp = airBossWorld('wpn_seeker');
-    const bulwark = airBossWorld('wpn_flame');
+    const wasp = airBossWingPhaseWorld('wpn_seeker');
+    const bulwark = airBossWingPhaseWorld('wpn_flame');
     for (const world of [wasp, bulwark]) {
       const p: PlayerState = world.players[0];
       const wing = wingSlot(world);

@@ -88,7 +88,7 @@ export const SECTOR_8: SectorDef = {
       events: [
         // S8 signature opener (first 3 s): an Abyssal Sub breach pack crosses the open channel as wakes and sonar
         // pings (phase-offset submerged, breaching at ~t168), bracketed by a Storm-Buoy pair — pop one to arc the pack.
-        { atTick: 11, enemyId: 'enemy_abyssal_sub', count: 3, spacingTicks: 20,
+        { atTick: 27, enemyId: 'enemy_abyssal_sub', count: 3, spacingTicks: 20,
           xFracBps: 3_600, xStepBps: 1_400, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 31, enemyId: 'enemy_storm_buoy', count: 2, spacingTicks: 24,
           xFracBps: 4_000, xStepBps: 2_000, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
@@ -173,14 +173,14 @@ export const SECTOR_8: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
+                { atTick: 11, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:0' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
+                { atTick: 11, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:1' },
               ],
             },
@@ -194,12 +194,12 @@ export const SECTOR_8: SectorDef = {
             weight: 1,
             events: [
               // Trench launch pair (port): off the field inside ~220t, so the sub-wave never waits on a slow hull.
-              { atTick: 6, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
+              { atTick: 11, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:0' },
-              { atTick: 14, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
+              { atTick: 15, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'sweep_right_wave', formationId: 1, formationBonusDrop: 'medal_cache' },
               // Red Blimp #1 -> guaranteed Power pickup.
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 50, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'rear_climb_left', coopOnly: true },
@@ -209,12 +209,12 @@ export const SECTOR_8: SectorDef = {
             weight: 1,
             events: [
               // Trench launch pair (starboard).
-              { atTick: 6, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
+              { atTick: 11, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:1' },
-              { atTick: 14, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
+              { atTick: 15, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'sweep_left_wave', formationId: 1, formationBonusDrop: 'medal_cache' },
               // Red Blimp #1 -> guaranteed Power pickup.
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 50, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'rear_climb_right', coopOnly: true },
@@ -311,14 +311,14 @@ export const SECTOR_8: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
+                { atTick: 11, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:0' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
+                { atTick: 11, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:1' },
               ],
             },
@@ -332,12 +332,12 @@ export const SECTOR_8: SectorDef = {
             weight: 1,
             events: [
               // Trench launch pair (port).
-              { atTick: 6, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
+              { atTick: 11, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:0' },
-              { atTick: 14, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
+              { atTick: 15, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_left_to_right', formationId: 1, formationBonusDrop: 'medal_cache' },
               // Red Blimp #3 -> guaranteed Power pickup.
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 50, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'flank_entry_right', coopOnly: true },
@@ -347,12 +347,12 @@ export const SECTOR_8: SectorDef = {
             weight: 1,
             events: [
               // Trench launch pair (starboard).
-              { atTick: 6, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
+              { atTick: 11, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:1' },
-              { atTick: 14, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
+              { atTick: 15, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'pincer_right_to_left', formationId: 1, formationBonusDrop: 'medal_cache' },
               // Red Blimp #3 -> guaranteed Power pickup.
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 50, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'flank_entry_left', coopOnly: true },
@@ -459,14 +459,14 @@ export const SECTOR_8: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
+                { atTick: 11, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:0' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 6, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
+                { atTick: 11, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 10,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:1' },
               ],
             },
@@ -480,12 +480,12 @@ export const SECTOR_8: SectorDef = {
             weight: 1,
             events: [
               // Trench launch pair (port).
-              { atTick: 6, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
+              { atTick: 11, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:0' },
-              { atTick: 14, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
+              { atTick: 15, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'uturn_left_high', formationId: 1, formationBonusDrop: 'medal_cache' },
               // Red Blimp #4 -> guaranteed Power pickup before the Eye.
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 50, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'dive_hook_right', coopOnly: true },
@@ -495,12 +495,12 @@ export const SECTOR_8: SectorDef = {
             weight: 1,
             events: [
               // Trench launch pair (starboard).
-              { atTick: 6, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
+              { atTick: 11, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 10,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'custom:1' },
-              { atTick: 14, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
+              { atTick: 15, enemyId: 'enemy_storm_skiff', count: 4, spacingTicks: 10,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'uturn_right_high', formationId: 1, formationBonusDrop: 'medal_cache' },
               // Red Blimp #4 -> guaranteed Power pickup before the Eye.
-              { atTick: 30, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 50, enemyId: 'enemy_storm_skiff', count: 2, spacingTicks: 18,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'dive_hook_left', coopOnly: true },
@@ -520,7 +520,7 @@ export const SECTOR_8: SectorDef = {
       events: [
         // Dead calm: nothing flies. Abyssal Subs stalk the glassy channel as wakes and sonar pings, breaching
         // one by one ahead of the carrier.
-        { atTick: 15, enemyId: 'enemy_abyssal_sub', count: 1, spacingTicks: 0,
+        { atTick: 27, enemyId: 'enemy_abyssal_sub', count: 1, spacingTicks: 0,
           xFracBps: 4_400, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },
         { atTick: 48, enemyId: 'enemy_abyssal_sub', count: 1, spacingTicks: 0,
           xFracBps: 5_600, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sea_drift' },

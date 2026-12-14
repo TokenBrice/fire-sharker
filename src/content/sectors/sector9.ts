@@ -193,7 +193,7 @@ export const SECTOR_9: SectorDef = {
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         // The perimeter opens on a sweeping lens: dodge the cone or pop the tower.
-        tower(18, DECK_ML_BPS),
+        tower(26, DECK_ML_BPS),
         hounds(32, 2, 'custom:7'),
         mirrorWave(61, 3, 'sweep_right_wave', 1),
         tower(85, DECK_MR_BPS),
@@ -237,14 +237,14 @@ export const SECTOR_9: SectorDef = {
       1,
       [
         [
-          either(escortPack(6, 3, 's_curve_right'), coopMirrors(30, 'pincer_right_to_left')),
-          either(droneWave(6, 1, 0, 'sweep_right_low'), escortPack(22, 2, 'dive_hook_left')),
+          either(escortPack(15, 3, 's_curve_right'), coopMirrors(30, 'pincer_right_to_left')),
+          either(droneWave(19, 1, 0, 'sweep_right_low'), escortPack(22, 2, 'dive_hook_left')),
         ],
       ],
       [
         // Red Blimp #2 -> guaranteed Power pickup.
-        either(blimp(30, 3_000), escortPack(14, 2, 'uturn_right_high'), droneWave(22, 1, 0, 's_curve_right')),
-        either(blimp(30, 7_000), escortPack(14, 2, 'uturn_left_high'), droneWave(22, 1, 0, 'uturn_left_high')),
+        either(blimp(53, 3_000), escortPack(15, 2, 'uturn_right_high'), droneWave(22, 1, 0, 's_curve_right')),
+        either(blimp(53, 7_000), escortPack(15, 2, 'uturn_left_high'), droneWave(22, 1, 0, 'uturn_left_high')),
       ],
     ),
     /* ---- seg2: Act 2 — Blast-Door Conduit Trench (900t) ---- */
@@ -259,7 +259,7 @@ export const SECTOR_9: SectorDef = {
       events: [
         // A hound sprint (zero spawn lead-in) meets the seam the moment the transit hands over.
         hounds(2, 2, 'custom:10'),
-        mortar(18, RAIL_LEFT_BPS),
+        mortar(29, RAIL_LEFT_BPS),
         tower(59, DECK_ML_BPS),
         mirrorWave(81, 2, 's_curve_right'),
         droneWave(124, 1, 0, 'pincer_dive_left'),
@@ -309,14 +309,14 @@ export const SECTOR_9: SectorDef = {
       3,
       [
         [
-          either(escortPack(6, 3, 'uturn_right_high'), droneWave(24, 1, 0, 's_curve_right', { minThreatRank: 2 })),
-          either(escortPack(6, 2, 'sweep_left_wave'), droneWave(22, 1, 0, 'pincer_dive_right')),
+          either(escortPack(15, 3, 'uturn_right_high'), droneWave(24, 1, 0, 's_curve_right', { minThreatRank: 2 })),
+          either(escortPack(15, 2, 'sweep_left_wave'), droneWave(22, 1, 0, 'pincer_dive_right')),
         ],
       ],
       [
         // Red Blimp #3 -> guaranteed Power pickup.
-        either(blimp(30, 3_000), escortPack(14, 2, 'uturn_left_high'), droneWave(22, 1, 0, 's_curve_left')),
-        either(blimp(30, 7_000), droneWave(6, 1, 0, 'sweep_right_low'), escortPack(20, 2, 's_curve_left')),
+        either(blimp(53, 3_000), escortPack(15, 2, 'uturn_left_high'), droneWave(22, 1, 0, 's_curve_left')),
+        either(blimp(53, 7_000), droneWave(19, 1, 0, 'sweep_right_low'), escortPack(20, 2, 's_curve_left')),
       ],
     ),
     /* ---- seg4: Act 2 — Trench Siege (780t) ---- */
@@ -328,8 +328,8 @@ export const SECTOR_9: SectorDef = {
       events: [
         // A hound sprint meets the seam, then twin rail artillery opens the siege.
         hounds(2, 2, 'custom:9'),
-        mortar(19, RAIL_LEFT_BPS),
-        mortar(19, RAIL_RIGHT_BPS),
+        mortar(29, RAIL_LEFT_BPS),
+        mortar(29, RAIL_RIGHT_BPS),
         tower(29, DECK_ML_BPS),
         // Aegis projector: 65% DR on its 2 nearest defenders — break the dish first.
         spawn(60, 'enemy_bastion_aegis_projector', 1, 0, PROJ_L_BPS, 'scroll_ground'),
@@ -376,14 +376,14 @@ export const SECTOR_9: SectorDef = {
       5,
       [
         [
-          either(droneWave(6, 2, 10, 'pincer_dive_right')),
-          either(escortPack(6, 3, 'sweep_right_low')),
+          either(droneWave(20, 2, 10, 'pincer_dive_right')),
+          either(escortPack(15, 3, 'sweep_right_low')),
         ],
       ],
       [
         // Red Blimp #4 -> guaranteed Power pickup before the Ironwake convoy.
-        either(blimp(30, 5_000), escortPack(14, 2, 'uturn_right_high'), droneWave(22, 1, 0, 's_curve_right')),
-        either(blimp(30, 5_000), droneWave(6, 1, 0, 'sweep_right_low'), escortPack(20, 2, 's_curve_left')),
+        either(blimp(53, 5_000), escortPack(15, 2, 'uturn_right_high'), droneWave(22, 1, 0, 's_curve_right')),
+        either(blimp(53, 5_000), droneWave(19, 1, 0, 'sweep_right_low'), escortPack(20, 2, 's_curve_left')),
       ],
     ),
     /* ---- seg6: Act 3 — Ironwake Convoy & Monolith Fortress Approach (810t, breather tail) ---- */

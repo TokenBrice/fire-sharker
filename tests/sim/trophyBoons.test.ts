@@ -425,6 +425,9 @@ describe('Full Dismantle grant (upgradeMask bits 9..14)', () => {
     const world = makeWorld();
     spawnBoss(world, COLOSSUS, REGISTRY);
     world.boss.entryRemainingTicks = 0;
+    // Unfold Phase 2 rear tender turrets so all 4 hardpoints are live, then leave 1 standing (3 of 4 broken).
+    coreSlot(world).hpSub = Math.floor(coreSlot(world).maxHpSub * 0.5);
+    stepBossAI(world, REGISTRY);
     for (const t of turretSlots(world).slice(1)) t.hpSub = 0;
     coreSlot(world).hpSub = 0;
     damagePass(world);

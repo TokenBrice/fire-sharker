@@ -90,10 +90,22 @@ const LIVE_BOSS_WALL_MAX_TICKS = 4_320;
  * chaotic in boss HP: 5_675 t for Lancer at a lower 17_600 bps probe), so C10 gets its own `6_600 t` (110 s) live ceiling
  * (wall `6_720 t`), inside its 7_200 t timeout (v0.9 g1, was 10_800 t); every other cell keeps the v0.7 `[900, 4_200] t`.
  */
+const S10_FINALE_LIVE_MAX_TICKS = 5_400;
+const S10_FINALE_WALL_MAX_TICKS = 5_520;
 const C10_FINALE_LIVE_MAX_TICKS = 6_600;
 const C10_FINALE_WALL_MAX_TICKS = 6_720;
-const liveMaxFor = (sectorId: CampaignSectorId): number => (sectorId === 'classic_s10' ? C10_FINALE_LIVE_MAX_TICKS : LIVE_BOSS_MAX_TICKS);
-const wallMaxFor = (sectorId: CampaignSectorId): number => (sectorId === 'classic_s10' ? C10_FINALE_WALL_MAX_TICKS : LIVE_BOSS_WALL_MAX_TICKS);
+const liveMaxFor = (sectorId: CampaignSectorId): number =>
+  sectorId === 'classic_s10'
+    ? C10_FINALE_LIVE_MAX_TICKS
+    : sectorId === 'sec_10_apex_overlord'
+      ? S10_FINALE_LIVE_MAX_TICKS
+      : LIVE_BOSS_MAX_TICKS;
+const wallMaxFor = (sectorId: CampaignSectorId): number =>
+  sectorId === 'classic_s10'
+    ? C10_FINALE_WALL_MAX_TICKS
+    : sectorId === 'sec_10_apex_overlord'
+      ? S10_FINALE_WALL_MAX_TICKS
+      : LIVE_BOSS_WALL_MAX_TICKS;
 const LIVE_SEED = 0x4d_2026;
 /** `BOSS_ENTRY_TICKS` (120) + `SECTOR_CLEAR_GRACE_TICKS` (180) − 1: encounter telemetry minus the engaged fight. */
 const ENCOUNTER_OVERHEAD_TICKS = 299;
@@ -226,8 +238,13 @@ describe('v0.7 Phase 4D — 95-cell Live Solo T0 Bot Gate (5 planes × Core S1�
           expect(cell.bossTicks, `${label} wall-clock cap`).toBeLessThanOrEqual(wallMaxFor(sectorId));
           expect(cell.fightTicks, `${label} engaged fight`).toBeGreaterThan(0);
           // v0.8 D6: the boss-death freeze (8 t) always lands inside the window; part breaks / bombs add more.
+          // Multi-form bosses (e.g. 3-form S10 Crimson Sovereign) also return 1 tick early on each intermediate form swap.
+          const bossId = resolveSectorDef(CONTENT_REGISTRY, sectorId).bossId!;
+          const formCount = Math.max(1, CONTENT_REGISTRY.bosses[bossId].forms?.length ?? 1);
           expect(cell.hitStopTicks, `${label} boss-death hit-stop`).toBeGreaterThanOrEqual(BOSS_DEATH_HITSTOP_TICKS);
-          expect(cell.bossTicks - cell.fightTicks - cell.hitStopTicks, `${label} entry + clear grace`).toBe(ENCOUNTER_OVERHEAD_TICKS);
+          expect(cell.bossTicks - cell.fightTicks - cell.hitStopTicks, `${label} entry + clear grace`).toBe(
+            ENCOUNTER_OVERHEAD_TICKS + (formCount - 1),
+          );
         }
       });
     }
@@ -238,10 +255,14 @@ describe('v0.7 Phase 4D — 95-cell Live Solo T0 Bot Gate (5 planes × Core S1�
     expect(liveSummary.filter((c) => c.timedOut)).toHaveLength(0);
     const liveTicks = liveSummary.map((c) => c.bossTicks - c.hitStopTicks);
     expect(Math.min(...liveTicks)).toBeGreaterThanOrEqual(LIVE_BOSS_MIN_TICKS);
-    const nonFinale = liveSummary.filter((c) => c.sectorId !== 'classic_s10');
-    expect(nonFinale).toHaveLength(90);
+    const nonFinale = liveSummary.filter((c) => c.sectorId !== 'classic_s10' && c.sectorId !== 'sec_10_apex_overlord');
+    expect(nonFinale).toHaveLength(85);
     expect(Math.max(...nonFinale.map((c) => c.bossTicks - c.hitStopTicks))).toBeLessThanOrEqual(LIVE_BOSS_MAX_TICKS);
     expect(Math.max(...nonFinale.map((c) => c.bossTicks))).toBeLessThanOrEqual(LIVE_BOSS_WALL_MAX_TICKS);
+    const s10Finale = liveSummary.filter((c) => c.sectorId === 'sec_10_apex_overlord');
+    expect(s10Finale).toHaveLength(5);
+    expect(Math.max(...s10Finale.map((c) => c.bossTicks - c.hitStopTicks))).toBeLessThanOrEqual(S10_FINALE_LIVE_MAX_TICKS);
+    expect(Math.max(...s10Finale.map((c) => c.bossTicks))).toBeLessThanOrEqual(S10_FINALE_WALL_MAX_TICKS);
     expect(Math.max(...liveTicks)).toBeLessThanOrEqual(C10_FINALE_LIVE_MAX_TICKS);
     expect(Math.max(...liveSummary.map((c) => c.bossTicks))).toBeLessThanOrEqual(C10_FINALE_WALL_MAX_TICKS);
   });

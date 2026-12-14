@@ -849,7 +849,8 @@ describe('v0.7 co-op edge — Point-Defense Drone interceptor purity', () => {
     const world = makeWorld();
     spawnBoss(world, 'boss_s1_colossus', REGISTRY);
     const parts = world.pools.enemies.filter((e) => e.active && e.bossPartId !== null);
-    expect(parts).toHaveLength(5);
+    // Core + 2 Phase-0 front plows (rear tender turrets unfold at Phase 2).
+    expect(parts).toHaveLength(3);
     const core = parts.find((e) => e.uid === world.boss.coreUid)!;
     const turret = parts.find((e) => e.uid !== world.boss.coreUid)!;
     const dummy = spawnDummy(world, core.x - p1(world).x + 256, core.y - p1(world).y, 'ground', 500_000);

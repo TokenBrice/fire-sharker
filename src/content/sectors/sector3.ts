@@ -55,7 +55,7 @@ export const SECTOR_3: SectorDef = {
       durationTicks: 750,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 42, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
+        { atTick: 45, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
           xFracBps: RAIL_LEFT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
         { atTick: 83, enemyId: 'enemy_rail_flak_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_LEFT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
@@ -119,16 +119,16 @@ export const SECTOR_3: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 12,
+                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 12,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_wave' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 9, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
+                { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_low' },
-                { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
+                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_right_to_left' },
               ],
             },
@@ -142,9 +142,9 @@ export const SECTOR_3: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #2 -> guaranteed Power pickup.
-              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
+              { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 14,
                 xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_left_to_right' },
               { atTick: 48, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S3_HP,
@@ -154,11 +154,11 @@ export const SECTOR_3: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 9, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
+              { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-              { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
+              { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_wave' },
               { atTick: 40, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
@@ -180,7 +180,7 @@ export const SECTOR_3: SectorDef = {
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
         // Armored Supply Locomotive on center track -> Medal Cache (exempt from HP scale).
-        { atTick: 42, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
+        { atTick: 45, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
           xFracBps: RAIL_CENTER_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: 10_000,
           path: 'rail', guaranteedDrop: 'medal_cache' },
         { atTick: 83, enemyId: 'enemy_rail_flak_car', count: 1, spacingTicks: 0,
@@ -240,7 +240,7 @@ export const SECTOR_3: SectorDef = {
               weight: 1,
               events: [
                 // Forge Rearguard: rear-climb ambush in a 12t train (Squadron-Wipe #4).
-                { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
+                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 5, spacingTicks: 12,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
                   path: 'spline', splineId: 'rear_climb_right', formationId: 4, formationBonusDrop: 'medal_cache' },
               ],
@@ -248,9 +248,9 @@ export const SECTOR_3: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 9, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 30,
+                { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 2, spacingTicks: 30,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-                { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 14,
+                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 14,
                   xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_left_to_right' },
               ],
             },
@@ -264,11 +264,11 @@ export const SECTOR_3: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #3 -> guaranteed Power pickup.
-              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 3_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 9, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
+              { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-              { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
+              { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
                 xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_wave' },
               { atTick: 45, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 20,
                 xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S3_HP,
@@ -281,9 +281,9 @@ export const SECTOR_3: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 12,
+              { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 12,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_wave' },
               { atTick: 40, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
@@ -304,7 +304,7 @@ export const SECTOR_3: SectorDef = {
       durationTicks: 780,
       scrollSpeedFx: SCROLL_BASE_FX,
       events: [
-        { atTick: 42, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
+        { atTick: 45, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
           xFracBps: RAIL_RIGHT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
           path: 'rail', guaranteedDrop: 'medal_cache' },
         { atTick: 84, enemyId: 'enemy_rail_flak_car', count: 1, spacingTicks: 0,
@@ -369,16 +369,16 @@ export const SECTOR_3: SectorDef = {
             {
               weight: 1,
               events: [
-                { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 12,
+                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 4, spacingTicks: 12,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_wave' },
               ],
             },
             {
               weight: 1,
               events: [
-                { atTick: 9, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
+                { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-                { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
+                { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
                   xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_right_to_left' },
               ],
             },
@@ -392,11 +392,11 @@ export const SECTOR_3: SectorDef = {
             weight: 1,
             events: [
               // Red Blimp #4 -> guaranteed Power pickup before Rail-Fortress.
-              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 9, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
+              { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-              { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
+              { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_left_wave' },
               { atTick: 40, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP,
@@ -409,11 +409,11 @@ export const SECTOR_3: SectorDef = {
           {
             weight: 1,
             events: [
-              { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
+              { atTick: 53, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 5_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
-              { atTick: 9, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
+              { atTick: 24, enemyId: 'enemy_slag_minelayer', count: 1, spacingTicks: 0,
                 xFracBps: -1, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'sweep_right_low' },
-              { atTick: 9, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
+              { atTick: 13, enemyId: 'enemy_foundry_interceptor', count: 3, spacingTicks: 12,
                 xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'spline', splineId: 'pincer_right_to_left' },
               { atTick: 55, enemyId: 'enemy_foundry_interceptor', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S3_HP,
@@ -432,7 +432,7 @@ export const SECTOR_3: SectorDef = {
       scrollSpeedFx: SCROLL_BASE_FX,
       isBreatherTail: true,
       events: [
-        { atTick: 42, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
+        { atTick: 45, enemyId: 'enemy_rail_locomotive', count: 1, spacingTicks: 0,
           xFracBps: RAIL_CENTER_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },
         { atTick: 69, enemyId: 'enemy_rail_cannon_car', count: 1, spacingTicks: 0,
           xFracBps: RAIL_LEFT_BPS, xStepBps: 0, entryOffsetFx: 0, hpScaleBps: S3_HP, path: 'rail' },

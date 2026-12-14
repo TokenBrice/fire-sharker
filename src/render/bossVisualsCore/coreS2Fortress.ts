@@ -441,6 +441,8 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
     for (let i = 0; i < TURRETS.length; i++) {
       const [id, x, y] = TURRETS[i]!;
       if (!s.partAlive(id)) {
+        // Aft broadside batteries (`turret_rl`/`turret_rr`, i >= 2) are staged to Phase 2 (`activeFromPhase: 1`); never burn while dormant!
+        if (i >= 2 && s.phaseIndex < 1) continue;
         const last = s.lastPartOffset?.(id);
         const px = last ? last[0] : rx(x, y);
         const py = last ? last[1] : ry(x, y);
@@ -485,6 +487,8 @@ export function v8CoreS2Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
     for (let i = 0; i < V8_CS2_BATTERIES.length; i++) {
       const [id, x, y] = V8_CS2_BATTERIES[i]!;
       if (!s.partAlive(id)) {
+        // Stern catapults (`aa_l`/`aa_r`) are staged to Phase 3 (`activeFromPhase: 2`); never emit destroyed soot while dormant!
+        if (s.phaseIndex < 2) continue;
         const last = s.lastPartOffset?.(id);
         const bx = last ? last[0] : rx(x, y);
         const by = last ? last[1] : ry(x, y);

@@ -457,6 +457,9 @@ export function v8CoreS3Overlay(s: Readonly<BossOverlayState>, out: BossOverlayS
         continue;
       }
 
+      // Slag wagon (`fr`, i === 1) and railgun car (`rl`, i === 2) are staged to Phase 2 (`activeFromPhase: 1`); never burn while dormant!
+      if ((i === 1 || i === 2) && s.phaseIndex < 1) continue;
+
       // Broken / derailed rail car: dramatic smoking derailed coupler wreckage at `lastPartOffset(id)`!
       const last = s.lastPartOffset?.(id);
       const wx = last ? last[0] : defX;

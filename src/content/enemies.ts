@@ -497,8 +497,8 @@ const BASE_ENEMIES: Readonly<Record<EnemyId, EnemyDef>> = {
     hitboxRadiusFx: 2_816, moveSpeedFx: 480, contactDamageSub: 150, bonusScore: 1,
     capacitorValue: 12_000, score: 600, explosionSize: 'medium', tags: ['aerial'],
     attacks: [
-      { pattern: 'aimed', cooldownTicks: 105, firstShotDelayTicks: 35, rangeFx: 76_800,
-        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+      { pattern: 'aimed', cooldownTicks: 135, firstShotDelayTicks: 42, rangeFx: 76_800,
+        bulletShape: 'needle', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
         bulletCount: 3, spreadAng: 44, bulletRadiusFx: 384, grazeEligible: true },
     ],
   },

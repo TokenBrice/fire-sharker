@@ -760,8 +760,8 @@ describe('WT1B — PixiRenderer Foundations, L3_AirBoss Ordering, 5-Step Teardow
       priv.contactShadowPool.end();
 
       // Live Otakebi MUST render ONLY into L3_AirBoss (airBossPool) and NEVER ground bossPool!
-      // 2 cruise flames + 2 swept wings (overlay) + 1 hull + 4 live wing batteries + 1 locked core = 10 visible sprites (Ph2 pylons dormant!)
-      expect(priv.airBossPool.used).toBe(10);
+      // 2 cruise flames + 2 swept wings + 2 wing-clamp overlays (Boss Rig v2) + 1 hull + 4 live wing batteries + 1 locked core = 12 visible sprites
+      expect(priv.airBossPool.used).toBe(12);
       expect(priv.bossPool.used).toBe(0);
       // Casts airborne flight shadow silhouettes (hull + 2 wings) onto L2b_AirShadows, 0 onto ground contactShadowPool
       expect(priv.airShadowPool.used).toBe(3);

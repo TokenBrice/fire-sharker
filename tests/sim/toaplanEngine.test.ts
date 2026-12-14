@@ -1838,6 +1838,22 @@ const CLASSIC_AUTHENTIC_REGISTRY = buildRegistry({
 
 function defeatActiveBoss(world: WorldState, registry: ContentRegistry): void {
   world.boss.entryRemainingTicks = 0;
+  // Stage through any `activeFromPhase > phaseIndex` parts so Full Dismantle resolves cleanly.
+  const bossDef = world.boss.bossId !== null ? registry.bosses[world.boss.bossId] : undefined;
+  const maxStagedPhase = bossDef
+    ? bossDef.parts.reduce((m, p) => Math.max(m, p.activeFromPhase ?? 0), 0)
+    : 0;
+  if (world.boss.phaseIndex < maxStagedPhase && bossDef !== undefined) {
+    const nextPhase = bossDef.phases[maxStagedPhase];
+    const targetBps = nextPhase !== undefined ? Math.max(100, nextPhase.hpThresholdBps - 500) : 5_000;
+    for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
+      const slot = world.pools.enemies[i]!;
+      if (!slot.active || slot.bossPartId === null) continue;
+      if (slot.uid === world.boss.coreUid) slot.hpSub = Math.floor((slot.maxHpSub * targetBps) / 10_000);
+      else slot.hpSub = 0;
+    }
+    stepWorld(world, 0, 0, registry);
+  }
   for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
     const slot = world.pools.enemies[i]!;
     if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;

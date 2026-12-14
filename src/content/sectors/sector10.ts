@@ -414,14 +414,14 @@ export const SECTOR_10: SectorDef = {
       1,
       [
         [
-          either(guards(6, 4, 'custom:0', { xStepBps: 2_048 }), pods(36, 2, 'custom:1')),
-          either(guards(6, 4, 'custom:1', { xStepBps: -2_048 }), relayGate(10, 2_600, 4_800), pods(36, 2, 'custom:1')),
+          either(guards(8, 4, 'custom:0', { xStepBps: 2_048 }), pods(36, 2, 'custom:1')),
+          either(guards(8, 4, 'custom:1', { xStepBps: -2_048 }), relayGate(15, 2_600, 4_800), pods(36, 2, 'custom:1')),
         ],
       ],
       [
         // Red Blimp #2 -> guaranteed Power pickup.
-        either(blimp(30, 3_000), guards(6, 4, 'custom:3', { xStepBps: 2_048 }), relayGate(24, 2_600, 4_800)),
-        either(blimp(30, 7_000), pods(6, 2, 'custom:1'), relayGate(36, 2_600, 4_800), guards(50, 3, 'custom:0')),
+        either(blimp(53, 3_000), guards(8, 4, 'custom:3', { xStepBps: 2_048 }), relayGate(24, 2_600, 4_800)),
+        either(blimp(53, 7_000), pods(11, 2, 'custom:1'), relayGate(36, 2_600, 4_800), guards(50, 3, 'custom:0')),
       ],
     ),
 
@@ -466,14 +466,14 @@ export const SECTOR_10: SectorDef = {
       3,
       [
         [
-          either(pods(6, 2, 'custom:0'), relayGate(30, 2_600, 4_800)),
-          either(guards(6, 4, 'custom:1', { xStepBps: -2_048 }), relayGate(40, 2_600, 4_800), pods(60, 2, 'custom:1')),
+          either(pods(11, 2, 'custom:0'), relayGate(30, 2_600, 4_800)),
+          either(guards(8, 4, 'custom:1', { xStepBps: -2_048 }), relayGate(40, 2_600, 4_800), pods(60, 2, 'custom:1')),
         ],
       ],
       [
         // Red Blimp #3 -> guaranteed Power pickup.
-        either(blimp(30, 3_000), guards(6, 4, 'custom:1', { xStepBps: -2_048 }), relayGate(40, 2_600, 4_800)),
-        either(blimp(30, 7_000), pods(6, 2, 'custom:1'), ...wardenWing(40, 5_000), relayGate(60, 2_600, 4_800)),
+        either(blimp(53, 3_000), guards(8, 4, 'custom:1', { xStepBps: -2_048 }), relayGate(40, 2_600, 4_800)),
+        either(blimp(53, 7_000), pods(11, 2, 'custom:1'), ...wardenWing(40, 5_000), relayGate(60, 2_600, 4_800)),
       ],
     ),
 
@@ -485,7 +485,7 @@ export const SECTOR_10: SectorDef = {
       scrollSpeedFx: SCROLL_BASE_FX,
       hazardEvents: DECK_GUSTS_SEG4,
       events: [
-        guards(7, 3, 'custom:3'),
+        guards(8, 3, 'custom:3'),
         ...wardenWing(40, 6_200),
         guards(77, 5, 'custom:1', { formationId: 1, formationBonusDrop: 'medal_cache' }),
         supercannon(113, 2_600),
@@ -538,7 +538,7 @@ export const SECTOR_10: SectorDef = {
       // T5 fairness: no Threat-gated reinforcement inside the lethal 240 -> 120 px conduit (D-082) and the exhaust
       // vents flush on a 360 t clock, so a Spread or Seeker pilot at Threat 5 keeps a real lane through the trench.
       events: [
-        trenchGuards(7, 5, 'custom:12', 444),
+        trenchGuards(8, 5, 'custom:12', 444),
         relayTrail(56, 'custom:7', 40),
         trenchGuards(104, 4, 'custom:2', 296),
         trenchPods(152, 3, 'custom:12', 296),

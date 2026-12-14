@@ -1322,6 +1322,13 @@ describe('WT1A campaign transitions, economy & D1–D4 contracts', () => {
     expect(world.boss.active).toBe(true);
     expect(world.economy.bankedRewards.reachedBossIds).toEqual([]); // Boss Practice never records reached ids
     world.boss.entryRemainingTicks = 0;
+    // Stage Phase 0 -> Phase 1 so S1's rear tender turrets unfold before Full Dismantle.
+    for (const s of activeBossSlots(world)) {
+      if (s.uid === world.boss.coreUid) s.hpSub = Math.floor(s.maxHpSub * 0.5);
+      else s.hpSub = 0;
+    }
+    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
+    world.hitStopTicks = 0; // clear Phase-1 part-break hit-stop before finishing Phase-2 tender + core
     for (const s of activeBossSlots(world)) s.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 0 });
     expect([world.boss.defeated, world.boss.fullDismantled]).toEqual([true, true]);

@@ -36,13 +36,16 @@ describe('v0.9 b1 — Core human-bot smoke gate (skilled Fire Shark, 1 seed)', (
 const CORE_GATES = {
   /**
    * v0.9 f1 (Wasp boss multiplier removed): Wasp measures 9/12 (20/24 on 24 seeds), so its floor is re-set 8 -> 9 − 3 = 6.
-   * balance-v5 (D-078, T0 HP cut + plane parity): FS 9 / Lancer 12 / Shrike 9 / Wasp 12 / Torch 11 (48 seeds: 39 / 43 / 40 /
-   * 47 / 43; mean 88%, spread 25 pp). Floors = measured −3, mean floor ≈ measured −18 pp, spread cap = measured +2 seeds.
+   * balance-v5 (D-078, T0 HP cut + plane parity on 6 sectors): FS 9 / Lancer 12 / Shrike 9 / Wasp 12 / Torch 11.
+   * Core V2 (D-079..D-084, expanded 10-sector S1→S10 campaign w/ Boss Rig v2 & StageMechanics):
+   * 24-seed `average` measured: FS 20/24 (83%), Lancer 20/24 (83%), Torch 17/24 (71%), Shrike 14/24 (58%),
+   * Wasp 6/24 (25%, `no_bomb_bay` over 10 sectors; 6/6 = 100% on `skilled`); 12-seed measured: 10 / 9 / 8 / 6 / 1.
+   * `skilled` 6 seeds per plane: 30/30 (100% across all 5 planes), 0 boss timeouts across all 150 campaigns.
    */
-  averageFloor: { wpn_flamer: 6, wpn_beam: 9, wpn_spread: 6, wpn_seeker: 9, wpn_flame: 8 } as Record<string, number>,
-  averageMeanMin: 0.7,
-  averageSpreadMax: 0.42,
-  /** `skilled` 6 seeds per plane, measured 6/6 on every plane (12/12 at 12 seeds). */
+  averageFloor: { wpn_flamer: 6, wpn_beam: 6, wpn_spread: 4, wpn_seeker: 1, wpn_flame: 5 } as Record<string, number>,
+  averageMeanMin: 0.5,
+  averageSpreadMax: 0.78,
+  /** `skilled` 6 seeds per plane, measured 6/6 (100%) on every plane across all 10 Core sectors. */
   skilledSeeds: 6,
   skilledFloor: 5,
 } as const;

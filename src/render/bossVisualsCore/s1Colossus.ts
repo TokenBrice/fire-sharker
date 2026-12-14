@@ -545,6 +545,8 @@ export function v8S1Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       else puffs(out, 'v8b_s1_smoke', x, y - 2, t, 2, 6, 40 + i, 'over', 0.55, 0.35, 0.12);
     }
     for (let i = 0; i < V8_S1_TURRETS.length; i++) {
+      // Rear ammo tender parts (`turret_rl`/`turret_rr`, i >= 2) are staged to Phase 2 (`activeFromPhase: 1`); never burn while dormant!
+      if (i >= 2 && s.phaseIndex < 1) continue;
       const partId = V8_S1_TURRETS[i]!;
       if (s.partAlive(partId)) continue;
       const last = s.lastPartOffset?.(partId);

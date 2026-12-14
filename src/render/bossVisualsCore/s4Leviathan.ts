@@ -278,7 +278,11 @@ function emitHarpoonTetherGlow(
 /** Per-hull damage tier from that hull's own parts: a turret lost (1), both (2), its core under 40% (3). */
 function hullTier(s: Readonly<BossOverlayState>, h: (typeof V8_S4_HULLS)[number]): number {
   let lost = 0;
-  for (const id of h.turrets) if (!s.partAlive(id)) lost++;
+  for (let j = 0; j < h.turrets.length; j++) {
+    // Rear turret (`rl`/`rr`, j === 1) is staged to Phase 2 (`activeFromPhase: 1`); never count as lost while dormant!
+    if (j === 1 && s.phaseIndex < 1) continue;
+    if (!s.partAlive(h.turrets[j]!)) lost++;
+  }
   const core = s.partInfo?.(h.core);
   if (core && core.hpFrac < 0.4) return 3;
   if (!s.partInfo && s.scarTier >= 3 && lost >= 2) return 3;
@@ -441,6 +445,8 @@ export function v8S4Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     if (!alive[i] || (i === 0 && hammerSubmerged)) continue;
     const [ox, oy] = hullOffsets[i]!;
     for (let j = 0; j < 2; j++) {
+      // Rear turret (`rl`/`rr`, j === 1) is staged to Phase 2 (`activeFromPhase: 1`); never draw wrecked socket while dormant!
+      if (j === 1 && s.phaseIndex < 1) continue;
       if (!s.partAlive(h.turrets[j]!)) {
         pushSprite(out, `v8b_s4_turret_wreck_${j}`, ox + h.s * 46, oy + (j === 0 ? 18 : -18), 'over');
       }

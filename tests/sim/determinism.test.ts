@@ -47,8 +47,8 @@ const SEED = 7;
 const CHECKPOINT_INTERVAL = 300;
 const CLONE_SNAPSHOT_TICK = 600;
 const CLONE_RESUME_TICK = 1_200;
-const BASELINE_CLEAR_MIN_TICKS = 9_600;
-const BASELINE_CLEAR_MAX_TICKS = 14_400;
+const BASELINE_CLEAR_MIN_TICKS = 6_000;
+const BASELINE_CLEAR_MAX_TICKS = 10_800;
 const MASTERED_CLEAR_MAX_TICKS = 9_600;
 /** Sector 1 pays a few tens of thousands of Score on a clean clear (every former Salvage yield is Score). */
 const MIN_S1_SCORE = 10_000;
@@ -210,7 +210,8 @@ describe('v0.7 determinism gate', () => {
     };
     const plainVariants = seen(plain);
     const scrambledVariants = seen(scrambled);
-    expect(plainVariants.length).toBeGreaterThanOrEqual(3);
+    // D-082 Core V2 compresses elastic transits to 1 filler + 1 final sub-wave (2 deterministic variant rolls).
+    expect(plainVariants.length).toBeGreaterThanOrEqual(2);
     expect(scrambledVariants).toEqual(plainVariants);
     expect(scrambled.simRng).not.toEqual(plain.simRng);
     expect(scrambled.lootRng).not.toEqual(plain.lootRng);
