@@ -282,7 +282,7 @@ export const BOSS_S3_RAIL_FORTRESS: BossDef = {
     // and, from Phase 2, the port coupler arc to the railgun car.
     {
       id: FL, role: 'turret', armorGroup: 0, activeFromPhase: 0, maxHpSub: 150_000, armorBps: 0,
-      hitboxRadiusFx: 3_072, offsetXFx: 9_728, offsetYFx: 6_144, contactDamageSub: 200,
+      hitboxRadiusFx: 3_072, offsetXFx: -7_168, offsetYFx: 5_120, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000, blocksShots: true,
       pose: {
         kind: 'track_path', offsetXFx: 0, offsetYFx: 0,
@@ -297,7 +297,7 @@ export const BOSS_S3_RAIL_FORTRESS: BossDef = {
     // the caboose and couples the railgun car behind it through the junction arc.
     {
       id: FR, role: 'turret', armorGroup: 0, activeFromPhase: 1, maxHpSub: 150_000, armorBps: 0,
-      hitboxRadiusFx: 3_072, offsetXFx: -5_376, offsetYFx: 17_152, contactDamageSub: 200,
+      hitboxRadiusFx: 3_072, offsetXFx: 7_168, offsetYFx: 5_120, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000,
       pose: {
         kind: 'track_path', offsetXFx: 0, offsetYFx: 0,
@@ -315,7 +315,7 @@ export const BOSS_S3_RAIL_FORTRESS: BossDef = {
     // Full Dismantle. Both cars are live together for the whole of Phase 2, so the runaway can never be skipped.
     {
       id: RL, role: 'turret', armorGroup: 0, activeFromPhase: 1, maxHpSub: 120_000, armorBps: 0,
-      hitboxRadiusFx: 3_072, offsetXFx: 6_912, offsetYFx: 7_936, contactDamageSub: 200,
+      hitboxRadiusFx: 3_072, offsetXFx: -7_168, offsetYFx: -5_120, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000,
       pose: {
         kind: 'track_path', offsetXFx: 0, offsetYFx: 0,
@@ -331,7 +331,7 @@ export const BOSS_S3_RAIL_FORTRESS: BossDef = {
     // powers the rear interceptor launches.
     {
       id: RR, role: 'turret', armorGroup: 0, activeFromPhase: 0, maxHpSub: 120_000, armorBps: 0,
-      hitboxRadiusFx: 3_072, offsetXFx: 10_496, offsetYFx: 12_800, contactDamageSub: 200,
+      hitboxRadiusFx: 3_072, offsetXFx: 7_168, offsetYFx: -5_120, contactDamageSub: 200,
       scoreReward: 2, capacitorValue: 32_000,
       pose: {
         kind: 'track_path', offsetXFx: 0, offsetYFx: 0,

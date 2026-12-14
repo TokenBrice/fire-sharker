@@ -392,9 +392,9 @@ export const BOSS_S5_CRYO_CARRIER: BossDef = {
     // CRYO-PUMP (left wing, armorGroup 1, live from Phase 1): owns `regrow` for all three frost mirrors — the
     // softest hardpoint, so snipe it first.
     wingPylon(PUMP_ID, -1, 1, 0, PUMP_HP_SUB, [PUMP_VENT]),
-    // BLIZZARD TURBINE (right wing, armorGroup 0, live from Phase 2): spawns with the Cryo Gale, guards the reactor
-    // with the ring and powers the cryo-mine drone launches (`CRYO_MINE_LAUNCH`).
-    wingPylon(TURBINE_ID, 1, 0, 1, TURBINE_HP_SUB, [TURBINE_BURST]),
+    // BLIZZARD TURBINE (right wing, armorGroup 1, live from Phase 2): spawns LIVE with the Cryo Gale and powers the
+    // cryo-mine drone launches (`CRYO_MINE_LAUNCH`) + gale tether without re-armoring the core x4 (keeps T0 TTK ~37 s).
+    wingPylon(TURBINE_ID, 1, 1, 1, TURBINE_HP_SUB, [TURBINE_BURST]),
     CORE,
   ],
   phases: [

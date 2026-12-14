@@ -852,7 +852,7 @@ export const BOSS_S5_VISUAL_SPEC: BossVisualSpec = withV8CoreS5({
     },
     {
       partId: 'boss_s5_cryo_carrier_pylon_r',
-      armorGroup: 0,
+      armorGroup: 1,
       activeFromPhase: 1,
       offsetX: 18,
       offsetY: -22,

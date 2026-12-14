@@ -409,6 +409,12 @@ describe('v0.7 Origin-Readability Law — Targeted Unit Guarantees', () => {
     const world = makeBossTestWorld('sec_2_azure_armada');
     spawnBoss(world, 'boss_s2_dreadnought', CONTENT_REGISTRY);
     world.boss.entryRemainingTicks = 0;
+    // Wave 3F stages S2's flight-deck catapults (`aa_l`/`aa_r`) onto the Phase 3 detached stern (`activeFromPhase: 2`).
+    const s2Core = world.pools.enemies.find((e) => e.active && e.uid === world.boss.coreUid)!;
+    s2Core.hpSub = Math.floor(s2Core.maxHpSub * 0.25);
+    world.boss.coreHpSub = s2Core.hpSub;
+    stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 1 });
+    while (world.hitStopTicks > 0) stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 1 });
 
     let sawDeckAdd = false;
     for (let t = 0; t < 240; t++) {

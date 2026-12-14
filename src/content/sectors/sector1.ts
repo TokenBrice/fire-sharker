@@ -121,7 +121,7 @@ export const SECTOR_1: SectorDef = {
               weight: 1,
               events: [
                 { atTick: 9, enemyId: 'enemy_scout_fighter', count: 3, spacingTicks: 15,
-                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_right_wave' },
+                  xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_right_wave' },
               ],
             },
           ],
@@ -149,7 +149,7 @@ export const SECTOR_1: SectorDef = {
               { atTick: 20, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0,
                 xFracBps: 7_000, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave' },
               { atTick: 9, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 15,
-                xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_left_wave' },
+                xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_left_wave' },
               { atTick: 60, enemyId: 'enemy_flank_interceptor', count: 2, spacingTicks: 25,
                 xFracBps: -1, xStepBps: 2_560, entryOffsetFx: 0, hpScaleBps: S1_HP,
                 path: 'spline', splineId: 'uturn_center_right', coopOnly: true },
@@ -232,7 +232,7 @@ export const SECTOR_1: SectorDef = {
               weight: 1,
               events: [
                 { atTick: 9, enemyId: 'enemy_scout_fighter', count: 4, spacingTicks: 12,
-                  xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_right_wave' },
+                  xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S1_HP, path: 'spline', splineId: 'sweep_right_wave' },
               ],
             },
             {

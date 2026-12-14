@@ -65,6 +65,13 @@ const QUIET_SECTOR_1: SectorDef = {
 
 const REGISTRY: ContentRegistry = createTestRegistry({
   sectors: { ...CONTENT_REGISTRY.sectors, sec_1_emerald_foothills: QUIET_SECTOR_1 },
+  bosses: {
+    ...CONTENT_REGISTRY.bosses,
+    boss_s1_colossus: {
+      ...CONTENT_REGISTRY.bosses.boss_s1_colossus,
+      parts: CONTENT_REGISTRY.bosses.boss_s1_colossus.parts.map((p) => ({ ...p, activeFromPhase: 0 })),
+    },
+  },
 });
 
 type Mode = 'solo' | 'coop';

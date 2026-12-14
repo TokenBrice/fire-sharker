@@ -1098,6 +1098,7 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
         freeSlot(world.pools.enemies, i);
       }
     }
+    world.boss.phaseIndex = 1;
     world.boss.destroyedHardpoints = 4;
     world.boss.coreHpSub = Math.floor(world.boss.coreMaxHpSub * 0.4);
     world.tick = 2;
@@ -1145,7 +1146,8 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
       world.boss.active = false;
       world.boss.defeated = true;
       world.boss.fullDismantled = true;
-      world.boss.destroyedHardpoints = 4;
+      world.boss.phaseIndex = 1;
+    world.boss.destroyedHardpoints = 4;
       world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS; // 120 -> age 0
 
       // Verify zero legacy 4-burst explosions if boss_defeated IS ingested
@@ -1377,12 +1379,12 @@ describe('Boss Colossus living progression & 0–119 tick chain-detonation', () 
         },
       ],
       parts: [
-        { ...BOSS_S1_VISUAL_SPEC.parts[0]!, partId: 'boss_test_p0', armorGroup: 0 },
-        { ...BOSS_S1_VISUAL_SPEC.parts[1]!, partId: 'boss_test_p1', armorGroup: 0 },
-        { ...BOSS_S1_VISUAL_SPEC.parts[2]!, partId: 'boss_test_p2', armorGroup: 0 },
-        { ...BOSS_S1_VISUAL_SPEC.parts[0]!, partId: 'boss_test_p3', armorGroup: 1 },
-        { ...BOSS_S1_VISUAL_SPEC.parts[1]!, partId: 'boss_test_p4', armorGroup: 1 },
-        { ...BOSS_S1_VISUAL_SPEC.parts[2]!, partId: 'boss_test_p5', armorGroup: 1 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[0]!, partId: 'boss_test_p0', armorGroup: 0, activeFromPhase: 0 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[1]!, partId: 'boss_test_p1', armorGroup: 0, activeFromPhase: 0 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[2]!, partId: 'boss_test_p2', armorGroup: 0, activeFromPhase: 0 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[0]!, partId: 'boss_test_p3', armorGroup: 1, activeFromPhase: 0 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[1]!, partId: 'boss_test_p4', armorGroup: 1, activeFromPhase: 0 },
+        { ...BOSS_S1_VISUAL_SPEC.parts[2]!, partId: 'boss_test_p5', armorGroup: 1, activeFromPhase: 0 },
       ],
     };
 

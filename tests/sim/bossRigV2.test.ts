@@ -2400,11 +2400,11 @@ describe('Boss Rig v2 — Council 3 P0/P1/P2 fixes', () => {
     expect(world.boss.destroyedHardpoints).toBe(1);
   });
 
-  it('S5 Cryo Spire: a regrown frost mirror keeps the hardpoint tally pinned at 6 with 0 destroyed', () => {
+  it('S5 Cryo Spire: a regrown frost mirror keeps the Phase 1 hardpoint tally pinned at 5 with 0 destroyed', () => {
     const REG = registryWith([]);
     const world = makeWorld(REG, 'boss_s5_cryo_carrier');
     settleEntry(world, REG);
-    expect(world.boss.totalHardpoints).toBe(6);
+    expect(world.boss.totalHardpoints).toBe(5);
     slotOf(world, 'boss_s5_cryo_carrier_turret_fl').hpSub = 0;
     tick(world, REG, 1);
     expect(world.boss.destroyedHardpoints).toBe(1);
@@ -2414,7 +2414,7 @@ describe('Boss Rig v2 — Council 3 P0/P1/P2 fixes', () => {
       tick(world, REG, 1);
     }
     expect(hasSlot(world, 'boss_s5_cryo_carrier_turret_fl')).toBe(true);
-    expect(world.boss.totalHardpoints).toBe(6);
+    expect(world.boss.totalHardpoints).toBe(5);
     expect(world.boss.destroyedHardpoints).toBe(0);
   });
 });

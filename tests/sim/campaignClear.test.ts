@@ -319,10 +319,10 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S10)', ()
     expect(
       s6.parts.map((p) => [p.id, p.maxHpSub, p.role, p.activeFromPhase ?? 0]),
     ).toEqual([
-      ['boss_s6_otakebi_wing_fl', 160_000, 'turret', 0],
-      ['boss_s6_otakebi_wing_fr', 160_000, 'turret', 0],
-      ['boss_s6_otakebi_wing_rl', 160_000, 'turret', 0],
-      ['boss_s6_otakebi_wing_rr', 160_000, 'turret', 0],
+      ['boss_s6_otakebi_wing_fl', 160_000, 'turret', 1],
+      ['boss_s6_otakebi_wing_fr', 160_000, 'turret', 1],
+      ['boss_s6_otakebi_wing_rl', 160_000, 'turret', 1],
+      ['boss_s6_otakebi_wing_rr', 160_000, 'turret', 1],
       ['boss_s6_otakebi_pylon_l', 300_000, 'hardpoint', 0],
       ['boss_s6_otakebi_pylon_r', 300_000, 'hardpoint', 0],
       ['boss_s6_otakebi_core', 1_240_000, 'core', 2],
@@ -507,8 +507,8 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S10)', ()
     expect(insideHull).toBe(false);
     expect(p1.x === bossX && p1.y === bossY).toBe(false);
 
-    // (c) Also verify simultaneous bullet + alive airborne wing pod overlap ejects pilot cleanly.
-    const wing = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s6_otakebi_wing_fl')!;
+    // (c) Also verify simultaneous bullet + alive airborne pod overlap ejects pilot cleanly (P1 dock pylon).
+    const wing = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s6_otakebi_pylon_l')!;
     expect(wing).toBeDefined();
     p1.x = wing.x;
     p1.y = wing.y;
@@ -1141,10 +1141,6 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
     expect(activeBossPartIds(live)).toEqual([
       'boss_s6_otakebi_pylon_l',
       'boss_s6_otakebi_pylon_r',
-      'boss_s6_otakebi_wing_fl',
-      'boss_s6_otakebi_wing_fr',
-      'boss_s6_otakebi_wing_rl',
-      'boss_s6_otakebi_wing_rr',
     ]);
 
     // Destroy both Phase-1 dock clamp pylons -> Phase 2 detaches the 4 wing-drone parts!
@@ -1189,10 +1185,6 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
       1: [
         'boss_s6_otakebi_pylon_l',
         'boss_s6_otakebi_pylon_r',
-        'boss_s6_otakebi_wing_fl',
-        'boss_s6_otakebi_wing_fr',
-        'boss_s6_otakebi_wing_rl',
-        'boss_s6_otakebi_wing_rr',
       ],
       2: ['boss_s6_otakebi_wing_fl', 'boss_s6_otakebi_wing_fr', 'boss_s6_otakebi_wing_rl', 'boss_s6_otakebi_wing_rr'],
       3: ['boss_s6_otakebi_core'],
@@ -1457,8 +1449,9 @@ describe('v0.7 Peak Build TTK Floor, PAR_BUILD_BY_SECTOR Clears & Co-op SittingO
     spawnBoss(world, 'boss_s6_otakebi', CONTENT_REGISTRY);
     expect(world.boss.coopSoloRescaled).toBe(true);
     expect(world.boss.coreMaxHpSub).toBe(expectedCoreMaxHp(BOSSES.boss_s6_otakebi, 'sec_6_sky_citadel'));
-    const wing = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s6_otakebi_wing_fl')!;
-    expect(wing.maxHpSub).toBe(scaleBps(BOSSES.boss_s6_otakebi.parts[0]!.maxHpSub, scaleBps(scaleBps(10_000, CONTENT_REGISTRY.threatRanks[0].bossHpBps), CONTENT_REGISTRY.sectors.sec_6_sky_citadel.bossHpMultBps ?? 10_000)));
+    const pylon = world.pools.enemies.find((e) => e.active && e.bossPartId === 'boss_s6_otakebi_pylon_l')!;
+    const pylonDef = BOSSES.boss_s6_otakebi.parts.find((p) => p.id === 'boss_s6_otakebi_pylon_l')!;
+    expect(pylon.maxHpSub).toBe(scaleBps(pylonDef.maxHpSub, scaleBps(scaleBps(10_000, CONTENT_REGISTRY.threatRanks[0].bossHpBps), CONTENT_REGISTRY.sectors.sec_6_sky_citadel.bossHpMultBps ?? 10_000)));
 
     // Explicit re-invocation returns false and leaves HP untouched.
     expect(rescaleCoopBossForSoloSurvivor(world, CONTENT_REGISTRY)).toBe(false);

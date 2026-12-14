@@ -53,16 +53,16 @@ import {
 const SECTORS: readonly SectorDef[] = CONTENT_REGISTRY.sectorOrder.map((id) => CONTENT_REGISTRY.sectors[id]);
 
 const EXPECTED_FIXED_TICKS: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 3_000,
-  sec_2_azure_armada: 3_240,
-  sec_3_foundry_rail: 3_240,
-  sec_4_scorched_dune: 3_240,
-  sec_5_frostbound_perimeter: 3_360,
-  sec_6_sky_citadel: 3_480,
-  sec_7_volcanic_caldera: 3_600,
-  sec_8_tempest_trench: 3_600,
-  sec_9_iron_bastion: 3_600,
-  sec_10_apex_overlord: 3_720,
+  sec_1_emerald_foothills: 2_820,
+  sec_2_azure_armada: 3_000,
+  sec_3_foundry_rail: 3_000,
+  sec_4_scorched_dune: 3_000,
+  sec_5_frostbound_perimeter: 3_120,
+  sec_6_sky_citadel: 3_240,
+  sec_7_volcanic_caldera: 3_300,
+  sec_8_tempest_trench: 3_300,
+  sec_9_iron_bastion: 3_300,
+  sec_10_apex_overlord: 3_420,
 };
 
 /** v0.9 e3 / balance-v5 Core re-curve: uniform per-sector combat HP S1..S10. */
@@ -460,13 +460,13 @@ describe('Core V2 (D-079 / D-082) — S7–S9 bespoke stage identities', () => {
     }
   });
 
-  it('keeps the S7–S9 durations clean: four fixed acts totalling 3,600t (60 s, D-082) each, with pairwise-distinct rhythmic arcs', () => {
+  it('keeps the S7–S9 durations clean: four fixed acts totalling 3,300t (55 s, D-082) each, with pairwise-distinct rhythmic arcs', () => {
     const arcs = CORE_V2_SECTOR_IDS.map((sectorId) =>
       CONTENT_REGISTRY.sectors[sectorId].segments.flatMap((seg) => (seg.kind === 'fixed_set_piece' ? [seg.durationTicks] : [])),
     );
     arcs.forEach((arc, i) => {
       expect(arc, `${CORE_V2_SECTOR_IDS[i]} fixed acts`).toHaveLength(4);
-      expect(arc.reduce((sum, ticks) => sum + ticks, 0), `${CORE_V2_SECTOR_IDS[i]} fixed total`).toBe(3_600);
+      expect(arc.reduce((sum, ticks) => sum + ticks, 0), `${CORE_V2_SECTOR_IDS[i]} fixed total`).toBe(3_300);
     });
     expect(new Set(arcs.map((arc) => arc.join('+'))).size, 'S7–S9 rhythmic arcs').toBe(CORE_V2_SECTOR_IDS.length);
   });
@@ -492,7 +492,7 @@ describe('v0.7 Live Pacing — Mastered Lv 6 Beam & Spread Zero Empty Stretches 
     sec_3_foundry_rail: 0.28,
     sec_4_scorched_dune: 0.23,
     sec_5_frostbound_perimeter: 0.12,
-    sec_6_sky_citadel: 0.12,
+    sec_6_sky_citadel: 0.14,
     sec_7_volcanic_caldera: 0.12,
     sec_8_tempest_trench: 0.12,
     sec_9_iron_bastion: 0.12,

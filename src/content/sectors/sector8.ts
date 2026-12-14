@@ -128,7 +128,7 @@ export const SECTOR_8: SectorDef = {
           xFracBps: 6_000, xStepBps: 2_800, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'sine' },
         // Squadron 2: sweep wave (Squadron-Wipe -> medal cache).
         { atTick: 458, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
-          xFracBps: -1, xStepBps: 2_048, entryOffsetFx: 0, hpScaleBps: S8_HP,
+          xFracBps: -1, xStepBps: -2_048, entryOffsetFx: 0, hpScaleBps: S8_HP,
           path: 'spline', splineId: 'sweep_right_wave', formationId: 2, formationBonusDrop: 'medal_cache' },
         { atTick: 497, enemyId: 'enemy_storm_skiff', count: 3, spacingTicks: 14,
           xFracBps: -1, xStepBps: -2_560, entryOffsetFx: 0, hpScaleBps: S8_HP, path: 'spline', splineId: 'dive_hook_left' },

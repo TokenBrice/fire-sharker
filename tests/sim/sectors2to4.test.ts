@@ -489,9 +489,7 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
     const coreL = findPart('boss_s4_twin_leviathan_core_l');
     const coreR = findPart('boss_s4_twin_leviathan_core_r');
     const turretFL = findPart('boss_s4_twin_leviathan_turret_fl');
-    const turretRL = findPart('boss_s4_twin_leviathan_turret_rl');
     const turretFR = findPart('boss_s4_twin_leviathan_turret_fr');
-    const turretRR = findPart('boss_s4_twin_leviathan_turret_rr');
 
     expect(isBossCoreUid(world.boss, coreL.uid)).toBe(true);
     expect(isBossCoreUid(world.boss, coreR.uid)).toBe(true);
@@ -500,15 +498,14 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
     expect(coreL.shutterOpen).toBe(true);
     expect(coreR.shutterOpen).toBe(true);
 
-    // Destroy ONLY left hull turrets (armorGroup 0): core_l opens while core_r remains armored!
+    // Destroy ONLY left hull Phase 1 guard (armorGroup 0): core_l opens while core_r remains armored!
     turretFL.hpSub = 0;
-    turretRL.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
     expect(coreL.coreArmoredAtTickStart).toBe(false);
     expect(coreR.coreArmoredAtTickStart).toBe(true);
     drainHitStop();
 
-    // Destroy core_l while core_r still lives: boss MUST NOT be defeated yet!
+    // Destroy core_l while core_r still lives: boss MUST NOT be defeated yet! (Phase 2 stages rl & rr.)
     coreL.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
     expect(world.boss.defeated).toBe(false);
@@ -516,9 +513,12 @@ describe('WT3A Campaign Flow, Run-Kind Reward Gating & S4 Dual-Core Armor', () =
     expect(coreR.coreArmoredAtTickStart).toBe(true);
     drainHitStop();
 
-    // Destroy right hull turrets (armorGroup 1) -> core_r opens!
+    // Destroy right hull guards (`fr` + staged `rr`, armorGroup 1) and remaining `rl` -> core_r opens!
     turretFR.hpSub = 0;
-    turretRR.hpSub = 0;
+    const turretRL = world.pools.enemies.find((s) => s.active && s.bossPartId === 'boss_s4_twin_leviathan_turret_rl');
+    const turretRR = world.pools.enemies.find((s) => s.active && s.bossPartId === 'boss_s4_twin_leviathan_turret_rr');
+    if (turretRL) turretRL.hpSub = 0;
+    if (turretRR) turretRR.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 3 });
     expect(coreR.coreArmoredAtTickStart).toBe(false);
     drainHitStop();
