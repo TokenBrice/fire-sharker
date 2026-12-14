@@ -47,22 +47,27 @@ const HARPOON_CATAPULT_ID: BossPartId = 'boss_s4_twin_leviathan_turret_rr';
 /**
  * HP pool: `v07TtkEnvelope` pins S4 at 16_200 HP solo raw (core + parts = 1_620_000 SubHp), `sectors2to4` pins both
  * cores at 5_100 HP and the smart-bomb cap at 3.5 % of the pool (56_700). The 6_000 HP of turrets is split
- * asymmetrically: the Hammer's prow jaw and mortar vent are the sturdier pair, the Harpoon's gun and catapult the
- * frailer pair, so stripping the Heavy side always takes longer than the Agile side.
+ * asymmetrically: the Hammer's prow jaw and mortar vent are the sturdier pair (3_300 HP), the Harpoon's gun and
+ * catapult the frailer pair (2_700 HP), so stripping the Heavy side always takes longer than the Agile side.
+ * D-082 Wave 3B dive-tempo pass: the two UPPER turrets (vent / catapult) sit behind their core's hit circle when
+ * engaged from below, so shots meant for them while the core is armored land at ×0.25 — their share is trimmed to
+ * a 1_900 HP breaching pair while the cleanly reachable prow / gun carry the weight, so the sand-dive never
+ * becomes a damage stall.
  */
 const CORE_HP_SUB = 510_000; // 5_100 HP per core
-const HAMMER_PROW_HP_SUB = 170_000; // 1_700 HP
-const HAMMER_VENT_HP_SUB = 160_000; // 1_600 HP
-const HARPOON_GUN_HP_SUB = 130_000; // 1_300 HP
-const HARPOON_CATAPULT_HP_SUB = 140_000; // 1_400 HP
+const HAMMER_PROW_HP_SUB = 280_000; // 2_800 HP
+const HAMMER_VENT_HP_SUB = 50_000; // 500 HP
+const HARPOON_GUN_HP_SUB = 220_000; // 2_200 HP
+const HARPOON_CATAPULT_HP_SUB = 50_000; // 500 HP
 
 /**
  * Hammer sand-dive cycle (`boss.elapsedTicks`, shared by the Hammer core, prow and vent so the whole shark dives):
- * 5 s surfaced, a 48 t dive ripple, 1.6 s intangible beneath the dunes, then a 48 t surfacing sonar (492 t per lap).
- * Only the 96 t submerged span is untouchable (19.5 % of the lap); the Harpoon never dives, so the fight always has
- * a live target. While the Hammer is under, its plasma tether and dune-lances stay dark (both endpoints must be surfaced).
+ * 5.7 s surfaced, a 42 t dive ripple, 1 s intangible beneath the dunes, then a 42 t surfacing sonar (484 t per lap).
+ * Only the 60 t submerged span is untouchable (12.4 % of the lap; D-082 Wave 3B tempo: the dive stays a dramatic
+ * beat, never a damage stall); the Harpoon never dives, so the fight always has a live target. While the Hammer is
+ * under, its plasma tether and dune-lances stay dark (both endpoints must be surfaced).
  */
-const HAMMER_DIVE_CYCLE: BossPresenceCycleDef = { surfaceTicks: 300, warningTicks: 48, submergedTicks: 96 };
+const HAMMER_DIVE_CYCLE: BossPresenceCycleDef = { surfaceTicks: 340, warningTicks: 42, submergedTicks: 60 };
 
 /** D-084 T5: tether / lance telegraphs tighten to half length from Threat 5 (never below the 24 t sim floor). */
 const T5_TELEGRAPH = { bps: 5_000 } as const;
@@ -270,11 +275,13 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
     },
   ],
   // Body 1 — THE HARPOON: rides the formation on the root frame (its parts keep their locked hull sockets) until a
-  // phase detaches it. Independent, it circles the Hammer on a 96 x 20 px ellipse every 320 t (about 1.4 px/t)
-  // facing its travel direction, so the whole right-hand shark sweeps the arena perimeter nose-first.
+  // phase detaches it. Independent, it circles the Hammer on a 64 x 16 px ellipse every 800 t (about 0.4 px/t)
+  // facing its travel direction, so the whole right-hand shark sweeps the arena perimeter nose-first. D-082 Wave 3B
+  // tempo: the orbit stays a legible cross-sweep a pilot can track and punish (the former 96 x 20 px / 320 t lap
+  // outran every lagging sight-line, so the detached shark became a chase instead of a target).
   bodies: [
     { offsetXFx: 0, offsetYFx: 0, turnRateAng: 6, speedFx: 256, mode: 'orbit_root',
-      orbitRxFx: 24_576, orbitRyFx: 5_120, orbitPeriodTicks: 320, orbitStartAng: 0 },
+      orbitRxFx: 16_384, orbitRyFx: 4_096, orbitPeriodTicks: 800, orbitStartAng: 0 },
   ],
   phases: [
     {
@@ -289,8 +296,9 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
     {
       // Phase 2 — Broken Formation (55%–0%): the Harpoon detaches into orbit cross-sweeps dragging both
       // dune-lances; the Hammer's wake joins the vent's sandshock cadence and the T4 cross-dune lance appears.
+      // D-082 Wave 3B tempo: the 48 px sweep runs a 600 t lap (about 0.5 px/t) so straight shots still track it.
       hpThresholdBps: 5_500,
-      motion: { kind: 'twin_orbit', amplitudeFx: 12_288, periodTicks: 320, separationFx: 0 },
+      motion: { kind: 'twin_orbit', amplitudeFx: 12_288, periodTicks: 600, separationFx: 0 },
       bodyDetach: [1],
       coreAttacks: [SEISMIC_BREACH_RING, T4_CROSS_DUNE_LANCE],
       tetherAttack: DUNE_LANCE_LOWER,
@@ -306,7 +314,8 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
   ],
   enragePhases: [
     // Hammer dies first -> HARPOON OVERDRIVE (variant 1): the survivor breaks formation and dashes between
-    // waypoints while its orbit drags the harpoon gun through relentless boomerang crossfire.
+    // waypoints while its orbit drags the harpoon gun through relentless boomerang crossfire. D-082 Wave 3B tempo:
+    // the dashes run at 0.44 px/t with ~1.8 s dwells so the survivor is a target, never a chase.
     {
       survivingPartId: HARPOON_CORE_ID,
       variantIndex: 1,
@@ -315,11 +324,11 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
       motion: {
         kind: 'waypoints',
         points: [
-          { xFx: 20_480, yFx: 21_504, dwellTicks: 70 },
-          { xFx: 48_640, yFx: 21_504, dwellTicks: 70 },
-          { xFx: 34_560, yFx: 26_624, dwellTicks: 60 },
+          { xFx: 20_480, yFx: 21_504, dwellTicks: 110 },
+          { xFx: 48_640, yFx: 21_504, dwellTicks: 110 },
+          { xFx: 34_560, yFx: 26_624, dwellTicks: 96 },
         ],
-        speedFx: 320,
+        speedFx: 112,
       },
       bodyDetach: [1],
       coreAttacks: [OVERDRIVE_CROSSFIRE, T4_CROSS_DUNE_LANCE],
@@ -333,12 +342,13 @@ export const BOSS_S4_TWIN_LEVIATHAN: BossDef = {
     },
     // Harpoon dies first -> HAMMER RAMPAGE (variant 2): the survivor swoops on a figure-8, its wake stamps
     // sandshock rings on top of the vent's (a ring every ~3.4 s) and both sandstorm torrents roar from the breach.
+    // D-082 Wave 3B tempo: the 60 px figure-8 runs an 800 t lap (about 0.5 px/t) so straight shots still track it.
     {
       survivingPartId: HAMMER_CORE_ID,
       variantIndex: 2,
       label: 'hammer_rampage',
       hpThresholdBps: 10_000,
-      motion: { kind: 'swoop_figure8', amplitudeXFx: 15_360, amplitudeYFx: 2_560, periodTicks: 300 },
+      motion: { kind: 'swoop_figure8', amplitudeXFx: 15_360, amplitudeYFx: 2_560, periodTicks: 800 },
       coreAttacks: [RAMPAGE_SANDSTORM_ORBS, RAMPAGE_SANDSTORM_NEEDLES, RAMPAGE_BREACH_RING, T4_CROSS_DUNE_LANCE],
       activePartIds: [HAMMER_PROW_ID, HAMMER_VENT_ID],
       spawnEvents: [

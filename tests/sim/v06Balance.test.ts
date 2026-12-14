@@ -517,7 +517,7 @@ describe('v0.7 Tight Bomb Economy — 1/2 base, 2/3 Fire Shark, 0/0 Wasp, Ordnan
     snapshotBossArmorAtTickStart(w);
     expect(w.boss.coreUids, 'S6 core stays dormant until Phase 3 (activeFromPhase: 2)').toHaveLength(0);
     const wings = bossParts(w);
-    expect(wings).toHaveLength(4);
+    expect(wings).toHaveLength(6);
     expect(wings.every((e) => !isBossCoreUid(w.boss, e.uid))).toBe(true);
 
     // The cap is stage-scaled at spawn (10-sector Core campaign: S6 Sky Citadel `bossHpMultBps` 7_500).

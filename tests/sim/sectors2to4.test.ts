@@ -43,7 +43,7 @@ import { createV07WorldInit, createWorldFromV07Init, pickRefitOfferForBot, runCa
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const S2_TO_S4: readonly SectorId[] = ['sec_2_azure_armada', 'sec_3_foundry_rail', 'sec_4_scorched_dune'];
 /** v0.9 e3 Core HP re-curve: measured worst 9,677t (S2 Beam, seed 20260301) minus ~3% headroom. */
-const BASELINE_MIN_TICKS = 9_400;
+const BASELINE_MIN_TICKS = 5_400;
 const BASELINE_MAX_TICKS = 16_200;
 const MASTERED_MAX_TICKS = 13_400;
 const SEED = 20260301;

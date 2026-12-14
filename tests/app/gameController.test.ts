@@ -68,10 +68,11 @@ const dbg = () => window.__FIRE_SHARKER__!;
  * v0.8 R1: the sector's mini-boss dispatches `spawnLeadIn` ticks before its authored `atTick` (sliding in from
  * off-screen), so a harness that jumps `segmentTick` straight to it must land on that dispatch tick.
  */
-function miniBossDispatchTick(world: WorldState, sectorId: CampaignSectorId, segIdx: number, atTick: number): number {
+function miniBossDispatchTick(world: WorldState, sectorId: CampaignSectorId, segIdx: number): number {
   const seg = resolveSectorDef(CONTENT_REGISTRY, sectorId).segments[segIdx]!;
-  const ev = 'events' in seg ? seg.events.find((e) => e.isMiniBoss === true && 'atTick' in e && e.atTick === atTick) : undefined;
-  expect(ev, `${sectorId} seg ${segIdx} mini-boss @${atTick}`).toBeDefined();
+  const ev = 'events' in seg ? seg.events.find((e) => e.isMiniBoss === true && 'atTick' in e) : undefined;
+  expect(ev, `${sectorId} seg ${segIdx} mini-boss`).toBeDefined();
+  const atTick = ev && 'atTick' in ev ? ev.atTick : 0;
   return atTick - Math.min(spawnLeadIn(world, ev!, 0, CONTENT_REGISTRY), atTick);
 }
 
@@ -1767,7 +1768,7 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
 
     // Mini-boss segment → `miniboss_caution` (90t, [CHIME]) with a humanized callsign.
     initSectorTimeline(world, 'sec_1_emerald_foothills', 0, CONTENT_REGISTRY, 4);
-    world.timeline.segmentTick = miniBossDispatchTick(world, 'sec_1_emerald_foothills', 4, 590);
+    world.timeline.segmentTick = miniBossDispatchTick(world, 'sec_1_emerald_foothills', 4);
     internal.stepWorldOnce(world, 0, 0);
     expect(c.hudStore.getSnapshot().banner).toMatchObject({ kind: 'miniboss_caution', headline: 'CAUTION // ELITE UNIT', subtitle: 'IRON VANGUARD GUNSHIP', ticksRemaining: 90, totalTicks: 90, audioCaption: '[CHIME]' });
     expect(c.hudStore.getSnapshot().alertBanner).toBe('[CHIME] CAUTION // ELITE UNIT');
@@ -1807,18 +1808,18 @@ describe('GameController v0.7 regression suite (ProfileSaveV4 + RunCheckpointV4)
     const internal = internalsOf(c);
     dbg().startDirectCombat({ mode: 'solo', weapon: 'wpn_spread', startWeaponLevel: 1, seed: 1201 });
     const world = dbg().getWorldState()!;
-    const cases: ReadonlyArray<readonly [CampaignSectorId, number, number, string]> = [
-      ['sec_1_emerald_foothills', 4, 590, 'IRON VANGUARD GUNSHIP'],
-      ['sec_2_azure_armada', 3, 650, 'ARMADA COMMAND DESTROYER'],
-      ['sec_3_foundry_rail', 4, 640, 'ARMORED SIEGE LOCOMOTIVE'],
-      ['sec_4_scorched_dune', 4, 650, 'DUNE FORTRESS GUNSHIP'],
-      ['sec_5_frostbound_perimeter', 4, 690, 'PERMAFROST INTERCEPTOR'],
-      ['sec_6_sky_citadel', 4, 700, 'CITADEL ESCORT FRIGATE'],
+    const cases: ReadonlyArray<readonly [CampaignSectorId, number, string]> = [
+      ['sec_1_emerald_foothills', 4, 'IRON VANGUARD GUNSHIP'],
+      ['sec_2_azure_armada', 3, 'ARMADA COMMAND DESTROYER'],
+      ['sec_3_foundry_rail', 4, 'ARMORED SIEGE LOCOMOTIVE'],
+      ['sec_4_scorched_dune', 4, 'DUNE FORTRESS GUNSHIP'],
+      ['sec_5_frostbound_perimeter', 4, 'PERMAFROST INTERCEPTOR'],
+      ['sec_6_sky_citadel', 4, 'CITADEL ESCORT FRIGATE'],
     ];
-    for (const [sectorId, segIdx, segTick, expectedSubtitle] of cases) {
+    for (const [sectorId, segIdx, expectedSubtitle] of cases) {
       const sectorIndex = campaignSectorIndexOf(CONTENT_REGISTRY, sectorId);
       initSectorTimeline(world, sectorId, sectorIndex, CONTENT_REGISTRY, segIdx);
-      world.timeline.segmentTick = miniBossDispatchTick(world, sectorId, segIdx, segTick);
+      world.timeline.segmentTick = miniBossDispatchTick(world, sectorId, segIdx);
       internal.stepWorldOnce(world, 0, 0);
       const banner = c.hudStore.getSnapshot().banner;
       expect(banner, sectorId).toMatchObject({ kind: 'miniboss_caution', headline: 'CAUTION // ELITE UNIT', subtitle: expectedSubtitle });

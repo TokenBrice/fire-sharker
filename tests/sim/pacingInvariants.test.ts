@@ -53,16 +53,16 @@ import {
 const SECTORS: readonly SectorDef[] = CONTENT_REGISTRY.sectorOrder.map((id) => CONTENT_REGISTRY.sectors[id]);
 
 const EXPECTED_FIXED_TICKS: Readonly<Record<SectorId, number>> = {
-  sec_1_emerald_foothills: 4_200,
-  sec_2_azure_armada: 5_040,
-  sec_3_foundry_rail: 5_040,
-  sec_4_scorched_dune: 5_040,
-  sec_5_frostbound_perimeter: 5_280,
-  sec_6_sky_citadel: 5_400,
-  sec_7_volcanic_caldera: 5_400,
-  sec_8_tempest_trench: 5_400,
-  sec_9_iron_bastion: 5_400,
-  sec_10_apex_overlord: 5_400,
+  sec_1_emerald_foothills: 3_000,
+  sec_2_azure_armada: 3_240,
+  sec_3_foundry_rail: 3_240,
+  sec_4_scorched_dune: 3_240,
+  sec_5_frostbound_perimeter: 3_360,
+  sec_6_sky_citadel: 3_480,
+  sec_7_volcanic_caldera: 3_600,
+  sec_8_tempest_trench: 3_600,
+  sec_9_iron_bastion: 3_600,
+  sec_10_apex_overlord: 3_720,
 };
 
 /** v0.9 e3 / balance-v5 Core re-curve: uniform per-sector combat HP S1..S10. */
@@ -180,7 +180,7 @@ describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
       for (let sIdx = 0; sIdx < sector.segments.length; sIdx++) {
         const seg = sector.segments[sIdx]!;
         if (seg.kind === 'elastic_transit') {
-          expect(seg.fillerSubWaves, `${sector.id} seg ${seg.index} fillerSubWaves`).toHaveLength(3);
+          expect(seg.fillerSubWaves, `${sector.id} seg ${seg.index} fillerSubWaves`).toHaveLength(1);
           for (const sw of [...seg.fillerSubWaves, seg.finalSubWave]) {
             for (const v of sw.variants) {
               for (const ev of v.events) {
@@ -222,11 +222,11 @@ describe('v0.7 Static Pacing, Density, HP Scaling & Mini-Boss Invariants (S1–S
     }
   });
 
-  it('enforces monotonic stage enemy density S1 < S2 < ... < S10 (~189 -> ~253) and 4–6 P drops per sector', () => {
+  it('enforces monotonic stage enemy density S1 < S2 < ... < S10 (D-082 compressed) and 4–6 P drops per sector', () => {
     const counts = SECTORS.map((s) => expectedSoloT0StageEnemies(s));
-    expect(counts[0]!, `S1 count=${counts[0]}`).toBeGreaterThanOrEqual(170);
-    expect(counts[0]!, `S1 count=${counts[0]}`).toBeLessThanOrEqual(200);
-    expect(counts[5]!, `S6 count=${counts[5]}`).toBeGreaterThanOrEqual(210);
+    expect(counts[0]!, `S1 count=${counts[0]}`).toBeGreaterThanOrEqual(110);
+    expect(counts[0]!, `S1 count=${counts[0]}`).toBeLessThanOrEqual(160);
+    expect(counts[5]!, `S6 count=${counts[5]}`).toBeGreaterThanOrEqual(160);
     for (let i = 1; i < counts.length; i++) {
       expect(counts[i]!, `monotonic density ${SECTORS[i]!.id} (${counts[i]}) > ${SECTORS[i - 1]!.id} (${counts[i - 1]})`).toBeGreaterThan(
         counts[i - 1]!,
@@ -460,13 +460,13 @@ describe('Core V2 (D-079 / D-082) — S7–S9 bespoke stage identities', () => {
     }
   });
 
-  it('keeps the S7–S9 durations clean: four fixed acts totalling 5,400t (90 s) each, with pairwise-distinct rhythmic arcs', () => {
+  it('keeps the S7–S9 durations clean: four fixed acts totalling 3,600t (60 s, D-082) each, with pairwise-distinct rhythmic arcs', () => {
     const arcs = CORE_V2_SECTOR_IDS.map((sectorId) =>
       CONTENT_REGISTRY.sectors[sectorId].segments.flatMap((seg) => (seg.kind === 'fixed_set_piece' ? [seg.durationTicks] : [])),
     );
     arcs.forEach((arc, i) => {
       expect(arc, `${CORE_V2_SECTOR_IDS[i]} fixed acts`).toHaveLength(4);
-      expect(arc.reduce((sum, ticks) => sum + ticks, 0), `${CORE_V2_SECTOR_IDS[i]} fixed total`).toBe(5_400);
+      expect(arc.reduce((sum, ticks) => sum + ticks, 0), `${CORE_V2_SECTOR_IDS[i]} fixed total`).toBe(3_600);
     });
     expect(new Set(arcs.map((arc) => arc.join('+'))).size, 'S7–S9 rhythmic arcs').toBe(CORE_V2_SECTOR_IDS.length);
   });

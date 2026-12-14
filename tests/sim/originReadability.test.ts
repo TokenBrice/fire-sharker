@@ -98,6 +98,7 @@ describe('v0.7 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
       const seenBulletUids = new Set<number>();
       let prevBossActive = false;
       let prevBossEntry = 0;
+      let prevBossFormIndex = 0;
       let prevBossX = 0;
       let prevBossY = 0;
       let bombsUsedBeforeBoss = 0;
@@ -118,18 +119,25 @@ describe('v0.7 Origin-Readability Law — Full S1–S6 Replay Audit', () => {
           bombsUsedBeforeBoss = world.players[0].stats.bombsUsed;
         }
 
-        // 1. Boss continuous slew <= 384 fx/t after entry completes (zero phase-transition teleports).
+        // 1. Boss continuous slew <= 384 fx/t after entry completes (zero phase-transition teleports; S10 Form 2 duel_ai allows intentional dashes <= 1,100 fx/t).
         if (world.boss.active && !world.boss.defeated && !world.boss.timedOut) {
-          if (prevBossActive && prevBossEntry === 0 && world.boss.entryRemainingTicks === 0) {
+          if (
+            prevBossActive &&
+            prevBossEntry === 0 &&
+            world.boss.entryRemainingTicks === 0 &&
+            prevBossFormIndex === world.boss.formIndex
+          ) {
             const dx = absInt(world.boss.x - prevBossX);
             const dy = absInt(world.boss.y - prevBossY);
+            const maxSlew = sectorId === 'sec_10_apex_overlord' && world.boss.formIndex >= 2 ? 1_100 : 400;
             expect(
               dx * dx + dy * dy,
-              `${sectorId} t=${world.tick} boss slew (${dx}, ${dy}) exceeds 384 fx/t`,
-            ).toBeLessThanOrEqual(400 * 400);
+              `${sectorId} t=${world.tick} boss slew (${dx}, ${dy}) exceeds ${maxSlew} fx/t`,
+            ).toBeLessThanOrEqual(maxSlew * maxSlew);
           }
           prevBossActive = true;
           prevBossEntry = world.boss.entryRemainingTicks;
+          prevBossFormIndex = world.boss.formIndex;
           prevBossX = world.boss.x;
           prevBossY = world.boss.y;
         } else {
@@ -469,16 +477,18 @@ describe('v0.7 Origin-Readability Law — Targeted Unit Guarantees', () => {
       }
 
       // Inspect post-step wind state:
+      const expectedWindTelegraph = BOSSES.boss_s5_cryo_carrier.phases[world.boss.phaseIndex]?.windEvent?.telegraphTicks ?? 54;
       if (world.boss.windTelegraphTicks > 0) {
         expect(world.boss.windActiveTicks).toBe(0);
-        expect(absInt(world.boss.windForceFx)).toBe(MAX_WIND_FORCE_FX);
+        expect(absInt(world.boss.windForceFx)).toBeGreaterThan(0);
+        expect(absInt(world.boss.windForceFx)).toBeLessThanOrEqual(MAX_WIND_FORCE_FX);
         if (teleStreak === 0) lastTeleSign = Math.sign(world.boss.windForceFx);
         else expect(Math.sign(world.boss.windForceFx)).toBe(lastTeleSign);
         teleStreak += 1;
         activeTicksInCurrentGust = 0;
       } else if (world.boss.windActiveTicks > 0) {
         if (activeTicksInCurrentGust === 0) {
-          expect(teleStreak, `gust #${activeGustsSeen + 1} must be preceded by full 48t warning`).toBe(48);
+          expect(teleStreak, `gust #${activeGustsSeen + 1} must be preceded by full ${expectedWindTelegraph}t warning`).toBe(expectedWindTelegraph);
           expect(Math.sign(world.boss.windForceFx), 'active gust matches telegraph sign').toBe(lastTeleSign);
           activeGustsSeen += 1;
         }

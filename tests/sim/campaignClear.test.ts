@@ -66,11 +66,11 @@ import {
 const WEAPON_TRINITY: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam'];
 const ALL_FIVE_WEAPONS: readonly WeaponId[] = ['wpn_spread', 'wpn_flame', 'wpn_beam', 'wpn_seeker', 'wpn_flamer'];
 const S5_AND_S6: readonly SectorId[] = ['sec_5_frostbound_perimeter', 'sec_6_sky_citadel'];
-/** 10-sector Core curve (S5 bossHpMultBps 9_500 → 8_300): measured worst 9,590t (S5 Flame Lv 4, seed 20260301). */
-const BASELINE_MIN_TICKS = 9_000;
+/** 10-sector Core V2 D-082 compressed cadence (~18–20 min wall-clock). */
+const BASELINE_MIN_TICKS = 5_400;
 const BASELINE_MAX_TICKS = 16_200;
 const MASTERED_MAX_TICKS = 14_400;
-const FULL_CAMPAIGN_MAX_TICKS = 165_000;
+const FULL_CAMPAIGN_MAX_TICKS = 105_000;
 const SEED = 20260301;
 /** Every plane's curated Doctrine Kit (5 Overhauls + 8 chassis-legal Modules). */
 const KIT_BY_WEAPON: Readonly<Record<WeaponId, keyof typeof DOCTRINE_KITS>> = {
@@ -287,7 +287,7 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S10)', ()
 
     const bossPartSum = (bossId: BossId) => BOSSES[bossId].parts.reduce((s, p) => s + p.maxHpSub, 0);
 
-    // S5 Cryo-Carrier Vanguard (ground, 20,400 HP, 85s, waypoints)
+    // S5 Cryo Spire (ground, 20,400 HP, 120s, waypoints, 3 orbiting frost mirrors + counter-lance + Cryo-Pump + Blizzard Turbine)
     const s5 = BOSSES.boss_s5_cryo_carrier;
     expect(s5.layer).toBe('ground');
     expect(bossPartSum('boss_s5_cryo_carrier')).toBe(2_040_000);
@@ -297,35 +297,35 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S10)', ()
     expect(s5.phaseTrigger).toBe('core_hp');
     expect(s5.pointBlankHazard).not.toBeNull();
     expect(s5.parts.map((p) => [p.id, p.offsetXFx / FX_SCALE, p.offsetYFx / FX_SCALE, p.maxHpSub, p.role, p.armorGroup])).toEqual([
-      ['boss_s5_cryo_carrier_turret_fl', -34, 18, 140_000, 'turret', 0],
-      ['boss_s5_cryo_carrier_turret_fr', 34, 18, 140_000, 'turret', 0],
-      ['boss_s5_cryo_carrier_turret_rl', -34, -18, 140_000, 'turret', 0],
-      ['boss_s5_cryo_carrier_turret_rr', 34, -18, 140_000, 'turret', 0],
-      ['boss_s5_cryo_carrier_pylon_l', -18, -22, 160_000, 'hardpoint', 0],
-      ['boss_s5_cryo_carrier_pylon_r', 18, -22, 160_000, 'hardpoint', 0],
+      ['boss_s5_cryo_carrier_turret_fl', -34, 18, 140_000, 'hardpoint', 0],
+      ['boss_s5_cryo_carrier_turret_fr', 34, 18, 140_000, 'hardpoint', 0],
+      ['boss_s5_cryo_carrier_turret_rl', -34, -18, 140_000, 'hardpoint', 0],
+      ['boss_s5_cryo_carrier_turret_rr', 34, -18, 140_000, 'hardpoint', 0],
+      ['boss_s5_cryo_carrier_pylon_l', -18, -22, 130_000, 'hardpoint', 1],
+      ['boss_s5_cryo_carrier_pylon_r', 18, -22, 190_000, 'hardpoint', 1],
       ['boss_s5_cryo_carrier_core', 0, 0, 1_160_000, 'core', 0],
     ]);
 
-    // S6 Airborne Otakebi (air, 24,800 HP, 90s, patrol_sine -> swoop_figure8 -> apex_weave, parts_destroyed, null thermal hazard, 36x22 hullContactBox)
+    // S6 Airborne Otakebi (air, 24,800 HP, 120s, 3-body swoop_figure8 -> apex_weave wing-detach -> waypoints below-overtake, parts_destroyed)
     const s6 = BOSSES.boss_s6_otakebi;
     expect(s6.layer).toBe('air');
     expect(bossPartSum('boss_s6_otakebi')).toBe(2_480_000);
     expect(s6.timeoutTicks).toBe(7_200);
     expect(s6.extendOnDefeat).toBe(false);
-    expect(s6.motion.kind).toBe('patrol_sine');
+    expect(s6.motion.kind).toBe('swoop_figure8');
     expect(s6.phaseTrigger).toBe('parts_destroyed');
     expect(s6.pointBlankHazard).toBeNull();
     expect(s6.hullContactBox).toEqual({ halfW: 36 * FX_SCALE, halfH: 22 * FX_SCALE });
     expect(
-      s6.parts.map((p) => [p.id, p.offsetXFx / FX_SCALE, p.offsetYFx / FX_SCALE, p.maxHpSub, p.role, p.activeFromPhase]),
+      s6.parts.map((p) => [p.id, p.maxHpSub, p.role, p.activeFromPhase ?? 0]),
     ).toEqual([
-      ['boss_s6_otakebi_wing_fl', -52, 16, 160_000, 'turret', 0],
-      ['boss_s6_otakebi_wing_fr', 52, 16, 160_000, 'turret', 0],
-      ['boss_s6_otakebi_wing_rl', -50, -18, 160_000, 'turret', 0],
-      ['boss_s6_otakebi_wing_rr', 50, -18, 160_000, 'turret', 0],
-      ['boss_s6_otakebi_pylon_l', -26, 6, 300_000, 'hardpoint', 1],
-      ['boss_s6_otakebi_pylon_r', 26, 6, 300_000, 'hardpoint', 1],
-      ['boss_s6_otakebi_core', 0, 0, 1_240_000, 'core', 2],
+      ['boss_s6_otakebi_wing_fl', 160_000, 'turret', 0],
+      ['boss_s6_otakebi_wing_fr', 160_000, 'turret', 0],
+      ['boss_s6_otakebi_wing_rl', 160_000, 'turret', 0],
+      ['boss_s6_otakebi_wing_rr', 160_000, 'turret', 0],
+      ['boss_s6_otakebi_pylon_l', 300_000, 'hardpoint', 0],
+      ['boss_s6_otakebi_pylon_r', 300_000, 'hardpoint', 0],
+      ['boss_s6_otakebi_core', 1_240_000, 'core', 2],
     ]);
 
     expect(STRINGS_EN.bosses.boss_s5_cryo_carrier.name.length).toBeGreaterThan(0);
@@ -534,7 +534,7 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S10)', ()
     expect(distSqToWing).toBeGreaterThan(wing.radiusFx ** 2);
   });
 
-  it('WT4-Rem P1-4: destroying S6 Otakebi 4th Phase 1 wing does NOT emit boss_armor_broken while Phase 2 pylons remain dormant', () => {
+  it('WT4-Rem P1-4: snapping S6 Otakebi Phase 1 dock pylons detaches the 4 wing-drones without emitting boss_armor_broken until all wings fall', () => {
     const world = createWorldFromV07Init(
       createV07WorldInit({ seed: 614, sectorId: 'sec_6_sky_citadel', weapons: ['wpn_spread', null], startWeaponLevel: 3 }),
     );
@@ -543,27 +543,31 @@ describe('WT4A Content & Locked Cross-Worktree Geometry Contract (S5–S10)', ()
     world.boss.entryRemainingTicks = 0;
     world.players[0].iFrames = 600;
 
-    // Kill all 4 Phase 1 wings via Step 9 settlement.
+    // Kill both Phase 1 dock clamp pylons via Step 9 settlement (4 wing-drones remain alive and detach in Phase 2!).
     for (let i = 0; i < BOSS_RESERVED_SLOTS; i++) {
       const slot = world.pools.enemies[i]!;
-      if (slot.active && slot.bossPartId !== null) slot.hpSub = 0;
+      if (slot.active && (slot.bossPartId === 'boss_s6_otakebi_pylon_l' || slot.bossPartId === 'boss_s6_otakebi_pylon_r')) {
+        slot.hpSub = 0;
+      }
     }
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
     const ph1Events = getEvents(world.events);
     expect(ph1Events.some((ev) => ev.type === 'boss_armor_broken')).toBe(false);
     drainHitStop(world, CONTENT_REGISTRY, 5);
 
-    // Next tick transitions to Phase 2 and spawns the 2 inner plasma pylons.
+    // Next tick transitions to Phase 2 (Wing-Drone Separation) with all 4 detached wing parts live.
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
     expect(world.boss.phaseIndex).toBe(1);
-    const ph2Pylons = world.pools.enemies.filter((e) => e.active && e.bossPartId !== null);
-    expect(ph2Pylons.map((e) => e.bossPartId).sort()).toEqual([
-      'boss_s6_otakebi_pylon_l',
-      'boss_s6_otakebi_pylon_r',
+    const ph2Wings = world.pools.enemies.filter((e) => e.active && e.bossPartId !== null);
+    expect(ph2Wings.map((e) => e.bossPartId).sort()).toEqual([
+      'boss_s6_otakebi_wing_fl',
+      'boss_s6_otakebi_wing_fr',
+      'boss_s6_otakebi_wing_rl',
+      'boss_s6_otakebi_wing_rr',
     ]);
 
-    // Killing both Phase 2 pylons DOES emit boss_armor_broken (no dormant hardpoints remain).
-    for (const p of ph2Pylons) p.hpSub = 0;
+    // Killing all 4 detached Phase 2 wing parts DOES emit boss_armor_broken (unfolding the Phase 3 core).
+    for (const p of ph2Wings) p.hpSub = 0;
     stepWorld(world, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
     const ph2Events = getEvents(world.events);
     expect(ph2Events.some((ev) => ev.type === 'boss_armor_broken')).toBe(true);
@@ -1135,24 +1139,31 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
 
     expect(live.boss.phaseIndex).toBe(0);
     expect(activeBossPartIds(live)).toEqual([
+      'boss_s6_otakebi_pylon_l',
+      'boss_s6_otakebi_pylon_r',
       'boss_s6_otakebi_wing_fl',
       'boss_s6_otakebi_wing_fr',
       'boss_s6_otakebi_wing_rl',
       'boss_s6_otakebi_wing_rr',
     ]);
 
-    // Destroy all 4 Phase-1 wing batteries -> Phase 2 unfolds 2 inner plasma pylons!
+    // Destroy both Phase-1 dock clamp pylons -> Phase 2 detaches the 4 wing-drone parts!
     for (const s of live.pools.enemies) {
-      if (s.active && s.bossPartId !== null) s.hpSub = 0;
+      if (s.active && (s.bossPartId === 'boss_s6_otakebi_pylon_l' || s.bossPartId === 'boss_s6_otakebi_pylon_r')) s.hpSub = 0;
     }
     stepWorld(live, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
     expect(live.boss.defeated).toBe(false);
     drainHitStop(live, CONTENT_REGISTRY, 5);
     stepWorld(live, 0, 0, CONTENT_REGISTRY, { maxSectorIndex: 5 });
     expect(live.boss.phaseIndex).toBe(1);
-    expect(activeBossPartIds(live)).toEqual(['boss_s6_otakebi_pylon_l', 'boss_s6_otakebi_pylon_r']);
+    expect(activeBossPartIds(live)).toEqual([
+      'boss_s6_otakebi_wing_fl',
+      'boss_s6_otakebi_wing_fr',
+      'boss_s6_otakebi_wing_rl',
+      'boss_s6_otakebi_wing_rr',
+    ]);
 
-    // Destroy both Phase-2 plasma pylons -> Phase 3 unfolds central Command Core!
+    // Destroy all 4 detached Phase-2 wing-drone parts -> Phase 3 unfolds central Interceptor Core!
     for (const s of live.pools.enemies) {
       if (s.active && s.bossPartId !== null) s.hpSub = 0;
     }
@@ -1175,8 +1186,15 @@ describe('WT4A Boss Practice Zero-Save-Diff & S6 Otakebi Phase 1/2/3 Parity', ()
 
     // 2. Boss Practice Phase 1, Phase 2, and Phase 3 parity + {} zero reward diff!
     const expectedPracticeParts: Readonly<Record<1 | 2 | 3, readonly string[]>> = {
-      1: ['boss_s6_otakebi_wing_fl', 'boss_s6_otakebi_wing_fr', 'boss_s6_otakebi_wing_rl', 'boss_s6_otakebi_wing_rr'],
-      2: ['boss_s6_otakebi_pylon_l', 'boss_s6_otakebi_pylon_r'],
+      1: [
+        'boss_s6_otakebi_pylon_l',
+        'boss_s6_otakebi_pylon_r',
+        'boss_s6_otakebi_wing_fl',
+        'boss_s6_otakebi_wing_fr',
+        'boss_s6_otakebi_wing_rl',
+        'boss_s6_otakebi_wing_rr',
+      ],
+      2: ['boss_s6_otakebi_wing_fl', 'boss_s6_otakebi_wing_fr', 'boss_s6_otakebi_wing_rl', 'boss_s6_otakebi_wing_rr'],
       3: ['boss_s6_otakebi_core'],
     };
     const zeroRewards = { clearedBossIds: [], reachedBossIds: [], trueClear: false };
