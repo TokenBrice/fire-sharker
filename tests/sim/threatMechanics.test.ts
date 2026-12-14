@@ -5,6 +5,9 @@
  *                                          (boss core, boss part and non-boss emitters);
  *   T5  `EnemyAttackDef.threatTelegraph` — beam / rail / zone telegraphs tighten by `bps` from Threat 5 only, never below
  *                                          `MIN_TELEGRAPH_TICKS_T5` (the 24-tick fairness floor);
+ *   Council 3 — the 48 px point-blank backstop on every break-revenge volley, and the Threat 5 chaining break:
+ *                                          `onBreakRevenge` plus one telegraphed `mortar_zone` secondary burst at the break
+ *                                          point `+30t` later (serialized hazard pool, 8-orb radial burst on detonation);
  * plus per-tick determinism of a fully hooked Threat 5 fight and a Threat 0 run that stays bit-identical to the same
  * boss without any hook. Every fixture lives in a test-only registry; the shipped S1–S10 bosses stay byte-identical.
  */
@@ -32,10 +35,12 @@ import {
   BOSS_HULL_SOURCE_UID,
   BOSS_RESERVED_SLOTS,
   COOP_BOSS_HP_SCALE_BPS,
+  ENEMY_BULLET_SLOW_FX,
   INPUT_BIT,
   MIN_TELEGRAPH_TICKS_T5,
 } from '@sim/constants';
-import { ANGLE_DOWN, divTrunc } from '@sim/math/fixed';
+import { ANGLE_DOWN, divTrunc, fxHypot } from '@sim/math/fixed';
+import { getEvents } from '@sim/state/events';
 import type { EnemyBulletSlot, EnemySlot, HazardSlot } from '@sim/state/pools';
 import { BOSS_DUEL_STATE, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
@@ -396,6 +401,21 @@ function settleEntry(world: WorldState, registry: ContentRegistry): void {
   while (world.boss.entryRemainingTicks > 0) stepWorld(world, 0, 0, registry);
 }
 
+/** A hardpoint break freezes the world for a few hit-stop ticks; run them out before counting telegraph ticks. */
+function drainHitStop(world: WorldState, registry: ContentRegistry): void {
+  while (world.hitStopTicks > 0) stepWorld(world, 0, 0, registry);
+}
+
+/** Parks a pilot at an exact position (previous position aligned, so no swept motion this tick). */
+function parkPilot(pilot: WorldState['players'][number], x: number, y: number): void {
+  pilot.x = x;
+  pilot.y = y;
+  pilot.prevX = x;
+  pilot.prevY = y;
+}
+
+const mortarZones = (world: WorldState): HazardSlot[] => world.pools.hazards.filter((h) => h.active && h.kind === 'mortar_zone');
+
 interface SpawnedThisTick {
   /** Enemy bullets allocated on the step, in uid (emission) order. */
   readonly bullets: EnemyBulletSlot[];
@@ -563,6 +583,143 @@ describe('D-084 Threat 3 — part-break revenge (`onBreakRevenge`)', () => {
       expect(beam.x).toBe(breakX);
       expect(beam.y).toBe(breakY);
     }
+  });
+
+  /* ---- Council 3: 48 px point-blank backstop + Threat 5 chaining break ---- */
+
+  it('Council 3: a break with an alive pilot inside 48 px answers with nothing at Threat 3–5 (volley and chain burst alike); exactly 48 px still fires', () => {
+    for (const rank of [3, 4, 5]) {
+      // 24 px left of the break point: inside the backstop, clear of the part's 12 px hull and of the core.
+      const world = makeWorld(REG, REVENGE_DEFAULT.id, rank);
+      settleEntry(world, REG);
+      const part = slotOf(world, 'threat_vengeful');
+      const pilot = at(world.players, 0);
+      parkPilot(pilot, part.x - 6_144, part.y);
+      pilot.iFrames = 1_000;
+      const spawned = breakPart(world, REG, 'threat_vengeful');
+      expect(pilot.status, `T${rank} pilot unharmed by the break`).toBe('Alive');
+      expect(world.boss.destroyedHardpoints, `T${rank} the break itself still settles`).toBe(1);
+      expect(spawned.bullets, `T${rank} point-blank volley`).toHaveLength(0);
+      expect(spawned.hazards, `T${rank} point-blank chain burst`).toHaveLength(0);
+      // Nothing detonates later either.
+      drainHitStop(world, REG);
+      for (let t = 0; t < 40; t++) expect(stepOnce(world, REG).bullets, `T${rank} t${t}`).toHaveLength(0);
+      // Exactly 48 px away: outside the strict `r < 48 px` backstop, so the ring fires from the break point.
+      const edge = makeWorld(REG, REVENGE_DEFAULT.id, rank);
+      settleEntry(edge, REG);
+      const edgePart = slotOf(edge, 'threat_vengeful');
+      parkPilot(at(edge.players, 0), edgePart.x - 12_288, edgePart.y);
+      const edgeSpawned = breakPart(edge, REG, 'threat_vengeful');
+      expect(edgeSpawned.bullets, `T${rank} 48 px volley`).toHaveLength(8);
+      for (const b of edgeSpawned.bullets) expect(fxHypot(b.x - at(edge.players, 0).x, b.y - at(edge.players, 0).y)).toBe(12_288);
+    }
+  });
+
+  it('the backstop counts every alive pilot (a point-blank co-op partner suppresses the volley) and ignores an inactive seat', () => {
+    // Solo: the P2 seat sits inside the backstop but is inactive, so the volley fires.
+    const solo = makeWorld(REG, REVENGE_DEFAULT.id, 3);
+    settleEntry(solo, REG);
+    const part = slotOf(solo, 'threat_vengeful');
+    parkPilot(at(solo.players, 1), part.x - 2_048, part.y);
+    expect(at(solo.players, 1).active).toBe(false);
+    expect(breakPart(solo, REG, 'threat_vengeful').bullets).toHaveLength(8);
+    // Co-op: pilot 0 is far away, the partner is point-blank -> suppressed.
+    const init = createV07WorldInit({ seed: 1, sectorId: 'sec_1_emerald_foothills', registry: REG, weapons: ['wpn_spread', 'wpn_spread'], threatRank: 3 });
+    const coop = createWorldFromV07Init(init, REG);
+    spawnBoss(coop, REVENGE_DEFAULT.id as BossId, REG);
+    settleEntry(coop, REG);
+    expect(coop.mode).toBe('coop');
+    const coopPart = slotOf(coop, 'threat_vengeful');
+    parkPilot(at(coop.players, 0), 8_192, 80_000);
+    parkPilot(at(coop.players, 1), coopPart.x - 6_144, coopPart.y);
+    at(coop.players, 1).iFrames = 1_000;
+    expect(breakPart(coop, REG, 'threat_vengeful').bullets).toHaveLength(0);
+  });
+
+  it('Council 3: Threat 5 chains every break into one telegraphed secondary burst 30 t later at the break point (never at Threat 3–4)', () => {
+    for (const rank of [3, 4, 5]) {
+      const world = makeWorld(REG, REVENGE_DEFAULT.id, rank);
+      settleEntry(world, REG);
+      const part = slotOf(world, 'threat_vengeful');
+      const breakX = part.x;
+      const breakY = part.y;
+      const spawned = breakPart(world, REG, 'threat_vengeful');
+      expect(spawned.bullets, `T${rank} immediate volley`).toHaveLength(8);
+      const zones = spawned.hazards.filter((h) => h.kind === 'mortar_zone');
+      const cues = getEvents(world.events).filter((e) => e.type === 'boss_attack_cue' && e.kind === 'break_chain');
+      if (rank < 5) {
+        expect(zones, `T${rank} no chain burst`).toHaveLength(0);
+        expect(cues, `T${rank} no chain cue`).toHaveLength(0);
+        continue;
+      }
+      expect(zones).toHaveLength(1);
+      expect(cues).toHaveLength(1);
+      expect(cues[0]!.xFx).toBe(breakX);
+      expect(cues[0]!.yFx).toBe(breakY);
+      expect(cues[0]!.value).toBe(30);
+      const zone = zones[0]!;
+      // The ring sits on the break point: 24 px detonation radius, 30 t telegraph, the 8-orb burst as its budget.
+      expect(zone.x).toBe(breakX);
+      expect(zone.y).toBe(breakY);
+      expect(zone.telegraphTicks).toBe(30);
+      expect(zone.maxTicks).toBe(30);
+      expect(zone.radiusFx).toBe(6_144);
+      expect(zone.shape).toBe('circle');
+      expect(zone.pilot).toBe(-1);
+      expect(zone.tickInterval).toBe(12);
+      expect(zone.remainingTicks).toBe(12);
+      expect(zone.damageSub).toBe(REVENGE_VOLLEY.bulletDamageSub);
+      expect(zone.budgetRemainingSub).toBe(8);
+      // Hit-stop freezes the world first; then 29 stepped ticks of telegraph with nothing spawned.
+      drainHitStop(world, REG);
+      expect(zone.telegraphTicks).toBe(30);
+      for (let t = 0; t < 29; t++) {
+        const s = stepOnce(world, REG);
+        expect(s.bullets, `t${t}`).toHaveLength(0);
+        expect(s.hazards, `t${t}`).toHaveLength(0);
+      }
+      expect(zone.active).toBe(true);
+      expect(zone.telegraphTicks).toBe(1);
+      // Tick 30: the ring detonates into the 8-orb radial burst at the break point, with the impact cue.
+      const boom = stepOnce(world, REG);
+      expect(zone.telegraphTicks).toBe(0);
+      expect(zone.budgetRemainingSub).toBe(0);
+      expect(getEvents(world.events).some((e) => e.type === 'boss_attack_cue' && e.kind === 'mortar_impact')).toBe(true);
+      expect(boom.bullets).toHaveLength(8);
+      expect(boom.bullets.map((b) => b.angleAng)).toEqual(radialAngles(8, 1024));
+      for (const b of boom.bullets) {
+        expect(b.isBoss).toBe(true);
+        expect(b.isBeam).toBe(false);
+        expect(b.shape).toBe('orb');
+        expect(b.sourceEnemyUid).toBe(BOSS_HULL_SOURCE_UID);
+        expect(b.x).toBe(breakX);
+        expect(b.y).toBe(breakY);
+        expect(fxHypot(b.vx, b.vy)).toBeGreaterThanOrEqual(ENEMY_BULLET_SLOW_FX - 2);
+        expect(fxHypot(b.vx, b.vy)).toBeLessThanOrEqual(ENEMY_BULLET_SLOW_FX + 2);
+      }
+      // One burst only: the spent ring lingers as fragments for its 12-tick window, then frees.
+      for (let t = 0; t < 11; t++) {
+        stepOnce(world, REG);
+        expect(zone.active).toBe(true);
+      }
+      stepOnce(world, REG);
+      expect(zone.active).toBe(false);
+      expect(mortarZones(world)).toHaveLength(0);
+    }
+  });
+
+  it('a boss defeat retires a pending chain burst with the fight (the arena cleanup sweeps the ring)', () => {
+    const world = makeWorld(REG, REVENGE_DEFAULT.id, 5);
+    settleEntry(world, REG);
+    breakPart(world, REG, 'threat_vengeful');
+    expect(mortarZones(world)).toHaveLength(1);
+    drainHitStop(world, REG);
+    for (let t = 0; t < 10; t++) stepOnce(world, REG);
+    expect(mortarZones(world)[0]!.telegraphTicks).toBe(20);
+    slotOf(world, 'threat_core').hpSub = 0;
+    stepOnce(world, REG);
+    expect(world.boss.defeated).toBe(true);
+    expect(mortarZones(world)).toHaveLength(0);
   });
 });
 
@@ -854,6 +1011,8 @@ describe('D-084 — determinism & zero-regression', () => {
     tightenedZones: number;
     authoredBeams: number;
     authoredZones: number;
+    /** Council 3: Threat 5 chaining-break rings scheduled on a part break. */
+    chainZones: number;
   }
 
   /**
@@ -862,7 +1021,7 @@ describe('D-084 — determinism & zero-regression', () => {
    */
   function runScript(world: WorldState, registry: ContentRegistry, afterTick?: (world: WorldState, t: number) => void): HookTrace {
     settleEntry(world, registry);
-    const trace: HookTrace = { revengeBullets: 0, gatedCoreVolleys: 0, gatedPartVolleys: 0, tightenedBeams: 0, tightenedZones: 0, authoredBeams: 0, authoredZones: 0 };
+    const trace: HookTrace = { revengeBullets: 0, gatedCoreVolleys: 0, gatedPartVolleys: 0, tightenedBeams: 0, tightenedZones: 0, authoredBeams: 0, authoredZones: 0, chainZones: 0 };
     for (let t = 0; t < SCRIPT_TICKS; t++) {
       if (t === BREAK_AT) slotOf(world, 'threat_vengeful').hpSub = 0;
       const spawned = stepOnce(world, registry, scriptInput(t));
@@ -879,6 +1038,7 @@ describe('D-084 — determinism & zero-regression', () => {
         if (h.kind !== 'mortar_zone') continue;
         if (h.telegraphTicks === 48) trace.tightenedZones += 1;
         if (h.telegraphTicks === T5_ZONE_ATK.zoneTelegraphTicks) trace.authoredZones += 1;
+        if (h.telegraphTicks === 30) trace.chainZones += 1;
       }
       afterTick?.(world, t);
     }
@@ -904,6 +1064,8 @@ describe('D-084 — determinism & zero-regression', () => {
     expect(trace.tightenedZones).toBe(1);
     expect(trace.authoredBeams).toBe(0);
     expect(trace.authoredZones).toBe(0);
+    // Council 3: the Threat 5 break also chained exactly one telegraphed secondary burst.
+    expect(trace.chainZones).toBe(1);
   });
 
   it('at Threat 0 no Threat 3–5 hook fires: no revenge, gated clocks parked, authored telegraphs', () => {
@@ -916,6 +1078,7 @@ describe('D-084 — determinism & zero-regression', () => {
     expect(trace.tightenedZones).toBe(0);
     expect(trace.authoredBeams).toBe(1);
     expect(trace.authoredZones).toBe(1);
+    expect(trace.chainZones).toBe(0);
     expect(world.boss.destroyedHardpoints, 'the part still broke').toBe(1);
     expect(world.boss.attackTimers[0], 'core gate clock parked').toBe(T4_CORE_ATK.firstShotDelayTicks);
     expect(at(slotOf(world, 'threat_gate').attackTimers, 0), 'part gate clock parked').toBe(T4_PART_ATK.firstShotDelayTicks);

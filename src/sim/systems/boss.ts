@@ -121,6 +121,15 @@ const DUEL_CRESCENT_SWEEP_ANG = 341;
 const DUEL_CRESCENT_HOLD_TICKS = 36;
 /** Core V2 `track_path`: runaway rail cars outspeed their coupled cruise by this multiple once uncoupled. */
 const TRACK_RUNAWAY_SPEED_MULT = 2;
+/** D-084 T3 break-revenge point-blank backstop: no volley while an alive pilot sits closer than 48 px to the break. */
+const BOSS_BREAK_REVENGE_MIN_DIST_FX = 12_288;
+/** D-084 T5 chaining part-break: the secondary burst detonates this many ticks after the break (telegraph ring). */
+const BREAK_CHAIN_BURST_DELAY_TICKS = 30;
+/** D-084 T5 chaining part-break: detonation ring radius (24 px) and its fragment linger after the burst. */
+const BREAK_CHAIN_BURST_RADIUS_FX = 6_144;
+const BREAK_CHAIN_BURST_LINGER_TICKS = 12;
+/** Floor for an independent body's travel toward its target (2 px/t), so a slow `speedFx` never crawls off its dock. */
+const MIN_DETACHED_BODY_STEP_FX = 512;
 
 function at<T>(arr: readonly T[], index: number): T {
   return arr[index] as T;
@@ -361,6 +370,8 @@ function spawnBossPart(
   part: BossPartDef,
   hpScaleBps: number,
   coreHpScaleBps: number,
+  /** A regrown hardpoint re-occupies a slot it already holds in the hardpoint tally (never a new one). */
+  isRegrow = false,
 ): boolean {
   const index = allocBossEnemy(world);
   if (index === -1) return false;
@@ -402,6 +413,9 @@ function spawnBossPart(
   if (part.role === 'core') {
     if (boss.coreUid < 0) boss.coreUid = slot.uid;
     boss.coreUids.push(slot.uid);
+  } else if (isRegrow) {
+    // The tally counts authored hardpoints once: a regrown part un-destroys its slot instead of adding a new one.
+    boss.destroyedHardpoints = maxInt(0, boss.destroyedHardpoints - 1);
   } else {
     boss.totalHardpoints += 1;
   }
@@ -1029,15 +1043,21 @@ function stepTrackPaths(world: WorldState, bossDef: BossDef): void {
 
 /** Solves every live part parent-first (articulated children read a parent solved earlier this same tick). */
 function syncBossParts(world: WorldState, bossDef: BossDef, stateful = true): void {
-  const order = posePlan(bossDef).order;
+  const plan = posePlan(bossDef);
+  const order = plan.order;
   for (let k = 0; k < order.length; k++) {
     const partIndex = at(order, k);
     const part = at(bossDef.parts, partIndex);
-    const slot = findAliveBossPartSlot(world, part.id);
-    if (slot === null) continue;
     // A keyframed `path` steers from its previous pose: the post-phase re-sync only re-runs it on a phase entry
     // (where it snaps), never on an ordinary tick.
     if (!stateful && part.pose?.kind === 'path' && part.pose.keyframes !== undefined && part.pose.keyframes.length > 0) continue;
+    const slot = findAliveBossPartSlot(world, part.id);
+    if (slot === null) {
+      // Virtual parent: a dead part that still anchors children keeps solving its own pose from its body / parent,
+      // so a hinged child follows the live chain instead of freezing at the parent's death pose forever.
+      if (at(plan.hasChildren, partIndex)) solveVirtualPartPose(world, bossDef, partIndex, part);
+      continue;
+    }
     solvePartPose(world, bossDef, partIndex, part, slot);
   }
 }
@@ -1240,6 +1260,7 @@ function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: Boss
   if (bossDef.phaseTrigger === 'parts_destroyed') {
     armPhaseTimersOnce(boss, at(bossDef.phases, boss.phaseIndex));
     // The stage gate stops at the active form's last phase; only the form swap crosses into the next slice.
+    const startPhaseIndex = boss.phaseIndex;
     while (boss.phaseIndex < formRange.end) {
       if (countAliveRequiredPartsForPhase(world, bossDef, boss.phaseIndex) > 0) break;
       const prevPhaseIndex = boss.phaseIndex;
@@ -1256,6 +1277,10 @@ function updatePhase(world: WorldState, registry: ContentRegistry, bossDef: Boss
         shift.yFx = boss.y;
         shift.value = nextPhaseIndex;
       }
+    }
+    // A single tick can clear several stage gates at once; the phases jumped over still pay their recovery blimps.
+    if (boss.phaseIndex > startPhaseIndex + 1) {
+      spawnSkippedPhasePowerBlimps(world, registry, bossDef, startPhaseIndex, boss.phaseIndex);
     }
     return at(bossDef.phases, boss.phaseIndex);
   }
@@ -2384,6 +2409,8 @@ interface PosePlan {
   readonly depth: readonly number[];
   /** `chain_follow` link rank of each part (authored `chainIndex`, else declaration order). */
   readonly chainRank: readonly number[];
+  /** True for every part some other part names as its pose `parentId` (a dead one still anchors children). */
+  readonly hasChildren: readonly boolean[];
 }
 const POSE_PLAN_CACHE = new WeakMap<BossDef, PosePlan>();
 const TRACK_LEN_CACHE = new WeakMap<BossPoseDef, readonly number[]>();
@@ -2416,6 +2443,7 @@ function posePlan(bossDef: BossDef): PosePlan {
     }
   }
   const chainRank: number[] = [];
+  const hasChildren: boolean[] = [];
   let chainSeen = 0;
   for (const part of parts) {
     if (part.pose?.kind === 'chain_follow') {
@@ -2424,8 +2452,15 @@ function posePlan(bossDef: BossDef): PosePlan {
     } else {
       chainRank.push(0);
     }
+    hasChildren.push(false);
   }
-  plan = { order, depth, chainRank };
+  for (const part of parts) {
+    const parentId = part.pose?.parentId;
+    if (parentId === undefined || parentId === null) continue;
+    const pi = bossPartDefIndex(bossDef, parentId);
+    if (pi >= 0) hasChildren[pi] = true;
+  }
+  plan = { order, depth, chainRank, hasChildren };
   POSE_PLAN_CACHE.set(bossDef, plan);
   return plan;
 }
@@ -2586,8 +2621,21 @@ function parentTransform(world: WorldState, bossDef: BossDef, part: BossPartDef)
   PARENT_XF.ang = at(boss.bodyAng1024, bodyIndex);
 }
 
-/** Solves one live part's declarative pose and writes it to the slot and the virtual-transform table. */
-function solvePartPose(world: WorldState, bossDef: BossDef, partIndex: number, part: BossPartDef, slot: EnemySlot): void {
+/** Scratch for one solved part transform (module-private; never escapes a call). */
+const PART_XF: PoseTransform = { x: 0, y: 0, ang: 0 };
+
+/**
+ * Solves `part`'s declarative pose into `PART_XF`. `trackS` / `trackRunaway` carry a live rail car's state (a
+ * virtual dead car falls back to its authored offset, still coupled).
+ */
+function solvePartTransform(
+  world: WorldState,
+  bossDef: BossDef,
+  partIndex: number,
+  part: BossPartDef,
+  trackS: number,
+  trackRunaway: boolean,
+): void {
   const boss = world.boss;
   const pose = part.pose;
   let x: number;
@@ -2671,18 +2719,18 @@ function solvePartPose(world: WorldState, bossDef: BossDef, partIndex: number, p
         const cum = trackLengths(pose);
         const total = at(cum, cum.length - 1) as number;
         // Pure placement from the car's arc length; `stepTrackPaths` advances it exactly once per tick.
-        let trackS = slot.trackS;
-        if (total > 0 && !slot.trackRunaway) {
+        let s = trackS;
+        if (total > 0 && !trackRunaway) {
           if (pose.oscillate === true) {
             // Triangle wave: the second half of the span walks back from the far end to the near one.
             const span = 2 * total;
-            trackS = ((trackS % span) + span) % span;
-            if (trackS > total) trackS = span - trackS;
+            s = ((s % span) + span) % span;
+            if (s > total) s = span - s;
           } else {
-            trackS = wrapTrackS(trackS, total);
+            s = wrapTrackS(s, total);
           }
         }
-        trackPointAt(pose, cum, trackS);
+        trackPointAt(pose, cum, s);
         x = clampInt(at(boss.bodyXFx, 0) + TRAIL_PT.x, 0, PLAYFIELD_W_FX);
         y = at(boss.bodyYFx, 0) + TRAIL_PT.y;
         ang = TRAIL_PT.ang;
@@ -2741,14 +2789,36 @@ function solvePartPose(world: WorldState, bossDef: BossDef, partIndex: number, p
       }
     }
   }
-  slot.x = x;
-  slot.y = y;
-  slot.poseAngle1024 = ang & (ANGLE_PERIOD - 1);
-  if (partIndex < boss.poseXFx.length) {
-    boss.poseXFx[partIndex] = slot.x;
-    boss.poseYFx[partIndex] = slot.y;
-    boss.poseAngle1024[partIndex] = slot.poseAngle1024;
-  }
+  PART_XF.x = x;
+  PART_XF.y = y;
+  PART_XF.ang = ang & (ANGLE_PERIOD - 1);
+}
+
+/** Writes a solved transform into the per-part virtual table a child reads back when its parent is dead. */
+function storeVirtualPose(boss: BossRuntimeState, partIndex: number): void {
+  if (partIndex >= boss.poseXFx.length) return;
+  boss.poseXFx[partIndex] = PART_XF.x;
+  boss.poseYFx[partIndex] = PART_XF.y;
+  boss.poseAngle1024[partIndex] = PART_XF.ang;
+}
+
+/** Solves one live part's declarative pose and writes it to the slot and the virtual-transform table. */
+function solvePartPose(world: WorldState, bossDef: BossDef, partIndex: number, part: BossPartDef, slot: EnemySlot): void {
+  solvePartTransform(world, bossDef, partIndex, part, slot.trackS, slot.trackRunaway);
+  slot.x = PART_XF.x;
+  slot.y = PART_XF.y;
+  slot.poseAngle1024 = PART_XF.ang;
+  storeVirtualPose(world.boss, partIndex);
+}
+
+/**
+ * Virtual parent (Council 3 P0-2): a dead part with live children keeps evaluating its pose from its body /
+ * parent every tick, so the children read a live anchor instead of the pose frozen at the moment it broke. A dead
+ * rail car has no slot state left, so it solves coupled at its authored track offset.
+ */
+function solveVirtualPartPose(world: WorldState, bossDef: BossDef, partIndex: number, part: BossPartDef): void {
+  solvePartTransform(world, bossDef, partIndex, part, part.pose?.trackOffsetFx ?? 0, false);
+  storeVirtualPose(world.boss, partIndex);
 }
 
 /** (a) Root body follows the hull; attached bodies ride their offset, detached ones steer with a slew-limited turn. */
@@ -2787,12 +2857,24 @@ function stepRigBodies(world: WorldState, bossDef: BossDef): void {
     const bodyY = at(boss.bodyYFx, i);
     const bodyAng = at(boss.bodyAng1024, i);
     if (def.mode === 'orbit_root') {
-      // Detached orbiters ride their authored ellipse around the root exactly; facing = direction of travel.
+      // Detached orbiters chase a point circling the root on the authored ellipse. The orbit is phase-relative, so
+      // every entry into the phase (live shift or Boss Practice) opens on the same orbit angle, and travel is capped
+      // like every other independent body: the detach tick itself never teleports the body onto the ellipse.
       const period = maxInt(1, def.orbitPeriodTicks ?? 240);
-      const a = ((def.orbitStartAng ?? 0) + divTrunc(boss.elapsedTicks * ANGLE_PERIOD, period)) & (ANGLE_PERIOD - 1);
-      boss.bodyXFx[i] = clampInt(at(boss.bodyXFx, 0) + fxMul(fxCos(a), def.orbitRxFx ?? 0), 0, PLAYFIELD_W_FX);
-      boss.bodyYFx[i] = at(boss.bodyYFx, 0) + fxMul(fxSin(a), def.orbitRyFx ?? def.orbitRxFx ?? 0);
-      boss.bodyAng1024[i] = (a + ANGLE_DOWN) & (ANGLE_PERIOD - 1);
+      const a = ((def.orbitStartAng ?? 0) + divTrunc(boss.phaseTicks * ANGLE_PERIOD, period)) & (ANGLE_PERIOD - 1);
+      const targetX = clampInt(at(boss.bodyXFx, 0) + fxMul(fxCos(a), def.orbitRxFx ?? 0), 0, PLAYFIELD_W_FX);
+      const targetY = at(boss.bodyYFx, 0) + fxMul(fxSin(a), def.orbitRyFx ?? def.orbitRxFx ?? 0);
+      const step = minInt(BOSS_PATH_MAX_STEP_FX, maxInt(MIN_DETACHED_BODY_STEP_FX, def.speedFx));
+      if (fxHypot(targetX - bodyX, targetY - bodyY) <= step) {
+        boss.bodyXFx[i] = targetX;
+        boss.bodyYFx[i] = targetY;
+      } else {
+        const vel = fxAimVelocity(targetX - bodyX, targetY - bodyY, step);
+        boss.bodyXFx[i] = clampInt(bodyX + vel.vx, 0, PLAYFIELD_W_FX);
+        boss.bodyYFx[i] = clampInt(bodyY + vel.vy, 0, PLAYFIELD_H_FX);
+      }
+      // Facing = direction of travel around the orbit, slewed in from the docked facing at `turnRateAng` per tick.
+      boss.bodyAng1024[i] = slewAngleToward(bodyAng, (a + ANGLE_DOWN) & (ANGLE_PERIOD - 1), maxInt(1, def.turnRateAng));
       continue;
     }
     const target = nearestAlivePilot(world, bodyX, bodyY);
@@ -2957,6 +3039,14 @@ function initDuelAi(world: WorldState, duel: DuelAiDef): void {
   boss.duelPunishMultBps = BPS_ONE;
 }
 
+/** Marks every listed body (index >= 1) as detached. */
+function detachBossBodies(boss: BossRuntimeState, bodyDetach: readonly number[] | undefined): void {
+  if (bodyDetach === undefined) return;
+  for (const index of bodyDetach) {
+    if (index >= 1 && index < boss.bodyXFx.length) boss.bodyDetachedMask |= 1 << index;
+  }
+}
+
 /**
  * Phase-entry hook (spawn, phase shift, enrage, form swap): resets the phase clock, swaps the phase's solid
  * blast walls in, detaches bodies, (re)arms `duel_ai`, and pays the Rail Feast Trophy.
@@ -2969,11 +3059,14 @@ function onPhaseEntered(world: WorldState, registry: ContentRegistry, bossDef: B
   if (phase.solidWalls !== undefined) {
     for (const wall of phase.solidWalls) spawnSolidWall(world, wall, BOSS_HULL_SOURCE_UID);
   }
-  if (phase.bodyDetach !== undefined) {
-    for (const index of phase.bodyDetach) {
-      if (index >= 1 && index < boss.bodyXFx.length) boss.bodyDetachedMask |= 1 << index;
-    }
+  // Every `bodyDetach` from the form's opening phase through the one being entered applies, so Boss Practice P3
+  // (or a burst that skips P2 outright) still releases the bodies the skipped phases uncoupled.
+  const formRange = activeFormPhaseRange(bossDef, boss.formIndex);
+  for (let p = formRange.start; p <= phaseIndex; p++) {
+    detachBossBodies(boss, at(bossDef.phases, p).bodyDetach);
   }
+  // An enrage phase sits outside `phases[]`; its own detach list applies on top of the phases it was reached from.
+  detachBossBodies(boss, phase.bodyDetach);
   if (phase.duel !== undefined) {
     initDuelAi(world, phase.duel);
   } else {
@@ -3329,7 +3422,7 @@ function stepPartRegrowth(world: WorldState, registry: ContentRegistry, bossDef:
     timers[i] = remaining;
     if (remaining > 0) continue;
     if (findAliveBossPartSlot(world, part.id) !== null || boss.formIndex !== partForm(bossDef, part)) continue;
-    spawnBossPart(world, bossDef, part, hpScaleBps, BPS_ONE);
+    spawnBossPart(world, bossDef, part, hpScaleBps, BPS_ONE, true);
     const slot = findAliveBossPartSlot(world, part.id);
     if (slot !== null) {
       slot.hpSub = maxInt(1, scaleBps(slot.maxHpSub, clampInt(regrow.hpBps, 0, BPS_ONE)));
@@ -3358,6 +3451,43 @@ export function armBossPartRegrowth(world: WorldState, registry: ContentRegistry
   boss.regrowTimers[index] = maxInt(1, regrow.delayTicks);
 }
 
+/** D-084 T3+: the `combat.ts` revenge backstop: an alive pilot within 48 px of a break never eats a point-blank volley. */
+function pilotWithinBreakRevengeSafeguard(world: WorldState, x: number, y: number): boolean {
+  for (const pilot of world.players) {
+    if (!pilot.active || pilot.status !== 'Alive') continue;
+    if (fxWithinRadius(x, y, pilot.x, pilot.y, BOSS_BREAK_REVENGE_MIN_DIST_FX - 1)) return true;
+  }
+  return false;
+}
+
+/**
+ * D-084 T5 chaining part-break: one `mortar_zone` telegraph ring lands on the break point and detonates
+ * `BREAK_CHAIN_BURST_DELAY_TICKS` later (detonation blast + the 8-orb radial burst), through the ordinary
+ * serialized hazard pool. It shares the volley's 48 px break-time backstop and its on-screen rule, and the
+ * arena cleanup on boss defeat / timeout retires a pending ring with the fight.
+ */
+function scheduleBreakChainBurst(world: WorldState, x: number, y: number, damageSub: number): void {
+  if (x < 0 || x > PLAYFIELD_W_FX || y < 0 || y > PLAYFIELD_H_FX) return;
+  const idx = allocHazard(world);
+  if (idx === -1) return;
+  const h = at(world.pools.hazards, idx);
+  h.kind = 'mortar_zone';
+  h.shape = 'circle';
+  h.pilot = -1;
+  h.x = x;
+  h.y = y;
+  h.radiusFx = BREAK_CHAIN_BURST_RADIUS_FX;
+  h.halfWFx = BREAK_CHAIN_BURST_RADIUS_FX;
+  h.halfHFx = BREAK_CHAIN_BURST_RADIUS_FX;
+  h.damageSub = damageSub;
+  h.telegraphTicks = BREAK_CHAIN_BURST_DELAY_TICKS;
+  h.remainingTicks = BREAK_CHAIN_BURST_LINGER_TICKS;
+  h.maxTicks = BREAK_CHAIN_BURST_DELAY_TICKS;
+  h.tickInterval = BREAK_CHAIN_BURST_LINGER_TICKS;
+  h.budgetRemainingSub = MORTAR_BURST_ORB_COUNT;
+  emitBossAttackCue(world, x, y, 'break_chain', BREAK_CHAIN_BURST_DELAY_TICKS);
+}
+
 /** D-084 T3 part-break revenge: fires `attack` where `part` broke (the dead part's uid is already gone). */
 export function fireBossPartBreakRevenge(
   world: WorldState,
@@ -3370,8 +3500,12 @@ export function fireBossPartBreakRevenge(
   if (revenge === undefined || world.rules.threatRank < (revenge.minThreatRank ?? 3)) return;
   const bossId = world.boss.bossId;
   if (bossId === null) return;
+  // Point-blank backstop: a break beside an alive pilot answers with nothing (neither volley nor chain burst).
+  if (pilotWithinBreakRevengeSafeguard(world, x, y)) return;
   // The volley belongs to the break point: a beam must not bind to the hull source and snap back to the hull centre.
   fireAttack(world, registry, registry.bosses[bossId], x, y, { ...revenge.attack, bindToSource: false }, BOSS_HULL_SOURCE_UID);
+  // D-084 T5 chaining break: Threat 5 answers every part break with one telegraphed secondary burst 30 t later.
+  if (world.rules.threatRank >= 5) scheduleBreakChainBurst(world, x, y, revenge.attack.bulletDamageSub);
 }
 
 /** True while `part` owns a T3+ break-revenge volley that fires at the active Threat Rank. */

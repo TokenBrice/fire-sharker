@@ -43,7 +43,7 @@ import {
   SOLID_WALL_CORRIDOR_FX,
   TICK_NEVER,
 } from '@sim/constants';
-import { divTrunc, fxAimVelocity, fxCos, fxHypot, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
+import { clampInt, divTrunc, fxAimVelocity, fxCos, fxHypot, fxMul, fxSin, scaleBps } from '@sim/math/fixed';
 import { allocEnemyBullet, allocPlayerShot, enemyIntangible, enemyOnAirLayer, type EnemySlot, type PlayerShotSlot } from '@sim/state/pools';
 import { BOSS_DUEL_STATE, cloneWorldState, computeStateHash, type WorldState } from '@sim/state/world';
 import { stepWorld } from '@sim/step';
@@ -569,7 +569,7 @@ describe('Boss Rig v2 — (a) multi-body & declarative pose', () => {
     expect(max - min).toBeLessThanOrEqual(192);
   });
 
-  it('a broken link becomes a virtual parent: its children freeze on the last parent transform while the root keeps moving', () => {
+  it('a broken link becomes a virtual parent that keeps solving its own pose: its children follow the live chain, never the death pose', () => {
     const REG = registryWith([RIG_POSE]);
     const world = makeWorld(REG, 'boss_rig_pose');
     settleEntry(world, REG);
@@ -580,19 +580,58 @@ describe('Boss Rig v2 — (a) multi-body & declarative pose', () => {
     const tipBefore = slotOf(world, 'rig_arm_tip').x;
     tick(world, REG, 5);
     expect(slotOf(world, 'rig_arm_tip').x).not.toBe(tipBefore);
+    // Break the middle link: its parent (the base) still lives and still patrols with the root.
     slotOf(world, 'rig_arm_mid').hpSub = 0;
     tick(world, REG, 1);
     expect(hasSlot(world, 'rig_arm_mid')).toBe(false);
+    drainHitStop(world, REG);
     expect(hasSlot(world, 'rig_arm_tip')).toBe(true);
-    const frozenX = slotOf(world, 'rig_arm_tip').x;
-    const frozenY = slotOf(world, 'rig_arm_tip').y;
+    const midIndex = RIG_POSE.parts.findIndex((p) => p.id === pid('rig_arm_mid'));
+    const base = () => slotOf(world, 'rig_arm_base');
     const rootAtBreak = world.boss.x;
-    tick(world, REG, 40);
-    // Root still patrols, base still follows it, the orphaned tip stays put.
+    for (let t = 0; t < 40; t++) {
+      tick(world, REG, 1);
+      // Virtual mid = the live base + its 16 px joint offset along the base facing, keeping its 64-unit bend.
+      const midX = base().x + 4_096;
+      const midY = base().y;
+      expect(at(world.boss.poseXFx, midIndex)).toBe(midX);
+      expect(at(world.boss.poseYFx, midIndex)).toBe(midY);
+      expect(at(world.boss.poseAngle1024, midIndex)).toBe(64);
+      // The orphaned tip reads that live anchor: exactly the hinge geometry it had before the break.
+      const tip = slotOf(world, 'rig_arm_tip');
+      expect(tip.x).toBe(midX + fxMul(4_096, fxCos(64)));
+      expect(tip.y).toBe(midY + fxMul(4_096, fxSin(64)));
+    }
+    // Root still patrols, base still follows it, and the tip travelled with them instead of freezing.
     expect(world.boss.x).not.toBe(rootAtBreak);
-    expect(slotOf(world, 'rig_arm_base').x).toBe(world.boss.x - 8_192);
-    expect(slotOf(world, 'rig_arm_tip').x).toBe(frozenX);
-    expect(slotOf(world, 'rig_arm_tip').y).toBe(frozenY);
+    expect(base().x).toBe(world.boss.x - 8_192);
+    expect(hasSlot(world, 'rig_arm_mid')).toBe(false);
+  });
+
+  it('a dead grandparent keeps the whole articulated chain live: base → mid → tip all keep tracking the root', () => {
+    const REG = registryWith([RIG_POSE]);
+    const world = makeWorld(REG, 'boss_rig_pose');
+    settleEntry(world, REG);
+    tick(world, REG, 10);
+    slotOf(world, 'rig_arm_base').hpSub = 0;
+    tick(world, REG, 1);
+    expect(hasSlot(world, 'rig_arm_base')).toBe(false);
+    drainHitStop(world, REG);
+    expect(hasSlot(world, 'rig_arm_mid')).toBe(true);
+    expect(hasSlot(world, 'rig_arm_tip')).toBe(true);
+    const rootAtBreak = world.boss.x;
+    for (let t = 0; t < 30; t++) {
+      tick(world, REG, 1);
+      const mid = slotOf(world, 'rig_arm_mid');
+      const tip = slotOf(world, 'rig_arm_tip');
+      // Virtual base = the root mount; the live mid hangs off it; the tip off the mid.
+      expect(mid.x).toBe(world.boss.x - 8_192 + 4_096);
+      expect(mid.y).toBe(world.boss.y + 2_048);
+      expect(mid.poseAngle1024).toBe(64);
+      expect(tip.x).toBe(mid.x + fxMul(4_096, fxCos(64)));
+      expect(tip.y).toBe(mid.y + fxMul(4_096, fxSin(64)));
+    }
+    expect(world.boss.x).not.toBe(rootAtBreak);
   });
 
   it('orbit: ellipse radii, direction and breathing radius come from fxSin / fxCos on the encounter clock', () => {
@@ -665,16 +704,65 @@ describe('Boss Rig v2 — (a) multi-body & declarative pose', () => {
       expect(fxHypot(x1 - x0, y1 - y0)).toBeLessThanOrEqual(512 + 2); // Q8 sine-table rounding
       expect(x1).toBeGreaterThanOrEqual(0);
       expect(x1).toBeLessThanOrEqual(PLAYFIELD_W_FX);
-      // Body 2 circles the root on its authored ellipse.
-      const dx = at(world.boss.bodyXFx, 2) - at(world.boss.bodyXFx, 0);
-      const dy = at(world.boss.bodyYFx, 2) - at(world.boss.bodyYFx, 0);
-      expect(fxHypot(dx, dy)).toBeGreaterThanOrEqual(8_192 - 16);
-      expect(fxHypot(dx, dy)).toBeLessThanOrEqual(20_480 + 16);
+      // Body 2 leaves its dock for the orbit at a capped slew (the orbit itself is proven in the orbit_root test).
+      expect(fxHypot(at(world.boss.bodyXFx, 2) - orbitX0, at(world.boss.bodyYFx, 2) - orbitY0)).toBeLessThanOrEqual(512 + 2);
       expect(at(world.boss.bodyXFx, 2) !== orbitX0 || at(world.boss.bodyYFx, 2) !== orbitY0).toBe(true);
       lastDist = fxHypot(x1 - pilot.x, y1 - pilot.y);
     }
     // The hunting body closed in on the pilot.
     expect(lastDist).toBeLessThan(60_000);
+  });
+
+  it('orbit_root detach is continuous: the body slews off its dock toward the phase-relative orbit point at <= max(speedFx, 512) fx/t, then rides the ellipse', () => {
+    const REG = registryWith([RIG_BODIES]);
+    const world = makeWorld(REG, 'boss_rig_bodies');
+    settleEntry(world, REG);
+    // Body 2 docks 32 px left of the root; its orbit opens at angle 0 (80 px right of the root). The old
+    // elapsed-clock solve snapped the body straight onto the ellipse on the first detached tick (a teleport).
+    expect(at(world.boss.bodyXFx, 2) - world.boss.x).toBe(-8_192);
+    const coreSlot = slotOf(world, 'rig_core');
+    coreSlot.hpSub = scaleBps(coreSlot.maxHpSub, 4_000);
+    tick(world, REG, 1);
+    expect(world.boss.phaseIndex).toBe(1);
+    expect(world.boss.bodyDetachedMask).toBe(0b110);
+    const slewCap = Math.max(384, 512);
+    let prevX = at(world.boss.bodyXFx, 2);
+    let prevY = at(world.boss.bodyYFx, 2);
+    let maxDelta = 0;
+    let caughtUpTick = -1;
+    for (let t = 1; t <= 360; t++) {
+      tick(world, REG, 1);
+      const x = at(world.boss.bodyXFx, 2);
+      const y = at(world.boss.bodyYFx, 2);
+      const delta = fxHypot(x - prevX, y - prevY);
+      expect(delta, `t${t} single-tick body delta`).toBeLessThanOrEqual(slewCap + 2);
+      maxDelta = Math.max(maxDelta, delta);
+      // The orbit target solved this tick: phase-relative angle on the 80 x 32 px ellipse.
+      const a = divTrunc(world.boss.phaseTicks * 1024, 240) & 1023;
+      const targetX = at(world.boss.bodyXFx, 0) + fxMul(fxCos(a), 20_480);
+      const targetY = at(world.boss.bodyYFx, 0) + fxMul(fxSin(a), 8_192);
+      const lag = fxHypot(targetX - x, targetY - y);
+      if (caughtUpTick < 0 && lag <= slewCap) caughtUpTick = t;
+      prevX = x;
+      prevY = y;
+    }
+    // It really slewed (outrunning the root's own 1.5 px/t ride) and reached the orbit within its first period.
+    expect(maxDelta).toBeGreaterThan(384);
+    expect(maxDelta).toBeLessThanOrEqual(slewCap + 2);
+    expect(caughtUpTick).toBeGreaterThan(0);
+    expect(caughtUpTick).toBeLessThanOrEqual(240);
+    // Riding the ellipse one period later: within one slew step of the orbit anchor and inside the radial band.
+    const a = divTrunc(world.boss.phaseTicks * 1024, 240) & 1023;
+    const targetX = at(world.boss.bodyXFx, 0) + fxMul(fxCos(a), 20_480);
+    const targetY = at(world.boss.bodyYFx, 0) + fxMul(fxSin(a), 8_192);
+    expect(fxHypot(targetX - prevX, targetY - prevY)).toBeLessThanOrEqual(slewCap);
+    const radial = fxHypot(prevX - at(world.boss.bodyXFx, 0), prevY - at(world.boss.bodyYFx, 0));
+    expect(radial).toBeGreaterThanOrEqual(8_192 - 64);
+    expect(radial).toBeLessThanOrEqual(20_480 + 64);
+    // Facing = direction of travel around the orbit, slewing in from the docked facing at turnRate per tick.
+    const facing = at(world.boss.bodyAng1024, 2);
+    const tangent = (a + 256) & 1023;
+    expect(Math.abs(((facing - tangent + 512) & 1023) - 512)).toBeLessThanOrEqual(16);
   });
 
   it('path: phase-relative keyframes travel at the authored 6 px per tick (the 1.5 px slew cap no longer applies) and clamp there', () => {
@@ -2067,5 +2155,266 @@ describe('Boss Rig v2 — Council 2 P0/P1 fixes', () => {
     const t5 = run(5);
     expect(t5.crescents.length).toBeGreaterThanOrEqual(3);
     expect(t5.echoes).toEqual(t5.crescents.flatMap((tick) => [tick, tick]));
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Council 3 — virtual parents, detach continuity & accumulation,      */
+/* skipped-phase blimps, regrowth tally hygiene                        */
+/* ------------------------------------------------------------------ */
+
+/** (a) S6 wing-drone geometry (Council 3 P0-2): a body-1 shoulder cannon with a shield hinged on it and a tip
+ *  hinged on that, plus a plain leaf on the same body. Body 1 detaches (hunt) in Phase 2. */
+const RIG_VIRTUAL_PARENT = boss(
+  'boss_rig_virtual_parent',
+  [
+    core(undefined, { offsetYFx: -6_144 }),
+    part('vp_cannon', { bodyIndex: 1, pose: { kind: 'mount', offsetXFx: 256, offsetYFx: -4_352 } }),
+    part('vp_shield', { bodyIndex: 1, pose: { kind: 'joint', parentId: pid('vp_cannon'), offsetXFx: -512, offsetYFx: 8_704, angle1024: 0 } }),
+    part('vp_shield_tip', { bodyIndex: 1, pose: { kind: 'joint', parentId: pid('vp_shield'), offsetXFx: 2_048, offsetYFx: 0, angle1024: 32 } }),
+    part('vp_leaf', { bodyIndex: 1, offsetXFx: 0, offsetYFx: -8_192 }),
+  ],
+  [phase(10_000, ['vp_cannon', 'vp_shield', 'vp_shield_tip', 'vp_leaf']), phase(5_000, ['vp_cannon', 'vp_shield', 'vp_shield_tip', 'vp_leaf'], { bodyDetach: [1] })],
+  { motion: PATROL_MOTION, bodies: [{ offsetXFx: 8_192, offsetYFx: 0, turnRateAng: 16, speedFx: 512, mode: 'hunt' }] },
+);
+
+/** (a) Council 3 P1-1: Phase 2 uncouples body 1; Phase 3 (Boss Practice entry or a burst skip) must uncouple it too. */
+const RIG_DETACH_SKIP = boss(
+  'boss_rig_detach_skip',
+  [core(), part('ds_pod', { bodyIndex: 1, offsetXFx: 0, offsetYFx: 4_096 })],
+  [phase(10_000), phase(6_000, [], { bodyDetach: [1] }), phase(3_000)],
+  { motion: STATIC_MOTION, bodies: [{ offsetXFx: 8_192, offsetYFx: 0, turnRateAng: 16, speedFx: 512, mode: 'hunt' }] },
+);
+
+/** (c) Council 3 P1-1: a twin-core enrage whose first variant uncouples body 1 and whose second does not. */
+const RIG_DETACH_ENRAGE = boss(
+  'boss_rig_detach_enrage',
+  [core('de_core_a'), core('de_core_b'), part('de_pod', { bodyIndex: 1 })],
+  [phase(10_000, ['de_pod'])],
+  {
+    motion: STATIC_MOTION,
+    bodies: [{ offsetXFx: 8_192, offsetYFx: 0, turnRateAng: 16, speedFx: 512, mode: 'hunt' }],
+    enragePhases: [
+      { survivingPartId: pid('de_core_a'), variantIndex: 1, hpThresholdBps: 10_000, bodyDetach: [1], coreAttacks: [], activePartIds: [pid('de_pod')], spawnEvents: [] },
+      { survivingPartId: pid('de_core_b'), variantIndex: 2, hpThresholdBps: 10_000, coreAttacks: [], activePartIds: [pid('de_pod')], spawnEvents: [] },
+    ],
+  },
+);
+
+/** (c) Council 3 P1-5: three `parts_destroyed` gates; the middle one pays a recovery blimp on entry. Both pods are
+ *  live from the start, so one burst can clear the first two gates in a single tick. */
+const GATE_BLIMP_EVENT = { atTick: 0, enemyId: 'enemy_red_blimp', count: 1, spacingTicks: 0, xFracBps: 2_200, xStepBps: 0, entryOffsetFx: 4_096, hpScaleBps: 10_000, path: 'hover_then_leave', guaranteedDrop: 'power' } as const;
+const RIG_GATE_BLIMP = boss(
+  'boss_rig_gate_blimp',
+  [core('gb_core', { activeFromPhase: 2 }), part('gb_pod_a', { maxHpSub: 1_000 }), part('gb_pod_b', { maxHpSub: 1_000 })],
+  [phase(10_000, ['gb_pod_a']), phase(10_000, ['gb_pod_b'], { spawnEvents: [GATE_BLIMP_EVENT] }), phase(10_000, [])],
+  { phaseTrigger: 'parts_destroyed' },
+);
+
+describe('Boss Rig v2 — Council 3 P0/P1/P2 fixes', () => {
+  /* ---------------- (a) virtual parent pose ---------------- */
+
+  it('S6 wing-drone regression: a dead shoulder cannon keeps anchoring its hinged shield and tip on the detached body, never frozen', () => {
+    const REG = registryWith([RIG_VIRTUAL_PARENT]);
+    const world = makeWorld(REG, 'boss_rig_virtual_parent');
+    settleEntry(world, REG);
+    const cannonIndex = RIG_VIRTUAL_PARENT.parts.findIndex((p) => p.id === pid('vp_cannon'));
+    const leafIndex = RIG_VIRTUAL_PARENT.parts.findIndex((p) => p.id === pid('vp_leaf'));
+    const rot = (xFx: number, yFx: number, ang: number) => ({ x: fxMul(xFx, fxCos(ang)) - fxMul(yFx, fxSin(ang)), y: fxMul(xFx, fxSin(ang)) + fxMul(yFx, fxCos(ang)) });
+    const body = () => ({ x: at(world.boss.bodyXFx, 1), y: at(world.boss.bodyYFx, 1), ang: at(world.boss.bodyAng1024, 1) });
+    const virtualCannon = () => ({ x: at(world.boss.poseXFx, cannonIndex), y: at(world.boss.poseYFx, cannonIndex), ang: at(world.boss.poseAngle1024, cannonIndex) });
+    // Every link hangs off the one before it: cannon on the body frame, shield on the cannon's hinge, tip on the shield.
+    const checkChain = () => {
+      const b = body();
+      const c = rot(256, -4_352, b.ang);
+      const cannonX = clampInt(b.x + c.x, 0, PLAYFIELD_W_FX);
+      const cannonY = b.y + c.y;
+      expect(virtualCannon().x).toBe(cannonX);
+      expect(virtualCannon().y).toBe(cannonY);
+      expect(virtualCannon().ang).toBe(b.ang);
+      const h = rot(-512, 8_704, b.ang);
+      const shield = slotOf(world, 'vp_shield');
+      expect(shield.x).toBe(clampInt(cannonX + h.x, 0, PLAYFIELD_W_FX));
+      expect(shield.y).toBe(cannonY + h.y);
+      expect(shield.poseAngle1024).toBe(b.ang);
+      const t = rot(2_048, 0, b.ang);
+      const tip = slotOf(world, 'vp_shield_tip');
+      expect(tip.x).toBe(clampInt(shield.x + t.x, 0, PLAYFIELD_W_FX));
+      expect(tip.y).toBe(shield.y + t.y);
+      expect(tip.poseAngle1024).toBe((b.ang + 32) & 1023);
+    };
+    // Phase 2 detaches body 1, which hunts the pilot at 2 px per tick.
+    const coreSlot = slotOf(world, 'rig_core');
+    coreSlot.hpSub = scaleBps(coreSlot.maxHpSub, 4_000);
+    tick(world, REG, 1);
+    expect(world.boss.phaseIndex).toBe(1);
+    expect(world.boss.bodyDetachedMask).toBe(0b10);
+    p1(world).iFrames = 1_000;
+    tick(world, REG, 8);
+    checkChain();
+    const dockX = world.boss.x + 8_192;
+    expect(at(world.boss.bodyXFx, 1)).not.toBe(dockX);
+    // Break the cannon (and the childless leaf): the shield and its tip stay live.
+    slotOf(world, 'vp_cannon').hpSub = 0;
+    slotOf(world, 'vp_leaf').hpSub = 0;
+    tick(world, REG, 1);
+    expect(hasSlot(world, 'vp_cannon')).toBe(false);
+    expect(hasSlot(world, 'vp_leaf')).toBe(false);
+    expect(hasSlot(world, 'vp_shield')).toBe(true);
+    expect(hasSlot(world, 'vp_shield_tip')).toBe(true);
+    drainHitStop(world, REG);
+    const shieldAtBreak = { x: slotOf(world, 'vp_shield').x, y: slotOf(world, 'vp_shield').y };
+    const leafAtDeath = { x: at(world.boss.poseXFx, leafIndex), y: at(world.boss.poseYFx, leafIndex) };
+    for (let t = 0; t < 30; t++) {
+      p1(world).iFrames = 1_000;
+      tick(world, REG, 1);
+      checkChain();
+    }
+    // The dead cannon's virtual pose kept following the hunting body, so the shield travelled with it.
+    const shield = slotOf(world, 'vp_shield');
+    expect(shield.x !== shieldAtBreak.x || shield.y !== shieldAtBreak.y).toBe(true);
+    expect(hasSlot(world, 'vp_cannon')).toBe(false);
+    // A dead part nobody hinges on is never re-solved: its virtual pose stays at the death pose (zero extra work).
+    expect(at(world.boss.poseXFx, leafIndex)).toBe(leafAtDeath.x);
+    expect(at(world.boss.poseYFx, leafIndex)).toBe(leafAtDeath.y);
+  });
+
+  /* ---------------- (a) bodyDetach accumulation ---------------- */
+
+  it('bodyDetach accumulates across skipped phases: Boss Practice P3 and a burst that jumps P1 → P3 both uncouple body 1', () => {
+    const REG = registryWith([RIG_DETACH_SKIP]);
+    // Control: Phase 1 keeps the body coupled to the root frame.
+    const live = makeWorld(REG, 'boss_rig_detach_skip');
+    settleEntry(live, REG);
+    tick(live, REG, 1);
+    expect(live.boss.phaseIndex).toBe(0);
+    expect(live.boss.bodyDetachedMask).toBe(0);
+    expect(at(live.boss.bodyXFx, 1)).toBe(live.boss.x + 8_192);
+    expect(slotOf(live, 'ds_pod').x).toBe(at(live.boss.bodyXFx, 1));
+    // Burst skip: Phase 1 straight to Phase 3 in one tick (a bomb burst past both thresholds).
+    slotOf(live, 'rig_core').hpSub = scaleBps(slotOf(live, 'rig_core').maxHpSub, 2_000);
+    tick(live, REG, 1);
+    expect(live.boss.phaseIndex).toBe(2);
+    expect(live.boss.bodyDetachedMask).toBe(0b10);
+    const dockedX = at(live.boss.bodyXFx, 1);
+    p1(live).iFrames = 1_000;
+    tick(live, REG, 10);
+    // Detached for real: the pod's body left the root frame to hunt the pilot, and the pod rides it at its offset.
+    expect(at(live.boss.bodyXFx, 1)).not.toBe(dockedX);
+    expect(hasSlot(live, 'ds_pod')).toBe(true);
+    expect(Math.abs(fxHypot(slotOf(live, 'ds_pod').x - at(live.boss.bodyXFx, 1), slotOf(live, 'ds_pod').y - at(live.boss.bodyYFx, 1)) - 4_096)).toBeLessThanOrEqual(4);
+    // Boss Practice P3 spawns straight into Phase 3: Phase 2's detach must already be in effect.
+    const p3 = makePracticeWorld(REG, 'boss_rig_detach_skip', 3);
+    expect(p3.boss.phaseIndex).toBe(2);
+    expect(p3.boss.bodyDetachedMask).toBe(0b10);
+    // Practice P2 (the phase that owns the detach) is unchanged.
+    const p2 = makePracticeWorld(REG, 'boss_rig_detach_skip', 2);
+    expect(p2.boss.phaseIndex).toBe(1);
+    expect(p2.boss.bodyDetachedMask).toBe(0b10);
+  });
+
+  it('an enrage phase applies its own bodyDetach on top of the phases it was reached from, and only its own', () => {
+    const REG = registryWith([RIG_DETACH_ENRAGE]);
+    const overdrive = makeWorld(REG, 'boss_rig_detach_enrage');
+    settleEntry(overdrive, REG);
+    expect(overdrive.boss.bodyDetachedMask).toBe(0);
+    slotOf(overdrive, 'de_core_b').hpSub = 0;
+    tick(overdrive, REG, 1);
+    drainHitStop(overdrive, REG);
+    tick(overdrive, REG, 1);
+    expect(overdrive.boss.enrageVariant).toBe(1);
+    expect(overdrive.boss.bodyDetachedMask).toBe(0b10);
+    // The other survivor's enrage authors no detach: the body stays coupled.
+    const rampage = makeWorld(REG, 'boss_rig_detach_enrage');
+    settleEntry(rampage, REG);
+    slotOf(rampage, 'de_core_a').hpSub = 0;
+    tick(rampage, REG, 1);
+    drainHitStop(rampage, REG);
+    tick(rampage, REG, 1);
+    expect(rampage.boss.enrageVariant).toBe(2);
+    expect(rampage.boss.bodyDetachedMask).toBe(0);
+    expect(at(rampage.boss.bodyXFx, 1)).toBe(rampage.boss.x + 8_192);
+  });
+
+  /* ---------------- (c) skipped-phase power blimps ---------------- */
+
+  it('a parts_destroyed gate that jumps several phases in one tick still pays the skipped phase\'s recovery blimp', () => {
+    const REG = registryWith([RIG_GATE_BLIMP]);
+    const blimps = (w: WorldState) => w.pools.enemies.filter((e) => e.active && e.isBossAdd && e.enemyId === 'enemy_red_blimp');
+    // Control: the ordinary P1 → P2 walk pays the blimp once, on the tick the gate is entered.
+    const walked = makeWorld(REG, 'boss_rig_gate_blimp');
+    settleEntry(walked, REG);
+    tick(walked, REG, 1);
+    expect(walked.boss.phaseIndex).toBe(0);
+    expect(hasSlot(walked, 'gb_core')).toBe(false);
+    slotOf(walked, 'gb_pod_a').hpSub = 0;
+    tick(walked, REG, 1);
+    expect(walked.boss.phaseIndex).toBe(1);
+    expect(blimps(walked)).toHaveLength(1);
+    drainHitStop(walked, REG);
+    slotOf(walked, 'gb_pod_b').hpSub = 0;
+    tick(walked, REG, 1);
+    expect(walked.boss.phaseIndex).toBe(2);
+    expect(hasSlot(walked, 'gb_core')).toBe(true);
+    expect(blimps(walked)).toHaveLength(1);
+    // Skip: both pods die on one tick, so the gate walks P0 → P1 → P2 in a single step.
+    const skipped = makeWorld(REG, 'boss_rig_gate_blimp');
+    settleEntry(skipped, REG);
+    tick(skipped, REG, 1);
+    slotOf(skipped, 'gb_pod_a').hpSub = 0;
+    slotOf(skipped, 'gb_pod_b').hpSub = 0;
+    tick(skipped, REG, 1);
+    expect(skipped.boss.phaseIndex).toBe(2);
+    expect(hasSlot(skipped, 'gb_core')).toBe(true);
+    const paid = blimps(skipped);
+    expect(paid).toHaveLength(1);
+    expect(paid[0]!.guaranteedDrop).toBe('power');
+    expect(paid[0]!.x).toBe(scaleBps(PLAYFIELD_W_FX, 2_200));
+    // Exactly once: the entered phase's own clocks never re-pay the skipped event.
+    drainHitStop(skipped, REG);
+    tick(skipped, REG, 5);
+    expect(blimps(skipped)).toHaveLength(1);
+  });
+
+  /* ---------------- (f) regrowth tally hygiene ---------------- */
+
+  it('regrowth hygiene: a regrown hardpoint un-destroys its tally slot instead of inflating totalHardpoints', () => {
+    const REG = registryWith([RIG_REGROW]);
+    const world = makeWorld(REG, 'boss_rig_regrow');
+    settleEntry(world, REG);
+    expect(world.boss.totalHardpoints).toBe(2);
+    expect(world.boss.destroyedHardpoints).toBe(0);
+    slotOf(world, 'rig_regen').hpSub = 0;
+    tick(world, REG, 1);
+    expect(world.boss.totalHardpoints).toBe(2);
+    expect(world.boss.destroyedHardpoints).toBe(1);
+    drainHitStop(world, REG);
+    for (let i = 0; i < 70 && !hasSlot(world, 'rig_regen'); i++) tick(world, REG, 1);
+    expect(hasSlot(world, 'rig_regen')).toBe(true);
+    expect(world.boss.totalHardpoints).toBe(2);
+    expect(world.boss.destroyedHardpoints).toBe(0);
+    // Broken a second time: one destroyed of the same two authored hardpoints.
+    slotOf(world, 'rig_regen').hpSub = 0;
+    tick(world, REG, 1);
+    expect(world.boss.totalHardpoints).toBe(2);
+    expect(world.boss.destroyedHardpoints).toBe(1);
+  });
+
+  it('S5 Cryo Spire: a regrown frost mirror keeps the hardpoint tally pinned at 6 with 0 destroyed', () => {
+    const REG = registryWith([]);
+    const world = makeWorld(REG, 'boss_s5_cryo_carrier');
+    settleEntry(world, REG);
+    expect(world.boss.totalHardpoints).toBe(6);
+    slotOf(world, 'boss_s5_cryo_carrier_turret_fl').hpSub = 0;
+    tick(world, REG, 1);
+    expect(world.boss.destroyedHardpoints).toBe(1);
+    drainHitStop(world, REG);
+    for (let i = 0; i < 600 && !hasSlot(world, 'boss_s5_cryo_carrier_turret_fl'); i++) {
+      p1(world).iFrames = 1_000;
+      tick(world, REG, 1);
+    }
+    expect(hasSlot(world, 'boss_s5_cryo_carrier_turret_fl')).toBe(true);
+    expect(world.boss.totalHardpoints).toBe(6);
+    expect(world.boss.destroyedHardpoints).toBe(0);
   });
 });
