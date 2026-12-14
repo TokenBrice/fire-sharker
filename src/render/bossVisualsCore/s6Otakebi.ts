@@ -254,7 +254,7 @@ function sweepFrame(dead: boolean, phase: number, since: number): number {
   return Math.min(V8_S6_SWEEP_FRAMES - 1, Math.floor((since / SWEEP_TICKS) * V8_S6_SWEEP_FRAMES));
 }
 
-/** Detached wing-drone assembly (P2+): blazing thruster plumes, banking shadow & wing-separation spark arcs. */
+/** Detached wing-drone assembly (P2): blazing thruster plumes oriented along `bodyAng`, banking shadow & spark arcs. */
 function emitDetachedWingDrone(
   out: BossOverlaySprite[],
   side: -1 | 1,
@@ -266,11 +266,18 @@ function emitDetachedWingDrone(
   sdy: number,
   t: number,
   tick: number,
-  pylonId: string,
+  flashPartId: string,
 ): void {
   const tag = side < 0 ? 'l' : 'r';
   const idx = side < 0 ? 0 : 1;
-  const wingRot = Math.max(-0.34, Math.min(0.34, Math.sin((ang1024 / 1024) * Math.PI * 2) * 0.24 + bx * 0.0022));
+  const bodyRad = (mod(ang1024, 1024) / 1024) * Math.PI * 2;
+  const wingRot = Math.max(-0.34, Math.min(0.34, Math.sin(bodyRad) * 0.24 + bx * 0.0022));
+  // Exhaust plumes trail aft (`-forward`) along the wing-drone's live heading (`bodyAng`)
+  const aftX = -Math.cos(bodyRad);
+  const aftY = -Math.sin(bodyRad);
+  const rightX = -Math.sin(bodyRad);
+  const rightY = Math.cos(bodyRad);
+  const plumeRot = bodyRad - Math.PI * 0.5;
   const flick = 0.84 + 0.16 * h01(tick * 5 + idx);
   // Cloud-deck shadow & detached wing-drone airframe at its live `(bx, by)` coordinates
   pushSprite(out, `v8b_s6_wing_${tag}_${sweep}`, bx + sdx, by + sdy, 'shadow', 0.92, false, 0xffffff, {
@@ -278,25 +285,60 @@ function emitDetachedWingDrone(
   });
   pushSprite(out, `v8b_s6_wing_${tag}_${sweep}`, bx, by, 'under', 1, false, 0xffffff, {
     rotation: wingRot,
-    flashPartId: pylonId,
+    flashPartId,
   });
-  // Blazing thruster plumes & slipstream contrail trailing behind the detached wing-drone
-  pushSprite(out, `v8b_s6_trail_${(tick >> 1) & 3}`, bx + side * 8, by - 16, 'under', 0.65, false, 0xd8f4ff, {
-    rotation: wingRot,
-  });
-  pushSprite(out, `v8b_s6_flame_jet_${(tick + idx * 2) & 3}`, bx, by - 16, 'under', 0.96, false, 0xffd2a8, {
-    rotation: wingRot,
-    scaleX: 0.82,
-    scaleY: 0.9,
-  });
-  pushSprite(out, `v8b_s6_flame_pod_${(tick + idx) & 3}`, bx + side * 10, by - 14, 'under', 0.95, true, 0x72f2ff, {
-    rotation: wingRot,
-  });
-  pushSprite(out, 'v8b_s6_glow_amber', bx, by - 20, 'under', 0.56 * flick, true, 0xffae4a, {
+  // Blazing thruster plumes & slipstream contrail trailing aft along `bodyAng`
+  pushSprite(
+    out,
+    `v8b_s6_trail_${(tick >> 1) & 3}`,
+    bx + aftX * 16 + rightX * side * 8,
+    by + aftY * 16 + rightY * side * 8,
+    'under',
+    0.65,
+    false,
+    0xd8f4ff,
+    { rotation: plumeRot },
+  );
+  pushSprite(
+    out,
+    `v8b_s6_flame_jet_${(tick + idx * 2) & 3}`,
+    bx + aftX * 16,
+    by + aftY * 16,
+    'under',
+    0.96,
+    false,
+    0xffd2a8,
+    {
+      rotation: plumeRot,
+      scaleX: 0.82,
+      scaleY: 0.9,
+    },
+  );
+  pushSprite(
+    out,
+    `v8b_s6_flame_pod_${(tick + idx) & 3}`,
+    bx + aftX * 14 + rightX * side * 10,
+    by + aftY * 14 + rightY * side * 10,
+    'under',
+    0.95,
+    true,
+    0x72f2ff,
+    { rotation: plumeRot },
+  );
+  pushSprite(out, 'v8b_s6_glow_amber', bx + aftX * 20, by + aftY * 20, 'under', 0.56 * flick, true, 0xffae4a, {
     scaleX: 1.1,
     scaleY: 1.1,
   });
-  pushSprite(out, 'v8b_s6_glow_blue', bx + side * 6, by - 16, 'top', 0.42 * flick, true, 0x6ceeff);
+  pushSprite(
+    out,
+    'v8b_s6_glow_blue',
+    bx + aftX * 16 + rightX * side * 6,
+    by + aftY * 16 + rightY * side * 6,
+    'top',
+    0.42 * flick,
+    true,
+    0x6ceeff,
+  );
   // Wing-separation spark arcs trailing between the sheared hull clamp and the detached wing-drone
   const rootX = side * (V8_S6_PIVOT[0] - 10);
   const rootY = V8_S6_PIVOT[1];
@@ -309,7 +351,7 @@ function emitDetachedWingDrone(
     const sy = rootY + (by - rootY) * u + Math.round((h01(cyc * 13 + k + idx * 5) - 0.5) * 6);
     pushSprite(out, `v8b_s6_spark_${mod(cyc + k + idx, 3)}`, sx, sy, 'top', 0.82 * (1 - u * 0.35), true, k === 1 ? 0x78f4ff : 0xffc864);
   }
-  lamp(out, side < 0 ? 'red' : 'green', bx + side * 12, by + 6, true, 1.05);
+  lamp(out, side < 0 ? 'red' : 'green', bx - aftX * 6 + rightX * side * 12, by - aftY * 6 + rightY * side * 12, true, 1.05);
 }
 
 /** P3 supersonic interceptor fold, roaring crimson-cyan afterburners & upward slipstream trails on below-overtake. */
@@ -441,7 +483,20 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
   const bobY = dead ? 0 : Math.round(1.8 * Math.sin(t / 64 + 1));
   const sdx = Math.round(V8_S6_FLY_SHADOW[0] * far * (1 - descend)) + bobX;
   const sdy = Math.round(V8_S6_FLY_SHADOW[1] * far * (1 - descend)) + bobY;
-  const engines = v8S6EngineStates(dead ? 2 : s.phaseIndex, tier, dead ? () => false : s.partAlive, [0, 0, 0, 0]);
+  // In P1 (`phaseIndex === 0`), all 4 wing parts are dormant (`activeFromPhase: 1`) while docked/clamped to the fuselage.
+  // Keep docked wings intact & engines healthy until P2 detachment rather than treating dormant P1 wings as destroyed.
+  const wingsDormantP1 =
+    !dead &&
+    s.phaseIndex === 0 &&
+    !s.partAlive(FRONT[0]) &&
+    !s.partAlive(FRONT[1]) &&
+    !s.partAlive(REAR[0]) &&
+    !s.partAlive(REAR[1]);
+  const engineAlive = wingsDormantP1
+    ? (id: string) =>
+        id === FRONT[0] || id === FRONT[1] || id === REAR[0] || id === REAR[1] || s.partAlive(id)
+    : s.partAlive;
+  const engines = v8S6EngineStates(dead ? 2 : s.phaseIndex, tier, dead ? () => false : engineAlive, [0, 0, 0, 0]);
 
   if (!split) {
     const hullShadowExtra: SpriteExtra | undefined = overdrive
@@ -449,13 +504,20 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       : undefined;
     pushSprite(out, 'v8b_s6_hull', sdx, sdy, 'shadow', 0.95, false, 0xffffff, hullShadowExtra);
 
-    // ── Outer wings: attached (sweeping & folding in P3) OR detached wing-drones at live `(bx, by)` coordinates!
+    // ── Outer wings: P1 docked intact wings, P2 detached LIVE wing-drones only, P3 folded bare interceptor!
     for (let i = 0; i < wingDrones.length; i++) {
       const w = wingDrones[i]!;
       const side = w.side;
-      const detached = !dead && s.phaseIndex >= 1 && (Math.abs(w.bx) > 4 || Math.abs(w.by) > 4);
-      if (detached) {
-        emitDetachedWingDrone(out, side, w.bx, w.by, w.ang, sweep, sdx, sdy, t, tick, w.pylonId);
+      const wingLive = s.partAlive(FRONT[i]!) || s.partAlive(REAR[i]!);
+      const hasDetachedPose = Math.abs(w.bx) > 4 || Math.abs(w.by) > 4;
+      if (!dead && s.phaseIndex === 1 && hasDetachedPose) {
+        if (wingLive) {
+          const liveWingPartId = s.partAlive(FRONT[i]!) ? FRONT[i]! : REAR[i]!;
+          emitDetachedWingDrone(out, side, w.bx, w.by, w.ang, sweep, sdx, sdy, t, tick, liveWingPartId);
+        }
+        continue;
+      }
+      if (!dead && s.phaseIndex >= 2 && !wingLive) {
         continue;
       }
       const inward = overdrive ? Math.round(24 * foldT) : 0;
@@ -543,16 +605,25 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
       const w = wingDrones[i]!;
       const side = w.side;
       if (!jet || engines[2 + i]! < 2 || dead) continue;
-      const detached = s.phaseIndex >= 1 && (Math.abs(w.bx) > 4 || Math.abs(w.by) > 4);
-      const sx = detached ? w.bx : side * podX;
-      const sy = detached ? w.by - 14 : podY + V8_S6_POD_AFT;
+      const wingLive = s.partAlive(FRONT[i]!) || s.partAlive(REAR[i]!);
+      if (s.phaseIndex >= 2 && !wingLive) continue;
+      const hasDetachedPose = Math.abs(w.bx) > 4 || Math.abs(w.by) > 4;
+      const detached = s.phaseIndex === 1 && hasDetachedPose;
+      if (detached && !wingLive) continue;
+      const bodyRad = detached ? (mod(w.ang, 1024) / 1024) * Math.PI * 2 : 0;
+      const sx = detached ? w.bx - Math.cos(bodyRad) * 14 : side * podX;
+      const sy = detached ? w.by - Math.sin(bodyRad) * 14 : podY + V8_S6_POD_AFT;
       trail(out, 'v8b_s6_smoke', 6, sx, sy, t, 3, 6, 40 + i, 0.6, 1.2, 'under');
     }
-    // destroyed batteries smoulder in their torn barbettes
+    // Docked P1 batteries render stowed & intact; destroyed batteries (P2+) smoulder in their torn barbettes
     if (!dead) {
       for (let i = 0; i < BATTERIES.length; i++) {
         const [id, x, y] = BATTERIES[i]!;
         if (s.partAlive(id)) continue;
+        if (wingsDormantP1) {
+          pushSprite(out, i < 2 ? 'v8b_s6_gunf_d08' : 'v8b_s6_gunr_d08', x, y, 'over');
+          continue;
+        }
         trail(out, 'v8b_s6_soot', 6, x + 1, y - 6, t, 2, 7, 70 + i, 0.8, 1.2);
         if (i < 2) fire(out, x - 2, y + 1, t, 80 + i, false);
       }
@@ -593,10 +664,14 @@ export function v8S6Overlay(s: Readonly<BossOverlayState>, out: BossOverlaySprit
     if (!dead) {
       const fast = (t % 10) < 5;
       const inward = overdrive ? Math.round(24 * foldT) : 0;
-      const leftDetached = s.phaseIndex >= 1 && (Math.abs(wingDrones[0].bx) > 4 || Math.abs(wingDrones[0].by) > 4);
-      const rightDetached = s.phaseIndex >= 1 && (Math.abs(wingDrones[1].bx) > 4 || Math.abs(wingDrones[1].by) > 4);
-      if (!leftDetached) lamp(out, 'red', -(podX - inward), podY + V8_S6_POD_FORE - 1, entering ? fast : true, entering ? 1.5 : 0.8);
-      if (!rightDetached) lamp(out, 'green', podX - inward, podY + V8_S6_POD_FORE - 1, entering ? !fast : true, entering ? 1.5 : 0.8);
+      const leftWingLive = s.partAlive(FRONT[0]) || s.partAlive(REAR[0]);
+      const rightWingLive = s.partAlive(FRONT[1]) || s.partAlive(REAR[1]);
+      const leftDetached = s.phaseIndex === 1 && (Math.abs(wingDrones[0].bx) > 4 || Math.abs(wingDrones[0].by) > 4);
+      const rightDetached = s.phaseIndex === 1 && (Math.abs(wingDrones[1].bx) > 4 || Math.abs(wingDrones[1].by) > 4);
+      const leftOnHull = !leftDetached && !(s.phaseIndex >= 2 && !leftWingLive);
+      const rightOnHull = !rightDetached && !(s.phaseIndex >= 2 && !rightWingLive);
+      if (leftOnHull) lamp(out, 'red', -(podX - inward), podY + V8_S6_POD_FORE - 1, entering ? fast : true, entering ? 1.5 : 0.8);
+      if (rightOnHull) lamp(out, 'green', podX - inward, podY + V8_S6_POD_FORE - 1, entering ? !fast : true, entering ? 1.5 : 0.8);
       lamp(out, 'red', V8_S6_BEACON[0], V8_S6_BEACON[1], entering ? fast : (t % 48) < 10, 1.3);
       lamp(out, 'white', V8_S6_BOW[0], V8_S6_BOW[1], (t + 15) % 70 < 35, 0.7);
     }

@@ -11,19 +11,24 @@ import { RENDER_SCALE as S } from '@content/display';
 import { CONTENT_REGISTRY } from '@content/registry';
 import type { ContentRegistry, EnemyId, SectorId } from '@content/types';
 import type { PilotRefitState, RefitOfferState } from '@content/v07SimTypes';
-import { FX_SCALE as F } from '@sim/constants';
+import { FX_SCALE as F, SECTOR_CLEAR_GRACE_TICKS } from '@sim/constants';
 import { pushEvent } from '@sim/state/events';
-import { allocBossEnemy, allocEnemy, allocHazard } from '@sim/state/pools';
+import { allocBossEnemy, allocEnemy, allocEnemyBullet, allocHazard } from '@sim/state/pools';
 import { createWorldState, type WorldState } from '@sim/state/world';
 import { stepStageMechanics } from '@sim/systems/stageMechanics';
 import {
   BOSS_S1_VISUAL_SPEC,
+  BOSS_S2_VISUAL_SPEC,
   registerBossVisualSpec,
   unregisterBossVisualSpec,
   type BossOverlaySprite,
   type BossOverlayState,
   type BossVisualSpec,
 } from '@render/bossVisuals';
+import { v8CoreS2Overlay } from '@render/bossVisualsCore/coreS2Fortress';
+import { v8S1Overlay } from '@render/bossVisualsCore/s1Colossus';
+import { v8CoreS3Overlay } from '@render/bossVisualsCore/s3FoundryEngine';
+import { v8S6Overlay } from '@render/bossVisualsCore/s6Otakebi';
 import {
   DEFAULT_RENDER_ACCESSIBILITY,
   getColorMatrixForMode,
@@ -1287,5 +1292,317 @@ describe('Refit Bay Read-Only Boss Trophy Strip (D-083)', () => {
     expect(Number(modal.dataset.heightPx)).toBeLessThanOrEqual(512);
     // Preserves banned-legacy-copy contract
     expect(c.innerHTML).not.toMatch(/salvage(?![ _]rig)|hangar|\bpoms?\b|boon|hammer/i);
+  });
+});
+
+describe('Council 3 Renderer & Core Boss Visual Fixes (Wave 3F)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function inspectArcPaths(g: Graphics): { arcCount: number; originChordHits: number } {
+    let arcCount = 0;
+    let originChordHits = 0;
+    for (const ins of g.context.instructions) {
+      if (ins.action !== 'stroke' && ins.action !== 'fill') continue;
+      const path = (ins.data as {
+        path?: {
+          instructions?: readonly { action: string; data: readonly unknown[] }[];
+          shapePath?: { shapePrimitives?: readonly { shape?: { points?: readonly number[] } }[] };
+        };
+      })?.path;
+      const instrs = path?.instructions;
+      if (!instrs) continue;
+      let hasArc = false;
+      for (let i = 0; i < instrs.length; i++) {
+        if (instrs[i]!.action !== 'arc') continue;
+        hasArc = true;
+        arcCount++;
+        const prev = i > 0 ? instrs[i - 1] : null;
+        if (!prev || prev.action !== 'moveTo' || (Number(prev.data[0]) === 0 && Number(prev.data[1]) === 0)) {
+          originChordHits++;
+        }
+      }
+      if (hasArc && path?.shapePath?.shapePrimitives) {
+        for (const prim of path.shapePath.shapePrimitives) {
+          const pts = prim.shape?.points;
+          if (!pts) continue;
+          for (let k = 0; k + 1 < pts.length; k += 2) {
+            if (pts[k] === 0 && pts[k + 1] === 0) originChordHits++;
+          }
+        }
+      }
+    }
+    return { arcCount, originChordHits };
+  }
+
+  it('emits ZERO (0,0) origin chord segments on sweeping-beam telegraphs and rescue-beacon arcs', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const sectorId: SectorId = 'sec_6_sky_citadel';
+    const renderer = createHeadlessRenderer(sectorId, []);
+    try {
+      const world = createWorldState(createV07WorldInit({ seed: 41, sectorId, weapons: ['wpn_flamer', null] }));
+      // Spawn an active sweeping beam telegraph well away from (0, 0)
+      const bIdx = allocEnemyBullet(world);
+      const beam = world.pools.enemyBullets[bIdx]!;
+      Object.assign(beam, {
+        active: true,
+        ordnanceKind: 'none',
+        isBeam: true,
+        telegraphTicks: 24,
+        lengthFx: 96 * F,
+        radiusFx: 6 * F,
+        x: 135 * F,
+        y: 96 * F,
+        angleAng: 256,
+        beamAngVelAng: 4,
+      });
+      // Activate rescue beacon well away from (0, 0) to cover renderer.ts:6629 arc guard too
+      const beacon = world.players[0]!.beacon;
+      Object.assign(beacon, {
+        active: true,
+        x: 120 * F,
+        y: 220 * F,
+        remainingTicks: 180,
+      });
+
+      paint(renderer, world, 1);
+
+      const telegraphGfx = renderer.getLayer('L6_EnemyBullets').getChildByLabel('L6a_Telegraphs') as Graphics;
+      const telegraphAudit = inspectArcPaths(telegraphGfx);
+      expect(telegraphAudit.arcCount).toBeGreaterThanOrEqual(1);
+      expect(telegraphAudit.originChordHits).toBe(0);
+
+      const ringsGfx = renderer.getLayer('L5_ExplosionsPickups').getChildByLabel('L5_rings') as Graphics;
+      const beaconAudit = inspectArcPaths(ringsGfx);
+      expect(beaconAudit.arcCount).toBeGreaterThanOrEqual(1);
+      expect(beaconAudit.originChordHits).toBe(0);
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it('preserves S2 bodyAng1024[0] rotation across boss death wreck (chain detonation and whole-hulk sinking)', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const sectorId: SectorId = 'sec_2_azure_armada';
+    const renderer = createHeadlessRenderer(sectorId, [
+      makeSprite('boss_s2_hull', 192, 146),
+      makeSprite('boss_s2_hulk_split', 224, 176),
+      makeSprite('v8b_cs2_dmg_3', 192, 146),
+      makeSprite('boss_s2_turret_wreck', 44, 44),
+      makeSprite('v8b_cs2_battery_wreck', 30, 30),
+      makeSprite('boss_s2_core_exposed', 36, 36),
+    ]);
+    try {
+      const world = createWorldState(createV07WorldInit({ seed: 42, sectorId, weapons: ['wpn_flamer', null] }));
+      world.tick = 100;
+      Object.assign(world.boss, {
+        active: true,
+        defeated: false,
+        timedOut: false,
+        bossId: BOSS_S2_VISUAL_SPEC.bossId,
+        x: 135 * F,
+        y: 100 * F,
+        vx: 0,
+        vy: 0,
+        bodyXFx: [135 * F],
+        bodyYFx: [100 * F],
+        bodyAng1024: [256], // 90 deg broadside
+      });
+      renderer.onSimTick(world);
+
+      // Defeat S2 while rotated 90 deg broadside
+      world.tick = 101;
+      world.boss.active = false;
+      world.boss.defeated = true;
+      world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 20;
+      renderer.onSimTick(world);
+
+      expect(renderer.vfx.living.bossWreck.active).toBe(true);
+      expect(renderer.vfx.living.bossWreck.rootAng1024).toBe(256);
+
+      // Chain-detonation wreck pass (age 20 < 82)
+      paint(renderer, world, 1);
+      const bossContainer = renderer.getSubContainer('L2a_GroundAndBoss')!.getChildByLabel('boss')!;
+      const chainSprites = visibleSprites(bossContainer);
+      const wreckHull = chainSprites.find((sp) => sp.texture.label === 'boss_s2_hull');
+      const wreckScar = chainSprites.find((sp) => sp.texture.label === 'v8b_cs2_dmg_3');
+      const wreckCore = chainSprites.find((sp) => sp.texture.label === 'boss_s2_core_exposed');
+      expect(wreckHull).toBeDefined();
+      expect(wreckHull!.rotation).toBeCloseTo(Math.PI / 2, 5);
+      expect(wreckScar!.rotation).toBeCloseTo(Math.PI / 2, 5);
+      expect(wreckCore!.rotation).toBeCloseTo(Math.PI / 2, 5);
+      const contactShadows = visibleSprites(renderer.getSubContainer('L1a_ContactShadows'));
+      expect(contactShadows.some((sh) => Math.abs(sh.rotation - Math.PI / 2) < 1e-4)).toBe(true);
+
+      // Advance into whole-hulk sinking pass (age 95 >= 82)
+      world.tick = 176;
+      world.timeline.sectorClearGraceTicks = SECTOR_CLEAR_GRACE_TICKS - 95;
+      renderer.onSimTick(world);
+      expect(renderer.vfx.living.bossWreck.showSplitHulk).toBe(true);
+
+      paint(renderer, world, 1);
+      const hulkSprites = visibleSprites(bossContainer);
+      const hulkSp = hulkSprites.find((sp) => sp.texture.label === 'boss_s2_hulk_split');
+      expect(hulkSp).toBeDefined();
+      expect(hulkSp!.rotation).toBeCloseTo(Math.PI / 2, 5);
+      const hulkShadows = visibleSprites(renderer.getSubContainer('L1a_ContactShadows'));
+      expect(hulkShadows.some((sh) => Math.abs(sh.rotation - Math.PI / 2) < 1e-4)).toBe(true);
+    } finally {
+      renderer.dispose();
+    }
+  });
+
+  it('S6 overlay: renders P1 docked wings, gates P2 detached drones on live wing parts with live flashPartId & bodyAng plumes, and hides ghost drones in P3', () => {
+    const ID = 'boss_s6_otakebi';
+    // 1. P1 (phaseIndex = 0) with activeFromPhase: 1 wings dormant -> docked intact wings & stowed turrets, zero destroyed fire
+    const p1Out: BossOverlaySprite[] = [];
+    v8S6Overlay(
+      {
+        time: 20.5,
+        tick: 20,
+        phaseIndex: 0,
+        scarTier: 0,
+        entryTicksLeft: 0,
+        wreckAge: -1,
+        x: 135,
+        partAlive: (id) => id === `${ID}_pylon_l` || id === `${ID}_pylon_r`,
+      },
+      p1Out,
+    );
+    expect(p1Out.some((o) => o.id === 'v8b_s6_wing_l_0' && o.layer === 'under')).toBe(true);
+    expect(p1Out.some((o) => o.id === 'v8b_s6_wing_r_0' && o.layer === 'under')).toBe(true);
+    expect(p1Out.some((o) => o.id === 'v8b_s6_gunf_d08' && o.layer === 'over')).toBe(true);
+    expect(p1Out.some((o) => o.id === 'v8b_s6_gunr_d08' && o.layer === 'over')).toBe(true);
+    expect(p1Out.some((o) => (o.id as string).startsWith('v8b_s6_fire_'))).toBe(false);
+    expect(p1Out.some((o) => (o.id as string).startsWith('v8b_s6_flame_cruise_'))).toBe(true);
+
+    // 2. P2 (phaseIndex = 1): left wing live (wing_rl alive, wing_fl & pylon_l dead) flying north (ang1024 = 768); right wing dead
+    const p2Out: BossOverlaySprite[] = [];
+    v8S6Overlay(
+      {
+        time: 40.5,
+        tick: 40,
+        phaseIndex: 1,
+        scarTier: 1,
+        entryTicksLeft: 0,
+        wreckAge: -1,
+        x: 135,
+        phaseTicks: 40,
+        partAlive: (id) => id === `${ID}_wing_rl`,
+        bodyPose: (idx) => (idx === 1 ? [-68, 24, 768] : idx === 2 ? [68, -24, 256] : null),
+      },
+      p2Out,
+    );
+    const leftDrone = p2Out.find((o) => (o.id as string).startsWith('v8b_s6_wing_l_') && o.layer === 'under');
+    const rightDrone = p2Out.find((o) => (o.id as string).startsWith('v8b_s6_wing_r_') && o.layer === 'under');
+    expect(leftDrone).toBeDefined();
+    expect(leftDrone!.flashPartId).toBe(`${ID}_wing_rl`); // Live wing part, NEVER dead pylon!
+    expect(rightDrone).toBeUndefined(); // Destroyed right wing-drone is NOT drawn!
+    // Thruster plume oriented aft of ang1024 = 768 (north/-Y -> aft is south/+Y -> y > by = 24)
+    const leftJet = p2Out.find((o) => (o.id as string).startsWith('v8b_s6_flame_jet_') && o.x === -68);
+    expect(leftJet).toBeDefined();
+    expect(leftJet!.y).toBeGreaterThan(24);
+
+    // 3. P3 (phaseIndex = 2): stale detached bodyPose(1/2) & dead wings -> ZERO ghost wing-drones
+    const p3Out: BossOverlaySprite[] = [];
+    v8S6Overlay(
+      {
+        time: 80.5,
+        tick: 80,
+        phaseIndex: 2,
+        scarTier: 2,
+        entryTicksLeft: 0,
+        wreckAge: -1,
+        x: 135,
+        y: 220,
+        phaseTicks: 30,
+        partAlive: (id) => id === `${ID}_core`,
+        bodyPose: (idx) => (idx === 1 ? [-72, 18, 512] : idx === 2 ? [72, -18, 0] : null),
+      },
+      p3Out,
+    );
+    expect(p3Out.some((o) => (o.id as string).startsWith('v8b_s6_wing_'))).toBe(false);
+  });
+
+  it('S2 overlay: renders burning detached stern pontoon at bodyPose(1), turned shadow alpha 0.92 & downstream oil drift', () => {
+    const out: BossOverlaySprite[] = [];
+    v8CoreS2Overlay(
+      {
+        time: 50.5,
+        tick: 50,
+        phaseIndex: 2,
+        scarTier: 2,
+        entryTicksLeft: 0,
+        wreckAge: -1,
+        x: 135,
+        partAlive: (id) => id === 'boss_s2_dreadnought_aa_l',
+        bodyPose: (idx) => (idx === 0 ? [0, 0, 256] : idx === 1 ? [54, -20, 128] : null),
+      },
+      out,
+    );
+    const turnedShadow = out.find((o) => o.id === 'v8b_cs2_hull' && o.layer === 'shadow');
+    expect(turnedShadow).toBeDefined();
+    expect(turnedShadow!.alpha).toBeCloseTo(0.92, 5);
+
+    const sternHull = out.find((o) => o.id === 'v8b_cs2_wreck' && o.layer === 'under' && o.x === 54 && o.y === -20);
+    const sternShadow = out.find((o) => o.id === 'v8b_cs2_wreck' && o.layer === 'shadow');
+    expect(sternHull).toBeDefined();
+    expect(sternHull!.flashPartId).toBe('boss_s2_dreadnought_aa_l');
+    expect(sternShadow).toBeDefined();
+    expect(out.some((o) => (o.id as string).startsWith('v8b_cs2_splash_') && Math.hypot(o.x - 54, o.y - -20) < 48)).toBe(true);
+    expect(out.some((o) => ((o.id as string).startsWith('v8b_cs2_fire_') || (o.id as string).startsWith('v8b_cs2_bigfire_')) && Math.hypot(o.x - 54, o.y - -20) < 28)).toBe(true);
+
+    // Turned oil trail stays downstream of hull waterline (y >= 40), never clipping across upper deck
+    const hullOil = out.filter((o) => (o.id as string).startsWith('v8b_cs2_oil_') && !(o.x === 54 && o.y === -10));
+    expect(hullOil.length).toBeGreaterThan(0);
+    for (const o of hullOil) expect(o.y).toBeGreaterThanOrEqual(40);
+  });
+
+  it('S1 tender stays detached in P2 when normAng wraps to 0, and S3 coupler breaks cleanly above 96 px separation', () => {
+    // S1: phaseIndex = 1, dist = 41 <= 64, normAng = 0 -> must still render detached exhaust, never tow-cable links
+    const s1Out: BossOverlaySprite[] = [];
+    v8S1Overlay(
+      {
+        time: 32.5,
+        tick: 32,
+        phaseIndex: 1,
+        scarTier: 1,
+        entryTicksLeft: 0,
+        wreckAge: -1,
+        x: 135,
+        partAlive: () => true,
+        bodyPose: (idx) => (idx === 1 ? [40, -10, 0] : null),
+      },
+      s1Out,
+    );
+    expect(s1Out.some((o) => (o.id as string).startsWith('v8b_s1_exhaust_'))).toBe(true);
+    expect(s1Out.some((o) => (o.id as string).startsWith('v8b_s1_debris_') && o.layer === 'under')).toBe(false);
+
+    // S3: front-left car at (-64, 20) and rear-left car across opposing switch at (+64, -20) (dist > 96 px) -> uncouples cleanly
+    const s3Out: BossOverlaySprite[] = [];
+    const carPos: Record<string, { dx: number; dy: number; hpFrac: number }> = {
+      boss_s3_rail_fortress_turret_fl: { dx: -64, dy: 20, hpFrac: 1 },
+      boss_s3_rail_fortress_turret_rl: { dx: 64, dy: -20, hpFrac: 1 },
+    };
+    v8CoreS3Overlay(
+      {
+        time: 40.5,
+        tick: 40,
+        phaseIndex: 1,
+        scarTier: 1,
+        entryTicksLeft: 0,
+        wreckAge: -1,
+        x: 135,
+        partAlive: (id) => id in carPos,
+        partInfo: (id) => carPos[id] ?? null,
+        partAngle1024: () => 0,
+        partShutterOpen: () => true,
+      },
+      s3Out,
+    );
+    // Uncoupled alarm beacon at rear car (+64, -30) and zero coupler glow_vent nodes spanning the boiler centerline (|x| < 10, |y| < 15)
+    expect(s3Out.some((o) => o.id === 'v8b_cs3_lamp_red_on' && o.x === 64 && o.y === -30)).toBe(true);
+    expect(s3Out.some((o) => o.id === 'v8b_cs3_glow_vent' && o.layer === 'over' && Math.abs(o.x) < 10 && Math.abs(o.y) < 15)).toBe(false);
   });
 });

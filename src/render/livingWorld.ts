@@ -272,6 +272,8 @@ export interface BossWreckState {
   /** Current rendered anchor including seizure tremble (`0..12`) or downward drift (`82..179`). */
   x: number;
   y: number;
+  /** Root keel rotation (`bodyAng1024[0]`) captured on defeat so rotated bosses (e.g. S2 broadside) do not snap upright. */
+  rootAng1024: number;
   trembleX: number;
   trembleY: number;
   /** Smooth downward drift driven solely by sequencer ticks during `82..179` (independent of frozen `scrollPx`). */
@@ -675,6 +677,7 @@ interface BossLiveSnapshot {
   layer: AltitudeLayer;
   xPx: number;
   yPx: number;
+  rootAng1024: number;
   wreckedPartIds: Set<string>;
   wreckedSockets: [boolean, boolean, boolean, boolean];
   fullDismantled: boolean;
@@ -802,6 +805,7 @@ export class LivingWorldSystem {
     baseY: 0,
     x: 0,
     y: 0,
+    rootAng1024: 0,
     trembleX: 0,
     trembleY: 0,
     driftY: 0,
@@ -839,6 +843,7 @@ export class LivingWorldSystem {
     layer: 'ground',
     xPx: PLAYFIELD_W * 0.5,
     yPx: 90,
+    rootAng1024: 0,
     wreckedPartIds: new Set<string>(),
     wreckedSockets: [false, false, false, false],
     fullDismantled: false,
@@ -980,6 +985,7 @@ export class LivingWorldSystem {
     this.lastLiveBoss.valid = false;
     this.lastLiveBoss.bossId = null;
     this.lastLiveBoss.layer = 'ground';
+    this.lastLiveBoss.rootAng1024 = 0;
     this.lastLiveBoss.wreckedPartIds.clear();
     this.lastLiveBoss.wreckedSockets[0] = false;
     this.lastLiveBoss.wreckedSockets[1] = false;
@@ -1043,6 +1049,7 @@ export class LivingWorldSystem {
     this.lastLiveBoss.valid = false;
     this.lastLiveBoss.bossId = null;
     this.lastLiveBoss.layer = 'ground';
+    this.lastLiveBoss.rootAng1024 = 0;
     this.lastLiveBoss.wreckedPartIds.clear();
     this.lastLiveBoss.wreckedSockets[0] = false;
     this.lastLiveBoss.wreckedSockets[1] = false;
@@ -1061,6 +1068,7 @@ export class LivingWorldSystem {
     this.bossWreck.baseY = 0;
     this.bossWreck.x = 0;
     this.bossWreck.y = 0;
+    this.bossWreck.rootAng1024 = 0;
     this.bossWreck.trembleX = 0;
     this.bossWreck.trembleY = 0;
     this.bossWreck.driftY = 0;
@@ -2070,6 +2078,7 @@ export class LivingWorldSystem {
       this.lastLiveBoss.layer = this.boss.layer;
       this.lastLiveBoss.xPx = bxPx;
       this.lastLiveBoss.yPx = byPx;
+      this.lastLiveBoss.rootAng1024 = b.bodyAng1024?.[0] ?? 0;
       this.lastLiveBoss.wreckedPartIds.clear();
       for (const pid of this.boss.wreckedPartIds) this.lastLiveBoss.wreckedPartIds.add(pid);
       this.lastLiveBoss.wreckedSockets[0] = this.boss.wreckedSockets[0];
@@ -2097,6 +2106,9 @@ export class LivingWorldSystem {
         const wreckSpec = getBossVisualSpec(wreckBossId);
         const baseX = this.lastLiveBoss.valid ? this.lastLiveBoss.xPx : b.x / FX_SCALE;
         const baseY = this.lastLiveBoss.valid ? this.lastLiveBoss.yPx : b.y / FX_SCALE;
+        const liveRootAng = b.bodyAng1024?.[0] ?? 0;
+        const rootAng1024 =
+          this.lastLiveBoss.valid && liveRootAng === 0 ? this.lastLiveBoss.rootAng1024 : liveRootAng;
         const fullDismantled = b.fullDismantled || this.lastLiveBoss.fullDismantled;
         this.bossWreck.active = true;
         this.bossWreck.bossId = wreckBossId;
@@ -2105,6 +2117,7 @@ export class LivingWorldSystem {
         this.bossWreck.baseY = baseY;
         this.bossWreck.x = baseX;
         this.bossWreck.y = baseY;
+        this.bossWreck.rootAng1024 = rootAng1024;
         this.bossWreck.fullDismantled = fullDismantled;
         this.bossWreck.wreckedPartIds.clear();
         if (fullDismantled && wreckSpec) {
