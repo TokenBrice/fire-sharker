@@ -4,6 +4,10 @@
 // assemblies ride bodies 1 / 2 clamped to the central fuselage by twin wing-dock tethers, break loose onto independent
 // flanking orbits casting a cross-screen wing-pincer tether, and the bare fuselage folds into a jet interceptor that
 // overtakes the pilot from below. The 7 `BossPartId`s are locked (NB3 pack, art-bible suite, dossiers).
+// Wave 3F (Council 3): the four wing parts are STAGED to Phase 2 (`activeFromPhase: 1`). Phase 1 is the full-wingspan
+// fortress held by the two dock clamps alone, so the wings can never be stripped while docked and the Wing-Drone
+// Separation always plays with four fresh wing parts (it was skipping 91 / 179 probe runs because dead wings satisfied
+// the Phase 2 gate on entry). The Phase 1 / 3 attrition kit is retuned in the same pass (see the attack table).
 // Pure declarative integer content: ZERO `Math.*`, ZERO float literals, ZERO raw division operators.
 import {
   BOSS_CORE_ARMOR_MULT_BPS,
@@ -39,7 +43,8 @@ const PYLON_PART_IDS: readonly BossPartId[] = [PYLON_L_ID, PYLON_R_ID];
 /**
  * HP pool (`v07TtkEnvelope` pins S6 at 24_800 HP solo raw = 2_480_000 SubHp, 3.5 % bomb cap 86_800): the core
  * keeps the 1_240_000 pool, the 4 wing parts 1_600 HP each and the 2 pylons 3_000 HP each. `parts_destroyed` gates
- * the phases, so the core only unfolds (never armored) once both dock clamps and all four wing parts are gone.
+ * the phases: the pylons are the Phase 1 gate, the four wings (staged to Phase 2) the Phase 2 gate, so the core only
+ * unfolds (never armored) once both dock clamps and all four wing parts are gone.
  */
 const CORE_HP_SUB = 1_240_000; // 12_400 HP
 const WING_HP_SUB = 160_000; // 1_600 HP per wing part
@@ -51,12 +56,14 @@ const T5_TELEGRAPH = { bps: 6_000 } as const;
 const T5_TETHER_TIGHTEN = { deltaTicks: 20 } as const;
 
 /**
- * Core under-pass dip (`boss.elapsedTicks`, Phase 3 only — the core is dormant before it): 8 s live, a 40 t
+ * Core under-pass dip (`boss.elapsedTicks`, Phase 3 only — the core is dormant before it): 6.33 s live, a 40 t
  * dive telegraph, 1 s intangible beneath the pilot's altitude layer, a 40 t surfacing sonar. The interceptor
- * slips under the pilot untouchable and harmless for a beat, then climbs back onto the air layer.
+ * slips under the pilot untouchable and harmless for a beat, then climbs back onto the air layer. Wave 3F: the lap
+ * is 480 t (was 580 t) so it matches the ~490 t Phase 3 waypoint circuit — the dip recurs at the same cadence as the
+ * overtake loop instead of sliding through it, which keeps the under-pass readable.
  */
 const UNDERPASS_DIP: BossPresenceCycleDef = {
-  surfaceTicks: 480,
+  surfaceTicks: 380,
   warningTicks: 40,
   submergedTicks: 60,
 };
@@ -90,14 +97,18 @@ function wingCannonVolley(firstShotDelayTicks: number): EnemyAttackDef {
   };
 }
 
-/** Dorsal pylon sweeping sky-curtain: a telegraphed beam that sweeps across the sky while the pylon lives. */
+/**
+ * Dorsal pylon sweeping sky-curtain: a telegraphed beam that sweeps across the sky while the pylon lives. Wave 3F:
+ * a 54 t telegraph (was 48), a 30 t live sweep (was 42) and a 310 t cooldown (was 240), with the two pylons' opening
+ * shots staggered by half a cycle (110 t / 265 t) so the port and starboard curtains never trap the pilot together.
+ */
 function pylonSkyCurtain(beamAngVelAng: number, firstShotDelayTicks: number): EnemyAttackDef {
   return {
-    pattern: 'beam', cooldownTicks: 240, firstShotDelayTicks, rangeFx: 92_160,
+    pattern: 'beam', cooldownTicks: 310, firstShotDelayTicks, rangeFx: 92_160,
     bulletShape: 'needle', bulletDamageSub: 150, bulletSpeedFx: 0,
     bulletCount: 1, spreadAng: 0, bulletRadiusFx: 1_024, grazeEligible: true,
     isBeam: true, bindToSource: true, beamAngVelAng,
-    beamLengthFx: 69_120, telegraphTicks: 48, durationTicks: 42,
+    beamLengthFx: 69_120, telegraphTicks: 54, durationTicks: 30,
   };
 }
 
@@ -115,19 +126,23 @@ const JET_FAN: EnemyAttackDef = {
   bulletCount: 5, spreadAng: 96, bulletRadiusFx: 448, grazeEligible: true,
 };
 
-/** D-084 T4: phase-exclusive twin jet-overdrive cross-lance volley (never fires below Threat 4). */
+/**
+ * D-084 T4: phase-exclusive twin jet-overdrive cross-lance volley (never fires below Threat 4). Wave 3F: a 280 t
+ * cooldown, a 240 t opening delay and medium-speed needles (was 240 / 200 / fast), so the fuselage no longer snipes
+ * a pilot point-blank at 36 px the moment it darts into range.
+ */
 const JET_CROSS_LANCE_VOLLEY: EnemyAttackDef = {
-  pattern: 'aimed', cooldownTicks: 240, firstShotDelayTicks: 200, rangeFx: 92_160,
-  bulletShape: 'needle', bulletDamageSub: 120, bulletSpeedFx: ENEMY_BULLET_FAST_FX,
+  pattern: 'aimed', cooldownTicks: 280, firstShotDelayTicks: 240, rangeFx: 92_160,
+  bulletShape: 'needle', bulletDamageSub: 120, bulletSpeedFx: ENEMY_BULLET_MED_FX,
   bulletCount: 4, spreadAng: 160, bulletRadiusFx: 448, grazeEligible: true,
   minThreatRank: 4,
 };
 
-/** Phase 3 upward-angled jet-overdrive fan: a 7-way aimed fan thrown up from beneath the pilot. */
+/** Phase 3 upward-angled jet-overdrive fan: a 5-way aimed fan thrown up from beneath the pilot (Wave 3F: 7 shots / 140 t -> 5 / 180 t). */
 const OVERDRIVE_FAN: EnemyAttackDef = {
-  pattern: 'aimed', cooldownTicks: 140, firstShotDelayTicks: 90, rangeFx: 92_160,
+  pattern: 'aimed', cooldownTicks: 180, firstShotDelayTicks: 90, rangeFx: 92_160,
   bulletShape: 'diamond', bulletDamageSub: 100, bulletSpeedFx: ENEMY_BULLET_MED_FX,
-  bulletCount: 7, spreadAng: 112, bulletRadiusFx: 448, grazeEligible: true,
+  bulletCount: 5, spreadAng: 112, bulletRadiusFx: 448, grazeEligible: true,
 };
 
 /** Phase 3 telegraphed sky-lance: twin fixed lances locked on the pilot's position (D-084 T5 tightened). */
@@ -152,17 +167,20 @@ const OVERDRIVE_SPIRAL: EnemyAttackDef = {
 /* ------------------------------------------------------------------ */
 
 /**
- * Wing-dock tethers (Phase 1): each dorsal pylon is the energy clamp holding its wing assembly on the fuselage;
- * the conduit runs from the pylon to the rear thruster cannon. Both pylons dying snaps the clamps: the wings detach.
+ * Wing-dock tethers (Phase 1): each dorsal pylon is an energy clamp, and the two clamps share one spine conduit
+ * (pylon <-> pylon) across the fuselage while both stand. Wave 3F staged the wing parts to Phase 2, so the former
+ * pylon -> rear-cannon conduit could no longer ignite in Phase 1; the spine conduit keeps the clamp live. Both pylons
+ * dying snaps the conduit: the wings detach.
  */
-function dockTether(partAId: BossPartId, partBId: BossPartId): BossTetherAttackDef {
-  return { partAId, partBId, damageSub: 150, widthFx: 768, telegraphTicks: 48, durationTicks: 36, cooldownTicks: 320 };
-}
+const DOCK_TETHER_SPINE: BossTetherAttackDef = {
+  partAId: PYLON_L_ID, partBId: PYLON_R_ID, damageSub: 150, widthFx: 768, telegraphTicks: 48, durationTicks: 36, cooldownTicks: 320,
+};
 
-const DOCK_TETHER_L: BossTetherAttackDef = dockTether(PYLON_L_ID, WING_RL_ID);
-const DOCK_TETHER_R: BossTetherAttackDef = dockTether(PYLON_R_ID, WING_RR_ID);
-
-/** Wing-pincer tether (Phase 2): the two detached thruster cannons span the arena through the fuselage. */
+/**
+ * Wing-pincer tether (Phase 2): the two detached thruster cannons span the arena through the fuselage. The sim arms a
+ * tether's opening cast at `cooldownTicks / 3` (100 t here); with the wing parts staged to Phase 2 both cannons are
+ * always alive to cast it, so every Phase 2 now shows the cross-screen pincer.
+ */
 const WING_PINCER: BossTetherAttackDef = {
   partAId: WING_RL_ID, partBId: WING_RR_ID, damageSub: 150, widthFx: 1_024,
   telegraphTicks: 56, durationTicks: 100, cooldownTicks: 300,
@@ -178,6 +196,8 @@ const WING_PINCER: BossTetherAttackDef = {
  * cannon is the drone's shoulder mount and each forward wing shield is hinged on it (`joint`), so the shield swings
  * with the drone's facing: tucked into the swept formation while docked, sweeping through every angle on patrol.
  * Part-level offsets stay the fuselage sockets (NB3 render rig parity); the live pose is body-relative.
+ * All four wing parts are staged to Phase 2 (`activeFromPhase: 1`, Wave 3F): dormant and untouchable while docked,
+ * spawned live at full HP the moment both dock clamps break.
  */
 const WING_DRONE_SOCKET_X_FX = 13_056; // 51 px
 const WING_DRONE_SOCKET_Y_FX = -256; // -1 px
@@ -188,7 +208,7 @@ const SHIELD_HINGE_Y_FX = 8_704; // 34 px below it
 
 function wingCannon(id: BossPartId, bodyIndex: 1 | 2, offsetXFx: number, pivotX: number, firstShotDelayTicks: number): BossPartDef {
   return {
-    id, role: 'turret', armorGroup: 0, activeFromPhase: 0, maxHpSub: WING_HP_SUB, armorBps: 0,
+    id, role: 'turret', armorGroup: 0, activeFromPhase: 1, maxHpSub: WING_HP_SUB, armorBps: 0,
     hitboxRadiusFx: 2_816, offsetXFx, offsetYFx: -4_608, contactDamageSub: 200,
     scoreReward: 2, capacitorValue: 30_000,
     bodyIndex,
@@ -207,7 +227,7 @@ function wingShield(
   firstShotDelayTicks: number,
 ): BossPartDef {
   return {
-    id, role: 'turret', armorGroup: 0, activeFromPhase: 0, maxHpSub: WING_HP_SUB, armorBps: 0,
+    id, role: 'turret', armorGroup: 0, activeFromPhase: 1, maxHpSub: WING_HP_SUB, armorBps: 0,
     hitboxRadiusFx: 2_816, offsetXFx, offsetYFx: 4_096, contactDamageSub: 200,
     scoreReward: 2, capacitorValue: 30_000,
     bodyIndex,
@@ -235,8 +255,8 @@ function pylon(id: BossPartId, offsetXFx: number, beamAngVelAng: number, firstSh
   };
 }
 
-const PYLON_L: BossPartDef = pylon(PYLON_L_ID, -6_656, 2, 90);
-const PYLON_R: BossPartDef = pylon(PYLON_R_ID, 6_656, -2, 210);
+const PYLON_L: BossPartDef = pylon(PYLON_L_ID, -6_656, 2, 110);
+const PYLON_R: BossPartDef = pylon(PYLON_R_ID, 6_656, -2, 265);
 
 /** Central Command Core: folded inside the fuselage until every wing and pylon is gone (never armored). */
 const CORE: BossPartDef = {
@@ -273,21 +293,23 @@ export const BOSS_S6_OTAKEBI: BossDef = {
   hoverYFx: 23_040,
   contactDamageSub: 300,
   // Wing-drones 1 (port) / 2 (starboard). Docked: swept 22.5 deg into the formation. Detached (Phase 2): each rides
-  // an ellipse about the fuselage, port climbing the left edge and starboard descending the right edge, facing its
-  // travel. `orbit_root` places a body by `boss.elapsedTicks`, so the phase is set for a clamp break ~800 t after
-  // spawn (the usual Phase 1 length): 1024 * 800 / 6_144 = 133 -> port 512 - 133 = 379, starboard 0 - 133 = -142,
+  // a 72 x 64 px ellipse about the fuselage, port climbing the left edge and starboard descending the right edge,
+  // facing its travel. `orbit_root` places a body by `boss.elapsedTicks`, so the phase is set for a clamp break ~800 t
+  // after spawn (the usual Phase 1 length): 1024 * 800 / 6_144 = 133 -> port 512 - 133 = 379, starboard 0 - 133 = -142,
   // and an earlier or later break still ejects each drone outward onto its own flank instead of across the field.
+  // Wave 3F: the horizontal radius shrinks 96 px -> 72 px (18_432 fx) so the port drone never pins at x = 0 against
+  // the field edge (the fuselage lane is x 95..175 px, so the drones stay at x 23..247 px).
   bodies: [
     {
       offsetXFx: -WING_DRONE_SOCKET_X_FX, offsetYFx: WING_DRONE_SOCKET_Y_FX,
       turnRateAng: 6, speedFx: 256, mode: 'orbit_root',
-      orbitRxFx: 24_576, orbitRyFx: 16_384, orbitPeriodTicks: 6_144, orbitStartAng: 379,
+      orbitRxFx: 18_432, orbitRyFx: 16_384, orbitPeriodTicks: 6_144, orbitStartAng: 379,
       turnAngle1024: -64, turnSpeedAng: 4,
     },
     {
       offsetXFx: WING_DRONE_SOCKET_X_FX, offsetYFx: WING_DRONE_SOCKET_Y_FX,
       turnRateAng: 6, speedFx: 256, mode: 'orbit_root',
-      orbitRxFx: 24_576, orbitRyFx: 16_384, orbitPeriodTicks: 6_144, orbitStartAng: -142,
+      orbitRxFx: 18_432, orbitRyFx: 16_384, orbitPeriodTicks: 6_144, orbitStartAng: -142,
       turnAngle1024: 64, turnSpeedAng: 4,
     },
   ],
@@ -295,17 +317,20 @@ export const BOSS_S6_OTAKEBI: BossDef = {
   phases: [
     {
       hpThresholdBps: 10_000,
-      // Full-Wingspan Sky-Fortress: the wings are clamped (silent shields) while the pylons hold the dock tethers,
-      // sweep sky-curtains and launch rail-drones. Both pylons dying snaps the clamps and detaches the wing-drones.
+      // Full-Wingspan Sky-Fortress: the wings are docked and dormant (their parts are staged to Phase 2) while the
+      // pylons hold the spine clamp conduit, sweep sky-curtains and launch rail-drones. Both pylons dying snaps the
+      // clamps and spawns the four wing parts live onto their detached bodies.
       coreAttacks: [FORTRESS_CURTAIN],
       activePartIds: PYLON_PART_IDS,
-      tethers: [DOCK_TETHER_L, DOCK_TETHER_R],
+      tethers: [DOCK_TETHER_SPINE],
       summons: [
+        // Wave 3F: one rail-drone per pylon on a 440 t cadence (was 2 alive / 360 t), so summoned rail beams never
+        // stack on top of the pylons' own sky-curtains.
         { enemyId: 'enemy_citadel_rail_drone', count: 1, path: 'strafe_h', hpScaleBps: 10_000,
-          intervalTicks: 360, initialDelayTicks: 150, maxAlive: 2, phaseAddScoreCap: 6,
+          intervalTicks: 440, initialDelayTicks: 150, maxAlive: 1, phaseAddScoreCap: 6,
           requiresPartId: PYLON_L_ID, spawnFromPart: true },
         { enemyId: 'enemy_citadel_rail_drone', count: 1, path: 'strafe_h', hpScaleBps: 10_000,
-          intervalTicks: 360, initialDelayTicks: 330, maxAlive: 2, phaseAddScoreCap: 6,
+          intervalTicks: 440, initialDelayTicks: 330, maxAlive: 1, phaseAddScoreCap: 6,
           requiresPartId: PYLON_R_ID, spawnFromPart: true },
       ],
       spawnEvents: [
@@ -316,8 +341,9 @@ export const BOSS_S6_OTAKEBI: BossDef = {
     },
     {
       hpThresholdBps: 6_500,
-      // Wing-Drone Separation: both wing assemblies physically detach onto their flanking orbits, their shields and
-      // thruster cannons come online, and the cannons span the wing-pincer tether while the fuselage darts between.
+      // Wing-Drone Separation: the four staged wing parts spawn live at full HP as both wing assemblies physically
+      // detach onto their flanking orbits, their shields and thruster cannons come online, and the cannons span the
+      // wing-pincer tether while the fuselage darts between. The phase gate is these four parts, so it always plays.
       bodyDetach: [1, 2],
       motion: {
         kind: 'apex_weave',
